@@ -644,6 +644,9 @@ func (p *Page) tickFrames() (dirty bool, wait time.Duration, wantsFrame bool) {
 			page.ShowMotion()
 		}
 		p.setRoot(n, f, x, y, ok)
+		if f.bridge != nil {
+			page.setAround(p, n)
+		}
 		changed, next, wants := page.Tick()
 		if f.page != page { // what it said made p take the frame away
 			dirty = true

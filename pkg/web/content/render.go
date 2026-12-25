@@ -158,7 +158,10 @@ type Result struct {
 // Page is a loaded document: its DOM, the computed styles of every element,
 // decoded images/canvases, and optional live JavaScript runtime.
 type Page struct {
-	URL               string // after redirects
+	holder            *Page // the page that shows this one in heldIn, if their scripts can use each other
+	heldIn            *dom.Node
+	shownIn           [9]float64 // where that was, and what of it could be seen
+	URL               string     // after redirects
 	Doc               *dom.Node
 	Base              *url.URL
 	Styles            map[*dom.Node]*css.Style

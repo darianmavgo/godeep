@@ -1018,13 +1018,8 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 			if st != nil {
 				look(cur, st, above)
 				if cur != n && st.Transform != "" {
-					w, h := viewBoxSize(n)
-					if m, ok := st.TransformMatrix(w, h); ok {
-						x, y := 0.0, 0.0 // unless it says so, it turns about the corner of the drawing
-						if st.TransformOrigin != "" {
-							x, y = st.Origin(w, h)
-						}
-						attr("transform", css.Matrix{A: 1, D: 1, E: x, F: y}.Mul(m).Mul(css.Matrix{A: 1, D: 1, E: -x, F: -y}).String())
+					if m, ok := svgTurn(n, st); ok {
+						attr("transform", m.String())
 					}
 				}
 				if svgTag(cur.Tag) == "text" {
@@ -2463,6 +2458,14 @@ func (p *Page) hostCall(a []any) (any, error) {
 			l = append(l, o)
 		}
 		return l, nil
+	case "lookInFrames": // the observers in frames whose scripts these can use have their turn
+		for _, f := range p.frames {
+			if f.bridge != nil && f.page != nil && f.page.Runtime != nil {
+				_, _ = f.page.Runtime.Call("__scheduleObserverCheck")
+				_, _ = f.page.Runtime.Call("__flushObservers")
+			}
+		}
+		return nil, nil
 	case "hasParent":
 		return p.parentPostMessage != nil, nil
 	case "parentPostMessage":

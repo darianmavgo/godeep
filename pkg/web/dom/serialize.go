@@ -45,6 +45,10 @@ func (n *Node) write(b *strings.Builder) {
 		}
 		b.WriteString(textEscaper.Replace(n.Text))
 	case TypeComment:
+		if n.Tag != "" {
+			b.WriteString("<?" + n.Tag + " " + n.Text + ">")
+			return
+		}
 		b.WriteString("<!--" + n.Text + "-->")
 	case TypeDoctype:
 		b.WriteString("<!DOCTYPE " + n.Tag + ">")

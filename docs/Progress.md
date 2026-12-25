@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1007 capabilities of 164 drivers and subsystems: 267 confirmed native, 10 seen on Parallels.
+1011 capabilities of 165 drivers and subsystems: 267 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1449,8 +1449,10 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | members of classes as Chromium 162 | 2026-12-24 17:18 |  |  | Objects such as navigator.geolocation, document.fonts, AudioListener and Plugin have their members on their classes, as in Chromium; words of preload, popover, enctype, method, crossOrigin and others as there; lists by number walk as arrays do. Of 11,456 members 2,153 are missing (3,587 before); by gapcheck 30,603 of 39,528 answers are Chromium's (25,676 before). Left: WebGL2, ElementInternals, typed CSS, XPath, members of devices and services. |
 | messages to the window itself | 2026-12-24 01:39 |  |  | window.postMessage(message, [port]) no longer throws Invalid target origin, which stopped scripts on Pinterest and Spotify: an object there is the options, as in Chrome. Not seen on the Mac yet. |
 | modern SPA DOM APIs (AbortController, Mutation/Intersection/ResizeObserver, blob fetch, dataset) | 2026-12-21 07:49 |  |  | Wired AbortController/AbortSignal into fetch() & XHR via Go context.WithCancel (fetchAbort), upgraded MutationObserver/MutationRecord, layout-backed IntersectionObserver & ResizeObserver with scroll/resize transitions, structuredClone, URL.createObjectURL + fetch(blob:...), classList.toggle WebIDL coercion, and DOMStringMap dataset; 3x js/content tests, nofakes, go vet, and applem1 build pass |
+| observers of what comes into view and changes size as Chromium 162's | 2026-12-24 19:48 |  |  | margins, scrollMargin, delay, trackVisibility, targets in frames, clips, ResizeObserver boxes and its loop error; 350 of the 417 observer tests of Chromium pass, 224 before; no transforms in SVG by animation, zoom or writing-mode |
 | pages that wrap the DOM | 2026-12-23 21:27 | n/a |  | Gomium's own attribute writes don't go through a page's Element.prototype.setAttribute: OneTrust's cookie script looped without end. XMLHttpRequest's fields and HTMLCollection's length are on their prototypes, setImmediate is gone, HTMLCollection is no NodeList. Left: getAttribute inside Gomium's getters. |
 | performance.measure | 2026-12-23 01:45 |  | 2026-12-23 01:53 | measure(name, {}, endMark) works as in Chromium: options without any of their members count as not given; this stopped BBC's dotcom-bootstrap.js. On the M1 Pro with 41455116 BBC no longer reports the error; the script now runs, so BBC loads 98 scripts instead of 63 and takes 13 to 19 s there |
+| places and sizes of SVG shapes and text for scripts | 2026-12-24 19:48 |  |  | getBoundingClientRect, getBBox, getCTM and the text measures compared with Chromium 162 on a page of our own; transform-box is missing |
 | properties of elements | 2026-12-23 18:09 |  |  | Pages can redefine checked, type, value, files, sheet, width and all other properties of element interfaces, and those show up in for-in, as in Chrome. YouTube got 'Cannot redefine property: checked'; not yet seen gone on YouTube itself |
 | ranges that follow changes | 2026-12-24 13:57 |  |  | A change of the page visits only the ranges with an end in what it changes. dom/ranges/Range-mutations-dataChange.html of the web platform tests ran out of time with 1,877 of its 2,808 checks not reached; now all are reached and pass. A refused insertion moves no range, a node replaced by itself does as in Chromium, and normalize() no longer fails on an empty text after another. Not run on Parallels or the Mac. |
 | regular expressions in pages | 2026-12-23 14:43 |  | 2026-12-23 15:07 | Text search in pages is over 200 times faster on the Mac: the regular expression job of the speed page takes 2.9 ms on cfc8aa6c and took 642 to 685 ms on 20b7bfad; the whole page takes 0.2 s instead of 0.9 s. exec and test over long text no longer check the whole text again on every match. The old shortcut also matched ^ and word starts in the wrong place |
@@ -1469,6 +1471,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | whole sizes | 2026-12-23 23:35 |  |  | innerWidth/Height, outerWidth/Height, screen sizes and mouse positions are whole numbers as in Chrome (compared at scales 1.1, 1.25, 1.5 and 2); fractions there most likely made YouTube answer 400 and show its offline page; not tested on the Mac or live YouTube |
 | windows of other pages | 2026-12-24 16:11 |  |  | Windows of other sites answer as in Chromium 162: frames by number and name, SecurityErrors, own keys (291 of 307 answers, 115 before). Frames of one site send each other messages with ports and buffers through the page around them (36 of 41, 12 before); that threw a DataCloneError. Host tests only; whether it was what stopped Google's human check isn't proven, needs a try by hand on the Mac. |
 | windows of removed frames | 2026-12-24 12:17 | n/a |  | a frame that a script takes out is gone at once, as in Chromium 162: its window says closed, its timers never fire, fetch is refused, and what scripts took from it goes on working; put back, it gets another window. TestTakenFromARemovedFrame |
+| writing HTML into elements of adopted shadow trees | 2026-12-24 19:48 |  |  | the setter of ShadowRoot is one that adopted nodes borrow, which ended the page before |
 
 ## `pkg/web/layout`
 
@@ -1705,6 +1708,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | Requests as Chromium sends them | 2026-12-24 08:58 |  |  | On by default in chromium162 and gomium162; connection.sender go is the way back. Tried on this PC with the saved files of 3 sites over HTTP/1 and HTTP/2: 35172 answers each way, none wrong, as fast as Go's own, the 3 pages the same; 100 MB both ways. Not run on the Mac. Left: after a redirect Chromium sends the hints last; TLS is still Go's. Headers without a place in the table have one fixed order. The comparison with Chromium also runs as GoDeep's desktop runs Gomium: with its clock and dialer, at a public address. |
+
+## `pkg/web/xpath`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| document.evaluate | 2026-12-24 19:48 |  |  | parser and evaluator with Blink's answers: 437 of 438 of a table the same as Chromium 162's and nearly all of its XPath tests; processing instructions and CDATA sections are nodes of their own |
 
 ## `pkg/webm`
 
