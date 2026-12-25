@@ -160,7 +160,7 @@ func TestPersonTypes(t *testing.T) {
 	if err := s.Open(ctx, "http://"+srv.Plain.Addr().String()+"/", true); err != nil {
 		t.Fatal(err)
 	}
-	v := &view{g: inGomium{s}}
+	v := &view{g: inGomium{s: s}}
 	var router input.Router
 	var ops op.Ops
 	frame := func() {

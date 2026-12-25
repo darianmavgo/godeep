@@ -373,8 +373,12 @@ func (w *Tab) tonal() (bg, ink color.NRGBA) {
 // bubble draws a box under the address with what draw puts in it, which returns
 // its height and notes its buttons in at. Clicks in it aren't the page's.
 func (w *Tab) bubble(gtx layout.Context, at *map[string]image.Rectangle, wide unit.Dp, draw func(gtx layout.Context, width int, at map[string]image.Rectangle) int) image.Rectangle {
+	return w.bubbleAt(gtx, w.ac.anchorX, at, wide, draw)
+}
+
+func (w *Tab) bubbleAt(gtx layout.Context, x int, at *map[string]image.Rectangle, wide unit.Dp, draw func(gtx layout.Context, width int, at map[string]image.Rectangle) int) image.Rectangle {
 	width := min(gtx.Dp(wide), gtx.Constraints.Max.X-gtx.Dp(8))
-	x, top := min(max(gtx.Dp(4), w.ac.anchorX), gtx.Constraints.Max.X-width-gtx.Dp(4)), gtx.Dp(barH)+gtx.Dp(2)
+	x, top := min(max(gtx.Dp(4), x), gtx.Constraints.Max.X-width-gtx.Dp(4)), gtx.Dp(barH)+gtx.Dp(2)
 	bg := w.pal.page
 	if !w.pal.light {
 		bg = w.pal.strip

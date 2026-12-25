@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"godeep/apps/gomium"
+	"godeep/pkg/web/content"
 	"godeep/pkg/web/debuglog"
 	"godeep/pkg/web/mode"
 	"godeep/tools/webref"
@@ -384,7 +385,10 @@ func signInWith(ctx context.Context, t *testing.T, b driver, name string, s sign
 	return errors.Join(b.picture(ctx, filepath.Join(dir, "3-again.png")), inside("on the next page"))
 }
 
-type inGomium struct{ s *gomium.WebSession }
+type inGomium struct {
+	s      *gomium.WebSession
+	chosen chan string // takes the path of a file once the page asks for one
+}
 
 func withGomium(ctx context.Context, tap *wiretap.Tap, roots *x509.CertPool, dir string, run func(driver) error) ([]byte, error) {
 	keys, err := os.Create(filepath.Join(dir, "keys.log"))
@@ -396,13 +400,19 @@ func withGomium(ctx context.Context, tap *wiretap.Tap, roots *x509.CertPool, dir
 		return nil, err
 	}
 	defer log.Close()
-	s, err := gomium.NewWebSession(ctx, &gomium.WebTermOptions{Width: 1280, Height: 800, Scale: 1, Settle: 100 * time.Millisecond, AsyncImages: true, Mode: "chromium162", NoDB: true},
+	chosen := make(chan string)
+	choose := func(context.Context, content.FileAsk) ([]content.ChosenFile, error) {
+		path := <-chosen
+		data, err := os.ReadFile(path)
+		return []content.ChosenFile{{Name: filepath.Base(path), Modified: time.Now().UnixMilli(), Data: data}}, err
+	}
+	s, err := gomium.NewWebSession(ctx, &gomium.WebTermOptions{Width: 1280, Height: 800, Scale: 1, Settle: 100 * time.Millisecond, AsyncImages: true, Mode: "chromium162", NoDB: true, ChooseFiles: choose},
 		gomium.WebTermEnv{Dial: tap.Dial, TLS: &tls.Config{KeyLogWriter: keys, RootCAs: roots}})
 	if err != nil {
 		return nil, err
 	}
 	s.Debug(debuglog.New(log, "Gomium as chromium162"))
-	err = run(inGomium{s})
+	err = run(inGomium{s, chosen})
 	s.Close()
 	if cerr := keys.Close(); err == nil {
 		err = cerr

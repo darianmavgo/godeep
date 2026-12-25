@@ -202,6 +202,7 @@ func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fet
 		SoundClock:     w.opt.SoundClock,
 		VideoDecoder:   w.opt.VideoDecoder,
 		NoVP9:          w.opt.NoVP9,
+		ChooseFiles:    w.opt.ChooseFiles,
 		Fullscreen:     true,
 		MediaLog:       w.opt.MediaLog,
 		WallClock:      true,
@@ -214,6 +215,7 @@ func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fet
 		Spawn:          w.spawnFor(ctx, "gomium-subresource"),
 		OnHeard:        w.heard,
 		Permissions:    w.permissions(),
+		Passwords:      w.passwords(),
 		Dialog:         w.showDialog,
 	}
 	if w.opt.OpenFloat != nil {
