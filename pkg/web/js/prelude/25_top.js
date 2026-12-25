@@ -7,6 +7,7 @@
   const _int = g.__internal;
   const define = _int.__define;
   const __host = g.__host;
+  const __raf = g.__raf;
   const setAttr = _int.__setAttr, removeAttr = _int.__removeAttr;
   const setTop = _int.__setTop, wrap = _int.__wrapID;
   const Element = g.HTMLElement, Dialog = g.HTMLDialogElement;
@@ -163,14 +164,40 @@
   };
   // The first element that asks for the focus with autofocus gets it as the page
   // opens, unless something has it or the address names a part of the page.
+  // The first is the one that came first, and one that has been put somewhere
+  // else has come anew (Document::FlushAutofocusCandidates).
+  let asking = [], asked = new WeakSet(), given = false, due = false;
+  const gather = (but) => {
+    for (const el of g.document.querySelectorAll("[autofocus]")) {
+      if (asked.has(el) || but?.includes(el)) continue;
+      asked.add(el);
+      asking.push(el);
+    }
+  };
+  const settle = () => { given = true; asking = []; asked = new WeakSet(); };
+  // __asksFocus: c is in the page now, and it or something in it has autofocus.
+  _int.__asksFocus = (c, added) => {
+    if (given || g.parent !== g) return;
+    const has = (n) => n.nodeType !== 1 ? [] : n.hasAttribute("autofocus") ? [n, ...n.querySelectorAll("[autofocus]")] : [...n.querySelectorAll("[autofocus]")];
+    const come = c.nodeType === 11 ? (added || []).flatMap(has) : has(c);
+    gather(come);
+    asking = asking.filter((el) => !come.includes(el));
+    for (const el of come) { asked.add(el); asking.push(el); }
+    if (due || _int.__readyState === "loading") return; // the page's end is soon enough
+    due = true;
+    __raf(0);
+  };
+  _int.__autofocusDue = () => { if (due) { due = false; _int.__autofocus(); } };
   _int.__autofocus = () => {
     const d = g.document, id = g.location.hash.slice(1);
-    if (g.parent !== g || (d.activeElement && d.activeElement !== d.body) || (id && d.getElementById(id))) return;
-    for (const el of d.querySelectorAll("[autofocus]")) {
-      if (!_int.__takesFocus(el)) continue;
-      el.focus();
-      return;
-    }
+    if (given || g.parent !== g) return;
+    if ((d.activeElement && d.activeElement !== d.body) || (id && d.getElementById(id))) { settle(); return; }
+    gather();
+    asking = asking.filter((el) => el.isConnected);
+    const el = asking.find(_int.__takesFocus);
+    if (!el) { if (_int.__readyState === "complete") asking = []; return; }
+    settle();
+    el.focus();
   };
   const giveBack = (t) => { if (t.back && t.back.isConnected && t.back !== g.document.body) t.back.focus(); else if (g.document.activeElement && t.el.contains(g.document.activeElement)) g.document.activeElement.blur(); };
 

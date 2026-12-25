@@ -39,7 +39,6 @@
     if (v !== undefined && !vals.includes(String(v))) member(dict, name, "The provided value '" + v + "' is not a valid enum value of type " + type + ".");
   };
   const hosts = new Set("article aside blockquote body div footer h1 h2 h3 h4 h5 h6 header main nav p section span".split(" "));
-  const supports = { sandbox: 1, rel: 1 };
   const positive = (v) => { v = v | 0; if (v < 0) fail("IndexSizeError", "The value provided (" + v + ") is not positive or 0."); };
   const sized = (v) => { if (v >>> 0 === 0) fail("IndexSizeError", "The value provided is 0, which is an invalid size."); };
   // shown is a URL that can't be parsed as Chromium prints it.
@@ -74,7 +73,6 @@
     },
     "Element.animate"(frames) { if (frames !== null && typeof frames !== "object" && typeof frames !== "function") wrong("parameter 1 is not of type 'object'."); },
     "DOMTokenList.replace"(a, b) { tokens([a, b]); },
-    "DOMTokenList.supports"() { if (!(this._attr in supports)) wrong("DOMTokenList has no supported tokens."); },
     "EventTarget.dispatchEvent"(e) { if (_int.__uninitialized?.has(e)) fail("InvalidStateError", "The event provided is uninitialized."); },
     "ResizeObserver.observe"(t, o) { oneOf(o, "ResizeObserverOptions", "box", "ResizeObserverBoxOptions", ["border-box", "content-box", "device-pixel-content-box"]); },
     "new IntersectionObserver"(cb, o) {

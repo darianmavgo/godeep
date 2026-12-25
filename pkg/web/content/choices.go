@@ -54,7 +54,7 @@ func (p *Page) keyRadio(n *dom.Node, ev KeyInputEvent, res *ClickResult) bool {
 		return true
 	}
 	to := group[(at+by+len(group))%len(group)]
-	p.keyFocus = true
+	p.ring.keys = true
 	p.dispatchFocus(n, to)
 	p.clickByKey(to, res)
 	res.Handled, res.Changed, res.Focus = true, true, to
