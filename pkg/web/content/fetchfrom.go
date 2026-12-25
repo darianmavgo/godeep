@@ -126,12 +126,20 @@ func (p *Page) secured(u *url.URL, dest string) (*url.URL, error) {
 	switch dest {
 	case "image", "audio", "video":
 		if net.ParseIP(strings.Trim(u.Hostname(), "[]")) == nil {
-			return fetch.Upgraded(u), nil
+			up := fetch.Upgraded(u)
+			if up.Scheme != u.Scheme {
+				p.mixedIssue(page, u, dest, true)
+			}
+			return up, nil
 		}
 	case "":
 		dest = "empty"
 	}
-	return u, fetch.CheckMixedContent(page, u, dest)
+	err := fetch.CheckMixedContent(page, u, dest)
+	if err != nil {
+		p.mixedIssue(page, u, dest, false)
+	}
+	return u, err
 }
 
 func (d docInfo) referrerFor(target *url.URL) string {
