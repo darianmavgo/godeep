@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1193 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1194 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1490,6 +1490,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Audits domain (Issues panel) | 2026-12-25 09:35 | n/a | n/a | Issues for content security policy, CORS, quirks mode and Chromium's form checks, tested on local pages (TestIssues); mixed content is written but not tested: needs an https page on a host that isn't loopback. Left: cookies, COEP/CORP, deprecations, style sheet loading, issues of frames, a look at the panel itself |
 | Chromium's own developer tools page, and the protocol it talks | 2026-12-25 09:24 | n/a | n/a | Chromium 162's page opens in Gomium and talks to a page over the DevTools protocol (host tests with a local server); Page and Runtime are begun, the other domains and the window's docking are left |
 | Input domain | 2026-12-25 09:30 | n/a | n/a | DevTools protocol Input: mouse, wheel, keys and insertText work on the page with Chromium's checks and errors; TestInput on a local page. Left: the window has to implement devtools.Hands; touch, drag, composition and gestures; keypress for a lone char event; not compared with a running Chromium |
+| WebAuthn domain (virtual authenticators) | 2026-12-25 09:44 | n/a | n/a | Virtual authenticators for the WebAuthn panel, and passkeys in navigator.credentials while they are on: CTAP 2 and U2F, seven kinds of keys, attestation, prf, largeBlob, credProps, the signal methods; signatures checked on a local page (TestWebAuthn). Left: credBlob, credProtect, minPinLength, cmtgKey, conditional mediation, a session shared by two clients, a look at the panel itself, a comparison with Chromium 162 |
 
 ## `pkg/web/dom`
 

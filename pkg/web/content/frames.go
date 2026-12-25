@@ -482,6 +482,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		Fetcher:        p.fetcher,
 		asks:           p.asks.of(p, n, f),
 		Passwords:      p.passwords,
+		passkeys:       p.passkeys,
 		Store:          p.store,
 		SessionStorage: storage,
 		Broadcast:      p.broadcast,

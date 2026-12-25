@@ -49,6 +49,7 @@ type Options struct {
 	Passwords      Passwords                                                         // the saved ones, to fill in forms with; nil: none are, and none are saved
 	Store          *settings.Store                                                   // optional persistent profile store for origin localStorage
 	insecure       bool                                                              // in a page that is no secure context, or itself none
+	passkeys       *passkeys                                                         // of the page around it
 	srcdoc         bool                                                              // it is the markup of an iframe
 	blank          bool                                                              // it is the empty page of an iframe without an address
 	mime           string                                                            // of a file that isn't a page, for scripts
@@ -334,6 +335,7 @@ type Page struct {
 	fetcher             *fetch.Fetcher
 	store               *settings.Store
 	passwords           Passwords
+	passkeys            *passkeys
 	markup              map[int]*markupStream // what scripts stream into the page (sethtml.go)
 	markups             int
 	logins              logins
@@ -871,6 +873,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		fetcher:             f,
 		store:               opt.Store,
 		passwords:           opt.Passwords,
+		passkeys:            cmp.Or(opt.passkeys, &passkeys{}),
 		logins:              logins{look: true, after: opt.signed, tell: opt.onSigned},
 		sessionStorage:      opt.SessionStorage,
 		broadcast:           opt.Broadcast,
