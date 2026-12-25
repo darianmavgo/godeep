@@ -60,7 +60,7 @@ type WebTermOptions struct {
 	NoDB        bool
 	REPL        bool
 	AsyncImages bool   // load pictures beside the scripts, as the window does
-	Motion      bool   // animations move, as in a window
+	Motion      bool   // show transitions and animations as they move, as the window does
 	Mode        string // of the browser; "": the one chosen
 	Help        bool
 	ChooseFiles content.ChooseFilesFunc // for the file fields of forms
@@ -429,6 +429,7 @@ func (s *WebSession) open(ctx context.Context, target string, push bool, cache s
 		WallClock:      true,
 		Settle:         s.opt.Settle,
 		AsyncImages:    s.opt.AsyncImages,
+		Motion:         s.opt.Motion,
 		Spawn:          s.env.Spawn,
 	})
 	if err != nil {
@@ -454,6 +455,7 @@ func (s *WebSession) post(ctx context.Context, sub content.FormSubmission) error
 		WallClock:      true,
 		Settle:         s.opt.Settle,
 		AsyncImages:    s.opt.AsyncImages,
+		Motion:         s.opt.Motion,
 		Spawn:          s.env.Spawn,
 	})
 	if err != nil {

@@ -80,7 +80,7 @@ func tied(st *css.Style) bool {
 // selfWord is where justify-self or align-self puts something, "" if they
 // leave that open.
 func selfWord(v string) string {
-	switch strings.TrimPrefix(v, "safe ") {
+	switch strings.TrimPrefix(css.Across(v, false, false), "safe ") {
 	case "flex-start":
 		return "start"
 	case "center":
@@ -172,6 +172,11 @@ func (e *engine) lookIn(c *absChild, b *Box, pinned bool, is func(*dom.Node) boo
 // says first, or if there is no room at the first of the other places that has.
 func (e *engine) placeTied(c *absChild, st *css.Style, x, y, w, h float64) {
 	e.tied = true
+	if how := css.Across(st.JustifySelf, c.in != nil && c.in.Style != nil && c.in.Style.RTL, st.RTL); selfWord(st.JustifySelf) != "" && how != st.JustifySelf {
+		cp := *st
+		cp.JustifySelf = how
+		st = &cp
+	}
 	known := map[string]anchored{}
 	find := func(name string) anchored {
 		a, ok := known[name]

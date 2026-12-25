@@ -46,6 +46,8 @@ type frame struct {
 type frameName struct {
 	mu   sync.Mutex
 	name string
+
+	trail frameTrail
 }
 
 func (n *frameName) get() string {
@@ -250,6 +252,21 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 		}
 	}
 	name := p.nameOf(n)
+	address := src.url
+	if src.inherits {
+		address = aboutSrcdoc
+	}
+	was := name.trail.at
+	unfinished := false
+	if f := p.frames[n]; f != nil {
+		unfinished = f.asked || f.page != nil && !f.page.loaded
+	}
+	if f := p.frames[n]; f != nil && f.page != nil {
+		f.page.Leave(false)
+	}
+	if name.trail.lands(address, src.origin, unfinished) {
+		p.joint.push(jointStep{p, n, was, was + 1})
+	}
 	p.closeFrame(n)
 	if p.Runtime == nil || p.frameRoom() <= 0 || !src.inherits && p.inItself(src.url) || strings.TrimSpace(src.markup) == "" && src.incoming == nil {
 		if src.incoming != nil {
@@ -439,10 +456,20 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		quiet:          p.quietAway(n, f),
 		away:           p.frameAway(n),
 		name:           f.name,
-		signed:         f.signed,
-		onSigned:       func(s SignIn) { f.signed = &s },
-		ports:          p.hub(),
-		leaveHeard:     p.leaveHeard,
+		History:        f.name.trail.history(),
+		Visit:          f.name.trail.visit(),
+		joint:          p.joint,
+		onStep: func(sub *Page) {
+			if p.ownFrame(n, src) {
+				p.frameSteps(n, f, sub)
+			} else {
+				rt.Post(func() { p.frameSteps(n, f, sub) })
+			}
+		},
+		signed:     f.signed,
+		onSigned:   func(s SignIn) { f.signed = &s },
+		ports:      p.hub(),
+		leaveHeard: p.leaveHeard,
 		onSpend: func() {
 			p.usedAt.Store(0)
 			if p.onSpend != nil {
@@ -463,6 +490,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		policies:    inherited,
 		origin:      f.src.origin,
 		AsyncImages: p.onUpdate != nil,
+		Motion:      p.motions.shown,
 		OnUpdate:    p.onUpdate,
 		Spawn:       p.spawn,
 		ParentPostMessage: func(dataJSON, targetOrigin string) {
@@ -526,6 +554,9 @@ func (p *Page) FramesMoved() {
 	for n, f := range p.frames {
 		if p.inDocument(n) {
 			continue
+		}
+		if f.page != nil && f.page.Runtime != nil {
+			_, _ = f.page.Runtime.Call("__takenOut")
 		}
 		f.unbridge()
 		if f.page != nil && f.page.Runtime != nil {
@@ -595,6 +626,7 @@ func (p *Page) fitFrames() {
 				f.page = nil
 			}
 		case f.page == nil && !f.asked:
+			f.name.trail.next.how = "stay"
 			p.openFrame(n, f.src, func() {})
 		case f.page != nil:
 			f.page.SetPixelRatio(p.PixelRatio())
@@ -677,14 +709,8 @@ func (p *Page) tickFrames() (dirty bool, wait time.Duration, wantsFrame bool) {
 				wait = minWait(wait, next)
 			}
 		}
-		if to := page.PendingNav; to != "" && f.page == page {
-			page.PendingNav = ""
-			p.goFrameFrom(n, to, page.Referral(to, nil))
-		}
-		if post := page.PendingPost; post != nil && f.page == page {
-			page.PendingPost = nil
-			p.postFrame(n, post)
-		}
+		p.frameSteps(n, f, page)
+		p.frameLeads(n, f, page)
 	}
 	return dirty, wait, wantsFrame
 }
@@ -826,6 +852,7 @@ func (p *Page) postToFrame(n *dom.Node, dataJSON, target string) bool {
 		return false
 	}
 	if f.page == nil && !f.asked { // it was closed, having no size. It is wanted after all
+		f.name.trail.next.how = "stay"
 		p.openFrame(n, f.src, func() {})
 		if f = p.frames[n]; f == nil {
 			return false

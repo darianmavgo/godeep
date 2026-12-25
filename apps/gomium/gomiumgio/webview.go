@@ -1088,9 +1088,10 @@ func (w *Tab) navigateReplace(target string) {
 	}
 	if w.at >= 0 && w.at < len(w.history) {
 		w.mark()
+		was := w.history[w.at]
 		w.history[w.at] = target
 		w.places.forget(w.at)
-		w.setStep(w.at, w.newDoc())
+		w.setStep(w.at, w.newDocHere(was, target))
 		w.navigate(target, false)
 		return
 	}
@@ -2218,9 +2219,10 @@ func (w *Tab) navigateFormPost(sub content.FormSubmission) {
 	prevBar := w.addressNow()
 	if sub.InPlace && w.at < len(w.history) {
 		w.mark()
+		was := w.history[w.at]
 		w.history[w.at] = sub.URL
 		w.places.forget(w.at)
-		w.setStep(w.at, w.newDoc())
+		w.setStep(w.at, w.newDocHere(was, sub.URL))
 	} else {
 		w.passBy()
 		w.mark()

@@ -221,7 +221,7 @@ func selfAlign(val, was string) string {
 	if val == "auto" {
 		return val
 	}
-	return or(normalizeAlign(val), was)
+	return or(normalizeAcross(val), was)
 }
 
 // parseTry reads the name and the block of a @position-try rule.

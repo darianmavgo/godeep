@@ -192,3 +192,55 @@ func TestStoppedLoadKeepsForward(t *testing.T) {
 	w.goBack(1)
 	b.title(`pop true /p1 {"n":1,"at":"1970-01-01T00:00:00.000Z"} 2`)
 }
+
+// window.navigation knows the tab's entries of its own site, in pages that are
+// loaded again and in those that were kept for Back.
+func TestNavigationEntries(t *testing.T) {
+	for _, kept := range []bool{true, false} {
+		t.Run(fmt.Sprint("kept ", kept), func(t *testing.T) {
+			s := newWebSite(t)
+			page := func(host, path, name string) {
+				never := ""
+				if !kept {
+					never = `<script>new BroadcastChannel("x")</script>`
+				}
+				s.page(host+path, `<title>x</title><script>
+					const say = () => { const n = navigation; document.title = "`+name+` " + n.currentEntry.index + "/" + n.entries().map((e) => e.url.replace("https://app.test", "") + (e.sameDocument ? "*" : "")).join() + " " + n.activation.navigationType + " " + JSON.stringify(n.currentEntry.getState()) + " " + (n.entries().indexOf(self.mine) + 1) + (self.key === n.currentEntry.key); };
+					addEventListener("pageshow", (e) => setTimeout(say));
+					const mark = () => { navigation.updateCurrentEntry({ state: 7 }); self.mine = navigation.currentEntry; self.key = sessionStorage.key1 = mine.key; say(); };
+					const on = () => { navigation.navigate("#p"); say(); };
+					const back = () => { navigation.back(); };
+					const first = () => { navigation.traverseTo(sessionStorage.key1).finished.then(say); };
+				</script><button id=mark onclick="mark()">m</button><button id=on onclick="on()">p</button><button id=back onclick="back()">b</button><button id=first onclick="first()">f</button>`+never)
+			}
+			page("app.test", "/", "a")
+			page("app.test", "/b", "b")
+			page("other.test", "/", "o")
+			b := s.open(t, s.profile(), "https://app.test/")
+			w := b.win.tab()
+			b.title("a 0//* replace undefined 0false")
+			b.click("mark")
+			b.title("a 0//* replace 7 1true")
+			b.click("on")
+			b.title("a 1//*,/#p* replace undefined 1false")
+			w.navigate("https://app.test/b", true)
+			b.title("b 2//,/#p,/b* push undefined 0false")
+			b.click("back")
+			if kept {
+				b.title("a 1//*,/#p*,/b traverse undefined 1false")
+			} else {
+				b.title("a 1//*,/#p*,/b traverse undefined 0false")
+			}
+			b.click("first")
+			b.title("a 0//*,/#p*,/b traverse 7 " + map[bool]string{true: "1true", false: "0false"}[kept])
+			w.navigate("https://other.test/", true)
+			b.title("o 0/https://other.test/* push undefined 0false")
+			w.goBack(-1)
+			if kept {
+				b.title("a 0//* traverse 7 1true")
+			} else {
+				b.title("a 0//* traverse 7 0false")
+			}
+		})
+	}
+}

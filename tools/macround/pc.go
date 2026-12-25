@@ -288,7 +288,15 @@ func (m *mac) save(ctx context.Context, folder, message string, withShot bool, f
 		say("%s, %d bytes", filepath.ToSlash(rel), len(b))
 		return f.Close()
 	}
-	for name, cmd := range map[string]string{"debug-log.txt": "cat " + logOn, "dmesg.txt": "dmesg"} {
+	cmds := map[string]string{"dmesg.txt": "dmesg"}
+	ls, err := m.exec(ctx, "ls /ram")
+	if err != nil {
+		return err
+	}
+	for _, log := range gomiumLog.FindAllString(string(ls), -1) {
+		cmds[log] = "cat /ram/" + log
+	}
+	for name, cmd := range cmds {
 		b, err := m.exec(ctx, cmd)
 		if err != nil {
 			say("without %s: %v", name, err)
