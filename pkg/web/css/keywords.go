@@ -26,6 +26,10 @@ var keywords = [propCount]string{
 	propCaptionSide:       " top bottom ",
 	propEmptyCells:        " show hide ",
 	propFieldSizing:       " fixed content ",
+	propOldOrient:         " horizontal vertical inline-axis block-axis ",
+	propOldDirection:      " normal reverse ",
+	propOldPack:           " start end center justify ",
+	propOldAlign:          " stretch start end center baseline ",
 	propIsolation:         " auto isolate ",
 }
 

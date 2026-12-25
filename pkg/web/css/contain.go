@@ -92,7 +92,8 @@ func parseIntrinsic(val string) (l Length, auto, ok bool) {
 // here, which parts of a line of text can't have.
 func (st *Style) Contains(c Containment) bool {
 	have := st.Contain
-	if have == 0 || st.Display == "inline" || st.Display == "contents" || strings.HasPrefix(st.Display, "table-") && st.Display != "table-cell" && st.Display != "table-caption" {
+	apart := st.Float == "left" || st.Float == "right" || st.Position == "absolute" || st.Position == "fixed" // a block, whatever display says
+	if have == 0 || st.Display == "inline" && !apart || st.Display == "contents" || strings.HasPrefix(st.Display, "table-") && st.Display != "table-cell" && st.Display != "table-caption" {
 		return false
 	}
 	if have&containSeen != 0 {

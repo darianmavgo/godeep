@@ -254,7 +254,7 @@
       if (status === "error") return this.#fail();
       r.sent = false;
       if (status === "index") r.error = new RangeError(`The frame index provided (${r.frame}) is outside the range [0, ${this.#tracks.all[this.#tracks.at].frameCount}).`);
-      else if (status === "nothing") {
+      else if (status === "nothing" || status === "cut") {
         if (this.#complete) r.error = new RangeError(`Unexpected end of image. Request for frame index ${r.frame} can't be satisfied.`);
       } else r.result = { complete: true, image: page.frame(format, w, h, bytes, colorsOf(matrix, full, primaries, transfer), ...turns[turn], at, long < 0 ? null : long) };
       this.#satisfy();

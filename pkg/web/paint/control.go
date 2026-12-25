@@ -101,10 +101,7 @@ func (p painter) control(b *layout.Box) {
 		return
 	}
 	cx, cy := b.X+b.BorderW[3]+b.Pad[3], b.Y+b.BorderW[0]+b.Pad[0]
-	if b.Style.Appearance == "none" {
-		if layout.FieldType(b.Node) == "range" { // the thumb is still the browser's
-			p.thumb(b, cx, cy, p.theme(b))
-		}
+	if b.Style.FieldParts != nil && p.fieldParts(b, cx, cy) || b.Style.Appearance == "none" {
 		return
 	}
 	switch {
@@ -271,13 +268,34 @@ func (p painter) fileButton(b *layout.Box) {
 	if b.Button <= 0 || b.Anon || len(b.Lines) == 0 {
 		return
 	}
+	if box, own := layout.FileButtonBox(b); box != nil {
+		in, undo, ok := p, func() {}, true
+		if b.Style.Overflow == "hidden" {
+			in, undo, ok = p.into(b)
+		}
+		if ok {
+			if own {
+				in.ownButton(b, box.X, box.Y, box.W, box.H)
+			} else {
+				in.box(box)
+			}
+		}
+		if undo != nil {
+			undo()
+		}
+		return
+	}
+	p.ownButton(b, b.X+b.BorderW[3]+b.Pad[3], b.Lines[0].Y-3, b.Button, b.Lines[0].H+6)
+}
+
+// ownButton draws a button of the file field b as the browser does.
+func (p painter) ownButton(b *layout.Box, x, y, w, h float64) {
 	face, edge := gray(239, 255), gray(118, 255)
 	if b.Node.HasAttr("disabled") {
 		face.A, edge.A = 77, 77
 	}
-	x, y, h := b.X+b.BorderW[3]+b.Pad[3], b.Lines[0].Y-3, b.Lines[0].H+6
-	p.roundedRect(x, y, b.Button, h, skia.Round(3), p.applyOpacity(face))
-	x0, y0, x1, y1 := p.onPixels(x, y, b.Button, h)
+	p.roundedRect(x, y, w, h, skia.Round(3), p.applyOpacity(face))
+	x0, y0, x1, y1 := p.onPixels(x, y, w, h)
 	skia.StrokeRoundedRect(p.dst, x0*p.s, (y0+p.offY)*p.s, (x1-x0)*p.s, (y1-y0)*p.s, skia.Round(3*p.s), max(1, math.Floor(p.s)), p.applyOpacity(edge))
 }
 

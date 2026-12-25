@@ -58,6 +58,14 @@ input[type="range"] { margin: 2px; }
 input[type="date"], input[type="time"], input[type="datetime-local"], input[type="month"], input[type="week"] { padding: 0 0 0 1px; font-family: monospace; }
 input[type="color"] { box-sizing: border-box; width: 50px; height: 27px; border: 1px solid #767676; padding: 1px 2px; background-color: #efefef; }
 input[type="file"] { padding: 0; border: 0; background-color: transparent; color: inherit; }
+input::file-selector-button { box-sizing: border-box; appearance: auto; border: 2px outset #767676; padding: 1px 6px; margin-inline-end: 4px; background-color: #efefef; color: #000; white-space: pre; }
+input:disabled::file-selector-button { color: rgba(16, 16, 16, 0.3); background-color: rgba(239, 239, 239, 0.3); border-color: rgba(118, 118, 118, 0.3); }
+input::-webkit-slider-runnable-track { display: block; box-sizing: border-box; }
+input::-webkit-slider-thumb { display: block; box-sizing: border-box; appearance: auto; }
+input::-webkit-color-swatch-wrapper { box-sizing: border-box; padding: 4px 2px; }
+input::-webkit-color-swatch { border: 1px solid #777; }
+progress::-webkit-progress-bar { box-sizing: border-box; width: 100%; height: 100%; background-color: #808080; }
+progress::-webkit-progress-value { box-sizing: border-box; height: 100%; background-color: #008000; }
 progress, meter { display: inline-block; box-sizing: border-box; height: 1em; width: 10em; vertical-align: -0.2em; appearance: auto; }
 meter { width: 5em; }
 fieldset { margin: 0 2px; border: 2px groove threedface; padding: 0.35em 0.75em 0.625em; }
