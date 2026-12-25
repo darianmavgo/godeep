@@ -32,6 +32,11 @@ type Nodes struct {
 	pages map[*dom.Node]*content.Page // by their documents
 	parts map[partOf]*dom.Node
 
+	past    history // what the client has changed
+	steps   int     // of the command that runs
+	editing bool
+	moved   *dom.Node // by the step that was just done: it is that one that is told to have moved
+
 	waits, inside bool // Follow is to run, or runs
 
 	lastBackend int

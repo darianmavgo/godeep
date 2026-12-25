@@ -23,8 +23,8 @@ import (
 // comes back has to be the same. testdata/NAME.txt has what Chromium 162 said. With
 // DEVTOOLS_CHROMIUM, the path of a Chromium, a test asks that one and writes the file.
 
-// client is one who sends commands.
-type client interface {
+// asker is one who sends commands.
+type asker interface {
 	// do sends a command and returns all messages up to its answer.
 	do(method, params string) []string
 	// run runs a script in the page and returns the messages that come of it.
@@ -120,29 +120,117 @@ func sortedKeys(m map[string]any) []string {
 	return l
 }
 
+// steps that name a node by a selector or search are more than one command. Selectors in the
+// parameters of NODE stand for nodes too.
+var ofNode = regexp.MustCompile(`"(targetNodeId|insertBeforeNodeId)": "([^"]+)"`)
+
+var rootOfAnswer = regexp.MustCompile(`"root":\{"nodeId":(\d+)`)
+
+func byName(c asker, root int, step string, plain func([]string) string) (string, bool) {
+	what, rest, _ := strings.Cut(step, " ")
+	var b strings.Builder
+	last := func(l []string) (m struct {
+		Result struct {
+			NodeID      int    `json:"nodeId"`
+			SearchID    string `json:"searchId"`
+			ResultCount int    `json:"resultCount"`
+		}
+	}) {
+		_ = json.Unmarshal([]byte(l[len(l)-1]), &m)
+		return m
+	}
+	say := func(l []string) {
+		b.WriteString(plain(l))
+	}
+	id := func(sel string) string {
+		l := c.do("DOM.querySelector", fmt.Sprintf(`{"nodeId":%d,"selector":%q}`, root, sel))
+		say(l)
+		return strconv.Itoa(last(l).Result.NodeID)
+	}
+	switch {
+	case what == "BOX":
+		sel, before := strings.CutSuffix(rest, "::before")
+		n := `{"nodeId":` + id(sel) + `}`
+		if before {
+			l := c.do("DOM.describeNode", n)
+			n = `{` + regexp.MustCompile(`"backendNodeId":\d+`).FindString(l[0][strings.Index(l[0], `"pseudoElements"`):]) + `}`
+		}
+		say(c.do("DOM.getBoxModel", n))
+		say(c.do("DOM.getContentQuads", n))
+	case what == "FIND":
+		q, _ := json.Marshal(rest)
+		l := c.do("DOM.performSearch", `{"query":`+string(q)+`}`)
+		m := last(l).Result
+		fmt.Fprintf(&b, "%d found\n", m.ResultCount)
+		if m.ResultCount > 0 {
+			say(c.do("DOM.getSearchResults", fmt.Sprintf(`{"searchId":%q,"fromIndex":0,"toIndex":%d}`, m.SearchID, m.ResultCount)))
+		}
+	case strings.HasPrefix(rest, "NODE "):
+		sel, more, has := strings.Cut(strings.TrimPrefix(rest, "NODE "), " {")
+		n := id(sel)
+		if !has {
+			say(c.do(what, `{"nodeId":`+n+`}`))
+			break
+		}
+		more = ofNode.ReplaceAllStringFunc(more, func(s string) string {
+			m := ofNode.FindStringSubmatch(s)
+			return `"` + m[1] + `": ` + id(m[2])
+		})
+		say(c.do(what, `{"nodeId":`+n+`, `+more))
+	default:
+		return "", false
+	}
+	return b.String(), true
+}
+
 // like runs steps in a page of the site: "Domain.method PARAMS", "run SCRIPT"
 // or, for one whose messages come as time will have it, "load SCRIPT": they aren't compared.
 func like(t *testing.T, name string, pages map[string]string, steps ...string) {
 	at := site(t, pages)
-	say := func(c client) string {
+	say := func(c asker) string {
 		l := &names{site: at, backend: map[string]string{}, frames: map[string]string{}}
 		var b strings.Builder
+		root := 1
+		// Whether something can be scrolled is told with the next picture, whenever that is: it
+		// is noted at the next step "run".
+		var later []string
+		plain := func(got []string) string {
+			var b strings.Builder
+			for _, m := range got {
+				if strings.Contains(m, `"DOM.scrollableFlagUpdated"`) {
+					later = append(later, m)
+					continue
+				}
+				if id := rootOfAnswer.FindStringSubmatch(m); id != nil {
+					root, _ = strconv.Atoi(id[1])
+				}
+				b.WriteString(l.plain(t, m))
+			}
+			return b.String()
+		}
 		for _, step := range steps {
 			fmt.Fprintf(&b, "=== %s\n", step)
+			if s, ok := byName(c, root, step, plain); ok {
+				b.WriteString(s)
+				continue
+			}
 			what, rest, _ := strings.Cut(step, " ")
 			var got []string
 			switch what {
 			case "run":
 				got = c.run(rest)
+				b.WriteString(plain(got))
+				for _, m := range later {
+					b.WriteString(l.plain(t, m))
+				}
+				later, got = nil, nil
 			case "load":
 				c.run(rest)
 				l.backend, l.nodes = map[string]string{}, map[string]string{}
 			default:
 				got = c.do(what, l.back(rest))
 			}
-			for _, m := range got {
-				b.WriteString(l.plain(t, m))
-			}
+			b.WriteString(plain(got))
 		}
 		return b.String()
 	}
