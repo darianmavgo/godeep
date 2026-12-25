@@ -2039,7 +2039,10 @@
       const opens = tag === "details" && low === "open" && !this.hasAttribute(n);
       const own = owning;
       owning = false;
+      const handles = low.charCodeAt(0) === 111 && low.charCodeAt(1) === 110; // "on"
+      if (handles) _int.__attrHandler(this, low, false);
       D("setAttr", checkNode(this), n, v, own);
+      if (handles) _int.__attrHandler(this, low, true);
       if (explicit !== null) explicit.get(this)?.delete(low);
       if (opens) _int.__opened(this, true);
       if ((tag === "body" || tag === "frameset") && ofWindow.has(low)) bodyRead(this, low, true);
@@ -2070,7 +2073,10 @@
       if (old === null) return;
       const who = watched(this, "attributes");
       const showed = this[LN] === "img" ? imageNow(this) : null;
+      const handles = low.charCodeAt(0) === 111 && low.charCodeAt(1) === 110;
+      if (handles) _int.__attrHandler(this, low, false);
       D("removeAttr", checkNode(this), n);
+      if (handles) _int.__attrHandler(this, low, true);
       if (explicit !== null) explicit.get(this)?.delete(low);
       if (low === "open" && this[LN] === "details") _int.__opened(this, false);
       if (attrNodes) attrGone(this, low, old);
@@ -2709,6 +2715,7 @@
     if (!take) return;
     let fn = null;
     if (src !== null) {
+      g[name] = null; // it doesn't hear of what is wrong with the new one
       try { fn = _int.__handlerOf(src, name, null, b); } catch (e) { _int.__reportError(e); }
     }
     g[name] = fn;
