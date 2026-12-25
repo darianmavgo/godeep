@@ -1874,6 +1874,27 @@ func (e *engine) pseudoNode(host *dom.Node, tag string, pst *css.Style, cache *m
 	return pn
 }
 
+// folded gives the children of the details element n that have a place: its first
+// summary and, if it is open, the rest. That is in one box, its
+// ::details-content, which shows if n sets out its children as items.
+func (e *engine) folded(n *dom.Node, kids []*dom.Node) []*dom.Node {
+	var out, rest []*dom.Node
+	for _, c := range kids {
+		if len(out) == 0 && c.Type == dom.TypeElement && c.Tag == "summary" {
+			out = append(out, c)
+		} else {
+			rest = append(rest, c)
+		}
+	}
+	if !n.HasAttr("open") || len(rest) == 0 {
+		return out
+	}
+	if d := e.style(n).Display; strings.HasSuffix(d, "flex") || strings.HasSuffix(d, "grid") {
+		return append(out, e.anonymous(n, rest, "block"))
+	}
+	return append(out, rest...)
+}
+
 func (e *engine) composedChildren(n *dom.Node) []*dom.Node {
 	if n == nil {
 		return nil
@@ -1885,6 +1906,8 @@ func (e *engine) composedChildren(n *dom.Node) []*dom.Node {
 	kids = e.flat(n)
 	if n.Tag == "ruby" {
 		kids = e.ruby(n, kids)
+	} else if n.Tag == "details" && n.NS == "" {
+		kids = e.folded(n, kids)
 	}
 	kids = e.withBackdrops(kids)
 	if n.Type == dom.TypeElement {

@@ -144,3 +144,7 @@ func (n *Node) DropLive(name string) {
 		n.SetAttr(name, *m)
 	}
 }
+
+// Holds reports whether the control holds a name of its own by now, which the
+// markup doesn't change any more.
+func (n *Node) Holds(name string) bool { _, kept := n.marked[name]; return kept }

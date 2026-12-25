@@ -112,3 +112,47 @@ func TestEditByScript(t *testing.T) {
 		{`try { p.contentEditable = "what" } catch (e) { e.name + p.contentEditable }`, "SyntaxErrorinherit"},
 	})
 }
+
+// Lists, indenting and alignment change what is selected and no more. The
+// results are Chromium 162's.
+func TestEditLists(t *testing.T) {
+	p := loadHTML(t, `<!doctype html><div id=e contenteditable></div><script>
+const run = (html, from, to, command) => {
+	e.innerHTML = html;
+	getSelection().setBaseAndExtent(document.getElementById(from), 0, document.getElementById(to), 1);
+	const ok = document.execCommand(command);
+	return ok + e.innerHTML.replace(/ (id|style|class)="[^"]*"/g, "");
+};</script>`)
+	evalAll(t, p, [][2]string{
+		{`run("<ul><li>a</li><li id=b>b</li><li>c</li></ul>", "b", "b", "insertorderedlist")`, "true<ul><li>a</li></ul><ol><li>b</li></ol><ul><li>c</li></ul>"},
+		{`run("<ol><li>a</li></ol><p id=b>b</p><ol><li>c</li></ol>", "b", "b", "insertorderedlist")`, "true<ol><li>a</li><li>b</li><li>c</li></ol>"},
+		{`run("<ol><li id=a>a</li><ol><li>b</li></ol></ol>", "a", "a", "indent")`, "true<ol><ol><li>a</li><li>b</li></ol></ol>"},
+		{`run("<table><tbody><tr><td id=a>a</td><td id=b>b</td></tr></tbody></table>", "a", "b", "insertunorderedlist")`, "true<table><tbody><tr><td><ul><li>a</li></ul></td><td><ul><li>b</li></ul></td></tr></tbody></table>"},
+		{`run("<p id=a>a</p>", "a", "a", "outdent")`, "true<p>a</p>"},
+		{`run("<p id=a>a</p>", "a", "a", "justifyleft") + a.hasAttribute("style")`, "true<p>a</p>false"},
+		{`run("<p id=a>a</p>", "a", "a", "justifyright") + a.style.textAlign`, "true<p>a</p>right"},
+	})
+}
+
+// Deleting, typing and new paragraphs next to spaces, in boxes and in lists.
+// The results are Chromium 162's.
+func TestEditSpaces(t *testing.T) {
+	p := loadHTML(t, `<!doctype html><div id=e contenteditable></div><div id=plain contenteditable=plaintext-only>text</div><script>
+const run = (html, id, at, command, value) => {
+	e.innerHTML = html;
+	const n = document.getElementById(id).firstChild;
+	getSelection().collapse(n, at < 0 ? n.data.length : at);
+	document.execCommand(command, false, value);
+	return e.innerHTML.replace(/ (id|style)="[^"]*"/g, "");
+};</script>`)
+	evalAll(t, p, [][2]string{
+		{`run("<p id=a>a&nbsp; &nbsp;b</p>", "a", 2, "delete")`, "<p>a&nbsp; b</p>"},
+		{`run("<p id=a>foo  bar</p>", "a", 3, "forwarddelete")`, "<p>foobar</p>"},
+		{`run("<p id=a>  abc</p>", "a", 3, "delete")`, "<p>bc</p>"},
+		{`run("<pre id=a>foo\n\nbar</pre>", "a", 3, "forwarddelete")`, "<pre>foo\nbar</pre>"},
+		{`run("<div style='display:flex'><span>abc</span><span id=a>def</span></div>", "a", 0, "delete")`, "<div><span>abcdef</span></div>"},
+		{`run("<p id=a>abc</p>", "a", -1, "inserttext", " ")`, "<p>abc&nbsp;</p>"},
+		{`run("<ol><li><div id=a>foobar</div></li></ol>", "a", 3, "insertparagraph")`, "<ol><li><div>foo</div></li><li><div>bar</div></li></ol>"},
+		{`getSelection().selectAllChildren(plain); document.execCommand("bold") + plain.innerHTML + document.queryCommandEnabled("bold")`, "falsetextfalse"},
+	})
+}
