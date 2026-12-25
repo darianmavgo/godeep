@@ -1,0 +1,19 @@
+<!doctype html><body><script>
+const log=[],types=["text/javascript","TEXT/JavaScript; charset=utf-8","application/javascript","application/x-javascript","text/x-javascript","text/ecmascript","text/jscript","text/livescript","text/javascript1.5","text/javascript1.6","text/plain","text/html","application/json","text/json","application/x+json","text/x+json","application/jsonx","text/css","application/octet-stream","image/png",""];
+const src={js:"export default 1",json:"{\"a\":1}",text:"plain"};
+const say=(k,p)=>{let t;return Promise.race([p,new Promise((_,n)=>{t=setTimeout(()=>n(new Error("no answer")),1500)})]).then(v=>log.push(k+"\t"+v),e=>log.push(k+"\t"+(e&&e.name)))};
+(async()=>{
+ for(const t of types)for(const w of["blob","data"]){
+  const at=s=>w=="blob"?URL.createObjectURL(new Blob([s],{type:t})):"data:"+t+","+encodeURIComponent(s);
+  await say(`js ${w} ${t}`,import(at(src.js)).then(m=>m.default));
+  await say(`json ${w} ${t}`,import(at(src.json),{with:{type:"json"}}).then(m=>JSON.stringify(m.default)));
+  await say(`text ${w} ${t}`,import(at(src.text),{with:{type:"text"}}).then(m=>m.default));
+  await say(`static ${w} ${t}`,import("data:text/javascript,"+encodeURIComponent(`export {default} from ${JSON.stringify(at(src.js))}`)).then(m=>m.default));
+  await say(`element ${w} ${t}`,new Promise(y=>{const s=document.createElement("script");s.type="module";s.onload=()=>y("load");s.onerror=()=>y("error");s.src=at(src.js);document.body.append(s)}));
+  await say(`classic ${w} ${t}`,new Promise(y=>{const s=document.createElement("script");s.onload=()=>y("load");s.onerror=()=>y("error");s.src=at("1");document.body.append(s)}));
+  await say(`worker ${w} ${t}`,new Promise(y=>{const k=new Worker(at("postMessage(1)"),{type:"module"});k.onmessage=()=>{y("runs");k.terminate()};k.onerror=()=>y("error")}));
+  await say(`worklet ${w} ${t}`,new OfflineAudioContext(1,1,48000).audioWorklet.addModule(at("1")).then(()=>"added"));
+ }
+ log.push("DONE");
+})();
+</script>

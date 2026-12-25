@@ -534,12 +534,12 @@
     if (u.protocol !== "data:" && u.protocol !== "blob:" && u.origin !== g.location.origin || u.protocol === "blob:" && u.origin !== g.location.origin && u.origin !== "null") {
       throw new DOMException(what + "Script at '" + u.href + "' cannot be accessed from origin '" + g.location.origin + "'.", "SecurityError");
     }
-    let source = "", have = false;
+    let source = "", have = false, mime = "";
     if (u.protocol === "blob:") {
       const b = objectURLs.get(u.href.split("#")[0]);
-      if (b instanceof Blob) { source = new TextDecoder().decode(b._bytes); have = true; }
+      if (b instanceof Blob) { source = new TextDecoder().decode(b._bytes); have = true; mime = b.type; }
     }
-    return host("worker", "start", kind, u.href, source, have, type, name, credentials);
+    return host("worker", "start", kind, u.href, source, have, type, name, credentials, mime);
   };
   class Worker extends EventTarget {
     #id;
