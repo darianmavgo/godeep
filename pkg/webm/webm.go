@@ -237,6 +237,9 @@ func (br *bufReader) readElementHeader(at, end int64) (id uint32, dataStart, dat
 		return id, dataStart, end, true, nil
 	}
 	if sz > uint64(end-dataStart) {
+		if id == idSegment || id == idCluster { // a file that is cut off has what came before
+			return id, dataStart, end, false, nil
+		}
 		return 0, 0, 0, false, errShort
 	}
 	return id, dataStart, dataStart + int64(sz), false, nil
@@ -414,7 +417,7 @@ func (p *parser) parseSegment(br *bufReader, start, end int64) error {
 	for at < end {
 		id, dataStart, dataEnd, unknown, err := br.readElementHeader(at, end)
 		if err != nil {
-			if errors.Is(err, io.EOF) {
+			if errors.Is(err, io.EOF) || p.totalSamples > 0 { // what follows is damaged or cut off
 				break
 			}
 			return err
@@ -446,8 +449,14 @@ func (p *parser) parseSegment(br *bufReader, start, end int64) error {
 			at = dataEnd
 		case idCluster:
 			nextAt, err := p.parseCluster(br, dataStart, dataEnd, unknown)
-			if err != nil {
-				return err
+			if err != nil { // damaged: the next one may be whole
+				if p.totalSamples == 0 {
+					return err
+				}
+				if unknown {
+					return nil
+				}
+				nextAt = dataEnd
 			}
 			at = nextAt
 		case idEBML, idSegment:

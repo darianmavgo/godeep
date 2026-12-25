@@ -160,6 +160,7 @@ type mediaPlayer struct {
 	long      float64       // that length, as it was said
 	live      []float64     // setLiveSeekableRange: from, to
 	broken    bool          // the element has an error
+	cut       bool          // the file ends before the time it names, which is played to
 
 	// The clock: base at since, moving while running.
 	base    time.Duration
@@ -480,7 +481,10 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 			pl.mu.Unlock()
 			return value.FromNumber(float64(h.last)), nil
 		case "file":
-			return none, pl.file(append([]byte(nil), bytes(2)...))
+			if err := pl.file(append([]byte(nil), bytes(2)...)); err != nil {
+				pl.notes.add("error: %s", err)
+				return none, errors.New(noFileMessage(err))
+			}
 		case "load":
 			dest := "video"
 			from := p.from(pl.node)
@@ -647,7 +651,7 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 	case "play":
 		pl.notes.add("play asked for, readyState %d", pl.ready)
 		pl.wakeUp()
-		if pl.ended {
+		if pl.over() {
 			pl.seek(0)
 		}
 		pl.paused = false
@@ -688,12 +692,17 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 			size = image.Point{}
 		}
 		return fill(
-			value.FromNumber(pl.now().Seconds()), value.FromBool(pl.paused), value.FromBool(pl.seeking), value.FromBool(pl.ended),
+			value.FromNumber(pl.now().Seconds()), value.FromBool(pl.paused), value.FromBool(pl.seeking), value.FromBool(pl.over()),
 			value.FromNumber(float64(pl.ready)), value.FromNumber(d), value.FromNumber(float64(size.X)), value.FromNumber(float64(size.Y)),
 			value.FromNumber(float64(pl.shown)), value.FromNumber(float64(pl.dropped)),
 		)
 	}
 	return none, nil
+}
+
+// over is whether it stands at its end, also if it was only sought there.
+func (pl *mediaPlayer) over() bool {
+	return pl.ended || pl.paused && !pl.seeking && pl.ready > 0 && pl.duration > 0 && pl.duration != forever && pl.now() >= pl.duration
 }
 
 // forever stands for an infinite duration (a live stream).
@@ -724,7 +733,8 @@ func (p *Page) mediaType(t string) string {
 		return ""
 	}
 	if mime == "audio/mpeg" || mime == "audio/mp3" || mime == "audio/x-mp3" || mime == "audio/aac" || mime == "audio/flac" {
-		switch c := codecsParam(rest); {
+		_, said, _ := strings.Cut(t, ";")
+		switch c := codecsParam(said); {
 		case c == "", mime == "audio/mpeg" && isMP3Name(c):
 			return "probably"
 		}
@@ -827,8 +837,9 @@ func codecsParam(rest string) string {
 	return ""
 }
 
-// isMP3Name is whether a type means MP3 by codec c.
-func isMP3Name(c string) bool { return c == "mp3" || c == "mp4a.69" || c == "mp4a.6b" }
+// isMP3Name is whether a type means MP3 by codec c. Other names than these, such as
+// mp4a.6b, Chromium 162 doesn't know.
+func isMP3Name(c string) bool { return c == "mp3" || c == "mp4a.69" || c == "mp4a.6B" }
 
 // isVideoName is whether c names VP9 or AV1 by profile, level and depth. All of
 // them play.
@@ -1202,6 +1213,9 @@ func (pl *mediaPlayer) common(bufs []*mediaBuffer) []time.Duration {
 		r := pl.within(b.buffered())
 		if pl.eos && len(r) > 0 {
 			r[len(r)-1] = most
+			if pl.cut {
+				r[len(r)-1] = pl.duration
+			}
 		}
 		if i == 0 {
 			out = r
@@ -1406,13 +1420,15 @@ func (p *Page) tickMedia() (active bool) {
 		if err != nil {
 			pl.notes.add("error: %s", noAddress(err.Error()))
 			pl.run(false)
-			kind := "error"
+			kind, msg := "error", err.Error()
 			if later {
 				kind = "later"
 			} else if noFile {
-				kind = "nofile"
+				kind, msg = "nofile", noFileMessage(err)
+			} else {
+				msg = decodeMessage(err)
 			}
-			p.fireMedia(h, id, kind, err.Error())
+			p.fireMedia(h, id, kind, msg)
 		}
 	}
 	p.keyMedia(h)
@@ -1441,6 +1457,9 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 	pl.mu.Lock()
 	now := pl.now()
 	was, ready := pl.ready, pl.readyAt(now)
+	if pl.broken { // what is known stays, and no more comes
+		ready = min(ready, max(was, 1))
+	}
 	duration, lengthSet := pl.duration, pl.lengthSet
 	atEnd := duration >= 0 && now >= duration && ready > 0
 	if r := pl.buffered(); pl.eos && len(r) > 0 && now >= r[len(r)-1]-time.Millisecond {
@@ -1509,7 +1528,7 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 		fire("durationchange")
 	}
 	if known {
-		if video != nil {
+		if video != nil || pl.node != nil && pl.node.Tag == "video" { // also if it has only sound
 			fire("resize")
 		}
 		fire("loadedmetadata")
@@ -1562,9 +1581,16 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 				return true
 			}
 		}
+		if !running { // it was sought to the end
+			fire("playing")
+			if was < 4 && ready >= 4 {
+				was = 4
+				fire("canplaythrough")
+			}
+		}
 		pl.ended, pl.paused = true, true
 		fire("timeupdate", "pause", "ended")
-	case !pl.paused && !running && ready >= 3 && !pl.seeking && !pl.ended && (video == nil || pl.pic != nil && !pl.stale):
+	case !pl.paused && !running && !pl.broken && ready >= 3 && !pl.seeking && !pl.ended && (video == nil || pl.pic != nil && !pl.stale):
 		pl.run(true)
 		pl.notes.add("playing at %.1f s", now.Seconds())
 		if pl.node != nil && (pl.node.Media == nil || !pl.node.Media.Away) {
@@ -1802,7 +1828,7 @@ func (pl *mediaPlayer) decode(ctx context.Context) {
 		}
 		if err != nil && ctx.Err() == nil {
 			pl.mu.Lock()
-			pl.err = err
+			pl.err = &decodeError{track.Codec, err}
 			pl.mu.Unlock()
 			return
 		}
