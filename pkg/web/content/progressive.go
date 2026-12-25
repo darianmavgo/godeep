@@ -17,8 +17,10 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -382,8 +384,76 @@ type imageJob struct {
 	warn           string
 }
 
+// eachPicture calls do for what st, or its ::before or ::after, has a picture to
+// fetch for.
+func eachPicture(st *css.Style, do func(l *css.BGLayer, mask bool)) {
+	if st == nil {
+		return
+	}
+	for i, s := range []*css.Style{st, st.Before, st.After} {
+		if s == nil || i > 0 && s.Display == "none" {
+			continue
+		}
+		for k, layers := range s.Pictures() {
+			if k == 2 {
+				layers = layers[:min(len(layers), 1)] // the parts of a border have the same
+			}
+			for i := range layers {
+				if layers[i].URL != "" {
+					do(&layers[i], k == 1)
+				}
+			}
+		}
+	}
+}
+
+// asksPictures reports whether the pictures of the style of n are to be fetched,
+// if it has any. Chromium computes no style for what isn't shown, so its pictures
+// come once it is (p.unshown).
+func (p *Page) asksPictures(n *dom.Node) bool {
+	asks := false
+	eachPicture(p.Styles[n], func(l *css.BGLayer, _ bool) {
+		asks = asks || !strings.HasPrefix(l.URL, "data:") && !p.attemptedImages[l.URL]
+	})
+	if asks && p.isUnshown(n) {
+		if p.unshown == nil {
+			p.unshown = map[*dom.Node]int{}
+		}
+		if _, ok := p.unshown[n]; !ok {
+			p.unshowns++
+			p.unshown[n] = p.unshowns
+		}
+		return false
+	}
+	delete(p.unshown, n)
+	return true
+}
+
+// isUnshown reports whether n, or something that it is in, has no box or doesn't
+// show what is in it.
+func (p *Page) isUnshown(n *dom.Node) bool {
+	if p.unshownFrame {
+		return true
+	}
+	for at := n; at != nil; {
+		if at.Type == dom.TypeElement {
+			st := p.Styles[at]
+			if st == nil || st.Display == "none" || at != n && st.Contains(css.SeenNever) {
+				return true
+			}
+		}
+		if at.Parent == nil || at.Parent.ShadowRoot == nil {
+			at = at.Up()
+		} else if at = at.AssignedSlot(); at == nil {
+			return true
+		}
+	}
+	return false
+}
+
 // backgroundImageJobs lists the unique CSS background-image and mask-image URLs
-// of elements (including ::before/::after pseudo-elements) in a stable document order.
+// of elements (including ::before/::after pseudo-elements) in a stable document order,
+// without those of elements that aren't shown.
 func (p *Page) backgroundImageJobs() []*imageJob {
 	if p == nil || len(p.Styles) == 0 || p.Doc == nil {
 		return nil
@@ -413,40 +483,19 @@ func (p *Page) backgroundImageJobs() []*imageJob {
 		}
 		return j
 	}
-	addStyle := func(st *css.Style) {
-		if st == nil {
-			return
-		}
-		for i := range st.BG {
-			if l := &st.BG[i]; l.URL != "" {
-				j := addJob(l.URL)
-				j.layers = append(j.layers, l)
-			}
-		}
-		if st.Frame != nil && st.Frame.Of[0].URL != "" {
-			j := addJob(st.Frame.Of[0].URL)
-			j.layers = append(j.layers, &st.Frame.Of[0])
-		}
-		for i := range st.Masks {
-			if l := &st.Masks[i]; l.URL != "" {
-				j := addJob(l.URL)
-				j.mask = true
-				j.layers = append(j.layers, l)
-			}
-		}
-	}
 	var visit func(n *dom.Node)
 	visit = func(n *dom.Node) {
 		if n.ShadowRoot != nil {
 			n.ShadowRoot.Walk(visit)
 		}
-		st := p.Styles[n]
-		if st == nil {
+		if !p.asksPictures(n) {
 			return
 		}
-		addStyle(st)
-		addStyle(st.Before)
-		addStyle(st.After)
+		eachPicture(p.Styles[n], func(l *css.BGLayer, mask bool) {
+			j := addJob(l.URL)
+			j.mask = j.mask || mask
+			j.layers = append(j.layers, l)
+		})
 	}
 	p.Doc.Walk(visit)
 	return jobs
@@ -564,11 +613,26 @@ func (p *Page) attachStyleImages(changed []*css.Style) {
 	}
 }
 
-// loadStyleImages downloads the background and mask images that styles
-// computed after the page loaded brought in (a class toggled, an element
-// added). LoadHTMLWithOptions fetches the ones before that.
-func (p *Page) loadStyleImages(changed []*css.Style) {
-	if p.async == nil || p.Runtime == nil {
+// loadStyleImages downloads the background and mask images of the styles that
+// nodes got after the page loaded (a class toggled, an element added), and those of
+// what is shown now and wasn't. LoadHTMLWithOptions fetches the ones before that.
+func (p *Page) loadStyleImages(nodes []*dom.Node) {
+	if p.async == nil {
+		return
+	}
+	if p.Runtime == nil { // a page without scripts: the pointer is over something, or its frame has a box now
+		if !p.pictured {
+			return
+		}
+		asks := func(n *dom.Node) (yes bool) {
+			if p.asksPictures(n) {
+				eachPicture(p.Styles[n], func(l *css.BGLayer, _ bool) { yes = yes || !p.attemptedImages[l.URL] })
+			}
+			return yes
+		}
+		if slices.ContainsFunc(nodes, asks) || slices.ContainsFunc(slices.Collect(maps.Keys(p.unshown)), asks) {
+			p.startAsyncImages(p.load, p.unfetchedBackgroundImageJobs(), p.onUpdate)
+		}
 		return
 	}
 	if p.attemptedImages == nil { // the page came without any
@@ -603,20 +667,16 @@ func (p *Page) loadStyleImages(changed []*css.Style) {
 			p.boxDirty, p.frameDirty = true, true
 		})
 	}
-	for _, st := range changed {
-		for _, s := range []*css.Style{st, st.Before, st.After} {
-			if s != nil {
-				for i := range s.BG {
-					add(s.BG[i].URL, false)
-				}
-				for i := range s.Masks {
-					add(s.Masks[i].URL, true)
-				}
-				if s.Frame != nil {
-					add(s.Frame.Of[0].URL, false)
-				}
-			}
+	load := func(n *dom.Node) {
+		if p.asksPictures(n) {
+			eachPicture(p.Styles[n], func(l *css.BGLayer, mask bool) { add(l.URL, mask) })
 		}
+	}
+	for _, n := range nodes {
+		load(n)
+	}
+	for _, n := range slices.SortedFunc(maps.Keys(p.unshown), func(a, b *dom.Node) int { return p.unshown[a] - p.unshown[b] }) {
+		load(n)
 	}
 }
 

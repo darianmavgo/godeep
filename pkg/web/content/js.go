@@ -784,7 +784,7 @@ func (p *Page) refreshStyles() {
 	around := p.look(&res)
 	p.svgsDirty = p.svgsDirty || restyled
 	p.attachStyleImages(res.Changed)
-	p.loadStyleImages(res.Changed)
+	p.loadStyleImages(res.Nodes)
 	if !p.boxDirty && p.lastBox != nil && (!res.Layout || p.layoutAround(&res, around)) {
 		// Only paint changed (a background, an opacity), or what is around it
 		// is laid out: keep the layout.

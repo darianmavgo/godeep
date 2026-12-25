@@ -103,6 +103,7 @@ type Options struct {
 	control             *swVersion // the service worker of the page it inherits from
 	Hidden              bool       // the page opens in a tab behind another
 	quiet, away         bool       // see quietAway and frameAway
+	unshownFrame        bool       // see setUnshown
 	name                *frameName // nil: not in a frame
 	signed              *SignIn    // for a frame: what was sent from the page that was there
 	onSigned            func(SignIn)
@@ -313,6 +314,9 @@ type Page struct {
 	fonts               *skia.Fonts
 	urlImages           map[string]image.Image
 	cssReferrers        map[string]cssReferrer // resolved CSS asset URL -> originating stylesheet URL & policy
+	unshown             map[*dom.Node]int      // those whose styles have pictures that are fetched once they are shown, in their order
+	unshowns            int                    // counts them
+	pictured            bool                   // the pictures that styles had at first have been asked for
 	attemptedImages     map[string]bool        // the pictures of backgrounds and masks that have been asked for
 	sheets              sheets
 	fetcher             *fetch.Fetcher
@@ -355,6 +359,7 @@ type Page struct {
 	lead                leading    // whether it may send the whole tab elsewhere
 	hidden              bool       // see SetHidden
 	quiet, away         bool       // see quietAway and frameAway
+	unshownFrame        bool       // see setUnshown
 	frameName           *frameName // nil: not in a frame
 	own                 *ownView
 	csp                 fetch.CSPs
@@ -854,6 +859,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		hidden:              opt.Hidden,
 		quiet:               opt.quiet,
 		away:                opt.away,
+		unshownFrame:        opt.unshownFrame,
 		frameName:           opt.name,
 		own:                 opt.view,
 		bindWebRTC:          opt.BindWebRTC,
@@ -1318,6 +1324,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		// Images download while scripts run and after the page is shown.
 		close(shown)
 		out.startAsyncImages(out.load, out.backgroundImageJobs(), opt.OnUpdate)
+		out.pictured = true
 	} else {
 		out.fetchImagesSync(ctx, out.backgroundImageJobs())
 	}

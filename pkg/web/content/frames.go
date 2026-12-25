@@ -364,6 +364,7 @@ func (p *Page) showFrame(n *dom.Node, f *frame, sub *Page) {
 		}
 	}
 	sub.SetHidden(p.hidden) // which may have changed since it began to load
+	sub.setUnshown(p.isUnshown(n))
 	sub.setAway(p.frameAway(n))
 	p.boxDirty, p.frameDirty = true, true
 	for _, m := range f.early {
@@ -491,6 +492,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		Hidden:         p.hidden,
 		quiet:          p.quietAway(n, f),
 		away:           p.frameAway(n),
+		unshownFrame:   p.isUnshown(n),
 		name:           f.name,
 		History:        f.name.trail.history(),
 		Visit:          f.name.trail.visit(),
@@ -655,6 +657,7 @@ func (p *Page) fitFrames() {
 		}
 		w, h := p.frameSize(n)
 		if f.page != nil {
+			f.page.setUnshown(p.isUnshown(n))
 			f.page.setAway(p.frameAway(n))
 		}
 		switch {
