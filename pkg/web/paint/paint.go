@@ -496,7 +496,14 @@ func (p painter) straight(b *layout.Box) {
 					q.box(ib)
 				}
 			}
-			childPainter.text(&ln)
+			q := childPainter
+			if b.Node != nil && !b.Anon && layout.IsMenu(b.Node) {
+				x0, x1 := layout.MenuText(b)
+				if ln.Runs[0].W > x1-x0 { // it is cut off
+					q.dst = q.dst.SubImage(image.Rect(int(math.Round(x0*q.s)), q.dst.Rect.Min.Y, int(math.Round(max(x0, x1)*q.s)), q.dst.Rect.Max.Y)).(*image.NRGBA)
+				}
+			}
+			q.text(&ln)
 		}
 	}
 
