@@ -96,6 +96,7 @@
         return ["W", cloner.name, bytes(p[0]), ...p.slice(1)];
       }
       if (streamKind(x)) throw new DOMException(what + "A " + streamKind(x) + " could not be cloned because it was not transferred.", "DataCloneError");
+      if (_int.__oldFile(x)) throw new DOMException(what + _int.__oldFile(x) + " could not be cloned.", "DataCloneError");
       if (x instanceof MessagePort) throw new DOMException(what + "A MessagePort could not be cloned because it was not transferred.", "DataCloneError");
       seen.set(x, seen.size);
       if (Array.isArray(x)) {
@@ -700,6 +701,7 @@
       return;
     }
     if (!shared && _int.__syncFiles) _int.__syncFiles();
+    _int.__oldFiles();
     // FileReaderSync is only here.
     class FileReaderSync {
       #of(b) { if (!(b instanceof Blob)) throw new TypeError("parameter 1 is not of type 'Blob'."); return b._bytes; }

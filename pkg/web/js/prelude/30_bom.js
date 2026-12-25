@@ -5656,7 +5656,6 @@
     queryLocalFonts() { return Promise.resolve([]); },
     getScreenDetails() { return Promise.reject(new DOMException("Permission denied", "NotAllowedError")); },
     fetchLater() { return { activated: false }; },
-    webkitRequestFileSystem() {}, webkitResolveLocalFileSystemURL() {},
   })) {
     if (!(k in g)) define(g, k, fn);
   }
