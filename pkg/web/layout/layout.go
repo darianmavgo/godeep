@@ -291,8 +291,9 @@ type engine struct {
 	byRoom       map[*dom.Node]bool
 	spare        *rooms
 	unstyled     *css.Style
-	quirks       bool // lines are as high as in quirks mode
-	old          bool // the document is in quirks mode
+	wholes       map[*css.Style]*css.Style // see whole
+	quirks       bool                      // lines are as high as in quirks mode
+	old          bool                      // the document is in quirks mode
 }
 
 func (e *engine) floatBoundsAt(y, h, left, right float64) (float64, float64) {
@@ -400,6 +401,9 @@ func (e *engine) findFloatY(startY, needW, h, left, right float64) (float64, flo
 func (e *engine) style(n *dom.Node) *css.Style {
 	if n != nil {
 		if s, ok := e.styles[n]; ok && s != nil {
+			if s.Display == "inline" && (isField(n) || n.Tag == "button") {
+				return e.whole(s)
+			}
 			return s
 		}
 		if s, ok := e.pseudoStyles[n]; ok && s != nil {
@@ -410,6 +414,20 @@ func (e *engine) style(n *dom.Node) *css.Style {
 		e.unstyled = css.Initial()
 	}
 	return e.unstyled
+}
+
+// whole is the style of a field that is inline, which has a box in one piece all the same.
+func (e *engine) whole(st *css.Style) *css.Style {
+	cp := e.wholes[st]
+	if cp == nil {
+		own := *st
+		own.Display = "inline-block"
+		if cp = &own; e.wholes == nil {
+			e.wholes = map[*css.Style]*css.Style{}
+		}
+		e.wholes[st] = cp
+	}
+	return cp
 }
 
 func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
@@ -515,7 +533,7 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 			chrome := pad[1] + pad[3] + bw[1] + bw[3]
 			contentW = max(0, e.shrunk(n, contentW+chrome, cbW)-chrome)
 			widthSet = true
-		} else if !widthSet && (st.Float == "left" || st.Float == "right") {
+		} else if !widthSet && !item && (st.Float == "left" || st.Float == "right") {
 			chrome := pad[1] + pad[3] + bw[1] + bw[3]
 			contentW = max(0, e.shrunk(n, contentW+chrome, cbW)-chrome)
 			widthSet = true
@@ -691,7 +709,7 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	}
 	defer func() { e.posCB = savedPosCB }()
 
-	establishesBFC := item || inColumns(st) || st.Overflow == "hidden" ||
+	establishesBFC := item || inColumns(st) || scrolls(st) ||
 		st.Float == "left" || st.Float == "right" ||
 		st.Position == "absolute" || st.Position == "fixed" ||
 		st.Display == "inline-block" || flowRoot(st) || st.Display == "table" || st.Display == "inline-table" ||
@@ -722,7 +740,7 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 
 	switch {
 	case IsMenu(n):
-		contentH = e.layoutMenu(b, n, st, contentX, contentY, contentW, specH, heightSet)
+		contentH = e.layoutMenu(b, n, st, contentX, contentY, contentW)
 	case n.Tag == "input" || n.Tag == "textarea":
 		contentH = e.layoutInput(b, n, st, contentX, contentY, contentW, specH, heightSet)
 	case isGauge(n): // what is in it is for browsers without them
@@ -784,7 +802,7 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	}
 	if !heightSet && st.ContainerType == "size" {
 		contentH = 0
-	} else if !heightSet && st.Contains(css.ContainSize) {
+	} else if !heightSet && st.Contains(css.ContainSize) && !IsMenu(n) {
 		contentH = st.Empty(1)
 	}
 	if heightSet && (specH > contentH || !growsWithContent(st)) {
@@ -832,6 +850,16 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	// A button's content is in the middle of it. Flex and grid place their own.
 	if n.Tag == "button" && contentH > natural && !strings.HasSuffix(st.Display, "flex") && !strings.HasSuffix(st.Display, "grid") {
 		shiftBoxContents(b, 0, (contentH-natural)/2)
+	}
+	// So is the line of a field.
+	if IsMenu(n) {
+		_, h, _ := e.fieldSize(n, st)
+		shiftBoxContents(b, 0, max(0, contentH-h)/2)
+	} else if _, h, ok := e.fieldSize(n, st); ok && n.Tag == "input" {
+		if heightSet {
+			h = specH
+		}
+		shiftBoxContents(b, 0, max(0, contentH-h)/2)
 	}
 	if how := st.AlignContent; how != "" && how != "normal" && (contentH > natural || st.AlignUnsafe) && (st.Display == "block" || st.Display == "inline-block" || st.Display == "list-item") && n.Tag != "button" && !inColumns(st) {
 		one := tracks{size: []float64{natural}, how: how}
@@ -939,7 +967,7 @@ func (e *engine) layoutInput(b *Box, n *dom.Node, st *css.Style, contentX, conte
 		display = strings.Repeat("•", utf8.RuneCountInString(val))
 	}
 	lineY := contentY
-	if n.Tag == "input" && heightSet && specH > strutH {
+	if n.Tag == "input" && heightSet {
 		lineY = contentY + (specH-strutH)*0.5
 	}
 	b.base = lineY + strutA
@@ -2032,20 +2060,25 @@ func (e *engine) partitionUncached(n *dom.Node) []segment {
 		segs = append(segs, segment{inlines: append([]*dom.Node(nil), inl...)})
 		inl = nil
 	}
+	inLine := func(p *dom.Node) bool { return p != n && e.style(p).Display == "inline" }
 	var addChildren func(parent *dom.Node)
 	addChildren = func(parent *dom.Node) {
 		closedDetails := parent.Type == dom.TypeElement && parent.Tag == "details" && !parent.HasAttr("open")
 		var parts []*dom.Node // of a table that isn't there
 		for _, c := range append(slices.Clip(e.composedChildren(parent)), nil) {
 			if e.isTablePart(c) && !outOfFlow(e.style(c)) {
-				if len(parts) == 0 {
+				if len(parts) == 0 && !inLine(parent) {
 					flush()
 				}
 				parts = append(parts, c)
 				continue
 			}
 			if len(parts) > 0 && (c == nil || !space(c)) {
-				segs = append(segs, segment{block: e.anonymous(parent, parts, "table")})
+				if inLine(parent) {
+					inl = append(inl, e.anonymous(parent, parts, "inline-table"))
+				} else {
+					segs = append(segs, segment{block: e.anonymous(parent, parts, "table")})
+				}
 				parts = nil
 			}
 			if c == nil || len(parts) > 0 {
@@ -2428,8 +2461,23 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 	if holdsAbsolute(st) {
 		e.inside = n
 	}
+	var parts []*dom.Node // of a table that isn't there
 	for _, c := range e.composedChildren(n) {
+		if e.isTablePart(c) && !outOfFlow(e.style(c)) {
+			parts = append(parts, c)
+			continue
+		}
+		if len(parts) > 0 {
+			if c.Type == dom.TypeText && strings.TrimSpace(c.Text) == "" {
+				continue
+			}
+			e.collectOne(e.anonymous(n, parts, "inline-table"), cbW, cbH, forMeasure, out)
+			parts = nil
+		}
 		e.collectOne(c, cbW, cbH, forMeasure, out)
+	}
+	if len(parts) > 0 {
+		e.collectOne(e.anonymous(n, parts, "inline-table"), cbW, cbH, forMeasure, out)
 	}
 	e.inside = inside
 	ends := len(*out)
@@ -2501,7 +2549,7 @@ func materialIconGlyph(name string) (string, bool) {
 
 // growsWithContent reports whether a box may be higher than its set height.
 func growsWithContent(st *css.Style) bool {
-	return strings.HasPrefix(st.Display, "table") || st.Display == "inline-table" ||
+	return strings.HasPrefix(st.Display, "table") && st.Display != "table-caption" || st.Display == "inline-table" ||
 		st.Height.Unit == css.UnitAuto && st.AspectRatio > 0 && st.Overflow != "hidden"
 }
 
