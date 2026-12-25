@@ -151,7 +151,7 @@ ok
 TypeError: The keySystem parameter is empty.
 TypeError: The supportedConfigurations parameter is empty.
 TypeError: 2 arguments required, but only 1 present.
-true true null
+true false null
 true false org.w3.clearkey
 null null null
 TypeError`
