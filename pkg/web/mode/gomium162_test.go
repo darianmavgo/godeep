@@ -55,3 +55,29 @@ func TestAreas(t *testing.T) {
 		t.Errorf("no line of the area %s", a)
 	}
 }
+
+// TestParityRatchet locks in the current Chromium 162 vs Gomium 162 gap counts
+// so closed settings can never regress without an explicit ceiling update.
+func TestParityRatchet(t *testing.T) {
+	const (
+		maxNotUsedYet  = 237
+		maxGomiumNotes = 282
+	)
+	b := Builtin()
+	notUsed := 0
+	for _, k := range b.Keys {
+		if k.Used == "not used yet" {
+			notUsed++
+		}
+	}
+	notes := len(b.Notes[Today])
+	t.Logf("Chromium 162 parity: %d/%d keys used (%d not used yet, %d gomium162 notes)",
+		len(b.Keys)-notUsed, len(b.Keys), notUsed, notes)
+	if notUsed > maxNotUsedYet {
+		t.Errorf("not-used-yet keys increased to %d (ceiling %d); close the gap or update the ratchet", notUsed, maxNotUsedYet)
+	}
+	if notes > maxGomiumNotes {
+		t.Errorf("gomium162 notes increased to %d (ceiling %d); close the gap or update the ratchet", notes, maxGomiumNotes)
+	}
+}
+

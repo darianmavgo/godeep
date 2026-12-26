@@ -77,6 +77,22 @@ func TestNativeConnectivity(t *testing.T) {
 			}
 			t.Log(r.Reason)
 		})
+		t.Run("GomiumTelemetry", func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			mem, err := cl.Exec(ctx, "cat proc:/meminfo")
+			if err != nil {
+				t.Fatalf("cat proc:/meminfo failed: %v\n%s", err, mem)
+			}
+			memText := strings.TrimSpace(string(mem))
+			if !strings.Contains(memText, "HeapAlloc") {
+				t.Fatalf("proc:/meminfo missing HeapAlloc:\n%s", memText)
+			}
+			t.Logf("proc:/meminfo:\n%s", memText)
+			if ps, err := cl.Exec(ctx, "ps"); err == nil {
+				t.Logf("ps:\n%s", strings.TrimSpace(string(ps)))
+			}
+		})
 		return
 	}
 	t.Fatalf("not connected to native godeep:\n%s", strings.Join(errs, "\n"))
