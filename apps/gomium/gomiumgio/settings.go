@@ -40,6 +40,7 @@ const (
 	homePage     = "preference.homepage"
 	ctrlTabMRU   = "preference.browser.ctrl_tab_mru"
 	textSize     = "preference.webkit.webprefs.default_font_size"
+	minTextSize  = "preference.webkit.webprefs.minimum_font_size"
 	fixedSize    = "preference.webkit.webprefs.default_fixed_font_size"
 	onStartup    = "preference.session.restore_on_startup"
 	startupPages = "preference.session.startup_urls"
@@ -53,6 +54,8 @@ const (
 	thirdParty            = "preference.profile.cookie_controls_mode"
 	thirdPartyNever       = "1"
 	thirdPartyInIncognito = "2" // blocked there only
+	doNotTrack            = "preference.enable_do_not_track"
+	universalOptOut       = "preference.universal_optout.enabled"
 )
 
 // Values of onStartup: SessionStartupPref's.
@@ -207,6 +210,7 @@ func settingsPageHTML(at string, m *mode.Mode, p searchPrefs, light bool, dialog
 		choice(barShown, "bar", "Bookmarks bar", [2]string{"Always show", barAlways}, [2]string{"Only show on New Tab page", barNewTab}, [2]string{"Always hide", barNever})
 		toggle(ctrlTabMRU, "mru", "Switch between two most recently used tabs with Ctrl+Tab", "")
 		choice(textSize, "size", "Font size", [2]string{"Very small", "9"}, [2]string{"Small", "12"}, [2]string{"Medium (Recommended)", "16"}, [2]string{"Large", "20"}, [2]string{"Very large", "24"})
+		choice(minTextSize, "min-size", "Minimum font size", [2]string{"None", "0"}, [2]string{"9 px", "9"}, [2]string{"12 px", "12"}, [2]string{"14 px", "14"}, [2]string{"16 px", "16"}, [2]string{"20 px", "20"}, [2]string{"24 px", "24"})
 	case autofillURL:
 		add(settingsRow{Kind: "open", ID: "passwords", Name: "Password Manager", Sub: "Saved passwords and whether to offer to save them", To: PasswordsURL})
 	case privacyURL:
@@ -238,6 +242,8 @@ func settingsPageHTML(at string, m *mode.Mode, p searchPrefs, light bool, dialog
 			says([2]string{"cookies-off", "Sites can't use third-party cookies to personalize content and ads, and learn about actions you take on other sites"},
 				[2]string{"cookies", "Site features that rely on third-party cookies may not work"})
 		}
+		toggle(doNotTrack, "dnt", `Send a "Do Not Track" request with your browsing traffic`, "Enabling this sends a DNT: 1 header and sets navigator.doNotTrack to 1.")
+		toggle(universalOptOut, "gpc", `Send a "Global Privacy Control" request with your browsing traffic`, "Enabling this sends a Sec-GPC: 1 header and sets navigator.globalPrivacyControl to true.")
 		add(settingsRow{Kind: "open", ID: "all-sites", Name: "See all site data and permissions", To: allSitesURL})
 	case SearchEnginesURL:
 		now, list := engineOf(m, p), append(search.For(p.Country), p.Own...)
@@ -312,7 +318,7 @@ func (w *Tab) setSetting(key, value string) {
 	if n, err := strconv.Atoi(value); key == textSize && err == nil {
 		w.choose(fixedSize, strconv.Itoa(n-3)) // SIZE_DIFFERENCE_FIXED_STANDARD
 	}
-	if key == textSize {
+	if key == textSize || key == minTextSize {
 		for _, t := range w.win.tabs {
 			t.script(func(p *content.Page, _ *dom.Node) content.ClickResult {
 				p.InvalidateSheets()

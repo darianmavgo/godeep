@@ -484,7 +484,7 @@ key	preference.webkit.webprefs.default_fixed_font_size	used	chrome/browser/ui/pr
 preference.webkit.webprefs.default_fixed_font_size	13
 key	preference.webkit.webprefs.default_font_size	used	chrome/browser/ui/prefs/prefs_tab_helper.cc	-	
 preference.webkit.webprefs.default_font_size	16
-key	preference.webkit.webprefs.minimum_font_size	not used yet	chrome/browser/ui/prefs/prefs_tab_helper.cc	-	no least size, which is the same as 0
+key	preference.webkit.webprefs.minimum_font_size	used	chrome/browser/ui/prefs/prefs_tab_helper.cc	-	least non-zero computed font size in px; 0: none
 preference.webkit.webprefs.minimum_font_size	0
 key	preference.webkit.webprefs.fonts.fixed.Zyyy	not used yet	chrome/app/resources/locale_settings_win.grd	-	the families are fixed for each platform in pkg/web/raster/families.go; Chromium works the default out at its start
 preference.webkit.webprefs.fonts.fixed.Zyyy@windows	Courier New
@@ -588,9 +588,9 @@ key	preference.generated.cookie_default_content_setting	not used yet	chrome/brow
 preference.generated.cookie_default_content_setting	computed
 key	preference.generated.third_party_cookie_blocking_setting	not used yet	chrome/browser/content_settings/generated_cookie_prefs.cc	-	made from other settings, not kept itself
 preference.generated.third_party_cookie_blocking_setting	computed
-key	preference.enable_do_not_track	not used yet	chrome/browser/ui/browser_ui_prefs.cc	-	never sent, which is the default; there is no switch
+key	preference.enable_do_not_track	used	chrome/browser/ui/browser_ui_prefs.cc	-	true: sends DNT: 1 and sets navigator.doNotTrack to "1"
 preference.enable_do_not_track	false
-key	preference.universal_optout.enabled	not used yet	components/universal_optout/prefs.cc	-	never sent, which is the default; there is no switch
+key	preference.universal_optout.enabled	used	components/universal_optout/prefs.cc	-	true: sends Sec-GPC: 1 and sets navigator.globalPrivacyControl to true
 preference.universal_optout.enabled	false
 key	preference.search.suggest_enabled	used	chrome/browser/profiles/profile.cc	-	the address bar asks the search engine for suggestions, and so tells it each letter that is typed
 preference.search.suggest_enabled	true
@@ -828,7 +828,7 @@ key	site_permission.popups	used	components/content_settings/core/browser/content
 site_permission.popups	block
 key	site_permission.geolocation	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::GEOLOCATION	Gomium has no permission by site yet, and no question to ask
 site_permission.geolocation	ask
-key	site_permission.notifications	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::NOTIFICATIONS	Gomium has no permission by site yet, and no question to ask
+key	site_permission.notifications	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::NOTIFICATIONS	ask: the question under the address, whose answers are kept by site in web_site_settings
 site_permission.notifications	ask
 key	site_permission.media-stream-mic	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::MEDIASTREAM_MIC	ask: the question under the address, whose answers are kept by site in web_site_settings
 site_permission.media-stream-mic	ask

@@ -48,6 +48,15 @@ func TestSitePages(t *testing.T) {
 		t.Error("sites can be added to the camera")
 	}
 
+	// Notifications default behavior.
+	tab.navigate(sitesURL+"/notifications", true)
+	r.run()
+	text("Notifications", "Sites can ask to send notifications")
+	r.do(`document.getElementById("default-block").click()`)
+	state(a, content.Notifications, "denied")
+	r.do(`document.getElementById("default-open").click()`)
+	state(a, content.Notifications, "prompt")
+
 	// Sites with their own answer.
 	tab.navigate(sitesURL+"/clipboard", true)
 	r.run()

@@ -108,6 +108,27 @@ func TestSettingsPage(t *testing.T) {
 	if got := r.eval(`[a, b, c].map((e) => getComputedStyle(e).fontSize).join(" ")`); got != "16px 16px 13px" {
 		t.Errorf("text is %s again", got)
 	}
+	win.tab().setSetting(minTextSize, "14")
+	r.run()
+	if got := r.eval(`[a, b, c].map((e) => getComputedStyle(e).fontSize).join(" ")`); got != "16px 16px 14px" {
+		t.Errorf("with min-size 14 text is %s", got)
+	}
+	win.tab().setSetting(minTextSize, "0")
+	r.run()
+
+	// Do Not Track and Global Privacy Control toggles on chrome://settings/cookies.
+	win.tab().navigate(cookiesURL, true)
+	r.run()
+	r.do(`dnt.click()`)
+	r.do(`gpc.click()`)
+	if r.value(doNotTrack) != "true" || r.value(universalOptOut) != "true" {
+		t.Errorf("dnt=%q gpc=%q, want true/true", r.value(doNotTrack), r.value(universalOptOut))
+	}
+	r.do(`dnt.click()`)
+	r.do(`gpc.click()`)
+	if r.value(doNotTrack) != "false" || r.value(universalOptOut) != "false" {
+		t.Errorf("dnt=%q gpc=%q after reset, want false/false", r.value(doNotTrack), r.value(universalOptOut))
+	}
 
 	// Ctrl+Tab goes back and forth between two tabs.
 	win.tab().navigate(SettingsURL, true)

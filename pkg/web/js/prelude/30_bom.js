@@ -1701,7 +1701,7 @@
     deviceMemory: mode.memory,
     // Pointer Events Â§11: no touch screen on the desktop targets.
     get maxTouchPoints() { return 0; },
-    doNotTrack: null,
+    doNotTrack: mode.dnt ? "1" : null,
     pdfViewerEnabled: true,
     get webdriver() { return host("webdriver") === true; },
     javaEnabled: () => false,
@@ -5299,7 +5299,7 @@
     }
     const navObjs = {
       cpuPerformance: 4,
-      ...(mode.gpc ? { globalPrivacyControl: false } : {}),
+      ...(mode.gpc ? { globalPrivacyControl: !!mode.gpcOn } : {}),
       userActivation: { get hasBeenActive() { return !!host("windowActive").ever; }, get isActive() { return !!host("windowActive").now; } },
       wakeLock: { request() { return Promise.reject(new DOMException("WakeLock not supported", "NotAllowedError")); } },
       geolocation: { getCurrentPosition(_ok, err) { if (err) err({ code: 1, message: _int.__insecure ? "Only secure origins are allowed (see: https://goo.gl/Y0ZkNV)." : "User denied Geolocation", PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 }); }, watchPosition() { return 0; }, clearWatch() {} },

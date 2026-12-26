@@ -34,9 +34,13 @@ var choices = map[string]func(string) bool{
 	"preference.session.startup_urls":                    func(s string) bool { return !slices.ContainsFunc(strings.Fields(s), notPage) },
 	"preference.search.suggest_enabled":                  onOff,
 	"preference.profile.cookie_controls_mode":            oneOf("0", "1", "2"),
+	"preference.enable_do_not_track":                     onOff,
+	"preference.universal_optout.enabled":                onOff,
 	"preference.webkit.webprefs.default_font_size":       fontSize,
+	"preference.webkit.webprefs.minimum_font_size":       minFontSize,
 	"site_permission.media-stream-mic":                   oneOf("ask", "block"),
 	"site_permission.media-stream-camera":                oneOf("ask", "block"),
+	"site_permission.notifications":                      oneOf("ask", "block"),
 	"site_permission.automatic-downloads":                oneOf("ask", "block"),
 	"site_permission.clipboard":                          oneOf("ask", "block"),
 	"site_permission.local-network":                      oneOf("ask", "block"),
@@ -56,6 +60,11 @@ func oneOf(all ...string) func(string) bool {
 func fontSize(s string) bool {
 	n, err := strconv.Atoi(s)
 	return err == nil && n >= 6 && n <= 72 // WebKitPrefs' own bounds of the slider and more
+}
+
+func minFontSize(s string) bool {
+	n, err := strconv.Atoi(s)
+	return err == nil && n >= 0 && n <= 24 // Chromium's minimum font size slider (0..24)
 }
 
 func isPage(s string) bool {

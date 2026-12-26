@@ -504,6 +504,12 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		}
 
 		f.tellSearchVersion(r2.Context(), r2.Header, r2.URL, mode == "" || mode == "navigate")
+		if m.Bool("preference.enable_do_not_track") {
+			setDefault(r2.Header, "DNT", "1")
+		}
+		if m.Bool("preference.universal_optout.enabled") {
+			setDefault(r2.Header, "Sec-GPC", "1")
+		}
 
 		if meta.crossing != nil {
 			if err := meta.crossing.asks(r2); err != nil {
