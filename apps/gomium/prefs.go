@@ -53,6 +53,8 @@ var choices = map[string]func(string) bool{
 	"site_permission.popups":                             oneOf("allow", "block"),
 	"site_permission.sound":                              oneOf("allow", "block"),
 	"site_permission.mixed-script":                       oneOf("allow", "block"),
+	"site_permission.autoplay":                           oneOf("allow", "block"),
+	"site_permission.cookies":                            oneOf("allow", "block"),
 	"preference.webkit.webprefs.default_fixed_font_size": fontSize,
 }
 

@@ -74,6 +74,12 @@ var sitePages = []sitePage{
 	{content.MixedScript, "insecureContent", true, "Some sites might load insecure content like scripts or stylesheets over HTTP on HTTPS pages",
 		"Sites can load insecure content", "Don't allow sites to load insecure content", "",
 		"Allowed to load insecure content", "Not allowed to load insecure content"},
+	{content.Autoplay, "autoplay", true, "Sites might play media automatically with sound",
+		"Sites can autoplay media", "Don't allow sites to autoplay media", "",
+		"Allowed to autoplay media", "Not allowed to autoplay media"},
+	{content.Cookies, "cookies", true, "Sites use cookies to remember your sign-in state and preferences",
+		"Sites can save and read cookie data", "Don't allow sites to save and read cookie data", "",
+		"Allowed to use cookies", "Not allowed to use cookies"},
 }
 
 // isSitePage reports whether at, without its query, is one of these pages.

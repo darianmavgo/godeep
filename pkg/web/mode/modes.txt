@@ -816,7 +816,7 @@ key	preference.browser.voice_typing_on_device_enabled	not used yet	chrome/browse
 preference.browser.voice_typing_on_device_enabled	false
 
 # What a site may do before anyone has chosen for it (chrome://settings/content).
-key	site_permission.cookies	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::COOKIES	all are taken, as with this value; it can't be chosen by site
+key	site_permission.cookies	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::COOKIES	allow: sites may save and read cookies; block or per-site answers in web_site_settings stop them
 site_permission.cookies	allow
 key	site_permission.images	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::IMAGES	allow: sites may show images; block or per-site answers in web_site_settings stop them
 site_permission.images	allow
@@ -844,7 +844,7 @@ key	site_permission.durable-storage	not used yet	components/content_settings/cor
 site_permission.durable-storage	ask
 key	site_permission.background-sync	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::BACKGROUND_SYNC	Gomium has no permission by site yet, and no question to ask
 site_permission.background-sync	allow
-key	site_permission.autoplay	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::AUTOPLAY	pkg/web/content/autoplay.go has Chromium's rules; it can't be chosen by site
+key	site_permission.autoplay	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::AUTOPLAY	allow: pkg/web/content/autoplay.go applies Chromium's rules; block or per-site answers in web_site_settings override them
 site_permission.autoplay	allow
 key	site_permission.sound	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::SOUND	allow: a site is muted with "Mute site" in the menu of a tab, kept by site in web_site_settings
 site_permission.sound	allow

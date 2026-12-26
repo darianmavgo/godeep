@@ -57,6 +57,8 @@ var permissionKinds = map[string]struct {
 	content.Images:          {"Show images", "info", "Images", "site_permission.images", false},
 	content.Popups:          {"Send pop-ups", "newwindow", "Pop-ups and redirects", "site_permission.popups", false},
 	content.MixedScript:     {"Load insecure content", "info", "Insecure content", "site_permission.mixed-script", false},
+	content.Autoplay:        {"Autoplay media", "volumeup", "Autoplay", "site_permission.autoplay", false},
+	content.Cookies:         {"Use cookies", "info", "Cookies", "site_permission.cookies", false},
 	automaticDownloads:      {"Download multiple files", "download", "Automatic downloads", "site_permission.automatic-downloads", false},
 }
 

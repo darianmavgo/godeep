@@ -13,6 +13,8 @@ const (
 	Images      = "images"
 	Popups      = "popups" // windows without a click
 	MixedScript = "mixed-script"
+	Autoplay    = "autoplay"
+	Cookies     = "cookies"
 )
 
 // told is what the person has said of kind for the page's site: "granted",

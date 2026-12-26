@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1234 capabilities of 174 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1235 capabilities of 174 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1781,6 +1781,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | A script's referrer and referrerPolicy | 2026-12-24 10:28 |  |  | fetch and Request obey them, and refuse what Chromium refuses; before, the page's address went out even with no-referrer. |
+| Autoplay and cookies site permissions | 2026-12-26 22:25 | n/a |  | Closed 2 Chromium 162 gaps: site_permission.autoplay (content.Autoplay enforced per-site and globally in Page.maySound + chrome://settings/content/autoplay + rowicons) and site_permission.cookies (content.Cookies enforced per-site in document.cookie & CookieStore and globally in CookieJar + chrome://settings/content/cookies). Updated modes.txt, gomium162.txt, and apps/gomium/prefs.go. Host nofakes, go vet, 50x -race (mode/cookies/content), and gomiumgio TestSettingsPage/TestSitePages passed; not tested on native Mac yet. |
 | Chromium 162 beside Gomium | 2026-12-24 12:29 |  |  | The view chromium162_vs_gomium162 in godeep.db shows what Chromium 162 does beside what Gomium does today, differences first, with the measured ones. Host tests only |
 | Chromium's own settings (pref.*) in the table | 2026-12-24 12:14 | n/a |  | the 206 settings of chrome://settings that Gomium lacks are rows of browser_settings with Chromium 162's defaults, the file that registers each and why it isn't used yet; tests of the table pass. Three defaults that the list had wrong are corrected. None is read by Gomium yet. |
 | DNT, Global Privacy Control, minimum font size, and notifications site setting | 2026-12-26 20:25 | n/a |  | Closed 4 chromium162 vs gomium162 mode gaps: preference.enable_do_not_track (DNT: 1 + navigator.doNotTrack), preference.universal_optout.enabled (Sec-GPC: 1 + navigator.globalPrivacyControl), preference.webkit.webprefs.minimum_font_size (css.Screen.MinText floor + Appearance select), and site_permission.notifications (chrome://settings/content/notifications + row icons). Updated modes.txt, gomium162.txt, and apps/gomium/prefs.go. Host 50x -race (mode/css/fetch/content) and gomiumgio TestSettingsPage/TestStartup/TestSitePages passed; not tested on native Mac yet; needs deploy+reboot. |

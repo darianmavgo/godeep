@@ -75,6 +75,24 @@ func TestSitePages(t *testing.T) {
 	r.do(`document.getElementById("default-block").click()`)
 	state(a, content.MixedScript, "denied")
 
+	// Autoplay default behavior.
+	tab.navigate(sitesURL+"/autoplay", true)
+	r.run()
+	text("Autoplay", "Sites can autoplay media")
+	r.do(`document.getElementById("default-block").click()`)
+	state(a, content.Autoplay, "denied")
+	r.do(`document.getElementById("default-open").click()`)
+	state(a, content.Autoplay, "granted")
+
+	// Cookies default behavior.
+	tab.navigate(sitesURL+"/cookies", true)
+	r.run()
+	text("Cookies", "Sites can save and read cookie data")
+	r.do(`document.getElementById("default-block").click()`)
+	state(a, content.Cookies, "denied")
+	r.do(`document.getElementById("default-open").click()`)
+	state(a, content.Cookies, "granted")
+
 	// Sites with their own answer.
 	tab.navigate(sitesURL+"/clipboard", true)
 	r.run()

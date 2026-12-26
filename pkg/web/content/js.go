@@ -2590,7 +2590,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "opaque":
 		return p.opaque, nil
 	case "cookie":
-		if p.opaque {
+		if p.opaque || p.cookiesBlocked() {
 			return "", nil
 		}
 		if p.fetcher != nil && p.fetcher.Cookies != nil && p.Base != nil {
@@ -2623,7 +2623,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		p.watchCookies()
 		return nil, nil
 	case "setCookie":
-		if p.opaque {
+		if p.opaque || p.cookiesBlocked() {
 			return nil, nil
 		}
 		if len(a) > 1 {

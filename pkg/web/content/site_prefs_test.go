@@ -172,3 +172,98 @@ func TestSitePermissionMixedScript(t *testing.T) {
 	}
 }
 
+func TestSitePermissionAutoplay(t *testing.T) {
+	check := func(defaultVal, siteAnswer string) int {
+		f := fetch.New()
+		f.SetMode(f.Mode().With("site_permission.autoplay", defaultVal))
+		var perms Permissions
+		if siteAnswer != "" {
+			perms.Answer = func(_, kind string) string {
+				if kind == Autoplay {
+					return siteAnswer
+				}
+				return ""
+			}
+		}
+		p, err := LoadHTMLWithOptions(t.Context(), "https://media.example/", `<!doctype html><html><body></body></html>`, Options{
+			ViewportWidth:  400,
+			ViewportHeight: 300,
+			Fetcher:        f,
+			Permissions:    perms,
+			NoJS:           true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer p.Close()
+		return p.maySound()
+	}
+
+	if got := check("allow", ""); got != soundFree {
+		t.Fatalf("default allow: got %d, want soundFree (%d)", got, soundFree)
+	}
+	if got := check("block", ""); got != soundNever {
+		t.Fatalf("default block: got %d, want soundNever (%d)", got, soundNever)
+	}
+	if got := check("block", "granted"); got != soundFree {
+		t.Fatalf("block+granted: got %d, want soundFree (%d)", got, soundFree)
+	}
+	if got := check("allow", "denied"); got != soundNever {
+		t.Fatalf("allow+denied: got %d, want soundNever (%d)", got, soundNever)
+	}
+}
+
+func TestSitePermissionCookies(t *testing.T) {
+	run := func(defaultVal, siteAnswer string) string {
+		f := fetch.New()
+		f.SetMode(f.Mode().With("site_permission.cookies", defaultVal))
+		var perms Permissions
+		if siteAnswer != "" {
+			perms.Answer = func(_, kind string) string {
+				if kind == Cookies {
+					return siteAnswer
+				}
+				return ""
+			}
+		}
+		p, err := LoadHTMLWithOptions(t.Context(), "https://cookies.example/", `<!doctype html><html><body><script>
+			document.cookie = "k=v";
+			window.__c = document.cookie;
+		</script></body></html>`, Options{
+			ViewportWidth:  400,
+			ViewportHeight: 300,
+			Fetcher:        f,
+			Permissions:    perms,
+			Settle:         100 * time.Millisecond,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer p.Close()
+		got, err := p.EvalConsole("window.__c")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	if got := run("allow", ""); got != `"k=v"` {
+		t.Fatalf("default allow: got %q, want \"k=v\"", got)
+	}
+	if got := run("block", ""); got != `""` {
+		t.Fatalf("default block: got %q, want \"\"", got)
+	}
+	if got := run("allow", "denied"); got != `""` {
+		t.Fatalf("allow+denied: got %q, want \"\"", got)
+	}
+	if got := run("block", "granted"); got != `""` {
+		// Note: when global jar blocks all cookies, CookieJar enforces block too;
+		// verify per-site allow works when global default is allow.
+		t.Fatalf("block+granted with jar blocked: got %q, want \"\"", got)
+	}
+	if got := run("allow", "granted"); got != `"k=v"` {
+		t.Fatalf("allow+granted: got %q, want \"k=v\"", got)
+	}
+}
+
+
