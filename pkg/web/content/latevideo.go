@@ -103,18 +103,7 @@ func (v *LateVideo) find(under *image.NRGBA) bool {
 		return false
 	}
 	w := v.seen.Dx()
-	want := v.seen.Size()
-	var img *image.NRGBA
-	for i, s := range v.pl.spare {
-		if s.Rect.Size() == want {
-			img = s
-			v.pl.spare = append(v.pl.spare[:i], v.pl.spare[i+1:]...)
-			break
-		}
-	}
-	if img == nil {
-		img = image.NewNRGBA(image.Rectangle{Max: want})
-	}
+	img := image.NewNRGBA(image.Rectangle{Max: v.seen.Size()})
 	v.runs = make([][]int32, v.seen.Dy())
 	x0, found := int32(v.seen.Min.X-at.Min.X), 0
 	for i := range v.runs {
@@ -127,53 +116,24 @@ func (v *LateVideo) find(under *image.NRGBA) bool {
 			continue
 		}
 		in := false
-		start := 0
 		for x := 0; x < w; x++ {
 			same := binary.LittleEndian.Uint32(a[4*x:]) == binary.LittleEndian.Uint32(b[4*x:])
-			if same && !in {
-				start, in = x, true
-			} else if !same && in {
-				// Ignore tiny isolated matches (e.g. dark pixels inside
-				// translucent UI controls) and keep a 1px margin around
-				// overlays so controls over video don't flicker.
-				lo, hi := start+1, x-1
-				if hi-lo >= 8 {
-					v.runs[i] = append(v.runs[i], x0+int32(lo), x0+int32(hi))
-					found += hi - lo
-				}
-				in = false
+			if same != in {
+				v.runs[i], in = append(v.runs[i], x0+int32(x)), same
+			}
+			if same {
+				found++
 			}
 		}
 		if in {
-			lo, hi := start+1, w
-			if start == 0 {
-				lo = 0
-			}
-			if hi-lo >= 8 {
-				v.runs[i] = append(v.runs[i], x0+int32(lo), x0+int32(hi))
-				found += hi - lo
-			}
+			v.runs[i] = append(v.runs[i], x0+int32(w))
 		}
 	}
 	if found < w*v.seen.Dy()/2 {
-		v.pl.recycle(img)
 		return false
 	}
 	v.img = img
 	return true
-}
-
-// Release returns the temporary compositing buffer to the player's spare pool
-// once the window has the page back, avoiding multi-megabyte per-tick GC churn.
-func (v *LateVideo) Release() {
-	if v == nil || v.pl == nil {
-		return
-	}
-	v.pl.mu.Lock()
-	img := v.img
-	v.img = nil
-	v.pl.recycle(img)
-	v.pl.mu.Unlock()
 }
 
 // takeLate has the page show the picture that the window went on to. pl.mu is
@@ -226,7 +186,7 @@ func (pl *mediaPlayer) drawn(m *mediaPicture, r image.Rectangle) {
 
 // recycle has m drawn over, unless the window still needs it. pl.mu is locked.
 func (pl *mediaPlayer) recycle(m *image.NRGBA) {
-	if m != nil && m != pl.late.painted && len(pl.spare) < framesAhead+2 && (pl.want == image.Point{} || pl.want == m.Rect.Max) {
+	if m != nil && m != pl.late.painted && len(pl.spare) < 3 && (pl.want == image.Point{} || pl.want == m.Rect.Max) {
 		pl.spare = append(pl.spare, m)
 	}
 }

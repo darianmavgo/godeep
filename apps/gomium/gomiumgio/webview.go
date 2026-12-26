@@ -765,7 +765,7 @@ func (w *Tab) webView(gtx layout.Context) {
 // without waking the window: fonts, and what decoders have ready.
 const (
 	idleTick  = 200 * time.Millisecond
-	mediaTick = 16 * time.Millisecond
+	mediaTick = 30 * time.Millisecond
 )
 
 // earlyEvents takes the events that are waiting for the page, and reports
