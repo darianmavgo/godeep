@@ -500,14 +500,15 @@ func (p *Page) EnsureJS() error {
 		start = p.came.begun
 	}
 	rt, err := js.New(js.Options{
-		Context:  p.ctxOrBG(),
-		Start:    start,
-		Engine:   engine,
-		Virtual:  !p.wallClock,
-		OnPost:   p.onUpdate,
-		Console:  p.addConsole,
-		Insecure: !p.secure,
-		Shares:   p.isolation.shares(p.origin),
+		Context:     p.ctxOrBG(),
+		Start:       start,
+		Engine:      engine,
+		ScriptCache: p.scriptCache,
+		Virtual:     !p.wallClock,
+		OnPost:      p.onUpdate,
+		Console:     p.addConsole,
+		Insecure:    !p.secure,
+		Shares:      p.isolation.shares(p.origin),
 	})
 	if err != nil {
 		return err

@@ -163,10 +163,11 @@ type Options struct {
 	OnPost   func()
 	Virtual  bool         // virtual time (headless); wall clock otherwise
 	Start    time.Time    // when the page was asked for, by the wall clock; zero: now
-	Console  Console      // nil: discard
-	Engine   *v8.Settings // nil: the engine's defaults
-	Insecure bool         // not a secure context, which lacks much
-	Shares   *Shares      // what scripts share memory with; nil: self.crossOriginIsolated is false
+	Console     Console         // nil: discard
+	Engine      *v8.Settings    // nil: the engine's defaults
+	ScriptCache *v8.ScriptCache // optional shared compiled script cache
+	Insecure    bool            // not a secure context, which lacks much
+	Shares      *Shares         // what scripts share memory with; nil: self.crossOriginIsolated is false
 }
 
 // New starts a runtime backed by a fresh pure-Go V8 Isolate.
@@ -205,6 +206,7 @@ func New(opt Options) (*Runtime, error) {
 		cfg = opt.Engine.Apply(cfg)
 	}
 	r.initV8Host(cfg)
+	r.v8iso.ScriptCache = opt.ScriptCache
 	if r.share != nil {
 		r.v8iso.Round = r.share.Round()
 		r.share.Size = r.size

@@ -32,6 +32,7 @@ import (
 	"godeep/pkg/web/layout"
 	"godeep/pkg/web/paint"
 	"godeep/pkg/web/raster"
+	"godeep/pkg/web/v8"
 	"godeep/pkg/web/v8/value"
 	"godeep/pkg/web/webrtc"
 )
@@ -55,6 +56,7 @@ type Options struct {
 	mime           string                                                            // of a file that isn't a page, for scripts
 	SessionStorage map[string]map[string]string                                      // optional tab-scoped sessionStorage (origin -> key -> value)
 	Broadcast      *BroadcastBus                                                     // optional session-wide same-origin BroadcastChannel bus
+	ScriptCache    *v8.ScriptCache                                                   // optional profile-scoped compiled JS bytecode cache
 	Window         *Window                                                           // optional: which of the browser's windows the page is for
 	History        *History                                                          // the tab's history around the page; nil if it has one of its own
 	Header         http.Header                                                       // of the answer that brought the document
@@ -361,6 +363,7 @@ type Page struct {
 	srcdoc              bool
 	blank               bool // see Options
 	broadcast           *BroadcastBus
+	scriptCache         *v8.ScriptCache
 	win                 *Window
 	isolation           isolation
 	coop                string       // its Cross-Origin-Opener-Policy, for win
@@ -894,6 +897,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		logins:              logins{look: true, after: opt.signed, tell: opt.onSigned},
 		sessionStorage:      opt.SessionStorage,
 		broadcast:           opt.Broadcast,
+		scriptCache:         opt.ScriptCache,
 		win:                 opt.Window,
 		isolation:           isolation,
 		history:             opt.History,
