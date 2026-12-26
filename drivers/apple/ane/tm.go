@@ -31,23 +31,32 @@ const (
 	tmTQEn     = 0x0c
 	tqEnEnable = 0x1000
 
-	tmStatus = 0x54
-	tmError1 = 0x58
-	tmError2 = 0x5c
-	tmError3 = 0x60
-	tmIRQEn1 = 0x68
-	tmIRQEn2 = 0x70
+	tmCommitted = 0x44
+	tmStatus    = 0x54
+	tmError1    = 0x58
+	tmError2    = 0x5c
+	tmError3    = 0x60
+	tmIRQEn1    = 0x68
+	tmIRQEn2    = 0x70
 
 	irqEn1 = 0x0400_0000
 	irqEn2 = 0x6
 
 	tqCount  = 8
 	tqStride = 0x148
+	tqStatus = 0x000
 	tqPrty   = 0x010
+	tqVacant = 0x014
+	tqInfo   = 0x01c
 
 	// tmIdle is TM_STATUS bit 0. Aurora treats it as the idle flag
 	// after recovery. It is logged, not required, on the first enable.
 	tmIdle = 0x1
+
+	// tmIsFine is Aurora's TM_IS_FINE: on t6000 each 4-bit nibble of
+	// TM_ERROR1..3 reads 0x2 when healthy (8 + 8 + 4 = 20 nibbles).
+	tmIsFine  = 0x2222_2222
+	tmIsFine3 = 0x2222
 )
 
 // tqPriority is Aurora's TQ_PRTY_TABLE, one word per queue.
@@ -95,13 +104,24 @@ func postEnableReads() []regRead {
 	}
 }
 
+// errorLatchesFine reports whether TM_ERROR1..3 are all zero or match t6000's
+// TM_IS_FINE healthy nibble pattern (0x22222222 / 0x22222222 / 0x2222).
+func errorLatchesFine(err1, err2, err3 uint32) bool {
+	return (err1 == 0 && err2 == 0 && err3 == 0) ||
+		(err1 == tmIsFine && err2 == tmIsFine && err3 == tmIsFine3)
+}
+
 // checkTaskManager validates live TM_TQ_EN, TM_STATUS, TM_ERROR1..3 readbacks
 // and DART fault status. It fails if dispatch enable (bit 12) did not stick,
-// any error latch is non-zero, or DART is missing/faulted.
+// any error latch is unhealthy, or DART is missing/faulted.
 func checkTaskManager(tqEn, status, err1, err2, err3 uint32, dartAttached bool, dartFault string) (string, error) {
 	idle := ""
 	if status&tmIdle != 0 {
 		idle = " (idle)"
+	}
+	errTag := ""
+	if err1 == tmIsFine && err2 == tmIsFine && err3 == tmIsFine3 {
+		errTag = " (TM_IS_FINE)"
 	}
 	dartState := "none"
 	switch {
@@ -110,13 +130,13 @@ func checkTaskManager(tqEn, status, err1, err2, err3 uint32, dartAttached bool, 
 	case dartAttached:
 		dartState = "attached"
 	}
-	note := fmt.Sprintf("TM_TQ_EN=%#x, TM_STATUS=%#x%s, TM_ERROR=%#x/%#x/%#x, DART=%s (task manager + DART ready; task submission not yet implemented)",
-		tqEn, status, idle, err1, err2, err3, dartState)
+	note := fmt.Sprintf("TM_TQ_EN=%#x, TM_STATUS=%#x%s, TM_ERROR=%#x/%#x/%#x%s, DART=%s (task manager + DART ready; task submission not yet implemented)",
+		tqEn, status, idle, err1, err2, err3, errTag, dartState)
 	if tqEn&tqEnEnable == 0 {
 		return note, errors.New("ane: TM_TQ_EN bit 12 (dispatch enable) is clear")
 	}
-	if err1 != 0 || err2 != 0 || err3 != 0 {
-		return note, errors.New("ane: task manager error latch non-zero")
+	if !errorLatchesFine(err1, err2, err3) {
+		return note, errors.New("ane: task manager error latch unhealthy")
 	}
 	if !dartAttached {
 		return note, errors.New("ane: DART not attached")

@@ -519,34 +519,13 @@ func hwDemoPower(ctx context.Context, env Env) error {
 }
 
 func hwDemoANE(ctx context.Context, env Env) error {
-	out := env.out()
+	if env.inWindow() && env.OpenGio != nil {
+		return env.OpenGio(ctx, aneDemoTitle, newANEGioApp(env))
+	}
 	if err := hwDemoDevices(env, "Apple Neural Engine (ANE)", []string{"ane"}); err != nil {
 		return err
 	}
-	if env.Dev == nil {
-		return nil
-	}
-	type aneTester interface {
-		SelfTest(context.Context) (string, error)
-	}
-	for _, s := range env.Dev.List() {
-		if !strings.Contains(strings.ToLower(s.Name), "ane") || s.State != dev.Ready {
-			continue
-		}
-		if t, ok := s.Service.(aneTester); ok {
-			t0 := time.Now()
-			note, err := t.SelfTest(ctx)
-			dt := time.Since(t0).Round(time.Microsecond)
-			if err != nil {
-				fmt.Fprintf(out, "\n  live probe (%s, %v): FAIL — %v\n", s.Name, dt, err)
-				return err
-			}
-			fmt.Fprintf(out, "\n  live probe (%s, %v): PASS — %s\n", s.Name, dt, note)
-			return nil
-		}
-	}
-	fmt.Fprintln(out, "\n  (no ready ane0 service found for live Task Manager probe)")
-	return nil
+	return printANEText(ctx, env)
 }
 
 func hwDemoSecurity(ctx context.Context, env Env, db *sqlite3.Conn) error {

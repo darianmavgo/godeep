@@ -80,6 +80,11 @@ func TestCheckTaskManager(t *testing.T) {
 			t.Errorf("healthy idle note %q missing %q", note, sub)
 		}
 	}
+	// Real t6000 hardware returns TM_IS_FINE (0x22222222 / 0x22222222 / 0x2222).
+	note, err = checkTaskManager(0x3000, tmIdle, tmIsFine, tmIsFine, tmIsFine3, true, "")
+	if err != nil || !contains(note, "TM_IS_FINE") {
+		t.Fatalf("TM_IS_FINE failed: err=%v note=%q", err, note)
+	}
 	note, err = checkTaskManager(0x3000, 0, 0, 0, 0, true, "")
 	if err != nil || contains(note, "(idle)") {
 		t.Fatalf("healthy non-idle: err=%v note=%q", err, note)

@@ -1279,6 +1279,7 @@ var menuApps = []deskApp{
 	{"Antigravity", "AI in a terminal (agy)", inTerminal("agy")},
 	{"Activity", "Processes and memory (top)", inTerminal("top")},
 	{"About System", "The software, the hardware and the Mac's whole device tree (about)", func(ctx context.Context, dk *desktop) { dk.openAbout(groupOverview) }},
+	{"Apple Neural Engine", "Live ANE Task Manager, 20-unit health grid, 8 Task Queues & DART explorer (ane)", func(ctx context.Context, dk *desktop) { dk.openANEDemo() }},
 	{"Hardware", "Devices and drivers (lsdev)", inTerminal("lsdev")},
 	{"Kernel Log", "The kernel log (dmesg)", inTerminal("dmesg")},
 	{"Demo", "Run feature test & showcase (demo)", inTerminal("demo")},
