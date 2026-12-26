@@ -133,9 +133,14 @@ func TestSettingsPage(t *testing.T) {
 	win.tab().setSetting(minTextSize, "0")
 	r.run()
 
-	// Protected content (EME) toggle on chrome://settings/privacy.
+	// HTTPS-Only and Protected content (EME) toggles on chrome://settings/privacy.
 	win.tab().navigate(privacyURL, true)
 	r.run()
+	r.do(`document.getElementById("https-only").click()`)
+	if got := r.value(httpsOnly); got != "true" {
+		t.Errorf("httpsOnly=%q, want true", got)
+	}
+	r.do(`document.getElementById("https-only").click()`)
 	r.do(`eme.click()`)
 	if got := r.value(encryptedMedia); got != "false" {
 		t.Errorf("eme=%q, want false", got)

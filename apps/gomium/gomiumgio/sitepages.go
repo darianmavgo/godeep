@@ -71,6 +71,9 @@ var sitePages = []sitePage{
 	{siteSound, "sound", true, "Sites might play sound to provide audio for music, videos, and other media",
 		"Sites can play sound", "Don't allow sites to play sound", "Features that need sound won't work",
 		"Allowed to play sound", "Not allowed to play sound"},
+	{content.MixedScript, "insecureContent", true, "Some sites might load insecure content like scripts or stylesheets over HTTP on HTTPS pages",
+		"Sites can load insecure content", "Don't allow sites to load insecure content", "",
+		"Allowed to load insecure content", "Not allowed to load insecure content"},
 }
 
 // isSitePage reports whether at, without its query, is one of these pages.

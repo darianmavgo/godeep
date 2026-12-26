@@ -57,6 +57,7 @@ const (
 	thirdPartyInIncognito = "2" // blocked there only
 	doNotTrack            = "preference.enable_do_not_track"
 	universalOptOut       = "preference.universal_optout.enabled"
+	httpsOnly             = "preference.https_only_mode_enabled"
 	encryptedMedia        = "preference.webkit.webprefs.encrypted_media_enabled"
 )
 
@@ -225,6 +226,7 @@ func settingsPageHTML(at string, m *mode.Mode, p searchPrefs, light bool, dialog
 		}
 		add(settingsRow{Kind: "open", ID: "third-party-cookies", Sign: "cookies", Name: "Third-party cookies", Sub: sub, To: cookiesURL})
 		add(settingsRow{Kind: "open", ID: "sites", Sign: "sites", Name: "Site settings", Sub: "Control what information websites can use and what content they can show you", To: sitesURL})
+		toggle(httpsOnly, "https-only", "Always use secure connections", "Upgrade navigations to HTTPS automatically.")
 		toggle(encryptedMedia, "eme", "Sites can play protected content", "Allow Clear Key encrypted media playback (requestMediaKeySystemAccess).")
 		toggle(suggestOn, "suggest", "Improve search suggestions", "When you type in the address bar or search box, Gomium sends what you type to your default search engine to get better suggestions.")
 	case cookiesURL:

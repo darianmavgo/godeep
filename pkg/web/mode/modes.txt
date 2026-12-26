@@ -572,7 +572,7 @@ key	preference.safebrowsing.no_protection_disabled_permanently	not used yet	comp
 preference.safebrowsing.no_protection_disabled_permanently	false
 key	preference.generated.safe_browsing	not used yet	chrome/browser/safe_browsing/settings/generated_safe_browsing_pref.cc	-	made from other settings, not kept itself
 preference.generated.safe_browsing	computed
-key	preference.https_only_mode_enabled	not used yet	chrome/browser/ui/browser_ui_prefs.cc	-	no warning before http pages, which is the default; there is no switch
+key	preference.https_only_mode_enabled	used	chrome/browser/ui/browser_ui_prefs.cc	-	true: upgrades top-level http:// navigations to https:// (except loopback)
 preference.https_only_mode_enabled	false
 key	preference.generated.https_first_mode_enabled	not used yet	chrome/browser/ssl/generated_https_first_mode_pref.cc	-	made from other settings, not kept itself
 preference.generated.https_first_mode_enabled	computed
@@ -856,7 +856,7 @@ key	site_permission.legacy-cookie-scope	not used yet	components/content_settings
 site_permission.legacy-cookie-scope	block
 key	site_permission.protocol-handler	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::PROTOCOL_HANDLERS	Gomium has no permission by site yet, and no question to ask
 site_permission.protocol-handler	default
-key	site_permission.mixed-script	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::MIXEDSCRIPT	Gomium has no permission by site yet, and no question to ask
+key	site_permission.mixed-script	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::MIXEDSCRIPT	block: insecure HTTP subresources on HTTPS pages are blocked; allow or per-site answers in web_site_settings permit them
 site_permission.mixed-script	block
 key	site_permission.bluetooth-guard	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::BLUETOOTH_GUARD	Gomium has no permission by site yet, and no question to ask
 site_permission.bluetooth-guard	ask

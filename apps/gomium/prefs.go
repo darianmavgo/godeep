@@ -36,6 +36,7 @@ var choices = map[string]func(string) bool{
 	"preference.profile.cookie_controls_mode":            oneOf("0", "1", "2"),
 	"preference.enable_do_not_track":                     onOff,
 	"preference.universal_optout.enabled":                onOff,
+	"preference.https_only_mode_enabled":                 onOff,
 	"preference.webkit.webprefs.encrypted_media_enabled": onOff,
 	"preference.ntp.shortcust_visible":                   onOff,
 	"preference.webkit.webprefs.default_font_size":       fontSize,
@@ -51,6 +52,7 @@ var choices = map[string]func(string) bool{
 	"site_permission.images":                             oneOf("allow", "block"),
 	"site_permission.popups":                             oneOf("allow", "block"),
 	"site_permission.sound":                              oneOf("allow", "block"),
+	"site_permission.mixed-script":                       oneOf("allow", "block"),
 	"preference.webkit.webprefs.default_fixed_font_size": fontSize,
 }
 

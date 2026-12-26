@@ -9,9 +9,10 @@ import (
 // What the person can forbid or allow a site at chrome://settings/content that no
 // page asks for. The site is that in the address bar, for its frames too.
 const (
-	JavaScript = "javascript"
-	Images     = "images"
-	Popups     = "popups" // windows without a click
+	JavaScript  = "javascript"
+	Images      = "images"
+	Popups      = "popups" // windows without a click
+	MixedScript = "mixed-script"
 )
 
 // told is what the person has said of kind for the page's site: "granted",

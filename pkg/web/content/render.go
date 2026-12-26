@@ -627,6 +627,9 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 		return LoadSource(ctx, at, res, opt)
 	}
 	ask := fetch.WithScreen(ctx, opt.screen())
+	if f.Mode().Bool("preference.https_only_mode_enabled") {
+		ask = fetch.WithUpgrades(ask)
+	}
 	var priorNet []NetworkEntry
 	var navReferrer, navOrigin, again string
 	alone := false

@@ -7,6 +7,7 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -125,3 +126,49 @@ func TestEncryptedMediaEnabledPref(t *testing.T) {
 		t.Fatalf("encrypted_media_enabled=false: got %q, want \"SecurityError\"", got)
 	}
 }
+
+func TestSitePermissionMixedScript(t *testing.T) {
+	httpURL, _ := url.Parse("http://insecure.example/app.js")
+	pageURL, _ := url.Parse("https://secure.example/")
+
+	check := func(defaultVal, siteAnswer string) error {
+		f := fetch.New()
+		f.SetMode(f.Mode().With("site_permission.mixed-script", defaultVal))
+		var perms Permissions
+		if siteAnswer != "" {
+			perms.Answer = func(_, kind string) string {
+				if kind == MixedScript {
+					return siteAnswer
+				}
+				return ""
+			}
+		}
+		p, err := LoadHTMLWithOptions(t.Context(), pageURL.String(), `<!doctype html><html><body></body></html>`, Options{
+			ViewportWidth:  400,
+			ViewportHeight: 300,
+			Fetcher:        f,
+			Permissions:    perms,
+			NoJS:           true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer p.Close()
+		_, err = p.secured(httpURL, "script")
+		return err
+	}
+
+	if err := check("block", ""); err == nil {
+		t.Fatal("default block: expected mixed-content error")
+	}
+	if err := check("allow", ""); err != nil {
+		t.Fatalf("default allow: unexpected error: %v", err)
+	}
+	if err := check("block", "granted"); err != nil {
+		t.Fatalf("block+granted: unexpected error: %v", err)
+	}
+	if err := check("allow", "denied"); err == nil {
+		t.Fatal("allow+denied: expected mixed-content error")
+	}
+}
+

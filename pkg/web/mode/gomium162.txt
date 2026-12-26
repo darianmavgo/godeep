@@ -131,7 +131,6 @@ preference.safebrowsing.enhanced	=	needs Google's lists and a key; a plain Chrom
 preference.safebrowsing.scout_reporting_enabled	=	needs Google's lists and a key; a plain Chromium has none, which comes to the same
 preference.safebrowsing.no_protection_disabled_permanently	=	needs Google's lists and a key; a plain Chromium has none, which comes to the same
 preference.generated.safe_browsing	none	made from other settings, not kept itself
-preference.https_only_mode_enabled	=	no warning before http pages, which is the default; there is no switch
 preference.generated.https_first_mode_enabled	none	made from other settings, not kept itself
 preference.https_first_mode_bundle_toast_queued	=	needs Google's lists and a key; a plain Chromium has none, which comes to the same
 preference.safebrowsing.bundle	none	needs Google's lists and a key; a plain Chromium has none
@@ -256,7 +255,6 @@ site_permission.subresource-filter	none	no permission by site, and no question t
 site_permission.legacy-cookie-access	none	no permission by site, and no question to ask
 site_permission.legacy-cookie-scope	none	no permission by site, and no question to ask
 site_permission.protocol-handler	none	no permission by site, and no question to ask
-site_permission.mixed-script	none	no permission by site, and no question to ask
 site_permission.bluetooth-guard	none	no permission by site, and no question to ask
 site_permission.sensors	none	no permission by site, and no question to ask
 site_permission.payment-handler	none	no permission by site, and no question to ask

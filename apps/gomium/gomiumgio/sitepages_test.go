@@ -66,6 +66,15 @@ func TestSitePages(t *testing.T) {
 	r.do(`document.getElementById("default-open").click()`)
 	state(a, content.Images, "granted")
 
+	// Insecure content (mixed-script) default behavior.
+	tab.navigate(sitesURL+"/insecureContent", true)
+	r.run()
+	text("Insecure content", "Sites can load insecure content")
+	r.do(`document.getElementById("default-open").click()`)
+	state(a, content.MixedScript, "granted")
+	r.do(`document.getElementById("default-block").click()`)
+	state(a, content.MixedScript, "denied")
+
 	// Sites with their own answer.
 	tab.navigate(sitesURL+"/clipboard", true)
 	r.run()
@@ -88,7 +97,7 @@ func TestSitePages(t *testing.T) {
 	r.do(`document.querySelector(".site").click()`)
 	text("a.test", "Reset permissions")
 	const chosen = `[...document.querySelectorAll("select")].map((e) => e.id + ":" + e.selectedOptions[0].text).join(" ")`
-	if got := r.eval(chosen); !strings.HasPrefix(got, "camera:Ask (default) ") || !strings.Contains(got, " clipboard:Allow ") || !strings.HasSuffix(got, "sound:Allow (default)") {
+	if got := r.eval(chosen); !strings.HasPrefix(got, "camera:Ask (default) ") || !strings.Contains(got, " clipboard:Allow ") || !strings.Contains(got, " sound:Allow (default)") || !strings.Contains(got, " insecureContent:Block (default)") {
 		t.Errorf("a.test has %s", got)
 	}
 	r.do(`sound.value = [...sound.options].find((o) => o.text === "Block").value; sound.dispatchEvent(new Event("change"))`)
@@ -106,7 +115,7 @@ func TestSitePages(t *testing.T) {
 	r = openWith(t, st, string(siteTo(a)))
 	defer r.win.Closed()
 	tab = r.win.tab()
-	if got := r.eval(chosen); !strings.Contains(got, " clipboard:Allow ") || !strings.HasSuffix(got, "sound:Block") {
+	if got := r.eval(chosen); !strings.Contains(got, " clipboard:Allow ") || !strings.Contains(got, " sound:Block") {
 		t.Errorf("in the next window a.test has %s", got)
 	}
 	tab.setSite(a, "", "reset")
