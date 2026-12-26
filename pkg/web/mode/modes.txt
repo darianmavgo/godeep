@@ -540,7 +540,7 @@ key	preference.profile.password_dismiss_compromised_alert	not used yet	component
 preference.profile.password_dismiss_compromised_alert	true
 key	preference.password_manager.biometric_authentication_filling	not used yet	components/password_manager/core/browser/password_manager.cc	-	nothing asks the system who sits there
 preference.password_manager.biometric_authentication_filling	false
-key	preference.webkit.webprefs.encrypted_media_enabled	not used yet	chrome/browser/ui/prefs/prefs_tab_helper.cc	-	nothing turns Clear Key off
+key	preference.webkit.webprefs.encrypted_media_enabled	used	chrome/browser/ui/prefs/prefs_tab_helper.cc	-	true: Clear Key EME allowed; false disables requestMediaKeySystemAccess
 preference.webkit.webprefs.encrypted_media_enabled	true
 key	preference.intl.app_locale	not used yet	chrome/browser/browser_process_impl.cc	-	English only; the header is request.accept_language
 preference.intl.app_locale	
@@ -638,7 +638,7 @@ key	preference.omnibox_everywhere.background_mode	not used yet	chrome/browser/ui
 preference.omnibox_everywhere.background_mode	false
 key	preference.omnibox_everywhere.launch_on_startup	not used yet	chrome/browser/ui/omnibox/omnibox_everywhere/omnibox_everywhere_prefs.cc	-	a window of its own over other programs, which Gomium has not
 preference.omnibox_everywhere.launch_on_startup	false
-key	preference.ntp.shortcust_visible	not used yet	chrome/browser/prefs/browser_prefs.cc	-	shortcuts are always shown, which is the default
+key	preference.ntp.shortcust_visible	used	chrome/browser/prefs/browser_prefs.cc	-	true: shortcuts shown on chrome://newtab; false hides them
 preference.ntp.shortcust_visible	true
 key	preference.generated.notification	not used yet	chrome/browser/content_settings/generated_permission_prompting_behavior_pref.cc	-	made from other settings, not kept itself
 preference.generated.notification	computed
@@ -818,7 +818,7 @@ preference.browser.voice_typing_on_device_enabled	false
 # What a site may do before anyone has chosen for it (chrome://settings/content).
 key	site_permission.cookies	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::COOKIES	all are taken, as with this value; it can't be chosen by site
 site_permission.cookies	allow
-key	site_permission.images	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::IMAGES	all are shown, as with this value; it can't be chosen by site
+key	site_permission.images	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::IMAGES	allow: sites may show images; block or per-site answers in web_site_settings stop them
 site_permission.images	allow
 key	site_permission.javascript	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::JAVASCRIPT	
 site_permission.javascript	allow

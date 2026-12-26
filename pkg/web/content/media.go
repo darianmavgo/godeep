@@ -313,7 +313,11 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 	case "ring", "ring+", "ring-", "keys":
 		return value.FromNumber(float64(h.keyCall(args[0].Str(), int(num(1)), num, bytes))), nil
 	case "mayKeys":
-		return value.FromBool(!p.noKeys), nil
+		enabled := !p.noKeys
+		if enabled && p.fetcher != nil && p.fetcher.Mode().Get("preference.webkit.webprefs.encrypted_media_enabled") == "false" {
+			enabled = false
+		}
+		return value.FromBool(enabled), nil
 	case "float": // [what, element]: float.js
 		if len(args) > 3 && (p.float != nil || p.openFloat != nil) {
 			return p.tellFloat(args[2].Str(), args[3]), nil

@@ -10,6 +10,7 @@ import (
 // page asks for. The site is that in the address bar, for its frames too.
 const (
 	JavaScript = "javascript"
+	Images     = "images"
 	Popups     = "popups" // windows without a click
 )
 

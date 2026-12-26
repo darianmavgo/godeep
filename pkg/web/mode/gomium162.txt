@@ -117,7 +117,6 @@ preference.password_manager.password_sharing_enabled	none	needs Google's servers
 preference.profile.password_manager_leak_detection	none	needs Google's servers or an account
 preference.profile.password_dismiss_compromised_alert	none	needs Google's servers or an account
 preference.password_manager.biometric_authentication_filling	=	nothing asks the system who sits there, which comes to the same
-preference.webkit.webprefs.encrypted_media_enabled	=	Clear Key plays, as it does there, and nothing turns it off
 preference.intl.app_locale	en-US	English only
 preference.signin.allowed_on_next_startup	none	needs Google's servers or an account
 preference.dns_over_https.mode	off	it asks the system's DNS server
@@ -164,7 +163,6 @@ preference.omnibox_everywhere.hotkey	none	a window of its own over other program
 preference.omnibox_everywhere.show_shortcuts	none	a window of its own over other programs, which Gomium has not
 preference.omnibox_everywhere.background_mode	=	a window of its own over other programs, which Gomium has not, which comes to the same
 preference.omnibox_everywhere.launch_on_startup	=	a window of its own over other programs, which Gomium has not, which comes to the same
-preference.ntp.shortcust_visible	=	shortcuts are always shown, which is the default
 preference.generated.notification	none	made from other settings, not kept itself
 preference.generated.geolocation	none	made from other settings, not kept itself
 preference.generated.javascript_optimizer	none	made from other settings, not kept itself
@@ -247,7 +245,6 @@ preference.browser.voice_typing_press_and_hold_hotkey	none	needs Google's server
 preference.browser.voice_typing_on_device_enabled	=	needs Google's servers and an account; a plain Chromium shows nothing of it, which comes to the same
 
 site_permission.cookies	=	can't be chosen by site
-site_permission.images	=	can't be chosen by site
 site_permission.access-to-get-all-screens-media-in-session	none	no permission by site, and no question to ask
 site_permission.geolocation	none	no permission by site, and no question to ask
 site_permission.midi-sysex	none	no permission by site, and no question to ask

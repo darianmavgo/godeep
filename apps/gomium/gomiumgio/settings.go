@@ -38,12 +38,13 @@ const (
 	showForward  = "preference.browser.show_forward_button"
 	homeIsNewTab = "preference.homepage_is_newtabpage"
 	homePage     = "preference.homepage"
-	ctrlTabMRU   = "preference.browser.ctrl_tab_mru"
-	textSize     = "preference.webkit.webprefs.default_font_size"
-	minTextSize  = "preference.webkit.webprefs.minimum_font_size"
-	fixedSize    = "preference.webkit.webprefs.default_fixed_font_size"
-	onStartup    = "preference.session.restore_on_startup"
-	startupPages = "preference.session.startup_urls"
+	ctrlTabMRU     = "preference.browser.ctrl_tab_mru"
+	ntpShortcuts   = "preference.ntp.shortcust_visible"
+	textSize       = "preference.webkit.webprefs.default_font_size"
+	minTextSize    = "preference.webkit.webprefs.minimum_font_size"
+	fixedSize      = "preference.webkit.webprefs.default_fixed_font_size"
+	onStartup      = "preference.session.restore_on_startup"
+	startupPages   = "preference.session.startup_urls"
 )
 
 // thirdParty is CookieControlsMode: whether pages get cookies of other sites.
@@ -56,6 +57,7 @@ const (
 	thirdPartyInIncognito = "2" // blocked there only
 	doNotTrack            = "preference.enable_do_not_track"
 	universalOptOut       = "preference.universal_optout.enabled"
+	encryptedMedia        = "preference.webkit.webprefs.encrypted_media_enabled"
 )
 
 // Values of onStartup: SessionStartupPref's.
@@ -197,6 +199,7 @@ func settingsPageHTML(at string, m *mode.Mode, p searchPrefs, light bool, dialog
 				add(settingsRow{Kind: "text", ID: "home-address", Name: "Enter custom web address", To: setURL, Key: homePage, Value: home, Do: "Change"})
 			}
 		}
+		toggle(showForward, "forward", "Show forward button", "")
 		choice := func(key, id, name string, all ...[2]string) {
 			r := settingsRow{Kind: "select", ID: id, Name: name}
 			for _, s := range all {
@@ -208,6 +211,7 @@ func settingsPageHTML(at string, m *mode.Mode, p searchPrefs, light bool, dialog
 			add(r)
 		}
 		choice(barShown, "bar", "Bookmarks bar", [2]string{"Always show", barAlways}, [2]string{"Only show on New Tab page", barNewTab}, [2]string{"Always hide", barNever})
+		toggle(ntpShortcuts, "ntp-shortcuts", "Show shortcuts on New Tab page", "")
 		toggle(ctrlTabMRU, "mru", "Switch between two most recently used tabs with Ctrl+Tab", "")
 		choice(textSize, "size", "Font size", [2]string{"Very small", "9"}, [2]string{"Small", "12"}, [2]string{"Medium (Recommended)", "16"}, [2]string{"Large", "20"}, [2]string{"Very large", "24"})
 		choice(minTextSize, "min-size", "Minimum font size", [2]string{"None", "0"}, [2]string{"9 px", "9"}, [2]string{"12 px", "12"}, [2]string{"14 px", "14"}, [2]string{"16 px", "16"}, [2]string{"20 px", "20"}, [2]string{"24 px", "24"})
@@ -221,6 +225,7 @@ func settingsPageHTML(at string, m *mode.Mode, p searchPrefs, light bool, dialog
 		}
 		add(settingsRow{Kind: "open", ID: "third-party-cookies", Sign: "cookies", Name: "Third-party cookies", Sub: sub, To: cookiesURL})
 		add(settingsRow{Kind: "open", ID: "sites", Sign: "sites", Name: "Site settings", Sub: "Control what information websites can use and what content they can show you", To: sitesURL})
+		toggle(encryptedMedia, "eme", "Sites can play protected content", "Allow Clear Key encrypted media playback (requestMediaKeySystemAccess).")
 		toggle(suggestOn, "suggest", "Improve search suggestions", "When you type in the address bar or search box, Gomium sends what you type to your default search engine to get better suggestions.")
 	case cookiesURL:
 		d.Title, d.Back = "Third-party cookies", privacyURL

@@ -57,6 +57,15 @@ func TestSitePages(t *testing.T) {
 	r.do(`document.getElementById("default-open").click()`)
 	state(a, content.Notifications, "prompt")
 
+	// Images default behavior.
+	tab.navigate(sitesURL+"/images", true)
+	r.run()
+	text("Images", "Sites can show images")
+	r.do(`document.getElementById("default-block").click()`)
+	state(a, content.Images, "denied")
+	r.do(`document.getElementById("default-open").click()`)
+	state(a, content.Images, "granted")
+
 	// Sites with their own answer.
 	tab.navigate(sitesURL+"/clipboard", true)
 	r.run()

@@ -1,0 +1,127 @@
+package content
+
+import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/png"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"godeep/pkg/web/fetch"
+)
+
+func tinyPNG(t *testing.T) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	img.Set(0, 0, color.RGBA{255, 0, 0, 255})
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestSitePermissionImages(t *testing.T) {
+	pngBytes := tinyPNG(t)
+	var imgHits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/pic.png":
+			imgHits.Add(1)
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(pngBytes)
+		default:
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = w.Write([]byte(`<!doctype html><html><body><img id="p" src="/pic.png"></body></html>`))
+		}
+	}))
+	defer srv.Close()
+
+	load := func(tag, defaultVal, siteAnswer string) (int32, int) {
+		imgHits.Store(0)
+		f := fetch.New()
+		f.SetMode(f.Mode().With("site_permission.images", defaultVal))
+		var perms Permissions
+		if siteAnswer != "" {
+			perms.Answer = func(_, kind string) string {
+				if kind == Images {
+					return siteAnswer
+				}
+				return ""
+			}
+		}
+		p, err := LoadWithOptions(t.Context(), srv.URL+"/?case="+tag, Options{
+			ViewportWidth:  400,
+			ViewportHeight: 300,
+			Fetcher:        f,
+			Permissions:    perms,
+			NoJS:           true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer p.Close()
+		return imgHits.Load(), len(p.Replaced)
+	}
+
+	// Default allow: fetches and decodes the image.
+	if hits, replaced := load("allow", "allow", ""); hits != 1 || replaced != 1 {
+		t.Fatalf("allow: hits=%d replaced=%d, want 1, 1", hits, replaced)
+	}
+	// Default block: does not fetch or decode the image (even when cached).
+	if hits, replaced := load("block", "block", ""); hits != 0 || replaced != 0 {
+		t.Fatalf("block: hits=%d replaced=%d, want 0, 0", hits, replaced)
+	}
+	// Per-site granted overrides global block.
+	if _, replaced := load("granted", "block", "granted"); replaced != 1 {
+		t.Fatalf("block+granted: replaced=%d, want 1", replaced)
+	}
+	// Per-site denied overrides global allow.
+	if hits, replaced := load("denied", "allow", "denied"); hits != 0 || replaced != 0 {
+		t.Fatalf("allow+denied: hits=%d replaced=%d, want 0, 0", hits, replaced)
+	}
+}
+
+func TestEncryptedMediaEnabledPref(t *testing.T) {
+	pageHTML := `<!doctype html><html><body><script>
+	window.__eme = "pending";
+	navigator.requestMediaKeySystemAccess("org.w3.clearkey", [{
+		initDataTypes: ["keyids"],
+		videoCapabilities: [{ contentType: 'video/webm; codecs="vp8"' }]
+	}]).then(
+		() => { window.__eme = "ok"; },
+		(e) => { window.__eme = e.name; }
+	);
+	</script></body></html>`
+
+	run := func(enabled string) string {
+		f := fetch.New()
+		f.SetMode(f.Mode().With("preference.webkit.webprefs.encrypted_media_enabled", enabled))
+		p, err := LoadHTMLWithOptions(t.Context(), "https://example.test/", pageHTML, Options{
+			ViewportWidth:  400,
+			ViewportHeight: 300,
+			Fetcher:        f,
+			Settle:         200 * time.Millisecond,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer p.Close()
+		got, err := p.EvalConsole("window.__eme")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	if got := run("true"); got != `"ok"` {
+		t.Fatalf("encrypted_media_enabled=true: got %q, want \"ok\"", got)
+	}
+	if got := run("false"); got != `"SecurityError"` {
+		t.Fatalf("encrypted_media_enabled=false: got %q, want \"SecurityError\"", got)
+	}
+}
