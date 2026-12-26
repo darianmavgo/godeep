@@ -21,6 +21,7 @@ type outputs struct {
 	otherWS     int  // the other screen's workspace
 	backend     *compositor.GPUDisplayBackend
 	filterMoved bool
+	darkShown   bool // black frame (Dim >= 100) already presented; skip drawing/swaps until wake
 	side        Side
 }
 
@@ -329,6 +330,7 @@ func (m *Manager) refilter() {
 		m.mon.backend.SetFilter(m.monFilter())
 	}
 	m.filterMoved = true
+	m.darkShown = false
 }
 
 func (m *Manager) filterTo(b *compositor.GPUDisplayBackend) {

@@ -117,9 +117,10 @@ type Swap struct {
 	Surfaces   [SwapSurfaces]*Surface // nil: unchanged (bit off) unless Clear
 	Clear      uint32                 // surfaces to switch off this swap (bitmask)
 	Background bool                   // paint BgColor behind the surfaces
-	BgColor    uint32                 // 0xAARRGGBB
-	Brightness uint32                 // nonzero: set the backlight (min 0x10000000)
-	Timestamps bool                   // the 120 Hz hint (Linux sets ts1..3 to 120)
+	BgColor       uint32                 // 0xAARRGGBB
+	Brightness    uint32                 // backlight DAC value (NitsToDAC)
+	SetBrightness bool                   // true: encode Brightness even when 0 (MinNits)
+	Timestamps    bool                   // the 120 Hz hint (Linux sets ts1..3 to 120)
 }
 
 func putRect(b []byte, r image.Rectangle) {
@@ -164,7 +165,7 @@ func SwapSubmitReq(s Swap) []byte {
 		le.PutUint64(b[swTS2:], 120)
 		le.PutUint64(b[swTS3:], 120)
 	}
-	if s.Brightness != 0 {
+	if s.SetBrightness || s.Brightness != 0 {
 		le.PutUint64(b[swBLUnk:], 1)
 		le.PutUint32(b[swBLValue:], s.Brightness)
 		b[swBLPower] = 0x40

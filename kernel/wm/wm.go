@@ -1512,6 +1512,16 @@ func (m *Manager) flush() {
 		m.movePointer(m.ptr.Add(image.Pt(int(dx), int(dy))))
 	}
 	m.shapePointer()
+	if m.filter.Dim >= 100 && m.darkShown && !m.filterMoved {
+		// Screen is off/blacked out: remember that the scene needs a full
+		// repaint on wake, but burn zero CPU/DMA presenting while dark.
+		if !m.damage.Empty() || !m.drawn.Empty() {
+			m.damage = m.all()
+			m.drawn = gpu.Areas{}
+		}
+		m.ptrDirty = false
+		return
+	}
 	t0 := time.Now()
 	areas := gpu.AreasOf(m.damage.Intersect(m.screen.Bounds()))
 	for _, r := range m.drawn.All() {
@@ -1538,6 +1548,9 @@ func (m *Manager) flush() {
 	if m.filterMoved { // the magnifier's view moved: all of it changes
 		m.filterMoved = false
 		m.presentRects([]image.Rectangle{m.all()})
+		if m.filter.Dim >= 100 {
+			m.darkShown = true
+		}
 	} else {
 		m.presentRects(areas.All(), oldCursor, cur)
 	}

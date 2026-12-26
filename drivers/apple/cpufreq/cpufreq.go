@@ -186,6 +186,7 @@ type CPUFreq struct {
 // state is what Devices shows.
 type state struct {
 	fast     bool
+	low      bool
 	load     float64
 	temp     float64
 	tempErr  error
@@ -235,7 +236,7 @@ func Driver(regs func(base uint64) mmio.Regs64) dev.Driver {
 // The power modes.
 const (
 	Automatic = "auto"
-	Low       = "low"  // always slow
+	Low       = "low"  // always minimum frequency
 	High      = "high" // always fast, unless it's hot
 )
 
@@ -271,6 +272,19 @@ func choose(mode string, governor, hot bool, forced *bool) bool {
 	return governor
 }
 
+// targetLevel chooses the OPP level for a cluster: top non-turbo when fast,
+// the lowest valid FDT step (e.g. 600 MHz) in Low power mode, and bootSlow
+// otherwise.
+func targetLevel(c Cluster, bootSlow uint32, fast, lowMode bool) uint32 {
+	if fast && len(c.Steps) > 0 {
+		return max(bootSlow, c.Steps[len(c.Steps)-1].Level)
+	}
+	if lowMode && len(c.Steps) > 0 {
+		return c.Steps[0].Level
+	}
+	return bootSlow
+}
+
 func (f *CPUFreq) run(ctx context.Context, pmp <-chan memory, logf func(string, ...any)) error {
 	var (
 		g        governor
@@ -281,7 +295,7 @@ func (f *CPUFreq) run(ctx context.Context, pmp <-chan memory, logf func(string, 
 		at       = time.Now()
 		fastFrom time.Time
 	)
-	defer f.set(false)
+	defer f.set(false, false)
 	tick := time.NewTicker(period)
 	defer tick.Stop()
 	for {
@@ -317,14 +331,16 @@ func (f *CPUFreq) run(ctx context.Context, pmp <-chan memory, logf func(string, 
 			tempAt = now
 		}
 		want := choose(mode, g.step(now, st.load, st.temp), g.hot, forced)
-		if want != st.fast {
+		wantLow := !want && mode == Low
+		if want != st.fast || wantLow != st.low {
 			if st.fast {
 				st.fastTime += now.Sub(fastFrom)
 			}
 			fastFrom = now
 			st.fast = want
+			st.low = wantLow
 			st.changes++
-			err, memErr := f.set(want)
+			err, memErr := f.set(want, wantLow)
 			if err != nil && st.err == nil {
 				logf("%v", err)
 			}
@@ -339,12 +355,9 @@ func (f *CPUFreq) run(ctx context.Context, pmp <-chan memory, logf func(string, 
 }
 
 // set moves every cluster and the memory.
-func (f *CPUFreq) set(fast bool) (err, memErr error) {
+func (f *CPUFreq) set(fast, lowMode bool) (err, memErr error) {
 	for i, c := range f.c.Clusters {
-		level := f.slow[i]
-		if fast {
-			level = max(level, c.Steps[len(c.Steps)-1].Level)
-		}
+		level := targetLevel(c, f.slow[i], fast, lowMode)
 		if e := setStep(f.regs[i], level); e != nil && err == nil {
 			err = fmt.Errorf("cpufreq: cluster %d: %w", i, e)
 		}

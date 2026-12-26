@@ -23,3 +23,23 @@ func TestChoose(t *testing.T) {
 		t.Error("SetPowerMode")
 	}
 }
+
+func TestTargetLevel(t *testing.T) {
+	c := Cluster{
+		Name: "P",
+		Steps: []Step{
+			{Level: 1, Hz: 600e6},
+			{Level: 7, Hz: 1980e6},
+			{Level: 12, Hz: 3036e6},
+		},
+	}
+	if got := targetLevel(c, 7, false, true); got != 1 {
+		t.Errorf("low mode: got level %d, want 1 (600 MHz)", got)
+	}
+	if got := targetLevel(c, 7, false, false); got != 7 {
+		t.Errorf("auto slow: got level %d, want 7 (boot slow)", got)
+	}
+	if got := targetLevel(c, 7, true, false); got != 12 {
+		t.Errorf("fast: got level %d, want 12 (3.04 GHz)", got)
+	}
+}

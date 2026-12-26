@@ -101,6 +101,12 @@ func (s *Status) SetBrightness(ctx context.Context, nits int) (int, error) {
 // Brightness is the panel's brightness in nits (0: unknown).
 func (s *Status) Brightness() int { return s.disp.Brightness() }
 
+// SetPowerState powers the internal display panel off (false) or back on (true)
+// via IOMFB's set_power_state.
+func (s *Status) SetPowerState(ctx context.Context, on bool) error {
+	return s.disp.SetPowerState(ctx, on)
+}
+
 func (s *Status) IOMFBModes() []string {
 	var out []string
 	for i, m := range s.disp.Modes() {

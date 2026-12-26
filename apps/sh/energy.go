@@ -108,7 +108,51 @@ const (
 	// powerTapMax is the longest Touch ID / power button press that toggles
 	// light sleep; longer holds belong to the board's clean-shutdown timer.
 	powerTapMax = 1500 * time.Millisecond
+
+	// Lid-closed safety thresholds: until hardware S2Idle/S3 suspend exists,
+	// closing the lid on battery or letting a closed laptop heat up must
+	// cleanly shut down instead of overheating and draining the battery.
+	lidBatteryPowerOff    = 15 * time.Minute
+	lidCriticalBatteryPct = 5
+	lidHotBatteryC        = 75.0
+	lidHotChargerC        = 85.0
+	lidTempPollEvery      = 10 * time.Second
 )
+
+// lidSafetyFacts is what decides whether a closed laptop must shut down to
+// protect its battery and thermals.
+type lidSafetyFacts struct {
+	lid        bool
+	lidPref    string
+	monitor    bool
+	charger    bool
+	hasBattery bool
+	batteryPct int
+	closedAt   time.Time
+	tempC      float64 // warmest SMC sensor (°C); 0 if unavailable
+}
+
+// shouldLidShutdown reports whether the closed laptop should cleanly power off
+// now, returning a human-readable reason for the kernel log.
+func shouldLidShutdown(now time.Time, f lidSafetyFacts) (string, bool) {
+	if !f.lid || f.lidPref != "sleep" || f.monitor {
+		return "", false
+	}
+	hotLimit := lidHotBatteryC
+	if f.charger {
+		hotLimit = lidHotChargerC
+	}
+	if f.tempC >= hotLimit {
+		return fmt.Sprintf("lid closed and hot (%.0f°C >= %.0f°C): shutting down", f.tempC, hotLimit), true
+	}
+	if !f.charger && f.hasBattery && f.batteryPct <= lidCriticalBatteryPct {
+		return fmt.Sprintf("lid closed with critical battery (%d%%): shutting down", f.batteryPct), true
+	}
+	if !f.charger && !f.closedAt.IsZero() && now.Sub(f.closedAt) >= lidBatteryPowerOff {
+		return fmt.Sprintf("lid closed on battery for %v: shutting down", now.Sub(f.closedAt).Round(time.Second)), true
+	}
+	return "", false
+}
 
 // powerFacts is what decides about the screen.
 type powerFacts struct {
@@ -155,21 +199,29 @@ func (e energyPref) mode(charger bool, s screenStage) string {
 
 // powerState is the housekeeper's.
 type powerState struct {
-	pref     energyPref
-	stage    screenStage
-	asked    time.Time // sleep was asked for then; zero: it wasn't
-	lid      bool
-	limit    int    // the charge limit that was set
-	nits       int       // the brightness to go back to
-	keys       int       // the keyboard light's
-	prevMode   string    // cpufreq power mode saved on sleep entry, restored on wake
-	panelOff   bool      // optional display panel power-off hook was invoked
-	btnAt      time.Time // when the power button went down
-	btnWoke    bool      // this press already woke the screen
+	pref        energyPref
+	stage       screenStage
+	asked       time.Time // sleep was asked for then; zero: it wasn't
+	lid         bool
+	lidClosedAt time.Time // when the lid became closed; zero when open
+	lidTempAt   time.Time // last SMC thermal sample while lid is closed
+	lidTempC    float64   // warmest SMC sensor (°C) from last sample
+	lidHalted   bool      // clean shutdown already requested for lid safety
+	limit       int       // the charge limit that was set
+	nits        int       // the brightness to go back to
+	keys        int       // the keyboard light's
+	prevMode    string    // cpufreq power mode saved on sleep entry, restored on wake
+	panelOff    bool      // optional display panel power-off hook was invoked
+	btnAt       time.Time // when the power button went down
+	btnWoke     bool      // this press already woke the screen
 }
 
 type smcEventSource interface {
 	SubscribeEvents(ctx context.Context) <-chan smc.Event
+}
+
+type smcTempReader interface {
+	Temperatures(ctx context.Context) []smc.TempReading
 }
 
 // handleSMCEvent processes a decoded SMC lid or power-button notification for
@@ -180,6 +232,8 @@ func handleSMCEvent(now time.Time, ev smc.Event, p *powerState, in *lastInput) b
 		if !ev.Pressed { // lid opened: wake immediately
 			in.set(0)
 			p.asked = time.Time{}
+			p.lidClosedAt = time.Time{}
+			p.lidTempC = 0
 		}
 		return true
 	case smc.EventPowerButton:
@@ -250,33 +304,55 @@ func onCharger(service any, charging bool) bool {
 // powerNow is the charger and the lid (a computer without a battery is on
 // a charger).
 func powerNow(env Env) (charger, lidClosed bool) {
+	charger, lidClosed, _, _ = powerSnapshot(env)
+	return charger, lidClosed
+}
+
+func powerSnapshot(env Env) (charger, lidClosed bool, batteryPct int, hasBattery bool) {
 	p, ok := find[powerSnapper](env)
 	if !ok {
-		return true, false
+		return true, false, 0, false
 	}
-	_, charging, lid, ok := p.PowerStatus()
+	pct, charging, lid, ok := p.PowerStatus()
 	if !ok {
-		return true, false
+		return true, false, 0, false
 	}
-	return onCharger(p, charging), lid
+	return onCharger(p, charging), lid, pct, pct > 0
+}
+
+func maxTempC(ctx context.Context, env Env) float64 {
+	tr, ok := find[smcTempReader](env)
+	if !ok {
+		return 0
+	}
+	tctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	defer cancel()
+	var hottest float64
+	for _, r := range tr.Temperatures(tctx) {
+		if float64(r.TempC) > hottest && r.TempC < 150 {
+			hottest = float64(r.TempC)
+		}
+	}
+	return hottest
 }
 
 // energy does one round of it.
 func (h *housekeeper) energy(ctx context.Context) {
 	p, in := &h.power, &h.dk.input
-	if !h.started {
-		in.set(0)
-		return
-	}
 	env := h.dk.env
-	charger, lid := powerNow(env)
+	now := time.Now()
+	charger, lid, batPct, hasBat := powerSnapshot(env)
 	if p.lid && !lid { // opening it is doing something
 		in.set(0)
 		p.asked = time.Time{}
+		p.lidClosedAt = time.Time{}
+		p.lidTempC = 0
+	} else if lid && p.lidClosedAt.IsZero() {
+		p.lidClosedAt = now
 	}
 	p.lid = lid
 	if in.sleep.Swap(false) || sleepAsked.Swap(false) {
-		p.asked = time.Now()
+		p.asked = now
 	}
 	last := in.time()
 	if !p.asked.IsZero() && last.After(p.asked.Add(sleepGrace)) {
@@ -296,13 +372,23 @@ func (h *housekeeper) energy(ctx context.Context) {
 		}
 	}
 	if want != p.stage {
-		if want == dark {
-			h.goDark(ctx)
-		} else if p.stage == dark {
-			h.wakeUp(ctx)
-		}
 		dim := map[screenStage]int{dimmed: dimPercent, dark: 100}[want]
-		if h.dk.m.SetDim(ctx, dim) == nil {
+		if want == dark {
+			// Black out and pause compositor first while the panel is still on,
+			// then drop CPU speed, backlight, keyboard light, and panel power.
+			_ = h.dk.m.SetDim(ctx, dim)
+			h.goDark(ctx)
+			p.stage = dark
+			in.asleep.Store(true)
+		} else if p.stage == dark {
+			// Power the panel back on and restore CPU/backlight first, then
+			// unpause and repaint the desktop onto the live panel.
+			h.wakeUp(ctx)
+			if h.dk.m.SetDim(ctx, dim) == nil {
+				p.stage = want
+				in.asleep.Store(want != lit)
+			}
+		} else if h.dk.m.SetDim(ctx, dim) == nil {
 			p.stage = want
 			in.asleep.Store(want != lit)
 		}
@@ -310,6 +396,28 @@ func (h *housekeeper) energy(ctx context.Context) {
 	if c, ok := find[cpuModes](env); ok {
 		if m := p.pref.mode(charger, want); m != c.PowerMode() {
 			_ = c.SetPowerMode(m)
+		}
+	}
+	if lid && p.pref.Lid == "sleep" && h.monitor == nil && !p.lidHalted {
+		if now.Sub(p.lidTempAt) >= lidTempPollEvery {
+			p.lidTempAt = now
+			p.lidTempC = maxTempC(ctx, env)
+		}
+		if reason, halt := shouldLidShutdown(now, lidSafetyFacts{
+			lid:        lid,
+			lidPref:    p.pref.Lid,
+			monitor:    h.monitor != nil,
+			charger:    charger,
+			hasBattery: hasBat,
+			batteryPct: batPct,
+			closedAt:   p.lidClosedAt,
+			tempC:      p.lidTempC,
+		}); halt && env.Halt != nil {
+			p.lidHalted = true
+			if env.Log != nil {
+				fmt.Fprintf(recorder{env.Log}, "energy: %s\n", reason)
+			}
+			env.Halt()
 		}
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"godeep/drivers/apple/dart"
@@ -67,9 +68,11 @@ type display struct {
 	connected bool          // an external display's hotplug state
 	hotplug   bool          // the last hotplug callback, also during a mode set
 	drops     int           // times an external display went away
-	changed   chan struct{} // closed and replaced when modes or connected change
-	blSet     int           // brightness godeep asked for, in nits (0: never)
-	blDAC     uint32        // its backlight value, waiting for the next swap (0: none)
+	changed    chan struct{} // closed and replaced when modes or connected change
+	blSet      int           // brightness godeep asked for, in nits (0: never)
+	blDAC      uint32        // its backlight value, waiting for the next swap
+	blPending  bool          // blDAC needs to be sent on the next swap (even if 0)
+	poweredOff atomic.Bool   // panel powered off via SetPowerState(false)
 }
 
 const (
@@ -699,8 +702,11 @@ func (x *display) attachDisplayDART(extra ...dart.Region) error {
 func (x *display) SetBrightness(ctx context.Context, nits int) (int, error) {
 	nits = min(max(nits, iomfb.MinNits), iomfb.MaxNits)
 	x.mu.Lock()
-	x.blSet, x.blDAC = nits, iomfb.NitsToDAC(nits)
+	x.blSet, x.blDAC, x.blPending = nits, iomfb.NitsToDAC(nits), true
 	x.mu.Unlock()
+	if x.poweredOff.Load() {
+		return nits, nil
+	}
 	var err error
 	if x.scr != nil {
 		err = x.scr.reswap(ctx)
@@ -708,6 +714,55 @@ func (x *display) SetBrightness(ctx context.Context, nits int) (int, error) {
 		_, err = x.SwapBoot(ctx, 0)
 	}
 	return nits, err
+}
+
+// SetPowerState powers the internal panel off (false) or back on (true) via
+// IOMFB's set_power_state. While powered off, swaps are suppressed so DCP stays
+// asleep; powering back on re-swaps the active surface and any pending brightness.
+func (x *display) SetPowerState(ctx context.Context, on bool) error {
+	if x.conn == nil {
+		return errors.New("IOMFB is not up (dcp up)")
+	}
+	if !on {
+		if x.poweredOff.Load() {
+			return nil
+		}
+		if x.scr != nil {
+			if err := x.scr.suspend(ctx); err != nil {
+				return err
+			}
+		} else {
+			x.poweredOff.Store(true)
+		}
+		err := x.conn.Do(ctx, func(ctx context.Context) error {
+			_, err := x.conn.Call(ctx, iomfb.SetPowerState, iomfb.PowerStateReq(false))
+			return err
+		})
+		if err != nil {
+			x.poweredOff.Store(false)
+			return err
+		}
+		x.event("panel powered off")
+		return nil
+	}
+	if !x.poweredOff.Load() {
+		return nil
+	}
+	err := x.conn.Do(ctx, func(ctx context.Context) error {
+		_, err := x.conn.Call(ctx, iomfb.SetPowerState, iomfb.PowerStateReq(true))
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	x.poweredOff.Store(false)
+	x.event("panel powered on")
+	if x.scr != nil {
+		_ = x.scr.resume(ctx)
+	} else {
+		_, _ = x.SwapBoot(ctx, 0)
+	}
+	return nil
 }
 
 // Brightness is the last brightness in nits: godeep's if it set one, else
@@ -774,10 +829,11 @@ func (x *display) submitSwap(ctx context.Context, s iomfb.Swap) (uint32, time.Ti
 		return 0, time.Time{}, errors.New("IOMFB is not up (dcp up)")
 	}
 	x.mu.Lock()
-	bl := x.blDAC
+	bl, blPending := x.blDAC, x.blPending
 	x.mu.Unlock()
-	if s.Brightness == 0 {
+	if !s.SetBrightness && s.Brightness == 0 && blPending {
 		s.Brightness = bl // a brightness change rides on the next swap, as Linux's does
+		s.SetBrightness = true
 	}
 	var id uint32
 	var t0 time.Time
@@ -805,8 +861,8 @@ func (x *display) submitSwap(ctx context.Context, s iomfb.Swap) (uint32, time.Ti
 	x.mu.Lock()
 	x.swaps++
 	x.lastSwap = id
-	if err == nil && bl != 0 && x.blDAC == bl {
-		x.blDAC = 0 // sent
+	if err == nil && blPending && x.blDAC == bl {
+		x.blPending = false // sent
 	}
 	x.mu.Unlock()
 	if err != nil {
