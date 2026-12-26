@@ -17,6 +17,7 @@ const (
 	cmdWREN   = 0x06 // WRITE ENABLE
 	cmdSE4K   = 0x20 // SECTOR ERASE (4 KiB)
 	cmdRDID   = 0x9F // READ JEDEC ID
+	cmdWake   = 0xAB // RELEASE FROM DEEP POWER-DOWN (iBoot leaves NOR in DPD)
 	srWIP     = 0x01 // Write In Progress bit
 	norPageSz = 256
 )
@@ -37,19 +38,37 @@ func NewNOR(ctrl spi.Controller, base, size uint32) (*NOR, error) {
 	return &NOR{ctrl: ctrl, base: base, size: size}, nil
 }
 
-// ReadJEDECID reads the 3-byte JEDEC manufacturer/device ID (0x9F).
-func (n *NOR) ReadJEDECID(ctx context.Context) ([3]byte, error) {
-	tx := []byte{cmdRDID, 0, 0, 0}
-	rx := make([]byte, 4)
+// Wake releases the NOR flash from Deep Power-Down (0xAB), which Apple iBoot
+// leaves the boot NOR chip in after early boot.
+func (n *NOR) Wake(ctx context.Context) error {
 	n.ctrl.CS(true)
-	err := n.ctrl.Transfer(ctx, tx, rx)
+	err := n.ctrl.Transfer(ctx, []byte{cmdWake}, nil)
+	n.ctrl.CS(false)
+	if err != nil {
+		return err
+	}
+	time.Sleep(100 * time.Microsecond)
+	return nil
+}
+
+// ReadJEDECID wakes the NOR flash and reads its 3-byte JEDEC ID (0x9F) using
+// half-duplex transfers (matching drivers/apple/spihid).
+func (n *NOR) ReadJEDECID(ctx context.Context) ([3]byte, error) {
+	if err := n.Wake(ctx); err != nil {
+		return [3]byte{}, err
+	}
+	var id [3]byte
+	n.ctrl.CS(true)
+	err := n.ctrl.Transfer(ctx, []byte{cmdRDID}, nil)
+	if err == nil {
+		err = n.ctrl.Transfer(ctx, nil, id[:])
+	}
 	n.ctrl.CS(false)
 	if err != nil {
 		return [3]byte{}, err
 	}
-	id := [3]byte{rx[1], rx[2], rx[3]}
 	if id == ([3]byte{0, 0, 0}) || id == ([3]byte{0xFF, 0xFF, 0xFF}) {
-		return id, fmt.Errorf("nvram/nor: invalid JEDEC ID %x", id)
+		return id, fmt.Errorf("nvram/nor: invalid JEDEC ID %02x %02x %02x", id[0], id[1], id[2])
 	}
 	return id, nil
 }

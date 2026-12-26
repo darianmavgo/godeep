@@ -9,10 +9,13 @@ import (
 	"strings"
 	"time"
 
+	"godeep/assets/dtb"
 	"godeep/board/goboot"
+	"godeep/drivers/apple/gpio"
 	"godeep/drivers/apple/spi"
 	"godeep/fs/apfs"
 	"godeep/kernel/block"
+	"godeep/kernel/fdt"
 	"godeep/kernel/mmio"
 	"godeep/pkg/goboot/nvram"
 )
@@ -41,10 +44,11 @@ func bootMacOS(pl *platform, d *disk) error {
 	if err := pl.pmgr.PowerOnNode(bus, loc.SPINode); err != nil {
 		return fmt.Errorf("macos: power on %s: %w", loc.SPINode.Name, err)
 	}
+	applySPINORPinmux(loc.SPIBase)
 
 	ctrl := spi.Controller{R: mmio.Window{Base: loc.SPIBase}}
 	ctrl.Init()
-	ctrl.SetSpeed(200_000_000, 8_000_000)
+	ctrl.SetSpeed(200_000_000, 4_000_000)
 
 	nor, err := nvram.NewNOR(ctrl, loc.Offset, loc.Size)
 	if err != nil {
@@ -117,4 +121,32 @@ func findMacOSVolume(d *disk) (partUUID, vgUUID, volName string, err error) {
 		return fallbackPart, fallbackVG, fallbackName, nil
 	}
 	return "", "", "", errors.New("no macOS APFS System volume found on SSD")
+}
+
+// applySPINORPinmux routes the boot SPI NOR pins to their peripheral function
+// using GoBoot's built-in J316s FDT (pinctrl-0 on the matching apple,spi node).
+func applySPINORPinmux(spiBase uint64) {
+	root, err := fdt.Parse(dtb.J316s)
+	if err != nil {
+		return
+	}
+	var spiNode *fdt.Node
+	root.Walk(func(n *fdt.Node) {
+		if spiNode != nil || !n.Compatible("apple,spi") {
+			return
+		}
+		if regs := n.Reg(); len(regs) > 0 && regs[0].Base == spiBase {
+			spiNode = n
+		}
+	})
+	if spiNode == nil {
+		return
+	}
+	muxes, err := gpio.MuxFromFDT(spiNode)
+	if err != nil {
+		return
+	}
+	for _, m := range muxes {
+		gpio.Block{R: mmio.Window{Base: m.Pin.Block}}.Mux(m.Pin.Pin, m.Func)
+	}
 }
