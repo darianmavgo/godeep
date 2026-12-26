@@ -60,15 +60,18 @@ type hwloopDevice struct {
 }
 
 func init() {
-	addArgs("hwloop", "unattended native tests on the Mac, from Omarchy: hwloop install | start | session | stop | status | move | boot DEVICE TestA,TestB [LIMIT] | resume (docs/mac/HWLoop.md)", hwloop)
+	addArgs("hwloop", "unattended native tests on the Mac: hwloop install | start | session | stop | status | move | boot DEVICE TestA,TestB [LIMIT] | resume | remote ADDR|usb DEVICE TestA,TestB [LIMIT] | multiboot ADDR|usb [godeep,omarchy,macos] (docs/mac/HWLoop.md)", hwloop)
 }
 
 func hwloop(r *Run, args []string) error {
 	if len(args) > 0 && args[0] == "remote" {
 		return hwloopRemote(r, args[1:])
 	}
+	if len(args) > 0 && args[0] == "multiboot" {
+		return hwloopMultiboot(r, args[1:])
+	}
 	if runtime.GOOS != "linux" {
-		return errors.New("hwloop runs on Omarchy on the Mac (use `godev hwloop remote ADDR DEVICE TestA,TestB [LIMIT]` from Win11/macOS against a GoDeep-booted Mac)")
+		return errors.New("hwloop runs on Omarchy on the Mac (use `godev hwloop remote ADDR DEVICE TestA,TestB [LIMIT]` or `godev hwloop multiboot ADDR [godeep,omarchy,macos]` from Win11/macOS against a GoDeep-booted Mac)")
 	}
 	if r.vars.store == nil {
 		return errors.New("hwloop: no godeep.db on this host")

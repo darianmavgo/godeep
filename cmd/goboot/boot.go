@@ -5,6 +5,7 @@ package main
 import (
 	"encoding/binary"
 	"fmt"
+	"strings"
 	"time"
 
 	"godeep/assets/dtb"
@@ -165,16 +166,61 @@ func bootFromDisk(pl *platform, set *payload.Set) error {
 			say("boot: try_once remove failed (%v); skipping to prevent boot loop\n", rerr)
 			break
 		}
-		say("boot: try_once consumed (%s:%s, args=%q) — next reboot returns to normal slot\n",
-			trySpec.Part, trySpec.Image, trySpec.BootArgs)
-		targetPart = trySpec.Part
-		targetKernel = trySpec.Image
-		targetDTB = ""
-		targetInitrd = ""
-		if trySpec.BootArgs != "" {
-			chosen = setChosenVar(chosen, "chosen.bootargs", trySpec.BootArgs)
+		say("boot: try_once consumed (%s:%s, entry=%q, args=%q) — next reboot returns to normal slot\n",
+			trySpec.Part, trySpec.Image, trySpec.Entry, trySpec.BootArgs)
+		if trySpec.Entry != "" {
+			cfg := buildBootMenuConfig(d, spec.PartUUID, false, "")
+			var sel *menu.Entry
+			for i := range cfg.Entries {
+				e := &cfg.Entries[i]
+				if strings.EqualFold(e.ID, trySpec.Entry) || (e.Action != "" && strings.EqualFold(e.Action, trySpec.Entry)) {
+					sel = e
+					break
+				}
+			}
+			if sel != nil && (strings.EqualFold(sel.Action, "macos") || strings.EqualFold(trySpec.Entry, "macos")) {
+				say("boot: try_once entry macos\n")
+				if err := bootMacOS(pl, d); err != nil {
+					say("menu: %v\n", err)
+				}
+				d.Close()
+				pl.wdt.Reboot(goboot.Bus())
+				return nil
+			} else if sel != nil && sel.Kernel != "" {
+				targetPart = sel.Part
+				targetKernel = sel.Kernel
+				targetDTB = sel.DTB
+				targetInitrd = sel.Initrd
+				args := sel.Args
+				if strings.EqualFold(sel.ID, "omarchy") {
+					// Panel console for this entry only. GoDeep keeps its own.
+					consoleOnFB = true
+					args = menu.VisibleConsole(args)
+				}
+				if trySpec.BootArgs != "" {
+					if args != "" {
+						args += " " + trySpec.BootArgs
+					} else {
+						args = trySpec.BootArgs
+					}
+				}
+				if args != "" {
+					chosen = setChosenVar(chosen, "chosen.bootargs", args)
+				}
+				tryConsumed = true
+			} else {
+				say("boot: try_once entry %q not found; falling back to default slot\n", trySpec.Entry)
+			}
+		} else {
+			targetPart = trySpec.Part
+			targetKernel = trySpec.Image
+			targetDTB = ""
+			targetInitrd = ""
+			if trySpec.BootArgs != "" {
+				chosen = setChosenVar(chosen, "chosen.bootargs", trySpec.BootArgs)
+			}
+			tryConsumed = true
 		}
-		tryConsumed = true
 		break
 	}
 
@@ -197,58 +243,7 @@ func bootFromDisk(pl *platform, set *payload.Set) error {
 	// macOS so all three are always offered.
 	menuShown := tryConsumed
 	if !tryConsumed {
-		cfg := &menu.Config{Timeout: 3}
-		if rawCfg, cerr := d.ReadFile(spec.PartUUID, "goboot/goboot.conf"); cerr == nil {
-			if parsed, perr := menu.Parse(rawCfg); perr != nil {
-				say("menu: goboot/goboot.conf: %v (using discovered entries)\n", perr)
-			} else {
-				cfg = parsed
-			}
-		}
-		seenID := map[string]bool{}
-		for _, e := range cfg.Entries {
-			seenID[e.ID] = true
-		}
-		// Offer both GoDeep boot slots when their Image.gz exists.
-		for _, slot := range netslot.All() {
-			id := "godeep-slot-" + string(slot)
-			if seenID[id] {
-				continue
-			}
-			part, ok := findSlotPart(d, slot)
-			if !ok {
-				continue
-			}
-			if _, err := d.ReadFile(part, netslot.ImageRel); err != nil {
-				continue
-			}
-			cfg.Entries = append(cfg.Entries, menu.Entry{
-				ID:     id,
-				Title:  netslot.Title(slot),
-				Part:   part,
-				Kernel: netslot.ImageRel,
-			})
-			seenID[id] = true
-		}
-		// Offer Omarchy / Linux BLS entries discovered on the SSD.
-		for _, bls := range d.DiscoverBLS() {
-			if !seenID[bls.ID] {
-				cfg.Entries = append(cfg.Entries, bls)
-				seenID[bls.ID] = true
-			}
-		}
-		// Offer macOS (sets NVRAM alt-boot-volume and reboots directly into macOS).
-		if !seenID["macos"] {
-			cfg.Entries = append(cfg.Entries, menu.Entry{
-				ID:     "macos",
-				Title:  "macOS",
-				Action: "macos",
-			})
-			seenID["macos"] = true
-		}
-		if hasActive {
-			cfg.Default = "godeep-slot-" + string(active)
-		}
+		cfg := buildBootMenuConfig(d, spec.PartUUID, hasActive, active)
 		if len(cfg.Entries) > 0 {
 			sel := runBootMenu(cfg)
 			if sel.Action == "macos" {
@@ -325,6 +320,62 @@ func bootFromDisk(pl *platform, set *payload.Set) error {
 	}
 	say("boot: %s %d bytes (kernel %d), %s %d bytes, initrd %d bytes\n", targetKernel, klen, len(ks.Kernel), dtbLabel, len(dtbBytes), len(initrd))
 	return bootKernel(pl, ks.Kernel, dtbBytes, initrd, chosen, consoleOnFB)
+}
+
+func buildBootMenuConfig(d *disk, specPartUUID string, hasActive bool, active netslot.Slot) *menu.Config {
+	cfg := &menu.Config{Timeout: 3}
+	if rawCfg, cerr := d.ReadFile(specPartUUID, "goboot/goboot.conf"); cerr == nil {
+		if parsed, perr := menu.Parse(rawCfg); perr != nil {
+			say("menu: goboot/goboot.conf: %v (using discovered entries)\n", perr)
+		} else {
+			cfg = parsed
+		}
+	}
+	seenID := map[string]bool{}
+	for _, e := range cfg.Entries {
+		seenID[e.ID] = true
+	}
+	// Offer both GoDeep boot slots when their Image.gz exists.
+	for _, slot := range netslot.All() {
+		id := "godeep-slot-" + string(slot)
+		if seenID[id] {
+			continue
+		}
+		part, ok := findSlotPart(d, slot)
+		if !ok {
+			continue
+		}
+		if _, err := d.ReadFile(part, netslot.ImageRel); err != nil {
+			continue
+		}
+		cfg.Entries = append(cfg.Entries, menu.Entry{
+			ID:     id,
+			Title:  netslot.Title(slot),
+			Part:   part,
+			Kernel: netslot.ImageRel,
+		})
+		seenID[id] = true
+	}
+	// Offer Omarchy / Linux BLS entries discovered on the SSD.
+	for _, bls := range d.DiscoverBLS() {
+		if !seenID[bls.ID] {
+			cfg.Entries = append(cfg.Entries, bls)
+			seenID[bls.ID] = true
+		}
+	}
+	// Offer macOS (sets NVRAM alt-boot-volume and reboots directly into macOS).
+	if !seenID["macos"] {
+		cfg.Entries = append(cfg.Entries, menu.Entry{
+			ID:     "macos",
+			Title:  "macOS",
+			Action: "macos",
+		})
+		seenID["macos"] = true
+	}
+	if hasActive {
+		cfg.Default = "godeep-slot-" + string(active)
+	}
+	return cfg
 }
 
 func setChosenVar(vars []payload.Var, key, val string) []payload.Var {
