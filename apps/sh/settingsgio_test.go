@@ -303,3 +303,27 @@ func TestSettingsFrame1Populated(t *testing.T) {
 		t.Error("Frame 1 wall time zero with DB env")
 	}
 }
+
+func TestSettingsMergedOverviewAndAbout(t *testing.T) {
+	a := newSettingsApp(Env{}, "", "")(gioTheme(deskTheme(t), nil, nil), func() {}).(*settingsApp)
+	if settingsPanes[a.pane].id != "overview" {
+		t.Fatalf("default pane = %q, want overview", settingsPanes[a.pane].id)
+	}
+	if settingsPanes[1].id != "wi-fi" || settingsPanes[2].id != "bluetooth" || settingsPanes[3].id != "sound" {
+		t.Fatalf("top fold panes = %q, %q, %q; want wi-fi, bluetooth, sound",
+			settingsPanes[1].id, settingsPanes[2].id, settingsPanes[3].id)
+	}
+	a.about.read()
+	d := &appDriver{t: t, app: a, size: image.Pt(1440, 900)}
+	d.frame()
+	d.shot("settings-overview-topfold")
+
+	// Opening with about:<group> jumps straight into the embedded About System hardware view.
+	aHW := newSettingsApp(Env{}, "about:"+groupTree, "")(gioTheme(deskTheme(t), nil, nil), func() {}).(*settingsApp)
+	if aHW.hwGroup != hwGroupIndex(groupTree) {
+		t.Fatalf("about:tree hwGroup = %d, want %d", aHW.hwGroup, hwGroupIndex(groupTree))
+	}
+	aHW.about.read()
+	d2 := &appDriver{t: t, app: aHW, size: image.Pt(1440, 900)}
+	d2.frame()
+}

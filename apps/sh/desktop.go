@@ -1269,7 +1269,7 @@ var menuApps = []deskApp{
 	{"Sleep", "Screen and keyboard light off until a key or the trackpad (battery sleep)", func(ctx context.Context, dk *desktop) { dk.sleepNow() }},
 	{"Focus", "Site blocker: its lists and timer (focus)", inTerminal("focus status")},
 	{"Keybind", "Keybinding profiles (keybind)", inTerminal("keybind")},
-	{"Settings", "Wi-Fi, Bluetooth, network, ... (prefs)", func(ctx context.Context, dk *desktop) { dk.openSettings("", "") }},
+	{"Settings", "Wi-Fi, Bluetooth, Audio, preferences and About System (prefs)", func(ctx context.Context, dk *desktop) { dk.openSettings("", "") }},
 	{"Database", "godeep.db: every namespace (settings)", inTerminal("settings")},
 	{"Startup", "What starts after the boot (startup)", inTerminal("startup")},
 	{"Camera", "Record the camera and the microphone (camera)", func(ctx context.Context, dk *desktop) { dk.openCamera(ctx) }},

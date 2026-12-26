@@ -10,6 +10,7 @@ import (
 	"godeep/drivers/apple/smc"
 	"godeep/drivers/broadcom/brcmfmac"
 	"godeep/kernel/gpu"
+	"godeep/net/bluetooth"
 	"godeep/pkg/settings"
 )
 
@@ -18,6 +19,9 @@ type sysState struct {
 	wifi    *brcmfmac.WiFiSnap // nil: no radio
 	wifiWhy string
 	saved   []brcmfmac.Network
+
+	bt    *bluetooth.HostSnap // nil: no controller
+	btWhy string
 
 	network           string // netName
 	net               netPref

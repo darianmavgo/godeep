@@ -5,7 +5,6 @@ package main
 import (
 	"encoding/binary"
 	"fmt"
-	"time"
 
 	"godeep/assets/dtb"
 	"godeep/board/goboot"
@@ -252,9 +251,10 @@ func bootFromDisk(pl *platform, set *payload.Set) error {
 		if len(cfg.Entries) > 0 {
 			sel := runBootMenu(cfg)
 			if sel.Action == "macos" {
+				if err := bootMacOS(pl, d); err != nil {
+					say("menu: %v\n", err)
+				}
 				d.Close()
-				say("menu: rebooting for macOS — hold the power button for the Apple Startup Picker...\n")
-				time.Sleep(2 * time.Second)
 				pl.wdt.Reboot(goboot.Bus())
 				return nil
 			}

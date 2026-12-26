@@ -32,14 +32,7 @@ const (
 )
 
 func (dk *desktop) openAbout(group string) {
-	_ = dk.openGioIn(aboutTitle, func(ctx context.Context, _ int) (*wm.Window, error) {
-		sz := dk.m.Size()
-		w, err := dk.m.NewWindow(ctx, aboutTitle, max(200, sz.X), max(200, sz.Y))
-		if err == nil {
-			_ = dk.m.ToggleFullscreen(ctx, w, 1)
-		}
-		return w, err
-	}, newAboutApp(dk.env, group))
+	dk.openSettings("about:"+group, "")
 }
 
 // hwGroupIndex is a group's place in the sidebar, or -1.
@@ -57,6 +50,7 @@ type aboutApp struct {
 	th    *material.Theme
 	close func()
 	wake  chan struct{}
+	poke  func()
 
 	tree  atomic.Pointer[hwTree]
 	live  atomic.Pointer[hwLive]
@@ -88,6 +82,17 @@ func newAboutApp(env Env, group string) func(*material.Theme, func()) GioApp {
 func (a *aboutApp) Closed()               {}
 func (a *aboutApp) Wake() <-chan struct{} { return a.wake }
 
+func (a *aboutApp) notify() {
+	if a.poke != nil {
+		a.poke()
+		return
+	}
+	select {
+	case a.wake <- struct{}{}:
+	default:
+	}
+}
+
 // Window starts the readers: the tree and what runs, which is quick, and
 // beside it the saved records, which may take seconds.
 func (a *aboutApp) Window(ctx context.Context, p *proc.Proc, _ *wm.Window) {
@@ -100,10 +105,7 @@ func (a *aboutApp) Window(ctx context.Context, p *proc.Proc, _ *wm.Window) {
 		t := time.NewTicker(aboutEvery)
 		defer t.Stop()
 		for a.read() {
-			select {
-			case a.wake <- struct{}{}:
-			default:
-			}
+			a.notify()
 			select {
 			case <-ctx.Done():
 				return
@@ -111,10 +113,7 @@ func (a *aboutApp) Window(ctx context.Context, p *proc.Proc, _ *wm.Window) {
 			case <-t.C:
 			}
 		}
-		select {
-		case a.wake <- struct{}{}:
-		default:
-		}
+		a.notify()
 	})
 }
 

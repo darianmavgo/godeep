@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1222 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1224 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -301,6 +301,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | look key lets every key go | 2026-12-24 11:20 | n/a | 2026-12-24 13:33 | look key sends what a keyboard sends: modifiers down one by one, the key, then all up again. Super stayed down after look key super+l, so the next click opened its link in a new tab (seen on the Mac 2026-12-24 11:15). Host tests of the event order, run 50 times. Not run on the Mac yet. Mac, b64bc650, 12-24: super+t, super+[ and super+q, then plain clicks and letters: no key stayed down. |
 | macOS-style top menu bar tray with commit ID | 2026-12-22 10:18 |  |  | Removed memory usage pill and Bluetooth device name from bar; reordered pills to macOS order (CPU, commit, Bluetooth, Volume, Wi-Fi, Battery with pct before icon) so commit stays visible past the notch; verified 50x with TestFormatTray/TestIconLabels/TestTrayMenus |
 | media player | 2026-12-15 05:48 |  | 2026-12-21 07:33 | Confirmed natively on M1 Pro (192.168.4.200, 3511f410): player vol 55, mute/unmute, quiet (Do Not Disturb), and YouTube 60fps video transport all verified live on hardware Speakers + AVD |
+| merged fullscreen Settings & About System | 2026-12-26 14:15 |  |  | Merged System Settings and About System into one fullscreen window with Wi-Fi, Bluetooth, and Audio quick config in the top fold and embedded hardware/device tree sidebar; host tests pass |
 | microphone settings, meter, recording | 2026-12-17 04:59 | n/a | 2026-12-17 05:29 | TestSettings: muted is exact silence, level 400% is four times the room's noise. How a recording sounds needs a person. |
 | narrator | 2026-12-16 20:45 |  |  | Boot 29: Cmd+F5 and speak play on the speakers without error; a person has to hear whether it can be understood |
 | notifications | 2026-12-16 20:45 |  | 2026-12-16 23:40 | Boot 29: posted, shown, kept in godeep.db; picture looked at. Clicking one isn't tested |
@@ -384,6 +385,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | boot: ADT mapping check | 2026-12-11 22:49 | n/a | 2026-12-11 22:58 | Boot of d299b55 on 2026-12-11 22:58 (photo IMG_2464): the MMU refuses the ADT at 0x10005078000 with PAR 0x903 (address size fault, level 1); fix 1 (clean tables, TLBI ALLE2) still faults, fix 2 (no 1 GB blocks, pgtable SplitMemoryGB) works (PAR 0x4400010005078b00), and boot then reads boot_args and the ADT. Left: make fix 2 the default and drop the probe. |
 | embedded kernel over 64 MB | 2026-12-23 19:58 | n/a |  | GoBoot read only 64 MB of the payloads in boot.bin, and godeep's Image is 76.8 MB packed: now up to 256 MB. Builds; not booted. |
+| macOS direct boot | 2026-12-26 14:15 |  |  | Added Apple NVRAM v3 + fenced SPI0 NOR writer (pkg/goboot/nvram) and APFS VolumeGroupUUID discovery to set system:alt-boot-volume and reboot straight into macOS without user input; pure logic tested 50x, not yet tested against real Mac macOS boot |
 
 ## `cmd/godev`
 
