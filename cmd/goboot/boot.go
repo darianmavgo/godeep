@@ -237,7 +237,7 @@ func bootFromDisk(pl *platform, set *payload.Set) error {
 				seenID[bls.ID] = true
 			}
 		}
-		// Offer macOS (reboots for the Apple Startup Picker).
+		// Offer macOS (sets NVRAM alt-boot-volume and reboots directly into macOS).
 		if !seenID["macos"] {
 			cfg.Entries = append(cfg.Entries, menu.Entry{
 				ID:     "macos",

@@ -18,7 +18,7 @@ type Entry struct {
 	Initrd string // optional initramfs path on Part ("" or "-" for none)
 	DTB    string // optional DTB path on Part ("" or "-" for GoBoot's built-in DTB)
 	Args   string // kernel command line (/chosen/bootargs)
-	Action string // optional built-in action (e.g. "macos" to reboot for Apple Startup Picker)
+	Action string // optional built-in action (e.g. "macos" to set NVRAM alt-boot-volume and reboot into macOS)
 }
 
 // Config is a parsed goboot.conf file.

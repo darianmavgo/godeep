@@ -30,7 +30,7 @@ func Frame(st *State, banner string, clear bool) string {
 			line("  \x1b[1;32m▸ [%d] %s\x1b[0m", num, e.Title)
 			switch {
 			case e.Action == "macos":
-				line("        \x1b[36maction:\x1b[0m reboot — hold power button for Apple Startup Picker")
+				line("        \x1b[36maction:\x1b[0m boot macOS directly (one-shot NVRAM alt-boot-volume)")
 			case e.Action != "":
 				line("        \x1b[36maction:\x1b[0m %s", e.Action)
 			case e.Initrd != "":

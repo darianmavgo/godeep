@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1233 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1234 capabilities of 174 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1108,6 +1108,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | letters typed right after a click or shortcut | 2026-12-24 04:08 |  |  | Letters that waited together with Cmd+L, a click or a caret key while a frame was slow went to where the focus was before, and were lost; the app now sees the first ones before them. Reproduced and fixed in a host test with Gio's own router and editor. It fits the address typed into a just opened window that never showed on the Mac; not seen there yet. |
 | scrolling a page copies less | 2026-12-23 22:00 |  |  | The page's picture slides in a taller buffer instead of being shifted for each frame, and the painter draws in strips that fit a core's cache, with faster copy loops: 31 ms of processor time for a whole window at 3456x2100 down to 11.5. A steady scroll of Wikipedia's Go article on the PC: 146-168% of a core down to 103-123%. Left: four more whole-window copies on the way to the Mac's display; the page is laid out again when its table of contents marks another section. Not run on the Mac yet. |
 | speed of whole-window frames | 2026-12-24 04:08 |  |  | The cores that draw a window's strips skip paths outside their strip, and comparing pixels goes four at a time: a frame of the Mac panel's size with a new page picture takes 2.2 ms on 4 cores of the PC, from 4.0. Same pixels in a host test of random shapes in strips. Not measured on the Mac. |
+
+## `pkg/goboot/menu`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| macOS menu label | 2026-12-26 17:25 |  |  | Replaced stale 'hold power button for Apple Startup Picker' subtitle in pkg/goboot/menu/draw.go with 'boot macOS directly (one-shot NVRAM alt-boot-volume)'; 50x menu tests pass |
 
 ## `pkg/gooutside`
 
