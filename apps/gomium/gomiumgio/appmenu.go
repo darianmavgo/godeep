@@ -99,7 +99,7 @@ const maxRecent = 8
 func (w *Window) historyMenu() []menuItem {
 	t := w.tab()
 	items := []menuItem{{label: "&Open history page", icon: "history", keys: keysFor(cmdHistory), act: func(gtx layout.Context) { t.command(gtx, cmdHistory) },
-		also: "past pages, journeys, timeline, crash, recovery, restore, tabs, find, site, visited, sites, previous, yesterday, before, earlier"}}
+		also: "past pages, journeys, timeline, crash, recovery, restore, reopen, closed tab, tabs, find, site, visited, sites, previous, yesterday, before, earlier"}}
 	closed := w.profile.recentlyClosed()
 	if len(closed) == 0 {
 		return items
@@ -137,7 +137,8 @@ func (w *Tab) bookmarksMenu() []menuItem {
 		return func(gtx layout.Context) { w.command(gtx, c) }
 	}
 	star := menuItem{label: "Bookmark this tab...", icon: "star", also: "save, star, favorite, keep, page, list, remember", keys: keysFor(cmdBookmark), off: at == "" || w.win.bookmarkSet[at], act: do(cmdBookmark)}
-	items := []menuItem{star,
+	allTabs := menuItem{label: "Bookmark all tabs...", icon: "folder", also: "save all tabs, bookmark all, folder", keys: keysFor(cmdBookmarkAll), off: w.win.saved == nil || len(w.win.bookmarkableTabs()) == 0, act: do(cmdBookmarkAll)}
+	items := []menuItem{star, allTabs,
 		{label: "&Show bookmark bar", icon: "toolbar", line: true, sub: w.barMenu},
 		{label: "&Open bookmark manager", icon: "bookmarkmanager", also: "favorites, organizer, search, backup", keys: keysFor(cmdBookmarks), act: do(cmdBookmarks)},
 	}
