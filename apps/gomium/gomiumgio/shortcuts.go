@@ -230,7 +230,7 @@ func (w *Tab) editing(gtx layout.Context) bool {
 	if w.toolsOf != nil {
 		return w.toolsOf.editing(gtx)
 	}
-	return gtx.Focused(&w.bar) || gtx.Focused(&w.find.input) || gtx.Focused(&w.devtools.input) || gtx.Focused(&w.win.finder.input) || w.toolsHaveKeys(gtx)
+	return gtx.Focused(&w.bar) || gtx.Focused(&w.find.input) || gtx.Focused(&w.devtools.input) || gtx.Focused(&w.win.finder.input) || gtx.Focused(&w.win.starred.name) || w.toolsHaveKeys(gtx)
 }
 
 // commandFilters are the keys that do something in the tab.

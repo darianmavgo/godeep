@@ -78,6 +78,7 @@ type WhoIsInfo struct {
 type Status struct {
 	BackendState string
 	AuthURL      string
+	TailnetName  string
 	Self         Peer
 	MagicDNSSuf  string
 	Peers        []Peer
@@ -377,6 +378,9 @@ func (s *Service) updatePeersLocked(st Status) {
 func FormatStatus(st Status) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "State: %s\n", st.BackendState)
+	if st.TailnetName != "" {
+		fmt.Fprintf(&b, "Tailnet: %s\n", st.TailnetName)
+	}
 	if st.AuthURL != "" {
 		fmt.Fprintf(&b, "AuthURL: %s\n", st.AuthURL)
 	}
@@ -398,4 +402,23 @@ func FormatStatus(st Status) string {
 		}
 	}
 	return b.String()
+}
+
+// ConfirmTailnet verifies that st reports Running with a valid tailnet IP and
+// matches wantTailnet (when non-empty, case-insensitive).
+func ConfirmTailnet(st Status, wantTailnet string) (string, error) {
+	if st.BackendState != "Running" {
+		if st.AuthURL != "" {
+			return "", fmt.Errorf("tailscale state is %s (auth URL: %s)", st.BackendState, st.AuthURL)
+		}
+		return "", fmt.Errorf("tailscale state is %s", st.BackendState)
+	}
+	if len(st.Self.IPs) == 0 || !st.Self.IPs[0].IsValid() {
+		return "", errors.New("tailscale is Running but has no tailnet IP")
+	}
+	if want := strings.TrimSpace(wantTailnet); want != "" && !strings.EqualFold(strings.TrimSpace(st.TailnetName), want) {
+		return "", fmt.Errorf("tailscale joined tailnet %q, want %q", st.TailnetName, want)
+	}
+	return fmt.Sprintf("tailnet=%s state=%s self=%s (%s) dns=%s peers=%d",
+		st.TailnetName, st.BackendState, st.Self.HostName, st.Self.IPs[0], st.Self.DNSName, len(st.Peers)), nil
 }

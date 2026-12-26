@@ -122,3 +122,41 @@ func TestWheelInABox(t *testing.T) {
 		t.Errorf("the wheel at the end of the box: it is at %v and the page at %v, want 800 and 100", y, w.web.scrollY)
 	}
 }
+
+func TestKeyScrollFromDOMFocus(t *testing.T) {
+	waitLikeTheWindow(t)
+	w := open(t, writeHTML(t, "focusbox.html", `<!doctype html><body style="margin:0">
+		<div id=a style="height:200px;width:400px;overflow:auto">
+			<div id=f tabindex=0 style="height:50px">focus</div>
+			<div style="height:900px"></div>
+		</div>
+		<div style="height:1200px"></div>`))
+	r := newRig(image.Pt(800, 600))
+	run := func(n int) {
+		for range n {
+			r.frame(16*time.Millisecond, w.win.Frame)
+			w.takeBack(-1)
+		}
+	}
+	run(6)
+	if err := w.WebPage().Eval(`document.getElementById("f").focus({preventScroll: true})`, "test"); err != nil {
+		t.Fatal(err)
+	}
+	run(6)
+	if w.web.inner.keys != nil {
+		t.Fatalf("expected inner.keys nil without click, got %v", w.web.inner.keys)
+	}
+	if w.web.focused == nil || w.web.focused.Get("id") != "f" {
+		t.Fatalf("expected focused node f, got %v", w.web.focused)
+	}
+	r.router.Queue(key.Event{Name: key.NameDownArrow, State: key.Press})
+	r.router.Queue(key.Event{Name: key.NameDownArrow, State: key.Release})
+	run(60)
+	_, boxY := w.WebPage().ScrollOffset(w.WebPage().Doc.ByID("a"))
+	if boxY <= 0 {
+		t.Errorf("ArrowDown with DOM-focused child did not scroll box (boxY=%v, pageY=%v)", boxY, w.web.scrollY)
+	}
+	if w.web.scrollY != 0 {
+		t.Errorf("ArrowDown leaked to page scroll (boxY=%v, pageY=%v)", boxY, w.web.scrollY)
+	}
+}

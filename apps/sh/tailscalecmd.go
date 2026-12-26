@@ -96,6 +96,7 @@ type tailscaleSavedConfig struct {
 	Hostname   string
 	AuthKey    string
 	ControlURL string
+	Tailnet    string
 	Auto       string
 }
 
@@ -109,6 +110,7 @@ func loadTailscaleConfig(ctx context.Context, env Env) (tailscaleSavedConfig, er
 	_, _ = st.Get(ctx, settings.TailscaleConfig, "hostname", &cfg.Hostname)
 	_, _ = st.Get(ctx, settings.TailscaleConfig, "auth_key", &cfg.AuthKey)
 	_, _ = st.Get(ctx, settings.TailscaleConfig, "control_url", &cfg.ControlURL)
+	_, _ = st.Get(ctx, settings.TailscaleConfig, "tailnet", &cfg.Tailnet)
 	_, _ = st.Get(ctx, settings.TailscaleConfig, "auto", &cfg.Auto)
 	return cfg, nil
 }
@@ -150,6 +152,14 @@ func parseTailscaleFlags(args []string) (tailscaleSavedConfig, bool, bool, error
 			cfg.ControlURL = v
 		case strings.HasPrefix(arg, "--control="):
 			cfg.ControlURL = strings.TrimPrefix(arg, "--control=")
+		case arg == "--tailnet" || arg == "-tailnet":
+			v, err := nextVal(arg)
+			if err != nil {
+				return cfg, autoSet, ephemeral, err
+			}
+			cfg.Tailnet = v
+		case strings.HasPrefix(arg, "--tailnet="):
+			cfg.Tailnet = strings.TrimPrefix(arg, "--tailnet=")
 		case arg == "--ephemeral":
 			ephemeral = true
 		case arg == "--auto":
@@ -248,6 +258,11 @@ func tailscaleSaveCmd(ctx context.Context, env Env, args []string) error {
 			return err
 		}
 	}
+	if flags.Tailnet != "" {
+		if err := st.Put(ctx, settings.TailscaleConfig, "tailnet", flags.Tailnet); err != nil {
+			return err
+		}
+	}
 	if autoSet {
 		if err := st.Put(ctx, settings.TailscaleConfig, "auto", flags.Auto); err != nil {
 			return err
@@ -311,6 +326,12 @@ func tailscaleAutoCmd(ctx context.Context, env Env) error {
 		Hostname:   hostname,
 		AuthKey:    saved.AuthKey,
 		ControlURL: saved.ControlURL,
+		Logf: func(format string, a ...any) {
+			msg := fmt.Sprintf(format, a...)
+			if strings.Contains(msg, "login.tailscale.com") || strings.Contains(msg, "http") || strings.Contains(msg, "AuthURL") {
+				fmt.Fprintf(out, "tailscale: %s\n", msg)
+			}
+		},
 	}); err != nil {
 		fmt.Fprintf(out, "==> Tailscale: NOT connected (%v)\n", err)
 		return err

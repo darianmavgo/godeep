@@ -2325,6 +2325,7 @@
     };
     for (let p = el.parentNode; p; p = p.parentNode || p.host) {
       if (p.nodeType !== 1 || p === root || p === view) continue;
+      if (!call("canScroll", p[ID])) continue;
       if (p.scrollHeight <= p.clientHeight && p.scrollWidth <= p.clientWidth) continue;
       const r = rect(), q = p.getBoundingClientRect();
       const x = q.left + p.clientLeft, y = q.top + p.clientTop;

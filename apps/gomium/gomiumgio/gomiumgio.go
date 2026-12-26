@@ -687,7 +687,7 @@ func (w *Tab) keys(gtx layout.Context) {
 	}
 	// Allow keyboard scrolling immediately when a web page is shown and no
 	// text field is focused.
-	free := !dialog && w.web.has() && !w.web.hasFocus() && !w.editing(gtx)
+	free := !dialog && w.web.has() && !gtx.Focused(&w.web.viewTag) && !w.web.typing() && !w.editing(gtx)
 	if free {
 		if w.web.freeKeys == nil {
 			w.web.freeKeys = append(chordFilters(nil), key.Filter{Optional: key.ModShift})

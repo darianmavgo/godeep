@@ -70,6 +70,7 @@ func ConfigFromFDT(n *fdt.Node) (Config, error) {
 // Engine is the Neural Engine after its task manager has been enabled.
 // Runs are not counted: this driver does not submit tasks.
 type Engine struct {
+	regs       mmio.Regs
 	tqEnBefore uint32
 	tqEnAfter  uint32
 	status     uint32
@@ -77,6 +78,27 @@ type Engine struct {
 	err2       uint32
 	err3       uint32
 	dartRegs   mmio.Regs
+}
+
+// SelfTest re-reads the live task manager registers and DART fault state
+// to confirm ane0 is powered, enabled, error-free, and DART-attached.
+func (e *Engine) SelfTest(ctx context.Context) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if e.regs == nil {
+		return "", errors.New("ane: no MMIO window")
+	}
+	tqEn := e.regs.Read32(tmBase + tmTQEn)
+	status := e.regs.Read32(tmBase + tmStatus)
+	err1 := e.regs.Read32(tmBase + tmError1)
+	err2 := e.regs.Read32(tmBase + tmError2)
+	err3 := e.regs.Read32(tmBase + tmError3)
+	dartFault := ""
+	if e.dartRegs != nil {
+		dartFault = dart.Fault(e.dartRegs)
+	}
+	return checkTaskManager(tqEn, status, err1, err2, err3, e.dartRegs != nil, dartFault)
 }
 
 // Devices reports the registers the enable path actually read.
@@ -156,7 +178,7 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs) dev.Driver {
 			d.Logf("write engine+%#x <- %#x", w.off, w.val)
 			r.Write32(w.off, w.val)
 		}
-		eng := &Engine{tqEnBefore: before}
+		eng := &Engine{regs: r, tqEnBefore: before}
 		got := map[string]uint32{}
 		for _, rd := range postEnableReads() {
 			d.Logf("read %s at engine+%#x", rd.name, rd.off)

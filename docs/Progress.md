@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1224 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1225 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -448,7 +448,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| Neural Engine | 2026-11-29 22:52 | n/a |  | The invented task queue at engine offset 0 is gone. Bring-up follows Aurora ane_tm_enable: after the FDT power domains read ACTIVE, the first engine access is TM_TQ_EN at +0x2000c (OR bit 12 onto the readback and keep every other bit, including bit 13), then the eight queue priorities and IRQ enables 0x4000000 and 0x6, then TM_STATUS and TM_ERROR1..3 are logged. The SET block at 0x28e08c000 is not mapped (that address is verified on the M1 Max; a non-decoding read hard-resets). No task is submitted. Host test TestEnableWrites passes (-race x50). Not tested against this M1 Pro; needs a native boot. |
+| Neural Engine | 2026-11-29 22:52 | n/a |  | Added Engine.SelfTest (re-reads TM_TQ_EN, TM_STATUS, TM_ERROR1..3, and DART fault state via checkTaskManager), selftest TestANE, and check-native-link NPU subtest. Host TestCheckTaskManager/TestEnableWrites pass (-race x50). Task submission is not yet implemented; not tested on native Mac yet; needs deploy+reboot & godev check-native-link. |
 
 ## `drivers/apple/ans`
 
@@ -1030,7 +1030,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| tsnet on the Mac (control login) | 2026-12-09 15:17 |  |  | No longer started at boot: 'tailscale auto' left NativeAutorun because Up blocks until the control server answers (up to 15 s + login). Run tailscale auto by hand after boot. Earlier: native boots 12-09 16:03 and 18:34 reached the control server, state NeedsLogin. |
+| tsnet on the Mac (control login) | 2026-12-09 15:17 |  |  | Added Status.TailnetName, FormatStatus Tailnet line, ConfirmTailnet helper, --tailnet config/flag in tailscale save, AuthURL Logf in tailscale auto, selftest TestTailscale (default darianmavgo.github), and check-native-link Tailscale subtest. Host tests pass (-race x50). Earlier native boots 12-09 reached NeedsLogin; not tested on native Mac yet; needs saved authkey/state on GODEEPDATA, deploy+reboot & godev check-native-link. |
 
 ## `pkg/aac`
 
@@ -1384,6 +1384,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | scripts filled in after they are in the page | 2026-12-25 03:03 | n/a |  | A script element that is in the page without an address or a text runs once it gets one, as in Chromium 162 (Best Buy's privacy script). TestScriptFilledLater; the same test page logs the same in both browsers on Windows. Not yet run natively. |
 | scripts for old browsers | 2026-12-24 15:16 | n/a |  | nomodule and for/event scripts neither run nor load, and the entries of IntersectionObserver and ResizeObserver have their attributes on the prototype, so pages load no polyfills; found by comparing requests with Chromium 162 on 47 saved sites, TestScriptsForOldBrowsers. Left: not yet seen on the Mac |
 | scripts written with defer | 2026-12-24 04:15 | n/a | 2026-12-24 04:19 | A script that document.write adds with defer waits for the end of the document and keeps its place among the deferred ones, as in Chrome. Tumblr's saved copy fills in again. Tested on the PC only. Mac, bbfc9390 (e1f5200a with this and 6b445ecb): a script written with defer runs once the page is there, before the page's own deferred one. |
+| scrollIntoView skips non-scroll containers (YouTube Shorts ArrowUp/Down) | 2026-12-26 19:44 | n/a |  | Added Page.CanScroll, guarded scrolledTo/Glide with b.Scrolls(), added canScroll op in dom.go, skipped non-scroll ancestors in intoView (20_dom.js), fixed Tab.keys free-key routing for non-text DOM focus, added star bubble name to editing(), and checked ws.focused first in keyScroll. Host 50x -race and live webterm YouTube Shorts ArrowDown (0->720, next Short) and ArrowUp (720->0) passed; not tested on native Mac yet; needs deploy+reboot. |
 | scrollend and the scroll position of each history entry | 2026-12-25 04:17 | n/a | n/a | Pages hear scrollend after a script's scrolling and when the user's has been still for 150 ms, and scroll when the window moves sideways; going back restores where an entry was scrolled to. Chromium's scrolling and scroll restoration tests: 23 of 35 (from 13); left: scroll snap, scrollIntoView with smooth, going back to another document |
 | scrolling in quirks mode | 2026-12-24 22:56 | n/a |  | Without a doctype the body stands for the window: document.scrollingElement, scrollTop, scrollWidth, clientHeight and scroll(). What a body with overflow: hidden has counts for the size of the page. Four public tests give the same as Chromium 162, which fails two cases with tables |
 | security policies: attributes, eval and places | 2026-12-24 19:18 | n/a |  | A style attribute that style-src forbids no longer applies, while element.style and copies still do; violations of style and event attributes and of eval are reported, with the script or page, line and column as Chromium 162 gives them on a local page. Left: the places of fonts and background pictures, which in Chromium go by how far its parser is; the order of the reports. |

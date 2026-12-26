@@ -69,3 +69,46 @@ func TestPostEnableReads(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckTaskManager(t *testing.T) {
+	note, err := checkTaskManager(0x3000, tmIdle, 0, 0, 0, true, "")
+	if err != nil {
+		t.Fatalf("healthy idle failed: %v (%s)", err, note)
+	}
+	for _, sub := range []string{"TM_TQ_EN=0x3000", "idle", "DART=attached", "task submission not yet implemented"} {
+		if !contains(note, sub) {
+			t.Errorf("healthy idle note %q missing %q", note, sub)
+		}
+	}
+	note, err = checkTaskManager(0x3000, 0, 0, 0, 0, true, "")
+	if err != nil || contains(note, "(idle)") {
+		t.Fatalf("healthy non-idle: err=%v note=%q", err, note)
+	}
+	if _, err := checkTaskManager(0x2000, tmIdle, 0, 0, 0, true, ""); err == nil || !contains(err.Error(), "bit 12") {
+		t.Errorf("bit 12 clear: got %v", err)
+	}
+	for i, errs := range [][3]uint32{{1, 0, 0}, {0, 2, 0}, {0, 0, 4}} {
+		if _, err := checkTaskManager(0x3000, tmIdle, errs[0], errs[1], errs[2], true, ""); err == nil || !contains(err.Error(), "error latch") {
+			t.Errorf("err latch %d (%v): got %v", i+1, errs, err)
+		}
+	}
+	if note, err := checkTaskManager(0x3000, tmIdle, 0, 0, 0, false, ""); err == nil || !contains(err.Error(), "DART not attached") || !contains(note, "DART=none") {
+		t.Errorf("no dart: note=%q err=%v", note, err)
+	}
+	if note, err := checkTaskManager(0x3000, tmIdle, 0, 0, 0, true, "stream 0 page fault"); err == nil || !contains(err.Error(), "stream 0 page fault") || !contains(note, "fault: stream 0 page fault") {
+		t.Errorf("dart fault: note=%q err=%v", note, err)
+	}
+}
+
+func contains(s, sub string) bool {
+	return len(s) >= len(sub) && (s == sub || len(sub) == 0 || indexStr(s, sub) >= 0)
+}
+
+func indexStr(s, sub string) int {
+	for i := 0; i+len(sub) <= len(s); i++ {
+		if s[i:i+len(sub)] == sub {
+			return i
+		}
+	}
+	return -1
+}

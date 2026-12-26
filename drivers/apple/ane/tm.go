@@ -1,5 +1,10 @@
 package ane
 
+import (
+	"errors"
+	"fmt"
+)
+
 // Task-manager registers of the t6000 Apple Neural Engine.
 //
 // Offsets and the enable sequence are the ones Linux Aurora programs in
@@ -88,4 +93,36 @@ func postEnableReads() []regRead {
 		{"TM_ERROR2", tmBase + tmError2},
 		{"TM_ERROR3", tmBase + tmError3},
 	}
+}
+
+// checkTaskManager validates live TM_TQ_EN, TM_STATUS, TM_ERROR1..3 readbacks
+// and DART fault status. It fails if dispatch enable (bit 12) did not stick,
+// any error latch is non-zero, or DART is missing/faulted.
+func checkTaskManager(tqEn, status, err1, err2, err3 uint32, dartAttached bool, dartFault string) (string, error) {
+	idle := ""
+	if status&tmIdle != 0 {
+		idle = " (idle)"
+	}
+	dartState := "none"
+	switch {
+	case dartFault != "":
+		dartState = "fault: " + dartFault
+	case dartAttached:
+		dartState = "attached"
+	}
+	note := fmt.Sprintf("TM_TQ_EN=%#x, TM_STATUS=%#x%s, TM_ERROR=%#x/%#x/%#x, DART=%s (task manager + DART ready; task submission not yet implemented)",
+		tqEn, status, idle, err1, err2, err3, dartState)
+	if tqEn&tqEnEnable == 0 {
+		return note, errors.New("ane: TM_TQ_EN bit 12 (dispatch enable) is clear")
+	}
+	if err1 != 0 || err2 != 0 || err3 != 0 {
+		return note, errors.New("ane: task manager error latch non-zero")
+	}
+	if !dartAttached {
+		return note, errors.New("ane: DART not attached")
+	}
+	if dartFault != "" {
+		return note, errors.New("ane: DART fault: " + dartFault)
+	}
+	return note, nil
 }
