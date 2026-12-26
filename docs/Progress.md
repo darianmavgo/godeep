@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1231 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1232 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -207,6 +207,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | sites read the clipboard | 2026-12-24 22:22 | n/a |  | navigator.clipboard.readText and read ask the person as in Chromium 162, once for each site, and then give the text; without a yes they fail with NotAllowedError. They gave an empty text before. Host tests; not tried in a real window or on the Mac. Left: pictures and HTML on the clipboard, writing them |
 | sizes of pictures in percent of a height, as Chromium has them | 2026-12-24 20:34 |  |  | A box is as wide as the picture in it that is a part of its height, also in flex rows and placed boxes: 90 boxes compared with Chromium 162, 0 differ; DuckDuckGo's saved page shows its logo. Not seen on GoDeep yet |
 | slow script modules | 2026-12-24 00:55 |  | 2026-12-24 01:47 | A module and all it imports are downloaded together in the background before the engine gets them, so a slow one no longer freezes the window for 4 s or fails: import(), modules that scripts add, and modules and written scripts in frames. TestSlowModulesDoNotHoldTheWindow: frames under 2 s with 5 s modules. Not seen on the Mac or Parallels yet. Mac, 92d9dd11: the page scrolled while import() waited 6 s for its script, and the import came. |
+| smooth video playback and non-flickering controls over video | 2026-12-26 21:57 | n/a |  | Raised decoded frame buffer framesAhead 4->6 and spare NRGBA pool cap 3->8, reused spare buffers in LateVideo.find + added LateVideo.Release in away.go to eliminate 4-8MB per-tick GC churn, eroded/filtered tiny false-positive overlay matches in LateVideo.find, kept statusBubble painted in awayPicture, and lowered mediaTick 30ms->16ms. Host nofakes, go vet, content media -race, and TestVideoGoesOnWhileAScriptRuns passed; not tested on native Mac yet. |
 | star bubble | 2026-12-24 20:46 | n/a |  | The star and its key bookmark the page at once and open Chromium 162's bubble with name, folder, Done and Remove; a new bookmark goes where the last one was put. Checked off screen, not in a real window; left: Chromium's editor behind Choose another folder |
 | start page icons | 2026-12-23 20:23 |  | 2026-12-23 21:02 | Mac, 8a9dcf01: all eight tiles of the start page show their site's icon, none a broken picture. |
 | sticky at the bottom | 2026-12-23 20:52 |  |  | position: sticky with bottom in the window, held by its container (TestStickyBottom); BBC's subscribe bar shows, and its frame opens before it has a height. Not seen on Parallels or the Mac |
@@ -388,7 +389,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | boot: ADT mapping check | 2026-12-11 22:49 | n/a | 2026-12-11 22:58 | Boot of d299b55 on 2026-12-11 22:58 (photo IMG_2464): the MMU refuses the ADT at 0x10005078000 with PAR 0x903 (address size fault, level 1); fix 1 (clean tables, TLBI ALLE2) still faults, fix 2 (no 1 GB blocks, pgtable SplitMemoryGB) works (PAR 0x4400010005078b00), and boot then reads boot_args and the ADT. Left: make fix 2 the default and drop the probe. |
 | embedded kernel over 64 MB | 2026-12-23 19:58 | n/a |  | GoBoot read only 64 MB of the payloads in boot.bin, and godeep's Image is 76.8 MB packed: now up to 256 MB. Builds; not booted. |
-| macOS direct boot | 2026-12-26 14:15 |  |  | Added Apple NVRAM v3 + fenced SPI0 NOR writer (pkg/goboot/nvram) and APFS VolumeGroupUUID discovery to set system:alt-boot-volume and reboot straight into macOS without user input; pure logic tested 50x, not yet tested against real Mac macOS boot |
+| macOS direct boot | 2026-12-26 14:15 |  |  | Fixed ADT lookup bug: M1 Pro boot NOR flash is /arm-io/spi1/spinor/anvram (not /arm-io/spi0); added nvram.FindInADT to discover spi*/spinor/anvram and its exact reg offset/size from live ADT, and added 5s pause on bootMacOS error in cmd/goboot/boot.go so errors stay readable before reboot. Host 50x -race on pkg/goboot/nvram passed; not yet tested on native Mac (needs make goboot + boot.bin update). |
 
 ## `cmd/godev`
 

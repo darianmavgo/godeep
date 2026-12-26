@@ -176,6 +176,9 @@ func (w *Tab) takeBack(wait time.Duration) bool {
 		}
 	}
 	ws.away = nil
+	for _, v := range a.videos {
+		v.Release()
+	}
 	ws.page, ws.focused, ws.scriptFocus, ws.box = a.page, a.focused, a.scripted, a.box
 	ws.page.ScrollTo(0, ws.scrollY)
 	if a.late {
@@ -411,6 +414,7 @@ func (w *Tab) awayPicture(gtx layout.Context, size image.Point, scale, viewCSSH 
 	}
 	w.paintInnerBar(gtx, size, scale)
 	w.paintScrollbar(gtx, size, viewCSSH)
+	w.statusBubble(gtx, size)
 	w.paintActionToast(gtx, size)
 }
 

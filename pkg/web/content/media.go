@@ -63,7 +63,7 @@ const (
 	// would else come none and two at a time.
 	pictureLate = 5 * time.Millisecond
 	// framesAhead is how many pictures wait to be shown.
-	framesAhead = 4
+	framesAhead = 6
 	// The most coded data one SourceBuffer keeps (media/base/demuxer_memory_limit.h).
 	// Past it, what was shown over keepBehind ago goes; if that isn't enough
 	// an append fails with QuotaExceededError and the page tries again later.

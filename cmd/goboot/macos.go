@@ -9,14 +9,11 @@ import (
 	"strings"
 	"time"
 
-	"godeep/assets/dtb"
 	"godeep/board/goboot"
 	"godeep/drivers/apple/spi"
 	"godeep/fs/apfs"
 	"godeep/kernel/block"
-	"godeep/kernel/fdt"
 	"godeep/kernel/mmio"
-	"godeep/pkg/goboot/adtx"
 	"godeep/pkg/goboot/nvram"
 )
 
@@ -36,25 +33,20 @@ func bootMacOS(pl *platform, d *disk) error {
 	}
 	say("macos: target %q -> %s\n", volName, bootStr)
 
-	spiNode := pl.tree.Find("/arm-io/spi0")
-	if spiNode == nil {
-		return errors.New("macos: /arm-io/spi0 not in ADT")
-	}
-	spiBase, _, err := adtx.Reg(spiNode, "reg", 0)
+	loc, err := nvram.FindInADT(pl.tree)
 	if err != nil {
-		return fmt.Errorf("macos: spi0 reg: %w", err)
+		return fmt.Errorf("macos: %w", err)
 	}
 	bus := goboot.Bus()
-	if err := pl.pmgr.PowerOnNode(bus, spiNode); err != nil {
-		return fmt.Errorf("macos: power on spi0: %w", err)
+	if err := pl.pmgr.PowerOnNode(bus, loc.SPINode); err != nil {
+		return fmt.Errorf("macos: power on %s: %w", loc.SPINode.Name, err)
 	}
 
-	ctrl := spi.Controller{R: mmio.Window{Base: spiBase}}
+	ctrl := spi.Controller{R: mmio.Window{Base: loc.SPIBase}}
 	ctrl.Init()
 	ctrl.SetSpeed(200_000_000, 8_000_000)
 
-	nvOff, nvSize := nvramPartitionFromFDT()
-	nor, err := nvram.NewNOR(ctrl, nvOff, nvSize)
+	nor, err := nvram.NewNOR(ctrl, loc.Offset, loc.Size)
 	if err != nil {
 		return fmt.Errorf("macos: nor fence: %w", err)
 	}
@@ -63,9 +55,10 @@ func bootMacOS(pl *platform, d *disk) error {
 
 	id, err := nor.ReadJEDECID(ctx)
 	if err != nil {
-		return fmt.Errorf("macos: spi0 nor flash: %w", err)
+		return fmt.Errorf("macos: %s nor flash: %w", loc.SPINode.Name, err)
 	}
-	say("macos: spi0 NOR JEDEC %02x %02x %02x, reading nvram %#x+%#x\n", id[0], id[1], id[2], nvOff, nvSize)
+	say("macos: %s (%#x) NOR JEDEC %02x %02x %02x, reading nvram %#x+%#x\n",
+		loc.SPINode.Name, loc.SPIBase, id[0], id[1], id[2], loc.Offset, loc.Size)
 
 	raw, err := nor.ReadPartition(ctx)
 	if err != nil {
@@ -124,28 +117,4 @@ func findMacOSVolume(d *disk) (partUUID, vgUUID, volName string, err error) {
 		return fallbackPart, fallbackVG, fallbackName, nil
 	}
 	return "", "", "", errors.New("no macOS APFS System volume found on SSD")
-}
-
-// nvramPartitionFromFDT locates the "nvram" fixed-partition offset and size
-// from GoBoot's compiled-in J316s FDT, falling back to 0x700000..0x800000.
-func nvramPartitionFromFDT() (uint32, uint32) {
-	root, err := fdt.Parse(dtb.J316s)
-	if err != nil {
-		return nvram.DefaultNVRAMOffset, nvram.DefaultNVRAMSize
-	}
-	var off, sz uint32
-	root.Walk(func(n *fdt.Node) {
-		if sz != 0 {
-			return
-		}
-		if labels := n.Strings("label"); len(labels) > 0 && labels[0] == "nvram" {
-			if reg := n.U32s("reg"); len(reg) >= 2 && reg[1] >= nvram.PartitionSize {
-				off, sz = reg[0], reg[1]
-			}
-		}
-	})
-	if sz == 0 {
-		return nvram.DefaultNVRAMOffset, nvram.DefaultNVRAMSize
-	}
-	return off, sz
 }
