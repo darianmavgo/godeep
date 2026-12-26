@@ -91,6 +91,39 @@ func recordBootProgress(r *Run, driver, capability, status, notes string, bootAt
 	return progressDBCmd(r, []string{"md"})
 }
 
+// splitHWLoopArgs separates inline UPPER_NAME=value variable assignments from
+// positional arguments so `godev hwloop remote|multiboot ... IMAGE=...` works
+// even though addArgs forwards trailing tokens in args rather than r.vars.args.
+func splitHWLoopArgs(args []string) (pos []string, kv []string) {
+	for _, a := range args {
+		k, v, ok := strings.Cut(a, "=")
+		if ok && isUpperVarName(k) {
+			kv = append(kv, k, v)
+			continue
+		}
+		pos = append(pos, a)
+	}
+	return pos, kv
+}
+
+func isUpperVarName(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		isUpper := c >= 'A' && c <= 'Z'
+		isDigit := c >= '0' && c <= '9'
+		if !isUpper && !isDigit && c != '_' {
+			return false
+		}
+		if i == 0 && isDigit {
+			return false
+		}
+	}
+	return true
+}
+
 // hwloopRemote runs an unattended native M1 Pro test boot directly from
 // Windows 11 or macOS against a Mac booted into GoDeep (zero Omarchy needed):
 //
@@ -105,6 +138,11 @@ func recordBootProgress(r *Run, driver, capability, status, notes string, bootAt
 //     and console.txt, and grade PASS / FAIL / HUNG / NOLOG.
 //  7. Update docs/progress.db and regenerate docs/Progress.md when mapped.
 func hwloopRemote(r *Run, args []string) error {
+	var kv []string
+	args, kv = splitHWLoopArgs(args)
+	if len(kv) > 0 {
+		r = r.With(kv...)
+	}
 	if len(args) < 3 {
 		return errors.New("usage: godev hwloop remote ADDR|usb DEVICE TestA,TestB [LIMIT seconds]")
 	}
@@ -271,6 +309,11 @@ type multibootRow struct {
 // and/or macOS from Windows 11 or macOS, updating docs/progress.db and
 // regenerating docs/Progress.md after each target boot.
 func hwloopMultiboot(r *Run, args []string) error {
+	var kv []string
+	args, kv = splitHWLoopArgs(args)
+	if len(kv) > 0 {
+		r = r.With(kv...)
+	}
 	if len(args) < 1 {
 		return errors.New("usage: godev hwloop multiboot ADDR|usb [godeep,omarchy,macos]")
 	}

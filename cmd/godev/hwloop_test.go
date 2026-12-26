@@ -165,3 +165,24 @@ func TestMultibootHelpers(t *testing.T) {
 		}
 	}
 }
+
+func TestSplitHWLoopArgs(t *testing.T) {
+	pos, kv := splitHWLoopArgs([]string{
+		"192.168.4.200",
+		"godeep,omarchy,macos",
+		"IMAGE=out/kernel",
+		"TESTS=TestSMP,TestAIC",
+		"DEPLOY_GOBOOT=1",
+		"lower=kept",
+		"1BAD=kept",
+		"=kept",
+	})
+	wantPos := "192.168.4.200|godeep,omarchy,macos|lower=kept|1BAD=kept|=kept"
+	if got := strings.Join(pos, "|"); got != wantPos {
+		t.Fatalf("pos = %q, want %q", got, wantPos)
+	}
+	wantKV := "IMAGE|out/kernel|TESTS|TestSMP,TestAIC|DEPLOY_GOBOOT|1"
+	if got := strings.Join(kv, "|"); got != wantKV {
+		t.Fatalf("kv = %q, want %q", got, wantKV)
+	}
+}
