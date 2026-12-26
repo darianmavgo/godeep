@@ -47,7 +47,7 @@ func hwDemo(ctx context.Context, env Env, p *proc.Proc, db *sqlite3.Conn, args [
 			{"power", "hw demo power", "Live 5-second SMC dashboard: battery %, charger, lid sensor, wall clock ticking, temperatures"},
 			{"usb", "hw demo usb", "Lists all 3 USB-C / USB4 / Thunderbolt 4 ports, PD cable state, and xHCI/ACIO devices"},
 			{"security", "hw demo security", "Prints verified hardware isolation table (DART/SART IOMMUs, SecureROM, iBoot, SEP, Touch ID)"},
-			{"ane", "hw demo ane", "Displays Apple Neural Engine (ane0) 16-core task-queue & DART readiness"},
+			{"ane", "hw demo ane", "Live Apple Neural Engine (ane0) Task Manager & DART IOMMU hardware probe (TM_TQ_EN, TM_STATUS, TM_ERROR, DART faults)"},
 			{"media", "hw demo media", "Lists AVD/AVE/JPEG/Scaler hardware media engine readiness"},
 			{"audio", "hw demo audio", "Displays MCA/ADMAC/CS42L84/TAS2764 audio hardware state"},
 			{"camera", "hw demo camera", "Shows a FaceTime HD frame from isp0 when the ISP returns one"},
@@ -100,7 +100,7 @@ func hwDemo(ctx context.Context, env Env, p *proc.Proc, db *sqlite3.Conn, args [
 	case "usb", "usb_tb", "thunderbolt", "acio":
 		return hwDemoDevices(env, "USB-C / USB4 / Thunderbolt 4", []string{"usb", "dwc3", "cd321", "hpm", "acio", "xhci", "atc"})
 	case "ane", "npu":
-		return hwDemoDevices(env, "Apple Neural Engine (ANE)", []string{"ane"})
+		return hwDemoANE(ctx, env)
 	case "media", "video", "avd", "ave", "jpeg":
 		return hwDemoDevices(env, "Hardware Media Engines", []string{"avd", "ave", "video-codec", "jpeg", "scaler"})
 	case "audio", "speakers", "mca", "admac":
@@ -516,6 +516,37 @@ func hwDemoPower(ctx context.Context, env Env) error {
 		}
 	}
 	return hwDemoDevices(env, "SMC / Watchdog / Power", []string{"smc", "wdt", "pmgr", "spmi", "tmp103"})
+}
+
+func hwDemoANE(ctx context.Context, env Env) error {
+	out := env.out()
+	if err := hwDemoDevices(env, "Apple Neural Engine (ANE)", []string{"ane"}); err != nil {
+		return err
+	}
+	if env.Dev == nil {
+		return nil
+	}
+	type aneTester interface {
+		SelfTest(context.Context) (string, error)
+	}
+	for _, s := range env.Dev.List() {
+		if !strings.Contains(strings.ToLower(s.Name), "ane") || s.State != dev.Ready {
+			continue
+		}
+		if t, ok := s.Service.(aneTester); ok {
+			t0 := time.Now()
+			note, err := t.SelfTest(ctx)
+			dt := time.Since(t0).Round(time.Microsecond)
+			if err != nil {
+				fmt.Fprintf(out, "\n  live probe (%s, %v): FAIL — %v\n", s.Name, dt, err)
+				return err
+			}
+			fmt.Fprintf(out, "\n  live probe (%s, %v): PASS — %s\n", s.Name, dt, note)
+			return nil
+		}
+	}
+	fmt.Fprintln(out, "\n  (no ready ane0 service found for live Task Manager probe)")
+	return nil
 }
 
 func hwDemoSecurity(ctx context.Context, env Env, db *sqlite3.Conn) error {

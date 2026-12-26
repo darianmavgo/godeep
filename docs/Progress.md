@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1225 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1226 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -298,6 +298,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | git on the host |  |  |  | Shell git resolved symlinks before working out its directory in the repo: under macOS /var -> /private/var it made ../../ paths and git add failed. TestGitRoundTrip passes 20x under -race; make test is green on macOS. |
 | git over HTTPS: gh auth token in godeep.db (dev.git) | 2026-12-09 18:43 |  | 2026-12-21 07:34 | Confirmed natively on M1 Pro (192.168.4.200, 3511f410, up 8h28m): git clone https://github.com/octocat/Hello-World.git /ram/hwtest enumerated 13 objects, checked out README, and git log -n 1 returned 7fd1a60 |
 | godev progress in the shell | 2026-12-23 13:29 | n/a |  | godev progress set, ls, message, commit and md work in a checkout on a volume, with the shell's git (internal/progress, shared with cmd/godev). Tested on a host directory; not run on the Mac yet |
+| hw demo ane live probe | 2026-12-26 15:20 |  |  | Upgraded hw demo ane to run live ane0.SelfTest(ctx) reporting Task Manager (TM_TQ_EN, TM_STATUS, TM_ERROR1..3) and DART IOMMU fault status; nofakes, vet, and apps/sh tests pass |
 | look key lets every key go | 2026-12-24 11:20 | n/a | 2026-12-24 13:33 | look key sends what a keyboard sends: modifiers down one by one, the key, then all up again. Super stayed down after look key super+l, so the next click opened its link in a new tab (seen on the Mac 2026-12-24 11:15). Host tests of the event order, run 50 times. Not run on the Mac yet. Mac, b64bc650, 12-24: super+t, super+[ and super+q, then plain clicks and letters: no key stayed down. |
 | macOS-style top menu bar tray with commit ID | 2026-12-22 10:18 |  |  | Removed memory usage pill and Bluetooth device name from bar; reordered pills to macOS order (CPU, commit, Bluetooth, Volume, Wi-Fi, Battery with pct before icon) so commit stays visible past the notch; verified 50x with TestFormatTray/TestIconLabels/TestTrayMenus |
 | media player | 2026-12-15 05:48 |  | 2026-12-21 07:33 | Confirmed natively on M1 Pro (192.168.4.200, 3511f410): player vol 55, mute/unmute, quiet (Do Not Disturb), and YouTube 60fps video transport all verified live on hardware Speakers + AVD |
