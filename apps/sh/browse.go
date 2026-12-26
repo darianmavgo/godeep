@@ -236,6 +236,9 @@ func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.
 			OpenTools: tools,
 			Raise:     app.raise,
 			Files:     gomiumFiles(env),
+			Notify: func(title, body string) {
+				proc.Kthread("gomium-notify", func() { _ = notify(context.Background(), env, "Gomium", title, body, "") })
+			},
 			OnCustomize: func() {
 				proc.Kthread("gomium-settings", func() { _ = open(context.Background(), settingsTitle, newSettingsApp(env, "appearance", "")) })
 			},

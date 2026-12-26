@@ -333,7 +333,7 @@ var plainActions = map[string]desktopAction{
 	"":                  {kind: ""},
 	"none":              {kind: ""},
 	"close":             {kind: "close"},
-	"close_app":         {kind: "close"},
+	"close_app":         {kind: "quit_app"},
 	"close_all":         {kind: "close_all"},
 	"quit_app":          {kind: "quit_app"},
 	"quit_app_now":      {kind: "quit_app_now"},

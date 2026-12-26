@@ -3,7 +3,6 @@ package sh
 import (
 	"context"
 	"fmt"
-	"image"
 	"image/color"
 	"strings"
 	"sync/atomic"
@@ -33,7 +32,14 @@ const (
 )
 
 func (dk *desktop) openAbout(group string) {
-	_ = dk.openGioSized(aboutTitle, image.Pt(1240, 780), newAboutApp(dk.env, group))
+	_ = dk.openGioIn(aboutTitle, func(ctx context.Context, _ int) (*wm.Window, error) {
+		sz := dk.m.Size()
+		w, err := dk.m.NewWindow(ctx, aboutTitle, max(200, sz.X), max(200, sz.Y))
+		if err == nil {
+			_ = dk.m.ToggleFullscreen(ctx, w, 1)
+		}
+		return w, err
+	}, newAboutApp(dk.env, group))
 }
 
 // hwGroupIndex is a group's place in the sidebar, or -1.
@@ -164,10 +170,14 @@ func (a *aboutApp) Frame(gtx layout.Context) {
 	if t == nil {
 		a.keys(gtx, nil)
 		layout.UniformInset(style.PageInset).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			if e := a.fail.Load(); e != nil {
-				return panel.Note(a.th, *e)(gtx)
-			}
-			return a.overview(gtx, nil, nil)
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+				layout.Rigid(panel.Title(a.th, aboutTitle)),
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					if e := a.fail.Load(); e != nil {
+						return panel.Note(a.th, *e)(gtx)
+					}
+					return a.overview(gtx, nil, nil)
+				}))
 		})
 		return
 	}
@@ -281,9 +291,9 @@ func (a *aboutApp) body(gtx layout.Context, t *hwTree, l *hwLive, nodes []*hwNod
 		}
 	}
 	return layout.UniformInset(14).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		title := t.model
-		if hwGroups[a.group].id == groupOverview {
-			title = aboutTitle
+		title := aboutTitle
+		if g := hwGroups[a.group]; g.id != groupOverview {
+			title = aboutTitle + " — " + g.name
 		}
 		top := []layout.FlexChild{
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {

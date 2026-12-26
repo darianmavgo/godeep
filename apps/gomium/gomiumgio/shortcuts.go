@@ -154,7 +154,7 @@ var otherShortcuts = []keyCommand{
 	{cmdReopen, []chord{{ctrl | shift, "T"}}},
 	{cmdCloseWindow, []chord{{ctrl | shift, "W"}}},
 	{cmdNewTab, []chord{{ctrl, "T"}}},
-	{cmdCloseTab, []chord{{ctrl, "W"}, {ctrl, key.NameF4}}},
+	{cmdCloseTab, []chord{{ctrl, "W"}, {ctrl, key.NameF4}, {cmd, "W"}}},
 	{cmdNextTab, []chord{{ctrl, key.NameTab}, {ctrl, key.NamePageDown}}},
 	{cmdPreviousTab, []chord{{ctrl | shift, key.NameTab}, {ctrl, key.NamePageUp}}},
 	{cmdMoveTabNext, []chord{{ctrl | shift, key.NamePageDown}}},

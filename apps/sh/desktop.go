@@ -655,21 +655,13 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 				}
 				return false
 			}
-			// The active keybinding profile (keybind) comes before the mode's keys.
-			if prof := dk.kb.Load(); prof != nil {
-				wctx := dk.windowContext(dk.m.FocusedNow())
-				if m, ok := prof.Lookup(e, wctx); ok {
-					if m.HasSend {
-						// Let non-terminal GUI apps (Gomium, Doc, etc.) receive the shortcut directly.
-						return wctx.IsTerminal
-					}
-					if elsewhere := m.Action == "none" && m.Rule.Action != "none" && m.Rule.FallbackAction != "none"; !elsewhere {
-						if e.Kind == input.KeyDown {
-							dk.do(m.Action)
-						}
-						return true
-					} // a rule for another app: the mode's key
+			if action, handled := dk.superKey(e, dk.windowContext(dk.m.FocusedNow())); handled {
+				if action != "" && e.Kind == input.KeyDown {
+					dk.do(action)
 				}
+				return true
+			} else if action == "pass" {
+				return false
 			}
 			// Apps handle Cmd+A/C/V/X/Z themselves when a terminal isn't focused.
 			if heldKinds(e.Mods)&^input.ModLShift == input.ModLGUI && !dk.isTermWindow(dk.m.FocusedNow()) {

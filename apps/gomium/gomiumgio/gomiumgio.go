@@ -122,6 +122,8 @@ type Options struct {
 	Raise func()
 	// Files is for the files that are saved; nil: they are only named.
 	Files *FileManager
+	// Notify shows a desktop notification for a site that has permission.
+	Notify func(title, body string)
 }
 
 // Fullscreen is how the window gets the whole screen: Set asks for it, On

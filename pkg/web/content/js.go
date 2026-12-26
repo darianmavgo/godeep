@@ -3431,6 +3431,21 @@ func (p *Page) hostCall(a []any) (any, error) {
 			p.readClipboard(toIntAny(a[1]))
 		}
 		return nil, nil
+	case "notificationRequest":
+		if len(a) > 1 {
+			p.requestNotificationPermission(toIntAny(a[1]))
+			return true, nil
+		}
+		return false, nil
+	case "notificationShow":
+		title, body := "", ""
+		if len(a) > 1 {
+			title = fmt.Sprint(a[1])
+		}
+		if len(a) > 2 {
+			body = fmt.Sprint(a[2])
+		}
+		return p.showNotification(title, body), nil
 	case "mediaTrackStop":
 		if len(a) > 1 {
 			p.stopTrack(fmt.Sprint(a[1]))

@@ -1477,7 +1477,7 @@ func (m *Manager) handle(e input.Event) {
 		if m.opt.Keys != nil && m.opt.Keys(e) {
 			return
 		}
-		if e.Kind == input.KeyDown && e.Code == 0x29 && m.overlayMenu != nil {
+		if e.Kind == input.KeyDown && e.Code == 0x29 && (m.overlayMenu != nil || len(m.overlayLines) > 0) {
 			m.overlayTitle = ""
 			m.overlayLines = nil
 			m.overlayHot = nil

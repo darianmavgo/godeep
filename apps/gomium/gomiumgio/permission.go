@@ -51,6 +51,7 @@ var permissionKinds = map[string]struct {
 	content.Microphone:      {"Use your microphones", "mic", "Microphone", "site_permission.media-stream-mic", true},
 	content.Camera:          {"Use your cameras", "videocam", "Camera", "site_permission.media-stream-camera", true},
 	content.ClipboardRead:   {"See text and images copied to the clipboard", "clipboard", "Clipboard", "site_permission.clipboard", false},
+	content.Notifications:   {"Show notifications", "info", "Notifications", "site_permission.notifications", false},
 	siteSound:               {"Play sound", "volumeup", "Sound", "site_permission.sound", false}, // never asked, chosen in a tab's menu
 	content.JavaScript:      {"Use JavaScript", "code", "JavaScript", "site_permission.javascript", false},
 	content.Popups:          {"Send pop-ups", "newwindow", "Pop-ups and redirects", "site_permission.popups", false},
@@ -211,6 +212,7 @@ func (w *Tab) permissions() content.Permissions {
 		},
 		Using:     w.using,
 		Clipboard: w.readClipboard,
+		Notify:    w.win.opt.Notify,
 	}
 }
 

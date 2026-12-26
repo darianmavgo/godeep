@@ -374,6 +374,7 @@ func (a *settingsApp) Frame(gtx layout.Context) {
 // the panes.
 func (a *settingsApp) keys(gtx layout.Context) {
 	filters := []event.Filter{key.Filter{Name: key.NameEscape},
+		key.Filter{Name: "W", Required: key.ModCommand},
 		key.Filter{Name: key.NameUpArrow, Required: key.ModCommand}, key.Filter{Name: key.NameDownArrow, Required: key.ModCommand}}
 	for {
 		ev, ok := gtx.Event(filters...)
@@ -388,11 +389,14 @@ func (a *settingsApp) keys(gtx layout.Context) {
 		case key.NameEscape:
 			if a.wifi.ask != "" || a.wifi.other {
 				a.wifi.ask, a.wifi.other = "", false
+				gtx.Execute(key.FocusCmd{})
 			} else if a.wall.open {
 				a.wall.open = false
 			} else {
 				a.close()
 			}
+		case "W":
+			a.close()
 		case key.NameUpArrow:
 			a.pane = max(0, a.pane-1)
 		case key.NameDownArrow:
