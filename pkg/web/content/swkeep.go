@@ -28,6 +28,7 @@ type keptReg struct {
 	Cookies       []cookieSub  `json:"cookies,omitempty"`
 	Waiting       *keptVersion `json:"waiting,omitempty"`
 	Active        *keptVersion `json:"active,omitempty"`
+	Number        int          `json:"number,omitempty"`
 }
 
 type keptVersion struct {
@@ -37,13 +38,15 @@ type keptVersion struct {
 	Header  http.Header       `json:"header,omitempty"`
 	Imports map[string]string `json:"imports,omitempty"`
 	Fetches bool              `json:"fetches,omitempty"`
+	Number  int               `json:"number,omitempty"`
+	Got     int64             `json:"got,omitempty"` // when it came, in Unix milliseconds
 }
 
 func (v *swVersion) kept() *keptVersion {
 	if v == nil {
 		return nil
 	}
-	return &keptVersion{v.url, v.module, v.source, v.header, v.imports, v.fetches}
+	return &keptVersion{v.url, v.module, v.source, v.header, v.imports, v.fetches, v.num, max(0, v.got.UnixMilli())}
 }
 
 // open gives h a store, that of the first page that has one, and reads what
@@ -52,6 +55,7 @@ func (h *swHub) open(ctx context.Context, st *settings.Store, origin string) (co
 	if h.store == nil && st != nil {
 		h.store, h.ctx = st, context.WithoutCancel(ctx) // other pages go on with it
 		all, last, _ := st.WebWorkerSites(h.ctx)
+		h.numbers, _, _ = swNumbersIn(st).Get(h.ctx, swNumbersKey)
 		h.last = max(h.last, int(last), int(time.Now().UnixMicro())) // numbers in the database stay apart
 		for _, s := range all {
 			h.cached += int(s.Bytes)
@@ -84,9 +88,16 @@ func (h *swHub) open(ctx context.Context, st *settings.Store, origin string) (co
 			if k.Imports == nil {
 				k.Imports = map[string]string{}
 			}
-			return &swVersion{id: h.last, reg: reg, url: k.URL, module: k.Module, source: k.Source, header: k.Header, imports: k.Imports, fetches: k.Fetches, state: state}
+			v := &swVersion{id: h.last, num: k.Number, reg: reg, url: k.URL, module: k.Module, source: k.Source, header: k.Header, imports: k.Imports, fetches: k.Fetches, state: state}
+			if k.Got > 0 {
+				v.got = time.UnixMilli(k.Got)
+			}
+			h.numbered(nil, v)
+			return v
 		}
 		reg.waiting, reg.active = version(k.Waiting, "installed"), version(k.Active, "activated")
+		reg.num = k.Number
+		h.numbered(reg, nil)
 		h.regs = append(h.regs, reg)
 		come = append(come, reg)
 	}
@@ -163,7 +174,7 @@ func (h *swHub) keep(reg *swReg) {
 		return
 	}
 	data := ""
-	if k := (keptReg{reg.cache, reg.preload, reg.preloadHeader, reg.cookies.subs, reg.waiting.kept(), reg.active.kept()}); !reg.gone && (k.Waiting != nil || k.Active != nil) {
+	if k := (keptReg{reg.cache, reg.preload, reg.preloadHeader, reg.cookies.subs, reg.waiting.kept(), reg.active.kept(), reg.num}); !reg.gone && (k.Waiting != nil || k.Active != nil) {
 		if a := reg.active; a != nil && a.state != "activated" { // its activate event comes again if this is the end
 			if k.Waiting == nil {
 				k.Waiting = k.Active

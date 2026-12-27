@@ -385,6 +385,9 @@ func (p *Page) filesHost(a []any) any {
 }
 
 func (p *Page) filesCall(a []any) (any, error) {
+	if p.files {
+		return nil, errors.New("SecurityError:It was determined that certain files are unsafe for access within a Web application, or that too many calls are being made on file resources.")
+	}
 	if p.origin == "" || p.opaque {
 		return nil, errors.New("SecurityError:Storage directory access is denied.")
 	}

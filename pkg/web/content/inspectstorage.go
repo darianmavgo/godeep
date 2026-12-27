@@ -34,7 +34,7 @@ func (p *Page) PartitionOf(u *url.URL) string { return p.partition(u) }
 // StorageKey is by what p's site keeps things, as Chromium writes it
 // (blink::StorageKey::Serialize), or "" if p can't keep any.
 func (p *Page) StorageKey() string {
-	if p.origin == "" || p.origin == "null" || p.opaque {
+	if p.storageKey() == "" || p.origin == "null" || p.opaque {
 		return ""
 	}
 	return SerializedKey(p.storageKey())
@@ -134,7 +134,7 @@ func (p *Page) wasStored(local bool, name string) *string {
 	if !p.broadcast.storageWatched() {
 		return nil
 	}
-	if local && p.store != nil && p.origin != "" {
+	if local && p.store != nil && p.storageKey() != "" {
 		if v, ok, err := p.store.WebStorageGet(p.ctxOrBG(), p.storageKey(), name); err == nil && ok {
 			return &v
 		}
