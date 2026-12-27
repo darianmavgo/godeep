@@ -8,6 +8,7 @@ import (
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
+	recording "godeep/pkg/web/trace"
 )
 
 // Which page there is (Page), as far as the frontend can't start without it and to
@@ -105,10 +106,8 @@ func (p *pages) navigate(c *Call) (any, error) {
 	return map[string]any{"frameId": p.s.FrameID()}, nil
 }
 
-var began = time.Now()
-
 // Timestamp is t as the protocol's MonotonicTime.
-func Timestamp(t time.Time) float64 { return t.Sub(began).Seconds() + 1 }
+func Timestamp(t time.Time) float64 { return recording.Seconds(t) }
 
 func (p *pages) page(shown *content.Page) {
 	if !p.on || shown == nil {

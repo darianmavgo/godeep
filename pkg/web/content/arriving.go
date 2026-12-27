@@ -72,9 +72,13 @@ func (p *Page) lookAhead() {
 	if a == nil || a.ended {
 		return
 	}
+	r, start := p.trace.On(), time.Now()
 	text, last := a.in.take()
 	pieces, err := a.parse.Write(text, last)
 	a.ended = last || err != nil
+	if len(pieces) > 0 {
+		p.traceParsed(r, start)
+	}
 	for _, pc := range pieces {
 		a.queue = append(a.queue, pc)
 		if pc.Moved {

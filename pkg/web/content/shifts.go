@@ -19,6 +19,7 @@ type placeKey struct {
 type shifts struct {
 	box    *layout.Box // the last one looked at
 	places map[placeKey]layout.Placed
+	sum    float64 // of a recording
 	input  float64 // when the person last did something, in ms; 0 if never
 }
 
@@ -83,6 +84,7 @@ func (p *Page) tellShifts() {
 			args = append(args, r[0], r[1], r[2]-r[0], r[3]-r[1])
 		}
 	}
+	p.traceShift(moved, value, s.input > 0 && now-s.input <= recentInput)
 	_, _ = p.Runtime.Call("__timeShift", args...)
 }
 
