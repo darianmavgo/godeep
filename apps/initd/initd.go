@@ -12,6 +12,8 @@ import (
 	"time"
 
 	_ "godeep/apps/calc"
+	_ "godeep/apps/clock"
+	_ "godeep/apps/pdfview"
 	"godeep/apps/sh"
 	"godeep/apps/sshd"
 	_ "godeep/apps/taskmgr"
