@@ -51,7 +51,7 @@ type ContextMenu struct {
 func (p *Page) contextMenu(target *dom.Node, docX, docY float64) *ContextMenu {
 	m := &ContextMenu{page: p, node: target}
 	var link *dom.Node
-	for cur := target; cur != nil; cur = cur.Up() {
+	for cur := target; cur != nil; cur = cur.Above() {
 		if cur.Type == dom.TypeElement && (cur.Tag == "a" || cur.Tag == "area") && strings.TrimSpace(cur.Get("href")) != "" {
 			if to, err := p.Resolve(cur.Get("href")); err == nil {
 				link, m.Link, m.Name = cur, to, cur.Get("download")

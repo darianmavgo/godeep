@@ -1528,6 +1528,7 @@
     cloneNode() { throw new DOMException("Failed to execute 'cloneNode' on 'Node': ShadowRoot nodes are not clonable.", "NotSupportedError"); }
     elementFromPoint(x, y) { return pointed(this, x, y); }
     elementsFromPoint(x, y) { return pointedAll(this, x, y); }
+    getSelection() { checkNode(this); return _int.__selectionOf(this); }
     get mode() { return this._mode; }
     get innerHTML() { return rawD("innerHTML", checkNode(this)); }
     set innerHTML(v) {
@@ -1641,7 +1642,7 @@
     const s = wrap(r[0]);
     if (!s._host) {
       Object.setPrototypeOf(s, ShadowRoot.prototype);
-      s._host = el; s._mode = r[1]; s._declared = r[2]; s._clonable = r[3];
+      s._host = el; s._mode = r[1]; s._declared = r[2]; s._clonable = r[3]; s._delegates = r[4];
       ex(el).shadow = s;
       shadowed = true;
     }
@@ -2584,7 +2585,7 @@
         return own;
       }
       if (own) throw new DOMException("Shadow root cannot be created on a host which already hosts a shadow tree.", "NotSupportedError");
-      const s = wrap(D("attachShadow", checkNode(this), init.mode, !!init.clonable, init.slotAssignment === "manual"));
+      const s = wrap(D("attachShadow", checkNode(this), init.mode, !!init.clonable, init.slotAssignment === "manual", !!init.delegatesFocus));
       Object.setPrototypeOf(s, ShadowRoot.prototype);
       s._host = this; s._mode = init.mode; s._clonable = !!init.clonable; s._serializable = !!init.serializable; s._delegates = !!init.delegatesFocus; s._slots = init.slotAssignment === "manual" ? "manual" : "named";
       e.shadow = s;
@@ -5108,34 +5109,59 @@
     define(g, C.name, C);
   }
 
+  // A shadow tree has a Selection of its own, which tells the places of the page's
+  // selection as seen from that tree: what is in a tree inside of it is where the
+  // host is, and what is outside isn't there. shadowOf has the tree of each.
+  const shadowOf = new WeakMap();
+  // seenFrom is the place of a point as seen from the tree of root, or null.
+  const seenFrom = (root, n, o) => {
+    for (let at = n; at;) {
+      const r = at.getRootNode();
+      if (r === root) return at === n ? [n, o] : [at.parentNode, nodeIndexInParent(at)];
+      at = r.host;
+    }
+    return null;
+  };
+  // rangeOf is the range that s tells of, or null.
+  const rangeOf = (s) => {
+    const root = shadowOf.get(s);
+    if (!root || !selected) return selected;
+    const [a, f] = across ? [across.anchor, across.focus] : [selected, selected], atStart = across || !backward, r = new Range();
+    const from = atStart ? seenFrom(root, a.startContainer, a.startOffset) : seenFrom(root, a.endContainer, a.endOffset);
+    if (!from) return null;
+    const to = (across || backward ? seenFrom(root, f.startContainer, f.startOffset) : seenFrom(root, f.endContainer, f.endOffset)) ?? (backward ? [root, 0] : [root, root.childNodes.length]);
+    backward ? r._put(...to, ...from) : r._put(...from, ...to);
+    return r;
+  };
   class Selection {
     constructor() { throw new TypeError("Illegal constructor"); }
-    get rangeCount() { return selected ? 1 : 0; }
-    get isCollapsed() { return !selected || selected.collapsed; }
-    get type() { return !selected ? "None" : selected.collapsed && !across ? "Caret" : "Range"; }
+    get rangeCount() { return rangeOf(this) ? 1 : 0; }
+    get isCollapsed() { return rangeOf(this)?.collapsed ?? true; }
+    get type() { return !rangeOf(this) ? "None" : selected.collapsed && !across ? "Caret" : "Range"; }
     get direction() { return !selected || !directed || selected.collapsed && !across ? "none" : backward ? "backward" : "forward"; }
-    get anchorNode() { return selected && (backward ? selected.endContainer : selected.startContainer); }
-    get anchorOffset() { return selected ? (backward ? selected.endOffset : selected.startOffset) : 0; }
-    get focusNode() { return selected && (backward ? selected.startContainer : selected.endContainer); }
-    get focusOffset() { return selected ? (backward ? selected.startOffset : selected.endOffset) : 0; }
+    get anchorNode() { const r = rangeOf(this); return r && (backward ? r.endContainer : r.startContainer); }
+    get anchorOffset() { const r = rangeOf(this); return r ? (backward ? r.endOffset : r.startOffset) : 0; }
+    get focusNode() { const r = rangeOf(this); return r && (backward ? r.startContainer : r.endContainer); }
+    get focusOffset() { const r = rangeOf(this); return r ? (backward ? r.startOffset : r.endOffset) : 0; }
     get baseNode() { return this.anchorNode; }
     get baseOffset() { return this.anchorOffset; }
     get extentNode() { return this.focusNode; }
     get extentOffset() { return this.focusOffset; }
     getRangeAt(i) {
-      if (!selected || i >>> 0) throw rangeError("IndexSizeError", "Failed to execute 'getRangeAt' on 'Selection': " + (i >>> 0) + " is not a valid index.");
-      return selected;
+      const r = rangeOf(this);
+      if (!r || i >>> 0) throw rangeError("IndexSizeError", "Failed to execute 'getRangeAt' on 'Selection': " + (i >>> 0) + " is not a valid index.");
+      return r;
     }
     addRange(r) {
       if (!(r instanceof Range)) throw new TypeError("Failed to execute 'addRange' on 'Selection': parameter 1 is not of type 'Range'.");
-      if (selected || (r.startContainer.ownerDocument || r.startContainer) !== g.document) return;
+      if (rangeOf(this) || (r.startContainer.ownerDocument || r.startContainer) !== g.document) return;
       if (!r.startContainer.isConnected) { console.warn("addRange(): The given range isn't in document."); return; }
       directed = false;
       pick(r, false);
     }
     removeRange(r) {
       if (!(r instanceof Range)) throw new TypeError("Failed to execute 'removeRange' on 'Selection': parameter 1 is not of type 'Range'.");
-      if (r !== selected) throw rangeError("NotFoundError", "Failed to execute 'removeRange' on 'Selection': Range not found.");
+      if (r !== rangeOf(this)) throw rangeError("NotFoundError", "Failed to execute 'removeRange' on 'Selection': Range not found.");
       pick(null, false);
     }
     getComposedRanges(options = {}) {
@@ -5191,9 +5217,9 @@
     }
     containsNode(n, partly) {
       if (!(n instanceof Node)) throw new TypeError("Failed to execute 'containsNode' on 'Selection': parameter 1 is not of type 'Node'.");
-      const p = n.parentNode;
-      if (!selected || !p || p.getRootNode() !== selected.startContainer.getRootNode()) return false;
-      const i = nodeIndexInParent(n), { startContainer: sc, startOffset: so, endContainer: ec, endOffset: eo } = selected;
+      const p = n.parentNode, r = rangeOf(this);
+      if (!r || !p || p.getRootNode() !== r.startContainer.getRootNode()) return false;
+      const i = nodeIndexInParent(n), { startContainer: sc, startOffset: so, endContainer: ec, endOffset: eo } = r;
       if (comparePoints(p, i, sc, so) >= 0 && comparePoints(p, i + 1, ec, eo) <= 0) return true;
       return (!!partly || isText(n)) && comparePoints(p, i, ec, eo) <= 0 && comparePoints(p, i + 1, sc, so) >= 0;
     }
@@ -5222,6 +5248,12 @@
   }
   const selection = Object.create(Selection.prototype);
   define(g, "getSelection", () => selection);
+  _int.__selectionOf = (root) => {
+    if (root.ownerDocument !== g.document) return null;
+    if (!root._selection) Object.defineProperty(root, "_selection", { value: Object.create(Selection.prototype) });
+    shadowOf.set(root._selection, root);
+    return root._selection;
+  };
   _int.__userSelect = (a, ao, f, fo) => {
     a = a ? wrap(a) : null; f = f ? wrap(f) : null;
     if (!a || !f) { pick(null, false, true); return; }
@@ -5877,7 +5909,7 @@
     byUser = true;
     try {
       if (next && next.focus) next.focus();
-      if (old && old.blur) old.blur(); // if it is still there
+      if (old && old.blur && focused === old) old.blur(); // if it is still there
     } finally { byUser = false; }
   };
   _int.__blurByID = (id) => { const el = wrap(id); if (el && el.blur) el.blur(); };
