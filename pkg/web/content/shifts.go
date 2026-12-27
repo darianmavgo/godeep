@@ -21,6 +21,7 @@ type shifts struct {
 	box    *layout.Box // the last one looked at
 	places map[placeKey]layout.Placed
 	sum    float64 // of a recording
+	far    float64 // the longest move of a recording
 	input  float64 // when the person last did something, in ms; 0 if never
 }
 
@@ -87,13 +88,14 @@ func (p *Page) tellShifts() {
 		defer p.flash.Shifts(region(l))
 	}
 	args := []any{now, value, recent, s.input}
-	for _, m := range largest(moved) {
+	most := largest(moved)
+	for _, m := range most {
 		args = append(args, p.JSDOM.ID(m.n))
 		for _, r := range [][4]float64{m.old, m.now} {
 			args = append(args, r[0], r[1], r[2]-r[0], r[3]-r[1])
 		}
 	}
-	p.traceShift(moved, value, recent)
+	p.traceShift(most, rects, far, value, recent)
 	_, _ = p.Runtime.Call("__timeShift", args...)
 }
 
