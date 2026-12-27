@@ -136,18 +136,22 @@ func TestAnimation(t *testing.T) {
 				}
 			}
 			// Those that end and those that begin come in the order of the elements in
-			// Gomium, and one after the other in Chromium.
-			slices.SortStableFunc(got, func(a, b string) int {
-				x, y := strings.Contains(a, "animationCanceled"), strings.Contains(b, "animationCanceled")
+			// Gomium, and one after the other in Chromium. On a busy computer the first
+			// of two has begun before Gomium tells of the second.
+			turn := func(m string) int {
 				switch {
-				case x && y:
-					return strings.Compare(a, b)
-				case x:
-					return -1
-				case y:
+				case strings.Contains(m, "animationCanceled"):
+					return 0
+				case what == "run" && strings.Contains(m, "animationCreated"):
 					return 1
 				}
-				return 0
+				return 2
+			}
+			slices.SortStableFunc(got, func(a, b string) int {
+				if x, y := turn(a), turn(b); x != 0 || y != 0 {
+					return x - y
+				}
+				return strings.Compare(a, b)
 			})
 			for _, m := range got {
 				var v map[string]any

@@ -303,10 +303,20 @@ func (o *own) run(script string) []string {
 	if _, _, err := o.b.page.Runtime.EvalText(script, "test"); err != nil {
 		o.t.Fatal(err)
 	}
-	for end := time.Now().Add(100 * time.Millisecond); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
-		o.b.tick()
-	}
+	o.calm(100 * time.Millisecond)
 	return o.take()
+}
+
+// calm has the page go on for d at least, and until nothing has been told for some
+// of its turns, of which there are few in that time on a busy computer.
+func (o *own) calm(d time.Duration) {
+	told, still := len(o.got), 0
+	for end := time.Now().Add(d); time.Now().Before(end) || still < 60; time.Sleep(2 * time.Millisecond) {
+		o.b.tick()
+		if still++; len(o.got) != told {
+			told, still = len(o.got), 0
+		}
+	}
 }
 
 // chromium is a client of a page in a Chromium.
