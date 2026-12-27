@@ -3,6 +3,7 @@ package godev
 import (
 	"archive/zip"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -35,12 +36,19 @@ func boardOf(r *Run) board {
 // hostBin is bin/GOOS-GOARCH for this host.
 func hostBin() string { return "bin/" + runtime.GOOS + "-" + runtime.GOARCH }
 
-// hostedLDFlags stamps kernel.Commit into a host godeep binary.
+// hostedLDFlags stamps kernel.Commit and kernel.CommitNote into a host godeep binary.
 func hostedLDFlags(r *Run) []string {
+	var parts []string
 	if sha := gitShortCommit(r.root); sha != "" {
-		return []string{"-ldflags", "-X godeep/kernel.Commit=" + sha}
+		parts = append(parts, "-X godeep/kernel.Commit="+sha)
 	}
-	return nil
+	if note := gitCommitNoteB64(r.root); note != "" {
+		parts = append(parts, "-X godeep/kernel.CommitNote="+note)
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	return []string{"-ldflags", strings.Join(parts, " ")}
 }
 
 func exe(goos string) string {
@@ -101,6 +109,25 @@ func gitShortCommit(root string) string {
 		return sha[:8]
 	}
 	return ""
+}
+
+// gitCommitNoteB64 returns the HEAD commit message and diffstat encoded with
+// base64.RawURLEncoding so it passes safely through Go -ldflags -X without
+// shell/whitespace quoting issues. Capped at 8 KiB before encoding.
+func gitCommitNoteB64(root string) string {
+	const maxBytes = 8192
+	out, err := exec.Command("git", "-C", root, "log", "-1", "--stat", "--format=Commit: %H%nAuthor: %an%nDate:   %ad%n%n%B").Output()
+	if err != nil {
+		return ""
+	}
+	s := strings.TrimSpace(string(out))
+	if s == "" {
+		return ""
+	}
+	if len(s) > maxBytes {
+		s = s[:maxBytes] + "\n... (truncated)"
+	}
+	return base64.RawURLEncoding.EncodeToString([]byte(s))
 }
 
 // gitDirOf returns the git directory of a checkout. A worktree's .git is a
@@ -345,6 +372,9 @@ func init() {
 		// The go command and its tools run in the kernel (apps/gocmd), each
 		// run with its packages as a new process has them (-fresh).
 		ld := b.LinkFlags(r.V("GODEEP_LDFLAGS"), gitShortCommit(r.root))
+		if note := gitCommitNoteB64(r.root); note != "" {
+			ld += " -X godeep/kernel.CommitNote=" + note
+		}
 		if r.On("NOGC") {
 			ld += " -X main.noGC=1"
 		}

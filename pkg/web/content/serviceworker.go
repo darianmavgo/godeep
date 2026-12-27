@@ -97,6 +97,7 @@ type swClient struct {
 	seq                  int
 	origin               string
 	control              *swVersion
+	there                bool // it had its page when it came under control: not from its load on
 }
 
 // swError is an error that scripts get.
@@ -409,7 +410,7 @@ func (h *swHub) control(v *swVersion, fits func(*swClient) bool) {
 			if c.control != nil && !slices.Contains(was, c.control) {
 				was = append(was, c.control)
 			}
-			c.control = v
+			c.control, c.there = v, true
 			to = append(to, p)
 		}
 	}
@@ -1157,7 +1158,7 @@ func (p *Page) do(ctx context.Context, req fetch.Request) (*fetch.Response, erro
 			}
 		}
 	}
-	res, err := p.fetcher.Do(p.withTop(ctx), req)
+	res, err := p.send(p.withTop(ctx), req)
 	p.blockedIssue(err, req.URL, nil)
 	p.takeHints(res)
 	return res, err

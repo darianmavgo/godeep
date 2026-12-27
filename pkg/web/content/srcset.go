@@ -327,6 +327,7 @@ func (p *Page) clearPicture(n *dom.Node) {
 	delete(p.imageEvents.changing, key)
 	delete(p.imageEvents.turn, key)
 	delete(p.broken, key)
+	p.setBroken(n, false)
 	if p.picture(n) != nil {
 		p.dropPicture(n)
 		p.boxDirty, p.frameDirty = true, true

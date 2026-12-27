@@ -62,6 +62,7 @@ type awayPage struct {
 	backPix        webpaint.Sliding
 	backImg        *image.NRGBA
 	painted        bool
+	paintedLeft    int
 	paintedScroll  int
 	paintedSize    image.Point
 	paintedScale   float64
@@ -85,8 +86,8 @@ type tickResult struct {
 
 // heldEvent is an event for a page that was away, and where it was scrolled.
 type heldEvent struct {
-	ev      event.Event
-	scrollY float64
+	ev               event.Event
+	scrollX, scrollY float64
 }
 
 // heldFirst reports whether clicks or keys were kept while the page was away. They came
@@ -139,10 +140,10 @@ func (w *Tab) runAway(viewCSSW float64, run func(*content.Page, *dom.Node) (tick
 	if len(a.videos) > 0 && w == w.win.tab() {
 		w.win.pace.video = time.Now()
 	}
-	scrollY := ws.scrollY
+	scrollX, scrollY := ws.scrollX, ws.scrollY
 	var viewPx image.Point
 	var scale float64
-	var scrollPx int
+	var scrollPx, left int
 	if ws.cacheValid && ws.cacheSize.X > 0 && ws.cacheSize.Y > 0 && ws.cacheScale > 0 {
 		if ws.backImg == nil || ws.backImg.Bounds().Size() != ws.cacheSize {
 			ws.backImg = ws.backPix.New(ws.cacheSize)
@@ -150,10 +151,11 @@ func (w *Tab) runAway(viewCSSW float64, run func(*content.Page, *dom.Node) (tick
 		a.backPix, a.backImg = ws.backPix, ws.backImg
 		ws.backPix, ws.backImg = webpaint.Sliding{}, nil
 		viewPx, scale = ws.cacheSize, ws.cacheScale
-		scrollPx = int(math.Round(scrollY * scale))
+		scrollPx, left = int(math.Round(scrollY*scale)), int(math.Round(scrollX*scale))
 	}
-	tools, parting := w.tools, w.parting
-	w.parting = stillParting(parting)
+	tools := []*toolsView{w.tools, w.guests}
+	parting := append(slices.Clone(w.parting), tools...)
+	w.parting = stillParting(w.parting)
 	ws.away, ws.page, ws.focused, ws.scriptFocus, ws.box = a, nil, nil, nil, nil
 	w.opt.Go("gomium-page", func() {
 		defer func() {
@@ -168,9 +170,9 @@ func (w *Tab) runAway(viewCSSW float64, run func(*content.Page, *dom.Node) (tick
 		w.apart.Store(p)
 		defer w.apart.CompareAndSwap(p, nil)
 		var focused *dom.Node
-		asked := answerTools(tools, parting, p)
+		asked := answerTools(parting, p)
 		a.tick, focused = run(p, a.focused)
-		if answerTools(tools, nil, p) || asked {
+		if answerTools(tools, p) || asked {
 			a.tick.dirty = p.ConsumeDOMChanged() || a.tick.dirty
 		}
 		a.dirtyWhy = p.TakeDirtyWhy()
@@ -181,14 +183,14 @@ func (w *Tab) runAway(viewCSSW float64, run func(*content.Page, *dom.Node) (tick
 				a.dirtyWhy = "moved:large"
 				begun = time.Now()
 			}
-			p.ScrollTo(0, scrollY)
+			p.ScrollTo(scrollX, scrollY)
 			if a.backImg != nil && scale > 0 {
-				a.backImg.Rect = image.Rect(0, scrollPx, viewPx.X, scrollPx+viewPx.Y)
+				a.backImg.Rect = image.Rect(left, scrollPx, left+viewPx.X, scrollPx+viewPx.Y)
 				p.RenderViewport(a.backImg, scale, focused)
 				a.backImg.Rect = image.Rect(0, 0, viewPx.X, viewPx.Y)
 				a.paintedBox = p.LayoutBox(viewCSSW, focused)
 				a.paintedDocW, a.paintedDocH = scrollExtent(a.paintedBox)
-				a.painted, a.paintedScroll, a.paintedSize, a.paintedScale, a.paintedFocused = true, scrollPx, viewPx, scale, focused
+				a.painted, a.paintedLeft, a.paintedScroll, a.paintedSize, a.paintedScale, a.paintedFocused = true, left, scrollPx, viewPx, scale, focused
 			} else {
 				p.LayoutBox(viewCSSW, focused)
 			}
@@ -245,19 +247,19 @@ func (w *Tab) takeBack(wait time.Duration) bool {
 			ws.box = a.paintedBox
 		}
 	}
-	ws.page.ScrollTo(0, ws.scrollY)
-	if a.painted && a.paintedScroll == int(math.Round(ws.scrollY*a.paintedScale)) && a.paintedSize == ws.cacheSize &&
+	ws.page.ScrollTo(ws.scrollX, ws.scrollY)
+	if a.painted && a.paintedLeft == int(math.Round(ws.scrollX*a.paintedScale)) && a.paintedScroll == int(math.Round(ws.scrollY*a.paintedScale)) && a.paintedSize == ws.cacheSize &&
 		math.Abs(a.paintedScale-ws.cacheScale) < 0.001 && a.paintedFocused == ws.focused {
 		_ = ws.page.TakeMoved() // already painted into backImg
 		ws.cachePix, ws.cacheImg, ws.backPix, ws.backImg = a.backPix, a.backImg, ws.cachePix, ws.cacheImg
 		ws.cacheOp = paint.NewImageOp(&image.RGBA{Pix: ws.cacheImg.Pix, Stride: ws.cacheImg.Stride, Rect: ws.cacheImg.Rect})
 		ws.cacheValid = true
-		ws.cacheScrollY = a.paintedScroll
+		ws.cacheScrollX, ws.cacheScrollY = a.paintedLeft, a.paintedScroll
 		ws.cacheFocused = ws.focused
 		ws.box = a.paintedBox
 		ws.docW, ws.docH = a.paintedDocW, a.paintedDocH
 		ws.layoutW = float64(ws.cacheSize.X) / ws.cacheScale
-		ws.scrollMx = math.Max(0, ws.docH-ws.viewH)
+		ws.limits(ws.viewH)
 		if ws.scrollY > ws.scrollMx {
 			ws.scrollY = ws.scrollMx
 		}
@@ -288,7 +290,7 @@ func (w *Tab) takeBack(wait time.Duration) bool {
 		ws.paints++ // the margin is out of date
 	}
 	if ws.page.TakeUnder() && ws.mouse.in && ws.cacheScale > 0 { // the cursor is that of what is under the mouse now
-		w.showHover(float64(ws.mouse.at.X)/ws.cacheScale, float64(ws.mouse.at.Y)/ws.cacheScale+ws.scrollY)
+		w.showHover(float64(ws.mouse.at.X)/ws.cacheScale+ws.scrollX, float64(ws.mouse.at.Y)/ws.cacheScale+ws.scrollY)
 	}
 	switch {
 	case a.then == nil:
@@ -372,7 +374,7 @@ func (ws *webState) hasFocus() bool {
 func (ws *webState) pageScrolled() {
 	ws.goal = scrollGoal{}
 	if ws.page != nil {
-		ws.page.ScrollTo(0, ws.scrollY)
+		ws.page.ScrollTo(ws.scrollX, ws.scrollY)
 	}
 }
 
@@ -385,6 +387,7 @@ type margin struct {
 	op     paint.ImageOp
 	scale  float64
 	lo, hi int
+	left   int       // of its first column
 	at     time.Time // when it was begun
 	of     uint64    // webState.paints then
 }
@@ -403,12 +406,12 @@ func (w *Tab) keepMargin(gtx layout.Context, painted bool) {
 	}
 	soon := func(d time.Duration) { gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(d)}) }
 	top, scale := ws.cacheScrollY, ws.cacheScale
-	size := image.Pt(ws.cacheSize.X, 2*h)
+	size, left := image.Pt(ws.cacheSize.X, 2*h), ws.cacheScrollX
 	from := max(0, top-h/2)
 	to := max(from, min(top+h+h/2, int(ws.docH*scale)))
 	switch {
-	case m.img == nil || m.img.Rect.Size() != size || m.scale != scale:
-		*m = margin{img: image.NewNRGBA(image.Rectangle{Max: size}), scale: scale, lo: top + h, hi: top + h, at: gtx.Now, of: ws.paints}
+	case m.img == nil || m.img.Rect.Size() != size || m.scale != scale || m.left != left:
+		*m = margin{left: left, img: image.NewNRGBA(image.Rectangle{Max: size}), scale: scale, lo: top + h, hi: top + h, at: gtx.Now, of: ws.paints}
 	case m.of != ws.paints:
 		if ws.page.PlayingVideo() {
 			return
@@ -435,7 +438,7 @@ func (w *Tab) keepMargin(gtx layout.Context, painted bool) {
 	for y := a; y < b; {
 		row := y % size.Y
 		end := min(b, y+size.Y-row)
-		part := &image.NRGBA{Pix: m.img.Pix[row*m.img.Stride:], Stride: m.img.Stride, Rect: image.Rect(0, y, size.X, end)}
+		part := &image.NRGBA{Pix: m.img.Pix[row*m.img.Stride:], Stride: m.img.Stride, Rect: image.Rect(left, y, left+size.X, end)}
 		if !ws.page.PaintStill(part, scale) {
 			return
 		}
@@ -454,22 +457,22 @@ func (w *Tab) keepMargin(gtx layout.Context, painted bool) {
 	}
 }
 
-// draw draws the margin in a window scrolled to top.
-func (m *margin) draw(gtx layout.Context, top int) {
+// draw draws the margin in a window scrolled to left and top.
+func (m *margin) draw(gtx layout.Context, left, top int) {
 	for y := m.lo; y < m.hi; {
 		n := m.img.Rect.Dy()
 		row := y % n
 		end := min(m.hi, y+n-row)
-		cl := clip.Rect(image.Rect(0, y-top, m.img.Rect.Dx(), end-top)).Push(gtx.Ops)
-		drawAt(gtx, m.op, m.img.Rect.Size(), y-row-top)
+		cl := clip.Rect(image.Rect(m.left-left, y-top, m.left-left+m.img.Rect.Dx(), end-top)).Push(gtx.Ops)
+		drawAt(gtx, m.op, m.img.Rect.Size(), m.left-left, y-row-top)
 		cl.Pop()
 		y = end
 	}
 }
 
-// drawAt draws a picture of the page whose top is y px down the window.
-func drawAt(gtx layout.Context, img paint.ImageOp, size image.Point, y int) {
-	defer op.Offset(image.Pt(0, y)).Push(gtx.Ops).Pop()
+// drawAt draws a picture of the page whose top left is at x, y in the window.
+func drawAt(gtx layout.Context, img paint.ImageOp, size image.Point, x, y int) {
+	defer op.Offset(image.Pt(x, y)).Push(gtx.Ops).Pop()
 	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
 	img.Add(gtx.Ops)
 	paint.PaintOp{}.Add(gtx.Ops)
@@ -505,40 +508,39 @@ func (w *Tab) awayPicture(gtx layout.Context, size image.Point, scale, viewCSSH 
 		n := img.PixOffset(img.Rect.Max.X-1, img.Rect.Max.Y-1)
 		back := color.NRGBA{R: img.Pix[n], G: img.Pix[n+1], B: img.Pix[n+2], A: 0xff}
 		paint.Fill(gtx.Ops, back) // where the picture ends
-		top := int(math.Round(ws.scrollY * scale))
+		left, top := int(math.Round(ws.scrollX*scale)), int(math.Round(ws.scrollY*scale))
 		if m := &ws.margin; m.hi > m.lo && m.scale == scale {
-			m.draw(gtx, top)
+			m.draw(gtx, left, top)
 		}
-		drawAt(gtx, w.lastOp(), ws.cacheSize, ws.cacheScrollY-top)
-		w.awayVideos(gtx, top)
+		drawAt(gtx, w.lastOp(), ws.cacheSize, ws.cacheScrollX-left, ws.cacheScrollY-top)
+		w.awayVideos(gtx, left, top)
 		w.paintFindHighlights(gtx, size, scale)
 		w.paintRing(gtx, size, scale)
 	}
 	w.paintPaused(gtx, size, scale)
 	w.paintInnerBar(gtx, size, scale)
 	w.paintScrollbar(gtx, size, viewCSSH)
+	w.paintAcross(gtx, size, scale)
 	w.paintActionToast(gtx, size)
 }
 
 // awayVideos draws the videos of a page that is away, in a window scrolled to
-// top: they go on while its scripts run.
-func (w *Tab) awayVideos(gtx layout.Context, top int) {
+// left and top: they go on while its scripts run.
+func (w *Tab) awayVideos(gtx layout.Context, left, top int) {
 	ws := &w.web
 	a := ws.away
 	if a.videoOps == nil {
 		a.videoOps = make([]paint.ImageOp, len(a.videos))
 	}
 	under := *ws.cacheImg
-	under.Rect = under.Rect.Add(image.Pt(0, ws.cacheScrollY))
+	under.Rect = under.Rect.Add(image.Pt(ws.cacheScrollX, ws.cacheScrollY))
 	for i, v := range a.videos {
 		img, at, changed, on := v.Next(&under)
 		if changed {
 			a.videoOps[i] = paint.NewImageOp(&image.RGBA{Pix: img.Pix, Stride: img.Stride, Rect: img.Rect})
 		}
 		if img != nil {
-			off := op.Offset(image.Pt(at.Min.X, 0)).Push(gtx.Ops)
-			drawAt(gtx, a.videoOps[i], at.Size(), at.Min.Y-top)
-			off.Pop()
+			drawAt(gtx, a.videoOps[i], at.Size(), at.Min.X-left, at.Min.Y-top)
 		}
 		if on {
 			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(16 * time.Millisecond)})
@@ -554,7 +556,7 @@ func (w *Tab) awayEvent(gtx layout.Context, ev event.Event, size image.Point, sc
 	}
 	switch e := ev.(type) {
 	case pointer.Event:
-		if w.scrollbarEvent(gtx, e, size, viewCSSH) {
+		if w.scrollbarEvent(gtx, e, size, viewCSSH) || w.acrossEvent(gtx, e, size, scale) {
 			return
 		}
 		if e.Kind == pointer.Drag && ws.inner.drag == nil {
@@ -564,22 +566,23 @@ func (w *Tab) awayEvent(gtx layout.Context, ev event.Event, size image.Point, sc
 		// The page knows what is to scroll in a box of its own.
 		if e.Kind == pointer.Scroll && ws.away.wheel != content.WheelAsked && !ws.overInner(float64(e.Position.X)/scale, float64(e.Position.Y)/scale) {
 			if ws.away.wheel == content.WheelTold {
-				t := turnOf(gtx, e, scale, ws.scrollY)
+				t := turnOf(gtx, e, scale, ws.scrollX, ws.scrollY)
 				t.told, t.row = true, w.rowOf(gtx.Now, e)
 				w.tellWheel(t)
 			}
-			if !w.wheelZoom(turnOf(gtx, e, scale, ws.scrollY)) {
+			if !w.wheelZoom(turnOf(gtx, e, scale, ws.scrollX, ws.scrollY)) {
 				w.scrollWheel(float64(e.Scroll.Y) / scale)
+				w.acrossWheel(float64(e.Scroll.X) / scale)
 			}
 			gtx.Execute(op.InvalidateCmd{})
 			return
 		}
 	}
-	w.holdEvent(gtx, ev, ws.scrollY)
+	w.holdEvent(gtx, ev)
 }
 
 // holdEvent keeps a click or a key for the page.
-func (w *Tab) holdEvent(gtx layout.Context, ev event.Event, scrollY float64) {
+func (w *Tab) holdEvent(gtx layout.Context, ev event.Event) {
 	ws := &w.web
 	switch e := ev.(type) {
 	case pointer.Event:
@@ -601,6 +604,6 @@ func (w *Tab) holdEvent(gtx layout.Context, ev event.Event, scrollY float64) {
 	}
 	w.waits(gtx)
 	if len(ws.held) < maxHeld {
-		ws.held = append(ws.held, heldEvent{ev, scrollY})
+		ws.held = append(ws.held, heldEvent{ev, ws.scrollX, ws.scrollY})
 	}
 }

@@ -537,7 +537,7 @@ func (t *axTree) apartFrom(o *AXNode, d, depth int) bool {
 		return d < 0 || !o.Node.HasAttr("role")
 	case o.is("img"), o.is("input") && forms.Type(o.Node) == "image":
 		return false
-	case o.st.Display != "inline" || !axHolds(o.Node) || o.Node.NS == "" && slices.Contains([]string{"canvas", "select", "button", "meter", "object"}, o.Node.Tag) || o.Node.Tag == "svg" || o.Node.Tag == "math":
+	case o.st.Display != "inline" && o.st.Display != "contents" || !axHolds(o.Node) || o.Node.NS == "" && slices.Contains([]string{"canvas", "select", "button", "meter", "object"}, o.Node.Tag) || o.Node.Tag == "svg" || o.Node.Tag == "math":
 		return true
 	}
 	switch strings.ToLower(o.Node.Get("role")) {
@@ -1412,4 +1412,26 @@ func (o *AXNode) usedAsName() bool {
 		}
 	}
 	return false
+}
+
+// Renders reports whether n has a box of its own in the page: Chromium's console tells
+// the names and roles of those elements only.
+func (p *Page) Renders(n *dom.Node) bool {
+	p.ensureBox()
+	if st := p.Styles[n]; st == nil || st.Display == "contents" {
+		return false
+	}
+	if n.NS == "" && (n.Tag == "option" || n.Tag == "optgroup") {
+		for s := n; s != nil; s = s.Parent {
+			if s.Tag == "select" && axDrops(s) {
+				return false
+			}
+		}
+	}
+	for at := n; at != nil && at.Type == dom.TypeElement; at = at.Up() {
+		if st := p.Styles[at]; st == nil || st.Display == "none" {
+			return false
+		}
+	}
+	return true
 }

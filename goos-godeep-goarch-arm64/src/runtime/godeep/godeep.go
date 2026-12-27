@@ -93,6 +93,27 @@ var (
 	// disturbing monotonic Nanotime() or Go timers. Updated atomically by
 	// kernel clock sync (RTC / NTP).
 	WallOffset int64
+
+	// EfficientMask is a bitmask of core procids that are efficiency cores
+	// (e.g. Icestorm E-cores on Apple Silicon: bits 0..1 = 0b11). When
+	// non-zero, the Go scheduler wakes idle efficiency-core Ms first for
+	// ordinary work and wakes performance-core Ms (Firestorm) only when
+	// efficiency cores are busy or CorePerformance is requested.
+	EfficientMask uint64
+
+	// SetCoreClass sets the calling goroutine's preferred CPU core class
+	// (CoreAuto, CoreEfficiency, or CorePerformance). Installed by runtime.
+	SetCoreClass func(class uint8)
+
+	// CoreClass returns the calling goroutine's CPU core class preference.
+	CoreClass func() uint8
+)
+
+// Core class hints for heterogeneous CPUs (Apple Silicon Icestorm vs Firestorm).
+const (
+	CoreAuto        uint8 = 0 // default: prefer efficiency cores, overflow to performance cores
+	CoreEfficiency  uint8 = 1 // target efficiency cores (Icestorm)
+	CorePerformance uint8 = 2 // target performance cores (Firestorm)
 )
 
 // HeapRange is RAM from Start up to End.

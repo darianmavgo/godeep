@@ -213,7 +213,7 @@ func (p *Page) changeStyle(n *dom.Node, text string) {
 		return // the parser sees to it
 	}
 	if len(sh.imports) == 0 {
-		p.Runtime.Post(func() {
+		p.Runtime.PostAll(func() {
 			if p.sheets.of[n] == sh {
 				p.linkDone(n, p.styleOK(n))
 			}

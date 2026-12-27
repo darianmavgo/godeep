@@ -2443,7 +2443,7 @@ func ParseFragmentWithOptions(r io.Reader, context *Node, opts ...ParseOption) (
 // policy may be against, or an issue may be about.
 func asks(name a.Atom) bool {
 	switch name {
-	case a.Script, a.Style, a.Link, a.Img, a.Iframe, a.Frame, a.Object, a.Embed:
+	case a.Script, a.Style, a.Link, a.Img, a.Iframe, a.Frame, a.Object, a.Embed, a.Video, a.Audio, a.Track:
 		return true
 	}
 	return false

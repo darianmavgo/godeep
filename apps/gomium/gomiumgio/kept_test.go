@@ -132,7 +132,7 @@ func TestNotKept(t *testing.T) {
 		w := b.win.tab()
 		k := w.kept[1]
 		b.eval(`fetch("/cookie?out")`)
-		if !b.wait(5*time.Second, func() bool { return k.ended.Load() && w.kept[1] == nil }) {
+		if !b.wait(5*time.Second, func() bool { return k.ended.Load() != nil && w.kept[1] == nil }) {
 			t.Fatal("the page is still kept")
 		}
 		if w.kept[0] == nil {

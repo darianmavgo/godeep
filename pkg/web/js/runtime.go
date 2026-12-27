@@ -82,7 +82,6 @@ type Runtime struct {
 	console   Console
 	said      []*Message // see Watch
 	saidSize  int
-	lastSaid time.Time
 	stackSize int
 	watchers  []*Watcher
 	mute      int
@@ -801,6 +800,12 @@ func (r *Runtime) runDue() bool {
 // Task is the function of the prelude that calls another in a task of its own.
 func (r *Runtime) Task() value.Value {
 	f, _ := r.internalVal.Obj().Get("__task")
+	return f
+}
+
+// FetchTrack is __fetchTrack of the prelude, which gets the file of a <track>.
+func (r *Runtime) FetchTrack() value.Value {
+	f, _ := r.internalVal.Obj().Get("__fetchTrack")
 	return f
 }
 

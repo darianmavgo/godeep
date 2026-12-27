@@ -100,7 +100,9 @@ func (n *network) enable(c *Call) (any, error) {
 		n.last(most)
 	}
 	if n.stop == nil {
-		n.stop = n.s.target.Watch().Listen(n.step)
+		w := n.s.target.Watch()
+		listens, looks := w.Listen(n.step), w.Networks()
+		n.stop = func() { listens(); looks() }
 	}
 	return nil, nil
 }
@@ -376,7 +378,7 @@ func refusedCookies(l []cookies.Refused) []any {
 
 // spelling is how names of headers are written over a protocol.
 func spelling(protocol string) func(string) string {
-	if strings.HasPrefix(protocol, "http/1") {
+	if strings.HasPrefix(protocol, "http/1") || protocol == "data" {
 		return wire.Spelled
 	}
 	return strings.ToLower
@@ -427,6 +429,11 @@ func (n *network) response(a *fetch.Answered) map[string]any {
 		"mimeType": kind, "charset": params["charset"], "connectionReused": false, "connectionId": 0, "alternateProtocolUsage": "unspecifiedReason",
 		"fromDiskCache": a.Kept == "disk", "fromServiceWorker": false, "fromPrefetchCache": false, "encodedDataLength": a.Encoded,
 		"responseTime": float64(a.At.UnixMilli()), "protocol": a.Protocol, "securityState": safe,
+	}
+	if a.Protocol == "data" {
+		m["securityState"] = "unknown"
+		delete(m, "responseTime")
+		delete(m, "alternateProtocolUsage")
 	}
 	if d := securityDetails(a.TLS, a.Protocol); d != nil {
 		m["securityDetails"] = d
@@ -516,7 +523,7 @@ func (n *network) goes(t *fetch.Sent) {
 	by := map[string]any{"type": "other"}
 	switch {
 	case t.Kind == "preflight":
-		by = map[string]any{"type": "preflight", "requestId": strings.TrimSuffix(t.ID, ".preflight")}
+		by = map[string]any{"type": "preflight", "requestId": strings.TrimSuffix(t.ID, ".preflight"), "url": address}
 	case t.By != nil && !(led && len(t.By.Stack) > 0): // no script runs when an answer leads elsewhere
 		by["type"] = t.By.Type
 		if t.By.URL != "" {
@@ -536,6 +543,16 @@ func (n *network) goes(t *fetch.Sent) {
 	}
 	if t.By != nil && t.By.Blocks != "" && (e["type"] == "Script" || e["type"] == "Stylesheet") {
 		e["renderBlockingBehavior"] = t.By.Blocks
+	}
+	if t.Kind == "preflight" {
+		for _, name := range []string{"Accept", "Sec-Fetch-Mode"} {
+			shown[name] = t.Header.Get(name)
+		}
+		delete(shown, "Referer")
+		delete(asked, "mixedContentType")
+		delete(asked, "isSameSite")
+		e["documentURL"], e["loaderId"], e["type"] = address, "", "Other"
+		delete(e, "frameId")
 	}
 	if led {
 		e["redirectResponse"] = n.response(t.Redirect)
@@ -608,6 +625,10 @@ func (n *network) answered(r *request, a *fetch.Answered) {
 		b.Kept = "disk"
 		a = &b
 	}
+	if a.Barred {
+		n.extra(r, a)
+		return
+	}
 	r.head = a
 	if a.Kept == "memory" {
 		n.s.Event("Network.requestServedFromCache", map[string]any{"requestId": r.id})
@@ -620,10 +641,15 @@ func (n *network) answered(r *request, a *fetch.Answered) {
 	if r.sent.Redirect != nil && !strings.HasPrefix(a.URL, "https:") {
 		head["securityState"] = "unknown" // Chromium asks for it only at the first address
 	}
-	n.s.Event("Network.responseReceived", map[string]any{
+	e := map[string]any{
 		"requestId": r.id, "loaderId": r.sent.Document, "timestamp": Timestamp(a.At), "type": typeOfSent(r.sent),
 		"response": head, "hasExtraInfo": a.Sent != nil, "frameId": n.s.frameID(r.sent.Frame),
-	})
+	}
+	if r.sent.Kind == "preflight" { // the network's process tells of it, which knows of no frames
+		e["loaderId"], e["type"] = "", "Preflight"
+		delete(e, "frameId")
+	}
+	n.s.Event("Network.responseReceived", e)
 }
 
 func (n *network) ended(r *request, t *fetch.Ended) {
@@ -639,6 +665,13 @@ func (n *network) ended(r *request, t *fetch.Ended) {
 		e := map[string]any{"requestId": r.id, "timestamp": Timestamp(t.At), "type": typeOfSent(r.sent), "errorText": errorText(t.Err), "canceled": errors.Is(t.Err, context.Canceled)}
 		if errors.Is(t.Err, fetch.ErrInspector) {
 			e["errorText"], e["blockedReason"] = "", "inspector"
+		}
+		if refused := (*fetch.CORSError)(nil); errors.As(t.Err, &refused) {
+			code, parameter := refused.Status()
+			e["corsErrorStatus"] = map[string]any{"corsError": code, "failedParameter": parameter}
+		}
+		if blocked := (*fetch.BlockedError)(nil); errors.As(t.Err, &blocked) && blockedReasons[blocked.Reason] != "" {
+			e["blockedReason"], e["errorText"] = blockedReasons[blocked.Reason], blocked.Error()
 		}
 		n.s.Event("Network.loadingFailed", e)
 		return
@@ -675,6 +708,12 @@ func (n *network) ended(r *request, t *fetch.Ended) {
 }
 
 // errorText is Chromium's name of err.
+// blockedReasons are the protocol's names for a fetch.BlockedError.Reason.
+var blockedReasons = map[string]string{
+	fetch.NotSameOrigin: "corp-not-same-origin", fetch.NotSameSite: "corp-not-same-site", fetch.FrameNeedsCOEP: "coep-frame-resource-needs-coep-header",
+	fetch.NotSameOriginByCOEP: "corp-not-same-origin-after-defaulted-to-same-origin-by-coep", fetch.SandboxedOpener: "coop-sandboxed-iframe-cannot-navigate-to-coop-page",
+}
+
 func errorText(err error) string {
 	if errors.Is(err, context.Canceled) {
 		return "net::ERR_ABORTED"

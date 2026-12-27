@@ -176,7 +176,7 @@ func (w *Tab) shortcut(gtx layout.Context, e key.Event) {
 			return
 		}
 	}
-	if slices.Contains([]key.Name{key.NameUpArrow, key.NameDownArrow, key.NameHome, key.NameEnd, key.NamePageUp, key.NamePageDown}, e.Name) {
+	if slices.Contains([]key.Name{key.NameUpArrow, key.NameDownArrow, key.NameLeftArrow, key.NameRightArrow, key.NameHome, key.NameEnd, key.NamePageUp, key.NamePageDown}, e.Name) {
 		ws.scrollKeys = append(ws.scrollKeys, e)
 		w.runScrollKeys(gtx, ws.viewH)
 	}

@@ -25,3 +25,15 @@ func TestToCHLS(t *testing.T) {
 		}
 	}
 }
+
+func TestBatteryWatts(t *testing.T) {
+	if got := batteryWatts(12000, -1000); got != -12.0 {
+		t.Errorf("batteryWatts(12000, -1000) = %v, want -12.0", got)
+	}
+	if got := batteryWatts(12500, 2000); got != 25.0 {
+		t.Errorf("batteryWatts(12500, 2000) = %v, want 25.0", got)
+	}
+	if got := batteryWatts(0, -1000); got != 0 {
+		t.Errorf("batteryWatts(0, -1000) = %v, want 0", got)
+	}
+}

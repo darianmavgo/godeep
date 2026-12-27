@@ -80,7 +80,7 @@ func (ws *webState) followGoal() {
 	}
 	if ok {
 		ws.scrollY, ws.scrollAnimating = min(y, ws.scrollMx), false
-		ws.page.ScrollTo(0, ws.scrollY)
+		ws.page.ScrollTo(ws.scrollX, ws.scrollY)
 	}
 	if _, _, finished := ws.page.AsyncImageProgress(); finished {
 		ws.goal = scrollGoal{}

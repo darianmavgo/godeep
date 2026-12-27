@@ -36,10 +36,23 @@ func TestTargetLevel(t *testing.T) {
 	if got := targetLevel(c, 7, false, true); got != 1 {
 		t.Errorf("low mode: got level %d, want 1 (600 MHz)", got)
 	}
-	if got := targetLevel(c, 7, false, false); got != 7 {
-		t.Errorf("auto slow: got level %d, want 7 (boot slow)", got)
+	if got := targetLevel(c, 7, false, false); got != 1 {
+		t.Errorf("auto idle: got level %d, want 1 (600 MHz)", got)
 	}
 	if got := targetLevel(c, 7, true, false); got != 12 {
 		t.Errorf("fast: got level %d, want 12 (3.04 GHz)", got)
+	}
+}
+
+func TestWantFastMemory(t *testing.T) {
+	clusters := []Cluster{{Name: "E"}, {Name: "P"}, {Name: "P"}}
+	if wantFastMemory(clusters, []bool{false, false, false}) {
+		t.Error("all idle should not request fast memory")
+	}
+	if wantFastMemory(clusters, []bool{true, false, false}) {
+		t.Error("E-cluster alone should not pull memory/fabric to fast")
+	}
+	if !wantFastMemory(clusters, []bool{false, true, false}) {
+		t.Error("busy P-cluster should request fast memory")
 	}
 }

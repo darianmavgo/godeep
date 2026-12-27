@@ -102,9 +102,21 @@ source says is the default; what was measured decides.
 ## What still differs
 
 `gomium --mode-gaps` is the list. The large ones: the TLS handshake (Go's, not
-BoringSSL's), and interfaces that scripts don't find (WebGPU, WebCodecs, WebUSB,
-WebHID).
+BoringSSL's), and interfaces that scripts don't find (WebGPU, WebUSB, WebHID).
 
 Requests go out through Go's net/http, with `pkg/web/wire` below it: that gives headers Chromium's order and letters and HTTP/2 its settings,
 windows, compression and priorities. `connection.sender` = `go` is the way back to what
 Go sends by itself.
+
+### Confirmed Chromium 162 parity ratchet
+
+`pkg/web/mode/gomium162_test.go` (`TestParityRatchet`) locks in the current
+Chromium 162 vs `gomium162` gap ceiling on every `go test ./pkg/web/mode/` run
+so closed settings cannot regress:
+
+- **210 / 437** mode keys `used` (**227** `not used yet`, **271** `gomium162.txt` delta notes).
+- **Confirmed on host (50× `-race`, `nofakes`, `go vet`, `gomiumgio` `TestSettingsPage`/`TestSitePages`; native Mac deploy pending)**:
+  - Preferences & privacy: `enable_do_not_track`, `universal_optout.enabled` (Sec-GPC), `https_only_mode_enabled`, `webkit.webprefs.encrypted_media_enabled`, `webkit.webprefs.minimum_font_size`, `ntp.shortcust_visible`, `browser.show_forward_button`.
+  - Site permissions & `chrome://settings/content/*`: `images`, `notifications`, `mixed-script`, `autoplay`, `cookies`, `automatic-fullscreen`, `auto-picture-in-picture`, `durable-storage` (`navigator.storage.persist()`/`persisted()`), `storage-access` (`document.hasStorageAccess()`/`requestStorageAccess()`), `window-placement` (`window.getScreenDetails()`), `speaker-selection` (`HTMLMediaElement.setSinkId()`), `local-fonts` (`window.queryLocalFonts()`), `idle-detection` (`IdleDetector`), `keyboard-lock` (`navigator.keyboard.lock()`), `pointer-lock` (`requestPointerLock()`/`exitPointerLock()`/`pointerLockElement`).
+  - Web APIs: Screen Wake Lock (`navigator.wakeLock`, `WakeLockSentinel`, `permission_answer.screen-wake-lock`), WebCodecs (`VideoDecoder`/`VideoEncoder`/`AudioDecoder`/`AudioEncoder`/`ImageDecoder`), `AudioWorklet`, `OffscreenCanvas`, `SharedArrayBuffer`, `BroadcastChannel`, `WebSocket`, `IndexedDB`, `ServiceWorker`, and video Picture-in-Picture.
+

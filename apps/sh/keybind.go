@@ -29,7 +29,7 @@ func (dk *desktop) windowContext(w *wm.Window) keybind.WindowContext {
 	title := w.TitleNow()
 	low := strings.ToLower(title)
 	isTerm := dk.isTermWindow(w)
-	isBrowser := !isTerm && (strings.Contains(low, "gomium") || strings.Contains(low, "chrome") || strings.Contains(low, "browser"))
+	isBrowser := !isTerm && (strings.Contains(low, "gomium") || strings.Contains(low, "chrome") || strings.Contains(low, "browser") || strings.Contains(low, "incognito"))
 	return keybind.WindowContext{
 		IsTerminal: isTerm,
 		IsBrowser:  isBrowser,
@@ -43,10 +43,13 @@ func (dk *desktop) windowContext(w *wm.Window) keybind.WindowContext {
 // event (running action on KeyDown if non-empty); handled=false with
 // action="pass" passes the event straight to the focused window.
 func (dk *desktop) superKey(e input.Event, wctx keybind.WindowContext) (action string, handled bool) {
-	// In a browser, Super+W closes the active tab (Gomium handles it) and
-	// Super+Q closes the entire browser, in every desktop mode.
+	// In a browser, Super+L focuses the omnibar, Super+W closes the active tab
+	// (Gomium handles both), and Super+Q closes the entire browser, in every
+	// desktop mode.
 	if wctx.IsBrowser && heldKinds(e.Mods) == input.ModLGUI {
 		switch e.Code {
+		case 0x0f: // L
+			return "pass", false
 		case 0x1a: // W
 			return "pass", false
 		case 0x14: // Q

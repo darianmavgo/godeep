@@ -4,10 +4,12 @@ package kernel
 import (
 	"context"
 	"crypto/ed25519"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"net"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -42,6 +44,23 @@ const Version = "0.1.0"
 
 // Commit is set at link time via -ldflags "-X godeep/kernel.Commit=...".
 var Commit = "dev"
+
+// CommitNote is an optional base64url-encoded commit message and diffstat
+// stamped at link time via -ldflags "-X godeep/kernel.CommitNote=...".
+var CommitNote = ""
+
+// DecodeCommitNote decodes a link-time CommitNote (RawURLEncoding base64,
+// falling back to plain text if not encoded).
+func DecodeCommitNote(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if b, err := base64.RawURLEncoding.DecodeString(raw); err == nil {
+		return strings.TrimSpace(string(b))
+	}
+	return raw
+}
 
 // Release is the version string published to proc:/version, the boot
 // banner, sshd, and the native UIs: "{version} {commit}".
@@ -226,7 +245,7 @@ func Boot(ctx context.Context, b Board) error {
 		b.Splash.Progress(0.10, "Starting drivers")
 	}
 
-	env := sh.Env{Table: tab, TTY: tty.New(con.In, con.Out, con.Echo), Boot: time.Now(), BootSlot: b.BootSlot, Commit: Commit,
+	env := sh.Env{Table: tab, TTY: tty.New(con.In, con.Out, con.Echo), Boot: time.Now(), BootSlot: b.BootSlot, Commit: Commit, CommitNote: DecodeCommitNote(CommitNote),
 		Dev: mgr, DeviceTree: b.DeviceTree, IRQ: b.IRQ, DMA: b.DMA, Net: b.Net, HostWiFi: b.HostWiFi, HostBluetooth: b.HostBluetooth, FS: vfs.New(ctx, mgr)}
 	if con.Size != nil {
 		env.TTY.SetSize(con.Size())

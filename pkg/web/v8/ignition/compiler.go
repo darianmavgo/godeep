@@ -737,6 +737,7 @@ func (c *compiler) initVar(v *ast.Var) {
 		c.emit(OpStaContext, c.depth(v), int32(v.Index), 0)
 	} else {
 		c.emit(OpStar, int32(v.Index), 0, 0)
+		c.dbg.keep(len(c.ba.Code) - 1)
 	}
 }
 
@@ -831,6 +832,7 @@ func (c *compiler) store(id *ast.Ident) {
 			c.nreg--
 		}
 		c.emit(OpStar, int32(v.Index), 0, 0)
+		c.dbg.keep(len(c.ba.Code) - 1)
 	}
 }
 
@@ -898,6 +900,9 @@ func (c *compiler) stmt(s ast.Stmt) {
 			c.emit(OpStar, c.completion, 0, 0)
 		} else {
 			c.effect(s.Expr)
+			if constant(s.Expr) { // no code: what comes next has its place, unless that begins a statement
+				c.begin(s.Pos)
+			}
 		}
 	case *ast.VarDeclList:
 		for _, d := range s.Decls {
@@ -905,6 +910,7 @@ func (c *compiler) stmt(s ast.Stmt) {
 				if s.Kind == ast.TokVar {
 					continue
 				}
+				c.begin(targetPos(d.Target))
 				c.emit(OpLdaUndefined, 0, 0, 0)
 			} else {
 				c.begin(d.Pos)
@@ -1922,6 +1928,9 @@ func (c *compiler) assignTo(t ast.Expr, init bool, target ...ref) {
 			r := c.ref(t.Rest)
 			c.ldar(v)
 			c.emit(OpCopyDataPropsExcept, keys, int32(len(t.Props)), 0)
+			if at := targetPos(t.Rest); at > 0 {
+				c.point(at)
+			}
 			c.putOr(r, init)
 		}
 		c.ldar(v)

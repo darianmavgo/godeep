@@ -57,6 +57,7 @@ type crossing struct {
 	opaque      bool     // it ended at a redirect that wasn't followed
 	leads       string   // to this address
 	embedder    string   // the policy of the page
+	before      func()   // is called before the other site is asked for permission
 }
 
 func newCrossing(ctx context.Context, r Request, mode string) *crossing {
@@ -281,6 +282,7 @@ func (f *Fetcher) preflight(ctx context.Context, c *crossing, r *http.Request, r
 	if ok && f.now().Before(had.until) && had.allows(r.Method, unsafe, c.sends()) == nil {
 		return nil
 	}
+	c.before()
 	ask, err := http.NewRequestWithContext(ctx, http.MethodOptions, r.URL.String(), nil)
 	if err != nil {
 		return err

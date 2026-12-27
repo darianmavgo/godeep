@@ -1,0 +1,301 @@
+=== Log.enable {}
+{
+ "method": "Log.entryAdded",
+ "params": {
+  "entry": {
+   "level": "warning",
+   "lineNumber": 1,
+   "source": "other",
+   "text": "Allow attribute will take precedence over 'allowfullscreen'.",
+   "timestamp": "T",
+   "url": "SITE/"
+  }
+ }
+}
+{
+ "method": "Log.entryAdded",
+ "params": {
+  "entry": {
+   "level": "warning",
+   "source": "security",
+   "text": "An iframe which has both allow-scripts and allow-same-origin for its sandbox attribute can escape its sandboxing.",
+   "timestamp": "T",
+   "url": "SITE/open"
+  }
+ }
+}
+{
+ "result": {}
+}
+=== Page.enable {}
+{
+ "result": {}
+}
+=== Page.getFrameTree {}
+{
+ "result": {
+  "frameTree": {
+   "childFrames": [
+    {
+     "frame": {
+      "adFrameStatus": {
+       "adFrameType": "none",
+       "explanations": []
+      },
+      "crossOriginIsolatedContextType": "NotIsolated",
+      "domainAndRegistry": "",
+      "gatedAPIFeatures": [],
+      "id": "F1",
+      "loaderId": "L",
+      "mimeType": "text/html",
+      "name": "",
+      "parentId": "F2",
+      "secureContextType": "SecureLocalhost",
+      "securityOrigin": "SITE",
+      "securityOriginDetails": {
+       "isLocalhost": true
+      },
+      "url": "SITE/open"
+     }
+    },
+    {
+     "frame": {
+      "adFrameStatus": {
+       "adFrameType": "none",
+       "explanations": []
+      },
+      "crossOriginIsolatedContextType": "NotIsolated",
+      "domainAndRegistry": "",
+      "gatedAPIFeatures": [],
+      "id": "F3",
+      "loaderId": "L",
+      "mimeType": "text/html",
+      "name": "",
+      "parentId": "F2",
+      "secureContextType": "SecureLocalhost",
+      "securityOrigin": "SITE",
+      "securityOriginDetails": {
+       "isLocalhost": true
+      },
+      "url": "SITE/plain"
+     }
+    }
+   ],
+   "frame": {
+    "adFrameStatus": {
+     "adFrameType": "none"
+    },
+    "crossOriginIsolatedContextType": "NotIsolated",
+    "domainAndRegistry": "",
+    "gatedAPIFeatures": [],
+    "id": "F2",
+    "loaderId": "L",
+    "mimeType": "text/html",
+    "secureContextType": "SecureLocalhost",
+    "securityOrigin": "SITE",
+    "securityOriginDetails": {
+     "isLocalhost": true
+    },
+    "url": "SITE/"
+   }
+  }
+ }
+}
+=== Page.getResourceTree {}
+{
+ "result": {
+  "frameTree": {
+   "childFrames": [
+    {
+     "frame": {
+      "adFrameStatus": {
+       "adFrameType": "none",
+       "explanations": []
+      },
+      "crossOriginIsolatedContextType": "NotIsolated",
+      "domainAndRegistry": "",
+      "gatedAPIFeatures": [],
+      "id": "F1",
+      "loaderId": "L",
+      "mimeType": "text/html",
+      "name": "",
+      "parentId": "F2",
+      "secureContextType": "SecureLocalhost",
+      "securityOrigin": "SITE",
+      "securityOriginDetails": {
+       "isLocalhost": true
+      },
+      "url": "SITE/open"
+     },
+     "resources": []
+    },
+    {
+     "frame": {
+      "adFrameStatus": {
+       "adFrameType": "none",
+       "explanations": []
+      },
+      "crossOriginIsolatedContextType": "NotIsolated",
+      "domainAndRegistry": "",
+      "gatedAPIFeatures": [],
+      "id": "F3",
+      "loaderId": "L",
+      "mimeType": "text/html",
+      "name": "",
+      "parentId": "F2",
+      "secureContextType": "SecureLocalhost",
+      "securityOrigin": "SITE",
+      "securityOriginDetails": {
+       "isLocalhost": true
+      },
+      "url": "SITE/plain"
+     },
+     "resources": []
+    }
+   ],
+   "frame": {
+    "adFrameStatus": {
+     "adFrameType": "none"
+    },
+    "crossOriginIsolatedContextType": "NotIsolated",
+    "domainAndRegistry": "",
+    "gatedAPIFeatures": [],
+    "id": "F2",
+    "loaderId": "L",
+    "mimeType": "text/html",
+    "secureContextType": "SecureLocalhost",
+    "securityOrigin": "SITE",
+    "securityOriginDetails": {
+     "isLocalhost": true
+    },
+    "url": "SITE/"
+   },
+   "resources": []
+  }
+ }
+}
+=== Target.setAutoAttach {"autoAttach": true, "waitForDebuggerOnStart": false, "flatten": true, "filter": [{"type": "iframe"}]}
+{
+ "method": "Target.attachedToTarget",
+ "params": {
+  "sessionId": "S",
+  "targetInfo": {
+   "attached": true,
+   "canAccessOpener": false,
+   "parentFrameId": "F2",
+   "parentId": "F2",
+   "targetId": "F4",
+   "title": "SITE/boxed",
+   "type": "iframe",
+   "url": "SITE/boxed"
+  },
+  "waitingForDebugger": false
+ }
+}
+{
+ "result": {}
+}
+=== in Page.getFrameTree {}
+{
+ "result": {
+  "frameTree": {
+   "frame": {
+    "adFrameStatus": {
+     "adFrameType": "none",
+     "explanations": []
+    },
+    "crossOriginIsolatedContextType": "NotIsolatedFeatureDisabled",
+    "domainAndRegistry": "",
+    "gatedAPIFeatures": [],
+    "id": "F4",
+    "loaderId": "L",
+    "mimeType": "text/html",
+    "name": "box",
+    "parentId": "F2",
+    "secureContextType": "Secure",
+    "securityOrigin": "://",
+    "securityOriginDetails": {
+     "isLocalhost": false
+    },
+    "url": "SITE/boxed"
+   }
+  }
+ }
+}
+=== in Page.getResourceTree {}
+{
+ "result": {
+  "frameTree": {
+   "frame": {
+    "adFrameStatus": {
+     "adFrameType": "none",
+     "explanations": []
+    },
+    "crossOriginIsolatedContextType": "NotIsolatedFeatureDisabled",
+    "domainAndRegistry": "",
+    "gatedAPIFeatures": [],
+    "id": "F4",
+    "loaderId": "L",
+    "mimeType": "text/html",
+    "name": "box",
+    "parentId": "F2",
+    "secureContextType": "Secure",
+    "securityOrigin": "://",
+    "securityOriginDetails": {
+     "isLocalhost": false
+    },
+    "url": "SITE/boxed"
+   },
+   "resources": []
+  }
+ }
+}
+=== in Log.enable {}
+{
+ "result": {}
+}
+=== in Runtime.enable {}
+{
+ "method": "Runtime.executionContextCreated",
+ "params": {
+  "context": {
+   "auxData": {
+    "frameId": "F4",
+    "isDefault": true,
+    "type": "default"
+   },
+   "id": 1,
+   "name": "",
+   "origin": "://",
+   "uniqueId": "U1"
+  }
+ }
+}
+{
+ "method": "Runtime.consoleAPICalled",
+ "params": {
+  "args": [
+   {
+    "type": "string",
+    "value": "boxed"
+   }
+  ],
+  "executionContextId": 1,
+  "stackTrace": {
+   "callFrames": [
+    {
+     "columnNumber": 59,
+     "functionName": "",
+     "lineNumber": 0,
+     "scriptId": "S1",
+     "url": "SITE/boxed"
+    }
+   ]
+  },
+  "timestamp": "T",
+  "type": "log"
+ }
+}
+{
+ "result": {}
+}
