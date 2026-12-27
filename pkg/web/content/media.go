@@ -1534,6 +1534,7 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 	}
 	resting := pl.resting
 	fed := pl.fed
+	canBlit := pl.late.painted != nil && !pl.late.at.Empty() && pl.pic != nil && pl.pic.frame != nil && pl.pic.frame.Rect.Size() == pl.late.at.Size()
 	met, waiting, sealed := pl.met, pl.waiting(), pl.sealed && pl.ready > 0
 	pl.met = nil
 	if sealed {
@@ -1548,7 +1549,11 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 			p.setPicture(pl.node, pl.pic)
 			p.boxDirty = true
 		}
-		if p.boxDirty || !p.redrawn(pl.node) {
+		if !p.boxDirty && p.motions.shown && canBlit {
+			pl.mu.Lock()
+			pl.late.dirty = true
+			pl.mu.Unlock()
+		} else if p.boxDirty || !p.redrawn(pl.node) {
 			p.noteDirty("media")
 			p.frameDirty = true
 		}

@@ -37,6 +37,19 @@ func (p *Page) TakeMoved() []image.Rectangle {
 	return out
 }
 
+// MovedArea returns the total area in CSS pixels squared queued in motions.parts
+// without consuming it.
+func (p *Page) MovedArea() int {
+	if p == nil {
+		return 0
+	}
+	area := 0
+	for _, r := range p.motions.parts {
+		area += r.Dx() * r.Dy()
+	}
+	return area
+}
+
 // MovedIn tells the page how long it took to draw what TakeMoved returned.
 func (p *Page) MovedIn(d time.Duration) {
 	m := &p.motions

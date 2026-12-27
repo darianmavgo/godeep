@@ -21,6 +21,7 @@ type late struct {
 	at      image.Rectangle // where that is, in pixels of the document
 	frame   *image.NRGBA    // the newest the window has taken, if the page hasn't got it yet
 	gen     int             // mediaPlayer.gen then
+	dirty   bool            // pic.frame is newer than painted and can be blitted directly
 }
 
 // LateVideo is a video that goes on while the page's scripts run.
@@ -151,20 +152,37 @@ func (v *LateVideo) find(under *image.NRGBA) bool {
 }
 
 func (v *LateVideo) findWith(under, was *image.NRGBA, at image.Rectangle) bool {
-	v.seen = at.Intersect(under.Rect)
-	if was == nil || was.Rect.Size() != at.Size() || v.seen.Empty() {
+	seen, runs, ok := findVideoRuns(under, was, at)
+	v.seen = seen
+	if !ok {
 		return false
 	}
-	w := v.seen.Dx()
-	img := image.NewNRGBA(image.Rectangle{Max: v.seen.Size()})
-	v.runs = make([][]int32, v.seen.Dy())
-	x0, found := int32(v.seen.Min.X-at.Min.X), 0
-	for i := range v.runs {
-		a := was.Pix[was.PixOffset(int(x0), v.seen.Min.Y-at.Min.Y+i):][:4*w]
-		b := under.Pix[under.PixOffset(v.seen.Min.X, v.seen.Min.Y+i):][:4*w]
+	img := image.NewNRGBA(image.Rectangle{Max: seen.Size()})
+	for i := range runs {
+		b := under.Pix[under.PixOffset(seen.Min.X, seen.Min.Y+i):][:4*seen.Dx()]
 		copy(img.Pix[i*img.Stride:], b)
+	}
+	v.runs = runs
+	v.img = img
+	return true
+}
+
+// findVideoRuns compares under against was at document rect at and returns the
+// visible intersection and per-row [start, end) runs (relative to at.Min.X)
+// where the pixels match. Returns ok=false if less than half of seen matches.
+func findVideoRuns(under, was *image.NRGBA, at image.Rectangle) (seen image.Rectangle, runs [][]int32, ok bool) {
+	seen = at.Intersect(under.Rect)
+	if was == nil || was.Rect.Size() != at.Size() || seen.Empty() {
+		return seen, nil, false
+	}
+	w := seen.Dx()
+	runs = make([][]int32, seen.Dy())
+	x0, found := int32(seen.Min.X-at.Min.X), 0
+	for i := range runs {
+		a := was.Pix[was.PixOffset(was.Rect.Min.X+int(x0), was.Rect.Min.Y+seen.Min.Y-at.Min.Y+i):][:4*w]
+		b := under.Pix[under.PixOffset(seen.Min.X, seen.Min.Y+i):][:4*w]
 		if bytes.Equal(a, b) {
-			v.runs[i] = []int32{x0, x0 + int32(w)}
+			runs[i] = []int32{x0, x0 + int32(w)}
 			found += w
 			continue
 		}
@@ -172,21 +190,193 @@ func (v *LateVideo) findWith(under, was *image.NRGBA, at image.Rectangle) bool {
 		for x := 0; x < w; x++ {
 			same := binary.LittleEndian.Uint32(a[4*x:]) == binary.LittleEndian.Uint32(b[4*x:])
 			if same != in {
-				v.runs[i], in = append(v.runs[i], x0+int32(x)), same
+				runs[i], in = append(runs[i], x0+int32(x)), same
 			}
 			if same {
 				found++
 			}
 		}
 		if in {
-			v.runs[i] = append(v.runs[i], x0+int32(w))
+			runs[i] = append(runs[i], x0+int32(w))
 		}
 	}
-	if found < w*v.seen.Dy()/2 {
+	if found < w*seen.Dy()/2 {
+		return seen, nil, false
+	}
+	return seen, runs, true
+}
+
+type videoBlitEntry struct {
+	gen    int
+	at     image.Rectangle
+	seen   image.Rectangle
+	runs   [][]int32
+	paints uint64
+	scroll int
+	size   image.Point
+}
+
+// VideoBlitCache caches overlay-masked scanline runs for direct video blits
+// into the viewport buffer across consecutive frames.
+type VideoBlitCache struct {
+	entries map[*mediaPlayer]*videoBlitEntry
+}
+
+// Clear drops all cached video blit masks.
+func (c *VideoBlitCache) Clear() {
+	if c == nil || len(c.entries) == 0 {
+		return
+	}
+	clear(c.entries)
+}
+
+// Invalidate drops cached masks for any video overlapping r (in document px).
+func (c *VideoBlitCache) Invalidate(r image.Rectangle) {
+	if c == nil || len(c.entries) == 0 || r.Empty() {
+		return
+	}
+	for pl, e := range c.entries {
+		if e.at.Overlaps(r) || e.seen.Overlaps(r) {
+			delete(c.entries, pl)
+		}
+	}
+}
+
+// HasDirtyVideos reports whether any media player has a new frame waiting to
+// be blitted directly into the viewport buffer.
+func (p *Page) HasDirtyVideos() bool {
+	if p == nil || p.mediaEls == nil {
 		return false
 	}
-	v.img = img
-	return true
+	for _, pl := range p.mediaEls.players {
+		pl.mu.Lock()
+		d := pl.late.dirty
+		pl.mu.Unlock()
+		if d {
+			return true
+		}
+	}
+	return false
+}
+
+// FallbackDirtyVideos clears late.dirty on all players and queues their CSS
+// bounding rects in motions.parts (or marks the whole page dirty if needed).
+func (p *Page) FallbackDirtyVideos() {
+	if p == nil || p.mediaEls == nil {
+		return
+	}
+	for _, pl := range p.mediaEls.players {
+		pl.mu.Lock()
+		d := pl.late.dirty
+		pl.late.dirty = false
+		pl.mu.Unlock()
+		if d && !p.redrawn(pl.node) {
+			p.noteDirty("media")
+			p.frameDirty = true
+		}
+	}
+}
+
+// BlitVideos copies dirty video frames directly into dst along overlay-masked
+// scanline runs cached in cache. It returns document-pixel rectangles that were
+// blitted and CSS-pixel rectangles that fell back to PaintPart.
+func (p *Page) BlitVideos(dst *image.NRGBA, scale float64, cache *VideoBlitCache, paints uint64, scrollPx int, viewPx image.Point) (blitted []image.Rectangle, fallback []image.Rectangle) {
+	if p == nil || p.mediaEls == nil || dst == nil {
+		return nil, nil
+	}
+	for _, pl := range p.mediaEls.players {
+		pl.mu.Lock()
+		if !pl.late.dirty {
+			pl.mu.Unlock()
+			continue
+		}
+		pl.late.dirty = false
+		was := pl.late.painted
+		at := pl.late.at
+		gen := pl.gen
+		var frame *image.NRGBA
+		if pl.pic != nil {
+			frame = pl.pic.frame
+		}
+		pl.mu.Unlock()
+
+		queueFallback := func() {
+			if cache != nil {
+				delete(cache.entries, pl)
+			}
+			if r, ok := p.reachOf(mover{n: pl.node}, true); ok {
+				if r = r.Intersect(p.windowPart()); !r.Empty() {
+					fallback = append(fallback, r)
+				}
+			} else {
+				p.noteDirty("media")
+				p.frameDirty = true
+			}
+		}
+
+		if frame == nil || was == nil || at.Empty() || frame.Rect.Size() != at.Size() || was.Rect.Size() != at.Size() {
+			queueFallback()
+			continue
+		}
+		if frame == was {
+			continue
+		}
+		seen := at.Intersect(dst.Rect)
+		if seen.Empty() {
+			continue
+		}
+
+		var e *videoBlitEntry
+		if cache != nil && cache.entries != nil {
+			e = cache.entries[pl]
+		}
+		if e == nil || e.gen != gen || e.at != at || e.seen != seen || e.paints != paints || e.scroll != scrollPx || e.size != viewPx {
+			var runs [][]int32
+			var ok bool
+			seen, runs, ok = findVideoRuns(dst, was, at)
+			if !ok {
+				queueFallback()
+				continue
+			}
+			e = &videoBlitEntry{
+				gen:    gen,
+				at:     at,
+				seen:   seen,
+				runs:   runs,
+				paints: paints,
+				scroll: scrollPx,
+				size:   viewPx,
+			}
+			if cache != nil {
+				if cache.entries == nil {
+					cache.entries = make(map[*mediaPlayer]*videoBlitEntry)
+				}
+				cache.entries[pl] = e
+			}
+		}
+
+		off := int32(seen.Min.X - at.Min.X)
+		for i, runs := range e.runs {
+			from := frame.Pix[frame.PixOffset(frame.Rect.Min.X, frame.Rect.Min.Y+seen.Min.Y+i-at.Min.Y):]
+			to := dst.Pix[dst.PixOffset(seen.Min.X, seen.Min.Y+i):]
+			for ; len(runs) > 1; runs = runs[2:] {
+				copy(to[4*(runs[0]-off):4*(runs[1]-off)], from[4*runs[0]:4*runs[1]])
+			}
+		}
+
+		pl.mu.Lock()
+		if pl.gen == gen && pl.pic != nil && pl.pic.frame == frame && pl.late.at == at {
+			old := pl.late.painted
+			pl.late.painted = frame
+			if old != frame {
+				pl.recycle(old)
+			}
+		}
+		pl.mu.Unlock()
+
+		blitted = append(blitted, seen)
+	}
+	return blitted, fallback
 }
 
 // takeLate has the page show the picture that the window went on to. pl.mu is
@@ -214,8 +404,12 @@ func (p *Page) ShowLate() {
 	for _, pl := range p.mediaEls.players {
 		pl.mu.Lock()
 		took := pl.takeLate()
+		blit := took && !p.boxDirty && p.motions.shown && pl.late.painted != nil && !pl.late.at.Empty() && pl.pic != nil && pl.pic.frame != nil && pl.pic.frame.Rect.Size() == pl.late.at.Size()
+		if blit {
+			pl.late.dirty = true
+		}
 		pl.mu.Unlock()
-		if took && !p.redrawn(pl.node) {
+		if took && !blit && !p.redrawn(pl.node) {
 			p.noteDirty("late")
 			p.frameDirty = true
 		}
@@ -228,7 +422,7 @@ func (pl *mediaPlayer) drawn(m *mediaPicture, r image.Rectangle) {
 		return
 	}
 	was := pl.late.painted
-	pl.late.painted, pl.late.at = m.frame, r
+	pl.late.painted, pl.late.at, pl.late.dirty = m.frame, r, false
 	if was != m.frame {
 		pl.recycle(was) // which was kept until now
 	}

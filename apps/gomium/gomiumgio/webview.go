@@ -51,8 +51,9 @@ type webState struct {
 	waitUntil time.Time
 	margin    margin
 	tip       tip               // of what is under the mouse
-	paints    uint64            // how often the page has been painted anew
-	moved     []image.Rectangle // what a motion of the page's changed, in CSS px of it
+	paints     uint64            // how often the page has been painted anew
+	moved      []image.Rectangle // what a motion of the page's changed, in CSS px of it
+	videoBlits content.VideoBlitCache
 
 	rawBytes int
 
@@ -162,6 +163,7 @@ func (ws *webState) reset() {
 	ws.scriptFocus, ws.used = nil, false
 	ws.focused = nil
 	ws.cacheValid = false
+	ws.videoBlits.Clear()
 	ws.cacheFocused = nil
 	ws.dirtyLayout = false
 	ws.dirtyPaint = false
@@ -565,6 +567,7 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 	}
 	scrollPx := int(math.Round(ws.scrollY * scale))
 	if ws.cacheValid && ws.inner.part.Empty() && len(ws.moved) == 0 && !ws.dirtyPaint &&
+		!ws.page.HasDirtyVideos() &&
 		ws.cacheSize == viewPx &&
 		ws.cacheScrollY == scrollPx &&
 		math.Abs(ws.cacheScale-scale) < 0.001 &&
@@ -578,20 +581,38 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 	var parts []image.Rectangle // of cacheImg, if no more than those are painted
 	whole := false
 	if ws.cacheValid && !ws.dirtyPaint && ws.cacheSize == viewPx && math.Abs(ws.cacheScale-scale) < 0.001 && ws.cacheFocused == ws.focused {
+		sameScroll := ws.cacheScrollY == scrollPx
 		ws.docW, ws.docH = ws.page.ScrollViewport(ws.cacheImg, &ws.cachePix, scale, ws.focused, ws.cacheScrollY)
+		if sameScroll {
+			blitted, fallback := ws.page.BlitVideos(ws.cacheImg, scale, &ws.videoBlits, ws.paints, scrollPx, viewPx)
+			parts = append(parts, blitted...)
+			ws.moved = append(ws.moved, fallback...)
+		} else {
+			ws.videoBlits.Clear()
+			ws.page.FallbackDirtyVideos()
+			ws.moved = append(ws.moved, ws.page.TakeMoved()...)
+		}
 		if !ws.inner.part.Empty() {
-			parts = append(parts, ws.page.PaintPart(ws.cacheImg, scale, ws.inner.part))
+			part := ws.page.PaintPart(ws.cacheImg, scale, ws.inner.part)
+			ws.videoBlits.Invalidate(part)
+			parts = append(parts, part)
 			ws.paints++
 		}
 		if len(ws.moved) > 0 { // the margin can wait for the end of it
 			begun := time.Now()
 			for _, r := range ws.moved {
-				parts = append(parts, ws.page.PaintPart(ws.cacheImg, scale, r))
+				part := ws.page.PaintPart(ws.cacheImg, scale, r)
+				ws.videoBlits.Invalidate(part)
+				parts = append(parts, part)
 			}
 			ws.page.MovedIn(time.Since(begun))
 		}
-		whole = ws.cacheScrollY != scrollPx || ws.box != ws.page.LayoutBox(viewCSSW, ws.focused)
+		whole = !sameScroll || ws.box != ws.page.LayoutBox(viewCSSW, ws.focused)
+		if whole {
+			ws.videoBlits.Clear()
+		}
 	} else {
+		ws.videoBlits.Clear()
 		w.win.pace.countWhole(ws.dirtyWhy)
 		ws.dirtyWhy = ""
 		ws.docW, ws.docH = ws.page.RenderViewport(ws.cacheImg, scale, ws.focused)

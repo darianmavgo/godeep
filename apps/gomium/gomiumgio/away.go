@@ -161,7 +161,11 @@ func (w *Tab) runAway(viewCSSW float64, run func(*content.Page, *dom.Node) (tick
 			a.tick.dirty = p.ConsumeDOMChanged() || a.tick.dirty
 		}
 		a.dirtyWhy = p.TakeDirtyWhy()
-		if a.tick.dirty && viewCSSW > 0 && a.state.Load() == awayRunning {
+		promoteMoved := !a.tick.dirty && a.backImg != nil && scale > 0 && viewCSSW > 0 && p.MovedArea() > int(viewCSSW*(float64(viewPx.Y)/scale))/3
+		if (a.tick.dirty || promoteMoved) && viewCSSW > 0 && a.state.Load() == awayRunning {
+			if promoteMoved {
+				a.dirtyWhy = "moved:large"
+			}
 			p.ScrollTo(0, scrollY)
 			if a.backImg != nil && scale > 0 {
 				a.backImg.Rect = image.Rect(0, scrollPx, viewPx.X, scrollPx+viewPx.Y)
@@ -232,6 +236,7 @@ func (w *Tab) takeBack(wait time.Duration) bool {
 			ws.scrollY = ws.scrollMx
 		}
 		ws.dirtyLayout, ws.dirtyPaint, ws.dirtyWhy = false, false, ""
+		ws.videoBlits.Clear()
 		ws.paints++
 		w.win.pace.countWhole(a.dirtyWhy)
 		if a.late {
