@@ -74,7 +74,7 @@ func (h *swHub) host(p *Page) *Page {
 		ctx = share.With(ctx, g.Apart())
 	}
 	q := &Page{
-		opened: time.Now(), URL: p.URL, fetcher: p.fetcher, store: p.store, broadcast: p.broadcast, origin: p.origin, files: p.files, opaque: p.opaque, secure: p.secure,
+		opened: time.Now(), URL: p.URL, fetcher: p.fetcher, store: p.store, broadcast: p.broadcast, origin: p.origin, files: p.files, opaque: p.opaque, secure: p.secure, space: p.space,
 		viewportW: p.viewportW, viewportH: p.viewportH, ratio: p.ratio, wallClock: true, darkMode: p.darkMode, darkModeSet: p.darkModeSet,
 		spawn: h.home.spawn, ctx: ctx, top: p.top, crossSiteFrame: p.crossSiteFrame,
 		respRefPolicy: p.respRefPolicy, ports: p.ports, videoDecoder: p.videoDecoder, noVP9: p.noVP9, mediaLog: p.mediaLog, hosts: h,

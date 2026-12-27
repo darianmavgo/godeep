@@ -61,9 +61,10 @@ type world struct {
 	in      *v8.Inspector
 	objects map[int]object
 	groups  map[string][]int
-	next    *int        // counts the objects of the session
-	last    value.Value // what the console's last expression gave, $_
-	api     value.Value // the functions of the console
+	next    *int                            // counts the objects of the session
+	last    value.Value                     // what the console's last expression gave, $_
+	api     value.Value                     // the functions of the console
+	heard   func(*dom.Node) *content.AXNode // what the page is for a screen reader, see asked
 	stop    func()
 	on      *bool // whether Runtime is enabled
 	bound   map[string]func(payload string) // nil: taken back
@@ -71,6 +72,7 @@ type world struct {
 	// Of an isolated world: its name, the global object, and what its scripts define there.
 	name   string
 	global value.Value
+	scope  value.Value   // where scripts of a world that isn't the page's look for names
 	own    *value.Object // nil in the page's own world
 }
 
@@ -193,7 +195,7 @@ func (w *world) remote(v value.Value, group string, as wrap) (*RemoteObject, err
 		}
 		return r, nil
 	case value.KindBigInt:
-		r.Unserializable, r.Description = v.ToString()+"n", w.in.Text(w.in.Context(), v)
+		r.Unserializable, r.Description = v8.BigText(v), w.in.Text(w.in.Context(), v)
 		return r, nil
 	case value.KindSymbol:
 		if as == byValue {
@@ -597,7 +599,11 @@ func chained(r *js.Runtime, l []v8.Frame, name string, led *v8.Chain, depth int)
 		t.ParentID = &stackID{ID: strconv.Itoa(led.ID())}
 	}
 	for _, f := range l {
-		t.Frames = append(t.Frames, callFrame{f.Function, strconv.Itoa(f.Script.ID), r.URLOf(f.Script), f.Line, f.Column})
+		url := r.URLOf(f.Script)
+		if strings.HasPrefix(url, "data:") { // StackFrame::buildInspectorObject
+			url = ""
+		}
+		t.Frames = append(t.Frames, callFrame{f.Function, strconv.Itoa(f.Script.ID), url, f.Line, f.Column})
 	}
 	return t
 }
@@ -619,6 +625,7 @@ func (w *world) thrown(err error, group string) (*RemoteObject, *exceptionDetail
 	real, _ := w.in.Thrown(err)
 	var je *ignition.JSException
 	if !errors.As(real, &je) {
+		w.in.Isolate.Ended()
 		return nil, nil, errors.New("Execution was terminated")
 	}
 	as := withPreview
@@ -629,6 +636,12 @@ func (w *world) thrown(err error, group string) (*RemoteObject, *exceptionDetail
 	if e != nil {
 		return nil, nil, e
 	}
+	d, e := w.details(err, je.Val, group)
+	return r, d, e
+}
+
+// details are those of err, for which v was thrown (createExceptionDetails).
+func (w *world) details(err error, v value.Value, group string) (*exceptionDetails, error) {
 	src, line, col, frames, led := w.in.Fault(err)
 	if src == nil {
 		line, col = max(line, 0), max(col, 0)
@@ -640,6 +653,54 @@ func (w *world) thrown(err error, group string) (*RemoteObject, *exceptionDetail
 	if src != nil {
 		d.Script = strconv.Itoa(src.ID)
 	}
-	d.Exception, e = w.remote(je.Val, group, as)
-	return r, d, e
+	var e error
+	d.Exception, e = w.exception(v, group)
+	return d, e
+}
+
+func (w *world) exception(v value.Value, group string) (*RemoteObject, error) {
+	if v.Kind() == value.KindObject && v.Obj().IsError {
+		return w.remote(v, group, idOnly)
+	}
+	return w.remote(v, group, withPreview)
+}
+
+// refused answers for v, which the promise p was rejected with (ProtocolPromiseHandler).
+// typed is whether the promise is that of a script that somebody typed.
+func (w *world) refused(p, v value.Value, group string, as wrap, typed bool) (any, error) {
+	o, err := w.remote(v, group, as)
+	if err != nil {
+		return nil, err
+	}
+	iso := w.in.Isolate
+	if e := iso.MessageOf(p); e != nil {
+		d, err := w.details(&ignition.JSException{Val: v, Code: e.Code, PC: e.PC, At: e.At, Stack: e.Stack}, v, group)
+		return answer{o, d}, err
+	}
+	d := &exceptionDetails{ID: w.page.Runtime.NextFault(), Text: "Uncaught"}
+	if !typed {
+		d.Text = "Uncaught (in promise)"
+	}
+	var frames []v8.Frame
+	led := iso.LedHere()
+	if v.Kind() == value.KindObject && v.Obj().IsError {
+		if !typed {
+			t, err := w.remote(v, "", idOnly)
+			if err != nil {
+				return nil, err
+			}
+			s, _, _ := strings.Cut(t.Description, "\n    at ")
+			d.Text += " " + s
+		}
+		if _, _, _, l, by := w.in.Fault(&ignition.JSException{Val: v}); len(l) > 0 {
+			frames, led = l, by
+		}
+	}
+	if *w.on {
+		if d.Stack = trace(w.page.Runtime, frames, led); len(frames) > 0 { // V8 counts from 1 here
+			d.Script, d.Line, d.Column = strconv.Itoa(frames[0].Script.ID), frames[0].Line+1, frames[0].Column+1
+		}
+	}
+	d.Exception, err = w.exception(v, group)
+	return answer{o, d}, err
 }

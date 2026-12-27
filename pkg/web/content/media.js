@@ -1,6 +1,6 @@
 // Media playback: MediaSource, and HTMLMediaElement on the player in media.go.
 // Evaluated after the prelude as (media) => {...}; media is the host function.
-(function (media, tracks, encrypted, uuid, task) {
+(function (media, tracks, encrypted, uuid, task, fetchTrack) {
   const g = globalThis;
   const ids = new WeakMap();
   const idOf = (el) => { let id = ids.get(el); if (!id) ids.set(el, (id = media("id", el))); return id; };
@@ -483,7 +483,7 @@
   };
   const M = HTMLMediaElement.prototype, V = HTMLVideoElement.prototype;
   const drawn = new Set(); // whose subtitles are about to be drawn anew
-  const texts = tracks({ priv, inner, handlers, idl, task, fire, send: (t, ev) => send(t, ev), err, want, finite,
+  const texts = tracks({ fetchTrack, priv, inner, handlers, idl, task, fire, send: (t, ev) => send(t, ev), err, want, finite,
     redraw: (el) => {
       if (!(el instanceof HTMLVideoElement) || drawn.has(el)) return;
       drawn.add(el);
@@ -808,7 +808,6 @@
       return play(this);
     },
     pause() { unwatch(of(this)); pause(this, byCall); },
-    fastSeek(t) { this.currentTime = t; },
   });
   function play(el) {
     const e = of(el);
@@ -910,7 +909,6 @@
     controlsList: [function () { const e = of(this); return e.list ??= new DOMTokenList(this, "controlslist"); }, function (v) { this.setAttribute("controlslist", String(v)); }],
   });
   // There is never another device to play on.
-  const lazy = /^lazy$/i;
   const remoteOf = (r) => { const el = priv.get(r)?.plays; if (!el) throw new TypeError("Illegal invocation"); return el; };
   let watchID = 0;
   class RemotePlayback extends EventTarget {
@@ -951,7 +949,6 @@
   getters(M, {
     remote: function () { const e = of(this); return e.remote ??= new RemotePlayback(inner, this); },
     disableRemotePlayback: [function () { return this.hasAttribute("disableremoteplayback"); }, function (v) { this.toggleAttribute("disableremoteplayback", !!v); }],
-    loading: [function () { return lazy.test(this.getAttribute("loading") ?? "") ? "lazy" : "eager"; }, function (v) { this.setAttribute("loading", String(v)); }],
     webkitAudioDecodedByteCount: function () { return state(this)[HEARD] || 0; },
     webkitVideoDecodedByteCount: function () { return state(this)[SEEN] || 0; },
   });

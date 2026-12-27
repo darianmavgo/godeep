@@ -229,6 +229,7 @@ func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fet
 		OnCopy:         w.toClipboard,
 		Permissions:    w.permissions(),
 		Passwords:      w.passwords(),
+		Authenticators: w.passkeys(),
 		Dialog:         w.showDialog,
 	}
 	if w.opt.OpenFloat != nil {
@@ -1635,6 +1636,10 @@ var selectKeys = map[key.Name]string{
 }
 
 func (w *Tab) handleWebKey(gtx layout.Context, e key.Event, viewCSSH float64) {
+	if commandIn(shortcuts(), e) == cmdAddress {
+		w.command(gtx, cmdAddress)
+		return
+	}
 	ws := &w.web
 	if ws.page == nil {
 		return

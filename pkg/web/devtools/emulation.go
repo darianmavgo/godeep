@@ -74,6 +74,7 @@ func newEmulation(s *Session) Part {
 			"setScrollbarsHidden":            e.flag("hidden", func(n *content.Emulation) *bool { return &n.NoBars }),
 			"setDocumentCookieDisabled":      e.flag("disabled", func(n *content.Emulation) *bool { return &n.NoCookies }),
 			"setDisabledImageTypes":          e.images,
+			"setAutomationOverride":          e.flag("enabled", func(n *content.Emulation) *bool { return &n.Driven }),
 		},
 		Page: func(p *content.Page) {
 			if e.on && p != nil {
@@ -182,7 +183,7 @@ func (e *emulation) apply() {
 	n := &e.now
 	e.on = n.Metrics || n.Touch > 0 || n.Mouse || n.Media != "" || len(n.Is) > 0 || n.CPUs > 0 || n.NoJS ||
 		n.Zone != "" || n.Locale != "" || n.Slow > 1 || n.Place != nil ||
-		n.Vision != "" || n.Focus || n.NoBars || n.NoCookies || len(n.Insets) > 0 || n.TextScale > 0 || len(n.NoImages) > 0 || n.Tier != "" ||
+		n.Vision != "" || n.Focus || n.NoBars || n.NoCookies || n.Driven || len(n.Insets) > 0 || n.TextScale > 0 || len(n.NoImages) > 0 || n.Tier != "" ||
 		e.platform != "" || e.id != (fetch.Identity{})
 	e.tell(e.made())
 }

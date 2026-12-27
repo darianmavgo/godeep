@@ -249,7 +249,11 @@ func takesFocus(n *dom.Node) bool {
 }
 
 // Held says which of the keys are down that events tell of.
-type Held struct{ Shift, Ctrl, Alt, Meta bool }
+type Held struct {
+	Shift, Ctrl, Alt, Meta bool
+
+	Still bool // the mouse is pressed or let go where it hasn't moved to: scripts hear of no move
+}
 
 // Release handles the primary button coming up: a click, if that is over
 // what it went down on.

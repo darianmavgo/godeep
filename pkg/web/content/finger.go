@@ -30,6 +30,7 @@ type Finger struct {
 	RadiusX, RadiusY float64
 	Angle, Force     float64
 	When             time.Time // when it did that; now if zero
+	Told             bool      // scripts hear of it and that is all: it doesn't tap or scroll, nor work a control
 	mouse            bool
 }
 
@@ -253,7 +254,7 @@ func (p *Page) fingerDown(at Finger) (res ClickResult, took bool) {
 		return res, false // whose finger it is
 	}
 	target := p.under(at.X, at.Y)
-	if target == nil || layout.HasControls(target) || target.Tag == "input" && target.Get("type") == "range" {
+	if target == nil || !at.Told && (layout.HasControls(target) || target.Tag == "input" && target.Get("type") == "range") {
 		return res, false // these follow the mouse
 	}
 	x, y := at.X-p.scrollX, at.Y-p.scrollY
@@ -304,12 +305,12 @@ func (p *Page) fingersMove(l []Finger) bool {
 		byX, byY = f.atX-x, f.atY-y
 		f.Finger, f.atX, f.atY = at, x, y
 		f.note(orNow(at.When))
-		if !f.far && math.Hypot(x-f.fromX, y-f.fromY) > f.slop() {
+		if !f.far && !f.Told && math.Hypot(x-f.fromX, y-f.fromY) > f.slop() {
 			f.far, first = true, true
 			byX, byY = f.fromX-x, f.fromY-y
 			p.setActive(nil)
 		}
-		far = far || f.far || len(p.fingers) > 1 // Chromium holds back only the moves of a single one
+		far = far || f.far || f.Told && f.refused || len(p.fingers) > 1 // Chromium holds back only the moves of a single one
 		sure = sure && f.sure && !f.scrolls
 		under, id := p.under(at.X, at.Y), 0
 		if under != nil && p.JSDOM != nil {
@@ -431,7 +432,7 @@ func (p *Page) liftFinger(f *finger, when time.Time, currentFocus *dom.Node) (re
 	}
 	stopped := p.fingerCall("__touchUp", p.fingerInit(f.target, f.now(p), 0), f.sure)
 	p.ConsumeDOMChanged()
-	if p.consumePending(&res) || f.far || f.many || f.refused || stopped || long {
+	if p.consumePending(&res) || f.far || f.many || f.refused || f.Told || stopped || long {
 		return res
 	}
 	// A tap: now the page hears of a mouse that comes, presses and lets go, where the

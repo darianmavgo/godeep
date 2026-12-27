@@ -97,6 +97,7 @@ type swClient struct {
 	seq                  int
 	origin               string
 	control              *swVersion
+	there                bool // it had its page when it came under control: not from its load on
 }
 
 // swError is an error that scripts get.
@@ -409,7 +410,7 @@ func (h *swHub) control(v *swVersion, fits func(*swClient) bool) {
 			if c.control != nil && !slices.Contains(was, c.control) {
 				was = append(was, c.control)
 			}
-			c.control = v
+			c.control, c.there = v, true
 			to = append(to, p)
 		}
 	}

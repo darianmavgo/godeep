@@ -28,6 +28,8 @@ type Generator struct {
 	state genState
 	async bool
 	queue []genRequest
+	fn    *value.Function
+	this  V
 }
 
 // EachValue gives what the generator holds (value.Holder).
@@ -35,6 +37,8 @@ func (g *Generator) EachValue(yield func(value.Value)) {
 	if g.f != nil {
 		g.f.info.EachValue(yield)
 	}
+	yield(value.FromFunc(g.fn))
+	yield(g.this)
 	for _, r := range g.queue {
 		yield(r.val)
 	}
@@ -61,7 +65,7 @@ func newGenerator(ctx Ctx, h Host, f *frame) (V, signal, error) {
 		def = p.Object(t)
 	}
 	o := value.NewObject(t, def)
-	o.Data = &Generator{f: f, async: f.ba.IsAsync}
+	o.Data = &Generator{f: f, async: f.ba.IsAsync, fn: f.info.Fn, this: f.info.This}
 	return value.FromObject(o), sigReturn, nil
 }
 
@@ -84,7 +88,7 @@ func (f *frame) resume(ctx Ctx, h Host, mode int32, v V) (V, signal, error) {
 		}
 	}
 	if mode == ModeThrow {
-		f.thrown = &JSException{Val: v, Told: in.Op != OpYield} // after await V8 throws it again (ReThrow)
+		f.thrown = &JSException{Val: v, Told: in.Op != OpYield, Again: in.Op != OpYield} // after await V8 throws it again (ReThrow)
 	}
 	if err := h.Enter(&f.info); err != nil {
 		f.thrown = nil
@@ -153,7 +157,11 @@ func settle(ctx Ctx, h Host, p, v V, err error, resolve, reject func(V)) (V, err
 		if !ok {
 			return p, err
 		}
+		if je, ok := err.(*JSException); ok && !je.Again {
+			h.Frames().Message = je
+		}
 		reject(e)
+		h.Frames().Message = nil
 		return p, nil
 	}
 	resolve(v)
@@ -438,16 +446,25 @@ func (g *Generator) At() (*value.Function, int) {
 	return g.f.info.Fn, max(g.f.pc-1, 0)
 }
 
-// Function is what made the generator, or nil once it has ended.
-func (g *Generator) Function() *value.Function { f, _ := g.At(); return f }
+// Begun reports whether the generator has run, and not to its end.
+func (g *Generator) Begun() bool { return g.f != nil && g.state != genStart }
+
+// Function is what made the generator.
+func (g *Generator) Function() *value.Function { return g.fn }
+
+// Waiting is the call of the generator's function, or nil if it has ended or runs.
+func (g *Generator) Waiting() *CallInfo {
+	if g.f == nil || g.State() != "suspended" {
+		return nil
+	}
+	c := g.f.info
+	_, c.PC = g.At()
+	c.frame = g.f
+	return &c
+}
 
 // This is the receiver of the generator's function.
-func (g *Generator) This() V {
-	if g.f == nil {
-		return V{}
-	}
-	return g.f.info.This
-}
+func (g *Generator) This() V { return g.this }
 
 // State is what V8 calls the generator's state.
 func (g *Generator) State() string {

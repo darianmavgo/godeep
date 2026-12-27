@@ -4,6 +4,7 @@ import (
 	"reflect"
 
 	"godeep/pkg/web/dom"
+	"godeep/pkg/web/v8"
 	"godeep/pkg/web/v8/value"
 )
 
@@ -12,8 +13,20 @@ var nodeSize = uint64(reflect.TypeFor[dom.Node]().Size())
 // size is about how many bytes the scripts hold, and the document with what
 // they have put on its nodes.
 func (r *Runtime) size() uint64 {
-	held := []value.Value{r.internalVal}
-	var n uint64
+	held, n := r.held()
+	return n + r.v8iso.HeapSize(held...)
+}
+
+// Having returns the objects of the page that have p in their prototype chain. more are values
+// that somebody else holds.
+func (r *Runtime) Having(in *v8.Inspector, p value.Value, more []value.Value) value.Value {
+	held, _ := r.held()
+	return in.Having(p, append(held, more...)...)
+}
+
+// held is what the host holds for scripts, and about how many bytes the document has.
+func (r *Runtime) held() (held []value.Value, n uint64) {
+	held = []value.Value{r.internalVal}
 	if d := r.dom; d != nil {
 		add := func(at *dom.Node, ref *nodeRef) {
 			n += nodeSize + uint64(cap(at.Children))*8 + uint64(len(at.Text))
@@ -58,7 +71,7 @@ func (r *Runtime) size() uint64 {
 			walk(d.doc)
 		}
 	}
-	return n + r.v8iso.HeapSize(held...)
+	return held, n
 }
 
 // Size is about how many bytes the page's scripts hold.

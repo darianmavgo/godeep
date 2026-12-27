@@ -766,6 +766,8 @@ var migrations = []string{
 	webMarksSchema,
 	// web_login_notes, web_login_asks: notes to passwords, and which want a click (weblogins.go).
 	webLoginNotesSchema,
+	// web_passkeys: WebAuthn passkeys encrypted with the OS-protected vault key (webpasskeys.go).
+	webPasskeysSchema,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.

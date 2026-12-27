@@ -51,6 +51,7 @@ type Emulation struct {
 	Focus     bool   // the page has the focus and is in front, whatever the window says
 	NoBars    bool   // there are no scroll bars, neither in the page nor of the window
 	NoCookies bool   // document.cookie knows none
+	Driven    bool   // navigator.webdriver tells that a program works the page
 
 	Insets    map[string]string // the edges that something covers, by their names for env()
 	TextScale float64           // how much larger the person has text in all programs; 0: as it is
