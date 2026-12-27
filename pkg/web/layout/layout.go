@@ -312,6 +312,7 @@ type engine struct {
 	doc          *dom.Node
 	tied         bool // something is placed by an anchor
 	styles       map[*dom.Node]*css.Style
+	cellStyles   map[cellKey]*css.Style
 	pseudoMarker map[*dom.Node]*dom.Node
 	pseudoBehind map[*dom.Node]*dom.Node
 	pseudoAlt    map[*dom.Node]*dom.Node

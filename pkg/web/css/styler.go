@@ -43,6 +43,7 @@ type Styler struct {
 	units    *fontUnits
 	remCache map[*declParsed]*remDecl
 	shared   map[shareKey]*Style // styles by the rules that made them
+	parsed   parsedSheets        // in the Styler of the document
 	pools    pools               // that of the shadow trees, in the Styler of the document
 
 	filter     ancestorFilter
@@ -759,7 +760,12 @@ func alike(l []*Block) string {
 // SetDarkMode overrides prefers-color-scheme.
 func (s *Styler) SetDarkMode(dark bool) { s.rs.SetDarkMode(dark) }
 
-var uaRules = sync.OnceValues(func() ([]Rule, int) { return ParseUserAgent() })
+// uaRules are the rules of the browser, which all shadow trees share.
+var uaRules = sync.OnceValues(func() ([]Rule, int) {
+	rules, order := ParseUserAgent()
+	placeLayers(rules, nil)
+	return rules, order
+})
 
 // shadowTree styles the shadow tree of host n with the rules it holds, and
 // reports whether anything in it was.

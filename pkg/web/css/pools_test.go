@@ -23,6 +23,14 @@ func TestSharedBetweenShadowTrees(t *testing.T) {
 			inner[i] = randomSheet(r) + fmt.Sprintf(`:host { display: block; font-size: %dpx } :host([data-x="1"]) div { width: 3em } :host(.c2) { color: blue } span { width: 2rem; height: 2ch }
 				@media (prefers-color-scheme: dark) { p { color: white } } @media (min-width: 700px) { div { margin-left: 4vw } } ::slotted(p) { width: 9px }`, 10+i)
 		}
+		common := []string{randomSheet(r) + "span { height: 7px }", "@scope { :scope { padding-left: 3px } p { padding-top: 5px } } @scope (div) to (span) { p { color: green } }",
+			"@layer { p { width: 11px } div { height: 4px } }", "@layer { p { width: 12px } } @layer a { div { height: 5px } }", "@layer a { div { height: 6px } p { width: 13px } }"}
+		var more [3][]string // sheets that trees with other rules have as well, some of them twice
+		for i := range more {
+			for range r.IntN(4) {
+				more[i] = append(more[i], common[r.IntN(len(common))])
+			}
+		}
 		doc, err := dom.ParseString("<!DOCTYPE html><html><body></body></html>")
 		if err != nil {
 			t.Fatal(err)
@@ -34,9 +42,15 @@ func TestSharedBetweenShadowTrees(t *testing.T) {
 			randomAttr(r, n)
 			root := &dom.Node{Type: dom.TypeFragment, Owner: doc, ShadowHost: n, Attr: map[string]string{"clonable": ""}}
 			n.ShadowRoot = root
+			k := r.IntN(3)
 			style := dom.NewElement(doc, "style")
-			_ = style.InsertBefore(&dom.Node{Type: dom.TypeText, Text: inner[r.IntN(3)], Owner: doc}, nil)
+			_ = style.InsertBefore(&dom.Node{Type: dom.TypeText, Text: inner[k], Owner: doc}, nil)
 			_ = root.InsertBefore(style, nil)
+			for _, text := range more[k] {
+				style := dom.NewElement(doc, "style")
+				_ = style.InsertBefore(&dom.Node{Type: dom.TypeText, Text: text, Owner: doc}, nil)
+				_ = root.InsertBefore(style, nil)
+			}
 			for range 1 + r.IntN(3) {
 				_ = root.InsertBefore(randomTree(r, doc, 2), nil)
 			}

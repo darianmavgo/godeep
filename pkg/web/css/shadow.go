@@ -118,7 +118,7 @@ func (s *Styler) inner(n *dom.Node, rec *record) (sub *Styler, fresh bool) {
 	rs := s.ruleSets[css]
 	if rs == nil {
 		ua, order := uaRules()
-		rs = NewRuleSet(append(ua[:len(ua):len(ua)], joined(blocks, order)...))
+		rs = newRuleSet(ua, s.joined(blocks, order))
 		if len(s.ruleSets) > 256 {
 			clear(s.ruleSets)
 		}
