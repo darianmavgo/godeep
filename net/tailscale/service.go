@@ -101,6 +101,7 @@ func ExtractAuthURL(msg string) string {
 	if !strings.Contains(low, "login.tailscale.com") &&
 		!strings.Contains(low, "authenticate") &&
 		!strings.Contains(low, "visit:") &&
+		!strings.Contains(low, "go to:") &&
 		!strings.Contains(low, "authurl") {
 		return ""
 	}

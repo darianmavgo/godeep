@@ -295,7 +295,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Settings panes open without waiting | 2026-12-17 18:01 |  | 2026-12-17 17:57 | A pane's values took 2.07 s before Wi-Fi joined (waiting for the network stack); now 72 ms, the Network pane says 'the network is still starting' (picture looked at). |
 | Settings window | 2026-12-17 04:37 |  | 2026-12-17 05:22 | Panes are empty for seconds: their values took 2.97 s on the Mac (12-17 10:30), not the battery's, which take 1 ms. Every choice opened godeep.db again and fs/fat walked its whole cluster chain for each page. Now one read for all, and fs/fat remembers; neither has run on the Mac yet |
 | Spotlight split preview, unit/timezone conversions & quick actions | 2026-12-26 20:05 |  |  | Built and booted in ccd63b61 on M1 Pro (bar verified); split preview, conversions, Cmd+C/Cmd+Return need interactive test. |
-| Tailscale and Local Network UI and CLI | 2026-12-26 20:30 |  |  | Added menu bar pills/menus (TS & LAN), Control Center tiles, Settings Overview cards, upgraded Network pane, dedicated Tailscale pane, Spotlight/launcher/omarchy entries, and network/tailscale CLI subcommands; host tests + nofakes + vet + applem1 build pass; not yet verified on real Mac boot |
+| Tailscale and Local Network UI and CLI | 2026-12-26 20:30 |  |  | Non-blocking startTailscaleConnect for ts-on/quick-ts/ts-save-connect and TS_AUTHKEY secret fallback; unit tests + vet + nofakes pass; deploying to Mac |
 | Wi-Fi and Bluetooth menus | 2026-12-17 04:37 |  |  | What the menu's clicks do is tested (join, off and on, TestWiFi and TestBluetooth); clicking the menus themselves needs a person. |
 | YouTube hardware video playback (youtube/yt + Gomium hook) | 2026-12-20 21:34 |  | 2026-12-20 21:38 | On the M1 Pro with 93dbe1f4 a click on a YouTube result opens the hardware player again, before the page sees the click (YouTube's script had canceled it and shown an offline page), and w3schools' plain video plays too: it is downloaded under Gomium's name, and a failure is a notification |
 | YouTube player controls | 2026-12-17 09:21 |  |  | Fixed fullscreen volume/mute OSD reveal & 3s auto-hide in apps/sh/filmui.go: F10/F11/F12 volume and mute state updates now reveal the player controls bar immediately in fullscreen and auto-hide after controlsStay (3s), with TestFilmControlsVolumeOSDAutoHide 5x passing |
@@ -1062,7 +1062,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| tsnet on the Mac (control login) | 2026-12-09 15:17 |  |  | Added ServiceState, Snapshot, ExtractAuthURL, Logout, ClearState, and RenewDHCP; pure-logic tests 50x pass; not yet tested live on Mac in this cycle |
+| tsnet on the Mac (control login) | 2026-12-09 15:17 |  |  | Added TS_AUTHKEY KnownSecret fallback, ExtractAuthURL 'go to:' match, and non-blocking Settings connect so AuthURL renders live while signing in; verified on Mac 570b06b3 controlplane returns live AuthURL; waiting on user TS_AUTHKEY or browser sign-in |
 
 ## `pkg/aac`
 

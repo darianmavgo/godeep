@@ -697,10 +697,11 @@ func (a *settingsApp) quickTailscaleCard(gtx layout.Context) layout.Dimensions {
 	if a.s.tsAvail {
 		on := ts.Running || ts.Starting
 		hdr = append(hdr, layout.Rigid(a.toggle("quick-ts", on, func(v bool) {
-			a.work(func(ctx context.Context) error {
-				if v {
-					return tailscaleConnect(ctx, a.env, nil)
-				}
+			if v {
+				a.startTailscaleConnect()
+				return
+			}
+			a.work(func(context.Context) error {
 				return a.env.Tailscale.Down()
 			}, nil)
 		})))

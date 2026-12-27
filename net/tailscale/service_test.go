@@ -66,6 +66,7 @@ func TestExtractAuthURL(t *testing.T) {
 		{"To authenticate, visit: https://login.tailscale.com/a/12345abc.", "https://login.tailscale.com/a/12345abc"},
 		{"AuthURL: https://login.tailscale.com/a/xyz)", "https://login.tailscale.com/a/xyz"},
 		{"Please visit: http://headscale.local/register/token,", "http://headscale.local/register/token"},
+		{"To start this tsnet server, restart with TS_AUTHKEY set, or go to: https://headscale.example/a/1", "https://headscale.example/a/1"},
 		{"connected to https://example.com unrelated log", ""},
 		{"ordinary status line", ""},
 	}

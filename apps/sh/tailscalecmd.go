@@ -227,6 +227,11 @@ func loadTailscaleConfig(ctx context.Context, env Env) (tailscaleSavedConfig, er
 	_, _ = st.Get(ctx, settings.TailscaleConfig, "control_url", &cfg.ControlURL)
 	_, _ = st.Get(ctx, settings.TailscaleConfig, "tailnet", &cfg.Tailnet)
 	_, _ = st.Get(ctx, settings.TailscaleConfig, "auto", &cfg.Auto)
+	if cfg.AuthKey == "" {
+		if v, ok, err := st.Secret(ctx, "TS_AUTHKEY"); err == nil && ok && strings.TrimSpace(v) != "" {
+			cfg.AuthKey = strings.TrimSpace(v)
+		}
+	}
 	return cfg, nil
 }
 

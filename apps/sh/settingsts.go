@@ -16,6 +16,31 @@ type tsPane struct {
 	refreshing bool
 }
 
+// startTailscaleConnect starts tailscaleConnect without incrementing a.writing
+// so the poller keeps updating Frame with Connecting… and the live AuthURL.
+func (a *settingsApp) startTailscaleConnect() {
+	a.note, a.bad = "Connecting to Tailscale…", false
+	if a.env.Tailscale == nil {
+		a.note, a.bad = "Tailscale service is unavailable", true
+		return
+	}
+	if a.p == nil {
+		return
+	}
+	a.poke()
+	a.p.Go(func(pctx context.Context) {
+		err := tailscaleConnect(pctx, a.env, nil)
+		a.done <- func() {
+			if err != nil {
+				a.note, a.bad = err.Error(), true
+			} else {
+				a.note, a.bad = "Connected to Tailscale", false
+			}
+		}
+		a.poke()
+	})
+}
+
 func (a *settingsApp) tailscaleRows() []layout.Widget {
 	if a.ts.pingOut == nil {
 		a.ts.pingOut = map[string]string{}
@@ -47,18 +72,15 @@ func (a *settingsApp) tailscaleRows() []layout.Widget {
 	var rows []layout.Widget
 	rows = append(rows, a.head("Status & Connection"))
 	rows = append(rows, a.row("Tailscale", stateSub, a.toggle("ts-on", ts.Running || ts.Starting, func(on bool) {
-		a.work(func(ctx context.Context) error {
-			if on {
-				return tailscaleConnect(ctx, a.env, nil)
-			}
+		if on {
+			a.startTailscaleConnect()
+			return
+		}
+		a.work(func(context.Context) error {
 			return a.env.Tailscale.Down()
 		}, func(err error) {
 			if err == nil {
-				if on {
-					a.note = "Connecting to Tailscale…"
-				} else {
-					a.note = "Disconnected from Tailscale"
-				}
+				a.note = "Disconnected from Tailscale"
 			}
 		})
 	})))
@@ -254,17 +276,11 @@ func (a *settingsApp) tailscaleRows() []layout.Widget {
 	saveCfg := func(connect bool) {
 		cfg := collectCfg()
 		a.work(func(ctx context.Context) error {
-			if err := putTailscaleConfig(ctx, a.env, cfg); err != nil {
-				return err
-			}
-			if connect {
-				return tailscaleConnect(ctx, a.env, nil)
-			}
-			return nil
+			return putTailscaleConfig(ctx, a.env, cfg)
 		}, func(err error) {
 			if err == nil {
 				if connect {
-					a.note = "Saved and connecting to Tailscale…"
+					a.startTailscaleConnect()
 				} else {
 					a.note = "Saved Tailscale configuration"
 				}

@@ -399,6 +399,35 @@ func TestSettingsTailscaleAndNetworkPanes(t *testing.T) {
 		t.Fatalf("saved config = %+v, want %+v", got, want)
 	}
 
+	// TS_AUTHKEY secret acts as fallback when tailscale.config.auth_key is unset.
+	st, err := godeepDB(ctx, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.PutSecret(ctx, "TS_AUTHKEY", "tskey-auth-from-secret", "test"); err != nil {
+		t.Fatal(err)
+	}
+	got, err = loadTailscaleConfig(ctx, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.AuthKey != "tskey-auth-from-secret" {
+		t.Fatalf("AuthKey fallback = %q, want tskey-auth-from-secret", got.AuthKey)
+	}
+	// Explicit tailscale.config.auth_key overrides the secret fallback.
+	withKey := want
+	withKey.AuthKey = "tskey-auth-explicit"
+	if err := putTailscaleConfig(ctx, env, withKey); err != nil {
+		t.Fatal(err)
+	}
+	got, err = loadTailscaleConfig(ctx, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.AuthKey != "tskey-auth-explicit" {
+		t.Fatalf("explicit AuthKey = %q, want tskey-auth-explicit", got.AuthKey)
+	}
+
 	// Render Tailscale pane: off, auth-URL, running with peers.
 	for name, state := range map[string]tailscale.ServiceState{
 		"off":     {},
