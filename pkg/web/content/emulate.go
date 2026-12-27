@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -51,6 +52,12 @@ type Emulation struct {
 	NoBars    bool   // there are no scroll bars, neither in the page nor of the window
 	NoCookies bool   // document.cookie knows none
 	Driven    bool   // navigator.webdriver tells that a program works the page
+
+	Insets       map[string]string // the edges that something covers, by their names for env()
+	TextScale    float64           // how much larger the person has text in all programs; 0: as it is
+	NoImages     []string          // types of pictures that it can't show, such as "image/avif"
+	Tier         string            // how fast it is: navigator.cpuPerformance
+	NoLocalFonts bool              // a font rule finds no installed font: for fonts asked for from now on
 }
 
 // Place is somewhere on Earth, or with Unknown nowhere. What isn't said is nil.
@@ -112,6 +119,7 @@ type emulated struct {
 	givenW, givenH float64 // the size and the ratio that the window gave the page
 	givenRatio     float64
 	fit            deviceFit
+	own            float64 // the scale that the person has given the page, 0 for none
 }
 
 // deviceFit is how much of a page its device shows.
@@ -119,6 +127,7 @@ type deviceFit struct {
 	w, h  float64 // of the view
 	scale float64 // of the page in it
 	least float64 // the smallest that it can have: scripts see a window as large as that shows
+	most  float64
 }
 
 // ShownAs is how a window has to show a page.
@@ -133,6 +142,14 @@ func (p *Page) ShownScale(scale float64) float64 {
 		}
 	}
 	return scale
+}
+
+// DeviceScale is how large the emulated device is shown, 1 without one.
+func (p *Page) DeviceScale() float64 {
+	if !p.onDevice() {
+		return 1
+	}
+	return cmp.Or(p.emu.Scale, 1)
 }
 
 // ViewSize is the size of what a window shows of the page, in CSS pixels, if an
@@ -163,6 +180,7 @@ func (p *Page) Emulate(e *Emulation) {
 	}
 	p.emulates(e)
 	p.emu.givenW, p.emu.givenH, p.emu.givenRatio = w, h, ratio
+	told := false // of another size, and with it that media queries may have other answers
 	id := (*fetch.Identity)(nil)
 	if e != nil {
 		id = e.Identity
@@ -178,7 +196,7 @@ func (p *Page) Emulate(e *Emulation) {
 		}
 		p.fitDevice(nil)
 		if w, h = p.sizeFor(w, h); true {
-			p.setSize(w, h)
+			told = p.setSize(w, h)
 		}
 	}
 	p.stylesDirty, p.boxDirty, p.frameDirty = true, true, true
@@ -186,12 +204,16 @@ func (p *Page) Emulate(e *Emulation) {
 		p.styler.SetDarkMode(p.DarkMode())
 	}
 	p.tellScreen()
+	if !told {
+		p.mediaIsOther()
+	}
 	for _, f := range p.frames {
 		if f.page != nil {
 			f.page.Emulate(e)
 		}
 	}
 	p.SetHidden(p.behind)
+	p.SetFocused(!p.keysAway)
 	if p.Runtime != nil {
 		p.emu.puts(p.Runtime)
 		_, _ = p.Runtime.Call("__emulated", p.deviceForScripts())
@@ -233,9 +255,20 @@ const slowest = 5 * time.Second
 
 // emulates makes e that of p, without telling its scripts.
 func (p *Page) emulates(e *Emulation) {
-	p.emu = emulated{Emulation: e, media: e.media()}
+	own := 0.0
+	if p.emu.metrics() && e.metrics() {
+		own = p.emu.own // until the tools ask for the page's own (ResetScale)
+	}
+	p.emu = emulated{Emulation: e, media: e.media(), own: own}
 	p.display = Display{}
+	p.noImages.Store(nil)
+	if e != nil && len(e.NoImages) > 0 {
+		p.noImages.Store(&e.NoImages)
+	}
 	p.shownAs.Store(nil)
+	if p.pinch = (pinch{}); own == 0 {
+		p.spot = spot{}
+	}
 }
 
 // startsAs is emulates for a page that is being made: opt says what the window is like.
@@ -245,6 +278,7 @@ func (p *Page) startsAs(e *Emulation) {
 	}
 	p.emulates(e)
 	p.hidden = p.behind && !e.Focus
+	p.unfocused = p.keysAway && !e.Focus
 	p.emu.givenW, p.emu.givenH, p.emu.givenRatio = p.viewportW, p.viewportH, p.PixelRatio()
 	if p.iframeDepth > 0 {
 		return
@@ -263,9 +297,13 @@ func (p *Page) startsAs(e *Emulation) {
 // onDevice reports whether the size of p is that of an emulated device.
 func (p *Page) onDevice() bool { return p.emu.metrics() && p.iframeDepth == 0 }
 
-// deviceView is the view of the device that p is on.
+// deviceView is the view of the device that p is on. A side that the device doesn't have is
+// the window's, which shows the page at the device's scale.
 func (p *Page) deviceView() (w, h float64) {
 	e := &p.emu
+	if e.Scale > 0 && e.Scale != 1 {
+		return cmp.Or(e.Width, math.Round(e.givenW/e.Scale)), cmp.Or(e.Height, math.Round(e.givenH/e.Scale))
+	}
 	return cmp.Or(e.Width, e.givenW), cmp.Or(e.Height, e.givenH)
 }
 
@@ -286,7 +324,8 @@ func (p *Page) sizeFor(w, h float64) (float64, float64) {
 // shown at. A device without a size of its own takes all of the room.
 func (p *Page) givenRoom(w, h float64) {
 	if s := p.shownAs.Load(); s != nil {
-		w, h = w*s.scale, h*s.scale
+		by := cmp.Or(p.ShownBy, s.scale)
+		w, h = w*by, h*by
 	}
 	if math.Abs(w-p.emu.givenW) < 0.01 && math.Abs(h-p.emu.givenH) < 0.01 {
 		return
@@ -309,7 +348,7 @@ func (p *Page) fitDevice(box *layout.Box) {
 		return
 	}
 	w, h := p.deviceView()
-	fit := deviceFit{w: w, h: h, scale: 1, least: 1}
+	fit := deviceFit{w: w, h: h, scale: 1, least: 1, most: 1}
 	if p.emu.Meta && w > 0 {
 		wide, _, zoom, low, high := p.viewportMeta().resolve(w, h)
 		if box != nil && p.emu.Mobile { // no less than all of it is shown
@@ -326,9 +365,25 @@ func (p *Page) fitDevice(box *layout.Box) {
 		if zoom == viewAuto {
 			zoom = low
 		}
-		fit.least, fit.scale = low, max(low, min(high, zoom))
+		if p.emu.own > 0 {
+			zoom = p.emu.own
+		}
+		fit.least, fit.most, fit.scale = low, high, max(low, min(high, zoom))
+	}
+	if !p.emu.Meta { // Chromium's limits for a page that has no say in it
+		fit.most = 4
+		fit.scale = max(1, min(fit.most, p.emu.own))
 	}
 	p.emu.fit = fit
+	p.showsAs()
+	sw, sh := p.spare()
+	p.spot.x, p.spot.y = min(p.spot.x, sw), min(p.spot.y, sh)
+}
+
+// showsAs has the window show what p.emu.fit says.
+func (p *Page) showsAs() {
+	fit := &p.emu.fit
+	w, h := fit.w, fit.h
 	p.shownAs.Store(&shownAs{scale: cmp.Or(p.emu.Scale, 1) * fit.scale, w: w / fit.scale, h: h / fit.scale})
 }
 
@@ -371,6 +426,9 @@ func (p *Page) deviceForScripts() string {
 		return ""
 	}
 	out := map[string]any{"touch": e.Touch, "mobile": e.Metrics && e.Mobile, "cpus": e.CPUs, "platform": e.Platform, "noCookies": e.NoCookies}
+	if at := slices.Index(tiers, e.Tier); at >= 0 {
+		out["tier"] = at
+	}
 	if e.Metrics && e.Orientation != "" {
 		out["orientation"], out["angle"] = e.Orientation, e.Angle
 	}

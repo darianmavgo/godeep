@@ -46,12 +46,12 @@ func TestWithRules(t *testing.T) {
 		want  string
 	}{
 		{[]string{"a { }", "b { }"}, text},
-		{[]string{"x { }", "a { }", "b { }"}, "x { }" + text},
-		{[]string{"a { }", "x { }", "b { }", "y { }"}, "/* 1 */ a { }x { }\n/* 2 */ b { }y { }\n"},
-		{[]string{"b { }"}, "b { }"},
-		{[]string{"b { }", "a { }"}, "b { }\n\na { }"},
+		{[]string{"x { }", "a { }", "b { }"}, "X { }" + text},
+		{[]string{"a { }", "x { }", "b { }", "y { }"}, "/* 1 */ a { }X { }\n/* 2 */ b { }Y { }\n"},
+		{[]string{"b { }"}, text},
+		{[]string{"b { }", "a { }"}, "/* 1 */ a { }\n/* 2 */ b { }A { }\n"},
 	} {
-		if got := WithRules(text, c.rules); got != c.want {
+		if got, _ := WithRules(text, []string{"a { }", "b { }"}, c.rules, strings.ToUpper); got != c.want {
 			t.Errorf("%q: %q, want %q", c.rules, got, c.want)
 		}
 	}
@@ -65,7 +65,7 @@ func TestHintsOfAttributes(t *testing.T) {
 	for tag, want := range map[string]string{
 		"table": "background-color border-top-width border-bottom-width border-left-width border-right-width",
 		"td":    "white-space width",
-		"img":   "width height",
+		"img":   "width aspect-ratio height aspect-ratio",
 		"tr":    "",
 	} {
 		var got []string
@@ -74,6 +74,35 @@ func TestHintsOfAttributes(t *testing.T) {
 		}
 		if strings.Join(got, " ") != want {
 			t.Errorf("%s: %q, want %q", tag, got, want)
+		}
+	}
+}
+
+// TestWrongRules: only those that count for nothing are told, with their places.
+func TestWrongRules(t *testing.T) {
+	for _, c := range []struct{ text, want string }{
+		{`@import "a"; @property --a { syntax: "*"; inherits: true }`, ``},
+		{`@layer a; @import "a"; @import "b"; p {}`, ``},
+		{`p {} @import "a";`, `import 13`},
+		{`p {`, ``},
+		{`@import`, ``},
+		{`@layer a {} @import`, `import 19`},
+		{`@bogus x; @import "a";`, ``},
+		{`@property --a;`, `name 13`},
+		{`@property`, `name 9`},
+		{`@property --a { inherits: true; syntax: "<length>"`, `initial-value 10`},
+		{`@property --a { syntax: "<x>"; inherits: true }`, `syntax 16`},
+		{`@property --a { /* syntax: "*"; */ inherits: true }`, `syntax 10`},
+	} {
+		var l []string
+		for _, w := range NewSource(c.text, OriginAuthor, nil, nil).Wrong {
+			if w.Import {
+				w.Of = "import"
+			}
+			l = append(l, fmt.Sprint(w.Of, " ", w.At))
+		}
+		if got := strings.Join(l, ", "); got != c.want {
+			t.Errorf("%s: %s, want %s", c.text, got, c.want)
 		}
 	}
 }

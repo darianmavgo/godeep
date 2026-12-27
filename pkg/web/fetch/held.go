@@ -224,7 +224,9 @@ func (c *chain) ask(r *http.Request, cookie func(*url.URL) string, from *url.URL
 	}
 	if ch.Answer != nil {
 		c.altered = true
-		return r, ch.Answer.response(r), nil
+		out := ch.Answer.response(r)
+		watchedOf(r.Context()).changed(r, out, false)
+		return r, out, nil
 	}
 	if ch.URL == nil && ch.Method == "" && ch.Body == nil && !ch.Headers {
 		return r, nil, nil
@@ -347,6 +349,7 @@ func (c *chain) answered(asked, r *http.Request, resp *http.Response, raw http.H
 		}
 		h.Read, h.Drop = body.whole, func() { _ = body.from.Close() }
 	}
+	watchedOf(r.Context()).ahead(r)
 	ch := c.h.Hold(r.Context(), &h)
 	end := func() {
 		if resp != nil && resp.Body != nil {
@@ -369,6 +372,7 @@ func (c *chain) answered(asked, r *http.Request, resp *http.Response, raw http.H
 	}
 	c.altered = true
 	out := ch.Answer.response(asked)
+	watchedOf(r.Context()).changed(asked, out, ch.Answer.Own && body != nil)
 	if ch.Answer.Own && body != nil {
 		out.Body, out.ContentLength = body, -1
 		if out.TLS = resp.TLS; resp.StatusCode == http.StatusNotModified {

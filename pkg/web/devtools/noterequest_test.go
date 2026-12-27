@@ -16,6 +16,7 @@ func TestNotesNameRequests(t *testing.T) {
 <style>@font-face { font-family: f; src: url(/no.woff2) } p { font-family: f }</style><p>Text</p><script>fetch("/no.json"); new Worker("/worker.js")</script>`})
 	b := newTab(t, "")
 	c := connect(t, b)
+	b.shown = c.s.Shows
 	c.want("Network.enable", `{}`, `{}`)
 	asked := map[string]string{}
 	b.Navigate(at + "/")

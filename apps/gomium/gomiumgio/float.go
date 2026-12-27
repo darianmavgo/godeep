@@ -425,6 +425,7 @@ func (w *Window) Unseen(gtx layout.Context) {
 	}
 	w.renderers()
 	w.sweep(gtx.Now)
+	w.serveSoon()
 	w.serveScripts()
 	w.showWanted()
 	w.tidyKept()

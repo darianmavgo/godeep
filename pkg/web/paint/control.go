@@ -63,6 +63,15 @@ func (p painter) theme(b *layout.Box) theme {
 			t.accent, t.back = gray(117, 255), gray(59, 77)
 		}
 	}
+	if edge, ok := b.Style.System("buttontext"); ok {
+		accent, _ := b.Style.System("highlight")
+		if b.Node.HasAttr("disabled") {
+			edge, _ = b.Style.System("graytext")
+			accent = edge
+		}
+		canvas, _ := b.Style.System("canvas")
+		t = theme{edge: edge, accent: accent, back: canvas, track: canvas, rim: edge}
+	}
 	for _, c := range []*color.NRGBA{&t.edge, &t.accent, &t.back, &t.track, &t.rim} {
 		*c = p.applyOpacity(*c)
 	}
@@ -294,6 +303,11 @@ func (p painter) meter(b *layout.Box, x, y float64) {
 		back, rim = gray(59, 255), gray(133, 255)
 		fill = [3]color.NRGBA{{116, 179, 116, 255}, {242, 200, 18, 255}, {233, 143, 109, 255}}[worse]
 	}
+	if c, ok := b.Style.System("highlight"); ok {
+		fill = c
+		back, _ = b.Style.System("canvas")
+		rim, _ = b.Style.System("buttontext")
+	}
 	p.fill(x, top, w, thick, thick/2, p.applyOpacity(back))
 	p.ring(x, top, w, thick, thick/2, p.applyOpacity(rim))
 	p.part(x+1, x+1+part*(w-2), func(in painter) {
@@ -314,6 +328,9 @@ func (p painter) dateIcon(b *layout.Box) {
 	col := gray(0, 255)
 	if b.Style.UsedDarkScheme {
 		col = gray(255, 255)
+	}
+	if c, ok := b.Style.System("canvastext"); ok {
+		col = c
 	}
 	col = p.applyOpacity(col)
 	if layout.FieldType(b.Node) == "time" {
@@ -360,6 +377,10 @@ func (p painter) ownButton(b *layout.Box, x, y, w, h float64) {
 		face.A, edge.A = 77, 77
 	} else if over := mouse(b.Node); over != 0 {
 		face, edge = either(over, gray(229, 255), gray(245, 255)), either(over, gray(79, 255), gray(141, 255))
+	}
+	if c, ok := b.Style.System("buttonface"); ok {
+		face = c
+		edge, _ = b.Style.System(map[bool]string{true: "graytext", false: "buttonborder"}[b.Node.HasAttr("disabled")])
 	}
 	p.roundedRect(x, y, w, h, skia.Round(3), p.applyOpacity(face))
 	x0, y0, x1, y1 := p.onPixels(x, y, w, h)
@@ -463,10 +484,19 @@ func ownField(b *layout.Box) bool {
 // field in, which aren't quite those of its style sheet.
 func nativeField(b *layout.Box) *layout.Box {
 	dark, off := b.Style.UsedDarkScheme, b.Node.HasAttr("disabled")
-	if dark && off {
+	if dark && off && !b.Style.Forced() {
 		return b
 	}
 	st := *b.Style
+	if c, ok := b.Style.System("graytext"); ok {
+		if !off {
+			return b
+		}
+		st.BorderColors = [4]color.NRGBA{c, c, c, c}
+		cp := *b
+		cp.Style = &st
+		return &cp
+	}
 	switch {
 	case !off:
 		over := mouse(b.Node)

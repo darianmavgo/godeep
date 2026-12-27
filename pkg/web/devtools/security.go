@@ -10,6 +10,7 @@ import (
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
+	wiretls "godeep/pkg/web/tls"
 )
 
 // Security: how the page came, and with which certificate, as Chromium's
@@ -238,6 +239,9 @@ func securityDetails(s *tls.ConnectionState, protocol string) map[string]any {
 	m["validFrom"], m["validTo"] = c.NotBefore.Unix(), c.NotAfter.Unix()
 	m["signedCertificateTimestampList"], m["certificateTransparencyCompliance"] = []any{}, "unknown"
 	m["encryptedClientHello"] = s.ECHAccepted
+	if a := wiretls.SignedWith(s); a != 0 {
+		m["serverSignatureAlgorithm"] = int(a)
+	}
 	return m
 }
 

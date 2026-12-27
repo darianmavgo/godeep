@@ -64,7 +64,7 @@ setTimeout(() => tell(document.title + secret + typeof mine + (window === self) 
 	for js, want := range map[string]string{
 		`secret + typeof mine`: `"value":"5undefined"`,
 		`window.node()`:        `"subtype":"node"`,
-		`let a = 2; a`:         `"type":"undefined"`,
+		`let a = 2; a`:         `"value":2`,
 		`nothing`:              `nothing is not defined`,
 		`1 +`:                  `SyntaxError`,
 		`"mine" in window || Object.keys(window).includes("mine") || !("name" in window) || !p.id`:     `"value":false`,

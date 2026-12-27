@@ -7,6 +7,7 @@ import (
 
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/layout"
+	skia "godeep/pkg/web/raster"
 )
 
 // Scroll paints root into dst like PaintScaled. dst holds what was painted
@@ -103,6 +104,18 @@ func PaintPart(dst *image.NRGBA, root *layout.Box, scale float64, part image.Rec
 	if part = part.Intersect(dst.Rect); !part.Empty() {
 		paintIn(dst.SubImage(part).(*image.NRGBA), root, scale, dst.Rect)
 	}
+}
+
+// PaintPartOf is PaintPart for a window that shows view.
+func PaintPartOf(dst *image.NRGBA, root *layout.Box, scale float64, part, view image.Rectangle) {
+	if part = part.Intersect(dst.Rect); !part.Empty() {
+		paintIn(dst.SubImage(part).(*image.NRGBA), root, scale, view)
+	}
+}
+
+// PaintView is PaintScaled for a window that shows view, of which dst is a part.
+func PaintView(dst *image.NRGBA, root *layout.Box, scale float64, view image.Rectangle) {
+	paintIn(dst, root, scale, view)
 }
 
 // PaintFrame paints root, which is a page in another, into dst: a part of view,
@@ -216,7 +229,8 @@ func (e *reach) own(b *layout.Box) {
 				}
 				e.rect(r.X-tall, l.Y-tall, max(r.W, r.ImgW)+2*tall, l.H+2*tall)
 				if r.Img != nil {
-					e.rect(r.X, r.Y, r.ImgW, r.ImgH)
+					d := spills(r.Img)
+					e.rect(r.X-d, r.Y-d, r.ImgW+2*d, r.ImgH+2*d)
 				}
 			}
 		}
@@ -252,10 +266,19 @@ func shows(b *layout.Box) bool {
 		(st.HasBG && st.Background.A > 0 || st.Pictured() || len(st.BoxShadows) > 0 || hasBorder(b) || st.Backdrop != nil || st.Outline.Width > 0)
 }
 
-// outside is how far b's shadows reach out of it.
+// spills is how far a drawing that shows what is outside of its box may reach.
+func spills(img image.Image) float64 {
+	if s, ok := img.(*skia.SVG); ok && s.Spills {
+		return skia.SpillReach
+	}
+	return 0
+}
+
+// outside is how far b's shadows, and a drawing in it, reach out of it.
 func outside(b *layout.Box) (d float64) {
+	d = spills(b.Image)
 	if b.Style == nil || b.Anon {
-		return 0
+		return d
 	}
 	for _, s := range b.Style.BoxShadows {
 		if !s.Inset {

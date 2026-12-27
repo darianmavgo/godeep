@@ -126,6 +126,7 @@ func (e *engine) layoutAgain(b *Box, h, room float64) {
 		return
 	}
 	again.Style = st
+	again.rank = b.rank
 	*b = *again
 	for _, c := range b.abs {
 		if c.of == again {
@@ -243,3 +244,6 @@ func columnItems(boxes []*Box, room float64) []flexItem {
 	}
 	return items
 }
+
+// equal reports whether a and b, sums that may have been made in another order, are one.
+func equal(a, b float64) bool { return math.Abs(a-b) < 1e-6 }

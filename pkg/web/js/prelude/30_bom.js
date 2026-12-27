@@ -1189,15 +1189,15 @@
   define(g, "Screen", Screen);
   define(g, "screen", Object.create(Screen.prototype));
 
-  // VisualViewport (CSSOM View Â§7): no pinch zoom, so the visual viewport
-  // is the layout viewport at scale 1, offset (0, 0), scrolled with it.
+  // VisualViewport (CSSOM View Â§7): it is the layout viewport, except on a
+  // device of the developer tools: host("pageScale") is scale, size and place there.
   const hostDom = typeof __dom === "function" ? __dom : undefined, seen = () => hostDom && hostDom("viewport", 1) || vp(); // without scroll bars
   class VisualViewport extends EventTarget {
     constructor() { throw new TypeError("Illegal constructor"); }
-    get offsetLeft() { return 0; }
-    get offsetTop() { return 0; }
-    get pageLeft() { return vp()[2]; }
-    get pageTop() { return vp()[3]; }
+    get offsetLeft() { return host("pageScale")?.[3] ?? 0; }
+    get offsetTop() { return host("pageScale")?.[4] ?? 0; }
+    get pageLeft() { return vp()[2] + this.offsetLeft; }
+    get pageTop() { return vp()[3] + this.offsetTop; }
     get width() { return host("pageScale")?.[1] ?? seen()[0]; }
     get height() { return host("pageScale")?.[2] ?? seen()[1]; }
     get scale() { return host("pageScale")?.[0] ?? 1; }
@@ -1205,6 +1205,7 @@
   _int.__defineHandlers(VisualViewport.prototype, ["onresize", "onscroll", "onscrollend"]);
   define(g, "VisualViewport", VisualViewport);
   define(g, "visualViewport", Object.create(VisualViewport.prototype));
+  _int.__looks = (sized, moved, ended) => { for (const [is, type] of [[sized, "resize"], [moved, "scroll"], [ended, "scrollend"]]) if (is) _int.__dispatchTo(g.visualViewport, new Event(type)); };
 
   // ---- crypto (backed by Go crypto/rand + crypto/* via __crypto) ----------
   const cryptoHost = (...a) => (typeof __crypto === "function" ? __crypto(...a) : null);
@@ -2551,6 +2552,7 @@
   CSSRule.SUPPORTS_RULE = 12;
   // The declarations of a rule, read and written like a style attribute.
   const ruleStyle = (rule) => rule._style || (define(rule, "_style", new g.CSSStyleDeclaration({
+    _rule: rule, _face: rule instanceof CSSFontFaceRule,
     getAttribute: () => ruleBody(rule._text),
     setAttribute: (_, v) => rule._set(rulePrelude(rule._text) + " { " + v + " }"),
   })), rule._style);
@@ -2661,6 +2663,7 @@
   class CSSFontFaceRule extends CSSRule {
     constructor(t = "") { super(t, 5); }
     get style() { return ruleStyle(this); }
+    _says() { const s = this.style.cssText; return "@font-face { " + (s ? s + " " : "") + "}"; }
   }
   // keysOf is the selector of a keyframe as Chromium writes it, "" for a bad one.
   const keysOf = (t) => {
@@ -2726,6 +2729,7 @@
     r._within = parent || null;
     return r;
   }
+  _int.__writeRules = (texts) => texts.split("\0").map((t) => makeRule(t, null).cssText).join("\0");
   let sheetCount = 0;
   class StyleSheet {
     get type() { return "text/css"; }
@@ -3003,8 +3007,8 @@
     _int.__guard(obs._cb, obs, [recs, obs]);
   }
   function scheduleObserverCheck() {
-    if (activeResizeObservers.size === 0 && activeIntersectionObservers.size === 0 && !farWatch && !_int.__hasFocus()) return;
     if (observerCheckQueued) return;
+    if (activeResizeObservers.size === 0 && activeIntersectionObservers.size === 0 && !farWatch && !_int.__hasFocus()) return;
     observerCheckQueued = true;
     __raf(0); // ask for a frame; measuring after every task forces a layout each time
   }
@@ -5473,7 +5477,7 @@
     };
     _int.__quotas = [navObjs.webkitPersistentStorage, navObjs.webkitTemporaryStorage];
     for (const [k, val] of Object.entries(navObjs)) {
-      const get = k === "webkitPersistentStorage" ? { get() { _int.__deprecated("PersistentQuotaType"); return val; } }.get : { get() { return val; } }.get;
+      const get = k === "webkitPersistentStorage" ? { get() { _int.__deprecated("PersistentQuotaType"); return val; } }.get : k === "cpuPerformance" ? { get() { return device?.tier ?? val; } }.get : { get() { return val; } }.get;
       if (!(k in navProto)) Object.defineProperty(navProto, k, { get, enumerable: true, configurable: true });
     }
     if (g.navigator.mediaDevices && !("ondevicechange" in g.navigator.mediaDevices)) {

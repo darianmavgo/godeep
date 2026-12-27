@@ -618,6 +618,9 @@ func (p *Page) EnsureJS() error {
 	} else {
 		_, _ = rt.Call("__timeVisible", "visible", 0)
 	}
+	if p.unfocused {
+		_, _ = rt.Call("__pageFocus", false, false)
+	}
 	p.setBreaks(Breaks{})
 	p.tellArrival(p.arrival)
 	rt.OnLong = func(begun, took float64) {
@@ -759,6 +762,7 @@ func (p *Page) SetColorScheme(dark bool) {
 	if p.Runtime != nil {
 		_, _ = p.Runtime.Call("__notifyMediaChange")
 	}
+	p.mediaIsOther()
 }
 
 // DarkMode reports whether prefers-color-scheme: dark is active for this page.
@@ -1264,10 +1268,11 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 
 // svgState is what the picture made of an inline <svg> depends on.
 type svgState struct {
-	hash  uint64 // of the elements and attributes
-	color color.NRGBA
-	w, h  float64
-	slow  bool // it took too long to draw to be seen to move
+	spills bool   // it shows what is outside of its box
+	hash   uint64 // of the elements and attributes
+	color  color.NRGBA
+	w, h   float64
+	slow   bool // it took too long to draw to be seen to move
 }
 
 var svgSeed = maphash.MakeSeed()
@@ -1395,7 +1400,7 @@ func (p *Page) syncInlineSVGs(of ...*dom.Node) {
 // it has. With again it changes often. uses reports whether it has a <use>, whose targets are in defs.
 func (p *Page) drawSVG(n *dom.Node, again bool, defs func() map[string]*dom.Node) (drawn, uses bool) {
 	st := p.Styles[n]
-	if st != nil && st.Display == "none" || !svgHasDrawableShapes(n) {
+	if st != nil && st.Display == "none" || p.Replaced[n] == nil && !svgHasDrawableShapes(n) {
 		return false, false
 	}
 	curColor := color.NRGBA{R: 0, G: 0, B: 0, A: 255}
@@ -1422,7 +1427,7 @@ func (p *Page) drawSVG(n *dom.Node, again bool, defs func() map[string]*dom.Node
 		}
 	}
 	hash, uses := hashSVG(n, p.Styles, p.styler, p.svgPicture)
-	seen := svgState{hash: hash, color: curColor, w: targetW, h: targetH}
+	seen := svgState{hash: hash, color: curColor, w: targetW, h: targetH, spills: st != nil && st.OverflowX == "visible" && st.OverflowY == "visible"}
 	if seen.slow = p.svgCache[n].slow; p.svgCache[n] == seen && !uses {
 		return false, uses
 	}
@@ -1469,6 +1474,7 @@ func (p *Page) drawSVG(n *dom.Node, again bool, defs func() map[string]*dom.Node
 		return false, uses
 	}
 	seen.slow = time.Since(begun) > slowPicture
+	img.Spills = seen.spills
 	p.Replaced[n] = img
 	p.svgCache[n] = seen
 	p.noteDirty("svg")
@@ -1906,9 +1912,11 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 	}) && all(&late, func() {
 		p.parsing = false
 		if a != nil {
-			p.arriving, p.scriptPrefetch = nil, nil
+			p.arrived()
+			p.scriptPrefetch = nil
 		}
 		tellLinks()
+		p.framesBegin() // the empty ones are there before that
 		p.logLoad("DOMContentLoaded")
 		p.tellSizes()
 		p.tellArrival(p.arrival) // all of it is there
@@ -2011,6 +2019,7 @@ func (p *Page) holdLoad(n int) {
 	}
 	if p.loadHolds += n; p.loadHolds < 0 && p.picturesCame() {
 		p.loaded = true
+		p.loadOver.Store(true)
 		p.endPictureWait()
 		p.tellDownloads()
 		p.logLoad("load")
@@ -2337,7 +2346,7 @@ func (p *Page) layoutPage(w float64) {
 	p.showFrames()
 	p.useScreen()
 	done, _ := p.traceLayout()
-	p.lastBox = layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, w, p.lastFocused)
+	p.lastBox = layout.LayoutAfter(p.lastBox, p.Doc, p.Styles, p.Replaced, p.fonts, w, p.lastFocused)
 	done(nil)
 	p.logWork(debuglog.Layout, 1)
 	p.lastWidth = w
@@ -2700,6 +2709,7 @@ func (p *Page) Changed() {
 		}
 	}
 	p.noteDirty("changed")
+	p.svgsDirty = p.svgsDirty || len(p.svgCache) > 0 // a shape can change without a style
 	p.sheets.checked = false
 	p.stylesDirty = true
 	p.boxDirty = true
@@ -2880,7 +2890,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "pageScale":
 		if p.onDevice() {
 			s := float32(p.emu.fit.scale)
-			return []any{float64(s), float64(float32(p.emu.fit.w) / s), float64(float32(p.emu.fit.h) / s)}, nil
+			return []any{float64(s), float64(float32(p.emu.fit.w) / s), float64(float32(p.emu.fit.h) / s), p.spot.x, p.spot.y}, nil
 		}
 		return nil, nil
 	case "mode":
@@ -3213,7 +3223,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if n == nil {
 			return nil, nil
 		}
+		p.pictureAsked(n)
 		there := p.pictureNow(n)
+		if there {
+			delete(p.pictures, weak.Make(n))
+		}
 		if p.imageSrc(n) == "" {
 			return "", nil
 		}
@@ -3301,6 +3315,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		return nil, nil
 	case "opened": // document.open: an empty frame has the address of the page that opened it from now on
+		p.byScript = true
 		if at, _, _ := strings.Cut(p.URL, "#"); at == aboutBlank && p.holder != nil && !p.atAddress {
 			to, _, _ := strings.Cut(p.holder.URL, "#")
 			p.URL = to
@@ -3379,10 +3394,16 @@ func (p *Page) hostCall(a []any) (any, error) {
 				case "img", "input":
 					if n.IsPicture() {
 						p.loadScriptImage(n, len(a) > 2)
+						if len(a) == 2 {
+							delete(p.pictures, weak.Make(n))
+						}
 					}
 				case "image":
 					if isSVGPicture(n) {
 						p.loadScriptImage(n, len(a) > 2)
+						if len(a) == 2 {
+							delete(p.pictures, weak.Make(n))
+						}
 					}
 				case "meta":
 					p.addPolicy(n)
@@ -3614,7 +3635,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		by, shown := p.initiatedBy(nil), ""
 		if by != nil && len(a) > 14 && a[14] == "track" { // of a <track>, for its video
-			by, shown = p.startedBy(p.trackOf(u)), "track"
+			by, shown = p.startedBy(p.trackOf(u), false), "track"
 		}
 		if a[0] == "fetchNow" {
 			return p.fetchNow(fetch.Request{
@@ -3653,6 +3674,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 			p.answers = map[int]*answer{}
 		}
 		p.answers[id] = ans
+		xhr := len(a) > 14 && a[14] == "xmlhttprequest"
+		ans.promised = !xhr
+		if !xhr && fetch.Watching(fetchCtx) {
+			ans.reads = &fetch.Reading{}
+		}
 		entry := NetworkEntry{Kind: "fetch", Method: method, URL: resolvedURL, ReqBody: reqPreview}
 		var failure error
 		blocked := ""
@@ -3696,7 +3722,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 				Passed:          passed,
 				Dest:            "empty",
 				Shown:           shown,
-				XHR:             len(a) > 14 && a[14] == "xmlhttprequest",
+				XHR:             xhr,
+				Reading:         ans.reads,
 				Priority:        priority,
 				OnHead:          func(r *fetch.Response) { streamed = true; ans.head(r) },
 				OnBody:          func(b []byte) error { return ans.body(fetchCtx, b) },
@@ -3724,7 +3751,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 			if errors.Is(err, fetch.ErrCORS) && early == nil { // the link has told of it
 				by := "fetch"
-				if len(a) > 14 && a[14] == "xmlhttprequest" {
+				if xhr {
 					by = "xmlhttprequest"
 				}
 				blocked = by
@@ -3733,6 +3760,14 @@ func (p *Page) hostCall(a []any) (any, error) {
 			ans.end(failed)
 		})
 		return true, nil
+	case "fetchRead":
+		if len(a) > 2 {
+			if r := p.readings[toIntAny(a[1])]; r != nil {
+				delete(p.readings, toIntAny(a[1]))
+				r.Over(a[2] == true)
+			}
+		}
+		return nil, nil
 	case "fetchTook":
 		if len(a) > 2 {
 			if ans := p.answers[toIntAny(a[1])]; ans != nil {
@@ -3789,6 +3824,13 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "mediaGetUserMedia":
 		if len(a) > 3 {
 			p.getUserMedia(toIntAny(a[1]), toBoolAny(a[2]), toBoolAny(a[3]))
+		}
+		return nil, nil
+	case "eyeDropper":
+		if len(a) > 2 && a[2] == "open" {
+			p.openDropper(toIntAny(a[1]))
+		} else {
+			p.shutDropper()
 		}
 		return nil, nil
 	case "clipboardRead":
@@ -4323,7 +4365,9 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 		p.holdLoad(1)
 		fireLoad = func() {
 			telling := p.telling
-			if fire(); telling && p.Runtime != nil {
+			fire()
+			p.frameEnded(n) // before the end of the page around it, which this may be
+			if telling && p.Runtime != nil {
 				p.Runtime.After(0, func() { p.holdLoad(-1) })
 			} else {
 				p.holdLoad(-1)
@@ -4347,8 +4391,9 @@ func (p *Page) showSrcdoc(n *dom.Node, fireLoad func()) {
 	loader := p.frameBegins(n, aboutSrcdoc, "scriptInitiated")
 	loaded := fireLoad
 	fireLoad = func() {
+		p.frameEnds(n, loader)
 		loaded()
-		p.frameStops(n, loader)
+		p.frameEnded(n)
 	}
 	p.openFrame(n, frameSource{loader: loader, url: p.URL, base: p.Base, markup: n.Get("srcdoc"), referrer: p.referrerFor(p.documentURL()), origin: p.origin, inherits: true, noScripts: noFrameScripts(n)}, fireLoad, rt.Done)
 }
@@ -4414,8 +4459,9 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 	loader := p.frameBegins(n, u.String(), why)
 	loaded := fireLoad
 	fireLoad = func() {
+		p.frameEnds(n, loader)
 		loaded()
-		p.frameStops(n, loader)
+		p.frameEnded(n)
 	}
 	// outdated reports whether n is on its way to somewhere else by now, and lets
 	// go of what waits for this load, which has no event then.

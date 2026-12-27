@@ -71,7 +71,7 @@ func (f *Face) namesFor(text []rune) (names [2]string, web bool) {
 	if wf, is := f.Face.(*webFace); is {
 		if g := wf.glyph(text[0]); g.part >= 0 {
 			if sh := wf.parts[g.part].web.shaper; sh != nil {
-				return sh.names, true
+				return sh.names, !wf.parts[g.part].web.local
 			}
 			return names, true
 		}

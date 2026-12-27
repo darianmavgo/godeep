@@ -132,12 +132,16 @@ func measureTools(t *testing.T, name, site string, b toolsBrowser) map[string]fl
 }
 
 type gomiumTools struct {
-	t *testing.T
-	r *settingsRig
+	t    *testing.T
+	r    *settingsRig
+	each func() // after each frame; may be nil
 }
 
 func (g *gomiumTools) frame() {
 	g.r.frame(max(0, time.Since(g.r.now)), g.r.win.Frame)
+	if g.each != nil {
+		g.each()
+	}
 	time.Sleep(100 * time.Microsecond)
 }
 
@@ -334,9 +338,17 @@ func (c *chromiumTools) memory() float64 {
 	return sum
 }
 
-func openChromiumTools(t *testing.T, path, address string) *chromiumTools {
+func openChromiumTools(t *testing.T, path, address string, prepare ...func(profile string)) *chromiumTools {
+	return openChromiumToolsWith(t, path, address, nil, prepare...)
+}
+
+// openChromiumToolsWith is openChromiumTools with more flags.
+func openChromiumToolsWith(t *testing.T, path, address string, flags []string, prepare ...func(profile string)) *chromiumTools {
 	dir := t.TempDir()
-	cmd := exec.Command(path, "--headless=new", "--mute-audio", "--no-first-run", "--window-size=1264,892", "--disable-gpu-vsync", "--disable-frame-rate-limit", "--remote-debugging-port=0", "--user-data-dir="+dir, address)
+	for _, fn := range prepare {
+		fn(dir)
+	}
+	cmd := exec.Command(path, append(append([]string{"--headless=new", "--mute-audio", "--no-first-run", "--window-size=1264,892", "--disable-gpu-vsync", "--disable-frame-rate-limit", "--remote-debugging-port=0", "--user-data-dir=" + dir}, flags...), address)...)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -396,7 +408,7 @@ func TestToolSpeed(t *testing.T) {
 	of := map[string]map[string]float64{}
 	if os.Getenv("TOOLSPEED_ONLY") != "chromium" {
 		r := openWith(t, settings.Open(memfs.New("GODEEPDATA")), site+"/page")
-		of["gomium"] = measureTools(t, "gomium", site, &gomiumTools{t, r})
+		of["gomium"] = measureTools(t, "gomium", site, &gomiumTools{t: t, r: r})
 	}
 	if path != "1" && os.Getenv("TOOLSPEED_ONLY") != "gomium" {
 		of["chromium"] = measureTools(t, "chromium", site, openChromiumTools(t, path, site+"/page"))

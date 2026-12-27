@@ -318,6 +318,7 @@ func (f *far) over(ctx Ctx, do func(home *Isolate) error) error {
 	was := home.came
 	home.came = &entry{from: here, up: here.came, at: here.top, base: home.top}
 	home.visits++
+	defer here.stepsTo(home)()
 	defer func() { home.visits, home.came = home.visits-1, was }()
 	err := func() (err error) {
 		if first {

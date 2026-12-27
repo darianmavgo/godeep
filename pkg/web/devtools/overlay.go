@@ -43,6 +43,13 @@ type Overlay struct {
 	sized  *time.Timer // hides the size again
 	stays  staying
 
+	flashes flashes
+	meter   *Meter
+	hinge   *screenPart
+	cutout  *screenPart
+	held    bool // what holds up scrolling shows
+	layers  bool // and the borders of layers
+
 	hovered *dom.Node     // while one is chosen
 	target  *dom.Node     // what the mouse would press, if that is another
 	bare    bool          // without the tooltip
@@ -93,22 +100,6 @@ func (s *Session) Overlay() *Overlay {
 }
 
 func (o *Overlay) commands() Commands {
-	hinge := func(c *Call) (any, error) {
-		var in struct {
-			HingeConfig *struct {
-				Rect struct{ X, Y, Width, Height float64 }
-			}
-		}
-		if err := c.Bind(&in); err != nil {
-			return nil, err
-		}
-		if in.HingeConfig != nil {
-			if r := in.HingeConfig.Rect; min(r.X, r.Y, r.Width, r.Height) <= -1 {
-				return nil, &Error{Code: invalidParams, Message: "Invalid hinge rectangle."}
-			}
-		}
-		return nil, nil
-	}
 	nothing := func(*Call) (any, error) { return nil, nil }
 	all := Commands{
 		"enable":  o.enable,
@@ -123,7 +114,8 @@ func (o *Overlay) commands() Commands {
 		"setInspectMode":                o.setMode,
 		"setPausedInDebuggerMessage":    o.setPaused,
 		"setShowViewportSizeOnResize":   o.setSize,
-		"setShowHinge":                  hinge,
+		"setShowHinge":                  o.setHinge,
+		"setShowDisplayCutout":          o.setCutout,
 		"setShowGridOverlays":           o.setGrids,
 		"setShowFlexOverlays":           o.setFlexes,
 		"setShowScrollSnapOverlays":     o.setSnaps,
@@ -131,12 +123,17 @@ func (o *Overlay) commands() Commands {
 		"setShowIsolatedElements":       o.setIsolated,
 		"setShowWindowControlsOverlay":  o.setControls,
 
+		"setShowPaintRects":            o.flash(func(f *flashes) *bool { return &f.paints }),
+		"setShowLayoutShiftRegions":    o.flash(func(f *flashes) *bool { return &f.shifts }),
+		"setShowFPSCounter":            o.shows(o.setMeter),
+		"setShowDebugBorders":          o.shows(o.setLayers),
+		"setShowScrollBottleneckRects": o.shows(o.setHeld),
+
 		"getHighlightObjectForTest":            o.testNode,
 		"getGridHighlightObjectsForTest":       o.testGrids,
 		"getSourceOrderHighlightObjectForTest": o.testOrder,
 	}
-	for _, name := range []string{"setShowAdHighlights", "setShowDebugBorders", "setShowFPSCounter", "setShowPaintRects", "setShowLayoutShiftRegions",
-		"setShowScrollBottleneckRects", "setShowHitTestBorders", "setShowWebVitals", "setShowDisplayCutout", "setShowInspectedElementAnchor"} {
+	for _, name := range []string{"setShowAdHighlights", "setShowHitTestBorders", "setShowWebVitals", "setShowInspectedElementAnchor"} {
 		all[name] = nothing
 	}
 	return all
@@ -157,8 +154,21 @@ func (o *Overlay) enable(*Call) (any, error) {
 func (o *Overlay) disable() {
 	was := o.tool != nil
 	o.unsize()
+	o.setMeter(false)
+	o.setHeld(false)
+	o.setLayers(false)
+	o.setPart(&o.hinge, nil)
+	o.setPart(&o.cutout, nil)
 	o.s.pausedFor.Store("")
-	*o = Overlay{s: o.s, scale: o.scale, draws: o.draws}
+	if o.flashes.paints || o.flashes.shifts {
+		o.flashes.paints, o.flashes.shifts = false, false
+		o.watchFlashes(o.s.Page())
+	}
+	o.flashes.mu.Lock()
+	o.flashes.rects = nil
+	o.flashes.mu.Unlock()
+	o.on, o.tool, o.mode, o.config, o.paused, o.deaf, o.sized, o.stays = false, nil, "", nil, "", nil, nil, staying{}
+	o.hovered, o.target, o.bare, o.swallow, o.wants = nil, nil, false, false, nil
 	o.draws.close()
 	o.draws = nil
 	if was {
@@ -167,7 +177,10 @@ func (o *Overlay) disable() {
 }
 
 // page forgets the nodes of the page that is gone.
-func (o *Overlay) page(*content.Page) {
+func (o *Overlay) page(p *content.Page) {
+	if o.flashes.paints || o.flashes.shifts {
+		o.watchFlashes(p)
+	}
 	o.stays, o.hovered, o.target, o.wants, o.paused = staying{}, nil, nil, nil, ""
 	o.s.pausedFor.Store("")
 	o.pick()
@@ -182,7 +195,10 @@ func (o *Overlay) changed() {
 	}
 }
 
-func (o *Overlay) marks() highlighter { return highlighter{o.s.Nodes(), o.scale} }
+func (o *Overlay) marks() highlighter {
+	x, y, _, _, _ := o.s.page.Visual()
+	return highlighter{o.s.Nodes(), o.scale, x, y}
+}
 
 // show makes t the tool, nil for none.
 func (o *Overlay) show(t *tool) error {
@@ -641,7 +657,7 @@ func (o *Overlay) captured(m json.RawMessage) {
 	if json.Unmarshal(m, &in) != nil || in.X == 0 || in.Y == 0 || in.Width == 0 || in.Height == 0 || o.s.page == nil {
 		return
 	}
-	_, _, left, top := o.s.page.Viewport()
+	left, top := o.corner()
 	in.X, in.Width = min(in.X, in.X+in.Width), max(in.Width, -in.Width)
 	in.Y, in.Height = min(in.Y, in.Y+in.Height), max(in.Height, -in.Height)
 	o.s.Event("Overlay.screenshotRequested", obj{"viewport": obj{
@@ -665,7 +681,7 @@ func (o *Overlay) testNode(c *Call) (any, error) {
 	}
 	config := testHighlight()
 	config.ShowStyles, config.ColorFormat, config.ShowAccessibilityInfo = in.IncludeStyle, cmp.Or(in.ColorFormat, "hex"), in.ShowAccessibilityInfo
-	return obj{"highlight": o.marks().node(n, config, true)}, nil
+	return asOrdered(obj{"highlight": o.marks().node(n, config, true)}, highlightOrder), nil
 }
 
 func (o *Overlay) testGrids(c *Call) (any, error) {
@@ -686,7 +702,7 @@ func (o *Overlay) testGrids(c *Call) (any, error) {
 	if len(l) == 0 {
 		return obj{"highlights": obj{}}, nil
 	}
-	return obj{"highlights": obj{"gridHighlights": l}}, nil
+	return asOrdered(obj{"highlights": obj{"gridHighlights": l}}, highlightOrder), nil
 }
 
 func (o *Overlay) testOrder(c *Call) (any, error) {
@@ -698,7 +714,7 @@ func (o *Overlay) testOrder(c *Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return obj{"highlight": o.marks().order(n, &rgba{224, 90, 183, ptr(1 / 255.)}, 0)}, nil
+	return asOrdered(obj{"highlight": o.marks().order(n, &rgba{224, 90, 183, ptr(1 / 255.)}, 0)}, highlightOrder), nil
 }
 
 // Choosing an element.
@@ -751,13 +767,20 @@ func (o *Overlay) host(n *dom.Node) *dom.Node {
 	}
 }
 
+// corner is the point of the document that the window shows at its top left.
+func (o *Overlay) corner() (left, top float64) {
+	_, _, left, top = o.s.page.Viewport()
+	x, y, _, _, _ := o.s.page.Visual()
+	return left + x, top + y
+}
+
 // at is the element at a point of the window, in the page's pixels.
 func (o *Overlay) at(x, y float64, held content.Held) (n, target *dom.Node) {
 	p := o.s.page
 	if p == nil {
 		return nil, nil
 	}
-	_, _, left, top := p.Viewport()
+	left, top := o.corner()
 	up := func(n *dom.Node) *dom.Node {
 		for n != nil && n.Type == dom.TypeText {
 			n = n.Up()

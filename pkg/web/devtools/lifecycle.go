@@ -11,8 +11,8 @@ import (
 	"godeep/pkg/web/fetch"
 )
 
-// How far the page's load is (Page.lifecycleEvent; frames.go has the other events), and
-// Page.navigate, whose answer names the document that comes.
+// How far the loads of the page and of its frames are (Page.lifecycleEvent; frames.go has
+// the other events), and Page.navigate, whose answer names the document that comes.
 
 func init() { Join("Page", newLifecycle) }
 
@@ -21,17 +21,26 @@ type lifecycle struct {
 	stop func() // of the page's steps
 	deaf func() // ends listening to requests
 
-	mu      sync.Mutex
-	told    bool // setLifecycleEventsEnabled
-	loader  string
-	steps   []content.LifeStep
-	turn    int // counts the pages
-	pending map[string]bool
-	quiet   [2]quiet
-	going   *going
+	mu     sync.Mutex
+	told   bool // setLifecycleEventsEnabled
+	page   *content.Page
+	main   *stages
+	frames []*stages                              // as they came
+	early  map[*content.Page][]*content.FrameStep // of pages that the tab doesn't show yet
+	going  *going
 }
 
-// quiet is a time in which the page asks for little: at most most requests at once.
+// stages is how far a document is, that of the page or of a frame.
+type stages struct {
+	l             *lifecycle
+	frame, loader string
+	steps         []content.LifeStep
+	pending       map[string]bool // the requests that are open
+	quiet         [2]quiet
+	over          bool // another document has come
+}
+
+// quiet is a time in which a document asks for little: at most most requests at once.
 type quiet struct {
 	name  string
 	most  int
@@ -49,7 +58,8 @@ type going struct {
 }
 
 func newLifecycle(s *Session) Part {
-	l := &lifecycle{s: s, pending: map[string]bool{}}
+	l := &lifecycle{s: s}
+	l.main = l.document(s.FrameID(), s.LoaderID(), nil)
 	if s.page != nil {
 		l.of(s.page)
 	}
@@ -59,7 +69,7 @@ func newLifecycle(s *Session) Part {
 			"setLifecycleEventsEnabled": l.enable,
 			"navigate":                  l.navigate,
 		},
-		Page: l.page,
+		Page: l.shows,
 		Close: func() {
 			if l.deaf != nil {
 				l.deaf()
@@ -68,16 +78,16 @@ func newLifecycle(s *Session) Part {
 				l.stop()
 			}
 			l.mu.Lock()
-			l.turn++
+			l.forget()
 			l.mu.Unlock()
 		},
 	}
 }
 
-// listen has requests told to l from the first command on that needs them.
+// listen has requests and the frames' steps told to l from the first command on that needs them.
 func (l *lifecycle) listen() {
 	if l.deaf == nil {
-		l.deaf = l.s.target.Watch().Listen(l.request)
+		l.deaf = l.s.target.Watch().Listen(l.step)
 	}
 }
 
@@ -87,11 +97,28 @@ func (l *lifecycle) quietly() {
 	l.told = false
 }
 
-func (l *lifecycle) event(step content.LifeStep) {
-	l.s.Event("Page.lifecycleEvent", map[string]any{"frameId": l.s.FrameID(), "loaderId": l.loader, "name": step.Name, "timestamp": Timestamp(step.At)})
+// document is another one in a frame. Requests that are open stay so.
+func (l *lifecycle) document(frame, loader string, pending map[string]bool) *stages {
+	if pending == nil {
+		pending = map[string]bool{}
+	}
+	return &stages{l: l, frame: frame, loader: loader, pending: pending, quiet: [2]quiet{{name: "networkAlmostIdle", most: 2}, {name: "networkIdle"}}}
 }
 
-// enable tells of the steps that the page has come to, too.
+// forget ends what is awaited of the page and its frames, with mu.
+func (l *lifecycle) forget() {
+	l.main.over = true
+	for _, d := range l.frames {
+		d.over = true
+	}
+	l.frames = nil
+}
+
+func (d *stages) event(step content.LifeStep) {
+	d.l.s.Event("Page.lifecycleEvent", map[string]any{"frameId": d.frame, "loaderId": d.loader, "name": step.Name, "timestamp": Timestamp(step.At)})
+}
+
+// enable tells of the steps that the documents have come to, too.
 func (l *lifecycle) enable(c *Call) (any, error) {
 	var in struct {
 		Enabled bool `json:"enabled"`
@@ -102,12 +129,55 @@ func (l *lifecycle) enable(c *Call) (any, error) {
 	l.listen()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.told = in.Enabled; l.told {
-		for _, s := range l.steps {
-			l.event(s)
+	l.told = false
+	if !in.Enabled {
+		return nil, nil
+	}
+	if l.page != nil {
+		l.known(l.page)
+	}
+	l.told = true
+	for _, d := range append([]*stages{l.main}, l.frames...) {
+		for _, s := range d.steps {
+			if s.Name != "init" {
+				d.event(s)
+			}
 		}
 	}
 	return nil, nil
+}
+
+// known adds the frames in p that came before l listened, with mu.
+func (l *lifecycle) known(p *content.Page) {
+	p.FrameTree(func(i content.FrameInfo, sub *content.Page) {
+		if l.framed(i.ID) == nil {
+			d := l.document(i.ID, i.Loader, nil)
+			l.frames = append(l.frames, d)
+			var steps []content.LifeStep
+			if sub != nil {
+				steps = sub.Life()
+			}
+			if len(steps) == 0 { // an empty one is there with its element
+				if at, ok := l.main.at("commit"); ok {
+					steps = []content.LifeStep{{Name: "commit", At: at}, {Name: "DOMContentLoaded", At: at}, {Name: "load", At: at}}
+				}
+			}
+			for _, s := range steps {
+				d.step(s)
+			}
+			d.look(time.Now())
+		}
+		if sub != nil {
+			l.known(sub)
+		}
+	})
+}
+
+func (l *lifecycle) framed(id string) *stages {
+	if i := slices.IndexFunc(l.frames, func(d *stages) bool { return d.frame == id }); i >= 0 {
+		return l.frames[i]
+	}
+	return nil
 }
 
 // of has l follow p.
@@ -118,30 +188,40 @@ func (l *lifecycle) of(p *content.Page) {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.turn++
-	l.loader, l.steps = l.s.LoaderID(), nil
-	l.quiet = [2]quiet{{name: "networkAlmostIdle", most: 2}, {name: "networkIdle"}}
+	l.forget()
+	was, loader := l.main, l.s.LoaderID()
+	l.main, l.page = l.document(l.s.FrameID(), loader, was.pending), p
+	early := l.early[p]
+	l.early = nil
 	if p == nil {
 		return
 	}
-	turn := l.turn
+	d := l.main
 	steps, stop := p.WatchLife(func(s content.LifeStep) {
 		l.mu.Lock()
 		defer l.mu.Unlock()
-		if turn == l.turn {
-			l.step(s)
+		if !d.over {
+			d.step(s)
 		}
 	})
 	l.stop = stop
 	if l.told {
-		l.event(content.LifeStep{Name: "init", At: time.Now()})
+		d.event(content.LifeStep{Name: "init", At: time.Now()})
+	}
+	for _, t := range early { // among the page's own, in the order that they came
+		upTo := map[string]string{"domContentEventFired": "DOMContentLoaded", "loadEventFired": "load"}[t.Event]
+		for len(steps) > 0 && (steps[0].At.Before(t.At) || steps[0].Name == upTo) {
+			d.step(steps[0])
+			steps = steps[1:]
+		}
+		l.inFrame(t)
 	}
 	for _, s := range steps {
-		l.step(s)
+		d.step(s)
 	}
 }
 
-func (l *lifecycle) page(p *content.Page) {
+func (l *lifecycle) shows(p *content.Page) {
 	l.of(p)
 	l.mu.Lock()
 	g := l.going
@@ -152,90 +232,143 @@ func (l *lifecycle) page(p *content.Page) {
 	}
 }
 
+// inFrame is told of what becomes of a frame in the page shown, with mu.
+func (l *lifecycle) inFrame(t *content.FrameStep) {
+	d := l.framed(t.Frame)
+	begins := func(loader string, pending map[string]bool) {
+		now := l.document(t.Frame, loader, pending)
+		if d == nil {
+			l.frames = append(l.frames, now)
+		} else {
+			d.over = true
+			l.frames[slices.Index(l.frames, d)] = now
+		}
+		now.add(content.LifeStep{Name: "init", At: t.At}, true)
+		d = now
+	}
+	switch t.Event {
+	case "frameAttached": // with an empty document
+		begins(fetch.NewID(), nil)
+	case "frameNavigated":
+		var pending map[string]bool
+		if d != nil {
+			pending = d.pending
+		}
+		begins(t.Info.Loader, pending)
+		d.step(content.LifeStep{Name: "commit", At: t.At})
+	case "frameDetached":
+		if d != nil {
+			d.over = true
+			l.frames = slices.DeleteFunc(l.frames, func(o *stages) bool { return o == d })
+		}
+	case content.FrameLife:
+		if d == nil || d.loader != t.Loader {
+			return
+		}
+		if _, ok := d.at(t.Why); !ok {
+			d.step(content.LifeStep{Name: t.Why, At: t.At})
+		}
+	}
+}
+
 // step is told of a step, in order, with mu.
-func (l *lifecycle) step(s content.LifeStep) {
+func (d *stages) step(s content.LifeStep) {
 	if s.Name == "firstContentfulPaint" {
-		l.add(content.LifeStep{Name: "firstMeaningfulPaintCandidate", At: s.At}, true)
+		d.add(content.LifeStep{Name: "firstMeaningfulPaintCandidate", At: s.At}, true)
 	}
-	l.add(s, s.Name != "commit") // Chromium only tells of that later
+	d.add(s, s.Name != "commit") // Chromium only tells of that later
 	if s.Name == "DOMContentLoaded" {
-		l.look(s.At)
+		d.look(s.At)
 	}
 }
 
-func (l *lifecycle) add(s content.LifeStep, tell bool) {
-	l.steps = append(l.steps, s)
-	if tell && l.told {
-		l.event(s)
+func (d *stages) add(s content.LifeStep, tell bool) {
+	d.steps = append(d.steps, s)
+	if tell && d.l.told {
+		d.event(s)
 	}
 }
 
-func (l *lifecycle) at(name string) (time.Time, bool) {
-	i := slices.IndexFunc(l.steps, func(s content.LifeStep) bool { return s.Name == name })
+func (d *stages) at(name string) (time.Time, bool) {
+	i := slices.IndexFunc(d.steps, func(s content.LifeStep) bool { return s.Name == name })
 	if i < 0 {
 		return time.Time{}, false
 	}
-	return l.steps[i].At, true
+	return d.steps[i].At, true
 }
 
 // look sees whether it is quiet since now, or has been for long enough, with mu.
-func (l *lifecycle) look(now time.Time) {
-	if _, ok := l.at("DOMContentLoaded"); !ok {
+func (d *stages) look(now time.Time) {
+	if _, ok := d.at("DOMContentLoaded"); !ok || d.over {
 		return
 	}
-	for i := range l.quiet {
-		q := &l.quiet[i]
+	for i := range d.quiet {
+		q := &d.quiet[i]
 		switch {
 		case q.done:
-		case len(l.pending) > q.most:
+		case len(d.pending) > q.most:
 			q.since = time.Time{}
 		case q.since.IsZero():
 			q.since = now
-			turn := l.turn
 			time.AfterFunc(max(0, time.Until(now.Add(quietFor)))+time.Millisecond, func() {
-				l.mu.Lock()
-				defer l.mu.Unlock()
-				if turn == l.turn {
-					l.look(time.Now())
-				}
+				d.l.mu.Lock()
+				defer d.l.mu.Unlock()
+				d.look(time.Now())
 			})
 		case now.Sub(q.since) >= quietFor:
 			q.done = true
-			l.add(content.LifeStep{Name: q.name, At: q.since}, true)
-			if paint, ok := l.at("firstMeaningfulPaintCandidate"); ok && q.most > 0 {
-				l.add(content.LifeStep{Name: "firstMeaningfulPaint", At: paint}, true)
+			d.add(content.LifeStep{Name: q.name, At: q.since}, true)
+			if paint, ok := d.at("firstMeaningfulPaintCandidate"); ok && q.most > 0 {
+				d.add(content.LifeStep{Name: "firstMeaningfulPaint", At: paint}, true)
 			}
 		}
 	}
 }
 
-// request is told of the tab's requests.
-func (l *lifecycle) request(step any) {
+// step is told of the tab's requests and frames.
+func (l *lifecycle) step(step any) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	g := l.going
 	switch e := step.(type) {
-	case *fetch.Sent:
-		if e.Frame != "" {
-			return
+	case *content.FrameStep:
+		switch {
+		case e.Of == l.page:
+			l.inFrame(e)
+		case l.told:
+			if l.early == nil {
+				l.early = map[*content.Page][]*content.FrameStep{}
+			}
+			l.early[e.Of] = append(l.early[e.Of], e)
 		}
-		l.pending[e.ID] = true
-		if g != nil && g.id == "" && e.Kind == "document" && e.URL == g.address {
+	case *fetch.Sent:
+		d := l.main
+		if e.Frame != "" {
+			if d = l.framed(e.Frame); d == nil {
+				return
+			}
+		}
+		d.pending[e.ID] = true
+		if g != nil && g.id == "" && e.Frame == "" && e.Kind == "document" && e.URL == g.address {
 			g.id = e.ID
 		}
-		l.look(e.At)
+		d.look(e.At)
 	case *fetch.Answered:
 		if g != nil && g.id == e.ID && (e.Status < 300 || e.Status > 399 || e.Header.Get("Location") == "") {
 			l.going = nil
 			g.answer(l.gone(e.ID))
 		}
 	case *fetch.Ended:
-		delete(l.pending, e.ID)
 		if g != nil && g.id == e.ID && e.Err != nil {
 			l.going = nil
 			g.answer(map[string]any{"frameId": l.s.FrameID(), "loaderId": e.ID, "errorText": errorText(e.Err), "isDownload": false}, nil)
 		}
-		l.look(e.At)
+		for _, d := range append([]*stages{l.main}, l.frames...) {
+			if d.pending[e.ID] {
+				delete(d.pending, e.ID)
+				d.look(e.At)
+			}
+		}
 	}
 }
 
@@ -254,8 +387,10 @@ func (l *lifecycle) navigate(c *Call) (any, error) {
 	if err != nil || u.Scheme == "" {
 		return nil, &Error{Code: serverError, Message: "Cannot navigate to invalid URL"}
 	}
-	if (u.Scheme == "http" || u.Scheme == "https") && u.Path == "" {
-		u.Path = "/"
+	address := in.URL
+	if u.Opaque == "" && u.Host+u.Path != "" { // without dots, as Chromium writes it
+		u = fetch.Resolve(u, u)
+		address = u.String()
 	}
 	u.Fragment, u.RawFragment = "", ""
 	l.listen()
@@ -266,6 +401,6 @@ func (l *lifecycle) navigate(c *Call) (any, error) {
 	if before != nil {
 		before.answer(map[string]any{"frameId": l.s.FrameID(), "loaderId": before.id, "errorText": "net::ERR_ABORTED", "isDownload": false}, nil)
 	}
-	l.s.target.Navigate(in.URL)
+	l.s.target.Navigate(address)
 	return nil, nil
 }

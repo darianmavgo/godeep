@@ -1,8 +1,10 @@
 package devtools
 
 import (
+	"maps"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 
 	"godeep/pkg/web/content"
@@ -60,16 +62,19 @@ func newEmulation(s *Session) Part {
 			"clearIdleOverride":              none,
 			"clearDevicePostureOverride":     none,
 			"clearDisplayFeaturesOverride":   none,
-			"resetPageScaleFactor":           none,
+			"resetPageScaleFactor":           e.ownScale,
+			"setPageScaleFactor":             e.ownScale,
 			"setEmulatedVisionDeficiency":    e.vision,
-			"setEmulatedOSTextScale":         e.only("scale", "", "1"),
+			"setEmulatedOSTextScale":         e.textScale,
+			"setSafeAreaInsetsOverride":      e.insets,
+			"setCPUPerformanceOverride":      e.tier,
 			"setAutoDarkModeOverride":        e.only("enabled", "", "false"),
 			"setDataSaverOverride":           e.only("dataSaverEnabled", "", "false"),
 			"setFocusEmulationEnabled":       e.flag("enabled", func(n *content.Emulation) *bool { return &n.Focus }),
 			"setScrollbarsHidden":            e.flag("hidden", func(n *content.Emulation) *bool { return &n.NoBars }),
 			"setDocumentCookieDisabled":      e.flag("disabled", func(n *content.Emulation) *bool { return &n.NoCookies }),
+			"setDisabledImageTypes":          e.images,
 			"setAutomationOverride":          e.flag("enabled", func(n *content.Emulation) *bool { return &n.Driven }),
-			"setDisabledImageTypes":          e.only("imageTypes", "[]"),
 		},
 		Page: func(p *content.Page) {
 			if e.on && p != nil {
@@ -82,6 +87,20 @@ func newEmulation(s *Session) Part {
 			}
 		},
 	}
+}
+
+// ownScale gives the page the scale of a person's pinch, or without one its own again.
+func (e *emulation) ownScale(c *Call) (any, error) {
+	var in struct{ PageScaleFactor float64 }
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	if p := e.s.Page(); in.PageScaleFactor > 0 {
+		p.SetScale(in.PageScaleFactor)
+	} else {
+		p.ResetScale()
+	}
+	return nil, nil
 }
 
 // only is a command that can be asked for one of these values so far, which change nothing.
@@ -162,9 +181,9 @@ func (e *emulation) made() *content.Emulation {
 // apply tells the page and the window what e is now.
 func (e *emulation) apply() {
 	n := &e.now
-	e.on = n.Metrics || n.Touch > 0 || n.Mouse || n.Media != "" || len(n.Is) > 0 || n.CPUs > 0 || n.NoJS ||
+	e.on = n.NoLocalFonts || n.Metrics || n.Touch > 0 || n.Mouse || n.Media != "" || len(n.Is) > 0 || n.CPUs > 0 || n.NoJS ||
 		n.Zone != "" || n.Locale != "" || n.Slow > 1 || n.Place != nil ||
-		n.Vision != "" || n.Focus || n.NoBars || n.NoCookies || n.Driven ||
+		n.Vision != "" || n.Focus || n.NoBars || n.NoCookies || n.Driven || len(n.Insets) > 0 || n.TextScale > 0 || len(n.NoImages) > 0 || n.Tier != "" ||
 		e.platform != "" || e.id != (fetch.Identity{})
 	e.tell(e.made())
 }
@@ -496,6 +515,96 @@ func (e *emulation) cpus(c *Call) (any, error) {
 	return nil, nil
 }
 
+func (e *emulation) tier(c *Call) (any, error) {
+	var a struct {
+		Tier *string `json:"performanceTier"`
+	}
+	if err := c.Bind(&a); err != nil {
+		return nil, err
+	}
+	now := ""
+	if a.Tier != nil {
+		if now = *a.Tier; !slices.Contains([]string{"unknown", "low", "mid", "high", "ultra"}, now) {
+			return nil, invalid("Invalid performanceTier enum value")
+		}
+	}
+	if e.now.Tier != now {
+		e.now.Tier = now
+		e.apply()
+	}
+	return nil, nil
+}
+
+func (e *emulation) textScale(c *Call) (any, error) {
+	var a struct {
+		Scale *float64 `json:"scale"`
+	}
+	if err := c.Bind(&a); err != nil {
+		return nil, err
+	}
+	now := 0.0
+	if a.Scale != nil {
+		now = max(*a.Scale, 0.01) // the smallest there is will do
+	}
+	if e.now.TextScale != now {
+		e.now.TextScale = now
+		e.apply()
+	}
+	return nil, nil
+}
+
+func (e *emulation) insets(c *Call) (any, error) {
+	var a struct {
+		Insets map[string]*int `json:"insets"`
+	}
+	if err := need(c, "insets"); err != nil {
+		return nil, err
+	}
+	if err := c.Bind(&a); err != nil {
+		return nil, err
+	}
+	var now map[string]string
+	for _, side := range []string{"top", "left", "bottom", "right"} {
+		for from, to := range map[string]string{side: "safe-area-inset-" + side, side + "Max": "safe-area-max-inset-" + side} {
+			if v := a.Insets[from]; v != nil {
+				if now == nil {
+					now = map[string]string{}
+				}
+				now[to] = strconv.Itoa(*v) + "px"
+			}
+		}
+	}
+	if !maps.Equal(e.now.Insets, now) {
+		e.now.Insets = now
+		e.apply()
+	}
+	return nil, nil
+}
+
+func (e *emulation) images(c *Call) (any, error) {
+	var a struct {
+		Types []string `json:"imageTypes"`
+	}
+	if err := need(c, "imageTypes"); err != nil {
+		return nil, err
+	}
+	if err := c.Bind(&a); err != nil {
+		return nil, err
+	}
+	var now []string
+	for _, t := range a.Types {
+		if !slices.Contains([]string{"avif", "jxl", "webp"}, t) {
+			return nil, invalid("Invalid image type")
+		}
+		now = append(now, "image/"+t)
+	}
+	if !slices.Equal(e.now.NoImages, now) {
+		e.now.NoImages = now
+		e.apply()
+	}
+	return nil, nil
+}
+
 func (e *emulation) scripts(c *Call) (any, error) {
 	var a struct {
 		Value bool `json:"value"`
@@ -585,6 +694,25 @@ func (e *emulation) place(c *Call) (any, error) {
 func (e *emulation) noPlace(*Call) (any, error) {
 	if e.now.Place != nil {
 		e.now.Place = nil
+		e.apply()
+	}
+	return nil, nil
+}
+
+// localFonts says whether font rules find installed fonts. A page that has them already
+// keeps them until it is loaded again, as in Chromium.
+func (e *emulation) localFonts(c *Call) (any, error) {
+	var a struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := need(c, "enabled"); err != nil {
+		return nil, err
+	}
+	if err := c.Bind(&a); err != nil {
+		return nil, err
+	}
+	if e.now.NoLocalFonts == a.Enabled {
+		e.now.NoLocalFonts = !a.Enabled
 		e.apply()
 	}
 	return nil, nil

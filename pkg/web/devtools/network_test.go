@@ -52,7 +52,7 @@ func networkSite(t *testing.T) (string, *asked) {
 			io.WriteString(w, "h1{color:red}")
 		case "/s.js":
 			w.Header().Set("Content-Type", "text/javascript")
-			io.WriteString(w, strings.ReplaceAll(`fetch("/moved",{headers:{"X-Mine":"yes"}}).then(r=>r.text()).then(()=>{const x=new XMLHttpRequest;x.open("POST","/post");x.setRequestHeader("Content-Type","application/json");x.onload=()=>fetch("/none").then(()=>fetch("NOBODY")).catch(()=>{document.title="done"});x.send('{"q":"needle"}')})`, "NOBODY", nobody))
+			io.WriteString(w, strings.ReplaceAll(`fetch("/moved",{headers:{"X-Mine":"yes"}}).then(r=>r.text()).then(()=>{const x=new XMLHttpRequest;x.open("POST","/post");x.setRequestHeader("Content-Type","application/json");x.onload=()=>fetch("/none").then(r=>r.text()).then(()=>fetch("NOBODY")).catch(()=>{document.title="done"});x.send('{"q":"needle"}')})`, "NOBODY", nobody))
 		case "/moved":
 			http.Redirect(w, r, "/data", http.StatusFound)
 		case "/data", "/post":
