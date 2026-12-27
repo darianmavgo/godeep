@@ -3,7 +3,7 @@ package css
 // UserAgent is the default HTML stylesheet aligned with Blink's html.css.
 const UserAgent = `
 html { display: block; }
-html { view-transition-name: root; }
+:root { view-transition-name: root; }
 body { display: block; margin: 8px; }
 p { display: block; margin-block-start: 1em; margin-block-end: 1em; margin-inline-start: 0; margin-inline-end: 0; }
 div { display: block; }
@@ -97,7 +97,8 @@ details[open] > summary:first-of-type { list-style-type: disclosure-open; }
 address, blockquote, center, div, figure, figcaption, footer, form, header, hr,
 legend, listing, main, p, plaintext, pre, summary, xmp, article, aside, h1, h2,
 h3, h4, h5, h6, hgroup, nav, section, search, table, caption, colgroup, col,
-thead, tbody, tfoot, tr, td, th, dir, dd, dl, dt, menu, ol, ul, li, bdi, output { unicode-bidi: isolate; }
+thead, tbody, tfoot, tr, td, th, dir, dd, dl, dt, menu, ol, ul, li, bdi, output,
+[dir=ltr i], [dir=rtl i], [dir=auto i] { unicode-bidi: isolate; }
 bdo, bdo[dir] { unicode-bidi: isolate-override; }
 textarea[dir=auto i], pre[dir=auto i] { unicode-bidi: plaintext; }
 slot { display: contents; }

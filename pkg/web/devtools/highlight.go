@@ -348,6 +348,9 @@ func (h highlighter) info(p *content.Page, n, of *dom.Node, tag string) obj {
 	out["accessibleName"], out["accessibleRole"] = "", ""
 	if of == nil {
 		out["accessibleName"], out["accessibleRole"] = p.Name(n), p.Role(n)
+		if n.Tag == "svg" && out["accessibleName"] == "" && n.Get("role") == "" && !slices.ContainsFunc(n.Children, func(k *dom.Node) bool { return k.Type == dom.TypeElement }) {
+			out["accessibleRole"] = "" // an empty drawing isn't in Chromium's accessibility tree
+		}
 	}
 	out["layoutObjectName"] = name
 	return out
@@ -387,6 +390,9 @@ func (h highlighter) styles(p *content.Page, n, of *dom.Node, tag string, c *hig
 		}
 		style[prop], style[prop+"-unclamped-rgba"] = hexText(at), colorParts(at)
 		if !strings.HasPrefix(v, "rgb") {
+			if l, ok := css.ColorParts(v); ok {
+				style[prop+"-unclamped-rgba"] = [4]float32{float32(l[0]), float32(l[1]), float32(l[2]), float32(l[3])}
+			}
 			style[prop+"-css-text"] = v
 		}
 	}
@@ -394,7 +400,7 @@ func (h highlighter) styles(p *content.Page, n, of *dom.Node, tag string, c *hig
 	if of != nil {
 		return
 	}
-	if l := p.BackgroundsOf(n); len(l) == 1 {
+	if l := h.t.behind(p, n); len(l) == 1 {
 		clear := 1.0
 		for up := n; up != nil; up = up.Up() {
 			if st := p.Styles[up]; st != nil {
@@ -463,6 +469,10 @@ func (h highlighter) grid(n *dom.Node, c *gridConfig) obj {
 	out := obj{
 		"rotationAngle": int(math.Round(turn*180/math.Pi)) - 135, "writingMode": p.ComputedStyle(n, "writing-mode"), "isPrimaryGrid": true,
 		"gridHighlightConfig": c.told(), "gridBorder": outlineOf(h.local(n, left, top, width, height)),
+	}
+
+	if out["writingMode"] == "vertical-lr" {
+		out["writingModeRoot"] = point(px(p.ComputedStyle(n, "padding-left"))+px(p.ComputedStyle(n, "border-left-width")), px(p.ComputedStyle(n, "padding-top"))+px(p.ComputedStyle(n, "border-top-width")))
 	}
 
 	// The lines and what is between them.
@@ -648,7 +658,7 @@ func (h highlighter) flex(n *dom.Node, c *flexConfig) obj {
 	for _, line := range flex {
 		l := []obj{}
 		for _, it := range line {
-			l = append(l, obj{"itemBorder": outlineOf(h.local(n, it.X, it.Y, it.W, it.H)), "baseline": float64(float32(unit(it.Baseline)))})
+			l = append(l, obj{"itemBorder": outlineOf(h.local(n, unit(it.X), unit(it.Y), unit(it.X+it.W)-unit(it.X), unit(it.Y+it.H)-unit(it.Y))), "baseline": float64(float32(unit(it.Baseline)))})
 		}
 		lines = append(lines, l)
 	}

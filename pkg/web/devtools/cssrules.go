@@ -3,6 +3,8 @@ package devtools
 import (
 	"cmp"
 	"errors"
+	"maps"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -134,7 +136,11 @@ func block(o *openSheet, props []css.SourceProp) obj {
 	})
 	shorts := []obj{}
 	said := map[string]bool{}
-	for _, d := range set {
+	for i, d := range set {
+		if d.Name == "font-family" {
+			d.Value = plainFamilies(d.Value)
+			set[i].Value = d.Value
+		}
 		one := declaration{Name: d.Name, Value: plain(d.Value, d.Important), Important: d.Important}
 		if hidden[d.Name] {
 			one.Implicit = &yes
@@ -179,6 +185,7 @@ func (a *styles) inlineStyle(n *dom.Node) obj {
 	o.Text = text
 	b := block(o, css.ReadDecls(text))
 	b["styleSheetId"], b["cssText"], b["range"] = o.id, text, o.at(css.Span{From: 0, To: len(text)})
+	fitted(a.pageOf(n), b, n, "")
 	return b
 }
 
@@ -222,13 +229,34 @@ func selectorList(o *openSheet, r *css.SourceRule) obj {
 		for _, p := range parts {
 			each = append(each, obj{"text": p.Text, "a": p.Spec[0], "b": p.Spec[1], "c": p.Spec[2]})
 		}
-		s := obj{"text": strings.TrimSpace(css.WithoutComments(at.Of(o.Text))), "specificity": obj{"a": all[0], "b": all[1], "c": all[2], "components": each}}
+		s := obj{"text": strings.TrimSpace(comments.ReplaceAllString(at.Of(o.Text), "")), "specificity": obj{"a": all[0], "b": all[1], "c": all[2], "components": each}}
 		if o.origin != "user-agent" {
 			s["range"] = o.at(at)
 		}
 		l = append(l, s)
 	}
-	return obj{"selectors": l, "text": css.TwoColons(css.SelectorText(of.Head.Of(o.Text)))}
+	return obj{"selectors": l, "text": css.TwoColons(ruleSelector(o, of))}
+}
+
+// ruleSelector is the selectorText of a rule: those of a rule in a rule are of the one
+// around it, also where they don't say so.
+func ruleSelector(o *openSheet, r *css.SourceRule) string {
+	text := css.SelectorText(r.Head.Of(o.Text))
+	up := r.Up
+	for up != nil && up.Kind != "style" && up.Kind != "scope" {
+		up = up.Up
+	}
+	if up == nil || up.Kind == "scope" {
+		return text
+	}
+	l := css.SplitTop(text, ',')
+	for i, s := range l {
+		if s = strings.TrimSpace(s); !strings.Contains(s, "&") {
+			s = "& " + s
+		}
+		l[i] = s
+	}
+	return strings.Join(l, ", ")
 }
 
 // media is a CSSMedia.
@@ -273,7 +301,7 @@ func (a *styles) around(o *openSheet, r *css.SourceRule, out obj) {
 		switch up.Kind {
 		case "style":
 			if len(up.Selectors) > 0 {
-				nesting, types = append(nesting, css.SelectorText(text)), append(types, "StyleRule")
+				nesting, types = append(nesting, ruleSelector(o, up)), append(types, "StyleRule")
 			}
 		case "media":
 			media, types = append(media, a.media(o, text, "mediaRule", up)), append(types, "MediaRule")
@@ -406,14 +434,16 @@ func (a *styles) rule(o *openSheet, r *css.SourceRule, root *dom.Node) obj {
 	return out
 }
 
-func (a *styles) matches(l []css.Matched) []obj {
+func (a *styles) matches(l []css.Matched, n *dom.Node, part string) []obj {
 	out := []obj{}
 	for _, m := range l {
 		o := a.sheetOf(m.Rule)
 		if o == nil || len(m.Rule.Props) == 0 && len(m.Rule.Rules) == 0 && strings.TrimSpace(m.Rule.Body.Of(o.Text)) == "" && len(m.Rule.Selectors) == 0 {
 			continue
 		}
-		out = append(out, obj{"rule": a.rule(o, m.Rule, m.Scope), "matchingSelectors": m.Selectors})
+		r := a.rule(o, m.Rule, m.Scope)
+		fitted(o.p, r["style"].(obj), n, part)
+		out = append(out, obj{"rule": r, "matchingSelectors": m.Selectors})
 	}
 	return out
 }
@@ -491,12 +521,12 @@ func (a *styles) matched(c *Call) (any, error) {
 			out["attributesStyle"] = h
 		}
 	}
-	out["matchedCSSRules"] = a.matches(own)
+	out["matchedCSSRules"] = a.matches(own, n, selectorName(part))
 	of := []obj{}
 	if part == "" {
 		for _, x := range pseudos {
 			if l := keep(x[1]); len(l) > 0 {
-				of = append(of, obj{"pseudoType": x[0], "matches": a.matches(l)})
+				of = append(of, obj{"pseudoType": x[0], "matches": a.matches(l, n, x[1])})
 			}
 		}
 	}
@@ -506,7 +536,7 @@ func (a *styles) matched(c *Call) (any, error) {
 			continue
 		}
 		l, pl := in.For(up)
-		e := obj{"matchedCSSRules": a.matches(l)}
+		e := obj{"matchedCSSRules": a.matches(l, up, "")}
 		if up.HasAttr("style") && len(js.Declarations(up.Get("style"))) > 0 {
 			e["inlineStyle"] = a.inlineStyle(up)
 		}
@@ -514,7 +544,7 @@ func (a *styles) matched(c *Call) (any, error) {
 		hl := []obj{}
 		for _, name := range highlights {
 			if l := slices.DeleteFunc(slices.Clone(pl[name]), isAgent); len(l) > 0 {
-				hl = append(hl, obj{"pseudoType": name, "matches": a.matches(l)})
+				hl = append(hl, obj{"pseudoType": name, "matches": a.matches(l, up, name)})
 			}
 		}
 		inheritedParts = append(inheritedParts, obj{"pseudoElements": hl})
@@ -529,8 +559,8 @@ func (a *styles) matched(c *Call) (any, error) {
 		}
 		return p.ComputedStyle(n, prop)
 	}
-	out["cssKeyframesRules"] = a.keyframes(value("animation-name"))
-	out["cssPropertyRules"], out["cssPropertyRegistrations"] = a.properties(), []obj{}
+	out["cssKeyframesRules"] = a.keyframes(value("animation-name"), n, selectorName(part))
+	out["cssPropertyRules"], out["cssPropertyRegistrations"] = a.properties()
 	at := 0
 	if part == "" {
 		if at = p.PlaceOf(n); at > 0 {
@@ -540,7 +570,31 @@ func (a *styles) matched(c *Call) (any, error) {
 	if tries := a.tries(value("position-try-fallbacks"), at); len(tries) > 0 {
 		out["cssPositionTryRules"] = tries
 	}
-	out["cssAtRules"] = a.atRules(value)
+	fonts := []func(string) string{value}
+	var called []css.Matched
+	calls := func(l []css.Matched) { called = append(called, slices.DeleteFunc(slices.Clone(l), isAgent)...) }
+	calls(own)
+	if part == "" {
+		for _, x := range pseudos {
+			calls(pseudo[x[1]])
+			if len(keep(x[1])) > 0 && p.HasPart(n, x[1]) {
+				fonts = append(fonts, func(prop string) string { return p.ComputedPart(n, x[1], prop) })
+			}
+		}
+	}
+	for up := above; up != nil; up = up.Above() {
+		if up.Type == dom.TypeElement {
+			l, pl := in.For(up)
+			calls(l)
+			for _, name := range highlights {
+				calls(pl[name])
+			}
+		}
+	}
+	if l := a.functions(called); len(l) > 0 {
+		out["cssFunctionRules"] = l
+	}
+	out["cssAtRules"] = a.atRules(value, fonts)
 	up := n.Above()
 	for up != nil && (up.ShadowHost != nil || p.Styles[up] != nil && p.Styles[up].Display == "contents") { // which have no box
 		up = up.Above()
@@ -569,7 +623,7 @@ func headValue(o *openSheet, r *css.SourceRule, text string) obj {
 	return obj{"text": text, "range": o.at(r.Head)}
 }
 
-func (a *styles) keyframes(names string) []obj {
+func (a *styles) keyframes(names string, n *dom.Node, part string) []obj {
 	out := []obj{}
 	for _, name := range strings.Split(names, ",") {
 		if name = strings.TrimSpace(name); name == "" || name == "none" {
@@ -581,7 +635,9 @@ func (a *styles) keyframes(names string) []obj {
 		}
 		keys := []obj{}
 		for _, k := range r.Rules {
-			keys = append(keys, a.keyframe(o, k))
+			key := a.keyframe(o, k)
+			fitted(o.p, key["style"].(obj), n, part)
+			keys = append(keys, key)
 		}
 		out = append(out, obj{"animationName": headValue(o, r, strings.Trim(name, `"'`)), "keyframes": keys})
 	}
@@ -609,27 +665,111 @@ func keyText(head string) string {
 // described is the style of an at-rule with descriptors, which aren't properties.
 func described(o *openSheet, r *css.SourceRule) obj {
 	list := []declaration{}
-	for _, p := range r.Props {
-		list = append(list, declaration{Name: p.Name, Value: p.Value, Text: p.At.Of(o.Text), Range: o.at(p.At), Disabled: &p.Off, Implicit: &no})
+	for i, p := range r.Props {
+		if r.Kind == "font-feature" { // Chromium counts up to the next one
+			p.At.To = r.Body.To
+			if i+1 < len(r.Props) {
+				p.At.To = r.Props[i+1].At.From
+			}
+		}
+		d := declaration{Name: p.Name, Value: p.Value, Text: p.At.Of(o.Text), Range: o.at(p.At), Disabled: &p.Off}
+		if !p.Off {
+			d.Implicit = &no
+		}
+		list = append(list, d)
 	}
 	for _, p := range r.Props {
-		if !p.Off {
-			list = append(list, declaration{Name: p.Name, Value: p.Value})
+		if !p.Off && r.Kind != "font-feature" {
+			list = append(list, declaration{Name: p.Name, Value: descriptor(r.Kind, p.Name, p.Value)})
 		}
 	}
 	return obj{"cssProperties": list, "shorthandEntries": []obj{}, "styleSheetId": o.id, "cssText": r.Decls.Of(o.Text), "range": o.at(r.Decls)}
 }
 
-func (a *styles) properties() []obj {
-	out := []obj{}
+var (
+	comments    = regexp.MustCompile(`(?s)/\*.*?\*/`)
+	inQuotes    = regexp.MustCompile(`'([^'"\\]*)'`)
+	bareAddress = regexp.MustCompile(`(local|url)\(\s*([^"')]*[^"')\s])\s*\)`)
+	fixedAlone  = regexp.MustCompile(`(?i)^fixed$`)
+)
+
+// descriptor is the value of a descriptor as scripts read it.
+func descriptor(kind, name, value string) string {
+	value = inQuotes.ReplaceAllString(value, `"$1"`)
+	switch {
+	case kind == "font-face" && name == "src":
+		value = bareAddress.ReplaceAllString(value, `$1("$2")`)
+	case kind == "counter-style" && name == "system":
+		value = fixedAlone.ReplaceAllString(value, "fixed 1")
+	}
+	return value
+}
+
+var oneWord = regexp.MustCompile(`"(-?[_a-zA-Z][-\w]*)"`)
+
+// plainFamilies is a font-family without the quotes that it doesn't need.
+func plainFamilies(value string) string {
+	return oneWord.ReplaceAllStringFunc(value, func(s string) string {
+		if name := s[1 : len(s)-1]; !slices.Contains(wide, strings.ToLower(name)) && !slices.Contains(genericFonts, strings.ToLower(name)) {
+			return name
+		}
+		return s
+	})
+}
+
+var genericFonts = []string{"serif", "sans-serif", "cursive", "fantasy", "monospace", "system-ui", "math", "default"}
+
+// fitted says of the declarations of a style for registered custom properties whether
+// their values fit, which with variables in them is right only for n, or its part.
+func fitted(p *content.Page, style obj, n *dom.Node, part string) {
+	list, _ := style["cssProperties"].([]declaration)
+	for i, d := range list {
+		if d.Range == nil || !strings.HasPrefix(d.Name, "--") || p == nil {
+			continue
+		}
+		value := strings.TrimSpace(strings.TrimSuffix(d.Value, "!important"))
+		if right, fits := p.FitsRegistered(n, part, d.Name, value); !right {
+			list[i].ParsedOK = &fits
+		}
+	}
+}
+
+func selectorName(part string) string {
+	for _, x := range pseudos {
+		if x[0] == part {
+			return x[1]
+		}
+	}
+	return part
+}
+
+// properties are the @property rules, and what scripts have registered.
+func (a *styles) properties() (rules, made []obj) {
+	rules, made = []obj{}, []obj{}
+	found := map[string]obj{}
 	for _, o := range a.sheets {
+		if o.p != a.p {
+			continue
+		}
 		o.src.Walk(func(r *css.SourceRule) {
-			if r.Kind == "property" {
-				out = append(out, a.property(o, r))
+			name := strings.TrimSpace(css.WithoutComments(r.Head.Of(o.Text)))
+			if _, by, ok := a.p.RegisteredProperty(name); r.Kind == "property" && ok && !by {
+				found[name] = a.property(o, r) // the last counts
 			}
 		})
 	}
-	return out
+	for _, name := range slices.Sorted(maps.Keys(found)) {
+		rules = append(rules, found[name])
+	}
+	for _, name := range a.p.MadeProperties() {
+		prop, _, _ := a.p.RegisteredProperty(name)
+		e := obj{"propertyName": name, "inherits": prop.Inherits, "syntax": prop.Syntax}
+		if prop.Initial != "" {
+			e["initialValue"] = obj{"text": prop.Initial}
+		}
+		made = append(made, e)
+	}
+	return rules, made
 }
 
 func (a *styles) property(o *openSheet, r *css.SourceRule) obj {
@@ -651,18 +791,35 @@ func (a *styles) tries(fallbacks string, at int) (out []obj) {
 	return out
 }
 
-// atRules are the others that the styles of an element name.
-func (a *styles) atRules(value func(string) string) []obj {
+// features are those that font-variant-alternates can name, in Chromium's order.
+var features = strings.Fields("stylistic styleset character-variant swash ornaments annotation")
+
+// atRules are the others that the styles of an element name. fonts are the values of the
+// element and of its pseudo-elements.
+func (a *styles) atRules(value func(string) string, fonts []func(string) string) []obj {
 	out := []obj{}
+	seen := map[*css.SourceRule]bool{}
 	add := func(kind, name string, o *openSheet, r *css.SourceRule) {
-		if r != nil {
+		if r != nil && !seen[r] {
+			seen[r] = true
 			out = append(out, obj{"type": kind, "origin": o.origin, "styleSheetId": o.id, "name": headValue(o, r, name), "style": described(o, r)})
 		}
 	}
+	for _, value := range fonts {
+		a.fontRules(value, seen, add, &out)
+	}
+	if v := value("list-style-type"); v != "" && v != "none" {
+		o, r := a.find("counter-style", func(head string) bool { return head == v })
+		add("counter-style", v, o, r)
+	}
+	return out
+}
+
+func (a *styles) fontRules(value func(string) string, seen map[*css.SourceRule]bool, add func(kind, name string, o *openSheet, r *css.SourceRule), out *[]obj) {
+	// They are for the first family of the element only.
+	name := func(s string) string { return strings.ToLower(strings.Trim(strings.TrimSpace(s), `"'`)) }
+	first, _, _ := strings.Cut(value("font-family"), ",")
 	if v := value("font-palette"); strings.HasPrefix(v, "--") {
-		// It is for the first family of the element only.
-		name := func(s string) string { return strings.ToLower(strings.Trim(strings.TrimSpace(s), `"'`)) }
-		first, _, _ := strings.Cut(value("font-family"), ",")
 		var o *openSheet
 		var found *css.SourceRule
 		for _, s := range a.sheets {
@@ -684,9 +841,164 @@ func (a *styles) atRules(value func(string) string) []obj {
 		}
 		add("font-palette-values", v, o, found)
 	}
-	if v := value("list-style-type"); v != "" && v != "none" {
-		o, r := a.find("counter-style", func(head string) bool { return head == v })
-		add("counter-style", v, o, r)
+	if v := value("font-variant-alternates"); v != "" && v != "normal" {
+		for _, s := range a.sheets {
+			s.src.Walk(func(r *css.SourceRule) {
+				family := strings.TrimSpace(css.WithoutComments(r.Head.Of(r.Sheet.Text)))
+				if r.Kind != "font-feature-values" || !slices.ContainsFunc(strings.Split(family, ","), func(f string) bool { return name(f) == name(first) }) {
+					return
+				}
+				for _, f := range features {
+					if !strings.Contains(" "+v, " "+f+"(") {
+						continue
+					}
+					for _, part := range r.Rules {
+						if strings.EqualFold(part.Head.Of(s.Text), f) && !seen[part] {
+							seen[part] = true
+							*out = append(*out, obj{"type": r.Kind, "subsection": f, "origin": s.origin, "styleSheetId": s.id, "name": headValue(s, r, family), "style": described(s, part)})
+						}
+					}
+				}
+			})
+		}
+	}
+	if o, r := a.fontFace(name(first)); r != nil && !seen[r] {
+		seen[r] = true
+		*out = append(*out, obj{"type": "font-face", "origin": o.origin, "styleSheetId": o.id, "style": described(o, r)})
+	}
+}
+
+// fontFace is the first @font-face rule of a family.
+func (a *styles) fontFace(family string) (o *openSheet, found *css.SourceRule) {
+	for _, s := range a.sheets {
+		s.src.Walk(func(r *css.SourceRule) {
+			if r.Kind != "font-face" || found != nil {
+				return
+			}
+			for _, p := range r.Props {
+				if !p.Off && strings.EqualFold(p.Name, "font-family") && strings.ToLower(strings.Trim(p.Value, `"' `)) == family {
+					o, found = s, r
+				}
+			}
+		})
+	}
+	return o, found
+}
+
+var dashedCall = regexp.MustCompile(`--[-\w]+\(`)
+
+// function is the @function rule that a call in the tree of root is for, and that tree.
+func (a *styles) function(call string, root *dom.Node) (o *openSheet, f *css.SourceRule, in *dom.Node) {
+	for in = root; ; {
+		for _, s := range a.sheets {
+			if s.Root != in || s.p != a.p {
+				continue
+			}
+			s.src.Walk(func(r *css.SourceRule) {
+				if r.Kind == "function" && strings.HasPrefix(r.Head.Of(s.Text), call) {
+					o, f = s, r
+				}
+			})
+		}
+		if f != nil || in == nil {
+			return o, f, in
+		}
+		host := in.ShadowHost
+		for in = nil; host != nil && in == nil; host = host.Parent {
+			if host.ShadowHost != nil {
+				in = host
+			}
+		}
+	}
+}
+
+// functions are the @function rules that the rules in l call, and those that these call.
+func (a *styles) functions(l []css.Matched) []obj {
+	out := []obj{}
+	seen := map[*css.SourceRule]bool{}
+	var from func(r *css.SourceRule, root *dom.Node)
+	from = func(r *css.SourceRule, root *dom.Node) {
+		for _, p := range r.Props {
+			if p.Off {
+				continue
+			}
+			for _, call := range dashedCall.FindAllString(p.Value, -1) {
+				o, f, tree := a.function(call, root)
+				if f == nil || seen[f] {
+					continue
+				}
+				seen[f] = true
+				at := cmp.Or(tree, o.p.Doc)
+				out = append(out, obj{"name": headValue(o, f, strings.TrimSuffix(call, "(")), "origin": o.origin, "styleSheetId": o.id,
+					"originTreeScopeNodeId": a.nodes().Backend(at), "parameters": parameters(f.Head.Of(o.Text)), "children": a.functionParts(o, f)})
+				var in func(l []*css.SourceRule)
+				in = func(l []*css.SourceRule) {
+					for _, k := range l {
+						from(k, tree)
+						in(k.Rules)
+					}
+				}
+				in(f.Rules)
+			}
+		}
+	}
+	for _, m := range l {
+		from(m.Rule, m.Scope)
+	}
+	return out
+}
+
+// parameters are the CSSFunctionParameters in the head of a @function rule.
+func parameters(head string) []obj {
+	out := []obj{}
+	open := strings.IndexByte(head, '(')
+	end := strings.LastIndexByte(head, ')')
+	if returns := regexp.MustCompile(`\)\s*returns\b`).FindStringIndex(head); returns != nil {
+		end = returns[0]
+	}
+	if open < 0 || end < open {
+		return out
+	}
+	for _, one := range css.SplitTop(css.WithoutComments(head[open+1:end]), ',') {
+		one, _, _ = strings.Cut(one, ":") // what it is without an argument
+		name, kind, _ := strings.Cut(strings.TrimSpace(one), " ")
+		if kind = strings.TrimSpace(kind); kind == "" {
+			kind = "*"
+		} else if in, ok := strings.CutPrefix(kind, "type("); ok {
+			kind = strings.TrimSpace(strings.TrimSuffix(in, ")"))
+		}
+		if name != "" {
+			out = append(out, obj{"name": name, "type": kind})
+		}
+	}
+	return out
+}
+
+// functionParts are the CSSFunctionNodes in a @function rule or a condition in it.
+func (a *styles) functionParts(o *openSheet, r *css.SourceRule) []obj {
+	out := []obj{}
+	for _, k := range r.Rules {
+		if k.Kind == "style" {
+			out = append(out, obj{"style": described(o, k)})
+			continue
+		}
+		text := strings.TrimSpace(css.WithoutComments(k.Head.Of(o.Text)))
+		c := obj{"conditionText": text, "children": a.functionParts(o, k)}
+		at := obj{"text": text, "range": o.at(k.Head), "styleSheetId": o.id}
+		switch k.Kind {
+		case "media":
+			m := a.media(o, text, "mediaRule", k)
+			c["media"], c["conditionText"] = m, m["text"]
+		case "supports":
+			at["active"] = css.Supports == nil || css.Supports(text)
+			c["supports"] = at
+		case "container":
+			q := container(at, text)
+			c["containerQueries"], c["conditionText"] = q, q["conditionText"]
+		default:
+			continue
+		}
+		out = append(out, obj{"condition": c})
 	}
 	return out
 }
@@ -737,12 +1049,38 @@ func computedOf(p *content.Page, n *dom.Node, part string) []obj {
 }
 
 func (a *styles) computed(c *Call) (any, error) {
-	n, part, err := a.node(c)
+	var in struct{ NodeID int }
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	id := in.NodeID
+	if n, err := a.nodes().Find(NodeRef{NodeID: &id}); err == nil && n.Type != dom.TypeElement { // a text has those of what it is in
+		up := n.Above()
+		if n.ShadowHost != nil || up == nil || up.Type != dom.TypeElement {
+			return nil, errors.New("Node is not an element and does not have a parent element")
+		}
+		a.p = a.pageOf(up)
+		return a.computedFor(up, "")
+	}
+	n, part, err := a.styled(id)
 	if err != nil {
 		return nil, err
 	}
-	looks := a.p.ComputedStyle(n, "appearance")
-	return obj{"computedStyle": computedOf(a.p, n, part), "extraFields": obj{"isAppearanceBase": looks == "base" || looks == "base-select"}}, nil
+	return a.computedFor(n, part)
+}
+
+func (a *styles) computedFor(n *dom.Node, part string) (any, error) {
+	base := false
+	for up := n; up != nil && !base; up = up.Above() {
+		if up == n || up.Tag == "select" {
+			looks := a.p.ComputedStyle(up, "appearance")
+			base = looks == "base" || looks == "base-select"
+		}
+		if up.Tag != "option" && up.Tag != "optgroup" && up.Tag != "legend" { // which go by the select that they are in
+			break
+		}
+	}
+	return obj{"computedStyle": computedOf(a.p, n, part), "extraFields": obj{"isAppearanceBase": base}}, nil
 }
 
 func (a *styles) mediaQueries(c *Call) (any, error) {
@@ -754,11 +1092,32 @@ func (a *styles) mediaQueries(c *Call) (any, error) {
 		}
 		o.src.Walk(func(r *css.SourceRule) {
 			if r.Kind == "media" {
-				out = append(out, a.media(o, r.Head.Of(o.Text), "mediaRule", r))
+				m := a.media(o, r.Head.Of(o.Text), "mediaRule", r)
+				if strayBracket(r.Head.Of(o.Text)) {
+					m["text"] = "not all"
+				}
+				out = append(out, m)
 			}
 		})
 	}
 	return obj{"medias": out}, nil
+}
+
+// strayBracket reports whether text closes a bracket that isn't the last one open.
+func strayBracket(text string) bool {
+	var open []byte
+	for _, c := range []byte(css.WithoutComments(text)) {
+		switch i := strings.IndexByte("([{", c); {
+		case i >= 0:
+			open = append(open, ")]}"[i])
+		case strings.IndexByte(")]}", c) >= 0:
+			if len(open) == 0 || open[len(open)-1] != c {
+				return true
+			}
+			open = open[:len(open)-1]
+		}
+	}
+	return false
 }
 
 func (a *styles) layers(c *Call) (any, error) {

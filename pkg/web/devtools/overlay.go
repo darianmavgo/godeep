@@ -678,7 +678,7 @@ func (o *Overlay) testNode(c *Call) (any, error) {
 	}
 	config := testHighlight()
 	config.ShowStyles, config.ColorFormat, config.ShowAccessibilityInfo = in.IncludeStyle, cmp.Or(in.ColorFormat, "hex"), in.ShowAccessibilityInfo
-	return obj{"highlight": o.marks().node(n, config, true)}, nil
+	return asOrdered(obj{"highlight": o.marks().node(n, config, true)}, highlightOrder), nil
 }
 
 func (o *Overlay) testGrids(c *Call) (any, error) {
@@ -699,7 +699,7 @@ func (o *Overlay) testGrids(c *Call) (any, error) {
 	if len(l) == 0 {
 		return obj{"highlights": obj{}}, nil
 	}
-	return obj{"highlights": obj{"gridHighlights": l}}, nil
+	return asOrdered(obj{"highlights": obj{"gridHighlights": l}}, highlightOrder), nil
 }
 
 func (o *Overlay) testOrder(c *Call) (any, error) {
@@ -711,7 +711,7 @@ func (o *Overlay) testOrder(c *Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return obj{"highlight": o.marks().order(n, &rgba{224, 90, 183, ptr(1 / 255.)}, 0)}, nil
+	return asOrdered(obj{"highlight": o.marks().order(n, &rgba{224, 90, 183, ptr(1 / 255.)}, 0)}, highlightOrder), nil
 }
 
 // Choosing an element.
