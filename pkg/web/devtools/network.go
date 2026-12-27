@@ -245,7 +245,11 @@ func typeOfSent(t *fetch.Sent) string {
 func stackTrace(l []fetch.StackFrame) map[string]any {
 	now, later := []any{}, []any{}
 	for _, s := range l {
-		f := map[string]any{"functionName": s.Function, "scriptId": "", "url": s.URL, "lineNumber": s.Line - 1, "columnNumber": s.Column - 1}
+		id := "" // the frontend looks for the address then
+		if s.Script >= 0 {
+			id = strconv.Itoa(s.Script)
+		}
+		f := map[string]any{"functionName": s.Function, "scriptId": id, "url": s.URL, "lineNumber": s.Line - 1, "columnNumber": s.Column - 1}
 		if s.Async || len(later) > 0 {
 			later = append(later, f)
 		} else {
@@ -627,7 +631,7 @@ func (n *network) ended(r *request, t *fetch.Ended) {
 	if r.head != nil {
 		body = max(0, body-r.head.Encoded)
 	}
-	if body > 0 && r.sent.Kind != "document" && !ahead(r.sent) { // known only now, for all parts together
+	if body > 0 && typeOfSent(r.sent) != "Document" && !ahead(r.sent) { // known only now, for all parts together
 		n.s.Event("Network.dataReceived", map[string]any{"requestId": r.id, "timestamp": Timestamp(t.At), "dataLength": 0, "encodedDataLength": body})
 	}
 	n.s.Event("Network.loadingFinished", map[string]any{"requestId": r.id, "timestamp": Timestamp(t.At), "encodedDataLength": t.WireBytes, "encodedBodyLength": body})

@@ -79,11 +79,14 @@ func (r *scripts) listen(w *world) []*js.Message {
 		},
 	})
 	w.stop = stop
+	if end, ok := r.kept.LoadAndDelete(w.page.Runtime); ok {
+		end.(func())()
+	}
 	return before
 }
 
-// earlier tells of what was said before the client came, in all worlds in order of time.
-func (r *scripts) earlier() {
+// earlier tells of what was said before begin, in all worlds in order of time. See there for here.
+func (r *scripts) earlier(here bool) {
 	type line struct {
 		w *world // nil: it is gone
 		m *js.Message
@@ -102,7 +105,7 @@ func (r *scripts) earlier() {
 		if x.w == nil {
 			r.saidOnce(x.m)
 		} else {
-			r.said(x.w, x.m, false)
+			r.said(x.w, x.m, here)
 		}
 	}
 }

@@ -78,8 +78,11 @@ func (l *staying) empty() bool {
 	return len(l.grids)+len(l.flexes)+len(l.snaps)+len(l.containers)+len(l.isolated) == 0
 }
 
-// Overlay is that of s.
+// Overlay is that of s. That of a session with a tab is its page's.
 func (s *Session) Overlay() *Overlay {
+	if shown := s.Shown(); shown != s {
+		return shown.Overlay()
+	}
 	if s.overlay == nil {
 		s.overlay = &Overlay{s: s, scale: 1}
 	}
