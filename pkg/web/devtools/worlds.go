@@ -103,10 +103,13 @@ func (r *scripts) announce(w *world) {
 	if w.own != nil {
 		kind = "isolated"
 	}
-	r.s.Event("Runtime.executionContextCreated", map[string]any{"context": map[string]any{
-		"id": w.id, "origin": origin, "name": w.name, "uniqueId": r.unique(w),
-		"auxData": map[string]any{"isDefault": w.own == nil, "type": kind, "frameId": frame},
-	}})
+	e := map[string]any{"id": w.id, "origin": origin, "name": w.name, "uniqueId": r.unique(w)}
+	if i := r.s.worker(); i != nil { // which is in no frame
+		e["origin"], e["name"] = i.Address()
+	} else {
+		e["auxData"] = map[string]any{"isDefault": w.own == nil, "type": kind, "frameId": frame}
+	}
+	r.s.Event("Runtime.executionContextCreated", map[string]any{"context": e})
 	for _, b := range r.bindings {
 		if b.world == w.name {
 			r.bind(w, b.name)

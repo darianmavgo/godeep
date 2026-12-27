@@ -150,6 +150,7 @@ func (o *Overlay) enable(*Call) (any, error) {
 
 func (o *Overlay) disable() {
 	was := o.tool != nil
+	o.s.pausedFor.Store("")
 	*o = Overlay{s: o.s, scale: o.scale, draws: o.draws}
 	o.draws.close()
 	o.draws = nil
@@ -161,6 +162,7 @@ func (o *Overlay) disable() {
 // page forgets the nodes of the page that is gone.
 func (o *Overlay) page(*content.Page) {
 	o.stays, o.hovered, o.target, o.wants, o.paused = staying{}, nil, nil, nil, ""
+	o.s.pausedFor.Store("")
 	o.pick()
 }
 
@@ -403,6 +405,7 @@ func (o *Overlay) setPaused(c *Call) (any, error) {
 		return nil, err
 	}
 	o.paused = in.Message
+	o.s.pausedFor.Store(in.Message)
 	o.pick()
 	return nil, nil
 }

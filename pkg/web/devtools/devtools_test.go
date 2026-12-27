@@ -27,6 +27,7 @@ type tab struct {
 	fetcher *fetch.Fetcher
 	page    *content.Page
 	bus     *content.BroadcastBus
+	workers bool // service workers get the requests for pages, as in the browser
 	store   *settings.Store
 	mu      sync.Mutex
 	queue   []func(*content.Page)
@@ -34,7 +35,8 @@ type tab struct {
 	watch   fetch.Watch
 	watched bool // the client asked for it
 	ctx     context.Context
-	idle    func() // while a script has stopped
+	idle    func()              // while a script has stopped
+	early   func(*content.Page) // before the first script of a page
 	fronted atomic.Int32
 	device  *content.Emulation
 }
@@ -64,6 +66,9 @@ func (t *tab) Reload(bool) { t.Navigate(t.page.URL) }
 func (t *tab) Navigate(address string) {
 	was := t.page
 	opt := content.Options{ViewportWidth: 800, ViewportHeight: 600, Fetcher: t.fetcher, Broadcast: t.bus, Store: t.store, WallClock: true, Emulation: t.device}
+	if t.early != nil {
+		opt.Begins = func(p *content.Page) func(bool) { t.early(p); return nil }
+	}
 	load := func() (*content.Page, error) {
 		if file, ok := strings.CutPrefix(address, "file:///"); ok {
 			b, err := os.ReadFile(file)
@@ -71,6 +76,16 @@ func (t *tab) Navigate(address string) {
 				return nil, err
 			}
 			return content.LoadHTMLWithOptions(fetch.WithWatch(t.ctx, &t.watch), address, string(b), opt)
+		}
+		if t.workers {
+			ctx, in := fetch.WithWatch(t.ctx, &t.watch), content.NewIncoming()
+			opt.FetchPage(in)(ctx, fetch.Request{Method: http.MethodGet, URL: address, Mode: "navigate", Dest: "document"})
+			res, _, err := in.Begin(ctx, nil)
+			if err != nil {
+				return nil, err
+			}
+			opt.Answer = res
+			return content.LoadHTMLWithOptions(ctx, address, opt.ShowAnswer(res.Header, address, res.Body), opt)
 		}
 		return content.LoadWithOptions(fetch.WithWatch(t.ctx, &t.watch), address, opt)
 	}

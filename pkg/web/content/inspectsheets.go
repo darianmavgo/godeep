@@ -3,6 +3,7 @@ package content
 import (
 	"cmp"
 	"context"
+	"reflect"
 	"slices"
 
 	"godeep/pkg/web/css"
@@ -216,6 +217,41 @@ func (p *Page) WatchSheets(fn func()) (stop func()) {
 	return func() {
 		p.sheets.watch = slices.DeleteFunc(slices.Clone(p.sheets.watch), func(o *func()) bool { return o == w })
 	}
+}
+
+// WatchStyled has fn called each time that elements got their styles anew, in the middle of
+// it, until the function it returns is.
+func (p *Page) WatchStyled(fn func()) (stop func()) {
+	w := &fn
+	p.sheets.styled = append(p.sheets.styled, w)
+	return func() {
+		p.sheets.styled = slices.DeleteFunc(slices.Clone(p.sheets.styled), func(o *func()) bool { return o == w })
+	}
+}
+
+// StyleSeen is what an element looked like at some time.
+type StyleSeen struct {
+	style *css.Style
+	times int
+}
+
+// SeeStyle is what n looks like now, without bringing its style up to date. fresh reports
+// whether Chromium would call it an update since was: the style differs, or was found again
+// for an element with a ::before or ::after.
+func (p *Page) SeeStyle(n *dom.Node, was StyleSeen) (now StyleSeen, fresh bool) {
+	if p.styler == nil || p.Styles[n] == nil {
+		return now, was.style != nil
+	}
+	now = StyleSeen{p.Styles[n], p.styler.Times(n)}
+	if now == was {
+		return now, false
+	}
+	for _, part := range []string{"before", "after"} {
+		if st := p.styler.PartStyle(n, part); st != nil && st.HasContent {
+			return now, true
+		}
+	}
+	return now, now.style != was.style && !reflect.DeepEqual(now.style, was.style)
 }
 
 // UserAgentSheet is the browser's own sheet for p.

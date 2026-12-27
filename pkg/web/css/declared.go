@@ -1255,6 +1255,9 @@ func boxShadowText(shs []BoxShadow, current string) string {
 // snap is v in layout's units, of which 64 make a pixel.
 func snap(v float64) float64 { return math.Floor(v*64+1e-6) / 64 }
 
+// laidOut is snap for a sum of the layout, which may be a hair off.
+func laidOut(v float64) float64 { return math.Floor(v*64+0.02) / 64 }
+
 // isolates are the elements that Chromium's own style sheet gives
 // unicode-bidi: isolate, which changes nothing for a block.
 var isolates = strings.Fields("address article aside blockquote center dd details dialog dir div dl dt fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr legend li listing main menu nav ol p plaintext pre search section summary table tbody td tfoot th thead tr ul xmp caption col colgroup optgroup option")

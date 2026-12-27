@@ -850,6 +850,11 @@ func (p *Page) refreshStyles() {
 		styled = func(int) {}
 	}
 	restyled := res.Elements > 0
+	if restyled {
+		for _, fn := range p.sheets.styled {
+			(*fn)()
+		}
+	}
 	p.addTexts(&res)
 	if !restyled && len(res.Resized) == 0 {
 		return
@@ -1488,7 +1493,11 @@ func rebindBoxStyles(b *layout.Box, styles map[*dom.Node]*css.Style) {
 func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(func()) bool, settle time.Duration, staticIframes ...[]*dom.Node) error {
 	if p.Live() { // the first part of the document had no script
 		var err error
-		if !p.take(func() { err = p.EnsureJS() }) {
+		if !p.take(func() {
+			if err = p.EnsureJS(); err == nil && p.onBegins != nil {
+				p.onBegins(p)
+			}
+		}) {
 			return ctx.Err()
 		} else if err != nil {
 			return err
@@ -1501,6 +1510,10 @@ func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(fun
 			return ctx.Err()
 		}
 		p.ctx, p.onLive = ctx, live
+		if p.onBegins != nil {
+			p.begun = p.onBegins(p)
+			defer p.toOwner(false)
+		}
 	}
 	var scripts []*dom.Node
 	p.wholeDoc(func(n *dom.Node) {
@@ -1606,12 +1619,24 @@ func (p *Page) goLive() {
 		_, _ = p.Runtime.Call("__autofocus")
 	}
 	p.liveTo.Store(true) // the owner may ask as soon as it has the page
+	begun := p.begun
+	p.toOwner(true)
 	if turn := p.onLive(p); turn != nil {
 		p.turn = turn
 	} else {
+		if begun != nil {
+			begun(false)
+		}
 		p.liveTo.Store(false)
 	}
 	p.onLive = nil
+}
+
+func (p *Page) toOwner(live bool) {
+	if fn := p.begun; fn != nil {
+		p.begun = nil
+		fn(live)
+	}
 }
 
 // Live reports whether Options.OnLive has had the page.
