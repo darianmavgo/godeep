@@ -196,11 +196,15 @@ func baseline(b *Box, st *css.Style) (float64, bool) {
 		if n.Tag == "select" && !IsMenu(n) { // a list
 			return b.H - 3, true
 		}
-		if n.Tag == "textarea" || n.Tag != "button" && st.Display == "inline-block" && scrolls(st) {
+		if n.Tag == "textarea" || n.Tag != "button" && st.Display == "inline-block" && scrolls(st) && st.BaselineSource == "" {
 			return 0, false
 		}
 	}
-	y, ok := lineBaseline(b, st.Display == "inline-block")
+	last := st.Display == "inline-block"
+	if st.BaselineSource != "" {
+		last = st.BaselineSource == "last"
+	}
+	y, ok := lineBaseline(b, last)
 	if !ok && b.Node != nil && b.Node.Tag == "button" { // an empty one stands on the bottom of its content
 		return b.H - b.BorderW[2] - b.Pad[2], true
 	}

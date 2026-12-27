@@ -248,6 +248,8 @@ func (st *Style) zoomedText(prop string, used *Used) string {
 		return or(st.VerticalAlign, "baseline")
 	case "white-space":
 		return st.WhiteSpace
+	case "baseline-source":
+		return or(st.BaselineSource, "auto")
 	case "overflow-wrap", "word-wrap":
 		return or(st.OverflowWrap, "normal")
 	case "line-break":
