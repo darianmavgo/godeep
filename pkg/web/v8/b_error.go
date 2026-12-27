@@ -17,6 +17,7 @@ type callSite struct {
 	this        V
 	ctor, async bool
 	index       int // of the promise in a combinator, or -1
+	stop        int // 1 + where it has stopped for the debugger, or 0
 	hidden      bool
 	method      string
 }
@@ -64,6 +65,17 @@ func (iso *Isolate) hiddenFrame(fn *value.Function) bool {
 	return iso.hiddenFns[fn]
 }
 
+// site is the place that c is at.
+func (iso *Isolate) site(c *ignition.CallInfo) callSite {
+	s := callSite{fn: c.Fn, pc: c.PC, this: c.This, ctor: c.Ctor, index: -1}
+	if d := iso.dbg; d != nil && c == d.at {
+		if b := breakAt(d.info(codeOf(c)), c.PC); b != nil {
+			s.stop = b.At + 1
+		}
+	}
+	return s
+}
+
 // ScriptPlace is what the innermost function of the page's own scripts is at: the script,
 // and the line and column from 1. ok is false if none runs.
 func (iso *Isolate) ScriptPlace() (file string, line, col int, ok bool) {
@@ -71,7 +83,7 @@ func (iso *Isolate) ScriptPlace() (file string, line, col int, ok bool) {
 		if c.Fn == nil || c.Fn.Bytecode == nil || iso.hiddenFrame(c.Fn) {
 			continue
 		}
-		s := callSite{fn: c.Fn, pc: c.PC, this: c.This, ctor: c.Ctor, index: -1}
+		s := iso.site(c)
 		file, _, line, col = s.position()
 		return file, line, col, line > 0
 	}
@@ -108,7 +120,7 @@ func (iso *Isolate) capture(limit, drop int, skip *value.Function) []callSite {
 		if iso.hiddenFrame(c.Fn) || iso.helps(c) {
 			continue
 		}
-		l = append(l, callSite{fn: c.Fn, pc: c.PC, this: c.This, ctor: c.Ctor, index: -1})
+		l = append(l, iso.site(c))
 
 		if c.Up == iso.jobBase && c.Promise != nil {
 			p = c.Promise
@@ -150,6 +162,9 @@ func (iso *Isolate) capture(limit, drop int, skip *value.Function) []callSite {
 }
 
 func (iso *Isolate) toplevel(s *callSite) bool {
+	if b := s.ba(); b != nil && b.Src() != nil && b.Src().Typed && b.IsEval {
+		return true
+	}
 	return s.this.IsNullish() || s.this.Kind() == value.KindHole || s.this.Kind() == value.KindObject && s.this.Obj() == iso.global
 }
 
@@ -314,6 +329,10 @@ func (s *callSite) position() (file string, offset, line, col int) {
 	if b == nil || b.Src() == nil {
 		return "", 0, 0, 0
 	}
+	if s.stop > 0 {
+		line, col = b.Src().Line(s.stop - 1)
+		return b.Src().Name, s.stop - 1, line, col
+	}
 	return position(b, s.pc)
 }
 
@@ -398,18 +417,18 @@ func (iso *Isolate) evalOrigin() string {
 	if c == nil {
 		return "eval"
 	}
-	s := callSite{fn: c.Fn, pc: c.PC, this: c.This, ctor: c.Ctor, index: -1}
+	s := iso.site(c)
 	fn := s.name()
 	if fn == "" {
 		fn = "<anonymous>"
 	}
 	file, _, line, col := s.position()
-	loc := file
-	if loc == "" {
-		loc = "<anonymous>"
+	if s.stop > 0 && s.pc == 0 {
+		line, col = s.ba().Src().Line(0) // V8 takes the offset 0 in the code for one in the source
 	}
+	loc := "<anonymous>"
 	if line > 0 {
-		loc = fmt.Sprintf("%s:%d:%d", loc, line, col)
+		loc = fmt.Sprintf("%s:%d:%d", file, line, col)
 	}
 	if o := s.evalOrigin(); o != "" {
 		loc = o

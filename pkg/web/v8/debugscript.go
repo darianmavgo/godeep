@@ -8,15 +8,17 @@ import (
 	"godeep/pkg/web/v8/value"
 )
 
-// mistaken tells who debugs of a script that couldn't be compiled.
-func (iso *Isolate) mistaken(text, name string, line, col int, module bool) {
+// mistaken tells who debugs of a script that couldn't be compiled. It returns that, or nil if
+// nobody does.
+func (iso *Isolate) mistaken(text, name string, line, col int, module bool) *Script {
 	if iso.dbg == nil || iso.dbg.On.Failed == nil || iso.internal {
-		return
+		return nil
 	}
 	s := ignition.NewSource(text, name)
 	s.AtLine, s.AtCol, s.Module, s.Realm = line, col, module, iso.realm()
 	iso.numbered(s)
 	iso.dbg.On.Failed(s)
+	return s
 }
 
 type counted struct {

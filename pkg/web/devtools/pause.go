@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 
 	"godeep/pkg/web/content"
+	"godeep/pkg/web/js"
 	"godeep/pkg/web/v8"
 	"godeep/pkg/web/v8/ignition"
 )
@@ -58,6 +59,7 @@ type shared struct {
 // engine is that of the page, or of a page in a frame of it.
 type engine struct {
 	page *content.Page
+	rt   *js.Runtime // the page's, which has none any more once it has ended
 	iso  *v8.Isolate
 	d    *v8.Debugger // while an agent is on
 	gone bool
@@ -213,7 +215,7 @@ func (h *shared) come(p *content.Page) *engine {
 		return l[i]
 	}
 	iso := p.Runtime.V8()
-	e := &engine{page: p, iso: iso}
+	e := &engine{page: p, rt: p.Runtime, iso: iso}
 	iso.OnAsk(v8.AskCommands, h.interrupt)
 	iso.OnAsk(v8.AskPause, func(ctx context.Context) error {
 		if !h.enter() {
@@ -445,7 +447,7 @@ func (h *shared) chain() {
 	for _, e := range h.all() {
 		e.iso.KeepChains(n)
 		if n > 0 {
-			e.iso.LimitChains(-1, e.page.Runtime.StackLimit())
+			e.iso.LimitChains(-1, e.rt.StackLimit())
 		}
 	}
 }

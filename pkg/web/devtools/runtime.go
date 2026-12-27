@@ -272,7 +272,11 @@ func (r *scripts) said(w *world, m *js.Message, previewed bool) {
 					}
 				}
 			}
-			if a, err := w.table(m.Args[0], columns); err == nil {
+			a, err := w.table(m.Args[0], columns)
+			if err != nil || a.Preview == nil { // a function, for example
+				a, err = w.remote(value.FromString(m.Text), "console", idOnly)
+			}
+			if err == nil {
 				args = append(args, a)
 			}
 		} else {

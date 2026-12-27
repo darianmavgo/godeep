@@ -1022,7 +1022,7 @@ func (iso *Isolate) captureRunning(most int) (l []callSite) {
 		if c.Fn == nil || c.Fn.Bytecode == nil || iso.hiddenFrame(c.Fn) {
 			continue
 		}
-		l = append(l, callSite{fn: c.Fn, pc: c.PC, this: c.This, ctor: c.Ctor, index: -1})
+		l = append(l, iso.site(c))
 	}
 	return l
 }
@@ -1053,6 +1053,9 @@ func (iso *Isolate) Fault(err error) (src *Script, line, col int, frames []Frame
 	if b := je.Code; b != nil && b.Src() != nil && !b.Src().Internal {
 		_, _, line, col = position(b, je.PC)
 		return b.Src(), line - 1, col - 1, frames, led
+	}
+	if je.At != nil && je.At.Source != nil {
+		return je.At.Source, je.At.Line - 1, je.At.Col - 1, frames, led
 	}
 	if len(frames) > 0 {
 		return frames[0].Script, frames[0].Line, frames[0].Column, frames, led

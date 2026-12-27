@@ -494,6 +494,11 @@ func (iso *Isolate) FreeRegs(r []V) {
 // --- Running code ---
 
 func (iso *Isolate) syntaxError(err error, script string) error {
+	return iso.syntaxErrorIn(err, script, nil)
+}
+
+// syntaxErrorIn is syntaxError for src, if that isn't nil.
+func (iso *Isolate) syntaxErrorIn(err error, script string, src *Script) error {
 	kind := "SyntaxError"
 	if se, ok := err.(*ast.SyntaxError); ok {
 		if se.Kind != "" {
@@ -501,7 +506,7 @@ func (iso *Isolate) syntaxError(err error, script string) error {
 		}
 		ex := ignition.Throw(iso, kind, "%s", se.Msg)
 		if js, ok := ex.(*ignition.JSException); ok {
-			js.At = &ignition.Place{Script: script, Line: se.Line, Col: se.Col}
+			js.At = &ignition.Place{Script: script, Line: se.Line, Col: se.Col, Source: src}
 		}
 		return ex
 	}
@@ -629,8 +634,7 @@ func (iso *Isolate) DirectEval(ctx Ctx, src V, env *value.Env, opts ast.Options)
 	opts.NestLimit = iso.parseDepth
 	prog, err := ast.ParseWith(src.Str(), opts)
 	if err != nil {
-		iso.mistaken(src.Str(), "", 0, 0, false)
-		return V{}, iso.syntaxError(err, "")
+		return V{}, iso.syntaxErrorIn(err, "", iso.mistaken(src.Str(), "", 0, 0, false))
 	}
 	if !opts.Function {
 		env = value.NewEnv(env, evalThis)
