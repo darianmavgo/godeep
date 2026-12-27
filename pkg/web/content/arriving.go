@@ -523,6 +523,7 @@ func (p *Page) fetchSheet(ctx context.Context, s *sheetFetch) {
 		Method:     http.MethodGet,
 		URL:        absURL,
 		Status:     meta.Status,
+		Request:    meta.Request,
 		DurationMS: dur.Milliseconds(),
 		Referer:    meta.Referer,
 		Origin:     meta.Origin,
