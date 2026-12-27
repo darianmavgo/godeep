@@ -121,6 +121,26 @@ type Own struct {
 	States  []string // its states for :state()
 	Flaws   uint16   // a set of package forms: what is wrong with it
 	Message string   // and what the person is told of that
+	Forced  []string // the states that the developer tools have it in
+}
+
+// Force has selectors take n to be in these states, as "hover", whatever it does.
+func (n *Node) Force(states []string) {
+	if n.Own == nil {
+		if states == nil {
+			return
+		}
+		n.Own = &Own{}
+	}
+	n.Own.Forced = states
+}
+
+// Forced are the states that Force gave n.
+func (n *Node) Forced() []string {
+	if n.Own == nil {
+		return nil
+	}
+	return n.Own.Forced
 }
 
 // IsField reports whether n is a custom element that takes part in forms.

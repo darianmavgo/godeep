@@ -2221,7 +2221,12 @@
   define(g, "getComputedStyle", (el, pseudo) => {
     if (_int.__isFar(el)) return el.ownerDocument.defaultView.getComputedStyle(el, pseudo);
     const id = _int.__idOf ? _int.__idOf(el) : 0;
-    const part = /^(?::(before|after|first-line|first-letter)|::(before|after|backdrop|marker|first-line|first-letter|selection|placeholder|file-selector-button))$/i.exec(pseudo || ""), of = part ? "::" + (part[1] || part[2]).toLowerCase() : "";
+    const part = /^(?::(before|after|first-line|first-letter)|::(before|after|backdrop|marker|first-line|first-letter|selection|target-text|search-text|spelling-error|grammar-error|placeholder|file-selector-button))$/i.exec(pseudo || "");
+    let of = part ? "::" + (part[1] || part[2]).toLowerCase() : "";
+    if (!part && pseudo && (pseudo = String(pseudo))[0] === ":") {
+      if (/^::highlight\(/i.test(pseudo)) of = "::highlight" + pseudo.slice(11);
+      else if (!/^::?[a-z-]+$/i.test(pseudo) || /^::?highlight$/i.test(pseudo)) return new ComputedStyle(0, "");
+    }
     return new ComputedStyle(id, of);
   });
   // matchMedia (CSSOM View Â§4.2): the page host evaluates against the real
