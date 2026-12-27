@@ -392,6 +392,7 @@ type Page struct {
 	asks                *asks      // see Permissions
 	lead                leading    // whether it may send the whole tab elsewhere
 	hidden              bool       // see SetHidden
+	behind              bool       // what SetHidden was last told
 	quiet, away         bool       // see quietAway and frameAway
 	unshownFrame        bool       // see setUnshown
 	frameName           *frameName // nil: not in a frame
@@ -931,6 +932,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		noDownloads:         opt.noDownloads,
 		lead:                opt.lead,
 		hidden:              opt.Hidden,
+		behind:              opt.Hidden,
 		quiet:               opt.quiet,
 		away:                opt.away,
 		unshownFrame:        opt.unshownFrame,

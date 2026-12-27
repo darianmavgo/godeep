@@ -317,6 +317,7 @@ func (p *Page) RenderViewport(dst *image.NRGBA, scale float64, focused *dom.Node
 		return 0, 0
 	}
 	paint.PaintScaled(dst, box, scale)
+	p.see(dst, scale)
 	painted(dst, scale, start)
 	return box.Extent()
 }
@@ -330,7 +331,7 @@ func (p *Page) ScrollViewport(dst *image.NRGBA, in *paint.Sliding, scale float64
 	p.SetPixelRatio(scale)
 	p.SetViewport(vw, float64(dst.Bounds().Dy())/scale)
 	box := p.LayoutBox(vw, focused)
-	if box == nil || box != was {
+	if box == nil || box != was || p.eyes() {
 		return p.RenderViewport(dst, scale, focused)
 	}
 	painted, start := p.traceFrame(), time.Now()
@@ -343,7 +344,7 @@ func (p *Page) ScrollViewport(dst *image.NRGBA, in *paint.Sliding, scale float64
 // what stays in place when the window scrolls. It reports false if p has
 // changed since.
 func (p *Page) PaintStill(dst *image.NRGBA, scale float64) bool {
-	if p.lastBox == nil || p.boxDirty || p.stylesDirty {
+	if p.lastBox == nil || p.boxDirty || p.stylesDirty || p.eyes() {
 		return false
 	}
 	paint.PaintStill(dst, p.lastBox, scale)

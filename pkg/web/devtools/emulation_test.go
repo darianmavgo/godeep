@@ -291,3 +291,48 @@ func TestDeviceInWindow(t *testing.T) {
 	b.page.SetViewport(320, 480)
 	c.evals(size, "320 480 320")
 }
+
+func TestEmulatedSwitches(t *testing.T) {
+	b := newTab(t, site(t, map[string]string{"/": `<!DOCTYPE html><style>div{overflow:auto;width:100px;height:100px}</style><div id=d><p style="height:500px">x</p></div><script>document.cookie = "a=1"; var seen = []; document.onvisibilitychange = () => seen.push(document.visibilityState)</script>`})+"/")
+	c := newTalker(t, b)
+	c.evals("document.cookie + navigator.cookieEnabled", "a=1true")
+	c.must("Emulation.setDocumentCookieDisabled", `{"disabled":true}`)
+	c.evals("(document.cookie = 'b=2', document.cookie) + navigator.cookieEnabled", "false")
+	c.must("Emulation.setDocumentCookieDisabled", `{"disabled":false}`)
+	c.evals("document.cookie + navigator.cookieEnabled", "a=1true")
+
+	b.page.SetHidden(true)
+	c.evals("document.hasFocus() + document.visibilityState + seen", "falsehiddenhidden")
+	c.must("Emulation.setFocusEmulationEnabled", `{"enabled":true}`)
+	c.evals("document.hasFocus() + document.visibilityState + seen", "truevisiblehidden,visible")
+	b.page.SetHidden(false)
+	b.page.SetHidden(true)
+	c.evals("document.hasFocus() + document.visibilityState + seen", "truevisiblehidden,visible")
+	c.must("Emulation.setFocusEmulationEnabled", `{"enabled":false}`)
+	c.evals("document.hasFocus() + document.visibilityState", "falsehidden")
+	b.page.SetHidden(false)
+
+	d := b.page.Doc.ByID("d")
+	b.page.LayoutBox(800, nil)
+	if _, ok := b.page.ScrollBarOf(d); !ok {
+		t.Error("no scroll bar")
+	}
+	c.must("Emulation.setScrollbarsHidden", `{"hidden":true}`)
+	b.page.LayoutBox(800, nil)
+	if _, ok := b.page.ScrollBarOf(d); ok {
+		t.Error("a hidden scroll bar")
+	}
+	c.must("Emulation.setScrollbarsHidden", `{"hidden":false}`)
+
+	c.must("Emulation.setEmulatedVisionDeficiency", `{"type":"tritanopia"}`)
+	c.must("Emulation.setEmulatedVisionDeficiency", `{"type":"none"}`)
+	for _, a := range [][3]string{
+		{"setEmulatedVisionDeficiency", `{"type":"x"}`, "Unknown vision deficiency type"},
+		{"setFocusEmulationEnabled", `{"enabled":1}`, "Invalid parameters"},
+		{"setFocusEmulationEnabled", `{}`, "Invalid parameters"},
+	} {
+		if got := c.ask("Emulation."+a[0], a[1]); got != "error: "+a[2] {
+			t.Errorf("%s %s: %s", a[0], a[1], got)
+		}
+	}
+}

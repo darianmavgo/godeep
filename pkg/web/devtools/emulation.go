@@ -53,13 +53,13 @@ func newEmulation(s *Session) Part {
 			"clearDevicePostureOverride":     none,
 			"clearDisplayFeaturesOverride":   none,
 			"resetPageScaleFactor":           none,
-			"setEmulatedVisionDeficiency":    e.only("type", `"none"`),
+			"setEmulatedVisionDeficiency":    e.vision,
 			"setEmulatedOSTextScale":         e.only("scale", "", "1"),
 			"setAutoDarkModeOverride":        e.only("enabled", "", "false"),
 			"setDataSaverOverride":           e.only("dataSaverEnabled", "", "false"),
-			"setFocusEmulationEnabled":       e.only("enabled", "false"),
-			"setScrollbarsHidden":            e.only("hidden", "false"),
-			"setDocumentCookieDisabled":      e.only("disabled", "false"),
+			"setFocusEmulationEnabled":       e.flag("enabled", func(n *content.Emulation) *bool { return &n.Focus }),
+			"setScrollbarsHidden":            e.flag("hidden", func(n *content.Emulation) *bool { return &n.NoBars }),
+			"setDocumentCookieDisabled":      e.flag("disabled", func(n *content.Emulation) *bool { return &n.NoCookies }),
 			"setDisabledImageTypes":          e.only("imageTypes", "[]"),
 		},
 		Page: func(p *content.Page) {
@@ -89,6 +89,50 @@ func (e *emulation) only(name string, can ...string) Command {
 	}
 }
 
+// flag is a command that switches the setting at with its parameter name.
+func (e *emulation) flag(name string, at func(*content.Emulation) *bool) Command {
+	return func(c *Call) (any, error) {
+		m := map[string]rawValue{}
+		if err := c.Bind(&m); err != nil {
+			return nil, err
+		}
+		v := string(m[name])
+		if v != "true" && v != "false" {
+			if err := need(c, name); err != nil {
+				return nil, err
+			}
+			return nil, &Error{Code: invalidParams, Message: "Invalid parameters", Data: "Failed to deserialize params." + name + " - BINDINGS: bool value expected"}
+		}
+		if on := at(&e.now); *on != (v == "true") {
+			*on = v == "true"
+			e.apply()
+		}
+		return nil, nil
+	}
+}
+
+func (e *emulation) vision(c *Call) (any, error) {
+	var a struct {
+		Type string `json:"type"`
+	}
+	if err := c.Bind(&a); err != nil {
+		return nil, err
+	}
+	if err := need(c, "type"); err != nil {
+		return nil, err
+	}
+	if a.Type == "none" {
+		a.Type = ""
+	} else if !content.Vision(a.Type) {
+		return nil, invalid("Unknown vision deficiency type")
+	}
+	if e.now.Vision != a.Type {
+		e.now.Vision = a.Type
+		e.apply()
+	}
+	return nil, nil
+}
+
 type rawValue string
 
 func (r *rawValue) UnmarshalJSON(b []byte) error { *r = rawValue(b); return nil }
@@ -111,6 +155,7 @@ func (e *emulation) apply() {
 	n := &e.now
 	e.on = n.Metrics || n.Touch > 0 || n.Mouse || n.Media != "" || len(n.Is) > 0 || n.CPUs > 0 || n.NoJS ||
 		n.Zone != "" || n.Locale != "" || n.Slow > 1 || n.Place != nil ||
+		n.Vision != "" || n.Focus || n.NoBars || n.NoCookies ||
 		e.platform != "" || e.id != (fetch.Identity{})
 	e.tell(e.made())
 }

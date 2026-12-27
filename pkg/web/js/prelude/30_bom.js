@@ -1759,7 +1759,7 @@
     // the same frozen array until they change, and [0] is navigator.language.
     get languages() { return deviceLanguages || navLanguages; },
     onLine: true,
-    cookieEnabled: true,
+    get cookieEnabled() { return !device?.noCookies; },
     // HTML Â§8.9.1.7: the number of logical processors (Go's runtime.NumCPU).
     get hardwareConcurrency() { return device?.cpus || navCPUs; },
     deviceMemory: mode.memory,

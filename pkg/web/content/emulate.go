@@ -45,6 +45,11 @@ type Emulation struct {
 	Locale   string          // the language of Intl
 	Slow     float64         // how many times slower than this computer
 	Place    *Place          // what navigator.geolocation finds
+
+	Vision    string // the weakness of the eyes that see the page, see Vision
+	Focus     bool   // the page has the focus and is in front, whatever the window says
+	NoBars    bool   // there are no scroll bars, neither in the page nor of the window
+	NoCookies bool   // document.cookie knows none
 }
 
 // Place is somewhere on Earth, or with Unknown nowhere. What isn't said is nil.
@@ -63,10 +68,10 @@ func (e *Emulation) metrics() bool { return e != nil && e.Metrics }
 
 // media is what e says that media queries are to hear.
 func (e *Emulation) media() *css.Device {
-	if e == nil || e.Touch == 0 && e.Media == "" && len(e.Is) == 0 && !e.metrics() {
+	if e == nil || e.Touch == 0 && e.Media == "" && len(e.Is) == 0 && !e.NoBars && !e.metrics() {
 		return nil
 	}
-	d := &css.Device{Type: e.Media, Is: map[string]string{}, Overlay: e.Metrics && e.Overlay}
+	d := &css.Device{Type: e.Media, Is: map[string]string{}, Overlay: e.Metrics && e.Overlay || e.NoBars}
 	if e.Touch > 0 {
 		d.Is["hover"], d.Is["any-hover"], d.Is["pointer"], d.Is["any-pointer"] = "none", "none", "coarse", "coarse"
 	}
@@ -185,6 +190,7 @@ func (p *Page) Emulate(e *Emulation) {
 			f.page.Emulate(e)
 		}
 	}
+	p.SetHidden(p.behind)
 	if p.Runtime != nil {
 		p.emu.puts(p.Runtime)
 		_, _ = p.Runtime.Call("__emulated", p.deviceForScripts())
@@ -237,6 +243,7 @@ func (p *Page) startsAs(e *Emulation) {
 		return
 	}
 	p.emulates(e)
+	p.hidden = p.behind && !e.Focus
 	p.emu.givenW, p.emu.givenH, p.emu.givenRatio = p.viewportW, p.viewportH, p.PixelRatio()
 	if p.iframeDepth > 0 {
 		return
@@ -361,7 +368,7 @@ func (p *Page) deviceForScripts() string {
 	if e == nil {
 		return ""
 	}
-	out := map[string]any{"touch": e.Touch, "mobile": e.Metrics && e.Mobile, "cpus": e.CPUs, "platform": e.Platform}
+	out := map[string]any{"touch": e.Touch, "mobile": e.Metrics && e.Mobile, "cpus": e.CPUs, "platform": e.Platform, "noCookies": e.NoCookies}
 	if e.Metrics && e.Orientation != "" {
 		out["orientation"], out["angle"] = e.Orientation, e.Angle
 	}
