@@ -1,0 +1,138 @@
+¦class X { [¦foo()] = ¦1; baz = ¦foo()¦; }¦
+function t() { ¦class X { [¦foo()] = ¦1; [¦bar] = ¦2; baz = ¦foo(); static [¦q] = ¦3; static s = ¦4¦; #p = ¦5; w; [¦z]¦; } ¦}¦
+¦class Y { [¦m]() { ¦return 1;¦ } get [¦k]() { ¦return 2;¦ } static { ¦foo(); }¦ static async *[g.¦h]() { ¦} 'str' = ¦1; 5 = ¦6¦; }¦
+¦class Z extends ¦f() { [a ¦+ b] = ¦1; [c.¦d()] = ¦() => ¦1¦; static [¦`x${y}`]() {¦} }¦
+var o = ¦{ [¦foo()]: 1, [bar]: 2, [m]() { ¦} };¦
+class W { x = ¦1; y = this.¦x + ¦foo()¦; constructor() { ¦bar(); ¦} }¦
+¦class V { static { var a = ¦1; ¦debugger; } static x = ¦1; static { ¦b(); }¦ }¦
+function t() { ¦class X { [¦bar]() { ¦} } ¦return X;¦ }¦
+function t() { ¦class X { static { ¦foo(); }¦ } ¦return X;¦ }¦
+function t() { ¦class X { [¦bar] = ¦1¦; } ¦return X;¦ }¦
+function t() { ¦class X { w = ¦1¦; } ¦return X;¦ }¦
+function t() { let X = ¦1; return X;¦ }¦
+function t() { ¦class X { } ¦f(X); ¦}¦
+¦class G { static {}¦ }¦
+¦class G { static {} static {}¦ }¦
+¦class G { static { ; }¦ x = ¦1¦; }¦
+¦class G { static x = ¦1; static {}¦ }¦
+function t() { ¦class X { [¦bar] = ¦1; [¦q] = ¦1¦; } ¦return X;¦ }¦
+function t() { ¦class X { static [¦bar] = ¦1¦; } ¦return X;¦ }¦
+function t() { let X = ¦class { [¦bar] = ¦1¦; }; ¦return X;¦ }¦
+function t() { ¦class X { [¦bar] = ¦1¦; } X; ¦f(); ¦}¦
+function t() { ¦class X { static { ¦X; }¦ } ¦return X;¦ }¦
+function t() { ¦class X { static x = ¦X¦; } ¦return X;¦ }¦
+function t() { ¦class X { m() { ¦X; ¦} } return X;¦ }¦
+function t() { ¦class X { #a = ¦1¦; } ¦return X;¦ }¦
+function t(y) { let X = ¦y; let z = ¦X; ¦return z;¦ }¦
+function t(y) { let X = ¦(¦f(), ¦y); ¦return X;¦ }¦
+function t(y) { let X = ¦y; ¦return X;¦ }¦
+function t(y) { let X = y.¦a; return X;¦ }¦
+function t(y) { let X = ¦y ? y : 1; return X;¦ }¦
+function t() { ¦class X { #a = ¦1¦; } let y = ¦X; ¦return y;¦ }¦
+function t() { ¦class X { #a = ¦1¦; } ¦f(); ¦return X;¦ }¦
+function t() { ¦class X { #a = ¦1¦; } ¦throw X; }¦
+function t() { ¦class X { #a = ¦1¦; } ¦if (X) ¦f(); ¦}¦
+function t() { ¦class X { #a = ¦1¦; } var q = ¦X; ¦f(q); ¦}¦
+function t() { ¦class X { #a = ¦1¦; } X.¦a; ¦}¦
+function t() { ¦class X { #a() {¦} } ¦return X;¦ }¦
+function t() { ¦class X { static #a = ¦1¦; static b() { ¦} } ¦return X;¦ }¦
+function t() { ¦class X { a = ¦1¦; } ¦return X;¦ }¦
+function t() { ¦return ¦class { [¦q] = ¦1¦; };¦ }¦
+function t() { ¦class X { m() { ¦X; ¦} a = ¦1¦; } ¦return X;¦ }¦
+function t() { ¦class X { [¦bar] = ¦1¦; m() { ¦X; ¦} } ¦return X;¦ }¦
+function t() { let Y = ¦class X { m() { ¦X; ¦} }; return Y;¦ }¦
+function t() { let Y = ¦class { [¦bar]() { ¦} #q¦; }; ¦return Y;¦ }¦
+function t() { let Y = ¦class { static #q() { ¦} }; ¦return Y;¦ }¦
+function t() { let Y = ¦class { static m() { ¦} }; ¦return Y;¦ }¦
+var o = ¦{ [`x${y}`]: 1 };¦
+var o = ¦{ [`${y}`]: 1 };¦
+¦class A { [¦`x${y}`]() {¦} }¦
+¦class A { [¦`${y}`]() {¦} }¦
+¦class A { [¦`${y}a`] = ¦1¦; }¦
+¦class A { [¦`${y}${z}`] = ¦1¦; }¦
+¦class A { ['a' ¦+ y] = ¦1¦; }¦
+¦class A { [¦y ? 1 : 2] = ¦1¦; }¦
+¦class A { [¦!y] = ¦1¦; }¦
+¦class A { [¦typeof y] = ¦1¦; }¦
+¦class A { [(¦y, ¦z)] = ¦1¦; }¦
+¦class A { [y ¦|| z] = ¦1¦; }¦
+¦class A { [y ¦= 1] = ¦1¦; }¦
+¦class A { [¦[y]] = ¦1¦; }¦
+¦class A { [¦{}] = ¦1¦; }¦
+¦class A { [y.¦z] = ¦1¦; }¦
+¦class A { [y¦[z]] = ¦1¦; }¦
+¦class A { [¦new y] = ¦1¦; }¦
+¦class A { [¦`a`] = ¦1¦; }¦
+¦class A { [¦1] = ¦1¦; }¦
+¦class A { [¦'a'] = ¦1¦; }¦
+¦class A { [y¦++] = ¦1¦; }¦
+¦class A { [this.¦a] = ¦1¦; }¦
+¦class A { [¦() => ¦1¦] = ¦1¦; }¦
+var f = ¦(a = `x${y}`) => ¦1¦;¦
+function* h() { ¦yield 1; ¦f(); ¦}¦
+function* h() { ¦yield 1; ¦}¦
+function* h() { let x = ¦yield 1; ¦f(); ¦yield 2; ¦g(); ¦}¦
+function* h() { try { ¦yield 1; ¦f(); } finally { ¦g(); } ¦}¦
+function* h() { ¦yield 1; do { } while (¦a); ¦}¦
+async function* h() { ¦yield 1; ¦f(); ¦}¦
+function t(s) { s.detail = ¦Math.¦trunc(s.detail) || 0; ¦}¦
+function t(s) { s.detail = ¦foo.¦trunc(s.detail) || 0; ¦}¦
+function t(v) { if (typeof v[¦Symbol.iterator] !== "function") ¦f(); ¦}¦
+function t(v) { if (typeof v[¦Sym.iterator] !== "function") ¦f(); ¦}¦
+function t(v) { ¦Math.¦a(); ¦}¦
+function t(v) { const az = ¦1, c = ¦Math.¦cos(az), s = ¦Math.¦sin(az); ¦}¦
+function t(v) { ¦Object.¦defineProperty(v); ¦}¦
+function t(v) { ¦s._from = ¦new Set(); ¦}¦
+function t(v) { ¦(v === null ? null : ¦String(v)); ¦}¦
+function t(v) { const was = ¦new Map([1]); ¦}¦
+function t(v) { ¦undefined; ¦NaN; ¦Infinity.x; ¦undefined.x; ¦}¦
+function t(v) { ¦return Math;¦ }¦
+function t(v) { ¦return ¦isNaN(v);¦ }¦
+function t(v) { ¦return Foo;¦ }¦
+function t(v) { ¦return isNaN;¦ }¦
+function t(v) { ¦throw Error; }¦
+function t(v) { ¦eval; ¦eval.x; ¦parseInt.x; ¦Math.x; ¦globalThis.x; ¦window.x; ¦document.x; ¦console.x; ¦}¦
+function t(v) { ¦document.¦x(); ¦}¦
+function t(v) { ¦console.¦x(); ¦}¦
+function t(v) { ¦if (window) ¦v; ¦}¦
+function t(v) { ¦if (Math) ¦v; ¦}¦
+function t(v) { ¦[y]; ¦f([y]); ¦return [y];¦ }¦
+function t(v) { v[¦y]; v[¦y] = 1; v[¦y].z = foo; ¦}¦
+function t(v) { v + ¦y; ¦v = y; v += ¦y; v < ¦foo; ¦}¦
+function t(v) { var o = ¦{ a: y, b: v }; let q = ¦`a${y}`; ¦}¦
+function t(v) { switch (v) { case ¦y: ¦foo; case z: ¦v; } ¦}¦
+function t(v) { for (const ¦a of ¦y) { ¦foo; } for (¦a in ¦y) ¦b; ¦}¦
+function t(v) { ¦with (y) { ¦z; ¦z.a; ¦v[z]; } ¦}¦
+function t(v) { ¦eval('1'); ¦y; ¦v[y]; ¦v.a = y; ¦}¦
+function t(v) { delete v[¦y]; v in ¦y; v instanceof ¦y; ¦}¦
+function t(v) { ¦v(¦y); v.¦a(y); ¦new v(¦y); ¦v(...y); ¦}¦
+function t(v) { typeof v[¦y] === 1; !v[¦y]; -v[¦y]; void v[¦y]; ¦}¦
+function t(v) { ¦v ? y : z; ¦v && y; ¦v ?? y; ¦v?.[y]; ¦}¦
+var g = ¦1, h2 = ¦g; ¦g = h2; ¦g[h2] = g;¦
+let l1 = ¦1, l2 = ¦l1; ¦l1 = l2; ¦l1[l2] = l1;¦
+function t() { const c = ¦1; ¦c(¦y, { a: 1 }); ¦c(¦y); ¦c(¦y, 1); ¦c(¦y, { a: y }); ¦}¦
+const c = ¦1; { const d = ¦1; ¦d(¦y); ¦d(¦y, { a: 1 }); } function u() { ¦c(y); ¦}¦
+function t(v) { const f = ¦(x) => (¦x ? y : 1)¦, g = ¦(x) => ((x, ¦y))¦, h = ¦x => ( /* a */ x === 1 ¦|| y)¦, i = ¦x => (¦{})¦, j = ¦x => (¦y)¦, k = ¦x => (¦[x])¦, l = ¦x => (¦(x) => (¦x)¦)¦; ¦}¦
+function t(v) { ¦return [¦v(y)];¦ }¦
+function t(v) { ¦return [v, y];¦ }¦
+function t(v) { ¦return ¦v([y]);¦ }¦
+function t(v) { for (const ¦a of ¦[v, v.x]) ¦a(¦y); ¦}¦
+function t(v) { ¦v([¦v(y)], y); let q = ¦[v[y]], r = ¦v[[y]]; ¦return { a: v[y] };¦ }¦
+function t(v) { return [...v[¦y]];¦ }¦
+function t(v) { ¦if ([v[y]]) ¦return [, v[y]];¦ ¦}¦
+function t(v) { const c = ¦1; ¦v(c); ¦() => ¦c¦; ¦}¦
+function t(v) { let c = ¦1; ¦v(c); ¦() => ¦c¦; ¦}¦
+function t(v) { let c = ¦1; ¦v(c); ¦() => c¦++¦; ¦}¦
+function t(v) { var c = ¦1; ¦v(c); ¦() => c¦++¦; ¦}¦
+function t(v) { const c = ¦1; ¦v(c, { a: 1 }); ¦() => ¦c¦; ¦}¦
+function t(v) { const c = ¦1; ¦() => { ¦v[c]; ¦v(c); ¦v = c; ¦v + c; ¦}; ¦}¦
+function t(v) { const c = ¦1; ¦() => { const w = ¦v; ¦w[c]; ¦w(c); ¦w = c; ¦w + c; ¦}; ¦}¦
+function t(v) { const c = ¦f(v), d = ¦1; ¦v + c; ¦d(c); ¦d(v); ¦() => { ¦c; ¦v; ¦}; ¦}¦
+{ const a = ¦1, b = ¦2; ¦b(a); ¦() => ¦a¦; }¦
+{ let a = ¦1, b = ¦2; ¦b(a); ¦() => a¦++¦; }¦
+const a1 = ¦1; { const b = ¦2; ¦b(a1); }¦
+let a2 = ¦1; { const b = ¦2; ¦b(a2); ¦a2 = 3; }¦
+{ const v = ¦1; let ¦c; ¦v(c); ¦c = 3; ¦() => ¦c¦; }¦
+{ const v = ¦1; const c = ¦() => ¦c¦; ¦v(c); }¦
+const a1 = ¦1; { const b = ¦2; ¦b(a1); ¦a1; ¦b[a1]; } function f() { const b = ¦2; ¦b(a1); ¦b[a1]; ¦}¦
+function f() { const b = ¦2; ¦b(¦a1); b[¦a1]; ¦b(¦f); ¦b(¦k); ¦b(C); ¦} var k; ¦class C { }¦
