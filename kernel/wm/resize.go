@@ -5,6 +5,8 @@ import (
 	"image/color"
 	"time"
 
+	"godeep/kernel/gpu"
+	"godeep/kernel/input"
 	"godeep/kernel/style"
 )
 
@@ -35,14 +37,89 @@ func (w *Window) leftButtonAt(p image.Point) int {
 	return -1
 }
 
+// leftButtonCluster is the bounding box covering all three traffic-light buttons
+// plus padding, for cluster-hover glyph reveal and damage tracking.
+func (w *Window) leftButtonCluster() image.Rectangle {
+	if !w.m.th.ButtonsLeft || !w.m.th.CloseButton || w.m.th.TitleH == 0 || w.fullscreen == 2 || w.over.on {
+		return image.Rectangle{}
+	}
+	return w.leftButton(0).Union(w.leftButton(2)).Inset(-3 * w.m.th.Scale)
+}
+
 func (m *Manager) drawLeftButtons(w *Window, focused bool, clip image.Rectangle) {
+	hovered := m.hoverBtnWin == w && m.hoverBtnIdx >= 0
+	altHeld := m.mods&(input.ModLAlt|input.ModRAlt) != 0
 	c := [3]color.RGBA{m.th.Close, color.RGBA(style.Warn), color.RGBA(style.Good)}
+	glyph := color.RGBA{0x1a, 0x1b, 0x26, 0xff}
 	for i := range 3 {
-		if !focused {
+		if !focused && !hovered {
 			c[i] = m.th.BorderIdle
 		}
 		b := w.leftButton(i)
-		m.fillRounded(b, b, clip, b.Dx()/2, c[i])
+		if !b.Overlaps(clip) {
+			continue
+		}
+		if !hovered {
+			m.fillRounded(b, b, clip, b.Dx()/2, c[i])
+			continue
+		}
+		kind := i
+		if i == 2 && !altHeld {
+			kind = 3 // opposing fullscreen corners; Option held shows '+' zoom
+		}
+		drawCircleGlyph(m.screen, b, c[i], glyph, kind, clip)
+	}
+}
+
+// drawCircleGlyph draws an anti-aliased disc in box with a crisp dark symbol:
+// 0 = × (close), 1 = − (minimize), 2 = + (zoom), 3 = opposing corners (fullscreen).
+func drawCircleGlyph(s gpu.Surface, box image.Rectangle, disc, glyph color.RGBA, kind int, clip image.Rectangle) {
+	cx, cy := float64(box.Min.X+box.Max.X)/2, float64(box.Min.Y+box.Max.Y)/2
+	rad := float64(box.Dx()) / 2
+	arm := rad * 0.44
+	thick := max(1.0, rad*0.17)
+	r := box.Intersect(clip)
+	pix, stride := s.Pix(), s.Stride()
+	for py := r.Min.Y; py < r.Max.Y; py++ {
+		for px := r.Min.X; px < r.Max.X; px++ {
+			fx, fy := float64(px)+0.5-cx, float64(py)+0.5-cy
+			d := rad - hypot(fx, fy)
+			a := min(1, max(0, d+0.5))
+			if a == 0 {
+				continue
+			}
+			col := disc
+			var ga float64
+			switch kind {
+			case 0: // ×
+				if abs(fx) <= arm+0.5 && abs(fy) <= arm+0.5 {
+					dd := min(abs(fx-fy), abs(fx+fy)) / 1.41421356
+					ga = min(1, max(0, thick/2-dd+0.5))
+				}
+			case 1: // −
+				if abs(fx) <= arm+0.5 {
+					ga = min(1, max(0, thick/2-abs(fy)+0.5))
+				}
+			case 2: // +
+				if abs(fx) <= arm+0.5 && abs(fy) <= arm+0.5 {
+					dd := min(abs(fx), abs(fy))
+					ga = min(1, max(0, thick/2-dd+0.5))
+				}
+			case 3: // opposing corner triangles (fullscreen)
+				inUR := fx >= 0.08*rad && fy <= -0.08*rad && fx-fy <= rad*0.95 && fx <= arm*1.15 && fy >= -arm*1.15
+				inLL := fx <= -0.08*rad && fy >= 0.08*rad && fy-fx <= rad*0.95 && fx >= -arm*1.15 && fy <= arm*1.15
+				if inUR || inLL {
+					ga = 0.88
+				}
+			}
+			if ga > 0 {
+				col = mix(disc, glyph, ga)
+			}
+			p := pix[py*stride+4*px:]
+			under := color.RGBA{p[2], p[1], p[0], 0xff}
+			out := mix(under, col, a)
+			p[0], p[1], p[2] = out.B, out.G, out.R
+		}
 	}
 }
 
@@ -146,39 +223,123 @@ func (w *Window) settle() {
 	}
 }
 
-// snapOnDrop snaps a dragged floating window to the left half, right half, or
-// full work area when released against the corresponding screen edge in macOS
+// snapModeFor returns the snap target zone for pointer p inside work, or
+// (0, false) if p is not against an edge or corner.
+func snapModeFor(work image.Rectangle, p image.Point, scale int) (TileMode, bool) {
+	edge := max(10, 10*scale)
+	corner := max(64, 64*scale)
+	switch {
+	case p.X <= work.Min.X+edge:
+		if p.Y <= work.Min.Y+corner {
+			return TileTopLeft, true
+		}
+		if p.Y >= work.Max.Y-corner {
+			return TileBottomLeft, true
+		}
+		return TileLeft, true
+	case p.X >= work.Max.X-edge:
+		if p.Y <= work.Min.Y+corner {
+			return TileTopRight, true
+		}
+		if p.Y >= work.Max.Y-corner {
+			return TileBottomRight, true
+		}
+		return TileRight, true
+	case p.Y <= work.Min.Y+edge:
+		if p.X <= work.Min.X+corner {
+			return TileTopLeft, true
+		}
+		if p.X >= work.Max.X-corner {
+			return TileTopRight, true
+		}
+		return TileTop, true
+	}
+	return 0, false
+}
+
+// snapRectFor computes the target frame rectangle for a directional/quarter
+// snap mode within work, respecting gapsOut and gapsIn.
+func snapRectFor(work image.Rectangle, mode TileMode, gapsOut, gapsIn int) image.Rectangle {
+	r := work.Inset(gapsOut)
+	midX := (work.Min.X + work.Max.X) / 2
+	midY := (work.Min.Y + work.Max.Y) / 2
+	switch mode {
+	case TileLeft:
+		r.Max.X = midX - gapsIn
+	case TileRight:
+		r.Min.X = midX + gapsIn
+	case TileTopHalf:
+		r.Max.Y = midY - gapsIn
+	case TileBottomHalf:
+		r.Min.Y = midY + gapsIn
+	case TileTopLeft:
+		r.Max.X = midX - gapsIn
+		r.Max.Y = midY - gapsIn
+	case TileTopRight:
+		r.Min.X = midX + gapsIn
+		r.Max.Y = midY - gapsIn
+	case TileBottomLeft:
+		r.Max.X = midX - gapsIn
+		r.Min.Y = midY + gapsIn
+	case TileBottomRight:
+		r.Min.X = midX + gapsIn
+		r.Min.Y = midY + gapsIn
+	}
+	return r
+}
+
+// drawSnapPreview paints the translucent Sequoia snap-zone ghost outline
+// while a floating window is dragged against a screen edge or corner.
+func (m *Manager) drawSnapPreview(clip image.Rectangle) {
+	if !m.snapOK || m.snapRect.Empty() || !m.snapRect.Overlaps(clip) {
+		return
+	}
+	s := m.th.Scale
+	rad := max(m.th.CornerRadius, 10*s)
+	bw := max(2, 2*s)
+	accent := m.th.BorderFocus
+	if accent.A == 0 {
+		accent = color.RGBA(m.th.look().Accent)
+	}
+	r := m.snapRect.Intersect(clip)
+	pix, stride := m.screen.Pix(), m.screen.Stride()
+	m.paintRounded(r, m.snapRect, rad, func(row []byte, _, _, _ int) {
+		for i := 0; i < len(row); i += 4 {
+			row[i] = over(accent.B, row[i], 46)
+			row[i+1] = over(accent.G, row[i+1], 46)
+			row[i+2] = over(accent.R, row[i+2], 46)
+		}
+	}, func(x, y int) (byte, byte, byte) {
+		p := pix[y*stride+4*x:]
+		return over(accent.B, p[0], 46), over(accent.G, p[1], 46), over(accent.R, p[2], 46)
+	})
+	// Crisp border band around the preview outline.
+	in := m.snapRect.Inset(bw)
+	for _, part := range around(r, in) {
+		m.fillRounded(part, m.snapRect, clip, rad, accent)
+	}
+}
+
+// snapOnDrop snaps a dragged floating window to a half, quarter, or full work
+// area when released against the corresponding screen edge or corner in macOS
 // (non-tiling) mode.
 func (m *Manager) snapOnDrop(w *Window, p image.Point) {
 	if m.th.Tiling || !w.floating || w.over.on || w.fullscreen != 0 {
 		return
 	}
-	work := m.workRect(w.ws)
-	margin := max(8, 8*m.th.Scale)
-	switch {
-	case p.X <= work.Min.X+margin:
-		m.tileFloating(w, TileLeft)
-	case p.X >= work.Max.X-margin:
-		m.tileFloating(w, TileRight)
-	case p.Y <= work.Min.Y+margin:
-		m.tileFloating(w, TileTop)
+	if mode, ok := snapModeFor(m.workRect(w.ws), p, m.th.Scale); ok {
+		m.tileFloating(w, mode)
 	}
 }
 
-// tileFloating puts w in a half of the screen, over all of it or in its
-// middle, as macOS tiles windows; the frame it had comes back with
-// TileRestore.
+// tileFloating puts w in a half, quarter, all of the screen or its middle, as
+// macOS tiles windows; the frame it had comes back with TileRestore.
 func (m *Manager) tileFloating(w *Window, mode TileMode) {
 	m.damage = m.damage.Union(w.outer())
 	w.fullscreen = 0
 	was, work := w.frame(), m.workRect(w.ws)
-	r := work.Inset(m.th.GapsOut)
-	mid := (work.Min.X + work.Max.X) / 2
+	var r image.Rectangle
 	switch mode {
-	case TileLeft:
-		r.Max.X = mid - m.th.GapsIn
-	case TileRight:
-		r.Min.X = mid + m.th.GapsIn
 	case TileCenter:
 		at := work.Min.Add(work.Size().Sub(was.Size()).Div(2))
 		r = image.Rectangle{Min: at, Max: at.Add(was.Size())}
@@ -186,6 +347,8 @@ func (m *Manager) tileFloating(w *Window, mode TileMode) {
 		if r = w.untiled; r.Empty() {
 			r = was
 		}
+	default:
+		r = snapRectFor(work, mode, m.th.GapsOut, m.th.GapsIn)
 	}
 	switch {
 	case mode == TileRestore:

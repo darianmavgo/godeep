@@ -169,9 +169,11 @@ type desktop struct {
 	input   lastInput                    // when the person last did something (energy.go)
 	layouts atomic.Int32                 // how many keyboard layouts there are to switch between
 
-	menuTitle string       // the open menu's; the main loop's
-	items     *openMenu    // the open menu of items, or nil; the main loop's
-	listed    []*wm.Window // the windows the open menu names (window:N); the main loop's
+	menuTitle string            // the open menu's; the main loop's
+	items     *openMenu         // the open menu of items, or nil; the main loop's
+	listed    []*wm.Window      // the windows the open menu names (window:N); the main loop's
+	swItems   []wm.SwitcherItem // open Cmd+Tab switcher items; the main loop's
+	swSel     int               // selected index in swItems; the main loop's
 
 	ctx context.Context // the desktop's: windows opened for commands live as long as it
 
@@ -584,6 +586,37 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 			}
 		},
 		Keys: func(e input.Event) bool {
+			if dk.m.SwitcherActive() {
+				if e.Kind == input.KeyUp {
+					if e.Mods&(input.ModLGUI|input.ModRGUI) == 0 || e.Code == 0xe3 || e.Code == 0xe7 {
+						act("switch_commit", 0, false)
+					}
+					return true
+				}
+				if e.Kind == input.KeyDown {
+					switch e.Code {
+					case 0x2b: // Tab
+						if e.Mods&(input.ModLShift|input.ModRShift) != 0 {
+							act("switch", -1, false)
+						} else {
+							act("switch", 1, false)
+						}
+					case 0x4f: // Right
+						act("switch", 1, false)
+					case 0x50: // Left
+						act("switch", -1, false)
+					case 0x14: // Q
+						act("switch_quit", 0, false)
+					case 0x0b: // H
+						act("switch_hide", 0, false)
+					case 0x29: // Esc
+						act("switch_cancel", 0, false)
+					case 0x28, 0x58: // Return / Enter
+						act("switch_commit", 0, false)
+					}
+				}
+				return true
+			}
 			if input.IsModifier(e.Code) {
 				if e.Kind == input.KeyDown && e.Code&3 == 0 { // Ctrl silences the narrator
 					dk.house.voice.silence()
@@ -690,9 +723,13 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 			default:
 			}
 		},
-		Status:       func() wm.BarStatus { return tray.get() },
-		OverlayClick: func(line int) { act("overlay_click", line, false) },
-		RightClick:   dk.rightClick,
+		Status:        func() wm.BarStatus { return tray.get() },
+		OverlayClick:  func(line int) { act("overlay_click", line, false) },
+		SwitcherClick: func(idx int) { act("switch_click", idx, false) },
+		ZoomMenu: func(_ *wm.Window, p image.Point) {
+			dk.popupAt(p, "Tile & Move", zoomMenuItems(), nil)
+		},
+		RightClick: dk.rightClick,
 	})
 	ran := make(chan error, 1)
 	if !p.Go(func(context.Context) { ran <- dk.m.Run(ctx) }) {
@@ -841,6 +878,65 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 						dk.house.banner("Power", err.Error())
 					}
 				}
+			case "switch":
+				shut()
+				if !dk.m.SwitcherActive() {
+					dk.swItems = dk.buildSwitcherItems(ctx)
+					if len(dk.swItems) == 0 {
+						break
+					}
+					if len(dk.swItems) == 1 {
+						dk.swSel = 0
+					} else if a.arg >= 0 {
+						dk.swSel = 1
+					} else {
+						dk.swSel = len(dk.swItems) - 1
+					}
+				} else if len(dk.swItems) > 0 {
+					n := len(dk.swItems)
+					dk.swSel = (dk.swSel + a.arg + n) % n
+				}
+				_ = dk.m.SetSwitcher(ctx, dk.swItems, dk.swSel)
+			case "switch_commit":
+				_ = dk.m.HideSwitcher(ctx)
+				if dk.swSel >= 0 && dk.swSel < len(dk.swItems) {
+					_ = dk.m.FocusApp(ctx, dk.swItems[dk.swSel].App)
+				}
+				dk.swItems, dk.swSel = nil, 0
+			case "switch_click":
+				_ = dk.m.HideSwitcher(ctx)
+				if a.arg >= 0 && a.arg < len(dk.swItems) {
+					_ = dk.m.FocusApp(ctx, dk.swItems[a.arg].App)
+				}
+				dk.swItems, dk.swSel = nil, 0
+			case "switch_cancel":
+				_ = dk.m.HideSwitcher(ctx)
+				dk.swItems, dk.swSel = nil, 0
+			case "switch_quit":
+				if dk.swSel >= 0 && dk.swSel < len(dk.swItems) {
+					app := dk.swItems[dk.swSel].App
+					dk.closeAll(ctx, app)
+					dk.swItems = append(dk.swItems[:dk.swSel], dk.swItems[dk.swSel+1:]...)
+					if len(dk.swItems) == 0 {
+						dk.swSel = 0
+						_ = dk.m.HideSwitcher(ctx)
+					} else {
+						if dk.swSel >= len(dk.swItems) {
+							dk.swSel = len(dk.swItems) - 1
+						}
+						_ = dk.m.SetSwitcher(ctx, dk.swItems, dk.swSel)
+					}
+				}
+			case "switch_hide":
+				if dk.swSel >= 0 && dk.swSel < len(dk.swItems) {
+					app := dk.swItems[dk.swSel].App
+					_ = dk.m.HideApp(ctx, app)
+					dk.swItems[dk.swSel].Hidden = true
+					_ = dk.m.SetSwitcher(ctx, dk.swItems, dk.swSel)
+				}
+			case "cycle_app":
+				app, _ := dk.frontApp(ctx)
+				_ = dk.m.CycleAppFocus(ctx, app, a.arg)
 			case "cycle":
 				_ = dk.m.CycleFocus(ctx, a.arg)
 			case "minimize":
@@ -853,12 +949,30 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 				_ = dk.m.Tile(ctx, dk.m.Focused(ctx), wm.TileLeft)
 			case "tile_right":
 				_ = dk.m.Tile(ctx, dk.m.Focused(ctx), wm.TileRight)
+			case "tile_top_half":
+				_ = dk.m.Tile(ctx, dk.m.Focused(ctx), wm.TileTopHalf)
+			case "tile_bottom_half":
+				_ = dk.m.Tile(ctx, dk.m.Focused(ctx), wm.TileBottomHalf)
+			case "tile_top_left":
+				_ = dk.m.Tile(ctx, dk.m.Focused(ctx), wm.TileTopLeft)
+			case "tile_top_right":
+				_ = dk.m.Tile(ctx, dk.m.Focused(ctx), wm.TileTopRight)
+			case "tile_bottom_left":
+				_ = dk.m.Tile(ctx, dk.m.Focused(ctx), wm.TileBottomLeft)
+			case "tile_bottom_right":
+				_ = dk.m.Tile(ctx, dk.m.Focused(ctx), wm.TileBottomRight)
 			case "tile_center":
 				_ = dk.m.Tile(ctx, dk.m.Focused(ctx), wm.TileCenter)
 			case "tile_top":
 				_ = dk.m.Tile(ctx, dk.m.Focused(ctx), wm.TileTop)
 			case "tile_restore":
 				_ = dk.m.Tile(ctx, dk.m.Focused(ctx), wm.TileRestore)
+			case "force_quit":
+				shut()
+				dk.openForceQuit(ctx)
+			case "activity":
+				shut()
+				dk.openActivity(ctx)
 			case "ws":
 				_ = dk.m.SwitchWorkspace(ctx, a.arg)
 			case "step_ws":
@@ -931,7 +1045,9 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 					show(m)
 				}
 			case "popup":
-				a.menu.at = dk.m.PointerAt(ctx)
+				if a.menu.at.Eq(image.Point{}) {
+					a.menu.at = dk.m.PointerAt(ctx)
+				}
 				show(a.menu)
 			case "menu_close":
 				if overlayKind == "items" {
@@ -1277,7 +1393,8 @@ var menuApps = []deskApp{
 	{"Claude", "AI in a terminal (claude)", inTerminal("claude")},
 	{"Grok", "AI in a terminal (grok)", inTerminal("grok")},
 	{"Antigravity", "AI in a terminal (agy)", inTerminal("agy")},
-	{"Activity", "Processes and memory (top)", inTerminal("top")},
+	{"Activity", "Processes, CPU and memory (activity)", func(ctx context.Context, dk *desktop) { dk.openActivity(ctx) }},
+	{"Force Quit", "Force quit unresponsive apps (forcequit)", func(ctx context.Context, dk *desktop) { dk.openForceQuit(ctx) }},
 	{"About System", "The software, the hardware and the Mac's whole device tree (about)", func(ctx context.Context, dk *desktop) { dk.openAbout(groupOverview) }},
 	{"Apple Neural Engine", "Live ANE Task Manager, 20-unit health grid, 8 Task Queues & DART explorer (ane)", func(ctx context.Context, dk *desktop) { dk.openANEDemo() }},
 	{"Hardware", "Devices and drivers (lsdev)", inTerminal("lsdev")},

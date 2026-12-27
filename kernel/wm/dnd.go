@@ -120,6 +120,8 @@ func (m *Manager) modalMove(p image.Point) bool {
 	switch {
 	case m.pick.on:
 		m.pickMove(p)
+	case m.switcher.on:
+		m.switcherHover(p)
 	case m.over.on:
 		m.overviewMove(p)
 	case m.dnd.on:
@@ -145,6 +147,19 @@ func (m *Manager) modalButton(e input.Event) bool {
 			m.dragEnd(true)
 		}
 	case m.toastClick(e):
+	case m.switcher.on:
+		if e.Down && e.Code == 0 {
+			idx := -1
+			for i, t := range m.switcher.tiles {
+				if m.ptr.In(t) {
+					idx = i
+					break
+				}
+			}
+			if m.opt.SwitcherClick != nil {
+				m.opt.SwitcherClick(idx)
+			}
+		}
 	case m.over.on:
 		m.overviewButton(e)
 	default:

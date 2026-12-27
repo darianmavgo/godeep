@@ -202,6 +202,12 @@ type Options struct {
 	// notice is clicked: open, or put away with another button. Same rule
 	// as Keys.
 	ToastClick func(id int64, open bool)
+	// SwitcherClick, if set, is called (on the compositor's goroutine) when the
+	// Cmd+Tab app switcher HUD is clicked (idx >= 0 for a tile, -1 outside).
+	SwitcherClick func(idx int)
+	// ZoomMenu, if set, is called (on the compositor's goroutine) when hovering
+	// or right-clicking the green zoom button on a floating window.
+	ZoomMenu func(w *Window, anchor image.Point)
 	// Now returns the current wall-clock time for the top bar (nil: time.Now).
 	Now func() time.Time
 }
@@ -316,7 +322,17 @@ type Manager struct {
 	filter  compositor.Filter
 	modal   atomic.Bool // pick or overview takes the keyboard
 	button  bool        // the left button is down
-	sizing  sizing      // a window being resized by its edge (resize.go)
+	sizing        sizing        // a window being resized by its edge (resize.go)
+	switcher      switcherState // Cmd+Tab app switcher HUD (switcher.go)
+	switcherOn    atomic.Bool
+	snapOK        bool
+	snapMode      TileMode
+	snapRect      image.Rectangle
+	mods          byte // last seen modifier bitmask (for Option-click zoom & glyphs)
+	hoverBtnWin   *Window
+	hoverBtnIdx   int // -1 when not hovering a leftButton cluster
+	zoomMenuFired bool
+	zoomTimer     *time.Timer
 }
 
 // New returns a compositor for d with the Classic theme; Run starts it.
@@ -331,6 +347,7 @@ func NewWith(d gpu.Display, opt Options) *Manager {
 		done:        make(chan struct{}),
 		ws:          1,
 		prevWS:      1,
+		hoverBtnIdx: -1,
 		masterRatio: 0.5,
 	}
 	m.th = &m.opt.Theme
@@ -386,6 +403,10 @@ func (m *Manager) Run(ctx context.Context) error {
 		return err
 	}
 	defer func() {
+		if m.zoomTimer != nil {
+			m.zoomTimer.Stop()
+			m.zoomTimer = nil
+		}
 		m.comp.Close()
 		m.compCancel()
 	}()
@@ -396,9 +417,23 @@ func (m *Manager) Run(ctx context.Context) error {
 	m.ptr = m.size.Div(2)
 	m.flush()
 	for {
+		var zoomCh <-chan time.Time
+		if m.zoomTimer != nil {
+			zoomCh = m.zoomTimer.C
+		}
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-zoomCh:
+			m.zoomTimer = nil
+			if m.hoverBtnWin != nil && m.hoverBtnIdx == 2 && !m.zoomMenuFired &&
+				!m.hoverBtnWin.closed && m.drag == nil && m.sizing.win == nil &&
+				m.overlayTitle == "" && !m.over.on && !m.pick.on && !m.switcher.on && m.opt.ZoomMenu != nil {
+				m.zoomMenuFired = true
+				b := m.hoverBtnWin.leftButton(2)
+				m.opt.ZoomMenu(m.hoverBtnWin, image.Pt(b.Min.X, b.Max.Y+4*m.th.Scale))
+			}
+			m.flush()
 		case <-resized:
 			if err := m.setupScreen(ctx); err != nil {
 				return err
@@ -728,6 +763,12 @@ const (
 	TileCenter
 	TileTop
 	TileRestore
+	TileTopLeft
+	TileTopRight
+	TileBottomLeft
+	TileBottomRight
+	TileTopHalf
+	TileBottomHalf
 )
 
 // CycleFocus cycles focus forward (dir >= 0) or backward (dir < 0) through
@@ -1189,6 +1230,14 @@ func (m *Manager) remove(win *Window) {
 	if m.hover == win {
 		m.hover = nil
 	}
+	if m.hoverBtnWin == win {
+		m.hoverBtnWin = nil
+		m.hoverBtnIdx = -1
+		if m.zoomTimer != nil {
+			m.zoomTimer.Stop()
+			m.zoomTimer = nil
+		}
+	}
 	if m.focus == win {
 		m.focus = nil
 		m.focusAtomic.Store(nil)
@@ -1300,6 +1349,21 @@ func (m *Manager) movePointer(p image.Point) {
 		}
 		m.drag.at = to
 		m.damage = m.damage.Union(m.drag.outer())
+		if !m.th.Tiling && m.drag.floating && !m.drag.over.on && m.drag.fullscreen == 0 {
+			work := m.workRect(m.drag.ws)
+			mode, ok := snapModeFor(work, p, m.th.Scale)
+			var rect image.Rectangle
+			if ok {
+				rect = snapRectFor(work, mode, m.th.GapsOut, m.th.GapsIn)
+			}
+			if ok != m.snapOK || rect != m.snapRect || mode != m.snapMode {
+				m.damage = m.damage.Union(m.snapRect).Union(rect)
+				m.snapOK, m.snapMode, m.snapRect = ok, mode, rect
+			}
+		} else if m.snapOK {
+			m.damage = m.damage.Union(m.snapRect)
+			m.snapOK, m.snapRect = false, image.Rectangle{}
+		}
 		return
 	}
 	m.overlayHover(p)
@@ -1330,6 +1394,37 @@ func (m *Manager) movePointer(p image.Point) {
 			}
 		}
 		m.hover = hover
+	}
+	btnWin := w
+	btnIdx := -1
+	if w != nil && m.th.ButtonsLeft && m.th.CloseButton {
+		if cl := w.leftButtonCluster(); p.In(cl) {
+			btnIdx = w.leftButtonAt(p)
+			if btnIdx < 0 {
+				btnIdx = 99 // inside cluster gap: still reveal glyphs on all 3 dots
+			}
+		} else {
+			btnWin = nil
+		}
+	} else {
+		btnWin = nil
+	}
+	if btnWin != m.hoverBtnWin || btnIdx != m.hoverBtnIdx {
+		for _, x := range []*Window{m.hoverBtnWin, btnWin} {
+			if x != nil {
+				m.damage = m.damage.Union(x.leftButtonCluster())
+			}
+		}
+		m.hoverBtnWin = btnWin
+		m.hoverBtnIdx = btnIdx
+		m.zoomMenuFired = false
+		if m.zoomTimer != nil {
+			m.zoomTimer.Stop()
+			m.zoomTimer = nil
+		}
+		if btnWin != nil && btnIdx == 2 && m.opt.ZoomMenu != nil && m.overlayTitle == "" && !m.over.on && !m.pick.on && !m.switcher.on {
+			m.zoomTimer = time.NewTimer(350 * time.Millisecond)
+		}
 	}
 	if w != nil && p.In(w.content()) {
 		l := p.Sub(w.content().Min)
@@ -1409,8 +1504,14 @@ func (m *Manager) handle(e input.Event) {
 				return
 			}
 			if i := w.leftButtonAt(m.ptr); i > 0 {
+				if m.zoomTimer != nil {
+					m.zoomTimer.Stop()
+					m.zoomTimer = nil
+				}
 				if i == 1 {
 					m.minimize(w)
+				} else if m.mods&(input.ModLAlt|input.ModRAlt) != 0 {
+					m.toggleFullscreen(w, 1) // Option-click green button zooms instead of fullscreen
 				} else {
 					m.toggleFullscreen(w, 2)
 				}
@@ -1443,6 +1544,10 @@ func (m *Manager) handle(e input.Event) {
 		}
 		if !e.Down && m.drag != nil {
 			w := m.drag
+			if m.snapOK {
+				m.damage = m.damage.Union(m.snapRect)
+				m.snapOK, m.snapRect = false, image.Rectangle{}
+			}
 			m.droppedOn(w)
 			m.drag = nil
 			m.snapOnDrop(w, m.ptr)
@@ -1470,6 +1575,12 @@ func (m *Manager) handle(e input.Event) {
 			send(m.focus, e)
 		}
 	case input.KeyDown, input.KeyUp:
+		oldAlt := m.mods&(input.ModLAlt|input.ModRAlt) != 0
+		m.mods = e.Mods
+		newAlt := m.mods&(input.ModLAlt|input.ModRAlt) != 0
+		if oldAlt != newAlt && m.hoverBtnWin != nil {
+			m.damage = m.damage.Union(m.hoverBtnWin.leftButtonCluster())
+		}
 		m.repeats = 0
 		if m.modalKey(e) {
 			return
@@ -1583,8 +1694,14 @@ func (m *Manager) drawScene(r image.Rectangle) {
 		}
 		for _, w := range m.wins {
 			if w.visible() && w.floating {
+				if m.snapOK && w == m.drag {
+					m.drawSnapPreview(r)
+				}
 				m.drawWindow(w, r)
 			}
+		}
+		if m.snapOK && (m.drag == nil || !m.drag.visible() || !m.drag.floating) {
+			m.drawSnapPreview(r)
 		}
 		focusedTrueFS := m.focus != nil && m.focus.visible() && m.focus.fullscreen == 2
 		if n := m.notch(); focusedTrueFS && !m.barVisible() && !n.Empty() {
@@ -1596,6 +1713,9 @@ func (m *Manager) drawScene(r image.Rectangle) {
 		}
 		if m.overlayTitle != "" {
 			m.drawOverlay(r)
+		}
+		if m.switcher.on {
+			m.drawSwitcher(r)
 		}
 	}
 	m.drawToasts(r)
@@ -2042,6 +2162,16 @@ func (m *Manager) rightClick(w *Window) bool {
 	}
 	m.raise(w)
 	m.setFocus(w)
+	if w.leftButtonAt(m.ptr) == 2 && m.opt.ZoomMenu != nil {
+		b := w.leftButton(2)
+		m.zoomMenuFired = true
+		if m.zoomTimer != nil {
+			m.zoomTimer.Stop()
+			m.zoomTimer = nil
+		}
+		m.opt.ZoomMenu(w, image.Pt(b.Min.X, b.Max.Y+4*m.th.Scale))
+		return true
+	}
 	if !m.ptr.In(w.content()) || w.own.on && w.moves(m.ptr) {
 		return m.opt.RightClick != nil && m.opt.RightClick(w, m.ptr)
 	}

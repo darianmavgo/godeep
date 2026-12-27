@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1241 capabilities of 175 drivers and subsystems: 273 confirmed native, 10 seen on Parallels.
+1244 capabilities of 175 drivers and subsystems: 273 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -284,6 +284,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Appearance settings pane and command | 2026-12-19 21:21 |  | 2026-12-21 07:33 | Confirmed natively on M1 Pro (192.168.4.200, 3511f410): appearance builtin reports live theme/accent/wallpaper/corners/border/gaps/shadow/bar/density state from godeep.db |
 | F5 speech-to-text dictation (dictate + Gemini API + aop.Mic) | 2026-12-21 07:43 |  |  | Implemented pure-Go 16kHz mono WAV encoder + Gemini generateContent speech-to-text transcription over cap.Net in apps/sh/dictate.go, dictate [SECONDS]/--file builtin, and MacBook F5 key toggle (press to record from aop.Mic, press again to transcribe + copy to clipboard); 5x host tests, nofakes, go vet, and applem1 build pass; pending native Mac mic + API key test |
 | Files window | 2026-12-16 20:45 |  | 2026-12-16 23:47 | Boot 30: lists, moves a file by dragging it onto a folder, Cmd+Delete; pictures looked at. Fixed after it: a press right after a drag counted as a double click |
+| Force Quit dialog & Activity Monitor Gio app | 2026-12-26 19:41 |  |  | Built Force Quit Applications (Opt+Cmd+Esc, forcequit) and native Gio Activity Monitor (activity); needs native Mac verification |
 | GoDeep Ocean default wallpaper and Appearance wallpaper asset picker | 2026-12-22 14:16 |  | 2026-12-22 14:19 | Confirmed natively on M1 Pro (192.168.4.200, b:72397abf): GoDeep Ocean (godeep_wallpaper_ocean.webp) renders full-bleed through DCP on boot, appearance wallpaper ls reports built-in + godeep.db wallpapers, Settings -> Appearance keeps live state across polls with thumbnail cards and inline VFS asset/image importer, and Files supports Set as Wallpaper |
 | POSIX shell polish (mkdir -p, which/type, grep -E/-i/-n/-v/-c/-l/-q) | 2026-12-20 22:55 |  |  | Added mkdir -p/--parents/-v (apps/sh/fscmds.go), which [-a] and type [-a][-t] builtins (apps/sh/which.go), and POSIX grep flags (-E/-F/-i/-n/-v/-c/-l/-q/-h/-H/-e + VFS file args + exit status 1 on no-match in apps/coreutils/text.go); 5x host tests, nofakes, go vet, and applem1 build pass |
 | Settings panes open without waiting | 2026-12-17 18:01 |  | 2026-12-17 17:57 | A pane's values took 2.07 s before Wi-Fi joined (waiting for the network stack); now 72 ms, the Network pane says 'the network is still starting' (picture looked at). |
@@ -975,6 +976,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | CycleFocus cross-workspace switch and full damage on fullscreen exit | 2026-12-21 18:02 |  |  | CycleFocus now switches to target.ws when cycling to a window on another workspace and damages m.all() so the menu bar and newly focused window redraw cleanly over a fullscreen window; verified 3x |
+| Sequoia snap preview, quarter tiling & traffic-light polish | 2026-12-26 19:41 |  |  | Built live drag snap ghost preview, quarter zones, green-button hover/right-click tile menu, cluster-hover traffic-light glyphs, and Option-zoom; needs native Mac verification |
 | bar and full screen clear of the notch in every mode | 2026-12-17 07:21 |  | 2026-12-17 10:30 | Added fitFull (non-notched scale-3 tray/menu trimming), fitLeft (left-of-notch menu trimming), and wm.State BarItems+Notch inspection; extended TestDesktop (rightclick, F6-F12 fnkeys + Now Playing, tray pill clicks) and TestSettings (macos scale-3 bar bounds check). Host 50x -race and applem1 build pass; not tested against the real Mac yet (needs next hwloop boot) |
 | compact macOS chrome font sizing, Appearance font controls, and MacOSParity doc | 2026-12-21 16:52 |  |  | Added wm.ChromeFontSize (12.5dp base, clamped gentle scaling) and 50% TopBarH cap so window title bars and menu bar stay compact at Retina + 150% text; added Text size (85%-150%) and Title bar & menu bar font (Auto/Compact/Regular/Large) controls in Settings -> Appearance; added docs/mac/MacOSParity.md; host-verified 3x, deploying to M1 Pro |
 | desktop: tiling, workspaces, bar, terminals | 2026-11-27 14:48 | 2026-11-28 23:20 | 2026-12-01 14:47 |  |
@@ -985,6 +987,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | floating windows: title buttons, resize by edges, halves | 2026-12-17 07:21 |  | 2026-12-17 07:27 | Title buttons and the live switch to tiling seen in pictures of the 07:27 boot. Left: resizing by edges and halves by hand |
 | fullscreen top-edge menu bar reveal and window switch | 2026-12-21 17:56 |  |  | Fixed kernel/wm barVisible() so top menu bar auto-reveals when moving pointer to top edge in fullscreen (macOS parity) and immediately reappears when switching focus to a non-fullscreen window like Doc; verified 3x with TestFullscreenBarRevealAndSwitch |
 | house look: rounded windows, menus and notices as cards | 2026-12-17 06:13 |  | 2026-12-17 09:31 | Rounded windows, card menus and notices looked at in the 09:31 boot's pictures, in both modes. Left: what the corners cost when a full screen is drawn, not measured on the Mac. |
+| macOS Cmd+Tab app switcher & Cmd+grave app window cycling | 2026-12-26 19:41 |  |  | Built visual MRU app switcher HUD (Q/H/click/Cmd-release), same-app Cmd+grave cycling, and host layout tests; needs native Mac verification |
 | menus hanging from the bar, searchable list | 2026-12-17 07:21 |  | 2026-12-17 07:27 | Window menu and Omarchy's Go list in pictures from the 07:27 boot. Left: a person's clicks |
 | notices (toasts) | 2026-12-16 20:45 |  | 2026-12-16 23:40 | Boot 29, TestDesktop: shown and gone after 5 s; picture looked at |
 | pointer and scroll speed, natural scrolling | 2026-12-17 04:45 |  |  | Natural scrolling is the default, as on a Mac. Host-tested. Not tested on the Mac; needs a native boot. |
