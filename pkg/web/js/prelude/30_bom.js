@@ -4819,7 +4819,7 @@
     if (kind === "2d") {
       if (webglCtxs.has(canvas)) return null;
       let c = canvasCtxs.get(canvas);
-      if (!c) { c = new CanvasRenderingContext2D(canvas, attrs); canvasCtxs.set(canvas, c); }
+      if (!c) { c = new CanvasRenderingContext2D(canvas, attrs); canvasCtxs.set(canvas, c); _int.__place("canvasContextCreated"); }
       return c;
     }
     if (kind === "webgl" || kind === "experimental-webgl" || kind === "webgl2") {
@@ -4828,6 +4828,7 @@
       if (!c) {
         c = kind === "webgl2" ? new WebGL2RenderingContext(canvas, attrs) : new WebGLRenderingContext(canvas, attrs, 1);
         webglCtxs.set(canvas, c);
+        _int.__place("canvasContextCreated");
       }
       return c;
     }
@@ -5282,6 +5283,7 @@
     return id < 0 ? g : windowOf(id);
   });
   define(g, "close", () => {
+    _int.__place("DOMWindow.close");
     define(g, "closed", true);
     host("windowClose");
   });
@@ -5442,7 +5444,7 @@
       ...(mode.gpc ? { globalPrivacyControl: !!mode.gpcOn } : {}),
       userActivation: { get hasBeenActive() { return !!host("windowActive").ever; }, get isActive() { return !!host("windowActive").now; } },
       wakeLock: new WakeLock(wakeLockSecret),
-      geolocation: { getCurrentPosition(ok, err) { if (device?.place && !_int.__insecure) tellPlace(ok, err); else if (err) err({ code: 1, message: _int.__insecure ? "Only secure origins are allowed (see: https://goo.gl/Y0ZkNV)." : "User denied Geolocation", PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 }); }, watchPosition(ok, err) { if (!device?.place || _int.__insecure) return 0; watches.set(++watched, [ok, err]); tellPlace(ok, err); return watched; }, clearWatch(id) { watches.delete(id); } },
+      geolocation: { getCurrentPosition(ok, err) { _int.__place("Geolocation.getCurrentPosition"); if (device?.place && !_int.__insecure) tellPlace(ok, err); else if (err) err({ code: 1, message: _int.__insecure ? "Only secure origins are allowed (see: https://goo.gl/Y0ZkNV)." : "User denied Geolocation", PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 }); }, watchPosition(ok, err) { _int.__place("Geolocation.watchPosition"); if (!device?.place || _int.__insecure) return 0; watches.set(++watched, [ok, err]); tellPlace(ok, err); return watched; }, clearWatch(id) { watches.delete(id); } },
       mediaCapabilities: { decodingInfo() { return Promise.resolve({ supported: true, smooth: true, powerEfficient: true }); }, encodingInfo() { return Promise.resolve({ supported: true, smooth: true, powerEfficient: true }); } },
       mediaSession: { metadata: null, playbackState: "none", setActionHandler() {}, setPositionState() {} },
       scheduling: { isInputPending() { return false; } },

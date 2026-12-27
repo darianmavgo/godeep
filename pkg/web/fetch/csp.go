@@ -95,6 +95,9 @@ type Violation struct {
 	why           string   // Message, if not made from the rest
 }
 
+// Rule is the directive that decided, as the policy has it.
+func (v *Violation) Rule() string { return v.Effective + " " + strings.Join(v.sources, " ") }
+
 // Error implements error.
 func (v *Violation) Error() string {
 	return fmt.Sprintf("%s: refused by Content-Security-Policy directive %s", v.Blocked, v.Effective)

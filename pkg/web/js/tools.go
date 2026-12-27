@@ -24,6 +24,7 @@ type Message struct {
 	Frames  []v8.Frame // the functions that ran, the innermost first
 	Text    string     // as the log has it; for an error "Uncaught", or "Uncaught (in promise)"
 	Console string     // of which console.context; "" for console itself
+	Page    string     // the address of the page that said it, of one that is gone
 
 	// Of an error:
 	ID           int
@@ -363,4 +364,25 @@ func NodeName(n *dom.Node) (name string, doctype bool) {
 		return n.Tag, true
 	}
 	return "#document-fragment", false
+}
+
+// Told are the messages that there are, for when r is gone: without the objects in them.
+func (r *Runtime) Told() []*Message {
+	l := make([]*Message, 0, len(r.said))
+	for _, m := range r.said {
+		t := &Message{Type: m.Type, Time: m.Time, Console: m.Console, Page: r.DocumentURL, Frames: m.Frames, Script: m.Script, Text: m.Text, ID: m.ID, Whole: m.Whole, URL: m.URL, Line: m.Line, Column: m.Column}
+		if t.Type != "" {
+			t.Args = []value.Value{value.FromString(m.Text)}
+		}
+		l = append(l, t)
+	}
+	return l
+}
+
+// NodeBehind is the node that v is, or that of a frame's page that it stands for, or nil.
+func (r *Runtime) NodeBehind(v value.Value) (n *dom.Node) {
+	if n = NodeOf(v); n == nil && r.dom != nil && v8.IsFar(v) {
+		r.Do(false, 0, func(ctx context.Context) { n = r.dom.behind(ctx, v) })
+	}
+	return n
 }

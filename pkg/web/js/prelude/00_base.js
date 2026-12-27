@@ -209,9 +209,15 @@
   };
   _int.__rejectionHandled = (promise, reason) => { rejection("rejectionhandled", promise, reason); };
   let rec = null; // see trace.go
-  const guard = (fn, thisArg, args) => {
+  // places is what the developer tools want to know where a script does something that can be
+  // stopped at (their Event Listener Breakpoints). It may give what is to be called after it.
+  let places = null;
+  _int.__places = (f) => { places = f; };
+  _int.__place = (name) => { if (places !== null) places(name); };
+  const guard = (fn, thisArg, args, kind) => {
+    const after = places !== null && kind ? places(kind + ".callback") : null;
     if (rec !== null) rec("call", fn);
-    try { return fn.apply(thisArg, args); } catch (e) { _int.__reportErrorOf(fn, e); } finally { if (rec !== null) rec("end"); __checkpoint(); }
+    try { return fn.apply(thisArg, args); } catch (e) { _int.__reportErrorOf(fn, e); } finally { if (after) after(); if (rec !== null) rec("end"); __checkpoint(); }
   };
   const { __trace } = g, recorders = [(f) => { rec = f; }];
   _int.__recorder = (f) => { recorders.push(f); };
@@ -238,11 +244,18 @@
     const id = nextTimer++;
     timers.set(id, { fn, args, repeat });
     __timer(id, ms, repeat);
+    if (places !== null) places(repeat ? "setInterval" : "setTimeout");
     return id;
   }
   define(g, "setTimeout", (fn, ms, ...args) => setTimer(fn, ms, args, false));
   define(g, "setInterval", (fn, ms, ...args) => setTimer(fn, ms, args, true));
-  const clear = (id) => { if (timers.delete(id |= 0)) __timer(id, -1); };
+  const clear = (id) => {
+    const t = timers.get(id |= 0);
+    if (!t) return;
+    timers.delete(id);
+    __timer(id, -1);
+    if (places !== null) places(t.repeat ? "clearInterval" : "clearTimeout");
+  };
   define(g, "clearTimeout", clear);
   define(g, "clearInterval", function clearInterval(id) { clear(id); });
   // __task calls fn in a task of the browser's own, as soon as may be: how many
@@ -259,7 +272,7 @@
     const t = timers.get(id);
     if (!t) return;
     if (!t.repeat) timers.delete(id);
-    guard(t.fn, g, t.args);
+    guard(t.fn, g, t.args, t.repeat ? "setInterval" : "setTimeout");
   };
 
   // animation frames
@@ -269,13 +282,17 @@
     const id = nextFrame++;
     frames.set(id, fn);
     __raf(id);
+    if (places !== null) places("requestAnimationFrame");
     return id;
   });
-  define(g, "cancelAnimationFrame", (id) => { frames.delete(id |= 0); firing.delete(id); });
+  define(g, "cancelAnimationFrame", (id) => {
+    const had = frames.delete(id |= 0);
+    if ((firing.delete(id) || had) && places !== null) places("cancelAnimationFrame");
+  });
   _int.__startFrames = () => { firing = frames; frames = new Map(); if (_int.__motionFrame) _int.__motionFrame(); if (_int.__autofocusDue) _int.__autofocusDue(); };
   _int.__fireFrame = (id, now) => {
     const fn = firing.get(id);
-    if (fn) guard(fn, g, [now]);
+    if (fn) guard(fn, g, [now], "requestAnimationFrame");
   };
   _int.__endFrames = () => {
     if (_int.__motionFramed) _int.__motionFramed();
