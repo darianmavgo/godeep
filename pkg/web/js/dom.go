@@ -187,7 +187,7 @@ func (d *DOM) registerNamed() {
 			if _, ok := d.names[name]; !ok && (name == "" || name[0] < '0' || name[0] > '9') { // a number is a frame
 				return value.Undefined(), false, nil
 			}
-			v, err := iso.Call(ctx, find, value.Undefined(), []value.Value{value.FromString(name)})
+			v, err := iso.CallReader(ctx, find, value.Undefined(), []value.Value{value.FromString(name)})
 			return v, err == nil && v.Kind() != value.KindUndefined, err
 		}}
 		return value.Undefined(), nil
@@ -209,11 +209,11 @@ func (d *DOM) registerLegacy() {
 		count, at, set, find := a[1], a[2], a[3], a[4]
 		l := &value.Legacy{Iface: a[0].Str(), Off: iso.FromHost}
 		l.Len = func(ctx context.Context, o *value.Object) (int, error) {
-			v, err := iso.Call(ctx, count, value.Undefined(), []value.Value{o.Self()})
+			v, err := iso.CallReader(ctx, count, value.Undefined(), []value.Value{o.Self()})
 			return int(v.ToNumber()), err
 		}
 		l.At = func(ctx context.Context, o *value.Object, i int) (value.Value, error) {
-			return iso.Call(ctx, at, value.Undefined(), []value.Value{o.Self(), value.Smi(int32(i))})
+			return iso.CallReader(ctx, at, value.Undefined(), []value.Value{o.Self(), value.Smi(int32(i))})
 		}
 		if set.IsCallable() {
 			l.Set = func(ctx context.Context, o *value.Object, i int, v value.Value) error {
@@ -226,7 +226,7 @@ func (d *DOM) registerLegacy() {
 				if _, ok := d.names[name]; !ok {
 					return value.Undefined(), false, nil
 				}
-				v, err := iso.Call(ctx, find, value.Undefined(), []value.Value{o.Self(), value.FromString(name)})
+				v, err := iso.CallReader(ctx, find, value.Undefined(), []value.Value{o.Self(), value.FromString(name)})
 				return v, err == nil && v.IsObject(), err
 			}
 		}

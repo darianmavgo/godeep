@@ -41,6 +41,16 @@
   add("unmonitor", null, (f) => only(f, () => ask("unmonitor", f)));
   add("$_", null, () => ask("last"));
   for (let i = 0; i < 5; i++) add("$" + i, null, () => ask("node", i));
+  add("getEventListeners", "node", (...a) => {
+    if (!a.length) return undefined;
+    const all = {}, put = (o, k, value) => defineProperty(o, k, { value, writable: true, enumerable: true, configurable: true });
+    let last, l;
+    ask("listeners", a[0], (type, listener, useCapture, passive, once) => {
+      if (type !== last || !l) put(all, last = type, l = []);
+      put(l, l.length, { listener, useCapture, passive, once, type });
+    });
+    return all;
+  });
   if (typeof document === "object") {
     const within = (n) => (n instanceof Node && "querySelector" in n ? n : document);
     add("$", "selector, [startNode]", (s, n) => (s === undefined ? null : within(n).querySelector(String(s))));

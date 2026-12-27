@@ -1208,6 +1208,18 @@ func (r *scripts) asked(ctx context.Context, w *world, a []value.Value) value.Va
 			s = ""
 		}
 		return value.FromString(s)
+	case "listeners":
+		var l []js.Heard
+		w.in.Unchecked(func() { l, _ = w.page.Runtime.HeardAt(ctx, arg(1)) })
+		for _, h := range l {
+			of, f := r.home(w, h.Func)
+			if x := r.apartOf(of, f); x != nil {
+				of = x
+			}
+			if of == w && f.IsCallable() {
+				w.in.Call(ctx, arg(2), value.Undefined(), []value.Value{value.FromString(h.Type), h.Given, value.FromBool(h.Capture), value.FromBool(h.Passive), value.FromBool(h.Once)})
+			}
+		}
 	case "debug", "undebug", "monitor", "unmonitor":
 		if d := r.s.debug; d.on && d.h != nil && arg(1).Kind() == value.KindFunction {
 			d.command(w, what, arg(1).Fn(), arg(2))

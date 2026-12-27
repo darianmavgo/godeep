@@ -1,6 +1,7 @@
 package v8
 
 import (
+	"context"
 	"slices"
 	"strings"
 
@@ -80,6 +81,25 @@ func (iso *Isolate) asHost(fn func()) {
 		defer func() { k.host = false }()
 	}
 	fn()
+}
+
+// Unchecked runs fn, which has no side effect that counts, such as to compile an attribute
+// that is a listener.
+func (iso *Isolate) Unchecked(fn func()) {
+	was := iso.checks
+	iso.checks = nil
+	defer func() { iso.checks = was }()
+	fn()
+}
+
+// CallReader is Call for a function of the host that a property is read with, such as
+// that of an element by its name: it has no side effect.
+func (iso *Isolate) CallReader(ctx context.Context, f, this V, args []V) (v V, err error) {
+	if iso.checks == nil {
+		return iso.Call(ctx, f, this, args)
+	}
+	iso.asHost(func() { v, err = iso.Call(ctx, f, this, args) })
+	return v, err
 }
 
 // SideEffect is for a function of the host that has one: an error if there must be none.
