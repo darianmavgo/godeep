@@ -606,6 +606,11 @@ func (p *Page) EnsureJS() error {
 			return err
 		}
 	}
+	for _, src := range fetch.FirstScripts(p.ctxOrBG()) { // of the developer tools
+		if err := rt.Eval(src, ""); err != nil {
+			p.AddConsole("error", err.Error())
+		}
+	}
 	// From here on: the engine's own start is not to be cut off, and a load that
 	// was stopped before has no script to end.
 	if load := p.loading(); load.Err() == nil {
@@ -3313,15 +3318,10 @@ func (p *Page) hostCall(a []any) (any, error) {
 				}
 			}
 		}
-		var stack []fetch.StackFrame
-		if fetch.Watching(p.ctxOrBG()) {
-			for _, s := range p.Runtime.StackFrames(200) {
-				stack = append(stack, fetch.StackFrame(s))
-			}
-		}
+		by := p.initiatedBy(nil)
 		if a[0] == "fetchNow" {
 			return p.fetchNow(fetch.Request{
-				Stack:  stack,
+				By:     by,
 				Method: method, URL: u.String(), Header: reqHeader, Body: bodyBytes, Credentials: creds, Redirect: redirect,
 				InitiatorOrigin: initiatorOrigin, Mode: fetchMode, Dest: "empty", XHR: true,
 			}), nil
@@ -3386,7 +3386,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				do = func(ctx context.Context, _ fetch.Request) (*fetch.Response, error) { return early.wait(ctx) }
 			}
 			res, err := do(steps.watch(fetchCtx), fetch.Request{
-				Stack:           stack,
+				By:              by,
 				Method:          method,
 				URL:             resolvedURL,
 				Header:          reqHeader,
