@@ -1,6 +1,7 @@
 package content
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -443,8 +444,8 @@ func (h *swHub) running(p *Page, v *swVersion) *worker {
 		p, q.origin, q.crossSiteFrame = q, of.Origin, of.Top != ""
 	}
 	w := &worker{module: v.module, url: v.url, header: v.header, hub: p.ports, users: map[*Page]int{}, sw: v, swHub: h, boss: p, ran: make(chan struct{}), isolation: p.isolation}
-	_ = w.isolate(p.secure) // a service worker has its own
-	w.ctx, w.cancel = context.WithCancel(fetch.WithWorker(p.ctxOrBG()))
+	_ = w.isolate(p.secure)                                                                   // a service worker has its own
+	w.ctx, w.cancel = context.WithCancel(fetch.WithWorker(fetch.WithWatch(p.ctxOrBG(), nil))) // what it asks for isn't the page's
 	h.starts(v, w)
 	sub := p.workerPage(w)
 	sub.origin, sub.crossSiteFrame = of.Origin, of.Top != ""
@@ -493,6 +494,7 @@ func (h *swHub) eventInParts(ctx context.Context, p *Page, v *swVersion, kind st
 			}
 		})
 		w.preloads(id, pre)
+		fetch.WorkerAsked(ctx)
 		w.tell(func(sub *Page) {
 			if _, err := sub.Runtime.Call("__swEvent", id, kind, text); err != nil {
 				w.answer(id, swAnswer{})
@@ -649,7 +651,7 @@ func (h *swHub) script(p *Page, address, scope string, past bool) (*swVersion, e
 	if past {
 		fresh = "no-cache"
 	}
-	res, err := p.fetcher.Do(p.withTop(p.ctxOrBG()), fetch.Request{Method: http.MethodGet, URL: address, Dest: "serviceworker", Mode: "same-origin", Redirect: "error", InitiatorOrigin: p.initiator(),
+	res, err := p.fetcher.Do(fetch.WithWatch(p.withTop(p.ctxOrBG()), nil), fetch.Request{Method: http.MethodGet, URL: address, Dest: "serviceworker", Mode: "same-origin", Redirect: "error", InitiatorOrigin: p.initiator(),
 		Header: http.Header{"Service-Worker": {"script"}, "Cache-Control": {fresh}, "Referer": {p.docSeen().referrerTo(address)}}})
 	var bad *fetch.StatusError
 	switch {
@@ -759,7 +761,7 @@ func (h *swHub) renew(p *Page, reg *swReg, past, always bool, reply func(any, er
 			break
 		}
 		if u, err := url.Parse(at); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
-			res, err := p.fetcher.Do(p.withTop(p.ctxOrBG()), fetch.Request{Method: http.MethodGet, URL: at, Mode: "no-cors", Dest: "script", Credentials: "include", InitiatorOrigin: p.initiator(), Header: http.Header{"Cache-Control": {"max-age=0"}}})
+			res, err := p.fetcher.Do(fetch.WithWatch(p.withTop(p.ctxOrBG()), nil), fetch.Request{Method: http.MethodGet, URL: at, Mode: "no-cors", Dest: "script", Credentials: "include", InitiatorOrigin: p.initiator(), Header: http.Header{"Cache-Control": {"max-age=0"}}})
 			same = err == nil && strings.TrimPrefix(string(res.Body), "\uFEFF") == s
 		}
 	}
@@ -985,12 +987,33 @@ func (h *swHub) intercept(ctx context.Context, p *Page, v *swVersion, req fetch.
 			q.Headers = append(q.Headers, [2]string{strings.ToLower(k), strings.Join(vs, ", ")})
 		}
 	}
+	req = fetch.FromWorker(ctx, req)
+	goesOn := func() bool { // to where the answer leads
+		if nav == nil {
+			return p.followed(req, res, nil) != nil
+		}
+		u, err := url.Parse(req.URL)
+		return err == nil && leadsTo(res, u) != nil
+	}
+	defer func() {
+		switch {
+		case !ok:
+		case err == nil && res != nil && goesOn():
+			fetch.WorkerLeads(ctx, res)
+		default:
+			fetch.WorkerEnds(ctx, res, err)
+		}
+	}()
 	streams := req.OnHead != nil && req.OnBody != nil
 	size := 0
 	a := h.eventInParts(ctx, p, v, "fetch", q, func(a swAnswer) error {
 		if a.part == 1 {
 			var err error
-			if res, err = swResponse(a.json, req.URL); err == nil && streams {
+			var by fetch.ByWorker
+			if res, by, err = h.response(a.json, req.URL); err == nil {
+				fetch.WorkerAnswers(ctx, by)
+			}
+			if err == nil && streams && (nav != nil || !goesOn()) {
 				told := *res
 				req.OnHead(&told)
 			}
@@ -1002,6 +1025,9 @@ func (h *swHub) intercept(ctx context.Context, p *Page, v *swVersion, req fetch.
 		}
 		size += len(b)
 		if streams {
+			if nav == nil && goesOn() {
+				return nil // nobody gets it
+			}
 			return req.OnBody(b)
 		}
 		if size > fetch.MaxBody {
@@ -1024,9 +1050,11 @@ func (h *swHub) intercept(ctx context.Context, p *Page, v *swVersion, req fetch.
 		if err != nil {
 			return nil, true, err
 		}
-		if res, err = swResponse(a.json, req.URL); err != nil {
+		var by fetch.ByWorker
+		if res, by, err = h.response(a.json, req.URL); err != nil {
 			return nil, true, err
 		}
+		fetch.WorkerAnswers(ctx, by)
 		res.Body, size = body, len(body)
 	}
 	res.WireBytes = size
@@ -1036,17 +1064,24 @@ func (h *swHub) intercept(ctx context.Context, p *Page, v *swVersion, req fetch.
 	return res, true, err
 }
 
-// swResponse is the answer that a service worker describes, without its body.
-func swResponse(text, address string) (*fetch.Response, error) {
+// response is the answer that a service worker describes, without its body.
+func (h *swHub) response(text, address string) (*fetch.Response, fetch.ByWorker, error) {
+	by := fetch.ByWorker{Source: "fallback-code"}
 	var r struct {
 		Status     int         `json:"status"`
 		StatusText string      `json:"statusText"`
 		Headers    [][2]string `json:"headers"`
 		Type       string      `json:"type"`
 		URL        string      `json:"url"`
+		Source     string      `json:"source"`
+		Cache      int         `json:"cache"`
 	}
 	if err := json.Unmarshal([]byte(text), &r); err != nil {
-		return nil, err
+		return nil, by, err
+	}
+	by.Source = cmp.Or(r.Source, by.Source)
+	if r.Cache != 0 {
+		by.Cache = h.nameOfCache(r.Cache)
 	}
 	res := &fetch.Response{URL: r.URL, StatusCode: r.Status, StatusText: r.StatusText, Type: r.Type, Header: http.Header{}}
 	if res.URL == "" {
@@ -1055,7 +1090,7 @@ func swResponse(text, address string) (*fetch.Response, error) {
 	for _, kv := range r.Headers {
 		res.Header.Add(kv[0], kv[1])
 	}
-	return res, nil
+	return res, by, nil
 }
 
 // pastWorker is in the context of a request that no service worker is to see.
@@ -1091,14 +1126,61 @@ func (p *Page) do(ctx context.Context, req fetch.Request) (*fetch.Response, erro
 		}
 		h.mu.Unlock()
 		if v != nil {
-			if res, ok, err := h.intercept(ctx, p, v, req, id, nil, nil); ok {
-				return res, err
+			for left := p.fetcher.Mode().Int("request.max_redirects"); ; left-- {
+				ctx = p.fetcher.ToWorker(p.withTop(ctx), req)
+				res, ok, err := h.intercept(ctx, p, v, req, id, nil, nil)
+				if !ok {
+					break
+				}
+				to := p.followed(req, res, err)
+				if to == nil {
+					return res, err
+				}
+				if left <= 0 {
+					err = fetch.ErrRedirects
+				} else if req.Allow != nil {
+					err = req.Allow(to)
+				}
+				if err != nil {
+					fetch.WorkerEnds(ctx, nil, err)
+					return nil, err
+				}
+				req = asLed(req, res.StatusCode, to)
 			}
 		}
 	}
 	res, err := p.fetcher.Do(p.withTop(ctx), req)
 	p.takeHints(res)
 	return res, err
+}
+
+// followed is where res, a service worker's answer to req, leads the page, or nil. That to
+// another origin isn't followed yet: the page gets the answer that leads there.
+func (p *Page) followed(req fetch.Request, res *fetch.Response, err error) *url.URL {
+	if err != nil || res == nil || req.Redirect != "" && req.Redirect != "follow" || res.Type == "opaqueredirect" {
+		return nil
+	}
+	u, err := url.Parse(req.URL)
+	if err != nil {
+		return nil
+	}
+	to := leadsTo(res, u)
+	if to == nil || fetch.Origin(to) != fetch.Origin(u) {
+		return nil
+	}
+	return to
+}
+
+// asLed is the request that follows when the answer to req, with that status, leads to u.
+func asLed(req fetch.Request, status int, u *url.URL) fetch.Request {
+	req.URL = u.String()
+	if m := cmp.Or(req.Method, http.MethodGet); m != http.MethodGet && m != http.MethodHead && (status == 303 || m == http.MethodPost && status < 303) {
+		req.Method, req.Body, req.Header = http.MethodGet, nil, req.Header.Clone()
+		for _, k := range []string{"Content-Type", "Content-Length", "Content-Encoding", "Content-Language", "Origin"} {
+			req.Header.Del(k)
+		}
+	}
+	return req
 }
 
 // swImport is importScripts in a service worker: a script that it has got before,

@@ -161,6 +161,9 @@ func (h *swHub) document(ctx context.Context, req fetch.Request, client string, 
 		}
 		if reg, v := h.workerOf(p, u); v != nil {
 			came.worker = true
+			asks := req
+			asks.Dest = cmp.Or(req.Dest, "document")
+			ctx = p.fetcher.ToWorker(p.withTop(ctx), asks)
 			res, ok, err := h.answered(ctx, p, reg, v, req, client, nav, came)
 			if ok && (err != nil || res == nil) {
 				var status *fetch.StatusError
@@ -288,7 +291,7 @@ func (l *preload) cancel() {
 // preload makes the request req, with header. It goes on until it is cancelled.
 func (p *Page) preload(ctx context.Context, h *swHub, req fetch.Request, header string) *preload {
 	l := &preload{ready: make(chan struct{})}
-	ctx, l.stop = context.WithCancel(context.WithoutCancel(p.withTop(ctx)))
+	ctx, l.stop = context.WithCancel(fetch.WithWatch(context.WithoutCancel(p.withTop(ctx)), nil)) // the page's request is the one that the worker gets
 	waits := func() *answer {
 		select {
 		case <-l.ready:

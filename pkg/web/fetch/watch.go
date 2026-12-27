@@ -126,6 +126,7 @@ type Sent struct {
 	Cookies   []cookies.Considered // that go along or stay behind
 	Elsewhere bool                 // the site has some in another partition
 	Rule      string               // the ID of the Conditions that it goes under
+	Told      bool                 // it has been told of already, before a service worker left it to the network
 	Client    *Client              // the page that asks; nil: the browser does
 	asked     Request
 }
@@ -196,8 +197,10 @@ type Answered struct {
 	Partition  string            // a cookies.PartitionKey: where partitioned ones of it go
 	Timing     *Timing           // nil if the answer never came to that
 	TLS        *tls.ConnectionState
-	Encoded    int    // the length of the head as it came, over HTTP/1 and HTTP/2
-	Text       string // that head, if it is known
+	Encoded    int       // the length of the head as it came, over HTTP/1 and HTTP/2
+	Text       string    // that head, if it is known
+	Led        bool      // here by another answer of a worker
+	By         *ByWorker // the service worker's way to it, nil if there was none
 }
 
 // Came is a part of the body.
@@ -278,6 +281,10 @@ type watched struct {
 	at     time.Time // of the last Sent
 	body   []byte
 	size   int
+	told   bool // see Sent.Told
+	led    bool // see Answered.Led
+	worker WorkerTimes
+	by     *ByWorker
 }
 
 // watch begins to follow r; nil if nobody may ask for it. The ID is given also when
@@ -286,6 +293,10 @@ func (f *Fetcher) watch(ctx context.Context, r Request) *watched {
 	w, _ := ctx.Value(watchKey{}).(*Watch)
 	if w == nil || r.Own {
 		return nil
+	}
+	if h, _ := ctx.Value(handedKey{}).(*handed); h != nil && h.t.w == w && h.taken.CompareAndSwap(false, true) {
+		h.t.r = r
+		return h.t
 	}
 	t := &watched{w: w, id: "1000." + strconv.FormatInt(watchedIDs.Add(1), 10), r: r, begun: time.Now()}
 	t.times.conns = &f.numbers
@@ -352,6 +363,7 @@ func (t *watched) goes(r *http.Request) {
 	if t.sent {
 		s.Redirect = t.last
 	}
+	s.Told, t.told = t.told, false
 	if r.Method != t.r.Method && !(t.r.Method == "" && r.Method == http.MethodGet) {
 		s.Body = nil // a redirect made a GET of it
 	}
@@ -375,6 +387,9 @@ func (t *watched) answered(r *http.Request, resp *http.Response, kept string) {
 	a := answerOf(t.id, r, resp)
 	a.Kept, a.Space = kept, t.spaceOf(r.URL.Hostname())
 	a.Timing = t.times.done()
+	if a.Timing != nil {
+		a.Timing.Worker = WorkerTimes{Start: t.worker.Start, Ready: t.worker.Ready}
+	}
 	if kept == "" && resp.ProtoMajor == 1 && a.Timing != nil && a.Timing.got != nil {
 		if a.Text = a.Timing.got.Head(); a.Text != "" {
 			a.Encoded = len(a.Text)
@@ -458,6 +473,11 @@ func (t *watched) heads(res *Response) {
 		s := t.step(t.r.Method, res.URL, t.r.Header.Clone())
 		t.at = s.At
 		t.w.tell(s)
+	}
+	if t.by != nil {
+		t.head = true
+		t.w.tell(t.workerAnswer(res))
+		return
 	}
 	a := t.last
 	if a == nil || a.URL != res.URL && t.kept != "" {
@@ -549,7 +569,7 @@ func (t *watched) ends(res *Response, err error) {
 				t.w.tell(&Came{ID: t.id, Bytes: len(res.Body), At: e.At})
 			}
 		}
-		if t.kept != "" {
+		if t.kept != "" || t.by != nil {
 			e.WireBytes = 0
 		} else if a := t.last; a != nil && a.Timing != nil && a.Timing.got != nil {
 			e.WireBytes = int(a.Timing.got.Bytes())

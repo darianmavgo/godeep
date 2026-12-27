@@ -24,6 +24,7 @@ type Timing struct {
 	Reused        bool
 	Connection    int64  // which one, from 1; 0 for none
 	Remote        string // the server's address and port
+	Worker        WorkerTimes
 
 	over net.Conn
 	got  *wire.Got
