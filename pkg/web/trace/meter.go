@@ -21,6 +21,7 @@ const (
 type Totals struct {
 	Layouts, Styles int
 	Took            [works]time.Duration // each without the others that went on in it
+	Compiling       time.Duration        // of scripts, which is a part of the others
 }
 
 // Task is the time of everything.
@@ -62,6 +63,16 @@ func (m *Meter) Totals(p *Page) Totals {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.all
+}
+
+// Compiled counts the compiling of a script.
+func (p *Page) Compiled(took time.Duration) {
+	if p.Measured() {
+		m := &p.slot.meter
+		m.mu.Lock()
+		m.all.Compiling += took
+		m.mu.Unlock()
+	}
 }
 
 // working is what a page and its frames are at: each is a part of the one before it.

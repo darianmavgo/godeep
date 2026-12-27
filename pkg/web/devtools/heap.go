@@ -23,6 +23,7 @@ type heapProfiler struct {
 	s    *Session
 	ids  *value.HeapIDs // they go on from page to page
 	line *heapLine      // allocations on the timeline, while they are recorded
+	on   bool
 }
 
 type heapLine struct {
@@ -35,11 +36,10 @@ type heapLine struct {
 
 func newHeapProfiler(s *Session) Part {
 	h := &heapProfiler{s: s}
-	none := func(*Call) (any, error) { return nil, nil }
 	return Part{
 		Commands: Commands{
-			"enable":                   none,
-			"disable":                  func(*Call) (any, error) { h.line, h.ids = nil, nil; return nil, nil },
+			"enable":                   func(*Call) (any, error) { h.on = true; return nil, nil },
+			"disable":                  func(*Call) (any, error) { h.line, h.ids, h.on = nil, nil, false; return nil, nil },
 			"collectGarbage":           func(*Call) (any, error) { runtime.GC(); return nil, nil },
 			"takeHeapSnapshot":         h.take,
 			"startTrackingHeapObjects": h.track,
@@ -53,6 +53,11 @@ func newHeapProfiler(s *Session) Part {
 			"stopSampling": func(*Call) (any, error) {
 				return nil, &Error{Code: serverError, Message: "V8 sampling heap profiler was not started."}
 			},
+		},
+		Page: func(*content.Page) {
+			if h.on {
+				s.Event("HeapProfiler.resetProfiles", struct{}{})
+			}
 		},
 		Close: func() { h.line, h.ids = nil, nil },
 	}

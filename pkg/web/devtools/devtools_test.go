@@ -172,11 +172,17 @@ const deepText = `(() => { const l = []; const walk = (n) => {
 
 // shot saves what p looks like, if DEVTOOLS_SHOTS names a folder.
 func shot(t *testing.T, p *content.Page, name string) {
+	t.Helper()
+	shotOf(t, p, name, 1200, 700)
+}
+
+func shotOf(t *testing.T, p *content.Page, name string, width, height int) {
+	t.Helper()
 	dir := os.Getenv("DEVTOOLS_SHOTS")
 	if dir == "" {
 		return
 	}
-	img := image.NewNRGBA(image.Rect(0, 0, 1200, 700))
+	img := image.NewNRGBA(image.Rect(0, 0, width, height))
 	p.RenderViewport(img, 1, nil)
 	f, err := os.Create(filepath.Join(dir, name+".png"))
 	if err != nil {
