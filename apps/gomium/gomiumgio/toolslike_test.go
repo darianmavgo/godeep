@@ -24,6 +24,7 @@ import (
 
 	"godeep/fs/memfs"
 	"godeep/pkg/settings"
+	"godeep/pkg/web/content"
 	"image"
 )
 
@@ -192,16 +193,23 @@ func beside(t *testing.T, to, chromium, pick string, files map[string]string) {
 	r.press(key.NameF12, 0)
 	r.toolsSay("Elements", "Styles")
 	r.toolsAt(srv.URL + "/")
-	page := r.win.tab().tools.tab.WebPage()
+	own := r.win.tab().tools.tab
+	// While a script takes long, the page is another goroutine's: ours has to have it back first.
+	theirs := func() *content.Page {
+		if !own.takeBack(20 * time.Second) {
+			t.Fatal("the tools' own page is busy")
+		}
+		return own.WebPage()
+	}
 	for i, s := range besideSteps {
-		if _, _, err := page.Runtime.EvalText(besideScript(strings.Replace(s.script, "PICK", strconv.Quote(pick), 1)), "beside"); err != nil {
+		if _, _, err := theirs().Runtime.EvalText(besideScript(strings.Replace(s.script, "PICK", strconv.Quote(pick), 1)), "beside"); err != nil {
 			t.Fatal(err)
 		}
 		said := ""
 		for end, more := time.Now().Add(20*time.Second), 0; time.Now().Before(end) && more < 700; time.Sleep(2 * time.Millisecond) {
 			r.frame(16*time.Millisecond, r.win.Frame)
 			if more == 0 {
-				said, _, _ = page.Runtime.EvalText("String(globalThis.besideSaid)", "beside")
+				said, _, _ = theirs().Runtime.EvalText("String(globalThis.besideSaid)", "beside")
 			}
 			if strings.Count(said, "done")+strings.Count(said, "FAILED") > i { // what it shows comes a little later
 				more++
@@ -209,13 +217,13 @@ func beside(t *testing.T, to, chromium, pick string, files map[string]string) {
 		}
 		if strings.Contains(said, "FAILED") || strings.Count(said, "done") != i+1 {
 			t.Errorf("%s: %s", s.name, said)
-			for _, m := range page.ConsoleSnapshot() {
+			for _, m := range theirs().ConsoleSnapshot() {
 				if m.Level == "error" && i <= 1 {
 					t.Log(m.Text)
 				}
 			}
 		}
-		text, _, err := page.Runtime.EvalText(toolsText, "beside")
+		text, _, err := theirs().Runtime.EvalText(toolsText, "beside")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -227,12 +235,12 @@ func beside(t *testing.T, to, chromium, pick string, files map[string]string) {
 		write(s.name+"-gomium.png", b.Bytes())
 	}
 	var size image.Point
-	at, _ := page.EvalConsole("innerWidth + ' ' + innerHeight")
+	at, _ := theirs().EvalConsole("innerWidth + ' ' + innerHeight")
 	if n, _ := fmt.Sscan(strings.Trim(at, "\"'"), &size.X, &size.Y); n != 2 {
 		t.Fatal(at)
 	}
 	size.X -= int(r.win.tab().tools.bounds.X + r.win.tab().tools.bounds.Width) // the tools draw the page's place too
-	for _, m := range page.Console {
+	for _, m := range theirs().Console {
 		if m.Level == "error" {
 			t.Log(m.Text)
 		}

@@ -1,0 +1,214 @@
+package devtools
+
+import (
+	"context"
+	"encoding/json"
+	"net/url"
+	"slices"
+	"strconv"
+
+	"godeep/pkg/web/content"
+	"godeep/pkg/web/dom"
+	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/js"
+	"godeep/pkg/web/v8/value"
+)
+
+// Each frame of the page has a world of its own: an engine of its own, and so an Inspector.
+// Those that are targets of their own are not among them.
+
+// watchFrames makes the worlds of the frames in p, and follows them.
+func (r *scripts) watchFrames(p *content.Page) {
+	first := true
+	r.unframe = p.WatchEngines(func(sub *content.Page, came bool) {
+		if !came {
+			r.gone(sub)
+			return
+		}
+		r.come(sub)
+		if first {
+			return
+		}
+		for _, a := range r.aparts {
+			_ = r.runApart(*a, sub)
+		}
+	})
+	first = false
+}
+
+// come makes the world of a frame's page, before the first script there runs if it can.
+func (r *scripts) come(p *content.Page) {
+	if slices.ContainsFunc(r.frames, func(w *world) bool { return w.page == p }) {
+		return
+	}
+	w := r.newWorld(p, newInspector(p.Runtime))
+	r.frames = append(r.frames, w)
+	if r.on && !r.quiet {
+		r.announce(w)
+		for _, m := range r.listen(w) {
+			r.said(w, m, false)
+		}
+	}
+}
+
+// gone ends the worlds of a frame's page.
+func (r *scripts) gone(p *content.Page) {
+	for _, w := range r.all() {
+		if w.page != p {
+			continue
+		}
+		if w.stop != nil {
+			w.stop()
+			w.stop = nil
+		}
+		clear(w.bound)
+		if r.on {
+			r.s.Event("Runtime.executionContextDestroyed", map[string]any{"executionContextId": w.id, "executionContextUniqueId": r.unique(w)})
+		}
+	}
+	left := func(w *world) bool { return w.page == p }
+	r.frames, r.others = slices.DeleteFunc(r.frames, left), slices.DeleteFunc(r.others, left)
+}
+
+// listen has the client told of what the scripts of w say, and returns what they have said.
+func (r *scripts) listen(w *world) []*js.Message {
+	before, stop := w.page.Runtime.Watch(&js.Watcher{
+		Said: func(m *js.Message) { r.said(w, m, true) },
+		Revoked: func(m *js.Message) {
+			r.s.Event("Runtime.exceptionRevoked", map[string]any{"reason": "Handler added to rejected promise", "exceptionId": m.ID})
+		},
+	})
+	w.stop = stop
+	if end, ok := r.kept.LoadAndDelete(w.page.Runtime); ok {
+		end.(func())()
+	}
+	return before
+}
+
+// earlier tells of what was said before begin, in all worlds in order of time. See there for here.
+func (r *scripts) earlier(here bool) {
+	type line struct {
+		w *world // nil: it is gone
+		m *js.Message
+	}
+	var l []line
+	for _, m := range r.w.page.Said() {
+		l = append(l, line{nil, m})
+	}
+	for _, w := range r.mains() {
+		for _, m := range r.listen(w) {
+			l = append(l, line{w, m})
+		}
+	}
+	slices.SortStableFunc(l, func(a, b line) int { return a.m.Time.Compare(b.m.Time) })
+	for _, x := range l {
+		if x.w == nil {
+			r.saidOnce(x.m)
+		} else {
+			r.said(x.w, x.m, here)
+		}
+	}
+}
+
+// saidOnce tells of a message of a page that is gone: only its text is left.
+func (r *scripts) saidOnce(m *js.Message) {
+	was := &js.Runtime{DocumentURL: m.Page}
+	if m.Type == "" {
+		d := &exceptionDetails{ID: m.ID, Text: m.Whole, Line: max(m.Line, 0), Column: max(m.Column, 0), URL: m.URL, Stack: trace(was, m.Frames)}
+		if m.Script != nil {
+			d.Script = strconv.Itoa(m.Script.ID)
+		}
+		if len(m.Frames) > 0 {
+			d.Line, d.Column = m.Frames[0].Line, m.Frames[0].Column
+		}
+		r.s.Event("Runtime.exceptionThrown", map[string]any{"timestamp": ms(m.Time), "exceptionDetails": d})
+		return
+	}
+	text, _ := json.Marshal(m.Text)
+	e := map[string]any{"type": m.Type, "args": []*RemoteObject{{Type: "string", Value: text}}, "executionContextId": 0, "timestamp": ms(m.Time)}
+	if t := trace(was, m.Frames); t != nil {
+		e["stackTrace"] = t
+	}
+	if m.Console != "" {
+		e["context"] = m.Console
+	}
+	r.s.Event("Runtime.consoleAPICalled", e)
+}
+
+// mains are the worlds that the pages' own scripts run in, that of the tab's page first.
+func (r *scripts) mains() []*world {
+	if r.w == nil {
+		return nil
+	}
+	return append([]*world{r.w}, r.frames...)
+}
+
+// of is the world of p, the page shown or one in a frame of it.
+func (r *scripts) of(p *content.Page) (*world, error) {
+	w, err := r.world()
+	if err == nil && w.page.Runtime == nil { // it has closed
+		return nil, errNoContext
+	}
+	if err != nil || p == nil || p == w.page {
+		return w, err
+	}
+	if err := p.ReadyFrames(); err != nil {
+		return nil, err
+	}
+	for _, w := range r.frames {
+		if w.page == p {
+			return w, nil
+		}
+	}
+	return nil, errNoContext
+}
+
+// frame names the frame of w, and says of what origin it is.
+func (r *scripts) frameOf(w *world) (id, origin string) {
+	if w.page == r.s.page {
+		f := r.s.frame()
+		return f.ID, f.SecurityOrigin
+	}
+	origin = "://"
+	if u, err := url.Parse(w.page.Origin()); err == nil && u.Host != "" {
+		origin = fetch.Origin(u)
+	} else if err == nil && u.Scheme == "file" {
+		origin = "file://"
+	}
+	return w.page.FrameID(), origin
+}
+
+// framed is the page in the frame with an id, or nil.
+func (r *scripts) framed(id string) *content.Page {
+	if _, err := r.world(); err != nil {
+		return nil
+	}
+	for _, w := range r.mains() {
+		if at, _ := r.frameOf(w); at == id {
+			return w.page
+		}
+	}
+	return nil
+}
+
+// nodeObject is n, a node of the page of, as a value in w.
+func (r *scripts) nodeObject(w *world, n *dom.Node, of *content.Page, group string) (o *RemoteObject, err error) {
+	w.page.Runtime.Do(false, 0, func(ctx context.Context) {
+		v, e := w.page.NodeValue(ctx, n, of)
+		if err = e; err == nil {
+			o, err = w.remote(v, group, idOnly)
+		}
+	})
+	return o, err
+}
+
+// home is the world of the page that v, a value in w, is of, and v as that one has it.
+func (r *scripts) home(w *world, v value.Value) (*world, value.Value) {
+	iso, x := w.in.ForHome(v, v)
+	for _, o := range r.mains() {
+		if iso != nil && o.in.Isolate == iso {
+			return o, x
+		}
+	}
+	return w, v
+}

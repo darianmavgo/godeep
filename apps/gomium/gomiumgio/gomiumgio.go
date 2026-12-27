@@ -53,6 +53,12 @@ type Options struct {
 	// CreateDownload begins to save a file with nearly that name, for one that
 	// comes in parts. nil: it is kept in memory until SaveDownload has it.
 	CreateDownload func(ctx context.Context, filename string) (DownloadFile, error)
+	// SaveAs has the person say where a file goes and under which name, beginning with
+	// path, which may be only a name. It is "" if they changed their mind. nil: the files
+	// go where SaveDownload has them. WriteFile, which belongs to it, writes a new file,
+	// or more at the end of one.
+	SaveAs    func(ctx context.Context, path string) (string, error)
+	WriteFile func(ctx context.Context, path string, data []byte, more bool) error
 	// ChooseFiles has the person choose files for a page's form; nil: nothing opens.
 	ChooseFiles content.ChooseFilesFunc
 	// Fetcher performs HTTP(S) requests with uTLS impersonation and cookies

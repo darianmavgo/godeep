@@ -44,6 +44,7 @@ type toolsView struct {
 	acts      []toolsAct   // that wait for the page
 	acting    func()       // is told when the one that goes on is done
 	held      pausedView
+	files     toolsFiles
 	overStale atomic.Bool // what they draw over the page is to be drawn again
 	ended     bool
 	quiet     atomic.Bool // ended, and its session asks nothing more
@@ -312,7 +313,7 @@ func (w *Tab) openTools(panel string, then func(*devtools.Frontend)) {
 	if then != nil {
 		t.then = append(t.then, then)
 	}
-	w.tools = t
+	w.tools, t.files.of = t, w
 	tab := t.tab
 	tab.toolsOf, tab.toolsIn = w, t
 	ctx := tab.pageContext()
@@ -349,16 +350,9 @@ func (w *Tab) openTools(panel string, then func(*devtools.Frontend)) {
 			t.tell(func(layout.Context) { t.menu(x, y, items) })
 		},
 		Inspects: func(address string) { t.tell(func(layout.Context) { t.at.Store(address); t.tab.poke() }) },
-		Save: func(name string, data []byte, _ bool) {
-			if w.opt.SaveDownload == nil {
-				return
-			}
-			w.opt.Go("gomium-devtools", func() {
-				if _, err := w.opt.SaveDownload(w.ctx, name, data); err != nil {
-					log.Printf("gomium: %s of the developer tools: %v", name, err)
-				}
-			})
-		},
+		Save:     t.files.save,
+		Append:   t.files.add,
+		SaveEnd:  t.files.end,
 	}
 	tab.opt.Go("gomium-devtools", func() {
 		w.win.readToolsPlace(ctx)
@@ -394,6 +388,7 @@ func (w *Tab) closeTools(focus bool) {
 	w.device.Store(nil)
 	t.mu.Unlock()
 	t.shutWindow()
+	t.files.close()
 	if focus {
 		w.web.wantKeys = true
 	}

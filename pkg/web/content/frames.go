@@ -48,6 +48,7 @@ type frame struct {
 	first    bool        // it shows the empty page that it began with
 	led      bool        // scripts have sent it elsewhere from there
 	kept     value.Value // of the window of that one
+	engine   *Page       // whose engine watchers were told of
 	signed   *SignIn     // sent from its page: the next one shows whether it worked
 }
 
@@ -170,6 +171,7 @@ func (f *frame) PaintFrame(dst *image.NRGBA, r image.Rectangle, scale float64) {
 }
 
 func (f *frame) close() {
+	f.engineGone()
 	if f.counted != nil {
 		f.counted.Add(-1)
 		f.counted = nil
@@ -408,11 +410,14 @@ func (p *Page) showFrame(n *dom.Node, f *frame, sub *Page) {
 		if p.connectFrame(n, f); f.bridge != nil {
 			defer func() { _, _ = sub.Runtime.Call("__documentLoad") }()
 		}
+	} else if top := p.outerWatched(); top != nil && p.Runtime != nil && p.JSDOM != nil { // the console wants to run some there
+		_ = p.readyFrame(n)
 	} else if p.Runtime != nil && p.JSDOM != nil {
 		_, _ = p.Runtime.Call("__restFrame", p.JSDOM.ID(n)) // connected once a script wants more
 	}
 	sub.SetHidden(p.hidden) // which may have changed since it began to load
 	sub.setUnshown(p.isUnshown(n))
+	sub.engineCame()
 	sub.setAway(p.frameAway(n))
 	p.boxDirty, p.frameDirty = true, true
 	p.tellWatchers()
@@ -613,6 +618,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 			})
 		},
 	}
+	opt.forFrame, opt.frameOf = f, p
 	if t := f.name.target; t != nil {
 		if opt.inspected, opt.outermost = t, p.targets; p.targets.top != nil {
 			opt.outermost = p.targets.top
@@ -690,6 +696,7 @@ func (p *Page) FramesMoved() {
 		if f.page != nil && f.page.Runtime != nil {
 			f.page.takenOut()
 		}
+		f.engineGone()
 		f.name.unapart()
 		f.unbridge()
 		if f.page != nil && f.page.Runtime != nil {
@@ -769,6 +776,7 @@ func (p *Page) fitFrames() {
 			if f.page != nil && !f.asked && !f.used && !f.spoke && !p.ownFrame(n, f.src) { // one that has sent a message may get an answer
 				f.unbridge()
 				f.name.target.empties()
+				f.engineGone()
 				_ = f.page.Close()
 				f.page = nil
 			}

@@ -604,7 +604,7 @@ func (p *Page) EnsureJS() error {
 	} else {
 		_, _ = rt.Call("__timeVisible", "visible", 0)
 	}
-	p.setBreaks(false)
+	p.setBreaks(Breaks{})
 	p.tellArrival(p.arrival)
 	rt.OnLong = func(begun, took float64) {
 		_, _ = rt.Call("__longTask", begun, took)
@@ -639,6 +639,9 @@ func (p *Page) EnsureJS() error {
 	}
 	if p.inspected != nil {
 		p.inspected.begins(p.loading(), p)
+	}
+	if p.shownBy.page != nil {
+		p.engineCame()
 	}
 	return nil
 }
@@ -1512,6 +1515,9 @@ func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(fun
 		if err := p.EnsureJS(); err != nil {
 			return err
 		}
+		if p.turn != nil && !p.turn(p.engineCame) {
+			return ctx.Err()
+		}
 		p.ctx, p.onLive = ctx, live
 		if p.onBegins != nil {
 			p.begun = p.onBegins(p)
@@ -2212,7 +2218,10 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 	} else if from = ""; fallbackName != madeByScript {
 		from = p.URL
 	}
-	if err := p.Runtime.EvalAt(code, from, line, col); err != nil {
+	after := p.stopsAt("scriptFirstStatement", "")
+	err := p.Runtime.EvalAt(code, from, line, col)
+	after()
+	if err != nil {
 		p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", name, err))
 	}
 	_, _ = p.Runtime.Call("__setCurrentScript", 0)
@@ -3361,8 +3370,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if p.Base != nil {
 			u = fetch.Resolve(p.Base, u)
 		}
-		if p.breaks.request != nil {
-			p.breaks.request(u.String())
+		if p.breaks.Request != nil {
+			p.breaks.Request(u.String())
 		}
 		if u.Scheme == "file" { // as in Chromium, not even from a file
 			p.Runtime.Post(func() {
@@ -3876,8 +3885,26 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		return nil, nil
 	case "willHear":
-		if p.breaks.event != nil {
-			p.breaks.event(fmt.Sprint(a[1]), fmt.Sprint(a[2]))
+		if p.breaks.Event != nil {
+			if after := p.breaks.Event(fmt.Sprint(a[1]), fmt.Sprint(a[2])); after != nil {
+				p.hearing = append(p.hearing, after)
+				return true, nil
+			}
+		}
+		return false, nil
+	case "atPlace":
+		if p.breaks.Place != nil {
+			if after := p.breaks.Place(fmt.Sprint(a[1]), ""); after != nil {
+				p.hearing = append(p.hearing, after)
+				return true, nil
+			}
+		}
+		return false, nil
+	case "hasHeard":
+		if i := len(p.hearing) - 1; i >= 0 {
+			after := p.hearing[i]
+			p.hearing = p.hearing[:i]
+			after()
 		}
 		return nil, nil
 	case "wheelHeard":
