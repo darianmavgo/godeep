@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -257,6 +258,9 @@ func (g *gomium) send(b []byte) {
 		b0.mu.Unlock()
 		answer("result", map[string]any{"sessionId": id})
 	case "Parity.navigate":
+		if u, err := url.Parse(in.URL); err == nil && u.Host+u.Path != "" { // without .. in it, as Chromium asks for it
+			in.URL = fetch.Resolve(u, u).String()
+		}
 		b0.open(in.URL, func() { answer("result", none) })
 	case "Parity.write":
 		b0.Do(func(p *content.Page) {

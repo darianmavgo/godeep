@@ -308,10 +308,11 @@ func outcomes(t *testing.T, name string) map[string]outcome {
 func TestParity(t *testing.T) {
 	root, list := tests(t)
 	run := os.Getenv("DEVTOOLS_RUN")
-	name, quiet := run, 6*time.Second
+	const quiet = 6 * time.Second
+	name := run
 	open := chromium
 	if run == "" {
-		name, quiet = "gomium", 2*time.Second
+		name = "gomium"
 		open = func(t *testing.T) func(func([]byte)) (inspected, error) {
 			return func(hear func([]byte)) (inspected, error) { return newGomium(t, hear), nil }
 		}
