@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1486 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1487 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1604,6 +1604,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | Accessibility domain | 2026-12-25 10:15 | n/a | n/a | The accessibility tree by Chromium's rules, for the pane beside Styles and the tree in Elements: roles, names with all their sources, descriptions, states and why a node is ignored; the same as Chromium 162's saved answers on four pages and for the commands. Left: loadComplete and nodesUpdated (no live updates), frames, aria-owns, the inner parts of date, color, meter and media controls, table heuristics by color. Not run on the Mac |
+| Accessibility: aria-owns, undrawn parts, picture buttons and closed documents | 2026-12-27 18:18 | n/a | n/a | The accessibility tree moves what aria-owns names, leaves out what content-visibility doesn't draw, tells of the text in the place of a button's missing picture, and refuses nodes of a document that is closed. One page of these is as in Chromium 162 (testdata/accessibility/odd). Chromium's own 11 differing accessibility tests haven't been run again yet; three of them need page features (scroll markers, focus in a dialog in a dialog) or weren't looked into. Not run on Parallels or the Mac |
 | Accessibility: live tree and frames | 2026-12-27 06:58 |  |  | What the client has asked for of the accessibility tree is told again when it changes (nodesUpdated, at most every 250 ms), a page that has loaded tells its root (loadComplete), and frames have trees of their own; the same as Chromium 162 in the recorded steps (TestAccessibilityLive). Where the page's root loses the focus, Gomium tells of it and Chromium doesn't. Left: aria-owns, the inner parts of date, color, meter and media controls, and tables found by their colors. |
 | Accessibility: names of custom elements | 2026-12-27 11:00 |  |  | A custom element takes its name from title and aria-label like Chromium 162's, and a space after one whose text comes through a slot is kept (TestAccessibility/custom). Left: elements made with is=, which Chromium counts as custom too. |
 | Ads and device bound sessions | 2026-12-27 04:29 | n/a |  | Both are in the Application panel and answer as Chromium 162 does for a page without any. Left: Gomium has no list to know ads by and no sessions bound to the device. |

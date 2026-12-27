@@ -15,7 +15,7 @@ import (
 // The accessibility tree of a page: what a screen reader is told of it, by the rules
 // of Chromium (third_party/blink/renderer/modules/accessibility: ax_node_object.cc,
 // ax_object.cc). Only developer tools ask for it so far. A tree is of one moment: it
-// is made anew each time. Left out: aria-owns, the parts inside of date and media
+// is made anew each time. Left out: the parts inside of date and media
 // controls, image maps, menus that a select shows, focus groups, columns of
 // tabs made by scroll markers, and tables told from their colors and borders.
 
@@ -44,6 +44,7 @@ type AXNode struct {
 	kids     []*AXNode // all of them, also those that the tree leaves out
 	up       *AXNode
 	included bool
+	owns     bool // others by aria-owns, or is so owned
 	gone     bool // Chromium has no object for it
 }
 
@@ -101,6 +102,7 @@ func (p *Page) Accessibility() (*AXNode, func(*dom.Node) *AXNode) {
 		}
 	})
 	t.root = t.grow(p.Doc, nil)
+	t.own()
 	t.gather()
 	t.judge(t.root)
 	t.settle(t.root, nil)
@@ -147,6 +149,46 @@ func (t *axTree) place(b *layout.Box, in *layout.Line) {
 		t.place(c, nil)
 	}
 	t.place(b.Legend, nil)
+}
+
+// undrawn reports whether what is in o isn't drawn: content-visibility leaves it out, for
+// good or, with auto, as long as it is far from what the window shows.
+func (t *axTree) undrawn(o *AXNode) bool {
+	if o.element() == nil || !o.boxed {
+		return false
+	}
+	if o.st.Contains(css.SeenNever) {
+		return true
+	}
+	b := t.boxes[o.Node]
+	if b == nil || !o.st.Contains(css.SeenAuto) || o.Node == t.focus {
+		return false
+	}
+	_, y, _, h, ok := t.p.Rect(o.Node)
+	_, seen, _, _ := t.p.Viewport()
+	return ok && (y+h < -1.5*seen || y > 2.5*seen)
+}
+
+// own moves elements into those that own them by aria-owns.
+func (t *axTree) own() {
+	t.p.Doc.Walk(func(n *dom.Node) {
+		if n.Type != dom.TypeElement || !n.HasAttr("aria-owns") {
+			return
+		}
+		o := t.of[n]
+		if o == nil || !o.seen() || o.hidden != nil || !axHolds(n) || EditHost(n) == n {
+			return
+		}
+		for _, e := range axRefs(n, "aria-owns") {
+			c := t.of[e]
+			if c == nil || !c.boxed || c.owns && c.up.owns || c.hidden != nil || e.Tag == "option" || e.Tag == "optgroup" || e.Contains(n) || c == o || o.above(func(a *AXNode) bool { return a == c }) != nil {
+				continue
+			}
+			c.up.kids = slices.DeleteFunc(c.up.kids, func(k *AXNode) bool { return k == c })
+			o.kids = append(o.kids, c)
+			c.up, c.owns, o.owns = o, true, true
+		}
+	})
 }
 
 func (t *axTree) part(n *dom.Node, text string) {
@@ -229,8 +271,15 @@ func (t *axTree) grow(n *dom.Node, up *AXNode) *AXNode {
 		case text != "":
 			put(o, "label text", "StaticText", text)
 		}
+		if alt, broken := axInstead(n); broken && o.shown {
+			in := put(o, "slot", "None", "")
+			put(in, "picture", "Image", "")
+			if alt != "" {
+				put(in, "label text", "StaticText", alt)
+			}
+		}
 	}
-	if !axHolds(n) {
+	if !axHolds(n) || t.undrawn(o) {
 		return o
 	}
 	pseudo := func(tag string) {
@@ -1148,7 +1197,7 @@ func (o *AXNode) ignore() bool {
 		return true
 	case "slot", "content":
 		return o.because("uninteresting", nil)
-	case "editor", "editor text", "label text", "lines":
+	case "editor", "editor text", "label text", "lines", "picture":
 		return !o.seen()
 	}
 	if s := o.above(func(a *AXNode) bool { return a.is("select") }); s != nil && axDrops(s.Node) && s.shown { // the options have no box until the menu opens
@@ -1220,7 +1269,7 @@ func (o *AXNode) ignore() bool {
 	if o.st.Position != "" && o.st.Position != "static" {
 		return false
 	}
-	if o.tree.flows[n] {
+	if o.tree.flows[n] && !o.tree.undrawn(o) {
 		return false
 	}
 	return o.because("uninteresting", nil)
@@ -1348,6 +1397,9 @@ func fieldOfLabel(label *dom.Node) *dom.Node {
 
 // includedAnyway reports whether the tree has o though it is ignored: others need it.
 func (o *AXNode) includedAnyway() bool {
+	if o.owns {
+		return true
+	}
 	if o.Node == nil {
 		return o.hidden == nil && !o.inert
 	}
@@ -1365,12 +1417,6 @@ func (o *AXNode) includedAnyway() bool {
 	}
 	if n.Type != dom.TypeElement || o.hidden != nil || o.inert {
 		return o.usedAsName() && (!o.seen() || o.hidden != nil)
-	}
-	if o.Role == "None" && o.native == "GenericContainer" {
-		return false
-	}
-	if o.native == "None" { // an item of a list that is none
-		return false
 	}
 	for _, c := range o.kids {
 		if c.Node == nil {
@@ -1390,7 +1436,7 @@ func (o *AXNode) includedAnyway() bool {
 			return true
 		}
 	}
-	if o.seen() && o.boxed && o.breaks() {
+	if o.Role != "None" && o.seen() && o.boxed && o.breaks() {
 		return true
 	}
 	return n.HasAttr("lang")
