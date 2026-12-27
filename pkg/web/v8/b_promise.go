@@ -79,6 +79,9 @@ type promiseLink struct {
 // waits records who waits for p, which is only known if there is just one, or if
 // somebody debugs.
 func (iso *Isolate) waits(p *value.JSPromise, w any) {
+	if _, ok := p.Waiter.(*ignition.JSException); ok {
+		return
+	}
 	if iso.dbg != nil && len(p.Reactions) > 1 {
 		l, ok := p.Waiter.(waiters)
 		if !ok {
@@ -112,6 +115,9 @@ func (iso *Isolate) settle(p *value.JSPromise, state value.PromiseState, v V) {
 		return
 	}
 	p.State, p.Result = state, v
+	if iso.dbg != nil && state == value.PromiseRejected && iso.frames.Message != nil {
+		p.Waiter = iso.frames.Message // MoveMessageToPromise
+	}
 	if iso.trackRejects && state == value.PromiseRejected && !p.Handled {
 		iso.rejected = append(iso.rejected, p)
 	}
@@ -291,6 +297,19 @@ func (iso *Isolate) AttachPromiseHandlers(p V, onFulfilled, onRejected value.Nat
 			_, _ = f(ctx, V{}, []V{v})
 		}
 	})
+	if iso.dbg != nil && onRejected != nil {
+		iso.waits(p.Obj().PromiseData(), promiseLink{caught: true})
+	}
+}
+
+// MessageOf is what p has been rejected for, if a script has thrown that while somebody
+// debugged; else nil.
+func (iso *Isolate) MessageOf(p V) *ignition.JSException {
+	if !iso.isPromise(p) {
+		return nil
+	}
+	e, _ := p.Obj().PromiseData().Waiter.(*ignition.JSException)
+	return e
 }
 
 // Await calls done when v, made a promise if it is not one, has settled.
@@ -430,7 +449,9 @@ func (iso *Isolate) then(p *value.JSPromise, onF, onR V, cp *capability) {
 		}
 		if err != nil {
 			if e, ok := ignition.ToException(ctx, iso, err); ok {
+				iso.frames.Message, _ = err.(*ignition.JSException)
 				_ = cp.reject(ctx, e)
+				iso.frames.Message = nil
 			}
 			return
 		}
@@ -467,7 +488,9 @@ func (iso *Isolate) installPromise() {
 			if !ok {
 				return V{}, err
 			}
+			iso.frames.Message, _ = err.(*ignition.JSException)
 			rej(ctx, e)
+			iso.frames.Message = nil
 		}
 		return value.FromObject(o), nil
 	})

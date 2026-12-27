@@ -48,10 +48,10 @@ type Isolate struct {
 	collation *collate.Order // of localeCompare without a language
 	place     *place         // nil: this computer's
 
-	symFor       map[string]*value.Symbol
-	symbolID     uint64
-	intlWho      string // the function that makes an Intl object, for messages
-	templates    map[string]V
+	symFor    map[string]*value.Symbol
+	symbolID  uint64
+	intlWho   string // the function that makes an Intl object, for messages
+	templates map[string]V
 	// Busy, if set, is told when the host calls a script while none runs, and the
 	// function that it returns when that is over.
 	Busy func() func()
@@ -76,6 +76,7 @@ type Isolate struct {
 	Owner        any                    // whoever runs the scripts, for ForHome
 	LateHandler  func(*value.JSPromise) // hears of a handler that came after the host was told
 	trackRejects bool
+	thrownFrom   int // see KeepThrown
 
 	cfg TierConfig
 	// privateOnNonExtensible is V8's --js-nonextensible-applies-to-private,
@@ -147,6 +148,7 @@ type Isolate struct {
 	metas        map[*ignition.Source]*value.Object
 	sources      []weak.Pointer[ignition.Source] // see Scripts
 	ran          []*ignition.Source              // see hold
+	ranSize      int                             // about the bytes of ran
 	numbers      *Numbers
 	lastHidden   int
 	asks         atomic.Uint32 // see Ask

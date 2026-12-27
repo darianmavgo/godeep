@@ -271,6 +271,7 @@ func (h *shared) debug(e *engine) {
 		Paused:   func(ctx context.Context, p *v8.Pause) { h.stopped(ctx, e, p) },
 		Compiled: func(s *v8.Script) { h.parsed(e, s, false) },
 		Failed:   func(s *v8.Script) { h.parsed(e, s, true) },
+		Refused:  func(err error) { e.rt.SayRefused(err) },
 		Skips:    h.skips, Ignored: h.ignored, Enters: h.enters,
 		Begins: func(ctx context.Context, id int) v8.After { return h.begins(ctx, e, id) },
 	}

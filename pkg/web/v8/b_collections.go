@@ -69,6 +69,11 @@ func (iso *Isolate) installCollections() {
 		if !add.IsCallable() {
 			return iso.typeError("'%s' returned for property '%s' of object '%s' is not a function", ignition.Describe2(add), name, ignition.Describe(o))
 		}
+		if d := iso.dbg; d != nil && len(d.natives) > 0 && add.Kind() == value.KindFunction && add.Fn().Builtin &&
+			src.Kind() == value.KindArray && iso.PlainArrayIteration(src.Arr()) {
+			d.inside++ // V8 doesn't call the method then
+			defer func() { d.inside-- }()
+		}
 		return ignition.Iterate(ctx, iso, src, func(v V) error {
 			if pairs {
 				k, x, err := iso.entry(ctx, v)
