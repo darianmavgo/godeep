@@ -590,6 +590,16 @@
   });
   define(_int, "__listenersOf", (o) => [...(o[L] || [])].flatMap(([type, list]) => list.filter((l) => !l.own).map((l) => [type, l.cb, l.capture, l.once, l.passive])));
   define(_int, "__countListeners", (all) => { let n = 0; for (const o of all) for (const list of o[L] ? o[L].values() : []) for (const l of list) if (!l.own) n++; return n; });
+  // __holding is for which of all a listener can stop fingers (1) or the wheel (2), as "index:sum".
+  define(_int, "__holding", (all) => {
+    const out = [], holds = (o, type) => o[L].get(type)?.some((l) => !l.own && !l.removed && !l.passive);
+    for (let i = 0; i < all.length; i++) {
+      if (!all[i][L]) continue;
+      const n = (holds(all[i], "touchstart") || holds(all[i], "touchmove") ? 1 : 0) + (holds(all[i], "wheel") || holds(all[i], "mousewheel") ? 2 : 0);
+      if (n) out.push(i + ":" + n);
+    }
+    return out.join(" ");
+  });
   define(_int, "__dropListeners", (o) => { for (const list of o[L] ? o[L].values() : []) for (const l of list.splice(0)) l.removed = true; });
   // Chromium has done away with unload: a page hears it only if its header
   // Permissions-Policy asks for that (__mayUnload).

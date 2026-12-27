@@ -69,10 +69,10 @@ func (e *engine) flexItem(n *dom.Node, contentW float64) flexItem {
 			free.MaxWidth, free.MinWidth = css.Length{Unit: css.UnitAuto}, css.Length{Unit: css.UnitAuto}
 			key := e.widthKey(n, contentW, false)
 			key.loose = true
-			v, known := e.intrCache[key]
+			v, known := e.told(key, contentW)
 			if !known {
-				e.with(n, &free, func() { v = asked{e.intrinsicBorderBoxWidthUncached(n, contentW), contentW} })
-				e.intrCache[key] = v
+				e.with(n, &free, func() { v = asked{w: e.intrinsicBorderBoxWidthUncached(n, contentW), room: contentW} })
+				e.learn(key, v)
 			}
 			f.base = v.w + ml + mr
 		} else {
@@ -252,11 +252,11 @@ func (e *engine) minInlineWidth(nodes []*dom.Node, cbW float64) float64 {
 // can end does.
 func (e *engine) minContentWidth(n *dom.Node, cbW float64) float64 {
 	key := e.widthKey(n, cbW, true)
-	if v, ok := e.intrCache[key]; ok {
+	if v, ok := e.told(key, cbW); ok {
 		return v.w
 	}
 	v := e.minContentWidthUncached(n, cbW, true)
-	e.intrCache[key] = asked{v, cbW}
+	e.learn(key, asked{w: v, room: cbW})
 	return v
 }
 
@@ -409,6 +409,9 @@ func justify(boxes []*Box, how string, freeX, freeY float64) {
 // stretch makes a box higher that was laid out with the height of its
 // content, and places the content of a flex box anew.
 func (e *engine) stretch(b *Box, by float64) {
+	if math.Abs(by) < 1e-6 {
+		return // sums that were made in another order
+	}
 	b.open()
 	// What a box with contain: size holds had no part in its height until now.
 	if by > 0 && (columnOfParts(b) || !b.Anon && b.Node != nil && b.Style != nil && b.Style.Contains(css.ContainSize)) {

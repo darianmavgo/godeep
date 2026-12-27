@@ -88,6 +88,7 @@ type webState struct {
 	cacheOp      paint.ImageOp
 	pictures     int      // how often cacheImg was painted
 	over         overPage // with what the developer tools draw on it
+	meter        meterShown
 	cacheValid   bool
 	cacheScrollX int
 	cacheScrollY int
@@ -798,6 +799,9 @@ func (w *Tab) webView(gtx layout.Context) {
 		gtx.Execute(op.InvalidateCmd{At: next})
 	case w.PaintWebViewport(size, scale) != nil:
 		widget.Image{Src: w.pageOp(scale), Fit: widget.Fill}.Layout(igtx)
+		w.paintFlashes(gtx, size, scale)
+		w.countFrame(gtx)
+		w.paintMeter(gtx)
 		w.paintFindHighlights(gtx, size, scale)
 		w.paintFocusedInput(gtx, size, scale)
 		w.keepMargin(gtx, ws.paints != paints)
@@ -1302,6 +1306,9 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 	case key.Event:
 		if e.State != key.Press {
 			w.webKeyUp(e)
+			return
+		}
+		if w.win.dropper.key(e) {
 			return
 		}
 		w.overlayKey(e)
