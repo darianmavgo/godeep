@@ -134,6 +134,10 @@ func (r *Runtime) say(m *Message) {
 func (r *Runtime) Mute(fn func()) {
 	r.mute++
 	defer func() { r.mute-- }()
+	if d := r.v8iso.Debugging(); d != nil {
+		d.Quietly(fn)
+		return
+	}
 	fn()
 }
 

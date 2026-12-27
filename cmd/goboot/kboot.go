@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"godeep/board/goboot"
+	"godeep/pkg/goboot/boothealth"
 	"godeep/pkg/goboot/kboot"
 	"godeep/pkg/goboot/payload"
 )
@@ -19,7 +20,7 @@ const kernelAlign = 2 << 20 // m1n1 KERNEL_ALIGN
 // tree and initramfs out above iBoot's data, start the secondaries into
 // their spin tables, fix the tree up and jump at EL2 with the MMU off and
 // x0 = the tree (the arm64 Linux boot protocol, which godeep follows).
-func bootKernel(pl *platform, kernel, dtb, initrd []byte, chosen []payload.Var, consoleOnFB bool) error {
+func bootKernel(pl *platform, kernel, dtb, initrd []byte, chosen []payload.Var, consoleOnFB, armWDT bool) error {
 	if len(kernel) < 64 || string(kernel[0x38:0x3c]) != "ARM\x64" {
 		return errors.New("kboot: not an arm64 Image")
 	}
@@ -101,6 +102,10 @@ func bootKernel(pl *platform, kernel, dtb, initrd []byte, chosen []payload.Var, 
 	clear(mem[len(kernel) : dtAt-kbase])
 	copy(mem[dtAt-kbase:], r.DTB)
 	copy(mem[initAt-kbase:], initrd)
+	if armWDT && pl.wdt != nil {
+		pl.wdt.Arm(goboot.Bus(), boothealth.BootWatchdogSeconds)
+		say("wdt: armed (%ds boot crash guard)\n", boothealth.BootWatchdogSeconds)
+	}
 	goboot.Jump(kbase, dtAt, kbase, end-kbase)
 	return nil
 }

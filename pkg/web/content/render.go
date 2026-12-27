@@ -351,6 +351,7 @@ type Page struct {
 	fontMu              sync.Mutex
 	fontsIn             []func()             // the fonts that came, to take on the page's goroutine; guarded by fontMu
 	passwordsSeen       byNode[bool]         // see passwordNotes
+	formsThere          bool                 // see FormsThere
 	fontFiles           map[string]*fontFile // by address; guarded by fontMu
 	onUpdate            func()               // calls updated; nil without Options.OnUpdate
 	update              func()               // Options.OnUpdate
@@ -460,6 +461,7 @@ type Page struct {
 	frameDirty          bool
 	dirtyWhy            string
 	retexted            []*dom.Node // what TextChanged was told of since the last styles
+	rekidded            []*dom.Node // what KidsChanged was told of since then
 	shifted             float64     // TakeShift
 	svgCache            map[*dom.Node]svgState
 	svgHits             svgHits // see svgPart
@@ -478,8 +480,10 @@ type Page struct {
 	emu                 emulated // see Emulate
 	shownAs             atomic.Pointer[shownAs]
 	tapping             bool            // see fingerUp
+	PointerType         string          // what scripts take the mouse for, if not for one
 	fingers             map[int]*finger // that are down, by their IDs
 	fingersIn           map[int]fingerIn
+	fling               *fling // of the last one
 	shownBy             shownBy
 	resized             bool // its scripts are still to hear of a new size
 	viewportH           float64
@@ -1503,6 +1507,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	} else {
 		out.logLoad("parsed")
 		out.logLoad("DOMContentLoaded")
+		out.formsCome()
 		out.logLoad("load")
 		out.take(func() {
 			out.loaded = true // a runtime may come yet: from the console

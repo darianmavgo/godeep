@@ -268,11 +268,44 @@
   const KINDS = { childList: 1, attributes: 2, characterData: 4 };
   const watched = (n, type) => observing && rawD("watched", n[ID], KINDS[type]);
   let observing = false; // a script has observed something
+  // What was taken out of a tree is still heard by those who observed all of that, until
+  // they are told the next time (DOM, "transient registered observers"). passed has these
+  // nodes, and for each the observers with what they want.
+  const passed = new Map();
+  function passOn(parent, kids) {
+    if (!observing || !kids.length) return;
+    for (const id of rawD("watchers", parent[ID], 7)) {
+      const n = wrap(id);
+      for (const [o, opt] of wishes(n)) {
+        if (!opt.subtree) continue;
+        for (const k of kids) {
+          let l = passed.get(k);
+          if (!l) passed.set(k, l = []);
+          if (l.some((e) => e[0] === o && e[1] === opt)) continue;
+          l.push([o, opt]);
+          setWatch(k);
+        }
+        deliverSoon();
+      }
+    }
+  }
+  const wishes = (n) => {
+    const l = passed.has(n) ? [...passed.get(n)] : [];
+    if (n[OBS]) for (const o of n[OBS]) if (o instanceof MutationObserver) l.push([o, o._targets.get(n)]);
+    return l;
+  };
+  // forget ends what passOn began, for all or for those that drop says.
+  function forget(drop) {
+    for (const [n, l] of [...passed]) {
+      const left = drop ? l.filter((e) => !drop(e)) : [];
+      if (left.length === l.length) continue;
+      if (left.length) passed.set(n, left); else passed.delete(n);
+      setWatch(n);
+    }
+  }
   const setWatch = (n) => {
     let own = 0, below = 0;
-    for (const o of n[OBS]) {
-      if (!(o instanceof MutationObserver)) continue;
-      const opt = o._targets.get(n);
+    for (const [, opt] of wishes(n)) {
       const kinds = (opt.childList ? 1 : 0) | (opt.attributes ? 2 : 0) | (opt.characterData ? 4 : 0);
       own |= kinds;
       if (opt.subtree) below |= kinds;
@@ -314,9 +347,7 @@
     const interested = new Map(); // observer to whether it wants the old value
     for (const id of rawD("watchers", target[ID], KINDS[type])) {
       const node = wrap(id);
-      for (const o of node[OBS]) {
-        if (!(o instanceof MutationObserver)) continue;
-        const opt = o._targets.get(node);
+      for (const [o, opt] of wishes(node)) {
         if (node !== target && !opt.subtree || !opt[type]) continue;
         if (type === "attributes" && opt.attributeFilter && !opt.attributeFilter.includes(extra.attributeName)) continue;
         const old = type === "attributes" && opt.attributeOldValue || type === "characterData" && opt.characterDataOldValue;
@@ -351,6 +382,7 @@
       mutationQueued = false;
       const slots = slotsDue ? rawD("slotChanges", 0, tellSlots) : null;
       slotsDue = false;
+      if (passed.size) forget();
       for (const o of pending.splice(0).sort((a, b) => a._targets._no - b._targets._no)) {
         if (!o._records.length) continue;
         const recs = o._records; o._records = [];
@@ -373,6 +405,8 @@
       if (!attributes && !characterData && !on("childList")) throw new TypeError(op + "The options object must set at least one of 'attributes', 'characterData', or 'childList' to true.");
       opt = { attributes, characterData, childList: on("childList"), subtree: on("subtree"), attributeOldValue: on("attributeOldValue"), characterDataOldValue: on("characterDataOldValue"),
         attributeFilter: has("attributeFilter") ? Array.from(opt.attributeFilter, String) : undefined };
+      const was = this._targets.get(target);
+      if (was && passed.size) forget((e) => e[1] === was);
       this._targets.set(target, opt);
       observing = true;
       setWatch(target);
@@ -381,6 +415,7 @@
       const targets = this._targets.keys();
       this._targets.clear();
       this._records = [];
+      if (passed.size) forget((e) => e[0] === this);
       targets.forEach(setWatch);
     }
     takeRecords() { const r = this._records; this._records = []; return r; }
@@ -459,7 +494,7 @@
   // list.name is the element with that id or name, if the list has nothing of
   // its own by that name. Numbers up to 2^32 - 2 are places in it. The
   // prototypes have no _n, and to ask them for it comes here again.
-  const isPlace = (k) => /^(?:0|[1-9]\d{0,9})$/.test(k) && Number(k) < 4294967295;
+  const isPlace = (k) => k >= "0" && k < ":" && (k.length === 1 || /^(?:0|[1-9]\d{0,9})$/.test(k) && Number(k) < 4294967295);
   const byName = (list, k) => (typeof k === "string" && k !== "_n" && typeof list._n === "number" && !(k in Object.prototype) && !isPlace(k) ? namedIn(list, k) : null);
   Object.setPrototypeOf(HTMLCollection.prototype, new Proxy(Object.create(Object.prototype), {
     get(t, k, list) { return byName(list, k) ?? Reflect.get(t, k, list); },
@@ -1173,9 +1208,10 @@
       if (hasData(t)) { this.data = v; return; }
       if (t === 9 || t === 10) return;
       const who = watched(this, "childList");
-      const removed = who && kidsOf(this);
+      const removed = observing && kidsOf(this);
       const gone = registry.size && rawD("isConnected", checkNode(this)) ? rawD("customs", checkNode(this)) : null;
       D("setText", checkNode(this), v == null ? "" : String(v));
+      if (removed) passOn(this, removed);
       if (gone) left(this, gone);
       if (who) {
         const added = kidsOf(this);
@@ -1214,6 +1250,7 @@
       if (this[LN] === "picture") inPicture(this, c);
       let flags = typeof res === "number" ? res : res[0];
       if (flags & 4) { flags &= 3; _int.__asksFocus(c, added); }
+      if (oldParent) passOn(oldParent, oldParent === c ? added ?? [] : [c]);
       const begun = (flags === 3 || m !== null || formClasses > 0) && begin();
       if (media && plays(this)) onMedia(this, "+child", c);
       if (flags & 1) disconnected(c);
@@ -1241,6 +1278,7 @@
       const next = who && c.nextSibling, prev = who && c.previousSibling;
       if (onMedia !== null) onMedia(this, "-child", c);
       change("remove", c[ID]);
+      if (observing) passOn(this, [c]);
       if (this[LN] === "picture") inPicture(this, c);
       if (wasConnected) disconnected(c);
       else if (formClasses) settleIn(c, true);
@@ -1269,6 +1307,8 @@
       const wasConnected = !frag && n !== old && n[NT] === 1 && rawD("isConnected", n[ID]);
       const m = moving(n), came = formClasses ? rawD("fieldsIn", n[ID]) : null;
       call("replace", checkNode(this), n[ID], old[ID]);
+      if (oldParent) passOn(oldParent, frag ? fragKids : [n]);
+      if (observing && n !== old) passOn(this, [old]);
       if (this[LN] === "picture") { inPicture(this, old); inPicture(this, n); }
       const begun = begin();
       if (wasConnected) disconnected(n);
@@ -1722,11 +1762,12 @@
   // like is a node of the document whose mode counts, if it isn't that of n.
   function setHTML(n, html, like = n) {
     const who = watched(n, "childList");
-    const removed = who && kidsOf(n);
+    const removed = observing && kidsOf(n);
     const inPage = rawD("connected", n[ID]);
     const gone = inPage && registry.size ? rawD("customs", n[ID]) : null;
     call("setInnerHTML", n[ID], html, like[ID]);
     if (hasDetails.test(html)) _int.__openedByMarkup(n);
+    if (removed) passOn(n, removed);
     const begun = begin();
     if (gone) left(n, gone);
     if (onMedia !== null && plays(n)) onMedia(n, "~child");
@@ -1770,8 +1811,15 @@
   };
   const tokensOf = (tag, attr) => (attr === "rel" && tag === "link" ? known.link : known[attr] ?? null);
   class DOMTokenList {
+    #text; #list;
     constructor(el, attr) { this._el = el; this._attr = attr; _int.__own(this, tokens); }
-    _get() { const v = this._el.getAttribute(this._attr); return v ? [...new Set(v.split(/[\t\n\f\r ]+/).filter(Boolean))] : []; }
+    // _get is the list, which nobody may change: it is kept while the text is the same.
+    _get() {
+      const v = this._el.getAttribute(this._attr);
+      if (!v) return [];
+      if (this.#text !== v) { this.#text = v; this.#list = [...new Set(v.split(/[\t\n\f\r ]+/).filter(Boolean))]; }
+      return this.#list;
+    }
     _check(ts) {
       for (let i = 0; i < ts.length; i++) if (ts[i] === "") throw new DOMException("The token provided must not be empty.", "SyntaxError"); else if (/[\t\n\f\r ]/.test(ts[i])) throw new DOMException("The token provided ('" + ts[i] + "') contains HTML space characters, which are not valid in tokens.", "InvalidCharacterError");
     }
@@ -1810,7 +1858,7 @@
       a = String(a); b = String(b);
       if (a === "" || b === "") throw new DOMException("The token provided must not be empty.", "SyntaxError");
       this._check([a, b]);
-      const l = this._get(), i = l.indexOf(a), j = l.indexOf(b);
+      const l = [...this._get()], i = l.indexOf(a), j = l.indexOf(b);
       if (i < 0) return false;
       if (j >= 0 && j < i) l.splice(i, 1);
       else { l[i] = b; if (j > i) l.splice(j, 1); }
@@ -2231,8 +2279,8 @@
   }
   class NamedNodeMap {
     constructor() { throw new TypeError("Illegal constructor"); }
-    get length() { return rawD("attrs", this._el[ID]).length >> 1; }
-    item(i) { const n = rawD("attrs", this._el[ID])[2 * (i >>> 0)]; return n === undefined ? null : attrNode(this._el, n); }
+    get length() { return rawD("attrCount", this._el[ID]); }
+    item(i) { i >>>= 0; const n = i < 65536 ? rawD("attrAt", this._el[ID], i) : null; return n === null ? null : attrNode(this._el, n); }
     getNamedItem(n) { return attrNamed(this._el, n); }
     getNamedItemNS(ns, n) { return attrNamedNS(this._el, ns, n); }
     setNamedItem(a) { return attrPut(this._el, a, "setNamedItem"); }
@@ -2262,7 +2310,7 @@
     return a && [a, false];
   };
   const attrTraps = {
-    get(t, k) { const a = attrSeen(t, k); return a ? a[0] : Reflect.get(t, k, t); },
+    get(t, k) { if (k === "length" || k === "item") return Reflect.get(t, k, t); const a = attrSeen(t, k); return a ? a[0] : Reflect.get(t, k, t); },
     has(t, k) { return attrSeen(t, k) !== null || Reflect.has(t, k); },
     ownKeys(t) {
       const names = attrNamesOf(t._el), low = t._el[NS] === "" && t._el.ownerDocument?.[NS] !== "xml";
@@ -5787,6 +5835,7 @@
   // has added to a text.
   _int.__left = (id, kid) => {
     const from = wrap(id);
+    if (observing) passOn(from, [wrap(kid)]);
     if (watched(from, "childList")) record("childList", from, { removedNodes: [wrap(kid)] });
   };
   _int.__grew = (id, old) => {
