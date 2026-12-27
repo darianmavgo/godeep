@@ -70,6 +70,7 @@ func CompileScript(prog *ast.Program, name string, opts ast.Options) *BytecodeAr
 }
 
 func compileScript(prog *ast.Program, src *Source, opts ast.Options, dbg *DebugInfo) *BytecodeArray {
+	src.Blocks = prog.Blocks
 	ba := &BytecodeArray{Name: "<script>", Strict: prog.Strict, IsEval: opts.Eval, IsAsync: prog.Async, src: src, opts: opts, Compiled: &Compiled{}}
 	ba.Vars, ba.AnnexB = prog.VarNames, prog.AnnexB
 	for _, v := range prog.LexVars {
@@ -96,6 +97,7 @@ func compileScript(prog *ast.Program, src *Source, opts ast.Options, dbg *DebugI
 		c.closure(f.Fn, "")
 		c.emit(OpDeclareFunc, c.name(f.Name), 0, 0)
 	}
+	c.counted()
 	c.stmts(prog.Body)
 	if prog.Async { // in an array: the promise is not to wait for the value
 		c.emit(OpCreateArray, c.completion, 1, 0)
@@ -121,6 +123,7 @@ func CompileModule(prog *ast.Program, name string) *ModuleCode {
 }
 
 func compileModule(prog *ast.Program, src *Source, dbg *DebugInfo) *ModuleCode {
+	src.Blocks = prog.Blocks
 	m := &ModuleCode{Vars: scopeInfo(prog.Fn.Scope), Lex: scopeInfo(prog.Scope)}
 	m.Vars.Kind, m.Lex.Kind = value.ModuleScope, value.ModuleScope
 	// Both Envs exist even when empty.
@@ -143,6 +146,7 @@ func compileModule(prog *ast.Program, src *Source, dbg *DebugInfo) *ModuleCode {
 		if dbg != nil {
 			c.dbg, dbg.ba, dbg.fn = dbg, c.ba, prog.Fn
 		}
+		c.counted()
 		c.disposing(prog.Scope, func() { c.stmts(prog.Body) })
 	})
 	return m
@@ -222,11 +226,16 @@ type compiler struct {
 	opPos      int        // of the operator that the next store is for, or 0
 	dbg        *DebugInfo // what the debugger wants to know, or nil
 	disposer   int32      // register of what the innermost using scope disposes of
+	blocks     *blocks    // to count, or nil
 	nameKey    int32      // 1+ register of a computed key that names the next anonymous class
 }
 
 func newCompiler(ba *BytecodeArray, f *ast.Func) *compiler {
-	return &compiler{ba: ba, fn: f, names: map[string]int32{}, completion: -1}
+	c := &compiler{ba: ba, fn: f, names: map[string]int32{}, completion: -1}
+	if ba.src != nil && ba.src.Blocks != nil {
+		c.blocks = &blocks{Blocks: ba.src.Blocks}
+	}
+	return c
 }
 
 // compileFunc generates the code of a function described by describe.
@@ -250,6 +259,7 @@ func compileFor(ba *BytecodeArray, dbg *DebugInfo) {
 		c.initVar(f.SelfName)
 		c.scope = f.SelfScope
 	}
+	c.counted()
 	c.enterFunc(f)
 	if f.Generator {
 		c.emit(OpInitialYield, 0, 0, 0)
@@ -834,6 +844,9 @@ func (c *compiler) strict() bool { return c.fn.Strict || c.scope.Strict }
 // --- Statements ---
 
 func (c *compiler) stmts(l []ast.Stmt) {
+	if len(l) > 0 {
+		c.ends(l[len(l)-1])
+	}
 	for i, s := range l {
 		if c.dbg != nil && i+1 < len(l) {
 			c.followed(s, l[i+1])
@@ -843,10 +856,11 @@ func (c *compiler) stmts(l []ast.Stmt) {
 }
 
 func (c *compiler) block(b *ast.BlockStmt) {
-	n := c.nreg
+	n, p := c.nreg, c.parts(b)
 	c.enter(b.Scope, b.Body)
 	c.disposing(b.Scope, func() { c.stmts(b.Body) })
 	c.leave(b.Scope)
+	c.count(p.next)
 	c.nreg = n
 }
 
@@ -862,6 +876,7 @@ func (c *compiler) stmt(s ast.Stmt) {
 	n := c.nreg
 	labels := c.labels
 	c.labels = nil
+	p := c.parts(s)
 	switch s := s.(type) {
 	case nil:
 	case *ast.BlockStmt:
@@ -944,11 +959,13 @@ func (c *compiler) stmt(s ast.Stmt) {
 		c.expr(s.Cond)
 		c.nreg = n
 		j := c.jump(OpJumpIfFalse)
-		c.stmt(s.Then)
+		c.count(p.then)
+		c.branch(labels, s.Then)
 		if s.Else != nil {
 			e := c.jump(OpJump)
 			c.patch(j)
-			c.stmt(s.Else)
+			c.count(p.els)
+			c.branch(labels, s.Else)
 			j = e
 		}
 		c.patch(j)
@@ -962,6 +979,7 @@ func (c *compiler) stmt(s ast.Stmt) {
 		c.expr(s.Cond)
 		c.nreg = n
 		j := c.jump(OpJumpIfFalse)
+		c.count(p.then)
 		c.stmt(s.Body)
 		c.patchAll(l.conts)
 		c.emit(OpJumpLoop, start, 0, 0)
@@ -972,6 +990,7 @@ func (c *compiler) stmt(s ast.Stmt) {
 		c.empty()
 		l := c.push(&ctl{loop: true, plain: true, labels: labels})
 		start := c.pc()
+		c.count(p.then)
 		c.stmt(s.Body)
 		c.patchAll(l.conts)
 		if !constant(s.Cond) {
@@ -985,13 +1004,13 @@ func (c *compiler) stmt(s ast.Stmt) {
 		c.pop()
 		c.patchAll(l.breaks)
 	case *ast.ForStmt:
-		c.forStmt(s, labels)
+		c.forStmt(s, labels, p)
 	case *ast.ForInOfStmt:
-		c.forInOf(s, labels)
+		c.forInOf(s, labels, p)
 	case *ast.LabeledStmt:
 		c.labels = append(labels, s.Label)
 		switch s.Body.(type) {
-		case *ast.WhileStmt, *ast.DoWhileStmt, *ast.ForStmt, *ast.ForInOfStmt, *ast.LabeledStmt, *ast.BlockStmt, *ast.SwitchStmt:
+		case *ast.WhileStmt, *ast.DoWhileStmt, *ast.ForStmt, *ast.ForInOfStmt, *ast.LabeledStmt, *ast.BlockStmt, *ast.SwitchStmt, *ast.IfStmt:
 			c.stmt(s.Body)
 		default:
 			l := c.labels
@@ -1037,9 +1056,23 @@ func (c *compiler) stmt(s ast.Stmt) {
 		c.fieldDef(s)
 	case *ast.StaticBlock:
 		c.closure(s.Fn, "")
+		c.ba.SubFuncs[len(c.ba.SubFuncs)-1].Part = true
 		c.emit(OpStaticBlock, 0, 0, 0)
 	}
+	c.count(p.next)
 	c.nreg = n
+}
+
+// branch compiles a branch of an if statement, whose labels are at its end.
+func (c *compiler) branch(labels []string, s ast.Stmt) {
+	if len(labels) == 0 {
+		c.stmt(s)
+	} else if _, ok := s.(*ast.BlockStmt); ok {
+		c.labels = labels
+		c.stmt(s)
+	} else {
+		c.labeled(labels, s)
+	}
 }
 
 func has(l []string, s string) bool {
@@ -1185,16 +1218,16 @@ func (c *compiler) iterThrow(iter int32, async bool) {
 	c.nreg--
 }
 
-func (c *compiler) forStmt(s *ast.ForStmt, labels []string) {
+func (c *compiler) forStmt(s *ast.ForStmt, labels []string, p parts) {
 	c.empty()
 	n := c.nreg
 	c.enter(s.Scope, nil)
-	c.disposing(s.Scope, func() { c.forLoop(s, labels) })
+	c.disposing(s.Scope, func() { c.forLoop(s, labels, p) })
 	c.leave(s.Scope)
 	c.nreg = n
 }
 
-func (c *compiler) forLoop(s *ast.ForStmt, labels []string) {
+func (c *compiler) forLoop(s *ast.ForStmt, labels []string, p parts) {
 	if e, ok := s.Init.(*ast.ExprStmt); ok {
 		c.begin(e.Pos)
 		c.effect(e.Expr)
@@ -1217,8 +1250,10 @@ func (c *compiler) forLoop(s *ast.ForStmt, labels []string) {
 		c.nreg = m
 		j = c.jump(OpJumpIfFalse)
 	}
+	c.count(p.then)
 	c.stmt(s.Body)
 	c.patchAll(l.conts)
+	c.count(p.each)
 	if fresh {
 		c.emit(OpCopyEnv, 0, 0, 0)
 	}
@@ -1228,6 +1263,11 @@ func (c *compiler) forLoop(s *ast.ForStmt, labels []string) {
 		c.nreg = m
 	}
 	c.emit(OpJumpLoop, start, 0, 0)
+	if p.each > 0 && len(l.breaks) > 0 {
+		c.patchAll(l.breaks)
+		l.breaks = nil
+		c.count(p.each)
+	}
 	if j >= 0 {
 		c.patch(j)
 	}
@@ -1235,7 +1275,7 @@ func (c *compiler) forLoop(s *ast.ForStmt, labels []string) {
 	c.patchAll(l.breaks)
 }
 
-func (c *compiler) forInOf(s *ast.ForInOfStmt, labels []string) {
+func (c *compiler) forInOf(s *ast.ForInOfStmt, labels []string, p parts) {
 	c.empty()
 	n := c.nreg
 	if s.VarInit != nil {
@@ -1308,6 +1348,7 @@ func (c *compiler) forInOf(s *ast.ForInOfStmt, labels []string) {
 			c.addDisposable(s.Using)
 			c.patFrom, c.patAt = fromFor, s.Last
 			c.assignTo(s.Target, true)
+			c.count(p.then)
 			c.stmt(s.Body)
 		})
 	} else {
@@ -1315,6 +1356,7 @@ func (c *compiler) forInOf(s *ast.ForInOfStmt, labels []string) {
 			c.patFrom, c.patAt = fromFor, s.Last
 		}
 		c.assignTo(s.Target, s.Scope != nil)
+		c.count(p.then)
 		c.stmt(s.Body)
 	}
 	c.leave(s.Scope)
@@ -1365,6 +1407,7 @@ func (c *compiler) switchStmt(s *ast.SwitchStmt, labels []string) {
 		} else {
 			c.patch(jumps[i])
 		}
+		c.count(c.parts(ast.CaseOf{S: s, I: i}).then)
 		c.stmts(k.Body)
 	}
 	if def < 0 {
@@ -1419,11 +1462,14 @@ func (c *compiler) addDisposable(kind int) {
 
 func (c *compiler) tryStmt(s *ast.TryStmt) {
 	c.empty()
+	c.ends(s.Try)
 	if s.Finally == nil {
 		c.tryCatch(s)
 		return
 	}
+	p := c.parts(ast.FinallyOf{S: s})
 	c.tryFinally(func() { c.tryCatch(s) }, func(_, _ int32) {
+		c.count(p.then)
 		saved := int32(-1)
 		if c.completion >= 0 {
 			saved = c.tmp()
@@ -1435,10 +1481,12 @@ func (c *compiler) tryStmt(s *ast.TryStmt) {
 			c.emit(OpMov, saved, c.completion, 0)
 		}
 	})
+	c.count(p.next)
 }
 
 func (c *compiler) tryCatch(s *ast.TryStmt) {
 	if s.HasCatch {
+		p := c.parts(ast.CatchOf{S: s})
 		h2 := c.jump(OpEnterTry)
 		c.push(&ctl{kind: ctlTry})
 		c.block(s.Try)
@@ -1452,6 +1500,7 @@ func (c *compiler) tryCatch(s *ast.TryStmt) {
 			}
 			c.dbg.catches[len(c.ba.Code)] = true
 		}
+		c.count(p.then)
 		n := c.nreg
 		if s.Param != nil {
 			x := c.star()
@@ -1469,6 +1518,7 @@ func (c *compiler) tryCatch(s *ast.TryStmt) {
 		}
 		c.nreg = n
 		c.patch(e)
+		c.count(p.next)
 	} else {
 		c.block(s.Try)
 	}

@@ -19,6 +19,7 @@ func TestMessagePlaces(t *testing.T) {
 		{"var o = {}; (o.a || o.b)();", "1:25 TypeError: (o.a || o.b) is not a function"},
 		{"var o = {a: []}; o.a[0]();", "1:24 TypeError: o.a[0] is not a function"},
 		{"var o = {}; o.f(1)(2);", "1:15 TypeError: o.f is not a function"},
+		{"var o = {}; o.if();", "1:17 TypeError: o.if is not a function"},
 		{"let {x: y} = undefined;", "1:9 TypeError: Cannot destructure property 'x' of 'undefined' as it is undefined."},
 		{"const c = 1;\n  c += 2;", "2:5 TypeError: Assignment to constant variable."},
 		{"1 + Symbol();", "1:3 TypeError: Cannot convert a Symbol value to a number"},
