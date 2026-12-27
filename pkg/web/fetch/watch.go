@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"godeep/board/clock"
 	"godeep/pkg/web/cookies"
 	"godeep/pkg/web/trace"
 )
@@ -162,8 +163,9 @@ type Sent struct {
 	From      string     // who asked, a Referrer
 	By        *Initiator // nil: it isn't known
 	Priority  string     // Request.Priority
-	At        time.Time
-	Redirect  *Answered // the answer that led here
+	At        time.Time  // when it was asked for
+	Out       time.Time  // when it began to go out, zero for none that does
+	Redirect  *Answered  // the answer that led here
 	Gesture   bool
 	Cookies   []cookies.Considered // that go along or stay behind
 	Elsewhere bool                 // the site has some in another partition
@@ -394,7 +396,7 @@ func (f *Fetcher) watch(ctx context.Context, r Request) *watched {
 		h.t.r = r
 		return h.t
 	}
-	t := &watched{w: w, id: cmp.Or(r.Name, NewID()), r: r, begun: time.Now()}
+	t := &watched{w: w, id: cmp.Or(r.Name, NewID()), r: r, begun: clock.Now()}
 	t.times.conns = &f.numbers
 	t.document, _ = ctx.Value(documentKey{}).(string)
 	if page, cross, ok := TopLevel(ctx); ok && page != nil {
@@ -460,7 +462,8 @@ func (t *watched) goes(r *http.Request) {
 	if !t.on() {
 		return
 	}
-	t.times.starts(time.Now())
+	out := clock.Now()
+	t.times.starts(out)
 	if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" && t.r.Method != http.MethodOptions {
 		return // see asks
 	}
@@ -474,8 +477,10 @@ func (t *watched) goes(r *http.Request) {
 	if p := t.w.paceFor(r.URL); p != nil {
 		s.Rule = p.ID
 	}
-	if t.sent {
+	if s.Out = out; t.sent {
 		s.Redirect = t.last
+	} else {
+		s.At = t.begun
 	}
 	s.Told, t.told = t.told, false
 	if r.Method != t.r.Method && !(t.r.Method == "" && r.Method == http.MethodGet) {
@@ -494,7 +499,7 @@ func (t *watched) step(method, address string, h http.Header) *Sent {
 		page = address
 	}
 	return &Sent{ID: t.id, Document: t.document, Page: page, Frame: t.frame, Kind: t.kind(), Method: method, URL: address, Header: h, Body: t.r.Body,
-		From: t.r.Referrer, By: t.r.By, Priority: t.r.Priority, At: time.Now(), Gesture: t.kind() == "document" && !t.r.Unasked, asked: t.r}
+		From: t.r.Referrer, By: t.r.By, Priority: t.r.Priority, At: clock.Now(), Gesture: t.kind() == "document" && !t.r.Unasked, asked: t.r}
 }
 
 // answered is told of the answer to r, before anything is taken from it.
@@ -540,7 +545,7 @@ func answerOf(id string, r *http.Request, resp *http.Response) *Answered {
 		text = ""
 	}
 	return &Answered{TLS: resp.TLS, Encoded: headLength(resp), ID: id, URL: r.URL.String(), Status: resp.StatusCode, StatusText: text, Header: resp.Header.Clone(),
-		Sent: r.Header.Clone(), Protocol: normalizeHTTPProto(resp.Proto), At: time.Now()}
+		Sent: r.Header.Clone(), Protocol: normalizeHTTPProto(resp.Proto), At: clock.Now()}
 }
 
 // headLength is how long the head of an answer over HTTP/1 is.
@@ -568,7 +573,7 @@ func (t *watched) preflight(r *http.Request, a *Answered) {
 	a.ID = s.ID
 	t.w.tell(s)
 	t.w.tell(a)
-	t.w.tell(&Ended{ID: s.ID, Whole: true, At: time.Now()})
+	t.w.tell(&Ended{ID: s.ID, Whole: true, At: clock.Now()})
 }
 
 // keeps is told that the answer needs no request.
@@ -602,7 +607,7 @@ func (t *watched) heads(res *Response) {
 	}
 	a := t.last
 	if a == nil || a.URL != res.URL && t.kept != "" {
-		a = &Answered{Timing: keptTiming(t.begun), TLS: res.TLS, ID: t.id, URL: res.URL, Status: res.StatusCode, StatusText: res.StatusText, Header: res.Header.Clone(), Protocol: res.Protocol, Kept: t.kept, At: time.Now()}
+		a = &Answered{Timing: keptTiming(t.begun), TLS: res.TLS, ID: t.id, URL: res.URL, Status: res.StatusCode, StatusText: res.StatusText, Header: res.Header.Clone(), Protocol: res.Protocol, Kept: t.kept, At: clock.Now()}
 	}
 	if res.altered { // by who holds it
 		b := *a
@@ -640,7 +645,7 @@ func (t *watched) follow(r Request) Request {
 					t.body = nil
 				}
 				t.mu.Unlock()
-				t.w.tell(&Came{ID: t.id, Bytes: len(b), At: time.Now()})
+				t.w.tell(&Came{ID: t.id, Bytes: len(b), At: clock.Now()})
 			}
 			return body(b)
 		}
@@ -680,7 +685,7 @@ func (t *watched) ends(res *Response, err error) {
 	} else if t.last != nil && !t.head { // the answer is what is wrong
 		t.w.tell(t.last)
 	}
-	e := &Ended{ID: t.id, Err: err, At: time.Now(), Unsent: t.unsent}
+	e := &Ended{ID: t.id, Err: err, At: clock.Now(), Unsent: t.unsent}
 	if !e.At.After(t.at) { // it took less than a tick of the clock, half a millisecond on Windows
 		e.At = t.at.Add(time.Microsecond) // without any time it counts as not ended
 	}
