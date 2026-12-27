@@ -49,6 +49,7 @@ type Options struct {
 	Permissions    Permissions                                                       // how to ask the person; nothing: what would be asked is refused
 	asks           *asks                                                             // for a frame
 	Passwords      Passwords                                                         // the saved ones, to fill in forms with; nil: none are, and none are saved
+	Authenticators Authenticators                                                    // optional platform WebAuthn/passkey authenticator for the page and its frames
 	Store          *settings.Store                                                   // optional persistent profile store for origin localStorage
 	insecure       bool                                                              // in a page that is no secure context, or itself none
 	passkeys       *passkeys                                                         // of the page around it
@@ -963,6 +964,11 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	if !f.ClearsStorage() {
 		opt.Broadcast.ClearsFor(f, opt.Store)
 	}
+	pks := cmp.Or(opt.passkeys, &passkeys{})
+	if opt.Authenticators != nil {
+		a := opt.Authenticators
+		pks.base.Store(&a)
+	}
 	out := &Page{
 		opened:              time.Now(),
 		URL:                 abs,
@@ -973,7 +979,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		fetcher:             f,
 		store:               opt.Store,
 		passwords:           opt.Passwords,
-		passkeys:            cmp.Or(opt.passkeys, &passkeys{}),
+		passkeys:            pks,
 		logins:              logins{look: true, after: opt.signed, tell: opt.onSigned},
 		sessionStorage:      opt.SessionStorage,
 		broadcast:           opt.Broadcast,

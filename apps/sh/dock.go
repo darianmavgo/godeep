@@ -22,7 +22,7 @@ type dockPref struct {
 }
 
 var defDock = dockPref{
-	Enabled:  true,
+	Enabled:  false,
 	AutoHide: false,
 	Side:     "bottom",
 	Size:     44,
@@ -216,20 +216,7 @@ func (dk *desktop) syncDock(ctx context.Context) {
 	if dk.m == nil {
 		return
 	}
-	pref := defDock
-	if st, err := godeepDB(ctx, dk.env); err == nil {
-		pref = deskPref(ctx, st, "dock", defDock)
-	}
-	var wins []wm.WindowState
-	if st, err := dk.m.Inspect(ctx); err == nil {
-		wins = st.Windows
-	}
-	modeName := "macos"
-	if lm := dk.mode.Load(); lm != nil {
-		modeName = lm.Name
-	}
-	cfg, items := buildDockItems(pref, wins, modeName)
-	_ = dk.m.SetDock(ctx, cfg, items)
+	_ = dk.m.SetDock(ctx, wm.DockConfig{Enabled: false}, nil)
 }
 
 func (dk *desktop) handleDockClick(ctx context.Context, item wm.DockItem, rightClick bool) {
