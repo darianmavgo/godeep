@@ -111,6 +111,24 @@ func TestSitePages(t *testing.T) {
 	r.do(`document.getElementById("default-open").click()`)
 	state(a, content.AutoPictureInPicture, "prompt")
 
+	// Persistent storage (durable-storage) default behavior.
+	tab.navigate(sitesURL+"/durableStorage", true)
+	r.run()
+	text("Persistent storage", "Sites can ask for persistent storage")
+	r.do(`document.getElementById("default-block").click()`)
+	state(a, content.DurableStorage, "denied")
+	r.do(`document.getElementById("default-open").click()`)
+	state(a, content.DurableStorage, "prompt")
+
+	// Embedded content (storage-access) default behavior.
+	tab.navigate(sitesURL+"/storageAccess", true)
+	r.run()
+	text("Embedded content", "Sites can ask to access their data in embedded content")
+	r.do(`document.getElementById("default-block").click()`)
+	state(a, content.StorageAccess, "denied")
+	r.do(`document.getElementById("default-open").click()`)
+	state(a, content.StorageAccess, "prompt")
+
 	// Sites with their own answer.
 	tab.navigate(sitesURL+"/clipboard", true)
 	r.run()

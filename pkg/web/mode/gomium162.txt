@@ -247,7 +247,6 @@ site_permission.access-to-get-all-screens-media-in-session	none	no permission by
 site_permission.geolocation	none	no permission by site, and no question to ask
 site_permission.midi-sysex	none	no permission by site, and no question to ask
 site_permission.protected-media-identifier	none	no permission by site, and no question to ask
-site_permission.durable-storage	none	no permission by site, and no question to ask
 site_permission.background-sync	none	no permission by site, and no question to ask
 site_permission.subresource-filter	none	no permission by site, and no question to ask
 site_permission.legacy-cookie-access	none	no permission by site, and no question to ask
@@ -268,7 +267,6 @@ site_permission.nfc-devices	none	no permission by site, and no question to ask
 site_permission.vr	none	no permission by site, and no question to ask
 site_permission.ar	none	no permission by site, and no question to ask
 site_permission.hand-tracking	none	no permission by site, and no question to ask
-site_permission.storage-access	none	no permission by site, and no question to ask
 site_permission.camera-pan-tilt-zoom	none	no permission by site, and no question to ask
 site_permission.window-placement	none	no permission by site, and no question to ask
 site_permission.local-fonts	none	no permission by site, and no question to ask

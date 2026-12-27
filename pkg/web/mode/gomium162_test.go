@@ -60,8 +60,8 @@ func TestAreas(t *testing.T) {
 // so closed settings can never regress without an explicit ceiling update.
 func TestParityRatchet(t *testing.T) {
 	const (
-		maxNotUsedYet  = 235
-		maxGomiumNotes = 280
+		maxNotUsedYet  = 233
+		maxGomiumNotes = 278
 	)
 	b := Builtin()
 	notUsed := 0

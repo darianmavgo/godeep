@@ -61,6 +61,8 @@ var permissionKinds = map[string]struct {
 	content.Cookies:              {"Use cookies", "info", "Cookies", "site_permission.cookies", false},
 	content.AutomaticFullscreen:  {"Enter fullscreen automatically", "desktop", "Automatic fullscreen", "site_permission.automatic-fullscreen", false},
 	content.AutoPictureInPicture: {"Automatically enter picture-in-picture", "newwindow", "Automatic picture-in-picture", "site_permission.auto-picture-in-picture", false},
+	content.DurableStorage:       {"Keep data stored persistently", "info", "Persistent storage", "site_permission.durable-storage", false},
+	content.StorageAccess:        {"Use embedded content storage", "info", "Embedded content", "site_permission.storage-access", false},
 	automaticDownloads:           {"Download multiple files", "download", "Automatic downloads", "site_permission.automatic-downloads", false},
 }
 

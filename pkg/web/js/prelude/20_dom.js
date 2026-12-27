@@ -5474,8 +5474,13 @@
     write(...s) { _int.__documentWrite(this, writes(s, "write")); }
     writeln(...s) { _int.__documentWrite(this, writes(s, "writeln") + "\n"); }
     startViewTransition(cb) { const p = Promise.resolve().then(() => cb && cb()); return _int.__as("ViewTransition", { finished: p, ready: p, updateCallbackDone: p, skipTransition() {} }); }
-    hasStorageAccess() { return Promise.resolve(true); }
-    requestStorageAccess() { return Promise.resolve(); }
+    hasStorageAccess() { return Promise.resolve(!(typeof __host === "function" && __host("permissionState", "storage-access") === "denied")); }
+    requestStorageAccess() {
+      if (typeof __host === "function" && __host("permissionState", "storage-access") === "denied") {
+        return Promise.reject(new DOMException("requestStorageAccess not allowed", "NotAllowedError"));
+      }
+      return Promise.resolve();
+    }
     hasUnpartitionedCookieAccess() { return Promise.resolve(true); }
     hasPrivateToken() { return Promise.resolve(false); }
     hasRedemptionRecord() { return Promise.resolve(false); }

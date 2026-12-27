@@ -840,7 +840,7 @@ key	site_permission.midi-sysex	not used yet	components/content_settings/core/bro
 site_permission.midi-sysex	ask
 key	site_permission.protected-media-identifier	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::PROTECTED_MEDIA_IDENTIFIER	Gomium has no permission by site yet, and no question to ask
 site_permission.protected-media-identifier	allow
-key	site_permission.durable-storage	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::PERSISTENT_STORAGE	Gomium has no permission by site yet, and no question to ask
+key	site_permission.durable-storage	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::PERSISTENT_STORAGE	ask: navigator.storage.persist()/persisted() and permissions.query("persistent-storage") follow site_permission.durable-storage and web_site_settings
 site_permission.durable-storage	ask
 key	site_permission.background-sync	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::BACKGROUND_SYNC	Gomium has no permission by site yet, and no question to ask
 site_permission.background-sync	allow
@@ -890,7 +890,7 @@ key	site_permission.ar	not used yet	components/content_settings/core/browser/con
 site_permission.ar	ask
 key	site_permission.hand-tracking	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::HAND_TRACKING	Gomium has no permission by site yet, and no question to ask
 site_permission.hand-tracking	ask
-key	site_permission.storage-access	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::STORAGE_ACCESS	Gomium has no permission by site yet, and no question to ask
+key	site_permission.storage-access	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::STORAGE_ACCESS	ask: document.hasStorageAccess()/requestStorageAccess() and permissions.query("storage-access") follow site_permission.storage-access and web_site_settings
 site_permission.storage-access	ask
 key	site_permission.camera-pan-tilt-zoom	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::CAMERA_PAN_TILT_ZOOM	Gomium has no permission by site yet, and no question to ask
 site_permission.camera-pan-tilt-zoom	ask

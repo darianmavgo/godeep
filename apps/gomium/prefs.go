@@ -57,6 +57,8 @@ var choices = map[string]func(string) bool{
 	"site_permission.cookies":                            oneOf("allow", "block"),
 	"site_permission.automatic-fullscreen":               oneOf("allow", "block"),
 	"site_permission.auto-picture-in-picture":            oneOf("ask", "block"),
+	"site_permission.durable-storage":                    oneOf("ask", "block"),
+	"site_permission.storage-access":                     oneOf("ask", "block"),
 	"preference.webkit.webprefs.default_fixed_font_size": fontSize,
 }
 

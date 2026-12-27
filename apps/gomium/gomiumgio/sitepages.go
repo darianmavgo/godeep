@@ -86,6 +86,12 @@ var sitePages = []sitePage{
 	{content.AutoPictureInPicture, "autoPictureInPicture", false, "Sites might automatically open a picture-in-picture window when you switch tabs during a call or video",
 		"Sites can ask to automatically enter picture-in-picture", "Don't allow sites to automatically enter picture-in-picture", "",
 		"Allowed to automatically enter picture-in-picture", "Not allowed to automatically enter picture-in-picture"},
+	{content.DurableStorage, "durableStorage", false, "Sites can request persistent storage so their offline data is not automatically cleared",
+		"Sites can ask for persistent storage", "Don't allow sites to use persistent storage", "",
+		"Allowed to use persistent storage", "Not allowed to use persistent storage"},
+	{content.StorageAccess, "storageAccess", false, "Embedded sites might ask to access their cookies and site data while you visit another site",
+		"Sites can ask to access their data in embedded content", "Don't allow embedded sites to access their data", "",
+		"Allowed to access data in embedded content", "Not allowed to access data in embedded content"},
 }
 
 // isSitePage reports whether at, without its query, is one of these pages.

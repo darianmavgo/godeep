@@ -1538,7 +1538,7 @@
       if (off) return Promise.reject(new TypeError("Failed to execute 'query' on 'Permissions': " + off + " is not enabled."));
       const st = Object.create(PermissionStatus.prototype);
       define(st, "_name", String(desc.name));
-      define(st, "_state", _int.__insecure ? (String(desc.name) === "storage-access" ? "prompt" : "denied") : String(desc.name) === "storage-access" && g.self === g.top ? "granted" : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone|clipboard-read)$|network/.test(String(desc.name)) ? host("permissionState", String(desc.name)) || "prompt" : "prompt"));
+      define(st, "_state", _int.__insecure ? (String(desc.name) === "storage-access" ? "prompt" : "denied") : String(desc.name) === "storage-access" ? ((host("permissionState", "storage-access") === "denied") ? "denied" : g.self === g.top ? "granted" : host("permissionState", "storage-access") || "prompt") : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone|clipboard-read|persistent-storage)$|network/.test(String(desc.name)) ? host("permissionState", String(desc.name)) || "prompt" : "prompt"));
       return Promise.resolve(st);
     }
   }
@@ -1616,8 +1616,8 @@
       for (const k in d) n += d[k];
       return { quota: host("storageQuota") ?? (mode.quota || 0) + n, usage: n, usageDetails: d };
     }
-    async persisted() { usage("persisted"); return false; }
-    async persist() { usage("persist"); return false; }
+    async persisted() { usage("persisted"); return host("permissionState", "persistent-storage") === "granted"; }
+    async persist() { usage("persist"); return host("permissionState", "persistent-storage") === "granted"; }
   }
   // Presentation API: there are no displays to present on, and the API says so.
   class PresentationAvailability extends EventTarget {

@@ -17,6 +17,8 @@ const (
 	Cookies              = "cookies"
 	AutomaticFullscreen  = "automatic-fullscreen"
 	AutoPictureInPicture = "auto-picture-in-picture"
+	DurableStorage       = "persistent-storage"
+	StorageAccess        = "storage-access"
 )
 
 // told is what the person has said of kind for the page's site: "granted",
@@ -71,5 +73,22 @@ func (p *Page) autoPictureInPictureAllowed() bool {
 		return false
 	}
 	return p.fetcher != nil && p.fetcher.Mode().Get("site_permission.auto-picture-in-picture") == "allow"
+}
+
+// sitePermissionState resolves a permission kind ("granted", "denied", or "prompt")
+// from per-site answers first and then the mode's site_permission.<key> default.
+func (p *Page) sitePermissionState(kind, modeKey string) string {
+	if s := p.asks.told(kind); s != "" {
+		return s
+	}
+	if p.fetcher != nil {
+		switch p.fetcher.Mode().Get(modeKey) {
+		case "block":
+			return "denied"
+		case "allow":
+			return "granted"
+		}
+	}
+	return "prompt"
 }
 

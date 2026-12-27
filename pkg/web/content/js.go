@@ -3473,8 +3473,13 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if len(a) < 2 {
 			return "", nil
 		}
-		if a[1] == "local-network-access" { // the old name of both
+		switch a[1] {
+		case "local-network-access": // the old name of both
 			return p.asks.answer(LocalNetwork), nil
+		case DurableStorage:
+			return p.sitePermissionState(DurableStorage, "site_permission.durable-storage"), nil
+		case StorageAccess:
+			return p.sitePermissionState(StorageAccess, "site_permission.storage-access"), nil
 		}
 		return p.asks.answer(fmt.Sprint(a[1])), nil
 	case "rtcNew":

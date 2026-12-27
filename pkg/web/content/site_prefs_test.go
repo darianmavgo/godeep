@@ -362,5 +362,113 @@ func TestSitePermissionAutoPictureInPicture(t *testing.T) {
 	}
 }
 
+func TestSitePermissionDurableStorage(t *testing.T) {
+	run := func(defaultVal, siteAnswer string) string {
+		f := fetch.New()
+		f.SetMode(f.Mode().With("site_permission.durable-storage", defaultVal))
+		var perms Permissions
+		if siteAnswer != "" {
+			perms.Answer = func(_, kind string) string {
+				if kind == DurableStorage {
+					return siteAnswer
+				}
+				return ""
+			}
+		}
+		p, err := LoadHTMLWithOptions(t.Context(), "https://storage.example/", `<!doctype html><html><body><script>
+			window.__ds = "pending";
+			Promise.all([
+				navigator.permissions.query({name: "persistent-storage"}).then((s) => s.state),
+				navigator.storage.persisted(),
+				navigator.storage.persist()
+			]).then((r) => { window.__ds = r.join(","); });
+		</script></body></html>`, Options{
+			ViewportWidth:  400,
+			ViewportHeight: 300,
+			Fetcher:        f,
+			Permissions:    perms,
+			Settle:         150 * time.Millisecond,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer p.Close()
+		got, err := p.EvalConsole("window.__ds")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	if got := run("ask", ""); got != `"prompt,false,false"` {
+		t.Fatalf("default ask: got %q, want \"prompt,false,false\"", got)
+	}
+	if got := run("block", ""); got != `"denied,false,false"` {
+		t.Fatalf("default block: got %q, want \"denied,false,false\"", got)
+	}
+	if got := run("ask", "granted"); got != `"granted,true,true"` {
+		t.Fatalf("ask+granted: got %q, want \"granted,true,true\"", got)
+	}
+	if got := run("block", "granted"); got != `"granted,true,true"` {
+		t.Fatalf("block+granted: got %q, want \"granted,true,true\"", got)
+	}
+	if got := run("ask", "denied"); got != `"denied,false,false"` {
+		t.Fatalf("ask+denied: got %q, want \"denied,false,false\"", got)
+	}
+}
+
+func TestSitePermissionStorageAccess(t *testing.T) {
+	run := func(defaultVal, siteAnswer string) string {
+		f := fetch.New()
+		f.SetMode(f.Mode().With("site_permission.storage-access", defaultVal))
+		var perms Permissions
+		if siteAnswer != "" {
+			perms.Answer = func(_, kind string) string {
+				if kind == StorageAccess {
+					return siteAnswer
+				}
+				return ""
+			}
+		}
+		p, err := LoadHTMLWithOptions(t.Context(), "https://embed.example/", `<!doctype html><html><body><script>
+			window.__sa = "pending";
+			Promise.all([
+				navigator.permissions.query({name: "storage-access"}).then((s) => s.state),
+				document.hasStorageAccess(),
+				document.requestStorageAccess().then(() => "ok", (e) => e.name)
+			]).then((r) => { window.__sa = r.join(","); });
+		</script></body></html>`, Options{
+			ViewportWidth:  400,
+			ViewportHeight: 300,
+			Fetcher:        f,
+			Permissions:    perms,
+			Settle:         150 * time.Millisecond,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer p.Close()
+		got, err := p.EvalConsole("window.__sa")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	if got := run("ask", ""); got != `"granted,true,ok"` {
+		t.Fatalf("default ask (top-level): got %q, want \"granted,true,ok\"", got)
+	}
+	if got := run("block", ""); got != `"denied,false,NotAllowedError"` {
+		t.Fatalf("default block: got %q, want \"denied,false,NotAllowedError\"", got)
+	}
+	if got := run("block", "granted"); got != `"granted,true,ok"` {
+		t.Fatalf("block+granted: got %q, want \"granted,true,ok\"", got)
+	}
+	if got := run("ask", "denied"); got != `"denied,false,NotAllowedError"` {
+		t.Fatalf("ask+denied: got %q, want \"denied,false,NotAllowedError\"", got)
+	}
+}
+
+
 
 
