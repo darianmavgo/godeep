@@ -21,6 +21,8 @@ type audits struct {
 	s    *Session
 	on   bool
 	stop func() // of the page's issues
+
+	looked map[*content.Page]*lookedAt
 }
 
 func newAudits(s *Session) Part {
@@ -46,6 +48,10 @@ func (a *audits) leave() {
 		a.stop()
 		a.stop = nil
 	}
+	for p := range a.looked {
+		p.Watch(a, nil)
+	}
+	a.looked = nil
 }
 
 func (a *audits) enable() {
@@ -88,6 +94,7 @@ func (a *audits) watch() {
 	for _, i := range before {
 		a.tell(i)
 	}
+	a.watchForms(p)
 	if p.Doc != nil && p.URL != "" && p.URL != "about:blank" && p.Doc.LineQuirks() {
 		a.quirks(p.Doc)
 	}
@@ -225,6 +232,12 @@ func (a *audits) tell(i content.Issue) {
 		a.add("CorsIssue", "corsIssueDetails", fields{"corsErrorStatus": fields{"corsError": code, "failedParameter": parameter},
 			"isWarning": false, "request": asked, "initiatorOrigin": by,
 			"clientSecurityState": fields{"initiatorIPAddressSpace": space, "initiatorIsSecureContext": i.Secure, "localNetworkAccessRequestPolicy": policy}})
+	case i.Forms:
+		a.s.target.Do(func(*content.Page) {
+			if a.on && a.looked[i.In] == nil {
+				a.formsOf(i.In)
+			}
+		})
 	case i.Mixed != "":
 		d := fields{"resolutionStatus": "MixedContentBlocked", "insecureURL": i.URL, "mainResourceURL": i.Page, "request": fields{"url": i.URL}}
 		if i.Upgraded {
@@ -240,15 +253,12 @@ func (a *audits) tell(i content.Issue) {
 func (a *audits) forms(c *Call) (any, error) {
 	var look func(p *content.Page)
 	look = func(p *content.Page) {
-		if p == nil || p.Doc == nil {
-			return
-		}
-		for _, i := range formIssues(p.Doc) {
-			a.add("GenericIssue", "genericIssueDetails", fields{"errorType": i.kind, "violatingNodeId": a.s.Nodes().Backend(i.node), "violatingNodeAttribute": i.attr})
+		if at := a.looked[p]; at != nil && p.Doc != nil {
+			a.tellForms(p, at)
 		}
 		p.Frames(func(_ *dom.Node, sub *content.Page) { look(sub) })
 	}
-	if a.on {
+	if a.on && c.Page != nil {
 		look(c.Page)
 	}
 	return fields{"formIssues": []any{}}, nil // all of them come as events
