@@ -481,7 +481,27 @@ func (n *network) sentExtra(r *request, headers any) {
 	if r.sent.Rule != "" {
 		e["appliedNetworkConditionsId"] = r.sent.Rule
 	}
+	if c := r.sent.Client; c != nil {
+		policy := "PermissionBlock"
+		switch {
+		case c.Free:
+			policy = "Allow"
+		case !c.Secure:
+			policy = "BlockFromInsecureToMorePrivate"
+		}
+		e["clientSecurityState"] = map[string]any{"initiatorIsSecureContext": c.Secure, "initiatorIPAddressSpace": spaceName(c.Space), "localNetworkAccessRequestPolicy": policy}
+	}
 	n.s.Event("Network.requestWillBeSentExtraInfo", e)
+}
+
+func spaceName(space string) string {
+	switch space {
+	case "local":
+		return "Local"
+	case "loopback":
+		return "Loopback"
+	}
+	return "Public"
 }
 
 // extra tells of the headers as they went over the wire.
@@ -493,16 +513,12 @@ func (n *network) extra(r *request, a *fetch.Answered) {
 		r.told = true
 		n.sentExtra(r, sentHeaders(a, r.sent.Method, len(r.sent.Body)))
 	}
-	space := "Public"
-	switch a.Space {
-	case "local":
-		space = "Local"
-	case "loopback":
-		space = "Loopback"
-	}
 	e := map[string]any{
 		"requestId": r.id, "blockedCookies": refusedCookies(a.Refused), "exemptedCookies": []any{}, "headers": joined(a.Header, spelling(a.Protocol)),
-		"resourceIPAddressSpace": space, "statusCode": a.Status,
+		"resourceIPAddressSpace": spaceName(a.Space), "statusCode": a.Status,
+	}
+	if a.Text != "" {
+		e["headersText"] = a.Text
 	}
 	if site, cross := cookies.TopSite(a.Partition); site != "" {
 		e["cookiePartitionKey"], e["cookiePartitionKeyOpaque"] = partitionKey{site, cross}, false
