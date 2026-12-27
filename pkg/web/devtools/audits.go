@@ -272,9 +272,10 @@ func (a *audits) tell(i content.Issue) {
 		} else if by != "" {
 			by += "/"
 		}
-		a.add("CorsIssue", "corsIssueDetails", fields{"corsErrorStatus": fields{"corsError": code, "failedParameter": parameter},
+		d := fields{"corsErrorStatus": fields{"corsError": code, "failedParameter": parameter},
 			"isWarning": false, "request": asked, "initiatorOrigin": by,
-			"clientSecurityState": fields{"initiatorIPAddressSpace": space, "initiatorIsSecureContext": i.Secure, "localNetworkAccessRequestPolicy": policy}})
+			"clientSecurityState": fields{"initiatorIPAddressSpace": space, "initiatorIsSecureContext": i.Secure, "localNetworkAccessRequestPolicy": policy}}
+		a.s.Event("Audits.issueAdded", fields{"issue": fields{"code": "CorsIssue", "details": fields{"corsIssueDetails": d}, "issueId": i.ID}})
 	case i.Forms:
 		a.s.target.Do(func(*content.Page) {
 			if a.on && a.looked[i.In] == nil {

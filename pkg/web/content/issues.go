@@ -106,11 +106,15 @@ func (p *Page) WatchIssues(fn func(Issue)) (before []Issue, stop func()) {
 // corsIssue is that an answer from address may not be read by origin.
 // Chromium has the network service say so, which only does while the tools look at the
 // requests: it isn't told later either (NetworkServiceDevToolsObserver::OnCorsError).
-func (p *Page) corsIssue(err error, address, origin string) {
+//
+// It returns the issue's ID, or "" for none.
+func (p *Page) corsIssue(err error, address, origin string) string {
 	if !fetch.Networked(p.ctxOrBG()) {
-		return
+		return ""
 	}
-	p.addIssue(Issue{CORS: err, URL: address, Origin: origin, Secure: p.secure, Space: p.space})
+	id := fetch.NewID()
+	p.addIssue(Issue{CORS: err, URL: address, Origin: origin, Secure: p.secure, Space: p.space, ID: id})
+	return id
 }
 
 func (p *Page) addIssue(i Issue) {
@@ -190,10 +194,10 @@ func (p *Page) sharingIssue(sent bool) {
 }
 
 // earlyIssue notes why a fetch() of u fails before anything is sent, if it does
-// (blink's FetchLoaderBase::Start).
-func (p *Page) earlyIssue(u *url.URL, mode, redirect, origin string) {
+// (blink's FetchLoaderBase::Start), and returns the issue's ID, or "" for none.
+func (p *Page) earlyIssue(u *url.URL, mode, redirect, origin string) string {
 	if u.Scheme == "data" || u.Scheme == "blob" || origin != "" && fetch.Origin(u) == origin {
-		return
+		return ""
 	}
 	i := Issue{In: p, Origin: origin, URL: u.String(), ID: fetch.NewID()}
 	switch http := u.Scheme == "http" || u.Scheme == "https"; {
@@ -204,7 +208,7 @@ func (p *Page) earlyIssue(u *url.URL, mode, redirect, origin string) {
 	case !http:
 		i.Early, i.Scheme = "CorsDisabledScheme", u.Scheme
 	default:
-		return
+		return ""
 	}
 	if u.Path == "" && u.Host != "" {
 		at := *u
@@ -213,6 +217,7 @@ func (p *Page) earlyIssue(u *url.URL, mode, redirect, origin string) {
 	}
 	i.File, i.Script, i.Line, i.Col = p.Runtime.ScriptAt()
 	p.addIssue(i)
+	return i.ID
 }
 
 // scriptReadsCookies is told which cookies a script has asked for.
