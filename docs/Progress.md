@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1427 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1428 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1677,6 +1677,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Sources: code typed while paused | 2026-12-27 10:45 | n/a |  | Code typed while paused declares variables that stay, runs in a chosen scope, and gets V8's errors for hidden names, redeclarations, await, this before super and modules; 322 of V8's 546 debugger tests pass (262 before). Left: names of a module that no closure keeps show their value |
 | Sources: ending a script | 2026-12-27 11:16 | n/a |  | Runtime.terminateExecution ends the script that runs, or the next one, with its microtasks, and Debugger.resume with terminateOnResume does it as V8 does. Own test, and V8's tests but for clients that aren't trusted, which godeep doesn't have |
 | Sources: errors of typed code | 2026-12-27 09:23 | n/a |  | Errors of code typed while paused say where it was typed (eval at f) and where the function has stopped; syntax errors point into the typed text. V8's runtime inspector tests: 53 of 150. |
+| Sources: module scope | 2026-12-27 13:32 | n/a |  | A module's variables are one scope with their values, also in code of an eval in it, and can be changed there; left: catch variables that no function keeps |
 | Sources: pausing on exceptions | 2026-12-27 09:38 | n/a |  | An exception in async code stops the page once and not again in each function that awaits it, evaluations of the tools for themselves stop nothing, syntax errors in eval count as caught. 47 of 54 of V8's tests for it pass; left: modules with import defer, WebAssembly, reconnecting. Not yet seen natively. |
 | Sources: scripts of frames | 2026-12-27 08:41 | n/a |  | Scripts of frames are listed under their frame, stop at breakpoints from the first one on, and show their variables; script numbers are unique in the page. Host tests, V8's own debugger tests 262 of 546. Left: a pause shows only the functions of the frame's own engine, stepping doesn't go from a frame into the page. |
 | Sources: short scripts listed | 2026-12-27 08:41 | n/a |  | The last 256 KB of short scripts stay known after they ran, so tools that are opened later list them. |

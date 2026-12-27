@@ -341,15 +341,18 @@ func (s *FrameScope) Set(ctx Ctx, name string, v V) bool {
 		}
 		return false
 	}
-	if s.env != nil && s.env.Info != nil {
-		if i := slices.Index(s.env.Info.Names, name); i >= 0 {
-			x := ignition.Slot{Env: s.env, Index: i}
+	for e := s.env; e != nil && e.Info != nil; e = e.Parent {
+		if i := slices.Index(e.Info.Names, name); i >= 0 {
+			x := ignition.Slot{Env: e, Index: i}
 			x.Set(nil, v)
 			return true
 		}
-		if _, ok := s.env.Dyn[name]; ok {
-			s.env.Dyn[name] = v
+		if _, ok := e.Dyn[name]; ok {
+			e.Dyn[name] = v
 			return true
+		}
+		if e.Info.Kind != value.ModuleScope { // which has several
+			break
 		}
 	}
 	return false
