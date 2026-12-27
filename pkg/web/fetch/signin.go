@@ -372,6 +372,14 @@ func (f *Fetcher) signingIn(r *http.Request, meta reqMeta, from *url.URL, send f
 
 // askSignIn asks the person, or takes what they said to another request meanwhile.
 func (f *Fetcher) askSignIn(r *http.Request, meta reqMeta, from *url.URL, c challenge) (user, password string, ok bool) {
+	if meta.held != nil {
+		u := *r.URL
+		u.User = nil
+		user, password, ok, ask := meta.held.h.SignIn(r.Context(), &meta.held.now, SignIn{URL: &u, Origin: Origin(&u), Realm: c.realm, Scheme: c.scheme, Page: meta.isTopLevelNav})
+		if !ask {
+			return user, password, ok
+		}
+	}
 	ask, _ := r.Context().Value(signInKey{}).(func(context.Context, SignIn) (string, string, bool))
 	if ask == nil || !meta.mayAsk(r.URL, from) {
 		return "", "", false

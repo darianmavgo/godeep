@@ -47,4 +47,18 @@ func TestPaceIsLogged(t *testing.T) {
 	if len(log) != 1 || log[0] != want {
 		t.Fatalf("got  %q\nwant %q", log, want)
 	}
+
+	// countWhole formats top reasons in descending order.
+	p := &pace{from: at}
+	for i := range p.took {
+		p.took[i] = []time.Duration{10 * time.Millisecond}
+	}
+	p.countWhole("restyle:look")
+	p.countWhole("changed")
+	p.countWhole("changed")
+	p.countWhole("")
+	line := p.line(time.Second, win)
+	if !strings.Contains(line, "page painted whole 4 times (changed=2, other=1, restyle:look=1)") {
+		t.Fatalf("unexpected wholeWhy breakdown: %q", line)
+	}
 }

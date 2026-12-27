@@ -104,6 +104,9 @@ func browseCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error 
 		return gomium.RunModes(ctx, opts, st, env.out())
 	}
 	if opts.Headless {
+		if st, err := godeepDB(ctx, env); err == nil && st != nil {
+			imageSecrets(ctx, st)
+		}
 		return gomium.RunHeadless(ctx, opts, webTermEnv(ctx, env, p, false))
 	}
 	// SQLite files are Sqliter's.
@@ -126,6 +129,9 @@ func browseCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error 
 func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.CLIOptions, open func(context.Context, string, func(*material.Theme, func()) GioApp) error, made func(*gomiumgio.Window)) error {
 	read := gomiumRead(env)
 	st, _ := godeepDB(ctx, env)
+	if st != nil {
+		imageSecrets(ctx, st)
+	}
 	m, err := gomium.ModeHere(ctx, st, opts.Mode)
 	if err != nil {
 		if opts.Mode != "" {
@@ -172,10 +178,16 @@ func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.
 		sound = nil
 	}
 	var float func(*gomiumgio.Floating)
+	var tools func(*gomiumgio.ToolsWindow)
 	if env.desk != nil {
 		float = func(f *gomiumgio.Floating) {
 			if env.desk.openFloating(f) != nil {
 				f.Closed()
+			}
+		}
+		tools = func(w *gomiumgio.ToolsWindow) {
+			if env.desk.openTools(w) != nil {
+				proc.Kthread("gomium-devtools", w.Closed) // which waits for the frame that asks
 			}
 		}
 	}
@@ -227,8 +239,12 @@ func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.
 				proc.Kthread("gomium-window", func() { _ = openGomiumWindow(context.Background(), env, target, &again, open, made) })
 			},
 			OpenFloat: float,
+			OpenTools: tools,
 			Raise:     app.raise,
 			Files:     gomiumFiles(env),
+			Notify: func(title, body string) {
+				proc.Kthread("gomium-notify", func() { _ = notify(context.Background(), env, "Gomium", title, body, "") })
+			},
 			OnCustomize: func() {
 				proc.Kthread("gomium-settings", func() { _ = open(context.Background(), settingsTitle, newSettingsApp(env, "appearance", "")) })
 			},
@@ -341,6 +357,29 @@ func (dk *desktop) openFloating(f *gomiumgio.Floating) error {
 	return dk.openGioIn(f.Title(), func(ctx context.Context, scale int) (*wm.Window, error) {
 		return dk.m.NewOver(ctx, f.Title(), int(w)*scale, int(h)*scale, f.Shape(), image.Pt(int(minW), int(minH)).Mul(scale))
 	}, func(_ *material.Theme, close func()) GioApp { return &floatingApp{f, close} })
+}
+
+// toolsApp is a window with Gomium's developer tools on the desktop.
+type toolsApp struct {
+	*gomiumgio.ToolsWindow
+	close func()
+}
+
+func (a *toolsApp) Window(ctx context.Context, _ *proc.Proc, win *wm.Window) {
+	a.Raise = func() { _ = win.Raise(ctx) }
+}
+
+func (a *toolsApp) Frame(gtx layout.Context) {
+	if a.Gone() {
+		a.close()
+		return
+	}
+	a.ToolsWindow.Frame(gtx)
+}
+
+func (dk *desktop) openTools(w *gomiumgio.ToolsWindow) error {
+	at := w.Place()
+	return dk.openGioSized(w.Title(), image.Pt(int(at.Width), int(at.Height)), func(_ *material.Theme, close func()) GioApp { return &toolsApp{w, close} })
 }
 
 func (a *gomiumApp) place() (gomiumgio.Place, bool) {

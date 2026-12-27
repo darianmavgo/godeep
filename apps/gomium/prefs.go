@@ -34,16 +34,37 @@ var choices = map[string]func(string) bool{
 	"preference.session.startup_urls":                    func(s string) bool { return !slices.ContainsFunc(strings.Fields(s), notPage) },
 	"preference.search.suggest_enabled":                  onOff,
 	"preference.profile.cookie_controls_mode":            oneOf("0", "1", "2"),
+	"preference.enable_do_not_track":                     onOff,
+	"preference.universal_optout.enabled":                onOff,
+	"preference.https_only_mode_enabled":                 onOff,
+	"preference.webkit.webprefs.encrypted_media_enabled": onOff,
+	"preference.ntp.shortcust_visible":                   onOff,
 	"preference.webkit.webprefs.default_font_size":       fontSize,
+	"preference.webkit.webprefs.minimum_font_size":       minFontSize,
 	"site_permission.media-stream-mic":                   oneOf("ask", "block"),
 	"site_permission.media-stream-camera":                oneOf("ask", "block"),
+	"site_permission.notifications":                      oneOf("ask", "block"),
 	"site_permission.automatic-downloads":                oneOf("ask", "block"),
 	"site_permission.clipboard":                          oneOf("ask", "block"),
 	"site_permission.local-network":                      oneOf("ask", "block"),
 	"site_permission.loopback-network":                   oneOf("ask", "block"),
 	"site_permission.javascript":                         oneOf("allow", "block"),
+	"site_permission.images":                             oneOf("allow", "block"),
 	"site_permission.popups":                             oneOf("allow", "block"),
 	"site_permission.sound":                              oneOf("allow", "block"),
+	"site_permission.mixed-script":                       oneOf("allow", "block"),
+	"site_permission.autoplay":                           oneOf("allow", "block"),
+	"site_permission.cookies":                            oneOf("allow", "block"),
+	"site_permission.automatic-fullscreen":               oneOf("allow", "block"),
+	"site_permission.auto-picture-in-picture":            oneOf("ask", "block"),
+	"site_permission.durable-storage":                    oneOf("ask", "block"),
+	"site_permission.storage-access":                     oneOf("ask", "block"),
+	"site_permission.window-placement":                   oneOf("ask", "block"),
+	"site_permission.speaker-selection":                  oneOf("ask", "block"),
+	"site_permission.local-fonts":                        oneOf("ask", "block"),
+	"site_permission.idle-detection":                     oneOf("ask", "block"),
+	"site_permission.keyboard-lock":                      oneOf("allow", "block"),
+	"site_permission.pointer-lock":                       oneOf("allow", "block"),
 	"preference.webkit.webprefs.default_fixed_font_size": fontSize,
 }
 
@@ -56,6 +77,11 @@ func oneOf(all ...string) func(string) bool {
 func fontSize(s string) bool {
 	n, err := strconv.Atoi(s)
 	return err == nil && n >= 6 && n <= 72 // WebKitPrefs' own bounds of the slider and more
+}
+
+func minFontSize(s string) bool {
+	n, err := strconv.Atoi(s)
+	return err == nil && n >= 0 && n <= 24 // Chromium's minimum font size slider (0..24)
 }
 
 func isPage(s string) bool {

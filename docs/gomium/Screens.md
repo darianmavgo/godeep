@@ -23,7 +23,7 @@ in detail is in [SettingsMap.md](SettingsMap.md) and counts here as one row for 
 | 13 | App menu | a search field for commands, bookmarks and closed tabs, two big buttons, cards of rows, "Exit" and "Settings" below | the same, compared in real windows on 2026-12-25; keyboard, mouse and found letters too | done |
 | 14 | App menu | New Incognito window: dark window, "You've gone Incognito", the button with its card, bubbles for Ctrl+H and Ctrl+Shift+Del | the same; kept in memory until the last such window closes. The reading list isn't named, for Gomium has none | done |
 | 15 | App menu | the profile and passwords and autofill | the page for passwords; the profile and its autofill are missing | partly |
-| 16 | App menu | History, Bookmarks and lists open submenus | the same; no reading list, no "Bookmark all tabs", no import | done |
+| 16 | App menu | History, Bookmarks and lists open submenus | the same (including "Bookmark all tabs..."); no reading list, no import | done |
 | 17 | App menu | tab groups | none | source |
 | 18 | App menu | Extensions | none | source |
 | 19 | App menu | Zoom in one row: minus, percent, plus, full screen | the same, full screen with F11 too; the row can not be reached with the arrow keys | done |
@@ -35,12 +35,12 @@ in detail is in [SettingsMap.md](SettingsMap.md) and counts here as one row for 
 | 25 | App menu | About, a page with the version and a link to the help | the same, without the line about the copyright | done |
 | 26 | App menu | Exit | the same: closes all windows | done |
 | 27 | Profile button | a card with the picture, the account and the profiles | a card with the picture, a button to sign in to Google and the passwords. Left out is what Gomium has not: more profiles, guests, an account of the browser | done |
-| 28 | Developer tools | elements, sources, network, performance, storage and more, docked at the right | console and a list of requests, below | seen |
+| 28 | Developer tools | elements, sources, network, performance, storage and more, docked at the right | the same page (Chromium's own), docked at the right, left or bottom, or in a window of its own; Network shows requests, most other panels have no data yet; Ctrl+Shift+J is the older console, below | partly |
 | 29 | Tabs | a card with title, site and picture when the mouse rests on a tab | the same without the picture (a Mac has none in Chromium either) and without the memory used | done |
 | 30 | Tabs | a loudspeaker on a tab that plays, and mute | the same; "Mute site" in the menu of the tab is kept for the site | done |
 | 31 | Tabs | pinned tabs | the same; they are not opened again at the next start | done |
 | 32 | Tabs | groups with names and colours | none | source |
-| 33 | Tabs | dragging a tab out into a window of its own | none | source |
+| 33 | Tabs | dragging a tab out into a window of its own | tabs reorder by dragging or Ctrl+Shift+PageUp/PageDown, "Move tab to new window" detaches a tab, and right-clicking the tab strip or a tab offers "Reopen closed tab" and "Bookmark all tabs..."; dragging a tab out into a window is missing | partly |
 | 34 | Tab search | a tall panel at the left with a search field, open and recently closed tabs | the same, compared in real windows; the tabs of this window only, it does not slide in | done |
 | 35 | Address bar | an icon for the site's settings, or "Not secure", "File"; a magnifying glass only while one types and on a new tab | the same, and a click on it says how the page came. Pictures over http: on an https: page don't change it yet | done |
 | 36 | Address bar | "Chromium" and its icon before chrome:// pages | the same with "Gomium" | done |

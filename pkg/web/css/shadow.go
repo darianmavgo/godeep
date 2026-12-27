@@ -97,8 +97,14 @@ func (f *foreign) add(c *crule) bool {
 
 // inner returns the Styler of the shadow tree of n, and whether it is new.
 func (s *Styler) inner(n *dom.Node, rec *record) (sub *Styler, fresh bool) {
-	css := s.shadowCSS(n.ShadowRoot)
-	if rec.shadow != nil && rec.shadowRoot == n.ShadowRoot && rec.shadowCSS == css {
+	blocks := s.shadowSheets(n.ShadowRoot)
+	same := rec.shadow != nil && rec.shadowRoot == n.ShadowRoot
+	if same && slices.Equal(rec.shadowSheets, blocks) {
+		return rec.shadow, false
+	}
+	css := alike(blocks)
+	if same && rec.shadowCSS == css {
+		rec.shadowSheets = blocks
 		return rec.shadow, false
 	}
 	if rec.shadow != nil {
@@ -112,11 +118,7 @@ func (s *Styler) inner(n *dom.Node, rec *record) (sub *Styler, fresh bool) {
 	rs := s.ruleSets[css]
 	if rs == nil {
 		ua, order := uaRules()
-		own := Parse(css, OriginAuthor, &order)
-		if n.Quirks() {
-			foldNames(own)
-		}
-		rs = NewRuleSet(append(ua[:len(ua):len(ua)], own...))
+		rs = NewRuleSet(append(ua[:len(ua):len(ua)], joined(blocks, order)...))
 		if len(s.ruleSets) > 256 {
 			clear(s.ruleSets)
 		}
@@ -132,7 +134,7 @@ func (s *Styler) inner(n *dom.Node, rec *record) (sub *Styler, fresh bool) {
 	sub.evalMedia()
 	s.inShadow |= rs.feat.stateUsed
 	s.context = s.context || rs.foreign.context
-	rec.shadow, rec.shadowRoot, rec.shadowCSS = sub, n.ShadowRoot, css
+	rec.shadow, rec.shadowRoot, rec.shadowSheets, rec.shadowCSS = sub, n.ShadowRoot, blocks, css
 	return sub, true
 }
 

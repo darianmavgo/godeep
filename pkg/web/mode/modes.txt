@@ -258,10 +258,6 @@ key	permission_answer.screen-wake-lock	used	components/permissions/contexts/wake
 permission_answer.screen-wake-lock	granted
 key	permission_answer.payment-handler	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::PAYMENT_HANDLER	
 permission_answer.payment-handler	granted
-key	permission_answer.keyboard-lock	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::KEYBOARD_LOCK	
-permission_answer.keyboard-lock	granted
-key	permission_answer.pointer-lock	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::POINTER_LOCK	
-permission_answer.pointer-lock	granted
 key	permission_answer.periodic-background-sync	used	chrome/browser/background_sync/periodic_background_sync_permission_context.cc	PeriodicBackgroundSyncPermissionContext	only an installed app may
 permission_answer.periodic-background-sync	denied
 key	window.chrome.runtime	used	chrome/browser/resources/contextual_tasks/extension/manifest.json	externally_connectable.matches	the pages that can reach an extension have it; these are those of the extensions that 162 comes with
@@ -484,7 +480,7 @@ key	preference.webkit.webprefs.default_fixed_font_size	used	chrome/browser/ui/pr
 preference.webkit.webprefs.default_fixed_font_size	13
 key	preference.webkit.webprefs.default_font_size	used	chrome/browser/ui/prefs/prefs_tab_helper.cc	-	
 preference.webkit.webprefs.default_font_size	16
-key	preference.webkit.webprefs.minimum_font_size	not used yet	chrome/browser/ui/prefs/prefs_tab_helper.cc	-	no least size, which is the same as 0
+key	preference.webkit.webprefs.minimum_font_size	used	chrome/browser/ui/prefs/prefs_tab_helper.cc	-	least non-zero computed font size in px; 0: none
 preference.webkit.webprefs.minimum_font_size	0
 key	preference.webkit.webprefs.fonts.fixed.Zyyy	not used yet	chrome/app/resources/locale_settings_win.grd	-	the families are fixed for each platform in pkg/web/raster/families.go; Chromium works the default out at its start
 preference.webkit.webprefs.fonts.fixed.Zyyy@windows	Courier New
@@ -540,7 +536,7 @@ key	preference.profile.password_dismiss_compromised_alert	not used yet	component
 preference.profile.password_dismiss_compromised_alert	true
 key	preference.password_manager.biometric_authentication_filling	not used yet	components/password_manager/core/browser/password_manager.cc	-	nothing asks the system who sits there
 preference.password_manager.biometric_authentication_filling	false
-key	preference.webkit.webprefs.encrypted_media_enabled	not used yet	chrome/browser/ui/prefs/prefs_tab_helper.cc	-	nothing turns Clear Key off
+key	preference.webkit.webprefs.encrypted_media_enabled	used	chrome/browser/ui/prefs/prefs_tab_helper.cc	-	true: Clear Key EME allowed; false disables requestMediaKeySystemAccess
 preference.webkit.webprefs.encrypted_media_enabled	true
 key	preference.intl.app_locale	not used yet	chrome/browser/browser_process_impl.cc	-	English only; the header is request.accept_language
 preference.intl.app_locale	
@@ -572,7 +568,7 @@ key	preference.safebrowsing.no_protection_disabled_permanently	not used yet	comp
 preference.safebrowsing.no_protection_disabled_permanently	false
 key	preference.generated.safe_browsing	not used yet	chrome/browser/safe_browsing/settings/generated_safe_browsing_pref.cc	-	made from other settings, not kept itself
 preference.generated.safe_browsing	computed
-key	preference.https_only_mode_enabled	not used yet	chrome/browser/ui/browser_ui_prefs.cc	-	no warning before http pages, which is the default; there is no switch
+key	preference.https_only_mode_enabled	used	chrome/browser/ui/browser_ui_prefs.cc	-	true: upgrades top-level http:// navigations to https:// (except loopback)
 preference.https_only_mode_enabled	false
 key	preference.generated.https_first_mode_enabled	not used yet	chrome/browser/ssl/generated_https_first_mode_pref.cc	-	made from other settings, not kept itself
 preference.generated.https_first_mode_enabled	computed
@@ -588,9 +584,9 @@ key	preference.generated.cookie_default_content_setting	not used yet	chrome/brow
 preference.generated.cookie_default_content_setting	computed
 key	preference.generated.third_party_cookie_blocking_setting	not used yet	chrome/browser/content_settings/generated_cookie_prefs.cc	-	made from other settings, not kept itself
 preference.generated.third_party_cookie_blocking_setting	computed
-key	preference.enable_do_not_track	not used yet	chrome/browser/ui/browser_ui_prefs.cc	-	never sent, which is the default; there is no switch
+key	preference.enable_do_not_track	used	chrome/browser/ui/browser_ui_prefs.cc	-	true: sends DNT: 1 and sets navigator.doNotTrack to "1"
 preference.enable_do_not_track	false
-key	preference.universal_optout.enabled	not used yet	components/universal_optout/prefs.cc	-	never sent, which is the default; there is no switch
+key	preference.universal_optout.enabled	used	components/universal_optout/prefs.cc	-	true: sends Sec-GPC: 1 and sets navigator.globalPrivacyControl to true
 preference.universal_optout.enabled	false
 key	preference.search.suggest_enabled	used	chrome/browser/profiles/profile.cc	-	the address bar asks the search engine for suggestions, and so tells it each letter that is typed
 preference.search.suggest_enabled	true
@@ -638,7 +634,7 @@ key	preference.omnibox_everywhere.background_mode	not used yet	chrome/browser/ui
 preference.omnibox_everywhere.background_mode	false
 key	preference.omnibox_everywhere.launch_on_startup	not used yet	chrome/browser/ui/omnibox/omnibox_everywhere/omnibox_everywhere_prefs.cc	-	a window of its own over other programs, which Gomium has not
 preference.omnibox_everywhere.launch_on_startup	false
-key	preference.ntp.shortcust_visible	not used yet	chrome/browser/prefs/browser_prefs.cc	-	shortcuts are always shown, which is the default
+key	preference.ntp.shortcust_visible	used	chrome/browser/prefs/browser_prefs.cc	-	true: shortcuts shown on chrome://newtab; false hides them
 preference.ntp.shortcust_visible	true
 key	preference.generated.notification	not used yet	chrome/browser/content_settings/generated_permission_prompting_behavior_pref.cc	-	made from other settings, not kept itself
 preference.generated.notification	computed
@@ -816,9 +812,9 @@ key	preference.browser.voice_typing_on_device_enabled	not used yet	chrome/browse
 preference.browser.voice_typing_on_device_enabled	false
 
 # What a site may do before anyone has chosen for it (chrome://settings/content).
-key	site_permission.cookies	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::COOKIES	all are taken, as with this value; it can't be chosen by site
+key	site_permission.cookies	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::COOKIES	allow: sites may save and read cookies; block or per-site answers in web_site_settings stop them
 site_permission.cookies	allow
-key	site_permission.images	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::IMAGES	all are shown, as with this value; it can't be chosen by site
+key	site_permission.images	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::IMAGES	allow: sites may show images; block or per-site answers in web_site_settings stop them
 site_permission.images	allow
 key	site_permission.javascript	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::JAVASCRIPT	
 site_permission.javascript	allow
@@ -828,7 +824,7 @@ key	site_permission.popups	used	components/content_settings/core/browser/content
 site_permission.popups	block
 key	site_permission.geolocation	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::GEOLOCATION	Gomium has no permission by site yet, and no question to ask
 site_permission.geolocation	ask
-key	site_permission.notifications	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::NOTIFICATIONS	Gomium has no permission by site yet, and no question to ask
+key	site_permission.notifications	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::NOTIFICATIONS	ask: the question under the address, whose answers are kept by site in web_site_settings
 site_permission.notifications	ask
 key	site_permission.media-stream-mic	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::MEDIASTREAM_MIC	ask: the question under the address, whose answers are kept by site in web_site_settings
 site_permission.media-stream-mic	ask
@@ -840,11 +836,11 @@ key	site_permission.midi-sysex	not used yet	components/content_settings/core/bro
 site_permission.midi-sysex	ask
 key	site_permission.protected-media-identifier	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::PROTECTED_MEDIA_IDENTIFIER	Gomium has no permission by site yet, and no question to ask
 site_permission.protected-media-identifier	allow
-key	site_permission.durable-storage	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::PERSISTENT_STORAGE	Gomium has no permission by site yet, and no question to ask
+key	site_permission.durable-storage	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::PERSISTENT_STORAGE	ask: navigator.storage.persist()/persisted() and permissions.query("persistent-storage") follow site_permission.durable-storage and web_site_settings
 site_permission.durable-storage	ask
 key	site_permission.background-sync	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::BACKGROUND_SYNC	Gomium has no permission by site yet, and no question to ask
 site_permission.background-sync	allow
-key	site_permission.autoplay	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::AUTOPLAY	pkg/web/content/autoplay.go has Chromium's rules; it can't be chosen by site
+key	site_permission.autoplay	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::AUTOPLAY	allow: pkg/web/content/autoplay.go applies Chromium's rules; block or per-site answers in web_site_settings override them
 site_permission.autoplay	allow
 key	site_permission.sound	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::SOUND	allow: a site is muted with "Mute site" in the menu of a tab, kept by site in web_site_settings
 site_permission.sound	allow
@@ -856,7 +852,7 @@ key	site_permission.legacy-cookie-scope	not used yet	components/content_settings
 site_permission.legacy-cookie-scope	block
 key	site_permission.protocol-handler	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::PROTOCOL_HANDLERS	Gomium has no permission by site yet, and no question to ask
 site_permission.protocol-handler	default
-key	site_permission.mixed-script	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::MIXEDSCRIPT	Gomium has no permission by site yet, and no question to ask
+key	site_permission.mixed-script	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::MIXEDSCRIPT	block: insecure HTTP subresources on HTTPS pages are blocked; allow or per-site answers in web_site_settings permit them
 site_permission.mixed-script	block
 key	site_permission.bluetooth-guard	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::BLUETOOTH_GUARD	Gomium has no permission by site yet, and no question to ask
 site_permission.bluetooth-guard	ask
@@ -890,15 +886,15 @@ key	site_permission.ar	not used yet	components/content_settings/core/browser/con
 site_permission.ar	ask
 key	site_permission.hand-tracking	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::HAND_TRACKING	Gomium has no permission by site yet, and no question to ask
 site_permission.hand-tracking	ask
-key	site_permission.storage-access	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::STORAGE_ACCESS	Gomium has no permission by site yet, and no question to ask
+key	site_permission.storage-access	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::STORAGE_ACCESS	ask: document.hasStorageAccess()/requestStorageAccess() and permissions.query("storage-access") follow site_permission.storage-access and web_site_settings
 site_permission.storage-access	ask
 key	site_permission.camera-pan-tilt-zoom	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::CAMERA_PAN_TILT_ZOOM	Gomium has no permission by site yet, and no question to ask
 site_permission.camera-pan-tilt-zoom	ask
-key	site_permission.window-placement	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::WINDOW_MANAGEMENT	Gomium has no permission by site yet, and no question to ask
+key	site_permission.window-placement	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::WINDOW_MANAGEMENT	ask: window.getScreenDetails() and permissions.query("window-management") follow site_permission.window-placement and web_site_settings
 site_permission.window-placement	ask
-key	site_permission.local-fonts	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::LOCAL_FONTS	Gomium has no permission by site yet, and no question to ask
+key	site_permission.local-fonts	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::LOCAL_FONTS	ask: window.queryLocalFonts() and permissions.query("local-fonts") follow site_permission.local-fonts and web_site_settings
 site_permission.local-fonts	ask
-key	site_permission.idle-detection	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::IDLE_DETECTION	Gomium has no permission by site yet, and no question to ask
+key	site_permission.idle-detection	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::IDLE_DETECTION	ask: IdleDetector.requestPermission()/start() and permissions.query("idle-detection") follow site_permission.idle-detection and web_site_settings
 site_permission.idle-detection	ask
 key	site_permission.javascript-jit	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::JAVASCRIPT_JIT	Gomium has no permission by site yet, and no question to ask
 site_permission.javascript-jit	allow
@@ -914,7 +910,7 @@ key	site_permission.webid-auto-reauthn	not used yet	components/content_settings/
 site_permission.webid-auto-reauthn	allow
 key	site_permission.anti-abuse	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::ANTI_ABUSE	Gomium has no permission by site yet, and no question to ask
 site_permission.anti-abuse	allow
-key	site_permission.auto-picture-in-picture	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::AUTO_PICTURE_IN_PICTURE	Gomium has no permission by site yet, and no question to ask
+key	site_permission.auto-picture-in-picture	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::AUTO_PICTURE_IN_PICTURE	ask: sites need a click for Picture-in-Picture unless granted in web_site_settings
 site_permission.auto-picture-in-picture	ask
 key	site_permission.captured-surface-control	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::CAPTURED_SURFACE_CONTROL	Gomium has no permission by site yet, and no question to ask
 site_permission.captured-surface-control	ask
@@ -922,16 +918,16 @@ key	site_permission.smart-card-guard	not used yet	components/content_settings/co
 site_permission.smart-card-guard	ask
 key	site_permission.web-printing	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::WEB_PRINTING	Gomium has no permission by site yet, and no question to ask
 site_permission.web-printing	ask
-key	site_permission.automatic-fullscreen	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::AUTOMATIC_FULLSCREEN	Gomium has no permission by site yet, and no question to ask
+key	site_permission.automatic-fullscreen	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::AUTOMATIC_FULLSCREEN	block: requestFullscreen() needs a click unless allowed globally or in web_site_settings
 site_permission.automatic-fullscreen	block
-key	site_permission.speaker-selection	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::SPEAKER_SELECTION	Gomium has no permission by site yet, and no question to ask
+key	site_permission.speaker-selection	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::SPEAKER_SELECTION	ask: HTMLMediaElement.setSinkId() follows site_permission.speaker-selection and web_site_settings
 site_permission.speaker-selection	ask
 key	site_permission.direct-sockets	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::DIRECT_SOCKETS	Gomium has no permission by site yet, and no question to ask
 site_permission.direct-sockets	allow
-key	site_permission.keyboard-lock	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::KEYBOARD_LOCK	Gomium has no permission by site yet, and no question to ask
-site_permission.keyboard-lock	ask
-key	site_permission.pointer-lock	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::POINTER_LOCK	Gomium has no permission by site yet, and no question to ask
-site_permission.pointer-lock	ask
+key	site_permission.keyboard-lock	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::KEYBOARD_LOCK	allow: navigator.keyboard.lock() and permissions.query("keyboard-lock") follow site_permission.keyboard-lock and web_site_settings
+site_permission.keyboard-lock	allow
+key	site_permission.pointer-lock	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::POINTER_LOCK	allow: Element.requestPointerLock()/exitPointerLock(), document.pointerLockElement, and permissions.query("pointer-lock") follow site_permission.pointer-lock and web_site_settings
+site_permission.pointer-lock	allow
 key	site_permission.display-media-system-audio	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::DISPLAY_MEDIA_SYSTEM_AUDIO	Gomium has no permission by site yet, and no question to ask
 site_permission.display-media-system-audio	block
 key	site_permission.web-app-installation	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::WEB_APP_INSTALLATION	Gomium has no permission by site yet, and no question to ask
@@ -1024,9 +1020,9 @@ permission_answer.clipboard-write	prompt
 permission_answer.background-fetch	prompt
 permission_answer.screen-wake-lock	prompt
 permission_answer.payment-handler	prompt
-permission_answer.keyboard-lock	prompt
-permission_answer.pointer-lock	prompt
 permission_answer.periodic-background-sync	prompt
+site_permission.keyboard-lock	ask
+site_permission.pointer-lock	ask
 window.chrome.runtime	*://*/*
 cache.megabytes	1024
 dns.cache_seconds	300

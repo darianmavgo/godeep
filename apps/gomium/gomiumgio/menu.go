@@ -62,6 +62,7 @@ type menuState struct {
 	of     *holdButton   // it is open for that
 	still  func() bool   // if set, whether what the menu is for is still there
 	area   image.Rectangle
+	gone   func() // if set, hears once that the menu is shut
 
 	child *menuState // the menu that is open beside the item from
 	from  int
@@ -90,6 +91,7 @@ const (
 )
 
 func (m *menuState) show(at image.Point, w unit.Dp, items []menuItem) {
+	m.shut()
 	m.fill(items)
 	m.at, m.w, m.still, m.of, m.mods, m.cards = at, w, nil, nil, 0, false
 }
@@ -106,7 +108,13 @@ func (m *menuState) fill(items []menuItem) {
 	m.rows = make([]image.Rectangle, len(items))
 }
 
-func (m *menuState) shut() { m.items, m.child = nil, nil }
+func (m *menuState) shut() {
+	m.items, m.child = nil, nil
+	if gone := m.gone; gone != nil {
+		m.gone = nil
+		gone()
+	}
+}
 
 // last is the innermost open menu: keys are for it.
 func (m *menuState) last() *menuState {

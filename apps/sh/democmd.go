@@ -28,7 +28,7 @@ const (
 
 const demoUsage = `usage: demo [selftest | hw | all]
        demo record [selftest | hw | all] [FILE.mp4]
-       screenrecord [SECONDS [FILE.mp4]]`
+       screenrecord [-bitrate MBPS] [-hevc] [SECONDS [FILE.mp4]]`
 
 func init() {
 	builtins["demo"] = builtin{
@@ -164,11 +164,27 @@ func screenRecordCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) 
 	var (
 		limit   time.Duration
 		outPath string
+		bitrate int
+		hevc    bool
 	)
-	if len(args) > 2 {
-		return errors.New(demoUsage)
-	}
-	for _, a := range args {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch a {
+		case "-hevc":
+			hevc = true
+			continue
+		case "-bitrate":
+			if i+1 >= len(args) {
+				return errors.New(demoUsage)
+			}
+			i++
+			mbps, err := strconv.ParseFloat(args[i], 64)
+			if err != nil || mbps <= 0 || mbps > 200 {
+				return fmt.Errorf("screenrecord: bad bitrate %q (Mbps)", args[i])
+			}
+			bitrate = int(mbps * 1_000_000)
+			continue
+		}
 		if strings.HasSuffix(strings.ToLower(a), ".mp4") && outPath == "" {
 			outPath = a
 			continue
@@ -192,7 +208,7 @@ func screenRecordCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) 
 	} else {
 		fmt.Fprintf(env.out(), "screenrecord: recording to %s (^C to stop)...\n", outPath)
 	}
-	res := recordScreenToMP4(recCtx, env, outPath)
+	res := recordScreenToMP4Opts(recCtx, env, outPath, bitrate, hevc)
 	if res.err != nil {
 		return res.err
 	}
@@ -212,6 +228,10 @@ type screenRecordResult struct {
 }
 
 func recordScreenToMP4(ctx context.Context, env Env, outPath string) screenRecordResult {
+	return recordScreenToMP4Opts(ctx, env, outPath, 0, false)
+}
+
+func recordScreenToMP4Opts(ctx context.Context, env Env, outPath string, bitrate int, hevc bool) screenRecordResult {
 	port, err := ipc.Lookup[LookReq, []byte](env.Ports, LookPort)
 	if err != nil {
 		return screenRecordResult{err: fmt.Errorf("desktop not running (%w)", err)}
@@ -259,15 +279,25 @@ func recordScreenToMP4(ctx context.Context, env Env, outPath string) screenRecor
 		}
 		if video == nil {
 			encW, encH = w, h
-			writer = mp4.NewWriter(encW, encH)
+			if hevc {
+				writer = mp4.NewHEVCWriter(encW, encH)
+			} else {
+				writer = mp4.NewWriter(encW, encH)
+			}
+			codec, prof := ave.CodecH264, ave.High
+			if hevc {
+				codec, prof = ave.CodecHEVC, ave.ProfileHEVCMain
+			}
 			video, err = enc.Open(ctx, ave.Params{
+				Codec:   codec,
 				Width:   encW,
 				Height:  encH,
 				FPSNum:  screenRecordFPS,
 				FPSDen:  1,
 				GOP:     screenRecordFPS,
 				Quality: screenRecordQuality,
-				Profile: ave.High,
+				Profile: prof,
+				BitRate: bitrate,
 				Thrifty: true,
 			})
 			if err != nil {
@@ -280,9 +310,15 @@ func recordScreenToMP4(ctx context.Context, env Env, outPath string) screenRecor
 		}
 		y := raw[8 : 8+yLen]
 		uv := raw[8+yLen : 8+yLen+uvLen]
-		at := time.Since(start)
-		if frames > 0 && at <= lastAt {
-			at = lastAt + time.Millisecond
+		var at time.Duration
+		if frames == 0 {
+			start = time.Now()
+			at = 0
+		} else {
+			at = time.Since(start)
+			if at <= lastAt {
+				at = lastAt + time.Millisecond
+			}
 		}
 		b, err := video.Encode(ctx, &ave.Picture{Y: y, CbCr: uv, YStride: encW, CStride: encW})
 		if err != nil {

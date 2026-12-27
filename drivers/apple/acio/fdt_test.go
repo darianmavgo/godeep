@@ -62,3 +62,37 @@ func TestConfigThisMac(t *testing.T) {
 		hpms[c.HPM] = true
 	}
 }
+
+func TestPCIeTunnelConfigThisMac(t *testing.T) {
+	b, err := os.ReadFile("testdata/j316s-linux.dtb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := fdt.Parse(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	root.Walk(func(n *fdt.Node) {
+		if !n.Compatible(CompatiblePCIeTunnel) {
+			return
+		}
+		if st := n.Strings("status"); len(st) > 0 && st[0] != "okay" && st[0] != "ok" {
+			return
+		}
+		c, err := PCIeTunnelConfigFromFDT(n)
+		if err != nil {
+			t.Fatalf("%s: %v", n.Path, err)
+		}
+		if c.ConfigBase == 0 || c.RC == 0 || c.DART == 0 || len(c.Power) == 0 || c.MSICount == 0 {
+			t.Errorf("%s: incomplete config %+v", n.Path, c)
+		}
+		if c.BusEnd != 127 {
+			t.Errorf("%s: bus-range %d..%d", n.Path, c.BusStart, c.BusEnd)
+		}
+		count++
+	})
+	if count < 3 {
+		t.Fatalf("%d enabled pciec nodes, want at least 3", count)
+	}
+}

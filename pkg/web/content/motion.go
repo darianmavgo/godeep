@@ -40,6 +40,9 @@ type motions struct {
 	restyled bool // parts has what else looks different since ConsumeDOMChanged
 	stale    bool // and since TakeRestyled
 
+	line timeline
+	spy  func(m *MotionInfo, made bool)
+
 	cost time.Duration // how long it takes to move and draw them
 	step time.Duration // how long it took to move them last
 }
@@ -140,7 +143,7 @@ func (p *Page) animated(st css.Step) *css.Style {
 	if p.Runtime == nil || p.JSDOM == nil {
 		return st.New
 	}
-	now, who := p.Runtime.TaskNow(), mover{st.Node, st.Pseudo}
+	now, who := p.motionNow(), mover{st.Node, st.Pseudo}
 	covers := p.covered(st, now)
 	if st.Old != nil && st.Old != st.New && !st.Hidden {
 		for _, run := range slices.Clone(m.of[who]) { // transition-property has it no longer
@@ -562,7 +565,7 @@ func (p *Page) animate(who mover, was []string) (changed bool) {
 			run.index = i
 			if run.script == nil && !sameTiming(a, &run.a) {
 				run.a, run.delay, run.takes = *a, a.Delay, a.Whole()
-				run.ended = run.ended && run.at(p.Runtime.TaskNow()) >= run.takes
+				run.ended = run.ended && run.at(p.motionNow()) >= run.takes
 				p.advance(run, false)
 				changed = true
 			}

@@ -155,6 +155,8 @@ func (p *Page) audioCall(h *audioHost, args []value.Value) value.Value {
 	case "task":
 		p.Runtime.Post(func() { h.tell(p, "task") })
 		return none
+	case "canSink":
+		return value.FromBool(p.sitePermissionState(SpeakerSelection, "site_permission.speaker-selection") != "denied")
 	case "buffer": // [rate, length, channels...]
 		b := &webaudio.Buffer{Rate: float32(num(1)), Len: int(num(2))}
 		for _, v := range args[3:] {

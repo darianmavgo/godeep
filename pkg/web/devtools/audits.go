@@ -1,0 +1,163 @@
+package devtools
+
+import (
+	"errors"
+	"fmt"
+
+	"godeep/pkg/web/content"
+	"godeep/pkg/web/dom"
+	"godeep/pkg/web/fetch"
+)
+
+// Audits: the issues of the Issues panel (blink's inspector_audits_issue.cc). Not
+// there yet: cookies, answers blocked by COEP and CORP, deprecations, style sheets
+// that don't load, and getEncodedResponse.
+
+func init() { Register("Audits", newAudits) }
+
+type audits struct {
+	s    *Session
+	on   bool
+	stop func() // of the page's issues
+}
+
+func newAudits(s *Session) Part {
+	a := &audits{s: s}
+	return Part{
+		Commands: Commands{
+			"enable":           func(*Call) (any, error) { a.enable(); return nil, nil },
+			"disable":          func(*Call) (any, error) { a.on = false; a.leave(); return nil, nil },
+			"checkFormsIssues": a.forms,
+		},
+		Page: func(*content.Page) {
+			if a.on {
+				a.leave()
+				a.watch()
+			}
+		},
+		Close: a.leave,
+	}
+}
+
+func (a *audits) leave() {
+	if a.stop != nil {
+		a.stop()
+		a.stop = nil
+	}
+}
+
+func (a *audits) enable() {
+	if !a.on {
+		a.on = true
+		a.watch()
+	}
+}
+
+type fields = map[string]any
+
+func (a *audits) add(code, kind string, details fields) {
+	a.s.Event("Audits.issueAdded", fields{"issue": fields{"code": code, "details": fields{kind: details}}})
+}
+
+func (a *audits) watch() {
+	p := a.s.page
+	if p == nil {
+		return
+	}
+	before, stop := p.WatchIssues(a.tell)
+	a.stop = stop
+	for _, i := range before {
+		a.tell(i)
+	}
+	if p.Doc != nil && p.URL != "" && p.URL != "about:blank" && p.Doc.LineQuirks() {
+		a.quirks(p.Doc)
+	}
+}
+
+func (a *audits) quirks(doc *dom.Node) {
+	if p := a.s.Nodes().Page(doc); p != nil { // else the frame shows another by now
+		a.add("QuirksModeIssue", "quirksModeIssueDetails", fields{"isLimitedQuirksMode": !doc.Quirks(), "documentNodeId": a.s.Nodes().Backend(doc),
+			"url": p.URL, "frameId": a.s.Nodes().FrameIDOf(doc), "loaderId": fmt.Sprintf("%p", p)})
+	}
+}
+
+// violationType is what a policy was broken with (ContentSecurityPolicyViolationType).
+var violationType = map[string]string{"inline": "kInlineViolation", "eval": "kEvalViolation", "wasm-eval": "kWasmEvalViolation",
+	"trusted-types-sink": "kTrustedTypesSinkViolation", "trusted-types-policy": "kTrustedTypesPolicyViolation"}
+
+// mixedType is MixedContentResourceType for a destination.
+var mixedType = map[string]string{"audio": "Audio", "video": "Video", "image": "Image", "font": "Font", "iframe": "Frame", "manifest": "Manifest",
+	"script": "Script", "style": "Stylesheet", "track": "Track", "worker": "Worker", "sharedworker": "SharedWorker", "serviceworker": "ServiceWorker",
+	"eventsource": "EventSource", "object": "PluginResource", "embed": "PluginResource", "prefetch": "Prefetch", "empty": "Resource", "fetch": "Resource"}
+
+// tell sends i. It runs on any goroutine.
+func (a *audits) tell(i content.Issue) {
+	switch {
+	case i.Quirks != nil:
+		a.quirks(i.Quirks)
+	case i.Violation != nil:
+		v := i.Violation
+		kind := violationType[v.Blocked]
+		d := fields{"violatedDirective": v.Directive, "isReportOnly": v.ReportOnly}
+		if kind == "" {
+			kind, d["blockedURL"] = "kURLViolation", v.Blocked
+		}
+		d["contentSecurityPolicyViolationType"] = kind
+		if v.Line > 0 {
+			d["sourceCodeLocation"] = fields{"url": v.File, "lineNumber": v.Line - 1, "columnNumber": max(v.Col-1, 0)}
+		}
+		if i.Node != nil {
+			d["violatingNodeId"] = a.s.Nodes().Backend(i.Node)
+		}
+		a.add("ContentSecurityPolicyIssue", "contentSecurityPolicyIssueDetails", d)
+	case i.CORS != nil:
+		code, parameter, at := "InvalidResponse", "", i.URL
+		if e := (*fetch.CORSError)(nil); errors.As(i.CORS, &e) {
+			if code, parameter = e.Status(); e.At != nil {
+				at = e.At.String()
+			}
+		} else if errors.Is(i.CORS, fetch.ErrCORS) { // the local network
+			code = "LocalNetworkAccessPermissionDenied"
+		}
+		space, policy := map[string]string{"loopback": "Loopback", "local": "Local"}[i.Space], "PermissionBlock"
+		if space == "" {
+			space = "Public"
+		}
+		if !i.Secure {
+			policy = "BlockFromInsecureToMorePrivate"
+		}
+		by := i.Origin // as the address of its root
+		if by != "null" && by != "" {
+			by += "/"
+		}
+		a.add("CorsIssue", "corsIssueDetails", fields{"corsErrorStatus": fields{"corsError": code, "failedParameter": parameter},
+			"isWarning": false, "request": fields{"url": at}, "initiatorOrigin": by,
+			"clientSecurityState": fields{"initiatorIPAddressSpace": space, "initiatorIsSecureContext": i.Secure, "localNetworkAccessRequestPolicy": policy}})
+	case i.Mixed != "":
+		d := fields{"resolutionStatus": "MixedContentBlocked", "insecureURL": i.URL, "mainResourceURL": i.Page, "request": fields{"url": i.URL}}
+		if i.Upgraded {
+			d["resolutionStatus"] = "MixedContentAutomaticallyUpgraded"
+		}
+		if kind := mixedType[i.Mixed]; kind != "" {
+			d["resourceType"] = kind
+		}
+		a.add("MixedContentIssue", "mixedContentIssueDetails", d)
+	}
+}
+
+func (a *audits) forms(c *Call) (any, error) {
+	var look func(p *content.Page)
+	look = func(p *content.Page) {
+		if p == nil || p.Doc == nil {
+			return
+		}
+		for _, i := range formIssues(p.Doc) {
+			a.add("GenericIssue", "genericIssueDetails", fields{"errorType": i.kind, "violatingNodeId": a.s.Nodes().Backend(i.node), "violatingNodeAttribute": i.attr})
+		}
+		p.Frames(func(_ *dom.Node, sub *content.Page) { look(sub) })
+	}
+	if a.on {
+		look(c.Page)
+	}
+	return fields{"formIssues": []any{}}, nil // all of them come as events
+}

@@ -210,3 +210,15 @@ func TestSubscribeEventsAndImmediateLidUpdate(t *testing.T) {
 	default:
 	}
 }
+
+func TestLidEventBeforeBUIC(t *testing.T) {
+	s := &SMC{events: make(chan Event, 4)}
+	if _, _, _, ok := s.PowerStatus(); ok {
+		t.Fatal("expected ok=false before any battery or lid reading")
+	}
+	s.recordNotify(0x72030100)
+	pct, _, lidClosed, ok := s.PowerStatus()
+	if !ok || !lidClosed || pct != 0 {
+		t.Fatalf("after lid close before BUIC: ok=%v lidClosed=%v pct=%d, want true/true/0", ok, lidClosed, pct)
+	}
+}

@@ -66,7 +66,7 @@ func CompileScript(prog *ast.Program, name string, opts ast.Options) *BytecodeAr
 	if u := sourceURL(prog.Src); u != "" {
 		name = u
 	}
-	ba := &BytecodeArray{Name: "<script>", Strict: prog.Strict, IsEval: opts.Eval, src: &Source{Text: prog.Src, Name: name}, opts: opts, Compiled: &Compiled{}}
+	ba := &BytecodeArray{Name: "<script>", Strict: prog.Strict, IsEval: opts.Eval, IsAsync: prog.Async, src: &Source{Text: prog.Src, Name: name}, opts: opts, Compiled: &Compiled{}}
 	ba.Vars, ba.AnnexB = prog.VarNames, prog.AnnexB
 	for _, v := range prog.LexVars {
 		ba.Lex = append(ba.Lex, LexDecl{v.Name, v.Kind == ast.VarConst || v.Kind == ast.VarUsing || v.Kind == ast.VarAwaitUsing})
@@ -90,7 +90,11 @@ func CompileScript(prog *ast.Program, name string, opts ast.Options) *BytecodeAr
 		c.emit(OpDeclareFunc, c.name(f.Name), 0, 0)
 	}
 	c.stmts(prog.Body)
-	c.emit(OpLdar, c.completion, 0, 0)
+	if prog.Async { // in an array: the promise is not to wait for the value
+		c.emit(OpCreateArray, c.completion, 1, 0)
+	} else {
+		c.emit(OpLdar, c.completion, 0, 0)
+	}
 	c.emit(OpReturn, 0, 0, 0)
 	c.finish()
 	return ba
@@ -107,6 +111,7 @@ type ModuleCode struct {
 func CompileModule(prog *ast.Program, name string) *ModuleCode {
 	src := &Source{Text: prog.Src, Name: name}
 	m := &ModuleCode{Vars: scopeInfo(prog.Fn.Scope), Lex: scopeInfo(prog.Scope)}
+	m.Vars.Kind, m.Lex.Kind = value.ModuleScope, value.ModuleScope
 	// Both Envs exist even when empty.
 	compile := func(async bool, code func(c *compiler)) *BytecodeArray {
 		ba := &BytecodeArray{Name: "", Strict: true, IsAsync: async, src: src, Compiled: &Compiled{}}
@@ -559,6 +564,15 @@ func constness(v *ast.Var, strict bool) uint8 {
 // scopeInfo describes the Env of s and numbers the variables in it.
 func scopeInfo(s *ast.Scope) *value.ScopeInfo {
 	info := &value.ScopeInfo{Func: s.VarEval, Params: s.VarEval && s.Fn.BodyScope != nil && s.Fn.BodyScope != s}
+	if s.Fn != nil {
+		info.Of = s.Fn.Name
+	}
+	switch s.Kind {
+	case ast.ScopeFunc:
+		info.Kind = value.FunctionScope
+	case ast.ScopeCatch:
+		info.Kind = value.CatchScope
+	}
 	for _, v := range s.Vars {
 		if v.Captured {
 			v.Index = len(info.Names)

@@ -19,6 +19,8 @@ func TestShortcutTables(t *testing.T) {
 		{true, cmd | alt, key.NameLeftArrow, cmdPreviousTab}, {true, cmd | shift, "]", cmdNextTab}, {true, ctrl, "T", cmdNone},
 		{false, ctrl, "H", cmdHistory}, {false, ctrl, "Y", cmdNone}, {false, ctrl | shift, "I", cmdDevTools}, {false, ctrl, "U", cmdSource},
 		{false, alt, key.NameLeftArrow, cmdBack}, {false, 0, key.NameF5, cmdReload}, {false, ctrl, key.NameF5, cmdReloadAnew}, {false, ctrl, "[", cmdNone},
+		{true, cmd | shift, "D", cmdBookmarkAll}, {false, ctrl | shift, "D", cmdBookmarkAll},
+		{true, ctrl | shift, key.NamePageDown, cmdMoveTabNext}, {false, ctrl | shift, key.NamePageUp, cmdMoveTabPrevious},
 	} {
 		table := otherShortcuts
 		if c.mac {
@@ -95,7 +97,7 @@ func TestShortcutsFromAField(t *testing.T) {
 		t.Fatal("the field has no focus")
 	}
 	do(cmdDevTools)
-	if !w.devtools.open {
+	if w.tools == nil {
 		t.Error("no developer tools")
 	}
 	do(cmdDevTools)

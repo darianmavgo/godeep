@@ -5,6 +5,7 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"sync/atomic"
 )
 
 // maxHead is how long a request's head may be to be put in order; a longer one
@@ -17,8 +18,36 @@ const maxHead = 1 << 20
 // of a Transport one goroutine writes at a time.
 func HTTP1(c net.Conn, s Settings) net.Conn { return &conn1{Conn: c, order: s.order} }
 
+// Got counts what has come over an HTTP/1 connection for one request, heads and
+// the marks of chunks too.
+type Got struct{ n atomic.Int64 }
+
+// Bytes is how many.
+func (g *Got) Bytes() int64 { return g.n.Load() }
+
+// GotOver is the count for the request that c has last sent; nil if there is none,
+// as over HTTP/2.
+func GotOver(c net.Conn) *Got {
+	if k, ok := c.(known); ok {
+		c = k.Conn
+	}
+	if c, ok := c.(*conn1); ok {
+		return c.got.Load()
+	}
+	return nil
+}
+
+func (c *conn1) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	if g := c.got.Load(); g != nil {
+		g.n.Add(int64(n))
+	}
+	return n, err
+}
+
 type conn1 struct {
 	net.Conn
+	got   atomic.Pointer[Got]
 	order orders
 	raw   bool   // no more requests that are known
 	head  []byte // what there is of a head that is not complete
@@ -59,6 +88,7 @@ func (c *conn1) Write(p []byte) (int, error) {
 				c.raw = true
 			} else if end := bytes.Index(c.head[max(0, before-3):], []byte("\r\n\r\n")); end >= 0 {
 				end += max(0, before-3) + 4
+				c.got.Store(new(Got))
 				out = append(out, c.request(c.head[:end])...)
 				rest, c.head = rest[end-before:], nil
 				continue
@@ -109,7 +139,7 @@ func (c *conn1) request(head []byte) []byte {
 		case "transfer-encoding":
 			c.chunk = &chunks{}
 		}
-		hs = append(hs, field{spelled(name), value})
+		hs = append(hs, field{Spelled(name), value})
 	}
 	if !connection {
 		name := "Connection"

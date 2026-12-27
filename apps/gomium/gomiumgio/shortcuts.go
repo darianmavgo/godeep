@@ -7,6 +7,8 @@ import (
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/layout"
+
+	"godeep/pkg/web/devtools"
 )
 
 // The keys that do something in the window, as in Chromium: on a Mac those of
@@ -21,6 +23,7 @@ const (
 	cmdNone command = iota
 	cmdAddress
 	cmdBookmark
+	cmdBookmarkAll
 	cmdBookmarks
 	cmdBookmarkBar
 	cmdHistory
@@ -34,6 +37,7 @@ const (
 	cmdSource
 	cmdDevTools
 	cmdInspect
+	cmdConsole
 	cmdBack
 	cmdForward
 	cmdZoomIn
@@ -50,6 +54,8 @@ const (
 	cmdCloseTab
 	cmdNextTab
 	cmdPreviousTab
+	cmdMoveTabNext
+	cmdMoveTabPrevious
 	cmdNewWindow
 	cmdNewIncognito
 	cmdReopen
@@ -77,6 +83,7 @@ const (
 var macShortcuts = []keyCommand{
 	{cmdAddress, []chord{{cmd, "L"}}},
 	{cmdBookmark, []chord{{cmd, "D"}}},
+	{cmdBookmarkAll, []chord{{cmd | shift, "D"}}},
 	{cmdBookmarks, []chord{{cmd | alt, "B"}}},
 	{cmdBookmarkBar, []chord{{cmd | shift, "B"}}},
 	{cmdHistory, []chord{{cmd, "Y"}}},
@@ -89,7 +96,8 @@ var macShortcuts = []keyCommand{
 	{cmdSave, []chord{{cmd, "S"}}},
 	{cmdSource, []chord{{cmd | alt, "U"}}},
 	{cmdDevTools, []chord{{cmd | alt, "I"}, {0, key.NameF12}}},
-	{cmdInspect, []chord{{cmd | alt, "J"}, {cmd | alt, "C"}, {cmd | shift, "C"}}},
+	{cmdInspect, []chord{{cmd | alt, "C"}, {cmd | shift, "C"}}},
+	{cmdConsole, []chord{{cmd | alt, "J"}}},
 	{cmdBack, []chord{{cmd, "["}, {cmd, key.NameLeftArrow}}},
 	{cmdForward, []chord{{cmd, "]"}, {cmd, key.NameRightArrow}}},
 	{cmdZoomIn, []chord{{cmd, "+"}, {cmd | shift, "+"}, {cmd, "="}, {cmd | shift, "="}}},
@@ -109,11 +117,14 @@ var macShortcuts = []keyCommand{
 	{cmdCloseTab, []chord{{cmd, "W"}}},
 	{cmdNextTab, []chord{{ctrl, key.NameTab}, {cmd | shift, "]"}, {cmd | shift, "}"}, {cmd | alt, key.NameRightArrow}, {ctrl, key.NamePageDown}}},
 	{cmdPreviousTab, []chord{{ctrl | shift, key.NameTab}, {cmd | shift, "["}, {cmd | shift, "{"}, {cmd | alt, key.NameLeftArrow}, {ctrl, key.NamePageUp}}},
+	{cmdMoveTabNext, []chord{{ctrl | shift, key.NamePageDown}}},
+	{cmdMoveTabPrevious, []chord{{ctrl | shift, key.NamePageUp}}},
 }
 
 var otherShortcuts = []keyCommand{
 	{cmdAddress, []chord{{ctrl, "L"}, {alt, "D"}}},
 	{cmdBookmark, []chord{{ctrl, "D"}}},
+	{cmdBookmarkAll, []chord{{ctrl | shift, "D"}}},
 	{cmdBookmarks, []chord{{ctrl | shift, "O"}}},
 	{cmdBookmarkBar, []chord{{ctrl | shift, "B"}}},
 	{cmdHistory, []chord{{ctrl, "H"}}},
@@ -125,7 +136,8 @@ var otherShortcuts = []keyCommand{
 	{cmdSave, []chord{{ctrl, "S"}}},
 	{cmdSource, []chord{{ctrl, "U"}}},
 	{cmdDevTools, []chord{{ctrl | shift, "I"}, {0, key.NameF12}}},
-	{cmdInspect, []chord{{ctrl | shift, "J"}, {ctrl | shift, "C"}}},
+	{cmdInspect, []chord{{ctrl | shift, "C"}}},
+	{cmdConsole, []chord{{ctrl | shift, "J"}}},
 	{cmdBack, []chord{{alt, key.NameLeftArrow}}},
 	{cmdForward, []chord{{alt, key.NameRightArrow}}},
 	{cmdZoomIn, []chord{{ctrl, "+"}, {ctrl | shift, "+"}, {ctrl, "="}, {ctrl | shift, "="}}},
@@ -142,9 +154,11 @@ var otherShortcuts = []keyCommand{
 	{cmdReopen, []chord{{ctrl | shift, "T"}}},
 	{cmdCloseWindow, []chord{{ctrl | shift, "W"}}},
 	{cmdNewTab, []chord{{ctrl, "T"}}},
-	{cmdCloseTab, []chord{{ctrl, "W"}, {ctrl, key.NameF4}}},
+	{cmdCloseTab, []chord{{ctrl, "W"}, {ctrl, key.NameF4}, {cmd, "W"}}},
 	{cmdNextTab, []chord{{ctrl, key.NameTab}, {ctrl, key.NamePageDown}}},
 	{cmdPreviousTab, []chord{{ctrl | shift, key.NameTab}, {ctrl, key.NamePageUp}}},
+	{cmdMoveTabNext, []chord{{ctrl | shift, key.NamePageDown}}},
+	{cmdMoveTabPrevious, []chord{{ctrl | shift, key.NamePageUp}}},
 }
 
 // shortcuts are those of the system.
@@ -213,7 +227,10 @@ func keysIn(table []keyCommand, do command) string {
 // editing reports whether one of the window's own text fields has the focus,
 // where some keys move the caret.
 func (w *Tab) editing(gtx layout.Context) bool {
-	return gtx.Focused(&w.bar) || gtx.Focused(&w.find.input) || gtx.Focused(&w.devtools.input) || gtx.Focused(&w.win.finder.input)
+	if w.toolsOf != nil {
+		return w.toolsOf.editing(gtx)
+	}
+	return gtx.Focused(&w.bar) || gtx.Focused(&w.find.input) || gtx.Focused(&w.devtools.input) || gtx.Focused(&w.win.finder.input) || gtx.Focused(&w.win.starred.name) || w.toolsHaveKeys(gtx)
 }
 
 // commandFilters are the keys that do something in the tab.
@@ -234,12 +251,22 @@ func (w *Tab) commandOf(gtx layout.Context, e key.Event) {
 }
 
 func (w *Tab) command(gtx layout.Context, do command) {
+	if w.toolsOf != nil { // what the developer tools have no use for is the browser's
+		if w.toolsIn.out.Load() != nil {
+			w.toolsIn.tell(func(gtx layout.Context) { w.toolsOf.command(gtx, do) })
+			return
+		}
+		w.toolsOf.command(gtx, do)
+		return
+	}
 	switch do {
 	case cmdAddress:
 		gtx.Execute(key.FocusCmd{Tag: &w.bar})
 		w.bar.SetCaret(w.bar.Len(), 0)
 	case cmdBookmark:
 		w.star()
+	case cmdBookmarkAll:
+		w.win.bookmarkAllTabs()
 	case cmdBookmarks:
 		w.navigate(BookmarksURL, true)
 	case cmdBookmarkBar:
@@ -274,11 +301,11 @@ func (w *Tab) command(gtx layout.Context, do command) {
 	case cmdSource:
 		w.viewSource()
 	case cmdDevTools:
-		w.ToggleDevTools(gtx)
+		w.toggleTools()
 	case cmdInspect:
-		if !w.devtools.open {
-			w.ToggleDevTools(gtx)
-		}
+		w.openTools("elements", (*devtools.Frontend).Pick)
+	case cmdConsole: // the old one, until that of the developer tools has the page's messages
+		w.ToggleDevTools(gtx)
 	case cmdBack:
 		w.goBack(-1)
 	case cmdForward:

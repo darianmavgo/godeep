@@ -193,7 +193,7 @@ func TestStartPageClicks(t *testing.T) {
 	menu("more", 1241, 63)
 	item("Find, edit, and more tools")
 	item("Developer tools")
-	if !win.tab().devtools.open {
+	if win.tab().tools == nil {
 		t.Error("Developer tools did not open")
 	}
 	menu("more", 1241, 63)

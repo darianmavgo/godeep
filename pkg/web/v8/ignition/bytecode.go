@@ -365,6 +365,7 @@ type LexDecl struct {
 
 // Source is a script's text, for messages and stack traces.
 type Source struct {
+	ID    int // the script's number in its Isolate, for tools; 0: none yet
 	Text  string
 	Name  string
 	lines []int32

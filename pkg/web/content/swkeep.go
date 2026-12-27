@@ -202,7 +202,7 @@ func (h *swHub) room(p *Page, n int) bool {
 		}
 	}
 	disk := &h.files.disk
-	if int64(its) > disk.quota(h.ctx, h.store, p.fetcher.Mode().Get("limits.cache_storage_megabytes"), maxCaches) {
+	if int64(its) > disk.quota(h.ctx, h.store, p.storageKey(), p.fetcher.Mode().Get("limits.cache_storage_megabytes"), maxCaches) {
 		return false
 	}
 	fits := func() bool { return (disk.known() || h.cached+n <= maxCaches) && disk.take(h.ctx, h.store, int64(n)) }
