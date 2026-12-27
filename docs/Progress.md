@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1284 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1285 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -79,6 +79,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | HTTP sign-in (Basic, Digest) | 2026-12-25 06:44 | n/a |  | Passwords stay with their server: a redirect to another origin drops Authorization, as in Chromium. Tested too: the debug log doesn't have them, and Incognito forgets them with its last window. Servers that answer 401 get a name and a password from the person, in Chromium's Sign in box; the answer goes with the next requests to that realm and is forgotten with the cookies. Digest agrees with the examples of RFC 2617 and 7616. Only drawings of the box compared, not seen in a real window yet. Left: proxies, WebSockets, NTLM and Negotiate, the password manager. |
 | Hide outline sidebar by default | 2026-12-21 20:56 |  |  | Set showSide: false by default in apps/gomium/gomiumgio/tabs.go so Gomium opens full-width without the left OUTLINE pane; updated TestWebViewHoverURLPill coordinates; verified by go test -count=3 and nofakes |
 | Incognito windows and third-party cookies | 2026-12-25 03:19 | n/a |  | Incognito windows keep what they do in memory until the last one closes, and block cookies of other sites unless the person allows them; chrome://settings/cookies. Tested on Windows beside Chromium 162; not run on the Mac |
+| Inspect in the page's menu | 2026-12-27 03:56 | n/a |  | Inspect opens the developer tools at Elements with the clicked element chosen, whether they were open or not, as in Chromium 162. Tested in the window tests, not seen in a real window or on the Mac |
 | JavaScript (goja) | 2026-12-10 13:42 |  |  | Page scripts run with goja on the parsed page before layout: DOM queries and edits, document.write, timers, load events, 3 s budget; host tests pass (-race x50). Not run on Parallels or the Mac yet; no events after load, fetch/XHR or ES modules. |
 | Keys for pages | 2026-12-24 00:17 |  |  | Keys reach a page wherever its focus is, as in Chrome: keydown, keypress and keyup, held keys, Enter and Space clicking, Tab and Escape heard; the window scrolls by what scripts leave. fullscreenchange waits until the window has stopped growing. Compared with Chrome on test pages on Windows; not seen on Parallels or the Mac, where the size in fullscreenchange was wrong. Ctrl, Alt and Cmd combinations stay the window's; Tab doesn't stop at the end of the page |
 | List of pages on the Back and Forward buttons | 2026-12-25 04:21 | n/a |  | Hold, pull down or right click lists the pages of the tab, middle click opens the last one in a new tab. Checked by tests and off screen beside Chromium 162's own list; not yet in a real window, not run on the Mac |
