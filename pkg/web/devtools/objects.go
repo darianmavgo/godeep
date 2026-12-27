@@ -88,10 +88,14 @@ func (b *breaker) listeners(c *Call) (any, error) {
 		}
 		for _, h := range l {
 			of, f := b.s.run.home(at, h.Func)
-			if of != w && !in.Pierce {
-				continue // of the scripts of another page
+			from := of
+			if x := b.s.run.apartOf(of, f); x != nil {
+				of = x
 			}
-			if of != at {
+			if of != w && !in.Pierce {
+				continue // of the scripts of another page or world
+			}
+			if from != at {
 				_, h.Given = b.s.run.home(at, h.Given)
 				h.Func = f
 			}

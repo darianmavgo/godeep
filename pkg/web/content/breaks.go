@@ -1,6 +1,9 @@
 package content
 
-import "godeep/pkg/web/dom"
+import (
+	"godeep/pkg/web/dom"
+	"godeep/pkg/web/fetch"
+)
 
 // Breaks are what the developer tools want to hear of, to have a script pause there. Each
 // may be nil.
@@ -17,6 +20,11 @@ type Breaks struct {
 	// calls (setTimeout.callback) and before a script (scriptFirstStatement) it may return
 	// what is to be called after that. rule is the policy that stands against a script.
 	Place func(name, rule string) (after func())
+	// Violation is called when a script has done what a policy for Trusted Types is against,
+	// by the kind that Chromium's DOMDebugger.CSPViolationType has.
+	Violation func(kind string)
+	// Made is called with the nodes that a script has just made.
+	Made func(*dom.Node)
 }
 
 // BreakOn sets what the page tells of.
@@ -31,12 +39,19 @@ func (p *Page) setBreaks(was Breaks) {
 	if p.JSDOM == nil || p.Runtime == nil {
 		return
 	}
-	p.JSDOM.Before = p.breaks.Change
+	p.JSDOM.Before, p.JSDOM.Made = p.breaks.Change, p.breaks.Made
 	if on := p.breaks.Event != nil; on || was.Event != nil {
 		_, _ = p.Runtime.Call("__breakEvents", on)
 	}
 	if on := p.breaks.Place != nil; on || was.Place != nil {
 		_, _ = p.Runtime.Call("__breakPlaces", on)
+	}
+}
+
+// against tells of what a policy for Trusted Types was asked, once that is reported.
+func (p *Page) against(kind string, blocked *fetch.Violation, seen []*fetch.Violation) {
+	if p.breaks.Violation != nil && (blocked != nil || len(seen) > 0) {
+		p.breaks.Violation(kind)
 	}
 }
 

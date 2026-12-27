@@ -159,6 +159,12 @@ func (h *shared) apart(fn func()) {
 // that a client runs, ends. The tab calls it from any goroutine, before Shows. With nil it
 // is for whatever page s is with.
 func (s *Session) Leaves(p *content.Page) {
+	for _, c := range s.same() {
+		c.leaves(p)
+	}
+}
+
+func (s *Session) leaves(p *content.Page) {
 	h := s.shared.Load()
 	if h == nil || p != nil && h.page != p {
 		return

@@ -140,6 +140,9 @@ func (in *Inspector) For(n *dom.Node) (own []Matched, pseudo map[string][]Matche
 						continue
 					}
 				}
+				if k.r.starts && !n.StartsIn(k.r.Sel.PseudoElem) {
+					continue
+				}
 				near, ok := k.r.matches(n, scope)
 				if !ok || k.r.In != nil && !holdsFor(k.r.In, n, k.r.Sel.PseudoElem != "") {
 					continue
@@ -334,7 +337,7 @@ func hintsOf(n *dom.Node) (out [][2]string) {
 	if n.HasAttr("dir") {
 		if d := dirOf(n); d != "" {
 			hint("direction", d)
-			hint("unicode-bidi", "isolate")
+			hint("unicode-bidi", isolation(n))
 		}
 	}
 	hints(n, hint)

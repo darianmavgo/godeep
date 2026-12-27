@@ -470,6 +470,12 @@ func PrivateName(k string) (string, bool) {
 	return k, strings.HasPrefix(k, "#")
 }
 
+// IsHostKey reports whether k is the key that a class of the host has for its private
+// member name (with its #).
+func IsHostKey(k, name string) bool {
+	return IsPrivateKey(k) && strings.TrimLeft(k[len(privatePrefix):], "0123456789") == "~"+name
+}
+
 // Float64ToFloat16 rounds a float64 to the nearest binary16, ties to even.
 func Float64ToFloat16(f float64) uint16 {
 	if f != f {

@@ -99,7 +99,7 @@ func wrapAs(byVal, previewed bool) wrap {
 }
 
 func newInspector(r *js.Runtime) *v8.Inspector {
-	return &v8.Inspector{Isolate: r.V8(), Client: hostText}
+	return &v8.Inspector{Isolate: r.V8(), Client: hostText, Named: named, Members: members}
 }
 
 // hostText is what blink says of its objects (thread_debugger_common_impl.cc).
@@ -116,6 +116,10 @@ func hostText(in *v8.Inspector, v value.Value) (subtype, text string) {
 	}
 	class := in.ClassName(v)
 	switch class {
+	case "Attr":
+		if s := in.HostField(v, "#name"); s.Kind() == value.KindString {
+			return "node", s.Str()
+		}
 	case "NodeList", "RadioNodeList", "DOMTokenList", "HTMLCollection", "HTMLOptionsCollection", "HTMLFormControlsCollection", "HTMLAllCollection":
 		return "array", ""
 	case "Blob", "File":

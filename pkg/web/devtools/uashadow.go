@@ -24,6 +24,13 @@ func (t *Nodes) shadowOf(n *dom.Node) *dom.Node {
 		return n.ShadowRoot
 	}
 	kids, has := inside(n)
+	if n.Tag == "video" || n.Tag == "audio" {
+		p := t.Page(n)
+		if p == nil {
+			return t.insides[n]
+		}
+		kids, has = t.insideMedia(n, p), true
+	}
 	root := t.insides[n]
 	switch {
 	case root == nil && !has:
@@ -69,6 +76,13 @@ func become(n *dom.Node, kids []*dom.Node) {
 				}
 			}
 			become(o, k.Children)
+			if k.ShadowRoot != nil {
+				if o.ShadowRoot == nil {
+					rooted(o)
+				}
+				o.ShadowRoot.Owner = n.Owner
+				become(o.ShadowRoot, k.ShadowRoot.Children)
+			}
 			k = o
 			break
 		}
@@ -82,6 +96,9 @@ func setOwner(n, doc *dom.Node) {
 	n.Owner = doc
 	for _, c := range n.Children {
 		setOwner(c, doc)
+	}
+	if n.ShadowRoot != nil {
+		setOwner(n.ShadowRoot, doc)
 	}
 }
 

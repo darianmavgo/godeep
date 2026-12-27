@@ -223,3 +223,24 @@ func (r *scripts) home(w *world, v value.Value) (*world, value.Value) {
 	}
 	return w, v
 }
+
+// apartOf is the isolated world of w's page whose script made function f, or nil.
+func (r *scripts) apartOf(w *world, f value.Value) *world {
+	for f.Kind() == value.KindFunction && f.Fn().Bound != nil {
+		f = f.Fn().Bound.Target
+	}
+	if f.Kind() != value.KindFunction || len(r.others) == 0 {
+		return nil
+	}
+	for e := f.Fn().ClosureEnv; e != nil; e = e.Parent {
+		if e.With == nil || !e.With.IsObject() {
+			continue
+		}
+		for _, o := range r.others { // their scripts run with the world's global object as a scope
+			if o.page == w.page && value.StrictEqual(o.global, *e.With) {
+				return o
+			}
+		}
+	}
+	return nil
+}
