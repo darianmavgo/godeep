@@ -301,7 +301,8 @@ type tab struct {
 	sessions []*devtools.Session
 	next     *content.Page // to show
 	then     func()
-	end      context.CancelFunc // of the last load
+	end      context.CancelFunc // of the last load, until its page is there
+	last     int                // counts the loads
 }
 
 func (b *tab) ID() string                   { return b.id }
@@ -387,6 +388,12 @@ func (b *tab) begins(p *content.Page) func(bool) {
 }
 
 func (b *tab) open(address string, then func()) {
+	b.load(address, then, func(ctx context.Context, opt content.Options) (*content.Page, error) {
+		return content.LoadWithOptions(ctx, address, opt)
+	})
+}
+
+func (b *tab) load(address string, then func(), load func(context.Context, content.Options) (*content.Page, error)) {
 	b.loads.Add(1)
 	ctx, end := context.WithCancel(b.ctx)
 	b.mu.Lock()
@@ -394,10 +401,12 @@ func (b *tab) open(address string, then func()) {
 		b.end() // another page takes its place
 	}
 	b.end = end
+	b.last++
+	last := b.last
 	b.mu.Unlock()
 	go func() {
 		defer b.loads.Done()
-		p, err := content.LoadWithOptions(fetch.WithWatch(ctx, &b.watch), address, content.Options{Broadcast: b.g.bus, ViewportWidth: b.width, ViewportHeight: b.height,
+		p, err := load(fetch.WithWatch(ctx, &b.watch), content.Options{Broadcast: b.g.bus, ViewportWidth: b.width, ViewportHeight: b.height,
 			Fetcher: b.g.fetcher, WallClock: true, Emulation: b.device.Load(), Begins: b.begins})
 		had := b.loading.Swap(nil)
 		if err != nil {
@@ -418,6 +427,9 @@ func (b *tab) open(address string, then func()) {
 			return
 		}
 		b.mu.Lock()
+		if b.last == last {
+			b.end = nil // the page is there, and its context goes on until the tab ends
+		}
 		was := b.next
 		b.next = p
 		if then != nil {
@@ -485,6 +497,14 @@ func (b *tab) leads() {
 	if p.PendingReload {
 		p.PendingReload = false
 		b.open(p.URL, nil)
+		return
+	}
+	if p.PendingPost != nil {
+		sub := *p.PendingPost
+		p.PendingPost = nil
+		b.load(sub.URL, nil, func(ctx context.Context, opt content.Options) (*content.Page, error) {
+			return content.LoadFormPost(ctx, sub, opt)
+		})
 		return
 	}
 	next := strings.TrimSpace(p.PendingNav)

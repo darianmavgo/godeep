@@ -36,6 +36,7 @@ import (
 	"time"
 
 	"godeep/pkg/web/content"
+	"godeep/pkg/web/cookies"
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/mode"
 )
@@ -162,7 +163,7 @@ func fetcher(t *testing.T) *fetch.Fetcher {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fetch.Fetcher{TLS: &tls.Config{InsecureSkipVerify: true}}
+	f := &fetch.Fetcher{Cookies: cookies.NewCookieJar(), TLS: &tls.Config{InsecureSkipVerify: true}}
 	f.Dial = func(ctx context.Context, network, at string) (net.Conn, error) {
 		var d net.Dialer
 		if host, port, _ := net.SplitHostPort(at); strings.HasSuffix(host, ".test") {
