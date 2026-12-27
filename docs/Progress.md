@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1404 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1405 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1527,6 +1527,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | each page has a styling state of its own | 2026-12-24 16:52 | n/a |  | Styling no longer has one viewport and one lock for all pages (css.Screen is the page's). Beside a tab whose layout never rests, the shown tab's counter goes on 52 times a second as alone, before 4 to 5 (TestLayoutBesideAnotherTab, Windows). Not tried natively or with the race detector. |
 | fill and stroke of svg shapes | 2026-12-23 07:09 |  |  | Rules, attributes and inheritance decide the paint of svg shapes, so YouTube's verified badge is grey and its heart red. Compared with Chrome on Windows; not seen on the Mac yet |
 | font units | 2026-12-24 03:25 | n/a |  | ch, ex, cap, ic, lh and rlh are measured from the page's font, and styles follow when a web font arrives. Same widths as Chrome to half a pixel in a test. Not tested on Parallels or the Mac. |
+| forced colors (Rendering tool) | 2026-12-27 13:05 | n/a |  | Emulating forced-colors in the developer tools recolors the page as Chromium 162 does, in light and dark, form fields included; compared for 36 elements and by picture on the PC. Left: the plain strip behind text on a colored background, hover borders. Not run on the Mac |
 | form field text | 2026-12-22 22:07 |  | 2026-12-23 01:31 | Fields and buttons no longer take the alignment, size and colour of the text around them: what is typed in GitHub's sign-in field starts at the left, on Windows and on the M1 Pro with 940487b0 |
 | getComputedStyle | 2026-12-24 02:43 |  |  | scroll-margin and scroll-padding with several values are read again. Reading style sheets costs what it did before. 17 of 12,480 values differ from Chromium on one test page and 19 of 10,122 on another, 8,593 before. Not drawn yet: text-emphasis marks, vertical writing. |
 | getComputedStyle of shorthands | 2026-12-24 05:39 |  |  | flex, font, border, background, grid-area and some 50 more are put together from their longhands; 176 of 177 answers are Chromium's. Not run on GoDeep yet |

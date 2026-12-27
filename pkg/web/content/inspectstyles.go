@@ -79,6 +79,9 @@ func (p *Page) BehindText(n *dom.Node) (l []color.NRGBA, opacity float64) {
 	if p.DarkMode() && strings.Contains(p.ComputedStyle(n, "color-scheme"), "dark") {
 		l[0] = color.NRGBA{18, 18, 18, 255}
 	}
+	if st := p.Styles[n]; st.Forced() {
+		l[0] = st.Canvas()
+	}
 	x, y, w, h, ok := p.Rect(n)
 	if !ok {
 		return l, opacity

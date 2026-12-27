@@ -25,8 +25,9 @@ type BoxShadow struct {
 }
 
 type Style struct {
-	on                      *Screen // what it was computed for; not a part of what it says
-	starting                bool    // with the rules of @starting-style
+	on                      *Screen  // what it was computed for; not a part of what it says
+	starting                bool     // with the rules of @starting-style
+	forced                  *forcing // with forced colors only
 	Display                 string
 	Color                   color.NRGBA
 	Shades                  map[propID]*shade // the colors that aren't one of the old ones, as they were written
@@ -917,7 +918,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	st.UsedDarkScheme = resolveUsedDarkScheme(st.ColorScheme, dark)
 	// Only the page's own scheme changes the colour that text starts with: below
 	// the root it is inherited, as in Chromium.
-	if st.UsedDarkScheme != parent.UsedDarkScheme && (n.Tag == "html" || n.Parent == nil) {
+	if !st.on.forces() && st.UsedDarkScheme != parent.UsedDarkScheme && (n.Tag == "html" || n.Parent == nil) {
 		black := color.NRGBA{A: 255}
 		white := color.NRGBA{R: 255, G: 255, B: 255, A: 255}
 		if st.UsedDarkScheme && st.Color == black {
@@ -927,6 +928,20 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		}
 	}
 
+	st.force(n, pseudoElem, parent, func(id propID) (string, bool, bool) {
+		if !has(id) {
+			return "", false, false
+		}
+		rank := int(wins[id].key >> 60)
+		return resolveVars(wins[id].val, st.Vars, 0), rank == OriginUA.rank(false) || rank == OriginUA.rank(true), true
+	}, func(id propID, v string) {
+		key := wins[id].key
+		if !has(id) {
+			key = uint64(OriginUA.rank(false)) << 60 // not the page's
+		}
+		wins[id] = winner{val: v, key: key, parsed: preparseDecl(propNames[id], v)}
+		mask[id>>6] |= uint64(1) << (id & 63)
+	})
 	colVal := func(id propID) (color.NRGBA, bool, bool) {
 		w := wins[id]
 		if !w.parsed.hasVar {

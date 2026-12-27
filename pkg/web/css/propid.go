@@ -154,6 +154,7 @@ const (
 	propTextBox
 	propAppearance
 	propAccentColor
+	propForcedAdjust
 	propResize
 	propBGSize
 	propBGRepeat
@@ -432,6 +433,7 @@ var propByName = map[string]propID{
 	"text-wrap-style":            propTextWrapStyle,
 	"appearance":                 propAppearance,
 	"accent-color":               propAccentColor,
+	"forced-color-adjust":        propForcedAdjust,
 	"caret-color":                propCaretColor,
 	"resize":                     propResize,
 	"-webkit-appearance":         propAppearance,

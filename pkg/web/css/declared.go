@@ -525,6 +525,9 @@ func (s *Styler) Computed(n *dom.Node, part string, st *Style, prop string, used
 			}
 		}
 	}
+	if v, ok := st.forcedText(prop); ok {
+		return v
+	}
 	if one, two, ok := physical(prop, st.RTL); ok {
 		v := s.Computed(n, part, st, one, used)
 		if two != "" {
