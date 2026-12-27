@@ -2567,9 +2567,6 @@ func (p *Page) ComputedPart(n *dom.Node, pseudo, prop string) string {
 	}
 	say := func(one string) string { return p.wholeURLs(p.styler.Computed(n, pseudo, st, one, used)) }
 	prop = strings.ToLower(prop)
-	if v, ok := css.OldComputed(prop, say); ok {
-		return v
-	}
 	prop = css.Unaliased(prop)
 	if v, ok := css.ComputedShorthand(prop, say); ok {
 		return v

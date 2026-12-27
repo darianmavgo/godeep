@@ -63,6 +63,8 @@ func (p *Page) Role(n *dom.Node) string {
 func (p *Page) ownRole(n *dom.Node) string {
 	if n.NS != "" {
 		switch n.Tag {
+		case "text", "tspan":
+			return "generic"
 		case "svg":
 			if n.Parent != nil && n.Parent.NS == n.NS {
 				return "group"
