@@ -50,3 +50,16 @@ EventTarget.prototype.addEventListener = add;
 		`LISTENERS window`,
 	)
 }
+
+// Listeners are those of the world that the object is of, unless all are asked for.
+func TestListenersOfWorlds(t *testing.T) {
+	like(t, "worldlisteners", map[string]string{"/": `<!DOCTYPE html><body><p id=p>text</p><script>addEventListener("click", function own() {}); p.onclick = function mine() {}</script>`},
+		`Page.enable {}`,
+		`Page.addScriptToEvaluateOnNewDocument {"source": "\naddEventListener('pageshow', function apart(e) {}, true); document.addEventListener('keydown', {handleEvent: function given() {}}); (function () { p.addEventListener('focus', function inside() {}) })()", "worldName": "tools", "runImmediately": true}`,
+		`LISTENERS window`,
+		`LISTENERS document`,
+		`LISTENERS p`,
+		`LISTENERS document {"depth": -1}`,
+		`LISTENERS document {"depth": -1, "pierce": true}`,
+	)
+}
