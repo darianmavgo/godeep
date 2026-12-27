@@ -32,8 +32,18 @@ func (w *Window) appMenu() []menuItem {
 		{part: partBlock, label: "New &Incognito window", short: short, icon: "incognito", keys: keysFor(cmdNewIncognito), off: w.opt.NewWindow == nil, act: func(layout.Context) { w.newIncognito() },
 			also: "private, anonymous, stealth, secret, safety, tracking protection, cookies, clear, cache, open incognito window"},
 
-		{part: partYours, tall: true, label: "Your Gomium", icon: "account", sub: func() []menuItem {
-			return []menuItem{{label: "Sign in to Google", icon: "account", act: func(layout.Context) { w.openTab(signInURL, true) }}}
+		{part: partYours, tall: true, label: func() string {
+			if e := w.googleEmail(); e != "" {
+				return e
+			}
+			return "Your Gomium"
+		}(), icon: "account", sub: func() []menuItem {
+			email := w.googleEmail()
+			label := "Sign in to Google"
+			if email != "" {
+				label = "Google Account (" + email + ")"
+			}
+			return []menuItem{{label: label, icon: "account", act: func(layout.Context) { w.openTab(googleSignInURL(email), true) }}}
 		}},
 		{part: partYours, label: "Passwords and &autofill", icon: "passwords", sub: func() []menuItem {
 			return []menuItem{{label: "&Password Manager", icon: "passwords", act: func(layout.Context) { w.showOwn(PasswordsURL) },
