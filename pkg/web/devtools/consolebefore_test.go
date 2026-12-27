@@ -77,3 +77,21 @@ setTimeout(() => { null.x }, 0);
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
 }
+
+// An error from inside the browser's own functions lists none of what they are made of,
+// and one that nobody caught comes without a stack from before the tools were there.
+func TestConsoleErrors(t *testing.T) {
+	p := newProbe(t, `<script>new Response("nope").json().catch((e) => console.error(e));
+setTimeout(() => { null.x }, 0);</script>`)
+	for range 50 {
+		p.b.tick()
+	}
+	p.call("Runtime.enable", "")
+	l := p.events("Runtime.consoleAPICalled")
+	if len(l) != 1 || at(l[0], "args.0.description") != `SyntaxError: Unexpected token 'o', "nope" is not valid JSON` {
+		t.Error(l)
+	}
+	if l = p.events("Runtime.exceptionThrown"); len(l) != 1 || at(l[0], "exceptionDetails.lineNumber") != 1.0 || at(l[0], "exceptionDetails.stackTrace") != nil {
+		t.Error(l)
+	}
+}

@@ -234,6 +234,9 @@ func (r *Runtime) sayError(err error, p *value.JSPromise) {
 		m.Text = "Uncaught (in promise)"
 		m.Whole = m.Text + strings.TrimPrefix(m.Whole, "Uncaught")
 	}
+	if len(r.watchers) == 0 {
+		m.Frames = nil // V8 collects them for somebody who listens
+	}
 	r.lastFault++
 	m.ID = r.lastFault
 	r.say(m)
