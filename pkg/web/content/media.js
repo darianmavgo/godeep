@@ -808,7 +808,6 @@
       return play(this);
     },
     pause() { unwatch(of(this)); pause(this, byCall); },
-    fastSeek(t) { this.currentTime = t; },
   });
   function play(el) {
     const e = of(el);

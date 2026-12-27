@@ -351,13 +351,13 @@
   // ---- document.featurePolicy ----------------------------------------------
   // rights says what there is, and what this page may use.
   const rights = () => _int.__featurePolicy || { features: [], allowed: [], everywhere: [] };
-  class FeaturePolicy {
+  class PermissionsPolicy {
     features() { return rights().features.slice(); }
     allowedFeatures() { return rights().allowed.slice(); }
     allowsFeature(name, origin) { const { allowed, everywhere } = rights(); return allowed.includes(String(name)) && (origin === undefined || everywhere.includes(String(name)) || new URL(origin, g.location.href).origin === g.location.origin); }
     getAllowlistForFeature(name) { return !this.allowsFeature(name) ? [] : rights().everywhere.includes(String(name)) ? ["*"] : [g.location.origin]; }
   }
-  Object.defineProperty(FeaturePolicy.prototype, Symbol.toStringTag, { value: "FeaturePolicy", configurable: true });
-  const policy = new FeaturePolicy();
+  for (const name of ["FeaturePolicy", "PermissionsPolicy"]) for (const k of ["features", "allowedFeatures", "allowsFeature", "getAllowlistForFeature"]) if (g[name]) Object.defineProperty(g[name].prototype, k, { value: PermissionsPolicy.prototype[k], writable: true, enumerable: true, configurable: true });
+  const policy = Object.create((g.PermissionsPolicy || PermissionsPolicy).prototype);
   if (g.Document) Object.defineProperty(g.Document.prototype, "featurePolicy", { get() { return policy; }, enumerable: true, configurable: true });
 })();
