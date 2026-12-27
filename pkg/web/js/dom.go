@@ -755,13 +755,13 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return []any{from, to, back}, nil
 	case "selectedText", "innerText":
 		if host, ok := d.host.(interface {
-			SelectedText() string
+			OwnSelectedText() string
 			InnerText(*dom.Node) string
 		}); ok {
 			if op == "innerText" {
 				return host.InnerText(n), nil
 			}
-			return host.SelectedText(), nil
+			return host.OwnSelectedText(), nil
 		}
 		return n.TextContent(), nil
 	case "setChosen": // what a file field says that it holds

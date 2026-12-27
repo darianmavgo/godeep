@@ -248,6 +248,11 @@ func (p *Page) SelectedText() string {
 	if s := p.fieldText(); s != "" {
 		return s
 	}
+	return p.OwnSelectedText()
+}
+
+// OwnSelectedText is what is selected of the document itself, not of its fields and frames.
+func (p *Page) OwnSelectedText() string {
 	from, to, ok := p.selected()
 	if !ok {
 		return ""
@@ -736,6 +741,9 @@ func (p *Page) shownText(from, to point, picked bool) string {
 	tab := false   // due too
 	space := false // due too
 	begun := false // whether the line has text
+	if picked && from.n != nil && from.n.Type == dom.TypeText && from.off > 0 && from.off <= len(from.n.Text) {
+		begun = !strings.ContainsRune(" \t\r\n\f", rune(from.n.Text[from.off-1])) // a space after a word is one
+	}
 	flush := func() {
 		if out.Len() > 0 && breaks > 0 {
 			out.WriteString(strings.Repeat("\n", breaks))

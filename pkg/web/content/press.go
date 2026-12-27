@@ -31,6 +31,10 @@ type press struct {
 	frame         *frame     // the one it is in
 	in            *dom.Node  // and its element
 	dx, dy        float64    // and from a point in that to one in the document
+	x, y          float64    // where it went down
+	drag          bool       // the mouse may take along what is there
+	picked        bool       // it went down on selected text, which stays selected
+	dragged       bool       // it has taken something along: no click comes of it
 }
 
 // Click is a press and a release of the primary button at one place, in CSS
@@ -80,6 +84,9 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 		}
 	}
 	clicks := p.sel.countClick(docX, docY)
+	if p.Clicks > 0 {
+		clicks, p.sel.clicks, p.Clicks = p.Clicks, p.Clicks, 0
+	}
 	p.playerShut = nil
 	if p.player != nil {
 		if res, took := p.pressPlayerMenu(docX, docY); took {
@@ -135,6 +142,8 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 		p.press.downPrevented = v == true
 		p.pressedOn(target)
 	}
+	p.press.x, p.press.y = docX, docY
+	p.press.drag = !p.press.downPrevented && clicks <= 1 && !extend
 	if p.ConsumeDOMChanged() {
 		res.Changed = true
 	}
@@ -150,7 +159,9 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 		p.grabCorner(n, docX, docY)
 		return res
 	}
-	if p.startSelect(target, docX, docY, extend) {
+	if p.press.drag && p.onSelected(docX, docY) {
+		p.press.picked = true
+	} else if p.startSelect(target, docX, docY, extend) {
 		res.Changed = true
 	}
 	focus := func(n *dom.Node) {
@@ -166,12 +177,16 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 		case cur.Type != dom.TypeElement:
 		case cur == host:
 			focus(cur)
-			p.pressArea(cur, docX, docY)
+			if !p.press.picked {
+				p.pressArea(cur, docX, docY)
+			}
 			res.Changed = true
 			return res
 		case isEditableNode(cur):
 			focus(cur)
-			p.pressField(cur, docX, docY, extend)
+			if !p.press.picked {
+				p.pressField(cur, docX, docY, extend)
+			}
 			p.offerLogins(cur, cur.State&dom.Autofilled == 0)
 			if layout.IsDate(cur) {
 				p.pressDate(cur, docX)
@@ -253,6 +268,7 @@ type Held struct {
 	Shift, Ctrl, Alt, Meta bool
 
 	Still bool // the mouse is pressed or let go where it hasn't moved to: scripts hear of no move
+	Again bool // a move to where the mouse is already is told too, as for a client
 }
 
 // Release handles the primary button coming up: a click, if that is over
@@ -262,6 +278,9 @@ func (p *Page) Release(docX, docY float64, currentFocus *dom.Node) (res ClickRes
 		return res
 	}
 	was := p.press
+	if p.dragging != nil {
+		return p.letDragGo(currentFocus)
+	}
 	if was.frame != nil {
 		p.press = press{}
 		return p.releaseFrame(was, docX, docY, currentFocus)
@@ -286,6 +305,13 @@ func (p *Page) Release(docX, docY float64, currentFocus *dom.Node) (res ClickRes
 		return res
 	}
 	clicked := commonAncestor(was.target, target)
+	if was.dragged {
+		clicked = nil
+	}
+	if was.picked && !was.dragged && docX == was.x && docY == was.y {
+		p.caretInSelected(docX, docY)
+		res.Changed = true
+	}
 	scripts := p.Runtime != nil && p.JSDOM != nil
 	if scripts && (target != nil || was.target != nil) {
 		id := 0
@@ -331,6 +357,7 @@ func (p *Page) CancelPress() {
 	if p == nil || !p.press.held {
 		return
 	}
+	p.CancelDrag()
 	if p.press.finger != nil {
 		p.FingersCancel()
 		return

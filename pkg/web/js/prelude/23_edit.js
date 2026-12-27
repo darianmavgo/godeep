@@ -622,6 +622,79 @@
     }, { extra: { dataTransfer: _int.__transfer("readable", s) } });
   };
 
+  // ---- Dropping -----------------------------------------------------------
+  // __dragMarkup is the element with whole addresses in it.
+  const addresses = (root) => {
+    for (const el of [root, ...root.querySelectorAll("*")]) for (const k of ["href", "src", "poster", "action", "cite", "data"]) {
+      const v = el.getAttribute?.(k);
+      if (v && v[0] !== "#") try { el.setAttribute(k, new g.URL(v, doc.baseURI).href); } catch {}
+    }
+    return root;
+  };
+  _int.__dragMarkup = (id) => { const el = wrap(id); return el ? addresses(el.cloneNode(true)).outerHTML : ""; };
+  // __dragSelected is the markup of what is selected: with how it looks, and as it is.
+  const looksOf = ["color", "font-family", "font-size", "font-style", "font-variant-ligatures", "font-variant-caps", "font-weight", "letter-spacing", "orphans", "text-align", "text-indent", "text-transform", "widows", "word-spacing", "-webkit-text-stroke-width", "white-space"];
+  _int.__dragSelected = () => {
+    if (!selection.rangeCount) return "";
+    const r = selection.getRangeAt(0), box = doc.createElement("div");
+    box.appendChild(r.cloneContents());
+    const bare = addresses(box).innerHTML, s = g.getComputedStyle(elementOf(r.commonAncestorContainer));
+    const span = doc.createElement("span");
+    span.setAttribute("style", looksOf.map((k) => k + ": " + s.getPropertyValue(k) + "; ").join("") + "text-decoration-thickness: initial; text-decoration-style: initial; text-decoration-color: initial; display: inline !important; float: none;");
+    span.innerHTML = bare;
+    return JSON.stringify([Array.from(box.childNodes).some((n) => n.nodeType === 1 && isBlock(n)) ? bare : span.outerHTML, bare]);
+  };
+  _int.__dragCut = (id) => { const host = wrap(id); return !!host && !selection.isCollapsed && edit(host, "deleteByDrag", null, () => cutSelected(host)); };
+  _int.__dropField = (id) => { _int.__fieldOf = wrap(id); _int.__inField = true; };
+  let dropAt = null;
+  _int.__dropAt = (id, n, o, text) => {
+    const host = wrap(id);
+    dropAt = doc.createRange();
+    dropAt.setStart(wrap(n), o);
+    return _int.__textInput(host, "textInput", plain(host) ? text : "") && host.isConnected;
+  };
+  // safely is markup from elsewhere, without what runs.
+  const safely = (html) => {
+    const t = doc.createElement("template");
+    t.innerHTML = html;
+    for (const el of t.content.querySelectorAll("*")) {
+      if (/^(script|style|meta|link|base|title|iframe|object|embed)$/.test(el.localName)) { el.remove(); continue; }
+      for (const a of Array.from(el.attributes)) if (/^on/i.test(a.name) || /^\s*javascript:/i.test(a.value)) el.removeAttribute(a.name);
+    }
+    return t.innerHTML;
+  };
+  _int.__dropIn = (id, itemsJSON, allowed) => {
+    const host = wrap(id), items = JSON.parse(itemsJSON), of = (type) => items.find((i) => i.type === type && !i.file), at = dropAt;
+    dropAt = null;
+    if (!host || !at || !host.contains(at.startContainer)) return;
+    const text = of("text/plain"), url = of("text/uri-list"), html = plain(host) ? null : of("text/html"), only = plain(host) || !html && !url;
+    if (only && !(text && text.text)) return;
+    // Where a frame has the focus it stays there.
+    dropping = /^(iframe|frame)$/.test(_int.__focusedOrBody()?.localName);
+    try {
+    caret(at.startContainer, at.startOffset);
+    let first = null;
+    const put = () => {
+      let markup = html ? html.bare ?? safely(html.text) : "";
+      if (!only && !html) { const a = doc.createElement("a"); a.href = url.text; a.textContent = url.title || (text && text.text) || url.text; markup = a.outerHTML; }
+      // A space keeps words apart.
+      let before = "", after = "";
+      if (!plain(host) && text && !url) {
+        const n = selection.focusNode, o = selection.focusOffset, word = (c) => !!c && /[^\s\p{P}]/u.test(c);
+        if (isText(n)) { if (word(n.data[o - 1])) before = " "; if (word(n.data[o])) after = " "; }
+      }
+      first = doc.createRange();
+      const f = textAt(selection.focusNode, selection.focusOffset, host);
+      first.setStart(...f);
+      const words = only ? text.text.replace(/\r\n?/g, "\n") : /[<&]/.test(markup) ? null : markup;
+      if (words !== null) (before + words + after).split("\n").forEach((l, i) => { if (i) paragraph(host); if (l) typed(host, l); });
+      else { if (before) typed(host, before); insertHTML(host, markup); if (after) typed(host, after); }
+      if (first.startContainer.isConnected) selection.setBaseAndExtent(first.startContainer, first.startOffset, selection.focusNode, selection.focusOffset);
+    };
+    edit(host, "insertFromDrop", plain(host) ? text.text : null, put, { extra: plain(host) ? {} : { dataTransfer: _int.__dropped(items, allowed) } });
+    } finally { dropping = false; }
+  };
+
   // ---- How text looks -----------------------------------------------------
   const L = _int.__looks({ put, drop, attr, rename: (el, tag) => rename(el, tag), split: (t, o) => split(t, o), isText, isBr, isBlock, isAtom, keepsSpace, hostOf, withCSS: () => withCSS });
   const looks = {
@@ -1048,13 +1121,14 @@
   // The caret is in what has got the focus, at its start if it wasn't there.
   const typeable = (el) => el.localName === "textarea" || el.localName === "input" && /^(email|number|password|search|tel|text|url)$/.test(el.type);
   // In a field to type in it is of the field's own, and just before the field for others.
-  _int.__focusedArea = (el) => { if (typeable(el)) { _int.__toField = true; try { if (el.getRootNode() === doc) caret(el.parentNode, indexOf(el)); } finally { _int.__toField = false; } _int.__caretNews(el); } _int.__inField = /^(input|textarea)$/.test(el.localName); if (hostOf(el) === el && !(selection.rangeCount && el.contains(selection.focusNode))) el.localName === "canvas" ? selection.removeAllRanges() : caret(...first(el)); };
+  _int.__focusedArea = (el) => { if (typeable(el)) { _int.__toField = true; try { if (el.getRootNode() === doc) caret(el.parentNode, indexOf(el)); } finally { _int.__toField = false; } _int.__caretNews(el); } if (!/^i?frame$/.test(el.localName) && (_int.__inField = /^(input|textarea)$/.test(el.localName))) _int.__fieldOf = el; if (hostOf(el) === el && !(selection.rangeCount && el.contains(selection.focusNode))) el.localName === "canvas" ? selection.removeAllRanges() : caret(...first(el)); };
 
   // A script that puts the caret in what is edited gives it the focus.
+  let dropping = false;
   _int.__picked = (told) => {
     _int.__inField = false;
     const host = told ? null : hostOf(selection.focusNode);
-    if (host && host !== _int.__focusedOrBody() && host !== doc.body) host.focus({ preventScroll: true });
+    if (host && !dropping && host !== _int.__focusedOrBody() && host !== doc.body) host.focus({ preventScroll: true });
   };
 
   // leftwards reports whether what comes next is on the left: for characters where
