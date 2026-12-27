@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1489 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1490 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1724,6 +1724,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Sources: where scripts can stop | 2026-12-27 13:01 | n/a |  | Break places and steps of async returns, spreads, object rests, copies between variables, constants, declarations without a value, arrow functions that end their line and derived classes without a constructor are as in Chromium 162 (13 functions compared with it, V8's own debugger tests 338 of 546); left: empty for-of bodies, WebAssembly |
 | Speculative loads | 2026-12-27 04:21 | n/a |  | Speculation rules, what wants a page and what came of its prefetch as Chromium 162 tells it of a local page; a prefetch ends when no rule or link wants it any more, and is in the Network list. Left: prerendering, which Gomium has not; how many prefetches run at a time. |
 | Stages of a load, of frames too | 2026-12-27 16:31 | n/a | n/a | Page.lifecycleEvent comes for each frame in a page, as in Chromium 162 on six pages with frames (nested, about:blank, srcdoc, without an address), by TestLifecycleLike. Left: Gomium goes to a frame's src=about:blank only after the page's DOMContentLoaded, and InteractiveTime isn't sent. The race detector couldn't run on this PC (no cgo). Not run on the Mac. |
+| Stop of a service worker, bounce tracking | 2026-12-27 18:58 | n/a | n/a | A service worker that the tools stop stays stopped: what the tools load themselves no longer goes through it. Force run under Bounce tracking answers with no sites, since Gomium deletes none. Seen in the Application panel of Gomium on a local site; not compared with a Chromium window yet, full suites not run yet |
 | Storage of file pages | 2026-12-27 03:36 | n/a |  | Pages opened from a file keep localStorage, databases, caches and locks together as file:///, as in Chromium 162, and the Application panel shows them. Left: windows opened by a file without an address of their own. |
 | Storage overview | 2026-12-25 10:27 | n/a |  | The Storage view of the Application panel: what a site uses by kind, the quota and a quota of one's own, and Clear site data, as storage_handler.cc of Chromium 162 does it (TestStorageOverview, TestApplicationPanel). Left: storage buckets, trust tokens, and the events for indexedDB and caches. |
 | Styles and Computed on saved pages | 2026-12-27 15:36 | n/a |  | a sheet's media all is told, and a slider has the background that Chromium says without showing it (TestStylesOfSheetMedia, TestSliderBackground). 882 elements of eight of Chromium's saved pages compared with Chromium 162, none missing. Left: widths of buttons in their system font (parked), order and form of some shorthands in page sheets (parked) |

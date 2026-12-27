@@ -42,8 +42,10 @@ func newStorage(s *Session) Part {
 		"clearDataForOrigin":     t.clear,
 		"clearDataForStorageKey": t.clear,
 
-		"setStorageBucketTracking":         t.buckets,
-		"deleteStorageBucket":              t.deleteBucket,
+		"setStorageBucketTracking": t.buckets,
+		"deleteStorageBucket":      t.deleteBucket,
+		// Gomium deletes no data of sites that only lead elsewhere, so there are none.
+		"runBounceTrackingMitigations":     func(*Call) (any, error) { return fields{"deletedSites": []string{}}, nil },
 		"trackIndexedDBForOrigin":          t.track(trackDatabases, true),
 		"trackIndexedDBForStorageKey":      t.track(trackDatabases, true),
 		"untrackIndexedDBForOrigin":        t.track(trackDatabases, false),

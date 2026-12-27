@@ -24,7 +24,8 @@ func (p *Page) SendAgain(r fetch.Request) {
 }
 
 // LoadForTools gets u as the page could, for the developer tools themselves: a
-// source map, say. cache is a mode of fetch(). The tools don't show the request.
+// source map, say. cache is a mode of fetch(). The tools don't show the request, and no
+// service worker is asked, which would start one that is stopped.
 // The error is that the page's policy is against it; else done is called, from
 // another goroutine.
 func (p *Page) LoadForTools(u *url.URL, cache, credentials string, done func(*fetch.Response, error)) error {
@@ -41,7 +42,7 @@ func (p *Page) LoadForTools(u *url.URL, cache, credentials string, done func(*fe
 	}
 	r := fetch.Request{Method: http.MethodGet, URL: u.String(), Header: http.Header{}, Credentials: credentials, Cache: cache,
 		InitiatorOrigin: p.initiator(), Mode: "no-cors", Dest: "empty", Allow: func(to *url.URL) error { return allow(to, u) }}
-	p.spawn(func(ctx context.Context) { done(p.do(fetch.WithWatch(ctx, nil), r)) })
+	p.spawn(func(ctx context.Context) { done(p.do(context.WithValue(fetch.WithWatch(ctx, nil), pastWorker{}, true), r)) })
 	return nil
 }
 
