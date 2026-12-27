@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1345 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1346 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1505,6 +1505,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | clip-path path() | 2026-12-24 03:45 |  |  | clip-path takes path(), url(#id) of a clipPath in the page and the nonzero rule of polygon(); 12 shapes confirmed against Chromium 149 on a PC |
 | colors kept, mixed and written as Blink does (oklch(), color(), color-mix(), from, alpha(), contrast-color()) | 2026-12-24 22:54 | n/a |  | shade.go, after Blink's Color and StyleColor: computed and specified texts, missing numbers (none), animations in oklab. WPT css-color: 11,516 of 11,781, from 6,363. Not run natively. Left: calculations written in Blink's order, colors in mixes that scripts set lose their hue |
 | column-rule and text-align-last | 2026-12-24 03:24 |  |  | Lines between columns and the last line's own alignment. A box taller than its column doesn't go on in the next one, so no line is drawn then |
+| computed interest-delay and mask-composite | 2026-12-27 09:22 | n/a |  | interest-delay is put together from its two parts, and -webkit-mask-composite is only another name of mask-composite: both say the words as declared, add if none, as in Chromium 162 (TestComputedDelays, equal). Left: Chromium drops the older words under the new name and the new words under the older one; here both names take all. |
 | computed shorthands of corners, gap rules, timeline triggers and markers | 2026-12-27 09:08 | n/a |  | getComputedStyle and the Properties tab say corner*, rule*, column-rule-inset*, row-rule*, timeline-trigger* and marker as Chromium 162 does (TestComputedShorthands: 10 elements, equal). Left: declaring corner, corner-top and the like, or rule, rule-width, rule-style and rule-color in a style sheet doesn't set the longhands yet; row rules, rule insets and timeline triggers aren't drawn or run. |
 | computed values as Chromium writes them | 2026-12-24 17:20 | n/a | n/a | Gapcheck's lists: 31,438 of 34,223 (from 31,249) and 6,625 of 7,316 (from 6,346) answers are Chromium 162's. TestComputedWords has 37 of them, asked of the Chromium 162 build on the PC. The lists also showed values that Gomium ignored: display in two words, flow-start and flow-end, oblique with an angle, flex-wrap: balance, calc() in border-spacing, column-width and contain-intrinsic-width. Left: font-variant, mask in short form, offset-path, animation-range, layers without a picture. Not run on Parallels or the Mac. |
 | container queries | 2026-12-23 23:20 | n/a |  | @container with names, sizes, not/and/or and one in another, container-type and container-name, and lengths in cqw, cqh, cqi, cqb, cqmin and cqmax; 63 boxes are where Chrome has them. The page is laid out again when a container's room changes an answer. Left: style() queries, em in a query is always 16 px. |

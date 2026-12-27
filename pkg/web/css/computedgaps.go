@@ -139,7 +139,7 @@ func shortRange(from, to string) string {
 }
 
 // partsOfRest are the longhands of a shorthand that no Style has a place for: of the lines
-// in gaps, of timeline triggers and of the markers on a drawing's lines. It is nil if prop is
+// in gaps, of timeline triggers, of the delays of interest and of the markers on a drawing's lines. It is nil if prop is
 // none of these or if val isn't one of its values.
 func partsOfRest(prop, val string) map[string]string {
 	m := map[string]string{}
@@ -149,6 +149,15 @@ func partsOfRest(prop, val string) map[string]string {
 		return map[string]string{"marker-start": val, "marker-mid": val, "marker-end": val}
 	case "rule-break", "rule-visibility-items":
 		return map[string]string{"column-" + prop: val, "row-" + prop: val}
+	case "interest-delay":
+		v := topFields(val)
+		if whole {
+			v = []string{val}
+		}
+		if len(v) == 0 || len(v) > 2 {
+			return nil
+		}
+		return map[string]string{prop + "-start": v[0], prop + "-end": v[len(v)-1]}
 	case "timeline-trigger", "timeline-trigger-activation-range", "timeline-trigger-active-range":
 		return triggerParts(prop, val, whole)
 	}
