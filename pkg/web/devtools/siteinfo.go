@@ -121,10 +121,6 @@ func init() {
 			return map[string]any{"featureEnabled": true}, nil
 		}}}
 	})
-	Register("WebMCP", func(*Session) Part { // pages offer no tools
-		none := func(*Call) (any, error) { return nil, nil }
-		return Part{Commands: Commands{"enable": none, "disable": none}}
-	})
 }
 
 // schemefulSite is net::SchemefulSite::Serialize of an address.

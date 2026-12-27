@@ -1,0 +1,17 @@
+DeprecationIssue deprecationIssueDetails {"affectedFrame":{"frameId":"inner"},"sourceCodeLocation":{"columnNumber":53,"lineNumber":0,"url":"SITE/in"},"type":"DocumentCreateEventKeyboardEvents"}
+DeprecationIssue deprecationIssueDetails {"affectedFrame":{"frameId":"main"},"sourceCodeLocation":{"columnNumber":-1,"lineNumber":-1,"url":"SITE/"},"type":"RequestedSubresourceWithEmbeddedCredentials"}
+DeprecationIssue deprecationIssueDetails {"affectedFrame":{"frameId":"main"},"sourceCodeLocation":{"columnNumber":10,"lineNumber":13,"url":"SITE/"},"type":"ChromeLoadTimesConnectionInfo"}
+DeprecationIssue deprecationIssueDetails {"affectedFrame":{"frameId":"main"},"sourceCodeLocation":{"columnNumber":149,"lineNumber":1,"url":"SITE/"},"type":"DataUrlInSvgUse"}
+DeprecationIssue deprecationIssueDetails {"affectedFrame":{"frameId":"main"},"sourceCodeLocation":{"columnNumber":17,"lineNumber":8,"url":"SITE/"},"type":"DocumentCreateEventTransitionEvent"}
+DeprecationIssue deprecationIssueDetails {"affectedFrame":{"frameId":"main"},"sourceCodeLocation":{"columnNumber":24,"lineNumber":19,"url":"SITE/"},"type":"TextToSpeech_DisallowedByAutoplay"}
+DeprecationIssue deprecationIssueDetails {"affectedFrame":{"frameId":"main"},"sourceCodeLocation":{"columnNumber":31,"lineNumber":10,"url":"SITE/"},"type":"RangeExpand"}
+DeprecationIssue deprecationIssueDetails {"affectedFrame":{"frameId":"main"},"sourceCodeLocation":{"columnNumber":34,"lineNumber":13,"url":"SITE/"},"type":"ChromeLoadTimesFirstPaintAfterLoadTime"}
+DeprecationIssue deprecationIssueDetails {"affectedFrame":{"frameId":"main"},"sourceCodeLocation":{"columnNumber":35,"lineNumber":7,"url":"SITE/"},"type":"PrefixedRequestAnimationFrame"}
+DeprecationIssue deprecationIssueDetails {"affectedFrame":{"frameId":"main"},"sourceCodeLocation":{"columnNumber":44,"lineNumber":11,"url":"SITE/"},"type":"XMLHttpRequestSynchronousInNonWorkerOutsideBeforeUnload"}
+DeprecationIssue deprecationIssueDetails {"affectedFrame":{"frameId":"main"},"sourceCodeLocation":{"columnNumber":51,"lineNumber":1,"url":"SITE/"},"type":"PictureSourceSrc"}
+DeprecationIssue deprecationIssueDetails {"affectedFrame":{"frameId":"main"},"sourceCodeLocation":{"columnNumber":58,"lineNumber":13,"url":"SITE/"},"type":"ChromeLoadTimesWasAlternateProtocolAvailable"}
+DeprecationIssue deprecationIssueDetails {"affectedFrame":{"frameId":"main"},"sourceCodeLocation":{"columnNumber":58,"lineNumber":16,"url":"SITE/"},"type":"PersistentQuotaType"}
+DeprecationIssue deprecationIssueDetails {"affectedFrame":{"frameId":"main"},"sourceCodeLocation":{"columnNumber":8,"lineNumber":17,"url":"SITE/"},"type":"ObsoleteCreateImageBitmapImageOrientationNone"}
+DeprecationIssue deprecationIssueDetails {"affectedFrame":{"frameId":"main"},"sourceCodeLocation":{"columnNumber":8,"lineNumber":20,"url":"SITE/"},"type":"RtcpMuxPolicyNegotiate"}
+DeprecationIssue deprecationIssueDetails {"affectedFrame":{"frameId":"main"},"sourceCodeLocation":{"columnNumber":8,"lineNumber":7,"url":"SITE/"},"type":"PrefixedCancelAnimationFrame"}
+DeprecationIssue deprecationIssueDetails {"affectedFrame":{"frameId":"main"},"sourceCodeLocation":{"columnNumber":8,"lineNumber":9,"url":"SITE/"},"type":"IntlV8BreakIterator"}

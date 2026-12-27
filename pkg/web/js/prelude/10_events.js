@@ -493,7 +493,7 @@
   let muted = 0;
   _int.__mute = (n) => { muted = n; };
   const userEvent = (kind, type, init) => {
-    const C = { touch: g.TouchEvent, mouse: g.MouseEvent, pointer: g.PointerEvent, wheel: g.WheelEvent, key: g.KeyboardEvent, input: g.InputEvent }[kind] || Event;
+    const C = { touch: g.TouchEvent, mouse: g.MouseEvent, pointer: g.PointerEvent, wheel: g.WheelEvent, key: g.KeyboardEvent, input: g.InputEvent, composition: g.CompositionEvent }[kind] || Event;
     const was = own;
     own = true;
     try {
@@ -616,6 +616,8 @@
       }
       const capture = !!o.capture;
       if (list.some((l) => l.cb === cb && l.capture === capture)) return;
+      // Types are listed in the order in which the page began to hear them.
+      if (map.size > 1 && (list.length === 0 || list[0].own && list.every((l) => l.own))) { map.delete(type); map.set(type, list); }
       // The window doesn't wait for listeners that hear of all its scrolling.
       const passive = o.passive !== undefined ? !!o.passive : scrolls[type] === true && (self === g || self.nodeType === 9 || self === g.document?.documentElement || self === g.document?.body);
       const entry = { cb, capture, once: !!o.once, passive, removed: false, own: false };

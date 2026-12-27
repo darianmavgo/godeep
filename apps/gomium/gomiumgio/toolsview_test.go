@@ -18,6 +18,7 @@ import (
 
 	"godeep/fs/memfs"
 	"godeep/pkg/settings"
+	"godeep/pkg/web/devtools"
 )
 
 // toolsText is the text that the developer tools show, that in shadow trees too.
@@ -36,7 +37,7 @@ func (r *settingsRig) toolsSay(words ...string) string {
 		r.frame(16*time.Millisecond, r.win.Frame)
 		time.Sleep(2 * time.Millisecond)
 		t := r.win.tab().tools
-		if t == nil || t.front == nil || t.tab.WebPage() == nil {
+		if t == nil || !t.loaded || t.tab.web.page == nil {
 			continue
 		}
 		got, err := t.tab.web.page.EvalConsole(toolsText)
@@ -402,7 +403,7 @@ func TestToolsMenu(t *testing.T) {
 	var x, y float32
 	at := tools(`(() => { const find = (n) => { if (n.nodeType === 1 && n.id === "tab-console") return n.getBoundingClientRect();
 		for (const c of [...(n.shadowRoot ? n.shadowRoot.childNodes : []), ...n.childNodes]) { const f = find(c); if (f) return f; } };
-		const b = find(document.body); return b ? (b.x + b.width/2) + " " + (b.y + b.height/2) : ""; })()`)
+		const b = find(document.documentElement); return b ? (b.x + b.width/2) + " " + (b.y + b.height/2) : ""; })()`)
 	if n, _ := fmt.Sscan(at, &x, &y); n != 2 {
 		t.Fatal("the tools have no tab for the console")
 	}
@@ -591,6 +592,32 @@ func TestToolsConsole(t *testing.T) {
 	}
 }
 
+// The tools go on with the next page after one that crashed. Chromium's frontend shows
+// nothing of the crash itself where the page's target is within that of a tab
+// (TargetDetachedDialog.targetCrashed).
+func TestToolsCrash(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte("<!doctype html><title>x</title><h1>Heading"))
+	}))
+	defer srv.Close()
+	r := openWith(t, settings.Open(memfs.New("GODEEPDATA")), srv.URL+"/one")
+	r.press(key.NameF12, 0)
+	r.toolsSay("Elements", "Styles")
+	r.toolsSay("Heading")
+	r.win.tab().navigate("chrome://crash", true)
+	for end := time.Now().Add(20 * time.Second); r.win.tab().err == nil; r.run() {
+		if time.Now().After(end) {
+			t.Fatal("the page hasn't crashed")
+		}
+	}
+	if r.win.tab().tools == nil {
+		t.Fatal("the tools have closed with the page")
+	}
+	r.win.tab().navigate(srv.URL+"/two", true)
+	r.toolsAt(srv.URL + "/two")
+}
+
 // A debugger statement stops the page while the tools are open. Resuming, closing the
 // tools, loading the page again and closing the tab each end that.
 func TestToolsPause(t *testing.T) {
@@ -690,7 +717,7 @@ func (r *settingsRig) toolsButton(name string) (x, y float32) {
 	got, _, err := r.win.tab().tools.tab.WebPage().Runtime.EvalText(`(() => { const find = (n) => {
 		if (n.nodeType === 1 && (n.getAttribute("aria-label") === `+strconv.Quote(name)+` || n.title === `+strconv.Quote(name)+`)) { const b = n.getBoundingClientRect(); if (b.width) return b; }
 		for (const c of [...(n.shadowRoot ? n.shadowRoot.childNodes : []), ...n.childNodes]) { const f = find(c); if (f) return f; } };
-		const b = find(document.body); return b ? (b.x + b.width/2) + " " + (b.y + b.height/2) : ""; })()`, "test")
+		const b = find(document.documentElement); return b ? (b.x + b.width/2) + " " + (b.y + b.height/2) : ""; })()`, "test")
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -732,6 +759,17 @@ func TestToolsDevice(t *testing.T) {
 		t.Errorf("the page has no touch screen: %s", on)
 	}
 	cx, cy := float32(tab.viewX+tab.viewSize.X/2), float32(tab.viewY+tab.viewSize.Y/2)
+	r.pointer(pointer.Move, cx, cy, 0)
+	settled()
+	shot(t, r.win, "tools-finger", image.Pt(1264, 892))
+	if c := r.router.Cursor(); c != pointer.CursorNone {
+		t.Errorf("on the device the system's cursor is %v beside the round one", c)
+	}
+	r.pointer(pointer.Move, 5, cy, 0)
+	settled()
+	if c := r.router.Cursor(); c == pointer.CursorNone {
+		t.Error("beside the device there is no cursor")
+	}
 	r.click(cx, cy)
 	settled()
 	k := tab.web.cacheScale
@@ -760,4 +798,189 @@ func TestToolsDevice(t *testing.T) {
 	if got := r.eval(view); got != before {
 		t.Errorf("without the device the page has %s, not %s", got, before)
 	}
+}
+
+// While the tools have a window of their own, the device toolbar is around the page in
+// the tab's window, with its menus, its lists and its fields.
+func TestToolsRoom(t *testing.T) {
+	r := openWith(t, settings.Open(memfs.New("GODEEPDATA")), `data:text/html,<title>x</title><meta name=viewport content="width=device-width"><body style="margin:0;background:gold">page`)
+	tab := r.win.tab()
+	var opened []*ToolsWindow
+	r.win.opt.OpenTools = func(w *ToolsWindow) { opened = append(opened, w) }
+	whole := tab.viewSize
+	r.press(key.NameF12, 0)
+	r.toolsSay("Elements", "Styles")
+	x, y := r.toolsButton("Customize and control DevTools")
+	r.click(x, y+float32(tab.tools.tab.viewY))
+	for range 60 {
+		r.frame(16*time.Millisecond, r.win.Frame)
+		time.Sleep(5 * time.Millisecond)
+	}
+	x, y = r.toolsButton("Undock into separate window")
+	r.click(x, y+float32(tab.tools.tab.viewY))
+	for end := time.Now().Add(20 * time.Second); len(opened) == 0; {
+		if r.frame(16*time.Millisecond, r.win.Frame); time.Now().After(end) {
+			t.Fatal("the tools have no window")
+		}
+	}
+	out := newRig(image.Pt(640, 500))
+	settled := func() {
+		for range 80 {
+			r.frame(16*time.Millisecond, r.win.Frame)
+			out.frame(16*time.Millisecond, opened[0].Frame)
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	settled()
+	if tab.viewSize != whole {
+		t.Errorf("without a device the page has %v of %v", tab.viewSize, whole)
+	}
+	const view = `[innerWidth, innerHeight, navigator.maxTouchPoints].join()`
+	before := r.eval(view)
+	x, y = r.toolsButton("Toggle device toolbar")
+	out.click(x, y)
+	settled()
+	settled()
+	shot(t, r.win, "tools-room", image.Pt(1264, 892))
+	t.Logf("before %s, on the device %s, shown %v at %d,%d", before, r.eval(view), tab.viewSize, tab.viewX, tab.viewY)
+	if tab.viewSize == whole || tab.viewSize.X < 100 || tab.viewSize.Y < 100 {
+		t.Fatalf("the page has %v of %v", tab.viewSize, whole)
+	}
+	at := func(name string) (float32, float32) {
+		t.Helper()
+		x, y := r.toolsButton(name)
+		if y >= 0 {
+			t.Fatalf("%q is at %v,%v, in the tools' window", name, x, y)
+		}
+		return x + float32(tab.tools.beside.at.X), y - devtools.RoomTop + float32(tab.tools.beside.at.Y)
+	}
+	r.click(at("More options"))
+	settled()
+	shot(t, r.win, "tools-room-menu", image.Pt(1264, 892))
+	item := func(label string) int {
+		return slices.IndexFunc(r.win.menu.items, func(it menuItem) bool { return it.label == label })
+	}
+	it := item("Show rulers")
+	if it < 0 {
+		t.Fatalf("no rulers in %v", r.win.menu.items)
+	}
+	row := r.win.menu.rows[it]
+	r.click(float32(row.Min.X+20), float32(row.Min.Y+row.Dy()/2))
+	settled()
+	r.click(at("More options"))
+	settled()
+	if item("Hide rulers") < 0 {
+		t.Errorf("no rulers to hide in %v", r.win.menu.items)
+	}
+	r.press(key.NameEscape, 0)
+	settled()
+
+	r.click(at("Width"))
+	settled()
+	r.press("A", key.ModCtrl)
+	r.router.Queue(key.EditEvent{Text: "333"})
+	settled()
+	shot(t, r.win, "tools-room-field", image.Pt(1264, 892))
+	r.press(key.NameReturn, 0)
+	settled()
+	if got := r.eval("String(innerWidth)"); got != "333" {
+		t.Errorf("333 typed as the width, and the page has %s", got)
+	}
+
+	x, y = float32(tab.viewX+tab.viewSize.X+10), float32(tab.viewY+tab.viewSize.Y/2)
+	r.pointer(pointer.Move, x, y, 0)
+	settled()
+	r.pointer(pointer.Press, x, y, pointer.ButtonPrimary)
+	settled()
+	r.pointer(pointer.Move, x+30, y, pointer.ButtonPrimary)
+	settled()
+	r.pointer(pointer.Release, x+30, y, 0)
+	settled()
+	if got := r.eval("String(innerWidth)"); got != "393" { // both edges move, and the scale is 1
+		t.Errorf("the edge dragged by 30, and the page has %s", got)
+	}
+
+	r.click(at("Device type"))
+	settled()
+	shot(t, r.win, "tools-room-list", image.Pt(1264, 892))
+	r.click(float32(tab.viewX+tab.viewSize.X/2), float32(tab.viewY+tab.viewSize.Y/2))
+	settled()
+	if tab.tools.list != [4]float64{} {
+		t.Error("a click in the page leaves the list of devices open")
+	}
+	x, y = at("Device type")
+	r.click(x, y)
+	settled()
+	if tab.tools.list == [4]float64{} {
+		t.Error("the list of devices doesn't open again")
+	}
+	r.click(x+70, y+74) // over the page
+	settled()
+	shot(t, r.win, "tools-room-chosen", image.Pt(1264, 892))
+	if got := r.eval("innerWidth + ',' + innerHeight"); got != "393,852" {
+		t.Errorf("iPhone 16 chosen, and the page has %s", got)
+	}
+	tools := tab.tools
+	x, y = r.toolsButton("Customize and control DevTools")
+	out.click(x, y)
+	settled()
+	x, y = r.toolsButton("Dock to bottom")
+	out.click(x, y)
+	settled()
+	shot(t, r.win, "tools-room-docked", image.Pt(1264, 892))
+	if !opened[0].Gone() || tab.tools != tools || tab.viewSize.Y > whole.Y*2/3 {
+		t.Errorf("docked, the page has %v of %v", tab.viewSize, whole)
+	}
+	if _, y := r.toolsButton("More options"); y < 0 {
+		t.Error("docked, the device toolbar is still where the window showed it")
+	}
+	tab.closeTools(true)
+	settled()
+	if tab.viewSize != whole || r.eval(view) != before {
+		t.Errorf("after the tools the page has %v of %v, and %s", tab.viewSize, whole, r.eval(view))
+	}
+}
+
+// The developer tools show while they still load, once they know where they are docked,
+// as in Chromium; before that the page keeps all of its room. They can be closed at any time.
+func TestToolsShowWhileLoading(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(`<!doctype html><title>Page</title><p>Here`))
+	}))
+	defer srv.Close()
+	r := openWith(t, settings.Open(memfs.New("GODEEPDATA")), srv.URL+"/")
+	tab := r.win.tab()
+	until := func(what string, ok func(*toolsView) bool) {
+		t.Helper()
+		for end := time.Now().Add(40 * time.Second); !ok(tab.tools); time.Sleep(time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal("too long: ", what)
+			}
+			if tl := tab.tools; tl != nil && !tl.shows && tl.bounds != (devtools.Bounds{}) {
+				t.Fatal("the page has made room for tools that don't show")
+			}
+			r.frame(16*time.Millisecond, r.win.Frame)
+		}
+	}
+	for _, at := range []struct {
+		what string
+		ok   func(*toolsView) bool
+	}{
+		{"at once", func(tl *toolsView) bool { return true }},
+		{"with a page", func(tl *toolsView) bool { return tl.front != nil }},
+		{"showing", func(tl *toolsView) bool { return tl.shows }},
+	} {
+		tab.toggleTools()
+		until(at.what, at.ok)
+		old := tab.tools
+		tab.toggleTools()
+		until(at.what+", closed", func(tl *toolsView) bool { return tl == nil && old.quiet.Load() && len(tab.parting) == 0 })
+	}
+	tab.toggleTools()
+	until("showing", func(tl *toolsView) bool { return tl.shows })
+	if tab.tools.loaded {
+		t.Error("they had loaded before they showed")
+	}
+	r.toolsSay("Elements", "Console", "Here")
 }

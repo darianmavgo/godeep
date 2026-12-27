@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"time"
 )
 
 // The history of the tab, the browser itself, and small commands of several domains.
@@ -34,13 +33,8 @@ func init() {
 	Join("Page", func(s *Session) Part {
 		return Part{Commands: Commands{"getNavigationHistory": s.history, "navigateToHistoryEntry": s.traverse, "resetNavigationHistory": s.forgetHistory, "bringToFront": s.toFront}}
 	})
-	Register("Inspector", func(*Session) Part { // which tells of a target that has crashed
-		none := func(*Call) (any, error) { return nil, nil }
-		return Part{Commands: Commands{"enable": none, "disable": none}}
-	})
 	Join("Browser", func(s *Session) Part { return Part{Commands: Commands{"getVersion": s.version}} })
 	Join("Network", func(s *Session) Part { return Part{Commands: Commands{"clearBrowserCache": s.forgetCache}} })
-	Join("Performance", newPerformance)
 }
 
 func (s *Session) history(c *Call) (any, error) {
@@ -132,38 +126,4 @@ func (s *Session) forgetCache(c *Call) (any, error) {
 	page, answer := s.page, c.Later()
 	go func() { answer(nil, page.ForgetCache(context.Background())) }()
 	return nil, nil
-}
-
-// performance has those of Chromium's metrics that are known here.
-type performance struct {
-	s  *Session
-	on bool
-}
-
-func newPerformance(s *Session) Part {
-	p := &performance{s: s}
-	return Part{Commands: Commands{
-		"enable":  func(*Call) (any, error) { p.on = true; return nil, nil },
-		"disable": func(*Call) (any, error) { p.on = false; return nil, nil },
-		"getMetrics": func(*Call) (any, error) {
-			l := []any{}
-			add := func(name string, value float64) { l = append(l, map[string]any{"name": name, "value": value}) }
-			if page := s.page; p.on && page != nil {
-				add("Timestamp", Timestamp(time.Now()))
-				documents, nodes := page.Counters()
-				add("Documents", float64(documents))
-				add("Frames", float64(len(page.Tree())))
-				add("Nodes", float64(nodes))
-				if page.Runtime != nil {
-					add("JSHeapUsedSize", float64(page.Runtime.Size()))
-				}
-				for _, step := range page.Life() {
-					if step.Name == "DOMContentLoaded" {
-						add("DomContentLoaded", Timestamp(step.At))
-					}
-				}
-			}
-			return map[string]any{"metrics": l}, nil
-		},
-	}}
 }

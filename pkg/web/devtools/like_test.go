@@ -178,6 +178,35 @@ func byName(c asker, root int, step string, plain func([]string) string) (string
 		q, _ := json.Marshal(map[string]string{"expression": src, "objectGroup": "g"})
 		l := c.do("Runtime.evaluate", string(q))
 		say(c.do("DOMDebugger.getEventListeners", `{"objectId":`+strconv.Quote(last(l).Result.Result.ObjectID)+strings.TrimSuffix(", "+more, ", ")+strings.Repeat("}", 1-strings.Count(more, "}"))))
+	case what == "PROPS": // a line for each property of what a script gives: whether it is its own, writable, enumerable and configurable, and its value
+		q, _ := json.Marshal(map[string]string{"expression": rest, "objectGroup": "g"})
+		l := c.do("Runtime.evaluate", string(q))
+		l = c.do("Runtime.getProperties", `{"objectId":`+strconv.Quote(last(l).Result.Result.ObjectID)+`,"ownProperties":false,"generatePreview":true}`)
+		var r struct {
+			Result struct {
+				Result []struct {
+					Name                                      string
+					IsOwn, Writable, Enumerable, Configurable bool
+					Value                                     *struct {
+						Type, Subtype, Description string
+						Value                      any
+					}
+				}
+			}
+		}
+		if err := json.Unmarshal([]byte(strings.Trim(plain(l[len(l)-1:]), "\n")), &r); err != nil {
+			panic(err)
+		}
+		for _, p := range r.Result.Result {
+			fmt.Fprintf(&b, "%s %v %v %v %v", p.Name, p.IsOwn, p.Writable, p.Enumerable, p.Configurable)
+			if v := p.Value; v != nil {
+				if v.Type == "function" {
+					v.Description = ""
+				}
+				fmt.Fprintf(&b, " %s %s %v %q", v.Type, v.Subtype, v.Value, v.Description)
+			}
+			b.WriteByte(10)
+		}
 	case what == "FIND":
 		text, more, has := strings.Cut(rest, ` {"include`)
 		if has {
@@ -337,7 +366,8 @@ func (o *own) settle(least time.Duration) {
 
 const allLoaded = `String([...document.querySelectorAll("iframe")].every((f) => {
 	const d = f.contentDocument;
-	return d && d.readyState === "complete" && (f.srcdoc ? d.URL === "about:srcdoc" : !f.src || d.URL === f.src);
+	if (!d) return !!f.src && new URL(f.src).origin !== location.origin; // which can't be seen
+	return d.readyState === "complete" && (f.srcdoc ? d.URL === "about:srcdoc" : !f.src || d.URL === f.src);
 }))`
 
 func (o *own) take() []string {
@@ -364,11 +394,20 @@ func (o *own) begin(script string) []string {
 	if _, _, err := o.b.page.Runtime.EvalText(script, "test"); err != nil {
 		o.t.Fatal(err)
 	}
-	for i, end := 0, time.Now().Add(100*time.Millisecond); i < 20 || time.Now().Before(end); i++ {
-		o.b.tick()
-		time.Sleep(2 * time.Millisecond)
-	}
+	o.calm(100 * time.Millisecond)
 	return o.take()
+}
+
+// calm has the page go on for d at least, and until nothing has been told for some
+// of its turns, of which there are few in that time on a busy computer.
+func (o *own) calm(d time.Duration) {
+	told, still := len(o.got), 0
+	for end := time.Now().Add(d); time.Now().Before(end) || still < 60; time.Sleep(2 * time.Millisecond) {
+		o.b.tick()
+		if still++; len(o.got) != told {
+			told, still = len(o.got), 0
+		}
+	}
 }
 
 func (o *own) late() []string {

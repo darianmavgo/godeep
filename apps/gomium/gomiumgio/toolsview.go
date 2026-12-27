@@ -27,10 +27,15 @@ import (
 type toolsView struct {
 	of        *Tab
 	tab       *Tab
-	front     *devtools.Frontend // nil: it is loading
-	opened    chan openedTools
-	then      []func(*devtools.Frontend) // once there is one
+	front     *devtools.Frontend         // nil: there is no page of theirs yet
+	live      chan *devtools.Frontend    // while its page still loads
+	opened    chan openedTools           // the end of that
+	shows     bool                       // the person sees them: once they know where they are docked, as in Chromium
+	then      []func(*devtools.Frontend) // once ready
+	ready     bool                       // the frontend hears what it is told to do
+	loaded    bool                       // its page has settled
 	seen      *content.Page              // of the tab, that the session knows
+	failed    error                      // of the tab, that the session knows
 	docked    bool
 	at        atomic.Value                // the address that they inspect
 	out       atomic.Pointer[ToolsWindow] // theirs, when they aren't docked
@@ -325,7 +330,7 @@ func (w *Tab) openTools(panel string, then func(*devtools.Frontend)) {
 		w.poke()
 		return
 	}
-	t := &toolsView{of: w, tab: newTab(w.win, nil), opened: make(chan openedTools, 1), docked: true, focus: true}
+	t := &toolsView{of: w, tab: newTab(w.win, nil), live: make(chan *devtools.Frontend, 1), opened: make(chan openedTools, 1), docked: true, focus: true}
 	if then != nil {
 		t.then = append(t.then, then)
 	}
@@ -365,6 +370,15 @@ func (w *Tab) openTools(panel string, then func(*devtools.Frontend)) {
 		Menu: func(x, y float64, items []devtools.MenuItem) {
 			t.tell(func(layout.Context) { t.menu(x, y, items) })
 		},
+		Live: func(f *devtools.Frontend) func(func()) bool {
+			if ctx.Err() != nil {
+				return nil
+			}
+			t.live <- f
+			w.poke()
+			return tab.turnsOf(ctx, f.Page)
+		},
+		Loaded:   func() { t.tell(func(layout.Context) { t.hears() }) },
 		Inspects: func(address string) { t.tell(func(layout.Context) { t.at.Store(address); t.tab.poke() }) },
 		Save:     t.files.save,
 		Append:   t.files.add,
@@ -381,7 +395,7 @@ func (w *Tab) openTools(panel string, then func(*devtools.Frontend)) {
 
 // when does fn with the tools once they are there.
 func (t *toolsView) when(fn func(*devtools.Frontend)) {
-	if t.front == nil {
+	if !t.ready {
 		t.then = append(t.then, fn)
 		return
 	}
@@ -417,9 +431,14 @@ func (w *Tab) closeTools(focus bool) {
 		t.quiet.Store(true)
 		t.tab.close()
 	} else {
+		t.tab.stop() // its load must not wait for the window
 		w.opt.Go("gomium-devtools", func() {
 			o := <-t.opened
-			t.tab.stop()
+			select {
+			case f := <-t.live:
+				o.front = f
+			default:
+			}
 			if o.front != nil {
 				_ = o.front.Close()
 			}
@@ -458,6 +477,11 @@ func (w *Tab) serveTools(gtx layout.Context) {
 		}
 	}
 	select {
+	case f := <-t.live:
+		t.take(f)
+	default:
+	}
+	select {
 	case o := <-t.opened:
 		if o.err != nil {
 			log.Printf("gomium: developer tools: %v", o.err)
@@ -466,23 +490,24 @@ func (w *Tab) serveTools(gtx layout.Context) {
 			w.closeTools(true)
 			return
 		}
-		t.front = o.front
-		w.inspects.Store(t)
-		ws := &t.tab.web
-		ws.page = o.front.Page
-		ws.dirtyLayout, ws.dirtyPaint = true, true
-		t.tab.poke()
-		for _, fn := range t.then {
-			fn(t.front)
-		}
-		t.then = nil
+		t.shows = true
+		t.take(o.front)
+		t.loaded = true
+		t.hears()
 	default:
 	}
+	t.tab.do(t.tab.takeTurns)
 	if err := t.tab.renderer.Load().group.Failed(); err != nil {
 		log.Printf("gomium: the developer tools have crashed: %v", err)
 		t.tab.crashed(err)
 		w.closeTools(true)
 		return
+	}
+	if t.front != nil && w.err != t.failed {
+		t.failed = w.err
+		if _, bad := lost(w.err); bad {
+			t.front.Session.Crashed()
+		}
 	}
 	t.serve()
 }
@@ -496,6 +521,28 @@ func (t *toolsView) serve() {
 	if !t.of.web.has() { // else its page's own goroutine does it
 		t.answer(nil)
 	}
+}
+
+// take gives the tools their page, unless they have it.
+func (t *toolsView) take(f *devtools.Frontend) {
+	if t.front != nil {
+		return
+	}
+	t.front = f
+	t.of.inspects.Store(t)
+	ws := &t.tab.web
+	ws.page = f.Page
+	ws.dirtyLayout, ws.dirtyPaint = true, true
+	t.tab.poke()
+}
+
+// hears has the tools do what waited for them.
+func (t *toolsView) hears() {
+	t.ready = true
+	for _, fn := range t.then {
+		fn(t.front)
+	}
+	t.then = nil
 }
 
 // answerTools does what the developer tools ask of page p, and those that are
@@ -533,6 +580,13 @@ func (w *Tab) withTools(gtx layout.Context, page func(layout.Context)) {
 	}
 	if t.out.Load() != nil {
 		t.around(gtx, page)
+		return
+	}
+	if !t.shows { // they get ready behind the page
+		page(gtx)
+		hidden := op.Record(gtx.Ops)
+		t.show(gtx, w.viewY)
+		hidden.Stop()
 		return
 	}
 	top := 0

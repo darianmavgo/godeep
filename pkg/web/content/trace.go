@@ -65,6 +65,10 @@ func (p *Page) traceStart(ctx context.Context, parsed time.Time) {
 	if p.trace != nil && p.trace.Outermost() {
 		p.trace.Count = p.counters
 	}
+	p.moments[0] = parsed
+	if p.came != nil {
+		p.moments[0] = p.came.begun
+	}
 	r := p.trace.On()
 	if r == nil {
 		return
@@ -104,8 +108,12 @@ func (p *Page) traceLayers(r *trace.Recorder) {
 
 // traceLoad is told of the steps of a load.
 func (p *Page) traceLoad(step string) {
+	now := time.Now()
 	if step == "DOMContentLoaded" || step == "load" {
-		p.reached(step, time.Now())
+		p.reached(step, now)
+	}
+	if step == "DOMContentLoaded" {
+		p.moments[1] = now
 	}
 	if p.outer == nil {
 		switch step {
@@ -120,7 +128,6 @@ func (p *Page) traceLoad(step string) {
 	if r == nil {
 		return
 	}
-	now := time.Now()
 	switch step {
 	case "DOMContentLoaded":
 		p.trace.Now(r, "MarkDOMContent", trace.Timeline, p.traceMain(r))
@@ -223,12 +230,13 @@ func upper(s string) string {
 
 // traceStyles is for a recalculation of the styles: the function that it returns ends it.
 func (p *Page) traceStyles() func(elements int) {
-	r := p.trace.On()
+	r, end := p.trace.On(), p.trace.Work(trace.Style)
 	if r == nil {
-		return func(int) {}
+		return func(n int) { end(n > 0) }
 	}
 	begin, start := p.traceAsked(r), time.Now()
 	return func(n int) {
+		end(n > 0)
 		if n > 0 {
 			p.trace.Since(r, "UpdateLayoutTree", "blink,"+trace.Timeline, start, trace.Args{"beginData": begin, "elementCount": n})
 		}
@@ -247,13 +255,16 @@ func (p *Page) traceAsked(r *trace.Recorder) trace.Args {
 }
 
 // traceLayout is for a layout, of which parts are done again, or nil for all of the page.
-func (p *Page) traceLayout() func(parts []*layout.Box) {
-	r := p.trace.On()
+// given is for one that is given up.
+func (p *Page) traceLayout() (done func(parts []*layout.Box), given func()) {
+	r, end := p.trace.On(), p.trace.Work(trace.Layout)
+	given = func() { end(false) }
 	if r == nil {
-		return func([]*layout.Box) {}
+		return func([]*layout.Box) { end(true) }, given
 	}
 	begin, start := p.traceAsked(r), time.Now()
 	return func(parts []*layout.Box) {
+		end(true)
 		took := time.Since(start)
 		all := boxesIn(p.lastBox)
 		dirty, roots := all, []*layout.Box{p.lastBox}
@@ -278,7 +289,7 @@ func (p *Page) traceLayout() func(parts []*layout.Box) {
 		begin["dirtyObjects"], begin["totalObjects"], begin["partialLayout"] = dirty, all, parts != nil
 		r.Add(trace.Event{Name: "Layout", Cat: trace.Timeline, Ph: "X", At: start, Dur: took, Process: p.trace.Process, Thread: trace.Main,
 			Args: trace.Args{"beginData": begin, "endData": trace.Args{"layoutRoots": l}}})
-	}
+	}, given
 }
 
 func boxesIn(b *layout.Box) int {
@@ -362,7 +373,11 @@ const (
 func (p *Page) traceFrame() (painted func(dst *image.NRGBA, scale float64, from time.Time)) {
 	r := p.trace.On()
 	if r == nil {
-		return func(*image.NRGBA, float64, time.Time) {}
+		if !p.trace.Measured() {
+			return func(*image.NRGBA, float64, time.Time) {}
+		}
+		task := p.trace.Task()
+		return func(*image.NRGBA, float64, time.Time) { task() }
 	}
 	d := &p.drawn
 	if d.of != r {
@@ -458,6 +473,39 @@ func (p *Page) Counters() (documents, nodes int) {
 	}
 	count(p)
 	return documents, nodes
+}
+
+// Moments are when the way to the page began, and when its document was complete; zero
+// if that is still to come.
+func (p *Page) Moments() (navigation, complete time.Time) { return p.moments[0], p.moments[1] }
+
+// Meter is what counts the page's work; nil if nothing does.
+func (p *Page) Meter() *trace.Page { return p.trace }
+
+// Census is what there is of a page and its frames.
+type Census struct {
+	Documents, Nodes, Listeners, Boxes int
+	Heap                               uint64 // of the scripts, in bytes
+}
+
+// Census counts, which takes its time.
+func (p *Page) Census() (c Census) {
+	var count func(p *Page)
+	count = func(p *Page) {
+		if p.Runtime != nil {
+			c.Listeners += p.Runtime.Listeners()
+			c.Heap += p.Runtime.Size()
+		}
+		c.Boxes += boxesIn(p.lastBox)
+		for _, f := range p.frames {
+			if f.page != nil {
+				count(f.page)
+			}
+		}
+	}
+	count(p)
+	c.Documents, c.Nodes = p.Counters()
+	return c
 }
 
 // counters are those of the Memory graph.

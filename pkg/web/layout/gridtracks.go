@@ -702,7 +702,7 @@ func (e *engine) gridShareOf(n *dom.Node, start, span int, cbW float64, most, le
 	ml, _ := marginUsed(st.Margin[3], st.FontSize, e.part(cbW))
 	mr, _ := marginUsed(st.Margin[1], st.FontSize, e.part(cbW))
 	auto := st.Width.Unit == css.UnitAuto || st.Width.Unit == css.UnitPercent
-	free := auto && (st.Overflow == "hidden" || st.MinWidth.Unit != css.UnitAuto) // content doesn't hold it open
+	free := auto && (scrolls(st) || st.MinWidth.Unit != css.UnitAuto) // content doesn't hold it open
 	if most || least || !free {
 		s.min = e.minContentWidth(n, cbW) + ml + mr
 	}
@@ -922,7 +922,7 @@ func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, conten
 			}
 			continue
 		}
-		if b := p.box; b != nil && !b.Anon && (b.Style.Overflow == "hidden" || b.Style.MinHeight.Unit != css.UnitAuto) && (b.Style.Height.Unit == css.UnitAuto || b.Style.Height.Unit == css.UnitPercent) {
+		if b := p.box; b != nil && !b.Anon && (scrolls(b.Style) || b.Style.MinHeight.Unit != css.UnitAuto) && (b.Style.Height.Unit == css.UnitAuto || b.Style.Height.Unit == css.UnitPercent) {
 			least, _ := heightLimits(b, -1) // its content doesn't hold it open
 			heights[i].auto = min(h, max(least, b.Pad[0]+b.Pad[2]+b.BorderW[0]+b.BorderW[2])+b.Margin[0]+b.Margin[2])
 		}
@@ -1110,6 +1110,7 @@ func (e *engine) layoutGridItem(b *Box, p *gridPlaced, st *css.Style, x, y, room
 	if stretch && e.shaped(p.node, p.st, room, rowH) == p.st {
 		e.fill = p.node
 	}
+	e.forget(p.node)
 	e.item = p.node
 	child := e.layoutBlock(p.node, x, y, w, rowH)
 	if child == nil {

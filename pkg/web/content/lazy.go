@@ -79,7 +79,7 @@ func (p *Page) loadsLater(n *dom.Node, src string) bool {
 		}
 	default:
 		if key := resolveImageCacheKey(p.Base, src); key != "" {
-			if _, ok := defaultImageCache.get(key); ok {
+			if _, ok := p.hadImages.Load(key); ok {
 				return false
 			}
 		}

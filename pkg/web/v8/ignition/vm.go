@@ -914,6 +914,10 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 		case OpGetPrivate:
 			acc, err = getPrivate(ctx, h, regs[ins.A], regs[ins.B].Sym())
 		case OpSetPrivate:
+			if ins.C == 1 {
+				acc, err = countLoose(ctx, h, regs[ins.A], regs[ins.B].Sym(), acc)
+				continue
+			}
 			err = setPrivate(ctx, h, regs[ins.A], regs[ins.B].Sym(), acc)
 		case OpHasPrivate:
 			if !acc.IsObject() {
@@ -923,7 +927,11 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 			if err = h.CheckRealmAccess(acc); err != nil {
 				continue
 			}
-			acc = value.FromBool(acc.Object(h.Shapes()).HasOwn(regs[ins.A].Sym().Key))
+			var name *value.Symbol
+			if name, err = privateOf(h, acc, regs[ins.A].Sym()); err != nil {
+				continue
+			}
+			acc = value.FromBool(acc.Object(h.Shapes()).HasOwn(name.Key))
 		case OpNewPrivateName:
 			acc = newPrivateName(h, ba, ins)
 		case OpDefineField:
@@ -1581,7 +1589,7 @@ func lookup(ctx Ctx, h Host, env *value.Env, name string, mode int32) (v, recv V
 		v, ok, err := globalLookup(ctx, h, name)
 		if !ok && err == nil && mode != 1 {
 			if name[0] == '#' {
-				return V{}, V{}, Throw(h, "SyntaxError", "Private field '%s' must be declared in an enclosing class", name)
+				return value.FromSymbol(value.LoosePrivate(name)), V{}, nil
 			}
 			err = Throw(h, "ReferenceError", "%s is not defined", name)
 		}
@@ -2237,9 +2245,72 @@ func setSuper(ctx Ctx, h Host, home, key, v, this V, strict bool) error {
 	return setError(ctx, h, p, k)
 }
 
+// loosePrivate is what the loose name stands for in v (FindPrivateMembersFromReceiver).
+func loosePrivate(h Host, v V, name *value.Symbol) (*value.Symbol, V, error) {
+	if !v.IsObject() {
+		return nil, V{}, Throw(h, "TypeError", "Cannot access private name %s from %s", name.Desc, v.ToString())
+	}
+	s, err := privateOf(h, v, name)
+	if err != nil {
+		return nil, V{}, err
+	}
+	o := v.Object(h.Shapes())
+	i := o.Shape.Lookup(s.Key)
+	if i < 0 {
+		return nil, V{}, Throw(h, "Error", "Cannot read private member %s from an object whose class did not declare it", name.Desc)
+	}
+	return s, o.Slots[i], nil
+}
+
+// countLoose sets the private member of v to x and is what ++ then gives in V8: for an
+// accessor what the setter returned.
+func countLoose(ctx Ctx, h Host, v V, name *value.Symbol, x V) (V, error) {
+	if _, a, err := loosePrivate(h, v, name); err == nil && a.Kind() == value.KindAccessor && a.Acc().Set.Kind() != value.KindUndefined {
+		return h.Call(ctx, a.Acc().Set, v, []V{x})
+	}
+	return x, setPrivate(ctx, h, v, name, x)
+}
+
+// privateOf is name, or, if it is loose, the one that v has a member for.
+func privateOf(h Host, v V, name *value.Symbol) (*value.Symbol, error) {
+	if !name.Loose {
+		return name, nil
+	}
+	found := name
+	if o := v.Object(h.Shapes()); o != nil {
+		for _, k := range o.Shape.AllKeys() {
+			if n, ok := value.PrivateName(k); !ok || n != name.Desc {
+				continue
+			}
+			if found != name {
+				return nil, Throw(h, "Error", "Operation is ambiguous because there are more than one private name'%s' on the object", name.Desc)
+			}
+			found = &value.Symbol{Desc: name.Desc, Key: k}
+		}
+	}
+	return found, nil
+}
+
 func getPrivate(ctx Ctx, h Host, v V, name *value.Symbol) (V, error) {
+	if name.Loose {
+		if err := h.CheckRealmAccess(v); err != nil {
+			return V{}, err
+		}
+		s, x, err := loosePrivate(h, v, name)
+		if err == nil && x.Kind() == value.KindAccessor && x.Acc().Get.Kind() == value.KindUndefined {
+			err = Throw(h, "Error", "'%s' was defined without a getter", name.Desc)
+		}
+		if err != nil {
+			return V{}, err
+		}
+		name = s
+	}
 	if v.IsNullish() {
-		return V{}, Throw(h, "TypeError", "Cannot read properties of %s (reading '%s')", v.ToString(), name.Desc)
+		what := name.Desc
+		if class, ok := strings.CutPrefix(name.Brand, "an instance of class "); ok {
+			what = class // V8 looks for the mark of the class
+		}
+		return V{}, Throw(h, "TypeError", "Cannot read properties of %s (reading '%s')", v.ToString(), what)
 	}
 	if err := h.CheckRealmAccess(v); err != nil {
 		return V{}, err
@@ -2263,6 +2334,23 @@ func getPrivate(ctx Ctx, h Host, v V, name *value.Symbol) (V, error) {
 }
 
 func setPrivate(ctx Ctx, h Host, v V, name *value.Symbol, x V) error {
+	if name.Loose {
+		if err := h.CheckRealmAccess(v); err != nil {
+			return err
+		}
+		s, x, err := loosePrivate(h, v, name)
+		switch {
+		case err != nil:
+		case x.Kind() == value.KindAccessor && x.Acc().Set.Kind() == value.KindUndefined:
+			err = Throw(h, "Error", "'%s' was defined without a setter", name.Desc)
+		case x.Kind() != value.KindAccessor && v.Object(h.Shapes()).Shape.Flags(v.Object(h.Shapes()).Shape.Lookup(s.Key))&value.Writable == 0:
+			err = Throw(h, "Error", "Private method '%s' is not writable", name.Desc)
+		}
+		if err != nil {
+			return err
+		}
+		name = s
+	}
 	if v.IsNullish() {
 		return Throw(h, "TypeError", "Cannot set properties of %s (setting '%s')", v.ToString(), name.Desc)
 	}

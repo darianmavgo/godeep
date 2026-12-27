@@ -66,6 +66,7 @@ type world struct {
 	api     value.Value                     // the functions of the console
 	heard   func(*dom.Node) *content.AXNode // what the page is for a screen reader, see asked
 	stop    func()
+	on      *bool // whether Runtime is enabled
 	bound   map[string]func(payload string) // nil: taken back
 
 	// Of an isolated world: its name, the global object, and what its scripts define there.
@@ -100,7 +101,7 @@ func wrapAs(byVal, previewed bool) wrap {
 }
 
 func newInspector(r *js.Runtime) *v8.Inspector {
-	return &v8.Inspector{Isolate: r.V8(), Client: hostText}
+	return &v8.Inspector{Isolate: r.V8(), Client: hostText, Named: named, Members: members}
 }
 
 // hostText is what blink says of its objects (thread_debugger_common_impl.cc).
@@ -117,6 +118,10 @@ func hostText(in *v8.Inspector, v value.Value) (subtype, text string) {
 	}
 	class := in.ClassName(v)
 	switch class {
+	case "Attr":
+		if s := in.HostField(v, "#name"); s.Kind() == value.KindString {
+			return "node", s.Str()
+		}
 	case "NodeList", "RadioNodeList", "DOMTokenList", "HTMLCollection", "HTMLOptionsCollection", "HTMLFormControlsCollection", "HTMLAllCollection":
 		return "array", ""
 	case "Blob", "File":
@@ -627,7 +632,10 @@ func (w *world) thrown(err error, group string) (*RemoteObject, *exceptionDetail
 		return nil, nil, e
 	}
 	src, line, col, frames, led := w.in.Fault(err)
-	d := &exceptionDetails{ID: w.page.Runtime.NextFault(), Text: "Uncaught", Line: max(line, 0), Column: max(col, 0), Stack: trace(w.page.Runtime, frames, led)}
+	d := &exceptionDetails{ID: w.page.Runtime.NextFault(), Text: "Uncaught", Line: max(line, 0), Column: max(col, 0)}
+	if *w.on { // else V8 doesn't keep them
+		d.Stack = trace(w.page.Runtime, frames, led)
+	}
 	if src != nil {
 		d.Script = strconv.Itoa(src.ID)
 	}

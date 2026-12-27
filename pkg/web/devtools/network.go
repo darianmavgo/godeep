@@ -246,11 +246,7 @@ func typeOfSent(t *fetch.Sent) string {
 func stackTrace(l []fetch.StackFrame) map[string]any {
 	now, later := []any{}, []any{}
 	for _, s := range l {
-		id := "" // the frontend looks for the address then
-		if s.Script >= 0 {
-			id = strconv.Itoa(s.Script)
-		}
-		f := map[string]any{"functionName": s.Function, "scriptId": id, "url": s.URL, "lineNumber": s.Line - 1, "columnNumber": s.Column - 1}
+		f := map[string]any{"functionName": s.Function, "scriptId": strconv.Itoa(s.Script), "url": s.URL, "lineNumber": s.Line - 1, "columnNumber": s.Column - 1}
 		if s.Async || len(later) > 0 {
 			later = append(later, f)
 		} else {

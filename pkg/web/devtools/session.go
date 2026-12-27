@@ -40,6 +40,7 @@ import (
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/js"
+	recording "godeep/pkg/web/trace"
 )
 
 // Target is what is inspected: a tab.
@@ -287,6 +288,10 @@ type Session struct {
 	others map[string]*Session // of the root: by id
 	tab    bool                // it is with the tab, and not the page in it
 	shown  *Session            // of a root with the tab: the first one with its page
+
+	// See inspector.go.
+	crashed bool   // the tab has no page because that has crashed
+	onCrash func() // of the part for Inspector
 }
 
 // NewTabSession connects a client to the tab that t is in, as Chromium's own tools are:
@@ -542,6 +547,9 @@ func (s *Session) Receive(message []byte) {
 func (s *Session) do(command Command, c *Call) {
 	var result any
 	var err error
+	if c.Page != nil && c.Page.Meter().Measured() {
+		defer c.Page.Meter().Work(recording.Command)(false)
+	}
 	if !s.guard(c.Method, func() { result, err = command(c) }) {
 		result, err = nil, &Error{Code: -32603, Message: "Internal error"}
 		c.later = false

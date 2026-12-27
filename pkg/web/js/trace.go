@@ -23,6 +23,13 @@ func (r *Runtime) initTrace() {
 	if r.Trace == nil {
 		return
 	}
+	r.v8iso.Busy = func() func() {
+		if !r.Trace.Measured() {
+			return func() {}
+		}
+		end := r.Trace.Work(trace.Script)
+		return func() { end(false) }
+	}
 	r.v8iso.RegisterHostFunc("__trace", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		if !r.closed && len(a) > 0 {
 			r.traced(a[0].ToString(), a[1:])

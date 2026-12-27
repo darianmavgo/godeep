@@ -190,6 +190,32 @@ func (f *DebugFrame) Scopes(in *Inspector) (l []FrameScope) {
 	return l
 }
 
+// privateNames are the names that begin with # in the classes that the function is in, or
+// nil if it isn't in one.
+func (f *DebugFrame) privateNames() (names []string) {
+	_, env, ok := f.Call.Frame()
+	i, src, pc := f.info, f.Script, f.Call.PC
+	for i != nil && ok {
+		var levels []ignition.Level
+		levels, env = i.Levels(pc, env, false)
+		for _, x := range levels {
+			if x.Kind == ast.ScopeClass && names == nil {
+				names = []string{}
+			}
+			for _, v := range x.Slots {
+				if v.Name != "" && v.Name[0] == '#' {
+					names = append(names, v.Name)
+				}
+			}
+		}
+		if src.Caller == nil {
+			break
+		}
+		i, pc, src = f.d.info(src.Caller), src.CallerPC, src.Caller.Src()
+	}
+	return names
+}
+
 func (f *DebugFrame) scopeOf(in *Inspector, src *Script, x *ignition.Level, regs []V) (s FrameScope, ok bool) {
 	s = FrameScope{level: x, f: f, Script: src, Placed: true}
 	s.From, s.To = placeAt(src, x.From), placeAt(src, x.To)
@@ -235,12 +261,7 @@ func (f *DebugFrame) scopeOf(in *Inspector, src *Script, x *ignition.Level, regs
 			o.Set(name, v)
 			return
 		}
-		in.accessor(o, name, name, func(Ctx, V, []V) (V, error) {
-			return V{}, in.ThrowError("ReferenceError", fmt.Sprintf("Cannot access '%s' from debugger", name))
-		}, func(Ctx, V, []V) (V, error) {
-			return V{}, in.ThrowError("ReferenceError", fmt.Sprintf("Cannot access '%s' from debugger", name))
-		})
-		o.Define(name, o.Slots[o.Shape.Lookup(name)], value.Configurable|value.Enumerable|value.AccessorProp)
+		in.lacks(o, name)
 	}
 	for i := range x.Slots {
 		put(x.Slots[i].Name, x.Slots[i].Get(regs))
@@ -256,6 +277,17 @@ func (f *DebugFrame) scopeOf(in *Inspector, src *Script, x *ignition.Level, regs
 	s.Empty, s.Gone = n == 0, n > 0 && !there
 	s.Object = value.FromObject(o)
 	return s, true
+}
+
+// lacks has o, the variables of a scope, show that name has no value yet.
+func (iso *Isolate) lacks(o *value.Object, name string) {
+	no := func(Ctx, V, []V) (V, error) {
+		return V{}, iso.ThrowError("ReferenceError", fmt.Sprintf("Cannot access '%s' from debugger", name))
+	}
+	iso.accessor(o, name, name, no, no)
+	a := o.Slots[o.Shape.Lookup(name)]
+	a.Acc().Unavailable = true
+	o.Define(name, a, value.Configurable|value.Enumerable|value.AccessorProp)
 }
 
 // Set gives a variable of the scope another value. It is false if there is none.
@@ -383,19 +415,20 @@ func (f *DebugFrame) Eval(ctx Ctx, src string, ready func(*Script)) (v V, err er
 	defer iso.EnterRealm(iso.EnterRealm(f.Realm()))
 	opts := iso.parseOptions()
 	ba := codeOf(f.Call)
-	opts.Eval, opts.Function, opts.Strict = true, true, ba.Strict
+	opts.Eval, opts.Function, opts.Strict, opts.PrivateEnv = true, true, ba.Strict, true
+	opts.Private = f.privateNames()
 	prog, err := ast.ParseWith(src, opts)
 	if err != nil {
 		var se *ast.SyntaxError
 		if errors.As(err, &se) {
-			return V{}, iso.syntaxError(err, "")
+			return V{}, iso.syntaxErrorIn(err, "", iso.mistaken(src, "", 0, 0, false))
 		}
 		return V{}, err
 	}
 	code := ignition.CompileScript(prog, "", opts)
 	code.Name = "eval"
 	s := code.Src()
-	s.FromEval, s.Opts = true, opts
+	s.FromEval, s.Typed, s.Opts, s.EvalOrigin = true, true, opts, iso.evalOrigin()
 	iso.adopt(code)
 	if ready != nil {
 		ready(s)

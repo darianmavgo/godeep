@@ -42,6 +42,7 @@ type fetchFrom struct {
 	answered    func(*fetch.Response, error) // gets the answer as it came, if set
 	at          place                        // who asked, for reports of its policy
 	by          *fetch.Initiator             // and for the developer tools, if they listen
+	sheetAt     place                        // who asked for a style sheet, for issues of it
 }
 
 // docInfo is what a request says of the document it comes from.
@@ -63,7 +64,9 @@ func (p *Page) from(el *dom.Node) fetchFrom {
 	if el == nil {
 		return f
 	}
-	f.tag = el.Tag
+	if f.tag = el.Tag; el.Tag == "link" || el.Tag == "style" {
+		f.sheetAt = p.sheetPlace(el)
+	}
 	if len(f.csp) > 0 && (el.Tag != "script" || !p.fromParser(el)) { // those of the document are asked for ahead of the parser
 		f.at = p.askedAt(el)
 	}
