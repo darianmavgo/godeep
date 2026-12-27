@@ -700,7 +700,7 @@ func (w *Tab) webView(gtx layout.Context) {
 		// Keys and clicks come first: what is typed shows in this frame, and
 		// the page's own tasks run in the next.
 		var typed bool
-		if early, typed = w.earlyEvents(gtx); typed {
+		if early, typed = w.earlyEvents(gtx); typed || ws.heldFirst() {
 			gtx.Execute(op.InvalidateCmd{})
 			break
 		}

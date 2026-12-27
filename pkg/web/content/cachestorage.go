@@ -80,6 +80,15 @@ func (h *swHub) cacheNamed(origin, name string) (int, *swCache) {
 	return 0, nil
 }
 
+func (h *swHub) nameOfCache(id int) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if c := h.caches[id]; c != nil {
+		return c.name
+	}
+	return ""
+}
+
 func (c *swCache) remove(h *swHub, ids []int) {
 	c.entries = slices.DeleteFunc(c.entries, func(e *cacheEntry) bool {
 		if !slices.Contains(ids, e.id) {

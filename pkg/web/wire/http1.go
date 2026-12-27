@@ -18,11 +18,14 @@ const maxHead = 1 << 20
 // of a Transport one goroutine writes at a time.
 func HTTP1(c net.Conn, s Settings) net.Conn { return &conn1{Conn: c, order: s.order} }
 
-// Got counts what has come over an HTTP/1 connection for one request, heads and
-// the marks of chunks too.
+// Got counts what has come for one request: over HTTP/1 heads and the marks of chunks
+// too, over HTTP/2 the heads of frames and headers as they were packed.
 type Got struct {
 	n    atomic.Int64
-	head []byte // what there is of the answer's head
+	pack atomic.Int64 // of n, over HTTP/2: what came before the body
+	body bool         // over HTTP/2: it has begun
+	last bool         // over HTTP/2: nothing comes after this header block
+	head []byte       // what there is of the answer's head
 	text atomic.Pointer[string]
 }
 
@@ -63,6 +66,9 @@ func (g *Got) take(p []byte) {
 
 // Bytes is how many.
 func (g *Got) Bytes() int64 { return g.n.Load() }
+
+// Packed is how many of them were headers before the body, over HTTP/2.
+func (g *Got) Packed() int64 { return g.pack.Load() }
 
 // GotOver is the count for the request that c has last sent; nil if there is none,
 // as over HTTP/2.

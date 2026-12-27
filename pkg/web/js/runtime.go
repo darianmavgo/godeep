@@ -123,7 +123,7 @@ type Runtime struct {
 	rafs       []int
 	frames     int // how many have come
 	posted     chan func()
-	over       overflow // of PostAll
+	over       overflow // of Post
 	onPost     func()
 	pending    int // goroutine work in flight (fetches)
 
@@ -634,14 +634,19 @@ func (r *Runtime) report(err error) {
 }
 
 // Post queues fn to run on the owner goroutine as a task. It is safe from
-// any goroutine. Pair it with Begin so Settle waits for it.
+// any goroutine and never waits for a place: the owner may be the one that posts
+// (scripts can cause any number of tasks in one go, and a page and its frames
+// take turns on one goroutine), and would wait for itself. Pair it with Begin so
+// Settle waits for it.
 func (r *Runtime) Post(fn func()) {
 	if r == nil || fn == nil {
 		return
 	}
-	r.posted <- r.withOver(fn)
-	if r.onPost != nil {
-		r.onPost()
+	o := &r.over
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if len(o.fns) > 0 || !r.TryPost(fn) {
+		o.fns = append(o.fns, fn)
 	}
 }
 

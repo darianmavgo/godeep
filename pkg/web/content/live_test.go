@@ -214,3 +214,23 @@ func TestParagraphs(t *testing.T) {
 		t.Errorf("the page got %q, want %q", got, want)
 	}
 }
+
+// A script may put in any number of style elements, frames and requests that fail
+// in one go: the page doesn't wait for a place among its own tasks.
+func TestManyAtOnce(t *testing.T) {
+	p := loadHTML(t, `<!doctype html><body><script>
+let styles = 0, frames = 0, failed = 0;
+for (let i = 0; i < 400; i++) {
+  const s = document.createElement("style"); s.textContent = "p { color: red }"; s.onload = () => styles++; document.body.append(s);
+  fetch("file:///x").catch(() => failed++);
+}
+</script>`)
+	got := ""
+	for end := time.Now().Add(20 * time.Second); got != "400 400" && time.Now().Before(end); time.Sleep(time.Millisecond) {
+		p.Tick()
+		got = eval(t, p, `styles + " " + failed`)
+	}
+	if got != "400 400" {
+		t.Errorf("%s heard of, not 400 of each", got)
+	}
+}
