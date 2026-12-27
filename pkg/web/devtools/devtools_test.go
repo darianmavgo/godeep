@@ -40,6 +40,7 @@ type tab struct {
 	early   func(*content.Page) // before the first script of a page
 	fronted atomic.Int32
 	device  *content.Emulation
+	icons   *content.Icons
 }
 
 func (t *tab) Idle() {
@@ -66,7 +67,7 @@ func (t *tab) Reload(bool) { t.Navigate(t.page.URL) }
 
 func (t *tab) Navigate(address string) {
 	was := t.page
-	opt := content.Options{ViewportWidth: 800, ViewportHeight: 600, Fetcher: t.fetcher, Broadcast: t.bus, Store: t.store, WallClock: true, Emulation: t.device}
+	opt := content.Options{ViewportWidth: 800, ViewportHeight: 600, Fetcher: t.fetcher, Broadcast: t.bus, Store: t.store, WallClock: true, Emulation: t.device, Icons: t.icons}
 	if t.early != nil {
 		opt.Begins = func(p *content.Page) func(bool) { t.early(p); return nil }
 	}
@@ -172,11 +173,17 @@ const deepText = `(() => { const l = []; const walk = (n) => {
 
 // shot saves what p looks like, if DEVTOOLS_SHOTS names a folder.
 func shot(t *testing.T, p *content.Page, name string) {
+	t.Helper()
+	shotOf(t, p, name, 1200, 700)
+}
+
+func shotOf(t *testing.T, p *content.Page, name string, width, height int) {
+	t.Helper()
 	dir := os.Getenv("DEVTOOLS_SHOTS")
 	if dir == "" {
 		return
 	}
-	img := image.NewNRGBA(image.Rect(0, 0, 1200, 700))
+	img := image.NewNRGBA(image.Rect(0, 0, width, height))
 	p.RenderViewport(img, 1, nil)
 	f, err := os.Create(filepath.Join(dir, name+".png"))
 	if err != nil {

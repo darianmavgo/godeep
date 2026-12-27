@@ -2014,6 +2014,7 @@
   let owning = false;
   const ownStyle = (el, s) => { owning = true; try { setAttr(el, "style", s); } finally { owning = false; } };
   _int.__ownStyle = ownStyle;
+  const faceDescs = new Set(__cssom("face"));
   class CSSStyleDeclaration {
     constructor(el) { define(this, "_el", el || null); define(this, "_text", ""); define(this, "_cache", null); define(this, "_old", null); }
     // _quirks reports whether the element is in a document without <!DOCTYPE html>,
@@ -2031,10 +2032,13 @@
     _decls() {
       const s = this._src(), c = this._cache;
       if (c && c.src === s) return c.decls;
-      const decls = s ? __cssom("parse", s, this._quirks()) : [];
+      const decls = s ? this._parse(s) : [];
       this._cache = { src: s, decls };
       return decls;
     }
+    // In an @font-face rule text gives descriptors only, and scripts can add properties.
+    get _face() { return !!(this._el && this._el._face); }
+    _parse(s) { return this._face ? __cssom("faceParse", s) : __cssom("parse", s, this._quirks()); }
     _at(p) {
       const l = this._decls();
       for (let i = 0; i < l.length; i++) if (l[i][0] === p) return i;
@@ -2047,16 +2051,17 @@
     }
     get cssText() { return declText(this._decls()); }
     set cssText(v) {
-      const d = __cssom("parse", v === null ? "" : String(v), this._quirks());
+      const d = this._parse(v === null ? "" : String(v));
       if (!d.length && this._el) { ownStyle(this._el, ""); this._cache = null; return; }
       this._write(d);
     }
     get length() { return this._decls().length; }
-    get parentRule() { return null; }
+    get parentRule() { return (this._el && this._el._rule) || null; }
     item(i) { const d = this._decls()[i >>> 0]; return d ? d[0] : ""; }
     getPropertyValue(n) {
       const p = styleProp(n);
       if (!p) return "";
+      if (p === "font-variant" && this._face) return "";
       const i = this._at(p);
       if (i >= 0) return this._decls()[i][1];
       const all = shorthands.has(p) && this._parts(p);
@@ -2083,6 +2088,11 @@
       if (v === "") { this.removeProperty(p); return; } // also --x, which " " leaves empty
       prio = String(prio === undefined || prio === null ? "" : prio).toLowerCase();
       if (prio !== "" && prio !== "important") return;
+      if (this._face && faceDescs.has(p)) {
+        const val = __cssom("face", p, v), d = this._decls().slice();
+        if (val !== null && val !== undefined) { this._put(d, [p, val, prio, "", ""]); this._write(d); }
+        return;
+      }
       const val = __cssom("value", p, v, this._quirks());
       if (val === null || val === undefined) return; // invalid: ignored, as in browsers
       const d = this._decls().slice(), parts = shorthands.has(p) ? __cssom("parts", p, val) : null;
@@ -2131,7 +2141,7 @@
     },
     set(t, k, v, recv) {
       const d = typeof k === "string" && styleNames.get(k);
-      if (d) { recv.setProperty(d, v); return true; }
+      if (d) { if (!recv._face || faceDescs.has(d)) recv.setProperty(d, v); return true; }
       Object.defineProperty(recv, k, { value: v, writable: true, configurable: true, enumerable: true });
       return true;
     },
@@ -3182,7 +3192,7 @@
     get accessKey() { return attrOf(this, "accesskey") || ""; }
     get autofocus() { return rawD("hasAttr", checkNode(this), "autofocus"); }
     set autofocus(v) { this.toggleAttribute("autofocus", !!v); }
-    get draggable() { return attrOf(this, "draggable") === "true"; }
+    get draggable() { const v = (attrOf(this, "draggable") ?? "").toLowerCase(); return v === "true" || v !== "false" && (this.localName === "img" || this.localName === "a" && rawD("hasAttr", checkNode(this), "href")); }
     get spellcheck() { return attrOf(this, "spellcheck") !== "false"; }
     set spellcheck(v) { setAttr(this, "spellcheck", String(!!v)); }
     get inert() { return rawD("hasAttr", checkNode(this), "inert"); }
@@ -4061,7 +4071,7 @@
     const write = (el, from, to, dir) => {
       const was = read(el), n = el.value.length;
       to = Math.min(to, n); from = Math.min(from, to);
-      _int.__inField = el === focused;
+      if (_int.__inField = el === focused) _int.__fieldOf = el;
       rawD("setFieldSelection", el[ID], from, to, dir === "backward");
       const now = read(el);
       if (was[0] !== now[0] || was[1] !== now[1] || was[2] !== now[2]) news(el, true);
@@ -5434,8 +5444,8 @@
     }
     deleteFromDocument() { if (selected) selected.deleteContents(); }
     toString() {
-      const f = _int.__inField && focused;
-      if (f && /^(input|textarea)$/.test(f.localName) && f.type !== "password") { const [a, b] = rawD("fieldSelection", idOf(f)); return f.value.slice(a, b); }
+      const f = _int.__inField && (focused && /^(input|textarea)$/.test(focused.localName) ? focused : _int.__fieldOf); // which keeps it without the focus
+      if (f && f.isConnected && /^(input|textarea)$/.test(f.localName) && f.type !== "password") { const [a, b] = rawD("fieldSelection", idOf(f)); return f.value.slice(a, b); }
       return selected && (across || !selected.collapsed) ? rawD("selectedText", 0) : "";
     }
   }
@@ -5459,6 +5469,7 @@
   const selection = Object.create(Selection.prototype);
   define(g, "getSelection", () => selection);
   _int.__userSelect = (a, ao, f, fo) => {
+    _int.__inField = false;
     a = a ? wrap(a) : null; f = f ? wrap(f) : null;
     if (!a || !f) { pick(null, false, true); return; }
     const back = comparePoints(f, fo, a, ao) < 0, r = new Range();

@@ -3,6 +3,7 @@ package pic
 
 import (
 	"bytes"
+	"errors"
 	"image"
 	"math"
 
@@ -33,7 +34,12 @@ func DecodeStored(b []byte) (image.Image, string, error) {
 		img, format, err := image.Decode(bytes.NewReader(b))
 		if err == image.ErrFormat && isAVIF(b) {
 			img, err = avif.Decode(bytes.NewReader(b))
-			return img, "avif", err
+			format = "avif"
+		}
+		if errors.Is(err, avif.ErrUnsupported) {
+			if split := decodeSplitAVIF(b); split != nil {
+				return split, "avif", nil
+			}
 		}
 		if err != nil && bytes.HasPrefix(b, []byte("\xff\xd8\xff")) { // many lack only their end
 			if whole, kind, bad := image.Decode(bytes.NewReader(append(b[:len(b):len(b)], 0xff, 0xd9))); bad == nil {

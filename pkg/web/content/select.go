@@ -91,7 +91,7 @@ func (p *Page) keepsOut(n *dom.Node) bool {
 }
 
 // textUnder is the text nearest to a point: the place between two characters,
-// and the character.
+// and the character. In a box without text that lies over others it is that box.
 func (p *Page) textUnder(docX, docY float64) (near, char point, on, ok bool) {
 	box := p.LayoutBox(p.viewportW, p.lastFocused)
 	s, ok := p.boxIndex().TextAt(box, docX, docY, p.view(), func(n *dom.Node) bool {
@@ -104,8 +104,29 @@ func (p *Page) textUnder(docX, docY float64) (near, char point, on, ok bool) {
 	if !ok {
 		return near, char, false, false
 	}
+	if over := p.ElementAt(docX-p.scrollX, docY-p.scrollY); over != nil && p.covers(over, s.Node) {
+		return point{over, 0}, point{over, 0}, false, true
+	}
 	char, ok = p.pointAt(s.Node, s.Char, !s.Blank)
 	return near, char, s.On, ok
+}
+
+// covers reports whether n is in a box out of the flow that text isn't in.
+func (p *Page) covers(n, text *dom.Node) bool {
+	for ; n != nil; n = n.Up() {
+		if st := p.Styles[n]; st != nil && (st.Position == "absolute" || st.Position == "fixed") {
+			break
+		}
+	}
+	if n == nil {
+		return false
+	}
+	for ; text != nil; text = text.Up() {
+		if text == n {
+			return false
+		}
+	}
+	return true
 }
 
 // Selecting reports whether a selection follows the mouse.
@@ -227,6 +248,11 @@ func (p *Page) SelectedText() string {
 	if s := p.fieldText(); s != "" {
 		return s
 	}
+	return p.OwnSelectedText()
+}
+
+// OwnSelectedText is what is selected of the document itself, not of its fields and frames.
+func (p *Page) OwnSelectedText() string {
 	from, to, ok := p.selected()
 	if !ok {
 		return ""
@@ -715,6 +741,9 @@ func (p *Page) shownText(from, to point, picked bool) string {
 	tab := false   // due too
 	space := false // due too
 	begun := false // whether the line has text
+	if picked && from.n != nil && from.n.Type == dom.TypeText && from.off > 0 && from.off <= len(from.n.Text) {
+		begun = !strings.ContainsRune(" \t\r\n\f", rune(from.n.Text[from.off-1])) // a space after a word is one
+	}
 	flush := func() {
 		if out.Len() > 0 && breaks > 0 {
 			out.WriteString(strings.Repeat("\n", breaks))

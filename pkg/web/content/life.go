@@ -4,6 +4,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"godeep/pkg/web/dom"
 )
 
 // LifeStep is something that a page comes to once as it loads: "commit",
@@ -12,6 +14,9 @@ type LifeStep struct {
 	Name string
 	At   time.Time
 }
+
+// FrameLife is the FrameStep.Event of a LifeStep that the document of a frame has come to: Why is its name.
+const FrameLife = "life"
 
 type life struct {
 	mu    sync.Mutex
@@ -37,6 +42,22 @@ func (p *Page) reached(name string, at time.Time) {
 	l.mu.Unlock()
 	for _, fn := range tell {
 		fn(s)
+	}
+	if in := p.shownBy; in.page != nil {
+		in.page.tellLife(in.at, name)
+	}
+}
+
+// tellLife tells that the document that the iframe n shows has come to steps.
+func (p *Page) tellLife(n *dom.Node, steps ...string) {
+	r := p.framed[n]
+	if r == nil || r.far {
+		return
+	}
+	for _, name := range steps {
+		if name != "commit" { // that is frameNavigated
+			p.tellFrame(FrameStep{Event: FrameLife, Frame: r.id, Why: name, Loader: r.info.Loader})
+		}
 	}
 }
 

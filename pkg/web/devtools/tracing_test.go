@@ -3,10 +3,12 @@ package devtools
 import (
 	"encoding/base64"
 	"encoding/json"
+	"godeep/pkg/web/content"
 	"image"
 	"image/jpeg"
 	"maps"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -321,4 +323,83 @@ func TestTracedSocket(t *testing.T) {
 			t.Errorf("%s: %+v", name, l)
 		}
 	}
+}
+
+// TestPerformancePanel records a page with the panel's own button and reads what took its time.
+func TestPerformancePanel(t *testing.T) {
+	b := newTab(t, site(t, map[string]string{"/": `<!doctype html><title>x</title><p id=p>text</p><script>
+		const l = []; onmessage = () => {};
+		setInterval(() => { requestIdleCallback(() => {}); scheduler.postTask(() => {}); postMessage(1, "*"); p.animate([{ opacity: 0 }, { opacity: 1 }], 50);
+			const s = document.createElement("script"); s.text = "var a" + l.length + " = 1"; document.head.append(s); l.push(0); }, 40);
+	</script>`})+"/")
+	f, err := Open(t.Context(), content.Options{ViewportWidth: 2400, ViewportHeight: 1400, Fetcher: b.fetcher, AsyncImages: true}, b, Window{}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	b.shown = f.Session.Shows
+	img, large, text := image.NewNRGBA(image.Rect(0, 0, 800, 600)), image.NewNRGBA(image.Rect(0, 0, 2400, 1400)), ""
+	press := func(what string) bool {
+		got, _, err := f.Page.Runtime.EvalText(`(() => {
+			const all = (n) => [...n.querySelectorAll('*')].flatMap((e) => e.shadowRoot ? [e, ...all(e.shadowRoot)] : [e]);
+			const b = all(document).find((e) => (/button/i.test(e.localName) || e.getAttribute('role') === 'tab') && `+what+`.test((e.title || '') + '|' + (e.getAttribute('aria-label') || '') + '|' + e.textContent.trim()));
+			if (b) { for (const k of ['mousedown', 'mouseup']) b.dispatchEvent(new MouseEvent(k, { bubbles: true, composed: true })); b.click(); }
+			return String(!!b);
+		})()`, "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got == "true"
+	}
+	step, tries, since := 0, 0, time.Now()
+	for end := time.Now().Add(60 * time.Second); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+		b.tick()
+		b.page.RenderViewport(img, 1, nil)
+		f.Page.Tick()
+		was := step
+		switch step {
+		case 0:
+			if text, _, _ = f.Page.Runtime.EvalText(deepText, "test"); strings.Contains(text, "Accessibility") {
+				f.Show("timeline")
+				step++
+			}
+		case 1:
+			if press(`/\|Record(\||$)/`) || press(`/^Record/`) {
+				step++
+			}
+		case 2:
+			if time.Since(since) < 100*time.Millisecond { // Stop does nothing good before the recording has begun, in Chromium neither
+				break
+			}
+			since = time.Now()
+			if text, _, _ = f.Page.Runtime.EvalText(deepText, "test"); strings.Contains(text, "Tracing…\nTime\n1") && press(`/\|?Stop/`) {
+				runtime.GC()
+				step++
+			}
+		case 3:
+			if press(`/\|Bottom-up$/`) {
+				step++
+			}
+		case 4:
+			if time.Since(since) > time.Second {
+				if text, _, err = f.Page.Runtime.EvalText(deepText, "test"); err != nil {
+					t.Fatal(err)
+				}
+				f.Page.RenderViewport(large, 1, nil)
+				since = time.Now()
+				if tries++; strings.Contains(text, "Function call\n(index)") && strings.Contains(text, "Self time") {
+					shotOf(t, f.Page, "performance", 2400, 1400)
+					return
+				} else if tries == 10 {
+					end = time.Now()
+				}
+			}
+		}
+		if step != was {
+			since = time.Now()
+		}
+	}
+	shot(t, f.Page, "performance")
+	text, _, _ = f.Page.Runtime.EvalText(deepText, "test")
+	t.Errorf("stopped at step %d:\n%s", step, text)
 }

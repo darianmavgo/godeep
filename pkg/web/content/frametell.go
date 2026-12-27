@@ -247,6 +247,7 @@ func (p *Page) tellBlank(n *dom.Node) {
 	if first {
 		p.tellFrame(FrameStep{Event: "frameStartedLoading", Frame: r.id})
 	}
+	p.tellLife(n, "DOMContentLoaded", "load")
 	p.frameStops(n, loader)
 }
 

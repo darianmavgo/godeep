@@ -174,6 +174,7 @@ func (p *Page) usable(n *dom.Node) bool {
 func (p *Page) linkDone(n *dom.Node, ok bool) {
 	event := "load"
 	if !ok {
+		p.sheetLost(n)
 		event = "error"
 	}
 	_, _ = p.Runtime.Call("__dispatchEventByID", p.JSDOM.ID(n), event, false)

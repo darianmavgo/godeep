@@ -2,6 +2,7 @@ package css
 
 import (
 	"slices"
+	"sort"
 	"strings"
 
 	"godeep/pkg/web/dom"
@@ -213,6 +214,17 @@ func (r *SourceRule) take(in Rule, p *parents, of int) {
 	}
 }
 
+// Drop takes out the rules that stand in one of the places gone.
+func (s *Source) Drop(gone []Span) {
+	if len(gone) == 0 {
+		return
+	}
+	s.Rules = slices.DeleteFunc(s.Rules, func(r *SourceRule) bool {
+		i := sort.Search(len(gone), func(i int) bool { return gone[i].To > r.Head.From })
+		return i < len(gone) && gone[i].From <= r.Head.From
+	})
+}
+
 // Specificity is that of the selector i of a style rule, and of the simple ones it
 // is made of, with their texts.
 func (r *SourceRule) Specificity(i int) (all [3]int, of []SelectorPart) {
@@ -242,7 +254,10 @@ func (r *SourceRule) Specificity(i int) (all [3]int, of []SelectorPart) {
 		for k := range all {
 			all[k] += spec[k]
 		}
-		of = append(of, SelectorPart{t, spec})
+		if t[0] == '[' {
+			t = attrText(t)
+		}
+		of = append(of, SelectorPart{TwoColons(t), spec})
 	}
 	return all, of
 }
@@ -604,4 +619,15 @@ func commentedOut(comment string) (SourceProp, bool) {
 	}
 	p.Off, p.Important, p.OK = true, false, true
 	return p, true
+}
+
+// For is s for the tree of another shadow root, or for the document if that's nil: scripts
+// give several trees one sheet. The rules are the same ones.
+func (s *Source) For(scope *dom.Node) *Source {
+	if s.Scope == scope {
+		return s
+	}
+	c := *s
+	c.Scope = scope
+	return &c
 }

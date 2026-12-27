@@ -2,6 +2,7 @@ package layout
 
 import (
 	"cmp"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -1015,6 +1016,9 @@ func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, conten
 			how = st.AlignItems
 		}
 		how = aligned(how, free)
+		if math.Abs(free) < 1e-6 {
+			free = 0 // sums that were made in another order
+		}
 		before, after := p.st.Margin[0].Unit == css.UnitAuto, p.st.Margin[2].Unit == css.UnitAuto
 		switch {
 		case free > 0 && before && after:
@@ -1028,7 +1032,7 @@ func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, conten
 			dy += free
 		case how == "baseline" && down != nil:
 			dy += down[i]
-		case !before && !after && free != 0 && how != "flex-start" && how != "baseline" && !child.Anon:
+		case !before && !after && (free != 0 || child.Style != nil && (child.Style.MaxHeight.OfRoom() || child.Style.MinHeight.OfRoom())) && how != "flex-start" && how != "baseline" && !child.Anon:
 			e.stretchItem(child, free)
 		}
 		if dy != 0 {
