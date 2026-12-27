@@ -11,8 +11,7 @@ import (
 	"godeep/pkg/web/fetch"
 )
 
-// The commands of Network that change how requests go: slower, not at all, or past
-// what is kept.
+// The commands of Network that change how requests go: slower or not at all.
 
 type conditions struct {
 	Pattern string  `json:"urlPattern"`
@@ -160,23 +159,11 @@ func holdsInTurn(s, pattern string) bool {
 	return true
 }
 
-func (n *network) disableCache(c *Call) (any, error) {
-	var p struct {
-		Off bool `json:"cacheDisabled"`
-	}
-	if err := c.Bind(&p); err != nil {
-		return nil, err
-	}
-	n.s.target.Watch().DisableCache(p.Off)
-	return nil, nil
-}
-
 // free has all go as without the developer tools.
 func (n *network) free() {
 	w := n.s.target.Watch()
 	w.Emulate(nil)
 	w.Block(nil)
-	w.DisableCache(false)
 	if w.ShowsNetwork() {
 		n.show(nil)
 	}

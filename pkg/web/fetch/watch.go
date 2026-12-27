@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,15 +22,52 @@ type Watch struct {
 	mu   sync.Mutex
 	next int
 	to   map[int]func(any)
-	some atomic.Bool // is there anyone
+	some atomic.Bool  // is there anyone
+	past atomic.Int32 // see PastCache
 
 	holder atomic.Pointer[Holder] // held.go
 	holds  atomic.Int64
 
 	paces   []*pace               // slow.go
 	block   func(u *url.URL) bool // the same
-	anew    atomic.Bool
 	network atomic.Pointer[Network]
+	first   []*string // see First
+}
+
+// First has each document from now on run source before its own scripts, until stop
+// is called.
+func (w *Watch) First(source string) (stop func()) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	s := &source
+	w.first = append(w.first[:len(w.first):len(w.first)], s)
+	return func() {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		w.first = slices.DeleteFunc(slices.Clone(w.first), func(o *string) bool { return o == s })
+	}
+}
+
+// FirstScripts are those that a document that is loaded with ctx runs first.
+func FirstScripts(ctx context.Context) []string {
+	w, _ := ctx.Value(watchKey{}).(*Watch)
+	if w == nil {
+		return nil
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var l []string
+	for _, s := range w.first {
+		l = append(l, *s)
+	}
+	return l
+}
+
+// PastCache has the requests go past what is kept, as if each asked for that with
+// the cache mode "reload", until stop is called: "Disable cache" of the tools.
+func (w *Watch) PastCache() (stop func()) {
+	w.past.Add(1)
+	return sync.OnceFunc(func() { w.past.Add(-1) })
 }
 
 // Listen has fn told of each step from now on: *Sent, *Answered, *Came and *Ended,
@@ -73,14 +111,32 @@ type Sent struct {
 	Header    http.Header // all of it if Wire, else what the page gave
 	Wire      bool
 	Body      []byte
-	From      string       // who asked, a Referrer
-	Stack     []StackFrame // of the script that asked, the innermost first
+	From      string     // who asked, a Referrer
+	By        *Initiator // nil: it isn't known
+	Priority  string     // Request.Priority
 	At        time.Time
-	Redirect  *Answered            // the answer that led here
+	Redirect  *Answered // the answer that led here
+	Gesture   bool
 	Cookies   []cookies.Considered // that go along or stay behind
 	Elsewhere bool                 // the site has some in another partition
-	Gesture   bool
-	Rule      string // the ID of the Conditions that it goes under
+	Rule      string               // the ID of the Conditions that it goes under
+	asked     Request
+}
+
+// Again is the request as the page made it, to be made once more.
+func (s *Sent) Again() Request {
+	r := s.asked
+	r.Header, r.OnHead, r.OnBody, r.Begun = r.Header.Clone(), nil, nil, time.Time{}
+	return r
+}
+
+// Initiator is what has made a page ask for something.
+type Initiator struct {
+	Type      string       // "parser", "script" or "other"
+	URL       string       // of the document, the style sheet or the module that names it
+	Line, Col int          // there, from 1; 0: not known
+	Stack     []StackFrame // of the script that ran, the innermost first
+	Blocks    string       // "Blocking" or "NonBlocking", for scripts and style sheets
 }
 
 // StackFrame is a function of a script that runs.
@@ -165,12 +221,13 @@ type watched struct {
 	document  string
 	page      string
 	r         Request
+	spaceOf   func(host string) string
 	times     timed
+	begun     time.Time
 	jar       *cookies.CookieJar // nil if no cookies go with it, nor are kept
 	asked     cookies.Asked
 	takes     []cookies.Considered
 	elsewhere bool
-	begun     time.Time
 
 	mu     sync.Mutex
 	sent   bool
@@ -268,7 +325,7 @@ func (t *watched) step(method, address string, h http.Header) *Sent {
 		method = http.MethodGet
 	}
 	return &Sent{ID: t.id, Document: t.document, Page: t.page, Kind: t.kind(), Method: method, URL: address, Header: h, Body: t.r.Body,
-		From: t.r.Referrer, Stack: t.r.Stack, At: time.Now(), Gesture: t.kind() == "document" && !t.r.Unasked}
+		From: t.r.Referrer, By: t.r.By, Priority: t.r.Priority, At: time.Now(), Gesture: t.kind() == "document" && !t.r.Unasked, asked: t.r}
 }
 
 // answered is told of the answer to r, before anything is taken from it.
@@ -277,7 +334,7 @@ func (t *watched) answered(r *http.Request, resp *http.Response, kept string) {
 		return
 	}
 	a := answerOf(t.id, r, resp)
-	a.Kept = kept
+	a.Kept, a.Space = kept, t.spaceOf(r.URL.Hostname())
 	a.Timing = t.times.done()
 	if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" && t.r.Method != http.MethodOptions {
 		t.preflight(r, a)
@@ -465,8 +522,9 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 		t.ends(nil, ErrInspector)
 		return nil, ErrInspector
 	}
-	if t.w.anew.Load() {
-		t.r.Cache, r.Cache = "reload", "reload"
+	t.spaceOf = f.hosts.spaceOf
+	if t.w.past.Load() > 0 && !strings.EqualFold(r.Cache, "only-if-cached") { // InspectorNetworkAgent::PrepareRequest
+		r.Cache = "reload"
 	}
 	res, err := f.do(t.times.trace(context.WithValue(ctx, watchedKey{}, t)), t.follow(r))
 	t.ends(res, err)

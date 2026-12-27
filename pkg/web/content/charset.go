@@ -315,10 +315,17 @@ func encodeQuery(name, ref string) string {
 
 // Decoded is body as text, by the encoding that it or its Content-Type names, for
 // the developer tools.
-func Decoded(contentType string, body []byte) string {
+func Decoded(contentType string, body []byte) string { return decoded(contentType, body, "") }
+
+// Decoded is the same for a file of p, which has p's encoding if nothing names another.
+func (p *Page) Decoded(contentType string, body []byte) string {
+	return decoded(contentType, body, p.charset)
+}
+
+func decoded(contentType string, body []byte, or string) string {
 	name := cmp.Or(marked(body), charsetOf(contentType))
 	if name == "" && strings.Contains(strings.ToLower(contentType), "html") {
 		name = metaCharset(body)
 	}
-	return decodeAs(name, body)
+	return decodeAs(cmp.Or(name, or), body)
 }

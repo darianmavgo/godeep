@@ -53,9 +53,6 @@ func (w *Watch) Block(block func(u *url.URL) bool) {
 	w.block = block
 }
 
-// DisableCache has nothing used that is kept, as when a page is loaded anew.
-func (w *Watch) DisableCache(off bool) { w.anew.Store(off) }
-
 func (w *Watch) paceFor(u *url.URL) *pace {
 	w.mu.Lock()
 	defer w.mu.Unlock()

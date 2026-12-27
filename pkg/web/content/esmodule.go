@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"godeep/pkg/web/dom"
@@ -62,6 +63,8 @@ type moduleWalk struct {
 	names *moduleNames
 	base  *url.URL
 
+	watched bool // by the developer tools
+
 	mu   sync.Mutex
 	seen map[string]bool
 	left int
@@ -86,7 +89,7 @@ func (p *Page) walkModules(nonce string, el *dom.Node) *moduleWalk {
 		from.cors, from.crossorigin, from.policy = e.cors, e.crossorigin, e.policy
 	}
 	return &moduleWalk{p: p, ctx: p.loading(), names: &p.names, base: p.Base, seen: map[string]bool{}, left: 1, done: make(chan struct{}),
-		from: from}
+		from: from, watched: fetch.Watching(p.ctxOrBG())}
 }
 
 // fetchImports downloads what the module src at modURL needs. The walk is
@@ -130,14 +133,14 @@ func (p *Page) fetchModule(by, address, kind string) <-chan struct{} {
 		}
 	}
 	p.modules.mu.Unlock()
-	w.want(address, kind, by, policy)
+	w.want(address, kind, by, policy, w.from.by)
 	w.finished(nil)
 	return w.done
 }
 
 // want adds the module at address, which the script by imports under its referrer
 // policy.
-func (w *moduleWalk) want(address, kind, by, policy string) {
+func (w *moduleWalk) want(address, kind, by, policy string, asks *fetch.Initiator) {
 	key := moduleKey(address, kind)
 	w.mu.Lock()
 	seen := w.seen[key]
@@ -149,7 +152,7 @@ func (w *moduleWalk) want(address, kind, by, policy string) {
 	if seen {
 		return
 	}
-	f := w.file(address, kind, by, policy)
+	f := w.file(address, kind, by, policy, asks)
 	then := func() {
 		if f.err == nil {
 			w.follow(address, f)
@@ -171,7 +174,13 @@ func (w *moduleWalk) follow(address string, f *moduleFile) {
 	for _, r := range f.imports {
 		// The engine tells of a name that means nothing.
 		if u, err := w.names.resolve(address, r.Specifier, w.base); err == nil {
-			w.want(u, r.Type, address, f.policy)
+			var by *fetch.Initiator
+			if w.watched {
+				before := f.src[:min(max(0, r.Pos), len(f.src))]
+				by = &fetch.Initiator{Type: "script", URL: address, Line: strings.Count(before, "\n") + 1,
+					Col: len(utf16.Encode([]rune(before[strings.LastIndexByte(before, '\n')+1:]))) + 1, Blocks: "NonBlocking"}
+			}
+			w.want(u, r.Type, address, f.policy, by)
 		}
 	}
 }
@@ -193,7 +202,7 @@ func (w *moduleWalk) finished(err error) {
 
 // file returns the module at address, whose download it starts if there is none.
 // One that failed is tried again.
-func (w *moduleWalk) file(address, kind, by, policy string) *moduleFile {
+func (w *moduleWalk) file(address, kind, by, policy string, asks *fetch.Initiator) *moduleFile {
 	all, key := &w.p.modules, moduleKey(address, kind)
 	all.mu.Lock()
 	defer all.mu.Unlock()
@@ -214,6 +223,7 @@ func (w *moduleWalk) file(address, kind, by, policy string) *moduleFile {
 		start := time.Now()
 		from := w.from
 		from.integrity, from.policy, from.kind = w.names.integrityOf(address), policy, kind
+		from.by = asks
 		if u, err := url.Parse(by); err == nil && u.Scheme != "" { // else an inline script
 			from.doc.url = u
 		} else {
