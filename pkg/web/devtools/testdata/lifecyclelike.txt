@@ -1,0 +1,45 @@
+== plain
+frame 1: DOMContentLoaded
+frame 1: load
+all of frame 1: DOMContentLoaded init load networkAlmostIdle networkIdle
+== outer
+frame 1: DOMContentLoaded
+frame 2: DOMContentLoaded
+frame 2: load
+frame 1: load
+all of frame 1: DOMContentLoaded init load networkAlmostIdle networkIdle
+all of frame 2: DOMContentLoaded init init load
+== nested
+frame 1: DOMContentLoaded
+frame 2: DOMContentLoaded
+frame 3: DOMContentLoaded
+frame 3: load
+frame 2: load
+frame 1: load
+all of frame 1: DOMContentLoaded init load networkAlmostIdle networkIdle
+all of frame 2: DOMContentLoaded init init load
+all of frame 3: DOMContentLoaded init init load
+== blank
+all of frame 1: DOMContentLoaded init load networkAlmostIdle networkIdle
+all of frame 2: DOMContentLoaded init init load
+== none
+frame 2: DOMContentLoaded
+frame 2: load
+frame 1: DOMContentLoaded
+frame 1: load
+all of frame 1: DOMContentLoaded init load networkAlmostIdle networkIdle
+all of frame 2: DOMContentLoaded init init load
+== srcdoc
+frame 1: DOMContentLoaded
+frame 2: DOMContentLoaded
+frame 2: load
+frame 1: load
+all of frame 1: DOMContentLoaded init load networkAlmostIdle networkIdle
+all of frame 2: DOMContentLoaded init init load
+== enabled again
+frame 1: DOMContentLoaded
+frame 1: load
+frame 2: DOMContentLoaded
+frame 2: load
+all of frame 1: DOMContentLoaded commit load networkAlmostIdle networkIdle
+all of frame 2: DOMContentLoaded commit load
