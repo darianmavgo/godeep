@@ -2356,6 +2356,10 @@ func (d *DOM) attrChanged(n *dom.Node, k string) {
 		d.restyled(n)
 		return
 	}
+	if h, ok := d.host.(interface{ AttrChanged(*dom.Node) }); ok {
+		h.AttrChanged(n)
+		return
+	}
 	d.changed()
 }
 
