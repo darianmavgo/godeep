@@ -104,6 +104,9 @@ func browseCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error 
 		return gomium.RunModes(ctx, opts, st, env.out())
 	}
 	if opts.Headless {
+		if st, err := godeepDB(ctx, env); err == nil && st != nil {
+			imageSecrets(ctx, st)
+		}
 		return gomium.RunHeadless(ctx, opts, webTermEnv(ctx, env, p, false))
 	}
 	// SQLite files are Sqliter's.
