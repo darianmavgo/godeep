@@ -543,6 +543,7 @@ type Page struct {
 	socketWatch                           socketWatch
 	Failure                               error // see Options.Failure
 	frameCount                            *atomic.Int32
+	life                                  life
 	trace                                 *trace.Page // what the Performance panel records; nil: nothing
 	drawn                                 framesDrawn
 	largests                              int // candidates that a recording was told of

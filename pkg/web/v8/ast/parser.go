@@ -1643,7 +1643,7 @@ func (p *parser) class(decl bool) *ClassExpr {
 				p.fn = up
 				f.End = p.cur.End
 				p.next()
-				m.Kind, m.Fn = "static-block", f
+				m.Kind, m.Fn, m.Pos, m.End = "static-block", f, f.Pos, f.End
 				c.Members = append(c.Members, m)
 				continue
 			}
@@ -1736,6 +1736,7 @@ func (p *parser) class(decl bool) *ClassExpr {
 				m.Init = p.assignIn()
 				p.fn = up
 			}
+			m.Pos, m.End = start.Pos, p.prevEnd
 			p.semi()
 		}
 		c.Members = append(c.Members, m)

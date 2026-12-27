@@ -962,6 +962,12 @@ func (r *resolver) class(c *ClassExpr) {
 		r.key(&m.Key)
 		add := func(d Stmt) {
 			f := *field(m.Static)
+			if m.End > 0 {
+				if f.End == f.Pos {
+					f.Pos = m.Pos
+				}
+				f.End = m.End
+			}
 			f.Body = append(f.Body, d)
 		}
 		si := 0

@@ -313,6 +313,7 @@ type (
 		Pos, End   int
 	}
 	ClassMember struct {
+		Pos, End int // of a field or a static block
 		Kind   string // "method", "get", "set", "field", "static-block", "accessor"
 		Static bool
 		Key    PropKey

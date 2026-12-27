@@ -32,7 +32,8 @@ func (s *Shared) Copy() *BytecodeArray {
 // copy is t for the isolate that src belongs to. s is locked.
 func (s *Shared) copy(t *BytecodeArray, src *Source) *BytecodeArray {
 	ba := *t
-	ba.src, ba.start, ba.fn = src, int32(t.Start()), nil
+	start, end := t.Extent()
+	ba.src, ba.start, ba.end, ba.fn = src, int32(start), int32(end), nil
 	if t.fn != nil {
 		ba.shared, ba.first = s, t
 	} else {

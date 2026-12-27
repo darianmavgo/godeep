@@ -56,6 +56,7 @@ func (p *Page) TraceFrame(r *trace.Recorder) trace.Args {
 
 // traceStart is told of a new page, whose first part took from parsed until now.
 func (p *Page) traceStart(ctx context.Context, parsed time.Time) {
+	p.reached("commit", parsed)
 	var around *trace.Page
 	if p.iframeDepth > 0 && p.joint.page != nil && p.joint.page != p {
 		around = p.joint.page.trace
@@ -103,6 +104,9 @@ func (p *Page) traceLayers(r *trace.Recorder) {
 
 // traceLoad is told of the steps of a load.
 func (p *Page) traceLoad(step string) {
+	if step == "DOMContentLoaded" || step == "load" {
+		p.reached(step, time.Now())
+	}
 	r := p.trace.On()
 	if r == nil {
 		return
@@ -124,6 +128,9 @@ const paintTiming = "loading,rail," + trace.Timeline
 
 // tracePainted records a paint of Paint Timing. largest is nil but for that.
 func (p *Page) tracePainted(name string, largest *part) {
+	if largest == nil {
+		p.reached(name, time.Now())
+	}
 	r := p.trace.On()
 	if r == nil {
 		return

@@ -93,7 +93,6 @@ func newPages(s *Session) Part {
 			"disable":      func(*Call) (any, error) { p.on = false; return nil, nil },
 			"getFrameTree": p.tree,
 			"reload":       p.reload,
-			"navigate":     p.navigate,
 		},
 		Page: p.page,
 	}
@@ -114,20 +113,6 @@ func (p *pages) reload(c *Call) (any, error) {
 	return nil, nil
 }
 
-func (p *pages) navigate(c *Call) (any, error) {
-	var in struct {
-		URL string `json:"url"`
-	}
-	if err := c.Bind(&in); err != nil {
-		return nil, err
-	}
-	if u, err := url.Parse(in.URL); err != nil || u.Scheme == "" {
-		return nil, &Error{Code: serverError, Message: "Cannot navigate to invalid URL"}
-	}
-	p.s.target.Navigate(in.URL)
-	return map[string]any{"frameId": p.s.FrameID()}, nil
-}
-
 // Timestamp is t as the protocol's MonotonicTime.
 func Timestamp(t time.Time) float64 { return recording.Seconds(t) }
 
@@ -136,8 +121,4 @@ func (p *pages) page(shown *content.Page) {
 		return
 	}
 	p.s.Event("Page.frameNavigated", map[string]any{"frame": p.s.frame(), "type": "Navigation"})
-	// The tab shows a page once it can be seen: its document is there.
-	now := map[string]any{"timestamp": Timestamp(time.Now())}
-	p.s.Event("Page.domContentEventFired", now)
-	p.s.Event("Page.loadEventFired", now)
 }

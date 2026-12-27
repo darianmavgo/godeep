@@ -36,11 +36,12 @@ type (
 type Isolate struct {
 	*realmState // of the realm that runs
 
-	frames  ignition.FramePool
-	started []started // scripts whose unused syntax trees are still there
-	shapes  *value.ShapeTree
-	guarded guarded
-	shown   map[*value.Function]string // names that MarkBuiltin gave to functions without one
+	frames   ignition.FramePool
+	reported map[*ignition.BytecodeArray]bool // see TakeCovered
+	started  []started                        // scripts whose unused syntax trees are still there
+	shapes   *value.ShapeTree
+	guarded  guarded
+	shown    map[*value.Function]string // names that MarkBuiltin gave to functions without one
 
 	collation *collate.Order // of localeCompare without a language
 	place     *place         // nil: this computer's

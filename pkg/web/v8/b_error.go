@@ -231,8 +231,14 @@ func (s *callSite) name() string {
 // inferred names an anonymous function after what it was assigned to, such
 // as Foo.bar for Foo.prototype.bar = function() {}.
 func (s *callSite) inferred() string {
-	b := s.ba()
-	if b == nil || b.Src() == nil || b.IsEval || b.Name == "<script>" || b.Start() > len(b.Src().Text) {
+	if b := s.ba(); b != nil {
+		return inferredName(b)
+	}
+	return ""
+}
+
+func inferredName(b *ignition.BytecodeArray) string {
+	if b.Src() == nil || b.IsEval || b.Name == "<script>" || b.Start() > len(b.Src().Text) {
 		return ""
 	}
 	before := b.Src().Text[:b.Start()]

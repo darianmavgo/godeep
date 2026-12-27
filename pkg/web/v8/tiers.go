@@ -56,6 +56,9 @@ func (iso *Isolate) runJS(ctx context.Context, fn *value.Function, this V, args 
 	ba := ignition.Prepare(fn)
 	fb := fn.Feedback
 	fb.InvocationCount++
+	if iso.frames.Calls != nil {
+		return ignition.RunWithTarget(ctx, iso, fn, this, args, newTarget)
+	}
 	if score := fb.InvocationCount + fb.LoopTicks/16; score >= iso.cfg.SparkplugThreshold {
 		iso.baseline(ba)
 		tier := value.TierSparkplug
@@ -159,7 +162,7 @@ func (iso *Isolate) OnLoopBackEdge(fn *value.Function) bool {
 		fn.CurrentTier = value.TierSparkplug
 		iso.OSRCount++
 	}
-	return fb.LoopTicks/16 >= iso.cfg.TurboshaftThreshold && fb.DeoptCount < iso.cfg.MaxDeoptsBeforePin &&
+	return iso.frames.Calls == nil && fb.LoopTicks/16 >= iso.cfg.TurboshaftThreshold && fb.DeoptCount < iso.cfg.MaxDeoptsBeforePin &&
 		maglev.CanCompileLoops(fn.Bytecode.(*ignition.BytecodeArray))
 }
 

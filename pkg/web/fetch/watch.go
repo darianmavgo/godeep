@@ -37,7 +37,8 @@ type Watch struct {
 	changed chan struct{} // closed when paces are others
 	extra   atomic.Pointer[http.Header]
 	direct  atomic.Bool
-	first   []*string // see First
+	first   []*string    // see First
+	covers  atomic.Int32 // see Cover
 
 	around atomic.Pointer[Watch] // see WithInnerWatch
 }
@@ -54,6 +55,19 @@ func (w *Watch) First(source string) (stop func()) {
 		defer w.mu.Unlock()
 		w.first = slices.DeleteFunc(slices.Clone(w.first), func(o *string) bool { return o == s })
 	}
+}
+
+// Cover has each document from now on count the calls of its functions, until stop is
+// called.
+func (w *Watch) Cover() (stop func()) {
+	w.covers.Add(1)
+	return sync.OnceFunc(func() { w.covers.Add(-1) })
+}
+
+// Covered reports whether a document that is loaded with ctx does.
+func Covered(ctx context.Context) bool {
+	w, _ := ctx.Value(watchKey{}).(*Watch)
+	return w != nil && w.covers.Load() > 0
 }
 
 // FirstScripts are those that a document that is loaded with ctx runs first.

@@ -614,6 +614,9 @@ func (p *Page) EnsureJS() error {
 			return err
 		}
 	}
+	if fetch.Covered(p.ctxOrBG()) {
+		rt.Cover(true)
+	}
 	for _, src := range fetch.FirstScripts(p.ctxOrBG()) { // of the developer tools
 		if err := rt.Eval(src, ""); err != nil {
 			p.AddConsole("error", err.Error())

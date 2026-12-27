@@ -175,6 +175,8 @@ type FramePool struct {
 	scratch []*Scratch
 	caught  [4]caught // the last ones that scripts caught in this task
 	nCaught int
+	// Calls, if it isn't nil, counts those of each function.
+	Calls map[*BytecodeArray]int
 }
 
 // caught is an exception that a script caught. It does not keep the value,
@@ -407,11 +409,14 @@ func Run(ctx Ctx, h Host, fn *value.Function, this V, args []V) (V, error) {
 func RunWithTarget(ctx Ctx, h Host, fn *value.Function, this V, args []V, newTarget V) (V, error) {
 	ba := Prepare(fn)
 	keep := ba.IsAsync || ba.IsGenerator
+	pool := h.Frames()
+	if pool.Calls != nil {
+		pool.Calls[ba]++
+	}
 	var f *frame
 	if keep {
 		f = &frame{regs: make([]V, ba.NumRegs)}
 	} else {
-		pool := h.Frames()
 		f = pool.get()
 		f.regs = h.Regs(ba.NumRegs)
 		defer func() {

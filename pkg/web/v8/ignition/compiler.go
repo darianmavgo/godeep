@@ -213,7 +213,7 @@ func newCompiler(ba *BytecodeArray, f *ast.Func) *compiler {
 func compileFunc(ba *BytecodeArray) {
 	f := ba.fn
 	ba.fn, ba.Compiled = nil, &Compiled{}
-	ba.start = int32(f.Pos)
+	ba.start, ba.end = int32(f.Pos), int32(f.End)
 	c := newCompiler(ba, f)
 	c.scope = f.Scope.Parent
 	n := int32(len(f.Params))

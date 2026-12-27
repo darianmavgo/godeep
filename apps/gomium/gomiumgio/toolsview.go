@@ -40,6 +40,7 @@ type toolsView struct {
 	acts      []toolsAct   // that wait for the page
 	acting    func()       // is told when the one that goes on is done
 	overStale atomic.Bool  // what they draw over the page is to be drawn again
+	steps     toolsSteps   // see History
 	ended     bool
 	quiet     atomic.Bool // ended, and its session asks nothing more
 

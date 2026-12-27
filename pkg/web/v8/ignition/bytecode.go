@@ -303,7 +303,7 @@ type BytecodeArray struct {
 	IsEval      bool
 	Guarded     bool  // calls from a page are checked: see Isolate.Guard
 	Top         any   // graph of Turboshaft's code, which optimized code calls directly
-	start       int32 // source offset of the function
+	start, end  int32 // where the function is in the source
 	self        bool
 	opts        ast.Options // of the enclosing eval code
 	src         *Source
@@ -403,6 +403,15 @@ func (ba *BytecodeArray) Start() int {
 		return ba.fn.Pos
 	}
 	return int(ba.start)
+}
+
+// Extent is where this function is in the source. It is empty for one that isn't there
+// itself: a script, or the constructor of a class that has none.
+func (ba *BytecodeArray) Extent() (start, end int) {
+	if ba.fn != nil {
+		return ba.fn.Pos, ba.fn.End
+	}
+	return int(ba.start), int(ba.end)
 }
 
 // Pos returns the source range recorded for the instruction at pc, or the
