@@ -487,3 +487,23 @@ func TestTargetActivate(t *testing.T) {
 		}
 	}
 }
+
+// The issues of a frame that is a target come to the session with it, and not to the
+// page's.
+func TestTargetFrameIssues(t *testing.T) {
+	far := strings.Replace(site(t, map[string]string{"/far": `<title>Far</title><script>1</script>`}), "127.0.0.1", "localhost", 1)
+	at := site(t, map[string]string{"/": `<!doctype html><title>One</title><div id=d></div><script>1</script>`})
+	c := connectTargets(t, newTab(t, at+"/"))
+	c.call("", "Audits.enable", "")
+	c.call("", "Target.setAutoAttach", attachAll)
+	c.eval(fmt.Sprintf(`d.innerHTML = '<iframe width=200 height=100 src="%s/far"></iframe>'; 0`, far))
+	f := c.attached("", "iframe")
+	c.call(f.SessionID, "Audits.enable", "")
+	c.call(f.SessionID, "Runtime.runIfWaitingForDebugger", "")
+	c.take("the frame's issue", func(m targetMessage) bool {
+		return m.Method == "Audits.issueAdded" && m.SessionID == f.SessionID && strings.Contains(string(m.Params), "QuirksModeIssue")
+	})
+	if c.still(); c.has("Audits.issueAdded") {
+		t.Error("the page's session has it too")
+	}
+}
