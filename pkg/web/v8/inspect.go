@@ -1093,12 +1093,12 @@ func (iso *Isolate) Fault(err error) (src *Script, line, col int, frames []Frame
 			frames, led = iso.framesOf(sites), t.led.alive()
 		}
 	}
+	if je.At != nil && je.At.Source != nil {
+		return je.At.Source, je.At.Line - 1, je.At.Col - 1, frames, led
+	}
 	if b := je.Code; b != nil && b.Src() != nil && !b.Src().Internal {
 		_, _, line, col = position(b, je.PC)
 		return b.Src(), line - 1, col - 1, frames, led
-	}
-	if je.At != nil && je.At.Source != nil {
-		return je.At.Source, je.At.Line - 1, je.At.Col - 1, frames, led
 	}
 	if len(frames) > 0 {
 		return frames[0].Script, frames[0].Line, frames[0].Column, frames, led

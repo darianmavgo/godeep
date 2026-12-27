@@ -99,6 +99,9 @@ func isCall(op Opcode) bool {
 // own is the place that the instruction at pc has itself.
 func (d *DebugInfo) own(pc int) (int, bool) {
 	if at, ok := d.awaits[pc]; ok {
+		if op := d.ba.Code[pc].Op; op <= OpLdaSelf || op == OpLdaContext && d.ba.Code[pc].C == 0 {
+			return 0, false // these can't fail, so V8 gives them no place (IsWithoutExternalSideEffects)
+		}
 		return at, true
 	}
 	switch d.ba.Code[pc].Op {

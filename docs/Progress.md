@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1346 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1347 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1615,6 +1615,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Sources: breakpoints from a page's first script on, and in workers | 2026-12-27 06:28 | n/a |  | The tools go over to a page before its first script runs, so breakpoints and debugger statements hold while it loads; a load that is given up gives them back. A worker that is held has its breakpoints first, and stops for itself. TestToolsPauseLoading in Gomium's window, TestDebuggerFromTheStart, TestDebuggerInWorkers. Missing: scripts of frames. |
 | Sources: breakpoints, stepping, scopes | 2026-12-27 05:50 | n/a |  | The Debugger domain on the engine's own debugger: breakpoints, stepping, call stacks, scopes, evaluating in a frame, pauses on exceptions and debugger statements; pauses end when the tools close or the page is left. 242 of V8's 546 inspector tests of the debugger pass. Missing: stacks through awaits, breakpoints before a page's first script, scripts of frames, WebAssembly. |
 | Sources: errors of typed code | 2026-12-27 09:23 | n/a |  | Errors of code typed while paused say where it was typed (eval at f) and where the function has stopped; syntax errors point into the typed text. V8's runtime inspector tests: 53 of 150. |
+| Sources: pausing on exceptions | 2026-12-27 09:38 | n/a |  | An exception in async code stops the page once and not again in each function that awaits it, evaluations of the tools for themselves stop nothing, syntax errors in eval count as caught. 47 of 54 of V8's tests for it pass; left: modules with import defer, WebAssembly, reconnecting. Not yet seen natively. |
 | Sources: scripts of frames | 2026-12-27 08:41 | n/a |  | Scripts of frames are listed under their frame, stop at breakpoints from the first one on, and show their variables; script numbers are unique in the page. Host tests, V8's own debugger tests 262 of 546. Left: a pause shows only the functions of the frame's own engine, stepping doesn't go from a frame into the page. |
 | Sources: short scripts listed | 2026-12-27 08:41 | n/a |  | The last 256 KB of short scripts stay known after they ran, so tools that are opened later list them. |
 | Sources: variables without a value yet | 2026-12-27 08:41 | n/a |  | The Scope pane shows value unavailable for let, const and class that aren't reached, in functions, blocks and whole scripts, as V8's tests expect. Left: variables of modules that aren't captured. |

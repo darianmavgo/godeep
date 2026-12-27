@@ -120,6 +120,7 @@ type Debugger struct {
 	careful bool
 	scripts map[*Script]*debugScript
 	inside  int // the debugger runs something itself
+	quiet   int // see Quietly
 	next    Step
 	enters  bool // a step over calls asks On.Enters
 	restart *ignition.CallInfo
@@ -144,6 +145,10 @@ type Debugger struct {
 	suspended    *ignition.CallInfo
 	suspendedFor *value.JSPromise
 	functions    []counted // see Number
+
+	// outer has the promises that others have been resolved to, until those are told of it by
+	// a job (promise_handled_by_symbol).
+	outer map[*value.JSPromise]*value.JSPromise
 }
 
 // Debug makes the scripts of iso ones that can be debugged, or returns what does.
@@ -816,6 +821,13 @@ func (d *Debugger) PauseNow(ctx Ctx, why Reasons) error {
 	return d.pause(ctx, c, &Pause{Why: why}, last)
 }
 
+// Quietly runs fn, whose exceptions stop nothing.
+func (d *Debugger) Quietly(fn func()) {
+	d.quiet++
+	defer func() { d.quiet-- }()
+	fn()
+}
+
 // CanPause reports whether a script of the page runs.
 func (d *Debugger) CanPause() bool {
 	if d.inside == 0 {
@@ -994,7 +1006,7 @@ func (d *Debugger) promising(fn *value.Function) int {
 // there is a function to show (Isolate::WalkCallStackAndPromiseTree). kind is who gets
 // it first (PredictExceptionCatcher).
 func (d *Debugger) catcher(p *value.JSPromise, rejection bool) (caught bool, kind int, shown bool) {
-	follow := p != nil && p.State == value.PromisePending && len(p.Reactions) > 0
+	follow := p != nil && p.State == value.PromisePending && (len(p.Reactions) > 0 || d.outer[p] != nil)
 	job := d.iso.jobPromise
 	see := false
 	for x := d.iso.top; x != nil; x = x.Up {
@@ -1079,7 +1091,19 @@ func (d *Debugger) handled(p *value.JSPromise, shown *bool, depth int) bool {
 		caught = caught || next != nil && d.handled(next, shown, depth+1)
 		yes, no = yes || caught, no || !caught
 	}
-	return yes && !no
+	if yes && !no {
+		return true
+	}
+	next := d.outer[p]
+	return next != nil && d.handled(next, shown, depth+1)
+}
+
+// leads notes that what becomes of p becomes of next.
+func (d *Debugger) leads(p, next *value.JSPromise) {
+	if d.outer == nil {
+		d.outer = map[*value.JSPromise]*value.JSPromise{}
+	}
+	d.outer[p] = next
 }
 
 // Throws is Debug::OnThrow.
@@ -1091,7 +1115,7 @@ func (iso *Isolate) Throws(ctx Ctx, c *ignition.CallInfo, e *ignition.JSExceptio
 		}
 		return nil
 	}
-	if err := d.exception(ctx, c, e.Val, nil, false); err != nil {
+	if err := d.exception(ctx, c, e, nil, false); err != nil {
 		return err
 	}
 	d.onThrow(c)
@@ -1104,15 +1128,16 @@ func (d *Debugger) rejects(ctx Ctx, p *value.JSPromise, v V) error {
 	if c == nil || d.inside > 0 {
 		return nil
 	}
-	return d.exception(ctx, c, v, p, true)
+	return d.exception(ctx, c, &ignition.JSException{Val: v}, p, true)
 }
 
 // exception is Debug::OnException.
-func (d *Debugger) exception(ctx Ctx, c *ignition.CallInfo, v V, of *value.JSPromise, rejection bool) error {
-	if !d.Caught && !d.Uncaught {
+func (d *Debugger) exception(ctx Ctx, c *ignition.CallInfo, e *ignition.JSException, of *value.JSPromise, rejection bool) error {
+	if !d.Caught && !d.Uncaught || d.quiet > 0 {
 		return nil
 	}
 	caught, kind, shown := d.catcher(of, rejection)
+	caught = caught || e.At != nil && e.At.Source != nil // V8 takes a script that can't be compiled for caught
 	if !shown || caught && !d.Caught || !caught && !d.Uncaught {
 		return nil
 	}
@@ -1121,7 +1146,7 @@ func (d *Debugger) exception(ctx Ctx, c *ignition.CallInfo, v V, of *value.JSPro
 			return nil
 		}
 	}
-	p := &Pause{Why: ForException, Exception: v, Uncaught: !caught}
+	p := &Pause{Why: ForException, Exception: e.Val, Uncaught: !caught}
 	if rejection || kind == caughtByAwait || kind == caughtByPromise {
 		p.Why = ForRejection
 	}
