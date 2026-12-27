@@ -1,0 +1,25 @@
+=== requests
+GET /cross by map[initiatorIPAddressSpace:Loopback initiatorIsSecureContext:true localNetworkAccessRequestPolicy:PermissionBlock]
+GET /cross text "HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Headers: *\r\nConnection: close\r\n\r\n"
+GET /early by map[initiatorIPAddressSpace:Loopback initiatorIsSecureContext:true localNetworkAccessRequestPolicy:PermissionBlock]
+GET /early text "HTTP/1.1 200 OK\r\nx-late: 1\r\nConnection: close\r\n\r\n"
+GET /empty by map[initiatorIPAddressSpace:Loopback initiatorIsSecureContext:true localNetworkAccessRequestPolicy:PermissionBlock]
+GET /empty text "HTTP/1.1 204 No Content\r\nZ: 1\r\nA: 2\r\nConnection: close\r\n\r\n"
+GET /folded by map[initiatorIPAddressSpace:Loopback initiatorIsSecureContext:true localNetworkAccessRequestPolicy:PermissionBlock]
+GET /folded text "HTTP/1.0 200 OK\r\nX-C: a\r\nx-d:\r\nCache-Control: max-age=100\r\n\r\n"
+GET /frame by map[initiatorIPAddressSpace:Loopback initiatorIsSecureContext:true localNetworkAccessRequestPolicy:PermissionBlock]
+GET /frame text "HTTP/1.1 200 Fine\r\nx-b:  two \r\nX-A: one\r\nX-b: three\r\ncontent-type: text/html\r\nTransfer-Encoding: chunked\r\nconnection: close\r\n\r\n"
+GET /pic by map[initiatorIPAddressSpace:Loopback initiatorIsSecureContext:true localNetworkAccessRequestPolicy:PermissionBlock]
+GET /pic text "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n"
+GET /redirect by map[initiatorIPAddressSpace:Loopback initiatorIsSecureContext:true localNetworkAccessRequestPolicy:PermissionBlock]
+GET /redirect text "HTTP/1.1 302 Found\r\nLocation: /empty\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+GET /worker.js by map[initiatorIPAddressSpace:Loopback initiatorIsSecureContext:true localNetworkAccessRequestPolicy:PermissionBlock]
+GET /worker.js text "HTTP/1.1 200 OK\r\nContent-Type: text/javascript\r\nConnection: close\r\n\r\n"
+OPTIONS /cross by map[initiatorIPAddressSpace:Loopback initiatorIsSecureContext:true localNetworkAccessRequestPolicy:PermissionBlock]
+OPTIONS /cross text "HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Headers: *\r\nConnection: close\r\n\r\n"
+=== reload
+GET / by nobody
+GET / text "HTTP/1.1 200 OK\r\ncontent-TYPE: text/html\r\nConnection: close\r\n\r\n"
+=== going on
+GET /next by map[initiatorIPAddressSpace:Loopback initiatorIsSecureContext:true localNetworkAccessRequestPolicy:Allow]
+GET /next text "HTTP/1.1 200 Fine\r\nx-b:  two \r\nX-A: one\r\nX-b: three\r\ncontent-type: text/html\r\nTransfer-Encoding: chunked\r\nconnection: close\r\n\r\n"

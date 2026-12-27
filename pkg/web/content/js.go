@@ -3550,6 +3550,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "lock":
 		return p.lockHost(a[1:]), nil
 	case "speculate":
+		p.rulesChange()
 		p.speculate("now", nil)
 		return nil, nil
 	case "files":
