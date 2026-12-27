@@ -210,6 +210,7 @@ type Session struct {
 	run    *scripts // the part for Runtime
 	nodes  *Nodes
 	over   bool
+	files  streams
 	direct atomic.Pointer[Commands] // of all parts, by their whole names
 
 	mu     sync.Mutex // for send: messages go one at a time, in order

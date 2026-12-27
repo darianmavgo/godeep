@@ -230,7 +230,7 @@ func (w *Tab) editing(gtx layout.Context) bool {
 	if w.toolsOf != nil {
 		return w.toolsOf.editing(gtx)
 	}
-	return gtx.Focused(&w.bar) || gtx.Focused(&w.find.input) || gtx.Focused(&w.devtools.input) || gtx.Focused(&w.win.finder.input) || gtx.Focused(&w.win.starred.name) || w.toolsHaveKeys(gtx)
+	return gtx.Focused(&w.bar) || gtx.Focused(&w.find.input) || gtx.Focused(&w.win.finder.input) || gtx.Focused(&w.win.starred.name) || w.toolsHaveKeys(gtx)
 }
 
 // commandFilters are the keys that do something in the tab.
@@ -304,8 +304,8 @@ func (w *Tab) command(gtx layout.Context, do command) {
 		w.toggleTools()
 	case cmdInspect:
 		w.openTools("elements", (*devtools.Frontend).Pick)
-	case cmdConsole: // the old one, until that of the developer tools has the page's messages
-		w.ToggleDevTools(gtx)
+	case cmdConsole: // which doesn't close them, unlike cmdDevTools
+		w.openTools("console", func(f *devtools.Frontend) { f.Show("console") })
 	case cmdBack:
 		w.goBack(-1)
 	case cmdForward:
