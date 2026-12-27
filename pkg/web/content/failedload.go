@@ -21,7 +21,7 @@ func (p *Page) send(ctx context.Context, req fetch.Request) (*fetch.Response, er
 		}
 	}
 	res, err := p.fetcher.Do(ctx, req)
-	if fetch.Watched(ctx) && !fetch.ForKept(ctx) {
+	if fetch.Watched(ctx) {
 		p.noteLoad(req, id, res, err)
 	}
 	return res, err

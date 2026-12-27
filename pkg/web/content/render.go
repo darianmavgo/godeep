@@ -236,7 +236,7 @@ type Page struct {
 	Styles            map[*dom.Node]*css.Style
 	Replaced          map[*dom.Node]image.Image
 	parked            byNode[image.Image] // of elements outside the document
-	hadImages         sync.Map            // the names in the image cache of the pictures that the page has loaded
+	hadImages         sync.Map            // by address (imageKey), the hashes of the pictures that the page has loaded
 	loadHolds         int                 // see holdLoad
 	loaded            bool
 	press             press
