@@ -51,6 +51,7 @@ func (s *Shared) compiled(t *BytecodeArray, src *Source) *Compiled {
 	for i, x := range c.Templates {
 		c.Templates[i] = &Template{Cooked: x.Cooked, Raw: x.Raw}
 	}
+	c.Blocks = slices.Clone(c.Blocks)
 	return &c
 }
 
