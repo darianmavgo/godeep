@@ -32,6 +32,7 @@ type swHub struct {
 	// all in one order. No page's goroutine takes it.
 	telling sync.Mutex
 
+	targets *targets   // the workers that run, for developer tools
 	home    *swHome    // where the workers run, or nil: with their pages
 	mu      sync.Mutex // for all below, and in swReg and swVersion
 	last    int
@@ -107,7 +108,7 @@ func (b *BroadcastBus) serviceWorkers() *swHub {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.sw == nil {
-		b.sw = &swHub{home: b.home, jobs: map[string]*sync.Mutex{}, clients: map[*Page]*swClient{}}
+		b.sw = &swHub{targets: new(targets), home: b.home, jobs: map[string]*sync.Mutex{}, clients: map[*Page]*swClient{}}
 	}
 	return b.sw
 }
@@ -445,7 +446,7 @@ func (h *swHub) running(p *Page, v *swVersion) *worker {
 	}
 	w := &worker{module: v.module, url: v.url, header: v.header, hub: p.ports, users: map[*Page]int{}, sw: v, swHub: h, boss: p, ran: make(chan struct{}), isolation: p.isolation}
 	_ = w.isolate(p.secure)                                                                   // a service worker has its own
-	w.ctx, w.cancel = context.WithCancel(fetch.WithWorker(fetch.WithWatch(p.ctxOrBG(), nil))) // what it asks for isn't the page's
+	w.ctx, w.cancel = context.WithCancel(fetch.WithWorker(p.ctxOrBG()))
 	h.starts(v, w)
 	sub := p.workerPage(w)
 	sub.origin, sub.crossSiteFrame = of.Origin, of.Top != ""
@@ -976,7 +977,7 @@ func (h *swHub) intercept(ctx context.Context, p *Page, v *swVersion, req fetch.
 		q = *nav
 	}
 	q.Method, q.URL, q.Body, q.Mode, q.Creds, q.Redirect, q.Dest, q.Client = req.Method, req.URL, base64.StdEncoding.EncodeToString(req.Body), req.Mode, req.Credentials, req.Redirect, req.Dest, client
-	if nav == nil && fetch.PastCache(ctx) {
+	if nav == nil && fetch.PastKept(ctx) {
 		q.Cache = req.Cache
 	}
 	if q.Creds == "" {
@@ -1120,7 +1121,7 @@ func (p *Page) do(ctx context.Context, req fetch.Request) (*fetch.Response, erro
 			}
 		}
 	}
-	if h := p.sw.Load(); h != nil && ctx.Value(pastWorker{}) == nil && !fetch.BypassesWorkers(ctx) && (strings.HasPrefix(req.URL, "https:") || strings.HasPrefix(req.URL, "http:")) {
+	if h := p.sw.Load(); h != nil && ctx.Value(pastWorker{}) == nil && !fetch.BypassesWorkers(ctx) && !fetch.ForKept(ctx) && (strings.HasPrefix(req.URL, "https:") || strings.HasPrefix(req.URL, "http:")) {
 		h.mu.Lock()
 		var v *swVersion
 		id := ""

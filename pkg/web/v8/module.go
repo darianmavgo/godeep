@@ -115,9 +115,11 @@ func (iso *Isolate) runModule(ctx Ctx, m *module) (V, error) {
 func (iso *Isolate) parseModule(src, url string) (*module, error) {
 	prog, err := ast.ParseModuleWith(src, iso.parseOptions())
 	if err != nil {
+		iso.mistaken(src, url, 0, 0, true)
 		return nil, iso.syntaxError(err, url)
 	}
 	m := &module{iso: iso, url: url, prog: prog, code: ignition.CompileModule(prog, url), async: prog.Module.Async}
+	m.code.Body.Src().Opts = iso.parseOptions()
 	iso.adopt(m.code.Init)
 	iso.adopt(m.code.Body)
 	prog.Body, prog.Fn.Funcs = nil, nil

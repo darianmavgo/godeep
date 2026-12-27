@@ -254,6 +254,7 @@ func (p *Page) startsAs(e *Emulation) {
 		p.fitDevice(nil)
 		p.viewportW, p.viewportH = p.sizeFor(p.viewportW, p.viewportH)
 		p.findDisplay()
+		p.tellResize()
 	}
 	p.tellScreen()
 }

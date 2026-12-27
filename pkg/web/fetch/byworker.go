@@ -79,12 +79,6 @@ func (f *Fetcher) shownHeaders(ctx context.Context, r Request) http.Header {
 	return h
 }
 
-// PastCache reports whether the developer tools have the requests of ctx go past what is kept.
-func PastCache(ctx context.Context) bool {
-	w, _ := ctx.Value(watchKey{}).(*Watch)
-	return w != nil && w.past.Load() > 0
-}
-
 // WorkerAsked says that the worker runs and gets the request of ctx now.
 func WorkerAsked(ctx context.Context) {
 	if t := handedOf(ctx); t != nil {

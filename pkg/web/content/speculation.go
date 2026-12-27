@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -24,6 +25,7 @@ type speculation struct {
 	pointed map[string][]string // the last ones by eagerness, for a link that was pointed at
 	pauses  map[string]time.Time
 	hover   *dom.Node
+	log     preloadLog
 }
 
 func isRules(n *dom.Node) bool {
@@ -48,17 +50,35 @@ func (p *Page) addRules(s *dom.Node, dynamic bool) {
 	if policies := p.policiesFor(s); len(policies) > 0 && p.violated(p.askedAt(s))(policies.AllowRules(nonceOf(s), code, dynamic)) != nil {
 		return
 	}
-	p.takeRules(p.JSDOM.ID(s), code, "")
+	p.takeRules(s, code, "", "")
 }
 
-func (p *Page) takeRules(id any, code, base string) {
+// takeRules takes in the rules that the script s has, or else the file at base, which the
+// request with that ID has brought.
+func (p *Page) takeRules(s *dom.Node, code, base, request string) {
+	l := p.speculation()
+	set := &RuleSet{num: int(ruleSets.Add(1) - 1), Source: code, Node: s, URL: base, Request: request}
+	v, _ := p.Runtime.Call("__addRules", set.num, p.JSDOM.ID(s), code, base)
+	text, _ := v.(string)
+	var said [3]string
+	_ = json.Unmarshal([]byte(text), &said)
+	set.Wrong, set.Why, set.Tag = said[0], said[1], said[2]
+	if set.Wrong == "SourceIsNotJsonObject" {
+		set.Why = cmp.Or(jsonError(code), set.Why)
+	}
+	if set.Wrong != "" {
+		p.Warnings = append(p.Warnings, "While parsing speculation rules: "+set.Why)
+	}
+	l.log.added(set)
+	p.rulesChange()
+	p.speculate("now", nil)
+}
+
+func (p *Page) speculation() *speculation {
 	if p.spec == nil {
 		p.spec = &speculation{pointed: map[string][]string{}, pauses: map[string]time.Time{}}
 	}
-	if wrong, _ := p.Runtime.Call("__addRules", id, code, base); wrong != nil && wrong != "" {
-		p.Warnings = append(p.Warnings, "While parsing speculation rules: "+wrong.(string))
-	}
-	p.speculate("now", nil)
+	return p.spec
 }
 
 // speculate asks for what the rules want when kind (now, eager, moderate or
@@ -71,43 +91,76 @@ func (p *Page) speculate(kind string, n *dom.Node) {
 	if !m.Bool("speculation.rules") || m.Get("preference.net.network_prediction_options") == "2" {
 		return
 	}
-	id := 0
-	if n != nil {
-		id = p.JSDOM.ID(n)
+	for _, w := range p.wanted(kind, n) {
+		p.askAhead(w)
 	}
-	v, err := p.Runtime.Call("__rulesNow", kind, id)
+}
+
+// wanted is what the rules want when kind comes to the link n, or "all" that they name.
+func (p *Page) wanted(kind string, n *dom.Node) (out []wanted) {
+	v, _ := p.Runtime.Call("__rulesNow", kind, p.JSDOM.ID(n))
 	text, _ := v.(string)
 	var list [][]json.RawMessage
-	if err != nil || json.Unmarshal([]byte(text), &list) != nil {
-		return
-	}
+	_ = json.Unmarshal([]byte(text), &list)
 	for _, c := range list {
 		var w wanted
-		for i, to := range []any{&w.action, &w.address, &w.policy, &w.tags, &w.eager, &w.proxy} {
+		for i, to := range []any{&w.action, &w.address, &w.policy, &w.tags, &w.eager, &w.proxy, &w.hint, &w.form, &w.sets, &w.links} {
 			if i < len(c) {
 				_ = json.Unmarshal(c[i], to)
 			}
 		}
-		p.askAhead(w)
+		out = append(out, w)
 	}
+	return out
 }
 
 // wanted is a page that a rule wants.
 type wanted struct {
 	action, address, policy, eager string
 	tags                           []*string
-	proxy                          bool // only through a proxy if it is of another origin
+	proxy                          bool   // only through a proxy if it is of another origin
+	hint                           string // Blank or Self: where the page will be shown
+	form                           bool   // for a form that is sent
+	sets                           []int  // that want it
+	links                          []int  // by which they do
 }
 
 func (p *Page) askAhead(w wanted) {
 	m, d := p.fetcher.Mode(), p.docNow()
 	to, err := url.Parse(w.address)
-	if err != nil || d.url == nil || !cookies.Trusted(to) || w.proxy && !fetch.SameOrigin(d.url, to) || time.Now().Before(p.spec.pauses[fetch.Origin(to)]) {
+	if err != nil || d.url == nil {
 		return
 	}
 	to.Fragment, to.RawFragment = "", ""
-	if fetch.SameOrigin(d.url, to) && p.controlled(to) {
-		return // what a service worker answers isn't asked for ahead
+	name := to.String()
+	try := p.spec.log.try(w, name, func() bool { return p.spec.pages.Has(name) })
+	if try == nil {
+		return // it has been tried
+	}
+	p.watchRules()
+	if p.spec.pages.Has(name) && p.spec.log.share(try) {
+		return // it differs in what comes after the # only
+	}
+	if w.action == "prerender" {
+		p.spec.log.prerender(try)
+		if w.hint == "Blank" {
+			return // it would be done by the new tab
+		}
+	}
+	not := ""
+	switch {
+	case !cookies.Trusted(to):
+		not = "PrefetchNotEligibleSchemeIsNotHttps"
+	case w.proxy && !fetch.SameOrigin(d.url, to):
+		not = "PrefetchProxyNotAvailable"
+	case time.Now().Before(p.spec.pauses[fetch.Origin(to)]):
+		not = "PrefetchIneligibleRetryAfter"
+	case fetch.SameOrigin(d.url, to) && p.controlled(to):
+		not = "PrefetchNotEligibleUserHasServiceWorker" // what that answers isn't asked for ahead
+	}
+	if not != "" {
+		p.spec.log.set(try, "Failure", not)
+		return
 	}
 	policy := cmp.Or(fetch.ParseReferrerPolicy(w.policy), d.policy)
 	purpose, other := "prefetch", !fetch.SameSite(d.url, to)
@@ -135,11 +188,13 @@ func (p *Page) askAhead(w wanted) {
 			return
 		}
 		if known(to) {
+			p.spec.log.set(try, "Failure", "PrefetchNotEligibleUserHasCookies")
 			return
 		}
 		r.Credentials = "omit"
 		opt.Use = func(res *fetch.Response) bool {
 			if known(to) {
+				p.spec.log.set(try, "Failure", "PrefetchNotUsedCookiesChanged")
 				return false
 			}
 			jar.SetCookies(to, cookies.FromHeader(res.Header))
@@ -157,7 +212,6 @@ func (p *Page) askAhead(w wanted) {
 	if !other {
 		tags = tagList(w.tags)
 	}
-	name := r.URL
 	most := m.Int("speculation.most_pointed")
 	if w.eager == "immediate" {
 		if p.spec.sent >= m.Int("speculation.most_immediate") {
@@ -167,7 +221,22 @@ func (p *Page) askAhead(w wanted) {
 	if w.eager == "immediate" || w.eager == "eager" {
 		opt.Wait = time.Duration(m.Int("speculation.wait_ms")) * time.Millisecond
 	}
-	if !p.spec.pages.Start(fetch.WithScreen(context.Background(), p.screenNow()), p.fetcher, func(run func()) { p.spawn(func(context.Context) { run() }) }, name, fetch.Speculative(r, purpose, tags), opt) {
+	r.By = &fetch.Initiator{Type: "script", URL: p.Address()}
+	r.Named = func(id string) { p.spec.log.runs(try, id) }
+	opt.Ended = func(res *fetch.Response, err error) {
+		switch {
+		case res != nil && res.StatusCode != 0 && (res.StatusCode < 200 || res.StatusCode > 299):
+			p.spec.log.set(try, "Failure", "PrefetchFailedNon2XX")
+		case errors.Is(err, errNotAhead):
+			p.spec.log.set(try, "Failure", "PrefetchFailedIneligibleRedirect")
+		case err != nil:
+			p.spec.log.set(try, "Failure", "PrefetchFailedNetError")
+		default:
+			p.spec.log.set(try, "Ready", "PrefetchSuccessfulButNotUsed")
+		}
+	}
+	opt.Used = func() { p.spec.log.set(try, "Success", "PrefetchResponseUsed") }
+	if !p.spec.pages.Start(fetch.WithWatchOf(fetch.WithScreen(context.Background(), p.screenNow()), p.ctxOrBG()), p.fetcher, func(run func()) { p.spawn(func(context.Context) { run() }) }, name, fetch.Speculative(r, purpose, tags), opt) {
 		return
 	}
 	if w.eager == "immediate" {
@@ -177,6 +246,7 @@ func (p *Page) askAhead(w wanted) {
 	last := append(p.spec.pointed[w.eager], name)
 	for len(last) > most {
 		p.spec.pages.Drop(last[0])
+		p.spec.log.evict(last[0], "PrefetchEvictedForNewerPrefetch")
 		last = last[1:]
 	}
 	p.spec.pointed[w.eager] = last

@@ -29,9 +29,11 @@ func (iso *Isolate) CompileAt(src, name string, repl bool) (*Code, error) {
 		if errors.As(err, &se) {
 			se.File = name
 		}
+		iso.mistaken(src, name, 0, 0, false)
 		return nil, iso.syntaxError(err, name)
 	}
 	ba := ignition.CompileScript(prog, name, ast.Options{Repl: repl})
+	ba.Src().Opts = opts
 	iso.adopt(ba)
 	return &Code{ba, prog.Async}, nil
 }

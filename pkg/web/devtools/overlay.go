@@ -352,7 +352,7 @@ func (o *Overlay) highlightFrame(c *Call) (any, error) {
 		t.Page(c.Page.Doc) // finds the frames
 	}
 	for doc := range t.pages {
-		if at := t.owner(doc); at != nil && frameName(at) == in.FrameID {
+		if at := t.owner(doc); at != nil && t.FrameIn(at) == in.FrameID {
 			return nil, o.highlight(at, &highlightConfig{ShowInfo: true, ContentColor: in.ContentColor, outline: in.ContentOutlineColor}, "")
 		}
 	}

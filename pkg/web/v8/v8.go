@@ -60,6 +60,7 @@ type Isolate struct {
 	re           regExpState
 	draining     bool
 	jobBase      *ignition.CallInfo     // top of the stack when the current job began
+	passing      bool                   // the next reaction hands a rejection on (finally)
 	jobPromise   *value.JSPromise       // settled by the current job, unless its function has one
 	rejected     []*value.JSPromise     // rejected before a handler was attached
 	Owner        any                    // whoever runs the scripts, for ForHome
@@ -136,7 +137,9 @@ type Isolate struct {
 	metas        map[*ignition.Source]*value.Object
 	sources      []weak.Pointer[ignition.Source] // see Scripts
 	lastScript   int
+	lastHidden   int
 	asks         atomic.Uint32 // see Ask
+	dbg          *Debugger     // nil unless somebody debugs
 	onAsk        map[Ask]func(Ctx) error
 	Console      []string
 	OSRCount     int
@@ -377,6 +380,9 @@ func (iso *Isolate) Enter(c *ignition.CallInfo) error {
 	iso.top = c
 	iso.depth++
 	iso.slots += cost
+	if iso.dbg != nil {
+		iso.dbg.enter(c)
+	}
 	return nil
 }
 
@@ -582,10 +588,12 @@ func (iso *Isolate) EvalAt(ctx context.Context, src, name string, line, col int)
 			}
 			se.Line += line
 		}
+		iso.mistaken(src, name, line, col, false)
 		return V{}, fmt.Errorf("parse: %w", err)
 	}
 	ba := ignition.CompileScript(prog, name, ast.Options{})
-	ba.Src().Internal, ba.Src().AtLine, ba.Src().AtCol = iso.internal, line, col
+	s := ba.Src()
+	s.Internal, s.AtLine, s.AtCol, s.Opts = iso.internal, line, col, opts
 	if useCache {
 		s := ignition.Share(ba)
 		cache.put(cacheKey, s, int64(len(src)))
@@ -619,6 +627,7 @@ func (iso *Isolate) DirectEval(ctx Ctx, src V, env *value.Env, opts ast.Options)
 	opts.NestLimit = iso.parseDepth
 	prog, err := ast.ParseWith(src.Str(), opts)
 	if err != nil {
+		iso.mistaken(src.Str(), "", 0, 0, false)
 		return V{}, iso.syntaxError(err, "")
 	}
 	if !opts.Function {
@@ -626,16 +635,21 @@ func (iso *Isolate) DirectEval(ctx Ctx, src V, env *value.Env, opts ast.Options)
 		env.Slots[0] = iso.global.Self()
 	}
 	ba := ignition.CompileScript(prog, "", opts)
-	iso.adopt(ba)
 	ba.Name = "eval"
 	if src := ba.Src(); src != nil {
-		src.FromEval = true
-	}
-	if src := ba.Src(); src != nil && opts.Eval {
-		if src.Name == "" {
+		if src.FromEval, src.Opts = true, opts; opts.Eval && src.Name == "" {
 			src.EvalOrigin = iso.evalOrigin()
+			if c := iso.top; opts.Function || env != nil && c != nil {
+				for c != nil && codeOf(c) == nil {
+					c = c.Up
+				}
+				if c != nil {
+					src.Caller, src.CallerPC = codeOf(c), c.PC
+				}
+			}
 		}
 	}
+	iso.adopt(ba)
 	return ignition.Run(ctx, iso, ignition.NewClosure(ba, env), iso.global.Self(), nil)
 }
 

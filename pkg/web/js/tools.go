@@ -298,6 +298,14 @@ func (r *Runtime) URLOf(s *v8.Script) string {
 	if s == nil {
 		return ""
 	}
+	if u := s.Magic("sourceURL"); u != "" {
+		return u
+	}
+	return r.AddressOf(s)
+}
+
+// AddressOf is where s came from, whatever a comment in it says.
+func (r *Runtime) AddressOf(s *v8.Script) string {
 	if strings.HasPrefix(s.Name, "inline-") {
 		return r.DocumentURL
 	}

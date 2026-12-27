@@ -210,6 +210,9 @@ const (
 	OpFusedLess      // jump to C unless regs[A] < regs[B]
 	OpFusedLessEqual // jump to C unless regs[A] <= regs[B]
 
+	OpDebugger   // the statement
+	OpDebugBreak // stands for another instruction, where the debugger is to be asked first
+
 	numOps
 )
 
@@ -236,7 +239,7 @@ CreateClass SetClassFields RunStatics StaticBlock AutoAccessor DefaultCtor GetSu
 IterCall IterUnwrap IterRest IterClose IterCloseQuiet IterReturn CheckIterResult ForInPrepare ForInNext CallAnyReceiver
 CallAnyReceiverSpread CallProperty CallPropertySpread CallEval Construct ConstructSpread Import ImportMeta StaAnnexB NewDisposer AddDisposable Dispose DisposeStep InitialYield Yield Await
 DelegateCall DelegateResult EnterTry LeaveTry Throw ThrowMsg Return
-FusedLoadSmi FusedGetNamed FusedReturn FusedMov FusedGetKeyed FusedAdd FusedSub FusedMul FusedAddSmi FusedLess FusedLessEqual`)
+FusedLoadSmi FusedGetNamed FusedReturn FusedMov FusedGetKeyed FusedAdd FusedSub FusedMul FusedAddSmi FusedLess FusedLessEqual Debugger DebugBreak`)
 
 func (op Opcode) String() string {
 	if int(op) < len(opNames) {
@@ -303,7 +306,7 @@ type BytecodeArray struct {
 	IsEval      bool
 	Guarded     bool  // calls from a page are checked: see Isolate.Guard
 	Top         any   // graph of Turboshaft's code, which optimized code calls directly
-	start       int32 // source offset of the function
+	start, end  int32 // source offsets of the function; end is 0 for a script
 	self        bool
 	opts        ast.Options // of the enclosing eval code
 	src         *Source
@@ -334,6 +337,7 @@ type Compiled struct {
 	RestParam     bool
 	IgnitionOnly  bool
 	NoOpt         bool // an optimizing compiler has refused it
+	Debugger      bool // has a debugger statement
 	NoInline      bool // it often does what it can't as a part of its callers
 	Bails         int  // how often it did
 	Compiles      int  // how often it was optimized, whole or from a loop on
@@ -350,6 +354,7 @@ type Compiled struct {
 	Sparkplug, Maglev, Turboshaft any
 	Loops                         map[int]any   // Turboshaft's code from the loop at a bytecode on; nil: none
 	Fast                          []Instruction // Code with common sequences fused, once Sparkplug has run
+	Stops                         bool          // Fast is the debugger's: Code, with OpDebugBreak where it is asked
 
 	MappedSlots []int // Env slot of each parameter, for a mapped arguments object
 
@@ -377,6 +382,15 @@ type Source struct {
 	// AtLine and AtCol are where Text begins in the document that it is part
 	// of, from 0.
 	AtLine, AtCol int
+
+	// How to parse it again, for the debugger.
+	Opts   ast.Options
+	Module bool
+	Of     func() *BytecodeArray // a function that is parsed in another way
+
+	// Caller is the function that made this code with a direct eval, at CallerPC.
+	Caller   *BytecodeArray
+	CallerPC int
 }
 
 // Line returns the 1-based line and column of offset pos, in UTF-16 units.
@@ -404,6 +418,10 @@ func (ba *BytecodeArray) Start() int {
 	}
 	return int(ba.start)
 }
+
+// End is the source offset where this function ends. It is 0 for a whole script, and for
+// a constructor that the source doesn't have.
+func (ba *BytecodeArray) End() int { return int(ba.end) }
 
 // Pos returns the source range recorded for the instruction at pc, or the
 // last one before it.

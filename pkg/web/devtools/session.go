@@ -29,7 +29,9 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"reflect"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -37,6 +39,7 @@ import (
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/js"
 )
 
 // Target is what is inspected: a tab.
@@ -164,13 +167,62 @@ type Call struct {
 
 // Bind reads the command's parameters into the struct at v.
 func (c *Call) Bind(v any) error {
-	if len(c.Params) == 0 {
-		return nil
+	if err := c.needs(reflect.TypeOf(v).Elem()); err != nil || len(c.Params) == 0 {
+		return err
 	}
 	if err := json.Unmarshal(c.Params, v); err != nil {
-		return &Error{Code: invalidParams, Message: "Invalid parameters", Data: err.Error()}
+		text := err.Error()
+		if e, ok := errors.AsType[*json.UnmarshalTypeError](err); ok && e.Field != "" {
+			text = undone(e.Field, kindOf(e.Type)+" value expected", int(e.Offset))
+		}
+		return &Error{Code: invalidParams, Message: "Invalid parameters", Data: text}
 	}
 	return nil
+}
+
+// needs is an error if a parameter is missing whose field has the tag need.
+func (c *Call) needs(t reflect.Type) error {
+	if t.Kind() != reflect.Struct {
+		return nil
+	}
+	var m map[string]json.RawMessage
+	for i := range t.NumField() {
+		f := t.Field(i)
+		if _, ok := f.Tag.Lookup("need"); !ok {
+			continue
+		}
+		if m == nil {
+			if m = map[string]json.RawMessage{}; json.Unmarshal(c.Params, &m) != nil {
+				return nil
+			}
+		}
+		if n := f.Tag.Get("json"); m[n] == nil {
+			return &Error{Code: invalidParams, Message: "Invalid parameters", Data: undone(n, "mandatory field missing", len(c.Params))}
+		}
+	}
+	return nil
+}
+
+// undone is what Chromium says of a parameter that it can't use (crdtp's
+// DeserializerState::ErrorMessage).
+func undone(field, what string, at int) string {
+	return fmt.Sprintf("Failed to deserialize params.%s - BINDINGS: %s at position %d", field, what, at)
+}
+
+func kindOf(t reflect.Type) string {
+	switch t.Kind() {
+	case reflect.Bool:
+		return "bool"
+	case reflect.String:
+		return "string"
+	case reflect.Int, reflect.Int32, reflect.Int64:
+		return "int32"
+	case reflect.Float64:
+		return "double"
+	case reflect.Slice:
+		return "array"
+	}
+	return "object"
 }
 
 // Later is for a command whose answer takes time: what the command returns is
@@ -189,6 +241,7 @@ const (
 	invalidParams  = -32602
 	internalError  = -32603
 	serverError    = -32000
+	noSession      = -32001
 )
 
 // Error is an answer that says why there is none. Other errors get the code of a
@@ -203,29 +256,64 @@ func (e *Error) Error() string { return e.Message }
 
 // Session is one client's connection to a tab.
 type Session struct {
-	target Target
-	send   func(message []byte)
-	page   *content.Page
-	parts  map[string]Part
-	run    *scripts // the part for Runtime
-	device *emulation
-	nodes  *Nodes
-	over   bool
-	files  streams
-	direct atomic.Pointer[Commands] // of all parts, by their whole names
+	target  Target
+	send    func(message []byte)
+	page    *content.Page
+	parts   map[string]Part
+	run     *scripts  // the part for Runtime
+	debug   *debugger // and that for Debugger
+	shared  atomic.Pointer[shared]
+	sampler *js.Sampler // see profiler.go
+	device  *emulation
+	nodes   *Nodes
+	over    bool
+	files   streams
+	direct  atomic.Pointer[Commands] // of all parts, by their whole names
 
+	queueMu sync.Mutex
+	queue   []order
+	// One connection has the sessions of several targets (see target.go). The first
+	// is root of all; the messages of the others name theirs.
+	root    *Session
+	id      string
+	resume  func(*Session) // lets a target go on that waits for the client; may be nil
 	overlay *Overlay
 
 	mu     sync.Mutex // for send: messages go one at a time, in order
 	closed bool
+	others map[string]*Session // of the root: by id
 }
 
 // NewSession connects a client to t. send is given the messages for it, one at a
 // time and from any goroutine; it must not wait for the client.
 func NewSession(t Target, send func(message []byte)) *Session {
 	s := &Session{target: t, send: send, parts: map[string]Part{}}
-	t.Do(func(p *content.Page) {
+	s.root = s
+	s.begin()
+	return s
+}
+
+// attach begins a session with t on the connection of s. It is nil if that is closed.
+func (s *Session) attach(t Target, id string, resume func(*Session)) *Session {
+	r := s.root
+	c := &Session{target: t, parts: map[string]Part{}, root: r, id: id, resume: resume}
+	r.mu.Lock()
+	if r.closed {
+		r.mu.Unlock()
+		return nil
+	}
+	if r.others == nil {
+		r.others = map[string]*Session{}
+	}
+	r.others[id] = c
+	r.mu.Unlock()
+	return c
+}
+
+func (s *Session) begin() {
+	s.target.Do(func(p *content.Page) {
 		s.page = p
+		s.join(p)
 		direct := Commands{}
 		for _, name := range Domains() {
 			s.parts[name] = joinedPart(s, name)
@@ -235,7 +323,18 @@ func NewSession(t Target, send func(message []byte)) *Session {
 		}
 		s.direct.Store(&direct)
 	})
-	return s
+}
+
+// Resume lets the target go on, if it was held for the client.
+func (s *Session) Resume() {
+	r := s.root
+	r.mu.Lock()
+	resume := s.resume
+	s.resume = nil
+	r.mu.Unlock()
+	if resume != nil {
+		resume(s)
+	}
 }
 
 // Target is the tab of s.
@@ -246,38 +345,59 @@ func (s *Session) Page() *content.Page { return s.page }
 
 // Shows tells s that the tab has another page now, or none. The tab calls it from any goroutine.
 func (s *Session) Shows() {
-	s.target.Do(func(p *content.Page) {
-		if s.over || p == s.page {
-			return
+	s.target.Do(s.show)
+}
+
+func (s *Session) show(p *content.Page) {
+	if s.over || p == s.page {
+		return
+	}
+	if h := s.shared.Load(); h != nil {
+		s.Leaves(h.page)
+		h.mu.Lock()
+		defer h.mu.Unlock()
+	}
+	s.page = p
+	s.join(p)
+	// The client forgets the sheets it has at Page.frameNavigated, so that comes first.
+	// Others use the world that Runtime has for the page.
+	l := slices.DeleteFunc(Domains(), func(n string) bool { return n == "Page" || n == "Runtime" })
+	for _, name := range append([]string{"Page", "Runtime"}, l...) {
+		if f := s.parts[name].Page; f != nil {
+			s.guard(name, func() { f(p) })
 		}
-		s.page = p
-		// The client forgets the sheets it has at Page.frameNavigated, so that comes first.
-		for _, first := range []bool{true, false} {
-			for _, name := range Domains() {
-				if f := s.parts[name].Page; f != nil && (name == "Page") == first {
-					s.guard(name, func() { f(p) })
-				}
-			}
-		}
-	})
+	}
 }
 
 // Close ends s.
 func (s *Session) Close() {
-	s.mu.Lock()
+	r := s.root
+	r.mu.Lock()
 	s.closed = true
-	s.mu.Unlock()
-	s.target.Do(func(*content.Page) {
+	var others []*Session
+	if s == r {
+		for _, c := range r.others {
+			others = append(others, c)
+		}
+	}
+	delete(r.others, s.id)
+	r.mu.Unlock()
+	for _, c := range others {
+		c.Close()
+	}
+	s.Resume()
+	s.give(func(*content.Page) {
 		if s.over {
 			return
 		}
 		s.over = true
+		defer s.leave()
 		for name, p := range s.parts {
 			if p.Close != nil {
 				s.guard(name, p.Close)
 			}
 		}
-	})
+	}, true)
 }
 
 // guard keeps a mistake in a part from ending the page that is inspected.
@@ -297,6 +417,7 @@ func (s *Session) Receive(message []byte) {
 		ID     *int64          `json:"id"`
 		Method string          `json:"method"`
 		Params json.RawMessage `json:"params"`
+		To     string          `json:"sessionId"`
 	}
 	if err := json.Unmarshal(message, &m); err != nil {
 		s.write(map[string]any{"error": &Error{Code: parseError, Message: "JSON: " + err.Error()}})
@@ -307,6 +428,17 @@ func (s *Session) Receive(message []byte) {
 		return
 	}
 	id := *m.ID
+	if m.To != "" && m.To != s.id {
+		s.mu.Lock()
+		to := s.others[m.To]
+		s.mu.Unlock()
+		if to == nil {
+			s.answer(id, nil, &Error{Code: noSession, Message: "Session with given id not found."})
+			return
+		}
+		to.Receive(message)
+		return
+	}
 	if m.Method == "" {
 		s.answer(id, nil, &Error{Code: invalidRequest, Message: "Message must have string 'method' property"})
 		return
@@ -315,7 +447,7 @@ func (s *Session) Receive(message []byte) {
 		s.do((*all)[m.Method], &Call{Session: s, Method: m.Method, Params: m.Params, id: id})
 		return
 	}
-	s.target.Do(func(p *content.Page) {
+	s.give(func(p *content.Page) {
 		if s.over {
 			return
 		}
@@ -329,7 +461,7 @@ func (s *Session) Receive(message []byte) {
 			return
 		}
 		s.do(do, &Call{Session: s, Page: p, Method: m.Method, Params: m.Params, id: id})
-	})
+	}, hurried[m.Method])
 }
 
 func (s *Session) do(command Command, c *Call) {
@@ -368,17 +500,25 @@ func (s *Session) Event(method string, params any) {
 }
 
 func (s *Session) write(m map[string]any) {
+	if s.id != "" {
+		m["sessionId"] = s.id
+	}
 	b, err := json.Marshal(m)
 	if err != nil {
 		log.Printf("devtools: %v: %v", m["method"], err)
 		if m["id"] == nil {
 			return
 		}
-		b, _ = json.Marshal(map[string]any{"id": m["id"], "error": &Error{Code: internalError, Message: "Internal error"}})
+		m = map[string]any{"id": m["id"], "error": &Error{Code: internalError, Message: "Internal error"}}
+		if s.id != "" {
+			m["sessionId"] = s.id
+		}
+		b, _ = json.Marshal(m)
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !s.closed {
-		s.send(b)
+	r := s.root
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !s.closed && !r.closed {
+		r.send(b)
 	}
 }

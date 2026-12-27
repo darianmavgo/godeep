@@ -4,6 +4,7 @@ import (
 	"image"
 	"log"
 	"math"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -68,6 +69,9 @@ func (t *toolsView) Do(fn func(*content.Page)) {
 	t.of.poke()
 }
 
+// CanPause is devtools.Pauser's: a script that runs in the window's own goroutine must not stop.
+func (t *toolsView) CanPause(p *content.Page) bool { return t.of.apart.Load() == p }
+
 // Watch is devtools.Target's.
 func (t *toolsView) Watch() *fetch.Watch { return &t.of.watch }
 
@@ -81,6 +85,17 @@ func (t *toolsView) Reload(anew bool) {
 		t.of.anew = anew
 		t.of.reload()
 		t.of.anew = false
+	})
+}
+
+// Front is devtools.Fronter's.
+func (t *toolsView) Front() {
+	t.tell(func(layout.Context) {
+		w := t.of.win
+		w.selectTab(slices.Index(w.tabs, t.of))
+		if w.opt.Raise != nil {
+			w.opt.Raise()
+		}
 	})
 }
 
@@ -348,6 +363,9 @@ func (w *Tab) serveTools(gtx layout.Context) {
 		return
 	}
 	if p := w.web.shown(); t.front != nil && p != t.seen {
+		if t.seen != nil {
+			t.front.Session.Leaves(t.seen)
+		}
 		t.seen = p
 		t.front.Session.Shows()
 	}

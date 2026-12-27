@@ -114,7 +114,11 @@ type Options struct {
 	quiet, away         bool       // see quietAway and frameAway
 	unshownFrame        bool       // see setUnshown
 	name                *frameName // nil: not in a frame
-	signed              *SignIn    // for a frame: what was sent from the page that was there
+	framesMade          int
+	newFrames           bool    // the parser has brought iframes since framesBegin
+	outer               *Page   // see Page.outermost
+	mimeType            string  // of the answer that brought it
+	signed              *SignIn // for a frame: what was sent from the page that was there
 	onSigned            func(SignIn)
 	from                use         // see carry
 	above               func() bool // for a frame: see Page.heard
@@ -136,6 +140,9 @@ type Options struct {
 	// Prepare, if set, runs in the page's empty script engine before its own scripts
 	// do: a page of the browser itself gets its functions there. Frames don't have it.
 	Prepare    func(*Page) error
+	targets    *targets      // of the page around a frame of its site, which shares them
+	outermost  *targets      // of the tab's page, for a frame of another site
+	inspected  *Inspected    // that frame
 	request    string        // see Page.Request; for a frame
 	frameCount *atomic.Int32 // frames in the tab; nil for its page
 	joint      *joint        // as frameCount
@@ -414,8 +421,13 @@ type Page struct {
 	attrs               givenTo
 	scroll              scrolling
 	lazy                lazyLoads
-	frames              map[*dom.Node]*frame // what the iframes show
-	fitting             bool                 // fitFrames runs
+	frames              map[*dom.Node]*frame       // what the iframes show
+	framed              map[*dom.Node]*frameRecord // the frames as the developer tools know them
+	outer               *Page                      // see outermost; nil for p itself
+	framesMade          int
+	newFrames           bool   // the parser has brought iframes since framesBegin
+	mimeType            string // of the answer that brought it
+	fitting             bool   // fitFrames runs
 	stylesDirty         bool
 	styler              *css.Styler
 	opened              time.Time
@@ -538,6 +550,7 @@ type Page struct {
 	onSocket                              func(SocketEvent) // see Options.onSocket
 	onIssue                               func(Issue)       // has the issues instead, those of a frame
 	socketWatch                           socketWatch
+	Tools                                 any   // of the developer tools that are open: what they share
 	Failure                               error // see Options.Failure
 	frameCount                            *atomic.Int32
 	trace                                 *trace.Page // what the Performance panel records; nil: nothing
@@ -560,6 +573,9 @@ type Page struct {
 	pressed                               []*dom.Node                // what the mouse button is held on, and what that is in
 	ring                                  focusRing                  // whether the focus shows
 	pointer                               pointerState               // native mouse position and hover target
+
+	targets   *targets   // see targets.go; nil in a page that is never shown
+	inspected *Inspected // the frame it is in, if that is of another site
 }
 
 // Render loads raw (an http(s) URL, a file URL, or a filesystem path) and
@@ -943,6 +959,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		away:                opt.away,
 		unshownFrame:        opt.unshownFrame,
 		frameName:           opt.name,
+		outer:               opt.outer,
+		mimeType:            opt.mimeOf(),
 		own:                 opt.view,
 		bindWebRTC:          opt.BindWebRTC,
 		update:              opt.OnUpdate,
@@ -988,6 +1006,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		onSocket:            opt.onSocket,
 		Failure:             opt.Failure,
 		prepare:             opt.Prepare,
+		targets:             opt.targets,
+		inspected:           opt.inspected,
 		request:             opt.requested(),
 		frameCount:          cmp.Or(opt.frameCount, new(atomic.Int32)),
 		opaque:              opt.Opaque,
@@ -997,6 +1017,10 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		visit:               opt.Visit,
 		spawn:               spawner(opt.Spawn),
 	}
+	if out.targets == nil {
+		out.targets = &targets{top: opt.outermost}
+	}
+	out.targets.visits(origin)
 	if out.joint.page == nil {
 		out.joint.page = out
 	}

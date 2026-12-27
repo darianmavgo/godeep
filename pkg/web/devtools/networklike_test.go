@@ -47,6 +47,14 @@ addEventListener("load", function loaded() {
       await fetch("/moved");
       await fetch("/none");
       new Image().src = "/late.svg";
+      const l = document.createElement("link");
+      l.rel = "prefetch";
+      l.href = "/soon";
+      document.head.append(l);
+      const s = document.createElement("script");
+      s.type = "speculationrules";
+      s.text = '{"prefetch":[{"source":"list","urls":["/next"],"eagerness":"immediate"}]}';
+      document.head.append(s);
     };
     x.send('{"q":1}');
   });
@@ -63,8 +71,8 @@ addEventListener("load", function loaded() {
 		case "/moved":
 			http.Redirect(w, r, "/data?x=2", http.StatusFound)
 			return
-		case "/":
-			text = "<title>Start</title>"
+		case "/", "/soon", "/next":
+			text = "<title>" + r.URL.Path + "</title>"
 		default:
 			http.NotFound(w, r)
 			return
