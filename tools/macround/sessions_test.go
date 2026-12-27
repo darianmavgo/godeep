@@ -7,19 +7,28 @@ import (
 	"testing"
 )
 
-func TestSessions(t *testing.T) {
+func TestSignIns(t *testing.T) {
 	type bundle struct { // the start of godev's webAccountBundle
 		Account  string `json:"account"`
 		Provider string `json:"provider"`
 	}
-	b, err := json.MarshalIndent([]bundle{{"somebody", "google"}}, "", "  ")
-	if err != nil {
-		t.Fatal(err)
+	for _, v := range []any{
+		[]bundle{{"somebody", "google"}},
+		map[string]map[string]any{"claude": {"accessToken": "x"}},
+		map[string]map[string]any{"grok": {"key": "x"}},
+		map[string]map[string]any{"XAI_API_KEY": {"value": "x"}},
+	} {
+		b, err := json.MarshalIndent(v, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if noSignIns(b) || !hasSignIns(append([]byte("image"), b...)) {
+			t.Errorf("not seen: %s", b)
+		}
 	}
-	if noSessions(b) || !hasSessions(append([]byte("image"), b...)) {
-		t.Error("a session isn't seen")
-	}
-	if !noSessions([]byte("[]\n")) || !noSessions(nil) || hasSessions([]byte("image[]\n")) {
-		t.Error("a session is seen where none is")
+	for _, s := range []string{"", "[]\n", "{}\n", "null"} {
+		if !noSignIns([]byte(s)) || hasSignIns([]byte("image"+s)) {
+			t.Errorf("a sign-in is seen in %q", s)
+		}
 	}
 }

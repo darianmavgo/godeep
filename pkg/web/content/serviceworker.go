@@ -1112,7 +1112,7 @@ func (p *Page) do(ctx context.Context, req fetch.Request) (*fetch.Response, erro
 			}
 			if u, err = p.securedAs(u, dest, func(err error) string {
 				if req.ID = cmp.Or(req.ID, fetch.NewID()); err != nil {
-					p.fetcher.Refuse(ctx, req, err)
+					p.fetcher.TellRefused(p.withTop(ctx), req, "mixed-content")
 				}
 				return req.ID
 			}); err != nil {

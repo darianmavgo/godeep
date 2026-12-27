@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"slices"
 	"strings"
 
 	"godeep/pkg/web/css"
@@ -46,6 +47,7 @@ func holdsAbsolute(st *css.Style) bool {
 func (e *engine) hold(n *dom.Node, x, y float64) *absChild {
 	c := &absChild{node: n, box: &Box{Node: n, Style: e.style(n), X: x, Y: y}}
 	e.pending = append(e.pending, c)
+	e.waited++
 	return c
 }
 
@@ -101,13 +103,17 @@ func (e *engine) placeAll(b *Box, mark int) {
 	st := b.Style
 	wait := append([]*absChild(nil), e.pending[mark:]...)
 	e.pending = e.pending[:mark]
-	for _, c := range wait {
+	for i := 0; i < len(wait); i++ {
+		c := wait[i]
 		if c.node.Top != 0 || !holdsAbsolute(st) || c.box.Style.Position == "fixed" && !holdsFixed(st) {
 			e.pending = append(e.pending, c)
 			continue
 		}
 		b.abs = append(b.abs, c)
+		from := len(e.pending)
 		e.placeIn(b, c)
+		wait = append(wait, e.pending[from:]...) // what is fixed in it may belong in b too
+		e.pending = e.pending[:from]
 	}
 }
 
@@ -132,9 +138,27 @@ func (e *engine) placeAgain(b *Box) {
 		st := e.style(c.node)
 		if st.Bottom.Unit != css.UnitAuto || c.fy != 0 || b.cells != nil ||
 			tied(st) || st.Top.Unit == css.UnitPercent || st.Height.Unit == css.UnitPercent || st.MaxHeight.Unit == css.UnitPercent || st.MinHeight.Unit == css.UnitPercent {
-			mark := len(e.pending)
-			e.placeIn(b, c)
-			e.pending = e.pending[:mark] // what is fixed waits already
+			e.placeAnew(b, c)
+		}
+	}
+}
+
+// placeAnew places c in b once more. What is fixed in it has new boxes then, which take
+// the place of those that b or a box further out has.
+func (e *engine) placeAnew(b *Box, c *absChild) {
+	mark := len(e.pending)
+	e.placeIn(b, c)
+	fresh := slices.Clone(e.pending[mark:])
+	e.pending = e.pending[:mark]
+	for _, f := range fresh {
+		same := func(o *absChild) bool { return o.node == f.node }
+		if i := slices.IndexFunc(b.abs, same); i >= 0 {
+			b.abs[i] = f
+			e.placeAnew(b, f)
+		} else if i := slices.IndexFunc(e.pending, same); i >= 0 {
+			e.pending[i] = f
+		} else {
+			e.pending = append(e.pending, f)
 		}
 	}
 }
@@ -263,7 +287,7 @@ func (e *engine) placeBy(c *absChild, st *css.Style, x, y, w, h float64, t *tie)
 		delete(e.styles, n)
 	}
 	if b == nil {
-		*c.box = Box{Anon: true}
+		*c.box = Box{Anon: true, rank: c.box.rank}
 		return
 	}
 	if b.Style == &cp {
@@ -316,6 +340,7 @@ func (e *engine) placeBy(c *absChild, st *css.Style, x, y, w, h float64, t *tie)
 		dx, dy = dx+tx, dy+ty
 	}
 	shiftBox(b, x+dx-b.X, y+dy-b.Y)
+	b.rank = c.box.rank
 	*c.box = *b
 }
 

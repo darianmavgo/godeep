@@ -1,0 +1,46 @@
+== open
+1
+== kind
+--- sheet
+  200 text/css stylesheet 10 true true 
+  200 text/css stylesheet 20 true true 
+  200 text/css stylesheet 32 true true 
+  200 text/css stylesheet 32 true true true
+--- script
+  0  script 0 false false 
+  0  script 0 false false 
+  0  script 0 false false 
+  200 text/javascript script 32 true true true
+--- module
+  0  script 0 false false 
+  0  script 0 false false 
+  0  script 0 false false 
+  200 text/javascript script 32 true true true
+--- picture
+  200 image/svg+xml image 39 true true 
+  200 image/svg+xml image 50 true true 
+  200 image/svg+xml image 69 true true 
+  200 image/svg+xml image 69 true true true
+--- font
+  0  font 0 false false 
+  0  font 0 false false 
+  0  font 0 false false 
+  200 font/woff2 font 32 true true true
+--- xhr
+  200 application/json xhr 10 true true 
+  200 application/json xhr 20 true true 
+  200 application/json xhr 32 true true 
+  200 application/json xhr 32 true true true
+--- preload
+  200 text/css stylesheet 10 true true 
+  200 text/css stylesheet 20 true true 
+  200 text/css stylesheet 32 true true 
+  200 text/css stylesheet 32 true true true
+--- prefetch
+  200 text/css other 0 true true 
+  200 text/css other 0 true true 
+  200 text/css other 0 true true 
+  200 text/css other 0 true true true
+== file old.txt
+here before all
+

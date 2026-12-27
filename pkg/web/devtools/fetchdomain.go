@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -241,6 +242,7 @@ func (h *paused) wait(ctx context.Context, event string, params map[string]any, 
 			}
 		}
 	}()
+	h.s.letGo(math.MaxInt64) // the client may wait for both of a request
 	h.s.Event(event, params)
 	for {
 		select {

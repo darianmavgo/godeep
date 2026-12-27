@@ -248,8 +248,35 @@ func (c *compiler) exprPos(e ast.Expr, start int) int {
 		return e.Pos
 	case *ast.OptChain:
 		return 0 // V8 gives it none
+	case *ast.FuncExpr:
+		if e.Fn.Arrow {
+			return e.Fn.Pos
+		}
 	}
-	return start
+	return inParens(c.ba.src.Text, start)
+}
+
+// inParens is where the expression begins that is in the parentheses at at, if any are there.
+func inParens(s string, at int) int {
+	for at >= 0 && at < len(s) && s[at] == '(' {
+		at++
+		for at < len(s) {
+			if rest := strings.TrimLeft(s[at:], " \t\r\n\f\v\u00a0\ufeff\u2028\u2029"); len(rest) < len(s)-at {
+				at = len(s) - len(rest)
+			} else if to := strings.Index(rest, "*/"); strings.HasPrefix(rest, "/*") && to > 0 {
+				at += to + 2
+			} else if strings.HasPrefix(rest, "//") {
+				to := strings.IndexAny(rest, "\r\n\u2028\u2029")
+				if to < 0 {
+					return len(s)
+				}
+				at += to
+			} else {
+				break
+			}
+		}
+	}
+	return at
 }
 
 // NewSource is a script that isn't compiled.

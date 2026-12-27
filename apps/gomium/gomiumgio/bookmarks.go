@@ -181,7 +181,7 @@ func (w *Window) recordHistory(rawURL, title string) {
 		return
 	}
 	u := strings.TrimSpace(rawURL)
-	if s := fetch.SchemeOf(u); u == "" || isBuiltInURL(u) || s == "about" || s == "view-source" || s == "javascript" {
+	if s := fetch.SchemeOf(u); u == "" || isBuiltInURL(u) || s == "about" || strings.HasPrefix(u, "devtools:") || s == "view-source" || s == "javascript" {
 		return
 	}
 	title = strings.TrimSpace(title)

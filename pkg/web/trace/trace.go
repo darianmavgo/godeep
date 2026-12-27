@@ -140,6 +140,7 @@ type Slot struct {
 	measured atomic.Bool
 	meter    Meter
 	Audio    Audio
+	last     atomic.Int64 // the process of the last page, less than 0 if that is empty
 }
 
 // Set begins a recording, or ends it with nil.
@@ -175,8 +176,10 @@ type Page struct {
 }
 
 // NewPage is for a page that is loaded with ctx, which is nil without a Slot. around is
-// that of the page whose frame it is in, or nil.
-func NewPage(ctx context.Context, around *Page, frame string) *Page {
+// that of the page whose frame it is in, or nil. An empty page (about:blank) has the
+// process of the one before it, and the next page that of an empty one: the tools go to
+// one before they record a load, and it is not to be a process beside that of the page.
+func NewPage(ctx context.Context, around *Page, frame string, empty bool) *Page {
 	s, _ := ctx.Value(slotKey{}).(*Slot)
 	if s == nil {
 		return nil
@@ -184,7 +187,15 @@ func NewPage(ctx context.Context, around *Page, frame string) *Page {
 	if around != nil {
 		return &Page{Process: around.Process, slot: s, frame: around.frame + "." + frame, tasks: around.tasks, working: around.working}
 	}
-	return &Page{Process: int(processes.Add(1)) + Browser, slot: s, tasks: new(int), working: new(working)}
+	n := s.last.Load()
+	if n == 0 || n > 0 && !empty {
+		n = processes.Add(1) + Browser
+	}
+	n = max(n, -n)
+	if s.last.Store(n); empty {
+		s.last.Store(-n)
+	}
+	return &Page{Process: int(n), slot: s, tasks: new(int), working: new(working)}
 }
 
 // On is the recorder of the recording that is on now, or nil.
@@ -209,6 +220,9 @@ const (
 	Screenshot = byDefault + "devtools.screenshot"
 	UserTiming = "blink.user_timing"
 	Profiler   = byDefault + "v8.cpu_profiler"
+	Scripts    = byDefault + "devtools.v8-source-rundown"
+	Sources    = byDefault + "devtools.v8-source-rundown-sources"
+	Targets    = byDefault + "devtools.target-rundown"
 )
 
 // Since records what has gone on from start until now.

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -29,7 +30,8 @@ type styles struct {
 	stops    []func()
 	heard    map[*content.Page]bool
 	count    int
-	sheets   []*openSheet // the strongest last
+	sheets   []*openSheet  // the strongest last
+	inTrees  []placedSheet // those sheets, once for each tree
 	by       map[any]*openSheet
 	named    map[string]*openSheet
 	ua       map[string]*openSheet // the browser's own, by their texts
@@ -60,6 +62,12 @@ type openSheet struct {
 	p      *content.Page
 	src    *css.Source
 	lines  []int // where each line starts
+}
+
+// placedSheet is a sheet in one of the trees that it is for.
+type placedSheet struct {
+	*openSheet
+	root *dom.Node
 }
 
 func newStyles(s *Session) Part {
@@ -93,7 +101,7 @@ func (a *styles) commands() Commands {
 		"collectClassNames":                a.classNames,
 		"resolveValues":                    a.resolve,
 		"setStyleTexts":                    a.quietly(a.setStyles),
-		"setStyleSheetText":                a.setSheet,
+		"setStyleSheetText":                a.quietly(a.setSheet),
 		"setRuleSelector":                  a.quietly(a.setSelector),
 		"setKeyframeKey":                   a.quietly(a.setKey),
 		"setPropertyRulePropertyName":      a.quietly(a.setPropertyName),
@@ -131,9 +139,7 @@ func (a *styles) commands() Commands {
 	all["enable"] = a.enable
 	all["disable"] = a.disable
 	all["getMediaQueries"] = a.mediaQueries // knows of none before enable
-	for _, name := range []string{"setLocalFontsEnabled"} {
-		all[name] = func(*Call) (any, error) { return nil, nil }
-	}
+	all["setLocalFontsEnabled"] = func(c *Call) (any, error) { return a.s.device.localFonts(c) }
 	return all
 }
 
@@ -147,6 +153,10 @@ func (a *styles) enable(c *Call) (any, error) {
 }
 
 func (a *styles) disable(*Call) (any, error) {
+	if e := a.s.device; e != nil && e.now.NoLocalFonts {
+		e.now.NoLocalFonts = false
+		e.apply()
+	}
 	a.restore()
 	a.leave()
 	a.on = false
@@ -155,7 +165,7 @@ func (a *styles) disable(*Call) (any, error) {
 }
 
 func (a *styles) clear() {
-	a.sheets, a.ua, a.heard, a.p, a.due, a.used, a.seen, a.above = nil, map[string]*openSheet{}, map[*content.Page]bool{}, nil, false, nil, nil, nil
+	a.sheets, a.inTrees, a.ua, a.heard, a.p, a.due, a.used, a.seen, a.above = nil, nil, map[string]*openSheet{}, map[*content.Page]bool{}, nil, false, nil, nil, nil
 	if a.track { // goes on in the next page
 		a.used = map[*css.SourceRule]bool{}
 	}
@@ -197,6 +207,10 @@ func (a *styles) watch() { a.sync() }
 func (a *styles) hear(p *content.Page) {
 	tab := a.s.page
 	a.heard[p] = true
+	a.stops = append(a.stops, p.WatchLooks(&content.LookWatcher{
+		Fonts: a.tellFont,
+		Media: func() { a.s.Event("CSS.mediaQueryResultChanged", obj{}) },
+	}))
 	a.stops = append(a.stops, p.WatchStyled(func() { a.restyled(p) }))
 	a.stops = append(a.stops, p.WatchSheets(func() { // in the middle of finding the styles
 		if a.due {
@@ -211,6 +225,24 @@ func (a *styles) hear(p *content.Page) {
 	}))
 }
 
+// tellFont tells of a font that has come, or with nil that there are others now.
+func (a *styles) tellFont(n *content.FontNews) {
+	if n == nil {
+		a.s.Event("CSS.fontsUpdated", obj{})
+		return
+	}
+	f := obj{"fontFamily": n.Family, "fontStyle": n.Style, "fontVariant": "normal", "fontWeight": n.Weight, "fontStretch": n.Stretch, "fontDisplay": n.Display,
+		"unicodeRange": n.Range, "src": n.URL, "platformFontFamily": n.Platform}
+	if len(n.Axes) > 0 {
+		var l []obj
+		for _, x := range n.Axes {
+			l = append(l, obj{"tag": x.Tag, "name": x.Name, "minValue": x.Min, "maxValue": x.Max, "defaultValue": x.Default})
+		}
+		f["fontVariationAxes"] = l
+	}
+	a.s.Event("CSS.fontsUpdated", obj{"font": f})
+}
+
 // sync tells the client of sheets that came, went or changed.
 func (a *styles) sync() {
 	p := a.s.page
@@ -220,12 +252,19 @@ func (a *styles) sync() {
 	a.due = false
 	there := map[any]bool{}
 	var list []*openSheet
+	a.inTrees = nil
 	var each func(p *content.Page)
 	each = func(p *content.Page) {
-		if !a.heard[p] {
+		first := !a.heard[p]
+		if first {
 			a.hear(p)
 		}
 		list = a.know(p, list, there)
+		if first {
+			for _, f := range p.LoadedFonts() {
+				a.tellFont(f)
+			}
+		}
 		p.Frames(func(_ *dom.Node, sub *content.Page) { each(sub) })
 	}
 	each(p)
@@ -242,6 +281,7 @@ func (a *styles) sync() {
 // know adds the sheets of p to list.
 func (a *styles) know(p *content.Page, list []*openSheet, there map[any]bool) []*openSheet {
 	for _, in := range p.InspectSheets() {
+		seen := there[in.Key()] // another tree has it too
 		there[in.Key()] = true
 		o := a.by[in.Key()]
 		if o == nil {
@@ -259,16 +299,23 @@ func (a *styles) know(p *content.Page, list []*openSheet, there map[any]bool) []
 			if !a.quiet {
 				a.s.Event("CSS.styleSheetChanged", map[string]any{"styleSheetId": o.id})
 			}
-		} else {
-			o.InspectedSheet = in
+		} else if !seen {
+			other := !slices.Equal(o.Gone, in.Gone)
+			if o.InspectedSheet = in; other {
+				o.read(p)
+			}
 		}
-		list = append(list, o)
+		a.inTrees = append(a.inTrees, placedSheet{o, in.Root})
+		if !seen {
+			list = append(list, o)
+		}
 	}
 	return list
 }
 
 func (o *openSheet) read(p *content.Page) {
 	o.src = css.NewSource(o.Text, css.OriginAuthor, o.In, o.Root)
+	o.src.Drop(o.Gone)
 	o.src.OwnedBy(o.Holder())
 	if p.Quirks() {
 		o.src.FoldNames()
@@ -333,10 +380,10 @@ func offset(text string, lines []int, line, col int) int {
 }
 
 type sourceRange struct {
-	StartLine   int `json:"startLine"`
-	StartColumn int `json:"startColumn"`
-	EndLine     int `json:"endLine"`
-	EndColumn   int `json:"endColumn"`
+	StartLine   int `json:"startLine" need:""`
+	StartColumn int `json:"startColumn" need:""`
+	EndLine     int `json:"endLine" need:""`
+	EndColumn   int `json:"endColumn" need:""`
 }
 
 func (o *openSheet) at(s css.Span) *sourceRange {
@@ -348,10 +395,18 @@ func (o *openSheet) at(s css.Span) *sourceRange {
 
 // span is r in bytes.
 func (r sourceRange) span(text string) (css.Span, error) {
+	for i, n := range []int{r.StartLine, r.StartColumn, r.EndLine, r.EndColumn} {
+		if n < 0 {
+			return css.Span{}, errors.New("range." + []string{"startLine", "startColumn", "endLine", "endColumn"}[i] + " must be a non-negative integer")
+		}
+	}
 	lines := lineStarts(text)
 	s := css.Span{From: offset(text, lines, r.StartLine, r.StartColumn), To: offset(text, lines, r.EndLine, r.EndColumn)}
-	if s.From < 0 || s.To < s.From {
+	if s.From < 0 || s.To < 0 {
 		return s, errors.New("Specified range is out of bounds")
+	}
+	if s.To < s.From {
+		return s, errors.New("Range start must not succeed its end")
 	}
 	return s, nil
 }

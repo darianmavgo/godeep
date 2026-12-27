@@ -213,10 +213,10 @@ func (p *Page) SetViewport(w, h float64) {
 }
 
 // setSize is SetViewport for a page that is told later (tellResized): a frame's size can
-// change in the middle of a script that asks for it.
-func (p *Page) setSize(w, h float64) {
-	other := p.findDisplay()
-	if other || math.Abs(p.viewportW-w) > 0.5 || math.Abs(p.viewportH-h) > 0.5 || (w == css.NoRoom) != (p.viewportW == css.NoRoom) || (h == css.NoRoom) != (p.viewportH == css.NoRoom) {
+// change in the middle of a script that asks for it. It says if the size is another.
+func (p *Page) setSize(w, h float64) (other bool) {
+	other = p.findDisplay()
+	if other = other || math.Abs(p.viewportW-w) > 0.5 || math.Abs(p.viewportH-h) > 0.5 || (w == css.NoRoom) != (p.viewportW == css.NoRoom) || (h == css.NoRoom) != (p.viewportH == css.NoRoom); other {
 		p.viewportW, p.viewportH = w, h
 		p.excused()
 		p.tellScreen()
@@ -224,7 +224,9 @@ func (p *Page) setSize(w, h float64) {
 		p.boxDirty = true
 		p.chooseAgain()
 		p.resized = true
+		p.mediaIsOther()
 	}
+	return other
 }
 
 func (p *Page) tellResized() {
@@ -276,7 +278,7 @@ func (p *Page) PixelRatio() float64 {
 func (p *Page) screen() css.Screen {
 	m := p.fetcher.Mode()
 	return css.Screen{W: p.viewportW, H: p.viewportH, WholeW: p.display.Screen.W, WholeH: p.display.Screen.H, Ratio: p.PixelRatio(), Dark: p.DarkMode(), Inline: p, As: p.emu.media,
-		Text: m.Int("preference.webkit.webprefs.default_font_size"), Fixed: m.Int("preference.webkit.webprefs.default_fixed_font_size"), MinText: m.Int("preference.webkit.webprefs.minimum_font_size")}
+		Text: p.textSize(m.Int("preference.webkit.webprefs.default_font_size")), Fixed: p.textSize(m.Int("preference.webkit.webprefs.default_fixed_font_size")), MinText: m.Int("preference.webkit.webprefs.minimum_font_size")}
 }
 
 // LayoutBox returns the cached layout tree for width and focused, recomputing
@@ -341,9 +343,10 @@ func (p *Page) RenderViewport(dst *image.NRGBA, scale float64, focused *dom.Node
 		painted(nil, scale, start)
 		return 0, 0
 	}
-	paint.PaintScaled(dst, box, scale)
+	paint.PaintView(dst, box, scale, p.viewRect(dst.Rect, scale))
 	p.see(dst, scale)
 	painted(dst, scale, start)
+	p.flashPaints()
 	return box.Extent()
 }
 
@@ -356,12 +359,13 @@ func (p *Page) ScrollViewport(dst *image.NRGBA, in *paint.Sliding, scale float64
 	p.SetPixelRatio(scale)
 	p.SetViewport(vw, float64(dst.Bounds().Dy())/scale)
 	box := p.LayoutBox(vw, focused)
-	if box == nil || box != was || p.eyes() {
+	if box == nil || box != was || p.eyes() || p.viewRect(dst.Rect, scale) != dst.Rect {
 		return p.RenderViewport(dst, scale, focused)
 	}
 	painted, start := p.traceFrame(), time.Now()
 	paint.Scroll(dst, in, box, scale, from)
 	painted(dst, scale, start)
+	p.flashPaints()
 	return box.Extent()
 }
 
@@ -868,6 +872,11 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 		left = minWait(left, p.tellScrolled(time.Now()))
 		p.moving.stale = p.moving.stale || imgs
 		left = minWait(left, p.stepMoving())
+		if p.seen.stale = p.seen.stale || imgs || p.lastBox != p.seen.box; p.trace.On() != nil {
+			p.tellPainted()
+		} else if s := &p.seen; p.lastBox != nil && !p.hidden { // a recording that begins later isn't told of it
+			s.painted, s.content, s.closed = true, true, true
+		}
 		return imgs || !p.motions.shown && p.moving.moved, left, false
 	}
 	p.tellResized()
@@ -1208,6 +1217,9 @@ func (p *Page) MouseMove(docX, docY float64) bool {
 		return p.dragAlong(docX, docY)
 	}
 	if p.touches() {
+		if p.Glass != nil {
+			docX, docY = p.underGlass(*p.Glass)
+		}
 		if p.press.finger != nil {
 			return p.fingersMove([]Finger{theMouse(docX, docY)})
 		} else if !p.press.held {

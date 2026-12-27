@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf16"
+	"weak"
 
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
@@ -78,6 +79,17 @@ func (p *Page) initiatedBy(el *dom.Node) *fetch.Initiator {
 	}
 	by := &fetch.Initiator{Type: "other"}
 	made := el != nil && p.fromParser(el)
+	if el != nil && showsPicture(el) {
+		was, again := p.pictures[weak.Make(el)]
+		if again {
+			made = false
+		} else {
+			was = p.scriptPicture(el)
+		}
+		if was != nil {
+			return was
+		}
+	}
 	switch {
 	case made:
 		by.Type, by.URL, by.Line, by.Col = "parser", p.Address(), int(el.Line)+1, int(el.Col)+1
@@ -91,10 +103,45 @@ func (p *Page) initiatedBy(el *dom.Node) *fetch.Initiator {
 	return by
 }
 
-// startedBy is initiatedBy for what the page asks for once the script that the parser comes
-// to after el has run: the file of a video, or a picture in its own address. Chromium says
-// where the parser is then, at the end of that script.
-func (p *Page) startedBy(el *dom.Node) *fetch.Initiator {
+// pictureAsked notes which script has el get another picture. The request comes once that
+// has ended (ImageLoader::EnqueueImageLoadingMicroTask).
+func (p *Page) pictureAsked(el *dom.Node) {
+	if fetch.Watching(p.ctxOrBG()) {
+		if p.pictures == nil {
+			p.pictures = map[weak.Pointer[dom.Node]]*fetch.Initiator{}
+		}
+		p.pictures[weak.Make(el)] = p.scriptPicture(el)
+	}
+}
+
+// scriptPicture says which script has the picture el changed now; nil if there is none, or
+// if Chromium doesn't know: it keeps that with the task Image, whose stack it can only look
+// up while the microtasks run at the end of a script, and not at that of a task of the
+// browser that settles a promise.
+func (p *Page) scriptPicture(el *dom.Node) *fetch.Initiator {
+	if el == nil || !showsPicture(el) || p.Runtime == nil || p.settling || p.Runtime.V8() == nil || p.Runtime.V8().ChainDepth() == 0 || !fetch.Watching(p.ctxOrBG()) {
+		return nil
+	}
+	l := p.Runtime.StackFrames(200)
+	if len(l) == 0 {
+		return nil
+	}
+	by := &fetch.Initiator{Type: "script"}
+	for _, s := range l {
+		if s.Led == 0 {
+			s.Why = "Image"
+		}
+		s.Led, s.Async = s.Led+1, true
+		by.Stack = append(by.Stack, fetch.StackFrame(s))
+	}
+	return by
+}
+
+// startedBy is initiatedBy for what the page asks for once the parser pauses after el: with
+// soon a picture in its own address, after the next script; without it the file of a video
+// or a track, for which the parser must wait for the file of a script. Chromium says where
+// the parser is then, at the end of that script or of all that has come.
+func (p *Page) startedBy(el *dom.Node, soon bool) *fetch.Initiator {
 	by := p.initiatedBy(el)
 	if by == nil || by.Type != "parser" {
 		return by
@@ -105,21 +152,37 @@ func (p *Page) startedBy(el *dom.Node) *fetch.Initiator {
 		}
 		at := slices.Index(n.Parent.Children, n)
 		for _, next := range n.Parent.Children[at+1:] {
-			if s := firstScript(p, next); s != nil {
+			if s := firstScript(p, next, soon); s != nil {
 				by.Line, by.Col = endOf(s)
 				return by
 			}
 		}
 	}
+	if p.end.line > 0 {
+		by.Line, by.Col = p.end.line, p.end.col
+	}
 	return by
 }
 
-func firstScript(p *Page, n *dom.Node) *dom.Node {
-	if n.Tag == "script" && p.fromParser(n) {
+// byParser has a request that nobody else asked for be the parser's, which a document has
+// until its load event.
+func (p *Page) byParser(by *fetch.Initiator) {
+	if by == nil || by.Type != "other" || p.loaded {
+		return
+	}
+	at := p.parsedTo
+	if p.arriving != nil {
+		at[0], at[1] = p.arriving.parse.Place()
+	}
+	by.Type, by.URL, by.Line, by.Col = "parser", p.Address(), int(at[0])+1, int(at[1])+1
+}
+
+func firstScript(p *Page, n *dom.Node, inline bool) *dom.Node {
+	if n.Tag == "script" && p.fromParser(n) && (inline || n.Get("src") != "" && stopsParser(n)) {
 		return n
 	}
 	for _, c := range n.Children {
-		if s := firstScript(p, c); s != nil {
+		if s := firstScript(p, c, inline); s != nil {
 			return s
 		}
 	}
@@ -139,6 +202,49 @@ func endOf(s *dom.Node) (line, col int) {
 	return line, col + len("</script>")
 }
 
+// preloadBefore is the <link rel=preload> before el that asks for the same file, or nil:
+// the request is of that one.
+func (p *Page) preloadBefore(el *dom.Node) (first *dom.Node) {
+	if el == nil || !fetch.Watching(p.ctxOrBG()) {
+		return nil
+	}
+	name := "src"
+	if el.Tag == "link" {
+		name = "href"
+	}
+	ref := strings.TrimSpace(el.Get(name))
+	if ref == "" {
+		return nil
+	}
+	want, err := p.Resolve(ref)
+	if err != nil {
+		return nil
+	}
+	p.Doc.Walk(func(n *dom.Node) {
+		if first != nil || n.Tag != "link" || !hasWord(n.Get("rel"), "preload") || n.Line > el.Line || n.Line == el.Line && n.Col >= el.Col || !p.fromParser(n) {
+			return
+		}
+		if at, err := p.Resolve(strings.TrimSpace(n.Get("href"))); err == nil && at == want {
+			first = n
+		}
+	})
+	return first
+}
+
+// textEnd is where the text ends that has been added, from 1; 0 if there was none.
+type textEnd struct{ line, col int }
+
+func (e *textEnd) add(text string) {
+	if e.line == 0 {
+		e.line, e.col = 1, 1
+	}
+	if i := strings.LastIndexByte(text, '\n'); i >= 0 {
+		e.line, e.col = e.line+strings.Count(text, "\n"), 1
+		text = text[i+1:]
+	}
+	e.col += units(text)
+}
+
 // tellData tells the developer tools of a picture that is in its own address.
 func (p *Page) tellData(ctx context.Context, ref string, b []byte, by *fetch.Initiator, page *url.URL) {
 	if by == nil || p.fetcher == nil {
@@ -153,6 +259,23 @@ func (p *Page) tellData(ctx context.Context, ref string, b []byte, by *fetch.Ini
 		}
 	}
 	p.fetcher.TellData(p.withTop(ctx), fetch.Request{URL: ref, Header: h, Dest: "image", Mode: "no-cors", By: by}, kind, b)
+}
+
+// TellIcon tells the developer tools of a picture that the controls of n show, as
+// Chromium's style sheet for them has it: ref is its own address, and b what it is.
+func (p *Page) TellIcon(ref string, b []byte, n *dom.Node) {
+	by := &fetch.Initiator{Type: "other"}
+	if !p.loaded {
+		by = p.startedBy(n, false)
+	}
+	if by == nil || p.fetcher == nil {
+		return
+	}
+	by.Stack = nil
+	if by.Type == "script" {
+		by.Type = "other"
+	}
+	p.fetcher.TellData(p.withTop(p.ctxOrBG()), fetch.Request{URL: ref, Header: http.Header{"Referer": {""}}, Dest: "image", Mode: "no-cors", By: by}, "image/svg+xml", b)
 }
 
 // tellsOnce reports whether the developer tools haven't heard of the picture ref of a style

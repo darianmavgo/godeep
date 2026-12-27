@@ -3,7 +3,7 @@ package css
 // UserAgent is the default HTML stylesheet aligned with Blink's html.css.
 const UserAgent = `
 html { display: block; }
-html { view-transition-name: root; }
+:root { view-transition-name: root; }
 body { display: block; margin: 8px; }
 p { display: block; margin-block-start: 1em; margin-block-end: 1em; margin-inline-start: 0; margin-inline-end: 0; }
 div { display: block; }
@@ -97,7 +97,8 @@ details[open] > summary:first-of-type { list-style-type: disclosure-open; }
 address, blockquote, center, div, figure, figcaption, footer, form, header, hr,
 legend, listing, main, p, plaintext, pre, summary, xmp, article, aside, h1, h2,
 h3, h4, h5, h6, hgroup, nav, section, search, table, caption, colgroup, col,
-thead, tbody, tfoot, tr, td, th, dir, dd, dl, dt, menu, ol, ul, li, bdi, output { unicode-bidi: isolate; }
+thead, tbody, tfoot, tr, td, th, dir, dd, dl, dt, menu, ol, ul, li, bdi, output,
+[dir=ltr i], [dir=rtl i], [dir=auto i] { unicode-bidi: isolate; }
 bdo, bdo[dir] { unicode-bidi: isolate-override; }
 textarea[dir=auto i], pre[dir=auto i] { unicode-bidi: plaintext; }
 slot { display: contents; }
@@ -114,9 +115,11 @@ input[type="hidden" i], input[type="image" i], input[type="file" i] { appearance
 input[type="file" i] { align-items: baseline; color: inherit; text-align: start !important; text-overflow: ellipsis !important; white-space: pre; }
 input[type="image" i] { cursor: pointer; }
 input[type="search" i], input[type="checkbox" i], input[type="radio" i] { box-sizing: border-box; }
-input[type="checkbox" i], input[type="radio" i], input[type="range" i] { padding: 0; border: 0; background-color: transparent; }
+input[type="checkbox" i], input[type="radio" i] { padding: 0; border: 0; background-color: transparent; }
+input[type="range" i] { padding: 0; border: 0; }
 input[type="checkbox" i] { margin: 3px 3px 3px 4px; }
 input[type="radio" i] { margin: 3px 3px 0 5px; }
+input[type="password" i] { -webkit-text-security: disc !important; }
 input[type="range" i] { margin: 2px; color: light-dark(#101010, #ffffff); }
 input[type="range" i]:disabled { color: #c5c5c5; }
 input[type="date" i], input[type="time" i], input[type="datetime-local" i], input[type="month" i], input[type="week" i] { cursor: default; padding: 0 0 0 1px; font-family: monospace; }

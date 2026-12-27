@@ -139,6 +139,7 @@ func (d *DOM) registerWrappers() {
 		if n := id(a); n != nil && len(a) > 1 && a[1].Kind() == value.KindObject {
 			d.ref(n).w = a[1].Obj()
 			a[1].Obj().Data = n
+			d.learnMold(n, a[1].Obj())
 		}
 		return value.Value{}, nil
 	})

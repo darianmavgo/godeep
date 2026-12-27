@@ -554,6 +554,9 @@
   const oldNames = { __proto__: null, wheel: ["mousewheel"], transitionend: ["webkitTransitionEnd"], animationend: ["webkitAnimationEnd"],
     animationstart: ["webkitAnimationStart"], animationiteration: ["webkitAnimationIteration"] };
   let motionHeard = false;
+  // The types of events that anything of this page has ever listened to, and those that have
+  // a handler as an attribute. Nobody hears an event of another type.
+  const heardTypes = new Set(), handled = new Set();
   const scrolls = { __proto__: null, wheel: true, mousewheel: true, touchstart: true, touchmove: true };
 
   const flags = (opts) => (opts !== null && (typeof opts === "object" || typeof opts === "function") ? opts : { capture: !!opts });
@@ -591,6 +594,16 @@
   });
   define(_int, "__listenersOf", (o) => [...(o[L] || [])].flatMap(([type, list]) => list.filter((l) => !l.own).map((l) => [type, l.cb, l.capture, l.once, l.passive])));
   define(_int, "__countListeners", (all) => { let n = 0; for (const o of all) for (const list of o[L] ? o[L].values() : []) for (const l of list) if (!l.own) n++; return n; });
+  // __holding is for which of all a listener can stop fingers (1) or the wheel (2), as "index:sum".
+  define(_int, "__holding", (all) => {
+    const out = [], holds = (o, type) => o[L].get(type)?.some((l) => !l.own && !l.removed && !l.passive);
+    for (let i = 0; i < all.length; i++) {
+      if (!all[i][L]) continue;
+      const n = (holds(all[i], "touchstart") || holds(all[i], "touchmove") ? 1 : 0) + (holds(all[i], "wheel") || holds(all[i], "mousewheel") ? 2 : 0);
+      if (n) out.push(i + ":" + n);
+    }
+    return out.join(" ");
+  });
   define(_int, "__dropListeners", (o) => { for (const list of o[L] ? o[L].values() : []) for (const l of list.splice(0)) l.removed = true; });
   // Chromium has done away with unload: a page hears it only if its header
   // Permissions-Policy asks for that (__mayUnload).
@@ -613,6 +626,7 @@
       let list = map.get(type);
       if (!list) {
         map.set(type, (list = []));
+        heardTypes.add(type);
         if (!motionHeard && /^(webkit)?(transition|animation)/i.test(type)) { motionHeard = true; _int.__motionHeard?.(); }
       }
       const capture = !!o.capture;
@@ -731,27 +745,28 @@
   let breaks = null;
   _int.__breaks = (f) => { breaks = f; };
   function invokeType(target, ev, phase, capture) {
+    const x = ev[X];
     let found = false;
     if (_int.__gone) return false; // a frame that is no longer there
     // The submit and reset of a form in another are nothing to the outer one.
-    if (!capture && target !== ev[X].target && (ev[X].type === "submit" || ev[X].type === "reset") && target.nodeType === 1 && target.localName === "form") { ev[X].stop = true; return true; }
+    if (!capture && target !== x.target && (x.type === "submit" || x.type === "reset") && target.nodeType === 1 && target.localName === "form") { x.stop = true; return true; }
     // A handler is not for the capture phase.
-    if (!capture && target.nodeType === 1) attrHandler(target, ev[X].type);
-    else if (target === g && _int.__bodyHandlers) _int.__bodyHandlers(ev[X].type);
+    if (!handled.has(x.type)) {} else if (!capture && target.nodeType === 1) attrHandler(target, x.type);
+    else if (target === g && _int.__bodyHandlers) _int.__bodyHandlers(x.type);
     const map = target[L];
-    const list = map && map.get(ev[X].type);
-    ev[X].current = target;
-    ev[X].phase = phase;
+    const list = map && map.get(x.type);
+    x.current = target;
+    x.phase = phase;
     if (list && list.length) {
-      const hidden = ev[X].across?.hidden[ev[X].at];
+      const hidden = x.across?.hidden[x.at];
       for (const l of list.slice()) {
         if (l.removed || _int.__gone) continue;
         if (moved !== null && moved.get(target)?.ownerDocument?.defaultView === null) break; // it is of a frame now that is gone
         if (l.capture !== capture && capture !== null) continue;
         found = true;
-        if (l.once) target.removeEventListener(ev[X].type, l.cb, { capture: l.capture });
-        ev[X].passive = l.passive;
-        const heard = breaks !== null && !l.own ? breaks(ev[X].type, target) : null;
+        if (l.once) target.removeEventListener(x.type, l.cb, { capture: l.capture });
+        x.passive = l.passive;
+        const heard = breaks !== null && !l.own ? breaks(x.type, target) : null;
         const was = now;
         if (_int.__isFar(l.cb)) _int.__farCall("__hear", l.cb, target, ev, !hidden);
         else {
@@ -761,10 +776,10 @@
           if (far) _int.__farCall("__nowHears", f, null);
         }
         if (heard) heard();
-        if (ev[X].trusted) _int.__checkpoint(); // promises go on before the next listener
+        if (x.trusted) _int.__checkpoint(); // promises go on before the next listener
         now = was;
-        ev[X].passive = false;
-        if (ev[X].stopNow) break;
+        x.passive = false;
+        if (x.stopNow) break;
       }
     }
     return found;
@@ -779,7 +794,7 @@
     return ok;
   };
   define(_int, "__scripted", scripted);
-  define(_int, "__pathOf", (ev) => ev[X].was);
+  define(_int, "__pathOf", (ev) => ev[X].was ??= pathFrom(ev[X].first, ev));
 
   // __dispatchTo sends an event of the browser itself. It reports whether
   // nobody has cancelled it.
@@ -795,13 +810,22 @@
   // window down, the others from the target up. In a shadow tree and at its host
   // the event has the target that those there may know of (across, see
   // __across); the host is a target too, also of an event that doesn't bubble.
+  const pathFrom = (target, ev) => {
+    const path = [target];
+    for (let p = _int.__eventParent(target, ev, target); p; p = _int.__eventParent(p, ev, target)) path.push(p);
+    return path;
+  };
   function dispatch(target, ev) {
     const x = ev[X];
+    if (rec === null && !heardTypes.has(x.type) && !handled.has(x.type) && !(x.trusted && oldNames[x.type]) && !x.relatedTarget && !x.from && !x.submitter && !_int.__inShadow(target)) {
+      x.target = x.first = target;
+      x.was = null;
+      x.stop = x.stopNow = x.handled = x.box = false;
+      return !x.canceled;
+    }
     if (rec !== null) rec("event", x.type);
     x.dispatching = true;
     x.target = x.first = target;
-    const path = [target];
-    for (let p = _int.__eventParent(target, ev, target); p; p = _int.__eventParent(p, ev, target)) path.push(p);
     // The source of a command and the like has the path end where a related
     // target would, but not at the target itself.
     let rel = x.relatedTarget ?? null;
@@ -810,7 +834,9 @@
       if (rel !== null && (rel.nodeType !== 1 || rel.ownerDocument !== target.ownerDocument)) rel = null;
       if (rel !== null && _int.__retarget(rel, target) === target) rel = target;
     }
-    const across = _int.__across(path, rel);
+    // Nearly always a node: its whole way is known at once.
+    const way = rel === null && typeof x.type === "string" ? _int.__eventPath(target, x) : null;
+    const path = way !== null ? way.path : pathFrom(target, ev), across = way !== null ? way.across : _int.__across(path, rel);
     x.path = x.was = path; // was stays for what comes after the dispatch
     x.across = across;
     if (across?.none) { // it comes from inside of target
@@ -820,6 +846,7 @@
     }
     const done = x.type === "click" ? _int.__clicked(path, ev) : null;
     const at = (i, capture) => {
+      if (idle(path[i], capture !== false)) return;
       if (across !== null) { x.target = across.targets[i]; if (x.relatedTarget) x.relatedTarget = across.related[i]; }
       x.at = i;
       const phase = i === 0 || across !== null && across.targets[i] === path[i] ? 2 : capture ? 1 : 3;
@@ -828,6 +855,14 @@
     // A target that isn't a node has its listeners called in the order they
     // were added, whichever phase they are for.
     const node = target.nodeType !== undefined;
+    // idle is whether nothing on the way to n is there to be called, which is so for most.
+    const type = x.type, attr = handled.has(type), name = attr ? ("on" + type).toLowerCase() : "", names = x.trusted && oldNames[type] || type === "submit" || type === "reset";
+    const idle = (n, capture) => {
+      if (names || n[L]?.get(type)?.length) return false;
+      if (!attr) return true;
+      if (n === g) return false;
+      return capture || n.nodeType !== 1 || n[A] === undefined && _int.__plainAttr(n, name) === null;
+    };
     for (let i = path.length - 1; i >= (node ? 0 : 1) && !x.stop; i--) at(i, true);
     if (!node && !x.stop) at(0, null);
     const up = x.bubbles || across !== null ? path.length : 1;
@@ -857,7 +892,9 @@
   define(_int, "__dispatch", dispatch);
   define(_int, "__eventParent", () => null);
   define(_int, "__clicked", () => null);
+  define(_int, "__inShadow", () => false);
   define(_int, "__across", () => null);
+  define(_int, "__eventPath", () => null);
   define(_int, "__firstTarget", (ev) => ev[X].first);
 
   const prefixed = { __proto__: null, onwebkitanimationstart: "webkitAnimationStart", onwebkitanimationiteration: "webkitAnimationIteration", onwebkitanimationend: "webkitAnimationEnd", onwebkittransitionend: "webkitTransitionEnd" };
@@ -934,6 +971,7 @@
     const isProto = proto !== g && typeof proto.constructor === "function";
     for (const name of names) {
       const type = prefixed[name] ?? name.slice(2);
+      handled.add(type);
       const d = {
         get [name]() {
           if (isProto && (!(this instanceof proto.constructor) || Object.prototype.hasOwnProperty.call(this, "constructor"))) throw new TypeError("Illegal invocation");

@@ -51,9 +51,6 @@ func (e *engine) altText(n *dom.Node) []*dom.Node {
 	if e.pseudoAlt == nil {
 		e.pseudoAlt = map[*dom.Node]*dom.Node{}
 	}
-	if e.pseudoStyles == nil {
-		e.pseudoStyles = map[*dom.Node]*css.Style{}
-	}
 	in := &dom.Node{Type: dom.TypeElement, Tag: "::alt", Parent: n}
 	icon := &dom.Node{Type: dom.TypeElement, Tag: "::broken", Parent: in}
 	if alt != "" || !n.HasAttr("alt") {
@@ -73,7 +70,7 @@ func (e *engine) altText(n *dom.Node) []*dom.Node {
 	ist.Float = "left"
 	ist.Width = css.Length{Unit: css.UnitPx, Value: BrokenIcon}
 	ist.Height = ist.Width
-	e.pseudoAlt[n], e.pseudoStyles[in], e.pseudoStyles[icon] = in, st, ist
+	e.pseudoAlt[n], in.Made, icon.Made = in, &made{style: st}, &made{style: ist}
 	return []*dom.Node{in}
 }
 

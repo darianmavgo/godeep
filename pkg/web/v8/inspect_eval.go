@@ -21,6 +21,16 @@ func (c *Code) Script() *Script { return c.ba.Src() }
 // use await at its top level and declare again what others from there have declared.
 // The error is one that a script can catch.
 func (iso *Isolate) CompileAt(src, name string, repl bool) (*Code, error) {
+	return iso.compileAt(src, name, repl, true)
+}
+
+// CompileUntold is CompileAt for a try: who debugs doesn't hear of a script that can't be
+// compiled.
+func (iso *Isolate) CompileUntold(src string) (*Code, error) {
+	return iso.compileAt(src, "", false, false)
+}
+
+func (iso *Isolate) compileAt(src, name string, repl, tell bool) (*Code, error) {
 	opts := iso.parseOptions()
 	opts.Repl = repl
 	prog, err := ast.ParseWith(src, opts)
@@ -29,7 +39,10 @@ func (iso *Isolate) CompileAt(src, name string, repl bool) (*Code, error) {
 		if errors.As(err, &se) {
 			se.File = name
 		}
-		s := iso.mistaken(src, name, 0, 0, false)
+		var s *Script
+		if tell {
+			s = iso.mistaken(src, name, 0, 0, false)
+		}
 		if s == nil {
 			s = ignition.NewSource(src, name)
 			iso.numbered(s)

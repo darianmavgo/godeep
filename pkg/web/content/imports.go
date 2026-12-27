@@ -190,7 +190,7 @@ func (s *sheet) root() *sheet {
 // around is what the rules of s are in.
 func (s *sheet) around() []css.Around {
 	if s.up == nil {
-		if s.media == "" || strings.EqualFold(s.media, "all") {
+		if s.media == "" {
 			return nil
 		}
 		return []css.Around{{Media: s.media}}

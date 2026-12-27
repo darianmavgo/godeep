@@ -317,6 +317,11 @@ func encodeQuery(name, ref string) string {
 // the developer tools.
 func Decoded(contentType string, body []byte) string { return decoded(contentType, body, "") }
 
+// DecodedOr is Decoded by the encoding or if nothing names one.
+func DecodedOr(contentType string, body []byte, or string) string {
+	return decoded(contentType, body, or)
+}
+
 // Decoded is the same for a file of p, which has p's encoding if nothing names another.
 func (p *Page) Decoded(contentType string, body []byte) string {
 	return decoded(contentType, body, p.charset)

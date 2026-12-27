@@ -50,7 +50,7 @@ func (g *gesture) after(d time.Duration, next func()) {
 }
 
 func insidePage(p *content.Page, x, y float64) bool {
-	w, h, _, _ := p.Viewport()
+	_, _, w, h, _ := p.Visual()
 	return x >= 0 && y >= 0 && x < w && y < h
 }
 
@@ -101,14 +101,14 @@ func (in *input) tap(c *Call) (any, error) {
 		}
 		if a.Source == "mouse" {
 			g.send(stay, func(p *content.Page, focused *dom.Node) content.ClickResult {
-				_, _, left, top := p.Viewport()
+				x, y := pointOnPage(p, a.X, a.Y)
 				p.Held, p.Extend, p.NewTab = content.Held{Still: true}, false, false
 				defer func() { p.Held.Still = false }()
-				return p.Press(a.X+left, a.Y+top, focused)
+				return p.Press(x, y, focused)
 			}, func() {
 				g.send(gestureStep, func(p *content.Page, focused *dom.Node) content.ClickResult {
-					_, _, left, top := p.Viewport()
-					return p.Release(a.X+left, a.Y+top, focused)
+					x, y := pointOnPage(p, a.X, a.Y)
+					return p.Release(x, y, focused)
 				}, one)
 			})
 			return
@@ -262,8 +262,8 @@ func (g *gesture) along(ways [][2]float64, speed, x, y float64, finger bool, nex
 			if finger {
 				return p.FingersMove(onPage(p, []content.Finger{toldAt(time.Time{}, x+toX, y+toY)}))
 			} else if byX != 0 || byY != 0 {
-				_, _, left, top := p.Viewport()
-				return wheel(p, x+left, y+top, -byX, -byY)
+				docX, docY := pointOnPage(p, x, y)
+				return wheel(p, docX, docY, -byX, -byY)
 			}
 			return res
 		}, func() {
@@ -284,8 +284,51 @@ func (in *input) fromMouse(c *Call) (any, error) {
 	return in.mouseAs(c, "touch")
 }
 
-// pinch has two fingers go apart or together. Pages don't zoom by that yet: they only
-// hear of the fingers.
+// touchpadPinch is what synthesizePinchGesture does unless it is asked for touch: a pinch
+// of a touchpad around x, y. Scripts hear of it as a wheel with Ctrl, and one that prevents
+// the first of these keeps the page as it is.
+func (g *gesture) touchpadPinch(x, y, factor, speed float64) {
+	_, _, _, _, first := g.page.Visual()
+	first /= g.page.DeviceScale()
+	takes := time.Duration((max(factor, 1/factor) - 1) * 200 / speed * float64(time.Second)) // Chromium's guess at the way for that
+	start, was, told, stopped := time.Now(), 1.0, false, false
+	var step func()
+	step = func() {
+		part := 1.0
+		if gone := time.Since(start); gone < takes {
+			part = float64(gone) / float64(takes)
+		}
+		to := 1 + (factor-1)*part
+		g.send(gestureStep, func(p *content.Page, _ *dom.Node) (res content.ClickResult) {
+			by := to / was
+			was = to
+			if by == 1 {
+				return res
+			}
+			_, _, _, _, s := p.Visual()
+			at := content.Glass{X: x * first, Y: y * first}
+			docX, docY := p.UnderGlass(at)
+			p.Held = content.Held{Ctrl: true}
+			res = p.WheelEvent(docX, docY, 0, -100*math.Log(by)/s, told)
+			p.Held = content.Held{}
+			if stopped = stopped || !told && !res.Default; !stopped {
+				told = true
+				p.ZoomBy(by, at)
+				res.Changed = true
+			}
+			return res
+		}, func() {
+			if part < 1 {
+				step()
+				return
+			}
+			g.done(nil, nil)
+		})
+	}
+	g.after(gestureStep, step)
+}
+
+// pinch has the page of an emulated device zoom, or two fingers go apart or together.
 func (in *input) pinch(c *Call) (any, error) {
 	var a struct {
 		X, Y          float64
@@ -319,14 +362,20 @@ func (in *input) pinch(c *Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	const least, slop = 125.0 / 2, 16.0 / 2 // for one finger
+	if a.Source != "touch" {
+		g.touchpadPinch(a.X, a.Y, a.ScaleFactor, float64(speed))
+		return nil, nil
+	}
+	const least, slop = 125.0 / 2, 30.0 / 2 // for one finger
 	from, to := least, (least+slop)*a.ScaleFactor
 	if a.ScaleFactor < 1 {
 		from, to = least/a.ScaleFactor+slop, least
 	}
 	takes := time.Duration(2 * math.Abs(to-from) / float64(speed) * float64(time.Second))
 	two := func(p *content.Page, far float64) []content.Finger {
-		return onPage(p, []content.Finger{fingerAt(fingerOne, time.Time{}, a.X, a.Y-far), fingerAt(fingerOne+1, time.Time{}, a.X, a.Y+far)})
+		one, other := toldAt(time.Time{}, a.X, a.Y-far), toldAt(time.Time{}, a.X, a.Y+far)
+		other.ID++
+		return onPage(p, []content.Finger{one, other})
 	}
 	start := time.Now()
 	var step func()

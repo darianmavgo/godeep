@@ -1,0 +1,4299 @@
+== list
+use GET 200 text/html document 1267 
+one.json?q=a%20b&q=2&empty GET 200 application/json fetch 32 
+post POST 200 application/json fetch 12 
+form POST 200 application/json fetch 12 
+put PUT 200 application/json fetch 12 
+cookies GET 200 text/plain fetch 18 
+cookies?again GET 200 text/plain fetch 18 
+moved GET 302 text/html fetch 0 
+one.json GET 200 application/json fetch 32 
+missing GET 404 text/plain fetch 19 
+binary GET 200 application/octet-stream fetch 9 
+page.html GET 200 text/html fetch 48 
+data.xml GET 200 application/xml fetch 24 
+broken.json GET 200 application/json fetch 5 
+jsonp.js GET 200 text/javascript fetch 30 
+latin GET 200 text/plain fetch 4 
+picture.svg GET 200 image/svg+xml fetch 69 
+picture.png GET 200 image/png image 72 
+picture.svg?image GET 200 image/svg+xml image 69 
+events GET 200 text/event-stream eventsource 70 
+frame GET 200 text/html document 79 
+in-frame.txt GET 200 text/plain fetch 18 
+== copy
+MENU Clear browser cache
+     Clear browser cookies
+     Copy > Copy URL
+     Copy > Copy as cURL (cmd)
+     Copy > Copy as cURL (bash)
+     Copy > Copy as PowerShell
+     Copy > Copy as fetch
+     Copy > Copy as fetch (Node.js)
+     Copy > Copy as preload element
+     Copy > Copy request headers
+     Copy > Copy response headers
+     Copy > Copy response
+     Copy > Copy stack trace
+     Copy > Copy all URLs
+     Copy > Copy all as cURL (cmd)
+     Copy > Copy all as cURL (bash)
+     Copy > Copy all as PowerShell
+     Copy > Copy all as fetch
+     Copy > Copy all as fetch (Node.js)
+     Copy > Copy all as HAR (sanitized)
+     Block requests > Block request URL
+     Block requests > Block request domain
+     Throttle requests > Throttle request URL
+     Throttle requests > Throttle request domain
+     Resend
+     Edit and resend as fetch
+     Override headers
+--- one.json: Copy > Copy URL
+http://HOST/data/one.json?q=a%20b&q=2&empty
+--- one.json: Copy > Copy as cURL (cmd)
+curl --url ^"http://HOST/data/one.json?q=a^%^20b^&q=2^&empty^" ^
+  -H ^"Accept: */*^" ^
+  -H ^"Accept-Language: en-US,en;q=0.9^" ^
+  -H ^"Connection: keep-alive^" ^
+  -b ^"mine=1^" ^
+  -H ^"Referer: http://HOST/use^" ^
+  -H ^"Sec-Fetch-Dest: empty^" ^
+  -H ^"Sec-Fetch-Mode: cors^" ^
+  -H ^"Sec-Fetch-Site: same-origin^" ^
+  -H ^"User-Agent: Mozilla/5.0 ^(Windows NT 10.0; Win64; x64^) AppleWebKit/537.36 ^(KHTML, like Gecko^) Chrome/162.0.0.0 Safari/537.36^" ^
+  -H ^"X-Mine: it's ^"^"quoted^"^" ^$HOME ^%^PATH^% ^!^" ^
+  -H ^"sec-ch-ua: ^"^"Not=A?Brand^"^";v=^"^"8^"^", ^"^"Chromium^"^";v=^"^"162^"^"^" ^
+  -H ^"sec-ch-ua-mobile: ?0^" ^
+  -H ^"sec-ch-ua-platform: ^"^"Windows^"^"^"
+--- one.json: Copy > Copy as cURL (bash)
+curl --url 'http://HOST/data/one.json?q=a%20b&q=2&empty' \
+  -H 'Accept: */*' \
+  -H 'Accept-Language: en-US,en;q=0.9' \
+  -H 'Connection: keep-alive' \
+  -b 'mine=1' \
+  -H 'Referer: http://HOST/use' \
+  -H 'Sec-Fetch-Dest: empty' \
+  -H 'Sec-Fetch-Mode: cors' \
+  -H 'Sec-Fetch-Site: same-origin' \
+  -H 'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36' \
+  -H $'X-Mine: it\'s "quoted" $HOME %PATH% \u0021' \
+  -H 'sec-ch-ua: "Not=A?Brand";v="8", "Chromium";v="162"' \
+  -H 'sec-ch-ua-mobile: ?0' \
+  -H 'sec-ch-ua-platform: "Windows"'
+--- one.json: Copy > Copy as PowerShell
+$session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+$session.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"
+$session.Cookies.Add((New-Object System.Net.Cookie("mine", "1", "/", "127.0.0.1")))
+Invoke-WebRequest -UseBasicParsing -Uri "http://HOST/data/one.json?q=a%20b&q=2&empty" `
+-WebSession $session `
+-Headers @{
+"Accept"="*/*"
+  "Accept-Encoding"="gzip, deflate, br, zstd"
+  "Accept-Language"="en-US,en;q=0.9"
+  "Referer"="http://HOST/use"
+  "Sec-Fetch-Dest"="empty"
+  "Sec-Fetch-Mode"="cors"
+  "Sec-Fetch-Site"="same-origin"
+  "X-Mine"="it's `"quoted`" `$HOME %PATH% !"
+  "sec-ch-ua"="`"Not=A?Brand`";v=`"8`", `"Chromium`";v=`"162`""
+  "sec-ch-ua-mobile"="?0"
+  "sec-ch-ua-platform"="`"Windows`""
+}
+--- one.json: Copy > Copy as fetch
+fetch("http://HOST/data/one.json?q=a%20b&q=2&empty", {
+  "headers": {
+    "accept": "*/*",
+    "accept-language": "en-US,en;q=0.9",
+    "x-mine": "it's \"quoted\" $HOME %PATH% !"
+  },
+  "referrer": "http://HOST/use",
+  "body": null,
+  "method": "GET",
+  "mode": "cors",
+  "credentials": "include"
+});
+--- one.json: Copy > Copy as fetch (Node.js)
+fetch("http://HOST/data/one.json?q=a%20b&q=2&empty", {
+  "headers": {
+    "accept": "*/*",
+    "accept-language": "en-US,en;q=0.9",
+    "x-mine": "it's \"quoted\" $HOME %PATH% !",
+    "cookie": "mine=1",
+    "Referer": "http://HOST/use"
+  },
+  "body": null,
+  "method": "GET"
+});
+--- one.json: Copy > Copy as preload element
+<link rel="preload" href="/data/one.json?q=a%20b&amp;q=2&amp;empty" as="fetch" type="application/json" crossorigin>
+--- one.json: Copy > Copy request headers
+GET /data/one.json?q=a%20b&q=2&empty HTTP/1.1
+Accept: */*
+Accept-Encoding: gzip, deflate, br, zstd
+Accept-Language: en-US,en;q=0.9
+Connection: keep-alive
+Cookie: mine=1
+Host: HOST
+Referer: http://HOST/use
+Sec-Fetch-Dest: empty
+Sec-Fetch-Mode: cors
+Sec-Fetch-Site: same-origin
+User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36
+X-Mine: it's "quoted" $HOME %PATH% !
+sec-ch-ua: "Not=A?Brand";v="8", "Chromium";v="162"
+sec-ch-ua-mobile: ?0
+sec-ch-ua-platform: "Windows"
+
+--- one.json: Copy > Copy response headers
+HTTP/1.1 200 OK
+Cache-Control: no-store
+Content-Type: application/json
+X-From: server
+Date: DATE
+Content-Length: 32
+
+
+--- one.json: Copy > Copy response
+{"from":"server","list":[1,2,3]}
+--- one.json: Copy > Copy stack trace
+get @ http://HOST/use:5
+(anonymous) @ http://HOST/use:6
+(anonymous) @ http://HOST/use:15
+
+--- post: Copy > Copy URL
+http://HOST/post
+--- post: Copy > Copy as cURL (cmd)
+curl --url ^"http://HOST/post^" ^
+  -H ^"Accept: */*^" ^
+  -H ^"Accept-Language: en-US,en;q=0.9^" ^
+  -H ^"Connection: keep-alive^" ^
+  -H ^"Content-Type: application/json^" ^
+  -b ^"mine=1^" ^
+  -H ^"Origin: http://HOST^" ^
+  -H ^"Referer: http://HOST/use^" ^
+  -H ^"Sec-Fetch-Dest: empty^" ^
+  -H ^"Sec-Fetch-Mode: cors^" ^
+  -H ^"Sec-Fetch-Site: same-origin^" ^
+  -H ^"User-Agent: Mozilla/5.0 ^(Windows NT 10.0; Win64; x64^) AppleWebKit/537.36 ^(KHTML, like Gecko^) Chrome/162.0.0.0 Safari/537.36^" ^
+  -H ^"sec-ch-ua: ^"^"Not=A?Brand^"^";v=^"^"8^"^", ^"^"Chromium^"^";v=^"^"162^"^"^" ^
+  -H ^"sec-ch-ua-mobile: ?0^" ^
+  -H ^"sec-ch-ua-platform: ^"^"Windows^"^"^" ^
+  --data-raw ^"^{^"^"text^"^":^"^"it's ^\^\^"^"quoted^\^\^"^" ^& ^<b^> ^\^\^\^\ caf^  ^$x ^%^y^% ^!z^"^",^"^"n^"^":^[1,2^]^}^"
+--- post: Copy > Copy as cURL (bash)
+curl --url 'http://HOST/post' \
+  -H 'Accept: */*' \
+  -H 'Accept-Language: en-US,en;q=0.9' \
+  -H 'Connection: keep-alive' \
+  -H 'Content-Type: application/json' \
+  -b 'mine=1' \
+  -H 'Origin: http://HOST' \
+  -H 'Referer: http://HOST/use' \
+  -H 'Sec-Fetch-Dest: empty' \
+  -H 'Sec-Fetch-Mode: cors' \
+  -H 'Sec-Fetch-Site: same-origin' \
+  -H 'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36' \
+  -H 'sec-ch-ua: "Not=A?Brand";v="8", "Chromium";v="162"' \
+  -H 'sec-ch-ua-mobile: ?0' \
+  -H 'sec-ch-ua-platform: "Windows"' \
+  --data-raw $'{"text":"it\'s \\"quoted\\" & <b> \\\\ café $x %y% \u0021z","n":[1,2]}'
+--- post: Copy > Copy as PowerShell
+$session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+$session.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"
+$session.Cookies.Add((New-Object System.Net.Cookie("mine", "1", "/", "127.0.0.1")))
+Invoke-WebRequest -UseBasicParsing -Uri "http://HOST/post" `
+-Method "POST" `
+-WebSession $session `
+-Headers @{
+"Accept"="*/*"
+  "Accept-Encoding"="gzip, deflate, br, zstd"
+  "Accept-Language"="en-US,en;q=0.9"
+  "Origin"="http://HOST"
+  "Referer"="http://HOST/use"
+  "Sec-Fetch-Dest"="empty"
+  "Sec-Fetch-Mode"="cors"
+  "Sec-Fetch-Site"="same-origin"
+  "sec-ch-ua"="`"Not=A?Brand`";v=`"8`", `"Chromium`";v=`"162`""
+  "sec-ch-ua-mobile"="?0"
+  "sec-ch-ua-platform"="`"Windows`""
+} `
+-ContentType "application/json" `
+-Body ([System.Text.Encoding]::UTF8.GetBytes("{`"text`":`"it's \`"quoted\`" & <b> \\ caf$([char]233) `$x %y% !z`",`"n`":[1,2]}"))
+--- post: Copy > Copy as fetch
+fetch("http://HOST/post", {
+  "headers": {
+    "accept": "*/*",
+    "accept-language": "en-US,en;q=0.9",
+    "content-type": "application/json"
+  },
+  "referrer": "http://HOST/use",
+  "body": "{\"text\":\"it's \\\"quoted\\\" & <b> \\\\ café $x %y% !z\",\"n\":[1,2]}",
+  "method": "POST",
+  "mode": "cors",
+  "credentials": "include"
+});
+--- post: Copy > Copy as fetch (Node.js)
+fetch("http://HOST/post", {
+  "headers": {
+    "accept": "*/*",
+    "accept-language": "en-US,en;q=0.9",
+    "content-type": "application/json",
+    "cookie": "mine=1",
+    "Referer": "http://HOST/use"
+  },
+  "body": "{\"text\":\"it's \\\"quoted\\\" & <b> \\\\ café $x %y% !z\",\"n\":[1,2]}",
+  "method": "POST"
+});
+--- post: Copy > Copy as preload element
+<link rel="preload" href="/post" as="fetch" type="application/json" crossorigin>
+--- post: Copy > Copy request headers
+POST /post HTTP/1.1
+Accept: */*
+Accept-Encoding: gzip, deflate, br, zstd
+Accept-Language: en-US,en;q=0.9
+Connection: keep-alive
+Content-Length: 61
+Content-Type: application/json
+Cookie: mine=1
+Host: HOST
+Origin: http://HOST
+Referer: http://HOST/use
+Sec-Fetch-Dest: empty
+Sec-Fetch-Mode: cors
+Sec-Fetch-Site: same-origin
+User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36
+sec-ch-ua: "Not=A?Brand";v="8", "Chromium";v="162"
+sec-ch-ua-mobile: ?0
+sec-ch-ua-platform: "Windows"
+
+--- post: Copy > Copy response headers
+HTTP/1.1 200 OK
+Cache-Control: no-store
+Content-Type: application/json
+X-From: server
+Date: DATE
+Content-Length: 12
+
+
+--- post: Copy > Copy response
+{"got":true}
+--- post: Copy > Copy stack trace
+get @ http://HOST/use:5
+(anonymous) @ http://HOST/use:7
+(anonymous) @ http://HOST/use:15
+
+--- form: Copy > Copy URL
+http://HOST/form
+--- form: Copy > Copy as cURL (cmd)
+curl --url ^"http://HOST/form^" ^
+  -H ^"Accept: */*^" ^
+  -H ^"Accept-Language: en-US,en;q=0.9^" ^
+  -H ^"Connection: keep-alive^" ^
+  -H ^"Content-Type: application/x-www-form-urlencoded;charset=UTF-8^" ^
+  -b ^"mine=1^" ^
+  -H ^"Origin: http://HOST^" ^
+  -H ^"Referer: http://HOST/use^" ^
+  -H ^"Sec-Fetch-Dest: empty^" ^
+  -H ^"Sec-Fetch-Mode: cors^" ^
+  -H ^"Sec-Fetch-Site: same-origin^" ^
+  -H ^"User-Agent: Mozilla/5.0 ^(Windows NT 10.0; Win64; x64^) AppleWebKit/537.36 ^(KHTML, like Gecko^) Chrome/162.0.0.0 Safari/537.36^" ^
+  -H ^"sec-ch-ua: ^"^"Not=A?Brand^"^";v=^"^"8^"^", ^"^"Chromium^"^";v=^"^"162^"^"^" ^
+  -H ^"sec-ch-ua-mobile: ?0^" ^
+  -H ^"sec-ch-ua-platform: ^"^"Windows^"^"^" ^
+  --data-raw ^"a=1+2^&b=^%^C3^%^A9^%^26^%^3D^&c=^"
+--- form: Copy > Copy as cURL (bash)
+curl --url 'http://HOST/form' \
+  -H 'Accept: */*' \
+  -H 'Accept-Language: en-US,en;q=0.9' \
+  -H 'Connection: keep-alive' \
+  -H 'Content-Type: application/x-www-form-urlencoded;charset=UTF-8' \
+  -b 'mine=1' \
+  -H 'Origin: http://HOST' \
+  -H 'Referer: http://HOST/use' \
+  -H 'Sec-Fetch-Dest: empty' \
+  -H 'Sec-Fetch-Mode: cors' \
+  -H 'Sec-Fetch-Site: same-origin' \
+  -H 'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36' \
+  -H 'sec-ch-ua: "Not=A?Brand";v="8", "Chromium";v="162"' \
+  -H 'sec-ch-ua-mobile: ?0' \
+  -H 'sec-ch-ua-platform: "Windows"' \
+  --data-raw 'a=1+2&b=%C3%A9%26%3D&c='
+--- form: Copy > Copy as PowerShell
+$session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+$session.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"
+$session.Cookies.Add((New-Object System.Net.Cookie("mine", "1", "/", "127.0.0.1")))
+Invoke-WebRequest -UseBasicParsing -Uri "http://HOST/form" `
+-Method "POST" `
+-WebSession $session `
+-Headers @{
+"Accept"="*/*"
+  "Accept-Encoding"="gzip, deflate, br, zstd"
+  "Accept-Language"="en-US,en;q=0.9"
+  "Origin"="http://HOST"
+  "Referer"="http://HOST/use"
+  "Sec-Fetch-Dest"="empty"
+  "Sec-Fetch-Mode"="cors"
+  "Sec-Fetch-Site"="same-origin"
+  "sec-ch-ua"="`"Not=A?Brand`";v=`"8`", `"Chromium`";v=`"162`""
+  "sec-ch-ua-mobile"="?0"
+  "sec-ch-ua-platform"="`"Windows`""
+} `
+-ContentType "application/x-www-form-urlencoded;charset=UTF-8" `
+-Body "a=1+2&b=%C3%A9%26%3D&c="
+--- form: Copy > Copy as fetch
+fetch("http://HOST/form", {
+  "headers": {
+    "accept": "*/*",
+    "accept-language": "en-US,en;q=0.9",
+    "content-type": "application/x-www-form-urlencoded;charset=UTF-8"
+  },
+  "referrer": "http://HOST/use",
+  "body": "a=1+2&b=%C3%A9%26%3D&c=",
+  "method": "POST",
+  "mode": "cors",
+  "credentials": "include"
+});
+--- form: Copy > Copy as fetch (Node.js)
+fetch("http://HOST/form", {
+  "headers": {
+    "accept": "*/*",
+    "accept-language": "en-US,en;q=0.9",
+    "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
+    "cookie": "mine=1",
+    "Referer": "http://HOST/use"
+  },
+  "body": "a=1+2&b=%C3%A9%26%3D&c=",
+  "method": "POST"
+});
+--- form: Copy > Copy as preload element
+<link rel="preload" href="/form" as="fetch" type="application/json" crossorigin>
+--- form: Copy > Copy request headers
+POST /form HTTP/1.1
+Accept: */*
+Accept-Encoding: gzip, deflate, br, zstd
+Accept-Language: en-US,en;q=0.9
+Connection: keep-alive
+Content-Length: 23
+Content-Type: application/x-www-form-urlencoded;charset=UTF-8
+Cookie: mine=1
+Host: HOST
+Origin: http://HOST
+Referer: http://HOST/use
+Sec-Fetch-Dest: empty
+Sec-Fetch-Mode: cors
+Sec-Fetch-Site: same-origin
+User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36
+sec-ch-ua: "Not=A?Brand";v="8", "Chromium";v="162"
+sec-ch-ua-mobile: ?0
+sec-ch-ua-platform: "Windows"
+
+--- form: Copy > Copy response headers
+HTTP/1.1 200 OK
+Cache-Control: no-store
+Content-Type: application/json
+X-From: server
+Date: DATE
+Content-Length: 12
+
+
+--- form: Copy > Copy response
+{"got":true}
+--- form: Copy > Copy stack trace
+get @ http://HOST/use:5
+(anonymous) @ http://HOST/use:8
+(anonymous) @ http://HOST/use:15
+
+--- put: Copy > Copy URL
+http://HOST/put
+--- put: Copy > Copy as cURL (cmd)
+curl --url ^"http://HOST/put^" ^
+  -X ^"PUT^" ^
+  -H ^"Accept: */*^" ^
+  -H ^"Accept-Language: en-US,en;q=0.9^" ^
+  -H ^"Connection: keep-alive^" ^
+  -H ^"Content-Type: text/plain;charset=UTF-8^" ^
+  -b ^"mine=1^" ^
+  -H ^"Origin: http://HOST^" ^
+  -H ^"Referer: http://HOST/use^" ^
+  -H ^"Sec-Fetch-Dest: empty^" ^
+  -H ^"Sec-Fetch-Mode: cors^" ^
+  -H ^"Sec-Fetch-Site: same-origin^" ^
+  -H ^"User-Agent: Mozilla/5.0 ^(Windows NT 10.0; Win64; x64^) AppleWebKit/537.36 ^(KHTML, like Gecko^) Chrome/162.0.0.0 Safari/537.36^" ^
+  -H ^"sec-ch-ua: ^"^"Not=A?Brand^"^";v=^"^"8^"^", ^"^"Chromium^"^";v=^"^"162^"^"^" ^
+  -H ^"sec-ch-ua-mobile: ?0^" ^
+  -H ^"sec-ch-ua-platform: ^"^"Windows^"^"^" ^
+  --data-raw ^"line one^
+
+line two^
+
+ tab^"
+--- put: Copy > Copy as cURL (bash)
+curl --url 'http://HOST/put' \
+  -X 'PUT' \
+  -H 'Accept: */*' \
+  -H 'Accept-Language: en-US,en;q=0.9' \
+  -H 'Connection: keep-alive' \
+  -H 'Content-Type: text/plain;charset=UTF-8' \
+  -b 'mine=1' \
+  -H 'Origin: http://HOST' \
+  -H 'Referer: http://HOST/use' \
+  -H 'Sec-Fetch-Dest: empty' \
+  -H 'Sec-Fetch-Mode: cors' \
+  -H 'Sec-Fetch-Site: same-origin' \
+  -H 'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36' \
+  -H 'sec-ch-ua: "Not=A?Brand";v="8", "Chromium";v="162"' \
+  -H 'sec-ch-ua-mobile: ?0' \
+  -H 'sec-ch-ua-platform: "Windows"' \
+  --data-raw $'line one\nline two\r\n\u0009tab'
+--- put: Copy > Copy as PowerShell
+$session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+$session.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"
+$session.Cookies.Add((New-Object System.Net.Cookie("mine", "1", "/", "127.0.0.1")))
+Invoke-WebRequest -UseBasicParsing -Uri "http://HOST/put" `
+-Method "PUT" `
+-WebSession $session `
+-Headers @{
+"Accept"="*/*"
+  "Accept-Encoding"="gzip, deflate, br, zstd"
+  "Accept-Language"="en-US,en;q=0.9"
+  "Origin"="http://HOST"
+  "Referer"="http://HOST/use"
+  "Sec-Fetch-Dest"="empty"
+  "Sec-Fetch-Mode"="cors"
+  "Sec-Fetch-Site"="same-origin"
+  "sec-ch-ua"="`"Not=A?Brand`";v=`"8`", `"Chromium`";v=`"162`""
+  "sec-ch-ua-mobile"="?0"
+  "sec-ch-ua-platform"="`"Windows`""
+} `
+-ContentType "text/plain;charset=UTF-8" `
+-Body ([System.Text.Encoding]::UTF8.GetBytes("line one$([char]10)line two$([char]13)$([char]10)$([char]9)tab"))
+--- put: Copy > Copy as fetch
+fetch("http://HOST/put", {
+  "headers": {
+    "accept": "*/*",
+    "accept-language": "en-US,en;q=0.9",
+    "content-type": "text/plain;charset=UTF-8"
+  },
+  "referrer": "http://HOST/use",
+  "body": "line one\nline two\r\n\ttab",
+  "method": "PUT",
+  "mode": "cors",
+  "credentials": "include"
+});
+--- put: Copy > Copy as fetch (Node.js)
+fetch("http://HOST/put", {
+  "headers": {
+    "accept": "*/*",
+    "accept-language": "en-US,en;q=0.9",
+    "content-type": "text/plain;charset=UTF-8",
+    "cookie": "mine=1",
+    "Referer": "http://HOST/use"
+  },
+  "body": "line one\nline two\r\n\ttab",
+  "method": "PUT"
+});
+--- put: Copy > Copy as preload element
+<link rel="preload" href="/put" as="fetch" type="application/json" crossorigin>
+--- put: Copy > Copy request headers
+PUT /put HTTP/1.1
+Accept: */*
+Accept-Encoding: gzip, deflate, br, zstd
+Accept-Language: en-US,en;q=0.9
+Connection: keep-alive
+Content-Length: 23
+Content-Type: text/plain;charset=UTF-8
+Cookie: mine=1
+Host: HOST
+Origin: http://HOST
+Referer: http://HOST/use
+Sec-Fetch-Dest: empty
+Sec-Fetch-Mode: cors
+Sec-Fetch-Site: same-origin
+User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36
+sec-ch-ua: "Not=A?Brand";v="8", "Chromium";v="162"
+sec-ch-ua-mobile: ?0
+sec-ch-ua-platform: "Windows"
+
+--- put: Copy > Copy response headers
+HTTP/1.1 200 OK
+Cache-Control: no-store
+Content-Type: application/json
+X-From: server
+Date: DATE
+Content-Length: 12
+
+
+--- put: Copy > Copy response
+{"got":true}
+--- put: Copy > Copy stack trace
+get @ http://HOST/use:5
+(anonymous) @ http://HOST/use:9
+(anonymous) @ http://HOST/use:15
+
+--- binary: Copy > Copy URL
+http://HOST/binary
+--- binary: Copy > Copy as cURL (cmd)
+curl --url ^"http://HOST/binary^" ^
+  -H ^"Accept: */*^" ^
+  -H ^"Accept-Language: en-US,en;q=0.9^" ^
+  -H ^"Connection: keep-alive^" ^
+  -b ^"mine=1; first=1; second=2^" ^
+  -H ^"Referer: http://HOST/use^" ^
+  -H ^"Sec-Fetch-Dest: empty^" ^
+  -H ^"Sec-Fetch-Mode: cors^" ^
+  -H ^"Sec-Fetch-Site: same-origin^" ^
+  -H ^"User-Agent: Mozilla/5.0 ^(Windows NT 10.0; Win64; x64^) AppleWebKit/537.36 ^(KHTML, like Gecko^) Chrome/162.0.0.0 Safari/537.36^" ^
+  -H ^"sec-ch-ua: ^"^"Not=A?Brand^"^";v=^"^"8^"^", ^"^"Chromium^"^";v=^"^"162^"^"^" ^
+  -H ^"sec-ch-ua-mobile: ?0^" ^
+  -H ^"sec-ch-ua-platform: ^"^"Windows^"^"^"
+--- binary: Copy > Copy as cURL (bash)
+curl --url 'http://HOST/binary' \
+  -H 'Accept: */*' \
+  -H 'Accept-Language: en-US,en;q=0.9' \
+  -H 'Connection: keep-alive' \
+  -b 'mine=1; first=1; second=2' \
+  -H 'Referer: http://HOST/use' \
+  -H 'Sec-Fetch-Dest: empty' \
+  -H 'Sec-Fetch-Mode: cors' \
+  -H 'Sec-Fetch-Site: same-origin' \
+  -H 'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36' \
+  -H 'sec-ch-ua: "Not=A?Brand";v="8", "Chromium";v="162"' \
+  -H 'sec-ch-ua-mobile: ?0' \
+  -H 'sec-ch-ua-platform: "Windows"'
+--- binary: Copy > Copy as PowerShell
+$session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+$session.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"
+$session.Cookies.Add((New-Object System.Net.Cookie("mine", "1", "/", "127.0.0.1")))
+$session.Cookies.Add((New-Object System.Net.Cookie("first", "1", "/", "127.0.0.1")))
+$session.Cookies.Add((New-Object System.Net.Cookie("second", "2", "/", "127.0.0.1")))
+Invoke-WebRequest -UseBasicParsing -Uri "http://HOST/binary" `
+-WebSession $session `
+-Headers @{
+"Accept"="*/*"
+  "Accept-Encoding"="gzip, deflate, br, zstd"
+  "Accept-Language"="en-US,en;q=0.9"
+  "Referer"="http://HOST/use"
+  "Sec-Fetch-Dest"="empty"
+  "Sec-Fetch-Mode"="cors"
+  "Sec-Fetch-Site"="same-origin"
+  "sec-ch-ua"="`"Not=A?Brand`";v=`"8`", `"Chromium`";v=`"162`""
+  "sec-ch-ua-mobile"="?0"
+  "sec-ch-ua-platform"="`"Windows`""
+}
+--- binary: Copy > Copy as fetch
+fetch("http://HOST/binary", {
+  "headers": {
+    "accept": "*/*",
+    "accept-language": "en-US,en;q=0.9"
+  },
+  "referrer": "http://HOST/use",
+  "body": null,
+  "method": "GET",
+  "mode": "cors",
+  "credentials": "include"
+});
+--- binary: Copy > Copy as fetch (Node.js)
+fetch("http://HOST/binary", {
+  "headers": {
+    "accept": "*/*",
+    "accept-language": "en-US,en;q=0.9",
+    "cookie": "mine=1; first=1; second=2",
+    "Referer": "http://HOST/use"
+  },
+  "body": null,
+  "method": "GET"
+});
+--- binary: Copy > Copy as preload element
+<link rel="preload" href="/binary" as="fetch" type="application/octet-stream" crossorigin>
+--- binary: Copy > Copy request headers
+GET /binary HTTP/1.1
+Accept: */*
+Accept-Encoding: gzip, deflate, br, zstd
+Accept-Language: en-US,en;q=0.9
+Connection: keep-alive
+Cookie: mine=1; first=1; second=2
+Host: HOST
+Referer: http://HOST/use
+Sec-Fetch-Dest: empty
+Sec-Fetch-Mode: cors
+Sec-Fetch-Site: same-origin
+User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36
+sec-ch-ua: "Not=A?Brand";v="8", "Chromium";v="162"
+sec-ch-ua-mobile: ?0
+sec-ch-ua-platform: "Windows"
+
+--- binary: Copy > Copy response headers
+HTTP/1.1 200 OK
+Cache-Control: no-store
+Content-Type: application/octet-stream
+X-From: server
+Date: DATE
+Content-Length: 9
+
+
+--- binary: Copy > Copy response
+data:application/octet-stream;base64,AAEC/2FiYw0K
+--- binary: Copy > Copy stack trace
+get @ http://HOST/use:5
+(anonymous) @ http://HOST/use:10
+(anonymous) @ http://HOST/use:15
+
+== har
+["1.2","WebInspector",[["page_1",["onContentLoad","onLoad"]]]]
+http://HOST/use page_1 0 0 14 5
+http://HOST/data/one.json?q=a%20b&q=2&empty page_1 0 0 14 5
+http://HOST/post page_1 0 0 16 5
+http://HOST/form page_1 0 0 16 5
+http://HOST/put page_1 0 0 16 5
+http://HOST/cookies page_1 0 0 13 5
+http://HOST/cookies?again page_1 0 0 13 5
+http://HOST/moved page_1 0 0 13 4
+http://HOST/data/one.json page_1 0 0 13 5
+http://HOST/missing page_1 0 0 13 4
+http://HOST/binary page_1 0 0 13 5
+http://HOST/page.html page_1 0 0 13 5
+http://HOST/data.xml page_1 0 0 13 5
+http://HOST/broken.json page_1 0 0 13 5
+http://HOST/jsonp.js page_1 0 0 13 5
+http://HOST/latin page_1 0 0 13 5
+http://HOST/picture.svg page_1 0 0 13 5
+http://HOST/picture.png page_1 0 0 13 5
+http://HOST/picture.svg?image page_1 0 0 13 5
+http://HOST/events page_1 0 0 15 3
+http://HOST/frame page_1 0 0 14 5
+http://HOST/data/in-frame.txt page_1 0 0 13 5
+["1.2","WebInspector",[["page_1",["onContentLoad","onLoad"]]]]
+{
+ "_initialPriority": "VeryHigh",
+ "_initiator": "object",
+ "_priority": "VeryHigh",
+ "_resourceType": "document",
+ "cache": {},
+ "connection": "string",
+ "request": {
+  "method": "GET",
+  "url": "http://HOST/use",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Accept",
+    "value": "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"
+   },
+   {
+    "name": "Accept-Encoding",
+    "value": "gzip, deflate, br, zstd"
+   },
+   {
+    "name": "Accept-Language",
+    "value": "en-US,en;q=0.9"
+   },
+   {
+    "name": "Connection",
+    "value": "keep-alive"
+   },
+   {
+    "name": "Cookie",
+    "value": "mine=1"
+   },
+   {
+    "name": "Host",
+    "value": "HOST"
+   },
+   {
+    "name": "Sec-Fetch-Dest",
+    "value": "document"
+   },
+   {
+    "name": "Sec-Fetch-Mode",
+    "value": "navigate"
+   },
+   {
+    "name": "Sec-Fetch-Site",
+    "value": "none"
+   },
+   {
+    "name": "Sec-Fetch-User",
+    "value": "?1"
+   },
+   {
+    "name": "Upgrade-Insecure-Requests",
+    "value": "1"
+   },
+   {
+    "name": "User-Agent",
+    "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"
+   },
+   {
+    "name": "sec-ch-ua",
+    "value": "\"Not=A?Brand\";v=\"8\", \"Chromium\";v=\"162\""
+   },
+   {
+    "name": "sec-ch-ua-mobile",
+    "value": "?0"
+   },
+   {
+    "name": "sec-ch-ua-platform",
+    "value": "\"Windows\""
+   }
+  ],
+  "queryString": [],
+  "cookies": [
+   {
+    "name": "mine",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false
+   }
+  ],
+  "headersSize": "some",
+  "bodySize": 0
+ },
+ "response": {
+  "status": 200,
+  "statusText": "OK",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Cache-Control",
+    "value": "no-store"
+   },
+   {
+    "name": "Content-Length",
+    "value": "1267"
+   },
+   {
+    "name": "Content-Type",
+    "value": "text/html; charset=utf-8"
+   },
+   {
+    "name": "Date",
+    "value": "DATE"
+   },
+   {
+    "name": "X-From",
+    "value": "server"
+   }
+  ],
+  "cookies": [],
+  "content": {
+   "size": 1267,
+   "mimeType": "text/html",
+   "compression": 0
+  },
+  "redirectURL": "",
+  "headersSize": "some",
+  "bodySize": 1267,
+  "_transferSize": "some",
+  "_error": null,
+  "_fetchedViaServiceWorker": false
+ },
+ "serverIPAddress": "127.0.0.1",
+ "startedDateTime": "string",
+ "time": "number",
+ "timings": {
+  "blocked": "some",
+  "dns": -1,
+  "ssl": -1,
+  "connect": -1,
+  "send": "some",
+  "wait": "some",
+  "receive": "some",
+  "_blocked_queueing": "some",
+  "_workerStart": -1,
+  "_workerReady": -1,
+  "_workerFetchStart": -1,
+  "_workerRespondWithSettled": -1
+ },
+ "_connectionId": "string",
+ "pageref": "page_1"
+}
+{
+ "_initialPriority": "High",
+ "_initiator": "object",
+ "_priority": "High",
+ "_resourceType": "fetch",
+ "cache": {},
+ "connection": "string",
+ "request": {
+  "method": "GET",
+  "url": "http://HOST/data/one.json?q=a%20b&q=2&empty",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Accept",
+    "value": "*/*"
+   },
+   {
+    "name": "Accept-Encoding",
+    "value": "gzip, deflate, br, zstd"
+   },
+   {
+    "name": "Accept-Language",
+    "value": "en-US,en;q=0.9"
+   },
+   {
+    "name": "Connection",
+    "value": "keep-alive"
+   },
+   {
+    "name": "Cookie",
+    "value": "mine=1"
+   },
+   {
+    "name": "Host",
+    "value": "HOST"
+   },
+   {
+    "name": "Referer",
+    "value": "http://HOST/use"
+   },
+   {
+    "name": "Sec-Fetch-Dest",
+    "value": "empty"
+   },
+   {
+    "name": "Sec-Fetch-Mode",
+    "value": "cors"
+   },
+   {
+    "name": "Sec-Fetch-Site",
+    "value": "same-origin"
+   },
+   {
+    "name": "User-Agent",
+    "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"
+   },
+   {
+    "name": "X-Mine",
+    "value": "it's \"quoted\" $HOME %PATH% !"
+   },
+   {
+    "name": "sec-ch-ua",
+    "value": "\"Not=A?Brand\";v=\"8\", \"Chromium\";v=\"162\""
+   },
+   {
+    "name": "sec-ch-ua-mobile",
+    "value": "?0"
+   },
+   {
+    "name": "sec-ch-ua-platform",
+    "value": "\"Windows\""
+   }
+  ],
+  "queryString": [
+   {
+    "name": "q",
+    "value": "a%20b"
+   },
+   {
+    "name": "q",
+    "value": "2"
+   },
+   {
+    "name": "empty",
+    "value": ""
+   }
+  ],
+  "cookies": [
+   {
+    "name": "mine",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false
+   }
+  ],
+  "headersSize": "some",
+  "bodySize": 0
+ },
+ "response": {
+  "status": 200,
+  "statusText": "OK",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Cache-Control",
+    "value": "no-store"
+   },
+   {
+    "name": "Content-Length",
+    "value": "32"
+   },
+   {
+    "name": "Content-Type",
+    "value": "application/json"
+   },
+   {
+    "name": "Date",
+    "value": "DATE"
+   },
+   {
+    "name": "X-From",
+    "value": "server"
+   }
+  ],
+  "cookies": [],
+  "content": {
+   "size": 32,
+   "mimeType": "application/json",
+   "compression": 0
+  },
+  "redirectURL": "",
+  "headersSize": "some",
+  "bodySize": 32,
+  "_transferSize": "some",
+  "_error": null,
+  "_fetchedViaServiceWorker": false
+ },
+ "serverIPAddress": "127.0.0.1",
+ "startedDateTime": "string",
+ "time": "number",
+ "timings": {
+  "blocked": "some",
+  "dns": -1,
+  "ssl": -1,
+  "connect": -1,
+  "send": "some",
+  "wait": "some",
+  "receive": "some",
+  "_blocked_queueing": "some",
+  "_workerStart": -1,
+  "_workerReady": -1,
+  "_workerFetchStart": -1,
+  "_workerRespondWithSettled": -1
+ },
+ "_connectionId": "string",
+ "pageref": "page_1"
+}
+{
+ "_initialPriority": "High",
+ "_initiator": "object",
+ "_priority": "High",
+ "_resourceType": "fetch",
+ "cache": {},
+ "connection": "string",
+ "request": {
+  "method": "POST",
+  "url": "http://HOST/post",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Accept",
+    "value": "*/*"
+   },
+   {
+    "name": "Accept-Encoding",
+    "value": "gzip, deflate, br, zstd"
+   },
+   {
+    "name": "Accept-Language",
+    "value": "en-US,en;q=0.9"
+   },
+   {
+    "name": "Connection",
+    "value": "keep-alive"
+   },
+   {
+    "name": "Content-Length",
+    "value": "61"
+   },
+   {
+    "name": "Content-Type",
+    "value": "application/json"
+   },
+   {
+    "name": "Cookie",
+    "value": "mine=1"
+   },
+   {
+    "name": "Host",
+    "value": "HOST"
+   },
+   {
+    "name": "Origin",
+    "value": "http://HOST"
+   },
+   {
+    "name": "Referer",
+    "value": "http://HOST/use"
+   },
+   {
+    "name": "Sec-Fetch-Dest",
+    "value": "empty"
+   },
+   {
+    "name": "Sec-Fetch-Mode",
+    "value": "cors"
+   },
+   {
+    "name": "Sec-Fetch-Site",
+    "value": "same-origin"
+   },
+   {
+    "name": "User-Agent",
+    "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"
+   },
+   {
+    "name": "sec-ch-ua",
+    "value": "\"Not=A?Brand\";v=\"8\", \"Chromium\";v=\"162\""
+   },
+   {
+    "name": "sec-ch-ua-mobile",
+    "value": "?0"
+   },
+   {
+    "name": "sec-ch-ua-platform",
+    "value": "\"Windows\""
+   }
+  ],
+  "queryString": [],
+  "cookies": [
+   {
+    "name": "mine",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false
+   }
+  ],
+  "headersSize": "some",
+  "bodySize": 61,
+  "postData": {
+   "mimeType": "application/json",
+   "text": "{\"text\":\"it's \\\"quoted\\\" & <b> \\\\ café $x %y% !z\",\"n\":[1,2]}"
+  }
+ },
+ "response": {
+  "status": 200,
+  "statusText": "OK",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Cache-Control",
+    "value": "no-store"
+   },
+   {
+    "name": "Content-Length",
+    "value": "12"
+   },
+   {
+    "name": "Content-Type",
+    "value": "application/json"
+   },
+   {
+    "name": "Date",
+    "value": "DATE"
+   },
+   {
+    "name": "X-From",
+    "value": "server"
+   }
+  ],
+  "cookies": [],
+  "content": {
+   "size": 12,
+   "mimeType": "application/json",
+   "compression": 0
+  },
+  "redirectURL": "",
+  "headersSize": "some",
+  "bodySize": 12,
+  "_transferSize": "some",
+  "_error": null,
+  "_fetchedViaServiceWorker": false
+ },
+ "serverIPAddress": "127.0.0.1",
+ "startedDateTime": "string",
+ "time": "number",
+ "timings": {
+  "blocked": "some",
+  "dns": -1,
+  "ssl": -1,
+  "connect": -1,
+  "send": "some",
+  "wait": "some",
+  "receive": "some",
+  "_blocked_queueing": "some",
+  "_workerStart": -1,
+  "_workerReady": -1,
+  "_workerFetchStart": -1,
+  "_workerRespondWithSettled": -1
+ },
+ "_connectionId": "string",
+ "pageref": "page_1"
+}
+{
+ "_initialPriority": "High",
+ "_initiator": "object",
+ "_priority": "High",
+ "_resourceType": "fetch",
+ "cache": {},
+ "connection": "string",
+ "request": {
+  "method": "POST",
+  "url": "http://HOST/form",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Accept",
+    "value": "*/*"
+   },
+   {
+    "name": "Accept-Encoding",
+    "value": "gzip, deflate, br, zstd"
+   },
+   {
+    "name": "Accept-Language",
+    "value": "en-US,en;q=0.9"
+   },
+   {
+    "name": "Connection",
+    "value": "keep-alive"
+   },
+   {
+    "name": "Content-Length",
+    "value": "23"
+   },
+   {
+    "name": "Content-Type",
+    "value": "application/x-www-form-urlencoded;charset=UTF-8"
+   },
+   {
+    "name": "Cookie",
+    "value": "mine=1"
+   },
+   {
+    "name": "Host",
+    "value": "HOST"
+   },
+   {
+    "name": "Origin",
+    "value": "http://HOST"
+   },
+   {
+    "name": "Referer",
+    "value": "http://HOST/use"
+   },
+   {
+    "name": "Sec-Fetch-Dest",
+    "value": "empty"
+   },
+   {
+    "name": "Sec-Fetch-Mode",
+    "value": "cors"
+   },
+   {
+    "name": "Sec-Fetch-Site",
+    "value": "same-origin"
+   },
+   {
+    "name": "User-Agent",
+    "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"
+   },
+   {
+    "name": "sec-ch-ua",
+    "value": "\"Not=A?Brand\";v=\"8\", \"Chromium\";v=\"162\""
+   },
+   {
+    "name": "sec-ch-ua-mobile",
+    "value": "?0"
+   },
+   {
+    "name": "sec-ch-ua-platform",
+    "value": "\"Windows\""
+   }
+  ],
+  "queryString": [],
+  "cookies": [
+   {
+    "name": "mine",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false
+   }
+  ],
+  "headersSize": "some",
+  "bodySize": 23,
+  "postData": {
+   "mimeType": "application/x-www-form-urlencoded;charset=UTF-8",
+   "text": "a=1+2&b=%C3%A9%26%3D&c=",
+   "params": [
+    {
+     "name": "a",
+     "value": "1+2"
+    },
+    {
+     "name": "b",
+     "value": "%C3%A9%26%3D"
+    },
+    {
+     "name": "c",
+     "value": ""
+    }
+   ]
+  }
+ },
+ "response": {
+  "status": 200,
+  "statusText": "OK",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Cache-Control",
+    "value": "no-store"
+   },
+   {
+    "name": "Content-Length",
+    "value": "12"
+   },
+   {
+    "name": "Content-Type",
+    "value": "application/json"
+   },
+   {
+    "name": "Date",
+    "value": "DATE"
+   },
+   {
+    "name": "X-From",
+    "value": "server"
+   }
+  ],
+  "cookies": [],
+  "content": {
+   "size": 12,
+   "mimeType": "application/json",
+   "compression": 0
+  },
+  "redirectURL": "",
+  "headersSize": "some",
+  "bodySize": 12,
+  "_transferSize": "some",
+  "_error": null,
+  "_fetchedViaServiceWorker": false
+ },
+ "serverIPAddress": "127.0.0.1",
+ "startedDateTime": "string",
+ "time": "number",
+ "timings": {
+  "blocked": "some",
+  "dns": -1,
+  "ssl": -1,
+  "connect": -1,
+  "send": "some",
+  "wait": "some",
+  "receive": "some",
+  "_blocked_queueing": "some",
+  "_workerStart": -1,
+  "_workerReady": -1,
+  "_workerFetchStart": -1,
+  "_workerRespondWithSettled": -1
+ },
+ "_connectionId": "string",
+ "pageref": "page_1"
+}
+{
+ "_initialPriority": "High",
+ "_initiator": "object",
+ "_priority": "High",
+ "_resourceType": "fetch",
+ "cache": {},
+ "connection": "string",
+ "request": {
+  "method": "PUT",
+  "url": "http://HOST/put",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Accept",
+    "value": "*/*"
+   },
+   {
+    "name": "Accept-Encoding",
+    "value": "gzip, deflate, br, zstd"
+   },
+   {
+    "name": "Accept-Language",
+    "value": "en-US,en;q=0.9"
+   },
+   {
+    "name": "Connection",
+    "value": "keep-alive"
+   },
+   {
+    "name": "Content-Length",
+    "value": "23"
+   },
+   {
+    "name": "Content-Type",
+    "value": "text/plain;charset=UTF-8"
+   },
+   {
+    "name": "Cookie",
+    "value": "mine=1"
+   },
+   {
+    "name": "Host",
+    "value": "HOST"
+   },
+   {
+    "name": "Origin",
+    "value": "http://HOST"
+   },
+   {
+    "name": "Referer",
+    "value": "http://HOST/use"
+   },
+   {
+    "name": "Sec-Fetch-Dest",
+    "value": "empty"
+   },
+   {
+    "name": "Sec-Fetch-Mode",
+    "value": "cors"
+   },
+   {
+    "name": "Sec-Fetch-Site",
+    "value": "same-origin"
+   },
+   {
+    "name": "User-Agent",
+    "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"
+   },
+   {
+    "name": "sec-ch-ua",
+    "value": "\"Not=A?Brand\";v=\"8\", \"Chromium\";v=\"162\""
+   },
+   {
+    "name": "sec-ch-ua-mobile",
+    "value": "?0"
+   },
+   {
+    "name": "sec-ch-ua-platform",
+    "value": "\"Windows\""
+   }
+  ],
+  "queryString": [],
+  "cookies": [
+   {
+    "name": "mine",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false
+   }
+  ],
+  "headersSize": "some",
+  "bodySize": 23,
+  "postData": {
+   "mimeType": "text/plain;charset=UTF-8",
+   "text": "line one\nline two\r\n\ttab"
+  }
+ },
+ "response": {
+  "status": 200,
+  "statusText": "OK",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Cache-Control",
+    "value": "no-store"
+   },
+   {
+    "name": "Content-Length",
+    "value": "12"
+   },
+   {
+    "name": "Content-Type",
+    "value": "application/json"
+   },
+   {
+    "name": "Date",
+    "value": "DATE"
+   },
+   {
+    "name": "X-From",
+    "value": "server"
+   }
+  ],
+  "cookies": [],
+  "content": {
+   "size": 12,
+   "mimeType": "application/json",
+   "compression": 0
+  },
+  "redirectURL": "",
+  "headersSize": "some",
+  "bodySize": 12,
+  "_transferSize": "some",
+  "_error": null,
+  "_fetchedViaServiceWorker": false
+ },
+ "serverIPAddress": "127.0.0.1",
+ "startedDateTime": "string",
+ "time": "number",
+ "timings": {
+  "blocked": "some",
+  "dns": -1,
+  "ssl": -1,
+  "connect": -1,
+  "send": "some",
+  "wait": "some",
+  "receive": "some",
+  "_blocked_queueing": "some",
+  "_workerStart": -1,
+  "_workerReady": -1,
+  "_workerFetchStart": -1,
+  "_workerRespondWithSettled": -1
+ },
+ "_connectionId": "string",
+ "pageref": "page_1"
+}
+{
+ "_initialPriority": "High",
+ "_initiator": "object",
+ "_priority": "High",
+ "_resourceType": "fetch",
+ "cache": {},
+ "connection": "string",
+ "request": {
+  "method": "GET",
+  "url": "http://HOST/cookies",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Accept",
+    "value": "*/*"
+   },
+   {
+    "name": "Accept-Encoding",
+    "value": "gzip, deflate, br, zstd"
+   },
+   {
+    "name": "Accept-Language",
+    "value": "en-US,en;q=0.9"
+   },
+   {
+    "name": "Connection",
+    "value": "keep-alive"
+   },
+   {
+    "name": "Cookie",
+    "value": "mine=1"
+   },
+   {
+    "name": "Host",
+    "value": "HOST"
+   },
+   {
+    "name": "Referer",
+    "value": "http://HOST/use"
+   },
+   {
+    "name": "Sec-Fetch-Dest",
+    "value": "empty"
+   },
+   {
+    "name": "Sec-Fetch-Mode",
+    "value": "cors"
+   },
+   {
+    "name": "Sec-Fetch-Site",
+    "value": "same-origin"
+   },
+   {
+    "name": "User-Agent",
+    "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"
+   },
+   {
+    "name": "sec-ch-ua",
+    "value": "\"Not=A?Brand\";v=\"8\", \"Chromium\";v=\"162\""
+   },
+   {
+    "name": "sec-ch-ua-mobile",
+    "value": "?0"
+   },
+   {
+    "name": "sec-ch-ua-platform",
+    "value": "\"Windows\""
+   }
+  ],
+  "queryString": [],
+  "cookies": [
+   {
+    "name": "mine",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false
+   }
+  ],
+  "headersSize": "some",
+  "bodySize": 0
+ },
+ "response": {
+  "status": 200,
+  "statusText": "OK",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Cache-Control",
+    "value": "no-store"
+   },
+   {
+    "name": "Content-Length",
+    "value": "18"
+   },
+   {
+    "name": "Content-Type",
+    "value": "text/plain"
+   },
+   {
+    "name": "Date",
+    "value": "DATE"
+   },
+   {
+    "name": "Set-Cookie",
+    "value": "first=1; Path=/; HttpOnly"
+   },
+   {
+    "name": "Set-Cookie",
+    "value": "second=2; Max-Age=1000; SameSite=Strict"
+   },
+   {
+    "name": "Set-Cookie",
+    "value": "bad=3; Secure; Domain=example.com"
+   },
+   {
+    "name": "X-From",
+    "value": "server"
+   }
+  ],
+  "cookies": [
+   {
+    "name": "first",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": null,
+    "httpOnly": true,
+    "secure": false
+   },
+   {
+    "name": "second",
+    "value": "2",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false,
+    "sameSite": "Strict"
+   },
+   {
+    "name": "bad",
+    "value": "3",
+    "domain": "example.com",
+    "expires": null,
+    "httpOnly": false,
+    "secure": true
+   }
+  ],
+  "content": {
+   "size": 18,
+   "mimeType": "text/plain",
+   "compression": 0
+  },
+  "redirectURL": "",
+  "headersSize": "some",
+  "bodySize": 18,
+  "_transferSize": "some",
+  "_error": null,
+  "_fetchedViaServiceWorker": false
+ },
+ "serverIPAddress": "127.0.0.1",
+ "startedDateTime": "string",
+ "time": "number",
+ "timings": {
+  "blocked": "some",
+  "dns": -1,
+  "ssl": -1,
+  "connect": -1,
+  "send": "some",
+  "wait": "some",
+  "receive": "some",
+  "_blocked_queueing": "some",
+  "_workerStart": -1,
+  "_workerReady": -1,
+  "_workerFetchStart": -1,
+  "_workerRespondWithSettled": -1
+ },
+ "_connectionId": "string",
+ "pageref": "page_1"
+}
+{
+ "_initialPriority": "High",
+ "_initiator": "object",
+ "_priority": "High",
+ "_resourceType": "fetch",
+ "cache": {},
+ "connection": "string",
+ "request": {
+  "method": "GET",
+  "url": "http://HOST/cookies?again",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Accept",
+    "value": "*/*"
+   },
+   {
+    "name": "Accept-Encoding",
+    "value": "gzip, deflate, br, zstd"
+   },
+   {
+    "name": "Accept-Language",
+    "value": "en-US,en;q=0.9"
+   },
+   {
+    "name": "Connection",
+    "value": "keep-alive"
+   },
+   {
+    "name": "Cookie",
+    "value": "mine=1; first=1; second=2"
+   },
+   {
+    "name": "Host",
+    "value": "HOST"
+   },
+   {
+    "name": "Referer",
+    "value": "http://HOST/use"
+   },
+   {
+    "name": "Sec-Fetch-Dest",
+    "value": "empty"
+   },
+   {
+    "name": "Sec-Fetch-Mode",
+    "value": "cors"
+   },
+   {
+    "name": "Sec-Fetch-Site",
+    "value": "same-origin"
+   },
+   {
+    "name": "User-Agent",
+    "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"
+   },
+   {
+    "name": "sec-ch-ua",
+    "value": "\"Not=A?Brand\";v=\"8\", \"Chromium\";v=\"162\""
+   },
+   {
+    "name": "sec-ch-ua-mobile",
+    "value": "?0"
+   },
+   {
+    "name": "sec-ch-ua-platform",
+    "value": "\"Windows\""
+   }
+  ],
+  "queryString": [
+   {
+    "name": "again",
+    "value": ""
+   }
+  ],
+  "cookies": [
+   {
+    "name": "mine",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false
+   },
+   {
+    "name": "first",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": true,
+    "secure": false
+   },
+   {
+    "name": "second",
+    "value": "2",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false,
+    "sameSite": "Strict"
+   }
+  ],
+  "headersSize": "some",
+  "bodySize": 0
+ },
+ "response": {
+  "status": 200,
+  "statusText": "OK",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Cache-Control",
+    "value": "no-store"
+   },
+   {
+    "name": "Content-Length",
+    "value": "18"
+   },
+   {
+    "name": "Content-Type",
+    "value": "text/plain"
+   },
+   {
+    "name": "Date",
+    "value": "DATE"
+   },
+   {
+    "name": "Set-Cookie",
+    "value": "first=1; Path=/; HttpOnly"
+   },
+   {
+    "name": "Set-Cookie",
+    "value": "second=2; Max-Age=1000; SameSite=Strict"
+   },
+   {
+    "name": "Set-Cookie",
+    "value": "bad=3; Secure; Domain=example.com"
+   },
+   {
+    "name": "X-From",
+    "value": "server"
+   }
+  ],
+  "cookies": [
+   {
+    "name": "first",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": null,
+    "httpOnly": true,
+    "secure": false
+   },
+   {
+    "name": "second",
+    "value": "2",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false,
+    "sameSite": "Strict"
+   },
+   {
+    "name": "bad",
+    "value": "3",
+    "domain": "example.com",
+    "expires": null,
+    "httpOnly": false,
+    "secure": true
+   }
+  ],
+  "content": {
+   "size": 18,
+   "mimeType": "text/plain",
+   "compression": 0
+  },
+  "redirectURL": "",
+  "headersSize": "some",
+  "bodySize": 18,
+  "_transferSize": "some",
+  "_error": null,
+  "_fetchedViaServiceWorker": false
+ },
+ "serverIPAddress": "127.0.0.1",
+ "startedDateTime": "string",
+ "time": "number",
+ "timings": {
+  "blocked": "some",
+  "dns": -1,
+  "ssl": -1,
+  "connect": -1,
+  "send": "some",
+  "wait": "some",
+  "receive": "some",
+  "_blocked_queueing": "some",
+  "_workerStart": -1,
+  "_workerReady": -1,
+  "_workerFetchStart": -1,
+  "_workerRespondWithSettled": -1
+ },
+ "_connectionId": "string",
+ "pageref": "page_1"
+}
+{
+ "_initialPriority": "High",
+ "_initiator": "object",
+ "_priority": "High",
+ "_resourceType": "fetch",
+ "cache": {},
+ "connection": "string",
+ "request": {
+  "method": "GET",
+  "url": "http://HOST/moved",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Accept",
+    "value": "*/*"
+   },
+   {
+    "name": "Accept-Encoding",
+    "value": "gzip, deflate, br, zstd"
+   },
+   {
+    "name": "Accept-Language",
+    "value": "en-US,en;q=0.9"
+   },
+   {
+    "name": "Connection",
+    "value": "keep-alive"
+   },
+   {
+    "name": "Cookie",
+    "value": "mine=1; first=1; second=2"
+   },
+   {
+    "name": "Host",
+    "value": "HOST"
+   },
+   {
+    "name": "Referer",
+    "value": "http://HOST/use"
+   },
+   {
+    "name": "Sec-Fetch-Dest",
+    "value": "empty"
+   },
+   {
+    "name": "Sec-Fetch-Mode",
+    "value": "cors"
+   },
+   {
+    "name": "Sec-Fetch-Site",
+    "value": "same-origin"
+   },
+   {
+    "name": "User-Agent",
+    "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"
+   },
+   {
+    "name": "sec-ch-ua",
+    "value": "\"Not=A?Brand\";v=\"8\", \"Chromium\";v=\"162\""
+   },
+   {
+    "name": "sec-ch-ua-mobile",
+    "value": "?0"
+   },
+   {
+    "name": "sec-ch-ua-platform",
+    "value": "\"Windows\""
+   }
+  ],
+  "queryString": [],
+  "cookies": [
+   {
+    "name": "mine",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false
+   },
+   {
+    "name": "first",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": true,
+    "secure": false
+   },
+   {
+    "name": "second",
+    "value": "2",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false,
+    "sameSite": "Strict"
+   }
+  ],
+  "headersSize": "some",
+  "bodySize": 0
+ },
+ "response": {
+  "status": 302,
+  "statusText": "Found",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Content-Length",
+    "value": "37"
+   },
+   {
+    "name": "Content-Type",
+    "value": "text/html; charset=utf-8"
+   },
+   {
+    "name": "Date",
+    "value": "DATE"
+   },
+   {
+    "name": "Location",
+    "value": "/data/one.json"
+   }
+  ],
+  "cookies": [],
+  "content": {
+   "size": 0,
+   "mimeType": "text/html",
+   "compression": 0
+  },
+  "redirectURL": "/data/one.json",
+  "headersSize": "some",
+  "bodySize": 0,
+  "_transferSize": "some",
+  "_error": null,
+  "_fetchedViaServiceWorker": false
+ },
+ "serverIPAddress": "127.0.0.1",
+ "startedDateTime": "string",
+ "time": "number",
+ "timings": {
+  "blocked": "some",
+  "dns": -1,
+  "ssl": -1,
+  "connect": -1,
+  "send": "some",
+  "wait": "some",
+  "receive": "some",
+  "_blocked_queueing": "some",
+  "_workerStart": -1,
+  "_workerReady": -1,
+  "_workerFetchStart": -1,
+  "_workerRespondWithSettled": -1
+ },
+ "_connectionId": "string",
+ "pageref": "page_1"
+}
+{
+ "_initialPriority": "High",
+ "_initiator": "object",
+ "_priority": "High",
+ "_resourceType": "fetch",
+ "cache": {},
+ "connection": "string",
+ "request": {
+  "method": "GET",
+  "url": "http://HOST/data/one.json",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Accept",
+    "value": "*/*"
+   },
+   {
+    "name": "Accept-Encoding",
+    "value": "gzip, deflate, br, zstd"
+   },
+   {
+    "name": "Accept-Language",
+    "value": "en-US,en;q=0.9"
+   },
+   {
+    "name": "Connection",
+    "value": "keep-alive"
+   },
+   {
+    "name": "Cookie",
+    "value": "mine=1; first=1; second=2"
+   },
+   {
+    "name": "Host",
+    "value": "HOST"
+   },
+   {
+    "name": "Referer",
+    "value": "http://HOST/use"
+   },
+   {
+    "name": "Sec-Fetch-Dest",
+    "value": "empty"
+   },
+   {
+    "name": "Sec-Fetch-Mode",
+    "value": "cors"
+   },
+   {
+    "name": "Sec-Fetch-Site",
+    "value": "same-origin"
+   },
+   {
+    "name": "User-Agent",
+    "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"
+   },
+   {
+    "name": "sec-ch-ua",
+    "value": "\"Not=A?Brand\";v=\"8\", \"Chromium\";v=\"162\""
+   },
+   {
+    "name": "sec-ch-ua-mobile",
+    "value": "?0"
+   },
+   {
+    "name": "sec-ch-ua-platform",
+    "value": "\"Windows\""
+   }
+  ],
+  "queryString": [],
+  "cookies": [
+   {
+    "name": "mine",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false
+   },
+   {
+    "name": "first",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": true,
+    "secure": false
+   },
+   {
+    "name": "second",
+    "value": "2",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false,
+    "sameSite": "Strict"
+   }
+  ],
+  "headersSize": "some",
+  "bodySize": 0
+ },
+ "response": {
+  "status": 200,
+  "statusText": "OK",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Cache-Control",
+    "value": "no-store"
+   },
+   {
+    "name": "Content-Length",
+    "value": "32"
+   },
+   {
+    "name": "Content-Type",
+    "value": "application/json"
+   },
+   {
+    "name": "Date",
+    "value": "DATE"
+   },
+   {
+    "name": "X-From",
+    "value": "server"
+   }
+  ],
+  "cookies": [],
+  "content": {
+   "size": 32,
+   "mimeType": "application/json",
+   "compression": 0
+  },
+  "redirectURL": "",
+  "headersSize": "some",
+  "bodySize": 32,
+  "_transferSize": "some",
+  "_error": null,
+  "_fetchedViaServiceWorker": false
+ },
+ "serverIPAddress": "127.0.0.1",
+ "startedDateTime": "string",
+ "time": "number",
+ "timings": {
+  "blocked": "some",
+  "dns": -1,
+  "ssl": -1,
+  "connect": -1,
+  "send": "some",
+  "wait": "some",
+  "receive": "some",
+  "_blocked_queueing": "some",
+  "_workerStart": -1,
+  "_workerReady": -1,
+  "_workerFetchStart": -1,
+  "_workerRespondWithSettled": -1
+ },
+ "_connectionId": "string",
+ "pageref": "page_1"
+}
+{
+ "_initialPriority": "High",
+ "_initiator": "object",
+ "_priority": "High",
+ "_resourceType": "fetch",
+ "cache": {},
+ "connection": "string",
+ "request": {
+  "method": "GET",
+  "url": "http://HOST/missing",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Accept",
+    "value": "*/*"
+   },
+   {
+    "name": "Accept-Encoding",
+    "value": "gzip, deflate, br, zstd"
+   },
+   {
+    "name": "Accept-Language",
+    "value": "en-US,en;q=0.9"
+   },
+   {
+    "name": "Connection",
+    "value": "keep-alive"
+   },
+   {
+    "name": "Cookie",
+    "value": "mine=1; first=1; second=2"
+   },
+   {
+    "name": "Host",
+    "value": "HOST"
+   },
+   {
+    "name": "Referer",
+    "value": "http://HOST/use"
+   },
+   {
+    "name": "Sec-Fetch-Dest",
+    "value": "empty"
+   },
+   {
+    "name": "Sec-Fetch-Mode",
+    "value": "cors"
+   },
+   {
+    "name": "Sec-Fetch-Site",
+    "value": "same-origin"
+   },
+   {
+    "name": "User-Agent",
+    "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"
+   },
+   {
+    "name": "sec-ch-ua",
+    "value": "\"Not=A?Brand\";v=\"8\", \"Chromium\";v=\"162\""
+   },
+   {
+    "name": "sec-ch-ua-mobile",
+    "value": "?0"
+   },
+   {
+    "name": "sec-ch-ua-platform",
+    "value": "\"Windows\""
+   }
+  ],
+  "queryString": [],
+  "cookies": [
+   {
+    "name": "mine",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false
+   },
+   {
+    "name": "first",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": true,
+    "secure": false
+   },
+   {
+    "name": "second",
+    "value": "2",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false,
+    "sameSite": "Strict"
+   }
+  ],
+  "headersSize": "some",
+  "bodySize": 0
+ },
+ "response": {
+  "status": 404,
+  "statusText": "Not Found",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Content-Length",
+    "value": "19"
+   },
+   {
+    "name": "Content-Type",
+    "value": "text/plain; charset=utf-8"
+   },
+   {
+    "name": "Date",
+    "value": "DATE"
+   },
+   {
+    "name": "X-Content-Type-Options",
+    "value": "nosniff"
+   }
+  ],
+  "cookies": [],
+  "content": {
+   "size": 19,
+   "mimeType": "text/plain",
+   "compression": 0
+  },
+  "redirectURL": "",
+  "headersSize": "some",
+  "bodySize": 19,
+  "_transferSize": "some",
+  "_error": null,
+  "_fetchedViaServiceWorker": false
+ },
+ "serverIPAddress": "127.0.0.1",
+ "startedDateTime": "string",
+ "time": "number",
+ "timings": {
+  "blocked": "some",
+  "dns": -1,
+  "ssl": -1,
+  "connect": -1,
+  "send": "some",
+  "wait": "some",
+  "receive": "some",
+  "_blocked_queueing": "some",
+  "_workerStart": -1,
+  "_workerReady": -1,
+  "_workerFetchStart": -1,
+  "_workerRespondWithSettled": -1
+ },
+ "_connectionId": "string",
+ "pageref": "page_1"
+}
+{
+ "_initialPriority": "High",
+ "_initiator": "object",
+ "_priority": "High",
+ "_resourceType": "fetch",
+ "cache": {},
+ "connection": "string",
+ "request": {
+  "method": "GET",
+  "url": "http://HOST/binary",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Accept",
+    "value": "*/*"
+   },
+   {
+    "name": "Accept-Encoding",
+    "value": "gzip, deflate, br, zstd"
+   },
+   {
+    "name": "Accept-Language",
+    "value": "en-US,en;q=0.9"
+   },
+   {
+    "name": "Connection",
+    "value": "keep-alive"
+   },
+   {
+    "name": "Cookie",
+    "value": "mine=1; first=1; second=2"
+   },
+   {
+    "name": "Host",
+    "value": "HOST"
+   },
+   {
+    "name": "Referer",
+    "value": "http://HOST/use"
+   },
+   {
+    "name": "Sec-Fetch-Dest",
+    "value": "empty"
+   },
+   {
+    "name": "Sec-Fetch-Mode",
+    "value": "cors"
+   },
+   {
+    "name": "Sec-Fetch-Site",
+    "value": "same-origin"
+   },
+   {
+    "name": "User-Agent",
+    "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"
+   },
+   {
+    "name": "sec-ch-ua",
+    "value": "\"Not=A?Brand\";v=\"8\", \"Chromium\";v=\"162\""
+   },
+   {
+    "name": "sec-ch-ua-mobile",
+    "value": "?0"
+   },
+   {
+    "name": "sec-ch-ua-platform",
+    "value": "\"Windows\""
+   }
+  ],
+  "queryString": [],
+  "cookies": [
+   {
+    "name": "mine",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false
+   },
+   {
+    "name": "first",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": true,
+    "secure": false
+   },
+   {
+    "name": "second",
+    "value": "2",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false,
+    "sameSite": "Strict"
+   }
+  ],
+  "headersSize": "some",
+  "bodySize": 0
+ },
+ "response": {
+  "status": 200,
+  "statusText": "OK",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Cache-Control",
+    "value": "no-store"
+   },
+   {
+    "name": "Content-Length",
+    "value": "9"
+   },
+   {
+    "name": "Content-Type",
+    "value": "application/octet-stream"
+   },
+   {
+    "name": "Date",
+    "value": "DATE"
+   },
+   {
+    "name": "X-From",
+    "value": "server"
+   }
+  ],
+  "cookies": [],
+  "content": {
+   "size": 9,
+   "mimeType": "application/octet-stream",
+   "compression": 0
+  },
+  "redirectURL": "",
+  "headersSize": "some",
+  "bodySize": 9,
+  "_transferSize": "some",
+  "_error": null,
+  "_fetchedViaServiceWorker": false
+ },
+ "serverIPAddress": "127.0.0.1",
+ "startedDateTime": "string",
+ "time": "number",
+ "timings": {
+  "blocked": "some",
+  "dns": -1,
+  "ssl": -1,
+  "connect": -1,
+  "send": "some",
+  "wait": "some",
+  "receive": "some",
+  "_blocked_queueing": "some",
+  "_workerStart": -1,
+  "_workerReady": -1,
+  "_workerFetchStart": -1,
+  "_workerRespondWithSettled": -1
+ },
+ "_connectionId": "string",
+ "pageref": "page_1"
+}
+{
+ "_initialPriority": "High",
+ "_initiator": "object",
+ "_priority": "High",
+ "_resourceType": "fetch",
+ "cache": {},
+ "connection": "string",
+ "request": {
+  "method": "GET",
+  "url": "http://HOST/page.html",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Accept",
+    "value": "*/*"
+   },
+   {
+    "name": "Accept-Encoding",
+    "value": "gzip, deflate, br, zstd"
+   },
+   {
+    "name": "Accept-Language",
+    "value": "en-US,en;q=0.9"
+   },
+   {
+    "name": "Connection",
+    "value": "keep-alive"
+   },
+   {
+    "name": "Cookie",
+    "value": "mine=1; first=1; second=2"
+   },
+   {
+    "name": "Host",
+    "value": "HOST"
+   },
+   {
+    "name": "Referer",
+    "value": "http://HOST/use"
+   },
+   {
+    "name": "Sec-Fetch-Dest",
+    "value": "empty"
+   },
+   {
+    "name": "Sec-Fetch-Mode",
+    "value": "cors"
+   },
+   {
+    "name": "Sec-Fetch-Site",
+    "value": "same-origin"
+   },
+   {
+    "name": "User-Agent",
+    "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"
+   },
+   {
+    "name": "sec-ch-ua",
+    "value": "\"Not=A?Brand\";v=\"8\", \"Chromium\";v=\"162\""
+   },
+   {
+    "name": "sec-ch-ua-mobile",
+    "value": "?0"
+   },
+   {
+    "name": "sec-ch-ua-platform",
+    "value": "\"Windows\""
+   }
+  ],
+  "queryString": [],
+  "cookies": [
+   {
+    "name": "mine",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false
+   },
+   {
+    "name": "first",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": true,
+    "secure": false
+   },
+   {
+    "name": "second",
+    "value": "2",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false,
+    "sameSite": "Strict"
+   }
+  ],
+  "headersSize": "some",
+  "bodySize": 0
+ },
+ "response": {
+  "status": 200,
+  "statusText": "OK",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Cache-Control",
+    "value": "no-store"
+   },
+   {
+    "name": "Content-Length",
+    "value": "48"
+   },
+   {
+    "name": "Content-Type",
+    "value": "text/html"
+   },
+   {
+    "name": "Date",
+    "value": "DATE"
+   },
+   {
+    "name": "X-From",
+    "value": "server"
+   }
+  ],
+  "cookies": [],
+  "content": {
+   "size": 48,
+   "mimeType": "text/html",
+   "compression": 0
+  },
+  "redirectURL": "",
+  "headersSize": "some",
+  "bodySize": 48,
+  "_transferSize": "some",
+  "_error": null,
+  "_fetchedViaServiceWorker": false
+ },
+ "serverIPAddress": "127.0.0.1",
+ "startedDateTime": "string",
+ "time": "number",
+ "timings": {
+  "blocked": "some",
+  "dns": -1,
+  "ssl": -1,
+  "connect": -1,
+  "send": "some",
+  "wait": "some",
+  "receive": "some",
+  "_blocked_queueing": "some",
+  "_workerStart": -1,
+  "_workerReady": -1,
+  "_workerFetchStart": -1,
+  "_workerRespondWithSettled": -1
+ },
+ "_connectionId": "string",
+ "pageref": "page_1"
+}
+{
+ "_initialPriority": "High",
+ "_initiator": "object",
+ "_priority": "High",
+ "_resourceType": "fetch",
+ "cache": {},
+ "connection": "string",
+ "request": {
+  "method": "GET",
+  "url": "http://HOST/data.xml",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Accept",
+    "value": "*/*"
+   },
+   {
+    "name": "Accept-Encoding",
+    "value": "gzip, deflate, br, zstd"
+   },
+   {
+    "name": "Accept-Language",
+    "value": "en-US,en;q=0.9"
+   },
+   {
+    "name": "Connection",
+    "value": "keep-alive"
+   },
+   {
+    "name": "Cookie",
+    "value": "mine=1; first=1; second=2"
+   },
+   {
+    "name": "Host",
+    "value": "HOST"
+   },
+   {
+    "name": "Referer",
+    "value": "http://HOST/use"
+   },
+   {
+    "name": "Sec-Fetch-Dest",
+    "value": "empty"
+   },
+   {
+    "name": "Sec-Fetch-Mode",
+    "value": "cors"
+   },
+   {
+    "name": "Sec-Fetch-Site",
+    "value": "same-origin"
+   },
+   {
+    "name": "User-Agent",
+    "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"
+   },
+   {
+    "name": "sec-ch-ua",
+    "value": "\"Not=A?Brand\";v=\"8\", \"Chromium\";v=\"162\""
+   },
+   {
+    "name": "sec-ch-ua-mobile",
+    "value": "?0"
+   },
+   {
+    "name": "sec-ch-ua-platform",
+    "value": "\"Windows\""
+   }
+  ],
+  "queryString": [],
+  "cookies": [
+   {
+    "name": "mine",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false
+   },
+   {
+    "name": "first",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": true,
+    "secure": false
+   },
+   {
+    "name": "second",
+    "value": "2",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false,
+    "sameSite": "Strict"
+   }
+  ],
+  "headersSize": "some",
+  "bodySize": 0
+ },
+ "response": {
+  "status": 200,
+  "statusText": "OK",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Cache-Control",
+    "value": "no-store"
+   },
+   {
+    "name": "Content-Length",
+    "value": "24"
+   },
+   {
+    "name": "Content-Type",
+    "value": "application/xml"
+   },
+   {
+    "name": "Date",
+    "value": "DATE"
+   },
+   {
+    "name": "X-From",
+    "value": "server"
+   }
+  ],
+  "cookies": [],
+  "content": {
+   "size": 24,
+   "mimeType": "application/xml",
+   "compression": 0
+  },
+  "redirectURL": "",
+  "headersSize": "some",
+  "bodySize": 24,
+  "_transferSize": "some",
+  "_error": null,
+  "_fetchedViaServiceWorker": false
+ },
+ "serverIPAddress": "127.0.0.1",
+ "startedDateTime": "string",
+ "time": "number",
+ "timings": {
+  "blocked": "some",
+  "dns": -1,
+  "ssl": -1,
+  "connect": -1,
+  "send": "some",
+  "wait": "some",
+  "receive": "some",
+  "_blocked_queueing": "some",
+  "_workerStart": -1,
+  "_workerReady": -1,
+  "_workerFetchStart": -1,
+  "_workerRespondWithSettled": -1
+ },
+ "_connectionId": "string",
+ "pageref": "page_1"
+}
+{
+ "_initialPriority": "High",
+ "_initiator": "object",
+ "_priority": "High",
+ "_resourceType": "fetch",
+ "cache": {},
+ "connection": "string",
+ "request": {
+  "method": "GET",
+  "url": "http://HOST/broken.json",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Accept",
+    "value": "*/*"
+   },
+   {
+    "name": "Accept-Encoding",
+    "value": "gzip, deflate, br, zstd"
+   },
+   {
+    "name": "Accept-Language",
+    "value": "en-US,en;q=0.9"
+   },
+   {
+    "name": "Connection",
+    "value": "keep-alive"
+   },
+   {
+    "name": "Cookie",
+    "value": "mine=1; first=1; second=2"
+   },
+   {
+    "name": "Host",
+    "value": "HOST"
+   },
+   {
+    "name": "Referer",
+    "value": "http://HOST/use"
+   },
+   {
+    "name": "Sec-Fetch-Dest",
+    "value": "empty"
+   },
+   {
+    "name": "Sec-Fetch-Mode",
+    "value": "cors"
+   },
+   {
+    "name": "Sec-Fetch-Site",
+    "value": "same-origin"
+   },
+   {
+    "name": "User-Agent",
+    "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"
+   },
+   {
+    "name": "sec-ch-ua",
+    "value": "\"Not=A?Brand\";v=\"8\", \"Chromium\";v=\"162\""
+   },
+   {
+    "name": "sec-ch-ua-mobile",
+    "value": "?0"
+   },
+   {
+    "name": "sec-ch-ua-platform",
+    "value": "\"Windows\""
+   }
+  ],
+  "queryString": [],
+  "cookies": [
+   {
+    "name": "mine",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false
+   },
+   {
+    "name": "first",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": true,
+    "secure": false
+   },
+   {
+    "name": "second",
+    "value": "2",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false,
+    "sameSite": "Strict"
+   }
+  ],
+  "headersSize": "some",
+  "bodySize": 0
+ },
+ "response": {
+  "status": 200,
+  "statusText": "OK",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Cache-Control",
+    "value": "no-store"
+   },
+   {
+    "name": "Content-Length",
+    "value": "5"
+   },
+   {
+    "name": "Content-Type",
+    "value": "application/json"
+   },
+   {
+    "name": "Date",
+    "value": "DATE"
+   },
+   {
+    "name": "X-From",
+    "value": "server"
+   }
+  ],
+  "cookies": [],
+  "content": {
+   "size": 5,
+   "mimeType": "application/json",
+   "compression": 0
+  },
+  "redirectURL": "",
+  "headersSize": "some",
+  "bodySize": 5,
+  "_transferSize": "some",
+  "_error": null,
+  "_fetchedViaServiceWorker": false
+ },
+ "serverIPAddress": "127.0.0.1",
+ "startedDateTime": "string",
+ "time": "number",
+ "timings": {
+  "blocked": "some",
+  "dns": -1,
+  "ssl": -1,
+  "connect": -1,
+  "send": "some",
+  "wait": "some",
+  "receive": "some",
+  "_blocked_queueing": "some",
+  "_workerStart": -1,
+  "_workerReady": -1,
+  "_workerFetchStart": -1,
+  "_workerRespondWithSettled": -1
+ },
+ "_connectionId": "string",
+ "pageref": "page_1"
+}
+{
+ "_initialPriority": "High",
+ "_initiator": "object",
+ "_priority": "High",
+ "_resourceType": "fetch",
+ "cache": {},
+ "connection": "string",
+ "request": {
+  "method": "GET",
+  "url": "http://HOST/jsonp.js",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Accept",
+    "value": "*/*"
+   },
+   {
+    "name": "Accept-Encoding",
+    "value": "gzip, deflate, br, zstd"
+   },
+   {
+    "name": "Accept-Language",
+    "value": "en-US,en;q=0.9"
+   },
+   {
+    "name": "Connection",
+    "value": "keep-alive"
+   },
+   {
+    "name": "Cookie",
+    "value": "mine=1; first=1; second=2"
+   },
+   {
+    "name": "Host",
+    "value": "HOST"
+   },
+   {
+    "name": "Referer",
+    "value": "http://HOST/use"
+   },
+   {
+    "name": "Sec-Fetch-Dest",
+    "value": "empty"
+   },
+   {
+    "name": "Sec-Fetch-Mode",
+    "value": "cors"
+   },
+   {
+    "name": "Sec-Fetch-Site",
+    "value": "same-origin"
+   },
+   {
+    "name": "User-Agent",
+    "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"
+   },
+   {
+    "name": "sec-ch-ua",
+    "value": "\"Not=A?Brand\";v=\"8\", \"Chromium\";v=\"162\""
+   },
+   {
+    "name": "sec-ch-ua-mobile",
+    "value": "?0"
+   },
+   {
+    "name": "sec-ch-ua-platform",
+    "value": "\"Windows\""
+   }
+  ],
+  "queryString": [],
+  "cookies": [
+   {
+    "name": "mine",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false
+   },
+   {
+    "name": "first",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": true,
+    "secure": false
+   },
+   {
+    "name": "second",
+    "value": "2",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false,
+    "sameSite": "Strict"
+   }
+  ],
+  "headersSize": "some",
+  "bodySize": 0
+ },
+ "response": {
+  "status": 200,
+  "statusText": "OK",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Cache-Control",
+    "value": "no-store"
+   },
+   {
+    "name": "Content-Length",
+    "value": "30"
+   },
+   {
+    "name": "Content-Type",
+    "value": "text/javascript"
+   },
+   {
+    "name": "Date",
+    "value": "DATE"
+   },
+   {
+    "name": "X-From",
+    "value": "server"
+   }
+  ],
+  "cookies": [],
+  "content": {
+   "size": 30,
+   "mimeType": "text/javascript",
+   "compression": 0
+  },
+  "redirectURL": "",
+  "headersSize": "some",
+  "bodySize": 30,
+  "_transferSize": "some",
+  "_error": null,
+  "_fetchedViaServiceWorker": false
+ },
+ "serverIPAddress": "127.0.0.1",
+ "startedDateTime": "string",
+ "time": "number",
+ "timings": {
+  "blocked": "some",
+  "dns": -1,
+  "ssl": -1,
+  "connect": -1,
+  "send": "some",
+  "wait": "some",
+  "receive": "some",
+  "_blocked_queueing": "some",
+  "_workerStart": -1,
+  "_workerReady": -1,
+  "_workerFetchStart": -1,
+  "_workerRespondWithSettled": -1
+ },
+ "_connectionId": "string",
+ "pageref": "page_1"
+}
+{
+ "_initialPriority": "High",
+ "_initiator": "object",
+ "_priority": "High",
+ "_resourceType": "fetch",
+ "cache": {},
+ "connection": "string",
+ "request": {
+  "method": "GET",
+  "url": "http://HOST/latin",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Accept",
+    "value": "*/*"
+   },
+   {
+    "name": "Accept-Encoding",
+    "value": "gzip, deflate, br, zstd"
+   },
+   {
+    "name": "Accept-Language",
+    "value": "en-US,en;q=0.9"
+   },
+   {
+    "name": "Connection",
+    "value": "keep-alive"
+   },
+   {
+    "name": "Cookie",
+    "value": "mine=1; first=1; second=2"
+   },
+   {
+    "name": "Host",
+    "value": "HOST"
+   },
+   {
+    "name": "Referer",
+    "value": "http://HOST/use"
+   },
+   {
+    "name": "Sec-Fetch-Dest",
+    "value": "empty"
+   },
+   {
+    "name": "Sec-Fetch-Mode",
+    "value": "cors"
+   },
+   {
+    "name": "Sec-Fetch-Site",
+    "value": "same-origin"
+   },
+   {
+    "name": "User-Agent",
+    "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"
+   },
+   {
+    "name": "sec-ch-ua",
+    "value": "\"Not=A?Brand\";v=\"8\", \"Chromium\";v=\"162\""
+   },
+   {
+    "name": "sec-ch-ua-mobile",
+    "value": "?0"
+   },
+   {
+    "name": "sec-ch-ua-platform",
+    "value": "\"Windows\""
+   }
+  ],
+  "queryString": [],
+  "cookies": [
+   {
+    "name": "mine",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false
+   },
+   {
+    "name": "first",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": true,
+    "secure": false
+   },
+   {
+    "name": "second",
+    "value": "2",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false,
+    "sameSite": "Strict"
+   }
+  ],
+  "headersSize": "some",
+  "bodySize": 0
+ },
+ "response": {
+  "status": 200,
+  "statusText": "OK",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Cache-Control",
+    "value": "no-store"
+   },
+   {
+    "name": "Content-Length",
+    "value": "4"
+   },
+   {
+    "name": "Content-Type",
+    "value": "text/plain; charset=iso-8859-1"
+   },
+   {
+    "name": "Date",
+    "value": "DATE"
+   },
+   {
+    "name": "X-From",
+    "value": "server"
+   }
+  ],
+  "cookies": [],
+  "content": {
+   "size": 4,
+   "mimeType": "text/plain",
+   "compression": 0
+  },
+  "redirectURL": "",
+  "headersSize": "some",
+  "bodySize": 4,
+  "_transferSize": "some",
+  "_error": null,
+  "_fetchedViaServiceWorker": false
+ },
+ "serverIPAddress": "127.0.0.1",
+ "startedDateTime": "string",
+ "time": "number",
+ "timings": {
+  "blocked": "some",
+  "dns": -1,
+  "ssl": -1,
+  "connect": -1,
+  "send": "some",
+  "wait": "some",
+  "receive": "some",
+  "_blocked_queueing": "some",
+  "_workerStart": -1,
+  "_workerReady": -1,
+  "_workerFetchStart": -1,
+  "_workerRespondWithSettled": -1
+ },
+ "_connectionId": "string",
+ "pageref": "page_1"
+}
+{
+ "_initialPriority": "High",
+ "_initiator": "object",
+ "_priority": "High",
+ "_resourceType": "fetch",
+ "cache": {},
+ "connection": "string",
+ "request": {
+  "method": "GET",
+  "url": "http://HOST/picture.svg",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Accept",
+    "value": "*/*"
+   },
+   {
+    "name": "Accept-Encoding",
+    "value": "gzip, deflate, br, zstd"
+   },
+   {
+    "name": "Accept-Language",
+    "value": "en-US,en;q=0.9"
+   },
+   {
+    "name": "Connection",
+    "value": "keep-alive"
+   },
+   {
+    "name": "Cookie",
+    "value": "mine=1; first=1; second=2"
+   },
+   {
+    "name": "Host",
+    "value": "HOST"
+   },
+   {
+    "name": "Referer",
+    "value": "http://HOST/use"
+   },
+   {
+    "name": "Sec-Fetch-Dest",
+    "value": "empty"
+   },
+   {
+    "name": "Sec-Fetch-Mode",
+    "value": "cors"
+   },
+   {
+    "name": "Sec-Fetch-Site",
+    "value": "same-origin"
+   },
+   {
+    "name": "User-Agent",
+    "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"
+   },
+   {
+    "name": "sec-ch-ua",
+    "value": "\"Not=A?Brand\";v=\"8\", \"Chromium\";v=\"162\""
+   },
+   {
+    "name": "sec-ch-ua-mobile",
+    "value": "?0"
+   },
+   {
+    "name": "sec-ch-ua-platform",
+    "value": "\"Windows\""
+   }
+  ],
+  "queryString": [],
+  "cookies": [
+   {
+    "name": "mine",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false
+   },
+   {
+    "name": "first",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": true,
+    "secure": false
+   },
+   {
+    "name": "second",
+    "value": "2",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false,
+    "sameSite": "Strict"
+   }
+  ],
+  "headersSize": "some",
+  "bodySize": 0
+ },
+ "response": {
+  "status": 200,
+  "statusText": "OK",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Cache-Control",
+    "value": "no-store"
+   },
+   {
+    "name": "Content-Length",
+    "value": "69"
+   },
+   {
+    "name": "Content-Type",
+    "value": "image/svg+xml"
+   },
+   {
+    "name": "Date",
+    "value": "DATE"
+   },
+   {
+    "name": "X-From",
+    "value": "server"
+   }
+  ],
+  "cookies": [],
+  "content": {
+   "size": 69,
+   "mimeType": "image/svg+xml",
+   "compression": 0
+  },
+  "redirectURL": "",
+  "headersSize": "some",
+  "bodySize": 69,
+  "_transferSize": "some",
+  "_error": null,
+  "_fetchedViaServiceWorker": false
+ },
+ "serverIPAddress": "127.0.0.1",
+ "startedDateTime": "string",
+ "time": "number",
+ "timings": {
+  "blocked": "some",
+  "dns": -1,
+  "ssl": -1,
+  "connect": -1,
+  "send": "some",
+  "wait": "some",
+  "receive": "some",
+  "_blocked_queueing": "some",
+  "_workerStart": -1,
+  "_workerReady": -1,
+  "_workerFetchStart": -1,
+  "_workerRespondWithSettled": -1
+ },
+ "_connectionId": "string",
+ "pageref": "page_1"
+}
+{
+ "_initialPriority": "Low",
+ "_initiator": "object",
+ "_priority": "Low",
+ "_resourceType": "image",
+ "cache": {},
+ "connection": "string",
+ "request": {
+  "method": "GET",
+  "url": "http://HOST/picture.png",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Accept",
+    "value": "image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"
+   },
+   {
+    "name": "Accept-Encoding",
+    "value": "gzip, deflate, br, zstd"
+   },
+   {
+    "name": "Accept-Language",
+    "value": "en-US,en;q=0.9"
+   },
+   {
+    "name": "Connection",
+    "value": "keep-alive"
+   },
+   {
+    "name": "Cookie",
+    "value": "mine=1; first=1; second=2"
+   },
+   {
+    "name": "Host",
+    "value": "HOST"
+   },
+   {
+    "name": "Referer",
+    "value": "http://HOST/use"
+   },
+   {
+    "name": "Sec-Fetch-Dest",
+    "value": "image"
+   },
+   {
+    "name": "Sec-Fetch-Mode",
+    "value": "no-cors"
+   },
+   {
+    "name": "Sec-Fetch-Site",
+    "value": "same-origin"
+   },
+   {
+    "name": "User-Agent",
+    "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"
+   },
+   {
+    "name": "sec-ch-ua",
+    "value": "\"Not=A?Brand\";v=\"8\", \"Chromium\";v=\"162\""
+   },
+   {
+    "name": "sec-ch-ua-mobile",
+    "value": "?0"
+   },
+   {
+    "name": "sec-ch-ua-platform",
+    "value": "\"Windows\""
+   }
+  ],
+  "queryString": [],
+  "cookies": [
+   {
+    "name": "mine",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false
+   },
+   {
+    "name": "first",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": true,
+    "secure": false
+   },
+   {
+    "name": "second",
+    "value": "2",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false,
+    "sameSite": "Strict"
+   }
+  ],
+  "headersSize": "some",
+  "bodySize": 0
+ },
+ "response": {
+  "status": 200,
+  "statusText": "OK",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Cache-Control",
+    "value": "no-store"
+   },
+   {
+    "name": "Content-Length",
+    "value": "72"
+   },
+   {
+    "name": "Content-Type",
+    "value": "image/png"
+   },
+   {
+    "name": "Date",
+    "value": "DATE"
+   },
+   {
+    "name": "X-From",
+    "value": "server"
+   }
+  ],
+  "cookies": [],
+  "content": {
+   "size": 72,
+   "mimeType": "image/png",
+   "compression": 0
+  },
+  "redirectURL": "",
+  "headersSize": "some",
+  "bodySize": 72,
+  "_transferSize": "some",
+  "_error": null,
+  "_fetchedViaServiceWorker": false
+ },
+ "serverIPAddress": "127.0.0.1",
+ "startedDateTime": "string",
+ "time": "number",
+ "timings": {
+  "blocked": "some",
+  "dns": -1,
+  "ssl": -1,
+  "connect": -1,
+  "send": "some",
+  "wait": "some",
+  "receive": "some",
+  "_blocked_queueing": "some",
+  "_workerStart": -1,
+  "_workerReady": -1,
+  "_workerFetchStart": -1,
+  "_workerRespondWithSettled": -1
+ },
+ "_connectionId": "string",
+ "pageref": "page_1"
+}
+{
+ "_initialPriority": "Low",
+ "_initiator": "object",
+ "_priority": "Low",
+ "_resourceType": "image",
+ "cache": {},
+ "connection": "string",
+ "request": {
+  "method": "GET",
+  "url": "http://HOST/picture.svg?image",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Accept",
+    "value": "image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"
+   },
+   {
+    "name": "Accept-Encoding",
+    "value": "gzip, deflate, br, zstd"
+   },
+   {
+    "name": "Accept-Language",
+    "value": "en-US,en;q=0.9"
+   },
+   {
+    "name": "Connection",
+    "value": "keep-alive"
+   },
+   {
+    "name": "Cookie",
+    "value": "mine=1; first=1; second=2"
+   },
+   {
+    "name": "Host",
+    "value": "HOST"
+   },
+   {
+    "name": "Referer",
+    "value": "http://HOST/use"
+   },
+   {
+    "name": "Sec-Fetch-Dest",
+    "value": "image"
+   },
+   {
+    "name": "Sec-Fetch-Mode",
+    "value": "no-cors"
+   },
+   {
+    "name": "Sec-Fetch-Site",
+    "value": "same-origin"
+   },
+   {
+    "name": "User-Agent",
+    "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"
+   },
+   {
+    "name": "sec-ch-ua",
+    "value": "\"Not=A?Brand\";v=\"8\", \"Chromium\";v=\"162\""
+   },
+   {
+    "name": "sec-ch-ua-mobile",
+    "value": "?0"
+   },
+   {
+    "name": "sec-ch-ua-platform",
+    "value": "\"Windows\""
+   }
+  ],
+  "queryString": [
+   {
+    "name": "image",
+    "value": ""
+   }
+  ],
+  "cookies": [
+   {
+    "name": "mine",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false
+   },
+   {
+    "name": "first",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": true,
+    "secure": false
+   },
+   {
+    "name": "second",
+    "value": "2",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false,
+    "sameSite": "Strict"
+   }
+  ],
+  "headersSize": "some",
+  "bodySize": 0
+ },
+ "response": {
+  "status": 200,
+  "statusText": "OK",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Cache-Control",
+    "value": "no-store"
+   },
+   {
+    "name": "Content-Length",
+    "value": "69"
+   },
+   {
+    "name": "Content-Type",
+    "value": "image/svg+xml"
+   },
+   {
+    "name": "Date",
+    "value": "DATE"
+   },
+   {
+    "name": "X-From",
+    "value": "server"
+   }
+  ],
+  "cookies": [],
+  "content": {
+   "size": 69,
+   "mimeType": "image/svg+xml",
+   "compression": 0
+  },
+  "redirectURL": "",
+  "headersSize": "some",
+  "bodySize": 69,
+  "_transferSize": "some",
+  "_error": null,
+  "_fetchedViaServiceWorker": false
+ },
+ "serverIPAddress": "127.0.0.1",
+ "startedDateTime": "string",
+ "time": "number",
+ "timings": {
+  "blocked": "some",
+  "dns": -1,
+  "ssl": -1,
+  "connect": -1,
+  "send": "some",
+  "wait": "some",
+  "receive": "some",
+  "_blocked_queueing": "some",
+  "_workerStart": -1,
+  "_workerReady": -1,
+  "_workerFetchStart": -1,
+  "_workerRespondWithSettled": -1
+ },
+ "_connectionId": "string",
+ "pageref": "page_1"
+}
+{
+ "_initialPriority": "High",
+ "_initiator": "object",
+ "_priority": "High",
+ "_resourceType": "eventsource",
+ "cache": {},
+ "connection": "string",
+ "request": {
+  "method": "GET",
+  "url": "http://HOST/events",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Accept",
+    "value": "text/event-stream"
+   },
+   {
+    "name": "Accept-Encoding",
+    "value": "gzip, deflate, br, zstd"
+   },
+   {
+    "name": "Accept-Language",
+    "value": "en-US,en;q=0.9"
+   },
+   {
+    "name": "Cache-Control",
+    "value": "no-cache"
+   },
+   {
+    "name": "Connection",
+    "value": "keep-alive"
+   },
+   {
+    "name": "Cookie",
+    "value": "mine=1; first=1; second=2"
+   },
+   {
+    "name": "Host",
+    "value": "HOST"
+   },
+   {
+    "name": "Pragma",
+    "value": "no-cache"
+   },
+   {
+    "name": "Referer",
+    "value": "http://HOST/use"
+   },
+   {
+    "name": "Sec-Fetch-Dest",
+    "value": "empty"
+   },
+   {
+    "name": "Sec-Fetch-Mode",
+    "value": "cors"
+   },
+   {
+    "name": "Sec-Fetch-Site",
+    "value": "same-origin"
+   },
+   {
+    "name": "User-Agent",
+    "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"
+   },
+   {
+    "name": "sec-ch-ua",
+    "value": "\"Not=A?Brand\";v=\"8\", \"Chromium\";v=\"162\""
+   },
+   {
+    "name": "sec-ch-ua-mobile",
+    "value": "?0"
+   },
+   {
+    "name": "sec-ch-ua-platform",
+    "value": "\"Windows\""
+   }
+  ],
+  "queryString": [],
+  "cookies": [
+   {
+    "name": "mine",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false
+   },
+   {
+    "name": "first",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": true,
+    "secure": false
+   },
+   {
+    "name": "second",
+    "value": "2",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false,
+    "sameSite": "Strict"
+   }
+  ],
+  "headersSize": "some",
+  "bodySize": 0
+ },
+ "response": {
+  "status": 200,
+  "statusText": "OK",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Content-Length",
+    "value": "70"
+   },
+   {
+    "name": "Content-Type",
+    "value": "text/event-stream"
+   },
+   {
+    "name": "Date",
+    "value": "DATE"
+   }
+  ],
+  "cookies": [],
+  "content": {
+   "size": 70,
+   "mimeType": "text/event-stream",
+   "compression": 0
+  },
+  "redirectURL": "",
+  "headersSize": "some",
+  "bodySize": 70,
+  "_transferSize": "some",
+  "_error": null,
+  "_fetchedViaServiceWorker": false
+ },
+ "serverIPAddress": "127.0.0.1",
+ "startedDateTime": "string",
+ "time": "number",
+ "timings": {
+  "blocked": "some",
+  "dns": -1,
+  "ssl": -1,
+  "connect": -1,
+  "send": "some",
+  "wait": "some",
+  "receive": "some",
+  "_blocked_queueing": "some",
+  "_workerStart": -1,
+  "_workerReady": -1,
+  "_workerFetchStart": -1,
+  "_workerRespondWithSettled": -1
+ },
+ "_connectionId": "string",
+ "pageref": "page_1",
+ "_eventSourceMessages": [
+  {
+   "time": "number",
+   "eventName": "message",
+   "eventId": "1",
+   "data": "one"
+  },
+  {
+   "time": "number",
+   "eventName": "mine",
+   "eventId": "1",
+   "data": "{\"a\":1}\nmore"
+  }
+ ]
+}
+{
+ "_initialPriority": "VeryHigh",
+ "_initiator": "object",
+ "_priority": "VeryHigh",
+ "_resourceType": "document",
+ "cache": {},
+ "connection": "string",
+ "request": {
+  "method": "GET",
+  "url": "http://HOST/frame",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Accept",
+    "value": "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"
+   },
+   {
+    "name": "Accept-Encoding",
+    "value": "gzip, deflate, br, zstd"
+   },
+   {
+    "name": "Accept-Language",
+    "value": "en-US,en;q=0.9"
+   },
+   {
+    "name": "Connection",
+    "value": "keep-alive"
+   },
+   {
+    "name": "Cookie",
+    "value": "mine=1; first=1; second=2"
+   },
+   {
+    "name": "Host",
+    "value": "HOST"
+   },
+   {
+    "name": "Referer",
+    "value": "http://HOST/use"
+   },
+   {
+    "name": "Sec-Fetch-Dest",
+    "value": "iframe"
+   },
+   {
+    "name": "Sec-Fetch-Mode",
+    "value": "navigate"
+   },
+   {
+    "name": "Sec-Fetch-Site",
+    "value": "same-origin"
+   },
+   {
+    "name": "Upgrade-Insecure-Requests",
+    "value": "1"
+   },
+   {
+    "name": "User-Agent",
+    "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"
+   },
+   {
+    "name": "sec-ch-ua",
+    "value": "\"Not=A?Brand\";v=\"8\", \"Chromium\";v=\"162\""
+   },
+   {
+    "name": "sec-ch-ua-mobile",
+    "value": "?0"
+   },
+   {
+    "name": "sec-ch-ua-platform",
+    "value": "\"Windows\""
+   }
+  ],
+  "queryString": [],
+  "cookies": [
+   {
+    "name": "mine",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false
+   },
+   {
+    "name": "first",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": true,
+    "secure": false
+   },
+   {
+    "name": "second",
+    "value": "2",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false,
+    "sameSite": "Strict"
+   }
+  ],
+  "headersSize": "some",
+  "bodySize": 0
+ },
+ "response": {
+  "status": 200,
+  "statusText": "OK",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Cache-Control",
+    "value": "no-store"
+   },
+   {
+    "name": "Content-Length",
+    "value": "79"
+   },
+   {
+    "name": "Content-Type",
+    "value": "text/html"
+   },
+   {
+    "name": "Date",
+    "value": "DATE"
+   },
+   {
+    "name": "X-From",
+    "value": "server"
+   }
+  ],
+  "cookies": [],
+  "content": {
+   "size": 79,
+   "mimeType": "text/html",
+   "compression": 0
+  },
+  "redirectURL": "",
+  "headersSize": "some",
+  "bodySize": 79,
+  "_transferSize": "some",
+  "_error": null,
+  "_fetchedViaServiceWorker": false
+ },
+ "serverIPAddress": "127.0.0.1",
+ "startedDateTime": "string",
+ "time": "number",
+ "timings": {
+  "blocked": "some",
+  "dns": -1,
+  "ssl": -1,
+  "connect": -1,
+  "send": "some",
+  "wait": "some",
+  "receive": "some",
+  "_blocked_queueing": "some",
+  "_workerStart": -1,
+  "_workerReady": -1,
+  "_workerFetchStart": -1,
+  "_workerRespondWithSettled": -1
+ },
+ "_connectionId": "string",
+ "pageref": "page_1"
+}
+{
+ "_initialPriority": "High",
+ "_initiator": "object",
+ "_priority": "High",
+ "_resourceType": "fetch",
+ "cache": {},
+ "connection": "string",
+ "request": {
+  "method": "GET",
+  "url": "http://HOST/data/in-frame.txt",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Accept",
+    "value": "*/*"
+   },
+   {
+    "name": "Accept-Encoding",
+    "value": "gzip, deflate, br, zstd"
+   },
+   {
+    "name": "Accept-Language",
+    "value": "en-US,en;q=0.9"
+   },
+   {
+    "name": "Connection",
+    "value": "keep-alive"
+   },
+   {
+    "name": "Cookie",
+    "value": "mine=1; first=1; second=2"
+   },
+   {
+    "name": "Host",
+    "value": "HOST"
+   },
+   {
+    "name": "Referer",
+    "value": "http://HOST/frame"
+   },
+   {
+    "name": "Sec-Fetch-Dest",
+    "value": "empty"
+   },
+   {
+    "name": "Sec-Fetch-Mode",
+    "value": "cors"
+   },
+   {
+    "name": "Sec-Fetch-Site",
+    "value": "same-origin"
+   },
+   {
+    "name": "User-Agent",
+    "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"
+   },
+   {
+    "name": "sec-ch-ua",
+    "value": "\"Not=A?Brand\";v=\"8\", \"Chromium\";v=\"162\""
+   },
+   {
+    "name": "sec-ch-ua-mobile",
+    "value": "?0"
+   },
+   {
+    "name": "sec-ch-ua-platform",
+    "value": "\"Windows\""
+   }
+  ],
+  "queryString": [],
+  "cookies": [
+   {
+    "name": "mine",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false
+   },
+   {
+    "name": "first",
+    "value": "1",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": true,
+    "secure": false
+   },
+   {
+    "name": "second",
+    "value": "2",
+    "path": "/",
+    "domain": "127.0.0.1",
+    "expires": "string",
+    "httpOnly": false,
+    "secure": false,
+    "sameSite": "Strict"
+   }
+  ],
+  "headersSize": "some",
+  "bodySize": 0
+ },
+ "response": {
+  "status": 200,
+  "statusText": "OK",
+  "httpVersion": "HTTP/1.1",
+  "headers": [
+   {
+    "name": "Cache-Control",
+    "value": "no-store"
+   },
+   {
+    "name": "Content-Length",
+    "value": "18"
+   },
+   {
+    "name": "Content-Type",
+    "value": "text/plain"
+   },
+   {
+    "name": "Date",
+    "value": "DATE"
+   },
+   {
+    "name": "X-From",
+    "value": "server"
+   }
+  ],
+  "cookies": [],
+  "content": {
+   "size": 18,
+   "mimeType": "text/plain",
+   "compression": 0
+  },
+  "redirectURL": "",
+  "headersSize": "some",
+  "bodySize": 18,
+  "_transferSize": "some",
+  "_error": null,
+  "_fetchedViaServiceWorker": false
+ },
+ "serverIPAddress": "127.0.0.1",
+ "startedDateTime": "string",
+ "time": "number",
+ "timings": {
+  "blocked": "some",
+  "dns": -1,
+  "ssl": -1,
+  "connect": -1,
+  "send": "some",
+  "wait": "some",
+  "receive": "some",
+  "_blocked_queueing": "some",
+  "_workerStart": -1,
+  "_workerReady": -1,
+  "_workerFetchStart": -1,
+  "_workerRespondWithSettled": -1
+ },
+ "_connectionId": "string",
+ "pageref": "page_1"
+}
+== file old.txt
+here before all
+

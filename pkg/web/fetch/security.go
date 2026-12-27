@@ -297,16 +297,11 @@ func CheckMixedContent(pageURL, targetURL *url.URL, dest string) error {
 	}
 	switch strings.ToLower(dest) {
 	case "script", "style", "iframe", "empty", "fetch", "xmlhttprequest", "worker", "sharedworker", "serviceworker", "eventsource", "font", "track", "websocket":
-		return &MixedError{fmt.Sprintf("mixed content blocked: active %s %s from %s", dest, targetURL.String(), pageURL.Scheme)}
+		return fmt.Errorf("mixed content blocked: active %s %s from %s", dest, targetURL.String(), pageURL.Scheme)
 	default:
 		return nil
 	}
 }
-
-// MixedError is that an https page may not ask for something over http.
-type MixedError struct{ says string }
-
-func (e *MixedError) Error() string { return e.says }
 
 // Mixed reports whether page is over https and target over http, and not of this computer.
 func Mixed(page, target *url.URL) bool {

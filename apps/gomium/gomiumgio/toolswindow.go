@@ -19,6 +19,7 @@ type ToolsWindow struct {
 	wake   chan struct{}
 	gone   atomic.Bool
 	ahead  atomic.Bool
+	drops  dropperView
 	placed placing
 
 	// Raise, if the host sets it before the first frame, brings the window to the
@@ -41,6 +42,12 @@ func (w *ToolsWindow) Wake() <-chan struct{} { return w.wake }
 
 // Gone reports whether the window is to close: the tools are docked or closed.
 func (w *ToolsWindow) Gone() bool { return w.gone.Load() }
+
+// Active is Window.Active for this one.
+func (w *ToolsWindow) Active() {
+	w.t.of.win.workIn(w.t)
+	w.t.of.poke()
+}
 
 func (w *ToolsWindow) poke() {
 	select {
@@ -79,6 +86,11 @@ func (w *ToolsWindow) Frame(gtx layout.Context) {
 		return
 	}
 	t.show(gtx, 0)
+	if d := &win.dropper; d.shows() {
+		d.layout(gtx, &w.drops)
+	} else {
+		w.drops.pic = nil
+	}
 }
 
 // show draws the tools in all of gtx, which is top pixels down the window.
@@ -120,6 +132,7 @@ func (t *toolsView) dock(on bool) {
 			out.placed.now = ToolsPlace{}.orFirst()
 		}
 		t.out.Store(out)
+		t.of.win.workIn(t)
 		t.of.win.opt.OpenTools(out)
 	}
 }
@@ -152,7 +165,7 @@ func (t *toolsView) menu(x, y float64, items []devtools.MenuItem) {
 	if above {
 		at = t.beside.at.Add(image.Pt(int(x*t.beside.scale), int((y-devtools.RoomTop)*t.beside.scale)))
 	}
-	win.menu.show(at, 0, t.menuItems(items))
+	win.menu.show(at, 0, toolsItems(items, func(id int) { t.when(func(f *devtools.Frontend) { f.MenuChose(id) }) }))
 	win.menu.still = still
 	win.menu.gone = func() { // the choice, if there is one, comes in this frame
 		t.tell(func(layout.Context) {
@@ -163,7 +176,8 @@ func (t *toolsView) menu(x, y float64, items []devtools.MenuItem) {
 	t.of.poke()
 }
 
-func (t *toolsView) menuItems(from []devtools.MenuItem) (items []menuItem) {
+// toolsItems are the items of a menu of the tools. chose is told which one it was.
+func toolsItems(from []devtools.MenuItem, chose func(id int)) (items []menuItem) {
 	line := false
 	for _, m := range from {
 		if m.Type == "separator" {
@@ -173,9 +187,9 @@ func (t *toolsView) menuItems(from []devtools.MenuItem) (items []menuItem) {
 		it := menuItem{label: strings.ReplaceAll(m.Label, "&", "&&"), own: true, line: line, off: m.Enabled != nil && !*m.Enabled, check: m.Type == "checkbox", on: m.Checked}
 		line = false
 		if m.Type == "subMenu" {
-			it.sub = func() []menuItem { return t.menuItems(m.Items) }
+			it.sub = func() []menuItem { return toolsItems(m.Items, chose) }
 		} else {
-			it.act = func(layout.Context) { t.when(func(f *devtools.Frontend) { f.MenuChose(m.ID) }) }
+			it.act = func(layout.Context) { chose(m.ID) }
 		}
 		items = append(items, it)
 	}

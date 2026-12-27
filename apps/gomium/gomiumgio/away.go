@@ -171,6 +171,7 @@ func (w *Tab) runAway(viewCSSW float64, run func(*content.Page, *dom.Node) (tick
 		defer w.apart.CompareAndSwap(p, nil)
 		var focused *dom.Node
 		asked := answerTools(parting, p)
+		p.SetFocused(!w.toolsKeys.Load())
 		a.tick, focused = run(p, a.focused)
 		if answerTools(tools, p) || asked {
 			a.tick.dirty = p.ConsumeDOMChanged() || a.tick.dirty
@@ -183,7 +184,7 @@ func (w *Tab) runAway(viewCSSW float64, run func(*content.Page, *dom.Node) (tick
 				a.dirtyWhy = "moved:large"
 				begun = time.Now()
 			}
-			p.ScrollTo(scrollX, scrollY)
+			p.ShowFrom(scrollX, scrollY)
 			if a.backImg != nil && scale > 0 {
 				a.backImg.Rect = image.Rect(left, scrollPx, left+viewPx.X, scrollPx+viewPx.Y)
 				p.RenderViewport(a.backImg, scale, focused)
@@ -247,7 +248,7 @@ func (w *Tab) takeBack(wait time.Duration) bool {
 			ws.box = a.paintedBox
 		}
 	}
-	ws.page.ScrollTo(ws.scrollX, ws.scrollY)
+	ws.page.ShowFrom(ws.scrollX, ws.scrollY)
 	if a.painted && a.paintedLeft == int(math.Round(ws.scrollX*a.paintedScale)) && a.paintedScroll == int(math.Round(ws.scrollY*a.paintedScale)) && a.paintedSize == ws.cacheSize &&
 		math.Abs(a.paintedScale-ws.cacheScale) < 0.001 && a.paintedFocused == ws.focused {
 		_ = ws.page.TakeMoved() // already painted into backImg
@@ -374,7 +375,7 @@ func (ws *webState) hasFocus() bool {
 func (ws *webState) pageScrolled() {
 	ws.goal = scrollGoal{}
 	if ws.page != nil {
-		ws.page.ScrollTo(ws.scrollX, ws.scrollY)
+		ws.page.ShowFrom(ws.scrollX, ws.scrollY)
 	}
 }
 
@@ -513,6 +514,7 @@ func (w *Tab) awayPicture(gtx layout.Context, size image.Point, scale, viewCSSH 
 			m.draw(gtx, left, top)
 		}
 		drawAt(gtx, w.lastOp(), ws.cacheSize, ws.cacheScrollX-left, ws.cacheScrollY-top)
+		w.paintMeter(gtx)
 		w.awayVideos(gtx, left, top)
 		w.paintFindHighlights(gtx, size, scale)
 		w.paintRing(gtx, size, scale)

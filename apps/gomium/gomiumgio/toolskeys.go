@@ -1,6 +1,7 @@
 package gomiumgio
 
 import (
+	"cmp"
 	"image"
 	"strings"
 
@@ -86,7 +87,7 @@ func (w *Tab) paintPaused(gtx layout.Context, size image.Point, scale float64) {
 		return
 	}
 	if stale := w.tools.overStale.Swap(false); stale || v.size != size || v.scale != scale {
-		zoom := w.Zoom()
+		zoom := w.Zoom() * cmp.Or(w.web.shownBy, 1)
 		img := v.over.Picture(size, scale/zoom, zoom)
 		v.size, v.scale = size, scale
 		v.op = paint.NewImageOp(img)
