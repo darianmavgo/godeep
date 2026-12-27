@@ -85,7 +85,6 @@ type Box struct {
 	from     *call   // how it was laid out
 	shut     shell   // whose what is in it is, until it is opened
 	known    *memory // of the root
-	leans    [2]lean // what its first and last lines said of where it stands
 	empties  []spot  // inline elements that aren't on a line, since that would have nothing on it
 }
 
