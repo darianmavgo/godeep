@@ -296,29 +296,41 @@ func TestLog(t *testing.T) {
 	}
 }
 
-// TestClosed: with the tools closed nothing lives longer because it was logged.
+// Logged objects stay for the console until it is cleared, as in V8. What only the
+// tools had goes when they are closed.
 func TestClosed(t *testing.T) {
-	p := newProbe(t, `<body><script>let kept = {k: 1}; console.log(kept); console.log({gone: 1}, "text"); window.ref = new WeakRef((() => { const o = {big: 1}; console.log(o); return o })())</script></body>`)
-	gone := func(when string) {
+	const made = "ref = new WeakRef((() => { const o = {big: 1}; console.log(o); return o })())"
+	p := newProbe(t, "<body><script>window."+made+"</script></body>")
+	gone := func() bool {
 		t.Helper()
 		for range 20 {
 			runtime.GC()
 			p.b.tick()
 			if s, _, err := p.b.page.Runtime.EvalText("String(ref.deref())", "test"); err == nil && s == "undefined" {
-				return
+				return true
 			}
 		}
-		t.Error("a logged object is still there", when)
+		return false
 	}
-	gone("before the tools were open")
+	if gone() {
+		t.Error("a logged object is gone before the tools were open")
+	}
 	p.call("Runtime.enable", "")
-	l := p.events("Runtime.consoleAPICalled")
-	if len(l) != 3 || at(l[0], "args.0.className") != "Object" || at(l[1], "args.0.value") != "Object" || at(l[1], "args.1.value") != "text" {
+	if l := p.events("Runtime.consoleAPICalled"); len(l) != 1 || at(l[0], "args.0.className") != "Object" {
 		t.Error(l)
 	}
-	p.eval("ref = new WeakRef((() => { const o = {big: 1}; console.log(o); return o })()); 0", "")
+	p.eval("console.clear(); 0", "")
+	p.eval("(() => { const o = {big: 1}; ref = new WeakRef(o); return o })()", "")
 	p.s.Close()
-	gone("after the tools were closed")
+	if !gone() {
+		t.Error("what the tools had is still there after they were closed")
+	}
+	if _, _, err := p.b.page.Runtime.EvalText(made+"; console.clear()", "test"); err != nil {
+		t.Fatal(err)
+	}
+	if !gone() {
+		t.Error("a logged object is still there after console.clear")
+	}
 }
 
 // What other panels do with values: get ids for them, look where functions are, and

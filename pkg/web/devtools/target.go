@@ -89,6 +89,14 @@ type inspected struct{ *content.Inspected }
 func (inspected) Navigate(string) {}
 func (inspected) Reload(bool)     {}
 
+// worker is the one that s is with, or nil.
+func (s *Session) worker() *content.Inspected {
+	if i, ok := s.target.(inspected); ok && i.Kind() != "iframe" {
+		return i.Inspected
+	}
+	return nil
+}
+
 // alone reports whether s is with a worker, which may only see its own workers.
 func (t *targets) alone() bool {
 	i, ok := t.s.target.(inspected)

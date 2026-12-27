@@ -139,7 +139,12 @@ type Options struct {
 	onIssue             func(Issue)                                     // is told of each issue, for the page around a frame
 	// Prepare, if set, runs in the page's empty script engine before its own scripts
 	// do: a page of the browser itself gets its functions there. Frames don't have it.
-	Prepare    func(*Page) error
+	Prepare func(*Page) error
+	// Begins, if set, is told of the page before its first script runs, on the goroutine
+	// that has it, for the developer tools. What it returns, if not nil, is told when the
+	// load gives the page to its owner (OnLive), or with false that it won't. Frames don't
+	// have it.
+	Begins     func(*Page) (live func(bool))
 	targets    *targets      // of the page around a frame of its site, which shares them
 	outermost  *targets      // of the tab's page, for a frame of another site
 	inspected  *Inspected    // that frame
@@ -551,6 +556,8 @@ type Page struct {
 	onConsole                             func(level, text, source string)                // is told of each line of the console
 	onNote                                func(source, level, text, url string, line int) // is told of each of the browser's own
 	prepare                               func(*Page) error                               // see Options.Prepare
+	onBegins                              func(*Page) func(bool)                          // see Options.Begins
+	begun                                 func(bool)                                      // what that returned
 	manifest                              siteManifest
 	request                               string            // see Request
 	onSocket                              func(SocketEvent) // see Options.onSocket
@@ -1012,6 +1019,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		onSocket:            opt.onSocket,
 		Failure:             opt.Failure,
 		prepare:             opt.Prepare,
+		onBegins:            opt.Begins,
 		targets:             opt.targets,
 		inspected:           opt.inspected,
 		request:             opt.requested(),
