@@ -357,9 +357,10 @@ type Page struct {
 	logins              logins
 	answered            atomic.Int64 // requests of scripts that went well
 	origin              string
-	files               bool   // it is a file, or is written in one: see storageKey
-	respRefPolicy       string // from the document response; <meta name=referrer> overrides it
-	referrer            string // as scripts see it
+	files               bool        // it is a file, or is written in one: see storageKey
+	policyHeaders       http.Header // see Security
+	respRefPolicy       string      // from the document response; <meta name=referrer> overrides it
+	referrer            string      // as scripts see it
 	ctx                 context.Context
 	asker               *fetch.Asker // what its requests tell of its screen
 	cookies             map[string]string
@@ -945,6 +946,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		media:               opt.Media,
 		origin:              origin,
 		files:               !opt.Opaque && (opt.files || u != nil && u.Scheme == "file"),
+		policyHeaders:       policyHeaders(opt.Header),
 		respRefPolicy:       fetch.ParseReferrerPolicy(cmp.Or(opt.ReferrerPolicy, opt.Header.Get("Referrer-Policy"))),
 		referrer:            seenFrom(opt.Referrer, u),
 		ctx:                 ctx,

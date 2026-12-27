@@ -35,15 +35,22 @@ type frame struct {
 	URL            string `json:"url"`
 	Domain         string `json:"domainAndRegistry"`
 	SecurityOrigin string `json:"securityOrigin"`
-	MimeType       string `json:"mimeType"`
-	SecureContext  string `json:"secureContextType"`
-	CrossOrigin    string `json:"crossOriginIsolatedContextType"`
-	GatedAPIs      []any  `json:"gatedAPIFeatures"`
+	OriginDetails  struct {
+		Local bool `json:"isLocalhost"`
+	} `json:"securityOriginDetails"`
+	MimeType string `json:"mimeType"`
+	AdStatus struct {
+		Type string `json:"adFrameType"`
+	} `json:"adFrameStatus"`
+	SecureContext string `json:"secureContextType"`
+	CrossOrigin   string `json:"crossOriginIsolatedContextType"`
+	GatedAPIs     []any  `json:"gatedAPIFeatures"`
 }
 
 func (s *Session) frame() frame {
 	f := frame{ID: s.FrameID(), LoaderID: s.LoaderID(), URL: "about:blank", SecurityOrigin: "://", MimeType: "text/html",
 		SecureContext: "InsecureScheme", CrossOrigin: "NotIsolated", GatedAPIs: []any{}}
+	f.AdStatus.Type = "none"
 	if s.page == nil {
 		return f
 	}
@@ -52,9 +59,17 @@ func (s *Session) frame() frame {
 		f.SecurityOrigin = "file://"
 	} else if err == nil && u.Host != "" {
 		f.SecurityOrigin = fetch.Origin(u)
+		f.Domain = domainAndRegistry(u)
+		f.OriginDetails.Local = u.Scheme == "http" && fetch.Trustworthy(u) || u.Scheme == "https" && fetch.Trustworthy(&url.URL{Scheme: "http", Host: u.Host})
 	}
 	if fetch.SecureContext(f.URL) {
 		f.SecureContext = "Secure"
+		if f.OriginDetails.Local {
+			f.SecureContext = "SecureLocalhost"
+		}
+	}
+	if s.page.Isolated() {
+		f.CrossOrigin, f.GatedAPIs = "Isolated", []any{"SharedArrayBuffers", "SharedArrayBuffersTransferAllowed"}
 	}
 	return f
 }
