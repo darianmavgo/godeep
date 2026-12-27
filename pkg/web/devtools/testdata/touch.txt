@@ -1,0 +1,228 @@
+=== touchStart [{"x":10,"y":10}]
+pointerover b 10,10 b0/1 d0 touchP #0 2x2 p1 true
+pointerenter b 10,10 b0/1 d0 touchP #0 2x2 p1 false
+pointerdown b 10,10 b0/1 d0 touchP #0 2x2 p1 true
+touchstart b [0@b:10,10/10r1,1a0f1] [0@b:10,10/10r1,1a0f1] [0@b:10,10/10r1,1a0f1] truetruetruetrue0
+:focus  scroll false
+=== touchEnd []
+gotpointercapture b 10,10 b0/0 d0 touchP #0 1x1 p0 false
+pointerup b 10,10 b0/0 d0 touchP #0 1x1 p0 true
+lostpointercapture b 10,10 b0/0 d0 touchP #0 1x1 p0 false
+pointerout b 10,10 b0/0 d0 touchP #0 1x1 p0 true
+pointerleave b 10,10 b0/0 d0 touchP #0 1x1 p0 false
+touchend b [] [] [0@b:10,10/10r1,1a0f1] truetruetruetrue0
+mouseover b 10,10 b0/0 d0 true
+mousemove b 10,10 b0/0 d0 true
+mousedown b 10,10 b0/1 d1 true
+focus b
+mouseup b 10,10 b0/0 d1 true
+click b 10,10 b0/0 d1 touch #0 1x1 p0 true
+:focus b scroll false
+=== touchStart [{"x":10,"y":60,"radiusX":5,"radiusY":7,"rotationAngle":30,"force":0.5,"id":4}]
+pointerover c 10,60 b0/1 d0 touchP #1 10x14 p0.5 true
+pointerenter c 10,60 b0/1 d0 touchP #1 10x14 p0.5 false
+pointerdown c 10,60 b0/1 d0 touchP #1 10x14 p0.5 true
+touchstart c [4@c:10,60/60r5,7a30f0.5] [4@c:10,60/60r5,7a30f0.5] [4@c:10,60/60r5,7a30f0.5] truetruetruetrue0
+:focus b scroll false
+=== touchMove [{"x":12,"y":61,"id":4}]
+gotpointercapture c 12,61 b-1/1 d0 touchP #1 2x2 p1 false
+pointermove c 12,61 b-1/1 d0 touchP #1 2x2 p1 true
+:focus b scroll false
+=== touchEnd []
+pointerup c 12,61 b0/0 d0 touchP #1 1x1 p0 true
+lostpointercapture c 12,61 b0/0 d0 touchP #1 1x1 p0 false
+pointerout c 12,61 b0/0 d0 touchP #1 1x1 p0 true
+pointerleave c 12,61 b0/0 d0 touchP #1 1x1 p0 false
+touchend c [] [] [4@c:12,61/61r1,1a0f1] truetruetruetrue0
+mouseover c 10,60 b0/0 d0 true
+mousemove c 10,60 b0/0 d0 true
+mousedown c 10,60 b0/1 d1 true
+blur b
+focus c
+mouseup c 10,60 b0/0 d1 true
+click c 10,60 b0/0 d1 touch #1 1x1 p0 true
+:focus c scroll false
+=== touchStart [{"x":210,"y":10}]
+pointerover kept 210,10 b0/1 d0 touchP #2 2x2 p1 true
+pointerenter kept 210,10 b0/1 d0 touchP #2 2x2 p1 false
+pointerdown kept 210,10 b0/1 d0 touchP #2 2x2 p1 true
+touchstart kept [0@kept:210,10/10r1,1a0f1] [0@kept:210,10/10r1,1a0f1] [0@kept:210,10/10r1,1a0f1] truetruetruetrue0
+:focus c scroll false
+=== touchMove [{"x":211,"y":40}]
+gotpointercapture kept 211,40 b-1/1 d0 touchP #2 2x2 p1 false
+pointermove kept 211,40 b-1/1 d0 touchP #2 2x2 p1 true
+touchmove kept [0@kept:211,40/40r1,1a0f1] [0@kept:211,40/40r1,1a0f1] [0@kept:211,40/40r1,1a0f1] truetruetruetrue0
+:focus c scroll false
+=== touchEnd []
+pointerup kept 211,40 b0/0 d0 touchP #2 1x1 p0 true
+lostpointercapture kept 211,40 b0/0 d0 touchP #2 1x1 p0 false
+pointerout kept 211,40 b0/0 d0 touchP #2 1x1 p0 true
+pointerleave kept 211,40 b0/0 d0 touchP #2 1x1 p0 false
+touchend kept [] [] [0@kept:211,40/40r1,1a0f1] truetruetruetrue0
+:focus c scroll false
+=== touchStart [{"x":10,"y":110}]
+pointerover still 10,110 b0/1 d0 touchP #3 2x2 p1 true
+pointerenter still 10,110 b0/1 d0 touchP #3 2x2 p1 false
+pointerdown still 10,110 b0/1 d0 touchP #3 2x2 p1 true
+touchstart still [0@still:10,110/110r1,1a0f1] [0@still:10,110/110r1,1a0f1] [0@still:10,110/110r1,1a0f1] truetruetruetrue0
+:focus c scroll false
+=== touchMove [{"x":10,"y":150}]
+gotpointercapture still 10,150 b-1/1 d0 touchP #3 2x2 p1 false
+pointermove still 10,150 b-1/1 d0 touchP #3 2x2 p1 true
+touchmove still [0@still:10,150/150r1,1a0f1] [0@still:10,150/150r1,1a0f1] [0@still:10,150/150r1,1a0f1] truetruetruetrue0
+:focus c scroll false
+=== touchMove [{"x":10,"y":150}]
+
+:focus c scroll false
+=== touchMove [{"x":10,"y":170}]
+pointermove still 10,170 b-1/1 d0 touchP #3 2x2 p1 true
+touchmove still [0@still:10,170/170r1,1a0f1] [0@still:10,170/170r1,1a0f1] [0@still:10,170/170r1,1a0f1] falsetruetruetrue0
+:focus c scroll false
+=== touchEnd []
+pointerup still 10,170 b0/0 d0 touchP #3 1x1 p0 true
+lostpointercapture still 10,170 b0/0 d0 touchP #3 1x1 p0 false
+pointerout still 10,170 b0/0 d0 touchP #3 1x1 p0 true
+pointerleave still 10,170 b0/0 d0 touchP #3 1x1 p0 false
+touchend still [] [] [0@still:10,170/170r1,1a0f1] falsetruetruetrue0
+:focus c scroll false
+=== touchStart [{"x":10,"y":110,"id":1}]
+pointerover still 10,110 b0/1 d0 touchP #4 2x2 p1 true
+pointerenter still 10,110 b0/1 d0 touchP #4 2x2 p1 false
+pointerdown still 10,110 b0/1 d0 touchP #4 2x2 p1 true
+touchstart still [1@still:10,110/110r1,1a0f1] [1@still:10,110/110r1,1a0f1] [1@still:10,110/110r1,1a0f1] truetruetruetrue0
+:focus c scroll false
+=== touchStart [{"x":10,"y":110,"id":1},{"x":10,"y":60,"id":2}]
+pointerover c 10,60 b0/1 d0 touch #5 2x2 p1 true
+pointerenter c 10,60 b0/1 d0 touch #5 2x2 p1 false
+pointerdown c 10,60 b0/1 d0 touch #5 2x2 p1 true
+touchstart c [1@still:10,110/110r1,1a0f1 2@c:10,60/60r1,1a0f1] [2@c:10,60/60r1,1a0f1] [2@c:10,60/60r1,1a0f1] truetruetruetrue0
+:focus c scroll false
+=== touchMove [{"x":20,"y":120,"id":1},{"x":20,"y":61,"id":2}]
+gotpointercapture c 20,61 b-1/1 d0 touch #5 2x2 p1 false
+pointermove c 20,61 b-1/1 d0 touch #5 2x2 p1 true
+gotpointercapture still 20,120 b-1/1 d0 touchP #4 2x2 p1 false
+pointermove still 20,120 b-1/1 d0 touchP #4 2x2 p1 true
+touchmove still [1@still:20,120/120r1,1a0f1 2@c:20,61/61r1,1a0f1] [1@still:20,120/120r1,1a0f1] [1@still:20,120/120r1,1a0f1 2@c:20,61/61r1,1a0f1] truetruetruetrue0
+touchmove c [1@still:20,120/120r1,1a0f1 2@c:20,61/61r1,1a0f1] [2@c:20,61/61r1,1a0f1] [1@still:20,120/120r1,1a0f1 2@c:20,61/61r1,1a0f1] truetruetruetrue0
+:focus c scroll false
+=== touchEnd [{"x":20,"y":61,"id":2}]
+pointerup c 20,61 b0/0 d0 touch #5 1x1 p0 true
+lostpointercapture c 20,61 b0/0 d0 touch #5 1x1 p0 false
+pointerout c 20,61 b0/0 d0 touch #5 1x1 p0 true
+pointerleave c 20,61 b0/0 d0 touch #5 1x1 p0 false
+touchend c [1@still:20,120/120r1,1a0f1] [] [2@c:20,61/61r1,1a0f1] truetruetruetrue0
+:focus c scroll false
+=== touchCancel []
+pointercancel still 20,120 b-1/0 d0 touchP #4 2x2 p0 false
+lostpointercapture still 20,120 b-1/0 d0 touchP #4 2x2 p0 false
+pointerout still 20,120 b-1/0 d0 touchP #4 2x2 p0 true
+pointerleave still 20,120 b-1/0 d0 touchP #4 2x2 p0 false
+touchcancel still [] [] [1@still:20,120/120r1,1a0f1] falsetruetruetrue0
+:focus c scroll false
+=== touchStart [{"x":210,"y":130}]
+pointerover i 210,130 b0/1 d0 touchP #6 2x2 p1 true
+pointerenter i 210,130 b0/1 d0 touchP #6 2x2 p1 false
+pointerdown i 210,130 b0/1 d0 touchP #6 2x2 p1 true
+touchstart i [0@i:210,130/130r1,1a0f1] [0@i:210,130/130r1,1a0f1] [0@i:210,130/130r1,1a0f1] truetruetruetrue0
+:focus c scroll false
+=== touchEnd []
+gotpointercapture i 210,130 b0/0 d0 touchP #6 1x1 p0 false
+pointerup i 210,130 b0/0 d0 touchP #6 1x1 p0 true
+lostpointercapture i 210,130 b0/0 d0 touchP #6 1x1 p0 false
+pointerout i 210,130 b0/0 d0 touchP #6 1x1 p0 true
+pointerleave i 210,130 b0/0 d0 touchP #6 1x1 p0 false
+touchend i [] [] [0@i:210,130/130r1,1a0f1] truetruetruetrue0
+mouseover i 210,130 b0/0 d0 true
+mousemove i 210,130 b0/0 d0 true
+mousedown i 210,130 b0/1 d1 true
+blur c
+focus i
+mouseup i 210,130 b0/0 d1 true
+click i 210,130 b0/0 d1 touch #6 1x1 p0 true
+:focus i scroll false
+=== touchStart [{"x":400,"y":130}]
+touchstart  [0@:400,130/130r1,1a0f1] [0@:400,130/130r1,1a0f1] [0@:400,130/130r1,1a0f1] truetruetruetrue0
+:focus i scroll false
+=== touchEnd []
+touchend  [] [] [0@:400,130/130r1,1a0f1] truetruetruetrue0
+blur i
+:focus  scroll false
+=== touchEnd []
+error: Must send a TouchStart first to start a new touch.
+
+:focus  scroll false
+=== touchMove [{"x":1,"y":1}]
+error: Must send a TouchStart first to start a new touch.
+
+:focus  scroll false
+=== touchStart []
+error: TouchStart and TouchMove must have at least one touch point.
+
+:focus  scroll false
+=== touchEnd [{"x":1,"y":1}]
+error: Must send a TouchStart first to start a new touch.
+
+:focus  scroll false
+=== touchCancel [{"x":1,"y":1}]
+error: TouchCancel must not have any touch points.
+
+:focus  scroll false
+=== touch []
+error: Unexpected event type 'touch'
+
+:focus  scroll false
+=== touchStart [{"x":1}]
+error: Invalid parameters
+
+:focus  scroll false
+=== touchStart [{"x":10,"y":10,"force":2}]
+error: 'force' should be in the range of [0,1]
+
+:focus  scroll false
+=== touchStart [{"x":10,"y":10,"id":1},{"x":10,"y":20}]
+error: All or none of the provided TouchPoints must supply ids.
+
+:focus  scroll false
+=== touchStart [{"x":10,"y":10,"id":1},{"x":10,"y":20,"id":1}]
+pointerover b 10,20 b0/1 d0 touchP #8 2x2 p1 true
+pointerenter b 10,20 b0/1 d0 touchP #8 2x2 p1 false
+pointerdown b 10,20 b0/1 d0 touchP #8 2x2 p1 true
+touchstart b [1@b:10,20/20r1,1a0f1] [1@b:10,20/20r1,1a0f1] [1@b:10,20/20r1,1a0f1] truetruetruetrue0
+:focus  scroll false
+=== touchStart [{"x":10,"y":10}],"modifiers":2
+pointerover b 10,10 b0/1 d0 touch #9 2x2 p1 trueC
+pointerenter b 10,10 b0/1 d0 touch #9 2x2 p1 falseC
+pointerdown b 10,10 b0/1 d0 touch #9 2x2 p1 trueC
+touchstart b [0@b:10,10/10r1,1a0f1 1@b:10,20/20r1,1a0f1] [0@b:10,10/10r1,1a0f1 1@b:10,20/20r1,1a0f1] [0@b:10,10/10r1,1a0f1] truetruetruetrue0
+:focus  scroll false
+=== touchCancel []
+gotpointercapture b 10,10 b-1/0 d0 touch #9 2x2 p0 false
+pointercancel b 10,10 b-1/0 d0 touch #9 2x2 p0 false
+lostpointercapture b 10,10 b-1/0 d0 touch #9 2x2 p0 false
+pointerout b 10,10 b-1/0 d0 touch #9 2x2 p0 true
+pointerleave b 10,10 b-1/0 d0 touch #9 2x2 p0 false
+gotpointercapture b 10,20 b-1/0 d0 touchP #8 2x2 p0 false
+pointercancel b 10,20 b-1/0 d0 touchP #8 2x2 p0 false
+lostpointercapture b 10,20 b-1/0 d0 touchP #8 2x2 p0 false
+pointerout b 10,20 b-1/0 d0 touchP #8 2x2 p0 true
+pointerleave b 10,20 b-1/0 d0 touchP #8 2x2 p0 false
+touchcancel b [] [] [0@b:10,10/10r1,1a0f1 1@b:10,20/20r1,1a0f1] falsetruetruetrue0
+:focus  scroll false
+=== touchStart [{"x":10,"y":10}],"modifiers":2
+pointerover b 10,10 b0/1 d0 touchP #10 2x2 p1 trueC
+pointerenter b 10,10 b0/1 d0 touchP #10 2x2 p1 falseC
+pointerdown b 10,10 b0/1 d0 touchP #10 2x2 p1 trueC
+touchstart b [0@b:10,10/10r1,1a0f1] [0@b:10,10/10r1,1a0f1] [0@b:10,10/10r1,1a0f1] truetruetruetrueC0
+:focus  scroll false
+=== touchMove [{"x":10,"y":30}],"modifiers":2
+gotpointercapture b 10,30 b-1/1 d0 touchP #10 2x2 p1 falseC
+pointermove b 10,30 b-1/1 d0 touchP #10 2x2 p1 trueC
+touchmove b [0@b:10,30/30r1,1a0f1] [0@b:10,30/30r1,1a0f1] [0@b:10,30/30r1,1a0f1] truetruetruetrueC0
+pointercancel b 0,0 b0/0 d0 touchP #10 1x1 p0 false
+lostpointercapture b 0,0 b0/0 d0 touchP #10 1x1 p0 false
+pointerout b 0,0 b0/0 d0 touchP #10 1x1 p0 true
+pointerleave b 0,0 b0/0 d0 touchP #10 1x1 p0 false
+:focus  scroll false
+=== touchEnd [],"modifiers":2
+touchend b [] [] [0@b:10,30/30r1,1a0f1] falsetruetruetrueC0
+:focus  scroll false

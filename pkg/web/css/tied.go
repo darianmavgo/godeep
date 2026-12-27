@@ -22,6 +22,7 @@ type Try struct {
 	FlipX, FlipY, FlipStart bool
 	Area                    string
 	Set                     []Decl // of a @position-try rule
+	Gone                    bool   // there is no such rule
 }
 
 // Equal reports whether a and b, which may be nil, place boxes alike.
@@ -31,7 +32,7 @@ func (a *Anchor) Equal(b *Anchor) bool {
 	}
 	return a == b || a.To == b.To && a.Area == b.Area && a.CenterX == b.CenterX && a.CenterY == b.CenterY && slices.Equal(a.Names, b.Names) && slices.Equal(a.Scope, b.Scope) &&
 		slices.EqualFunc(a.Try, b.Try, func(x, y Try) bool {
-			return x.FlipX == y.FlipX && x.FlipY == y.FlipY && x.FlipStart == y.FlipStart && x.Area == y.Area && slices.Equal(x.Set, y.Set)
+			return x.FlipX == y.FlipX && x.FlipY == y.FlipY && x.FlipStart == y.FlipStart && x.Area == y.Area && x.Gone == y.Gone && slices.Equal(x.Set, y.Set)
 		})
 }
 
@@ -103,7 +104,8 @@ func (st *Style) setAnchor(id propID, val string, tries map[string][]Decl) {
 				case lw == "flip-start":
 					t.FlipStart = true
 				case strings.HasPrefix(w, "--"):
-					t.Set = tries[w]
+					set, ok := tries[w]
+					t.Set, t.Gone = set, !ok
 				default:
 					return
 				}

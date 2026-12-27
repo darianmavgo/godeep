@@ -104,10 +104,6 @@ func (p *Page) computedStyle(n *dom.Node, prop string, laid bool) string {
 			}
 			return strings.Join(out, " ")
 		}
-	case "align-items":
-		if v == "normal" && n.Tag == "select" {
-			return "center"
-		}
 	case "aspect-ratio":
 		w, h := n.Get("width"), n.Get("height")
 		if _, err := strconv.Atoi(w); v == "auto" && n.IsPicture() && err == nil {
@@ -121,23 +117,11 @@ func (p *Page) computedStyle(n *dom.Node, prop string, laid bool) string {
 				return pxText(f)
 			}
 		}
-	case "white-space-collapse":
-		if n.Tag == "select" && v == "collapse" {
-			return "preserve"
-		}
-	case "overflow-clip-margin":
-		if v == "0px" && (n.Tag == "select" || n.IsPicture() || n.Tag == "video" || n.Tag == "canvas" || n.Tag == "iframe") {
-			return "content-box"
-		}
 	case "display":
 		if strings.HasPrefix(v, "inline") && p.standsAlone(n, st) {
 			if v = strings.TrimPrefix(strings.TrimPrefix(v, "inline"), "-"); v == "" {
 				return "block"
 			}
-		}
-	case "unicode-bidi":
-		if st.Bidi == "" && css.Isolates(n) {
-			return "isolate"
 		}
 	case "min-width", "min-height":
 		if v == "auto" && !p.isItem(n) {
@@ -147,8 +131,6 @@ func (p *Page) computedStyle(n *dom.Node, prop string, laid bool) string {
 		return p.insetText(n, st, name, v)
 	case "overflow-x", "overflow-y":
 		switch {
-		case v == "visible" && (n.Tag == "input" || n.Tag == "select" || n.Tag == "img" || n.Tag == "video" || n.Tag == "canvas" || n.Tag == "iframe"):
-			return "clip"
 		case v == "visible" && n.Tag == "svg" && n.Parent.NS == "":
 			return "hidden"
 		case v == "hidden" && n.Tag == "textarea":

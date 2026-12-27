@@ -40,6 +40,7 @@ import (
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/js"
+	recording "godeep/pkg/web/trace"
 )
 
 // Target is what is inspected: a tab.
@@ -287,6 +288,10 @@ type Session struct {
 	others map[string]*Session // of the root: by id
 	tab    bool                // it is with the tab, and not the page in it
 	shown  *Session            // of a root with the tab: the first one with its page
+
+	// See inspector.go.
+	crashed bool   // the tab has no page because that has crashed
+	onCrash func() // of the part for Inspector
 }
 
 // NewTabSession connects a client to the tab that t is in, as Chromium's own tools are:
@@ -391,37 +396,41 @@ func (s *Session) Page() *content.Page { return s.page }
 // Shows tells s, and the others on its connection that are with the same tab, that this has
 // another page now, or none. The tab calls it from any goroutine.
 func (s *Session) Shows() {
-	s.showsOwn()
-	if s != s.root {
-		return
-	}
-	s.mu.Lock()
-	var same []*Session
-	for _, c := range s.others {
-		if c.target == s.target {
-			same = append(same, c)
-		}
-	}
-	s.mu.Unlock()
-	for _, c := range same {
-		c.showsOwn()
+	for _, c := range s.same() {
+		s.target.Do(c.show)
 	}
 }
 
-func (s *Session) showsOwn() {
-	s.target.Do(s.show)
+// same is s, and if that is the first on its connection the others that are with its tab.
+func (s *Session) same() []*Session {
+	l := []*Session{s}
+	if s != s.root {
+		return l
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range s.others {
+		if c.target == s.target {
+			l = append(l, c)
+		}
+	}
+	return l
 }
 
 // Goes is Shows for a page that is still loading, or none, at once. The caller has that
-// page, and sees to it that nothing else of s runs meanwhile.
-func (s *Session) Goes(p *content.Page) { s.show(p) }
+// page, and sees to it that nothing else of these sessions runs meanwhile.
+func (s *Session) Goes(p *content.Page) {
+	for _, c := range s.same() {
+		c.show(p)
+	}
+}
 
 func (s *Session) show(p *content.Page) {
 	if s.over || p == s.page {
 		return
 	}
 	if h := s.shared.Load(); h != nil {
-		s.Leaves(h.page)
+		s.leaves(h.page)
 		h.mu.Lock()
 		defer h.mu.Unlock()
 	}
@@ -535,6 +544,9 @@ func (s *Session) Receive(message []byte) {
 func (s *Session) do(command Command, c *Call) {
 	var result any
 	var err error
+	if c.Page != nil && c.Page.Meter().Measured() {
+		defer c.Page.Meter().Work(recording.Command)(false)
+	}
 	if !s.guard(c.Method, func() { result, err = command(c) }) {
 		result, err = nil, &Error{Code: -32603, Message: "Internal error"}
 		c.later = false

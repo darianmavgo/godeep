@@ -907,6 +907,7 @@ func (e *engine) layoutCell(c *tableCell, merged bool, x, y, w float64) *Box {
 		if box.Style == &st {
 			box.Style = c.st
 		}
+		box.open()
 		box.Merged = merged
 		if box.W > w { // a column can be narrower than the padding of a cell in it
 			box.W = w

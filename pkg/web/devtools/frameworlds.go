@@ -114,7 +114,7 @@ func (r *scripts) earlier(here bool) {
 func (r *scripts) saidOnce(m *js.Message) {
 	was := &js.Runtime{DocumentURL: m.Page}
 	if m.Type == "" {
-		d := &exceptionDetails{ID: m.ID, Text: m.Whole, Line: max(m.Line, 0), Column: max(m.Column, 0), URL: m.URL, Stack: trace(was, m.Frames)}
+		d := &exceptionDetails{ID: m.ID, Text: m.Whole, Line: max(m.Line, 0), Column: max(m.Column, 0), URL: m.URL, Stack: trace(was, m.Frames, m.Led)}
 		if m.Script != nil {
 			d.Script = strconv.Itoa(m.Script.ID)
 		}
@@ -126,7 +126,7 @@ func (r *scripts) saidOnce(m *js.Message) {
 	}
 	text, _ := json.Marshal(m.Text)
 	e := map[string]any{"type": m.Type, "args": []*RemoteObject{{Type: "string", Value: text}}, "executionContextId": 0, "timestamp": ms(m.Time)}
-	if t := trace(was, m.Frames); t != nil {
+	if t := trace(was, m.Frames, m.Led); t != nil {
 		e["stackTrace"] = t
 	}
 	if m.Console != "" {
@@ -211,4 +211,25 @@ func (r *scripts) home(w *world, v value.Value) (*world, value.Value) {
 		}
 	}
 	return w, v
+}
+
+// apartOf is the isolated world of w's page whose script made function f, or nil.
+func (r *scripts) apartOf(w *world, f value.Value) *world {
+	for f.Kind() == value.KindFunction && f.Fn().Bound != nil {
+		f = f.Fn().Bound.Target
+	}
+	if f.Kind() != value.KindFunction || len(r.others) == 0 {
+		return nil
+	}
+	for e := f.Fn().ClosureEnv; e != nil; e = e.Parent {
+		if e.With == nil || !e.With.IsObject() {
+			continue
+		}
+		for _, o := range r.others { // their scripts run with the world's global object as a scope
+			if o.page == w.page && value.StrictEqual(o.global, *e.With) {
+				return o
+			}
+		}
+	}
+	return nil
 }

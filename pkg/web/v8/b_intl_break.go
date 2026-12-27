@@ -30,6 +30,9 @@ func (iso *Isolate) installBreakIterator(class intlClass, rec func(kv ...any) V)
 			return nil, err
 		}
 		o.str("localeMatcher", "", "lookup", "best fit")
+		if iso.OnBreakIterator != nil {
+			iso.OnBreakIterator()
+		}
 		return &breaker{loc: t, typ: o.str("type", "word", "word", "character", "sentence", "line"), in: str(""), bound: map[string]V{}}, o.err
 	})
 	pos := func(b *breaker) V {

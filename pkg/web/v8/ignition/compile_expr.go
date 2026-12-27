@@ -246,7 +246,9 @@ func (c *compiler) expr(e ast.Expr) {
 	case *ast.ClassExpr:
 		c.class(e, e.Name)
 	case *ast.YieldExpr:
+		p := c.parts(e)
 		c.yield(e)
+		c.count(p.next)
 	case *ast.AwaitExpr:
 		if d := c.dbg; d != nil {
 			if d.awaits == nil {
@@ -254,9 +256,11 @@ func (c *compiler) expr(e ast.Expr) {
 			}
 			d.awaits[len(c.ba.Code)] = e.Pos
 		}
+		p := c.parts(e)
 		c.expr(e.Arg)
 		c.emit(OpAwait, 0, 0, 0)
 		c.point(e.Pos)
+		c.count(p.next)
 	case *ast.UnaryExpr:
 		c.unary(e)
 	case *ast.UpdateExpr:
@@ -289,22 +293,27 @@ func (c *compiler) expr(e ast.Expr) {
 			c.nreg = n
 		}
 	case *ast.LogicalExpr:
+		b := c.parts(e)
 		c.test(e.Left)
 		p := c.pend
 		j := c.jump(logicalJump(e.Op))
 		c.pend = p
+		c.count(b.then)
 		c.expr(e.Right)
 		c.patch(j)
 	case *ast.CondExpr:
+		b := c.parts(e)
 		p := c.pend
 		c.test(e.Cond)
 		p = min(p, c.pend)
 		j := c.jump(OpJumpIfFalse)
 		c.pend = p
+		c.count(b.then)
 		c.expr(e.Then)
 		k := c.jump(OpJump)
 		c.patch(j)
 		c.pend = p
+		c.count(b.els)
 		c.expr(e.Else)
 		c.patch(k)
 	case *ast.AssignExpr:
@@ -371,9 +380,11 @@ func (c *compiler) optChain(f func()) {
 	c.patch(e)
 }
 
-func (c *compiler) optional() {
+// optional goes on with the link e of a chain unless acc is nullish.
+func (c *compiler) optional(e ast.Expr) {
 	n := len(c.opts) - 1
 	c.opts[n] = append(c.opts[n], c.jump(OpJumpIfNullish))
+	c.count(c.parts(e).then)
 }
 
 // member loads e. If recv is not nil, it receives the register of the object.
@@ -400,7 +411,7 @@ func (c *compiler) member(e *ast.MemberExpr, recv *int32, later ...ast.Expr) {
 		c.expr(e.Object)
 		o = c.star()
 		c.ldar(o)
-		c.optional()
+		c.optional(e)
 	} else {
 		if e.Index != nil {
 			later = append(later, e.Index)
@@ -492,7 +503,7 @@ func (c *compiler) callExpr(e *ast.CallExpr) {
 	fn := c.star()
 	if e.Optional {
 		c.ldar(fn)
-		c.optional()
+		c.optional(e)
 	}
 	if hasSpread(e.Args) {
 		c.array(e.Args, true)
@@ -821,7 +832,7 @@ func (c *compiler) delete(e ast.Expr) {
 		o := c.star()
 		if x.Optional {
 			c.ldar(o)
-			c.optional()
+			c.optional(x)
 		}
 		if x.Index != nil {
 			c.expr(x.Index)

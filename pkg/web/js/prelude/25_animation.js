@@ -1037,6 +1037,7 @@
     for (const a of l) watched.set(a._id, a);
     return l.filter((a) => a.effect.target.getRootNode() === g.document).map((a) => a._row());
   };
+  _int.__motionObject = (id) => watched.get(id) ?? null;
   _int.__motionSteer = (id, what, v, w) => { const a = watched.get(id); return a ? a._steer(what, v, w) ?? null : null; };
   // __motionPace is called when their time goes at another pace.
   _int.__motionPace = () => { for (const a of known.values()) a._send(); };

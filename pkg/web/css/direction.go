@@ -37,6 +37,21 @@ func dirOf(n *dom.Node) string {
 	return "ltr"
 }
 
+// isolation is the unicode-bidi of n, which has a dir attribute.
+func isolation(n *dom.Node) string {
+	if n.NS != "" || !strings.EqualFold(strings.TrimSpace(n.Get("dir")), "auto") {
+		return "isolate"
+	}
+	switch n.Tag {
+	case "input":
+		switch strings.ToLower(n.Get("type")) {
+		case "search", "tel", "url", "email":
+			return "plaintext"
+		}
+	}
+	return "isolate"
+}
+
 // DirectionOf is the direction of n by the dir attribute of it or of what it is
 // in, which is what :dir() asks about.
 func DirectionOf(n *dom.Node) string {

@@ -30,6 +30,7 @@ func fillsWindow(n *dom.Node, st *css.Style) bool {
 // deepParts reports whether heights in b are parts of that of b in quirks mode, also
 // those further in.
 func deepParts(b *Box) bool {
+	b.open()
 	if b.Style == nil || b.Node == nil || b.Node.Tag == "button" || !b.Anon && !asBlock(b.Style.Display) {
 		return false
 	}

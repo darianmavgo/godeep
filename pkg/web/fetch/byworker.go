@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"godeep/board/clock"
 )
 
 // ByWorker is how a service worker came to an answer.
@@ -44,7 +46,7 @@ func (f *Fetcher) ToWorker(ctx context.Context, r Request) (context.Context, Req
 		t.sent, t.told, t.at = true, true, s.At
 		t.w.tell(s)
 	}
-	t.worker.Start = time.Now()
+	t.worker.Start = clock.Now()
 	t.begun = t.worker.Start
 	if t.refuses() {
 		t.blocked()
@@ -83,7 +85,7 @@ func (f *Fetcher) shownHeaders(ctx context.Context, r Request) http.Header {
 func WorkerAsked(ctx context.Context) {
 	if t := handedOf(ctx); t != nil {
 		t.mu.Lock()
-		t.worker.Ready = time.Now()
+		t.worker.Ready = clock.Now()
 		t.worker.Asked = t.worker.Ready
 		t.mu.Unlock()
 	}
@@ -96,7 +98,7 @@ func FromWorker(ctx context.Context, r Request) Request { return handedOf(ctx).f
 func WorkerAnswers(ctx context.Context, by ByWorker) {
 	if t := handedOf(ctx); t != nil {
 		t.mu.Lock()
-		t.by, t.worker.Settled = &by, time.Now()
+		t.by, t.worker.Settled = &by, clock.Now()
 		t.mu.Unlock()
 	}
 }
@@ -121,7 +123,7 @@ type WorkerTimes struct{ Start, Ready, Asked, Settled time.Time }
 
 // workerAnswer is res, which t.by gave.
 func (t *watched) workerAnswer(res *Response) *Answered {
-	now := time.Now()
+	now := clock.Now()
 	a := &Answered{ID: t.id, URL: t.r.URL, Status: res.StatusCode, StatusText: res.StatusText, Header: res.Header.Clone(), Protocol: "http/1.1", By: t.by, Led: t.led, At: now,
 		Timing: &Timing{Start: t.begun, Send: t.worker.Ready, Sent: t.worker.Ready, Head: now, HeadEnd: now, Worker: t.worker}}
 	if t.by.Source == "network" {

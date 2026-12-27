@@ -70,6 +70,7 @@ type Box struct {
 	Children []*Box // in the order of the document
 	Lines    []Line
 	Layer    bool         // it's among the Layers of a box further out, and not painted with what holds it
+	Place    int32        // which of the places to try it is at, 1 for the first, 0 for its own
 	over     int32        // the place in the top layer of what has no element: a menu
 	rank     int32        // its place among the items it is painted with, 0 if that is the one in Children
 	Layers   []Layer      // if it's a stacking context
@@ -80,6 +81,7 @@ type Box struct {
 	Image    image.Image
 	On       *Line   // the line that the box of an inline element is on
 	from     *call   // how it was laid out
+	shut     shell   // whose what is in it is, until it is opened
 	known    *memory // of the root
 	leans    [2]lean // what its first and last lines said of where it stands
 	empties  []spot  // inline elements that aren't on a line, since that would have nothing on it
@@ -205,6 +207,7 @@ func layoutOnce(doc, el *dom.Node, styles map[*dom.Node]*css.Style, replaced map
 	e.spare = spareRooms.Get().(*rooms)
 	b = e.layoutBlock(el, 0, 0, viewport, icbH)
 	e.placeRest(b, viewport, vh)
+	b.openAll()
 	if b != nil {
 		b.known = e.remember(doc, viewport+barW)
 		b.WindowBars = [2]float64{barW, barH}
@@ -256,7 +259,7 @@ func newEngine(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced map[*dom
 		quirks:    doc != nil && doc.LineQuirks(),
 		old:       doc != nil && doc.Quirks(),
 		doc:       doc,
-		laid:      map[*dom.Node]*call{},
+		laid:      map[*dom.Node]*ways{},
 		spare:     new(rooms),
 	}
 }
@@ -288,6 +291,7 @@ type engine struct {
 	pseudoMarker map[*dom.Node]*dom.Node
 	pseudoBehind map[*dom.Node]*dom.Node
 	pseudoAlt    map[*dom.Node]*dom.Node
+	groupNames   map[*dom.Node]*dom.Node // the text of the names of groups in list boxes
 	pseudoRuby   map[*dom.Node][]*dom.Node
 	runs         map[*dom.Node][]*dom.Node // the texts of an item of a flex box or a grid, by the first
 	numbers      map[*dom.Node]int         // of the items of the lists that have been counted
@@ -302,9 +306,10 @@ type engine struct {
 	focused      *dom.Node
 	intrCache    map[intrKey]asked
 	calls        []call // room for more of them
-	laid         map[*dom.Node]*call
-	inner        bool       // see part
-	posCB        [4]float64 // nearest positioned ancestor padding box [x, y, w, h]
+	laid         map[*dom.Node]*ways
+	kept         map[*dom.Node][]*kept // the items that may be laid out the same way again
+	inner        bool                  // see part
+	posCB        [4]float64            // nearest positioned ancestor padding box [x, y, w, h]
 	floats       []floatRect
 	pending      []*absChild           // elements out of the flow that wait for the box they are placed in
 	held         []*absChild           // those met on the line being put together
@@ -1640,7 +1645,14 @@ func shiftBoxContents(b *Box, dx, dy float64) {
 	}
 	shiftLines(b.Lines, dx, dy)
 	if b.base != 0 {
-		b.base += dy
+		if b.base += dy; b.base == 0 {
+			b.base = 1e-9 // at the top of the page, which isn't none
+		}
+	}
+	if b.shut.of != nil {
+		b.shut.by[0] += dx
+		b.shut.by[1] += dy
+		return
 	}
 	for i := range b.empties {
 		b.empties[i].x += dx
@@ -1900,6 +1912,25 @@ func (e *engine) folded(n *dom.Node, kids []*dom.Node) []*dom.Node {
 	return append(out, rest...)
 }
 
+// groupName is the line with the name of n, an optgroup in a list box.
+func (e *engine) groupName(n *dom.Node) *dom.Node {
+	text := e.groupNames[n]
+	if text == nil {
+		if text = (&dom.Node{Type: dom.TypeText, Parent: n}); e.groupNames == nil {
+			e.groupNames = map[*dom.Node]*dom.Node{}
+		}
+		e.groupNames[n] = text
+	}
+	text.Text = n.Get("label")
+	line := e.anonymous(n, []*dom.Node{text}, "block")
+	text.Parent = line
+	st, em := e.pseudoStyles[line], e.style(n).FontSize
+	st.WhiteSpace = "pre"
+	st.Padding = [4]css.Length{{}, {Unit: css.UnitPx, Value: 2}, {Unit: css.UnitPx, Value: 1}, {Unit: css.UnitPx, Value: 2}}
+	st.MinHeight = css.Length{Unit: css.UnitPx, Value: 1.2 * em}
+	return line
+}
+
 func (e *engine) composedChildren(n *dom.Node) []*dom.Node {
 	if n == nil {
 		return nil
@@ -1913,6 +1944,8 @@ func (e *engine) composedChildren(n *dom.Node) []*dom.Node {
 		kids = e.ruby(n, kids)
 	} else if n.Tag == "details" && n.NS == "" {
 		kids = e.folded(n, kids)
+	} else if n.Tag == "optgroup" && n.NS == "" {
+		kids = append([]*dom.Node{e.groupName(n)}, kids...)
 	}
 	kids = e.withBackdrops(kids)
 	if n.Type == dom.TypeElement {

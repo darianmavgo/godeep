@@ -3,6 +3,7 @@ package ast
 // Program is the root AST node of a script or of eval code, with every
 // identifier resolved to its variable.
 type Program struct {
+	Blocks *Blocks // if Options.Blocks
 	Body   []Stmt
 	Strict bool
 	Async  bool // see Options.Repl
@@ -35,7 +36,7 @@ type (
 		Pos, End int
 	}
 	DebuggerStmt struct{ Pos int }
-	ExprStmt struct {
+	ExprStmt     struct {
 		Expr Expr
 		Pos  int
 	}
@@ -118,7 +119,7 @@ type (
 		Label string
 		Pos   int
 	}
-	SwitchCase   struct {
+	SwitchCase struct {
 		Test Expr // nil for default
 		Body []Stmt
 	}

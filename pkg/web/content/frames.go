@@ -384,7 +384,9 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, load, done func()) {
 				p.tellWatchers() // it shows nothing
 			}
 			f.early = nil
-			f.tellLoad()
+			if f.page == nil || f.page.Runtime == nil || f.page.loaded || f.page.halted {
+				f.tellLoad()
+			} // else it still waits for something, such as a frame in it: onLoad tells
 			done()
 		})
 	})
@@ -900,7 +902,7 @@ func (p *Page) goFrameFrom(n *dom.Node, to string, from Referral) {
 
 // postFrame sends a form and shows the answer in n.
 func (p *Page) postFrame(n *dom.Node, post *FormSubmission) {
-	p.fetchFrame(n, post.URL, Referral{Referrer: post.Referrer, Origin: post.Origin}, post, p.frameLoaded(n))
+	p.fetchFrame(n, post.URL, Referral{Referrer: post.Referrer, Origin: post.Origin, By: post.From.By}, post, p.frameLoaded(n))
 }
 
 // frameLoaded returns what tells scripts that n has loaded.

@@ -1,6 +1,7 @@
 package v8
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -22,6 +23,13 @@ type Inspector struct {
 	// Client, if set, knows the objects of the host: their subtype, "" for others,
 	// and their description, "" for the usual one.
 	Client func(in *Inspector, v V) (subtype, description string)
+	// Named, if set, are the properties that v has of its own by what it is to the host,
+	// such as the CSS properties of a style, without their values. Scripts here find
+	// them in a prototype.
+	Named func(in *Inspector, v V) []Property
+	// Members, if set, are the names in the prototype of an interface of the host, in
+	// the order in which they are listed, or nil.
+	Members func(class string) []string
 
 	describing []*value.Object
 	at         *DebugFrame // where Pure looks for variables first, or nil
@@ -103,6 +111,12 @@ func (in *Inspector) ClassName(v V) string {
 	// The constructor that made it, though scripts may have changed the property since.
 	for p := o; p != nil && p.ProxyData() == nil; p = p.Proto {
 		if d := p.GetOwnDescriptor("constructor"); d != nil && d.Value.Kind() == value.KindFunction {
+			// A class of the host may have another name in its script than for pages.
+			if b, ok := d.Value.Fn().Bytecode.(*ignition.BytecodeArray); ok && b.Src() != nil && b.Src().Internal {
+				if t := p.GetOwnDescriptor(value.SymToStringTag.Key); t != nil && t.Value.Kind() == value.KindString && t.Value.Str() != "" {
+					return t.Value.Str()
+				}
+			}
 			if n := d.Value.Fn().Name; n != "" {
 				return n
 			}
@@ -222,7 +236,7 @@ func (in *Inspector) home(v V) (*Inspector, V) {
 	if iso == nil || IsFar(x) {
 		return nil, v
 	}
-	return &Inspector{Isolate: iso, Client: in.Client}, x
+	return &Inspector{Isolate: iso, Client: in.Client, Named: in.Named, Members: in.Members}, x
 }
 
 func (in *Inspector) counted(v V, n int) string {
@@ -433,6 +447,28 @@ func (in *Inspector) Properties(ctx Ctx, v V, of PropertiesOf) ([]Property, erro
 			}
 		}
 	}
+	if in.Named != nil && !of.Accessors {
+		for _, p := range in.Named(in, from) {
+			k := p.Name
+			_, index := value.ParseIndex(k)
+			if index && of.NotIndexed || seen[k] {
+				continue
+			}
+			got, err := ignition.Get(ctx, in.Isolate, from, k, from)
+			if err != nil {
+				return out, err
+			}
+			seen[k] = true
+			p.Own, p.Index = true, index
+			if got.Kind() == value.KindUndefined { // there are names without a property
+				p.Writable, p.Enumerable, p.Configurable = false, false, false
+			} else {
+				p.HasValue, p.Value = true, got
+			}
+			out = append(out, p)
+		}
+	}
+	moved := map[string]*ignition.Desc{} // what belongs in a prototype further up
 	own := true
 	for at := from; at.IsObject(); own = false {
 		if !own && of.Own {
@@ -446,6 +482,7 @@ func (in *Inspector) Properties(ctx Ctx, v V, of PropertiesOf) ([]Property, erro
 		if err != nil {
 			return out, err
 		}
+		keys = in.inOrder(ctx, at, keys, moved, own)
 		type one struct {
 			key  string
 			desc *ignition.Desc
@@ -462,6 +499,13 @@ func (in *Inspector) Properties(ctx Ctx, v V, of PropertiesOf) ([]Property, erro
 			}
 			seen[k] = true
 			d, err := ignition.GetOwn(ctx, in.Isolate, at, k)
+			if m := moved[k]; m != nil {
+				if d != nil {
+					m.Enumerable = d.Enumerable
+				}
+				d, err = m, nil
+				delete(moved, k)
+			}
 			if err == nil && d == nil {
 				continue
 			}
@@ -926,6 +970,31 @@ func (in *Inspector) locate(f *value.Function, pc int) *Location {
 // LocationOf is where f begins, at its parameters or, for an event attribute, its code, or nil if it is of no script.
 func (in *Inspector) LocationOf(f *value.Function) *Location { return locationOf(f) }
 
+// paramsAt is where the parameters of a function begin, after its name, which may be
+// computed: [name()]() {}. It is 0 if there are none.
+func paramsAt(text string) int {
+	depth, quote := 0, byte(0)
+	for i := 0; i < len(text); i++ {
+		switch c := text[i]; {
+		case quote != 0:
+			if c == '\\' {
+				i++
+			} else if c == quote {
+				quote = 0
+			}
+		case c == '[':
+			depth++
+		case c == ']':
+			depth--
+		case depth > 0 && (c == '"' || c == '\'' || c == '`'):
+			quote = c
+		case c == '(' && depth <= 0:
+			return i
+		}
+	}
+	return max(strings.IndexByte(text, '('), 0)
+}
+
 func locationOf(f *value.Function) *Location {
 	b, ok := f.Bytecode.(*ignition.BytecodeArray)
 	if !ok || b.Src() == nil || b.Src().Internal {
@@ -937,9 +1006,7 @@ func locationOf(f *value.Function) *Location {
 		text = b.Src().Text[min(at, len(b.Src().Text)):]
 	}
 	if !f.IsArrow && !(f.IsClass && strings.HasPrefix(text, "class")) {
-		if i := strings.IndexByte(text, '('); i >= 0 {
-			at += i
-		}
+		at += paramsAt(text)
 	}
 	at = max(at, b.Src().Body)
 	line, col := b.Src().Line(min(at, len(b.Src().Text)))
@@ -985,16 +1052,16 @@ func (iso *Isolate) captureRunning(most int) (l []callSite) {
 }
 
 // Fault is where err comes from: the script, or nil, the line and column from 0, and
-// the functions that ran, which are only known of an Error.
-func (iso *Isolate) Fault(err error) (src *Script, line, col int, frames []Frame) {
+// the functions that ran and what led to them, which are only known of an Error.
+func (iso *Isolate) Fault(err error) (src *Script, line, col int, frames []Frame, led *Chain) {
 	err, iso = iso.Thrown(err)
 	var se *ast.SyntaxError
 	if errors.As(err, &se) {
-		return nil, se.Line - 1, max(se.Col-1, 0), nil
+		return nil, se.Line - 1, max(se.Col-1, 0), nil, nil
 	}
 	var je *ignition.JSException
 	if !errors.As(err, &je) {
-		return nil, 0, 0, nil
+		return nil, 0, 0, nil, nil
 	}
 	if o := je.Val.Obj(); je.Val.Kind() == value.KindObject && o != nil {
 		if t := traceOf(o); t != nil {
@@ -1004,21 +1071,27 @@ func (iso *Isolate) Fault(err error) (src *Script, line, col int, frames []Frame
 					sites = append(sites, s)
 				}
 			}
-			frames = iso.framesOf(sites)
+			frames, led = iso.framesOf(sites), t.led.alive()
 		}
 	}
 	if b := je.Code; b != nil && b.Src() != nil && !b.Src().Internal {
 		_, _, line, col = position(b, je.PC)
-		return b.Src(), line - 1, col - 1, frames
+		return b.Src(), line - 1, col - 1, frames, led
 	}
 	if len(frames) > 0 {
-		return frames[0].Script, frames[0].Line, frames[0].Column, frames
+		return frames[0].Script, frames[0].Line, frames[0].Column, frames, led
 	}
 	if je.At != nil {
-		return nil, je.At.Line - 1, je.At.Col - 1, nil
+		return nil, je.At.Line - 1, je.At.Col - 1, nil, nil
 	}
-	return nil, 0, 0, nil
+	return nil, 0, 0, nil, nil
 }
 
-// Context is that of the latest call: for what tools ask between two.
-func (iso *Isolate) Context() Ctx { return iso.curCtx() }
+// Context is that of the call that runs, for what tools ask; between two it is that of the
+// latest, unless that has ended.
+func (iso *Isolate) Context() Ctx {
+	if iso.top == nil && iso.ctx != nil && iso.ctx.Err() != nil {
+		return context.Background()
+	}
+	return iso.curCtx()
+}

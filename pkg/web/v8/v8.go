@@ -36,6 +36,9 @@ type (
 type Isolate struct {
 	*realmState // of the realm that runs
 
+	// OnBreakIterator, if set, is told of each Intl.v8BreakIterator that is made.
+	OnBreakIterator func()
+
 	frames  ignition.FramePool
 	started []started // scripts whose unused syntax trees are still there
 	shapes  *value.ShapeTree
@@ -49,6 +52,10 @@ type Isolate struct {
 	symbolID     uint64
 	intlWho      string // the function that makes an Intl object, for messages
 	templates    map[string]V
+	// Busy, if set, is told when the host calls a script while none runs, and the
+	// function that it returns when that is over.
+	Busy func() func()
+
 	ctx          Ctx // of the latest call, for promises settled by the host
 	microtasks   []func(Ctx)
 	kept         map[V]struct{} // what WeakRefs have shown in this job
@@ -140,6 +147,7 @@ type Isolate struct {
 	lastHidden   int
 	asks         atomic.Uint32 // see Ask
 	dbg          *Debugger     // nil unless somebody debugs
+	chains       *chains       // nil unless somebody wants them
 	onAsk        map[Ask]func(Ctx) error
 	Console      []string
 	OSRCount     int
@@ -215,7 +223,7 @@ func (iso *Isolate) SetStackKB(kb int) {
 }
 
 func (iso *Isolate) parseOptions() ast.Options {
-	return ast.Options{ExperimentalRegexp: iso.experimentalRegexp, NestLimit: iso.parseDepth}
+	return ast.Options{ExperimentalRegexp: iso.experimentalRegexp, NestLimit: iso.parseDepth, Blocks: iso.cfg.cover != nil && iso.cfg.cover.blocks}
 }
 
 func (iso *Isolate) minFrame() int {
@@ -566,7 +574,7 @@ func (iso *Isolate) EvalAt(ctx context.Context, src, name string, line, col int)
 	defer iso.use(ctx)()
 	cache := iso.ScriptCache
 	var cacheKey scriptCacheKey
-	useCache := cache != nil && !iso.internal && cache.eligible(len(src))
+	useCache := cache != nil && !iso.internal && cache.eligible(len(src)) && iso.cfg.cover == nil
 	if useCache {
 		cacheKey = makeScriptCacheKey(src, name, line, col, iso.experimentalRegexp, iso.internal)
 		if s, ok := cache.get(cacheKey); ok {
@@ -711,6 +719,9 @@ func (iso *Isolate) use(ctx Ctx) func() {
 	old := iso.ctx
 	iso.ctx = ctx
 	if iso.depth == 0 || old == nil {
+		if iso.Busy != nil {
+			return iso.Busy()
+		}
 		return func() {}
 	}
 	return func() { iso.ctx = old }
@@ -722,6 +733,8 @@ func (iso *Isolate) call(ctx Ctx, callee, this V, args []V) (V, error) {
 	}
 	if iso.ctx != ctx {
 		defer iso.use(ctx)()
+	} else if iso.depth == 0 && iso.Busy != nil {
+		defer iso.Busy()()
 	}
 	if len(args) > maxArgs {
 		return V{}, iso.tooDeep()

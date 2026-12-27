@@ -220,6 +220,24 @@
  "offset":"100%"}]}},
  "startTime":"some",
  "type":"WebAnimation"}}}
+=== Animation.resolveAnimation {"animationId":"A1"}
+{"result":{"remoteObject":{"className":"CSSAnimation",
+ "description":"CSSAnimation",
+ "objectId":"some",
+ "type":"object"}}}
+=== Animation.resolveAnimation {"animationId":"A2"}
+{"result":{"remoteObject":{"className":"CSSAnimation",
+ "description":"CSSAnimation",
+ "objectId":"some",
+ "type":"object"}}}
+=== Animation.resolveAnimation {"animationId":"A6"}
+{"result":{"remoteObject":{"className":"CSSTransition",
+ "description":"CSSTransition",
+ "objectId":"some",
+ "type":"object"}}}
+=== Animation.resolveAnimation {"animationId":"none"}
+{"error":{"code":-32000,
+ "message":"Could not find animation with given id"}}
 === run w.pause()
 {"method":"Animation.animationCanceled",
  "params":{"id":"A7"}}

@@ -37,7 +37,7 @@ func (r *settingsRig) toolsSay(words ...string) string {
 		r.frame(16*time.Millisecond, r.win.Frame)
 		time.Sleep(2 * time.Millisecond)
 		t := r.win.tab().tools
-		if t == nil || t.front == nil || t.tab.WebPage() == nil {
+		if t == nil || !t.loaded || t.tab.web.page == nil {
 			continue
 		}
 		got, err := t.tab.web.page.EvalConsole(toolsText)
@@ -123,7 +123,7 @@ func TestToolsNetwork(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/html")
-		_, _ = w.Write([]byte("<!doctype html><title>Page</title><p>Text<script>fetch('/data.json', {headers: {'X-Asked': 'by the page'}})</script>"))
+		_, _ = w.Write([]byte("<!doctype html><title>Page</title><p>Text<script>function lead() { location = '/three' }; fetch('/data.json', {headers: {'X-Asked': 'by the page'}})</script>"))
 	}))
 	defer srv.Close()
 	r := openWith(t, settings.Open(memfs.New("GODEEPDATA")), srv.URL+"/one")
@@ -134,6 +134,8 @@ func TestToolsNetwork(t *testing.T) {
 	if text := r.toolsSay("two", "data.json", "favicon.ico", "Load: "); strings.Contains(text, "devtools_app") {
 		t.Errorf("the tools show themselves: %s", text)
 	}
+	r.eval("lead()")
+	r.toolsSay("three", "three:1", "Script") // the line that asked for its data; that of the page before is gone
 	for range 60 { // it makes the list anew when it hears that the page is another
 		r.frame(16*time.Millisecond, r.win.Frame)
 		time.Sleep(5 * time.Millisecond)
@@ -590,6 +592,32 @@ func TestToolsConsole(t *testing.T) {
 	}
 }
 
+// The tools go on with the next page after one that crashed. Chromium's frontend shows
+// nothing of the crash itself where the page's target is within that of a tab
+// (TargetDetachedDialog.targetCrashed).
+func TestToolsCrash(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte("<!doctype html><title>x</title><h1>Heading"))
+	}))
+	defer srv.Close()
+	r := openWith(t, settings.Open(memfs.New("GODEEPDATA")), srv.URL+"/one")
+	r.press(key.NameF12, 0)
+	r.toolsSay("Elements", "Styles")
+	r.toolsSay("Heading")
+	r.win.tab().navigate("chrome://crash", true)
+	for end := time.Now().Add(20 * time.Second); r.win.tab().err == nil; r.run() {
+		if time.Now().After(end) {
+			t.Fatal("the page hasn't crashed")
+		}
+	}
+	if r.win.tab().tools == nil {
+		t.Fatal("the tools have closed with the page")
+	}
+	r.win.tab().navigate(srv.URL+"/two", true)
+	r.toolsAt(srv.URL + "/two")
+}
+
 // A debugger statement stops the page while the tools are open. Resuming, closing the
 // tools, loading the page again and closing the tab each end that.
 func TestToolsPause(t *testing.T) {
@@ -911,4 +939,48 @@ func TestToolsRoom(t *testing.T) {
 	if tab.viewSize != whole || r.eval(view) != before {
 		t.Errorf("after the tools the page has %v of %v, and %s", tab.viewSize, whole, r.eval(view))
 	}
+}
+
+// The developer tools show while they still load, once they know where they are docked,
+// as in Chromium; before that the page keeps all of its room. They can be closed at any time.
+func TestToolsShowWhileLoading(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(`<!doctype html><title>Page</title><p>Here`))
+	}))
+	defer srv.Close()
+	r := openWith(t, settings.Open(memfs.New("GODEEPDATA")), srv.URL+"/")
+	tab := r.win.tab()
+	until := func(what string, ok func(*toolsView) bool) {
+		t.Helper()
+		for end := time.Now().Add(40 * time.Second); !ok(tab.tools); time.Sleep(time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal("too long: ", what)
+			}
+			if tl := tab.tools; tl != nil && !tl.shows && tl.bounds != (devtools.Bounds{}) {
+				t.Fatal("the page has made room for tools that don't show")
+			}
+			r.frame(16*time.Millisecond, r.win.Frame)
+		}
+	}
+	for _, at := range []struct {
+		what string
+		ok   func(*toolsView) bool
+	}{
+		{"at once", func(tl *toolsView) bool { return true }},
+		{"with a page", func(tl *toolsView) bool { return tl.front != nil }},
+		{"showing", func(tl *toolsView) bool { return tl.shows }},
+	} {
+		tab.toggleTools()
+		until(at.what, at.ok)
+		old := tab.tools
+		tab.toggleTools()
+		until(at.what+", closed", func(tl *toolsView) bool { return tl == nil && old.quiet.Load() && len(tab.parting) == 0 })
+	}
+	tab.toggleTools()
+	until("showing", func(tl *toolsView) bool { return tl.shows })
+	if tab.tools.loaded {
+		t.Error("they had loaded before they showed")
+	}
+	r.toolsSay("Elements", "Console", "Here")
 }

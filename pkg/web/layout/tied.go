@@ -22,7 +22,8 @@ type tie struct {
 	size   [2]float64 // of the area
 	whole  [2]float64 // the size of the box
 	flip   [2]bool
-	fits   bool // there was room for it
+	fits   bool  // there was room for it
+	place  int32 // see Box.Place
 }
 
 // align is where something size long goes between from and to.
@@ -129,6 +130,7 @@ func (e *engine) anchorScope(n *dom.Node, name string) *dom.Node {
 
 // lookIn puts the last anchor in b that is one into a.
 func (e *engine) lookIn(c *absChild, b *Box, pinned bool, is func(*dom.Node) bool, a *anchored) {
+	b.open()
 	if b == nil || b.Node == c.node && !b.Anon {
 		return
 	}
@@ -188,9 +190,11 @@ func (e *engine) placeTied(c *absChild, st *css.Style, x, y, w, h float64) {
 		return a
 	}
 	mark := len(e.pending)
+	place := int32(0)
 	try := func(one css.Try) bool {
 		e.pending = e.pending[:mark]
 		t, as := tieOf(st, one, w, h, find)
+		t.place = place
 		e.placeBy(c, as, x+t.at[0], y+t.at[1], t.size[0], t.size[1], t)
 		return t.fits
 	}
@@ -198,14 +202,23 @@ func (e *engine) placeTied(c *absChild, st *css.Style, x, y, w, h float64) {
 	if st.Anchor != nil {
 		tries = st.Anchor.Try
 	}
+	if at := c.node.PlacedAt(); at >= 0 { // the developer tools say so
+		one := css.Try{}
+		if at > 0 && at <= len(tries) && !tries[at-1].Gone {
+			one, place = tries[at-1], int32(at)
+		}
+		try(one)
+		return
+	}
 	if try(css.Try{}) || len(tries) == 0 {
 		return
 	}
-	for _, one := range tries {
-		if try(one) {
+	for i, one := range tries {
+		if place = int32(i + 1); !one.Gone && try(one) {
 			return
 		}
 	}
+	place = 0
 	try(css.Try{})
 }
 

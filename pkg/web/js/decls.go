@@ -72,3 +72,7 @@ func CanonicalProperty(name string) string { return cssomCanon(strings.TrimSpace
 
 // PropertyValue is a value as scripts read it, if the property takes it.
 func PropertyValue(name, value string) (string, bool) { return cssomValue(name, value) }
+
+// StyleNames are the names of the CSS properties as scripts read them from a style,
+// such as marginTop, in Chromium's order. They are not to be changed.
+func StyleNames() []string { return cssomCamel }
