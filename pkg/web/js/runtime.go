@@ -82,6 +82,7 @@ type Runtime struct {
 	console   Console
 	said      []*Message // see Watch
 	saidSize  int
+	lastSaid time.Time
 	stackSize int
 	watchers  []*Watcher
 	mute      int

@@ -32,41 +32,6 @@ type Message struct {
 	Script       *v8.Script // nil: not known
 	Line, Column int        // from 0
 	promise      weak.Pointer[value.JSPromise]
-	held         []held // instead of Args while nobody watches
-}
-
-// held is a value that a message doesn't keep alive.
-type held struct {
-	v     value.Value // plain data
-	to    value.Weak
-	class string // of an object, told once it is gone
-}
-
-// hold has m let go of its objects: nothing is to live longer because it was logged
-// while the tools are closed.
-func (r *Runtime) hold(m *Message) {
-	in := v8.Inspector{Isolate: r.v8iso}
-	for _, v := range m.Args {
-		h := held{v: v}
-		if v.IsObject() && value.CanBeWeak(v) {
-			h = held{to: value.MakeWeak(v), class: in.ClassName(v)}
-		}
-		m.held = append(m.held, h)
-	}
-	m.Args = nil
-}
-
-// back gives m its values again, and the class of an object that is gone.
-func (m *Message) back() {
-	for _, h := range m.held {
-		if h.class != "" {
-			if h.v = h.to.Value(); !h.v.IsObject() {
-				h.v = value.FromString(h.class)
-			}
-		}
-		m.Args = append(m.Args, h.v)
-	}
-	m.held = nil
 }
 
 // Watcher is told of messages as they come.
@@ -76,8 +41,8 @@ type Watcher struct {
 }
 
 const (
-	keptMessages = 1000 // for a watcher that comes later
-	keptText     = 10 << 20
+	keptMessages = 1000     // for a watcher that comes later
+	keptSize     = 10 << 20 // see size
 )
 
 // StackSize is how many functions messages are kept with while somebody watches.
@@ -86,16 +51,18 @@ const StackSize = 200
 // SetStackSize sets another number for StackSize.
 func (r *Runtime) SetStackSize(n int) { r.stackSize = n }
 
-// size is about how many characters the message holds.
-func (m *Message) size() (n int) {
+// size is about how many bytes the message keeps, without what its objects refer to, as
+// V8 counts them.
+func (m *Message) size() int {
+	n := 2 * len(m.Text)
 	for _, v := range m.Args {
-		if v.Kind() == value.KindString {
+		switch v.Kind() {
+		case value.KindString:
 			n += len(v.Str())
-		}
-	}
-	for _, h := range m.held {
-		if h.class == "" && h.v.Kind() == value.KindString {
-			n += len(h.v.Str())
+		case value.KindArray:
+			n += 16 + 8*len(v.Arr().Elements)
+		default:
+			n += 32
 		}
 	}
 	return n
@@ -104,9 +71,6 @@ func (m *Message) size() (n int) {
 // Watch has w told of what comes from now on. It returns what came before, and what
 // ends that.
 func (r *Runtime) Watch(w *Watcher) (before []*Message, stop func()) {
-	for _, m := range r.said {
-		m.back()
-	}
 	r.watchers = append(r.watchers, w)
 	return append([]*Message(nil), r.said...), func() {
 		var l []*Watcher
@@ -115,11 +79,7 @@ func (r *Runtime) Watch(w *Watcher) (before []*Message, stop func()) {
 				l = append(l, x)
 			}
 		}
-		if r.watchers = l; l == nil {
-			for _, m := range r.said {
-				r.hold(m)
-			}
-		}
+		r.watchers = l
 	}
 }
 
@@ -130,7 +90,13 @@ func (r *Runtime) say(m *Message) {
 	if r.mute > 0 {
 		return
 	}
+	// The console orders messages by their times and ends its groups by them, and the
+	// clock of some systems stands still for longer than a script needs for two.
 	m.Time = time.Now()
+	if next := r.lastSaid.Add(time.Microsecond); m.Time.Before(next) {
+		m.Time = next
+	}
+	r.lastSaid = m.Time
 	if m.Type == "clear" {
 		r.ForgetMessages()
 	}
@@ -138,12 +104,9 @@ func (r *Runtime) say(m *Message) {
 		r.saidSize -= r.said[0].size()
 		r.said = r.said[1:] // append moves the rest when the room is used up
 	}
-	if len(r.watchers) == 0 {
-		r.hold(m)
-	}
 	r.said = append(r.said, m)
 	r.saidSize += m.size()
-	for r.saidSize > keptText && len(r.said) > 0 {
+	for r.saidSize > keptSize && len(r.said) > 0 {
 		r.saidSize -= r.said[0].size()
 		r.said = r.said[1:]
 	}
