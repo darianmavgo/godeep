@@ -53,9 +53,10 @@ type swHub struct {
 	saving  sync.Mutex
 
 	// See inspectsw.go.
-	watch   []*func(WorkerChange)
-	numbers swNumbers
-	renews  atomic.Bool // each document has its worker's script looked at first
+	watch      []*func(WorkerChange)
+	numbers    swNumbers
+	background backgroundLog
+	renews     atomic.Bool // each document has its worker's script looked at first
 }
 
 type swReg struct {
@@ -241,6 +242,7 @@ func (p *Page) leaveSW() {
 			h.mu.Lock()
 			h.drop(reg)
 			h.mu.Unlock()
+			h.forgetBackground(reg)
 		}
 	}
 	h.save()
@@ -940,6 +942,7 @@ func (h *swHub) clear(reg *swReg) {
 			v.w.retire()
 		}
 	}
+	h.forgetBackground(reg)
 }
 
 // swRequest is a request as a FetchEvent gets it.

@@ -346,19 +346,28 @@ func (p *Page) PushToWorker(origin string, id int, data string) {
 	if data != "" {
 		m.Data = &data
 	}
-	p.toWorker(origin, id, "push", m)
+	of := BackgroundEvent{Service: "pushMessaging", Name: "Push event dispatched"}
+	if data != "" {
+		of.Metadata = [][2]string{{"Payload", data}}
+	}
+	p.toWorker(origin, id, "push", m, of)
 }
 
 // SyncWorker and PeriodicSyncWorker have it do what it wanted to do once there is a network.
 func (p *Page) SyncWorker(origin string, id int, tag string, last bool) {
-	p.toWorker(origin, id, "sync", map[string]any{"tag": tag, "lastChance": last})
+	lastly := "No"
+	if last {
+		lastly = "Yes"
+	}
+	p.toWorker(origin, id, "sync", map[string]any{"tag": tag, "lastChance": last}, BackgroundEvent{Service: "backgroundSync", Name: "Dispatched sync event", Instance: tag, Metadata: [][2]string{{"Last Chance", lastly}}})
 }
 
 func (p *Page) PeriodicSyncWorker(origin string, id int, tag string) {
-	p.toWorker(origin, id, "periodicsync", map[string]any{"tag": tag})
+	p.toWorker(origin, id, "periodicsync", map[string]any{"tag": tag}, BackgroundEvent{Service: "periodicBackgroundSync", Name: "Dispatched periodicsync event", Instance: tag})
 }
 
-func (p *Page) toWorker(origin string, id int, kind string, data any) {
+// toWorker sends an event to a worker and has it recorded as of.
+func (p *Page) toWorker(origin string, id int, kind string, data any, of BackgroundEvent) {
 	u, err := url.Parse(origin)
 	if err != nil {
 		return
@@ -375,6 +384,21 @@ func (p *Page) toWorker(origin string, id int, kind string, data any) {
 	h.mu.Unlock()
 	if v != nil {
 		host := h.host(p)
-		host.spawn(func(ctx context.Context) { h.event(ctx, host, v, kind, data) })
+		of.Key, of.Registration = SerializedKey(key), id
+		host.spawn(func(ctx context.Context) {
+			if h.running(host, v) == nil {
+				return
+			}
+			p.logBackground(of)
+			a := h.event(ctx, host, v, kind, data)
+			if kind != "push" || a.gone {
+				return
+			}
+			of.Name, of.Metadata = "Push event completed", [][2]string{{"Status", "Success"}}
+			if !a.ok {
+				of.Metadata[0][1] = "waitUntil Rejected"
+			}
+			p.logBackground(of)
+		})
 	}
 }
