@@ -34,8 +34,12 @@ type Watch struct {
 	paces   []*pace               // slow.go
 	block   func(u *url.URL) bool // the same
 	network atomic.Pointer[Network]
-	first   []*string             // see First
-	around  atomic.Pointer[Watch] // see WithInnerWatch
+	changed chan struct{} // closed when paces are others
+	extra   atomic.Pointer[http.Header]
+	direct  atomic.Bool
+	first   []*string // see First
+
+	around atomic.Pointer[Watch] // see WithInnerWatch
 }
 
 // First has each document from now on run source before its own scripts, until stop
@@ -124,7 +128,35 @@ type Sent struct {
 	Cookies   []cookies.Considered // that go along or stay behind
 	Elsewhere bool                 // the site has some in another partition
 	Rule      string               // the ID of the Conditions that it goes under
+	Client    *Client              // the page that asks; nil: the browser does
 	asked     Request
+}
+
+// Client is what decides whether a page may ask for something local.
+type Client struct {
+	Space  string // its address space, "" for the public one
+	Secure bool
+	Free   bool // it goes there itself, which isn't held to the rules
+}
+
+func (t *watched) client(ctx context.Context) *Client {
+	asks, known := clientOf(ctx)
+	top := t.page
+	if t.kind() == "document" {
+		asks, _ = url.Parse(t.r.InitiatorOrigin)
+		known, top = t.r.InitiatorOrigin != "", ""
+	}
+	if !known {
+		return nil
+	}
+	if asks == nil {
+		return &Client{}
+	}
+	c := &Client{Space: t.spaceOf(asks.Hostname()), Secure: Trustworthy(asks), Free: t.kind() == "document"}
+	if u, err := url.Parse(top); err == nil && top != "" && !Trustworthy(u) {
+		c.Secure = false
+	}
+	return c
 }
 
 // Again is the request as the page made it, to be made once more.
@@ -166,7 +198,8 @@ type Answered struct {
 	Partition  string            // a cookies.PartitionKey: where partitioned ones of it go
 	Timing     *Timing           // nil if the answer never came to that
 	TLS        *tls.ConnectionState
-	Encoded    int // the length of the head as it came, over HTTP/1
+	Encoded    int    // the length of the head as it came, over HTTP/1
+	Text       string // that head, if it is known
 }
 
 // Came is a part of the body.
@@ -324,7 +357,7 @@ func (t *watched) goes(r *http.Request) {
 		return
 	}
 	s := t.step(r.Method, r.URL.String(), r.Header.Clone())
-	s.Wire, s.Cookies, s.Elsewhere = true, t.takes, t.elsewhere
+	s.Wire, s.Cookies, s.Elsewhere, s.Client = true, t.takes, t.elsewhere, t.client(r.Context())
 	if p := t.w.paceFor(r.URL); p != nil {
 		s.Rule = p.ID
 	}
@@ -354,6 +387,11 @@ func (t *watched) answered(r *http.Request, resp *http.Response, kept string) {
 	a := answerOf(t.id, r, resp)
 	a.Kept, a.Space = kept, t.spaceOf(r.URL.Hostname())
 	a.Timing = t.times.done()
+	if kept == "" && resp.ProtoMajor == 1 && a.Timing != nil && a.Timing.got != nil {
+		if a.Text = a.Timing.got.Head(); a.Text != "" {
+			a.Encoded = len(a.Text)
+		}
+	}
 	if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" && t.r.Method != http.MethodOptions {
 		t.preflight(r, a)
 		return
@@ -399,7 +437,7 @@ func headLength(resp *http.Response) int {
 // is a request of its own.
 func (t *watched) preflight(r *http.Request, a *Answered) {
 	s := t.step(r.Method, a.URL, a.Sent)
-	s.ID, s.Kind, s.Body, s.Wire, s.Gesture = t.id+".preflight", "preflight", nil, true, false
+	s.ID, s.Kind, s.Body, s.Wire, s.Gesture, s.Client = t.id+".preflight", "preflight", nil, true, false, t.client(r.Context())
 	a.ID = s.ID
 	t.w.tell(s)
 	t.w.tell(a)
@@ -541,6 +579,7 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 		return nil, ErrInspector
 	}
 	t.spaceOf = f.hosts.spaceOf
+	r.Header = WithAddedHeaders(ctx, r.Dest, r.Header)
 	if t.w.past.Load() > 0 && !strings.EqualFold(r.Cache, "only-if-cached") { // InspectorNetworkAgent::PrepareRequest
 		r.Cache = "reload"
 	}
