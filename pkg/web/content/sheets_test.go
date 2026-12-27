@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"godeep/pkg/web/fetch"
 )
 
 // w is the width scripts read back; T makes the page's elements anew.
@@ -66,4 +68,78 @@ func TestStyleSheetOfAnotherSite(t *testing.T) {
 	runCases(t, srv.URL, []scriptCase{
 		{"read", `async()=>{const [a,b]=document.styleSheets;let r;try{r=a.cssRules.length}catch(e){r=e.name}let i;try{i=a.insertRule("#a{width:1px}")}catch(e){i=e.name}return [r,i,b.cssRules.length,getComputedStyle(document.getElementById("a")).width].join()}`, `SecurityError,SecurityError,1,11px`},
 	})
+}
+
+// While nothing says that the document may have changed, its sheets are as they were:
+// a script that asks where a box is scrolled to relies on it.
+func TestSheetsChecked(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/l.css" {
+			w.Header().Set("Content-Type", "text/html")
+			io.WriteString(w, sheetPage)
+		}
+	}))
+	defer srv.Close()
+	p, err := LoadWithOptions(t.Context(), srv.URL, Options{Fetcher: fetch.New()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	told := 0
+	for _, js := range []string{
+		`$("a").scrollTop`,
+		`$("a").textContent = "x"`,
+		`globalThis.e = style("#a { width: 2px }")`,
+		`e.firstChild.data = "#a { width: 3px }"`,
+		`e.firstChild.appendData(" b {}")`,
+		`e.append("i {}")`,
+		`e.normalize()`,
+		`e.innerHTML = "u {}"`,
+		`e.media = "print"`,
+		`e.setAttribute("media", "all")`,
+		`e.removeAttribute("media")`,
+		`e.sheet.insertRule("q {}")`,
+		`$("l").disabled = true`,
+		`$("l").removeAttribute("disabled")`,
+		`document.body.append(e)`,
+		`globalThis.box = document.createElement("div"); box.append(e)`,
+		`e.textContent = "s {}"`,
+		`document.body.append(box)`,
+		`box.innerHTML = ""`,
+		`globalThis.root = box.attachShadow({mode: "open"}); root.innerHTML = "<style>p { width: 2px }</style><p>"; 0`,
+		`root.firstChild.firstChild.data = "p { width: 3px }"`,
+		`root.firstChild.media = "print"`,
+		`root.firstChild.remove()`,
+		`box.remove()`,
+		`document.body.append(box)`,
+		`box.className = "some"`,
+		`$("a").append(box)`,
+		`globalThis.f = new DocumentFragment(); f.append(document.createElement("p"), style("#a { width: 6px }")); $("a").append(f)`,
+		`$("a").lastChild.className = "other"`,
+		`$("a").replaceChildren()`,
+		`$("s").replaceChildren("#a { width: 5px }")`,
+		`$("s").remove()`,
+	} {
+		p.RefreshStyles()
+		p.ensureBox()
+		p.checkSheets()
+		p.sheets.dirty, p.sheets.stirred = false, false
+		if _, err := p.EvalConsole(js); err != nil {
+			t.Fatal(js, err)
+		}
+		if !p.sheets.checked {
+			told++
+			continue
+		}
+		p.sheets.dirty, p.sheets.stirred = false, false
+		if p.checkSheets(); p.sheets.dirty || p.sheets.stirred {
+			t.Errorf("%s changes a sheet and nothing says so", js)
+		}
+	}
+	if told != 12 { // coming and going is seen to at once
+		t.Errorf("%d changes in place were noticed", told)
+	}
+	if p.checkSheets(); !p.sheets.checked {
+		t.Error("the sheets are checked again and again")
+	}
 }

@@ -280,7 +280,7 @@ func (p *Page) LayoutBox(width float64, focused *dom.Node) *layout.Box {
 		if p.stylesDirty || p.Styles == nil {
 			p.RefreshStyles()
 		}
-		if p.lastBox == nil || p.boxDirty || math.Abs(p.lastWidth-width) > 0.5 || p.lastFocused != focused {
+		if p.lastBox == nil || p.boxDirty || math.Abs(p.lastWidth-width) > 0.5 || p.lastFocused != focused && !p.refocus(focused) {
 			p.lastFocused = focused
 			p.layoutPage(width)
 		}

@@ -354,6 +354,7 @@ func Boot(ctx context.Context, b Board) error {
 			s.Wait(ctx)
 		}
 		cd.start(ctx, tab)
+		startBootHealth(ctx, tab, env.FS, b.LogLabel, env.Log)
 		if b.SelfRestart != nil {
 			r := &selfRestarter{SelfRestart: *b.SelfRestart, fs: env.FS, label: b.LogLabel, log: env.Log, tab: tab, mgr: mgr, boot: env.Boot,
 				restart: func(ctx context.Context) {

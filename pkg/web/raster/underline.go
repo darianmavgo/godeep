@@ -56,22 +56,24 @@ func DrawLine(dst *image.NRGBA, x0, x1, y, thick float64, style string, c color.
 	case "dotted", "dashed":
 		drawDashes(dst, math.Floor(x0), math.Floor(x1), y, thick, style, c)
 	case "wavy":
-		drawWave(dst, x0, x1, y, thick, c)
+		drawWave(dst, x0, x1, y, thick, 1+2*math.Round(2*thick+0.5), 0.5+math.Round(3*thick+0.5), 0, c)
+	case "spelling": // under a word that is misspelled; thick is the zoom
+		drawWave(dst, x0, x1, y, thick, 6*thick, 5*thick, 0.25, c)
 	default:
 		FillRect(dst, x0, y, x1-x0, thick, c)
 	}
 }
 
 // drawWave draws the wave of Chromium: a curve for each wavelength, whose two
-// control points are over and under its middle.
-func drawWave(dst *image.NRGBA, x0, x1, y, thick float64, c color.NRGBA) {
-	long, high := 1+2*math.Round(2*thick+0.5), 0.5+math.Round(3*thick+0.5)
+// control points, high from it, are over and under its middle. shift is the part of a wave that it
+// starts later.
+func drawWave(dst *image.NRGBA, x0, x1, y, thick, long, high, shift float64, c color.NRGBA) {
 	const parts = 32
 	var points [3*parts + 1][2]float64 // a wave, and the ones beside it
 	for i := range points {
 		n, t := i/parts, float64(i%parts)/parts
 		a, b := 3*(1-t)*(1-t)*t, 3*(1-t)*t*t
-		points[i] = [2]float64{(float64(n-1) + (a+b)/2 + t*t*t) * long, 0.5 + (a-b)*high}
+		points[i] = [2]float64{(float64(n-1) + shift + (a+b)/2 + t*t*t) * long, 0.5 + (a-b)*high}
 	}
 	reach := int(math.Ceil(0.3*high + thick/2 + 1))
 	wide, top := int(long), int(math.Floor(y))-reach

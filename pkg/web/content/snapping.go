@@ -297,7 +297,10 @@ func (p *Page) ScrollRoom(n *dom.Node, in bool) (px [4]float64) {
 // maySnap reports whether a layout could move something to where it snaps.
 func (p *Page) maySnap() bool {
 	if !css.SnapSeen() {
-		if p.checkSheets(); p.styler == nil || p.sheets.dirty {
+		if !p.sheets.checked {
+			p.checkSheets()
+		}
+		if p.styler == nil || p.sheets.dirty {
 			p.loadSheets()
 		}
 	}

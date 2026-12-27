@@ -163,6 +163,15 @@ func (d *DOM) fast(op string, n *dom.Node, a []value.Value) (value.Value, bool) 
 			return value.Null(), true
 		}
 		return value.FromString(v), true
+	case "attrCount":
+		return value.Smi(int32(n.MarkedCount())), true
+	case "attrAt": // the name of one, or null
+		if len(a) == 1 && a[0].Kind() == value.KindSmi {
+			if l, i := n.MarkedNames(), int(a[0].Int()); i >= 0 && i < len(l) {
+				return value.FromString(l[i]), true
+			}
+			return value.Null(), true
+		}
 	case "watched":
 		if len(a) == 1 && a[0].Kind() == value.KindSmi {
 			return value.FromBool(d.watcher(n, n, uint8(a[0].Int())) != nil), true

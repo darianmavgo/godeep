@@ -410,7 +410,11 @@ func Run(ctx Ctx, h Host, fn *value.Function, this V, args []V) (V, error) {
 
 // RunWithTarget is Run with a new.target.
 func RunWithTarget(ctx Ctx, h Host, fn *value.Function, this V, args []V, newTarget V) (V, error) {
-	ba := Prepare(fn)
+	return RunAs(ctx, h, fn, Prepare(fn), this, args, newTarget)
+}
+
+// RunAs is RunWithTarget with ba for the code of fn, which has the same instructions.
+func RunAs(ctx Ctx, h Host, fn *value.Function, ba *BytecodeArray, this V, args []V, newTarget V) (V, error) {
 	keep := ba.IsAsync || ba.IsGenerator
 	var f *frame
 	if keep {
@@ -1506,7 +1510,7 @@ func StoreGlobal(ctx Ctx, h Host, name string, v V, strict bool, ic *value.Prope
 		}
 	}
 	if c != nil {
-		if c.V.Kind() == value.KindHole {
+		if c.V.Kind() == value.KindHole && !(c.Const && c.Repl) {
 			return throwName(h, name)
 		}
 		if c.Const {
@@ -1540,10 +1544,22 @@ func StoreGlobal(ctx Ctx, h Host, name string, v V, strict bool, ic *value.Prope
 // find looks for name in the scope chain. The result is the slot, or the
 // object of a with statement, or the variables added by eval.
 func find(ctx Ctx, h Host, e *value.Env, name string) (*value.Env, int, error) {
+	typed := false
 	for ; e != nil; e = e.Parent {
+		typed = typed || e.Info.Typed
 		if e.With != nil {
 			if name[0] == '.' || name[0] == '#' {
 				continue
+			}
+			if e.Info.Typed { // V8 asks only the object itself then
+				d, err := GetOwn(ctx, h, *e.With, name)
+				if err != nil {
+					return nil, 0, err
+				}
+				if d == nil {
+					continue
+				}
+				return e, -1, nil
 			}
 			ok, err := Has(ctx, h, *e.With, name)
 			if err != nil {
@@ -1569,6 +1585,12 @@ func find(ctx Ctx, h Host, e *value.Env, name string) (*value.Env, int, error) {
 		}
 		for i, n := range e.Info.Names {
 			if n == name {
+				if e.Info.Gone {
+					return e, -3, nil
+				}
+				if typed && e.Info.Kind == value.ModuleScope && e.Slots[i].Deref().Kind() == value.KindHole {
+					return nil, 0, Throw(h, "ReferenceError", "%s is not defined", name) // Context::Lookup knows no hole there
+				}
 				return e, i, nil
 			}
 		}
@@ -1591,6 +1613,9 @@ func lookup(ctx Ctx, h Host, env *value.Env, name string, mode int32) (v, recv V
 			if name[0] == '#' {
 				return value.FromSymbol(value.LoosePrivate(name)), V{}, nil
 			}
+			if name == ".newtarget" {
+				name = ".new.target" // where a function has stopped that has no use for it
+			}
 			err = Throw(h, "ReferenceError", "%s is not defined", name)
 		}
 		return v, V{}, err
@@ -1599,9 +1624,17 @@ func lookup(ctx Ctx, h Host, env *value.Env, name string, mode int32) (v, recv V
 		return v, *e.With, err
 	case i == -2:
 		return e.Dyn[name], V{}, nil
+	case i == -3:
+		if mode != 1 {
+			err = Throw(h, "ReferenceError", "%s is not defined", name)
+		}
+		return V{}, V{}, err
 	}
 	v = e.Slots[i].Deref()
 	if v.Kind() == value.KindHole && mode != 2 {
+		if name == ".this" && e.Info.Typed {
+			return V{}, V{}, Throw(h, "ReferenceError", "Cannot access 'this' from debugger")
+		}
 		return V{}, V{}, throwName(h, name)
 	}
 	return v, V{}, nil
@@ -1613,7 +1646,7 @@ func assignLookup(ctx Ctx, h Host, env *value.Env, name string, v V, mode int32)
 		return err
 	}
 	switch {
-	case e == nil:
+	case e == nil || i == -3:
 		return StoreGlobal(ctx, h, name, v, mode == 1, &value.PropertyIC{})
 	case i == -1:
 		return SetNamed(ctx, h, *e.With, name, v, mode == 1)
@@ -1669,9 +1702,23 @@ func redeclared(h Host, ba *BytecodeArray, name string) error {
 // EarlyError is, for Host.MakeError, a SyntaxError of a script that has not begun.
 const EarlyError = "early SyntaxError"
 
-// evalScope is where the vars of a sloppy direct eval go; nil for global.
+// evalScope is where the vars of a sloppy direct eval go; nil for global. With an error it is
+// the scope of a function that has stopped, which refuses them.
 func evalScope(h Host, env *value.Env, names []string) (*value.Env, error) {
+	typed := false
 	for e := env; e != nil; e = e.Parent {
+		if e.Info.Typed {
+			typed = true
+			continue
+		}
+		if typed {
+			if yes, err := typedScope(h, e, names); err != nil {
+				return e, err
+			} else if yes {
+				return e, nil
+			}
+			continue
+		}
 		for i, n := range e.Info.Names {
 			if i < len(e.Info.Lex) && (e.Info.Lex[i] || e.Info.Params) {
 				for _, m := range names {
@@ -1698,6 +1745,9 @@ func declareVars(ctx Ctx, h Host, f *frame) error {
 		if ba.IsEval {
 			e, err := evalScope(h, f.env, []string{n})
 			if err != nil {
+				if e != nil {
+					return err
+				}
 				continue
 			}
 			if e != nil {
@@ -1722,7 +1772,7 @@ func declareVars(ctx Ctx, h Host, f *frame) error {
 		}
 	}
 	for _, l := range ba.Lex {
-		if x := cells[l.Name]; x != nil && !(x.Repl && ba.opts.Repl) {
+		if x := cells[l.Name]; x != nil && !(x.Repl && ba.opts.Repl && x.Const == l.Const) {
 			return redeclared(h, ba, l.Name)
 		}
 		if i := g.Shape.Lookup(l.Name); i >= 0 && g.Shape.Flags(i)&value.Configurable == 0 {
@@ -1742,8 +1792,7 @@ func declareVars(ctx Ctx, h Host, f *frame) error {
 	}
 	for _, l := range ba.Lex {
 		if x := cells[l.Name]; x != nil { // functions of the earlier script use the new one
-			x.V, x.Const = value.Hole(), l.Const
-			continue
+			continue // and see its value until it is declared again
 		}
 		cells[l.Name] = &value.Cell{V: value.Hole(), Const: l.Const, Repl: ba.opts.Repl}
 	}
@@ -1768,6 +1817,29 @@ func declareVars(ctx Ctx, h Host, f *frame) error {
 		}
 	}
 	return nil
+}
+
+// typedScope reports whether e is where the vars of code go that was typed while a function
+// inside of e has stopped, and whether they can (DeclareEvalHelper).
+func typedScope(h Host, e *value.Env, names []string) (bool, error) {
+	module := e.Info.Kind == value.ModuleScope
+	eval := e.Info.Kind == value.EvalScope
+	if !module && !eval && e.Info.Kind != value.FunctionScope {
+		return false, nil
+	}
+	for _, n := range names {
+		i := indexName(e.Info.Names, n)
+		if eval && i < 0 && e.Parent != nil && e.Parent.Info.Kind == value.FunctionScope && !e.Parent.Info.Func && indexName(e.Parent.Info.Names, n) >= 0 {
+			return false, nil // a var of a strict eval, which has a scope of its own here
+		}
+		if _, dyn := e.Dyn[n]; module || i < 0 && !dyn && !e.Info.Func {
+			return false, Throw(h, "EvalError", "Identifier '%s' cannot be declared with 'var' in current evaluation scope, consider trying 'let' instead", n)
+		}
+		if i >= 0 && (e.Info.Lex[i] || e.Info.Params) {
+			return false, redeclared(h, nil, n)
+		}
+	}
+	return true, nil
 }
 
 func declareDyn(e *value.Env, n string) {

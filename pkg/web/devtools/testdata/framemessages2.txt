@@ -1,0 +1,211 @@
+=== Runtime.enable {}
+{
+ "method": "Runtime.executionContextCreated",
+ "params": {
+  "context": {
+   "auxData": {
+    "frameId": "F1",
+    "isDefault": true,
+    "type": "default"
+   },
+   "id": 3,
+   "name": "",
+   "origin": "SITE",
+   "uniqueId": "U1"
+  }
+ }
+}
+{
+ "method": "Runtime.executionContextCreated",
+ "params": {
+  "context": {
+   "auxData": {
+    "frameId": "F2",
+    "isDefault": true,
+    "type": "default"
+   },
+   "id": 2,
+   "name": "",
+   "origin": "SITE",
+   "uniqueId": "U2"
+  }
+ }
+}
+{
+ "method": "Runtime.executionContextCreated",
+ "params": {
+  "context": {
+   "auxData": {
+    "frameId": "F3",
+    "isDefault": true,
+    "type": "default"
+   },
+   "id": 1,
+   "name": "",
+   "origin": "SITE",
+   "uniqueId": "U3"
+  }
+ }
+}
+{
+ "method": "Runtime.consoleAPICalled",
+ "params": {
+  "args": [
+   {
+    "type": "string",
+    "value": "top"
+   }
+  ],
+  "executionContextId": 1,
+  "stackTrace": {
+   "callFrames": [
+    {
+     "columnNumber": 76,
+     "functionName": "",
+     "lineNumber": 0,
+     "scriptId": "S1",
+     "url": "SITE/"
+    }
+   ]
+  },
+  "timestamp": "T",
+  "type": "log"
+ }
+}
+{
+ "method": "Runtime.consoleAPICalled",
+ "params": {
+  "args": [
+   {
+    "type": "string",
+    "value": "inside"
+   }
+  ],
+  "executionContextId": 2,
+  "stackTrace": {
+   "callFrames": [
+    {
+     "columnNumber": 52,
+     "functionName": "",
+     "lineNumber": 0,
+     "scriptId": "S2",
+     "url": "SITE/in"
+    }
+   ]
+  },
+  "timestamp": "T",
+  "type": "log"
+ }
+}
+{
+ "method": "Runtime.consoleAPICalled",
+ "params": {
+  "args": [
+   {
+    "type": "string",
+    "value": "deep"
+   }
+  ],
+  "executionContextId": 3,
+  "stackTrace": {
+   "callFrames": [
+    {
+     "columnNumber": 38,
+     "functionName": "f",
+     "lineNumber": 0,
+     "scriptId": "S3",
+     "url": "SITE/deep"
+    }
+   ]
+  },
+  "timestamp": "T",
+  "type": "error"
+ }
+}
+{
+ "method": "Runtime.consoleAPICalled",
+ "params": {
+  "args": [
+   {
+    "type": "string",
+    "value": "later"
+   }
+  ],
+  "executionContextId": 2,
+  "stackTrace": {
+   "callFrames": [
+    {
+     "columnNumber": 25,
+     "functionName": "onload",
+     "lineNumber": 1,
+     "scriptId": "S2",
+     "url": "SITE/in"
+    }
+   ]
+  },
+  "timestamp": "T",
+  "type": "warning"
+ }
+}
+{
+ "method": "Runtime.exceptionThrown",
+ "params": {
+  "exceptionDetails": {
+   "columnNumber": 40,
+   "exception": {
+    "className": "ReferenceError",
+    "description": "ReferenceError: late is not defined\n    at onload (SITE/in:2:41)",
+    "objectId": "O",
+    "subtype": "error",
+    "type": "object"
+   },
+   "exceptionId": 1,
+   "executionContextId": 2,
+   "lineNumber": 1,
+   "scriptId": "S2",
+   "text": "Uncaught",
+   "url": "SITE/in"
+  },
+  "timestamp": "T"
+ }
+}
+{
+ "result": {}
+}
+=== Log.enable {}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression": "console.log(\"again\")"}
+{
+ "method": "Runtime.consoleAPICalled",
+ "params": {
+  "args": [
+   {
+    "type": "string",
+    "value": "again"
+   }
+  ],
+  "executionContextId": 1,
+  "stackTrace": {
+   "callFrames": [
+    {
+     "columnNumber": 8,
+     "functionName": "",
+     "lineNumber": 0,
+     "scriptId": "S4",
+     "url": ""
+    }
+   ]
+  },
+  "timestamp": "T",
+  "type": "log"
+ }
+}
+{
+ "result": {
+  "result": {
+   "type": "undefined"
+  }
+ }
+}

@@ -1,7 +1,9 @@
 package content
 
 import (
+	"godeep/pkg/web/trace"
 	"math"
+	"strconv"
 	"time"
 
 	"godeep/pkg/web/dom"
@@ -37,7 +39,12 @@ type MotionInfo struct {
 // made, and whenever something of it changes. It returns those that there are. A
 // nil fn ends it.
 func (p *Page) SpyMotions(fn func(m *MotionInfo, made bool)) []*MotionInfo {
-	p.motions.spy = fn
+	p.motions.told = fn
+	was := p.motions.spy != nil
+	p.motions.spy = p.motions.heeded()
+	if fn == nil && was && p.motions.spy != nil { // the recording still wants them
+		return nil
+	}
 	if p.Runtime == nil && (fn == nil || p.EnsureJS() != nil) {
 		return nil
 	}
@@ -175,4 +182,60 @@ func (p *Page) motionWait(d time.Duration) (wait time.Duration, ok bool) {
 		return 0, d <= 0
 	}
 	return time.Duration(min(float64(d)/rate, float64(longest))), true
+}
+
+// heeded is what is to be told of the animations: the Animations panel, a recording, both or none.
+func (m *motions) heeded() func(*MotionInfo, bool) {
+	told, traced := m.told, m.traced
+	switch {
+	case told == nil && traced == nil:
+		return nil
+	case traced == nil:
+		return told
+	case told == nil:
+		return func(i *MotionInfo, _ bool) { traced(i) }
+	}
+	return func(i *MotionInfo, made bool) { traced(i); told(i, made) }
+}
+
+// traceMotions has a recording hear of the animations, or no longer.
+func (p *Page) traceMotions(on bool) {
+	m := &p.motions
+	if p.Runtime == nil || p.trace == nil || on == (m.traced != nil) {
+		return
+	}
+	if m.traced = nil; on {
+		m.traced = p.traceMotion(map[int]string{})
+	}
+	was := m.spy != nil
+	if m.spy = m.heeded(); was != (m.spy != nil) {
+		_, _ = p.Runtime.Call("__motionSpy", m.spy != nil)
+	}
+}
+
+// traceMotion records the animations as they come and go. was has the state of each.
+func (p *Page) traceMotion(was map[int]string) func(*MotionInfo) {
+	const cat = "blink.animations,devtools.timeline,benchmark,rail"
+	active := func(state string) bool { return state == "pending" || state == "running" }
+	return func(m *MotionInfo) {
+		r := p.trace.On()
+		state, old := m.State, was[m.ID]
+		if m.Pending {
+			state = "pending"
+		}
+		if r == nil || state == old || !active(state) && !active(old) && old == "" {
+			return
+		}
+		was[m.ID] = state
+		e := trace.Event{Name: "Animation", Cat: cat, Ph: "n", ID: "0x" + strconv.FormatInt(int64(p.trace.Process)<<32|int64(uint32(m.ID)), 16), At: time.Now(),
+			Process: p.trace.Process, Thread: trace.Main, Args: trace.Args{"data": trace.Args{"state": m.State}}}
+		switch {
+		case !active(old) && active(state):
+			e.Ph = "b"
+			e.Args = trace.Args{"data": trace.Args{"id": strconv.Itoa(m.ID), "state": m.State, "displayName": m.CSS, "name": "", "nodeId": p.nodeID(m.Target), "nodeName": nodeName(m.Target)}}
+		case active(old) && !active(state):
+			e.Ph, e.Args = "e", trace.Args{"endData": trace.Args{"state": m.State}}
+		}
+		r.Add(e)
+	}
 }
