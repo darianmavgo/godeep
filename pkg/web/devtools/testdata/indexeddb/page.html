@@ -1,0 +1,23 @@
+<!doctype html><title>t</title><script>
+var state = "";
+const done = (r) => new Promise((yes, no) => { r.onsuccess = () => yes(r.result); r.onerror = () => no(r.error); });
+const fill = async () => {
+  const r = indexedDB.open("shelf", 2);
+  r.onupgradeneeded = () => {
+    const d = r.result, s = d.createObjectStore("books", { keyPath: "id", autoIncrement: true });
+    s.createIndex("by title", "title"); s.createIndex("tags", "tags", { multiEntry: true }); s.createIndex("both", ["title", "id"]);
+    d.createObjectStore("loose"); d.createObjectStore("empty");
+  };
+  const d = await done(r), t = d.transaction(["books", "loose"], "readwrite");
+  for (const title of ["three", "one", "two", "one"]) t.objectStore("books").put({ title, tags: [title, "all"], in: { room: 1, row: [1, 2] } });
+  const loose = [[-1.5, null], [0, undefined], [7, true], [new Date(5), -0], ["", NaN], ["a", "words"], ["\u00e9", 12345678901234567890n],
+    [new Uint8Array([1, 2, 255]), new Uint8Array([1, 2, 255])], [[1, "x"], new Date(86400000)], [[1, ["y"]], /a.b/gi],
+    [[2], new Map([["k", { a: 1 }], [{ b: 2 }, "v"]])], [[3], new Set([1, "two", { three: 3 }])], [[4], [1, , "three", { four: 4 }]],
+    [[5], new TypeError("wrong")], [[6], { a: 1, b: "two", c: null, d: undefined, e: [1], f: { g: 1 }, h: 8 }], [[7], new ArrayBuffer(3)],
+    [[8], new Blob(["abc"], { type: "text/plain" })], [[9], Object("boxed")], [[10], "long ".repeat(60)], [[11], { long: "long ".repeat(60) }],
+    [[12], Array.from({ length: 120 }, (_, i) => i)]];
+  for (const [k, v] of loose) t.objectStore("loose").put(v, k);
+  await new Promise((yes) => t.oncomplete = yes);
+};
+fill().then(() => state = "ready", (e) => state = "failed: " + e);
+</script>

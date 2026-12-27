@@ -1,0 +1,24 @@
+{"databaseName":"shelf","objectStoreName":"loose","skipCount":0,"pageSize":50}
+{"databaseName":"shelf","objectStoreName":"books","skipCount":0,"pageSize":2}
+{"databaseName":"shelf","objectStoreName":"books","skipCount":2,"pageSize":2}
+{"databaseName":"shelf","objectStoreName":"books","skipCount":3,"pageSize":2}
+{"databaseName":"shelf","objectStoreName":"books","skipCount":4,"pageSize":2}
+{"databaseName":"shelf","objectStoreName":"books","skipCount":9,"pageSize":2}
+{"databaseName":"shelf","objectStoreName":"books","skipCount":1,"pageSize":0}
+{"databaseName":"shelf","objectStoreName":"books","indexName":"by title","skipCount":0,"pageSize":3}
+{"databaseName":"shelf","objectStoreName":"books","indexName":"tags","skipCount":3,"pageSize":3}
+{"databaseName":"shelf","objectStoreName":"books","indexName":"both","skipCount":0,"pageSize":1}
+{"databaseName":"shelf","objectStoreName":"books","indexName":"","skipCount":0,"pageSize":1}
+{"databaseName":"shelf","objectStoreName":"books","indexName":"none","skipCount":0,"pageSize":1}
+{"databaseName":"shelf","objectStoreName":"none","skipCount":0,"pageSize":1}
+{"databaseName":"none","objectStoreName":"none","skipCount":0,"pageSize":1}
+{"databaseName":"shelf","objectStoreName":"empty","skipCount":0,"pageSize":1}
+{"databaseName":"shelf","objectStoreName":"empty","skipCount":2,"pageSize":1}
+{"databaseName":"shelf","objectStoreName":"books","skipCount":0,"pageSize":1,"keyRange":{"lower":{"type":"number","number":2},"lowerOpen":true,"upperOpen":false}}
+{"databaseName":"shelf","objectStoreName":"books","skipCount":0,"pageSize":5,"keyRange":{"lower":{"type":"number","number":3},"upper":{"type":"number","number":4},"lowerOpen":false,"upperOpen":true}}
+{"databaseName":"shelf","objectStoreName":"books","indexName":"by title","skipCount":0,"pageSize":1,"keyRange":{"lower":{"type":"string","string":"p"},"lowerOpen":false,"upperOpen":false}}
+{"databaseName":"shelf","objectStoreName":"books","skipCount":0,"pageSize":1,"keyRange":{"lower":{"type":"number"},"lowerOpen":false,"upperOpen":false}}
+{"databaseName":"shelf","objectStoreName":"books","skipCount":0,"pageSize":1,"keyRange":{"lower":{"type":"date","date":5},"lowerOpen":false,"upperOpen":false}}
+{"databaseName":"shelf","objectStoreName":"books","skipCount":0,"pageSize":1,"keyRange":{"lowerOpen":false,"upperOpen":false}}
+{"databaseName":"shelf","objectStoreName":"books","skipCount":0}
+{"databaseName":"shelf","objectStoreName":"books","skipCount":-1,"pageSize":1}
