@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -48,9 +49,12 @@ const said = () => log.splice(0).join("\n") + "\n:focus " + document.activeEleme
 	}
 	say := func(c asker) string {
 		var b strings.Builder
+		at := time.Now()
 		for _, s := range steps {
+			at = at.Add(50 * time.Millisecond) // a busy computer makes no long press of a tap
+			stamp := strconv.FormatFloat(float64(at.UnixMicro())/1e6, 'f', 6, 64)
 			b.WriteString("=== " + s[0] + " " + s[1] + "\n")
-			for _, m := range c.do("Input.dispatchTouchEvent", `{"type":"`+s[0]+`","touchPoints":`+s[1]+`}`) {
+			for _, m := range c.do("Input.dispatchTouchEvent", `{"type":"`+s[0]+`","timestamp":`+stamp+`,"touchPoints":`+s[1]+`}`) {
 				if _, why, ok := strings.Cut(m, `"message":"`); ok {
 					b.WriteString("error: " + why[:strings.Index(why, `"`)] + "\n")
 				}

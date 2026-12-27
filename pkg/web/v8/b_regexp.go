@@ -410,59 +410,6 @@ func (iso *Isolate) installRegExp() {
 		})
 	}
 
-	iso.getter(p, "source", "source", func(_ Ctx, this V, _ []V) (V, error) {
-		if this.Kind() == value.KindObject {
-			if d := this.Obj().RegExpData(); d != nil {
-				return str(escapeSource(d.Pattern)), nil
-			}
-			if this.Obj() == p {
-				return str("(?:)"), nil
-			}
-		}
-		return V{}, iso.typeError("RegExp.prototype.source getter called on non-RegExp object")
-	})
-	flags := []struct {
-		c    byte
-		name string
-	}{{'d', "hasIndices"}, {'g', "global"}, {'i', "ignoreCase"}, {'l', "linear"}, {'m', "multiline"}, {'s', "dotAll"}, {'u', "unicode"}, {'v', "unicodeSets"}, {'y', "sticky"}}
-	for _, f := range flags {
-		if f.name == "linear" && !iso.experimentalRegexp {
-			continue
-		}
-		iso.getter(p, f.name, f.name, func(_ Ctx, this V, _ []V) (V, error) {
-			if this.Kind() == value.KindObject {
-				if d := this.Obj().RegExpData(); d != nil {
-					return boolv(strings.IndexByte(d.Flags, f.c) >= 0), nil
-				}
-				if this.Obj() == p {
-					return V{}, nil
-				}
-			}
-			if !this.IsObject() {
-				return V{}, iso.typeError("RegExp.prototype.%s getter called on non-object %s", f.name, ignition.Describe2(this))
-			}
-			return V{}, iso.typeError("RegExp.prototype.%s getter called on non-RegExp object", f.name)
-		})
-	}
-	iso.getter(p, "flags", "flags", func(ctx Ctx, this V, _ []V) (V, error) {
-		if !this.IsObject() {
-			return V{}, iso.typeError("RegExp.prototype.flags getter called on non-object %s", ignition.Describe2(this))
-		}
-		var b []byte
-		for _, f := range flags {
-			if f.name == "linear" && !iso.experimentalRegexp {
-				continue
-			}
-			v, err := ignition.GetV(ctx, iso, this, f.name)
-			if err != nil {
-				return V{}, err
-			}
-			if v.Truthy() {
-				b = append(b, f.c)
-			}
-		}
-		return str(string(b)), nil
-	})
 	iso.intr["RegExpExec"] = iso.method(p, "exec", 1, func(ctx Ctx, this V, a []V) (V, error) {
 		if this.Kind() != value.KindObject || this.Obj().RegExpData() == nil {
 			return V{}, iso.incompatible("RegExp.prototype.exec", this)
@@ -481,6 +428,62 @@ func (iso *Isolate) installRegExp() {
 		}
 		return iso.matchResult(pr, in, sv, c), nil
 	})
+	getters := map[string]func(Ctx, V, []V) (V, error){}
+	getters["source"] = func(_ Ctx, this V, _ []V) (V, error) {
+		if this.Kind() == value.KindObject {
+			if d := this.Obj().RegExpData(); d != nil {
+				return str(escapeSource(d.Pattern)), nil
+			}
+			if this.Obj() == p {
+				return str("(?:)"), nil
+			}
+		}
+		return V{}, iso.typeError("RegExp.prototype.source getter called on non-RegExp object")
+	}
+	flags := []struct {
+		c    byte
+		name string
+	}{{'d', "hasIndices"}, {'g', "global"}, {'i', "ignoreCase"}, {'l', "linear"}, {'m', "multiline"}, {'s', "dotAll"}, {'u', "unicode"}, {'v', "unicodeSets"}, {'y', "sticky"}}
+	for _, f := range flags {
+		getters[f.name] = func(_ Ctx, this V, _ []V) (V, error) {
+			if this.Kind() == value.KindObject {
+				if d := this.Obj().RegExpData(); d != nil {
+					return boolv(strings.IndexByte(d.Flags, f.c) >= 0), nil
+				}
+				if this.Obj() == p {
+					return V{}, nil
+				}
+			}
+			if !this.IsObject() {
+				return V{}, iso.typeError("RegExp.prototype.%s getter called on non-object %s", f.name, ignition.Describe2(this))
+			}
+			return V{}, iso.typeError("RegExp.prototype.%s getter called on non-RegExp object", f.name)
+		}
+	}
+	getters["flags"] = func(ctx Ctx, this V, _ []V) (V, error) {
+		if !this.IsObject() {
+			return V{}, iso.typeError("RegExp.prototype.flags getter called on non-object %s", ignition.Describe2(this))
+		}
+		var b []byte
+		for _, f := range flags {
+			if f.name == "linear" && !iso.experimentalRegexp {
+				continue
+			}
+			v, err := ignition.GetV(ctx, iso, this, f.name)
+			if err != nil {
+				return V{}, err
+			}
+			if v.Truthy() {
+				b = append(b, f.c)
+			}
+		}
+		return str(string(b)), nil
+	}
+	for _, name := range []string{"dotAll", "flags", "global", "hasIndices", "ignoreCase", "multiline", "source", "sticky", "unicode", "unicodeSets", "linear"} { // as in V8
+		if name != "linear" || iso.experimentalRegexp {
+			iso.getter(p, name, name, getters[name])
+		}
+	}
 	def := func(name string, n int, sym *value.Symbol, f func(ctx Ctx, this V, in *regexp.Input, s V, a []V) (V, error)) {
 		g := func(ctx Ctx, this V, a []V) (V, error) {
 			if !this.IsObject() {

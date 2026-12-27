@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/cookies"
 	"godeep/pkg/web/fetch"
@@ -26,6 +27,7 @@ type tab struct {
 	fetcher *fetch.Fetcher
 	page    *content.Page
 	bus     *content.BroadcastBus
+	store   *settings.Store
 	mu      sync.Mutex
 	queue   []func(*content.Page)
 	shown   func()
@@ -52,7 +54,18 @@ func (t *tab) Reload(bool) { t.Navigate(t.page.URL) }
 
 func (t *tab) Navigate(address string) {
 	was := t.page
-	p, err := content.LoadWithOptions(fetch.WithWatch(t.ctx, &t.watch), address, content.Options{ViewportWidth: 800, ViewportHeight: 600, Fetcher: t.fetcher, Broadcast: t.bus, WallClock: true, Emulation: t.device})
+	opt := content.Options{ViewportWidth: 800, ViewportHeight: 600, Fetcher: t.fetcher, Broadcast: t.bus, Store: t.store, WallClock: true, Emulation: t.device}
+	load := func() (*content.Page, error) {
+		if file, ok := strings.CutPrefix(address, "file:///"); ok {
+			b, err := os.ReadFile(file)
+			if err != nil {
+				return nil, err
+			}
+			return content.LoadHTMLWithOptions(fetch.WithWatch(t.ctx, &t.watch), address, string(b), opt)
+		}
+		return content.LoadWithOptions(fetch.WithWatch(t.ctx, &t.watch), address, opt)
+	}
+	p, err := load()
 	if err != nil {
 		t.t.Error(err)
 		return

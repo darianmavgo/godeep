@@ -4,6 +4,7 @@ import (
 	"maps"
 	"math"
 	"slices"
+	"time"
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/dom"
@@ -38,6 +39,7 @@ func (in *input) touch(c *Call) (any, error) {
 		Type        string
 		TouchPoints []touchPoint
 		Modifiers   int
+		Timestamp   float64 // seconds since 1970
 	}
 	if err := c.Bind(&a); err != nil {
 		return nil, err
@@ -60,6 +62,10 @@ func (in *input) touch(c *Call) (any, error) {
 	case a.Type != "touchStart" && len(in.fingers) == 0:
 		return nil, invalid("Must send a TouchStart first to start a new touch.")
 	}
+	var when time.Time
+	if a.Timestamp > 0 {
+		when = time.UnixMicro(int64(a.Timestamp * 1e6))
+	}
 	points, named := map[int]content.Finger{}, 0
 	for i, at := range a.TouchPoints {
 		id := i
@@ -72,7 +78,7 @@ func (in *input) touch(c *Call) (any, error) {
 				return nil, invalid("TouchPoint id '%d' is out of valid range.", id)
 			}
 		}
-		f := content.Finger{ID: id, X: *at.X, Y: *at.Y, RadiusX: or(at.RadiusX, 1), RadiusY: or(at.RadiusY, 1), Angle: or(at.RotationAngle, 0), Force: or(at.Force, 1)}
+		f := content.Finger{ID: id, X: *at.X, Y: *at.Y, RadiusX: or(at.RadiusX, 1), RadiusY: or(at.RadiusY, 1), Angle: or(at.RotationAngle, 0), Force: or(at.Force, 1), When: when}
 		if !float32s(f.X, f.Y) {
 			return nil, invalid("Invalid coordinates")
 		}
@@ -107,7 +113,7 @@ func (in *input) touch(c *Call) (any, error) {
 		if a.Type == "touchEnd" {
 			delete(all, id)
 			if there {
-				do = append(do, func(p *content.Page, focused *dom.Node) content.ClickResult { return p.FingerUp(id, focused) })
+				do = append(do, func(p *content.Page, focused *dom.Node) content.ClickResult { return p.FingerUp(id, when, focused) })
 			}
 			continue
 		}
@@ -134,7 +140,7 @@ func (in *input) touch(c *Call) (any, error) {
 		})
 	} else if len(a.TouchPoints) == 0 {
 		for _, id := range slices.Sorted(maps.Keys(all)) {
-			do = append(do, func(p *content.Page, focused *dom.Node) content.ClickResult { return p.FingerUp(id, focused) })
+			do = append(do, func(p *content.Page, focused *dom.Node) content.ClickResult { return p.FingerUp(id, when, focused) })
 		}
 		clear(all)
 	}

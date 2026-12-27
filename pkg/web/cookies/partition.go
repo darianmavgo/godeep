@@ -105,6 +105,14 @@ func RegistrableDomain(host string) string {
 	return h
 }
 
+// Registrable reports whether RegistrableDomain is that of an owner, not host itself for
+// want of one.
+func Registrable(host string) bool {
+	h := canonicalHost(host)
+	_, err := publicsuffix.EffectiveTLDPlusOne(h)
+	return err == nil && net.ParseIP(h) == nil
+}
+
 // publicSuffix reports whether anyone may have a name under host, so that
 // what is below it are different sites.
 func publicSuffix(host string) bool {

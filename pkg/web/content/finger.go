@@ -28,6 +28,14 @@ type Finger struct {
 	X, Y             float64
 	RadiusX, RadiusY float64
 	Angle, Force     float64
+	When             time.Time // when it did that; now if zero
+}
+
+func orNow(t time.Time) time.Time {
+	if t.IsZero() {
+		return time.Now()
+	}
+	return t
 }
 
 // theMouse is the finger that the mouse is.
@@ -163,8 +171,9 @@ func (p *Page) FingersMove(l []Finger) (res ClickResult) {
 	return res
 }
 
-// FingerUp lifts the finger with an ID. That is a tap if it hasn't moved.
-func (p *Page) FingerUp(id int, currentFocus *dom.Node) (res ClickResult) {
+// FingerUp lifts the finger with an ID, at when or now. That is a tap if it hasn't
+// moved and wasn't there for long.
+func (p *Page) FingerUp(id int, when time.Time, currentFocus *dom.Node) (res ClickResult) {
 	if p == nil || p.Doc == nil {
 		return res
 	}
@@ -175,7 +184,7 @@ func (p *Page) FingerUp(id int, currentFocus *dom.Node) (res ClickResult) {
 		}
 		if in.f.page != nil {
 			in.f.page.Held = p.Held
-			p.frameResult(in.in, in.f, in.f.page.FingerUp(id, in.f.focus), &res)
+			p.frameResult(in.in, in.f, in.f.page.FingerUp(id, when, in.f.focus), &res)
 			if res.Focus == nil && in.f.focus != nil && currentFocus != in.in { // the frame has it now
 				p.dispatchFocus(currentFocus, in.in)
 				res.Focus = in.in
@@ -184,7 +193,7 @@ func (p *Page) FingerUp(id int, currentFocus *dom.Node) (res ClickResult) {
 		return res
 	}
 	if f := p.fingers[id]; f != nil {
-		return p.liftFinger(f, currentFocus)
+		return p.liftFinger(f, when, currentFocus)
 	}
 	return res
 }
@@ -232,7 +241,7 @@ func (p *Page) fingerDown(at Finger) (res ClickResult, took bool) {
 		return res, false // these follow the mouse
 	}
 	x, y := at.X-p.scrollX, at.Y-p.scrollY
-	f := &finger{Finger: at, target: target, fromX: x, fromY: y, atX: x, atY: y, since: time.Now(), sure: true, many: len(p.fingers) > 0}
+	f := &finger{Finger: at, target: target, fromX: x, fromY: y, atX: x, atY: y, since: orNow(at.When), sure: true, many: len(p.fingers) > 0}
 	if f.many {
 		for _, one := range p.fingers {
 			one.many = true
@@ -375,10 +384,11 @@ func (p *Page) fingerUp(docX, docY float64, currentFocus *dom.Node) (res ClickRe
 	if f.Force = 0; p.press.finger != f {
 		f.refused = true
 	}
-	return p.liftFinger(f, currentFocus)
+	return p.liftFinger(f, time.Time{}, currentFocus)
 }
 
-func (p *Page) liftFinger(f *finger, currentFocus *dom.Node) (res ClickResult) {
+func (p *Page) liftFinger(f *finger, when time.Time, currentFocus *dom.Node) (res ClickResult) {
+	long := orNow(when).Sub(f.since) > fingerLong
 	delete(p.fingers, f.ID)
 	if p.press.finger == f {
 		p.press = press{}
@@ -387,7 +397,7 @@ func (p *Page) liftFinger(f *finger, currentFocus *dom.Node) (res ClickResult) {
 	res.Handled, res.Changed = true, true
 	stopped := p.fingerCall("__touchUp", p.fingerInit(f.target, f.now(p), 0), f.sure)
 	p.ConsumeDOMChanged()
-	if p.consumePending(&res) || f.far || f.many || f.refused || stopped || time.Since(f.since) > fingerLong {
+	if p.consumePending(&res) || f.far || f.many || f.refused || stopped || long {
 		return res
 	}
 	// A tap: now the page hears of a mouse that comes, presses and lets go, where the

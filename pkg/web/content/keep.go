@@ -195,7 +195,7 @@ func (p *Page) returnIn() {
 	p.kept.Store(nil)
 	p.left = false
 	p.broadcast.Register(p)
-	if p.store != nil && p.origin != "" { // others have written meanwhile
+	if p.store != nil && p.storageKey() != "" { // others have written meanwhile
 		if m, err := p.store.WebStorageList(p.ctxOrBG(), p.storageKey()); err == nil {
 			p.localStorage = m
 		}

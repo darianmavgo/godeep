@@ -39,3 +39,19 @@ say("<table><col style='width:3px'><col><tr style='height:20px'><th>a<th>b</tabl
 		t.Errorf("%v\n%s", err, got)
 	}
 }
+
+// align-content places what is in a block, also in an item of a flex box that is a span or
+// gets its height from its row. The sizes are those of Chromium 162.
+func TestAlignContentInItems(t *testing.T) {
+	const page = `<!doctype html><style>*{font:12px Arial;margin:0;padding:0}li{display:flex;height:22px;align-items:center}.t{height:inherit;align-content:center}
+ol{display:flex;height:40px}ol>*{align-content:center;width:50px}</style><ul><li><span class=t id=a>Text</span><li><div class=t id=b>Text</div></ul><ol><span id=c>x</span><div id=d>x</div><div id=e><p style="height:80%">x</p></div></ol>`
+	p, err := LoadHTML(t.Context(), "https://a.test/", page, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	got, err := p.EvalV8(t.Context(), `[..."abcde"].map((i) => { const e = document.getElementById(i), r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().y - e.getBoundingClientRect().y; }).join()`)
+	if want := "4,4,13,13,4"; err != nil || got != want {
+		t.Errorf("%v: %s, want %s", err, got, want)
+	}
+}
