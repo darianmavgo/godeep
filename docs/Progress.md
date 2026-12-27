@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1331 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1332 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1497,6 +1497,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | a wrong value leaves the one before it | 2026-12-23 22:34 | n/a |  | color: red; color: new-function(...) stays red, and display: flex; display: -ms-flexbox stays flex. For position, display, colors, alignment and flex keywords. Left: the other properties. |
 | animations of custom properties | 2026-12-24 07:49 |  |  | Keyframes move a page's own variables, by their registered type (length, angle, number, color) or switching half way, and every other property that they could not change before: z-index, clip-path, object-position, svg x and y, display and so on. Before, such keyframes did nothing. Host tests and the shared web tests' animation part; not run on Parallels or the Mac. Left: transitions of these (transition-behavior: allow-discrete), CSS.registerProperty, lists of different lengths, and moving svg geometry on screen. |
 | animations that add to a value | 2026-12-24 07:33 |  |  | animation-composition and composite add and accumulate for lengths, numbers, transforms and shadows. Corner shapes move too. Scripts that run while a page loads see its animations on their way, not only their end, and an element that is animated before it is first drawn shows it. Host tests and the shared web tests' animation part; not run on Parallels or the Mac. Left: accumulate is the same as add, and the numbers of x, y and other svg geometry don't move. |
+| buttons and fields: the browser's rules set what Chromium's do | 2026-12-27 08:37 | n/a |  | The Computed tab lists the same properties for a button as Chromium 162 does, checked side by side on an offline copy of a WordPress login page; dark buttons have Chromium's white border. 20 of Chromium's form tests give the same results as before. Left: wider layout test comparison of this change; the button is 1/32 px wider than in Chromium. Not tried on the Mac. |
 | calc() with exponents; isolate for blocks | 2026-12-27 06:15 | n/a |  | calc(100% + 1e+06px), as scripts read it back, was ignored; blocks have unicode-bidi: isolate in the browser's sheet. Not tried on the Mac. |
 | calculated numbers | 2026-12-24 05:24 |  |  | calc(), min(), clamp(), sin(), pow() and the like work in every property that takes numbers, angles, times or percentages; 74 of 81 declarations have Chromium's computed value, the rest are shorthands, oklch() and three oddities. Not run on GoDeep yet |
 | cascade layers and shorthands with variables | 2026-12-23 14:54 |  |  | @layer order, shorthands made of variables, mod(), round() and the like, and monospace text at 13 px. GitHub's colours and heading sizes are Chrome's. Not yet seen on Parallels or the Mac |
