@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"image"
+	"time"
 )
 
 // A page's scripts can run for longer than a picture of a video lasts. The
@@ -53,20 +54,38 @@ func (p *Page) LateVideos() (out []*LateVideo) {
 func (v *LateVideo) Next(under *image.NRGBA) (img *image.NRGBA, at image.Rectangle, changed, on bool) {
 	pl := v.pl
 	pl.mu.Lock()
-	defer pl.mu.Unlock()
 	if v.not || pl.closed || !pl.running || pl.gen != v.gen {
+		pl.mu.Unlock()
 		return v.img, v.seen, false, false
 	}
 	now := pl.now()
 	if len(pl.frames) == 0 || pl.frames[0].at > now {
+		pl.mu.Unlock()
 		return v.img, v.seen, false, true
 	}
-	if v.img == nil && !v.find(under) {
-		v.not = true
-		return nil, v.seen, false, false
+	if v.img == nil {
+		was, paintedAt := pl.late.painted, pl.late.at
+		pl.mu.Unlock()
+		ok := v.findWith(under, was, paintedAt)
+		pl.mu.Lock()
+		if !ok || pl.late.at != paintedAt {
+			v.img, v.not = nil, true
+			pl.mu.Unlock()
+			return nil, v.seen, false, false
+		}
+		if v.not || pl.closed || !pl.running || pl.gen != v.gen {
+			pl.mu.Unlock()
+			return v.img, v.seen, false, false
+		}
+		now = pl.now()
+		if len(pl.frames) == 0 || pl.frames[0].at > now {
+			pl.mu.Unlock()
+			return v.img, v.seen, false, true
+		}
 	}
+	lateTol := time.Duration(pl.rate * float64(pictureLate))
 	n := 1
-	for n < len(pl.frames) && pl.frames[n].at <= now {
+	for n < len(pl.frames) && pl.frames[n].at <= now-lateTol {
 		pl.dropped++
 		pl.recycle(pl.frames[n-1].img)
 		n++
@@ -74,30 +93,42 @@ func (v *LateVideo) Next(under *image.NRGBA) (img *image.NRGBA, at image.Rectang
 	f := pl.frames[n-1]
 	pl.frames = append(pl.frames[:0], pl.frames[n:]...)
 	pl.wake.Broadcast()
-	if f.img.Rect.Size() != pl.late.at.Size() || f.size != pl.pic.size { // the page must see to that
+	if pl.pic == nil || f.img.Rect.Size() != pl.late.at.Size() || f.size != pl.pic.size { // the page must see to that
 		pl.dropped++
 		pl.recycle(f.img)
+		pl.mu.Unlock()
 		return v.img, v.seen, false, true
 	}
-	pl.recycle(pl.late.frame)
-	pl.late.frame, pl.late.gen = f.img, pl.gen
+	paintedAt := pl.late.at
 	pl.shown++
 	pl.notes.picture(true)
+	pl.mu.Unlock()
 	for i, runs := range v.runs {
-		from := f.img.Pix[(v.seen.Min.Y+i-pl.late.at.Min.Y)*f.img.Stride:]
+		from := f.img.Pix[(v.seen.Min.Y+i-paintedAt.Min.Y)*f.img.Stride:]
 		to := v.img.Pix[i*v.img.Stride:]
-		off := int32(v.seen.Min.X - pl.late.at.Min.X)
+		off := int32(v.seen.Min.X - paintedAt.Min.X)
 		for ; len(runs) > 1; runs = runs[2:] {
 			copy(to[4*(runs[0]-off):4*(runs[1]-off)], from[4*runs[0]:4*runs[1]])
 		}
 	}
+	pl.mu.Lock()
+	if pl.closed || pl.gen != v.gen {
+		pl.recycle(f.img)
+	} else {
+		pl.recycle(pl.late.frame)
+		pl.late.frame, pl.late.gen = f.img, pl.gen
+	}
+	pl.mu.Unlock()
 	return v.img, v.seen, true, true
 }
 
 // find finds where under shows the picture that was painted last. It reports
 // false if that is less than half of it.
 func (v *LateVideo) find(under *image.NRGBA) bool {
-	was, at := v.pl.late.painted, v.pl.late.at
+	return v.findWith(under, v.pl.late.painted, v.pl.late.at)
+}
+
+func (v *LateVideo) findWith(under, was *image.NRGBA, at image.Rectangle) bool {
 	v.seen = at.Intersect(under.Rect)
 	if was == nil || was.Rect.Size() != at.Size() || v.seen.Empty() {
 		return false

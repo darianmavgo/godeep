@@ -2167,6 +2167,22 @@ func (p *Page) HasMedia() bool {
 	return p.newMedia
 }
 
+// PlayingVideo reports whether any video element on the page is actively playing.
+func (p *Page) PlayingVideo() bool {
+	if p == nil || p.mediaEls == nil {
+		return false
+	}
+	for _, pl := range p.mediaEls.players {
+		pl.mu.Lock()
+		playing := pl.running && pl.stream(false) != nil
+		pl.mu.Unlock()
+		if playing {
+			return true
+		}
+	}
+	return false
+}
+
 // closeMedia stops every player.
 func (p *Page) closeMedia() {
 	p.closeFloat()

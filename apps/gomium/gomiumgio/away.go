@@ -98,7 +98,7 @@ func (w *Tab) script(run func(p *content.Page, focused *dom.Node) content.ClickR
 		} else if res.Focus != nil {
 			focused = res.Focus
 		}
-		return tickResult{dirty: p.ConsumeDOMChanged() || res.Changed}, focused
+		return tickResult{dirty: p.TakeDirty() || res.Changed}, focused
 	}, func() { then(res) })
 	w.takeBack(max(time.Millisecond, time.Until(ws.waitUntil)))
 }
@@ -308,6 +308,9 @@ func (w *Tab) keepMargin(gtx layout.Context, painted bool) {
 	case m.img == nil || m.img.Rect.Size() != size || m.scale != scale:
 		*m = margin{img: image.NewNRGBA(image.Rectangle{Max: size}), scale: scale, lo: top + h, hi: top + h, at: gtx.Now, of: ws.paints}
 	case m.of != ws.paints:
+		if ws.page.PlayingVideo() {
+			return
+		}
 		if left := marginEvery - gtx.Now.Sub(m.at); left > 0 {
 			soon(left)
 			return

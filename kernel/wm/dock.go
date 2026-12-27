@@ -4,6 +4,7 @@ import (
 	"context"
 	"image"
 	"image/color"
+	"slices"
 
 	"godeep/kernel/input"
 	"godeep/kernel/style"
@@ -56,6 +57,9 @@ func normalizeDockConfig(cfg DockConfig) DockConfig {
 func (m *Manager) SetDock(ctx context.Context, cfg DockConfig, items []DockItem) error {
 	return m.do(ctx, func() {
 		cfg = normalizeDockConfig(cfg)
+		if m.dock.cfg == cfg && slices.Equal(m.dock.items, items) {
+			return
+		}
 		oldReserve := m.dockReserves()
 		oldVis := m.dockVisible()
 		oldBox := m.dock.box.Union(m.dock.tipBox)
@@ -84,7 +88,7 @@ func (m *Manager) SetDock(ctx context.Context, cfg DockConfig, items []DockItem)
 				m.retile()
 			}
 			m.damage = m.all()
-		} else if oldVis != newVis || oldBox != m.dock.box || newVis {
+		} else if oldVis != newVis || oldBox != m.dock.box.Union(m.dock.tipBox) {
 			m.damage = m.damage.Union(oldBox).Union(m.dock.box).Union(m.dock.tipBox)
 		}
 	})

@@ -2,6 +2,7 @@ package content
 
 import (
 	"image"
+	"slices"
 
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
@@ -23,7 +24,7 @@ const most = 100
 // nil if all of the page is to be painted again.
 func (p *Page) look(res *css.Result) *surroundings {
 	if !p.motions.shown || p.frameDirty || p.boxDirty || p.lastBox == nil || p.lastBox.Node == nil || p.MenuOpen() || p.bubble != nil ||
-		len(res.Nodes) > most || p.svgUses && len(res.Drawn) > 0 {
+		len(res.Nodes) > most || p.svgUses && slices.ContainsFunc(res.Drawn, isSharedSVGNode) {
 		return nil
 	}
 	s := &surroundings{}

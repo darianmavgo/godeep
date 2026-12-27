@@ -827,7 +827,10 @@ func (p *Page) refreshStyles() {
 		p.underStale = p.underStale || turned
 		p.retransform(res.Turned)
 		p.recolor(res.Recolored)
-		p.redraw(res.Drawn)
+		dirty := p.frameDirty
+		if all := p.redraw(res.Drawn); !all && !p.boxDirty {
+			p.frameDirty = dirty
+		}
 		if !p.repaint(around) {
 			p.frameDirty = true
 		}
@@ -1354,8 +1357,20 @@ func (p *Page) drawSVG(n *dom.Node, again bool, defs func() map[string]*dom.Node
 	return true, uses
 }
 
-// redraw makes the svg pictures anew that these elements are in.
-func (p *Page) redraw(nodes []*dom.Node) {
+// isSharedSVGNode reports whether n belongs to an SVG element or subtree that
+// may be referenced by <use> elsewhere in the document.
+func isSharedSVGNode(n *dom.Node) bool {
+	for root := n; root != nil && (root.Tag != "svg" || root.Parent != nil && root.Parent.NS == "svg"); root = root.Parent {
+		if root.Get("id") != "" || root.Tag == "symbol" || root.Tag == "defs" {
+			return true
+		}
+	}
+	return false
+}
+
+// redraw makes the svg pictures anew that these elements are in. It reports
+// whether all inline SVGs had to be redrawn.
+func (p *Page) redraw(nodes []*dom.Node) (all bool) {
 	var of []*dom.Node
 	for _, n := range nodes {
 		root, shared := n, false
@@ -1367,7 +1382,7 @@ func (p *Page) redraw(nodes []*dom.Node) {
 		}
 		if shared && p.svgUses { // others may show it too
 			p.syncInlineSVGs()
-			return
+			return true
 		}
 		if root.Tag == "svg" && !slices.Contains(of, root) {
 			of = append(of, root)
@@ -1378,6 +1393,7 @@ func (p *Page) redraw(nodes []*dom.Node) {
 		p.syncInlineSVGs(of...)
 		p.svgUses = uses
 	}
+	return false
 }
 
 // rebindBoxStyles points a kept layout at the new styles.
@@ -3127,9 +3143,31 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if len(a) >= 3 && p.JSDOM != nil && p.Runtime != nil {
 			n := p.JSDOM.Node(toIntAny(a[1]))
 			if img := p.Runtime.CanvasImage(toIntAny(a[2])); n != nil && img != nil {
+				was := p.picture(n)
 				p.setPicture(n, img)
-				p.boxDirty = true
-				p.frameDirty = true
+				if p.inDocument(n) {
+					switch {
+					case p.boxDirty || p.lastBox == nil:
+						p.boxDirty = true
+						p.frameDirty = true
+					case was != nil && was.Bounds() == img.Bounds() && (was == img || layout.Repicture(p.lastBox, was, img)):
+						if !p.redrawn(n) {
+							if !p.motions.shown || p.stylesDirty {
+								p.frameDirty = true
+							} else {
+								ix := p.oldIndex()
+								if _, _, _, _, ok := ix.NodeRect(n); ix.Box(n) != nil || ok {
+									p.frameDirty = true
+								}
+							}
+						}
+					default:
+						if st := p.Styles[n]; p.stylesDirty || st == nil || st.Display != "none" {
+							p.boxDirty = true
+							p.frameDirty = true
+						}
+					}
+				}
 				if p.canvasIDs == nil {
 					p.canvasIDs = map[weak.Pointer[dom.Node]]int{}
 				}
@@ -3863,6 +3901,15 @@ func (p *Page) ConsumeDOMChanged() bool {
 	}
 	stale := p.stylesDirty || p.motions.restyled
 	return p.takeDirty() || stale
+}
+
+// TakeDirty is ConsumeDOMChanged for a window that also calls TakeMoved:
+// partial repaints recorded in TakeMoved are not reported as dirty.
+func (p *Page) TakeDirty() bool {
+	if p == nil {
+		return false
+	}
+	return p.takeDirty()
 }
 
 // takeDirty is ConsumeDOMChanged for a window that asks for TakeMoved as well:

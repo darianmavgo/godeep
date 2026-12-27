@@ -478,6 +478,20 @@ func scrollExtent(root *weblayout.Box) (w, h float64) {
 	return w + root.WindowBars[0], h + root.WindowBars[1]
 }
 
+func (w *Tab) syncDirty() bool {
+	ws := &w.web
+	dirty := ws.page.TakeDirty()
+	ws.moved = append(ws.moved, ws.page.TakeMoved()...)
+	if ws.page.TakeRestyled() {
+		ws.paints++
+	}
+	if dirty {
+		ws.dirtyLayout = true
+		ws.dirtyPaint = true
+	}
+	return dirty
+}
+
 // EnsureWebLayout guarantees the Blink layout tree is up to date for the given
 // viewport CSS width and height, returning the root layout box.
 func (w *Tab) EnsureWebLayout(viewCSSW, viewCSSH float64) *weblayout.Box {
@@ -493,10 +507,7 @@ func (w *Tab) EnsureWebLayout(viewCSSW, viewCSSH float64) *weblayout.Box {
 	}
 	ws.viewW, ws.viewH = viewCSSW, viewCSSH
 
-	if ws.page.ConsumeDOMChanged() {
-		ws.dirtyLayout = true
-		ws.dirtyPaint = true
-	}
+	w.syncDirty()
 	ws.page.SetViewport(viewCSSW, viewCSSH)
 	if ws.box == nil || ws.dirtyLayout || math.Abs(ws.layoutW-viewCSSW) > 0.5 || ws.cacheFocused != ws.focused {
 		ws.page.ScrollTo(0, ws.scrollY)
@@ -542,10 +553,7 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 	}
 	viewCSSW := float64(viewPx.X) / scale
 	viewCSSH := float64(viewPx.Y) / scale
-	if ws.page.ConsumeDOMChanged() {
-		ws.dirtyLayout = true
-		ws.dirtyPaint = true
-	}
+	w.syncDirty()
 	if ws.box == nil || ws.dirtyLayout || math.Abs(ws.layoutW-viewCSSW) > 0.5 || ws.cacheFocused != ws.focused {
 		w.EnsureWebLayout(viewCSSW, viewCSSH)
 	}
@@ -724,10 +732,7 @@ func (w *Tab) webView(gtx layout.Context) {
 	if ws.page == nil {
 		return
 	}
-	if ws.page.ConsumeDOMChanged() {
-		ws.dirtyLayout = true
-		ws.dirtyPaint = true
-	}
+	w.syncDirty()
 
 	// Set appropriate pointer cursor (the scrollbar keeps the arrow).
 	if ws.cursor != pointer.CursorDefault && !ws.sbHover && !ws.sbDrag {

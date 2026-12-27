@@ -19,14 +19,23 @@ func newSheet(r image.Rectangle) *Sheet { return &Sheet{r, make([]uint8, 4*r.Dx(
 // both opaque: the difference tells how solid it is.
 func Lift(black, white *image.NRGBA) *Sheet {
 	s := &Sheet{black.Rect, black.Pix}
-	for i := 0; i+3 < len(s.Pix); i += 4 {
-		through := (int(white.Pix[i]) - int(s.Pix[i]) + int(white.Pix[i+1]) - int(s.Pix[i+1]) + int(white.Pix[i+2]) - int(s.Pix[i+2]) + 1) / 3
-		a := uint8(255 - min(255, max(0, through)))
-		s.Pix[i+3] = a
-		for k := range 3 {
-			s.Pix[i+k] = min(s.Pix[i+k], a)
+	w, h := black.Rect.Dx(), black.Rect.Dy()
+	rowBytes := 4 * w
+	inStrips(0, h, rowBytes, func(y0, y1 int) {
+		for y := y0; y < y1; y++ {
+			off := y * rowBytes
+			sp := s.Pix[off : off+rowBytes]
+			wp := white.Pix[off : off+rowBytes]
+			for i := 0; i+3 < len(sp); i += 4 {
+				through := (int(wp[i]) - int(sp[i]) + int(wp[i+1]) - int(sp[i+1]) + int(wp[i+2]) - int(sp[i+2]) + 1) / 3
+				a := uint8(255 - min(255, max(0, through)))
+				sp[i+3] = a
+				for k := range 3 {
+					sp[i+k] = min(sp[i+k], a)
+				}
+			}
 		}
-	}
+	})
 	return s
 }
 
@@ -45,9 +54,12 @@ func (s *Sheet) Mask(m *image.NRGBA) {
 func Copy(src *image.NRGBA, r image.Rectangle) *Sheet {
 	r = r.Intersect(src.Rect)
 	s := newSheet(r)
-	for y := r.Min.Y; y < r.Max.Y; y++ {
-		copy(s.Pix[4*r.Dx()*(y-r.Min.Y):4*r.Dx()*(y-r.Min.Y+1)], src.Pix[src.PixOffset(r.Min.X, y):])
-	}
+	rowBytes := 4 * r.Dx()
+	inStrips(r.Min.Y, r.Max.Y, rowBytes, func(y0, y1 int) {
+		for y := y0; y < y1; y++ {
+			copy(s.Pix[rowBytes*(y-r.Min.Y):rowBytes*(y-r.Min.Y+1)], src.Pix[src.PixOffset(r.Min.X, y):])
+		}
+	})
 	return s
 }
 
@@ -67,24 +79,27 @@ func (s *Sheet) Draw(dst *image.NRGBA, zoom, opacity float64) {
 		return
 	}
 	o := uint32(math.Round(min(opacity, 1) * 255))
-	for y := r.Min.Y; y < r.Max.Y; y++ {
-		from := s.Pix[4*((y-s.Rect.Min.Y)*s.Rect.Dx()+r.Min.X-s.Rect.Min.X):][:4*r.Dx()]
-		to := dst.Pix[dst.PixOffset(r.Min.X, y):][:len(from)]
-		for i := 0; i < len(from); i += 4 {
-			a := uint32(from[i+3])
-			if a == 0 {
-				continue
-			}
-			if a == 255 && o == 255 {
-				to[i], to[i+1], to[i+2] = from[i], from[i+1], from[i+2]
-				continue
-			}
-			rest := 255*255 - a*o
-			for k := range 3 {
-				to[i+k] = uint8(min(255, (uint32(from[i+k])*o*255+uint32(to[i+k])*rest+255*255/2)/(255*255)))
+	rowBytes := 4 * r.Dx()
+	inStrips(r.Min.Y, r.Max.Y, rowBytes, func(y0, y1 int) {
+		for y := y0; y < y1; y++ {
+			from := s.Pix[4*((y-s.Rect.Min.Y)*s.Rect.Dx()+r.Min.X-s.Rect.Min.X):][:rowBytes]
+			to := dst.Pix[dst.PixOffset(r.Min.X, y):][:rowBytes]
+			for i := 0; i < len(from); i += 4 {
+				a := uint32(from[i+3])
+				if a == 0 {
+					continue
+				}
+				if a == 255 && o == 255 {
+					to[i], to[i+1], to[i+2] = from[i], from[i+1], from[i+2]
+					continue
+				}
+				rest := 255*255 - a*o
+				for k := range 3 {
+					to[i+k] = uint8(min(255, (uint32(from[i+k])*o*255+uint32(to[i+k])*rest+255*255/2)/(255*255)))
+				}
 			}
 		}
-	}
+	})
 }
 
 // Recolor puts each color through m: three rows of what red, green and blue
@@ -168,8 +183,7 @@ func (s *Sheet) blurLines(sigma float64, down, edge bool) {
 		kernel, total = append(kernel, v), total+v
 	}
 	kernel[n] += 65536 - total
-	line := make([]uint8, 4*(max(w, h)+2*n))
-	along := func(at, step, count int) {
+	along := func(line []uint8, at, step, count int) {
 		clear(line)
 		for i := range count {
 			copy(line[4*(n+i):4*(n+i)+4], s.Pix[at+i*step:])
@@ -192,14 +206,20 @@ func (s *Sheet) blurLines(sigma float64, down, edge bool) {
 		}
 	}
 	if !down {
-		for y := range h {
-			along(4*y*w, 4, w)
-		}
+		inStrips(0, h, 4*w, func(y0, y1 int) {
+			line := make([]uint8, 4*(w+2*n))
+			for y := y0; y < y1; y++ {
+				along(line, 4*y*w, 4, w)
+			}
+		})
 		return
 	}
-	for x := range w {
-		along(4*x, 4*w, h)
-	}
+	inStrips(0, w, 4*h, func(x0, x1 int) {
+		line := make([]uint8, 4*(h+2*n))
+		for x := x0; x < x1; x++ {
+			along(line, 4*x, 4*w, h)
+		}
+	})
 }
 
 // reduce makes one pixel of each k by k of them, at 0, 0. Those past the end
@@ -207,28 +227,31 @@ func (s *Sheet) blurLines(sigma float64, down, edge bool) {
 func (s *Sheet) reduce(k int, edge bool) *Sheet {
 	w, h := s.Rect.Dx(), s.Rect.Dy()
 	out := newSheet(image.Rect(0, 0, (w+k-1)/k, (h+k-1)/k))
-	sums := make([]uint32, 4*out.Rect.Dx())
-	for y := range out.Rect.Dy() {
-		clear(sums)
-		y1 := min(h, (y+1)*k)
-		for sy := y * k; sy < y1; sy++ {
-			row := s.Pix[4*sy*w:][:4*w]
-			for x := range w {
-				to := sums[4*(x/k):][:4]
-				p := row[4*x : 4*x+4 : 4*x+4]
-				to[0], to[1], to[2], to[3] = to[0]+uint32(p[0]), to[1]+uint32(p[1]), to[2]+uint32(p[2]), to[3]+uint32(p[3])
+	outW := out.Rect.Dx()
+	inStrips(0, out.Rect.Dy(), 4*w*k, func(y0, y1 int) {
+		sums := make([]uint32, 4*outW)
+		for y := y0; y < y1; y++ {
+			clear(sums)
+			sy1 := min(h, (y+1)*k)
+			for sy := y * k; sy < sy1; sy++ {
+				row := s.Pix[4*sy*w:][:4*w]
+				for x := range w {
+					to := sums[4*(x/k):][:4]
+					p := row[4*x : 4*x+4 : 4*x+4]
+					to[0], to[1], to[2], to[3] = to[0]+uint32(p[0]), to[1]+uint32(p[1]), to[2]+uint32(p[2]), to[3]+uint32(p[3])
+				}
+			}
+			for x := range outW {
+				n := uint32(k * k)
+				if edge {
+					n = uint32((min(w, (x+1)*k) - x*k) * (sy1 - y*k))
+				}
+				for c := range 4 {
+					out.Pix[4*(y*outW+x)+c] = uint8((sums[4*x+c] + n/2) / n)
+				}
 			}
 		}
-		for x := range out.Rect.Dx() {
-			n := uint32(k * k)
-			if edge {
-				n = uint32((min(w, (x+1)*k) - x*k) * (y1 - y*k))
-			}
-			for c := range 4 {
-				out.Pix[4*(y*out.Rect.Dx()+x)+c] = uint8((sums[4*x+c] + n/2) / n)
-			}
-		}
-	}
+	})
 	return out
 }
 
@@ -284,26 +307,30 @@ func (s *Sheet) enlarge(r image.Rectangle, zx, zy float64, dx, dy int, edge bool
 			}
 		}
 	}
-	a, b := make([]uint32, 4*r.Dx()), make([]uint32, 4*r.Dx())
-	ya, yb := -2, -2
-	for i, m := range rows {
-		if m.at != ya {
-			if m.at == yb {
-				a, b, ya, yb = b, a, yb, -2
-			} else {
-				wide(m.at, a)
-				ya = m.at
+	rw := r.Dx()
+	inStrips(0, r.Dy(), 4*rw, func(y0, y1 int) {
+		a, b := make([]uint32, 4*rw), make([]uint32, 4*rw)
+		ya, yb := -2, -2
+		for i := y0; i < y1; i++ {
+			m := rows[i]
+			if m.at != ya {
+				if m.at == yb {
+					a, b, ya, yb = b, a, yb, -2
+				} else {
+					wide(m.at, a)
+					ya = m.at
+				}
+			}
+			if m.next != yb {
+				wide(m.next, b)
+				yb = m.next
+			}
+			to := out.Pix[4*i*rw:][:4*rw]
+			for j := range to {
+				to[j] = uint8((a[j]*(256-m.part) + b[j]*m.part + 32768) >> 16)
 			}
 		}
-		if m.next != yb {
-			wide(m.next, b)
-			yb = m.next
-		}
-		to := out.Pix[4*i*r.Dx():][:4*r.Dx()]
-		for j := range to {
-			to[j] = uint8((a[j]*(256-m.part) + b[j]*m.part + 32768) >> 16)
-		}
-	}
+	})
 	return out
 }
 

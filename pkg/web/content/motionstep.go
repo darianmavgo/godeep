@@ -294,6 +294,13 @@ func (p *Page) reachOf(who mover, picture bool) (r image.Rectangle, ok bool) {
 	if who.pseudo != "" {
 		n = ix.Pseudo(n, who.pseudo)
 	}
+	if n != nil {
+		for up := n.Up(); up != nil && up.Tag != "body" && up.Tag != "html"; up = up.Up() {
+			if st := p.Styles[up]; st != nil && len(st.Filters) > 0 && ix.Box(up) != nil {
+				n = up
+			}
+		}
+	}
 	b := ix.Box(n)
 	var x0, y0, x1, y1 float64
 	if b != nil {
