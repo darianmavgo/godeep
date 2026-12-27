@@ -149,7 +149,7 @@ func (in *input) touch(c *Call) (any, error) {
 		return nil, nil
 	}
 	held := heldOf(a.Modifiers)
-	return in.act(c, held, func(p *content.Page, focused *dom.Node) (res content.ClickResult) {
+	return in.touchAtFrame(c, held, func(p *content.Page, focused *dom.Node) (res content.ClickResult) {
 		for _, fn := range do {
 			p.Held = held
 			one := fn(p, focused)
@@ -168,6 +168,53 @@ func (in *input) touch(c *Call) (any, error) {
 		}
 		return res
 	})
+}
+
+// waitingTouch is a touch that the page hears of after its next frame.
+type waitingTouch struct {
+	send   func()
+	answer func(any, error)
+}
+
+// touchWait is how long a touch waits for a frame at most: a page that nobody sees has none.
+const touchWait = 100 * time.Millisecond
+
+// touchAtFrame is act for a touch. Chromium's compositor gives a page those with its
+// frames, so callbacks that wait for one, and what they post, come first.
+func (in *input) touchAtFrame(c *Call, held content.Held, fn func(p *content.Page, focused *dom.Node) content.ClickResult) (any, error) {
+	p := c.Page
+	if p == nil || p.Runtime == nil {
+		return in.act(c, held, fn)
+	}
+	if len(in.touches) == 0 { // else it goes with those before it
+		if !p.Runtime.AfterFrame(func() { in.sendTouches(p) }) {
+			return in.act(c, held, fn)
+		}
+		p.Runtime.After(touchWait, func() { in.sendTouches(p) })
+	}
+	answer := c.Later()
+	in.touches = append(in.touches, waitingTouch{func() { in.send(p, held, fn, func() { answer(nil, nil) }) }, answer})
+	return nil, nil
+}
+
+func (in *input) sendTouches(p *content.Page) {
+	if p != in.s.page {
+		return
+	}
+	l := in.touches
+	in.touches = nil
+	for _, t := range l {
+		t.send()
+	}
+}
+
+// leaveTouches answers those that no page will hear of.
+func (in *input) leaveTouches() {
+	l := in.touches
+	in.touches = nil
+	for _, t := range l {
+		t.answer(nil, nil)
+	}
 }
 
 // onPage are fingers with the places of the document that they are at in the window.

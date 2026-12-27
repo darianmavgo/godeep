@@ -35,6 +35,7 @@ type input struct {
 	script   *dom.Node // what FocusedByScript last said
 	ignoring bool
 	fingers  map[int]content.Finger // that are down, where they are in the window
+	touches  []waitingTouch         // that wait for a frame
 
 	intercepts, took bool // drags; and the page knows
 }
@@ -61,9 +62,11 @@ func newInput(s *Session) Part {
 		},
 		Page: func(p *content.Page) {
 			in.focused, in.script, in.fingers, in.took = nil, nil, nil, false
+			in.leaveTouches()
 			in.taker(p)
 		},
 		Close: func() {
+			in.leaveTouches()
 			in.drop(false)
 			if in.intercepts = false; in.took {
 				in.taker(in.s.page)

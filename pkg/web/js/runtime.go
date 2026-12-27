@@ -94,6 +94,8 @@ type Runtime struct {
 
 	// Deprecated, if set, is told that a script uses something it should not any more.
 	Deprecated func(name string)
+	afterFrame []func()
+	framing    bool // the callbacks of a frame run
 	// Happened is when what the user does now has happened, if a client says so.
 	Happened time.Time
 	// OnSharing, if set, is told that a script of a page that isn't isolated makes memory to be shared, or (sent)
@@ -672,7 +674,7 @@ type timer struct {
 	interval time.Duration
 	repeat   bool
 	own      bool // it is for something else than setTimeout
-	depth    int // how many timers led to it, each set by the one before
+	depth    int  // how many timers led to it, each set by the one before
 	index    int
 	task     *v8.Task
 	fn       func() // of the browser itself (After), else the script's with id
@@ -829,6 +831,17 @@ func (r *Runtime) After(d time.Duration, fn func()) {
 // Frames is how many frames have come.
 func (r *Runtime) Frames() int { return r.frames }
 
+// AfterFrame calls fn, a task of the browser itself, after the next frame and what its
+// callbacks post without a delay, and reports whether scripts wait for one or are in one
+// that a debugger holds; if not, fn is not called. Owner goroutine only.
+func (r *Runtime) AfterFrame(fn func()) bool {
+	if len(r.rafs) == 0 && !r.framing {
+		return false
+	}
+	r.afterFrame = append(r.afterFrame, fn)
+	return true
+}
+
 // Frame runs pending animation-frame callbacks.
 func (r *Runtime) Frame() bool {
 	if len(r.rafs) == 0 {
@@ -837,6 +850,8 @@ func (r *Runtime) Frame() bool {
 	ids, now := r.rafs, r.NowMS()
 	r.rafs = nil
 	r.frames++
+	r.framing = true
+	defer func() { r.framing = false }()
 	r.task(func() {
 		r.call("__startFrames")
 		for _, f := range ids {
@@ -849,6 +864,11 @@ func (r *Runtime) Frame() bool {
 		}
 		r.call("__endFrames")
 	})
+	l := r.afterFrame
+	r.afterFrame = nil
+	for _, fn := range l {
+		r.After(2*time.Millisecond, fn)
+	}
 	return true
 }
 
