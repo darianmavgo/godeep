@@ -22,6 +22,7 @@ import (
 	"github.com/deepteams/webp"
 	"image"
 	"image/color"
+	"image/draw"
 	"image/jpeg"
 	"image/png"
 	"math"
@@ -1380,7 +1381,22 @@ func (c *canvas2d) encode(mime string, quality float64) (string, []byte, error) 
 		c = &canvas2d{img: inSpace(img, true, false)}
 		img = c.img
 	}
-	nrgba := &image.NRGBA{Pix: c.getImageData(b.Min.X, b.Min.Y, b.Dx(), b.Dy()), Stride: b.Dx() * 4, Rect: image.Rect(0, 0, b.Dx(), b.Dy())}
+	return encodePicture(img, &image.NRGBA{Pix: c.getImageData(b.Min.X, b.Min.Y, b.Dx(), b.Dy()), Stride: b.Dx() * 4, Rect: image.Rect(0, 0, b.Dx(), b.Dy())}, mime, quality)
+}
+
+// EncodePicture is img as a file of type mime, as a canvas writes it.
+func EncodePicture(img image.Image, mime string, quality float64) ([]byte, error) {
+	b := img.Bounds()
+	on, plain := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy())), image.NewNRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+	draw.Draw(on, on.Rect, img, b.Min, draw.Src)
+	draw.Draw(plain, plain.Rect, img, b.Min, draw.Src)
+	_, file, err := encodePicture(on, plain, mime, quality)
+	return file, err
+}
+
+// encodePicture writes img, which nrgba is too.
+func encodePicture(img *image.RGBA, nrgba *image.NRGBA, mime string, quality float64) (string, []byte, error) {
+	b := img.Rect
 	var buf bytes.Buffer
 	if strings.EqualFold(mime, "image/jpeg") {
 		q := 92

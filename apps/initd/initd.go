@@ -11,8 +11,10 @@ import (
 	"sync"
 	"time"
 
+	_ "godeep/apps/calc"
 	"godeep/apps/sh"
 	"godeep/apps/sshd"
+	_ "godeep/apps/taskmgr"
 	"godeep/kernel/cap"
 	"godeep/kernel/dev"
 	"godeep/kernel/fdt"

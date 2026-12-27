@@ -571,6 +571,31 @@ func (w *Tab) toolsHaveKeys(gtx layout.Context) bool {
 	return w.tools != nil && (gtx.Focused(&w.tools.tab.web.viewTag) || gtx.Focused(&w.tools.beside.tag))
 }
 
+// toolsTook has the page lose the focus to the developer tools, and get it back, as in
+// Chromium: what is :focus there is gone while the person works in them.
+func (w *Tab) toolsTook(gtx layout.Context) {
+	t, took := w.tools, false
+	if t != nil && t.shows {
+		if out := t.out.Load(); out != nil {
+			took = w.win.toolsFront.Load() == out
+		} else {
+			took = w.toolsHaveKeys(gtx)
+		}
+	}
+	if w.toolsKeys.Swap(took) != took {
+		w.poke()
+	}
+}
+
+// workIn notes that the person works in the tools t now, or in the window itself.
+func (w *Window) workIn(t *toolsView) {
+	var out *ToolsWindow
+	if t != nil {
+		out = t.out.Load()
+	}
+	w.toolsFront.Store(out)
+}
+
 // withTools draws the developer tools, and page in the room that they leave for it.
 func (w *Tab) withTools(gtx layout.Context, page func(layout.Context)) {
 	t, size := w.tools, gtx.Constraints.Max

@@ -171,6 +171,7 @@ func (w *Tab) runAway(viewCSSW float64, run func(*content.Page, *dom.Node) (tick
 		defer w.apart.CompareAndSwap(p, nil)
 		var focused *dom.Node
 		asked := answerTools(parting, p)
+		p.SetFocused(!w.toolsKeys.Load())
 		a.tick, focused = run(p, a.focused)
 		if answerTools(tools, p) || asked {
 			a.tick.dirty = p.ConsumeDOMChanged() || a.tick.dirty

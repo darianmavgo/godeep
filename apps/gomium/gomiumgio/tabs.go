@@ -33,6 +33,8 @@ const maxTabs = 64
 // keeps its own page, history and loads; one in the back goes on loading.
 // One goroutine, the window's, owns them all.
 type Window struct {
+	toolsFront atomic.Pointer[ToolsWindow] // of the developer tools that the person was in last, nil after this window
+
 	th         *material.Theme
 	opt        Options
 	pal        palette

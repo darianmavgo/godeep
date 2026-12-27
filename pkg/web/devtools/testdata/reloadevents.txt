@@ -1,0 +1,318 @@
+== plain
+Network.loadingFinished /plain 1
+Network.policyUpdated 1
+Network.requestWillBeSent /plain 1
+Network.requestWillBeSentExtraInfo 1
+Network.responseReceived /plain 1
+Network.responseReceivedExtraInfo 1
+Page.domContentEventFired 1
+Page.frameNavigated 1
+Page.frameStartedLoading 1
+Page.frameStartedNavigating 1
+Page.frameStoppedLoading 1
+Page.loadEventFired 1
+Runtime.executionContextCreated 1
+== plain again
+Network.loadingFinished /plain 1
+Network.policyUpdated 1
+Network.requestWillBeSent /plain 1
+Network.requestWillBeSentExtraInfo 1
+Network.responseReceived /plain 1
+Network.responseReceivedExtraInfo 1
+Page.domContentEventFired 1
+Page.frameNavigated 1
+Page.frameStartedLoading 1
+Page.frameStartedNavigating 1
+Page.frameStoppedLoading 1
+Page.loadEventFired 1
+Runtime.executionContextCreated 1
+== plain without cache
+Log.entryAdded 1
+Network.loadingFinished /favicon.ico 1
+Network.loadingFinished /plain 1
+Network.policyUpdated 1
+Network.requestWillBeSent /favicon.ico 1
+Network.requestWillBeSent /plain 1
+Network.requestWillBeSentExtraInfo 2
+Network.responseReceived /favicon.ico 1
+Network.responseReceived /plain 1
+Network.responseReceivedExtraInfo 2
+Page.domContentEventFired 1
+Page.frameNavigated 1
+Page.frameStartedLoading 1
+Page.frameStartedNavigating 1
+Page.frameStoppedLoading 1
+Page.loadEventFired 1
+Runtime.executionContextCreated 1
+== page
+Log.entryAdded 2
+Network.loadingFailed /gone.js net::ERR_ABORTED 1
+Network.loadingFinished /page 1
+Network.policyUpdated 1
+Network.requestWillBeSent /gone.js 1
+Network.requestWillBeSent /page 1
+Network.requestWillBeSentExtraInfo 2
+Network.responseReceived /gone.js 1
+Network.responseReceived /page 1
+Network.responseReceivedExtraInfo 2
+Page.domContentEventFired 1
+Page.frameNavigated 1
+Page.frameStartedLoading 1
+Page.frameStartedNavigating 1
+Page.frameStoppedLoading 1
+Page.loadEventFired 1
+Runtime.exceptionThrown 1
+Runtime.executionContextCreated 1
+== page again
+Log.entryAdded 2
+Network.loadingFailed /gone.js net::ERR_ABORTED 1
+Network.loadingFinished /page 1
+Network.policyUpdated 1
+Network.requestWillBeSent /gone.js 1
+Network.requestWillBeSent /page 1
+Network.requestWillBeSentExtraInfo 2
+Network.responseReceived /gone.js 1
+Network.responseReceived /page 1
+Network.responseReceivedExtraInfo 2
+Page.domContentEventFired 1
+Page.frameNavigated 1
+Page.frameStartedLoading 1
+Page.frameStartedNavigating 1
+Page.frameStoppedLoading 1
+Page.loadEventFired 1
+Runtime.exceptionThrown 1
+Runtime.executionContextCreated 1
+== page without cache
+Log.entryAdded 3
+Network.loadingFailed /gone.js net::ERR_ABORTED 1
+Network.loadingFinished /favicon.ico 1
+Network.loadingFinished /page 1
+Network.policyUpdated 1
+Network.requestWillBeSent /favicon.ico 1
+Network.requestWillBeSent /gone.js 1
+Network.requestWillBeSent /page 1
+Network.requestWillBeSentExtraInfo 3
+Network.responseReceived /favicon.ico 1
+Network.responseReceived /gone.js 1
+Network.responseReceived /page 1
+Network.responseReceivedExtraInfo 3
+Page.domContentEventFired 1
+Page.frameNavigated 1
+Page.frameStartedLoading 1
+Page.frameStartedNavigating 1
+Page.frameStoppedLoading 1
+Page.loadEventFired 1
+Runtime.exceptionThrown 1
+Runtime.executionContextCreated 1
+== gone
+Log.entryAdded 7
+Network.loadingFailed /no.css net::ERR_ABORTED 1
+Network.loadingFailed /no.mjs net::ERR_ABORTED 1
+Network.loadingFailed /no.woff2 net::ERR_ABORTED 1
+Network.loadingFinished /gone 1
+Network.loadingFinished /no.html 1
+Network.loadingFinished /no.json 1
+Network.loadingFinished /no.png 1
+Network.policyUpdated 1
+Network.requestWillBeSent /gone 1
+Network.requestWillBeSent /no.css 1
+Network.requestWillBeSent /no.html 1
+Network.requestWillBeSent /no.json 1
+Network.requestWillBeSent /no.mjs 1
+Network.requestWillBeSent /no.png 1
+Network.requestWillBeSent /no.woff2 1
+Network.requestWillBeSentExtraInfo 8
+Network.responseReceived /gone 1
+Network.responseReceived /no.html 1
+Network.responseReceived /no.json 1
+Network.responseReceived /no.mjs 1
+Network.responseReceived /no.png 1
+Network.responseReceived /no.woff2 1
+Network.responseReceivedExtraInfo 8
+Page.domContentEventFired 1
+Page.frameNavigated 1
+Page.frameStartedLoading 1
+Page.frameStartedNavigating 1
+Page.frameStoppedLoading 1
+Page.loadEventFired 1
+Runtime.executionContextCreated 1
+== gone again
+Log.entryAdded 7
+Network.loadingFailed /no.css net::ERR_ABORTED 1
+Network.loadingFailed /no.mjs net::ERR_ABORTED 1
+Network.loadingFailed /no.woff2 net::ERR_ABORTED 1
+Network.loadingFinished /gone 1
+Network.loadingFinished /no.html 1
+Network.loadingFinished /no.json 1
+Network.loadingFinished /no.png 1
+Network.policyUpdated 1
+Network.requestWillBeSent /gone 1
+Network.requestWillBeSent /no.css 1
+Network.requestWillBeSent /no.html 1
+Network.requestWillBeSent /no.json 1
+Network.requestWillBeSent /no.mjs 1
+Network.requestWillBeSent /no.png 1
+Network.requestWillBeSent /no.woff2 1
+Network.requestWillBeSentExtraInfo 8
+Network.responseReceived /gone 1
+Network.responseReceived /no.html 1
+Network.responseReceived /no.json 1
+Network.responseReceived /no.mjs 1
+Network.responseReceived /no.png 1
+Network.responseReceived /no.woff2 1
+Network.responseReceivedExtraInfo 8
+Page.domContentEventFired 1
+Page.frameNavigated 1
+Page.frameStartedLoading 1
+Page.frameStartedNavigating 1
+Page.frameStoppedLoading 1
+Page.loadEventFired 1
+Runtime.executionContextCreated 1
+== gone without cache
+Log.entryAdded 8
+Network.loadingFailed /no.css net::ERR_ABORTED 1
+Network.loadingFailed /no.mjs net::ERR_ABORTED 1
+Network.loadingFailed /no.woff2 net::ERR_ABORTED 1
+Network.loadingFinished /favicon.ico 1
+Network.loadingFinished /gone 1
+Network.loadingFinished /no.html 1
+Network.loadingFinished /no.json 1
+Network.loadingFinished /no.png 1
+Network.policyUpdated 1
+Network.requestWillBeSent /favicon.ico 1
+Network.requestWillBeSent /gone 1
+Network.requestWillBeSent /no.css 1
+Network.requestWillBeSent /no.html 1
+Network.requestWillBeSent /no.json 1
+Network.requestWillBeSent /no.mjs 1
+Network.requestWillBeSent /no.png 1
+Network.requestWillBeSent /no.woff2 1
+Network.requestWillBeSentExtraInfo 9
+Network.responseReceived /favicon.ico 1
+Network.responseReceived /gone 1
+Network.responseReceived /no.html 1
+Network.responseReceived /no.json 1
+Network.responseReceived /no.mjs 1
+Network.responseReceived /no.png 1
+Network.responseReceived /no.woff2 1
+Network.responseReceivedExtraInfo 9
+Page.domContentEventFired 1
+Page.frameNavigated 1
+Page.frameStartedLoading 1
+Page.frameStartedNavigating 1
+Page.frameStoppedLoading 1
+Page.loadEventFired 1
+Runtime.executionContextCreated 1
+== ahead
+Network.loadingFinished /ahead 1
+Network.policyUpdated 1
+Network.requestWillBeSent /ahead 1
+Network.requestWillBeSentExtraInfo 1
+Network.responseReceived /ahead 1
+Network.responseReceivedExtraInfo 1
+Page.domContentEventFired 1
+Page.frameNavigated 1
+Page.frameStartedLoading 1
+Page.frameStartedNavigating 1
+Page.frameStoppedLoading 1
+Page.loadEventFired 1
+Preload.preloadingAttemptSourcesUpdated 1
+Preload.ruleSetUpdated 1
+Runtime.executionContextCreated 1
+== ahead again
+Network.loadingFinished /ahead 1
+Network.policyUpdated 1
+Network.requestWillBeSent /ahead 1
+Network.requestWillBeSentExtraInfo 1
+Network.responseReceived /ahead 1
+Network.responseReceivedExtraInfo 1
+Page.domContentEventFired 1
+Page.frameNavigated 1
+Page.frameStartedLoading 1
+Page.frameStartedNavigating 1
+Page.frameStoppedLoading 1
+Page.loadEventFired 1
+Preload.preloadingAttemptSourcesUpdated 1
+Preload.ruleSetUpdated 1
+Runtime.executionContextCreated 1
+== ahead without cache
+Log.entryAdded 1
+Network.loadingFinished /ahead 1
+Network.loadingFinished /favicon.ico 1
+Network.policyUpdated 1
+Network.requestWillBeSent /ahead 1
+Network.requestWillBeSent /favicon.ico 1
+Network.requestWillBeSentExtraInfo 2
+Network.responseReceived /ahead 1
+Network.responseReceived /favicon.ico 1
+Network.responseReceivedExtraInfo 2
+Page.domContentEventFired 1
+Page.frameNavigated 1
+Page.frameStartedLoading 1
+Page.frameStartedNavigating 1
+Page.frameStoppedLoading 1
+Page.loadEventFired 1
+Preload.preloadingAttemptSourcesUpdated 1
+Preload.ruleSetUpdated 1
+Runtime.executionContextCreated 1
+== outer
+Network.loadingFinished /outer 1
+Network.loadingFinished /plain 1
+Network.policyUpdated 3
+Network.requestWillBeSent /outer 1
+Network.requestWillBeSent /plain 1
+Network.requestWillBeSentExtraInfo 2
+Network.responseReceived /outer 1
+Network.responseReceived /plain 1
+Network.responseReceivedExtraInfo 2
+Page.domContentEventFired 1
+Page.frameAttached 1
+Page.frameNavigated 2
+Page.frameRequestedNavigation 1
+Page.frameStartedLoading 2
+Page.frameStartedNavigating 2
+Page.frameStoppedLoading 2
+Page.loadEventFired 1
+Runtime.executionContextCreated 2
+== outer again
+Network.loadingFinished /outer 1
+Network.loadingFinished /plain 1
+Network.policyUpdated 3
+Network.requestWillBeSent /outer 1
+Network.requestWillBeSent /plain 1
+Network.requestWillBeSentExtraInfo 2
+Network.responseReceived /outer 1
+Network.responseReceived /plain 1
+Network.responseReceivedExtraInfo 2
+Page.domContentEventFired 1
+Page.frameAttached 1
+Page.frameNavigated 2
+Page.frameRequestedNavigation 1
+Page.frameStartedLoading 2
+Page.frameStartedNavigating 2
+Page.frameStoppedLoading 2
+Page.loadEventFired 1
+Runtime.executionContextCreated 2
+== outer without cache
+Log.entryAdded 1
+Network.loadingFinished /favicon.ico 1
+Network.loadingFinished /outer 1
+Network.loadingFinished /plain 1
+Network.policyUpdated 3
+Network.requestWillBeSent /favicon.ico 1
+Network.requestWillBeSent /outer 1
+Network.requestWillBeSent /plain 1
+Network.requestWillBeSentExtraInfo 3
+Network.responseReceived /favicon.ico 1
+Network.responseReceived /outer 1
+Network.responseReceived /plain 1
+Network.responseReceivedExtraInfo 3
+Page.domContentEventFired 1
+Page.frameAttached 1
+Page.frameNavigated 2
+Page.frameRequestedNavigation 1
+Page.frameStartedLoading 2
+Page.frameStartedNavigating 2
+Page.frameStoppedLoading 2
+Page.loadEventFired 1
+Runtime.executionContextCreated 2
