@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1328 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1329 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1228,6 +1228,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | config documents | 2026-12-10 08:46 | n/a | n/a | csv and txt are projected by doctree too (same shapes as mksqlite's: csv header row names the columns, txt one content row per line; all TEXT). mksqlite's converters package is no longer imported: it blank-imports modernc.org/sqlite, which has no GOOS=godeep port, and broke the bare-metal kernel build since 9b348ca1. doctree tests -race -count=50 pass; applem1 kernel builds again. Not run on Parallels or a native boot. |
+| localStorage is read once | 2026-12-27 07:59 |  |  | Each localStorage.getItem of a page opened the database anew: 4.6 ms on the PC, 0.15 ms now. An origin's area is kept as long as SQLite's change counter in the file is the same, so other tabs and programs are heard at once. Tested on the PC with two stores on one database, in memory and in a directory; not seen on Parallels or the Mac |
 | names of the browser's areas of settings | 2026-12-24 13:04 |  |  | The areas of browser_settings have names that say what they are: gomium_identity (Gomium's own name, before: own), browser_identity, client_hints, preference, site_permission, permission_answer, network_quality, compared_with. The table browser_areas and a column of the view chromium162_vs_gomium162 say what each is about. Changed values keep under the new names. Host tests only. |
 | passwords of web sites | 2026-12-24 21:06 |  |  | A saved login can be edited, has an encrypted note, and can be marked to be asked for first; an import is kept whole or not at all. Left: a key that GoDeep, macOS and Linux protect |
 | pictures in godeep.db are WebP | 2026-12-09 06:10 | n/a | n/a | Rule: convert only when no worse and smaller. WebP kept as is; PNG to lossless WebP when smaller (all 3 here); JPEG kept (lossless WebP 4.6x bigger). Encoder github.com/deepteams/webp, chosen by benchmark (docs/os/StyleSheets.md). Screen copies lossy WebP q90. |
