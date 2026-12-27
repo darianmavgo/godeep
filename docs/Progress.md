@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1294 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1295 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -242,6 +242,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | visits kept when a window closes | 2026-12-24 05:01 |  |  | Closing a window waits, 3 s at most, until its last visits and files are in godeep.db, so the program may end right after. Tested on Windows (120 runs of TestClosingStoresTheVisit); not on the Mac |
 | webterm: pure-Go browser dev loop and JS console terminal | 2026-12-20 08:49 |  |  | Merged from Omarchy with pkg/web/content/interact.go, godeep.db CookieJar, and QuickJS EvalAny (dropped goja fallback); batch JSON/report/screenshot/eval and interactive REPL pass -race host tests, nofakes, and go vet; not yet run on Parallels or native Mac |
 | what is before an address | 2026-12-24 21:32 | n/a |  | Not secure, File, Gomium and Chromium's icons are before the address, by the rules of Chromium's security_state; http:// is left out as there. The list under it opens again with a click, which it did not, and says how the page came. Host tests and pictures off screen; not tried in a real window |
+| what is read stays in place when the page above grows | 2026-12-27 04:44 | n/a |  | A page painted while its scripts run keeps the place in the window again when something above it grows or goes; since dbf12830 it jumped. TestScrollAnchor and TestScrollAnchorInPart pass again, and a local video plays with as many whole paints as before. Not seen in a real window or on the Mac |
 | wheel events as in Chromium 162 | 2026-12-24 12:37 | n/a |  | Pages hear of the mouse wheel and a trackpad, with the fields of Chromium 162's record on a local page. A script can keep the page from scrolling at the first of the turns that follow one another; listeners on the window, document, html and body are passive by default; mousewheel for old pages. The window only waits for a page that asked. Small tests pass on this PC; full suites not run yet, not seen on the Mac. Left: pinch as ctrl+wheel, right and middle button events. |
 | where a visitor came from | 2026-12-24 05:32 |  |  | document.referrer and the Referer of links, forms, scripts, pop-ups, frames, redirects, Back and reload follow Chrome's default and Referrer-Policy, rel=noreferrer and referrerpolicy; the page's Referrer-Policy header counts on normal loads, and plain http sites get no Sec-Fetch headers. Tested with local sites on the PC (TestSecurityReferrer). Not run on the Mac yet; left: Origin of a POST under no-referrer should be null. |
 | who may show a page in a frame | 2026-12-24 05:32 |  |  | Every Content-Security-Policy with frame-ancestors counts, not only the first; tested with local sites on the PC, with X-Frame-Options too (TestSecurityFraming). Not run on the Mac yet. |
