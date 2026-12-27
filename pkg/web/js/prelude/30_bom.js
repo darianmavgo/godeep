@@ -1542,6 +1542,9 @@
       return Promise.resolve(st);
     }
   }
+  // What the network is like: whether there is one, its type, round trip and speed. The
+  // developer tools may have pages told something else.
+  const networkNow = () => host("network") || [true, mode.network.effective_type, +mode.network.rtt, +mode.network.downlink];
   let permAskID = 0;
   const permAsks = new Map();
   define(_int, "__permissionAsked", (id, state) => {
@@ -1562,9 +1565,9 @@
   define(_int, "__askPermission", askPermission);
   class NetworkInformation extends EventTarget {
     constructor() { throw new TypeError("Illegal constructor"); }
-    get effectiveType() { return mode.network.effective_type; }
-    get downlink() { return +mode.network.downlink; }
-    get rtt() { return +mode.network.rtt; }
+    get effectiveType() { return networkNow()[1]; }
+    get downlink() { return networkNow()[3]; }
+    get rtt() { return networkNow()[2]; }
     get saveData() { return false; }
   }
   _int.__defineHandlers(NetworkInformation.prototype, ["onchange"]);
@@ -1712,7 +1715,7 @@
     // HTML Â§8.9.1.3: the user's preferred languages, most preferred first;
     // the same frozen array until they change, and [0] is navigator.language.
     get languages() { return navLanguages; },
-    onLine: true,
+    get onLine() { return networkNow()[0]; },
     cookieEnabled: true,
     // HTML Â§8.9.1.7: the number of logical processors (Go's runtime.NumCPU).
     get hardwareConcurrency() { return navCPUs; },
@@ -2263,6 +2266,14 @@
     Object.defineProperty(mql, "_mq", { value: { query: q, media: mediaInfo(q)[1], matches: evalMediaQuery(q) } });
     if (mqlList.length < 256) mqlList.push(mql);
     return mql;
+  });
+  let networkWas = networkNow();
+  define(_int, "__networkChanged", () => {
+    const now = networkNow(), was = networkWas;
+    networkWas = now;
+    const task = (to, type) => _int.__task(() => _int.__dispatchTo(to, new Event(type)));
+    if (now.some((v, i) => i > 0 && v !== was[i])) task(navConnection, "change");
+    if (now[0] !== was[0] && g.document) task(g, now[0] ? "online" : "offline");
   });
   define(_int, "__notifyMediaChange", () => {
     for (const mql of mqlList) {

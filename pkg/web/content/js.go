@@ -2613,6 +2613,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return fetch.ResolveUserAgent("chrome"), nil
 	case "mode":
 		return p.modeForScripts(), nil
+	case "network":
+		return p.networkForScripts(), nil
 	case "webdriver":
 		return p.fetcher != nil && p.fetcher.Automated != nil && p.fetcher.Automated(p.opened), nil
 	case "baseAllowed":
