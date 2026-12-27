@@ -3315,6 +3315,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		return nil, nil
 	case "opened": // document.open: an empty frame has the address of the page that opened it from now on
+		p.byScript = true
 		if at, _, _ := strings.Cut(p.URL, "#"); at == aboutBlank && p.holder != nil && !p.atAddress {
 			to, _, _ := strings.Cut(p.holder.URL, "#")
 			p.URL = to

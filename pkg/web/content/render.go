@@ -546,6 +546,7 @@ type Page struct {
 	}
 
 	written                               []*dom.Node // scripts that document.write has made meanwhile
+	byScript                              bool        // document.open made the document anew
 	darkMode                              bool
 	darkModeSet                           bool
 	modules                               moduleFiles

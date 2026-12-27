@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1505 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1506 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1624,6 +1624,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | CSS events: fonts, media queries, missing sheets | 2026-12-27 15:11 | n/a |  | CSS.fontsUpdated, mediaQueryResultChanged and styleSheetAdded for a link whose file can't be had are told as Chromium 162 does (TestCSSNews). Left: such a link's empty sheet isn't in document.styleSheets, as it is in Chromium |
 | Cache storage | 2026-12-25 10:40 | n/a |  | Caches of a site with their entries and bodies, the path filter, deleting an entry or a cache, and live updates (TestCacheStorage, TestApplicationPanel), as inspector_cache_storage_agent.cc of Chromium 162 does it. Entries cached before this have no time. |
 | Chromium's own developer tools page, and the protocol it talks | 2026-12-25 09:24 | n/a | n/a | Chromium 162's page opens in Gomium and talks to a page over the DevTools protocol (host tests with a local server); Page and Runtime are begun, the other domains and the window's docking are left |
+| Chromium's own tests of CSS, Overlay and Animation | 2026-12-27 18:31 | n/a |  | Styles, highlights and the Animations panel answer more of Chromium 162's inspector-protocol tests as it does: refused edits and their messages, rules that scripts changed or took out, written sheets, custom functions and font rules, forced opposites, the background behind a text by the order of painting, changed and canceled animations and those of later frames. Not run natively. Left: animations that follow scrolling, :visited, anchored container queries, pictures in object elements. |
 | Clients of service workers | 2026-12-27 08:14 | n/a |  | The Clients line names all tabs that a worker controls, also those that the tools are not with, and its button brings them to the front. As in Chromium 162, a page that is loaded again goes from the list until a worker claims it or the tools begin anew. |
 | Commands of Lighthouse | 2026-12-27 05:37 | n/a |  | Page lifecycle events, Page.navigate's answer, history, precise coverage by function (numbers compared with Chromium 162), Browser.getVersion, Performance (the metrics known here). Coverage by block and the other metrics are missing. |
 | Computed of form elements | 2026-12-27 16:36 | n/a |  | Radio buttons' radius, password fields' -webkit-text-security and a legend's margins are Chromium 162's (TestComputedOfForms); Styles lists the same rules for 21 kinds of input, buttons, lists and text areas. Left: options of a closed select, width of date fields (0.3px) |

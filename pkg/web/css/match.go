@@ -194,9 +194,22 @@ func matchAttr(a *AttrSel, n *dom.Node) bool {
 	return false
 }
 
+// opposite are the states of which an element that is forced to be in one isn't in the
+// other.
+var opposite = map[string]string{
+	"enabled": "disabled", "disabled": "enabled", "valid": "invalid", "invalid": "valid", "user-valid": "user-invalid", "user-invalid": "user-valid",
+	"required": "optional", "optional": "required", "read-only": "read-write", "read-write": "read-only",
+	"in-range": "out-of-range", "out-of-range": "in-range", "link": "visited", "visited": "link",
+}
+
 func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
-	if n.Own != nil && n.Own.Forced != nil && slices.Contains(n.Own.Forced, strings.TrimPrefix(p.Name, "-webkit-")) {
-		return true
+	if n.Own != nil && n.Own.Forced != nil {
+		if slices.Contains(n.Own.Forced, strings.TrimPrefix(p.Name, "-webkit-")) {
+			return true
+		}
+		if not := opposite[p.Name]; not != "" && slices.Contains(n.Own.Forced, not) {
+			return false
+		}
 	}
 	switch p.Name {
 	case "first-child":

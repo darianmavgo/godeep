@@ -31,6 +31,7 @@ import (
 	"maps"
 	"math"
 	"reflect"
+	"regexp"
 	"runtime/debug"
 	"slices"
 	"sort"
@@ -169,21 +170,37 @@ type Call struct {
 
 // Bind reads the command's parameters into the struct at v.
 func (c *Call) Bind(v any) error {
-	if err := c.needs(reflect.TypeOf(v).Elem()); err != nil || len(c.Params) == 0 {
+	if err := c.needs(reflect.TypeOf(v).Elem(), c.Params, ""); err != nil || len(c.Params) == 0 {
 		return err
 	}
 	if err := json.Unmarshal(c.Params, v); err != nil {
 		text := err.Error()
 		if e, ok := errors.AsType[*json.UnmarshalTypeError](err); ok && e.Field != "" {
-			text = undone(e.Field, kindOf(e.Type)+" value expected", int(e.Offset))
+			text = undone(inList.ReplaceAllString(e.Field, ""), kindOf(e.Type)+" value expected", int(e.Offset))
 		}
 		return &Error{Code: invalidParams, Message: "Invalid parameters", Data: text}
 	}
 	return nil
 }
 
-// needs is an error if a parameter is missing whose field has the tag need.
-func (c *Call) needs(t reflect.Type) error {
+// inList is the place in a list, which Chromium leaves out of the names of parameters.
+var inList = regexp.MustCompile(`\.[0-9]+`)
+
+// needs is an error if a parameter is missing whose field has the tag need. params are
+// those of the struct t, whose own name in is with a dot.
+func (c *Call) needs(t reflect.Type, params json.RawMessage, in string) error {
+	if t.Kind() == reflect.Slice && t.Elem().Kind() == reflect.Struct {
+		var l []json.RawMessage
+		if json.Unmarshal(params, &l) != nil {
+			return nil
+		}
+		for _, one := range l {
+			if err := c.needs(t.Elem(), one, in); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	if t.Kind() != reflect.Struct {
 		return nil
 	}
@@ -194,7 +211,7 @@ func (c *Call) needs(t reflect.Type) error {
 			continue
 		}
 		if m == nil {
-			if m = map[string]json.RawMessage{}; json.Unmarshal(c.Params, &m) != nil {
+			if m = map[string]json.RawMessage{}; json.Unmarshal(params, &m) != nil && len(params) > 0 {
 				return nil
 			}
 		}
@@ -205,9 +222,12 @@ func (c *Call) needs(t reflect.Type) error {
 		case "null":
 			what = kindOf(f.Type) + " value expected"
 		default:
+			if err := c.needs(f.Type, m[n], in+n+"."); err != nil {
+				return err
+			}
 			continue
 		}
-		return &Error{Code: invalidParams, Message: "Invalid parameters", Data: undone(n, what, len(c.Params))}
+		return &Error{Code: invalidParams, Message: "Invalid parameters", Data: undone(in+n, what, len(c.Params))}
 	}
 	return nil
 }
