@@ -4971,6 +4971,7 @@
     constructor(cfg = {}) {
       super();
       this._cfg = cfg;
+      if (cfg && cfg.rtcpMuxPolicy === "negotiate") _int.__deprecated("RtcpMuxPolicyNegotiate");
       this.signalingState = "stable";
       this.iceConnectionState = "new";
       this.iceGatheringState = "new";
@@ -5330,7 +5331,7 @@
   });
   if (!("speechSynthesis" in g)) define(g, "speechSynthesis", Object.assign(new EventTarget(), {
     speaking: false, pending: false, paused: false, onvoiceschanged: null,
-    getVoices() { return []; }, speak() {}, cancel() {}, pause() {}, resume() {},
+    getVoices() { return []; }, speak() { if (!g.navigator.userActivation.hasBeenActive) _int.__deprecated("TextToSpeech_DisallowedByAutoplay"); }, cancel() {}, pause() {}, resume() {},
   }));
   if (!("GPUBufferUsage" in g)) define(g, "GPUBufferUsage", { MAP_READ: 1, MAP_WRITE: 2, COPY_SRC: 4, COPY_DST: 8, INDEX: 16, VERTEX: 32, UNIFORM: 64, STORAGE: 128, INDIRECT: 256, QUERY_RESOLVE: 512 });
   if (!("GPUColorWrite" in g)) define(g, "GPUColorWrite", { RED: 1, GREEN: 2, BLUE: 4, ALPHA: 8, ALL: 15 });
@@ -5471,7 +5472,8 @@
       webkitTemporaryStorage: { queryUsageAndQuota(cb) { if (cb) cb(0, 0); }, requestQuota(_n, cb) { if (cb) cb(0); } },
     };
     for (const [k, val] of Object.entries(navObjs)) {
-      if (!(k in navProto)) Object.defineProperty(navProto, k, { get() { return val; }, enumerable: true, configurable: true });
+      const get = k === "webkitPersistentStorage" ? { get() { _int.__deprecated("PersistentQuotaType"); return val; } }.get : { get() { return val; } }.get;
+      if (!(k in navProto)) Object.defineProperty(navProto, k, { get, enumerable: true, configurable: true });
     }
     if (g.navigator.mediaDevices && !("ondevicechange" in g.navigator.mediaDevices)) {
       g.navigator.mediaDevices.ondevicechange = null;
@@ -5515,8 +5517,9 @@
   }
 
   // Standard window functions & aliases
-  define(g, "webkitRequestAnimationFrame", g.requestAnimationFrame);
-  define(g, "webkitCancelAnimationFrame", g.cancelAnimationFrame);
+  const { requestAnimationFrame, cancelAnimationFrame } = g;
+  define(g, "webkitRequestAnimationFrame", { webkitRequestAnimationFrame(callback) { _int.__deprecated("PrefixedRequestAnimationFrame"); return requestAnimationFrame(...arguments); } }.webkitRequestAnimationFrame);
+  define(g, "webkitCancelAnimationFrame", { webkitCancelAnimationFrame(id) { _int.__deprecated("PrefixedCancelAnimationFrame"); return cancelAnimationFrame(...arguments); } }.webkitCancelAnimationFrame);
   define(g, "webkitURL", g.URL);
   define(g, "webkitMediaStream", g.MediaStream);
   define(g, "WebKitCSSMatrix", g.DOMMatrix);

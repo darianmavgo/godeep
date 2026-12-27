@@ -285,6 +285,8 @@ type Page struct {
 	steps             []HistoryStep
 	atAddress         bool              // a javascript address is at work: the page opens its document itself
 	halted            bool              // window.stop was called before the load event
+	telling           bool              // a frame of it has its load event, inside of a script
+	composing         composing         // what an input method writes
 	bound             map[*dom.Node]int // how often an iframe was sent somewhere
 	dropped           bool              // the load of a frame ends that has no event, see fetchFrame
 	ScrollFree        bool              // a script restores the scroll position itself
@@ -425,6 +427,7 @@ type Page struct {
 	scriptNonce         string             // of the last script with one: the modules it imports have it too
 	violations          []*fetch.Violation // to tell the page of; guarded by devtoolsMu
 	issues              issues             // for the developer tools
+	cookiesTold         []string           // that a script read, in a frame of another site: see scriptReadsCookies
 	styleSeen           byNode[styleCheck]
 	attrs               givenTo
 	scroll              scrolling
@@ -474,7 +477,9 @@ type Page struct {
 	display             Display  // the last answer of where
 	emu                 emulated // see Emulate
 	shownAs             atomic.Pointer[shownAs]
-	tapping             bool // see fingerUp
+	tapping             bool            // see fingerUp
+	fingers             map[int]*finger // that are down, by their IDs
+	fingersIn           map[int]fingerIn
 	shownBy             shownBy
 	resized             bool // its scripts are still to hear of a new size
 	viewportH           float64
@@ -567,7 +572,8 @@ type Page struct {
 	frameCount                            *atomic.Int32
 	trace                                 *trace.Page // what the Performance panel records; nil: nothing
 	drawn                                 framesDrawn
-	largests                              int // candidates that a recording was told of
+	moments                               [2]time.Time // see Moments
+	largests                              int          // candidates that a recording was told of
 	joint                                 *joint
 	onStep                                func(*Page)
 	top                                   *url.URL // the page in the address bar
@@ -1649,6 +1655,9 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		return nil, meta, err
 	}
 	meta.URL = abs.String()
+	if at := from.doc.url; abs.User != nil && (at == nil || at.User == nil || *at.User != *abs.User || fetch.Origin(at) != fetch.Origin(abs)) {
+		p.addIssue(Issue{Deprecated: "RequestedSubresourceWithEmbeddedCredentials", In: p, URL: p.Address()})
+	}
 	mode, credentials := from.subresourceCORS()
 	if forceCORS && mode != "cors" {
 		mode, credentials = "cors", "same-origin"
@@ -1716,6 +1725,15 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		}
 		if dest == "script" && !from.module && res != nil && res.Header != nil && statusOf(err) != 0 && !runnable(res.Header) {
 			err = refuseScript(res, err)
+		}
+		if dest == "style" && from.sheetAt.file != "" && ctx.Err() == nil {
+			i := Issue{Sheet: err, In: p, By: from.sheetAt, URL: meta.URL}
+			if i.By.line == 0 { // a script has made the element
+				if i.Request = fetch.RequestOf(err); res != nil {
+					i.Request = res.Request
+				}
+			}
+			p.addIssue(i)
 		}
 		return nil, meta, err
 	}

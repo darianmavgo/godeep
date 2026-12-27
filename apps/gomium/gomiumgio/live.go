@@ -31,23 +31,28 @@ func (w *Tab) onLive(ctx context.Context, seq int, target string, push bool) fun
 		case <-ctx.Done():
 			return nil // the window has not got it
 		}
-		return func(do func()) bool {
-			t := &turn{page: p, do: do, done: make(chan bool, 1)}
-			select {
-			case w.turns <- t:
-				w.poke()
-			case <-ctx.Done():
+		return w.turnsOf(ctx, p)
+	}
+}
+
+// turnsOf returns what does something to p for its load, when the window gives it to it.
+func (w *Tab) turnsOf(ctx context.Context, p *content.Page) func(func()) bool {
+	return func(do func()) bool {
+		t := &turn{page: p, do: do, done: make(chan bool, 1)}
+		select {
+		case w.turns <- t:
+			w.poke()
+		case <-ctx.Done():
+			return false
+		}
+		select {
+		case ok := <-t.done:
+			return ok
+		case <-ctx.Done():
+			if !t.begun.Swap(true) {
 				return false
 			}
-			select {
-			case ok := <-t.done:
-				return ok
-			case <-ctx.Done():
-				if !t.begun.Swap(true) {
-					return false
-				}
-				return <-t.done // do has the page yet
-			}
+			return <-t.done // do has the page yet
 		}
 	}
 }

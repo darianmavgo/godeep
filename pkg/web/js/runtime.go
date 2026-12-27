@@ -93,6 +93,9 @@ type Runtime struct {
 	Notice    func(level, text string)
 	lastFault int
 
+	// Deprecated, if set, is told that a script uses something it should not any more.
+	Deprecated func(name string)
+
 	// Trace is what the Performance panel records of the page; nil: nothing.
 	Trace       *trace.Page
 	recorded    bool // the prelude was told of a recording
@@ -962,7 +965,7 @@ func (r *Runtime) task(fn func()) {
 	r.tasks++
 	func() {
 		defer func() { r.tasks-- }()
-		if r.recorded {
+		if r.recorded || r.Trace.Measured() {
 			defer r.Trace.Task()()
 		}
 		fn()
