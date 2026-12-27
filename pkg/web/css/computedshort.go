@@ -13,6 +13,7 @@ var (
 	pairShort = map[string][2]string{
 		"place-items": {"align-items", "justify-items"}, "place-content": {"align-content", "justify-content"}, "place-self": {"align-self", "justify-self"},
 		"overscroll-behavior": {"overscroll-behavior-x", "overscroll-behavior-y"},
+		"interest-delay":      {"interest-delay-start", "interest-delay-end"},
 		"border-block-color":  {"border-block-start-color", "border-block-end-color"}, "border-inline-color": {"border-inline-start-color", "border-inline-end-color"},
 		"border-block-width": {"border-block-start-width", "border-block-end-width"}, "border-inline-width": {"border-inline-start-width", "border-inline-end-width"},
 		"border-block-style": {"border-block-start-style", "border-block-end-style"}, "border-inline-style": {"border-inline-start-style", "border-inline-end-style"},
