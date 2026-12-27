@@ -43,11 +43,12 @@ type Overlay struct {
 	sized  *time.Timer // hides the size again
 	stays  staying
 
-	hovered *dom.Node // while one is chosen
-	target  *dom.Node // what the mouse would press, if that is another
-	bare    bool      // without the tooltip
-	swallow bool      // the next release of the mouse
-	wants   *dom.Node // of Inspect, before the client is there
+	hovered *dom.Node     // while one is chosen
+	target  *dom.Node     // what the mouse would press, if that is another
+	bare    bool          // without the tooltip
+	swallow bool          // the next release of the mouse
+	wants   *dom.Node     // of Inspect, before the client is there
+	asked   *content.Page // the page of wants
 }
 
 // tool is one kind of drawing.
@@ -810,10 +811,24 @@ func (o *Overlay) Inspect(n *dom.Node) {
 		return
 	}
 	if !o.on {
-		o.wants = n
+		o.wants, o.asked = n, o.s.page
 		return
 	}
 	o.chosen(n, content.Held{})
+}
+
+// takeOver has o do what a session with the tab was told to Inspect before there was one
+// with its page p.
+func (o *Overlay) takeOver(tab *Session, p *content.Page) {
+	was := tab.overlay
+	if was == nil || was == o || was.wants == nil {
+		return
+	}
+	n := was.wants
+	was.wants = nil
+	if p != nil && was.asked == p {
+		o.Inspect(n)
+	}
 }
 
 // MouseMove tells o where the mouse is in the window, in the page's pixels. It reports

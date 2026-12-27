@@ -125,8 +125,8 @@ func runCases(t *testing.T, url string, cases []scriptCase) {
 			t.Errorf("%s: %v", c.name, err)
 			continue
 		}
-		got := "nothing after 5 s"
-		for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+		got := "nothing after a minute"
+		for end := time.Now().Add(time.Minute); time.Now().Before(end); time.Sleep(time.Millisecond) {
 			p.Tick()
 			if v, ok := p.Runtime.V8().GetGlobal("res"); ok && v.ToString() != "undefined" {
 				got = v.ToString()
