@@ -53,6 +53,8 @@ type Debugged struct {
 	Compiled func(s *Script)
 	// Failed is one with a mistake, that will never run.
 	Failed func(s *Script)
+	// Refused is the error of a breakpoint's condition. It may be nil.
+	Refused func(err error)
 	// Skips reports whether steps don't stop at a place, and Ignored whether they
 	// don't stop anywhere in a function. Both may be nil.
 	Skips   func(s *Script, line, column int) bool
@@ -119,6 +121,7 @@ type Debugger struct {
 	cfg     TierConfig
 	careful bool
 	scripts map[*Script]*debugScript
+	natives map[*value.Function]*stopped
 	inside  int // the debugger runs something itself
 	quiet   int // see Quietly
 	next    Step
@@ -157,6 +160,7 @@ func (iso *Isolate) Debug() *Debugger {
 		d := &Debugger{iso: iso, cfg: iso.cfg, scripts: map[*Script]*debugScript{}, step: StepNone, next: StepNone}
 		d.clearStepping()
 		iso.dbg = d
+		iso.listen()
 		iso.cfg.SparkplugThreshold = 0 // every function gets a copy of its code
 	}
 	return iso.dbg
@@ -172,8 +176,10 @@ func (d *Debugger) Close() {
 		ba.Restore()
 	}
 	d.scripts = nil
+	d.offNative(0)
 	if d.iso.dbg == d {
 		d.iso.dbg, d.iso.cfg = nil, d.cfg
+		d.iso.listen()
 	}
 }
 
@@ -194,6 +200,7 @@ func (d *Debugger) Tune() {
 		for _, s := range d.scripts {
 			on = on || len(s.breaks) > 0
 		}
+		on = on || len(d.natives) > 0
 	}
 	if on == d.careful {
 		return
@@ -423,15 +430,14 @@ func (d *Debugger) SetBreakpoint(s *Script, p Spot, condition string) *Breakpoin
 
 // SetFunctionBreakpoint sets one where fn begins.
 func (d *Debugger) SetFunctionBreakpoint(fn *value.Function, condition string) *Breakpoint {
-	ba, _ := fn.Bytecode.(*ignition.BytecodeArray)
-	if ba == nil {
-		return nil
+	if foreign(fn) {
+		return d.onNative(fn, condition)
 	}
-	i := d.info(ba)
+	i := d.info(fn.Bytecode.(*ignition.BytecodeArray))
 	if i == nil {
 		return nil
 	}
-	return d.set(ba.Src(), i, breakable(i, 0), condition)
+	return d.set(fn.Bytecode.(*ignition.BytecodeArray).Src(), i, breakable(i, 0), condition)
 }
 
 func (d *Debugger) set(s *Script, i *ignition.DebugInfo, at int, condition string) *Breakpoint {
@@ -470,6 +476,7 @@ func (b *Breakpoint) Place() Spot { return placeAt(b.Script, b.At) }
 
 // RemoveBreakpoint takes one away.
 func (d *Debugger) RemoveBreakpoint(id int) {
+	d.offNative(id)
 	for _, x := range d.scripts {
 		n := slices.IndexFunc(x.breaks, func(b *Breakpoint) bool { return b.ID == id })
 		if n < 0 {
@@ -806,9 +813,14 @@ func (iso *Isolate) Stopped(ctx Ctx, c *ignition.CallInfo, statement bool) error
 
 // holds evaluates a breakpoint's condition.
 func (d *Debugger) holds(ctx Ctx, c *ignition.CallInfo, condition string) bool {
+	was := d.at
+	d.at = c // for the place that an error gets
 	d.inside++
-	defer func() { d.inside-- }()
+	defer func() { d.at = was; d.inside-- }()
 	v, err := d.frame(c).Eval(ctx, condition, nil)
+	if err != nil && d.On.Refused != nil && d.iso.Check(ctx) == nil {
+		d.On.Refused(err)
+	}
 	return err == nil && v.Truthy()
 }
 
@@ -827,6 +839,13 @@ func (d *Debugger) PauseNow(ctx Ctx, why Reasons) error {
 func (d *Debugger) Quietly(fn func()) {
 	d.quiet++
 	defer func() { d.quiet-- }()
+	fn()
+}
+
+// Unbroken runs fn, in which nothing stops (DisableBreak).
+func (d *Debugger) Unbroken(fn func()) {
+	d.inside++
+	defer func() { d.inside-- }()
 	fn()
 }
 
@@ -1111,6 +1130,9 @@ func (d *Debugger) leads(p, next *value.JSPromise) {
 // Throws is Debug::OnThrow.
 func (iso *Isolate) Throws(ctx Ctx, c *ignition.CallInfo, e *ignition.JSException) error {
 	d := iso.dbg
+	if iso.thrownFrom > 0 && e.Stack == nil && e.Code == codeOf(c) && !(e.Val.Kind() == value.KindObject && traceOf(e.Val.Obj()) != nil) {
+		e.Stack = &trace{sites: iso.capture(iso.thrownFrom, 0, nil), led: iso.LedHere()}
+	}
 	if d == nil || d.inside > 0 || d.top() != c {
 		if d != nil && d.inside == 0 {
 			e.Told = false // it is told of when it reaches a function of the page

@@ -67,6 +67,7 @@ func (d *DOM) inlineStyle(n *dom.Node) string {
 // DOM binds a document to a runtime. Nodes cross into JavaScript as integer
 // ids, and a node has one wrapper object; see nodeTable.
 type DOM struct {
+	place      int    // where the sibling found last is in its parent
 	framesTold func() // host.FramesTold, or nil
 	r          *Runtime
 	host       Host

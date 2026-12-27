@@ -18,6 +18,7 @@ func (iso *Isolate) contain(depth int, err *error) {
 		return
 	}
 	iso.contained(recover(), err)
+	iso.dropped()
 }
 
 func (iso *Isolate) contained(r any, err *error) {
