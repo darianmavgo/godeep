@@ -90,7 +90,11 @@ func svgOutline(tag string, attrs map[string]string, k float64) []subpath {
 		}
 		return []subpath{{pts, tag == "polygon"}}
 	}
-	return flattenSVGPath(attrs["d"], k)
+	d := attrs["d"]
+	if in, ok := strings.CutPrefix(d, "path("); ok { // as a style sheet says it
+		d = strings.Trim(strings.TrimSpace(strings.TrimSuffix(in, ")")), "\"'")
+	}
+	return flattenSVGPath(d, k)
 }
 
 // bounds is x, y, width and height of subs.

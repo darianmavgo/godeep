@@ -189,6 +189,7 @@ func (p *Page) Querying(n *dom.Node) (l []*dom.Node) {
 	for _, s := range p.InspectSheets() {
 		if !s.Disabled && !s.Failed {
 			src := css.NewSource(s.Text, css.OriginAuthor, s.In, s.Root)
+			src.Drop(s.Gone)
 			src.OwnedBy(s.Holder())
 			from = append(from, src)
 		}

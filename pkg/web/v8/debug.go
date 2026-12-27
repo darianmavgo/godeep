@@ -357,7 +357,7 @@ func innermost(i *ignition.DebugInfo, at int) *ignition.DebugInfo {
 func settable(i *ignition.DebugInfo) (l []ignition.Break) {
 	i.Prepare()
 	for _, b := range i.Breaks {
-		if b.Kind != ignition.BreakSuspend {
+		if b.Kind != ignition.BreakSuspend && !(b.Kind == ignition.BreakReturn && i.Part()) {
 			l = append(l, b)
 		}
 	}
@@ -761,6 +761,11 @@ func (iso *Isolate) Stopped(ctx Ctx, c *ignition.CallInfo, statement bool) error
 		if n > d.target {
 			return nil
 		}
+		d.clearStepping()
+		d.prepare(c, StepOut)
+		return nil
+	}
+	if ba.Part && b.Kind == ignition.BreakReturn && step != StepNone { // on with what it is a part of
 		d.clearStepping()
 		d.prepare(c, StepOut)
 		return nil

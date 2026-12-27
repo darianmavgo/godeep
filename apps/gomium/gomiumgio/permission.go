@@ -227,6 +227,7 @@ func (w *Tab) permissions() content.Permissions {
 		},
 		Using:     w.using,
 		Clipboard: w.readClipboard,
+		PickColor: w.pickColor,
 		Notify:    w.win.opt.Notify,
 	}
 }

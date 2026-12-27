@@ -1,0 +1,53 @@
+@font-face { font-family: One; src: url("a.woff2") format("woff2"), local("Arial Bold"), url("b.ttf"); font-weight: 100 900; unicode-range: U+0-7F, U+400-4FF; font-display: swap; size-adjust: 90%; ascent-override: normal; }
+7 | font-family,src,font-weight,unicode-range,font-display,size-adjust,ascent-override | font-family: One; src: url("a.woff2") format("woff2"), local("Arial Bold"), url("b.ttf"); font-weight: 100 900; unicode-range: U+0-7F, U+400-4FF; font-display: swap; size-adjust: 90%; ascent-override: normal;
+src | url("a.woff2") format("woff2"), local("Arial Bold"), url("b.ttf")
+font-family | One
+unicode-range | U+0-7F, U+400-4FF
+font-weight | 100 900
+color | 
+font-display | swap
+One | url("a.woff2") format("woff2"), local("Arial Bold"), url("b.ttf") | U+0-7F, U+400-4FF | true | swap | 90%
+@font-face { font-family: "Two Words"; src: url("data:font/woff2;base64,AA;A=") format("woff2") tech(variations); font-style: oblique 10deg 20deg; font-stretch: 50% 100%; font-feature-settings: "liga" 0; line-gap-override: 5%; font-variation-settings: "wght" 400; }
+7 | font-family,src,font-style,font-stretch,font-feature-settings,line-gap-override,font-variation-settings | font-family: "Two Words"; src: url("data:font/woff2;base64,AA;A=") format("woff2") tech(variations); font-style: oblique 10deg 20deg; font-stretch: 50% 100%; font-feature-settings: "liga" 0; line-gap-override: 5%; font-variation-settings: "wght" 400;
+src | url("data:font/woff2;base64,AA;A=") format("woff2") tech(variations)
+font-family | "Two Words"
+unicode-range | 
+font-weight | 
+color | 
+font-display | 
+"Two Words" | url("data:font/woff2;base64,AA;A=") format("woff2") tech(variations) |  | true |  | 
+@font-face { } | 0
+font-family | X1 | undefined | => | X1 | :: | @font-face { font-family: X1; }
+font-family | a, b | undefined | => | X1 | :: | @font-face { font-family: X1; }
+font-family | 'It''s' | undefined | => | X1 | :: | @font-face { font-family: X1; }
+font-family | Two Words | undefined | => | "Two Words" | :: | @font-face { font-family: "Two Words"; }
+font-family | serif | undefined | => | "Two Words" | :: | @font-face { font-family: "Two Words"; }
+src | url("data:font/woff2;base64,AAA=") | undefined | => | url("data:font/woff2;base64,AAA=") | :: | @font-face { font-family: "Two Words"; src: url("data:font/woff2;base64,AAA="); }
+src | nonsense | undefined | => | url("data:font/woff2;base64,AAA=") | :: | @font-face { font-family: "Two Words"; src: url("data:font/woff2;base64,AAA="); }
+SRC | url(x) | undefined | => | url("x") | :: | @font-face { font-family: "Two Words"; src: url("x"); }
+src | local(Foo Bar) | undefined | => | local("Foo Bar") | :: | @font-face { font-family: "Two Words"; src: local("Foo Bar"); }
+src | url(a) format('zzz') | undefined | => | local("Foo Bar") | :: | @font-face { font-family: "Two Words"; src: local("Foo Bar"); }
+src | url(a) format('zzz'), url(b) | undefined | => | url("b") | :: | @font-face { font-family: "Two Words"; src: url("b"); }
+color | red | undefined | => | red | :: | @font-face { font-family: "Two Words"; src: url("b"); color: red; }
+font-weight | bold | undefined | => | bold | :: | @font-face { font-family: "Two Words"; src: url("b"); color: red; font-weight: bold; }
+font-weight | lighter | undefined | => | bold | :: | @font-face { font-family: "Two Words"; src: url("b"); color: red; font-weight: bold; }
+font-weight | 400 700 | undefined | => | 400 700 | :: | @font-face { font-family: "Two Words"; src: url("b"); color: red; font-weight: 400 700; }
+font-style | italic | undefined | => | italic | :: | @font-face { font-family: "Two Words"; src: url("b"); color: red; font-weight: 400 700; font-style: italic; }
+font-style | oblique | undefined | => | oblique | :: | @font-face { font-family: "Two Words"; src: url("b"); color: red; font-weight: 400 700; font-style: oblique; }
+unicode-range | U+26 | undefined | => | U+26 | :: | @font-face { font-family: "Two Words"; src: url("b"); color: red; font-weight: 400 700; font-style: oblique; unicode-range: U+26; }
+unicode-range | u+30-39, U+4??, U+110000 | undefined | => | U+26 | :: | @font-face { font-family: "Two Words"; src: url("b"); color: red; font-weight: 400 700; font-style: oblique; unicode-range: U+26; }
+font-display | block | undefined | => | block | :: | @font-face { font-family: "Two Words"; src: url("b"); color: red; font-weight: 400 700; font-style: oblique; unicode-range: U+26; font-display: block; }
+font-display | x | undefined | => | block | :: | @font-face { font-family: "Two Words"; src: url("b"); color: red; font-weight: 400 700; font-style: oblique; unicode-range: U+26; font-display: block; }
+size-adjust | -1% | undefined | => |  | :: | @font-face { font-family: "Two Words"; src: url("b"); color: red; font-weight: 400 700; font-style: oblique; unicode-range: U+26; font-display: block; }
+size-adjust | 120.50% | undefined | => | 120.5% | :: | @font-face { font-family: "Two Words"; src: url("b"); color: red; font-weight: 400 700; font-style: oblique; unicode-range: U+26; font-display: block; size-adjust: 120.5%; }
+ascent-override | 10% | undefined | => | 10% | :: | @font-face { font-family: "Two Words"; src: url("b"); color: red; font-weight: 400 700; font-style: oblique; unicode-range: U+26; font-display: block; size-adjust: 120.5%; ascent-override: 10%; }
+font-stretch | condensed | undefined | => | condensed | :: | @font-face { font-family: "Two Words"; src: url("b"); color: red; font-weight: 400 700; font-style: oblique; unicode-range: U+26; font-display: block; size-adjust: 120.5%; ascent-override: 10%; font-stretch: condensed; }
+font-stretch | 50% 75% | undefined | => | 50% 75% | :: | @font-face { font-family: "Two Words"; src: url("b"); color: red; font-weight: 400 700; font-style: oblique; unicode-range: U+26; font-display: block; size-adjust: 120.5%; ascent-override: 10%; font-stretch: 50% 75%; }
+font-variant | small-caps | undefined | => |  | :: | @font-face { font-family: "Two Words"; src: url("b"); color: red; font-weight: 400 700; font-style: oblique; unicode-range: U+26; font-display: block; size-adjust: 120.5%; ascent-override: 10%; font-stretch: 50% 75%; font-variant: small-caps; }
+font-feature-settings | "liga" | undefined | => | "liga" | :: | @font-face { font-family: "Two Words"; src: url("b"); color: red; font-weight: 400 700; font-style: oblique; unicode-range: U+26; font-display: block; size-adjust: 120.5%; ascent-override: 10%; font-stretch: 50% 75%; font-variant: small-caps; font-feature-settings: "liga"; }
+font-weight | 300 | important | => | 300 | :: | @font-face { font-family: "Two Words"; src: url("b"); color: red; font-weight: 300 !important; font-style: oblique; unicode-range: U+26; font-display: block; size-adjust: 120.5%; ascent-override: 10%; font-stretch: 50% 75%; font-variant: small-caps; font-feature-settings: "liga"; }
+--x | 1 | undefined | => | 1 | :: | @font-face { font-family: "Two Words"; src: url("b"); color: red; font-weight: 300 !important; font-style: oblique; unicode-range: U+26; font-display: block; size-adjust: 120.5%; ascent-override: 10%; font-stretch: 50% 75%; font-variant: small-caps; font-feature-settings: "liga"; --x: 1; }
+src |  | undefined | => |  | :: | @font-face { font-family: "Two Words"; color: red; font-weight: 300 !important; font-style: oblique; unicode-range: U+26; font-display: block; size-adjust: 120.5%; ascent-override: 10%; font-stretch: 50% 75%; font-variant: small-caps; font-feature-settings: "liga"; --x: 1; }
+@font-face { color: red; font-weight: 300 !important; font-style: oblique; unicode-range: U+26; font-display: block; size-adjust: 120.5%; ascent-override: 10%; font-stretch: 50% 75%; font-variant: small-caps; font-feature-settings: "liga"; --x: 1; }
+@font-face { font-family: Z; src: url("q"); }
+@font-face { font-family: V; src: url("w"); } | CSSStyleDeclaration | true

@@ -690,6 +690,7 @@ func (p *Page) loadStyleImages(nodes []*dom.Node) {
 				}
 			}
 			p.attachStyleImages(attach)
+			p.lastBox.Forget()
 			p.boxDirty, p.frameDirty = true, true
 		})
 	}

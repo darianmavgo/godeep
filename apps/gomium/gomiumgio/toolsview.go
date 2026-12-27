@@ -343,7 +343,7 @@ func (w *Tab) openTools(panel string, then func(*devtools.Frontend)) {
 		view = viewSize{w: v.w * v.scale / v.dp, h: v.h * v.scale / v.dp, scale: v.dp}
 	}
 	opt := tab.pageOptions(ctx, ctx, view, w.win.ensureFetcher(), nil)
-	opt.Icons, opt.Passwords, opt.Permissions, opt.DarkMode = nil, nil, content.Permissions{}, !w.pal.light
+	opt.Icons, opt.Passwords, opt.Permissions, opt.DarkMode = nil, nil, content.Permissions{PickColor: tab.pickColor}, !w.pal.light
 	t.zoom.Store(tab.Zoom())
 	win := devtools.Window{
 		ZoomFactor: func() float64 { return t.zoom.Load().(float64) },

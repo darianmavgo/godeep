@@ -143,7 +143,7 @@ type Quads struct {
 // that stands for a pseudo-element.
 func (p *Page) boxed(n *dom.Node) *dom.Node {
 	if strings.HasPrefix(n.Tag, "::") && n.Parent != nil {
-		if in := p.boxIndex().Pseudo(n.Parent, n.Tag); in != nil {
+		if in := p.boxIndex().Part(n.Parent, n.Tag); in != nil {
 			return in
 		}
 	}
