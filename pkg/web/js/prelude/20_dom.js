@@ -5126,8 +5126,9 @@
     };
     const { anchor, focus } = across || {};
     const a = anchor ? at(anchor.startContainer, anchor.startOffset) : at(selected.startContainer, selected.startOffset);
-    const f = focus ? at(focus.startContainer, focus.startOffset) : at(selected.endContainer, selected.endOffset);
-    if (!a || !f) return null;
+    let f = focus ? at(focus.startContainer, focus.startOffset) : at(selected.endContainer, selected.endOffset);
+    if (!a) return null;
+    f ??= backward ? [root, 0] : [root, root.childNodes.length]; // it leaves the tree
     const r = new Range();
     r._put(...(anchor && backward ? [...f, ...a] : [...a, ...f]));
     return r;
@@ -5254,12 +5255,6 @@
   }
   const selection = Object.create(Selection.prototype);
   define(g, "getSelection", () => selection);
-  _int.__selectionOf = (root) => {
-    if (root.ownerDocument !== g.document) return null;
-    if (!root._selection) Object.defineProperty(root, "_selection", { value: Object.create(Selection.prototype) });
-    shadowOf.set(root._selection, root);
-    return root._selection;
-  };
   _int.__userSelect = (a, ao, f, fo) => {
     a = a ? wrap(a) : null; f = f ? wrap(f) : null;
     if (!a || !f) { pick(null, false, true); return; }
