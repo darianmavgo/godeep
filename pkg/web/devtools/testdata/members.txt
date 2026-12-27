@@ -16,48 +16,21 @@
   }
  }
 }
-=== Runtime.evaluate {"expression":"[new Image().x, [...s].map(o =\u003e o.text).join(), t.shadowRootSlotAssignment, t.htmlFor, m.areas.length, m.areas[0].referrerPolicy, String(m.areas[0]).endsWith('/x'), o.relList.length, o.relList.contains('x'), v.rel, v.download, w.media, w.type].join('|')","returnByValue":true}
+=== Runtime.evaluate {"expression":"[new Image().x, [...s].map(o =\u003e o.text).join(), m.areas.length, m.areas[0].referrerPolicy, String(m.areas[0]).endsWith('/x'), o.relList.length, o.relList.contains('x'), v.rel, v.download, w.media, w.type].join('|')","returnByValue":true}
 {
  "result": {
   "result": {
    "type": "string",
-   "value": "0|1,2|manual|x|1|origin|true|2|true|x|y|print|"
+   "value": "0|1,2|1|origin|true|2|true|x|y|print|"
   }
  }
 }
-=== Runtime.evaluate {"expression":"(() =\u003e { try { return String(s.showPicker()); } catch (e) { return e.name + \": \" + e.message; } })()","returnByValue":true}
+=== Runtime.evaluate {"expression":"(() =\u003e { const l = document.createElement(\"link\"); l.imageSrcset = \"a 1x\"; l.imageSizes = \"9px\"; return l.outerHTML; })()","returnByValue":true}
 {
  "result": {
   "result": {
    "type": "string",
-   "value": "InvalidStateError: Failed to execute 'showPicker' on 'HTMLSelectElement': showPicker() cannot be used on immutable controls."
-  }
- }
-}
-=== Runtime.evaluate {"expression":"(() =\u003e { try { return String(s2.showPicker()); } catch (e) { return e.name + \": \" + e.message; } })()","returnByValue":true}
-{
- "result": {
-  "result": {
-   "type": "string",
-   "value": "NotAllowedError: Failed to execute 'showPicker' on 'HTMLSelectElement': showPicker() requires user activation."
-  }
- }
-}
-=== Runtime.evaluate {"expression":"(() =\u003e { try { return String(document.createElement('select').showPicker()); } catch (e) { return e.name + \": \" + e.message; } })()","returnByValue":true}
-{
- "result": {
-  "result": {
-   "type": "string",
-   "value": "NotAllowedError: Failed to execute 'showPicker' on 'HTMLSelectElement': showPicker() requires user activation."
-  }
- }
-}
-=== Runtime.evaluate {"expression":"(() =\u003e { const l = document.createElement(\"link\"); l.blocking = \"render x\"; l.imageSrcset = \"a 1x\"; l.imageSizes = \"9px\"; return l.outerHTML + l.blocking.supports(\"render\") + l.blocking.length; })()","returnByValue":true}
-{
- "result": {
-  "result": {
-   "type": "string",
-   "value": "<link blocking=\"render x\" imagesrcset=\"a 1x\" imagesizes=\"9px\">true2"
+   "value": "<link imagesrcset=\"a 1x\" imagesizes=\"9px\">"
   }
  }
 }
@@ -88,12 +61,12 @@
   }
  }
 }
-=== Runtime.evaluate {"expression":"(() =\u003e { const r = document.createElement(\"div\").attachShadow({mode: \"open\"}); let n = 0; r.onslotchange = () =\u003e n++; r.dispatchEvent(new Event(\"slotchange\")); return [n, r.customElementRegistry === customElements, r.pointerLockElement].join(); })()","returnByValue":true}
+=== Runtime.evaluate {"expression":"(() =\u003e { const r = document.createElement(\"div\").attachShadow({mode: \"open\"}); let n = 0; r.onslotchange = () =\u003e n++; r.dispatchEvent(new Event(\"slotchange\")); return [n, r.pointerLockElement].join(); })()","returnByValue":true}
 {
  "result": {
   "result": {
    "type": "string",
-   "value": "1,true,"
+   "value": "1,"
   }
  }
 }

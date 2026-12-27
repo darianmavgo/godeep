@@ -116,10 +116,9 @@
   add("HTMLTableElement", [...texts("align border frame rules summary width"), ["bgColor", "legacy"], ["cellPadding", "legacy"], ["cellSpacing", "legacy"]]);
   add("HTMLTableRowElement", [["align"], ["ch", "text", "char"], ["chOff", "text", "charoff"], ["vAlign"], ["bgColor", "legacy"]]);
   add("HTMLTableSectionElement", [["align"], ["ch", "text", "char"], ["chOff", "text", "charoff"], ["vAlign"]]);
-  add("HTMLTemplateElement", [["shadowRootMode", "word", "shadowrootmode", ["open", "closed"]], ["shadowRootDelegatesFocus", "bool"], ["shadowRootClonable", "bool"], ["shadowRootSerializable", "bool"], ["shadowRootSlotAssignment", "word", "shadowrootslotassignment", ["named", "manual"], "named"],
-    ["shadowRootCustomElementRegistry"], ["htmlFor", "text", "for"]]);
+  add("HTMLTemplateElement", [["shadowRootMode", "word", "shadowrootmode", ["open", "closed"]], ["shadowRootDelegatesFocus", "bool"], ["shadowRootClonable", "bool"], ["shadowRootSerializable", "bool"]]);
   add("HTMLTextAreaElement", [["dirName"], ["placeholder"], ["wrap"], ["readOnly", "bool"], ["required", "bool"]]);
-  add("SVGAElement", [["referrerPolicy", "word", "referrerpolicy", policies], ...texts("download hreflang ping rel type")]);
+  add("SVGAElement", [["referrerPolicy", "word", "referrerpolicy", policies], ...texts("download hreflang rel type")]);
   add("SVGStyleElement", texts("media title type"));
   add("HTMLTimeElement", [["dateTime"]]);
   add("HTMLTrackElement", [["src", "url"], ["srclang"], ["label"], ["default", "bool"], ["kind", "word", "kind", ["subtitles", "captions", "descriptions", "chapters", "metadata"], "subtitles", "metadata"]]);

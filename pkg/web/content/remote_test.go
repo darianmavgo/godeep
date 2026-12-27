@@ -12,7 +12,7 @@ import (
 func TestMediaMembers(t *testing.T) {
 	srv := httptest.NewServer(http.FileServer(http.Dir("testdata")))
 	defer srv.Close()
-	p, err := LoadHTMLWithOptions(t.Context(), srv.URL+"/", `<!doctype html><video id=v src=vp8.webm></video><audio id=a disableremoteplayback loading=LAZY></audio><script>
+	p, err := LoadHTMLWithOptions(t.Context(), srv.URL+"/", `<!doctype html><video id=v src=vp8.webm></video><audio id=a disableremoteplayback></audio><script>
 		var said = [], no = (e) => said.push(e.name + " " + e.message);
 		(async () => {
 			await v.remote.prompt().catch(no);
@@ -21,7 +21,7 @@ func TestMediaMembers(t *testing.T) {
 			await v.remote.watchAvailability("x").catch(no);
 			await new Promise((ok) => v.remote.watchAvailability((is) => { said.push(is); ok(); }));
 			try { new RemotePlayback } catch (e) { no(e) }
-			said.push([v.remote.state, v.remote === v.remote, String(v.remote), v.disableRemotePlayback, a.disableRemotePlayback, v.loading, a.loading, v.remote.onconnect, Object.keys(v.controlsList).length, v.controlsList.supports("nodownload")].join());
+			said.push([v.remote.state, v.remote === v.remote, String(v.remote), v.disableRemotePlayback, a.disableRemotePlayback, v.remote.onconnect, Object.keys(v.controlsList).length, v.controlsList.supports("nodownload")].join());
 		})();
 	</script>`, Options{Fetcher: withAAC(), ViewportWidth: 800, ViewportHeight: 700, WallClock: true})
 	if err != nil {
@@ -44,7 +44,7 @@ InvalidStateError Failed to execute 'watchAvailability' on 'RemotePlayback': dis
 TypeError Failed to execute 'watchAvailability' on 'RemotePlayback': parameter 1 is not of type 'Function'.
 false
 TypeError Failed to construct 'RemotePlayback': Illegal constructor
-disconnected,true,[object RemotePlayback],false,true,eager,lazy,,0,true
+disconnected,true,[object RemotePlayback],false,true,,0,true
 0.745`; got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}

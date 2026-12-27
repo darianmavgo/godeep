@@ -1,3 +1,6 @@
+// Members that pages can see and that have nothing behind them are left out: showPicker of a
+// select, blocking, htmlFor and the newer members of a template, getBoxQuads of a text, ping of
+// an SVG link.
 // Smaller members of elements and documents, and classes for objects of which a page has
 // only one.
 "use strict";
@@ -27,19 +30,7 @@
     return at - (i ? g.scrollY : g.scrollX);
   };
   add(g.HTMLImageElement, { get x() { return place(this, 0); }, get y() { return place(this, 1); } });
-  add(g.HTMLSelectElement, { showPicker() {
-    const no = (why, name) => { throw new DOMException("Failed to execute 'showPicker' on 'HTMLSelectElement': showPicker() " + why, name); };
-    if (this.matches(":disabled")) no("cannot be used on immutable controls.", "InvalidStateError");
-    if (!g.navigator.userActivation.isActive) no("requires user activation.", "NotAllowedError");
-    if (!this.getClientRects().length) no("requires the select is rendered.", "NotSupportedError");
-  } });
-  const near = Object.getOwnPropertyDescriptors(g.Element.prototype);
-  for (const k of ["convertPointFromNode", "convertQuadFromNode", "convertRectFromNode", "getBoxQuads"]) if (near[k]) Object.defineProperty(g.Text.prototype, k, near[k]);
   const lists = new WeakMap();
-  for (const C of [g.HTMLLinkElement, g.HTMLScriptElement, g.HTMLStyleElement]) add(C, {
-    get blocking() { let l = lists.get(this); if (!l) lists.set(this, l = _int.__tokens(this, "blocking")); return l; },
-    set blocking(v) { this.blocking.value = v; },
-  });
   add(g.HTMLFormElement, { get relList() { let l = lists.get(this); if (!l) lists.set(this, l = _int.__tokens(this, "rel")); return l; }, set relList(v) { this.relList.value = v; } });
   const areas = new WeakMap();
   add(g.HTMLMapElement, { get areas() { let l = areas.get(this); if (!l) areas.set(this, l = this.getElementsByTagName("area")); return l; } });

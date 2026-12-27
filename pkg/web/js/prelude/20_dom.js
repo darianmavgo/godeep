@@ -1560,7 +1560,6 @@
     get delegatesFocus() { return !!this._delegates; }
     get slotAssignment() { return this._slots || "named"; }
     get styleSheets() { return _int.__styleSheets ? _int.__styleSheets(this) : []; }
-    get customElementRegistry() { checkNode(this); return g.customElements || null; }
     get pointerLockElement() { checkNode(this); const el = this.ownerDocument.pointerLockElement; return el && el.getRootNode() === this ? el : null; }
     cloneNode() { throw new DOMException("Failed to execute 'cloneNode' on 'Node': ShadowRoot nodes are not clonable.", "NotSupportedError"); }
     elementFromPoint(x, y) { return pointed(this, x, y); }
