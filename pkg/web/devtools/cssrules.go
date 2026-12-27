@@ -637,16 +637,39 @@ func (a *styles) tries(fallbacks string, at int) (out []obj) {
 // atRules are the others that the styles of an element name.
 func (a *styles) atRules(value func(string) string) []obj {
 	out := []obj{}
-	add := func(kind, name string) {
-		if o, r := a.find(kind, func(head string) bool { return head == name }); r != nil {
+	add := func(kind, name string, o *openSheet, r *css.SourceRule) {
+		if r != nil {
 			out = append(out, obj{"type": kind, "origin": o.origin, "styleSheetId": o.id, "name": headValue(o, r, name), "style": described(o, r)})
 		}
 	}
 	if v := value("font-palette"); strings.HasPrefix(v, "--") {
-		add("font-palette-values", v)
+		// It is for the first family of the element only.
+		name := func(s string) string { return strings.ToLower(strings.Trim(strings.TrimSpace(s), `"'`)) }
+		first, _, _ := strings.Cut(value("font-family"), ",")
+		var o *openSheet
+		var found *css.SourceRule
+		for _, s := range a.sheets {
+			s.src.Walk(func(r *css.SourceRule) {
+				if r.Kind != "font-palette-values" || strings.TrimSpace(css.WithoutComments(r.Head.Of(r.Sheet.Text))) != v {
+					return
+				}
+				for _, p := range r.Props {
+					if p.Off || p.Name != "font-family" {
+						continue
+					}
+					for _, f := range strings.Split(p.Value, ",") {
+						if name(f) == name(first) {
+							o, found = s, r
+						}
+					}
+				}
+			})
+		}
+		add("font-palette-values", v, o, found)
 	}
 	if v := value("list-style-type"); v != "" && v != "none" {
-		add("counter-style", v)
+		o, r := a.find("counter-style", func(head string) bool { return head == v })
+		add("counter-style", v, o, r)
 	}
 	return out
 }

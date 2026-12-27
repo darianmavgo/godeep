@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1407 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1408 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1679,6 +1679,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | the box that a positioned element goes by, in the highlight | 2026-12-27 09:16 | n/a |  | imcbInfo of Overlay.highlightNode: what the insets leave, the containing block, the anchor and the position-area grid. 11 cases compared by eye and by pixels with Chromium 162's pictures; only the label text differs, which is thinner here (TestHeldBy pins the numbers). Left: boxes that go by an inline element and scrolled ones are not compared. Not seen in the real window yet. |
 | the page's size shown while it is resized | 2026-12-27 08:53 | n/a |  | Overlay.setShowViewportSizeOnResize: the size stands in the page's corner until a second after the last change, drawn by Chromium's overlay script (TestSizeWhileResizing). Not yet seen in the window, nor tried on the Mac. |
 | undo of style changes | 2026-12-27 12:34 | n/a |  | Undo and redo of edited declarations, rules, sheets and inline styles give Chromium 162's recorded answers, and were used side by side in Styles on Windows. Not run on the Mac |
+| variables and links in Styles | 2026-12-27 13:44 | n/a |  | The tooltip with a variable's value opens in the window: popovers and fixed boxes in a positioned inline element go by the window. A font-palette rule is told only if it is for the element's first font family. Links, jumps and tooltips seen next to Chromium 162; not run on the Mac |
 
 ## `pkg/web/dom`
 
