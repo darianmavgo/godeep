@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1419 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1420 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1662,6 +1662,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Speculative loads | 2026-12-27 04:21 | n/a |  | Speculation rules, what wants a page and what came of its prefetch as Chromium 162 tells it of a local page; a prefetch ends when no rule or link wants it any more, and is in the Network list. Left: prerendering, which Gomium has not; how many prefetches run at a time. |
 | Storage of file pages | 2026-12-27 03:36 | n/a |  | Pages opened from a file keep localStorage, databases, caches and locks together as file:///, as in Chromium 162, and the Application panel shows them. Left: windows opened by a file without an address of their own. |
 | Storage overview | 2026-12-25 10:27 | n/a |  | The Storage view of the Application panel: what a site uses by kind, the quota and a quota of one's own, and Clear site data, as storage_handler.cc of Chromium 162 does it (TestStorageOverview, TestApplicationPanel). Left: storage buckets, trust tokens, and the events for indexedDB and caches. |
+| Styles and Computed on saved pages | 2026-12-27 15:36 | n/a |  | a sheet's media all is told, and a slider has the background that Chromium says without showing it (TestStylesOfSheetMedia, TestSliderBackground). 882 elements of eight of Chromium's saved pages compared with Chromium 162, none missing. Left: widths of buttons in their system font (parked), order and form of some shorthands in page sheets (parked) |
 | Styles panel in use, beside Chromium 162 | 2026-12-27 05:18 | n/a |  | Editing a value, adding a rule, forcing :hover, the class list and Computed with Show all, driven by the same clicks and keys in both browsers on a local page: text and pictures the same. The client hears of recalculated styles (CSS.computedStyleUpdated) when Chromium's does, which also shows the styles of running animations. The box model's sizes are exact. Not tried on the Mac. |
 | Tab above the page | 2026-12-27 05:37 | n/a |  | The frontend is attached to a tab with the page under it, as Chromium's is, and Target.attachToTarget opens more sessions, as Lighthouse and Recorder need. A test opens all 25 panels over it. |
 | Target: a tab brought to the front | 2026-12-27 03:15 |  |  | Target.activateTarget shows the tab that is inspected, in its window, brought to the front; the Service workers panel needs it for its clients. Tested on the PC, not seen on Parallels or the Mac |

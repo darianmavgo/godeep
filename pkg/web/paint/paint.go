@@ -434,6 +434,11 @@ func (p painter) straight(b *layout.Box) {
 			}
 			b = nativeField(b)
 		}
+		if b.Style != nil && b.Style.Appearance != "none" && b.Node != nil && b.Node.Tag == "input" && layout.FieldType(b.Node) == "range" {
+			st, cp := *b.Style, *b // the browser draws it, without the background and the border it has
+			st.Background, st.HasBG, st.BG, st.BorderColors, st.BorderColor, st.Frame = color.NRGBA{}, false, nil, [4]color.NRGBA{}, color.NRGBA{}, nil
+			cp.Style, b = &st, &cp
+		}
 		if b.Style != nil && b.Style.Backdrop != nil {
 			p.backdrop(b, ownRad)
 		}

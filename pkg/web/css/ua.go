@@ -114,7 +114,8 @@ input[type="hidden" i], input[type="image" i], input[type="file" i] { appearance
 input[type="file" i] { align-items: baseline; color: inherit; text-align: start !important; text-overflow: ellipsis !important; white-space: pre; }
 input[type="image" i] { cursor: pointer; }
 input[type="search" i], input[type="checkbox" i], input[type="radio" i] { box-sizing: border-box; }
-input[type="checkbox" i], input[type="radio" i], input[type="range" i] { padding: 0; border: 0; background-color: transparent; }
+input[type="checkbox" i], input[type="radio" i] { padding: 0; border: 0; background-color: transparent; }
+input[type="range" i] { padding: 0; border: 0; }
 input[type="checkbox" i] { margin: 3px 3px 3px 4px; }
 input[type="radio" i] { margin: 3px 3px 0 5px; }
 input[type="range" i] { margin: 2px; color: light-dark(#101010, #ffffff); }
