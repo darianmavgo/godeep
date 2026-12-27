@@ -51,6 +51,8 @@ type ConsoleEntry struct {
 	Request string `json:"request,omitempty"`
 	// Category is a ConsoleMessageCategory of Chromium, "" for none.
 	Category string `json:"category,omitempty"`
+	// Frames are the functions that ran, the innermost first, if a script waited for it.
+	Frames []fetch.StackFrame `json:"-"`
 }
 
 // NetworkEntry records one HTTP/resource/fetch request performed for the page.
@@ -143,8 +145,8 @@ func (p *Page) showConsole(level, text, source string) {
 }
 
 func (p *Page) noteStatus(status int, address, request string) {
-	p.tells().showEntry(ConsoleEntry{Source: FromNetwork, Level: "error", URL: address, Request: request,
-		Text: fmt.Sprintf("Failed to load resource: the server responded with a status of %d (%s)", status, http.StatusText(status))})
+	p.tells().showEntry(p.placed(address, ConsoleEntry{Source: FromNetwork, Level: "error", URL: address, Request: request,
+		Text: fmt.Sprintf("Failed to load resource: the server responded with a status of %d (%s)", status, http.StatusText(status))}))
 }
 
 // AddNetwork appends a network request entry and bumps DevToolsRev.

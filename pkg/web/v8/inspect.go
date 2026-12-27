@@ -664,6 +664,12 @@ func (in *Inspector) list(kind, text string, l []V) V {
 	return value.FromObject(o)
 }
 
+// weakEntries has add told of those of m, which are with the keys: only a look at all that
+// the scripts hold finds them.
+func (in *Inspector) weakEntries(m *value.JSWeakMap, add func(k, v V)) {
+	in.reach(&value.Sizer{In: m, Keyed: add}, nil)
+}
+
 // Entry is one of a collection.
 type Entry struct {
 	Key    V
@@ -715,8 +721,10 @@ func (in *Inspector) Entries(v V, most int) (l []Entry, more, ok bool) {
 			at := *d.it
 			walk(&at, d.kind, d.set)
 		}
-	case *value.JSWeakMap, *value.JSWeakSet:
-		// Their entries are with the keys; nothing knows all of those.
+	case *value.JSWeakMap:
+		in.weakEntries(d, func(k, x V) { add(Entry{Key: k, HasKey: true, Value: x}) })
+	case *value.JSWeakSet:
+		in.weakEntries(d.JSWeakMap, func(k, _ V) { add(Entry{Value: k}) })
 	default:
 		return nil, false, false
 	}
@@ -892,6 +900,10 @@ func (in *Inspector) ScopesOf(env *value.Env) (l []Scope) {
 			continue
 		}
 		o := value.NewObject(in.shapes, nil)
+		more := e.Info.Kind == value.ModuleScope && len(l) > 0 && l[len(l)-1].Type == "module" // a module has several, which are shown as one
+		if more {
+			o = l[len(l)-1].Object.Obj()
+		}
 		n := 0
 		put := func(name string, v V) {
 			if name == "" || name[0] == '.' || name[0] == '*' || name[0] == '#' {
@@ -912,7 +924,7 @@ func (in *Inspector) ScopesOf(env *value.Env) (l []Scope) {
 		for name, v := range e.Dyn {
 			put(name, v)
 		}
-		if n == 0 {
+		if n == 0 || more {
 			continue
 		}
 		s := Scope{Type: "block", Name: e.Info.Of, Object: value.FromObject(o), env: e}
