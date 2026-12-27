@@ -341,7 +341,7 @@
       const from = came.from && (old.get(came.from.id) || make(NavigationHistoryEntry, { ...came.from, nav: came.from.nav || "", doc: false }));
       list = [...back.map((r) => entry(r, false)), ...mine.map((r) => entry(r, true)), ...next.map((r) => entry(r, false))];
       at = back.length + i;
-      activation = make(NavigationActivation, { entry: list[at], from: from && list.find((e) => own.get(e).id === own.get(from).id) || from, type: came.type });
+      if (came.type) activation = make(NavigationActivation, { entry: list[at], from: from && list.find((e) => own.get(e).id === own.get(from).id) || from, type: came.type });
       for (const e of old.values()) _int.__dispatchTo(e, new Event("dispose"));
     },
     // begin tells the page that it is about to go to p.url, and reports what

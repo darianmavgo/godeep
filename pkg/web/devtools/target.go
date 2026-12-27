@@ -31,6 +31,7 @@ type targets struct {
 	attached map[*content.Inspected]*attached
 	pages    []paged                     // the page of a tab, and what attachToTarget has been asked for
 	told     map[*content.Inspected]bool // by targetCreated
+	tabs     func()                      // ends the watch of other tabs, for discover
 	over     bool
 }
 
@@ -91,6 +92,19 @@ func newTargets(s *Session) Part {
 type Fronter interface{ Front() }
 
 var notAllowed = &Error{Code: serverError, Message: "Not allowed"}
+
+// Tabs is a Target that has other tabs beside it.
+type Tabs interface {
+	// Beside gives the target for the tab with an id, on any goroutine and maybe later, or
+	// nil if that is gone.
+	Beside(id string, then func(Target))
+}
+
+// Visited is a Target that is told of the sessions of other tabs' tools.
+type Visited interface {
+	Joined(*Session)
+	Left(*Session)
+}
 
 // inspected is a Target of the session with a worker or frame.
 type inspected struct{ *content.Inspected }
@@ -249,6 +263,11 @@ func (t *targets) attachTo(c *Call) (any, error) {
 	if !in.Flatten { // Chromium's older way, without session ids
 		return nil, &Error{Code: invalidParams, Message: "Only flatten protocol is supported"}
 	}
+	if tabs, ok := t.s.target.(Tabs); ok && t.other(in.Target) != nil {
+		answer := c.Later()
+		tabs.Beside(in.Target, func(of Target) { answer(t.attachTab(in.Target, of)) })
+		return nil, nil
+	}
 	if in.Target != t.s.FrameID() && in.Target != t.s.tabID() {
 		return t.attachWithin(in.Target)
 	}
@@ -257,6 +276,82 @@ func (t *targets) attachTo(c *Call) (any, error) {
 		return nil, notAllowed
 	}
 	return map[string]any{"sessionId": of.id}, nil
+}
+
+// attachTab is attachTo for another tab.
+func (t *targets) attachTab(id string, of Target) (any, error) {
+	if of == nil {
+		return nil, noTarget
+	}
+	t.mu.Lock()
+	if t.over {
+		t.mu.Unlock()
+		return nil, notAllowed
+	}
+	c := t.s.attach(of, newSessionID(), nil)
+	if c == nil {
+		t.mu.Unlock()
+		return nil, notAllowed
+	}
+	t.pages = append(t.pages, paged{id, c, false})
+	t.mu.Unlock()
+	if v, ok := of.(Visited); ok {
+		v.Joined(c)
+	}
+	c.begin()
+	info := map[string]any{"targetId": id, "type": "page", "title": "", "url": "", "attached": true, "canAccessOpener": false}
+	if w := t.other(id); w != nil {
+		info = tabInfo(w.Info(), true)
+	}
+	t.s.Event("Target.attachedToTarget", map[string]any{"sessionId": c.id, "targetInfo": info, "waitingForDebugger": false})
+	return map[string]any{"sessionId": c.id}, nil
+}
+
+func tabInfo(i content.TabInfo, on bool) map[string]any {
+	m := map[string]any{"targetId": i.ID, "type": "page", "title": i.Title, "url": i.URL, "attached": on, "canAccessOpener": i.KnowsOpener}
+	if i.Opener != "" {
+		m["openerId"] = i.Opener
+		m["openerFrameId"] = i.OpenerFrame
+	}
+	return m
+}
+
+// with reports whether the client has a session with a tab.
+func (t *targets) with(id string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return slices.ContainsFunc(t.pages, func(p paged) bool { return p.target == id })
+}
+
+// watchTabs tells the client of the other tabs, if it wants that.
+func (t *targets) watchTabs() {
+	want := t.discover != nil && fits(t.discover, "page")
+	if t.tabs != nil && !want {
+		t.tabs()
+		t.tabs = nil
+	}
+	if _, ok := t.s.target.(Tabs); !ok || !want || t.tabs != nil || t.s.page == nil {
+		return
+	}
+	tell := func(event string) func(content.TabInfo) {
+		return func(i content.TabInfo) {
+			t.s.Event("Target."+event, map[string]any{"targetInfo": tabInfo(i, t.with(i.ID))})
+		}
+	}
+	t.tabs = t.s.page.WatchTabs(&content.TabWatcher{Came: tell("targetCreated"), Changed: tell("targetInfoChanged"), Went: func(id string) {
+		t.mu.Lock()
+		var l []string
+		for _, p := range t.pages {
+			if p.target == id {
+				l = append(l, p.session.id)
+			}
+		}
+		t.mu.Unlock()
+		for _, s := range l {
+			t.end(s)
+		}
+		t.s.Event("Target.targetDestroyed", map[string]any{"targetId": id})
+	}})
 }
 
 // attachWithin is attachTo for a worker or frame of the page.
@@ -271,7 +366,7 @@ func (t *targets) attachWithin(id string) (any, error) {
 		}})()
 	}
 	if of == nil {
-		return nil, &Error{Code: invalidParams, Message: "No target with given id found"}
+		return nil, noTarget
 	}
 	c := t.s.attach(inspected{of}, newSessionID(), nil)
 	if c == nil {
@@ -330,6 +425,7 @@ func (t *targets) setDiscover(c *Call) (any, error) {
 			t.s.Event("Target.targetCreated", map[string]any{"targetInfo": t.shownAs(true)})
 		}
 	}
+	t.watchTabs()
 	t.watch()
 	return nil, nil
 }
@@ -496,8 +592,21 @@ func (t *targets) info(c *Call) (any, error) {
 			return map[string]any{"targetInfo": m}, nil
 		}
 	}
-	return nil, &Error{Code: invalidParams, Message: "No target with given id found"}
+	if w := t.other(in.Target); w != nil {
+		return map[string]any{"targetInfo": tabInfo(w.Info(), t.with(in.Target))}, nil
+	}
+	return nil, noTarget
 }
+
+// other is another tab: one that Target has told of, or ServiceWorker as a client.
+func (t *targets) other(id string) *content.Window {
+	if t.s.page == nil || id == t.s.FrameID() {
+		return nil
+	}
+	return t.s.page.OtherTab(id)
+}
+
+var noTarget = &Error{Code: invalidParams, Message: "No target with given id found"}
 
 // activate shows the tab. Workers have nothing to show, which is no error.
 func (t *targets) activate(c *Call) (any, error) {
@@ -510,7 +619,12 @@ func (t *targets) activate(c *Call) (any, error) {
 	if err := c.Bind(&in); err != nil {
 		return nil, err
 	}
-	if f, ok := t.s.root.target.(Fronter); ok && !t.alone() && t.shows(in.Target) {
+	if t.alone() {
+		return nil, nil
+	}
+	if w := t.other(in.Target); w != nil {
+		w.Show()
+	} else if f, ok := t.s.root.target.(Fronter); ok && t.shows(in.Target) {
 		f.Front()
 	}
 	return nil, nil
@@ -555,6 +669,11 @@ func (t *targets) there() (l []map[string]any) {
 			return false
 		},
 	})()
+	if _, ok := t.s.target.(Tabs); ok {
+		for _, i := range t.s.page.Tabs() {
+			l = append(l, tabInfo(i, t.with(i.ID)))
+		}
+	}
 	return l
 }
 
@@ -564,6 +683,7 @@ func (t *targets) page(p *content.Page) {
 			t.s.Event("Target.targetInfoChanged", map[string]any{"targetInfo": t.shownAs(tab)})
 		}
 	}
+	t.watchTabs()
 	if !t.s.tab || t.discover != nil {
 		t.watch()
 	}
@@ -585,6 +705,10 @@ func (t *targets) close() {
 	if t.stop != nil {
 		t.stop()
 		t.stop = nil
+	}
+	if t.tabs != nil {
+		t.tabs()
+		t.tabs = nil
 	}
 	for _, s := range l {
 		s.Close()

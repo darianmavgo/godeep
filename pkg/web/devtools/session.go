@@ -470,6 +470,9 @@ func (s *Session) Close() {
 		c.Close()
 	}
 	s.Resume()
+	if v, ok := s.target.(Visited); ok {
+		defer v.Left(s)
+	}
 	s.give(func(*content.Page) {
 		if s.over {
 			return

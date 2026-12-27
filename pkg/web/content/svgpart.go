@@ -1,6 +1,7 @@
 package content
 
 import (
+	"cmp"
 	"math"
 	"strconv"
 	"strings"
@@ -242,8 +243,11 @@ func (l *svgLooker) moves(n *dom.Node, st *css.Style) css.Matrix {
 
 // length is the attribute name of n in the units it is in.
 func (l *svgLooker) length(n *dom.Node, name string, of float64) float64 {
-	v := strings.TrimSpace(n.Get(name))
-	if v == "" {
+	return l.lengthOf(n, n.Get(name), of)
+}
+
+func (l *svgLooker) lengthOf(n *dom.Node, v string, of float64) float64 {
+	if v = strings.TrimSpace(v); v == "" {
 		return 0
 	}
 	if f, err := strconv.ParseFloat(v, 64); err == nil {
@@ -282,13 +286,15 @@ func (l *svgLooker) shape(n *dom.Node, m css.Matrix, room [2]float64) *skia.SVGS
 		attrs[name] = v
 		of += v + ";"
 	}
+	sides := map[string]string{}
+	l.p.styler.ShapeSides(n, l.p.Styles[n], func(name, v string) { sides[name] = v })
 	for _, side := range svgSides[n.Tag] {
-		if n.Get(side.name) != "" {
+		if v := cmp.Or(sides[side.name], n.Get(side.name)); v != "" {
 			base := math.Sqrt((room[0]*room[0] + room[1]*room[1]) / 2)
 			if side.of < 2 {
 				base = room[side.of]
 			}
-			add(side.name, strconv.FormatFloat(l.length(n, side.name, base), 'f', -1, 64))
+			add(side.name, strconv.FormatFloat(l.lengthOf(n, v, base), 'f', -1, 64))
 		} else {
 			of += ";"
 		}

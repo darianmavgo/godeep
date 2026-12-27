@@ -57,6 +57,7 @@ type History struct {
 	Back, Forward []HistoryEntry
 	Type          string
 	From          *HistoryEntry
+	NotKept       string // why a page loaded for a "traverse" had not been kept, see WhyNotKept
 }
 
 // HistoryStep is something that the page does to the tab's history: it adds the
