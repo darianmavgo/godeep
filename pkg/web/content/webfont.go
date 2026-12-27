@@ -48,6 +48,7 @@ func (p *Page) declareWebFonts(sheet string) {
 		p.webFonts = append(p.webFonts, webFontSrc{FontFace: f})
 	}
 	p.fonts.AddWeb(fonts...)
+	p.lastBox.Forget()
 	p.boxDirty = true
 }
 
@@ -174,6 +175,7 @@ func (p *Page) applyWebFonts() bool {
 
 // fontsChanged has the page laid out again, for its fonts are others now.
 func (p *Page) fontsChanged() {
+	p.lastBox.Forget()
 	p.boxDirty, p.frameDirty = true, true
 	for n := range p.svgCache { // drawn again if it has text
 		written := false

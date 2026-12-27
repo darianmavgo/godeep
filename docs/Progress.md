@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1436 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1437 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1977,6 +1977,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | text-emphasis | 2026-12-24 04:06 |  |  | Emphasis marks at letters (text-emphasis, its color and position), with the room between lines that Blink makes for them; 11 line heights equal Chromium 149's on a PC. Small marks from other fonts are smoother than Chromium's |
 | text-indent hanging and each-line | 2026-12-24 05:24 |  |  | Lines begin where Chromium's do in 6 cases. Not run on GoDeep yet |
 | text-wrap: balance and text-indent | 2026-12-23 23:08 | n/a |  | Headings with text-wrap: balance have lines of the same length, up to six, and the first line of a block is moved by text-indent; where Chrome puts the words. Left: pretty and stable wrap as auto does, hanging and each-line. |
+| what is the same as in the last layout is taken over | 2026-12-27 13:43 | n/a |  | A layout of the whole page keeps the boxes of what is the same as in the last one, in document, styles and room. Three mistakes in it are repaired: heights that differ by rounding counted as given or not, a box in which something waited for a containing block further out was taken over without it, and the styles of made-up nodes such as ::before were forgotten while boxes still had them. Checked against layouts that start anew: random pages with 12 changes each, saved copies of GitHub, YouTube, W3C, Project Gutenberg, TodoMVC and two small pages with script changes, scrolling, window sizes and late pictures (all boxes and pictures equal), and 570 layouts of the developer tools (all equal). Eight switches of panels: 2.0 s of layout instead of 7.8. Not compared with Chromium again yet. |
 | width from height and shape | 2026-12-24 07:53 | n/a |  | A box with aspect-ratio gets its width from its height, also in rows, columns and grids and where a box asks how wide its content is; Figma's menu is where Chrome has it on its saved page. Boxes in the middle or at the end of a column keep their margins, and those too wide for it stick out. 482 of 531 cases of a test give Chrome's answer; the test lists the other 49, 40-odd of them an inline element with a margin around a block, which has a line of its own in Chrome. Not tested on Parallels or the Mac. |
 | width of boxes with floats | 2026-12-22 21:48 |  | 2026-12-22 21:53 | A box as wide as its content counts floats side by side, so w3schools' top menu is one row and no longer covers the page. On the M1 Pro: with bc09258e the top menu of w3schools.com/js is one row and no longer covers the page |
 
