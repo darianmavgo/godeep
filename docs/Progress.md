@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1416 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1417 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1589,6 +1589,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Background services | 2026-12-27 03:46 | n/a |  | Push, sync and periodic sync events that the developer tools send are recorded and kept as in Chromium 162; private state tokens and the site of an origin are answered. Left: Gomium has no push, background fetch, worker notifications or payment handlers of its own to record. |
 | CPU profiles (Profiler) | 2026-12-27 05:37 |  |  | The functions of a page's scripts are looked at every millisecond while somebody records: start, stop, the interval, console.profile and profileEnd, with the tree, the lines and the times in Chromium's form. The busy functions of a test page come out below what called them. Nothing looks without a recording. Left: time that the browser itself takes counts as idle, garbage collections, functions that optimized code has taken in; not seen in the window yet |
 | CSS domain (Styles and Computed panels) | 2026-12-25 10:37 | n/a | n/a | The style sheets stay after a reload, and so does the count of used rules: the page's own events now come before those of its sheets. Matched rules in order, inherited ones, computed values, live edits, forced states such as hover, fonts used and coverage. Compared with Chromium 162's answers on local pages (testdata/styles.txt, sheets.txt, styleedits.txt); not used on live sites. Left: forced starting style and position-try are accepted without effect. |
+| CSS events: fonts, media queries, missing sheets | 2026-12-27 15:11 | n/a |  | CSS.fontsUpdated, mediaQueryResultChanged and styleSheetAdded for a link whose file can't be had are told as Chromium 162 does (TestCSSNews). Left: such a link's empty sheet isn't in document.styleSheets, as it is in Chromium |
 | Cache storage | 2026-12-25 10:40 | n/a |  | Caches of a site with their entries and bodies, the path filter, deleting an entry or a cache, and live updates (TestCacheStorage, TestApplicationPanel), as inspector_cache_storage_agent.cc of Chromium 162 does it. Entries cached before this have no time. |
 | Chromium's own developer tools page, and the protocol it talks | 2026-12-25 09:24 | n/a | n/a | Chromium 162's page opens in Gomium and talks to a page over the DevTools protocol (host tests with a local server); Page and Runtime are begun, the other domains and the window's docking are left |
 | Console and Log | 2026-12-25 09:27 | n/a |  | What a page logs while it loads is told with its objects to tools that are open, also when the memory is cleaned up before they hear of it (TestLoggedEarly) |

@@ -187,6 +187,7 @@ func (p *Page) Emulate(e *Emulation) {
 		p.styler.SetDarkMode(p.DarkMode())
 	}
 	p.tellScreen()
+	p.mediaIsOther()
 	for _, f := range p.frames {
 		if f.page != nil {
 			f.page.Emulate(e)

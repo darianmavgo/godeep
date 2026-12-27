@@ -15,6 +15,7 @@ type FontFace struct {
 	MinSlope, MaxSlope   float64 // how far it leans, in degrees
 	Axes                 string  // font-variation-settings
 	Stretch              string  // font-stretch as it is written
+	Display              string  // font-display, "" if it is auto
 	MinWide, MaxWide     float64 // font-stretch in percent, 0: nothing is said
 	Italic               bool
 	URLs                 []string  // of the formats we read, in order of preference
@@ -117,6 +118,11 @@ func parseFontFace(body string) (FontFace, bool) {
 			}
 		case "unicode-range":
 			f.Ranges = unicodeRanges(v)
+		case "font-display":
+			switch v = strings.ToLower(v); v {
+			case "block", "swap", "fallback", "optional":
+				f.Display = v
+			}
 		case "src":
 			f.URLs = fontURLs(v)
 		}

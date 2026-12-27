@@ -204,6 +204,10 @@ func (a *styles) watch() { a.sync() }
 func (a *styles) hear(p *content.Page) {
 	tab := a.s.page
 	a.heard[p] = true
+	a.stops = append(a.stops, p.WatchLooks(&content.LookWatcher{
+		Fonts: a.tellFont,
+		Media: func() { a.s.Event("CSS.mediaQueryResultChanged", obj{}) },
+	}))
 	a.stops = append(a.stops, p.WatchStyled(func() { a.restyled(p) }))
 	a.stops = append(a.stops, p.WatchSheets(func() { // in the middle of finding the styles
 		if a.due {
@@ -218,6 +222,24 @@ func (a *styles) hear(p *content.Page) {
 	}))
 }
 
+// tellFont tells of a font that has come, or with nil that there are others now.
+func (a *styles) tellFont(n *content.FontNews) {
+	if n == nil {
+		a.s.Event("CSS.fontsUpdated", obj{})
+		return
+	}
+	f := obj{"fontFamily": n.Family, "fontStyle": n.Style, "fontVariant": "normal", "fontWeight": n.Weight, "fontStretch": n.Stretch, "fontDisplay": n.Display,
+		"unicodeRange": n.Range, "src": n.URL, "platformFontFamily": n.Platform}
+	if len(n.Axes) > 0 {
+		var l []obj
+		for _, x := range n.Axes {
+			l = append(l, obj{"tag": x.Tag, "name": x.Name, "minValue": x.Min, "maxValue": x.Max, "defaultValue": x.Default})
+		}
+		f["fontVariationAxes"] = l
+	}
+	a.s.Event("CSS.fontsUpdated", obj{"font": f})
+}
+
 // sync tells the client of sheets that came, went or changed.
 func (a *styles) sync() {
 	p := a.s.page
@@ -230,10 +252,16 @@ func (a *styles) sync() {
 	a.inTrees = nil
 	var each func(p *content.Page)
 	each = func(p *content.Page) {
-		if !a.heard[p] {
+		first := !a.heard[p]
+		if first {
 			a.hear(p)
 		}
 		list = a.know(p, list, there)
+		if first {
+			for _, f := range p.LoadedFonts() {
+				a.tellFont(f)
+			}
+		}
 		p.Frames(func(_ *dom.Node, sub *content.Page) { each(sub) })
 	}
 	each(p)

@@ -754,6 +754,7 @@ func (p *Page) SetColorScheme(dark bool) {
 	if p.Runtime != nil {
 		_, _ = p.Runtime.Call("__notifyMediaChange")
 	}
+	p.mediaIsOther()
 }
 
 // DarkMode reports whether prefers-color-scheme: dark is active for this page.

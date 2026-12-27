@@ -1,6 +1,7 @@
 package content
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -23,7 +24,8 @@ var errNoFont = errors.New("there is no file for it")
 // webFontSrc is where a declared web font can be had.
 type webFontSrc struct {
 	css.FontFace
-	script int // the key of a FontFace that a script made, else 0
+	script int       // the key of a FontFace that a script made, else 0
+	news   *FontNews // once it is here
 }
 
 // declareWebFonts registers the @font-face rules of a stylesheet.
@@ -49,6 +51,7 @@ func (p *Page) declareWebFonts(sheet string) {
 	}
 	p.fonts.AddWeb(fonts...)
 	p.boxDirty = true
+	p.fontsAreOther(nil)
 }
 
 // loadWebFonts downloads the web fonts that the last layout needed. The page
@@ -88,6 +91,7 @@ func (p *Page) getFont(src webFontSrc, n int) {
 	off := p.emu.Emulation != nil && p.emu.NoLocalFonts
 	p.spawn(func(context.Context) {
 		var data []byte
+		found := ""
 		local := false
 		err := errNoFont
 		for i, u := range src.URLs {
@@ -105,6 +109,7 @@ func (p *Page) getFont(src webFontSrc, n int) {
 				break
 			}
 			if data, err = p.sharedFont(ctx, u, from, sheets[i]); err == nil && len(data) > 0 {
+				found = u
 				break
 			}
 		}
@@ -130,6 +135,14 @@ func (p *Page) getFont(src webFontSrc, n int) {
 			}
 			if err == nil {
 				err = lerr
+			}
+			p.fontsAreOther(nil)
+			if err == nil && !local {
+				news := newsOf(&src.FontFace, cmp.Or(resolveImageCacheKey(p.Base, found), found), data)
+				if src.script == 0 && n < len(p.webFonts) && fonts == p.fonts {
+					p.webFonts[n].news = news
+				}
+				p.fontsAreOther(news)
 			}
 			p.fontsTold = append(p.fontsTold, fontNews{src.key(n), err == nil})
 			if err != nil {
