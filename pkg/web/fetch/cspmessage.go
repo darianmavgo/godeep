@@ -22,7 +22,7 @@ func (v *Violation) Message() string {
 	if v.why != "" {
 		return v.why
 	}
-	rule := v.Effective + " " + strings.Join(v.sources, " ")
+	rule := v.Rule()
 	end := " The action has been blocked."
 	if v.ReportOnly {
 		end = " The policy is report-only, so the violation has been logged but no further action has been taken."

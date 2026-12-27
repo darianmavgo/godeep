@@ -234,7 +234,8 @@ func TestToolsHands(t *testing.T) {
 	r.press(key.NameF12, 0)
 	r.toolsSay("Elements")
 	send := func(id int, method, params string) {
-		tab.tools.front.Session.Receive([]byte(fmt.Sprintf(`{"id":%d,"method":"Input.%s","params":%s}`, 90000+id, method, params)))
+		s := tab.tools.front.Session
+		s.Receive([]byte(fmt.Sprintf(`{"id":%d,"method":"Input.%s","params":%s,"sessionId":%q}`, 90000+id, method, params, s.Shown().ID())))
 		for range 10 {
 			r.run()
 		}
@@ -548,6 +549,7 @@ func TestToolsDivider(t *testing.T) {
 		if before, after := drag(float32(by)); after < before+by-3 || after > before+by+3 {
 			t.Errorf("dragged by %d the page goes from %d to %d", by, before, after)
 		}
+		r.toolsSay(strconv.Itoa(tab.viewSize.X-16), "×") // the size of the body that the Styles pane shows
 	}
 	if got := r.eval("String(innerWidth)"); got != strconv.Itoa(tab.viewSize.X) {
 		t.Errorf("the page has %s px, not %d", got, tab.viewSize.X)

@@ -98,9 +98,7 @@ func wrapAs(byVal, previewed bool) wrap {
 }
 
 func newInspector(r *js.Runtime) *v8.Inspector {
-	in := &v8.Inspector{Isolate: r.V8()}
-	in.Client = func(v value.Value) (string, string) { return hostText(in, v) }
-	return in
+	return &v8.Inspector{Isolate: r.V8(), Client: hostText}
 }
 
 // hostText is what blink says of its objects (thread_debugger_common_impl.cc).
@@ -447,7 +445,7 @@ func (w *world) preview(v value.Value, subtype, description string, forEntry, fo
 	} else if s, ok := stringOf(v); ok {
 		hide, skip = "length", len(value.UTF16(s))+1
 	} else if w.in.Client != nil {
-		if sub, _ := w.in.Client(v); sub == "array" {
+		if sub, _ := w.in.Client(w.in, v); sub == "array" {
 			hide = "length"
 		}
 	}

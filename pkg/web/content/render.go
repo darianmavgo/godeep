@@ -97,6 +97,8 @@ type Options struct {
 	ports               *portHub
 	onSpend             func()
 	turn                func(*Page, func()) bool // see Page.turn
+	forFrame            *frame                   // that shows it, in the page around
+	frameOf             *Page
 	noPopups            bool
 	boundPopups         bool // its sandbox counts for windows that it opens too
 	noDownloads         bool
@@ -526,7 +528,8 @@ type Page struct {
 	incoming                              *Incoming       // see Options.Incoming
 	baseFrom                              *url.URL        // the base address without an element base
 	watchers                              map[any]func()  // see Watch
-	breaks                                breaks
+	breaks                                Breaks
+	hearing                               []func() // what Breaks gave for the listeners that run
 	ports                                 *portHub // see hub
 	inbox                                 inbox
 	idb                                   *idb.Hub     // what indexedDB asks, see idbHub
@@ -584,6 +587,11 @@ type Page struct {
 
 	targets   *targets   // see targets.go; nil in a page that is never shown
 	inspected *Inspected // the frame it is in, if that is of another site
+
+	forFrame    *frame // that it is for, in the page around; see engines.go
+	frameOf     *Page
+	engineWatch []*func(sub *Page, came bool)
+	frameSaid   []*js.Message
 }
 
 // Render loads raw (an http(s) URL, a file URL, or a filesystem path) and
@@ -1053,6 +1061,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	if out.place == nil {
 		out.place = newWindowTree()
 	}
+	out.forFrame, out.frameOf = opt.forFrame, opt.frameOf
 	if opt.turn != nil {
 		out.turn = func(do func()) bool { return opt.turn(out, do) }
 	}

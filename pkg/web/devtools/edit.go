@@ -176,7 +176,7 @@ func (e editor) replace(by, old *dom.Node) error {
 }
 
 func (e editor) attribute(n *dom.Node, k, v string) error {
-	was, had := n.Attr[k]
+	was, had := n.Marked(k)
 	return e.h.do(func() error { return e.act(n, "setAttribute", k, v) }, func() error {
 		if had {
 			return e.act(n, "setAttribute", k, was)
@@ -186,7 +186,7 @@ func (e editor) attribute(n *dom.Node, k, v string) error {
 }
 
 func (e editor) removeAttribute(n *dom.Node, k string) error {
-	was, had := n.Attr[k]
+	was, had := n.Marked(k)
 	return e.h.do(func() error { return e.act(n, "removeAttribute", k) }, func() error {
 		if !had {
 			return nil
@@ -208,6 +208,8 @@ func (d *tree) editable(id int) (*dom.Node, error) {
 		return nil, errNoNode
 	case n.ShadowHost != nil:
 		return nil, errors.New("Cannot edit shadow roots")
+	case inUA(n) != nil:
+		return nil, errors.New("Cannot edit nodes from user-agent shadow trees")
 	case of != nil:
 		return nil, errors.New("Cannot edit pseudo elements")
 	}
@@ -215,8 +217,12 @@ func (d *tree) editable(id int) (*dom.Node, error) {
 }
 
 func (d *tree) editableElement(id int) (*dom.Node, error) {
-	if _, err := d.t.Element(id); err != nil {
+	n, err := d.t.Element(id)
+	if err != nil {
 		return nil, err
+	}
+	if inUA(n) != nil {
+		return nil, errors.New("Cannot edit elements from user-agent shadow trees")
 	}
 	return d.editable(id)
 }
