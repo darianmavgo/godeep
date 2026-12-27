@@ -585,3 +585,6 @@ func (iso *Isolate) installCollections() {
 	})
 	iso.tag(frp, "FinalizationRegistry")
 }
+
+// Weakly is for the Memory panel.
+func (r *weakRef) Weakly() V { return r.to.Value() }

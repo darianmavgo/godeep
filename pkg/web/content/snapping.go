@@ -311,6 +311,10 @@ func (p *Page) SettleWindow() {
 		return
 	}
 	root := p.Doc.First("html")
+	if p.onDevice() && p.emu.Mobile { // which shows as much as there is
+		p.ensureBox()
+		return
+	}
 	if p.scroll.snaps[p.Doc] != nil || p.lastBox == nil && p.maySnap() || root != nil && strings.Contains(root.Attr["style"], "scroll-snap") {
 		p.ensureBox()
 	}

@@ -1,0 +1,270 @@
+// Package trace is what a recording of the Performance panel consists of: events in
+// the form of Chromium's tracing, which the page's parts give as they work. Without a
+// recording each of them only looks whether there is one.
+package trace
+
+import (
+	"context"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+var began = time.Now()
+
+// Seconds is t as the developer tools' protocol has it, and Micros as events do.
+func Seconds(t time.Time) float64 { return t.Sub(began).Seconds() + 1 }
+
+// Micros is Seconds in millionths.
+func Micros(t time.Time) int64 { return t.Sub(began).Microseconds() + 1e6 }
+
+// Args are what an event says.
+type Args = map[string]any
+
+// Event is one, with the phase Ph: X with a duration, I and R for a moment, b, n and e
+// for the begin, middle and end of what has an ID, P for a part of a profile.
+type Event struct {
+	Name, Cat, Ph string
+	At            time.Time
+	Dur           time.Duration
+	ID            string
+	Args          Args
+	Process       int
+	Thread        int
+}
+
+// The threads there are in each process, as Chromium has them.
+const (
+	Main = iota + 1
+	Compositor
+)
+
+// Browser is the process of what isn't a page's.
+const Browser = 1
+
+// MaxEvents is where a recording is full.
+const MaxEvents = 2_000_000
+
+// Shots is how many screenshots there may be, and how long their longer side.
+type Shots struct{ Size, Most int }
+
+// Recorder takes the events of one recording, from any goroutine.
+type Recorder struct {
+	Frame string // the main frame's id
+	Shots Shots
+
+	only, without []string
+	mu            sync.Mutex
+	events        []Event
+	full          bool
+}
+
+// NewRecorder records what is in categories, a list such as that of trace_event's
+// configuration: "-*,v8,disabled-by-default-devtools.timeline".
+func NewRecorder(frame, categories string) *Recorder {
+	r := &Recorder{Frame: frame}
+	for _, c := range strings.Split(categories, ",") {
+		if c = strings.TrimSpace(c); strings.HasPrefix(c, "-") {
+			r.without = append(r.without, c[1:])
+		} else if c != "" {
+			r.only = append(r.only, c)
+		}
+	}
+	return r
+}
+
+const byDefault = "disabled-by-default-"
+
+// Wants reports whether events of a category are recorded. cat may be several, such as
+// "blink,devtools.timeline": one is enough.
+func (r *Recorder) Wants(cat string) bool {
+	if r == nil {
+		return false
+	}
+	for cat != "" {
+		var c string
+		c, cat, _ = strings.Cut(cat, ",")
+		if is(r.only, c) {
+			return true
+		}
+		if len(r.only) == 0 && !strings.HasPrefix(c, byDefault) && !is(r.without, c) {
+			return true
+		}
+	}
+	return false
+}
+
+func is(list []string, c string) bool {
+	for _, l := range list {
+		if head, some := strings.CutSuffix(l, "*"); l == c || some && strings.HasPrefix(c, head) && (head != "" || !strings.HasPrefix(c, byDefault)) {
+			return true
+		}
+	}
+	return false
+}
+
+// Add records e if its category is asked for.
+func (r *Recorder) Add(e Event) {
+	if !r.Wants(e.Cat) {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.events) >= MaxEvents {
+		r.full = true
+		return
+	}
+	r.events = append(r.events, e)
+}
+
+// Len is how many events there are, and Full whether some had no room.
+func (r *Recorder) Len() (n int, full bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.events), r.full
+}
+
+// Take returns the events and forgets them.
+func (r *Recorder) Take() []Event {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	l := r.events
+	r.events = nil
+	return l
+}
+
+// Slot is where a tab has its recorder while there is a recording.
+type Slot struct{ r atomic.Pointer[Recorder] }
+
+// Set begins a recording, or ends it with nil.
+func (s *Slot) Set(r *Recorder) { s.r.Store(r) }
+
+// On is the recorder, or nil.
+func (s *Slot) On() *Recorder {
+	if s == nil {
+		return nil
+	}
+	return s.r.Load()
+}
+
+type slotKey struct{}
+
+// With has the pages that are loaded with ctx recorded by s.
+func With(ctx context.Context, s *Slot) context.Context { return context.WithValue(ctx, slotKey{}, s) }
+
+var processes atomic.Int64
+
+// Page is what a page, and its scripts, record with. One goroutine at a time has it.
+// Nil records nothing.
+type Page struct {
+	Process int
+	slot    *Slot
+	frame   string // after the main one's; "" for that
+	tasks   *int   // how deep it is in tasks
+
+	// Count, if set, is asked now and then for what UpdateCounters has.
+	Count   func() Args
+	counted time.Time // when it may be asked again
+}
+
+// NewPage is for a page that is loaded with ctx, which is nil without a Slot. around is
+// that of the page whose frame it is in, or nil.
+func NewPage(ctx context.Context, around *Page, frame string) *Page {
+	s, _ := ctx.Value(slotKey{}).(*Slot)
+	if s == nil {
+		return nil
+	}
+	if around != nil {
+		return &Page{Process: around.Process, slot: s, frame: around.frame + "." + frame, tasks: around.tasks}
+	}
+	return &Page{Process: int(processes.Add(1)) + Browser, slot: s, tasks: new(int)}
+}
+
+// On is the recorder of the recording that is on now, or nil.
+func (p *Page) On() *Recorder {
+	if p == nil {
+		return nil
+	}
+	return p.slot.On()
+}
+
+// Frame is the id of the page's frame.
+func (p *Page) Frame(r *Recorder) string { return r.Frame + p.frame }
+
+// Outermost reports whether the page is in no other's frame.
+func (p *Page) Outermost() bool { return p.frame == "" }
+
+// Categories of most events.
+const (
+	Timeline   = "devtools.timeline"
+	Details    = byDefault + "devtools.timeline"
+	Frames     = byDefault + "devtools.timeline.frame"
+	Screenshot = byDefault + "devtools.screenshot"
+	UserTiming = "blink.user_timing"
+	Profiler   = byDefault + "v8.cpu_profiler"
+)
+
+// Since records what has gone on from start until now.
+func (p *Page) Since(r *Recorder, name, cat string, start time.Time, args Args) {
+	r.Add(Event{Name: name, Cat: cat, Ph: "X", At: start, Dur: time.Since(start), Args: args, Process: p.Process, Thread: Main})
+}
+
+// Now records a moment.
+func (p *Page) Now(r *Recorder, name, cat string, args Args) {
+	r.Add(Event{Name: name, Cat: cat, Ph: "I", At: time.Now(), Args: args, Process: p.Process, Thread: Main})
+}
+
+// Mark records a point of the page's life, such as firstPaint.
+func (p *Page) Mark(r *Recorder, name, cat string, at time.Time, args Args) {
+	if args == nil {
+		args = Args{}
+	}
+	args["frame"] = p.Frame(r)
+	r.Add(Event{Name: name, Cat: cat, Ph: "R", At: at, Args: args, Process: p.Process, Thread: Main})
+}
+
+// Data are Args for an event with the frame among its data.
+func (p *Page) Data(r *Recorder, more Args) Args {
+	if more == nil {
+		more = Args{}
+	}
+	more["frame"] = p.Frame(r)
+	return Args{"data": more}
+}
+
+// idle is how long a look for something to do may take that isn't recorded.
+const idle = 100 * time.Microsecond
+
+// Task is the begin of a task; the function that it returns ends it. A task in another
+// is a part of that.
+func (p *Page) Task() (end func()) {
+	r := p.On()
+	if r == nil {
+		return nothing
+	}
+	*p.tasks++
+	start := time.Now()
+	was, _ := r.Len()
+	return func() {
+		if *p.tasks--; *p.tasks == 0 {
+			if n, _ := r.Len(); n == was && time.Since(start) < idle {
+				return
+			}
+			p.Since(r, "RunTask", Details, start, Args{})
+			p.count(r)
+		}
+	}
+}
+
+func nothing() {}
+
+// count records the counters, which may take a 20th of the time.
+func (p *Page) count(r *Recorder) {
+	start := time.Now()
+	if p.Count == nil || start.Before(p.counted) || !r.Wants(Details) {
+		return
+	}
+	p.Now(r, "UpdateCounters", Details, Args{"data": p.Count()})
+	p.counted = time.Now().Add(max(100*time.Millisecond, 20*time.Since(start)))
+}
