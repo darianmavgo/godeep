@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 	"weak"
 
 	"godeep/pkg/web/v8/ast"
@@ -55,6 +56,8 @@ type Isolate struct {
 	// Busy, if set, is told when the host calls a script while none runs, and the
 	// function that it returns when that is over.
 	Busy func() func()
+	// Compiled, if set, is told of each script of the page once it is compiled.
+	Compiled func(s *Script, began time.Time)
 
 	ctx          Ctx // of the latest call, for promises settled by the host
 	microtasks   []func(Ctx)
@@ -591,6 +594,10 @@ func (iso *Isolate) EvalAt(ctx context.Context, src, name string, line, col int)
 			return ignition.Run(ctx, iso, fn, iso.global.Self(), nil)
 		}
 	}
+	var began time.Time
+	if iso.Compiled != nil {
+		began = time.Now()
+	}
 	opts := iso.parseOptions()
 	opts.Hide = iso.internal
 	prog, err := ast.ParseWith(src, opts)
@@ -615,6 +622,9 @@ func (iso *Isolate) EvalAt(ctx context.Context, src, name string, line, col int)
 	}
 	iso.adopt(ba)
 	iso.remember(len(src), ba)
+	if iso.Compiled != nil && !iso.internal {
+		iso.Compiled(ba.Src(), began)
+	}
 	fn := ignition.NewClosure(ba, nil)
 	return ignition.Run(ctx, iso, fn, iso.global.Self(), nil)
 }
