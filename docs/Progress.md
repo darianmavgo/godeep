@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1364 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1365 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1598,6 +1598,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Inspector: crash of a tab | 2026-12-27 03:52 |  |  | When the page crashes the developer tools say that they are disconnected, and go on with the next page (TestInspectorCrash; TestToolsCrash in the Gomium window, seen in its picture). Left: Page.crash |
 | Issues panel: blocked answers, style sheets, deprecated uses | 2026-12-27 03:45 |  |  | Answers kept from a page by COEP or CORP, style sheets that don't load and 17 uses that Chromium deprecates are listed as in Chromium 162 (TestBlockedIssues, TestDeprecationIssues, recorded from the real build). Left: late @import rules, @property mistakes, getEncodedResponse |
 | Issues panel: cookies | 2026-12-25 11:06 | n/a | n/a | Cookies held back, refused or odd make the same issues as in Chromium 162 on a page with a frame of another site, scripts and a navigation, also when the tools open later; document.cookie reads make the performance issue. Reasons come from cookies/why.go. Left: redirect downgrades, cookies of WebSockets, domains that aren't ASCII |
+| Log: a refused script's message names the page | 2026-12-27 10:28 | n/a | n/a | "Refused to execute script" is linked to the page and names no request, as in Chromium 162; before to the script |
 | Measure of the protocol against Chromium 162 | 2026-12-27 04:03 | n/a | n/a | Chromium's own protocol tests run against Chromium 162 and Gomium, and answers and events are compared by domain. Tried on 68 tests; the full run is still to come. PHP tests and those of real devices are left out. |
 | Media panel | 2026-12-27 04:04 |  |  | The players of a page with their properties, events, messages and errors: for the same video and sound the same as Chromium 162 reports, with our own decoder names. Left: frame rate and smoothness; not seen in the window yet |
 | Memory (HeapProfiler) | 2026-12-27 09:36 |  |  | Functions of a snapshot, and objects of classes and generators, have their place in the source: the same lines and columns as in Chromium 162 for a test page. An object picked in a snapshot is dollar 0 in the console. An object of a snapshot can be had by its id, and the other way round. Heap snapshots of the scripts and the document, with class names, retainers, weak links and detached elements, the allocation timeline and the DOM counters. Chromium 162 opens our snapshots in its own heap code. Left: allocation sampling, scopes in the source; not seen in the window yet |
