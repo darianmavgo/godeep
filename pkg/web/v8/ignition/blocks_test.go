@@ -52,7 +52,7 @@ func TestBlocksKeepBreaks(t *testing.T) {
 					fmt.Fprintf(&out, "%s: not found\n", ba.Name) // code without a place of its own
 					return
 				}
-				if on != (len(ba.Blocks) > 0) {
+				if on != (len(ba.Blocks) > 0) && !(ba.fn == nil && ba.IsClass) { // no source has a default constructor
 					t.Errorf("%s: the function at %d has %d counters", name, ba.Start(), len(ba.Blocks))
 				}
 				fmt.Fprintf(&out, "%s %d:", ba.Name, ba.Start())

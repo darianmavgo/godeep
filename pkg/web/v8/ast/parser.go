@@ -21,6 +21,8 @@ type Options struct {
 	NestLimit          int      // parser nesting; 0 means 3000
 	Blocks             bool     // keep Program.Blocks
 	Hide               bool     // a host script: properties with names such as _x are hidden
+	Paused             bool     // eval code typed in the tools where a function has stopped
+	Meta               bool     // import.meta is allowed, as such code may have it in a module
 	Repl               bool     // typed at a console: await is allowed, and makes Program.Async true
 }
 
@@ -53,6 +55,7 @@ func parse(src string, opt Options, module *Module) (prog *Program, err error) {
 	p := &parser{lex: NewLexer(src), src: src, cover: -1, dup: -1, module: module, eval: opt.Eval, experimentalRegexp: opt.ExperimentalRegexp, nestLimit: nest, hide: opt.Hide}
 	p.fn = &fnState{strict: opt.Strict, isFn: opt.Function, superProp: opt.SuperProp, superCall: opt.SuperCall, noArgs: opt.NoArgs}
 	p.private, p.paramsEnd = opt.PrivateEnv || opt.Repl, opt.paramsEnd
+	p.meta, p.paused = opt.Meta, opt.Paused
 	if opt.Blocks {
 		p.blocks = &Blocks{}
 	}
@@ -157,6 +160,7 @@ type parser struct {
 	noIn               bool
 	module             *Module // nil in a script
 	repl, async        bool    // see Options.Repl
+	meta, paused       bool    // see Options.Meta and Options.Paused
 	awaitAt            int     // the last place where await was read as a name, plus one; 0 if none
 	eval               bool    // eval code
 	names              int     // about how many names were read
@@ -245,6 +249,9 @@ func (p *parser) semi() {
 		return
 	}
 	if !p.fn.async && p.src[p.prevPos:p.prevEnd] == "await" && !p.is(TokIllegal) {
+		if p.paused {
+			p.fail(p.prevPos, "await can not be used when evaluating code while paused in the debugger")
+		}
 		p.fail(p.prevPos, "await is only valid in async functions and the top level bodies of modules")
 	}
 	p.unexpected(p.cur)
@@ -1780,6 +1787,7 @@ func (p *parser) class(decl bool) *ClassExpr {
 			if p.eat(TokAssign) {
 				up := p.fn
 				p.fn = &fnState{up: up, strict: true, superProp: true, noArgs: true, isFn: true}
+				m.InitAt = p.cur.Pos
 				m.Init = p.assignIn()
 				p.fn = up
 			}
@@ -2504,7 +2512,7 @@ func (p *parser) primary() Expr {
 					phase = p.next().Lit
 				} else if !p.word("meta") {
 					p.unexpected(p.cur)
-				} else if p.module == nil {
+				} else if p.module == nil && !p.meta {
 					p.fail(p.cur.Pos, "Cannot use 'import.meta' outside a module")
 				} else {
 					p.next()

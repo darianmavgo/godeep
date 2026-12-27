@@ -29,7 +29,8 @@
   const isToken = (s) => /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(s);
   const utf8 = new g.TextEncoder();
   const wellFormed = (s) => String(s).toWellFormed();
-  let lastSocket = 0;
+  let lastSocket = 0, rec = null; // see trace.go
+  _int.__recorder((f) => { rec = f; });
   const sockets = new Map();
   class WebSocket extends EventTarget {
     constructor(url, protocols = []) {
@@ -51,6 +52,10 @@
       const id = ++lastSocket;
       facts.set(this, { id, url: u.href, origin: u.protocol + "//" + u.host, state: 0, protocol: "", waits: 0, binary: "blob" });
       sockets.set(id, this);
+      if (rec !== null) {
+        rec("asked", "WebSocketCreate", "identifier", id, "url", u.href, "webSocketProtocol", list.join(", "));
+        rec("asked", "WebSocketSendHandshakeRequest", "identifier", id);
+      }
       host("ws", "open", id, u.href, JSON.stringify(list));
     }
     get url() { return of(this).url; }
@@ -83,8 +88,10 @@
       else if (data instanceof Blob) bytes = data._bytes;
       else data = wellFormed(data);
       if (s.state === 0) throw new DOMException(what + "Still in CONNECTING state.", "InvalidStateError");
-      s.waits += bytes ? bytes.length : utf8.encode(data).length;
+      const size = bytes ? bytes.length : utf8.encode(data).length;
+      s.waits += size;
       if (s.state !== 1) return;
+      if (rec !== null) rec("asked", "WebSocketSend", "identifier", s.id, "dataLength", size);
       if (bytes) host("ws", "binary", s.id, bytesToB64(bytes), data instanceof Blob); else host("ws", "text", s.id, data);
     }
   }
@@ -96,12 +103,15 @@
     if (s.state !== 0) return;
     s.state = 1;
     s.protocol = protocol;
+    if (rec !== null) rec("asked", "WebSocketReceiveHandshakeResponse", "identifier", s.id);
     fire(w, new Event("open"));
   }));
   define(_int, "__wsSent", withSocket((w, s, n) => { s.waits = Math.max(0, s.waits - n); }));
   define(_int, "__wsMsg", withSocket((w, s, binary, data) => {
     if (s.state !== 1) return;
-    if (binary) { data = b64ToBytes(data).slice(); data = s.binary === "arraybuffer" ? data.buffer : new Blob([data]); }
+    if (binary) data = b64ToBytes(data).slice();
+    if (rec !== null) rec("asked", "WebSocketReceive", "identifier", s.id, "dataLength", binary ? data.length : utf8.encode(data).length);
+    if (binary) { data = s.binary === "arraybuffer" ? data.buffer : new Blob([data]); }
     fire(w, new MessageEvent("message", { data, origin: s.origin }));
   }));
   define(_int, "__wsClose", (id, code, reason, wasClean, failed) => {
@@ -109,6 +119,7 @@
     if (!w) return;
     sockets.delete(id);
     facts.get(w).state = 3;
+    if (rec !== null) rec("asked", "WebSocketDestroy", "identifier", id);
     if (failed) fire(w, new Event("error"));
     fire(w, new CloseEvent("close", { code, reason, wasClean }));
   });
