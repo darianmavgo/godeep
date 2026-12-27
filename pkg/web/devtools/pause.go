@@ -328,7 +328,9 @@ func (h *shared) chain() {
 		}
 	}
 	iso.KeepChains(n)
-	iso.LimitChains(-1, h.page.Runtime.StackLimit())
+	if rt := h.page.Runtime; n > 0 && rt != nil { // a page that has ended has none
+		iso.LimitChains(-1, rt.StackLimit())
+	}
 }
 
 func (h *shared) activate(n int) {
