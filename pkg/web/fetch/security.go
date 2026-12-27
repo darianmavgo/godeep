@@ -31,6 +31,11 @@ func plainBase64(s string) string {
 	return s
 }
 
+// HasSRI reports whether integrity asks for a hash that VerifySRI knows.
+func HasSRI(integrity string) bool {
+	return VerifySRI(integrity, []byte("a")) != nil || VerifySRI(integrity, []byte("b")) != nil
+}
+
 // VerifySRI verifies body against an HTML integrity attribute (e.g.
 // "sha256-... sha384-..."). Returns nil if integrity is empty or contains no
 // recognized algorithms, or if at least one hash of the strongest recognized

@@ -1,0 +1,121 @@
+=== Runtime.evaluate {"expression":"[said, addEventListener === document.addEventListener, Object.hasOwn(window, 'addEventListener'), Object.hasOwn(Window.prototype, 'addEventListener')].join()"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "visibilitychange,keydown,click,pageshow,load,keydown,true,false,false"
+  }
+ }
+}
+=== LISTENERS window
+{
+ "result": {
+  "listeners": [
+   {
+    "columnNumber": 10,
+    "handler": {
+     "className": "Function",
+     "description": "() => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 4,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "() => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S1",
+    "type": "visibilitychange",
+    "useCapture": true
+   },
+   {
+    "columnNumber": 10,
+    "handler": {
+     "className": "Function",
+     "description": "() => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 4,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "() => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S1",
+    "type": "click",
+    "useCapture": false
+   },
+   {
+    "columnNumber": 10,
+    "handler": {
+     "className": "Function",
+     "description": "() => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 4,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "() => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S1",
+    "type": "pageshow",
+    "useCapture": false
+   },
+   {
+    "columnNumber": 10,
+    "handler": {
+     "className": "Function",
+     "description": "() => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 4,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "() => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S1",
+    "type": "load",
+    "useCapture": false
+   },
+   {
+    "columnNumber": 10,
+    "handler": {
+     "className": "Function",
+     "description": "() => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 4,
+    "once": true,
+    "originalHandler": {
+     "className": "Function",
+     "description": "() => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S1",
+    "type": "keydown",
+    "useCapture": false
+   }
+  ]
+ }
+}

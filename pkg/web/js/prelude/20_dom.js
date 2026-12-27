@@ -1409,9 +1409,10 @@
   const mix = (C, m) => {
     _int.__copyHidden(Object.defineProperties(C.prototype, Object.getOwnPropertyDescriptors(m)), m);
     // A handler in markup doesn't see these of its element by name alone.
+    const l = ["before", "after", "replaceWith", "remove", "prepend", "append", "replaceChildren"].filter((k) => k in m);
     let hides = Object.getOwnPropertyDescriptor(C.prototype, Symbol.unscopables)?.value;
-    if (!hides) Object.defineProperty(C.prototype, Symbol.unscopables, { value: hides = Object.create(null), configurable: true });
-    for (const k of ["before", "after", "replaceWith", "remove", "prepend", "append", "replaceChildren"]) if (k in m) hides[k] = true;
+    if (!hides && l.length) Object.defineProperty(C.prototype, Symbol.unscopables, { value: hides = Object.create(null), configurable: true });
+    for (const k of l) hides[k] = true;
   };
 
   // ---- CharacterData ------------------------------------------------------
@@ -3111,10 +3112,26 @@
     }
   };
   define(_int, "__reflect", reflect);
-  const common = [["title"], ["lang"], ["dir"], ["nonce"], ["autocapitalize"], ["autocorrect", "bool"], ["enterKeyHint", "", "enterkeyhint"], ["inputMode", "", "inputmode"], ["virtualKeyboardPolicy", "", "virtualkeyboardpolicy"], ["writingSuggestions", "", "writingsuggestions"]];
+  const common = [["title"], ["lang"], ["dir"], ["nonce"], ["autocapitalize"], ["enterKeyHint", "", "enterkeyhint"], ["inputMode", "", "inputmode"], ["virtualKeyboardPolicy", "", "virtualkeyboardpolicy"]];
   reflect(HTMLElement, common);
   defProps(HTMLElement.prototype, {
     translate: { configurable: true, enumerable: true, get() { const v = attrOf(this, "translate"); return v === null ? true : v.toLowerCase() !== "no"; }, set(v) { setAttr(this, "translate", v ? "yes" : "no"); } },
+    autocorrect: { get() {
+      checkNode(this);
+      if (this[LN] === "input" && /^(url|email|password)$/.test(this.type)) return false;
+      const v = attrOf(this, "autocorrect");
+      if (v !== null) return v.toLowerCase() !== "off";
+      const f = /^(button|fieldset|input|output|select|textarea)$/.test(this[LN]) ? this.form : null;
+      return f ? f.autocorrect : true;
+    }, set(v) { setAttr(this, "autocorrect", v ? "on" : "off"); } },
+    writingSuggestions: { get() {
+      checkNode(this);
+      for (let e = this; e; e = e.parentElement || e.getRootNode().host) {
+        const v = attrOf(e, "writingsuggestions");
+        if (v !== null) return v.toLowerCase() === "false" ? "false" : "true";
+      }
+      return "true";
+    }, set(v) { setAttr(this, "writingsuggestions", v); } },
     popover: { configurable: true, enumerable: true, get() { return attrOf(this, "popover"); }, set(v) { if (v === null) removeAttr(this, "popover"); else setAttr(this, "popover", String(v)); } },
     attributeStyleMap: { configurable: true, enumerable: true, get() { checkNode(this); return _int.__styleMap(this); } },
     editContext: { configurable: true, enumerable: true, get() { checkNode(this); return null; }, set() { checkNode(this); } },
@@ -3954,7 +3971,7 @@
   };
   const inputTypes = new Set(["text", "search", "url", "tel", "password", "email", "number", "date", "time", "month", "week", "datetime-local", "checkbox", "radio", "range", "color", "file", "hidden", "submit", "reset", "button", "image"]);
   const numbered = new Set(["number", "range", "date", "time", "month", "week", "datetime-local"]); // whose value stands for a number
-  const Input = html("HTMLInputElement", ["input"], [["name"], ["placeholder"], ["disabled", "bool"], ["readOnly", "bool", "readonly"], ["required", "bool"], ["autocomplete"], ["min"], ["max"], ["step"], ["pattern"], ["accept"], ["multiple", "bool"], ["autofocus", "bool"], ["maxLength", "length"], ["minLength", "length"], ["size", "count", "size", 20], ["dirName", "", "dirname"], ["src", "url"], ["alt"], ["align"], ["useMap", "", "usemap"], ["incremental", "bool"], ["webkitdirectory", "bool"], ["popoverTargetAction", "", "popovertargetaction"], ["formAction", "action"], ["formMethod", "method", "formmethod", ""], ["formEnctype", "enctype", "formenctype", ""], ["formTarget", "", "formtarget"], ["formNoValidate", "bool", "formnovalidate"]]);
+  const Input = html("HTMLInputElement", ["input"], [["name"], ["placeholder"], ["disabled", "bool"], ["readOnly", "bool", "readonly"], ["required", "bool"], ["autocomplete"], ["min"], ["max"], ["step"], ["pattern"], ["accept"], ["multiple", "bool"], ["autofocus", "bool"], ["maxLength", "length"], ["minLength", "length"], ["size", "count", "size", 20], ["dirName", "", "dirname"], ["src", "url"], ["alt"], ["align"], ["useMap", "", "usemap"], ["incremental", "bool"], ["webkitdirectory", "bool"], ["formAction", "action"], ["formMethod", "method", "formmethod", ""], ["formEnctype", "enctype", "formenctype", ""], ["formTarget", "", "formtarget"], ["formNoValidate", "bool", "formnovalidate"]]);
   // How wide and high the picture is that a form is sent with; others have none.
   const sideMember = (k) => ({
     get() {

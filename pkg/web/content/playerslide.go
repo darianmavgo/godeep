@@ -69,6 +69,9 @@ func (p *Page) heat(n *dom.Node, part string, slider bool) bool {
 	now := *m
 	now.Hot, now.Slider = part, slider
 	n.Media = &now
+	if m.Slider != slider {
+		p.tellWatchers()
+	}
 	if !p.redrawn(n) {
 		p.frameDirty = true
 	}

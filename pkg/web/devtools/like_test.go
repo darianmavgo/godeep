@@ -178,6 +178,35 @@ func byName(c asker, root int, step string, plain func([]string) string) (string
 		q, _ := json.Marshal(map[string]string{"expression": src, "objectGroup": "g"})
 		l := c.do("Runtime.evaluate", string(q))
 		say(c.do("DOMDebugger.getEventListeners", `{"objectId":`+strconv.Quote(last(l).Result.Result.ObjectID)+strings.TrimSuffix(", "+more, ", ")+strings.Repeat("}", 1-strings.Count(more, "}"))))
+	case what == "PROPS": // a line for each property of what a script gives: whether it is its own, writable, enumerable and configurable, and its value
+		q, _ := json.Marshal(map[string]string{"expression": rest, "objectGroup": "g"})
+		l := c.do("Runtime.evaluate", string(q))
+		l = c.do("Runtime.getProperties", `{"objectId":`+strconv.Quote(last(l).Result.Result.ObjectID)+`,"ownProperties":false,"generatePreview":true}`)
+		var r struct {
+			Result struct {
+				Result []struct {
+					Name                                      string
+					IsOwn, Writable, Enumerable, Configurable bool
+					Value                                     *struct {
+						Type, Subtype, Description string
+						Value                      any
+					}
+				}
+			}
+		}
+		if err := json.Unmarshal([]byte(strings.Trim(plain(l[len(l)-1:]), "\n")), &r); err != nil {
+			panic(err)
+		}
+		for _, p := range r.Result.Result {
+			fmt.Fprintf(&b, "%s %v %v %v %v", p.Name, p.IsOwn, p.Writable, p.Enumerable, p.Configurable)
+			if v := p.Value; v != nil {
+				if v.Type == "function" {
+					v.Description = ""
+				}
+				fmt.Fprintf(&b, " %s %s %v %q", v.Type, v.Subtype, v.Value, v.Description)
+			}
+			b.WriteByte(10)
+		}
 	case what == "FIND":
 		text, more, has := strings.Cut(rest, ` {"include`)
 		if has {
