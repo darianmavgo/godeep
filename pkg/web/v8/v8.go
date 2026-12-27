@@ -52,6 +52,10 @@ type Isolate struct {
 	symbolID     uint64
 	intlWho      string // the function that makes an Intl object, for messages
 	templates    map[string]V
+	// Busy, if set, is told when the host calls a script while none runs, and the
+	// function that it returns when that is over.
+	Busy func() func()
+
 	ctx          Ctx // of the latest call, for promises settled by the host
 	microtasks   []func(Ctx)
 	kept         map[V]struct{} // what WeakRefs have shown in this job
@@ -715,6 +719,9 @@ func (iso *Isolate) use(ctx Ctx) func() {
 	old := iso.ctx
 	iso.ctx = ctx
 	if iso.depth == 0 || old == nil {
+		if iso.Busy != nil {
+			return iso.Busy()
+		}
 		return func() {}
 	}
 	return func() { iso.ctx = old }
@@ -726,6 +733,8 @@ func (iso *Isolate) call(ctx Ctx, callee, this V, args []V) (V, error) {
 	}
 	if iso.ctx != ctx {
 		defer iso.use(ctx)()
+	} else if iso.depth == 0 && iso.Busy != nil {
+		defer iso.Busy()()
 	}
 	if len(args) > maxArgs {
 		return V{}, iso.tooDeep()

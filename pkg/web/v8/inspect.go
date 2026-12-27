@@ -970,6 +970,31 @@ func (in *Inspector) locate(f *value.Function, pc int) *Location {
 // LocationOf is where f begins, at its parameters or, for an event attribute, its code, or nil if it is of no script.
 func (in *Inspector) LocationOf(f *value.Function) *Location { return locationOf(f) }
 
+// paramsAt is where the parameters of a function begin, after its name, which may be
+// computed: [name()]() {}. It is 0 if there are none.
+func paramsAt(text string) int {
+	depth, quote := 0, byte(0)
+	for i := 0; i < len(text); i++ {
+		switch c := text[i]; {
+		case quote != 0:
+			if c == '\\' {
+				i++
+			} else if c == quote {
+				quote = 0
+			}
+		case c == '[':
+			depth++
+		case c == ']':
+			depth--
+		case depth > 0 && (c == '"' || c == '\'' || c == '`'):
+			quote = c
+		case c == '(' && depth <= 0:
+			return i
+		}
+	}
+	return max(strings.IndexByte(text, '('), 0)
+}
+
 func locationOf(f *value.Function) *Location {
 	b, ok := f.Bytecode.(*ignition.BytecodeArray)
 	if !ok || b.Src() == nil || b.Src().Internal {
@@ -981,9 +1006,7 @@ func locationOf(f *value.Function) *Location {
 		text = b.Src().Text[min(at, len(b.Src().Text)):]
 	}
 	if !f.IsArrow && !(f.IsClass && strings.HasPrefix(text, "class")) {
-		if i := strings.IndexByte(text, '('); i >= 0 {
-			at += i
-		}
+		at += paramsAt(text)
 	}
 	at = max(at, b.Src().Body)
 	line, col := b.Src().Line(min(at, len(b.Src().Text)))

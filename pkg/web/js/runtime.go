@@ -965,7 +965,7 @@ func (r *Runtime) task(fn func()) {
 	r.tasks++
 	func() {
 		defer func() { r.tasks-- }()
-		if r.recorded {
+		if r.recorded || r.Trace.Measured() {
 			defer r.Trace.Task()()
 		}
 		fn()

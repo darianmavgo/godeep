@@ -855,7 +855,7 @@ func (p *Page) refreshStyles() {
 	if len(res.Moves) > 0 {
 		p.beginMotions()
 	}
-	if elements = res.Elements; p.trace.On() != nil { // the layout that may follow isn't a part of it
+	if elements = res.Elements; p.trace.On() != nil || p.trace.Measured() { // the layout that may follow isn't a part of it
 		styled(elements)
 		styled = func(int) {}
 	}
@@ -2274,7 +2274,7 @@ func (p *Page) layoutPage(w float64) {
 	p.sortPictures()
 	p.showFrames()
 	p.useScreen()
-	done := p.traceLayout()
+	done, _ := p.traceLayout()
 	p.lastBox = layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, w, p.lastFocused)
 	done(nil)
 	p.logWork(debuglog.Layout, 1)
@@ -2318,10 +2318,11 @@ func (p *Page) layoutAround(res *css.Result, around *surroundings) bool {
 	}
 	p.useScreen()
 	at := p.lastBox.Anchor(layout.View{Top: p.scrollY, H: p.viewportH})
-	done := p.traceLayout()
+	done, given := p.traceLayout()
 	parts, ok := layout.Again(p.lastBox, p.Styles, p.Replaced, p.fonts, p.lastFocused, res.Resized, func(b *layout.Box) { around.add(p, b.Node) })
 	p.boxes = nil
 	if !ok || p.boxDirty {
+		given()
 		return false
 	}
 	done(parts)
