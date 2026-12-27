@@ -513,6 +513,7 @@ type Page struct {
 	held                []heldPart           // what follows the script that the parser waits for
 	heldSheets          map[*dom.Node]*sheet // in there
 	arriving            *arriving            // the parser, until all of the document has come
+	end                 textEnd              // where the parser is with all that has come
 	scanned             scanned
 	turns               map[*dom.Node]*turn // see lineUp
 	icons               *Icons
@@ -1067,6 +1068,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		visit:               opt.Visit,
 		spawn:               spawner(opt.Spawn),
 	}
+	if a == nil {
+		out.end.add(markup)
+	}
 	if u := out.clientURL(); u != nil {
 		out.space = fetch.HostSpace(u.Hostname())
 	}
@@ -1114,7 +1118,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	if a != nil {
 		a.base = base
 		doc.Walk(func(n *dom.Node) { a.based = a.based || isBase(n) })
-		out.arriving = a
+		out.arriving, out.end = a, a.end
 	}
 	if opt.Window != nil {
 		if out.sessionStorage == nil && opt.Window.tab == nil && !out.opaque {
