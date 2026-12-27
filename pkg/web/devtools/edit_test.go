@@ -128,3 +128,29 @@ func TestSmaller(t *testing.T) {
 		`DOM.setFileInputFiles NODE #n {"files": []}`,
 	)
 }
+
+func TestQuerying(t *testing.T) {
+	page := `<!DOCTYPE html><style>#a{container:one/inline-size;width:300px}#b{container:two/size;height:80px}
+@container (width > 100px){.w{color:red}}
+@container (width > 900px){.no{color:red}}
+@container one (width > 100px){.one{color:red} @media print{.print{color:red}} @media screen{.screen{color:red}}}
+@container (height > 10px){.h{color:red}}
+@container one (width > 1px){@container two (width > 1px){.both{color:red}}}
+@container two (width > 900px), one (width > 1px){.list{color:red}}
+@container (width > 1px){.part::before{content:"x"}}
+.unit{width:10cqw}
+</style><body><div id=a class=w><p class=w>w</p><p class=no>no</p><p class=print>p</p><p class=screen>s</p><p class=part>p</p><p class=unit>u</p><p class=list>l</p><p class=w style="display:none">hidden<b class=w>in it</b></p>
+<div id=b><i class=w>w</i><i class=one>o</i><i class=h>h</i><i class=both>b</i><i class=list>l</i><i id=host class=w></i></div></div><p id=out class=w>out</p>
+<script>host.attachShadow({mode:'open'}).innerHTML='<style>@container (width > 1px){b{color:red} :host{top:0} ::slotted(u){color:red}}</style><b>s</b><slot></slot>'; host.innerHTML='<u>slotted</u>'</script>`
+	like(t, "querying", map[string]string{"/": page},
+		`DOM.getDocument {"depth": -1, "pierce": true}`,
+		`DOM.getQueryingDescendantsForContainer NODE #a`,
+		`DOM.getQueryingDescendantsForContainer NODE #b`,
+		`DOM.getQueryingDescendantsForContainer NODE #host`,
+		`DOM.getQueryingDescendantsForContainer NODE #out`,
+		`run a.setAttribute("style", "width:50px")`,
+		`DOM.getQueryingDescendantsForContainer NODE #a`,
+		`DOM.getQueryingDescendantsForContainer {"nodeId": 1}`,
+		`DOM.getQueryingDescendantsForContainer {"nodeId": 999}`,
+	)
+}

@@ -82,6 +82,26 @@ func (d *tree) containerOf(c *Call) (any, error) {
 	return map[string]int{"nodeId": d.t.Push(of)}, nil
 }
 
+func (d *tree) querying(c *Call) (any, error) {
+	var in struct {
+		ID int `json:"nodeId"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	n, err := d.t.Element(in.ID)
+	if err != nil {
+		return nil, err
+	}
+	ids := []int{}
+	if p := d.t.Page(n); p != nil {
+		for _, by := range p.Querying(n) {
+			ids = append(ids, d.t.Push(by))
+		}
+	}
+	return map[string]any{"nodeIds": ids}, nil
+}
+
 func (d *tree) byStyle(c *Call) (any, error) {
 	var in struct {
 		ID     int                            `json:"nodeId"`

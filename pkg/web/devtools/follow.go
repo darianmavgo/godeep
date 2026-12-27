@@ -63,6 +63,10 @@ func (t *Nodes) Follow() {
 	t.gone(root)
 	t.come(root)
 	t.layers(false)
+	if len(t.restyled) > 0 {
+		t.s.Event("DOM.inlineStyleInvalidated", map[string]any{"nodeIds": t.restyled})
+		t.restyled = nil
+	}
 }
 
 // now are the children that the client should have of b.
@@ -283,6 +287,9 @@ func (t *Nodes) attrs(b *bound) {
 		}
 	}
 	b.attrs = now
+	if was["style"] != b.n.Get("style") {
+		t.restyled = append(t.restyled, b.id)
+	}
 	for _, fn := range t.OnAttributes {
 		fn(b.n)
 	}

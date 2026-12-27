@@ -73,6 +73,8 @@ func newTree(s *Session) Part {
 			"setFileInputFiles":               d.putFiles,
 			"forceShowPopover":                d.holdPopover,
 			"setNodeStackTracesEnabled":       nothing,
+
+			"getQueryingDescendantsForContainer": d.querying,
 		},
 		Page:  d.page,
 		Close: func() { d.t.letGo(); d.t.unwatch() },

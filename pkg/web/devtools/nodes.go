@@ -39,7 +39,8 @@ type Nodes struct {
 	editing bool
 	moved   *dom.Node // by the step that was just done: it is that one that is told to have moved
 
-	waits, inside bool // Follow is to run, or runs
+	waits, inside bool  // Follow is to run, or runs
+	restyled      []int // whose style attributes have changed in this Follow
 
 	lastBackend int
 	backend     map[weak.Pointer[dom.Node]]int
