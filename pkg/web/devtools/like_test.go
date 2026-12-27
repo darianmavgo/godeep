@@ -98,10 +98,6 @@ func (l *names) plain(t *testing.T, m string) string {
 					v[k] = l.short(l.contexts, "U", id)
 				case "loaderId":
 					v[k] = "L"
-				case "parentId":
-					if s, ok := v[k].(string); ok {
-						v[k] = l.short(l.frames, "F", s)
-					}
 				case "networkRequestId":
 					v[k] = "R"
 				case "timestamp":
@@ -109,6 +105,10 @@ func (l *names) plain(t *testing.T, m string) string {
 				case "frameId":
 					v[k] = l.short(l.frames, "F", id)
 				default:
+					if s, ok := v[k].(string); ok && k == "parentId" { // of a frame
+						v[k] = l.short(l.frames, "F", s)
+						continue
+					}
 					if n, ok := v[k].(json.Number); ok && l.nodes != nil && n != "0" && strings.HasSuffix(strings.ToLower(k), "id") {
 						v[k] = l.short(l.nodes, "N", id)
 						continue
