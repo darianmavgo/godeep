@@ -31,6 +31,7 @@ type swHub struct {
 	// all in one order. No page's goroutine takes it.
 	telling sync.Mutex
 
+	targets *targets   // the workers that run, for developer tools
 	home    *swHome    // where the workers run, or nil: with their pages
 	mu      sync.Mutex // for all below, and in swReg and swVersion
 	last    int
@@ -106,7 +107,7 @@ func (b *BroadcastBus) serviceWorkers() *swHub {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.sw == nil {
-		b.sw = &swHub{home: b.home, jobs: map[string]*sync.Mutex{}, clients: map[*Page]*swClient{}}
+		b.sw = &swHub{targets: new(targets), home: b.home, jobs: map[string]*sync.Mutex{}, clients: map[*Page]*swClient{}}
 	}
 	return b.sw
 }
@@ -152,7 +153,7 @@ func (p *Page) enterSW(kind string, from *swVersion) {
 	if p.storageKey() != "" && !p.opaque {
 		come = h.open(p.ctxOrBG(), p.store, p.storageKey())
 	}
-	if from == nil && kind != "service" && p.origin != "" && !p.opaque {
+	if from == nil && kind != "service" && p.origin != "" && !p.opaque && !fetch.BypassesWorkers(p.ctxOrBG()) {
 		if reg := h.match(p.storageKey(), p.URL); reg != nil {
 			c.control = reg.active
 			if reg.waiting != nil && !h.used(reg.active) {
@@ -1082,7 +1083,7 @@ func (p *Page) do(ctx context.Context, req fetch.Request) (*fetch.Response, erro
 			}
 		}
 	}
-	if h := p.sw.Load(); h != nil && ctx.Value(pastWorker{}) == nil && (strings.HasPrefix(req.URL, "https:") || strings.HasPrefix(req.URL, "http:")) {
+	if h := p.sw.Load(); h != nil && ctx.Value(pastWorker{}) == nil && !fetch.BypassesWorkers(ctx) && (strings.HasPrefix(req.URL, "https:") || strings.HasPrefix(req.URL, "http:")) {
 		h.mu.Lock()
 		var v *swVersion
 		id := ""

@@ -24,6 +24,8 @@ type TierConfig struct {
 	NativeThreshold     int  // times around a loop on numbers before it gets machine code; 0: never
 	WasmUnchecked       bool // WebAssembly can't be ended, and runs as wazero has it
 	WasmInterpreted     bool // WebAssembly has no machine code, as where wazero can't make any: on GoDeep
+
+	cover *Coverage // set while the developer tools count calls, and nothing is optimized
 }
 
 // DefaultTierConfig returns the thresholds for pages: Ignition -> Sparkplug ->
@@ -59,7 +61,7 @@ func (iso *Isolate) runJS(ctx context.Context, fn *value.Function, this V, args 
 	if score := fb.InvocationCount + fb.LoopTicks/16; score >= iso.cfg.SparkplugThreshold {
 		iso.baseline(ba)
 		tier := value.TierSparkplug
-		if score >= iso.cfg.MaglevThreshold && fb.DeoptCount < iso.cfg.MaxDeoptsBeforePin && maglev.CanCompile(ba) {
+		if score >= iso.cfg.MaglevThreshold && fb.DeoptCount < iso.cfg.MaxDeoptsBeforePin && maglev.CanCompile(ba) && !(ba.Debugger && iso.dbg != nil) {
 			tier = iso.optimize(ba, fb, score)
 		}
 		fn.CurrentTier = tier

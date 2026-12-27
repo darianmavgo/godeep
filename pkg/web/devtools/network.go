@@ -61,6 +61,8 @@ func newNetwork(s *Session) Part {
 			"emulateNetworkConditionsByRule": n.emulateByRule,
 			"overrideNetworkState":           n.state,
 			"setBlockedURLs":                 n.blockURLs,
+			"setExtraHTTPHeaders":            n.addHeaders,
+			"setBypassServiceWorker":         n.bypassWorkers,
 			"setCacheDisabled":               n.noCache,
 			"replayXHR":                      n.replay,
 			"loadNetworkResource":            n.load,
@@ -212,6 +214,17 @@ func resourceType(kind string) string {
 	return "Other"
 }
 
+// ahead reports whether speculation rules ask for t. The browser itself loads that, so
+// Chromium says less of it (PrefetchContainer, NetworkHandler::PrefetchRequestWillBeSent).
+func ahead(t *fetch.Sent) bool { return t.Kind == "prefetch" && t.Document == t.ID }
+
+func typeOfSent(t *fetch.Sent) string {
+	if t.Kind == "prefetch" && !ahead(t) {
+		return "Other" // of a link
+	}
+	return resourceType(t.Kind)
+}
+
 // stackTrace is the protocol's Runtime.StackTrace.
 func stackTrace(l []fetch.StackFrame) map[string]any {
 	now, later := []any{}, []any{}
@@ -262,7 +275,7 @@ var urgency = regexp.MustCompile(`\bu=([0-7])`)
 func pageHeaders(t *fetch.Sent) http.Header {
 	h := t.Header.Clone()
 	asked := t.Again().Header
-	kind := resourceType(t.Kind)
+	kind := typeOfSent(t)
 	script := kind == "XHR" || kind == "Fetch"
 	for _, name := range []string{"Accept", "Accept-Encoding", "Accept-Language", "Cookie", "Priority", "Sec-Fetch-Dest", "Sec-Fetch-Mode", "Sec-Fetch-Site", "Sec-Fetch-User", "Sec-Fetch-Storage-Access"} {
 		if asked.Get(name) == "" || !script {
@@ -401,7 +414,7 @@ func (n *network) step(step any) {
 			n.answered(r, t)
 		}
 	case *fetch.Came:
-		if r := n.open[t.ID]; r != nil && r.head != nil {
+		if r := n.open[t.ID]; r != nil && r.head != nil && r.sent.Kind != "prefetch" { // no renderer gets that body
 			n.s.Event("Network.dataReceived", map[string]any{"requestId": t.ID, "timestamp": Timestamp(t.At), "dataLength": t.Bytes, "encodedDataLength": 0})
 		}
 	case *fetch.Ended:
@@ -424,6 +437,15 @@ func (n *network) goes(t *fetch.Sent) {
 	asked := map[string]any{
 		"url": address, "method": t.Method, "headers": shown, "initialPriority": priority(t),
 		"referrerPolicy": "strict-origin-when-cross-origin", "mixedContentType": "none", "isSameSite": sameSite(t),
+	}
+	if t.Kind == "prefetch" {
+		asked["initialPriority"] = "VeryLow"
+	}
+	if ahead(t) {
+		shown["Accept"] = t.Header.Get("Accept")
+		delete(shown, "User-Agent")
+		delete(asked, "mixedContentType")
+		delete(asked, "isSameSite")
 	}
 	if fragment != "" {
 		asked["urlFragment"] = "#" + fragment
@@ -454,7 +476,7 @@ func (n *network) goes(t *fetch.Sent) {
 	e := map[string]any{
 		"requestId": t.ID, "loaderId": t.Document, "documentURL": t.Page, "request": asked, "timestamp": Timestamp(t.At),
 		"wallTime": float64(t.At.UnixMicro()) / 1e6, "initiator": by, "redirectHasExtraInfo": led && t.Redirect.Sent != nil,
-		"type": resourceType(t.Kind), "frameId": n.s.FrameID(), "hasUserGesture": t.Gesture && t.Header.Get("Sec-Fetch-Site") != "none", // that is an address of the user's
+		"type": typeOfSent(t), "frameId": n.s.frameID(t.Frame), "hasUserGesture": t.Gesture && t.Header.Get("Sec-Fetch-Site") != "none", // that is an address of the user's
 	}
 	if t.By != nil && t.By.Blocks != "" && (e["type"] == "Script" || e["type"] == "Stylesheet") {
 		e["renderBlockingBehavior"] = t.By.Blocks
@@ -479,7 +501,27 @@ func (n *network) sentExtra(r *request, headers any) {
 	if r.sent.Rule != "" {
 		e["appliedNetworkConditionsId"] = r.sent.Rule
 	}
+	if c := r.sent.Client; c != nil {
+		policy := "PermissionBlock"
+		switch {
+		case c.Free:
+			policy = "Allow"
+		case !c.Secure:
+			policy = "BlockFromInsecureToMorePrivate"
+		}
+		e["clientSecurityState"] = map[string]any{"initiatorIsSecureContext": c.Secure, "initiatorIPAddressSpace": spaceName(c.Space), "localNetworkAccessRequestPolicy": policy}
+	}
 	n.s.Event("Network.requestWillBeSentExtraInfo", e)
+}
+
+func spaceName(space string) string {
+	switch space {
+	case "local":
+		return "Local"
+	case "loopback":
+		return "Loopback"
+	}
+	return "Public"
 }
 
 // extra tells of the headers as they went over the wire.
@@ -491,16 +533,12 @@ func (n *network) extra(r *request, a *fetch.Answered) {
 		r.told = true
 		n.sentExtra(r, sentHeaders(a, r.sent.Method, len(r.sent.Body)))
 	}
-	space := "Public"
-	switch a.Space {
-	case "local":
-		space = "Local"
-	case "loopback":
-		space = "Loopback"
-	}
 	e := map[string]any{
 		"requestId": r.id, "blockedCookies": refusedCookies(a.Refused), "exemptedCookies": []any{}, "headers": joined(a.Header, spelling(a.Protocol)),
-		"resourceIPAddressSpace": space, "statusCode": a.Status,
+		"resourceIPAddressSpace": spaceName(a.Space), "statusCode": a.Status,
+	}
+	if a.Text != "" {
+		e["headersText"] = a.Text
 	}
 	if site, cross := cookies.TopSite(a.Partition); site != "" {
 		e["cookiePartitionKey"], e["cookiePartitionKeyOpaque"] = partitionKey{site, cross}, false
@@ -509,7 +547,7 @@ func (n *network) extra(r *request, a *fetch.Answered) {
 }
 
 func (n *network) answered(r *request, a *fetch.Answered) {
-	if a.Kept == "memory" && !memoryCached(resourceType(r.sent.Kind)) {
+	if a.Kept == "memory" && !memoryCached(typeOfSent(r.sent)) {
 		b := *a
 		b.Kept = "disk"
 		a = &b
@@ -520,12 +558,15 @@ func (n *network) answered(r *request, a *fetch.Answered) {
 	}
 	n.extra(r, a)
 	head := n.response(a)
+	if ahead(r.sent) {
+		head["fromPrefetchCache"] = true
+	}
 	if r.sent.Redirect != nil && !strings.HasPrefix(a.URL, "https:") {
 		head["securityState"] = "unknown" // Chromium asks for it only at the first address
 	}
 	n.s.Event("Network.responseReceived", map[string]any{
-		"requestId": r.id, "loaderId": r.sent.Document, "timestamp": Timestamp(a.At), "type": resourceType(r.sent.Kind),
-		"response": head, "hasExtraInfo": a.Sent != nil, "frameId": n.s.FrameID(),
+		"requestId": r.id, "loaderId": r.sent.Document, "timestamp": Timestamp(a.At), "type": typeOfSent(r.sent),
+		"response": head, "hasExtraInfo": a.Sent != nil, "frameId": n.s.frameID(r.sent.Frame),
 	})
 }
 
@@ -536,7 +577,7 @@ func (n *network) ended(r *request, t *fetch.Ended) {
 			r.told = true
 			n.sentExtra(r, joined(r.sent.Header, wire.Spelled))
 		}
-		e := map[string]any{"requestId": r.id, "timestamp": Timestamp(t.At), "type": resourceType(r.sent.Kind), "errorText": errorText(t.Err), "canceled": errors.Is(t.Err, context.Canceled)}
+		e := map[string]any{"requestId": r.id, "timestamp": Timestamp(t.At), "type": typeOfSent(r.sent), "errorText": errorText(t.Err), "canceled": errors.Is(t.Err, context.Canceled)}
 		if errors.Is(t.Err, fetch.ErrInspector) {
 			e["errorText"], e["blockedReason"] = "", "inspector"
 		}
@@ -557,7 +598,7 @@ func (n *network) ended(r *request, t *fetch.Ended) {
 	if r.head != nil {
 		body = max(0, body-r.head.Encoded)
 	}
-	if body > 0 && r.sent.Kind != "document" { // known only now, for all parts together
+	if body > 0 && r.sent.Kind != "document" && !ahead(r.sent) { // known only now, for all parts together
 		n.s.Event("Network.dataReceived", map[string]any{"requestId": r.id, "timestamp": Timestamp(t.At), "dataLength": 0, "encodedDataLength": body})
 	}
 	n.s.Event("Network.loadingFinished", map[string]any{"requestId": r.id, "timestamp": Timestamp(t.At), "encodedDataLength": t.WireBytes, "encodedBodyLength": body})
@@ -601,7 +642,7 @@ func (n *network) text(r *request) (text string, plain bool, err error) {
 		return "", false, errors.New("Request content was evicted from inspector cache")
 	}
 	kind := r.head.Header.Get("Content-Type")
-	if !textual(resourceType(r.sent.Kind), kind) {
+	if !textual(typeOfSent(r.sent), kind) {
 		return base64.StdEncoding.EncodeToString(r.body), false, nil
 	}
 	return content.Decoded(kind, r.body), true, nil

@@ -41,13 +41,12 @@ type scripts struct {
 func newRuntime(s *Session) Part {
 	r := &scripts{s: s, compiled: map[int]*v8.Code{}}
 	s.run = r
-	s.Nodes().OfObject = s.ObjectNode
 	none := func(*Call) (any, error) { return nil, nil }
 	return Part{
 		Commands: Commands{
 			"enable":                          r.enable,
 			"disable":                         r.disable,
-			"runIfWaitingForDebugger":         none,
+			"runIfWaitingForDebugger":         func(*Call) (any, error) { s.Resume(); return nil, nil },
 			"evaluate":                        r.evaluate,
 			"callFunctionOn":                  r.callFunctionOn,
 			"awaitPromise":                    r.awaitPromise,
@@ -110,11 +109,14 @@ func (r *scripts) world() (*world, error) {
 	if p == nil {
 		return nil, errors.New("Cannot find default execution context")
 	}
-	if r.w != nil {
+	if r.w != nil && r.w.page == p {
 		return r.w, nil
 	}
 	if err := p.EnsureJS(); err != nil {
 		return nil, err
+	}
+	if h := r.s.shared.Load(); h != nil {
+		h.engine(p.Runtime.V8())
 	}
 	r.w = r.newWorld(p, newInspector(p.Runtime))
 	return r.w, nil
@@ -389,7 +391,7 @@ func (h *how) group() string {
 func (r *scripts) evaluate(c *Call) (result any, err error) {
 	var in struct {
 		how
-		Expression string  `json:"expression"`
+		Expression string  `json:"expression" need:""`
 		World      *int    `json:"contextId"`
 		Timeout    float64 `json:"timeout"`
 		Repl       bool    `json:"replMode"`
@@ -585,7 +587,7 @@ type property struct {
 
 func (r *scripts) getProperties(c *Call) (result any, err error) {
 	var in struct {
-		Object     string `json:"objectId"`
+		Object     string `json:"objectId" need:""`
 		Own        bool   `json:"ownProperties"`
 		Accessors  bool   `json:"accessorPropertiesOnly"`
 		Preview    bool   `json:"generatePreview"`
@@ -686,7 +688,7 @@ func (r *scripts) getProperties(c *Call) (result any, err error) {
 
 func (r *scripts) releaseObject(c *Call) (any, error) {
 	var in struct {
-		Object string `json:"objectId"`
+		Object string `json:"objectId" need:""`
 	}
 	if err := c.Bind(&in); err != nil {
 		return nil, err
@@ -702,7 +704,7 @@ func (r *scripts) releaseObject(c *Call) (any, error) {
 
 func (r *scripts) releaseGroup(c *Call) (any, error) {
 	var in struct {
-		Group string `json:"objectGroup"`
+		Group string `json:"objectGroup" need:""`
 	}
 	if err := c.Bind(&in); err != nil {
 		return nil, err
@@ -1026,6 +1028,38 @@ func (s *Session) NodeObject(n *dom.Node, group string) (o *RemoteObject, err er
 		}
 	})
 	return o, err
+}
+
+// Wrap is v as the protocol has it, with a preview if wanted. An object gets an id, which
+// is good until group is released.
+func (s *Session) Wrap(v value.Value, group string, preview bool) (o *RemoteObject, err error) {
+	w, err := s.run.world()
+	if err != nil {
+		return nil, err
+	}
+	w.page.Runtime.Do(false, 0, func(context.Context) { o, err = w.remote(v, group, wrapAs(false, preview)) })
+	return o, err
+}
+
+// ReleaseGroup forgets the objects of a group.
+func (s *Session) ReleaseGroup(group string) {
+	if s.run.w != nil {
+		s.run.w.release(group)
+	}
+}
+
+// FunctionPlace is where v, a function, is written: the script's id, the line and the
+// column, both from 0. It is not ok for one that no script has.
+func (s *Session) FunctionPlace(v value.Value) (script string, line, column int, ok bool) {
+	w, err := s.run.world()
+	if err != nil || v.Kind() != value.KindFunction {
+		return "", 0, 0, false
+	}
+	at := w.in.LocationOf(v.Fn())
+	if at == nil {
+		return "", 0, 0, false
+	}
+	return strconv.Itoa(at.Script), at.Line, at.Column, true
 }
 
 // ObjectNode is the node that has the object's id, or an error as Chromium's.

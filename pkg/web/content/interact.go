@@ -211,6 +211,7 @@ func (p *Page) tellResized() {
 		return
 	}
 	p.resized = false
+	p.tellResize()
 	if p.Runtime != nil {
 		_, _ = p.Runtime.Call("__notifyResize")
 		p.FlushCanvases()

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -33,7 +34,16 @@ type tab struct {
 	watch   fetch.Watch
 	watched bool // the client asked for it
 	ctx     context.Context
+	idle    func() // while a script has stopped
+	fronted atomic.Int32
 	device  *content.Emulation
+}
+
+func (t *tab) Idle() {
+	if t.idle != nil {
+		t.idle()
+	}
+	time.Sleep(200 * time.Microsecond)
 }
 
 func (t *tab) Emulate(e *content.Emulation) { t.device = e }
