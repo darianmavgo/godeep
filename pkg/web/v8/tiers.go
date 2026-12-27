@@ -55,6 +55,9 @@ func (iso *Isolate) callJS(ctx context.Context, fn *value.Function, this V, args
 }
 
 func (iso *Isolate) runJS(ctx context.Context, fn *value.Function, this V, args []V, newTarget V) (V, error) {
+	if iso.checks != nil {
+		return iso.checks.run(ctx, fn, this, args, newTarget)
+	}
 	ba := ignition.Prepare(fn)
 	fb := fn.Feedback
 	fb.InvocationCount++
@@ -155,6 +158,9 @@ func (iso *Isolate) SetNativeLoops(on bool) {
 // hot without returning from its function goes on in Sparkplug code, and then,
 // if this returns true, in Turboshaft code (RunLoop).
 func (iso *Isolate) OnLoopBackEdge(fn *value.Function) bool {
+	if iso.checks != nil {
+		return false
+	}
 	fb := fn.Feedback
 	if fn.CurrentTier == value.TierIgnition && fb.LoopTicks >= iso.cfg.OSRLoopThreshold {
 		iso.baseline(fn.Bytecode.(*ignition.BytecodeArray))

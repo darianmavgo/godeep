@@ -1,0 +1,183 @@
+=== plain
+/?plain: "<!doctype html><link rel=icon href=\"data" base64=false | [{0 <!doctype html><link rel=icon href="data:,"><link rel=st
+/a.css?plain: "body{color:red}/* one */" base64=false | [{0 body{color:red}/* one */}]
+/a.js: "// one\r\nvar h = 'hÃ©'" base64=false | [{0 // one}]
+/a.png?plain/: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6" base64=true | []
+/json: "{\"one\":\"h\\u00e9\"}" base64=false | [{0 {"one":"h\u00e9"}}]
+/latin: "one hé" base64=false | [{0 one hé}]
+/bytes: "AP9vbmU=" base64=true | []
+/octets: "b25l" base64=true | []
+/zip: "zipped one" base64=false | [{0 zipped one}]
+/missing: "line one\nsecond ONE\n" base64=false | [{0 line one} {1 second ONE}]
+/empty: "" base64=false | []
+/none: "" base64=false | []
+/json?moved: "{\"one\":\"h\\u00e9\"}" base64=false | [{0 {"one":"h\u00e9"}}]
+=== plain, next page
+/?plain: -32000 No resource with given identifier found | -32000 No resource with given identifier found
+/a.css?plain: -32000 No resource with given identifier found | -32000 No resource with given identifier found
+/a.js: -32000 No resource with given identifier found | -32000 No resource with given identifier found
+/a.png?plain/: -32000 No resource with given identifier found | -32000 No resource with given identifier found
+/json: -32000 No resource with given identifier found | -32000 No resource with given identifier found
+/latin: -32000 No resource with given identifier found | -32000 No resource with given identifier found
+/bytes: -32000 No resource with given identifier found | -32000 No resource with given identifier found
+/octets: -32000 No resource with given identifier found | -32000 No resource with given identifier found
+/zip: -32000 No resource with given identifier found | -32000 No resource with given identifier found
+/missing: -32000 No resource with given identifier found | -32000 No resource with given identifier found
+/empty: -32000 No resource with given identifier found | -32000 No resource with given identifier found
+/none: -32000 No resource with given identifier found | -32000 No resource with given identifier found
+/json?moved: -32000 No resource with given identifier found | -32000 No resource with given identifier found
+/next?plain: "<!doctype html><link rel=icon href=\"data" base64=false | [{0 <!doctype html><link rel=icon href="data:,"><link rel=st
+/a.css?plain: "body{color:red}/* one */" base64=false | [{0 body{color:red}/* one */}]
+/a.js: "// one\r\nvar h = 'hÃ©'" base64=false | [{0 // one}]
+/a.png?plain/next: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6" base64=true | []
+=== plain, another site
+/?plain: -32000 No resource with given identifier found | -32000 No resource with given identifier found
+/a.css?plain: -32000 No resource with given identifier found | -32000 No resource with given identifier found
+/a.js: -32000 No resource with given identifier found | -32000 No resource with given identifier found
+/a.png?plain/: -32000 No resource with given identifier found | -32000 No resource with given identifier found
+/json: -32000 No resource with given identifier found | -32000 No resource with given identifier found
+/latin: -32000 No resource with given identifier found | -32000 No resource with given identifier found
+/bytes: -32000 No resource with given identifier found | -32000 No resource with given identifier found
+/octets: -32000 No resource with given identifier found | -32000 No resource with given identifier found
+/zip: -32000 No resource with given identifier found | -32000 No resource with given identifier found
+/missing: -32000 No resource with given identifier found | -32000 No resource with given identifier found
+/empty: -32000 No resource with given identifier found | -32000 No resource with given identifier found
+/none: -32000 No resource with given identifier found | -32000 No resource with given identifier found
+/json?moved: -32000 No resource with given identifier found | -32000 No resource with given identifier found
+/next?plain: -32000 No resource with given identifier found | -32000 No resource with given identifier found
+/a.css?plain: -32000 No resource with given identifier found | -32000 No resource with given identifier found
+/a.js: -32000 No resource with given identifier found | -32000 No resource with given identifier found
+/a.png?plain/next: -32000 No resource with given identifier found | -32000 No resource with given identifier found
+OTHER/next?plain: "<!doctype html><link rel=icon href=\"data" base64=false | [{0 <!doctype html><link rel=icon href="data:,"><link rel=st
+OTHER/a.css?plain: "body{color:red}/* one */" base64=false | [{0 body{color:red}/* one */}]
+OTHER/a.js: "// one\r\nvar h = 'hÃ©'" base64=false | [{0 // one}]
+OTHER/a.png?plain/next: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6" base64=true | []
+=== small
+"result":{}}
+=== small, asked
+/?fewsm: -32000 No data found for resource with given identifier | -32000 No data found for resource with given identifier
+/a.css?fewsm: "body{color:red}/* one */" base64=false | [{0 body{color:red}/* one */}]
+/a.js: "// one\r\nvar h = 'hÃ©'" base64=false | [{0 // one}]
+/a.png?fewsm/: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6" base64=true | []
+/json?1: -32000 No data found for resource with given identifier | -32000 No data found for resource with given identifier
+/json?2: -32000 No data found for resource with given identifier | -32000 No data found for resource with given identifier
+/big?1: -32000 No data found for resource with given identifier | -32000 No data found for resource with given identifier
+/json?3: "{\"one\":\"h\\u00e9\"}" base64=false | [{0 {"one":"h\u00e9"}}]
+/big?2: "big one big one big one big one big one " base64=false | [{0 big one big one big one big one big one big one big one 
+=== tiny
+"result":{}}
+=== tiny
+/?fewsm: -32000 No data found for resource with given identifier | -32000 No data found for resource with given identifier
+/a.css?fewsm: "body{color:red}/* one */" base64=false | [{0 body{color:red}/* one */}]
+/a.js: "// one\r\nvar h = 'hÃ©'" base64=false | [{0 // one}]
+/a.png?fewsm/: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6" base64=true | []
+/json?1: -32000 No data found for resource with given identifier | -32000 No data found for resource with given identifier
+/json?2: -32000 No data found for resource with given identifier | -32000 No data found for resource with given identifier
+/big?1: -32000 No data found for resource with given identifier | -32000 No data found for resource with given identifier
+/json?3: "{\"one\":\"h\\u00e9\"}" base64=false | [{0 {"one":"h\u00e9"}}]
+/big?2: "big one big one big one big one big one " base64=false | [{0 big one big one big one big one big one big one big one 
+=== configure
+"result":{}}
+=== durable
+/?durable: "<!doctype html><link rel=icon href=\"data" base64=false | [{0 <!doctype html><link rel=icon href="data:,"><link rel=st
+/a.css?durable: "body{color:red}/* one */" base64=false | [{0 body{color:red}/* one */}]
+/a.js: "// one\r\nvar h = 'hé'" base64=false | [{0 // one}]
+/a.png?durable/: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6" base64=true | []
+/json: "{\"one\":\"h\\u00e9\"}" base64=false | [{0 {"one":"h\u00e9"}}]
+/latin: "b25lIGjp" base64=true | []
+/bytes: "AP9vbmU=" base64=true | []
+/octets: "one" base64=false | [{0 one}]
+/zip: "zipped one" base64=false | [{0 zipped one}]
+/missing: "line one\nsecond ONE\n" base64=false | [{0 line one} {1 second ONE}]
+/empty: "" base64=false | []
+/none: "" base64=false | []
+/json?moved: "{\"one\":\"h\\u00e9\"}" base64=false | [{0 {"one":"h\u00e9"}}]
+=== durable, next page
+/?durable: "<!doctype html><link rel=icon href=\"data" base64=false | [{0 <!doctype html><link rel=icon href="data:,"><link rel=st
+/a.css?durable: "body{color:red}/* one */" base64=false | [{0 body{color:red}/* one */}]
+/a.js: "// one\r\nvar h = 'hé'" base64=false | [{0 // one}]
+/a.png?durable/: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6" base64=true | []
+/json: "{\"one\":\"h\\u00e9\"}" base64=false | [{0 {"one":"h\u00e9"}}]
+/latin: "b25lIGjp" base64=true | []
+/bytes: "AP9vbmU=" base64=true | []
+/octets: "one" base64=false | [{0 one}]
+/zip: "zipped one" base64=false | [{0 zipped one}]
+/missing: "line one\nsecond ONE\n" base64=false | [{0 line one} {1 second ONE}]
+/empty: "" base64=false | []
+/none: "" base64=false | []
+/json?moved: "{\"one\":\"h\\u00e9\"}" base64=false | [{0 {"one":"h\u00e9"}}]
+/next?durable: "<!doctype html><link rel=icon href=\"data" base64=false | [{0 <!doctype html><link rel=icon href="data:,"><link rel=st
+/a.css?durable: "body{color:red}/* one */" base64=false | [{0 body{color:red}/* one */}]
+/a.js: "// one\r\nvar h = 'hé'" base64=false | [{0 // one}]
+/a.png?durable/next: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6" base64=true | []
+=== durable, another site
+/?durable: "<!doctype html><link rel=icon href=\"data" base64=false | [{0 <!doctype html><link rel=icon href="data:,"><link rel=st
+/a.css?durable: "body{color:red}/* one */" base64=false | [{0 body{color:red}/* one */}]
+/a.js: "// one\r\nvar h = 'hé'" base64=false | [{0 // one}]
+/a.png?durable/: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6" base64=true | []
+/json: "{\"one\":\"h\\u00e9\"}" base64=false | [{0 {"one":"h\u00e9"}}]
+/latin: "b25lIGjp" base64=true | []
+/bytes: "AP9vbmU=" base64=true | []
+/octets: "one" base64=false | [{0 one}]
+/zip: "zipped one" base64=false | [{0 zipped one}]
+/missing: "line one\nsecond ONE\n" base64=false | [{0 line one} {1 second ONE}]
+/empty: "" base64=false | []
+/none: "" base64=false | []
+/json?moved: "{\"one\":\"h\\u00e9\"}" base64=false | [{0 {"one":"h\u00e9"}}]
+/next?durable: "<!doctype html><link rel=icon href=\"data" base64=false | [{0 <!doctype html><link rel=icon href="data:,"><link rel=st
+/a.css?durable: "body{color:red}/* one */" base64=false | [{0 body{color:red}/* one */}]
+/a.js: "// one\r\nvar h = 'hé'" base64=false | [{0 // one}]
+/a.png?durable/next: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6" base64=true | []
+OTHER/next?durable: "<!doctype html><link rel=icon href=\"data" base64=false | [{0 <!doctype html><link rel=icon href="data:,"><link rel=st
+OTHER/a.css?durable: "body{color:red}/* one */" base64=false | [{0 body{color:red}/* one */}]
+OTHER/a.js: "// one\r\nvar h = 'hé'" base64=false | [{0 // one}]
+OTHER/a.png?durable/next: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6" base64=true | []
+=== off
+"result":{}}
+=== off, asked
+/?fewof: "<!doctype html><link rel=icon href=\"data" base64=false | [{0 <!doctype html><link rel=icon href="data:,"><link rel=st
+/a.css?fewof: "body{color:red}/* one */" base64=false | [{0 body{color:red}/* one */}]
+/a.js: "// one\r\nvar h = 'hÃ©'" base64=false | [{0 // one}]
+/a.png?fewof/: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6" base64=true | []
+/json?1: "{\"one\":\"h\\u00e9\"}" base64=false | [{0 {"one":"h\u00e9"}}]
+/json?2: "{\"one\":\"h\\u00e9\"}" base64=false | [{0 {"one":"h\u00e9"}}]
+/big?1: "big one big one big one big one big one " base64=false | [{0 big one big one big one big one big one big one big one 
+/json?3: "{\"one\":\"h\\u00e9\"}" base64=false | [{0 {"one":"h\u00e9"}}]
+/big?2: "big one big one big one big one big one " base64=false | [{0 big one big one big one big one big one big one big one 
+=== none
+"result":{}}
+=== afterwards
+/?fewof: "<!doctype html><link rel=icon href=\"data" base64=false | [{0 <!doctype html><link rel=icon href="data:,"><link rel=st
+/a.css?fewof: "body{color:red}/* one */" base64=false | [{0 body{color:red}/* one */}]
+/a.js: "// one\r\nvar h = 'hÃ©'" base64=false | [{0 // one}]
+/a.png?fewof/: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6" base64=true | []
+/json?1: "{\"one\":\"h\\u00e9\"}" base64=false | [{0 {"one":"h\u00e9"}}]
+/json?2: "{\"one\":\"h\\u00e9\"}" base64=false | [{0 {"one":"h\u00e9"}}]
+/big?1: "big one big one big one big one big one " base64=false | [{0 big one big one big one big one big one big one big one 
+/json?3: "{\"one\":\"h\\u00e9\"}" base64=false | [{0 {"one":"h\u00e9"}}]
+/big?2: "big one big one big one big one big one " base64=false | [{0 big one big one big one big one big one big one big one 
+=== enable
+-32602 maxTotalBufferSize is required with enableDurableMessages
+"result":{}}
+=== enabled with
+/?fewen: "<!doctype html><link rel=icon href=\"data" base64=false | [{0 <!doctype html><link rel=icon href="data:,"><link rel=st
+/a.css?fewen: "body{color:red}/* one */" base64=false | [{0 body{color:red}/* one */}]
+/a.js: "// one\r\nvar h = 'hé'" base64=false | [{0 // one}]
+/a.png?fewen/: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6" base64=true | []
+/json?1: "{\"one\":\"h\\u00e9\"}" base64=false | [{0 {"one":"h\u00e9"}}]
+/json?2: "{\"one\":\"h\\u00e9\"}" base64=false | [{0 {"one":"h\u00e9"}}]
+/big?1: "big one big one big one big one big one " base64=false | [{0 big one big one big one big one big one big one big one 
+/json?3: "{\"one\":\"h\\u00e9\"}" base64=false | [{0 {"one":"h\u00e9"}}]
+/big?2: "big one big one big one big one big one " base64=false | [{0 big one big one big one big one big one big one big one 
+=== disable
+"result":{}}
+=== disabled
+/?fewen: "<!doctype html><link rel=icon href=\"data" base64=false | [{0 <!doctype html><link rel=icon href="data:,"><link rel=st
+/a.css?fewen: "body{color:red}/* one */" base64=false | [{0 body{color:red}/* one */}]
+/a.js: "// one\r\nvar h = 'hé'" base64=false | [{0 // one}]
+/a.png?fewen/: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6" base64=true | []
+/json?1: "{\"one\":\"h\\u00e9\"}" base64=false | [{0 {"one":"h\u00e9"}}]
+/json?2: "{\"one\":\"h\\u00e9\"}" base64=false | [{0 {"one":"h\u00e9"}}]
+/big?1: "big one big one big one big one big one " base64=false | [{0 big one big one big one big one big one big one big one 
+/json?3: "{\"one\":\"h\\u00e9\"}" base64=false | [{0 {"one":"h\u00e9"}}]
+/big?2: "big one big one big one big one big one " base64=false | [{0 big one big one big one big one big one big one big one 

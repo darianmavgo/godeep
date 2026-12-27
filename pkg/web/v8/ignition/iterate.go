@@ -287,6 +287,7 @@ func IterResult(h Host, v V, done bool) V {
 
 type forIn struct {
 	keys  []string
+	names []V // the same, if they are at hand
 	i     int
 	own   int // keys before this index are the object's own
 	o     V
@@ -306,6 +307,7 @@ func forInPrepare(ctx Ctx, h Host, v V) (*value.Object, error) {
 			it.shape = o.Obj().Shape
 			if keys, ok := it.shape.EnumKeys(); ok && !inheritsEnum(o.Obj().Proto) {
 				it.keys, it.own = keys, len(keys)
+				it.names, _ = it.shape.EnumNames()
 				return &value.Object{Data: it}, nil
 			}
 		}
@@ -389,6 +391,9 @@ func forInNext(ctx Ctx, h Host, it *forIn) (V, bool, error) {
 		k := it.keys[i]
 		it.i++
 		if i < it.own && it.shape != nil && it.o.Obj().Shape == it.shape && !it.shape.Dict() {
+			if it.names != nil {
+				return it.names[i], true, nil
+			}
 			return value.FromString(k), true, nil
 		}
 		ok, err := forInHas(ctx, h, it, k)

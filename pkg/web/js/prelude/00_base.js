@@ -236,7 +236,7 @@
   // timers
   let nextTimer = 1;
   const timers = new Map();
-  function setTimer(fn, ms, args, repeat) {
+  function setTimer(fn, ms, args, repeat, own) {
     if (typeof ms === "bigint") throw new TypeError("Failed to execute '" + (repeat ? "setInterval" : "setTimeout") + "' on 'Window': Cannot convert a BigInt value to a number");
     if (_int.__gone) return 0; // the frame of this page is gone
     let src;
@@ -252,7 +252,7 @@
     }
     const id = nextTimer++;
     timers.set(id, { fn, args, repeat });
-    __timer(id, ms, repeat);
+    __timer(id, ms, repeat, own); // own: for something else than setTimeout
     if (places !== null) places(repeat ? "setInterval" : "setTimeout");
     return id;
   }
@@ -296,6 +296,7 @@
   });
   define(g, "cancelAnimationFrame", (id) => {
     const had = frames.delete(id |= 0);
+    if (rec !== null) rec("asked", "CancelAnimationFrame", "id", id);
     if ((firing.delete(id) || had) && places !== null) places("cancelAnimationFrame");
   });
   _int.__startFrames = () => { firing = frames; frames = new Map(); if (_int.__motionFrame) _int.__motionFrame(); if (_int.__autofocusDue) _int.__autofocusDue(); };
@@ -307,8 +308,19 @@
     if (_int.__motionFramed) _int.__motionFramed();
     if (_int.__flushObservers) _int.__flushObservers();
   };
-  define(g, "requestIdleCallback", (fn) => setTimer(() => fn(as("IdleDeadline", { didTimeout: false, timeRemaining: () => 50 })), 1, [], false));
-  define(g, "cancelIdleCallback", function cancelIdleCallback(id) { clear(id); });
+  define(g, "requestIdleCallback", (fn, options) => {
+    const id = setTimer(() => {
+      if (rec !== null) rec("begin", "FireIdleCallback", "id", id, "allottedMilliseconds", 50, "timedOut", false);
+      try { fn(as("IdleDeadline", { didTimeout: false, timeRemaining: () => 50 })); } finally { if (rec !== null) rec("end"); }
+    }, 1, [], false, true);
+    if (rec !== null) rec("asked", "RequestIdleCallback", "id", id, "timeout", Number(options?.timeout) || 0);
+    return id;
+  });
+  define(g, "cancelIdleCallback", function cancelIdleCallback(id) {
+    clear(id);
+    if (rec !== null) rec("asked", "CancelIdleCallback", "id", id | 0);
+  });
+  _int.__later = (fn, ms) => setTimer(fn, ms, [], false, true);
 
   define(g, "queueMicrotask", (fn) => {
     if (typeof fn !== "function") throw new TypeError((typeof fn === "string" ? JSON.stringify(fn) : typeof fn === "object" && fn !== null ? Object.prototype.toString.call(fn) : String(fn)) + " is not a function");

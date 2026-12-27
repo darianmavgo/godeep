@@ -96,6 +96,7 @@ func selfWord(v string) string {
 type anchored struct {
 	x0, y0, x1, y1 float64
 	ok, pinned     bool
+	node           *dom.Node
 }
 
 // anchorOf finds the anchor of a name for c, among what has been laid out in
@@ -140,7 +141,7 @@ func (e *engine) lookIn(c *absChild, b *Box, pinned bool, is func(*dom.Node) boo
 			return // it isn't laid out yet
 		}
 		if is(b.Node) {
-			*a = anchored{b.X, b.Y, b.X + b.W, b.Y + b.H, true, pinned}
+			*a = anchored{b.X, b.Y, b.X + b.W, b.Y + b.H, true, pinned, b.Node}
 		}
 	}
 	var last *dom.Node // an inline element that is one
@@ -156,7 +157,7 @@ func (e *engine) lookIn(c *absChild, b *Box, pinned bool, is func(*dom.Node) boo
 					continue
 				}
 				face := e.styleFace(e.style(n))
-				at := anchored{r.X, ln.Baseline - face.Ascent, r.X + r.W, ln.Baseline + face.Descent, true, pinned}
+				at := anchored{r.X, ln.Baseline - face.Ascent, r.X + r.W, ln.Baseline + face.Descent, true, pinned, n}
 				if n == last {
 					at.x0, at.y0, at.x1, at.y1 = min(a.x0, at.x0), min(a.y0, at.y0), max(a.x1, at.x1), max(a.y1, at.y1)
 				}

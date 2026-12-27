@@ -89,6 +89,9 @@ func (iso *Isolate) installCollections() {
 				return V{}, err
 			}
 			init(o)
+			if iso.checks != nil {
+				iso.checks.makes(value.FromObject(o))
+			}
 			return value.FromObject(o), fill(ctx, value.FromObject(o), arg(a, 0), adder, pairs)
 		})
 		iso.tag(p, name)

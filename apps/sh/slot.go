@@ -15,6 +15,7 @@ import (
 	"godeep/kernel/proc"
 	"godeep/kernel/vfs"
 	"godeep/pkg/bootslot"
+	"godeep/pkg/goboot/boothealth"
 	"godeep/pkg/goboot/pack"
 	"godeep/pkg/gooutside"
 )
@@ -88,6 +89,20 @@ func slotStatusCmd(ctx context.Context, env Env) error {
 			}
 			line := strings.ReplaceAll(strings.TrimSpace(string(b)), "\n", " | ")
 			fmt.Fprintf(out, "%-7s  %s\n", label+":", line)
+		}
+		if b, err := readVFSFile(ctx, dataVol, boothealth.LastGoodCommit); err == nil {
+			fmt.Fprintf(out, "lastgood: commit %s\n", strings.TrimSpace(string(b)))
+		}
+		if b, err := readVFSFile(ctx, dataVol, boothealth.RelPath); err == nil {
+			rec := boothealth.Parse(b)
+			fmt.Fprintf(out, "health:  state=%s target=%s attempts=%d/%d", rec.State, rec.Target, rec.Attempts, rec.MaxAttempts)
+			if rec.LastCommit != "" {
+				fmt.Fprintf(out, " last_commit=%s", rec.LastCommit)
+			}
+			fmt.Fprintln(out)
+			if rec.RevertedTo != "" {
+				fmt.Fprintf(out, "revert:  %s -> %s (%s)\n", rec.RevertedFrom, rec.RevertedTo, rec.Reason)
+			}
 		}
 	}
 	return nil
