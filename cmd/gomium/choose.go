@@ -47,6 +47,35 @@ func readChosen(paths []string) (out []content.ChosenFile, err error) {
 	return out, nil
 }
 
+// askSavePath has the person say in the system's own dialog where a file goes: path, which
+// is in the folder for downloads if it has none.
+func askSavePath(ctx context.Context, owner uintptr, path string) (string, error) {
+	if !filepath.IsAbs(path) {
+		if home, err := os.UserHomeDir(); err == nil {
+			path = filepath.Join(home, "Downloads", path)
+		}
+	}
+	return savePath(ctx, owner, path)
+}
+
+// askSaveTool is that dialog of a system that has a program for it.
+func askSaveTool(ctx context.Context, path string) (string, error) {
+	cmd := exec.CommandContext(ctx, "zenity", "--file-selection", "--save", "--filename="+path)
+	if runtime.GOOS == "darwin" {
+		cmd = exec.CommandContext(ctx, "osascript", "-e", `on run argv
+return POSIX path of (choose file name default name (item 2 of argv) default location (POSIX file (item 1 of argv)))
+end run`, filepath.Dir(path), filepath.Base(path))
+	}
+	out, err := cmd.Output()
+	if ended := (*exec.ExitError)(nil); errors.As(err, &ended) {
+		return "", nil // they changed their mind
+	}
+	if err != nil {
+		return "", errors.New("no dialog to save files with: " + err.Error())
+	}
+	return strings.TrimSuffix(string(out), "\n"), nil
+}
+
 // askTool is the dialog of a system that has a program for it: AppleScript's on
 // a Mac, zenity's elsewhere.
 func askTool(ctx context.Context, ask content.FileAsk) ([]string, error) {

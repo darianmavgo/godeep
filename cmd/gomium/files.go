@@ -1,6 +1,7 @@
 package gomium
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -40,6 +41,20 @@ func saveIn(dir, name string, data []byte, mode fs.FileMode) (string, error) {
 		return to, err
 	}
 	return "", fs.ErrExist
+}
+
+// writeFile writes a new file, or more at the end of one.
+func writeFile(_ context.Context, path string, data []byte, more bool) error {
+	flags := os.O_CREATE | os.O_WRONLY | os.O_TRUNC
+	if more {
+		flags = os.O_CREATE | os.O_WRONLY | os.O_APPEND
+	}
+	f, err := os.OpenFile(path, flags, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	return errors.Join(err, f.Close())
 }
 
 // partFile is a download that is still coming, with another name until it is whole.

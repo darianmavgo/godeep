@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"godeep/pkg/web/content"
@@ -40,6 +41,9 @@ type scripts struct {
 	size     uint64   // what heap said last, of counted, which it asks again after count
 	counted  *js.Runtime
 	count    time.Time
+
+	early func()   // ends keep's
+	kept  sync.Map // of each *js.Runtime that isn't shown yet what ends its keeping
 }
 
 func newRuntime(s *Session) Part {
@@ -71,7 +75,24 @@ func newRuntime(s *Session) Part {
 			"setAsyncCallStackDepth":          none,
 		},
 		Page:  r.page,
-		Close: r.leave,
+		Close: func() { r.leave(); r.keep(false) },
+	}
+}
+
+// keep has new documents keep what their scripts log until begin is there to tell of it.
+// Without a listener they let go of the objects in it.
+func (r *scripts) keep(yes bool) {
+	if r.early != nil {
+		r.early()
+		r.early = nil
+		r.kept.Clear()
+	}
+	if yes {
+		none := func(*js.Message) {}
+		r.early = r.s.target.Watch().Begin(func(rt any) {
+			_, stop := rt.(*js.Runtime).Watch(&js.Watcher{Said: none, Revoked: none})
+			r.kept.Store(rt, stop)
+		})
 	}
 }
 
@@ -155,7 +176,7 @@ func (r *scripts) page(*content.Page) {
 	r.picked = nil
 	if r.on {
 		r.s.Event("Runtime.executionContextsCleared", nil)
-		r.begin()
+		r.begin(true)
 	}
 	if r.s.page == nil {
 		return
@@ -174,7 +195,8 @@ func (r *scripts) page(*content.Page) {
 func (r *scripts) enable(*Call) (any, error) {
 	if !r.on {
 		r.on = true
-		r.begin()
+		r.keep(true)
+		r.begin(false)
 	}
 	return nil, nil
 }
@@ -182,6 +204,7 @@ func (r *scripts) enable(*Call) (any, error) {
 func (r *scripts) disable(*Call) (any, error) {
 	if r.on {
 		r.on, r.bindings = false, nil
+		r.keep(false)
 		clear(r.compiled)
 		r.deaf()
 		for _, w := range r.all() {
@@ -194,8 +217,9 @@ func (r *scripts) disable(*Call) (any, error) {
 	return nil, nil
 }
 
-// begin tells of the page's world, and of what its scripts have said.
-func (r *scripts) begin() {
+// begin tells of the page's world, and of what its scripts have said. here is whether it was
+// said while the client listened, which is told with previews of the objects in it.
+func (r *scripts) begin(here bool) {
 	r.quiet = true
 	_, err := r.world()
 	if r.quiet = false; err != nil {
@@ -204,7 +228,7 @@ func (r *scripts) begin() {
 	for _, w := range slices.Backward(r.all()) {
 		r.announce(w)
 	}
-	r.earlier()
+	r.earlier(here)
 }
 
 func (r *scripts) unique(w *world) string { return r.s.LoaderID() + "." + strconv.Itoa(w.id) }
