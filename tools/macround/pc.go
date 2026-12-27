@@ -188,8 +188,22 @@ func build(ctx context.Context, commit string, has []string) error {
 	if err := os.Remove(img); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if out, err := goIn(ctx, "run", "-p", "4", "./cmd/godeep", "godev", "godeep-native"); err != nil {
+	// The owner hasn't decided whether images carry their web sessions: godev
+	// takes them from PRIVATE_DIR, and into this PC's database too.
+	private, err := os.MkdirTemp("", "macround-private")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(private)
+	if out, err := goIn(ctx, "run", "-p", "4", "./cmd/godeep", "godev", "godeep-native", "PRIVATE_DIR="+private); err != nil {
 		return fmt.Errorf("%w\n%s", err, out)
+	}
+	web, err := os.ReadFile(filepath.Join(export, "apps", "sh", "secrets", "web_accounts.json"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if !noSessions(web) {
+		return errors.New("the export has a web session in web_accounts.json: no image")
 	}
 	b, err := os.ReadFile(img)
 	if err != nil {
@@ -198,11 +212,26 @@ func build(ctx context.Context, commit string, has []string) error {
 	if !bytes.Contains(b, []byte(short)) {
 		return fmt.Errorf("the image doesn't name %s", short)
 	}
+	if hasSessions(b) {
+		return errors.New("the image has a web session in it: not kept")
+	}
 	if err := os.WriteFile(image(short), b, 0o644); err != nil {
 		return err
 	}
 	say("built %s, %d MB", image(short), len(b)>>20)
 	return nil
+}
+
+// noSessions reports whether a web_accounts.json is missing or has no account.
+func noSessions(b []byte) bool {
+	b = bytes.TrimSpace(b)
+	return len(b) == 0 || string(b) == "[]" || string(b) == "null"
+}
+
+// hasSessions reports whether an image has such a file with an account in it,
+// as godev writes it.
+func hasSessions(img []byte) bool {
+	return bytes.Contains(img, []byte("[\n  {\n    \"account\": \""))
 }
 
 // test runs nofakes, vet and the tests in the export; with only, just the tests
