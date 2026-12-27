@@ -319,6 +319,7 @@ func (e *engine) raiseLegend(leg *dom.Node, up, pad, cbW float64) (back func(b *
 }
 
 func boxOf(b *Box, n *dom.Node) *Box {
+	b.open()
 	for _, c := range b.Children {
 		if c == nil {
 			continue
