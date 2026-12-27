@@ -7,14 +7,14 @@ import (
 
 // StartCoverage begins to count which functions run; see v8.Isolate.StartCoverage.
 // fresh says that no script of the page has run yet.
-func (r *Runtime) StartCoverage(counts, fresh bool) {
+func (r *Runtime) StartCoverage(counts, blocks, fresh bool) {
 	var fns []*value.Function
 	if !fresh {
 		h := value.NewHeap(nil)
 		h.Functions = func(f *value.Function) { fns = append(fns, f) }
 		r.v8iso.TakeHeap(h, []value.HeapValue{{Name: "internals", V: r.internalVal}}, nil, nil)
 	}
-	r.v8iso.StartCoverage(counts, fns)
+	r.v8iso.StartCoverage(counts, blocks, fns)
 }
 
 // StopCoverage ends that, and Coverage is what has run since it was asked last.
