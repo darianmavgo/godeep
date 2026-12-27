@@ -44,6 +44,7 @@ type Overlay struct {
 	stays  staying
 
 	flashes flashes
+	meter   *Meter
 
 	hovered *dom.Node // while one is chosen
 	target  *dom.Node // what the mouse would press, if that is another
@@ -134,12 +135,13 @@ func (o *Overlay) commands() Commands {
 
 		"setShowPaintRects":         o.flash(func(f *flashes) *bool { return &f.paints }),
 		"setShowLayoutShiftRegions": o.flash(func(f *flashes) *bool { return &f.shifts }),
+		"setShowFPSCounter":         o.shows(o.setMeter),
 
 		"getHighlightObjectForTest":            o.testNode,
 		"getGridHighlightObjectsForTest":       o.testGrids,
 		"getSourceOrderHighlightObjectForTest": o.testOrder,
 	}
-	for _, name := range []string{"setShowAdHighlights", "setShowDebugBorders", "setShowFPSCounter",
+	for _, name := range []string{"setShowAdHighlights", "setShowDebugBorders",
 		"setShowScrollBottleneckRects", "setShowHitTestBorders", "setShowWebVitals", "setShowDisplayCutout", "setShowInspectedElementAnchor"} {
 		all[name] = nothing
 	}
@@ -161,6 +163,7 @@ func (o *Overlay) enable(*Call) (any, error) {
 func (o *Overlay) disable() {
 	was := o.tool != nil
 	o.unsize()
+	o.setMeter(false)
 	o.s.pausedFor.Store("")
 	if o.flashes.paints || o.flashes.shifts {
 		o.flashes.paints, o.flashes.shifts = false, false

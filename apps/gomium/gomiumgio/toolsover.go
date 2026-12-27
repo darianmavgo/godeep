@@ -133,3 +133,43 @@ func (w *Tab) paintFlashes(gtx layout.Context, size image.Point, scale float64) 
 	}
 	gtx.Execute(op.InvalidateCmd{})
 }
+
+// meterShown is the frame rate meter as it was drawn last.
+type meterShown struct {
+	op    paint.ImageOp
+	of    *devtools.Meter // nil if there is none
+	at    int             // Tab.web.pictures
+	scale float64
+}
+
+// countFrame tells the tools' frame rate meter of the page's new picture.
+func (w *Tab) countFrame(gtx layout.Context) {
+	ws, t := &w.web, w.tools
+	v := &ws.meter
+	if t == nil || t.front == nil || t.ended {
+		*v = meterShown{}
+		return
+	}
+	m := t.front.Session.Overlay().Meter()
+	scale := float64(gtx.Metric.PxPerDp)
+	if v.of == m && v.at == ws.pictures && v.scale == scale {
+		return
+	}
+	if m == nil {
+		*v = meterShown{}
+		return
+	}
+	if v.of == m && v.at != ws.pictures {
+		m.Frame(gtx.Now, ws.tick.wantsFrame)
+	}
+	*v = meterShown{of: m, at: ws.pictures, scale: scale, op: paint.NewImageOp(m.Picture(scale))}
+}
+
+// paintMeter draws it in the corner of the page.
+func (w *Tab) paintMeter(gtx layout.Context) {
+	if v := &w.web.meter; v.of != nil {
+		defer clip.Rect{Max: v.op.Size()}.Push(gtx.Ops).Pop()
+		v.op.Add(gtx.Ops)
+		paint.PaintOp{}.Add(gtx.Ops)
+	}
+}

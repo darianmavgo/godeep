@@ -510,6 +510,7 @@ func (w *Tab) awayPicture(gtx layout.Context, size image.Point, scale, viewCSSH 
 			m.draw(gtx, top)
 		}
 		drawAt(gtx, w.lastOp(), ws.cacheSize, ws.cacheScrollY-top)
+		w.paintMeter(gtx)
 		w.awayVideos(gtx, top)
 		w.paintFindHighlights(gtx, size, scale)
 		w.paintRing(gtx, size, scale)
