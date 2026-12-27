@@ -21,11 +21,13 @@ import (
 	"godeep/apps/gomium"
 	"godeep/apps/gomium/gomiumgio"
 	"godeep/board/speakers"
+	"godeep/fs/hostdir"
 	"godeep/pkg/panel"
 	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/cookies"
 	"godeep/pkg/web/debuglog"
+	"godeep/pkg/web/devtools"
 	"godeep/pkg/web/fetch"
 )
 
@@ -182,6 +184,8 @@ func (b *browser) window(profile *gomiumgio.Profile, target string, made func(*g
 		CreateDownload: beginDownload,
 		SaveAs:         func(ctx context.Context, path string) (string, error) { return askSavePath(ctx, handle.Load(), path) },
 		WriteFile:      writeFile,
+		ChooseFolder:   func(ctx context.Context) (string, error) { return folderPath(ctx, handle.Load()) },
+		OpenFolder:     func(path string) (devtools.Folder, error) { return hostdir.OpenFolder(path) },
 		ChooseFiles: func(ctx context.Context, ask content.FileAsk) ([]content.ChosenFile, error) {
 			return chooseFiles(ctx, handle.Load(), ask)
 		},

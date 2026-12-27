@@ -233,6 +233,9 @@ type Answered struct {
 	Status     int
 	StatusText string
 	Header     http.Header // as it came, each name with all its values
+	Server     *Answered   // what the server said, if who holds the request changed the head
+	Given      bool        // by who holds the request, and nothing of it by a server
+	Ahead      bool        // it came, and who holds the request decides about it
 	Sent       http.Header // the request's as they were sent; nil if it wasn't
 	Protocol   string      // "h3", "h2", "http/1.1"
 	Kept       string      // "memory" or "disk": it came from there
@@ -452,7 +455,7 @@ func (t *watched) goes(r *http.Request) {
 	}
 	out := clock.Now()
 	t.times.starts(out)
-	if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" && t.r.Method != http.MethodOptions {
+	if t.asksFirst(r) {
 		return // see asks
 	}
 	t.mu.Lock()
@@ -512,7 +515,7 @@ func (t *watched) answered(r *http.Request, resp *http.Response, kept string) {
 	if kept == "" && resp.ProtoMajor == 2 && a.Timing != nil && a.Timing.got != nil {
 		a.Encoded = int(a.Timing.got.Packed())
 	}
-	if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" && t.r.Method != http.MethodOptions {
+	if t.asksFirst(r) {
 		t.preflight(r, a)
 		return
 	}
@@ -525,6 +528,52 @@ func (t *watched) answered(r *http.Request, resp *http.Response, kept string) {
 	if !t.over {
 		t.last = a
 	}
+}
+
+// asksFirst reports whether r is the question that goes before the request.
+func (t *watched) asksFirst(r *http.Request) bool {
+	return r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" && t.r.Method != http.MethodOptions
+}
+
+// ahead tells of the answer to r before it is held.
+func (t *watched) ahead(r *http.Request) {
+	if !t.on() || t.asksFirst(r) {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if a := t.last; a != nil && a.Kept == "" && !t.over {
+		b := *a
+		b.Ahead = true
+		t.w.tell(&b)
+	}
+}
+
+// changed is told that who holds r gave out as its answer. own: with the server's body.
+func (t *watched) changed(r *http.Request, out *http.Response, own bool) {
+	if !t.on() || t.asksFirst(r) {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.over {
+		return
+	}
+	_, text, _ := strings.Cut(out.Status, " ")
+	b := Answered{ID: t.id, URL: r.URL.String(), Protocol: "http/1.1", Timing: keptTiming(t.begun), At: clock.Now(), Given: !own}
+	if own && t.last != nil {
+		b = *t.last
+		b.Server = t.last
+	} else if own {
+		b.TLS, b.Kept = out.TLS, t.kept
+	}
+	if b.Status, b.StatusText, b.Header = out.StatusCode, text, out.Header.Clone(); b.Given {
+		b.Encoded = headLength(out) - len("\r\n") // as long as in Chromium: a line ends with one byte, and there is no space after the colon
+		for _, l := range out.Header {
+			b.Encoded -= 2 * len(l)
+		}
+	}
+	t.last = &b
 }
 
 func answerOf(id string, r *http.Request, resp *http.Response) *Answered {
@@ -596,11 +645,6 @@ func (t *watched) heads(res *Response) {
 	a := t.last
 	if a == nil || a.URL != res.URL && t.kept != "" {
 		a = &Answered{Timing: keptTiming(t.begun), TLS: res.TLS, ID: t.id, URL: res.URL, Status: res.StatusCode, StatusText: res.StatusText, Header: res.Header.Clone(), Protocol: res.Protocol, Kept: t.kept, At: clock.Now()}
-	}
-	if res.altered { // by who holds it
-		b := *a
-		b.Status, b.StatusText, b.Header = res.StatusCode, res.StatusText, res.Header.Clone()
-		a = &b
 	}
 	a.Space = res.local
 	t.head = true
@@ -687,7 +731,9 @@ func (t *watched) ends(res *Response, err error) {
 				t.w.tell(&Came{ID: t.id, Bytes: len(res.Body), At: e.At})
 			}
 		}
-		if t.kept != "" || t.by != nil {
+		if a := t.last; a != nil && a.Given {
+			e.WireBytes += a.Encoded
+		} else if t.kept != "" || t.by != nil {
 			e.WireBytes = 0
 		} else if a := t.last; a != nil && a.Timing != nil && a.Timing.got != nil {
 			e.WireBytes = int(a.Timing.got.Bytes())

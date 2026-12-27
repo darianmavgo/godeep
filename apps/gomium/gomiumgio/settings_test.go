@@ -21,7 +21,7 @@ type settingsRig struct {
 	win *Window
 }
 
-func openWith(t *testing.T, st *settings.Store, target string) *settingsRig {
+func openWith(t *testing.T, st *settings.Store, target string, more ...func(*Options)) *settingsRig {
 	t.Helper()
 	var closed bool
 	opt := localOptions(&closed)
@@ -32,6 +32,9 @@ func openWith(t *testing.T, st *settings.Store, target string) *settingsRig {
 	}
 	opt.Fetcher = &fetch.Fetcher{}
 	opt.Fetcher.SetMode(m)
+	for _, fn := range more {
+		fn(&opt)
+	}
 	r := &settingsRig{newRig(image.Pt(1264, 892)), t, New(theme(), opt, target)}
 	settle(t, r.win)
 	r.run()

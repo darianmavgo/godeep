@@ -46,17 +46,17 @@ var permissionKinds = map[string]struct {
 	setting    string // the row of browser_settings with what counts before anybody answers
 	once       bool   // can be allowed for this time only
 }{
-	content.LocalNetwork:    {"Access other devices on your local network", "router", "Local network", "site_permission.local-network", false},
-	content.LoopbackNetwork: {"Access other apps and services on this device", "desktop", "Apps on device", "site_permission.loopback-network", false},
-	content.Microphone:      {"Use your microphones", "mic", "Microphone", "site_permission.media-stream-mic", true},
-	content.Camera:          {"Use your cameras", "videocam", "Camera", "site_permission.media-stream-camera", true},
-	content.ClipboardRead:   {"See text and images copied to the clipboard", "clipboard", "Clipboard", "site_permission.clipboard", false},
-	content.Notifications:   {"Show notifications", "info", "Notifications", "site_permission.notifications", false},
-	siteSound:               {"Play sound", "volumeup", "Sound", "site_permission.sound", false}, // never asked, chosen in a tab's menu
-	content.JavaScript:      {"Use JavaScript", "code", "JavaScript", "site_permission.javascript", false},
-	content.Images:          {"Show images", "info", "Images", "site_permission.images", false},
-	content.Popups:          {"Send pop-ups", "newwindow", "Pop-ups and redirects", "site_permission.popups", false},
-	content.MixedScript:     {"Load insecure content", "info", "Insecure content", "site_permission.mixed-script", false},
+	content.LocalNetwork:         {"Access other devices on your local network", "router", "Local network", "site_permission.local-network", false},
+	content.LoopbackNetwork:      {"Access other apps and services on this device", "desktop", "Apps on device", "site_permission.loopback-network", false},
+	content.Microphone:           {"Use your microphones", "mic", "Microphone", "site_permission.media-stream-mic", true},
+	content.Camera:               {"Use your cameras", "videocam", "Camera", "site_permission.media-stream-camera", true},
+	content.ClipboardRead:        {"See text and images copied to the clipboard", "clipboard", "Clipboard", "site_permission.clipboard", false},
+	content.Notifications:        {"Show notifications", "info", "Notifications", "site_permission.notifications", false},
+	siteSound:                    {"Play sound", "volumeup", "Sound", "site_permission.sound", false}, // never asked, chosen in a tab's menu
+	content.JavaScript:           {"Use JavaScript", "code", "JavaScript", "site_permission.javascript", false},
+	content.Images:               {"Show images", "info", "Images", "site_permission.images", false},
+	content.Popups:               {"Send pop-ups", "newwindow", "Pop-ups and redirects", "site_permission.popups", false},
+	content.MixedScript:          {"Load insecure content", "info", "Insecure content", "site_permission.mixed-script", false},
 	content.Autoplay:             {"Autoplay media", "volumeup", "Autoplay", "site_permission.autoplay", false},
 	content.Cookies:              {"Use cookies", "info", "Cookies", "site_permission.cookies", false},
 	content.AutomaticFullscreen:  {"Enter fullscreen automatically", "desktop", "Automatic fullscreen", "site_permission.automatic-fullscreen", false},
@@ -78,6 +78,7 @@ type siteKind struct{ site, kind string }
 type question struct {
 	site    string
 	kinds   []string
+	folder  string        // for the developer tools, and no site
 	waiting int           // who asked; the question goes with the last
 	done    chan struct{} // closed with the answer
 	allowed bool
@@ -269,13 +270,19 @@ func (w *Tab) ask(ctx context.Context, site string, kinds ...string) bool {
 	case <-ctx.Done():
 	case <-w.ctx.Done():
 	}
+	w.unask(q)
+	return false
+}
+
+// unask is for one who no longer waits for the answer.
+func (w *Tab) unask(q *question) {
+	mu := &w.win.answers.mu
 	mu.Lock()
 	if q.waiting--; q.waiting == 0 {
 		w.asked.list = slices.DeleteFunc(w.asked.list, func(o *question) bool { return o == q })
 	}
 	mu.Unlock()
 	w.poke()
-	return false
 }
 
 // answer ends the question that is shown.
@@ -356,6 +363,10 @@ func (w *Tab) questionOverlay(gtx layout.Context) {
 		return
 	}
 	q, a := w.asked.shown, &w.asked
+	if q.folder != "" {
+		w.folderQuestion(gtx, q.folder)
+		return
+	}
 	w.bubble(gtx, &a.at, 320, func(gtx layout.Context, width int, at map[string]image.Rectangle) int {
 		// From the top: the title beside the X, a line for each thing asked for,
 		// and the buttons.
@@ -381,21 +392,24 @@ func (w *Tab) questionOverlay(gtx layout.Context) {
 			}
 			return y - gtx.Dp(8) + pad
 		}
-		left, right := &a.no, &a.yes // Allow is where the system has its OK
-		names := [2]string{"Block", "Allow"}
-		if runtime.GOOS == "windows" {
-			left, right, names = right, left, [2]string{"Allow", "Block"}
-		}
-		bx := width - pad
-		for i, c := range []*widget.Clickable{right, left} {
-			name := names[1-i]
-			bw := w.win.labelWidth(gtx, name, 13) + 2*gtx.Dp(16)
-			at[name] = image.Rect(bx-bw, y, bx, y+btn)
-			w.textButton(gtx, c, at[name], name, bg, ink)
-			bx -= bw + gtx.Dp(8)
-		}
+		w.answerButtons(gtx, at, [2]string{"Block", "Allow"}, width-pad, y, btn, bg, ink)
 		return y + btn + pad
 	})
+}
+
+// answerButtons are no and yes, named so, side by side with their right end at bx.
+func (w *Tab) answerButtons(gtx layout.Context, at map[string]image.Rectangle, names [2]string, bx, y, high int, bg, ink color.NRGBA) {
+	left, right := &w.asked.no, &w.asked.yes // yes is where the system has its OK
+	if runtime.GOOS == "windows" {
+		left, right, names = right, left, [2]string{names[1], names[0]}
+	}
+	for i, c := range []*widget.Clickable{right, left} {
+		name := names[1-i]
+		bw := w.win.labelWidth(gtx, name, 13) + 2*gtx.Dp(16)
+		at[name] = image.Rect(bx-bw, y, bx, y+high)
+		w.textButton(gtx, c, at[name], name, bg, ink)
+		bx -= bw + gtx.Dp(8)
+	}
 }
 
 // tonal are the colors of a button there: its own and its text's.

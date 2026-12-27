@@ -55,6 +55,7 @@ type Window struct {
 	Save    func(address string, data []byte, ask bool, done func(path string))
 	Append  func(address string, data []byte, done func())
 	SaveEnd func(address string)
+	Folders *Folders // nil: there are none for local overrides and the workspace
 }
 
 // MenuItem is an entry of a menu: an item, a checkbox, a separator or a subMenu.
@@ -80,6 +81,11 @@ type Frontend struct {
 	posted bool
 	prefs  map[string]string
 	wanted map[int]bool // of Key: a key's code and what is held with it
+
+	folders     map[string]*openFolder // by the name of their file system
+	lastFolder  int
+	watching    bool
+	foldersShut bool
 }
 
 // told is a call to the frontend: a method of its DevToolsAPI and the arguments, as JSON.
@@ -95,7 +101,7 @@ const hostScript = `(() => {
     zoomFactor: () => host("zoomFactor", ""),
     copyText: (t) => { host("copy", String(t)); },
     isHostedMode: () => false,
-    isolatedFileSystem: () => null,
+    isolatedFileSystem: (%s)(host),
     upgradeDraggedFileSystemPermissions() {},
     showContextMenuAtPoint: (x, y, items) => { host("menu", JSON.stringify({x, y, items})); },
   };
@@ -196,6 +202,7 @@ func Open(ctx context.Context, opt content.Options, t Target, win Window, panel 
 // Close ends the session and the page. Call it where the page may be used.
 func (f *Frontend) Close() error {
 	f.Session.Close()
+	f.closeFolders()
 	return f.Page.Close()
 }
 
@@ -246,7 +253,7 @@ func (f *Frontend) prepare(p *content.Page) error {
 	if err := p.Runtime.Register("__devtoolsHost", f.called); err != nil {
 		return err
 	}
-	if err := p.Runtime.Eval(fmt.Sprintf(hostScript, platform(), RoomTop), "devtools-host"); err != nil {
+	if err := p.Runtime.Eval(fmt.Sprintf(hostScript, platform(), fileScript, RoomTop), "devtools-host"); err != nil {
 		return err
 	}
 	src, ok := File("devtools_compatibility.js")
@@ -314,6 +321,8 @@ func (f *Frontend) called(a []any) (any, error) {
 		if f.win.Copy != nil {
 			f.win.Copy(text)
 		}
+	case "file":
+		return f.fileCall(text), nil
 	case "zoomFactor":
 		if f.win.ZoomFactor == nil {
 			return 1.0, nil
@@ -364,6 +373,12 @@ func (f *Frontend) message(method string, params []json.RawMessage) (answer any,
 			_ = json.Unmarshal(params[i], &b)
 		}
 		return b
+	}
+	num := func(i int) (n int) {
+		if i < len(params) {
+			_ = json.Unmarshal(params[i], &n)
+		}
+		return n
 	}
 	call := func(fn func()) {
 		if fn != nil {
@@ -445,7 +460,15 @@ func (f *Frontend) message(method string, params []json.RawMessage) (answer any,
 			"devToolsFlexibleLayout": map[string]any{"verticalDrawerEnabled": true}, "devToolsJpegXlImageFormat": map[string]any{"enabled": true},
 			"devToolsComments": map[string]any{"enabled": true}, "caretBlinkInterval": 530}, true
 	case "requestFileSystems":
-		f.tell("fileSystemsLoaded", []any{})
+		f.loadFolders()
+	case "addFileSystem":
+		f.addFolder(str(0))
+	case "removeFileSystem":
+		f.removeFolder(str(0))
+	case "indexPath":
+		f.index(num(0), str(1), str(2))
+	case "searchInPath":
+		f.search(num(0), str(1), str(2))
 	case "loadNetworkResource":
 		return f.resource(str(0)), true
 	case "save":

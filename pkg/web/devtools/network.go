@@ -44,6 +44,7 @@ const networkKeeps = 200 << 20
 type request struct {
 	id    string
 	sent  *fetch.Sent
+	ahead bool // the answer's extra information is told of, before it was held
 	told  bool // its headers as sent
 	head  *fetch.Answered
 	ended bool
@@ -407,9 +408,13 @@ func sentHeaders(a *fetch.Answered, method string, body int) map[string]string {
 }
 
 func (n *network) response(a *fetch.Answered) map[string]any {
-	kind, params, err := mime.ParseMediaType(a.Header.Get("Content-Type"))
+	said := a.Header.Get("Content-Type")
+	if a.Server != nil { // the network found that out before
+		said = a.Server.Header.Get("Content-Type")
+	}
+	kind, params, err := mime.ParseMediaType(said)
 	if err != nil {
-		kind, _, _ = strings.Cut(a.Header.Get("Content-Type"), ";")
+		kind, _, _ = strings.Cut(said, ";")
 		kind = strings.ToLower(strings.TrimSpace(kind))
 	}
 	safe := "insecure"
@@ -417,7 +422,7 @@ func (n *network) response(a *fetch.Answered) map[string]any {
 		safe = "secure"
 	}
 	shown := joined(a.Header, spelling(a.Protocol))
-	if a.Sent != nil { // it's in the event with the extra information
+	if a.Sent != nil || a.Given { // it's in the event with the extra information
 		delete(shown, "Set-Cookie")
 		delete(shown, "set-cookie")
 	}
@@ -432,6 +437,9 @@ func (n *network) response(a *fetch.Answered) map[string]any {
 		m["securityDetails"] = d
 	}
 	timing(a.Timing, m)
+	if a.Given {
+		m["alternateProtocolUsage"] = "alternativeJobWonWithoutRace"
+	}
 	if a.By != nil {
 		m["fromServiceWorker"], m["serviceWorkerResponseSource"], m["alternateProtocolUsage"] = true, a.By.Source, "alternativeJobWonWithoutRace"
 		if a.Led { // Blink no longer knows then
@@ -589,6 +597,13 @@ func (n *network) extra(r *request, a *fetch.Answered) {
 		r.told = true
 		n.sentExtra(r, sentHeaders(a, r.sent.Method, len(r.sent.Body)))
 	}
+	if r.ahead {
+		r.ahead = false // already told
+		return
+	}
+	if r.ahead = a.Ahead; a.Server != nil {
+		a = a.Server
+	}
 	e := map[string]any{
 		"requestId": r.id, "blockedCookies": refusedCookies(a.Refused), "exemptedCookies": []any{}, "headers": joined(a.Header, spelling(a.Protocol)),
 		"resourceIPAddressSpace": spaceName(a.Space), "statusCode": a.Status,
@@ -603,6 +618,10 @@ func (n *network) extra(r *request, a *fetch.Answered) {
 }
 
 func (n *network) answered(r *request, a *fetch.Answered) {
+	if a.Ahead {
+		n.extra(r, a)
+		return
+	}
 	if a.Kept == "memory" && !memoryCached(typeOfSent(r.sent)) {
 		b := *a
 		b.Kept = "disk"
