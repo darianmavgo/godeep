@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -44,6 +45,29 @@ func headStands(kind, text string) bool {
 func (a *styles) put(o *openSheet, at css.Span, text string) {
 	o.p.SetSheetText(o.InspectedSheet, o.Text[:at.From]+text+o.Text[at.To:])
 	a.sync()
+}
+
+// wrote has DOM.undo take back that text now stands in o, from a place on, for old. kind is
+// what was changed there; changes of the same in a row are taken back at once.
+func (a *styles) wrote(o *openSheet, kind string, from int, old, text string) {
+	id := o.id
+	a.nodes().Wrote(kind+" "+id+" "+strconv.Itoa(from), change{old: old, new: text, leaves: kind != "text"}, func(was, is string) error {
+		o := a.named[id]
+		if o == nil || from+len(was) > len(o.Text) || o.Text[from:from+len(was)] != was {
+			return errors.New("NotFoundError Source range didn't match existing source range")
+		}
+		a.put(o, css.Span{From: from, To: from + len(was)}, is)
+		return nil
+	})
+}
+
+// wroteInline is wrote for the attribute style of n.
+func (a *styles) wroteInline(n *dom.Node, old, text string) {
+	a.nodes().Wrote("inline "+a.inlineID(n), change{old: old, new: text}, func(_, is string) error {
+		a.pageOf(n).SetInlineStyle(n, is)
+		a.s.Event("CSS.styleSheetChanged", obj{"styleSheetId": a.inlineID(n)})
+		return nil
+	})
 }
 
 // ruleAt is the rule of o that takes says is the one.
@@ -85,6 +109,7 @@ func (a *styles) setStyles(c *Call) (any, error) {
 		n    *dom.Node
 		o    *openSheet
 		text string
+		did  func() // notes it
 	}
 	var undos []undo
 	out := []obj{}
@@ -103,7 +128,8 @@ func (a *styles) setStyles(c *Call) (any, error) {
 			if !styleStands(e.Text) {
 				return fail(i, "SyntaxError Style text is not valid.")
 			}
-			undos = append(undos, undo{n: n, text: n.Get("style")})
+			was := n.Get("style")
+			undos = append(undos, undo{n: n, text: was, did: func() { a.wroteInline(n, was, e.Text) }})
 			a.pageOf(n).SetInlineStyle(n, e.Text)
 			out = append(out, a.inlineStyle(n))
 			continue
@@ -123,13 +149,17 @@ func (a *styles) setStyles(c *Call) (any, error) {
 		if r == nil {
 			return fail(i, "NotFoundError Source range didn't match existing style source range")
 		}
-		undos = append(undos, undo{o: o, text: o.Text})
+		was := at.Of(o.Text)
+		undos = append(undos, undo{o: o, text: o.Text, did: func() { a.wrote(o, "style", at.From, was, e.Text) }})
 		kind := r.Kind
 		a.put(o, at, e.Text)
 		if r = ruleAt(o, func(r *css.SourceRule) bool { return r.Decls.From == at.From && r.Kind == kind }); r == nil {
 			return fail(i, "HierarchyRequestError Style text would cause rule to disappear")
 		}
 		out = append(out, styleOf(o, r))
+	}
+	for _, u := range undos {
+		u.did()
 	}
 	return obj{"styles": out}, nil
 }
@@ -149,14 +179,18 @@ func (a *styles) setSheet(c *Call) (any, error) {
 		return nil, err
 	}
 	if n := a.inline[in.StyleSheetID]; n != nil {
+		was := n.Get("style")
 		a.pageOf(n).SetInlineStyle(n, in.Text)
+		a.wroteInline(n, was, in.Text)
 		return nil, nil
 	}
 	o, err := a.sheet(in.StyleSheetID)
 	if err != nil {
 		return nil, err
 	}
+	was := o.Text
 	a.put(o, css.Span{From: 0, To: len(o.Text)}, in.Text)
+	a.wrote(o, "text", 0, was, in.Text)
 	if u := lastPragma(o.Text, "sourceMappingURL"); u != "" {
 		return obj{"sourceMapURL": u}, nil
 	}
@@ -190,10 +224,12 @@ func (a *styles) setHeadOf(c *Call, kind string, text func(headEdit) string, sta
 	if r == nil {
 		return nil, nil, errors.New("NotFoundError Source range didn't match existing source range")
 	}
+	was := at.Of(o.Text)
 	a.put(o, at, text(in))
 	if r = ruleAt(o, func(r *css.SourceRule) bool { return r.Kind == kind && r.Head.From == at.From }); r == nil {
 		return nil, nil, errors.New("NotFoundError Source range didn't match existing source range")
 	}
+	a.wrote(o, kind, at.From, was, text(in))
 	return o, r, nil
 }
 
@@ -277,6 +313,7 @@ func (a *styles) addRule(c *Call) (any, error) {
 	if r == nil {
 		return nil, errors.New("SyntaxError Rule text is not valid.")
 	}
+	a.wrote(o, "rule "+strconv.Itoa(len(o.Text)), at.From, "", in.RuleText)
 	return obj{"rule": a.rule(o, r)}, nil
 }
 
@@ -572,10 +609,14 @@ func (a *styles) setEffective(c *Call) (any, error) {
 		where, with = p.At, p.Name+": "+plain(value, p.Important)+";"
 	}
 	if rule == nil {
-		a.p.SetInlineStyle(n, text[:where.From]+with+text[where.To:])
+		now := text[:where.From] + with + text[where.To:]
+		a.p.SetInlineStyle(n, now)
+		a.wroteInline(n, text, now)
 		a.s.Event("CSS.styleSheetChanged", map[string]any{"styleSheetId": a.inlineID(n)})
 	} else {
+		was := where.Of(o.Text)
 		a.put(o, where, with)
+		a.wrote(o, "style", where.From, was, with)
 	}
 	return nil, nil
 }

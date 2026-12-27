@@ -5,6 +5,7 @@ package paint
 import (
 	"image"
 	"image/color"
+	"image/draw"
 	"math"
 
 	"godeep/pkg/web/css"
@@ -257,6 +258,12 @@ func (p painter) imageStyled(x0, y0, x1, y1 float64, img image.Image, rad skia.R
 		return
 	}
 	if s, ok := img.(*skia.SVG); ok {
+		if s.Spills {
+			if all := s.Spilt(r.Size(), p.s); all != nil {
+				draw.Draw(p.dst, all.Rect.Add(r.Min), all, all.Rect.Min, draw.Over)
+				return
+			}
+		}
 		img = s.Unboxed(r.Size(), p.s)
 	}
 	skia.DrawImageStyled(p.dst, r, img, rad.Scale(p.s), cover)

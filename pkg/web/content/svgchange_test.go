@@ -49,3 +49,31 @@ func TestOffsetSizeTransformed(t *testing.T) {
 		t.Errorf("got %v, %v, want 12x14", got, err)
 	}
 }
+
+// A drawing with overflow: visible shows what is outside of its box, others don't.
+func TestSVGOverflow(t *testing.T) {
+	for _, style := range []string{"position:absolute;left:50px;top:50px", "display:block;margin:50px", "margin:50px", "margin:50px;transform:translate(0)"} {
+		p, err := LoadHTMLWithOptions(t.Context(), "https://example.test/", `<!doctype html><style>body{margin:0;background:#000;line-height:0}circle{fill:#fff}</style>
+<svg width=60 height=40 style="`+style+`"><circle cx=0 cy=0 r=20></circle></svg>`, Options{ViewportWidth: 200, ViewportHeight: 150})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { p.Close() })
+		for _, c := range []struct {
+			do   string
+			want uint8
+		}{{``, 0}, {`document.querySelector("svg").style.overflow = "visible"`, 255}, {`document.querySelector("svg").style.overflow = ""`, 0}} {
+			if _, err := p.EvalConsole(c.do); err != nil {
+				t.Fatal(err)
+			}
+			for _, scale := range []float64{1, 1.5} {
+				m := image.NewNRGBA(image.Rect(0, 0, int(200*scale), int(150*scale)))
+				p.RenderViewport(m, scale, nil)
+				at := func(x, y float64) uint8 { return m.NRGBAAt(int(x*scale), int(y*scale)).R }
+				if at(55, 55) != 255 || at(40, 45) != c.want || at(55, 35) != c.want || at(20, 20) != 0 {
+					t.Errorf("%s, %s at %g: inside %d, outside %d and %d, not %d", style, c.do, scale, at(55, 55), at(40, 45), at(55, 35), c.want)
+				}
+			}
+		}
+	}
+}

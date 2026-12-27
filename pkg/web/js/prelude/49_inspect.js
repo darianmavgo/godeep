@@ -16,6 +16,7 @@
   const active = Object.getOwnPropertyDescriptor(Document.prototype, "activeElement").get;
   const el = (id) => id ? _int.__wrap(id) : null;
   const own = (n) => n.ownerDocument || n;
+  const mouse = new Set(["click", "mousedown", "mouseup", "DOMActivate"]);
   const ops = {
     insert: (n, child, before) => { insertBefore.call(n, el(child), el(before)); },
     remove: (n, child) => { removeChild.call(n, el(child)); },
@@ -49,6 +50,27 @@
       }
       return l.join(" ");
     },
+    about: (n) => [n.title, n.characterSet, ""],
+    // For each of the elements what it holds, where it is and whether it hears the mouse, as
+    // name=value with zeros between them.
+    facts: (n, ids, rects) => ids.split(" ").map((id) => {
+      const e = el(+id), l = [], off = e.disabled === true && e.nodeType === 1, name = e.localName, form = e.namespaceURI === "http://www.w3.org/1999/xhtml";
+      const hears = (e) => _int.__heardAt(e).some((h) => mouse.has(h[0]));
+      const acts = (e) => e.disabled !== true && (e.localName === "input" || e.localName === "button" && !!e.form && e.type !== "button" || hears(e));
+      if (form ? !off && (acts(e) || e.isContentEditable || name === "a" && e.hasAttribute("href") || name === "label" && e.control && acts(e.control) || name === "summary" && e.parentNode?.localName === "details") : hears(e) || e.nodeType === 3 && e.parentNode?.isContentEditable) l.push("click=");
+      if (form) {
+        if (name === "textarea") l.push("area=" + e.value);
+        if (name === "input") l.push("input=" + e.value);
+        if (name === "input" && e.checked && (e.type === "checkbox" || e.type === "radio")) l.push("checked=");
+        if (name === "option" && e.selected) l.push("selected=");
+        if (name === "img") l.push("source=" + e.currentSrc);
+      }
+      if (rects && e.nodeType === 1) {
+        l.push("offset=" + (form ? [e.offsetLeft, e.offsetTop, e.offsetWidth, e.offsetHeight] : [0, 0, 0, 0]).join(" "));
+        l.push("client=" + [e.clientLeft, e.clientTop, e.clientWidth, e.clientHeight].join(" "), "scroll=" + [e.scrollLeft, e.scrollTop, e.scrollWidth, e.scrollHeight].join(" "));
+      }
+      return l.join("\0");
+    }),
     hold: (n, on, by) => { _int.__hold(n, on, el(by)); },
     focus: (n) => { focus.call(n); return active.call(own(n)) === n; },
   };

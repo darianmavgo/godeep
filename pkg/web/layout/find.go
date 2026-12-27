@@ -57,7 +57,7 @@ type Index struct {
 
 	movers map[*dom.Node]*mover // what moves the boxes that don't stay put
 	turned map[*dom.Node]*turning
-	pseudo map[pseudoOf]*dom.Node // the nodes of those with a box
+	pseudo map[pseudoOf]*dom.Node // the nodes of those that are laid out
 
 	split map[*dom.Node]bool // those with more than one box
 	stay  []*dom.Node        // those that are movers
@@ -73,7 +73,15 @@ type pseudoOf struct {
 
 // Pseudo is the node that stands in the layout for the pseudo-element tag
 // (::before) of host, nil if that has no box.
-func (ix *Index) Pseudo(host *dom.Node, tag string) *dom.Node { return ix.pseudo[pseudoOf{host, tag}] }
+func (ix *Index) Pseudo(host *dom.Node, tag string) *dom.Node {
+	if n := ix.pseudo[pseudoOf{host, tag}]; ix.boxes[n] != nil {
+		return n
+	}
+	return nil
+}
+
+// Part is Pseudo for one in a line too, which has no box of its own.
+func (ix *Index) Part(host *dom.Node, tag string) *dom.Node { return ix.pseudo[pseudoOf{host, tag}] }
 
 // fragment is the union of the line runs one node made.
 type fragment struct {
@@ -136,6 +144,9 @@ func NewIndex(root *Box) *Index {
 		for _, ln := range b.Lines {
 			for i := range ln.Inlines {
 				in := &ln.Inlines[i]
+				if strings.HasPrefix(in.Node.Tag, "::") {
+					ix.pseudo[pseudoOf{in.Node.Parent, in.Node.Tag}] = in.Node
+				}
 				f := fragment{x0: in.X, y0: in.Y, x1: in.X + in.W, y1: in.Y + in.H}
 				if old, ok := ix.parts[in.Node]; ok {
 					f.add(old.x0, old.y0, old.x1, old.y1)

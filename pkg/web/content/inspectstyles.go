@@ -3,6 +3,7 @@ package content
 import (
 	"cmp"
 	"image/color"
+	"math"
 	"slices"
 	"strings"
 
@@ -63,9 +64,16 @@ func (p *Page) pointedAll(x, y float64) (l []*dom.Node) {
 
 // BackgroundsOf are the colors that may be behind the text of n, which has nothing else in
 // it. There are none if they can't be told.
-func (p *Page) BackgroundsOf(n *dom.Node) (l []color.NRGBA) {
+func (p *Page) BackgroundsOf(n *dom.Node) []color.NRGBA {
+	l, _ := p.BehindText(n)
+	return l
+}
+
+// BehindText is BackgroundsOf, and how opaque the text is by the opacity of what it is in.
+func (p *Page) BehindText(n *dom.Node) (l []color.NRGBA, opacity float64) {
+	opacity = 1
 	if len(n.Children) != 1 || n.Children[0].Type != dom.TypeText {
-		return nil
+		return nil, opacity
 	}
 	l = []color.NRGBA{{255, 255, 255, 255}}
 	if p.DarkMode() && strings.Contains(p.ComputedStyle(n, "color-scheme"), "dark") {
@@ -73,7 +81,12 @@ func (p *Page) BackgroundsOf(n *dom.Node) (l []color.NRGBA) {
 	}
 	x, y, w, h, ok := p.Rect(n)
 	if !ok {
-		return l
+		return l, opacity
+	}
+	// What counts is the text, whose place Blink rounds to whole pixels around it.
+	if q, ok := p.QuadsOf(n.Children[0]); ok {
+		x, y = math.Floor(q.Border[0]), math.Floor(q.Border[1])
+		w, h = math.Ceil(q.Border[4])-x, math.Ceil(q.Border[5])-y
 	}
 	under := p.pointedAll(x+p.scrollX+w/2, y+p.scrollY+h/2)
 	slices.Reverse(under) // the lowest first
@@ -87,6 +100,13 @@ func (p *Page) BackgroundsOf(n *dom.Node) (l []color.NRGBA) {
 			continue
 		case e != n && st.Visibility == "hidden":
 			continue
+		}
+		if st.Opacity < 1 {
+			for up := n; up != nil; up = up.Above() {
+				if up == e {
+					opacity *= st.Opacity
+				}
+			}
 		}
 		c := st.Background
 		c.A = uint8(float64(c.A)*st.Opacity + .5)
@@ -114,7 +134,7 @@ func (p *Page) BackgroundsOf(n *dom.Node) (l []color.NRGBA) {
 			l = nil // only what is behind all of it counts
 		}
 	}
-	return l
+	return l, opacity
 }
 
 func over(c, on color.NRGBA) color.NRGBA {

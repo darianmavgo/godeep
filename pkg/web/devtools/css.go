@@ -93,7 +93,7 @@ func (a *styles) commands() Commands {
 		"collectClassNames":                a.classNames,
 		"resolveValues":                    a.resolve,
 		"setStyleTexts":                    a.quietly(a.setStyles),
-		"setStyleSheetText":                a.setSheet,
+		"setStyleSheetText":                a.quietly(a.setSheet),
 		"setRuleSelector":                  a.quietly(a.setSelector),
 		"setKeyframeKey":                   a.quietly(a.setKey),
 		"setPropertyRulePropertyName":      a.quietly(a.setPropertyName),

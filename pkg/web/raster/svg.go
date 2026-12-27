@@ -59,6 +59,12 @@ func DecodeSVGWithOptions(b []byte, currentColor color.NRGBA, targetW, targetH f
 // decodeSVG is DecodeSVGWithOptions with zoom device pixels to a CSS px. An
 // svg without a viewBox is zoomed too, though its CSS size doesn't scale it.
 func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float64, svgFonts *Fonts, pictures map[string]image.Image) (image.Image, string, error) {
+	return drawSVG(b, currentColor, targetW, targetH, zoom, svgFonts, pictures, 0)
+}
+
+// drawSVG is decodeSVG with beyond pixels more on each side, for what a drawing has outside
+// of its box, which begins at 0, 0.
+func drawSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float64, svgFonts *Fonts, pictures map[string]image.Image, beyond int) (image.Image, string, error) {
 	dec := xml.NewDecoder(bytes.NewReader(b))
 	dec.Strict = false
 
@@ -550,7 +556,7 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 	}
 	w, h = w*zoom, h*zoom
 	iw, ih := max(int(math.Ceil(w)), 1), max(int(math.Ceil(h)), 1)
-	img := image.NewNRGBA(image.Rect(0, 0, iw, ih))
+	img := image.NewNRGBA(image.Rect(-beyond, -beyond, iw+beyond, ih+beyond))
 
 	sx, sy := float64(iw)*zoom/w, float64(ih)*zoom/h // up to the edge of the last pixels
 	offX, offY := 0.0, 0.0
@@ -1208,6 +1214,10 @@ type SVG struct {
 	fonts    *Fonts                 // of the page
 	pictures map[string]image.Image // by the href of the <image> elements in it
 	dense    atomic.Pointer[denseSVG]
+
+	// Spills says that it shows what is outside of its box, by overflow: visible.
+	Spills bool
+	spilt  atomic.Pointer[denseSVG]
 }
 
 // Redrawn is the picture after a change of its markup or color, at the density
@@ -1226,7 +1236,7 @@ func (s *SVG) Redrawn(markup []byte, currentColor color.NRGBA, pictures map[stri
 	if !ok {
 		return nil, errors.New("svg: not drawn")
 	}
-	out := &SVG{NRGBA: s.NRGBA, markup: markup, color: currentColor, w: s.w, h: s.h, old: true, fonts: s.fonts, pictures: pictures}
+	out := &SVG{NRGBA: s.NRGBA, markup: markup, color: currentColor, w: s.w, h: s.h, old: true, fonts: s.fonts, pictures: pictures, Spills: s.Spills}
 	out.natural = naturalSVG(out.tag())
 	out.dense.Store(&denseSVG{NRGBA: n, zoom: d.zoom})
 	return out, nil
@@ -1298,6 +1308,47 @@ func (s *SVG) Unboxed(size image.Point, scale float64) image.Image {
 		}
 	}
 	return s
+}
+
+// SpillReach is how far a drawing shows outside of its box, in units of CSS.
+const SpillReach = 128
+
+// Spilt is the drawing for size device pixels, of which scale are a unit wide, with what is
+// outside of its box: that begins at 0, 0. It is nil if there is nothing outside.
+func (s *SVG) Spilt(size image.Point, scale float64) *image.NRGBA {
+	if scale <= 0 || size.X <= 0 || size.Y <= 0 || size.X > 4096 || size.Y > 4096 {
+		return nil
+	}
+	if d := s.spilt.Load(); d != nil && d.size == size && d.zoom == scale {
+		return d.NRGBA
+	}
+	w, h := float64(size.X)/scale, float64(size.Y)/scale
+	d := &denseSVG{size: size, zoom: scale}
+	if w <= 1024 && h <= 1024 {
+		img, _, err := drawSVG(s.markup, s.color, w, h, scale, s.fonts, s.pictures, int(SpillReach*scale))
+		if all, ok := img.(*image.NRGBA); err == nil && ok {
+			if used := shownIn(all); !used.In(image.Rectangle{Max: size}) {
+				part := image.NewNRGBA(used)
+				xdraw.Draw(part, used, all, used.Min, xdraw.Src)
+				d.NRGBA = part
+			}
+		}
+	}
+	s.spilt.Store(d)
+	return d.NRGBA
+}
+
+// shownIn is the part of m that isn't clear.
+func shownIn(m *image.NRGBA) (r image.Rectangle) {
+	for y := m.Rect.Min.Y; y < m.Rect.Max.Y; y++ {
+		row := m.Pix[m.PixOffset(m.Rect.Min.X, y):]
+		for x := m.Rect.Min.X; x < m.Rect.Max.X; x++ {
+			if row[(x-m.Rect.Min.X)*4+3] != 0 {
+				r = r.Union(image.Rect(x, y, x+1, y+1))
+			}
+		}
+	}
+	return r
 }
 
 // at is the picture to draw into size device pixels.
