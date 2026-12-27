@@ -449,7 +449,7 @@ func (iso *Isolate) evalOrigin() string {
 	}
 	s := iso.site(c)
 	fn := s.name()
-	if fn == "" {
+	if b := s.ba(); fn == "" || b != nil && b.IsEval {
 		fn = "<anonymous>"
 	}
 	file, _, line, col := s.position()
@@ -988,7 +988,7 @@ func (iso *Isolate) installCallSite() {
 	})
 	def("isAsync", func(s *callSite) V { return boolv(s.async) })
 	def("isConstructor", func(s *callSite) V { return boolv(s.ctor) })
-	def("isEval", func(s *callSite) V { b := s.ba(); return boolv(b != nil && b.IsEval) })
+	def("isEval", func(s *callSite) V { return boolv(s.inEval()) })
 	def("isNative", func(s *callSite) V { return boolv(false) })
 	def("isPromiseAll", func(s *callSite) V { return boolv(s.index >= 0 && s.fn.Name == "all") })
 	def("isToplevel", func(s *callSite) V { return boolv(iso.toplevel(s)) })

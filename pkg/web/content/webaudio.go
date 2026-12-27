@@ -45,19 +45,22 @@ type audioContext struct {
 	out      [][]float32        // what an OfflineAudioContext renders into
 	pausing  context.CancelFunc // of an AudioContext that runs
 	quiet    atomic.Bool
+	told     graphTold
 
 	work          *audioWorklet
 	lastProcessor int
 }
 
 type audioNode struct {
-	c *audioContext
-	n *webaudio.Node
+	c  *audioContext
+	n  *webaudio.Node
+	id string
 }
 
 type audioParam struct {
-	c *audioContext
-	p *webaudio.Param
+	c  *audioContext
+	p  *webaudio.Param
+	id string
 }
 
 type audioHost struct{ handler value.Value }
@@ -151,10 +154,13 @@ func (p *Page) audioCall(h *audioHost, args []value.Value) value.Value {
 	case "context": // [rate, channels, whether it plays]
 		c := &audioContext{p: p, h: h, g: webaudio.New(float32(num(1)), int(num(2))), channels: int(num(2)), live: yes(3), playing: map[*webaudio.Node]value.Value{}, stops: map[int]bool{}}
 		c.g.Ended = c.ended
+		c.known()
 		return wrap(c)
 	case "task":
 		p.Runtime.Post(func() { h.tell(p, "task") })
 		return none
+	case "watched":
+		return value.FromBool(p.trace.Audio().Watched())
 	case "canSink":
 		return value.FromBool(p.sitePermissionState(SpeakerSelection, "site_permission.speaker-selection") != "denied")
 	case "buffer": // [rate, length, channels...]
@@ -190,13 +196,13 @@ func (p *Page) audioCall(h *audioHost, args []value.Value) value.Value {
 		case "context is":
 			o.js = args[2]
 		case "destination":
-			return wrap(&audioNode{o, o.g.Dest()})
+			return wrap(&audioNode{c: o, n: o.g.Dest()})
 		case "listener": // [which]
 			l, i := o.g.Listen, int(num(2))
-			return wrap(&audioParam{o, [][3]*webaudio.Param{l.Position, l.Forward, l.Up}[i/3][i%3]})
+			return wrap(&audioParam{c: o, p: [][3]*webaudio.Param{l.Position, l.Forward, l.Up}[i/3][i%3]})
 		case "node":
 			if n := o.node(args[2].Str(), args[3:]); n != nil {
-				return wrap(&audioNode{o, n})
+				return wrap(&audioNode{c: o, n: n})
 			}
 		case "wave": // [real, imaginary, whether it stays as loud as it is]
 			return wrap(o.g.Wave(floatsOf(args[2]), floatsOf(args[3]), yes(4)))
@@ -220,7 +226,10 @@ func (p *Page) audioCall(h *audioHost, args []value.Value) value.Value {
 		case "end":
 			o.stopped = true
 			o.pause()
+		case "made": // [the destination, ...]
+			o.madeContext(args[2:])
 		case "state": // [state]
+			o.becomes(args[2].Str())
 			if !o.live {
 				break
 			}
@@ -275,21 +284,29 @@ func (p *Page) audioCall(h *audioHost, args []value.Value) value.Value {
 		defer c.mu.Unlock()
 		switch what {
 		case "param": // [which]
-			return wrap(&audioParam{c, n.Params()[int(num(2))]})
+			return wrap(&audioParam{c: c, p: n.Params()[int(num(2))]})
+		case "made": // [see there]
+			c.made(o, args[2:])
 		case "mix": // [count, mode, whether discrete]
 			n.SetMix(int(num(2)), webaudio.CountMode(num(3)), yes(4))
 		case "connect": // [node, output, input]
-			n.Connect(data(2).(*audioNode).n, int(num(3)), int(num(4)))
+			to := data(2).(*audioNode)
+			n.Connect(to.n, int(num(3)), int(num(4)))
+			c.tell("nodesConnected", map[string]any{"sourceId": o.ident(), "destinationId": to.ident(), "sourceOutputIndex": int(num(3)), "destinationInputIndex": int(num(4))})
 		case "connect param": // [parameter, output]
-			n.ConnectParam(data(2).(*audioParam).p, int(num(3)))
+			to := data(2).(*audioParam)
+			n.ConnectParam(to.p, int(num(3)))
+			c.tell("nodeParamConnected", map[string]any{"sourceId": o.ident(), "destinationId": to.ident(), "sourceOutputIndex": int(num(3))})
 		case "disconnect": // [output, or -1 for all]
 			for i := range n.Outputs() {
 				if out := int(num(2)); out < 0 || out == i {
 					n.DisconnectAll(i)
 				}
 			}
+			c.tell("nodesDisconnected", map[string]any{"sourceId": o.ident(), "destinationId": "", "sourceOutputIndex": max(0, int(num(2))), "destinationInputIndex": 0})
 		case "disconnect from": // [node, output, input] -> whether there was a connection
-			to, some := data(2).(*audioNode).n, false
+			node, some := data(2).(*audioNode), false
+			to := node.n
 			for i := range n.Outputs() {
 				for j := range to.Inputs() {
 					if out, in := int(num(3)), int(num(4)); (out < 0 || out == i) && (in < 0 || in == j) && n.Connected(to, i, j) {
@@ -298,14 +315,21 @@ func (p *Page) audioCall(h *audioHost, args []value.Value) value.Value {
 					}
 				}
 			}
+			if some {
+				c.tell("nodesDisconnected", map[string]any{"sourceId": o.ident(), "destinationId": node.ident(), "sourceOutputIndex": max(0, int(num(3))), "destinationInputIndex": max(0, int(num(4)))})
+			}
 			return value.FromBool(some)
 		case "disconnect param": // [parameter, output]
-			q, some := data(2).(*audioParam).p, false
+			to, some := data(2).(*audioParam), false
+			q := to.p
 			for i := range n.Outputs() {
 				if out := int(num(3)); (out < 0 || out == i) && n.ConnectedParam(q, i) {
 					n.DisconnectParam(q, i)
 					some = true
 				}
+			}
+			if some {
+				c.tell("nodeParamDisconnected", map[string]any{"sourceId": o.ident(), "destinationId": to.ident(), "sourceOutputIndex": max(0, int(num(3)))})
 			}
 			return value.FromBool(some)
 		case "started":
@@ -839,7 +863,9 @@ func (c *audioContext) quantum(ctx context.Context, to [][]float32) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if ctx.Err() == nil {
+		began := time.Now()
 		c.render1(to)
+		c.rendered(began)
 	}
 }
 

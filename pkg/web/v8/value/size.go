@@ -14,6 +14,9 @@ type Sizer struct {
 
 	// Found is told of each thing that has a prototype, if it is set, with that.
 	Found func(v Value, proto *Object)
+	// Keyed is told of the entries of the weak map In, if that is set.
+	Keyed func(k, v Value)
+	In    *JSWeakMap
 	// Closed says which functions are not looked into.
 	Closed func(f *Function) bool
 }
@@ -171,7 +174,7 @@ func (s *Sizer) value(v Value) {
 		}
 	case *Symbol:
 		if s.first(reflect.ValueOf(p).Pointer(), 128) {
-			s.weak(p.weak)
+			s.weak(p.weak, v)
 		}
 	case *bigBox:
 		if s.first(reflect.ValueOf(p).Pointer(), 48) {
@@ -204,7 +207,7 @@ func (s *Sizer) object(o *Object) {
 	if o.ArrOwner != nil {
 		s.one(FromArray(o.ArrOwner))
 	}
-	s.weak(o.weak)
+	s.weak(o.weak, FromObject(o))
 	switch d := o.Data.(type) {
 	case nil:
 	case *JSMap:
@@ -267,7 +270,7 @@ func (s *Sizer) array(a *Array) {
 	if a.Proto != nil {
 		s.one(FromObject(a.Proto))
 	}
-	s.weak(a.weak)
+	s.weak(a.weak, FromArray(a))
 }
 
 func (s *Sizer) function(f *Function) {
@@ -294,7 +297,7 @@ func (s *Sizer) function(f *Function) {
 		s.one(b.This)
 		s.push(b.Args)
 	}
-	s.weak(f.weak)
+	s.weak(f.weak, FromFunc(f))
 }
 
 // proto is the prototype of f, or nil if it has the one that all have.
@@ -319,9 +322,14 @@ func (s *Sizer) Env(e *Env) {
 	}
 }
 
-func (s *Sizer) weak(t *weakTable) {
+func (s *Sizer) weak(t *weakTable, of Value) {
 	if t == nil {
 		return
+	}
+	if s.In != nil {
+		if i := t.find(s.In.id); i >= 0 {
+			s.Keyed(of, t.list[i].val)
+		}
 	}
 	s.Bytes += uint64(cap(t.list)) * sizeOf[weakEntry]()
 	for _, e := range t.list {

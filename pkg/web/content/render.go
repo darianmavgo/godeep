@@ -252,6 +252,7 @@ type Page struct {
 	wheelHeard        byNode[WheelHeard]                // who listens for the wheel; nil is the window
 	Held              Held                              // the keys that are down while the mouse does something
 	Extend            bool                              // the next press takes the selection to where it is (Shift)
+	Clicks            int                               // which one the next press is in its place, if a client says so; 0 counts them
 	NewTab            bool                              // the press or release has the keys that open links in a new tab
 	broken            map[weak.Pointer[dom.Node]]string // the src of pictures that failed
 	chosen            map[weak.Pointer[dom.Node]]string // the file of each picture that has several
@@ -307,6 +308,8 @@ type Page struct {
 	onLoad func()                        // Options.onLoad
 	turned bool                          // a frame has just had its turn
 	liveTo atomic.Bool                   // it was
+
+	dragState
 
 	devtoolsMu          sync.Mutex
 	fetchMu             sync.Mutex
@@ -366,6 +369,7 @@ type Page struct {
 	canvasCaptures      []*canvasCapture
 	rtcSend             atomic.Pointer[webrtc.Manager] // rtc, for what is captured
 	nextConsoleID       int
+	waits               atomic.Pointer[waited] // the synchronous request that a script waits for
 	nextNetworkID       int
 	fonts               *skia.Fonts
 	urlImages           map[string]image.Image

@@ -30,6 +30,7 @@ type RemoteObject struct {
 	Description    string          `json:"description,omitempty"`
 	ObjectID       string          `json:"objectId,omitempty"`
 	Preview        *preview        `json:"preview,omitempty"`
+	Custom         *customPreview  `json:"customPreview,omitempty"`
 }
 
 type preview struct {
@@ -57,6 +58,7 @@ type entryPreview struct {
 // world is where the scripts of a page run, for one session.
 type world struct {
 	id      int
+	by      *scripts
 	page    *content.Page
 	in      *v8.Inspector
 	objects map[int]object
@@ -66,7 +68,7 @@ type world struct {
 	api     value.Value                     // the functions of the console
 	heard   func(*dom.Node) *content.AXNode // what the page is for a screen reader, see asked
 	stop    func()
-	on      *bool // whether Runtime is enabled
+	on      *bool                           // whether Runtime is enabled
 	bound   map[string]func(payload string) // nil: taken back
 
 	// Of an isolated world: its name, the global object, and what its scripts define there.
@@ -170,6 +172,11 @@ func typeName(v value.Value) string {
 
 // remote tells of v, which goes in the group.
 func (w *world) remote(v value.Value, group string, as wrap) (*RemoteObject, error) {
+	return w.remoteIn(v, group, as, nil)
+}
+
+// remoteIn is remote for v that is in what a formatter made, if in is set.
+func (w *world) remoteIn(v value.Value, group string, as wrap, in *nested) (*RemoteObject, error) {
 	r := &RemoteObject{Type: typeName(v)}
 	switch v.Kind() {
 	case value.KindUndefined:
@@ -229,6 +236,9 @@ func (w *world) remote(v value.Value, group string, as wrap) (*RemoteObject, err
 		}
 	}
 	r.ObjectID = w.bind(v, group)
+	if w.by.formats && (as == withPreview || in != nil) {
+		r.Custom = w.custom(v, group, in)
+	}
 	return r, nil
 }
 
