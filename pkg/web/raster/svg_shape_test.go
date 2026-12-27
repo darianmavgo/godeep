@@ -84,3 +84,25 @@ func TestSVGPictureStretched(t *testing.T) {
 		}
 	}
 }
+
+// A mask or a clip path counts from what uses it, not from the groups it is in, and what
+// cuts those groups does not cut it.
+func TestCutsInMovedGroups(t *testing.T) {
+	for _, how := range []string{"mask", "clipPath"} {
+		use := map[string]string{"mask": "mask", "clipPath": "clip-path"}[how]
+		img, _, err := DecodeSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><defs><rect id="r" width="10" height="10"/></defs>
+<g transform="translate(20 20)"><` + how + ` id="a" fill="#fff"><use href="#r"/></` + how + `><g ` + use + `="url(#a)"><rect width="20" height="20" fill="#00f"/>
+<g transform="translate(5 0)"><` + how + ` id="b" fill="#fff"><use href="#r"/></` + how + `><g ` + use + `="url(#b)"><rect x="-5" width="20" height="20" fill="#f00"/></g></g></g></g></svg>`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range []struct {
+			x, y    int
+			r, b, a uint32
+		}{{22, 25, 0, 0xffff, 0xffff}, {27, 25, 0xffff, 0, 0xffff}, {32, 25, 0, 0, 0}, {27, 32, 0, 0, 0}} {
+			if r, _, b, a := img.At(c.x, c.y).RGBA(); r != c.r || b != c.b || a != c.a {
+				t.Errorf("%s: %d,%d is %x %x %x", how, c.x, c.y, r, b, a)
+			}
+		}
+	}
+}

@@ -272,6 +272,13 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 				next.cuts = append(slices.Clip(next.cuts), svgCut{id: c, m: next.m, of: elements, op: next.op})
 				next.op = 1
 			}
+			if tag == "clippath" || tag == "mask" {
+				// Its shapes stand in the place of what uses it, wherever it is itself.
+				next.m, next.cuts, next.op = svgMatrix{1, 0, 0, 1, 0, 0}, nil, 1
+				if tag == "clippath" {
+					next.m = parseSVGTransform(attrs["transform"])
+				}
+			}
 			outW, outH := cmp.Or(vbW, max(targetW, 0), w), cmp.Or(vbH, max(targetH, 0), h)
 			inner := tag == "svg" && sawSVG && outW > 0 && outH > 0
 			if inner {
