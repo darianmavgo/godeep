@@ -116,7 +116,7 @@ type textPart struct {
 // other.
 func (ix *Index) textParts(target *dom.Node) (parts []textPart) {
 	var root *Box
-	for n := target; n != nil && root == nil; n = n.Parent {
+	for n := target; n != nil && root == nil; n = n.Up() {
 		root = ix.boxes[n]
 	}
 	at := 0
@@ -145,4 +145,91 @@ func (ix *Index) textParts(target *dom.Node) (parts []textPart) {
 	}
 	walk(root)
 	return parts
+}
+
+// TextLine is a TextRect with the characters in it, From to To, white space not counted.
+// Led and Trailed say that white space stands before and after them.
+type TextLine struct {
+	TextRect
+	From, To     int
+	Led, Trailed bool
+}
+
+// TextLines are the lines of the characters from to to of the text directly in target. led and
+// trailed say that the white space before and after them is a part of it.
+func (ix *Index) TextLines(target *dom.Node, from, to, all int, led, trailed bool) []TextLine {
+	var out []TextLine
+	var gap *TextLine // white space that nothing has come after yet
+	for _, p := range ix.textParts(target) {
+		if !p.join {
+			gap = nil
+		}
+		if p.n == 0 && p.r.Text != "" && (p.at > from || p.at == from && led) && (p.at < to || p.at == to && trailed) {
+			x0, y0, x1, y1 := p.r.rect(p.ln)
+			if last := len(out) - 1; p.join && last >= 0 && out[last].To == p.at {
+				o := &out[last]
+				end := max(o.X+o.W, x1)
+				o.X = min(o.X, x0)
+				o.W, o.Trailed = end-o.X, true
+			} else {
+				gap = &TextLine{TextRect: TextRect{x0, y0, x1 - x0, y1 - y0}}
+			}
+			continue
+		}
+		a, b := max(from, p.at), min(to, p.at+p.n)
+		if a >= b {
+			continue
+		}
+		var r TextRect
+		if x0, y0, x1, y1 := p.r.rect(p.ln); a == p.at && b == p.at+p.n {
+			r = TextRect{x0, y0, x1 - x0, y1 - y0}
+		} else if l := ix.TextRects(target, a, b, all); len(l) > 0 {
+			r = l[0]
+		} else {
+			continue
+		}
+		text := []rune(p.r.Text)
+		l := TextLine{TextRect: r, From: a, To: b, Led: a == p.at && unicode.IsSpace(text[0]), Trailed: b == p.at+p.n && unicode.IsSpace(text[len(text)-1])}
+		if last := len(out) - 1; p.join && last >= 0 && out[last].To == a {
+			o := &out[last]
+			end := max(o.X+o.W, l.X+l.W)
+			o.X = min(o.X, l.X)
+			o.W, o.To, o.Trailed = end-o.X, b, l.Trailed
+			continue
+		}
+		if gap != nil {
+			end := max(l.X+l.W, gap.X+gap.W)
+			l.X = min(l.X, gap.X)
+			l.W, l.Led, gap = end-l.X, true, nil
+		}
+		out = append(out, l)
+	}
+	return out
+}
+
+// Blank is where white space is that stands after at other characters of the text directly in
+// target, if it is all that a run has: that after skip others.
+func (ix *Index) Blank(target *dom.Node, at, skip int) (r TextRect, ok bool) {
+	for _, p := range ix.textParts(target) {
+		if p.n == 0 && p.at == at && p.r.Text != "" {
+			if skip--; skip >= 0 {
+				continue
+			}
+			x0, y0, x1, y1 := p.r.rect(p.ln)
+			return TextRect{x0, y0, x1 - x0, y1 - y0}, true
+		}
+	}
+	return r, false
+}
+
+// Written is the text directly in target as the layout has it, and where it is.
+func (ix *Index) Written(target *dom.Node) (text string, l []TextLine) {
+	n := 0
+	for _, p := range ix.textParts(target) {
+		x0, y0, x1, y1 := p.r.rect(p.ln)
+		to := n + len([]rune(p.r.Text))
+		l = append(l, TextLine{TextRect: TextRect{x0, y0, x1 - x0, y1 - y0}, From: n, To: to})
+		text, n = text+p.r.Text, to
+	}
+	return text, l
 }

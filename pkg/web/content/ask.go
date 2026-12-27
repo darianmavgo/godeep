@@ -2,6 +2,7 @@ package content
 
 import (
 	"context"
+	"image/color"
 	"sync/atomic"
 
 	"godeep/pkg/web/dom"
@@ -27,6 +28,9 @@ type Permissions struct {
 	Using func(site, kind string, stop func()) (ended func())
 	// Clipboard reads the text on the clipboard, for a site that may.
 	Clipboard func(ctx context.Context) string
+	// PickColor has the person pick a color of what the window shows, until ctx ends. nil:
+	// it can't be done.
+	PickColor func(ctx context.Context) (c color.NRGBA, ok bool)
 	// Notify shows a desktop notification, for a site that may.
 	Notify func(title, body string)
 }

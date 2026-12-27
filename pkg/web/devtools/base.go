@@ -74,6 +74,9 @@ func (p *pages) reload(c *Call) (any, error) {
 	if err := c.Bind(&in); err != nil {
 		return nil, err
 	}
+	if in.IgnoreCache {
+		p.s.page.AskIconAgain()
+	}
 	p.s.target.Reload(in.IgnoreCache)
 	return nil, nil
 }

@@ -162,7 +162,7 @@ func (e *emulation) made() *content.Emulation {
 // apply tells the page and the window what e is now.
 func (e *emulation) apply() {
 	n := &e.now
-	e.on = n.Metrics || n.Touch > 0 || n.Mouse || n.Media != "" || len(n.Is) > 0 || n.CPUs > 0 || n.NoJS ||
+	e.on = n.NoLocalFonts || n.Metrics || n.Touch > 0 || n.Mouse || n.Media != "" || len(n.Is) > 0 || n.CPUs > 0 || n.NoJS ||
 		n.Zone != "" || n.Locale != "" || n.Slow > 1 || n.Place != nil ||
 		n.Vision != "" || n.Focus || n.NoBars || n.NoCookies || n.Driven ||
 		e.platform != "" || e.id != (fetch.Identity{})
@@ -585,6 +585,25 @@ func (e *emulation) place(c *Call) (any, error) {
 func (e *emulation) noPlace(*Call) (any, error) {
 	if e.now.Place != nil {
 		e.now.Place = nil
+		e.apply()
+	}
+	return nil, nil
+}
+
+// localFonts says whether font rules find installed fonts. A page that has them already
+// keeps them until it is loaded again, as in Chromium.
+func (e *emulation) localFonts(c *Call) (any, error) {
+	var a struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := need(c, "enabled"); err != nil {
+		return nil, err
+	}
+	if err := c.Bind(&a); err != nil {
+		return nil, err
+	}
+	if e.now.NoLocalFonts == a.Enabled {
+		e.now.NoLocalFonts = !a.Enabled
 		e.apply()
 	}
 	return nil, nil

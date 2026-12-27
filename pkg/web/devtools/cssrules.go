@@ -87,7 +87,7 @@ func block(o *openSheet, props []css.SourceProp) obj {
 		if !p.OK {
 			d.ParsedOK = &no
 		}
-		for _, l := range js.Longhands(p.Name, value) {
+		for _, l := range js.Longhands(p.Name, beforeVar(value)) {
 			if o == nil || slices.Contains(wide, strings.ToLower(value)) {
 				break
 			}
@@ -112,7 +112,7 @@ func block(o *openSheet, props []css.SourceProp) obj {
 			strong[l], hidden[l] = p.Important, false
 			if from[l] = name; l == name {
 				from[l] = ""
-			} else if name == "border" {
+			} else if name == "border" && !hasVar(value) {
 				for _, s := range partsOfBorder {
 					if slices.Contains(js.ShorthandParts(s), l) {
 						from[l] = s
@@ -142,7 +142,17 @@ func block(o *openSheet, props []css.SourceProp) obj {
 		list = append(list, one)
 		if s := from[d.Name]; s != "" && !said[s] {
 			said[s] = true
-			e := obj{"name": s, "value": plain(js.ShorthandOf(s, set), d.Important)}
+			v := js.ShorthandOf(s, set)
+			if v == "" { // its parts, one by one
+				var parts []string
+				for _, l := range set {
+					if from[l.Name] == s && !hidden[l.Name] && l.Value != "" && l.Value != "initial" {
+						parts = append(parts, l.Value)
+					}
+				}
+				v = strings.Join(parts, " ")
+			}
+			e := obj{"name": s, "value": plain(v, d.Important)}
 			if d.Important {
 				e["important"] = true
 			}
@@ -183,6 +193,20 @@ func hintStyle(n *dom.Node) obj {
 	}
 	b := block(nil, props)
 	b["shorthandEntries"] = []obj{}
+	if n.NS != "" || slices.ContainsFunc(props, func(p css.SourceProp) bool { return p.Name == "aspect-ratio" || p.Name == "-webkit-locale" }) { // said twice, or known only here
+		list, shorts := []declaration{}, []obj{}
+		for _, p := range props {
+			if parts := js.Longhands(p.Name, p.Value); parts != nil && n.NS != "" {
+				for _, l := range parts {
+					list = append(list, declaration{Name: l.Name, Value: l.Value})
+				}
+				shorts = append(shorts, obj{"name": p.Name, "value": p.Value})
+				continue
+			}
+			list = append(list, declaration{Name: p.Name, Value: p.Value})
+		}
+		b["cssProperties"], b["shorthandEntries"] = list, shorts
+	}
 	return b
 }
 
@@ -204,7 +228,7 @@ func selectorList(o *openSheet, r *css.SourceRule) obj {
 		}
 		l = append(l, s)
 	}
-	return obj{"selectors": l, "text": css.SelectorText(of.Head.Of(o.Text))}
+	return obj{"selectors": l, "text": css.TwoColons(css.SelectorText(of.Head.Of(o.Text)))}
 }
 
 // media is a CSSMedia.
@@ -368,12 +392,11 @@ func container(q obj, text string) obj {
 	return q
 }
 
-// rule is a CSSRule.
-func (a *styles) rule(o *openSheet, r *css.SourceRule) obj {
+// rule is a CSSRule. root is the shadow root of the tree that it is for, or nil.
+func (a *styles) rule(o *openSheet, r *css.SourceRule, root *dom.Node) obj {
 	out := obj{"origin": o.origin, "selectorList": selectorList(o, r), "style": ruleStyle(o, r)}
 	if o.origin != "user-agent" {
 		out["styleSheetId"] = o.id
-		root := o.Root
 		if root == nil {
 			root = o.p.Doc
 		}
@@ -390,7 +413,7 @@ func (a *styles) matches(l []css.Matched) []obj {
 		if o == nil || len(m.Rule.Props) == 0 && len(m.Rule.Rules) == 0 && strings.TrimSpace(m.Rule.Body.Of(o.Text)) == "" && len(m.Rule.Selectors) == 0 {
 			continue
 		}
-		out = append(out, obj{"rule": a.rule(o, m.Rule), "matchingSelectors": m.Selectors})
+		out = append(out, obj{"rule": a.rule(o, m.Rule, m.Scope), "matchingSelectors": m.Selectors})
 	}
 	return out
 }
@@ -411,9 +434,9 @@ func (a *styles) sheetOf(r *css.SourceRule) *openSheet {
 
 func (a *styles) inspector() *css.Inspector {
 	l := []*css.Source{a.agent(a.p).src}
-	for _, o := range a.sheets {
+	for _, o := range a.inTrees {
 		if !o.Disabled && o.p == a.p {
-			l = append(l, o.src)
+			l = append(l, o.src.For(o.root))
 		}
 	}
 	return a.p.Inspector(l)
@@ -518,7 +541,11 @@ func (a *styles) matched(c *Call) (any, error) {
 		out["cssPositionTryRules"] = tries
 	}
 	out["cssAtRules"] = a.atRules(value)
-	if up := n.Above(); up != nil && up.Type == dom.TypeElement {
+	up := n.Above()
+	for up != nil && (up.ShadowHost != nil || p.Styles[up] != nil && p.Styles[up].Display == "contents") { // which have no box
+		up = up.Above()
+	}
+	if up != nil && up.Type == dom.TypeElement {
 		if id := a.nodes().Known(up); id != 0 {
 			out["parentLayoutNodeId"] = id
 		}
@@ -627,16 +654,39 @@ func (a *styles) tries(fallbacks string, at int) (out []obj) {
 // atRules are the others that the styles of an element name.
 func (a *styles) atRules(value func(string) string) []obj {
 	out := []obj{}
-	add := func(kind, name string) {
-		if o, r := a.find(kind, func(head string) bool { return head == name }); r != nil {
+	add := func(kind, name string, o *openSheet, r *css.SourceRule) {
+		if r != nil {
 			out = append(out, obj{"type": kind, "origin": o.origin, "styleSheetId": o.id, "name": headValue(o, r, name), "style": described(o, r)})
 		}
 	}
 	if v := value("font-palette"); strings.HasPrefix(v, "--") {
-		add("font-palette-values", v)
+		// It is for the first family of the element only.
+		name := func(s string) string { return strings.ToLower(strings.Trim(strings.TrimSpace(s), `"'`)) }
+		first, _, _ := strings.Cut(value("font-family"), ",")
+		var o *openSheet
+		var found *css.SourceRule
+		for _, s := range a.sheets {
+			s.src.Walk(func(r *css.SourceRule) {
+				if r.Kind != "font-palette-values" || strings.TrimSpace(css.WithoutComments(r.Head.Of(r.Sheet.Text))) != v {
+					return
+				}
+				for _, p := range r.Props {
+					if p.Off || p.Name != "font-family" {
+						continue
+					}
+					for _, f := range strings.Split(p.Value, ",") {
+						if name(f) == name(first) {
+							o, found = s, r
+						}
+					}
+				}
+			})
+		}
+		add("font-palette-values", v, o, found)
 	}
 	if v := value("list-style-type"); v != "" && v != "none" {
-		add("counter-style", v)
+		o, r := a.find("counter-style", func(head string) bool { return head == v })
+		add("counter-style", v, o, r)
 	}
 	return out
 }
@@ -769,4 +819,19 @@ func (a *styles) environment(*Call) (any, error) {
 		v["safe-area-inset-"+n], v["safe-area-max-inset-"+n] = "0px", "0px"
 	}
 	return obj{"environmentVariables": v}, nil
+}
+
+func hasVar(value string) bool { return strings.Contains(strings.ToLower(value), "var(") }
+
+// beforeVar is what of a value comes before a variable: Chromium's list of what a
+// shorthand sets reads no further. It is empty if the variable is within a function.
+func beforeVar(value string) string {
+	at := strings.Index(strings.ToLower(value), "var(")
+	if at < 0 {
+		return value
+	}
+	if at = strings.LastIndexAny(value[:at], " \t\n,/(") + 1; strings.Count(value[:at], "(") != strings.Count(value[:at], ")") {
+		return ""
+	}
+	return strings.TrimSpace(value[:at])
 }

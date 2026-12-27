@@ -73,12 +73,14 @@ func shadowRootOf(n *dom.Node) *dom.Node {
 
 // Matched is a rule that is for an element.
 type Matched struct {
+	Scope     *dom.Node // of the Source that has it: sheets can be for several trees
 	Rule      *SourceRule
 	Selectors []int // of Rule.Selectors, those that match
 }
 
 type hit struct {
 	r                 *SourceRule
+	scope             *dom.Node
 	of                int
 	tree, layer, near int
 	spec              [3]int
@@ -153,7 +155,7 @@ func (in *Inspector) For(n *dom.Node) (own []Matched, pseudo map[string][]Matche
 				}
 				name, _, _ := strings.Cut(k.r.Sel.PseudoElem, "(") // of ::highlight(NAME)
 				name, _, _ = strings.Cut(name, ":")
-				hits[name] = append(hits[name], hit{r, k.of, tree, layer, int(near), k.r.Spec, seq})
+				hits[name] = append(hits[name], hit{r, src.Scope, k.of, tree, layer, int(near), k.r.Spec, seq})
 			}
 		})
 	}
@@ -216,13 +218,17 @@ func inOrder(l []hit) (out []Matched) {
 		}
 		return cmp.Compare(a.seq, b.seq)
 	})
-	at := map[*SourceRule]int{}
+	type key struct {
+		r     *SourceRule
+		scope *dom.Node
+	}
+	at := map[key]int{}
 	for i := len(l) - 1; i >= 0; i-- { // a rule stands where its strongest selector does
-		k, ok := at[l[i].r]
+		k, ok := at[key{l[i].r, l[i].scope}]
 		if !ok {
 			k = len(out)
-			at[l[i].r] = k
-			out = append(out, Matched{Rule: l[i].r})
+			at[key{l[i].r, l[i].scope}] = k
+			out = append(out, Matched{Rule: l[i].r, Scope: l[i].scope})
 		}
 		if !slices.Contains(out[k].Selectors, l[i].of) {
 			out[k].Selectors = append(out[k].Selectors, l[i].of)
@@ -240,6 +246,20 @@ func inOrder(l []hit) (out []Matched) {
 // has of several attributes, or gives its cells.
 func Hints(n *dom.Node) (out [][2]string) {
 	for _, name := range n.AttrNames() {
+		if name == "xml:lang" || name == "lang" && !(n.NS != "" && n.HasAttr("xml:lang")) {
+			if l := n.Attr[name]; l != "" {
+				out = append(out, [2]string{"-webkit-locale", strconv.Quote(l)})
+			} else {
+				out = append(out, [2]string{"-webkit-locale", "auto"})
+			}
+			continue
+		}
+		if n.NS != "" {
+			if prop, val, ok := svgHint(n, name); ok {
+				out = append(out, [2]string{prop, val})
+			}
+			continue
+		}
 		one := *n
 		one.Attr = map[string]string{name: n.Attr[name]}
 		for _, k := range []string{"type", "href"} { // what some others count for
@@ -255,6 +275,11 @@ func Hints(n *dom.Node) (out [][2]string) {
 				}
 			}
 		}
+		if name == "width" || name == "height" {
+			if v := ratioHint(n); v != "" {
+				l = append(l, [2]string{"aspect-ratio", v})
+			}
+		}
 		for _, h := range l {
 			switch n.Tag {
 			case "table", "td", "th":
@@ -262,7 +287,7 @@ func Hints(n *dom.Node) (out [][2]string) {
 					continue
 				}
 			}
-			if !slices.Contains(out, h) {
+			if h[0] == "aspect-ratio" || !slices.Contains(out, h) {
 				out = append(out, h)
 			}
 		}
@@ -335,9 +360,12 @@ func hintsOf(n *dom.Node) (out [][2]string) {
 		length("height", "height")
 	}
 	if n.HasAttr("dir") {
-		if d := dirOf(n); d != "" {
+		if strings.EqualFold(n.Get("dir"), "auto") {
+			if n.Tag != "bdo" && n.Tag != "textarea" && n.Tag != "pre" {
+				hint("unicode-bidi", isolation(n))
+			}
+		} else if d := dirOf(n); d != "" {
 			hint("direction", d)
-			hint("unicode-bidi", isolation(n))
 		}
 	}
 	hints(n, hint)
@@ -416,7 +444,10 @@ func SelectorText(s string) string {
 			case c == '"' || c == '\'':
 				end = skipString(t, i)
 			case c == '[':
-				end = closeAt(t, i, ']') + 1
+				end = min(closeAt(t, i, ']')+1, len(t))
+				b.WriteString(attrText(t[i:end]))
+				i = end - 1
+				continue
 			case c == '(':
 				end = closeAt(t, i, ')') + 1
 			case isSpace(c) || strings.IndexByte(">+~", c) >= 0:
@@ -474,26 +505,118 @@ func GradientColors(v string) (out []color.NRGBA) {
 // RGBText is a color as scripts read it.
 func RGBText(c color.NRGBA) string { return cssColor(c) }
 
-// WithRules is the text of a sheet that scripts gave rules. If they only added some,
-// the rest stays as it is written.
-func WithRules(text string, rules []string) string {
+// WithRules is the text of a sheet whose rules were was, and now are rules, as Chromium
+// tells it: the text as it came, with what scripts put in after the rule before it. What
+// they took out stays, and gone says where. write gives the text of rules put in.
+func WithRules(text string, was, rules []string, write func(string) string) (out string, gone []Span) {
 	var b strings.Builder
-	at := 0
-	for _, r := range rules {
-		if r == "" {
+	at, next := 0, 0
+	kept := inBoth(was, rules)
+	take := func(to int, held bool) {
+		for ; next < to; next++ {
+			if k := strings.Index(text[at:], was[next]); k >= 0 {
+				b.WriteString(text[at : at+k+len(was[next])])
+				at += k + len(was[next])
+				if !held || next < to-1 {
+					gone = append(gone, Span{b.Len() - len(was[next]), b.Len()})
+				}
+			}
+		}
+	}
+	for i, r := range rules {
+		if kept[i] < 0 {
+			b.WriteString(write(r))
 			continue
 		}
-		if i := strings.Index(text[at:], r); i >= 0 && strings.TrimSpace(stripComments(text[at:at+i])) == "" {
-			b.WriteString(text[at : at+i+len(r)])
-			at += i + len(r)
-			continue
+		take(kept[i]+1, true)
+	}
+	take(len(was), false)
+	return b.String() + text[at:], gone
+}
+
+// inBoth says for each of now which of was it is, or -1: as many as can be in their order.
+func inBoth(was, now []string) []int {
+	out := make([]int, len(now))
+	for i := range out {
+		out[i] = -1
+	}
+	from := 0
+	for from < len(was) && from < len(now) && was[from] == now[from] {
+		out[from] = from
+		from++
+	}
+	w, n := len(was), len(now)
+	for w > from && n > from && was[w-1] == now[n-1] {
+		w, n = w-1, n-1
+		out[n] = w
+	}
+	if (w-from)*(n-from) > 4_000_000 {
+		for i, at := from, from; i < n; i++ {
+			if k := slices.Index(was[at:w], now[i]); k >= 0 {
+				out[i] = at + k
+				at += k + 1
+			}
 		}
-		b.WriteString(r)
+		return out
 	}
-	if strings.TrimSpace(stripComments(text[at:])) != "" { // others are gone or changed
-		return strings.Join(rules, "\n\n")
+	was, now = was[from:w], now[from:n]
+	wide := len(now) + 1
+	most := make([]int32, (len(was)+1)*wide) // that the ends of both have in common
+	for i := len(was) - 1; i >= 0; i-- {
+		for j := len(now) - 1; j >= 0; j-- {
+			if was[i] == now[j] {
+				most[i*wide+j] = most[(i+1)*wide+j+1] + 1
+			} else {
+				most[i*wide+j] = max(most[(i+1)*wide+j], most[i*wide+j+1])
+			}
+		}
 	}
-	return b.String() + text[at:]
+	for i, j := 0, 0; i < len(was) && j < len(now); {
+		switch {
+		case was[i] == now[j]:
+			out[from+j] = from + i
+			i, j = i+1, j+1
+		case most[(i+1)*wide+j] >= most[i*wide+j+1]:
+			i++
+		default:
+			j++
+		}
+	}
+	return out
+}
+
+// TwoColons writes the pseudo-elements of selectors that may have one colon with two, as
+// Chromium does.
+func TwoColons(s string) string {
+	if !strings.Contains(s, ":") {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		end := i + 1
+		switch c := s[i]; {
+		case c == '\\':
+			end = i + 2
+		case c == '"' || c == '\'':
+			end = skipString(s, i)
+		case c == '[':
+			end = closeAt(s, i, ']') + 1
+		case c == ':':
+			for end < len(s) && (s[end] == ':' || inPseudoName(s[end])) {
+				end++
+			}
+			switch name := strings.ToLower(s[i:end]); name {
+			case ":before", ":after", ":first-line", ":first-letter":
+				b.WriteString(":" + name)
+				i = end
+				continue
+			}
+		}
+		end = min(max(end, i+1), len(s))
+		b.WriteString(s[i:end])
+		i = end
+	}
+	return b.String()
 }
 
 // Asks reports whether a rule that is for n goes by the size of container.
@@ -527,4 +650,36 @@ func (s *Source) OwnedBy(owner *dom.Node) {
 	}
 	i := 0
 	each(func(r *Rule) { *r, i = rules[i], i+1 })
+}
+
+// attrText is an attribute selector, with its brackets, as scripts read it.
+func attrText(s string) string {
+	in := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(s, "["), "]"))
+	at := strings.IndexByte(in, '=')
+	if at < 0 || !strings.HasSuffix(s, "]") {
+		return "[" + in + "]"
+	}
+	op := at
+	if at > 0 && strings.IndexByte("~|^$*", in[at-1]) >= 0 {
+		op--
+	}
+	name, val, flag := strings.TrimSpace(in[:op]), strings.TrimSpace(in[at+1:]), ""
+	if val == "" {
+		return s
+	}
+	end := len(val)
+	if val[0] == '"' || val[0] == '\'' {
+		end = min(skipString(val, 0), len(val))
+	} else if i := strings.IndexFunc(val, func(r rune) bool { return r == ' ' || r == '\t' || r == '\n' }); i >= 0 {
+		end = i
+	}
+	if f := strings.TrimSpace(val[end:]); f != "" {
+		flag = " " + strings.ToLower(f)
+	}
+	if val = val[:end]; val[0] == '\'' && !strings.ContainsAny(val, `"\`) {
+		val = `"` + strings.Trim(val, "'") + `"`
+	} else if val[0] != '"' && !strings.Contains(val, `\`) {
+		val = `"` + val + `"`
+	}
+	return "[" + name + in[op:at+1] + val + flag + "]"
 }

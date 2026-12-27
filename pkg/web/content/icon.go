@@ -86,6 +86,23 @@ func (ic *Icons) find(ctx context.Context, address string, now time.Time) (siteI
 	return k, missing || k.img != nil && now.Sub(k.at) < iconAge
 }
 
+// AskIconAgain has the next page ask for this one's icons whatever is known of them, as
+// a reload without the cache does (FaviconHandler and ClearUnableToDownloadFavicons).
+func (p *Page) AskIconAgain() {
+	if p == nil || p.icons == nil {
+		return
+	}
+	p.icons.mu.Lock()
+	defer p.icons.mu.Unlock()
+	for _, c := range p.icon.asked {
+		delete(p.icons.missing, c.url)
+		if k, ok := p.icons.kept[c.url]; ok {
+			k.at = time.Time{}
+			p.icons.kept[c.url] = k
+		}
+	}
+}
+
 func (ic *Icons) hold(address string, k siteIcon) {
 	ic.mu.Lock()
 	defer ic.mu.Unlock()

@@ -1,0 +1,14 @@
+<!doctype html><meta charset=utf-8><style id=st>
+@font-face { font-family: One; src: url(a.woff2) format(woff2), local("Arial Bold"), url( 'b.ttf' ); font-weight: 100 900; unicode-range: u+0-7f, U+4??; font-display: swap; color: red; size-adjust: 90%; ascent-override: normal }
+@font-face { font-family: "Two Words"; src: url("data:font/woff2;base64,AA;A=") format("woff2") tech(variations); font-style: oblique 10deg 20deg; font-stretch: 50% 100%; font-feature-settings: "liga" 0; line-gap-override: 5%; descent-override: 3px; font-variation-settings: "wght" 400 }
+</style><pre id=o></pre><script>
+const out = [], say = (...a) => out.push(a.map(String).join(" | "));
+for (const r of st.sheet.cssRules) { say(r.cssText); say(r.style.length, [...r.style].join(), r.style.cssText); for (const n of ["src","font-family","unicode-range","font-weight","color","font-display"]) say(n, r.style.getPropertyValue(n)); say(r.style.fontFamily, r.style.src, r.style.unicodeRange, "src" in r.style, r.style.fontDisplay, r.style.sizeAdjust); }
+const s = new CSSStyleSheet(); s.insertRule("@font-face {}"); const r = s.cssRules[0];
+say(r.cssText, r.style.length);
+const set = (n, v, p) => { r.style.setProperty(n, v, p); say(n, v, p, "=>", r.style.getPropertyValue(n), "::", r.cssText); };
+set("font-family", "X1"); set("font-family", "a, b"); set("font-family", "'It''s'"); set("font-family", "Two Words"); set("font-family", "serif"); set("src", 'url("data:font/woff2;base64,AAA=")'); set("src", "nonsense"); set("SRC", "url(x)"); set("src", "local(Foo Bar)"); set("src", "url(a) format('zzz')"); set("src", "url(a) format('zzz'), url(b)");
+set("color", "red"); set("font-weight", "bold"); set("font-weight", "lighter"); set("font-weight", "400 700"); set("font-style", "italic"); set("font-style", "oblique"); set("unicode-range", "U+26"); set("unicode-range", "u+30-39, U+4??, U+110000"); set("font-display", "block"); set("font-display", "x"); set("size-adjust", "-1%"); set("size-adjust", "120.50%"); set("ascent-override", "10%"); set("font-stretch", "condensed"); set("font-stretch", "50% 75%"); set("font-variant", "small-caps"); set("font-feature-settings", '"liga"'); set("font-weight", "300", "important"); set("--x", "1"); set("src", "");
+r.style.removeProperty("font-family"); say(r.cssText); r.style.cssText = "font-family: Z; src: url(q); width: 3px"; say(r.cssText); r.style.src = "url(w)"; r.style.fontFamily = "V"; say(r.cssText, r.style.constructor.name, r.style.parentRule === r);
+o.textContent = out.join("\n");
+</script>

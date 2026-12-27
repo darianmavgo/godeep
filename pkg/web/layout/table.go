@@ -152,11 +152,8 @@ func (e *engine) anonymous(parent *dom.Node, kids []*dom.Node, display string) *
 	if e.anons == nil {
 		e.anons = map[anonKey]*dom.Node{}
 	}
-	if e.pseudoStyles == nil {
-		e.pseudoStyles = map[*dom.Node]*css.Style{}
-	}
 	e.anons[key] = n
-	e.pseudoStyles[n] = css.Anonymous(e.style(parent), display)
+	n.Made = &made{style: css.Anonymous(e.style(parent), display)}
 	return n
 }
 
@@ -890,18 +887,18 @@ func (e *engine) layoutCell(c *tableCell, merged bool, x, y, w float64) *Box {
 	}
 	st.Width = auto
 	own, had := e.styles[c.node]
-	pseudo := e.pseudoStyles[c.node]
+	was := c.node.Made
 	if had {
 		e.styles[c.node] = &st
 	} else {
-		e.pseudoStyles[c.node] = &st
+		c.node.Made = &made{style: &st}
 	}
 	e.item = c.node
 	box := e.layoutBlock(c.node, x, y, w, -1)
 	if had {
 		e.styles[c.node] = own
 	} else {
-		e.pseudoStyles[c.node] = pseudo
+		c.node.Made = was
 	}
 	if box != nil {
 		if box.Style == &st {

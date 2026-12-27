@@ -114,6 +114,7 @@ type sheetNames struct {
 }
 
 // nodes puts the ids of nodes in place of "$SELECTOR", which has to be a tag, .class or #id.
+// "$>>>SCRIPT" is the node that a script gives, as one in a shadow tree.
 func (l *sheetNames) nodes(t *testing.T, c asker, params string) string {
 	for {
 		before, rest, ok := strings.Cut(params, `"$`)
@@ -122,12 +123,38 @@ func (l *sheetNames) nodes(t *testing.T, c asker, params string) string {
 		}
 		sel, after, _ := strings.Cut(rest, `"`)
 		var r struct{ Result struct{ NodeID int } }
+		if deep, ok := strings.CutPrefix(sel, ">>>"); ok {
+			params = before + given(t, c, deep) + after
+			continue
+		}
 		got := c.do("DOM.querySelector", fmt.Sprintf(`{"nodeId":1,"selector":%q}`, sel))
 		if err := json.Unmarshal([]byte(got[len(got)-1]), &r); err != nil || r.Result.NodeID == 0 {
 			t.Fatalf("no %s: %s", sel, got)
 		}
 		params = before + fmt.Sprint(r.Result.NodeID) + after
 	}
+}
+
+func given(t *testing.T, c asker, script string) string {
+	var r struct {
+		Result struct {
+			Result struct{ ObjectID string }
+			NodeID int
+		}
+	}
+	ask := func(what string, params any) {
+		b, _ := json.Marshal(params)
+		got := c.do(what, string(b))
+		if err := json.Unmarshal([]byte(got[len(got)-1]), &r); err != nil {
+			t.Fatal(script, err, got)
+		}
+	}
+	ask("Runtime.evaluate", map[string]any{"expression": script})
+	ask("DOM.requestNode", map[string]any{"objectId": r.Result.Result.ObjectID})
+	if r.Result.NodeID == 0 {
+		t.Fatal("no node: ", script)
+	}
+	return fmt.Sprint(r.Result.NodeID)
 }
 
 func (l *sheetNames) plain(t *testing.T, messages []string) (out []string) {
@@ -478,4 +505,38 @@ func TestSheetsAfterReload(t *testing.T) {
 	if navigated < 0 || added < navigated {
 		t.Errorf("the page came as event %d and its sheet as %d", navigated, added)
 	}
+}
+
+// Several trees with the same sheets of scripts, in different orders. Chromium tells of
+// several new sheets in the order of a hash table, so there is one at a time.
+func TestStylesOfSharedSheets(t *testing.T) {
+	stylesLike(t, "shared", map[string]string{
+		"/": `<!doctype html><x-a id=a></x-a><x-a id=b><b id=slotted>s</b></x-a><i id=out>out</i>
+<script>
+const one = new CSSStyleSheet(), two = new CSSStyleSheet(); window.one = one; document.adoptedStyleSheets = [one];
+one.replaceSync("i { top: 1px } :host { left: 1px } @media (min-width: 1px) { i { color: red } } @layer x { i { right: 0 } }");
+two.replaceSync("i { top: 2px } @layer y, x; @layer y { i { right: 1px } }");
+window.go = () => { for (const [id, l] of [["a", [one, two]], ["b", [two, one]]]) {
+	const root = document.getElementById(id).attachShadow({mode: "open"});
+	root.innerHTML = "<i>in</i><slot></slot>"; root.adoptedStyleSheets = l;
+	window[id] = root;
+} }
+</script>`},
+		`CSS.enable`,
+		`run go()`,
+		`CSS.getMatchedStylesForNode {"nodeId":"$#a"}`,
+		`CSS.getMatchedStylesForNode {"nodeId":"$#b"}`,
+		`CSS.getMatchedStylesForNode {"nodeId":"$>>>a.firstChild"}`,
+		`CSS.getMatchedStylesForNode {"nodeId":"$>>>b.firstChild"}`,
+		`CSS.getMatchedStylesForNode {"nodeId":"$#out"}`,
+		`CSS.getMatchedStylesForNode {"nodeId":"$#slotted"}`,
+		`CSS.getMediaQueries`,
+		`CSS.getLayersForNode {"nodeId":"$#b"}`,
+		`run b.adoptedStyleSheets = []`,
+		`run one.replaceSync("i { top: 5px }")`,
+		`CSS.getMatchedStylesForNode {"nodeId":"$#out"}`,
+		`CSS.getMatchedStylesForNode {"nodeId":"$>>>a.firstChild"}`,
+		`run a.adoptedStyleSheets = [two]`,
+		`run document.adoptedStyleSheets = []`,
+	)
 }

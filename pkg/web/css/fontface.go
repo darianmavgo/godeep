@@ -1,6 +1,7 @@
 package css
 
 import (
+	"math"
 	"strconv"
 	"strings"
 )
@@ -15,6 +16,7 @@ type FontFace struct {
 	MinSlope, MaxSlope   float64 // how far it leans, in degrees
 	Axes                 string  // font-variation-settings
 	Stretch              string  // font-stretch as it is written
+	Display              string  // font-display, "" if it is auto
 	MinWide, MaxWide     float64 // font-stretch in percent, 0: nothing is said
 	Italic               bool
 	URLs                 []string  // of the formats we read, in order of preference
@@ -94,7 +96,7 @@ func parseFontFace(body string) (FontFace, bool) {
 				from, ok := parseAngle(w[1])
 				to, ok2 := parseAngle(w[len(w)-1])
 				if ok && ok2 {
-					f.MinSlope, f.MaxSlope = min(from, to), max(from, to)
+					f.MinSlope, f.MaxSlope = min(from, to)*180/math.Pi, max(from, to)*180/math.Pi
 				}
 			}
 		case "font-weight":
@@ -117,6 +119,11 @@ func parseFontFace(body string) (FontFace, bool) {
 			}
 		case "unicode-range":
 			f.Ranges = unicodeRanges(v)
+		case "font-display":
+			switch v = strings.ToLower(v); v {
+			case "block", "swap", "fallback", "optional":
+				f.Display = v
+			}
 		case "src":
 			f.URLs = fontURLs(v)
 		}
@@ -130,7 +137,7 @@ func ParseFontFace(family, descriptors string) (FontFace, bool) {
 	f, _ := parseFontFace(descriptors)
 	f.Name = strings.Trim(strings.TrimSpace(family), `"'`)
 	f.Family = strings.ToLower(f.Name)
-	return f, len(f.URLs) > 0 || strings.Contains(strings.ToLower(descriptors), "local(")
+	return f, len(f.URLs) > 0
 }
 
 // ParseFont reads what a font shorthand says of the font to take.
@@ -161,12 +168,28 @@ func faceWeight(s string) int {
 	return 400
 }
 
-// fontURLs lists the sources of a src descriptor that can be read, without
-// local fonts, Embedded OpenType and SVG.
+// LocalFont is what a source of a font begins with that is the name of an installed one.
+const LocalFont = "\x00local:"
+
+// fontURLs lists the sources of a src descriptor that can be read, and installed fonts, without
+// Embedded OpenType and SVG.
 func fontURLs(src string) []string {
 	var out []string
 	for _, part := range splitComma(src) {
 		low := strings.ToLower(part)
+		if in, ok := strings.CutPrefix(strings.TrimSpace(low), "local("); ok && strings.HasSuffix(in, ")") {
+			name := strings.TrimSpace(part)
+			name = strings.TrimSpace(name[len("local(") : len(name)-1])
+			if quoted := strings.Trim(name, "\"'"); quoted == name {
+				name = strings.Join(strings.Fields(name), " ")
+			} else {
+				name = quoted
+			}
+			if name != "" {
+				out = append(out, LocalFont+unescape(name))
+			}
+			continue
+		}
 		i := strings.Index(low, "url(")
 		if i < 0 {
 			continue
