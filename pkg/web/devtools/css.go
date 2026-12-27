@@ -1,0 +1,420 @@
+package devtools
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"sort"
+	"strings"
+	"unicode/utf8"
+
+	"godeep/pkg/web/content"
+	"godeep/pkg/web/css"
+	"godeep/pkg/web/dom"
+)
+
+// CSS: what stands beside the tree of elements. Sheets are here; cssrules.go has the
+// rules that are for an element, and cssedit.go changes them. It follows Chromium's
+// inspector_css_agent.cc and inspector_style_sheet.cc.
+
+func init() { Register("CSS", newStyles) }
+
+// styles is the domain CSS of a session.
+type styles struct {
+	s        *Session
+	on       bool
+	quiet    bool          // the client's own change
+	due      bool          // sync is to run
+	p        *content.Page // of the command's node, or the tab's
+	stops    []func()
+	heard    map[*content.Page]bool
+	count    int
+	sheets   []*openSheet // the strongest last
+	by       map[any]*openSheet
+	named    map[string]*openSheet
+	ua       map[string]*openSheet // the browser's own, by their texts
+	inline   map[string]*dom.Node
+	inlines  map[*dom.Node]string
+	ours     map[any]bool // sheets for new rules
+	forced   map[*dom.Node][]string
+	above    []*dom.Node // are :focus-within for them
+	used     map[*css.SourceRule]bool
+	track    bool // which rules are used
+	watched  [][2]string
+	seen     map[*dom.Node]string // what of the watched properties each has
+	styledAt int
+}
+
+// openSheet is a sheet as the client knows it.
+type openSheet struct {
+	content.InspectedSheet
+	id     string
+	origin string
+	p      *content.Page
+	src    *css.Source
+	lines  []int // where each line starts
+}
+
+func newStyles(s *Session) Part {
+	a := &styles{s: s}
+	a.clear()
+	return Part{
+		Commands: a.commands(),
+		Page: func(*content.Page) {
+			a.leave()
+			if a.on {
+				a.watch()
+			}
+		},
+		Close: func() { a.restore(); a.leave() },
+	}
+}
+
+func (a *styles) commands() Commands {
+	all := Commands{
+		"getMatchedStylesForNode":          a.matched,
+		"getInlineStylesForNode":           a.inlineStyles,
+		"getComputedStyleForNode":          a.computed,
+		"getStyleSheetText":                a.sheetText,
+		"getLayersForNode":                 a.layers,
+		"getLonghandProperties":            a.longhands,
+		"getEnvironmentVariables":          a.environment,
+		"getBackgroundColors":              a.backgrounds,
+		"getAnimatedStylesForNode":         a.animated,
+		"getPlatformFontsForNode":          a.fonts,
+		"getLocationForSelector":           a.places,
+		"collectClassNames":                a.classNames,
+		"resolveValues":                    a.resolve,
+		"setStyleTexts":                    a.quietly(a.setStyles),
+		"setStyleSheetText":                a.setSheet,
+		"setRuleSelector":                  a.quietly(a.setSelector),
+		"setKeyframeKey":                   a.quietly(a.setKey),
+		"setPropertyRulePropertyName":      a.quietly(a.setPropertyName),
+		"setMediaText":                     a.setHead("media", "media"),
+		"setSupportsText":                  a.setHead("supports", "supports"),
+		"setScopeText":                     a.setHead("scope", "scope"),
+		"setContainerQueryText":            a.setHead("container", "containerQuery"),
+		"setContainerQueryConditionText":   a.setHead("container", "containerQuery"),
+		"addRule":                          a.quietly(a.addRule),
+		"createStyleSheet":                 a.create,
+		"forcePseudoState":                 a.force,
+		"setEffectivePropertyValueForNode": a.setEffective,
+		"trackComputedStyleUpdates":        a.trackComputed,
+		"takeComputedStyleUpdates":         a.takeComputed,
+		"startRuleUsageTracking":           a.startUsage,
+		"takeCoverageDelta":                a.takeUsage,
+		"stopRuleUsageTracking":            a.stopUsage,
+	}
+	for name, do := range all {
+		all[name] = func(c *Call) (any, error) {
+			if !a.on {
+				return nil, errors.New("CSS agent was not enabled")
+			}
+			if c.Page == nil {
+				return nil, errors.New("Document is not active")
+			}
+			a.p = c.Page
+			a.sync()
+			return do(c)
+		}
+	}
+	all["enable"] = a.enable
+	all["disable"] = a.disable
+	all["getMediaQueries"] = a.mediaQueries // knows of none before enable
+	for _, name := range []string{"setLocalFontsEnabled", "trackComputedStyleUpdatesForNode", "forceStartingStyle", "forcePositionTryOption"} {
+		all[name] = func(*Call) (any, error) { return nil, nil }
+	}
+	return all
+}
+
+func (a *styles) enable(c *Call) (any, error) {
+	if !a.on {
+		a.on = true
+		a.watch()
+	}
+	return nil, nil
+}
+
+func (a *styles) disable(*Call) (any, error) {
+	a.restore()
+	a.leave()
+	a.on = false
+	return nil, nil
+}
+
+func (a *styles) clear() {
+	a.sheets, a.ua, a.heard, a.p, a.due, a.used, a.seen, a.above = nil, map[string]*openSheet{}, map[*content.Page]bool{}, nil, false, nil, nil, nil
+	a.by, a.named = map[any]*openSheet{}, map[string]*openSheet{}
+	a.inline, a.inlines = map[string]*dom.Node{}, map[*dom.Node]string{}
+	a.ours, a.forced = map[any]bool{}, map[*dom.Node][]string{}
+}
+
+// leave forgets the page.
+func (a *styles) leave() {
+	for _, stop := range a.stops {
+		stop()
+	}
+	a.stops = nil
+	a.clear()
+}
+
+func (a *styles) nodes() *Nodes { return a.s.Nodes() }
+
+// pageOf is the page that n is in: the tab's or that of a frame.
+func (a *styles) pageOf(n *dom.Node) *content.Page {
+	if n != nil {
+		if p := a.nodes().Page(n); p != nil {
+			return p
+		}
+	}
+	return a.s.page
+}
+
+func (a *styles) watch() { a.sync() }
+
+func (a *styles) hear(p *content.Page) {
+	tab := a.s.page
+	a.heard[p] = true
+	a.stops = append(a.stops, p.WatchSheets(func() { // in the middle of finding the styles
+		if a.due {
+			return
+		}
+		a.due = true
+		a.s.target.Do(func(now *content.Page) {
+			if a.due && a.on && now == tab && a.s.page == tab && !a.s.over {
+				a.sync()
+			}
+		})
+	}))
+}
+
+// sync tells the client of sheets that came, went or changed.
+func (a *styles) sync() {
+	p := a.s.page
+	if p == nil {
+		return
+	}
+	a.due = false
+	there := map[any]bool{}
+	var list []*openSheet
+	var each func(p *content.Page)
+	each = func(p *content.Page) {
+		if !a.heard[p] {
+			a.hear(p)
+		}
+		list = a.know(p, list, there)
+		p.Frames(func(_ *dom.Node, sub *content.Page) { each(sub) })
+	}
+	each(p)
+	for key, o := range a.by {
+		if !there[key] {
+			delete(a.by, key)
+			delete(a.named, o.id)
+			a.s.Event("CSS.styleSheetRemoved", map[string]any{"styleSheetId": o.id})
+		}
+	}
+	a.sheets = list
+}
+
+// know adds the sheets of p to list.
+func (a *styles) know(p *content.Page, list []*openSheet, there map[any]bool) []*openSheet {
+	for _, in := range p.InspectSheets() {
+		there[in.Key()] = true
+		o := a.by[in.Key()]
+		if o == nil {
+			a.count++
+			o = &openSheet{InspectedSheet: in, p: p, id: fmt.Sprintf("style-sheet-%d-%d", os.Getpid(), a.count), origin: "regular"}
+			if in.Ours {
+				o.origin = "inspector"
+			}
+			o.read(p)
+			a.by[in.Key()], a.named[o.id] = o, o
+			a.s.Event("CSS.styleSheetAdded", map[string]any{"header": a.header(o)})
+		} else if o.Text != in.Text {
+			o.InspectedSheet = in
+			o.read(p)
+			if !a.quiet {
+				a.s.Event("CSS.styleSheetChanged", map[string]any{"styleSheetId": o.id})
+			}
+		} else {
+			o.InspectedSheet = in
+		}
+		list = append(list, o)
+	}
+	return list
+}
+
+func (o *openSheet) read(p *content.Page) {
+	o.src = css.NewSource(o.Text, css.OriginAuthor, o.In, o.Root)
+	o.src.OwnedBy(o.Holder())
+	if p.Quirks() {
+		o.src.FoldNames()
+	}
+	o.lines = lineStarts(o.Text)
+}
+
+func lineStarts(text string) []int {
+	l := []int{0}
+	for i := 0; i < len(text); i++ {
+		if text[i] == '\n' {
+			l = append(l, i+1)
+		}
+	}
+	return l
+}
+
+// units is the length of s in UTF-16.
+func units(s string) int {
+	n := 0
+	for _, r := range s {
+		n++
+		if r > 0xffff {
+			n++
+		}
+	}
+	return n
+}
+
+// place is a position in a text: line and column, in UTF-16, from 0.
+func place(text string, lines []int, at int) (line, col int) {
+	line = sort.SearchInts(lines, at+1) - 1
+	return line, units(text[lines[line]:at])
+}
+
+// offset is the position in bytes of a line and column, or -1.
+func offset(text string, lines []int, line, col int) int {
+	if line < 0 || line >= len(lines) || col < 0 {
+		return -1
+	}
+	i := lines[line]
+	for ; col > 0 && i < len(text); col-- {
+		r, n := utf8.DecodeRuneInString(text[i:])
+		if r > 0xffff {
+			col--
+		}
+		if i += n; r == '\n' {
+			return -1
+		}
+	}
+	if col > 0 {
+		return -1
+	}
+	return i
+}
+
+type sourceRange struct {
+	StartLine   int `json:"startLine"`
+	StartColumn int `json:"startColumn"`
+	EndLine     int `json:"endLine"`
+	EndColumn   int `json:"endColumn"`
+}
+
+func (o *openSheet) at(s css.Span) *sourceRange {
+	var r sourceRange
+	r.StartLine, r.StartColumn = place(o.Text, o.lines, s.From)
+	r.EndLine, r.EndColumn = place(o.Text, o.lines, s.To)
+	return &r
+}
+
+// span is r in bytes.
+func (r sourceRange) span(text string) (css.Span, error) {
+	lines := lineStarts(text)
+	s := css.Span{From: offset(text, lines, r.StartLine, r.StartColumn), To: offset(text, lines, r.EndLine, r.EndColumn)}
+	if s.From < 0 || s.To < s.From {
+		return s, errors.New("Specified range is out of bounds")
+	}
+	return s, nil
+}
+
+func (a *styles) header(o *openSheet) map[string]any {
+	line, col := place(o.Text, o.lines, len(o.Text))
+	if line == 0 {
+		col += o.Col
+	}
+	h := map[string]any{
+		"styleSheetId": o.id, "frameId": a.nodes().FrameIDOf(o.p.Doc), "sourceURL": o.Address, "origin": o.origin, "title": "",
+		"disabled": o.Disabled, "isInline": o.Inline && (o.Line != 0 || o.Col != 0), "isMutable": o.Changed || o.Constructed || o.Ours, "isConstructed": o.Constructed,
+		"startLine": o.Line, "startColumn": o.Col, "length": units(o.Text), "endLine": o.Line + line, "endColumn": col,
+	}
+	if o.Constructed || o.Importer() != nil {
+		h["loadingFailed"] = false
+	}
+	if o.Constructed || o.Ours || o.Inline && o.Line == 0 && o.Col == 0 {
+		h["sourceURL"] = ""
+	}
+	if o.Owner != nil {
+		h["ownerNode"] = a.nodes().Backend(o.Owner)
+		h["title"] = o.Owner.Get("title")
+		if o.Owner.Tag == "link" {
+			h["loadingFailed"] = o.Failed
+		}
+	}
+	if u := lastPragma(o.Text, "sourceURL"); u != "" {
+		h["sourceURL"], h["hasSourceURL"] = u, true
+	}
+	if u := lastPragma(o.Text, "sourceMappingURL"); u != "" {
+		h["sourceMapURL"] = u
+	}
+	return h
+}
+
+// lastPragma is what the last comment like /*# name=value */ says.
+func lastPragma(text, name string) string {
+	for {
+		i := strings.LastIndex(text, "/*")
+		if i < 0 {
+			return ""
+		}
+		body, _, _ := strings.Cut(text[i+2:], "*/")
+		if len(body) > 1 && (body[0] == '#' || body[0] == '@') {
+			if v, ok := strings.CutPrefix(strings.TrimSpace(body[1:]), name+"="); ok && !strings.ContainsAny(v, "\"' \t\n") {
+				return v
+			}
+		}
+		text = text[:i]
+	}
+}
+
+func (a *styles) sheet(id string) (*openSheet, error) {
+	if o := a.named[id]; o != nil {
+		return o, nil
+	}
+	return nil, errors.New("No style sheet with given id found")
+}
+
+func (a *styles) sheetText(c *Call) (any, error) {
+	var in struct{ StyleSheetID string }
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	if n := a.inline[in.StyleSheetID]; n != nil {
+		return map[string]any{"text": n.Get("style")}, nil
+	}
+	o, err := a.sheet(in.StyleSheetID)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"text": o.Text}, nil
+}
+
+// inlineID names the attribute style of n as a sheet.
+func (a *styles) inlineID(n *dom.Node) string {
+	id := a.inlines[n]
+	if id == "" {
+		id = fmt.Sprintf("%d.%d", os.Getpid(), len(a.inlines))
+		a.inlines[n], a.inline[id] = id, n
+	}
+	return id
+}
+
+// agent is the browser's own sheet.
+func (a *styles) agent(p *content.Page) *openSheet {
+	text := p.UserAgentSheet()
+	o := a.ua[text]
+	if o == nil {
+		o = &openSheet{p: p, origin: "user-agent", src: css.NewSource(text, css.OriginUA, nil, nil), lines: lineStarts(text)}
+		o.Text = text
+		a.ua[text] = o
+	}
+	return o
+}

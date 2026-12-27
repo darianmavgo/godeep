@@ -1,0 +1,224 @@
+package content
+
+import (
+	"image"
+	"strconv"
+	"strings"
+
+	"godeep/pkg/web/css"
+	"godeep/pkg/web/dom"
+	"godeep/pkg/web/layout"
+	"godeep/pkg/web/paint"
+	"godeep/pkg/web/snap"
+)
+
+// What the developer tools draw over the page: boxes, grids and flex boxes.
+
+// LocalQuad is where a rectangle is shown that is measured from the corner of n's border box.
+func (p *Page) LocalQuad(n *dom.Node, x, y, w, h float64) [8]float64 {
+	n = p.boxed(n)
+	bx, by, _, _, _ := p.boxIndex().NodeRect(n)
+	return p.corners(n, bx+x, by+y, w, h)
+}
+
+// GridOf tells the tracks of the grid that n is.
+func (p *Page) GridOf(n *dom.Node) (cols, rows layout.GridAxis, areas map[string]layout.GridArea, ok bool) {
+	if b := p.boxIndex().Box(p.boxed(n)); b != nil && b.Style != nil && strings.HasSuffix(b.Style.Display, "grid") {
+		return b.Grid()
+	}
+	return cols, rows, nil, false
+}
+
+// FlexOf tells the items of the flex box that n is.
+func (p *Page) FlexOf(n *dom.Node) (lines [][]layout.FlexItem, ok bool) {
+	if b := p.boxIndex().Box(p.boxed(n)); b != nil && b.Style != nil && strings.HasSuffix(b.Style.Display, "flex") {
+		return b.FlexLines(), true
+	}
+	return nil, false
+}
+
+// BaseSizeOf is the size that n starts from as an item of a flex box, and whether that
+// box puts its items below each other. ok is false if n isn't one or its style doesn't say.
+func (p *Page) BaseSizeOf(n *dom.Node) (size float64, column, border, ok bool) {
+	b := p.boxIndex().Box(p.boxed(n))
+	if b == nil || b.Style == nil || !p.InFlex(n) || b.Style.Position == "absolute" || b.Style.Position == "fixed" {
+		return 0, false, false, false
+	}
+	column = strings.HasPrefix(p.Styles[p.boxParent(n)].FlexDirection, "column")
+	size, ok = layout.BaseSize(b.Style, column)
+	return size, column, b.Style.BoxSizing == "border-box", ok
+}
+
+// InFlex reports whether n is in a flex box, which makes an item of it.
+func (p *Page) InFlex(n *dom.Node) bool {
+	st := p.Styles[p.boxParent(n)]
+	return st != nil && strings.HasSuffix(st.Display, "flex")
+}
+
+func (p *Page) boxParent(n *dom.Node) *dom.Node {
+	up := n.Parent
+	for up != nil && p.boxless(up) {
+		up = up.Parent
+	}
+	return up
+}
+
+// SnapsOf tells where n, or the document for the window, comes to rest as it is scrolled.
+func (p *Page) SnapsOf(n *dom.Node) (b snap.Box, at [2]float64, ok bool) {
+	p.ensureBox()
+	if n == p.Doc.First("html") {
+		n = p.Doc
+	}
+	s := p.scroll.snaps[n]
+	if s == nil {
+		return b, at, false
+	}
+	if n == p.Doc {
+		return s.Box, [2]float64{p.scrollX, p.scrollY}, true
+	}
+	if in := p.boxIndex().Box(n); in != nil {
+		at = in.Scrolled
+	}
+	return s.Box, at, true
+}
+
+// BoxName is what Chromium calls the kind of box that n has: "" if it has none.
+func (p *Page) BoxName(n *dom.Node) string {
+	if n.Type == dom.TypeText {
+		return "LayoutText"
+	}
+	st := p.Styles[n]
+	if st == nil {
+		if b := p.boxIndex().Box(p.boxed(n)); b != nil {
+			st = b.Style
+		}
+	}
+	if st == nil || st.Display == "none" || st.Display == "contents" {
+		return ""
+	}
+	if n.NS != "" {
+		switch n.Tag {
+		case "svg":
+			return "LayoutSVGRoot"
+		case "g", "a":
+			return "LayoutSVGContainer"
+		case "text":
+			return "LayoutSVGText"
+		case "tspan":
+			return "LayoutSVGInline"
+		case "image":
+			return "LayoutSVGImage"
+		case "rect":
+			return "LayoutSVGRect"
+		case "circle", "ellipse":
+			return "LayoutSVGEllipse"
+		case "path", "line", "polyline", "polygon":
+			return "LayoutSVGPath"
+		}
+	}
+	switch n.Tag {
+	case "br":
+		return "LayoutBR"
+	case "wbr":
+		return "LayoutWordBreak"
+	case "img":
+		return "LayoutImage"
+	case "iframe":
+		return "LayoutIFrame"
+	case "canvas":
+		return "LayoutHTMLCanvas"
+	case "video":
+		return "LayoutVideo"
+	case "audio":
+		return "LayoutMedia"
+	case "fieldset":
+		return "LayoutFieldset"
+	case "textarea":
+		return "LayoutTextControlMultiLine"
+	case "input":
+		switch inputType(n) {
+		case "checkbox", "radio", "button", "submit", "reset", "color", "image", "file", "range", "hidden":
+		default:
+			return "LayoutTextControlSingleLine"
+		}
+	}
+	switch d := st.Display; {
+	case strings.HasSuffix(d, "flex"):
+		return "LayoutFlexibleBox"
+	case strings.HasSuffix(d, "grid"):
+		return "LayoutGrid"
+	case d == "table", d == "inline-table":
+		return "LayoutTable"
+	case d == "table-row":
+		return "LayoutTableRow"
+	case d == "table-cell":
+		return "LayoutTableCell"
+	case d == "table-caption":
+		return "LayoutTableCaption"
+	case d == "table-column", d == "table-column-group":
+		return "LayoutTableCol"
+	case strings.HasPrefix(d, "table-"):
+		return "LayoutTableSection"
+	case d == "list-item":
+		return "LayoutListItem"
+	case d == "inline" && !p.standsAlone(n, st):
+		return "LayoutInline"
+	}
+	return "LayoutBlockFlow"
+}
+
+// KeyboardFocusable reports whether the Tab key can get to n.
+func (p *Page) KeyboardFocusable(n *dom.Node) bool {
+	st := p.Styles[n]
+	if n.Type != dom.TypeElement || st == nil || st.Visibility == "hidden" || p.BoxName(n) == "" {
+		return false
+	}
+	at, err := strconv.Atoi(strings.TrimSpace(n.Get("tabindex")))
+	if err == nil {
+		return at >= 0 && !(n.Tag == "input" && inputType(n) == "hidden")
+	}
+	return takesFocus(n)
+}
+
+// Querying are the elements in the container n whose rules go by its size.
+func (p *Page) Querying(n *dom.Node) (l []*dom.Node) {
+	var from []*css.Source
+	for _, s := range p.InspectSheets() {
+		if !s.Disabled && !s.Failed {
+			src := css.NewSource(s.Text, css.OriginAuthor, s.In, s.Root)
+			src.OwnedBy(s.Holder())
+			from = append(from, src)
+		}
+	}
+	in := p.Inspector(from)
+	n.Walk(func(c *dom.Node) {
+		if c != n && c.Type == dom.TypeElement && in.Asks(c, n) {
+			l = append(l, c)
+		}
+	})
+	return l
+}
+
+// AnyNodeAt is what is seen at a point of the document, in a frame if there is one, also
+// if it lets the mouse through.
+func (p *Page) AnyNodeAt(docX, docY float64) *dom.Node {
+	if _, f, x, y := p.frameAt(docX, docY); f != nil {
+		return f.page.AnyNodeAt(x, y)
+	}
+	if box := p.ensureBox(); box != nil {
+		v := p.view()
+		v.All = true
+		if n := box.HitTest(docX, docY, v); n != nil {
+			return n
+		}
+	}
+	return p.Doc.First("html")
+}
+
+// RenderOver paints the window of p over the picture dst, which is opaque, without the
+// background that every page has.
+func (p *Page) RenderOver(dst *image.NRGBA, scale float64) {
+	if box := p.LayoutBox(p.viewportW, nil); box != nil {
+		paint.PaintOnto(dst, box, scale)
+	}
+}

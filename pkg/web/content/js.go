@@ -606,6 +606,11 @@ func (p *Page) EnsureJS() error {
 			return err
 		}
 	}
+	for _, src := range fetch.FirstScripts(p.ctxOrBG()) { // of the developer tools
+		if err := rt.Eval(src, ""); err != nil {
+			p.AddConsole("error", err.Error())
+		}
+	}
 	// From here on: the engine's own start is not to be cut off, and a load that
 	// was stopped before has no script to end.
 	if load := p.loading(); load.Err() == nil {
@@ -792,6 +797,10 @@ func (p *Page) refreshStyles() {
 	p.logWork(debuglog.Style, res.Elements)
 	p.Styles = p.styler.Styles
 	p.stylesDirty = false
+	p.tellSheets()
+	if p.lights.any && res.Elements > 0 {
+		p.LightsChanged()
+	}
 	p.motions.follow.styled = p.motions.follow.styled || res.Elements > 0
 	turned := slices.ContainsFunc(res.Turned, func(mv css.Move) bool { // by a style, not by an animation
 		return p.motions.of[mover{mv.Node, ""}] == nil
@@ -2214,6 +2223,7 @@ func (p *Page) laidOut() {
 	p.placeBubble()
 	p.boxDirty = false
 	p.sel.stale = p.sel.stale || p.sel.marked || p.sel.anchor != p.sel.focus || p.lastFocused != nil
+	p.lights.stale = p.lights.stale || p.lights.any
 	p.showFirst()
 	p.findSnapping()
 	p.loadWebFonts()
@@ -2449,6 +2459,9 @@ func (p *Page) ComputedPart(n *dom.Node, pseudo, prop string) string {
 	if p.styler != nil {
 		st = p.styler.PartStyle(n, pseudo)
 	}
+	if st == nil && strings.HasPrefix(pseudo, "::highlight") {
+		return ""
+	}
 	if st == nil {
 		st = css.Initial()
 	}
@@ -2600,6 +2613,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return fetch.ResolveUserAgent("chrome"), nil
 	case "mode":
 		return p.modeForScripts(), nil
+	case "network":
+		return p.networkForScripts(), nil
 	case "webdriver":
 		return p.fetcher != nil && p.fetcher.Automated != nil && p.fetcher.Automated(p.opened), nil
 	case "baseAllowed":
@@ -3313,15 +3328,10 @@ func (p *Page) hostCall(a []any) (any, error) {
 				}
 			}
 		}
-		var stack []fetch.StackFrame
-		if fetch.Watching(p.ctxOrBG()) {
-			for _, s := range p.Runtime.StackFrames(200) {
-				stack = append(stack, fetch.StackFrame(s))
-			}
-		}
+		by := p.initiatedBy(nil)
 		if a[0] == "fetchNow" {
 			return p.fetchNow(fetch.Request{
-				Stack:  stack,
+				By:     by,
 				Method: method, URL: u.String(), Header: reqHeader, Body: bodyBytes, Credentials: creds, Redirect: redirect,
 				InitiatorOrigin: initiatorOrigin, Mode: fetchMode, Dest: "empty", XHR: true,
 			}), nil
@@ -3386,7 +3396,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				do = func(ctx context.Context, _ fetch.Request) (*fetch.Response, error) { return early.wait(ctx) }
 			}
 			res, err := do(steps.watch(fetchCtx), fetch.Request{
-				Stack:           stack,
+				By:              by,
 				Method:          method,
 				URL:             resolvedURL,
 				Header:          reqHeader,

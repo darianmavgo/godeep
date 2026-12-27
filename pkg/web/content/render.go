@@ -221,6 +221,7 @@ type Page struct {
 	press             press
 	other             press // of the middle or right button
 	sel               selection
+	lights            lights
 	edits             byNode[*edit]
 	key               keyNow
 	blobs             map[string]bool                   // the addresses scripts made for blobs and still hold
@@ -1617,6 +1618,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		Dest:            dest,
 		Priority:        from.priority,
 		Begun:           from.begun,
+		By:              askedBy(from.by, dest, referrerOverride),
 		Allow:           func(to *url.URL) error { return p.subresourceAllowed(from, dest, to, abs) },
 	})
 	came, failed = res, err

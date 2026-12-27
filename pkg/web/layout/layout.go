@@ -69,13 +69,14 @@ type Box struct {
 
 	Children []*Box // in the order of the document
 	Lines    []Line
-	Layer    bool    // it's among the Layers of a box further out, and not painted with what holds it
-	over     int32   // the place in the top layer of what has no element: a menu
-	rank     int32   // its place among the items it is painted with, 0 if that is the one in Children
-	Layers   []Layer // if it's a stacking context
-	Inside   *Place  // where what is in it goes
-	Turn     *Turn   // what a transform does to it, besides moving it
-	Marked   *Mark   // a picture that is selected
+	Layer    bool         // it's among the Layers of a box further out, and not painted with what holds it
+	over     int32        // the place in the top layer of what has no element: a menu
+	rank     int32        // its place among the items it is painted with, 0 if that is the one in Children
+	Layers   []Layer      // if it's a stacking context
+	Inside   *Place       // where what is in it goes
+	Turn     *Turn        // what a transform does to it, besides moving it
+	Marked   *Mark        // a picture that is selected
+	Lit      []*css.Style // of ::highlight() for a picture
 	Image    image.Image
 	On       *Line   // the line that the box of an inline element is on
 	from     *call   // how it was laid out
@@ -112,10 +113,12 @@ type Run struct {
 
 	upright
 	Marked     *Mark
-	level      uint8   // odd: its text runs to the left
-	order      int     // which of its line it is in the text, if that isn't its place
-	hangs      bool    // a space past the end of the line that is still part of its element
-	lead, drop float64 // from the start and the top of the run to its picture
+	Lights     []Light      // of ::highlight(), from the lowest up
+	Lit        []*css.Style // the same for a picture
+	level      uint8        // odd: its text runs to the left
+	order      int          // which of its line it is in the text, if that isn't its place
+	hangs      bool         // a space past the end of the line that is still part of its element
+	lead, drop float64      // from the start and the top of the run to its picture
 }
 
 // ByID finds a box whose element has id (including inline elements on lines).
@@ -894,7 +897,7 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		}
 		shiftBoxContents(b, 0, max(0, contentH-h)/2)
 	}
-	if how := st.AlignContent; how != "" && how != "normal" && (contentH > natural || st.AlignUnsafe) && (st.Display == "block" || st.Display == "inline-block" || st.Display == "list-item") && n.Tag != "button" && !inColumns(st) {
+	if how := st.AlignContent; how != "" && how != "normal" && (contentH > natural || st.AlignUnsafe) && asBlock(st.Display) && n.Tag != "button" && !inColumns(st) {
 		one := tracks{size: []float64{natural}, how: how}
 		shiftBoxContents(b, 0, one.spread(contentH - natural)[0])
 	}

@@ -3,6 +3,8 @@
 //
 //	go run ./tools/devtoolsfrontend CHROMIUM/src/out/Default pkg/web/devtools/frontend.zip
 //
+// Beside it goes overlay.js.br, the script that draws over the page that is inspected.
+//
 // The files are not changed. Their licenses go in too, as LICENSES.txt. That
 // has those of libraries packed inside others as well: what Chromium has a text of,
 // and what more-licenses.txt here says of the rest.
@@ -28,8 +30,9 @@ import (
 const (
 	built = "gen/third_party/devtools-frontend/src/front_end"
 	// source is where the texts of the licenses are, from the build's directory.
-	source = "../../third_party/devtools-frontend/src"
-	header = 8 // of a .compressed file: a mark of two bytes and the size
+	source  = "../../third_party/devtools-frontend/src"
+	overlay = "resources/inspector_overlay/main.js"
+	header  = 8 // of a .compressed file: a mark of two bytes and the size
 )
 
 //go:embed more-licenses.txt
@@ -79,22 +82,38 @@ func pack(build, out string) error {
 	if err != nil {
 		return err
 	}
-	var small bytes.Buffer
-	w := brotli.NewWriterLevel(&small, brotli.BestCompression)
-	if _, err := w.Write(text); err != nil {
+	small, err := squeezed(text)
+	if err != nil {
 		return err
 	}
-	if err := w.Close(); err != nil {
-		return err
-	}
-	if err := put("LICENSES.txt.br", small.Bytes()); err != nil {
+	if err := put("LICENSES.txt.br", small); err != nil {
 		return err
 	}
 	if err := z.Close(); err != nil {
 		return err
 	}
 	fmt.Printf("%d files, %d bytes\n", len(names)+1, b.Len())
-	return os.WriteFile(out, b.Bytes(), 0o644)
+	if err := os.WriteFile(out, b.Bytes(), 0o644); err != nil {
+		return err
+	}
+	script, err := os.ReadFile(filepath.Join(build, filepath.FromSlash(overlay)))
+	if err != nil {
+		return err
+	}
+	if small, err = squeezed(script); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(filepath.Dir(out), "overlay.js.br"), small, 0o644)
+}
+
+func squeezed(text []byte) ([]byte, error) {
+	var b bytes.Buffer
+	w := brotli.NewWriterLevel(&b, brotli.BestCompression)
+	if _, err := w.Write(text); err != nil {
+		return nil, err
+	}
+	err := w.Close()
+	return b.Bytes(), err
 }
 
 // listed is the files that the resource list at path names, without those for tests.

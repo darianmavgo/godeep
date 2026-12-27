@@ -1,0 +1,98 @@
+=== Overlay.highlightNode {"nodeId":"$#box","highlightConfig":{"showInfo":true,"contentColor":{"r":1,"g":2,"b":3,"a":0.5}}}
+{"error":{"code":-32600,"message":"Overlay must be enabled before a tool can be shown"}}
+=== Overlay.hideHighlight 
+{"result":{}}
+=== Overlay.setInspectMode {"mode":"searchForNode","highlightConfig":{"showInfo":true,"contentColor":{"r":1,"g":2,"b":3,"a":0.5}}}
+{"result":{}}
+=== Overlay.setPausedInDebuggerMessage {"message":"Paused"}
+{"result":{}}
+=== Overlay.enable 
+{"result":{}}
+=== Overlay.enable 
+{"result":{}}
+=== Overlay.highlightNode {"nodeId":"$#box","highlightConfig":{"showInfo":true,"contentColor":{"r":1,"g":2,"b":3,"a":0.5}}}
+{"result":{}}
+=== Overlay.highlightNode {"nodeId":"$#box","highlightConfig":{"showInfo":true,"contentColor":{"r":1,"g":2,"b":3,"a":0.5}},"selector":".a, .b"}
+{"result":{}}
+=== Overlay.highlightNode {"nodeId":"$#box","highlightConfig":{"colorFormat":"lab"}}
+{"error":{"code":-32602,"message":"Unknown color format"}}
+=== Overlay.highlightNode {"nodeId":99999,"highlightConfig":{"showInfo":true,"contentColor":{"r":1,"g":2,"b":3,"a":0.5}}}
+{"error":{"code":-32000,"message":"Could not find node with given id"}}
+=== Overlay.highlightNode {"highlightConfig":{"showInfo":true,"contentColor":{"r":1,"g":2,"b":3,"a":0.5}}}
+{"error":{"code":-32000,"message":"Either nodeId, backendNodeId or objectId must be specified"}}
+=== Overlay.highlightNode {"nodeId":"$#box"}
+{
+ error: {
+  code: -32602
+  data: "Failed to deserialize params.highlightConfig - BINDINGS: mandatory field missing"
+  message: "Invalid parameters"
+ }
+}
+=== Overlay.highlightRect {"x":1,"y":2,"width":3,"height":4}
+{"result":{}}
+=== Overlay.highlightRect {"x":1,"y":2,"width":3}
+{
+ error: {
+  code: -32602
+  data: "Failed to deserialize params.height - BINDINGS: mandatory field missing"
+  message: "Invalid parameters"
+ }
+}
+=== Overlay.highlightQuad {"quad":[1,2,3,4,5,6,7,8]}
+{"result":{}}
+=== Overlay.highlightQuad {"quad":[1,2,3]}
+{"error":{"code":-32000,"message":"Invalid Quad format"}}
+=== Overlay.highlightFrame {"frameId":"x"}
+{"error":{"code":-32000,"message":"Invalid frame id"}}
+=== Overlay.highlightSourceOrder {"nodeId":"$#flex","sourceOrderConfig":{"parentOutlineColor":{"r":1,"g":2,"b":3},"childOutlineColor":{"r":1,"g":2,"b":3}}}
+{"result":{}}
+=== Overlay.hideHighlight 
+{"result":{}}
+=== Overlay.setInspectMode {"mode":"everything","highlightConfig":{"showInfo":true,"contentColor":{"r":1,"g":2,"b":3,"a":0.5}}}
+{"error":{"code":-32000,"message":"Unknown mode \"everything\" was provided."}}
+=== Overlay.setInspectMode {"mode":"searchForNode"}
+{"error":{"code":-32000,"message":"Internal error: highlight configuration parameter is missing"}}
+=== Overlay.setInspectMode {"mode":"none"}
+{"error":{"code":-32000,"message":"Internal error: highlight configuration parameter is missing"}}
+=== Overlay.setInspectMode {"mode":"searchForNode","highlightConfig":{"showInfo":true,"contentColor":{"r":1,"g":2,"b":3,"a":0.5}}}
+{"result":{}}
+=== Overlay.setInspectMode {"mode":"none","highlightConfig":{"showInfo":true,"contentColor":{"r":1,"g":2,"b":3,"a":0.5}}}
+{"result":{}}
+=== Overlay.setPausedInDebuggerMessage {"message":"Paused"}
+{"result":{}}
+=== Overlay.setPausedInDebuggerMessage 
+{"result":{}}
+=== Overlay.setShowGridOverlays {"gridNodeHighlightConfigs":[{"nodeId":"$#grid","gridHighlightConfig":{}}]}
+{"result":{}}
+=== Overlay.setShowGridOverlays {"gridNodeHighlightConfigs":[{"nodeId":99999,"gridHighlightConfig":{}}]}
+{"error":{"code":-32000,"message":"Could not find node with given id"}}
+=== Overlay.setShowFlexOverlays {"flexNodeHighlightConfigs":[{"nodeId":"$#flex","flexContainerHighlightConfig":{}}]}
+{"result":{}}
+=== Overlay.setShowScrollSnapOverlays {"scrollSnapHighlightConfigs":[]}
+{"result":{}}
+=== Overlay.setShowContainerQueryOverlays {"containerQueryHighlightConfigs":[]}
+{"result":{}}
+=== Overlay.setShowIsolatedElements {"isolatedElementHighlightConfigs":[]}
+{"result":{}}
+=== Overlay.setShowViewportSizeOnResize {"show":true}
+{"result":{}}
+=== Overlay.setShowPaintRects {"result":false}
+{"result":{}}
+=== Overlay.setShowDebugBorders {"show":false}
+{"result":{}}
+=== Overlay.setShowFPSCounter {"show":false}
+{"result":{}}
+=== Overlay.setShowHitTestBorders {"show":false}
+{"result":{}}
+=== Overlay.setShowWebVitals {"show":false}
+{"result":{}}
+=== Overlay.setShowHinge {"hingeConfig":{"rect":{"x":-1,"y":0,"width":10,"height":10}}}
+{"error":{"code":-32602,"message":"Invalid hinge rectangle."}}
+=== Overlay.setShowHinge 
+{"result":{}}
+=== Overlay.setShowDisplayCutout 
+{"result":{}}
+=== Overlay.disable 
+{"result":{}}
+=== Overlay.highlightNode {"nodeId":"$#box","highlightConfig":{"showInfo":true,"contentColor":{"r":1,"g":2,"b":3,"a":0.5}}}
+{"error":{"code":-32600,"message":"Overlay must be enabled before a tool can be shown"}}

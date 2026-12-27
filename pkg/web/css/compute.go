@@ -229,10 +229,12 @@ type Style struct {
 	HeightFills    bool   // the height is stretch: all there is, where that is known
 	Behind         *Style // of the ::backdrop of an element in the top layer
 	After          *Style
-	Marker         *Style // ::marker, when a rule sets it
-	Placeholder    *Style // ::placeholder, when a rule sets it: only its color is used
-	FieldParts     *Parts // of a field, when a rule of the page sets one or the browser's look is off
-	Selected       *Style // ::selection, when a rule sets it for the element or one it is in: only its colors are used
+	Marker         *Style            // ::marker, when a rule sets it
+	Placeholder    *Style            // ::placeholder, when a rule sets it: only its color is used
+	FieldParts     *Parts            // of a field, when a rule of the page sets one or the browser's look is off
+	Selected       *Style            // ::selection, when a rule sets it for the element or one it is in: only its colors are used
+	Lit            map[string]*Style // of ::highlight(), by Selector.PseudoElem
+	lit            litSet            // of such a style: what its rules set
 }
 
 // LayoutEqual reports whether a and b have identical layout-affecting properties
@@ -444,6 +446,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		PointerEvents:   parent.PointerEvents,
 		UserSelect:      parent.UserSelect,
 		Selected:        parent.Selected,
+		Lit:             parent.Lit,
 		SVG:             parent.SVG,
 		TextFill:        parent.TextFill,
 		HasFill:         parent.HasFill,
@@ -470,15 +473,11 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	var customWins map[string]winner
 	var others otherSides
 
+	lit := pseudoElem == "highlight"
 	place := uint16(unlayered) // of the layer of what is considered
 	near := uint16(0)          // of the rule
 	consider := func(d *Decl, origin Origin, spec [3]int, order int) {
-		// Of what isn't important, the tree around comes last, and first of
-		// what is.
-		rank := [...]int{OriginUA: 1, OriginInner: 2, OriginAuthor: 3, OriginOuter: 4}[origin]
-		if d.Important {
-			rank = [...]int{OriginUA: 5, OriginOuter: 6, OriginAuthor: 7, OriginInner: 8}[origin]
-		}
+		rank := origin.rank(d.Important)
 		at := place
 		if d.Important && spec[0] != 0xffff { // the first layer is the strongest then
 			at = unlayered - place
@@ -487,6 +486,9 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		dp, val := d.parsed, d.Value
 		if dp == nil { // a Decl made outside Parse
 			dp = preparseDecl(d.Prop, d.Value)
+		}
+		if lit && (dp.id != propCustom && litProps[dp.id>>6]&(1<<(dp.id&63)) == 0) {
+			return
 		}
 		if dp.id == propCustom {
 			if !strings.HasPrefix(d.Prop, "--") {
@@ -2199,6 +2201,13 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	st.setOverflow()
 	if strings.HasPrefix(st.Display, "table-") && (st.Float == "left" || st.Float == "right" || st.Position == "absolute" || st.Position == "fixed") {
 		st.Display = "block" // it isn't in a table
+	}
+	if lit {
+		for id, bit := range map[propID]litSet{propColor: litInk, propBackgroundColor: litBack, propTextDecoration: litLines, propTextShadow: litShadow} {
+			if has(id) {
+				st.lit |= bit
+			}
+		}
 	}
 	return st
 }
