@@ -287,6 +287,10 @@ type Session struct {
 	others map[string]*Session // of the root: by id
 	tab    bool                // it is with the tab, and not the page in it
 	shown  *Session            // of a root with the tab: the first one with its page
+
+	// See inspector.go.
+	crashed bool   // the tab has no page because that has crashed
+	onCrash func() // of the part for Inspector
 }
 
 // NewTabSession connects a client to the tab that t is in, as Chromium's own tools are:
