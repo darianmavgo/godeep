@@ -625,6 +625,9 @@ func (p *Page) EnsureJS() error {
 	if load := p.loading(); load.Err() == nil {
 		p.unwatchLoad = context.AfterFunc(load, rt.StopScript)
 	}
+	if p.inspected != nil {
+		p.inspected.begins(p.loading(), p)
+	}
 	return nil
 }
 

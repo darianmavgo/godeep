@@ -19,7 +19,12 @@ func init() {
 }
 
 // FrameID names the main frame of a tab. It stays the same from page to page.
-func (s *Session) FrameID() string { return fmt.Sprintf("%p", s.target) }
+func (s *Session) FrameID() string {
+	if t, ok := s.target.(interface{ ID() string }); ok {
+		return t.ID()
+	}
+	return fmt.Sprintf("%p", s.target)
+}
 
 // LoaderID names the page shown: another document has another one. Requests of a
 // page have it in Network's events, and the document's own request has it as its id.

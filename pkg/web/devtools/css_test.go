@@ -450,3 +450,32 @@ func TestStylesAfterChanges(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// After a reload the client forgets the sheets it knows at Page.frameNavigated, so those
+// of the new page come later. The rules that are used go on being counted.
+func TestSheetsAfterReload(t *testing.T) {
+	b := newTab(t, site(t, map[string]string{"/": `<link rel=stylesheet href=a.css><p class=used>text</p>`, "/a.css": ".used { color: red }\n.never { color: blue }\n"})+"/")
+	c := newTalker(t, b)
+	for _, m := range []string{"Page.enable", "DOM.enable", "CSS.enable", "CSS.startRuleUsageTracking"} {
+		c.must(m, "{}")
+	}
+	before := len(c.said())
+	b.Reload(false)
+	b.tick()
+	got := c.ask("CSS.takeCoverageDelta", "{}")
+	if !regexp.MustCompile(`"startOffset":0\b`).MatchString(got) || strings.Count(got, `"used":true`) != 1 {
+		t.Errorf("rules used: %s", got)
+	}
+	navigated, added := -1, -1
+	for i, e := range c.said()[before:] {
+		if strings.HasPrefix(e, `{"method":"Page.frameNavigated"`) {
+			navigated = i
+		}
+		if strings.HasPrefix(e, `{"method":"CSS.styleSheetAdded"`) && added < 0 {
+			added = i
+		}
+	}
+	if navigated < 0 || added < navigated {
+		t.Errorf("the page came as event %d and its sheet as %d", navigated, added)
+	}
+}
