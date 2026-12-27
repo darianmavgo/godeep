@@ -1,0 +1,3163 @@
+=== DOM.getDocument {}
+{
+ "result": {
+  "root": {
+   "backendNodeId": "B1",
+   "baseURL": "SITE/",
+   "childNodeCount": 2,
+   "children": [
+    {
+     "backendNodeId": "B2",
+     "localName": "",
+     "nodeId": 2,
+     "nodeName": "html",
+     "nodeType": 10,
+     "nodeValue": "",
+     "parentId": 1,
+     "publicId": "",
+     "systemId": ""
+    },
+    {
+     "attributes": [],
+     "backendNodeId": "B3",
+     "childNodeCount": 2,
+     "children": [
+      {
+       "attributes": [],
+       "backendNodeId": "B4",
+       "childNodeCount": 2,
+       "localName": "head",
+       "nodeId": 4,
+       "nodeName": "HEAD",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 3
+      },
+      {
+       "attributes": [],
+       "backendNodeId": "B5",
+       "childNodeCount": 16,
+       "localName": "body",
+       "nodeId": 5,
+       "nodeName": "BODY",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 3
+      }
+     ],
+     "frameId": "F1",
+     "localName": "html",
+     "nodeId": 3,
+     "nodeName": "HTML",
+     "nodeType": 1,
+     "nodeValue": "",
+     "parentId": 1
+    }
+   ],
+   "compatibilityMode": "NoQuirksMode",
+   "documentURL": "SITE/",
+   "localName": "",
+   "nodeId": 1,
+   "nodeName": "#document",
+   "nodeType": 9,
+   "nodeValue": "",
+   "xmlVersion": ""
+  }
+ }
+}
+=== DOM.setTextMarker NODE #a {"end":3,"start":0,"type":"spelling"}
+{
+ "method": "DOM.setChildNodes",
+ "params": {
+  "nodes": [
+   {
+    "attributes": [
+     "id",
+     "a"
+    ],
+    "backendNodeId": "B6",
+    "childNodeCount": 3,
+    "localName": "p",
+    "nodeId": 6,
+    "nodeName": "P",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 5
+   },
+   {
+    "attributes": [
+     "id",
+     "b"
+    ],
+    "backendNodeId": "B7",
+    "childNodeCount": 2,
+    "localName": "div",
+    "nodeId": 7,
+    "nodeName": "DIV",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 5
+   },
+   {
+    "attributes": [
+     "id",
+     "c"
+    ],
+    "backendNodeId": "B8",
+    "childNodeCount": 2,
+    "localName": "div",
+    "nodeId": 8,
+    "nodeName": "DIV",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 5
+   },
+   {
+    "attributes": [
+     "id",
+     "d"
+    ],
+    "backendNodeId": "B9",
+    "childNodeCount": 5,
+    "localName": "div",
+    "nodeId": 9,
+    "nodeName": "DIV",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 5
+   },
+   {
+    "attributes": [
+     "id",
+     "e"
+    ],
+    "backendNodeId": "B10",
+    "childNodeCount": 1,
+    "children": [
+     {
+      "backendNodeId": "B11",
+      "localName": "",
+      "nodeId": 11,
+      "nodeName": "#text",
+      "nodeType": 3,
+      "nodeValue": " a\n b",
+      "parentId": 10
+     }
+    ],
+    "localName": "pre",
+    "nodeId": 10,
+    "nodeName": "PRE",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 5
+   },
+   {
+    "attributes": [
+     "id",
+     "f"
+    ],
+    "backendNodeId": "B12",
+    "childNodeCount": 4,
+    "localName": "div",
+    "nodeId": 12,
+    "nodeName": "DIV",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 5
+   },
+   {
+    "attributes": [
+     "id",
+     "g"
+    ],
+    "backendNodeId": "B13",
+    "childNodeCount": 1,
+    "children": [
+     {
+      "backendNodeId": "B14",
+      "localName": "",
+      "nodeId": 15,
+      "nodeName": "#text",
+      "nodeType": 3,
+      "nodeValue": "word",
+      "parentId": 13
+     }
+    ],
+    "localName": "textarea",
+    "nodeId": 13,
+    "nodeName": "TEXTAREA",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 5,
+    "shadowRoots": [
+     {
+      "backendNodeId": "B15",
+      "childNodeCount": 1,
+      "localName": "",
+      "nodeId": 14,
+      "nodeName": "#document-fragment",
+      "nodeType": 11,
+      "nodeValue": "",
+      "shadowRootType": "user-agent"
+     }
+    ]
+   },
+   {
+    "attributes": [
+     "id",
+     "h",
+     "value",
+     "word"
+    ],
+    "backendNodeId": "B16",
+    "childNodeCount": 0,
+    "children": [],
+    "localName": "input",
+    "nodeId": 16,
+    "nodeName": "INPUT",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 5,
+    "shadowRoots": [
+     {
+      "backendNodeId": "B17",
+      "childNodeCount": 1,
+      "localName": "",
+      "nodeId": 17,
+      "nodeName": "#document-fragment",
+      "nodeType": 11,
+      "nodeValue": "",
+      "shadowRootType": "user-agent"
+     }
+    ]
+   },
+   {
+    "attributes": [
+     "id",
+     "i",
+     "type",
+     "checkbox"
+    ],
+    "backendNodeId": "B18",
+    "childNodeCount": 0,
+    "localName": "input",
+    "nodeId": 18,
+    "nodeName": "INPUT",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 5
+   },
+   {
+    "attributes": [
+     "id",
+     "j"
+    ],
+    "backendNodeId": "B19",
+    "childNodeCount": 1,
+    "children": [
+     {
+      "backendNodeId": "B20",
+      "localName": "",
+      "nodeId": 20,
+      "nodeName": "#text",
+      "nodeType": 3,
+      "nodeValue": "😀x",
+      "parentId": 19
+     }
+    ],
+    "localName": "div",
+    "nodeId": 19,
+    "nodeName": "DIV",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 5
+   },
+   {
+    "attributes": [
+     "id",
+     "k",
+     "style",
+     "display:none"
+    ],
+    "backendNodeId": "B21",
+    "childNodeCount": 1,
+    "children": [
+     {
+      "backendNodeId": "B22",
+      "localName": "",
+      "nodeId": 22,
+      "nodeName": "#text",
+      "nodeType": 3,
+      "nodeValue": "word",
+      "parentId": 21
+     }
+    ],
+    "localName": "div",
+    "nodeId": 21,
+    "nodeName": "DIV",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 5
+   },
+   {
+    "attributes": [
+     "id",
+     "l"
+    ],
+    "backendNodeId": "B23",
+    "childNodeCount": 2,
+    "localName": "ul",
+    "nodeId": 23,
+    "nodeName": "UL",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 5
+   },
+   {
+    "attributes": [
+     "id",
+     "m"
+    ],
+    "backendNodeId": "B24",
+    "childNodeCount": 1,
+    "localName": "table",
+    "nodeId": 24,
+    "nodeName": "TABLE",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 5
+   },
+   {
+    "attributes": [
+     "id",
+     "n"
+    ],
+    "backendNodeId": "B25",
+    "childNodeCount": 0,
+    "localName": "div",
+    "nodeId": 25,
+    "nodeName": "DIV",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 5
+   },
+   {
+    "attributes": [
+     "id",
+     "o"
+    ],
+    "backendNodeId": "B26",
+    "childNodeCount": 4,
+    "localName": "div",
+    "nodeId": 26,
+    "nodeName": "DIV",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 5
+   },
+   {
+    "attributes": [
+     "id",
+     "p"
+    ],
+    "backendNodeId": "B27",
+    "childNodeCount": 1,
+    "children": [
+     {
+      "backendNodeId": "B28",
+      "localName": "",
+      "nodeId": 28,
+      "nodeName": "#text",
+      "nodeType": 3,
+      "nodeValue": "a",
+      "parentId": 27
+     }
+    ],
+    "localName": "h1",
+    "nodeId": 27,
+    "nodeName": "H1",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 5
+   }
+  ],
+  "parentId": 5
+ }
+}
+{
+ "result": {
+  "nodeId": 6
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #a {"end":1,"start":0,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 6
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #a {"end":2,"start":1,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 6
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #a {"end":3,"start":2,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 6
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #a {"end":4,"start":3,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 6
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #a {"end":5,"start":4,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 6
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #a {"end":6,"start":5,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 6
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #a {"end":7,"start":6,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 6
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #a {"end":8,"start":7,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 6
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #a {"end":9,"start":8,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 6
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #a {"end":10,"start":9,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 6
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #a {"end":11,"start":10,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 6
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #a {"end":12,"start":11,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 6
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #a {"end":13,"start":12,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 6
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #a {"end":14,"start":13,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 6
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "End is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #a {"end":15,"start":14,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 6
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #b {"end":1,"start":0,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 7
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #b {"end":2,"start":1,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 7
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #b {"end":3,"start":2,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 7
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #b {"end":4,"start":3,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 7
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #b {"end":5,"start":4,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 7
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #b {"end":6,"start":5,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 7
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "End is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #b {"end":7,"start":6,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 7
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "End is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #b {"end":8,"start":7,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 7
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #b {"end":9,"start":8,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 7
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #b {"end":10,"start":9,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 7
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #b {"end":11,"start":10,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 7
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #b {"end":12,"start":11,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 7
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #b {"end":13,"start":12,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 7
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #b {"end":14,"start":13,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 7
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #b {"end":15,"start":14,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 7
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #c {"end":1,"start":0,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 8
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #c {"end":2,"start":1,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 8
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #c {"end":3,"start":2,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 8
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "End is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #c {"end":4,"start":3,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 8
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #c {"end":5,"start":4,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 8
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #c {"end":6,"start":5,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 8
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #c {"end":7,"start":6,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 8
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "End is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #c {"end":8,"start":7,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 8
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "End is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #c {"end":9,"start":8,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 8
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "End is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #c {"end":10,"start":9,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 8
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #c {"end":11,"start":10,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 8
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #c {"end":12,"start":11,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 8
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #c {"end":13,"start":12,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 8
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #c {"end":14,"start":13,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 8
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #c {"end":15,"start":14,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 8
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #d {"end":1,"start":0,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 9
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #d {"end":2,"start":1,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 9
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #d {"end":3,"start":2,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 9
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #d {"end":4,"start":3,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 9
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #d {"end":5,"start":4,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 9
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #d {"end":6,"start":5,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 9
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "End is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #d {"end":7,"start":6,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 9
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #d {"end":8,"start":7,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 9
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #d {"end":9,"start":8,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 9
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #d {"end":10,"start":9,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 9
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #d {"end":11,"start":10,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 9
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #d {"end":12,"start":11,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 9
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #d {"end":13,"start":12,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 9
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #d {"end":14,"start":13,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 9
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #d {"end":15,"start":14,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 9
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #e {"end":1,"start":0,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 10
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #e {"end":2,"start":1,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 10
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #e {"end":3,"start":2,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 10
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #e {"end":4,"start":3,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 10
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #e {"end":5,"start":4,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 10
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #e {"end":6,"start":5,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 10
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "End is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #e {"end":7,"start":6,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 10
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #e {"end":8,"start":7,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 10
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #e {"end":9,"start":8,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 10
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #e {"end":10,"start":9,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 10
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #e {"end":11,"start":10,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 10
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #e {"end":12,"start":11,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 10
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #e {"end":13,"start":12,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 10
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #e {"end":14,"start":13,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 10
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #e {"end":15,"start":14,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 10
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #f {"end":1,"start":0,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 12
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #f {"end":2,"start":1,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 12
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #f {"end":3,"start":2,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 12
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "End is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #f {"end":4,"start":3,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 12
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #f {"end":5,"start":4,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 12
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #f {"end":6,"start":5,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 12
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #f {"end":7,"start":6,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 12
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #f {"end":8,"start":7,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 12
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #f {"end":9,"start":8,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 12
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #f {"end":10,"start":9,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 12
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #f {"end":11,"start":10,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 12
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #f {"end":12,"start":11,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 12
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #f {"end":13,"start":12,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 12
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #f {"end":14,"start":13,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 12
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #f {"end":15,"start":14,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 12
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #g {"end":1,"start":0,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 13
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #g {"end":2,"start":1,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 13
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #g {"end":3,"start":2,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 13
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #g {"end":4,"start":3,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 13
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #g {"end":5,"start":4,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 13
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "End is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #g {"end":6,"start":5,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 13
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #g {"end":7,"start":6,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 13
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #g {"end":8,"start":7,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 13
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #g {"end":9,"start":8,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 13
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #g {"end":10,"start":9,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 13
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #g {"end":11,"start":10,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 13
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #g {"end":12,"start":11,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 13
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #g {"end":13,"start":12,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 13
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #g {"end":14,"start":13,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 13
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #g {"end":15,"start":14,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 13
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #h {"end":1,"start":0,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 16
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #h {"end":2,"start":1,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 16
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #h {"end":3,"start":2,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 16
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #h {"end":4,"start":3,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 16
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #h {"end":5,"start":4,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 16
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "End is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #h {"end":6,"start":5,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 16
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #h {"end":7,"start":6,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 16
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #h {"end":8,"start":7,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 16
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #h {"end":9,"start":8,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 16
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #h {"end":10,"start":9,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 16
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #h {"end":11,"start":10,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 16
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #h {"end":12,"start":11,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 16
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #h {"end":13,"start":12,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 16
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #h {"end":14,"start":13,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 16
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #h {"end":15,"start":14,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 16
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #i {"end":1,"start":0,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 18
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #i {"end":2,"start":1,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 18
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #i {"end":3,"start":2,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 18
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #i {"end":4,"start":3,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 18
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #i {"end":5,"start":4,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 18
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #i {"end":6,"start":5,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 18
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #i {"end":7,"start":6,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 18
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #i {"end":8,"start":7,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 18
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #i {"end":9,"start":8,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 18
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #i {"end":10,"start":9,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 18
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #i {"end":11,"start":10,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 18
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #i {"end":12,"start":11,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 18
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #i {"end":13,"start":12,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 18
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #i {"end":14,"start":13,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 18
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #i {"end":15,"start":14,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 18
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #j {"end":1,"start":0,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 19
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #j {"end":2,"start":1,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 19
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #j {"end":3,"start":2,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 19
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #j {"end":4,"start":3,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 19
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "End is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #j {"end":5,"start":4,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 19
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #j {"end":6,"start":5,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 19
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #j {"end":7,"start":6,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 19
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #j {"end":8,"start":7,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 19
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #j {"end":9,"start":8,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 19
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #j {"end":10,"start":9,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 19
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #j {"end":11,"start":10,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 19
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #j {"end":12,"start":11,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 19
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #j {"end":13,"start":12,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 19
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #j {"end":14,"start":13,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 19
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #j {"end":15,"start":14,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 19
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #k {"end":1,"start":0,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 21
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #k {"end":2,"start":1,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 21
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #k {"end":3,"start":2,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 21
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #k {"end":4,"start":3,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 21
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #k {"end":5,"start":4,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 21
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #k {"end":6,"start":5,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 21
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #k {"end":7,"start":6,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 21
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #k {"end":8,"start":7,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 21
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #k {"end":9,"start":8,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 21
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #k {"end":10,"start":9,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 21
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #k {"end":11,"start":10,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 21
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #k {"end":12,"start":11,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 21
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #k {"end":13,"start":12,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 21
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #k {"end":14,"start":13,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 21
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #k {"end":15,"start":14,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 21
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #l {"end":1,"start":0,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 23
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #l {"end":2,"start":1,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 23
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #l {"end":3,"start":2,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 23
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #l {"end":4,"start":3,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 23
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "End is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #l {"end":5,"start":4,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 23
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "End is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #l {"end":6,"start":5,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 23
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #l {"end":7,"start":6,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 23
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #l {"end":8,"start":7,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 23
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #l {"end":9,"start":8,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 23
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #l {"end":10,"start":9,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 23
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #l {"end":11,"start":10,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 23
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #l {"end":12,"start":11,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 23
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #l {"end":13,"start":12,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 23
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #l {"end":14,"start":13,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 23
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #l {"end":15,"start":14,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 23
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #m {"end":1,"start":0,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 24
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #m {"end":2,"start":1,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 24
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #m {"end":3,"start":2,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 24
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #m {"end":4,"start":3,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 24
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #m {"end":5,"start":4,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 24
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #m {"end":6,"start":5,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 24
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "End is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #m {"end":7,"start":6,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 24
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "End is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #m {"end":8,"start":7,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 24
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #m {"end":9,"start":8,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 24
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #m {"end":10,"start":9,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 24
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #m {"end":11,"start":10,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 24
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #m {"end":12,"start":11,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 24
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #m {"end":13,"start":12,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 24
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #m {"end":14,"start":13,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 24
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #m {"end":15,"start":14,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 24
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #n {"end":1,"start":0,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 25
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #n {"end":2,"start":1,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 25
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #n {"end":3,"start":2,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 25
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #n {"end":4,"start":3,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 25
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #n {"end":5,"start":4,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 25
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #n {"end":6,"start":5,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 25
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #n {"end":7,"start":6,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 25
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #n {"end":8,"start":7,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 25
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #n {"end":9,"start":8,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 25
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #n {"end":10,"start":9,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 25
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #n {"end":11,"start":10,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 25
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #n {"end":12,"start":11,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 25
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #n {"end":13,"start":12,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 25
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #n {"end":14,"start":13,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 25
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #n {"end":15,"start":14,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 25
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #o {"end":1,"start":0,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 26
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #o {"end":2,"start":1,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 26
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #o {"end":3,"start":2,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 26
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #o {"end":4,"start":3,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 26
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #o {"end":5,"start":4,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 26
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #o {"end":6,"start":5,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 26
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #o {"end":7,"start":6,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 26
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #o {"end":8,"start":7,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 26
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "End is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #o {"end":9,"start":8,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 26
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #o {"end":10,"start":9,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 26
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #o {"end":11,"start":10,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 26
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #o {"end":12,"start":11,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 26
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #o {"end":13,"start":12,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 26
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #o {"end":14,"start":13,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 26
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #o {"end":15,"start":14,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 26
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #p {"end":1,"start":0,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 27
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setTextMarker NODE #p {"end":2,"start":1,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 27
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "End is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #p {"end":3,"start":2,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 27
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #p {"end":4,"start":3,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 27
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #p {"end":5,"start":4,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 27
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #p {"end":6,"start":5,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 27
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #p {"end":7,"start":6,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 27
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #p {"end":8,"start":7,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 27
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #p {"end":9,"start":8,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 27
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #p {"end":10,"start":9,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 27
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #p {"end":11,"start":10,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 27
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #p {"end":12,"start":11,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 27
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #p {"end":13,"start":12,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 27
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #p {"end":14,"start":13,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 27
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #p {"end":15,"start":14,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 27
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start is beyond the element's text"
+ }
+}
+=== DOM.setTextMarker NODE #a {"end":2,"start":2,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 6
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start must be non-negative and less than end"
+ }
+}
+=== DOM.setTextMarker NODE #a {"end":2,"start":-1,"type":"spelling"}
+{
+ "result": {
+  "nodeId": 6
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Start must be non-negative and less than end"
+ }
+}
+=== DOM.setTextMarker NODE #a {"end":2,"start":0,"type":"style"}
+{
+ "result": {
+  "nodeId": 6
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Unknown marker type"
+ }
+}
+=== DOM.setTextMarker NODE #g {"end":2,"start":0,"type":"style"}
+{
+ "result": {
+  "nodeId": 13
+ }
+}
+{
+ "error": {
+  "code": -32602,
+  "message": "Unknown marker type"
+ }
+}
+=== DOM.setTextMarker NODE #a {"end":2,"start":0,"type":"grammar"}
+{
+ "result": {
+  "nodeId": 6
+ }
+}
+{
+ "result": {}
+}
+=== DOM.clearTextMarkers {}
+{
+ "result": {}
+}
+=== DOM.setTextMarker {"nodeId":1,"type":"spelling","start":0,"end":1}
+{
+ "error": {
+  "code": -32602,
+  "message": "Node is not an element"
+ }
+}
+=== DOM.setTextMarker {"type":"spelling","start":0,"end":1}
+{
+ "error": {
+  "code": -32000,
+  "message": "Either nodeId, backendNodeId or objectId must be specified"
+ }
+}

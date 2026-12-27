@@ -454,3 +454,13 @@ func (p *Page) isApart(n *dom.Node, src frameSource) bool {
 	}
 	return !fetch.SameSite(p.documentURL(), u)
 }
+
+// Within is the frame that the frame t is in, empty if that is the page of the tab.
+func (t *Inspected) Within() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.page == nil {
+		return ""
+	}
+	return t.page.seat.parent
+}
