@@ -192,6 +192,11 @@ func beside(t *testing.T, to, chromium, pick string, files map[string]string) {
 		}
 		if strings.Contains(said, "FAILED") || strings.Count(said, "done") != i+1 {
 			t.Errorf("%s: %s", s.name, said)
+			for _, m := range page.ConsoleSnapshot() {
+				if m.Level == "error" && i <= 1 {
+					t.Log(m.Text)
+				}
+			}
 		}
 		text, _, err := page.Runtime.EvalText(toolsText, "beside")
 		if err != nil {
