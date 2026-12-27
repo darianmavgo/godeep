@@ -223,12 +223,37 @@ func (p *params) recon() recon {
 func (p *params) colocatedSize() int { return alignUp(8*p.w, 128) * divUp(p.h, 16) }
 func (p *params) lowresSize() int    { return alignUp(p.w, 64) * (p.ch/4 + 12) }
 func (p *params) searchSize() int    { return alignUp(4*p.w, 128)*divUp(p.h, 64) + 1024 }
-func (p *params) rowInfoSize() int   { return alignUp(16*p.w, pageSize) }
-func (p *params) rowPixelSize() int  { return alignUp(alignUp(64*p.w, 1024), pageSize) }
-func (p *params) rowDataSize() int   { return alignUp(56*divUp(p.w, 16), pageSize) }
-func (p *params) rowFWSize() int     { return alignUp(4*p.w, pageSize) }
-func (p *params) entropySize() int   { return alignUp(64*p.w, 1024) * max(8, divUp(p.h, 64)) }
-func (p *params) statsSize() int          { return alignUp(82*p.cw*p.ch/256, pageSize) }
+func (p *params) rowInfoSize() int {
+	if p.codec == CodecHEVC {
+		rows := divUp(divUp(p.h, 32), 2)
+		raw := 192 * divUp(p.w, 32) * max(rows-1, 0)
+		return alignUp(max(raw, pageSize), pageSize)
+	}
+	return alignUp(16*p.w, pageSize)
+}
+func (p *params) rowPixelSize() int {
+	if p.codec == CodecHEVC {
+		rows := divUp(divUp(p.h, 32), 2)
+		raw := 768 * divUp(p.w, 32) * max(rows-1, 0)
+		return alignUp(max(raw, pageSize), pageSize)
+	}
+	return alignUp(alignUp(64*p.w, 1024), pageSize)
+}
+func (p *params) rowDataSize() int { return alignUp(56*divUp(p.w, 16), pageSize) }
+func (p *params) rowFWSize() int   { return alignUp(4*p.w, pageSize) }
+func (p *params) entropySize() int {
+	if p.codec == CodecHEVC {
+		return alignUp(2304*divUp(p.w, 32)*divUp(p.h, 64), pageSize)
+	}
+	return alignUp(64*p.w, 1024) * max(8, divUp(p.h, 64))
+}
+func (p *params) statsSize() int {
+	sz := alignUp(82*p.cw*p.ch/256, pageSize)
+	if p.codec == CodecHEVC {
+		return max(sz, hevcShdrEntries*hevcShdrStride)
+	}
+	return sz
+}
 func (p *params) pictureSize() int        { return p.w * alignUp(p.h, 16) * 3 / 2 }
-func (p *params) hevcExtraSize() int      { return alignUp(64*divUp(p.w, 64)*divUp(p.h, 64), pageSize) }
-func (p *params) hevcTranscodedSize() int { return alignUp(max(p.codedCap, 0x40000), pageSize) }
+func (p *params) hevcExtraSize() int      { return alignUp(alignUp(p.w, 32)*divUp(p.h, 32), pageSize) }
+func (p *params) hevcTranscodedSize() int { return alignUp((p.codedCap+1)/2, pageSize) }

@@ -147,16 +147,43 @@ func TestHEVCCommandLayout6070(t *testing.T) {
 	if le.Uint16(st[0:]) != cmdStartHEVC || le.Uint32(st[0x18:]) != uint32(CodecHEVC) || le.Uint32(st[0x1c:]) != subStart {
 		t.Fatalf("HEVC start header mismatch")
 	}
-	if le.Uint32(st[0xff50:]) != 1 || le.Uint32(st[0xff30:]) != 6_000_000 {
+	if le.Uint32(st[0xff50:]) != 1 || le.Uint32(st[0xff30:]) != 6_000_000 || le.Uint32(st[0xfcd8:]) != 0x736 || le.Uint32(st[0xfcec:]) != 30 {
 		t.Fatalf("HEVC RC mismatch")
 	}
 	if le.Uint32(st[0x248d0:]) != 1920 || le.Uint32(st[0x248d4:]) != 1080 || st[0x26375] != 1 || st[0x2a60c] != 1 {
-		t.Fatalf("HEVC SPS/PPS mismatch")
+		t.Fatalf("HEVC SPS/PPS mismatch: w=%d h=%d sps=%d pps=%d", le.Uint32(st[0x248d0:]), le.Uint32(st[0x248d4:]), st[0x26375], st[0x2a60c])
+	}
+	if le.Uint32(st[0x248d8:]) != uint32(divUp(1920, 32)) || le.Uint32(st[0x248dc:]) != uint32(divUp(1080, 32)) || le.Uint32(st[0x248f4:]) != 0 || le.Uint32(st[0x248f8:]) != 0 {
+		t.Fatalf("HEVC 32x32 CTB / 8-bit depth mismatch")
+	}
+	if le.Uint32(st[0x2cfbc:]) != 4 || le.Uint32(st[0x2cfbc+4+0x0e0:]) != 0xffffffff {
+		t.Fatalf("HEVC short-term RPS list mismatch")
+	}
+	// Transposed entropy layout: set 0 tile 0 main/aux, set 1 tile 0 main.
+	if le.Uint64(st[0xf830:]) != b.entropy[0][0].Bus || le.Uint64(st[0xf830+0x20:]) != b.entropyAux[0][0].Bus || le.Uint64(st[0xf830+8:]) != b.entropy[0][1].Bus {
+		t.Fatalf("HEVC entropy transposed layout mismatch")
+	}
+	if b.hevcExtra[0] == nil || b.hevcExtra[1] == nil || b.hevcTranscoded[0] == nil || b.hevcTranscoded[1] == nil {
+		t.Fatalf("HEVC extra/transcoded buffers must have 2 entries")
+	}
+	if le.Uint64(st[0x5a8+8:]) != b.hevcTranscoded[1].Bus || le.Uint64(st[0xfcc8+8:]) != b.hevcExtra[1].Bus {
+		t.Fatalf("HEVC extra/transcoded[1] pointers mismatch")
 	}
 	pr := make(command, hevcProcessSize)
 	p.processHEVC(pr, b, 20, 500, 1, p.qp, true)
-	if le.Uint16(pr[0:]) != cmdProcessHEVC || le.Uint32(pr[0x18:]) != uint32(CodecHEVC) || le.Uint32(pr[0x55b8:]) != 6_000_000 || le.Uint32(pr[0x5c9c:]) != 1 || le.Uint32(pr[0x625c:]) != typeIDR {
+	if le.Uint16(pr[0:]) != cmdProcessHEVC || le.Uint32(pr[0x18:]) != uint32(CodecHEVC) || le.Uint32(pr[0x40:]) != hevcSliceBytes || le.Uint32(pr[0x55b0:]) != 0xf68 || le.Uint32(pr[0x55b8:]) != 6_000_000 || le.Uint32(pr[0x5c9c:]) != 1 || le.Uint32(pr[0x625c:]) != typeIDR {
 		t.Fatalf("HEVC process mismatch")
+	}
+	if le.Uint64(pr[0x5a8:]) != b.slots[1].stats.Bus || le.Uint64(pr[0x5a8+8:]) != b.slots[1].stats.Bus+hevcShdrStride {
+		t.Fatalf("HEVC shdr_table mismatch")
+	}
+	if le.Uint32(pr[0x5e78:]) != 1920 || le.Uint32(pr[0x5e88:]) != 1920 {
+		t.Fatalf("HEVC input strides mismatch")
+	}
+	prP := make(command, hevcProcessSize)
+	p.processHEVC(prP, b, 20, 600, 1, p.qp, false)
+	if prP[0x6524] != 1 || le.Uint32(prP[0x6524+4:]) != 0 || le.Uint32(prP[0x625c:]) != typeP {
+		t.Fatalf("HEVC P-frame st_rps selection mismatch")
 	}
 	if opReplies[cmdStartHEVC] != 0xe04 {
 		t.Fatalf("opReplies[cmdStartHEVC] = %#x, want 0xe04", opReplies[cmdStartHEVC])

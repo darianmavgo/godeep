@@ -279,7 +279,11 @@ func recordScreenToMP4Opts(ctx context.Context, env Env, outPath string, bitrate
 		}
 		if video == nil {
 			encW, encH = w, h
-			writer = mp4.NewWriter(encW, encH)
+			if hevc {
+				writer = mp4.NewHEVCWriter(encW, encH)
+			} else {
+				writer = mp4.NewWriter(encW, encH)
+			}
 			codec, prof := ave.CodecH264, ave.High
 			if hevc {
 				codec, prof = ave.CodecHEVC, ave.ProfileHEVCMain
@@ -306,9 +310,15 @@ func recordScreenToMP4Opts(ctx context.Context, env Env, outPath string, bitrate
 		}
 		y := raw[8 : 8+yLen]
 		uv := raw[8+yLen : 8+yLen+uvLen]
-		at := time.Since(start)
-		if frames > 0 && at <= lastAt {
-			at = lastAt + time.Millisecond
+		var at time.Duration
+		if frames == 0 {
+			start = time.Now()
+			at = 0
+		} else {
+			at = time.Since(start)
+			if at <= lastAt {
+				at = lastAt + time.Millisecond
+			}
 		}
 		b, err := video.Encode(ctx, &ave.Picture{Y: y, CbCr: uv, YStride: encW, CStride: encW})
 		if err != nil {

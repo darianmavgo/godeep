@@ -172,18 +172,22 @@ func (s *session) result(n uint32) ([]byte, error) {
 	r, le := sl.result.Bytes, binary.LittleEndian
 	coded := int(le.Uint32(r[0x180:]))
 	trim := int(r[0x38c])
+	shdr := 0
 	if s.p.codec == CodecHEVC {
-		trim = int(le.Uint32(r[hevcSliceHdrOffset:]))
+		shdr = int(le.Uint32(r[hevcSliceHdrOffset:]))
 	}
 	sets := (int(le.Uint32(r[0x98:])) + 7) / 8
-	if coded <= trim || coded > s.p.codedCap || sets > paramSetSize || le.Uint32(r[0x10c:]) != n {
-		return nil, fmt.Errorf("ave: picture %d: the firmware reports %d bytes less %d, %d of parameter sets, picture %d, type %d",
-			n, coded, trim, sets, le.Uint32(r[0x10c:]), le.Uint32(r[0x110:]))
+	if coded <= trim || coded > s.p.codedCap || sets > paramSetSize || shdr > hevcShdrStride || shdr > len(sl.stats.Bytes) || le.Uint32(r[0x10c:]) != n {
+		return nil, fmt.Errorf("ave: picture %d: the firmware reports %d bytes less %d, %d of parameter sets, %d of slice header, picture %d, type %d",
+			n, coded, trim, sets, shdr, le.Uint32(r[0x10c:]), le.Uint32(r[0x110:]))
 	}
 	coded -= trim
-	out := make([]byte, sets+coded)
+	out := make([]byte, sets+shdr+coded)
 	copy(out, s.b.paramSets.Bytes[:sets])
-	copy(out[sets:], sl.coded.Bytes[:coded])
+	if shdr > 0 {
+		copy(out[sets:], sl.stats.Bytes[:shdr])
+	}
+	copy(out[sets+shdr:], sl.coded.Bytes[:coded])
 	if !bytes.HasPrefix(out, []byte{0, 0, 1}) && !bytes.HasPrefix(out, []byte{0, 0, 0, 1}) {
 		return nil, fmt.Errorf("ave: picture %d isn't an Annex B stream (% x)", n, out[:min(16, len(out))])
 	}

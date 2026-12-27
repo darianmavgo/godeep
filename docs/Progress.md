@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1266 capabilities of 176 drivers and subsystems: 281 confirmed native, 10 seen on Parallels.
+1266 capabilities of 176 drivers and subsystems: 283 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -464,7 +464,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | Neural Engine | 2026-11-29 22:52 | n/a |  | Added Engine.SelfTest (re-reads TM_TQ_EN, TM_STATUS, TM_ERROR1..3, and DART fault state via checkTaskManager), selftest TestANE, and check-native-link NPU subtest. Host TestCheckTaskManager/TestEnableWrites pass (-race x50). Task submission is not yet implemented; not tested on native Mac yet; needs deploy+reboot & godev check-native-link. |
 | TM_IS_FINE & live Snapshot | 2026-12-26 15:46 |  |  | Recognized t6000 TM_IS_FINE (0x22222222/0x22222222/0x2222) as healthy in SelfTest and added live Engine.Snapshot() reading Task Manager, all 8 Task Queues, and DART IOMMU state; 50x unit tests pass |
-| task submission, event drain, DART-safe polling, abort | 2026-12-26 20:22 | n/a |  | Added submit.go (Request/Result, enqueueWrites/pushWrites/abortCleanupWrites, AllocDMA, DART-latch-first polling, clean TM_ABORT + wedged guard) matching Aurora ane_tm.c; 50x host tests, nofakes, vet, and applem1 image build pass; not tested against real M1 Pro yet; needs native boot |
+| task submission, event drain, DART-safe polling, abort | 2026-12-26 20:22 | n/a |  | Real M1 Pro TestANE PASS (2026-12-26 09:03): TM_TQ_EN=0x3000, TM_STATUS=0x1 idle, TM_ERROR=0x22222222/0x22222222/0x2222 (TM_IS_FINE), DART=attached (task manager + submission ready). Full inference submit/abort not tested against real ANE job; needs a compiled ANE hw-program. |
 
 ## `drivers/apple/ans`
 
@@ -515,7 +515,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | H.264 encoding | 2026-12-16 20:08 | n/a | 2026-12-16 20:20 | TestAVE passed: three videos (640x480 Main, 1920x1080 High, 704x496 Baseline) byte-identical to what the same encoder writes under Linux; 1080p at 211 a second with the PMP asked for memory speed while the encoder is on (106 without; Linux 188 with the same pictures). Constant quality, key and P pictures; no HEVC, B pictures or bit rates; widths are multiples of 64. Nothing uses it yet but the test. |
 | bit rate control | 2026-12-17 16:07 |  |  | The firmware's own rate control works natively (2026-12-17 17:10): mode 1 at 8 Mbit/s brought 1080p pictures from 44 to 14 KB in 2 s. rate.go (a QP for each picture) doesn't work: the firmware ignores it. Not used by the recorder yet. |
 | cheap P pictures | 2026-12-17 16:07 |  | 2026-12-17 17:20 | Thrifty (Start 0xffa4 = 0x100): the recorder's 5 s 1080p30 film came to 4.3 Mbit/s natively (31 before); on saved camera film 6.9 Mbit/s at 40.6 dB vs 33 at 40.9. TestAVE still matches Linux. Nobody has watched fast movement with it yet. |
-| firmware rate control and HEVC encode (6070.11.1) | 2026-12-26 20:22 | n/a |  | Fixed HEVC opReplies[cmdStartHEVC]=0xe04 and scalarCodec +0x18 header on open/drain/stop/close; H.264 constant-QP remains byte-identical; 50x host tests, nofakes, and vet pass; not tested against real M1 Pro yet |
+| firmware rate control and HEVC encode (6070.11.1) | 2026-12-26 20:22 | n/a | 2026-12-26 09:03 | Fixed 6070.11.1 HEVC buffers/startHEVC/processHEVC/shdr stitching (rowInfo/rowPixel/entropy/stats, 2x extra/transcoded, 32x32 CTB, RPS list, 0x5570 slice obj, 0x5a8 shdr_table, 0x398 slice header), mp4 hvc1/hvcC writer, and screenrecord frame-0 timestamp=0. Confirmed native on M1 Pro (2026-12-26 09:03, 570b06b3+fixes): TestAVE PASS (742ms, 211 fps 1080p); screenrecord -bitrate 4 2 saved 1664x1080 30 frames 881K; screenrecord -hevc 2 saved 1664x1080 30 frames 1000K; 0 hangs/restarts (6 videos, 195 pictures, 473 interrupts). Host nofakes, vet, 50x ave/mp4 tests, targeted sh tests pass. |
 | restart after stuck firmware | 2026-12-17 16:55 |  | 2026-12-17 16:55 | TestEncoderWords: stuck or refused 17 times, restarted each time, 2260 videos in that boot. At most 3 times in a row. |
 
 ## `drivers/apple/cd321x`
@@ -545,7 +545,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| EDR/HDR policy, ProMotion VRR, cold-boot retry, USB-C DP (dcpext1) | 2026-12-26 20:22 | n/a |  | Added waitDisplay/powerOn/SetMode(0) to USBCDP.Attach so connected USB-C DP monitors light up with their preferred mode; 50x host tests incl. j316s-linux.dtb, nofakes, and vet pass; not tested against real M1 Pro yet |
+| EDR/HDR policy, ProMotion VRR, cold-boot retry, USB-C DP (dcpext1) | 2026-12-26 20:22 | n/a | 2026-12-26 09:03 | Confirmed native on M1 Pro (2026-12-26 09:03): dcp0 waited 141ms for pmp, DART 0x38b304000 streams 0,4, booted 55ms, IOMFB ready 66ms, 6 modes, TestDCP PASS (3.524s, slowest 26.54ms D120 boot_1, swap 2.80ms, 120 frames 8.30-8.36ms, 240 pointer swaps). dpext0 (dcpext2, 3 ports wired) ready/idle; external USB-C DP attach untested without a cable. |
 | HDMI monitor as a display of its own | 2026-12-16 20:45 |  | 2026-12-17 17:38 | TestHDMI: 60 frames of its own, 60 shown, slowest present 150 us, on the 1920x1080 ViewSonic. TestHDMISound passed on it too. |
 | HDMI monitor that drops and comes back | 2026-12-16 14:05 | n/a | 2026-12-16 14:16 | TestHDMI passed on the 1920x1080 monitor that drops its link a few seconds after its first picture: on try 2, after the drop, 60 frames at 60.0 Hz and 61 of 120 panel frames mirrored. No picture for about 2 s while it comes back. Nobody has looked at the picture yet. |
 | HDMI port (external display) | 2026-12-16 10:45 | n/a | 2026-12-16 11:03 | Boot 23, TestHDMI: 2560x1440@59.95 set, link 4 lanes at 5400 MHz, 60 frames at 60.0 Hz. Nobody has looked at the picture yet. Left: the desktop on it, hotplug after boot, the converter's service pulses (HBR3 modes). |
@@ -683,7 +683,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| opt-in t6000 S2R deep sleep framework | 2026-12-26 20:22 | n/a |  | Added drivers/apple/sleep (t6000 constants from MIT sleep-t6000.h, ConfigFromFDT, Preflight, suspend/resume hooks, safety-gated EnterDeepSleep refusing without godeep.s2r or explicit sleep regs), wired into board/applem1 and battery s2r probe\|deep; 50x host tests incl. j316s-linux.dtb, nofakes, vet, and applem1 build pass; commit gated on upstream t6000 suspend-watchdog fix |
+| opt-in t6000 S2R deep sleep framework | 2026-12-26 20:22 | n/a |  | Real M1 Pro battery s2r probe resolved all 7 MMIO bases (pmgr=0x28e080000, pmgr-east=0x28e580000, pmgr-mini=0x292280000, mcc=0x200000000, wdt=0x2922b0000, aic=0x28e100000, smc=0x290400000); battery s2r deep safely refused without godeep.s2r/--force. Actual S2R sleep entry not tested; gated by Aurora open ~120s watchdog bug. |
 
 ## `drivers/apple/smc`
 
@@ -830,7 +830,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | USB4 tunnels | 2026-12-03 08:38 | n/a |  |  |
-| connection manager, hop allocation, tunnels, hotplug | 2026-12-26 20:22 | n/a |  | Added usb4/cm.go (Enumerate, AllocHop/FreeHop, ActivateTunnel/DeactivateTunnel, AutoPair PCIe/USB3/DP, HandleHotplug, Summary) + PathEntry/Route helpers + CD321x DPStatus; wired into acio with optional NHI RX0 IRQ wakeup and added acio/pciec.go config parser verified against j316s-linux.dtb; 50x host tests, nofakes, vet, and applem1 build pass; not tested against real USB4/TB4 cable yet |
+| connection manager, hop allocation, tunnels, hotplug | 2026-12-26 20:22 | n/a |  | Real M1 Pro acio0..2 ready/idle waiting for a USB4/Thunderbolt cable (0 starts). Cable attach, enumeration, and tunnel activation not tested against real hardware; needs a USB4/TB4 cable. |
 
 ## `drivers/virtio/gpu`
 
