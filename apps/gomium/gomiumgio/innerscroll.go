@@ -110,7 +110,7 @@ func (w *Tab) innerBarEvent(gtx layout.Context, e pointer.Event, scale float64) 
 		if ws.page == nil || ws.page.MenuOpen() || e.Buttons != 0 && !e.Buttons.Contain(pointer.ButtonPrimary) {
 			return false
 		}
-		bar, ok := ws.page.ScrollBarAt(x, y+ws.scrollY)
+		bar, ok := ws.page.ScrollBarAt(x+ws.scrollX, y+ws.scrollY)
 		if !ok || x < bar.X-innerBarHit || x > bar.X || y < bar.Top || y > bar.Top+bar.H {
 			return false
 		}

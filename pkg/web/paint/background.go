@@ -321,7 +321,7 @@ type area struct{ x, y, w, h float64 }
 // window if it is fixed to that. In a turned box nothing is.
 func (p painter) room(b *layout.Box, l *css.BGLayer, origin string) area {
 	if l.Fixed && p.base == nil && !p.view.Still {
-		return area{0, p.view.Top, p.wide, p.view.H}
+		return area{p.view.Left, p.view.Top, p.wide, p.view.H}
 	}
 	e := edges(b, origin)
 	return area{b.X + e[3], b.Y + p.offY + e[0], b.W - e[1] - e[3], b.H - e[0] - e[2]}
