@@ -599,7 +599,7 @@ func (h *shared) goOn(end bool) {
 	} else {
 		h.goes = true
 	}
-	if end {
+	if end && !h.at.iso.Terminate(func() {}) {
 		h.at.iso.Ask(v8.AskEnd)
 	}
 }

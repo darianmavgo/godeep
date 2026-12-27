@@ -49,6 +49,11 @@ func (iso *Isolate) asked(ctx Ctx) error {
 	for w := iso.asks.Swap(0); w != 0; w &= w - 1 {
 		a := Ask(1) << bits.TrailingZeros32(w)
 		if a == AskEnd {
+			if ba := codeOf(iso.top); iso.ending != nil && (ba == nil || ba.Internal()) {
+				defer iso.Ask(AskEnd) // not the host's own code
+				continue
+			}
+			iso.asks.Or(w & (w - 1))
 			return Terminated
 		}
 		if fn := iso.onAsk[a]; fn != nil {

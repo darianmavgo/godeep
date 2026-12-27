@@ -66,6 +66,8 @@ type Isolate struct {
 	waiters      []waiter
 	re           regExpState
 	checks       *checks // while nothing may have a side effect, or nil
+	ending       func()  // of Terminate, until a script has ended for it
+	entered      bool    // whether hears wants to know of calls
 	draining     bool
 	jobBase      *ignition.CallInfo     // top of the stack when the current job began
 	passing      bool                   // the next reaction hands a rejection on (finally)
@@ -390,8 +392,8 @@ func (iso *Isolate) Enter(c *ignition.CallInfo) error {
 	iso.top = c
 	iso.depth++
 	iso.slots += cost
-	if iso.dbg != nil {
-		iso.dbg.enter(c)
+	if iso.entered {
+		return iso.hears(c)
 	}
 	return nil
 }

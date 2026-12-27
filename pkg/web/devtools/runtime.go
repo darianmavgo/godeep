@@ -55,6 +55,7 @@ func newRuntime(s *Session) Part {
 			"enable":                          r.enable,
 			"disable":                         r.disable,
 			"runIfWaitingForDebugger":         func(*Call) (any, error) { s.Resume(); return nil, nil },
+			"terminateExecution":              r.terminate,
 			"evaluate":                        r.evaluate,
 			"callFunctionOn":                  r.callFunctionOn,
 			"awaitPromise":                    r.awaitPromise,
@@ -472,6 +473,28 @@ func (h *how) group() string {
 		return ""
 	}
 	return *h.Group
+}
+
+// terminate ends the script that runs, or else the next one. The answer comes when it has.
+func (r *scripts) terminate(c *Call) (any, error) {
+	h := r.s.shared.Load()
+	if h == nil {
+		return nil, nil
+	}
+	all := h.all()
+	if slices.ContainsFunc(all, func(e *engine) bool { return e.iso.Terminating() }) {
+		return nil, errors.New("There is current termination request in progress")
+	}
+	answer := c.Later()
+	for _, e := range all {
+		e.iso.Terminate(func() {
+			for _, e := range all {
+				e.iso.Spare()
+			}
+			answer(nil, nil)
+		})
+	}
+	return nil, nil
 }
 
 func (r *scripts) evaluate(c *Call) (result any, err error) {

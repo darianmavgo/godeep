@@ -46,6 +46,9 @@ func (iso *Isolate) DrainMicrotasks(ctx context.Context) error {
 		if err := iso.runJob(ctx, job); err != nil {
 			failed = err
 		}
+		if iso.dropped() || len(iso.microtasks) == 0 {
+			break
+		}
 		if i > 1024 && i*2 > len(iso.microtasks) {
 			iso.microtasks = append(iso.microtasks[:0], iso.microtasks[i+1:]...)
 			i = -1

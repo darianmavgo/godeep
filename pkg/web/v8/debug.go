@@ -157,6 +157,7 @@ func (iso *Isolate) Debug() *Debugger {
 		d := &Debugger{iso: iso, cfg: iso.cfg, scripts: map[*Script]*debugScript{}, step: StepNone, next: StepNone}
 		d.clearStepping()
 		iso.dbg = d
+		iso.listen()
 		iso.cfg.SparkplugThreshold = 0 // every function gets a copy of its code
 	}
 	return iso.dbg
@@ -174,6 +175,7 @@ func (d *Debugger) Close() {
 	d.scripts = nil
 	if d.iso.dbg == d {
 		d.iso.dbg, d.iso.cfg = nil, d.cfg
+		d.iso.listen()
 	}
 }
 

@@ -619,6 +619,7 @@ func (w *world) thrown(err error, group string) (*RemoteObject, *exceptionDetail
 	real, _ := w.in.Thrown(err)
 	var je *ignition.JSException
 	if !errors.As(real, &je) {
+		w.in.Isolate.Ended()
 		return nil, nil, errors.New("Execution was terminated")
 	}
 	as := withPreview
