@@ -74,5 +74,6 @@ func (iso *Isolate) EnterRealm(r *value.Intrinsics) *value.Intrinsics {
 func (iso *Isolate) adopt(ba *ignition.BytecodeArray) {
 	if src := ba.Src(); src != nil {
 		src.Realm = iso.realm()
+		iso.numbered(src)
 	}
 }

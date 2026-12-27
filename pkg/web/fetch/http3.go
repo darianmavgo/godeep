@@ -257,31 +257,34 @@ func (f *Fetcher) h3Worked(u *url.URL) {
 }
 
 func (f *Fetcher) http3Transport() http.RoundTripper {
-	f.h3Once.Do(func() {
-		t := &http3.Transport{
-			TLSClientConfig: &tls.Config{
-				MinVersion: tls.VersionTLS13,
-				Time:       f.Now,
-			},
-			QUICConfig:         quicConfig(f.Mode()),
-			DisableCompression: true,
-			Dial: func(ctx context.Context, addr string, tc *tls.Config, qc *quic.Config) (*quic.Conn, error) {
-				return f.openQUIC(ctx, addr, tc, qc, false)
-			},
+	f.clientMu.Lock()
+	defer f.clientMu.Unlock()
+	if f.h3RT != nil {
+		return f.h3RT
+	}
+	t := &http3.Transport{
+		TLSClientConfig: &tls.Config{
+			MinVersion: tls.VersionTLS13,
+			Time:       f.Now,
+		},
+		QUICConfig:         quicConfig(f.Mode()),
+		DisableCompression: true,
+		Dial: func(ctx context.Context, addr string, tc *tls.Config, qc *quic.Config) (*quic.Conn, error) {
+			return f.openQUIC(ctx, addr, tc, qc, false)
+		},
+	}
+	if m := f.Mode(); m.Get("connection.sender") == "chromium" {
+		t.MaxResponseHeaderBytes = m.Int("http3.max_header_list")
+		t.Style = http3.Style{
+			TableRoom: uint64(m.Int("http3.table_bytes")), TableStreams: uint64(m.Int("http3.table_streams")),
+			Reserved: m.Bool("http3.reserved"), Priorities: m.Bool("http3.priority_frames"),
 		}
-		if m := f.Mode(); m.Get("connection.sender") == "chromium" {
-			t.MaxResponseHeaderBytes = m.Int("http3.max_header_list")
-			t.Style = http3.Style{
-				TableRoom: uint64(m.Int("http3.table_bytes")), TableStreams: uint64(m.Int("http3.table_streams")),
-				Reserved: m.Bool("http3.reserved"), Priorities: m.Bool("http3.priority_frames"),
-			}
-			t.EnableDatagrams, t.QUICConfig.EnableDatagrams = true, true
-			if s, err := wire.Of(m); err == nil {
-				f.keepSessions(&s)
-				t.Arrange, f.h3TLS = s.Arrange3, s.OverQUIC
-			}
+		t.EnableDatagrams, t.QUICConfig.EnableDatagrams = true, true
+		if s, err := wire.Of(m); err == nil {
+			f.keepSessions(&s)
+			t.Arrange, f.h3TLS = s.Arrange3, s.OverQUIC
 		}
-		f.h3RT = t
-	})
+	}
+	f.h3RT = t
 	return f.h3RT
 }

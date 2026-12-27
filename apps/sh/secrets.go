@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"text/tabwriter"
+	"time"
 
 	"godeep/kernel/proc"
 	"godeep/pkg/settings"
@@ -44,6 +45,85 @@ func imageSecrets(ctx context.Context, st *settings.Store) {
 		var auth map[string]map[string]any
 		if json.Unmarshal(raw, &auth) == nil {
 			mergeImageAIAuth(ctx, st, auth)
+		}
+	}
+	if raw, err := secretsFS.ReadFile("secrets/web_accounts.json"); err == nil {
+		var accounts []imageWebAccount
+		if json.Unmarshal(raw, &accounts) == nil {
+			mergeImageWebAccounts(ctx, st, accounts)
+		}
+	}
+}
+
+type imageWebStorage struct {
+	Origin string `json:"origin"`
+	Key    string `json:"key"`
+	Value  string `json:"value"`
+}
+
+type imageWebAccount struct {
+	Account      string               `json:"account"`
+	Provider     string               `json:"provider"`
+	UpdatedMS    int64                `json:"updated_ms"`
+	Cookies      []settings.WebCookie `json:"cookies"`
+	LocalStorage []imageWebStorage    `json:"local_storage"`
+}
+
+func mergeImageWebAccounts(ctx context.Context, st *settings.Store, accounts []imageWebAccount) {
+	if st == nil || len(accounts) == 0 {
+		return
+	}
+	const gomiumNS = "godeep/apps/gomium/gomiumgio"
+	type googlePref struct {
+		Email     string `json:"email"`
+		UpdatedMS int64  `json:"updated_ms,omitempty"`
+	}
+	type ckey struct {
+		domain       string
+		hostOnly     bool
+		path         string
+		name         string
+		partitionKey string
+	}
+	stamp := func(c settings.WebCookie) int64 {
+		if c.LastUpdateMS > 0 {
+			return c.LastUpdateMS
+		}
+		return c.CreatedMS
+	}
+	nowMS := time.Now().UnixMilli()
+	existing, err := st.WebCookiesLoad(ctx, nowMS)
+	if err != nil {
+		return
+	}
+	byKey := make(map[ckey]settings.WebCookie, len(existing))
+	for _, c := range existing {
+		byKey[ckey{c.Domain, c.HostOnly, c.Path, c.Name, c.PartitionKey}] = c
+	}
+	for _, a := range accounts {
+		if a.Provider == "google" && a.Account != "" {
+			var cur googlePref
+			ok, gerr := st.Get(ctx, gomiumNS, "google_account", &cur)
+			if gerr == nil && (!ok || cur.Email == "" || a.UpdatedMS > cur.UpdatedMS) {
+				_ = st.Put(ctx, gomiumNS, "google_account", googlePref{Email: a.Account, UpdatedMS: a.UpdatedMS})
+			}
+		}
+		for _, cand := range a.Cookies {
+			if cand.ExpiresMS > 0 && cand.ExpiresMS <= nowMS {
+				continue
+			}
+			k := ckey{cand.Domain, cand.HostOnly, cand.Path, cand.Name, cand.PartitionKey}
+			if cur, ok := byKey[k]; ok && stamp(cur) >= stamp(cand) {
+				continue
+			}
+			if st.WebCookiePut(ctx, cand) == nil {
+				byKey[k] = cand
+			}
+		}
+		for _, e := range a.LocalStorage {
+			if _, ok, gerr := st.WebStorageGet(ctx, e.Origin, e.Key); gerr == nil && !ok {
+				_ = st.WebStorageSet(ctx, e.Origin, e.Key, e.Value)
+			}
 		}
 	}
 }

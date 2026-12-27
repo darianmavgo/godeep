@@ -86,6 +86,42 @@ func (e *Encoder) SelfTest(ctx context.Context) (string, error) {
 	if err != nil {
 		return note, err
 	}
+	for _, rc := range []struct {
+		name string
+		in   Params
+	}{
+		{"640x480 H.264 RC 4 Mbps + forceKey", Params{Width: 640, Height: 480, FPSNum: 30, FPSDen: 1, GOP: 30, Quality: 60, Profile: High, BitRate: 4_000_000, Thrifty: true}},
+		{"640x480 HEVC Main RC 4 Mbps + forceKey", Params{Codec: CodecHEVC, Width: 640, Height: 480, FPSNum: 30, FPSDen: 1, GOP: 30, Quality: 60, Profile: ProfileHEVCMain, BitRate: 4_000_000}},
+	} {
+		t0 := time.Now()
+		v, err := e.Open(ctx, rc.in)
+		if err != nil {
+			return note, fmt.Errorf("%s: %w", rc.name, err)
+		}
+		opened := time.Since(t0)
+		sizes := make([]int, 0, 4)
+		for n := 0; n < 4; n++ {
+			if n == 2 {
+				v.ForceKeyFrame()
+			}
+			b, err := v.Encode(ctx, testPicture(rc.in.Width, rc.in.Height, n))
+			if err != nil {
+				_ = v.Close()
+				return note, fmt.Errorf("%s: %w", rc.name, err)
+			}
+			if len(b) == 0 {
+				_ = v.Close()
+				return note, fmt.Errorf("%s: picture %d is empty", rc.name, n)
+			}
+			sizes = append(sizes, len(b))
+		}
+		t0 = time.Now()
+		if err := v.Close(); err != nil {
+			return note, fmt.Errorf("%s: %w", rc.name, err)
+		}
+		note += fmt.Sprintf("%s: 4 pictures of %v bytes (opened in %v, closed in %v)\n",
+			rc.name, sizes, opened.Round(time.Millisecond), time.Since(t0).Round(time.Millisecond))
+	}
 	note += e.Devices()[0]
 	switch {
 	case differ > 0:

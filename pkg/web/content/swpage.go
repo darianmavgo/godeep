@@ -50,7 +50,12 @@ func (o *Options) FetchPage(in *Incoming) func(context.Context, fetch.Request) {
 	by := *o
 	f := by.Fetcher
 	if by.NoWorkerPages || by.Broadcast == nil || !by.Broadcast.outlives() || by.Opaque {
-		return func(ctx context.Context, r fetch.Request) { in.Fetch(came.steps.watch(ctx), f, asAgain(r, by.Visit)) }
+		return func(ctx context.Context, r fetch.Request) {
+			if f != nil && f.Mode().Bool("preference.https_only_mode_enabled") {
+				ctx = fetch.WithUpgrades(ctx)
+			}
+			in.Fetch(came.steps.watch(ctx), f, asAgain(r, by.Visit))
+		}
 	}
 	h, nav, client, ports := by.Broadcast.serviceWorkers(), &swRequest{Reload: by.Visit == "reload"}, "", (*portHub)(nil)
 	if by.Visit == "back_forward" {
@@ -61,6 +66,9 @@ func (o *Options) FetchPage(in *Incoming) func(context.Context, fetch.Request) {
 		client = h.clientIn(by.Window)
 	}
 	return func(ctx context.Context, r fetch.Request) {
+		if f != nil && f.Mode().Bool("preference.https_only_mode_enabled") {
+			ctx = fetch.WithUpgrades(ctx)
+		}
 		in.fetch(came.steps.watch(ctx), asAgain(r, by.Visit), func(ctx context.Context, r fetch.Request) (*fetch.Response, error) {
 			return h.document(ctx, r, client, nav, by.came, f.Do, func(u *url.URL) *Page {
 				// Who the worker for u starts with: there is no page yet.

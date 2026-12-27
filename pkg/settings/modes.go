@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -415,11 +416,13 @@ func texts(db *sqlite3.Conn, sql string) (out [][]string, err error) {
 }
 
 // BrowserMode is the mode called name, or with "" the one that was chosen
-// (Chromium's if none was). Whatever goes wrong, there is a mode to use.
+// (chromium162 if none was). Whatever goes wrong, there is a mode to use.
 func (s *Store) BrowserMode(ctx context.Context, name string) (*mode.Mode, error) {
 	t, err := s.BrowserModes(ctx)
 	if name == "" {
-		name = mode.Today
+		name = cmp.Or(s.ChosenBrowserMode(ctx), mode.Default)
+	} else {
+		name = mode.Renamed(strings.ToLower(name))
 	}
 	m, merr := t.Mode(name, mode.Platform())
 	if merr != nil {
@@ -442,9 +445,10 @@ func (s *Store) ChosenBrowserMode(ctx context.Context) string {
 	return mode.Renamed(n)
 }
 
-// ChooseBrowserMode keeps the mode called name as the user's choice. The browser
-// doesn't start in it for now: that is mode.Today unless a launch names another.
+// ChooseBrowserMode keeps the mode called name as the user's choice for future
+// launches.
 func (s *Store) ChooseBrowserMode(ctx context.Context, name string) error {
+	name = mode.Renamed(strings.ToLower(name))
 	t, err := s.BrowserModes(ctx)
 	if err != nil {
 		return err

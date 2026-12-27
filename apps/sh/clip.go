@@ -104,6 +104,7 @@ func copyClipboard(ctx context.Context, env Env, explicitAddr string, data []byt
 	if env.Clipboard != nil {
 		env.Clipboard.Set(data)
 	}
+	recordClipHistory(ctx, env, data)
 	if HostClipboardWrite != nil && len(data) > 0 {
 		HostClipboardWrite(string(data))
 	}

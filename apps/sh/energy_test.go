@@ -43,6 +43,83 @@ func TestScreenStage(t *testing.T) {
 	}
 }
 
+func TestShouldLidShutdown(t *testing.T) {
+	t0 := time.Unix(10000, 0)
+	cases := []struct {
+		name string
+		now  time.Time
+		f    lidSafetyFacts
+		want bool
+	}{
+		{
+			name: "open lid never shuts down",
+			now:  t0.Add(time.Hour),
+			f:    lidSafetyFacts{lid: false, lidPref: "sleep", closedAt: t0, tempC: 90, hasBattery: true, batteryPct: 2},
+			want: false,
+		},
+		{
+			name: "lid pref nothing never shuts down",
+			now:  t0.Add(time.Hour),
+			f:    lidSafetyFacts{lid: true, lidPref: "nothing", closedAt: t0, tempC: 90, hasBattery: true, batteryPct: 2},
+			want: false,
+		},
+		{
+			name: "external monitor clamshell never shuts down",
+			now:  t0.Add(time.Hour),
+			f:    lidSafetyFacts{lid: true, lidPref: "sleep", monitor: true, closedAt: t0, tempC: 90, hasBattery: true, batteryPct: 2},
+			want: false,
+		},
+		{
+			name: "brief close on battery stays in instant-wake sleep",
+			now:  t0.Add(5 * time.Minute),
+			f:    lidSafetyFacts{lid: true, lidPref: "sleep", closedAt: t0, tempC: 45, hasBattery: true, batteryPct: 60},
+			want: false,
+		},
+		{
+			name: "prolonged close on battery shuts down after 15m",
+			now:  t0.Add(lidBatteryPowerOff),
+			f:    lidSafetyFacts{lid: true, lidPref: "sleep", closedAt: t0, tempC: 45, hasBattery: true, batteryPct: 60},
+			want: true,
+		},
+		{
+			name: "prolonged close on charger stays up when cool",
+			now:  t0.Add(2 * time.Hour),
+			f:    lidSafetyFacts{lid: true, lidPref: "sleep", charger: true, closedAt: t0, tempC: 55, hasBattery: true, batteryPct: 80},
+			want: false,
+		},
+		{
+			name: "critical battery while closed shuts down immediately",
+			now:  t0.Add(10 * time.Second),
+			f:    lidSafetyFacts{lid: true, lidPref: "sleep", closedAt: t0, tempC: 40, hasBattery: true, batteryPct: 5},
+			want: true,
+		},
+		{
+			name: "unknown battery pct does not falsely trigger critical battery",
+			now:  t0.Add(10 * time.Second),
+			f:    lidSafetyFacts{lid: true, lidPref: "sleep", closedAt: t0, tempC: 40, hasBattery: false, batteryPct: 0},
+			want: false,
+		},
+		{
+			name: "hot on battery while closed shuts down immediately",
+			now:  t0.Add(10 * time.Second),
+			f:    lidSafetyFacts{lid: true, lidPref: "sleep", closedAt: t0, tempC: lidHotBatteryC, hasBattery: true, batteryPct: 80},
+			want: true,
+		},
+		{
+			name: "hot on charger while closed shuts down at charger threshold",
+			now:  t0.Add(10 * time.Second),
+			f:    lidSafetyFacts{lid: true, lidPref: "sleep", charger: true, closedAt: t0, tempC: lidHotChargerC, hasBattery: true, batteryPct: 80},
+			want: true,
+		},
+	}
+	for _, tc := range cases {
+		reason, got := shouldLidShutdown(tc.now, tc.f)
+		if got != tc.want {
+			t.Errorf("%s: got (%v, %q), want %v", tc.name, got, reason, tc.want)
+		}
+	}
+}
+
 func TestEnergySet(t *testing.T) {
 	for args, want := range map[string]energyPref{
 		"limit 80":            {5, 10, "sleep", "auto", "auto", 80},

@@ -28,6 +28,26 @@ func TestParseCLIArgs(t *testing.T) {
 			t.Errorf("%q was taken", args)
 		}
 	}
+	for _, tc := range []struct {
+		args       []string
+		wantMode   string
+		wantTarget string
+	}{
+		{[]string{"Chromium162"}, "chromium162", ""},
+		{[]string{"chromium162", "example.com"}, "chromium162", "example.com"},
+		{[]string{"--mode", "Chromium162"}, "chromium162", ""},
+		{[]string{"--mode=Chromium162", "example.com"}, "chromium162", "example.com"},
+		{[]string{"--mode", "gomium162", "example.com"}, "gomium162", "example.com"},
+	} {
+		got, err := ParseCLIArgs(tc.args)
+		if err != nil {
+			t.Errorf("%q: %v", tc.args, err)
+			continue
+		}
+		if got.Mode != tc.wantMode || got.Target != tc.wantTarget {
+			t.Errorf("%q: mode=%q target=%q, want mode=%q target=%q", tc.args, got.Mode, got.Target, tc.wantMode, tc.wantTarget)
+		}
+	}
 }
 
 func TestHeadless(t *testing.T) {

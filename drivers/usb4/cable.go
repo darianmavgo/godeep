@@ -105,6 +105,10 @@ const (
 	CD321xIntelVIDStat  = 0x59 // mode_status u8, attention_vdo le32, enter_vdo le16, device_mode le16
 	CD321xDataStatus    = 0x5f
 	dsDataConnection    = 1 << 0
+	dsDPConnection      = 1 << 8
+	dsDPPinAssignMask   = 3 << 10
+	dsDPPinAssignShift  = 10
+	dsDPHPD             = 1 << 14
 	dsTBTConnection     = 1 << 16
 	dsOpticalCable      = 1 << 18
 	dsActiveLinkTrain   = 1 << 20
@@ -133,6 +137,14 @@ func DataMode(dataStatus uint32) Mode {
 
 // Reversed reports the plug orientation from the CD321x STATUS register.
 func Reversed(status uint32) bool { return status&statusUpsideDown != 0 }
+
+// DPStatus decodes DisplayPort Alt-Mode status bits from CD321x DATA_STATUS.
+func DPStatus(dataStatus uint32) (connected bool, hpd bool, pinAssign uint8) {
+	if dataStatus&dsDataConnection == 0 || dataStatus&dsDPConnection == 0 {
+		return false, false, 0
+	}
+	return true, dataStatus&dsDPHPD != 0, uint8((dataStatus & dsDPPinAssignMask) >> dsDPPinAssignShift)
+}
 
 // TBTModes builds the cable and device mode VDOs from DATA_STATUS and the
 // Intel VID status block (register CD321xIntelVIDStat, read in full).

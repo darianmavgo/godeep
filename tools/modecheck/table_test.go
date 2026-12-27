@@ -190,6 +190,29 @@ var effects = map[string]effect{
 
 	"media.h264": {"true", inJS + "media.canPlayType", `avc1.42E01E\"":"maybe`},
 	"media.aac":  {"true", inJS + "media.canPlayType", `mp4a.40.2\"":"probably`},
+
+	"preference.enable_do_not_track":                     {"true", inJS + "navigator.doNotTrack", "1"},
+	"preference.universal_optout.enabled":                {"true", inReq + "/index.html sec-gpc", "1"},
+	"preference.webkit.webprefs.minimum_font_size":       {"", "", "pkg/web/content: TestPrivacyAndMinFontModePrefs"},
+	"preference.webkit.webprefs.encrypted_media_enabled": {"", "", "pkg/web/content: TestEncryptedMediaEnabledPref"},
+	"preference.https_only_mode_enabled":                 {"", "", "apps/gomium/gomiumgio: TestHTTPSOnlyMode"},
+	"preference.ntp.shortcust_visible":                   {"", "", "apps/gomium/gomiumgio: TestSettingsPage"},
+
+	"site_permission.cookies":                {"", "", "pkg/web/content: TestSitePermissionCookies"},
+	"site_permission.images":                 {"", "", "pkg/web/content: TestSitePermissionImages"},
+	"site_permission.notifications":          {"", "", "pkg/web/content: TestSitePermissionNotifications"},
+	"site_permission.durable-storage":        {"", "", "pkg/web/content: TestSitePermissionDurableStorage"},
+	"site_permission.autoplay":               {"", "", "pkg/web/content: TestSitePermissionAutoplay"},
+	"site_permission.mixed-script":           {"", "", "pkg/web/content: TestSitePermissionMixedScript"},
+	"site_permission.storage-access":         {"", "", "pkg/web/content: TestSitePermissionStorageAccess"},
+	"site_permission.window-placement":       {"", "", "pkg/web/content: TestSitePermissionWindowPlacement"},
+	"site_permission.local-fonts":            {"", "", "pkg/web/content: TestSitePermissionLocalFonts"},
+	"site_permission.idle-detection":         {"", "", "pkg/web/content: TestSitePermissionIdleDetection"},
+	"site_permission.auto-picture-in-picture": {"", "", "pkg/web/content: TestSitePermissionAutoPictureInPicture"},
+	"site_permission.automatic-fullscreen":   {"", "", "pkg/web/content: TestSitePermissionAutomaticFullscreen"},
+	"site_permission.speaker-selection":      {"", "", "pkg/web/content: TestSitePermissionSpeakerSelection"},
+	"site_permission.keyboard-lock":          {"", "", "pkg/web/content: TestSitePermissionKeyboardLock"},
+	"site_permission.pointer-lock":           {"", "", "pkg/web/content: TestSitePermissionPointerLock"},
 }
 
 const moreTags = `<link rel=stylesheet href=/more/low.css fetchpriority=low><link rel=stylesheet href=/more/unused.css media=print>

@@ -124,6 +124,48 @@ func (w *Window) toggleBookmark(rawURL, title string) bool {
 	return true
 }
 
+// bookmarkableTabs are the open tabs whose addresses can be bookmarked, in
+// strip order without duplicates.
+func (w *Window) bookmarkableTabs() (out []*Tab) {
+	seen := map[string]bool{}
+	for _, t := range w.tabs {
+		u := strings.TrimSpace(t.currentURL())
+		if u == "" || isBuiltInURL(u) || seen[u] {
+			continue
+		}
+		seen[u] = true
+		out = append(out, t)
+	}
+	return out
+}
+
+// bookmarkAllTabs saves every bookmarkable open tab into a new folder
+// (chrome::BookmarkAllTabs).
+func (w *Window) bookmarkAllTabs() bool {
+	tabs := w.bookmarkableTabs()
+	if len(tabs) == 0 || w.saved == nil {
+		return false
+	}
+	children := make([]*settings.WebBookmarkNode, 0, len(tabs))
+	for _, t := range tabs {
+		u := strings.TrimSpace(t.currentURL())
+		title := strings.TrimSpace(t.title())
+		if title == "" || title == "New Tab" || title == "Could not open it" {
+			title = u
+		}
+		children = append(children, &settings.WebBookmarkNode{URL: u, Title: title})
+	}
+	if err := w.editMarks(func(root *settings.WebBookmarkNode) error {
+		in := newMarksFolder(root)
+		in.Children = append(in.Children, &settings.WebBookmarkNode{Title: "New folder", Children: children})
+		return nil
+	}); err != nil {
+		return false
+	}
+	w.syncMarks()
+	return true
+}
+
 // awaitHistory waits until the visits so far are in the store.
 func (w *Window) awaitHistory(ctx context.Context) {
 	if done := w.historyKept.Load(); done != nil {

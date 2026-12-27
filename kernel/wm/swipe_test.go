@@ -71,3 +71,60 @@ func TestSwipeIgnoresVertical(t *testing.T) {
 		t.Fatalf("vertical %d", d)
 	}
 }
+
+func TestGestureTracker(t *testing.T) {
+	run := func(fingers, dx, dy int) Gesture {
+		var g gestureTracker
+		for i := range fingers {
+			g.touch(touchAt(i, true, i*10, 100))
+		}
+		var out Gesture
+		for i := range fingers {
+			if got := g.touch(touchAt(i, true, i*10+dx, 100+dy)); got != GestureNone {
+				out = got
+			}
+		}
+		return out
+	}
+
+	// 1 and 2 fingers ignored
+	if got := run(1, 200, 0); got != GestureNone {
+		t.Errorf("1 finger = %v", got)
+	}
+	if got := run(2, 0, 200); got != GestureNone {
+		t.Errorf("2 fingers = %v", got)
+	}
+
+	// 3- and 4-finger directional swipes
+	for _, n := range []int{3, 4} {
+		if got := run(n, 120, 0); got != GestureSpaceRight {
+			t.Errorf("%df right = %v", n, got)
+		}
+		if got := run(n, -120, 0); got != GestureSpaceLeft {
+			t.Errorf("%df left = %v", n, got)
+		}
+		if got := run(n, 0, 120); got != GestureMissionControl {
+			t.Errorf("%df up = %v", n, got)
+		}
+		if got := run(n, 0, -120); got != GestureAppExpose {
+			t.Errorf("%df down = %v", n, got)
+		}
+	}
+
+	// 4-finger radial spread -> Show Desktop
+	var g gestureTracker
+	start := [4][2]int{{100, 100}, {120, 100}, {100, 120}, {120, 120}}
+	end := [4][2]int{{0, 0}, {220, 0}, {0, 220}, {220, 220}}
+	for i, pt := range start {
+		g.touch(touchAt(i, true, pt[0], pt[1]))
+	}
+	var got Gesture
+	for i, pt := range end {
+		if x := g.touch(touchAt(i, true, pt[0], pt[1])); x != GestureNone {
+			got = x
+		}
+	}
+	if got != GestureShowDesktop {
+		t.Errorf("4f spread = %v, want GestureShowDesktop", got)
+	}
+}

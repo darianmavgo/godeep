@@ -49,6 +49,7 @@ type JSProxy struct {
 	Revoked        bool
 	Callable, Ctor bool
 	Masked         bool // passes for undefined in typeof, == and conditions: document.all
+	Host           bool // made by a host script: tools take it for a plain object
 	// Far, if set, does what is done to the object instead: it stands for one
 	// of another Isolate (ignition.Far).
 	Far any
@@ -443,9 +444,23 @@ func (st *ShapeTree) NewHidden(desc string) *Symbol {
 }
 
 // NewPrivateKey makes the symbol for private name desc (with its #) of one
-// class evaluation.
-func (st *ShapeTree) NewPrivateKey(desc string) *Symbol {
-	return &Symbol{Desc: desc, Key: privatePrefix + fmt.Sprint(st.newID()) + desc}
+// class evaluation. Tools don't show those of host scripts.
+func (st *ShapeTree) NewPrivateKey(desc string, host bool) *Symbol {
+	mark := ""
+	if host {
+		mark = "~"
+	}
+	return &Symbol{Desc: desc, Key: privatePrefix + fmt.Sprint(st.newID()) + mark + desc}
+}
+
+// PrivateName is the name (with its #) that private key k was made for, unless a
+// host script did.
+func PrivateName(k string) (string, bool) {
+	if !IsPrivateKey(k) {
+		return "", false
+	}
+	k = strings.TrimLeft(k[len(privatePrefix):], "0123456789")
+	return k, strings.HasPrefix(k, "#")
 }
 
 // Float64ToFloat16 rounds a float64 to the nearest binary16, ties to even.

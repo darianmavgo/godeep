@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"godeep/drivers/apple/dart"
+	"godeep/drivers/apple/dcp/iomfb"
 	"godeep/kernel/fdt"
 )
 
@@ -25,6 +26,11 @@ func iomfbFromFDT(n *fdt.Node, c *FDTConfig) {
 			p.WidthMM = u32(ch, "width-mm")
 			p.HeightMM = u32(ch, "height-mm")
 			p.MaxBrightness = u32(ch, "apple,max-brightness")
+			if edr := u32(ch, "apple,edr-potential-headroom"); edr != 0 {
+				p.EDRCeiling = iomfb.EDRCeiling(uint32(edr))
+			} else if edr := u32(ch, "EDRPotentialHeadroom"); edr != 0 {
+				p.EDRCeiling = iomfb.EDRCeiling(uint32(edr))
+			}
 			c.Panel = p
 		}
 		if ch.Name == "piodma" {

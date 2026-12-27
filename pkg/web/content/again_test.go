@@ -1,11 +1,14 @@
 package content
 
 import (
+	"context"
 	"fmt"
 	"image"
+	"image/color"
 	"math"
 	"math/rand/v2"
 	"strings"
+	"sync"
 	"testing"
 
 	"godeep/pkg/web/css"
@@ -320,5 +323,262 @@ func TestPaintPlayerTime(t *testing.T) {
 		if p.RenderViewport(whole, 1, nil); differ(img.Pix, whole.Pix) >= 0 {
 			t.Errorf("%s: the parts alone give another picture than the whole page", set)
 		}
+	}
+}
+
+// Redrawing a visible canvas inside a scaled/blurred ancestor repaints only
+// that ancestor's region, and redrawing hidden or detached canvases is a no-op.
+func TestPaintCanvasRedraw(t *testing.T) {
+	p, err := LoadHTMLWithOptions(t.Context(), "https://example.test/", `<!doctype html><style>
+		html,body{margin:0;background:#111}
+		#glow{position:absolute;left:40px;top:40px;width:100px;height:60px;transform:scale(1.5,2);filter:blur(8px)}
+		#glow canvas{position:absolute;inset:0;width:100%;height:100%}
+		#hidden{display:none}
+		</style>
+		<div id=glow><canvas id=c width=20 height=10></canvas></div>
+		<canvas id=hidden width=20 height=10></canvas>
+		<script>
+		window.paintC = (col) => { const x = c.getContext('2d'); x.fillStyle = col; x.fillRect(0, 0, 20, 10); };
+		window.paintHidden = (col) => { const x = hidden.getContext('2d'); x.fillStyle = col; x.fillRect(0, 0, 20, 10); };
+		window.off = document.createElement('canvas'); off.width = 20; off.height = 10;
+		window.paintOff = (col) => { const x = off.getContext('2d'); x.fillStyle = col; x.fillRect(0, 0, 20, 10); };
+		paintC('#ff0000');
+		</script>`,
+		Options{ViewportWidth: 400, ViewportHeight: 300})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	p.ShowMotion()
+	img, whole := image.NewNRGBA(image.Rect(0, 0, 400, 300)), image.NewNRGBA(image.Rect(0, 0, 400, 300))
+	p.RenderViewport(img, 1, nil)
+	p.TakeDirty()
+	p.TakeMoved()
+
+	if err := p.Runtime.Eval(`paintC('#00ff00')`, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if p.TakeDirty() {
+		t.Fatalf("visible canvas redraw marked whole page dirty")
+	}
+	parts := p.TakeMoved()
+	if len(parts) == 0 {
+		t.Fatalf("visible canvas redraw reported no moved parts")
+	}
+	for _, r := range parts {
+		p.PaintPart(img, 1, r)
+	}
+	if p.RenderViewport(whole, 1, nil); differ(img.Pix, whole.Pix) >= 0 {
+		t.Fatalf("partial canvas repaint differs from full RenderViewport (parts=%v)", parts)
+	}
+
+	// Hidden and detached canvases must not dirty the page or report moved parts.
+	if err := p.Runtime.Eval(`paintHidden('#0000ff'); paintOff('#ffff00')`, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if p.TakeDirty() {
+		t.Fatalf("hidden/detached canvas redraw marked page dirty")
+	}
+	if got := p.TakeMoved(); len(got) != 0 {
+		t.Fatalf("hidden/detached canvas redraw reported moved parts: %v", got)
+	}
+}
+
+// Restyling a non-shared inline SVG on a page that also has <use> repaints
+// only the SVG's region and matches a full RenderViewport pixel-for-pixel.
+func TestPaintInlineSVGWithUse(t *testing.T) {
+	p, err := LoadHTMLWithOptions(t.Context(), "https://example.test/", `<!doctype html><style>
+		html,body{margin:0;background:#fff}
+		.on rect{fill:#00aa44}
+		.off rect{fill:#cc2233}
+		</style>
+		<svg width=40 height=40><defs><circle id=dot cx=20 cy=20 r=8 fill=#222></circle></defs></svg>
+		<svg width=40 height=40><use href="#dot"></use></svg>
+		<div id=wrap><svg id=btn class=off width=60 height=40><rect x=5 y=5 width=50 height=30></rect></svg></div>`+
+		strings.Repeat("<p>surrounding text</p>", 10)+`<script></script>`,
+		Options{ViewportWidth: 400, ViewportHeight: 300})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	p.ShowMotion()
+	img, whole := image.NewNRGBA(image.Rect(0, 0, 400, 300)), image.NewNRGBA(image.Rect(0, 0, 400, 300))
+	p.RenderViewport(img, 1, nil)
+	p.TakeDirty()
+	p.TakeMoved()
+
+	if err := p.Runtime.Eval(`document.getElementById('btn').setAttribute('class', 'on')`, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if p.TakeDirty() {
+		t.Fatalf("non-shared inline SVG restyle marked whole page dirty despite <use> elsewhere")
+	}
+	parts := p.TakeMoved()
+	if len(parts) == 0 {
+		t.Fatalf("inline SVG restyle reported no moved parts")
+	}
+	for _, r := range parts {
+		p.PaintPart(img, 1, r)
+	}
+	if p.RenderViewport(whole, 1, nil); differ(img.Pix, whole.Pix) >= 0 {
+		t.Fatalf("partial inline SVG repaint differs from full RenderViewport (parts=%v)", parts)
+	}
+}
+
+// TestBlitVideos verifies overlay-masked direct video blitting, scanline run
+// caching, invalidation after overlay repaints, and fallback when >50% of a
+// video is occluded.
+func TestBlitVideos(t *testing.T) {
+	p, err := LoadHTMLWithOptions(t.Context(), "https://example.test/", `<!doctype html><style>
+		html,body{margin:0;background:#000}
+		#wrap{position:relative;width:100px;height:60px}
+		#v{position:absolute;left:0;top:0;width:100px;height:60px;display:block}
+		#ov{position:absolute;left:10px;top:10px;width:20px;height:10px;background:#ffffff}
+		</style>
+		<div id=wrap><video id=v width=100 height=60></video><div id=ov></div></div>`+
+		strings.Repeat("<p>surrounding text</p>", 20)+`<script></script>`,
+		Options{ViewportWidth: 200, ViewportHeight: 120})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	p.ShowMotion()
+
+	fill := func(c color.NRGBA) *image.NRGBA {
+		im := image.NewNRGBA(image.Rect(0, 0, 100, 60))
+		for y := 0; y < 60; y++ {
+			for x := 0; x < 100; x++ {
+				im.SetNRGBA(x, y, c)
+			}
+		}
+		return im
+	}
+
+	var vNode *dom.Node
+	p.Doc.Walk(func(n *dom.Node) {
+		if n.Get("id") == "v" {
+			vNode = n
+		}
+	})
+	if vNode == nil {
+		t.Fatal("missing <video> node")
+	}
+
+	red := fill(color.NRGBA{R: 200, G: 10, B: 10, A: 255})
+	green := fill(color.NRGBA{R: 10, G: 200, B: 20, A: 255})
+	blue := fill(color.NRGBA{R: 10, G: 40, B: 220, A: 255})
+	purple := fill(color.NRGBA{R: 180, G: 20, B: 200, A: 255})
+
+	plCtx, plCancel := context.WithCancel(t.Context())
+	pl := &mediaPlayer{node: vNode, gen: 1, ctx: plCtx, cancel: plCancel}
+	pl.wake = sync.NewCond(&pl.mu)
+	pl.pic = &mediaPicture{size: image.Pt(100, 60), frame: red, pl: pl}
+	p.mediaEls = &mediaHost{players: map[int]*mediaPlayer{1: pl}}
+	p.setPicture(vNode, pl.pic)
+	p.boxDirty = true
+
+	dst := image.NewNRGBA(image.Rect(0, 0, 200, 120))
+	p.RenderViewport(dst, 1, nil)
+	p.TakeDirty()
+	p.TakeMoved()
+
+	var cache VideoBlitCache
+	viewPx := image.Pt(200, 120)
+
+	// Frame 1: builds cached runs and preserves white overlay at (10,10)-(30,20).
+	pl.pic.frame = green
+	pl.late.dirty = true
+	if !p.HasDirtyVideos() {
+		t.Fatal("expected HasDirtyVideos to be true")
+	}
+	blitted, fallback := p.BlitVideos(dst, 1, &cache, 1, 0, viewPx)
+	if len(blitted) != 1 || len(fallback) != 0 {
+		t.Fatalf("frame 1: got blitted=%v fallback=%v", blitted, fallback)
+	}
+	if p.HasDirtyVideos() {
+		t.Fatal("expected HasDirtyVideos to be false after BlitVideos")
+	}
+	if got := dst.NRGBAAt(5, 5); got != (color.NRGBA{R: 10, G: 200, B: 20, A: 255}) {
+		t.Fatalf("frame 1 unoccluded pixel = %v, want green", got)
+	}
+	if got := dst.NRGBAAt(15, 15); got != (color.NRGBA{R: 255, G: 255, B: 255, A: 255}) {
+		t.Fatalf("frame 1 overlay pixel = %v, want white", got)
+	}
+	e1 := cache.entries[pl]
+	if e1 == nil {
+		t.Fatal("frame 1 did not populate cache entry")
+	}
+
+	// Frame 2: reuses the exact same cached entry and keeps overlay intact.
+	pl.pic.frame = blue
+	pl.late.dirty = true
+	blitted, fallback = p.BlitVideos(dst, 1, &cache, 1, 0, viewPx)
+	if len(blitted) != 1 || len(fallback) != 0 {
+		t.Fatalf("frame 2: got blitted=%v fallback=%v", blitted, fallback)
+	}
+	if cache.entries[pl] != e1 {
+		t.Fatal("frame 2 did not reuse cached videoBlitEntry")
+	}
+	if got := dst.NRGBAAt(5, 5); got != (color.NRGBA{R: 10, G: 40, B: 220, A: 255}) {
+		t.Fatalf("frame 2 unoccluded pixel = %v, want blue", got)
+	}
+	if got := dst.NRGBAAt(15, 15); got != (color.NRGBA{R: 255, G: 255, B: 255, A: 255}) {
+		t.Fatalf("frame 2 overlay pixel = %v, want white", got)
+	}
+
+	// Move/resize overlay, repaint it via PaintPart, and invalidate cache.
+	if err := p.Runtime.Eval(`ov.style.left='40px'; ov.style.width='20px'; ov.style.background='#ffff00'`, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if d := p.TakeDirty(); d {
+		t.Fatalf("overlay change marked whole page dirty: %s", p.TakeDirtyWhy())
+	}
+	parts := p.TakeMoved()
+	if len(parts) == 0 {
+		t.Fatal("overlay change reported no moved parts")
+	}
+	for _, r := range parts {
+		part := p.PaintPart(dst, 1, r)
+		cache.Invalidate(part)
+	}
+	if cache.entries[pl] != nil {
+		t.Fatal("expected cache entry to be invalidated after overlapping PaintPart")
+	}
+
+	// Frame 3: recomputes mask, unmasks old overlay spot (15,15), protects new overlay (45,15).
+	pl.pic.frame = purple
+	pl.late.dirty = true
+	blitted, fallback = p.BlitVideos(dst, 1, &cache, 1, 0, viewPx)
+	if len(blitted) != 1 || len(fallback) != 0 {
+		t.Fatalf("frame 3: got blitted=%v fallback=%v", blitted, fallback)
+	}
+	if got := dst.NRGBAAt(15, 15); got != (color.NRGBA{R: 180, G: 20, B: 200, A: 255}) {
+		t.Fatalf("frame 3 old overlay pixel = %v, want purple", got)
+	}
+	if got := dst.NRGBAAt(45, 15); got != (color.NRGBA{R: 255, G: 255, B: 0, A: 255}) {
+		t.Fatalf("frame 3 new overlay pixel = %v, want yellow", got)
+	}
+
+	// Occlude >50% of the video: must fall back to PaintPart and drop cache entry.
+	if err := p.Runtime.Eval(`ov.style.left='0px'; ov.style.top='0px'; ov.style.width='80px'; ov.style.height='60px'`, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if d := p.TakeDirty(); d {
+		p.RenderViewport(dst, 1, nil)
+		cache.Clear()
+	} else {
+		for _, r := range p.TakeMoved() {
+			part := p.PaintPart(dst, 1, r)
+			cache.Invalidate(part)
+		}
+	}
+	pl.pic.frame = red
+	pl.late.dirty = true
+	blitted, fallback = p.BlitVideos(dst, 1, &cache, 1, 0, viewPx)
+	if len(blitted) != 0 || len(fallback) != 1 {
+		t.Fatalf("occluded frame: got blitted=%v fallback=%v, want 0/1", blitted, fallback)
+	}
+	if cache.entries[pl] != nil {
+		t.Fatal("occluded frame must not leave cache entry")
 	}
 }

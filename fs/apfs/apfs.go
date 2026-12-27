@@ -145,11 +145,12 @@ type nxSuperblock struct {
 
 // VolumeInfo describes a volume inside an APFS container.
 type VolumeInfo struct {
-	Index     int
-	OID       uint64
-	Name      string
-	Role      uint16
-	Encrypted bool
+	Index           int
+	OID             uint64
+	Name            string
+	Role            uint16
+	Encrypted       bool
+	VolumeGroupUUID string
 }
 
 // apsbInfo holds parsed fields from apfs_superblock_t.
@@ -165,6 +166,7 @@ type apsbInfo struct {
 	volName      string
 	role         uint16
 	encrypted    bool
+	volGroupUUID string
 }
 
 // FS is a read-only APFS volume implementing io/fs.FS, fs.StatFS,
@@ -216,11 +218,12 @@ func Volumes(r io.ReaderAt) ([]VolumeInfo, error) {
 	out := make([]VolumeInfo, 0, len(vols))
 	for i, v := range vols {
 		out = append(out, VolumeInfo{
-			Index:     i,
-			OID:       v.oid,
-			Name:      v.apsb.volName,
-			Role:      v.apsb.role,
-			Encrypted: v.apsb.encrypted,
+			Index:           i,
+			OID:             v.oid,
+			Name:            v.apsb.volName,
+			Role:            v.apsb.role,
+			Encrypted:       v.apsb.encrypted,
+			VolumeGroupUUID: v.apsb.volGroupUUID,
 		})
 	}
 	return out, nil
@@ -565,6 +568,22 @@ func parseAPSB(blk []byte) (*apsbInfo, error) {
 	fsFlags := le.Uint64(blk[0x108:])
 	cryptoFlags := le.Uint32(blk[0x64:])
 	encrypted := (fsFlags&apfsFSUnencrypted) == 0 || (fsFlags&apfsFSOneKey) != 0
+	var vgUUID string
+	if len(blk) >= 0x400 {
+		vg := blk[0x3F0:0x400]
+		allZero := true
+		for _, b := range vg {
+			if b != 0 {
+				allZero = false
+				break
+			}
+		}
+		if !allZero {
+			vgUUID = fmt.Sprintf("%02X%02X%02X%02X-%02X%02X-%02X%02X-%02X%02X-%02X%02X%02X%02X%02X%02X",
+				vg[0], vg[1], vg[2], vg[3], vg[4], vg[5], vg[6], vg[7],
+				vg[8], vg[9], vg[10], vg[11], vg[12], vg[13], vg[14], vg[15])
+		}
+	}
 	return &apsbInfo{
 		xid:          le.Uint64(blk[0x10:]),
 		fsIndex:      le.Uint32(blk[0x24:]),
@@ -577,6 +596,7 @@ func parseAPSB(blk []byte) (*apsbInfo, error) {
 		volName:      strings.TrimSpace(string(rawName)),
 		role:         le.Uint16(blk[0x3C4:]),
 		encrypted:    encrypted,
+		volGroupUUID: vgUUID,
 	}, nil
 }
 

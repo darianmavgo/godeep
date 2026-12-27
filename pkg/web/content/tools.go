@@ -1,0 +1,108 @@
+package content
+
+import (
+	"errors"
+	"time"
+
+	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/js"
+)
+
+// What the developer tools (package devtools) do with a page.
+
+// ForTools runs fn, which runs scripts for the person at the tools: the page's
+// policies for eval are not for those.
+func (p *Page) ForTools(fn func(r *js.Runtime)) error {
+	if err := p.EnsureJS(); err != nil {
+		return err
+	}
+	p.Runtime.AllowEval(true)
+	p.Runtime.NeedTrust(p.csp.TrustedTypes(), true)
+	defer func() {
+		p.restrictEval()
+		if p.stylesDirty {
+			p.RefreshStyles()
+		}
+	}()
+	fn(p.Runtime)
+	return nil
+}
+
+// The sources of what the browser itself says in the console (ConsoleEntry.Source).
+const (
+	FromXML            = "xml"
+	FromJavaScript     = "javascript"
+	FromNetwork        = "network"
+	FromStorage        = "storage"
+	FromRendering      = "rendering"
+	FromSecurity       = "security"
+	FromDeprecation    = "deprecation"
+	FromWorker         = "worker"
+	FromViolation      = "violation"
+	FromIntervention   = "intervention"
+	FromRecommendation = "recommendation"
+	FromOther          = "other"
+)
+
+// AddNote is AddConsole with the part of the browser that says it, as Chromium
+// names them.
+func (p *Page) AddNote(source, level, text string) { p.note(source, level, text, text) }
+
+// WatchNotes has fn told of what the browser says from now on, from any goroutine. It
+// returns what it has said, how much of that is gone, and what ends it.
+func (p *Page) WatchNotes(fn func(ConsoleEntry)) (before []ConsoleEntry, gone int, stop func()) {
+	p.devtoolsMu.Lock()
+	defer p.devtoolsMu.Unlock()
+	if p.noteWatch == nil {
+		p.noteWatch = map[int]func(ConsoleEntry){}
+	}
+	p.noteWatches++
+	id := p.noteWatches
+	p.noteWatch[id] = fn
+	return append(before, p.notes...), p.notesGone, func() {
+		p.devtoolsMu.Lock()
+		defer p.devtoolsMu.Unlock()
+		delete(p.noteWatch, id)
+	}
+}
+
+// ForgetNotes is for a console that was cleared.
+func (p *Page) ForgetNotes() {
+	p.devtoolsMu.Lock()
+	defer p.devtoolsMu.Unlock()
+	p.notes, p.notesGone = nil, 0
+}
+
+// maxNotes is how many Chromium keeps (console_message_storage.cc).
+const maxNotes = 1000
+
+// showNote gives those who watch what the browser says.
+func (p *Page) showNote(source, level, text, url string) {
+	if p.onNote != nil {
+		p.onNote(source, level, text, url)
+	}
+	e := ConsoleEntry{Time: time.Now().UnixMilli(), Source: source, Level: level, Text: text, URL: url}
+	p.devtoolsMu.Lock()
+	if len(p.notes) == maxNotes {
+		p.notes = append(p.notes[:0:0], p.notes[1:]...)
+		p.notesGone++
+	}
+	p.notes = append(p.notes, e)
+	var l []func(ConsoleEntry)
+	for _, fn := range p.noteWatch {
+		l = append(l, fn)
+	}
+	p.devtoolsMu.Unlock()
+	for _, fn := range l {
+		fn(e)
+	}
+}
+
+// statusOf is the status of the answer that err is about; 0 if there was none.
+func statusOf(err error) int {
+	var bad *fetch.StatusError
+	if errors.As(err, &bad) {
+		return bad.Status
+	}
+	return 0
+}
