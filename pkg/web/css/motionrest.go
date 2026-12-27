@@ -53,13 +53,9 @@ func (st *Style) declares(prop string) (string, bool) {
 						continue
 					}
 				}
-				rank := [...]int{OriginUA: 1, OriginInner: 2, OriginAuthor: 3, OriginOuter: 4}[r.Origin]
-				place := r.place
-				if d.Important {
-					rank = [...]int{OriginUA: 5, OriginOuter: 6, OriginAuthor: 7, OriginInner: 8}[r.Origin]
-					if r.Spec[0] != 0xffff {
-						place = unlayered - place
-					}
+				rank, place := r.Origin.rank(d.Important), r.place
+				if d.Important && r.Spec[0] != 0xffff {
+					place = unlayered - place
 				}
 				if key, order := cascadeKey(rank<<12|int(place), r.Spec), r.base+d.Order; !found || best.beatenBy(key, r.near, order) {
 					best, found = winner{key: key, near: r.near, order: order, val: plainMath(prop, d.Value)}, true

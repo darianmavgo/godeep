@@ -1,0 +1,94 @@
+SENT GET x.example.test/set elsewhere=false
+GOT GET x.example.test/set http://example.test false
+  secure=1; Secure [SecureOnly] domain=x.example.test expires=-1 httpOnly=false name=secure path=/ priority=Medium secure=true session=true size=7 sourcePort=12345 sourceScheme=Secure value=1
+  none=1; SameSite=None [SameSiteNoneInsecure] domain=x.example.test expires=-1 httpOnly=false name=none path=/ priority=Medium sameSite=None secure=false session=true size=5 sourcePort=12345 sourceScheme=NonSecure value=1
+  otherdomain=1; Domain=other.test [InvalidDomain] none
+  suffix=1; Domain=test [InvalidDomain] none
+  __Secure-p=1 [InvalidPrefix] none
+  __Host-h=1; Secure; Path=/; Domain=examp [InvalidPrefix] none
+  BIG=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx [NameValuePairExceedsMaxSize] none
+  ctl=a?b [DisallowedCharacter] none
+  = [NoCookieContent] none
+   [NoCookieContent] none
+  two=1; Secure; SameSite=None; Domain=oth [InvalidDomain] none
+SENT GET x.example.test/deep/a elsewhere=false
+  [] domain=x.example.test expires=-1 httpOnly=false name=deep path=/deep priority=Medium secure=false session=true size=5 sourcePort=12345 sourceScheme=NonSecure value=1
+  [] domain=x.example.test expires=-1 httpOnly=false name=ok path=/ priority=Medium secure=false session=true size=3 sourcePort=12345 sourceScheme=NonSecure value=1
+  [] domain=.example.test expires=-1 httpOnly=false name=dom path=/ priority=Medium secure=false session=true size=4 sourcePort=12345 sourceScheme=NonSecure value=1
+  [] domain=x.example.test expires=-1 httpOnly=false name=strict path=/ priority=Medium sameSite=Strict secure=false session=true size=7 sourcePort=12345 sourceScheme=NonSecure value=1
+  [] domain=x.example.test expires=-1 httpOnly=false name=lax path=/ priority=Medium sameSite=Lax secure=false session=true size=4 sourcePort=12345 sourceScheme=NonSecure value=1
+  [] domain=x.example.test expires=-1 httpOnly=true name=http path=/ priority=Medium secure=false session=true size=5 sourcePort=12345 sourceScheme=NonSecure value=1
+  [] domain=x.example.test expires=later httpOnly=false name=kept path=/ priority=High secure=false session=false size=5 sourcePort=12345 sourceScheme=NonSecure value=1
+GOT GET x.example.test/deep/a http://example.test false
+SENT GET x.example.test/same elsewhere=false
+  [NotOnPath] domain=x.example.test expires=-1 httpOnly=false name=deep path=/deep priority=Medium secure=false session=true size=5 sourcePort=12345 sourceScheme=NonSecure value=1
+  [] domain=x.example.test expires=-1 httpOnly=false name=ok path=/ priority=Medium secure=false session=true size=3 sourcePort=12345 sourceScheme=NonSecure value=1
+  [] domain=.example.test expires=-1 httpOnly=false name=dom path=/ priority=Medium secure=false session=true size=4 sourcePort=12345 sourceScheme=NonSecure value=1
+  [] domain=x.example.test expires=-1 httpOnly=false name=strict path=/ priority=Medium sameSite=Strict secure=false session=true size=7 sourcePort=12345 sourceScheme=NonSecure value=1
+  [] domain=x.example.test expires=-1 httpOnly=false name=lax path=/ priority=Medium sameSite=Lax secure=false session=true size=4 sourcePort=12345 sourceScheme=NonSecure value=1
+  [] domain=x.example.test expires=-1 httpOnly=true name=http path=/ priority=Medium secure=false session=true size=5 sourcePort=12345 sourceScheme=NonSecure value=1
+  [] domain=x.example.test expires=later httpOnly=false name=kept path=/ priority=High secure=false session=false size=5 sourcePort=12345 sourceScheme=NonSecure value=1
+GOT GET x.example.test/same http://example.test false
+SENT GET x.example.test/omit elsewhere=false
+GOT GET x.example.test/omit http://example.test false
+SENT GET y.example.test/sibling elsewhere=false
+  [NotOnPath DomainMismatch] domain=x.example.test expires=-1 httpOnly=false name=deep path=/deep priority=Medium secure=false session=true size=5 sourcePort=12345 sourceScheme=NonSecure value=1
+  [DomainMismatch] domain=x.example.test expires=-1 httpOnly=false name=ok path=/ priority=Medium secure=false session=true size=3 sourcePort=12345 sourceScheme=NonSecure value=1
+  [DomainMismatch] domain=x.example.test expires=-1 httpOnly=false name=strict path=/ priority=Medium sameSite=Strict secure=false session=true size=7 sourcePort=12345 sourceScheme=NonSecure value=1
+  [DomainMismatch] domain=x.example.test expires=-1 httpOnly=false name=lax path=/ priority=Medium sameSite=Lax secure=false session=true size=4 sourcePort=12345 sourceScheme=NonSecure value=1
+  [DomainMismatch] domain=x.example.test expires=-1 httpOnly=true name=http path=/ priority=Medium secure=false session=true size=5 sourcePort=12345 sourceScheme=NonSecure value=1
+  [DomainMismatch] domain=x.example.test expires=later httpOnly=false name=kept path=/ priority=High secure=false session=false size=5 sourcePort=12345 sourceScheme=NonSecure value=1
+  [] domain=.example.test expires=-1 httpOnly=false name=dom path=/ priority=Medium secure=false session=true size=4 sourcePort=12345 sourceScheme=NonSecure value=1
+GOT GET y.example.test/sibling http://example.test false
+SENT GET other.test/set-other elsewhere=false
+GOT GET other.test/set-other http://example.test true
+  ok=1 [SchemefulSameSiteUnspecifiedTreatedAsLax] domain=other.test expires=-1 httpOnly=false name=ok path=/ priority=Medium secure=false session=true size=3 sourcePort=12345 sourceScheme=NonSecure value=1
+  secure=1; Secure [SecureOnly SchemefulSameSiteUnspecifiedTreatedAsLax] domain=other.test expires=-1 httpOnly=false name=secure path=/ priority=Medium secure=true session=true size=7 sourcePort=12345 sourceScheme=Secure value=1
+  none=1; SameSite=None [SameSiteNoneInsecure] domain=other.test expires=-1 httpOnly=false name=none path=/ priority=Medium sameSite=None secure=false session=true size=5 sourcePort=12345 sourceScheme=NonSecure value=1
+  otherdomain=1; Domain=other.test [SchemefulSameSiteUnspecifiedTreatedAsLax] domain=.other.test expires=-1 httpOnly=false name=otherdomain path=/ priority=Medium secure=false session=true size=12 sourcePort=12345 sourceScheme=NonSecure value=1
+  suffix=1; Domain=test [InvalidDomain] none
+  dom=1; Domain=example.test [InvalidDomain] none
+  __Secure-p=1 [InvalidPrefix] none
+  __Host-h=1; Secure; Path=/; Domain=examp [InvalidDomain InvalidPrefix] none
+  BIG=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx [NameValuePairExceedsMaxSize] none
+  strict=1; SameSite=Strict [SchemefulSameSiteStrict] domain=other.test expires=-1 httpOnly=false name=strict path=/ priority=Medium sameSite=Strict secure=false session=true size=7 sourcePort=12345 sourceScheme=NonSecure value=1
+  lax=1; SameSite=Lax [SchemefulSameSiteLax] domain=other.test expires=-1 httpOnly=false name=lax path=/ priority=Medium sameSite=Lax secure=false session=true size=4 sourcePort=12345 sourceScheme=NonSecure value=1
+  ctl=a?b [DisallowedCharacter] none
+  = [NoCookieContent] none
+   [NoCookieContent] none
+  deep=1; Path=/deep [SchemefulSameSiteUnspecifiedTreatedAsLax] domain=other.test expires=-1 httpOnly=false name=deep path=/deep priority=Medium secure=false session=true size=5 sourcePort=12345 sourceScheme=NonSecure value=1
+  http=1; HttpOnly [SchemefulSameSiteUnspecifiedTreatedAsLax] domain=other.test expires=-1 httpOnly=true name=http path=/ priority=Medium secure=false session=true size=5 sourcePort=12345 sourceScheme=NonSecure value=1
+  old=1; Max-Age=0 [SchemefulSameSiteUnspecifiedTreatedAsLax] domain=other.test expires=0 httpOnly=false name=old path=/ priority=Medium secure=false session=false size=4 sourcePort=12345 sourceScheme=NonSecure value=1
+  kept=1; Max-Age=100000; Priority=High [SchemefulSameSiteUnspecifiedTreatedAsLax] domain=other.test expires=later httpOnly=false name=kept path=/ priority=High secure=false session=false size=5 sourcePort=12345 sourceScheme=NonSecure value=1
+  two=1; Secure; SameSite=None; Domain=oth [SecureOnly] domain=.other.test expires=-1 httpOnly=false name=two path=/ priority=Medium sameSite=None secure=true session=true size=4 sourcePort=12345 sourceScheme=Secure value=1
+SENT GET other.test/start elsewhere=false
+GOT GET other.test/start http://other.test false
+SENT GET x.example.test/cross elsewhere=false
+  [NotOnPath SchemefulSameSiteUnspecifiedTreatedAsLax] domain=x.example.test expires=-1 httpOnly=false name=deep path=/deep priority=Medium secure=false session=true size=5 sourcePort=12345 sourceScheme=NonSecure value=1
+  [SchemefulSameSiteUnspecifiedTreatedAsLax] domain=x.example.test expires=-1 httpOnly=false name=ok path=/ priority=Medium secure=false session=true size=3 sourcePort=12345 sourceScheme=NonSecure value=1
+  [SchemefulSameSiteUnspecifiedTreatedAsLax] domain=.example.test expires=-1 httpOnly=false name=dom path=/ priority=Medium secure=false session=true size=4 sourcePort=12345 sourceScheme=NonSecure value=1
+  [SchemefulSameSiteStrict] domain=x.example.test expires=-1 httpOnly=false name=strict path=/ priority=Medium sameSite=Strict secure=false session=true size=7 sourcePort=12345 sourceScheme=NonSecure value=1
+  [SchemefulSameSiteLax] domain=x.example.test expires=-1 httpOnly=false name=lax path=/ priority=Medium sameSite=Lax secure=false session=true size=4 sourcePort=12345 sourceScheme=NonSecure value=1
+  [SchemefulSameSiteUnspecifiedTreatedAsLax] domain=x.example.test expires=-1 httpOnly=true name=http path=/ priority=Medium secure=false session=true size=5 sourcePort=12345 sourceScheme=NonSecure value=1
+  [SchemefulSameSiteUnspecifiedTreatedAsLax] domain=x.example.test expires=later httpOnly=false name=kept path=/ priority=High secure=false session=false size=5 sourcePort=12345 sourceScheme=NonSecure value=1
+GOT GET x.example.test/cross http://other.test true
+SENT GET x.example.test/crossplain elsewhere=false
+GOT GET x.example.test/crossplain http://other.test true
+SENT POST x.example.test/crosspost elsewhere=false
+  [NotOnPath SchemefulSameSiteUnspecifiedTreatedAsLax] domain=x.example.test expires=-1 httpOnly=false name=deep path=/deep priority=Medium secure=false session=true size=5 sourcePort=12345 sourceScheme=NonSecure value=1
+  [SchemefulSameSiteUnspecifiedTreatedAsLax] domain=x.example.test expires=-1 httpOnly=false name=ok path=/ priority=Medium secure=false session=true size=3 sourcePort=12345 sourceScheme=NonSecure value=1
+  [SchemefulSameSiteUnspecifiedTreatedAsLax] domain=.example.test expires=-1 httpOnly=false name=dom path=/ priority=Medium secure=false session=true size=4 sourcePort=12345 sourceScheme=NonSecure value=1
+  [SchemefulSameSiteStrict] domain=x.example.test expires=-1 httpOnly=false name=strict path=/ priority=Medium sameSite=Strict secure=false session=true size=7 sourcePort=12345 sourceScheme=NonSecure value=1
+  [SchemefulSameSiteLax] domain=x.example.test expires=-1 httpOnly=false name=lax path=/ priority=Medium sameSite=Lax secure=false session=true size=4 sourcePort=12345 sourceScheme=NonSecure value=1
+  [SchemefulSameSiteUnspecifiedTreatedAsLax] domain=x.example.test expires=-1 httpOnly=true name=http path=/ priority=Medium secure=false session=true size=5 sourcePort=12345 sourceScheme=NonSecure value=1
+  [SchemefulSameSiteUnspecifiedTreatedAsLax] domain=x.example.test expires=later httpOnly=false name=kept path=/ priority=High secure=false session=false size=5 sourcePort=12345 sourceScheme=NonSecure value=1
+GOT POST x.example.test/crosspost http://other.test true
+SENT GET x.example.test/img elsewhere=false
+  [NotOnPath SchemefulSameSiteUnspecifiedTreatedAsLax] domain=x.example.test expires=-1 httpOnly=false name=deep path=/deep priority=Medium secure=false session=true size=5 sourcePort=12345 sourceScheme=NonSecure value=1
+  [SchemefulSameSiteUnspecifiedTreatedAsLax] domain=x.example.test expires=-1 httpOnly=false name=ok path=/ priority=Medium secure=false session=true size=3 sourcePort=12345 sourceScheme=NonSecure value=1
+  [SchemefulSameSiteUnspecifiedTreatedAsLax] domain=.example.test expires=-1 httpOnly=false name=dom path=/ priority=Medium secure=false session=true size=4 sourcePort=12345 sourceScheme=NonSecure value=1
+  [SchemefulSameSiteStrict] domain=x.example.test expires=-1 httpOnly=false name=strict path=/ priority=Medium sameSite=Strict secure=false session=true size=7 sourcePort=12345 sourceScheme=NonSecure value=1
+  [SchemefulSameSiteLax] domain=x.example.test expires=-1 httpOnly=false name=lax path=/ priority=Medium sameSite=Lax secure=false session=true size=4 sourcePort=12345 sourceScheme=NonSecure value=1
+  [SchemefulSameSiteUnspecifiedTreatedAsLax] domain=x.example.test expires=-1 httpOnly=true name=http path=/ priority=Medium secure=false session=true size=5 sourcePort=12345 sourceScheme=NonSecure value=1
+  [SchemefulSameSiteUnspecifiedTreatedAsLax] domain=x.example.test expires=later httpOnly=false name=kept path=/ priority=High secure=false session=false size=5 sourcePort=12345 sourceScheme=NonSecure value=1
+GOT GET x.example.test/img http://other.test true
