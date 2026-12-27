@@ -126,6 +126,17 @@ func stringText(v string) string {
 	return b.String()
 }
 
+// Registered is what the custom property name is registered as, if it is.
+func (s *Styler) Registered(name string) (p Property, ok bool) {
+	if s.rs != nil {
+		p, ok = s.rs.props[name]
+	}
+	return p, ok
+}
+
+// Fits reports whether v is a value for p.
+func (p Property) Fits(v string) bool { return p.fits(v) }
+
 // Register makes props the custom properties that scripts have registered, which
 // win over the rules of sheets. props must not be modified afterwards.
 func (s *Styler) Register(props map[string]Property) {

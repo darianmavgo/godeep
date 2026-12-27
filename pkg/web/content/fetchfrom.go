@@ -90,13 +90,12 @@ func (p *Page) from(el *dom.Node) fetchFrom {
 		f.blocking = blocksPainting(el)
 	}
 	if first := p.preloadBefore(el); f.by != nil && f.by.Type == "parser" && first != nil {
-		f.by.Line, f.by.Col = int(first.Line)+1, int(first.Col)+1
+		f.by.Line, f.by.Col, f.by.Preload = int(first.Line)+1, int(first.Col)+1, true
 	}
-	if f.by != nil && (el.Tag == "script" || el.Tag == "link") {
-		if f.by.Blocks = "NonBlocking"; f.blocking {
-			f.by.Blocks = "Blocking"
-		} else if el.Tag == "script" && p.fromParser(el) && stopsParser(el) {
-			f.by.Blocks = "InBodyParserBlocking"
+	if f.by != nil {
+		f.by.Blocks = p.blocksAs(el)
+		if el.Tag == "link" {
+			f.by.Preload = f.by.Preload || hasWord(el.Get("rel"), "preload") || hasWord(el.Get("rel"), "modulepreload")
 		}
 	}
 	if !el.IsPicture() {
@@ -261,6 +260,35 @@ func (p *Page) chosenReferrer(u *url.URL, a []any) string {
 // stopsParser reports whether the parser waits for the script el.
 func stopsParser(el *dom.Node) bool {
 	return !el.HasAttr("async") && !el.HasAttr("defer") && !strings.EqualFold(strings.TrimSpace(el.Get("type")), "module")
+}
+
+// blocksAs is what Chromium calls the hold that el, which has a file, has on painting:
+// ComputePendingSheetTypeAndRenderBlockingBehavior, the preload scanner and ScriptLoader.
+func (p *Page) blocksAs(el *dom.Node) string {
+	sheet := el.Tag == "style" || el.Tag == "link" && hasWord(el.Get("rel"), "stylesheet")
+	parsed, asked := p.fromParser(el), hasWord(el.Get("blocking"), "render")
+	switch {
+	case !sheet && el.Tag == "link":
+		return "NonBlocking"
+	case !sheet && el.Tag != "script":
+		return ""
+	case sheet && (!p.matches(el) || hasWord(el.Get("rel"), "alternate")):
+		return "NonBlocking"
+	case parsed && (sheet || stopsParser(el)):
+		for n := el.Parent; n != nil; n = n.Parent {
+			if n.Tag == "body" {
+				return "InBodyParserBlocking"
+			}
+		}
+		return "Blocking"
+	case asked:
+		return "Blocking"
+	case sheet:
+		return "NonBlockingDynamic"
+	case parsed && el.HasAttr("async"):
+		return "PotentiallyBlocking"
+	}
+	return "NonBlocking"
 }
 
 // blocksPainting reports whether el, which the parser made, is a style sheet or a
