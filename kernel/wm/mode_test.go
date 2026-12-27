@@ -383,17 +383,28 @@ func TestDefaultHalfAndBesidePlacement(t *testing.T) {
 		t.Fatal("expected SetOwnBar to send taller content size on Resizes()")
 	}
 
-	// 5. With empty desktop, NewWindowBeside opens at requested size.
+	// 5. With empty desktop, NewWindowBeside and NewWindow open full work area,
+	// and a second app window opens half-screen.
 	term1Cancel()
 	webCancel()
 	waitWins(0)
-	solo, err := m.NewWindowBeside(ctx, "Gomium", 1100, 800)
+	wantMacFull := work.Inset(m.th.GapsOut)
+	soloCtx, soloCancel := context.WithCancel(ctx)
+	solo, err := m.NewWindowBeside(soloCtx, "Gomium", 1100, 800)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := solo.Bounds().Size(); got != image.Pt(1100, 800) {
-		t.Fatalf("empty desktop NewWindowBeside size = %v, want 1100x800", got)
+	if got := solo.frame(); got != wantMacFull {
+		t.Fatalf("empty desktop NewWindowBeside frame = %v, want full %v", got, wantMacFull)
 	}
+	second, err := m.NewWindow(ctx, "Settings", 640, 480)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := second.frame(); got != wantLeft && got != wantRight {
+		t.Fatalf("second NewWindow frame = %v, want half (%v or %v)", got, wantLeft, wantRight)
+	}
+	soloCancel()
 
 	// 6. In tiling mode, NewHalfWindowOn still tiles normally.
 	m2 := modeScene(t, image.Pt(1600, 900), 1, "bar-omarchy", func(th *Theme) {

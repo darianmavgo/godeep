@@ -1035,8 +1035,8 @@ func (m *Manager) NewHalfWindowOn(ctx context.Context, title string, w, h, ws in
 }
 
 // NewWindowBeside opens a window in the unoccupied half of the work area when
-// exactly one half is occupied in floating mode; otherwise it uses default
-// placement (or tiles normally when Theme.Tiling is enabled).
+// another window is already open in floating mode, or full work area when the
+// workspace is empty (and tiles normally when Theme.Tiling is enabled).
 func (m *Manager) NewWindowBeside(ctx context.Context, title string, w, h int) (*Window, error) {
 	return m.openAs(ctx, title, w, h, 0, false, onTop{}, openBeside)
 }
@@ -1069,28 +1069,24 @@ func (m *Manager) openAs(ctx context.Context, title string, w, h, ws int, float 
 		win.floating, win.panel = float || !m.th.Tiling, float
 		g := m.th.Gap
 		work := m.workRect(win.ws)
-		placedHalf := false
+		placed := false
 		if !float && !ov.on && win.floating && m.size.X > 0 && m.size.Y > 0 {
-			switch place {
-			case openHalf:
-				mode, _, _ := m.pickHalfSide(win.ws)
-				slot := snapRectFor(work, mode, m.th.GapsOut, m.th.GapsIn)
-				win.w = max(1, min(8192, slot.Dx()-2*m.th.BorderW))
-				win.h = max(1, min(8192, slot.Dy()-win.titleH()-2*m.th.BorderW))
-				win.at = image.Pt(slot.Min.X+m.th.BorderW, slot.Min.Y+win.titleH()+m.th.BorderW)
-				placedHalf = true
-			case openBeside:
-				mode, leftOcc, rightOcc := m.pickHalfSide(win.ws)
-				if leftOcc != rightOcc {
-					slot := snapRectFor(work, mode, m.th.GapsOut, m.th.GapsIn)
-					win.w = max(1, min(8192, slot.Dx()-2*m.th.BorderW))
-					win.h = max(1, min(8192, slot.Dy()-win.titleH()-2*m.th.BorderW))
-					win.at = image.Pt(slot.Min.X+m.th.BorderW, slot.Min.Y+win.titleH()+m.th.BorderW)
-					placedHalf = true
-				}
+			mode, leftOcc, rightOcc := m.pickHalfSide(win.ws)
+			var slot image.Rectangle
+			switch {
+			case place == openHalf:
+				slot = snapRectFor(work, mode, m.th.GapsOut, m.th.GapsIn)
+			case !leftOcc && !rightOcc:
+				slot = work.Inset(m.th.GapsOut)
+			default:
+				slot = snapRectFor(work, mode, m.th.GapsOut, m.th.GapsIn)
 			}
+			win.w = max(1, min(8192, slot.Dx()-2*m.th.BorderW))
+			win.h = max(1, min(8192, slot.Dy()-win.titleH()-2*m.th.BorderW))
+			win.at = image.Pt(slot.Min.X+m.th.BorderW, slot.Min.Y+win.titleH()+m.th.BorderW)
+			placed = true
 		}
-		if !placedHalf {
+		if !placed {
 			n := m.next % 8
 			m.next++
 			win.at = work.Min.Add(image.Pt(g+g*n, g+m.th.TitleH+g*n))
@@ -2051,31 +2047,37 @@ func (m *Manager) drawFrame(w *Window, clip image.Rectangle) {
 	f := w.frame()
 	rad := w.radius()
 	in, inRad := w.inside()
-	if th.ShadowOff > 0 {
+	if th.ShadowOff > 0 && w.fullscreen != 2 {
 		s := f.Add(image.Pt(th.ShadowOff, th.ShadowOff))
-		// only the part not under the window itself
-		for _, part := range []image.Rectangle{
-			image.Rect(f.Max.X, s.Min.Y, s.Max.X, s.Max.Y),
-			image.Rect(s.Min.X, f.Max.Y, f.Max.X, s.Max.Y),
-		} {
-			gpu.Fill(m.screen, part.Intersect(clip), th.Shadow)
+		if rad > 0 {
+			m.fillRounded(s, s, clip, rad, th.Shadow)
+		} else {
+			// only the part not under the window itself
+			for _, part := range []image.Rectangle{
+				image.Rect(f.Max.X, s.Min.Y, s.Max.X, s.Max.Y),
+				image.Rect(s.Min.X, f.Max.Y, f.Max.X, s.Max.Y),
+			} {
+				gpu.Fill(m.screen, part.Intersect(clip), th.Shadow)
+			}
 		}
 	}
-	if focused && th.BorderFocus2.A != 0 {
-		if rad > 0 {
-			m.fillGradientRounded(f, clip, th.BorderFocus, th.BorderFocus2, rad)
+	if th.BorderW > 0 && w.fullscreen != 2 {
+		if focused && th.BorderFocus2.A != 0 {
+			if rad > 0 {
+				m.fillGradientRounded(f, clip, th.BorderFocus, th.BorderFocus2, rad)
+			} else {
+				m.fillGradientBorder(f, clip, th.BorderFocus, th.BorderFocus2)
+			}
 		} else {
-			m.fillGradientBorder(f, clip, th.BorderFocus, th.BorderFocus2)
-		}
-	} else {
-		border := th.BorderIdle
-		if focused {
-			border = th.BorderFocus
-		}
-		if rad > 0 {
-			m.fillRounded(f, f, clip, rad, border)
-		} else {
-			gpu.Fill(m.screen, f.Intersect(clip), border)
+			border := th.BorderIdle
+			if focused {
+				border = th.BorderFocus
+			}
+			if rad > 0 {
+				m.fillRounded(f, f, clip, rad, border)
+			} else {
+				gpu.Fill(m.screen, f.Intersect(clip), border)
+			}
 		}
 	}
 	if w.titleH() > 0 && w.fullscreen != 2 {

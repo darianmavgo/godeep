@@ -57,6 +57,7 @@ func (p *Page) TraceFrame(r *trace.Recorder) trace.Args {
 
 // traceStart is told of a new page, whose first part took from parsed until now.
 func (p *Page) traceStart(ctx context.Context, parsed time.Time) {
+	p.reached("commit", parsed)
 	var around *trace.Page
 	if p.iframeDepth > 0 && p.joint.page != nil && p.joint.page != p {
 		around = p.joint.page.trace
@@ -108,8 +109,12 @@ func (p *Page) traceLayers(r *trace.Recorder) {
 
 // traceLoad is told of the steps of a load.
 func (p *Page) traceLoad(step string) {
+	now := time.Now()
+	if step == "DOMContentLoaded" || step == "load" {
+		p.reached(step, now)
+	}
 	if step == "DOMContentLoaded" {
-		p.moments[1] = time.Now()
+		p.moments[1] = now
 	}
 	if p.outer == nil {
 		switch step {
@@ -124,7 +129,6 @@ func (p *Page) traceLoad(step string) {
 	if r == nil {
 		return
 	}
-	now := time.Now()
 	switch step {
 	case "DOMContentLoaded":
 		p.trace.Now(r, "MarkDOMContent", trace.Timeline, p.traceMain(r))
@@ -141,6 +145,9 @@ const paintTiming = "loading,rail," + trace.Timeline
 
 // tracePainted records a paint of Paint Timing. largest is nil but for that.
 func (p *Page) tracePainted(name string, largest *part) {
+	if largest == nil {
+		p.reached(name, time.Now())
+	}
 	r := p.trace.On()
 	if r == nil {
 		return
@@ -303,6 +310,57 @@ type framesDrawn struct {
 	seq  int
 	last time.Time
 	left int // screenshots
+
+	stats domStats
+}
+
+// domStats is how large the document is, as Chromium's inspector_dom_stats has it.
+type domStats struct {
+	elements, children, depth int
+	most, deepest             *dom.Node // with the most children, and the first so deep
+}
+
+func (d *domStats) add(n *dom.Node, depth int) {
+	if n.Type == dom.TypeElement {
+		d.elements++
+	}
+	children := 0
+	for _, c := range n.Children {
+		if c.Type != dom.TypeElement {
+			continue
+		}
+		children++
+		d.add(c, depth+1)
+		if c.ShadowRoot != nil {
+			d.add(c.ShadowRoot, depth+1)
+		}
+	}
+	if children > d.children {
+		d.children, d.most = children, n
+	}
+	if depth > d.depth {
+		d.depth, d.deepest = depth, n
+	}
+}
+
+// traceStats records how large the document is, if that has changed.
+func (p *Page) traceStats(r *trace.Recorder) {
+	root := p.Doc.First("html")
+	if root == nil || !r.Wants(trace.Details) {
+		return
+	}
+	d := domStats{elements: 1, most: root, deepest: root}
+	if body := p.Doc.First("body"); body != nil {
+		d.children = 1
+		d.add(body, 1)
+	}
+	if d == p.drawn.stats {
+		return
+	}
+	p.drawn.stats = d
+	p.trace.Now(r, "DOMStats", trace.Details, p.trace.Data(r, trace.Args{"totalElements": d.elements,
+		"maxChildren": trace.Args{"numChildren": d.children, "nodeId": p.nodeID(d.most), "nodeName": nodeName(d.most)},
+		"maxDepth":    trace.Args{"depth": d.depth, "nodeId": p.nodeID(d.deepest), "nodeName": nodeName(d.deepest)}}))
 }
 
 const (
@@ -347,6 +405,9 @@ func (p *Page) traceFrame() (painted func(dst *image.NRGBA, scale float64, from 
 		if dst == nil { // there is nothing to paint
 			task()
 			return
+		}
+		if !again {
+			p.traceStats(r)
 		}
 		b := dst.Bounds()
 		x, y, w, h := float64(b.Min.X)/scale, float64(b.Min.Y)/scale, float64(b.Dx())/scale, float64(b.Dy())/scale

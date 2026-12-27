@@ -59,29 +59,7 @@ func (a *settingsApp) desktopRows() []layout.Widget {
 			}, nil)
 		})))
 	}
-	dockSide := 0
-	switch a.s.dock.Side {
-	case "left":
-		dockSide = 1
-	case "right":
-		dockSide = 2
-	}
-	setDock := func(f func(*dockPref)) {
-		f(&a.s.dock)
-		n := a.s.dock
-		setPref(a, "dock", defDock, func(v *dockPref) { *v = n })
-	}
 	rows = append(rows,
-		a.head("Dock"),
-		a.row("Show Dock", "App launcher, running dots, minimized windows and Trash in macOS mode.", a.toggle("dock-on", a.s.dock.Enabled, func(on bool) {
-			setDock(func(d *dockPref) { d.Enabled = on })
-		})),
-		a.row("Auto-hide Dock", "Hide until the pointer touches the Dock edge.", a.toggle("dock-auto", a.s.dock.AutoHide, func(on bool) {
-			setDock(func(d *dockPref) { d.AutoHide = on })
-		})),
-		a.row("Dock position", "", a.choose("dock-side", []string{"Bottom", "Left", "Right"}, dockSide, func(i int) {
-			setDock(func(d *dockPref) { d.Side = []string{"bottom", "left", "right"}[i] })
-		})),
 		a.head("Hot Corners"),
 		a.row("Top Left", "", a.choose("hc-tl", hotCornerLabels(), hotCornerIndex(a.s.hot.TopLeft), func(i int) {
 			a.s.hot.TopLeft = hotCornerOptions[i].action

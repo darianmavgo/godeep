@@ -38,17 +38,17 @@ func KeepingOf(m *mode.Mode) Keeping {
 type kept struct {
 	hush  atomic.Int32 // what is posted now can wait until the page is back
 	once  sync.Once
-	ended func()
+	ended func(why string)
 }
 
 // end has the owner close the page.
-func (k *kept) end() { k.once.Do(k.ended) }
+func (k *kept) end(why string) { k.once.Do(func() { k.ended(why) }) }
 
 // updated is what comes for the page when it isn't its owner that has it run.
 func (p *Page) updated() {
 	if k := p.kept.Load(); k != nil {
 		if k.hush.Load() == 0 {
-			k.end()
+			k.end("JavaScriptExecution")
 		}
 		return
 	}
@@ -62,18 +62,32 @@ func (p *Page) NoStore() bool { return noStore(p.arrival) }
 
 func noStore(h http.Header) bool { return fetch.NoStore(h) }
 
-// WhyNotKept is why the page can't be kept when the tab leaves it, or "".
+// ownReason is for what Chromium keeps pages in spite of.
+const ownReason = "Unknown"
+
+// CameBack is how the Back or Forward button has shown a page.
+type CameBack struct {
+	Kept bool
+	Why  string // it wasn't kept, see WhyNotKept
+}
+
+// SetBack says how the page is about to be shown, and Back what was said last; nil: it is a new one.
+func (p *Page) SetBack(b *CameBack) { p.back.Store(b) }
+func (p *Page) Back() *CameBack     { return p.back.Load() }
+
+// WhyNotKept is why the page can't be kept when the tab leaves it, or "". It is one of Chromium's
+// names for that (BackForwardCacheNotRestoredReason).
 func (p *Page) WhyNotKept() string {
 	u, err := url.Parse(p.URL)
 	switch {
 	case err != nil || !isWeb(u):
-		return "its address isn't of http or https"
+		return "SchemeNotHTTPOrHTTPS"
 	case !p.cameWell:
-		return "it isn't the answer 200 to a GET"
+		return "HTTPStatusNotOK"
 	case p.win != nil && p.win.Linked():
-		return "scripts of another window know of it"
+		return "RelatedActiveContentsExist"
 	case p.NoStore() && p.live.Load():
-		return "it has no-store, and had a WebSocket or WebRTC, or fetched something with no-store"
+		return "JsNetworkRequestReceivedCacheControlNoStoreResource"
 	}
 	return p.whyNotStill()
 }
@@ -82,44 +96,44 @@ func (p *Page) WhyNotKept() string {
 func (p *Page) whyNotStill() (why string) {
 	switch {
 	case p.Runtime != nil && !p.loadEnded, p.arriving != nil: // one without scripts has no load event
-		return "it still loads"
+		return "Loading"
 	case p.picturesCome():
-		return "pictures are still coming"
+		return "OutstandingNetworkRequestOthers"
 	case len(p.sockets) > 0:
-		return "a WebSocket is open"
+		return "WebSocket"
 	case len(p.eventStops) > 0:
-		return "an EventSource is open"
+		return "OutstandingNetworkRequestOthers"
 	case p.rtc != nil:
-		return "it uses WebRTC"
+		return "WebRTC"
 	case len(p.workers) > 0:
-		return "it has a worker"
+		return ownReason // it has a worker
 	case p.mediaEls != nil && len(p.mediaEls.players) > 0:
-		return "it has video or sound"
+		return ownReason // it has video or sound
 	case p.idb != nil && p.idb.Busy(p):
-		return "a transaction of indexedDB goes on"
+		return "IndexedDBEvent"
 	case p.asks != nil && p.asks.open.Load() > 0:
-		return "it asks for something"
+		return ownReason // it asks for something
 	case p.captures.any():
-		return "it has a camera, a microphone or the screen"
+		return "LiveMediaStreamTrack"
 	case p.full:
-		return "it has the full screen"
+		return ownReason // it has the full screen
 	}
 	for _, a := range p.answers {
 		if !a.keep {
-			return "a request goes on"
+			return "OutstandingNetworkRequestFetch"
 		}
 	}
 	if h := p.sw.Load(); h != nil && h.locks.has(p) {
-		return "it has a lock"
+		return "WebLocks"
 	}
 	if p.Runtime != nil {
 		if v, err := p.Runtime.Call("__hasChannels"); err != nil || v == true {
-			return "a BroadcastChannel is open"
+			return "BroadcastChannel"
 		}
 	}
 	for _, f := range p.frames {
 		if f.page == nil && f.asked {
-			return "a frame still loads"
+			return "SubframeIsNavigating"
 		}
 	}
 	p.eachFrame(func(_ *dom.Node, f *Page) {
@@ -137,9 +151,9 @@ func (p *Page) picturesCome() bool {
 
 // Keep has the page stand still. Its owner has told it before (Leave) and runs
 // nothing of it until Return. ended is called, once and on any goroutine, when
-// the page can't be shown again: then it is to be closed soon, for others may
+// the page can't be shown again, with Chromium's name for the reason: then it is to be closed soon, for others may
 // wait for it.
-func (p *Page) Keep(ended func()) {
+func (p *Page) Keep(ended func(why string)) {
 	k := &kept{ended: ended}
 	p.keepIn(k)
 	if p.win != nil {
@@ -148,16 +162,17 @@ func (p *Page) Keep(ended func()) {
 	if p.NoStore() && p.fetcher != nil && p.fetcher.Cookies != nil {
 		if u := p.cookieURL(); u != nil {
 			// Who has signed out must not find the page again.
-			p.unwatchKept = p.fetcher.Cookies.WatchAll(p.partition(u), u, k.end)
+			p.unwatchKept = p.fetcher.Cookies.WatchAll(p.partition(u), u, func() { k.end("CacheControlNoStoreCookieModified") })
 		}
 	}
 }
 
 func (p *Page) keepIn(k *kept) {
 	p.kept.Store(k)
+	p.controls()
 	p.broadcast.keep(p)
 	if p.Waits() && len(p.answers) == 0 { // it has something to do already, not only the answer to what it sent as it was left
-		k.end()
+		k.end("JavaScriptExecution")
 	}
 	p.eachFrame(func(_ *dom.Node, f *Page) { f.keepIn(k) })
 }
@@ -172,18 +187,24 @@ func (p *Page) Return(h *History) {
 		p.win.back(p)
 	}
 	p.returnIn()
+	p.Around(h)
+	p.SetHidden(false)
+	p.turnUp()
+}
+
+// Around tells the page that the history around it has become h.
+func (p *Page) Around(h *History) {
 	if h != nil && p.history != nil {
 		p.history = h
 		if p.Runtime != nil {
 			_, _ = p.Runtime.Call("__historyAround", p.historyNow())
 		}
 	}
-	p.SetHidden(false)
-	p.turnUp()
 }
 
 func (p *Page) returnIn() {
 	p.kept.Store(nil)
+	p.controls()
 	p.left = false
 	p.broadcast.Register(p)
 	if p.store != nil && p.storageKey() != "" { // others have written meanwhile
@@ -226,6 +247,6 @@ func (b *BroadcastBus) endKept(key string) {
 	}
 	b.mu.Unlock()
 	for _, k := range all {
-		k.end()
+		k.end("CacheFlushed")
 	}
 }

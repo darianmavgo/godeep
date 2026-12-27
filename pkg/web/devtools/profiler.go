@@ -194,7 +194,7 @@ func (p *profiler) hear() {
 		if !p.on || len(at) == 0 {
 			return
 		}
-		place := map[string]any{"scriptId": strconv.Itoa(at[0].Script.ID), "lineNumber": at[0].Line, "columnNumber": at[0].Column}
+		place := map[string]any{"scriptId": strconv.Itoa(at[0].Script.ID), "lineNumber": at[0].Line + 1, "columnNumber": at[0].Column + 1}
 		if begin {
 			n := namedProfile{p.next(), title, p.s.sampling(p.every).Start()}
 			p.profiles = append(p.profiles, n)

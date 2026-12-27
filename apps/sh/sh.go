@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"net"
+	"net/netip"
 	"os"
 	"runtime"
 	"runtime/pprof"
@@ -62,6 +63,7 @@ type Env struct {
 	Boot          time.Time
 	BootSlot      string // running boot ring slot ("a" or "b", "" if legacy)
 	Commit        string // short git commit hash linked via -X godeep/kernel.Commit=...
+	CommitNote    string // decoded git commit notes linked via -X godeep/kernel.CommitNote=...
 	Dev           *dev.Manager
 	DeviceTree    *fdt.Node      // parsed boot device tree (adt / devtree); nil: none
 	IRQ           *irq.Bridge    // nil on boards without interrupts (hosted)
@@ -398,21 +400,101 @@ func fmtDur(d time.Duration) string {
 }
 
 func ifconfig(ctx context.Context, env Env, _ *proc.Proc, _ []string) error {
-	if env.Net == nil {
+	if env.Net == nil && env.Tailscale == nil {
 		return errors.New("no network on this board")
 	}
-	n, err := cap.Underlying(ctx, env.Net) // describing it needs no authority
-	if err != nil {
-		return err
+	if env.Net != nil {
+		n, err := cap.Underlying(ctx, env.Net) // describing it needs no authority
+		if err != nil {
+			return err
+		}
+		l, ok := n.(dev.Lister)
+		if !ok {
+			return errors.New("the network doesn't describe itself")
+		}
+		for _, line := range l.Devices() {
+			fmt.Fprintf(env.out(), "eth0: %s\n", line)
+		}
 	}
-	l, ok := n.(dev.Lister)
-	if !ok {
-		return errors.New("the network doesn't describe itself")
-	}
-	for _, line := range l.Devices() {
-		fmt.Fprintf(env.out(), "eth0: %s\n", line)
+	if env.Tailscale != nil {
+		snap := env.Tailscale.Snapshot()
+		v4, v6, _ := env.Tailscale.IPs()
+		if snap.Running && snap.Status.Self.DNSName == "" {
+			sctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+			if st, err := env.Tailscale.Status(sctx); err == nil {
+				snap.Status = st
+			}
+			cancel()
+		}
+		if line := formatTailscaleIfconfigState(snap, v4, v6); line != "" {
+			fmt.Fprintf(env.out(), "tailscale0: %s\n", line)
+		}
 	}
 	return nil
+}
+
+func formatTailscaleIfconfigState(snap tailscale.ServiceState, v4, v6 netip.Addr) string {
+	var addrs []string
+	seen := map[netip.Addr]bool{}
+	addIP := func(ip netip.Addr) {
+		ip = ip.Unmap()
+		if !ip.IsValid() || seen[ip] {
+			return
+		}
+		seen[ip] = true
+		if ip.Is4() {
+			addrs = append(addrs, ip.String()+"/32")
+		} else {
+			addrs = append(addrs, ip.String()+"/128")
+		}
+	}
+	addIP(v4)
+	addIP(v6)
+	for _, ip := range snap.Status.Self.IPs {
+		addIP(ip)
+	}
+
+	state := "down"
+	switch {
+	case snap.Running:
+		state = "up"
+		if bs := strings.TrimSpace(snap.Status.BackendState); bs != "" && !strings.EqualFold(bs, "Running") {
+			state = strings.ToLower(bs)
+		}
+	case snap.Starting:
+		state = "starting"
+	}
+
+	addrPart := "no address"
+	if len(addrs) > 0 {
+		addrPart = strings.Join(addrs, ", ")
+	}
+	var parts []string
+	parts = append(parts, fmt.Sprintf("%s (tailscale, %s)", addrPart, state))
+	if dns := strings.TrimSuffix(strings.TrimSpace(snap.Status.Self.DNSName), "."); dns != "" {
+		parts = append(parts, "dns "+dns)
+	} else if h := strings.TrimSpace(snap.Hostname); h != "" {
+		parts = append(parts, "host "+h)
+	}
+	if tn := strings.TrimSpace(snap.Status.TailnetName); tn != "" {
+		parts = append(parts, "tailnet "+tn)
+	}
+	if snap.Running && len(snap.Status.Peers) > 0 {
+		online := 0
+		for _, p := range snap.Status.Peers {
+			if p.Online {
+				online++
+			}
+		}
+		parts = append(parts, fmt.Sprintf("peers %d (%d online)", len(snap.Status.Peers), online))
+	}
+	if !snap.Running && snap.AuthURL != "" {
+		parts = append(parts, "login "+snap.AuthURL)
+	}
+	if !snap.Running && snap.LastError != "" {
+		parts = append(parts, "err "+snap.LastError)
+	}
+	return strings.Join(parts, ", ")
 }
 
 // isEnvAssign reports whether tok looks like KEY=VALUE with an identifier KEY.

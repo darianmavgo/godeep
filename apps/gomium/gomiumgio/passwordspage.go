@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	_ "embed"
+	"encoding/base64"
 	"html/template"
 	"net/url"
 	"slices"
@@ -55,6 +56,11 @@ type passwordRow struct {
 	Show, Copy, Name, Edit, Delete template.URL
 }
 
+type passkeyRow struct {
+	RP, User string
+	Delete   template.URL
+}
+
 type passwordGroup struct {
 	Name, Find string
 	To         template.URL
@@ -79,7 +85,7 @@ func passwordsDoes(what string, id int64) template.URL {
 }
 
 // passwordsPageHTML is the page at, for logins without their passwords.
-func passwordsPageHTML(at string, all []settings.WebLogin, never []string, m *mode.Mode, light bool) string {
+func passwordsPageHTML(at string, all []settings.WebLogin, passkeys []settings.WebPasskey, never []string, m *mode.Mode, light bool) string {
 	d := struct {
 		C                                settingsColors
 		Search, Key, Globe, Gear, Clear  string
@@ -87,6 +93,7 @@ func passwordsPageHTML(at string, all []settings.WebLogin, never []string, m *mo
 		Site, Dots                       string
 		Home, Settings, Set, SetAuto, Do template.URL
 		Groups                           []passwordGroup
+		Passkeys                         []passkeyRow
 		Rows                             []passwordRow
 		Never                            []passwordRow
 	}{C: settingsPalette(light), Search: iconSearch, Key: iconKey, Globe: iconGlobe, Gear: iconGear, Clear: iconClear,
@@ -116,6 +123,20 @@ func passwordsPageHTML(at string, all []settings.WebLogin, never []string, m *mo
 		d.Groups[i].Find += strings.ToLower(l.Origin + " " + l.Username + "\n")
 	}
 	slices.SortFunc(d.Groups, func(a, b passwordGroup) int { return cmp.Compare(a.Name, b.Name) })
+	for _, pk := range passkeys {
+		user := pk.UserDisplay
+		if user == "" {
+			user = pk.UserName
+		} else if pk.UserName != "" && pk.UserName != user {
+			user += " (" + pk.UserName + ")"
+		}
+		cid := base64.RawURLEncoding.EncodeToString(pk.CredentialID)
+		d.Passkeys = append(d.Passkeys, passkeyRow{
+			RP:     pk.RPID,
+			User:   user,
+			Delete: template.URL(passwordsDo + "delete-passkey?" + url.Values{"cid": {cid}}.Encode()),
+		})
+	}
 	for _, o := range never {
 		d.Never = append(d.Never, passwordRow{Site: siteShown(o), Delete: template.URL(passwordsDo + "allow?" + url.Values{"site": {o}}.Encode())})
 	}
@@ -134,7 +155,7 @@ func isPasswords(at string) bool {
 
 // passwordsDo does what a control of chrome://password-manager asks for: show,
 // copy, user, edit or delete one (by its id), adding and save (what is in the
-// page's form), allow (a site), import, importreplace, importskip,
+// page's form), allow (a site), delete-passkey, import, importreplace, importskip,
 // importcancel, importdone, export. It
 // returns the page to load then, or true if that one stays. No program that
 // drives the browser gets a password out of here.
@@ -153,6 +174,17 @@ func (w *Tab) passwordsDo(what string, q url.Values) (string, bool) {
 		if err := st.WebLoginNever(ctx, q.Get("site"), false); err != nil {
 			return fail(err)
 		}
+		return at, false
+	}
+	if what == "delete-passkey" {
+		cid, err := base64.RawURLEncoding.DecodeString(q.Get("cid"))
+		if err != nil || len(cid) == 0 {
+			return at, false
+		}
+		if err := st.WebPasskeyDelete(ctx, cid); err != nil {
+			return fail(err)
+		}
+		w.showActionToast("Passkey deleted", passwordsAnswer)
 		return at, false
 	}
 	if s, done, ok := w.passwordsMore(ctx, what, q); ok {

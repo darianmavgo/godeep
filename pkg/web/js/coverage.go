@@ -21,5 +21,8 @@ func (r *Runtime) StartCoverage(counts, blocks, fresh bool) {
 func (r *Runtime) StopCoverage()                         { r.v8iso.StopCoverage() }
 func (r *Runtime) Coverage() ([]v8.ScriptCoverage, bool) { return r.v8iso.Coverage() }
 
+// EndNatives is v8.Isolate's: what is global from now on is the page's.
+func (r *Runtime) EndNatives() { r.v8iso.EndNatives() }
+
 // BestCoverage is v8.Isolate.BestCoverage.
 func (r *Runtime) BestCoverage() []v8.ScriptCoverage { return r.v8iso.BestCoverage() }

@@ -58,7 +58,7 @@ func TestIssues(t *testing.T) {
 		case "/":
 			w.Header().Set("Content-Security-Policy", "script-src 'nonce-a'; img-src 'none'")
 			_, _ = io.WriteString(w, `<title>One</title><script nonce=a>let n = 0; const done = () => { if (++n === 3) document.title = "done"; };
-fetch("`+other.URL+`/none").catch(done); fetch("`+other.URL+`/wrong").catch(done); fetch("`+other.URL+`/none", { method: "PUT" }).catch(done);</script>
+const ask = () => { fetch("`+other.URL+`/none").catch(done); fetch("`+other.URL+`/wrong").catch(done); fetch("`+other.URL+`/none", { method: "PUT" }).catch(done); }; ask();</script>
 <script>document.title = "ran"</script><img src=/x.png>`)
 		case "/forms":
 			_, _ = io.WriteString(w, `<!doctype html><title>Two</title><form><label>one</label><label for=email>mail</label><label for=no>no</label>
@@ -79,6 +79,16 @@ fetch("`+other.URL+`/none").catch(done); fetch("`+other.URL+`/wrong").catch(done
 		t.Error("issues before Audits.enable")
 	}
 	c.ask("Audits.enable", "{}")
+	if slices.ContainsFunc(c.issues(), func(i string) bool { return strings.HasPrefix(i, "CorsIssue") }) {
+		t.Error("a refused answer is told of that came before Network.enable")
+	}
+	c.ask("Network.enable", "{}")
+	c.eval("n = 0; document.title = 'again'; ask(); 0")
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		if b.tick(); c.eval("document.title") == "done" {
+			break
+		}
+	}
 	cors := func(url, code, parameter string) string {
 		return `CorsIssue {"clientSecurityState":{"initiatorIPAddressSpace":"Loopback","initiatorIsSecureContext":true,"localNetworkAccessRequestPolicy":"PermissionBlock"},"corsErrorStatus":{"corsError":"` + code + `","failedParameter":"` + parameter + `"},"initiatorOrigin":"` + at.URL + `/","isWarning":false,"request":{"url":"` + url + `"}}`
 	}

@@ -11,6 +11,8 @@ import (
 // What types a module may have, as import(), in an import, as an element, a worker
 // and a worklet, from blob: and data: addresses. testdata/moduletype.txt is what
 // Chromium 162 says for moduletype.html.
+// The limit in the page is only for what never answers: on a busy computer a worker
+// or worklet has taken 4 s to start.
 func TestModuleTypes(t *testing.T) {
 	src, err := os.ReadFile("testdata/moduletype.html")
 	if err != nil {

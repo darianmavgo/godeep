@@ -190,7 +190,7 @@ func (o *AXNode) naming(s *axNaming, inner bool, root *AXNode) (string, string) 
 			return text, "contents"
 		}
 	}
-	if n != nil && (root != nil || !axNameless[o.Role] || o.Ignored || o.focusable()) && !(empty && (n.Tag == "img" || n.Tag == "area")) {
+	if n != nil && (root != nil || !axNameless[o.Role] || dom.CustomName(n.Tag) || o.Ignored || o.focusable()) && !(empty && (n.Tag == "img" || n.Tag == "area")) {
 		if s.title(n) {
 			return n.Get("title"), "title"
 		}

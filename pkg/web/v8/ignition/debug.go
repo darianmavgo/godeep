@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"sort"
+	"strings"
 
 	"godeep/pkg/web/v8/ast"
 	"godeep/pkg/web/v8/value"
@@ -52,6 +53,7 @@ type DebugInfo struct {
 	scopes  []scopeFrom
 	last    *ast.Scope
 	catches map[int]bool      // where catch blocks begin
+	kept    map[int]bool      // where a variable is stored
 	caught  map[ast.Expr]bool // calls whose result gets a handler for rejections at once
 	calls   map[int]bool      // where those are
 	awaits  map[int]int       // where await is whose operand begins there
@@ -70,6 +72,17 @@ func (d *DebugInfo) statement(pc, at int) {
 		d.Breaks = d.Breaks[:n-1]
 	}
 	d.Breaks = append(d.Breaks, Break{PC: pc, At: at, Stmt: true})
+}
+
+// keep says that a variable is stored at pc.
+func (d *DebugInfo) keep(pc int) {
+	if d == nil {
+		return
+	}
+	if d.kept == nil {
+		d.kept = map[int]bool{}
+	}
+	d.kept[pc] = true
 }
 
 func (d *DebugInfo) end() int {
@@ -125,16 +138,31 @@ func (d *DebugInfo) own(pc int) (int, bool) {
 // (BytecodeRegisterOptimizer, BytecodeArrayBuilder::AttachOrEmitDeferredSourceInfo).
 func (d *DebugInfo) elide() {
 	code := d.ba.Code
+	to := jumpedTo(code)
+	begins := map[int]bool{}
+	for _, b := range d.Breaks {
+		if b.Stmt && b.PC < len(code) && code[b.PC].Op != OpReturn {
+			begins[b.PC] = true
+		}
+	}
 	for i := range d.Breaks {
 		b := &d.Breaks[i]
 		if !b.Stmt {
 			continue
 		}
-		pc, loads := b.PC, false
+		pc, loads, over, copied := b.PC, false, false, false
 	scan:
 		for ; pc < len(code); pc++ {
+			if over = pc > b.PC && begins[pc]; over {
+				break
+			}
 			switch op := code[pc].Op; {
-			case op == OpLdar && pc > 0 && code[pc-1].Op == OpStar && code[pc-1].A == code[pc].A:
+			case op == OpLdar && pc > 0 && code[pc-1].Op == OpStar && code[pc-1].A == code[pc].A && !(d.kept[pc-1] && pc > 1 && code[pc-2].Op == OpLdar):
+			case op == OpStar && d.kept[pc]: // a copy between variables
+				copied = true
+				break scan
+			case op == OpLdar && pc > 2 && pc+1 < len(code) && code[pc+1].Op == OpArraySpread && code[pc-2].Op == OpCreateArray &&
+				code[pc-3].Op == OpStar && code[pc-3].A == code[pc].A: // V8 makes the array of the first spread
 			case op == OpLdar, op == OpLdaThis:
 				if pc+1 < len(code) && code[pc+1].Op != OpStar && code[pc+1].Op != OpLdar && code[pc+1].Op != OpLdaThis {
 					loads = true
@@ -145,15 +173,31 @@ func (d *DebugInfo) elide() {
 				break scan
 			}
 		}
+		if copied {
+			continue
+		}
+		if next := pc + int(b32(loads)); (over || loads) && begins[next] { // a variable alone: the next statement takes its place
+			if to[next] { // unless there is another way to get there
+				continue
+			}
+			b.PC = len(code) // which drops b
+			continue
+		}
 		if loads || pc >= len(code) {
 			continue
 		}
 		if code[pc].Op == OpReturn {
+			if d.fn.Async && pc > b.PC { // more than one instruction in V8, the first of which has it
+				continue
+			}
 			for j := range d.Breaks {
 				if r := &d.Breaks[j]; r.PC == pc && j != i {
 					r.Stmt, b.PC = true, len(code) // which drops b
 				}
 			}
+			continue
+		}
+		if _, ok := d.awaits[pc]; ok && pc == b.PC && strings.HasPrefix(d.ba.src.Text[b.At:], "return") {
 			continue
 		}
 		if at, ok := d.own(pc); ok {
@@ -162,16 +206,22 @@ func (d *DebugInfo) elide() {
 	}
 }
 
-// dead drops what is after a return and the like and can't be reached, which V8 has no
-// code for.
-func (d *DebugInfo) dead() {
-	code := d.ba.Code
+// jumpedTo has where jumps go.
+func jumpedTo(code []Instruction) []bool {
 	to := make([]bool, len(code)+1)
 	for i := range code {
 		if t, ok := code[i].IsJump(); ok && t >= 0 && int(t) < len(to) {
 			to[t] = true
 		}
 	}
+	return to
+}
+
+// dead drops what is after a return and the like and can't be reached, which V8 has no
+// code for.
+func (d *DebugInfo) dead() {
+	code := d.ba.Code
+	to := jumpedTo(code)
 	gone, dead := make([]bool, len(code)+1), false
 	for pc := range code {
 		dead = dead && !to[pc]
@@ -231,6 +281,10 @@ func (d *DebugInfo) compiled() {
 				fn.Scope = &ast.Scope{Kind: ast.ScopeFunc, Fn: fn, Parent: d.around[s], Strict: true, From: int32(at), To: int32(at)}
 				d.kids = append(d.kids, &DebugInfo{ba: s, fn: fn, Start: at, From: at, To: at + 1, ret: -1, done: true, scopes: []scopeFrom{{0, fn.Scope}},
 					Breaks: []Break{{PC: end, At: at, Of: at, Stmt: true, Kind: BreakReturn}}})
+				if s.IsDerived {
+					k := d.kids[len(d.kids)-1]
+					k.Breaks = append([]Break{{At: at, Of: at, Stmt: true}}, k.Breaks...)
+				}
 			}
 			continue
 		}
@@ -476,6 +530,11 @@ func (d *DebugInfo) Around(pc int, env *value.Env, from *Level) *value.Env {
 // then the tools can't tell what it is.
 func (d *DebugInfo) Bindless() bool { return d.fn != nil && d.fn.Arrow && !d.fn.OuterThis }
 
+// onlyThis reports whether env has nothing but what this is.
+func onlyThis(env *value.Env) bool {
+	return env != nil && env.Info != nil && len(env.Info.Names) == 1 && env.Info.Names[0] == ".this" && len(env.Dyn) == 0
+}
+
 // matches reports whether env is the one of s. A function can stop before it has it.
 func matches(s *ast.Scope, env *value.Env) bool {
 	if env == nil || (s.Kind == ast.ScopeWith) != (env.With != nil) {
@@ -517,6 +576,9 @@ func (d *DebugInfo) Levels(pc int, env *value.Env, own bool) (l []Level, outer *
 			}
 		}
 		if s.NeedsEnv() {
+			if !own && onlyThis(env) && !matches(s, env) && matches(s, env.Parent) {
+				env = env.Parent // an eval has one more
+			}
 			if own && env != nil || matches(s, env) {
 				x.Env, env = env, env.Parent
 			}

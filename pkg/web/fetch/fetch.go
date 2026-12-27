@@ -55,6 +55,7 @@ type Request struct {
 	Redirect        string // "follow", which "" is, "error" or "manual"
 	InitiatorOrigin string // page origin ("scheme://host", or "null") for JS fetch/subresources; empty for direct top-level nav
 	Mode            string // "navigate", "cors", "same-origin", "no-cors" (empty defaults to "navigate")
+	Shown           string // the Dest that the developer tools say, if it's another
 	Dest            string // "document", "empty", "script", "style", "image", "iframe"
 	Unasked         bool   // a navigation that a page began without a click or key of the user
 	// Own is a question of the browser itself, such as for suggestions. It says
@@ -520,6 +521,14 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		if meta.crossing != nil {
 			if err := meta.crossing.asks(r2); err != nil {
 				return nil, err
+			}
+			meta.crossing.before = func() {
+				if t := watchedOf(r2.Context()); t.on() {
+					h := r2.Header.Clone()
+					wants, screen := f.hintsWith(r2.Context(), r2.URL, meta)
+					applyClientHints(r2.Context(), h, Trustworthy(r2.URL) && !isWorker(meta.dest) && !meta.own, m, wants, screen)
+					t.before(r2, h)
+				}
 			}
 			if err := f.preflight(r2.Context(), meta.crossing, r2, meta.held.preflights(watchedOf(r2.Context()).slowed(rt), int64(f.MaxBody()))); err != nil {
 				return nil, err

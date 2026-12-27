@@ -243,6 +243,7 @@ func (p *pageMore) add(c *Call) (any, error) {
 		Source string `json:"source"`
 		World  string `json:"worldName"`
 		Now    bool   `json:"runImmediately"`
+		API    bool   `json:"includeCommandLineAPI"`
 	}
 	if err := c.Bind(&in); err != nil {
 		return nil, err
@@ -250,7 +251,7 @@ func (p *pageMore) add(c *Call) (any, error) {
 	p.next++
 	id := strconv.Itoa(p.next)
 	if in.World != "" {
-		stop, err := p.s.run.addApart(in.Source, in.World, in.Now)
+		stop, err := p.s.run.addApart(apart{in.Source, in.World, in.API}, in.Now)
 		if p.first[id] = stop; err != nil {
 			return nil, err
 		}

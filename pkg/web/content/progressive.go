@@ -12,6 +12,7 @@ package content
 // keeps the page race-free without locking every layout and JS path.
 
 import (
+	"cmp"
 	"container/list"
 	"context"
 	"crypto/sha256"
@@ -257,6 +258,13 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 		if err != nil {
 			return nil, err
 		}
+		by := j.from.by
+		if j.bg && j.from.doc.url != nil {
+			by = askedBy(by, "image", cmp.Or(j.referrer, j.from.doc.url.String()))
+		}
+		if !j.told {
+			p.tellData(ctx, j.ref, b, by, j.from.doc.url)
+		}
 		img, err := skia.DecodePicture(b)
 		if err != nil {
 			return nil, fmt.Errorf("image %s: %v", j.ref, err)
@@ -378,6 +386,7 @@ func (p *Page) atHand(j *imageJob) image.Image {
 // imageJob is one unique image URL and the nodes/styles that show it.
 type imageJob struct {
 	ref            string
+	told           bool // the developer tools know of it
 	from           fetchFrom
 	nodes          []*dom.Node // for the page's goroutine only
 	layers         []*css.BGLayer
@@ -474,6 +483,7 @@ func (p *Page) backgroundImageJobs() []*imageJob {
 		j := byURL[ref]
 		if j == nil {
 			j = &imageJob{ref: ref, bg: true, from: from}
+			j.told = from.by != nil && strings.HasPrefix(ref, "data:") && !p.tellsOnce(ref)
 			if p.cssReferrers != nil {
 				if sr, ok := p.cssReferrers[ref]; ok {
 					j.referrer = sr.url
@@ -589,6 +599,9 @@ func (p *Page) attachStyleImages(changed []*css.Style) {
 			if err == nil {
 				var b []byte
 				if b, err = decodeData(ref); err == nil {
+					if by := p.initiatedBy(nil); by != nil && p.tellsOnce(ref) {
+						p.tellData(p.ctxOrBG(), ref, b, askedBy(by, "image", cmp.Or(p.cssReferrers[ref].url, p.Address())), p.Base)
+					}
 					img, _, err = decodeImage(ref, b, true)
 				}
 			}
@@ -734,12 +747,14 @@ func (p *Page) loadPicture(n *dom.Node, arrived, quiet bool) {
 		}
 	}
 	if p.loadsLater(n, src) {
+		p.setBroken(n, false)
 		if p.picture(n) != nil {
 			p.dropPicture(n) // of the address before
 			p.boxDirty, p.frameDirty = true, true
 		}
 		return
 	}
+	p.setBroken(n, false)
 	hold := !p.loaded && !isLazy(n)
 	if hold {
 		p.holdPicture(1)
@@ -750,6 +765,7 @@ func (p *Page) loadPicture(n *dom.Node, arrived, quiet bool) {
 	if img := p.atHand(j); img != nil { // the script sees it at once; load comes later
 		delete(p.imageEvents.changing, key)
 		delete(p.broken, key)
+		p.setBroken(n, false)
 		p.restartPicture(img)
 		p.setPicture(n, img)
 		p.boxDirty, p.frameDirty = true, true
