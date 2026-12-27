@@ -1,0 +1,43 @@
+=== run setTimeout(() => {}, 1500)
+=== Runtime.evaluate {"expression":"res.sort()", "returnByValue":true}
+{
+ "result": {
+  "result": {
+   "type": "object",
+   "value": [
+    "classic other  junk: ran",
+    "classic other  none: ran",
+    "classic other  right: refused",
+    "classic other  wrong: refused",
+    "classic other anonymous junk: refused",
+    "classic other anonymous none: refused",
+    "classic other anonymous right: refused",
+    "classic other anonymous wrong: refused",
+    "classic same  junk: ran",
+    "classic same  none: ran",
+    "classic same  right: ran",
+    "classic same  wrong: refused",
+    "classic same anonymous junk: ran",
+    "classic same anonymous none: ran",
+    "classic same anonymous right: ran",
+    "classic same anonymous wrong: refused",
+    "module other  junk: refused",
+    "module other  none: refused",
+    "module other  right: refused",
+    "module other  wrong: refused",
+    "module other anonymous junk: refused",
+    "module other anonymous none: refused",
+    "module other anonymous right: refused",
+    "module other anonymous wrong: refused",
+    "module same  junk: ran",
+    "module same  none: ran",
+    "module same  right: ran",
+    "module same  wrong: refused",
+    "module same anonymous junk: ran",
+    "module same anonymous none: ran",
+    "module same anonymous right: ran",
+    "module same anonymous wrong: refused"
+   ]
+  }
+ }
+}

@@ -83,6 +83,12 @@ console.log(f, f.elements, new FormData(f), f.checkValidity());
 fetch("/api").then(r => r.json()).catch(e => console.error(e));
 document.querySelector("..");`,
 	}},
+	{"led", "p", map[string]string{ // a reload leads elsewhere, in the page and in a frame
+		"/":     "<!doctype html><title>Led</title><p>First<script>function lead() { location = '/two'; }\nif (performance.getEntriesByType('navigation')[0].type === 'reload') setTimeout(lead, 100)</script>",
+		"/two":  "<!doctype html><title>Two</title><p>Second<iframe src=/in></iframe>",
+		"/in":   "<!doctype html><script>function go() { fetch('/data'); location = '/end'; }\nsetTimeout(go, 100)</script>",
+		"/data": "{}", "/end": "<p>End",
+	}},
 	{"long", "#r150", map[string]string{
 		"/": "<!doctype html><title>Long</title><style>table { border-collapse: collapse } td { border: 1px solid #ccc; padding: 2px 6px } tr:nth-child(odd) { background: #eee }</style><table>" + besideRows() + "</table><script>for (let i = 0; i < 300; i++) console.log('line ' + i, i)</script>",
 	}},
@@ -105,8 +111,19 @@ var besideSteps = []struct{ name, script string }{
 	{"dom-properties", `await views.showView("elements.dom-properties");`},
 	{"accessibility", `await views.showView("accessibility.view");`},
 	{"console", `await views.showView("console");`},
-	{"network", `await views.showView("network");`},
 	{"sources", `await views.showView("sources"); const Workspace = await import("./models/workspace/workspace.js"); const u = Workspace.Workspace.WorkspaceImpl.instance().uiSourceCodes().find(u => u.url().endsWith("site.js")); if (u) await Common.Revealer.reveal(u);`},
+	{"requests", `await views.showView("network"); SDK.TargetManager.TargetManager.instance().primaryPageTarget().model(SDK.ResourceTreeModel.ResourceTreeModel).reloadPage(); await new Promise((r) => setTimeout(r, 4000));`},
+	{"headers", besideTab("headers-component")},
+	{"response", besideTab("response")},
+	{"initiator", besideTab("initiator")},
+	{"timing", besideTab("timing")},
+}
+
+// besideTab shows a tab of the last request that a page's own file is for.
+func besideTab(tab string) string {
+	return `const Logs = await import("./models/logs/logs.js"), Forward = await import("./panels/network/forward/forward.js");
+const l = Logs.NetworkLog.NetworkLog.instance().requests().filter((r) => !r.url().endsWith("/favicon.ico"));
+await Common.Revealer.reveal(Forward.UIRequestLocation.UIRequestLocation.tab(l.at(-1), "` + tab + `"));`
 }
 
 func besideScript(step string) string {
@@ -308,6 +325,9 @@ func beside(t *testing.T, to, chromium, pick string, files map[string]string) {
 	for _, s := range besideSteps {
 		do("Runtime.evaluate", map[string]any{"expression": besideScript(strings.Replace(s.script, "PICK", strconv.Quote(pick), 1))})
 		time.Sleep(2 * time.Second)
+		if s.name == "requests" {
+			time.Sleep(4 * time.Second)
+		}
 		var text struct{ Result struct{ Value string } }
 		_ = json.Unmarshal(do("Runtime.evaluate", map[string]any{"expression": toolsText}), &text)
 		write(s.name+"-chromium.txt", lines(text.Result.Value))

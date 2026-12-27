@@ -133,7 +133,7 @@ func (p *Page) hasMotion(n *dom.Node) bool {
 	if len(m.of) == 0 {
 		return false
 	}
-	return len(m.of[mover{n, ""}])+len(m.of[mover{n, "::before"}])+len(m.of[mover{n, "::after"}]) > 0
+	return len(m.of[mover{n, ""}])+len(m.of[mover{n, "::before"}])+len(m.of[mover{n, "::after"}])+len(m.of[mover{n, "::backdrop"}]) > 0
 }
 
 // animated is what an element shows (css.Styler.Animate). It begins the
@@ -498,7 +498,7 @@ func (p *Page) startMotions(moves []css.Move) (again bool) {
 		return again
 	}
 	for _, mv := range moves {
-		for _, pseudo := range [...]string{"", "::before", "::after"} {
+		for _, pseudo := range [...]string{"", "::before", "::after", "::backdrop"} {
 			st := mv.New.Part(pseudo)
 			if st == nil || st.Motion == nil || len(st.Motion.Animations) == 0 {
 				continue

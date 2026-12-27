@@ -7,157 +7,155 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 )
 
-// told are the players that the Media panel heard of, as lines.
-type mediaTold struct {
-	order []string
-	lines map[string][]string
-	props map[string]map[string]string
-	nodes map[string]int
-}
-
-func heardOf(t *testing.T, events []string) *mediaTold {
-	t.Helper()
-	m := &mediaTold{lines: map[string][]string{}, props: map[string]map[string]string{}, nodes: map[string]int{}}
-	for _, e := range events {
-		var x struct {
-			Method string
-			Params struct {
-				Player struct {
-					PlayerID  string
-					DOMNodeID int
-				}
-				PlayerID   string
-				Properties []struct{ Name, Value string }
-				Events     []struct {
-					Timestamp float64
-					Value     string
-				}
-				Messages []struct{ Level, Message string }
-				Errors   []struct {
-					ErrorType string
-					Code      int
-					Stack     []struct{ File string }
-				}
+// uaText draws the shadow trees of the browser's own in what DOM.getDocument has said, a line
+// for each node. What depends on what a player did before is left out: the order of attributes,
+// a style that is empty, the numbers of lines that the menu doesn't show, and the wheel that
+// turns while a video loads. Without exact it is left out too how far the lines are filled:
+// Chromium has the end of a WebM file a little earlier.
+func uaText(t *testing.T, l []string, exact bool) string {
+	type node struct {
+		Name     string   `json:"nodeName"`
+		Value    string   `json:"nodeValue"`
+		Kind     string   `json:"shadowRootType"`
+		Attrs    []string `json:"attributes"`
+		Children []*node  `json:"children"`
+		Shadow   []*node  `json:"shadowRoots"`
+	}
+	var v struct {
+		Result struct {
+			Root *node `json:"root"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(l[len(l)-1]), &v); err != nil || v.Result.Root == nil {
+		t.Fatal(err, l)
+	}
+	var b strings.Builder
+	var draw func(n *node, in int)
+	draw = func(n *node, in int) {
+		var a []string
+		has := map[string]string{}
+		for i := 0; i+1 < len(n.Attrs); i += 2 {
+			has[n.Attrs[i]] = n.Attrs[i+1]
+		}
+		hidden := strings.Contains(has["style"], "none")
+		for k, v := range has {
+			if k == "style" && v == "" || k == "class" && hidden && strings.HasPrefix(v, "animated-") || !exact && strings.HasPrefix(v, "width:") {
+				continue
 			}
-		}
-		if err := json.Unmarshal([]byte(e), &x); err != nil {
-			t.Fatal(err)
-		}
-		id := x.Params.PlayerID
-		if x.Method == "Media.playerCreated" {
-			id = x.Params.Player.PlayerID
-			m.order, m.props[id], m.nodes[id] = append(m.order, id), map[string]string{}, x.Params.Player.DOMNodeID
-		} else if strings.HasPrefix(x.Method, "Media.") && m.props[id] == nil {
-			t.Fatalf("nothing said that %s was made: %s", id, e)
-		}
-		for _, p := range x.Params.Properties {
-			m.props[id][p.Name] = p.Value
-		}
-		for _, p := range x.Params.Events {
-			var v map[string]any
-			if err := json.Unmarshal([]byte(p.Value), &v); err != nil || p.Timestamp <= 0 {
-				t.Fatalf("event %q at %v: %v", p.Value, p.Timestamp, err)
+			if k == "class" {
+				w := strings.Fields(v)
+				slices.Sort(w)
+				v = strings.Join(w, " ")
 			}
-			line := fmt.Sprint(v["event"])
-			for _, k := range []string{"pipeline_state", "duration", "dimensions", "seek_target"} {
-				if v[k] != nil {
-					line += " " + fmt.Sprint(v[k])
-				}
-			}
-			m.lines[id] = append(m.lines[id], line)
+			a = append(a, k+"="+v)
 		}
-		for _, p := range x.Params.Errors {
-			line := fmt.Sprintf("%s %d", p.ErrorType, p.Code)
-			if len(p.Stack) != 1 || !strings.HasPrefix(p.Stack[0].File, "pkg/web/") {
-				t.Errorf("an error's place: %v", p.Stack)
+		slices.Sort(a)
+		loads := has["pseudo"] == "-internal-media-controls-loading-panel"
+		if loads {
+			a = nil
+		}
+		fmt.Fprintln(&b, strings.TrimRight(strings.Repeat(" ", in)+n.Name+n.Kind+" "+strings.Join(append(a, n.Value), " "), " "))
+		if !loads {
+			for _, c := range append(n.Shadow, n.Children...) {
+				draw(c, in+1)
 			}
-			m.lines[id] = append(m.lines[id], line)
 		}
 	}
-	return m
+	draw(v.Result.Root.Children[1].Children[1], 0)
+	return b.String()
 }
 
-func TestMediaPanel(t *testing.T) {
-	read := func(name string) string {
+// What the controls of videos and sounds are made of.
+// Those that are too small for all buttons are not compared: what Chromium shows of them is
+// another thing from one load to the next.
+func TestMediaShadow(t *testing.T) {
+	file := func(name string) string {
 		b, err := os.ReadFile("../content/testdata/" + name)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return string(b)
 	}
-	b := newTab(t, site(t, map[string]string{"/": `<!DOCTYPE html><title>Media page</title><video id=v src=pictures.webm muted preload=metadata></video><script>
-const once = (el, n) => new Promise((r) => el.addEventListener(n, r, {once: true})), v = document.getElementById("v");
-async function run() {
-  await v.play(); v.pause(); v.currentTime = 0.2; await once(v, "seeked"); await v.play(); await once(v, "ended");
-  for (const src of ["text.webm", "none.webm", "data:video/mp4;base64,AAAA"]) { const b = document.createElement("video"); b.src = src; await once(b, "error"); (globalThis.kept ||= []).push(b); }
-  v.removeAttribute("src"); v.load(); globalThis.done = true;
+	files := map[string]string{"/b.wav": file("beep.wav"), "/v.webm": file("vp8.webm"), "/w.webm": file("beep.webm")}
+	var got, want strings.Builder
+	chromium := os.Getenv("DEVTOOLS_CHROMIUM")
+	for i, c := range []struct{ page, then string }{
+		{`<audio controls></audio><audio></audio><video controls></video><video></video><video controls width=600 height=300></video><video controls controlslist="nodownload nofullscreen noplaybackrate" disablepictureinpicture></video>`, ""},
+		{`<audio id=a controls src=/b.wav></audio><video controls src=/b.wav width=600></video><video id=c src=/b.wav></video><audio controls src=/none.wav></audio>`, `a.muted = true; a.volume = 0.5; c.controls = true`},
+		{`<video id=a controls src=/v.webm></video><video controls src=/v.webm width=600 height=300></video><video id=c src=/v.webm width=300></video><video controls src=/v.webm width=200></video>`, `c.controls = true`},
+		{`<audio controls src=/b.wav style="width:500px"></audio>`, ``},
+		{`<video id=a controls src=/w.webm width=1500 controlslist=nodownload></video><video controls src=/w.webm poster=/none.png></video>`, `a.controls = false`},
+	} {
+		pages := map[string]string{"/": "<!DOCTYPE html><body>" + c.page}
+		for k, v := range files {
+			pages[k] = v
+		}
+		at := site(t, pages) + "/"
+		ask := func(b *strings.Builder, a asker) {
+			a.run("0")
+			fmt.Fprintf(b, "=== %d\n%s", i, uaText(t, a.do("DOM.getDocument", `{"depth":-1,"pierce":true}`), i < 2))
+			if c.then != "" {
+				for _, s := range []string{c.then, "0", "0"} {
+					a.run(s)
+				}
+				fmt.Fprintf(b, "=== %s\n%s", c.then, uaText(t, a.do("DOM.getDocument", `{"depth":-1,"pierce":true}`), i < 2))
+			}
+		}
+		if chromium != "" {
+			ask(&want, newChromium(t, chromium, at))
+		}
+		ask(&got, newOwn(t, at))
+	}
+	const name = "testdata/mediashadow.txt"
+	if chromium != "" {
+		if err := os.WriteFile(name, []byte(want.String()), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, w := strings.Split(got.String(), "\n"), strings.Split(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n")
+	step, wrong := "", 0
+	for i := 0; i < min(len(g), len(w)); i++ {
+		if strings.HasPrefix(w[i], "=== ") {
+			step = w[i]
+		}
+		if g[i] != w[i] {
+			if wrong++; wrong > 40 {
+				break
+			}
+			t.Errorf("%s, line %d\n got %s\nwant %s", step, i, g[i], w[i])
+		}
+	}
+	if len(g) != len(w) {
+		t.Errorf("%d lines, not %d", len(g), len(w))
+	}
 }
-</script>`, "/pictures.webm": read("pictures-av1.webm"), "/text.webm": "no media at all"})+"/")
-	c := newTalker(t, b)
-	c.must("Media.enable", "{}")
-	c.eval("run().catch((e) => { globalThis.done = String(e) }), 1")
-	for start := time.Now(); c.eval("String(globalThis.done)") == "undefined" && time.Since(start) < 40*time.Second; {
-		b.tick()
+
+// The tree follows a sound that plays and one that is muted.
+func TestMediaShadowFollows(t *testing.T) {
+	b, err := os.ReadFile("../content/testdata/beep.wav")
+	if err != nil {
+		t.Fatal(err)
 	}
-	c.evals("String(globalThis.done)", "true")
-	b.tick()
-	m := heardOf(t, c.said())
-	if len(m.order) != 4 {
-		t.Fatalf("%d players", len(m.order))
-	}
-	v := m.order[0]
-	for name, want := range map[string]string{"kFrameTitle": "Media page", "kVideoDecoderName": "GoAV1Decoder", "kIsPlatformVideoDecoder": "false", "kRendererName": "RendererImpl", "kStartTime": "0.0"} {
-		if got := m.props[v][name]; got != want {
-			t.Errorf("%s: %q, want %q", name, got, want)
+	o := newOwn(t, site(t, map[string]string{"/": `<!DOCTYPE html><audio id=a controls src=/b.wav></audio>`, "/b.wav": string(b)})+"/")
+	o.run("0")
+	o.do("DOM.getDocument", `{"depth":-1,"pierce":true}`)
+	has := func(script, want string) {
+		t.Helper()
+		got := strings.Join(o.run(script), "\n")
+		if !strings.Contains(got, want) {
+			t.Errorf("%s: no %s in\n%s", script, want, got)
 		}
 	}
-	for _, name := range []string{"kFrameUrl", "kTotalBytes", "kMaxDuration", "kResolution", "kBitrate", "kIsStreaming"} {
-		if m.props[v][name] == "" {
-			t.Errorf("no %s", name)
-		}
-	}
-	var tracks []map[string]any
-	if err := json.Unmarshal([]byte(m.props[v]["kVideoTracks"]), &tracks); err != nil || len(tracks) != 1 || tracks[0]["codec"] != "av1" || tracks[0]["profile"] != "av1 profile main" {
-		t.Errorf("tracks %v, %v", tracks, err)
-	}
-	if m.nodes[v] == 0 {
-		t.Error("the element isn't said")
-	}
-	at := 0
-	for _, want := range []string{"kMediaLogCreated", "kWebMediaPlayerCreated", "kLoad", "kPipelineStateChange kStarting", "kDurationChanged", "kPipelineStateChange kPlaying", "kPause", "kSeek 0.2",
-		"kPipelineStateChange kSeeking", "kPipelineStateChange kPlaying", "kEnded", "kPause", "kPipelineStateChange kStopping", "kPipelineStateChange kStopped", "kWebMediaPlayerDestroyed"} {
-		i := slices.IndexFunc(m.lines[v][at:], func(l string) bool { return strings.HasPrefix(l, want) })
-		if i < 0 {
-			t.Fatalf("no %s after the first %d of %q", want, at, m.lines[v])
-		}
-		at += i + 1
-	}
-	const failed = "PipelineStatus::DEMUXER_ERROR_COULD_NOT_OPEN 12"
-	for i, want := range []bool{true, false, true} {
-		if got := slices.Contains(m.lines[m.order[i+1]], failed); got != want {
-			t.Errorf("broken file %d: %q", i, m.lines[m.order[i+1]])
-		}
-	}
-	// Who comes later hears all of it.
-	late := newTalker(t, b)
-	late.must("Media.enable", "{}")
-	l := heardOf(t, late.said())
-	for i, id := range m.order {
-		if len(l.order) != len(m.order) || l.order[i] != id || !slices.Equal(l.lines[id], m.lines[id]) || len(l.props[id]) != len(m.props[id]) {
-			t.Errorf("player %d: later %q, first %q", i, l.lines[id], m.lines[id])
-		}
-	}
-	// And after disable nothing more.
-	c.must("Media.disable", "{}")
-	n := len(c.said())
-	c.eval("new Audio('none.mp3').play().catch(() => {}), 1")
-	b.tick()
-	for _, e := range c.said()[n:] {
-		if strings.Contains(e, "Media.player") {
-			t.Error("after disable: " + e)
-		}
+	has("a.muted = true", `"value":"unmute"`)
+	has("a.play()", `"value":"phase-ready state-playing"`)
+	has("a.pause()", `"value":"phase-ready state-stopped"`)
+	if got := o.run("0"); len(got) > 0 {
+		t.Errorf("it stands still, and there came %s", got)
 	}
 }

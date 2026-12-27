@@ -212,6 +212,7 @@ const (
 
 	OpDebugger   // the statement
 	OpDebugBreak // stands for another instruction, where the debugger is to be asked first
+	OpCount      // Blocks[A] runs
 
 	numOps
 )
@@ -239,7 +240,7 @@ CreateClass SetClassFields RunStatics StaticBlock AutoAccessor DefaultCtor GetSu
 IterCall IterUnwrap IterRest IterClose IterCloseQuiet IterReturn CheckIterResult ForInPrepare ForInNext CallAnyReceiver
 CallAnyReceiverSpread CallProperty CallPropertySpread CallEval Construct ConstructSpread Import ImportMeta StaAnnexB NewDisposer AddDisposable Dispose DisposeStep InitialYield Yield Await
 DelegateCall DelegateResult EnterTry LeaveTry Throw ThrowMsg Return
-FusedLoadSmi FusedGetNamed FusedReturn FusedMov FusedGetKeyed FusedAdd FusedSub FusedMul FusedAddSmi FusedLess FusedLessEqual Debugger DebugBreak`)
+FusedLoadSmi FusedGetNamed FusedReturn FusedMov FusedGetKeyed FusedAdd FusedSub FusedMul FusedAddSmi FusedLess FusedLessEqual Debugger DebugBreak Count`)
 
 func (op Opcode) String() string {
 	if int(op) < len(opNames) {
@@ -304,6 +305,7 @@ type BytecodeArray struct {
 	IsDerived   bool
 	Strict      bool
 	IsEval      bool
+	Part        bool  // a static block, which is a part of the function around it for tools
 	Guarded     bool  // calls from a page are checked: see Isolate.Guard
 	Top         any   // graph of Turboshaft's code, which optimized code calls directly
 	start, end  int32 // source offsets of the function; end is 0 for a script
@@ -358,6 +360,8 @@ type Compiled struct {
 
 	MappedSlots []int // Env slot of each parameter, for a mapped arguments object
 
+	Blocks []BlockCount // if they are counted; see blocks.go
+
 	pos    []position
 	points []point
 }
@@ -378,6 +382,7 @@ type Source struct {
 	EvalOrigin string
 	FromEval   bool
 	Realm      *value.Intrinsics // see value.Function
+	Blocks     *ast.Blocks       // of Text, if its blocks are counted
 	Internal   bool              // a script of the host, not of the page: hidden from stack traces
 	// AtLine and AtCol are where Text begins in the document that it is part
 	// of, from 0.
@@ -460,7 +465,7 @@ func (ba *BytecodeArray) Prepare() {
 	if s := ba.shared; s != nil {
 		s.prepare(ba)
 	} else if f := ba.fn; f != nil {
-		f.Recall(ba.src.Text)
+		f.Recall(ba.src.Text, ba.src.Blocks)
 		compileFunc(ba)
 		f.Release()
 		if f.Cold() {

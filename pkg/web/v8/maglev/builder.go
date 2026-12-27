@@ -411,7 +411,7 @@ func (b *builder) build() error {
 			ins := code[pc]
 			b.pc = pc
 			switch ins.Op {
-			case ignition.OpNop, ignition.OpDebugger:
+			case ignition.OpNop, ignition.OpDebugger, ignition.OpCount:
 			case ignition.OpLdaZero:
 				c := b.emit(OpConstInt32, RepInt32)
 				c.Imm = 0

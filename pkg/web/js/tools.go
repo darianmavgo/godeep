@@ -22,6 +22,7 @@ type Message struct {
 	Args    []value.Value // for an error what was thrown
 	Time    time.Time
 	Frames  []v8.Frame // the functions that ran, the innermost first
+	Led     *v8.Chain  // to them, or nil
 	Text    string     // as the log has it; for an error "Uncaught", or "Uncaught (in promise)"
 	Console string     // of which console.context; "" for console itself
 	Page    string     // the address of the page that said it, of one that is gone
@@ -52,6 +53,14 @@ const StackSize = 200
 // SetStackSize sets another number for StackSize.
 func (r *Runtime) SetStackSize(n int) { r.stackSize = n }
 
+// StackLimit is that number.
+func (r *Runtime) StackLimit() int {
+	if r.stackSize == 0 {
+		return StackSize
+	}
+	return max(r.stackSize, 0)
+}
+
 // size is about how many bytes the message keeps, without what its objects refer to, as
 // V8 counts them.
 func (m *Message) size() int {
@@ -81,6 +90,11 @@ func (r *Runtime) Watch(w *Watcher) (before []*Message, stop func()) {
 			}
 		}
 		r.watchers = l
+		if len(l) == 0 {
+			for _, m := range r.said {
+				m.Led = nil
+			}
+		}
 	}
 }
 
@@ -123,6 +137,9 @@ func (r *Runtime) Mute(fn func()) {
 	fn()
 }
 
+// Calls are the functions of the page that run now, the innermost first.
+func (r *Runtime) Calls() []v8.Frame { return r.v8iso.PageFrames(StackSize) }
+
 // framesFor are those that a message of that type is kept with: all if somebody
 // watches, else where it comes from.
 func (r *Runtime) framesFor(kind string) []v8.Frame {
@@ -130,12 +147,25 @@ func (r *Runtime) framesFor(kind string) []v8.Frame {
 	case kind == "trace":
 		return r.v8iso.PageFrames(StackSize)
 	case len(r.watchers) > 0 && kind != "timeEnd":
-		if r.stackSize != 0 {
-			return r.v8iso.PageFrames(max(r.stackSize, 0))
-		}
-		return r.v8iso.PageFrames(StackSize)
+		return r.v8iso.PageFrames(r.StackLimit())
 	}
 	return r.v8iso.PageFrames(1)
+}
+
+// initChains registers what console.createTask is made of: __chain(name) gives a task,
+// and __chained(task, fn) runs fn as a part of it.
+func (r *Runtime) initChains() {
+	type task struct{ *v8.Task }
+	r.v8iso.RegisterHostFunc("__chain", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		o := value.NewObject(r.v8iso.Shapes(), nil)
+		o.Data = task{r.v8iso.Schedule(a[0].ToString(), true)}
+		return value.FromObject(o), nil
+	})
+	r.v8iso.RegisterHostFunc("__chained", func(ctx context.Context, _ value.Value, a []value.Value) (v value.Value, err error) {
+		t, _ := a[0].Obj().Data.(task)
+		r.v8iso.Run(t.Task, func() { v, err = r.v8iso.Call(ctx, a[1], value.Value{}, nil) })
+		return v, err
+	})
 }
 
 // initSaid registers __console(level, text, log, type, args): what the prelude's
@@ -195,7 +225,7 @@ func (r *Runtime) initSaid() {
 			}
 		default:
 			name, _ := text(5)
-			r.say(&Message{Type: kind, Args: args, Text: log, Frames: r.framesFor(kind), Console: name})
+			r.say(&Message{Type: kind, Args: args, Text: log, Frames: r.framesFor(kind), Led: r.v8iso.LedHere(), Console: name})
 			if kind == "clear" {
 				return value.Value{}, nil
 			}
@@ -214,7 +244,7 @@ func (r *Runtime) sayError(err error, p *value.JSPromise) {
 	ctx, cancel := r.taskCtx()
 	defer cancel()
 	m.Whole = r.errorText(ctx, err)
-	m.Script, m.Line, m.Column, m.Frames = r.v8iso.Fault(err)
+	m.Script, m.Line, m.Column, m.Frames, m.Led = r.v8iso.Fault(err)
 	name, _, _ := r.v8iso.Where(err)
 	if m.URL = name; m.Script != nil {
 		m.URL = r.URLOf(m.Script)
@@ -224,7 +254,7 @@ func (r *Runtime) sayError(err error, p *value.JSPromise) {
 	var se *ast.SyntaxError
 	switch {
 	case r.muted(name):
-		m.Whole, m.Script, m.Line, m.Column, m.Frames, m.URL = "Script error.", nil, 0, 0, nil, name
+		m.Whole, m.Script, m.Line, m.Column, m.Frames, m.Led, m.URL = "Script error.", nil, 0, 0, nil, nil, name
 	case errors.As(real, &je):
 		m.Args = []value.Value{je.Val}
 	case errors.As(err, &se):
@@ -236,7 +266,7 @@ func (r *Runtime) sayError(err error, p *value.JSPromise) {
 		m.Whole = m.Text + strings.TrimPrefix(m.Whole, "Uncaught")
 	}
 	if len(r.watchers) == 0 {
-		m.Frames = nil // V8 collects them for somebody who listens
+		m.Frames, m.Led = nil, nil // V8 collects them for somebody who listens
 	}
 	r.lastFault++
 	m.ID = r.lastFault

@@ -5,6 +5,7 @@ import (
 	"maps"
 	"math"
 	"slices"
+	"strings"
 	"unicode/utf16"
 	"weak"
 
@@ -32,6 +33,7 @@ type Nodes struct {
 	pages   map[*dom.Node]*content.Page // by their documents
 	parts   map[partOf]*dom.Node
 	insides map[*dom.Node]*dom.Node // what the browser's own controls have in them (shadowOf)
+	players map[*dom.Node]*player   // what videos and sounds showed last
 
 	past    history     // what the client has changed
 	held    []*dom.Node // popovers that are open for the client
@@ -69,16 +71,17 @@ type bound struct {
 	parts                  []*bound // its pseudo-elements
 
 	// What it was told of.
-	attrs []string
-	text  string
-	slots []backendNode
-	moves bool // it can be scrolled
+	attrs  []string
+	text   string
+	slots  []backendNode
+	moves  bool // it can be scrolled
+	starts bool // it appeared with rules of @starting-style
 }
 
 // Nodes is what the client of s knows of the document.
 func (s *Session) Nodes() *Nodes {
 	if s.nodes == nil {
-		s.nodes = &Nodes{s: s, parts: map[partOf]*dom.Node{}, insides: map[*dom.Node]*dom.Node{}, backend: map[weak.Pointer[dom.Node]]int{}, byBackend: map[int]weak.Pointer[dom.Node]{}}
+		s.nodes = &Nodes{s: s, parts: map[partOf]*dom.Node{}, insides: map[*dom.Node]*dom.Node{}, players: map[*dom.Node]*player{}, backend: map[weak.Pointer[dom.Node]]int{}, byBackend: map[int]weak.Pointer[dom.Node]{}}
 		s.nodes.forget()
 	}
 	return s.nodes
@@ -90,6 +93,7 @@ func (t *Nodes) forget() {
 	t.pages = map[*dom.Node]*content.Page{}
 	maps.DeleteFunc(t.parts, func(k partOf, _ *dom.Node) bool { return t.Page(k.host) == nil })
 	maps.DeleteFunc(t.insides, func(k, _ *dom.Node) bool { return t.Page(k) == nil })
+	maps.DeleteFunc(t.players, func(k *dom.Node, _ *player) bool { return t.Page(k) == nil })
 	for n, id := range t.backend {
 		if n.Value() == nil {
 			delete(t.backend, n)
@@ -363,6 +367,7 @@ type node struct {
 	Compat        string         `json:"compatibilityMode,omitempty"`
 	Slot          *backendNode   `json:"assignedSlot,omitempty"`
 	Scrolls       bool           `json:"isScrollable,omitempty"`
+	Starts        bool           `json:"affectedByStartingStyles,omitempty"`
 }
 
 // backendNode is DOM.BackendNode.
@@ -490,6 +495,8 @@ func (t *Nodes) build(n *dom.Node, depth int, pierce bool, m map[*dom.Node]*boun
 		v.LocalName, v.SVG = n.Tag, n.NS == "svg"
 		b.attrs = attributes(n)
 		v.Attributes = &b.attrs
+		b.starts = t.starts(n)
+		v.Starts = b.starts
 		if tag := pseudoType[n.Tag]; tag != "" {
 			v.PseudoType = tag
 			break
@@ -598,6 +605,16 @@ func (t *Nodes) distributed(slot *dom.Node) []backendNode {
 		}
 	}
 	return l
+}
+
+// starts reports whether n appeared with rules of @starting-style.
+func (t *Nodes) starts(n *dom.Node) bool {
+	part := ""
+	if of, tag := PseudoOf(n); of != nil {
+		n, part = of, strings.TrimPrefix(tag, "::")
+	}
+	p := t.Page(n)
+	return p != nil && p.StartsFor(n, part)
 }
 
 // pseudoType is the protocol's name of each pseudo-element.
