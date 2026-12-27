@@ -3588,7 +3588,10 @@ func (p *Page) hostCall(a []any) (any, error) {
 				}
 			}
 		}
-		by := p.initiatedBy(nil)
+		by, shown := p.initiatedBy(nil), ""
+		if by != nil && len(a) > 14 && a[14] == "track" { // of a <track>, for its video
+			by, shown = p.startedBy(p.trackOf(u)), "track"
+		}
 		if a[0] == "fetchNow" {
 			return p.fetchNow(fetch.Request{
 				By:     by,
@@ -3668,6 +3671,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				Mode:            fetchMode,
 				Passed:          passed,
 				Dest:            "empty",
+				Shown:           shown,
 				XHR:             len(a) > 14 && a[14] == "xmlhttprequest",
 				Priority:        priority,
 				OnHead:          func(r *fetch.Response) { streamed = true; ans.head(r) },

@@ -268,8 +268,8 @@ func byRequest(t *testing.T, got []string, site string) map[string]string {
 		to[id] += e.Method + " " + ownName.ReplaceAllString(string(b), `"$1": "*"`) + "\n"
 	}
 	named := map[string]string{}
-	for id, s := range out {
-		named[urls[id]] += s + extra[id]
+	for _, id := range slices.SortedFunc(keysOf(out), func(a, b string) int { return strings.Compare(out[a], out[b]) }) {
+		named[urls[id]] += out[id] + extra[id]
 	}
 	return named
 }
