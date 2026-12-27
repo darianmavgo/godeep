@@ -82,8 +82,8 @@ func (p *Page) frameState(n *dom.Node) string {
 		return "own"
 	case f == nil && (p.opaque || sandboxed(n) || p.shut[n]):
 		return "other"
-	case f != nil && f.asked && p.place.hasOther(n):
-		return "other" // its scripts run already
+	case f != nil && f.asked && p.place.hasOther(n) && !(f.src.inherits && p.ownFrame(n, f.src)):
+		return "other" // its scripts run already. The markup of a page from a file is of no origin that has a name, but its own
 	case f == nil || f.asked:
 		return "" // what it shows until its page is here
 	case f.page == nil && p.ownFrame(n, f.src):
