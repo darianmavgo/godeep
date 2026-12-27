@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
 )
 
 // The battery beyond its percentage, with the keys Linux's macsmc-power
@@ -20,6 +21,10 @@ type Battery struct {
 	Minutes   int // until empty, or full while charging
 	Limit     int // percent it charges to; 0: this SMC has no limit
 	LidClosed bool
+	VoltageMV int     // B0AV: battery pack voltage in millivolts
+	CurrentMA int     // B0AC: battery current in milliamps (negative = discharging)
+	PowerW    float64 // battery power in watts (negative = discharging, positive = charging)
+	SystemW   float64 // PSTR: total system power draw in watts
 }
 
 func (s *SMC) u16(ctx context.Context, key string) (int, error) {
@@ -31,6 +36,39 @@ func (s *SMC) u16(ctx context.Context, key string) (int, error) {
 		return 0, fmt.Errorf("smc: %s has %d bytes", key, len(b))
 	}
 	return int(binary.LittleEndian.Uint16(b)), nil
+}
+
+func (s *SMC) s16(ctx context.Context, key string) (int, error) {
+	b, err := s.Read(ctx, key, 2)
+	if err != nil {
+		return 0, err
+	}
+	if len(b) < 2 {
+		return 0, fmt.Errorf("smc: %s has %d bytes", key, len(b))
+	}
+	return int(int16(binary.LittleEndian.Uint16(b))), nil
+}
+
+func (s *SMC) f32(ctx context.Context, key string) (float64, error) {
+	b, err := s.Read(ctx, key, 4)
+	if err != nil {
+		return 0, err
+	}
+	if len(b) < 4 {
+		return 0, fmt.Errorf("smc: %s has %d bytes", key, len(b))
+	}
+	v := float64(math.Float32frombits(binary.LittleEndian.Uint32(b)))
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0, fmt.Errorf("smc: %s invalid float", key)
+	}
+	return v, nil
+}
+
+func batteryWatts(mv, ma int) float64 {
+	if mv <= 0 {
+		return 0
+	}
+	return float64(mv) * float64(ma) / 1e6
 }
 
 // Battery reads it. It asks the SMC a dozen times: for a person who looks,
@@ -53,6 +91,16 @@ func (s *SMC) Battery(ctx context.Context) (Battery, error) {
 		b.Minutes = m
 	}
 	b.Limit, _ = s.ChargeLimit(ctx)
+	if mv, err := s.u16(ctx, "B0AV"); err == nil && mv > 0 {
+		b.VoltageMV = mv
+		if ma, err := s.s16(ctx, "B0AC"); err == nil {
+			b.CurrentMA = ma
+			b.PowerW = batteryWatts(mv, ma)
+		}
+	}
+	if w, err := s.f32(ctx, "PSTR"); err == nil && w > 0 && w < 200 {
+		b.SystemW = w
+	}
 	return b, ctx.Err()
 }
 

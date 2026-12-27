@@ -146,8 +146,8 @@ type Options struct {
 	Prepare func(*Page) error
 	// Begins, if set, is told of the page before its first script runs, on the goroutine
 	// that has it, for the developer tools. What it returns, if not nil, is told when the
-	// load gives the page to its owner (OnLive), or with false that it won't. Frames don't
-	// have it.
+	// load gives the page to its owner (OnLive, or as its result), or with false that it won't.
+	// Frames don't have it.
 	Begins     func(*Page) (live func(bool))
 	targets    *targets      // of the page around a frame of its site, which shares them
 	outermost  *targets      // of the tab's page, for a frame of another site
@@ -366,6 +366,7 @@ type Page struct {
 	canvasCaptures      []*canvasCapture
 	rtcSend             atomic.Pointer[webrtc.Manager] // rtc, for what is captured
 	nextConsoleID       int
+	waits               atomic.Pointer[waited] // the synchronous request that a script waits for
 	nextNetworkID       int
 	fonts               *skia.Fonts
 	urlImages           map[string]image.Image

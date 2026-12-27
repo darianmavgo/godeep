@@ -574,13 +574,13 @@
   // __heardAt gives [type, capture, once, passive, the function, what was given for it] for each
   // listener of o, for the developer tools.
   define(_int, "__heardAt", (o) => {
-    const was = new Set((o[L] || new Map()).keys());
+    const was = new Map([...(o[L] || [])].map(([type, list]) => [type, list.length]));
     if (o === g) _int.__bodyHandlers?.();
     else if (o.nodeType === 1) for (const k of _int.__attrNames(o)) if (k.startsWith("on")) attrHandler(o, k.slice(2));
     const out = [];
     // An attribute that nobody has needed yet was there before the scripts that listen.
     const map = o[L] || new Map();
-    if (map.size > was.size) for (const type of was) { const list = map.get(type); map.delete(type); map.set(type, list); }
+    for (const [type, n] of was) { const list = map.get(type); if (list.length === n) { map.delete(type); map.set(type, list); } }
     for (const [type, list] of [...map]) for (const l of [...list]) {
       if (l.own || l.removed || _int.__isFar(l.cb)) continue;
       const own = l.cb[F] !== undefined, was = own ? handler(o, type) : l.cb, f = own || typeof was === "function" ? was : was.handleEvent;

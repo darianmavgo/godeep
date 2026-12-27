@@ -518,9 +518,10 @@ type g struct {
 	// without precise pointer information.
 	asyncSafePoint bool
 
-	paniconfault bool // panic (instead of crash) on unexpected fault address
-	gcscandone   bool // g has scanned stack; protected by _Gscan bit in status
-	throwsplit   bool // must not split stack
+	paniconfault    bool  // panic (instead of crash) on unexpected fault address
+	gcscandone      bool  // g has scanned stack; protected by _Gscan bit in status
+	throwsplit      bool  // must not split stack
+	godeepCoreClass uint8 // GOOS=godeep CPU core preference (CoreAuto/Efficiency/Performance)
 	// activeStackChans indicates that there are unlocked channels
 	// pointing into this goroutine's stack. If true, stack
 	// copying needs to acquire channel locks to protect these
