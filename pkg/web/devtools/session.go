@@ -211,6 +211,7 @@ type Session struct {
 	run    *scripts // the part for Runtime
 	nodes  *Nodes
 	over   bool
+	files  streams
 	direct atomic.Pointer[Commands] // of all parts, by their whole names
 
 	// One connection has the sessions of several targets (see target.go). The first

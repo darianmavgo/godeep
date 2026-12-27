@@ -71,12 +71,11 @@ func newPages(s *Session) Part {
 	p := &pages{s: s}
 	return Part{
 		Commands: Commands{
-			"enable":          func(*Call) (any, error) { p.on = true; return nil, nil },
-			"disable":         func(*Call) (any, error) { p.on = false; return nil, nil },
-			"getResourceTree": p.tree,
-			"getFrameTree":    p.tree,
-			"reload":          p.reload,
-			"navigate":        p.navigate,
+			"enable":       func(*Call) (any, error) { p.on = true; return nil, nil },
+			"disable":      func(*Call) (any, error) { p.on = false; return nil, nil },
+			"getFrameTree": p.tree,
+			"reload":       p.reload,
+			"navigate":     p.navigate,
 		},
 		Page: p.page,
 	}

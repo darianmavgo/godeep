@@ -72,7 +72,7 @@ func (f *foreign) add(c *crule) bool {
 	origin := OriginInner
 	switch {
 	case last > 0 && sel.Combs[last-1] == combSlotted:
-		idx = &f.slotted
+		idx, origin = &f.slotted, OriginSlotted
 	case last > 0 && sel.Combs[last-1] == combPart && asksHost(&sel.Parts[last-1]):
 		idx, origin = &f.own, OriginAuthor
 	case last > 0 && sel.Combs[last-1] == combPart:

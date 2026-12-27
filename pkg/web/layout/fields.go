@@ -286,13 +286,12 @@ func (e *engine) legendOf(n *dom.Node, st *css.Style) *dom.Node {
 
 // raiseLegend gives a legend, until it is put back, the style that has it on
 // the top border: up is what is above the content of the fieldset, pad the
-// part of that which is padding.
+// part of that which is padding. Its own top margin does not count.
 func (e *engine) raiseLegend(leg *dom.Node, up, pad, cbW float64) (back func(b *Box)) {
 	st, had := e.styles[leg]
 	cp := *e.style(leg)
-	mt, _ := marginUsed(cp.Margin[0], cp.FontSize, cbW)
 	mb, _ := marginUsed(cp.Margin[2], cp.FontSize, cbW)
-	cp.Margin[0] = css.Length{Unit: css.UnitPx, Value: mt - up}
+	cp.Margin[0] = css.Length{Unit: css.UnitPx, Value: -up}
 	cp.Margin[2] = css.Length{Unit: css.UnitPx, Value: mb + pad}
 	if cp.Width.Unit == css.UnitAuto {
 		cp.Width = css.Length{Unit: css.UnitFitContent}
