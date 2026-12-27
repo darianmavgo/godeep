@@ -1622,7 +1622,7 @@ func (p *parser) class(decl bool) *ClassExpr {
 		if p.eat(TokSemicolon) {
 			continue
 		}
-		m := ClassMember{Kind: "method"}
+		m := ClassMember{Kind: "method", Pos: p.cur.Pos}
 		start := p.cur
 		endName := func(k TokenKind) bool {
 			return k == TokLParen || k == TokAssign || k == TokSemicolon || k == TokRBrace
@@ -1643,7 +1643,7 @@ func (p *parser) class(decl bool) *ClassExpr {
 				p.fn = up
 				f.End = p.cur.End
 				p.next()
-				m.Kind, m.Fn = "static-block", f
+				m.Kind, m.Fn, m.End = "static-block", f, f.End
 				c.Members = append(c.Members, m)
 				continue
 			}
@@ -1736,6 +1736,7 @@ func (p *parser) class(decl bool) *ClassExpr {
 				m.Init = p.assignIn()
 				p.fn = up
 			}
+			m.End = p.prevEnd
 			p.semi()
 		}
 		c.Members = append(c.Members, m)
