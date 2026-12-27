@@ -77,9 +77,11 @@ type webState struct {
 
 	// Instant first-paint preview shown while JS is still executing.
 
-	// Cached painted viewport slice (paint.ImageOp).
+	// Cached painted viewport slice (paint.ImageOp) + back buffer for off-thread RenderViewport.
 	cacheImg     *image.NRGBA
 	cachePix     webpaint.Sliding // the pixels of cacheImg
+	backImg      *image.NRGBA
+	backPix      webpaint.Sliding
 	cacheOp      paint.ImageOp
 	cacheValid   bool
 	cacheScrollY int
@@ -88,6 +90,7 @@ type webState struct {
 	cacheFocused *dom.Node
 	dirtyLayout  bool
 	dirtyPaint   bool
+	dirtyWhy     string
 
 	// What is under the mouse, and the action toast.
 	hoverPtr    bool
@@ -488,6 +491,9 @@ func (w *Tab) syncDirty() bool {
 	if dirty {
 		ws.dirtyLayout = true
 		ws.dirtyPaint = true
+		if ws.dirtyWhy == "" {
+			ws.dirtyWhy = ws.page.TakeDirtyWhy()
+		}
 	}
 	return dirty
 }
@@ -586,7 +592,8 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 		}
 		whole = ws.cacheScrollY != scrollPx || ws.box != ws.page.LayoutBox(viewCSSW, ws.focused)
 	} else {
-		w.win.pace.whole++
+		w.win.pace.countWhole(ws.dirtyWhy)
+		ws.dirtyWhy = ""
 		ws.docW, ws.docH = ws.page.RenderViewport(ws.cacheImg, scale, ws.focused)
 		ws.paints++
 		whole = true

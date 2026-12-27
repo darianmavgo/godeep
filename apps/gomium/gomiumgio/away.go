@@ -19,6 +19,7 @@ import (
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/dom"
 	weblayout "godeep/pkg/web/layout"
+	webpaint "godeep/pkg/web/paint"
 )
 
 // A page's scripts can run for longer than a frame. So its tasks run on a
@@ -56,6 +57,18 @@ type awayPage struct {
 	box        *weblayout.Box
 	videos     []*content.LateVideo // that go on in the window
 	videoOps   []paint.ImageOp
+
+	backPix        webpaint.Sliding
+	backImg        *image.NRGBA
+	painted        bool
+	paintedScroll  int
+	paintedSize    image.Point
+	paintedScale   float64
+	paintedFocused *dom.Node
+	paintedBox     *weblayout.Box
+	paintedDocW    float64
+	paintedDocH    float64
+	dirtyWhy       string
 }
 
 const (
@@ -116,6 +129,18 @@ func (w *Tab) runAway(viewCSSW float64, run func(*content.Page, *dom.Node) (tick
 		w.win.pace.video = time.Now()
 	}
 	scrollY := ws.scrollY
+	var viewPx image.Point
+	var scale float64
+	var scrollPx int
+	if ws.cacheValid && ws.cacheSize.X > 0 && ws.cacheSize.Y > 0 && ws.cacheScale > 0 {
+		if ws.backImg == nil || ws.backImg.Bounds().Size() != ws.cacheSize {
+			ws.backImg = ws.backPix.New(ws.cacheSize)
+		}
+		a.backPix, a.backImg = ws.backPix, ws.backImg
+		ws.backPix, ws.backImg = webpaint.Sliding{}, nil
+		viewPx, scale = ws.cacheSize, ws.cacheScale
+		scrollPx = int(math.Round(scrollY * scale))
+	}
 	tools, parting := w.tools, w.parting
 	w.parting = stillParting(parting)
 	ws.away, ws.page, ws.focused, ws.scriptFocus, ws.box = a, nil, nil, nil, nil
@@ -135,9 +160,19 @@ func (w *Tab) runAway(viewCSSW float64, run func(*content.Page, *dom.Node) (tick
 		if answerTools(tools, nil, p) || asked {
 			a.tick.dirty = p.ConsumeDOMChanged() || a.tick.dirty
 		}
+		a.dirtyWhy = p.TakeDirtyWhy()
 		if a.tick.dirty && viewCSSW > 0 && a.state.Load() == awayRunning {
 			p.ScrollTo(0, scrollY)
-			p.LayoutBox(viewCSSW, focused)
+			if a.backImg != nil && scale > 0 {
+				a.backImg.Rect = image.Rect(0, scrollPx, viewPx.X, scrollPx+viewPx.Y)
+				p.RenderViewport(a.backImg, scale, focused)
+				a.backImg.Rect = image.Rect(0, 0, viewPx.X, viewPx.Y)
+				a.paintedBox = p.LayoutBox(viewCSSW, focused)
+				a.paintedDocW, a.paintedDocH = scrollExtent(a.paintedBox)
+				a.painted, a.paintedScroll, a.paintedSize, a.paintedScale, a.paintedFocused = true, scrollPx, viewPx, scale, focused
+			} else {
+				p.LayoutBox(viewCSSW, focused)
+			}
 		}
 	})
 }
@@ -176,15 +211,48 @@ func (w *Tab) takeBack(wait time.Duration) bool {
 		}
 	}
 	ws.away = nil
+	for _, v := range a.videos {
+		v.Done()
+	}
 	ws.page, ws.focused, ws.scriptFocus, ws.box = a.page, a.focused, a.scripted, a.box
 	ws.page.ScrollTo(0, ws.scrollY)
-	if a.late {
-		ws.page.ShowLate()
+	if a.painted && a.paintedScroll == int(math.Round(ws.scrollY*a.paintedScale)) && a.paintedSize == ws.cacheSize &&
+		math.Abs(a.paintedScale-ws.cacheScale) < 0.001 && a.paintedFocused == ws.focused && ws.page.TakeShift() == 0 {
+		_ = ws.page.TakeMoved() // already painted into backImg
+		ws.cachePix, ws.cacheImg, ws.backPix, ws.backImg = a.backPix, a.backImg, ws.cachePix, ws.cacheImg
+		ws.cacheOp = paint.NewImageOp(&image.RGBA{Pix: ws.cacheImg.Pix, Stride: ws.cacheImg.Stride, Rect: ws.cacheImg.Rect})
+		ws.cacheValid = true
+		ws.cacheScrollY = a.paintedScroll
+		ws.cacheFocused = ws.focused
+		ws.box = a.paintedBox
+		ws.docW, ws.docH = a.paintedDocW, a.paintedDocH
+		ws.layoutW = float64(ws.cacheSize.X) / ws.cacheScale
+		ws.scrollMx = math.Max(0, ws.docH-ws.viewH)
+		if ws.scrollY > ws.scrollMx {
+			ws.scrollY = ws.scrollMx
+		}
+		ws.dirtyLayout, ws.dirtyPaint, ws.dirtyWhy = false, false, ""
+		ws.paints++
+		w.win.pace.countWhole(a.dirtyWhy)
+		if a.late {
+			ws.page.ShowLate()
+		}
+		ws.moved = append(ws.moved, ws.page.TakeMoved()...)
+	} else {
+		if a.backImg != nil {
+			ws.backPix, ws.backImg = a.backPix, a.backImg
+		}
+		if a.late {
+			ws.page.ShowLate()
+		}
+		if a.tick.dirty {
+			ws.dirtyLayout, ws.dirtyPaint = true, true
+			if ws.dirtyWhy == "" {
+				ws.dirtyWhy = a.dirtyWhy
+			}
+		}
+		ws.moved = append(ws.moved, ws.page.TakeMoved()...)
 	}
-	if a.tick.dirty {
-		ws.dirtyLayout, ws.dirtyPaint = true, true
-	}
-	ws.moved = append(ws.moved, ws.page.TakeMoved()...)
 	if ws.page.TakeRestyled() {
 		ws.paints++ // the margin is out of date
 	}
@@ -218,6 +286,9 @@ func (a *awayPage) miss() bool {
 
 // leave gives up a page that is away: it's closed when its tasks end.
 func (a *awayPage) leave() {
+	for _, v := range a.videos {
+		v.Done()
+	}
 	if !a.state.CompareAndSwap(awayRunning, awayLeft) {
 		_ = a.page.Close()
 	}

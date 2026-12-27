@@ -817,6 +817,9 @@ func (p *Page) refreshStyles() {
 		return
 	}
 	around := p.look(&res)
+	if around == nil && p.motions.shown && !p.frameDirty && !p.boxDirty {
+		p.noteDirty("restyle:look")
+	}
 	p.svgsDirty = p.svgsDirty || restyled
 	p.attachStyleImages(res.Changed)
 	p.loadStyleImages(res.Nodes)
@@ -827,14 +830,20 @@ func (p *Page) refreshStyles() {
 		p.underStale = p.underStale || turned
 		p.retransform(res.Turned)
 		p.recolor(res.Recolored)
-		dirty := p.frameDirty
+		dirty, why := p.frameDirty, p.dirtyWhy
 		if all := p.redraw(res.Drawn); !all && !p.boxDirty {
-			p.frameDirty = dirty
+			p.frameDirty, p.dirtyWhy = dirty, why
 		}
 		if !p.repaint(around) {
+			p.noteDirty("restyle:repaint")
 			p.frameDirty = true
 		}
 		return
+	}
+	if res.Layout {
+		p.noteDirty("restyle:layout")
+	} else {
+		p.noteDirty("restyle:box")
 	}
 	p.boxDirty, p.frameDirty = true, true
 }
@@ -1350,6 +1359,7 @@ func (p *Page) drawSVG(n *dom.Node, again bool, defs func() map[string]*dom.Node
 	seen.slow = time.Since(begun) > slowPicture
 	p.Replaced[n] = img
 	p.svgCache[n] = seen
+	p.noteDirty("svg")
 	p.frameDirty = true
 	if was == nil || p.boxDirty || p.lastBox == nil || was.Bounds() != img.Bounds() || !layout.Repicture(p.lastBox, was, img) {
 		p.boxDirty = true
@@ -2506,6 +2516,7 @@ func (p *Page) ScrollTo(x, y float64) {
 
 // Changed marks style and layout stale after a DOM mutation.
 func (p *Page) Changed() {
+	p.noteDirty("changed")
 	p.stylesDirty = true
 	p.boxDirty = true
 	p.frameDirty = true
@@ -3148,21 +3159,25 @@ func (p *Page) hostCall(a []any) (any, error) {
 				if p.inDocument(n) {
 					switch {
 					case p.boxDirty || p.lastBox == nil:
+						p.noteDirty("canvas:box")
 						p.boxDirty = true
 						p.frameDirty = true
 					case was != nil && was.Bounds() == img.Bounds() && (was == img || layout.Repicture(p.lastBox, was, img)):
 						if !p.redrawn(n) {
 							if !p.motions.shown || p.stylesDirty {
+								p.noteDirty("canvas:redrawn")
 								p.frameDirty = true
 							} else {
 								ix := p.oldIndex()
 								if _, _, _, _, ok := ix.NodeRect(n); ix.Box(n) != nil || ok {
+									p.noteDirty("canvas:redrawn")
 									p.frameDirty = true
 								}
 							}
 						}
 					default:
 						if st := p.Styles[n]; p.stylesDirty || st == nil || st.Display != "none" {
+							p.noteDirty("canvas:new")
 							p.boxDirty = true
 							p.frameDirty = true
 						}
@@ -3949,6 +3964,9 @@ func (p *Page) takeDirty() bool {
 	if p.boxDirty {
 		p.lastBox = nil // the next LayoutBox lays out again
 		p.boxDirty = false
+	}
+	if !changed {
+		p.dirtyWhy = ""
 	}
 	return changed
 }

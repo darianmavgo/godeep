@@ -425,6 +425,7 @@ type Page struct {
 	typed               typeahead
 	boxDirty            bool
 	frameDirty          bool
+	dirtyWhy            string
 	retexted            []*dom.Node // what TextChanged was told of since the last styles
 	shifted             float64     // TakeShift
 	svgCache            map[*dom.Node]svgState

@@ -1549,6 +1549,7 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 			p.boxDirty = true
 		}
 		if p.boxDirty || !p.redrawn(pl.node) {
+			p.noteDirty("media")
 			p.frameDirty = true
 		}
 		p.showTaps(pl)
@@ -1719,6 +1720,7 @@ func (p *Page) tellControls(pl *mediaPlayer) {
 	}
 	pl.node.Media = &m
 	if !p.redrawn(pl.node) {
+		p.noteDirty("media:controls")
 		p.frameDirty = true
 	}
 }

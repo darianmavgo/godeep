@@ -151,13 +151,17 @@ func (p *Page) stepMotions() {
 	}
 	p.attachStyleImages(res.Changed)
 	if res.Layout {
-		if !p.layoutAround(&res, nil) {
+		around := p.look(&res)
+		if !p.layoutAround(&res, around) {
+			p.noteDirty("motion:layout")
 			p.frameDirty, p.boxDirty = true, true
 			m.cost = (m.cost + time.Since(begun)) / 2
 			return
 		}
 		rebindBoxStyles(p.lastBox, p.Styles)
-		whole = true
+		if !p.repaint(around) {
+			whole = true
+		}
 	}
 	for _, who := range movers {
 		if svgPart(who.n) {
@@ -180,6 +184,7 @@ func (p *Page) stepMotions() {
 		return
 	}
 	if whole {
+		p.noteDirty("motion:whole")
 		p.frameDirty = true
 		return
 	}

@@ -17,6 +17,7 @@ import (
 // late is what a player knows of that, under its mu.
 type late struct {
 	painted *image.NRGBA    // the picture last drawn in the page
+	pinned  *image.NRGBA    // kept while a LateVideo runs alongside off-thread RenderViewport
 	at      image.Rectangle // where that is, in pixels of the document
 	frame   *image.NRGBA    // the newest the window has taken, if the page hasn't got it yet
 	gen     int             // mediaPlayer.gen then
@@ -26,6 +27,8 @@ type late struct {
 type LateVideo struct {
 	pl   *mediaPlayer
 	gen  int
+	was  *image.NRGBA    // pinned painted frame matching under
+	at   image.Rectangle // where was was drawn, in document pixels
 	seen image.Rectangle // the part of the document that img is
 	runs [][]int32       // for each row of seen, from where to where the video is seen, from the video's left
 	img  *image.NRGBA
@@ -33,7 +36,7 @@ type LateVideo struct {
 }
 
 // LateVideos are the page's videos that play. It is called before the page's
-// tasks run, and Next from the window while they do.
+// tasks run, and Next from the window while they do. Call Done when finished.
 func (p *Page) LateVideos() (out []*LateVideo) {
 	if p == nil || p.mediaEls == nil {
 		return nil
@@ -41,11 +44,30 @@ func (p *Page) LateVideos() (out []*LateVideo) {
 	for _, pl := range p.mediaEls.players {
 		pl.mu.Lock()
 		if pl.running && pl.pic != nil && pl.late.painted != nil && pl.late.painted == pl.pic.frame {
-			out = append(out, &LateVideo{pl: pl, gen: pl.gen})
+			was, at := pl.late.painted, pl.late.at
+			pl.late.pinned = was
+			out = append(out, &LateVideo{pl: pl, gen: pl.gen, was: was, at: at})
 		}
 		pl.mu.Unlock()
 	}
 	return out
+}
+
+// Done releases the pinned reference frame captured by LateVideos. It does not
+// recycle v.img because Gio's zero-copy ImageOp may still reference it.
+func (v *LateVideo) Done() {
+	if v == nil || v.pl == nil {
+		return
+	}
+	pl := v.pl
+	pl.mu.Lock()
+	if pl.late.pinned == v.was {
+		pl.late.pinned = nil
+		if v.was != pl.late.painted {
+			pl.recycle(v.was)
+		}
+	}
+	pl.mu.Unlock()
 }
 
 // Next is the page's picture where the video is, with the video's for now, and
@@ -64,11 +86,11 @@ func (v *LateVideo) Next(under *image.NRGBA) (img *image.NRGBA, at image.Rectang
 		return v.img, v.seen, false, true
 	}
 	if v.img == nil {
-		was, paintedAt := pl.late.painted, pl.late.at
+		was, paintedAt := v.was, v.at
 		pl.mu.Unlock()
 		ok := v.findWith(under, was, paintedAt)
 		pl.mu.Lock()
-		if !ok || pl.late.at != paintedAt {
+		if !ok {
 			v.img, v.not = nil, true
 			pl.mu.Unlock()
 			return nil, v.seen, false, false
@@ -93,13 +115,13 @@ func (v *LateVideo) Next(under *image.NRGBA) (img *image.NRGBA, at image.Rectang
 	f := pl.frames[n-1]
 	pl.frames = append(pl.frames[:0], pl.frames[n:]...)
 	pl.wake.Broadcast()
-	if pl.pic == nil || f.img.Rect.Size() != pl.late.at.Size() || f.size != pl.pic.size { // the page must see to that
+	if pl.pic == nil || f.img.Rect.Size() != v.at.Size() || f.size != pl.pic.size { // the page must see to that
 		pl.dropped++
 		pl.recycle(f.img)
 		pl.mu.Unlock()
 		return v.img, v.seen, false, true
 	}
-	paintedAt := pl.late.at
+	paintedAt := v.at
 	pl.shown++
 	pl.notes.picture(true)
 	pl.mu.Unlock()
@@ -194,6 +216,7 @@ func (p *Page) ShowLate() {
 		took := pl.takeLate()
 		pl.mu.Unlock()
 		if took && !p.redrawn(pl.node) {
+			p.noteDirty("late")
 			p.frameDirty = true
 		}
 	}
@@ -217,7 +240,7 @@ func (pl *mediaPlayer) drawn(m *mediaPicture, r image.Rectangle) {
 
 // recycle has m drawn over, unless the window still needs it. pl.mu is locked.
 func (pl *mediaPlayer) recycle(m *image.NRGBA) {
-	if m != nil && m != pl.late.painted && len(pl.spare) < 3 && (pl.want == image.Point{} || pl.want == m.Rect.Max) {
+	if m != nil && m != pl.late.painted && m != pl.late.pinned && len(pl.spare) < 3 && (pl.want == image.Point{} || pl.want == m.Rect.Max) {
 		pl.spare = append(pl.spare, m)
 	}
 }

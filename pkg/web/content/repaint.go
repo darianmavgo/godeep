@@ -100,3 +100,20 @@ func (p *Page) TakeRestyled() bool {
 	p.motions.stale = false
 	return was
 }
+
+func (p *Page) noteDirty(why string) {
+	if p != nil && p.dirtyWhy == "" {
+		p.dirtyWhy = why
+	}
+}
+
+// TakeDirtyWhy returns the first reason the page was marked for a full repaint
+// since the previous call and clears it.
+func (p *Page) TakeDirtyWhy() string {
+	if p == nil {
+		return ""
+	}
+	w := p.dirtyWhy
+	p.dirtyWhy = ""
+	return w
+}

@@ -858,6 +858,11 @@ drained:
 	playing := p.tickMedia()
 	movingWait := p.stepMoving()
 	dirty = p.takeDirty() || imgs || framesDirty
+	if framesDirty {
+		p.noteDirty("frame")
+	} else if imgs {
+		p.noteDirty("imgs")
+	}
 	p.logins.look = p.logins.look || dirty
 	if dirty {
 		_, _ = p.Runtime.Call("__scheduleObserverCheck")
