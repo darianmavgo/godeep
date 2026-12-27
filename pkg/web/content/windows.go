@@ -1,6 +1,7 @@
 package content
 
 import (
+	"cmp"
 	"maps"
 	"net/url"
 	"strings"
@@ -118,11 +119,13 @@ type Window struct {
 	name     string
 	scripted bool
 	page     *Page
+	target   string // see ID
 	mail     []windowMail
 	session  map[string]map[string]string
 
 	// Of the page in it, or of the opener until there is one.
 	url, origin, coop string
+	title             string
 	isolation         isolation
 	sandboxed         bool // a sandboxed page opened it, and its sandbox counts here too
 	secure            bool
@@ -319,7 +322,7 @@ func (w *Window) enter(p *Page, coop string) {
 	if p.URL != "about:blank" {
 		w.written = ""
 	}
-	w.url, w.origin, w.base, w.secure, w.isolation = p.URL, p.origin, p.Base, p.secure, p.isolation
+	w.url, w.title, w.origin, w.base, w.secure, w.isolation = p.URL, p.Title, p.origin, p.Base, p.secure, p.isolation
 }
 
 // leave takes the page p out of the window, if it's still there.
@@ -340,7 +343,16 @@ func (w *Window) back(p *Page) {
 	w.ws.mu.Lock()
 	defer w.ws.mu.Unlock()
 	w.page, w.mail, w.written = p, nil, ""
-	w.url, w.origin, w.base, w.coop, w.isolation, w.loaded = p.URL, p.origin, p.Base, p.coop, p.isolation, true
+	w.url, w.title, w.origin, w.base, w.coop, w.isolation, w.loaded = p.URL, p.Title, p.origin, p.Base, p.coop, p.isolation, true
+}
+
+// titled notes the title of the page p.
+func (w *Window) titled(p *Page) {
+	w.ws.mu.Lock()
+	defer w.ws.mu.Unlock()
+	if w.page == p {
+		w.title = p.Title
+	}
 }
 
 // moved notes the address of the page p, which history.pushState changes.
@@ -536,6 +548,27 @@ func (p *Page) openWindow(to, name string, apart bool, from Referral, post *Form
 	}
 	return id
 }
+
+// ID names the tab that w is, or is in, as Chromium's developer tools name targets.
+func (w *Window) ID() string {
+	w = w.top()
+	w.ws.mu.Lock()
+	defer w.ws.mu.Unlock()
+	if w.target == "" {
+		w.target = newTargetID()
+	}
+	return w.target
+}
+
+// Describe gives the address and the title of the page in w.
+func (w *Window) Describe() (address, title string) {
+	w.ws.mu.Lock()
+	defer w.ws.mu.Unlock()
+	return w.url, cmp.Or(w.title, w.url)
+}
+
+// Show has the tab, and the window that it is in, brought to the front.
+func (w *Window) Show() { w.ws.ask(WindowAsk{Do: WindowShow, Window: w.top()}) }
 
 func (w *Window) top() *Window {
 	if w.tab != nil {

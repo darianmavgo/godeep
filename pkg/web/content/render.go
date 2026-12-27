@@ -1520,7 +1520,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 // afterScripts sees to what the scripts of the document have made of it.
 func (out *Page) afterScripts(ctx context.Context, asyncImages bool) {
 	if title, ok := out.Doc.Title(); ok {
-		out.Title = title
+		if out.Title = title; out.win != nil {
+			out.win.titled(out)
+		}
 	}
 	// Fetch any CSS background/mask images activated by JS class toggles or
 	// dynamically injected stylesheets.

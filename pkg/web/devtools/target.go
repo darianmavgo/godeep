@@ -490,7 +490,19 @@ func (t *targets) info(c *Call) (any, error) {
 			return map[string]any{"targetInfo": m}, nil
 		}
 	}
+	if w := t.client(in.Target); w != nil {
+		address, title := w.Describe()
+		return map[string]any{"targetInfo": map[string]any{"targetId": in.Target, "type": "page", "title": title, "url": address, "attached": false, "canAccessOpener": false}}, nil
+	}
 	return nil, &Error{Code: invalidParams, Message: "No target with given id found"}
+}
+
+// client is another tab, that a service worker controls: ServiceWorker names those.
+func (t *targets) client(id string) *content.Window {
+	if t.s.page == nil {
+		return nil
+	}
+	return t.s.page.ClientTab(id)
 }
 
 // activate shows the tab. Workers have nothing to show, which is no error.
@@ -506,6 +518,8 @@ func (t *targets) activate(c *Call) (any, error) {
 	}
 	if f, ok := t.s.root.target.(Fronter); ok && !t.alone() && t.shows(in.Target) {
 		f.Front()
+	} else if w := t.client(in.Target); w != nil && !t.alone() {
+		w.Show()
 	}
 	return nil, nil
 }

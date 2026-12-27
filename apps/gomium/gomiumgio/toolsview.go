@@ -195,6 +195,9 @@ func (t *toolsView) Reload(anew bool) {
 	})
 }
 
+// ID names the tab for the tools, as those of other tabs know it.
+func (t *toolsView) ID() string { return t.of.seat.ID() }
+
 // Front is devtools.Fronter's.
 func (t *toolsView) Front() {
 	t.tell(func(layout.Context) {

@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1331 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1332 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1569,6 +1569,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | CSS domain (Styles and Computed panels) | 2026-12-25 10:37 | n/a | n/a | The style sheets stay after a reload, and so does the count of used rules: the page's own events now come before those of its sheets. Matched rules in order, inherited ones, computed values, live edits, forced states such as hover, fonts used and coverage. Compared with Chromium 162's answers on local pages (testdata/styles.txt, sheets.txt, styleedits.txt); not used on live sites. Left: forced starting style and position-try are accepted without effect. |
 | Cache storage | 2026-12-25 10:40 | n/a |  | Caches of a site with their entries and bodies, the path filter, deleting an entry or a cache, and live updates (TestCacheStorage, TestApplicationPanel), as inspector_cache_storage_agent.cc of Chromium 162 does it. Entries cached before this have no time. |
 | Chromium's own developer tools page, and the protocol it talks | 2026-12-25 09:24 | n/a | n/a | Chromium 162's page opens in Gomium and talks to a page over the DevTools protocol (host tests with a local server); Page and Runtime are begun, the other domains and the window's docking are left |
+| Clients of service workers | 2026-12-27 08:14 | n/a |  | The Clients line names all tabs that a worker controls, also those that the tools are not with, and its button brings them to the front. As in Chromium 162, a page that is loaded again goes from the list until a worker claims it or the tools begin anew. |
 | Commands of Lighthouse | 2026-12-27 05:37 | n/a |  | Page lifecycle events, Page.navigate's answer, history, precise coverage by function (numbers compared with Chromium 162), Browser.getVersion, Performance (the metrics known here). Coverage by block and the other metrics are missing. |
 | Console and Log | 2026-12-25 09:27 | n/a |  | The console of Chromium's developer tools works on real objects: properties, previews, evaluate with await, $0, $_, $$ and $x, console messages with their values and source lines, uncaught errors, and the browser's own messages. With the tools closed logged objects are not kept alive. V8's own inspector tests run against it (TestV8Suite). Left: contexts of frames, full checks for side effects while typing, Sources; not seen on the Mac yet. |
 | Console: what was said before the tools were opened | 2026-12-27 05:55 | n/a |  | Messages keep their objects, errors and functions as V8 does (1000 messages, 10 MB) and each has a time of its own, by which the console ends its groups. TestConsoleBefore, and seen in Gomium's window on Windows with its links to the script's lines. |

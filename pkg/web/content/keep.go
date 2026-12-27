@@ -178,6 +178,7 @@ func (p *Page) Keep(ended func(why string)) {
 
 func (p *Page) keepIn(k *kept) {
 	p.kept.Store(k)
+	p.controls()
 	p.broadcast.keep(p)
 	if p.Waits() && len(p.answers) == 0 { // it has something to do already, not only the answer to what it sent as it was left
 		k.end("JavaScriptExecution")
@@ -212,6 +213,7 @@ func (p *Page) Around(h *History) {
 
 func (p *Page) returnIn() {
 	p.kept.Store(nil)
+	p.controls()
 	p.left = false
 	p.broadcast.Register(p)
 	if p.store != nil && p.storageKey() != "" { // others have written meanwhile

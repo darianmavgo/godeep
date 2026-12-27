@@ -29,7 +29,7 @@ type WorkerVersion struct {
 	Running            string    // stopped, starting, running or stopping
 	Status             string    // new, installing, installed, activating, activated or redundant
 	Modified, Received time.Time // its script; zero if that isn't known
-	Clients            []*Page   // those that it controls: the pages of tabs, not of their frames
+	Clients            []WorkerClient
 	Target             string    // names the worker while there is one
 }
 
@@ -108,14 +108,59 @@ func (h *swHub) shown(v *swVersion) WorkerVersion {
 		out.Modified = t
 	}
 	for p, c := range h.clients {
-		if c.control != v || c.kind != "window" {
+		if c.control != v || c.kind != "window" || p.kept.Load() != nil {
 			continue
 		}
-		if p = p.tabPage(); !slices.Contains(out.Clients, p) {
-			out.Clients = append(out.Clients, p)
-		}
+		out.Clients = append(out.Clients, WorkerClient{c.id, p.tabPage(), c.there})
 	}
 	return out
+}
+
+// WorkerClient is what a service worker controls: a page, or one in a frame.
+type WorkerClient struct {
+	ID    string
+	Tab   *Page // the page of its tab
+	There bool  // the page was there when the worker got it; else it does from its load on
+}
+
+// controls tells the developer tools that a service worker controls p now, which comes back,
+// or no longer.
+func (p *Page) controls() {
+	h := p.sw.Load()
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if c := h.clients[p]; c != nil {
+		c.there = true
+		h.informOf(c.control)
+	}
+}
+
+// ClientTab is the tab with an ID, if a service worker of the profile controls something in
+// it, or nil.
+func (p *Page) ClientTab(id string) *Window {
+	h := p.sw.Load()
+	if h == nil {
+		return nil
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for q := range h.clients {
+		if q = q.tabPage(); q.win != nil && q.win.ID() == id {
+			return q.win.top()
+		}
+	}
+	return nil
+}
+
+// TabID names the tab that p is in, "" if it is in none.
+func (p *Page) TabID() string {
+	if p = p.tabPage(); p.win == nil {
+		return ""
+	}
+	return p.win.ID()
 }
 
 // tabPage is the page around p, if p is in a frame, and else p.

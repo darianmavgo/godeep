@@ -55,6 +55,9 @@ func (w *Window) serveScripts() {
 			t.save(a)
 		case content.WindowShow:
 			w.setCur(i)
+			if w.opt.Raise != nil {
+				w.opt.Raise()
+			}
 		case content.WindowClose:
 			if a.Window.Scripted() || len(t.history) <= 1 {
 				w.closeTab(i)
