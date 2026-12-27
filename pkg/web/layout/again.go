@@ -48,32 +48,24 @@ type ways struct {
 	first  *call
 	others []*call
 	many   bool // there were more
-}
-
-// memory is what a layout knows for the next one that lays out a part of it.
-type memory struct {
-	doc      *dom.Node
-	viewport float64
-	asked    map[intrKey]asked
-	widths   map[*dom.Node][]intrKey // the keys of asked, by node
-	tops     map[*dom.Node]knownTop
-	counts   bool // it has counters or quotes
-	tied     bool // something goes by the place of an anchor
-	times    int
+	round  int  // since which layout of the page
 }
 
 // asked is a width that was asked for, in a box that is room wide.
-type asked struct{ w, room float64 }
+type asked struct {
+	w, room float64
+	by      int // which layout asked
+}
 
 // leastItemWidth is minContentWidth without the width that n is given.
 func (e *engine) leastItemWidth(n *dom.Node, cbW float64) float64 {
 	key := e.widthKey(n, cbW, true)
 	key.free = true
-	if v, ok := e.intrCache[key]; ok {
+	if v, ok := e.told(key, cbW); ok {
 		return v.w
 	}
 	v := e.minContentWidthUncached(n, cbW, false)
-	e.intrCache[key] = asked{v, cbW}
+	e.learn(key, asked{w: v, room: cbW})
 	return v
 }
 
@@ -99,6 +91,7 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	}
 	var b *Box
 	if known != nil && known.box != nil {
+		known.used = e.memory.round
 		b = e.keptBox(known, c)
 	}
 	if b == nil {
@@ -164,10 +157,6 @@ func (b *Box) settled() {
 	})
 }
 
-func (e *engine) remember(doc *dom.Node, viewport float64) *memory {
-	return &memory{doc: doc, viewport: viewport, asked: e.intrCache, tops: e.tops, counts: e.contents != nil, tied: e.tied}
-}
-
 // found is a box that could be laid out again.
 type found struct {
 	box     *Box
@@ -186,7 +175,7 @@ func Again(root *Box, styles map[*dom.Node]*css.Style, replaced map[*dom.Node]im
 		return nil, false
 	}
 	m := root.known
-	if m.times++; m.times > 1000 {
+	if m.times > 1000 {
 		return nil, false // it holds on to pseudo-elements that are gone
 	}
 	// from is the innermost element whose box may still be right around c.
@@ -209,14 +198,22 @@ func Again(root *Box, styles map[*dom.Node]*css.Style, replaced map[*dom.Node]im
 		}
 	}
 	all := survey(root, around, false)
-	if m.widths == nil {
-		m.widths = make(map[*dom.Node][]intrKey, len(m.asked))
-		for k := range m.asked {
-			m.widths[k.node] = append(m.widths[k.node], k)
+	was := make(map[*dom.Node]answers, len(around))
+	for n := range around {
+		was[n] = m.answers(n)
+	}
+	for n := range around {
+		m.drop(n)
+		for at := parent(n); at != nil; at = parent(at) { // the slot that it is in, and what is around that
+			if _, ok := was[at]; ok {
+				break
+			}
+			was[at] = m.answers(at)
+			m.drop(at)
 		}
 	}
 	done := map[*dom.Node]bool{}
-	spent := 0
+	spent, tied := 0, false
 next:
 	for _, c := range changed {
 		for n := from(c); n != nil; n = n.Up() {
@@ -236,15 +233,29 @@ next:
 				return nil, false // another layout is as cheap
 			}
 			before(f.box)
-			e := newEngine(m.doc, styles, replaced, fonts, m.viewport, focused)
+			e := newEngine(m, m.doc, styles, replaced, fonts, m.viewport, focused)
 			e.leave(root.WindowBars[0], root.WindowBars[1])
-			if e.again(f.box, m) {
+			e.look(n, reachNone)
+			if e.again(f.box, was[n]) {
 				done[n] = true
+				tied = tied || e.tied
+				m.counts = m.counts || e.contents != nil
 				parts = append(parts, f.box)
 				break
 			}
 		}
 	}
+	// What is around the parts still has what it was told.
+told:
+	for n, a := range was {
+		for up := n; up != nil; up = up.Up() {
+			if done[up] {
+				continue told
+			}
+		}
+		m.restore(n, a)
+	}
+	m.tied = m.tied || tied
 	Stack(root)
 	return parts, true
 }
@@ -342,14 +353,14 @@ func (e *engine) anew(n *dom.Node, c *call) *Box {
 
 // again lays out what is in old as it was laid out before, and reports whether
 // that made no difference to what is around it.
-func (e *engine) again(old *Box, m *memory) bool {
+func (e *engine) again(old *Box, told answers) bool {
 	c, n := old.from, old.Node
 	if c == nil || old.shares || c.ways.many || c.mixed || c.own != e.style(n) || isTable(c.own) || tablePart(c.own.Display) || byContent(c.own) || // what is around it asks in other ways too
 		old.W != c.at[2] || old.H != c.at[3] || !steady(old) {
 		return false
 	}
-	for _, k := range m.widths[n] {
-		was := m.asked[k]
+	for i, k := range told.widths {
+		was := told.asked[i]
 		if k.cbW == math.MinInt64 && e.goesByRoom(n) {
 			return false // nobody knows of which room
 		}
@@ -366,7 +377,7 @@ func (e *engine) again(old *Box, m *memory) bool {
 			return false
 		}
 	}
-	if was, ok := m.tops[n]; ok && e.topMargins(n, was.w) != was.topMargin {
+	if was := told.top; told.topped && e.topMargins(n, was.w) != was.topMargin {
 		return false
 	}
 	if o := c.ways.first; o != c.like1 && e.anew(n, o) == nil {
@@ -397,31 +408,5 @@ func (e *engine) again(old *Box, m *memory) bool {
 	}
 	b.known = old.known
 	*old = *b
-
-	var forget func(n *dom.Node)
-	forget = func(n *dom.Node) {
-		for _, k := range m.widths[n] {
-			delete(m.asked, k)
-		}
-		delete(m.widths, n)
-		delete(m.tops, n)
-		for _, k := range n.Children {
-			forget(k)
-		}
-		if n.ShadowRoot != nil {
-			forget(n.ShadowRoot)
-		}
-	}
-	forget(n)
-	for k, v := range e.intrCache {
-		if _, ok := m.asked[k]; !ok {
-			m.widths[k.node] = append(m.widths[k.node], k)
-		}
-		m.asked[k] = v
-	}
-	for k, v := range e.tops {
-		m.tops[k] = v
-	}
-	m.counts = m.counts || e.contents != nil
 	return true
 }

@@ -126,6 +126,7 @@ func (e *engine) layoutAgain(b *Box, h, room float64) {
 		return
 	}
 	again.Style = st
+	again.rank = b.rank
 	*b = *again
 	for _, c := range b.abs {
 		if c.of == again {

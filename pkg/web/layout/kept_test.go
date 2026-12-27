@@ -7,8 +7,17 @@ import (
 	"strings"
 	"testing"
 
+	"godeep/pkg/web/dom"
 	skia "godeep/pkg/web/raster"
 )
+
+// oneWay has differ leave out in how many ways a box was laid out.
+var oneWay bool
+
+// sameNode reports whether a and b are one, or both made by a layout for the same.
+func sameNode(a, b *dom.Node) bool {
+	return a == b || oneWay && a != nil && b != nil && a.Tag == b.Tag && strings.HasPrefix(a.Tag, "::")
+}
 
 // differ says where a and b aren't the same, "" if they are.
 func differ(a, b *Box, at string) string {
@@ -23,7 +32,7 @@ func differ(a, b *Box, at string) string {
 	} else {
 		at += "/-"
 	}
-	if a.Node != b.Node || a.Anon != b.Anon || a.Focused != b.Focused || a.Image != b.Image || (a.Turn == nil) != (b.Turn == nil) || a.shares != b.shares {
+	if !sameNode(a.Node, b.Node) || a.Anon != b.Anon || a.Focused != b.Focused || a.Image != b.Image || (a.Turn == nil) != (b.Turn == nil) || a.shares != b.shares {
 		return at + ": another box"
 	}
 	nums := func(b *Box) []float64 {
@@ -60,10 +69,14 @@ func differ(a, b *Box, at string) string {
 		}
 		if c := b.from; c != nil {
 			many := 0.0
-			if c.ways.many {
+			if c.ways.many && !oneWay {
 				many = 1
 			}
-			v = append(append(append(v, c.cbW, c.cbH, many), c.at[0]-c.x, c.at[1]-c.y, c.at[2], c.at[3]), c.margin[:]...)
+			h := c.cbH
+			if oneWay {
+				h = 0 // that of a kept box is of another time, if nothing goes by it
+			}
+			v = append(append(append(v, c.cbW, h, many), c.at[0]-c.x, c.at[1]-c.y, c.at[2], c.at[3]), c.margin[:]...)
 		}
 		return v
 	}
@@ -79,7 +92,7 @@ func differ(a, b *Box, at string) string {
 	for i := range a.Lines {
 		for j := range a.Lines[i].Runs {
 			p, q := &a.Lines[i].Runs[j], &b.Lines[i].Runs[j]
-			if p.Text != q.Text || p.Node != q.Node {
+			if p.Text != q.Text || !sameNode(p.Node, q.Node) {
 				return at + ": another run"
 			}
 			if d := differ(p.Box, q.Box, at); d != "" {

@@ -160,8 +160,22 @@ func Layout(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced map[*dom.No
 	return LayoutWithFocus(doc, styles, replaced, fonts, viewport, nil)
 }
 
+// LayoutAfter is LayoutWithFocus for a page whose layout was last before: what is the
+// same in it is laid out as it was. last is of no use then.
+func LayoutAfter(last *Box, doc *dom.Node, styles map[*dom.Node]*css.Style, replaced map[*dom.Node]image.Image, fonts *skia.Fonts, viewport float64, focused *dom.Node) *Box {
+	var m *memory
+	if last != nil {
+		m = last.known
+	}
+	return layoutPage(m, doc, styles, replaced, fonts, viewport, focused)
+}
+
 // LayoutWithFocus lays out the document and marks focused for caret/focus ring painting.
 func LayoutWithFocus(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced map[*dom.Node]image.Image, fonts *skia.Fonts, viewport float64, focused *dom.Node) *Box {
+	return layoutPage(nil, doc, styles, replaced, fonts, viewport, focused)
+}
+
+func layoutPage(m *memory, doc *dom.Node, styles map[*dom.Node]*css.Style, replaced map[*dom.Node]image.Image, fonts *skia.Fonts, viewport float64, focused *dom.Node) *Box {
 	if fonts == nil {
 		fonts = skia.NewFonts()
 	}
@@ -181,10 +195,11 @@ func LayoutWithFocus(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced ma
 		}
 	}
 	for times := 0; ; times++ {
-		b, e, w, h := layoutOnce(doc, el, styles, replaced, fonts, viewport, focused)
+		b, e, w, h := layoutOnce(m, doc, el, styles, replaced, fonts, viewport, focused)
 		if b == nil {
 			return nil
 		}
+		m = e.memory
 		boxes, window := b.barsChange(times == 0), e.windowChange(b, w, h, times == 0)
 		if times > 4 || !boxes && !window {
 			b.finish()
@@ -195,8 +210,9 @@ func LayoutWithFocus(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced ma
 
 // layoutOnce lays the page out with the scroll bars that it is known to need. w
 // and h are what they leave of the window.
-func layoutOnce(doc, el *dom.Node, styles map[*dom.Node]*css.Style, replaced map[*dom.Node]image.Image, fonts *skia.Fonts, viewport float64, focused *dom.Node) (b *Box, e *engine, w, h float64) {
-	e = newEngine(doc, styles, replaced, fonts, viewport, focused)
+func layoutOnce(m *memory, doc, el *dom.Node, styles map[*dom.Node]*css.Style, replaced map[*dom.Node]image.Image, fonts *skia.Fonts, viewport float64, focused *dom.Node) (b *Box, e *engine, w, h float64) {
+	e = newEngine(m, doc, styles, replaced, fonts, viewport, focused)
+	e.compare(el)
 	barW, barH := e.windowRoom(el)
 	viewport = max(1, viewport-barW)
 	vh := e.windowH - barH
@@ -210,7 +226,8 @@ func layoutOnce(doc, el *dom.Node, styles map[*dom.Node]*css.Style, replaced map
 	e.placeRest(b, viewport, vh)
 	b.openAll()
 	if b != nil {
-		b.known = e.remember(doc, viewport+barW)
+		e.compared()
+		b.known = e.memory
 		b.WindowBars = [2]float64{barW, barH}
 	}
 	spareRooms.Put(e.spare)
@@ -244,24 +261,31 @@ func windowOf(doc *dom.Node, styles map[*dom.Node]*css.Style) (w, h float64) {
 	return (*css.Style)(nil).Window()
 }
 
-func newEngine(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced map[*dom.Node]image.Image, fonts *skia.Fonts, viewport float64, focused *dom.Node) *engine {
+func newEngine(m *memory, doc *dom.Node, styles map[*dom.Node]*css.Style, replaced map[*dom.Node]image.Image, fonts *skia.Fonts, viewport float64, focused *dom.Node) *engine {
 	vw, vh := windowOf(doc, styles)
+	if m == nil || !m.fits(doc, fonts, viewport, vw, vh) {
+		m = newMemory(doc, fonts, viewport, vw, vh)
+	}
+	m.times++
 	return &engine{
-		windowW:   vw,
-		windowH:   vh,
-		styles:    styles,
-		replaced:  replaced,
-		fonts:     fonts,
-		focused:   focused,
-		intrCache: map[intrKey]asked{},
-		stands:    map[*dom.Node]upright{},
-		tops:      map[*dom.Node]knownTop{},
-		posCB:     [4]float64{0, 0, viewport, vh},
-		quirks:    doc != nil && doc.LineQuirks(),
-		old:       doc != nil && doc.Quirks(),
-		doc:       doc,
-		laid:      map[*dom.Node]*ways{},
-		spare:     new(rooms),
+		memory:       m,
+		windowW:      vw,
+		windowH:      vh,
+		styles:       styles,
+		replaced:     replaced,
+		fonts:        fonts,
+		focused:      focused,
+		intrCache:    m.asked,
+		stands:       map[*dom.Node]upright{},
+		tops:         m.tops,
+		posCB:        [4]float64{0, 0, viewport, vh},
+		quirks:       doc != nil && doc.LineQuirks(),
+		old:          doc != nil && doc.Quirks(),
+		doc:          doc,
+		laid:         m.laid,
+		kept:         m.kept,
+		pseudoStyles: m.pseudo,
+		spare:        new(rooms),
 	}
 }
 
@@ -283,6 +307,7 @@ type floatRect struct {
 }
 
 type engine struct {
+	memory       *memory // of the layouts so far
 	windowW      float64
 	windowH      float64
 	doc          *dom.Node
@@ -1086,11 +1111,11 @@ func (e *engine) intrinsicBorderBoxWidth(n *dom.Node, cbW float64) float64 {
 		return 0
 	}
 	key := e.widthKey(n, cbW, false)
-	if v, ok := e.intrCache[key]; ok {
+	if v, ok := e.told(key, cbW); ok {
 		return v.w
 	}
 	v := e.intrinsicBorderBoxWidthUncached(n, cbW)
-	e.intrCache[key] = asked{v, cbW}
+	e.learn(key, asked{w: v, room: cbW})
 	return v
 }
 
