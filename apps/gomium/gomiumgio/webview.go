@@ -213,6 +213,7 @@ func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fet
 		AsyncImages:    true,
 		OnUpdate:       w.poke,
 		OnLive:         onLive,
+		Begins:         w.toolsBegin,
 		Load:           load,
 		Emulation:      w.device.Load(),
 		PixelRatio:     view.scale,

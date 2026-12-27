@@ -353,6 +353,10 @@ func (s *Session) Shows() {
 	s.target.Do(s.show)
 }
 
+// Goes is Shows for a page that is still loading, or none, at once. The caller has that
+// page, and sees to it that nothing else of s runs meanwhile.
+func (s *Session) Goes(p *content.Page) { s.show(p) }
+
 func (s *Session) show(p *content.Page) {
 	if s.over || p == s.page {
 		return

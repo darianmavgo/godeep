@@ -51,6 +51,102 @@ type toolsView struct {
 	asks []func(*content.Page)  // of Do
 	told []func(layout.Context) // for the window
 	over bool                   // ended, for Emulate
+	// The session is with this page although the window doesn't show it yet; see toolsBegin.
+	with  *content.Page
+	loads atomic.Pointer[content.Page] // that page, while its load has it
+}
+
+// handOver is how long the load of a page waits at most for the page before it to let go
+// of the developer tools.
+const handOver = 2 * time.Second
+
+// toolsBegin has the tools go over to p, which is loading, before its first script runs, so
+// that breakpoints hold there and nothing of it is missed. It is content.Options.Begins.
+func (w *Tab) toolsBegin(p *content.Page) func(bool) {
+	t := w.inspects.Load()
+	if t == nil {
+		return nil
+	}
+	s := t.front.Session
+	if p.Live() { // this is the goroutine of the tab's page
+		s.Goes(p)
+		return nil
+	}
+	// The page before it may still run, so its own goroutine takes the tools from it.
+	s.Leaves(nil)
+	left := make(chan struct{})
+	var once atomic.Bool
+	t.Do(func(*content.Page) {
+		if once.Swap(true) {
+			return
+		}
+		s.Goes(nil)
+		t.mu.Lock()
+		t.with = p
+		t.mu.Unlock()
+		close(left)
+	})
+	late := time.NewTimer(handOver)
+	defer late.Stop()
+	again := time.NewTicker(5 * time.Millisecond)
+	defer again.Stop()
+	for waits := true; waits; {
+		select {
+		case <-left:
+			waits = false
+		case <-again.C:
+			// That may be the page of a load that was given up, which nobody has any more.
+			t.mu.Lock()
+			if t.loads.Load() == nil {
+				t.with = nil
+			}
+			t.mu.Unlock()
+			w.poke()
+		case <-late.C:
+			if !once.Swap(true) {
+				return nil // they come when the window shows it
+			}
+			<-left
+			waits = false
+		}
+	}
+	t.loads.Store(p)
+	s.Goes(p)
+	t.answer(p)
+	return func(live bool) {
+		t.loads.CompareAndSwap(p, nil)
+		t.mu.Lock()
+		if t.with == p && (!live || t.over) {
+			t.with = nil
+		}
+		t.mu.Unlock()
+		if !live {
+			s.Shows()
+		}
+		t.of.poke()
+	}
+}
+
+// follows has the session go to the page that the window shows now.
+func (t *toolsView) follows(p *content.Page) {
+	t.mu.Lock()
+	with := t.with
+	loading := with != nil && t.loads.Load() == with
+	if !loading && (with == p || p != t.seen) {
+		t.with = nil
+	}
+	t.mu.Unlock()
+	was := t.seen
+	if p == was {
+		return
+	}
+	if t.seen = p; loading || with != nil && with == p {
+		return
+	}
+	if was != nil {
+		t.front.Session.Leaves(was)
+	}
+	t.front.Session.Shows()
 }
 
 // toolsAct is an event of the tools' own for the page.
@@ -70,11 +166,16 @@ func (t *toolsView) Do(fn func(*content.Page)) {
 	t.mu.Lock()
 	t.asks = append(t.asks, fn)
 	t.mu.Unlock()
+	if p := t.loads.Load(); p != nil {
+		p.Runtime.PostAll(func() { t.answer(p) })
+	}
 	t.of.poke()
 }
 
 // CanPause is devtools.Pauser's: a script that runs in the window's own goroutine must not stop.
-func (t *toolsView) CanPause(p *content.Page) bool { return t.of.apart.Load() == p }
+func (t *toolsView) CanPause(p *content.Page) bool {
+	return t.of.apart.Load() == p || t.loads.Load() == p
+}
 
 // Watch is devtools.Target's.
 func (t *toolsView) Watch() *fetch.Watch { return &t.of.watch }
@@ -175,16 +276,16 @@ func (t *toolsView) tell(fn func(layout.Context)) {
 func (t *toolsView) answer(p *content.Page) (did bool) {
 	for {
 		t.mu.Lock()
-		l := t.asks
-		t.asks = nil
-		t.mu.Unlock()
-		if len(l) == 0 {
+		if len(t.asks) == 0 || t.with != nil && t.with != p {
+			t.mu.Unlock()
 			return did
 		}
+		fn := t.asks[0]
+		t.asks[0] = nil
+		t.asks = t.asks[1:]
+		t.mu.Unlock()
 		did = true
-		for _, fn := range l {
-			fn(p)
-		}
+		fn(p)
 	}
 }
 
@@ -283,8 +384,12 @@ func (w *Tab) closeTools(focus bool) {
 		return
 	}
 	w.tools, t.ended = nil, true
+	w.inspects.Store(nil)
 	t.mu.Lock()
 	t.over = true
+	if t.loads.Load() == nil {
+		t.with = nil
+	}
 	w.device.Store(nil)
 	t.mu.Unlock()
 	t.shutWindow()
@@ -350,6 +455,7 @@ func (w *Tab) serveTools(gtx layout.Context) {
 			return
 		}
 		t.front = o.front
+		w.inspects.Store(t)
 		ws := &t.tab.web
 		ws.page = o.front.Page
 		ws.dirtyLayout, ws.dirtyPaint = true, true
@@ -366,12 +472,8 @@ func (w *Tab) serveTools(gtx layout.Context) {
 		w.closeTools(true)
 		return
 	}
-	if p := w.web.shown(); t.front != nil && p != t.seen {
-		if t.seen != nil {
-			t.front.Session.Leaves(t.seen)
-		}
-		t.seen = p
-		t.front.Session.Shows()
+	if t.front != nil {
+		t.follows(w.web.shown())
 	}
 	t.act()
 	if !w.web.has() { // else its page's own goroutine does it

@@ -633,6 +633,47 @@ func TestToolsPause(t *testing.T) {
 	}
 }
 
+// The scripts of a page stop while it loads, from the first one on, also before the window
+// shows it. A load that is given up while one has stopped leaves the tools with the page
+// that is there.
+func TestToolsPauseLoading(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		script := ""
+		if r.URL.Path != "/one" {
+			script = "<script>var early = 'an early one'; function first() { debugger; document.title = 'After ' + early } first()</script>"
+		}
+		_, _ = w.Write([]byte("<!doctype html><title>" + r.URL.Path + "</title>" + script + "<h1>Page</h1><script>console.log('said at ' + document.title)</script>"))
+	}))
+	defer srv.Close()
+	r := openWith(t, settings.Open(memfs.New("GODEEPDATA")), srv.URL+"/one")
+	title := func(want string) {
+		t.Helper()
+		for end := time.Now().Add(10 * time.Second); r.win.tab().title() != want; time.Sleep(2 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("the title is %q, not %q", r.win.tab().title(), want)
+			}
+			r.frame(16*time.Millisecond, r.win.Frame)
+		}
+	}
+	r.win.tab().openTools("", nil)
+	r.toolsSay("Elements")
+	r.toolsAt(srv.URL + "/one")
+	r.win.tab().navigate(srv.URL+"/two", true)
+	r.toolsSay("Debugger paused", "first", "Call Stack")
+	shot(t, r.win, "tools-paused-loading", image.Pt(1264, 892))
+	r.win.tab().navigate(srv.URL+"/one", true)
+	r.toolsAt(srv.URL + "/one")
+	title("/one")
+	r.win.tab().navigate(srv.URL+"/three", true)
+	r.toolsSay("Debugger paused", "first", "Call Stack")
+	r.press(key.NameF12, 0)
+	title("After an early one")
+	if got := r.eval("early"); got != "an early one" {
+		t.Errorf("early is %q", got)
+	}
+}
+
 // toolsButton is the middle of the button of the tools with this name.
 func (r *settingsRig) toolsButton(name string) (x, y float32) {
 	r.t.Helper()
