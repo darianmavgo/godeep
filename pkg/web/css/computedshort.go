@@ -23,7 +23,7 @@ var (
 	// lineShort are a width, a style and a color; of these the style none
 	// isn't said in the second kind.
 	lineShort = map[string]bool{
-		"border-top": true, "border-right": true, "border-bottom": true, "border-left": true, "outline": true, "column-rule": false,
+		"border-top": true, "border-right": true, "border-bottom": true, "border-left": true, "outline": true, "column-rule": false, "row-rule": false,
 		"border-block-start": true, "border-block-end": true, "border-inline-start": true, "border-inline-end": true,
 	}
 )
@@ -54,6 +54,15 @@ func ComputedShorthand(prop string, get func(string) string) (string, bool) {
 			return v
 		}
 		return ""
+	}
+	if strings.HasPrefix(prop, "corner") {
+		return shortCorner(prop, get)
+	}
+	if strings.Contains(prop, "rule") {
+		return shortRule(prop, get)
+	}
+	if strings.HasPrefix(prop, "timeline-trigger") {
+		return shortTrigger(prop, get)
 	}
 	switch prop {
 	case "flex":
@@ -128,6 +137,11 @@ func ComputedShorthand(prop string, get func(string) string) (string, bool) {
 			return "none", true
 		}
 		return get("border-image-source") + " " + get("border-image-slice") + " / " + get("border-image-width") + " / " + get("border-image-outset") + " " + get("border-image-repeat"), true
+	case "marker":
+		if one := get("marker-start"); one == get("marker-mid") && one == get("marker-end") {
+			return one, true
+		}
+		return "", true
 	case "position-try":
 		return said(but("position-try-order", "normal"), or(get("position-try-fallbacks"), "none")), true
 	case "columns":
