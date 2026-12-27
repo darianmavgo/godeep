@@ -456,7 +456,7 @@ func (n *network) goes(t *fetch.Sent) {
 	e := map[string]any{
 		"requestId": t.ID, "loaderId": t.Document, "documentURL": t.Page, "request": asked, "timestamp": Timestamp(t.At),
 		"wallTime": float64(t.At.UnixMicro()) / 1e6, "initiator": by, "redirectHasExtraInfo": led && t.Redirect.Sent != nil,
-		"type": resourceType(t.Kind), "frameId": n.s.FrameID(), "hasUserGesture": t.Gesture && t.Header.Get("Sec-Fetch-Site") != "none", // that is an address of the user's
+		"type": resourceType(t.Kind), "frameId": n.s.frameID(t.Frame), "hasUserGesture": t.Gesture && t.Header.Get("Sec-Fetch-Site") != "none", // that is an address of the user's
 	}
 	if t.By != nil && t.By.Blocks != "" && (e["type"] == "Script" || e["type"] == "Stylesheet") {
 		e["renderBlockingBehavior"] = t.By.Blocks
@@ -543,7 +543,7 @@ func (n *network) answered(r *request, a *fetch.Answered) {
 	}
 	n.s.Event("Network.responseReceived", map[string]any{
 		"requestId": r.id, "loaderId": r.sent.Document, "timestamp": Timestamp(a.At), "type": resourceType(r.sent.Kind),
-		"response": head, "hasExtraInfo": a.Sent != nil, "frameId": n.s.FrameID(),
+		"response": head, "hasExtraInfo": a.Sent != nil, "frameId": n.s.frameID(r.sent.Frame),
 	})
 }
 
