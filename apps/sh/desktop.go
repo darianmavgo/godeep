@@ -748,6 +748,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 		FocusChanged: func(_ string) {
 			act("focus_changed", 0, false)
 		},
+		HotCorner:  dk.do,
 		RightClick: dk.rightClick,
 	})
 	ran := make(chan error, 1)
@@ -756,6 +757,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 	}
 	dk.syncBarMenus(ctx)
 	dk.syncDock(ctx)
+	dk.syncHotCorners(ctx)
 	dk.watchBarDoc(ctx, p)
 	session.setWindows(func(ctx context.Context, title string, w, h int) (gpu.Surface, error) {
 		screen := dk.m.Size()
@@ -785,6 +787,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 			tray.ensureBTStore(pctx, env)
 			tray.sample(env)
 			dk.syncDock(pctx)
+			dk.syncHotCorners(pctx)
 			_ = dk.m.RedrawBar(pctx)
 			act("tray", 0, false)
 		}
@@ -1109,6 +1112,13 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 			case "mission": // Mission Control
 				shut()
 				_ = dk.m.ToggleOverview(ctx)
+			case "app_expose":
+				shut()
+				app, _ := dk.frontApp(ctx)
+				_ = dk.m.ToggleAppExpose(ctx, app)
+			case "show_desktop":
+				shut()
+				_ = dk.m.ToggleShowDesktop(ctx)
 			case "search":
 				shut()
 				dk.openSearch(ctx)

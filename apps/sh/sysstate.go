@@ -10,6 +10,7 @@ import (
 	"godeep/drivers/apple/smc"
 	"godeep/drivers/broadcom/brcmfmac"
 	"godeep/kernel/gpu"
+	"godeep/kernel/wm"
 	"godeep/net/bluetooth"
 	"godeep/pkg/settings"
 )
@@ -52,6 +53,7 @@ type sysState struct {
 	mode     string          // the desktop's
 	organs   []deskmode.Mode // the modes there are
 	dock     dockPref
+	hot      wm.HotCorners
 	style    string
 	styles   []string
 	appear   appearancePref
@@ -103,6 +105,7 @@ func readSys(ctx context.Context, env Env) sysState {
 		s.disp = deskPref(ctx, st, "displays", defDisplays)
 		s.mode, s.style = deskmode.Current(ctx, st), styleInUse(ctx, st)
 		s.dock = deskPref(ctx, st, "dock", defDock).normalized()
+		s.hot = deskPref(ctx, st, "hotcorners", defHotCorners)
 		s.appear = deskPref(ctx, st, "appearance", defAppearance)
 		if s.appear.check() != nil {
 			s.appear = defAppearance

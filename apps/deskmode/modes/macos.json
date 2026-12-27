@@ -50,6 +50,8 @@
     {"id": "view", "label": "View", "items": [
       {"label": "Enter or Leave Full Screen", "action": "fullscreen"},
       {"label": "Mission Control", "action": "mission"},
+      {"label": "App Exposé", "action": "app_expose"},
+      {"label": "Show Desktop", "action": "show_desktop"},
       {"rule": true},
       {"label": "Zoom In", "action": "zoom_in"},
       {"label": "Zoom Out", "action": "zoom_out"},
@@ -126,6 +128,8 @@
     {"group": "Windows", "combo": "SUPER + CTRL + C", "action": "tile_center", "label": "Center"},
     {"group": "Windows", "combo": "SUPER + CTRL + DOWN", "action": "tile_restore", "label": "Previous size"},
     {"group": "Spaces", "combo": "CTRL + UP", "action": "mission", "label": "Mission Control"},
+    {"group": "Spaces", "combo": "CTRL + DOWN", "action": "app_expose", "label": "App Exposé (current app windows)"},
+    {"group": "Spaces", "combo": "F11", "action": "show_desktop", "label": "Show Desktop"},
     {"group": "Spaces", "combo": "CTRL + LEFT", "action": "workspace_prev", "label": "Space to the left"},
     {"group": "Spaces", "combo": "CTRL + RIGHT", "action": "workspace_next", "label": "Space to the right"},
     {"group": "Spaces", "combo": "CTRL + 1..0", "action": "workspace:N", "label": "Space 1 to 10"},

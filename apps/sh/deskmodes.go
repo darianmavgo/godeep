@@ -273,6 +273,7 @@ func (dk *desktop) showMode(ctx context.Context) {
 	}
 	dk.syncBarMenus(ctx)
 	dk.syncDock(ctx)
+	dk.syncHotCorners(ctx)
 	select {
 	case dk.barPoke <- struct{}{}:
 	default:
@@ -367,6 +368,8 @@ var plainActions = map[string]desktopAction{
 	"control_center":    {kind: "control_center"},
 	"help":              {kind: "help"},
 	"mission":           {kind: "mission"},
+	"app_expose":        {kind: "app_expose"},
+	"show_desktop":      {kind: "show_desktop"},
 	"narrator":          {kind: "narrator"},
 	"nightlight":        {kind: "nightlight"},
 	"quiet":             {kind: "quiet"},

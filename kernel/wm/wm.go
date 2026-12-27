@@ -217,6 +217,9 @@ type Options struct {
 	// FocusChanged, if set, is called (on the compositor's goroutine) when the
 	// focused application name changes.
 	FocusChanged func(app string)
+	// HotCorner, if set, is called (on the compositor's goroutine) with the
+	// configured action string after dwelling in a screen corner.
+	HotCorner func(action string)
 	// Now returns the current wall-clock time for the top bar (nil: time.Now).
 	Now func() time.Time
 }
@@ -342,8 +345,15 @@ type Manager struct {
 	hoverBtnIdx   int // -1 when not hovering a leftButton cluster
 	zoomMenuFired bool
 	zoomTimer     *time.Timer
-	dock          dockState
-	lastFocusApp  string
+	dock           dockState
+	lastFocusApp   string
+	gest           gestureTracker
+	desktopShown   bool
+	desktopHidden  []*Window
+	hotCorners     HotCorners
+	hotCornerIdx   int
+	hotCornerFired bool
+	hotCornerTimer *time.Timer
 }
 
 // New returns a compositor for d with the Classic theme; Run starts it.
@@ -358,9 +368,10 @@ func NewWith(d gpu.Display, opt Options) *Manager {
 		done:        make(chan struct{}),
 		ws:          1,
 		prevWS:      1,
-		hoverBtnIdx: -1,
-		dock:        dockState{hover: -1},
-		masterRatio: 0.5,
+		hoverBtnIdx:  -1,
+		hotCornerIdx: -1,
+		dock:         dockState{hover: -1},
+		masterRatio:  0.5,
 	}
 	m.th = &m.opt.Theme
 	if m.th.ShowBar {
@@ -419,6 +430,10 @@ func (m *Manager) Run(ctx context.Context) error {
 			m.zoomTimer.Stop()
 			m.zoomTimer = nil
 		}
+		if m.hotCornerTimer != nil {
+			m.hotCornerTimer.Stop()
+			m.hotCornerTimer = nil
+		}
 		m.comp.Close()
 		m.compCancel()
 	}()
@@ -429,13 +444,27 @@ func (m *Manager) Run(ctx context.Context) error {
 	m.ptr = m.size.Div(2)
 	m.flush()
 	for {
-		var zoomCh <-chan time.Time
+		var zoomCh, hotCh <-chan time.Time
 		if m.zoomTimer != nil {
 			zoomCh = m.zoomTimer.C
+		}
+		if m.hotCornerTimer != nil {
+			hotCh = m.hotCornerTimer.C
 		}
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-hotCh:
+			m.hotCornerTimer = nil
+			if m.hotCornerIdx >= 0 && !m.hotCornerFired &&
+				m.drag == nil && m.sizing.win == nil &&
+				m.overlayTitle == "" && !m.over.on && !m.pick.on && !m.switcher.on {
+				if act := m.hotCorners.Action(m.hotCornerIdx); act != "" && m.opt.HotCorner != nil {
+					m.hotCornerFired = true
+					m.opt.HotCorner(act)
+				}
+			}
+			m.flush()
 		case <-zoomCh:
 			m.zoomTimer = nil
 			if m.hoverBtnWin != nil && m.hoverBtnIdx == 2 && !m.zoomMenuFired &&
@@ -1274,6 +1303,8 @@ func (m *Manager) setFocus(win *Window) {
 		m.activate(!m.onMon)
 	}
 	if win != nil {
+		m.desktopShown = false
+		m.desktopHidden = nil
 		m.damage = m.damage.Union(win.frame())
 	}
 	m.damageBar()
@@ -1405,6 +1436,7 @@ func (m *Manager) movePointer(p image.Point) {
 		m.gdlBarHover(p)
 	}
 	m.dockPointerMove(p)
+	m.hotCornerMove(p)
 	w := m.under(p)
 	hover := w
 	if w == nil || !p.In(w.closeBox()) {
@@ -1587,9 +1619,24 @@ func (m *Manager) handle(e input.Event) {
 			send(w, e)
 		}
 	case input.Touch:
-		if d := m.sw.touch(e); d != 0 {
+		if g := m.gest.touch(e); g != GestureNone {
 			m.tap.Cancel()
-			m.switchWorkspace(m.ws + d)
+			switch g {
+			case GestureSpaceLeft:
+				m.switchWorkspace(m.ws - 1)
+			case GestureSpaceRight:
+				m.switchWorkspace(m.ws + 1)
+			case GestureMissionControl:
+				m.toggleOverview("")
+			case GestureAppExpose:
+				app := ""
+				if m.focus != nil && m.opt.AppName != nil {
+					app = m.opt.AppName(m.focus.title)
+				}
+				m.toggleOverview(app)
+			case GestureShowDesktop:
+				m.toggleShowDesktop()
+			}
 			return
 		}
 		if code, ok := m.tap.Touch(e); ok && !m.tapDisabled() {

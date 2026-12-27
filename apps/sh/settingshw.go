@@ -14,6 +14,7 @@ import (
 	"gioui.org/op/paint"
 
 	"godeep/kernel/gpu"
+	"godeep/kernel/wm"
 	"godeep/kernel/style"
 	"godeep/pkg/panel"
 )
@@ -80,6 +81,27 @@ func (a *settingsApp) desktopRows() []layout.Widget {
 		})),
 		a.row("Dock position", "", a.choose("dock-side", []string{"Bottom", "Left", "Right"}, dockSide, func(i int) {
 			setDock(func(d *dockPref) { d.Side = []string{"bottom", "left", "right"}[i] })
+		})),
+		a.head("Hot Corners"),
+		a.row("Top Left", "", a.choose("hc-tl", hotCornerLabels(), hotCornerIndex(a.s.hot.TopLeft), func(i int) {
+			a.s.hot.TopLeft = hotCornerOptions[i].action
+			n := a.s.hot
+			setPref(a, "hotcorners", defHotCorners, func(v *wm.HotCorners) { *v = n })
+		})),
+		a.row("Top Right", "", a.choose("hc-tr", hotCornerLabels(), hotCornerIndex(a.s.hot.TopRight), func(i int) {
+			a.s.hot.TopRight = hotCornerOptions[i].action
+			n := a.s.hot
+			setPref(a, "hotcorners", defHotCorners, func(v *wm.HotCorners) { *v = n })
+		})),
+		a.row("Bottom Left", "", a.choose("hc-bl", hotCornerLabels(), hotCornerIndex(a.s.hot.BottomLeft), func(i int) {
+			a.s.hot.BottomLeft = hotCornerOptions[i].action
+			n := a.s.hot
+			setPref(a, "hotcorners", defHotCorners, func(v *wm.HotCorners) { *v = n })
+		})),
+		a.row("Bottom Right", "", a.choose("hc-br", hotCornerLabels(), hotCornerIndex(a.s.hot.BottomRight), func(i int) {
+			a.s.hot.BottomRight = hotCornerOptions[i].action
+			n := a.s.hot
+			setPref(a, "hotcorners", defHotCorners, func(v *wm.HotCorners) { *v = n })
 		})),
 		a.head("Look"),
 		a.row("Appearance", "Theme, dark and light mode, accent color, wallpaper and window chrome.", a.button("desk-appear", "Open Appearance", func() {
