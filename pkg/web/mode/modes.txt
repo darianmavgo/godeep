@@ -928,9 +928,9 @@ key	site_permission.speaker-selection	used	components/content_settings/core/brow
 site_permission.speaker-selection	ask
 key	site_permission.direct-sockets	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::DIRECT_SOCKETS	Gomium has no permission by site yet, and no question to ask
 site_permission.direct-sockets	allow
-key	site_permission.keyboard-lock	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::KEYBOARD_LOCK	Gomium has no permission by site yet, and no question to ask
+key	site_permission.keyboard-lock	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::KEYBOARD_LOCK	ask: navigator.keyboard.lock() follows site_permission.keyboard-lock and web_site_settings
 site_permission.keyboard-lock	ask
-key	site_permission.pointer-lock	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::POINTER_LOCK	Gomium has no permission by site yet, and no question to ask
+key	site_permission.pointer-lock	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::POINTER_LOCK	ask: Element.requestPointerLock()/exitPointerLock() and document.pointerLockElement follow site_permission.pointer-lock and web_site_settings
 site_permission.pointer-lock	ask
 key	site_permission.display-media-system-audio	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::DISPLAY_MEDIA_SYSTEM_AUDIO	Gomium has no permission by site yet, and no question to ask
 site_permission.display-media-system-audio	block

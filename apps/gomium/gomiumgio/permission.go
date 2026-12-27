@@ -67,6 +67,8 @@ var permissionKinds = map[string]struct {
 	content.SpeakerSelection:     {"Select audio output devices", "volumeup", "Speaker selection", "site_permission.speaker-selection", false},
 	content.LocalFonts:           {"Use fonts installed on your device", "info", "Fonts", "site_permission.local-fonts", false},
 	content.IdleDetection:        {"Know when you're actively using your device", "info", "Your device use", "site_permission.idle-detection", false},
+	content.KeyboardLock:         {"Lock your keyboard", "info", "Keyboard lock", "site_permission.keyboard-lock", false},
+	content.PointerLock:          {"Lock your mouse pointer", "info", "Pointer lock", "site_permission.pointer-lock", false},
 	automaticDownloads:           {"Download multiple files", "download", "Automatic downloads", "site_permission.automatic-downloads", false},
 }
 

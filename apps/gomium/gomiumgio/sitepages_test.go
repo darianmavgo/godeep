@@ -165,6 +165,24 @@ func TestSitePages(t *testing.T) {
 	r.do(`document.getElementById("default-open").click()`)
 	state(a, content.IdleDetection, "prompt")
 
+	// Keyboard lock default behavior.
+	tab.navigate(sitesURL+"/keyboardLock", true)
+	r.run()
+	text("Keyboard lock", "Sites can ask to lock your keyboard")
+	r.do(`document.getElementById("default-block").click()`)
+	state(a, content.KeyboardLock, "denied")
+	r.do(`document.getElementById("default-open").click()`)
+	state(a, content.KeyboardLock, "prompt")
+
+	// Pointer lock default behavior.
+	tab.navigate(sitesURL+"/pointerLock", true)
+	r.run()
+	text("Pointer lock", "Sites can ask to lock your mouse pointer")
+	r.do(`document.getElementById("default-block").click()`)
+	state(a, content.PointerLock, "denied")
+	r.do(`document.getElementById("default-open").click()`)
+	state(a, content.PointerLock, "prompt")
+
 	// Sites with their own answer.
 	tab.navigate(sitesURL+"/clipboard", true)
 	r.run()

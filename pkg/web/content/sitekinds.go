@@ -23,6 +23,8 @@ const (
 	SpeakerSelection     = "speaker-selection"
 	LocalFonts           = "local-fonts"
 	IdleDetection        = "idle-detection"
+	KeyboardLock         = "keyboard-lock"
+	PointerLock          = "pointer-lock"
 )
 
 // told is what the person has said of kind for the page's site: "granted",

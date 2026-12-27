@@ -5368,7 +5368,16 @@
       serial: Object.assign(new EventTarget(), { getPorts() { return Promise.resolve([]); } }),
       gpu: { requestAdapter() { return Promise.resolve(null); }, getPreferredCanvasFormat() { return "bgra8unorm"; } },
       xr: Object.assign(new EventTarget(), { isSessionSupported() { return Promise.resolve(false); } }),
-      keyboard: { getLayoutMap() { return Promise.resolve(new Map()); }, lock() { return Promise.resolve(); }, unlock() {} },
+      keyboard: {
+        getLayoutMap() { return Promise.resolve(new Map()); },
+        lock() {
+          if (_int.__insecure || host("permissionState", "keyboard-lock") === "denied") {
+            return Promise.reject(new DOMException("Keyboard lock permission denied", "NotAllowedError"));
+          }
+          return Promise.resolve();
+        },
+        unlock() {},
+      },
       virtualKeyboard: Object.assign(new EventTarget(), { boundingRect: new DOMRect(), overlaysContent: false, show() {}, hide() {} }),
       devicePosture: Object.assign(new EventTarget(), { type: "continuous", onchange: null }),
       login: { setStatus() { return Promise.resolve(); } },

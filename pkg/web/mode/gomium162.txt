@@ -279,8 +279,6 @@ site_permission.captured-surface-control	none	no permission by site, and no ques
 site_permission.smart-card-guard	none	no permission by site, and no question to ask
 site_permission.web-printing	none	no permission by site, and no question to ask
 site_permission.direct-sockets	none	no permission by site, and no question to ask
-site_permission.keyboard-lock	none	no permission by site, and no question to ask
-site_permission.pointer-lock	none	no permission by site, and no question to ask
 site_permission.display-media-system-audio	none	no permission by site, and no question to ask
 site_permission.web-app-installation	none	no permission by site, and no question to ask
 site_permission.controlled-frame	none	no permission by site, and no question to ask

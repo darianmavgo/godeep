@@ -2634,7 +2634,18 @@
       movesNow = !!node && node.isConnected && this.isConnected;
       try { return putIn(this, node, child || null); } finally { movesNow = was; }
     }
-    requestPointerLock() {}
+    requestPointerLock() {
+      const doc = this.ownerDocument || g.document;
+      if (typeof __host === "function" && __host("permissionState", "pointer-lock") === "denied") {
+        if (doc) Promise.resolve().then(() => doc.dispatchEvent(new Event("pointerlockerror")));
+        return Promise.reject(new DOMException("Pointer lock permission denied", "NotAllowedError"));
+      }
+      if (doc) {
+        doc._pointerLockElement = this;
+        Promise.resolve().then(() => doc.dispatchEvent(new Event("pointerlockchange")));
+      }
+      return Promise.resolve();
+    }
     setPointerCapture(id) {
       checkNode(this);
       if (id !== 1) throw new DOMException("Failed to execute 'setPointerCapture' on 'Element': No active pointer with the given id is found.", "NotFoundError");
@@ -5459,7 +5470,7 @@
     get fonts() { return _int.__fontFaceSet; }
     get fullscreenElement() { return this === g.document ? _int.__fullElement() : null; }
     get fullscreenEnabled() { return this === g.document && _int.__canFull(); }
-    get pointerLockElement() { return null; }
+    get pointerLockElement() { return this._pointerLockElement || null; }
     get scrollingElement() { return wrap(rawD("scroller", this[ID])); }
     get timeline() { return { currentTime: __now() }; }
     get implementation() {
@@ -5471,7 +5482,12 @@
     elementsFromPoint(x, y) { return pointedAll(this, x, y); }
     getSelection() { return this === g.document ? selection : null; }
     exitFullscreen() { return _int.__exitFullscreen(); }
-    exitPointerLock() {}
+    exitPointerLock() {
+      if (this._pointerLockElement) {
+        this._pointerLockElement = null;
+        Promise.resolve().then(() => this.dispatchEvent(new Event("pointerlockchange")));
+      }
+    }
     open(...a) {
       if (a.length > 2) return g.open(...a);
       _int.__documentOpen(this);
