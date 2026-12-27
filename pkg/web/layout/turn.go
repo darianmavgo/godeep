@@ -181,3 +181,12 @@ func (b *Box) Retransform(old, st *css.Style) (restack bool) {
 	b.moved[0], b.moved[1] = b.moved[0]+x1-x0, b.moved[1]+y1-y0
 	return was != (b.Turn != nil)
 }
+
+// MovedBy is how far the transform of st, the style of b, has moved it from its place.
+func (b *Box) MovedBy(st *css.Style) (dx, dy float64) {
+	if !transformed(st) {
+		return 0, 0
+	}
+	c := Box{W: b.W, H: b.H}
+	return c.turn(st)
+}

@@ -203,6 +203,7 @@ func (p *Page) setSize(w, h float64) {
 		p.boxDirty = true
 		p.chooseAgain()
 		p.resized = true
+		p.mediaIsOther()
 	}
 }
 

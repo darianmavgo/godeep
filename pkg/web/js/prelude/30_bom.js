@@ -2551,6 +2551,7 @@
   CSSRule.SUPPORTS_RULE = 12;
   // The declarations of a rule, read and written like a style attribute.
   const ruleStyle = (rule) => rule._style || (define(rule, "_style", new g.CSSStyleDeclaration({
+    _rule: rule, _face: rule instanceof CSSFontFaceRule,
     getAttribute: () => ruleBody(rule._text),
     setAttribute: (_, v) => rule._set(rulePrelude(rule._text) + " { " + v + " }"),
   })), rule._style);
@@ -2661,6 +2662,7 @@
   class CSSFontFaceRule extends CSSRule {
     constructor(t = "") { super(t, 5); }
     get style() { return ruleStyle(this); }
+    _says() { const s = this.style.cssText; return "@font-face { " + (s ? s + " " : "") + "}"; }
   }
   // keysOf is the selector of a keyframe as Chromium writes it, "" for a bad one.
   const keysOf = (t) => {

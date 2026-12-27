@@ -83,6 +83,8 @@ func (p *Page) InspectSheets() []InspectedSheet {
 			}
 			if sh := p.sheets.of[n]; sh != nil {
 				add(sh, shadow, 0)
+			} else if sh := p.sheets.lost[n]; sh != nil && hasWord(n.Get("rel"), "stylesheet") {
+				add(sh, shadow, 0)
 			} else if shadow != nil && n.Tag == "style" && !importsIn(p.styleText(n)) { // else it comes with them
 				add(p.newSheet(n, p.styleText(n)), shadow, 0)
 			}

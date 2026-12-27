@@ -1275,7 +1275,6 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	if has(propWillChange) && stacks(strVal(propWillChange)) {
 		st.Isolated = true
 	}
-	st.OwnLayer = has(propWillChange) && lifts(strVal(propWillChange)) || strings.Contains(st.Transform, "3d(") || strings.Contains(strings.ToLower(st.Transform), "translatez(")
 	if has(propBlendMode) {
 		if v := strings.ToLower(strings.TrimSpace(strVal(propBlendMode))); blendModes[v] {
 			st.Blend, st.Isolated = v, true
@@ -1604,6 +1603,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		}
 		st.setMoves(&own, st.Transform)
 	}
+	st.OwnLayer = has(propWillChange) && lifts(strVal(propWillChange)) || strings.Contains(st.Transform, "3d(") || strings.Contains(strings.ToLower(st.Transform), "translatez(")
 	if has(propPerspective) || has(propTransformStyle) || has(propBackface) {
 		var sp Space
 		if st.Space != nil {
