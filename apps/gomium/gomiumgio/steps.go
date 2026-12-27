@@ -133,7 +133,7 @@ func (w *Tab) past() *content.History {
 	case w.comes == "reload":
 		h.Type = "reload"
 	case w.comes == "back_forward":
-		h.Type = "traverse"
+		h.Type, h.NotKept = "traverse", cmp.Or(w.steps[w.at].gone, "SessionRestored")
 	case b == nil || len(b.history) == 0 || b.at == w.at: // a tab begins with an empty page, whose place the first takes
 		h.Type = "replace"
 	default:
@@ -225,7 +225,6 @@ func (w *Tab) traverse(i int) {
 		w.comes = "back_forward"
 		w.navigate(w.history[i], false)
 		w.comes = ""
-		w.unkept.seq, w.unkept.why = w.seq, cmp.Or(w.steps[i].gone, "SessionRestored")
 		return
 	}
 	w.keepPlace()

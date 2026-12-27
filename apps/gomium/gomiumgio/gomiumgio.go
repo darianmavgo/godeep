@@ -231,10 +231,6 @@ type Tab struct {
 	parted              bool       // and the window too, which waits for other tabs
 	keeps               bool       // and the page it leaves can be kept
 	whyNot              string     // or else why it can't
-	unkept              struct {   // of the step back that the load with this number is
-		seq int
-		why string
-	}
 	kept map[int]*keptPage // by index in history
 
 	web       webState
@@ -589,9 +585,6 @@ func (w *Tab) showPage(l loaded) {
 	w.web.reset()
 	w.find.reset()
 	w.nextBy = time.Now().Add(focusWait)
-	if l.webPage != nil && l.kept == nil && w.unkept.seq == l.seq {
-		l.webPage.SetBack(&content.CameBack{Why: w.unkept.why})
-	}
 	w.web.page = l.webPage
 	w.web.rawBytes = l.rawSize
 	w.web.dirtyLayout = l.webPage != nil

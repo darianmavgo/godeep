@@ -1036,6 +1036,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		visit:               opt.Visit,
 		spawn:               spawner(opt.Spawn),
 	}
+	if h := opt.History; h != nil && h.NotKept != "" {
+		out.SetBack(&CameBack{Why: h.NotKept})
+	}
 	if out.targets == nil {
 		out.targets = &targets{top: opt.outermost}
 	}
