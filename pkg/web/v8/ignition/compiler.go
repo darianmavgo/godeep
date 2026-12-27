@@ -140,7 +140,10 @@ func describe(f *ast.Func, name string, src *Source, opts ast.Options) *Bytecode
 		IsArrow: f.Arrow, IsAsync: f.Async, IsGenerator: f.Generator,
 		IsMethod: f.Kind == ast.FuncMethod || f.Kind == ast.FuncGetter || f.Kind == ast.FuncSetter || f.Kind == ast.FuncFieldInit,
 		IsClass:  f.Kind == ast.FuncCtor || f.Kind == ast.FuncDerivedCtor, IsDerived: f.Kind == ast.FuncDerivedCtor,
-		Strict: f.Strict, src: src, fn: f, opts: opts,
+		Strict: f.Strict, src: src, fn: f, opts: opts, end: int32(f.End),
+	}
+	if f.Kind == ast.FuncFieldInit && name == "" {
+		ba.end = 0 // a static block is a part of the initializer around it
 	}
 	return ba
 }

@@ -41,7 +41,8 @@ type Watch struct {
 	changed chan struct{} // closed when paces are others
 	extra   atomic.Pointer[http.Header]
 	direct  atomic.Bool
-	first   []*string // see First
+	first   []*string    // see First
+	begins  []*func(any) // see Begin
 
 	around atomic.Pointer[Watch] // see WithInnerWatch
 }
@@ -57,6 +58,33 @@ func (w *Watch) First(source string) (stop func()) {
 		w.mu.Lock()
 		defer w.mu.Unlock()
 		w.first = slices.DeleteFunc(slices.Clone(w.first), func(o *string) bool { return o == s })
+	}
+}
+
+// Begin has each document from now on call f with its *js.Runtime before it runs any
+// script, on its own goroutine, until stop is called.
+func (w *Watch) Begin(f func(runtime any)) (stop func()) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.begins = append(w.begins[:len(w.begins):len(w.begins)], &f)
+	return func() {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		w.begins = slices.DeleteFunc(slices.Clone(w.begins), func(o *func(any)) bool { return o == &f })
+	}
+}
+
+// Begins tells those that asked of the runtime of a document that is loaded with ctx.
+func Begins(ctx context.Context, runtime any) {
+	w, _ := ctx.Value(watchKey{}).(*Watch)
+	if w == nil {
+		return
+	}
+	w.mu.Lock()
+	l := w.begins
+	w.mu.Unlock()
+	for _, f := range l {
+		(*f)(runtime)
 	}
 }
 
