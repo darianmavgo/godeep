@@ -333,7 +333,7 @@ func (w *Tab) toFragment(target string) bool {
 // forgetOthers leaves only the entry that is shown in the history, and reports whether
 // that can be done.
 func (w *Tab) forgetOthers() bool {
-	if w.before != nil || !w.showsAt() {
+	if w.before != nil || !w.showsAt() || w.web.page == nil {
 		return false
 	}
 	w.keepPlace()

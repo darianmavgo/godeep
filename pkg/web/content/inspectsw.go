@@ -138,9 +138,9 @@ func (p *Page) controls() {
 	}
 }
 
-// ClientTab is the tab with an ID, if a service worker of the profile controls something in
+// clientTab is the tab with an ID, if a service worker of the profile controls something in
 // it, or nil.
-func (p *Page) ClientTab(id string) *Window {
+func (p *Page) clientTab(id string) *Window {
 	h := p.sw.Load()
 	if h == nil {
 		return nil

@@ -125,16 +125,22 @@ func (w *Tab) runUnseen(gtx layout.Context) {
 	if !linked && gtx.Now.Sub(w.shownAt) > unseenLong && !ws.page.HasMedia() {
 		every = unseenTick2
 	}
-	if ws.page.Floating() {
+	if w.toolsIn != nil { // the protocol goes on, with other tabs too
+		linked = true
+	}
+	// The Recorder clicks in a window that a page has opened, with that page in front. In
+	// Chromium that is a window of its own, which is seen beside it and has its frames.
+	seen := w.guests != nil && len(w.guests.sessions()) > 0
+	if ws.page.Floating() || seen {
 		linked, every = true, unseenFloat
 	}
-	if due := w.unseenAt.Add(every); gtx.Now.Before(due) && ws.page.Hidden() && !(linked && (ws.page.Waits() || w.seat.Mail())) {
+	if due := w.unseenAt.Add(every); gtx.Now.Before(due) && (ws.page.Hidden() || seen) && !(linked && (ws.page.Waits() || w.seat.Mail())) {
 		gtx.Execute(op.InvalidateCmd{At: due})
 		return
 	}
 	w.unseenAt = gtx.Now
 	w.runAway(0, func(p *content.Page, focused *dom.Node) (tickResult, *dom.Node) {
-		p.SetHidden(true)
+		p.SetHidden(!seen)
 		p.Tick()
 		return tickResult{dirty: p.ConsumeDOMChanged()}, focused
 	}, nil)

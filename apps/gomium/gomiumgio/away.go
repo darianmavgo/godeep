@@ -152,8 +152,9 @@ func (w *Tab) runAway(viewCSSW float64, run func(*content.Page, *dom.Node) (tick
 		viewPx, scale = ws.cacheSize, ws.cacheScale
 		scrollPx = int(math.Round(scrollY * scale))
 	}
-	tools, parting := w.tools, w.parting
-	w.parting = stillParting(parting)
+	tools := []*toolsView{w.tools, w.guests}
+	parting := append(slices.Clone(w.parting), tools...)
+	w.parting = stillParting(w.parting)
 	ws.away, ws.page, ws.focused, ws.scriptFocus, ws.box = a, nil, nil, nil, nil
 	w.opt.Go("gomium-page", func() {
 		defer func() {
@@ -168,9 +169,9 @@ func (w *Tab) runAway(viewCSSW float64, run func(*content.Page, *dom.Node) (tick
 		w.apart.Store(p)
 		defer w.apart.CompareAndSwap(p, nil)
 		var focused *dom.Node
-		asked := answerTools(tools, parting, p)
+		asked := answerTools(parting, p)
 		a.tick, focused = run(p, a.focused)
-		if answerTools(tools, nil, p) || asked {
+		if answerTools(tools, p) || asked {
 			a.tick.dirty = p.ConsumeDOMChanged() || a.tick.dirty
 		}
 		a.dirtyWhy = p.TakeDirtyWhy()

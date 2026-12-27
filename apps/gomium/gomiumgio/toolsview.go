@@ -49,10 +49,11 @@ type toolsView struct {
 	ended     bool
 	quiet     atomic.Bool // ended, and its session asks nothing more
 
-	mu   sync.Mutex
-	asks []func(*content.Page)  // of Do
-	told []func(layout.Context) // for the window
-	over bool                   // ended, for Emulate
+	mu     sync.Mutex
+	visits []*devtools.Session    // see guests
+	asks   []func(*content.Page)  // of Do
+	told   []func(layout.Context) // for the window
+	over   bool                   // ended, for Emulate
 	// The session is with this page although the window doesn't show it yet; see toolsBegin.
 	with  *content.Page
 	loads atomic.Pointer[content.Page] // that page, while its load has it
@@ -62,27 +63,32 @@ type toolsView struct {
 // of the developer tools.
 const handOver = 2 * time.Second
 
-// toolsBegin has the tools go over to p, which is loading, before its first script runs, so
-// that breakpoints hold there and nothing of it is missed. It is content.Options.Begins.
-func (w *Tab) toolsBegin(p *content.Page) func(bool) {
-	t := w.inspects.Load()
-	if t == nil {
+// begins is toolsBegin for one of them.
+func (t *toolsView) begins(p *content.Page) func(bool) {
+	l := t.sessions()
+	if len(l) == 0 {
 		return nil
 	}
-	s := t.front.Session
+	goes := func(p *content.Page) {
+		for _, s := range l {
+			s.Goes(p)
+		}
+	}
 	if p.Live() { // this is the goroutine of the tab's page
-		s.Goes(p)
+		goes(p)
 		return nil
 	}
 	// The page before it may still run, so its own goroutine takes the tools from it.
-	s.Leaves(nil)
+	for _, s := range l {
+		s.Leaves(nil)
+	}
 	left := make(chan struct{})
 	var once atomic.Bool
 	t.Do(func(*content.Page) {
 		if once.Swap(true) {
 			return
 		}
-		s.Goes(nil)
+		goes(nil)
 		t.mu.Lock()
 		t.with = p
 		t.mu.Unlock()
@@ -103,7 +109,7 @@ func (w *Tab) toolsBegin(p *content.Page) func(bool) {
 				t.with = nil
 			}
 			t.mu.Unlock()
-			w.poke()
+			t.of.poke()
 		case <-late.C:
 			if !once.Swap(true) {
 				return nil // they come when the window shows it
@@ -113,7 +119,7 @@ func (w *Tab) toolsBegin(p *content.Page) func(bool) {
 		}
 	}
 	t.loads.Store(p)
-	s.Goes(p)
+	goes(p)
 	t.answer(p)
 	return func(live bool) {
 		t.loads.CompareAndSwap(p, nil)
@@ -123,7 +129,9 @@ func (w *Tab) toolsBegin(p *content.Page) func(bool) {
 		}
 		t.mu.Unlock()
 		if !live {
-			s.Shows()
+			for _, s := range l {
+				s.Shows()
+			}
 		}
 		t.of.poke()
 	}
@@ -145,10 +153,12 @@ func (t *toolsView) follows(p *content.Page) {
 	if t.seen = p; loading || with != nil && with == p {
 		return
 	}
-	if was != nil {
-		t.front.Session.Leaves(was)
+	for _, s := range t.sessions() {
+		if was != nil {
+			s.Leaves(was)
+		}
+		s.Shows()
 	}
-	t.front.Session.Shows()
 }
 
 // toolsAct is an event of the tools' own for the page.
@@ -266,7 +276,9 @@ func modifiersOf(h content.Held) (m key.Modifiers) {
 }
 
 // deaf reports whether the developer tools keep the person's input from the page.
-func (w *Tab) deaf() bool { return w.tools != nil && w.tools.deaf }
+func (w *Tab) deaf() bool {
+	return w.tools != nil && w.tools.deaf || w.guests != nil && w.guests.deaf
+}
 
 // tell has the window do fn in its next frame.
 func (t *toolsView) tell(fn func(layout.Context)) {
@@ -437,18 +449,15 @@ func (w *Tab) toggleTools() {
 // serveTools does what the tools have told the window. A frame begins with it.
 func (w *Tab) serveTools(gtx layout.Context) {
 	if !w.web.has() && len(w.parting) > 0 {
-		answerTools(nil, w.parting, nil)
+		answerTools(w.parting, nil)
 		w.parting = stillParting(w.parting)
 	}
+	w.serveGuests(gtx)
 	t := w.tools
 	if t == nil {
 		return
 	}
-	t.mu.Lock()
-	l := t.told
-	t.told = nil
-	t.mu.Unlock()
-	for _, fn := range l {
+	for _, fn := range t.takeTold() {
 		if fn(gtx); t.ended {
 			return
 		}
@@ -480,22 +489,29 @@ func (w *Tab) serveTools(gtx layout.Context) {
 		w.closeTools(true)
 		return
 	}
-	if t.front != nil {
-		t.follows(w.web.shown())
+	t.serve()
+}
+
+// serve is what a frame does for the sessions with the tab.
+func (t *toolsView) serve() {
+	if t.front != nil || t == t.of.guests {
+		t.follows(t.of.web.shown())
 	}
 	t.act()
-	if !w.web.has() { // else its page's own goroutine does it
+	if !t.of.web.has() { // else its page's own goroutine does it
 		t.answer(nil)
 	}
 }
 
 // answerTools does what the developer tools ask of page p, and those that are
 // closed: what they have of the page ends then. It runs where p may be used.
-func answerTools(t *toolsView, parting []*toolsView, p *content.Page) (did bool) {
-	for _, old := range parting {
-		did = old.answer(p) || did
+func answerTools(l []*toolsView, p *content.Page) (did bool) {
+	for _, t := range l {
+		if t != nil {
+			did = t.answer(p) || did
+		}
 	}
-	return t != nil && t.answer(p) || did
+	return did
 }
 
 // stillParting leaves out those that have asked their last.
@@ -571,8 +587,8 @@ func (t *toolsView) room(scale float64, size image.Point) image.Rectangle {
 // unseenTools runs the tools of a tab that isn't shown, and answers them.
 func (w *Tab) unseenTools(gtx layout.Context) {
 	w.serveTools(gtx)
-	t := w.tools
-	if (t != nil && t.asked() || len(w.parting) > 0) && w.web.has() && w.takeBack(0) && w.web.page != nil {
+	t, g := w.tools, w.guests
+	if (t != nil && t.asked() || g != nil && g.asked() || len(w.parting) > 0) && w.web.has() && w.takeBack(0) && w.web.page != nil {
 		w.runAway(0, func(p *content.Page, focused *dom.Node) (tickResult, *dom.Node) {
 			return tickResult{dirty: p.ConsumeDOMChanged()}, focused
 		}, nil)
