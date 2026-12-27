@@ -32,6 +32,7 @@ import (
 	"godeep/pkg/web/layout"
 	"godeep/pkg/web/paint"
 	"godeep/pkg/web/raster"
+	"godeep/pkg/web/trace"
 	"godeep/pkg/web/v8"
 	"godeep/pkg/web/v8/value"
 	"godeep/pkg/web/webrtc"
@@ -168,6 +169,8 @@ type Options struct {
 	// PixelRatio is how many pixels of the screen make a CSS px, which scripts,
 	// media queries and pictures in several sizes go by; 0 is 1.
 	PixelRatio float64
+	// Emulation, if not nil, is another device that the page is to be on (Page.Emulate).
+	Emulation *Emulation
 	// Where, if not nil, tells of the screen that the page is on. Any goroutine may ask.
 	Where func() Display
 	// Load, made from the context of the load, ends the loading of what the
@@ -317,6 +320,7 @@ type Page struct {
 	wakeLocks           atomic.Int32       // active Screen Wake Lock sentinels held by the page
 	onFocus             func()             // in a frame, while it is pressed in: takes the focus
 	mediaLog            func(string)
+	mediaTold           MediaLog // of the tab's page
 	mediaKeys           *MediaKeys
 	mediaKeyed          mediaKeyed // what mediaKeys was told
 	failedNotes         int        // failed requests told to it
@@ -393,6 +397,7 @@ type Page struct {
 	asks                *asks      // see Permissions
 	lead                leading    // whether it may send the whole tab elsewhere
 	hidden              bool       // see SetHidden
+	behind              bool       // what SetHidden was last told
 	quiet, away         bool       // see quietAway and frameAway
 	unshownFrame        bool       // see setUnshown
 	frameName           *frameName // nil: not in a frame
@@ -446,7 +451,10 @@ type Page struct {
 	viewportW           float64
 	ratio               float64 // see SetPixelRatio
 	where               func() Display
-	display             Display // the last answer of where
+	display             Display  // the last answer of where
+	emu                 emulated // see Emulate
+	shownAs             atomic.Pointer[shownAs]
+	tapping             bool // see fingerUp
 	shownBy             shownBy
 	resized             bool // its scripts are still to hear of a new size
 	viewportH           float64
@@ -532,6 +540,9 @@ type Page struct {
 	socketWatch                           socketWatch
 	Failure                               error // see Options.Failure
 	frameCount                            *atomic.Int32
+	trace                                 *trace.Page // what the Performance panel records; nil: nothing
+	drawn                                 framesDrawn
+	largests                              int // candidates that a recording was told of
 	joint                                 *joint
 	onStep                                func(*Page)
 	top                                   *url.URL // the page in the address bar
@@ -634,7 +645,7 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 		}
 		return LoadSource(ctx, at, res, opt)
 	}
-	ask := fetch.WithScreen(ctx, opt.screen())
+	ask := opt.Emulation.Context(ctx, opt.screen())
 	if f.Mode().Bool("preference.https_only_mode_enabled") {
 		ask = fetch.WithUpgrades(ask)
 	}
@@ -836,6 +847,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	forbidden := jsRule == "denied" || jsRule == "" && opt.Fetcher != nil && opt.Fetcher.Mode().Get("site_permission.javascript") == "block"
 	opt.NoJS = opt.NoJS || forbidden
 	var a *arriving
+	parsed := time.Now()
 	if opt.Incoming != nil {
 		a = &arriving{in: opt.Incoming, parse: dom.NewStream(!opt.NoJS), sheets: map[*dom.Node]*sheetFetch{}}
 		doc = a.firstPart()
@@ -862,6 +874,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		base = opt.base
 	}
 
+	if opt.Emulation != nil && opt.Emulation.NoJS {
+		opt.NoJS = true
+	}
 	vw := opt.ViewportWidth
 	if vw <= 0 {
 		vw = DefaultViewport
@@ -923,6 +938,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		noDownloads:         opt.noDownloads,
 		lead:                opt.lead,
 		hidden:              opt.Hidden,
+		behind:              opt.Hidden,
 		quiet:               opt.quiet,
 		away:                opt.away,
 		unshownFrame:        opt.unshownFrame,
@@ -984,6 +1000,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	if out.joint.page == nil {
 		out.joint.page = out
 	}
+	out.traceStart(ctx, parsed)
+	out.startsAs(opt.Emulation)
 	out.srcdoc, out.blank = opt.srcdoc, opt.blank
 	out.asks, out.noJS, out.scriptsForbidden = ask, opt.NoJS, forbidden
 	out.dialogs = out.dialogsOf(&opt, u)

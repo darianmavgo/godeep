@@ -273,7 +273,10 @@ func (p *Page) loadSheets() {
 	}
 	blocks := []*css.Block{s.ua}
 	add := func(sh *sheet) {
-		for _, b := range sh.css() {
+		parsed := p.traceSheet(sh)
+		l := sh.css()
+		parsed()
+		for _, b := range l {
 			blocks = append(blocks, b)
 			if !s.fonts[b] && strings.Contains(b.Text, "@") {
 				s.fonts[b] = true

@@ -804,6 +804,8 @@ func (p *Page) Waits() bool {
 // SetHidden tells the page that it's in a tab behind another, or in the one
 // shown. A hidden page has no animation frames.
 func (p *Page) SetHidden(hidden bool) {
+	p.behind = hidden
+	hidden = hidden && (p.emu.Emulation == nil || !p.emu.Focus)
 	if p.hidden == hidden {
 		return
 	}
@@ -819,7 +821,7 @@ func (p *Page) SetHidden(hidden bool) {
 	}
 }
 
-// Hidden is what SetHidden was last told.
+// Hidden reports whether the page takes itself for hidden.
 func (p *Page) Hidden() bool { return p.hidden }
 
 // Close asks the browser to close the window.

@@ -33,7 +33,10 @@ type tab struct {
 	watch   fetch.Watch
 	watched bool // the client asked for it
 	ctx     context.Context
+	device  *content.Emulation
 }
+
+func (t *tab) Emulate(e *content.Emulation) { t.device = e }
 
 func (t *tab) Do(fn func(*content.Page)) {
 	t.mu.Lock()
@@ -50,7 +53,7 @@ func (t *tab) Reload(bool) { t.Navigate(t.page.URL) }
 
 func (t *tab) Navigate(address string) {
 	was := t.page
-	opt := content.Options{ViewportWidth: 800, ViewportHeight: 600, Fetcher: t.fetcher, Broadcast: t.bus, Store: t.store, WallClock: true}
+	opt := content.Options{ViewportWidth: 800, ViewportHeight: 600, Fetcher: t.fetcher, Broadcast: t.bus, Store: t.store, WallClock: true, Emulation: t.device}
 	load := func() (*content.Page, error) {
 		if file, ok := strings.CutPrefix(address, "file:///"); ok {
 			b, err := os.ReadFile(file)
