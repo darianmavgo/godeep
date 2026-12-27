@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1354 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1355 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1597,6 +1597,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Inspector: crash of a tab | 2026-12-27 03:52 |  |  | When the page crashes the developer tools say that they are disconnected, and go on with the next page (TestInspectorCrash; TestToolsCrash in the Gomium window, seen in its picture). Left: Page.crash |
 | Issues panel: blocked answers, style sheets, deprecated uses | 2026-12-27 03:45 |  |  | Answers kept from a page by COEP or CORP, style sheets that don't load and 17 uses that Chromium deprecates are listed as in Chromium 162 (TestBlockedIssues, TestDeprecationIssues, recorded from the real build). Left: late @import rules, @property mistakes, getEncodedResponse |
 | Issues panel: cookies | 2026-12-25 11:06 | n/a | n/a | Cookies held back, refused or odd make the same issues as in Chromium 162 on a page with a frame of another site, scripts and a navigation, also when the tools open later; document.cookie reads make the performance issue. Reasons come from cookies/why.go. Left: redirect downgrades, cookies of WebSockets, domains that aren't ASCII |
+| Issues panel: fields in web components | 2026-12-27 09:48 |  |  | Issues of forms count fields and forms in shadow trees, with the outermost form and ids within each tree, as Chromium 162 (TestFormIssues). Speedometer's React app has the same 29 issues and its Lit app the same 30 as there. Left: autofill that a permissions policy turns off, and the order where forms lie at different depths. |
 | Issues panel: forms by themselves | 2026-12-27 06:05 |  |  | A page tells of the mistakes in its forms by itself: when it is there, when the tools come, and 100 ms after a field or form is added, also in frames, with the label checks for each form. 13 recorded steps are the same as Chromium 162's (TestFormIssues). Left: the issue of forms for WebMCP without a tool name, and autofill turned off by a permissions policy. |
 | Measure of the protocol against Chromium 162 | 2026-12-27 04:03 | n/a | n/a | Chromium's own protocol tests run against Chromium 162 and Gomium, and answers and events are compared by domain. Tried on 68 tests; the full run is still to come. PHP tests and those of real devices are left out. |
 | Media panel | 2026-12-27 04:04 |  |  | The players of a page with their properties, events, messages and errors: for the same video and sound the same as Chromium 162 reports, with our own decoder names. Left: frame rate and smoothness; not seen in the window yet |
