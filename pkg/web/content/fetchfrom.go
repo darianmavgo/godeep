@@ -65,7 +65,7 @@ func (p *Page) from(el *dom.Node) fetchFrom {
 		return f
 	}
 	if f.by != nil && el.Tag == "img" && strings.HasPrefix(strings.TrimSpace(el.Get("src")), "data:") {
-		f.by = p.startedBy(el)
+		f.by = p.startedBy(el, true)
 	}
 	if f.tag = el.Tag; el.Tag == "link" || el.Tag == "style" {
 		f.sheetAt = p.sheetPlace(el)
@@ -77,12 +77,13 @@ func (p *Page) from(el *dom.Node) fetchFrom {
 		delete(p.turns, el)
 		f.blocking = blocksPainting(el)
 	}
+	if first := p.preloadBefore(el); f.by != nil && f.by.Type == "parser" && first != nil {
+		f.by.Line, f.by.Col, f.by.Preload = int(first.Line)+1, int(first.Col)+1, true
+	}
 	if f.by != nil {
 		f.by.Blocks = p.blocksAs(el)
 		if el.Tag == "link" {
-			for _, rel := range strings.Fields(strings.ToLower(el.Get("rel"))) {
-				f.by.Preload = f.by.Preload || rel == "preload" || rel == "modulepreload"
-			}
+			f.by.Preload = f.by.Preload || hasWord(el.Get("rel"), "preload") || hasWord(el.Get("rel"), "modulepreload")
 		}
 	}
 	if !el.IsPicture() {

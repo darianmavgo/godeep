@@ -313,6 +313,19 @@ func like(t *testing.T, name string, pages map[string]string, steps ...string) {
 					b.WriteString(l.plain(t, m))
 				}
 				later, got = nil, nil
+			case "begin": // run, and not waiting for what is below /slow, which "late" does
+				if o, is := c.(*own); is {
+					got = o.begin(rest)
+				} else {
+					got = c.run(rest)
+				}
+			case "late":
+				if o, is := c.(*own); is {
+					got = o.late()
+				} else {
+					time.Sleep(1200 * time.Millisecond)
+					got = c.run("0")
+				}
 			case "load":
 				c.run(rest)
 				for range 5 { // it takes longer on a busy computer

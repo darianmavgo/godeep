@@ -1,0 +1,955 @@
+=== run 0
+=== Page.enable
+{
+ "result": {}
+}
+=== begin setTimeout(two)
+{
+ "method": "Page.frameAttached",
+ "params": {
+  "frameId": "F1",
+  "parentFrameId": "F2",
+  "stack": {
+   "callFrames": [
+    {
+     "columnNumber": 103,
+     "functionName": "one",
+     "lineNumber": 1,
+     "scriptId": "S1",
+     "url": "SITE/"
+    },
+    {
+     "columnNumber": 32,
+     "functionName": "two",
+     "lineNumber": 2,
+     "scriptId": "S1",
+     "url": "SITE/"
+    }
+   ]
+  }
+ }
+}
+{
+ "method": "Page.frameRequestedNavigation",
+ "params": {
+  "disposition": "currentTab",
+  "frameId": "F1",
+  "reason": "initialFrameNavigation",
+  "url": "SITE/slow"
+ }
+}
+{
+ "method": "Page.frameStartedNavigating",
+ "params": {
+  "frameId": "F1",
+  "loaderId": "L",
+  "navigationType": "differentDocument",
+  "url": "SITE/slow"
+ }
+}
+{
+ "method": "Page.frameStartedLoading",
+ "params": {
+  "frameId": "F1"
+ }
+}
+=== Runtime.evaluate {"expression":"[...document.querySelectorAll('iframe')].map(f => { const d = f.contentDocument, w = f.contentWindow; return !d ? 'none' : [d.URL, d.readyState, d.compatMode, d.documentElement.outerHTML, w.location.href, d.defaultView === w].join(' ') }).join('; ') + (window.first ? [first === document.querySelector('iframe').contentDocument, first.URL, first.defaultView] : '')","returnByValue":true}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "about:blank complete BackCompat <html><head></head><body></body></html> about:blank truetrue,about:blank,[object Window]"
+  }
+ }
+}
+=== Page.getFrameTree
+{
+ "result": {
+  "frameTree": {
+   "childFrames": [
+    {
+     "frame": {
+      "adFrameStatus": {
+       "adFrameType": "none",
+       "explanations": []
+      },
+      "crossOriginIsolatedContextType": "NotIsolated",
+      "domainAndRegistry": "",
+      "gatedAPIFeatures": [],
+      "id": "F1",
+      "loaderId": "L",
+      "mimeType": "text/html",
+      "name": "a",
+      "parentId": "F2",
+      "secureContextType": "SecureLocalhost",
+      "securityOrigin": "SITE",
+      "securityOriginDetails": {
+       "isLocalhost": true
+      },
+      "url": ""
+     }
+    }
+   ],
+   "frame": {
+    "adFrameStatus": {
+     "adFrameType": "none"
+    },
+    "crossOriginIsolatedContextType": "NotIsolated",
+    "domainAndRegistry": "",
+    "gatedAPIFeatures": [],
+    "id": "F2",
+    "loaderId": "L",
+    "mimeType": "text/html",
+    "secureContextType": "SecureLocalhost",
+    "securityOrigin": "SITE",
+    "securityOriginDetails": {
+     "isLocalhost": true
+    },
+    "url": "SITE/"
+   }
+  }
+ }
+}
+=== late
+{
+ "method": "Page.frameNavigated",
+ "params": {
+  "frame": {
+   "adFrameStatus": {
+    "adFrameType": "none",
+    "explanations": []
+   },
+   "crossOriginIsolatedContextType": "NotIsolated",
+   "domainAndRegistry": "",
+   "gatedAPIFeatures": [],
+   "id": "F1",
+   "loaderId": "L",
+   "mimeType": "text/html",
+   "name": "a",
+   "parentId": "F2",
+   "secureContextType": "SecureLocalhost",
+   "securityOrigin": "SITE",
+   "securityOriginDetails": {
+    "isLocalhost": true
+   },
+   "url": "SITE/slow"
+  },
+  "type": "Navigation"
+ }
+}
+{
+ "method": "Page.frameStoppedLoading",
+ "params": {
+  "frameId": "F1"
+ }
+}
+=== Runtime.evaluate {"expression":"[...document.querySelectorAll('iframe')].map(f => { const d = f.contentDocument, w = f.contentWindow; return !d ? 'none' : [d.URL, d.readyState, d.compatMode, d.documentElement.outerHTML, w.location.href, d.defaultView === w].join(' ') }).join('; ') + (window.first ? [first === document.querySelector('iframe').contentDocument, first.URL, first.defaultView] : '')","returnByValue":true}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "SITE/slow complete CSS1Compat <html><head><title>Two</title></head><body><p>Late</p></body></html> SITE/slow truefalse,about:blank,"
+  }
+ }
+}
+=== Page.getFrameTree
+{
+ "result": {
+  "frameTree": {
+   "childFrames": [
+    {
+     "frame": {
+      "adFrameStatus": {
+       "adFrameType": "none",
+       "explanations": []
+      },
+      "crossOriginIsolatedContextType": "NotIsolated",
+      "domainAndRegistry": "",
+      "gatedAPIFeatures": [],
+      "id": "F1",
+      "loaderId": "L",
+      "mimeType": "text/html",
+      "name": "a",
+      "parentId": "F2",
+      "secureContextType": "SecureLocalhost",
+      "securityOrigin": "SITE",
+      "securityOriginDetails": {
+       "isLocalhost": true
+      },
+      "url": "SITE/slow"
+     }
+    }
+   ],
+   "frame": {
+    "adFrameStatus": {
+     "adFrameType": "none"
+    },
+    "crossOriginIsolatedContextType": "NotIsolated",
+    "domainAndRegistry": "",
+    "gatedAPIFeatures": [],
+    "id": "F2",
+    "loaderId": "L",
+    "mimeType": "text/html",
+    "secureContextType": "SecureLocalhost",
+    "securityOrigin": "SITE",
+    "securityOriginDetails": {
+     "isLocalhost": true
+    },
+    "url": "SITE/"
+   }
+  }
+ }
+}
+=== begin setTimeout(four)
+{
+ "method": "Page.frameAttached",
+ "params": {
+  "frameId": "F3",
+  "parentFrameId": "F2",
+  "stack": {
+   "callFrames": [
+    {
+     "columnNumber": 30,
+     "functionName": "four",
+     "lineNumber": 4,
+     "scriptId": "S1",
+     "url": "SITE/"
+    }
+   ]
+  }
+ }
+}
+{
+ "method": "Page.frameRequestedNavigation",
+ "params": {
+  "disposition": "currentTab",
+  "frameId": "F3",
+  "reason": "initialFrameNavigation",
+  "url": "about:blank"
+ }
+}
+{
+ "method": "Page.frameNavigated",
+ "params": {
+  "frame": {
+   "adFrameStatus": {
+    "adFrameType": "none",
+    "explanations": []
+   },
+   "crossOriginIsolatedContextType": "NotIsolated",
+   "domainAndRegistry": "",
+   "gatedAPIFeatures": [],
+   "id": "F3",
+   "loaderId": "L",
+   "mimeType": "text/html",
+   "name": "",
+   "parentId": "F2",
+   "secureContextType": "SecureLocalhost",
+   "securityOrigin": "SITE",
+   "securityOriginDetails": {
+    "isLocalhost": true
+   },
+   "url": "about:blank"
+  },
+  "type": "Navigation"
+ }
+}
+{
+ "method": "Page.frameStartedLoading",
+ "params": {
+  "frameId": "F3"
+ }
+}
+{
+ "method": "Page.frameStoppedLoading",
+ "params": {
+  "frameId": "F3"
+ }
+}
+{
+ "method": "Page.frameAttached",
+ "params": {
+  "frameId": "F4",
+  "parentFrameId": "F2",
+  "stack": {
+   "callFrames": [
+    {
+     "columnNumber": 30,
+     "functionName": "four",
+     "lineNumber": 4,
+     "scriptId": "S1",
+     "url": "SITE/"
+    }
+   ]
+  }
+ }
+}
+{
+ "method": "Page.frameRequestedNavigation",
+ "params": {
+  "disposition": "currentTab",
+  "frameId": "F4",
+  "reason": "initialFrameNavigation",
+  "url": "about:srcdoc"
+ }
+}
+{
+ "method": "Page.frameStartedNavigating",
+ "params": {
+  "frameId": "F4",
+  "loaderId": "L",
+  "navigationType": "differentDocument",
+  "url": "about:srcdoc"
+ }
+}
+{
+ "method": "Page.frameStartedLoading",
+ "params": {
+  "frameId": "F4"
+ }
+}
+{
+ "method": "Page.frameNavigated",
+ "params": {
+  "frame": {
+   "adFrameStatus": {
+    "adFrameType": "none",
+    "explanations": []
+   },
+   "crossOriginIsolatedContextType": "NotIsolated",
+   "domainAndRegistry": "",
+   "gatedAPIFeatures": [],
+   "id": "F4",
+   "loaderId": "L",
+   "mimeType": "text/html",
+   "name": "",
+   "parentId": "F2",
+   "secureContextType": "SecureLocalhost",
+   "securityOrigin": "SITE",
+   "securityOriginDetails": {
+    "isLocalhost": true
+   },
+   "url": "about:srcdoc"
+  },
+  "type": "Navigation"
+ }
+}
+{
+ "method": "Page.frameStoppedLoading",
+ "params": {
+  "frameId": "F4"
+ }
+}
+=== late
+=== begin setTimeout(five)
+{
+ "method": "Page.frameAttached",
+ "params": {
+  "frameId": "F5",
+  "parentFrameId": "F2",
+  "stack": {
+   "callFrames": [
+    {
+     "columnNumber": 103,
+     "functionName": "one",
+     "lineNumber": 1,
+     "scriptId": "S1",
+     "url": "SITE/"
+    },
+    {
+     "columnNumber": 33,
+     "functionName": "five",
+     "lineNumber": 5,
+     "scriptId": "S1",
+     "url": "SITE/"
+    }
+   ]
+  }
+ }
+}
+{
+ "method": "Page.frameRequestedNavigation",
+ "params": {
+  "disposition": "currentTab",
+  "frameId": "F5",
+  "reason": "initialFrameNavigation",
+  "url": "SITE/written"
+ }
+}
+{
+ "method": "Page.frameStartedNavigating",
+ "params": {
+  "frameId": "F5",
+  "loaderId": "L",
+  "navigationType": "differentDocument",
+  "url": "SITE/written"
+ }
+}
+{
+ "method": "Page.frameStartedLoading",
+ "params": {
+  "frameId": "F5"
+ }
+}
+{
+ "method": "Page.frameNavigated",
+ "params": {
+  "frame": {
+   "adFrameStatus": {
+    "adFrameType": "none",
+    "explanations": []
+   },
+   "crossOriginIsolatedContextType": "NotIsolated",
+   "domainAndRegistry": "",
+   "gatedAPIFeatures": [],
+   "id": "F5",
+   "loaderId": "L",
+   "mimeType": "text/html",
+   "name": "",
+   "parentId": "F2",
+   "secureContextType": "SecureLocalhost",
+   "securityOrigin": "SITE",
+   "securityOriginDetails": {
+    "isLocalhost": true
+   },
+   "url": "SITE/written"
+  },
+  "type": "Navigation"
+ }
+}
+{
+ "method": "Page.frameAttached",
+ "params": {
+  "frameId": "F6",
+  "parentFrameId": "F5",
+  "stack": {
+   "callFrames": [
+    {
+     "columnNumber": 27,
+     "functionName": "",
+     "lineNumber": 0,
+     "scriptId": "S2",
+     "url": "SITE/written"
+    }
+   ]
+  }
+ }
+}
+{
+ "method": "Page.frameRequestedNavigation",
+ "params": {
+  "disposition": "currentTab",
+  "frameId": "F6",
+  "reason": "initialFrameNavigation",
+  "url": "SITE/in4"
+ }
+}
+{
+ "method": "Page.frameStartedNavigating",
+ "params": {
+  "frameId": "F6",
+  "loaderId": "L",
+  "navigationType": "differentDocument",
+  "url": "SITE/in4"
+ }
+}
+{
+ "method": "Page.frameStartedLoading",
+ "params": {
+  "frameId": "F6"
+ }
+}
+{
+ "method": "Page.frameAttached",
+ "params": {
+  "frameId": "F7",
+  "parentFrameId": "F5"
+ }
+}
+{
+ "method": "Page.frameRequestedNavigation",
+ "params": {
+  "disposition": "currentTab",
+  "frameId": "F7",
+  "reason": "initialFrameNavigation",
+  "url": "about:blank"
+ }
+}
+{
+ "method": "Page.frameNavigated",
+ "params": {
+  "frame": {
+   "adFrameStatus": {
+    "adFrameType": "none",
+    "explanations": []
+   },
+   "crossOriginIsolatedContextType": "NotIsolated",
+   "domainAndRegistry": "",
+   "gatedAPIFeatures": [],
+   "id": "F7",
+   "loaderId": "L",
+   "mimeType": "text/html",
+   "name": "",
+   "parentId": "F5",
+   "secureContextType": "SecureLocalhost",
+   "securityOrigin": "SITE",
+   "securityOriginDetails": {
+    "isLocalhost": true
+   },
+   "url": "about:blank"
+  },
+  "type": "Navigation"
+ }
+}
+{
+ "method": "Page.frameStartedLoading",
+ "params": {
+  "frameId": "F7"
+ }
+}
+{
+ "method": "Page.frameStoppedLoading",
+ "params": {
+  "frameId": "F7"
+ }
+}
+{
+ "method": "Page.frameNavigated",
+ "params": {
+  "frame": {
+   "adFrameStatus": {
+    "adFrameType": "none",
+    "explanations": []
+   },
+   "crossOriginIsolatedContextType": "NotIsolated",
+   "domainAndRegistry": "",
+   "gatedAPIFeatures": [],
+   "id": "F6",
+   "loaderId": "L",
+   "mimeType": "text/html",
+   "name": "",
+   "parentId": "F5",
+   "secureContextType": "SecureLocalhost",
+   "securityOrigin": "SITE",
+   "securityOriginDetails": {
+    "isLocalhost": true
+   },
+   "url": "SITE/in4"
+  },
+  "type": "Navigation"
+ }
+}
+{
+ "method": "Page.frameStoppedLoading",
+ "params": {
+  "frameId": "F6"
+ }
+}
+{
+ "method": "Page.frameStoppedLoading",
+ "params": {
+  "frameId": "F5"
+ }
+}
+=== late
+=== Page.getFrameTree
+{
+ "result": {
+  "frameTree": {
+   "childFrames": [
+    {
+     "frame": {
+      "adFrameStatus": {
+       "adFrameType": "none",
+       "explanations": []
+      },
+      "crossOriginIsolatedContextType": "NotIsolated",
+      "domainAndRegistry": "",
+      "gatedAPIFeatures": [],
+      "id": "F1",
+      "loaderId": "L",
+      "mimeType": "text/html",
+      "name": "a",
+      "parentId": "F2",
+      "secureContextType": "SecureLocalhost",
+      "securityOrigin": "SITE",
+      "securityOriginDetails": {
+       "isLocalhost": true
+      },
+      "url": "SITE/slow"
+     }
+    },
+    {
+     "frame": {
+      "adFrameStatus": {
+       "adFrameType": "none",
+       "explanations": []
+      },
+      "crossOriginIsolatedContextType": "NotIsolated",
+      "domainAndRegistry": "",
+      "gatedAPIFeatures": [],
+      "id": "F3",
+      "loaderId": "L",
+      "mimeType": "text/html",
+      "name": "",
+      "parentId": "F2",
+      "secureContextType": "SecureLocalhost",
+      "securityOrigin": "SITE",
+      "securityOriginDetails": {
+       "isLocalhost": true
+      },
+      "url": "about:blank"
+     }
+    },
+    {
+     "frame": {
+      "adFrameStatus": {
+       "adFrameType": "none",
+       "explanations": []
+      },
+      "crossOriginIsolatedContextType": "NotIsolated",
+      "domainAndRegistry": "",
+      "gatedAPIFeatures": [],
+      "id": "F4",
+      "loaderId": "L",
+      "mimeType": "text/html",
+      "name": "",
+      "parentId": "F2",
+      "secureContextType": "SecureLocalhost",
+      "securityOrigin": "SITE",
+      "securityOriginDetails": {
+       "isLocalhost": true
+      },
+      "url": "about:srcdoc"
+     }
+    },
+    {
+     "childFrames": [
+      {
+       "frame": {
+        "adFrameStatus": {
+         "adFrameType": "none",
+         "explanations": []
+        },
+        "crossOriginIsolatedContextType": "NotIsolated",
+        "domainAndRegistry": "",
+        "gatedAPIFeatures": [],
+        "id": "F6",
+        "loaderId": "L",
+        "mimeType": "text/html",
+        "name": "",
+        "parentId": "F5",
+        "secureContextType": "SecureLocalhost",
+        "securityOrigin": "SITE",
+        "securityOriginDetails": {
+         "isLocalhost": true
+        },
+        "url": "SITE/in4"
+       }
+      },
+      {
+       "frame": {
+        "adFrameStatus": {
+         "adFrameType": "none",
+         "explanations": []
+        },
+        "crossOriginIsolatedContextType": "NotIsolated",
+        "domainAndRegistry": "",
+        "gatedAPIFeatures": [],
+        "id": "F7",
+        "loaderId": "L",
+        "mimeType": "text/html",
+        "name": "",
+        "parentId": "F5",
+        "secureContextType": "SecureLocalhost",
+        "securityOrigin": "SITE",
+        "securityOriginDetails": {
+         "isLocalhost": true
+        },
+        "url": "about:blank"
+       }
+      }
+     ],
+     "frame": {
+      "adFrameStatus": {
+       "adFrameType": "none",
+       "explanations": []
+      },
+      "crossOriginIsolatedContextType": "NotIsolated",
+      "domainAndRegistry": "",
+      "gatedAPIFeatures": [],
+      "id": "F5",
+      "loaderId": "L",
+      "mimeType": "text/html",
+      "name": "",
+      "parentId": "F2",
+      "secureContextType": "SecureLocalhost",
+      "securityOrigin": "SITE",
+      "securityOriginDetails": {
+       "isLocalhost": true
+      },
+      "url": "SITE/written"
+     }
+    }
+   ],
+   "frame": {
+    "adFrameStatus": {
+     "adFrameType": "none"
+    },
+    "crossOriginIsolatedContextType": "NotIsolated",
+    "domainAndRegistry": "",
+    "gatedAPIFeatures": [],
+    "id": "F2",
+    "loaderId": "L",
+    "mimeType": "text/html",
+    "secureContextType": "SecureLocalhost",
+    "securityOrigin": "SITE",
+    "securityOriginDetails": {
+     "isLocalhost": true
+    },
+    "url": "SITE/"
+   }
+  }
+ }
+}
+=== begin setTimeout(three)
+{
+ "method": "Page.frameAttached",
+ "params": {
+  "frameId": "F8",
+  "parentFrameId": "F2",
+  "stack": {
+   "callFrames": [
+    {
+     "columnNumber": 103,
+     "functionName": "one",
+     "lineNumber": 1,
+     "scriptId": "S1",
+     "url": "SITE/"
+    },
+    {
+     "columnNumber": 19,
+     "functionName": "three",
+     "lineNumber": 3,
+     "scriptId": "S1",
+     "url": "SITE/"
+    }
+   ]
+  }
+ }
+}
+{
+ "method": "Page.frameRequestedNavigation",
+ "params": {
+  "disposition": "currentTab",
+  "frameId": "F8",
+  "reason": "initialFrameNavigation",
+  "url": "SITE/slow3"
+ }
+}
+{
+ "method": "Page.frameStartedNavigating",
+ "params": {
+  "frameId": "F8",
+  "loaderId": "L",
+  "navigationType": "differentDocument",
+  "url": "SITE/slow3"
+ }
+}
+{
+ "method": "Page.frameStartedLoading",
+ "params": {
+  "frameId": "F8"
+ }
+}
+=== Runtime.evaluate {"expression":"[...document.querySelectorAll('iframe')].map(f => { const d = f.contentDocument, w = f.contentWindow; return !d ? 'none' : [d.URL, d.readyState, d.compatMode, d.documentElement.outerHTML, w.location.href, d.defaultView === w].join(' ') }).join('; ') + (window.first ? [first === document.querySelector('iframe').contentDocument, first.URL, first.defaultView] : '')","returnByValue":true}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "about:blank complete BackCompat <html><head></head><body></body></html> about:blank true; about:srcdoc complete CSS1Compat <html><head></head><body>x</body></html> about:srcdoc true; SITE/slow complete CSS1Compat <html><head><title>Two</title></head><body><p>Late</p></body></html> SITE/slow true; SITE/written complete BackCompat <html><head></head><body><p>One</p><script>document.write(\"<iframe src=/in4></iframe>\")</script><iframe src=\"/in4\"></iframe><iframe></iframe></body></html> SITE/written true; nonefalse,about:blank,"
+  }
+ }
+}
+=== Page.getFrameTree
+{
+ "result": {
+  "frameTree": {
+   "childFrames": [
+    {
+     "frame": {
+      "adFrameStatus": {
+       "adFrameType": "none",
+       "explanations": []
+      },
+      "crossOriginIsolatedContextType": "NotIsolated",
+      "domainAndRegistry": "",
+      "gatedAPIFeatures": [],
+      "id": "F1",
+      "loaderId": "L",
+      "mimeType": "text/html",
+      "name": "a",
+      "parentId": "F2",
+      "secureContextType": "SecureLocalhost",
+      "securityOrigin": "SITE",
+      "securityOriginDetails": {
+       "isLocalhost": true
+      },
+      "url": "SITE/slow"
+     }
+    },
+    {
+     "frame": {
+      "adFrameStatus": {
+       "adFrameType": "none",
+       "explanations": []
+      },
+      "crossOriginIsolatedContextType": "NotIsolated",
+      "domainAndRegistry": "",
+      "gatedAPIFeatures": [],
+      "id": "F3",
+      "loaderId": "L",
+      "mimeType": "text/html",
+      "name": "",
+      "parentId": "F2",
+      "secureContextType": "SecureLocalhost",
+      "securityOrigin": "SITE",
+      "securityOriginDetails": {
+       "isLocalhost": true
+      },
+      "url": "about:blank"
+     }
+    },
+    {
+     "frame": {
+      "adFrameStatus": {
+       "adFrameType": "none",
+       "explanations": []
+      },
+      "crossOriginIsolatedContextType": "NotIsolated",
+      "domainAndRegistry": "",
+      "gatedAPIFeatures": [],
+      "id": "F4",
+      "loaderId": "L",
+      "mimeType": "text/html",
+      "name": "",
+      "parentId": "F2",
+      "secureContextType": "SecureLocalhost",
+      "securityOrigin": "SITE",
+      "securityOriginDetails": {
+       "isLocalhost": true
+      },
+      "url": "about:srcdoc"
+     }
+    },
+    {
+     "childFrames": [
+      {
+       "frame": {
+        "adFrameStatus": {
+         "adFrameType": "none",
+         "explanations": []
+        },
+        "crossOriginIsolatedContextType": "NotIsolated",
+        "domainAndRegistry": "",
+        "gatedAPIFeatures": [],
+        "id": "F6",
+        "loaderId": "L",
+        "mimeType": "text/html",
+        "name": "",
+        "parentId": "F5",
+        "secureContextType": "SecureLocalhost",
+        "securityOrigin": "SITE",
+        "securityOriginDetails": {
+         "isLocalhost": true
+        },
+        "url": "SITE/in4"
+       }
+      },
+      {
+       "frame": {
+        "adFrameStatus": {
+         "adFrameType": "none",
+         "explanations": []
+        },
+        "crossOriginIsolatedContextType": "NotIsolated",
+        "domainAndRegistry": "",
+        "gatedAPIFeatures": [],
+        "id": "F7",
+        "loaderId": "L",
+        "mimeType": "text/html",
+        "name": "",
+        "parentId": "F5",
+        "secureContextType": "SecureLocalhost",
+        "securityOrigin": "SITE",
+        "securityOriginDetails": {
+         "isLocalhost": true
+        },
+        "url": "about:blank"
+       }
+      }
+     ],
+     "frame": {
+      "adFrameStatus": {
+       "adFrameType": "none",
+       "explanations": []
+      },
+      "crossOriginIsolatedContextType": "NotIsolated",
+      "domainAndRegistry": "",
+      "gatedAPIFeatures": [],
+      "id": "F5",
+      "loaderId": "L",
+      "mimeType": "text/html",
+      "name": "",
+      "parentId": "F2",
+      "secureContextType": "SecureLocalhost",
+      "securityOrigin": "SITE",
+      "securityOriginDetails": {
+       "isLocalhost": true
+      },
+      "url": "SITE/written"
+     }
+    },
+    {
+     "frame": {
+      "adFrameStatus": {
+       "adFrameType": "none",
+       "explanations": []
+      },
+      "crossOriginIsolatedContextType": "NotIsolatedFeatureDisabled",
+      "domainAndRegistry": "",
+      "gatedAPIFeatures": [],
+      "id": "F8",
+      "loaderId": "L",
+      "mimeType": "text/html",
+      "name": "b",
+      "parentId": "F2",
+      "secureContextType": "Secure",
+      "securityOrigin": "://",
+      "securityOriginDetails": {
+       "isLocalhost": false
+      },
+      "url": ""
+     }
+    }
+   ],
+   "frame": {
+    "adFrameStatus": {
+     "adFrameType": "none"
+    },
+    "crossOriginIsolatedContextType": "NotIsolated",
+    "domainAndRegistry": "",
+    "gatedAPIFeatures": [],
+    "id": "F2",
+    "loaderId": "L",
+    "mimeType": "text/html",
+    "secureContextType": "SecureLocalhost",
+    "securityOrigin": "SITE",
+    "securityOriginDetails": {
+     "isLocalhost": true
+    },
+    "url": "SITE/"
+   }
+  }
+ }
+}

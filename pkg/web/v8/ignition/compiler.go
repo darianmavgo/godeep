@@ -757,6 +757,9 @@ func (c *compiler) loadIdent(id *ast.Ident, typeof int32) {
 			c.emit(OpLdaUndefined, 0, 0, 0)
 			return
 		}
+		if c.dbg != nil && c.ofScript(id.Name) {
+			c.dbg.inContext(len(c.ba.Code))
+		}
 		c.emitFB(OpLdaGlobal, c.name(id.Name), typeof, 0, &c.ba.NumPropFB)
 		c.at(id.Pos, id.Pos+len(id.Name))
 	case id.Var.Captured:

@@ -106,6 +106,18 @@ func PaintPart(dst *image.NRGBA, root *layout.Box, scale float64, part image.Rec
 	}
 }
 
+// PaintPartOf is PaintPart for a window that shows view.
+func PaintPartOf(dst *image.NRGBA, root *layout.Box, scale float64, part, view image.Rectangle) {
+	if part = part.Intersect(dst.Rect); !part.Empty() {
+		paintIn(dst.SubImage(part).(*image.NRGBA), root, scale, view)
+	}
+}
+
+// PaintView is PaintScaled for a window that shows view, of which dst is a part.
+func PaintView(dst *image.NRGBA, root *layout.Box, scale float64, view image.Rectangle) {
+	paintIn(dst, root, scale, view)
+}
+
 // PaintFrame paints root, which is a page in another, into dst: a part of view,
 // which it shows. What is behind it is seen through it if it has no background.
 func PaintFrame(dst *image.NRGBA, root *layout.Box, scale float64, view image.Rectangle) {

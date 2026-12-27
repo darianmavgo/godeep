@@ -1,6 +1,7 @@
 package gomiumgio
 
 import (
+	"cmp"
 	"image"
 	"image/color"
 	"math"
@@ -59,7 +60,7 @@ func (w *Tab) pageOp(scale float64) paint.ImageOp {
 	for y := range v.img.Rect.Dy() {
 		copy(v.img.Pix[y*v.img.Stride:(y+1)*v.img.Stride], from.Pix[y*from.Stride:])
 	}
-	zoom := w.Zoom()
+	zoom := w.Zoom() * cmp.Or(ws.shownBy, 1) // the tools' own drawing doesn't grow with a device's page
 	o.Paint(v.img, scale/zoom, zoom)
 	v.op = paint.NewImageOp(&image.RGBA{Pix: v.img.Pix, Stride: v.img.Stride, Rect: v.img.Rect})
 	v.of, v.scale, v.valid = ws.pictures, scale, true

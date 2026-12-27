@@ -77,3 +77,32 @@ func TestHintsOfAttributes(t *testing.T) {
 		}
 	}
 }
+
+// TestWrongRules: only those that count for nothing are told, with their places.
+func TestWrongRules(t *testing.T) {
+	for _, c := range []struct{ text, want string }{
+		{`@import "a"; @property --a { syntax: "*"; inherits: true }`, ``},
+		{`@layer a; @import "a"; @import "b"; p {}`, ``},
+		{`p {} @import "a";`, `import 13`},
+		{`p {`, ``},
+		{`@import`, ``},
+		{`@layer a {} @import`, `import 19`},
+		{`@bogus x; @import "a";`, ``},
+		{`@property --a;`, `name 13`},
+		{`@property`, `name 9`},
+		{`@property --a { inherits: true; syntax: "<length>"`, `initial-value 10`},
+		{`@property --a { syntax: "<x>"; inherits: true }`, `syntax 16`},
+		{`@property --a { /* syntax: "*"; */ inherits: true }`, `syntax 10`},
+	} {
+		var l []string
+		for _, w := range NewSource(c.text, OriginAuthor, nil, nil).Wrong {
+			if w.Import {
+				w.Of = "import"
+			}
+			l = append(l, fmt.Sprint(w.Of, " ", w.At))
+		}
+		if got := strings.Join(l, ", "); got != c.want {
+			t.Errorf("%s: %s, want %s", c.text, got, c.want)
+		}
+	}
+}

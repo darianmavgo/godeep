@@ -28,6 +28,7 @@ type arriving struct {
 	queue []dom.Piece
 	stops []*dom.Node // what the parser is to stop at in what is held
 	ended bool        // all of it is in queue
+	end   textEnd     // of the first part
 
 	base  *url.URL    // of the document without its element base
 	based bool        // that element is there
@@ -63,6 +64,7 @@ func (a *arriving) firstPart() *dom.Node {
 	for _, p := range pieces {
 		p.Add()
 	}
+	a.end.add(text)
 	a.ended = last || err != nil
 	return a.parse.Doc()
 }
@@ -77,6 +79,7 @@ func (p *Page) lookAhead() {
 	line, column := a.parse.Place()
 	text, last := a.in.take()
 	pieces, err := a.parse.Write(text, last)
+	p.end.add(text)
 	a.ended = last || err != nil
 	if len(pieces) > 0 {
 		l, c := a.parse.Place()

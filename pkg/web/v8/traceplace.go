@@ -45,8 +45,9 @@ func (iso *Isolate) PlaceOf(fn *value.Function) (p Place, ok bool) {
 // Places are the functions of the page that run, the innermost first.
 func (iso *Isolate) Places(most int) []Place {
 	var l []Place
-	for c := iso.top; c != nil && len(l) < most; c = c.Up {
-		if c.Fn == nil || c.Fn.Bytecode == nil || iso.hiddenFrame(c.Fn) {
+	for w := iso.walk(); w.c != nil && len(l) < most; w.up() {
+		c := w.c
+		if c.Fn == nil || c.Fn.Bytecode == nil || w.iso.hiddenFrame(c.Fn) {
 			continue
 		}
 		s := callSite{fn: c.Fn, pc: c.PC, this: c.This, ctor: c.Ctor, index: -1}
