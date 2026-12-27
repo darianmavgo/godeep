@@ -144,7 +144,7 @@ func testHighlight() *highlightConfig {
 	line, box := &lineStyle{Color: at(255, 0, 0)}, &boxStyle{at(255, 0, 0), at(255, 0, 0)}
 	return &highlightConfig{
 		ContentColor: at(255, 0, 0), outline: at(128, 0, 0), PaddingColor: at(0, 255, 0), BorderColor: at(0, 0, 255), MarginColor: at(255, 255, 255),
-		ShowInfo: true, ShowRulers: true, ShowExtensionLines: true,
+		ShapeColor: at(0, 0, 0), ShapeMarginColor: at(128, 128, 128), ShowInfo: true, ShowRulers: true, ShowExtensionLines: true,
 		GridHighlightConfig: testGrid(), FlexContainerHighlightConfig: &flexConfig{
 			ContainerBorder: line, LineSeparator: line, ItemSeparator: line, CrossAlignment: line,
 			MainDistributedSpace: box, CrossDistributedSpace: box, RowGapSpace: box, ColumnGapSpace: box,
@@ -229,6 +229,11 @@ func (h highlighter) node(n *dom.Node, c *highlightConfig, info bool) obj {
 	p := h.t.Page(n)
 	if p == nil {
 		return out
+	}
+	if _, shape, around, ok := h.shape(n); ok {
+		if paths = append(paths, obj{"path": shape, "fillColor": c.ShapeColor.text()}); around != nil {
+			paths = append(paths, obj{"path": around, "fillColor": c.ShapeMarginColor.text()})
+		}
 	}
 	of, tag := PseudoOf(n)
 	if info && (n.Type == dom.TypeElement || n.Type == dom.TypeText) {

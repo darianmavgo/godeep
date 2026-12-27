@@ -241,3 +241,30 @@ func (p *Page) AnchorFor(n *dom.Node, name *string) (a *dom.Node, ok bool) {
 	}
 	return layout.AnchorFor(p.Styles, n, name), true
 }
+
+// FloatShape is the shape of the float n that lines go along, nil if it has
+// none. x and y are where its border box would be in the window without the
+// transforms of n and of what it is in.
+func (p *Page) FloatShape(n *dom.Node) (s *layout.FloatShape, x, y float64) {
+	ix := p.boxIndex()
+	b := ix.Box(n)
+	if b == nil || b.FloatShape() == nil {
+		return nil, 0, 0
+	}
+	at := p.LocalQuad(n, 0, 0, 0, 0)
+	x, y = at[0], at[1]
+	moved := false
+	dx, dy := 0.0, 0.0
+	for up := n; up != nil; up = up.Up() {
+		if st := p.Styles[up]; st != nil && st.Transform != "" && st.Transform != "none" {
+			if k := ix.Box(up); k != nil {
+				sx, sy := k.Slid()
+				dx, dy, moved = dx+sx, dy+sy, true
+			}
+		}
+	}
+	if moved {
+		x, y = b.X-dx-p.scrollX, b.Y-dy-p.scrollY
+	}
+	return b.FloatShape(), x, y
+}

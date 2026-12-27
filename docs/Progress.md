@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1336 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1338 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1501,6 +1501,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | calc() with exponents; isolate for blocks | 2026-12-27 06:15 | n/a |  | calc(100% + 1e+06px), as scripts read it back, was ignored; blocks have unicode-bidi: isolate in the browser's sheet. Not tried on the Mac. |
 | calculated numbers | 2026-12-24 05:24 |  |  | calc(), min(), clamp(), sin(), pow() and the like work in every property that takes numbers, angles, times or percentages; 74 of 81 declarations have Chromium's computed value, the rest are shorthands, oklch() and three oddities. Not run on GoDeep yet |
 | cascade layers and shorthands with variables | 2026-12-23 14:54 |  |  | @layer order, shorthands made of variables, mod(), round() and the like, and monospace text at 13 px. GitHub's colours and heading sizes are Chrome's. Not yet seen on Parallels or the Mac |
+| circles to the farthest side, inset() with two radii | 2026-12-27 08:49 | n/a |  | clip-path and shape-outside read farthest-side and the radii after a slash, corners of a box as a shape are those of its border box, and a line that only touches a shape isn't beside it; where lines begin equals Chromium 162 in 12 cases. closest-corner and farthest-corner are refused, as there. Not tried on the Mac. |
 | clip-path path() | 2026-12-24 03:45 |  |  | clip-path takes path(), url(#id) of a clipPath in the page and the nonzero rule of polygon(); 12 shapes confirmed against Chromium 149 on a PC |
 | colors kept, mixed and written as Blink does (oklch(), color(), color-mix(), from, alpha(), contrast-color()) | 2026-12-24 22:54 | n/a |  | shade.go, after Blink's Color and StyleColor: computed and specified texts, missing numbers (none), animations in oklab. WPT css-color: 11,516 of 11,781, from 6,363. Not run natively. Left: calculations written in Blink's order, colors in mixes that scripts set lose their hue |
 | column-rule and text-align-last | 2026-12-24 03:24 |  |  | Lines between columns and the last line's own alignment. A box taller than its column doesn't go on in the next one, so no line is drawn then |
@@ -1621,6 +1622,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Web app manifest | 2026-12-27 03:14 | n/a |  | The Manifest view of the Application panel: the manifest read as Chromium 162 reads it, with its errors, installability, app id and icon; the answers for 98 local manifests are the same as Chromium's. Left: pictures in the view and the short name of the link need the Network and Sources parts. |
 | WebAuthn domain (virtual authenticators) | 2026-12-25 09:44 | n/a | n/a | Virtual authenticators for the WebAuthn panel, and passkeys in navigator.credentials while they are on: CTAP 2 and U2F, seven kinds of keys, attestation, prf, largeBlob, credProps, the signal methods; signatures checked on a local page (TestWebAuthn). Left: credBlob, credProtect, minPinLength, cmtgKey, conditional mediation, a session shared by two clients, a look at the panel itself, a comparison with Chromium 162 |
 | position-try: the place in use, and forcing one | 2026-12-27 08:15 | n/a |  | getMatchedStylesForNode marks the active @position-try rule and its index, and CSS.forcePositionTryOption holds an element at a place; both answer as Chromium 162 does (recorded comparison, TestForcedPlace). Left for pages: position-try-order, @container anchored(), the script class of the rule. Not tried on the Mac. |
+| shape-outside in the box model and the highlight | 2026-12-27 08:49 | n/a |  | DOM.getBoxModel and the highlight of a float give the shape that text goes around, and its margin, with the same steps as Chromium 162 (recorded comparison, 13 elements). Left: path() and pictures as shapes, which lines don't go around either. Not tried on the Mac. |
 
 ## `pkg/web/dom`
 

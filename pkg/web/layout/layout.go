@@ -69,21 +69,23 @@ type Box struct {
 
 	Children []*Box // in the order of the document
 	Lines    []Line
-	Layer    bool         // it's among the Layers of a box further out, and not painted with what holds it
-	Place    int32        // which of the places to try it is at, 1 for the first, 0 for its own
-	over     int32        // the place in the top layer of what has no element: a menu
-	rank     int32        // its place among the items it is painted with, 0 if that is the one in Children
-	Layers   []Layer      // if it's a stacking context
-	Inside   *Place       // where what is in it goes
-	Turn     *Turn        // what a transform does to it, besides moving it
-	Marked   *Mark        // a picture that is selected
-	Lit      []*css.Style // of ::highlight() for a picture
-	Image    image.Image
-	On       *Line   // the line that the box of an inline element is on
-	from     *call   // how it was laid out
-	known    *memory // of the root
-	leans    [2]lean // what its first and last lines said of where it stands
-	empties  []spot  // inline elements that aren't on a line, since that would have nothing on it
+	Layer    bool        // it's among the Layers of a box further out, and not painted with what holds it
+	shape    *FloatShape // that lines beside it go along
+
+	Place   int32        // which of the places to try it is at, 1 for the first, 0 for its own
+	over    int32        // the place in the top layer of what has no element: a menu
+	rank    int32        // its place among the items it is painted with, 0 if that is the one in Children
+	Layers  []Layer      // if it's a stacking context
+	Inside  *Place       // where what is in it goes
+	Turn    *Turn        // what a transform does to it, besides moving it
+	Marked  *Mark        // a picture that is selected
+	Lit     []*css.Style // of ::highlight() for a picture
+	Image   image.Image
+	On      *Line   // the line that the box of an inline element is on
+	from    *call   // how it was laid out
+	known   *memory // of the root
+	leans   [2]lean // what its first and last lines said of where it stands
+	empties []spot  // inline elements that aren't on a line, since that would have nothing on it
 }
 
 // Line is one line box. Y is the top of the line in document coordinates.

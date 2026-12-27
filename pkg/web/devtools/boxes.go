@@ -65,10 +65,17 @@ func (d *tree) boxModel(c *Call) (any, error) {
 	if !ok {
 		return nil, errors.New("Could not compute box model.")
 	}
-	return map[string]any{"model": map[string]any{
+	model := map[string]any{
 		"content": q.Content, "padding": q.Padding, "border": q.Border, "margin": q.Margin,
 		"width": math.Round(q.Width), "height": math.Round(q.Height),
-	}}, nil
+	}
+	if bounds, shape, around, ok := (highlighter{d.t, 1}).shape(n); ok {
+		if around == nil {
+			around = []any{}
+		}
+		model["shapeOutside"] = map[string]any{"bounds": bounds, "shape": shape, "marginShape": around}
+	}
+	return map[string]any{"model": model}, nil
 }
 
 // named is the node that a command names in one of the three ways.
