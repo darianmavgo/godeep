@@ -75,6 +75,10 @@ func TestPerformanceMetrics(t *testing.T) {
 	if more("ScriptDuration") < 0.05 || more("TaskDuration") < more("ScriptDuration") || more("LayoutCount") < 2 || more("RecalcStyleCount") < 2 {
 		t.Errorf("after some work: %v, before it %v", now, was)
 	}
+	c.eval(`{ const s = document.createElement("script"); s.text = "function f(){" + "var a = 1 + 2;".repeat(20000) + "}; f()"; document.head.append(s) }`)
+	if now = get(); more("V8CompileDuration") <= 0 {
+		t.Errorf("compiling took %v s", more("V8CompileDuration"))
+	}
 	script := now["ScriptDuration"]
 	c.ask("Runtime.evaluate", `{"expression":"busy(60)"}`)
 	if now = get(); more("DevToolsCommandDuration") < 0.05 || now["ScriptDuration"]-script > 0.05 {

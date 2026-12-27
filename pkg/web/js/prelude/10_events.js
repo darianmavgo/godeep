@@ -493,12 +493,12 @@
   let muted = 0;
   _int.__mute = (n) => { muted = n; };
   const userEvent = (kind, type, init) => {
-    const C = { touch: g.TouchEvent, mouse: g.MouseEvent, pointer: g.PointerEvent, wheel: g.WheelEvent, key: g.KeyboardEvent, input: g.InputEvent, composition: g.CompositionEvent }[kind] || Event;
+    const C = { touch: g.TouchEvent, mouse: g.MouseEvent, pointer: g.PointerEvent, wheel: g.WheelEvent, drag: g.DragEvent, key: g.KeyboardEvent, input: g.InputEvent, composition: g.CompositionEvent }[kind] || Event;
     const was = own;
     own = true;
     try {
       init = Object.assign({ view: g }, init);
-      if (kind === "mouse" || kind === "key" || wholeClicks[type] && init.pointerType === "mouse") init.sourceCapabilities = muted === 1 ? aFinger : aMouse;
+      if (kind === "mouse" || kind === "drag" || kind === "key" || wholeClicks[type] && init.pointerType === "mouse") init.sourceCapabilities = muted === 1 ? aFinger : aMouse;
       else if (kind === "touch" || wholeClicks[type] && init.pointerType === "touch") init.sourceCapabilities = aFinger;
       const ev = new C(type, init);
       ev[X].trusted = true;

@@ -119,6 +119,7 @@ func (p *performance) metrics(*Call) (any, error) {
 	}{{"LayoutDuration", recording.Layout}, {"RecalcStyleDuration", recording.Style}, {"DevToolsCommandDuration", recording.Command}, {"ScriptDuration", recording.Script}} {
 		add(w.name, t.Took[w.of].Seconds())
 	}
+	add("V8CompileDuration", t.Compiling.Seconds())
 	add("TaskDuration", t.Task().Seconds())
 	add("TaskOtherDuration", t.Took[recording.Other].Seconds())
 	add("ProcessTime", processTime())

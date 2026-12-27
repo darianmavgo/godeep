@@ -318,3 +318,45 @@ whileLoading();
 		t.Errorf("profiles %v with %v", ids, names)
 	}
 }
+
+func TestReloadedProfiles(t *testing.T) {
+	b := newTab(t, site(t, map[string]string{"/": "<title>x</title><h1>text</h1><script>function a(){return 1} a()</script>"})+"/")
+	c := newTalker(t, b)
+	c.must("HeapProfiler.enable", "{}")
+	c.must("Profiler.enable", "{}")
+	c.ask("Profiler.startPreciseCoverage", `{"callCount":true,"detailed":true,"allowTriggeredUpdates":true}`)
+	before := len(c.said())
+	c.must("Page.reload", "{}")
+	img, got := image.NewNRGBA(image.Rect(0, 0, 800, 600)), ""
+	// What Chromium 162 told of the same page, but for the order of the paints.
+	const want = "reset; DomContentLoaded: 26 of 1, 22 of 1; firstPaint; firstMeaningfulPaintCandidate; firstContentfulPaint; firstMeaningfulPaint; "
+	for end := time.Now().Add(20 * time.Second); got != want && time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+		b.tick()
+		b.page.RenderViewport(img, 1, nil)
+		got = ""
+		for _, e := range c.said()[before:] {
+			var m struct {
+				Method string
+				Params struct {
+					Occasion string
+					Result   []scriptCoverage
+				}
+			}
+			switch json.Unmarshal([]byte(e), &m); m.Method {
+			case "HeapProfiler.resetProfiles":
+				got += "reset; "
+			case "Profiler.preciseCoverageDeltaUpdate":
+				got += m.Params.Occasion
+				for _, s := range m.Params.Result {
+					for i, f := range s.Functions {
+						got += [2]string{": ", ", "}[min(i, 1)] + fmt.Sprintf("%d of %d", f.Ranges[0].End, f.Ranges[0].Count)
+					}
+				}
+				got += "; "
+			}
+		}
+	}
+	if got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}

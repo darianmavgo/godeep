@@ -1,0 +1,767 @@
+=== down 10,10
+pointermove in
+mousemove in
+pointerdown in
+mousedown in
+= ["abc","one two","edit","area","",""]
+=== to 12,11
+pointermove in
+mousemove in
+= ["abc","one two","edit","area","",""]
+=== to 20,20
+pointermove d
+mousemove d
+dragstart d - 10,10,10,0,1,0,1 none/uninitialized  0 0 ""
+pointercancel d
+drag d - 20,20,20,0,1,0,1 none/uninitialized  0 0 ""
+dragenter d - 20,20,20,0,1,0,1 copy/all  0 0 ""
+dragover d - 20,20,20,0,1,0,1 copy/all  0 0 ""
+= ["abc","one two","edit","area","",""]
+=== to 21,21
+drag d - 21,21,21,0,1,0,1 none/uninitialized  0 0 ""
+dragover d - 21,21,21,0,1,0,1 copy/all  0 0 ""
+= ["abc","one two","edit","area","",""]
+=== to 230,60
+drag d - 230,60,60,0,1,0,1 none/uninitialized  0 0 ""
+dragenter u d 230,60,60,0,1,0,1 copy/all  0 0 ""
+dragleave d u 230,60,60,0,1,0,1 fixed none/all  0 0 ""
+= ["abc","one two","edit","area","",""]
+=== to 260,30
+drag d - 260,30,30,0,1,0,1 none/uninitialized  0 0 ""
+dragenter t u 260,30,30,0,1,0,1 copy/all  0 0 ""
+dragleave u t 260,30,30,0,1,0,1 fixed none/all  0 0 ""
+= ["abc","one two","edit","area","",""]
+=== to 261,30
+dragover t - 261,30,30,0,1,0,1 copy/all  0 0 ""
+= ["abc","one two","edit","area","",""]
+=== to 210,10
+drag d - 210,10,10,0,1,0,1 none/uninitialized  0 0 ""
+dragenter k t 210,10,10,0,1,0,1 copy/all  0 0 ""
+dragleave t k 210,10,10,0,1,0,1 fixed none/all  0 0 ""
+= ["abc","one two","edit","area","",""]
+=== up 210,10
+drop k - 210,10,10,0,1,0,1 copy/uninitialized  0 0 "" ["","",""]
+dragend d - 210,10,10,0,0,0,1 fixed copy/uninitialized  0 0 ""
+= ["abc","one two","edit","area","",""]
+=== to 10,300
+pointermove BODY
+mousemove BODY
+= ["abc","one two","edit","area","",""]
+=== down 10,10
+pointermove in
+mousemove in
+pointerdown in
+mousedown in
+= ["abc","one two","edit","area","",""]
+=== to 30,20
+pointermove d
+mousemove d
+dragstart d - 10,10,10,0,1,0,1 none/uninitialized  0 0 ""
+pointercancel d
+drag d - 30,20,20,0,1,0,1 none/uninitialized  0 0 ""
+dragenter d - 30,20,20,0,1,0,1 copy/all  0 0 ""
+dragover d - 30,20,20,0,1,0,1 copy/all  0 0 ""
+= ["abc","one two","edit","area","",""]
+=== to 230,60
+drag d - 230,60,60,0,1,0,1 none/uninitialized  0 0 ""
+dragenter u d 230,60,60,0,1,0,1 copy/all  0 0 ""
+dragleave d u 230,60,60,0,1,0,1 fixed none/all  0 0 ""
+= ["abc","one two","edit","area","",""]
+=== up 230,60
+drag d - 230,60,60,0,0,0,1 none/uninitialized  0 0 ""
+dragleave u - 230,60,60,0,0,0,1 fixed none/uninitialized  0 0 ""
+dragend d - 230,60,60,0,0,0,1 fixed none/uninitialized  0 0 ""
+= ["abc","one two","edit","area","",""]
+=== to 10,300
+pointermove BODY
+mousemove BODY
+= ["abc","one two","edit","area","",""]
+=== js start = (e) => { e.dataTransfer.setData("text/plain", "mine"); e.dataTransfer.setData("text/x", "x"); e.dataTransfer.effectAllowed = "copy" }
+
+= ["abc","one two","edit","area","",""]
+=== down 10,10
+pointermove in
+mousemove in
+pointerdown in
+mousedown in
+= ["abc","one two","edit","area","",""]
+=== to 260,30
+pointermove t
+mousemove t
+dragstart d - 10,10,10,0,1,0,1 none/uninitialized  0 0 ""
+pointercancel t
+drag d - 260,30,30,0,1,0,1 none/copy text/plain,text/x 2 0 ""
+dragenter t - 260,30,30,0,1,0,1 copy/copy text/plain,text/x 2 0 ""
+dragover t - 260,30,30,0,1,0,1 copy/copy text/plain,text/x 2 0 ""
+= ["abc","one two","edit","area","",""]
+=== up 260,30
+drop t - 260,30,30,0,1,0,1 copy/copy text/plain,text/x 2 0 "mine" ["","","x"]
+dragend d - 260,30,30,0,0,0,1 fixed copy/copy text/plain,text/x 2 0 ""
+= ["abc","one two","edit","area","",""]
+=== js over = (e) => e.dataTransfer.dropEffect = "move"
+
+= ["abc","one two","edit","area","",""]
+=== down 10,10
+pointermove in
+mousemove in
+pointerdown in
+mousedown in
+= ["abc","one two","edit","area","",""]
+=== to 260,30
+pointermove t
+mousemove t
+dragstart d - 10,10,10,0,1,0,1 none/uninitialized  0 0 ""
+pointercancel t
+drag d - 260,30,30,0,1,0,1 none/copy text/plain,text/x 2 0 ""
+dragenter t - 260,30,30,0,1,0,1 copy/copy text/plain,text/x 2 0 ""
+dragover t - 260,30,30,0,1,0,1 copy/copy text/plain,text/x 2 0 ""
+= ["abc","one two","edit","area","",""]
+=== to 261,30
+drag d - 261,30,30,0,1,0,1 none/copy text/plain,text/x 2 0 ""
+dragover t - 261,30,30,0,1,0,1 copy/copy text/plain,text/x 2 0 ""
+= ["abc","one two","edit","area","",""]
+=== up 260,30
+drag d - 261,30,30,0,0,0,1 none/copy text/plain,text/x 2 0 ""
+dragleave t - 261,30,30,0,0,0,1 fixed none/copy text/plain,text/x 2 0 ""
+dragend d - 261,30,30,0,0,0,1 fixed none/copy text/plain,text/x 2 0 ""
+= ["abc","one two","edit","area","",""]
+=== js start = (e) => { e.dataTransfer.effectAllowed = "copyLink" }; over = (e) => e.dataTransfer.dropEffect = "link"
+
+= ["abc","one two","edit","area","",""]
+=== down 10,10
+pointermove in
+mousemove in
+pointerdown in
+mousedown in
+= ["abc","one two","edit","area","",""]
+=== to 260,30
+pointermove t
+mousemove t
+dragstart d - 10,10,10,0,1,0,1 none/uninitialized  0 0 ""
+pointercancel t
+drag d - 260,30,30,0,1,0,1 none/copyLink  0 0 ""
+dragenter t - 260,30,30,0,1,0,1 copy/copyLink  0 0 ""
+dragover t - 260,30,30,0,1,0,1 copy/copyLink  0 0 ""
+= ["abc","one two","edit","area","",""]
+=== up 260,30
+drop t - 260,30,30,0,1,0,1 link/copyLink  0 0 "" ["","",""]
+dragend d - 260,30,30,0,0,0,1 fixed link/copyLink  0 0 ""
+= ["abc","one two","edit","area","",""]
+=== js start = (e) => { e.dataTransfer.effectAllowed = "none" }; over = null
+
+= ["abc","one two","edit","area","",""]
+=== down 10,10
+pointermove in
+mousemove in
+pointerdown in
+mousedown in
+= ["abc","one two","edit","area","",""]
+=== to 260,30
+pointermove t
+mousemove t
+dragstart d - 10,10,10,0,1,0,1 none/uninitialized  0 0 ""
+pointercancel t
+drag d - 260,30,30,0,1,0,1 none/none  0 0 ""
+dragenter t - 260,30,30,0,1,0,1 none/none  0 0 ""
+dragover t - 260,30,30,0,1,0,1 none/none  0 0 ""
+= ["abc","one two","edit","area","",""]
+=== up 260,30
+drag d - 260,30,30,0,0,0,1 none/none  0 0 ""
+dragleave t - 260,30,30,0,0,0,1 fixed none/none  0 0 ""
+dragend d - 260,30,30,0,0,0,1 fixed none/none  0 0 ""
+= ["abc","one two","edit","area","",""]
+=== js start = (e) => e.preventDefault()
+
+= ["abc","one two","edit","area","",""]
+=== down 10,10
+pointermove in
+mousemove in
+pointerdown in
+mousedown in
+= ["abc","one two","edit","area","",""]
+=== to 260,30
+pointermove t
+mousemove t
+dragstart d - 10,10,10,0,1,0,1 none/uninitialized  0 0 ""
+= ["abc","one two","edit","area","",""]
+=== to 262,30
+pointermove t
+mousemove t
+= ["abc","one two","edit","area","",""]
+=== up 260,30
+pointerup t
+mouseup t
+click BODY
+= ["abc","one two","edit","area","",""]
+=== js start = null; prevent = false
+
+= ["abc","one two","edit","area","",""]
+=== down 10,10
+pointermove in
+mousemove in
+pointerdown in
+mousedown in
+= ["abc","one two","edit","area","",""]
+=== to 260,30
+pointermove t
+mousemove t
+dragstart d - 10,10,10,0,1,0,1 none/uninitialized  0 0 ""
+pointercancel t
+drag d - 260,30,30,0,1,0,1 none/uninitialized  0 0 ""
+dragenter t - 260,30,30,0,1,0,1 copy/all  0 0 ""
+dragover t - 260,30,30,0,1,0,1 copy/all  0 0 ""
+= ["abc","one two","edit","area","",""]
+=== up 260,30
+drag d - 260,30,30,0,0,0,1 none/uninitialized  0 0 ""
+dragleave t - 260,30,30,0,0,0,1 fixed none/uninitialized  0 0 ""
+dragend d - 260,30,30,0,0,0,1 fixed none/uninitialized  0 0 ""
+= ["abc","one two","edit","area","",""]
+=== js prevent = true; d.addEventListener("mousedown", (e) => e.preventDefault(), {once: true})
+
+= ["abc","one two","edit","area","",""]
+=== down 10,10
+pointermove in
+mousemove in
+pointerdown in
+mousedown in
+= ["abc","one two","edit","area","",""]
+=== to 260,30
+pointermove t
+mousemove t
+= ["abc","one two","edit","area","",""]
+=== up 260,30
+pointerup t
+mouseup t
+click BODY
+= ["abc","one two","edit","area","",""]
+=== down 10,10
+pointermove in
+mousemove in
+pointerdown in
+mousedown in
+= ["abc","one two","edit","area","",""]
+=== to 12,10
+pointermove in
+mousemove in
+= ["abc","one two","edit","area","",""]
+=== up 12,10
+pointerup in
+mouseup in
+click in
+= ["abc","one two","edit","area","",""]
+=== down 10,60
+pointermove a
+mousemove a
+pointerdown a
+mousedown a
+= ["abc","one two","edit","area","","a"]
+=== to 260,30
+pointermove t
+mousemove t
+dragstart a - 10,60,60,0,1,0,1 none/uninitialized text/uri-list,text/plain,text/html 3 0 "HERE/other#x"
+pointercancel t
+drag a - 260,30,30,0,1,0,1 none/uninitialized text/uri-list,text/plain,text/html 3 0 ""
+dragenter t - 260,30,30,0,1,0,1 copy/all text/plain,text/uri-list,text/html 3 0 ""
+dragover t - 260,30,30,0,1,0,1 copy/all text/plain,text/uri-list,text/html 3 0 ""
+= ["abc","one two","edit","area","","a"]
+=== up 260,30
+drop t - 260,30,30,0,1,0,1 copy/uninitialized text/plain,text/uri-list,text/html 3 0 "HERE/other#x" ["HERE/other#x","<a id=\"a\" href=\"HERE/other#x\" style=\"left:0;top:50px\"> a  link </a>",""]
+dragend a - 260,30,30,0,0,0,1 fixed copy/uninitialized text/uri-list,text/plain,text/html 3 0 ""
+= ["abc","one two","edit","area","","a"]
+=== down 10,110
+pointermove i
+mousemove i
+pointerdown i
+mousedown i
+= ["abc","one two","edit","area","",""]
+=== to 260,30
+pointermove t
+mousemove t
+dragstart i - 10,110,110,0,1,0,1 none/uninitialized text/uri-list,text/html,Files 3 1 ""
+pointercancel t
+drag i - 260,30,30,0,1,0,1 none/uninitialized text/uri-list,text/html,Files 3 0 ""
+dragenter t - 260,30,30,0,1,0,1 copy/all text/uri-list,text/html,Files 3 0 ""
+dragover t - 260,30,30,0,1,0,1 copy/all text/uri-list,text/html,Files 3 0 ""
+= ["abc","one two","edit","area","",""]
+=== up 260,30
+drop t - 260,30,30,0,1,0,1 copy/uninitialized text/uri-list,text/html,Files 3 1 "" ["HERE/i.svg","<img id=\"i\" src=\"HERE/i.svg\" alt=\"pic\" style=\"left:0;top:100px\">",""]
+dragend i - 260,30,30,0,0,0,1 fixed copy/uninitialized text/uri-list,text/html,Files 3 0 ""
+= ["abc","one two","edit","area","",""]
+=== js getSelection().selectAllChildren(s)
+
+= ["abc","one two","edit","area","some words",""]
+=== down 20,160
+pointermove s
+mousemove s
+pointerdown s
+mousedown s
+= ["abc","one two","edit","area","some words",""]
+=== to 260,30
+pointermove t
+mousemove t
+dragstart #text - 20,160,160,0,1,0,1 none/uninitialized text/html,text/plain 2 0 "some words"
+pointercancel t
+drag #text - 260,30,30,0,1,0,1 none/uninitialized text/html,text/plain 2 0 ""
+dragenter t - 260,30,30,0,1,0,1 copy/all text/plain,text/html 2 0 ""
+dragover t - 260,30,30,0,1,0,1 copy/all text/plain,text/html 2 0 ""
+= ["abc","one two","edit","area","some words",""]
+=== up 260,30
+drop t - 260,30,30,0,1,0,1 copy/uninitialized text/plain,text/html 2 0 "some words" ["","<span style=\"color: rgb(0, 0, 0); font-family: monospace; font-size: 16px; font-style: normal; font-variant-ligatures: normal; font-variant-caps: normal; font-weight: 400; letter-spacing: normal; orphans: 2; text-align: start; text-indent: 0px; text-transform: none; widows: 2; word-spacing: 0px; -webkit-text-stroke-width: 0px; white-space: normal; text-decoration-thickness: initial; text-decoration-style: initial; text-decoration-color: initial; display: inline !important; float: none;\">some words</span>",""]
+dragend #text - 260,30,30,0,0,0,1 fixed copy/uninitialized text/html,text/plain 2 0 ""
+= ["abc","one two","edit","area","some words",""]
+=== down 20,160
+pointermove s
+mousemove s
+pointerdown s
+mousedown s
+= ["abc","one two","edit","area","some words",""]
+=== up 20,160
+pointerup s
+mouseup s
+click s
+= ["abc","one two","edit","area","",""]
+=== down 20,160
+pointermove s
+mousemove s
+pointerdown s
+mousedown s
+selectstart #text
+= ["abc","one two","edit","area","",""]
+=== to 60,160
+pointermove s
+mousemove s
+= ["abc","one two","edit","area","me wo",""]
+=== up 60,160
+pointerup s
+mouseup s
+click s
+= ["abc","one two","edit","area","me wo",""]
+=== js getSelection().selectAllChildren(s)
+
+= ["abc","one two","edit","area","some words",""]
+=== down 20,160
+pointermove s
+mousemove s
+pointerdown s
+mousedown s
+= ["abc","one two","edit","area","some words",""]
+=== to 299,170
+pointermove e
+mousemove e
+dragstart #text - 20,160,160,0,1,0,1 none/uninitialized text/html,text/plain 2 0 "some words"
+pointercancel e
+drag #text - 299,170,170,0,1,0,1 none/uninitialized text/html,text/plain 2 0 ""
+dragenter e - 299,170,170,0,1,0,1 copy/all text/plain,text/html 2 0 ""
+dragover e - 299,170,170,0,1,0,1 copy/all text/plain,text/html 2 0 ""
+= ["abc","one two","edit","area","some words",""]
+=== to 298,170
+drag #text - 298,170,170,0,1,0,1 none/uninitialized text/html,text/plain 2 0 ""
+dragover e - 298,170,170,0,1,0,1 copy/all text/plain,text/html 2 0 ""
+= ["abc","one two","edit","area","some words",""]
+=== up 298,170
+drop e - 298,170,170,0,1,0,1 copy/uninitialized text/plain,text/html 2 0 "some words" ["","<span style=\"color: rgb(0, 0, 0); font-family: monospace; font-size: 16px; font-style: normal; font-variant-ligatures: normal; font-variant-caps: normal; font-weight: 400; letter-spacing: normal; orphans: 2; text-align: start; text-indent: 0px; text-transform: none; widows: 2; word-spacing: 0px; -webkit-text-stroke-width: 0px; white-space: normal; text-decoration-thickness: initial; text-decoration-style: initial; text-decoration-color: initial; display: inline !important; float: none;\">some words</span>",""]
+beforeinput e insertFromDrop null none/uninitialized text/plain,text/html 2 0 "some words"
+input e insertFromDrop null none/uninitialized text/plain,text/html 2 0 "some words"
+dragend #text - 298,170,170,0,0,0,1 fixed copy/uninitialized text/html,text/plain 2 0 ""
+= ["abc","one two","edit some words","area"," some words","e"]
+=== js getSelection().selectAllChildren(s)
+
+= ["abc","one two","edit some words","area","some words","e"]
+=== down 20,160
+pointermove s
+mousemove s
+pointerdown s
+mousedown s
+= ["abc","one two","edit some words","area","some words",""]
+=== to 299,120
+pointermove f
+mousemove f
+dragstart #text - 20,160,160,0,1,0,1 none/uninitialized text/html,text/plain 2 0 "some words"
+pointercancel f
+drag #text - 299,120,120,0,1,0,1 none/uninitialized text/html,text/plain 2 0 ""
+dragenter f - 299,120,120,0,1,0,1 copy/all text/plain,text/html 2 0 ""
+dragover f - 299,120,120,0,1,0,1 copy/all text/plain,text/html 2 0 ""
+= ["abc","one two","edit some words","area","some words",""]
+=== to 298,120
+drag #text - 298,120,120,0,1,0,1 none/uninitialized text/html,text/plain 2 0 ""
+dragover f - 298,120,120,0,1,0,1 copy/all text/plain,text/html 2 0 ""
+= ["abc","one two","edit some words","area","some words",""]
+=== up 298,120
+drop f - 298,120,120,0,1,0,1 copy/uninitialized text/plain,text/html 2 0 "some words" ["","<span style=\"color: rgb(0, 0, 0); font-family: monospace; font-size: 16px; font-style: normal; font-variant-ligatures: normal; font-variant-caps: normal; font-weight: 400; letter-spacing: normal; orphans: 2; text-align: start; text-indent: 0px; text-transform: none; widows: 2; word-spacing: 0px; -webkit-text-stroke-width: 0px; white-space: normal; text-decoration-thickness: initial; text-decoration-style: initial; text-decoration-color: initial; display: inline !important; float: none;\">some words</span>",""]
+beforeinput f insertFromDrop some words
+input f insertFromDrop some words
+dragend #text - 298,120,120,0,0,0,1 fixed copy/uninitialized text/html,text/plain 2 0 ""
+= ["abc","one twosome words","edit some words","area","some words","f"]
+=== js c.focus(); c.select()
+
+= ["abc","one twosome words","edit some words","area","abc","c"]
+=== down 10,215
+pointermove c
+mousemove c
+pointerdown c
+mousedown c
+= ["abc","one twosome words","edit some words","area","abc","c"]
+=== to 299,220
+pointermove g
+mousemove g
+dragstart c - 10,215,215,0,1,0,1 none/uninitialized text/plain 1 0 "abc"
+pointercancel g
+drag c - 299,220,220,0,1,0,1 none/uninitialized text/plain 1 0 ""
+dragenter g - 299,220,220,0,1,0,1 copy/all text/plain 1 0 ""
+dragover g - 299,220,220,0,1,0,1 copy/all text/plain 1 0 ""
+= ["abc","one twosome words","edit some words","area","abc","c"]
+=== to 298,205
+drag c - 298,205,205,0,1,0,1 none/uninitialized text/plain 1 0 ""
+dragover g - 298,205,205,0,1,0,1 copy/all text/plain 1 0 ""
+= ["abc","one twosome words","edit some words","area","abc","c"]
+=== up 298,205
+drop g - 298,205,205,0,1,0,1 move/uninitialized text/plain 1 0 "abc" ["","",""]
+beforeinput c deleteByDrag null
+input c deleteByDrag null
+beforeinput g insertFromDrop abc
+input g insertFromDrop abc
+dragend c - 298,205,205,0,0,0,1 fixed move/uninitialized text/plain 1 0 ""
+= ["","one twosome words","edit some words","areaabc","abc","g"]
+=== down 10,10
+pointermove in
+mousemove in
+pointerdown in
+mousedown in
+= ["","one twosome words","edit some words","areaabc","abc",""]
+=== to 410,60
+pointermove w
+mousemove w
+dragstart d - 10,10,10,0,1,0,1 none/uninitialized  0 0 ""
+pointercancel w
+drag d - 410,60,60,0,1,0,1 none/uninitialized  0 0 ""
+dragenter t - 10,60,60,0,1,0,1 copy/all  0 0 ""
+dragover t - 10,60,60,0,1,0,1 copy/all  0 0 ""
+= ["","one twosome words","edit some words","areaabc","abc",""]
+=== to 411,60
+drag d - 411,60,60,0,1,0,1 none/uninitialized  0 0 ""
+dragover t - 11,60,60,0,1,0,1 copy/all  0 0 ""
+= ["","one twosome words","edit some words","areaabc","abc",""]
+=== to 410,20
+drag d - 410,20,20,0,1,0,1 none/uninitialized  0 0 ""
+dragenter x t 10,20,20,0,1,0,1 copy/all  0 0 ""
+dragleave t x 10,20,20,0,1,0,1 fixed none/all  0 0 ""
+= ["","one twosome words","edit some words","areaabc","abc",""]
+=== to 260,30
+drag d - 260,30,30,0,1,0,1 none/uninitialized  0 0 ""
+dragenter t w 260,30,30,0,1,0,1 copy/all  0 0 ""
+dragleave x - -140,30,30,0,1,0,1 fixed none/all  0 0 ""
+= ["","one twosome words","edit some words","areaabc","abc",""]
+=== up 260,30
+drop t - 260,30,30,0,1,0,1 copy/uninitialized  0 0 "" ["","",""]
+dragend d - 260,30,30,0,0,0,1 fixed copy/uninitialized  0 0 ""
+= ["","one twosome words","edit some words","areaabc","abc",""]
+=== down 410,10
+pointermove x
+mousemove x
+pointerdown x
+mousedown x
+= ["","one twosome words","edit some words","areaabc","abc","w"]
+=== to 430,30
+pointermove x
+mousemove x
+dragstart x - 10,10,10,0,1,0,1 none/uninitialized  0 0 ""
+pointercancel x
+drag x - 30,30,30,0,1,0,1 none/uninitialized  0 0 ""
+dragenter x - 30,30,30,0,1,0,1 copy/all  0 0 ""
+dragover x - 30,30,30,0,1,0,1 copy/all  0 0 ""
+= ["","one twosome words","edit some words","areaabc","abc","w"]
+=== to 260,30
+drag x - -140,30,30,0,1,0,1 none/uninitialized  0 0 ""
+dragenter t w 260,30,30,0,1,0,1 copy/all  0 0 ""
+dragleave x - -140,30,30,0,1,0,1 fixed none/all  0 0 ""
+= ["","one twosome words","edit some words","areaabc","abc","w"]
+=== up 260,30
+drop t - 260,30,30,0,1,0,1 copy/uninitialized  0 0 "" ["","",""]
+dragend x - -140,30,30,0,0,0,1 fixed copy/uninitialized  0 0 ""
+= ["","one twosome words","edit some words","areaabc","abc","w"]
+=== dispatchDragEvent {"type":"dragEnter","x":260,"y":30,"data":{"items":[{"mimeType":"text/plain","data":"hi"},{"mimeType":"text/x","data":"xx"},{"mimeType":"text/html","data":"<b>hi</b>","baseURL":"http://a.test/"},{"mimeType":"text/uri-list","data":"http://a.test/b","title":"T"}],"dragOperationsMask":1}}
+dragenter t - 260,30,30,0,0,0,1 copy/copy text/plain,text/uri-list,text/html,text/x 4 0 ""
+= ["","one twosome words","edit some words","areaabc","abc","w"]
+=== dispatchDragEvent {"type":"dragOver","x":260,"y":30,"modifiers":2,"data":{"items":[{"mimeType":"text/plain","data":"hi"},{"mimeType":"text/x","data":"xx"},{"mimeType":"text/html","data":"<b>hi</b>","baseURL":"http://a.test/"},{"mimeType":"text/uri-list","data":"http://a.test/b","title":"T"}],"dragOperationsMask":1}}
+dragover t - 260,30,30,0,0,0,1 ctrl copy/copy text/plain,text/uri-list,text/html,text/x 4 0 ""
+= ["","one twosome words","edit some words","areaabc","abc","w"]
+=== dispatchDragEvent {"type":"dragOver","x":230,"y":60,"data":{"items":[{"mimeType":"text/plain","data":"hi"},{"mimeType":"text/x","data":"xx"},{"mimeType":"text/html","data":"<b>hi</b>","baseURL":"http://a.test/"},{"mimeType":"text/uri-list","data":"http://a.test/b","title":"T"}],"dragOperationsMask":1}}
+dragenter u t 230,60,60,0,0,0,1 copy/copy text/plain,text/uri-list,text/html,text/x 4 0 ""
+dragleave t u 230,60,60,0,0,0,1 fixed none/copy text/plain,text/uri-list,text/html,text/x 4 0 ""
+= ["","one twosome words","edit some words","areaabc","abc","w"]
+=== dispatchDragEvent {"type":"dragOver","x":260,"y":30,"data":{"items":[{"mimeType":"text/plain","data":"hi"},{"mimeType":"text/x","data":"xx"},{"mimeType":"text/html","data":"<b>hi</b>","baseURL":"http://a.test/"},{"mimeType":"text/uri-list","data":"http://a.test/b","title":"T"}],"dragOperationsMask":1}}
+dragenter t u 260,30,30,0,0,0,1 copy/copy text/plain,text/uri-list,text/html,text/x 4 0 ""
+dragleave u t 260,30,30,0,0,0,1 fixed none/copy text/plain,text/uri-list,text/html,text/x 4 0 ""
+= ["","one twosome words","edit some words","areaabc","abc","w"]
+=== dispatchDragEvent {"type":"drop","x":260,"y":30,"data":{"items":[{"mimeType":"text/plain","data":"hi"},{"mimeType":"text/x","data":"xx"},{"mimeType":"text/html","data":"<b>hi</b>","baseURL":"http://a.test/"},{"mimeType":"text/uri-list","data":"http://a.test/b","title":"T"}],"dragOperationsMask":1}}
+dragover t - 260,30,30,0,0,0,1 copy/copy text/plain,text/uri-list,text/html,text/x 4 0 ""
+drop t - 260,30,30,0,0,0,1 copy/copy text/plain,text/uri-list,text/html,text/x 4 0 "hi" ["http://a.test/b","<b>hi</b>","xx"]
+= ["","one twosome words","edit some words","areaabc","abc","w"]
+=== dispatchDragEvent {"type":"dragEnter","x":260,"y":30,"data":{"items":[{"mimeType":"text/plain","data":"hi"},{"mimeType":"text/x","data":"xx"},{"mimeType":"text/html","data":"<b>hi</b>","baseURL":"http://a.test/"},{"mimeType":"text/uri-list","data":"http://a.test/b","title":"T"}],"dragOperationsMask":19}}
+dragenter t - 260,30,30,0,0,0,1 copy/all text/plain,text/uri-list,text/html,text/x 4 0 ""
+= ["","one twosome words","edit some words","areaabc","abc","w"]
+=== dispatchDragEvent {"type":"dragCancel","x":260,"y":30,"data":{"items":[{"mimeType":"text/plain","data":"hi"},{"mimeType":"text/x","data":"xx"},{"mimeType":"text/html","data":"<b>hi</b>","baseURL":"http://a.test/"},{"mimeType":"text/uri-list","data":"http://a.test/b","title":"T"}],"dragOperationsMask":19}}
+
+= ["","one twosome words","edit some words","areaabc","abc","w"]
+=== dispatchDragEvent {"type":"dragOver","x":260,"y":30,"data":{"items":[{"mimeType":"text/plain","data":"hi"},{"mimeType":"text/x","data":"xx"},{"mimeType":"text/html","data":"<b>hi</b>","baseURL":"http://a.test/"},{"mimeType":"text/uri-list","data":"http://a.test/b","title":"T"}],"dragOperationsMask":19}}
+
+= ["","one twosome words","edit some words","areaabc","abc","w"]
+=== dispatchDragEvent {"type":"dragEnter","x":299,"y":120,"data":{"items":[{"mimeType":"text/plain","data":"hi"}],"dragOperationsMask":1}}
+dragenter f t 299,120,120,0,0,0,1 copy/copy text/plain 1 0 ""
+dragleave t f 299,120,120,0,0,0,1 fixed none/copy text/plain 1 0 ""
+= ["","one twosome words","edit some words","areaabc","abc","w"]
+=== dispatchDragEvent {"type":"dragOver","x":298,"y":120,"data":{"items":[{"mimeType":"text/plain","data":"hi"}],"dragOperationsMask":1}}
+dragover f - 298,120,120,0,0,0,1 copy/copy text/plain 1 0 ""
+= ["","one twosome words","edit some words","areaabc","abc","w"]
+=== dispatchDragEvent {"type":"drop","x":298,"y":120,"data":{"items":[{"mimeType":"text/plain","data":"hi"}],"dragOperationsMask":1}}
+dragover f - 298,120,120,0,0,0,1 copy/copy text/plain 1 0 ""
+drop f - 298,120,120,0,0,0,1 copy/copy text/plain 1 0 "hi" ["","",""]
+beforeinput f insertFromDrop hi
+input f insertFromDrop hi
+= ["","one twosome whiords","edit some words","areaabc","hi","w"]
+=== dispatchDragEvent {"type":"drop","x":298,"y":120,"data":{"items":[{"mimeType":"text/plain","data":"hi"}],"dragOperationsMask":1}}
+
+= ["","one twosome whiords","edit some words","areaabc","hi","w"]
+=== dispatchDragEvent {"type":"dragEnter","x":299,"y":170,"data":{"items":[{"mimeType":"text/plain","data":"hi"}],"dragOperationsMask":1}}
+dragenter e - 299,170,170,0,0,0,1 copy/copy text/plain 1 0 ""
+= ["","one twosome whiords","edit some words","areaabc","hi","w"]
+=== dispatchDragEvent {"type":"drop","x":298,"y":170,"data":{"items":[{"mimeType":"text/plain","data":"hi"}],"dragOperationsMask":1}}
+dragover e - 298,170,170,0,0,0,1 copy/copy text/plain 1 0 ""
+drop e - 298,170,170,0,0,0,1 copy/copy text/plain 1 0 "hi" ["","",""]
+beforeinput e insertFromDrop null none/copy text/plain 1 0 "hi"
+input e insertFromDrop null none/copy text/plain 1 0 "hi"
+= ["","one twosome whiords","edit some words hi","areaabc"," hi","w"]
+=== dispatchDragEvent {"type":"x","x":1,"y":1,"data":{"items":[{"mimeType":"text/plain","data":"hi"}],"dragOperationsMask":1}}
+error: {"code":-32602,"message":"Unexpected event type 'x'"}}
+
+= ["","one twosome whiords","edit some words hi","areaabc"," hi","w"]
+=== dispatchDragEvent {"type":"dragOver","x":1,"y":1}
+error: {"code":-32602,"message":"Invalid parameters","data":"Failed to deserialize params.data - BINDINGS: mandatory field missing"}}
+
+= ["","one twosome whiords","edit some words hi","areaabc"," hi","w"]
+=== dispatchDragEvent {"type":"dragOver","x":1,"y":1,"data":{"items":[]}}
+error: {"code":-32602,"message":"Invalid parameters","data":"Failed to deserialize params.data.dragOperationsMask - BINDINGS: mandatory field missing"}}
+
+= ["","one twosome whiords","edit some words hi","areaabc"," hi","w"]
+=== dispatchDragEvent {"type":"dragOver","x":1,"data":{"items":[{"mimeType":"text/plain","data":"hi"}],"dragOperationsMask":1}}
+error: {"code":-32602,"message":"Invalid parameters","data":"Failed to deserialize params.y - BINDINGS: mandatory field missing"}}
+
+= ["","one twosome whiords","edit some words hi","areaabc"," hi","w"]
+=== dispatchDragEvent {"type":"dragOver","x":1,"y":1,"data":{"items":[{"mimeType":"text/plain"}],"dragOperationsMask":1}}
+error: {"code":-32602,"message":"Invalid parameters","data":"Failed to deserialize params.data.items.data - BINDINGS: mandatory field missing"}}
+
+= ["","one twosome whiords","edit some words hi","areaabc"," hi","w"]
+=== dispatchDragEvent {"type":"dragOver","x":1,"y":1,"data":{"dragOperationsMask":1}}
+error: {"code":-32602,"message":"Invalid parameters","data":"Failed to deserialize params.data.items - BINDINGS: mandatory field missing"}}
+
+= ["","one twosome whiords","edit some words hi","areaabc"," hi","w"]
+=== setInterceptDrags {}
+error: {"code":-32602,"message":"Invalid parameters","data":"Failed to deserialize params.enabled - BINDINGS: mandatory field missing"}}
+
+= ["","one twosome whiords","edit some words hi","areaabc"," hi","w"]
+=== setInterceptDrags {"enabled":true}
+
+= ["","one twosome whiords","edit some words hi","areaabc"," hi","w"]
+=== js start = (e) => { e.dataTransfer.setData("text/plain", "mine"); e.dataTransfer.setData("text/x", "x"); e.dataTransfer.effectAllowed = "copy" }
+
+= ["","one twosome whiords","edit some words hi","areaabc"," hi","w"]
+=== down 10,10
+pointermove in
+mousemove in
+pointerdown in
+mousedown in
+= ["","one twosome whiords","edit some words hi","areaabc"," hi",""]
+=== to 30,20
+{"method":"Input.dragIntercepted","params":{"data":{"items":[{"mimeType":"text/plain","data":"mine"},{"mimeType":"text/x","data":"x"}],"dragOperationsMask":1}}}
+pointermove d
+mousemove d
+dragstart d - 10,10,10,0,1,0,1 none/uninitialized  0 0 ""
+pointercancel d
+= ["","one twosome whiords","edit some words hi","areaabc"," hi",""]
+=== to 260,30
+
+= ["","one twosome whiords","edit some words hi","areaabc"," hi",""]
+=== dispatchDragEvent {"type":"dragEnter","x":260,"y":30,"data":{"items":[{"mimeType":"text/plain","data":"hi"}],"dragOperationsMask":1}}
+drag d - 260,30,30,0,0,0,1 none/copy text/plain,text/x 2 0 ""
+dragenter t - 260,30,30,0,0,0,1 copy/copy text/plain 1 0 ""
+= ["","one twosome whiords","edit some words hi","areaabc"," hi",""]
+=== dispatchDragEvent {"type":"dragOver","x":261,"y":30,"data":{"items":[{"mimeType":"text/plain","data":"hi"}],"dragOperationsMask":1}}
+dragover t - 261,30,30,0,0,0,1 copy/copy text/plain 1 0 ""
+= ["","one twosome whiords","edit some words hi","areaabc"," hi",""]
+=== dispatchDragEvent {"type":"drop","x":260,"y":30,"data":{"items":[{"mimeType":"text/plain","data":"hi"}],"dragOperationsMask":1}}
+drag d - 260,30,30,0,0,0,1 none/copy text/plain,text/x 2 0 ""
+dragover t - 260,30,30,0,0,0,1 copy/copy text/plain 1 0 ""
+drop t - 260,30,30,0,0,0,1 copy/copy text/plain 1 0 "hi" ["","",""]
+dragend d - 260,30,30,0,0,0,1 fixed copy/copy text/plain,text/x 2 0 ""
+= ["","one twosome whiords","edit some words hi","areaabc"," hi",""]
+=== up 260,30
+pointerup t
+mouseup t
+= ["","one twosome whiords","edit some words hi","areaabc"," hi",""]
+=== js start = null
+
+= ["","one twosome whiords","edit some words hi","areaabc"," hi",""]
+=== down 10,60
+pointermove a
+mousemove a
+pointerdown a
+mousedown a
+= ["","one twosome whiords","edit some words hi","areaabc"," hi","a"]
+=== to 30,70
+{"method":"Input.dragIntercepted","params":{"data":{"items":[{"mimeType":"text/uri-list","data":"HERE/other#x","title":"a link"},{"mimeType":"text/plain","data":"HERE/other#x"},{"mimeType":"text/html","data":"<a id=\"a\" href=\"HERE/other#x\" style=\"left:0;top:50px\"> a  link </a>","baseURL":"HERE/other#x"}],"dragOperationsMask":-1}}}
+pointermove a
+mousemove a
+dragstart a - 10,60,60,0,1,0,1 none/uninitialized text/uri-list,text/plain,text/html 3 0 "HERE/other#x"
+pointercancel a
+= ["","one twosome whiords","edit some words hi","areaabc"," hi","a"]
+=== dispatchDragEvent {"type":"dragCancel","x":260,"y":30,"data":{"items":[{"mimeType":"text/plain","data":"hi"}],"dragOperationsMask":1}}
+dragend a - 260,30,30,0,0,0,1 fixed none/uninitialized text/uri-list,text/plain,text/html 3 0 ""
+= ["","one twosome whiords","edit some words hi","areaabc"," hi","a"]
+=== up 30,70
+pointerup a
+mouseup a
+= ["","one twosome whiords","edit some words hi","areaabc"," hi","a"]
+=== down 10,110
+pointermove i
+mousemove i
+pointerdown i
+mousedown i
+= ["","one twosome whiords","edit some words hi","areaabc"," hi",""]
+=== to 30,120
+{"method":"Input.dragIntercepted","params":{"data":{"items":[{"mimeType":"text/uri-list","data":"HERE/i.svg","title":"pic"},{"mimeType":"text/html","data":"<img id=\"i\" src=\"HERE/i.svg\" alt=\"pic\" style=\"left:0;top:100px\">","baseURL":"about:blank#blocked"}],"dragOperationsMask":-1}}}
+pointermove i
+mousemove i
+dragstart i - 10,110,110,0,1,0,1 none/uninitialized text/uri-list,text/html,Files 3 1 ""
+pointercancel i
+= ["","one twosome whiords","edit some words hi","areaabc"," hi",""]
+=== up 30,120
+
+= ["","one twosome whiords","edit some words hi","areaabc"," hi",""]
+=== to 31,120
+
+= ["","one twosome whiords","edit some words hi","areaabc"," hi",""]
+=== dispatchDragEvent {"type":"dragCancel","x":260,"y":30,"data":{"items":[{"mimeType":"text/plain","data":"hi"}],"dragOperationsMask":1}}
+dragend i - 260,30,30,0,0,0,1 fixed none/uninitialized text/uri-list,text/html,Files 3 0 ""
+= ["","one twosome whiords","edit some words hi","areaabc"," hi",""]
+=== js getSelection().selectAllChildren(s)
+
+= ["","one twosome whiords","edit some words hi","areaabc","some words",""]
+=== down 20,160
+pointermove s
+mousemove s
+pointerdown s
+mousedown s
+= ["","one twosome whiords","edit some words hi","areaabc","some words",""]
+=== to 60,170
+{"method":"Input.dragIntercepted","params":{"data":{"items":[{"mimeType":"text/html","data":"<span style=\"color: rgb(0, 0, 0); font-family: monospace; font-size: 16px; font-style: normal; font-variant-ligatures: normal; font-variant-caps: normal; font-weight: 400; letter-spacing: normal; orphans: 2; text-align: start; text-indent: 0px; text-transform: none; widows: 2; word-spacing: 0px; -webkit-text-stroke-width: 0px; white-space: normal; text-decoration-thickness: initial; text-decoration-style: initial; text-decoration-color: initial; display: inline !important; float: none;\">some words</span>","baseURL":"HERE/"},{"mimeType":"text/plain","data":"some words"}],"dragOperationsMask":-1}}}
+pointermove s
+mousemove s
+dragstart #text - 20,160,160,0,1,0,1 none/uninitialized text/html,text/plain 2 0 "some words"
+pointercancel s
+= ["","one twosome whiords","edit some words hi","areaabc","some words",""]
+=== dispatchDragEvent {"type":"dragCancel","x":260,"y":30,"data":{"items":[{"mimeType":"text/plain","data":"hi"}],"dragOperationsMask":1}}
+dragend #text - 260,30,30,0,0,0,1 fixed none/uninitialized text/html,text/plain 2 0 ""
+= ["","one twosome whiords","edit some words hi","areaabc","some words",""]
+=== up 60,170
+pointerup s
+mouseup s
+= ["","one twosome whiords","edit some words hi","areaabc","some words",""]
+=== down 10,10
+pointermove in
+mousemove in
+pointerdown in
+mousedown in
+= ["","one twosome whiords","edit some words hi","areaabc","some words",""]
+=== to 30,20
+{"method":"Input.dragIntercepted","params":{"data":{"items":[],"dragOperationsMask":-1}}}
+pointermove d
+mousemove d
+dragstart d - 10,10,10,0,1,0,1 none/uninitialized  0 0 ""
+pointercancel d
+= ["","one twosome whiords","edit some words hi","areaabc","some words",""]
+=== dispatchDragEvent {"type":"dragCancel","x":260,"y":30,"data":{"items":[{"mimeType":"text/plain","data":"hi"}],"dragOperationsMask":1}}
+dragend d - 260,30,30,0,0,0,1 fixed none/uninitialized  0 0 ""
+= ["","one twosome whiords","edit some words hi","areaabc","some words",""]
+=== up 30,20
+pointerup d
+mouseup d
+= ["","one twosome whiords","edit some words hi","areaabc","some words",""]
+=== setInterceptDrags {"enabled":false}
+
+= ["","one twosome whiords","edit some words hi","areaabc","some words",""]
+=== down 10,10
+pointermove in
+mousemove in
+pointerdown in
+mousedown in
+= ["","one twosome whiords","edit some words hi","areaabc","some words",""]
+=== to 260,30
+pointermove t
+mousemove t
+dragstart d - 10,10,10,0,1,0,1 none/uninitialized  0 0 ""
+pointercancel t
+drag d - 260,30,30,0,1,0,1 none/uninitialized  0 0 ""
+dragenter t - 260,30,30,0,1,0,1 copy/all  0 0 ""
+dragover t - 260,30,30,0,1,0,1 copy/all  0 0 ""
+= ["","one twosome whiords","edit some words hi","areaabc","some words",""]
+=== up 260,30
+drop t - 260,30,30,0,1,0,1 copy/uninitialized  0 0 "" ["","",""]
+dragend d - 260,30,30,0,0,0,1 fixed copy/uninitialized  0 0 ""
+= ["","one twosome whiords","edit some words hi","areaabc","some words",""]
+=== cancelDragging {}
+
+= ["","one twosome whiords","edit some words hi","areaabc","some words",""]
+=== down 10,10
+pointermove in
+mousemove in
+pointerdown in
+mousedown in
+= ["","one twosome whiords","edit some words hi","areaabc","some words",""]
+=== to 260,30
+pointermove t
+mousemove t
+dragstart d - 10,10,10,0,1,0,1 none/uninitialized  0 0 ""
+pointercancel t
+drag d - 260,30,30,0,1,0,1 none/uninitialized  0 0 ""
+dragenter t - 260,30,30,0,1,0,1 copy/all  0 0 ""
+dragover t - 260,30,30,0,1,0,1 copy/all  0 0 ""
+= ["","one twosome whiords","edit some words hi","areaabc","some words",""]
+=== cancelDragging {}
+drag d - 260,30,30,0,1,0,1 none/uninitialized  0 0 ""
+dragleave t - 260,30,30,0,1,0,1 fixed none/all  0 0 ""
+dragend d - 260,30,30,0,0,0,1 fixed none/uninitialized  0 0 ""
+= ["","one twosome whiords","edit some words hi","areaabc","some words",""]
+=== up 260,30
+pointerup t
+mouseup t
+= ["","one twosome whiords","edit some words hi","areaabc","some words",""]
+=== to 261,30
+pointermove t
+mousemove t
+= ["","one twosome whiords","edit some words hi","areaabc","some words",""]
+=== down 10,10
+pointermove in
+mousemove in
+pointerdown in
+mousedown in
+= ["","one twosome whiords","edit some words hi","areaabc","some words",""]
+=== to 260,30
+pointermove t
+mousemove t
+dragstart d - 10,10,10,0,1,0,1 none/uninitialized  0 0 ""
+pointercancel t
+drag d - 260,30,30,0,1,0,1 none/uninitialized  0 0 ""
+dragenter t - 260,30,30,0,1,0,1 copy/all  0 0 ""
+dragover t - 260,30,30,0,1,0,1 copy/all  0 0 ""
+= ["","one twosome whiords","edit some words hi","areaabc","some words",""]
+=== dispatchKeyEvent {"type":"rawKeyDown","key":"Escape","code":"Escape","windowsVirtualKeyCode":27}
+
+= ["","one twosome whiords","edit some words hi","areaabc","some words",""]
+=== up 260,30
+drop t - 260,30,30,0,1,0,1 copy/uninitialized  0 0 "" ["","",""]
+dragend d - 260,30,30,0,0,0,1 fixed copy/uninitialized  0 0 ""
+= ["","one twosome whiords","edit some words hi","areaabc","some words",""]
+=== to 261,30
+pointermove t
+mousemove t
+= ["","one twosome whiords","edit some words hi","areaabc","some words",""]

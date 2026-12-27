@@ -209,6 +209,9 @@ func (b *Box) nearText(best *Spot, x, pageY, off float64, v View, skip func(*dom
 				continue
 			}
 			at := Spot{dx: max(r.X-x, x-r.X-r.W, 0), dy: max(ln.Y-y, y-ln.Y-ln.H, 0), run: r}
+			if y == ln.Y+ln.H {
+				at.dy = 1e-6 // that is the next line's
+			}
 			at.On = at.dy == 0 && x >= r.X && x < r.X+r.W
 			if at.closer(&mine) {
 				at.i, at.c = r.at(x)

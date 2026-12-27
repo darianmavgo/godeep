@@ -133,6 +133,9 @@ func (p *Page) MouseLeave() bool {
 	if p == nil || p.Doc == nil {
 		return false
 	}
+	if p.dragging != nil {
+		return false // it goes on when the mouse is back
+	}
 	old := p.pointer.hover
 	p.pointer.hover, p.pointer.out = nil, true
 	p.leaveFrame(old, nil)
