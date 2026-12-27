@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1330 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1331 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1616,6 +1616,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Target: workers and frames as targets | 2026-12-25 09:51 |  |  | Workers, worklets, service workers, frames of other sites and sandboxed frames are targets of their own on the client's one connection, attached by themselves and held until the tools let them go, as Chromium 162 answered to the same commands. Their requests and the Console, with evaluation in them, come in their own sessions. Shared workers aren't attached there either. Tools that are stuck hold up neither their tab nor other tools, and closing them frees their memory (tests on the PC with local pages). Left: a worker's web sockets are told to the page; breakpoints come with the Debugger; a far frame without scripts isn't held; not seen on Parallels or the Mac |
 | Web app manifest | 2026-12-27 03:14 | n/a |  | The Manifest view of the Application panel: the manifest read as Chromium 162 reads it, with its errors, installability, app id and icon; the answers for 98 local manifests are the same as Chromium's. Left: pictures in the view and the short name of the link need the Network and Sources parts. |
 | WebAuthn domain (virtual authenticators) | 2026-12-25 09:44 | n/a | n/a | Virtual authenticators for the WebAuthn panel, and passkeys in navigator.credentials while they are on: CTAP 2 and U2F, seven kinds of keys, attestation, prf, largeBlob, credProps, the signal methods; signatures checked on a local page (TestWebAuthn). Left: credBlob, credProtect, minPinLength, cmtgKey, conditional mediation, a session shared by two clients, a look at the panel itself, a comparison with Chromium 162 |
+| position-try: the place in use, and forcing one | 2026-12-27 08:15 | n/a |  | getMatchedStylesForNode marks the active @position-try rule and its index, and CSS.forcePositionTryOption holds an element at a place; both answer as Chromium 162 does (recorded comparison, TestForcedPlace). Left for pages: position-try-order, @container anchored(), the script class of the rule. Not tried on the Mac. |
 
 ## `pkg/web/dom`
 

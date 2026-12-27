@@ -202,6 +202,23 @@ func (p *Page) ForceStarting(n *dom.Node, parts []string) {
 	p.RestyleAll()
 }
 
+// ForcePlace has n, which goes by an anchor, at one of the places that it may try
+// (dom.Node.PlaceAt).
+func (p *Page) ForcePlace(n *dom.Node, i int) {
+	n.PlaceAt(i)
+	p.boxDirty = true
+	p.StyleChanged()
+}
+
+// PlaceOf is which of the places to try n is at, 1 for the first, or 0 for its own.
+func (p *Page) PlaceOf(n *dom.Node) int {
+	p.ensureBox()
+	if b := p.boxIndex().Box(n); b != nil {
+		return int(b.Place)
+	}
+	return 0
+}
+
 // StartsFor reports whether n, or its pseudo-element part, appeared with rules of
 // @starting-style.
 func (p *Page) StartsFor(n *dom.Node, part string) bool {

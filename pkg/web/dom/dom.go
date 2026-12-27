@@ -122,6 +122,7 @@ type Own struct {
 	Flaws   uint16   // a set of package forms: what is wrong with it
 	Message string   // and what the person is told of that
 	Forced  []string // the states that the developer tools have it in
+	Place   int      // one more than the place that the developer tools have it at (PlaceAt)
 	Starts  []string // what the developer tools have @starting-style for: it (""), or its "before"
 }
 
@@ -142,6 +143,23 @@ func (n *Node) Forced() []string {
 		return nil
 	}
 	return n.Own.Forced
+}
+
+// PlaceAt has n, which goes by an anchor, at the place i of those that it may try, 1 for
+// the first after its own (0), or with -1 at the one that has room.
+func (n *Node) PlaceAt(i int) {
+	if n.Own == nil {
+		n.Own = &Own{}
+	}
+	n.Own.Place = i + 1
+}
+
+// PlacedAt is what PlaceAt said, or -1.
+func (n *Node) PlacedAt() int {
+	if n.Own == nil {
+		return -1
+	}
+	return n.Own.Place - 1
 }
 
 // StartIn has @starting-style count for n ("") and its pseudo-elements, or only for
