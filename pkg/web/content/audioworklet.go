@@ -117,7 +117,7 @@ func (s *audioWorklet) said(id float64, kind, why string) {
 func (s *audioWorklet) add(id float64, address string) {
 	s.w.tell(func(sub *Page) {
 		walk := sub.walkModules("", nil)
-		walk.want(address, "", sub.URL, walk.from.policy)
+		walk.want(address, "", sub.URL, walk.from.policy, walk.from.by)
 		walk.finished(nil)
 		sub.spawn(func(ctx context.Context) {
 			select {
