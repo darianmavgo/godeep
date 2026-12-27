@@ -91,6 +91,9 @@ type Runtime struct {
 	Notice    func(level, text string)
 	lastFault int
 
+	// Deprecated, if set, is told that a script uses something it should not any more.
+	Deprecated func(name string)
+
 	// Threw, if set, is told of each error that nothing has caught.
 	Threw func(Thrown)
 

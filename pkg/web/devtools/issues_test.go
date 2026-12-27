@@ -110,7 +110,7 @@ func issuesLike(t *testing.T, file, address, script, next string, names *strings
 		}
 		got = append(got, c.run("0")...)
 		var l []string
-		frames := map[any]bool{}
+		frames, frameUses := map[any]bool{}, map[string]int{}
 		for _, m := range got {
 			var v struct {
 				Method string
@@ -141,7 +141,10 @@ func issuesLike(t *testing.T, file, address, script, next string, names *strings
 					switch k {
 					case "frameId", "loaderId", "documentNodeId", "violatingNodeId":
 						d[k] = "some"
-					case "request":
+					case "affectedFrame", "parentFrame", "blockedFrame":
+						v := v.(map[string]any)
+						frameUses[fmt.Sprint(v["frameId"])]++
+					case "request", "failedRequestInfo":
 						if v := v.(map[string]any); v["requestId"] != nil {
 							v["requestId"] = "some"
 						}
@@ -156,6 +159,17 @@ func issuesLike(t *testing.T, file, address, script, next string, names *strings
 				}
 				b, _ := json.Marshal(d)
 				l = append(l, fmt.Sprintf("%s %s %s", v.Params.Issue.Code, kind, names.Replace(string(b))))
+			}
+		}
+		var most string // the page's own
+		for id, n := range frameUses {
+			if n > frameUses[most] {
+				most = id
+			}
+		}
+		for i := range l {
+			for id := range frameUses {
+				l[i] = strings.ReplaceAll(l[i], `"frameId":"`+id+`"`, map[bool]string{true: `"frameId":"main"`, false: `"frameId":"inner"`}[id == most])
 			}
 		}
 		slices.Sort(l)
@@ -208,4 +222,94 @@ func (o *own) loaded() {
 		}
 	}
 	o.t.Fatal("the page never loads")
+}
+
+// TestBlockedIssues: the same for answers that a policy keeps from the page, and for
+// style sheets that don't load.
+func TestBlockedIssues(t *testing.T) {
+	var other string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if q := r.URL.Query(); q.Has("corp") {
+			w.Header().Set("Cross-Origin-Resource-Policy", q.Get("corp"))
+		}
+		if r.URL.Query().Has("coep") {
+			w.Header().Set("Cross-Origin-Embedder-Policy", "require-corp")
+		}
+		switch r.URL.Path {
+		case "/":
+			w.Header().Set("Content-Type", "text/html")
+			w.Header().Set("Cross-Origin-Embedder-Policy", "require-corp")
+			_, _ = io.WriteString(w, `<!doctype html><title>Blocked</title>
+<link rel=stylesheet href="/missing.css">
+<link rel=stylesheet href="`+other+`/far.css"><link rel=stylesheet href="/imports.css">
+<style>@import "/missing2.css";
+</style>
+<img src="`+other+`/1.svg"><img src="`+other+`/2.svg?corp=same-origin"><img src="`+other+`/3.svg?corp=same-site"><img src="`+other+`/4.svg?corp=cross-origin">
+<iframe src="`+other+`/plain"></iframe><iframe src="`+other+`/closed?coep"></iframe><iframe src="/inner?coep"></iframe>
+<script>async function ask() { for (const u of ["/data", "/data?corp=same-origin", "/data?corp=cross-origin"]) await fetch("`+other+`" + u, {mode: "no-cors"}).catch(() => {});
+	await new Promise(done => { const l = document.createElement("link"); l.rel = "stylesheet"; l.href = "/missing3.css"; l.onerror = done; document.head.append(l) }) }</script>`)
+		case "/inner":
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = io.WriteString(w, `<!doctype html><link rel=stylesheet href=/missing4.css><img src="`+other+`/5.svg">`)
+		case "/plain", "/closed":
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = io.WriteString(w, `<!doctype html>x`)
+		case "/imports.css", "/far.css":
+			w.Header().Set("Content-Type", "text/css")
+			_, _ = io.WriteString(w, `@import "missing5.css";`)
+		case "/data":
+		default:
+			if !strings.HasSuffix(r.URL.Path, ".svg") {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "image/svg+xml")
+			_, _ = io.WriteString(w, `<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>`)
+		}
+	})
+	s := httptest.NewServer(mux)
+	defer s.Close()
+	other = strings.Replace(s.URL, "127.0.0.1", "localhost", 1)
+	issuesLike(t, "blockedissues.txt", s.URL+"/", "ask()", "", strings.NewReplacer(s.URL, "SITE", other, "OTHER"))
+}
+
+// TestDeprecationIssues: the same for what a page should no longer use.
+func TestDeprecationIssues(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		if r.URL.Path == "/in" {
+			_, _ = io.WriteString(w, `<!doctype html><script>onunload = () => {}; document.createEvent("KeyboardEvents")</script>`)
+			return
+		}
+		_, _ = io.WriteString(w, `<!doctype html><title>Old</title><style>input { appearance: slider-vertical } img { overflow: visible }</style>
+<input type=range><img><picture><source src=x><img></picture><svg><use href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' id='a'/>#a"/></svg><video></video>
+<iframe src=/in></iframe>
+<script>
+function ask() {
+	const v = document.querySelector("video"), l = chrome.loadTimes ? chrome.loadTimes() : {};
+	for (const f of [
+		() => webkitCancelAnimationFrame(webkitRequestAnimationFrame(() => {})),
+		() => document.createEvent("TransitionEvent"),
+		() => new Intl.v8BreakIterator("en"),
+		() => document.createRange().expand("word"),
+		() => { const x = new XMLHttpRequest(); x.open("GET", "/x", false); x.send() },
+		() => new XSLTProcessor(),
+		() => l.connectionInfo, () => l.firstPaintTime, () => l.wasNpnNegotiated,
+		() => v.webkitSupportsFullscreen, () => v.webkitDisplayingFullscreen, () => v.webkitEnterFullscreen(), () => v.webkitEnterFullScreen(), () => v.webkitExitFullscreen(), () => v.webkitExitFullScreen(),
+		() => addEventListener("unload", () => {}),
+		() => navigator.webkitTemporaryStorage, () => navigator.webkitPersistentStorage.queryUsageAndQuota(() => {}),
+		() => createImageBitmap(new ImageData(1, 1), {imageOrientation: "none"}),
+		() => { const i = new Image; i.src = location.href.replace("//", "//me:secret@") + "x.png" },
+		() => speechSynthesis.speak(new SpeechSynthesisUtterance("")),
+		() => new RTCPeerConnection({rtcpMuxPolicy: "negotiate"}),
+	]) try { f() } catch (e) {}
+	return new Promise(done => setTimeout(done, 200));
+}
+</script>`)
+	})
+	s := httptest.NewServer(mux)
+	defer s.Close()
+	issuesLike(t, "deprecations.txt", s.URL+"/", "ask()", "", strings.NewReplacer(s.URL, "SITE", strings.Replace(s.URL, "//", "//me:secret@", 1), "NAMED"))
 }

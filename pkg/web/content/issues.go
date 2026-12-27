@@ -1,9 +1,12 @@
 package content
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
+	"unicode/utf16"
 
 	"godeep/pkg/web/cookies"
 	"godeep/pkg/web/dom"
@@ -22,6 +25,13 @@ type Issue struct {
 
 	Waits bool // the script at URL, Line and Col has read document.cookie
 
+	Deprecated string // what In has used at URL, Line and Col, by Chromium's name of it
+	Blocked    string // why the answer from URL is kept from In, a fetch.BlockedError.Reason; Node is the frame it was for
+	Sheet      error  // why the style sheet at URL didn't load, which In has asked for at By
+	By         place
+	In         *Page
+
+	Request  string // the ID of the request, or ""
 	URL      string
 	Line     int // from 1
 	Col      int
@@ -37,6 +47,7 @@ const maxIssues = 1000 // InspectorIssueStorage
 // issues are those of a page and its workers; guarded by devtoolsMu.
 type issues struct {
 	list []Issue
+	old  map[string]bool // Deprecated ones
 	told map[int]func(Issue)
 	next int
 }
@@ -79,6 +90,15 @@ func (p *Page) addIssue(i Issue) {
 	}
 	p.devtoolsMu.Lock()
 	defer p.devtoolsMu.Unlock()
+	if name := i.Deprecated; name != "" { // each is told once
+		if p.issues.old[name] {
+			return
+		}
+		if p.issues.old == nil {
+			p.issues.old = map[string]bool{}
+		}
+		p.issues.old[name] = true
+	}
 	if len(p.issues.list) == maxIssues {
 		p.issues.list = slices.Delete(p.issues.list, 0, 1)
 	}
@@ -132,6 +152,49 @@ func (p *Page) cookieIssues(u *url.URL, set bool, notes []cookies.Note) {
 	for _, n := range notes {
 		p.addIssue(Issue{Cookie: &CookieIssue{Note: n, Set: set, Site: site}, URL: u.String()})
 	}
+}
+
+// blockedIssue notes err if it is that the answer to req is kept from p; frame is what
+// it was for, if that is a frame. It runs on any goroutine.
+func (p *Page) blockedIssue(err error, address string, frame *dom.Node) {
+	if e := (*fetch.BlockedError)(nil); errors.As(err, &e) {
+		p.addIssue(Issue{Blocked: e.Reason, In: p, URL: address, Node: frame, Request: fetch.RequestOf(err)})
+	}
+}
+
+// deprecated notes that p uses something it should not any more: the script that runs,
+// or else el, which the parser has made.
+func (p *Page) deprecated(name string, el *dom.Node) {
+	i := Issue{Deprecated: name, In: p, URL: p.Address()}
+	if el != nil && p.fromParser(el) {
+		i.Line, i.Col = int(el.Line)+1, int(el.Col)+1
+	} else if p.Runtime == nil {
+	} else if file, line, col, ok := p.Runtime.Where(); ok {
+		if i.Line, i.Col = line, col; !strings.HasPrefix(file, "about:") && fetch.SchemeOf(file) != "" {
+			i.URL = file
+		}
+	}
+	p.addIssue(i)
+}
+
+// Place is where something in a file is, from 1; Line is 0 if that isn't known.
+func (at place) Place() (file string, line, col int) { return at.file, at.line, at.col }
+
+// sheetPlace is where el asks for a style sheet: after its tag, or for what a style
+// element imports after its end tag.
+func (p *Page) sheetPlace(el *dom.Node) place {
+	at := place{file: p.Address()}
+	if !p.fromParser(el) {
+		return at
+	}
+	if at.line, at.col = int(el.Line)+1, int(el.Col)+1; el.Tag == "style" {
+		text := styleText(el)
+		if n := strings.LastIndexByte(text, '\n'); n >= 0 {
+			at.line, at.col, text = at.line+strings.Count(text, "\n"), 1, text[n+1:]
+		}
+		at.col += len(utf16.Encode([]rune(text))) + len("</style>")
+	}
+	return at
 }
 
 func (p *Page) mixedIssue(page, at *url.URL, dest string, upgraded bool) {

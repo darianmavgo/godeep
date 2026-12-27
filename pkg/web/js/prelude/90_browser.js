@@ -120,11 +120,14 @@
       ...(_int.__mode && _int.__mode.runtime ? { runtime } : {}),
       csi() { return { startE: t0 * 1000, onloadT: t0 * 1000, pageT: Date.now() - t0 * 1000, tran: 15 }; },
       loadTimes() {
-        return {
+        // Reading them tells of it, though they are plain values to a script.
+        const old = (k) => (/^(connectionInfo|navigationType|(request|startLoad|commitLoad|finishDocumentLoad|finishLoad)Time)$/.test(k) ? "ChromeLoadTimesConnectionInfo"
+          : /^firstPaint/.test(k) ? "ChromeLoadTimesFirstPaintAfterLoadTime" : /^(was|npn)/.test(k) ? "ChromeLoadTimesWasAlternateProtocolAvailable" : "");
+        return new Proxy({
           requestTime: t0, startLoadTime: t0, commitLoadTime: t0, finishDocumentLoadTime: t0, finishLoadTime: t0,
           firstPaintTime: t0, firstPaintAfterLoadTime: 0, navigationType: "Other", wasFetchedViaSpdy: true,
           wasNpnNegotiated: true, npnNegotiatedProtocol: "h2", wasAlternateProtocolAvailable: false, connectionInfo: "h2",
-        };
+        }, { get(o, k, by) { if (typeof k === "string" && old(k) && Object.hasOwn(o, k)) _int.__deprecated(old(k)); return Reflect.get(o, k, by); } });
       },
     });
   }

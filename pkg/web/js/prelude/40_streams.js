@@ -858,6 +858,7 @@
         if (password !== null && password !== undefined) u.password = String(password);
       }
       if (!async && g.document && (this._v.timeout || this._v.responseType)) throw new DOMException(what + "Synchronous requests from a document must not set a " + (this._v.timeout ? "timeout" : "response type") + ".", "InvalidAccessError");
+      if (!async && g.document) _int.__deprecated("XMLHttpRequestSynchronousInNonWorkerOutsideBeforeUnload");
       if (this._run) { const c = this._run; this._run = null; c.abort(); }
       this._req = { method: /^(delete|get|head|options|post|put)$/i.test(m) ? m.toUpperCase() : m, url: u.href, headers: new Headers(), blob: blobOf(u.href) }; // it may be revoked before send
       this._sync = !async;

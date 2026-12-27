@@ -4919,6 +4919,36 @@
       while (!n.contains(this.endContainer)) n = n.parentNode;
       return n;
     }
+    // expand is Chromium's own: the range grows to whole words, sentences, blocks or
+    // all of the document. A word or sentence ends with its text node here.
+    expand(unit = "") {
+      _int.__deprecated("RangeExpand");
+      unit = String(unit);
+      const s = this.startContainer, e = this.endContainer;
+      if (!/^(word|sentence|block|document)$/.test(unit) || !s.isConnected || !e.isConnected) return;
+      if (unit === "word" || unit === "sentence") {
+        const part = (n, at) => n.nodeType === 3 && new Intl.Segmenter(undefined, { granularity: unit }).segment(n.data).containing(Math.min(at, n.data.length - 1));
+        const a = part(s, this.startOffset), b = part(e, this.endOffset);
+        if (a) this.setStart(s, a.index);
+        if (b) this.setEnd(e, b.index + b.segment.length);
+        return;
+      }
+      const doc = s.ownerDocument || s;
+      const around = (n) => {
+        if (unit === "document") return doc.body || doc.documentElement;
+        n = n.nodeType === 1 ? n : n.parentNode;
+        while (n.parentElement && g.getComputedStyle(n).display.startsWith("inline")) n = n.parentElement;
+        return n;
+      };
+      const ends = (n, last) => {
+        const w = doc.createTreeWalker(n, 4), l = [];
+        while (w.nextNode()) if (w.currentNode.data.trim()) l.push(w.currentNode);
+        return l.at(last ? -1 : 0);
+      };
+      const a = ends(around(s), false), b = ends(around(e), true);
+      if (a) this.setStart(a, 0);
+      if (b) this.setEnd(b, b.data.length);
+    }
     _check(op, n, o) {
       if (!(n instanceof Node)) throw new TypeError("Failed to execute '" + op + "' on 'Range': parameter 1 is not of type 'Node'.");
       if (n.nodeType === 10) throw rangeError("InvalidNodeTypeError", "Failed to execute '" + op + "' on 'Range': The node provided is of type '" + n.nodeName + "'.");
@@ -5373,6 +5403,7 @@
       const C = type === "KeyboardEvents" ? KeyboardEvent : type === "TransitionEvent" ? g.TransitionEvent : map[String(type).toLowerCase()];
       if (String(type).toLowerCase() === "beforeunloadevent") { const e = _int.__beforeUnload(""); (_int.__uninitialized ??= new WeakSet()).add(e); return e; }
       if (!C) throw new DOMException("The provided event type ('" + type + "') is invalid.", "NotSupportedError");
+      if (type === "KeyboardEvents" || type === "TransitionEvent") _int.__deprecated("DocumentCreateEvent" + type);
       const e = C === g.TextEvent ? _int.__textEvent() : new C("");
       (_int.__uninitialized ??= new WeakSet()).add(e);
       return e;

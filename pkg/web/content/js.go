@@ -527,6 +527,7 @@ func (p *Page) EnsureJS() error {
 		rt.TaskTimeout = 0 // as in Chromium: who sees the page can end it
 	}
 	rt.Notice = p.AddConsole
+	rt.Deprecated = func(name string) { p.deprecated(name, nil) }
 	p.Runtime = rt
 	p.JSDOM = js.BindDOM(rt, p.Doc, p)
 	rt.Near = p.near
@@ -3035,7 +3036,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 					p.onLive = nil
 					p.holder.showFrame(p.heldIn, f, p)
 				}
+				p.holder.telling = true // the window has its pageshow before the page around it goes on
 				f.tellLoad()
+				p.holder.telling = false
 				return true, nil
 			}
 		}
@@ -3997,8 +4000,12 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 		fire := fireLoad
 		p.holdLoad(1)
 		fireLoad = func() {
-			fire()
-			p.holdLoad(-1)
+			telling := p.telling
+			if fire(); telling && p.Runtime != nil {
+				p.Runtime.After(0, func() { p.holdLoad(-1) })
+			} else {
+				p.holdLoad(-1)
+			}
 		}
 	}
 	if srcdoc := n.Get("srcdoc"); srcdoc != "" {
@@ -4157,6 +4164,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 			err = nil // the site's own page about it
 		}
 		if err != nil || res == nil {
+			p.blockedIssue(err, targetURL, n)
 			p.timed(targetURL, n.Tag, start, res, came.steps)
 			errMsg := ""
 			if err != nil {
@@ -4222,7 +4230,11 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 				source.charset, source.view, source.mime = o.Charset, o.view, o.mime
 			}
 		}
-		refused := refusesFrame(res.Header, finalURL, parentOrigin, above...) || p.refusesEmbedding(res.Header, finalURL) != nil
+		refused := refusesFrame(res.Header, finalURL, parentOrigin, above...)
+		if err := p.refusesEmbedding(res.Header, finalURL); err != nil && !refused {
+			refused = true
+			p.blockedIssue(res.About(err), finalURL, n)
+		}
 		if to, err := url.Parse(finalURL); err != nil || finalURL != targetURL && p.allowed(csp, fetch.CSPUse{Directive: "frame-src", URL: to, Redirected: true}, place{}) != nil {
 			refused = true
 		}

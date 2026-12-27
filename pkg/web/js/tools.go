@@ -176,13 +176,26 @@ func (r *Runtime) framesFor(kind string) []v8.Frame {
 
 // initSaid registers __console(level, text, log, type, args): what the prelude's
 // console says, and without a type what the browser does. A sixth argument is the name of
-// a console.context. __clockMS() is the time for the console's timers.
+// a console.context. __clockMS() is the time for the console's timers. __deprecated(name)
+// says that the script uses what Chromium's deprecation.json5 has under that name.
 func (r *Runtime) initSaid() {
 	r.v8iso.RegisterHostFunc("__clockMS", func(context.Context, value.Value, []value.Value) (value.Value, error) {
 		if r.virtual != nil {
 			return value.NumberValue(r.NowMS()), nil
 		}
 		return value.NumberValue(float64(time.Now().UnixMicro()) / 1000), nil
+	})
+	deprecated := func(name string) {
+		if r.Deprecated != nil && r.mute == 0 {
+			r.Deprecated(name)
+		}
+	}
+	r.v8iso.OnBreakIterator = func() { deprecated("IntlV8BreakIterator") }
+	r.v8iso.RegisterHostFunc("__deprecated", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		if len(a) > 0 {
+			deprecated(a[0].ToString())
+		}
+		return value.Value{}, nil
 	})
 	r.v8iso.RegisterHostFunc("__console", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		if r.mute > 0 {

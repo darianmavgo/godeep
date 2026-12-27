@@ -136,19 +136,25 @@ func TestFrameWindowWhileLoading(t *testing.T) {
 }
 
 // TestLoadWaitsForInnerFrames: a page has loaded only when the frames inside its
-// frames have, however long those take.
+// frames have, however long those take, and each hears of it in the order that
+// Chromium 162 has.
 func TestLoadWaitsForInnerFrames(t *testing.T) {
 	mux := http.NewServeMux()
 	page := func(path, text string, wait time.Duration) {
+		name := strings.TrimPrefix(path, "/")
 		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
 			time.Sleep(wait)
 			w.Header().Set("Content-Type", "text/html")
-			_, _ = io.WriteString(w, text)
+			_, _ = io.WriteString(w, `<!doctype html><script>top.l ??= [];
+for (const e of ["DOMContentLoaded", "load", "pageshow"]) addEventListener(e, () => top.l.push("`+name+` " + e));
+document.addEventListener("readystatechange", () => top.l.push("`+name+` " + document.readyState))</script>`+text)
 		})
 	}
-	page("/", `<!doctype html><script>var l = []; onload = () => l.push("top")</script><iframe src=/mid onload="l.push('mid element')"></iframe>`, 0)
-	page("/mid", `<!doctype html><script>onload = () => top.l.push("mid")</script><iframe src=/in></iframe>`, 0)
-	page("/in", `<!doctype html><script>onload = () => top.l.push("in")</script>`, 900*time.Millisecond)
+	page("/", `<iframe src=/mid onload="l.push('mid element')"></iframe><iframe src=/quick onload="l.push('quick element')"></iframe>`, 0)
+	page("/mid", `<iframe src=/in onload="top.l.push('in element')"></iframe><iframe src=/late hidden></iframe>`, 0)
+	page("/in", "", 1200*time.Millisecond)
+	page("/late", `<iframe srcdoc="x" onload="top.l.push('doc element')"></iframe>`, 1800*time.Millisecond)
+	page("/quick", "", 300*time.Millisecond)
 	s := httptest.NewServer(mux)
 	defer s.Close()
 	p, err := LoadWithOptions(t.Context(), s.URL+"/", Options{ViewportWidth: 800, ViewportHeight: 600})
@@ -157,11 +163,14 @@ func TestLoadWaitsForInnerFrames(t *testing.T) {
 	}
 	defer p.Close()
 	got := ""
-	for end := time.Now().Add(20 * time.Second); time.Now().Before(end) && !strings.Contains(got, "top"); time.Sleep(2 * time.Millisecond) {
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end) && !strings.HasSuffix(got, "| pageshow"); time.Sleep(2 * time.Millisecond) {
 		p.Tick()
-		got, _, _ = p.Runtime.EvalText("l.join()", "test")
+		got, _, _ = p.Runtime.EvalText("l.join('|')", "test")
 	}
-	if want := "in,mid,mid element,top"; got != want {
-		t.Errorf("loaded: %s, want %s", got, want)
+	want := " interactive| DOMContentLoaded|mid interactive|mid DOMContentLoaded|quick interactive|quick DOMContentLoaded|quick complete|quick load|quick element|quick pageshow|" +
+		"in interactive|in DOMContentLoaded|in complete|in load|in element|in pageshow|late interactive|late DOMContentLoaded|doc element|late complete|late load|late pageshow|" +
+		"mid complete|mid load|mid element|mid pageshow| complete| load| pageshow"
+	if got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 }

@@ -546,7 +546,7 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 	}
 	res, err := f.do(t.times.trace(context.WithValue(ctx, watchedKey{}, t)), t.follow(r))
 	t.ends(res, err)
-	if errors.Is(err, ErrCORS) {
+	if blocked := (*BlockedError)(nil); errors.Is(err, ErrCORS) || errors.As(err, &blocked) {
 		err = &askedError{err, t.id}
 	}
 	return res, err
@@ -559,6 +559,9 @@ type askedError struct {
 }
 
 func (e *askedError) Unwrap() error { return e.error }
+
+// About is err, which is about the answer res, for RequestOf.
+func (res *Response) About(err error) error { return &askedError{err, res.Request} }
 
 // RequestOf is the ID of the request that err is about, or "".
 func RequestOf(err error) string {

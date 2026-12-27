@@ -39,6 +39,7 @@
   _int.__fields = g.__fields;
   _int.__only = g.__only;
   _int.__mask = g.__mask;
+  _int.__deprecated = g.__deprecated;
   const as = _int.__as = g.__as;
   _int.__engineGlobals = engineGlobals;
   define(g, "window", g);

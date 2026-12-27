@@ -264,6 +264,7 @@ type Page struct {
 	steps             []HistoryStep
 	atAddress         bool              // a javascript address is at work: the page opens its document itself
 	halted            bool              // window.stop was called before the load event
+	telling           bool              // a frame of it has its load event, inside of a script
 	bound             map[*dom.Node]int // how often an iframe was sent somewhere
 	dropped           bool              // the load of a frame ends that has no event, see fetchFrame
 	ScrollFree        bool              // a script restores the scroll position itself
@@ -1575,6 +1576,9 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		return nil, meta, err
 	}
 	meta.URL = abs.String()
+	if at := from.doc.url; abs.User != nil && (at == nil || at.User == nil || *at.User != *abs.User || fetch.Origin(at) != fetch.Origin(abs)) {
+		p.addIssue(Issue{Deprecated: "RequestedSubresourceWithEmbeddedCredentials", In: p, URL: p.Address()})
+	}
 	mode, credentials := from.subresourceCORS()
 	if forceCORS && mode != "cors" {
 		mode, credentials = "cors", "same-origin"
@@ -1638,6 +1642,15 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	if err != nil {
 		if errors.Is(err, fetch.ErrCORS) {
 			p.refused(err, dest, meta.URL)
+		}
+		if dest == "style" && from.sheetAt.file != "" && ctx.Err() == nil {
+			i := Issue{Sheet: err, In: p, By: from.sheetAt, URL: meta.URL}
+			if i.By.line == 0 { // a script has made the element
+				if i.Request = fetch.RequestOf(err); res != nil {
+					i.Request = res.Request
+				}
+			}
+			p.addIssue(i)
 		}
 		return nil, meta, err
 	}

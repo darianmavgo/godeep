@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"strings"
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/cookies"
@@ -12,8 +13,7 @@ import (
 )
 
 // Audits: the issues of the Issues panel (blink's inspector_audits_issue.cc). Not
-// there yet: answers blocked by COEP and CORP, deprecations, style sheets
-// that don't load, and getEncodedResponse.
+// there yet: getEncodedResponse.
 
 func init() { Register("Audits", newAudits) }
 
@@ -125,6 +125,21 @@ var mixedType = map[string]string{"audio": "Audio", "video": "Video", "image": "
 	"script": "Script", "style": "Stylesheet", "track": "Track", "worker": "Worker", "sharedworker": "SharedWorker", "serviceworker": "ServiceWorker",
 	"eventsource": "EventSource", "object": "PluginResource", "embed": "PluginResource", "prefetch": "Prefetch", "empty": "Resource", "fetch": "Resource"}
 
+// in calls fn with the name of the frame that shows p, on the page's goroutine if it
+// isn't the page itself.
+func (a *audits) in(p *content.Page, fn func(frame string)) {
+	page := a.s.page
+	if page == nil || p == page || p == nil {
+		fn(a.s.FrameID())
+	} else if rt := page.Runtime; rt != nil {
+		rt.Post(func() {
+			if a.s.page == page && p.Doc != nil {
+				fn(a.s.Nodes().FrameIDOf(p.Doc))
+			}
+		})
+	}
+}
+
 // tell sends i. It runs on any goroutine.
 func (a *audits) tell(i content.Issue) {
 	switch {
@@ -150,6 +165,39 @@ func (a *audits) tell(i content.Issue) {
 			d["violatingNodeId"] = a.s.Nodes().Backend(i.Node)
 		}
 		a.add("ContentSecurityPolicyIssue", "contentSecurityPolicyIssueDetails", d)
+	case i.Deprecated != "":
+		a.in(i.In, func(frame string) {
+			a.add("DeprecationIssue", "deprecationIssueDetails", fields{"affectedFrame": fields{"frameId": frame}, "type": i.Deprecated,
+				"sourceCodeLocation": fields{"url": i.URL, "lineNumber": i.Line - 1, "columnNumber": i.Col - 1}})
+		})
+	case i.Blocked != "":
+		a.in(i.In, func(frame string) {
+			asked := fields{"url": i.URL}
+			if i.Request != "" {
+				asked["requestId"] = i.Request
+			}
+			d := fields{"request": asked, "parentFrame": fields{"frameId": frame}, "reason": i.Blocked}
+			if strings.HasPrefix(i.Blocked, "NotSame") {
+				d["reason"] = "Corp" + i.Blocked
+			}
+			if i.Node != nil {
+				d["blockedFrame"] = fields{"frameId": frameName(i.Node)}
+			}
+			a.add("BlockedByResponseIssue", "blockedByResponseIssueDetails", d)
+		})
+	case i.Sheet != nil:
+		failed := fields{"url": i.URL, "failureMessage": "net::ERR_ABORTED"}
+		if status, blocked := (*fetch.StatusError)(nil), (*fetch.BlockedError)(nil); errors.As(i.Sheet, &blocked) {
+			failed["failureMessage"] = blocked.Error()
+		} else if !errors.As(i.Sheet, &status) {
+			failed["failureMessage"] = errorText(i.Sheet)
+		}
+		if i.Request != "" {
+			failed["requestId"] = i.Request
+		}
+		file, line, col := i.By.Place()
+		a.add("StylesheetLoadingIssue", "stylesheetLoadingIssueDetails", fields{"styleSheetLoadingIssueReason": "RequestFailed", "failedRequestInfo": failed,
+			"sourceCodeLocation": fields{"url": file, "lineNumber": line - 1, "columnNumber": col}})
 	case i.CORS != nil:
 		code, parameter, at := "InvalidResponse", "", i.URL
 		if e := (*fetch.CORSError)(nil); errors.As(i.CORS, &e) {
