@@ -139,6 +139,9 @@ type Debugger struct {
 	mutedAt      int
 	ignoreInto   *value.Function
 	nextCall     bool
+	intoTask     bool  // m_pauseOnAsyncCall
+	awaited      *Task // to stop in
+	awaitedRuns  bool
 	asked        bool
 	flooded      []*ignition.BytecodeArray
 	suspended    *ignition.CallInfo
@@ -184,7 +187,7 @@ func (d *Debugger) stops() map[*ignition.BytecodeArray]bool {
 
 // Tune has functions optimized or not, as is needed now.
 func (d *Debugger) Tune() {
-	on := d.Caught || d.Uncaught || d.step != StepNone || d.nextCall || d.asked || d.suspended != nil || d.at != nil
+	on := d.Caught || d.Uncaught || d.step != StepNone || d.nextCall || d.awaitedRuns || d.asked || d.suspended != nil || d.at != nil
 	if !on && !d.Off {
 		for _, s := range d.scripts {
 			on = on || len(s.breaks) > 0
@@ -560,7 +563,7 @@ func (d *Debugger) enter(c *ignition.CallInfo) {
 	}
 	d.resumed(c)
 	// PrepareStepIn
-	into := d.step >= StepInto || d.nextCall || d.asked
+	into := d.step >= StepInto || d.nextCall || d.awaitedRuns || d.asked
 	if !into && !d.enters || d.inside > 0 || d.ignored(ba) || c.Fn == d.ignoreInto || !into && !d.enter1(ba) {
 		return
 	}
@@ -727,7 +730,7 @@ func (iso *Isolate) Stopped(ctx Ctx, c *ignition.CallInfo, statement bool) error
 			d.muted, d.mutedAt = i, b.At
 		}
 	}
-	if len(hit) > 0 || d.nextCall || d.asked || pause {
+	if len(hit) > 0 || d.nextCall || d.awaitedRuns || d.asked || pause {
 		last := d.step
 		if d.asked || pause {
 			why |= ForAsked
@@ -856,9 +859,10 @@ func (d *Debugger) pause(ctx Ctx, c *ignition.CallInfo, p *Pause, last Step) err
 	if d.On.Paused == nil {
 		return nil
 	}
-	if last != StepNone {
+	if last != StepNone || d.awaitedRuns {
 		p.Why |= ForStep
 	}
+	d.intoTask, d.awaited, d.awaitedRuns = false, nil, false
 	d.next, d.restart = StepNone, nil
 	d.Tune()
 	d.halt(c, func() After { d.On.Paused(ctx, p); return AfterNone })

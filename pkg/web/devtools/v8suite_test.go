@@ -334,7 +334,7 @@ func (x *v8Tester) helpers() {
 	iso := r.Runtime.V8()
 	o := value.NewObject(iso.Shapes(), nil)
 	set := func(name string, fn value.NativeFunc) { o.Set(name, iso.NewFunction(name, 0, fn)) }
-	for _, name := range []string{"fireContextCreated", "fireContextDestroyed", "freeContext", "addInspectedObject", "setMaxAsyncTaskStacks", "dumpAsyncTaskStacksStateForTest",
+	for _, name := range []string{"fireContextCreated", "fireContextDestroyed", "freeContext", "addInspectedObject", "dumpAsyncTaskStacksStateForTest",
 		"markObjectAsNotInspectable", "storeCurrentStackTrace", "externalAsyncTaskStarted", "externalAsyncTaskFinished", "setAllowCodeGenerationFromStrings",
 		"setResourceNamePrefix", "runNestedMessageLoop", "disconnectSession"} {
 		set(name, func(context.Context, value.Value, []value.Value) (value.Value, error) { return value.Undefined(), nil })
@@ -367,6 +367,10 @@ func (x *v8Tester) helpers() {
 		iso.SetGlobal("_"+name, iso.NewFunction(name, 0, func(context.Context, value.Value, []value.Value) (value.Value, error) { return value.Undefined(), nil }))
 	}
 	set("callbackForTests", call)
+	set("setMaxAsyncTaskStacks", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		iso.LimitChains(int(a[0].ToNumber()), -1)
+		return value.Undefined(), nil
+	})
 	each := func(fn func(*Session)) {
 		for _, id := range slices.Sorted(maps.Keys(x.sessions)) {
 			fn(x.sessions[id])

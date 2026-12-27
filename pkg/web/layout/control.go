@@ -100,7 +100,7 @@ func (e *engine) fieldSize(n *dom.Node, st *css.Style) (w, h float64, ok bool) {
 	case "checkbox", "radio":
 		return 13 * st.Zoomed(), 13 * st.Zoomed(), true
 	case "submit", "button", "reset":
-		return face.Measure(buttonLabel(n)), strutH, true
+		return math.Ceil(face.Measure(buttonLabel(n))*64-0.05) / 64, strutH, true
 	case "range":
 		h, m := trackHeight(st, 0)
 		return 129 * st.Zoomed(), h + m[0] + m[2], true

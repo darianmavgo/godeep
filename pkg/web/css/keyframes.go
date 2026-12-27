@@ -44,7 +44,7 @@ func NewKeyframes(name string, frames []KeyframeText) *Keyframes {
 	order := 0
 	for _, t := range frames {
 		var rest []Decl
-		f := keyframe{at: t.At, decls: parseDeclsRest(t.Decls, &order, &rest), adds: t.Adds}
+		f := keyframe{at: t.At, decls: parseDeclsRest(t.Decls, &order, &rest, false), adds: t.Adds}
 		f.rest = restDecls(f.decls, rest)
 		for i := range f.decls {
 			f.decls[i].Important = false
@@ -197,6 +197,7 @@ type Step struct {
 	s      *Styler
 	rec    *record
 	parent *Style
+	starts []startingPart
 }
 
 // Frames are the keyframes of the animation name, or nil if there are none.
@@ -264,9 +265,13 @@ func (s *Styler) frameStyle(st Step, decls []Decl) *Style {
 		idx, part = &s.rs.before, 1
 	case "::after":
 		idx, part = &s.rs.after, 2
+	case "::backdrop":
+		idx, part = &s.rs.backdrop, -1
 	}
 	s.match(idx, n, nil)
-	s.reach(n, st.rec, part)
+	if part >= 0 {
+		s.reach(n, st.rec, part)
+	}
 	rules := make([]*Rule, 0, len(s.hits)+1)
 	for _, c := range s.hits {
 		rules = append(rules, c.r)
@@ -318,7 +323,7 @@ func recolors(n *dom.Node, st *Style) bool {
 }
 
 // Pseudos are the pseudo-elements that move by themselves.
-var Pseudos = [...]string{"::before", "::after"}
+var Pseudos = [...]string{"::before", "::after", "::backdrop"}
 
 // Part is the style of a pseudo-element of what has st, or st itself for "".
 func (st *Style) Part(pseudo string) *Style {
@@ -338,7 +343,7 @@ func (st *Style) Part(pseudo string) *Style {
 // Moves reports whether an element or a pseudo-element of it has transitions
 // or animations.
 func (st *Style) Moves() bool {
-	return st.Motion != nil || st.Before != nil && st.Before.Motion != nil || st.After != nil && st.After.Motion != nil
+	return st.Motion != nil || st.Before != nil && st.Before.Motion != nil || st.After != nil && st.After.Motion != nil || st.Behind != nil && st.Behind.Motion != nil
 }
 
 // animateParts asks Animate for the pseudo-elements of an element that shows
@@ -350,7 +355,13 @@ func (s *Styler) animateParts(st Step, shown *Style) *Style {
 		if now == nil {
 			continue
 		}
-		part := s.Animate(Step{Node: st.Node, Pseudo: pseudo, Old: st.Old.Part(pseudo), Shown: st.Shown.Part(pseudo), New: now, Hidden: st.Hidden, s: s, rec: st.rec, parent: shown})
+		old, was := st.Old.Part(pseudo), st.Shown.Part(pseudo)
+		for _, from := range st.starts {
+			if from.pseudo == pseudo {
+				old, was = from.style, from.style
+			}
+		}
+		part := s.Animate(Step{Node: st.Node, Pseudo: pseudo, Old: old, Shown: was, New: now, Hidden: st.Hidden, s: s, rec: st.rec, parent: shown})
 		if part == now {
 			continue
 		}
@@ -358,10 +369,13 @@ func (s *Styler) animateParts(st Step, shown *Style) *Style {
 			c := *base
 			shown = &c
 		}
-		if pseudo == "::before" {
+		switch pseudo {
+		case "::before":
 			shown.Before = part
-		} else {
+		case "::after":
 			shown.After = part
+		case "::backdrop":
+			shown.Behind = part
 		}
 	}
 	return shown
@@ -370,7 +384,7 @@ func (s *Styler) animateParts(st Step, shown *Style) *Style {
 // turned reports whether the layout of n can stay, or be patched as
 // s.res.Turned says, when it goes from old to st.
 func (s *Styler) turned(n *dom.Node, old, st *Style) bool {
-	if old == nil || (old.Before == nil) != (st.Before == nil) || (old.After == nil) != (st.After == nil) {
+	if old == nil || (old.Before == nil) != (st.Before == nil) || (old.After == nil) != (st.After == nil) || (old.Behind == nil) != (st.Behind == nil) {
 		return false
 	}
 	inPicture := n.NS == "svg" && !strings.EqualFold(n.Tag, "svg") // which has no boxes
@@ -411,9 +425,9 @@ func (s *Styler) turned(n *dom.Node, old, st *Style) bool {
 		return false
 	}
 	a, b := old, st
-	if st.Before != old.Before || st.After != old.After {
+	if st.Before != old.Before || st.After != old.After || st.Behind != old.Behind {
 		x, y := *old, *st
-		x.Before, x.After, y.Before, y.After = nil, nil, nil, nil
+		x.Before, x.After, x.Behind, y.Before, y.After, y.Behind = nil, nil, nil, nil, nil, nil
 		a, b = &x, &y
 	}
 	if !fits("", old, st, a, b) {

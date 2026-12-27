@@ -140,6 +140,7 @@ type Isolate struct {
 	lastHidden   int
 	asks         atomic.Uint32 // see Ask
 	dbg          *Debugger     // nil unless somebody debugs
+	chains       *chains       // nil unless somebody wants them
 	onAsk        map[Ask]func(Ctx) error
 	Console      []string
 	OSRCount     int
@@ -215,7 +216,7 @@ func (iso *Isolate) SetStackKB(kb int) {
 }
 
 func (iso *Isolate) parseOptions() ast.Options {
-	return ast.Options{ExperimentalRegexp: iso.experimentalRegexp, NestLimit: iso.parseDepth}
+	return ast.Options{ExperimentalRegexp: iso.experimentalRegexp, NestLimit: iso.parseDepth, Blocks: iso.cfg.cover != nil && iso.cfg.cover.blocks}
 }
 
 func (iso *Isolate) minFrame() int {
@@ -566,7 +567,7 @@ func (iso *Isolate) EvalAt(ctx context.Context, src, name string, line, col int)
 	defer iso.use(ctx)()
 	cache := iso.ScriptCache
 	var cacheKey scriptCacheKey
-	useCache := cache != nil && !iso.internal && cache.eligible(len(src))
+	useCache := cache != nil && !iso.internal && cache.eligible(len(src)) && iso.cfg.cover == nil
 	if useCache {
 		cacheKey = makeScriptCacheKey(src, name, line, col, iso.experimentalRegexp, iso.internal)
 		if s, ok := cache.get(cacheKey); ok {
