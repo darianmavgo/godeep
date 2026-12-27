@@ -75,6 +75,7 @@ func newTree(s *Session) Part {
 			"setNodeStackTracesEnabled":       nothing,
 
 			"getQueryingDescendantsForContainer": d.querying,
+			"getDetachedDomNodes":                d.detached,
 		},
 		Page:  d.page,
 		Close: func() { d.t.letGo(); d.t.unwatch() },

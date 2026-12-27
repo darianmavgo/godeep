@@ -25,12 +25,13 @@ type Nodes struct {
 	on    bool
 	white bool // text of only white space counts
 
-	last  int
-	byID  map[int]*bound
-	doc   map[*dom.Node]*bound
-	loose []map[*dom.Node]*bound      // the trees that are not in the document
-	pages map[*dom.Node]*content.Page // by their documents
-	parts map[partOf]*dom.Node
+	last   int
+	byID   map[int]*bound
+	doc    map[*dom.Node]*bound
+	loose  []map[*dom.Node]*bound      // the trees that are not in the document
+	listed []map[*dom.Node]*bound      // those of loose that only getDetachedDomNodes has made
+	pages  map[*dom.Node]*content.Page // by their documents
+	parts  map[partOf]*dom.Node
 
 	past    history     // what the client has changed
 	held    []*dom.Node // popovers that are open for the client
@@ -85,7 +86,7 @@ func (s *Session) Nodes() *Nodes {
 
 // forget drops all that the client knows.
 func (t *Nodes) forget() {
-	t.byID, t.doc, t.loose = map[int]*bound{}, map[*dom.Node]*bound{}, nil
+	t.byID, t.doc, t.loose, t.listed = map[int]*bound{}, map[*dom.Node]*bound{}, nil, nil
 	t.pages = map[*dom.Node]*content.Page{}
 	maps.DeleteFunc(t.parts, func(k partOf, _ *dom.Node) bool { return t.Page(k.host) == nil })
 	for n, id := range t.backend {

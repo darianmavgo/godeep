@@ -1,6 +1,10 @@
 package devtools
 
-import "testing"
+import (
+	"regexp"
+	"strings"
+	"testing"
+)
 
 func TestBoxes(t *testing.T) {
 	like(t, "boxes", map[string]string{"/": `<!DOCTYPE html><style>
@@ -153,4 +157,36 @@ func TestQuerying(t *testing.T) {
 		`DOM.getQueryingDescendantsForContainer {"nodeId": 1}`,
 		`DOM.getQueryingDescendantsForContainer {"nodeId": 999}`,
 	)
+}
+
+func TestDetached(t *testing.T) {
+	page := `<!DOCTYPE html><body><p id=p>in</p><div id=d class=x><b>one</b><i>two</i></div><script>
+window.kept = d; d.remove(); window.made = document.createElement("section"); made.innerHTML = "<u>deep</u>"; window.deep = made.firstChild; made = null;
+(() => { const gone = document.createElement("aside"); gone.textContent = "x"; })();
+window.other = document.implementation.createHTMLDocument("t").body;</script>`
+	like(t, "detached", map[string]string{"/": page},
+		`DOM.enable`,
+		`DOM.getDocument {"depth": 0}`,
+		`DOM.getDetachedDomNodes`,
+	)
+}
+
+// What scripts let go of is not in the next list, although the client was told of it.
+func TestDetachedIsLetGo(t *testing.T) {
+	o := newOwn(t, site(t, map[string]string{"/": `<!DOCTYPE html><body><script>window.a = document.createElement("div"); window.b = document.createElement("p")</script>`})+"/")
+	o.settle(0)
+	o.do("DOM.getDocument", `{}`)
+	names := func() string {
+		return strings.Join(regexp.MustCompile(`"nodeName":"[A-Z]+"`).FindAllString(strings.Join(o.do("DOM.getDetachedDomNodes", `{}`), ""), -1), " ")
+	}
+	if got := names(); got != `"nodeName":"DIV" "nodeName":"P"` {
+		t.Errorf("first %s", got)
+	}
+	o.do("Runtime.evaluate", `{"expression":"a = null; 0"}`)
+	for range 5 {
+		if got := names(); got == `"nodeName":"P"` {
+			return
+		}
+	}
+	t.Errorf("then %s", names())
 }
