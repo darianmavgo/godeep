@@ -78,7 +78,11 @@ func (p *Page) nameOf(n *dom.Node) *frameName {
 	if f := p.frames[n]; f != nil && f.name != nil {
 		return f.name
 	}
-	return &frameName{name: n.Get("name")}
+	name := &frameName{name: n.Get("name")}
+	if p.inDocument(n) {
+		name.id = p.framedIn(n).id
+	}
+	return name
 }
 
 // frameSource is what a frame shows.
@@ -96,6 +100,7 @@ type frameSource struct {
 	inherits                    bool            // it is markup of the page around it, and so of its origin
 	view                        *ownView        // of a file that Gomium shows
 	mime                        string          // of such a file
+	loader                      string          // names the load; see frameRecord
 }
 
 // What a page in a tab has of frames, those in frames too, is limits.frames of the
@@ -274,7 +279,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, load, done func()) {
 		address = aboutSrcdoc
 	}
 	was := name.trail.at
-	unfinished := false
+	unfinished, stays := false, name.trail.next.how == "stay"
 	if f := p.frames[n]; f != nil {
 		unfinished = f.asked || f.page != nil && !f.page.loaded
 	}
@@ -295,13 +300,17 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, load, done func()) {
 	if name.trail.lands(address, src.origin, unfinished) {
 		p.joint.push(jointStep{p, n, was, was + 1})
 	}
+	shut := p.Runtime == nil || p.frameRoom() <= 0 || !src.inherits && p.inItself(src.url) || strings.TrimSpace(src.markup) == "" && src.incoming == nil && XMLType(src.header, nil) == ""
+	if !stays {
+		p.frameShows(n, src, shut && !p.ownFrame(n, src))
+	}
 	p.clearFrame(n)
 	if !p.isApart(n, src) {
 		name.unapart()
 	} else if name.target == nil && p.targets != nil {
 		name.target = newInspected(name.frameID(), "iframe", p.targets)
 	}
-	if p.Runtime == nil || p.frameRoom() <= 0 || !src.inherits && p.inItself(src.url) || strings.TrimSpace(src.markup) == "" && src.incoming == nil && XMLType(src.header, nil) == "" {
+	if shut {
 		if src.incoming != nil {
 			src.incoming.Stop()
 		}
@@ -316,7 +325,9 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, load, done func()) {
 	at, _ := url.Parse(src.url)
 	ctx, cancel := context.WithCancel(fetch.WithTopLevel(p.withTop(p.ctxOrBG()), p.top, p.crossSiteFrame || !fetch.SameSite(p.top, at)))
 	if name.target != nil {
-		ctx = fetch.WithInnerWatch(ctx, &name.target.watch)
+		ctx = fetch.WithFrame(fetch.WithInnerWatch(ctx, &name.target.watch), "", address)
+	} else {
+		ctx = fetch.WithFrame(ctx, name.frameID(), address)
 	}
 	f := &frame{src: src, cancel: cancel, asked: true, before: before, name: name, load: load, kept: kept}
 	if p.frames == nil {
@@ -532,7 +543,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		onNote:         p.showNote,
 		onIssue:        p.addIssue,
 		onSocket:       p.tellSocket,
-		request:        p.request,
+		request:        cmp.Or(src.loader, p.request),
 		frameCount:     p.frameCount,
 		Opaque:         p.opaque || sandboxed(n),
 		files:          p.files && src.inherits,
@@ -605,7 +616,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 			opt.outermost = p.targets.top
 		}
 	} else {
-		opt.targets = p.targets
+		opt.targets, opt.outer = p.targets, p.outermost()
 	}
 	f.signed = nil
 	p.frameSounds(&opt, n, f)

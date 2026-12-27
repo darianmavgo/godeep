@@ -1,0 +1,233 @@
+=== tree of a page without frames
+- main
+{"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main","loaderId":"main page 1","mimeType":"text/html","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"SITE/"}
+=== the page
+- main
+frameStartedNavigating {"frameId":"main","loaderId":"main page 2","navigationType":"differentDocument","url":"SITE/frames"}
+frameStartedLoading {"frameId":"main"}
+Network.requestWillBeSent {"documentURL":"SITE/frames","frameId":"main","loaderId":"main page 2","type":"Document","url":"SITE/frames"}
+Network.responseReceived {"frameId":"main","loaderId":"main page 2","type":"Document","url":"SITE/frames"}
+frameNavigated {"frame":{"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main","loaderId":"main page 2","mimeType":"text/html","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"SITE/frames"},"type":"Navigation"}
+frameStoppedLoading {"frameId":"main"}
+- main.1
+frameAttached {"frameId":"main.1","parentFrameId":"main"}
+frameRequestedNavigation {"disposition":"currentTab","frameId":"main.1","reason":"initialFrameNavigation","url":"SITE/a"}
+frameStartedNavigating {"frameId":"main.1","loaderId":"main.1 page 1","navigationType":"differentDocument","url":"SITE/a"}
+frameStartedLoading {"frameId":"main.1"}
+Network.requestWillBeSent {"documentURL":"SITE/a","frameId":"main.1","loaderId":"main.1 page 1","type":"Document","url":"SITE/a"}
+Network.responseReceived {"frameId":"main.1","loaderId":"main.1 page 1","type":"Document","url":"SITE/a"}
+frameNavigated {"frame":{"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main.1","loaderId":"main.1 page 1","mimeType":"text/html","name":"first","parentId":"main","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"SITE/a"},"type":"Navigation"}
+Network.requestWillBeSent {"documentURL":"SITE/a","frameId":"main.1","loaderId":"main.1 page 1","type":"Image","url":"SITE/a.svg"}
+Network.responseReceived {"frameId":"main.1","loaderId":"main.1 page 1","type":"Image","url":"SITE/a.svg"}
+frameStoppedLoading {"frameId":"main.1"}
+- main.2
+frameAttached {"frameId":"main.2","parentFrameId":"main"}
+frameRequestedNavigation {"disposition":"currentTab","frameId":"main.2","reason":"initialFrameNavigation","url":"about:srcdoc"}
+frameStartedNavigating {"frameId":"main.2","loaderId":"main.2 page 1","navigationType":"differentDocument","url":"about:srcdoc"}
+frameStartedLoading {"frameId":"main.2"}
+frameNavigated {"frame":{"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main.2","loaderId":"main.2 page 1","mimeType":"text/html","name":"two","parentId":"main","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"about:srcdoc"},"type":"Navigation"}
+frameStoppedLoading {"frameId":"main.2"}
+- main.2.1
+frameAttached {"frameId":"main.2.1","parentFrameId":"main.2"}
+frameRequestedNavigation {"disposition":"currentTab","frameId":"main.2.1","reason":"initialFrameNavigation","url":"SITE/inner"}
+frameStartedNavigating {"frameId":"main.2.1","loaderId":"main.2.1 page 1","navigationType":"differentDocument","url":"SITE/inner"}
+frameStartedLoading {"frameId":"main.2.1"}
+Network.requestWillBeSent {"documentURL":"SITE/inner","frameId":"main.2.1","loaderId":"main.2.1 page 1","type":"Document","url":"SITE/inner"}
+Network.responseReceived {"frameId":"main.2.1","loaderId":"main.2.1 page 1","type":"Document","url":"SITE/inner"}
+frameNavigated {"frame":{"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main.2.1","loaderId":"main.2.1 page 1","mimeType":"text/html","name":"","parentId":"main.2","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"SITE/inner"},"type":"Navigation"}
+frameStoppedLoading {"frameId":"main.2.1"}
+- main.3
+frameAttached {"frameId":"main.3","parentFrameId":"main"}
+frameRequestedNavigation {"disposition":"currentTab","frameId":"main.3","reason":"initialFrameNavigation","url":"about:blank"}
+frameNavigated {"frame":{"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main.3","loaderId":"main.3 page 1","mimeType":"text/html","name":"three","parentId":"main","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"about:blank"},"type":"Navigation"}
+frameStartedLoading {"frameId":"main.3"}
+frameStoppedLoading {"frameId":"main.3"}
+- main.4
+frameAttached {"frameId":"main.4","parentFrameId":"main"}
+frameRequestedNavigation {"disposition":"currentTab","frameId":"main.4","reason":"initialFrameNavigation","url":"about:blank"}
+frameNavigated {"frame":{"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main.4","loaderId":"main.4 page 1","mimeType":"text/html","name":"four","parentId":"main","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"about:blank"},"type":"Navigation"}
+frameStartedLoading {"frameId":"main.4"}
+frameStoppedLoading {"frameId":"main.4"}
+- main.5
+frameAttached {"frameId":"main.5","parentFrameId":"main"}
+frameRequestedNavigation {"disposition":"currentTab","frameId":"main.5","reason":"initialFrameNavigation","url":"SITE/gone"}
+frameStartedNavigating {"frameId":"main.5","loaderId":"main.5 page 1","navigationType":"differentDocument","url":"SITE/gone"}
+frameStartedLoading {"frameId":"main.5"}
+Network.requestWillBeSent {"documentURL":"SITE/gone","frameId":"main.5","loaderId":"main.5 page 1","type":"Document","url":"SITE/gone"}
+Network.responseReceived {"frameId":"main.5","loaderId":"main.5 page 1","type":"Document","url":"SITE/gone"}
+frameNavigated {"frame":{"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main.5","loaderId":"main.5 page 1","mimeType":"text/plain","name":"five","parentId":"main","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"SITE/gone"},"type":"Navigation"}
+frameStoppedLoading {"frameId":"main.5"}
+- the page
+Page.domContentEventFired
+Page.loadEventFired
+=== its tree
+- main
+{"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main","loaderId":"main page 2","mimeType":"text/html","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"SITE/frames"}
+ {"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main.1","loaderId":"main.1 page 1","mimeType":"text/html","name":"first","parentId":"main","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"SITE/a"}
+ {"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main.2","loaderId":"main.2 page 1","mimeType":"text/html","name":"two","parentId":"main","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"about:srcdoc"}
+  {"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main.2.1","loaderId":"main.2.1 page 1","mimeType":"text/html","name":"","parentId":"main.2","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"SITE/inner"}
+ {"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main.3","loaderId":"main.3 page 1","mimeType":"text/html","name":"three","parentId":"main","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"about:blank"}
+ {"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main.4","loaderId":"main.4 page 1","mimeType":"text/html","name":"four","parentId":"main","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"about:blank"}
+ {"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main.5","loaderId":"main.5 page 1","mimeType":"text/plain","name":"five","parentId":"main","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"SITE/gone"}
+=== one.src = "/b"
+- main.1
+frameScheduledNavigation {"delay":0,"frameId":"main.1","reason":"scriptInitiated","url":"SITE/b"}
+frameRequestedNavigation {"disposition":"currentTab","frameId":"main.1","reason":"scriptInitiated","url":"SITE/b"}
+frameStartedNavigating {"frameId":"main.1","loaderId":"main.1 page 2","navigationType":"differentDocument","url":"SITE/b"}
+frameStartedLoading {"frameId":"main.1"}
+Network.requestWillBeSent {"documentURL":"SITE/b","frameId":"main.1","loaderId":"main.1 page 2","type":"Document","url":"SITE/b"}
+frameClearedScheduledNavigation {"frameId":"main.1"}
+Network.responseReceived {"frameId":"main.1","loaderId":"main.1 page 2","type":"Document","url":"SITE/b"}
+frameNavigated {"frame":{"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main.1","loaderId":"main.1 page 2","mimeType":"text/html","name":"first","parentId":"main","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"SITE/b"},"type":"Navigation"}
+Network.requestWillBeSent {"documentURL":"SITE/b","frameId":"main.1","loaderId":"main.1 page 2","type":"Image","url":"SITE/b.svg"}
+Network.responseReceived {"frameId":"main.1","loaderId":"main.1 page 2","type":"Image","url":"SITE/b.svg"}
+frameStoppedLoading {"frameId":"main.1"}
+=== one.contentWindow.location.hash = "here"
+- main.1
+frameScheduledNavigation {"delay":0,"frameId":"main.1","reason":"scriptInitiated","url":"SITE/b#here"}
+frameStartedLoading {"frameId":"main.1"}
+navigatedWithinDocument {"frameId":"main.1","navigationType":"fragment","url":"SITE/b#here"}
+frameStoppedLoading {"frameId":"main.1"}
+frameClearedScheduledNavigation {"frameId":"main.1"}
+=== one.contentWindow.history.pushState(1, "", "/pushed")
+- main.1
+frameStartedLoading {"frameId":"main.1"}
+navigatedWithinDocument {"frameId":"main.1","navigationType":"historyApi","url":"SITE/pushed"}
+frameStoppedLoading {"frameId":"main.1"}
+=== one.contentWindow.location.reload()
+- main.1
+frameScheduledNavigation {"delay":0,"frameId":"main.1","reason":"reload","url":"SITE/pushed"}
+frameRequestedNavigation {"disposition":"currentTab","frameId":"main.1","reason":"reload","url":"SITE/pushed"}
+frameStartedNavigating {"frameId":"main.1","loaderId":"main.1 page 3","navigationType":"reload","url":"SITE/pushed"}
+frameStartedLoading {"frameId":"main.1"}
+Network.requestWillBeSent {"documentURL":"SITE/pushed","frameId":"main.1","loaderId":"main.1 page 3","type":"Document","url":"SITE/pushed"}
+frameClearedScheduledNavigation {"frameId":"main.1"}
+Network.responseReceived {"frameId":"main.1","loaderId":"main.1 page 3","type":"Document","url":"SITE/pushed"}
+frameNavigated {"frame":{"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main.1","loaderId":"main.1 page 3","mimeType":"text/plain","name":"first","parentId":"main","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"SITE/pushed"},"type":"Navigation"}
+frameStoppedLoading {"frameId":"main.1"}
+=== one.name = "other"
+=== { const f = document.createElement("iframe"); f.id = "six"; f.src = "/c"; document.body.append(f) }
+- main.6
+frameAttached {"frameId":"main.6","parentFrameId":"main"}
+frameRequestedNavigation {"disposition":"currentTab","frameId":"main.6","reason":"initialFrameNavigation","url":"SITE/c"}
+frameStartedNavigating {"frameId":"main.6","loaderId":"main.6 page 1","navigationType":"differentDocument","url":"SITE/c"}
+frameStartedLoading {"frameId":"main.6"}
+Network.requestWillBeSent {"documentURL":"SITE/c","frameId":"main.6","loaderId":"main.6 page 1","type":"Document","url":"SITE/c"}
+Network.responseReceived {"frameId":"main.6","loaderId":"main.6 page 1","type":"Document","url":"SITE/c"}
+frameNavigated {"frame":{"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main.6","loaderId":"main.6 page 1","mimeType":"text/html","name":"six","parentId":"main","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"SITE/c"},"type":"Navigation"}
+Network.requestWillBeSent {"documentURL":"SITE/c","frameId":"main.6","loaderId":"main.6 page 1","type":"Image","url":"SITE/c.svg"}
+Network.responseReceived {"frameId":"main.6","loaderId":"main.6 page 1","type":"Image","url":"SITE/c.svg"}
+frameStoppedLoading {"frameId":"main.6"}
+=== { const f = document.createElement("iframe"); f.id = "seven"; document.body.append(f); f.contentDocument.body.textContent = "x" }
+- main.7
+frameAttached {"frameId":"main.7","parentFrameId":"main"}
+frameRequestedNavigation {"disposition":"currentTab","frameId":"main.7","reason":"initialFrameNavigation","url":"about:blank"}
+frameNavigated {"frame":{"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main.7","loaderId":"main.7 page 1","mimeType":"text/html","name":"seven","parentId":"main","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"about:blank"},"type":"Navigation"}
+frameStartedLoading {"frameId":"main.7"}
+frameStoppedLoading {"frameId":"main.7"}
+=== { const f = document.createElement("iframe"); f.id = "eight"; f.src = "FAR/c"; document.body.append(f) }
+- main.8
+frameAttached {"frameId":"main.8","parentFrameId":"main"}
+frameRequestedNavigation {"disposition":"currentTab","frameId":"main.8","reason":"initialFrameNavigation","url":"FAR/c"}
+frameStartedNavigating {"frameId":"main.8","loaderId":"main.8 page 1","navigationType":"differentDocument","url":"FAR/c"}
+frameStartedLoading {"frameId":"main.8"}
+Network.requestWillBeSent {"documentURL":"FAR/c","frameId":"main.8","loaderId":"main.8 page 1","type":"Document","url":"FAR/c"}
+Network.responseReceived {"frameId":"main.8","loaderId":"main.8 page 1","type":"Document","url":"FAR/c"}
+frameDetached {"frameId":"main.8","reason":"swap"}
+=== eight.src = "/d"
+- main.8
+frameRequestedNavigation {"disposition":"currentTab","frameId":"main.8","reason":"scriptInitiated","url":"SITE/d"}
+frameAttached {"frameId":"main.8","parentFrameId":"main"}
+frameNavigated {"frame":{"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main.8","loaderId":"main.8 page 2","mimeType":"text/html","name":"eight","parentId":"main","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"SITE/d"},"type":"Navigation"}
+Network.requestWillBeSent {"documentURL":"SITE/d","frameId":"main.8","loaderId":"main.8 page 2","type":"Image","url":"SITE/d.svg"}
+Network.responseReceived {"frameId":"main.8","loaderId":"main.8 page 2","type":"Image","url":"SITE/d.svg"}
+frameStoppedLoading {"frameId":"main.8"}
+=== eight.remove()
+- main.8
+frameSubtreeWillBeDetached {"frameId":"main.8"}
+frameDetached {"frameId":"main.8","reason":"remove"}
+=== two.srcdoc = "<p>New<iframe src=/inner></iframe>"
+- main.2
+frameScheduledNavigation {"delay":0,"frameId":"main.2","reason":"scriptInitiated","url":"about:srcdoc"}
+frameRequestedNavigation {"disposition":"currentTab","frameId":"main.2","reason":"scriptInitiated","url":"about:srcdoc"}
+frameStartedNavigating {"frameId":"main.2","loaderId":"main.2 page 2","navigationType":"differentDocument","url":"about:srcdoc"}
+frameStartedLoading {"frameId":"main.2"}
+frameClearedScheduledNavigation {"frameId":"main.2"}
+frameNavigated {"frame":{"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main.2","loaderId":"main.2 page 2","mimeType":"text/html","name":"two","parentId":"main","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"about:srcdoc"},"type":"Navigation"}
+frameStoppedLoading {"frameId":"main.2"}
+- main.2.1
+frameDetached {"frameId":"main.2.1","reason":"remove"}
+- main.2.2
+frameAttached {"frameId":"main.2.2","parentFrameId":"main.2"}
+frameRequestedNavigation {"disposition":"currentTab","frameId":"main.2.2","reason":"initialFrameNavigation","url":"SITE/inner"}
+frameStartedNavigating {"frameId":"main.2.2","loaderId":"main.2.2 page 1","navigationType":"differentDocument","url":"SITE/inner"}
+frameStartedLoading {"frameId":"main.2.2"}
+Network.requestWillBeSent {"documentURL":"SITE/inner","frameId":"main.2.2","loaderId":"main.2.2 page 1","type":"Document","url":"SITE/inner"}
+Network.responseReceived {"frameId":"main.2.2","loaderId":"main.2.2 page 1","type":"Document","url":"SITE/inner"}
+frameNavigated {"frame":{"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main.2.2","loaderId":"main.2.2 page 1","mimeType":"text/html","name":"","parentId":"main.2","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"SITE/inner"},"type":"Navigation"}
+frameStoppedLoading {"frameId":"main.2.2"}
+=== two.remove()
+- main.2
+frameSubtreeWillBeDetached {"frameId":"main.2"}
+frameDetached {"frameId":"main.2","reason":"remove"}
+- main.2.2
+frameDetached {"frameId":"main.2.2","reason":"remove"}
+=== one.contentWindow.location.replace("about:blank")
+- main.1
+frameScheduledNavigation {"delay":0,"frameId":"main.1","reason":"scriptInitiated","url":"about:blank"}
+frameRequestedNavigation {"disposition":"currentTab","frameId":"main.1","reason":"scriptInitiated","url":"about:blank"}
+frameStartedNavigating {"frameId":"main.1","loaderId":"main.1 page 4","navigationType":"differentDocument","url":"about:blank"}
+frameStartedLoading {"frameId":"main.1"}
+frameClearedScheduledNavigation {"frameId":"main.1"}
+frameNavigated {"frame":{"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main.1","loaderId":"main.1 page 4","mimeType":"text/html","name":"first","parentId":"main","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"about:blank"},"type":"Navigation"}
+frameStoppedLoading {"frameId":"main.1"}
+=== { const d = three.contentDocument; d.open(); d.write("<p>written"); d.close() }
+- main.3
+documentOpened {"frame":{"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main.3","loaderId":"main.3 page 1","mimeType":"text/html","name":"three","parentId":"main","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"SITE/frames"}}
+=== document.body.prepend(six)
+- main.6
+frameSubtreeWillBeDetached {"frameId":"main.6"}
+frameDetached {"frameId":"main.6","reason":"remove"}
+- main.9
+frameAttached {"frameId":"main.9","parentFrameId":"main"}
+frameRequestedNavigation {"disposition":"currentTab","frameId":"main.9","reason":"initialFrameNavigation","url":"SITE/c"}
+frameStartedNavigating {"frameId":"main.9","loaderId":"main.9 page 1","navigationType":"differentDocument","url":"SITE/c"}
+frameStartedLoading {"frameId":"main.9"}
+Network.requestWillBeSent {"documentURL":"SITE/c","frameId":"main.9","loaderId":"main.9 page 1","type":"Document","url":"SITE/c"}
+Network.responseReceived {"frameId":"main.9","loaderId":"main.9 page 1","type":"Document","url":"SITE/c"}
+frameNavigated {"frame":{"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main.9","loaderId":"main.9 page 1","mimeType":"text/html","name":"six","parentId":"main","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"SITE/c"},"type":"Navigation"}
+Network.requestWillBeSent {"documentURL":"SITE/c","frameId":"main.9","loaderId":"main.9 page 1","type":"Image","url":"SITE/c.svg"}
+Network.responseReceived {"frameId":"main.9","loaderId":"main.9 page 1","type":"Image","url":"SITE/c.svg"}
+frameStoppedLoading {"frameId":"main.9"}
+=== the tree now
+- main
+{"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main","loaderId":"main page 2","mimeType":"text/html","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"SITE/frames"}
+ {"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main.1","loaderId":"main.1 page 4","mimeType":"text/html","name":"first","parentId":"main","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"about:blank"}
+ {"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main.3","loaderId":"main.3 page 1","mimeType":"text/html","name":"three","parentId":"main","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"SITE/frames"}
+ {"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main.4","loaderId":"main.4 page 1","mimeType":"text/html","name":"four","parentId":"main","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"about:blank"}
+ {"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main.5","loaderId":"main.5 page 1","mimeType":"text/plain","name":"five","parentId":"main","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"SITE/gone"}
+ {"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main.7","loaderId":"main.7 page 1","mimeType":"text/html","name":"seven","parentId":"main","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"about:blank"}
+ {"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main.9","loaderId":"main.9 page 1","mimeType":"text/html","name":"six","parentId":"main","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"SITE/c"}
+=== its files
+- main
+{"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main","loaderId":"main page 2","mimeType":"text/html","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"SITE/frames"}
+ {"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main.1","loaderId":"main.1 page 4","mimeType":"text/html","name":"first","parentId":"main","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"about:blank"}
+ {"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main.3","loaderId":"main.3 page 1","mimeType":"text/html","name":"three","parentId":"main","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"SITE/frames"}
+ {"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main.4","loaderId":"main.4 page 1","mimeType":"text/html","name":"four","parentId":"main","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"about:blank"}
+ {"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main.5","loaderId":"main.5 page 1","mimeType":"text/plain","name":"five","parentId":"main","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"SITE/gone"}
+ {"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main.7","loaderId":"main.7 page 1","mimeType":"text/html","name":"seven","parentId":"main","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"about:blank"}
+ {"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main.9","loaderId":"main.9 page 1","mimeType":"text/html","name":"six","parentId":"main","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"SITE/c"}
+   Image image/svg+xml SITE/c.svg
+=== another page
+- main
+frameStartedNavigating {"frameId":"main","loaderId":"main page 3","navigationType":"differentDocument","url":"SITE/b"}
+frameStartedLoading {"frameId":"main"}
+Network.requestWillBeSent {"documentURL":"SITE/b","frameId":"main","loaderId":"main page 3","type":"Document","url":"SITE/b"}
+Network.responseReceived {"frameId":"main","loaderId":"main page 3","type":"Document","url":"SITE/b"}
+frameNavigated {"frame":{"crossOriginIsolatedContextType":"NotIsolated","domainAndRegistry":"","gatedAPIFeatures":[],"id":"main","loaderId":"main page 3","mimeType":"text/html","secureContextType":"SecureLocalhost","securityOrigin":"SITE","securityOriginDetails":{"isLocalhost":true},"url":"SITE/b"},"type":"Navigation"}
+Network.requestWillBeSent {"documentURL":"SITE/b","frameId":"main","loaderId":"main page 3","type":"Image","url":"SITE/b.svg"}
+Network.responseReceived {"frameId":"main","loaderId":"main page 3","type":"Image","url":"SITE/b.svg"}
+frameStoppedLoading {"frameId":"main"}
+- the page
+Page.domContentEventFired
+Page.loadEventFired
