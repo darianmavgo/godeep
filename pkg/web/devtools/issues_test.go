@@ -185,13 +185,13 @@ func issuesLike(t *testing.T, file, address, script, next string, names *strings
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := ask(shows(newOwn(t, address))), strings.ReplaceAll(string(want), "\r\n", "\n"); got != want {
+	if got, want := ask(stays(newOwn(t, address))), strings.ReplaceAll(string(want), "\r\n", "\n"); got != want {
 		t.Errorf("--- got\n%s--- want\n%s", got, want)
 	}
 }
 
-// shows has the client stay with the tab when it goes to another page.
-func shows(o *own) *own {
+// stays has the client stay with the tab when it goes to another page.
+func stays(o *own) *own {
 	o.b.shown = o.s.Shows
 	o.loaded()
 	return o

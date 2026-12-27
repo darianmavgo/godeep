@@ -85,7 +85,7 @@ func TestFormIssues(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := strings.Split(strings.ReplaceAll(string(b), "\r\n", "\n"), "=== ")
-	got := strings.Split(say(shows(newOwn(t, srv.URL+"/"))), "=== ")
+	got := strings.Split(say(stays(newOwn(t, srv.URL+"/"))), "=== ")
 	for i := range min(len(got), len(want)) {
 		if got[i] != want[i] {
 			t.Errorf("step %d\n--- got\n%s--- want\n%s", i, got[i], want[i])
