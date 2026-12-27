@@ -195,14 +195,19 @@ func (p *Page) Return(h *History) {
 		p.win.back(p)
 	}
 	p.returnIn()
+	p.Around(h)
+	p.SetHidden(false)
+	p.turnUp()
+}
+
+// Around tells the page that the history around it has become h.
+func (p *Page) Around(h *History) {
 	if h != nil && p.history != nil {
 		p.history = h
 		if p.Runtime != nil {
 			_, _ = p.Runtime.Call("__historyAround", p.historyNow())
 		}
 	}
-	p.SetHidden(false)
-	p.turnUp()
 }
 
 func (p *Page) returnIn() {

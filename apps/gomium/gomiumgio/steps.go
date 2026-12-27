@@ -331,6 +331,34 @@ func (w *Tab) toFragment(target string) bool {
 	return true
 }
 
+// forgetOthers leaves only the entry that is shown in the history, and reports whether
+// that can be done.
+func (w *Tab) forgetOthers() bool {
+	if w.before != nil || !w.showsAt() {
+		return false
+	}
+	w.keepPlace()
+	i := w.at
+	for _, k := range w.kept {
+		k.close()
+	}
+	w.kept = nil
+	w.history, w.at = []string{w.history[i]}, 0
+	w.steps = map[int]step{0: w.steps[i]}
+	w.froms = map[int]content.Referral{0: w.froms[i]}
+	y, been := w.places.y[i]
+	if w.places = (places{shown: 1}); been {
+		w.places.y = map[int]float64{0: y}
+	}
+	past := w.past()
+	past.Type = "" // the page has not come anew
+	w.script(func(p *content.Page, _ *dom.Node) content.ClickResult {
+		p.Around(past)
+		return content.ClickResult{}
+	}, func(content.ClickResult) {})
+	return true
+}
+
 // awayWait is how long a step in the history waits for the page's scripts.
 const awayWait = 500 * time.Millisecond
 

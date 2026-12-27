@@ -21,7 +21,7 @@ func (l *toolsSteps) of(s step) int {
 	return i + 1
 }
 
-// History and Traverse are devtools.Historian's.
+// History, Traverse and Forget are devtools.Historian's.
 func (t *toolsView) History(done func(at int, entries []devtools.HistoryEntry)) {
 	t.tell(func(layout.Context) {
 		w := t.of
@@ -41,6 +41,10 @@ func (t *toolsView) History(done func(at int, entries []devtools.HistoryEntry)) 
 		}
 		done(w.at, l)
 	})
+}
+
+func (t *toolsView) Forget(done func(ok bool)) {
+	t.tell(func(layout.Context) { done(t.of.forgetOthers()) })
 }
 
 func (t *toolsView) Traverse(id int, done func(found bool)) {

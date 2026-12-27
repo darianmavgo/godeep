@@ -135,10 +135,15 @@ func TestToolsRecorder(t *testing.T) {
 	r.do(`sessionStorage.did = ""`)
 	press("Replay")
 	wait("end of the replay", func() bool {
-		return tab.web.page != nil && strings.Contains(r.eval(`String(sessionStorage.did)`), "done;") && run(`String(recorder.RecorderPanel.RecorderPanel.instance().replayState?.isPlaying)`) == "false"
+		return tab.web.page != nil && strings.Contains(r.eval(`String(sessionStorage.did)`), "done;")
 	})
+	r.toolsSay("Normal speed") // while it plays there is "Cancel replay"
 	shot(t, r.win, "tools-replayed", image.Pt(1264, 892))
 	// The click on the label has a second one on the checkbox, and both are recorded.
+	// It has begun with a history of its own.
+	if n := r.eval(`history.length`); n != "3" {
+		t.Errorf("the history has %s entries after the replay", n)
+	}
 	if again, want := r.eval(`sessionStorage.did`), strings.Replace(did, "agree true;", "agree true;agree false;", 1); again != want {
 		t.Errorf("the replay did\n%s, not\n%s", again, want)
 	}

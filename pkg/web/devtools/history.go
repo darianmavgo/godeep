@@ -25,11 +25,18 @@ type Historian interface {
 	History(done func(at int, entries []HistoryEntry))
 	// Traverse goes to the entry with the ID, and tells done whether there is one.
 	Traverse(id int, done func(found bool))
+	// Forget leaves only the entry of the page that is shown. It tells done false if
+	// there is none, or another is being loaded.
+	Forget(done func(ok bool))
 }
 
 func init() {
 	Join("Page", func(s *Session) Part {
-		return Part{Commands: Commands{"getNavigationHistory": s.history, "navigateToHistoryEntry": s.traverse, "bringToFront": s.toFront}}
+		return Part{Commands: Commands{"getNavigationHistory": s.history, "navigateToHistoryEntry": s.traverse, "resetNavigationHistory": s.forgetHistory, "bringToFront": s.toFront}}
+	})
+	Register("Inspector", func(*Session) Part { // which tells of a target that has crashed
+		none := func(*Call) (any, error) { return nil, nil }
+		return Part{Commands: Commands{"enable": none, "disable": none}}
 	})
 	Join("Browser", func(s *Session) Part { return Part{Commands: Commands{"getVersion": s.version}} })
 	Join("Network", func(s *Session) Part { return Part{Commands: Commands{"clearBrowserCache": s.forgetCache}} })
@@ -49,6 +56,22 @@ func (s *Session) history(c *Call) (any, error) {
 	}
 	answer := c.Later()
 	h.History(func(at int, l []HistoryEntry) { answer(result(at, l)) })
+	return nil, nil
+}
+
+func (s *Session) forgetHistory(c *Call) (any, error) {
+	h, ok := s.target.(Historian)
+	if !ok {
+		return nil, nil // it has one entry
+	}
+	answer := c.Later()
+	h.Forget(func(ok bool) {
+		if ok {
+			answer(nil, nil)
+		} else {
+			answer(nil, errors.New("History cannot be pruned"))
+		}
+	})
 	return nil, nil
 }
 
