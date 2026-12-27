@@ -316,7 +316,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, load, done func()) {
 	at, _ := url.Parse(src.url)
 	ctx, cancel := context.WithCancel(fetch.WithTopLevel(p.withTop(p.ctxOrBG()), p.top, p.crossSiteFrame || !fetch.SameSite(p.top, at)))
 	if name.target != nil {
-		ctx = fetch.WithWatch(ctx, &name.target.watch)
+		ctx = fetch.WithInnerWatch(ctx, &name.target.watch)
 	}
 	f := &frame{src: src, cancel: cancel, asked: true, before: before, name: name, load: load, kept: kept}
 	if p.frames == nil {

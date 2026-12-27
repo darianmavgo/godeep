@@ -423,10 +423,12 @@ func (w *Watch) ShowsNetwork() bool { return w.network.Load() != nil }
 // NetworkOf is what the pages that ctx is of are told, or nil.
 func NetworkOf(ctx context.Context) *Network {
 	w, _ := ctx.Value(watchKey{}).(*Watch)
-	if w == nil {
-		return nil
+	for ; w != nil; w = w.around.Load() {
+		if n := w.network.Load(); n != nil {
+			return n
+		}
 	}
-	return w.network.Load()
+	return nil
 }
 
 var networkSalt = rand.Uint32N(20)

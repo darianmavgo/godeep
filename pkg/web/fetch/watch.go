@@ -31,7 +31,8 @@ type Watch struct {
 	paces   []*pace               // slow.go
 	block   func(u *url.URL) bool // the same
 	network atomic.Pointer[Network]
-	first   []*string // see First
+	first   []*string             // see First
+	around  atomic.Pointer[Watch] // see WithInnerWatch
 }
 
 // First has each document from now on run source before its own scripts, until stop
@@ -195,6 +196,16 @@ type (
 // WithWatch has the requests made with ctx told to w.
 func WithWatch(ctx context.Context, w *Watch) context.Context {
 	return context.WithValue(ctx, watchKey{}, w)
+}
+
+// WithInnerWatch is WithWatch for a part of what ctx belongs to that has a Watch of
+// its own, such as a worker of a page: what it requests is told to w alone, but w shows
+// the Network of the Watch around it unless it has one.
+func WithInnerWatch(ctx context.Context, w *Watch) context.Context {
+	if out, _ := ctx.Value(watchKey{}).(*Watch); out != w {
+		w.around.Store(out)
+	}
+	return WithWatch(ctx, w)
 }
 
 // Watching reports whether somebody listens to what is requested with ctx.
