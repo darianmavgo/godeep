@@ -388,7 +388,7 @@ func within(i *ignition.DebugInfo, from, to int) (l []*ignition.DebugInfo) {
 	i.Prepare()
 	l = append(l, i)
 	for _, k := range i.Kids() {
-		if k.To > k.Start && k.Start < to && from < k.To {
+		if k.To > k.Start && k.Start < to && from <= k.To { // an arrow function returns there
 			l = append(l, within(k, from, to)...)
 		}
 	}

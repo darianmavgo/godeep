@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1387 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1388 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1646,6 +1646,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Sources: short scripts listed | 2026-12-27 08:41 | n/a |  | The last 256 KB of short scripts stay known after they ran, so tools that are opened later list them. |
 | Sources: variables without a value yet | 2026-12-27 08:41 | n/a |  | The Scope pane shows value unavailable for let, const and class that aren't reached, in functions, blocks and whole scripts, as V8's tests expect. Left: variables of modules that aren't captured. |
 | Sources: what led to a call (async stacks) | 2026-12-27 07:52 | n/a |  | Call stacks go on through await, then, catch, finally, timers, animation frames and console.createTask, in pauses, console.trace, errors and warnings; other messages carry the number to ask for the rest, and a step can go into what runs later. V8's own tests for async, promise, timeout and stack: 75 of 122 pass. External stack traces and the prediction of catches for pauses are missing; not looked at in the window yet. |
+| Sources: where scripts can stop | 2026-12-27 13:01 | n/a |  | Break places and steps of async returns, spreads, object rests, copies between variables, constants, declarations without a value, arrow functions that end their line and derived classes without a constructor are as in Chromium 162 (13 functions compared with it, V8's own debugger tests 338 of 546); left: empty for-of bodies, WebAssembly |
 | Speculative loads | 2026-12-27 04:21 | n/a |  | Speculation rules, what wants a page and what came of its prefetch as Chromium 162 tells it of a local page; a prefetch ends when no rule or link wants it any more, and is in the Network list. Left: prerendering, which Gomium has not; how many prefetches run at a time. |
 | Storage of file pages | 2026-12-27 03:36 | n/a |  | Pages opened from a file keep localStorage, databases, caches and locks together as file:///, as in Chromium 162, and the Application panel shows them. Left: windows opened by a file without an address of their own. |
 | Storage overview | 2026-12-25 10:27 | n/a |  | The Storage view of the Application panel: what a site uses by kind, the quota and a quota of one's own, and Clear site data, as storage_handler.cc of Chromium 162 does it (TestStorageOverview, TestApplicationPanel). Left: storage buckets, trust tokens, and the events for indexedDB and caches. |
