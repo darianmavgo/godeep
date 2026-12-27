@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1286 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1287 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1549,6 +1549,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | Accessibility domain | 2026-12-25 10:15 | n/a | n/a | The accessibility tree by Chromium's rules, for the pane beside Styles and the tree in Elements: roles, names with all their sources, descriptions, states and why a node is ignored; the same as Chromium 162's saved answers on four pages and for the commands. Left: loadComplete and nodesUpdated (no live updates), frames, aria-owns, the inner parts of date, color, meter and media controls, table heuristics by color. Not run on the Mac |
+| Ads and device bound sessions | 2026-12-27 04:29 | n/a |  | Both are in the Application panel and answer as Chromium 162 does for a page without any. Left: Gomium has no list to know ads by and no sessions bound to the device. |
 | Animation domain | 2026-12-25 10:39 | n/a | n/a | The Animations panel shows a page's CSS animations, transitions and script animations, pauses, seeks and retimes them, and sets the pace of the page's animation time. 46 steps give what Chromium 162 gives (times and cssId values left out); the panel seen working in Chromium's own page. A bottom panel no longer lies below the window (contain: size in a stretched column). Left: resolveAnimation (needs Runtime's objects), animations of frames that load after enable, CSS animations that follow scrolling; not run in the Gomium window |
 | Application panel: cookies and storage | 2026-12-25 09:44 | n/a |  | Cookies (Network and Storage domains) and local and session storage (DOMStorage domain) can be read, edited and deleted in the developer tools, with live changes. Seen in Chromium 162's own panel in Gomium on Windows with a local page. Left: usage and Clear site data, IndexedDB, CacheStorage, service workers, manifest, frames; tables are unstyled until @scope without a root works. |
 | Audits domain (Issues panel) | 2026-12-25 09:35 | n/a | n/a | Issues for content policy, CORS, quirks mode, mixed content and forms, also those of frames within frames; a page with eight frames has the same issues as in Chromium 162 (but for a picture's column and the request's id). A doctype with a public identifier alone no longer means quirks mode. Left: cookies, COEP and CORP, deprecations, style sheets that don't load, getEncodedResponse, a CORS issue's requestId; mixed content not compared |
