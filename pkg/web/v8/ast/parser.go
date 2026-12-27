@@ -1813,6 +1813,7 @@ func (p *parser) propKey(class bool) PropKey {
 	switch {
 	case t.Kind == TokLBracket:
 		p.next()
+		k.ExprAt = p.cur.Pos
 		k.Computed = p.assignIn()
 		p.expect(TokRBracket)
 		return k

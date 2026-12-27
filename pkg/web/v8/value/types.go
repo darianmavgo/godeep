@@ -178,9 +178,46 @@ func (ta *JSTypedArray) GetElement(i int) Value {
 	if ta == nil || ta.Buffer == nil {
 		return Undefined()
 	}
+	if v, ok := ta.Int(i); ok {
+		return v
+	}
 	ta.Buffer.Lock()
 	defer ta.Buffer.Unlock()
 	return ta.get(i)
+}
+
+// Int is element i of an array of integers that no other thread shares, if there is one.
+func (ta *JSTypedArray) Int(i int) (Value, bool) {
+	b := ta.Buffer
+	if b == nil || b.Shared || b.Detached || ta.Track || uint(i) >= uint(ta.Length) || len(ta.Kind) == 0 {
+		return Value{}, false
+	}
+	n := ta.BytesPerElement
+	at := ta.ByteOffset + i*n
+	if ta.ByteOffset+ta.Length*n > len(b.Data) {
+		return Value{}, false
+	}
+	switch d := b.Data[at : at+n]; ta.Kind[0] {
+	case 'U':
+		switch n {
+		case 1:
+			return Smi(int32(d[0])), true
+		case 2:
+			return Smi(int32(binary.LittleEndian.Uint16(d))), true
+		case 4:
+			return FromInt64(int64(binary.LittleEndian.Uint32(d))), true
+		}
+	case 'I':
+		switch n {
+		case 1:
+			return Smi(int32(int8(d[0]))), true
+		case 2:
+			return Smi(int32(int16(binary.LittleEndian.Uint16(d)))), true
+		case 4:
+			return Smi(int32(binary.LittleEndian.Uint32(d))), true
+		}
+	}
+	return Value{}, false
 }
 
 // Update replaces element i with what f makes of it, unless that says not to,
