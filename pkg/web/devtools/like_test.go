@@ -303,7 +303,9 @@ func (o *own) run(script string) []string {
 	if _, _, err := o.b.page.Runtime.EvalText(script, "test"); err != nil {
 		o.t.Fatal(err)
 	}
-	for end := time.Now().Add(100 * time.Millisecond); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+	// also some turns, for a computer that has little time for them
+	for end, n := time.Now().Add(100*time.Millisecond), 0; n < 25 || time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+		n++
 		o.b.tick()
 	}
 	return o.take()

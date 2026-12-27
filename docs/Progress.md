@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1269 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1270 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1565,6 +1565,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Storage overview | 2026-12-25 10:27 | n/a |  | The Storage view of the Application panel: what a site uses by kind, the quota and a quota of one's own, and Clear site data, as storage_handler.cc of Chromium 162 does it (TestStorageOverview, TestApplicationPanel). Left: storage buckets, trust tokens, and the events for indexedDB and caches. |
 | WebAuthn domain (virtual authenticators) | 2026-12-25 09:44 | n/a | n/a | Virtual authenticators for the WebAuthn panel, and passkeys in navigator.credentials while they are on: CTAP 2 and U2F, seven kinds of keys, attestation, prf, largeBlob, credProps, the signal methods; signatures checked on a local page (TestWebAuthn). Left: credBlob, credProtect, minPinLength, cmtgKey, conditional mediation, a session shared by two clients, a look at the panel itself, a comparison with Chromium 162 |
 | licenses of the libraries in the developer tools page | 2026-12-25 09:37 | n/a | n/a | LICENSES.txt in frontend.zip has the notices of all 21 libraries, and now of those packed inside lighthouse, puppeteer and codemirror (axe-core 4.14.1, jpeg-js, rxjs and others). All allow shipping: MIT, BSD, Apache-2.0, and MPL-2.0 for axe-core, with the address of its source. TestLicenses |
+| order of the events of new animations | 2026-12-27 03:40 | n/a | n/a | Animations that begin together are all told of as made before the first is told of as started, as in Chromium 162, also when the computer needs longer than a frame for them. TestAnimation waits for a number of turns too; 18 of 18 runs passed on one slowed core, where 5 of 9 had failed |
 
 ## `pkg/web/dom`
 

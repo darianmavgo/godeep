@@ -497,12 +497,15 @@
   };
   // told does what the host has to say of the animations since the last time.
   // With flush the styles are brought up to date for it.
+  const made = []; // new ones, of which the developer tools hear how they go on
   const told = (flush) => {
     for (const row of host("motionTold", !!flush) || []) {
       if (typeof row[0] === "number") { _int.__animated(row[0], row[1], row[2]); continue; }
       const [type, id, name, elapsedTime, pseudoElement] = row, el = _int.__wrap(id);
       if (el) { events.push([el, _int.__motionOf(type, name, elapsedTime, pseudoElement)]); wantFrame(); }
     }
+    // Those that began longer ago than a frame run already. All are made first, as in Chromium.
+    for (const a of made.splice(0)) spied(a);
   };
   _int.__motionTold = () => told();
   const promise = () => {
@@ -1074,7 +1077,7 @@
     const a = known.get(id);
     if (how === "new") { // that the developer tools want to know of
       const row = !a && host("motion", id);
-      if (row) spied(makeCSS(row[3] === 2 ? CSSTransition : CSSAnimation, row));
+      if (row) made.push(makeCSS(row[3] === 2 ? CSSTransition : CSSAnimation, row));
       return;
     }
     if (!a) return;
