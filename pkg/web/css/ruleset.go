@@ -100,6 +100,7 @@ type RuleSet struct {
 	darkMode                                                                               bool
 	room                                                                                   bool // a length is in parts of a container
 	darkModeSet                                                                            bool
+	starts                                                                                 bool // it has @starting-style
 }
 
 // NewRuleSet builds an indexed RuleSet from rules.
@@ -119,6 +120,7 @@ func indexRules(rules []Rule) *RuleSet {
 		c := &compiled[i]
 		c.r, c.seq, c.media = r, uint32(i), -1
 		c.in = r.In
+		rs.starts = rs.starts || r.starts
 		for j := range r.Decls {
 			if d := r.Decls[j].parsed; d != nil && d.room {
 				rs.room = true

@@ -1,0 +1,1054 @@
+=== CSS.enable
+{
+ method: "CSS.styleSheetAdded"
+ params: {
+  header: {
+   disabled: false
+   endColumn: 0
+   endLine: 6
+   isConstructed: false
+   isInline: true
+   isMutable: false
+   length: 490
+   origin: "regular"
+   sourceURL: "SITE/"
+   startColumn: 38
+   startLine: 0
+   styleSheetId: "S0:38"
+   title: ""
+  }
+ }
+}
+{"result":{}}
+=== run document.getElementById("d").title += " " + ["offsetWidth", "offsetHeight", "offsetLeft", "offsetTop"].map((k) => document.getElementById("a")[k])
+=== CSS.getMatchedStylesForNode {"nodeId":"$#a"}
+{
+ result: {
+  activePositionFallbackIndex: 1
+  cssPositionTryRules: [
+   {
+    active: true
+    name: {"range":"4:14-4:22","text":"--medium"}
+    origin: "regular"
+    style: {
+     cssProperties: [
+      {"disabled":false,"implicit":false,"name":"width","range":"4:25-4:38","text":"width: 100px;","value":"100px"}
+      {"disabled":false,"implicit":false,"name":"height","range":"4:39-4:53","text":"height: 100px;","value":"100px"}
+      {
+       disabled: false
+       implicit: false
+       name: "top"
+       range: "4:54-4:80"
+       text: "top: anchor(--anchor top) "
+       value: "anchor(--anchor top)"
+      }
+      {"name":"width","value":"100px"}
+      {"name":"height","value":"100px"}
+      {"name":"top","value":"anchor(--anchor top)"}
+     ]
+     cssText: " width: 100px; height: 100px; top: anchor(--anchor top) "
+     range: "4:24-4:80"
+     styleSheetId: "S0:38"
+    }
+    styleSheetId: "S0:38"
+   }
+   {
+    active: false
+    name: {"range":"5:14-5:21","text":"--large"}
+    origin: "regular"
+    style: {
+     cssProperties: [
+      {"disabled":false,"implicit":false,"name":"width","range":"5:24-5:37","text":"width: 300px;","value":"300px"}
+      {"disabled":false,"implicit":false,"name":"height","range":"5:38-5:52","text":"height: 300px;","value":"300px"}
+      {
+       disabled: false
+       implicit: false
+       name: "top"
+       range: "5:53-5:82"
+       text: "top: anchor(--anchor bottom);"
+       value: "anchor(--anchor bottom)"
+      }
+      {"disabled":false,"implicit":false,"name":"left","range":"5:83-5:94","text":"left: 10px ","value":"10px"}
+      {"name":"width","value":"300px"}
+      {"name":"height","value":"300px"}
+      {"name":"top","value":"anchor(--anchor bottom)"}
+      {"name":"left","value":"10px"}
+     ]
+     cssText: " width: 300px; height: 300px; top: anchor(--anchor bottom); left: 10px "
+     range: "5:23-5:94"
+     styleSheetId: "S0:38"
+    }
+    styleSheetId: "S0:38"
+   }
+  ]
+  inherited: [
+   {
+    matchedCSSRules: [
+     {
+      matchingSelectors: [0]
+      rule: {
+       origin: "regular"
+       selectorList: {
+        selectors: [
+         {
+          range: "1:0-1:3"
+          specificity: {"a":1,"b":0,"c":0,"components":[{"a":1,"b":0,"c":0,"text":"#in"}]}
+          text: "#in"
+         }
+        ]
+        text: "#in"
+       }
+       style: {
+        cssProperties: [
+         {
+          disabled: false
+          implicit: false
+          name: "position"
+          range: "1:6-1:25"
+          text: "position: relative;"
+          value: "relative"
+         }
+         {"disabled":false,"implicit":false,"name":"width","range":"1:26-1:39","text":"width: 200px;","value":"200px"}
+         {
+          disabled: false
+          implicit: false
+          name: "height"
+          range: "1:40-1:54"
+          text: "height: 200px "
+          value: "200px"
+         }
+         {"name":"position","value":"relative"}
+         {"name":"width","value":"200px"}
+         {"name":"height","value":"200px"}
+        ]
+        cssText: " position: relative; width: 200px; height: 200px "
+        range: "1:5-1:54"
+        styleSheetId: "S0:38"
+       }
+       styleSheetId: "S0:38"
+      }
+     }
+    ]
+   }
+   {}
+   {}
+  ]
+  inheritedPseudoElements: [{},{},{}]
+  inlineStyle: {"cssText":"","range":"0:0-0:0","styleSheetId":"inline 0"}
+  matchedCSSRules: [
+   {
+    matchingSelectors: [0]
+    rule: {
+     origin: "regular"
+     selectorList: {
+      selectors: [
+       {"range":"3:0-3:2","specificity":{"a":1,"b":0,"c":0,"components":[{"a":1,"b":0,"c":0,"text":"#a"}]},"text":"#a"}
+      ]
+      text: "#a"
+     }
+     style: {
+      cssProperties: [
+       {"disabled":false,"implicit":false,"name":"width","range":"3:5-3:18","text":"width: 250px;","value":"250px"}
+       {"disabled":false,"implicit":false,"name":"height","range":"3:19-3:33","text":"height: 250px;","value":"250px"}
+       {
+        disabled: false
+        implicit: false
+        name: "position"
+        range: "3:34-3:53"
+        text: "position: absolute;"
+        value: "absolute"
+       }
+       {
+        disabled: false
+        implicit: false
+        name: "position-anchor"
+        range: "3:54-3:80"
+        text: "position-anchor: --anchor;"
+        value: "--anchor"
+       }
+       {
+        disabled: false
+        implicit: false
+        name: "position-try-fallbacks"
+        range: "3:81-3:153"
+        text: "position-try-fallbacks: flip-block, --medium, --no, --large flip-inline "
+        value: "flip-block, --medium, --no, --large flip-inline"
+       }
+       {"name":"width","value":"250px"}
+       {"name":"height","value":"250px"}
+       {"name":"position","value":"absolute"}
+       {"name":"position-anchor","value":"--anchor"}
+       {"name":"position-try-fallbacks","value":"flip-block, --medium, --no, --large flip-inline"}
+      ]
+      cssText: " width: 250px; height: 250px; position: absolute; position-anchor: --anchor; position-try-fallbacks: flip-block, --medium, --no, --large flip-inline "
+      range: "3:4-3:153"
+      styleSheetId: "S0:38"
+     }
+     styleSheetId: "S0:38"
+    }
+   }
+  ]
+  parentLayoutNodeId: 10
+ }
+}
+=== CSS.forcePositionTryOption {"nodeId":"$#a","index":0}
+{"result":{}}
+=== run document.getElementById("d").title += " " + ["offsetWidth", "offsetHeight", "offsetLeft", "offsetTop"].map((k) => document.getElementById("a")[k])
+=== CSS.getMatchedStylesForNode {"nodeId":"$#a"}
+{
+ result: {
+  cssPositionTryRules: [
+   {
+    active: false
+    name: {"range":"4:14-4:22","text":"--medium"}
+    origin: "regular"
+    style: {
+     cssProperties: [
+      {"disabled":false,"implicit":false,"name":"width","range":"4:25-4:38","text":"width: 100px;","value":"100px"}
+      {"disabled":false,"implicit":false,"name":"height","range":"4:39-4:53","text":"height: 100px;","value":"100px"}
+      {
+       disabled: false
+       implicit: false
+       name: "top"
+       range: "4:54-4:80"
+       text: "top: anchor(--anchor top) "
+       value: "anchor(--anchor top)"
+      }
+      {"name":"width","value":"100px"}
+      {"name":"height","value":"100px"}
+      {"name":"top","value":"anchor(--anchor top)"}
+     ]
+     cssText: " width: 100px; height: 100px; top: anchor(--anchor top) "
+     range: "4:24-4:80"
+     styleSheetId: "S0:38"
+    }
+    styleSheetId: "S0:38"
+   }
+   {
+    active: false
+    name: {"range":"5:14-5:21","text":"--large"}
+    origin: "regular"
+    style: {
+     cssProperties: [
+      {"disabled":false,"implicit":false,"name":"width","range":"5:24-5:37","text":"width: 300px;","value":"300px"}
+      {"disabled":false,"implicit":false,"name":"height","range":"5:38-5:52","text":"height: 300px;","value":"300px"}
+      {
+       disabled: false
+       implicit: false
+       name: "top"
+       range: "5:53-5:82"
+       text: "top: anchor(--anchor bottom);"
+       value: "anchor(--anchor bottom)"
+      }
+      {"disabled":false,"implicit":false,"name":"left","range":"5:83-5:94","text":"left: 10px ","value":"10px"}
+      {"name":"width","value":"300px"}
+      {"name":"height","value":"300px"}
+      {"name":"top","value":"anchor(--anchor bottom)"}
+      {"name":"left","value":"10px"}
+     ]
+     cssText: " width: 300px; height: 300px; top: anchor(--anchor bottom); left: 10px "
+     range: "5:23-5:94"
+     styleSheetId: "S0:38"
+    }
+    styleSheetId: "S0:38"
+   }
+  ]
+  inherited: [
+   {
+    matchedCSSRules: [
+     {
+      matchingSelectors: [0]
+      rule: {
+       origin: "regular"
+       selectorList: {
+        selectors: [
+         {
+          range: "1:0-1:3"
+          specificity: {"a":1,"b":0,"c":0,"components":[{"a":1,"b":0,"c":0,"text":"#in"}]}
+          text: "#in"
+         }
+        ]
+        text: "#in"
+       }
+       style: {
+        cssProperties: [
+         {
+          disabled: false
+          implicit: false
+          name: "position"
+          range: "1:6-1:25"
+          text: "position: relative;"
+          value: "relative"
+         }
+         {"disabled":false,"implicit":false,"name":"width","range":"1:26-1:39","text":"width: 200px;","value":"200px"}
+         {
+          disabled: false
+          implicit: false
+          name: "height"
+          range: "1:40-1:54"
+          text: "height: 200px "
+          value: "200px"
+         }
+         {"name":"position","value":"relative"}
+         {"name":"width","value":"200px"}
+         {"name":"height","value":"200px"}
+        ]
+        cssText: " position: relative; width: 200px; height: 200px "
+        range: "1:5-1:54"
+        styleSheetId: "S0:38"
+       }
+       styleSheetId: "S0:38"
+      }
+     }
+    ]
+   }
+   {}
+   {}
+  ]
+  inheritedPseudoElements: [{},{},{}]
+  inlineStyle: {"cssText":"","range":"0:0-0:0","styleSheetId":"inline 0"}
+  matchedCSSRules: [
+   {
+    matchingSelectors: [0]
+    rule: {
+     origin: "regular"
+     selectorList: {
+      selectors: [
+       {"range":"3:0-3:2","specificity":{"a":1,"b":0,"c":0,"components":[{"a":1,"b":0,"c":0,"text":"#a"}]},"text":"#a"}
+      ]
+      text: "#a"
+     }
+     style: {
+      cssProperties: [
+       {"disabled":false,"implicit":false,"name":"width","range":"3:5-3:18","text":"width: 250px;","value":"250px"}
+       {"disabled":false,"implicit":false,"name":"height","range":"3:19-3:33","text":"height: 250px;","value":"250px"}
+       {
+        disabled: false
+        implicit: false
+        name: "position"
+        range: "3:34-3:53"
+        text: "position: absolute;"
+        value: "absolute"
+       }
+       {
+        disabled: false
+        implicit: false
+        name: "position-anchor"
+        range: "3:54-3:80"
+        text: "position-anchor: --anchor;"
+        value: "--anchor"
+       }
+       {
+        disabled: false
+        implicit: false
+        name: "position-try-fallbacks"
+        range: "3:81-3:153"
+        text: "position-try-fallbacks: flip-block, --medium, --no, --large flip-inline "
+        value: "flip-block, --medium, --no, --large flip-inline"
+       }
+       {"name":"width","value":"250px"}
+       {"name":"height","value":"250px"}
+       {"name":"position","value":"absolute"}
+       {"name":"position-anchor","value":"--anchor"}
+       {"name":"position-try-fallbacks","value":"flip-block, --medium, --no, --large flip-inline"}
+      ]
+      cssText: " width: 250px; height: 250px; position: absolute; position-anchor: --anchor; position-try-fallbacks: flip-block, --medium, --no, --large flip-inline "
+      range: "3:4-3:153"
+      styleSheetId: "S0:38"
+     }
+     styleSheetId: "S0:38"
+    }
+   }
+  ]
+  parentLayoutNodeId: 10
+ }
+}
+=== CSS.forcePositionTryOption {"nodeId":"$#a","index":1}
+{"result":{}}
+=== run document.getElementById("d").title += " " + ["offsetWidth", "offsetHeight", "offsetLeft", "offsetTop"].map((k) => document.getElementById("a")[k])
+=== CSS.getMatchedStylesForNode {"nodeId":"$#a"}
+{
+ result: {
+  activePositionFallbackIndex: 0
+  cssPositionTryRules: [
+   {
+    active: false
+    name: {"range":"4:14-4:22","text":"--medium"}
+    origin: "regular"
+    style: {
+     cssProperties: [
+      {"disabled":false,"implicit":false,"name":"width","range":"4:25-4:38","text":"width: 100px;","value":"100px"}
+      {"disabled":false,"implicit":false,"name":"height","range":"4:39-4:53","text":"height: 100px;","value":"100px"}
+      {
+       disabled: false
+       implicit: false
+       name: "top"
+       range: "4:54-4:80"
+       text: "top: anchor(--anchor top) "
+       value: "anchor(--anchor top)"
+      }
+      {"name":"width","value":"100px"}
+      {"name":"height","value":"100px"}
+      {"name":"top","value":"anchor(--anchor top)"}
+     ]
+     cssText: " width: 100px; height: 100px; top: anchor(--anchor top) "
+     range: "4:24-4:80"
+     styleSheetId: "S0:38"
+    }
+    styleSheetId: "S0:38"
+   }
+   {
+    active: false
+    name: {"range":"5:14-5:21","text":"--large"}
+    origin: "regular"
+    style: {
+     cssProperties: [
+      {"disabled":false,"implicit":false,"name":"width","range":"5:24-5:37","text":"width: 300px;","value":"300px"}
+      {"disabled":false,"implicit":false,"name":"height","range":"5:38-5:52","text":"height: 300px;","value":"300px"}
+      {
+       disabled: false
+       implicit: false
+       name: "top"
+       range: "5:53-5:82"
+       text: "top: anchor(--anchor bottom);"
+       value: "anchor(--anchor bottom)"
+      }
+      {"disabled":false,"implicit":false,"name":"left","range":"5:83-5:94","text":"left: 10px ","value":"10px"}
+      {"name":"width","value":"300px"}
+      {"name":"height","value":"300px"}
+      {"name":"top","value":"anchor(--anchor bottom)"}
+      {"name":"left","value":"10px"}
+     ]
+     cssText: " width: 300px; height: 300px; top: anchor(--anchor bottom); left: 10px "
+     range: "5:23-5:94"
+     styleSheetId: "S0:38"
+    }
+    styleSheetId: "S0:38"
+   }
+  ]
+  inherited: [
+   {
+    matchedCSSRules: [
+     {
+      matchingSelectors: [0]
+      rule: {
+       origin: "regular"
+       selectorList: {
+        selectors: [
+         {
+          range: "1:0-1:3"
+          specificity: {"a":1,"b":0,"c":0,"components":[{"a":1,"b":0,"c":0,"text":"#in"}]}
+          text: "#in"
+         }
+        ]
+        text: "#in"
+       }
+       style: {
+        cssProperties: [
+         {
+          disabled: false
+          implicit: false
+          name: "position"
+          range: "1:6-1:25"
+          text: "position: relative;"
+          value: "relative"
+         }
+         {"disabled":false,"implicit":false,"name":"width","range":"1:26-1:39","text":"width: 200px;","value":"200px"}
+         {
+          disabled: false
+          implicit: false
+          name: "height"
+          range: "1:40-1:54"
+          text: "height: 200px "
+          value: "200px"
+         }
+         {"name":"position","value":"relative"}
+         {"name":"width","value":"200px"}
+         {"name":"height","value":"200px"}
+        ]
+        cssText: " position: relative; width: 200px; height: 200px "
+        range: "1:5-1:54"
+        styleSheetId: "S0:38"
+       }
+       styleSheetId: "S0:38"
+      }
+     }
+    ]
+   }
+   {}
+   {}
+  ]
+  inheritedPseudoElements: [{},{},{}]
+  inlineStyle: {"cssText":"","range":"0:0-0:0","styleSheetId":"inline 0"}
+  matchedCSSRules: [
+   {
+    matchingSelectors: [0]
+    rule: {
+     origin: "regular"
+     selectorList: {
+      selectors: [
+       {"range":"3:0-3:2","specificity":{"a":1,"b":0,"c":0,"components":[{"a":1,"b":0,"c":0,"text":"#a"}]},"text":"#a"}
+      ]
+      text: "#a"
+     }
+     style: {
+      cssProperties: [
+       {"disabled":false,"implicit":false,"name":"width","range":"3:5-3:18","text":"width: 250px;","value":"250px"}
+       {"disabled":false,"implicit":false,"name":"height","range":"3:19-3:33","text":"height: 250px;","value":"250px"}
+       {
+        disabled: false
+        implicit: false
+        name: "position"
+        range: "3:34-3:53"
+        text: "position: absolute;"
+        value: "absolute"
+       }
+       {
+        disabled: false
+        implicit: false
+        name: "position-anchor"
+        range: "3:54-3:80"
+        text: "position-anchor: --anchor;"
+        value: "--anchor"
+       }
+       {
+        disabled: false
+        implicit: false
+        name: "position-try-fallbacks"
+        range: "3:81-3:153"
+        text: "position-try-fallbacks: flip-block, --medium, --no, --large flip-inline "
+        value: "flip-block, --medium, --no, --large flip-inline"
+       }
+       {"name":"width","value":"250px"}
+       {"name":"height","value":"250px"}
+       {"name":"position","value":"absolute"}
+       {"name":"position-anchor","value":"--anchor"}
+       {"name":"position-try-fallbacks","value":"flip-block, --medium, --no, --large flip-inline"}
+      ]
+      cssText: " width: 250px; height: 250px; position: absolute; position-anchor: --anchor; position-try-fallbacks: flip-block, --medium, --no, --large flip-inline "
+      range: "3:4-3:153"
+      styleSheetId: "S0:38"
+     }
+     styleSheetId: "S0:38"
+    }
+   }
+  ]
+  parentLayoutNodeId: 10
+ }
+}
+=== CSS.forcePositionTryOption {"nodeId":"$#a","index":3}
+{"result":{}}
+=== run document.getElementById("d").title += " " + ["offsetWidth", "offsetHeight", "offsetLeft", "offsetTop"].map((k) => document.getElementById("a")[k])
+=== CSS.forcePositionTryOption {"nodeId":"$#a","index":4}
+{"result":{}}
+=== run document.getElementById("d").title += " " + ["offsetWidth", "offsetHeight", "offsetLeft", "offsetTop"].map((k) => document.getElementById("a")[k])
+=== CSS.getMatchedStylesForNode {"nodeId":"$#a"}
+{
+ result: {
+  activePositionFallbackIndex: 3
+  cssPositionTryRules: [
+   {
+    active: false
+    name: {"range":"4:14-4:22","text":"--medium"}
+    origin: "regular"
+    style: {
+     cssProperties: [
+      {"disabled":false,"implicit":false,"name":"width","range":"4:25-4:38","text":"width: 100px;","value":"100px"}
+      {"disabled":false,"implicit":false,"name":"height","range":"4:39-4:53","text":"height: 100px;","value":"100px"}
+      {
+       disabled: false
+       implicit: false
+       name: "top"
+       range: "4:54-4:80"
+       text: "top: anchor(--anchor top) "
+       value: "anchor(--anchor top)"
+      }
+      {"name":"width","value":"100px"}
+      {"name":"height","value":"100px"}
+      {"name":"top","value":"anchor(--anchor top)"}
+     ]
+     cssText: " width: 100px; height: 100px; top: anchor(--anchor top) "
+     range: "4:24-4:80"
+     styleSheetId: "S0:38"
+    }
+    styleSheetId: "S0:38"
+   }
+   {
+    active: true
+    name: {"range":"5:14-5:21","text":"--large"}
+    origin: "regular"
+    style: {
+     cssProperties: [
+      {"disabled":false,"implicit":false,"name":"width","range":"5:24-5:37","text":"width: 300px;","value":"300px"}
+      {"disabled":false,"implicit":false,"name":"height","range":"5:38-5:52","text":"height: 300px;","value":"300px"}
+      {
+       disabled: false
+       implicit: false
+       name: "top"
+       range: "5:53-5:82"
+       text: "top: anchor(--anchor bottom);"
+       value: "anchor(--anchor bottom)"
+      }
+      {"disabled":false,"implicit":false,"name":"left","range":"5:83-5:94","text":"left: 10px ","value":"10px"}
+      {"name":"width","value":"300px"}
+      {"name":"height","value":"300px"}
+      {"name":"top","value":"anchor(--anchor bottom)"}
+      {"name":"left","value":"10px"}
+     ]
+     cssText: " width: 300px; height: 300px; top: anchor(--anchor bottom); left: 10px "
+     range: "5:23-5:94"
+     styleSheetId: "S0:38"
+    }
+    styleSheetId: "S0:38"
+   }
+  ]
+  inherited: [
+   {
+    matchedCSSRules: [
+     {
+      matchingSelectors: [0]
+      rule: {
+       origin: "regular"
+       selectorList: {
+        selectors: [
+         {
+          range: "1:0-1:3"
+          specificity: {"a":1,"b":0,"c":0,"components":[{"a":1,"b":0,"c":0,"text":"#in"}]}
+          text: "#in"
+         }
+        ]
+        text: "#in"
+       }
+       style: {
+        cssProperties: [
+         {
+          disabled: false
+          implicit: false
+          name: "position"
+          range: "1:6-1:25"
+          text: "position: relative;"
+          value: "relative"
+         }
+         {"disabled":false,"implicit":false,"name":"width","range":"1:26-1:39","text":"width: 200px;","value":"200px"}
+         {
+          disabled: false
+          implicit: false
+          name: "height"
+          range: "1:40-1:54"
+          text: "height: 200px "
+          value: "200px"
+         }
+         {"name":"position","value":"relative"}
+         {"name":"width","value":"200px"}
+         {"name":"height","value":"200px"}
+        ]
+        cssText: " position: relative; width: 200px; height: 200px "
+        range: "1:5-1:54"
+        styleSheetId: "S0:38"
+       }
+       styleSheetId: "S0:38"
+      }
+     }
+    ]
+   }
+   {}
+   {}
+  ]
+  inheritedPseudoElements: [{},{},{}]
+  inlineStyle: {"cssText":"","range":"0:0-0:0","styleSheetId":"inline 0"}
+  matchedCSSRules: [
+   {
+    matchingSelectors: [0]
+    rule: {
+     origin: "regular"
+     selectorList: {
+      selectors: [
+       {"range":"3:0-3:2","specificity":{"a":1,"b":0,"c":0,"components":[{"a":1,"b":0,"c":0,"text":"#a"}]},"text":"#a"}
+      ]
+      text: "#a"
+     }
+     style: {
+      cssProperties: [
+       {"disabled":false,"implicit":false,"name":"width","range":"3:5-3:18","text":"width: 250px;","value":"250px"}
+       {"disabled":false,"implicit":false,"name":"height","range":"3:19-3:33","text":"height: 250px;","value":"250px"}
+       {
+        disabled: false
+        implicit: false
+        name: "position"
+        range: "3:34-3:53"
+        text: "position: absolute;"
+        value: "absolute"
+       }
+       {
+        disabled: false
+        implicit: false
+        name: "position-anchor"
+        range: "3:54-3:80"
+        text: "position-anchor: --anchor;"
+        value: "--anchor"
+       }
+       {
+        disabled: false
+        implicit: false
+        name: "position-try-fallbacks"
+        range: "3:81-3:153"
+        text: "position-try-fallbacks: flip-block, --medium, --no, --large flip-inline "
+        value: "flip-block, --medium, --no, --large flip-inline"
+       }
+       {"name":"width","value":"250px"}
+       {"name":"height","value":"250px"}
+       {"name":"position","value":"absolute"}
+       {"name":"position-anchor","value":"--anchor"}
+       {"name":"position-try-fallbacks","value":"flip-block, --medium, --no, --large flip-inline"}
+      ]
+      cssText: " width: 250px; height: 250px; position: absolute; position-anchor: --anchor; position-try-fallbacks: flip-block, --medium, --no, --large flip-inline "
+      range: "3:4-3:153"
+      styleSheetId: "S0:38"
+     }
+     styleSheetId: "S0:38"
+    }
+   }
+  ]
+  parentLayoutNodeId: 10
+ }
+}
+=== CSS.forcePositionTryOption {"nodeId":"$#a","index":9}
+{"result":{}}
+=== run document.getElementById("d").title += " " + ["offsetWidth", "offsetHeight", "offsetLeft", "offsetTop"].map((k) => document.getElementById("a")[k])
+=== CSS.forcePositionTryOption {"nodeId":"$#a","index":-1}
+{"error":{"code":-32602,"message":"Index must be non-negative"}}
+=== CSS.forcePositionTryOption {"nodeId":"$#d","index":1}
+{"result":{}}
+=== CSS.forcePositionTryOption {"nodeId":99999,"index":1}
+{"error":{"code":-32000,"message":"Could not find node with given id"}}
+=== CSS.forcePositionTryOption {"nodeId":"$#a"}
+{"result":{}}
+=== run document.getElementById("d").title += " " + ["offsetWidth", "offsetHeight", "offsetLeft", "offsetTop"].map((k) => document.getElementById("a")[k])
+=== CSS.getMatchedStylesForNode {"nodeId":"$#a"}
+{
+ result: {
+  activePositionFallbackIndex: 1
+  cssPositionTryRules: [
+   {
+    active: true
+    name: {"range":"4:14-4:22","text":"--medium"}
+    origin: "regular"
+    style: {
+     cssProperties: [
+      {"disabled":false,"implicit":false,"name":"width","range":"4:25-4:38","text":"width: 100px;","value":"100px"}
+      {"disabled":false,"implicit":false,"name":"height","range":"4:39-4:53","text":"height: 100px;","value":"100px"}
+      {
+       disabled: false
+       implicit: false
+       name: "top"
+       range: "4:54-4:80"
+       text: "top: anchor(--anchor top) "
+       value: "anchor(--anchor top)"
+      }
+      {"name":"width","value":"100px"}
+      {"name":"height","value":"100px"}
+      {"name":"top","value":"anchor(--anchor top)"}
+     ]
+     cssText: " width: 100px; height: 100px; top: anchor(--anchor top) "
+     range: "4:24-4:80"
+     styleSheetId: "S0:38"
+    }
+    styleSheetId: "S0:38"
+   }
+   {
+    active: false
+    name: {"range":"5:14-5:21","text":"--large"}
+    origin: "regular"
+    style: {
+     cssProperties: [
+      {"disabled":false,"implicit":false,"name":"width","range":"5:24-5:37","text":"width: 300px;","value":"300px"}
+      {"disabled":false,"implicit":false,"name":"height","range":"5:38-5:52","text":"height: 300px;","value":"300px"}
+      {
+       disabled: false
+       implicit: false
+       name: "top"
+       range: "5:53-5:82"
+       text: "top: anchor(--anchor bottom);"
+       value: "anchor(--anchor bottom)"
+      }
+      {"disabled":false,"implicit":false,"name":"left","range":"5:83-5:94","text":"left: 10px ","value":"10px"}
+      {"name":"width","value":"300px"}
+      {"name":"height","value":"300px"}
+      {"name":"top","value":"anchor(--anchor bottom)"}
+      {"name":"left","value":"10px"}
+     ]
+     cssText: " width: 300px; height: 300px; top: anchor(--anchor bottom); left: 10px "
+     range: "5:23-5:94"
+     styleSheetId: "S0:38"
+    }
+    styleSheetId: "S0:38"
+   }
+  ]
+  inherited: [
+   {
+    matchedCSSRules: [
+     {
+      matchingSelectors: [0]
+      rule: {
+       origin: "regular"
+       selectorList: {
+        selectors: [
+         {
+          range: "1:0-1:3"
+          specificity: {"a":1,"b":0,"c":0,"components":[{"a":1,"b":0,"c":0,"text":"#in"}]}
+          text: "#in"
+         }
+        ]
+        text: "#in"
+       }
+       style: {
+        cssProperties: [
+         {
+          disabled: false
+          implicit: false
+          name: "position"
+          range: "1:6-1:25"
+          text: "position: relative;"
+          value: "relative"
+         }
+         {"disabled":false,"implicit":false,"name":"width","range":"1:26-1:39","text":"width: 200px;","value":"200px"}
+         {
+          disabled: false
+          implicit: false
+          name: "height"
+          range: "1:40-1:54"
+          text: "height: 200px "
+          value: "200px"
+         }
+         {"name":"position","value":"relative"}
+         {"name":"width","value":"200px"}
+         {"name":"height","value":"200px"}
+        ]
+        cssText: " position: relative; width: 200px; height: 200px "
+        range: "1:5-1:54"
+        styleSheetId: "S0:38"
+       }
+       styleSheetId: "S0:38"
+      }
+     }
+    ]
+   }
+   {}
+   {}
+  ]
+  inheritedPseudoElements: [{},{},{}]
+  inlineStyle: {"cssText":"","range":"0:0-0:0","styleSheetId":"inline 0"}
+  matchedCSSRules: [
+   {
+    matchingSelectors: [0]
+    rule: {
+     origin: "regular"
+     selectorList: {
+      selectors: [
+       {"range":"3:0-3:2","specificity":{"a":1,"b":0,"c":0,"components":[{"a":1,"b":0,"c":0,"text":"#a"}]},"text":"#a"}
+      ]
+      text: "#a"
+     }
+     style: {
+      cssProperties: [
+       {"disabled":false,"implicit":false,"name":"width","range":"3:5-3:18","text":"width: 250px;","value":"250px"}
+       {"disabled":false,"implicit":false,"name":"height","range":"3:19-3:33","text":"height: 250px;","value":"250px"}
+       {
+        disabled: false
+        implicit: false
+        name: "position"
+        range: "3:34-3:53"
+        text: "position: absolute;"
+        value: "absolute"
+       }
+       {
+        disabled: false
+        implicit: false
+        name: "position-anchor"
+        range: "3:54-3:80"
+        text: "position-anchor: --anchor;"
+        value: "--anchor"
+       }
+       {
+        disabled: false
+        implicit: false
+        name: "position-try-fallbacks"
+        range: "3:81-3:153"
+        text: "position-try-fallbacks: flip-block, --medium, --no, --large flip-inline "
+        value: "flip-block, --medium, --no, --large flip-inline"
+       }
+       {"name":"width","value":"250px"}
+       {"name":"height","value":"250px"}
+       {"name":"position","value":"absolute"}
+       {"name":"position-anchor","value":"--anchor"}
+       {"name":"position-try-fallbacks","value":"flip-block, --medium, --no, --large flip-inline"}
+      ]
+      cssText: " width: 250px; height: 250px; position: absolute; position-anchor: --anchor; position-try-fallbacks: flip-block, --medium, --no, --large flip-inline "
+      range: "3:4-3:153"
+      styleSheetId: "S0:38"
+     }
+     styleSheetId: "S0:38"
+    }
+   }
+  ]
+  parentLayoutNodeId: 10
+ }
+}
+=== CSS.forcePositionTryOption {"nodeId":"$#a","index":0}
+{"result":{}}
+=== CSS.disable
+{"result":{}}
+=== run document.getElementById("d").title += " " + ["offsetWidth", "offsetHeight", "offsetLeft", "offsetTop"].map((k) => document.getElementById("a")[k])
+=== DOM.getDocument {"depth":-1}
+{
+ result: {
+  root: {
+   backendNodeId: 1
+   baseURL: "SITE/"
+   childNodeCount: 2
+   children: [
+    {
+     backendNodeId: 2
+     localName: ""
+     nodeId: 16
+     nodeName: "html"
+     nodeType: 10
+     nodeValue: ""
+     parentId: 15
+     publicId: ""
+     systemId: ""
+    }
+    {
+     backendNodeId: 3
+     childNodeCount: 2
+     children: [
+      {
+       backendNodeId: 4
+       childNodeCount: 2
+       children: [
+        {
+         backendNodeId: 5
+         childNodeCount: 1
+         children: [{"backendNodeId":6,"localName":"","nodeId":20,"nodeName":"#text","nodeType":3,"nodeValue":"t","parentId":19}]
+         localName: "title"
+         nodeId: 19
+         nodeName: "TITLE"
+         nodeType: 1
+         nodeValue: ""
+         parentId: 18
+        }
+        {
+         backendNodeId: 7
+         childNodeCount: 1
+         children: [
+          {
+           backendNodeId: 8
+           localName: ""
+           nodeId: 22
+           nodeName: "#text"
+           nodeType: 3
+           nodeValue: "\n#in { position: relative; width: 200px; height: 200px }\n#to { position: relative; anchor-name: --anchor; top: 50px; left: 50px; width: 20px; height: 20px }\n#a { width: 250px; height: 250px; position: absolute; position-anchor: --anchor; position-try-fallbacks: flip-block, --medium, --no, --large flip-inline }\n@position-try --medium { width: 100px; height: 100px; top: anchor(--anchor top) }\n@position-try --large { width: 300px; height: 300px; top: anchor(--anchor bottom); left: 10px }\n"
+           parentId: 21
+          }
+         ]
+         localName: "style"
+         nodeId: 21
+         nodeName: "STYLE"
+         nodeType: 1
+         nodeValue: ""
+         parentId: 18
+        }
+       ]
+       localName: "head"
+       nodeId: 18
+       nodeName: "HEAD"
+       nodeType: 1
+       nodeValue: ""
+       parentId: 17
+      }
+      {
+       backendNodeId: 9
+       childNodeCount: 2
+       children: [
+        {
+         attributes: ["id","in"]
+         backendNodeId: 10
+         childNodeCount: 2
+         children: [
+          {
+           attributes: ["id","to"]
+           backendNodeId: 11
+           childNodeCount: 0
+           localName: "div"
+           nodeId: 25
+           nodeName: "DIV"
+           nodeType: 1
+           nodeValue: ""
+           parentId: 24
+          }
+          {
+           attributes: ["id","a"]
+           backendNodeId: 12
+           childNodeCount: 0
+           localName: "div"
+           nodeId: 26
+           nodeName: "DIV"
+           nodeType: 1
+           nodeValue: ""
+           parentId: 24
+          }
+         ]
+         localName: "div"
+         nodeId: 24
+         nodeName: "DIV"
+         nodeType: 1
+         nodeValue: ""
+         parentId: 23
+        }
+        {
+         attributes: [
+          "id"
+          "d"
+          "title"
+          " 100,100,0,50 250,250,0,20 250,250,0,20 250,250,0,20 300,300,-110,70 250,250,0,20 100,100,0,50 100,100,0,50"
+         ]
+         backendNodeId: 13
+         childNodeCount: 1
+         children: [
+          {"backendNodeId":14,"localName":"","nodeId":28,"nodeName":"#text","nodeType":3,"nodeValue":"d","parentId":27}
+         ]
+         localName: "p"
+         nodeId: 27
+         nodeName: "P"
+         nodeType: 1
+         nodeValue: ""
+         parentId: 23
+        }
+       ]
+       localName: "body"
+       nodeId: 23
+       nodeName: "BODY"
+       nodeType: 1
+       nodeValue: ""
+       parentId: 17
+      }
+     ]
+     localName: "html"
+     nodeId: 17
+     nodeName: "HTML"
+     nodeType: 1
+     nodeValue: ""
+     parentId: 15
+    }
+   ]
+   compatibilityMode: "NoQuirksMode"
+   documentURL: "SITE/"
+   localName: ""
+   nodeId: 15
+   nodeName: "#document"
+   nodeType: 9
+   nodeValue: ""
+   xmlVersion: ""
+  }
+ }
+}

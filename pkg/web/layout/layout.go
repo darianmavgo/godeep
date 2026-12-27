@@ -70,6 +70,7 @@ type Box struct {
 	Children []*Box // in the order of the document
 	Lines    []Line
 	Layer    bool         // it's among the Layers of a box further out, and not painted with what holds it
+	Place    int32        // which of the places to try it is at, 1 for the first, 0 for its own
 	over     int32        // the place in the top layer of what has no element: a menu
 	rank     int32        // its place among the items it is painted with, 0 if that is the one in Children
 	Layers   []Layer      // if it's a stacking context

@@ -58,6 +58,7 @@ type Rule struct {
 	early  *Compound        // with scopes: what an element has to be whatever its root is
 	traced Selector         // stands for Sel in features then
 	moves  bool             // it declares some of the seldom
+	starts bool             // it is in @starting-style
 	near   uint16           // how close the root of the scope is, of a rule that matched
 }
 
@@ -196,6 +197,15 @@ func consumeAt(s string, i int, p *parents, origin Origin, order *int, rules *[]
 		}
 	case "scope":
 		*rules = append(*rules, parseScope(prelude, body, p, origin, order)...)
+	case "starting-style":
+		if strings.TrimSpace(prelude) != "" {
+			break
+		}
+		inner := parse(body)
+		for i := range inner {
+			inner[i].starts = true
+		}
+		*rules = append(*rules, inner...)
 	case "supports":
 		if Supports == nil || Supports(prelude) {
 			*rules = append(*rules, parse(body)...)

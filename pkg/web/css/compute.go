@@ -26,6 +26,7 @@ type BoxShadow struct {
 
 type Style struct {
 	on                      *Screen // what it was computed for; not a part of what it says
+	starting                bool    // with the rules of @starting-style
 	Display                 string
 	Color                   color.NRGBA
 	Shades                  map[propID]*shade // the colors that aren't one of the old ones, as they were written
