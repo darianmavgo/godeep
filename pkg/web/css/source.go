@@ -254,6 +254,9 @@ func (r *SourceRule) Specificity(i int) (all [3]int, of []SelectorPart) {
 		for k := range all {
 			all[k] += spec[k]
 		}
+		if t[0] == '[' {
+			t = attrText(t)
+		}
 		of = append(of, SelectorPart{TwoColons(t), spec})
 	}
 	return all, of

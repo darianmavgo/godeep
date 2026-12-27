@@ -85,6 +85,19 @@ func (p *Page) computedStyle(n *dom.Node, prop string, laid bool) string {
 	if strings.Contains(v, `url("`) {
 		v = p.wholeURLs(v)
 	}
+	if n.NS != "" && n.Parent != nil {
+		inner := n.Tag == "svg" && n.Parent.NS != ""
+		switch {
+		case name == "overflow-clip-margin" && n.Tag == "svg" && v == "0px":
+			return "content-box"
+		case inner && (name == "width" || name == "height") && n.HasAttr(name): // its attributes are no declarations
+			return "auto"
+		case name == "display" && v == "none" && (n.Tag == "style" || n.Tag == "script" || n.Tag == "title"):
+			return "inline"
+		case name == "display" && v == "inline" && (n.Tag == "text" || n.Tag == "foreignObject"):
+			return "block"
+		}
+	}
 	switch name {
 	case "grid-template-columns", "grid-template-rows":
 		if !strings.HasSuffix(st.Display, "grid") || strings.HasPrefix(v, "subgrid") {
@@ -105,7 +118,7 @@ func (p *Page) computedStyle(n *dom.Node, prop string, laid bool) string {
 			return strings.Join(out, " ")
 		}
 	case "width", "height":
-		if v == "auto" && n.NS != "" && n.Tag != "svg" && n.HasAttr(name) {
+		if v == "auto" && n.NS != "" && n.Tag != "svg" && n.Tag != "use" && n.HasAttr(name) {
 			if f, err := strconv.ParseFloat(n.Get(name), 64); err == nil {
 				return pxText(f)
 			}
@@ -117,7 +130,7 @@ func (p *Page) computedStyle(n *dom.Node, prop string, laid bool) string {
 			}
 		}
 	case "min-width", "min-height":
-		if v == "auto" && !p.isItem(n) {
+		if v == "auto" && (!p.isItem(n) || p.undrawn(n.Above()) || st.Position == "absolute" || st.Position == "fixed") {
 			return "0px"
 		}
 	case "top", "right", "bottom", "left":
@@ -250,4 +263,14 @@ func pxText(v float64) string {
 		v = 0 // not -0
 	}
 	return strconv.FormatFloat(v, 'g', 6, 64) + "px"
+}
+
+// undrawn reports whether n is in something that isn't displayed.
+func (p *Page) undrawn(n *dom.Node) bool {
+	for ; n != nil; n = n.Above() {
+		if st := p.Styles[n]; st != nil && st.Display == "none" {
+			return true
+		}
+	}
+	return false
 }

@@ -1459,6 +1459,8 @@ func flattenSVGPath(d string, k float64) []subpath {
 		if (d[i] >= 'A' && d[i] <= 'Z') || (d[i] >= 'a' && d[i] <= 'z') {
 			cmd = d[i]
 			i++
+		} else if cmd == 0 || cmd|0x20 == 'z' { // nothing takes a number here: what is wrong ends it
+			break
 		}
 		switch cmd {
 		case 'M', 'm':

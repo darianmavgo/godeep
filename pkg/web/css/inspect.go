@@ -246,6 +246,20 @@ func inOrder(l []hit) (out []Matched) {
 // has of several attributes, or gives its cells.
 func Hints(n *dom.Node) (out [][2]string) {
 	for _, name := range n.AttrNames() {
+		if name == "xml:lang" || name == "lang" && !(n.NS != "" && n.HasAttr("xml:lang")) {
+			if l := n.Attr[name]; l != "" {
+				out = append(out, [2]string{"-webkit-locale", strconv.Quote(l)})
+			} else {
+				out = append(out, [2]string{"-webkit-locale", "auto"})
+			}
+			continue
+		}
+		if n.NS != "" {
+			if prop, val, ok := svgHint(n, name); ok {
+				out = append(out, [2]string{prop, val})
+			}
+			continue
+		}
 		one := *n
 		one.Attr = map[string]string{name: n.Attr[name]}
 		for _, k := range []string{"type", "href"} { // what some others count for
@@ -346,9 +360,12 @@ func hintsOf(n *dom.Node) (out [][2]string) {
 		length("height", "height")
 	}
 	if n.HasAttr("dir") {
-		if d := dirOf(n); d != "" {
+		if strings.EqualFold(n.Get("dir"), "auto") {
+			if n.Tag != "bdo" && n.Tag != "textarea" && n.Tag != "pre" {
+				hint("unicode-bidi", isolation(n))
+			}
+		} else if d := dirOf(n); d != "" {
 			hint("direction", d)
-			hint("unicode-bidi", isolation(n))
 		}
 	}
 	hints(n, hint)
@@ -427,7 +444,10 @@ func SelectorText(s string) string {
 			case c == '"' || c == '\'':
 				end = skipString(t, i)
 			case c == '[':
-				end = closeAt(t, i, ']') + 1
+				end = min(closeAt(t, i, ']')+1, len(t))
+				b.WriteString(attrText(t[i:end]))
+				i = end - 1
+				continue
 			case c == '(':
 				end = closeAt(t, i, ')') + 1
 			case isSpace(c) || strings.IndexByte(">+~", c) >= 0:
@@ -630,4 +650,36 @@ func (s *Source) OwnedBy(owner *dom.Node) {
 	}
 	i := 0
 	each(func(r *Rule) { *r, i = rules[i], i+1 })
+}
+
+// attrText is an attribute selector, with its brackets, as scripts read it.
+func attrText(s string) string {
+	in := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(s, "["), "]"))
+	at := strings.IndexByte(in, '=')
+	if at < 0 || !strings.HasSuffix(s, "]") {
+		return "[" + in + "]"
+	}
+	op := at
+	if at > 0 && strings.IndexByte("~|^$*", in[at-1]) >= 0 {
+		op--
+	}
+	name, val, flag := strings.TrimSpace(in[:op]), strings.TrimSpace(in[at+1:]), ""
+	if val == "" {
+		return s
+	}
+	end := len(val)
+	if val[0] == '"' || val[0] == '\'' {
+		end = min(skipString(val, 0), len(val))
+	} else if i := strings.IndexFunc(val, func(r rune) bool { return r == ' ' || r == '\t' || r == '\n' }); i >= 0 {
+		end = i
+	}
+	if f := strings.TrimSpace(val[end:]); f != "" {
+		flag = " " + strings.ToLower(f)
+	}
+	if val = val[:end]; val[0] == '\'' && !strings.ContainsAny(val, `"\`) {
+		val = `"` + strings.Trim(val, "'") + `"`
+	} else if val[0] != '"' && !strings.Contains(val, `\`) {
+		val = `"` + val + `"`
+	}
+	return "[" + name + in[op:at+1] + val + flag + "]"
 }

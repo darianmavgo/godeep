@@ -2081,7 +2081,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		} else {
 			st.TextAlign = preparseDecl("text-align", strVal(propTextAlign)).strVal
 		}
-		if strings.HasSuffix(st.TextAlign, "match-parent") {
+		if st.TextAlign == "-webkit-match-parent" {
 			if st.TextAlign = parent.TextAlign; strings.HasPrefix(parent.AlignWord, "-") {
 				st.TextAlign = parent.AlignWord
 			}

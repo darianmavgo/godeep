@@ -87,7 +87,7 @@ func block(o *openSheet, props []css.SourceProp) obj {
 		if !p.OK {
 			d.ParsedOK = &no
 		}
-		for _, l := range js.Longhands(p.Name, value) {
+		for _, l := range js.Longhands(p.Name, beforeVar(value)) {
 			if o == nil || slices.Contains(wide, strings.ToLower(value)) {
 				break
 			}
@@ -112,7 +112,7 @@ func block(o *openSheet, props []css.SourceProp) obj {
 			strong[l], hidden[l] = p.Important, false
 			if from[l] = name; l == name {
 				from[l] = ""
-			} else if name == "border" {
+			} else if name == "border" && !hasVar(value) {
 				for _, s := range partsOfBorder {
 					if slices.Contains(js.ShorthandParts(s), l) {
 						from[l] = s
@@ -142,7 +142,17 @@ func block(o *openSheet, props []css.SourceProp) obj {
 		list = append(list, one)
 		if s := from[d.Name]; s != "" && !said[s] {
 			said[s] = true
-			e := obj{"name": s, "value": plain(js.ShorthandOf(s, set), d.Important)}
+			v := js.ShorthandOf(s, set)
+			if v == "" { // its parts, one by one
+				var parts []string
+				for _, l := range set {
+					if from[l.Name] == s && !hidden[l.Name] && l.Value != "" && l.Value != "initial" {
+						parts = append(parts, l.Value)
+					}
+				}
+				v = strings.Join(parts, " ")
+			}
+			e := obj{"name": s, "value": plain(v, d.Important)}
 			if d.Important {
 				e["important"] = true
 			}
@@ -183,12 +193,19 @@ func hintStyle(n *dom.Node) obj {
 	}
 	b := block(nil, props)
 	b["shorthandEntries"] = []obj{}
-	if slices.ContainsFunc(props, func(p css.SourceProp) bool { return p.Name == "aspect-ratio" }) { // said twice
-		list := []declaration{}
+	if n.NS != "" || slices.ContainsFunc(props, func(p css.SourceProp) bool { return p.Name == "aspect-ratio" || p.Name == "-webkit-locale" }) { // said twice, or known only here
+		list, shorts := []declaration{}, []obj{}
 		for _, p := range props {
+			if parts := js.Longhands(p.Name, p.Value); parts != nil && n.NS != "" {
+				for _, l := range parts {
+					list = append(list, declaration{Name: l.Name, Value: l.Value})
+				}
+				shorts = append(shorts, obj{"name": p.Name, "value": p.Value})
+				continue
+			}
 			list = append(list, declaration{Name: p.Name, Value: p.Value})
 		}
-		b["cssProperties"] = list
+		b["cssProperties"], b["shorthandEntries"] = list, shorts
 	}
 	return b
 }
@@ -802,4 +819,19 @@ func (a *styles) environment(*Call) (any, error) {
 		v["safe-area-inset-"+n], v["safe-area-max-inset-"+n] = "0px", "0px"
 	}
 	return obj{"environmentVariables": v}, nil
+}
+
+func hasVar(value string) bool { return strings.Contains(strings.ToLower(value), "var(") }
+
+// beforeVar is what of a value comes before a variable: Chromium's list of what a
+// shorthand sets reads no further. It is empty if the variable is within a function.
+func beforeVar(value string) string {
+	at := strings.Index(strings.ToLower(value), "var(")
+	if at < 0 {
+		return value
+	}
+	if at = strings.LastIndexAny(value[:at], " \t\n,/(") + 1; strings.Count(value[:at], "(") != strings.Count(value[:at], ")") {
+		return ""
+	}
+	return strings.TrimSpace(value[:at])
 }
