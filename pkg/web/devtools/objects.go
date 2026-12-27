@@ -34,15 +34,17 @@ func (d *tree) resolve(c *Call) (any, error) {
 	if n == nil {
 		return nil, errors.New("No node with given id found")
 	}
-	// The console has the scripts of the tab's own page only, not those of frames.
-	w, err := d.s.run.world()
+	page := d.t.Page(n)
+	w, err := d.s.run.of(page)
 	if err != nil {
 		return nil, err
 	}
-	if d.t.Page(n) != w.page || in.World != nil && *in.World != w.id {
-		return nil, errors.New("Node with given id does not belong to the document")
+	if in.World != nil {
+		if w = d.s.run.at(*in.World); w == nil || !w.page.Reaches(page) {
+			return nil, errors.New("Node with given id does not belong to the document")
+		}
 	}
-	o, err := d.s.NodeObject(n, in.Group)
+	o, err := d.s.run.nodeObject(w, n, page, in.Group)
 	if err != nil {
 		return nil, err
 	}
@@ -78,55 +80,79 @@ func (b *breaker) listeners(c *Call) (any, error) {
 		return nil, err
 	}
 	out := []eventListener{}
-	w.page.Runtime.Do(false, 0, func(ctx context.Context) {
-		var capturing, others []eventListener
-		add := func(v value.Value, n *dom.Node) error {
-			l, err := w.page.Runtime.HeardAt(ctx, v)
+	var capturing, others []eventListener
+	add := func(ctx context.Context, at *world, v value.Value, n *dom.Node) error {
+		l, err := at.page.Runtime.HeardAt(ctx, v)
+		if err != nil {
+			return err
+		}
+		for _, h := range l {
+			of, f := b.s.run.home(at, h.Func)
+			if of != w && !in.Pierce {
+				continue // of the scripts of another page
+			}
+			if of != at {
+				_, h.Given = b.s.run.home(at, h.Given)
+				h.Func = f
+			}
+			one, err := b.listener(of, o.group, h)
 			if err != nil {
 				return err
 			}
-			for _, h := range l {
-				one, err := b.listener(w, o.group, h)
-				if err != nil {
-					return err
-				}
-				if n != nil {
-					one.Node = b.t.Backend(n)
-				}
-				if h.Capture {
-					capturing = append(capturing, one)
-				} else {
-					others = append(others, one)
-				}
+			if n != nil {
+				one.Node = b.t.Backend(n)
 			}
-			return nil
+			if h.Capture {
+				capturing = append(capturing, one)
+			} else {
+				others = append(others, one)
+			}
 		}
-		n := js.NodeOf(o.v)
-		if n == nil {
-			err = add(o.v, nil)
-		} else {
-			depth := 1
-			if in.Depth != nil {
-				if depth = *in.Depth; depth < 0 {
-					depth = math.MaxInt
+		return nil
+	}
+	n := w.page.Runtime.NodeBehind(o.v)
+	if n == nil {
+		home, v := b.s.run.home(w, o.v)
+		home.page.Runtime.Do(false, 0, func(ctx context.Context) { err = add(ctx, home, v, nil) })
+	} else {
+		depth := 1
+		if in.Depth != nil {
+			if depth = *in.Depth; depth < 0 {
+				depth = math.MaxInt
+			}
+		}
+		var l []*dom.Node
+		b.below(n, depth, in.Pierce, func(n *dom.Node) { l = append(l, n) })
+		for len(l) > 0 && err == nil { // the nodes of a page at a time
+			at := w
+			page := b.t.Page(l[0])
+			if page != nil && page != w.page {
+				if at, err = b.s.run.of(page); err != nil {
+					break
 				}
 			}
-			b.below(n, depth, in.Pierce, func(n *dom.Node) {
-				if err != nil {
-					return
-				}
-				var v value.Value
-				if v, err = w.page.Runtime.NodeValue(ctx, n); err == nil {
-					err = add(v, n)
+			k := 1
+			for k < len(l) && b.t.Page(l[k]) == page {
+				k++
+			}
+			at.page.Runtime.Do(false, 0, func(ctx context.Context) {
+				for _, n := range l[:k] {
+					var v value.Value
+					if v, err = at.page.Runtime.NodeValue(ctx, n); err == nil {
+						err = add(ctx, at, v, n)
+					}
+					if err != nil {
+						return
+					}
 				}
 			})
+			l = l[k:]
 		}
-		out = append(append(out, capturing...), others...)
-	})
+	}
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"listeners": out}, nil
+	return map[string]any{"listeners": append(append(out, capturing...), others...)}, nil
 }
 
 func (b *breaker) listener(w *world, group string, h js.Heard) (l eventListener, err error) {
@@ -158,6 +184,11 @@ func (b *breaker) below(n *dom.Node, depth int, pierce bool, fn func(*dom.Node))
 	}
 	if pierce && n.ShadowRoot != nil {
 		b.below(n.ShadowRoot, depth, pierce, fn)
+	}
+	if pierce {
+		if doc := b.t.frameDoc(n); doc != nil {
+			b.below(doc, depth, pierce, fn)
+		}
 	}
 	for _, c := range b.t.inner(n) {
 		b.below(c, depth, pierce, fn)

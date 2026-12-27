@@ -21,7 +21,7 @@ type Inspector struct {
 	*Isolate
 	// Client, if set, knows the objects of the host: their subtype, "" for others,
 	// and their description, "" for the usual one.
-	Client func(v V) (subtype, description string)
+	Client func(in *Inspector, v V) (subtype, description string)
 
 	describing []*value.Object
 	at         *DebugFrame // where Pure looks for variables first, or nil
@@ -81,6 +81,9 @@ func (in *Inspector) ClassName(v V) string {
 		o = at.Object(in.shapes)
 	} else if p != nil {
 		if p.Far != nil {
+			if home, x := in.home(v); home != nil {
+				return home.ClassName(x)
+			}
 			return "Object"
 		}
 		if v.IsCallable() {
@@ -125,9 +128,12 @@ func (in *Inspector) Describe(ctx Ctx, v V) (subtype, text string) {
 	if v.Kind() == value.KindNull {
 		return "null", "null"
 	}
+	if home, x := in.home(v); home != nil {
+		return home.Describe(ctx, x)
+	}
 	o := v.Object(in.shapes)
 	if in.Client != nil {
-		if sub, text := in.Client(v); sub != "" {
+		if sub, text := in.Client(in, v); sub != "" {
 			switch {
 			case text != "":
 			case sub == "error":
@@ -147,9 +153,6 @@ func (in *Inspector) Describe(ctx Ctx, v V) (subtype, text string) {
 		return "array", in.counted(v, v.Arr().Len())
 	}
 	if p := o.ProxyData(); p != nil && !p.Host {
-		if p.Far != nil {
-			return "", "Object"
-		}
 		if p.Target.IsObject() {
 			return "proxy", "Proxy(" + in.ClassName(p.Target) + ")"
 		}
@@ -208,6 +211,18 @@ func (in *Inspector) Describe(ctx Ctx, v V) (subtype, text string) {
 		return "array", in.counted(v, n)
 	}
 	return "", in.ClassName(v)
+}
+
+// home is an Inspector of the page of v, and v as that has it, if v is of another page.
+func (in *Inspector) home(v V) (*Inspector, V) {
+	if !IsFar(v) {
+		return nil, v
+	}
+	iso, x := in.ForHome(v, v)
+	if iso == nil || IsFar(x) {
+		return nil, v
+	}
+	return &Inspector{Isolate: iso, Client: in.Client}, x
 }
 
 func (in *Inspector) counted(v V, n int) string {

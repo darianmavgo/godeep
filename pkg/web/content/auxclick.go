@@ -77,7 +77,7 @@ func (p *Page) PressOther(docX, docY float64, button int, currentFocus *dom.Node
 		res.Changed = true
 	}
 	host := EditHost(target)
-	for cur := target; cur != nil; cur = cur.Up() {
+	for cur := target; cur != nil; cur = cur.Above() {
 		if cur == host || takesFocus(cur) && (host == nil || cur.Tag == "button") {
 			if cur != currentFocus {
 				p.dispatchFocus(currentFocus, cur)
@@ -167,7 +167,7 @@ func (p *Page) ReleaseOther(docX, docY float64, button int, currentFocus *dom.No
 	if prevented || button != MiddleButton {
 		return res
 	}
-	for cur := clicked; cur != nil; cur = cur.Up() {
+	for cur := clicked; cur != nil; cur = cur.Above() {
 		if cur.Type == dom.TypeElement && cur.Tag == "a" && cur.Get("href") != "" && EditHost(cur) == nil {
 			if to, err := p.Resolve(cur.Get("href")); err == nil && !isJavaScript(cur.Get("href")) {
 				res.Navigate, res.From = to, p.Referral(to, cur)

@@ -47,6 +47,8 @@ type ConsoleEntry struct {
 	Source string `json:"source,omitempty"`
 	URL    string `json:"url,omitempty"`  // what it is about, for a note
 	Line   int    `json:"line,omitempty"` // in that, counting from 1; 0 if none is known
+	// Request names the request that it is about: NetworkEntry.Request.
+	Request string `json:"request,omitempty"`
 }
 
 // NetworkEntry records one HTTP/resource/fetch request performed for the page.
@@ -72,6 +74,8 @@ type NetworkEntry struct {
 	// strict-origin-when-cross-origin from the page URL (fetch.ReferrerHeader,
 	// which readRef and fetch() send); "" for documents and WebSockets.
 	Referer string `json:"referer,omitempty"`
+	// Request is the request's name in the developer tools' Network domain, "" if it has none.
+	Request string `json:"request,omitempty"`
 }
 
 const (
@@ -136,6 +140,11 @@ func (p *Page) showConsole(level, text, source string) {
 	p.DevToolsRev++
 }
 
+func (p *Page) noteStatus(status int, address, request string) {
+	p.showEntry(ConsoleEntry{Source: FromNetwork, Level: "error", URL: address, Request: request,
+		Text: fmt.Sprintf("Failed to load resource: the server responded with a status of %d (%s)", status, http.StatusText(status))})
+}
+
 // AddNetwork appends a network request entry and bumps DevToolsRev.
 func (p *Page) AddNetwork(e NetworkEntry) {
 	if p == nil {
@@ -149,7 +158,7 @@ func (p *Page) AddNetwork(e NetworkEntry) {
 		return
 	}
 	if e.Status >= 400 {
-		p.showNote(FromNetwork, "error", fmt.Sprintf("Failed to load resource: the server responded with a status of %d (%s)", e.Status, http.StatusText(e.Status)), e.URL, 0)
+		p.noteStatus(e.Status, e.URL, e.Request)
 	}
 	p.devtoolsMu.Lock()
 	defer p.devtoolsMu.Unlock()
@@ -595,7 +604,7 @@ func (p *Page) EnsureJS() error {
 	} else {
 		_, _ = rt.Call("__timeVisible", "visible", 0)
 	}
-	p.setBreaks(false)
+	p.setBreaks(Breaks{})
 	p.tellArrival(p.arrival)
 	rt.OnLong = func(begun, took float64) {
 		_, _ = rt.Call("__longTask", begun, took)
@@ -630,6 +639,9 @@ func (p *Page) EnsureJS() error {
 	}
 	if p.inspected != nil {
 		p.inspected.begins(p.loading(), p)
+	}
+	if p.shownBy.page != nil {
+		p.engineCame()
 	}
 	return nil
 }
@@ -847,6 +859,11 @@ func (p *Page) refreshStyles() {
 		styled = func(int) {}
 	}
 	restyled := res.Elements > 0
+	if restyled {
+		for _, fn := range p.sheets.styled {
+			(*fn)()
+		}
+	}
 	p.addTexts(&res)
 	if !restyled && len(res.Resized) == 0 {
 		return
@@ -1485,7 +1502,11 @@ func rebindBoxStyles(b *layout.Box, styles map[*dom.Node]*css.Style) {
 func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(func()) bool, settle time.Duration, staticIframes ...[]*dom.Node) error {
 	if p.Live() { // the first part of the document had no script
 		var err error
-		if !p.take(func() { err = p.EnsureJS() }) {
+		if !p.take(func() {
+			if err = p.EnsureJS(); err == nil && p.onBegins != nil {
+				p.onBegins(p)
+			}
+		}) {
 			return ctx.Err()
 		} else if err != nil {
 			return err
@@ -1494,7 +1515,14 @@ func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(fun
 		if err := p.EnsureJS(); err != nil {
 			return err
 		}
+		if p.turn != nil && !p.turn(p.engineCame) {
+			return ctx.Err()
+		}
 		p.ctx, p.onLive = ctx, live
+		if p.onBegins != nil {
+			p.begun = p.onBegins(p)
+			defer p.toOwner(false)
+		}
 	}
 	var scripts []*dom.Node
 	p.wholeDoc(func(n *dom.Node) {
@@ -1600,12 +1628,24 @@ func (p *Page) goLive() {
 		_, _ = p.Runtime.Call("__autofocus")
 	}
 	p.liveTo.Store(true) // the owner may ask as soon as it has the page
+	begun := p.begun
+	p.toOwner(true)
 	if turn := p.onLive(p); turn != nil {
 		p.turn = turn
 	} else {
+		if begun != nil {
+			begun(false)
+		}
 		p.liveTo.Store(false)
 	}
 	p.onLive = nil
+}
+
+func (p *Page) toOwner(live bool) {
+	if fn := p.begun; fn != nil {
+		p.begun = nil
+		fn(live)
+	}
 }
 
 // Live reports whether Options.OnLive has had the page.
@@ -1978,6 +2018,7 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, dynamic bool, complete f
 						Method:     "GET",
 						URL:        resolved,
 						Status:     statusOf(err),
+						Request:    requestOf(err),
 						DurationMS: dur.Milliseconds(),
 						Error:      err.Error(),
 					})
@@ -2108,6 +2149,7 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 				Method:     "GET",
 				URL:        resolved,
 				Status:     statusOf(err),
+				Request:    requestOf(err),
 				DurationMS: dur.Milliseconds(),
 				Error:      err.Error(),
 				Origin:     scriptOrigin,
@@ -2176,7 +2218,10 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 	} else if from = ""; fallbackName != madeByScript {
 		from = p.URL
 	}
-	if err := p.Runtime.EvalAt(code, from, line, col); err != nil {
+	after := p.stopsAt("scriptFirstStatement", "")
+	err := p.Runtime.EvalAt(code, from, line, col)
+	after()
+	if err != nil {
 		p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", name, err))
 	}
 	_, _ = p.Runtime.Call("__setCurrentScript", 0)
@@ -3325,8 +3370,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if p.Base != nil {
 			u = fetch.Resolve(p.Base, u)
 		}
-		if p.breaks.request != nil {
-			p.breaks.request(u.String())
+		if p.breaks.Request != nil {
+			p.breaks.Request(u.String())
 		}
 		if u.Scheme == "file" { // as in Chromium, not even from a file
 			p.Runtime.Post(func() {
@@ -3500,7 +3545,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				entry.Error = err.Error()
 			}
 			if ans.res != nil {
-				entry.Status = ans.res.StatusCode
+				entry.Status, entry.Request = ans.res.StatusCode, ans.res.Request
 				if ans.res.URL != "" {
 					entry.URL = ans.res.URL
 				}
@@ -3840,8 +3885,26 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		return nil, nil
 	case "willHear":
-		if p.breaks.event != nil {
-			p.breaks.event(fmt.Sprint(a[1]), fmt.Sprint(a[2]))
+		if p.breaks.Event != nil {
+			if after := p.breaks.Event(fmt.Sprint(a[1]), fmt.Sprint(a[2])); after != nil {
+				p.hearing = append(p.hearing, after)
+				return true, nil
+			}
+		}
+		return false, nil
+	case "atPlace":
+		if p.breaks.Place != nil {
+			if after := p.breaks.Place(fmt.Sprint(a[1]), ""); after != nil {
+				p.hearing = append(p.hearing, after)
+				return true, nil
+			}
+		}
+		return false, nil
+	case "hasHeard":
+		if i := len(p.hearing) - 1; i >= 0 {
+			after := p.hearing[i]
+			p.hearing = p.hearing[:i]
+			after()
 		}
 		return nil, nil
 	case "wheelHeard":
@@ -4296,7 +4359,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 			}
 		}
 		tell := func(dur time.Duration, size int, err error) {
-			e := NetworkEntry{Kind: "iframe", Method: req.Method, URL: finalURL, Status: res.StatusCode, DurationMS: dur.Milliseconds(), Bytes: size}
+			e := NetworkEntry{Kind: "iframe", Method: req.Method, URL: finalURL, Status: res.StatusCode, Request: res.Request, DurationMS: dur.Milliseconds(), Bytes: size}
 			if err != nil {
 				e.Error = err.Error()
 			}

@@ -1646,7 +1646,7 @@
     const s = wrap(r[0]);
     if (!s._host) {
       Object.setPrototypeOf(s, ShadowRoot.prototype);
-      s._host = el; s._mode = r[1]; s._declared = r[2]; s._clonable = r[3];
+      s._host = el; s._mode = r[1]; s._declared = r[2]; s._clonable = r[3]; s._delegates = r[4];
       ex(el).shadow = s;
       shadowed = true;
     }
@@ -2519,6 +2519,7 @@
     get innerHTML() { return rawD("innerHTML", checkNode(this)); }
     set innerHTML(v) {
       checkNode(this);
+      _int.__place("Element.setInnerHTML");
       if (T.on) { const [s, o] = T.fragment(this, "innerHTML", v === null ? "" : v, "Element"); if (o) { T.markup("innerHTML", this, "", s, o); return; } v = s; }
       setHTML(this, v === null ? "" : String(v));
     }
@@ -2589,7 +2590,7 @@
         return own;
       }
       if (own) throw new DOMException("Shadow root cannot be created on a host which already hosts a shadow tree.", "NotSupportedError");
-      const s = wrap(D("attachShadow", checkNode(this), init.mode, !!init.clonable, init.slotAssignment === "manual"));
+      const s = wrap(D("attachShadow", checkNode(this), init.mode, !!init.clonable, init.slotAssignment === "manual", !!init.delegatesFocus));
       Object.setPrototypeOf(s, ShadowRoot.prototype);
       s._host = this; s._mode = init.mode; s._clonable = !!init.clonable; s._serializable = !!init.serializable; s._delegates = !!init.delegatesFocus; s._slots = init.slotAssignment === "manual" ? "manual" : "named";
       e.shadow = s;
@@ -5126,8 +5127,9 @@
     };
     const { anchor, focus } = across || {};
     const a = anchor ? at(anchor.startContainer, anchor.startOffset) : at(selected.startContainer, selected.startOffset);
-    const f = focus ? at(focus.startContainer, focus.startOffset) : at(selected.endContainer, selected.endOffset);
-    if (!a || !f) return null;
+    let f = focus ? at(focus.startContainer, focus.startOffset) : at(selected.endContainer, selected.endOffset);
+    if (!a) return null;
+    f ??= backward ? [root, 0] : [root, root.childNodes.length]; // it leaves the tree
     const r = new Range();
     r._put(...(anchor && backward ? [...f, ...a] : [...a, ...f]));
     return r;
@@ -5159,14 +5161,14 @@
     }
     addRange(r) {
       if (!(r instanceof Range)) throw new TypeError("Failed to execute 'addRange' on 'Selection': parameter 1 is not of type 'Range'.");
-      if (selected || (r.startContainer.ownerDocument || r.startContainer) !== g.document) return;
+      if (rangeOf(this) || (r.startContainer.ownerDocument || r.startContainer) !== g.document) return;
       if (!r.startContainer.isConnected) { console.warn("addRange(): The given range isn't in document."); return; }
       directed = false;
       pick(r, false);
     }
     removeRange(r) {
       if (!(r instanceof Range)) throw new TypeError("Failed to execute 'removeRange' on 'Selection': parameter 1 is not of type 'Range'.");
-      if (r !== selected) throw rangeError("NotFoundError", "Failed to execute 'removeRange' on 'Selection': Range not found.");
+      if (r !== rangeOf(this)) throw rangeError("NotFoundError", "Failed to execute 'removeRange' on 'Selection': Range not found.");
       pick(null, false);
     }
     getComposedRanges(options = {}) {
@@ -5528,8 +5530,8 @@
       return this;
     }
     close() { _int.__documentClose(this); }
-    write(...s) { _int.__documentWrite(this, writes(s, "write")); }
-    writeln(...s) { _int.__documentWrite(this, writes(s, "writeln") + "\n"); }
+    write(...s) { const text = writes(s, "write"); _int.__place("Document.write"); _int.__documentWrite(this, text); }
+    writeln(...s) { const text = writes(s, "writeln") + "\n"; _int.__place("Document.write"); _int.__documentWrite(this, text); }
     startViewTransition(cb) { const p = Promise.resolve().then(() => cb && cb()); return _int.__as("ViewTransition", { finished: p, ready: p, updateCallbackDone: p, skipTransition() {} }); }
     hasStorageAccess() { return Promise.resolve(!(typeof __host === "function" && __host("permissionState", "storage-access") === "denied")); }
     requestStorageAccess() {
@@ -5910,7 +5912,7 @@
     byUser = true;
     try {
       if (next && next.focus) next.focus();
-      if (old && old.blur) old.blur(); // if it is still there
+      if (old && old.blur && focused === old) old.blur(); // if it is still there
     } finally { byUser = false; }
   };
   _int.__blurByID = (id) => { const el = wrap(id); if (el && el.blur) el.blur(); };

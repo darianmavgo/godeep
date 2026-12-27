@@ -1,0 +1,52 @@
+=== nothing
+/made: made null
+/through: server
+/moved: made null
+/plain: server
+/lead: server
+=== blocked
+  /made failed  inspector
+/made: TypeError
+  /through failed  inspector
+/through: TypeError
+  /made failed  inspector
+  /made failed net::ERR_ABORTED 
+/moved: TypeError
+  /plain failed  inspector
+/plain: TypeError
+  /plainer failed  inspector
+  /plainer failed net::ERR_ABORTED 
+/lead: TypeError
+=== headers
+/made: made more
+/through: server more
+/moved: made more
+/plain: server more
+/lead: server more
+=== no cache
+/made: made null
+/through: server no-cache
+/moved: made null
+/plain: server no-cache
+/lead: server no-cache
+=== offline
+/made: made null
+/through: server
+/moved: made null
+  /plain failed net::ERR_INTERNET_DISCONNECTED 
+/plain: TypeError
+  /lead failed net::ERR_INTERNET_DISCONNECTED 
+/lead: TypeError
+=== held
+/made: made null
+/through: server
+/moved: made null
+  held /plain XHR 0
+  held /plain XHR 200
+/plain: server
+  held /lead XHR 0
+  held /lead XHR 302
+  held /plainer XHR 0
+  held /plainer XHR 200
+/lead: server
+=== page held

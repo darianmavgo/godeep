@@ -90,10 +90,11 @@ func (h *shared) apart(fn func()) {
 }
 
 // Leaves tells s that the tab doesn't show p any more. A script of it that has stopped, or
-// that a client runs, ends. The tab calls it from any goroutine, before Shows.
+// that a client runs, ends. The tab calls it from any goroutine, before Shows. With nil it
+// is for whatever page s is with.
 func (s *Session) Leaves(p *content.Page) {
 	h := s.shared.Load()
-	if h == nil || h.page != p {
+	if h == nil || p != nil && h.page != p {
 		return
 	}
 	h.left.Store(true)
@@ -376,7 +377,7 @@ func (h *shared) stopped(ctx context.Context, p *v8.Pause) {
 	if h.next {
 		h.next = false
 		h.d.StopAtCall(false)
-		p.Why |= v8.ForAsked
+		// Why is with who asked for it: "other" isn't added (V8's kAgent).
 	}
 	if !h.accepts() {
 		return

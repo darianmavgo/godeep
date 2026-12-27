@@ -113,6 +113,18 @@ func (n *Node) slotNamed(name string) *Node {
 	return nil
 }
 
+// canHost reports whether markup and scripts can give n a shadow tree.
+func (n *Node) canHost() bool {
+	if n.Type != TypeElement || n.NS != "" {
+		return false
+	}
+	switch n.Tag {
+	case "article", "aside", "blockquote", "body", "div", "footer", "h1", "h2", "h3", "h4", "h5", "h6", "header", "main", "nav", "p", "section", "span":
+		return true
+	}
+	return strings.Contains(n.Tag, "-")
+}
+
 // AttachShadowRoots makes shadow roots of the <template shadowrootmode> in a
 // document that was just parsed. Its shadow roots say so in Attr, where
 // "mode" is open or closed. The ones that a script made have "made" instead, if
@@ -127,7 +139,7 @@ func (n *Node) AttachShadowRoots() (any bool) {
 		if c.Tag == "template" && c.NS == "" && c.Content != nil {
 			mode = strings.ToLower(c.Get("shadowrootmode"))
 		}
-		if mode != "open" && mode != "closed" || n.Type != TypeElement || n.ShadowRoot != nil {
+		if mode != "open" && mode != "closed" || !n.canHost() || n.ShadowRoot != nil {
 			any = c.AttachShadowRoots() || any
 			if c.Content != nil { // the hosts in a template have theirs too
 				any = c.Content.AttachShadowRoots() || any
@@ -139,6 +151,9 @@ func (n *Node) AttachShadowRoots() (any bool) {
 		for _, k := range root.Children {
 			k.Parent = root
 			k.Adopt(n.Document())
+		}
+		if _, ok := c.Attr["shadowrootdelegatesfocus"]; ok {
+			root.Attr["delegates"] = ""
 		}
 		if _, ok := c.Attr["shadowrootclonable"]; ok {
 			root.Attr["clonable"] = ""

@@ -200,7 +200,7 @@ func (t *storage) key(c *Call) (any, error) {
 	if in.FrameID == nil {
 		return nil, invalid("Target is not a supported worker type for storage inspection.")
 	}
-	p := t.s.pageOf(*in.FrameID)
+	p := t.s.siteOf(*in.FrameID)
 	if p == nil {
 		return nil, invalid("Frame tree node for given frame not found")
 	}
