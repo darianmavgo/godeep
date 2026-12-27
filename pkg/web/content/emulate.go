@@ -180,6 +180,7 @@ func (p *Page) Emulate(e *Emulation) {
 	}
 	p.emulates(e)
 	p.emu.givenW, p.emu.givenH, p.emu.givenRatio = w, h, ratio
+	told := false // of another size, and with it that media queries may have other answers
 	id := (*fetch.Identity)(nil)
 	if e != nil {
 		id = e.Identity
@@ -195,7 +196,7 @@ func (p *Page) Emulate(e *Emulation) {
 		}
 		p.fitDevice(nil)
 		if w, h = p.sizeFor(w, h); true {
-			p.setSize(w, h)
+			told = p.setSize(w, h)
 		}
 	}
 	p.stylesDirty, p.boxDirty, p.frameDirty = true, true, true
@@ -203,7 +204,9 @@ func (p *Page) Emulate(e *Emulation) {
 		p.styler.SetDarkMode(p.DarkMode())
 	}
 	p.tellScreen()
-	p.mediaIsOther()
+	if !told {
+		p.mediaIsOther()
+	}
 	for _, f := range p.frames {
 		if f.page != nil {
 			f.page.Emulate(e)

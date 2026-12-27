@@ -192,10 +192,10 @@ func (p *Page) SetViewport(w, h float64) {
 }
 
 // setSize is SetViewport for a page that is told later (tellResized): a frame's size can
-// change in the middle of a script that asks for it.
-func (p *Page) setSize(w, h float64) {
-	other := p.findDisplay()
-	if other || math.Abs(p.viewportW-w) > 0.5 || math.Abs(p.viewportH-h) > 0.5 || (w == css.NoRoom) != (p.viewportW == css.NoRoom) || (h == css.NoRoom) != (p.viewportH == css.NoRoom) {
+// change in the middle of a script that asks for it. It says if the size is another.
+func (p *Page) setSize(w, h float64) (other bool) {
+	other = p.findDisplay()
+	if other = other || math.Abs(p.viewportW-w) > 0.5 || math.Abs(p.viewportH-h) > 0.5 || (w == css.NoRoom) != (p.viewportW == css.NoRoom) || (h == css.NoRoom) != (p.viewportH == css.NoRoom); other {
 		p.viewportW, p.viewportH = w, h
 		p.excused()
 		p.tellScreen()
@@ -205,6 +205,7 @@ func (p *Page) setSize(w, h float64) {
 		p.resized = true
 		p.mediaIsOther()
 	}
+	return other
 }
 
 func (p *Page) tellResized() {
