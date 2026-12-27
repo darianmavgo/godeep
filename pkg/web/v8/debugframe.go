@@ -48,7 +48,7 @@ func (d *Debugger) frame(c *ignition.CallInfo) *DebugFrame {
 	switch ba := codeOf(c); {
 	case ba.Part:
 		f.Function = "<static_initializer>"
-	case ba.Name == "anonymous" && ba.Src() != nil && ba.Src().Of != nil && f.info != nil && f.info.To == len(ba.Src().Text):
+	case ba.Name == "anonymous" && ba.Src() != nil && ba.Src().Of != nil && ba.Start() == 0:
 		f.Function = "" // what new Function made
 	}
 	if f.info != nil {

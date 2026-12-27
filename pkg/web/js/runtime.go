@@ -75,6 +75,7 @@ type Runtime struct {
 	ctx       context.Context
 	cancel    context.CancelFunc
 	scripts   scripts
+	facts     []errorFacts  // see FactsOf
 	share     *share.Runner // it takes breaks for the tabs that are seen, and has a limit
 	dom       *DOM          // nil in a worker
 	clock     Clock
@@ -667,7 +668,7 @@ type timer struct {
 	interval time.Duration
 	repeat   bool
 	own      bool // it is for something else than setTimeout
-	depth    int // how many timers led to it, each set by the one before
+	depth    int  // how many timers led to it, each set by the one before
 	index    int
 	task     *v8.Task
 	fn       func() // of the browser itself (After), else the script's with id
@@ -749,6 +750,7 @@ func (r *Runtime) registerCore() {
 	})
 	r.initSaid()
 	r.initChains()
+	r.initFacts()
 }
 
 // Timers that deepTimer others led to wait at least deepDelay, as in Blink

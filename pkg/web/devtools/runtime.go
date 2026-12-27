@@ -257,6 +257,7 @@ func (r *scripts) said(w *world, m *js.Message, previewed bool) {
 			}
 			if len(m.Args) > 0 {
 				d.Exception, _ = w.remote(m.Args[0], "console", wrapAs(false, previewed))
+				d.Facts = rt.FactsOf(m.Args[0])
 			} else {
 				d.Text = m.Whole
 			}
@@ -497,6 +498,7 @@ func (r *scripts) evaluate(c *Call) (result any, err error) {
 		Timeout    float64 `json:"timeout"`
 		Unbroken   bool    `json:"disableBreaks"`
 		Repl       bool    `json:"replMode"`
+		Unsafe     *bool   `json:"allowUnsafeEvalBlockedByCSP"`
 	}
 	if err := c.Bind(&in); err != nil {
 		return nil, err
@@ -509,6 +511,9 @@ func (r *scripts) evaluate(c *Call) (result any, err error) {
 	var failed error
 	later, as := false, wrapAs(in.ByValue, in.Preview)
 	e := w.do(in.Silent || in.Pure, time.Duration(in.Timeout*float64(time.Millisecond)), func(ctx context.Context) {
+		if in.Unsafe != nil && !*in.Unsafe {
+			w.page.EvalAsPage()
+		}
 		if in.API {
 			defer r.lend(ctx, w)()
 		}
@@ -1012,6 +1017,7 @@ func (r *scripts) details(c *Call) (any, error) {
 	}
 	s, _, _ := strings.Cut(x.Description, "\n    at ")
 	d.Text = "Uncaught " + s
+	d.Facts = w.page.Runtime.FactsOf(o.v)
 	return map[string]any{"exceptionDetails": d}, nil
 }
 

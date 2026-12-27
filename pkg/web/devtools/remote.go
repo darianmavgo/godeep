@@ -597,12 +597,14 @@ func ledBy(r *js.Runtime, c *v8.Chain, depth int) *callStack {
 }
 
 func chained(r *js.Runtime, l []v8.Frame, name string, led *v8.Chain, depth int) *callStack {
-	if led != nil && len(l) == 0 && name == led.Description {
+	if led != nil && len(l) == 0 && led.Away() == "" && name == led.Description {
 		return ledBy(r, led, depth)
 	}
 	t := &callStack{Description: name, Frames: []callFrame{}}
 	switch {
 	case led == nil:
+	case led.Away() != "":
+		t.ParentID = &stackID{strconv.Itoa(led.ID()), led.Away()}
 	case depth > 0:
 		t.Parent = ledBy(r, led, depth-1)
 	default:
@@ -628,6 +630,8 @@ type exceptionDetails struct {
 	Stack     *callStack    `json:"stackTrace,omitempty"`
 	Exception *RemoteObject `json:"exception,omitempty"`
 	World     int           `json:"executionContextId,omitempty"`
+
+	Facts map[string]string `json:"exceptionMetaData,omitempty"`
 }
 
 // thrown tells of an exception as evaluate does: what was thrown, and its details.

@@ -19,6 +19,7 @@ type scrolling struct {
 	count int         // of times that one of them was scrolled
 	asked *[2]float64 // where a script wants the window
 	jumps []*dom.Node // what scripts have scrolled since the last "scroll" events
+	led   tasks       // what led to those, while somebody wants to know
 	ends  []scrollEnd // the "scrollend" events that are to come
 	glide []*glide    // what scripts scroll smoothly
 
@@ -101,6 +102,7 @@ func (p *Page) ScrollElement(n *dom.Node, x, y float64) {
 	p.chosenBy(n)
 	if p.scrollBox(n, x, y) {
 		p.scroll.jumps = append(p.scroll.jumps, n)
+		p.scroll.led.note(p, n, "scroll")
 		p.frameDirty = true
 	}
 }
@@ -130,6 +132,7 @@ func (p *Page) ScrollWindow(x, y float64) {
 	p.chosenBy(p.Doc)
 	p.ScrollTo(x, y)
 	p.scroll.jumps = append(p.scroll.jumps, p.Doc)
+	p.scroll.led.note(p, p.Doc, "scroll")
 	p.scroll.asked = &[2]float64{p.scrollX, p.scrollY}
 }
 
@@ -181,7 +184,7 @@ func (p *Page) tellScrolled(now time.Time) time.Duration {
 		s.ends = append(slices.DeleteFunc(s.ends, func(e scrollEnd) bool { return e.of == n }), end)
 	}
 	for _, n := range tell {
-		p.tellScroller(n, "scroll")
+		s.led.run(p, n, func() { p.tellScroller(n, "scroll") })
 	}
 	if len(tell) > 0 && p.Runtime != nil {
 		_, _ = p.Runtime.Call("__scheduleObserverCheck")

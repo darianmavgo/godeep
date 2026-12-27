@@ -156,7 +156,11 @@ func (r *scripts) addApart(in apart, now bool) (stop func(), err error) {
 			err = errors.Join(err, r.runApart(*a, w.page))
 		}
 	}
-	return func() { r.aparts = slices.DeleteFunc(r.aparts, func(b *apart) bool { return a == b }) }, err
+	done := r.s.target.Watch().Scripted()
+	return func() {
+		done()
+		r.aparts = slices.DeleteFunc(r.aparts, func(b *apart) bool { return a == b })
+	}, err
 }
 
 // run runs a script in w. later says that v is a promise of the value.

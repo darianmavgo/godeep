@@ -314,8 +314,9 @@ func (d *debugger) parsed(s *v8.Script, failed bool) {
 	d.scripts[s.ID] = x
 	x.e.d.ForgetIgnored()
 	end := v8.PlaceOf(s, len(s.Text))
+	endLine, endColumn := s.Line(len(s.Text)) // in its document
 	e := map[string]any{"scriptId": strconv.Itoa(s.ID), "url": x.url, "startLine": s.AtLine, "startColumn": s.AtCol,
-		"endLine": end.Line, "endColumn": end.Column, "executionContextId": w.id, "hash": x.hash, "buildId": s.Magic("debugId"),
+		"endLine": endLine - 1, "endColumn": endColumn - 1, "executionContextId": w.id, "hash": x.hash, "buildId": s.Magic("debugId"),
 		"sourceMapURL": x.sourceMap, "length": value.UTF16Len(s.Text), "hasSourceURL": x.named, "isModule": s.Module, "scriptLanguage": "JavaScript", "embedderName": name}
 	if d.s.worker() == nil {
 		id, _ := d.s.run.frameOf(w)
@@ -559,6 +560,9 @@ func (d *debugger) setByURL(c *Call) (any, error) {
 		}
 	}
 	id := fmt.Sprintf("%d:%d:%d:%s", b.kind, b.at.Line, b.at.Column, b.selector)
+	if d.s.worker() == nil { // of the browser, which keeps them (content's DebuggerHandler)
+		id = "br:" + id
+	}
 	if d.byPlace[id] != nil {
 		return nil, errBreakpointThere
 	}
@@ -865,7 +869,7 @@ func (d *debugger) setPatterns(c *Call) (any, error) {
 	text := "(" + strings.Join(in.Patterns, "|") + ")"
 	p, err := jsPattern(text, true)
 	if err != nil {
-		return nil, fmt.Errorf("Pattern parser error: Invalid regular expression: /%s/: %w", text, err)
+		return nil, fmt.Errorf("Pattern parser error: Uncaught SyntaxError: Invalid regular expression: /%s/: %w", text, err)
 	}
 	d.pattern = p
 	d.forget()
@@ -1239,7 +1243,11 @@ func (d *debugger) stopped(p *v8.Pause) {
 func (d *debugger) told(e map[string]any) {
 	rt := d.here().page.Runtime
 	if c := rt.V8().CurrentChain(); c != nil {
-		e["asyncStackTrace"] = ledBy(rt, c, rt.V8().ChainDepth()-1)
+		if c.Away() != "" {
+			e["asyncStackTraceId"] = stackID{strconv.Itoa(c.ID()), c.Away()}
+		} else {
+			e["asyncStackTrace"] = ledBy(rt, c, rt.V8().ChainDepth()-1)
+		}
 	}
 	d.here().page.Runtime.Mute(func() { e["callFrames"] = d.frames() })
 	d.s.Event("Debugger.paused", e)
@@ -1334,6 +1342,7 @@ func (d *debugger) evaluate(c *Call) (result any, err error) {
 	var v value.Value
 	var failed error
 	e := w.do(in.Silent || in.Pure, time.Duration(in.Timeout*float64(time.Millisecond)), func(ctx context.Context) {
+		w.page.EvalAsPage()
 		if in.API {
 			defer d.s.run.lend(ctx, w)()
 		}

@@ -29,7 +29,7 @@ type trace struct {
 	msg    string
 	sites  []callSite
 	all    []callSite // for tools, which show more of them than the script does
-	led    *Chain // to the call, if somebody wants to know
+	led    *Chain     // to the call, if somebody wants to know
 	val    V
 	done   bool
 }
@@ -341,12 +341,15 @@ func (s *callSite) position() (file string, offset, line, col int) {
 		return "", 0, 0, 0
 	}
 	if s.stop > 0 {
-		line, col = b.Src().Line(s.stop - 1)
+		line, col = b.Src().Own(s.stop - 1)
 		return b.Src().Name, s.stop - 1, line, col
 	}
-	return position(b, s.pc)
+	file, offset, _, _ = position(b, s.pc)
+	line, col = b.Src().Own(min(offset, len(b.Src().Text)))
+	return file, offset, line, col
 }
 
+// position is the place in the document of the script, which messages have.
 func position(b *ignition.BytecodeArray, pc int) (file string, offset, line, col int) {
 	src := b.Src()
 	start := b.Where(pc)
@@ -377,7 +380,8 @@ func (iso *Isolate) Where(err error) (script string, line, col int) {
 		if t := traceOf(o); t != nil {
 			for i := range t.sites {
 				if s := &t.sites[i]; s.ba() != nil && !iso.hiddenFrame(s.fn) {
-					script, _, line, col = s.position()
+					script, at, _, _ := s.position()
+					line, col = s.ba().Src().Line(min(at, len(s.ba().Src().Text)))
 					return script, line, col
 				}
 			}
@@ -435,7 +439,7 @@ func (iso *Isolate) evalOrigin() string {
 	}
 	file, _, line, col := s.position()
 	if s.stop > 0 && s.pc == 0 {
-		line, col = s.ba().Src().Line(0) // V8 takes the offset 0 in the code for one in the source
+		line, col = s.ba().Src().Own(0) // V8 takes the offset 0 in the code for one in the source
 	}
 	loc := "<anonymous>"
 	if line > 0 {
@@ -895,7 +899,7 @@ func (iso *Isolate) installCallSite() {
 			_, _, l, c := s.position()
 			return l, c
 		}
-		return b.Src().Line(b.Start())
+		return b.Src().Own(b.Start())
 	}
 	def("getEnclosingLineNumber", func(s *callSite) V { l, _ := enclosing(s); return intv(l) })
 	def("getEnclosingColumnNumber", func(s *callSite) V { _, c := enclosing(s); return intv(c) })

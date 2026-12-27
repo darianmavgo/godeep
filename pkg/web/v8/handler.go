@@ -44,7 +44,13 @@ func (iso *Isolate) Handler(ctx Ctx, name, params, body, file string, line, col 
 	iso.adopt(ba)
 	ba.Src().Body = len(head)
 	iso.remember(len(src), ba)
-	v, err := ignition.Run(ctx, iso, ignition.NewClosure(ba, env), iso.global.Self(), nil)
+	var v V
+	run := func() { v, err = ignition.Run(ctx, iso, ignition.NewClosure(ba, env), iso.global.Self(), nil) }
+	if d := iso.dbg; d != nil {
+		d.Unbroken(run) // it only makes the function
+	} else {
+		run()
+	}
 	if err != nil {
 		return V{}, err
 	}

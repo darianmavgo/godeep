@@ -431,7 +431,7 @@
       const m = sent(what, message, transfer, s.id > 0, this);
       if (s.gone) return;
       if (s.id) host("port", "post", s.id, m);
-      else if (s.peer) enqueue(s.peer, m);
+      else if (s.peer) enqueue(s.peer, m, _int.__sends("postMessage"));
     }
     start() {
       const s = state(this);
@@ -456,10 +456,12 @@
     return s;
   };
   const newPort = () => { building = true; try { return new MessagePort(); } finally { building = false; } };
-  const enqueue = (s, m) => { s.q.push(m); if (s.open) task(() => flush(s)); };
+  const askers = new WeakMap(); // what led to a message, while that is wanted
+  const enqueue = (s, m, by) => { s.q.push(m); if (by && typeof m === "object") askers.set(m, by); if (s.open) task(() => flush(s)); };
   const flush = (s) => {
     if (s.gone || !s.open || !s.q.length) return;
-    _int.__dispatchTo(s.port, eventOf(s.q.shift(), { origin: "" }));
+    const m = s.q.shift(), by = typeof m === "object" ? askers.get(m) : null;
+    _int.__comes(by, () => _int.__dispatchTo(s.port, eventOf(m, { origin: "" })));
   };
   // leave sends a port away from this runtime and gives its id.
   const leave = (p) => {

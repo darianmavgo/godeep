@@ -144,7 +144,9 @@ func (p *Page) frameShows(n *dom.Node, src frameSource, failed bool) {
 	r.src = src.url
 	r.info = FrameInfo{Loader: src.loader, URL: src.url, Mime: "text/html", Origin: src.origin}
 	if p.opaque || sandboxed(n) || src.origin == "" || src.origin == "null" {
-		r.info.Origin = "://"
+		if r.info.Origin = "://"; fetch.SchemeOf(src.url) == "file" && !p.opaque && !sandboxed(n) {
+			r.info.Origin = "file://"
+		}
 	}
 	switch u := src.url; {
 	case src.inherits && !blank && src.markup != "" && n.Get("srcdoc") != "":

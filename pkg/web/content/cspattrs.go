@@ -159,6 +159,9 @@ func (p *Page) handlerGiven(n *dom.Node, name, text string, policies fetch.CSPs)
 	}
 	at.node = n
 	_ = p.violated(at)(blocked, seen)
+	if blocked != nil && !p.fromParser(n) {
+		p.stopsAt("scriptBlockedByCSP", blocked.Rule())()
+	}
 }
 
 // textAllowed reports whether the text of an event attribute or a javascript:

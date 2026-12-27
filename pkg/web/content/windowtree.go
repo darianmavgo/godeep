@@ -7,6 +7,7 @@ import (
 
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/js"
+	"godeep/pkg/web/v8"
 )
 
 // windowTree has the windows of a tab: that of its page and those of the frames
@@ -242,10 +243,11 @@ func (p *Page) farPost(id int, data, target string) {
 	if target == "/" {
 		target = from
 	}
+	led := p.Runtime.V8().Lead("postMessage")
 	sent := func(in *Page) {
 		p.logMessage("to another window", data, from, target, "sent")
 		rt := in.Runtime
-		rt.PostAll(func() { _, _ = rt.Call("__deliverFarMessage", data, from, me.id) })
+		rt.PostAll(func() { rt.V8().LedBy(led, func() { _, _ = rt.Call("__deliverFarMessage", data, from, me.id) }) })
 	}
 	if to.parent == nil || to.parent.engine == nil || to.parent.engine.Runtime == nil {
 		if to.engine != nil && to.engine.Runtime != nil && (target == "*" || strings.EqualFold(target, to.origin)) && target != "null" {
@@ -267,7 +269,7 @@ func (p *Page) farPost(id int, data, target string) {
 		case f.page != nil && f.page.Runtime != nil:
 			sent(f.page)
 		case len(f.early) < 1<<16:
-			f.early = append(f.early, earlyMessage{data, from, me.id})
+			f.early = append(f.early, earlyMessage{data, from, me.id, led})
 			p.logMessage("to another window", data, from, target, "kept until the frame has its page")
 		}
 	})
@@ -278,6 +280,7 @@ func (p *Page) farPost(id int, data, target string) {
 type earlyMessage struct {
 	data, origin string
 	from         int
+	led          *v8.Sent
 }
 
 // near is the engine of the page in the window id if that is of this page's

@@ -19,6 +19,7 @@ import (
 	"godeep/pkg/web/js"
 	"godeep/pkg/web/layout"
 	"godeep/pkg/web/paint"
+	"godeep/pkg/web/v8"
 	"godeep/pkg/web/v8/value"
 )
 
@@ -429,9 +430,11 @@ func (p *Page) showFrame(n *dom.Node, f *frame, sub *Page) {
 	p.tellWatchers()
 	for _, m := range f.early {
 		if m.from == 0 {
-			sub.DeliverMessage(m.data, m.origin)
+			sub.deliverMessage(m.data, m.origin, m.led)
 		} else if rt := sub.Runtime; rt != nil {
-			rt.PostAll(func() { _, _ = rt.Call("__deliverFarMessage", m.data, m.origin, m.from) })
+			rt.PostAll(func() {
+				rt.V8().LedBy(m.led, func() { _, _ = rt.Call("__deliverFarMessage", m.data, m.origin, m.from) })
+			})
 		}
 	}
 	f.early = nil
@@ -609,7 +612,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		Motion:      p.motions.shown,
 		OnUpdate:    p.onUpdate,
 		Spawn:       p.spawn,
-		ParentPostMessage: func(dataJSON, targetOrigin string) {
+		ParentPostMessage: func(dataJSON, targetOrigin string, led *v8.Sent) {
 			if targetOrigin == "/" { // its own
 				targetOrigin = f.told(p, n)
 			}
@@ -620,7 +623,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 			rt.PostAll(func() {
 				p.logMessage("from a frame", dataJSON, f.told(p, n), targetOrigin, "received")
 				f.spoke = true
-				_, _ = rt.Call("__deliverIframeMessage", id, dataJSON, f.told(p, n))
+				rt.V8().LedBy(led, func() { _, _ = rt.Call("__deliverIframeMessage", id, dataJSON, f.told(p, n)) })
 			})
 		},
 	}
@@ -1048,7 +1051,7 @@ func (p *Page) postToFrame(n *dom.Node, dataJSON, target string) bool {
 	}
 	if f.page == nil {
 		if f.spoke && len(f.early) < 1<<16 {
-			f.early = append(f.early, earlyMessage{dataJSON, p.origin, 0})
+			f.early = append(f.early, earlyMessage{dataJSON, p.origin, 0, p.Runtime.V8().Lead("postMessage")})
 			p.logMessage("to a frame", dataJSON, p.origin, target, "kept until the frame has its page")
 			return true
 		}
@@ -1058,7 +1061,7 @@ func (p *Page) postToFrame(n *dom.Node, dataJSON, target string) bool {
 	if from == "" {
 		from = "null"
 	}
-	f.page.DeliverMessage(dataJSON, from)
+	f.page.deliverMessage(dataJSON, from, p.Runtime.V8().Lead("postMessage"))
 	p.logMessage("to a frame", dataJSON, from, target, "sent")
 	return true
 }

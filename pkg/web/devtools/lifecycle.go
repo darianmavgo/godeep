@@ -387,8 +387,9 @@ func (l *lifecycle) navigate(c *Call) (any, error) {
 	if err != nil || u.Scheme == "" {
 		return nil, &Error{Code: serverError, Message: "Cannot navigate to invalid URL"}
 	}
-	if (u.Scheme == "http" || u.Scheme == "https") && u.Path == "" {
-		u.Path = "/"
+	if u.Scheme == "http" || u.Scheme == "https" {
+		u = fetch.Resolve(u, u)
+		in.URL = u.String()
 	}
 	u.Fragment, u.RawFragment = "", ""
 	l.listen()

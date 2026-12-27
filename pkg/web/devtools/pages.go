@@ -32,7 +32,12 @@ type pageMore struct {
 
 func newPageMore(s *Session) Part {
 	p := &pageMore{s: s, first: map[string]func(){}}
-	return Part{Commands: Commands{
+	return Part{Close: func() {
+		for id, stop := range p.first {
+			stop()
+			delete(p.first, id)
+		}
+	}, Commands: Commands{
 		"getResourceTree":                     p.tree,
 		"getResourceContent":                  p.content,
 		"searchInResource":                    p.search,

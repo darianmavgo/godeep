@@ -33,6 +33,7 @@ type answer struct {
 	page  *Page
 	done  func()                               // runs on the page's goroutine after the last call
 	facts func(*fetch.Response) map[string]any // see timingOf
+	about map[string]any                       // of an error, see js.Runtime.FactsOf; written before end
 
 	mu     sync.Mutex
 	res    *fetch.Response // its Body is not used
@@ -264,7 +265,7 @@ func (s *answer) deliver() {
 	}
 	if res == nil {
 		if ended {
-			_, _ = s.rt.Call("__fetchDone", s.id, false, 0, "", "", "Failed to fetch")
+			_, _ = s.rt.Call("__fetchDone", s.id, false, 0, "", "", "Failed to fetch", s.about)
 		}
 		return
 	}

@@ -3,6 +3,7 @@ package js
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 	"weak"
@@ -158,18 +159,66 @@ func (r *Runtime) framesFor(kind string) []v8.Frame {
 	return r.v8iso.PageFrames(1)
 }
 
+// errorFacts is what the tools can say of an error besides its text (exceptionMetaData).
+type errorFacts struct {
+	of    weak.Pointer[value.Object]
+	facts map[string]string
+}
+
+// FactsOf returns what is known of the error v besides its text, by names of the
+// protocol: the request that it came of, say.
+func (r *Runtime) FactsOf(v value.Value) map[string]string {
+	if len(r.facts) == 0 || v.Kind() != value.KindObject {
+		return nil
+	}
+	for _, f := range r.facts {
+		if f.of.Value() == v.Obj() {
+			return f.facts
+		}
+	}
+	return nil
+}
+
+// initFacts registers __know(error, name, value), which notes such a thing.
+func (r *Runtime) initFacts() {
+	r.v8iso.RegisterHostFunc("__know", func(_ context.Context, _ value.Value, a []value.Value) (v value.Value, err error) {
+		if len(a) < 3 || a[0].Kind() != value.KindObject {
+			return v, nil
+		}
+		name, is := a[1].ToString(), a[2].ToString()
+		if known := r.FactsOf(a[0]); known != nil {
+			known[name] = is
+			return v, nil
+		}
+		r.facts = append(slices.DeleteFunc(r.facts, func(f errorFacts) bool { return f.of.Value() == nil }),
+			errorFacts{weak.Make(a[0].Obj()), map[string]string{name: is}})
+		return v, nil
+	})
+}
+
 // initChains registers what console.createTask is made of: __chain(name) gives a task,
 // and __chained(task, fn) runs fn as a part of it.
 func (r *Runtime) initChains() {
 	type task struct{ *v8.Task }
+	type sent struct{ *v8.Sent }
+	r.v8iso.OnChains = func(on bool) { _, _ = r.Call("__chains", on) }
 	r.v8iso.RegisterHostFunc("__chain", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		o := value.NewObject(r.v8iso.Shapes(), nil)
-		o.Data = task{r.v8iso.Schedule(a[0].ToString(), true)}
+		if len(a) > 1 { // for another part of the page
+			o.Data = sent{r.v8iso.LeadAway(a[0].ToString())}
+		} else {
+			o.Data = task{r.v8iso.Schedule(a[0].ToString(), true)}
+		}
 		return value.FromObject(o), nil
 	})
 	r.v8iso.RegisterHostFunc("__chained", func(ctx context.Context, _ value.Value, a []value.Value) (v value.Value, err error) {
+		fn := func() { v, err = r.v8iso.Call(ctx, a[1], value.Value{}, nil) }
+		if s, ok := a[0].Obj().Data.(sent); ok {
+			r.v8iso.LedBy(s.Sent, fn)
+			return v, err
+		}
 		t, _ := a[0].Obj().Data.(task)
-		r.v8iso.Run(t.Task, func() { v, err = r.v8iso.Call(ctx, a[1], value.Value{}, nil) })
+		r.v8iso.Run(t.Task, fn)
 		return v, err
 	})
 }
@@ -197,7 +246,7 @@ func (r *Runtime) initSaid() {
 		}
 		return value.Value{}, nil
 	})
-	r.v8iso.RegisterHostFunc("__console", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+	r.v8iso.RegisterHostFunc("__console", func(ctx context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		if r.mute > 0 {
 			return value.Value{}, nil
 		}
@@ -250,6 +299,9 @@ func (r *Runtime) initSaid() {
 			}
 		}
 		r.console(level, msg, log)
+		if kind == "assert" {
+			return value.Value{}, r.v8iso.Asserted(ctx)
+		}
 		return value.Value{}, nil
 	})
 }

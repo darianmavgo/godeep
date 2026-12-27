@@ -1149,7 +1149,7 @@ func locationOf(f *value.Function) *Location {
 		at += paramsAt(text)
 	}
 	at = max(at, b.Src().Body)
-	line, col := b.Src().Line(min(at, len(b.Src().Text)))
+	line, col := b.Src().Own(min(at, len(b.Src().Text)))
 	return &Location{b.Src().ID, line - 1, col - 1}
 }
 

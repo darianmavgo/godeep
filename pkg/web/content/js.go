@@ -373,13 +373,16 @@ func (p *Page) sessionBucket() map[string]string {
 
 // DeliverMessage dispatches a MessageEvent on window with JSON-decoded data
 // and origin (used for cross-window popup/opener postMessage delivery).
-func (p *Page) DeliverMessage(dataJSON, origin string) {
+func (p *Page) DeliverMessage(dataJSON, origin string) { p.deliverMessage(dataJSON, origin, nil) }
+
+// deliverMessage is DeliverMessage of one that led knows the sender of.
+func (p *Page) deliverMessage(dataJSON, origin string, led *v8.Sent) {
 	if p == nil || p.Runtime == nil {
 		return
 	}
 	rt := p.Runtime
 	rt.PostAll(func() {
-		_, _ = rt.Call("__deliverWindowMessage", dataJSON, origin)
+		rt.V8().LedBy(led, func() { _, _ = rt.Call("__deliverWindowMessage", dataJSON, origin) })
 	})
 }
 
@@ -642,11 +645,6 @@ func (p *Page) EnsureJS() error {
 	if p.trace == nil || p.trace.Outermost() {
 		fetch.Begins(p.ctxOrBG(), rt)
 	}
-	for _, src := range fetch.FirstScripts(p.ctxOrBG()) { // of the developer tools
-		if err := rt.Eval(src, ""); err != nil {
-			p.AddConsole("error", err.Error())
-		}
-	}
 	// From here on: the engine's own start is not to be cut off, and a load that
 	// was stopped before has no script to end.
 	if load := p.loading(); load.Err() == nil {
@@ -658,7 +656,23 @@ func (p *Page) EnsureJS() error {
 	if p.shownBy.page != nil {
 		p.engineCame()
 	}
+	// Those of the developer tools, which have given the scripts their bindings by now.
+	p.firsts = fetch.FirstScripts(p.ctxOrBG())
+	if p.inspected != nil || p.loaded || p.turn == nil && p.onBegins == nil {
+		p.runFirsts()
+	} // else runDocumentScripts does, once it has told of p
 	return nil
+}
+
+// runFirsts runs what the developer tools want to run before the document's scripts.
+func (p *Page) runFirsts() {
+	l := p.firsts
+	p.firsts = nil
+	for _, src := range l {
+		if err := p.Runtime.Eval(src, ""); err != nil {
+			p.AddConsole("error", err.Error())
+		}
+	}
 }
 
 // Eval runs src in the page's JavaScript runtime and refreshes styles if the DOM changed.
@@ -1569,6 +1583,9 @@ func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(fun
 			if err = p.EnsureJS(); err == nil && p.onBegins != nil {
 				p.onBegins(p)
 			}
+			if err == nil {
+				p.runFirsts()
+			}
 		}) {
 			return ctx.Err()
 		} else if err != nil {
@@ -1585,6 +1602,9 @@ func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(fun
 		if p.onBegins != nil {
 			p.begun = p.onBegins(p)
 			defer func() { p.toOwner(failed == nil && ctx.Err() == nil) }() // it comes as the result of the load, as one with an error does
+		}
+		if !p.take(p.runFirsts) {
+			return ctx.Err()
 		}
 	}
 	var scripts []*dom.Node
@@ -1859,8 +1879,8 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 			p.executeScriptNode(it.n, it.name)
 			// What it wrote runs next.
 			var written, deferred []item
-			for k, n := range p.written {
-				w := item{n, fmt.Sprintf("%s written %d", it.name, k)}
+			for _, n := range p.written {
+				w := item{n, writtenScript}
 				if list == &early && afterParsing(n) {
 					deferred = append(deferred, w)
 				} else {
@@ -2107,19 +2127,22 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, dynamic bool, complete f
 						p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", srcAttr, eerr))
 					}
 					_, _ = p.Runtime.Call("__setCurrentScript", 0)
-				} else if strings.TrimSpace(code) != "" {
+				} else {
 					_, _ = p.Runtime.Call("__setCurrentScript", p.JSDOM.ID(n))
 					p.ScriptsRun++
 					p.muteErrors(resolved, from)
 					p.logScript(resolved)
-					if eerr := p.Runtime.Eval(code, resolved); eerr != nil {
+					after := p.stopsAt("scriptFirstStatement", "")
+					eerr := p.Runtime.Eval(code, resolved)
+					after()
+					if eerr != nil {
 						p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", srcAttr, eerr))
 					}
 					_, _ = p.Runtime.Call("__setCurrentScript", 0)
 				}
 				_, _ = p.Runtime.Call("__loaded", p.JSDOM.ID(n), true)
 			}
-			if complete != nil {
+			if run := func() { p.pending.run(p, n, run) }; complete != nil {
 				complete(run)
 			} else {
 				run()
@@ -2162,6 +2185,10 @@ func (p *Page) loadInlineModule(n *dom.Node, name string, complete func(func()))
 
 // executeScriptNode runs the script s, which has come (scriptToCome).
 func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
+	p.pending.run(p, s, func() { p.executeScript(s, fallbackName) })
+}
+
+func (p *Page) executeScript(s *dom.Node, fallbackName string) {
 	if p.Runtime == nil || s == nil {
 		return
 	}
@@ -2248,10 +2275,7 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 			return
 		}
 	}
-	if strings.TrimSpace(code) == "" {
-		if srcAttr != "" {
-			_, _ = p.Runtime.Call("__loaded", p.JSDOM.ID(s), true)
-		}
+	if code == "" && srcAttr == "" {
 		return
 	}
 	if isModule(s) {
@@ -2282,7 +2306,9 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 	line, col, from := int(s.Line), int(s.Col), name
 	if srcAttr != "" {
 		line, col = 0, 0
-	} else if from = ""; fallbackName != madeByScript {
+	} else if from = ""; fallbackName == writtenScript || fallbackName == madeByScript {
+		line, col = 0, 0
+	} else {
 		from = p.Address()
 	}
 	after := p.stopsAt("scriptFirstStatement", "")
@@ -3007,7 +3033,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			if len(a) > 2 && a[2] != nil {
 				targetOrigin = fmt.Sprint(a[2])
 			}
-			p.parentPostMessage(fmt.Sprint(a[1]), targetOrigin)
+			p.parentPostMessage(fmt.Sprint(a[1]), targetOrigin, p.Runtime.V8().Lead("postMessage"))
 			p.logMessage("to the page around it", fmt.Sprint(a[1]), p.origin, targetOrigin, "")
 		}
 		return nil, nil
@@ -3271,6 +3297,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				}
 				srcAttr := strings.TrimSpace(n.Get("src"))
 				written := len(a) > 3 && toBoolAny(a[3])
+				p.pending.note(p, n, "PendingScript")
 				if isData(n) && !written {
 					p.executeScriptNode(n, "")
 				} else if written && p.parsing && (srcAttr != "" || len(p.written) > 0) {
@@ -3282,7 +3309,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 					}
 					p.loadInlineModule(n, madeByScript, complete)
 				} else if written && srcAttr == "" {
-					p.Runtime.ReserveInOrder()(func() { p.executeScriptNode(n, "written-script") })
+					p.Runtime.ReserveInOrder()(func() { p.executeScriptNode(n, writtenScript) })
 				} else if srcAttr == "" {
 					p.executeScriptNode(n, madeByScript)
 				} else if !p.skipExternalScripts {
@@ -3735,6 +3762,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 				blocked = by
 				p.corsIssue(err, resolvedURL, initiatorOrigin)
 			}
+			if id := fetch.RequestOf(err); id != "" {
+				ans.about = map[string]any{"requestId": id}
+			}
 			ans.end(failed)
 		})
 		return true, nil
@@ -4039,6 +4069,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				if len(a) > 2 { // else it is that of a link
 					by = by.Asks()
 				}
+				p.addressPlace(target)
 				p.Runtime.Post(func() { p.runAddress(by, target, false) })
 			} else if target != "" {
 				p.leadsAnew()
@@ -4407,7 +4438,15 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 	if p.Base != nil {
 		u = fetch.Resolve(p.Base, u)
 	}
-	if u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "blob" && u.Scheme != "data" {
+	switch u.Scheme {
+	case "http", "https", "blob", "data":
+	case "file":
+		if fetch.SchemeOf(p.URL) == "file" { // only a file can show another
+			break
+		}
+		p.AddNote(FromSecurity, "error", "Not allowed to load local resource: "+u.String())
+		fallthrough
+	default:
 		p.Runtime.Post(fireLoad)
 		return
 	}

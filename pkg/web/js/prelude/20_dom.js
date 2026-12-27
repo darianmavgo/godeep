@@ -366,7 +366,7 @@
         attributeNamespace: extra.attributeNamespace || null,
         oldValue: old && extra.oldValue !== undefined ? extra.oldValue : null,
       });
-      if (o._records.push(rec) === 1) pending.push(o);
+      if (o._records.push(rec) === 1) { pending.push(o); o._asked = _int.__asks(type); }
       any = true;
     }
     if (any) deliverSoon();
@@ -385,8 +385,9 @@
       if (passed.size) forget();
       for (const o of pending.splice(0).sort((a, b) => a._targets._no - b._targets._no)) {
         if (!o._records.length) continue;
-        const recs = o._records; o._records = [];
-        _int.__guard(o._cb, o, [recs, o]);
+        const recs = o._records, by = o._asked;
+        o._records = [];
+        if (by) { o._asked = null; _int.__comes(by, () => _int.__guard(o._cb, o, [recs, o])); } else _int.__guard(o._cb, o, [recs, o]);
       }
       if (slots) for (const s of wrapList(slots)) _int.__dispatchTo(s, new Event("slotchange", { bubbles: true }));
     });
@@ -1102,9 +1103,11 @@
   let otherDocuments = false;
   const otherDocument = (id) => { otherDocuments = true; return wrap(id); };
   define(_int, "__markStarted", (id) => started.add(wrap(id)));
+  const madeBy = new WeakMap(); // what led to a script element (HTMLScriptElement), while that is wanted
   define(_int, "__loaded", (id, ok) => {
     const e = wrap(id);
-    _int.__dispatchTo(e, new Event(ok ? "load" : "error"));
+    const by = madeBy.get(e), tell = () => _int.__dispatchTo(e, new Event(ok ? "load" : "error"));
+    if (by) _int.__comes(by, tell); else tell();
   });
 
   // ---- Node ---------------------------------------------------------------
@@ -5578,7 +5581,11 @@
       const def = other || !registry.size ? undefined : registry.get(low);
       if (def !== undefined && def.extends === null) return construct(def);
       const el = wrap(rawD("newElement", checkNode(this), low)) || wrapKnown(other ? rawD("create", low, this[ID]) : rawD("create", low), 1, low, "");
-      if (low === "script") { forceAsync.add(el); scriptTexts.set(el, ""); }
+      if (low === "script") {
+        forceAsync.add(el); scriptTexts.set(el, "");
+        const by = _int.__asks("script");
+        if (by) madeBy.set(el, by);
+      }
       if (opts && typeof opts === "object" && opts.is !== undefined) {
         rawD("setIs", el[ID], String(opts.is));
         if (!other && registry.size) tryUpgrade(el);
