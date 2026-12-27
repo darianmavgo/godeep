@@ -433,3 +433,55 @@ func (st Step) addShapes(prop, a, b string) string {
 	}
 	return b
 }
+
+// absolutePath is a path("...") as pathText writes it with every place told from
+// the corner instead of from the place before.
+func absolutePath(v string) string {
+	open := strings.IndexByte(v, '"')
+	if open < 0 || !strings.HasSuffix(v, `")`) {
+		return v
+	}
+	at := strings.Fields(v[open+1 : len(v)-2])
+	var x, y, fromX, fromY float64
+	for i := 0; i < len(at); {
+		letter := at[i][0]
+		end := i + 1
+		for end < len(at) && (at[end][0] < 'A' || at[end][0] > 'z') {
+			end++
+		}
+		args := at[i+1 : end]
+		relative := letter >= 'a'
+		at[i] = strings.ToUpper(at[i])
+		first := 0
+		if letter|0x20 == 'a' {
+			first = 5
+		}
+		beginX, beginY := x, y
+		for k := first; k < len(args); k++ {
+			f, err := strconv.ParseFloat(args[k], 64)
+			if err != nil {
+				return v
+			}
+			down := (k-first)%2 == 1 || letter|0x20 == 'v'
+			if relative && down {
+				f += beginY
+			} else if relative {
+				f += beginX
+			}
+			args[k] = cssNumber(f)
+			if down { // the last ones are where it ends
+				y = f
+			} else {
+				x = f
+			}
+		}
+		switch letter | 0x20 {
+		case 'm':
+			fromX, fromY = x, y
+		case 'z':
+			x, y = fromX, fromY
+		}
+		i = end
+	}
+	return v[:open+1] + strings.Join(at, " ") + `")`
+}

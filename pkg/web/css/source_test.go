@@ -46,12 +46,12 @@ func TestWithRules(t *testing.T) {
 		want  string
 	}{
 		{[]string{"a { }", "b { }"}, text},
-		{[]string{"x { }", "a { }", "b { }"}, "x { }" + text},
-		{[]string{"a { }", "x { }", "b { }", "y { }"}, "/* 1 */ a { }x { }\n/* 2 */ b { }y { }\n"},
-		{[]string{"b { }"}, "b { }"},
-		{[]string{"b { }", "a { }"}, "b { }\n\na { }"},
+		{[]string{"x { }", "a { }", "b { }"}, "X { }" + text},
+		{[]string{"a { }", "x { }", "b { }", "y { }"}, "/* 1 */ a { }X { }\n/* 2 */ b { }Y { }\n"},
+		{[]string{"b { }"}, text},
+		{[]string{"b { }", "a { }"}, "/* 1 */ a { }\n/* 2 */ b { }A { }\n"},
 	} {
-		if got := WithRules(text, c.rules); got != c.want {
+		if got, _ := WithRules(text, []string{"a { }", "b { }"}, c.rules, strings.ToUpper); got != c.want {
 			t.Errorf("%q: %q, want %q", c.rules, got, c.want)
 		}
 	}
@@ -65,7 +65,7 @@ func TestHintsOfAttributes(t *testing.T) {
 	for tag, want := range map[string]string{
 		"table": "background-color border-top-width border-bottom-width border-left-width border-right-width",
 		"td":    "white-space width",
-		"img":   "width height",
+		"img":   "width aspect-ratio height aspect-ratio",
 		"tr":    "",
 	} {
 		var got []string

@@ -423,6 +423,7 @@ type Page struct {
 	noDownloads         bool       // as well
 	frameAllow          string     // the allow attribute of the frame that it is in
 	asks                *asks      // see Permissions
+	dropper             func()     // ends the picking of a color; see openDropper
 	lead                leading    // whether it may send the whole tab elsewhere
 	hidden              bool       // see SetHidden
 	behind              bool       // what SetHidden was last told
@@ -540,6 +541,7 @@ type Page struct {
 	timingMu                              sync.Mutex
 	downloads                             []download // that the scripts have yet to be told of
 	seen                                  seen
+	flash               flashing
 	shifts                                shifts
 	told                                  map[string]toldOf // the downloads that the scripts were told of
 	fontsComing                           int

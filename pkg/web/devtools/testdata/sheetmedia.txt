@@ -1,0 +1,233 @@
+=== CSS.enable
+{
+ method: "CSS.styleSheetAdded"
+ params: {
+  header: {
+   disabled: false
+   endColumn: 133
+   endLine: 0
+   isConstructed: false
+   isInline: true
+   isMutable: false
+   length: 16
+   origin: "regular"
+   sourceURL: "SITE/"
+   startColumn: 117
+   startLine: 0
+   styleSheetId: "S0:117"
+   title: ""
+  }
+ }
+}
+{
+ method: "CSS.styleSheetAdded"
+ params: {
+  header: {
+   disabled: false
+   endColumn: 50
+   endLine: 0
+   isConstructed: false
+   isInline: true
+   isMutable: false
+   length: 16
+   origin: "regular"
+   sourceURL: "SITE/"
+   startColumn: 34
+   startLine: 0
+   styleSheetId: "S0:34"
+   title: ""
+  }
+ }
+}
+{
+ method: "CSS.styleSheetAdded"
+ params: {
+  header: {
+   disabled: false
+   endColumn: 93
+   endLine: 0
+   isConstructed: false
+   isInline: true
+   isMutable: false
+   length: 14
+   origin: "regular"
+   sourceURL: "SITE/"
+   startColumn: 79
+   startLine: 0
+   styleSheetId: "S0:79"
+   title: ""
+  }
+ }
+}
+{
+ method: "CSS.styleSheetAdded"
+ params: {
+  header: {
+   disabled: false
+   endColumn: 46
+   endLine: 1
+   isConstructed: false
+   isInline: true
+   isMutable: false
+   length: 17
+   origin: "regular"
+   sourceURL: "SITE/"
+   startColumn: 29
+   startLine: 1
+   styleSheetId: "S1:29"
+   title: ""
+  }
+ }
+}
+{
+ method: "CSS.styleSheetAdded"
+ params: {
+  header: {
+   disabled: false
+   endColumn: 15
+   endLine: 0
+   isConstructed: false
+   isInline: false
+   isMutable: false
+   length: 15
+   loadingFailed: false
+   origin: "regular"
+   sourceURL: "SITE/a.css"
+   startColumn: 0
+   startLine: 0
+   styleSheetId: "Sa.css"
+   title: ""
+  }
+ }
+}
+{"result":{}}
+=== CSS.getMatchedStylesForNode {"nodeId":"$#p"}
+{
+ result: {
+  inherited: [{},{}]
+  inheritedPseudoElements: [{},{}]
+  inlineStyle: {"cssText":"","range":"0:0-0:0","styleSheetId":"inline 0"}
+  matchedCSSRules: [
+   {
+    matchingSelectors: [0]
+    rule: {
+     media: [{"source":"linkedSheet","sourceURL":"SITE/","text":"all"}]
+     origin: "regular"
+     ruleTypes: ["MediaRule"]
+     selectorList: {
+      selectors: [{"range":"0:0-0:1","specificity":{"a":0,"b":0,"c":1,"components":[{"a":0,"b":0,"c":1,"text":"p"}]},"text":"p"}]
+      text: "p"
+     }
+     style: {
+      cssProperties: [
+       {"disabled":false,"implicit":false,"name":"color","range":"0:4-0:15","text":"color: red ","value":"red"}
+       {"name":"color","value":"red"}
+      ]
+      cssText: " color: red "
+      range: "0:3-0:15"
+      styleSheetId: "S0:34"
+     }
+     styleSheetId: "S0:34"
+    }
+   }
+   {
+    matchingSelectors: [0]
+    rule: {
+     media: [{"source":"linkedSheet","sourceURL":"SITE/","text":"all"}]
+     origin: "regular"
+     ruleTypes: ["MediaRule"]
+     selectorList: {
+      selectors: [{"range":"0:0-0:1","specificity":{"a":0,"b":0,"c":1,"components":[{"a":0,"b":0,"c":1,"text":"p"}]},"text":"p"}]
+      text: "p"
+     }
+     style: {
+      cssProperties: [
+       {"disabled":false,"implicit":false,"name":"top","range":"0:4-0:13","text":"top: 1px ","value":"1px"}
+       {"name":"top","value":"1px"}
+      ]
+      cssText: " top: 1px "
+      range: "0:3-0:13"
+      styleSheetId: "S0:79"
+     }
+     styleSheetId: "S0:79"
+    }
+   }
+   {
+    matchingSelectors: [0]
+    rule: {
+     origin: "regular"
+     selectorList: {
+      selectors: [{"range":"0:0-0:1","specificity":{"a":0,"b":0,"c":1,"components":[{"a":0,"b":0,"c":1,"text":"p"}]},"text":"p"}]
+      text: "p"
+     }
+     style: {
+      cssProperties: [
+       {"disabled":false,"implicit":false,"name":"right","range":"0:4-0:15","text":"right: 1px ","value":"1px"}
+       {"name":"right","value":"1px"}
+      ]
+      cssText: " right: 1px "
+      range: "0:3-0:15"
+      styleSheetId: "S0:117"
+     }
+     styleSheetId: "S0:117"
+    }
+   }
+   {
+    matchingSelectors: [0]
+    rule: {
+     media: [{"source":"linkedSheet","sourceURL":"SITE/","text":"screen, print"}]
+     origin: "regular"
+     ruleTypes: ["MediaRule"]
+     selectorList: {
+      selectors: [{"range":"0:0-0:1","specificity":{"a":0,"b":0,"c":1,"components":[{"a":0,"b":0,"c":1,"text":"p"}]},"text":"p"}]
+      text: "p"
+     }
+     style: {
+      cssProperties: [
+       {"disabled":false,"implicit":false,"name":"bottom","range":"0:4-0:16","text":"bottom: 1px ","value":"1px"}
+       {"name":"bottom","value":"1px"}
+      ]
+      cssText: " bottom: 1px "
+      range: "0:3-0:16"
+      styleSheetId: "S1:29"
+     }
+     styleSheetId: "S1:29"
+    }
+   }
+   {
+    matchingSelectors: [0]
+    rule: {
+     media: [{"source":"linkedSheet","sourceURL":"SITE/","text":"all"}]
+     origin: "regular"
+     ruleTypes: ["MediaRule"]
+     selectorList: {
+      selectors: [{"range":"0:0-0:1","specificity":{"a":0,"b":0,"c":1,"components":[{"a":0,"b":0,"c":1,"text":"p"}]},"text":"p"}]
+      text: "p"
+     }
+     style: {
+      cssProperties: [
+       {"disabled":false,"implicit":false,"name":"left","range":"0:4-0:14","text":"left: 1px ","value":"1px"}
+       {"name":"left","value":"1px"}
+      ]
+      cssText: " left: 1px "
+      range: "0:3-0:14"
+      styleSheetId: "Sa.css"
+     }
+     styleSheetId: "Sa.css"
+    }
+   }
+  ]
+  parentLayoutNodeId: 14
+ }
+}
+=== CSS.getMediaQueries
+{
+ result: {
+  medias: [
+   {"source":"linkedSheet","sourceURL":"SITE/","text":"all"}
+   {"source":"linkedSheet","sourceURL":"SITE/","text":"all"}
+   {"source":"linkedSheet","sourceURL":"SITE/","text":"all"}
+   {"source":"linkedSheet","sourceURL":"SITE/","text":"screen, print"}
+  ]
+ }
+}

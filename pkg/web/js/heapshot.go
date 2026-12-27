@@ -2,6 +2,7 @@ package js
 
 import (
 	"net/url"
+	"strconv"
 	"strings"
 
 	"godeep/pkg/web/dom"
@@ -144,6 +145,37 @@ func (r *Runtime) Listeners() int {
 	}
 	f, _ := n.(int64)
 	return int(f)
+}
+
+// Holding tells which nodes, and whether the window, have listeners that can stop what the
+// user does: 1 is added for fingers and 2 for the wheel.
+func (r *Runtime) Holding() (nodes map[*dom.Node]int, window int) {
+	nodes = map[*dom.Node]int{}
+	all, of := []any{value.FromObject(r.v8iso.Global())}, []*dom.Node{nil}
+	if r.dom != nil {
+		for o, n := range r.dom.wrapped() {
+			all, of = append(all, value.FromObject(o)), append(of, n)
+		}
+	}
+	v, err := r.Call("__holding", all)
+	if err != nil {
+		return nodes, 0
+	}
+	text, _ := v.(string)
+	for _, one := range strings.Fields(text) {
+		at, sum, _ := strings.Cut(one, ":")
+		i, err := strconv.Atoi(at)
+		bits, _ := strconv.Atoi(sum)
+		if err != nil || i >= len(of) {
+			continue
+		}
+		if n := of[i]; n != nil {
+			nodes[n] = bits
+		} else {
+			window = bits
+		}
+	}
+	return nodes, window
 }
 
 // Detached are the nodes that scripts have hold of and that aren't in the page, in the
