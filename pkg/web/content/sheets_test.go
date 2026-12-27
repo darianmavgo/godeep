@@ -111,10 +111,17 @@ func TestSheetsChecked(t *testing.T) {
 		`root.firstChild.media = "print"`,
 		`root.firstChild.remove()`,
 		`box.remove()`,
+		`document.body.append(box)`,
+		`box.className = "some"`,
+		`$("a").append(box)`,
+		`globalThis.f = new DocumentFragment(); f.append(document.createElement("p"), style("#a { width: 6px }")); $("a").append(f)`,
+		`$("a").lastChild.className = "other"`,
+		`$("a").replaceChildren()`,
 		`$("s").replaceChildren("#a { width: 5px }")`,
 		`$("s").remove()`,
 	} {
 		p.RefreshStyles()
+		p.ensureBox()
 		p.checkSheets()
 		p.sheets.dirty, p.sheets.stirred = false, false
 		if _, err := p.EvalConsole(js); err != nil {

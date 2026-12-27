@@ -133,6 +133,9 @@ func randomPage(r *rand.Rand) string {
 
 // otherText gives n other text, as a script does.
 func otherText(r *rand.Rand, p *Page, n *dom.Node) string {
+	if !p.inDocument(n) {
+		return "gone"
+	}
 	text := []string{"", "x", "0:07", "other words", "a longer run of other words that takes more than a line of the page"}[r.IntN(5)]
 	how := fmt.Sprintf(`(e => { const t = [...e.childNodes].find(c => c.nodeType == 3), s = %q;
 		switch (%d) {
@@ -147,13 +150,34 @@ func otherText(r *rand.Rand, p *Page, n *dom.Node) string {
 	return n.Get("id") + ": " + how
 }
 
+// otherKids has something come into n, leave it or go elsewhere, as a script does.
+func otherKids(r *rand.Rand, p *Page, n, to *dom.Node) string {
+	what := []string{"<div>new</div>", `<span class="c1 c2">new <b class=c4>words</b></span>`, `<div class="c3 c5"><p class=c7>one<p class=c8>two</div>`, "<ul><li>a<li class=c9>b</ul>", "<li>c",
+		`<div class=c10><div class=c11>in</div></div>`, "<table class=c12><tr><td>cell</table>", "<button class=c13>go</button>", "<img width=9 height=9>"}[r.IntN(9)]
+	how := fmt.Sprintf(`{ const e = document.getElementById(%q), to = document.getElementById(%q), k = [...e.children], one = k[%d %% (k.length || 1)];
+		const t = document.createElement("template"); t.innerHTML = %q;
+		switch (%d) {
+		case 0: e.append(t.content); break;
+		case 1: e.prepend(t.content.firstChild); break;
+		case 2: one?.remove(); break;
+		case 3: if (one) e.append(one); break;
+		case 4: if (to && one && !one.contains(to)) to.append(one); break;
+		case 5: { const h = document.createElement("div"); h.attachShadow({mode: "open"}).innerHTML = "<style>i { padding: 4px }</style><i>in</i><slot></slot>"; h.append(...k.slice(0, 1).filter(c => !c.contains(e))); e.append(h); break }
+		case 6: { const h = document.createElement("div"), i = document.createElement("p"); e.append(h); h.append(i, "text"); i.className = "c4"; i.append(t.content); if (one) h.append(one); h.firstChild.append("more"); break }
+		} }`, n.Get("id"), to.Get("id"), r.IntN(5), what, r.IntN(7))
+	if err := p.Runtime.Eval(how, "test"); err != nil {
+		panic(err)
+	}
+	return how
+}
+
 // A layout of what is around a change alone is the same as one of the page.
 func TestLayoutAround(t *testing.T) {
-	kept, steps := 0, 0
+	kept, steps, kids := 0, 0, 0
 	for seed := range uint64(200) {
 		r := rand.New(rand.NewPCG(seed, 7))
 		src := randomPage(r)
-		p, err := LoadHTMLWithOptions(t.Context(), "https://example.test/", src, Options{})
+		p, err := LoadHTMLWithOptions(t.Context(), "https://example.test/", src, Options{ViewportWidth: 600, ViewportHeight: 500})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -165,11 +189,20 @@ func TestLayoutAround(t *testing.T) {
 			}
 		})
 		var log []string
+		var focused *dom.Node
 		for range 12 {
+			moved := false
 			for range 1 + r.IntN(2) {
 				n := els[r.IntN(len(els))]
-				if r.IntN(3) == 0 {
+				switch r.IntN(5) {
+				case 0:
 					log = append(log, otherText(r, p, n))
+					continue
+				case 1, 2:
+					if p.inDocument(n) {
+						log = append(log, otherKids(r, p, n, els[r.IntN(len(els))]))
+						moved = true
+					}
 					continue
 				}
 				class := fmt.Sprintf("c%d c%d", r.IntN(14), r.IntN(14))
@@ -178,15 +211,26 @@ func TestLayoutAround(t *testing.T) {
 			}
 			p.stylesDirty = true
 			was := p.lastBox
-			got := p.LayoutBox(600, nil)
+			if r.IntN(4) == 0 {
+				focused = nil
+				p.Doc.Walk(func(n *dom.Node) {
+					if n.Tag == "input" && (focused == nil || r.IntN(3) == 0) {
+						focused = n
+					}
+				})
+				log = append(log, fmt.Sprintf("focus %p", focused))
+			}
+			got := p.LayoutBox(600, focused)
 			steps++
 			if got != was {
 				continue
 			}
-			kept++
+			if kept++; moved {
+				kids++
+			}
 			is := boxesText(got, p.Styles)
 			p.boxDirty = true
-			want := boxesText(p.LayoutBox(600, nil), p.Styles)
+			want := boxesText(p.LayoutBox(600, focused), p.Styles)
 			for i := range max(len(is), len(want)) {
 				if i >= len(is) || i >= len(want) || is[i] != want[i] {
 					a, b := "", ""
@@ -203,9 +247,9 @@ func TestLayoutAround(t *testing.T) {
 		}
 		p.Close()
 	}
-	t.Logf("%d of %d layouts kept", kept, steps)
-	if kept < steps/20 {
-		t.Errorf("only %d of %d layouts were kept", kept, steps)
+	t.Logf("%d of %d layouts kept, %d with other children", kept, steps, kids)
+	if kept < steps/20 || kids < steps/40 {
+		t.Errorf("only %d of %d layouts were kept, %d with other children", kept, steps, kids)
 	}
 }
 
@@ -239,9 +283,14 @@ func TestPaintAround(t *testing.T) {
 		var log []string
 		for range 12 {
 			n := els[r.IntN(len(els))]
-			if r.IntN(3) == 0 {
+			switch r.IntN(5) {
+			case 0:
 				log = append(log, otherText(r, p, n))
-			} else {
+			case 1, 2:
+				if p.inDocument(n) {
+					log = append(log, otherKids(r, p, n, els[r.IntN(len(els))]))
+				}
+			default:
 				class := fmt.Sprintf("c%d c%d", r.IntN(14), r.IntN(14))
 				log = append(log, n.Get("id")+"="+class)
 				n.SetAttr("class", class)

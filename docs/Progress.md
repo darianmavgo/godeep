@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1344 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1345 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1823,6 +1823,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | columns in columns are laid out once | 2026-12-27 06:56 |  |  | The box of an item that is laid out twice in the same way is kept and used again, so nested flex columns no longer double the work at each level: the developer tools' page had elements laid out 432 times in one layout. Every box is the same with and without it on 6,000 random pages, 13,779 of Chromium's layout tests and a saved cnn.com. Two crashes repaired: contain: size in a row that is higher (endless recursion), and a grid item with something out of the flow in it that is laid out twice. Tested on the PC; not seen on Parallels or the Mac |
 | columns with contain: size in a row | 2026-12-25 10:54 | n/a |  | A column with contain: size that its row makes higher shares out its height anew, where its items got all of the row's height on top of their own. The device toolbar of the developer tools was 67 px off by that. The numbers are those of Chromium 162. Not run on the Mac |
 | contain: size in stretched items | 2026-12-25 10:40 | n/a |  | An item with contain: size that is stretched in a row gives its new height to what is in it, so the panels of the developer tools end where the window does; a table cell can be narrower than its padding (TestStretchedContainedSize, the sizes of Chromium 162). Left: col elements have no box, their offsetWidth is 0. |
+| elements that come, go or get the focus | 2026-12-27 10:06 | n/a |  | Only what is around such an element is laid out where possible, and around one laid out in several ways or with attributes that HTML doesn't know. Eight switches between Elements and Console take 58 full layouts instead of 105 (480 rows, busy PC). On 200 random pages boxes and pictures are the same as with full layouts (TestLayoutAround, TestPaintAround). Changes in more than 100 places at once, images and list items outside lists still take a full layout. Not looked at in the window or on the Mac yet. |
 | empty-cells | 2026-12-24 04:52 |  |  | Cells with nothing in them are hidden where the page asks; the same cells as in Chromium. Not run on GoDeep yet |
 | field-sizing | 2026-12-24 05:24 |  |  | Form fields as wide and high as their text; 15 sizes equal to Chromium's. Not run on GoDeep yet |
 | fixed tables share out their columns as Blink does, tables stand on their first row | 2026-12-24 22:16 | n/a |  | tablefixed.go after Blink's SynchronizeAssignableTableInlineSizeAndColumnsFixed; baseline of a row without text. Chromium's tests with table in the name: 118 of 129, from 98. Not run natively. Left: width: min-content on a fixed table, tables in vertical text |

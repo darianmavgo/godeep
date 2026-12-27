@@ -457,6 +457,7 @@ type Page struct {
 	frameDirty          bool
 	dirtyWhy            string
 	retexted            []*dom.Node // what TextChanged was told of since the last styles
+	rekidded            []*dom.Node // what KidsChanged was told of since then
 	shifted             float64     // TakeShift
 	svgCache            map[*dom.Node]svgState
 	svgHits             svgHits // see svgPart

@@ -70,8 +70,22 @@ func (e *engine) know(n *dom.Node, c *call) {
 		w = &ways{first: c}
 		e.laid[n] = w
 	}
-	w.many = w.many || !c.like(w.first)
-	c.ways = w
+	c.ways, c.like1 = w, c
+	if c == w.first || c.like(w.first) {
+		c.like1 = w.first
+		return
+	}
+	for _, o := range w.others {
+		if c.like(o) {
+			c.like1 = o
+			return
+		}
+	}
+	if len(w.others) == keptWays {
+		w.many = true
+		return
+	}
+	w.others = append(w.others, c)
 }
 
 // keep notes that n was laid out the way it says, and that b came of it if that
