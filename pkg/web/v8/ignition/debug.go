@@ -58,7 +58,10 @@ type DebugInfo struct {
 	calls   map[int]bool      // where those are
 	awaits  map[int]int       // where await is whose operand begins there
 	born    map[*ast.Var]int
-	ret     int // where the return statement ends that is compiled now, or -1
+	ret     int // where the return statement ends that is compiled now, or -1, or -2-i for the one of finals[i]
+	finals  []*final
+	context map[int]bool // where a catch block loads its variable, which V8 has in a context
+	live    []bool       // what can be reached
 	done    bool
 	// around has the scopes that the default constructors of classes are in.
 	around map[*BytecodeArray]*ast.Scope
@@ -119,6 +122,9 @@ func (d *DebugInfo) own(pc int) (int, bool) {
 		}
 		return at, true
 	}
+	if d.context[pc] {
+		return 0, false
+	}
 	switch d.ba.Code[pc].Op {
 	case OpLdaGlobal, OpLdaLookup, OpLdaLookupCall, OpLdaContext, OpThrowIfHole:
 		return 0, false
@@ -157,6 +163,8 @@ func (d *DebugInfo) elide() {
 				break
 			}
 			switch op := code[pc].Op; {
+			case d.context[pc]:
+				break scan
 			case op == OpLdar && pc > 0 && code[pc-1].Op == OpStar && code[pc-1].A == code[pc].A && !(d.kept[pc-1] && pc > 1 && code[pc-2].Op == OpLdar):
 			case op == OpStar && d.kept[pc]: // a copy between variables
 				copied = true
@@ -168,7 +176,7 @@ func (d *DebugInfo) elide() {
 					loads = true
 					break scan
 				}
-			case op == OpMov, op == OpStar && pc > b.PC:
+			case op == OpMov, op == OpStar && pc > b.PC, op == OpLeaveTry:
 			default:
 				break scan
 			}
@@ -217,21 +225,135 @@ func jumpedTo(code []Instruction) []bool {
 	return to
 }
 
-// dead drops what is after a return and the like and can't be reached, which V8 has no
-// code for.
+// A final is the end of a try statement with a finally block: the ways out of that, and
+// where they come from.
+type final struct {
+	from    map[int][]int // of the jump at a pc: where its token is set
+	returns []finalReturn // those that wait until the block has run
+}
+
+type finalReturn struct{ pc, at int }
+
+// leaves notes that a return whose place is d.ret goes on at pc to a finally block.
+func (f *final) leaves(pc, at int) { f.returns = append(f.returns, finalReturn{pc, at}) }
+
+// dead drops what can't be reached, which V8 has no code for.
 func (d *DebugInfo) dead() {
 	code := d.ba.Code
-	to := jumpedTo(code)
-	gone, dead := make([]bool, len(code)+1), false
-	for pc := range code {
-		dead = dead && !to[pc]
-		gone[pc] = dead
-		switch code[pc].Op {
-		case OpReturn, OpThrow, OpJump, OpJumpLoop:
-			dead = true
+	live := make([]bool, len(code)+1)
+	var todo []int
+	visit := func(pc int) {
+		if pc >= 0 && pc < len(live) && !live[pc] {
+			live[pc] = true
+			todo = append(todo, pc)
 		}
 	}
-	d.Breaks = slices.DeleteFunc(d.Breaks, func(b Break) bool { return b.PC < len(gone) && gone[b.PC] })
+	from := map[int][]int{}
+	for _, f := range d.finals {
+		for pc, l := range f.from {
+			from[pc] = l
+		}
+	}
+	to := jumpedTo(code)
+	var tries, waits []int
+	visit(0)
+	for len(todo) > 0 {
+		pc := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		if pc < len(code) {
+			t, jumps := code[pc].IsJump()
+			next := true
+			switch op := code[pc].Op; {
+			case op == OpReturn, op == OpThrow:
+				next = false
+			case from[pc] != nil:
+				waits = append(waits, pc)
+				jumps, next = false, op != OpJump
+			case op == OpJump, op == OpJumpLoop:
+				next = false
+			case op == OpEnterTry:
+				tries = append(tries, pc)
+				jumps = false
+			case (op == OpJumpIfFalse || op == OpJumpIfTrue) && pc > 0 && !to[pc]:
+				if yes, ok := truth(&code[pc-1]); ok {
+					jumps = yes == (op == OpJumpIfTrue)
+					next = !jumps
+				}
+			}
+			if jumps {
+				visit(int(t))
+			}
+			if next {
+				visit(pc + 1)
+			}
+		}
+		if len(todo) > 0 {
+			continue
+		}
+		waits = slices.DeleteFunc(waits, func(pc int) bool {
+			ok := slices.ContainsFunc(from[pc], func(pc int) bool { return live[pc] })
+			if ok {
+				visit(int(code[pc].A))
+			}
+			return ok
+		})
+		tries = slices.DeleteFunc(tries, func(pc int) bool {
+			for i := pc + 1; i < int(code[pc].A); i++ {
+				if live[i] && fails(code[i].Op) {
+					visit(int(code[pc].A))
+					return true
+				}
+			}
+			return false
+		})
+	}
+	d.live = live
+	d.Breaks = slices.DeleteFunc(d.Breaks, func(b Break) bool { return b.PC < len(live) && !live[b.PC] })
+	for i := range d.Breaks {
+		if b := &d.Breaks[i]; b.At < 0 {
+			if b.At = d.finals[-2-b.At].last(d, live); b.At < 0 {
+				b.At = d.end()
+			}
+		}
+	}
+}
+
+// last is the place of the return that stands for all that wait: the last that can be
+// reached.
+func (f *final) last(d *DebugInfo, live []bool) int {
+	for _, r := range slices.Backward(f.returns) {
+		switch {
+		case !live[r.pc]:
+		case r.at < -1:
+			return d.finals[-2-r.at].last(d, live)
+		default:
+			return r.at
+		}
+	}
+	return -1
+}
+
+// truth is what a condition is that needs no code.
+func truth(in *Instruction) (yes, ok bool) {
+	switch in.Op {
+	case OpLdaTrue:
+		return true, true
+	case OpLdaFalse, OpLdaNull:
+		return false, true
+	case OpLdaSmi:
+		return in.A != 0, true
+	}
+	return false, false
+}
+
+// fails reports whether op can throw.
+func fails(op Opcode) bool {
+	switch op {
+	case OpLdaTrue, OpLdaFalse, OpLdaNull, OpLdaUndefined, OpLdaSmi, OpLdaThis, OpLdaSelf, OpLdaHole, OpLdar, OpStar, OpMov, OpReturn,
+		OpJump, OpJumpIfTrue, OpJumpIfFalse, OpJumpIfNullish, OpJumpIfNotNullish, OpJumpIfUndefined, OpJumpIfToken, OpEnterTry, OpLeaveTry, OpPopEnv, OpCount:
+		return false
+	}
+	return true
 }
 
 // compiled puts together what compiling ba has said.
@@ -257,6 +379,7 @@ func (d *DebugInfo) compiled() {
 	}
 	for pc := range ba.Code {
 		switch op := ba.Code[pc].Op; {
+		case !d.live[pc]:
 		case isCall(op) && !seen[pc]:
 			d.Breaks = append(d.Breaks, Break{PC: pc, At: ba.Where(pc), Kind: BreakCall})
 		case op == OpYield, op == OpAwait, op == OpInitialYield:
@@ -887,4 +1010,14 @@ func (d *DebugInfo) Catches(handlers []int) bool {
 		}
 	}
 	return false
+}
+
+// loads notes for the debugger that id is read at pc, if a catch block has it.
+func (c *compiler) loads(id *ast.Ident, pc int) {
+	if d := c.dbg; d != nil && id.Var.Scope != nil && id.Var.Scope.Kind == ast.ScopeCatch {
+		if d.context == nil {
+			d.context = map[int]bool{}
+		}
+		d.context[pc] = true
+	}
 }

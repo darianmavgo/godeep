@@ -22,6 +22,19 @@ func TestBreakPlaces(t *testing.T) {
 		{"function f(a) { let b = a, c = b; g(c); if (a) b; return this; }", "function f(a) { let b = #a, c = #b; #g(c); #if (a) #b; #return this;# }#"},
 		{"function f(a) { var b = [...a, 1]; }", "function f(a) { var b = #[...a, 1]; #}#"},
 		{"function f(o) { let a, b; ({a, ...b} = o); }", "function f(o) { let #a, #b; #({a, ...b} = o); #}#"},
+		{"function f() { while (true) { g(); } }", "function f() { while (true) { #g(); } }#"},
+		{"function f() { do {} while (true); }", "function f() { do {} while (true); }#"},
+		{"function f(x) { while (1) { if (x) return; g(); } h(); }", "function f(x) { while (1) { #if (x) #return;# #g(); } h(); }#"},
+		{"function f(x) { if (false) g(); k(); }", "function f(x) { if (false) g(); #k(); #}#"},
+		{"function f() { try { g(); } catch (e) { let c = e.message; return c; } }", "function f() { try { #g(); } catch (e) { let c = #e.message; return c;# } #}#"},
+		{"function f() { try { g(); } catch (e) { e; if (e) h(); throw e; } }", "function f() { try { #g(); } catch (e) { #e; #if (e) #h(); #throw e; } #}#"},
+		{"function f() { try { return g(); } finally { h(); } }", "function f() { try { #return #g();# } finally { #h(); } }#"},
+		{"function f(x) { try { if (x) return 1; return 2; } finally { h(); } }", "function f(x) { try { #if (x) #return 1; #return 2;# } finally { #h(); } }#"},
+		{"function f(x) { try { if (x) return 1; } finally { h(); } }", "function f(x) { try { #if (x) #return 1;# } finally { #h(); } #}#"},
+		{"function f(x) { try { try { if (x) return 1; return 2; } finally { a(); } return 3; } finally { b(); } }", "function f(x) { try { try { #if (x) #return 1; #return 2;# } finally { #a(); } return 3; } finally { #b(); } }#"},
+		{"function f(x) { try { return 1; } catch { h(); } }", "function f(x) { try { #return 1;# } catch { h(); } }#"},
+		{"function f(x) { for (;;) { try { break; } finally { h(); } } g(); }", "function f(x) { for (;;) { try { #break; } finally { #h(); } } #g(); #}#"},
+		{"function f(x) { using r = x; h(); }", "function f(x) { using r = #x; #h(); #}#"},
 	} {
 		p := newProbe(t, "<p>")
 		p.call("Runtime.enable", "")
