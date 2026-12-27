@@ -158,13 +158,13 @@ func (p *profiler) told(l []v8.ScriptCoverage) []scriptCoverage {
 	return out
 }
 
-// best has nothing to tell: without precise coverage nothing is counted for it, as in
-// Chromium for functions that have been collected.
+// best has only something to tell while precise coverage is on: nothing is counted for it.
 func (p *profiler) best(*Call) (any, error) {
-	if !p.on {
-		return nil, errProfilerOff
+	var l []v8.ScriptCoverage
+	if rt := p.runtime(); rt != nil {
+		l = rt.BestCoverage()
 	}
-	return map[string]any{"result": []scriptCoverage{}}, nil
+	return map[string]any{"result": p.told(l)}, nil
 }
 
 // CPU profiles: the functions that run, looked at once in a while.

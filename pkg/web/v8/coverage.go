@@ -107,7 +107,16 @@ func (c *Coverage) known(ba *ignition.BytecodeArray) {
 
 // Coverage is what has run since it was asked last, or since StartCoverage. It reports
 // false if nobody has started it.
-func (iso *Isolate) Coverage() (all []ScriptCoverage, ok bool) {
+func (iso *Isolate) Coverage() (all []ScriptCoverage, ok bool) { return iso.coverage(false) }
+
+// BestCoverage is which functions have run, as far as that is known. It leaves the counts
+// for Coverage.
+func (iso *Isolate) BestCoverage() []ScriptCoverage {
+	all, _ := iso.coverage(true)
+	return all
+}
+
+func (iso *Isolate) coverage(peek bool) (all []ScriptCoverage, ok bool) {
 	c := iso.cfg.cover
 	if c == nil {
 		return nil, false
@@ -122,7 +131,7 @@ func (iso *Isolate) Coverage() (all []ScriptCoverage, ok bool) {
 		}
 	}
 	for src, l := range c.scripts {
-		if s := (ScriptCoverage{src, c.of(src, l)}); len(s.Functions) > 0 {
+		if s := (ScriptCoverage{src, c.of(src, l, peek)}); len(s.Functions) > 0 {
 			all = append(all, s)
 		}
 	}
@@ -130,7 +139,7 @@ func (iso *Isolate) Coverage() (all []ScriptCoverage, ok bool) {
 	return all, true
 }
 
-func (c *Coverage) of(src *Script, l map[*ignition.BytecodeArray]bool) (out []FunctionCoverage) {
+func (c *Coverage) of(src *Script, l map[*ignition.BytecodeArray]bool, peek bool) (out []FunctionCoverage) {
 	type function struct {
 		FunctionCoverage
 		root bool
@@ -143,13 +152,19 @@ func (c *Coverage) of(src *Script, l map[*ignition.BytecodeArray]bool) (out []Fu
 		}
 		n := 0
 		if fb := ba.Feedback; fb != nil {
-			n, fb.InvocationCount = fb.InvocationCount, 0
+			if n = fb.InvocationCount; !peek {
+				fb.InvocationCount = 0
+			}
 		}
 		ran, root := c.roots[ba]
 		if root {
-			n, c.roots[ba] = ran, 0
+			if n = ran; !peek {
+				c.roots[ba] = 0
+			}
 		}
-		if n > 0 && !c.counts {
+		if peek {
+			n = min(n, 1)
+		} else if n > 0 && !c.counts {
 			if n = 1; told {
 				n = 0
 			}
@@ -159,7 +174,7 @@ func (c *Coverage) of(src *Script, l map[*ignition.BytecodeArray]bool) (out []Fu
 		if root {
 			f.Name, f.Start, f.End = "", 0, len(src.Text)
 		}
-		if f.End > f.Start && f.End <= len(src.Text) && c.blocks && !c.older[src] {
+		if f.End > f.Start && f.End <= len(src.Text) && c.blocks && !peek && !c.older[src] {
 			if ba.Compiled != nil && len(ba.Blocks) > 0 {
 				f.ByBlock = true
 				f.Blocks = blocksOf(ba, &f.FunctionCoverage, c.counts)

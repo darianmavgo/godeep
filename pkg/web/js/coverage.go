@@ -20,3 +20,6 @@ func (r *Runtime) StartCoverage(counts, blocks, fresh bool) {
 // StopCoverage ends that, and Coverage is what has run since it was asked last.
 func (r *Runtime) StopCoverage()                         { r.v8iso.StopCoverage() }
 func (r *Runtime) Coverage() ([]v8.ScriptCoverage, bool) { return r.v8iso.Coverage() }
+
+// BestCoverage is v8.Isolate.BestCoverage.
+func (r *Runtime) BestCoverage() []v8.ScriptCoverage { return r.v8iso.BestCoverage() }
