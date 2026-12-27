@@ -8,7 +8,7 @@ import (
 
 func TestMeter(t *testing.T) {
 	var s Slot
-	p := NewPage(With(context.Background(), &s), nil, "")
+	p := NewPage(With(context.Background(), &s), nil, "", false)
 	p.Work(Script)(true)
 	m, stop := s.Measure()
 	if got := m.Totals(p); got != (Totals{}) {

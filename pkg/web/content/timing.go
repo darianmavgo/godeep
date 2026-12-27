@@ -255,7 +255,7 @@ type seen struct {
 
 // watching reports whether the next painting may be told of.
 func (p *Page) watching() bool {
-	return p.Runtime != nil && !p.hidden && (!p.seen.content || !p.seen.closed || p.seen.marked)
+	return (p.Runtime != nil || p.trace.On() != nil) && !p.hidden && (!p.seen.content || !p.seen.closed || p.seen.marked)
 }
 
 // tellPainted looks at what the window shows since the last time, once it is
@@ -273,12 +273,16 @@ func (p *Page) tellPainted() {
 	s.stale, s.box = false, p.lastBox
 	v := view{p: p}
 	v.w, v.h, _, _ = p.Viewport()
-	v.walk(p.lastBox)
-	now := p.pageTime()
+	v.walk(p.lastBox, nil)
+	now := 0.0
+	tell := func(string, ...any) (any, error) { return nil, nil } // a page without scripts is only recorded
+	if p.Runtime != nil {
+		now, tell = p.pageTime(), p.Runtime.Call
+	}
 	if (v.any || len(v.parts) > 0) && !s.painted {
 		s.painted = true
 		p.tracePainted("firstPaint", nil)
-		_, _ = p.Runtime.Call("__timePaint", "first-paint", now)
+		_, _ = tell("__timePaint", "first-paint", now)
 	}
 	if len(v.parts) == 0 {
 		return
@@ -286,21 +290,27 @@ func (p *Page) tellPainted() {
 	if !s.content {
 		s.content = true
 		p.tracePainted("firstContentfulPaint", nil)
-		_, _ = p.Runtime.Call("__timePaint", "first-contentful-paint", now)
+		_, _ = tell("__timePaint", "first-contentful-paint", now)
 	}
 	var best *part
 	for i := range v.parts {
 		if q := &v.parts[i]; !s.closed && !q.plain && q.area > s.largest && (best == nil || q.area > best.area) && !(q.picture && q.area >= v.w*v.h) {
 			best = q
 		}
-		if q := &v.parts[i]; q.marked != nil {
+		if q := &v.parts[i]; q.marked != nil && p.Runtime != nil {
 			p.tellElement(q, now)
 		}
 	}
 	if best != nil && best.n != nil {
 		s.largest = best.area
 		p.tracePainted("largestContentfulPaint::Candidate", best)
-		_, _ = p.Runtime.Call("__timeLargest", p.JSDOM.ID(best.n), best.url, best.open, now, best.area)
+		if p.Runtime != nil {
+			id := p.JSDOM.ID(best.n)
+			if best.inner != "" || strings.HasPrefix(best.n.Tag, "::") {
+				id = 0
+			}
+			_, _ = p.Runtime.Call("__timeLargest", id, best.url, best.open, now, best.area)
+		}
 	}
 }
 
@@ -322,6 +332,7 @@ func (p *Page) tellElement(q *part, now float64) {
 // part is a text or a picture that the window shows.
 type part struct {
 	n          *dom.Node
+	inner      string    // what of n it is in Chromium: a node of its shadow tree, which scripts don't get
 	marked     *dom.Node // with the attribute elementtiming
 	picture    bool
 	url        string
@@ -437,7 +448,37 @@ func (v *view) image(n *dom.Node) {
 	v.add(q)
 }
 
-func (v *view) walk(b *layout.Box) {
+// textArea is where the texts of an element are, those in boxes without a node too.
+type textArea struct {
+	n              *dom.Node
+	inner          string
+	marked         *dom.Node
+	any            bool
+	x0, y0, x1, y1 float64
+}
+
+// innerNode is the node in the shadow tree of a control that Chromium has the text in.
+func innerNode(n *dom.Node) string {
+	switch n.Tag {
+	case "select":
+		return "DIV"
+	case "input":
+		switch strings.ToLower(n.Get("type")) {
+		case "submit", "reset", "button":
+			return ""
+		}
+	case "textarea":
+	default:
+		return ""
+	}
+	if s := n.Get("value"); n.Tag == "input" && s == "" || n.Tag == "textarea" && n.AreaText() == "" {
+		return "DIV id='placeholder'"
+	}
+	return "DIV"
+}
+
+// walk collects what b shows. in is the text of the element that it is in.
+func (v *view) walk(b *layout.Box, in *textArea) {
 	if b == nil || b.Style != nil && b.Style.Opacity == 0 {
 		return
 	}
@@ -451,14 +492,23 @@ func (v *view) walk(b *layout.Box) {
 			v.image(b.Node)
 		}
 	}
-	text, x0, y0, x1, y1 := false, 0.0, 0.0, 0.0, 0.0
-	var marked *dom.Node
+	if own := b.Node != nil && !b.Anon; own || in == nil {
+		in = &textArea{n: b.Node}
+		if own {
+			in.inner = innerNode(b.Node)
+		}
+		defer func() {
+			if in.any {
+				v.add(part{n: in.n, inner: in.inner, marked: in.marked, x: in.x0 - v.p.scrollX, y: in.y0 - v.p.scrollY, w: in.x1 - in.x0, h: in.y1 - in.y0, open: true})
+			}
+		}()
+	}
 	for i := range b.Lines {
 		l := &b.Lines[i]
 		for j := range l.Runs {
 			r := &l.Runs[j]
 			if r.Box != nil {
-				v.walk(r.Box)
+				v.walk(r.Box, in)
 				continue
 			}
 			if r.Style != nil && (r.Style.Opacity == 0 || r.Style.Visibility == "hidden") {
@@ -473,19 +523,16 @@ func (v *view) walk(b *layout.Box) {
 			if !shows || r.Color.A == 0 || strings.TrimSpace(r.Text) == "" {
 				continue
 			}
-			if !text {
-				text, x0, y0, x1, y1 = true, r.X, l.Y, r.X+r.W, l.Y+l.H
+			if !in.any {
+				in.any, in.x0, in.y0, in.x1, in.y1 = true, r.X, l.Y, r.X+r.W, l.Y+l.H
 			}
-			if marked == nil && r.Node != nil && r.Node.HasAttr("elementtiming") {
-				marked = r.Node
+			if in.marked == nil && r.Node != nil && r.Node.HasAttr("elementtiming") {
+				in.marked = r.Node
 			}
-			x0, y0, x1, y1 = min(x0, r.X), min(y0, l.Y), max(x1, r.X+r.W), max(y1, l.Y+l.H)
+			in.x0, in.y0, in.x1, in.y1 = min(in.x0, r.X), min(in.y0, l.Y), max(in.x1, r.X+r.W), max(in.y1, l.Y+l.H)
 		}
 	}
-	if text {
-		v.add(part{n: b.Node, marked: marked, x: x0 - v.p.scrollX, y: y0 - v.p.scrollY, w: x1 - x0, h: y1 - y0, open: true})
-	}
 	for _, c := range b.Children {
-		v.walk(c)
+		v.walk(c, in)
 	}
 }

@@ -12,6 +12,7 @@ type Place struct {
 	Function  string
 	Script    string // its address; "" for one without
 	Line, Col int    // from 1
+	ID        int    // the script's number, 0 if it has none
 }
 
 // PlaceOf says where the page's function fn is written: at its parameters, as V8 has it.
@@ -36,7 +37,7 @@ func (iso *Isolate) PlaceOf(fn *value.Function) (p Place, ok bool) {
 		at += max(strings.IndexByte(src.Text[at:], '('), 0)
 	}
 	s := callSite{fn: fn, index: -1}
-	p.Function, p.Script = s.name(), src.Name
+	p.Function, p.Script, p.ID = s.name(), src.Name, src.ID
 	p.Line, p.Col = src.Line(min(at, len(src.Text)))
 	return p, true
 }
@@ -51,6 +52,9 @@ func (iso *Isolate) Places(most int) []Place {
 		s := callSite{fn: c.Fn, pc: c.PC, this: c.This, ctor: c.Ctor, index: -1}
 		p := Place{Function: s.name()}
 		p.Script, _, p.Line, p.Col = s.position()
+		if b, _ := c.Fn.Bytecode.(*ignition.BytecodeArray); b != nil && b.Src() != nil {
+			p.ID = b.Src().ID
+		}
 		l = append(l, p)
 	}
 	return l

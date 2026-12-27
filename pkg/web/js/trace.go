@@ -2,6 +2,8 @@ package js
 
 import (
 	"context"
+	"strconv"
+	"strings"
 	"time"
 
 	"godeep/pkg/web/trace"
@@ -40,6 +42,12 @@ func (r *Runtime) initTrace() {
 				"data": trace.Args{"url": address, "scriptId": s.ID, "lineNumber": s.AtLine + 1, "columnNumber": s.AtCol + 1, "streamed": false}})
 		}
 	}
+	r.v8iso.Adopted = func(s *v8.Script) {
+		if rec := r.Trace.On(); rec != nil {
+			r.rundown(rec, s)
+			r.scriptCompiled(rec, s)
+		}
+	}
 	r.v8iso.RegisterHostFunc("__trace", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		if !r.closed && len(a) > 0 {
 			r.traced(a[0].ToString(), a[1:])
@@ -53,6 +61,11 @@ func (r *Runtime) Record(on bool) {
 	if r.Trace != nil && r.hasInternal && r.recorded != on {
 		r.recorded, r.marks = on, nil
 		r.callInternal("__record", value.FromBool(on))
+		if rec := r.Trace.On(); on && rec.Wants(trace.Profiler) && (rec.Wants(trace.Scripts) || rec.Wants(trace.Sources)) { // CpuProfiler::StartProfiling
+			for _, s := range r.v8iso.Scripts() {
+				r.rundown(rec, s)
+			}
+		}
 	}
 }
 
@@ -87,7 +100,7 @@ func (r *Runtime) traced(what string, a []value.Value) {
 		if arg(0).Kind() == value.KindFunction {
 			if p, ok := r.v8iso.PlaceOf(arg(0).Fn()); ok {
 				m.name, m.frame = "FunctionCall", true
-				m.data = trace.Args{"functionName": p.Function, "url": r.scriptAddress(p.Script), "lineNumber": p.Line, "columnNumber": p.Col, "scriptId": "0"}
+				m.data = trace.Args{"functionName": p.Function, "url": r.scriptAddress(p.Script), "lineNumber": p.Line, "columnNumber": p.Col, "scriptId": strconv.Itoa(p.ID), "isolate": r.isolateName()}
 			}
 		}
 		r.marks = append(r.marks, m)
@@ -178,7 +191,7 @@ func (r *Runtime) wall(ms float64) time.Time {
 }
 
 func (r *Runtime) scriptAddress(name string) string {
-	if name == "" {
+	if name == "" || strings.HasPrefix(name, "script#") {
 		return r.DocumentURL
 	}
 	return name
@@ -188,7 +201,7 @@ func (r *Runtime) scriptAddress(name string) string {
 func (r *Runtime) Stack() []trace.Args {
 	var l []trace.Args
 	for _, p := range r.v8iso.Places(8) {
-		l = append(l, trace.Args{"functionName": p.Function, "url": r.scriptAddress(p.Script), "lineNumber": p.Line, "columnNumber": p.Col, "scriptId": "0"})
+		l = append(l, trace.Args{"functionName": p.Function, "url": r.scriptAddress(p.Script), "lineNumber": p.Line, "columnNumber": p.Col, "scriptId": strconv.Itoa(p.ID)})
 	}
 	return l
 }

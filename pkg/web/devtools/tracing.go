@@ -60,7 +60,7 @@ func newTracing(s *Session) Part {
 
 var traceCategories = []string{
 	"blink", "blink.console", "blink.user_timing", "cc", "devtools.timeline", recording.Screenshot, recording.Details, recording.Frames,
-	"disabled-by-default-v8.cpu_profiler", "loading", "rail", "v8", "v8.execute",
+	recording.Scripts, recording.Sources, recording.Targets, "disabled-by-default-v8.cpu_profiler", "loading", "rail", "v8", "v8.execute",
 }
 
 // The most that screenshots may be, as in Chromium.

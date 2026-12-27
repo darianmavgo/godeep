@@ -27,6 +27,7 @@ func TestDebuggerInFrames(t *testing.T) {
 	})
 	for range 20 {
 		b.tick()
+		time.Sleep(5 * time.Millisecond) // the frame loads
 	}
 	p.call("Runtime.enable", "")
 	p.call("Debugger.enable", "")
