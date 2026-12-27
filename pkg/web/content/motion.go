@@ -319,6 +319,9 @@ func (p *Page) composed(st css.Step, now time.Duration, only func(*motion) bool,
 	if !mixes {
 		return base
 	}
+	if slices.ContainsFunc(m.covers[who], css.Stacks) || slices.ContainsFunc(runs, func(a *motion) bool { return !a.key.animation && a.script == nil && css.Stacks(a.key.name) }) {
+		out.Isolated = true // also while it shows what it would without them
+	}
 	return &out
 }
 

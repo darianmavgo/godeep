@@ -4483,12 +4483,27 @@
       __dirtyCanvases.delete(this);
       if (!this._fb || !this._gid) return;
       const w = this._fbW, h = this._fbH, row = w * 4;
+      if (g.location?.protocol === "devtools:") { this._say(w, h); return; }
       const topDown = new Uint8Array(this._fb.length);
       for (let y = 0; y < h; y++) {
         topDown.set(this._fb.subarray((h - 1 - y) * row, (h - y) * row), y * row);
       }
       c2d("put", this._gid, 0, 0, w, h, bytesToB64Chunked(topDown), 0, 0, w, h);
       if (this._id) host("canvasSync", this._id, this._gid);
+    }
+    // _say has the 3D view of the Layers panel say that it isn't there: the shaders that
+    // draw it don't run (docs/ideas/WebGL.md).
+    _say(w, h) {
+      const c = document.createElement("canvas"), k = g.devicePixelRatio || 1;
+      c.width = w; c.height = h;
+      const t = new CanvasRenderingContext2D(c);
+      t.fillStyle = g.getComputedStyle(this._canvas).color;
+      t.font = 12 * k + "px system-ui, sans-serif";
+      t.textAlign = "center";
+      t.fillText("The 3D view isn't available in Gomium yet.", w / 2, h / 2);
+      t._flush();
+      this._note = t; // its bitmap is what the canvas shows
+      if (this._id) host("canvasSync", this._id, t._gid);
     }
     _encode(type, quality) {
       this._ensureFB();
@@ -4616,6 +4631,7 @@
     }
     _rasterize(mode, indices) {
       if (!indices || indices.length === 0) return;
+      if (g.location?.protocol === "devtools:") { this._ensureFB(); this._markDirty(); return; } // see _say
       const [posA, colA] = this._resolveDrawAttribs();
       if (!posA) return;
       const [w, h] = this._ensureFB();

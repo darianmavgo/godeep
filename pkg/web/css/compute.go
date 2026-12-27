@@ -104,18 +104,20 @@ type Style struct {
 	TextTransform  string // uppercase, lowercase, capitalize, or none of them
 	LineHeight     Length
 
-	BoxSizing string // content-box or border-box
-	Position  string // static, relative, absolute, fixed
-	Float     string // none, left, right
-	Clear     string // none, left, right, both
-	ZIndex    int
-	HasZIndex bool
-	Blend     string // mix-blend-mode, "" for normal
-	Isolated  bool   // isolation: isolate, or anything else that only makes a stacking context
-	Top       Length
-	Right     Length
-	Bottom    Length
-	Left      Length
+	BoxSizing  string // content-box or border-box
+	Position   string // static, relative, absolute, fixed
+	Float      string // none, left, right
+	Clear      string // none, left, right, both
+	ZIndex     int
+	HasZIndex  bool
+	Blend      string // mix-blend-mode, "" for normal
+	Isolate    bool   // isolation: isolate
+	Isolated   bool   // isolation: isolate, or anything else that only makes a stacking context
+	WillChange string // as it is written, "" if it isn't said
+	Top        Length
+	Right      Length
+	Bottom     Length
+	Left       Length
 
 	Width, Height        Length
 	MinWidth, MaxWidth   Length
@@ -1250,14 +1252,16 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		}
 	}
 	if has(propIsolation) {
-		st.Isolated = strings.EqualFold(strings.TrimSpace(strVal(propIsolation)), "isolate")
+		st.Isolate = strings.EqualFold(strings.TrimSpace(strVal(propIsolation)), "isolate")
+		st.Isolated = st.Isolate
 	}
 	if has(propViewTransition) && !strings.EqualFold(or(strings.TrimSpace(strVal(propViewTransition)), "none"), "none") {
 		st.Isolated = true
 	}
 	st.Motion, st.Lines = computeMotion(has, strVal), computeLines(has, strVal)
-	if has(propWillChange) && stacks(strVal(propWillChange)) {
-		st.Isolated = true
+	if has(propWillChange) {
+		st.WillChange = strings.ToLower(strVal(propWillChange))
+		st.Isolated = st.Isolated || Stacks(st.WillChange)
 	}
 	if has(propBlendMode) {
 		if v := strings.ToLower(strings.TrimSpace(strVal(propBlendMode))); blendModes[v] {

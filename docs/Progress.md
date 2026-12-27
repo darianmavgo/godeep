@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1437 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1438 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1644,6 +1644,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Issues panel: fields in web components | 2026-12-27 09:48 |  |  | Issues of forms count fields and forms in shadow trees, with the outermost form and ids within each tree, as Chromium 162 (TestFormIssues). Speedometer's React app has the same 29 issues and its Lit app the same 30 as there. Left: autofill that a permissions policy turns off, and the order where forms lie at different depths. |
 | Issues panel: forms by themselves | 2026-12-27 06:05 |  |  | A page tells of the mistakes in its forms by itself: when it is there, when the tools come, and 100 ms after a field or form is added, also in frames, with the label checks for each form. 13 recorded steps are the same as Chromium 162's (TestFormIssues). Left: the issue of forms for WebMCP without a tool name, and autofill turned off by a permissions policy. |
 | Issues: refused cross-origin requests | 2026-12-27 11:16 |  |  | A refused cross-origin answer is an issue only if it came while the client had Network.enable on, as in Chromium 162, and a sandbox has no initiator origin but the address space it came from (TestCORSIssues, 8 steps equal to Chromium 162; 0 issues in both on the page with frames and video). Left: such issues of workers aren't compared. |
+| Layers panel | 2026-12-27 15:26 | n/a | n/a | The LayerTree domain: layers, sizes, reasons, scroll and sticky rectangles, drawing steps, pictures and paint times, compared with Chromium 162 on six pages in TestLayers. The panel lists layers, shows details and the paint profiler (TestToolsLayers). The 3D view says that it isn't available: it needs a real WebGL (docs/ideas/WebGL.md). SVG pictures are one step; loadSnapshot can't read Skia's pictures |
 | Lighthouse | 2026-12-27 06:17 | n/a |  | The panel's report runs to the end in Gomium's own window on a local page, with Chromium 162's scores and, but for times of the machine, its result for every audit (TestToolsLighthouse). DOM size, request chains and the back/forward cache are answered; a page's icon is no picture in the tools. Not compared: pages of the web, the mobile report's throttling. |
 | Lighthouse: back/forward cache check | 2026-12-27 13:13 | n/a | n/a | The tools stay with a loaded page without scripts until the window shows it; before, they went back to the page before for a moment, and Lighthouse's check failed now and then. Lighthouse and back/forward cache tests passed 10 times running on Windows; not run natively |
 | Log: a refused script's message names the page | 2026-12-27 10:28 | n/a | n/a | "Refused to execute script" is linked to the page and names no request, as in Chromium 162; before to the script |
