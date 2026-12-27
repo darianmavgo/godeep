@@ -29,7 +29,6 @@ type memory struct {
 	tops     map[*dom.Node]knownTop
 	laid     map[*dom.Node]*ways
 	kept     map[*dom.Node][]*kept
-	pseudo   map[*dom.Node]*css.Style // the styles of nodes that layouts made
 	seen     map[*dom.Node]sight
 	counts   bool // it has counters or quotes
 	tied     bool // something goes by the place of an anchor
@@ -39,7 +38,7 @@ type memory struct {
 
 func newMemory(doc *dom.Node, fonts *skia.Fonts, viewport, w, h float64) *memory {
 	return &memory{doc: doc, fonts: fonts, viewport: viewport, window: [2]float64{w, h}, asked: map[intrKey]asked{}, widths: map[*dom.Node][]intrKey{}, tops: map[*dom.Node]knownTop{},
-		laid: map[*dom.Node]*ways{}, kept: map[*dom.Node][]*kept{}, pseudo: map[*dom.Node]*css.Style{}, seen: map[*dom.Node]sight{}}
+		laid: map[*dom.Node]*ways{}, kept: map[*dom.Node][]*kept{}, seen: map[*dom.Node]sight{}}
 }
 
 // fits reports whether m can be used for a layout of doc.
@@ -240,7 +239,6 @@ func (e *engine) compare(root *dom.Node) {
 	maps.DeleteFunc(m.kept, func(n *dom.Node, _ []*kept) bool { return gone(n) })
 	maps.DeleteFunc(m.laid, func(n *dom.Node, _ *ways) bool { return gone(n) })
 	maps.DeleteFunc(m.tops, func(n *dom.Node, _ knownTop) bool { return gone(n) })
-	maps.DeleteFunc(m.pseudo, func(n *dom.Node, _ *css.Style) bool { return gone(n) })
 	for n := range m.widths {
 		if gone(n) {
 			m.drop(n)

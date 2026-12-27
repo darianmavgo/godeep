@@ -16,7 +16,7 @@ var oneWay bool
 
 // sameNode reports whether a and b are one, or both made by a layout for the same.
 func sameNode(a, b *dom.Node) bool {
-	return a == b || oneWay && a != nil && b != nil && a.Tag == b.Tag && strings.HasPrefix(a.Tag, "::")
+	return a == b || a != nil && b != nil && a.Tag == b.Tag && strings.HasPrefix(a.Tag, "::")
 }
 
 // differ says where a and b aren't the same, "" if they are.
@@ -136,7 +136,8 @@ func anyPage(r *rand.Rand) string {
 		}
 		return s.String()
 	}
-	return one("<!DOCTYPE html>", "<!DOCTYPE html>", "<!DOCTYPE html>", "") + "<style>body{margin:0;font:14px/20px Arial}" + one("", "html,body{height:100%}", "body{display:flex;flex-direction:column;height:300px}") + "</style>" + in(7)
+	return one("<!DOCTYPE html>", "<!DOCTYPE html>", "<!DOCTYPE html>", "") + "<style>body{margin:0;font:14px/20px Arial}" + one("", "html,body{height:100%}", "body{display:flex;flex-direction:column;height:300px}") +
+		one("", "div:nth-child(2n){position:relative} div::before{content:'';position:absolute;top:0;bottom:0;width:3px} div:nth-child(3n)::after{content:'after';display:block;height:50%}") + "</style>" + in(7)
 }
 
 // What is kept of a layout changes nothing in it.

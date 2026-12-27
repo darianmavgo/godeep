@@ -268,24 +268,23 @@ func newEngine(m *memory, doc *dom.Node, styles map[*dom.Node]*css.Style, replac
 	}
 	m.times++
 	return &engine{
-		memory:       m,
-		windowW:      vw,
-		windowH:      vh,
-		styles:       styles,
-		replaced:     replaced,
-		fonts:        fonts,
-		focused:      focused,
-		intrCache:    m.asked,
-		stands:       map[*dom.Node]upright{},
-		tops:         m.tops,
-		posCB:        [4]float64{0, 0, viewport, vh},
-		quirks:       doc != nil && doc.LineQuirks(),
-		old:          doc != nil && doc.Quirks(),
-		doc:          doc,
-		laid:         m.laid,
-		kept:         m.kept,
-		pseudoStyles: m.pseudo,
-		spare:        new(rooms),
+		memory:    m,
+		windowW:   vw,
+		windowH:   vh,
+		styles:    styles,
+		replaced:  replaced,
+		fonts:     fonts,
+		focused:   focused,
+		intrCache: m.asked,
+		stands:    map[*dom.Node]upright{},
+		tops:      m.tops,
+		posCB:     [4]float64{0, 0, viewport, vh},
+		quirks:    doc != nil && doc.LineQuirks(),
+		old:       doc != nil && doc.Quirks(),
+		doc:       doc,
+		laid:      m.laid,
+		kept:      m.kept,
+		spare:     new(rooms),
 	}
 }
 
@@ -313,7 +312,6 @@ type engine struct {
 	doc          *dom.Node
 	tied         bool // something is placed by an anchor
 	styles       map[*dom.Node]*css.Style
-	pseudoStyles map[*dom.Node]*css.Style
 	pseudoMarker map[*dom.Node]*dom.Node
 	pseudoBehind map[*dom.Node]*dom.Node
 	pseudoAlt    map[*dom.Node]*dom.Node
@@ -327,7 +325,6 @@ type engine struct {
 	slots        map[*dom.Node]map[*dom.Node][]*dom.Node // what is in each slot, by shadow root
 	pseudoAfter  map[*dom.Node]*dom.Node
 	replaced     map[*dom.Node]image.Image
-	drawn        map[*dom.Node]*css.BGLayer // what the nodes of pictures in style sheets show
 	fonts        *skia.Fonts
 	focused      *dom.Node
 	intrCache    map[intrKey]asked
@@ -338,6 +335,7 @@ type engine struct {
 	posCB        [4]float64            // nearest positioned ancestor padding box [x, y, w, h]
 	floats       []floatRect
 	pending      []*absChild           // elements out of the flow that wait for the box they are placed in
+	waited       int                   // how many have waited so far
 	held         []*absChild           // those met on the line being put together
 	inside       *dom.Node             // the positioned inline element whose content is being collected
 	clamp        *int                  // lines left in the nearest box with -webkit-line-clamp
@@ -462,6 +460,13 @@ func (e *engine) findFloatY(startY, needW, h, left, right float64) (float64, flo
 	return y, availL, availR
 }
 
+// made is what a layout keeps with a node that it made up. It is there for as long as the
+// node: a box that a later layout takes over may be placed again.
+type made struct {
+	style   *css.Style
+	picture *css.BGLayer // for one that shows a picture of a style sheet
+}
+
 func (e *engine) style(n *dom.Node) *css.Style {
 	if n != nil {
 		if s, ok := e.styles[n]; ok && s != nil {
@@ -473,8 +478,8 @@ func (e *engine) style(n *dom.Node) *css.Style {
 			}
 			return s
 		}
-		if s, ok := e.pseudoStyles[n]; ok && s != nil {
-			return s
+		if m, ok := n.Made.(*made); ok {
+			return m.style
 		}
 	}
 	if e.unstyled == nil {
@@ -909,7 +914,7 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 			}
 		}
 	}
-	if contentH != natural {
+	if !equal(contentH, natural) {
 		b.end = margins{} // the end of what is in it isn't at its bottom, so their margins don't touch
 	}
 	if st.Display == "list-item" && !st.ListInside {
@@ -1449,7 +1454,7 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 				return e.wrapColumn(b, nodes, boxes, lines, contentX, contentY, contentW, availH, gap, room)
 			}
 		}
-		if len(boxes) > 0 && (heightSet || availH != usedH) {
+		if len(boxes) > 0 && (heightSet || !equal(availH, usedH)) {
 			room := -1.0
 			if heightSet {
 				room = specH
@@ -1902,10 +1907,7 @@ func (e *engine) pseudoNode(host *dom.Node, tag string, pst *css.Style, cache *m
 	}
 	pn := &dom.Node{Type: dom.TypeElement, Tag: tag, Parent: host}
 	(*cache)[host] = pn
-	if e.pseudoStyles == nil {
-		e.pseudoStyles = map[*dom.Node]*css.Style{}
-	}
-	e.pseudoStyles[pn] = pst
+	pn.Made = &made{style: pst}
 	for i, text := range e.content(host, tag, pst) {
 		if i > 0 {
 			pn.Children = append(pn.Children, e.pictureNode(pn, &pst.ContentPics[i-1], css.Anonymous(pst, "inline")))
@@ -1950,7 +1952,7 @@ func (e *engine) groupName(n *dom.Node) *dom.Node {
 	text.Text = n.Get("label")
 	line := e.anonymous(n, []*dom.Node{text}, "block")
 	text.Parent = line
-	st, em := e.pseudoStyles[line], e.style(n).FontSize
+	st, em := line.Made.(*made).style, e.style(n).FontSize
 	st.WhiteSpace = "pre"
 	st.Padding = [4]css.Length{{}, {Unit: css.UnitPx, Value: 2}, {Unit: css.UnitPx, Value: 1}, {Unit: css.UnitPx, Value: 2}}
 	st.MinHeight = css.Length{Unit: css.UnitPx, Value: 1.2 * em}

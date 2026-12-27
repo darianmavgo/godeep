@@ -81,7 +81,7 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	e.calls = append(e.calls, call{x: x, y: y, cbW: cbW, cbH: cbH, fill: e.fill == n, inFlow: e.inFlow == n, item: e.item == n,
 		as: e.style(n), mixed: len(e.floats) > 0 || e.clamp != nil})
 	c := &e.calls[len(e.calls)-1]
-	floats, pending := len(e.floats), len(e.pending)
+	floats, pending, waited := len(e.floats), len(e.pending), e.waited
 	way, keeps := e.ofItem(c)
 	var known *kept
 	if keeps {
@@ -98,7 +98,7 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		if b = e.layoutBlockIn(n, x, y, cbW, cbH); b == nil {
 			return nil
 		}
-		c.mixed = c.mixed || len(e.floats) != floats || len(e.pending) != pending
+		c.mixed = c.mixed || len(e.floats) != floats || len(e.pending) != pending || e.waited != waited && e.waits(n)
 		if keeps && !c.mixed && !e.tied {
 			b = e.keep(n, known, &way, b)
 		}
@@ -107,6 +107,19 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	c.at, c.margin, c.gave = [4]float64{b.X, b.Y, b.W, b.H}, b.Margin, b.outcome()
 	b.from = c
 	return b
+}
+
+// waits reports whether something in n waits for a box further out. There may be no more
+// of them than before n was laid out: they take the place of those of an earlier time.
+func (e *engine) waits(n *dom.Node) bool {
+	for _, c := range e.pending {
+		for p := c.node; p != nil; p = parent(p) {
+			if p == n {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // like reports whether c and o give the same box, but for its place.

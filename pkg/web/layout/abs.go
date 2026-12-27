@@ -46,6 +46,7 @@ func holdsAbsolute(st *css.Style) bool {
 func (e *engine) hold(n *dom.Node, x, y float64) *absChild {
 	c := &absChild{node: n, box: &Box{Node: n, Style: e.style(n), X: x, Y: y}}
 	e.pending = append(e.pending, c)
+	e.waited++
 	return c
 }
 
