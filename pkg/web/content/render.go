@@ -118,19 +118,19 @@ type Options struct {
 	above               func() bool // for a frame: see Page.heard
 	ruled, given        bool
 	onUsed              func(origin string)
-	leaveHeard          *atomic.Bool                          // see Page.leaveHeard
-	Opaque              bool                                  // a sandbox whose origin is no other's
-	IframeDepth         int                                   // how many pages it is in
-	frameIn             *Page                                 // the nearest of them
-	around              []string                              // their addresses
-	ancestors           []string                              // their origins, the nearest first
-	maker               *url.URL                              // see clientURL
-	place               *tabWindow                            // that the page is in, nil for one of its own
-	onConsole           func(level, text, source string)      // is told of each line of the console
-	onNote              func(source, level, text, url string) // is told of each of the browser's own
-	Failure             error                                 // that the page is there to explain: it is the browser's own
-	onSocket            func(SocketEvent)                     // is told of the web sockets, in place of those that watch the page
-	onIssue             func(Issue)                           // is told of each issue, for the page around a frame
+	leaveHeard          *atomic.Bool                                    // see Page.leaveHeard
+	Opaque              bool                                            // a sandbox whose origin is no other's
+	IframeDepth         int                                             // how many pages it is in
+	frameIn             *Page                                           // the nearest of them
+	around              []string                                        // their addresses
+	ancestors           []string                                        // their origins, the nearest first
+	maker               *url.URL                                        // see clientURL
+	place               *tabWindow                                      // that the page is in, nil for one of its own
+	onConsole           func(level, text, source string)                // is told of each line of the console
+	onNote              func(source, level, text, url string, line int) // is told of each of the browser's own
+	Failure             error                                           // that the page is there to explain: it is the browser's own
+	onSocket            func(SocketEvent)                               // is told of the web sockets, in place of those that watch the page
+	onIssue             func(Issue)                                     // is told of each issue, for the page around a frame
 	// Prepare, if set, runs in the page's empty script engine before its own scripts
 	// do: a page of the browser itself gets its functions there. Frames don't have it.
 	Prepare    func(*Page) error
@@ -518,13 +518,13 @@ type Page struct {
 	ancestors                             []string // the origins of the pages around it, the nearest first
 	maker                                 *url.URL // where the page around it came from
 	place                                 *tabWindow
-	onConsole                             func(level, text, source string)      // is told of each line of the console
-	onNote                                func(source, level, text, url string) // is told of each of the browser's own
-	prepare                               func(*Page) error                     // see Options.Prepare
-	manifest                              string                                // the web app manifest that was asked for, as its link has it
-	request                               string                                // see Request
-	onSocket                              func(SocketEvent)                     // see Options.onSocket
-	onIssue                               func(Issue)                           // has the issues instead, those of a frame
+	onConsole                             func(level, text, source string)                // is told of each line of the console
+	onNote                                func(source, level, text, url string, line int) // is told of each of the browser's own
+	prepare                               func(*Page) error                               // see Options.Prepare
+	manifest                              siteManifest
+	request                               string            // see Request
+	onSocket                              func(SocketEvent) // see Options.onSocket
+	onIssue                               func(Issue)       // has the issues instead, those of a frame
 	socketWatch                           socketWatch
 	Failure                               error // see Options.Failure
 	frameCount                            *atomic.Int32

@@ -190,9 +190,17 @@ func TestApplicationPanel(t *testing.T) {
 			_, _ = w.Write([]byte(`onactivate = (e) => e.waitUntil(clients.claim()); onfetch = () => {};`))
 			return
 		}
+		if r.URL.Path == "/m.json" {
+			_, _ = w.Write([]byte(`{"name": "Jam Jars", "short_name": "Jars", "description": "Keeps jam", "start_url": "/?app", "display": "standalone", "theme_color": "#803020", "background_color": "linen", "orientation": "sideways",
+"icons": [{"src": "/icon.png", "sizes": "144x144", "type": "image/png"}],
+"shortcuts": [{"name": "New jar", "url": "/new"}],
+"protocol_handlers": [{"protocol": "web+jam", "url": "/open?%s"}],
+"display_override": ["window-controls-overlay"]}`))
+			return
+		}
 		w.Header().Set("Content-Type", "text/html")
 		w.Header().Add("Set-Cookie", "biscuit=crumbs; HttpOnly; SameSite=Strict")
-		_, _ = w.Write([]byte(`<title>One</title><script>navigator.serviceWorker.register("/sw.js"); localStorage.setItem("shelf", "books"); indexedDB.open("cupboard", 2).onupgradeneeded = (e) => e.target.result.createObjectStore("jars", { autoIncrement: true }).createIndex("by lid", "lid"); caches.open("pantry").then((c) => c.put("/jam", new Response("plum", { headers: { "X-Lid": "red" } })))</script>`))
+		_, _ = w.Write([]byte(`<title>One</title><link rel=manifest href=/m.json><script>navigator.serviceWorker.register("/sw.js"); localStorage.setItem("shelf", "books"); indexedDB.open("cupboard", 2).onupgradeneeded = (e) => e.target.result.createObjectStore("jars", { autoIncrement: true }).createIndex("by lid", "lid"); caches.open("pantry").then((c) => c.put("/jam", new Response("plum", { headers: { "X-Lid": "red" } })))</script>`))
 	}))
 	defer s.Close()
 	b := newTab(t, "")
@@ -251,6 +259,12 @@ func TestApplicationPanel(t *testing.T) {
 			f.Page.Tick()
 		}
 	}
+	open("", "Manifest", "Enter")
+	until("Jam Jars")
+	until("unknown 'orientation' value ignored.")
+	until("New jar")
+	until("web+jam")
+	shot(t, f.Page, "application-manifest")
 	open("", "Service workers", "Enter")
 	until("activated and is running")
 	until("Periodic sync")

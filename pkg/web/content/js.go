@@ -45,7 +45,8 @@ type ConsoleEntry struct {
 	Text  string `json:"text"`
 	// Source is the part of the browser that says it, "" for a script (see AddNote).
 	Source string `json:"source,omitempty"`
-	URL    string `json:"url,omitempty"` // what it is about, for a note
+	URL    string `json:"url,omitempty"`  // what it is about, for a note
+	Line   int    `json:"line,omitempty"` // in that, counting from 1; 0 if none is known
 }
 
 // NetworkEntry records one HTTP/resource/fetch request performed for the page.
@@ -108,7 +109,7 @@ func (p *Page) note(source, level, text, log string) {
 		return
 	}
 	if source != "" && level != "eval" && level != "result" {
-		p.showNote(source, level, text, "")
+		p.showNote(source, level, text, "", 0)
 	}
 	p.showConsole(level, text, source)
 }
@@ -148,7 +149,7 @@ func (p *Page) AddNetwork(e NetworkEntry) {
 		return
 	}
 	if e.Status >= 400 {
-		p.showNote(FromNetwork, "error", fmt.Sprintf("Failed to load resource: the server responded with a status of %d (%s)", e.Status, http.StatusText(e.Status)), e.URL)
+		p.showNote(FromNetwork, "error", fmt.Sprintf("Failed to load resource: the server responded with a status of %d (%s)", e.Status, http.StatusText(e.Status)), e.URL, 0)
 	}
 	p.devtoolsMu.Lock()
 	defer p.devtoolsMu.Unlock()
