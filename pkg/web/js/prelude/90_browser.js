@@ -258,6 +258,15 @@
     for (const [fn, name] of _int.__iframeFns) note(fn, name);
     delete _int.__iframeFns;
   }
+  // The functions of a window are enumerable, and the prototype of a class can't be replaced.
+  const seal = (n) => {
+    const d = Object.getOwnPropertyDescriptor(g, n);
+    if (typeof d?.value !== "function") return;
+    if (/^[a-z]/.test(n)) { if (listed.has(n) && d.configurable && !d.enumerable) Object.defineProperty(g, n, { enumerable: true }); return; }
+    if (Object.getOwnPropertyDescriptor(d.value, "prototype")?.writable) Object.defineProperty(d.value, "prototype", { writable: false });
+  };
+  const listed = new Set("alert atob blur btoa cancelAnimationFrame cancelIdleCallback captureEvents clearInterval clearTimeout close confirm createImageBitmap fetch fetchLater find focus getComputedStyle getScreenDetails getSelection matchMedia moveBy moveTo open postMessage print prompt queryLocalFonts queueMicrotask releaseEvents reportError requestAnimationFrame requestIdleCallback requestResize resizeBy resizeTo scroll scrollBy scrollTo setInterval setTimeout showDirectoryPicker showOpenFilePicker showSaveFilePicker stop structuredClone webkitCancelAnimationFrame webkitRequestAnimationFrame".split(" "));
+  for (const n of Object.getOwnPropertyNames(g)) seal(n);
   _int.__markNative = note;
   // Classes that the host defines later, by name.
   _int.__markClasses = (...names) => {
@@ -265,6 +274,7 @@
       const C = Object.getOwnPropertyDescriptor(g, n)?.value;
       if (typeof C !== "function") continue;
       note(C, n);
+      seal(n);
       for (const o of [C, C.prototype]) for (const k of Reflect.ownKeys(o)) {
         if (k === "constructor") continue;
         const d = Object.getOwnPropertyDescriptor(o, k);

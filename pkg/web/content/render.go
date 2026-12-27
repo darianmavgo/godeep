@@ -146,8 +146,8 @@ type Options struct {
 	Prepare func(*Page) error
 	// Begins, if set, is told of the page before its first script runs, on the goroutine
 	// that has it, for the developer tools. What it returns, if not nil, is told when the
-	// load gives the page to its owner (OnLive), or with false that it won't. Frames don't
-	// have it.
+	// load gives the page to its owner (OnLive, or as its result), or with false that it won't.
+	// Frames don't have it.
 	Begins     func(*Page) (live func(bool))
 	targets    *targets      // of the page around a frame of its site, which shares them
 	outermost  *targets      // of the tab's page, for a frame of another site
@@ -499,10 +499,11 @@ type Page struct {
 	scrollY             float64
 	skipExternalScripts bool
 	wallClock           bool
-	opaque              bool // a sandbox whose origin is no other's
-	secure              bool // a secure context (isSecureContext)
-	noJS                bool // a sandbox without scripts
-	scriptsForbidden    bool // by the person (sitekinds.go)
+	opaque              bool   // a sandbox whose origin is no other's
+	secure              bool   // a secure context (isSecureContext)
+	space               string // the address space of where it came from: loopback, local or "" for public
+	noJS                bool   // a sandbox without scripts
+	scriptsForbidden    bool   // by the person (sitekinds.go)
 	scriptsRefused      bool
 	parsing             bool                 // the scripts of the document run
 	held                []heldPart           // what follows the script that the parser waits for
@@ -1060,6 +1061,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		came:                opt.came,
 		visit:               opt.Visit,
 		spawn:               spawner(opt.Spawn),
+	}
+	if u := out.clientURL(); u != nil {
+		out.space = fetch.HostSpace(u.Hostname())
 	}
 	if h := opt.History; h != nil && h.NotKept != "" {
 		out.SetBack(&CameBack{Why: h.NotKept})

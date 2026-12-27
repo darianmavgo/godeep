@@ -30,6 +30,8 @@ type Watch struct {
 	some atomic.Bool  // is there anyone
 	past atomic.Int32 // see PastCache
 
+	networks atomic.Int32 // see Networks
+
 	met     []*CookieStep // the last ones, for tools that are opened later
 	meeting map[int]func(*CookieStep)
 
@@ -805,4 +807,16 @@ func RequestOf(err error) string {
 		return e.id
 	}
 	return ""
+}
+
+// Networks has Networked say so until stop is called: a client looks at the requests.
+func (w *Watch) Networks() (stop func()) {
+	w.networks.Add(1)
+	return sync.OnceFunc(func() { w.networks.Add(-1) })
+}
+
+// Networked reports whether someone looks at the requests of ctx.
+func Networked(ctx context.Context) bool {
+	w, _ := ctx.Value(watchKey{}).(*Watch)
+	return w != nil && w.networks.Load() > 0
 }

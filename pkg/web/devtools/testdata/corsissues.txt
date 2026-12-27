@@ -1,0 +1,11 @@
+=== from before
+=== without the network
+=== the network on
+=== with the network
+"corsError":"MissingAllowOriginHeader" "initiatorIPAddressSpace":"Loopback" "initiatorIsSecureContext":true "initiatorOrigin":"SITE/" "request":{"url":"OTHER/data"} 
+=== issues again
+"corsError":"MissingAllowOriginHeader" "initiatorIPAddressSpace":"Loopback" "initiatorIsSecureContext":true "initiatorOrigin":"SITE/" "request":{"url":"OTHER/data"} 
+=== in a sandbox
+"corsError":"MissingAllowOriginHeader" "initiatorIPAddressSpace":"Loopback" "initiatorIsSecureContext":true "initiatorOrigin":"" "request":{"url":"OTHER/data"} 
+=== the network off
+=== without it again
