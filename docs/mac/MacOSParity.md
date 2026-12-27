@@ -52,10 +52,10 @@
 | Capability | Safari / Chromium | Gomium (`apps/gomium` + `pkg/web`) | Status | Notes |
 |---|---|---|---|---|
 | HTML / CSS rendering | Blink / WebKit | Pure-Go HTML5 + CSS3 (Grid, Flexbox, floats, media L4, dark mode, Blink `html.css` UA parity, logical properties) | 🟡 Partial | Measured vs. local Chromium (`1280×720`): **HN `9.24%`**, **GitHub `16.36%`**, **Wikipedia `18.37%`** pixdiff |
-| JavaScript & DOM / CSSOM | V8 / JSC | QuickJS + **758 Chromium-matched `element.style` properties**, `CSS.supports()`, `MutationObserver`, `IntersectionObserver`, `ResizeObserver`, `AbortController`, `fetch`, `localStorage`, cookies | 🟡 Partial | Heavy React/Next.js SPAs still hit occasional missing Web APIs (`WebSockets`, `IndexedDB`, `ServiceWorker`, `Canvas 2D` full parity) |
-| Progressive loading & UX | Streaming paint, tabs, zoom, find, DevTools | Streaming images (<300 ms first paint), interactive scrollbar, form typing feedback, 60 fps cached resize, `+` tabs, `Cmd+D` bookmarks, `Cmd+Y` history, `Cmd+F` find, `F12` DevTools, downloads to `GODEEPDATA:/Downloads/` | ✅ Native Parity | All state persisted in `godeep.db` |
-| YouTube & Video | Native HTML5 `<video>` + MSE | Real YouTube browse/search hydration + PO-token-free InnerTube + **1080p60 HW decode** + cinema fullscreen + volume OSD + WebM/fMP4 | 🟡 Partial | Widevine/FairPlay DRM (Netflix/Spotify web) not supported |
-| WebRTC (Video Calls) | Native `RTCPeerConnection` | `pkg/webrtc` + live `MediaBridge` (`isp0` camera, `aop` mic, `macaudio`) | 🟡 Partial | Core media bridge wired; full Meet/Zoom web UI compatibility still in progress |
+| JavaScript & DOM / CSSOM | V8 / JSC | Pure-Go `pkg/web/v8` + **758 Chromium-matched `element.style` properties**, `WebSocket`, `IndexedDB`, `ServiceWorker`, `Canvas 2D` + `OffscreenCanvas`, `WebCodecs`, `AudioWorklet`, `BroadcastChannel`, `SharedArrayBuffer`, `Screen Wake Lock`, `IdleDetector`, `Pointer Lock`, `Keyboard Lock`, `Window Management` (`getScreenDetails`), **210/437** Chromium 162 mode settings ratcheted by `TestParityRatchet` | 🟡 Partial | Host 50× `-race` verified; remaining Web API gaps include `getDisplayMedia`, Document Picture-in-Picture, WebRTC Insertable Streams, WebGPU, WebUSB, and WebHID |
+| Progressive loading & UX | Streaming paint, tabs, zoom, find, DevTools | Streaming images (<300 ms first paint), interactive scrollbar, form typing feedback, 60 fps cached resize, `+` tabs, `Cmd+D` bookmarks, `Cmd+Y` history, `Cmd+F` find, `F12` DevTools, downloads to `GODEEPDATA:/Downloads/`, `chrome://settings/content/*` site permissions | ✅ Native Parity | All state persisted in `godeep.db`; newly added site permission pages host-verified, pending native Mac deploy |
+| YouTube & Video | Native HTML5 `<video>` + MSE | Real YouTube browse/search hydration + PO-token-free InnerTube + **1080p60 HW decode** + cinema fullscreen + volume OSD + WebM/fMP4 + video Picture-in-Picture | 🟡 Partial | Widevine/FairPlay DRM (Netflix/Spotify web) not supported |
+| WebRTC (Video Calls) | Native `RTCPeerConnection` | `pkg/web/webrtc` + live `MediaBridge` (`isp0` camera, `aop` mic, `macaudio`) + `Screen Wake Lock`, `automatic-fullscreen`, `auto-picture-in-picture`, `speaker-selection`, `window-placement` | 🟡 Partial | Core media bridge and Meet permissions wired (host-verified); `getDisplayMedia`, Document PiP, Insertable Streams, and full Meet web UI compatibility still in progress |
 | OAuth / Google & GitHub Sign-In | Seamless `accounts.google.com` & `github.com/login` | **Not working live yet** (fake loopback `tests/weboauth` deleted per `no-fakes` rule) | ⬜ Not Yet Working | `accounts.google.com` Wiz JS bundle fails to initialize (`jsa=undefined`), so clicking Next does nothing; `github.com/login` untested live |
 | Browser Extensions | Chrome Web Store / Safari | — | ⬜ Not Yet Built | |
 
@@ -79,7 +79,7 @@
 1. **Gomium Web Compatibility (using local Chromium oracle)**:
    - Drive GitHub (`16.36%`) and Wikipedia (`18.37%`) below `10%` pixdiff.
    - Differential `accounts.google.com` / Google OAuth sign-in pass against local Chromium.
-   - `WebSocket`, `IndexedDB`, and full `Canvas 2D` / SVG parity for modern web apps.
+   - Google Meet call completion: `getDisplayMedia` screen sharing, Document Picture-in-Picture, WebRTC Insertable Streams (`MediaStreamTrackProcessor`/`Generator`), and Meet Service Worker transport debugging.
 2. **AGX 3D Hardware Acceleration**:
    - Live M1 Pro `agx test3d` bring-up → GPU-accelerated desktop compositing & WebGL.
 3. **`dcp0` Cold-Boot Reliability**:
