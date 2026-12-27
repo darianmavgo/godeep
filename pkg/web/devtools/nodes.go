@@ -2,7 +2,6 @@ package devtools
 
 import (
 	"errors"
-	"fmt"
 	"maps"
 	"math"
 	"slices"
@@ -225,12 +224,18 @@ func (t *Nodes) owner(doc *dom.Node) (at *dom.Node) {
 // FrameIDOf names the frame that shows the document doc.
 func (t *Nodes) FrameIDOf(doc *dom.Node) string {
 	if at := t.owner(doc); at != nil {
-		return frameName(at)
+		return t.FrameIn(at)
 	}
 	return t.s.FrameID()
 }
 
-func frameName(at *dom.Node) string { return fmt.Sprintf("%p", at) }
+// FrameIn names the frame that the element at shows, "" if it has none.
+func (t *Nodes) FrameIn(at *dom.Node) string {
+	if p := t.Page(at); p != nil {
+		return p.FrameIn(at)
+	}
+	return ""
+}
 
 // up is what n is in for the client.
 func (t *Nodes) up(n *dom.Node) *dom.Node {
@@ -484,7 +489,7 @@ func (t *Nodes) build(n *dom.Node, depth int, pierce bool, m map[*dom.Node]*boun
 			break
 		}
 		if doc := t.frameDoc(n); doc != nil {
-			v.FrameID, v.Content = frameName(n), also(&b.frame, doc, inside)
+			v.FrameID, v.Content = t.FrameIn(n), also(&b.frame, doc, inside)
 		}
 		if n.Parent != nil && n.Parent.Type == dom.TypeDocument && t.Page(n) != nil {
 			v.FrameID = t.FrameIDOf(n.Parent)

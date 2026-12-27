@@ -38,6 +38,10 @@ type AheadOptions struct {
 	Limit  int           // a longer page isn't kept
 	// Use, if set, is asked before the answer is given to somebody.
 	Use func(*Response) bool
+	// Ended, if set, is told how it went, with what Do gave, and Used that somebody got it.
+	// They are called on any goroutine.
+	Ended func(*Response, error)
+	Used  func()
 }
 
 // Start asks for r on a goroutine of spawn, unless name is there already. Of ctx
@@ -79,6 +83,9 @@ func (a *Ahead) Start(ctx context.Context, f *Fetcher, spawn func(func()), name 
 		defer stop()
 		defer close(e.done)
 		e.res, e.err = f.Do(ctx, r)
+		if e.Ended != nil {
+			defer func(res *Response, err error) { e.Ended(res, err) }(e.res, e.err)
+		}
 		if e.err == nil && !good(e.res.StatusCode) {
 			e.err = fmt.Errorf("fetch: the server answered %d", e.res.StatusCode)
 		}
@@ -120,6 +127,14 @@ func (a *Ahead) Failed() time.Time {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.failed
+}
+
+// Has reports whether there is a page with that name, or one is on its way.
+func (a *Ahead) Has(name string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.tidy(time.Now())
+	return a.by[name] != nil
 }
 
 // Drop forgets the page with that name, and Clear all.
@@ -185,6 +200,9 @@ func (a *Ahead) take(ctx context.Context, name string) (*Response, error) {
 	if e.err != nil || e.Use != nil && !e.Use(e.res) {
 		return nil, e.err
 	}
+	if e.Used != nil {
+		e.Used()
+	}
 	return e.res, nil
 }
 
@@ -204,7 +222,9 @@ func Speculative(r Request, purpose, tags string) Request {
 
 // forRule says that a speculation rule wants the page (Request.Priority has the
 // eagerness).
-func (m reqMeta) forRule() bool { return strings.HasPrefix(m.priority, "speculation_") }
+func (m reqMeta) forRule() bool { return forRule(m.priority) }
+
+func forRule(priority string) bool { return strings.HasPrefix(priority, "speculation_") }
 
 // tastes are hints about the user's choices, which Chromium only knows of a
 // frame that is going somewhere: AddPrefetchNavigationRequestClientHintsHeaders

@@ -232,6 +232,7 @@ func (p *Page) frameGo(n *dom.Node, f *frame, page *Page, i int) {
 // has a history, and otherwise when a script needs it (blankFrame).
 func (p *Page) leaveBlank(n *dom.Node) {
 	p.sent(n)
+	p.tellBlank(n)
 	f := p.frames[n]
 	if f == nil {
 		return
