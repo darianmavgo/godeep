@@ -2619,6 +2619,7 @@ func (p *Page) Changed() {
 		}
 	}
 	p.noteDirty("changed")
+	p.sheets.checked = false
 	p.stylesDirty = true
 	p.boxDirty = true
 	p.frameDirty = true
@@ -2671,6 +2672,7 @@ func (p *Page) StyleChanged() {
 	if !p.stylesDirty {
 		p.traceStale("ScheduleStyleRecalculation", nil)
 	}
+	p.sheets.checked = false
 	p.stylesDirty = true
 }
 
@@ -2679,6 +2681,7 @@ func (p *Page) StyleChangedNode(n *dom.Node) {
 	if !p.stylesDirty {
 		p.traceStale("ScheduleStyleRecalculation", n)
 	}
+	p.sheets.checked = false
 	p.stylesDirty = true
 	p.frameDirty = true
 }
