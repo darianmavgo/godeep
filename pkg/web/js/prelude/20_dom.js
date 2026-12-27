@@ -3720,12 +3720,18 @@
   const cleaned = new Set(["text", "search", "tel", "password", "number", "range", "color", "email", "url", "date", "time", "month", "week", "datetime-local"]); // whose value has to fit
   const setFiles = (el, l) => { ex(el).files = l; D("setChosen", el[ID], l.length > 1 ? l.length + " files" : l.length ? l[0].name : ""); };
   // __filesChosen takes the files that the person has chosen for a field: name,
-  // type, time and contents of each. Chromium tells of the same ones again too.
+  // type, time, contents and path of each. Chromium tells of the same ones again too.
+  const paths = new WeakMap(); // of the files that the person has chosen, for the tools
+  _int.__filePath = (v) => (v instanceof g.File ? paths.get(v) ?? "" : null);
   _int.__filesChosen = (id, ...of) => {
     const el = wrap(id), files = [];
     if (!el || el.type !== "file") return;
     if (!of.length) { _int.__sendTimed(el, new Event("cancel", { bubbles: true })); return; }
-    for (let i = 0; i < of.length; i += 4) files.push(new g.File([of[i + 3]], of[i], { type: of[i + 1], lastModified: of[i + 2] }));
+    for (let i = 0; i < of.length; i += 5) {
+      const f = new g.File([of[i + 3]], of[i], { type: of[i + 1], lastModified: of[i + 2] });
+      if (of[i + 4]) paths.set(f, of[i + 4]);
+      files.push(f);
+    }
     setFiles(el, _int.__fileList(files));
     _int.__sendTimed(el, new Event("input", { bubbles: true, composed: true }));
     _int.__sendTimed(el, new Event("change", { bubbles: true }));

@@ -412,3 +412,14 @@ func (r *Runtime) NodeBehind(v value.Value) (n *dom.Node) {
 	}
 	return n
 }
+
+// FilePath is where the file that v is was chosen, "" if that isn't known. A v that is no
+// File gives false.
+func (r *Runtime) FilePath(v value.Value) (path string, ok bool) {
+	r.Do(false, 0, func(ctx context.Context) {
+		if at, err := r.internal(ctx, "__filePath", v); err == nil && at.Kind() == value.KindString {
+			path, ok = at.Str(), true
+		}
+	})
+	return path, ok
+}
