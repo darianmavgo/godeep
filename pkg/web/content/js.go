@@ -2291,6 +2291,7 @@ func (p *Page) layoutPage(w float64) {
 // laidOut does what the page needs after a layout.
 func (p *Page) laidOut() {
 	p.fitDevice(p.lastBox)
+	p.pinAcross()
 	p.refit, p.underStale = true, true
 	p.scrollBoxes(p.lastBox)
 	p.fitFrames()
@@ -2318,6 +2319,8 @@ func (p *Page) layoutAround(res *css.Result, around *surroundings) bool {
 	p.useScreen()
 	at := p.lastBox.Anchor(layout.View{Top: p.scrollY, H: p.viewportH})
 	done := p.traceLayout()
+	layout.PinAcross(p.lastBox, 0)
+	defer p.pinAcross()
 	parts, ok := layout.Again(p.lastBox, p.Styles, p.Replaced, p.fonts, p.lastFocused, res.Resized, func(b *layout.Box) { around.add(p, b.Node) })
 	p.boxes = nil
 	if !ok || p.boxDirty {
@@ -2597,6 +2600,7 @@ func (p *Page) ScrollTo(x, y float64) {
 		y = 0
 	}
 	p.scrollX, p.scrollY = x, y
+	p.pinAcross()
 }
 
 // Changed marks style and layout stale after a DOM mutation.

@@ -479,6 +479,7 @@ type Page struct {
 	resized             bool // its scripts are still to hear of a new size
 	viewportH           float64
 	scrollX             float64
+	pinned              bool // what is fixed to the window has been moved by scrollX
 	scrollY             float64
 	skipExternalScripts bool
 	wallClock           bool

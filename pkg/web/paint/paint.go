@@ -76,7 +76,7 @@ func paintOver(dst *image.NRGBA, root *layout.Box, scale float64, view image.Rec
 		maxY:    float64(b.Max.Y) / scale,
 		minX:    float64(b.Min.X) / scale,
 		maxX:    float64(b.Max.X) / scale,
-		view:    layout.View{Top: float64(view.Min.Y) / scale, H: float64(view.Dy()) / scale, Still: view.Min.Y == away, Scale: scale},
+		view:    layout.View{Top: float64(view.Min.Y) / scale, Left: float64(view.Min.X) / scale, H: float64(view.Dy()) / scale, Still: view.Min.Y == away, Scale: scale},
 		wide:    float64(view.Dx()) / scale,
 		opacity: 1,
 	}

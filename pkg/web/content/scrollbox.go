@@ -17,7 +17,7 @@ type scrolling struct {
 	at    map[*dom.Node][2]float64
 	tell  []*dom.Node // those whose "scroll" event is due
 	count int         // of times that one of them was scrolled
-	asked *float64    // where a script wants the window
+	asked *[2]float64 // where a script wants the window
 	jumps []*dom.Node // what scripts have scrolled since the last "scroll" events
 	ends  []scrollEnd // the "scrollend" events that are to come
 	glide []*glide    // what scripts scroll smoothly
@@ -130,17 +130,17 @@ func (p *Page) ScrollWindow(x, y float64) {
 	p.chosenBy(p.Doc)
 	p.ScrollTo(x, y)
 	p.scroll.jumps = append(p.scroll.jumps, p.Doc)
-	y = p.scrollY
-	p.scroll.asked = &y
+	p.scroll.asked = &[2]float64{p.scrollX, p.scrollY}
 }
 
 // ScrollAsked is where a script has scrolled the window to since the last call.
-func (p *Page) ScrollAsked() (y float64, ok bool) {
+func (p *Page) ScrollAsked() (x, y float64, ok bool) {
 	if p == nil || p.scroll.asked == nil {
-		return 0, false
+		return 0, 0, false
 	}
-	y, p.scroll.asked = *p.scroll.asked, nil
-	return y, true
+	at := *p.scroll.asked
+	p.scroll.asked = nil
+	return at[0], at[1], true
 }
 
 // tellScrolled sends the "scroll" events that are due, and the "scrollend"
