@@ -56,6 +56,12 @@ func newNetwork(s *Session) Part {
 			"getResponseBody":      n.body,
 			"getRequestPostData":   n.posted,
 			"searchInResponseBody": n.search,
+
+			"emulateNetworkConditions":       n.emulate,
+			"emulateNetworkConditionsByRule": n.emulateByRule,
+			"overrideNetworkState":           n.state,
+			"setBlockedURLs":                 n.blockURLs,
+			"setCacheDisabled":               n.disableCache,
 		},
 		Close: n.close,
 	}
@@ -73,6 +79,7 @@ func (n *network) close() {
 		n.stop()
 		n.stop = nil
 	}
+	n.free()
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.open, n.kept, n.size = map[string]*request{}, nil, 0
@@ -327,6 +334,17 @@ func sameSite(t *fetch.Sent) bool {
 	return err == nil && err2 == nil && fetch.SameSite(a, b)
 }
 
+func (n *network) sentExtra(r *request, headers any) {
+	e := map[string]any{
+		"requestId": r.id, "associatedCookies": associated(r.sent.Cookies), "siteHasCookieInOtherPartition": r.sent.Elsewhere, "headers": headers,
+		"connectTiming": map[string]any{"requestTime": Timestamp(r.sent.At)},
+	}
+	if r.sent.Rule != "" {
+		e["appliedNetworkConditionsId"] = r.sent.Rule
+	}
+	n.s.Event("Network.requestWillBeSentExtraInfo", e)
+}
+
 // extra tells of the headers as they went over the wire.
 func (n *network) extra(r *request, a *fetch.Answered) {
 	if a.Sent == nil {
@@ -334,10 +352,7 @@ func (n *network) extra(r *request, a *fetch.Answered) {
 	}
 	if !r.told {
 		r.told = true
-		n.s.Event("Network.requestWillBeSentExtraInfo", map[string]any{
-			"requestId": r.id, "associatedCookies": associated(r.sent.Cookies), "siteHasCookieInOtherPartition": r.sent.Elsewhere, "headers": sentHeaders(a, r.sent.Method, len(r.sent.Body)),
-			"connectTiming": map[string]any{"requestTime": Timestamp(r.sent.At)},
-		})
+		n.sentExtra(r, sentHeaders(a, r.sent.Method, len(r.sent.Body)))
 	}
 	space := "Public"
 	switch a.Space {
@@ -376,16 +391,13 @@ func (n *network) answered(r *request, a *fetch.Answered) {
 func (n *network) ended(r *request, t *fetch.Ended) {
 	r.ended = true
 	if t.Err != nil {
-		if !r.told && r.sent.Wire { // it went out, and nothing came
+		if !r.told && r.sent.Wire && !t.Unsent { // it went out, and nothing came
 			r.told = true
-			n.s.Event("Network.requestWillBeSentExtraInfo", map[string]any{
-				"requestId": r.id, "associatedCookies": associated(r.sent.Cookies), "siteHasCookieInOtherPartition": r.sent.Elsewhere, "headers": joined(r.sent.Header, wire.Spelled),
-				"connectTiming": map[string]any{"requestTime": Timestamp(r.sent.At)},
-			})
+			n.sentExtra(r, joined(r.sent.Header, wire.Spelled))
 		}
-		e := map[string]any{"requestId": r.id, "timestamp": Timestamp(t.At), "type": resourceType(r.sent.Kind), "errorText": errorText(t.Err)}
-		if errors.Is(t.Err, context.Canceled) {
-			e["canceled"] = true
+		e := map[string]any{"requestId": r.id, "timestamp": Timestamp(t.At), "type": resourceType(r.sent.Kind), "errorText": errorText(t.Err), "canceled": errors.Is(t.Err, context.Canceled)}
+		if errors.Is(t.Err, fetch.ErrInspector) {
+			e["errorText"], e["blockedReason"] = "", "inspector"
 		}
 		n.s.Event("Network.loadingFailed", e)
 		return

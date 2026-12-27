@@ -509,7 +509,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			if err := meta.crossing.asks(r2); err != nil {
 				return nil, err
 			}
-			if err := f.preflight(r2.Context(), meta.crossing, r2, meta.held.preflights(rt, int64(f.MaxBody()))); err != nil {
+			if err := f.preflight(r2.Context(), meta.crossing, r2, meta.held.preflights(watchedOf(r2.Context()).slowed(rt), int64(f.MaxBody()))); err != nil {
 				return nil, err
 			}
 			meta.omitCredentials = !meta.crossing.sends()
@@ -612,11 +612,13 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			if unsafe != nil {
 				return nil, unsafe
 			}
-			if usedH3 = false; secure && f.shouldTryH3(r) {
-				resp, usedH3, err = f.sendRacing(rt, r)
-				return resp, err
-			}
-			return sendAgain(rt, r)
+			return watchedOf(r2.Context()).slowly(r, func(r *http.Request) (resp *http.Response, err error) {
+				if usedH3 = false; secure && f.shouldTryH3(r) {
+					resp, usedH3, err = f.sendRacing(rt, r)
+					return resp, err
+				}
+				return sendAgain(rt, r)
+			})
 		}, func(r *http.Request, resp *http.Response) {
 			f.logResponse(r, resp, nil)
 			if f.Observe != nil {
@@ -655,7 +657,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 					applyClientHints(r3.Context(), r3.Header, true, m, wants, screen)
 					r2 = r3
 					f.logRequest(r2)
-					resp, err = rt.RoundTrip(r2)
+					resp, err = watchedOf(r2.Context()).slowly(r2, rt.RoundTrip)
 					if err == nil && resp != nil {
 						f.recordAcceptCH(r2.URL, resp.Header)
 					}

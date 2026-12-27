@@ -1,0 +1,183 @@
+package devtools
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"net/url"
+	"strings"
+	"time"
+
+	"godeep/pkg/web/content"
+	"godeep/pkg/web/fetch"
+)
+
+// The commands of Network that change how requests go: slower, not at all, or past
+// what is kept.
+
+type conditions struct {
+	Pattern string  `json:"urlPattern"`
+	Offline bool    `json:"offline"`
+	Latency float64 `json:"latency"` // ms
+	Down    float64 `json:"downloadThroughput"`
+	Up      float64 `json:"uploadThroughput"`
+	Type    *string `json:"connectionType"`
+}
+
+func (c *conditions) of(id string) fetch.Conditions {
+	return fetch.Conditions{ID: id, Offline: c.Offline, Latency: time.Duration(c.Latency * float64(time.Millisecond)), Down: c.Down, Up: c.Up}
+}
+
+func addressPattern(s string) (*fetch.AddressPattern, error) {
+	p, err := fetch.NewAddressPattern(s)
+	if err != nil {
+		return nil, &Error{Code: invalidParams, Message: `Pattern "` + s + `" failed to parse as a URLPattern.`}
+	}
+	return p, nil
+}
+
+func (n *network) emulate(c *Call) (any, error) {
+	var p conditions
+	if err := c.Bind(&p); err != nil {
+		return nil, err
+	}
+	var rules []fetch.Conditions
+	if p.Offline || p.Latency > 0 || p.Down > 0 || p.Up > 0 {
+		rules = append(rules, p.of(""))
+	}
+	n.s.target.Watch().Emulate(rules)
+	return n.state(c)
+}
+
+func (n *network) emulateByRule(c *Call) (any, error) {
+	var p struct {
+		Offline *bool        `json:"offline"`
+		Rules   []conditions `json:"matchedNetworkConditions"`
+	}
+	if err := c.Bind(&p); err != nil {
+		return nil, err
+	}
+	ids, rules := []string{}, []fetch.Conditions{}
+	for _, r := range p.Rules {
+		if p.Offline != nil {
+			r.Offline = *p.Offline
+		}
+		b := make([]byte, 16)
+		_, _ = rand.Read(b)
+		rule := r.of(strings.ToUpper(hex.EncodeToString(b)))
+		if r.Pattern != "" {
+			var err error
+			if rule.For, err = addressPattern(r.Pattern); err != nil {
+				return nil, err
+			}
+		}
+		ids, rules = append(ids, rule.ID), append(rules, rule)
+	}
+	n.s.target.Watch().Emulate(rules)
+	return map[string]any{"ruleIds": ids}, nil
+}
+
+var connectionTypes = map[string]bool{
+	"none": true, "cellular2g": true, "cellular3g": true, "cellular4g": true, "bluetooth": true,
+	"ethernet": true, "wifi": true, "wimax": true, "other": true,
+}
+
+// state is overrideNetworkState: what pages see of the network.
+func (n *network) state(c *Call) (any, error) {
+	var p conditions
+	if err := c.Bind(&p); err != nil {
+		return nil, err
+	}
+	if p.Type != nil && !connectionTypes[*p.Type] {
+		return nil, &Error{Code: serverError, Message: "Unknown connection type"}
+	}
+	var now *fetch.Network
+	if p.Offline || p.Latency > 0 || p.Down >= 0 || p.Up >= 0 {
+		now = &fetch.Network{Offline: p.Offline, RTT: time.Duration(max(p.Latency, 0)) * time.Millisecond, Down: p.Down}
+	}
+	n.show(now)
+	return nil, nil
+}
+
+func (n *network) show(now *fetch.Network) {
+	n.s.target.Watch().ShowNetwork(now)
+	n.s.target.Do(func(p *content.Page) {
+		if p != nil {
+			p.NetworkChanged()
+		}
+	})
+}
+
+func (n *network) blockURLs(c *Call) (any, error) {
+	var p struct {
+		Patterns []struct {
+			URL   string `json:"urlPattern"`
+			Block bool   `json:"block"`
+		} `json:"urlPatterns"`
+		URLs []string `json:"urls"`
+	}
+	if err := c.Bind(&p); err != nil {
+		return nil, err
+	}
+	rules := make([]*fetch.AddressPattern, len(p.Patterns))
+	for i, r := range p.Patterns {
+		var err error
+		if rules[i], err = addressPattern(r.URL); err != nil {
+			return nil, err
+		}
+	}
+	if len(rules)+len(p.URLs) == 0 {
+		n.s.target.Watch().Block(nil)
+		return nil, nil
+	}
+	n.s.target.Watch().Block(func(u *url.URL) bool {
+		for i, r := range rules {
+			if r.Matches(u) {
+				return p.Patterns[i].Block
+			}
+		}
+		for _, s := range p.URLs {
+			if holdsInTurn(u.String(), s) {
+				return true
+			}
+		}
+		return false
+	})
+	return nil, nil
+}
+
+// holdsInTurn reports whether s has the texts between the stars of pattern, in their order.
+func holdsInTurn(s, pattern string) bool {
+	if pattern == "" {
+		return false
+	}
+	for part := range strings.SplitSeq(pattern, "*") {
+		i := strings.Index(s, part)
+		if i < 0 {
+			return false
+		}
+		s = s[i+len(part):]
+	}
+	return true
+}
+
+func (n *network) disableCache(c *Call) (any, error) {
+	var p struct {
+		Off bool `json:"cacheDisabled"`
+	}
+	if err := c.Bind(&p); err != nil {
+		return nil, err
+	}
+	n.s.target.Watch().DisableCache(p.Off)
+	return nil, nil
+}
+
+// free has all go as without the developer tools.
+func (n *network) free() {
+	w := n.s.target.Watch()
+	w.Emulate(nil)
+	w.Block(nil)
+	w.DisableCache(false)
+	if w.ShowsNetwork() {
+		n.show(nil)
+	}
+}

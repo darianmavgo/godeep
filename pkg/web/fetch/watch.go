@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,6 +25,11 @@ type Watch struct {
 
 	holder atomic.Pointer[Holder] // held.go
 	holds  atomic.Int64
+
+	paces   []*pace               // slow.go
+	block   func(u *url.URL) bool // the same
+	anew    atomic.Bool
+	network atomic.Pointer[Network]
 }
 
 // Listen has fn told of each step from now on: *Sent, *Answered, *Came and *Ended,
@@ -74,6 +80,7 @@ type Sent struct {
 	Cookies   []cookies.Considered // that go along or stay behind
 	Elsewhere bool                 // the site has some in another partition
 	Gesture   bool
+	Rule      string // the ID of the Conditions that it goes under
 }
 
 // StackFrame is a function of a script that runs.
@@ -116,6 +123,7 @@ type Ended struct {
 	Body      []byte // decoded; nil if it is longer than what is kept
 	Whole     bool   // Body is all
 	WireBytes int    // with the head and the marks of chunks, over HTTP/1
+	Unsent    bool   // it was offline
 	At        time.Time
 }
 
@@ -164,15 +172,16 @@ type watched struct {
 	elsewhere bool
 	begun     time.Time
 
-	mu   sync.Mutex
-	sent bool
-	head bool // the last answer has been told
-	over bool
-	kept string
-	last *Answered
-	at   time.Time // of the last Sent
-	body []byte
-	size int
+	mu     sync.Mutex
+	sent   bool
+	head   bool // the last answer has been told
+	over   bool
+	kept   string
+	unsent bool
+	last   *Answered
+	at     time.Time // of the last Sent
+	body   []byte
+	size   int
 }
 
 // watch begins to follow r; nil if nobody may ask for it. The ID is given also when
@@ -241,6 +250,9 @@ func (t *watched) goes(r *http.Request) {
 	}
 	s := t.step(r.Method, r.URL.String(), r.Header.Clone())
 	s.Wire, s.Cookies, s.Elsewhere = true, t.takes, t.elsewhere
+	if p := t.w.paceFor(r.URL); p != nil {
+		s.Rule = p.ID
+	}
 	if t.sent {
 		s.Redirect = t.last
 	}
@@ -419,7 +431,7 @@ func (t *watched) ends(res *Response, err error) {
 	} else if t.last != nil && !t.head { // the answer is what is wrong
 		t.w.tell(t.last)
 	}
-	e := &Ended{ID: t.id, Err: err, At: time.Now()}
+	e := &Ended{ID: t.id, Err: err, At: time.Now(), Unsent: t.unsent}
 	if !e.At.After(t.at) { // it took less than a tick of the clock, half a millisecond on Windows
 		e.At = t.at.Add(time.Microsecond) // without any time it counts as not ended
 	}
@@ -448,6 +460,13 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 	t := f.watch(ctx, r)
 	if t == nil {
 		return f.do(ctx, r)
+	}
+	if t.refuses() {
+		t.ends(nil, ErrInspector)
+		return nil, ErrInspector
+	}
+	if t.w.anew.Load() {
+		t.r.Cache, r.Cache = "reload", "reload"
 	}
 	res, err := f.do(t.times.trace(context.WithValue(ctx, watchedKey{}, t)), t.follow(r))
 	t.ends(res, err)
