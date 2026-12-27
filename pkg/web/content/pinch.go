@@ -208,6 +208,16 @@ func (p *Page) ResetScale() {
 	p.frameDirty = true
 }
 
+// UnderGlass is the point of the document that is at g now.
+func (p *Page) UnderGlass(g Glass) (docX, docY float64) { return p.underGlass(g) }
+
+// ZoomBy has the device show the page larger by that, around g.
+func (p *Page) ZoomBy(by float64, g Glass) {
+	if p != nil && p.onDevice() && by > 0 {
+		p.zoomAround(p.emu.fit.scale*by, g.X/g.perPixel(p), g.Y/g.perPixel(p))
+	}
+}
+
 // SetScale has the page shown at scale, within its limits.
 func (p *Page) SetScale(scale float64) {
 	if p != nil && p.onDevice() && scale > 0 {
