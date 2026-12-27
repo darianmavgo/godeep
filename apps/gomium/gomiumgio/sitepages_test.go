@@ -129,6 +129,24 @@ func TestSitePages(t *testing.T) {
 	r.do(`document.getElementById("default-open").click()`)
 	state(a, content.StorageAccess, "prompt")
 
+	// Window management (window-placement) default behavior.
+	tab.navigate(sitesURL+"/windowPlacement", true)
+	r.run()
+	text("Window management", "Sites can ask to manage windows on your displays")
+	r.do(`document.getElementById("default-block").click()`)
+	state(a, content.WindowPlacement, "denied")
+	r.do(`document.getElementById("default-open").click()`)
+	state(a, content.WindowPlacement, "prompt")
+
+	// Speaker selection default behavior.
+	tab.navigate(sitesURL+"/speakerSelection", true)
+	r.run()
+	text("Speaker selection", "Sites can ask to select audio output devices")
+	r.do(`document.getElementById("default-block").click()`)
+	state(a, content.SpeakerSelection, "denied")
+	r.do(`document.getElementById("default-open").click()`)
+	state(a, content.SpeakerSelection, "prompt")
+
 	// Sites with their own answer.
 	tab.navigate(sitesURL+"/clipboard", true)
 	r.run()

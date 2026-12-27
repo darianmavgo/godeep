@@ -1538,7 +1538,7 @@
       if (off) return Promise.reject(new TypeError("Failed to execute 'query' on 'Permissions': " + off + " is not enabled."));
       const st = Object.create(PermissionStatus.prototype);
       define(st, "_name", String(desc.name));
-      define(st, "_state", _int.__insecure ? (String(desc.name) === "storage-access" ? "prompt" : "denied") : String(desc.name) === "storage-access" ? ((host("permissionState", "storage-access") === "denied") ? "denied" : g.self === g.top ? "granted" : host("permissionState", "storage-access") || "prompt") : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone|clipboard-read|persistent-storage)$|network/.test(String(desc.name)) ? host("permissionState", String(desc.name)) || "prompt" : "prompt"));
+      define(st, "_state", _int.__insecure ? (String(desc.name) === "storage-access" ? "prompt" : "denied") : String(desc.name) === "storage-access" ? ((host("permissionState", "storage-access") === "denied") ? "denied" : g.self === g.top ? "granted" : host("permissionState", "storage-access") || "prompt") : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone|clipboard-read|persistent-storage|window-management)$|network/.test(String(desc.name)) ? host("permissionState", String(desc.name)) || "prompt" : "prompt"));
       return Promise.resolve(st);
     }
   }
@@ -5436,7 +5436,24 @@
     showSaveFilePicker() { return Promise.reject(new DOMException("User gesture required", "NotAllowedError")); },
     showDirectoryPicker() { return Promise.reject(new DOMException("User gesture required", "NotAllowedError")); },
     queryLocalFonts() { return Promise.resolve([]); },
-    getScreenDetails() { return Promise.reject(new DOMException("Permission denied", "NotAllowedError")); },
+    getScreenDetails() {
+      if (_int.__insecure || host("permissionState", "window-management") !== "granted") {
+        return Promise.reject(new DOMException("Permission denied", "NotAllowedError"));
+      }
+      const scr = g.screen || {};
+      const cur = Object.assign(new EventTarget(), {
+        width: scr.width || 0, height: scr.height || 0,
+        availWidth: scr.availWidth || scr.width || 0, availHeight: scr.availHeight || scr.height || 0,
+        left: 0, top: 0, availLeft: 0, availTop: 0,
+        colorDepth: scr.colorDepth || 24, pixelDepth: scr.pixelDepth || 24,
+        devicePixelRatio: g.devicePixelRatio || 1,
+        isPrimary: true, isInternal: true, isExtended: false, label: "",
+      });
+      return Promise.resolve(Object.assign(new EventTarget(), {
+        screens: [cur], currentScreen: cur,
+        onscreenschange: null, oncurrentscreenchange: null,
+      }));
+    },
     fetchLater() { return { activated: false }; },
   })) {
     if (!(k in g)) define(g, k, fn);

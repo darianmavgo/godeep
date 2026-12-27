@@ -19,6 +19,8 @@ const (
 	AutoPictureInPicture = "auto-picture-in-picture"
 	DurableStorage       = "persistent-storage"
 	StorageAccess        = "storage-access"
+	WindowPlacement      = "window-management"
+	SpeakerSelection     = "speaker-selection"
 )
 
 // told is what the person has said of kind for the page's site: "granted",

@@ -268,7 +268,6 @@ site_permission.vr	none	no permission by site, and no question to ask
 site_permission.ar	none	no permission by site, and no question to ask
 site_permission.hand-tracking	none	no permission by site, and no question to ask
 site_permission.camera-pan-tilt-zoom	none	no permission by site, and no question to ask
-site_permission.window-placement	none	no permission by site, and no question to ask
 site_permission.local-fonts	none	no permission by site, and no question to ask
 site_permission.idle-detection	none	no permission by site, and no question to ask
 site_permission.javascript-jit	none	no permission by site, and no question to ask
@@ -281,7 +280,6 @@ site_permission.anti-abuse	none	no permission by site, and no question to ask
 site_permission.captured-surface-control	none	no permission by site, and no question to ask
 site_permission.smart-card-guard	none	no permission by site, and no question to ask
 site_permission.web-printing	none	no permission by site, and no question to ask
-site_permission.speaker-selection	none	no permission by site, and no question to ask
 site_permission.direct-sockets	none	no permission by site, and no question to ask
 site_permission.keyboard-lock	none	no permission by site, and no question to ask
 site_permission.pointer-lock	none	no permission by site, and no question to ask

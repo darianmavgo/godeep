@@ -63,6 +63,8 @@ var permissionKinds = map[string]struct {
 	content.AutoPictureInPicture: {"Automatically enter picture-in-picture", "newwindow", "Automatic picture-in-picture", "site_permission.auto-picture-in-picture", false},
 	content.DurableStorage:       {"Keep data stored persistently", "info", "Persistent storage", "site_permission.durable-storage", false},
 	content.StorageAccess:        {"Use embedded content storage", "info", "Embedded content", "site_permission.storage-access", false},
+	content.WindowPlacement:      {"Manage windows on your displays", "desktop", "Window management", "site_permission.window-placement", false},
+	content.SpeakerSelection:     {"Select audio output devices", "volumeup", "Speaker selection", "site_permission.speaker-selection", false},
 	automaticDownloads:           {"Download multiple files", "download", "Automatic downloads", "site_permission.automatic-downloads", false},
 }
 

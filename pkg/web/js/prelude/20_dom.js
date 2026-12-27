@@ -4233,7 +4233,14 @@
   _int.__defineHandlers(Media.prototype, ["onencrypted", "onwaitingforkey"]);
   Object.assign(Media.prototype, {
     play() { return Promise.reject(new DOMException("media playback is not supported yet", "NotSupportedError")); },
-    pause() {}, load() {}, canPlayType() { return ""; }, fastSeek() {}, setSinkId() { return Promise.resolve(); },
+    pause() {}, load() {}, canPlayType() { return ""; }, fastSeek() {},
+    setSinkId(sinkId = "") {
+      if (typeof __host === "function" && __host("permissionState", "speaker-selection") === "denied") {
+        return Promise.reject(new DOMException("Failed to execute 'setSinkId' on 'HTMLMediaElement': Audio output selection is not allowed.", "NotAllowedError"));
+      }
+      ex(this).sinkId = String(sinkId);
+      return Promise.resolve();
+    },
     addTextTrack() { return {}; },
   });
   const accessors = (proto, o) => {

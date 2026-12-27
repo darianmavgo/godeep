@@ -59,6 +59,8 @@ var choices = map[string]func(string) bool{
 	"site_permission.auto-picture-in-picture":            oneOf("ask", "block"),
 	"site_permission.durable-storage":                    oneOf("ask", "block"),
 	"site_permission.storage-access":                     oneOf("ask", "block"),
+	"site_permission.window-placement":                   oneOf("ask", "block"),
+	"site_permission.speaker-selection":                  oneOf("ask", "block"),
 	"preference.webkit.webprefs.default_fixed_font_size": fontSize,
 }
 

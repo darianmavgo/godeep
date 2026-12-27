@@ -894,7 +894,7 @@ key	site_permission.storage-access	used	components/content_settings/core/browser
 site_permission.storage-access	ask
 key	site_permission.camera-pan-tilt-zoom	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::CAMERA_PAN_TILT_ZOOM	Gomium has no permission by site yet, and no question to ask
 site_permission.camera-pan-tilt-zoom	ask
-key	site_permission.window-placement	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::WINDOW_MANAGEMENT	Gomium has no permission by site yet, and no question to ask
+key	site_permission.window-placement	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::WINDOW_MANAGEMENT	ask: window.getScreenDetails() and permissions.query("window-management") follow site_permission.window-placement and web_site_settings
 site_permission.window-placement	ask
 key	site_permission.local-fonts	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::LOCAL_FONTS	Gomium has no permission by site yet, and no question to ask
 site_permission.local-fonts	ask
@@ -924,7 +924,7 @@ key	site_permission.web-printing	not used yet	components/content_settings/core/b
 site_permission.web-printing	ask
 key	site_permission.automatic-fullscreen	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::AUTOMATIC_FULLSCREEN	block: requestFullscreen() needs a click unless allowed globally or in web_site_settings
 site_permission.automatic-fullscreen	block
-key	site_permission.speaker-selection	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::SPEAKER_SELECTION	Gomium has no permission by site yet, and no question to ask
+key	site_permission.speaker-selection	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::SPEAKER_SELECTION	ask: HTMLMediaElement.setSinkId() follows site_permission.speaker-selection and web_site_settings
 site_permission.speaker-selection	ask
 key	site_permission.direct-sockets	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::DIRECT_SOCKETS	Gomium has no permission by site yet, and no question to ask
 site_permission.direct-sockets	allow

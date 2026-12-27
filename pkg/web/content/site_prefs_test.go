@@ -522,6 +522,112 @@ func TestScreenWakeLock(t *testing.T) {
 	}
 }
 
+func TestSitePermissionWindowPlacement(t *testing.T) {
+	run := func(defaultVal, siteAnswer string) string {
+		f := fetch.New()
+		f.SetMode(f.Mode().With("site_permission.window-placement", defaultVal))
+		var perms Permissions
+		if siteAnswer != "" {
+			perms.Answer = func(_, kind string) string {
+				if kind == WindowPlacement {
+					return siteAnswer
+				}
+				return ""
+			}
+		}
+		p, err := LoadHTMLWithOptions(t.Context(), "https://meet.example/", `<!doctype html><html><body><script>
+			window.__wp = "pending";
+			Promise.all([
+				navigator.permissions.query({name: "window-management"}).then((s) => s.state),
+				window.getScreenDetails().then((d) => "ok:" + d.screens.length + ":" + d.currentScreen.isPrimary, (e) => e.name)
+			]).then((r) => { window.__wp = r.join("|"); });
+		</script></body></html>`, Options{
+			ViewportWidth:  400,
+			ViewportHeight: 300,
+			Fetcher:        f,
+			Permissions:    perms,
+			Settle:         150 * time.Millisecond,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer p.Close()
+		got, err := p.EvalConsole("window.__wp")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	if got := run("ask", ""); got != `"prompt|NotAllowedError"` {
+		t.Fatalf("default ask: got %q, want \"prompt|NotAllowedError\"", got)
+	}
+	if got := run("block", ""); got != `"denied|NotAllowedError"` {
+		t.Fatalf("default block: got %q, want \"denied|NotAllowedError\"", got)
+	}
+	if got := run("ask", "granted"); got != `"granted|ok:1:true"` {
+		t.Fatalf("ask+granted: got %q, want \"granted|ok:1:true\"", got)
+	}
+	if got := run("block", "granted"); got != `"granted|ok:1:true"` {
+		t.Fatalf("block+granted: got %q, want \"granted|ok:1:true\"", got)
+	}
+	if got := run("ask", "denied"); got != `"denied|NotAllowedError"` {
+		t.Fatalf("ask+denied: got %q, want \"denied|NotAllowedError\"", got)
+	}
+}
+
+func TestSitePermissionSpeakerSelection(t *testing.T) {
+	run := func(defaultVal, siteAnswer string) string {
+		f := fetch.New()
+		f.SetMode(f.Mode().With("site_permission.speaker-selection", defaultVal))
+		var perms Permissions
+		if siteAnswer != "" {
+			perms.Answer = func(_, kind string) string {
+				if kind == SpeakerSelection {
+					return siteAnswer
+				}
+				return ""
+			}
+		}
+		p, err := LoadHTMLWithOptions(t.Context(), "https://meet.example/", `<!doctype html><html><body><audio id="a"></audio><script>
+			window.__ss = "pending";
+			document.getElementById("a").setSinkId("default").then(
+				() => { window.__ss = "ok"; },
+				(e) => { window.__ss = e.name; }
+			);
+		</script></body></html>`, Options{
+			ViewportWidth:  400,
+			ViewportHeight: 300,
+			Fetcher:        f,
+			Permissions:    perms,
+			Settle:         150 * time.Millisecond,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer p.Close()
+		got, err := p.EvalConsole("window.__ss")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	if got := run("ask", ""); got != `"ok"` {
+		t.Fatalf("default ask: got %q, want \"ok\"", got)
+	}
+	if got := run("block", ""); got != `"NotAllowedError"` {
+		t.Fatalf("default block: got %q, want \"NotAllowedError\"", got)
+	}
+	if got := run("block", "granted"); got != `"ok"` {
+		t.Fatalf("block+granted: got %q, want \"ok\"", got)
+	}
+	if got := run("ask", "denied"); got != `"NotAllowedError"` {
+		t.Fatalf("ask+denied: got %q, want \"NotAllowedError\"", got)
+	}
+}
+
+
 
 
 

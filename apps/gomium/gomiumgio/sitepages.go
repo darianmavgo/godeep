@@ -92,6 +92,12 @@ var sitePages = []sitePage{
 	{content.StorageAccess, "storageAccess", false, "Embedded sites might ask to access their cookies and site data while you visit another site",
 		"Sites can ask to access their data in embedded content", "Don't allow embedded sites to access their data", "",
 		"Allowed to access data in embedded content", "Not allowed to access data in embedded content"},
+	{content.WindowPlacement, "windowPlacement", false, "Sites can use display information to place windows across your screens, such as during a presentation",
+		"Sites can ask to manage windows on your displays", "Don't allow sites to manage windows on your displays", "",
+		"Allowed to manage windows on your displays", "Not allowed to manage windows on your displays"},
+	{content.SpeakerSelection, "speakerSelection", false, "Sites can switch which speakers or headphones play call and media audio",
+		"Sites can ask to select audio output devices", "Don't allow sites to select audio output devices", "",
+		"Allowed to select audio output devices", "Not allowed to select audio output devices"},
 }
 
 // isSitePage reports whether at, without its query, is one of these pages.
