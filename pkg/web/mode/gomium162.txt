@@ -299,7 +299,6 @@ speculation.rules	=	prerender rules: the page is asked for, not built ahead
 limits.frames	=	no more than fit in a quarter of the memory, at 10 MB each
 window.chrome.runtime	-	Gomium has no extensions
 permission_answer.background-fetch	prompt	Gomium loads nothing in the background yet
-permission_answer.screen-wake-lock	prompt	Gomium can't keep the screen on yet
 permission_answer.payment-handler	prompt	Gomium has no payment apps
 permission_answer.keyboard-lock	prompt	Gomium can't hold the keys of the system yet
 permission_answer.pointer-lock	prompt	Gomium can't hold the pointer yet

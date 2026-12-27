@@ -5297,11 +5297,68 @@
     for (const [k, fn] of Object.entries(navMethods)) {
       if (!(k in navProto)) Object.defineProperty(navProto, k, { value: fn, writable: true, enumerable: true, configurable: true });
     }
+    const wakeLockSecret = Symbol("wakeLock");
+    const activeWakeLocks = new Set();
+    let wakeLockVisBound = false;
+    class WakeLockSentinel extends EventTarget {
+      #type = "screen";
+      #released = false;
+      constructor(secret, type) {
+        super();
+        if (secret !== wakeLockSecret) throw new TypeError("Illegal constructor");
+        this.#type = type;
+      }
+      get released() { return this.#released; }
+      get type() { return this.#type; }
+      release() {
+        if (this.#released) return Promise.resolve();
+        this.#released = true;
+        activeWakeLocks.delete(this);
+        host("wakeLock", "release");
+        return Promise.resolve().then(() => {
+          this.dispatchEvent(new Event("release"));
+        });
+      }
+    }
+    _int.__defineHandlers(WakeLockSentinel.prototype, ["onrelease"]);
+    define(g, "WakeLockSentinel", WakeLockSentinel);
+    class WakeLock {
+      constructor(secret) {
+        if (secret !== wakeLockSecret) throw new TypeError("Illegal constructor");
+      }
+      request(type = "screen") {
+        type = String(type);
+        if (type !== "screen") {
+          return Promise.reject(new TypeError("Failed to execute 'request' on 'WakeLock': The provided value '" + type + "' is not a valid enum value of type WakeLockType."));
+        }
+        if (_int.__insecure) {
+          return Promise.reject(new DOMException("Failed to execute 'request' on 'WakeLock': Wake Lock requires a secure context.", "NotAllowedError"));
+        }
+        if (g.document && g.document.visibilityState !== "visible") {
+          return Promise.reject(new DOMException("Failed to execute 'request' on 'WakeLock': The requesting page is not visible", "NotAllowedError"));
+        }
+        if (!host("wakeLock", "acquire")) {
+          return Promise.reject(new DOMException("Failed to execute 'request' on 'WakeLock': Wake Lock permission request denied", "NotAllowedError"));
+        }
+        const sentinel = new WakeLockSentinel(wakeLockSecret, type);
+        activeWakeLocks.add(sentinel);
+        if (!wakeLockVisBound && g.document && typeof g.document.addEventListener === "function") {
+          wakeLockVisBound = true;
+          g.document.addEventListener("visibilitychange", () => {
+            if (g.document.visibilityState !== "visible") {
+              for (const s of [...activeWakeLocks]) s.release();
+            }
+          });
+        }
+        return Promise.resolve(sentinel);
+      }
+    }
+    define(g, "WakeLock", WakeLock);
     const navObjs = {
       cpuPerformance: 4,
       ...(mode.gpc ? { globalPrivacyControl: !!mode.gpcOn } : {}),
       userActivation: { get hasBeenActive() { return !!host("windowActive").ever; }, get isActive() { return !!host("windowActive").now; } },
-      wakeLock: { request() { return Promise.reject(new DOMException("WakeLock not supported", "NotAllowedError")); } },
+      wakeLock: new WakeLock(wakeLockSecret),
       geolocation: { getCurrentPosition(_ok, err) { if (err) err({ code: 1, message: _int.__insecure ? "Only secure origins are allowed (see: https://goo.gl/Y0ZkNV)." : "User denied Geolocation", PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 }); }, watchPosition() { return 0; }, clearWatch() {} },
       mediaCapabilities: { decodingInfo() { return Promise.resolve({ supported: true, smooth: true, powerEfficient: true }); }, encodingInfo() { return Promise.resolve({ supported: true, smooth: true, powerEfficient: true }); } },
       mediaSession: { metadata: null, playbackState: "none", setActionHandler() {}, setPositionState() {} },

@@ -311,6 +311,7 @@ type Page struct {
 	canFull, full       bool               // whether the page can have the full screen, and asks for it
 	fullSize            sizeState          // of the window, for the full screen
 	fullUp              func(on bool) bool // Options.onFull
+	wakeLocks           atomic.Int32       // active Screen Wake Lock sentinels held by the page
 	onFocus             func()             // in a frame, while it is pressed in: takes the focus
 	mediaLog            func(string)
 	mediaKeys           *MediaKeys

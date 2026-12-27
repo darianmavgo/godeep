@@ -469,6 +469,60 @@ func TestSitePermissionStorageAccess(t *testing.T) {
 	}
 }
 
+func TestScreenWakeLock(t *testing.T) {
+	p, err := LoadHTMLWithOptions(t.Context(), "https://meet.example/", `<!doctype html><html><body><script>
+		window.__wl = "pending";
+		(async () => {
+			const perm = await navigator.permissions.query({name: "screen-wake-lock"});
+			const bad = await navigator.wakeLock.request("system").then(() => "ok", (e) => e.name);
+			const s = await navigator.wakeLock.request("screen");
+			const before = [s instanceof WakeLockSentinel, s.type, s.released].join(",");
+			let fired = false;
+			s.onrelease = () => { fired = true; };
+			window.__sentinel = s;
+			window.__wl = perm.state + "|" + bad + "|" + before;
+			window.__releaseIt = async () => {
+				await s.release();
+				return [s.released, fired].join(",");
+			};
+		})();
+	</script></body></html>`, Options{
+		ViewportWidth:  400,
+		ViewportHeight: 300,
+		Settle:         150 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+
+	got, err := p.EvalConsole("window.__wl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != `"granted|TypeError|true,screen,false"` {
+		t.Fatalf("wakeLock acquire: got %q, want \"granted|TypeError|true,screen,false\"", got)
+	}
+	if !p.WakeLocked() {
+		t.Fatal("expected Page.WakeLocked() == true while sentinel is active")
+	}
+	if _, err := p.EvalConsole("window.__releaseIt().then((r) => { window.__rel = r; })"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	rel, err := p.EvalConsole("window.__rel")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rel != `"true,true"` {
+		t.Fatalf("wakeLock release: got %q, want \"true,true\"", rel)
+	}
+	if p.WakeLocked() {
+		t.Fatal("expected Page.WakeLocked() == false after sentinel.release()")
+	}
+}
+
+
 
 
 

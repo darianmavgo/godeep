@@ -418,11 +418,20 @@ func hasExecutableScripts(doc *dom.Node) bool {
 	return found
 }
 
+// WakeLocked reports whether the page currently holds an active Screen Wake Lock.
+func (p *Page) WakeLocked() bool {
+	if p == nil {
+		return false
+	}
+	return p.wakeLocks.Load() > 0
+}
+
 // Close releases the page's JavaScript runtime and any open WebSockets.
 func (p *Page) Close() error {
 	if p == nil {
 		return nil
 	}
+	p.wakeLocks.Store(0)
 	p.asks.end()
 	if p.unwatchKept != nil {
 		p.unwatchKept()
@@ -3482,6 +3491,20 @@ func (p *Page) hostCall(a []any) (any, error) {
 			return p.sitePermissionState(StorageAccess, "site_permission.storage-access"), nil
 		}
 		return p.asks.answer(fmt.Sprint(a[1])), nil
+	case "wakeLock":
+		if len(a) > 1 && a[1] == "acquire" {
+			p.wakeLocks.Add(1)
+			return true, nil
+		}
+		if len(a) > 1 && a[1] == "release" {
+			for {
+				cur := p.wakeLocks.Load()
+				if cur <= 0 || p.wakeLocks.CompareAndSwap(cur, cur-1) {
+					break
+				}
+			}
+		}
+		return nil, nil
 	case "rtcNew":
 		cfgJSON := "{}"
 		if len(a) > 1 {
