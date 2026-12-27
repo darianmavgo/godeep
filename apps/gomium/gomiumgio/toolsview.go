@@ -4,6 +4,7 @@ import (
 	"image"
 	"log"
 	"math"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -82,6 +83,17 @@ func (t *toolsView) Reload(anew bool) {
 		t.of.anew = anew
 		t.of.reload()
 		t.of.anew = false
+	})
+}
+
+// Front is devtools.Fronter's.
+func (t *toolsView) Front() {
+	t.tell(func(layout.Context) {
+		w := t.of.win
+		w.selectTab(slices.Index(w.tabs, t.of))
+		if w.opt.Raise != nil {
+			w.opt.Raise()
+		}
 	})
 }
 

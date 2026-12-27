@@ -224,9 +224,17 @@ func (w *Tab) takeBack(wait time.Duration) bool {
 		v.Done()
 	}
 	ws.page, ws.focused, ws.scriptFocus, ws.box = a.page, a.focused, a.scripted, a.box
+	if a.painted {
+		at := ws.box.Anchor(weblayout.View{Top: ws.scrollY, H: ws.viewH})
+		if by := at.Moved(a.paintedBox) + ws.page.TakeShift(); by != 0 { // as in EnsureWebLayout; it is painted again there
+			ws.scrollY = max(0, min(ws.scrollY+by, a.paintedDocH-ws.viewH))
+			ws.scrollTarget += by
+			ws.box = a.paintedBox
+		}
+	}
 	ws.page.ScrollTo(0, ws.scrollY)
 	if a.painted && a.paintedScroll == int(math.Round(ws.scrollY*a.paintedScale)) && a.paintedSize == ws.cacheSize &&
-		math.Abs(a.paintedScale-ws.cacheScale) < 0.001 && a.paintedFocused == ws.focused && ws.page.TakeShift() == 0 {
+		math.Abs(a.paintedScale-ws.cacheScale) < 0.001 && a.paintedFocused == ws.focused {
 		_ = ws.page.TakeMoved() // already painted into backImg
 		ws.cachePix, ws.cacheImg, ws.backPix, ws.backImg = a.backPix, a.backImg, ws.cachePix, ws.cacheImg
 		ws.cacheOp = paint.NewImageOp(&image.RGBA{Pix: ws.cacheImg.Pix, Stride: ws.cacheImg.Stride, Rect: ws.cacheImg.Rect})
