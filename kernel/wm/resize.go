@@ -257,6 +257,52 @@ func snapModeFor(work image.Rectangle, p image.Point, scale int) (TileMode, bool
 	return 0, false
 }
 
+// pickHalfSide chooses TileLeft or TileRight for half-screen placement on ws.
+// It returns which half each existing non-panel, non-fullscreen window occupies
+// (>25% overlap).
+func (m *Manager) pickHalfSide(ws int) (mode TileMode, leftOcc, rightOcc bool) {
+	work := m.workRect(ws)
+	left := snapRectFor(work, TileLeft, m.th.GapsOut, m.th.GapsIn)
+	right := snapRectFor(work, TileRight, m.th.GapsOut, m.th.GapsIn)
+	leftArea := left.Dx() * left.Dy()
+	rightArea := right.Dx() * right.Dy()
+	for _, w := range m.wins {
+		if !w.visible() || w.over.on || w.panel || w.fullscreen != 0 {
+			continue
+		}
+		if w.ws != ws && !(ws == m.ws && (w.sticky || w.ws == 0)) {
+			continue
+		}
+		fr := w.frame()
+		if leftArea > 0 {
+			ov := fr.Intersect(left)
+			if ov.Dx()*ov.Dy()*4 > leftArea {
+				leftOcc = true
+			}
+		}
+		if rightArea > 0 {
+			ov := fr.Intersect(right)
+			if ov.Dx()*ov.Dy()*4 > rightArea {
+				rightOcc = true
+			}
+		}
+	}
+	switch {
+	case !leftOcc:
+		return TileLeft, leftOcc, rightOcc
+	case !rightOcc:
+		return TileRight, leftOcc, rightOcc
+	case m.focus != nil && m.focus.visible() && m.focus.ws == ws:
+		fr := m.focus.frame()
+		if (fr.Min.X+fr.Max.X)/2 < (work.Min.X+work.Max.X)/2 {
+			return TileRight, leftOcc, rightOcc
+		}
+		return TileLeft, leftOcc, rightOcc
+	default:
+		return TileLeft, leftOcc, rightOcc
+	}
+}
+
 // snapRectFor computes the target frame rectangle for a directional/quarter
 // snap mode within work, respecting gapsOut and gapsIn.
 func snapRectFor(work image.Rectangle, mode TileMode, gapsOut, gapsIn int) image.Rectangle {

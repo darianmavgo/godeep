@@ -70,6 +70,7 @@ func toolspeedRows() int {
 // toolsBrowser is a browser whose developer tools are measured.
 type toolsBrowser interface {
 	open()                    // the tools, as F12 does, until Elements can be used
+	close()                   // the tools
 	inPage(js string) string  // the JSON of what js gives in the page, once that has settled
 	inTools(js string) string // the same in the tools' page
 	navigate(address string)  // and waits until its title is "all"
@@ -102,9 +103,17 @@ func measureTools(t *testing.T, name, site string, b toolsBrowser) map[string]fl
 	before := b.memory()
 	start := time.Now()
 	b.open()
-	out["open"] = float64(time.Since(start).Microseconds()) / 1000
+	out["open"] = float64(time.Since(start).Microseconds()) / 1000 // the first lines are there
+	b.inTools(fmt.Sprintf("speed.whole(%d)", toolspeedRows()))
+	out["open.whole"] = float64(time.Since(start).Microseconds()) / 1000
 	t.Log(name, "tools:", b.inTools("speed.size()"))
 	out["memory.elements"] = b.memory() - before
+	b.close()
+	start = time.Now()
+	b.open()
+	out["again.open"] = float64(time.Since(start).Microseconds()) / 1000
+	b.inTools(fmt.Sprintf("speed.whole(%d)", toolspeedRows()))
+	out["again.open.whole"] = float64(time.Since(start).Microseconds()) / 1000
 	note("idle", b.inTools("speed.frames()"))
 	note("page.elements", b.inPage("bench()"))
 	note("elements.scroll", b.inTools(fmt.Sprintf(`speed.scroll("elements", %d)`, toolspeedRows()*9/10)))
@@ -196,6 +205,12 @@ func (g *gomiumTools) open() {
 	})
 }
 
+func (g *gomiumTools) close() {
+	old := g.page().tools
+	g.page().toggleTools()
+	g.until("closing", old.quiet.Load)
+}
+
 func (g *gomiumTools) navigate(address string) {
 	g.page().navigate(address, true)
 	g.until("the requests", func() bool { return g.page().web.page != nil && g.page().web.page.Title == "all" })
@@ -215,6 +230,7 @@ type chromiumTools struct {
 	id          int
 	page, tools string // sessions
 	target      string
+	toolsTarget string
 	pid         int
 }
 
@@ -274,7 +290,7 @@ func (c *chromiumTools) inTools(js string) string { return c.in(c.tools, js) }
 func (c *chromiumTools) open() {
 	var a struct{ TargetID string }
 	_ = json.Unmarshal(c.call("", "Target.openDevTools", map[string]any{"targetId": c.target, "panelId": "elements"}), &a)
-	c.tools = c.attach(a.TargetID)
+	c.tools, c.toolsTarget = c.attach(a.TargetID), a.TargetID
 	for end := time.Now().Add(60 * time.Second); ; time.Sleep(time.Millisecond) {
 		if c.in(c.tools, `(() => { if (!document.body || !globalThis.DevToolsAPI) return false; if (!globalThis.speed) { (0, eval)(`+quoted(toolspeedJS)+`); } return speed.ready(); })()`) == "true" {
 			return
@@ -286,6 +302,11 @@ func (c *chromiumTools) open() {
 }
 
 func quoted(s string) string { b, _ := json.Marshal(s); return string(b) }
+
+func (c *chromiumTools) close() {
+	c.call("", "Target.closeTarget", map[string]any{"targetId": c.toolsTarget})
+	time.Sleep(300 * time.Millisecond)
+}
 
 func (c *chromiumTools) navigate(address string) {
 	c.call(c.page, "Page.navigate", map[string]any{"url": address})

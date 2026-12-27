@@ -84,13 +84,16 @@ func confirmBootHealth(ctx context.Context, fs *vfs.NS, label string, log *klog.
 		log.Printf("boothealth: boot confirmed healthy (commit %s, target %s)", commit, next.Target)
 	}
 
-	// Snapshot latest/Image.gz -> lastgood/Image.gz once per newly confirmed commit
-	// (only when we booted latest, never overwriting lastgood with a fallback boot).
+	// Record latest/commit and snapshot latest/Image.gz -> lastgood/Image.gz once
+	// per newly confirmed commit (only when we booted latest, never overwriting
+	// lastgood with a fallback boot).
 	latestTarget := boothealth.TargetID(label, "godeep/latest/Image.gz")
 	bootedLatest := next.Target == "" || strings.EqualFold(next.Target, latestTarget)
 	if !bootedLatest || !latestExists || commit == "" || commit == "dev" {
 		return
 	}
+	_ = w.Mkdir("godeep/latest")
+	_ = w.WriteFile(boothealth.LatestCommit, []byte(commit+"\n"))
 	if f, err := vol.Open(boothealth.LastGoodCommit); err == nil {
 		b, _ := io.ReadAll(io.LimitReader(f, 128))
 		f.Close()

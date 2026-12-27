@@ -132,3 +132,24 @@ func TestFallbackEscalation(t *testing.T) {
 		t.Fatalf("MarkHealthy after revert = %+v", healthy)
 	}
 }
+
+func TestParseCommitInfoAndFormatMenuTitle(t *testing.T) {
+	if got := ParseCommitInfo([]byte("75f592053\n")); got != "75f59205" {
+		t.Fatalf("plain commit = %q, want 75f59205", got)
+	}
+	if got := ParseCommitInfo([]byte("built: 2026-12-27\ncommit: 4b5ba687c\n")); got != "4b5ba687" {
+		t.Fatalf("info commit = %q, want 4b5ba687", got)
+	}
+	if got := ParseCommitInfo([]byte("rev: pushed from DarianPC at 2026-12-27\n")); got != "" {
+		t.Fatalf("non-hex rev = %q, want empty", got)
+	}
+	if got := FormatMenuTitle("GoDeep OS (latest)", "75f59205"); got != "GoDeep OS (latest, 75f59205)" {
+		t.Fatalf("FormatMenuTitle(parens) = %q", got)
+	}
+	if got := FormatMenuTitle("GoDeep OS (known good, 2e2fd0ca)", "2e2fd0ca"); got != "GoDeep OS (known good, 2e2fd0ca)" {
+		t.Fatalf("FormatMenuTitle(already has commit) = %q", got)
+	}
+	if got := FormatMenuTitle("GoDeep OS", "75f59205"); got != "GoDeep OS (75f59205)" {
+		t.Fatalf("FormatMenuTitle(plain) = %q", got)
+	}
+}

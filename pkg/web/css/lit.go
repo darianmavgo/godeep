@@ -1,6 +1,7 @@
 package css
 
 import (
+	"image/color"
 	"maps"
 	"slices"
 	"strings"
@@ -189,4 +190,26 @@ func litEqual(a, b map[string]*Style) bool {
 	return maps.EqualFunc(a, b, func(a, b *Style) bool {
 		return a == b || a.lit == b.lit && a.Background == b.Background && a.bakedEqual(b)
 	})
+}
+
+// Misspelled is the style for a part of the text of st that is marked with kind, which is
+// spelling-error or grammar-error. Those have a line of their own if no rule gives another.
+func (st *Style) Misspelled(kind string) *Style {
+	of := st.Lit[kind]
+	if of != nil && of.lit&litLines != 0 {
+		return of
+	}
+	var c Style
+	if of != nil {
+		c = *of
+	} else {
+		c = *st
+		c.lit, c.Background, c.TextShadows = 0, color.NRGBA{}, nil
+	}
+	c.UnderlineOffset, c.InkThrough = Length{Unit: UnitAuto}, true
+	c.Decoration = Decoration{Lines: Underline, Style: "spelling", HasColor: true, Color: color.NRGBA{255, 0, 0, 255}, Thick: Length{Unit: UnitPx, Value: 1}}
+	if kind == "grammar-error" {
+		c.Decoration.Color = color.NRGBA{192, 192, 192, 255}
+	}
+	return &c
 }

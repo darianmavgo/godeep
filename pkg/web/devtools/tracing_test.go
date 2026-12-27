@@ -3,9 +3,10 @@ package devtools
 import (
 	"encoding/base64"
 	"encoding/json"
-
 	"image"
 	"image/jpeg"
+	"maps"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -176,5 +177,148 @@ func TestOuterFirst(t *testing.T) {
 	}
 	if got != "first task timer call short mark next " {
 		t.Error(got)
+	}
+}
+
+// What a recording has of the callbacks that aren't timers or events, of requests, of
+// compiling and of animations, against what Chromium 162 recorded of the same page.
+func TestTracedCallbacks(t *testing.T) {
+	src, err := os.ReadFile("testdata/callbacks.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := site(t, map[string]string{"/": "<title>empty</title>", "/a": string(src), "/x.json": `{"a":1}`})
+	b := newTab(t, at+"/")
+	c := newTalker(t, b)
+	c.must("Tracing.start", recordAll)
+	b.Navigate(at + "/a")
+	img := image.NewNRGBA(image.Rect(0, 0, 800, 600))
+	for end := time.Now().Add(1500 * time.Millisecond); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+		b.page.RenderViewport(img, 1, nil)
+		b.tick()
+	}
+	m := c.recording()
+	frame := c.s.FrameID()
+	// Both scripts may have been compiled in the same tick of the clock.
+	slices.SortStableFunc(m["v8.compile"], func(a, b traced) int { return int(a.data("lineNumber").(float64) - b.data("lineNumber").(float64)) })
+	for _, x := range []struct {
+		name, ph string
+		nth      int
+		stack    bool
+		want     string
+	}{
+		{"v8.compile", "X", 0, false, `{"columnNumber":59,"lineNumber":1,"streamed":false,"url":"/a"}`},
+		{"RequestIdleCallback", "I", 0, true, `{"frame":"F","timeout":500}`},
+		{"RequestIdleCallback", "I", 1, true, `{"frame":"F","timeout":0}`},
+		{"CancelIdleCallback", "I", 0, true, `{"frame":"F"}`},
+		{"FireIdleCallback", "X", 0, false, `{"frame":"F","timedOut":false}`},
+		{"CancelAnimationFrame", "I", 0, true, `{"frame":"F","id":1}`},
+		{"XHRReadyStateChange", "X", 0, true, `{"frame":"F","readyState":1,"url":"/x.json"}`},
+		{"XHRReadyStateChange", "X", 1, false, `{"frame":"F","readyState":2,"url":"/x.json"}`},
+		{"XHRLoad", "X", 0, false, `{"frame":"F","url":"/x.json"}`},
+		{"SchedulePostMessage", "I", 0, true, `{}`},
+		{"HandlePostMessage", "X", 0, false, `{}`},
+		{"SchedulePostTaskCallback", "I", 0, true, `{"delay":10,"frame":"F","priority":"background","taskId":0}`},
+		{"SchedulePostTaskCallback", "I", 1, true, `{"delay":0,"frame":"F","priority":"user-visible","taskId":1}`},
+		{"AbortPostTaskCallback", "X", 0, true, `{"frame":"F","taskId":1}`},
+		{"RunPostTaskCallback", "X", 0, false, `{"delay":10,"frame":"F","priority":"background","taskId":0}`},
+		{"Animation", "b", 0, false, `{"displayName":"","name":"","nodeName":"P id='a'","state":"running"}`},
+		{"Animation", "n", 1, false, `{"state":"running"}`},
+	} {
+		if len(m[x.name]) <= x.nth {
+			t.Errorf("%s: only %+v", x.name, m[x.name])
+			continue
+		}
+		e := m[x.name][x.nth]
+		if x.name == "XHRReadyStateChange" { // two may be in the same tick, too
+			for _, one := range m[x.name] {
+				if s, _ := json.Marshal(one.data("readyState")); strings.Contains(x.want, `"readyState":`+string(s)) {
+					e = one
+				}
+			}
+		}
+		data, _ := e.Args["data"].(map[string]any)
+		data = maps.Clone(data)
+		_, stack := data["stackTrace"]
+		if !strings.Contains(x.want, `"id"`) {
+			delete(data, "id")
+		}
+		for _, k := range []string{"stackTrace", "scriptId", "nodeId", "traceId", "allottedMilliseconds"} {
+			delete(data, k)
+		}
+		got, _ := json.Marshal(data)
+		if s := strings.ReplaceAll(strings.ReplaceAll(string(got), at, ""), frame, "F"); s != x.want || e.Ph != x.ph || stack != x.stack {
+			t.Errorf("%s: %s %s, a stack %v; want %s %s, %v", x.name, e.Ph, s, stack, x.ph, x.want, x.stack)
+		}
+	}
+	if a := m["Animation"]; len(a) != 3 || a[2].Ph != "e" || a[0].ID == "" || a[0].ID != a[2].ID {
+		t.Errorf("the animation: %+v", a)
+	}
+	if a, b := m["SchedulePostMessage"], m["HandlePostMessage"]; len(a) != 1 || len(b) != 1 || a[0].data("traceId") != b[0].data("traceId") {
+		t.Errorf("messages: %+v %+v", a, b)
+	}
+	for _, e := range m["TimerInstall"] {
+		if e.data("timeout") != 30.0 {
+			t.Errorf("a timer that the page didn't set: %+v", e)
+		}
+	}
+}
+
+func TestTracedCollections(t *testing.T) {
+	b := newTab(t, site(t, map[string]string{"/": "<title>gc</title><script>var l = []</script>"})+"/")
+	c := newTalker(t, b)
+	c.must("HeapProfiler.enable", "{}")
+	c.must("Tracing.start", recordAll)
+	c.eval(`for (let i = 0; i < 2e5; i++) l.push({ i, s: "x" + i }); l = null`)
+	for range 5 {
+		c.must("HeapProfiler.collectGarbage", "{}")
+		time.Sleep(20 * time.Millisecond) // what the collector finds is cleaned up beside the page
+	}
+	gcs := c.recording()["MajorGC"]
+	if len(gcs) < 2 {
+		t.Fatalf("%d collections: %+v", len(gcs), gcs)
+	}
+	freed := 0.0
+	for _, e := range gcs {
+		was, is := e.Args["usedHeapSizeBefore"].(float64), e.Args["usedHeapSizeAfter"].(float64)
+		if e.Ph != "X" || is <= 0 || was < is || e.PID != b.page.Process() {
+			t.Errorf("%+v", e)
+		}
+		freed += was - is
+	}
+	if freed < 5e6 {
+		t.Errorf("only %v bytes were freed", freed)
+	}
+}
+
+func TestTracedSocket(t *testing.T) {
+	at := newSocketSite(t).at
+	b := newTab(t, at+"/")
+	c := newTalker(t, b)
+	c.must("Tracing.start", recordAll)
+	c.eval(`{ const s = new WebSocket(location.origin.replace("http", "ws") + "/s"); s.onopen = () => { s.send("héllo"); s.send("blob") }; s.onmessage = (e) => { if (e.data === "blob") s.close() }; s.onclose = () => { window.over = 1 } }`)
+	for wait := 25 * time.Millisecond; wait < 4*time.Second; wait *= 2 {
+		if time.Sleep(wait); strings.Contains(c.ask("Runtime.evaluate", `{"expression":"window.over"}`), `"value":1`) {
+			break
+		}
+	}
+	m := c.recording()
+	for name, more := range map[string]func(e *traced) bool{
+		"WebSocketCreate": func(e *traced) bool {
+			return strings.HasSuffix(e.data("url").(string), "/s") && e.data("stackTrace") != nil
+		},
+		"WebSocketSendHandshakeRequest":     nil,
+		"WebSocketReceiveHandshakeResponse": nil,
+		"WebSocketSend":                     func(e *traced) bool { return e.data("dataLength") == 6.0 },
+		"WebSocketReceive":                  func(e *traced) bool { return e.data("dataLength") == 6.0 },
+		"WebSocketDestroy":                  nil,
+	} {
+		n := 1
+		if strings.HasSuffix(name, "Send") || strings.HasSuffix(name, "Receive") {
+			n = 2
+		}
+		if l := m[name]; len(l) != n || l[0].data("identifier") != 1.0 || l[0].data("frame") != c.s.FrameID() || more != nil && !more(&l[0]) {
+			t.Errorf("%s: %+v", name, l)
+		}
 	}
 }

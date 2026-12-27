@@ -630,12 +630,19 @@
   define(g, "SharedWorker", SharedWorker);
 
   // ---- Messages to the window itself ------------------------------------------
+  let rec = null, posted = 0; // see trace.go
+  _int.__recorder((f) => { rec = f; });
   define(g, "postMessage", function postMessage(message, targetOrigin, transfer) {
     const { what, to, transfer: given } = _int.__toWindow(arguments);
     const m = sent(what, message, given, false);
     if (to !== "*" && to !== "/" && to !== g.location.origin) return;
     const origin = g.location.origin;
-    task(() => _int.__dispatchTo(g, eventOf(m, { origin, source: g })));
+    const id = String(++posted);
+    if (rec !== null) rec("asked", "SchedulePostMessage", "traceId", id);
+    task(() => {
+      if (rec !== null) rec("begin", "HandlePostMessage", "traceId", id);
+      try { _int.__dispatchTo(g, eventOf(m, { origin, source: g })); } finally { if (rec !== null) rec("end"); }
+    });
   });
 
   // ---- Workers, from inside ---------------------------------------------------

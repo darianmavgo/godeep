@@ -45,15 +45,16 @@ func (p painter) decor(ln *layout.Line, runs []layout.Run, d *layout.Decor, rise
 	base := (ln.Baseline - rise + p.offY) * p.s
 	thick := max(1, math.Floor(d.Thick*p.s))
 	dashes := d.Style == "dotted" || d.Style == "dashed"
+	wavy := d.Style == "wavy" || d.Style == "spelling"
 	if dashes {
 		thick = max(1, d.Thick*p.s)
 	}
 	far := 0.0 // how far on the second of two lines is, where a wave is too
-	if d.Style == "wavy" || d.Style == "double" {
+	if wavy || d.Style == "double" {
 		far = thick + 1
 	}
 	line := func(dst *image.NRGBA, x0, x1, y, far float64) {
-		if d.Style != "wavy" {
+		if !wavy {
 			skia.DrawLine(dst, x0, x1, y, thick, d.Style, col)
 		}
 		if far != 0 {
@@ -63,7 +64,7 @@ func (p painter) decor(ln *layout.Line, runs []layout.Run, d *layout.Decor, rise
 	if over {
 		if d.Lines&css.LineThrough != 0 {
 			y := base - d.Ascent*p.s + 2*d.Ascent*p.s/3 - thick/2
-			if d.Style == "wavy" {
+			if wavy {
 				skia.DrawLine(p.dst, x0, x1, math.Floor(y), thick, d.Style, col)
 				return
 			}
@@ -79,13 +80,13 @@ func (p painter) decor(ln *layout.Line, runs []layout.Run, d *layout.Decor, rise
 	}
 	y := math.Round(base) + math.Round(d.Under*p.s)
 	y0, y1 := y, y+far+thick
-	if d.Style == "wavy" {
+	if wavy {
 		y0, y1 = skia.WaveReach(thick)
 		y0, y1 = y0+y+far, y1+y+far
 	}
 	from := x0
 	piece := func(to float64) {
-		if !dashes && d.Style != "wavy" {
+		if !dashes && !wavy {
 			line(p.dst, from, to, y, far)
 			return
 		}
