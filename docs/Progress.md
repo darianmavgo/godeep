@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1429 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1430 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1019,6 +1019,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | CycleFocus cross-workspace switch and full damage on fullscreen exit | 2026-12-21 18:02 |  |  | CycleFocus now switches to target.ws when cycling to a window on another workspace and damages m.all() so the menu bar and newly focused window redraw cleanly over a fullscreen window; verified 3x |
+| Default app launch full-screen or half-screen | 2026-12-27 18:27 | n/a |  | Updated Manager.openAs in kernel/wm/wm.go so default non-panel app windows in macOS mode open full work area (work.Inset(GapsOut)) on an empty workspace and half-screen (TileLeft/TileRight) when another window is open, matching Omarchy tiling mode while preserving NewFloating dialogs and overlays. Updated kernel/wm/mode_test.go. Host nofakes, go vet, full kernel/wm -race, and 50x -race placement tests passed; not tested on native Mac yet. |
 | Hot Corners (Settings + hotcorners CLI) | 2026-12-26 19:58 |  | 2026-12-26 20:00 | Booted 72e5d134 on M1 Pro; bar shows 72e5d134 in bin/gooutside-shot.jpg; hotcorners status verified live on Mac. |
 | Interactive Mission Control (drag to Space, + Space) & App Exposé | 2026-12-26 19:58 |  |  | Built and booted in 72e5d134 on M1 Pro (bar verified); drag-to-Space, + Space, Ctrl+Down and F11 need interactive test. |
 | Picture-in-Picture window toggle & pixel sampler | 2026-12-26 20:12 |  |  | Built and booted in 5b629c6d on M1 Pro (bar verified); TogglePiP (Shift+Cmd+P) and colormeter need interactive desktop test. |
