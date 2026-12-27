@@ -174,7 +174,14 @@ func extent(b *Box, w, h *float64) {
 	}
 }
 
-// Clips reports whether what sticks out of b is hidden. The page itself scrolls.
+// Clips reports whether what sticks out of b is hidden. The page itself scrolls,
+// and a picture is drawn no larger than its box anyway.
 func (b *Box) Clips() bool {
+	if b.Style != nil && b.Node != nil && b.Node.NS == "" && len(b.Children)+len(b.Lines) == 0 && b.Style.OverflowX == "clip" && b.Style.OverflowY == "clip" {
+		switch b.Node.Tag {
+		case "img", "canvas", "video":
+			return b.Style.Contains(css.ContainPaint)
+		}
+	}
 	return b.Style != nil && !b.Anon && (b.Style.Overflow == "hidden" || b.Style.Contains(css.ContainPaint)) && !(b.Node != nil && (b.Node.Tag == "html" || b.Node.Tag == "body"))
 }

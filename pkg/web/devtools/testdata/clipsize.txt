@@ -1,0 +1,7 @@
+=== run document.title = [...document.querySelectorAll('.clip, .hidden, canvas')].map((e) => { const r = e.getBoundingClientRect(); return e.className + ' ' + r.width + 'x' + r.height }).join(' | ')
+=== DOM.getOuterHTML {"nodeId":"$title"}
+{
+ result: {
+  outerHTML: "<title>clip 90x40 | hidden 0x40 |  40x40 |  40x40 | clip 200x40 | hidden 200x10 | clip 90x40 | hidden 0x40 |  40x40 | is clip 20x40 | is hidden 20x20</title>"
+ }
+}
