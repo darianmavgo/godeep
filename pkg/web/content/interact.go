@@ -666,6 +666,10 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 	}
 	if ev.Key != "Escape" {
 		p.touched()
+	} else if p.dragging != nil && ev.Down {
+		p.CancelDrag()
+		res.Handled, res.Changed, res.Focus = true, true, focused
+		return res
 	}
 	if res, took := p.keyFrame(focused, ev); took {
 		if f := p.frames[focused]; f != nil && f.page != nil && f.page.tabbedOut {
@@ -1176,6 +1180,9 @@ func (p *Page) mouseInit(target *dom.Node, docX, docY float64, buttons, detail i
 // when the element under it changes, then pointermove and mousemove, all
 // trusted. It reports whether the page's DOM changed.
 func (p *Page) MouseMove(docX, docY float64) bool {
+	if p.Dragging() {
+		return p.dragAlong(docX, docY)
+	}
 	if p.touches() {
 		if p.press.finger != nil {
 			return p.fingersMove([]Finger{theMouse(docX, docY)})
@@ -1185,11 +1192,17 @@ func (p *Page) MouseMove(docX, docY float64) bool {
 	}
 	changed := p.mouseMove(docX, docY)
 	if p != nil && p.press.held && p.press.frame == nil {
-		if p.press.field != nil {
+		if p.press.drag && p.press.slider == nil && p.press.sized == nil && !p.press.took && !p.press.kept && p.tryDrag(docX, docY) {
+			changed = true
+		} else if p.press.field != nil {
 			changed = p.dragField(docX, docY) || changed
 		} else if p.press.sized == nil {
 			changed = p.growSelect(docX, docY) || changed
 		}
+	}
+	if p.Dragging() { // since this move
+		p.dragBegun(docX, docY)
+		changed = true
 	}
 	return changed
 }
@@ -1213,7 +1226,7 @@ func (p *Page) mouseMove(docX, docY float64) (changed bool) {
 		}
 		return p.ConsumeDOMChanged()
 	}
-	if p.pointer.known && !p.pointer.out && p.pointer.x == docX && p.pointer.y == docY {
+	if !p.Held.Again && p.pointer.known && !p.pointer.out && p.pointer.x == docX && p.pointer.y == docY {
 		return false
 	}
 	target := p.under(docX, docY)
@@ -1236,6 +1249,9 @@ func (p *Page) mouseMove(docX, docY float64) (changed bool) {
 		return p.ConsumeDOMChanged() || changed
 	}
 	_, f, x, y := p.frameAt(docX, docY)
+	if p.press.held {
+		f = nil // which hears nothing of a mouse that went down out here
+	}
 	p.leaveFrame(p.pointer.hover, f)
 	if f != nil {
 		f.page.Held = p.Held
@@ -1261,7 +1277,7 @@ func (p *Page) mouseMove(docX, docY float64) (changed bool) {
 		}
 		_, _ = p.Runtime.Call("__interactHover", oldID, newID, p.mouseInitJSON(target, docX, docY, buttons, 0, pressure), gone) // which tells of no movement
 	}
-	if target != nil && (!p.Held.Still || p.tapping) { // a tap tells of one
+	if f == nil && target != nil && (!p.Held.Still || p.tapping) { // a tap tells of one
 		_, _ = p.Runtime.Call("__interactMove", p.JSDOM.ID(target), init)
 	}
 	return p.ConsumeDOMChanged() || changed
