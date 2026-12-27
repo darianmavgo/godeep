@@ -127,3 +127,28 @@ func TestThirdPartyCookies(t *testing.T) {
 		}
 	}
 }
+
+func TestSitePermissionCookiesBlock(t *testing.T) {
+	u, _ := url.Parse("https://first.test/")
+	part := PartitionKey(u, u, false)
+	j := NewCookieJar()
+	j.SetMode((*mode.Mode)(nil).With(siteCookies, "allow"))
+	j.SetCookies(u, []*http.Cookie{{Name: "a", Value: "1", Secure: true}})
+	if got := j.DocumentCookie(u, part); got != "a=1" {
+		t.Fatalf("allow: got %q, want a=1", got)
+	}
+	j.SetMode((*mode.Mode)(nil).With(siteCookies, "block"))
+	j.SetCookies(u, []*http.Cookie{{Name: "b", Value: "2", Secure: true}})
+	if got := j.DocumentCookie(u, part); got != "" {
+		t.Fatalf("block read: got %q, want empty", got)
+	}
+	if got := len(j.CookiesInPartition(u, part, false, false, http.MethodGet)); got != 0 {
+		t.Fatalf("block send: got %d cookies, want 0", got)
+	}
+	// Re-allowing shows 'a' is still stored and 'b' was rejected while blocked.
+	j.SetMode((*mode.Mode)(nil).With(siteCookies, "allow"))
+	if got := j.DocumentCookie(u, part); got != "a=1" {
+		t.Fatalf("after re-allow: got %q, want a=1", got)
+	}
+}
+

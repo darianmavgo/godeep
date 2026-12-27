@@ -135,8 +135,12 @@ func (p *dictParser) value(depth int) (Value, error) {
 // would pick for it (SDR RGB up to 10 bits first).
 type Mode struct {
 	TimingID, ColorID int64
-	Width, Height     int     // the whole panel, notch rows included
-	Hz                float64 // PreciseSyncRate / 65536
+	HDRColorID        int64 // optional HDR/PQ color mode ID (-1 or 0 if none)
+	Width, Height     int   // the whole panel, notch rows included
+	Hz                float64
+	RateQ16           uint32  // PreciseSyncRate in 16.16 fixed point
+	MinHz, MaxHz      float64 // VRR bounds (0 if fixed timing)
+	VRR               bool
 	Score             int64
 	Preferred         bool
 	Depth             int64
@@ -188,13 +192,26 @@ func Modes(v Value) ([]Mode, error) {
 			a, _ := dictInt(vv, "Active")
 			md.Height = int(a)
 			r, _ := dictInt(vv, "PreciseSyncRate")
-			md.Hz = float64(r) / 65536
+			if r > 0 {
+				md.RateQ16 = uint32(r)
+				md.Hz = float64(r) / 65536
+			}
+			minR, _ := dictInt(vv, "MinRefreshRate")
+			maxR, _ := dictInt(vv, "MaxRefreshRate")
+			if low, high, ok := RefreshRange(md.RateQ16, uint32(minR), uint32(maxR), false); ok {
+				md.VRR = true
+				md.MinHz = float64(low) / 65536
+				md.MaxHz = float64(high) / 65536
+			}
 		}
 		cid, depth, ok := pickColor(m["ColorModes"])
 		if !ok {
 			continue
 		}
 		md.ColorID, md.Depth = cid, depth
+		if hcid, ok := pickHDRColor(m["ColorModes"]); ok {
+			md.HDRColorID = hcid
+		}
 		out = append(out, md)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
@@ -254,6 +271,36 @@ func pickColor(v Value) (id, depth int64, ok bool) {
 		}
 	}
 	return 0, 0, false
+}
+
+// pickHDRColor finds the best-scoring non-virtual HDR (PQ/HLG, EOTF != 0)
+// color mode if the display advertises one.
+func pickHDRColor(v Value) (id int64, ok bool) {
+	arr, _ := v.([]Value)
+	var bestID int64 = -1
+	var bestScore int64 = -1
+	for _, e := range arr {
+		m, ok := e.(map[string]Value)
+		if !ok {
+			continue
+		}
+		if virt, has := m["IsVirtual"].(bool); !has || virt {
+			continue
+		}
+		cid, okID := dictInt(m, "ID")
+		score, okScore := dictInt(m, "Score")
+		if !okID || !okScore || cid < 0 || score < 0 {
+			continue
+		}
+		eotf, _ := dictInt(m, "EOTF")
+		if eotf == 0 {
+			continue
+		}
+		if score > bestScore {
+			bestID, bestScore = cid, score
+		}
+	}
+	return bestID, bestID >= 0
 }
 
 // Keys lists a dictionary's keys, sorted (for logs).

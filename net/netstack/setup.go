@@ -106,6 +106,18 @@ func (st *Stack) Manual() bool {
 	return st.pinned || st.setup.Addr.IsValid()
 }
 
+// RenewDHCP wakes the DHCP follower to request a fresh lease immediately.
+func (st *Stack) RenewDHCP() error {
+	if st.Manual() {
+		return errors.New("netstack: address is manual or pinned; switch to automatic to use DHCP")
+	}
+	select {
+	case st.changed <- struct{}{}:
+	default:
+	}
+	return nil
+}
+
 // Source says where the address comes from: "dhcp from ...", "manual", ...
 func (st *Stack) Source() string { st.mu.Lock(); defer st.mu.Unlock(); return st.source }
 

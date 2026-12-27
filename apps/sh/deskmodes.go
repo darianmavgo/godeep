@@ -253,12 +253,27 @@ func (dk *desktop) refresh(ctx context.Context) {
 	}
 }
 
+func (dk *desktop) syncBarMenus(ctx context.Context) {
+	if dk.m == nil {
+		return
+	}
+	app := ""
+	if w := dk.m.Focused(ctx); w != nil {
+		app = appName(w.TitleNow())
+	} else {
+		app = appName("")
+	}
+	_ = dk.m.SetBarMenus(ctx, barMenusForApp(&dk.mode.Load().Mode, app))
+}
+
 // showMode brings windows and bar to the mode in use.
 func (dk *desktop) showMode(ctx context.Context) {
 	if dk.panel != nil {
 		dk.restyle(ctx, dk.panel, dk.panel.Size())
 	}
-	_ = dk.m.SetBarMenus(ctx, barMenus(&dk.mode.Load().Mode))
+	dk.syncBarMenus(ctx)
+	dk.syncDock(ctx)
+	dk.syncHotCorners(ctx)
 	select {
 	case dk.barPoke <- struct{}{}:
 	default:
@@ -333,7 +348,7 @@ var plainActions = map[string]desktopAction{
 	"":                  {kind: ""},
 	"none":              {kind: ""},
 	"close":             {kind: "close"},
-	"close_app":         {kind: "close"},
+	"close_app":         {kind: "quit_app"},
 	"close_all":         {kind: "close_all"},
 	"quit_app":          {kind: "quit_app"},
 	"quit_app_now":      {kind: "quit_app_now"},
@@ -350,8 +365,12 @@ var plainActions = map[string]desktopAction{
 	"search":            {kind: "search"},
 	"files":             {kind: "files"},
 	"settings":          {kind: "settings"},
+	"control_center":    {kind: "control_center"},
+	"notif_center":      {kind: "notif_center"},
 	"help":              {kind: "help"},
 	"mission":           {kind: "mission"},
+	"app_expose":        {kind: "app_expose"},
+	"show_desktop":      {kind: "show_desktop"},
 	"narrator":          {kind: "narrator"},
 	"nightlight":        {kind: "nightlight"},
 	"quiet":             {kind: "quiet"},
@@ -364,18 +383,32 @@ var plainActions = map[string]desktopAction{
 	"zoom_off":          {kind: "zoom"},
 	"copy":              {kind: "copy"},
 	"paste":             {kind: "paste"},
+	"clip_history":      {kind: "clip_history"},
+	"pip":               {kind: "pip"},
 	"minimize":          {kind: "minimize"},
 	"hide_others":       {kind: "hide_others"},
 	"restore_all":       {kind: "restore_all"},
+	"switch_next":       {kind: "switch", arg: 1},
+	"switch_prev":       {kind: "switch", arg: -1},
+	"cycle_app_next":    {kind: "cycle_app", arg: 1},
+	"cycle_app_prev":    {kind: "cycle_app", arg: -1},
 	"cycle_next":        {kind: "cycle", arg: 1},
 	"cycle_prev":        {kind: "cycle", arg: -1},
 	"fullscreen":        {kind: "fullscreen", arg: 2},
 	"maximize":          {kind: "fullscreen", arg: 1},
 	"tile_left":         {kind: "tile_left"},
 	"tile_right":        {kind: "tile_right"},
+	"tile_top_half":     {kind: "tile_top_half"},
+	"tile_bottom_half":  {kind: "tile_bottom_half"},
+	"tile_top_left":     {kind: "tile_top_left"},
+	"tile_top_right":    {kind: "tile_top_right"},
+	"tile_bottom_left":  {kind: "tile_bottom_left"},
+	"tile_bottom_right": {kind: "tile_bottom_right"},
 	"tile_top":          {kind: "tile_top"},
 	"tile_center":       {kind: "tile_center"},
 	"tile_restore":      {kind: "tile_restore"},
+	"force_quit":        {kind: "force_quit"},
+	"activity":          {kind: "activity"},
 	"float":             {kind: "float"},
 	"sticky":            {kind: "sticky"},
 	"split":             {kind: "split"},

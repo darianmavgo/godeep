@@ -52,11 +52,26 @@ const TryImageRel = "godeep/try/Image.gz"
 type TryOnce struct {
 	Part     string // partition label, GPT name, or PARTUUID (default: "GODEEPDATA")
 	Image    string // path on Part (default: TryImageRel)
+	Entry    string // optional goboot.conf / menu entry ID or built-in action, e.g. "omarchy", "macos", "godeep"
 	BootArgs string // optional chosen.bootargs override (e.g. godeep.hwtest=...)
 }
 
 // FormatTryOnce serializes t into the line-oriented TryOnceRel format.
 func FormatTryOnce(t TryOnce) []byte {
+	var b strings.Builder
+	if entry := strings.TrimSpace(t.Entry); entry != "" {
+		fmt.Fprintf(&b, "entry=%s\n", entry)
+		if part := strings.TrimSpace(t.Part); part != "" {
+			fmt.Fprintf(&b, "part=%s\n", part)
+		}
+		if img := strings.TrimPrefix(strings.TrimSpace(t.Image), "/"); img != "" {
+			fmt.Fprintf(&b, "image=%s\n", img)
+		}
+		if args := strings.TrimSpace(t.BootArgs); args != "" {
+			fmt.Fprintf(&b, "bootargs=%s\n", args)
+		}
+		return []byte(b.String())
+	}
 	part := strings.TrimSpace(t.Part)
 	if part == "" {
 		part = "GODEEPDATA"
@@ -65,7 +80,6 @@ func FormatTryOnce(t TryOnce) []byte {
 	if img == "" {
 		img = TryImageRel
 	}
-	var b strings.Builder
 	fmt.Fprintf(&b, "part=%s\n", part)
 	fmt.Fprintf(&b, "image=%s\n", img)
 	if args := strings.TrimSpace(t.BootArgs); args != "" {
@@ -89,6 +103,8 @@ func ParseTryOnce(b []byte) (TryOnce, bool) {
 		k = strings.ToLower(strings.TrimSpace(k))
 		v = strings.TrimSpace(v)
 		switch k {
+		case "entry":
+			t.Entry = v
 		case "part":
 			t.Part = v
 		case "slot":
@@ -104,10 +120,10 @@ func ParseTryOnce(b []byte) (TryOnce, bool) {
 			t.BootArgs = v
 		}
 	}
-	if t.Image == "" {
+	if t.Entry == "" && t.Image == "" {
 		return TryOnce{}, false
 	}
-	if t.Part == "" {
+	if t.Entry == "" && t.Part == "" {
 		t.Part = "GODEEPDATA"
 	}
 	return t, true

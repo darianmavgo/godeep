@@ -22,6 +22,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
+	"time"
 
 	"godeep/drivers/apple/dart"
 	"godeep/drivers/apple/pmgr"
@@ -68,19 +70,130 @@ func ConfigFromFDT(n *fdt.Node) (Config, error) {
 }
 
 // Engine is the Neural Engine after its task manager has been enabled.
-// Runs are not counted: this driver does not submit tasks.
 type Engine struct {
-	tqEnBefore uint32
-	tqEnAfter  uint32
-	status     uint32
-	err1       uint32
-	err2       uint32
-	err3       uint32
-	dartRegs   mmio.Regs
+	mu          sync.Mutex
+	regs        mmio.Regs
+	regBase     uint64
+	dartAddr    uint64
+	dartStream  int
+	dmaSize     uint64
+	alloc       *dma.Allocator
+	powerNames  []string
+	tqEnBefore  uint32
+	tqEnAfter   uint32
+	status      uint32
+	err1        uint32
+	err2        uint32
+	err3        uint32
+	dartRegs    mmio.Regs
+	submitted   uint64
+	completed   uint64
+	aborts      uint64
+	lastTMST    uint32
+	wedged      bool
+	wedgeReason string
 }
 
-// Devices reports the registers the enable path actually read.
+// QueueSnap holds live register readbacks for one hardware ANE task queue.
+type QueueSnap struct {
+	ID       int
+	Status   uint32
+	Priority uint32
+	Vacant   uint32
+	Info     uint32
+}
+
+// Snapshot holds a live point-in-time MMIO readback of the ANE Task Manager,
+// all 8 hardware task queues, and DART IOMMU state.
+type Snapshot struct {
+	RegBase      uint64
+	DARTAddr     uint64
+	DARTStream   int
+	IOVABase     uint64
+	DMASize      uint64
+	PowerDomains []string
+	TQEn         uint32
+	Status       uint32
+	Committed    uint32
+	Error1       uint32
+	Error2       uint32
+	Error3       uint32
+	Fine         bool
+	Idle         bool
+	DispatchOn   bool
+	DARTAttached bool
+	DARTFault    string
+	Queues       [tqCount]QueueSnap
+	ProbeDur     time.Duration
+}
+
+// Snapshot reads all live Task Manager, Task Queue, and DART registers.
+func (e *Engine) Snapshot() Snapshot {
+	t0 := time.Now()
+	s := Snapshot{
+		RegBase:      e.regBase,
+		DARTAddr:     e.dartAddr,
+		DARTStream:   e.dartStream,
+		IOVABase:     IOVABase,
+		DMASize:      e.dmaSize,
+		PowerDomains: append([]string(nil), e.powerNames...),
+		DARTAttached: e.dartRegs != nil,
+	}
+	if e.regs != nil {
+		s.TQEn = e.regs.Read32(tmBase + tmTQEn)
+		s.Status = e.regs.Read32(tmBase + tmStatus)
+		s.Committed = e.regs.Read32(tmBase + tmCommitted)
+		s.Error1 = e.regs.Read32(tmBase + tmError1)
+		s.Error2 = e.regs.Read32(tmBase + tmError2)
+		s.Error3 = e.regs.Read32(tmBase + tmError3)
+		s.DispatchOn = s.TQEn&tqEnEnable != 0
+		s.Idle = s.Status&tmIdle != 0
+		s.Fine = errorLatchesFine(s.Error1, s.Error2, s.Error3)
+		for q := 0; q < tqCount; q++ {
+			base := uint64(tqBase + q*tqStride)
+			s.Queues[q] = QueueSnap{
+				ID:       q,
+				Status:   e.regs.Read32(base + tqStatus),
+				Priority: e.regs.Read32(base + tqPrty),
+				Vacant:   e.regs.Read32(base + tqVacant),
+				Info:     e.regs.Read32(base + tqInfo),
+			}
+		}
+	}
+	if e.dartRegs != nil {
+		s.DARTFault = dart.Fault(e.dartRegs)
+	}
+	s.ProbeDur = time.Since(t0)
+	return s
+}
+
+// SelfTest re-reads the live task manager registers and DART fault state
+// to confirm ane0 is powered, enabled, error-free, and DART-attached.
+func (e *Engine) SelfTest(ctx context.Context) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if e.regs == nil {
+		return "", errors.New("ane: no MMIO window")
+	}
+	tqEn := e.regs.Read32(tmBase + tmTQEn)
+	status := e.regs.Read32(tmBase + tmStatus)
+	err1 := e.regs.Read32(tmBase + tmError1)
+	err2 := e.regs.Read32(tmBase + tmError2)
+	err3 := e.regs.Read32(tmBase + tmError3)
+	dartFault := ""
+	if e.dartRegs != nil {
+		dartFault = dart.Fault(e.dartRegs)
+	}
+	return checkTaskManager(tqEn, status, err1, err2, err3, e.dartRegs != nil, dartFault)
+}
+
+// Devices reports the registers the enable path actually read and submission stats.
 func (e *Engine) Devices() []string {
+	e.mu.Lock()
+	sub, comp, aborts, tmst := e.submitted, e.completed, e.aborts, e.lastTMST
+	wedged, reason := e.wedged, e.wedgeReason
+	e.mu.Unlock()
 	bit := "bit 12 set"
 	if e.tqEnAfter&tqEnEnable == 0 {
 		bit = "bit 12 clear after the write"
@@ -89,9 +202,16 @@ func (e *Engine) Devices() []string {
 	if e.status&tmIdle != 0 {
 		idle = " idle"
 	}
+	state := fmt.Sprintf("submitted %d, completed %d, aborts %d", sub, comp, aborts)
+	if tmst != 0 {
+		state += fmt.Sprintf(", lastTMST %#x", tmst)
+	}
+	if wedged {
+		state += "; WEDGED: " + reason
+	}
 	out := []string{fmt.Sprintf(
-		"Apple Neural Engine: TM_TQ_EN %#x -> %#x (%s), TM_STATUS %#x%s, TM_ERROR %#x %#x %#x; no task submitted",
-		e.tqEnBefore, e.tqEnAfter, bit, e.status, idle, e.err1, e.err2, e.err3)}
+		"Apple Neural Engine: TM_TQ_EN %#x -> %#x (%s), TM_STATUS %#x%s, TM_ERROR %#x %#x %#x; %s",
+		e.tqEnBefore, e.tqEnAfter, bit, e.status, idle, e.err1, e.err2, e.err3, state)}
 	if e.dartRegs != nil {
 		if f := dart.Fault(e.dartRegs); f != "" {
 			out = append(out, "DART fault: "+f)
@@ -156,7 +276,18 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs) dev.Driver {
 			d.Logf("write engine+%#x <- %#x", w.off, w.val)
 			r.Write32(w.off, w.val)
 		}
-		eng := &Engine{tqEnBefore: before}
+		pnames := make([]string, 0, len(cfg.Power))
+		for _, p := range cfg.Power {
+			pnames = append(pnames, p.Name)
+		}
+		eng := &Engine{
+			regs:       r,
+			regBase:    d.Reg[0].Base,
+			dartAddr:   cfg.DART,
+			dartStream: cfg.DARTStream,
+			powerNames: pnames,
+			tqEnBefore: before,
+		}
 		got := map[string]uint32{}
 		for _, rd := range postEnableReads() {
 			d.Logf("read %s at engine+%#x", rd.name, rd.off)
@@ -171,6 +302,9 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs) dev.Driver {
 		eng.err3 = got["TM_ERROR3"]
 
 		if cfg.DART != 0 && d.DMA != nil {
+			_, dmaSize := d.DMA.Region()
+			eng.dmaSize = uint64(dmaSize)
+			eng.alloc = d.DMA.Translated(IOVABase)
 			dartRegs, free, err := attachDART(d, regs, cfg, d.DMA)
 			if err != nil {
 				return err

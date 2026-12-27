@@ -129,6 +129,7 @@ func (b *tsnetBackend) Status(ctx context.Context) (Status, error) {
 		AuthURL:      st.AuthURL,
 	}
 	if st.CurrentTailnet != nil {
+		out.TailnetName = st.CurrentTailnet.Name
 		out.MagicDNSSuf = st.CurrentTailnet.MagicDNSSuffix
 	}
 	if st.Self != nil {

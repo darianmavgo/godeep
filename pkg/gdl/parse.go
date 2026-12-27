@@ -495,6 +495,7 @@ var Signals = map[string][]string{
 	"focus":      {"title", "app"},
 	"volume":     {"percent", "muted"},
 	"brightness": {"percent"},
+	"control":    nil, // the Control Center button's label: an icon when the font has it, else "CC"
 	"search":     nil, // the search button's label: an icon when the font has it, else "Search"
 	"menus":      {"id", "label", "active"}, // the mode's menus that have a place in the bar
 	"app":        nil, // the name of the app in front

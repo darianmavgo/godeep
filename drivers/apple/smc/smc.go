@@ -162,6 +162,7 @@ type SMC struct {
 	lidClosed  bool
 	external   bool
 	hasPercent bool
+	hasLid     bool
 	look       atomic.Pointer[chan struct{}] // wakes watchPower early
 
 	rebootPMU atomic.Pointer[rebootPMU] // attached by RebootDriver once SPMI is ready
@@ -235,12 +236,13 @@ func Driver(regs func(base uint64) mmio.Regs64, ready func(*SMC)) dev.Driver {
 	}}
 }
 
-// PowerStatus is the last battery sample. ok is false until a BUIC read
-// has succeeded. The tray calls this and does not call Read.
+// PowerStatus is the last battery/lid sample. ok is false until either a BUIC
+// read or a lid state (MSLD / EventLid) has been observed. The tray calls this
+// and does not call Read.
 func (s *SMC) PowerStatus() (percent int, charging, lidClosed, ok bool) {
 	s.pmu.Lock()
 	defer s.pmu.Unlock()
-	if !s.hasPercent {
+	if !s.hasPercent && !s.hasLid {
 		return 0, false, false, false
 	}
 	return s.percent, s.charging, s.lidClosed, true
@@ -266,6 +268,7 @@ func (s *SMC) notePower(percent, charger, lid int, hasP, hasC, hasL bool) {
 	}
 	if hasL {
 		s.lidClosed = lid != 0
+		s.hasLid = true
 	}
 }
 

@@ -202,6 +202,24 @@ type Options struct {
 	// notice is clicked: open, or put away with another button. Same rule
 	// as Keys.
 	ToastClick func(id int64, open bool)
+	// SwitcherClick, if set, is called (on the compositor's goroutine) when the
+	// Cmd+Tab app switcher HUD is clicked (idx >= 0 for a tile, -1 outside).
+	SwitcherClick func(idx int)
+	// ZoomMenu, if set, is called (on the compositor's goroutine) when hovering
+	// or right-clicking the green zoom button on a floating window.
+	ZoomMenu func(w *Window, anchor image.Point)
+	// DockClick, if set, is called (on the compositor's goroutine) when a Dock
+	// icon is clicked.
+	DockClick func(item DockItem, rightClick bool)
+	// DockTrashDrop, if set, is called (on the compositor's goroutine) when
+	// files are dropped onto the Dock's Trash icon.
+	DockTrashDrop func(paths []string)
+	// FocusChanged, if set, is called (on the compositor's goroutine) when the
+	// focused application name changes.
+	FocusChanged func(app string)
+	// HotCorner, if set, is called (on the compositor's goroutine) with the
+	// configured action string after dwelling in a screen corner.
+	HotCorner func(action string)
 	// Now returns the current wall-clock time for the top bar (nil: time.Now).
 	Now func() time.Time
 }
@@ -316,7 +334,26 @@ type Manager struct {
 	filter  compositor.Filter
 	modal   atomic.Bool // pick or overview takes the keyboard
 	button  bool        // the left button is down
-	sizing  sizing      // a window being resized by its edge (resize.go)
+	sizing        sizing        // a window being resized by its edge (resize.go)
+	switcher      switcherState // Cmd+Tab app switcher HUD (switcher.go)
+	switcherOn    atomic.Bool
+	snapOK        bool
+	snapMode      TileMode
+	snapRect      image.Rectangle
+	mods          byte // last seen modifier bitmask (for Option-click zoom & glyphs)
+	hoverBtnWin   *Window
+	hoverBtnIdx   int // -1 when not hovering a leftButton cluster
+	zoomMenuFired bool
+	zoomTimer     *time.Timer
+	dock           dockState
+	lastFocusApp   string
+	gest           gestureTracker
+	desktopShown   bool
+	desktopHidden  []*Window
+	hotCorners     HotCorners
+	hotCornerIdx   int
+	hotCornerFired bool
+	hotCornerTimer *time.Timer
 }
 
 // New returns a compositor for d with the Classic theme; Run starts it.
@@ -331,7 +368,10 @@ func NewWith(d gpu.Display, opt Options) *Manager {
 		done:        make(chan struct{}),
 		ws:          1,
 		prevWS:      1,
-		masterRatio: 0.5,
+		hoverBtnIdx:  -1,
+		hotCornerIdx: -1,
+		dock:         dockState{hover: -1},
+		masterRatio:  0.5,
 	}
 	m.th = &m.opt.Theme
 	if m.th.ShowBar {
@@ -386,6 +426,14 @@ func (m *Manager) Run(ctx context.Context) error {
 		return err
 	}
 	defer func() {
+		if m.zoomTimer != nil {
+			m.zoomTimer.Stop()
+			m.zoomTimer = nil
+		}
+		if m.hotCornerTimer != nil {
+			m.hotCornerTimer.Stop()
+			m.hotCornerTimer = nil
+		}
 		m.comp.Close()
 		m.compCancel()
 	}()
@@ -396,9 +444,37 @@ func (m *Manager) Run(ctx context.Context) error {
 	m.ptr = m.size.Div(2)
 	m.flush()
 	for {
+		var zoomCh, hotCh <-chan time.Time
+		if m.zoomTimer != nil {
+			zoomCh = m.zoomTimer.C
+		}
+		if m.hotCornerTimer != nil {
+			hotCh = m.hotCornerTimer.C
+		}
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-hotCh:
+			m.hotCornerTimer = nil
+			if m.hotCornerIdx >= 0 && !m.hotCornerFired &&
+				m.drag == nil && m.sizing.win == nil &&
+				m.overlayTitle == "" && !m.over.on && !m.pick.on && !m.switcher.on {
+				if act := m.hotCorners.Action(m.hotCornerIdx); act != "" && m.opt.HotCorner != nil {
+					m.hotCornerFired = true
+					m.opt.HotCorner(act)
+				}
+			}
+			m.flush()
+		case <-zoomCh:
+			m.zoomTimer = nil
+			if m.hoverBtnWin != nil && m.hoverBtnIdx == 2 && !m.zoomMenuFired &&
+				!m.hoverBtnWin.closed && m.drag == nil && m.sizing.win == nil &&
+				m.overlayTitle == "" && !m.over.on && !m.pick.on && !m.switcher.on && m.opt.ZoomMenu != nil {
+				m.zoomMenuFired = true
+				b := m.hoverBtnWin.leftButton(2)
+				m.opt.ZoomMenu(m.hoverBtnWin, image.Pt(b.Min.X, b.Max.Y+4*m.th.Scale))
+			}
+			m.flush()
 		case <-resized:
 			if err := m.setupScreen(ctx); err != nil {
 				return err
@@ -728,6 +804,12 @@ const (
 	TileCenter
 	TileTop
 	TileRestore
+	TileTopLeft
+	TileTopRight
+	TileBottomLeft
+	TileBottomRight
+	TileTopHalf
+	TileBottomHalf
 )
 
 // CycleFocus cycles focus forward (dir >= 0) or backward (dir < 0) through
@@ -915,6 +997,7 @@ type Window struct {
 	slot        image.Rectangle // assigned frame rectangle when tiled/fullscreen/resized
 	untiled     image.Rectangle // its frame before it was put in a half of the screen
 	unfull      image.Rectangle // a floating window's frame before full screen
+	savedFloat  image.Rectangle // floating frame remembered across tiling/floating mode switches
 	events      chan input.Event
 	closeReq    chan struct{}
 	resizeCh    chan image.Point
@@ -1188,6 +1271,14 @@ func (m *Manager) remove(win *Window) {
 	if m.hover == win {
 		m.hover = nil
 	}
+	if m.hoverBtnWin == win {
+		m.hoverBtnWin = nil
+		m.hoverBtnIdx = -1
+		if m.zoomTimer != nil {
+			m.zoomTimer.Stop()
+			m.zoomTimer = nil
+		}
+	}
 	if m.focus == win {
 		m.focus = nil
 		m.focusAtomic.Store(nil)
@@ -1212,9 +1303,21 @@ func (m *Manager) setFocus(win *Window) {
 		m.activate(!m.onMon)
 	}
 	if win != nil {
+		m.desktopShown = false
+		m.desktopHidden = nil
 		m.damage = m.damage.Union(win.frame())
 	}
 	m.damageBar()
+	if m.opt.FocusChanged != nil && m.opt.AppName != nil {
+		title := ""
+		if win != nil && !win.closed {
+			title = win.title
+		}
+		if app := m.opt.AppName(title); app != m.lastFocusApp {
+			m.lastFocusApp = app
+			m.opt.FocusChanged(app)
+		}
+	}
 }
 
 func (m *Manager) raise(win *Window) {
@@ -1288,11 +1391,32 @@ func (m *Manager) movePointer(p image.Point) {
 		}
 		m.damage = m.damage.Union(m.drag.outer())
 		to := p.Sub(m.dragOff)
+		if !m.drag.over.on {
+			minY := m.workRect(m.drag.ws).Min.Y + m.th.BorderW + m.drag.titleH()
+			if to.Y < minY {
+				to.Y = minY
+			}
+		}
 		if s := m.drag.slot; !s.Empty() { // its client hasn't taken a new size yet
 			m.drag.slot = s.Add(to.Sub(m.drag.at))
 		}
 		m.drag.at = to
 		m.damage = m.damage.Union(m.drag.outer())
+		if !m.th.Tiling && m.drag.floating && !m.drag.over.on && m.drag.fullscreen == 0 {
+			work := m.workRect(m.drag.ws)
+			mode, ok := snapModeFor(work, p, m.th.Scale)
+			var rect image.Rectangle
+			if ok {
+				rect = snapRectFor(work, mode, m.th.GapsOut, m.th.GapsIn)
+			}
+			if ok != m.snapOK || rect != m.snapRect || mode != m.snapMode {
+				m.damage = m.damage.Union(m.snapRect).Union(rect)
+				m.snapOK, m.snapMode, m.snapRect = ok, mode, rect
+			}
+		} else if m.snapOK {
+			m.damage = m.damage.Union(m.snapRect)
+			m.snapOK, m.snapRect = false, image.Rectangle{}
+		}
 		return
 	}
 	m.overlayHover(p)
@@ -1311,6 +1435,8 @@ func (m *Manager) movePointer(p image.Point) {
 	if m.barDoc != nil && m.barVisible() {
 		m.gdlBarHover(p)
 	}
+	m.dockPointerMove(p)
+	m.hotCornerMove(p)
 	w := m.under(p)
 	hover := w
 	if w == nil || !p.In(w.closeBox()) {
@@ -1323,6 +1449,37 @@ func (m *Manager) movePointer(p image.Point) {
 			}
 		}
 		m.hover = hover
+	}
+	btnWin := w
+	btnIdx := -1
+	if w != nil && m.th.ButtonsLeft && m.th.CloseButton {
+		if cl := w.leftButtonCluster(); p.In(cl) {
+			btnIdx = w.leftButtonAt(p)
+			if btnIdx < 0 {
+				btnIdx = 99 // inside cluster gap: still reveal glyphs on all 3 dots
+			}
+		} else {
+			btnWin = nil
+		}
+	} else {
+		btnWin = nil
+	}
+	if btnWin != m.hoverBtnWin || btnIdx != m.hoverBtnIdx {
+		for _, x := range []*Window{m.hoverBtnWin, btnWin} {
+			if x != nil {
+				m.damage = m.damage.Union(x.leftButtonCluster())
+			}
+		}
+		m.hoverBtnWin = btnWin
+		m.hoverBtnIdx = btnIdx
+		m.zoomMenuFired = false
+		if m.zoomTimer != nil {
+			m.zoomTimer.Stop()
+			m.zoomTimer = nil
+		}
+		if btnWin != nil && btnIdx == 2 && m.opt.ZoomMenu != nil && m.overlayTitle == "" && !m.over.on && !m.pick.on && !m.switcher.on {
+			m.zoomTimer = time.NewTimer(350 * time.Millisecond)
+		}
 	}
 	if w != nil && p.In(w.content()) {
 		l := p.Sub(w.content().Min)
@@ -1352,6 +1509,9 @@ func (m *Manager) handle(e input.Event) {
 		}
 		if e.Down && e.Code == 0 && m.barHit(m.ptr) {
 			m.gdlBarClick(m.ptr)
+			return
+		}
+		if m.dockClick(e) {
 			return
 		}
 		if e.Down && e.Code == 0 && m.overlayTitle != "" {
@@ -1402,8 +1562,14 @@ func (m *Manager) handle(e input.Event) {
 				return
 			}
 			if i := w.leftButtonAt(m.ptr); i > 0 {
+				if m.zoomTimer != nil {
+					m.zoomTimer.Stop()
+					m.zoomTimer = nil
+				}
 				if i == 1 {
 					m.minimize(w)
+				} else if m.mods&(input.ModLAlt|input.ModRAlt) != 0 {
+					m.toggleFullscreen(w, 1) // Option-click green button zooms instead of fullscreen
 				} else {
 					m.toggleFullscreen(w, 2)
 				}
@@ -1435,8 +1601,14 @@ func (m *Manager) handle(e input.Event) {
 			}
 		}
 		if !e.Down && m.drag != nil {
-			m.droppedOn(m.drag)
+			w := m.drag
+			if m.snapOK {
+				m.damage = m.damage.Union(m.snapRect)
+				m.snapOK, m.snapRect = false, image.Rectangle{}
+			}
+			m.droppedOn(w)
 			m.drag = nil
+			m.snapOnDrop(w, m.ptr)
 			return
 		}
 		if w != nil && m.ptr.In(w.content()) {
@@ -1447,9 +1619,24 @@ func (m *Manager) handle(e input.Event) {
 			send(w, e)
 		}
 	case input.Touch:
-		if d := m.sw.touch(e); d != 0 {
+		if g := m.gest.touch(e); g != GestureNone {
 			m.tap.Cancel()
-			m.switchWorkspace(m.ws + d)
+			switch g {
+			case GestureSpaceLeft:
+				m.switchWorkspace(m.ws - 1)
+			case GestureSpaceRight:
+				m.switchWorkspace(m.ws + 1)
+			case GestureMissionControl:
+				m.toggleOverview("")
+			case GestureAppExpose:
+				app := ""
+				if m.focus != nil && m.opt.AppName != nil {
+					app = m.opt.AppName(m.focus.title)
+				}
+				m.toggleOverview(app)
+			case GestureShowDesktop:
+				m.toggleShowDesktop()
+			}
 			return
 		}
 		if code, ok := m.tap.Touch(e); ok && !m.tapDisabled() {
@@ -1461,6 +1648,12 @@ func (m *Manager) handle(e input.Event) {
 			send(m.focus, e)
 		}
 	case input.KeyDown, input.KeyUp:
+		oldAlt := m.mods&(input.ModLAlt|input.ModRAlt) != 0
+		m.mods = e.Mods
+		newAlt := m.mods&(input.ModLAlt|input.ModRAlt) != 0
+		if oldAlt != newAlt && m.hoverBtnWin != nil {
+			m.damage = m.damage.Union(m.hoverBtnWin.leftButtonCluster())
+		}
 		m.repeats = 0
 		if m.modalKey(e) {
 			return
@@ -1468,7 +1661,7 @@ func (m *Manager) handle(e input.Event) {
 		if m.opt.Keys != nil && m.opt.Keys(e) {
 			return
 		}
-		if e.Kind == input.KeyDown && e.Code == 0x29 && m.overlayMenu != nil {
+		if e.Kind == input.KeyDown && e.Code == 0x29 && (m.overlayMenu != nil || len(m.overlayLines) > 0) {
 			m.overlayTitle = ""
 			m.overlayLines = nil
 			m.overlayHot = nil
@@ -1503,6 +1696,16 @@ func (m *Manager) flush() {
 		m.movePointer(m.ptr.Add(image.Pt(int(dx), int(dy))))
 	}
 	m.shapePointer()
+	if m.filter.Dim >= 100 && m.darkShown && !m.filterMoved {
+		// Screen is off/blacked out: remember that the scene needs a full
+		// repaint on wake, but burn zero CPU/DMA presenting while dark.
+		if !m.damage.Empty() || !m.drawn.Empty() {
+			m.damage = m.all()
+			m.drawn = gpu.Areas{}
+		}
+		m.ptrDirty = false
+		return
+	}
 	t0 := time.Now()
 	areas := gpu.AreasOf(m.damage.Intersect(m.screen.Bounds()))
 	for _, r := range m.drawn.All() {
@@ -1529,6 +1732,9 @@ func (m *Manager) flush() {
 	if m.filterMoved { // the magnifier's view moved: all of it changes
 		m.filterMoved = false
 		m.presentRects([]image.Rectangle{m.all()})
+		if m.filter.Dim >= 100 {
+			m.darkShown = true
+		}
 	} else {
 		m.presentRects(areas.All(), oldCursor, cur)
 	}
@@ -1561,8 +1767,14 @@ func (m *Manager) drawScene(r image.Rectangle) {
 		}
 		for _, w := range m.wins {
 			if w.visible() && w.floating {
+				if m.snapOK && w == m.drag {
+					m.drawSnapPreview(r)
+				}
 				m.drawWindow(w, r)
 			}
+		}
+		if m.snapOK && (m.drag == nil || !m.drag.visible() || !m.drag.floating) {
+			m.drawSnapPreview(r)
 		}
 		focusedTrueFS := m.focus != nil && m.focus.visible() && m.focus.fullscreen == 2
 		if n := m.notch(); focusedTrueFS && !m.barVisible() && !n.Empty() {
@@ -1572,8 +1784,14 @@ func (m *Manager) drawScene(r image.Rectangle) {
 		if m.barVisible() {
 			m.drawBar(r)
 		}
+		if m.dockVisible() {
+			m.drawDock(r)
+		}
 		if m.overlayTitle != "" {
 			m.drawOverlay(r)
+		}
+		if m.switcher.on {
+			m.drawSwitcher(r)
 		}
 	}
 	m.drawToasts(r)
@@ -2020,6 +2238,16 @@ func (m *Manager) rightClick(w *Window) bool {
 	}
 	m.raise(w)
 	m.setFocus(w)
+	if w.leftButtonAt(m.ptr) == 2 && m.opt.ZoomMenu != nil {
+		b := w.leftButton(2)
+		m.zoomMenuFired = true
+		if m.zoomTimer != nil {
+			m.zoomTimer.Stop()
+			m.zoomTimer = nil
+		}
+		m.opt.ZoomMenu(w, image.Pt(b.Min.X, b.Max.Y+4*m.th.Scale))
+		return true
+	}
 	if !m.ptr.In(w.content()) || w.own.on && w.moves(m.ptr) {
 		return m.opt.RightClick != nil && m.opt.RightClick(w, m.ptr)
 	}
@@ -2031,4 +2259,27 @@ func (m *Manager) PointerAt(ctx context.Context) image.Point {
 	var p image.Point
 	_ = m.do(ctx, func() { p = m.ptr })
 	return p
+}
+
+// PixelAt samples the composed scene pixel color at p (in screen pixels).
+func (m *Manager) PixelAt(ctx context.Context, p image.Point) (color.RGBA, bool) {
+	var c color.RGBA
+	var ok bool
+	_ = m.do(ctx, func() {
+		if m.screen == nil {
+			return
+		}
+		b := m.screen.Bounds()
+		if !p.In(b) {
+			return
+		}
+		pix, stride := m.screen.Pix(), m.screen.Stride()
+		off := p.Y*stride + 4*p.X
+		if off+3 >= len(pix) {
+			return
+		}
+		c = color.RGBA{R: pix[off+2], G: pix[off+1], B: pix[off], A: 0xff}
+		ok = true
+	})
+	return c, ok
 }

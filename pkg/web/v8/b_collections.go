@@ -7,6 +7,9 @@ import (
 	"godeep/pkg/web/v8/value"
 )
 
+// weakRef is the Data of a WeakRef.
+type weakRef struct{ to value.Weak }
+
 type collIter struct {
 	it   *value.MapIter
 	kind iterKind
@@ -508,7 +511,6 @@ func (iso *Isolate) installCollections() {
 		return this, err
 	})
 
-	type weakRef struct{ to value.Weak }
 	wrp := iso.newObj(iso.objProto)
 	iso.ctor("WeakRef", 1, wrp, nil, func(ctx Ctx, nt V, a []V) (V, error) {
 		if !value.CanBeWeak(arg(a, 0)) {

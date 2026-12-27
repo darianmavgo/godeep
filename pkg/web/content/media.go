@@ -313,7 +313,11 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 	case "ring", "ring+", "ring-", "keys":
 		return value.FromNumber(float64(h.keyCall(args[0].Str(), int(num(1)), num, bytes))), nil
 	case "mayKeys":
-		return value.FromBool(!p.noKeys), nil
+		enabled := !p.noKeys
+		if enabled && p.fetcher != nil && p.fetcher.Mode().Get("preference.webkit.webprefs.encrypted_media_enabled") == "false" {
+			enabled = false
+		}
+		return value.FromBool(enabled), nil
 	case "float": // [what, element]: float.js
 		if len(args) > 3 && (p.float != nil || p.openFloat != nil) {
 			return p.tellFloat(args[2].Str(), args[3]), nil
@@ -1530,6 +1534,7 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 	}
 	resting := pl.resting
 	fed := pl.fed
+	canBlit := pl.late.painted != nil && !pl.late.at.Empty() && pl.pic != nil && pl.pic.frame != nil && pl.pic.frame.Rect.Size() == pl.late.at.Size()
 	met, waiting, sealed := pl.met, pl.waiting(), pl.sealed && pl.ready > 0
 	pl.met = nil
 	if sealed {
@@ -1544,7 +1549,12 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 			p.setPicture(pl.node, pl.pic)
 			p.boxDirty = true
 		}
-		if p.boxDirty || !p.redrawn(pl.node) {
+		if !p.boxDirty && p.motions.shown && canBlit {
+			pl.mu.Lock()
+			pl.late.dirty = true
+			pl.mu.Unlock()
+		} else if p.boxDirty || !p.redrawn(pl.node) {
+			p.noteDirty("media")
 			p.frameDirty = true
 		}
 		p.showTaps(pl)
@@ -1715,6 +1725,7 @@ func (p *Page) tellControls(pl *mediaPlayer) {
 	}
 	pl.node.Media = &m
 	if !p.redrawn(pl.node) {
+		p.noteDirty("media:controls")
 		p.frameDirty = true
 	}
 }
@@ -2161,6 +2172,22 @@ func (p *Page) HasMedia() bool {
 		}
 	}
 	return p.newMedia
+}
+
+// PlayingVideo reports whether any video element on the page is actively playing.
+func (p *Page) PlayingVideo() bool {
+	if p == nil || p.mediaEls == nil {
+		return false
+	}
+	for _, pl := range p.mediaEls.players {
+		pl.mu.Lock()
+		playing := pl.running && pl.stream(false) != nil
+		pl.mu.Unlock()
+		if playing {
+			return true
+		}
+	}
+	return false
 }
 
 // closeMedia stops every player.

@@ -64,8 +64,11 @@ func (f *Fetcher) openQUIC(ctx context.Context, addr string, tc *tls.Config, qc 
 		_ = c.Close()
 		return nil, &errLocalAddress{space}
 	}
-	if qc = qc.Clone(); f.h3TLS != nil {
-		qc.TLSClient = f.h3TLS(addr)
+	f.clientMu.Lock()
+	h3TLS := f.h3TLS
+	f.clientMu.Unlock()
+	if qc = qc.Clone(); h3TLS != nil {
+		qc.TLSClient = h3TLS(addr)
 	}
 	// Not over a quic.Transport: with a socket of its own the connection has no
 	// name for itself in packets, as in Chromium.

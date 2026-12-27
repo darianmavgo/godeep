@@ -32,6 +32,7 @@ import (
 	"godeep/pkg/web/layout"
 	"godeep/pkg/web/paint"
 	"godeep/pkg/web/raster"
+	"godeep/pkg/web/v8"
 	"godeep/pkg/web/v8/value"
 	"godeep/pkg/web/webrtc"
 )
@@ -55,6 +56,7 @@ type Options struct {
 	mime           string                                                            // of a file that isn't a page, for scripts
 	SessionStorage map[string]map[string]string                                      // optional tab-scoped sessionStorage (origin -> key -> value)
 	Broadcast      *BroadcastBus                                                     // optional session-wide same-origin BroadcastChannel bus
+	ScriptCache    *v8.ScriptCache                                                   // optional profile-scoped compiled JS bytecode cache
 	Window         *Window                                                           // optional: which of the browser's windows the page is for
 	History        *History                                                          // the tab's history around the page; nil if it has one of its own
 	Header         http.Header                                                       // of the answer that brought the document
@@ -116,18 +118,19 @@ type Options struct {
 	above               func() bool // for a frame: see Page.heard
 	ruled, given        bool
 	onUsed              func(origin string)
-	leaveHeard          *atomic.Bool             // see Page.leaveHeard
-	Opaque              bool                     // a sandbox whose origin is no other's
-	IframeDepth         int                      // how many pages it is in
-	frameIn             *Page                    // the nearest of them
-	around              []string                 // their addresses
-	ancestors           []string                 // their origins, the nearest first
-	maker               *url.URL                 // see clientURL
-	place               *tabWindow               // that the page is in, nil for one of its own
-	onConsole           func(level, text string) // is told of each line of the console
-	onIssue             func(Issue)              // is told of each issue, for the page around a frame
-	Failure             error                    // that the page is there to explain: it is the browser's own
-	onSocket            func(SocketEvent)        // is told of the web sockets, in place of those that watch the page
+	leaveHeard          *atomic.Bool                          // see Page.leaveHeard
+	Opaque              bool                                  // a sandbox whose origin is no other's
+	IframeDepth         int                                   // how many pages it is in
+	frameIn             *Page                                 // the nearest of them
+	around              []string                              // their addresses
+	ancestors           []string                              // their origins, the nearest first
+	maker               *url.URL                              // see clientURL
+	place               *tabWindow                            // that the page is in, nil for one of its own
+	onConsole           func(level, text, source string)      // is told of each line of the console
+	onNote              func(source, level, text, url string) // is told of each of the browser's own
+	Failure             error                                 // that the page is there to explain: it is the browser's own
+	onSocket            func(SocketEvent)                     // is told of the web sockets, in place of those that watch the page
+	onIssue             func(Issue)                           // is told of each issue, for the page around a frame
 	// Prepare, if set, runs in the page's empty script engine before its own scripts
 	// do: a page of the browser itself gets its functions there. Frames don't have it.
 	Prepare    func(*Page) error
@@ -199,6 +202,11 @@ type Result struct {
 // Page is a loaded document: its DOM, the computed styles of every element,
 // decoded images/canvases, and optional live JavaScript runtime.
 type Page struct {
+	notes       []ConsoleEntry // what the browser itself says (see WatchNotes)
+	notesGone   int
+	noteWatch   map[int]func(ConsoleEntry)
+	noteWatches int
+
 	holder            *Page // the page that shows this one in heldIn, if their scripts can use each other
 	heldIn            *dom.Node
 	shownIn           [9]float64 // where that was, and what of it could be seen
@@ -304,6 +312,7 @@ type Page struct {
 	canFull, full       bool               // whether the page can have the full screen, and asks for it
 	fullSize            sizeState          // of the window, for the full screen
 	fullUp              func(on bool) bool // Options.onFull
+	wakeLocks           atomic.Int32       // active Screen Wake Lock sentinels held by the page
 	onFocus             func()             // in a frame, while it is pressed in: takes the focus
 	mediaLog            func(string)
 	mediaKeys           *MediaKeys
@@ -356,6 +365,7 @@ type Page struct {
 	srcdoc              bool
 	blank               bool // see Options
 	broadcast           *BroadcastBus
+	scriptCache         *v8.ScriptCache
 	win                 *Window
 	isolation           isolation
 	coop                string       // its Cross-Origin-Opener-Policy, for win
@@ -416,6 +426,7 @@ type Page struct {
 	typed               typeahead
 	boxDirty            bool
 	frameDirty          bool
+	dirtyWhy            string
 	retexted            []*dom.Node // what TextChanged was told of since the last styles
 	shifted             float64     // TakeShift
 	svgCache            map[*dom.Node]svgState
@@ -507,14 +518,15 @@ type Page struct {
 	ancestors                             []string // the origins of the pages around it, the nearest first
 	maker                                 *url.URL // where the page around it came from
 	place                                 *tabWindow
-	onConsole                             func(level, text string) // is told of each line of the console
-	onIssue                               func(Issue)              // has the issues instead, those of a frame
-	onSocket                              func(SocketEvent)        // see Options.onSocket
+	onConsole                             func(level, text, source string)      // is told of each line of the console
+	onNote                                func(source, level, text, url string) // is told of each of the browser's own
+	prepare                               func(*Page) error                     // see Options.Prepare
+	manifest                              string                                // the web app manifest that was asked for, as its link has it
+	request                               string                                // see Request
+	onSocket                              func(SocketEvent)                     // see Options.onSocket
+	onIssue                               func(Issue)                           // has the issues instead, those of a frame
 	socketWatch                           socketWatch
-	Failure                               error             // see Options.Failure
-	prepare                               func(*Page) error // see Options.Prepare
-	request                               string            // see Request
-	manifest                              string            // the web app manifest that was asked for, as its link has it
+	Failure                               error // see Options.Failure
 	frameCount                            *atomic.Int32
 	joint                                 *joint
 	onStep                                func(*Page)
@@ -619,6 +631,9 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 		return LoadSource(ctx, at, res, opt)
 	}
 	ask := fetch.WithScreen(ctx, opt.screen())
+	if f.Mode().Bool("preference.https_only_mode_enabled") {
+		ask = fetch.WithUpgrades(ask)
+	}
 	var priorNet []NetworkEntry
 	var navReferrer, navOrigin, again string
 	alone := false
@@ -813,7 +828,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		opt.base, opt.origin = opt.Window.blank()
 	}
 	policies := opt.documentPolicies(u)
-	forbidden := opt.siteAsks(u, false).told(JavaScript) == "denied"
+	jsRule := opt.siteAsks(u, false).told(JavaScript)
+	forbidden := jsRule == "denied" || jsRule == "" && opt.Fetcher != nil && opt.Fetcher.Mode().Get("site_permission.javascript") == "block"
 	opt.NoJS = opt.NoJS || forbidden
 	var a *arriving
 	if opt.Incoming != nil {
@@ -889,6 +905,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		logins:              logins{look: true, after: opt.signed, tell: opt.onSigned},
 		sessionStorage:      opt.SessionStorage,
 		broadcast:           opt.Broadcast,
+		scriptCache:         opt.ScriptCache,
 		win:                 opt.Window,
 		isolation:           isolation,
 		history:             opt.History,
@@ -944,6 +961,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		maker:               opt.maker,
 		place:               opt.place,
 		onConsole:           opt.onConsole,
+		onNote:              opt.onNote,
 		onIssue:             opt.onIssue,
 		onSocket:            opt.onSocket,
 		Failure:             opt.Failure,
