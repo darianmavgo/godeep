@@ -27,6 +27,7 @@ type tab struct {
 	fetcher *fetch.Fetcher
 	page    *content.Page
 	bus     *content.BroadcastBus
+	workers bool // service workers get the requests for pages, as in the browser
 	store   *settings.Store
 	mu      sync.Mutex
 	queue   []func(*content.Page)
@@ -71,6 +72,16 @@ func (t *tab) Navigate(address string) {
 				return nil, err
 			}
 			return content.LoadHTMLWithOptions(fetch.WithWatch(t.ctx, &t.watch), address, string(b), opt)
+		}
+		if t.workers {
+			ctx, in := fetch.WithWatch(t.ctx, &t.watch), content.NewIncoming()
+			opt.FetchPage(in)(ctx, fetch.Request{Method: http.MethodGet, URL: address, Mode: "navigate", Dest: "document"})
+			res, _, err := in.Begin(ctx, nil)
+			if err != nil {
+				return nil, err
+			}
+			opt.Answer = res
+			return content.LoadHTMLWithOptions(ctx, address, opt.ShowAnswer(res.Header, address, res.Body), opt)
 		}
 		return content.LoadWithOptions(fetch.WithWatch(t.ctx, &t.watch), address, opt)
 	}

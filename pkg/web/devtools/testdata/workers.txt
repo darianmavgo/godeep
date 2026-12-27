@@ -1,0 +1,72 @@
+=== made
+/made
+  requestWillBeSent type=Fetch redirectHasExtraInfo=false
+    request method=GET initialPriority=High referrerPolicy=strict-origin-when-cross-origin mixedContentType=none isSameSite=true headers=[Referer: SITE/ User-Agent: true sec-ch-ua-mobile: true sec-ch-ua-platform: true sec-ch-ua: true]
+  responseReceived type=Fetch hasExtraInfo=false
+    response status=201 statusText=Made mimeType=text/html charset= connectionReused=false fromDiskCache=false fromServiceWorker=true serviceWorkerResponseSource=fallback-code fromPrefetchCache=false encodedDataLength=0 protocol=http/1.1 securityState=secure alternateProtocolUsage=alternativeJobWonWithoutRace port=false connection=false responseTime=true headers=map[Content-Type:text/html X-By:worker] timing=[pushEnd pushStart receiveHeadersEnd receiveHeadersStart sendEnd sendStart workerFetchStart workerReady workerRespondWithSettled workerStart] true true
+  dataReceived dataLength=4
+  loadingFinished encodedDataLength=0
+=== through
+/through
+  requestWillBeSent type=Fetch redirectHasExtraInfo=false
+    request method=GET initialPriority=High referrerPolicy=strict-origin-when-cross-origin mixedContentType=none isSameSite=true headers=[Referer: SITE/ User-Agent: true sec-ch-ua-mobile: true sec-ch-ua-platform: true sec-ch-ua: true]
+  responseReceived type=Fetch hasExtraInfo=false
+    response status=200 statusText=OK mimeType=text/plain charset= connectionReused=false fromDiskCache=false fromServiceWorker=true serviceWorkerResponseSource=network fromPrefetchCache=false encodedDataLength=6 protocol=http/1.1 securityState=secure alternateProtocolUsage=alternativeJobWonWithoutRace port=false connection=false responseTime=true headers=map[Content-Length:6 Content-Type:text/plain] timing=[pushEnd pushStart receiveHeadersEnd receiveHeadersStart sendEnd sendStart workerFetchStart workerReady workerRespondWithSettled workerStart] true true
+  dataReceived dataLength=6
+  loadingFinished encodedDataLength=0
+=== kept
+/kept
+  requestWillBeSent type=Fetch redirectHasExtraInfo=false
+    request method=GET initialPriority=High referrerPolicy=strict-origin-when-cross-origin mixedContentType=none isSameSite=true headers=[Referer: SITE/ User-Agent: true sec-ch-ua-mobile: true sec-ch-ua-platform: true sec-ch-ua: true]
+  responseReceived type=Fetch hasExtraInfo=false
+    response status=200 statusText=OK mimeType=text/plain charset= connectionReused=false fromDiskCache=true fromServiceWorker=true serviceWorkerResponseSource=cache-storage cacheStorageCacheName=kept fromPrefetchCache=false encodedDataLength=0 protocol=http/1.1 securityState=secure alternateProtocolUsage=alternativeJobWonWithoutRace port=false connection=false responseTime=true headers=map[Content-Length:6 Content-Type:text/plain] timing=[pushEnd pushStart receiveHeadersEnd receiveHeadersStart sendEnd sendStart workerFetchStart workerReady workerRespondWithSettled workerStart] true true
+  dataReceived dataLength=6
+  loadingFinished encodedDataLength=0
+=== wrong
+/wrong
+  requestWillBeSent type=Fetch redirectHasExtraInfo=false
+    request method=GET initialPriority=High referrerPolicy=strict-origin-when-cross-origin mixedContentType=none isSameSite=true headers=[Referer: SITE/ User-Agent: true sec-ch-ua-mobile: true sec-ch-ua-platform: true sec-ch-ua: true]
+  loadingFailed type=Fetch errorText=net::ERR_FAILED canceled=false
+=== none
+/none
+  requestWillBeSent type=Fetch redirectHasExtraInfo=false
+    request method=GET initialPriority=High referrerPolicy=strict-origin-when-cross-origin mixedContentType=none isSameSite=true headers=[Referer: SITE/ User-Agent: true sec-ch-ua-mobile: true sec-ch-ua-platform: true sec-ch-ua: true]
+  responseReceived type=Fetch hasExtraInfo=false
+    response status=204 statusText= mimeType= charset= connectionReused=false fromDiskCache=false fromServiceWorker=true serviceWorkerResponseSource=fallback-code fromPrefetchCache=false encodedDataLength=0 protocol=http/1.1 securityState=secure alternateProtocolUsage=alternativeJobWonWithoutRace port=false connection=false responseTime=true headers=map[] timing=[pushEnd pushStart receiveHeadersEnd receiveHeadersStart sendEnd sendStart workerFetchStart workerReady workerRespondWithSettled workerStart] true true
+  loadingFinished encodedDataLength=0
+=== moved
+/moved
+  requestWillBeSent type=Fetch redirectHasExtraInfo=false
+    request method=GET initialPriority=High referrerPolicy=strict-origin-when-cross-origin mixedContentType=none isSameSite=true headers=[Referer: SITE/ User-Agent: true sec-ch-ua-mobile: true sec-ch-ua-platform: true sec-ch-ua: true]
+  requestWillBeSent type=Fetch redirectHasExtraInfo=false
+    request method=GET initialPriority=High referrerPolicy=strict-origin-when-cross-origin mixedContentType=none isSameSite=true headers=[Referer: SITE/ User-Agent: true]
+    redirectResponse status=302 statusText= mimeType= charset= connectionReused=false fromDiskCache=false fromServiceWorker=true serviceWorkerResponseSource=fallback-code fromPrefetchCache=false encodedDataLength=0 protocol=http/1.1 securityState=secure alternateProtocolUsage=alternativeJobWonWithoutRace port=false connection=false responseTime=true headers=map[Location:SITE/made] timing=[pushEnd pushStart receiveHeadersEnd receiveHeadersStart sendEnd sendStart workerFetchStart workerReady workerRespondWithSettled workerStart] true true
+  responseReceived type=Fetch hasExtraInfo=false
+    response status=201 statusText=Made mimeType=text/html charset= connectionReused=false fromDiskCache=false fromServiceWorker=true serviceWorkerResponseSource=fallback-code fromPrefetchCache=false encodedDataLength=0 protocol=http/1.1 securityState=unknown alternateProtocolUsage=alternativeJobWonWithoutRace port=false connection=false responseTime=true headers=map[Content-Type:text/html X-By:worker] timing=[pushEnd pushStart receiveHeadersEnd receiveHeadersStart sendEnd sendStart workerFetchStart workerReady workerRespondWithSettled workerStart] true true
+  dataReceived dataLength=4
+  loadingFinished encodedDataLength=0
+=== plain
+/plain
+  requestWillBeSent type=Fetch redirectHasExtraInfo=false
+    request method=GET initialPriority=High referrerPolicy=strict-origin-when-cross-origin mixedContentType=none isSameSite=true headers=[Referer: SITE/ User-Agent: true sec-ch-ua-mobile: true sec-ch-ua-platform: true sec-ch-ua: true]
+  requestWillBeSentExtraInfo
+  responseReceivedExtraInfo
+  responseReceived type=Fetch hasExtraInfo=true
+    response status=200 statusText=OK mimeType=text/plain charset= connectionReused=true fromDiskCache=false fromServiceWorker=false fromPrefetchCache=false encodedDataLength=101 protocol=http/1.1 securityState=secure remoteIPAddress=127.0.0.1 alternateProtocolUsage=unspecifiedReason port=true connection=true responseTime=true headers=map[Content-Length:6 Content-Type:text/plain] timing=[pushEnd pushStart receiveHeadersEnd receiveHeadersStart sendEnd sendStart workerReady workerStart] true true
+  dataReceived dataLength=6
+  loadingFinished encodedDataLength=107
+=== picture
+/pic.png
+  requestWillBeSent type=Image redirectHasExtraInfo=false
+    request method=GET initialPriority=Low referrerPolicy=strict-origin-when-cross-origin mixedContentType=none isSameSite=true headers=[Referer: SITE/ User-Agent: true sec-ch-ua-mobile: true sec-ch-ua-platform: true sec-ch-ua: true]
+  responseReceived type=Image hasExtraInfo=false
+    response status=200 statusText= mimeType=image/png charset= connectionReused=false fromDiskCache=false fromServiceWorker=true serviceWorkerResponseSource=fallback-code fromPrefetchCache=false encodedDataLength=0 protocol=http/1.1 securityState=secure alternateProtocolUsage=alternativeJobWonWithoutRace port=false connection=false responseTime=true headers=map[Content-Type:image/png] timing=[pushEnd pushStart receiveHeadersEnd receiveHeadersStart sendEnd sendStart workerFetchStart workerReady workerRespondWithSettled workerStart] true true
+  loadingFinished encodedDataLength=0
+=== page
+/page
+  requestWillBeSent type=Document redirectHasExtraInfo=false
+    request method=GET initialPriority=VeryHigh referrerPolicy=strict-origin-when-cross-origin mixedContentType=none isSameSite=true headers=[Upgrade-Insecure-Requests: 1 User-Agent: true sec-ch-ua-mobile: true sec-ch-ua-platform: true sec-ch-ua: true]
+  responseReceived type=Document hasExtraInfo=false
+    response status=201 statusText=Made mimeType=text/html charset= connectionReused=false fromDiskCache=false fromServiceWorker=true serviceWorkerResponseSource=fallback-code fromPrefetchCache=false encodedDataLength=0 protocol=http/1.1 securityState=secure remoteIPAddress= alternateProtocolUsage=alternativeJobWonWithoutRace port=true connection=false responseTime=true headers=map[Content-Type:text/html X-By:worker] timing=[pushEnd pushStart receiveHeadersEnd receiveHeadersStart sendEnd sendStart workerFetchStart workerRespondWithSettled] true true
+  dataReceived dataLength=4
+  loadingFinished encodedDataLength=0
