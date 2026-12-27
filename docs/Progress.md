@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1400 capabilities of 176 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1401 capabilities of 176 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1611,6 +1611,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Input: gestures | 2026-12-27 05:00 |  |  | synthesizeTapGesture, synthesizeScrollGesture and emulateTouchFromMouseEvent work with Chromium's checks and errors: 28 of 33 steps of TestGestures are the same as headless Chromium 162's. Not compared with a real Chromium window: what finger taps and scrolls do to the page (5 steps), since headless makes no click or scroll of them; synthesizePinchGesture moves two fingers, but was only checked for its errors and pages don't zoom by it. Left: long press, fling, pinch zoom, dragging. |
 | Input: input methods | 2026-12-27 04:07 |  |  | imeSetComposition and insertText compose and commit text in fields and in elements that can be edited, with the events, selections and texts of Chromium 162 in 42 steps (TestCompose); fields tell scripts of selectionchange and textInput now. Left: EditContext while composing, an underline under what is composed |
 | Input: touch | 2026-12-27 04:38 |  |  | Input.dispatchTouchEvent puts several fingers on the page, with radius, angle, force, modifiers and Chromium's checks, also in frames; each finger captures its own pointer. The recorded steps of TestFingers are the same as Chromium 162's, with TestTouch on emulated devices. Left: long press, fling, pinch, emulateTouchFromMouseEvent and synthesized gestures. |
+| Inspect with the tools closed | 2026-12-27 12:04 | n/a | n/a | Inspect in the page's menu goes to the clicked element also when it opens the tools. Since 4b636b0ea, which joined the earlier start of the tools and the tab above the page, the wish stayed with the tab's session and the whole page was chosen; the page's session takes it over now. TestInspect 3 of 3; not tested on native Mac |
 | Inspector: crash of a tab | 2026-12-27 03:52 |  |  | When the page crashes the developer tools say that they are disconnected, and go on with the next page (TestInspectorCrash; TestToolsCrash in the Gomium window, seen in its picture). Left: Page.crash |
 | Issues panel: blocked answers, style sheets, deprecated uses | 2026-12-27 03:45 |  |  | Answers kept from a page by COEP or CORP, style sheets that don't load and 17 uses that Chromium deprecates are listed as in Chromium 162 (TestBlockedIssues, TestDeprecationIssues, recorded from the real build). Left: late @import rules, @property mistakes, getEncodedResponse |
 | Issues panel: cookies | 2026-12-25 11:06 | n/a | n/a | Cookies held back, refused or odd make the same issues as in Chromium 162 on a page with a frame of another site, scripts and a navigation, also when the tools open later; document.cookie reads make the performance issue. Reasons come from cookies/why.go. Left: redirect downgrades, cookies of WebSockets, domains that aren't ASCII |
