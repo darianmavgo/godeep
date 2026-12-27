@@ -19,15 +19,21 @@ func (iso *Isolate) mistaken(text, name string, line, col int, module bool) {
 	iso.dbg.On.Failed(s)
 }
 
+type counted struct {
+	fn weak.Pointer[value.Function]
+	n  int
+}
+
 // Number is a number for fn, by which breakpoints on functions are told apart.
 func (d *Debugger) Number(fn *value.Function) int {
-	for i, p := range d.functions {
-		if p.Value() == fn {
-			return i + 1
+	for _, x := range d.functions {
+		if x.fn.Value() == fn {
+			return x.n
 		}
 	}
-	d.functions = append(d.functions, weak.Make(fn))
-	return len(d.functions)
+	d.iso.numbers.function++
+	d.functions = append(d.functions, counted{weak.Make(fn), d.iso.numbers.function})
+	return d.iso.numbers.function
 }
 
 // Pure is Inspector.Pure where the function has stopped.

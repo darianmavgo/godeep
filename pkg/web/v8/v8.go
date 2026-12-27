@@ -136,7 +136,8 @@ type Isolate struct {
 	asyncModules int                // counts modules as they become async
 	metas        map[*ignition.Source]*value.Object
 	sources      []weak.Pointer[ignition.Source] // see Scripts
-	lastScript   int
+	ran          []*ignition.Source              // see hold
+	numbers      *Numbers
 	lastHidden   int
 	asks         atomic.Uint32 // see Ask
 	dbg          *Debugger     // nil unless somebody debugs
@@ -161,7 +162,7 @@ func NewIsolate(cfg TierConfig) *Isolate {
 	if cfg.SparkplugThreshold <= 0 {
 		cfg = DefaultTierConfig()
 	}
-	iso := &Isolate{collected: &collected{},
+	iso := &Isolate{numbers: &Numbers{}, collected: &collected{},
 		shapes: value.NewShapeTree(), cfg: cfg,
 		wake:   make(chan struct{}, 1),
 		Start:  func(fn func()) { go fn() },

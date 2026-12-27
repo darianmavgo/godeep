@@ -235,12 +235,7 @@ func (f *DebugFrame) scopeOf(in *Inspector, src *Script, x *ignition.Level, regs
 			o.Set(name, v)
 			return
 		}
-		in.accessor(o, name, name, func(Ctx, V, []V) (V, error) {
-			return V{}, in.ThrowError("ReferenceError", fmt.Sprintf("Cannot access '%s' from debugger", name))
-		}, func(Ctx, V, []V) (V, error) {
-			return V{}, in.ThrowError("ReferenceError", fmt.Sprintf("Cannot access '%s' from debugger", name))
-		})
-		o.Define(name, o.Slots[o.Shape.Lookup(name)], value.Configurable|value.Enumerable|value.AccessorProp)
+		in.lacks(o, name)
 	}
 	for i := range x.Slots {
 		put(x.Slots[i].Name, x.Slots[i].Get(regs))
@@ -256,6 +251,17 @@ func (f *DebugFrame) scopeOf(in *Inspector, src *Script, x *ignition.Level, regs
 	s.Empty, s.Gone = n == 0, n > 0 && !there
 	s.Object = value.FromObject(o)
 	return s, true
+}
+
+// lacks has o, the variables of a scope, show that name has no value yet.
+func (iso *Isolate) lacks(o *value.Object, name string) {
+	no := func(Ctx, V, []V) (V, error) {
+		return V{}, iso.ThrowError("ReferenceError", fmt.Sprintf("Cannot access '%s' from debugger", name))
+	}
+	iso.accessor(o, name, name, no, no)
+	a := o.Slots[o.Shape.Lookup(name)]
+	a.Acc().Unavailable = true
+	o.Define(name, a, value.Configurable|value.Enumerable|value.AccessorProp)
 }
 
 // Set gives a variable of the scope another value. It is false if there is none.

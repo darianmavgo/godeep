@@ -4,7 +4,6 @@ import (
 	"math"
 	"slices"
 	"sort"
-	"weak"
 
 	"godeep/pkg/web/v8/ast"
 	"godeep/pkg/web/v8/ignition"
@@ -15,7 +14,6 @@ import (
 // functions are in the comments. A place where code is to stop has another
 // instruction there, so code without one runs as ever; while there is one, or a step
 // goes on, functions aren't optimized.
-
 
 // Step is how to go on.
 type Step int8
@@ -121,7 +119,6 @@ type Debugger struct {
 	cfg     TierConfig
 	careful bool
 	scripts map[*Script]*debugScript
-	last    int // number of the last breakpoint
 	inside  int // the debugger runs something itself
 	next    Step
 	enters  bool // a step over calls asks On.Enters
@@ -146,7 +143,7 @@ type Debugger struct {
 	flooded      []*ignition.BytecodeArray
 	suspended    *ignition.CallInfo
 	suspendedFor *value.JSPromise
-	functions    []weak.Pointer[value.Function] // see Number
+	functions    []counted // see Number
 }
 
 // Debug makes the scripts of iso ones that can be debugged, or returns what does.
@@ -432,8 +429,8 @@ func (d *Debugger) SetFunctionBreakpoint(fn *value.Function, condition string) *
 }
 
 func (d *Debugger) set(s *Script, i *ignition.DebugInfo, at int, condition string) *Breakpoint {
-	d.last++
-	b := &Breakpoint{ID: d.last, Script: s, At: at, Condition: condition, in: i}
+	d.iso.numbers.breakpoint++
+	b := &Breakpoint{ID: d.iso.numbers.breakpoint, Script: s, At: at, Condition: condition, in: i}
 	for _, x := range settable(i) {
 		if x.At == at {
 			b.pcs = append(b.pcs, x.PC)

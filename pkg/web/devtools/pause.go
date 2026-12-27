@@ -29,10 +29,11 @@ type Pauser interface{ CanPause(*content.Page) bool }
 type shared struct {
 	page     *content.Page
 	sessions []*Session
-	iso      atomic.Pointer[v8.Isolate] // once the page has one
-	wake     chan struct{}              // a command waits
+	engines  atomic.Pointer[[]*engine] // that of the page first, once it has one, and those of its frames
+	wake     chan struct{}             // a command waits
 
-	d       *v8.Debugger // while an agent is on
+	at      *engine      // whose script runs or has stopped, else that of the page
+	d       *v8.Debugger // of at, while an agent is on
 	agents  []*debugger  // those that are on
 	active  int          // of them want breakpoints
 	depth   int          // of stacks through awaits
@@ -54,6 +55,67 @@ type shared struct {
 	left atomic.Bool // nothing here is to be used any more
 }
 
+// engine is that of the page, or of a page in a frame of it.
+type engine struct {
+	page *content.Page
+	iso  *v8.Isolate
+	d    *v8.Debugger // while an agent is on
+	gone bool
+}
+
+func (h *shared) all() []*engine {
+	if l := h.engines.Load(); l != nil {
+		return *l
+	}
+	return nil
+}
+
+func (h *shared) ask(what v8.Ask) {
+	for _, e := range h.all() {
+		e.iso.Ask(what)
+	}
+}
+
+// in has h be about e until the result is called.
+func (h *shared) in(e *engine) func() {
+	was := h.at
+	h.at, h.d = e, e.d
+	return func() {
+		if e.gone {
+			e.close()
+		}
+		if h.at = was; was == nil || was.gone {
+			h.at, h.d = nil, nil
+			if l := h.all(); len(l) > 0 {
+				h.at = l[0]
+			}
+		}
+		if h.at != nil {
+			h.d = h.at.d
+		}
+	}
+}
+
+func (e *engine) close() {
+	if e.d != nil {
+		e.d.Close()
+		e.d = nil
+	}
+	e.iso.OnAsk(v8.AskCommands, nil)
+	e.iso.OnAsk(v8.AskPause, nil)
+}
+
+// running is the engine whose script runs, or nil. Of several it is that of a frame, as
+// nobody knows which of them called the other.
+func (h *shared) running() *engine {
+	for _, e := range slices.Backward(h.all()) {
+		if e.d != nil && e.d.CanPause() {
+			return e
+		}
+	}
+	return nil
+}
+
 // enter begins what the page's goroutine does here, unless the tab has left the page.
 func (h *shared) enter() bool {
 	if h.held == 0 {
@@ -73,8 +135,10 @@ func (h *shared) exit() {
 		return
 	}
 	h.busy.Store(false)
-	if iso := h.iso.Load(); iso != nil && h.left.Load() && !h.paused {
-		iso.Unask(v8.AskEnd)
+	if h.left.Load() && !h.paused {
+		for _, e := range h.all() {
+			e.iso.Unask(v8.AskEnd)
+		}
 	}
 	h.mu.Unlock()
 }
@@ -98,12 +162,10 @@ func (s *Session) Leaves(p *content.Page) {
 		return
 	}
 	h.left.Store(true)
-	if iso := h.iso.Load(); iso != nil {
-		if h.busy.Load() {
-			iso.Ask(v8.AskEnd)
-		}
-		iso.Ask(v8.AskCommands)
+	if h.busy.Load() {
+		h.ask(v8.AskEnd)
 	}
+	h.ask(v8.AskCommands)
 	select {
 	case h.wake <- struct{}{}:
 	default:
@@ -137,31 +199,89 @@ func (s *Session) leave() {
 		if h.left.Load() { // interrupt does the rest
 			return
 		}
-		if iso := h.iso.Load(); iso != nil {
-			iso.OnAsk(v8.AskCommands, nil)
-			iso.OnAsk(v8.AskPause, nil)
+		for _, e := range h.all() {
+			e.iso.OnAsk(v8.AskCommands, nil)
+			e.iso.OnAsk(v8.AskPause, nil)
 		}
 	}
 }
 
-// engine is told of the page's engine.
-func (h *shared) engine(iso *v8.Isolate) {
-	if h.iso.Load() == iso {
-		return
+// come is told of the engine of p, which is the page or one in a frame of it.
+func (h *shared) come(p *content.Page) *engine {
+	l := h.all()
+	if i := slices.IndexFunc(l, func(e *engine) bool { return e.page == p }); i >= 0 {
+		return l[i]
 	}
+	iso := p.Runtime.V8()
+	e := &engine{page: p, iso: iso}
 	iso.OnAsk(v8.AskCommands, h.interrupt)
 	iso.OnAsk(v8.AskPause, func(ctx context.Context) error {
 		if !h.enter() {
 			return nil
 		}
 		defer h.exit()
+		defer h.in(e)()
 		if h.d == nil || h.paused || !h.d.CanPause() {
 			return nil
 		}
 		return h.d.PauseNow(ctx, v8.ForAsked)
 	})
-	h.iso.Store(iso)
+	if l = append(slices.Clone(l), e); len(l) == 1 {
+		h.at = e
+	}
+	h.engines.Store(&l)
 	h.chain()
+	if len(h.agents) > 0 {
+		h.debug(e)
+		h.agents[0].exceptions()
+		h.activate(0)
+	}
+	return e
+}
+
+// goes is told that the page in a frame is about to go.
+func (h *shared) goesAway(p *content.Page) {
+	l := h.all()
+	i := slices.IndexFunc(l, func(e *engine) bool { return e.page == p })
+	if i <= 0 {
+		return
+	}
+	e := l[i]
+	l = slices.Delete(slices.Clone(l), i, i+1)
+	h.engines.Store(&l)
+	if e.gone = true; h.at != e {
+		e.close()
+	} else if h.paused {
+		h.goes = true
+	}
+}
+
+// debug begins with the debugger of e.
+func (h *shared) debug(e *engine) {
+	e.d = e.iso.Debug()
+	e.d.On = v8.Debugged{
+		Paused:   func(ctx context.Context, p *v8.Pause) { h.stopped(ctx, e, p) },
+		Compiled: func(s *v8.Script) { h.parsed(e, s, false) },
+		Failed:   func(s *v8.Script) { h.parsed(e, s, true) },
+		Skips:    h.skips, Ignored: h.ignored, Enters: h.enters,
+		Begins: func(ctx context.Context, id int) v8.After { return h.begins(ctx, e, id) },
+	}
+	if h.at == e {
+		h.d = e.d
+	}
+}
+
+// each engine's debugger, while an agent is on.
+func (h *shared) debuggers(do func(*v8.Debugger)) {
+	for _, e := range h.all() {
+		if e.d != nil {
+			do(e.d)
+		}
+	}
+}
+
+func (h *shared) removeBreakpoint(id int) {
+	h.debuggers(func(d *v8.Debugger) { d.RemoveBreakpoint(id) })
 }
 
 // order is a command, or something else to do, that waits for the page.
@@ -188,8 +308,8 @@ func (s *Session) give(fn func(*content.Page), hurries bool) {
 		case h.wake <- struct{}{}:
 		default:
 		}
-		if iso := h.iso.Load(); iso != nil && hurries {
-			iso.Ask(v8.AskCommands)
+		if hurries {
+			h.ask(v8.AskCommands)
 		}
 	}
 	s.target.Do(func(p *content.Page) {
@@ -234,13 +354,10 @@ func (h *shared) interrupt(context.Context) error {
 	if !h.enter() {
 		h.mu.Lock()
 		defer h.mu.Unlock()
-		if h.d != nil {
-			h.d.Close()
-			h.d = nil
+		for _, e := range h.all() {
+			e.close()
 		}
-		iso := h.iso.Load()
-		iso.OnAsk(v8.AskCommands, nil)
-		iso.OnAsk(v8.AskPause, nil)
+		h.d = nil
 		return nil
 	}
 	defer h.exit()
@@ -275,15 +392,16 @@ func (h *shared) loop(ctx context.Context) {
 		})
 	}
 	if h.goes = false; h.left.Load() {
-		h.iso.Load().Ask(v8.AskEnd)
+		h.ask(v8.AskEnd)
 	}
 }
 
 // attach has a be told of the page's scripts from now on.
-func (h *shared) attach(a *debugger, iso *v8.Isolate) {
-	if h.d == nil {
-		h.d = iso.Debug()
-		h.d.On = v8.Debugged{Paused: h.stopped, Compiled: h.parsed, Failed: h.failed, Skips: h.skips, Ignored: h.ignored, Enters: h.enters, Begins: h.begins}
+func (h *shared) attach(a *debugger) {
+	for _, e := range h.all() {
+		if e.d == nil {
+			h.debug(e)
+		}
 	}
 	h.agents = append(h.agents, a)
 	h.activate(0)
@@ -301,18 +419,21 @@ func (h *shared) detach(a *debugger) {
 			h.goes = true
 		}
 	}
-	if len(h.agents) == 0 && h.d != nil {
+	if len(h.agents) == 0 {
 		h.clearTo()
-		h.next, h.active = false, 0
-		h.d.Close()
-		h.d = nil
+		h.next, h.active, h.d = false, 0, nil
+		for _, e := range h.all() {
+			if e.d != nil {
+				e.d.Close()
+				e.d = nil
+			}
+		}
 	}
 }
 
 // chain has the engine keep the chains of calls that the longest wish needs.
 func (h *shared) chain() {
-	iso := h.iso.Load()
-	if iso == nil || h.left.Load() {
+	if h.left.Load() {
 		return
 	}
 	n := 0
@@ -321,14 +442,20 @@ func (h *shared) chain() {
 			n = max(n, s.debug.depth)
 		}
 	}
-	iso.KeepChains(n)
-	iso.LimitChains(-1, h.page.Runtime.StackLimit())
+	for _, e := range h.all() {
+		e.iso.KeepChains(n)
+		if n > 0 {
+			e.iso.LimitChains(-1, e.page.Runtime.StackLimit())
+		}
+	}
 }
 
 func (h *shared) activate(n int) {
 	h.active += n
-	h.d.Off = h.active == 0
-	h.d.Tune()
+	h.debuggers(func(d *v8.Debugger) {
+		d.Off = h.active == 0
+		d.Tune()
+	})
 }
 
 func (h *shared) accepts() bool {
@@ -338,23 +465,14 @@ func (h *shared) accepts() bool {
 	})
 }
 
-func (h *shared) parsed(s *v8.Script) {
+func (h *shared) parsed(e *engine, s *v8.Script, failed bool) {
 	if !h.enter() {
 		return
 	}
 	defer h.exit()
+	defer h.in(e)()
 	for _, a := range slices.Clone(h.agents) {
-		a.parsed(s, false)
-	}
-}
-
-func (h *shared) failed(s *v8.Script) {
-	if !h.enter() {
-		return
-	}
-	defer h.exit()
-	for _, a := range slices.Clone(h.agents) {
-		a.parsed(s, true)
+		a.parsed(s, failed)
 	}
 }
 
@@ -384,7 +502,7 @@ func (h *shared) enters(s *v8.Script, from, to v8.Spot) bool {
 }
 
 // stopped is V8Debugger::handleProgramBreak.
-func (h *shared) stopped(ctx context.Context, p *v8.Pause) {
+func (h *shared) stopped(ctx context.Context, e *engine, p *v8.Pause) {
 	if !h.enter() {
 		return
 	}
@@ -392,9 +510,10 @@ func (h *shared) stopped(ctx context.Context, p *v8.Pause) {
 	if h.paused {
 		return
 	}
+	defer h.in(e)()
 	if h.next {
 		h.next = false
-		h.d.StopAtCall(false)
+		h.debuggers(func(d *v8.Debugger) { d.StopAtCall(false) })
 		// Why is with who asked for it: "other" isn't added (V8's kAgent).
 	}
 	if !h.accepts() {
@@ -424,7 +543,7 @@ func (h *shared) stopped(ctx context.Context, p *v8.Pause) {
 }
 
 // begins is V8Debugger::BreakOnInstrumentation.
-func (h *shared) begins(ctx context.Context, id int) v8.After {
+func (h *shared) begins(ctx context.Context, e *engine, id int) v8.After {
 	if !h.enter() {
 		return v8.AfterNone
 	}
@@ -432,6 +551,7 @@ func (h *shared) begins(ctx context.Context, id int) v8.After {
 	if h.paused || !h.accepts() {
 		return v8.AfterNone
 	}
+	defer h.in(e)()
 	h.paused, h.first, h.pauses, h.ctx = true, true, false, ctx
 	for _, a := range slices.Clone(h.agents) {
 		if !a.skipAll {
@@ -472,13 +592,13 @@ func (h *shared) goOn(end bool) {
 		h.goes = true
 	}
 	if end {
-		h.iso.Load().Ask(v8.AskEnd)
+		h.at.iso.Ask(v8.AskEnd)
 	}
 }
 
 func (h *shared) clearTo() {
 	if h.toPlace != nil {
-		h.d.RemoveBreakpoint(h.toPlace.ID)
+		h.removeBreakpoint(h.toPlace.ID)
 		h.toPlace, h.toFrame = nil, nil
 	}
 }
@@ -489,7 +609,7 @@ func (h *shared) atNextCall(on bool) {
 		return
 	}
 	h.next = on
-	h.d.StopAtCall(on)
+	h.debuggers(func(d *v8.Debugger) { d.StopAtCall(on) })
 }
 
 // BreakProgram stops the script that runs now, for a reason of the protocol's, such as
@@ -500,12 +620,14 @@ func (s *Session) BreakProgram(reason string, data any) {
 		return
 	}
 	defer a.h.exit()
-	if a.skipAll || a.h.paused || !a.h.d.CanPause() {
+	was, h := a.why, a.h
+	e := h.running()
+	if a.skipAll || h.paused || e == nil {
 		return
 	}
-	was, h := a.why, a.h
+	defer h.in(e)()
 	a.why = []because{{reason, data}}
-	iso := h.iso.Load()
+	iso := e.iso
 	if err := h.d.PauseNow(iso.Context(), 0); err != nil && strings.Contains(err.Error(), v8.Terminated.Error()) {
 		iso.Ask(v8.AskEnd)
 	}

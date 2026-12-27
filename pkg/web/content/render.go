@@ -591,6 +591,7 @@ type Page struct {
 
 	forFrame    *frame // that it is for, in the page around; see engines.go
 	frameOf     *Page
+	numbers     *v8.Numbers // of the scripts here and in the frames
 	engineWatch []*func(sub *Page, came bool)
 	frameSaid   []*js.Message
 }
@@ -1713,6 +1714,9 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		if errors.Is(err, fetch.ErrCORS) {
 			p.refused(err, dest, meta.URL)
 		}
+		if dest == "script" && !from.module && res != nil && res.Header != nil && statusOf(err) != 0 && !runnable(res.Header) {
+			err = refuseScript(res, err)
+		}
 		return nil, meta, err
 	}
 	if meta.Status == 0 {
@@ -1720,11 +1724,11 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	}
 	if dest == "script" && from.module && res.Header != nil {
 		if err := moduleType(from.kind, fetch.ContentType(res.Header)); err != nil {
-			p.AddConsole("error", err.Error())
+			p.noteEntry(ConsoleEntry{Source: FromJavaScript, Level: "error", Text: err.Error(), URL: res.URL, Request: res.Request})
 			return nil, meta, err
 		}
 	} else if dest == "script" && res.Header != nil && abs.Scheme != "blob" && !runnable(res.Header) {
-		return nil, meta, fmt.Errorf("script %s: refused, its type is %q", abs, fetch.ContentType(res.Header))
+		return nil, meta, refuseScript(res, fmt.Errorf("script %s: refused, its type is %q", abs, fetch.ContentType(res.Header)))
 	}
 	if dest == "style" && res.Header != nil && (abs.Scheme == "http" || abs.Scheme == "https") {
 		final, uerr := url.Parse(res.URL)

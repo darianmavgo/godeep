@@ -159,7 +159,7 @@ func (s *callSite) typeName() string {
 		return ""
 	case value.KindFunction:
 		f := s.this.Fn()
-		if f.Name != "" && (f.IsClass || f.IsCtor()) {
+		if f.Name != "" {
 			return f.Name
 		}
 		return "Function"
@@ -175,15 +175,33 @@ func (s *callSite) typeName() string {
 		if s.this.Obj().ProxyData() != nil {
 			return "Proxy"
 		}
-		for p := s.this.Obj(); p != nil && p.ProxyData() == nil; p = p.Proto {
-			if d := p.GetOwnDescriptor(value.SymToStringTag.Key); d != nil {
-				if !d.IsAccessor() && d.Value.Kind() == value.KindString {
-					return d.Value.Str()
+		o := s.this.Obj()
+		if p := o.Proto; p != nil && p.ProxyData() == nil {
+			// What a function without a superclass has made is named after that, whatever its tag.
+			if d := p.GetOwnDescriptor("constructor"); d != nil && !d.IsAccessor() && d.Value.Kind() == value.KindFunction {
+				f := d.Value.Fn()
+				if b, ok := f.Bytecode.(*ignition.BytecodeArray); ok && !b.IsDerived && f.Name != "" && f.Name != "Object" {
+					return f.Name
 				}
-				break
 			}
 		}
-		return ignition.CtorName(s.this.Obj())
+		for p := o; p != nil && p.ProxyData() == nil; p = p.Proto {
+			if d := p.GetOwnDescriptor(value.SymToStringTag.Key); d != nil && !d.IsAccessor() && d.Value.Kind() == value.KindString {
+				return d.Value.Str()
+			}
+			if p == o { // a prototype is no instance of its own constructor
+				continue
+			}
+			if d := p.GetOwnDescriptor("constructor"); d != nil && !d.IsAccessor() && d.Value.Kind() == value.KindFunction {
+				if n := d.Value.Fn().Name; n != "" && n != "Object" {
+					return n
+				}
+			}
+		}
+		if o.Data == nil {
+			return "Object"
+		}
+		return ignition.CtorName(o)
 	}
 	return "Object"
 }
@@ -208,21 +226,42 @@ func (iso *Isolate) inferredMethod(s *callSite) string {
 	default:
 		return ""
 	}
-	for depth := 0; o != nil && depth < 10; depth++ {
-		if o.ProxyData() != nil {
-			return ""
+	is := func(p *value.Object, k string) bool {
+		i := p.Shape.Lookup(k)
+		return i >= 0 && p.Slots[i].Kind() == value.KindFunction && p.Slots[i].Fn() == s.fn
+	}
+	own := s.fn.Name
+	if own == "" {
+		own = s.inferred()
+		own = own[strings.LastIndexByte(own, '.')+1:]
+	}
+	if own != "" {
+		for p, depth := o, 0; p != nil && depth < 10 && p.ProxyData() == nil; p, depth = p.Proto, depth+1 {
+			if p.Shape.Lookup(own) >= 0 {
+				if is(p, own) {
+					s.method = own
+					return own
+				}
+				break
+			}
 		}
-		for _, k := range o.OwnKeys(true) {
-			i := o.Shape.Lookup(k)
-			if i < 0 {
+	}
+	found := ""
+	for depth := 0; o != nil && depth < 10 && o.ProxyData() == nil; depth++ {
+		for _, k := range o.OwnKeys(false) {
+			if value.IsSymbolKey(k) || k == found || !is(o, k) {
 				continue
 			}
-			if v := o.Slots[i]; v.Kind() == value.KindFunction && v.Fn() == s.fn {
-				s.method = k
-				return k
+			if found != "" { // it has two names
+				return ""
 			}
+			found = k
 		}
 		o = o.Proto
+	}
+	if found != "" {
+		s.method = found
+		return found
 	}
 	return s.method
 }
@@ -424,7 +463,7 @@ func (iso *Isolate) siteString(s *callSite) string {
 			fn = t + ".<anonymous>"
 		case fn == "":
 			fn = "<anonymous>"
-		case t != "" && t != fn && isIdent(strings.TrimPrefix(fn, "#")):
+		case t != "" && t != fn && fn[0] != '#' && isIdent(fn):
 			fn = t + "." + fn
 		}
 		fn += alias

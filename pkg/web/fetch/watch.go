@@ -220,7 +220,7 @@ type StackFrame struct {
 	Function, URL string
 	Line, Column  int  // from 1
 	Async         bool // it awaits what the ones before it do
-	Script        int  // the script's number in the engine of the tab's page; 0: it's gone, -1: a frame's
+	Script        int  // the script's number, of those of the page and its frames; 0: it's gone
 }
 
 // Answered is the head of an answer.

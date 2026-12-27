@@ -43,6 +43,14 @@ func (r *scripts) come(p *content.Page) {
 	}
 	w := r.newWorld(p, newInspector(p.Runtime))
 	r.frames = append(r.frames, w)
+	if h := r.s.shared.Load(); h != nil {
+		e := h.come(p)
+		defer func() { // after the context has been announced
+			if d := r.s.debug; d != nil && d.h == h {
+				d.came(e)
+			}
+		}()
+	}
 	if r.on && !r.quiet {
 		r.announce(w)
 		for _, m := range r.listen(w) {
@@ -65,6 +73,9 @@ func (r *scripts) gone(p *content.Page) {
 		if r.on {
 			r.s.Event("Runtime.executionContextDestroyed", map[string]any{"executionContextId": w.id, "executionContextUniqueId": r.unique(w)})
 		}
+	}
+	if h := r.s.shared.Load(); h != nil {
+		h.goesAway(p)
 	}
 	left := func(w *world) bool { return w.page == p }
 	r.frames, r.others = slices.DeleteFunc(r.frames, left), slices.DeleteFunc(r.others, left)
