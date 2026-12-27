@@ -91,7 +91,7 @@ func (w *Tab) paintPaused(gtx layout.Context, size image.Point, scale float64) {
 		v.size, v.scale = size, scale
 		v.op = paint.NewImageOp(img)
 	}
-	drawAt(gtx, v.op, size, 0)
+	drawAt(gtx, v.op, size, 0, 0)
 }
 
 // pausedEvent is for a page that the debugger holds: it hears of no key and no button, not

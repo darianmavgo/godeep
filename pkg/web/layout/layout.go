@@ -34,6 +34,7 @@ type Box struct {
 	Margin      [4]float64
 	Focused     bool
 	Pinned      bool        // it stays in place when the page scrolls
+	across      float64     // how far PinAcross has moved it
 	end         margins     // those at the bottom of what is in it, which stick out of it
 	abs         []*absChild // the elements out of the flow that are placed in it
 	CaretX      float64
