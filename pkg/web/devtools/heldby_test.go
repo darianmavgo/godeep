@@ -56,7 +56,7 @@ func TestHeldBy(t *testing.T) {
 			var img *image.NRGBA
 			if i == 0 {
 				n := o.b.page.Doc.ByID(id)
-				info := (highlighter{o.s.Nodes(), 1}).heldBy(n, &heldConfig{ShowPositionAreaGrid: true})
+				info := (highlighter{t: o.s.Nodes(), zoom: 1}).heldBy(n, &heldConfig{ShowPositionAreaGrid: true})
 				if info == nil {
 					t.Fatalf("%s goes by nothing", id)
 				}

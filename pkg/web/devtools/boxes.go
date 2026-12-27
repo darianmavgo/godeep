@@ -76,7 +76,7 @@ func (d *tree) boxModel(c *Call) (any, error) {
 		"content": q.Content, "padding": q.Padding, "border": q.Border, "margin": q.Margin,
 		"width": math.Round(q.Width), "height": math.Round(q.Height),
 	}
-	if bounds, shape, around, ok := (highlighter{d.t, 1}).shape(n); ok {
+	if bounds, shape, around, ok := (highlighter{t: d.t, zoom: 1}).shape(n); ok {
 		if around == nil {
 			around = []any{}
 		}
