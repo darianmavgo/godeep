@@ -14,6 +14,7 @@ package content
 import (
 	"container/list"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"image"
@@ -86,20 +87,21 @@ func runPool(ctx context.Context, spawn spawnFunc, workers, n int, fn func(ctx c
 
 // decodedImageEntry is one entry in decodedImageCache.
 type decodedImageEntry struct {
-	key   string
+	key   [sha256.Size]byte
 	img   image.Image
 	bytes int64
 }
 
 // decodedImageCache is a thread-safe, bounded LRU cache of decoded images
-// keyed by resolved absolute URL.
+// keyed by the hash of the file: whether a page may have it, and whether the site has a
+// newer one, is for the fetcher to say.
 type decodedImageCache struct {
 	mu         sync.Mutex
 	maxEntries int
 	maxBytes   int64
 	bytes      int64
 	ll         *list.List
-	entries    map[string]*list.Element
+	entries    map[[sha256.Size]byte]*list.Element
 }
 
 func newDecodedImageCache(maxEntries int, maxBytes int64) *decodedImageCache {
@@ -107,11 +109,11 @@ func newDecodedImageCache(maxEntries int, maxBytes int64) *decodedImageCache {
 		maxEntries: maxEntries,
 		maxBytes:   maxBytes,
 		ll:         list.New(),
-		entries:    make(map[string]*list.Element),
+		entries:    make(map[[sha256.Size]byte]*list.Element),
 	}
 }
 
-func (c *decodedImageCache) get(key string) (image.Image, bool) {
+func (c *decodedImageCache) get(key [sha256.Size]byte) (image.Image, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if elem, ok := c.entries[key]; ok {
@@ -121,12 +123,7 @@ func (c *decodedImageCache) get(key string) (image.Image, bool) {
 	return nil, false
 }
 
-func (c *decodedImageCache) has(key string) bool {
-	_, ok := c.get(key)
-	return ok
-}
-
-func (c *decodedImageCache) put(key string, img image.Image) {
+func (c *decodedImageCache) put(key [sha256.Size]byte, img image.Image) {
 	sz := imagePixelBytes(img)
 	if sz <= 0 || sz > c.maxBytes {
 		return
@@ -160,7 +157,7 @@ func (c *decodedImageCache) clear() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.ll.Init()
-	c.entries = make(map[string]*list.Element)
+	c.entries = make(map[[sha256.Size]byte]*list.Element)
 	c.bytes = 0
 }
 
@@ -210,30 +207,23 @@ func resolveImageCacheKey(base *url.URL, ref string) string {
 
 var defaultImageCache = newDecodedImageCache(imgCacheMaxEntries, imgCacheMaxBytes)
 
-// fetchImage fetches and decodes one image, returning a
-// cached decoded image immediately when the resolved URL is already in the LRU.
-func fetchImage(ctx context.Context, base *url.URL, ref string, f *fetch.Fetcher) (image.Image, error) {
-	cacheKey := resolveImageCacheKey(base, ref)
-	if cacheKey != "" {
-		if img, ok := defaultImageCache.get(cacheKey); ok {
-			return img, nil
-		}
+// decodeImage decodes the file b, which is known as ref, unless that has been done before.
+// The same file is two pictures if a page may read the one (setReadable) and not the other.
+func decodeImage(ref string, b []byte, readable bool) (img image.Image, key [sha256.Size]byte, err error) {
+	if key = sha256.Sum256(b); readable {
+		key[0]++
 	}
-	b, err := readRef(ctx, base, ref, f)
-	if err != nil {
-		return nil, err
+	if img, ok := defaultImageCache.get(key); ok {
+		return img, key, nil
 	}
-	img, err := skia.DecodePicture(b)
-	if err != nil {
-		return nil, fmt.Errorf("image %s: %v", ref, err)
+	if img, err = skia.DecodePicture(b); err != nil {
+		return nil, key, fmt.Errorf("image %s: %v", ref, err)
 	}
 	if img == nil {
-		return nil, fmt.Errorf("image %s: empty", ref)
+		return nil, key, fmt.Errorf("image %s: empty", ref)
 	}
-	if cacheKey != "" {
-		defaultImageCache.put(cacheKey, img)
-	}
-	return img, nil
+	defaultImageCache.put(key, img)
+	return img, key, nil
 }
 
 // fetchImageJob fetches and decodes one image job through the page's
@@ -282,19 +272,8 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 		return nil, fmt.Errorf("image %s: no such blob", j.ref)
 	}
 	cacheKey, own, cors := p.imageKey(j)
-	past := false
-	if _, had := p.hadImages.Load(cacheKey); !had && cacheKey != "" && fetch.Watching(ctx) {
-		if past = fetch.PastKept(ctx); !past && defaultImageCache.has(cacheKey) { // the developer tools show it all the same
-			b, meta, err := p.fetchSubresourceWithMeta(fetch.OnlyKept(ctx), j.ref, "image", j.from, p.fetcher.AcceptImage(), j.referrer, j.referrerPolicy, j.mask)
-			if err == nil && meta.URL != "" {
-				p.AddNetwork(NetworkEntry{Kind: "image", Method: http.MethodGet, URL: meta.URL, Status: meta.Status, Request: meta.Request, Bytes: len(b), Referer: meta.Referer, Origin: meta.Origin})
-			}
-		}
-	}
-	if !past {
-		if img, err := p.cachedImage(j); img != nil || err != nil {
-			return img, err
-		}
+	if img, err := p.cachedImage(j); img != nil || err != nil {
+		return img, err
 	}
 	start := time.Now()
 	b, meta, err := p.fetchSubresourceWithMeta(ctx, j.ref, "image", j.from, p.fetcher.AcceptImage(), j.referrer, j.referrerPolicy, j.mask)
@@ -323,12 +302,9 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 	if err != nil {
 		return nil, err
 	}
-	img, err := skia.DecodePicture(b)
+	img, sum, err := decodeImage(j.ref, b, meta.Readable)
 	if err != nil {
-		return nil, fmt.Errorf("image %s: %v", j.ref, err)
-	}
-	if img == nil {
-		return nil, fmt.Errorf("image %s: empty", j.ref)
+		return nil, err
 	}
 	shown := p.ofPage(img)
 	if meta.Readable {
@@ -337,13 +313,12 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 		return shown, nil // sent on to another origin: not one for the cache
 	}
 	if cacheKey != "" {
-		defaultImageCache.put(cacheKey, img)
-		p.hadImages.Store(cacheKey, true)
+		p.hadImages.Store(cacheKey, sum)
 	}
 	return shown, nil
 }
 
-// imageKey is the name of j's picture in the cache, "" if it has none, whether
+// imageKey is the name of j's picture in p.hadImages, "" if it has none, whether
 // it is of the page's origin, and whether it is loaded with CORS. Which
 // pictures scripts may read (from a canvas) goes by how each was loaded, so one
 // loaded with CORS is another picture than one without.
@@ -359,14 +334,19 @@ func (p *Page) imageKey(j *imageJob) (key string, own, cors bool) {
 	return key, own, false
 }
 
-// cachedImage is j's picture if it is in the cache. The error is why the page
+// cachedImage is j's picture if the page has loaded it before and it is still there
+// (ImageLoader::ShouldLoadImmediately): a page has one once. The error is why the page
 // may not have it.
 func (p *Page) cachedImage(j *imageJob) (image.Image, error) {
 	key, own, cors := p.imageKey(j)
 	if key == "" {
 		return nil, nil
 	}
-	img, ok := defaultImageCache.get(key)
+	sum, ok := p.hadImages.Load(key)
+	if !ok {
+		return nil, nil
+	}
+	img, ok := defaultImageCache.get(sum.([sha256.Size]byte))
 	if !ok {
 		return nil, nil
 	}
@@ -380,21 +360,14 @@ func (p *Page) cachedImage(j *imageJob) (image.Image, error) {
 	if own || cors {
 		p.setReadable(img)
 	}
-	p.hadImages.Store(key, true)
 	return img, nil
 }
 
-// atHand is j's picture if the page has loaded it before and it is still there
-// (ImageLoader::ShouldLoadImmediately). Pictures that only other pages have
-// loaded aren't: a page could tell by them where the user was.
+// atHand is cachedImage, nil if the page may not have it: the download says so then.
 func (p *Page) atHand(j *imageJob) image.Image {
-	key, _, _ := p.imageKey(j)
-	if _, ok := p.hadImages.Load(key); !ok || key == "" {
-		return nil
-	}
 	img, err := p.cachedImage(j)
 	if err != nil {
-		return nil // the download says so
+		return nil
 	}
 	return img
 }
@@ -611,7 +584,10 @@ func (p *Page) attachStyleImages(changed []*css.Style) {
 			var img image.Image
 			err := p.subresourceAllowed(p.from(nil), "image", &url.URL{Scheme: "data"}, nil)
 			if err == nil {
-				img, err = fetchImage(context.Background(), p.Base, ref, nil)
+				var b []byte
+				if b, err = decodeData(ref); err == nil {
+					img, _, err = decodeImage(ref, b, true)
+				}
 			}
 			if p.urlImages == nil {
 				p.urlImages = map[string]image.Image{}
