@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1398 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1399 capabilities of 176 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -406,7 +406,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| boot crash detection and auto-revert to stable | 2026-12-27 10:59 |  |  | added known-good fallback and commit ID labels on all GoDeep boot menu entries; deploying GoBoot+GoDeep to Mac now |
+| boot crash detection and auto-revert to stable | 2026-12-27 10:59 |  | 2026-12-27 11:38 | confirmed on M1 Pro: stage2=goboot-bbcedad8 booted bbcedad8, boothealthd confirmed healthy at 15.0s and saved GODEEPDATA:/godeep/lastgood/Image.gz (99818 KB); slot status shows lastgood+health; menu shows commit IDs on all GoDeep entries |
 | boot: ADT mapping check | 2026-12-11 22:49 | n/a | 2026-12-11 22:58 | Boot of d299b55 on 2026-12-11 22:58 (photo IMG_2464): the MMU refuses the ADT at 0x10005078000 with PAR 0x903 (address size fault, level 1); fix 1 (clean tables, TLBI ALLE2) still faults, fix 2 (no 1 GB blocks, pgtable SplitMemoryGB) works (PAR 0x4400010005078b00), and boot then reads boot_args and the ADT. Left: make fix 2 the default and drop the probe. |
 | embedded kernel over 64 MB | 2026-12-23 19:58 | n/a |  | GoBoot read only 64 MB of the payloads in boot.bin, and godeep's Image is 76.8 MB packed: now up to 256 MB. Builds; not booted. |
 | macOS direct boot | 2026-12-26 14:15 |  |  | Fixed ADT lookup bug: M1 Pro boot NOR flash is /arm-io/spi1/spinor/anvram (not /arm-io/spi0); added nvram.FindInADT to discover spi*/spinor/anvram and its exact reg offset/size from live ADT, and added 5s pause on bootMacOS error in cmd/goboot/boot.go so errors stay readable before reboot. Host 50x -race on pkg/goboot/nvram passed; not yet tested on native Mac (needs make goboot + boot.bin update). |
@@ -1019,6 +1019,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | extended desktop on a second monitor | 2026-12-16 20:45 |  | 2026-12-17 17:38 | TestDesktop on a 1920x1080 ViewSonic over HDMI: a workspace of its own, a terminal opened on it, the port extends the desktop. Nobody has used it by hand yet. |
 | floating windows: title buttons, resize by edges, halves | 2026-12-17 07:21 |  | 2026-12-17 07:27 | Title buttons and the live switch to tiling seen in pictures of the 07:27 boot. Left: resizing by edges and halves by hand |
 | fullscreen top-edge menu bar reveal and window switch | 2026-12-21 17:56 |  |  | Fixed kernel/wm barVisible() so top menu bar auto-reveals when moving pointer to top edge in fullscreen (macOS parity) and immediately reappears when switching focus to a non-fullscreen window like Doc; verified 3x with TestFullscreenBarRevealAndSwitch |
+| half-screen default terminal and side-by-side placement | 2026-12-27 11:37 |  | 2026-12-27 11:38 | Mac, 805d5dc9 (3456x2234, floating mode): term1 opened at [16,90]..[1716,2078] (left 1/2, 65x33 grid from frame 0) leaving the entire right 1/2 open; term2 opened in the right 1/2 with zero overlap; after closing term2, launching gomium placed it flush top-and-bottom in the right 1/2 beside term1 even with SetOwnBar hiding the WM title bar. |
 | house look: rounded windows, menus and notices as cards | 2026-12-17 06:13 |  | 2026-12-17 09:31 | Rounded windows, card menus and notices looked at in the 09:31 boot's pictures, in both modes. Left: what the corners cost when a full screen is drawn, not measured on the Mac. |
 | macOS Cmd+Tab app switcher & Cmd+grave app window cycling | 2026-12-26 19:41 |  |  | Built and booted in 6b04abee on M1 Pro (bar verified); Cmd+Tab HUD and Cmd+grave cycling need interactive keyboard test on Mac. |
 | macOS Dock (auto-hide, running dots, minimized chips, Trash drop) | 2026-12-26 19:50 |  | 2026-12-26 19:53 | Booted 517ebf31 on M1 Pro; visually verified bottom Dock pill (Fi/Te/Go/Ed/Ac/Se + separator + Tr) in bin/gooutside-shot.jpg and live dock status CLI. |

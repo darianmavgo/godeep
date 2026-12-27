@@ -1012,11 +1012,33 @@ func (m *Manager) NewWindow(ctx context.Context, title string, w, h int) (*Windo
 	return m.NewWindowOn(ctx, title, w, h, 0)
 }
 
+type openPlace int
+
+const (
+	openDefault openPlace = iota
+	openHalf
+	openBeside
+)
+
 // NewWindowOn opens a window on workspace ws (1..10; 0: the current one).
 // On another workspace it neither takes the focus nor moves the current
 // workspace's tiles: it is there when you switch to it.
 func (m *Manager) NewWindowOn(ctx context.Context, title string, w, h, ws int) (*Window, error) {
 	return m.open(ctx, title, w, h, ws, false)
+}
+
+// NewHalfWindowOn opens a window sized to one half of the work area in
+// floating mode (leaving room beside it for another window), or tiles normally
+// when Theme.Tiling is enabled.
+func (m *Manager) NewHalfWindowOn(ctx context.Context, title string, w, h, ws int) (*Window, error) {
+	return m.openAs(ctx, title, w, h, ws, false, onTop{}, openHalf)
+}
+
+// NewWindowBeside opens a window in the unoccupied half of the work area when
+// exactly one half is occupied in floating mode; otherwise it uses default
+// placement (or tiles normally when Theme.Tiling is enabled).
+func (m *Manager) NewWindowBeside(ctx context.Context, title string, w, h int) (*Window, error) {
+	return m.openAs(ctx, title, w, h, 0, false, onTop{}, openBeside)
 }
 
 // NewFloating opens a window above the tiles, centered, a little higher
@@ -1026,17 +1048,17 @@ func (m *Manager) NewFloating(ctx context.Context, title string, w, h int) (*Win
 }
 
 func (m *Manager) open(ctx context.Context, title string, w, h, ws int, float bool) (*Window, error) {
-	return m.openAs(ctx, title, w, h, ws, float, onTop{})
+	return m.openAs(ctx, title, w, h, ws, float, onTop{}, openDefault)
 }
 
-func (m *Manager) openAs(ctx context.Context, title string, w, h, ws int, float bool, ov onTop) (*Window, error) {
+func (m *Manager) openAs(ctx context.Context, title string, w, h, ws int, float bool, ov onTop, place openPlace) (*Window, error) {
 	if ws < 0 || ws > 10 {
 		return nil, errors.New("wm: bad workspace")
 	}
 	if w < 1 || h < 1 || w > 8192 || h > 8192 {
 		return nil, errors.New("wm: bad window size")
 	}
-	win := &Window{m: m, title: title, w: w, h: h, pix: make([]byte, 4*w*h), shown: make([]byte, 4*w*h),
+	win := &Window{m: m, title: title, w: w, h: h,
 		events: make(chan input.Event, 64), closeReq: make(chan struct{}, 1), resizeCh: make(chan image.Point, 1), drops: make(chan Drop, 1)}
 	win.titleAtomic.Store(&title)
 	err := m.do(ctx, func() {
@@ -1045,21 +1067,46 @@ func (m *Manager) openAs(ctx context.Context, title string, w, h, ws int, float 
 			win.ws = ws
 		}
 		win.floating, win.panel = float || !m.th.Tiling, float
-		n := m.next % 8
-		m.next++
 		g := m.th.Gap
 		work := m.workRect(win.ws)
-		win.at = work.Min.Add(image.Pt(g+g*n, g+m.th.TitleH+g*n))
-		if float {
-			m.next--
-			win.at = m.centered(win)
-			win.at.Y -= max(0, win.at.Y-work.Min.Y) / 3
+		placedHalf := false
+		if !float && !ov.on && win.floating && m.size.X > 0 && m.size.Y > 0 {
+			switch place {
+			case openHalf:
+				mode, _, _ := m.pickHalfSide(win.ws)
+				slot := snapRectFor(work, mode, m.th.GapsOut, m.th.GapsIn)
+				win.w = max(1, min(8192, slot.Dx()-2*m.th.BorderW))
+				win.h = max(1, min(8192, slot.Dy()-win.titleH()-2*m.th.BorderW))
+				win.at = image.Pt(slot.Min.X+m.th.BorderW, slot.Min.Y+win.titleH()+m.th.BorderW)
+				placedHalf = true
+			case openBeside:
+				mode, leftOcc, rightOcc := m.pickHalfSide(win.ws)
+				if leftOcc != rightOcc {
+					slot := snapRectFor(work, mode, m.th.GapsOut, m.th.GapsIn)
+					win.w = max(1, min(8192, slot.Dx()-2*m.th.BorderW))
+					win.h = max(1, min(8192, slot.Dy()-win.titleH()-2*m.th.BorderW))
+					win.at = image.Pt(slot.Min.X+m.th.BorderW, slot.Min.Y+win.titleH()+m.th.BorderW)
+					placedHalf = true
+				}
+			}
+		}
+		if !placedHalf {
+			n := m.next % 8
+			m.next++
+			win.at = work.Min.Add(image.Pt(g+g*n, g+m.th.TitleH+g*n))
+			if float {
+				m.next--
+				win.at = m.centered(win)
+				win.at.Y -= max(0, win.at.Y-work.Min.Y) / 3
+			}
 		}
 		// keep it on screen when the screen is small
 		if m.size.X > 0 {
-			win.at.X = max(work.Min.X+m.th.BorderW, min(win.at.X, work.Max.X-w-m.th.BorderW))
-			win.at.Y = max(work.Min.Y+m.th.TitleH+m.th.BorderW, min(win.at.Y, work.Max.Y-h-m.th.BorderW))
+			win.at.X = max(work.Min.X+m.th.BorderW, min(win.at.X, work.Max.X-win.w-m.th.BorderW))
+			win.at.Y = max(work.Min.Y+m.th.TitleH+m.th.BorderW, min(win.at.Y, work.Max.Y-win.h-m.th.BorderW))
 		}
+		win.pix = make([]byte, 4*win.w*win.h)
+		win.shown = make([]byte, 4*win.w*win.h)
 		if ov.on {
 			win.over, win.own.on, win.sticky = ov, true, true
 			win.at = win.corner(work)

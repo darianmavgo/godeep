@@ -19,7 +19,7 @@ type onTop struct {
 // NewOver opens a window above all others, in the lower right corner and without
 // the focus. It keeps the shape of size shape, and gets no smaller than least.
 func (m *Manager) NewOver(ctx context.Context, title string, w, h int, shape, least image.Point) (*Window, error) {
-	return m.openAs(ctx, title, w, h, 0, true, onTop{on: true, shape: shape, least: least})
+	return m.openAs(ctx, title, w, h, 0, true, onTop{on: true, shape: shape, least: least}, openDefault)
 }
 
 // SetUses says where in its contents a window of NewOver takes the pointer.
