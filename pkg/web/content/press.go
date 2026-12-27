@@ -354,10 +354,7 @@ func (p *Page) CancelPress() {
 	if p == nil || !p.press.held {
 		return
 	}
-	if p.dragging != nil && !p.dragging.taken {
-		p.CancelDrag()
-		return
-	}
+	p.CancelDrag()
 	if p.press.finger != nil {
 		p.FingersCancel()
 		return

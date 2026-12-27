@@ -66,6 +66,17 @@ func (in *input) taker(p *content.Page) {
 	}
 }
 
+// giveUp ends the drag that the mouse has begun, if there is one.
+func (in *input) giveUp(c *Call) (any, error) {
+	return in.act(c, content.Held{}, func(p *content.Page, _ *dom.Node) (res content.ClickResult) {
+		if p.Dragging() {
+			p.CancelDrag()
+			res.Changed = true
+		}
+		return res
+	})
+}
+
 func (in *input) drag(c *Call) (any, error) {
 	var a struct {
 		Type      string

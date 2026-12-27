@@ -558,13 +558,12 @@ func (p *Page) DragCancel(docX, docY float64) {
 	p.dragOver = nil
 }
 
-// CancelDrag gives a drag up, as the key Escape does.
+// CancelDrag gives a drag up, as the key Escape does. The button is still down.
 func (p *Page) CancelDrag() {
 	if d := p.dragging; d != nil && !d.taken {
-		if p.dragOver != nil {
-			p.dragOver.op = 0
-		}
-		p.letDragGo(nil)
+		x, y := p.dragLast[0], p.dragLast[1]
+		p.DragLeave(x, y)
+		p.DragEnd(x, y, 0)
 	}
 }
 

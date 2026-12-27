@@ -128,6 +128,10 @@ func TestDrag(t *testing.T) {
 		{"js", `getSelection().selectAllChildren(s)`}, {"down", "20,160"}, {"to", "60,170"}, {"dispatchDragEvent", `{"type":"dragCancel","x":260,"y":30,` + plain + `}`}, {"up", "60,170"},
 		{"down", "10,10"}, {"to", "30,20"}, {"dispatchDragEvent", `{"type":"dragCancel","x":260,"y":30,` + plain + `}`}, {"up", "30,20"},
 		{"setInterceptDrags", `{"enabled":false}`}, {"down", "10,10"}, {"to", "260,30"}, {"up", "260,30"},
+		// Given up, by the client and with Escape.
+		{"cancelDragging", `{}`},
+		{"down", "10,10"}, {"to", "260,30"}, {"cancelDragging", `{}`}, {"up", "260,30"}, {"to", "261,30"},
+		{"down", "10,10"}, {"to", "260,30"}, {"dispatchKeyEvent", `{"type":"rawKeyDown","key":"Escape","code":"Escape","windowsVirtualKeyCode":27}`}, {"up", "260,30"}, {"to", "261,30"},
 	}
 	say := func(c asker) string {
 		var b strings.Builder
