@@ -101,14 +101,14 @@ func (in *input) tap(c *Call) (any, error) {
 		}
 		if a.Source == "mouse" {
 			g.send(stay, func(p *content.Page, focused *dom.Node) content.ClickResult {
-				_, _, left, top := p.Viewport()
+				x, y := pointOnPage(p, a.X, a.Y)
 				p.Held, p.Extend, p.NewTab = content.Held{}, false, false
-				p.MouseMove(a.X+left, a.Y+top)
-				return p.Press(a.X+left, a.Y+top, focused)
+				p.MouseMove(x, y)
+				return p.Press(x, y, focused)
 			}, func() {
 				g.send(gestureStep, func(p *content.Page, focused *dom.Node) content.ClickResult {
-					_, _, left, top := p.Viewport()
-					return p.Release(a.X+left, a.Y+top, focused)
+					x, y := pointOnPage(p, a.X, a.Y)
+					return p.Release(x, y, focused)
 				}, one)
 			})
 			return
@@ -253,8 +253,8 @@ func (g *gesture) along(ways [][2]float64, speed, x, y float64, finger bool, nex
 			if finger {
 				return p.FingersMove(onPage(p, []content.Finger{fingerAt(fingerOne, time.Time{}, x+toX, y+toY)}))
 			} else if byX != 0 || byY != 0 {
-				_, _, left, top := p.Viewport()
-				return wheel(p, x+left, y+top, -byX, -byY)
+				docX, docY := pointOnPage(p, x, y)
+				return wheel(p, docX, docY, -byX, -byY)
 			}
 			return res
 		}, func() {
@@ -280,6 +280,7 @@ func (in *input) fromMouse(c *Call) (any, error) {
 // the first of these keeps the page as it is.
 func (g *gesture) touchpadPinch(x, y, factor, speed float64) {
 	_, _, _, _, first := g.page.Visual()
+	first /= g.page.DeviceScale()
 	takes := time.Duration((max(factor, 1/factor) - 1) * 200 / speed * float64(time.Second)) // Chromium's guess at the way for that
 	start, was, told, stopped := time.Now(), 1.0, false, false
 	var step func()

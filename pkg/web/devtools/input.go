@@ -220,8 +220,10 @@ func (in *input) mouseAs(c *Call, pointer string) (any, error) {
 	held := heldOf(a.Modifiers)
 	other := map[string]int{"middle": content.MiddleButton, "right": content.RightButton}[a.Button]
 	return in.act(c, held, func(p *content.Page, focused *dom.Node) (res content.ClickResult) {
-		_, _, left, top := p.Viewport()
-		x, y := a.X+left, a.Y+top
+		if s := p.DeviceScale(); in.overlay(a.Type, a.Button, a.X/s, a.Y/s, held) {
+			return res
+		}
+		x, y := pointOnPage(p, a.X, a.Y)
 		p.Held, p.PointerType = held, pointer
 		defer func() { p.PointerType = "" }()
 		switch a.Type {
@@ -249,6 +251,24 @@ func (in *input) mouseAs(c *Call, pointer string) (any, error) {
 		}
 		return res
 	})
+}
+
+// overlay gives what is drawn over the page the mouse before the page, and reports whether
+// it took it.
+func (in *input) overlay(typ, button string, x, y float64, held content.Held) bool {
+	o := in.s.Overlay()
+	if o == nil || !o.Shows() {
+		return false
+	}
+	switch {
+	case typ == "mouseMoved":
+		return o.MouseMove(x, y, held)
+	case typ == "mousePressed" && button == "left":
+		return o.MouseDown(x, y, held)
+	case typ == "mouseReleased" && button == "left":
+		return o.MouseUp(x, y)
+	}
+	return false
 }
 
 // wheel turns the wheel at a point of the document, which scrolls what is there
@@ -321,6 +341,9 @@ func (in *input) key(c *Call) (any, error) {
 	text := a.Text
 	if text == "\r" || text == "\n" {
 		name, text = "Enter", "\r"
+	}
+	if o := in.s.Overlay(); name == "Escape" && (a.Type == "keyDown" || a.Type == "rawKeyDown") && o != nil && o.Shows() {
+		o.Escape()
 	}
 	held := heldOf(a.Modifiers)
 	ev := content.KeyInputEvent{Shift: held.Shift, Word: held.Ctrl, Again: a.AutoRepeat, Held: held, Down: true}

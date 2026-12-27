@@ -339,3 +339,26 @@ func TestEmulatedSwitches(t *testing.T) {
 		}
 	}
 }
+
+// A device without a size of its own takes all of the room, which has more of the page the
+// smaller the device is shown. What a client does at a point of the window is there too.
+// Measured with Chromium 162.
+func TestEmulatedScale(t *testing.T) {
+	b := newTab(t, site(t, map[string]string{"/": `<meta name=viewport content="width=device-width"><body style="margin:0;height:3000px"><script>var got = []; for (const n of ["mousedown", "touchstart"]) addEventListener(n, (e) => got.push(n + [(e.touches?.[0] ?? e).clientX, (e.touches?.[0] ?? e).clientY]))</script>`})+"/")
+	c := newTalker(t, b)
+	const size = `[innerWidth, innerHeight, devicePixelRatio]`
+	device := func(scale string) {
+		c.must("Emulation.setDeviceMetricsOverride", `{"width":0,"height":0,"deviceScaleFactor":1,"mobile":true,"scale":`+scale+`}`)
+	}
+	device("1")
+	c.evals(size, "800,600,1")
+	device("0.5")
+	c.evals(size, "1600,1200,1")
+	c.must("Input.dispatchMouseEvent", `{"type":"mousePressed","x":60,"y":100,"button":"left","clickCount":1}`)
+	c.must("Input.dispatchMouseEvent", `{"type":"mouseReleased","x":60,"y":100,"button":"left","clickCount":1}`)
+	c.must("Input.dispatchTouchEvent", `{"type":"touchStart","touchPoints":[{"x":50,"y":70}]}`)
+	c.must("Input.dispatchTouchEvent", `{"type":"touchCancel","touchPoints":[]}`)
+	c.evals("got.join(' ')", "mousedown120,200 touchstart100,140")
+	device("1")
+	c.evals(size, "800,600,1")
+}

@@ -142,6 +142,14 @@ func (p *Page) ShownScale(scale float64) float64 {
 	return scale
 }
 
+// DeviceScale is how large the emulated device is shown, 1 without one.
+func (p *Page) DeviceScale() float64 {
+	if !p.onDevice() {
+		return 1
+	}
+	return cmp.Or(p.emu.Scale, 1)
+}
+
 // ViewSize is the size of what a window shows of the page, in CSS pixels, if an
 // emulated device says it. Else ok is false, and it is the window's. Any goroutine may ask.
 func (p *Page) ViewSize() (w, h float64, ok bool) {
@@ -281,9 +289,13 @@ func (p *Page) startsAs(e *Emulation) {
 // onDevice reports whether the size of p is that of an emulated device.
 func (p *Page) onDevice() bool { return p.emu.metrics() && p.iframeDepth == 0 }
 
-// deviceView is the view of the device that p is on.
+// deviceView is the view of the device that p is on. A side that the device doesn't have is
+// the window's, which shows the page at the device's scale.
 func (p *Page) deviceView() (w, h float64) {
 	e := &p.emu
+	if e.Scale > 0 && e.Scale != 1 {
+		return cmp.Or(e.Width, math.Round(e.givenW/e.Scale)), cmp.Or(e.Height, math.Round(e.givenH/e.Scale))
+	}
 	return cmp.Or(e.Width, e.givenW), cmp.Or(e.Height, e.givenH)
 }
 
