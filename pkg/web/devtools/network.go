@@ -61,6 +61,8 @@ func newNetwork(s *Session) Part {
 			"emulateNetworkConditionsByRule": n.emulateByRule,
 			"overrideNetworkState":           n.state,
 			"setBlockedURLs":                 n.blockURLs,
+			"setExtraHTTPHeaders":            n.addHeaders,
+			"setBypassServiceWorker":         n.bypassWorkers,
 			"setCacheDisabled":               n.noCache,
 			"replayXHR":                      n.replay,
 			"loadNetworkResource":            n.load,

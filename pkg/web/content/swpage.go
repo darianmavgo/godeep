@@ -128,7 +128,7 @@ func (p *Page) open(ctx context.Context, req fetch.Request, came *arrived) (*fet
 // workerOf gives the registration for documents at u and its active worker, or
 // nil if that doesn't listen for fetches.
 func (h *swHub) workerOf(p *Page, u *url.URL) (*swReg, *swVersion) {
-	if u.Scheme != "http" && u.Scheme != "https" {
+	if u.Scheme != "http" && u.Scheme != "https" || fetch.BypassesWorkers(p.ctxOrBG()) {
 		return nil, nil
 	}
 	key := p.storageKeyFor(u, fetch.Origin(u))

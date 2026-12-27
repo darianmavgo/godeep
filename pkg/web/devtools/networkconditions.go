@@ -3,6 +3,7 @@ package devtools
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -164,7 +165,36 @@ func (n *network) free() {
 	w := n.s.target.Watch()
 	w.Emulate(nil)
 	w.Block(nil)
+	w.AddHeaders(nil)
+	w.BypassWorkers(false)
 	if w.ShowsNetwork() {
 		n.show(nil)
 	}
+}
+func (n *network) addHeaders(c *Call) (any, error) {
+	var p struct {
+		Headers map[string]any `json:"headers"`
+	}
+	if err := c.Bind(&p); err != nil {
+		return nil, err
+	}
+	h := http.Header{}
+	for k, v := range p.Headers {
+		if s, ok := v.(string); ok {
+			h.Set(k, s)
+		}
+	}
+	n.s.target.Watch().AddHeaders(h)
+	return nil, nil
+}
+
+func (n *network) bypassWorkers(c *Call) (any, error) {
+	var p struct {
+		Bypass bool `json:"bypass"`
+	}
+	if err := c.Bind(&p); err != nil {
+		return nil, err
+	}
+	n.s.target.Watch().BypassWorkers(p.Bypass)
+	return nil, nil
 }

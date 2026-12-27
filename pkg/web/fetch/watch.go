@@ -31,6 +31,9 @@ type Watch struct {
 	paces   []*pace               // slow.go
 	block   func(u *url.URL) bool // the same
 	network atomic.Pointer[Network]
+	changed chan struct{} // closed when paces are others
+	extra   atomic.Pointer[http.Header]
+	direct  atomic.Bool
 	first   []*string // see First
 }
 
@@ -523,6 +526,7 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 		return nil, ErrInspector
 	}
 	t.spaceOf = f.hosts.spaceOf
+	r.Header = WithAddedHeaders(ctx, r.Dest, r.Header)
 	if t.w.past.Load() > 0 && !strings.EqualFold(r.Cache, "only-if-cached") { // InspectorNetworkAgent::PrepareRequest
 		r.Cache = "reload"
 	}

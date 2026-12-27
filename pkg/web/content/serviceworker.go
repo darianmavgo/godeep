@@ -140,7 +140,7 @@ func (p *Page) enterSW(kind string, from *swVersion) {
 	if p.origin != "" && !p.opaque {
 		come = h.open(p.ctxOrBG(), p.store, p.storageKey())
 	}
-	if from == nil && kind != "service" && p.origin != "" && !p.opaque {
+	if from == nil && kind != "service" && p.origin != "" && !p.opaque && !fetch.BypassesWorkers(p.ctxOrBG()) {
 		if reg := h.match(p.storageKey(), p.URL); reg != nil {
 			c.control = reg.active
 			if reg.waiting != nil && !h.used(reg.active) {
@@ -1012,7 +1012,7 @@ func (p *Page) do(ctx context.Context, req fetch.Request) (*fetch.Response, erro
 			}
 		}
 	}
-	if h := p.sw.Load(); h != nil && ctx.Value(pastWorker{}) == nil && (strings.HasPrefix(req.URL, "https:") || strings.HasPrefix(req.URL, "http:")) {
+	if h := p.sw.Load(); h != nil && ctx.Value(pastWorker{}) == nil && !fetch.BypassesWorkers(ctx) && (strings.HasPrefix(req.URL, "https:") || strings.HasPrefix(req.URL, "http:")) {
 		h.mu.Lock()
 		var v *swVersion
 		id := ""
