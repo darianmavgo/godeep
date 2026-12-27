@@ -64,6 +64,8 @@ func ErrorCode(err error) string {
 		return "ERR_BLOCKED_BY_RESPONSE" // ErrorToShortString: the page doesn't say why
 	case errors.Is(err, ErrUnsafePort):
 		return "ERR_UNSAFE_PORT"
+	case errors.Is(err, ErrOffline):
+		return "ERR_INTERNET_DISCONNECTED"
 	case errors.Is(err, ErrRedirects):
 		return "ERR_TOO_MANY_REDIRECTS"
 	case errors.Is(err, ErrLocalNetwork):

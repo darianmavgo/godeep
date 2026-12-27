@@ -217,6 +217,7 @@ type Session struct {
 	// pause at its next statement. reason and data are those of Debugger.paused. Debugger
 	// sets both while it is enabled.
 	Pause, PauseNext func(reason string, data map[string]any)
+	overlay          *Overlay
 
 	mu     sync.Mutex // for send: messages go one at a time, in order
 	closed bool

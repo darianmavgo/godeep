@@ -1,0 +1,226 @@
+package content
+
+import (
+	"cmp"
+	"image/color"
+	"slices"
+	"strings"
+
+	"godeep/pkg/web/css"
+	"godeep/pkg/web/dom"
+	"godeep/pkg/web/layout"
+	skia "godeep/pkg/web/raster"
+)
+
+// What the developer tools show of an element beside its rules.
+
+// UsedFonts are the fonts of the text in n and in its children, the most used first.
+func (p *Page) UsedFonts(n *dom.Node) (l []skia.FontUse) {
+	if n.Type == dom.TypeText {
+		n = n.Parent
+	}
+	own := func(b *layout.Box, n *dom.Node) bool {
+		if n.Type == dom.TypeText {
+			n = n.Parent
+		}
+		return b != nil && n != nil
+	}
+	in := func(of *dom.Node) bool { // two layers deep, as in Chromium
+		return of == n || of != nil && of.Up() == n
+	}
+	var walk func(b *layout.Box)
+	walk = func(b *layout.Box) {
+		if b == nil {
+			return
+		}
+		for i := range b.Lines {
+			for _, r := range b.Lines[i].Runs {
+				if r.Box != nil {
+					walk(r.Box)
+				} else if r.Face != nil && r.Node != nil && own(b, r.Node) && in(r.Node) {
+					l = r.Face.Uses(l, r.Text)
+				}
+			}
+		}
+		for _, c := range b.Children {
+			walk(c)
+		}
+	}
+	walk(p.ensureBox())
+	slices.SortStableFunc(l, func(a, b skia.FontUse) int { return cmp.Compare(b.Glyphs, a.Glyphs) })
+	return l
+}
+
+// pointedAll are the element at a point of the document and those that it is in.
+func (p *Page) pointedAll(x, y float64) (l []*dom.Node) {
+	for n := p.HitTest(x, y); n != nil; n = n.Above() {
+		if n.Type == dom.TypeElement {
+			l = append(l, n)
+		}
+	}
+	return l
+}
+
+// BackgroundsOf are the colors that may be behind the text of n, which has nothing else in
+// it. There are none if they can't be told.
+func (p *Page) BackgroundsOf(n *dom.Node) (l []color.NRGBA) {
+	if len(n.Children) != 1 || n.Children[0].Type != dom.TypeText {
+		return nil
+	}
+	l = []color.NRGBA{{255, 255, 255, 255}}
+	if p.DarkMode() && strings.Contains(p.ComputedStyle(n, "color-scheme"), "dark") {
+		l[0] = color.NRGBA{18, 18, 18, 255}
+	}
+	x, y, w, h, ok := p.Rect(n)
+	if !ok {
+		return l
+	}
+	under := p.pointedAll(x+p.scrollX+w/2, y+p.scrollY+h/2)
+	slices.Reverse(under) // the lowest first
+	for _, e := range under {
+		st := p.Styles[e]
+		switch {
+		case st == nil:
+			continue
+		case e.NS != "" || slices.Contains([]string{"canvas", "embed", "img", "object", "picture", "video"}, e.Tag):
+			l = nil
+			continue
+		case e != n && st.Visibility == "hidden":
+			continue
+		}
+		c := st.Background
+		c.A = uint8(float64(c.A)*st.Opacity + .5)
+		found := c.A > 0
+		if c.A == 255 {
+			l = []color.NRGBA{c}
+		} else if found && len(l) == 0 {
+			l = append(l, c)
+		} else if found {
+			for i := range l {
+				l[i] = over(c, l[i])
+			}
+		}
+		if v := p.ComputedStyle(e, "background-image"); v != "none" && v != "" {
+			found = true
+			l = nil
+			if stops := css.GradientColors(v); !strings.Contains(v, "url(") && len(stops) > 0 {
+				l = stops
+			}
+		}
+		if e == n {
+			break
+		}
+		if ex, ey, ew, eh, ok := p.Rect(e); found && (!ok || ex > x || ey > y || ex+ew < x+w || ey+eh < y+h) {
+			l = nil // only what is behind all of it counts
+		}
+	}
+	return l
+}
+
+func over(c, on color.NRGBA) color.NRGBA {
+	a, b := float64(c.A)/255, float64(on.A)/255
+	all := a + b*(1-a)
+	if all == 0 {
+		return color.NRGBA{}
+	}
+	mix := func(x, y uint8) uint8 { return uint8((float64(x)*a+float64(y)*b*(1-a))/all + .5) }
+	return color.NRGBA{mix(c.R, on.R), mix(c.G, on.G), mix(c.B, on.B), uint8(all*255 + .5)}
+}
+
+// Animated is an animation and what it sets.
+type Animated struct {
+	Name  string // of its keyframes, "" if a script made it
+	Props [][2]string
+}
+
+// AnimatedStyles are the values that animations, the strongest first, and transitions
+// give n now.
+func (p *Page) AnimatedStyles(n *dom.Node) (animations []Animated, transitions [][2]string) {
+	p.settleStyles(n)
+	runs := slices.Clone(p.motions.of[mover{n, ""}])
+	slices.Reverse(runs)
+	for _, run := range runs {
+		if !run.key.animation {
+			if !run.ended && !run.quiet {
+				transitions = append(transitions, [2]string{run.key.name, p.ComputedStyle(n, run.key.name)})
+			}
+			continue
+		}
+		a := Animated{}
+		if run.key.ofCSS() {
+			a.Name = run.key.name
+		}
+		props := slices.Clone(p.motions.covers[mover{n, ""}])
+		slices.Sort(props)
+		for _, name := range slices.Compact(props) {
+			a.Props = append(a.Props, [2]string{name, p.ComputedStyle(n, name)})
+		}
+		if len(a.Props) > 0 {
+			animations = append(animations, a)
+		}
+	}
+	return animations, transitions
+}
+
+// ResolveValue is what a value comes to for n in the property prop, or in none if prop
+// is "". A value that can't be told is given back.
+func (p *Page) ResolveValue(n *dom.Node, prop, value string) string {
+	p.settleStyles(n)
+	st := p.Styles[n]
+	if st == nil || p.styler == nil {
+		return value
+	}
+	v := css.WithVars(value, st)
+	if prop != "" && !strings.HasPrefix(prop, "--") && css.ValueText != nil {
+		if said, ok := css.ValueText(prop, v); ok {
+			v = said
+		} else {
+			prop = ""
+		}
+	}
+	base, percent := 0.0, strings.Contains(v, "%")
+	if percent {
+		up := n.Up()
+		if up == nil || prop == "" || p.boxIndex().Box(n) == nil {
+			return value
+		}
+		b := p.boxIndex().Box(up)
+		if b == nil {
+			return v
+		}
+		switch prop {
+		case "height", "min-height", "max-height", "top", "bottom":
+			base = b.ContentH
+		case "width", "min-width", "max-width", "left", "right", "margin-top", "margin-right", "margin-bottom", "margin-left",
+			"padding-top", "padding-right", "padding-bottom", "padding-left":
+			base = b.ContentW
+		case "font-size":
+			base = p.Styles[up].FontSize
+		default:
+			return v
+		}
+	}
+	if c, current, ok := css.ParseColor(v); ok && !current {
+		return css.RGBText(c)
+	}
+	if v == "" || prop == "" && strings.IndexByte("0123456789.+-cm", v[0]) < 0 {
+		return v
+	}
+	if strings.Trim(v, "0123456789.+-") == "" {
+		return v // a number
+	}
+	of := st
+	if prop == "font-size" && n.Up() != nil && p.Styles[n.Up()] != nil {
+		of = p.Styles[n.Up()]
+	}
+	if px, ok := p.styler.ToPx(v, of, base); ok {
+		return css.PxText(px)
+	}
+	return v
+}
+
+// Styled counts how often the styles of p were brought up to date.
+func (p *Page) Styled() int { return p.motions.born }
+
+// RefreshStylesIfDue brings the styles up to date if something changed.
+func (p *Page) RefreshStylesIfDue() { p.settleStyles(nil) }

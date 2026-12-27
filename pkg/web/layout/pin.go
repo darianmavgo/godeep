@@ -12,6 +12,7 @@ type View struct {
 	Top, H float64
 	Still  bool    // sticky boxes are where the layout has them
 	Scale  float64 // the pixels of a unit, if what is contained is to start at a whole one
+	All    bool    // HitTest finds what lets the mouse through too
 
 	// Part finds what of the drawing n, which is w by h, is at a point of it, nil
 	// if there is nothing. HitTest asks it.

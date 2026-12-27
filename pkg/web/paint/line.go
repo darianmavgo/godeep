@@ -1,6 +1,7 @@
 package paint
 
 import (
+	"image/color"
 	"math"
 
 	"godeep/pkg/web/layout"
@@ -9,7 +10,8 @@ import (
 
 // text paints what is on a line.
 func (p painter) text(ln *layout.Line) {
-	parts := p.selected(ln)
+	lights := p.lights(ln)
+	parts := apart(lights, p.selected(ln))
 	for _, s := range parts {
 		if q, ok := p.inPart(s); ok {
 			q.runs(ln)
@@ -58,7 +60,7 @@ func (p painter) run(ln *layout.Line, r *layout.Run) {
 	}
 	if r.Box != nil {
 		if !r.Box.Layer {
-			p.mark = nil
+			p.mark, p.lits, p.litRun = nil, nil, nil
 			p.box(r.Box)
 		}
 		return
@@ -73,6 +75,7 @@ func (p painter) run(ln *layout.Line, r *layout.Run) {
 		}
 		x0, y0, x1, y1 := p.onPixels(r.X, r.Y, r.ImgW, r.ImgH)
 		p.object(r.Style, r.Node, x0, y0, x1, y1, r.Img, rad)
+		p.lightOver(r.Lit, snapped(x0, y0, x1, y1))
 		if r.Marked != nil {
 			skia.FillRect(p.dst, x0, y0, x1-x0, y1-y0, p.applyOpacity(r.Marked.Back))
 		}
@@ -85,17 +88,27 @@ func (p painter) run(ln *layout.Line, r *layout.Run) {
 		sh := r.Shadows[i]
 		skia.DrawTextShadow(p.dst, r.Face.Scaled(p.s), r.Text, (r.X+sh.OffsetX)*p.s, math.Round((ln.Baseline-r.Rise+p.offY+sh.OffsetY)*p.s), sh.Blur*p.s/2, p.applyOpacity(sh.Color))
 	}
+	p.litLines(ln, r, false)
 	if r.X <= p.maxX+ln.H && r.X+r.W+ln.H >= p.minX {
-		skia.DrawText(p.dst, r.Face.Scaled(p.s), r.Text, r.X*p.s, math.Round((ln.Baseline-r.Rise+p.offY)*p.s), p.ink(r.Color))
+		skia.DrawText(p.dst, r.Face.Scaled(p.s), r.Text, r.X*p.s, math.Round((ln.Baseline-r.Rise+p.offY)*p.s), p.ink(p.litInk(r)))
 		if o := r.Stroke; o != nil {
 			skia.StrokeText(p.dst, r.Face.Scaled(p.s), r.Text, r.X*p.s, (ln.Baseline-r.Rise+p.offY)*p.s, o.Width*p.s, p.ink(o.Color))
 		}
 		if m := r.Emphasis; m != nil {
-			ink := r.Color
+			ink := p.litInk(r)
 			if m.HasColor {
 				ink = m.Color
 			}
 			skia.DrawMarks(p.dst, r.Face.Marking().Scaled(p.s), r.Face.Scaled(p.s), m.Mark, r.Text, r.X*p.s, math.Round((ln.Baseline-r.Rise-r.MarkRise()+p.offY)*p.s), r.Leftward(), p.ink(ink))
 		}
 	}
+	p.litLines(ln, r, true)
+}
+
+// litInk is the color that the text of r has in the part that p is for, the selection aside.
+func (p painter) litInk(r *layout.Run) color.NRGBA {
+	if p.litRun == r && len(p.lits) > 0 {
+		return p.lits[len(p.lits)-1].ink
+	}
+	return r.Color
 }

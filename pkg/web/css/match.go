@@ -195,6 +195,9 @@ func matchAttr(a *AttrSel, n *dom.Node) bool {
 }
 
 func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
+	if n.Own != nil && n.Own.Forced != nil && slices.Contains(n.Own.Forced, strings.TrimPrefix(p.Name, "-webkit-")) {
+		return true
+	}
 	switch p.Name {
 	case "first-child":
 		return nth(n, 0, 1, false, false)

@@ -33,6 +33,9 @@ type fontData struct {
 	metric sync.Once
 	line   *lineMetrics
 
+	named  sync.Once
+	called [2]string // see fontNames
+
 	mu    sync.Mutex
 	face  *gotext.Face
 	pairs map[[2]rune]pair // in units of the font
