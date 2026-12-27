@@ -586,15 +586,20 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 		return f.do(ctx, r)
 	}
 	if t.refuses() {
-		t.ends(nil, ErrInspector)
+		t.blocked()
 		return nil, ErrInspector
 	}
+	r.Allow = t.passes(r.Allow)
 	t.spaceOf = f.hosts.spaceOf
 	r.Header = WithAddedHeaders(ctx, r.Dest, r.Header)
 	if t.w.past.Load() > 0 && !strings.EqualFold(r.Cache, "only-if-cached") { // InspectorNetworkAgent::PrepareRequest
 		r.Cache = "reload"
 	}
 	res, err := f.do(t.times.trace(context.WithValue(ctx, watchedKey{}, t)), t.follow(r))
+	if errors.Is(err, ErrInspector) {
+		t.blocked()
+		return nil, err
+	}
 	t.ends(res, err)
 	return res, err
 }

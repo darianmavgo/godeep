@@ -163,8 +163,10 @@ func (h *swHub) document(ctx context.Context, req fetch.Request, client string, 
 			came.worker = true
 			asks := req
 			asks.Dest = cmp.Or(req.Dest, "document")
-			ctx = p.fetcher.ToWorker(p.withTop(ctx), asks)
-			res, ok, err := h.answered(ctx, p, reg, v, req, client, nav, came)
+			if ctx, asks, err = p.fetcher.ToWorker(p.withTop(ctx), asks); err != nil {
+				return nil, err
+			}
+			res, ok, err := h.answered(ctx, p, reg, v, asks, client, nav, came)
 			if ok && (err != nil || res == nil) {
 				var status *fetch.StatusError
 				if res != nil && errors.As(err, &status) {

@@ -976,6 +976,9 @@ func (h *swHub) intercept(ctx context.Context, p *Page, v *swVersion, req fetch.
 		q = *nav
 	}
 	q.Method, q.URL, q.Body, q.Mode, q.Creds, q.Redirect, q.Dest, q.Client = req.Method, req.URL, base64.StdEncoding.EncodeToString(req.Body), req.Mode, req.Credentials, req.Redirect, req.Dest, client
+	if nav == nil && fetch.PastCache(ctx) {
+		q.Cache = req.Cache
+	}
 	if q.Creds == "" {
 		q.Creds = "include"
 	}
@@ -1127,8 +1130,12 @@ func (p *Page) do(ctx context.Context, req fetch.Request) (*fetch.Response, erro
 		h.mu.Unlock()
 		if v != nil {
 			for left := p.fetcher.Mode().Int("request.max_redirects"); ; left-- {
-				ctx = p.fetcher.ToWorker(p.withTop(ctx), req)
-				res, ok, err := h.intercept(ctx, p, v, req, id, nil, nil)
+				var asks fetch.Request
+				var err error
+				if ctx, asks, err = p.fetcher.ToWorker(p.withTop(ctx), req); err != nil {
+					return nil, err
+				}
+				res, ok, err := h.intercept(ctx, p, v, asks, id, nil, nil)
 				if !ok {
 					break
 				}

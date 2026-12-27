@@ -84,6 +84,44 @@ func (t *watched) refuses() bool {
 	return err == nil && block(u)
 }
 
+// blocked ends t, whose address is blocked. One that an answer led there ends twice, as
+// in Chromium: Blink stops it, and then its loader.
+func (t *watched) blocked() {
+	t.mu.Lock()
+	led := t.led || t.last != nil
+	t.mu.Unlock()
+	t.ends(nil, ErrInspector)
+	if led && t.on() {
+		t.w.tell(&Ended{ID: t.id, Err: context.Canceled, At: time.Now()})
+	}
+}
+
+// passes is allow, and that the developer tools don't block where an answer leads.
+func (t *watched) passes(allow func(*url.URL) error) func(*url.URL) error {
+	t.w.mu.Lock()
+	block := t.w.block
+	t.w.mu.Unlock()
+	if block == nil || t.kind() == "document" || inFrame(t.r.Dest) {
+		return allow
+	}
+	return func(to *url.URL) error {
+		if allow != nil {
+			if err := allow(to); err != nil {
+				return err
+			}
+		}
+		if !block(to) {
+			return nil
+		}
+		t.mu.Lock()
+		s := t.step(t.r.Method, to.String(), t.r.Header.Clone())
+		s.Redirect, t.last, t.led = t.last, nil, true
+		t.w.tell(s)
+		t.mu.Unlock()
+		return ErrInspector
+	}
+}
+
 // slowly has send see to r, no faster than the conditions say.
 func (t *watched) slowly(r *http.Request, send func(*http.Request) (*http.Response, error)) (*http.Response, error) {
 	if t == nil {

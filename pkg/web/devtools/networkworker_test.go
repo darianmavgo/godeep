@@ -98,6 +98,20 @@ if(p==="/pic.png")e.respondWith(new Response("",{headers:{"Content-Type":"image/
 				if e.Method != "Network.dataReceived" {
 					tell(p, "encodedDataLength")
 				}
+				if q, ok := p["request"].(map[string]any); ok {
+					line += "\n    request"
+					tell(q, "method", "initialPriority", "referrerPolicy", "mixedContentType", "isSameSite")
+					h, _ := q["headers"].(map[string]any)
+					var had []string
+					for k, v := range h {
+						if strings.HasPrefix(k, "sec-ch-ua") || k == "User-Agent" {
+							v = v != ""
+						}
+						had = append(had, fmt.Sprintf("%s: %v", k, v))
+					}
+					slices.Sort(had)
+					line += fmt.Sprintf(" headers=%v", had)
+				}
 				for _, k := range []string{"response", "redirectResponse"} {
 					r, ok := p[k].(map[string]any)
 					if !ok {
