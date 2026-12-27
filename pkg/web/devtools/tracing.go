@@ -3,6 +3,7 @@ package devtools
 import (
 	"bytes"
 	"cmp"
+	"compress/gzip"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -35,6 +36,7 @@ type tracing struct {
 	quiet func()        // ends the listening to the network
 	ended chan struct{} // closed at the end of the recording
 	sent  map[string]*fetch.Sent
+	how   string // the compression of the stream that the recording is to be; "": events
 
 	mu    sync.Mutex // for what follows: a page begins before it is shown
 	parts []*tracedScripts
@@ -70,12 +72,13 @@ const (
 
 func (t *tracing) start(c *Call) (any, error) {
 	var in struct {
-		Categories *string `json:"categories"`
-		Options    *string `json:"options"`
-		Interval   float64 `json:"bufferUsageReportingInterval"`
-		Mode       string  `json:"transferMode"`
-		Format     string  `json:"streamFormat"`
-		Config     *struct {
+		Categories  *string `json:"categories"`
+		Options     *string `json:"options"`
+		Interval    float64 `json:"bufferUsageReportingInterval"`
+		Mode        string  `json:"transferMode"`
+		Format      string  `json:"streamFormat"`
+		Compression string  `json:"streamCompression"`
+		Config      *struct {
 			Included []string `json:"includedCategories"`
 			Excluded []string `json:"excludedCategories"`
 		} `json:"traceConfig"`
@@ -104,8 +107,12 @@ func (t *tracing) start(c *Call) (any, error) {
 		return nil, &Error{Code: serverError, Message: "Tracing has already been started (possibly in another tab)."}
 	case in.Config != nil && (in.Categories != nil || in.Options != nil):
 		return nil, invalid("Either trace config (preferred), or categories+options should be specified, but not both.")
-	case in.Mode == "ReturnAsStream" || in.Format == "proto":
-		return nil, &Error{Code: serverError, Message: "Gomium gives a recording only as events"}
+	case in.Mode == "ReturnAsStream" && in.Format == "proto":
+		return nil, &Error{Code: serverError, Message: "Gomium gives a recording only as JSON"}
+	}
+	t.how = ""
+	if in.Mode == "ReturnAsStream" {
+		t.how = cmp.Or(in.Compression, "none")
 	}
 	list := ""
 	if in.Config != nil {
@@ -297,14 +304,25 @@ func (t *tracing) end(c *Call) (any, error) {
 	}
 	t.profiled(r)
 	t.stop()
+	how, agent := t.how, ""
+	if t.s.page != nil {
+		agent = t.s.page.UserAgent()
+	}
 	answer := c.Later()
 	answer(nil, nil)
 	_, full := r.Len()
 	l := r.Take()
 	// The page goes on meanwhile: pictures and long lists take time.
 	time.AfterFunc(0, func() {
-		t.s.guard("Tracing", func() { t.tell(l) })
-		t.s.Event("Tracing.tracingComplete", map[string]any{"dataLossOccurred": full})
+		done := map[string]any{"dataLossOccurred": full}
+		t.s.guard("Tracing", func() {
+			if how == "" {
+				t.tell(l)
+				return
+			}
+			done["stream"], done["traceFormat"], done["streamCompression"] = t.s.stream(traceFile(l, agent, how == "gzip")), "json", how
+		})
+		t.s.Event("Tracing.tracingComplete", done)
 	})
 	return nil, nil
 }
@@ -347,14 +365,44 @@ func (t *tracing) tell(l []recording.Event) {
 		}
 		list, size = []any{}, 0
 	}
-	add := func(m map[string]any) {
-		b, err := json.Marshal(m)
-		if err != nil {
-			return
-		}
-		list = append(list, json.RawMessage(b))
+	events(l, func(b json.RawMessage) {
+		list = append(list, b)
 		if size += len(b); size > piece {
 			send()
+		}
+	})
+	send()
+}
+
+// traceFile is a recording as a file of its own.
+func traceFile(l []recording.Event, agent string, zipped bool) []byte {
+	var b bytes.Buffer
+	between := "{\"traceEvents\":[\n"
+	events(l, func(e json.RawMessage) {
+		b.WriteString(between)
+		b.Write(e)
+		between = ",\n"
+	})
+	about, _ := json.Marshal(map[string]any{"user-agent": agent})
+	b.WriteString("\n],\"metadata\":")
+	b.Write(about)
+	b.WriteString("}")
+	if !zipped {
+		return b.Bytes()
+	}
+	var small bytes.Buffer
+	z := gzip.NewWriter(&small)
+	_, _ = z.Write(b.Bytes())
+	_ = z.Close()
+	return small.Bytes()
+}
+
+// events gives add those of a recording, with the names of its processes first.
+func events(l []recording.Event, give func(json.RawMessage)) {
+	settle(l)
+	add := func(m map[string]any) {
+		if b, err := json.Marshal(m); err == nil {
+			give(b)
 		}
 	}
 	name := func(what string, process, thread int, is string) {
@@ -374,7 +422,6 @@ func (t *tracing) tell(l []recording.Event) {
 	for i := range l {
 		add(eventJSON(&l[i]))
 	}
-	send()
 }
 
 // outerFirst sorts the events by time as the front end does, and has of two that begin and
@@ -430,6 +477,35 @@ func eventJSON(e *recording.Event) map[string]any {
 	return m
 }
 
+// askedFor is who asked for s, as Chromium's SetInitiator has it.
+func askedFor(s *fetch.Sent) recording.Args {
+	by := recording.Args{"type": "other", "fetchType": ""}
+	switch s.Kind {
+	case "style":
+		by["fetchType"] = "link"
+	case "image":
+		by["fetchType"] = "img"
+	case "xhr":
+		by["fetchType"] = "xmlhttprequest"
+	case "":
+		by["fetchType"] = "fetch"
+	case "font":
+		by["fetchType"] = "css"
+	case "script", "video", "audio", "track", "iframe":
+		by["fetchType"] = s.Kind
+	}
+	if s.By == nil {
+		return by
+	}
+	if by["type"] = s.By.Type; s.By.URL != "" {
+		by["url"] = s.By.URL
+	}
+	if s.By.Line > 0 {
+		by["lineNumber"], by["columnNumber"] = s.By.Line-1, s.By.Col-1
+	}
+	return by
+}
+
 // network records what the fetcher tells of, on any goroutine; Watch has it be one at a time.
 // settle says later which process the events are of.
 func (t *tracing) network(r *recording.Recorder, step any) {
@@ -440,23 +516,21 @@ func (t *tracing) network(r *recording.Recorder, step any) {
 	case *fetch.Sent:
 		t.sent[s.ID] = s
 		kind := resourceType(s.Kind)
-		by := "parser"
 		switch kind {
 		case "XHR", "Fetch", "EventSource":
-			by, kind = "script", "Other" // as in Chromium, unlike Network
+			kind = "Other" // as in Chromium, unlike Network
 		}
 		data := recording.Args{"requestId": s.ID, "frame": r.Frame, "url": s.URL, "requestMethod": s.Method, "priority": priority(s), "resourceType": kind,
 			"fetchPriorityHint": "auto", "isLinkPreload": false, "renderBlocking": blocking(s.Kind)}
 		if s.Kind == "document" {
 			add("ResourceWillSendRequest", s.At, recording.Args{"requestId": s.ID})
-			data["initiator"] = recording.Args{"type": "other"}
 		} else {
-			data["initiator"] = recording.Args{"type": by, "url": s.From}
+			data["initiator"] = askedFor(s)
 		}
 		add("ResourceSendRequest", s.At, data)
 	case *fetch.Answered:
 		q := t.sent[s.ID]
-		if q == nil {
+		if q == nil || s.Barred {
 			return
 		}
 		if s.Kept == "memory" {

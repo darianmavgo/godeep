@@ -130,6 +130,8 @@ const hostScript = `(() => {
       if (now !== inside) { inside = now; DevToolsAPI.setUseSoftMenu(soft && !now); }
     }, true);
     Emulation.AdvancedApp.instance().deviceModeEmulationFrameLoaded(doc);
+    // The document has these styles already, and at its end they would win over the tools' own.
+    for (const s of el.querySelectorAll(":scope > style")) s.remove();
   };
   const open = globalThis.open;
   globalThis.open = (to, ...more) => {

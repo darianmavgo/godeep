@@ -54,6 +54,7 @@ func TestSuperKeyBrowserAndCloseApp(t *testing.T) {
 
 	browser := keybind.WindowContext{IsBrowser: true, Class: "Gomium", Title: "Gomium"}
 	term := keybind.WindowContext{IsTerminal: true, Class: "term1", Title: "term1"}
+	superL := input.Event{Kind: input.KeyDown, Code: 0x0f, Mods: input.ModLGUI}
 	superW := input.Event{Kind: input.KeyDown, Code: 0x1a, Mods: input.ModLGUI}
 	superQ := input.Event{Kind: input.KeyDown, Code: 0x14, Mods: input.ModLGUI}
 
@@ -65,7 +66,10 @@ func TestSuperKeyBrowserAndCloseApp(t *testing.T) {
 		dk := &desktop{}
 		dk.kb.Store(&p)
 
-		// Browser: Super+W passes straight to Gomium (close tab), Super+Q quits entire browser.
+		// Browser: Super+L (focus omnibar) and Super+W (close tab) pass straight to Gomium, Super+Q quits entire browser.
+		if act, handled := dk.superKey(superL, browser); handled || act != "pass" {
+			t.Errorf("%s browser Super+L = (%q, %v), want (\"pass\", false)", name, act, handled)
+		}
 		if act, handled := dk.superKey(superW, browser); handled || act != "pass" {
 			t.Errorf("%s browser Super+W = (%q, %v), want (\"pass\", false)", name, act, handled)
 		}

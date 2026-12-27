@@ -549,7 +549,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		maker:          p.clientURL(),
 		place:          p.windowIn(n),
 		onConsole:      p.showConsole,
-		onNote:         p.showNote,
+		onNote:         p.showEntry,
 		onIssue:        p.addIssue,
 		onSocket:       p.tellSocket,
 		request:        cmp.Or(src.loader, p.request),
@@ -621,6 +621,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		},
 	}
 	opt.forFrame, opt.frameOf = f, p
+	opt.seat = seat{true, p.FrameID(), cmp.Or(f.name.get(), n.Get("id"))}
 	if t := f.name.target; t != nil {
 		if opt.inspected, opt.outermost = t, p.targets; p.targets.top != nil {
 			opt.outermost = p.targets.top
@@ -806,11 +807,12 @@ func (f *frame) layout() {
 		if at := page.scrolledBefore(); page.ScrollsItself() {
 		} else if page.cameBack() && at != [2]float64{} {
 			page.scrollX, page.scrollY = min(at[0], max(0, w-page.viewportW)), at[1]
+			page.pinAcross()
 		} else if y, ok := page.ScrollForFragment(frag); ok {
 			page.scrollY = y
 		}
 	}
-	if y, ok := page.ScrollAsked(); ok {
+	if _, y, ok := page.ScrollAsked(); ok {
 		page.scrollY = y
 	}
 	page.scrollY = max(0, min(page.scrollY, h-page.viewportH))
@@ -871,7 +873,7 @@ func (p *Page) tickFrames() (dirty bool, wait time.Duration, wantsFrame bool) {
 		if changed {
 			f.layout()
 			dirty = dirty || seen
-		} else if y, ok := page.ScrollAsked(); ok {
+		} else if _, y, ok := page.ScrollAsked(); ok {
 			page.scrollY = y
 			f.layout()
 			dirty = dirty || seen

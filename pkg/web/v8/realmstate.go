@@ -13,8 +13,9 @@ type realmState struct {
 	in *value.Intrinsics
 	id int // index in Isolate.realms
 
-	global *value.Object
-	cells  map[string]*value.Cell
+	global  *value.Object
+	natives int // see EndNatives
+	cells   map[string]*value.Cell
 
 	objProto, funcProto, arrProto, strProto, numProto *value.Object
 	boolProto, bigIntProto, symProto                  *value.Object

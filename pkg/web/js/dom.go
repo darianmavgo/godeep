@@ -67,6 +67,7 @@ func (d *DOM) inlineStyle(n *dom.Node) string {
 // DOM binds a document to a runtime. Nodes cross into JavaScript as integer
 // ids, and a node has one wrapper object; see nodeTable.
 type DOM struct {
+	place      int    // where the sibling found last is in its parent
 	framesTold func() // host.FramesTold, or nil
 	r          *Runtime
 	host       Host
@@ -993,7 +994,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 				}
 			}
 			n.MarkStyle(dom.StyleAttr)
-			d.changed()
+			d.restyled(n) // :defined
 		}
 		return nil, nil
 	case "attachRoots": // the shadow roots that the markup in n asks for
@@ -1033,7 +1034,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 			if written(c) {
 				d.textChanged(c.Up())
 			} else {
-				d.changed()
+				d.kidsChanged(c.Up(), c)
 			}
 			res |= insertedFrom
 		} else {
@@ -1056,7 +1057,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 			if written(c) {
 				d.textChanged(n)
 			} else {
-				d.changed()
+				d.kidsChanged(n, added...)
 			}
 		} else {
 			d.elsewhere(n)
@@ -1102,7 +1103,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 			if written(n) {
 				d.textChanged(n.Parent)
 			} else {
-				d.changedIn(n)
+				d.kidsChanged(n.Parent, n)
 			}
 			left := d.leaves(n)
 			n.Remove()
@@ -2201,6 +2202,17 @@ func (d *DOM) changedIn(n *dom.Node) {
 	}
 }
 
+// kidsChanged notes that kids have come into n, or are about to leave it.
+func (d *DOM) kidsChanged(n *dom.Node, kids ...*dom.Node) {
+	if h, ok := d.host.(interface {
+		KidsChanged(n *dom.Node, kids []*dom.Node)
+	}); ok && d.shown(n) {
+		h.KidsChanged(n, kids)
+		return
+	}
+	d.changedIn(n)
+}
+
 // textChanged notes that n has other text: text nodes in it have come, gone or
 // changed.
 func (d *DOM) textChanged(n *dom.Node) {
@@ -2340,8 +2352,21 @@ func (d *DOM) attrChanged(n *dom.Node, k string) {
 		d.elsewhere(n)
 		return
 	}
-	if sc, ok := d.host.(interface{ StyleChanged() }); ok && onlyStyles(n, k) {
-		sc.StyleChanged()
+	if onlyStyles(n, k) {
+		d.restyled(n)
+		return
+	}
+	d.changed()
+}
+
+// restyled notes that other style rules may match n.
+func (d *DOM) restyled(n *dom.Node) {
+	if !d.shown(n) {
+		d.elsewhere(n)
+		return
+	}
+	if h, ok := d.host.(interface{ StyleChanged() }); ok {
+		h.StyleChanged()
 		return
 	}
 	d.changed()
@@ -2358,11 +2383,45 @@ func onlyStyles(n *dom.Node, k string) bool {
 		return false
 	}
 	switch k {
-	case "role", "title", "tabindex", "href", "target", "rel", "for", "draggable", "itemprop", "lang", "part":
+	case "role", "title", "tabindex", "href", "target", "rel", "for", "draggable", "itemprop", "lang", "part",
+		"autofocus", "autocapitalize", "autocorrect", "enterkeyhint", "inputmode", "spellcheck", "translate":
 		return true
 	}
-	return strings.HasPrefix(k, "aria-") || strings.HasPrefix(k, "data-") || strings.HasPrefix(k, "on")
+	return strings.HasPrefix(k, "aria-") || strings.HasPrefix(k, "data-") || strings.HasPrefix(k, "on") || !strings.Contains(k, ":") && !ofHTML[k]
 }
+
+// ofHTML are the attributes that HTML has or had (HTML, "Attributes" and "Obsolete
+// features"), and what Chromium adds. Others mean nothing to an element.
+var ofHTML = func() map[string]bool {
+	m := map[string]bool{}
+	for _, k := range strings.Fields(`abbr accept accept-charset accesskey action align alink allow allowfullscreen alpha alt anchor
+		archive as async attributionsrc autocapitalize autocomplete autocorrect autofocus autoplay axis background behavior bgcolor
+		blocking border bordercolor browsingtopics capture cellpadding cellspacing char charoff charset checked cite class classid clear
+		closedby code codebase codetype color colorspace cols colspan command commandfor compact content contenteditable controls
+		controlslist coords credentialless crossorigin csp data datafld dataformatas datasrc datetime declare decoding default defer
+		dir direction dirname disabled disablepictureinpicture disableremoteplayback download draggable elementtiming enctype
+		enterkeyhint event exportparts face fetchpriority focusgroup for form formaction formenctype formmethod formnovalidate
+		formtarget frame frameborder headers headingoffset headingreset height hidden high href hreflang hspace http-equiv id
+		imagesizes imagesrcset incremental inert inputmode integrity interestfor is ismap itemid itemprop itemref itemscope itemtype
+		kind label lang language leftmargin link list loading longdesc loop low lowsrc manifest marginheight marginwidth max
+		maxlength media method methods min minlength mode multiple muted name nohref nomodule nonce noresize noshade novalidate
+		nowrap object open optimum part pattern ping placeholder playsinline popover popovertarget popovertargetaction poster
+		preload profile prompt public readonly referrerpolicy rel required results rev reversed rightmargin role rows rowspan rules
+		sandbox scheme scope scrollamount scrolldelay scrolling selected shadowroot shadowrootclonable shadowrootcustomelementregistry
+		shadowrootdelegatesfocus shadowrootmode shadowrootserializable shadowrootslotassignment shape size sizes slot span spellcheck
+		src srcdoc srclang srcset standby start step style summary system tabindex target text title topmargin translate truespeed
+		type typemustmatch urn usemap valign value valuetype version virtualkeyboardpolicy vlink vspace webkitdirectory width wrap
+		writingsuggestions clonable delegates made accuracymode allowpaymentrequest attrs autolocate cachehint challenge clientid
+		configurl connectionallowlist containertiming containertimingignore customelementregistry delegatesfocus displayhint
+		displaymode domainhint drawable end export fields filter focusgrouprow focusgroupstart hreftranslate import installurl
+		invisible keytype latencyhint loginhint manifestid marker mayscript metadata namespace overscrollarea overscrollcontainer
+		params policy precise preciselocation privatetoken property pseudo sanitize select selectedcontentelement
+		shadowrootadoptedstylesheets shadowrootreferencetarget signature specifier stepbetween switch toolautosubmit
+		tooldescription toolname toolparamdescription tooltitle unbounded watch windowfeatures`) {
+		m[k] = true
+	}
+	return m
+}()
 
 func (d *DOM) changed() {
 	if d.host != nil {

@@ -57,9 +57,10 @@ type sheets struct {
 	gen      int
 	imported int // sheets that scripts have a number for
 	watch    []*func()
-	styled []*func() // of WatchStyled
-	stirred  bool     // watch is to be told of a change
-	ours     []*sheet // of the developer tools
+	styled   []*func() // of WatchStyled
+	stirred  bool      // watch is to be told of a change
+	checked  bool      // checkSheets has seen the document as it is
+	ours     []*sheet  // of the developer tools
 }
 
 func (p *Page) setSheet(owner *dom.Node, text string) *sheet {
@@ -85,6 +86,7 @@ func (p *Page) newSheet(owner *dom.Node, text string) *sheet {
 // sheetsChanged notes that the styles at n, or in the shadow tree it is in,
 // may differ.
 func (p *Page) sheetsChanged(n *dom.Node) {
+	p.sheets.checked = false
 	p.sheets.stirred = true
 	p.stylesDirty = true
 	p.frameDirty = true
@@ -125,6 +127,7 @@ func isConnected(n *dom.Node) bool {
 // checkSheets notices elements with a stylesheet that left the page, or whose
 // text or media changed.
 func (p *Page) checkSheets() {
+	p.sheets.checked = true
 	for n, s := range p.sheets.of {
 		if !isConnected(n) {
 			delete(p.sheets.of, n)

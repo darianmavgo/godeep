@@ -55,14 +55,16 @@ func refuseScript(res *fetch.Response, err error) error {
 	if strings.EqualFold(strings.TrimSpace(res.Header.Get("X-Content-Type-Options")), "nosniff") {
 		text += ", and strict MIME type checking is enabled"
 	}
-	return &refusedScript{err, ConsoleEntry{Source: FromSecurity, Level: "error", Text: text + ".", URL: res.URL, Request: res.Request}}
+	return &refusedScript{err, ConsoleEntry{Source: FromSecurity, Level: "error", Text: text + "."}}
 }
 
 // noteRefused tells the console if err is that a script was refused for its type.
 func (p *Page) noteRefused(err error) {
 	var no *refusedScript
 	if errors.As(err, &no) {
-		p.noteEntry(no.note)
+		e := no.note
+		e.URL = p.Address() // Chromium names the page, and only in the text the script
+		p.noteEntry(e)
 	}
 }
 

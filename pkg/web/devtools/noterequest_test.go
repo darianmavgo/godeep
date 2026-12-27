@@ -19,7 +19,7 @@ func TestNotesNameRequests(t *testing.T) {
 	c.want("Network.enable", `{}`, `{}`)
 	asked := map[string]string{}
 	b.Navigate(at + "/")
-	want := []string{"/no.css", "/no.html", "/no.js", "/no.json", "/no.mjs", "/no.png", "/no.woff2", "/worker.js"}
+	want := []string{"/no.css", "/no.html", "/no.js", "/no.json", "/no.mjs", "/no.png", "/no.woff2"} // Chromium says nothing of a worker's own script
 	var said []string
 	for end := time.Now().Add(20 * time.Second); len(said) < len(want) && time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
 		b.tick()

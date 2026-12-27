@@ -192,6 +192,7 @@ type mediaPlayer struct {
 	resting bool
 
 	shown, dropped int
+	heard, seen    int // bytes of sound and of pictures that were decoded
 
 	// Only the page's goroutine:
 	paused, seeking, ended bool
@@ -271,7 +272,7 @@ func (p *Page) startMedia() error {
 		_, _ = rand.Read(b[:])
 		b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
 		return value.FromString(fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])), nil
-	}), p.Runtime.Task()})
+	}), p.Runtime.Task(), p.Runtime.FetchTrack()})
 	if err != nil {
 		return err
 	}
@@ -363,7 +364,7 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 	list := func(r []time.Duration) (value.Value, error) {
 		out := make([]value.Value, len(r))
 		for i, d := range r {
-			out[i] = value.FromNumber(d.Seconds())
+			out[i] = value.FromNumber(inSeconds(d))
 		}
 		return fill(out...)
 	}
@@ -524,6 +525,7 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		case "load":
 			dest := "video"
 			from := p.from(pl.node)
+			from.by = p.startedBy(pl.node)
 			if pl.node != nil {
 				dest = pl.node.Tag
 			}
@@ -629,7 +631,7 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 			if err != nil {
 				return none, err
 			}
-			return fill(value.FromBool(b.started), value.FromNumber(b.offset.Seconds()))
+			return fill(value.FromBool(b.started), value.FromNumber(inSeconds(b.offset)))
 		case "abort":
 			b.stop()
 		case "offset":
@@ -735,9 +737,10 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 			size = image.Point{}
 		}
 		return fill(
-			value.FromNumber(pl.now().Seconds()), value.FromBool(pl.paused), value.FromBool(pl.seeking), value.FromBool(pl.over()),
+			value.FromNumber(inSeconds(pl.now())), value.FromBool(pl.paused), value.FromBool(pl.seeking), value.FromBool(pl.over()),
 			value.FromNumber(float64(pl.ready)), value.FromNumber(d), value.FromNumber(float64(size.X)), value.FromNumber(float64(size.Y)),
 			value.FromNumber(float64(pl.shown)), value.FromNumber(float64(pl.dropped)),
+			value.FromNumber(float64(pl.heard)), value.FromNumber(float64(pl.seen)),
 		)
 	}
 	return none, nil
@@ -758,14 +761,14 @@ func seconds(s float64) time.Duration {
 	case s > 1e8:
 		return forever
 	}
-	return time.Duration(s * 1e9)
+	return time.Duration(math.Round(s * 1e9))
 }
 
 func length(d time.Duration) float64 {
 	if d == forever {
 		return math.Inf(1)
 	}
-	return d.Seconds()
+	return inSeconds(d)
 }
 
 // mediaType answers canPlayType: "probably", "maybe" or "".
@@ -1923,6 +1926,9 @@ func (pl *mediaPlayer) decode(ctx context.Context) {
 			}
 		}
 		if err == nil {
+			pl.mu.Lock()
+			pl.seen += len(s.data)
+			pl.mu.Unlock()
 			err = d.DecodeAt(ctx, s.data, s.show)
 		}
 		if err != nil && ctx.Err() == nil {
@@ -2161,6 +2167,9 @@ func (s *soundStream) fillSome() bool {
 	data, err := f.opened(key)
 	if err == nil {
 		out, err = s.d.Decode(data)
+		pl.mu.Lock()
+		pl.heard += len(data)
+		pl.mu.Unlock()
 	}
 	if err != nil || len(out) == 0 { // maybe none yet, then the next follows
 		return s.quiet()

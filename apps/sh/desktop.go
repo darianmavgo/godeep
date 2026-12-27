@@ -834,6 +834,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 	for range n {
 		dk.open(ctx)
 	}
+	dk.showFirstBootCommitNotes(ctx)
 	if started != nil {
 		started(dk)
 	}
@@ -1594,21 +1595,21 @@ func (dk *desktop) terminal(ctx context.Context, p *proc.Proc, name string, ws i
 	cw, ch := st.mono.Advance, st.mono.Height
 	availW := sz.X - 2*th.GapsOut - 2*th.BorderW
 	availH := sz.Y - th.TopBarH - 2*th.GapsOut - 2*th.BorderW - th.TitleH
-	cols := max(20, (availW-2*pad)/cw)
-	rows := max(5, (availH-2*pad)/ch)
-	if !th.Tiling { // a window of its own, not a tile
-		cols, rows = min(cols, 100), min(rows, 30)
-		availW, availH = cols*cw+2*pad, rows*ch+2*pad
+	if !th.Tiling { // fallback size: half the screen, leaving room for a second window
+		availW = max(1, (sz.X-2*th.GapsOut-2*th.GapsIn)/2-2*th.BorderW)
 	}
 	w, h := max(1, availW), max(1, availH)
 	title := name + " · sh"
 	if cmd != "" {
 		title = name + " · " + cmd
 	}
-	win, err := dk.m.NewWindowOn(ctx, title, w, h, ws)
+	win, err := dk.m.NewHalfWindowOn(ctx, title, w, h, ws)
 	if err != nil {
 		return err
 	}
+	wb := win.Bounds()
+	cols := max(20, (wb.Dx()-2*pad)/cw)
+	rows := max(5, (wb.Dy()-2*pad)/ch)
 	screen := vt.New(cols, rows)
 	t := &terminal{p: p, in: make(chan byte, 1024), win: win, screen: screen}
 	tt := tty.NewFor(p, t.in, screen, true)

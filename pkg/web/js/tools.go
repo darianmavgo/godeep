@@ -51,7 +51,11 @@ const (
 const StackSize = 200
 
 // SetStackSize sets another number for StackSize.
-func (r *Runtime) SetStackSize(n int) { r.stackSize = n }
+func (r *Runtime) SetStackSize(n int) {
+	if r.stackSize = n; len(r.watchers) > 0 {
+		r.v8iso.KeepThrown(r.StackLimit())
+	}
+}
 
 // StackLimit is that number.
 func (r *Runtime) StackLimit() int {
@@ -82,6 +86,7 @@ func (m *Message) size() int {
 // ends that.
 func (r *Runtime) Watch(w *Watcher) (before []*Message, stop func()) {
 	r.watchers = append(r.watchers, w)
+	r.v8iso.KeepThrown(r.StackLimit())
 	return append([]*Message(nil), r.said...), func() {
 		var l []*Watcher
 		for _, x := range r.watchers {
@@ -91,6 +96,7 @@ func (r *Runtime) Watch(w *Watcher) (before []*Message, stop func()) {
 		}
 		r.watchers = l
 		if len(l) == 0 {
+			r.v8iso.KeepThrown(0)
 			for _, m := range r.said {
 				m.Led = nil
 			}
@@ -105,13 +111,9 @@ func (r *Runtime) say(m *Message) {
 	if r.mute > 0 {
 		return
 	}
-	// The console orders messages by their times and ends its groups by them, and the
-	// clock of some systems stands still for longer than a script needs for two.
-	m.Time = time.Now()
-	if next := r.lastSaid.Add(time.Microsecond); m.Time.Before(next) {
-		m.Time = next
-	}
-	r.lastSaid = m.Time
+	// The console orders messages by their times, those of frames too, and ends its groups
+	// by them.
+	m.Time = r.v8iso.Now()
 	if m.Type == "clear" {
 		r.ForgetMessages()
 	}
@@ -253,11 +255,16 @@ func (r *Runtime) initSaid() {
 }
 
 // sayError tells of err, which nothing has caught; p is set for a rejection.
-func (r *Runtime) sayError(err error, p *value.JSPromise) {
+func (r *Runtime) sayError(err error, p *value.JSPromise) { r.sayFault("Uncaught", err, p) }
+
+// SayRefused tells of an error in the condition of a breakpoint (BreakpointConditionEvaluated).
+func (r *Runtime) SayRefused(err error) { r.sayFault("", err, nil) }
+
+func (r *Runtime) sayFault(text string, err error, p *value.JSPromise) {
 	if r.mute > 0 {
 		return
 	}
-	m := &Message{Text: "Uncaught"}
+	m := &Message{Text: text}
 	ctx, cancel := r.taskCtx()
 	defer cancel()
 	m.Whole = r.errorText(ctx, err)
@@ -419,4 +426,15 @@ func (r *Runtime) NodeBehind(v value.Value) (n *dom.Node) {
 		r.Do(false, 0, func(ctx context.Context) { n = r.dom.behind(ctx, v) })
 	}
 	return n
+}
+
+// FilePath is where the file that v is was chosen, "" if that isn't known. A v that is no
+// File gives false.
+func (r *Runtime) FilePath(v value.Value) (path string, ok bool) {
+	r.Do(false, 0, func(ctx context.Context) {
+		if at, err := r.internal(ctx, "__filePath", v); err == nil && at.Kind() == value.KindString {
+			path, ok = at.Str(), true
+		}
+	})
+	return path, ok
 }

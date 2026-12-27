@@ -1012,11 +1012,33 @@ func (m *Manager) NewWindow(ctx context.Context, title string, w, h int) (*Windo
 	return m.NewWindowOn(ctx, title, w, h, 0)
 }
 
+type openPlace int
+
+const (
+	openDefault openPlace = iota
+	openHalf
+	openBeside
+)
+
 // NewWindowOn opens a window on workspace ws (1..10; 0: the current one).
 // On another workspace it neither takes the focus nor moves the current
 // workspace's tiles: it is there when you switch to it.
 func (m *Manager) NewWindowOn(ctx context.Context, title string, w, h, ws int) (*Window, error) {
 	return m.open(ctx, title, w, h, ws, false)
+}
+
+// NewHalfWindowOn opens a window sized to one half of the work area in
+// floating mode (leaving room beside it for another window), or tiles normally
+// when Theme.Tiling is enabled.
+func (m *Manager) NewHalfWindowOn(ctx context.Context, title string, w, h, ws int) (*Window, error) {
+	return m.openAs(ctx, title, w, h, ws, false, onTop{}, openHalf)
+}
+
+// NewWindowBeside opens a window in the unoccupied half of the work area when
+// another window is already open in floating mode, or full work area when the
+// workspace is empty (and tiles normally when Theme.Tiling is enabled).
+func (m *Manager) NewWindowBeside(ctx context.Context, title string, w, h int) (*Window, error) {
+	return m.openAs(ctx, title, w, h, 0, false, onTop{}, openBeside)
 }
 
 // NewFloating opens a window above the tiles, centered, a little higher
@@ -1026,17 +1048,17 @@ func (m *Manager) NewFloating(ctx context.Context, title string, w, h int) (*Win
 }
 
 func (m *Manager) open(ctx context.Context, title string, w, h, ws int, float bool) (*Window, error) {
-	return m.openAs(ctx, title, w, h, ws, float, onTop{})
+	return m.openAs(ctx, title, w, h, ws, float, onTop{}, openDefault)
 }
 
-func (m *Manager) openAs(ctx context.Context, title string, w, h, ws int, float bool, ov onTop) (*Window, error) {
+func (m *Manager) openAs(ctx context.Context, title string, w, h, ws int, float bool, ov onTop, place openPlace) (*Window, error) {
 	if ws < 0 || ws > 10 {
 		return nil, errors.New("wm: bad workspace")
 	}
 	if w < 1 || h < 1 || w > 8192 || h > 8192 {
 		return nil, errors.New("wm: bad window size")
 	}
-	win := &Window{m: m, title: title, w: w, h: h, pix: make([]byte, 4*w*h), shown: make([]byte, 4*w*h),
+	win := &Window{m: m, title: title, w: w, h: h,
 		events: make(chan input.Event, 64), closeReq: make(chan struct{}, 1), resizeCh: make(chan image.Point, 1), drops: make(chan Drop, 1)}
 	win.titleAtomic.Store(&title)
 	err := m.do(ctx, func() {
@@ -1045,21 +1067,42 @@ func (m *Manager) openAs(ctx context.Context, title string, w, h, ws int, float 
 			win.ws = ws
 		}
 		win.floating, win.panel = float || !m.th.Tiling, float
-		n := m.next % 8
-		m.next++
 		g := m.th.Gap
 		work := m.workRect(win.ws)
-		win.at = work.Min.Add(image.Pt(g+g*n, g+m.th.TitleH+g*n))
-		if float {
-			m.next--
-			win.at = m.centered(win)
-			win.at.Y -= max(0, win.at.Y-work.Min.Y) / 3
+		placed := false
+		if !float && !ov.on && win.floating && m.size.X > 0 && m.size.Y > 0 {
+			mode, leftOcc, rightOcc := m.pickHalfSide(win.ws)
+			var slot image.Rectangle
+			switch {
+			case place == openHalf:
+				slot = snapRectFor(work, mode, m.th.GapsOut, m.th.GapsIn)
+			case !leftOcc && !rightOcc:
+				slot = work.Inset(m.th.GapsOut)
+			default:
+				slot = snapRectFor(work, mode, m.th.GapsOut, m.th.GapsIn)
+			}
+			win.w = max(1, min(8192, slot.Dx()-2*m.th.BorderW))
+			win.h = max(1, min(8192, slot.Dy()-win.titleH()-2*m.th.BorderW))
+			win.at = image.Pt(slot.Min.X+m.th.BorderW, slot.Min.Y+win.titleH()+m.th.BorderW)
+			placed = true
+		}
+		if !placed {
+			n := m.next % 8
+			m.next++
+			win.at = work.Min.Add(image.Pt(g+g*n, g+m.th.TitleH+g*n))
+			if float {
+				m.next--
+				win.at = m.centered(win)
+				win.at.Y -= max(0, win.at.Y-work.Min.Y) / 3
+			}
 		}
 		// keep it on screen when the screen is small
 		if m.size.X > 0 {
-			win.at.X = max(work.Min.X+m.th.BorderW, min(win.at.X, work.Max.X-w-m.th.BorderW))
-			win.at.Y = max(work.Min.Y+m.th.TitleH+m.th.BorderW, min(win.at.Y, work.Max.Y-h-m.th.BorderW))
+			win.at.X = max(work.Min.X+m.th.BorderW, min(win.at.X, work.Max.X-win.w-m.th.BorderW))
+			win.at.Y = max(work.Min.Y+m.th.TitleH+m.th.BorderW, min(win.at.Y, work.Max.Y-win.h-m.th.BorderW))
 		}
+		win.pix = make([]byte, 4*win.w*win.h)
+		win.shown = make([]byte, 4*win.w*win.h)
 		if ov.on {
 			win.over, win.own.on, win.sticky = ov, true, true
 			win.at = win.corner(work)
@@ -2004,31 +2047,37 @@ func (m *Manager) drawFrame(w *Window, clip image.Rectangle) {
 	f := w.frame()
 	rad := w.radius()
 	in, inRad := w.inside()
-	if th.ShadowOff > 0 {
+	if th.ShadowOff > 0 && w.fullscreen != 2 {
 		s := f.Add(image.Pt(th.ShadowOff, th.ShadowOff))
-		// only the part not under the window itself
-		for _, part := range []image.Rectangle{
-			image.Rect(f.Max.X, s.Min.Y, s.Max.X, s.Max.Y),
-			image.Rect(s.Min.X, f.Max.Y, f.Max.X, s.Max.Y),
-		} {
-			gpu.Fill(m.screen, part.Intersect(clip), th.Shadow)
+		if rad > 0 {
+			m.fillRounded(s, s, clip, rad, th.Shadow)
+		} else {
+			// only the part not under the window itself
+			for _, part := range []image.Rectangle{
+				image.Rect(f.Max.X, s.Min.Y, s.Max.X, s.Max.Y),
+				image.Rect(s.Min.X, f.Max.Y, f.Max.X, s.Max.Y),
+			} {
+				gpu.Fill(m.screen, part.Intersect(clip), th.Shadow)
+			}
 		}
 	}
-	if focused && th.BorderFocus2.A != 0 {
-		if rad > 0 {
-			m.fillGradientRounded(f, clip, th.BorderFocus, th.BorderFocus2, rad)
+	if th.BorderW > 0 && w.fullscreen != 2 {
+		if focused && th.BorderFocus2.A != 0 {
+			if rad > 0 {
+				m.fillGradientRounded(f, clip, th.BorderFocus, th.BorderFocus2, rad)
+			} else {
+				m.fillGradientBorder(f, clip, th.BorderFocus, th.BorderFocus2)
+			}
 		} else {
-			m.fillGradientBorder(f, clip, th.BorderFocus, th.BorderFocus2)
-		}
-	} else {
-		border := th.BorderIdle
-		if focused {
-			border = th.BorderFocus
-		}
-		if rad > 0 {
-			m.fillRounded(f, f, clip, rad, border)
-		} else {
-			gpu.Fill(m.screen, f.Intersect(clip), border)
+			border := th.BorderIdle
+			if focused {
+				border = th.BorderFocus
+			}
+			if rad > 0 {
+				m.fillRounded(f, f, clip, rad, border)
+			} else {
+				gpu.Fill(m.screen, f.Intersect(clip), border)
+			}
 		}
 	}
 	if w.titleH() > 0 && w.fullscreen != 2 {

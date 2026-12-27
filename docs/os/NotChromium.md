@@ -34,8 +34,7 @@ Not Chromium's way yet, found while deleting:
   pages themselves are always asked for again, whatever their headers allow, and
   so is what sets a cookie or varies by it. The reload button asks as a visit does.
 - PDF files are saved instead of shown.
-- A page wider than the window can't be scrolled sideways; only boxes in it can.
-  (A picture shown alone in its own size sits in such a box.)
+- A page wider than the window scrolls sideways, but not in a page written from right to left, boxes stuck to the left or right don't stick, and going back in the history starts at the left.
 - The mouse goes by what it is over, not by the page's `cursor`. Over a picture
   that a click zooms it is a hand: Gio has no magnifying glass.
 - A video in a page without a script shows no first picture until it is played,

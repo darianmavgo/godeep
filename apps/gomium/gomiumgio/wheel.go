@@ -64,8 +64,8 @@ func notch(gtx layout.Context) float64 {
 	return 10 // of X11 and Wayland
 }
 
-func turnOf(gtx layout.Context, e pointer.Event, scale, scrollY float64) wheelTurn {
-	return wheelTurn{x: float64(e.Position.X) / scale, y: float64(e.Position.Y)/scale + scrollY,
+func turnOf(gtx layout.Context, e pointer.Event, scale, scrollX, scrollY float64) wheelTurn {
+	return wheelTurn{x: float64(e.Position.X)/scale + scrollX, y: float64(e.Position.Y)/scale + scrollY,
 		dx: float64(e.Scroll.X) / scale, dy: float64(e.Scroll.Y) / scale, held: held(e.Modifiers), notches: float64(e.Scroll.Y) / notch(gtx)}
 }
 
@@ -122,5 +122,6 @@ func (w *Tab) scrollAt(gtx layout.Context, t wheelTurn) {
 	}
 	if !w.innerWheel(gtx, t.x, t.y, t.dx, t.dy) {
 		w.scrollWheel(t.dy)
+		w.acrossWheel(t.dx)
 	}
 }

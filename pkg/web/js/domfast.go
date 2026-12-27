@@ -117,6 +117,28 @@ func (d *DOM) wrapper(n *dom.Node) value.Value {
 	return value.Smi(int32(r.id))
 }
 
+// sibling is the node, or the element, next to n: by is 1 or -1. It remembers where that
+// is, so that going through all children does not look for each one from the first.
+func (d *DOM) sibling(n *dom.Node, by int, element bool) *dom.Node {
+	if n.Parent == nil {
+		return nil
+	}
+	in, i := n.Parent.Children, d.place
+	if i < 0 || i >= len(in) || in[i] != n {
+		i = slices.Index(in, n)
+	}
+	if i < 0 {
+		return nil
+	}
+	for i += by; i >= 0 && i < len(in); i += by {
+		if !element || in[i].Type == dom.TypeElement {
+			d.place = i
+			return in[i]
+		}
+	}
+	return nil
+}
+
 // fast does op on n if it is one of the common ones that only read.
 func (d *DOM) fast(op string, n *dom.Node, a []value.Value) (value.Value, bool) {
 	switch op {
@@ -133,9 +155,32 @@ func (d *DOM) fast(op string, n *dom.Node, a []value.Value) (value.Value, bool) 
 		}
 		return d.wrapper(n.Children[len(n.Children)-1]), true
 	case "nextSibling":
-		return d.wrapper(n.Sibling(1)), true
+		return d.wrapper(d.sibling(n, 1, false)), true
 	case "prevSibling":
-		return d.wrapper(n.Sibling(-1)), true
+		return d.wrapper(d.sibling(n, -1, false)), true
+	case "nextElement":
+		return d.wrapper(d.sibling(n, 1, true)), true
+	case "prevElement":
+		return d.wrapper(d.sibling(n, -1, true)), true
+	case "firstElement":
+		for _, c := range n.Children {
+			if c.Type == dom.TypeElement {
+				return d.wrapper(c), true
+			}
+		}
+		return value.Smi(0), true
+	case "lastElement":
+		for _, c := range slices.Backward(n.Children) {
+			if c.Type == dom.TypeElement {
+				return d.wrapper(c), true
+			}
+		}
+		return value.Smi(0), true
+	case "top": // of the tree that n is in
+		for n.Parent != nil {
+			n = n.Parent
+		}
+		return d.wrapper(n), true
 	case "owner":
 		return d.wrapper(d.owner(n.Document())), true
 	case "connected":
@@ -163,6 +208,15 @@ func (d *DOM) fast(op string, n *dom.Node, a []value.Value) (value.Value, bool) 
 			return value.Null(), true
 		}
 		return value.FromString(v), true
+	case "attrCount":
+		return value.Smi(int32(n.MarkedCount())), true
+	case "attrAt": // the name of one, or null
+		if len(a) == 1 && a[0].Kind() == value.KindSmi {
+			if l, i := n.MarkedNames(), int(a[0].Int()); i >= 0 && i < len(l) {
+				return value.FromString(l[i]), true
+			}
+			return value.Null(), true
+		}
 	case "watched":
 		if len(a) == 1 && a[0].Kind() == value.KindSmi {
 			return value.FromBool(d.watcher(n, n, uint8(a[0].Int())) != nil), true

@@ -1,8 +1,14 @@
 package sh
 
 import (
+	"context"
+	"image"
 	"strings"
 	"testing"
+	"time"
+
+	"godeep/kernel/proc"
+	"godeep/pkg/settings"
 )
 
 func TestSearchOmniActions(t *testing.T) {
@@ -121,5 +127,62 @@ func TestSearchOmniQuickSQL(t *testing.T) {
 	title, _, ok = evalSearchSQL(ctx, st, "=select 1; drop table web_bookmarks")
 	if !ok || title != "SQL error" {
 		t.Errorf("expected SQL error for multi-statement, got title=%q ok=%v", title, ok)
+	}
+}
+
+func TestSearchAsyncNonBlocking(t *testing.T) {
+	ctx, env, data, ram := filesEnv(t)
+	put(t, ram, "notes/player.txt", "x")
+	st := settings.Open(data)
+	if _, _, err := indexVolume(ctx, env, st, "ram", 0); err != nil {
+		t.Fatal(err)
+	}
+	tab := proc.NewTable()
+	var a *searchApp
+	ready := make(chan struct{})
+	p := tab.Spawn(ctx, 0, proc.Spec{Name: "search-test", Main: func(pctx context.Context, p *proc.Proc) error {
+		dk := &desktop{env: env, parent: p, ctx: pctx}
+		a = newSearchApp(dk, gioTheme(deskTheme(t), nil, nil), func() {})
+		close(ready)
+		<-pctx.Done()
+		a.Closed()
+		return nil
+	}})
+	<-ready
+	defer func() {
+		p.Kill()
+		_ = p.Wait(ctx)
+	}()
+	if !a.async {
+		t.Fatal("expected async search worker to start")
+	}
+	d := &appDriver{t: t, app: a, size: image.Pt(640, 420)}
+	d.frame()
+	d.typed("play")
+	// Local hits ("Player" app) must appear immediately without waiting for SQLite.
+	if len(a.hits) == 0 || a.hits[0].title != "Player" {
+		t.Fatalf("expected immediate local hit Player, got %+v", a.hits)
+	}
+	// Wait for the debounced background worker to wake the UI with file_index hits.
+	deadline := time.Now().Add(2 * time.Second)
+	foundFile := false
+	for time.Now().Before(deadline) {
+		select {
+		case <-a.Wake():
+		case <-time.After(10 * time.Millisecond):
+		}
+		d.frame()
+		for _, h := range a.hits {
+			if h.title == "player.txt" {
+				foundFile = true
+				break
+			}
+		}
+		if foundFile {
+			break
+		}
+	}
+	if !foundFile {
+		t.Fatalf("expected async file hit player.txt, got %+v", a.hits)
 	}
 }

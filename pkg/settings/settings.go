@@ -766,6 +766,8 @@ var migrations = []string{
 	webMarksSchema,
 	// web_login_notes, web_login_asks: notes to passwords, and which want a click (weblogins.go).
 	webLoginNotesSchema,
+	// web_passkeys: WebAuthn passkeys encrypted with the OS-protected vault key (webpasskeys.go).
+	webPasskeysSchema,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.
@@ -778,7 +780,8 @@ type Store struct {
 	target Target
 	schema int // the migrations this build knows; 0: all of them
 
-	held map[string][]Item // namespaces read already (Read)
+	held  map[string][]Item // namespaces read already (Read)
+	areas *webAreas         // nil: each is read anew
 }
 
 var writeGen atomic.Uint64
@@ -809,13 +812,13 @@ func (s *Store) ChangeToken() ChangeToken {
 
 // Open is the store on vol (GODEEPDATA), for the platform this program
 // runs on. The database is made on the first write.
-func Open(vol vfs.Volume) *Store { return &Store{vol: vol, file: File, target: Here()} }
+func Open(vol vfs.Volume) *Store { return &Store{vol: vol, file: File, target: Here(), areas: &webAreas{}} }
 
 // OpenFile is a settings database at another path on vol: a copy carried
 // between machines (`wifi export host:wifi.db`, `wifi import USB:wifi.db`).
 // It has the same schema and views as godeep.db.
 func OpenFile(vol vfs.Volume, file string) *Store {
-	return &Store{vol: vol, file: file, target: Here()}
+	return &Store{vol: vol, file: file, target: Here(), areas: &webAreas{}}
 }
 
 // As is the same database seen from target t: reads pick t's values, and

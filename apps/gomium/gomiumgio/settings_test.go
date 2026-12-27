@@ -1,7 +1,10 @@
 package gomiumgio
 
 import (
+	"context"
+	"errors"
 	"image"
+	"net"
 	"strings"
 	"testing"
 	"time"
@@ -30,12 +33,21 @@ func openWith(t *testing.T, st *settings.Store, target string) *settingsRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	opt.Fetcher = &fetch.Fetcher{}
+	opt.Fetcher = &fetch.Fetcher{Dial: hereOnly}
 	opt.Fetcher.SetMode(m)
 	r := &settingsRig{newRig(image.Pt(1264, 892)), t, New(theme(), opt, target)}
 	settle(t, r.win)
 	r.run()
 	return r
+}
+
+// hereOnly connects to this computer and to no other.
+func hereOnly(ctx context.Context, network, address string) (net.Conn, error) {
+	host, _, err := net.SplitHostPort(address)
+	if ip := net.ParseIP(host); err == nil && (host == "localhost" || ip != nil && ip.IsLoopback()) {
+		return new(net.Dialer).DialContext(ctx, network, address)
+	}
+	return nil, errors.New("tests stay on this computer: " + address)
 }
 
 func (r *settingsRig) run() {

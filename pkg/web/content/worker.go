@@ -184,7 +184,7 @@ func (p *Page) startWorker(s workerSource) int {
 func (p *Page) workerPage(w *worker) *Page {
 	sub := &Page{
 		opened: time.Now(), URL: w.url, fonts: skia.NewFonts(), fetcher: p.fetcher, store: p.store,
-		broadcast: p.broadcast, origin: p.origin, files: p.files, opaque: p.opaque, secure: p.secure, viewportW: p.viewportW, viewportH: p.viewportH, ratio: p.ratio,
+		broadcast: p.broadcast, origin: p.origin, files: p.files, opaque: p.opaque, secure: p.secure, space: p.space, viewportW: p.viewportW, viewportH: p.viewportH, ratio: p.ratio,
 		wallClock: true, darkMode: p.darkMode, darkModeSet: p.darkModeSet, spawn: p.spawn, ctx: w.ctx,
 		targets: new(targets), top: p.top, crossSiteFrame: p.crossSiteFrame, respRefPolicy: p.respRefPolicy, ports: w.hub, boss: p, self: w,
 		videoDecoder: p.videoDecoder, noVP9: p.noVP9, mediaLog: p.mediaLog,
@@ -212,9 +212,6 @@ func (w *worker) fetch(p *Page, req fetch.Request) (string, error) {
 	}
 	res, err := p.fetcher.Do(p.withTop(w.ctx), req)
 	if err != nil {
-		if status := statusOf(err); status != 0 {
-			p.tells().noteStatus(status, req.URL, requestOf(err))
-		}
 		return "", err
 	}
 	if (w.module || !strings.HasPrefix(req.URL, "blob:")) && !isScriptType(res.Header) {
@@ -575,7 +572,7 @@ func (p *Page) importScript(ref string) (any, error) {
 		h.Set("Referer", r)
 	}
 	begun := time.Now()
-	res, err := p.fetcher.Do(p.withTop(p.ctxOrBG()), fetch.Request{Method: http.MethodGet, URL: ref, Mode: "no-cors", Dest: "script", Credentials: "include", InitiatorOrigin: p.initiator(), Header: h,
+	res, err := p.send(p.withTop(p.ctxOrBG()), fetch.Request{Method: http.MethodGet, URL: ref, Mode: "no-cors", Dest: "script", Credentials: "include", InitiatorOrigin: p.initiator(), Header: h,
 		Allow: func(to *url.URL) error { return may(to, true) }})
 	e := NetworkEntry{Kind: "script", Method: http.MethodGet, URL: ref, DurationMS: time.Since(begun).Milliseconds()}
 	if res != nil {

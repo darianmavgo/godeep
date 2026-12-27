@@ -23,6 +23,7 @@ type tree struct {
 
 	searches   map[string][]*dom.Node
 	lastSearch int
+	marked     []marked
 }
 
 func newTree(s *Session) Part {
@@ -78,10 +79,14 @@ func newTree(s *Session) Part {
 			"getQueryingDescendantsForContainer": d.querying,
 			"getDetachedDomNodes":                d.detached,
 			"getAnchorElement":                   d.anchor,
+			"getRelayoutBoundary":                d.boundary,
+			"getFileInfo":                        d.fileInfo,
+			"setTextMarker":                      d.setMark,
+			"clearTextMarkers":                   d.clearMarks,
 			"getImplicitAnchorCandidates":        d.openersOf,
 		},
 		Page:  d.page,
-		Close: func() { d.t.letGo(); d.t.unwatch() },
+		Close: func() { d.t.letGo(); d.unmark(); d.t.unwatch() },
 	}
 }
 
@@ -116,6 +121,7 @@ func (d *tree) disable(*Call) (any, error) {
 		return nil, errOff
 	}
 	d.t.letGo()
+	d.unmark()
 	d.t.on, d.t.white = false, false
 	d.searches, d.t.past = nil, history{}
 	d.t.unwatch()
