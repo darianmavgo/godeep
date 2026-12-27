@@ -521,6 +521,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		request:        p.request,
 		frameCount:     p.frameCount,
 		Opaque:         p.opaque || sandboxed(n),
+		files:          p.files && src.inherits,
 		insecure:       !p.secure || !src.secure(),
 		Window:         win,
 		Hidden:         p.hidden,

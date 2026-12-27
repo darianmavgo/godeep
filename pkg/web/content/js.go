@@ -309,7 +309,7 @@ func (p *Page) LocalStorageSnapshot() map[string]string {
 	if p == nil {
 		return out
 	}
-	if p.store != nil && p.origin != "" {
+	if p.store != nil && p.storageKey() != "" {
 		if m, err := p.store.WebStorageList(p.ctxOrBG(), p.storageKey()); err == nil {
 			return m
 		}
@@ -335,7 +335,7 @@ func (p *Page) SessionStorageSnapshot() map[string]string {
 }
 
 func (p *Page) sessionOriginKey() string {
-	if p != nil && p.origin != "" {
+	if p != nil && p.storageKey() != "" {
 		return p.storageKey()
 	}
 	return "null"
@@ -550,7 +550,7 @@ func (p *Page) EnsureJS() error {
 	if p.localStorage == nil {
 		p.localStorage = map[string]string{}
 	}
-	if p.store != nil && p.origin != "" {
+	if p.store != nil && p.storageKey() != "" {
 		if m, err := p.store.WebStorageList(p.ctxOrBG(), p.storageKey()); err == nil {
 			p.localStorage = m
 		}
@@ -2729,7 +2729,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "storageGet":
 		if len(a) > 1 {
 			k := fmt.Sprint(a[1])
-			if p.store != nil && p.origin != "" {
+			if p.store != nil && p.storageKey() != "" {
 				if v, ok, err := p.store.WebStorageGet(p.ctxOrBG(), p.storageKey(), k); err == nil && ok {
 					return v, nil
 				}
@@ -2747,7 +2747,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			defer func() { p.changedStorage(true, &k, was, &v) }()
 			p.localStorage[k] = v
 			p.logStorage("local", "set", k, v)
-			if p.store != nil && p.origin != "" {
+			if p.store != nil && p.storageKey() != "" {
 				_ = p.store.WebStorageSet(p.ctxOrBG(), p.storageKey(), k, v)
 				return nil, nil
 			}
@@ -2760,7 +2760,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			defer func() { p.changedStorage(true, &k, was, nil) }()
 			delete(p.localStorage, k)
 			p.logStorage("local", "remove", k, "")
-			if p.store != nil && p.origin != "" {
+			if p.store != nil && p.storageKey() != "" {
 				_ = p.store.WebStorageDelete(p.ctxOrBG(), p.storageKey(), k)
 				return nil, nil
 			}
@@ -2770,7 +2770,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		p.logStorage("local", "clear", "", "")
 		p.clearedStorage(true)
 		p.localStorage = map[string]string{}
-		if p.store != nil && p.origin != "" {
+		if p.store != nil && p.storageKey() != "" {
 			_ = p.store.WebStorageClear(p.ctxOrBG(), p.storageKey())
 			return nil, nil
 		}
@@ -2822,8 +2822,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "clipboardWrite": // text, and whether it is of execCommand
 		return len(a) > 1 && p.copyOut(fmt.Sprint(a[1]), len(a) > 2), nil
 	case "bcPost":
-		if p.broadcast != nil && p.origin != "" && len(a) >= 3 {
-			p.broadcast.Post(p, p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]))
+		if p.broadcast != nil && p.storageKey() != "" && len(a) >= 3 {
+			p.broadcast.Post(p, cmp.Or(p.origin, "null"), fmt.Sprint(a[1]), fmt.Sprint(a[2]))
 		}
 		return nil, nil
 	case "frameFocus":

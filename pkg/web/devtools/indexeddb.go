@@ -88,7 +88,7 @@ func (s *Session) pageWith(origin, key *string, inBucket bool, bucket func() (ke
 	}
 	if s.page != nil {
 		for _, p := range s.page.Tree() {
-			if p.StorageKey() == "" || key != nil && p.StorageKey() != *key || key == nil && p.Origin() != *origin {
+			if p.StorageKey() == "" || key != nil && p.StorageKey() != *key || key == nil && content.OriginOf(p.StorageKey()) != *origin {
 				continue
 			}
 			if named {

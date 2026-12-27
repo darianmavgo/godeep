@@ -48,7 +48,9 @@ func (s *Session) frame() frame {
 		return f
 	}
 	f.URL = cmp.Or(s.page.URL, f.URL)
-	if u, err := url.Parse(f.URL); err == nil && u.Host != "" {
+	if u, err := url.Parse(f.URL); err == nil && u.Scheme == "file" {
+		f.SecurityOrigin = "file://"
+	} else if err == nil && u.Host != "" {
 		f.SecurityOrigin = fetch.Origin(u)
 	}
 	if fetch.SecureContext(f.URL) {

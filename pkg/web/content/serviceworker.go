@@ -148,7 +148,7 @@ func (p *Page) enterSW(kind string, from *swVersion) {
 	h.mu.Lock()
 	var due, look *swReg
 	var come []*swReg
-	if p.origin != "" && !p.opaque {
+	if p.storageKey() != "" && !p.opaque {
 		come = h.open(p.ctxOrBG(), p.store, p.storageKey())
 	}
 	if from == nil && kind != "service" && p.origin != "" && !p.opaque {

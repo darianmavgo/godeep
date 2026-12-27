@@ -92,6 +92,7 @@ type Options struct {
 	ParentPostMessage   func(dataJSON, targetOrigin string) // optional cross-frame postMessage callback for iframe sub-realms
 	base                *url.URL                            // for a document without an address of its own
 	origin              string                              // likewise; "" for that of the address
+	files               bool                                // likewise: it is written in a page that is a file
 	ports               *portHub
 	onSpend             func()
 	turn                func(*Page, func()) bool // see Page.turn
@@ -355,6 +356,7 @@ type Page struct {
 	logins              logins
 	answered            atomic.Int64 // requests of scripts that went well
 	origin              string
+	files               bool   // it is a file, or is written in one: see storageKey
 	respRefPolicy       string // from the document response; <meta name=referrer> overrides it
 	referrer            string // as scripts see it
 	ctx                 context.Context
@@ -941,6 +943,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		mediaKeys:           opt.MediaKeys,
 		media:               opt.Media,
 		origin:              origin,
+		files:               !opt.Opaque && (opt.files || u != nil && u.Scheme == "file"),
 		respRefPolicy:       fetch.ParseReferrerPolicy(cmp.Or(opt.ReferrerPolicy, opt.Header.Get("Referrer-Policy"))),
 		referrer:            seenFrom(opt.Referrer, u),
 		ctx:                 ctx,
