@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1420 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1421 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1599,6 +1599,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Commands of Lighthouse | 2026-12-27 05:37 | n/a |  | Page lifecycle events, Page.navigate's answer, history, precise coverage by function (numbers compared with Chromium 162), Browser.getVersion, Performance (the metrics known here). Coverage by block and the other metrics are missing. |
 | Console and Log | 2026-12-25 09:27 | n/a |  | What a page logs while it loads is told with its objects to tools that are open, also when the memory is cleaned up before they hear of it (TestLoggedEarly) |
 | Console and Sources: private members | 2026-12-27 09:23 | n/a |  | this.#x can be read, set, called and looked for in the console and where a function has stopped, outside of its class too, as V8 does it; 17 of V8's 20 inspector tests for it pass. Places and words of errors around private members are Chromium 162's in 62 of 63 cases on a page. Left: unused static private methods give a value instead of V8's error. |
+| Console: entries of WeakMap and WeakSet | 2026-12-27 13:38 | n/a |  | previews and [[Entries]] of a WeakMap and WeakSet list what is in them, found by a look at all that the scripts hold (about 8 ms on a small page), only when tools ask; TestWeakEntries. Not seen on the Mac yet |
 | Console: failed synchronous requests | 2026-12-27 13:10 | n/a |  | A synchronous XMLHttpRequest that fails is told with the line and the call stack that wait for it, as in Chromium 162 (same page compared in both); others only with their address |
 | Console: preview while typing (throwOnSideEffect) | 2026-12-27 10:11 | n/a |  | Scripts run for a preview as V8's side-effect check has them: functions are called and objects made, and the first change to the page, a variable or the engine's state ends it with EvalError; blink's [Affects=Nothing] functions are allowed. Also debug(), undebug(), monitor() and unmonitor(), and hasSourceURL, isModule, isLiveEdit and the hash in scriptParsed. Tests: TestPreviewWhileTyping, TestDebugAndMonitorCommands; V8's side-effect and evaluate tests 58 of 108 (39 before). Left: Runtime.terminateExecution, deep serialization, import defer. Not seen natively yet |
 | Console: scripts refused for their type | 2026-12-27 08:41 | n/a |  | Refused to execute script and Failed to load module script have Chromium's words and the link to the request. Host tests. |
