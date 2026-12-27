@@ -537,7 +537,7 @@ func (t *axTree) apartFrom(o *AXNode, d, depth int) bool {
 		return d < 0 || !o.Node.HasAttr("role")
 	case o.is("img"), o.is("input") && forms.Type(o.Node) == "image":
 		return false
-	case o.st.Display != "inline" || !axHolds(o.Node) || o.Node.NS == "" && slices.Contains([]string{"canvas", "select", "button", "meter", "object"}, o.Node.Tag) || o.Node.Tag == "svg" || o.Node.Tag == "math":
+	case o.st.Display != "inline" && o.st.Display != "contents" || !axHolds(o.Node) || o.Node.NS == "" && slices.Contains([]string{"canvas", "select", "button", "meter", "object"}, o.Node.Tag) || o.Node.Tag == "svg" || o.Node.Tag == "math":
 		return true
 	}
 	switch strings.ToLower(o.Node.Get("role")) {
