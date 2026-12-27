@@ -70,12 +70,12 @@ func TestSettingsPage(t *testing.T) {
 		t.Errorf("the title is %q", got)
 	}
 	win := r.win
-	if got := r.eval(switches); got != "home mru" {
+	if got := r.eval(switches); got != "home *forward *ntp-shortcuts mru" {
 		t.Fatalf("at first: %s", got)
 	}
 	before := win.tab().omni.rect.Min.X
 	r.do(`home.click()`)
-	if got := r.eval(switches); got != "*home *home-newtab home-own mru" {
+	if got := r.eval(switches); got != "*home *home-newtab home-own *forward *ntp-shortcuts mru" {
 		t.Errorf("with the home button: %s", got)
 	}
 	if got := win.tab().omni.rect.Min.X; got != before+36 {
@@ -93,6 +93,23 @@ func TestSettingsPage(t *testing.T) {
 	if got := win.home(); got != BookmarksURL {
 		t.Errorf("an address that is none makes home %s", got)
 	}
+	r.do(`forward.click()`)
+	if got := r.value(showForward); got != "false" {
+		t.Errorf("forward=%q, want false", got)
+	}
+	r.do(`forward.click()`)
+	r.do(`document.getElementById("ntp-shortcuts").click()`)
+	if got := r.value(ntpShortcuts); got != "false" {
+		t.Errorf("ntpShortcuts=%q, want false", got)
+	}
+	win.tab().navigate(HomeURL, true)
+	r.run()
+	if got := r.eval(`document.querySelectorAll("#tiles .cell").length`); got != "0" {
+		t.Errorf("newtab tiles when shortcuts hidden = %s, want 0", got)
+	}
+	win.tab().navigate(appearanceURL, true)
+	r.run()
+	r.do(`document.getElementById("ntp-shortcuts").click()`)
 
 	// Text sizes, on this page and in the next.
 	r.do(`size.value = [...size.options].find((o) => o.text === "Very large").value; size.dispatchEvent(new Event("change"))`)
@@ -107,6 +124,41 @@ func TestSettingsPage(t *testing.T) {
 	r.run()
 	if got := r.eval(`[a, b, c].map((e) => getComputedStyle(e).fontSize).join(" ")`); got != "16px 16px 13px" {
 		t.Errorf("text is %s again", got)
+	}
+	win.tab().setSetting(minTextSize, "14")
+	r.run()
+	if got := r.eval(`[a, b, c].map((e) => getComputedStyle(e).fontSize).join(" ")`); got != "16px 16px 14px" {
+		t.Errorf("with min-size 14 text is %s", got)
+	}
+	win.tab().setSetting(minTextSize, "0")
+	r.run()
+
+	// HTTPS-Only and Protected content (EME) toggles on chrome://settings/privacy.
+	win.tab().navigate(privacyURL, true)
+	r.run()
+	r.do(`document.getElementById("https-only").click()`)
+	if got := r.value(httpsOnly); got != "true" {
+		t.Errorf("httpsOnly=%q, want true", got)
+	}
+	r.do(`document.getElementById("https-only").click()`)
+	r.do(`eme.click()`)
+	if got := r.value(encryptedMedia); got != "false" {
+		t.Errorf("eme=%q, want false", got)
+	}
+	r.do(`eme.click()`)
+
+	// Do Not Track and Global Privacy Control toggles on chrome://settings/cookies.
+	win.tab().navigate(cookiesURL, true)
+	r.run()
+	r.do(`dnt.click()`)
+	r.do(`gpc.click()`)
+	if r.value(doNotTrack) != "true" || r.value(universalOptOut) != "true" {
+		t.Errorf("dnt=%q gpc=%q, want true/true", r.value(doNotTrack), r.value(universalOptOut))
+	}
+	r.do(`dnt.click()`)
+	r.do(`gpc.click()`)
+	if r.value(doNotTrack) != "false" || r.value(universalOptOut) != "false" {
+		t.Errorf("dnt=%q gpc=%q after reset, want false/false", r.value(doNotTrack), r.value(universalOptOut))
 	}
 
 	// Ctrl+Tab goes back and forth between two tabs.
@@ -161,7 +213,7 @@ func TestSettingsPage(t *testing.T) {
 	}
 	r = openWith(t, st, SettingsURL)
 	defer r.win.Closed()
-	if got := r.eval(switches); got != "*home home-newtab *home-own *mru" {
+	if got := r.eval(switches); got != "*home home-newtab *home-own forward *ntp-shortcuts *mru" {
 		t.Errorf("in the next window: %s", got)
 	}
 	if got := r.win.tab().omni.rect.Min.X; got != before {
@@ -224,4 +276,17 @@ func TestStartup(t *testing.T) {
 		t.Errorf("asked for the bookmarks: %s", got)
 	}
 	r.win.Closed()
+}
+
+// TestHTTPSOnlyMode verifies preference.https_only_mode_enabled upgrades
+// top-level http:// navigations to https:// in the GUI window (loadTarget).
+func TestHTTPSOnlyMode(t *testing.T) {
+	s := newWebSite(t)
+	s.page("secure.test/", `<!doctype html><title>scheme</title><script>document.title = location.protocol;</script>`)
+	b := s.open(t, s.profile(), "http://secure.test/")
+	b.title("http:")
+
+	b.win.ensureFetcher().Prefer(httpsOnly, "true")
+	b.win.tab().navigate("http://secure.test/", true)
+	b.title("https:")
 }

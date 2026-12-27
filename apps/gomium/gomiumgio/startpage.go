@@ -391,9 +391,14 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 			markup = incognitoPageHTML(f.Cookies != nil && f.Cookies.BlocksThirdParty())
 			break
 		}
-		tiles, _ := startTiles(ctx, st, fallbackHist, f.Mode().Int("newtab.most_visited"))
+		var tiles []shortcut
+		canAdd := false
+		if f.Mode().Get(ntpShortcuts) != "false" {
+			tiles, _ = startTiles(ctx, st, fallbackHist, f.Mode().Int("newtab.most_visited"))
+			canAdd = len(tiles) < f.Mode().Int("newtab.shortcuts")
+		}
 		p, _ := readSearch(ctx, st)
-		markup = startPageHTML(tiles, len(tiles) < f.Mode().Int("newtab.shortcuts"), light, searchHint(engineOf(f.Mode(), p)), func(page string) string {
+		markup = startPageHTML(tiles, canAdd, light, searchHint(engineOf(f.Mode(), p)), func(page string) string {
 			return content.NewIcons(st).DataOf(ctx, page)
 		})
 	case SettingsURL, SearchEnginesURL, appearanceURL, startupURL, privacyURL, clearDataURL, autofillURL, cookiesURL, aboutURL:

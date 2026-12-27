@@ -47,7 +47,7 @@ func (p *Page) inlineStyle(n, by *dom.Node, text string, policies fetch.CSPs) st
 		return g.counts
 	}
 	g.text = text
-	if len(policies) == 0 || p.violated(p.askedAt(by))(policies.AllowInline("style-src-attr", "", text, false)) == nil {
+	if len(policies) == 0 || p.violated(p.askedAt(by).of(n))(policies.AllowInline("style-src-attr", "", text, false)) == nil {
 		g.counts = text
 	}
 	p.attrs.styles.put(n, g)
@@ -157,6 +157,7 @@ func (p *Page) handlerGiven(n *dom.Node, name, text string, policies fetch.CSPs)
 	if !p.fromParser(n) {
 		at = p.askedAt(n)
 	}
+	at.node = n
 	_ = p.violated(at)(blocked, seen)
 }
 
@@ -174,6 +175,7 @@ func (p *Page) textAllowed(directive, text string) bool {
 type place struct {
 	file      string
 	line, col int
+	node      *dom.Node // whose text it is, also if the rest isn't known
 }
 
 // askedAt is where something of el (nil: of no element) is asked for: in the
@@ -192,14 +194,16 @@ func (p *Page) askedAt(el *dom.Node) place {
 			if u, err := url.Parse(file); err != nil || u.Scheme == "" { // the text of a script that a script made
 				file = p.URL
 			}
-			return place{p.reported(file), line, col}
+			return place{file: p.reported(file), line: line, col: col}
 		}
 	}
 	if !made {
 		return place{}
 	}
-	return place{p.reported(p.URL), int(el.Line) + 1, int(el.Col) + 1}
+	return place{file: p.reported(p.URL), line: int(el.Line) + 1, col: int(el.Col) + 1}
 }
+
+func (at place) of(n *dom.Node) place { at.node = n; return at }
 
 // fromParser reports whether el came with the document.
 func (p *Page) fromParser(el *dom.Node) bool {

@@ -234,9 +234,25 @@ func fetchImage(ctx context.Context, base *url.URL, ref string, f *fetch.Fetcher
 // fetchImageJob fetches and decodes one image job through the page's
 // subresource fetcher (honoring Referrer-Policy, stylesheet Referer, CORS
 // Origin for mask-image / crossorigin, and logging to p.Network).
+func (p *Page) imagesBlocked() bool {
+	if p.Base == nil || (p.Base.Scheme != "http" && p.Base.Scheme != "https") {
+		return false
+	}
+	switch p.asks.told(Images) {
+	case "denied":
+		return true
+	case "granted":
+		return false
+	}
+	return p.fetcher != nil && p.fetcher.Mode().Get("site_permission.images") == "block"
+}
+
 func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, error) {
 	if j == nil {
 		return nil, fmt.Errorf("image: nil job")
+	}
+	if p.imagesBlocked() {
+		return nil, fmt.Errorf("image %s: blocked by site setting", j.ref)
 	}
 	if strings.HasPrefix(j.ref, "data:") {
 		if err := p.subresourceAllowed(j.from, "image", &url.URL{Scheme: "data"}, nil); err != nil {

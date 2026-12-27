@@ -42,6 +42,6 @@ func (p *Page) refused(err error, dest, address string) {
 	case "track":
 		kind = "text track"
 	}
-	p.AddConsole("error", fetch.CORSMessage(err, kind, address, p.toldOrigin()))
-	p.addIssue(Issue{CORS: err, URL: address, Origin: p.toldOrigin()})
+	p.AddNote(FromJavaScript, "error", fetch.CORSMessage(err, kind, address, p.toldOrigin()))
+	p.corsIssue(err, address, p.toldOrigin())
 }

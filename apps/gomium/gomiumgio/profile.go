@@ -13,6 +13,7 @@ import (
 	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/v8"
 )
 
 // Profile is what the windows of a browser have together: cookies, connections
@@ -29,6 +30,7 @@ type Profile struct {
 	once             sync.Once
 	fetcher          *fetch.Fetcher
 	shared           *content.BroadcastBus
+	scripts          *v8.ScriptCache
 	store            *settings.Store // nil: nothing is kept
 	incognito        bool            // the store is in memory
 	below            *settings.Store // the person's, for an incognito profile
@@ -95,7 +97,7 @@ func (ps *Profiles) use(name string, incognito bool, first func() *fetch.Fetcher
 			return p
 		}
 	}
-	p := &Profile{in: ps, name: name, users: 1, fetcher: first(), shared: content.NewBroadcastBus(), incognito: incognito, marks: new(marking)}
+	p := &Profile{in: ps, name: name, users: 1, fetcher: first(), shared: content.NewBroadcastBus(), scripts: v8.NewScriptCache(0), incognito: incognito, marks: new(marking)}
 	if p.fetcher == nil {
 		p.fetcher, p.own = fetch.New(), true
 	}

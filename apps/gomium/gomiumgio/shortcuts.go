@@ -23,6 +23,7 @@ const (
 	cmdNone command = iota
 	cmdAddress
 	cmdBookmark
+	cmdBookmarkAll
 	cmdBookmarks
 	cmdBookmarkBar
 	cmdHistory
@@ -53,6 +54,8 @@ const (
 	cmdCloseTab
 	cmdNextTab
 	cmdPreviousTab
+	cmdMoveTabNext
+	cmdMoveTabPrevious
 	cmdNewWindow
 	cmdNewIncognito
 	cmdReopen
@@ -80,6 +83,7 @@ const (
 var macShortcuts = []keyCommand{
 	{cmdAddress, []chord{{cmd, "L"}}},
 	{cmdBookmark, []chord{{cmd, "D"}}},
+	{cmdBookmarkAll, []chord{{cmd | shift, "D"}}},
 	{cmdBookmarks, []chord{{cmd | alt, "B"}}},
 	{cmdBookmarkBar, []chord{{cmd | shift, "B"}}},
 	{cmdHistory, []chord{{cmd, "Y"}}},
@@ -113,11 +117,14 @@ var macShortcuts = []keyCommand{
 	{cmdCloseTab, []chord{{cmd, "W"}}},
 	{cmdNextTab, []chord{{ctrl, key.NameTab}, {cmd | shift, "]"}, {cmd | shift, "}"}, {cmd | alt, key.NameRightArrow}, {ctrl, key.NamePageDown}}},
 	{cmdPreviousTab, []chord{{ctrl | shift, key.NameTab}, {cmd | shift, "["}, {cmd | shift, "{"}, {cmd | alt, key.NameLeftArrow}, {ctrl, key.NamePageUp}}},
+	{cmdMoveTabNext, []chord{{ctrl | shift, key.NamePageDown}}},
+	{cmdMoveTabPrevious, []chord{{ctrl | shift, key.NamePageUp}}},
 }
 
 var otherShortcuts = []keyCommand{
 	{cmdAddress, []chord{{ctrl, "L"}, {alt, "D"}}},
 	{cmdBookmark, []chord{{ctrl, "D"}}},
+	{cmdBookmarkAll, []chord{{ctrl | shift, "D"}}},
 	{cmdBookmarks, []chord{{ctrl | shift, "O"}}},
 	{cmdBookmarkBar, []chord{{ctrl | shift, "B"}}},
 	{cmdHistory, []chord{{ctrl, "H"}}},
@@ -147,9 +154,11 @@ var otherShortcuts = []keyCommand{
 	{cmdReopen, []chord{{ctrl | shift, "T"}}},
 	{cmdCloseWindow, []chord{{ctrl | shift, "W"}}},
 	{cmdNewTab, []chord{{ctrl, "T"}}},
-	{cmdCloseTab, []chord{{ctrl, "W"}, {ctrl, key.NameF4}}},
+	{cmdCloseTab, []chord{{ctrl, "W"}, {ctrl, key.NameF4}, {cmd, "W"}}},
 	{cmdNextTab, []chord{{ctrl, key.NameTab}, {ctrl, key.NamePageDown}}},
 	{cmdPreviousTab, []chord{{ctrl | shift, key.NameTab}, {ctrl, key.NamePageUp}}},
+	{cmdMoveTabNext, []chord{{ctrl | shift, key.NamePageDown}}},
+	{cmdMoveTabPrevious, []chord{{ctrl | shift, key.NamePageUp}}},
 }
 
 // shortcuts are those of the system.
@@ -221,7 +230,7 @@ func (w *Tab) editing(gtx layout.Context) bool {
 	if w.toolsOf != nil {
 		return w.toolsOf.editing(gtx)
 	}
-	return gtx.Focused(&w.bar) || gtx.Focused(&w.find.input) || gtx.Focused(&w.devtools.input) || gtx.Focused(&w.win.finder.input) || w.toolsHaveKeys(gtx)
+	return gtx.Focused(&w.bar) || gtx.Focused(&w.find.input) || gtx.Focused(&w.devtools.input) || gtx.Focused(&w.win.finder.input) || gtx.Focused(&w.win.starred.name) || w.toolsHaveKeys(gtx)
 }
 
 // commandFilters are the keys that do something in the tab.
@@ -256,6 +265,8 @@ func (w *Tab) command(gtx layout.Context, do command) {
 		w.bar.SetCaret(w.bar.Len(), 0)
 	case cmdBookmark:
 		w.star()
+	case cmdBookmarkAll:
+		w.win.bookmarkAllTabs()
 	case cmdBookmarks:
 		w.navigate(BookmarksURL, true)
 	case cmdBookmarkBar:

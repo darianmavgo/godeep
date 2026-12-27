@@ -391,3 +391,26 @@ func TestTargetRequests(t *testing.T) {
 		}
 	}
 }
+
+// What a worker says and what is evaluated there belong to the worker's session.
+func TestTargetConsole(t *testing.T) {
+	at := site(t, map[string]string{"/": `<title>One</title><script>1</script>`, "/w.js": `here = 41; console.log("in worker", {a: 1})`})
+	c := connectTargets(t, newTab(t, at+"/"))
+	c.call("", "Runtime.enable", "")
+	c.call("", "Target.setAutoAttach", attachAll)
+	c.eval(`w = new Worker("/w.js"); console.log("in page"); 0`)
+	w := c.attached("", "worker")
+	c.call(w.SessionID, "Runtime.enable", "")
+	c.call(w.SessionID, "Runtime.runIfWaitingForDebugger", "")
+	for text, session := range map[string]string{"in page": "", "in worker": w.SessionID} {
+		m := c.take("message "+text, func(m targetMessage) bool {
+			return m.Method == "Runtime.consoleAPICalled" && strings.Contains(string(m.Params), text)
+		})
+		if m.SessionID != session {
+			t.Errorf("%s is told in session %q, not %q", text, m.SessionID, session)
+		}
+	}
+	if got := string(c.call(w.SessionID, "Runtime.evaluate", `{"expression":"here + 1"}`).Result); !strings.Contains(got, `"value":42`) {
+		t.Error("evaluated in the worker:", got)
+	}
+}

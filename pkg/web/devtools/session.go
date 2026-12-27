@@ -208,6 +208,7 @@ type Session struct {
 	send   func(message []byte)
 	page   *content.Page
 	parts  map[string]Part
+	run    *scripts // the part for Runtime
 	nodes  *Nodes
 	over   bool
 	direct atomic.Pointer[Commands] // of all parts, by their whole names
@@ -435,8 +436,11 @@ func (s *Session) write(m map[string]any) {
 		if m["id"] == nil {
 			return
 		}
-		s.answer(m["id"].(int64), nil, &Error{Code: -32603, Message: "Internal error"})
-		return
+		m = map[string]any{"id": m["id"], "error": &Error{Code: internalError, Message: "Internal error"}}
+		if s.id != "" {
+			m["sessionId"] = s.id
+		}
+		b, _ = json.Marshal(m)
 	}
 	r := s.root
 	r.mu.Lock()

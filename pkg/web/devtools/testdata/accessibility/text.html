@@ -1,0 +1,24 @@
+<!doctype html><html lang=en><title>A page  of text</title>
+<style>.b::before { content: "before " } .c::after { content: "x"; display: block } .up { text-transform: uppercase } .pos { position: relative }</style>
+<h1 id=top>One <em>big</em> title</h1>
+<p>Some text in a paragraph, with a <a href="#top">link</a>, <span>a span</span> and <b>bold</b>.</p>
+<div>Bare text <span class=up>shouted</span></div>
+<div><p>In a div</p></div>
+<div class=pos></div>
+<div class=b>with something before</div>
+<div class=c>with something after</div>
+<ul><li>First<li>Second <ul><li>Inner</ul></ul>
+<ol start=3><li>Three<li>Four</ol>
+<dl><dt>Term<dd>Definition</dl>
+<div aria-hidden=true><p>Hidden from <b id=deep>readers</b></p></div>
+<div hidden>Not shown</div><div style="visibility:hidden">Not visible</div>
+<blockquote>Quoted</blockquote><pre>one
+two</pre><hr><code>code</code> <abbr title="World Wide Web">WWW</abbr> <time>12:00</time> <del>gone</del> <ins>new</ins> x<sub>1</sub><sup>2</sup> <mark>mark</mark>
+<header>Header</header><nav>Nav</nav><main><section>Plain</section><section aria-label=Named>Named</section><article><header>In article</header><footer>End</footer></article></main><aside>Aside</aside><footer>Footer</footer>
+<span onclick="1">clicks</span><span id=heard>listens</span><script>heard.addEventListener("click", () => {})</script>
+<details><summary>More</summary>Folded</details><details open><summary>Less</summary>Unfolded</details>
+<figure><img alt=Picture src="data:image/gif;base64,R0lGODlhAQABAAAAACw="><figcaption>Caption</figcaption></figure>
+<img alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">
+<svg width=10 height=10><title>Drawing</title><rect width=5 height=5 /></svg><svg width=10 height=10></svg>
+<ruby>base<rp>(</rp><rt>note</rt><rp>)</rp></ruby>
+<p style="width:60px">Words that go on in several lines of the text</p>

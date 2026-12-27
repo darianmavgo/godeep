@@ -40,3 +40,22 @@ func TestAccountCard(t *testing.T) {
 		t.Errorf("on %s, the card is there: %v", got, c.tab != nil)
 	}
 }
+
+func TestGoogleAccountEmailAndURL(t *testing.T) {
+	st := settings.Open(memfs.New("GODEEPDATA"))
+	if got := googleAccountEmail(t.Context(), st); got != "" {
+		t.Fatalf("empty store email = %q, want empty", got)
+	}
+	if got := googleSignInURL(""); got != signInURL {
+		t.Fatalf("empty url = %q, want %q", got, signInURL)
+	}
+	if err := st.Put(t.Context(), gomiumPrefsNS, googleAccountKey, googleAccountPref{Email: "user@gmail.com"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := googleAccountEmail(t.Context(), st); got != "user@gmail.com" {
+		t.Fatalf("email = %q, want user@gmail.com", got)
+	}
+	if got, want := googleSignInURL("user@gmail.com"), "https://accounts.google.com/AccountChooser?Email=user%40gmail.com"; got != want {
+		t.Fatalf("googleSignInURL = %q, want %q", got, want)
+	}
+}

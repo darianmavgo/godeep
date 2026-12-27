@@ -76,7 +76,7 @@ func TestAppMenu(t *testing.T) {
 	r.press(key.NameDownArrow, 0)
 	r.press(key.NameDownArrow, 0)
 	r.press(key.NameRightArrow, 0)
-	want("→", m.last().labels(), "Bookmark this tab...|Show bookmark bar|Open bookmark manager|Other bookmarks")
+	want("→", m.last().labels(), "Bookmark this tab...|Bookmark all tabs...|Show bookmark bar|Open bookmark manager|Other bookmarks")
 	r.press(key.NameEscape, 0)
 	r.press(key.NameEscape, 0)
 	if len(m.items) != 0 {

@@ -51,8 +51,9 @@ type webState struct {
 	waitUntil time.Time
 	margin    margin
 	tip       tip               // of what is under the mouse
-	paints    uint64            // how often the page has been painted anew
-	moved     []image.Rectangle // what a motion of the page's changed, in CSS px of it
+	paints     uint64            // how often the page has been painted anew
+	moved      []image.Rectangle // what a motion of the page's changed, in CSS px of it
+	videoBlits content.VideoBlitCache
 
 	rawBytes int
 
@@ -77,9 +78,11 @@ type webState struct {
 
 	// Instant first-paint preview shown while JS is still executing.
 
-	// Cached painted viewport slice (paint.ImageOp).
+	// Cached painted viewport slice (paint.ImageOp) + back buffer for off-thread RenderViewport.
 	cacheImg     *image.NRGBA
 	cachePix     webpaint.Sliding // the pixels of cacheImg
+	backImg      *image.NRGBA
+	backPix      webpaint.Sliding
 	cacheOp      paint.ImageOp
 	cacheValid   bool
 	cacheScrollY int
@@ -88,6 +91,7 @@ type webState struct {
 	cacheFocused *dom.Node
 	dirtyLayout  bool
 	dirtyPaint   bool
+	dirtyWhy     string
 
 	// What is under the mouse, and the action toast.
 	hoverPtr    bool
@@ -159,6 +163,7 @@ func (ws *webState) reset() {
 	ws.scriptFocus, ws.used = nil, false
 	ws.focused = nil
 	ws.cacheValid = false
+	ws.videoBlits.Clear()
 	ws.cacheFocused = nil
 	ws.dirtyLayout = false
 	ws.dirtyPaint = false
@@ -187,6 +192,7 @@ func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fet
 		Visit:          view.visit,
 		NoWorkerPages:  w.noWorkerPages(ctx),
 		Broadcast:      w.win.profile.shared,
+		ScriptCache:    w.win.profile.scripts,
 		Icons:          w.win.icons,
 		Hidden:         w.behind.Load(),
 		BindWebRTC:     w.opt.BindWebRTC,
@@ -477,6 +483,23 @@ func scrollExtent(root *weblayout.Box) (w, h float64) {
 	return w + root.WindowBars[0], h + root.WindowBars[1]
 }
 
+func (w *Tab) syncDirty() bool {
+	ws := &w.web
+	dirty := ws.page.TakeDirty()
+	ws.moved = append(ws.moved, ws.page.TakeMoved()...)
+	if ws.page.TakeRestyled() {
+		ws.paints++
+	}
+	if dirty {
+		ws.dirtyLayout = true
+		ws.dirtyPaint = true
+		if ws.dirtyWhy == "" {
+			ws.dirtyWhy = ws.page.TakeDirtyWhy()
+		}
+	}
+	return dirty
+}
+
 // EnsureWebLayout guarantees the Blink layout tree is up to date for the given
 // viewport CSS width and height, returning the root layout box.
 func (w *Tab) EnsureWebLayout(viewCSSW, viewCSSH float64) *weblayout.Box {
@@ -492,10 +515,7 @@ func (w *Tab) EnsureWebLayout(viewCSSW, viewCSSH float64) *weblayout.Box {
 	}
 	ws.viewW, ws.viewH = viewCSSW, viewCSSH
 
-	if ws.page.ConsumeDOMChanged() {
-		ws.dirtyLayout = true
-		ws.dirtyPaint = true
-	}
+	w.syncDirty()
 	ws.page.SetViewport(viewCSSW, viewCSSH)
 	if ws.box == nil || ws.dirtyLayout || math.Abs(ws.layoutW-viewCSSW) > 0.5 || ws.cacheFocused != ws.focused {
 		ws.page.ScrollTo(0, ws.scrollY)
@@ -541,15 +561,13 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 	}
 	viewCSSW := float64(viewPx.X) / scale
 	viewCSSH := float64(viewPx.Y) / scale
-	if ws.page.ConsumeDOMChanged() {
-		ws.dirtyLayout = true
-		ws.dirtyPaint = true
-	}
+	w.syncDirty()
 	if ws.box == nil || ws.dirtyLayout || math.Abs(ws.layoutW-viewCSSW) > 0.5 || ws.cacheFocused != ws.focused {
 		w.EnsureWebLayout(viewCSSW, viewCSSH)
 	}
 	scrollPx := int(math.Round(ws.scrollY * scale))
 	if ws.cacheValid && ws.inner.part.Empty() && len(ws.moved) == 0 && !ws.dirtyPaint &&
+		!ws.page.HasDirtyVideos() &&
 		ws.cacheSize == viewPx &&
 		ws.cacheScrollY == scrollPx &&
 		math.Abs(ws.cacheScale-scale) < 0.001 &&
@@ -563,21 +581,40 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 	var parts []image.Rectangle // of cacheImg, if no more than those are painted
 	whole := false
 	if ws.cacheValid && !ws.dirtyPaint && ws.cacheSize == viewPx && math.Abs(ws.cacheScale-scale) < 0.001 && ws.cacheFocused == ws.focused {
+		sameScroll := ws.cacheScrollY == scrollPx
 		ws.docW, ws.docH = ws.page.ScrollViewport(ws.cacheImg, &ws.cachePix, scale, ws.focused, ws.cacheScrollY)
+		if sameScroll {
+			blitted, fallback := ws.page.BlitVideos(ws.cacheImg, scale, &ws.videoBlits, ws.paints, scrollPx, viewPx)
+			parts = append(parts, blitted...)
+			ws.moved = append(ws.moved, fallback...)
+		} else {
+			ws.videoBlits.Clear()
+			ws.page.FallbackDirtyVideos()
+			ws.moved = append(ws.moved, ws.page.TakeMoved()...)
+		}
 		if !ws.inner.part.Empty() {
-			parts = append(parts, ws.page.PaintPart(ws.cacheImg, scale, ws.inner.part))
+			part := ws.page.PaintPart(ws.cacheImg, scale, ws.inner.part)
+			ws.videoBlits.Invalidate(part)
+			parts = append(parts, part)
 			ws.paints++
 		}
 		if len(ws.moved) > 0 { // the margin can wait for the end of it
 			begun := time.Now()
 			for _, r := range ws.moved {
-				parts = append(parts, ws.page.PaintPart(ws.cacheImg, scale, r))
+				part := ws.page.PaintPart(ws.cacheImg, scale, r)
+				ws.videoBlits.Invalidate(part)
+				parts = append(parts, part)
 			}
 			ws.page.MovedIn(time.Since(begun))
 		}
-		whole = ws.cacheScrollY != scrollPx || ws.box != ws.page.LayoutBox(viewCSSW, ws.focused)
+		whole = !sameScroll || ws.box != ws.page.LayoutBox(viewCSSW, ws.focused)
+		if whole {
+			ws.videoBlits.Clear()
+		}
 	} else {
-		w.win.pace.whole++
+		ws.videoBlits.Clear()
+		w.win.pace.countWhole(ws.dirtyWhy)
+		ws.dirtyWhy = ""
 		ws.docW, ws.docH = ws.page.RenderViewport(ws.cacheImg, scale, ws.focused)
 		ws.paints++
 		whole = true
@@ -723,10 +760,7 @@ func (w *Tab) webView(gtx layout.Context) {
 	if ws.page == nil {
 		return
 	}
-	if ws.page.ConsumeDOMChanged() {
-		ws.dirtyLayout = true
-		ws.dirtyPaint = true
-	}
+	w.syncDirty()
 
 	// Set appropriate pointer cursor (the scrollbar keeps the arrow).
 	if ws.cursor != pointer.CursorDefault && !ws.sbHover && !ws.sbDrag {

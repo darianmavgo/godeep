@@ -414,6 +414,10 @@ func (e *engine) stretch(b *Box, by float64) {
 		e.setHeight(b, b.H+by, -1)
 		return
 	}
+	if by > 0 && !b.Anon && b.Style != nil && strings.HasSuffix(b.Style.Display, "flex") && strings.HasPrefix(b.Style.FlexDirection, "column") && natural(b) > b.H+0.01 {
+		e.layoutAgain(b, b.H+by, -1) // what is in it has taken some of that room already, as with contain: size
+		return
+	}
 	if by > 0 && linesOfParts(b) || e.old && by >= 0 && !b.Anon && deepParts(b) {
 		e.layoutAgain(b, b.H+by, -1)
 		return
@@ -531,6 +535,9 @@ func (e *engine) moreRoom(c *Box, st *css.Style, by, room float64) {
 func columnOfParts(b *Box) bool {
 	if b.Anon || b.Style == nil || b.Node == nil || !strings.HasSuffix(b.Style.Display, "flex") || !strings.HasPrefix(b.Style.FlexDirection, "column") {
 		return false
+	}
+	if b.Style.Contains(css.ContainSize) && len(b.Children) > 0 { // it was not as high as what is in it
+		return true
 	}
 	return slices.ContainsFunc(b.Children, func(c *Box) bool {
 		if c.Anon || c.Style == nil || outOfFlow(c.Style) {

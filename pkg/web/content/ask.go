@@ -27,6 +27,8 @@ type Permissions struct {
 	Using func(site, kind string, stop func()) (ended func())
 	// Clipboard reads the text on the clipboard, for a site that may.
 	Clipboard func(ctx context.Context) string
+	// Notify shows a desktop notification, for a site that may.
+	Notify func(title, body string)
 }
 
 // asks is what a document may ask for: under the name of the page in the
@@ -62,7 +64,7 @@ func (a *asks) of(p *Page, n *dom.Node, f *frame) *asks {
 
 // denies reports whether the document can't have kind, whoever is asked.
 func (a *asks) denies(kind string) bool {
-	return a.may != nil && !a.may(kind) || (kind == Camera || kind == Microphone || kind == ClipboardRead) && !a.safe
+	return a.may != nil && !a.may(kind) || (kind == Camera || kind == Microphone || kind == ClipboardRead || kind == Notifications) && !a.safe
 }
 
 func (a *asks) ask(ctx context.Context, kinds ...string) bool {

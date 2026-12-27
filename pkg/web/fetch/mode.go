@@ -19,6 +19,8 @@ func (f *Fetcher) SetMode(m *mode.Mode) {
 	if f.Client != nil && f.Client == f.built { // its connections were made for the mode before
 		f.Client = nil
 	}
+	f.h3RT = nil
+	f.h3TLS = nil
 	jar := f.Cookies
 	f.clientMu.Unlock()
 	if jar != nil {

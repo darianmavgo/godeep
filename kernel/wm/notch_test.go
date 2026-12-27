@@ -111,6 +111,12 @@ func TestFitRight(t *testing.T) {
 				if l := n.Item["label"]; l != "" {
 					return l
 				}
+				switch n.ID {
+				case "control-label":
+					return "CC"
+				case "search-label":
+					return "🔍"
+				}
 				return "2026-12-17 09:31"
 			}}
 			lay := func(n *gdl.Node, r image.Rectangle) *layout.Box {

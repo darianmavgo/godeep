@@ -23,7 +23,7 @@ in detail is in [SettingsMap.md](SettingsMap.md) and counts here as one row for 
 | 13 | App menu | a search field for commands, bookmarks and closed tabs, two big buttons, cards of rows, "Exit" and "Settings" below | the same, compared in real windows on 2026-12-25; keyboard, mouse and found letters too | done |
 | 14 | App menu | New Incognito window: dark window, "You've gone Incognito", the button with its card, bubbles for Ctrl+H and Ctrl+Shift+Del | the same; kept in memory until the last such window closes. The reading list isn't named, for Gomium has none | done |
 | 15 | App menu | the profile and passwords and autofill | the page for passwords; the profile and its autofill are missing | partly |
-| 16 | App menu | History, Bookmarks and lists open submenus | the same; no reading list, no "Bookmark all tabs", no import | done |
+| 16 | App menu | History, Bookmarks and lists open submenus | the same (including "Bookmark all tabs..."); no reading list, no import | done |
 | 17 | App menu | tab groups | none | source |
 | 18 | App menu | Extensions | none | source |
 | 19 | App menu | Zoom in one row: minus, percent, plus, full screen | the same, full screen with F11 too; the row can not be reached with the arrow keys | done |
@@ -40,7 +40,7 @@ in detail is in [SettingsMap.md](SettingsMap.md) and counts here as one row for 
 | 30 | Tabs | a loudspeaker on a tab that plays, and mute | the same; "Mute site" in the menu of the tab is kept for the site | done |
 | 31 | Tabs | pinned tabs | the same; they are not opened again at the next start | done |
 | 32 | Tabs | groups with names and colours | none | source |
-| 33 | Tabs | dragging a tab out into a window of its own | none | source |
+| 33 | Tabs | dragging a tab out into a window of its own | tabs reorder by dragging or Ctrl+Shift+PageUp/PageDown, "Move tab to new window" detaches a tab, and right-clicking the tab strip or a tab offers "Reopen closed tab" and "Bookmark all tabs..."; dragging a tab out into a window is missing | partly |
 | 34 | Tab search | a tall panel at the left with a search field, open and recently closed tabs | the same, compared in real windows; the tabs of this window only, it does not slide in | done |
 | 35 | Address bar | an icon for the site's settings, or "Not secure", "File"; a magnifying glass only while one types and on a new tab | the same, and a click on it says how the page came. Pictures over http: on an https: page don't change it yet | done |
 | 36 | Address bar | "Chromium" and its icon before chrome:// pages | the same with "Gomium" | done |

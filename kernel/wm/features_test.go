@@ -108,15 +108,15 @@ func TestOverview(t *testing.T) {
 	other := m.add("c", 4, 300, 200, false)
 	_ = other
 	open := func() {
-		m.over = overview{on: true}
+		m.over = overview{on: true, dragIdx: -1}
 		m.modal.Store(true)
 		m.layoutOverview()
 		m.damage = m.all()
 		m.flush()
 	}
 	open()
-	if len(m.over.cells) != 2 || len(m.over.strip) != 3 { // 1, 4 and a free one
-		t.Fatalf("%d windows, %d workspaces", len(m.over.cells), len(m.over.strip))
+	if len(m.over.cells) != 2 || len(m.over.strip) != 2 || m.over.addWS == 0 || m.over.addBtn.Empty() { // 1, 4 and "+" free space button
+		t.Fatalf("%d windows, %d workspaces, addWS=%d", len(m.over.cells), len(m.over.strip), m.over.addWS)
 	}
 	m.ptr = rectCenter(m.over.cells[0].r)
 	m.leftButton(true)

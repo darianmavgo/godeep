@@ -8,6 +8,7 @@ import (
 
 	"godeep/drivers/usb4"
 	"godeep/kernel/dma"
+	"godeep/kernel/irq"
 	"godeep/kernel/mmio"
 )
 
@@ -176,9 +177,21 @@ func (r *ring) stop() {
 // ctl is the control channel on ring 0.
 type ctl struct {
 	tx, rx *ring
+	nhi    mmio.Regs
+	irq    *irq.Line // optional RX0 interrupt line (polled if nil)
 	seq    uint8
 	events func(usb4.Packet) // hot-plug events and notifications that arrive meanwhile
 	bad    int               // frames dropped (CRC, malformed)
+}
+
+// Read implements usb4.ConfigSpace.
+func (c *ctl) Read(ctx context.Context, r usb4.Route, sp usb4.Space, port uint8, off uint16, n int) ([]uint32, error) {
+	return c.read(ctx, r, sp, port, off, n)
+}
+
+// Write implements usb4.ConfigSpace.
+func (c *ctl) Write(ctx context.Context, r usb4.Route, sp usb4.Space, port uint8, off uint16, data []uint32) error {
+	return c.write(ctx, r, sp, port, off, data)
 }
 
 // poll handles everything received; a reply matching want is returned.
@@ -252,10 +265,25 @@ func (c *ctl) request(ctx context.Context, t usb4.PacketType, r usb4.Route, a us
 				}
 				return p, nil
 			}
-			if err := ctx.Err(); err != nil {
-				return usb4.Packet{}, err
+			if c.irq != nil {
+				select {
+				case <-c.irq.C:
+					if c.nhi != nil {
+						if st := c.nhi.Read32(nhiIRQStatus); st != 0 {
+							c.nhi.Write32(nhiIRQStatus, st)
+						}
+					}
+					c.irq.Done()
+				case <-time.After(2 * time.Millisecond):
+				case <-ctx.Done():
+					return usb4.Packet{}, ctx.Err()
+				}
+			} else {
+				if err := ctx.Err(); err != nil {
+					return usb4.Packet{}, err
+				}
+				time.Sleep(100 * time.Microsecond)
 			}
-			time.Sleep(100 * time.Microsecond)
 		}
 		lastErr = fmt.Errorf("acio: no reply to %s of %v %#x+%d (route %#x)", kind(t), a.Space, a.Offset, a.Length, uint64(r))
 	}
