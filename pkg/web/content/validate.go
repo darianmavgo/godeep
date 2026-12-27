@@ -115,6 +115,7 @@ func (p *Page) placeBubble() {
 // commitField tells scripts of a change of the text in n once the person is
 // done with it.
 func (p *Page) commitField(n *dom.Node) {
+	p.endComposing()
 	if n == nil || p.entered.n != n {
 		return
 	}

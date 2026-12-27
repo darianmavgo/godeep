@@ -71,7 +71,7 @@ func (v *Violation) Message() string {
 		}
 		why, end = end+why, ""
 	}
-	return cspDeeds[v.Directive] + elided(v.address) + "' violates the following " + of + rule + "\"." + why + end + last
+	return cspDeeds[v.Directive] + Elided(v.address) + "' violates the following " + of + rule + "\"." + why + end + last
 }
 
 func (v *Violation) scheme() string {
@@ -81,8 +81,8 @@ func (v *Violation) scheme() string {
 	return ""
 }
 
-// elided is a long address as consoles show it (KURL::ElidedString).
-func elided(s string) string {
+// Elided is a long address as consoles show it (KURL::ElidedString).
+func Elided(s string) string {
 	u := utf16.Encode([]rune(s))
 	if len(u) <= 1024 {
 		return s

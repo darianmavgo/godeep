@@ -125,6 +125,7 @@
     return true;
   };
 
+  let making = null; // what an input method composes, and in which step of undo
   const caret = (n, o) => selection.collapse(n, o);
   const caretBefore = (n) => (isText(n) ? caret(n, 0) : caret(n.parentNode, indexOf(n)));
 
@@ -141,16 +142,21 @@
 
   // edit does what do_ does to the host as one step. quiet leaves out
   // beforeinput, as execCommand does. range is what the step is about.
-  const edit = (host, kind, data, do_, { quiet, range, extra } = {}) => {
+  const edit = (host, kind, data, do_, { quiet, range, extra, text } = {}) => {
     if (!quiet) {
       const r = range || selection.rangeCount && selection.getRangeAt(0);
       ranges = r ? [new g.StaticRange({ startContainer: r.startContainer, startOffset: r.startOffset, endContainer: r.endContainer, endOffset: r.endOffset })] : [];
       const go = tell(host, "beforeinput", kind, data, extra);
       ranges = [];
       if (!go || !host.isConnected || !selection.rangeCount || !host.contains(selection.focusNode)) return !go;
+      if (text !== undefined) {
+        if (!_int.__textInput(host, "textInput", text)) return true;
+        if (!host.isConnected || !selection.rangeCount || !host.contains(selection.focusNode)) return false;
+        if (text === "") data = null;
+      }
     }
     const last = past[past.length - 1], w = where();
-    const same = kind === "insertText" && last && last.typing && last.host === host && last.after && last.after.every((v, i) => v === w[i]);
+    const same = last && last.host === host && (kind === "insertText" ? last.typing && last.after && last.after.every((v, i) => v === w[i]) : kind === "insertCompositionText" && making && making.step === last);
     step = same ? last : { host, ops: [], before: w, typing: kind === "insertText" };
     const count = step.ops.length;
     let done;
@@ -163,6 +169,7 @@
         future.length = 0;
       } else if (done === undefined) done = false;
     }
+    if (making && making.t) making.step = past[past.length - 1];
     if (done === false) return false;
     tell(host, "input", kind, data, extra);
     return true;
@@ -559,7 +566,50 @@
     const c = n.childNodes[o - 1];
     return c ? (shows(c) ? c : c) : n === block ? null : leaf(n, block, true);
   };
-  const insert = (host, s, quiet) => edit(host, "insertText", s, () => typed(host, s), { quiet });
+  const insert = (host, s, quiet) => edit(host, "insertText", s, () => typed(host, s), { quiet, text: s });
+  // What an input method composes: the characters of t from at on, which are text.
+  const composes = () => !!making && !!making.t && making.t.isConnected && making.host.contains(making.t) && making.t.data.substr(making.at, making.text.length) === making.text;
+  const composed = () => { const m = making; making = null; if (m) _int.__textInput(m.host, "compositionend", m.text); };
+  // unit is the place of the nth character of the texts in host.
+  const unit = (host, n) => {
+    const w = doc.createTreeWalker(host, 4);
+    let t = null;
+    while (w.nextNode()) { t = w.currentNode; if (n <= t.data.length) return [t, n]; n -= t.data.length; }
+    return t ? [t, t.data.length] : [host, 0];
+  };
+  const compose = (host, text, from, to, over, end, last) => {
+    if (!composes()) {
+      if (!text) return false;
+      if (over >= 0) selection.setBaseAndExtent(...unit(host, over), ...unit(host, end));
+      making = { host, t: null, at: 0, text: selection.toString(), step: null };
+      _int.__textInput(host, "compositionstart", making.text);
+    }
+    const m = making;
+    last ||= !text;
+    _int.__textInput(host, "compositionupdate", text);
+    if (making !== m || m.t && !composes() || !selection.rangeCount || !host.contains(selection.focusNode)) { if (making === m) making = null; return true; }
+    if (m.t) selection.setBaseAndExtent(m.t, m.at, m.t, m.at + m.text.length);
+    edit(host, "insertCompositionText", text, () => {
+      if (m.t && text) { write(m.t, m.at, m.text.length, text); caret(m.t, m.at + text.length); } else if (text) {
+        typed(host, text);
+        m.t = selection.focusNode;
+        m.at = selection.focusOffset - text.length;
+      } else cutSelected(host);
+      m.text = text;
+      if (!last) selection.setBaseAndExtent(m.t, Math.max(0, Math.min(m.at + from, m.t.data.length)), m.t, Math.max(0, Math.min(m.at + to, m.t.data.length)));
+    }, last ? { extra: { isComposing: true, cancelable: false }, text } : { extra: { isComposing: true, cancelable: false } });
+    if (last && making === m) { making = null; _int.__textInput(host, "compositionend", text); }
+    return true;
+  };
+  _int.__composes = composes;
+  _int.__composed = composed;
+  _int.__compose = (id, ...a) => {
+    const host = wrap(id);
+    if (!host) return false;
+    _int.__focusedArea(host);
+    if (contexts.has(host)) return a[6] || !a[0] ? false : _int.__contextKey(host, tell, "", a[0], false, false, false, spots) === true;
+    return hostOf(selection.focusNode) === host && compose(host, ...a);
+  };
   const paste = (host, s, html) => {
     const data = _int.__transfer("readable", s);
     const ev = new g.ClipboardEvent("paste", { bubbles: true, cancelable: true, composed: true, clipboardData: data });
@@ -998,7 +1048,7 @@
   // The caret is in what has got the focus, at its start if it wasn't there.
   const typeable = (el) => el.localName === "textarea" || el.localName === "input" && /^(email|number|password|search|tel|text|url)$/.test(el.type);
   // In a field to type in it is of the field's own, and just before the field for others.
-  _int.__focusedArea = (el) => { if (typeable(el) && el.getRootNode() === doc) caret(el.parentNode, indexOf(el)); _int.__inField = /^(input|textarea)$/.test(el.localName); if (hostOf(el) === el && !(selection.rangeCount && el.contains(selection.focusNode))) el.localName === "canvas" ? selection.removeAllRanges() : caret(...first(el)); };
+  _int.__focusedArea = (el) => { if (typeable(el)) { _int.__toField = true; try { if (el.getRootNode() === doc) caret(el.parentNode, indexOf(el)); } finally { _int.__toField = false; } _int.__caretNews(el); } _int.__inField = /^(input|textarea)$/.test(el.localName); if (hostOf(el) === el && !(selection.rangeCount && el.contains(selection.focusNode))) el.localName === "canvas" ? selection.removeAllRanges() : caret(...first(el)); };
 
   // A script that puts the caret in what is edited gives it the focus.
   _int.__picked = (told) => {
