@@ -226,11 +226,16 @@ type Tab struct {
 	before              *trail                      // the history as it was before the load that goes on
 	noted               struct{ url, title string } // the last one put in the browser's history
 	visit               visiting
-	departs             *departure        // waits for what the page says to it
-	agreed              bool              // the page has let the tab go
-	parted              bool              // and the window too, which waits for other tabs
-	keeps               bool              // and the page it leaves can be kept
-	kept                map[int]*keptPage // by index in history
+	departs             *departure // waits for what the page says to it
+	agreed              bool       // the page has let the tab go
+	parted              bool       // and the window too, which waits for other tabs
+	keeps               bool       // and the page it leaves can be kept
+	whyNot              string     // or else why it can't
+	unkept              struct {   // of the step back that the load with this number is
+		seq int
+		why string
+	}
+	kept map[int]*keptPage // by index in history
 
 	web       webState
 	signIn    signInWatch
@@ -583,6 +588,9 @@ func (w *Tab) showPage(l loaded) {
 	w.web.reset()
 	w.find.reset()
 	w.nextBy = time.Now().Add(focusWait)
+	if l.webPage != nil && l.kept == nil && w.unkept.seq == l.seq {
+		l.webPage.SetBack(&content.CameBack{Why: w.unkept.why})
+	}
 	w.web.page = l.webPage
 	w.web.rawBytes = l.rawSize
 	w.web.dirtyLayout = l.webPage != nil

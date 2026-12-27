@@ -463,6 +463,35 @@ func eventJSON(e *recording.Event) map[string]any {
 	return m
 }
 
+// askedFor is who asked for s, as Chromium's SetInitiator has it.
+func askedFor(s *fetch.Sent) recording.Args {
+	by := recording.Args{"type": "other", "fetchType": ""}
+	switch s.Kind {
+	case "style":
+		by["fetchType"] = "link"
+	case "image":
+		by["fetchType"] = "img"
+	case "xhr":
+		by["fetchType"] = "xmlhttprequest"
+	case "":
+		by["fetchType"] = "fetch"
+	case "font":
+		by["fetchType"] = "css"
+	case "script", "video", "audio", "track", "iframe":
+		by["fetchType"] = s.Kind
+	}
+	if s.By == nil {
+		return by
+	}
+	if by["type"] = s.By.Type; s.By.URL != "" {
+		by["url"] = s.By.URL
+	}
+	if s.By.Line > 0 {
+		by["lineNumber"], by["columnNumber"] = s.By.Line-1, s.By.Col-1
+	}
+	return by
+}
+
 // network records what the fetcher tells of, on any goroutine; Watch has it be one at a time.
 // settle says later which process the events are of.
 func (t *tracing) network(r *recording.Recorder, step any) {
@@ -473,18 +502,16 @@ func (t *tracing) network(r *recording.Recorder, step any) {
 	case *fetch.Sent:
 		t.sent[s.ID] = s
 		kind := resourceType(s.Kind)
-		by := "parser"
 		switch kind {
 		case "XHR", "Fetch", "EventSource":
-			by, kind = "script", "Other" // as in Chromium, unlike Network
+			kind = "Other" // as in Chromium, unlike Network
 		}
 		data := recording.Args{"requestId": s.ID, "frame": r.Frame, "url": s.URL, "requestMethod": s.Method, "priority": priority(s), "resourceType": kind,
 			"fetchPriorityHint": "auto", "isLinkPreload": false, "renderBlocking": blocking(s.Kind)}
 		if s.Kind == "document" {
 			add("ResourceWillSendRequest", s.At, recording.Args{"requestId": s.ID})
-			data["initiator"] = recording.Args{"type": "other"}
 		} else {
-			data["initiator"] = recording.Args{"type": by, "url": s.From}
+			data["initiator"] = askedFor(s)
 		}
 		add("ResourceSendRequest", s.At, data)
 	case *fetch.Answered:

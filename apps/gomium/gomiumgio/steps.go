@@ -1,6 +1,7 @@
 package gomiumgio
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"strings"
@@ -21,6 +22,8 @@ type step struct {
 	// done anything in it. As in Chromium, Back passes it by: else a page could
 	// keep the user.
 	skip bool
+	// gone is why its page isn't kept (content.Page.WhyNotKept); "": it never was here.
+	gone string
 }
 
 // push adds target to the history after the entry shown, in the place of what
@@ -222,6 +225,7 @@ func (w *Tab) traverse(i int) {
 		w.comes = "back_forward"
 		w.navigate(w.history[i], false)
 		w.comes = ""
+		w.unkept.seq, w.unkept.why = w.seq, cmp.Or(w.steps[i].gone, "SessionRestored")
 		return
 	}
 	w.keepPlace()

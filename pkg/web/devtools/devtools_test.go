@@ -72,9 +72,6 @@ func (t *tab) Navigate(address string) {
 			}
 			return content.LoadHTMLWithOptions(fetch.WithWatch(t.ctx, &t.watch), address, string(b), opt)
 		}
-		if strings.HasPrefix(address, "chrome://") { // the browser's own pages are the window's
-			return content.LoadHTMLWithOptions(fetch.WithWatch(t.ctx, &t.watch), address, "", opt)
-		}
 		return content.LoadWithOptions(fetch.WithWatch(t.ctx, &t.watch), address, opt)
 	}
 	p, err := load()

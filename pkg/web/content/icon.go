@@ -373,7 +373,7 @@ func (p *Page) loadIcon(ctx context.Context, address string, from fetchFrom) sit
 	if u, err := url.Parse(address); err == nil && !p.sameOrigin(u) {
 		ctx = context.WithValue(ctx, pastWorker{}, true)
 	}
-	b, meta, err := p.fetchSubresourceWithMeta(ctx, address, "image", from, p.fetcher.AcceptImage(), "", "", false)
+	b, meta, err := p.fetchSubresourceWithMeta(fetch.WithIcon(ctx), address, "image", from, p.fetcher.AcceptImage(), "", "", false)
 	if err != nil || meta.Status != 0 && meta.Status != 200 {
 		if meta.Status == 404 {
 			p.icons.mu.Lock()

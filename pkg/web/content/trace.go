@@ -298,6 +298,57 @@ type framesDrawn struct {
 	seq  int
 	last time.Time
 	left int // screenshots
+
+	stats domStats
+}
+
+// domStats is how large the document is, as Chromium's inspector_dom_stats has it.
+type domStats struct {
+	elements, children, depth int
+	most, deepest             *dom.Node // with the most children, and the first so deep
+}
+
+func (d *domStats) add(n *dom.Node, depth int) {
+	if n.Type == dom.TypeElement {
+		d.elements++
+	}
+	children := 0
+	for _, c := range n.Children {
+		if c.Type != dom.TypeElement {
+			continue
+		}
+		children++
+		d.add(c, depth+1)
+		if c.ShadowRoot != nil {
+			d.add(c.ShadowRoot, depth+1)
+		}
+	}
+	if children > d.children {
+		d.children, d.most = children, n
+	}
+	if depth > d.depth {
+		d.depth, d.deepest = depth, n
+	}
+}
+
+// traceStats records how large the document is, if that has changed.
+func (p *Page) traceStats(r *trace.Recorder) {
+	root := p.Doc.First("html")
+	if root == nil || !r.Wants(trace.Details) {
+		return
+	}
+	d := domStats{elements: 1, most: root, deepest: root}
+	if body := p.Doc.First("body"); body != nil {
+		d.children = 1
+		d.add(body, 1)
+	}
+	if d == p.drawn.stats {
+		return
+	}
+	p.drawn.stats = d
+	p.trace.Now(r, "DOMStats", trace.Details, p.trace.Data(r, trace.Args{"totalElements": d.elements,
+		"maxChildren": trace.Args{"numChildren": d.children, "nodeId": p.nodeID(d.most), "nodeName": nodeName(d.most)},
+		"maxDepth":    trace.Args{"depth": d.depth, "nodeId": p.nodeID(d.deepest), "nodeName": nodeName(d.deepest)}}))
 }
 
 const (
@@ -338,6 +389,9 @@ func (p *Page) traceFrame() (painted func(dst *image.NRGBA, scale float64, from 
 		if dst == nil { // there is nothing to paint
 			task()
 			return
+		}
+		if !again {
+			p.traceStats(r)
 		}
 		b := dst.Bounds()
 		x, y, w, h := float64(b.Min.X)/scale, float64(b.Min.Y)/scale, float64(b.Dx())/scale, float64(b.Dy())/scale

@@ -265,9 +265,10 @@ type Page struct {
 	holdScroll        bool // see HoldsScroll
 	pendingNavPush    bool // PendingNav makes a new entry in any case
 	refresh           refresh
-	loadEnded         bool                 // the load event is over
-	leaveHeard        *atomic.Bool         // a script hears of beforeunload; shared with the frames
-	kept              atomic.Pointer[kept] // see Keep; nil: it isn't
+	loadEnded         bool                     // the load event is over
+	leaveHeard        *atomic.Bool             // a script hears of beforeunload; shared with the frames
+	kept              atomic.Pointer[kept]     // see Keep; nil: it isn't
+	back              atomic.Pointer[CameBack] // see SetBack
 	unwatchKept       func()
 	cameWell          bool        // the document is the answer 200 to a GET
 	live              atomic.Bool // it has had what a page with no-store isn't kept with
@@ -1480,7 +1481,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		out.logLoad("DOMContentLoaded")
 		out.logLoad("load")
 		out.take(func() {
-			out.loaded = true // a runtime may come yet: from the console
+			out.loaded, out.loadEnded = true, true // a runtime may come yet: from the console
 			out.lookForIcon()
 		})
 	}
