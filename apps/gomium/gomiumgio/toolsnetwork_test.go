@@ -84,6 +84,29 @@ func networkPages(rw http.ResponseWriter, r *http.Request) {
 		kind, body = "application/json", `{"from":"server","list":[1,2,3]}`
 	case "/use":
 		kind, body = "text/html; charset=utf-8", usePage
+	case "/pictures":
+		kind, body = "text/html", `<!doctype html><title>Pictures</title>
+<img src="/picture.png?n=01 parser">
+<style>.b { background: url("/picture.png?n=02 style") }</style>
+<div class=b>a</div>
+<script>
+const P = "/picture.png?n=";
+new Image().src = P + "03 script";
+function f() { const i = new Image(); i.src = P + "04 function"; }
+f();
+document.body.insertAdjacentHTML("beforeend", "<img src='" + P + "05 inserted'>");
+{ const i = document.createElement("img"); i.setAttribute("src", P + "06 attribute"); document.body.append(i); }
+{ const i = document.createElement("img"); i.srcset = P + "07 srcset 1x"; document.body.append(i); }
+setTimeout(function later() { new Image().src = P + "08 timer"; }, 20);
+Promise.resolve().then(function then() { new Image().src = P + "09 then"; });
+(async function wait() { await null; new Image().src = P + "10 await"; await fetch("/data/one.json"); new Image().src = P + "11 after fetch"; })();
+{ const i = new Image(); i.onload = function loaded() { new Image().src = P + "12 load"; }; i.src = P + "12 a"; }
+{ const d = document.createElement("div"); d.style.background = "url('" + P + "13 inline style')"; d.textContent = "x"; document.body.append(d); }
+(async () => { for (const n of ["14 a", "14 b", "14 c"]) await new Promise((r) => { const i = new Image(); i.onload = i.onerror = r; i.src = P + n; }); })();
+{ const i = new Image(); i.src = P + "15 first"; i.src = P + "15 second"; }
+// not here: Gomium doesn't load a poster that a script gives
+onload = () => { new Image().src = P + "17 onload"; setTimeout(() => { fetch("/data/one.json").then((r) => r.text()).then(() => { new Image().src = P + "last"; }); }, 300); };
+</script>`
 	case "/frame":
 		kind, body = "text/html", `<!doctype html><title>Frame</title><script>fetch("/data/in-frame.txt")</script>`
 	case "/post", "/form", "/put":
@@ -301,6 +324,108 @@ await rules.conditionsAppliedForTest();
 out.push("back " + await took(small) + " " + await about());
 rules.conditionsEnabled = false;
 use.Common.Settings.Settings.instance().resolve(use.SDK.SDKSettings.customNetworkConditionsSettingDescriptor).set([]);
+return use.lines(out);`, nil},
+	},
+	"log": { // what the panel does with its rows as a whole
+		networkOpened,
+		{"options", `const panel = await use.panel(), view = panel.networkLogView, settings = use.Common.Settings.Settings.instance(), out = [];
+const rows = () => { const l = []; const walk = (n, d) => { for (const c of n.children) { if (!use.hidden(c)) l.push(" ".repeat(d) + (c.request?.()?.name() ?? "[" + c.displayName + "]")); walk(c, d + 1); } }; walk(view.dataGrid.rootNode(), 0); return l.join(" | "); };
+const bar = () => use.all(".toolbar-text, .summary-toolbar span", view.element).map(use.text).join(" / ").replace(/\d+(\.\d+)? (ms|s|min)\b/g, "TIME");
+const set = async (name, v) => { settings.createSetting(name, false).set(v); await use.sleep(300); };
+out.push("as it is: " + rows());
+for (const n of ["network-hide-data-url", "network-show-blocked-cookies-only-setting", "network-only-blocked-requests", "network-only-third-party-setting", "network-invert-filter", "network-log-large-rows", "network.group-by-frame"]) {
+	await set(n, true);
+	out.push(n + ": " + rows());
+	await set(n, false);
+}
+for (const kinds of [{"Fetch and XHR": true}, {Document: true}, {Image: true, Stylesheet: true}, {Other: true}, {"Socket": true}]) {
+	settings.createSetting("network-resource-type-filters", {}).set({...kinds});
+	await use.sleep(300);
+	out.push(JSON.stringify(kinds) + ": " + rows());
+}
+settings.createSetting("network-resource-type-filters", {}).set({all: true});
+await use.sleep(300);
+out.push("all: " + rows());
+return use.lines(out);`, nil},
+		{"import", `const panel = await use.panel(), view = panel.networkLogView, out = [];
+const log = use.Logs.NetworkLog.NetworkLog.instance();
+const har = {log: await use.HAR.Log.Log.build(use.requests(), {sanitize: false})}, text = JSON.stringify(har);
+const show = async (l) => { for (const r of l) { const d = await r.requestContentData(), c = r.initiator(); out.push([r.name(), r.requestMethod, r.statusCode, r.mimeType, r.resourceType().name(), r.finished, r.fromCache?.() ?? r.cached(), r.requestFormData && await r.requestFormData(), r.resourceSize, r.protocol, r.remoteAddress().replace(/:\d+/, ":PORT"), r.priority(), c?.type, c?.stack?.callFrames?.length, r.responseHeaders.length, r.requestHeaders().length, r.responseCookies?.length, r.includedRequestCookies().length, "error" in d ? d.error : d.isTextContent ? d.text.slice(0, 40).replace(/\s/g, " ") : (d.base64 || "").slice(0, 30), r.redirectSource()?.name(), r.isImportedRequest?.()].join(",")); } };
+log.reset(true);
+await use.sleep(200);
+await view.onLoadFromFile(new File([text], "a.har"));
+await use.sleep(300);
+out.push("rows: " + view.flatNodesList().length);
+await show(log.requests().filter((r) => !r.url().endsWith("/favicon.ico")));
+const said = [];
+const l = use.Common.Console.Console.instance().addEventListener("messageAdded", (e) => said.push(e.data.text));
+for (const bad of ["", "{", "{}", '{"log":{}}', '{"log":{"version":"1.2","creator":{"name":"a","version":"1"},"entries":[]}}', '{"log":{"version":"1.2","creator":{"name":"a","version":"1"},"entries":[{"startedDateTime":"2026-01-02T03:04:05Z","time":10,"request":{"method":"GET","url":"http://a.test/b","httpVersion":"h2","cookies":[],"headers":[],"queryString":[],"headersSize":-1,"bodySize":-1},"response":{"status":200,"statusText":"","httpVersion":"h2","cookies":[],"headers":[],"content":{"size":3,"mimeType":"text/plain","text":"YWJj","encoding":"base64"},"redirectURL":"","headersSize":-1,"bodySize":-1},"cache":{},"timings":{"send":1,"wait":2,"receive":7}}]}}']) {
+	log.reset(true);
+	await view.onLoadFromFile(new File([bad], "b.har"));
+	await use.sleep(100);
+	out.push("from " + bad.slice(0, 30) + ": " + said.splice(0).join(" "));
+	await show(log.requests());
+}
+use.Common.EventTarget.removeEventListeners([l]);
+log.reset(true);
+return use.lines(out);`, nil},
+		{"preserved", `const settings = use.Common.Settings.Settings.instance(), out = [], main = use.main();
+const keep = settings.resolve(use.SDK.SDKSettings.preserveNetworkLogSettingDescriptor);
+const log = use.Logs.NetworkLog.NetworkLog.instance(), names = () => log.requests().filter((r) => !r.url().endsWith("/favicon.ico")).map((r) => r.name() + (r.preserved ? "*" : "")).join(" ");
+const go = async (u) => { await main.pageAgent().invoke_navigate({url: u}); await use.until("the page", async () => { const [at, s] = (await use.inPage("location.pathname + ' ' + document.readyState")).split(" "); return u.endsWith(at) && s === "complete"; }); await use.calm(); };
+const at = await use.inPage("location.origin");
+await go(at + "/page.html");
+out.push("another page: " + names());
+keep.set(true);
+await go(at + "/");
+out.push("kept: " + names());
+await use.reload();
+out.push("kept, again: " + names());
+out.push("bodies: " + (await Promise.all(log.requests().filter((r) => !r.url().endsWith("/favicon.ico")).map(async (r) => { const d = await r.requestContentData(); return "error" in d ? d.error : d.text.length; }))).join(" "));
+const view = (await use.panel()).networkLogView;
+out.push("pages: " + new Set(log.requests().map((r) => use.SDK.PageLoad.PageLoad.forRequest(r)?.id)).size);
+keep.set(false);
+await go(at + "/page.html");
+out.push("not kept: " + names());
+log.setIsRecording(false);
+await go(at + "/");
+out.push("not recorded: " + names());
+log.setIsRecording(true);
+await use.reload();
+out.push("recorded: " + names());
+return use.lines(out);`, nil},
+		{"pictures", `const panel = await use.panel(), settings = use.Common.Settings.Settings.instance(), out = [];
+const film = settings.createSetting("network-record-film-strip-setting", false), over = settings.createSetting("network-log-show-overview", true);
+const find = (q) => use.all(q, panel.element);
+over.set(true);
+await use.sleep(400);
+out.push("overview: " + find(".network-overview").length + " " + find(".network-overview canvas").map((c) => c.width > 100 && c.getContext("2d").getImageData(0, 0, c.width, c.height).data.some((v) => v)).join());
+out.push("times: " + find(".resources-dividers-label-bar .resources-divider-label").some((e) => /\d+ ms/.test(e.textContent)));
+film.set(true);
+await use.sleep(300);
+out.push("before: " + find(".film-strip-view").map(use.text).join());
+await use.reload();
+for (let i = 0; i < 100 && !find(".film-strip-view .frame").length && !/No frames/.test(find(".film-strip-view").map(use.text).join()); i++) await use.sleep(50);
+out.push("then: " + find(".film-strip-view").map(use.text).join().replace(/[\d.]+ (ms|s)/g, "TIME").slice(0, 100));
+const l = find(".film-strip-view .frame");
+out.push("pictures: " + (l.length > 0) + " " + l.every((f) => /\d+(\.\d+)? (ms|s)/.test(use.text(f))) + " " + l.every((f) => f.querySelector("img")?.src.startsWith("data:image/")));
+film.set(false);
+over.set(false);
+await use.sleep(300);
+out.push("off: " + find(".film-strip-view").length + " " + find(".network-overview").length);
+over.set(true);
+return use.lines(out);`, nil},
+	},
+	"initiators": { // which line asked for a picture
+		networkOpened,
+		{"initiators", `const main = use.main(), out = [], at = await use.inPage("location.origin");
+const show = (i) => [i.type, i.url?.replace(at, ""), i.lineNumber, i.columnNumber, (() => { const l = []; for (let s = i.stack; s; s = s.parent) l.push((s.description ?? "") + "(" + s.callFrames.map((f) => f.functionName + "@" + f.url.replace(at, "") + ":" + f.lineNumber + ":" + f.columnNumber).join(" ") + ")"); return l.join(" < "); })()].join(" ");
+let had = [];
+main.model(use.SDK.NetworkManager.NetworkManager).addEventListener("RequestStarted", (e) => had.push(e.data.request));
+await main.pageAgent().invoke_navigate({url: at + "/pictures"});
+await use.until("all of them", () => had.some((r) => r.url().endsWith("n=last")));
+await use.calm();
+for (const r of had.filter((r) => /n=/.test(r.url())).sort((a, b) => a.url() < b.url() ? -1 : 1)) out.push(r.url().replace(/.*n=/, "") + " " + r.resourceType().name() + " " + show(r.initiator()));
 return use.lines(out);`, nil},
 	},
 	"bodies": { // what is text, in which encoding, and how it's looked through

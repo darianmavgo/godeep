@@ -35,6 +35,8 @@ type answer struct {
 	facts func(*fetch.Response) map[string]any // see timingOf
 	reads *fetch.Reading                       // for the developer tools, nil without them
 
+	promised bool // for fetch(), not an XMLHttpRequest
+
 	mu     sync.Mutex
 	res    *fetch.Response // its Body is not used
 	buf    []byte          // not yet given to the page
@@ -255,6 +257,10 @@ func (s *answer) deliver() {
 	s.mu.Unlock()
 	if ended {
 		defer s.done()
+	}
+	if s.promised {
+		s.page.settling = true
+		defer func() { s.page.settling = false }()
 	}
 	if res == nil {
 		if ended {

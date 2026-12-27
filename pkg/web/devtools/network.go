@@ -5,15 +5,19 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"math"
 	"mime"
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
+	"godeep/board/clock"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/cookies"
 	"godeep/pkg/web/fetch"
@@ -34,12 +38,24 @@ type network struct {
 	past func()     // ends "Disable cache"; nil: it's off
 	size int        // of these
 	page string     // the loader of the page shown
+	next string     // that of the one on its way
+	held []heldStep // of its files, until the client knows of the page
+	from time.Time  // when held began
 
 	lasting lastingBodies
 }
 
 // networkKeeps is how much of all bodies is kept, as in Chromium.
 const networkKeeps = 200 << 20
+
+type heldStep struct {
+	step any
+	id   string // of the request
+	nr   int64  // see Session.arrivals
+}
+
+// heldFor is the longest that requests wait for the page they are of.
+const heldFor = 2 * time.Second
 
 type request struct {
 	id    string
@@ -56,6 +72,7 @@ type request struct {
 
 func newNetwork(s *Session) Part {
 	n := &network{s: s, open: map[string]*request{}, page: s.LoaderID()}
+	s.release = n.letGo
 	return Part{
 		Commands: Commands{
 			"enable":                   n.enable,
@@ -132,7 +149,7 @@ func (n *network) close() {
 	n.fresh(false)
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	n.open, n.kept, n.size = map[string]*request{}, nil, 0
+	n.open, n.kept, n.size, n.held = map[string]*request{}, nil, 0, nil
 	n.lasting.on = false
 }
 
@@ -474,6 +491,78 @@ func memoryCached(resource string) bool {
 func (n *network) step(step any) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if !n.early(step) {
+		n.tell(step)
+	}
+}
+
+// early keeps step if it is of a page that the client doesn't know yet: at
+// Page.frameNavigated, which comes first in Chromium, it starts a new list.
+func (n *network) early(step any) bool {
+	id := ""
+	switch t := step.(type) {
+	case *fetch.Sent:
+		id = t.ID
+		switch {
+		case t.Kind == "document" && t.Frame == "":
+			n.tellHeld(math.MaxInt64)
+			n.next = t.ID
+			return false
+		case t.Document == n.page, n.open[id] != nil, len(n.held) == 0 && (t.Document != n.next || n.next == n.page):
+			return false
+		}
+	case *fetch.Answered:
+		id = t.ID
+	case *fetch.Came:
+		id = t.ID
+	case *fetch.Event:
+		id = t.ID
+	case *fetch.Ended:
+		id = t.ID
+	}
+	if id == "" || len(n.held) == 0 && n.next == "" || n.open[id] != nil {
+		return false
+	}
+	now := clock.Now()
+	if _, asks := step.(*fetch.Sent); !asks && !slices.ContainsFunc(n.held, func(h heldStep) bool { return h.id == id }) {
+		return false
+	}
+	if len(n.held) == 0 { // the page may never be there, or not be told
+		n.from = now
+		time.AfterFunc(heldFor, func() { n.letGoOf(now) })
+	}
+	n.held = append(n.held, heldStep{step, id, n.s.arrivals.Add(1)})
+	return true
+}
+
+// letGoOf tells what is held if that began at at.
+func (n *network) letGoOf(at time.Time) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if len(n.held) > 0 && n.from.Equal(at) {
+		n.tellHeld(math.MaxInt64)
+		n.next = ""
+	}
+}
+
+func (n *network) letGo(till int64) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.tellHeld(till)
+	if len(n.held) == 0 && till == math.MaxInt64 {
+		n.next = ""
+	}
+}
+
+func (n *network) tellHeld(till int64) {
+	for len(n.held) > 0 && n.held[0].nr < till {
+		step := n.held[0].step
+		n.held = n.held[1:]
+		n.tell(step)
+	}
+}
+
+func (n *network) tell(step any) {
 	switch t := step.(type) {
 	case *fetch.Sent:
 		n.goes(t)

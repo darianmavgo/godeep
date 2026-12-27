@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf16"
+	"weak"
 
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
@@ -78,6 +79,17 @@ func (p *Page) initiatedBy(el *dom.Node) *fetch.Initiator {
 	}
 	by := &fetch.Initiator{Type: "other"}
 	made := el != nil && p.fromParser(el)
+	if el != nil && showsPicture(el) {
+		was, again := p.pictures[weak.Make(el)]
+		if again {
+			made = false
+		} else {
+			was = p.scriptPicture(el)
+		}
+		if was != nil {
+			return was
+		}
+	}
 	switch {
 	case made:
 		by.Type, by.URL, by.Line, by.Col = "parser", p.Address(), int(el.Line)+1, int(el.Col)+1
@@ -87,6 +99,40 @@ func (p *Page) initiatedBy(el *dom.Node) *fetch.Initiator {
 			by.Type = "script"
 			by.Stack = append(by.Stack, fetch.StackFrame(s))
 		}
+	}
+	return by
+}
+
+// pictureAsked notes which script has el get another picture. The request comes once that
+// has ended (ImageLoader::EnqueueImageLoadingMicroTask).
+func (p *Page) pictureAsked(el *dom.Node) {
+	if fetch.Watching(p.ctxOrBG()) {
+		if p.pictures == nil {
+			p.pictures = map[weak.Pointer[dom.Node]]*fetch.Initiator{}
+		}
+		p.pictures[weak.Make(el)] = p.scriptPicture(el)
+	}
+}
+
+// scriptPicture says which script has the picture el changed now; nil if there is none, or
+// if Chromium doesn't know: it keeps that with the task Image, whose stack it can only look
+// up while the microtasks run at the end of a script, and not at that of a task of the
+// browser that settles a promise.
+func (p *Page) scriptPicture(el *dom.Node) *fetch.Initiator {
+	if el == nil || !showsPicture(el) || p.Runtime == nil || p.settling || p.Runtime.V8() == nil || p.Runtime.V8().ChainDepth() == 0 || !fetch.Watching(p.ctxOrBG()) {
+		return nil
+	}
+	l := p.Runtime.StackFrames(200)
+	if len(l) == 0 {
+		return nil
+	}
+	by := &fetch.Initiator{Type: "script"}
+	for _, s := range l {
+		if s.Led == 0 {
+			s.Why = "Image"
+		}
+		s.Led, s.Async = s.Led+1, true
+		by.Stack = append(by.Stack, fetch.StackFrame(s))
 	}
 	return by
 }
@@ -112,6 +158,19 @@ func (p *Page) startedBy(el *dom.Node) *fetch.Initiator {
 		}
 	}
 	return by
+}
+
+// byParser has a request that nobody else asked for be the parser's, which a document has
+// until its load event.
+func (p *Page) byParser(by *fetch.Initiator) {
+	if by == nil || by.Type != "other" || p.loaded {
+		return
+	}
+	at := p.parsedTo
+	if p.arriving != nil {
+		at[0], at[1] = p.arriving.parse.Place()
+	}
+	by.Type, by.URL, by.Line, by.Col = "parser", p.Address(), int(at[0])+1, int(at[1])+1
 }
 
 func firstScript(p *Page, n *dom.Node) *dom.Node {

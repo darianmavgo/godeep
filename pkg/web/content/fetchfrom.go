@@ -61,6 +61,7 @@ func (p *Page) from(el *dom.Node) fetchFrom {
 	f.policy = f.doc.policy
 	f.csp = p.policiesFor(el)
 	f.by = p.initiatedBy(el)
+	p.byParser(f.by)
 	if el == nil {
 		return f
 	}

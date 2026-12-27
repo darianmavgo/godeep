@@ -1904,7 +1904,8 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 	}) && all(&late, func() {
 		p.parsing = false
 		if a != nil {
-			p.arriving, p.scriptPrefetch = nil, nil
+			p.arrived()
+			p.scriptPrefetch = nil
 		}
 		tellLinks()
 		p.logLoad("DOMContentLoaded")
@@ -3201,7 +3202,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if n == nil {
 			return nil, nil
 		}
+		p.pictureAsked(n)
 		there := p.pictureNow(n)
+		if there {
+			delete(p.pictures, weak.Make(n))
+		}
 		if p.imageSrc(n) == "" {
 			return "", nil
 		}
@@ -3367,10 +3372,16 @@ func (p *Page) hostCall(a []any) (any, error) {
 				case "img", "input":
 					if n.IsPicture() {
 						p.loadScriptImage(n, len(a) > 2)
+						if len(a) == 2 {
+							delete(p.pictures, weak.Make(n))
+						}
 					}
 				case "image":
 					if isSVGPicture(n) {
 						p.loadScriptImage(n, len(a) > 2)
+						if len(a) == 2 {
+							delete(p.pictures, weak.Make(n))
+						}
 					}
 				case "meta":
 					p.addPolicy(n)
@@ -3642,6 +3653,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		p.answers[id] = ans
 		xhr := len(a) > 14 && a[14] == "xmlhttprequest"
+		ans.promised = !xhr
 		if !xhr && fetch.Watching(fetchCtx) {
 			ans.reads = &fetch.Reading{}
 		}

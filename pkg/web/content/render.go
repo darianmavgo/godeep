@@ -240,7 +240,10 @@ type Page struct {
 	hadImages         sync.Map            // by address (imageKey), the hashes of the pictures that the page has loaded
 	loadHolds         int                 // see holdLoad
 	loaded            bool
-	loadOver          atomic.Bool // loaded, for the workers
+	loadOver          atomic.Bool                                 // loaded, for the workers
+	parsedTo          [2]int32                                    // where the document ends (dom.Stream.Place)
+	settling          bool                                        // the browser settles a promise
+	pictures          map[weak.Pointer[dom.Node]]*fetch.Initiator // see pictureAsked
 	press             press
 	other             press // of the middle or right button
 	sel               selection
@@ -1111,6 +1114,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		a.base = base
 		doc.Walk(func(n *dom.Node) { a.based = a.based || isBase(n) })
 		out.arriving = a
+	} else {
+		at := strings.LastIndexByte(markup, '\n') + 1
+		out.parsedTo = [2]int32{int32(strings.Count(markup, "\n")), int32(units(markup[at:])) + 1}
 	}
 	if opt.Window != nil {
 		if out.sessionStorage == nil && opt.Window.tab == nil && !out.opaque {
@@ -1519,7 +1525,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			return out, ctx.Err()
 		}
 		if !needsJS {
-			out.take(func() { out.arriving = nil })
+			out.take(out.arrived)
 		}
 	}
 	if needsJS {
