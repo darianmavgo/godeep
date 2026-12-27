@@ -71,6 +71,7 @@ type Frontend struct {
 	queue  []told
 	posted bool
 	prefs  map[string]string
+	wanted map[int]bool // of Key: a key's code and what is held with it
 }
 
 // told is a call to the frontend: a method of its DevToolsAPI and the arguments, as JSON.
@@ -198,6 +199,25 @@ func (f *Frontend) MenuShut()        { f.tell("contextMenuCleared") }
 // Room says how large the window around the inspected page is, in CSS pixels of the
 // tools, when they aren't docked.
 func (f *Frontend) Room(w, h float64) { f.tell("room", w, h) }
+
+// Key tells the tools of a key that the inspected page had no use for, and reports whether
+// they do something with it (Chromium's DevToolsEventForwarder). name is what events call
+// it, and code its keyCode.
+func (f *Frontend) Key(name string, code int, held content.Held) bool {
+	mods := 0
+	for i, on := range []bool{held.Shift, held.Ctrl, held.Alt, held.Meta} {
+		if on {
+			mods |= 1 << i
+		}
+	}
+	f.mu.Lock()
+	wants := f.wanted[code|mods<<16]
+	f.mu.Unlock()
+	if wants {
+		f.tell("keyEventUnhandled", obj{"type": "keydown", "key": name, "code": "", "keyCode": code, "modifiers": mods})
+	}
+	return wants
+}
 
 // OwnMenus has the frontend draw its menus itself, for a window without Window.Menu's.
 func (f *Frontend) OwnMenus(yes bool) { f.tell("setUseSoftMenu", yes) }
@@ -379,6 +399,20 @@ func (f *Frontend) message(method string, params []json.RawMessage) (answer any,
 		return f.prefs, true
 	case "getPreference":
 		return f.prefs[str(0)], true
+	case "setWhitelistedShortcuts":
+		var keys []struct{ KeyCode, Modifiers int }
+		if json.Unmarshal([]byte(str(0)), &keys) == nil {
+			f.mu.Lock()
+			for _, k := range keys {
+				if k.Modifiers != 0 || k.KeyCode >= 112 && k.KeyCode <= 123 { // F1 to F12
+					if f.wanted == nil {
+						f.wanted = map[int]bool{}
+					}
+					f.wanted[k.KeyCode|k.Modifiers<<16] = true
+				}
+			}
+			f.mu.Unlock()
+		}
 	case "setPreference":
 		f.prefer(str(0), str(1), false)
 	case "removePreference":
@@ -392,7 +426,8 @@ func (f *Frontend) message(method string, params []json.RawMessage) (answer any,
 	case "getHostConfig":
 		// Of Chromium's themes Gomium has the default one, and that for incognito windows.
 		return map[string]any{"channel": "stable", "isOffTheRecord": f.win.OffRecord, "userColorSource": "baseline-default",
-			"devToolsAdsPanel": map[string]any{"enabled": true}, "deviceBoundSessionsDebugging": map[string]any{"enabled": true}}, true
+			"devToolsAdsPanel": map[string]any{"enabled": true}, "deviceBoundSessionsDebugging": map[string]any{"enabled": true},
+			"devToolsAnimationStylesInStylesTab": map[string]any{"enabled": true}}, true
 	case "requestFileSystems":
 		f.tell("fileSystemsLoaded", []any{})
 	case "loadNetworkResource":

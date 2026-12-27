@@ -245,7 +245,7 @@ func (p *Page) fetchFont(ctx context.Context, ref string, from fetchFrom, sr css
 	start := time.Now()
 	b, meta, err := p.fetchSubresourceWithMeta(ctx, ref, "font", from, "*/*", sr.url, sr.policy, true)
 	if u, perr := url.Parse(meta.URL); perr == nil && strings.HasPrefix(u.Scheme, "http") {
-		e := NetworkEntry{Kind: "font", Method: http.MethodGet, URL: meta.URL, Status: meta.Status, DurationMS: time.Since(start).Milliseconds(),
+		e := NetworkEntry{Kind: "font", Method: http.MethodGet, URL: meta.URL, Status: meta.Status, Request: meta.Request, DurationMS: time.Since(start).Milliseconds(),
 			Bytes: len(b), Referer: meta.Referer, Origin: meta.Origin}
 		if err != nil {
 			e.Error = err.Error()

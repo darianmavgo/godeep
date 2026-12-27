@@ -370,8 +370,15 @@ func TestToolsMenu(t *testing.T) {
 	if got := tools(`document.documentElement.className`); !strings.Contains(got, "baseline-default") {
 		t.Errorf("the tools don't have the colors of Chromium's default theme: %q", got)
 	}
-	// Their own zoom is another than the page's, and leaves the page its room.
+	// Their own zoom is another than the page's, and leaves the page its room. The keys are
+	// for whoever has the keyboard.
 	room := tab.viewSize
+	if r.press("+", key.ModCtrl); tab.tools.tab.ZoomPercent() != 110 || tab.ZoomPercent() != 100 {
+		t.Errorf("with the keyboard in the tools the page's zoom: %d%%, theirs: %d%%", tab.ZoomPercent(), tab.tools.tab.ZoomPercent())
+	}
+	r.press("0", key.ModCtrl)
+	r.click(float32(tab.viewX+100), float32(tab.viewY+200))
+	r.run()
 	if r.press("+", key.ModCtrl); tab.tools.tab.ZoomPercent() != 100 || tab.ZoomPercent() != 110 {
 		t.Errorf("the page's zoom: %d%%, the tools': %d%%", tab.ZoomPercent(), tab.tools.tab.ZoomPercent())
 	}
@@ -541,6 +548,7 @@ func TestToolsDivider(t *testing.T) {
 		if before, after := drag(float32(by)); after < before+by-3 || after > before+by+3 {
 			t.Errorf("dragged by %d the page goes from %d to %d", by, before, after)
 		}
+		r.toolsSay(strconv.Itoa(tab.viewSize.X-16), "×") // the size of the body that the Styles pane shows
 	}
 	if got := r.eval("String(innerWidth)"); got != strconv.Itoa(tab.viewSize.X) {
 		t.Errorf("the page has %s px, not %d", got, tab.viewSize.X)
@@ -578,6 +586,99 @@ func TestToolsConsole(t *testing.T) {
 	r.run()
 	if r.win.tab().tools == nil {
 		t.Error("the key for the console closes the tools")
+	}
+}
+
+// A debugger statement stops the page while the tools are open. Resuming, closing the
+// tools, loading the page again and closing the tab each end that.
+func TestToolsPause(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte("<!doctype html><title>Early</title><h1>One</h1><script>function stops() { const here = 'a local'; debugger; document.title = 'Went on ' + here }</script>"))
+	}))
+	defer srv.Close()
+	r := openWith(t, settings.Open(memfs.New("GODEEPDATA")), srv.URL+"/one")
+	stop := func() {
+		t.Helper()
+		r.toolsAt(srv.URL + "/one")
+		r.toolsSay("Sources")
+		x, y := r.toolsButton("Sources")
+		y += float32(r.size.Y - r.win.tab().tools.tab.viewSize.Y) // the tools are at the bottom of the window
+		r.mouse(x, y, pointer.ButtonPrimary)
+		r.toolsSay("Breakpoints", "Call Stack")
+		for r.win.tab().web.page == nil {
+			r.frame(16*time.Millisecond, r.win.Frame)
+		}
+		if _, err := r.win.tab().web.page.EvalConsole("const again = setInterval(() => { clearInterval(again); stops() }, 1000); document.title = 'Early'"); err != nil {
+			t.Fatal(err)
+		}
+		defer func() { t.Logf("then the title is %q", r.win.tab().title()) }()
+		r.toolsSay("Debugger paused", "stops", "a local")
+	}
+	title := func(want string) {
+		t.Helper()
+		for end := time.Now().Add(10 * time.Second); r.win.tab().title() != want; time.Sleep(2 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("the title is %q, not %q", r.win.tab().title(), want)
+			}
+			r.frame(16*time.Millisecond, r.win.Frame)
+		}
+	}
+	r.win.tab().openTools("", nil)
+	stop()
+	shot(t, r.win, "tools-paused", image.Pt(1264, 892))
+	r.press(key.NameF12, 0)
+	title("Went on a local")
+
+	r.win.tab().openTools("", nil)
+	stop()
+	r.win.tab().reload()
+	title("Early")
+	stop()
+	r.win.tab().close()
+	for range 5 {
+		r.run()
+	}
+}
+
+// The scripts of a page stop while it loads, from the first one on, also before the window
+// shows it. A load that is given up while one has stopped leaves the tools with the page
+// that is there.
+func TestToolsPauseLoading(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		script := ""
+		if r.URL.Path != "/one" {
+			script = "<script>var early = 'an early one'; function first() { debugger; document.title = 'After ' + early } first()</script>"
+		}
+		_, _ = w.Write([]byte("<!doctype html><title>" + r.URL.Path + "</title>" + script + "<h1>Page</h1><script>console.log('said at ' + document.title)</script>"))
+	}))
+	defer srv.Close()
+	r := openWith(t, settings.Open(memfs.New("GODEEPDATA")), srv.URL+"/one")
+	title := func(want string) {
+		t.Helper()
+		for end := time.Now().Add(10 * time.Second); r.win.tab().title() != want; time.Sleep(2 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("the title is %q, not %q", r.win.tab().title(), want)
+			}
+			r.frame(16*time.Millisecond, r.win.Frame)
+		}
+	}
+	r.win.tab().openTools("", nil)
+	r.toolsSay("Elements")
+	r.toolsAt(srv.URL + "/one")
+	r.win.tab().navigate(srv.URL+"/two", true)
+	r.toolsSay("Debugger paused", "first", "Call Stack")
+	shot(t, r.win, "tools-paused-loading", image.Pt(1264, 892))
+	r.win.tab().navigate(srv.URL+"/one", true)
+	r.toolsAt(srv.URL + "/one")
+	title("/one")
+	r.win.tab().navigate(srv.URL+"/three", true)
+	r.toolsSay("Debugger paused", "first", "Call Stack")
+	r.press(key.NameF12, 0)
+	title("After an early one")
+	if got := r.eval("early"); got != "an early one" {
+		t.Errorf("early is %q", got)
 	}
 }
 

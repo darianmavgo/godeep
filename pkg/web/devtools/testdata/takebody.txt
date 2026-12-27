@@ -1,0 +1,50 @@
+=== /slow
+  Fetch.takeResponseBodyAsStream: stream=true "" eof=false base64=false
+  Fetch.takeResponseBodyAsStream: -32000 Can only get response body on requests captured after headers received.
+  Fetch.getResponseBody: -32000 Can only get response body on requests captured after headers received.
+  Fetch.continueRequest: -32602 Unable to continue request as is after body is taken
+  Fetch.continueResponse: -32000 Invalid state for continueInterceptedRequest
+  IO.read: -32602 Read offset is specificed for a stream that does not support random access
+  IO.read: -32602 Invalid max read size
+  IO.read: stream=false "on" eof=false base64=false
+  IO.read: stream=false "e two hé three" eof=false base64=false
+  IO.read: stream=false "" eof=true base64=false
+  IO.read: stream=false "" eof=true base64=false
+  IO.close: stream=false "" eof=false base64=false
+  IO.read: -32602 Invalid stream handle
+  Fetch.fulfillRequest: -32000 Invalid state for continueInterceptedRequest
+  page: nothing
+=== /bytes
+  Fetch.takeResponseBodyAsStream: stream=true "" eof=false base64=false
+  IO.read: stream=false "AP/+AQ==" eof=false base64=true
+  IO.read: stream=false "" eof=true base64=false
+  IO.read: stream=false "" eof=true base64=false
+  IO.close: stream=false "" eof=false base64=false
+  IO.read: -32602 Invalid stream handle
+  Fetch.fulfillRequest: -32602 Unable to continue request as is after body is taken
+  page: nothing
+=== /none
+  Fetch.takeResponseBodyAsStream: stream=true "" eof=false base64=false
+  IO.read: stream=false "" eof=true base64=false
+  IO.read: stream=false "" eof=true base64=false
+  IO.close: stream=false "" eof=false base64=false
+  IO.read: -32602 Invalid stream handle
+  Fetch.fulfillRequest: stream=false "" eof=false base64=false
+  page: got mine
+=== /endless
+  Fetch.takeResponseBodyAsStream: stream=true "" eof=false base64=false
+  IO.read: stream=false "abcdefghijabcdefghijabcde" eof=false base64=false
+  IO.read: stream=false "fghij" eof=false base64=false
+  Fetch.failRequest: stream=false "" eof=false base64=false
+  page: TypeError
+=== /whole
+  Fetch.getResponseBody: stream=false "" eof=false base64=true
+  Fetch.takeResponseBodyAsStream: -32000 Response body is already being read by getResponseBody
+  Fetch.continueRequest: stream=false "" eof=false base64=false
+  page: got whole
+=== /early
+  Fetch.takeResponseBodyAsStream: -32000 Can only get response body on requests captured after headers received.
+  Fetch.takeResponseBodyAsStream: -32602 Invalid InterceptionId.
+  Fetch.continueRequest: stream=false "" eof=false base64=false
+  page: got whole
+  Fetch.takeResponseBodyAsStream: -32000 Fetch domain is not enabled

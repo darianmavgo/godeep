@@ -193,6 +193,13 @@ func (p *Page) QuadsOf(n *dom.Node) (q Quads, ok bool) {
 	var border, pad, margin [4]float64
 	if b := ix.Box(n); b != nil {
 		border, pad, margin = b.BorderW, b.Pad, b.Margin
+		grid := func(v float64) float64 { return math.Floor(v*64+0.02) / 64 } // as in Chromium: the sides then differ by what they are long
+		around := func(a, b int) float64 { return border[a] + border[b] + pad[a] + pad[b] }
+		inW, inH := grid(w-around(1, 3)), grid(h-around(0, 2))
+		for i := range 4 {
+			border[i], pad[i], margin[i] = grid(border[i]), grid(pad[i]), grid(margin[i])
+		}
+		x, y, w, h = grid(x), grid(y), inW+around(1, 3), inH+around(0, 2)
 	} else if n.Type == dom.TypeElement && n.NS == "" {
 		px := func(prop string) [4]float64 {
 			var v [4]float64

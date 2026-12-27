@@ -283,6 +283,8 @@ type Session struct {
 	id      string
 	resume  func(*Session) // lets a target go on that waits for the client; may be nil
 	overlay *Overlay
+	// pausedFor is a string: what the page shows while the debugger holds it.
+	pausedFor atomic.Value
 
 	mu     sync.Mutex // for send: messages go one at a time, in order
 	closed bool
@@ -413,6 +415,10 @@ func (s *Session) Shows() {
 func (s *Session) showsOwn() {
 	s.target.Do(s.show)
 }
+
+// Goes is Shows for a page that is still loading, or none, at once. The caller has that
+// page, and sees to it that nothing else of s runs meanwhile.
+func (s *Session) Goes(p *content.Page) { s.show(p) }
 
 func (s *Session) show(p *content.Page) {
 	if s.over || p == s.page {

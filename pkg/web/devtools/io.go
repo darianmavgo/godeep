@@ -23,6 +23,9 @@ type stream struct {
 	b      []byte
 	at     int
 	binary bool
+	// pull, if set, gives the next bytes, up to size, as they come, and none at the end.
+	pull func(size int, then func([]byte, error))
+	over bool // of pull
 }
 
 // stream keeps b for the client, until it closes it, and returns its handle.
@@ -36,6 +39,17 @@ func (s *Session) stream(b []byte) string {
 	f.next++
 	id := strconv.Itoa(f.next)
 	f.all[id] = &stream{b: b, binary: !utf8.Valid(b)}
+	return id
+}
+
+// flow is stream for bytes that are still coming.
+func (s *Session) flow(pull func(int, func([]byte, error))) string {
+	id := s.stream(nil)
+	s.files.mu.Lock()
+	defer s.files.mu.Unlock()
+	if f := s.files.all[id]; f != nil {
+		f.pull = pull
+	}
 	return id
 }
 
@@ -66,8 +80,36 @@ func (f *streams) read(c *Call) (any, error) {
 	if s == nil {
 		return nil, invalid("Invalid stream handle")
 	}
+	if in.Offset != nil && s.pull != nil {
+		return nil, invalid("Read offset is specificed for a stream that does not support random access")
+	}
 	if in.Size <= 0 {
 		return nil, invalid("Invalid max read size")
+	}
+	if s.pull != nil {
+		if s.over {
+			return map[string]any{"base64Encoded": false, "data": "", "eof": true}, nil
+		}
+		answer := c.Later()
+		f.mu.Unlock() // the answer may come at once
+		defer f.mu.Lock()
+		s.pull(in.Size, func(b []byte, err error) {
+			if err != nil {
+				answer(nil, &Error{Code: serverError, Message: "Read failed"})
+				return
+			}
+			if len(b) == 0 {
+				f.mu.Lock()
+				s.over = true
+				f.mu.Unlock()
+			}
+			out := map[string]any{"base64Encoded": false, "data": string(b), "eof": len(b) == 0}
+			if !utf8.Valid(b) {
+				out["base64Encoded"], out["data"] = true, base64.StdEncoding.EncodeToString(b)
+			}
+			answer(out, nil)
+		})
+		return nil, nil
 	}
 	if in.Offset != nil {
 		s.at = max(0, min(*in.Offset, len(s.b)))
