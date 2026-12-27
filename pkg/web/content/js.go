@@ -2798,7 +2798,7 @@ func (p *Page) plainKids(n *dom.Node, kids []*dom.Node) bool {
 
 // readsText reports whether the text in n is for more than to be laid out.
 func readsText(n *dom.Node) bool {
-	if n.NS != "" || n.HasAttr("contenteditable") || strings.EqualFold(n.Get("dir"), "auto") {
+	if n.NS != "" || strings.EqualFold(n.Get("dir"), "auto") {
 		return true
 	}
 	switch n.Tag {

@@ -110,7 +110,7 @@ func randomPage(r *rand.Rand) string {
 		for range r.IntN(3) {
 			class += fmt.Sprintf("c%d ", r.IntN(14))
 		}
-		fmt.Fprintf(&b, `<%s id=e%d class="%s">`, tag, id, class)
+		fmt.Fprintf(&b, `<%s id=e%d class="%s"%s>`, tag, id, class, pick("", "", "", "", "", "", " contenteditable"))
 		for range 1 + r.IntN(3) {
 			switch {
 			case tag == "p" || depth == 0 || r.IntN(3) == 0:
