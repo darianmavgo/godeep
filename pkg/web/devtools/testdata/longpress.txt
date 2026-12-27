@@ -1,0 +1,119 @@
+=== button, long
+pointerdown b touch
+touchstart b
+pointerup b touch
+touchend b
+mousemove b
+mousedown b
+mouseup b
+click b touch
+selected 
+scroll 0
+scale 1.00
+=== link, long
+pointerdown a touch
+touchstart a
+pointerup a touch
+touchend a
+mousemove a
+mousedown a
+mouseup a
+click a touch
+selected 
+scroll 0
+scale 1.00
+=== words, long
+pointerdown p touch
+touchstart p
+pointerup p touch
+touchend p
+mousemove p
+mousedown p
+selectstart #text
+mouseup p
+click p touch
+selected 
+scroll 0
+scale 1.00
+=== prevented, long
+pointerdown no touch
+touchstart no
+pointerup no touch
+touchend no
+mousemove no
+mousedown no
+selectstart #text
+mouseup no
+click no touch
+selected 
+scroll 0
+scale 1.00
+=== nothing there, long
+pointerdown BODY touch
+touchstart BODY
+pointerup BODY touch
+touchend BODY
+mousemove BODY
+mousedown BODY
+selectstart BODY
+mouseup BODY
+click BODY touch
+selected 
+scroll 0
+scale 1.00
+=== button, 300 ms
+pointerdown b touch
+touchstart b
+pointerup b touch
+touchend b
+mousemove b
+mousedown b
+mouseup b
+click b touch
+selected 
+scroll 0
+scale 1.00
+=== long, then moved
+pointerdown b touch
+touchstart b
+pointermove b touch
+touchmove b
+pointercancel b touch
+touchend b
+selected 
+scroll 0
+scale 1.00
+=== fling
+pointerdown v touch
+touchstart v
+pointermove v touch
+touchmove v
+pointercancel v touch
+touchmove v
+touchmove v
+touchmove v
+touchmove v
+touchmove v
+touchmove v
+touchmove v
+touchend v
+selected 
+scroll 450
+scale 1.00
+=== slow
+pointerdown v touch
+touchstart v
+pointermove v touch
+touchmove v
+pointercancel v touch
+touchmove v
+touchmove v
+touchmove v
+touchmove v
+touchmove v
+touchmove v
+touchmove v
+touchend v
+selected 
+scroll 145
+scale 1.00

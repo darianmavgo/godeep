@@ -13,6 +13,13 @@ import (
 
 // Where is the place in the source of the instruction at pc.
 func (ba *BytecodeArray) Where(pc int) int {
+	if pc < 0 { // a constructor that has not begun, whose fields are made
+		at := int(ba.start)
+		if text := ba.src.Text; at < len(text) && !strings.HasPrefix(text[at:], "class") {
+			at += max(strings.IndexByte(text[at:], '('), 0)
+		}
+		return at
+	}
 	if at, ok := ba.Place(pc); ok {
 		return at
 	}
