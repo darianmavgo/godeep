@@ -52,8 +52,8 @@ func (c *Chain) empty() bool { return len(c.sites) == 0 && len(c.frames) == 0 }
 // ID is a number by which Chain finds it again.
 func (c *Chain) ID() int {
 	if x := c.iso.chains; c.id == 0 && x != nil {
-		x.last++
-		c.id = x.last
+		c.iso.numbers.chain++
+		c.id = c.iso.numbers.chain
 	}
 	return c.id
 }
@@ -68,7 +68,6 @@ type chains struct {
 	depth, most, size int
 	all               []*Chain // the oldest first
 	now               []running
-	last              int
 }
 
 type running struct {

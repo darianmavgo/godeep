@@ -243,6 +243,23 @@ func (t *Nodes) FrameIn(at *dom.Node) string {
 	return ""
 }
 
+// frameAt is the element in p, which may be nil, or in a frame of it that shows the
+// frame with an id, or nil.
+func frameAt(p *content.Page, id string) (at *dom.Node) {
+	if p == nil {
+		return nil
+	}
+	p.Frames(func(n *dom.Node, sub *content.Page) {
+		if at != nil {
+			return
+		}
+		if at = n; p.FrameIn(n) != id {
+			at = frameAt(sub, id)
+		}
+	})
+	return at
+}
+
 // up is what n is in for the client.
 func (t *Nodes) up(n *dom.Node) *dom.Node {
 	if n.Type == dom.TypeDocument {

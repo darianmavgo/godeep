@@ -1107,6 +1107,10 @@ func (r *resolver) resolveRef(f *ref) {
 			dyn = true
 		}
 	}
+	if id.Name[0] == '#' && r.opt.Repl {
+		id.Dynamic = true // see value.LoosePrivate
+		return
+	}
 	if id.Name[0] == '#' && (!r.opt.PrivateEnv || r.opt.Private != nil && !slices.Contains(r.opt.Private, id.Name)) {
 		r.p.fail(id.Pos, "Private field '%s' must be declared in an enclosing class", id.Name)
 	}

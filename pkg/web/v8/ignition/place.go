@@ -32,14 +32,14 @@ func (ba *BytecodeArray) Where(pc int) int {
 }
 
 // callPlace is the place of a call whose callee is text[start:end]: the last
-// name in that, unless it is a reserved word (Token::IsCallable), or else the parenthesis
+// name in that, unless it is private or a reserved word (Token::IsCallable), or else the parenthesis
 // after it.
 func callPlace(text string, start, end int) int {
 	i := end
 	for i > start && identByte(text[i-1]) {
 		i--
 	}
-	literal := i < end && (text[i] >= '0' && text[i] <= '9' || ast.Reserved(text[i:end]))
+	literal := i < end && (text[i] == '#' || text[i] >= '0' && text[i] <= '9' || ast.Reserved(text[i:end]))
 	if i < end && !literal {
 		return i
 	}

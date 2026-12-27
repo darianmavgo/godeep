@@ -1,6 +1,7 @@
 package devtools
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
@@ -15,8 +16,7 @@ import (
 )
 
 // Animation: the Animations panel (blink's inspector_animation_agent.cc). Not there
-// yet: resolveAnimation, which needs the objects of Runtime, the animations of frames
-// that come later than enable, and those of CSS that follow scrolling.
+// yet: the animations of frames that come later than enable, and those of CSS that follow scrolling.
 
 func init() { Register("Animation", newAnimation) }
 
@@ -64,6 +64,7 @@ func newAnimation(s *Session) Part {
 			"seekAnimations":    a.seekAnimations,
 			"releaseAnimations": a.releaseAnimations,
 			"setTiming":         a.setTiming,
+			"resolveAnimation":  a.resolve,
 		},
 		Page: func(*content.Page) {
 			clear(a.ids)
@@ -411,6 +412,41 @@ func (a *animation) releaseAnimations(c *Call) (any, error) {
 		a.gone[id] = true
 	}
 	return nil, nil
+}
+
+// resolve gives the client the Animation itself, for its console.
+func (a *animation) resolve(c *Call) (any, error) {
+	var in struct {
+		ID string `json:"animationId"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	if err := need(c, "animationId"); err != nil {
+		return nil, err
+	}
+	var o *RemoteObject
+	var failed error
+	if err := a.steer([]string{in.ID}, func(_ int, of motionID) {
+		w, err := a.s.run.world()
+		if err != nil || w.page != of.page { // that of a frame has no world here
+			failed = &Error{Code: serverError, Message: "Element not associated with a document."}
+			return
+		}
+		w.release("animation")
+		w.page.Runtime.Do(false, 0, func(ctx context.Context) {
+			var v v8value.Value
+			if v, failed = w.page.Runtime.MotionValue(ctx, of.id); failed == nil {
+				o, failed = w.remote(v, "animation", idOnly)
+			}
+		})
+	}); err != nil {
+		return nil, err
+	}
+	if failed != nil {
+		return nil, failed
+	}
+	return fields{"remoteObject": o}, nil
 }
 
 func (a *animation) setTiming(c *Call) (any, error) {

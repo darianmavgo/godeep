@@ -2439,9 +2439,8 @@ func ParseFragmentWithOptions(r io.Reader, context *Node, opts ...ParseOption) (
 	return result, nil
 }
 
-// handles reports whether one of attrs is for an event.
 // asks reports whether elements with the name have something of their own that a
-// policy may be against.
+// policy may be against, or an issue may be about.
 func asks(name a.Atom) bool {
 	switch name {
 	case a.Script, a.Style, a.Link, a.Img, a.Iframe, a.Frame, a.Object, a.Embed:
@@ -2450,9 +2449,11 @@ func asks(name a.Atom) bool {
 	return false
 }
 
+// handles reports whether one of attrs is for an event or the like: a style, or
+// a picture in the address itself.
 func handles(attrs []Attribute) bool {
 	for i := range attrs {
-		if strings.HasPrefix(attrs[i].Key, "on") || attrs[i].Key == "style" {
+		if strings.HasPrefix(attrs[i].Key, "on") || attrs[i].Key == "style" || attrs[i].Key == "href" && strings.HasPrefix(attrs[i].Val, "data:") {
 			return true
 		}
 	}

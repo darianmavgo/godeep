@@ -36,6 +36,9 @@ type (
 type Isolate struct {
 	*realmState // of the realm that runs
 
+	// OnBreakIterator, if set, is told of each Intl.v8BreakIterator that is made.
+	OnBreakIterator func()
+
 	frames  ignition.FramePool
 	started []started // scripts whose unused syntax trees are still there
 	shapes  *value.ShapeTree
@@ -49,6 +52,10 @@ type Isolate struct {
 	symbolID     uint64
 	intlWho      string // the function that makes an Intl object, for messages
 	templates    map[string]V
+	// Busy, if set, is told when the host calls a script while none runs, and the
+	// function that it returns when that is over.
+	Busy func() func()
+
 	ctx          Ctx // of the latest call, for promises settled by the host
 	microtasks   []func(Ctx)
 	kept         map[V]struct{} // what WeakRefs have shown in this job
@@ -136,7 +143,8 @@ type Isolate struct {
 	asyncModules int                // counts modules as they become async
 	metas        map[*ignition.Source]*value.Object
 	sources      []weak.Pointer[ignition.Source] // see Scripts
-	lastScript   int
+	ran          []*ignition.Source              // see hold
+	numbers      *Numbers
 	lastHidden   int
 	asks         atomic.Uint32 // see Ask
 	dbg          *Debugger     // nil unless somebody debugs
@@ -161,7 +169,7 @@ func NewIsolate(cfg TierConfig) *Isolate {
 	if cfg.SparkplugThreshold <= 0 {
 		cfg = DefaultTierConfig()
 	}
-	iso := &Isolate{collected: &collected{},
+	iso := &Isolate{numbers: &Numbers{}, collected: &collected{},
 		shapes: value.NewShapeTree(), cfg: cfg,
 		wake:   make(chan struct{}, 1),
 		Start:  func(fn func()) { go fn() },
@@ -493,6 +501,11 @@ func (iso *Isolate) FreeRegs(r []V) {
 // --- Running code ---
 
 func (iso *Isolate) syntaxError(err error, script string) error {
+	return iso.syntaxErrorIn(err, script, nil)
+}
+
+// syntaxErrorIn is syntaxError for src, if that isn't nil.
+func (iso *Isolate) syntaxErrorIn(err error, script string, src *Script) error {
 	kind := "SyntaxError"
 	if se, ok := err.(*ast.SyntaxError); ok {
 		if se.Kind != "" {
@@ -500,7 +513,7 @@ func (iso *Isolate) syntaxError(err error, script string) error {
 		}
 		ex := ignition.Throw(iso, kind, "%s", se.Msg)
 		if js, ok := ex.(*ignition.JSException); ok {
-			js.At = &ignition.Place{Script: script, Line: se.Line, Col: se.Col}
+			js.At = &ignition.Place{Script: script, Line: se.Line, Col: se.Col, Source: src}
 		}
 		return ex
 	}
@@ -628,8 +641,7 @@ func (iso *Isolate) DirectEval(ctx Ctx, src V, env *value.Env, opts ast.Options)
 	opts.NestLimit = iso.parseDepth
 	prog, err := ast.ParseWith(src.Str(), opts)
 	if err != nil {
-		iso.mistaken(src.Str(), "", 0, 0, false)
-		return V{}, iso.syntaxError(err, "")
+		return V{}, iso.syntaxErrorIn(err, "", iso.mistaken(src.Str(), "", 0, 0, false))
 	}
 	if !opts.Function {
 		env = value.NewEnv(env, evalThis)
@@ -712,6 +724,9 @@ func (iso *Isolate) use(ctx Ctx) func() {
 	old := iso.ctx
 	iso.ctx = ctx
 	if iso.depth == 0 || old == nil {
+		if iso.Busy != nil {
+			return iso.Busy()
+		}
 		return func() {}
 	}
 	return func() { iso.ctx = old }
@@ -723,6 +738,8 @@ func (iso *Isolate) call(ctx Ctx, callee, this V, args []V) (V, error) {
 	}
 	if iso.ctx != ctx {
 		defer iso.use(ctx)()
+	} else if iso.depth == 0 && iso.Busy != nil {
+		defer iso.Busy()()
 	}
 	if len(args) > maxArgs {
 		return V{}, iso.tooDeep()

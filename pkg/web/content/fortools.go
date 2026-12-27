@@ -82,9 +82,6 @@ func (p *Page) initiatedBy(el *dom.Node) *fetch.Initiator {
 	default:
 		for _, s := range p.Runtime.StackFrames(200) {
 			by.Type = "script"
-			if p.iframeDepth > 0 {
-				s.Script = -1 // the number is one of the frame's own engine
-			}
 			by.Stack = append(by.Stack, fetch.StackFrame(s))
 		}
 	}

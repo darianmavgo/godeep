@@ -139,8 +139,7 @@ func (iso *Isolate) compileModule(src, url string) (*ast.Program, *ignition.Modu
 	}
 	prog, err := ast.ParseModuleWith(src, iso.parseOptions())
 	if err != nil {
-		iso.mistaken(src, url, 0, 0, true)
-		return nil, nil, iso.syntaxError(err, url)
+		return nil, nil, iso.syntaxErrorIn(err, url, iso.mistaken(src, url, 0, 0, true))
 	}
 	code := ignition.CompileModule(prog, url)
 	code.Body.Src().Opts = iso.parseOptions()

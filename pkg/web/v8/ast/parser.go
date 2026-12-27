@@ -52,7 +52,7 @@ func parse(src string, opt Options, module *Module) (prog *Program, err error) {
 	}
 	p := &parser{lex: NewLexer(src), src: src, cover: -1, dup: -1, module: module, eval: opt.Eval, experimentalRegexp: opt.ExperimentalRegexp, nestLimit: nest, hide: opt.Hide}
 	p.fn = &fnState{strict: opt.Strict, isFn: opt.Function, superProp: opt.SuperProp, superCall: opt.SuperCall, noArgs: opt.NoArgs}
-	p.private, p.paramsEnd = opt.PrivateEnv, opt.paramsEnd
+	p.private, p.paramsEnd = opt.PrivateEnv || opt.Repl, opt.paramsEnd
 	if opt.Blocks {
 		p.blocks = &Blocks{}
 	}

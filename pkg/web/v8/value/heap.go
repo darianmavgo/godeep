@@ -26,7 +26,13 @@ type Heap struct {
 	Numbers bool
 	// Functions, if set, is told of each function there is.
 	Functions func(*Function)
-	Tree      *ShapeTree
+	// Place, if set, says where the function is in its script, from 0. For an object it is
+	// asked for the function that made it: MadeBy, or else its class.
+	Place  func(*Function) (script, line, column int, ok bool)
+	MadeBy func(*Object) *Function
+	// Named, if set, is the name that the source gives a function.
+	Named func(*Function) (string, bool)
+	Tree  *ShapeTree
 	// Samples are the times in microseconds since the first, each with the highest id then.
 	Samples [][2]uint64
 
@@ -41,6 +47,7 @@ type Heap struct {
 	list    []string
 	sizer   Sizer
 	weaks   []weakLink
+	places  [][4]uint64
 }
 
 type weakLink struct {
@@ -284,6 +291,9 @@ func (h *Heap) Take(roots []HeapRoot, progress func(done, total int)) *HeapIDs {
 			if f, ok := t.(*Function); ok && h.Functions != nil {
 				h.Functions(f)
 			}
+			if h.Place != nil {
+				h.place(i, t)
+			}
 			h.fill(int32(i), t)
 		}
 		if progress != nil && i%10000 == 9999 {
@@ -418,6 +428,11 @@ func (h *Heap) class(o *Object) string {
 			return s
 		}
 	}
+	if h.MadeBy != nil {
+		if f := h.MadeBy(o); f != nil && f.Name != "" {
+			return f.Name
+		}
+	}
 	for p, first := o, true; p != nil; p, first = p.Proto, false {
 		i, _, ok := p.own("constructor")
 		if !ok || p.Slots[i].Kind() != KindFunction {
@@ -454,6 +469,29 @@ func (o *Object) own(key string) (slot int, flags PropFlags, ok bool) {
 	return slot, flags, flags&AccessorProp == 0
 }
 
+// place notes where the node i, which is t, comes from.
+func (h *Heap) place(i int, t any) {
+	var f *Function
+	switch t := t.(type) {
+	case *Function:
+		f = t
+	case *Object:
+		if h.MadeBy != nil {
+			f = h.MadeBy(t)
+		}
+		for p := t.Proto; p != nil && f == nil; p = p.Proto {
+			if i, _, ok := p.own("constructor"); ok && p.Slots[i].Kind() == KindFunction {
+				f = p.Slots[i].Fn()
+			}
+		}
+	}
+	if f != nil {
+		if script, line, column, ok := h.Place(f); ok {
+			h.places = append(h.places, [4]uint64{uint64(i) * 6, uint64(script), uint64(line), uint64(column)})
+		}
+	}
+}
+
 func (h *Heap) function(f *Function) int32 {
 	if n, ok := h.at[f]; ok {
 		return n
@@ -461,6 +499,10 @@ func (h *Heap) function(f *Function) int32 {
 	name := f.Name
 	if f.Bound != nil {
 		name = "native_bind"
+	} else if h.Named != nil {
+		if s, ok := h.Named(f); ok {
+			name = s
+		}
 	}
 	return h.node(f, closureNode, name, keep(h.ids, h.next, h.ids.fns, h.next.fns, f), functionSize)
 }
@@ -783,7 +825,11 @@ func (h *Heap) Write(out io.Writer) error {
 	for i, s := range h.Samples {
 		num(i == 0, s[0], s[1])
 	}
-	_, _ = w.WriteString("],\n\"locations\":[],\n\"strings\":[")
+	_, _ = w.WriteString("],\n\"locations\":[")
+	for i, p := range h.places {
+		num(i == 0, p[:]...)
+	}
+	_, _ = w.WriteString("],\n\"strings\":[")
 	for i, s := range h.list {
 		if i > 0 {
 			_ = w.WriteByte(',')

@@ -230,6 +230,9 @@ func (p *Page) choosePicture(n *dom.Node) string {
 			if s == n {
 				break
 			}
+			if s.Tag == "source" && s.HasAttr("src") {
+				p.deprecated("PictureSourceSrc", n)
+			}
 			if s.Tag != "source" || s.Get("srcset") == "" {
 				continue
 			}
