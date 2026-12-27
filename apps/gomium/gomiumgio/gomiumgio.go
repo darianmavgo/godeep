@@ -254,6 +254,7 @@ type Tab struct {
 	sug       suggesting
 	asked     questions
 	signs     signIns
+	pk        passkeyUI
 	autos     autoSigns
 	signedAs  string                 // who the bubble names
 	savedAs   atomic.Pointer[string] // what came of saving a password
@@ -315,6 +316,7 @@ func newTab(win *Window, seat *content.Window) *Tab {
 func (w *Tab) close() {
 	w.closeTools(false)
 	w.closeDialog(false, "")
+	w.clearPasskeyPrompt(true)
 	w.tellGone(false)
 	w.seat.Closed()
 	w.arrives(nil)
@@ -679,6 +681,7 @@ func (w *Tab) frame(gtx layout.Context) {
 		w.accountOverlay(gtx)
 	}
 	w.signInOverlay(gtx)
+	w.passkeyOverlay(gtx)
 	w.dialogOverlay(gtx)
 	w.autocompleteOverlay(gtx)
 }
@@ -717,7 +720,7 @@ func (w *Tab) keys(gtx layout.Context) {
 		}
 		// What the window has no use for is the page's, though nobody has
 		// clicked in it yet.
-		if pageFirst && e.Name != key.NameEscape && (!w.hangs() || w.paused() != nil) {
+		if pageFirst && e.Name != key.NameEscape && commandIn(shortcuts(), e) != cmdAddress && (!w.hangs() || w.paused() != nil) {
 			switch {
 			case w.pausedEvent(gtx, e, 1):
 			case w.web.away != nil:

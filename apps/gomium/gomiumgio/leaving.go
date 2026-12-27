@@ -52,6 +52,7 @@ type departure struct {
 // it, step runs when that has let it go, and never if the user stays.
 func (w *Tab) mayGo(reload bool, step func()) bool {
 	w.closeDialog(false, "") // so the page can go on, and is asked
+	w.clearPasskeyPrompt(true)
 	p := w.web.shown()
 	if w.agreed || w.err != nil || p == nil || !p.HearsLeave() {
 		return true
