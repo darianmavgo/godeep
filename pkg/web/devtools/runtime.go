@@ -36,6 +36,7 @@ type scripts struct {
 	frames   []*world // of the pages in its frames
 	unframe  func()   // ends the watch for those
 	quiet    bool     // begin tells of them all together
+	formats  bool     // of setCustomObjectFormatterEnabled
 	stack    int      // of setMaxCallStackSizeToCapture; 0: as many as usual
 	others   []*world // isolated ones of the page shown
 	aparts   []*apart // scripts for those of new documents
@@ -72,7 +73,7 @@ func newRuntime(s *Session) Part {
 			"getExceptionDetails":             r.details,
 			"addBinding":                      r.addBinding,
 			"removeBinding":                   r.removeBinding,
-			"setCustomObjectFormatterEnabled": r.needsOn,
+			"setCustomObjectFormatterEnabled": r.customize,
 			"setMaxCallStackSizeToCapture":    r.setStackSize,
 			"setAsyncCallStackDepth":          func(c *Call) (any, error) { return s.debug.setDepth(c) },
 		},
@@ -122,13 +123,6 @@ func (r *scripts) setStackSize(c *Call) (any, error) {
 	}
 	if h := r.s.shared.Load(); h != nil {
 		h.chain()
-	}
-	return nil, nil
-}
-
-func (r *scripts) needsOn(*Call) (any, error) {
-	if !r.on {
-		return nil, errRuntimeOff
 	}
 	return nil, nil
 }
@@ -208,7 +202,7 @@ func (r *scripts) enable(*Call) (any, error) {
 
 func (r *scripts) disable(*Call) (any, error) {
 	if r.on {
-		r.on, r.bindings = false, nil
+		r.on, r.formats, r.bindings = false, false, nil
 		r.keep(false)
 		clear(r.compiled)
 		r.deaf()
