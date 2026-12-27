@@ -3,6 +3,7 @@ package devtools
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/base64"
 	"errors"
 	"image"
@@ -257,6 +258,15 @@ func (p *pageMore) add(c *Call) (any, error) {
 		}
 	} else {
 		p.first[id] = p.s.target.Watch().First(in.Source)
+		if in.Now && c.Page != nil {
+			if _, err := p.s.run.world(); err == nil {
+				for _, w := range p.s.run.all() {
+					if w.name == "" {
+						_, _, _ = w.run(context.Background(), in.Source, false) // what it throws is its own matter
+					}
+				}
+			}
+		}
 	}
 	return map[string]any{"identifier": id}, nil
 }

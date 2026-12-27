@@ -30,6 +30,9 @@ const (
 // told is what the person has said of kind for the page's site: "granted",
 // "denied" or, where nobody can say, "".
 func (a *asks) told(kind string) string {
+	if s := a.borrowed(kind); s != "" {
+		return s
+	}
 	if a == nil || a.Answer == nil || a.site == "" {
 		return ""
 	}
@@ -41,7 +44,10 @@ func (opt *Options) siteAsks(u *url.URL, secure bool) *asks {
 	if opt.IframeDepth > 0 {
 		return opt.asks
 	}
-	a := &asks{Permissions: opt.Permissions, safe: secure}
+	a := &asks{Permissions: opt.Permissions, safe: secure, at: SiteOf(u.String())}
+	if opt.Broadcast != nil {
+		a.lent = &opt.Broadcast.lent
+	}
 	if (u.Scheme == "https" || u.Scheme == "http") && !opt.Opaque {
 		a.site = fetch.Origin(u)
 	}
@@ -140,4 +146,3 @@ func (p *Page) popupsAllowed() bool {
 	}
 	return p.fetcher != nil && p.fetcher.Mode().Get("site_permission.popups") == "allow"
 }
-

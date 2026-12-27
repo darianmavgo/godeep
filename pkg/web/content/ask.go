@@ -37,6 +37,8 @@ type asks struct {
 	Permissions
 	site string
 	may  func(kind string) bool // nil: everything
+	lent *lent                  // by clients of the developer tools
+	at   string                 // SiteOf the page in the address bar
 	safe bool                   // the page is a secure context: only such a one gets a device
 
 	// asking is what the contexts of the document have of it, until end: some of
@@ -51,7 +53,7 @@ func (a *asks) of(p *Page, n *dom.Node, f *frame) *asks {
 		return nil
 	}
 	own, attr, page, at := !sandboxed(n) && !p.opaque && f.src.origin == p.origin, n.Get("allow"), p.origin, f.src.origin
-	return &asks{Permissions: a.Permissions, site: a.site, may: func(kind string) bool {
+	return &asks{Permissions: a.Permissions, site: a.site, lent: a.lent, at: a.at, may: func(kind string) bool {
 		if a.may != nil && !a.may(kind) {
 			return false
 		}
@@ -68,20 +70,37 @@ func (a *asks) denies(kind string) bool {
 }
 
 func (a *asks) ask(ctx context.Context, kinds ...string) bool {
-	if a == nil || a.Ask == nil || a.site == "" {
+	if a == nil {
 		return false
 	}
+	var left []string
 	for _, k := range kinds {
 		if a.denies(k) {
 			return false
 		}
+		switch a.borrowed(k) {
+		case "granted":
+			continue
+		case "denied":
+			return false
+		}
+		left = append(left, k)
+	}
+	if len(left) == 0 {
+		return true
+	}
+	if a.Ask == nil || a.site == "" {
+		return false
 	}
 	a.open.Add(1)
 	defer a.open.Add(-1)
-	return a.Ask(ctx, a.site, kinds...)
+	return a.Ask(ctx, a.site, left...)
 }
 
 func (a *asks) answer(kind string) string {
+	if s := a.borrowed(kind); s != "" && !a.denies(kind) {
+		return s
+	}
 	switch {
 	case a == nil || a.Answer == nil || a.site == "":
 		return "prompt"

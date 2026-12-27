@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 
 	"godeep/pkg/web/content"
@@ -71,8 +72,11 @@ func filterOr(f []filterEntry) []filterEntry {
 }
 
 func newTargets(s *Session) Part {
+	if b := s.whole(); b != nil {
+		return newWholeTargets(s, b)
+	}
 	t := &targets{s: s, attached: map[*content.Inspected]*attached{}, told: map[*content.Inspected]bool{}}
-	return Part{
+	p := Part{
 		Commands: Commands{
 			"setAutoAttach":      t.setAutoAttach,
 			"setDiscoverTargets": t.setDiscover,
@@ -86,6 +90,10 @@ func newTargets(s *Session) Part {
 		Page:  t.page,
 		Close: t.close,
 	}
+	if b := s.browser(); b != nil {
+		p.Direct = Commands{"createTarget": b.create(s), "closeTarget": b.closes, "loadTarget": b.loads} // also while a script holds the page
+	}
+	return p
 }
 
 // Fronter is a Target that can be brought to the front. Any goroutine may call it.
@@ -128,7 +136,7 @@ func (t *targets) alone() bool {
 
 func (t *targets) describe(i *content.Inspected, on bool) map[string]any {
 	address, title := i.Describe()
-	m := map[string]any{"targetId": i.ID(), "type": i.Kind(), "title": title, "url": address, "attached": on, "canAccessOpener": false}
+	m := t.s.inContext(map[string]any{"targetId": i.ID(), "type": i.Kind(), "title": title, "url": address, "attached": on, "canAccessOpener": false})
 	if i.Kind() == "service_worker" {
 		return m
 	}
@@ -173,9 +181,32 @@ func (t *targets) shownAs(tab bool) map[string]any {
 	address, title := "about:blank", ""
 	if p := t.s.page; p != nil {
 		address = p.URL
-		title = cmp.Or(p.Title, address)
+		title = titleOf(p.Title, address)
+		if i, ok := p.Tab(); ok && i.Goes {
+			address, title = i.URL, ""
+		}
 	}
-	return map[string]any{"targetId": id, "type": kind, "title": title, "url": address, "attached": true, "canAccessOpener": false}
+	return t.s.inContext(map[string]any{"targetId": id, "type": kind, "title": title, "url": address, "attached": true, "canAccessOpener": false})
+}
+
+// titleOf is the title of a tab; without one that is the address as people see it.
+func titleOf(title, address string) string {
+	if title != "" {
+		return title
+	}
+	short := strings.TrimPrefix(address, "http://")
+	if host, ok := strings.CutSuffix(short, "/"); ok && short != address && !strings.Contains(host, "/") {
+		return host
+	}
+	return short
+}
+
+// inContext says in what browser context the target m is.
+func (s *Session) inContext(m map[string]any) map[string]any {
+	if s.page != nil && s.page.Shared() != nil {
+		m["browserContextId"] = s.page.Shared().ID()
+	}
+	return m
 }
 
 func (t *targets) setAutoAttach(c *Call) (any, error) {
@@ -301,14 +332,17 @@ func (t *targets) attachTab(id string, of Target) (any, error) {
 	c.begin()
 	info := map[string]any{"targetId": id, "type": "page", "title": "", "url": "", "attached": true, "canAccessOpener": false}
 	if w := t.other(id); w != nil {
-		info = tabInfo(w.Info(), true)
+		info = t.s.inContext(tabInfo(w.Info(), true))
 	}
 	t.s.Event("Target.attachedToTarget", map[string]any{"sessionId": c.id, "targetInfo": info, "waitingForDebugger": false})
 	return map[string]any{"sessionId": c.id}, nil
 }
 
 func tabInfo(i content.TabInfo, on bool) map[string]any {
-	m := map[string]any{"targetId": i.ID, "type": "page", "title": i.Title, "url": i.URL, "attached": on, "canAccessOpener": i.KnowsOpener}
+	m := map[string]any{"targetId": i.ID, "type": "page", "title": "", "url": i.URL, "attached": on, "canAccessOpener": i.KnowsOpener}
+	if !i.Goes {
+		m["title"] = titleOf(i.Title, i.URL)
+	}
 	if i.Opener != "" {
 		m["openerId"] = i.Opener
 		m["openerFrameId"] = i.OpenerFrame
@@ -335,7 +369,7 @@ func (t *targets) watchTabs() {
 	}
 	tell := func(event string) func(content.TabInfo) {
 		return func(i content.TabInfo) {
-			t.s.Event("Target."+event, map[string]any{"targetInfo": tabInfo(i, t.with(i.ID))})
+			t.s.Event("Target."+event, map[string]any{"targetInfo": t.s.inContext(tabInfo(i, t.with(i.ID)))})
 		}
 	}
 	t.tabs = t.s.page.WatchTabs(&content.TabWatcher{Came: tell("targetCreated"), Changed: tell("targetInfoChanged"), Went: func(id string) {
@@ -449,6 +483,14 @@ func (t *targets) watch() {
 				}
 				if a != nil || told {
 					t.s.Event("Target.targetInfoChanged", map[string]any{"targetInfo": t.describe(i, a != nil)})
+				}
+			},
+			Named: func(i *content.Inspected) {
+				t.mu.Lock()
+				on, told := t.attached[i] != nil, t.told[i]
+				t.mu.Unlock()
+				if on || told {
+					t.s.Event("Target.targetInfoChanged", map[string]any{"targetInfo": t.describe(i, on)})
 				}
 			},
 			Went: t.went,
@@ -593,7 +635,7 @@ func (t *targets) info(c *Call) (any, error) {
 		}
 	}
 	if w := t.other(in.Target); w != nil {
-		return map[string]any{"targetInfo": tabInfo(w.Info(), t.with(in.Target))}, nil
+		return map[string]any{"targetInfo": t.s.inContext(tabInfo(w.Info(), t.with(in.Target)))}, nil
 	}
 	return nil, noTarget
 }
@@ -671,7 +713,7 @@ func (t *targets) there() (l []map[string]any) {
 	})()
 	if _, ok := t.s.target.(Tabs); ok {
 		for _, i := range t.s.page.Tabs() {
-			l = append(l, tabInfo(i, t.with(i.ID)))
+			l = append(l, t.s.inContext(tabInfo(i, t.with(i.ID))))
 		}
 	}
 	return l

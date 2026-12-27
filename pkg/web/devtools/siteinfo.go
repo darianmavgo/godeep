@@ -107,8 +107,8 @@ func init() {
 			},
 		}}
 	})
-	Register("SystemInfo", func(*Session) Part {
-		return Part{Commands: Commands{"getFeatureState": func(c *Call) (any, error) {
+	Register("SystemInfo", func(s *Session) Part {
+		return Part{Commands: Commands{"getProcessInfo": s.processes, "getFeatureState": func(c *Call) (any, error) {
 			var in struct {
 				Feature string `json:"featureState"`
 			}

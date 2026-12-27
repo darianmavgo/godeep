@@ -1561,6 +1561,7 @@
 
   const credentialsContainer = {};
 
+  const statuses = new Set();
   class PermissionStatus extends EventTarget {
     constructor() { throw new TypeError("Illegal constructor"); }
     get name() { return this._name; }
@@ -1583,15 +1584,28 @@
       if (off) return Promise.reject(new TypeError("Failed to execute 'query' on 'Permissions': " + off + " is not enabled."));
       const st = Object.create(PermissionStatus.prototype);
       define(st, "_name", String(desc.name));
-      define(st, "_state", _int.__insecure ? (String(desc.name) === "storage-access" ? "prompt" : "denied") : String(desc.name) === "storage-access" ? ((host("permissionState", "storage-access") === "denied") ? "denied" : g.self === g.top ? "granted" : host("permissionState", "storage-access") || "prompt") : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone|notifications|clipboard-read|persistent-storage|window-management|local-fonts|idle-detection|keyboard-lock|pointer-lock)$|network/.test(String(desc.name)) ? host("permissionState", String(desc.name)) || "prompt" : "prompt"));
+      define(st, "_state", permissionNow(String(desc.name)));
+      statuses.add(new WeakRef(st));
       return Promise.resolve(st);
     }
   }
+  const permissionNow = (name) => _int.__insecure ? (name === "storage-access" ? "prompt" : "denied") : host("permissionLent", name) || (name === "storage-access" ? ((host("permissionState", "storage-access") === "denied") ? "denied" : g.self === g.top ? "granted" : host("permissionState", "storage-access") || "prompt") : (mode.allowed || {})[name] || (/^(camera|microphone|notifications|clipboard-read|persistent-storage|window-management|local-fonts|idle-detection|keyboard-lock|pointer-lock)$|network/.test(name) ? host("permissionState", name) || "prompt" : "prompt"));
   // What the network is like: whether there is one, its type, round trip and speed. The
   // developer tools may have pages told something else.
   const networkNow = () => host("network") || [true, mode.network.effective_type, +mode.network.rtt, +mode.network.downlink];
   let permAskID = 0;
   const permAsks = new Map();
+  // What clients of the developer tools lend has changed.
+  define(_int, "__permissionsChanged", () => {
+    for (const r of statuses) {
+      const st = r.deref();
+      if (!st) { statuses.delete(r); continue; }
+      const now = permissionNow(st._name);
+      if (now === st._state) continue;
+      define(st, "_state", now);
+      _int.__dispatchTo(st, new Event("change"));
+    }
+  });
   define(_int, "__permissionAsked", (id, state) => {
     const resolve = permAsks.get(id);
     if (!resolve) return;
@@ -5458,7 +5472,7 @@
       ...(mode.gpc ? { globalPrivacyControl: !!mode.gpcOn } : {}),
       userActivation: { get hasBeenActive() { return !!host("windowActive").ever; }, get isActive() { return !!host("windowActive").now; } },
       wakeLock: new WakeLock(wakeLockSecret),
-      geolocation: { getCurrentPosition(ok, err) { _int.__place("Geolocation.getCurrentPosition"); if (device?.place && !_int.__insecure) tellPlace(ok, err); else if (err) err({ code: 1, message: _int.__insecure ? "Only secure origins are allowed (see: https://goo.gl/Y0ZkNV)." : "User denied Geolocation", PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 }); }, watchPosition(ok, err) { _int.__place("Geolocation.watchPosition"); if (!device?.place || _int.__insecure) return 0; watches.set(++watched, [ok, err]); tellPlace(ok, err); return watched; }, clearWatch(id) { watches.delete(id); } },
+      geolocation: { getCurrentPosition(ok, err) { _int.__place("Geolocation.getCurrentPosition"); if (device?.place && !_int.__insecure && host("permissionLent", "geolocation") !== "denied") tellPlace(ok, err); else if (err) err({ code: 1, message: _int.__insecure ? "Only secure origins are allowed (see: https://goo.gl/Y0ZkNV)." : "User denied Geolocation", PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 }); }, watchPosition(ok, err) { _int.__place("Geolocation.watchPosition"); if (!device?.place || _int.__insecure) return 0; watches.set(++watched, [ok, err]); tellPlace(ok, err); return watched; }, clearWatch(id) { watches.delete(id); } },
       mediaCapabilities: { decodingInfo() { return Promise.resolve({ supported: true, smooth: true, powerEfficient: true }); }, encodingInfo() { return Promise.resolve({ supported: true, smooth: true, powerEfficient: true }); } },
       mediaSession: { metadata: null, playbackState: "none", setActionHandler() {}, setPositionState() {} },
       scheduling: { isInputPending() { return false; } },

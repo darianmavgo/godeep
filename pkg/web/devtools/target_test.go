@@ -125,6 +125,15 @@ func (c *targetClient) attached(on, kind string) (e attachedEvent) {
 	return e
 }
 
+// named waits for the address of a frame, which comes after the frame itself.
+func (c *targetClient) named(target, address string) {
+	c.t.Helper()
+	c.take("the address of a frame", func(m targetMessage) bool {
+		var e attachedEvent
+		return m.Method == "Target.targetInfoChanged" && json.Unmarshal(m.Params, &e) == nil && e.Info.TargetID == target && e.Info.URL == address
+	})
+}
+
 func (c *targetClient) detached(on, session string) {
 	c.t.Helper()
 	c.take("detached", func(m targetMessage) bool {
@@ -291,27 +300,36 @@ func TestTargetFrames(t *testing.T) {
 	} {
 		c.eval(fmt.Sprintf(`d.innerHTML = %q; 0`, "<iframe width=200 height=100 "+k.frame+"></iframe>"))
 		if k.url != "" {
-			if f := c.attached("", "iframe"); f.Info.URL != k.url {
+			f := c.attached("", "iframe")
+			if f.Info.URL != "" || f.Info.Title != "" {
 				t.Errorf("%s: %+v", k.frame, f)
-			} else {
-				c.call(f.SessionID, "Runtime.runIfWaitingForDebugger", "")
 			}
+			c.call(f.SessionID, "Runtime.runIfWaitingForDebugger", "")
+			c.named(f.Info.TargetID, k.url)
 		} else if c.still(); c.has("Target.attachedToTarget") {
 			t.Errorf("%s is a target", k.frame)
 		}
 	}
 	c.eval(fmt.Sprintf(`d.innerHTML = '<iframe id=far width=200 height=100 src="%s/"></iframe>'; 0`, far))
 	f := c.attached("", "iframe")
-	if !f.Waiting || f.Info.URL != far+"/" || f.Info.ParentID == "" {
+	if !f.Waiting || f.Info.URL != "" || f.Info.ParentID == "" {
 		t.Errorf("%+v", f)
 	}
 	c.still()
+	c.mu.Lock()
+	for _, m := range c.got {
+		if m.Method == "Target.targetInfoChanged" && strings.Contains(string(m.Params), f.Info.TargetID) {
+			t.Errorf("a held frame tells of itself: %s", m.Params)
+		}
+	}
+	c.mu.Unlock()
 	if v := c.eval("said.join()"); v != "" {
 		t.Errorf("a held frame runs: %v", v)
 	}
 	c.call(f.SessionID, "Page.enable", "")
 	c.call(f.SessionID, "Target.setAutoAttach", attachAll)
 	c.call(f.SessionID, "Runtime.runIfWaitingForDebugger", "")
+	c.named(f.Info.TargetID, far+"/")
 	c.until("message", func() bool { return c.eval("said.join()") == "far" })
 	w := c.attached(f.SessionID, "worker")
 	c.call(w.SessionID, "Runtime.runIfWaitingForDebugger", "")

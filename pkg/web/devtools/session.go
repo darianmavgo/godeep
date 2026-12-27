@@ -332,8 +332,11 @@ var ofTab = []string{"IO", "Target", "Tracing"}
 
 // domains are those that s has.
 func (s *Session) domains() []string {
-	if s.tab {
+	switch {
+	case s.tab:
 		return ofTab
+	case s.whole() != nil:
+		return ofBrowser
 	}
 	return Domains()
 }
@@ -365,6 +368,9 @@ func (s *Session) attach(t Target, id string, resume func(*Session)) *Session {
 }
 
 func (s *Session) begin() {
+	if b := s.browser(); b != nil { // the browser answers these also while a script holds the page
+		s.direct.Store(&Commands{"Target.createTarget": b.create(s), "Target.closeTarget": b.closes, "Target.loadTarget": b.loads})
+	}
 	s.target.Do(func(p *content.Page) {
 		s.page = p
 		s.join(p)
@@ -408,16 +414,13 @@ func (s *Session) Shows() {
 	}
 }
 
-// same is s, and if that is the first on its connection the others that are with its tab.
+// same is s, and the others on its connection that are with its tab.
 func (s *Session) same() []*Session {
-	l := []*Session{s}
-	if s != s.root {
-		return l
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, c := range s.others {
-		if c.target == s.target {
+	l, r := []*Session{s}, s.root
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, c := range r.others {
+		if c != s && c.target == s.target {
 			l = append(l, c)
 		}
 	}

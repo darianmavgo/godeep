@@ -65,6 +65,15 @@ func (p *Page) displayForScripts() any {
 	return []any{d.Screen.W, d.Screen.H, d.Free.X, d.Free.Y, d.Free.W, d.Free.H, d.Window.X, d.Window.Y, d.Window.W, d.Window.H, d.More}
 }
 
+// Place is where the window of p is on the screen, and how large.
+func (p *Page) Place() Area {
+	p.findDisplay()
+	if d := p.display; d.Screen.W > 0 {
+		return d.Window
+	}
+	return Area{W: p.viewportW, H: p.viewportH}
+}
+
 // onScreen is where the point (x, y) of the page's window is on the screen.
 func (p *Page) onScreen(x, y float64) (sx, sy float64) {
 	if out := p.shownBy.page; out != nil {

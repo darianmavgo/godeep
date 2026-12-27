@@ -248,7 +248,9 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 	}
 	sub.isolation = w.isolation
 	target := w.inspected(sub)
-	if target != nil {
+	if target != nil && w.shared {
+		sub.ctx = fetch.WithWatch(sub.ctx, &target.watch)
+	} else if target != nil {
 		sub.ctx = fetch.WithInnerWatch(sub.ctx, &target.watch)
 	} else if w.shared || w.sw != nil {
 		sub.ctx = fetch.WithWatch(sub.ctx, nil) // not that of the page that began it
@@ -290,6 +292,12 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 		if err := w.audio.begin(sub, tools); err != nil {
 			return err
 		}
+		if t := target; t != nil {
+			defer t.leaves(true)
+			if !w.watched(t, sub) {
+				return nil
+			}
+		}
 		sub.ensureModuleLoader()
 		return w.loop(sub, loaded)
 	}
@@ -310,12 +318,7 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 	rt.HideSecure()
 	if t := target; t != nil {
 		defer t.leaves(true)
-		w.mu.Lock()
-		w.target = t
-		w.mu.Unlock()
-		t.begins(w.ctx, sub)
-		t.runs(func() { sub.post(t.drain) })
-		if w.ctx.Err() != nil {
+		if !w.watched(t, sub) {
 			return nil
 		}
 	}
@@ -592,4 +595,15 @@ func (p *Page) importScript(ref string) (any, error) {
 		p.Runtime.Muted[ref] = true
 	}
 	return strings.TrimPrefix(string(res.Body), "\uFEFF"), nil
+}
+
+// watched has the developer tools know of w as t, and waits for those that hold it. It
+// reports whether w goes on.
+func (w *worker) watched(t *Inspected, sub *Page) bool {
+	w.mu.Lock()
+	w.target = t
+	w.mu.Unlock()
+	t.begins(w.ctx, sub)
+	t.runs(func() { sub.post(t.drain) })
+	return w.ctx.Err() == nil
 }

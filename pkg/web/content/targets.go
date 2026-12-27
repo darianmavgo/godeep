@@ -25,6 +25,9 @@ type Watcher struct {
 	Came    func(t *Inspected, held bool) bool
 	Changed func(t *Inspected) // another page is in the frame t
 	Went    func(t *Inspected)
+	// Named, if set, is told that the address of the frame t is known, once after Came.
+	// Until then it has none: a client first hears of the frame, and then of its page.
+	Named func(t *Inspected)
 }
 
 // Inspected is a worker, or a frame of another site.
@@ -46,6 +49,7 @@ type Inspected struct {
 	draining  bool // on some goroutine
 	shown     bool // page is on the goroutine of the page around it
 	gone      bool
+	unnamed   bool // see Watcher.Named
 }
 
 func newInspected(id, kind string, in *targets) *Inspected {
@@ -94,6 +98,8 @@ func (t *Inspected) Describe() (address, title string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	switch {
+	case t.unnamed:
+		return "", ""
 	case t.kind == "service_worker":
 		return t.url, "Service Worker " + t.url
 	case t.kind == "shared_worker" || t.name != "":
@@ -133,6 +139,17 @@ func (t *Inspected) Resume() {
 	t.holds--
 	t.mu.Unlock()
 	t.nudge()
+}
+
+// awaited reports whether a watcher wants to hold t before its first script: then its page
+// starts as one with scripts does.
+func (t *Inspected) awaited() bool {
+	if t == nil {
+		return false
+	}
+	t.in.mu.Lock()
+	defer t.in.mu.Unlock()
+	return slices.ContainsFunc(t.in.by, func(w *watch) bool { return w.Wait })
 }
 
 func (t *Inspected) nudge() {
@@ -178,6 +195,7 @@ func (t *Inspected) begins(ctx context.Context, p *Page) {
 	}
 	t.page, t.url, t.wake = p, p.Address(), t.nudge
 	t.mu.Unlock()
+	defer t.in.name(t)
 	t.in.add(t, !p.srcdoc) // Chromium attaches to that one when it is there
 	for {
 		t.drain()
@@ -218,6 +236,7 @@ func (t *Inspected) shows(around, p *Page) {
 	t.page, t.url, t.shown = p, p.Address(), true
 	t.mu.Unlock()
 	t.in.add(t, false)
+	t.in.name(t)
 	t.runs(func() { around.post(t.drain) })
 }
 
@@ -295,12 +314,15 @@ func (r *targets) add(t *Inspected, hold bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	t.mu.Lock()
-	gone := t.gone
+	gone, known := t.gone, slices.Contains(r.list, t)
+	if !known {
+		t.unnamed = t.kind == "iframe"
+	}
 	t.mu.Unlock()
 	if gone {
 		return
 	}
-	if slices.Contains(r.list, t) {
+	if known {
 		for _, w := range r.by {
 			if w.has[t] {
 				w.Changed(t)
@@ -311,6 +333,25 @@ func (r *targets) add(t *Inspected, hold bool) {
 	r.list = append(r.list, t)
 	for _, w := range r.by {
 		r.offer(w, t, hold)
+	}
+}
+
+// name says that the address of t is known, if that is new.
+func (r *targets) name(t *Inspected) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	t.mu.Lock()
+	was := t.unnamed
+	t.unnamed = false
+	gone := t.gone
+	t.mu.Unlock()
+	if !was || gone {
+		return
+	}
+	for _, w := range r.by {
+		if w.has[t] && w.Named != nil {
+			w.Named(t)
+		}
 	}
 }
 
@@ -426,7 +467,7 @@ func (w *worker) inspected(sub *Page) *Inspected {
 	case w.sw != nil:
 		kind, in = "service_worker", w.swHub.targets
 	case w.shared: // Chromium doesn't attach it to the tools of a page
-		return nil
+		kind, in = "shared_worker", &sub.broadcast.workers
 	}
 	if in == nil {
 		return nil
@@ -464,3 +505,28 @@ func (t *Inspected) Within() string {
 	}
 	return t.page.seat.parent
 }
+
+// WatchWorkers tells w of the service workers and shared workers of all pages of b, before
+// it returns, and of what comes and goes until stop is called.
+func (b *BroadcastBus) WatchWorkers(w *Watcher) (stop func()) {
+	_, first := b.serviceWorkers().targets.watch(w, nil)
+	_, second := b.workers.watch(w, nil)
+	return func() {
+		first()
+		second()
+	}
+}
+
+// ID names what the pages of b have together, as Chromium's developer tools name browser
+// contexts.
+func (b *BroadcastBus) ID() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.name == "" {
+		b.name = newTargetID()
+	}
+	return b.name
+}
+
+// Shared is what p has together with the other pages of its profile, or nil.
+func (p *Page) Shared() *BroadcastBus { return p.broadcast }

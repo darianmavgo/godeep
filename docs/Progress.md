@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1455 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1456 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1733,6 +1733,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | refuse commands with missing or wrong parameters | 2026-12-27 16:51 | n/a | n/a | For all commands, by Chromium 162's protocol (params.txt); so a new row in local storage isn't saved before its value is typed. The position in the error's text is that in the JSON, not in CBOR. |
 | shape-outside in the box model and the highlight | 2026-12-27 08:49 | n/a |  | DOM.getBoxModel and the highlight of a float give the shape that text goes around, and its margin, with the same steps as Chromium 162 (recorded comparison, 13 elements). Left: path() and pictures as shapes, which lines don't go around either. Not tried on the Mac. |
 | the box that a positioned element goes by, in the highlight | 2026-12-27 09:16 | n/a |  | imcbInfo of Overlay.highlightNode: what the insets leave, the containing block, the anchor and the position-area grid. 11 cases compared by eye and by pixels with Chromium 162's pictures; only the label text differs, which is thinner here (TestHeldBy pins the numbers). Left: boxes that go by an inline element and scrolled ones are not compared. Not seen in the real window yet. |
+| the browser as a whole as a target | 2026-12-27 17:58 | n/a | n/a | A session with the browser finds, opens, closes and attaches to tabs and workers, new tabs wait for the client, and Browser.grantPermissions lends permissions in memory only, gone with the session. 38 of 86 of Chromium 162's own target and browser tests print the same (25 before the repairs). Left: mock cameras, downloads, autoAttachRelated, the protocol without flatten, and no window of Gomium offers such a session yet: only the parity measure does. |
 | the page's size shown while it is resized | 2026-12-27 08:53 | n/a |  | Overlay.setShowViewportSizeOnResize: the size stands in the page's corner until a second after the last change, drawn by Chromium's overlay script (TestSizeWhileResizing). Not yet seen in the window, nor tried on the Mac. |
 
 ## `pkg/web/dom`

@@ -3830,6 +3830,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
+	case "permissionLent":
+		if len(a) < 2 {
+			return "", nil
+		}
+		return p.asks.borrowed(fmt.Sprint(a[1])), nil
 	case "permissionState":
 		if len(a) < 2 {
 			return "", nil

@@ -86,14 +86,19 @@ func (h *swHub) host(p *Page) *Page {
 
 // allows is fetch.WithAsk's ask for a worker of origin in the site top.
 func (b *BroadcastBus) allows(origin string, top *url.URL) func(context.Context, string) bool {
-	if b == nil || b.Allowed == nil {
+	if b == nil {
 		return nil
 	}
 	site := origin
 	if top != nil {
 		site = fetch.Origin(top)
 	}
-	return func(ctx context.Context, space string) bool { return b.Allowed(ctx, site, space+"-network") }
+	return func(ctx context.Context, space string) bool {
+		if s := b.lent.state(site, space+"-network"); s == "granted" || s == "denied" {
+			return s == "granted"
+		}
+		return b.Allowed != nil && b.Allowed(ctx, site, space+"-network")
+	}
 }
 
 // tells is the page whose tools show what p and its workers say, or nil.
