@@ -405,6 +405,15 @@ func (n *network) response(a *fetch.Answered) map[string]any {
 		m["securityDetails"] = d
 	}
 	timing(a.Timing, m)
+	if a.By != nil {
+		m["fromServiceWorker"], m["serviceWorkerResponseSource"], m["alternateProtocolUsage"] = true, a.By.Source, "alternativeJobWonWithoutRace"
+		if a.Led { // Blink no longer knows then
+			m["securityState"] = "unknown"
+		}
+		if a.By.Cache != "" {
+			m["cacheStorageCacheName"], m["fromDiskCache"] = a.By.Cache, true
+		}
+	}
 	return m
 }
 
@@ -446,8 +455,12 @@ func (n *network) goes(t *fetch.Sent) {
 	if led {
 		n.extra(r, t.Redirect)
 	}
+	was := r != nil
 	r = &request{id: t.ID, sent: t}
 	n.open[t.ID] = r
+	if t.Told && was {
+		return
+	}
 	shown := joined(pageHeaders(t), wire.Spelled)
 	address, fragment, _ := strings.Cut(t.URL, "#")
 	asked := map[string]any{

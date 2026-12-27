@@ -102,6 +102,13 @@ func (t *Inspected) Describe() (address, title string) {
 	return t.url, t.url
 }
 
+// Address gives the address, and the name that a script gave it.
+func (t *Inspected) Address() (address, name string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.url, t.name
+}
+
 // Do has fn run on the goroutine that has the page of t, in order; once t is gone
 // it is run at once, without a page. Any goroutine may call it.
 func (t *Inspected) Do(fn func(*Page)) {
