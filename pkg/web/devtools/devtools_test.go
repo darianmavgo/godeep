@@ -31,7 +31,10 @@ type tab struct {
 	watch   fetch.Watch
 	watched bool // the client asked for it
 	ctx     context.Context
+	device  *content.Emulation
 }
+
+func (t *tab) Emulate(e *content.Emulation) { t.device = e }
 
 func (t *tab) Do(fn func(*content.Page)) {
 	t.mu.Lock()
@@ -48,7 +51,7 @@ func (t *tab) Reload(bool) { t.Navigate(t.page.URL) }
 
 func (t *tab) Navigate(address string) {
 	was := t.page
-	p, err := content.LoadWithOptions(fetch.WithWatch(t.ctx, &t.watch), address, content.Options{ViewportWidth: 800, ViewportHeight: 600, Fetcher: t.fetcher, Broadcast: t.bus, WallClock: true})
+	p, err := content.LoadWithOptions(fetch.WithWatch(t.ctx, &t.watch), address, content.Options{ViewportWidth: 800, ViewportHeight: 600, Fetcher: t.fetcher, Broadcast: t.bus, WallClock: true, Emulation: t.device})
 	if err != nil {
 		t.t.Error(err)
 		return

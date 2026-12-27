@@ -52,7 +52,11 @@ func (p *Page) tellScreen() {
 }
 
 func (p *Page) screenNow() fetch.Screen {
-	return fetch.Screen{Width: p.viewportW, Height: p.viewportH, Ratio: p.PixelRatio(), Dark: p.DarkMode(), Calm: css.ReducedMotion()}
+	s := fetch.Screen{Width: p.viewportW, Height: p.viewportH, Ratio: p.PixelRatio(), Dark: p.DarkMode(), Calm: css.ReducedMotion()}
+	if d := p.emu.media; d != nil && d.Is["prefers-reduced-motion"] != "" {
+		s.Calm = d.Is["prefers-reduced-motion"] == "reduce"
+	}
+	return s
 }
 
 // screen is what a page with these options will show itself on.

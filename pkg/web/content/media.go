@@ -219,6 +219,10 @@ type mediaPlayer struct {
 
 	taps  []mediaTap // guarded by mu too (webrecord.go)
 	notes mediaNotes
+	log   *MediaPlayer // for the Media panel
+
+	fileSize  int64 // 0: not known, or no file; guarded by mu
+	fileParts bool  // it can be had in parts
 }
 
 // ForRect returns the frame for drawing it at r, and has the next ones decoded
@@ -437,6 +441,9 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		}
 		pl.wake = sync.NewCond(&pl.mu)
 		pl.notes.start(p.mediaLog, h.last)
+		if pl.log = p.mediaOpened(pl.node); len(args) > 6 && args[6].Str() != "" {
+			pl.log.loads(args[6].Str())
+		}
 		h.players[id], h.sources[h.last] = pl, pl
 		ctx, cancel := context.WithCancel(p.ctxOrBG())
 		pl.ctx, pl.cancel = ctx, cancel
@@ -446,6 +453,7 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 	case "close":
 		if pl := h.players[id]; pl != nil {
 			pl.end()
+			pl.log.closed()
 			if pl.node != nil {
 				var left *dom.Media
 				if was := pl.node.Media; was != nil && was.Cues != nil {
@@ -505,8 +513,12 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 			pl.mu.Unlock()
 			return value.FromNumber(float64(h.last)), nil
 		case "file":
-			if err := pl.file(append([]byte(nil), bytes(2)...)); err != nil {
+			pl.log.state("kStarting")
+			file := append([]byte(nil), bytes(2)...)
+			pl.fileSize, pl.fileParts = int64(len(file)), true
+			if err := pl.file(file); err != nil {
 				pl.notes.add("error: %s", err)
+				pl.log.failed(noFileMessage(err), err)
 				return none, errors.New(noFileMessage(err))
 			}
 		case "load":
@@ -678,14 +690,21 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		if pl.over() {
 			pl.seek(0)
 		}
+		if pl.paused {
+			pl.log.event("kPlay", nil)
+		}
 		pl.paused = false
 	case "pause":
 		pl.notes.add("pause at %.1f s", pl.where().Seconds())
+		if !pl.paused {
+			pl.log.event("kPause", nil)
+		}
 		pl.paused, pl.saidPlays = true, false
 		pl.run(false)
 	case "seek":
 		pl.wakeUp()
 		pl.seek(seconds(num(2)))
+		pl.log.seeks(pl.where().Seconds())
 	case "rate":
 		pl.mu.Lock()
 		if now := time.Now(); pl.running && now.After(pl.since) { // else it waits for the sound
@@ -1463,6 +1482,9 @@ func (p *Page) tickMedia() (active bool) {
 			} else {
 				msg = decodeMessage(err)
 			}
+			if strings.HasPrefix(msg, "PipelineStatus::") {
+				pl.log.failed(msg, err)
+			}
 			p.fireMedia(h, id, kind, msg)
 		}
 	}
@@ -1568,6 +1590,7 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 		pl.mu.Lock()
 		pl.begin()
 		pl.mu.Unlock()
+		pl.log.known(pl, resting)
 	}
 	for _, m := range met {
 		p.fireMedia(p.mediaEls, pl.id, "encrypted", m)
@@ -1577,6 +1600,10 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 	}
 	if (ready > 0 || lengthSet) && duration != pl.toldLength {
 		pl.toldLength = duration
+		pl.mu.Lock()
+		long := pl.length()
+		pl.mu.Unlock()
+		pl.log.length(long)
 		fire("durationchange")
 	}
 	if known {
@@ -1601,6 +1628,7 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 		ready = min(ready, 1)
 	}
 	pl.ready = ready
+	pl.log.step(pl, ready, resting)
 	if pl.seeking && !pl.seekTold {
 		pl.notes.add("seek to %.1f s", pl.where().Seconds())
 		pl.seekTold = true
@@ -1612,6 +1640,7 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 	}
 	if seeked {
 		pl.seeking = false
+		pl.log.sought()
 		fire("timeupdate", "seeked")
 	}
 	if ready >= 2 && !pl.loaded {
@@ -1647,6 +1676,8 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 			}
 		}
 		pl.ended, pl.paused = true, true
+		pl.log.event("kEnded", nil)
+		pl.log.event("kPause", nil)
 		fire("timeupdate", "pause", "ended")
 	case !pl.paused && !running && !pl.broken && ready >= 3 && !pl.seeking && !pl.ended && (video == nil || pl.pic != nil && !pl.stale):
 		pl.run(true)
@@ -1885,6 +1916,7 @@ func (pl *mediaPlayer) decode(ctx context.Context) {
 			if by = track.Codec + " " + by; by != decoder && err == nil {
 				decoder = by
 				pl.notes.add("decodes %s", by)
+				pl.log.decodes(track.Codec, strings.HasSuffix(by, "computer's decoder"))
 			}
 		}
 		if err == nil {

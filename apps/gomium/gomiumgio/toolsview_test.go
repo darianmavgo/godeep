@@ -5,6 +5,7 @@ import (
 	"image"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -310,6 +311,40 @@ func TestToolsDockSides(t *testing.T) {
 	if n := r.win.Tabs(); n != 1 {
 		t.Errorf("%d tabs", n)
 	}
+}
+
+// "Inspect" in the page's menu goes to the element that was clicked, with the tools
+// closed or open.
+func TestInspect(t *testing.T) {
+	r := openWith(t, settings.Open(memfs.New("GODEEPDATA")), `data:text/html,<body style=margin:0><div><section><p id=one style=margin:0;height:50px>first</p></section></div><p id=two style=margin:0;height:50px>second</p>`)
+	tab := r.win.tab()
+	inspect := func(y float32, id string) {
+		t.Helper()
+		r.mouse(20, float32(tab.viewY)+y, pointer.ButtonSecondary)
+		it := slices.IndexFunc(r.win.menu.items, func(it menuItem) bool { return it.label == "I&nspect" })
+		if it < 0 {
+			t.Fatalf("no Inspect in %v", r.win.menu.items)
+		}
+		row := r.win.menu.rows[it]
+		r.click(float32(row.Min.X+20), float32(row.Min.Y+row.Dy()/2))
+		r.run()
+		r.toolsSay("Styles", "element.style")
+		// The line that is chosen, in the tree.
+		const chosen = `(() => { const find = (n) => { if (n.nodeType === 1 && n.matches("li.selected")) return n;
+			for (const c of [...(n.shadowRoot ? n.shadowRoot.childNodes : []), ...n.childNodes]) { const f = find(c); if (f) return f; } };
+			return (find(document.body)?.textContent || "").replaceAll("\u200b", ""); })()`
+		var got string
+		for end := time.Now().Add(10 * time.Second); time.Now().Before(end) && !strings.Contains(got, `id="`+id+`"`); r.frame(16*time.Millisecond, r.win.Frame) {
+			got, _, _ = tab.tools.tab.WebPage().Runtime.EvalText(chosen, "test")
+			time.Sleep(5 * time.Millisecond)
+		}
+		if !strings.Contains(got, `id="`+id+`"`) {
+			t.Errorf("chosen is %q, not #%s", got, id)
+		}
+		shot(t, r.win, "inspect-"+id, image.Pt(1264, 892))
+	}
+	inspect(20, "one")
+	inspect(70, "two")
 }
 
 // A right click in the tools opens the menu they ask for, in the browser's look, and

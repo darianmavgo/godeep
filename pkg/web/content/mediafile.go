@@ -210,6 +210,10 @@ func (pl *mediaPlayer) load(ctx context.Context, f *mediaFile) error {
 	if err := f.open(); err != nil {
 		return err
 	}
+	pl.mu.Lock()
+	pl.fileSize, pl.fileParts = f.size, f.whole == nil
+	pl.mu.Unlock()
+	pl.log.state("kStarting")
 	if f.size == 0 {
 		return errNoMedia
 	}

@@ -277,6 +277,7 @@ func (p *Page) tellPainted() {
 	now := p.pageTime()
 	if (v.any || len(v.parts) > 0) && !s.painted {
 		s.painted = true
+		p.tracePainted("firstPaint", nil)
 		_, _ = p.Runtime.Call("__timePaint", "first-paint", now)
 	}
 	if len(v.parts) == 0 {
@@ -284,6 +285,7 @@ func (p *Page) tellPainted() {
 	}
 	if !s.content {
 		s.content = true
+		p.tracePainted("firstContentfulPaint", nil)
 		_, _ = p.Runtime.Call("__timePaint", "first-contentful-paint", now)
 	}
 	var best *part
@@ -297,6 +299,7 @@ func (p *Page) tellPainted() {
 	}
 	if best != nil && best.n != nil {
 		s.largest = best.area
+		p.tracePainted("largestContentfulPaint::Candidate", best)
 		_, _ = p.Runtime.Call("__timeLargest", p.JSDOM.ID(best.n), best.url, best.open, now, best.area)
 	}
 }
