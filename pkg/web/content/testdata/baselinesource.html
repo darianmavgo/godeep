@@ -1,0 +1,35 @@
+<!doctype html><meta charset=utf-8><style>
+* { margin: 0 } body { font: 12px/18px Arial; width: 400px }
+.row { display: flex; align-items: baseline; gap: 12px; margin: 4px 0 }
+.row > :first-child { width: 100px; flex-shrink: 0 }
+.v { display: flex; font: 12px/18px "Courier New"; overflow-wrap: anywhere }
+.z::before { content: '\200b' }
+.e { display: inline-block; min-height: 18px; min-width: .5em }
+.w { width: 80px }
+.f { baseline-source: first } .l { baseline-source: last } .a { baseline-source: auto }
+i { display: inline-block; width: 5px; height: 5px }
+</style>
+<div class=row><div>name</div><div class="v z"><span><span class="e w f">one two three four</span></span></div></div>
+<div class=row><div>name</div><div class="v z"><span><span class="e w">one two three four</span></span></div></div>
+<div class=row><div>name</div><div class="v"><span><span class="e w f">one two three four</span></span></div></div>
+<div class=row><div>name</div><div class="v"><span class="w">one two three four</span></div></div>
+<div class=row><div>name</div><div class="v z"><span class="w">one two three four</span></div></div>
+<div class=row><div>name</div><div class="v z"><span></span></div></div>
+<p><i></i><span class="e w f">one two three four</span></p>
+<p><i></i><span class="e w l">one two three four</span></p>
+<p><i></i><span class="e w a">one two three four</span></p>
+<p><i></i><span class="w f" style="display:inline-flex">one two three four</span></p>
+<p><i></i><span class="w l" style="display:inline-flex">one two three four</span></p>
+<p><i></i><span class="w a" style="display:inline-flex">one two three four</span></p>
+<p><i></i><span class="w f" style="display:inline-grid"><b>one</b><b>two</b></span></p>
+<p><i></i><span class="w l" style="display:inline-grid"><b>one</b><b>two</b></span></p>
+<p><i></i><span class="w f" style="display:inline-block;overflow:hidden">one two three four</span></p>
+<p><i></i><span class="w a" style="display:inline-block;overflow:hidden">one two three four</span></p>
+<p><i></i><span class="w l" style="display:inline-block;overflow:hidden">one two three four</span></p>
+<script>
+document.title = [...document.querySelectorAll('.row,p')].map((r) => {
+  const b = r.getBoundingClientRect(), k = [...r.children].map((c) => Math.round((c.getBoundingClientRect().top - b.top) * 10) / 10);
+  return Math.round(b.height * 10) / 10 + ':' + k.join(',');
+}).join(' ') + ' ' + ['baseline-source: first', 'baseline-source: last', 'baseline-source: auto', 'baseline-source: middle'].map((d) => CSS.supports(d)).join() +
+  ' ' + getComputedStyle(document.querySelector('.f')).baselineSource + ' ' + getComputedStyle(document.body).baselineSource;
+</script>

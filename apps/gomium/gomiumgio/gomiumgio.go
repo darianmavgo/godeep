@@ -171,8 +171,9 @@ type Tab struct {
 	viewX    int // where in the window the page begins
 	viewY    int
 	viewSize image.Point
-	shown    int       // when it was shown last, by Window.shows
-	came     time.Time // when it became the one shown
+	device   atomic.Pointer[content.Emulation] // that the developer tools have the tab be; nil: itself
+	shown    int                               // when it was shown last, by Window.shows
+	came     time.Time                         // when it became the one shown
 
 	win  *Window
 	seat *content.Window // the tab as scripts of others know it

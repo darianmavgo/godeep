@@ -76,7 +76,7 @@ func (h *lockHub) leave(p *Page) {
 
 // lockHost is what scripts ask about locks.
 func (p *Page) lockHost(a []any) any {
-	if len(a) == 0 || p.origin == "" || p.opaque {
+	if len(a) == 0 || p.storageKey() == "" || p.opaque {
 		return nil
 	}
 	sw := p.swHub()

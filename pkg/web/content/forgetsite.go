@@ -132,6 +132,7 @@ func (b *BroadcastBus) forgetThese(ctx context.Context, st *settings.Store, key 
 	for _, r := range h.regs {
 		if r.origin == key && !r.gone && has(SiteWorkers) {
 			r.gone, r.saved = true, ""
+			h.informOfReg(r)
 			h.later(func(t *settings.WebWorkerTx) { t.PutWorker(siteOf(key), r.scope, "") })
 			ended = append(ended, r)
 			if !h.used(r.active) {

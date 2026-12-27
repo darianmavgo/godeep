@@ -135,7 +135,6 @@ Chromium's words, order, lines, shortcuts, letters and greyed-out rules
 | Extensions, passwords, addresses and cards to fill in | all, text field | not built |
 | Save as... | all | Chromium asks where; Gomium saves to the folder for downloads. A page is saved as its HTML file, without its pictures, and a page of the browser itself can't be saved |
 | Paste | text field | Chromium greys it out when the clipboard is empty; here it is always on |
-| Inspect | all | opens the console: there is no tree of elements to show the one that was clicked in |
 | A picture under something transparent | picture | Chromium looks through; Gomium shows the menu for what is on top |
 | The menu key and Shift+F10 | all | the window isn't told of the first; no script hears `contextmenu` from keys yet |
 

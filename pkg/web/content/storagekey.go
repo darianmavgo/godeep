@@ -14,8 +14,11 @@ import (
 // origin and the site in the address bar where another site comes between.
 // Neither an origin nor a site has a "^".
 
-// storageKey is that of p, or "" if p has no origin.
+// storageKey is that of p, or "" if p keeps nothing.
 func (p *Page) storageKey() string {
+	if p.files {
+		return "file://" // all files together, though none may see into another
+	}
 	if p.origin == "" || !p.crossSiteFrame {
 		return p.origin
 	}
