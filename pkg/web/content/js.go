@@ -610,6 +610,7 @@ func (p *Page) EnsureJS() error {
 			return err
 		}
 	}
+	fetch.Begins(p.ctxOrBG(), rt)
 	for _, src := range fetch.FirstScripts(p.ctxOrBG()) { // of the developer tools
 		if err := rt.Eval(src, ""); err != nil {
 			p.AddConsole("error", err.Error())
