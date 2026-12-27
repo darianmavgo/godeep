@@ -265,3 +265,6 @@ func (p *Page) NodeAt(docX, docY float64) *dom.Node {
 	}
 	return n
 }
+
+// Loaded reports whether the load event has come.
+func (p *Page) Loaded() bool { return p.loaded }
