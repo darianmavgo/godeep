@@ -109,13 +109,17 @@ func (iso *Isolate) capture(limit, drop int, skip *value.Function) []callSite {
 	}
 	// Then come the functions that await the result of this job.
 	for n := 0; p != nil && len(l) < limit && n < 10000; n++ {
-		switch w := p.Waiter.(type) {
+		waiter := p.Waiter
+		if w, ok := waiter.(waiters); ok && len(w) == 1 {
+			waiter = w[0]
+		}
+		switch w := waiter.(type) {
 		case *ignition.CallInfo:
 			l = append(l, callSite{fn: w.Fn, pc: w.PC, this: w.This, async: true, index: -1})
 			p = w.Promise
 		case promiseLink:
 			if w.fn != nil {
-				l = append(l, callSite{fn: w.fn, this: value.FromFunc(iso.promiseCtor), async: true, index: w.i})
+				l = append(l, callSite{fn: w.fn, this: value.FromFunc(iso.promiseCtor), async: true, index: int(w.i)})
 			}
 			p = w.next
 		default:

@@ -63,6 +63,9 @@ func (in *Inspector) pure(ctx Ctx, e ast.Expr) (V, error) {
 	case *ast.NullLit:
 		return value.Null(), nil
 	case *ast.ThisExpr:
+		if in.at != nil {
+			return in.at.This(), nil
+		}
 		return in.global.Self(), nil
 	case *ast.Ident:
 		return in.variable(ctx, e.Name, false)
@@ -178,6 +181,14 @@ func (in *Inspector) pure(ctx Ctx, e ast.Expr) (V, error) {
 func (in *Inspector) variable(ctx Ctx, name string, typeof bool) (V, error) {
 	if name == "undefined" {
 		return V{}, nil
+	}
+	if in.at != nil {
+		if v, ok, err := in.at.lookup(ctx, name); ok {
+			if v.Kind() == value.KindHole {
+				return V{}, ignition.HoleError(in.Isolate, name)
+			}
+			return v, err
+		}
 	}
 	if c := in.cells[name]; c != nil {
 		if c.V.Kind() == value.KindHole {

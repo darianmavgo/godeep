@@ -70,6 +70,9 @@ func (t *toolsView) Do(fn func(*content.Page)) {
 	t.of.poke()
 }
 
+// CanPause is devtools.Pauser's: a script that runs in the window's own goroutine must not stop.
+func (t *toolsView) CanPause(p *content.Page) bool { return t.of.apart.Load() == p }
+
 // Watch is devtools.Target's.
 func (t *toolsView) Watch() *fetch.Watch { return &t.of.watch }
 
@@ -367,6 +370,9 @@ func (w *Tab) serveTools(gtx layout.Context) {
 		}
 	}
 	if p := w.web.shown(); t.front != nil && p != t.seen {
+		if t.seen != nil {
+			t.front.Session.Leaves(t.seen)
+		}
 		t.seen = p
 		t.front.Session.Shows()
 	}

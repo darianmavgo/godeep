@@ -183,7 +183,7 @@
 1:3	ReferenceError: a is not defined	"  a()++"
 1:3	ReferenceError: a is not defined	"  a() = 1"
 1:3	ReferenceError: a is not defined	"  a() += 1"
-!1:8	ReferenceError: a is not defined	"  for (a() of [1]) ;"
+1:8	ReferenceError: a is not defined	"  for (a() of [1]) ;"
 1:3	ReferenceError: zz9 is not defined	"  1 + zz9()"
 1:3	ReferenceError: zz9 is not defined	"  [zz9()]"
 1:3	ReferenceError: zz9 is not defined	"  x1 = 1 + zz9()"

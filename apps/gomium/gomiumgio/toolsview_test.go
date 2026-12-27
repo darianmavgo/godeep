@@ -604,6 +604,58 @@ func TestToolsCrash(t *testing.T) {
 	r.toolsSay("Heading")
 }
 
+// A debugger statement stops the page while the tools are open. Resuming, closing the
+// tools, loading the page again and closing the tab each end that.
+func TestToolsPause(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte("<!doctype html><title>Early</title><h1>One</h1><script>function stops() { const here = 'a local'; debugger; document.title = 'Went on ' + here }</script>"))
+	}))
+	defer srv.Close()
+	r := openWith(t, settings.Open(memfs.New("GODEEPDATA")), srv.URL+"/one")
+	stop := func() {
+		t.Helper()
+		r.toolsAt(srv.URL + "/one")
+		r.toolsSay("Sources")
+		x, y := r.toolsButton("Sources")
+		y += float32(r.size.Y - r.win.tab().tools.tab.viewSize.Y) // the tools are at the bottom of the window
+		r.mouse(x, y, pointer.ButtonPrimary)
+		r.toolsSay("Breakpoints", "Call Stack")
+		for r.win.tab().web.page == nil {
+			r.frame(16*time.Millisecond, r.win.Frame)
+		}
+		if _, err := r.win.tab().web.page.EvalConsole("const again = setInterval(() => { clearInterval(again); stops() }, 1000); document.title = 'Early'"); err != nil {
+			t.Fatal(err)
+		}
+		defer func() { t.Logf("then the title is %q", r.win.tab().title()) }()
+		r.toolsSay("Debugger paused", "stops", "a local")
+	}
+	title := func(want string) {
+		t.Helper()
+		for end := time.Now().Add(10 * time.Second); r.win.tab().title() != want; time.Sleep(2 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("the title is %q, not %q", r.win.tab().title(), want)
+			}
+			r.frame(16*time.Millisecond, r.win.Frame)
+		}
+	}
+	r.win.tab().openTools("", nil)
+	stop()
+	shot(t, r.win, "tools-paused", image.Pt(1264, 892))
+	r.press(key.NameF12, 0)
+	title("Went on a local")
+
+	r.win.tab().openTools("", nil)
+	stop()
+	r.win.tab().reload()
+	title("Early")
+	stop()
+	r.win.tab().close()
+	for range 5 {
+		r.run()
+	}
+}
+
 // toolsButton is the middle of the button of the tools with this name.
 func (r *settingsRig) toolsButton(name string) (x, y float32) {
 	r.t.Helper()

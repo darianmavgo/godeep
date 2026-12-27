@@ -66,12 +66,19 @@ func CompileScript(prog *ast.Program, name string, opts ast.Options) *BytecodeAr
 	if u := sourceURL(prog.Src); u != "" {
 		name = u
 	}
-	ba := &BytecodeArray{Name: "<script>", Strict: prog.Strict, IsEval: opts.Eval, IsAsync: prog.Async, src: &Source{Text: prog.Src, Name: name}, opts: opts, Compiled: &Compiled{}}
+	return compileScript(prog, &Source{Text: prog.Src, Name: name}, opts, nil)
+}
+
+func compileScript(prog *ast.Program, src *Source, opts ast.Options, dbg *DebugInfo) *BytecodeArray {
+	ba := &BytecodeArray{Name: "<script>", Strict: prog.Strict, IsEval: opts.Eval, IsAsync: prog.Async, src: src, opts: opts, Compiled: &Compiled{}}
 	ba.Vars, ba.AnnexB = prog.VarNames, prog.AnnexB
 	for _, v := range prog.LexVars {
 		ba.Lex = append(ba.Lex, LexDecl{v.Name, v.Kind == ast.VarConst || v.Kind == ast.VarUsing || v.Kind == ast.VarAwaitUsing})
 	}
 	c := newCompiler(ba, prog.Fn)
+	if dbg != nil {
+		c.dbg, dbg.ba, dbg.fn = dbg, ba, prog.Fn
+	}
 	c.enter(prog.Fn.Scope, nil)
 	if t := prog.Fn.This; t != nil && t.Captured {
 		c.emit(OpLdaThis, 0, 0, 0)
@@ -95,6 +102,7 @@ func CompileScript(prog *ast.Program, name string, opts ast.Options) *BytecodeAr
 	} else {
 		c.emit(OpLdar, c.completion, 0, 0)
 	}
+	c.returns()
 	c.emit(OpReturn, 0, 0, 0)
 	c.finish()
 	return ba
@@ -109,7 +117,10 @@ type ModuleCode struct {
 
 // CompileModule compiles prog, which ast.ParseModule returned.
 func CompileModule(prog *ast.Program, name string) *ModuleCode {
-	src := &Source{Text: prog.Src, Name: name}
+	return compileModule(prog, &Source{Text: prog.Src, Name: name, Module: true}, nil)
+}
+
+func compileModule(prog *ast.Program, src *Source, dbg *DebugInfo) *ModuleCode {
 	m := &ModuleCode{Vars: scopeInfo(prog.Fn.Scope), Lex: scopeInfo(prog.Scope)}
 	m.Vars.Kind, m.Lex.Kind = value.ModuleScope, value.ModuleScope
 	// Both Envs exist even when empty.
@@ -119,6 +130,7 @@ func CompileModule(prog *ast.Program, name string) *ModuleCode {
 		c.scope = prog.Scope
 		code(c)
 		c.emit(OpLdaUndefined, 0, 0, 0)
+		c.returns()
 		c.emit(OpReturn, 0, 0, 0)
 		c.finish()
 		return ba
@@ -128,6 +140,9 @@ func CompileModule(prog *ast.Program, name string) *ModuleCode {
 	m.Init = compile(false, func(c *compiler) { c.hoist(prog.Fn.Funcs, prog.Fn.Scope) })
 	prog.Fn.Async = prog.Module.Async
 	m.Body = compile(prog.Module.Async, func(c *compiler) {
+		if dbg != nil {
+			c.dbg, dbg.ba, dbg.fn = dbg, c.ba, prog.Fn
+		}
 		c.disposing(prog.Scope, func() { c.stmts(prog.Body) })
 	})
 	return m
@@ -180,6 +195,7 @@ type ctl struct {
 	breaks, conts []int // jumps to patch
 	token, val    int32 // finally
 	exits         []exit
+	exitAt        int // 1 + where the first return in there ends, for the debugger
 	entries       []int
 	iter          int32
 	async         bool
@@ -203,9 +219,10 @@ type compiler struct {
 	pend       int      // 1 + where the statement begins that has no instruction yet
 	place      int      // 1 + the last place, or 0: that of the instruction at placePC
 	placePC    int
-	opPos      int   // of the operator that the next store is for, or 0
-	disposer   int32 // register of what the innermost using scope disposes of
-	nameKey    int32 // 1+ register of a computed key that names the next anonymous class
+	opPos      int        // of the operator that the next store is for, or 0
+	dbg        *DebugInfo // what the debugger wants to know, or nil
+	disposer   int32      // register of what the innermost using scope disposes of
+	nameKey    int32      // 1+ register of a computed key that names the next anonymous class
 }
 
 func newCompiler(ba *BytecodeArray, f *ast.Func) *compiler {
@@ -213,11 +230,14 @@ func newCompiler(ba *BytecodeArray, f *ast.Func) *compiler {
 }
 
 // compileFunc generates the code of a function described by describe.
-func compileFunc(ba *BytecodeArray) {
+func compileFunc(ba *BytecodeArray) { compileFor(ba, nil) }
+
+func compileFor(ba *BytecodeArray, dbg *DebugInfo) {
 	f := ba.fn
 	ba.fn, ba.Compiled = nil, &Compiled{}
 	ba.start = int32(f.Pos)
 	c := newCompiler(ba, f)
+	c.dbg = dbg
 	c.scope = f.Scope.Parent
 	n := int32(len(f.Params))
 	ba.Params = make([]string, n)
@@ -354,6 +374,10 @@ func (c *compiler) emit(op Opcode, a, b, cc int32) int {
 	c.ba.Code = append(c.ba.Code, Instruction{Op: op, A: a, B: b, C: cc, FBSlot: -1})
 	if op == OpEnterTry {
 		c.ba.HasExceptions = true
+	}
+	if c.dbg != nil && c.scope != c.dbg.last {
+		c.dbg.last = c.scope
+		c.dbg.scopes = append(c.dbg.scopes, scopeFrom{len(c.ba.Code) - 1, c.scope})
 	}
 	c.begun(op)
 	return len(c.ba.Code) - 1
@@ -687,6 +711,14 @@ func (c *compiler) loadVar(v *ast.Var) {
 
 // initVar stores acc in v without any check.
 func (c *compiler) initVar(v *ast.Var) {
+	if c.dbg != nil && v.Lexical() {
+		if c.dbg.born == nil {
+			c.dbg.born = map[*ast.Var]int{}
+		}
+		if _, ok := c.dbg.born[v]; !ok {
+			c.dbg.born[v] = len(c.ba.Code)
+		}
+	}
 	if v.Captured {
 		c.emit(OpStaContext, c.depth(v), int32(v.Index), 0)
 	} else {
@@ -802,7 +834,10 @@ func (c *compiler) strict() bool { return c.fn.Strict || c.scope.Strict }
 // --- Statements ---
 
 func (c *compiler) stmts(l []ast.Stmt) {
-	for _, s := range l {
+	for i, s := range l {
+		if c.dbg != nil && i+1 < len(l) {
+			c.followed(s, l[i+1])
+		}
 		c.stmt(s)
 	}
 }
@@ -836,7 +871,9 @@ func (c *compiler) stmt(s ast.Stmt) {
 			c.block(s)
 		}
 	case *ast.ExprStmt:
-		c.begin(s.Pos)
+		if !constant(s.Expr) {
+			c.begin(s.Pos)
+		}
 		if c.completion >= 0 {
 			c.expr(s.Expr)
 			c.emit(OpStar, c.completion, 0, 0)
@@ -885,12 +922,25 @@ func (c *compiler) stmt(s ast.Stmt) {
 				c.emit(OpAwait, 0, 0, 0)
 			}
 		} else {
+			c.begin(s.Pos)
 			c.emit(OpLdaUndefined, 0, 0, 0)
 		}
+		if c.dbg != nil && !s.Implied {
+			c.dbg.ret = s.End
+		}
 		c.ret()
+		if c.dbg != nil {
+			c.dbg.ret = -1
+		}
+	case *ast.DebuggerStmt:
+		c.begin(s.Pos)
+		c.emit(OpDebugger, 0, 0, 0)
+		c.ba.Debugger, c.ba.NoInline = true, true
 	case *ast.IfStmt:
 		c.empty()
-		c.begin(s.Pos)
+		if !constant(s.Cond) {
+			c.begin(s.Pos)
+		}
 		c.expr(s.Cond)
 		c.nreg = n
 		j := c.jump(OpJumpIfFalse)
@@ -906,7 +956,9 @@ func (c *compiler) stmt(s ast.Stmt) {
 		c.empty()
 		l := c.push(&ctl{loop: true, plain: true, labels: labels})
 		start := c.pc()
-		c.beginExpr(s.Cond, s.Pos)
+		if !constant(s.Cond) {
+			c.beginExpr(s.Cond, s.Pos)
+		}
 		c.expr(s.Cond)
 		c.nreg = n
 		j := c.jump(OpJumpIfFalse)
@@ -922,7 +974,9 @@ func (c *compiler) stmt(s ast.Stmt) {
 		start := c.pc()
 		c.stmt(s.Body)
 		c.patchAll(l.conts)
-		c.beginExpr(s.Cond, s.Pos)
+		if !constant(s.Cond) {
+			c.beginExpr(s.Cond, s.Pos)
+		}
 		c.expr(s.Cond)
 		c.nreg = n
 		j := c.jump(OpJumpIfFalse)
@@ -945,6 +999,7 @@ func (c *compiler) stmt(s ast.Stmt) {
 			c.labeled(l, s.Body)
 		}
 	case *ast.BreakStmt:
+		c.stops(s.Pos)
 		for i := len(c.ctls) - 1; i >= 0; i-- {
 			if x := c.ctls[i]; x.kind == ctlLabel && (s.Label == "" && x.plain || s.Label != "" && has(x.labels, s.Label)) {
 				c.exit(exitBreak, x)
@@ -952,6 +1007,7 @@ func (c *compiler) stmt(s ast.Stmt) {
 			}
 		}
 	case *ast.ContinueStmt:
+		c.stops(s.Pos)
 		for i := len(c.ctls) - 1; i >= 0; i-- {
 			if x := c.ctls[i]; x.loop && (s.Label == "" || has(x.labels, s.Label)) {
 				c.exit(exitContinue, x)
@@ -1051,6 +1107,9 @@ func (c *compiler) exit(kind exitKind, target *ctl) {
 			if id < 0 {
 				id = len(x.exits)
 				x.exits = append(x.exits, exit{kind, target})
+				if c.dbg != nil && kind == exitReturn {
+					x.exitAt = c.dbg.ret + 1
+				}
 			}
 			c.emit(OpLdaSmi, int32(id), 0, 0)
 			c.emit(OpStar, x.token, 0, 0)
@@ -1078,7 +1137,19 @@ func (c *compiler) exit(kind exitKind, target *ctl) {
 			}
 			c.emit(OpDerivedReturn, val, 0, 0)
 		}
+		c.returns()
 		c.emit(OpReturn, 0, 0, 0)
+	}
+}
+
+// returns says that a return comes next: a statement of its own for the debugger.
+func (c *compiler) returns() {
+	if d := c.dbg; d != nil {
+		at := d.ret
+		if at < 0 {
+			at = d.end()
+		}
+		d.statement(len(c.ba.Code), at)
 	}
 }
 
@@ -1139,7 +1210,9 @@ func (c *compiler) forLoop(s *ast.ForStmt, labels []string) {
 	start := c.pc()
 	j := -1
 	if s.Cond != nil {
-		c.beginExpr(s.Cond, s.CondPos)
+		if !constant(s.Cond) {
+			c.beginExpr(s.Cond, s.CondPos)
+		}
 		c.expr(s.Cond)
 		c.nreg = m
 		j = c.jump(OpJumpIfFalse)
@@ -1197,6 +1270,11 @@ func (c *compiler) forInOf(s *ast.ForInOfStmt, labels []string) {
 			done = c.emit(OpForOfStep, iter, -1, 0)
 		}
 		c.at(s.Pos, s.End)
+		if s.Kind != 0 {
+			c.point(s.Last)
+		} else if at := c.exprPos(s.Target, -1); at >= 0 {
+			c.point(at)
+		}
 		c.push(&ctl{kind: ctlIter, iter: iter, async: s.IsAwait, owner: l})
 	} else {
 		iter = c.tmp()
@@ -1208,6 +1286,13 @@ func (c *compiler) forInOf(s *ast.ForInOfStmt, labels []string) {
 	h := -1
 	if s.IsOf {
 		h = c.jump(OpEnterTry)
+	}
+	if c.dbg != nil {
+		if s.Kind != 0 {
+			c.stops(s.Last)
+		} else if at := c.exprPos(s.Target, -1); at >= 0 {
+			c.stops(at)
+		}
 	}
 	m := c.nreg
 	if s.Scope != nil {
@@ -1361,6 +1446,12 @@ func (c *compiler) tryCatch(s *ast.TryStmt) {
 		c.emit(OpLeaveTry, 0, 0, 0)
 		e := c.jump(OpJump)
 		c.patch(h2)
+		if c.dbg != nil {
+			if c.dbg.catches == nil {
+				c.dbg.catches = map[int]bool{}
+			}
+			c.dbg.catches[len(c.ba.Code)] = true
+		}
 		n := c.nreg
 		if s.Param != nil {
 			x := c.star()
@@ -1414,7 +1505,13 @@ func (c *compiler) tryFinally(body func(), finally func(token, val int32)) {
 		c.patch(to[i])
 		c.ldar(fin.val)
 		n := c.nreg
+		if c.dbg != nil && e.kind == exitReturn {
+			c.dbg.ret = fin.exitAt - 1
+		}
 		c.exit(e.kind, e.target)
+		if c.dbg != nil {
+			c.dbg.ret = -1
+		}
 		c.nreg = n
 	}
 	c.patch(end)
@@ -1549,6 +1646,14 @@ func patternPos(p ast.ObjectPatternProp) int {
 	if a, ok := v.(*ast.AssignPattern); ok {
 		v = a.Left
 	}
+	if at := targetPos(v); at >= 0 {
+		return at
+	}
+	return p.Key.Pos
+}
+
+// targetPos is where the target v of an assignment begins, or -1.
+func targetPos(v ast.Expr) int {
 	switch v := v.(type) {
 	case *ast.Ident:
 		return v.Pos
@@ -1559,7 +1664,7 @@ func patternPos(p ast.ObjectPatternProp) int {
 	case *ast.ArrayPattern:
 		return v.Pos
 	}
-	return p.Key.Pos
+	return -1
 }
 
 // assignTo stores acc in a binding or assignment target. init says that the
@@ -1630,6 +1735,9 @@ func (c *compiler) assignTo(t ast.Expr, init bool, target ...ref) {
 			}
 			r := c.ref(e)
 			c.emit(op, it, 0, 0)
+			if at := targetPos(e); at >= 0 {
+				c.point(at)
+			}
 			if d != nil {
 				c.assignTo(d, init, r)
 			} else {
