@@ -46,13 +46,24 @@ type manifestPlace struct{ line, start, pos int }
 
 type manifestJSON struct {
 	manifestPlace
-	b []uint16
+	b     []uint16
+	plain bool // without comments
 }
 
 // readManifestJSON reads a manifest. Without a value, message says why, for line and
 // column, which count from 1.
 func readManifestJSON(s string) (v manifestValue, message string, line, column int) {
-	r := &manifestJSON{b: utf16.Encode([]rune(s))}
+	return readJSON(s, false)
+}
+
+// jsonError is what is wrong with s as JSON without comments, or "".
+func jsonError(s string) string {
+	_, message, _, _ := readJSON(s, true)
+	return message
+}
+
+func readJSON(s string, plain bool) (v manifestValue, message string, line, column int) {
+	r := &manifestJSON{b: utf16.Encode([]rune(s)), plain: plain}
 	fault := jsonSyntax
 	if len(r.b) > 0 {
 		v, fault = r.value(1000)
@@ -78,6 +89,9 @@ func (r *manifestJSON) space() string {
 		case ' ', '\r', '\t':
 			r.pos++
 		case '/':
+			if r.plain {
+				return ""
+			}
 			if !r.comment() {
 				return jsonSyntax
 			}
