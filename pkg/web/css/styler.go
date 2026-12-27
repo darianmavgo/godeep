@@ -43,6 +43,7 @@ type Styler struct {
 	units    *fontUnits
 	remCache map[*declParsed]*remDecl
 	shared   map[shareKey]*Style // styles by the rules that made them
+	pools    pools               // that of the shadow trees, in the Styler of the document
 
 	filter     ancestorFilter
 	inShadow   dom.State // that rules in shadow trees ask for
@@ -181,6 +182,32 @@ type shareKey struct {
 	rules  uint64
 }
 
+// pools are the shared styles of the shadow trees with the same rules. A page of
+// components has many trees with a few elements each.
+type pools map[*RuleSet]map[shareKey]*Style
+
+var alone bool // for a test: no tree shares with another
+
+// share has s.shared be what the trees with its rules share.
+func (s *Styler) share() {
+	if s.outer == nil {
+		s.shared, s.pools = map[shareKey]*Style{}, nil
+		return
+	}
+	if alone {
+		s.shared = map[shareKey]*Style{}
+		return
+	}
+	t := s.top()
+	if t.pools == nil || len(t.pools) > 512 {
+		t.pools = pools{}
+	}
+	if t.pools[s.rs] == nil {
+		t.pools[s.rs] = map[shareKey]*Style{}
+	}
+	s.shared = t.pools[s.rs]
+}
+
 // NewStyler returns a Styler that has computed nothing yet.
 func NewStyler(rs *RuleSet) *Styler {
 	return &Styler{rs: rs, Styles: map[*dom.Node]*Style{}, rootFont: RootFontSize, units: &fontUnits{}, on: &Screen{}}
@@ -225,6 +252,9 @@ func (s *Styler) update(root *dom.Node, inherit *Style, all bool) Result {
 	if all {
 		s.rebuild(root, inherit)
 	} else if root.StyleMarks != 0 {
+		if s.outer != nil {
+			s.share() // those of the page may have been dropped
+		}
 		s.children(root, inherit, false, false)
 		root.StyleMarks = 0
 	}
@@ -246,7 +276,7 @@ func (s *Styler) evalMedia() {
 
 func (s *Styler) rebuild(root *dom.Node, inherit *Style) {
 	s.Styles = make(map[*dom.Node]*Style, len(s.Styles))
-	s.shared = map[shareKey]*Style{}
+	s.share()
 	s.empties = s.empties[:0]
 	s.built = true
 	s.has = nil
@@ -666,7 +696,7 @@ func (s *Styler) element(n *dom.Node, parent *Style, all, inherited bool) {
 		if n.Parent != nil && n.Parent.Type == dom.TypeDocument && st.FontSize/st.Zoomed() != s.rootFont {
 			s.rootFont = st.FontSize / st.Zoomed()
 			s.remCache = map[*declParsed]*remDecl{}
-			s.shared = map[shareKey]*Style{}
+			s.share()
 			all = true
 		}
 	}
@@ -1054,8 +1084,8 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 	}
 
 	// Elements with the same parent style and rules have the same style,
-	// unless their attributes take part. Those of svg elements do so by value.
-	share := !foreign && n.Top == 0 && n.Get("style") == "" && !n.HasAttr("bgcolor") && n.Get("dir") == "" && !hinted(n)
+	// unless their attributes take part. style and those of svg elements do so by value.
+	share := n.Top == 0 && !n.HasAttr("bgcolor") && n.Get("dir") == "" && !hinted(n)
 	switch n.Tag {
 	case "table", "td", "th", "tr", "form", "bdi":
 		share = false
@@ -1077,11 +1107,17 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 			} else if i >= main {
 				x |= 1 << 32
 			}
+			x |= uint64(c.set) << 35
 			x *= 0x9e3779b97f4a7c15
 			x ^= x >> 29
 			h += x * 0xbf58476d1ce4e5b9
 		}
-		if s.rs.room {
+		own := ""
+		if n.Get("style") != "" {
+			own = s.on.inline(n)
+			h = (h ^ maphash.String(nameSeed, own)) * 0x9e3779b97f4a7c15
+		}
+		if s.rs.room || foreign || own != "" {
 			for _, tall := range [2]bool{false, true} {
 				if r := container(n.Above(), "", tall); r != nil {
 					h = (h^math.Float64bits(r.w))*0x100000001b3 ^ math.Float64bits(r.h)
@@ -1186,7 +1222,7 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 	}
 	if share {
 		if len(s.shared) > 1<<14 {
-			s.shared = map[shareKey]*Style{}
+			clear(s.shared)
 		}
 		if s.shared == nil {
 			s.shared = map[shareKey]*Style{}

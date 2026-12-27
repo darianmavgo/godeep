@@ -1,6 +1,7 @@
 package content
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -73,6 +74,12 @@ func TestStyleSheetOfAnotherSite(t *testing.T) {
 // While nothing says that the document may have changed, its sheets are as they were:
 // a script that asks where a box is scrolled to relies on it.
 func TestSheetsChecked(t *testing.T) {
+	for _, stale := range []bool{false, true} { // whether the page waits for a layout
+		t.Run(fmt.Sprint(stale), func(t *testing.T) { sheetsChecked(t, stale) })
+	}
+}
+
+func sheetsChecked(t *testing.T, stale bool) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/l.css" {
 			w.Header().Set("Content-Type", "text/html")
@@ -119,11 +126,14 @@ func TestSheetsChecked(t *testing.T) {
 		`$("a").replaceChildren()`,
 		`$("s").replaceChildren("#a { width: 5px }")`,
 		`$("s").remove()`,
+		`$("a").hidden = true`,
+		`$("a").append(document.createElement("p"))`,
 	} {
 		p.RefreshStyles()
 		p.ensureBox()
 		p.checkSheets()
 		p.sheets.dirty, p.sheets.stirred = false, false
+		p.boxDirty = stale
 		if _, err := p.EvalConsole(js); err != nil {
 			t.Fatal(js, err)
 		}
