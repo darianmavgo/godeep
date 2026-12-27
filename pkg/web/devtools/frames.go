@@ -119,6 +119,27 @@ func (s *Session) pageOf(id string) (found *content.Page) {
 	return found
 }
 
+// siteOf is the page that has the site of the frame named id: its own, or the one around
+// it for an empty frame that shows none.
+func (s *Session) siteOf(id string) (found *content.Page) {
+	if p := s.pageOf(id); p != nil || s.page == nil {
+		return p
+	}
+	var in func(p *content.Page)
+	in = func(p *content.Page) {
+		p.FrameTree(func(i content.FrameInfo, sub *content.Page) {
+			if i.ID == id {
+				found = p
+			}
+			if sub != nil && found == nil {
+				in(sub)
+			}
+		})
+	}
+	in(s.page)
+	return found
+}
+
 // frameID is the protocol's name for a frame that content or fetch names id.
 func (s *Session) frameID(id string) string { return cmp.Or(id, s.FrameID()) }
 

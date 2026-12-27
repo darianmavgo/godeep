@@ -7,7 +7,6 @@ import (
 	"log"
 	"net/url"
 	"runtime"
-	"strings"
 	"sync"
 
 	"godeep/pkg/settings"
@@ -16,13 +15,22 @@ import (
 )
 
 // Bounds is where the frontend has left room for the page, in CSS pixels.
-type Bounds struct{ X, Y, Width, Height float64 }
+type Bounds struct {
+	X, Y, Width, Height float64
+	Apart               bool // in what Frontend.Room is for
+}
+
+// RoomTop is where the frontend's page has what Chromium shows around the inspected page
+// when the tools aren't docked (device_mode_emulation_frame.html): the device toolbar.
+// There that is a window of its own that shares the frontend's scripts and elements; here
+// it is a second body of the same document, far above what the tools' window shows.
+const RoomTop = -5000
 
 // Window is what the browser's window does for the frontend. Its functions are
 // called on the goroutine that has the frontend's page. Nil ones do nothing.
 type Window struct {
 	SetDocked    func(docked bool)
-	SetBounds    func(Bounds) // of the inspected page, when docked
+	SetBounds    func(Bounds) // of the inspected page
 	Close        func()
 	BringToFront func()
 	OffRecord    bool                 // it is an incognito window
@@ -35,9 +43,18 @@ type Window struct {
 	// Menu opens a menu at a point of the frontend's page, and answers with
 	// Frontend.MenuChose and then MenuShut, or only the latter.
 	Menu     func(x, y float64, items []MenuItem)
-	Inspects func(address string)                     // the page inspected, for the title "DevTools - ADDRESS"
-	Loaded   func()                                   // the frontend can be shown
-	Save     func(name string, data []byte, ask bool) // keeps a file
+	Inspects func(address string) // the page inspected, for the title "DevTools - ADDRESS"
+	Loaded   func()               // the frontend can be shown
+	// Live, if not nil, gets the frontend while its page still loads, as
+	// content.Options.OnLive.
+	Live func(*Frontend) func(do func()) bool
+	// Save writes a file, for which the frontend has a name of its own or an address. ask
+	// has the person say where it goes though they have said it before. done is told its
+	// path, "" if they changed their mind. Append adds to one that was saved, and SaveEnd
+	// says that nothing more comes. done may be called on any goroutine.
+	Save    func(address string, data []byte, ask bool, done func(path string))
+	Append  func(address string, data []byte, done func())
+	SaveEnd func(address string)
 }
 
 // MenuItem is an entry of a menu: an item, a checkbox, a separator or a subMenu.
@@ -62,6 +79,7 @@ type Frontend struct {
 	queue  []told
 	posted bool
 	prefs  map[string]string
+	wanted map[int]bool // of Key: a key's code and what is held with it
 }
 
 // told is a call to the frontend: a method of its DevToolsAPI and the arguments, as JSON.
@@ -81,7 +99,49 @@ const hostScript = `(() => {
     upgradeDraggedFileSystemPermissions() {},
     showContextMenuAtPoint: (x, y, items) => { host("menu", JSON.stringify({x, y, items})); },
   };
-  globalThis.__devtoolsTell = (method, args) => { DevToolsAPI[method](...JSON.parse(args)); };
+  const own = {
+    room(w, h) { size = [w, h]; fit(); globalThis.dispatchEvent(new Event("resize")); },
+    setUseSoftMenu(yes) { soft = yes; DevToolsAPI.setUseSoftMenu(yes && !inside); },
+  };
+  globalThis.__devtoolsTell = (method, args) => { (own[method] ? own : DevToolsAPI)[method](...JSON.parse(args)); };
+
+  // The window that AdvancedApp opens for the device toolbar; see RoomTop.
+  let el = null, size = null, soft = false, inside = false, apart = false;
+  const fit = () => { if (el && size) { el.style.width = size[0] + "px"; el.style.height = size[1] + "px"; } };
+  const over = (at, own) => new Proxy(at, { get(_, k) {
+    if (Object.hasOwn(own, k)) return own[k]();
+    const v = at[k];
+    return typeof v === "function" ? v.bind(at) : v;
+  } });
+  const begin = () => {
+    const body = document.body, plain = body.getBoundingClientRect;
+    el = document.createElement("body");
+    size ??= [innerWidth, innerHeight];
+    el.style.cssText = "position:absolute;left:0;top:%dpx";
+    fit();
+    const view = over(globalThis, { innerWidth: () => el.offsetWidth, innerHeight: () => el.offsetHeight });
+    const doc = over(document, { body: () => el, defaultView: () => view });
+    Object.defineProperty(el, "ownerDocument", { value: doc });
+    // InspectedPagePlaceholder keeps the page within the body of its document.
+    body.getBoundingClientRect = () => apart ? el.getBoundingClientRect() : plain.call(body);
+    document.documentElement.append(el);
+    for (const k of ["pointerdown", "mousedown", "keydown", "contextmenu"]) document.addEventListener(k, (e) => {
+      const now = el.contains(e.target);
+      if (now !== inside) { inside = now; DevToolsAPI.setUseSoftMenu(soft && !now); }
+    }, true);
+    Emulation.AdvancedApp.instance().deviceModeEmulationFrameLoaded(doc);
+  };
+  const open = globalThis.open;
+  globalThis.open = (to, ...more) => {
+    if (!String(to).includes("/device_mode_emulation_frame.html")) return open.call(globalThis, to, ...more);
+    setTimeout(begin, 0);
+    return {};
+  };
+  const send = DevToolsHost.sendMessageToEmbedder;
+  DevToolsHost.sendMessageToEmbedder = (m) => {
+    if (String(m).includes('"setIsDocked"')) apart = !JSON.parse(m).params[0];
+    send(m);
+  };
 })()`
 
 // platform is the system as Chromium names it to the frontend.
@@ -114,8 +174,11 @@ func Open(ctx context.Context, opt content.Options, t Target, win Window, panel 
 	opt.Fetcher = own
 	opt.WallClock = true
 	opt.Prepare = f.prepare
-	f.Session = NewSession(t, func(m []byte) { f.protocol(m) })
-	q := url.Values{"can_dock": {fmt.Sprint(win.SetDocked != nil)}}
+	if win.Live != nil {
+		opt.OnLive = func(*content.Page) func(func()) bool { return win.Live(f) }
+	}
+	f.Session = NewTabSession(t, func(m []byte) { f.protocol(m) })
+	q := url.Values{"targetType": {"tab"}, "can_dock": {fmt.Sprint(win.SetDocked != nil)}}
 	if panel != "" {
 		q.Set("panel", panel)
 	}
@@ -124,6 +187,8 @@ func Open(ctx context.Context, opt content.Options, t Target, win Window, panel 
 		f.Session.Close()
 		return nil, err
 	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.Page = p
 	return f, nil
 }
@@ -144,6 +209,29 @@ func (f *Frontend) Pick() { f.tell("enterInspectElementMode") }
 func (f *Frontend) MenuChose(id int) { f.tell("contextMenuItemSelected", id) }
 func (f *Frontend) MenuShut()        { f.tell("contextMenuCleared") }
 
+// Room says how large the window around the inspected page is, in CSS pixels of the
+// tools, when they aren't docked.
+func (f *Frontend) Room(w, h float64) { f.tell("room", w, h) }
+
+// Key tells the tools of a key that the inspected page had no use for, and reports whether
+// they do something with it (Chromium's DevToolsEventForwarder). name is what events call
+// it, and code its keyCode.
+func (f *Frontend) Key(name string, code int, held content.Held) bool {
+	mods := 0
+	for i, on := range []bool{held.Shift, held.Ctrl, held.Alt, held.Meta} {
+		if on {
+			mods |= 1 << i
+		}
+	}
+	f.mu.Lock()
+	wants := f.wanted[code|mods<<16]
+	f.mu.Unlock()
+	if wants {
+		f.tell("keyEventUnhandled", obj{"type": "keydown", "key": name, "code": "", "keyCode": code, "modifiers": mods})
+	}
+	return wants
+}
+
 // OwnMenus has the frontend draw its menus itself, for a window without Window.Menu's.
 func (f *Frontend) OwnMenus(yes bool) { f.tell("setUseSoftMenu", yes) }
 
@@ -158,7 +246,7 @@ func (f *Frontend) prepare(p *content.Page) error {
 	if err := p.Runtime.Register("__devtoolsHost", f.called); err != nil {
 		return err
 	}
-	if err := p.Runtime.Eval(fmt.Sprintf(hostScript, platform()), "devtools-host"); err != nil {
+	if err := p.Runtime.Eval(fmt.Sprintf(hostScript, platform(), RoomTop), "devtools-host"); err != nil {
 		return err
 	}
 	src, ok := File("devtools_compatibility.js")
@@ -299,6 +387,13 @@ func (f *Frontend) message(method string, params []json.RawMessage) (answer any,
 	case "setInspectedPageBounds":
 		var b Bounds
 		if len(params) > 0 && json.Unmarshal(params[0], &b) == nil && f.win.SetBounds != nil {
+			if b.Apart = b.Y < 0; b.Apart {
+				zoom := 1.0
+				if f.win.ZoomFactor != nil {
+					zoom = f.win.ZoomFactor()
+				}
+				b.Y -= RoomTop * zoom
+			}
 			f.win.SetBounds(b)
 		}
 	case "inspectedURLChanged":
@@ -317,6 +412,20 @@ func (f *Frontend) message(method string, params []json.RawMessage) (answer any,
 		return f.prefs, true
 	case "getPreference":
 		return f.prefs[str(0)], true
+	case "setWhitelistedShortcuts":
+		var keys []struct{ KeyCode, Modifiers int }
+		if json.Unmarshal([]byte(str(0)), &keys) == nil {
+			f.mu.Lock()
+			for _, k := range keys {
+				if k.Modifiers != 0 || k.KeyCode >= 112 && k.KeyCode <= 123 { // F1 to F12
+					if f.wanted == nil {
+						f.wanted = map[int]bool{}
+					}
+					f.wanted[k.KeyCode|k.Modifiers<<16] = true
+				}
+			}
+			f.mu.Unlock()
+		}
 	case "setPreference":
 		f.prefer(str(0), str(1), false)
 	case "removePreference":
@@ -330,14 +439,22 @@ func (f *Frontend) message(method string, params []json.RawMessage) (answer any,
 	case "getHostConfig":
 		// Of Chromium's themes Gomium has the default one, and that for incognito windows.
 		return map[string]any{"channel": "stable", "isOffTheRecord": f.win.OffRecord, "userColorSource": "baseline-default",
-			"devToolsAdsPanel": map[string]any{"enabled": true}, "deviceBoundSessionsDebugging": map[string]any{"enabled": true}}, true
+			"devToolsAdsPanel": map[string]any{"enabled": true}, "deviceBoundSessionsDebugging": map[string]any{"enabled": true},
+			"devToolsAnimationStylesInStylesTab": map[string]any{"enabled": true}}, true
 	case "requestFileSystems":
 		f.tell("fileSystemsLoaded", []any{})
 	case "loadNetworkResource":
 		return f.resource(str(0)), true
 	case "save":
-		name := str(0)
-		f.save(name, str(1), yes(2), yes(3))
+		f.save(str(0), str(1), yes(2), yes(3))
+	case "append":
+		if address := str(0); f.win.Append != nil {
+			f.win.Append(address, []byte(str(1)), func() { f.tell("appendedToURL", address) })
+		}
+	case "close":
+		if f.win.SaveEnd != nil {
+			f.win.SaveEnd(str(0))
+		}
 	case "canShowSurvey":
 		return map[string]any{"canShowSurvey": false}, true
 	}
@@ -369,9 +486,13 @@ func (f *Frontend) save(address, text string, ask, coded bool) {
 		}
 		data = b
 	}
-	name := address[strings.LastIndexAny(address, `/\`)+1:]
-	f.win.Save(name, data, ask)
-	f.tell("savedURL", address, name)
+	f.win.Save(address, data, ask, func(path string) {
+		if path == "" {
+			f.tell("canceledSaveURL", address)
+		} else {
+			f.tell("savedURL", address, path)
+		}
+	})
 }
 
 func (f *Frontend) prefer(name, value string, gone bool) {

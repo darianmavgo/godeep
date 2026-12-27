@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -88,6 +89,16 @@ type heldEvent struct {
 	scrollY float64
 }
 
+// heldFirst reports whether clicks or keys were kept while the page was away. They came
+// before its next tasks: a button let go at once isn't held down for as long as the page
+// was busy with the press.
+func (ws *webState) heldFirst() bool {
+	return slices.ContainsFunc(ws.held, func(h heldEvent) bool {
+		e, ok := h.ev.(pointer.Event)
+		return !ok || e.Kind != pointer.Drag && e.Kind != pointer.Scroll
+	})
+}
+
 // sendAway runs the page's tasks, and lays it out if they changed it.
 func (w *Tab) sendAway(viewCSSW float64) {
 	w.runAway(viewCSSW, func(p *content.Page, focused *dom.Node) (tickResult, *dom.Node) {
@@ -154,6 +165,8 @@ func (w *Tab) runAway(viewCSSW float64, run func(*content.Page, *dom.Node) (tick
 				w.poke()
 			}
 		}()
+		w.apart.Store(p)
+		defer w.apart.CompareAndSwap(p, nil)
 		var focused *dom.Node
 		asked := answerTools(tools, parting, p)
 		a.tick, focused = run(p, a.focused)
@@ -501,6 +514,7 @@ func (w *Tab) awayPicture(gtx layout.Context, size image.Point, scale, viewCSSH 
 		w.paintFindHighlights(gtx, size, scale)
 		w.paintRing(gtx, size, scale)
 	}
+	w.paintPaused(gtx, size, scale)
 	w.paintInnerBar(gtx, size, scale)
 	w.paintScrollbar(gtx, size, viewCSSH)
 	w.paintActionToast(gtx, size)
@@ -535,6 +549,9 @@ func (w *Tab) awayVideos(gtx layout.Context, top int) {
 // awayEvent scrolls at once and keeps the rest for the page.
 func (w *Tab) awayEvent(gtx layout.Context, ev event.Event, size image.Point, scale, viewCSSH float64) {
 	ws := &w.web
+	if w.pausedEvent(gtx, ev, scale) {
+		return
+	}
 	switch e := ev.(type) {
 	case pointer.Event:
 		if w.scrollbarEvent(gtx, e, size, viewCSSH) {

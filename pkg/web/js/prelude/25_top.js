@@ -220,7 +220,7 @@
     for (;;) {
       const keep = el ? at(el) : -1;
       let last = top.length - 1;
-      while (last > keep && top[last].kind !== "auto" && top[last].kind !== "hint") last--;
+      while (last > keep && (top[last].kind !== "auto" && top[last].kind !== "hint" || _int.__held?.has(top[last].el))) last--; // a held one stays
       if (last <= keep) return;
       hide(top[last].el, focus);
     }
@@ -241,7 +241,7 @@
     after(el, "open", invoker);
   };
   const hide = (el, focus) => {
-    if (!showing(el)) return;
+    if (!showing(el) || _int.__held?.has(el)) return;
     const i = at(el);
     if (top[i].kind !== "manual") hideUntil(el, focus);
     before(el, "closed", null);
@@ -249,6 +249,13 @@
     if (!t) return;
     if (focus && el.contains(g.document.activeElement)) giveBack(t);
     after(el, "closed", null);
+  };
+  // __hold has the developer tools keep a popover open, or lets go of it (49_inspect.js).
+  _int.__hold = (el, on, invoker) => {
+    _int.__held ||= new WeakSet();
+    if (!on) { _int.__held.delete(el); hide(el, false); return; }
+    if (!showing(el)) show(el, "showPopover", invoker);
+    _int.__held.add(el);
   };
   Object.assign(Element.prototype, {
     showPopover(options) { show(this, "showPopover", options && options.source || null); },
@@ -336,6 +343,8 @@
   // Buttons that open and close them.
   for (const C of [g.HTMLButtonElement, g.HTMLInputElement]) _int.__refers(C, "popoverTargetElement", "popovertarget");
   _int.__refers(g.HTMLButtonElement, "commandForElement", "commandfor");
+  for (const C of [g.HTMLButtonElement, g.HTMLInputElement])
+    Object.defineProperty(C.prototype, "popoverTargetAction", { get() { const a = (this.getAttribute("popovertargetaction") || "").toLowerCase(); return a === "show" || a === "hide" ? a : "toggle"; }, set(v) { setAttr(this, "popovertargetaction", String(v)); }, enumerable: true, configurable: true });
   const commands = /^(show-modal|close|request-close|toggle-popover|show-popover|hide-popover)$/;
   Object.defineProperty(g.HTMLButtonElement.prototype, "command", { get() { const c = this.getAttribute("command") || "", low = c.toLowerCase(); return c.startsWith("--") ? c : commands.test(low) ? low : ""; }, set(v) { setAttr(this, "command", v); }, enumerable: true, configurable: true });
   // __invokes reports whether el opens or closes something when it is clicked. One

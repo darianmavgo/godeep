@@ -90,7 +90,7 @@ func (p *Page) fetchNow(req fetch.Request) any {
 	res, err := p.do(steps.watch(fetch.WithAsk(p.ctxOrBG(), nil)), req)
 	e := NetworkEntry{Kind: "fetch", Method: req.Method, URL: req.URL, ReqBody: previewText(string(req.Body), 16384), DurationMS: time.Since(begun).Milliseconds()}
 	if res != nil {
-		e.Status, e.Bytes, e.ResBody = res.StatusCode, len(res.Body), previewText(string(res.Body), 4096)
+		e.Status, e.Request, e.Bytes, e.ResBody = res.StatusCode, res.Request, len(res.Body), previewText(string(res.Body), 4096)
 	}
 	var bad *fetch.StatusError
 	failed := err != nil && (res == nil || !errors.As(err, &bad))

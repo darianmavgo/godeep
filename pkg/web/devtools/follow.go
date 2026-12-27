@@ -52,15 +52,21 @@ func (t *Nodes) Follow() {
 	if t.s.page == nil || !t.on {
 		return
 	}
-	top := t.doc[t.s.page.Doc]
-	if top == nil {
+	root := t.doc[t.s.page.Doc]
+	if root == nil {
 		return
 	}
 	t.inside = true
 	defer func() { t.inside = false }()
 	t.watch()
-	t.gone(top)
-	t.come(top)
+	t.layers(true)
+	t.gone(root)
+	t.come(root)
+	t.layers(false)
+	if len(t.restyled) > 0 {
+		t.s.Event("DOM.inlineStyleInvalidated", map[string]any{"nodeIds": t.restyled})
+		t.restyled = nil
+	}
 }
 
 // now are the children that the client should have of b.
@@ -82,6 +88,24 @@ func (b *bound) each(fn func(*bound)) {
 				fn(k)
 			}
 		}
+	}
+}
+
+// layers tells of the top layer: once for each element and each backdrop that has come to it,
+// if came, or else that has left it.
+func (t *Nodes) layers(came bool) {
+	now := t.topNow()
+	from, in := t.over, now
+	if came {
+		from, in = now, t.over
+	}
+	for _, n := range from {
+		if !slices.Contains(in, n) && !(came && n.Tag == "::backdrop") { // the backdrop is told of with the element that it is
+			t.s.Event("DOM.topLayerElementsUpdated", nil)
+		}
+	}
+	if !came {
+		t.over = now
 	}
 }
 
@@ -108,7 +132,7 @@ func (t *Nodes) gone(b *bound) {
 			return true
 		})
 	}
-	if b.shadow != nil && b.shadow.n != b.n.ShadowRoot {
+	if b.shadow != nil && b.shadow.n != t.shadowOf(b.n) {
 		t.s.Event("DOM.shadowRootPopped", map[string]int{"hostId": b.id, "rootId": b.shadow.id})
 		t.unbind(b.shadow)
 		b.shadow = nil
@@ -116,8 +140,12 @@ func (t *Nodes) gone(b *bound) {
 	b.each(t.gone)
 }
 
-// sameFrame reports whether b shows the document that the client knows of it.
+// sameFrame reports whether b shows the document that the client knows of it, or
+// is about to show another: Follow is called again then.
 func (t *Nodes) sameFrame(b *bound) bool {
+	if p := t.Page(b.n); b.frame != nil && p != nil && p.FrameArrives(b.n) {
+		return true
+	}
 	doc := t.frameDoc(b.n)
 	return b.frame == nil && doc == nil || b.frame != nil && b.frame.n == doc
 }
@@ -165,6 +193,10 @@ func (t *Nodes) come(b *bound) {
 		}
 		return
 	case dom.TypeElement:
+		if starts := t.starts(b.n); starts && !b.starts {
+			b.starts = true
+			t.s.Event("DOM.affectedByStartingStylesFlagUpdated", map[string]any{"nodeId": b.id, "affectedByStartingStyles": true})
+		}
 		if pseudoType[b.n.Tag] != "" {
 			return
 		}
@@ -192,10 +224,10 @@ func (t *Nodes) come(b *bound) {
 		}
 		b.kids, b.count = l, len(l)
 	}
-	if b.n.ShadowRoot != nil && b.shadow == nil {
+	if root := t.shadowOf(b.n); root != nil && b.shadow == nil {
 		t.children(b, 1, false)
-		v := t.build(b.n.ShadowRoot, 0, false, b.in, nil)
-		b.shadow = b.in[b.n.ShadowRoot]
+		v := t.build(root, 0, false, b.in, nil)
+		b.shadow = b.in[root]
 		t.s.Event("DOM.shadowRootPushed", map[string]any{"hostId": b.id, "root": v})
 	}
 	if b.n.Type == dom.TypeElement {
@@ -213,6 +245,9 @@ func (t *Nodes) come(b *bound) {
 				t.children(b, 1, false)
 				v := t.build(part, 0, false, b.in, nil)
 				b.parts = append(b.parts, b.in[part])
+				if part.Tag == "::backdrop" {
+					t.s.Event("DOM.topLayerElementsUpdated", nil)
+				}
 				t.s.Event("DOM.pseudoElementAdded", map[string]any{"parentId": b.id, "pseudoElement": v})
 			}
 		}
@@ -246,16 +281,22 @@ func (t *Nodes) attrs(b *bound) {
 		was[b.attrs[i]] = b.attrs[i+1]
 	}
 	for i := 0; i < len(b.attrs); i += 2 {
-		if _, ok := b.n.Attr[b.attrs[i]]; !ok {
+		if _, ok := b.n.Marked(b.attrs[i]); !ok {
 			t.s.Event("DOM.attributeRemoved", map[string]any{"nodeId": b.id, "name": b.attrs[i]})
 		}
 	}
 	for i := 0; i < len(now); i += 2 {
+		if now[i] == "style" && inUA(b.n) != nil {
+			continue // Chromium sets it property by property
+		}
 		if v, ok := was[now[i]]; !ok || v != now[i+1] {
 			t.s.Event("DOM.attributeModified", map[string]any{"nodeId": b.id, "name": now[i], "value": now[i+1]})
 		}
 	}
 	b.attrs = now
+	if was["style"] != b.n.Get("style") {
+		t.restyled = append(t.restyled, b.id)
+	}
 	for _, fn := range t.OnAttributes {
 		fn(b.n)
 	}

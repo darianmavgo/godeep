@@ -22,8 +22,10 @@ type Message struct {
 	Args    []value.Value // for an error what was thrown
 	Time    time.Time
 	Frames  []v8.Frame // the functions that ran, the innermost first
+	Led     *v8.Chain  // to them, or nil
 	Text    string     // as the log has it; for an error "Uncaught", or "Uncaught (in promise)"
 	Console string     // of which console.context; "" for console itself
+	Page    string     // the address of the page that said it, of one that is gone
 
 	// Of an error:
 	ID           int
@@ -32,41 +34,6 @@ type Message struct {
 	Script       *v8.Script // nil: not known
 	Line, Column int        // from 0
 	promise      weak.Pointer[value.JSPromise]
-	held         []held // instead of Args while nobody watches
-}
-
-// held is a value that a message doesn't keep alive.
-type held struct {
-	v     value.Value // plain data
-	to    value.Weak
-	class string // of an object, told once it is gone
-}
-
-// hold has m let go of its objects: nothing is to live longer because it was logged
-// while the tools are closed.
-func (r *Runtime) hold(m *Message) {
-	in := v8.Inspector{Isolate: r.v8iso}
-	for _, v := range m.Args {
-		h := held{v: v}
-		if v.IsObject() && value.CanBeWeak(v) {
-			h = held{to: value.MakeWeak(v), class: in.ClassName(v)}
-		}
-		m.held = append(m.held, h)
-	}
-	m.Args = nil
-}
-
-// back gives m its values again, and the class of an object that is gone.
-func (m *Message) back() {
-	for _, h := range m.held {
-		if h.class != "" {
-			if h.v = h.to.Value(); !h.v.IsObject() {
-				h.v = value.FromString(h.class)
-			}
-		}
-		m.Args = append(m.Args, h.v)
-	}
-	m.held = nil
 }
 
 // Watcher is told of messages as they come.
@@ -76,8 +43,8 @@ type Watcher struct {
 }
 
 const (
-	keptMessages = 1000 // for a watcher that comes later
-	keptText     = 10 << 20
+	keptMessages = 1000     // for a watcher that comes later
+	keptSize     = 10 << 20 // see size
 )
 
 // StackSize is how many functions messages are kept with while somebody watches.
@@ -86,16 +53,26 @@ const StackSize = 200
 // SetStackSize sets another number for StackSize.
 func (r *Runtime) SetStackSize(n int) { r.stackSize = n }
 
-// size is about how many characters the message holds.
-func (m *Message) size() (n int) {
-	for _, v := range m.Args {
-		if v.Kind() == value.KindString {
-			n += len(v.Str())
-		}
+// StackLimit is that number.
+func (r *Runtime) StackLimit() int {
+	if r.stackSize == 0 {
+		return StackSize
 	}
-	for _, h := range m.held {
-		if h.class == "" && h.v.Kind() == value.KindString {
-			n += len(h.v.Str())
+	return max(r.stackSize, 0)
+}
+
+// size is about how many bytes the message keeps, without what its objects refer to, as
+// V8 counts them.
+func (m *Message) size() int {
+	n := 2 * len(m.Text)
+	for _, v := range m.Args {
+		switch v.Kind() {
+		case value.KindString:
+			n += len(v.Str())
+		case value.KindArray:
+			n += 16 + 8*len(v.Arr().Elements)
+		default:
+			n += 32
 		}
 	}
 	return n
@@ -104,9 +81,6 @@ func (m *Message) size() (n int) {
 // Watch has w told of what comes from now on. It returns what came before, and what
 // ends that.
 func (r *Runtime) Watch(w *Watcher) (before []*Message, stop func()) {
-	for _, m := range r.said {
-		m.back()
-	}
 	r.watchers = append(r.watchers, w)
 	return append([]*Message(nil), r.said...), func() {
 		var l []*Watcher
@@ -115,9 +89,10 @@ func (r *Runtime) Watch(w *Watcher) (before []*Message, stop func()) {
 				l = append(l, x)
 			}
 		}
-		if r.watchers = l; l == nil {
+		r.watchers = l
+		if len(l) == 0 {
 			for _, m := range r.said {
-				r.hold(m)
+				m.Led = nil
 			}
 		}
 	}
@@ -130,7 +105,13 @@ func (r *Runtime) say(m *Message) {
 	if r.mute > 0 {
 		return
 	}
+	// The console orders messages by their times and ends its groups by them, and the
+	// clock of some systems stands still for longer than a script needs for two.
 	m.Time = time.Now()
+	if next := r.lastSaid.Add(time.Microsecond); m.Time.Before(next) {
+		m.Time = next
+	}
+	r.lastSaid = m.Time
 	if m.Type == "clear" {
 		r.ForgetMessages()
 	}
@@ -138,12 +119,9 @@ func (r *Runtime) say(m *Message) {
 		r.saidSize -= r.said[0].size()
 		r.said = r.said[1:] // append moves the rest when the room is used up
 	}
-	if len(r.watchers) == 0 {
-		r.hold(m)
-	}
 	r.said = append(r.said, m)
 	r.saidSize += m.size()
-	for r.saidSize > keptText && len(r.said) > 0 {
+	for r.saidSize > keptSize && len(r.said) > 0 {
 		r.saidSize -= r.said[0].size()
 		r.said = r.said[1:]
 	}
@@ -159,6 +137,9 @@ func (r *Runtime) Mute(fn func()) {
 	fn()
 }
 
+// Calls are the functions of the page that run now, the innermost first.
+func (r *Runtime) Calls() []v8.Frame { return r.v8iso.PageFrames(StackSize) }
+
 // framesFor are those that a message of that type is kept with: all if somebody
 // watches, else where it comes from.
 func (r *Runtime) framesFor(kind string) []v8.Frame {
@@ -166,12 +147,25 @@ func (r *Runtime) framesFor(kind string) []v8.Frame {
 	case kind == "trace":
 		return r.v8iso.PageFrames(StackSize)
 	case len(r.watchers) > 0 && kind != "timeEnd":
-		if r.stackSize != 0 {
-			return r.v8iso.PageFrames(max(r.stackSize, 0))
-		}
-		return r.v8iso.PageFrames(StackSize)
+		return r.v8iso.PageFrames(r.StackLimit())
 	}
 	return r.v8iso.PageFrames(1)
+}
+
+// initChains registers what console.createTask is made of: __chain(name) gives a task,
+// and __chained(task, fn) runs fn as a part of it.
+func (r *Runtime) initChains() {
+	type task struct{ *v8.Task }
+	r.v8iso.RegisterHostFunc("__chain", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		o := value.NewObject(r.v8iso.Shapes(), nil)
+		o.Data = task{r.v8iso.Schedule(a[0].ToString(), true)}
+		return value.FromObject(o), nil
+	})
+	r.v8iso.RegisterHostFunc("__chained", func(ctx context.Context, _ value.Value, a []value.Value) (v value.Value, err error) {
+		t, _ := a[0].Obj().Data.(task)
+		r.v8iso.Run(t.Task, func() { v, err = r.v8iso.Call(ctx, a[1], value.Value{}, nil) })
+		return v, err
+	})
 }
 
 // initSaid registers __console(level, text, log, type, args): what the prelude's
@@ -244,7 +238,7 @@ func (r *Runtime) initSaid() {
 			}
 		default:
 			name, _ := text(5)
-			r.say(&Message{Type: kind, Args: args, Text: log, Frames: r.framesFor(kind), Console: name})
+			r.say(&Message{Type: kind, Args: args, Text: log, Frames: r.framesFor(kind), Led: r.v8iso.LedHere(), Console: name})
 			if kind == "clear" {
 				return value.Value{}, nil
 			}
@@ -263,7 +257,7 @@ func (r *Runtime) sayError(err error, p *value.JSPromise) {
 	ctx, cancel := r.taskCtx()
 	defer cancel()
 	m.Whole = r.errorText(ctx, err)
-	m.Script, m.Line, m.Column, m.Frames = r.v8iso.Fault(err)
+	m.Script, m.Line, m.Column, m.Frames, m.Led = r.v8iso.Fault(err)
 	name, _, _ := r.v8iso.Where(err)
 	if m.URL = name; m.Script != nil {
 		m.URL = r.URLOf(m.Script)
@@ -273,7 +267,7 @@ func (r *Runtime) sayError(err error, p *value.JSPromise) {
 	var se *ast.SyntaxError
 	switch {
 	case r.muted(name):
-		m.Whole, m.Script, m.Line, m.Column, m.Frames, m.URL = "Script error.", nil, 0, 0, nil, name
+		m.Whole, m.Script, m.Line, m.Column, m.Frames, m.Led, m.URL = "Script error.", nil, 0, 0, nil, nil, name
 	case errors.As(real, &je):
 		m.Args = []value.Value{je.Val}
 	case errors.As(err, &se):
@@ -283,6 +277,9 @@ func (r *Runtime) sayError(err error, p *value.JSPromise) {
 		m.promise = weak.Make(p)
 		m.Text = "Uncaught (in promise)"
 		m.Whole = m.Text + strings.TrimPrefix(m.Whole, "Uncaught")
+	}
+	if len(r.watchers) == 0 {
+		m.Frames, m.Led = nil, nil // V8 collects them for somebody who listens
 	}
 	r.lastFault++
 	m.ID = r.lastFault
@@ -311,6 +308,14 @@ func (r *Runtime) URLOf(s *v8.Script) string {
 	if s == nil {
 		return ""
 	}
+	if u := s.Magic("sourceURL"); u != "" {
+		return u
+	}
+	return r.AddressOf(s)
+}
+
+// AddressOf is where s came from, whatever a comment in it says.
+func (r *Runtime) AddressOf(s *v8.Script) string {
 	if strings.HasPrefix(s.Name, "inline-") {
 		return r.DocumentURL
 	}
@@ -389,4 +394,25 @@ func NodeName(n *dom.Node) (name string, doctype bool) {
 		return n.Tag, true
 	}
 	return "#document-fragment", false
+}
+
+// Told are the messages that there are, for when r is gone: without the objects in them.
+func (r *Runtime) Told() []*Message {
+	l := make([]*Message, 0, len(r.said))
+	for _, m := range r.said {
+		t := &Message{Type: m.Type, Time: m.Time, Console: m.Console, Page: r.DocumentURL, Frames: m.Frames, Script: m.Script, Text: m.Text, ID: m.ID, Whole: m.Whole, URL: m.URL, Line: m.Line, Column: m.Column}
+		if t.Type != "" {
+			t.Args = []value.Value{value.FromString(m.Text)}
+		}
+		l = append(l, t)
+	}
+	return l
+}
+
+// NodeBehind is the node that v is, or that of a frame's page that it stands for, or nil.
+func (r *Runtime) NodeBehind(v value.Value) (n *dom.Node) {
+	if n = NodeOf(v); n == nil && r.dom != nil && v8.IsFar(v) {
+		r.Do(false, 0, func(ctx context.Context) { n = r.dom.behind(ctx, v) })
+	}
+	return n
 }

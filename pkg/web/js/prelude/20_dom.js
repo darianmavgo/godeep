@@ -1409,9 +1409,10 @@
   const mix = (C, m) => {
     _int.__copyHidden(Object.defineProperties(C.prototype, Object.getOwnPropertyDescriptors(m)), m);
     // A handler in markup doesn't see these of its element by name alone.
+    const l = ["before", "after", "replaceWith", "remove", "prepend", "append", "replaceChildren"].filter((k) => k in m);
     let hides = Object.getOwnPropertyDescriptor(C.prototype, Symbol.unscopables)?.value;
-    if (!hides) Object.defineProperty(C.prototype, Symbol.unscopables, { value: hides = Object.create(null), configurable: true });
-    for (const k of ["before", "after", "replaceWith", "remove", "prepend", "append", "replaceChildren"]) if (k in m) hides[k] = true;
+    if (!hides && l.length) Object.defineProperty(C.prototype, Symbol.unscopables, { value: hides = Object.create(null), configurable: true });
+    for (const k of l) hides[k] = true;
   };
 
   // ---- CharacterData ------------------------------------------------------
@@ -1541,6 +1542,7 @@
     cloneNode() { throw new DOMException("Failed to execute 'cloneNode' on 'Node': ShadowRoot nodes are not clonable.", "NotSupportedError"); }
     elementFromPoint(x, y) { return pointed(this, x, y); }
     elementsFromPoint(x, y) { return pointedAll(this, x, y); }
+    getSelection() { checkNode(this); return _int.__selectionIn(this); }
     get mode() { return this._mode; }
     get innerHTML() { return rawD("innerHTML", checkNode(this)); }
     set innerHTML(v) {
@@ -1654,7 +1656,7 @@
     const s = wrap(r[0]);
     if (!s._host) {
       Object.setPrototypeOf(s, ShadowRoot.prototype);
-      s._host = el; s._mode = r[1]; s._declared = r[2]; s._clonable = r[3];
+      s._host = el; s._mode = r[1]; s._declared = r[2]; s._clonable = r[3]; s._delegates = r[4];
       ex(el).shadow = s;
       shadowed = true;
     }
@@ -2527,6 +2529,7 @@
     get innerHTML() { return rawD("innerHTML", checkNode(this)); }
     set innerHTML(v) {
       checkNode(this);
+      _int.__place("Element.setInnerHTML");
       if (T.on) { const [s, o] = T.fragment(this, "innerHTML", v === null ? "" : v, "Element"); if (o) { T.markup("innerHTML", this, "", s, o); return; } v = s; }
       setHTML(this, v === null ? "" : String(v));
     }
@@ -2597,7 +2600,7 @@
         return own;
       }
       if (own) throw new DOMException("Shadow root cannot be created on a host which already hosts a shadow tree.", "NotSupportedError");
-      const s = wrap(D("attachShadow", checkNode(this), init.mode, !!init.clonable, init.slotAssignment === "manual"));
+      const s = wrap(D("attachShadow", checkNode(this), init.mode, !!init.clonable, init.slotAssignment === "manual", !!init.delegatesFocus));
       Object.setPrototypeOf(s, ShadowRoot.prototype);
       s._host = this; s._mode = init.mode; s._clonable = !!init.clonable; s._serializable = !!init.serializable; s._delegates = !!init.delegatesFocus; s._slots = init.slotAssignment === "manual" ? "manual" : "named";
       e.shadow = s;
@@ -3109,10 +3112,26 @@
     }
   };
   define(_int, "__reflect", reflect);
-  const common = [["title"], ["lang"], ["dir"], ["nonce"], ["autocapitalize"], ["autocorrect", "bool"], ["enterKeyHint", "", "enterkeyhint"], ["inputMode", "", "inputmode"], ["virtualKeyboardPolicy", "", "virtualkeyboardpolicy"], ["writingSuggestions", "", "writingsuggestions"]];
+  const common = [["title"], ["lang"], ["dir"], ["nonce"], ["autocapitalize"], ["enterKeyHint", "", "enterkeyhint"], ["inputMode", "", "inputmode"], ["virtualKeyboardPolicy", "", "virtualkeyboardpolicy"]];
   reflect(HTMLElement, common);
   defProps(HTMLElement.prototype, {
     translate: { configurable: true, enumerable: true, get() { const v = attrOf(this, "translate"); return v === null ? true : v.toLowerCase() !== "no"; }, set(v) { setAttr(this, "translate", v ? "yes" : "no"); } },
+    autocorrect: { get() {
+      checkNode(this);
+      if (this[LN] === "input" && /^(url|email|password)$/.test(this.type)) return false;
+      const v = attrOf(this, "autocorrect");
+      if (v !== null) return v.toLowerCase() !== "off";
+      const f = /^(button|fieldset|input|output|select|textarea)$/.test(this[LN]) ? this.form : null;
+      return f ? f.autocorrect : true;
+    }, set(v) { setAttr(this, "autocorrect", v ? "on" : "off"); } },
+    writingSuggestions: { get() {
+      checkNode(this);
+      for (let e = this; e; e = e.parentElement || e.getRootNode().host) {
+        const v = attrOf(e, "writingsuggestions");
+        if (v !== null) return v.toLowerCase() === "false" ? "false" : "true";
+      }
+      return "true";
+    }, set(v) { setAttr(this, "writingsuggestions", v); } },
     popover: { configurable: true, enumerable: true, get() { return attrOf(this, "popover"); }, set(v) { if (v === null) removeAttr(this, "popover"); else setAttr(this, "popover", String(v)); } },
     attributeStyleMap: { configurable: true, enumerable: true, get() { checkNode(this); return _int.__styleMap(this); } },
     editContext: { configurable: true, enumerable: true, get() { checkNode(this); return null; }, set() { checkNode(this); } },
@@ -3952,7 +3971,7 @@
   };
   const inputTypes = new Set(["text", "search", "url", "tel", "password", "email", "number", "date", "time", "month", "week", "datetime-local", "checkbox", "radio", "range", "color", "file", "hidden", "submit", "reset", "button", "image"]);
   const numbered = new Set(["number", "range", "date", "time", "month", "week", "datetime-local"]); // whose value stands for a number
-  const Input = html("HTMLInputElement", ["input"], [["name"], ["placeholder"], ["disabled", "bool"], ["readOnly", "bool", "readonly"], ["required", "bool"], ["autocomplete"], ["min"], ["max"], ["step"], ["pattern"], ["accept"], ["multiple", "bool"], ["autofocus", "bool"], ["maxLength", "length"], ["minLength", "length"], ["size", "count", "size", 20], ["dirName", "", "dirname"], ["src", "url"], ["alt"], ["align"], ["useMap", "", "usemap"], ["incremental", "bool"], ["webkitdirectory", "bool"], ["popoverTargetAction", "", "popovertargetaction"], ["formAction", "action"], ["formMethod", "method", "formmethod", ""], ["formEnctype", "enctype", "formenctype", ""], ["formTarget", "", "formtarget"], ["formNoValidate", "bool", "formnovalidate"]]);
+  const Input = html("HTMLInputElement", ["input"], [["name"], ["placeholder"], ["disabled", "bool"], ["readOnly", "bool", "readonly"], ["required", "bool"], ["autocomplete"], ["min"], ["max"], ["step"], ["pattern"], ["accept"], ["multiple", "bool"], ["autofocus", "bool"], ["maxLength", "length"], ["minLength", "length"], ["size", "count", "size", 20], ["dirName", "", "dirname"], ["src", "url"], ["alt"], ["align"], ["useMap", "", "usemap"], ["incremental", "bool"], ["webkitdirectory", "bool"], ["formAction", "action"], ["formMethod", "method", "formmethod", ""], ["formEnctype", "enctype", "formenctype", ""], ["formTarget", "", "formtarget"], ["formNoValidate", "bool", "formnovalidate"]]);
   // How wide and high the picture is that a form is sent with; others have none.
   const sideMember = (k) => ({
     get() {
@@ -5154,34 +5173,61 @@
     define(g, C.name, C);
   }
 
+  // The selection as a shadow root's getSelection has it: what is outside of that tree
+  // isn't there, and what is in a tree within it is at the host of that one.
+  const scopes = new WeakMap(), scoped = new WeakMap();
+  const rangeOf = (sel) => {
+    const root = scopes.get(sel);
+    if (!root || !selected) return selected;
+    const at = (n, o) => {
+      let inner = n;
+      for (let r; (r = inner.getRootNode()) !== root; inner = r.host) if (!r.host) return null;
+      return inner === n ? [n, o] : [inner.parentNode, nodeIndexInParent(inner)];
+    };
+    const { anchor, focus } = across || {};
+    const a = anchor ? at(anchor.startContainer, anchor.startOffset) : at(selected.startContainer, selected.startOffset);
+    let f = focus ? at(focus.startContainer, focus.startOffset) : at(selected.endContainer, selected.endOffset);
+    if (!a) return null;
+    f ??= backward ? [root, 0] : [root, root.childNodes.length]; // it leaves the tree
+    const r = new Range();
+    r._put(...(anchor && backward ? [...f, ...a] : [...a, ...f]));
+    return r;
+  };
+  _int.__selectionIn = (root) => {
+    if (!root.host.ownerDocument.defaultView) return null;
+    let sel = scoped.get(root);
+    if (!sel) { scoped.set(root, (sel = Object.create(Selection.prototype))); scopes.set(sel, root); }
+    return sel;
+  };
   class Selection {
     constructor() { throw new TypeError("Illegal constructor"); }
-    get rangeCount() { return selected ? 1 : 0; }
-    get isCollapsed() { return !selected || selected.collapsed; }
-    get type() { return !selected ? "None" : selected.collapsed && !across ? "Caret" : "Range"; }
+    get rangeCount() { return rangeOf(this) ? 1 : 0; }
+    get isCollapsed() { return rangeOf(this)?.collapsed ?? true; }
+    get type() { return !rangeOf(this) ? "None" : selected.collapsed && !across ? "Caret" : "Range"; }
     get direction() { return !selected || !directed || selected.collapsed && !across ? "none" : backward ? "backward" : "forward"; }
-    get anchorNode() { return selected && (backward ? selected.endContainer : selected.startContainer); }
-    get anchorOffset() { return selected ? (backward ? selected.endOffset : selected.startOffset) : 0; }
-    get focusNode() { return selected && (backward ? selected.startContainer : selected.endContainer); }
-    get focusOffset() { return selected ? (backward ? selected.startOffset : selected.endOffset) : 0; }
+    get anchorNode() { const s = rangeOf(this); return s && (backward ? s.endContainer : s.startContainer); }
+    get anchorOffset() { const s = rangeOf(this); return s ? (backward ? s.endOffset : s.startOffset) : 0; }
+    get focusNode() { const s = rangeOf(this); return s && (backward ? s.startContainer : s.endContainer); }
+    get focusOffset() { const s = rangeOf(this); return s ? (backward ? s.startOffset : s.endOffset) : 0; }
     get baseNode() { return this.anchorNode; }
     get baseOffset() { return this.anchorOffset; }
     get extentNode() { return this.focusNode; }
     get extentOffset() { return this.focusOffset; }
     getRangeAt(i) {
-      if (!selected || i >>> 0) throw rangeError("IndexSizeError", "Failed to execute 'getRangeAt' on 'Selection': " + (i >>> 0) + " is not a valid index.");
-      return selected;
+      const s = rangeOf(this);
+      if (!s || i >>> 0) throw rangeError("IndexSizeError", "Failed to execute 'getRangeAt' on 'Selection': " + (i >>> 0) + " is not a valid index.");
+      return s;
     }
     addRange(r) {
       if (!(r instanceof Range)) throw new TypeError("Failed to execute 'addRange' on 'Selection': parameter 1 is not of type 'Range'.");
-      if (selected || (r.startContainer.ownerDocument || r.startContainer) !== g.document) return;
+      if (rangeOf(this) || (r.startContainer.ownerDocument || r.startContainer) !== g.document) return;
       if (!r.startContainer.isConnected) { console.warn("addRange(): The given range isn't in document."); return; }
       directed = false;
       pick(r, false);
     }
     removeRange(r) {
       if (!(r instanceof Range)) throw new TypeError("Failed to execute 'removeRange' on 'Selection': parameter 1 is not of type 'Range'.");
-      if (r !== selected) throw rangeError("NotFoundError", "Failed to execute 'removeRange' on 'Selection': Range not found.");
+      if (r !== rangeOf(this)) throw rangeError("NotFoundError", "Failed to execute 'removeRange' on 'Selection': Range not found.");
       pick(null, false);
     }
     getComposedRanges(options = {}) {
@@ -5238,8 +5284,9 @@
     containsNode(n, partly) {
       if (!(n instanceof Node)) throw new TypeError("Failed to execute 'containsNode' on 'Selection': parameter 1 is not of type 'Node'.");
       const p = n.parentNode;
-      if (!selected || !p || p.getRootNode() !== selected.startContainer.getRootNode()) return false;
-      const i = nodeIndexInParent(n), { startContainer: sc, startOffset: so, endContainer: ec, endOffset: eo } = selected;
+      const s = rangeOf(this);
+      if (!s || !p || p.getRootNode() !== s.startContainer.getRootNode()) return false;
+      const i = nodeIndexInParent(n), { startContainer: sc, startOffset: so, endContainer: ec, endOffset: eo } = s;
       if (comparePoints(p, i, sc, so) >= 0 && comparePoints(p, i + 1, ec, eo) <= 0) return true;
       return (!!partly || isText(n)) && comparePoints(p, i, ec, eo) <= 0 && comparePoints(p, i + 1, sc, so) >= 0;
     }
@@ -5529,6 +5576,7 @@
     }
     elementFromPoint(x, y) { return pointed(this, x, y); }
     elementsFromPoint(x, y) { return pointedAll(this, x, y); }
+    getSelection() { checkNode(this); return _int.__selectionIn(this); }
     getSelection() { return this === g.document ? selection : null; }
     exitFullscreen() { return _int.__exitFullscreen(); }
     exitPointerLock() {
@@ -5543,8 +5591,8 @@
       return this;
     }
     close() { _int.__documentClose(this); }
-    write(...s) { _int.__documentWrite(this, writes(s, "write")); }
-    writeln(...s) { _int.__documentWrite(this, writes(s, "writeln") + "\n"); }
+    write(...s) { const text = writes(s, "write"); _int.__place("Document.write"); _int.__documentWrite(this, text); }
+    writeln(...s) { const text = writes(s, "writeln") + "\n"; _int.__place("Document.write"); _int.__documentWrite(this, text); }
     startViewTransition(cb) { const p = Promise.resolve().then(() => cb && cb()); return _int.__as("ViewTransition", { finished: p, ready: p, updateCallbackDone: p, skipTransition() {} }); }
     hasStorageAccess() { return Promise.resolve(!(typeof __host === "function" && __host("permissionState", "storage-access") === "denied")); }
     requestStorageAccess() {
@@ -5925,7 +5973,7 @@
     byUser = true;
     try {
       if (next && next.focus) next.focus();
-      if (old && old.blur) old.blur(); // if it is still there
+      if (old && old.blur && focused === old) old.blur(); // if it is still there
     } finally { byUser = false; }
   };
   _int.__blurByID = (id) => { const el = wrap(id); if (el && el.blur) el.blur(); };

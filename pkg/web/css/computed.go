@@ -469,12 +469,12 @@ func (st *Style) zoomedText(prop string, used *Used) string {
 		if used == nil {
 			return st.length(st.Width, -1, "auto")
 		}
-		return cssPx(st.contentSize(used.W, used.Pad[1]+used.Pad[3]+used.Border[1]+used.Border[3]))
+		return cssPx(laidOut(st.contentSize(used.W, used.Pad[1]+used.Pad[3]+used.Border[1]+used.Border[3])))
 	case "height":
 		if used == nil {
 			return st.length(st.Height, -1, "auto")
 		}
-		return cssPx(st.contentSize(used.H, used.Pad[0]+used.Pad[2]+used.Border[0]+used.Border[2]))
+		return cssPx(laidOut(st.contentSize(used.H, used.Pad[0]+used.Pad[2]+used.Border[0]+used.Border[2])))
 	case "min-width":
 		return st.length(st.MinWidth, -1, "auto")
 	case "min-height":
@@ -615,6 +615,9 @@ func (st *Style) zoomedText(prop string, used *Used) string {
 		case "border-" + name + "-style":
 			return st.BorderStyles[i].String()
 		case "border-" + name + "-color":
+			if st.carved>>i&1 != 0 {
+				return st.ink()
+			}
 			return st.colorText(borderColorProps[i], st.BorderColors[i])
 		}
 	}

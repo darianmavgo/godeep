@@ -278,6 +278,9 @@ func (p *Page) startMedia() error {
 	if _, err := p.Runtime.Call("__onMedia", h.handler); err != nil {
 		return err
 	}
+	if _, err := p.Runtime.Call("__ownHeard"); err != nil {
+		return err
+	}
 	p.mediaEls = h
 	p.Runtime.Added("HTMLMediaElement", "HTMLVideoElement", "HTMLAudioElement", "HTMLTrackElement", "MediaError", "MediaEncryptedEvent", "MediaKeyMessageEvent", "MediaKeySession", "MediaKeyStatusMap", "MediaKeySystemAccess", "MediaKeys", "MediaSource",
 		"MediaSourceHandle", "SourceBuffer", "SourceBufferList", "TextTrack", "TextTrackCue", "TextTrackCueList", "TextTrackList",
@@ -1755,6 +1758,9 @@ func (p *Page) tellControls(pl *mediaPlayer) {
 		return
 	}
 	pl.node.Media = &m
+	if was == nil || was.Playing != m.Playing || was.Muted != m.Muted || was.Volume != m.Volume || was.Length != m.Length || int(4*was.At) != int(4*m.At) {
+		p.tellWatchers() // four times a second, as Chromium's timeupdate
+	}
 	if !p.redrawn(pl.node) {
 		p.noteDirty("media:controls")
 		p.frameDirty = true

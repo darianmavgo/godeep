@@ -97,6 +97,8 @@ type Options struct {
 	ports               *portHub
 	onSpend             func()
 	turn                func(*Page, func()) bool // see Page.turn
+	forFrame            *frame                   // that shows it, in the page around
+	frameOf             *Page
 	noPopups            bool
 	boundPopups         bool // its sandbox counts for windows that it opens too
 	noDownloads         bool
@@ -139,7 +141,12 @@ type Options struct {
 	onIssue             func(Issue)                                     // is told of each issue, for the page around a frame
 	// Prepare, if set, runs in the page's empty script engine before its own scripts
 	// do: a page of the browser itself gets its functions there. Frames don't have it.
-	Prepare    func(*Page) error
+	Prepare func(*Page) error
+	// Begins, if set, is told of the page before its first script runs, on the goroutine
+	// that has it, for the developer tools. What it returns, if not nil, is told when the
+	// load gives the page to its owner (OnLive), or with false that it won't. Frames don't
+	// have it.
+	Begins     func(*Page) (live func(bool))
 	targets    *targets      // of the page around a frame of its site, which shares them
 	outermost  *targets      // of the tab's page, for a frame of another site
 	inspected  *Inspected    // that frame
@@ -262,8 +269,9 @@ type Page struct {
 	PendingPost       *FormSubmission
 	sending           []*sending // to frames
 	PendingReload     bool
-	holdScroll        bool // see HoldsScroll
-	pendingNavPush    bool // PendingNav makes a new entry in any case
+	holdScroll        bool             // see HoldsScroll
+	pendingNavPush    bool             // PendingNav makes a new entry in any case
+	pendingBy         *fetch.Initiator // who has asked for PendingNav, until Referral says it
 	refresh           refresh
 	loadEnded         bool                 // the load event is over
 	leaveHeard        *atomic.Bool         // a script hears of beforeunload; shared with the frames
@@ -529,7 +537,9 @@ type Page struct {
 	incoming                              *Incoming       // see Options.Incoming
 	baseFrom                              *url.URL        // the base address without an element base
 	watchers                              map[any]func()  // see Watch
-	ports                                 *portHub        // see hub
+	breaks                                Breaks
+	hearing                               []func() // what Breaks gave for the listeners that run
+	ports                                 *portHub // see hub
 	inbox                                 inbox
 	idb                                   *idb.Hub     // what indexedDB asks, see idbHub
 	charset                               string       // the document's encoding, "" for UTF-8
@@ -553,11 +563,14 @@ type Page struct {
 	onConsole                             func(level, text, source string)                // is told of each line of the console
 	onNote                                func(source, level, text, url string, line int) // is told of each of the browser's own
 	prepare                               func(*Page) error                               // see Options.Prepare
+	onBegins                              func(*Page) func(bool)                          // see Options.Begins
+	begun                                 func(bool)                                      // what that returned
 	manifest                              siteManifest
 	request                               string            // see Request
 	onSocket                              func(SocketEvent) // see Options.onSocket
 	onIssue                               func(Issue)       // has the issues instead, those of a frame
 	socketWatch                           socketWatch
+	Tools                                 any   // of the developer tools that are open: what they share
 	Failure                               error // see Options.Failure
 	frameCount                            *atomic.Int32
 	trace                                 *trace.Page // what the Performance panel records; nil: nothing
@@ -583,6 +596,11 @@ type Page struct {
 
 	targets   *targets   // see targets.go; nil in a page that is never shown
 	inspected *Inspected // the frame it is in, if that is of another site
+
+	forFrame    *frame // that it is for, in the page around; see engines.go
+	frameOf     *Page
+	engineWatch []*func(sub *Page, came bool)
+	frameSaid   []*js.Message
 }
 
 // Render loads raw (an http(s) URL, a file URL, or a filesystem path) and
@@ -1013,6 +1031,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		onSocket:            opt.onSocket,
 		Failure:             opt.Failure,
 		prepare:             opt.Prepare,
+		onBegins:            opt.Begins,
 		targets:             opt.targets,
 		inspected:           opt.inspected,
 		request:             opt.requested(),
@@ -1051,6 +1070,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	if out.place == nil {
 		out.place = newWindowTree()
 	}
+	out.forFrame, out.frameOf = opt.forFrame, opt.frameOf
 	if opt.turn != nil {
 		out.turn = func(do func()) bool { return opt.turn(out, do) }
 	}
@@ -1360,6 +1380,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 						Method:     http.MethodGet,
 						URL:        meta.URL,
 						Status:     meta.Status,
+						Request:    meta.Request,
 						DurationMS: dur.Milliseconds(),
 						Bytes:      len(b),
 						Referer:    meta.Referer,
@@ -1487,6 +1508,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		out.logLoad("load")
 		out.take(func() {
 			out.loaded = true // a runtime may come yet: from the console
+			out.newFrames = true
+			out.framesBegin() // empty ones, or it would have a runtime
 			out.lookForIcon()
 		})
 	}
@@ -1576,6 +1599,7 @@ type subresourceMeta struct {
 	URL            string
 	Readable       bool // scripts may read it: it's the page's own, or CORS lets them
 	Status         int
+	Request        string // see NetworkEntry
 	Referer        string
 	Origin         string
 	ReferrerPolicy string
@@ -1686,6 +1710,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	steps.blocking = from.blocking
 	p.timed(meta.URL, initiatorOf(from.tag, dest, referrerOverride != ""), begun, res, steps)
 	if res != nil {
+		meta.Request = res.Request
 		if res.StatusCode != 0 {
 			meta.Status = res.StatusCode
 		}
@@ -1733,6 +1758,10 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		}
 	}
 	if from.integrity != "" {
+		if !meta.Readable && (abs.Scheme == "http" || abs.Scheme == "https") && fetch.HasSRI(from.integrity) {
+			p.AddNote(FromSecurity, "error", "Subresource Integrity: The resource '"+meta.URL+"' has an integrity attribute, but the resource requires the request to be CORS enabled to check the integrity, and it is not. The resource has been blocked because the integrity cannot be enforced.")
+			return nil, meta, errors.New("the integrity of " + meta.URL + " can't be checked")
+		}
 		if sriErr := fetch.VerifySRI(from.integrity, res.Body); sriErr != nil {
 			meta.Mismatch = true
 			return nil, meta, sriErr

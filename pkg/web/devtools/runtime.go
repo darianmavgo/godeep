@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"godeep/pkg/web/content"
@@ -28,20 +29,26 @@ type scripts struct {
 	w        *world // of the page shown; nil until it is needed
 	worlds   int    // counts them
 	objects  int
-	nodes    []*dom.Node // $0 to $4
+	picked   []pick // $0 to $4
 	compiled map[int]*v8.Code
 	bindings []binding
+	frames   []*world // of the pages in its frames
+	unframe  func()   // ends the watch for those
+	quiet    bool     // begin tells of them all together
+	stack    int      // of setMaxCallStackSizeToCapture; 0: as many as usual
 	others   []*world // isolated ones of the page shown
 	aparts   []*apart // scripts for those of new documents
 	size     uint64   // what heap said last, of counted, which it asks again after count
 	counted  *js.Runtime
 	count    time.Time
+
+	early func()   // ends keep's
+	kept  sync.Map // of each *js.Runtime that isn't shown yet what ends its keeping
 }
 
 func newRuntime(s *Session) Part {
 	r := &scripts{s: s, compiled: map[int]*v8.Code{}}
 	s.run = r
-	none := func(*Call) (any, error) { return nil, nil }
 	return Part{
 		Commands: Commands{
 			"enable":                          r.enable,
@@ -64,14 +71,32 @@ func newRuntime(s *Session) Part {
 			"removeBinding":                   r.removeBinding,
 			"setCustomObjectFormatterEnabled": r.needsOn,
 			"setMaxCallStackSizeToCapture":    r.setStackSize,
-			"setAsyncCallStackDepth":          none,
+			"setAsyncCallStackDepth":          func(c *Call) (any, error) { return s.debug.setDepth(c) },
 		},
 		Page:  r.page,
-		Close: r.leave,
+		Close: func() { r.leave(); r.keep(false) },
+	}
+}
+
+// keep has new documents keep what their scripts log until begin is there to tell of it.
+// Without a listener they let go of the objects in it.
+func (r *scripts) keep(yes bool) {
+	if r.early != nil {
+		r.early()
+		r.early = nil
+		r.kept.Clear()
+	}
+	if yes {
+		none := func(*js.Message) {}
+		r.early = r.s.target.Watch().Begin(func(rt any) {
+			_, stop := rt.(*js.Runtime).Watch(&js.Watcher{Said: none, Revoked: none})
+			r.kept.Store(rt, stop)
+		})
 	}
 }
 
 var errRuntimeOff = errors.New("Runtime agent is not enabled")
+var errNoContext = errors.New("Cannot find default execution context")
 
 func (r *scripts) setStackSize(c *Call) (any, error) {
 	var in struct {
@@ -86,12 +111,14 @@ func (r *scripts) setStackSize(c *Call) (any, error) {
 	if !r.on {
 		return nil, errRuntimeOff
 	}
-	if r.w != nil {
-		n := in.Size
-		if n == 0 {
-			n = -1
-		}
-		r.w.page.Runtime.SetStackSize(n)
+	if r.stack = in.Size; r.stack == 0 {
+		r.stack = -1
+	}
+	for _, w := range r.mains() {
+		w.page.Runtime.SetStackSize(r.stack)
+	}
+	if h := r.s.shared.Load(); h != nil {
+		h.chain()
 	}
 	return nil, nil
 }
@@ -107,48 +134,71 @@ func (r *scripts) needsOn(*Call) (any, error) {
 func (r *scripts) world() (*world, error) {
 	p := r.s.page
 	if p == nil {
-		return nil, errors.New("Cannot find default execution context")
+		return nil, errNoContext
 	}
-	if r.w != nil {
+	if r.w != nil && r.w.page == p {
 		return r.w, nil
 	}
 	if err := p.EnsureJS(); err != nil {
 		return nil, err
 	}
+	if h := r.s.shared.Load(); h != nil {
+		h.engine(p.Runtime.V8())
+	}
 	r.w = r.newWorld(p, newInspector(p.Runtime))
+	r.watchFrames(p)
 	return r.w, nil
 }
 
 func (r *scripts) leave() {
-	if r.w != nil && r.w.stop != nil {
-		r.w.stop()
+	if r.unframe != nil {
+		r.unframe()
+		r.unframe = nil
 	}
+	r.deaf()
 	for _, w := range r.all() {
 		clear(w.bound)
 	}
-	r.w, r.others, r.counted = nil, nil, nil
+	r.w, r.frames, r.others, r.counted = nil, nil, nil, nil
+}
+
+// deaf ends what listen began.
+func (r *scripts) deaf() {
+	for _, w := range r.mains() {
+		if w.stop != nil {
+			w.stop()
+			w.stop = nil
+		}
+	}
 }
 
 func (r *scripts) page(*content.Page) {
 	r.leave()
 	clear(r.compiled)
-	r.nodes = nil
+	r.picked = nil
 	if r.on {
 		r.s.Event("Runtime.executionContextsCleared", nil)
-		r.begin()
+		r.begin(true)
 	}
 	if r.s.page == nil {
 		return
 	}
 	for _, a := range r.aparts {
-		_ = r.runApart(*a)
+		for _, w := range append([]*world{nil}, r.frames...) {
+			p := r.s.page
+			if w != nil {
+				p = w.page
+			}
+			_ = r.runApart(*a, p)
+		}
 	}
 }
 
 func (r *scripts) enable(*Call) (any, error) {
 	if !r.on {
 		r.on = true
-		r.begin()
+		r.keep(true)
+		r.begin(false)
 	}
 	return nil, nil
 }
@@ -156,41 +206,31 @@ func (r *scripts) enable(*Call) (any, error) {
 func (r *scripts) disable(*Call) (any, error) {
 	if r.on {
 		r.on, r.bindings = false, nil
+		r.keep(false)
 		clear(r.compiled)
-		if r.w != nil && r.w.stop != nil {
-			r.w.stop()
-			r.w.stop = nil
-		}
+		r.deaf()
 		for _, w := range r.all() {
 			clear(w.objects)
 			clear(w.groups)
 			clear(w.bound)
 			w.last = value.Undefined()
 		}
-		r.s.Event("Runtime.executionContextsCleared", nil)
 	}
 	return nil, nil
 }
 
-// begin tells of the page's world, and of what its scripts have said.
-func (r *scripts) begin() {
-	w, err := r.world()
-	if err != nil {
+// begin tells of the page's world, and of what its scripts have said. here is whether it was
+// said while the client listened, which is told with previews of the objects in it.
+func (r *scripts) begin(here bool) {
+	r.quiet = true
+	_, err := r.world()
+	if r.quiet = false; err != nil {
 		return
 	}
-	for _, w := range r.all() {
+	for _, w := range slices.Backward(r.all()) {
 		r.announce(w)
 	}
-	before, stop := w.page.Runtime.Watch(&js.Watcher{
-		Said: func(m *js.Message) { r.said(w, m, true) },
-		Revoked: func(m *js.Message) {
-			r.s.Event("Runtime.exceptionRevoked", map[string]any{"reason": "Handler added to rejected promise", "exceptionId": m.ID})
-		},
-	})
-	w.stop = stop
-	for _, m := range before {
-		r.said(w, m, false)
-	}
+	r.earlier(here)
 }
 
 func (r *scripts) unique(w *world) string { return r.s.LoaderID() + "." + strconv.Itoa(w.id) }
@@ -202,9 +242,12 @@ func (r *scripts) said(w *world, m *js.Message, previewed bool) {
 	rt := w.page.Runtime
 	rt.Mute(func() {
 		if m.Type == "" {
-			d := &exceptionDetails{ID: m.ID, Text: m.Text, Line: max(m.Line, 0), Column: max(m.Column, 0), URL: m.URL, Stack: trace(rt, m.Frames), World: w.id}
+			d := &exceptionDetails{ID: m.ID, Text: m.Text, Line: max(m.Line, 0), Column: max(m.Column, 0), URL: m.URL, Stack: trace(rt, m.Frames, m.Led), World: w.id}
 			if m.Script != nil {
 				d.Script = strconv.Itoa(m.Script.ID)
+			}
+			if len(m.Frames) > 0 { // where the error was made, not where it was thrown
+				d.Line, d.Column, d.Script = m.Frames[0].Line, m.Frames[0].Column, strconv.Itoa(m.Frames[0].Script.ID)
 			}
 			if len(m.Args) > 0 {
 				d.Exception, _ = w.remote(m.Args[0], "console", wrapAs(false, previewed))
@@ -242,7 +285,14 @@ func (r *scripts) said(w *world, m *js.Message, previewed bool) {
 			}
 		}
 		e := map[string]any{"type": m.Type, "args": args, "executionContextId": w.id, "timestamp": ms(m.Time)}
-		if t := trace(rt, m.Frames); t != nil {
+		if t := trace(rt, m.Frames, m.Led); t != nil {
+			switch m.Type {
+			case "assert", "error", "trace", "warning":
+			default: // the client can ask for the rest
+				if t = trace(rt, m.Frames, nil); m.Led != nil && rt.V8().ChainDepth() > 0 {
+					t = chained(rt, m.Frames, "", m.Led, 0)
+				}
+			}
 			e["stackTrace"] = t
 		}
 		if m.Console != "" {
@@ -388,7 +438,7 @@ func (h *how) group() string {
 func (r *scripts) evaluate(c *Call) (result any, err error) {
 	var in struct {
 		how
-		Expression string  `json:"expression"`
+		Expression string  `json:"expression" need:""`
 		World      *int    `json:"contextId"`
 		Timeout    float64 `json:"timeout"`
 		Repl       bool    `json:"replMode"`
@@ -584,7 +634,7 @@ type property struct {
 
 func (r *scripts) getProperties(c *Call) (result any, err error) {
 	var in struct {
-		Object     string `json:"objectId"`
+		Object     string `json:"objectId" need:""`
 		Own        bool   `json:"ownProperties"`
 		Accessors  bool   `json:"accessorPropertiesOnly"`
 		Preview    bool   `json:"generatePreview"`
@@ -685,7 +735,7 @@ func (r *scripts) getProperties(c *Call) (result any, err error) {
 
 func (r *scripts) releaseObject(c *Call) (any, error) {
 	var in struct {
-		Object string `json:"objectId"`
+		Object string `json:"objectId" need:""`
 	}
 	if err := c.Bind(&in); err != nil {
 		return nil, err
@@ -701,7 +751,7 @@ func (r *scripts) releaseObject(c *Call) (any, error) {
 
 func (r *scripts) releaseGroup(c *Call) (any, error) {
 	var in struct {
-		Group string `json:"objectGroup"`
+		Group string `json:"objectGroup" need:""`
 	}
 	if err := c.Bind(&in); err != nil {
 		return nil, err
@@ -805,6 +855,10 @@ func (r *scripts) runScript(c *Call) (result any, err error) {
 func (r *scripts) discard(*Call) (any, error) {
 	if r.s.page != nil && r.s.page.Runtime != nil {
 		r.s.page.Runtime.ForgetMessages()
+		r.s.page.ForgetSaid()
+		for _, w := range r.frames {
+			w.page.Runtime.ForgetMessages()
+		}
 	}
 	return nil, nil
 }
@@ -816,6 +870,9 @@ func (r *scripts) heap(*Call) (any, error) {
 		r.size = 0
 	} else if start := time.Now(); r.counted != p.Runtime || start.After(r.count) {
 		r.size, r.counted = p.Runtime.Size(), p.Runtime
+		for _, w := range r.frames {
+			r.size += w.page.Runtime.Size()
+		}
 		r.count = start.Add(20 * time.Since(start))
 	}
 	return map[string]any{"usedSize": r.size, "totalSize": r.size, "embedderHeapUsedSize": 0, "backingStorageSize": 0}, nil
@@ -979,8 +1036,8 @@ func (r *scripts) asked(ctx context.Context, w *world, a []value.Value) value.Va
 	case "last":
 		return w.last
 	case "node":
-		if i := int(arg(1).ToNumber()); i < len(r.nodes) {
-			v, _ := w.page.Runtime.NodeValue(ctx, r.nodes[i])
+		if i := int(arg(1).ToNumber()); i < len(r.picked) {
+			v := r.picked[i](ctx, w)
 			return v
 		}
 	case "inspect", "copy", "queryObjects":
@@ -1007,24 +1064,28 @@ func (r *scripts) asked(ctx context.Context, w *world, a []value.Value) value.Va
 
 // InspectNode makes n what $0 is in the console.
 func (s *Session) InspectNode(n *dom.Node) {
-	r := s.run
-	r.nodes = append([]*dom.Node{n}, r.nodes[:min(len(r.nodes), 4)]...)
+	s.inspect(func(ctx context.Context, w *world) value.Value {
+		v, _ := w.page.NodeValue(ctx, n, s.Nodes().Page(n))
+		return v
+	})
 }
 
-// NodeObject is n as a value of the page's scripts, for commands such as
+// pick is something that the user picked in a panel, looked up when the console asks.
+type pick func(ctx context.Context, w *world) value.Value
+
+func (s *Session) inspect(p pick) {
+	r := s.run
+	r.picked = append([]pick{p}, r.picked[:min(len(r.picked), 4)]...)
+}
+
+// NodeObject is n as a value of the scripts of its page, for commands such as
 // DOM.resolveNode. The object belongs to the group.
 func (s *Session) NodeObject(n *dom.Node, group string) (o *RemoteObject, err error) {
-	w, err := s.run.world()
+	w, err := s.run.of(s.Nodes().Page(n))
 	if err != nil {
 		return nil, err
 	}
-	w.page.Runtime.Do(false, 0, func(ctx context.Context) {
-		var v value.Value
-		if v, err = w.page.Runtime.NodeValue(ctx, n); err == nil {
-			o, err = w.remote(v, group, idOnly)
-		}
-	})
-	return o, err
+	return s.run.nodeObject(w, n, w.page, group)
 }
 
 // Wrap is v as the protocol has it, with a preview if wanted. An object gets an id, which
@@ -1040,8 +1101,8 @@ func (s *Session) Wrap(v value.Value, group string, preview bool) (o *RemoteObje
 
 // ReleaseGroup forgets the objects of a group.
 func (s *Session) ReleaseGroup(group string) {
-	if s.run.w != nil {
-		s.run.w.release(group)
+	for _, w := range s.run.all() {
+		w.release(group)
 	}
 }
 
@@ -1061,11 +1122,11 @@ func (s *Session) FunctionPlace(v value.Value) (script string, line, column int,
 
 // ObjectNode is the node that has the object's id, or an error as Chromium's.
 func (s *Session) ObjectNode(id string) (*dom.Node, error) {
-	_, o, err := s.run.object(id)
+	w, o, err := s.run.object(id)
 	if err != nil {
 		return nil, err
 	}
-	n := js.NodeOf(o.v)
+	n := w.page.Runtime.NodeBehind(o.v)
 	if n == nil {
 		return nil, errors.New("Object id doesn't reference a Node")
 	}

@@ -49,7 +49,7 @@ func (g *gesture) after(d time.Duration, next func()) {
 	})
 }
 
-func within(p *content.Page, x, y float64) bool {
+func insidePage(p *content.Page, x, y float64) bool {
 	w, h, _, _ := p.Viewport()
 	return x >= 0 && y >= 0 && x < w && y < h
 }
@@ -81,7 +81,7 @@ func (in *input) tap(c *Call) (any, error) {
 		return nil, invalid("Duration must be non-negative")
 	case n < 0:
 		return nil, invalid("Tap count must be non-negative")
-	case c.Page != nil && !within(c.Page, a.X, a.Y):
+	case c.Page != nil && !insidePage(c.Page, a.X, a.Y):
 		return nil, invalid("Position out of bounds")
 	case !sources[a.Source]:
 		return nil, invalid("Unknown gestureSourceType")
@@ -172,7 +172,7 @@ func (in *input) scroll(c *Call) (any, error) {
 		return nil, invalid("Repeat count must be non-negative")
 	case delay < 0:
 		return nil, invalid("Repeat delay must be non-negative")
-	case c.Page != nil && !within(c.Page, a.X, a.Y):
+	case c.Page != nil && !insidePage(c.Page, a.X, a.Y):
 		return nil, invalid("Position out of bounds")
 	case !sources[a.Source]:
 		return nil, invalid("Unknown gestureSourceType")
@@ -299,7 +299,7 @@ func (in *input) pinch(c *Call) (any, error) {
 		return nil, invalid("scaleFactor must be between 0.001 and 1000")
 	case speed <= 0 || speed > 1000000:
 		return nil, invalid("relativeSpeed must be between 1 and 1000000")
-	case c.Page != nil && !within(c.Page, a.X, a.Y):
+	case c.Page != nil && !insidePage(c.Page, a.X, a.Y):
 		return nil, invalid("Position out of bounds")
 	case !sources[a.Source]:
 		return nil, invalid("Unknown gestureSourceType")

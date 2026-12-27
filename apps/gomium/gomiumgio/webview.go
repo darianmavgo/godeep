@@ -213,6 +213,7 @@ func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fet
 		AsyncImages:    true,
 		OnUpdate:       w.poke,
 		OnLive:         onLive,
+		Begins:         w.toolsBegin,
 		Load:           load,
 		Emulation:      w.device.Load(),
 		PixelRatio:     view.scale,
@@ -699,7 +700,7 @@ func (w *Tab) webView(gtx layout.Context) {
 		// Keys and clicks come first: what is typed shows in this frame, and
 		// the page's own tasks run in the next.
 		var typed bool
-		if early, typed = w.earlyEvents(gtx); typed {
+		if early, typed = w.earlyEvents(gtx); typed || ws.heldFirst() {
 			gtx.Execute(op.InvalidateCmd{})
 			break
 		}

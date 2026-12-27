@@ -33,7 +33,7 @@
   if (typeof __namedProps === "function") {
     __namedProps(named, (key) => {
       const doc = g.document;
-      if (!doc || /[\0-\x1f]/.test(key)) return undefined;
+      if (!doc || /[\0-\x1f]/.test(key) || key in EventTarget.prototype) return undefined;
       if (/^(0|[1-9]\d{0,8})$/.test(key)) {
         const el = frameEls()[key];
         if (el) return _int.__windowIn(el);
@@ -56,9 +56,6 @@
   if (host("worker", "inside") !== true) { // 42_worker.js has the global object of a worker
     for (const o of [Window.prototype, named, EventTarget.prototype]) _int.__fixProto(o);
     _int.__fixProto(g, true);
-  }
-  for (const m of ["addEventListener", "removeEventListener", "dispatchEvent"]) {
-    define(Window.prototype, m, EventTarget.prototype[m]);
   }
   _int.__defineHandlers(g, _int.__handlerNames.concat([
     "onhashchange", "onpopstate", "onunload", "onbeforeunload", "onmessage",
@@ -2624,6 +2621,7 @@
     get _asks() { return host("sheet", "container", 0, rulePrelude(this._text).replace(/^@container\s*/i, "")) || ["", "", ""]; }
     get _head() { return "@container " + this._asks[0]; }
   }
+  class CSSStartingStyleRule extends CSSGroupingRule {}
   class CSSLayerBlockRule extends CSSGroupingRule { get name() { return rulePrelude(this._text).replace(/^@layer\s*/i, ""); } }
   class CSSLayerStatementRule extends CSSRule {
     get nameList() { return Object.freeze(this._text.replace(/^@layer\s*|\s*;$/gi, "").split(/\s*,\s*/)); }
@@ -2718,7 +2716,7 @@
     _rebuild() { this._set(rulePrelude(this._text) + " { " + this._list.map((r) => r._text).join(" ") + " }"); }
   }
   const ruleKinds = {
-    media: CSSMediaRule, supports: CSSSupportsRule, container: CSSContainerRule, layer: CSSLayerBlockRule, import: CSSImportRule, property: CSSPropertyRule,
+    media: CSSMediaRule, supports: CSSSupportsRule, container: CSSContainerRule, layer: CSSLayerBlockRule, "starting-style": CSSStartingStyleRule, import: CSSImportRule, property: CSSPropertyRule,
     "font-face": CSSFontFaceRule, keyframes: CSSKeyframesRule, "-webkit-keyframes": CSSKeyframesRule,
   };
   function makeRule(text, sheet, parent) {
@@ -2816,7 +2814,7 @@
     }
   }
   for (const [n, C] of Object.entries({
-    CSSRuleList, MediaList, CSSRule, CSSStyleRule, CSSGroupingRule, CSSConditionRule, CSSMediaRule, CSSSupportsRule, CSSContainerRule, CSSLayerBlockRule, CSSLayerStatementRule,
+    CSSRuleList, MediaList, CSSRule, CSSStyleRule, CSSGroupingRule, CSSConditionRule, CSSMediaRule, CSSSupportsRule, CSSContainerRule, CSSLayerBlockRule, CSSStartingStyleRule, CSSLayerStatementRule,
     CSSImportRule, CSSPropertyRule, CSSFontFaceRule, CSSKeyframesRule, CSSKeyframeRule, StyleSheet, CSSStyleSheet,
   })) define(g, n, C);
   const sheetMap = new WeakMap();
@@ -4819,7 +4817,7 @@
     if (kind === "2d") {
       if (webglCtxs.has(canvas)) return null;
       let c = canvasCtxs.get(canvas);
-      if (!c) { c = new CanvasRenderingContext2D(canvas, attrs); canvasCtxs.set(canvas, c); }
+      if (!c) { c = new CanvasRenderingContext2D(canvas, attrs); canvasCtxs.set(canvas, c); _int.__place("canvasContextCreated"); }
       return c;
     }
     if (kind === "webgl" || kind === "experimental-webgl" || kind === "webgl2") {
@@ -4828,6 +4826,7 @@
       if (!c) {
         c = kind === "webgl2" ? new WebGL2RenderingContext(canvas, attrs) : new WebGLRenderingContext(canvas, attrs, 1);
         webglCtxs.set(canvas, c);
+        _int.__place("canvasContextCreated");
       }
       return c;
     }
@@ -5282,6 +5281,7 @@
     return id < 0 ? g : windowOf(id);
   });
   define(g, "close", () => {
+    _int.__place("DOMWindow.close");
     define(g, "closed", true);
     host("windowClose");
   });
@@ -5442,7 +5442,7 @@
       ...(mode.gpc ? { globalPrivacyControl: !!mode.gpcOn } : {}),
       userActivation: { get hasBeenActive() { return !!host("windowActive").ever; }, get isActive() { return !!host("windowActive").now; } },
       wakeLock: new WakeLock(wakeLockSecret),
-      geolocation: { getCurrentPosition(ok, err) { if (device?.place && !_int.__insecure) tellPlace(ok, err); else if (err) err({ code: 1, message: _int.__insecure ? "Only secure origins are allowed (see: https://goo.gl/Y0ZkNV)." : "User denied Geolocation", PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 }); }, watchPosition(ok, err) { if (!device?.place || _int.__insecure) return 0; watches.set(++watched, [ok, err]); tellPlace(ok, err); return watched; }, clearWatch(id) { watches.delete(id); } },
+      geolocation: { getCurrentPosition(ok, err) { _int.__place("Geolocation.getCurrentPosition"); if (device?.place && !_int.__insecure) tellPlace(ok, err); else if (err) err({ code: 1, message: _int.__insecure ? "Only secure origins are allowed (see: https://goo.gl/Y0ZkNV)." : "User denied Geolocation", PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 }); }, watchPosition(ok, err) { _int.__place("Geolocation.watchPosition"); if (!device?.place || _int.__insecure) return 0; watches.set(++watched, [ok, err]); tellPlace(ok, err); return watched; }, clearWatch(id) { watches.delete(id); } },
       mediaCapabilities: { decodingInfo() { return Promise.resolve({ supported: true, smooth: true, powerEfficient: true }); }, encodingInfo() { return Promise.resolve({ supported: true, smooth: true, powerEfficient: true }); } },
       mediaSession: { metadata: null, playbackState: "none", setActionHandler() {}, setPositionState() {} },
       scheduling: { isInputPending() { return false; } },
@@ -5633,7 +5633,7 @@
     "CSSLayerStatementRule CSSMarginRule CSSMathClamp CSSMathInvert CSSMathMax CSSMathMin CSSMathNegate CSSMathProduct CSSMathSum CSSMathValue " +
     "CSSMatrixComponent CSSNamespaceRule CSSNestedDeclarations CSSNumericArray CSSNumericValue CSSPageRule CSSPerspective CSSPositionTryDescriptors " +
     "CSSPositionTryRule CSSPositionValue CSSPseudoElement CSSRotate CSSRuleList CSSScale CSSScopeRule CSSSkew CSSSkewX CSSSkewY " +
-    "CSSStartingStyleRule CSSStyleValue CSSTransformComponent CSSTransformValue CSSTransition CSSTranslate CSSUnitValue CSSUnparsedValue " +
+    "CSSStyleValue CSSTransformComponent CSSTransformValue CSSTransition CSSTranslate CSSUnitValue CSSUnparsedValue " +
     "CSSVariableReferenceValue CSSViewTransitionRule Cache CacheStorage CanvasPaintEvent CaptureController CaretPosition " +
     "ChapterInformation CharacterBoundsUpdateEvent ClipboardChangeEvent ClipboardItem CommandEvent " +
     "ContentVisibilityAutoStateChangeEvent CookieChangeEvent CookieStore CookieStoreManager CrashReportContext CreateMonitor CropTarget " +

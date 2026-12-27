@@ -251,7 +251,7 @@ func (p *Page) recolor(moves []css.Move) {
 	}
 	layout.Recolor(p.lastBox, func(n *dom.Node) (color.NRGBA, bool) {
 		who := mover{n: n}
-		if n.Tag == "::before" || n.Tag == "::after" {
+		if n.Tag == "::before" || n.Tag == "::after" || n.Tag == "::backdrop" {
 			who = mover{n.Parent, n.Tag}
 		}
 		c, ok := of[who]

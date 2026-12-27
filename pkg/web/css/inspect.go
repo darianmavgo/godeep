@@ -140,6 +140,9 @@ func (in *Inspector) For(n *dom.Node) (own []Matched, pseudo map[string][]Matche
 						continue
 					}
 				}
+				if k.r.starts && !n.StartsIn(k.r.Sel.PseudoElem) {
+					continue
+				}
 				near, ok := k.r.matches(n, scope)
 				if !ok || k.r.In != nil && !holdsFor(k.r.In, n, k.r.Sel.PseudoElem != "") {
 					continue
@@ -334,7 +337,7 @@ func hintsOf(n *dom.Node) (out [][2]string) {
 	if n.HasAttr("dir") {
 		if d := dirOf(n); d != "" {
 			hint("direction", d)
-			hint("unicode-bidi", "isolate")
+			hint("unicode-bidi", isolation(n))
 		}
 	}
 	hints(n, hint)
@@ -499,10 +502,8 @@ func (in *Inspector) Asks(n, container *dom.Node) bool {
 	for _, m := range own {
 		for i := range m.Rule.sels {
 			for _, q := range m.Rule.sels[i].r.In {
-				for _, q := range append([]containerQuery{q}, q.or...) {
-					if of, _ := containerFor(n.Above(), &q); of == container {
-						return true
-					}
+				if of, _ := containerFor(n.Above(), &q); of == container { // of a list Chromium takes the first
+					return true
 				}
 			}
 		}

@@ -22,7 +22,8 @@ type tie struct {
 	size   [2]float64 // of the area
 	whole  [2]float64 // the size of the box
 	flip   [2]bool
-	fits   bool // there was room for it
+	fits   bool  // there was room for it
+	place  int32 // see Box.Place
 }
 
 // align is where something size long goes between from and to.
@@ -129,6 +130,7 @@ func (e *engine) anchorScope(n *dom.Node, name string) *dom.Node {
 
 // lookIn puts the last anchor in b that is one into a.
 func (e *engine) lookIn(c *absChild, b *Box, pinned bool, is func(*dom.Node) bool, a *anchored) {
+	b.open()
 	if b == nil || b.Node == c.node && !b.Anon {
 		return
 	}
@@ -188,9 +190,11 @@ func (e *engine) placeTied(c *absChild, st *css.Style, x, y, w, h float64) {
 		return a
 	}
 	mark := len(e.pending)
+	place := int32(0)
 	try := func(one css.Try) bool {
 		e.pending = e.pending[:mark]
 		t, as := tieOf(st, one, w, h, find)
+		t.place = place
 		e.placeBy(c, as, x+t.at[0], y+t.at[1], t.size[0], t.size[1], t)
 		return t.fits
 	}
@@ -198,14 +202,23 @@ func (e *engine) placeTied(c *absChild, st *css.Style, x, y, w, h float64) {
 	if st.Anchor != nil {
 		tries = st.Anchor.Try
 	}
+	if at := c.node.PlacedAt(); at >= 0 { // the developer tools say so
+		one := css.Try{}
+		if at > 0 && at <= len(tries) && !tries[at-1].Gone {
+			one, place = tries[at-1], int32(at)
+		}
+		try(one)
+		return
+	}
 	if try(css.Try{}) || len(tries) == 0 {
 		return
 	}
-	for _, one := range tries {
-		if try(one) {
+	for i, one := range tries {
+		if place = int32(i + 1); !one.Gone && try(one) {
 			return
 		}
 	}
+	place = 0
 	try(css.Try{})
 }
 
@@ -354,4 +367,72 @@ func tieOf(st *css.Style, one css.Try, w, h float64, find func(string) anchored)
 		}
 	}
 	return t, &cp
+}
+
+// AnchorFor is the element that n, which is placed out of the flow, goes by: that with this
+// name, or its default one if name is nil. styles are those it was laid out with.
+func AnchorFor(styles map[*dom.Node]*css.Style, n *dom.Node, name *string) *dom.Node {
+	st := styles[n]
+	if st == nil || !outOfFlow(st) {
+		return nil
+	}
+	want := ""
+	if name != nil {
+		want = *name
+	} else if want = st.Anchor.Default(); want == "none" {
+		if a := st.Anchor; a == nil || a.To != "" || !a.CenterX && !a.CenterY {
+			return nil
+		}
+		want = ""
+	}
+	in := n.Above() // the box that n is placed in
+	for ; in != nil; in = in.Above() {
+		if s := styles[in]; s != nil && (holdsFixed(s) || st.Position == "absolute" && holdsAbsolute(s)) {
+			break
+		}
+	}
+	e := &engine{styles: styles}
+	is := func(o *dom.Node) bool { return o == n.Opener }
+	if want != "" {
+		scope := e.anchorScope(n, want)
+		is = func(o *dom.Node) bool {
+			s := styles[o]
+			return s.Anchor != nil && slices.Contains(s.Anchor.Names, want) && e.anchorScope(o, want) == scope
+		}
+	}
+	top := in
+	if top == nil {
+		top = n.Root()
+		for top.ShadowHost != nil {
+			top = top.ShadowHost.Root()
+		}
+	}
+	var found *dom.Node
+	after := false // n has been passed: what is out of the flow is laid out later than n
+	var walk func(o *dom.Node)
+	walk = func(o *dom.Node) {
+		if o == n {
+			after = true
+			return
+		}
+		if o.Type == dom.TypeElement {
+			s := styles[o]
+			if s == nil || s.Display == "none" || o != in && after && outOfFlow(s) {
+				return
+			}
+			if o != in && s.Display != "contents" && is(o) {
+				found = o
+			}
+		}
+		if o.ShadowRoot != nil {
+			for _, c := range o.ShadowRoot.Children {
+				walk(c)
+			}
+		}
+		for _, c := range o.Children {
+			walk(c)
+		}
+	}
+	walk(top)
+	return found
 }

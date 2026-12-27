@@ -5,6 +5,7 @@ import (
 	"maps"
 	"math"
 	"slices"
+	"strings"
 	"unicode/utf16"
 	"weak"
 
@@ -24,26 +25,29 @@ type Nodes struct {
 	on    bool
 	white bool // text of only white space counts
 
-	last  int
-	byID  map[int]*bound
-	doc   map[*dom.Node]*bound
-	loose []map[*dom.Node]*bound      // the trees that are not in the document
-	pages map[*dom.Node]*content.Page // by their documents
-	parts map[partOf]*dom.Node
+	last    int
+	byID    map[int]*bound
+	doc     map[*dom.Node]*bound
+	loose   []map[*dom.Node]*bound      // the trees that are not in the document
+	listed  []map[*dom.Node]*bound      // those of loose that only getDetachedDomNodes has made
+	pages   map[*dom.Node]*content.Page // by their documents
+	parts   map[partOf]*dom.Node
+	insides map[*dom.Node]*dom.Node // what the browser's own controls have in them (shadowOf)
+	players map[*dom.Node]*player   // what videos and sounds showed last
 
-	past    history // what the client has changed
-	steps   int     // of the command that runs
+	past    history     // what the client has changed
+	held    []*dom.Node // popovers that are open for the client
+	over    []*dom.Node // the top layer that it was told of
+	steps   int         // of the command that runs
 	editing bool
 	moved   *dom.Node // by the step that was just done: it is that one that is told to have moved
 
-	waits, inside bool // Follow is to run, or runs
+	waits, inside bool  // Follow is to run, or runs
+	restyled      []int // whose style attributes have changed in this Follow
 
 	lastBackend int
 	backend     map[weak.Pointer[dom.Node]]int
 	byBackend   map[int]weak.Pointer[dom.Node]
-
-	// OfObject is the node that a remote object of Runtime stands for. Runtime sets it.
-	OfObject func(objectID string) (*dom.Node, error)
 	// OnAttributes are told of an element that the client knows whose attributes have
 	// changed: CSS tells of its style attribute then.
 	OnAttributes []func(*dom.Node)
@@ -67,16 +71,17 @@ type bound struct {
 	parts                  []*bound // its pseudo-elements
 
 	// What it was told of.
-	attrs []string
-	text  string
-	slots []backendNode
-	moves bool // it can be scrolled
+	attrs  []string
+	text   string
+	slots  []backendNode
+	moves  bool // it can be scrolled
+	starts bool // it appeared with rules of @starting-style
 }
 
 // Nodes is what the client of s knows of the document.
 func (s *Session) Nodes() *Nodes {
 	if s.nodes == nil {
-		s.nodes = &Nodes{s: s, OfObject: s.ObjectNode, parts: map[partOf]*dom.Node{}, backend: map[weak.Pointer[dom.Node]]int{}, byBackend: map[int]weak.Pointer[dom.Node]{}}
+		s.nodes = &Nodes{s: s, parts: map[partOf]*dom.Node{}, insides: map[*dom.Node]*dom.Node{}, players: map[*dom.Node]*player{}, backend: map[weak.Pointer[dom.Node]]int{}, byBackend: map[int]weak.Pointer[dom.Node]{}}
 		s.nodes.forget()
 	}
 	return s.nodes
@@ -84,9 +89,11 @@ func (s *Session) Nodes() *Nodes {
 
 // forget drops all that the client knows.
 func (t *Nodes) forget() {
-	t.byID, t.doc, t.loose = map[int]*bound{}, map[*dom.Node]*bound{}, nil
+	t.byID, t.doc, t.loose, t.listed = map[int]*bound{}, map[*dom.Node]*bound{}, nil, nil
 	t.pages = map[*dom.Node]*content.Page{}
 	maps.DeleteFunc(t.parts, func(k partOf, _ *dom.Node) bool { return t.Page(k.host) == nil })
+	maps.DeleteFunc(t.insides, func(k, _ *dom.Node) bool { return t.Page(k) == nil })
+	maps.DeleteFunc(t.players, func(k *dom.Node, _ *player) bool { return t.Page(k) == nil })
 	for n, id := range t.backend {
 		if n.Value() == nil {
 			delete(t.backend, n)
@@ -157,10 +164,7 @@ func (t *Nodes) Find(r NodeRef) (*dom.Node, error) {
 		}
 		return nil, errors.New("No node found for given backend id")
 	case r.ObjectID != nil:
-		if t.OfObject == nil {
-			return nil, errors.New("Invalid remote object id")
-		}
-		return t.OfObject(*r.ObjectID)
+		return t.s.ObjectNode(*r.ObjectID)
 	}
 	return nil, errors.New("Either nodeId, backendNodeId or objectId must be specified")
 }
@@ -380,6 +384,7 @@ type node struct {
 	Compat        string         `json:"compatibilityMode,omitempty"`
 	Slot          *backendNode   `json:"assignedSlot,omitempty"`
 	Scrolls       bool           `json:"isScrollable,omitempty"`
+	Starts        bool           `json:"affectedByStartingStyles,omitempty"`
 }
 
 // backendNode is DOM.BackendNode.
@@ -461,13 +466,17 @@ func shortText(s string) string {
 
 func attributes(n *dom.Node) []string {
 	l := make([]string, 0, 2*len(n.Attr))
-	for _, k := range n.AttrNames() {
-		l = append(l, k, n.Attr[k])
+	for _, k := range n.MarkedNames() { // what a field holds is no attribute
+		v, _ := n.Marked(k)
+		l = append(l, k, v)
 	}
 	return l
 }
 
 func shadowType(n *dom.Node) string {
+	if n.Attr["mode"] == uaMode {
+		return uaMode
+	}
 	if n.Attr["mode"] == "closed" || n.Attr["made"] == "closed" {
 		return "closed"
 	}
@@ -503,6 +512,8 @@ func (t *Nodes) build(n *dom.Node, depth int, pierce bool, m map[*dom.Node]*boun
 		v.LocalName, v.SVG = n.Tag, n.NS == "svg"
 		b.attrs = attributes(n)
 		v.Attributes = &b.attrs
+		b.starts = t.starts(n)
+		v.Starts = b.starts
 		if tag := pseudoType[n.Tag]; tag != "" {
 			v.PseudoType = tag
 			break
@@ -513,8 +524,8 @@ func (t *Nodes) build(n *dom.Node, depth int, pierce bool, m map[*dom.Node]*boun
 		if n.Parent != nil && n.Parent.Type == dom.TypeDocument && t.Page(n) != nil {
 			v.FrameID = t.FrameIDOf(n.Parent)
 		}
-		if n.ShadowRoot != nil {
-			v.Shadows, push = []*node{also(&b.shadow, n.ShadowRoot, inside)}, true
+		if root := t.shadowOf(n); root != nil {
+			v.Shadows, push = []*node{also(&b.shadow, root, inside)}, true
 		}
 		push = push || n.NS == "" && n.Tag == "link"
 		if n.NS == "" && n.Tag == "template" && n.Content != nil {
@@ -523,7 +534,7 @@ func (t *Nodes) build(n *dom.Node, depth int, pierce bool, m map[*dom.Node]*boun
 		if n.IsXML() {
 			v.XMLVersion = ptr("1.0")
 		}
-		if slot := n.AssignedSlot(); slot != nil && !t.inside { // else the slot is told of it
+		if slot := t.slotOf(n); slot != nil && !t.inside { // else the slot is told of it
 			v.Slot = ptr(t.short(slot))
 		}
 		b.parts = nil
@@ -605,12 +616,22 @@ func (t *Nodes) kids(b *bound, n *dom.Node, depth int, pierce bool, m map[*dom.N
 
 func (t *Nodes) distributed(slot *dom.Node) []backendNode {
 	l := []backendNode{}
-	for _, n := range slot.AssignedNodes() {
+	for _, n := range t.inSlot(slot) {
 		if !t.blank(n) {
 			l = append(l, t.short(n))
 		}
 	}
 	return l
+}
+
+// starts reports whether n appeared with rules of @starting-style.
+func (t *Nodes) starts(n *dom.Node) bool {
+	part := ""
+	if of, tag := PseudoOf(n); of != nil {
+		n, part = of, strings.TrimPrefix(tag, "::")
+	}
+	p := t.Page(n)
+	return p != nil && p.StartsFor(n, part)
 }
 
 // pseudoType is the protocol's name of each pseudo-element.
@@ -625,6 +646,11 @@ func (t *Nodes) pseudos(n *dom.Node) []*dom.Node {
 	}
 	var l []*dom.Node
 	tags := p.Parts(n)
+	if host := inUA(n); host != nil {
+		if tags = nil; n.Tag == "summary" && firstOf(host, "summary") == nil || n.Get("id") == "picker" && n.HasAttr("aria-hidden") {
+			tags = []string{"::marker"}
+		}
+	}
 	for tag := range pseudoType {
 		if !slices.Contains(tags, tag) {
 			delete(t.parts, partOf{n, tag})

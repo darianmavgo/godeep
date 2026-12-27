@@ -87,17 +87,8 @@ func (r *Runtime) TryPost(fn func()) bool {
 	return true
 }
 
-// PostAll is Post for what scripts can do any number of times in one go: it
-// never waits for a place. The owner goroutine may be the one that posts (the
-// page and its frames take turns on one), and would wait for itself.
-func (r *Runtime) PostAll(fn func()) {
-	o := &r.over
-	o.mu.Lock()
-	if len(o.fns) > 0 || !r.TryPost(fn) {
-		o.fns = append(o.fns, fn)
-	}
-	o.mu.Unlock()
-}
+// PostAll is Post.
+func (r *Runtime) PostAll(fn func()) { r.Post(fn) }
 
 // overflow are posted tasks that the channel has no place for yet. While there
 // are any, the next task from the channel fetches them.

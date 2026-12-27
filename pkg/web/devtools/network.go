@@ -1,6 +1,7 @@
 package devtools
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -64,6 +65,7 @@ func newNetwork(s *Session) Part {
 			"setExtraHTTPHeaders":            n.addHeaders,
 			"setBypassServiceWorker":         n.bypassWorkers,
 			"setCacheDisabled":               n.noCache,
+			"setAttachDebugStack":            n.debugStack,
 			"replayXHR":                      n.replay,
 			"loadNetworkResource":            n.load,
 		},
@@ -74,6 +76,21 @@ func newNetwork(s *Session) Part {
 func (n *network) enable(*Call) (any, error) {
 	if n.stop == nil {
 		n.stop = n.s.target.Watch().Listen(n.step)
+	}
+	return nil, nil
+}
+
+// debugStack has requests from a stopped script say where it stopped, in Chromium. Here
+// each request that a script makes says its line anyway.
+func (n *network) debugStack(c *Call) (any, error) {
+	var in struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	if in.Enabled && n.stop == nil {
+		return nil, invalid("Domain must be enabled")
 	}
 	return nil, nil
 }
@@ -229,7 +246,11 @@ func typeOfSent(t *fetch.Sent) string {
 func stackTrace(l []fetch.StackFrame) map[string]any {
 	now, later := []any{}, []any{}
 	for _, s := range l {
-		f := map[string]any{"functionName": s.Function, "scriptId": "", "url": s.URL, "lineNumber": s.Line - 1, "columnNumber": s.Column - 1}
+		id := "" // the frontend looks for the address then
+		if s.Script >= 0 {
+			id = strconv.Itoa(s.Script)
+		}
+		f := map[string]any{"functionName": s.Function, "scriptId": id, "url": s.URL, "lineNumber": s.Line - 1, "columnNumber": s.Column - 1}
 		if s.Async || len(later) > 0 {
 			later = append(later, f)
 		} else {
@@ -389,6 +410,15 @@ func (n *network) response(a *fetch.Answered) map[string]any {
 		m["securityDetails"] = d
 	}
 	timing(a.Timing, m)
+	if a.By != nil {
+		m["fromServiceWorker"], m["serviceWorkerResponseSource"], m["alternateProtocolUsage"] = true, a.By.Source, "alternativeJobWonWithoutRace"
+		if a.Led { // Blink no longer knows then
+			m["securityState"] = "unknown"
+		}
+		if a.By.Cache != "" {
+			m["cacheStorageCacheName"], m["fromDiskCache"] = a.By.Cache, true
+		}
+	}
 	return m
 }
 
@@ -430,8 +460,12 @@ func (n *network) goes(t *fetch.Sent) {
 	if led {
 		n.extra(r, t.Redirect)
 	}
+	was := r != nil
 	r = &request{id: t.ID, sent: t}
 	n.open[t.ID] = r
+	if t.Told && was {
+		return
+	}
 	shown := joined(pageHeaders(t), wire.Spelled)
 	address, fragment, _ := strings.Cut(t.URL, "#")
 	asked := map[string]any{
@@ -496,7 +530,7 @@ func sameSite(t *fetch.Sent) bool {
 func (n *network) sentExtra(r *request, headers any) {
 	e := map[string]any{
 		"requestId": r.id, "associatedCookies": associated(r.sent.Cookies), "siteHasCookieInOtherPartition": r.sent.Elsewhere, "headers": headers,
-		"connectTiming": map[string]any{"requestTime": Timestamp(r.sent.At)},
+		"connectTiming": map[string]any{"requestTime": Timestamp(cmp.Or(r.sent.Out, r.sent.At))},
 	}
 	if r.sent.Rule != "" {
 		e["appliedNetworkConditionsId"] = r.sent.Rule
@@ -598,7 +632,7 @@ func (n *network) ended(r *request, t *fetch.Ended) {
 	if r.head != nil {
 		body = max(0, body-r.head.Encoded)
 	}
-	if body > 0 && r.sent.Kind != "document" && !ahead(r.sent) { // known only now, for all parts together
+	if body > 0 && typeOfSent(r.sent) != "Document" && !ahead(r.sent) { // known only now, for all parts together
 		n.s.Event("Network.dataReceived", map[string]any{"requestId": r.id, "timestamp": Timestamp(t.At), "dataLength": 0, "encodedDataLength": body})
 	}
 	n.s.Event("Network.loadingFinished", map[string]any{"requestId": r.id, "timestamp": Timestamp(t.At), "encodedDataLength": t.WireBytes, "encodedBodyLength": body})

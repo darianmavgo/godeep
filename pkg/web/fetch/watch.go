@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"godeep/board/clock"
 	"godeep/pkg/web/cookies"
 	"godeep/pkg/web/trace"
 )
@@ -162,12 +163,14 @@ type Sent struct {
 	From      string     // who asked, a Referrer
 	By        *Initiator // nil: it isn't known
 	Priority  string     // Request.Priority
-	At        time.Time
-	Redirect  *Answered // the answer that led here
+	At        time.Time  // when it was asked for
+	Out       time.Time  // when it began to go out, zero for none that does
+	Redirect  *Answered  // the answer that led here
 	Gesture   bool
 	Cookies   []cookies.Considered // that go along or stay behind
 	Elsewhere bool                 // the site has some in another partition
 	Rule      string               // the ID of the Conditions that it goes under
+	Told      bool                 // it has been told of already, before a service worker left it to the network
 	Client    *Client              // the page that asks; nil: the browser does
 	asked     Request
 }
@@ -220,6 +223,7 @@ type StackFrame struct {
 	Function, URL string
 	Line, Column  int  // from 1
 	Async         bool // it awaits what the ones before it do
+	Script        int  // the script's number in the engine of the tab's page; 0: it's gone, -1: a frame's
 }
 
 // Answered is the head of an answer.
@@ -238,8 +242,10 @@ type Answered struct {
 	Partition  string            // a cookies.PartitionKey: where partitioned ones of it go
 	Timing     *Timing           // nil if the answer never came to that
 	TLS        *tls.ConnectionState
-	Encoded    int    // the length of the head as it came, over HTTP/1
-	Text       string // that head, if it is known
+	Encoded    int       // the length of the head as it came, over HTTP/1 and HTTP/2
+	Text       string    // that head, if it is known
+	Led        bool      // here by another answer of a worker
+	By         *ByWorker // the service worker's way to it, nil if there was none
 }
 
 // Came is a part of the body.
@@ -255,7 +261,7 @@ type Ended struct {
 	Err       error
 	Body      []byte // decoded; nil if it is longer than what is kept
 	Whole     bool   // Body is all
-	WireBytes int    // with the head and the marks of chunks, over HTTP/1
+	WireBytes int    // with the head, and the marks of chunks or frames, over HTTP/1 and HTTP/2
 	Unsent    bool   // it was offline
 	At        time.Time
 }
@@ -308,6 +314,9 @@ func PastKept(ctx context.Context) bool {
 func OnlyKept(ctx context.Context) context.Context {
 	return context.WithValue(ctx, onlyKeptKey{}, true)
 }
+
+// ForKept reports whether ctx is of OnlyKept. No service worker is asked then.
+func ForKept(ctx context.Context) bool { return ctx.Value(onlyKeptKey{}) != nil }
 
 // Watching reports whether somebody listens to what is requested with ctx.
 func Watching(ctx context.Context) bool {
@@ -370,6 +379,10 @@ type watched struct {
 	at     time.Time // of the last Sent
 	body   []byte
 	size   int
+	told   bool // see Sent.Told
+	led    bool // see Answered.Led
+	worker WorkerTimes
+	by     *ByWorker
 }
 
 // watch begins to follow r; nil if nobody may ask for it. The ID is given also when
@@ -379,7 +392,11 @@ func (f *Fetcher) watch(ctx context.Context, r Request) *watched {
 	if w == nil || r.Own {
 		return nil
 	}
-	t := &watched{w: w, id: cmp.Or(r.Name, NewID()), r: r, begun: time.Now()}
+	if h, _ := ctx.Value(handedKey{}).(*handed); h != nil && h.t.w == w && h.taken.CompareAndSwap(false, true) {
+		h.t.r = r
+		return h.t
+	}
+	t := &watched{w: w, id: cmp.Or(r.Name, NewID()), r: r, begun: clock.Now()}
 	t.times.conns = &f.numbers
 	t.document, _ = ctx.Value(documentKey{}).(string)
 	if page, cross, ok := TopLevel(ctx); ok && page != nil {
@@ -445,7 +462,8 @@ func (t *watched) goes(r *http.Request) {
 	if !t.on() {
 		return
 	}
-	t.times.starts(time.Now())
+	out := clock.Now()
+	t.times.starts(out)
 	if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" && t.r.Method != http.MethodOptions {
 		return // see asks
 	}
@@ -459,9 +477,12 @@ func (t *watched) goes(r *http.Request) {
 	if p := t.w.paceFor(r.URL); p != nil {
 		s.Rule = p.ID
 	}
-	if t.sent {
+	if s.Out = out; t.sent {
 		s.Redirect = t.last
+	} else {
+		s.At = t.begun
 	}
+	s.Told, t.told = t.told, false
 	if r.Method != t.r.Method && !(t.r.Method == "" && r.Method == http.MethodGet) {
 		s.Body = nil // a redirect made a GET of it
 	}
@@ -478,7 +499,7 @@ func (t *watched) step(method, address string, h http.Header) *Sent {
 		page = address
 	}
 	return &Sent{ID: t.id, Document: t.document, Page: page, Frame: t.frame, Kind: t.kind(), Method: method, URL: address, Header: h, Body: t.r.Body,
-		From: t.r.Referrer, By: t.r.By, Priority: t.r.Priority, At: time.Now(), Gesture: t.kind() == "document" && !t.r.Unasked, asked: t.r}
+		From: t.r.Referrer, By: t.r.By, Priority: t.r.Priority, At: clock.Now(), Gesture: t.kind() == "document" && !t.r.Unasked, asked: t.r}
 }
 
 // answered is told of the answer to r, before anything is taken from it.
@@ -492,10 +513,16 @@ func (t *watched) answered(r *http.Request, resp *http.Response, kept string) {
 	a := answerOf(t.id, r, resp)
 	a.Kept, a.Space = kept, t.spaceOf(r.URL.Hostname())
 	a.Timing = t.times.done()
+	if a.Timing != nil {
+		a.Timing.Worker = WorkerTimes{Start: t.worker.Start, Ready: t.worker.Ready}
+	}
 	if kept == "" && resp.ProtoMajor == 1 && a.Timing != nil && a.Timing.got != nil {
 		if a.Text = a.Timing.got.Head(); a.Text != "" {
 			a.Encoded = len(a.Text)
 		}
+	}
+	if kept == "" && resp.ProtoMajor == 2 && a.Timing != nil && a.Timing.got != nil {
+		a.Encoded = int(a.Timing.got.Packed())
 	}
 	if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" && t.r.Method != http.MethodOptions {
 		t.preflight(r, a)
@@ -518,7 +545,7 @@ func answerOf(id string, r *http.Request, resp *http.Response) *Answered {
 		text = ""
 	}
 	return &Answered{TLS: resp.TLS, Encoded: headLength(resp), ID: id, URL: r.URL.String(), Status: resp.StatusCode, StatusText: text, Header: resp.Header.Clone(),
-		Sent: r.Header.Clone(), Protocol: normalizeHTTPProto(resp.Proto), At: time.Now()}
+		Sent: r.Header.Clone(), Protocol: normalizeHTTPProto(resp.Proto), At: clock.Now()}
 }
 
 // headLength is how long the head of an answer over HTTP/1 is.
@@ -546,7 +573,7 @@ func (t *watched) preflight(r *http.Request, a *Answered) {
 	a.ID = s.ID
 	t.w.tell(s)
 	t.w.tell(a)
-	t.w.tell(&Ended{ID: s.ID, Whole: true, At: time.Now()})
+	t.w.tell(&Ended{ID: s.ID, Whole: true, At: clock.Now()})
 }
 
 // keeps is told that the answer needs no request.
@@ -573,9 +600,14 @@ func (t *watched) heads(res *Response) {
 		t.at = s.At
 		t.w.tell(s)
 	}
+	if t.by != nil {
+		t.head = true
+		t.w.tell(t.workerAnswer(res))
+		return
+	}
 	a := t.last
 	if a == nil || a.URL != res.URL && t.kept != "" {
-		a = &Answered{Timing: keptTiming(t.begun), TLS: res.TLS, ID: t.id, URL: res.URL, Status: res.StatusCode, StatusText: res.StatusText, Header: res.Header.Clone(), Protocol: res.Protocol, Kept: t.kept, At: time.Now()}
+		a = &Answered{Timing: keptTiming(t.begun), TLS: res.TLS, ID: t.id, URL: res.URL, Status: res.StatusCode, StatusText: res.StatusText, Header: res.Header.Clone(), Protocol: res.Protocol, Kept: t.kept, At: clock.Now()}
 	}
 	if res.altered { // by who holds it
 		b := *a
@@ -613,7 +645,7 @@ func (t *watched) follow(r Request) Request {
 					t.body = nil
 				}
 				t.mu.Unlock()
-				t.w.tell(&Came{ID: t.id, Bytes: len(b), At: time.Now()})
+				t.w.tell(&Came{ID: t.id, Bytes: len(b), At: clock.Now()})
 			}
 			return body(b)
 		}
@@ -628,6 +660,10 @@ func (t *watched) ends(res *Response, err error) {
 	}
 	if res != nil {
 		res.Request = t.id
+	}
+	var bad *StatusError
+	if errors.As(err, &bad) {
+		bad.Request = t.id
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -649,7 +685,7 @@ func (t *watched) ends(res *Response, err error) {
 	} else if t.last != nil && !t.head { // the answer is what is wrong
 		t.w.tell(t.last)
 	}
-	e := &Ended{ID: t.id, Err: err, At: time.Now(), Unsent: t.unsent}
+	e := &Ended{ID: t.id, Err: err, At: clock.Now(), Unsent: t.unsent}
 	if !e.At.After(t.at) { // it took less than a tick of the clock, half a millisecond on Windows
 		e.At = t.at.Add(time.Microsecond) // without any time it counts as not ended
 	}
@@ -663,7 +699,7 @@ func (t *watched) ends(res *Response, err error) {
 				t.w.tell(&Came{ID: t.id, Bytes: len(res.Body), At: e.At})
 			}
 		}
-		if t.kept != "" {
+		if t.kept != "" || t.by != nil {
 			e.WireBytes = 0
 		} else if a := t.last; a != nil && a.Timing != nil && a.Timing.got != nil {
 			e.WireBytes = int(a.Timing.got.Bytes())
@@ -680,18 +716,23 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 		return f.do(ctx, r)
 	}
 	if t.refuses() {
-		t.ends(nil, ErrInspector)
+		t.blocked()
 		return nil, ErrInspector
 	}
+	r.Allow = t.passes(r.Allow)
 	t.spaceOf = f.hosts.spaceOf
 	r.Header = WithAddedHeaders(ctx, r.Dest, r.Header)
 	if t.w.past.Load() > 0 && !strings.EqualFold(r.Cache, "only-if-cached") { // InspectorNetworkAgent::PrepareRequest
 		r.Cache = "reload"
 	}
-	if t.quiet = r.Cache != "reload" && ctx.Value(onlyKeptKey{}) != nil; t.quiet {
+	if t.quiet = r.Cache != "reload" && ForKept(ctx); t.quiet {
 		r.Cache = "only-if-cached"
 	}
 	res, err := f.do(t.times.trace(context.WithValue(ctx, watchedKey{}, t)), t.follow(r))
+	if errors.Is(err, ErrInspector) {
+		t.blocked()
+		return nil, err
+	}
 	t.ends(res, err)
 	if blocked := (*BlockedError)(nil); errors.Is(err, ErrCORS) || errors.As(err, &blocked) {
 		err = &askedError{err, t.id}

@@ -98,9 +98,7 @@ func wrapAs(byVal, previewed bool) wrap {
 }
 
 func newInspector(r *js.Runtime) *v8.Inspector {
-	in := &v8.Inspector{Isolate: r.V8()}
-	in.Client = func(v value.Value) (string, string) { return hostText(in, v) }
-	return in
+	return &v8.Inspector{Isolate: r.V8(), Client: hostText, Named: named, Members: members}
 }
 
 // hostText is what blink says of its objects (thread_debugger_common_impl.cc).
@@ -117,6 +115,10 @@ func hostText(in *v8.Inspector, v value.Value) (subtype, text string) {
 	}
 	class := in.ClassName(v)
 	switch class {
+	case "Attr":
+		if s := in.HostField(v, "#name"); s.Kind() == value.KindString {
+			return "node", s.Str()
+		}
 	case "NodeList", "RadioNodeList", "DOMTokenList", "HTMLCollection", "HTMLOptionsCollection", "HTMLFormControlsCollection", "HTMLAllCollection":
 		return "array", ""
 	case "Blob", "File":
@@ -200,7 +202,7 @@ func (w *world) remote(v value.Value, group string, as wrap) (*RemoteObject, err
 		return r, nil
 	}
 	if as == byValue {
-		b, err := w.json(v, 1000)
+		b, err := w.json(v, 1000, &budget{10_000_000, 1<<29 - 24})
 		if err != nil {
 			return nil, err
 		}
@@ -260,7 +262,19 @@ func cutID(id string) (world, n int, err error) {
 }
 
 // json is v by value, which may run its getters.
-func (w *world) json(v value.Value, deep int) (json.RawMessage, error) {
+// budget is how many elements and properties, and characters, of a value are still told
+// (V8's ProtocolValueBudget).
+type budget struct{ values, characters int }
+
+func (b *budget) take(values, characters int) error {
+	if values > b.values || characters > b.characters {
+		return errors.New("Object is too large to be returned by value")
+	}
+	b.values, b.characters = b.values-values, b.characters-characters
+	return nil
+}
+
+func (w *world) json(v value.Value, deep int, left *budget) (json.RawMessage, error) {
 	if deep <= 0 {
 		return nil, errors.New("Object reference chain is too long")
 	}
@@ -277,15 +291,24 @@ func (w *world) json(v value.Value, deep int) (json.RawMessage, error) {
 		}
 		return json.Marshal(n)
 	case value.KindString:
+		if err := left.take(0, v.StrLen()); err != nil {
+			return nil, err
+		}
 		return text(v.Str()), nil
 	case value.KindArray:
+		if v.Arr().Len() > 10_000_000 {
+			return nil, errors.New("Array length exceeds maximum limit")
+		}
+		if err := left.take(v.Arr().Len(), 0); err != nil {
+			return nil, err
+		}
 		b := []byte{'['}
 		for i := range v.Arr().Len() {
 			x, err := ignition.GetIdx(ctx, w.in.Isolate, v, i)
 			if err != nil {
 				return nil, &Error{Code: internalError, Message: "Internal error"}
 			}
-			e, err := w.json(x, deep-1)
+			e, err := w.json(x, deep-1, left)
 			if err != nil {
 				return nil, err
 			}
@@ -299,6 +322,9 @@ func (w *world) json(v value.Value, deep int) (json.RawMessage, error) {
 		keys, err := ignition.OwnKeys(ctx, w.in.Isolate, v)
 		if err != nil {
 			return nil, &Error{Code: internalError, Message: "Internal error"}
+		}
+		if err := left.take(len(keys), 0); err != nil {
+			return nil, err
 		}
 		b := []byte{'{'}
 		for _, k := range keys {
@@ -319,7 +345,7 @@ func (w *world) json(v value.Value, deep int) (json.RawMessage, error) {
 			if x.Kind() == value.KindUndefined {
 				continue
 			}
-			e, err := w.json(x, deep-1)
+			e, err := w.json(x, deep-1, left)
 			if err != nil {
 				return nil, err
 			}
@@ -423,7 +449,7 @@ func (w *world) preview(v value.Value, subtype, description string, forEntry, fo
 	} else if s, ok := stringOf(v); ok {
 		hide, skip = "length", len(value.UTF16(s))+1
 	} else if w.in.Client != nil {
-		if sub, _ := w.in.Client(v); sub == "array" {
+		if sub, _ := w.in.Client(w.in, v); sub == "array" {
 			hide = "length"
 		}
 	}
@@ -527,14 +553,48 @@ type callFrame struct {
 }
 
 type callStack struct {
-	Frames []callFrame `json:"callFrames"`
+	Description string      `json:"description,omitempty"`
+	Frames      []callFrame `json:"callFrames"`
+	Parent      *callStack  `json:"parent,omitempty"`
+	ParentID    *stackID    `json:"parentId,omitempty"`
 }
 
-func trace(r *js.Runtime, l []v8.Frame) *callStack {
-	if len(l) == 0 {
+type stackID struct {
+	ID       string `json:"id"`
+	Debugger string `json:"debuggerId,omitempty"`
+}
+
+// trace describes the functions l, which led has led to.
+func trace(r *js.Runtime, l []v8.Frame, led *v8.Chain) *callStack {
+	depth := 0
+	if led != nil {
+		if depth = r.V8().ChainDepth(); depth == 0 {
+			led = nil
+		}
+	}
+	if len(l) == 0 && led == nil {
 		return nil
 	}
-	t := &callStack{}
+	return chained(r, l, "", led, depth)
+}
+
+// ledBy describes c with depth more that led to it.
+func ledBy(r *js.Runtime, c *v8.Chain, depth int) *callStack {
+	return chained(r, c.Frames(), c.Description, c.Parent(), depth)
+}
+
+func chained(r *js.Runtime, l []v8.Frame, name string, led *v8.Chain, depth int) *callStack {
+	if led != nil && len(l) == 0 && name == led.Description {
+		return ledBy(r, led, depth)
+	}
+	t := &callStack{Description: name, Frames: []callFrame{}}
+	switch {
+	case led == nil:
+	case depth > 0:
+		t.Parent = ledBy(r, led, depth-1)
+	default:
+		t.ParentID = &stackID{ID: strconv.Itoa(led.ID())}
+	}
 	for _, f := range l {
 		t.Frames = append(t.Frames, callFrame{f.Function, strconv.Itoa(f.Script.ID), r.URLOf(f.Script), f.Line, f.Column})
 	}
@@ -568,8 +628,8 @@ func (w *world) thrown(err error, group string) (*RemoteObject, *exceptionDetail
 	if e != nil {
 		return nil, nil, e
 	}
-	src, line, col, frames := w.in.Fault(err)
-	d := &exceptionDetails{ID: w.page.Runtime.NextFault(), Text: "Uncaught", Line: max(line, 0), Column: max(col, 0), Stack: trace(w.page.Runtime, frames)}
+	src, line, col, frames, led := w.in.Fault(err)
+	d := &exceptionDetails{ID: w.page.Runtime.NextFault(), Text: "Uncaught", Line: max(line, 0), Column: max(col, 0), Stack: trace(w.page.Runtime, frames, led)}
 	if src != nil {
 		d.Script = strconv.Itoa(src.ID)
 	}

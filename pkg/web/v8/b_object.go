@@ -611,22 +611,6 @@ func (iso *Isolate) installObject() {
 	})
 
 	// Object.prototype
-	iso.accessor(p, "__proto__", "__proto__", func(ctx Ctx, this V, _ []V) (V, error) {
-		o, err := ignition.ToObj(iso, this)
-		if err != nil {
-			return V{}, err
-		}
-		return ignition.GetProto(ctx, iso, o)
-	}, func(ctx Ctx, this V, a []V) (V, error) {
-		if this.IsNullish() {
-			return V{}, iso.typeError("Object.prototype.__proto__ called on null or undefined")
-		}
-		x := arg(a, 0)
-		if !this.IsObject() || !x.IsObject() && x.Kind() != value.KindNull {
-			return V{}, nil
-		}
-		return V{}, setProto(ctx, this, x)
-	})
 	legacy := func(name string, set bool) {
 		iso.method(p, name, 2, func(ctx Ctx, this V, a []V) (V, error) {
 			o, err := ignition.ToObj(iso, this)
@@ -724,6 +708,22 @@ func (iso *Isolate) installObject() {
 	})
 	iso.intr["ObjectToString"] = iso.method(p, "toString", 0, iso.objectToString)
 	iso.method(p, "valueOf", 0, func(_ Ctx, this V, _ []V) (V, error) { return ignition.ToObj(iso, this) })
+	iso.accessor(p, "__proto__", "__proto__", func(ctx Ctx, this V, _ []V) (V, error) {
+		o, err := ignition.ToObj(iso, this)
+		if err != nil {
+			return V{}, err
+		}
+		return ignition.GetProto(ctx, iso, o)
+	}, func(ctx Ctx, this V, a []V) (V, error) {
+		if this.IsNullish() {
+			return V{}, iso.typeError("Object.prototype.__proto__ called on null or undefined")
+		}
+		x := arg(a, 0)
+		if !this.IsObject() || !x.IsObject() && x.Kind() != value.KindNull {
+			return V{}, nil
+		}
+		return V{}, setProto(ctx, this, x)
+	})
 	iso.method(p, "toLocaleString", 0, func(ctx Ctx, this V, _ []V) (V, error) {
 		if this.IsNullish() {
 			return V{}, iso.typeError("Object.prototype.toLocaleString called on null or undefined")
@@ -809,9 +809,19 @@ func (iso *Isolate) createFunction(async, gen bool, def *value.Object) value.Nat
 		}
 		prog, err := ast.ParseFunctionWith(strings.Join(parts, ","), body, async, gen, iso.parseOptions())
 		if err != nil {
+			iso.mistaken("(function anonymous("+strings.Join(parts, ",")+"\n) {\n"+body+"\n})", "", 0, 0, false)
 			return V{}, iso.syntaxError(err, "")
 		}
 		ba := ignition.CompileFunction(prog)
+		opts := iso.parseOptions()
+		ba.Src().Internal = iso.internal
+		ba.Src().Of = func() *ignition.BytecodeArray {
+			prog, err := ast.ParseFunctionWith(strings.Join(parts, ","), body, async, gen, opts)
+			if err != nil {
+				return nil
+			}
+			return ignition.CompileFunction(prog)
+		}
 		iso.adopt(ba)
 		ba.Source = dynamicFunctionSource(ba.Source)
 		f := ignition.NewClosure(ba, nil)

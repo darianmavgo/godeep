@@ -3,6 +3,7 @@ package content
 import (
 	"cmp"
 	"context"
+	"reflect"
 	"slices"
 
 	"godeep/pkg/web/css"
@@ -194,6 +195,36 @@ func (p *Page) ForceStates(n *dom.Node, states []string) {
 	p.RestyleAll()
 }
 
+// ForceStarting has the rules of @starting-style count for n ("") or for those of its
+// pseudo-elements, as "before", though they have been there for long.
+func (p *Page) ForceStarting(n *dom.Node, parts []string) {
+	n.StartIn(parts)
+	p.RestyleAll()
+}
+
+// ForcePlace has n, which goes by an anchor, at one of the places that it may try
+// (dom.Node.PlaceAt).
+func (p *Page) ForcePlace(n *dom.Node, i int) {
+	n.PlaceAt(i)
+	p.boxDirty = true
+	p.StyleChanged()
+}
+
+// PlaceOf is which of the places to try n is at, 1 for the first, or 0 for its own.
+func (p *Page) PlaceOf(n *dom.Node) int {
+	p.ensureBox()
+	if b := p.boxIndex().Box(n); b != nil {
+		return int(b.Place)
+	}
+	return 0
+}
+
+// StartsFor reports whether n, or its pseudo-element part, appeared with rules of
+// @starting-style.
+func (p *Page) StartsFor(n *dom.Node, part string) bool {
+	return p.styler != nil && p.styler.StartsFor(n, part)
+}
+
 // RestyleAll has all styles found again.
 func (p *Page) RestyleAll() {
 	if p.styler != nil {
@@ -216,6 +247,41 @@ func (p *Page) WatchSheets(fn func()) (stop func()) {
 	return func() {
 		p.sheets.watch = slices.DeleteFunc(slices.Clone(p.sheets.watch), func(o *func()) bool { return o == w })
 	}
+}
+
+// WatchStyled has fn called each time that elements got their styles anew, in the middle of
+// it, until the function it returns is.
+func (p *Page) WatchStyled(fn func()) (stop func()) {
+	w := &fn
+	p.sheets.styled = append(p.sheets.styled, w)
+	return func() {
+		p.sheets.styled = slices.DeleteFunc(slices.Clone(p.sheets.styled), func(o *func()) bool { return o == w })
+	}
+}
+
+// StyleSeen is what an element looked like at some time.
+type StyleSeen struct {
+	style *css.Style
+	times int
+}
+
+// SeeStyle is what n looks like now, without bringing its style up to date. fresh reports
+// whether Chromium would call it an update since was: the style differs, or was found again
+// for an element with a ::before or ::after.
+func (p *Page) SeeStyle(n *dom.Node, was StyleSeen) (now StyleSeen, fresh bool) {
+	if p.styler == nil || p.Styles[n] == nil {
+		return now, was.style != nil
+	}
+	now = StyleSeen{p.Styles[n], p.styler.Times(n)}
+	if now == was {
+		return now, false
+	}
+	for _, part := range []string{"before", "after"} {
+		if st := p.styler.PartStyle(n, part); st != nil && st.HasContent {
+			return now, true
+		}
+	}
+	return now, now.style != was.style && !reflect.DeepEqual(now.style, was.style)
 }
 
 // UserAgentSheet is the browser's own sheet for p.

@@ -53,6 +53,12 @@ type Options struct {
 	// CreateDownload begins to save a file with nearly that name, for one that
 	// comes in parts. nil: it is kept in memory until SaveDownload has it.
 	CreateDownload func(ctx context.Context, filename string) (DownloadFile, error)
+	// SaveAs has the person say where a file goes and under which name, beginning with
+	// path, which may be only a name. It is "" if they changed their mind. nil: the files
+	// go where SaveDownload has them. WriteFile, which belongs to it, writes a new file,
+	// or more at the end of one.
+	SaveAs    func(ctx context.Context, path string) (string, error)
+	WriteFile func(ctx context.Context, path string, data []byte, more bool) error
 	// ChooseFiles has the person choose files for a page's form; nil: nothing opens.
 	ChooseFiles content.ChooseFilesFunc
 	// Fetcher performs HTTP(S) requests with uTLS impersonation and cookies
@@ -235,10 +241,12 @@ type Tab struct {
 	web       webState
 	signIn    signInWatch
 	find      findState
-	tools     *toolsView   // its developer tools, if they are open
-	toolsOf   *Tab         // this is the page of that one's developer tools,
-	toolsIn   *toolsView   // these
-	parting   []*toolsView // closed, and the page may have something of theirs yet
+	tools     *toolsView                   // its developer tools, if they are open
+	toolsOf   *Tab                         // this is the page of that one's developer tools,
+	toolsIn   *toolsView                   // these
+	parting   []*toolsView                 // closed, and the page may have something of theirs yet
+	apart     atomic.Pointer[content.Page] // its scripts run in a goroutine of their own now
+	inspects  atomic.Pointer[toolsView]    // tools, once they are there
 	ac        autocompleteState
 	sug       suggesting
 	asked     questions
@@ -675,7 +683,10 @@ func (w *Tab) frame(gtx layout.Context) {
 func (w *Tab) keys(gtx layout.Context) {
 	event.Op(gtx.Ops, w)
 	inField := gtx.Focused(&w.web.viewTag) && w.web.typing()
-	filters := w.commandFilters(gtx)
+	var filters []event.Filter
+	if !w.toolsHaveKeys(gtx) { // what they have no use for comes back, see command
+		filters = w.commandFilters(gtx)
+	}
 	// Escape in a focused page text field is the field's (it blurs it).
 	// That of a dialog is the dialog's, like every key but those of the window.
 	dialog := w.modal()
@@ -703,8 +714,9 @@ func (w *Tab) keys(gtx layout.Context) {
 		}
 		// What the window has no use for is the page's, though nobody has
 		// clicked in it yet.
-		if pageFirst && e.Name != key.NameEscape && !w.hangs() {
+		if pageFirst && e.Name != key.NameEscape && (!w.hangs() || w.paused() != nil) {
 			switch {
+			case w.pausedEvent(gtx, e, 1):
 			case w.web.away != nil:
 				w.holdEvent(gtx, e, w.web.scrollY)
 			case e.State == key.Press:

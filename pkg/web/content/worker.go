@@ -212,6 +212,9 @@ func (w *worker) fetch(p *Page, req fetch.Request) (string, error) {
 	}
 	res, err := p.fetcher.Do(p.withTop(w.ctx), req)
 	if err != nil {
+		if status := statusOf(err); status != 0 {
+			p.tells().noteStatus(status, req.URL, requestOf(err))
+		}
 		return "", err
 	}
 	if (w.module || !strings.HasPrefix(req.URL, "blob:")) && !isScriptType(res.Header) {
@@ -250,7 +253,7 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 	target := w.inspected(sub)
 	if target != nil {
 		sub.ctx = fetch.WithInnerWatch(sub.ctx, &target.watch)
-	} else if w.shared {
+	} else if w.shared || w.sw != nil {
 		sub.ctx = fetch.WithWatch(sub.ctx, nil) // not that of the page that began it
 	}
 	refused, _ := sub.csp.AllowEval()
@@ -576,7 +579,7 @@ func (p *Page) importScript(ref string) (any, error) {
 		Allow: func(to *url.URL) error { return may(to, true) }})
 	e := NetworkEntry{Kind: "script", Method: http.MethodGet, URL: ref, DurationMS: time.Since(begun).Milliseconds()}
 	if res != nil {
-		e.Status, e.Bytes = res.StatusCode, len(res.Body)
+		e.Status, e.Request, e.Bytes = res.StatusCode, res.Request, len(res.Body)
 	}
 	if err != nil {
 		e.Error = err.Error()

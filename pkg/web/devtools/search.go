@@ -27,13 +27,21 @@ func (t *Nodes) documents() (l []*dom.Node) {
 }
 
 // each calls fn for n and all in it, a shadow tree before the children of its host.
-func each(n *dom.Node, fn func(*dom.Node)) {
+func each(n *dom.Node, fn func(*dom.Node)) { (*Nodes)(nil).each(n, false, fn) }
+
+// each is the function each. What
+// the browser's own controls have in them counts if own is true.
+func (t *Nodes) each(n *dom.Node, own bool, fn func(*dom.Node)) {
 	fn(n)
-	if n.ShadowRoot != nil {
-		each(n.ShadowRoot, fn)
+	root := n.ShadowRoot
+	if own {
+		root = t.shadowOf(n)
+	}
+	if root != nil {
+		t.each(root, own, fn)
 	}
 	for _, c := range n.Children {
-		each(c, fn)
+		t.each(c, own, fn)
 	}
 }
 
@@ -50,6 +58,7 @@ func all(n *dom.Node, sels []css.Selector) (l []*dom.Node) {
 func (d *tree) search(c *Call) (any, error) {
 	var in struct {
 		Query string `json:"query"`
+		Own   bool   `json:"includeUserAgentShadowDOM"`
 	}
 	if err := c.Bind(&in); err != nil {
 		return nil, err
@@ -74,7 +83,7 @@ func (d *tree) search(c *Call) (any, error) {
 				add(n)
 			}
 			if root := rootOf(doc); root != nil {
-				each(root, func(n *dom.Node) {
+				d.t.each(root, in.Own, func(n *dom.Node) {
 					if n.ShadowHost != nil {
 						for _, n := range all(n, sels) {
 							add(n)
@@ -114,7 +123,7 @@ func (d *tree) search(c *Call) (any, error) {
 		if root == nil {
 			continue
 		}
-		each(root, func(n *dom.Node) {
+		d.t.each(root, in.Own, func(n *dom.Node) {
 			switch nodeType(n) {
 			case 3, 4, 8:
 				if strings.Contains(strings.ToLower(n.Text), low) {
@@ -125,8 +134,9 @@ func (d *tree) search(c *Call) (any, error) {
 					add(n)
 					return
 				}
-				for _, k := range n.AttrNames() {
-					if _, local, ok := strings.Cut(k, ":"); ok && strings.Contains(strings.ToLower(local), low) || !ok && strings.Contains(strings.ToLower(k), low) || valued(n.Attr[k]) {
+				for _, k := range n.MarkedNames() {
+					v, _ := n.Marked(k)
+					if _, local, ok := strings.Cut(k, ":"); ok && strings.Contains(strings.ToLower(local), low) || !ok && strings.Contains(strings.ToLower(k), low) || valued(v) {
 						add(n)
 						return
 					}

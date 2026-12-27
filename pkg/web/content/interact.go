@@ -386,7 +386,7 @@ func (p *Page) HoverInfo(docX, docY float64) (href, cursor string) {
 	if _, in := p.menuAt(docX, docY); in {
 		return "", "default"
 	}
-	for cur := n; cur != nil; cur = cur.Up() {
+	for cur := n; cur != nil; cur = cur.Above() {
 		if cur.Type != dom.TypeElement {
 			continue
 		}
@@ -411,7 +411,7 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 	}
 	// Walk up to find the nearest interactive element.
 	byLabel := false
-	for cur := target; cur != nil; cur = cur.Up() {
+	for cur := target; cur != nil; cur = cur.Above() {
 		if cur.Type != dom.TypeElement {
 			continue
 		}
@@ -1425,7 +1425,7 @@ func (p *Page) queueFormSubmit(form, submitter *dom.Node) {
 		p.PendingPost = post
 	default:
 		p.leadsAnew()
-		p.PendingNav, p.PendingNavReplace = to, p.inPlace()
+		p.PendingNav, p.PendingNavReplace, p.pendingBy = to, p.inPlace(), p.initiatedBy(nil)
 	}
 }
 
@@ -1507,7 +1507,7 @@ func (p *Page) showChosen(sel *dom.Node) {
 
 func (p *Page) labelTarget(label *dom.Node) *dom.Node {
 	if forID := strings.TrimSpace(label.Get("for")); forID != "" && p.Doc != nil {
-		return p.Doc.ByID(forID)
+		return label.Root().ByID(forID)
 	}
 	var found *dom.Node
 	var walk func(*dom.Node)
@@ -1548,39 +1548,6 @@ func (p *Page) wraps(cur, next *dom.Node, back bool) bool {
 	list := p.focusables(cur)
 	a, b := slices.Index(list, cur), slices.Index(list, next)
 	return back && b >= a || !back && b <= a
-}
-
-// focusables are the elements Tab goes to, in order; cur is one if it can
-// have the focus at all.
-func (p *Page) focusables(cur *dom.Node) (list []*dom.Node) {
-	var walk func(*dom.Node)
-	walk = func(n *dom.Node) {
-		if n == nil {
-			return
-		}
-		if n.Type == dom.TypeElement {
-			if n.HasAttr("hidden") || n.Tag == "template" || n.Tag == "script" || n.Tag == "style" {
-				return
-			}
-			if p.Styles != nil {
-				if st := p.Styles[n]; st != nil && strings.EqualFold(st.Display, "none") {
-					return
-				}
-			}
-			if takesFocus(n) && (n == cur || !strings.HasPrefix(strings.TrimSpace(n.Get("tabindex")), "-") && !p.radioPassed(n, cur)) {
-				list = append(list, n)
-			}
-		}
-		for _, c := range n.Children {
-			walk(c)
-		}
-	}
-	if d := p.modal(); d != nil {
-		walk(d)
-	} else {
-		walk(p.Doc)
-	}
-	return list
 }
 
 func originOfURL(raw string) string {

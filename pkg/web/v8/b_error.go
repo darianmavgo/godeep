@@ -27,6 +27,7 @@ type trace struct {
 	lazy   bool // name is read again when the stack is first read
 	msg    string
 	sites  []callSite
+	led    *Chain // to the call, if somebody wants to know
 	val    V
 	done   bool
 }
@@ -77,6 +78,12 @@ func (iso *Isolate) ScriptPlace() (file string, line, col int, ok bool) {
 	return "", 0, 0, false
 }
 
+// helps reports whether c is a function of the engine that one of the host's own scripts
+// has called: in a browser there is C++ in its place, which stacks don't show.
+func (iso *Isolate) helps(c *ignition.CallInfo) bool {
+	return c.Fn != nil && c.Fn.Bytecode == nil && c.Up != nil && c.Up.Fn != nil && c.Up.Fn.Bytecode != nil && iso.hiddenFrame(c.Up.Fn)
+}
+
 // capture records the call stack, leaving out everything above and including
 // function skip, or the first drop frames.
 func (iso *Isolate) capture(limit, drop int, skip *value.Function) []callSite {
@@ -98,7 +105,7 @@ func (iso *Isolate) capture(limit, drop int, skip *value.Function) []callSite {
 	var l []callSite
 	p := iso.jobPromise
 	for ; c != nil && len(l) < limit; c = c.Up {
-		if iso.hiddenFrame(c.Fn) {
+		if iso.hiddenFrame(c.Fn) || iso.helps(c) {
 			continue
 		}
 		l = append(l, callSite{fn: c.Fn, pc: c.PC, this: c.This, ctor: c.Ctor, index: -1})
@@ -109,13 +116,17 @@ func (iso *Isolate) capture(limit, drop int, skip *value.Function) []callSite {
 	}
 	// Then come the functions that await the result of this job.
 	for n := 0; p != nil && len(l) < limit && n < 10000; n++ {
-		switch w := p.Waiter.(type) {
+		waiter := p.Waiter
+		if w, ok := waiter.(waiters); ok && len(w) == 1 {
+			waiter = w[0]
+		}
+		switch w := waiter.(type) {
 		case *ignition.CallInfo:
 			l = append(l, callSite{fn: w.Fn, pc: w.PC, this: w.This, async: true, index: -1})
 			p = w.Promise
 		case promiseLink:
 			if w.fn != nil {
-				l = append(l, callSite{fn: w.fn, this: value.FromFunc(iso.promiseCtor), async: true, index: w.i})
+				l = append(l, callSite{fn: w.fn, this: value.FromFunc(iso.promiseCtor), async: true, index: int(w.i)})
 			}
 			p = w.next
 		default:
@@ -513,7 +524,7 @@ func (t *trace) stackTrace() *trace { return t }
 
 // addStack gives o its stack property.
 func (iso *Isolate) addStack(o *value.Object, header string, sites []callSite) {
-	t := &trace{header: header, sites: sites}
+	t := &trace{header: header, sites: sites, led: iso.LedHere()}
 	if o.Data == nil {
 		o.Data = t
 		o.Define("stack", value.FromAccessor(iso.stackAccessor()), value.Configurable|value.AccessorProp)
@@ -623,7 +634,7 @@ func (iso *Isolate) installErrors() {
 				sites = iso.capture(limit, 1, skip)
 			}
 			if limit >= 0 {
-				o.Data = &trace{sites: sites}
+				o.Data = &trace{sites: sites, led: iso.LedHere()}
 				o.Define("stack", value.FromAccessor(iso.stackAccessor()), value.Configurable|value.AccessorProp)
 			}
 			if m := arg(a, msgAt); m.Kind() != kindUndef {
@@ -714,7 +725,7 @@ func (iso *Isolate) installErrors() {
 		if err != nil {
 			header = ignition.Describe(o)
 		}
-		t := &trace{header: header, sites: iso.capture(limit, drop, skip)}
+		t := &trace{header: header, sites: iso.capture(limit, drop, skip), led: iso.LedHere()}
 		// The trace belongs to the property, so that objects with other data
 		// can have one as well.
 		owner := func(this V) bool {

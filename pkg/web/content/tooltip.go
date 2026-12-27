@@ -14,7 +14,7 @@ func (p *Page) Tooltip(docX, docY float64) (*dom.Node, string) {
 	if _, f, x, y := p.frameAt(docX, docY); f != nil {
 		return f.page.Tooltip(x, y)
 	}
-	for n := p.HitTest(docX, docY); n != nil; n = n.Up() {
+	for n := p.HitTest(docX, docY); n != nil; n = n.Above() {
 		if n.Type != dom.TypeElement {
 			continue
 		}

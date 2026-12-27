@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"godeep/board/clock"
 	"godeep/pkg/web/wire"
 )
 
@@ -24,6 +25,7 @@ type Timing struct {
 	Reused        bool
 	Connection    int64  // which one, from 1; 0 for none
 	Remote        string // the server's address and port
+	Worker        WorkerTimes
 
 	over net.Conn
 	got  *wire.Got
@@ -51,7 +53,7 @@ func (t *timed) done() *Timing {
 		return nil
 	}
 	c := *t.now
-	c.HeadEnd = time.Now()
+	c.HeadEnd = clock.Now()
 	if c.Head.IsZero() {
 		c.Head = c.HeadEnd
 	}
@@ -66,14 +68,14 @@ func (t *timed) done() *Timing {
 
 // keptTiming is of an answer that needed no request.
 func keptTiming(start time.Time) *Timing {
-	now := time.Now()
+	now := clock.Now()
 	return &Timing{Start: start, Send: start, Sent: start, Head: now, HeadEnd: now}
 }
 
 // trace is ctx with hooks that only look: nothing is sent otherwise for them.
 func (t *timed) trace(ctx context.Context) context.Context {
 	note := func(set func(h *Timing, now time.Time)) {
-		now := time.Now()
+		now := clock.Now()
 		t.mu.Lock()
 		defer t.mu.Unlock()
 		if t.now != nil {
@@ -114,6 +116,13 @@ func (t *timed) trace(ctx context.Context) context.Context {
 				h.Dial, h.Dialed = h.DNSEnd, now
 			})
 		},
+		WroteHeaderField: func(string, []string) {
+			note(func(h *Timing, _ time.Time) {
+				if h.over != nil && h.got == nil {
+					h.got = wire.Expect(h.over)
+				}
+			})
+		},
 		WroteHeaders: func() { note(func(h *Timing, now time.Time) { h.Sent = now }) },
 		WroteRequest: func(httptrace.WroteRequestInfo) {
 			note(func(h *Timing, now time.Time) {
@@ -125,7 +134,10 @@ func (t *timed) trace(ctx context.Context) context.Context {
 		GotFirstResponseByte: func() {
 			note(func(h *Timing, now time.Time) {
 				h.Head = now
-				h.got, h.over = wire.GotOver(h.over), nil
+				if h.got == nil {
+					h.got = wire.GotOver(h.over)
+				}
+				h.over = nil
 			})
 		},
 	})

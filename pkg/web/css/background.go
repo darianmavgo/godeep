@@ -269,33 +269,35 @@ func splitLayer(val string) bgParts {
 	return p
 }
 
-// bgTokens is tokenize with every slash a token of its own.
+// bgTokens is tokenize with every slash that isn't in a function a token of its own.
 func bgTokens(v string) (out []string) {
 	for _, tok := range tokenize(v) {
-		if strings.Contains(tok, "(") && !strings.HasPrefix(tok, "/") {
-			// A slash in a function is its own; what comes right after
-			// the function isn't.
-			if i := strings.LastIndexByte(tok, ')'); i >= 0 && i+1 < len(tok) {
-				out = append(out, tok[:i+1])
-				tok = tok[i+1:]
-			} else {
-				out = append(out, tok)
-				continue
+		depth, from, quote := 0, 0, byte(0)
+		for i := range len(tok) {
+			switch c := tok[i]; {
+			case quote != 0:
+				if c == quote {
+					quote = 0
+				}
+			case c == '"' || c == '\'':
+				quote = c
+			case c == '(':
+				depth++
+			case c == ')':
+				if depth--; depth == 0 { // what comes right after isn't of the function
+					out = append(out, tok[from:i+1])
+					from = i + 1
+				}
+			case c == '/' && depth == 0:
+				if i > from {
+					out = append(out, tok[from:i])
+				}
+				out = append(out, "/")
+				from = i + 1
 			}
 		}
-		for {
-			i := strings.IndexByte(tok, '/')
-			if i < 0 {
-				break
-			}
-			if i > 0 {
-				out = append(out, tok[:i])
-			}
-			out = append(out, "/")
-			tok = tok[i+1:]
-		}
-		if tok != "" {
-			out = append(out, tok)
+		if from < len(tok) {
+			out = append(out, tok[from:])
 		}
 	}
 	return out

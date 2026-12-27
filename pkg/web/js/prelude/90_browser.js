@@ -175,6 +175,7 @@
       }
       static get maxActions() { return 2; }
       static requestPermission(cb) {
+        _int.__place("Notification.requestPermission");
         if (_int.__insecure) {
           if (typeof cb === "function") queueMicrotask(() => cb("denied"));
           return Promise.resolve("denied");

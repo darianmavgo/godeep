@@ -57,6 +57,7 @@ type sheets struct {
 	gen      int
 	imported int // sheets that scripts have a number for
 	watch    []*func()
+	styled []*func() // of WatchStyled
 	stirred  bool     // watch is to be told of a change
 	ours     []*sheet // of the developer tools
 }

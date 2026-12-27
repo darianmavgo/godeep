@@ -28,6 +28,7 @@ type tab struct {
 	fetcher *fetch.Fetcher
 	page    *content.Page
 	bus     *content.BroadcastBus
+	workers bool // service workers get the requests for pages, as in the browser
 	store   *settings.Store
 	mu      sync.Mutex
 	queue   []func(*content.Page)
@@ -35,8 +36,17 @@ type tab struct {
 	watch   fetch.Watch
 	watched bool // the client asked for it
 	ctx     context.Context
+	idle    func()              // while a script has stopped
+	early   func(*content.Page) // before the first script of a page
 	fronted atomic.Int32
 	device  *content.Emulation
+}
+
+func (t *tab) Idle() {
+	if t.idle != nil {
+		t.idle()
+	}
+	time.Sleep(200 * time.Microsecond)
 }
 
 func (t *tab) Emulate(e *content.Emulation) { t.device = e }
@@ -57,6 +67,9 @@ func (t *tab) Reload(bool) { t.Navigate(t.page.URL) }
 func (t *tab) Navigate(address string) {
 	was := t.page
 	opt := content.Options{ViewportWidth: 800, ViewportHeight: 600, Fetcher: t.fetcher, Broadcast: t.bus, Store: t.store, WallClock: true, Emulation: t.device}
+	if t.early != nil {
+		opt.Begins = func(p *content.Page) func(bool) { t.early(p); return nil }
+	}
 	load := func() (*content.Page, error) {
 		if file, ok := strings.CutPrefix(address, "file:///"); ok {
 			b, err := os.ReadFile(file)
@@ -64,6 +77,16 @@ func (t *tab) Navigate(address string) {
 				return nil, err
 			}
 			return content.LoadHTMLWithOptions(fetch.WithWatch(t.ctx, &t.watch), address, string(b), opt)
+		}
+		if t.workers {
+			ctx, in := fetch.WithWatch(t.ctx, &t.watch), content.NewIncoming()
+			opt.FetchPage(in)(ctx, fetch.Request{Method: http.MethodGet, URL: address, Mode: "navigate", Dest: "document"})
+			res, _, err := in.Begin(ctx, nil)
+			if err != nil {
+				return nil, err
+			}
+			opt.Answer = res
+			return content.LoadHTMLWithOptions(ctx, address, opt.ShowAnswer(res.Header, address, res.Body), opt)
 		}
 		return content.LoadWithOptions(fetch.WithWatch(t.ctx, &t.watch), address, opt)
 	}
@@ -121,6 +144,9 @@ func newTab(t *testing.T, address string) *tab {
 // site is a server with the pages by their paths.
 func site(t *testing.T, pages map[string]string) string {
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/slow") {
+			time.Sleep(time.Second)
+		}
 		text, ok := pages[r.URL.Path]
 		if !ok {
 			http.NotFound(w, r)
@@ -206,7 +232,7 @@ func TestFrontend(t *testing.T) {
 		}
 		return true
 	})
-	end := time.Now().Add(2 * time.Second)
+	end := time.Now().Add(time.Second)
 	until("time", func() bool { return time.Now().After(end) })
 	shot(t, f.Page, "frontend")
 	for _, c := range f.Page.ConsoleSnapshot() {

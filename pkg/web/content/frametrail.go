@@ -320,6 +320,6 @@ func (p *Page) stop() {
 // leadsAnew forgets where the page was about to go: of a reload, a form and an
 // address that scripts ask for, the last one counts.
 func (p *Page) leadsAnew() {
-	p.PendingNav, p.PendingNavReplace, p.pendingNavPush = "", false, false
+	p.PendingNav, p.PendingNavReplace, p.pendingNavPush, p.pendingBy = "", false, false, nil
 	p.PendingPost, p.PendingReload = nil, false
 }

@@ -29,8 +29,16 @@ type targets struct {
 
 	mu       sync.Mutex
 	attached map[*content.Inspected]*attached
+	pages    []paged                     // the page of a tab, and what attachToTarget has been asked for
 	told     map[*content.Inspected]bool // by targetCreated
 	over     bool
+}
+
+// paged is a session with a target by its id. auto says that it came by itself.
+type paged struct {
+	target  string
+	session *Session
+	auto    bool
 }
 
 type attached struct {
@@ -71,6 +79,7 @@ func newTargets(s *Session) Part {
 			"activateTarget":     t.activate,
 			"getTargets":         t.all,
 			"detachFromTarget":   t.detachFrom,
+			"attachToTarget":     t.attachTo,
 			"setRemoteLocations": func(*Call) (any, error) { return nil, nil },
 		},
 		Page:  t.page,
@@ -88,6 +97,14 @@ type inspected struct{ *content.Inspected }
 
 func (inspected) Navigate(string) {}
 func (inspected) Reload(bool)     {}
+
+// worker is the one that s is with, or nil.
+func (s *Session) worker() *content.Inspected {
+	if i, ok := s.target.(inspected); ok && i.Kind() != "iframe" {
+		return i.Inspected
+	}
+	return nil
+}
 
 // alone reports whether s is with a worker, which may only see its own workers.
 func (t *targets) alone() bool {
@@ -111,8 +128,28 @@ func (t *targets) describe(i *content.Inspected, on bool) map[string]any {
 	return m
 }
 
+// tabID names the tab that the target of s is in.
+func (s *Session) tabID() string { return "tab-" + s.FrameID() }
+
+// self is the id of the target of the session itself.
+func (t *targets) self() string {
+	if t.s.tab {
+		return t.s.tabID()
+	}
+	return t.s.FrameID()
+}
+
 // own describes the target of the session itself.
 func (t *targets) own() map[string]any {
+	return t.shownAs(t.s.tab)
+}
+
+// shownAs describes the page, or the tab that it is in.
+func (t *targets) shownAs(tab bool) map[string]any {
+	id, kind := t.s.FrameID(), "page"
+	if tab {
+		id, kind = t.s.tabID(), "tab"
+	}
 	if i, ok := t.s.target.(inspected); ok {
 		return t.describe(i.Inspected, true)
 	}
@@ -121,7 +158,7 @@ func (t *targets) own() map[string]any {
 		address = p.URL
 		title = cmp.Or(p.Title, address)
 	}
-	return map[string]any{"targetId": t.s.FrameID(), "type": "page", "title": title, "url": address, "attached": true, "canAccessOpener": false}
+	return map[string]any{"targetId": id, "type": kind, "title": title, "url": address, "attached": true, "canAccessOpener": false}
 }
 
 func (t *targets) setAutoAttach(c *Call) (any, error) {
@@ -144,8 +181,123 @@ func (t *targets) setAutoAttach(c *Call) (any, error) {
 	if in.AutoAttach {
 		t.filter = filterOr(in.Filter)
 	}
+	if t.s.tab {
+		t.attachPage()
+		return nil, nil
+	}
 	t.watch()
 	return nil, nil
+}
+
+// attachPage attaches the page of the tab that the session is with, if the client wants
+// that, or else ends that.
+func (t *targets) attachPage() {
+	want := t.filter != nil && fits(t.filter, "page")
+	t.mu.Lock()
+	var has *Session
+	for _, p := range t.pages {
+		if p.auto {
+			has = p.session
+		}
+	}
+	t.mu.Unlock()
+	if want && has == nil {
+		t.attachID(t.s.FrameID(), true)
+	} else if !want && has != nil {
+		t.end(has.id)
+	}
+}
+
+// attachID begins another session with the tab or the page in it. It is nil if that is closed.
+func (t *targets) attachID(id string, auto bool) *Session {
+	tab := id == t.s.tabID()
+	c := t.s.attach(t.s.target, newSessionID(), nil)
+	if c == nil {
+		return nil
+	}
+	c.tab = tab
+	r := t.s.root
+	if r.mu.Lock(); r.shown == nil && !tab {
+		r.shown = c
+	}
+	r.mu.Unlock()
+	t.mu.Lock()
+	t.pages = append(t.pages, paged{id, c, auto})
+	t.mu.Unlock()
+	c.begin()
+	t.s.Event("Target.attachedToTarget", map[string]any{"sessionId": c.id, "targetInfo": t.shownAs(tab), "waitingForDebugger": false})
+	return c
+}
+
+func (t *targets) attachTo(c *Call) (any, error) {
+	var in struct {
+		Target  string `json:"targetId"`
+		Flatten bool   `json:"flatten"`
+	}
+	if err := cmp.Or(need(c, "targetId"), c.Bind(&in)); err != nil {
+		return nil, err
+	}
+	if _, ok := t.s.target.(inspected); ok {
+		return nil, notAllowed
+	}
+	if !in.Flatten { // Chromium's older way, without session ids
+		return nil, &Error{Code: invalidParams, Message: "Only flatten protocol is supported"}
+	}
+	if in.Target != t.s.FrameID() && in.Target != t.s.tabID() {
+		return t.attachWithin(in.Target)
+	}
+	of := t.attachID(in.Target, false)
+	if of == nil {
+		return nil, notAllowed
+	}
+	return map[string]any{"sessionId": of.id}, nil
+}
+
+// attachWithin is attachTo for a worker or frame of the page.
+func (t *targets) attachWithin(id string) (any, error) {
+	var of *content.Inspected
+	if t.s.page != nil {
+		t.s.page.WatchTargets(&content.Watcher{Came: func(i *content.Inspected, _ bool) bool {
+			if i.ID() == id {
+				of = i
+			}
+			return false
+		}})()
+	}
+	if of == nil {
+		return nil, &Error{Code: invalidParams, Message: "No target with given id found"}
+	}
+	c := t.s.attach(inspected{of}, newSessionID(), nil)
+	if c == nil {
+		return nil, notAllowed
+	}
+	t.mu.Lock()
+	t.pages = append(t.pages, paged{id, c, false})
+	t.mu.Unlock()
+	c.begin()
+	t.s.Event("Target.attachedToTarget", map[string]any{"sessionId": c.id, "targetInfo": t.describe(of, true), "waitingForDebugger": false})
+	return map[string]any{"sessionId": c.id}, nil
+}
+
+// end ends a session of pages. It reports whether there is one with that id.
+func (t *targets) end(id string) bool {
+	t.mu.Lock()
+	i := slices.IndexFunc(t.pages, func(p paged) bool { return p.session.id == id })
+	if i < 0 {
+		t.mu.Unlock()
+		return false
+	}
+	p := t.pages[i]
+	t.pages = slices.Delete(t.pages, i, i+1)
+	t.mu.Unlock()
+	r := t.s.root
+	if r.mu.Lock(); r.shown == p.session {
+		r.shown = nil
+	}
+	r.mu.Unlock()
+	t.s.Event("Target.detachedFromTarget", map[string]any{"sessionId": id, "targetId": p.target})
+	p.session.Close()
+	return true
 }
 
 func (t *targets) setDiscover(c *Call) (any, error) {
@@ -166,7 +318,10 @@ func (t *targets) setDiscover(c *Call) (any, error) {
 	if in.Discover {
 		t.discover = filterOr(in.Filter)
 		if fits(t.discover, "page") {
-			t.s.Event("Target.targetCreated", map[string]any{"targetInfo": t.own()})
+			t.s.Event("Target.targetCreated", map[string]any{"targetInfo": t.shownAs(false)})
+		}
+		if fits(t.discover, "tab") {
+			t.s.Event("Target.targetCreated", map[string]any{"targetInfo": t.shownAs(true)})
 		}
 	}
 	t.watch()
@@ -215,7 +370,7 @@ func (t *targets) watch() {
 
 // came reports whether i was attached just now: else it doesn't wait for this.
 func (t *targets) came(i *content.Inspected, held bool, turn int, filter, discover []filterEntry) bool {
-	attach := filter != nil && fits(filter, i.Kind())
+	attach := !t.s.tab && filter != nil && fits(filter, i.Kind())
 	t.mu.Lock()
 	if t.over {
 		t.mu.Unlock()
@@ -290,7 +445,16 @@ func (t *targets) detachFrom(c *Call) (any, error) {
 	if err := c.Bind(&in); err != nil {
 		return nil, err
 	}
+	if t.end(in.Session) {
+		return nil, nil
+	}
 	t.mu.Lock()
+	if i := slices.IndexFunc(t.pages, func(p paged) bool { return in.Session == "" && in.Target != "" && p.target == in.Target }); i >= 0 {
+		id := t.pages[i].session.id
+		t.mu.Unlock()
+		t.end(id)
+		return nil, nil
+	}
 	var of *content.Inspected
 	for i, a := range t.attached {
 		if in.Session != "" && a.session.id == in.Session || in.Session == "" && in.Target != "" && i.ID() == in.Target {
@@ -312,11 +476,14 @@ func (t *targets) info(c *Call) (any, error) {
 	if err := c.Bind(&in); err != nil {
 		return nil, err
 	}
-	if in.Target == "" || in.Target == t.s.FrameID() {
+	if in.Target == "" || in.Target == t.self() {
 		return map[string]any{"targetInfo": t.own()}, nil
 	}
 	if t.alone() {
 		return nil, notAllowed
+	}
+	if tab := in.Target == t.s.tabID(); tab || in.Target == t.s.FrameID() {
+		return map[string]any{"targetInfo": t.shownAs(tab)}, nil
 	}
 	for _, m := range t.there() {
 		if m["targetId"] == in.Target {
@@ -350,7 +517,7 @@ func (t *targets) shows(id string) bool {
 			return m["type"] == "page" || m["type"] == "iframe"
 		}
 	}
-	return id == t.s.FrameID()
+	return id == t.s.FrameID() || id == t.s.tabID()
 }
 
 func (t *targets) all(c *Call) (any, error) {
@@ -364,7 +531,7 @@ func (t *targets) all(c *Call) (any, error) {
 		return nil, notAllowed
 	}
 	filter := filterOr(in.Filter)
-	l := slices.DeleteFunc(append([]map[string]any{t.own()}, t.there()...), func(m map[string]any) bool { return !fits(filter, m["type"].(string)) })
+	l := slices.DeleteFunc(append([]map[string]any{t.shownAs(false), t.shownAs(true)}, t.there()...), func(m map[string]any) bool { return !fits(filter, m["type"].(string)) })
 	return map[string]any{"targetInfos": l}, nil
 }
 
@@ -386,10 +553,14 @@ func (t *targets) there() (l []map[string]any) {
 }
 
 func (t *targets) page(p *content.Page) {
-	if t.discover != nil && fits(t.discover, "page") {
-		t.s.Event("Target.targetInfoChanged", map[string]any{"targetInfo": t.own()})
+	for _, tab := range []bool{false, true} {
+		if t.discover != nil && fits(t.discover, t.shownAs(tab)["type"].(string)) {
+			t.s.Event("Target.targetInfoChanged", map[string]any{"targetInfo": t.shownAs(tab)})
+		}
 	}
-	t.watch()
+	if !t.s.tab || t.discover != nil {
+		t.watch()
+	}
 }
 
 func (t *targets) close() {
@@ -400,6 +571,10 @@ func (t *targets) close() {
 		l = append(l, a.session)
 	}
 	clear(t.attached)
+	for _, p := range t.pages {
+		l = append(l, p.session)
+	}
+	t.pages = nil
 	t.mu.Unlock()
 	if t.stop != nil {
 		t.stop()

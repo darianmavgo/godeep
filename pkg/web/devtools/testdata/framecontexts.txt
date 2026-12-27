@@ -1,0 +1,357 @@
+=== Runtime.enable
+{
+ "method": "Runtime.executionContextCreated",
+ "params": {
+  "context": {
+   "auxData": {
+    "frameId": "F1",
+    "isDefault": true,
+    "type": "default"
+   },
+   "id": 2,
+   "name": "",
+   "origin": "SITE",
+   "uniqueId": "U1"
+  }
+ }
+}
+{
+ "method": "Runtime.executionContextCreated",
+ "params": {
+  "context": {
+   "auxData": {
+    "frameId": "F2",
+    "isDefault": true,
+    "type": "default"
+   },
+   "id": 1,
+   "name": "",
+   "origin": "SITE",
+   "uniqueId": "U2"
+  }
+ }
+}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression": "here"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "top"
+  }
+ }
+}
+=== Runtime.evaluate {"expression": "here", "contextId": 2}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "in"
+  }
+ }
+}
+=== Runtime.evaluate {"expression": "here", "contextId": 3}
+{
+ "error": {
+  "code": -32000,
+  "message": "Cannot find context with specified id"
+ }
+}
+=== Runtime.evaluate {"expression": "f.contentWindow"}
+{
+ "result": {
+  "result": {
+   "className": "Window",
+   "description": "Window",
+   "objectId": "O",
+   "type": "object"
+  }
+ }
+}
+=== Runtime.evaluate {"expression": "f.contentDocument.body.firstChild"}
+{
+ "result": {
+  "result": {
+   "className": "HTMLElement",
+   "description": "b#b",
+   "objectId": "O",
+   "subtype": "node",
+   "type": "object"
+  }
+ }
+}
+=== Runtime.evaluate {"expression": "[f.contentWindow.Array(1, 2), f.contentWindow.eval('(function a(b) {})'), f.contentWindow.eval('({a: 1})'), f.contentWindow.eval('new Map([[1, 2]])')]", "generatePreview": true}
+{
+ "result": {
+  "result": {
+   "className": "Array",
+   "description": "Array(4)",
+   "objectId": "O",
+   "preview": {
+    "description": "Array(4)",
+    "overflow": false,
+    "properties": [
+     {
+      "name": "0",
+      "subtype": "array",
+      "type": "object",
+      "value": "Array(2)"
+     },
+     {
+      "name": "1",
+      "type": "function",
+      "value": ""
+     },
+     {
+      "name": "2",
+      "type": "object",
+      "value": "Object"
+     },
+     {
+      "name": "3",
+      "subtype": "map",
+      "type": "object",
+      "value": "Map(1)"
+     }
+    ],
+    "subtype": "array",
+    "type": "object"
+   },
+   "subtype": "array",
+   "type": "object"
+  }
+ }
+}
+=== run f.contentWindow.say(); 0
+{
+ "method": "Runtime.consoleAPICalled",
+ "params": {
+  "args": [
+   {
+    "type": "string",
+    "value": "from the frame"
+   },
+   {
+    "description": "1",
+    "type": "number",
+    "value": 1
+   }
+  ],
+  "executionContextId": 2,
+  "stackTrace": {
+   "callFrames": [
+    {
+     "columnNumber": 44,
+     "functionName": "",
+     "lineNumber": 1,
+     "scriptId": "S1",
+     "url": "SITE/in"
+    }
+   ]
+  },
+  "timestamp": "T",
+  "type": "log"
+ }
+}
+=== run f.contentWindow.fail(); 0
+{
+ "method": "Runtime.exceptionThrown",
+ "params": {
+  "exceptionDetails": {
+   "columnNumber": 43,
+   "exception": {
+    "className": "Error",
+    "description": "Error: late\n    at SITE/in:3:44",
+    "objectId": "O",
+    "preview": {
+     "description": "Error: late\n    at SITE/in:3:44",
+     "overflow": false,
+     "properties": [
+      {
+       "name": "stack",
+       "type": "string",
+       "value": "Error: late\n    at SITE/in:3:44"
+      },
+      {
+       "name": "message",
+       "type": "string",
+       "value": "late"
+      }
+     ],
+     "subtype": "error",
+     "type": "object"
+    },
+    "subtype": "error",
+    "type": "object"
+   },
+   "exceptionId": 1,
+   "executionContextId": 2,
+   "lineNumber": 2,
+   "scriptId": "S1",
+   "stackTrace": {
+    "callFrames": [
+     {
+      "columnNumber": 43,
+      "functionName": "",
+      "lineNumber": 2,
+      "scriptId": "S1",
+      "url": "SITE/in"
+     }
+    ]
+   },
+   "text": "Uncaught",
+   "url": "SITE/in"
+  },
+  "timestamp": "T"
+ }
+}
+=== run f.src = "/2"; 0
+{
+ "method": "Runtime.executionContextDestroyed",
+ "params": {
+  "executionContextId": 2,
+  "executionContextUniqueId": "U1"
+ }
+}
+{
+ "method": "Runtime.executionContextCreated",
+ "params": {
+  "context": {
+   "auxData": {
+    "frameId": "F1",
+    "isDefault": true,
+    "type": "default"
+   },
+   "id": 3,
+   "name": "",
+   "origin": "SITE",
+   "uniqueId": "U3"
+  }
+ }
+}
+=== Runtime.evaluate {"expression": "f.contentWindow.here"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "two"
+  }
+ }
+}
+=== run document.body.append(document.createElement("iframe")); 0
+{
+ "method": "Runtime.executionContextCreated",
+ "params": {
+  "context": {
+   "auxData": {
+    "frameId": "F3",
+    "isDefault": true,
+    "type": "default"
+   },
+   "id": 4,
+   "name": "",
+   "origin": "SITE",
+   "uniqueId": "U4"
+  }
+ }
+}
+=== run f.remove(); 0
+{
+ "method": "Runtime.executionContextDestroyed",
+ "params": {
+  "executionContextId": 3,
+  "executionContextUniqueId": "U3"
+ }
+}
+=== Runtime.disable
+{
+ "result": {}
+}
+=== Runtime.enable
+{
+ "method": "Runtime.executionContextCreated",
+ "params": {
+  "context": {
+   "auxData": {
+    "frameId": "F3",
+    "isDefault": true,
+    "type": "default"
+   },
+   "id": 4,
+   "name": "",
+   "origin": "SITE",
+   "uniqueId": "U4"
+  }
+ }
+}
+{
+ "method": "Runtime.executionContextCreated",
+ "params": {
+  "context": {
+   "auxData": {
+    "frameId": "F2",
+    "isDefault": true,
+    "type": "default"
+   },
+   "id": 1,
+   "name": "",
+   "origin": "SITE",
+   "uniqueId": "U2"
+  }
+ }
+}
+{
+ "method": "Runtime.consoleAPICalled",
+ "params": {
+  "args": [
+   {
+    "type": "string",
+    "value": "from the frame 1"
+   }
+  ],
+  "executionContextId": 0,
+  "stackTrace": {
+   "callFrames": [
+    {
+     "columnNumber": 44,
+     "functionName": "",
+     "lineNumber": 1,
+     "scriptId": "S1",
+     "url": "SITE/in"
+    }
+   ]
+  },
+  "timestamp": "T",
+  "type": "log"
+ }
+}
+{
+ "method": "Runtime.exceptionThrown",
+ "params": {
+  "exceptionDetails": {
+   "columnNumber": 43,
+   "exceptionId": 1,
+   "lineNumber": 2,
+   "scriptId": "S1",
+   "stackTrace": {
+    "callFrames": [
+     {
+      "columnNumber": 43,
+      "functionName": "",
+      "lineNumber": 2,
+      "scriptId": "S1",
+      "url": "SITE/in"
+     }
+    ]
+   },
+   "text": "Uncaught Error: late",
+   "url": "SITE/in"
+  },
+  "timestamp": "T"
+ }
+}
+{
+ "result": {}
+}

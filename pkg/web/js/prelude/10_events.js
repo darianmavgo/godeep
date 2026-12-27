@@ -569,8 +569,27 @@
     }
   });
   define(_int, "__hears", (o) => { for (const list of o[L] ? o[L].values() : []) if (list.length) return true; return false; });
-  define(_int, "__listenersOf", (o) => [...(o[L] || [])].flatMap(([type, list]) => list.map((l) => [type, l.cb, l.capture, l.once, l.passive])));
-  define(_int, "__countListeners", (all) => { let n = 0; for (const o of all) for (const list of o[L] ? o[L].values() : []) n += list.length; return n; });
+  // __ownHeard says that what is heard so far is for the browser itself.
+  define(_int, "__ownHeard", () => { for (const o of [g, g.document]) for (const list of o?.[L]?.values() ?? []) for (const l of list) l.own = true; });
+  // __heardAt gives [type, capture, once, passive, the function, what was given for it] for each
+  // listener of o, for the developer tools.
+  define(_int, "__heardAt", (o) => {
+    const was = new Set((o[L] || new Map()).keys());
+    if (o === g) _int.__bodyHandlers?.();
+    else if (o.nodeType === 1) for (const k of _int.__attrNames(o)) if (k.startsWith("on")) attrHandler(o, k.slice(2));
+    const out = [];
+    // An attribute that nobody has needed yet was there before the scripts that listen.
+    const map = o[L] || new Map();
+    if (map.size > was.size) for (const type of was) { const list = map.get(type); map.delete(type); map.set(type, list); }
+    for (const [type, list] of [...map]) for (const l of [...list]) {
+      if (l.own || l.removed || _int.__isFar(l.cb)) continue;
+      const own = l.cb[F] !== undefined, was = own ? handler(o, type) : l.cb, f = own || typeof was === "function" ? was : was.handleEvent;
+      if (typeof f === "function") out.push([type, l.capture, l.once, l.passive, f, was]);
+    }
+    return out;
+  });
+  define(_int, "__listenersOf", (o) => [...(o[L] || [])].flatMap(([type, list]) => list.filter((l) => !l.own).map((l) => [type, l.cb, l.capture, l.once, l.passive])));
+  define(_int, "__countListeners", (all) => { let n = 0; for (const o of all) for (const list of o[L] ? o[L].values() : []) for (const l of list) if (!l.own) n++; return n; });
   define(_int, "__dropListeners", (o) => { for (const list of o[L] ? o[L].values() : []) for (const l of list.splice(0)) l.removed = true; });
   // Chromium has done away with unload: a page hears it only if its header
   // Permissions-Policy asks for that (__mayUnload).
@@ -597,9 +616,11 @@
       }
       const capture = !!o.capture;
       if (list.some((l) => l.cb === cb && l.capture === capture)) return;
+      // Types are listed in the order in which the page began to hear them.
+      if (map.size > 1 && (list.length === 0 || list[0].own && list.every((l) => l.own))) { map.delete(type); map.set(type, list); }
       // The window doesn't wait for listeners that hear of all its scrolling.
       const passive = o.passive !== undefined ? !!o.passive : scrolls[type] === true && (self === g || self.nodeType === 9 || self === g.document?.documentElement || self === g.document?.body);
-      const entry = { cb, capture, once: !!o.once, passive, removed: false };
+      const entry = { cb, capture, once: !!o.once, passive, removed: false, own: false };
       list.push(entry);
       if (type === "wheel" || type === "mousewheel") _int.__wheelHeard?.(self);
       if (type === "click" || type === "mousedown" || type === "mouseup") _int.__mouseHeard?.(self);
@@ -705,6 +726,9 @@
 
   // invokeType calls the listeners of target that are for capturing, or those
   // that are not, or all of them (null), and reports whether there is one.
+  // breaks is what the developer tools want to know before a listener is called. It gives what they want to know after it.
+  let breaks = null;
+  _int.__breaks = (f) => { breaks = f; };
   function invokeType(target, ev, phase, capture) {
     let found = false;
     if (_int.__gone) return false; // a frame that is no longer there
@@ -726,6 +750,7 @@
         found = true;
         if (l.once) target.removeEventListener(ev[X].type, l.cb, { capture: l.capture });
         ev[X].passive = l.passive;
+        const heard = breaks !== null && !l.own ? breaks(ev[X].type, target) : null;
         const was = now;
         if (_int.__isFar(l.cb)) _int.__farCall("__hear", l.cb, target, ev, !hidden);
         else {
@@ -734,6 +759,7 @@
           try { call(l.cb, target, ev); } catch (e) { _int.__reportErrorOf(far ? f : l.cb, e); }
           if (far) _int.__farCall("__nowHears", f, null);
         }
+        if (heard) heard();
         if (ev[X].trusted) _int.__checkpoint(); // promises go on before the next listener
         now = was;
         ev[X].passive = false;
