@@ -11,8 +11,8 @@ import (
 	"godeep/pkg/web/fetch"
 )
 
-// How far the page's load is (Page.lifecycleEvent, Page.loadEventFired and the like),
-// and Page.navigate, whose answer names the document that comes.
+// How far the page's load is (Page.lifecycleEvent; frames.go has the other events), and
+// Page.navigate, whose answer names the document that comes.
 
 func init() { Join("Page", newLifecycle) }
 
@@ -22,7 +22,6 @@ type lifecycle struct {
 	deaf func() // ends listening to requests
 
 	mu      sync.Mutex
-	on      bool // Page.enable
 	told    bool // setLifecycleEventsEnabled
 	loader  string
 	steps   []content.LifeStep
@@ -56,8 +55,7 @@ func newLifecycle(s *Session) Part {
 	}
 	return Part{
 		Commands: Commands{
-			"enable":                    func(*Call) (any, error) { l.listen(); l.set(&l.on, true); return nil, nil },
-			"disable":                   func(*Call) (any, error) { l.set(&l.on, false); l.set(&l.told, false); return nil, nil },
+			"disable":                   func(*Call) (any, error) { l.quietly(); return nil, nil },
 			"setLifecycleEventsEnabled": l.enable,
 			"navigate":                  l.navigate,
 		},
@@ -83,10 +81,10 @@ func (l *lifecycle) listen() {
 	}
 }
 
-func (l *lifecycle) set(what *bool, on bool) {
+func (l *lifecycle) quietly() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	*what = on
+	l.told = false
 }
 
 func (l *lifecycle) event(step content.LifeStep) {
@@ -144,12 +142,6 @@ func (l *lifecycle) of(p *content.Page) {
 }
 
 func (l *lifecycle) page(p *content.Page) {
-	l.mu.Lock()
-	on := l.on
-	l.mu.Unlock()
-	if on && p != nil {
-		l.s.Event("Page.frameStartedLoading", map[string]any{"frameId": l.s.FrameID()})
-	}
 	l.of(p)
 	l.mu.Lock()
 	g := l.going
@@ -162,23 +154,10 @@ func (l *lifecycle) page(p *content.Page) {
 
 // step is told of a step, in order, with mu.
 func (l *lifecycle) step(s content.LifeStep) {
-	at := map[string]any{"timestamp": Timestamp(s.At)}
-	if l.on {
-		switch s.Name {
-		case "DOMContentLoaded":
-			l.s.Event("Page.domContentEventFired", at)
-		case "load":
-			l.s.Event("Page.loadEventFired", at)
-		}
-	}
-	first := s.Name == "firstContentfulPaint"
-	if first {
+	if s.Name == "firstContentfulPaint" {
 		l.add(content.LifeStep{Name: "firstMeaningfulPaintCandidate", At: s.At}, true)
 	}
 	l.add(s, s.Name != "commit") // Chromium only tells of that later
-	if l.on && s.Name == "load" {
-		l.s.Event("Page.frameStoppedLoading", map[string]any{"frameId": l.s.FrameID()})
-	}
 	if s.Name == "DOMContentLoaded" {
 		l.look(s.At)
 	}
@@ -237,6 +216,9 @@ func (l *lifecycle) request(step any) {
 	g := l.going
 	switch e := step.(type) {
 	case *fetch.Sent:
+		if e.Frame != "" {
+			return
+		}
 		l.pending[e.ID] = true
 		if g != nil && g.id == "" && e.Kind == "document" && e.URL == g.address {
 			g.id = e.ID

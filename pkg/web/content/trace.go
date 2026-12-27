@@ -107,6 +107,15 @@ func (p *Page) traceLoad(step string) {
 	if step == "DOMContentLoaded" || step == "load" {
 		p.reached(step, time.Now())
 	}
+	if p.outer == nil {
+		switch step {
+		case "DOMContentLoaded":
+			p.tellSelf("domContentEventFired", "", "")
+		case "load":
+			p.tellSelf("loadEventFired", "", "")
+			p.tellSelf("frameStoppedLoading", "", "")
+		}
+	}
 	r := p.trace.On()
 	if r == nil {
 		return
