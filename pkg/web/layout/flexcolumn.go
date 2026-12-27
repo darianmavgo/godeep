@@ -229,7 +229,7 @@ func columnItems(boxes []*Box, room float64) []flexItem {
 			switch {
 			case least >= 0:
 				f.min = least + out
-			case st.Overflow == "hidden":
+			case scrolls(st):
 				f.min = 0
 			default:
 				if set && b.Image == nil {

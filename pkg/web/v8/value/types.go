@@ -31,6 +31,7 @@ type Symbol struct {
 	Registered bool   // made by Symbol.for
 	Key        string // unique internal key: SymbolKeyPrefix + ID
 	weak       *weakTable
+	Loose      bool // see LoosePrivate
 }
 
 // PropKey converts a Value to its internal property-key string (Symbol key for
@@ -451,6 +452,12 @@ func (st *ShapeTree) NewPrivateKey(desc string, host bool) *Symbol {
 		mark = "~"
 	}
 	return &Symbol{Desc: desc, Key: privatePrefix + fmt.Sprint(st.newID()) + mark + desc}
+}
+
+// LoosePrivate stands for whatever private member an object has under the name desc. Code
+// that is typed in the tools names them so outside of their class.
+func LoosePrivate(desc string) *Symbol {
+	return &Symbol{Desc: desc, Key: privatePrefix + "?" + desc, Loose: true}
 }
 
 // PrivateName is the name (with its #) that private key k was made for, unless a

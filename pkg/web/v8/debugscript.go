@@ -8,26 +8,34 @@ import (
 	"godeep/pkg/web/v8/value"
 )
 
-// mistaken tells who debugs of a script that couldn't be compiled.
-func (iso *Isolate) mistaken(text, name string, line, col int, module bool) {
+// mistaken tells who debugs of a script that couldn't be compiled. It returns that, or nil if
+// nobody does.
+func (iso *Isolate) mistaken(text, name string, line, col int, module bool) *Script {
 	if iso.dbg == nil || iso.dbg.On.Failed == nil || iso.internal {
-		return
+		return nil
 	}
 	s := ignition.NewSource(text, name)
 	s.AtLine, s.AtCol, s.Module, s.Realm = line, col, module, iso.realm()
 	iso.numbered(s)
 	iso.dbg.On.Failed(s)
+	return s
+}
+
+type counted struct {
+	fn weak.Pointer[value.Function]
+	n  int
 }
 
 // Number is a number for fn, by which breakpoints on functions are told apart.
 func (d *Debugger) Number(fn *value.Function) int {
-	for i, p := range d.functions {
-		if p.Value() == fn {
-			return i + 1
+	for _, x := range d.functions {
+		if x.fn.Value() == fn {
+			return x.n
 		}
 	}
-	d.functions = append(d.functions, weak.Make(fn))
-	return len(d.functions)
+	d.iso.numbers.function++
+	d.functions = append(d.functions, counted{weak.Make(fn), d.iso.numbers.function})
+	return d.iso.numbers.function
 }
 
 // Pure is Inspector.Pure where the function has stopped.

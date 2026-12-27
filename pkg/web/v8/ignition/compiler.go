@@ -1585,6 +1585,8 @@ type ref struct {
 	obj, key    int32
 	home, this  int32
 	private, sp bool
+	result      bool // what storing gives counts
+	last        int  // the place before a private name was loaded
 }
 
 func (c *compiler) ref(t ast.Expr, later ...ast.Expr) ref {
@@ -1615,7 +1617,7 @@ func (c *compiler) ref(t ast.Expr, later ...ast.Expr) ref {
 	}
 	r.obj = c.operand(m.Object, later...)
 	if m.Private != nil {
-		r.private = true
+		r.private, r.last = true, c.lastPlace()
 		c.load(m.Private)
 		r.key = c.star()
 	} else if m.Index != nil {
@@ -1628,6 +1630,9 @@ func (c *compiler) ref(t ast.Expr, later ...ast.Expr) ref {
 func (c *compiler) get(r ref) {
 	m, ok := r.t.(*ast.MemberExpr)
 	last := c.lastPlace()
+	if r.private {
+		last = r.last
+	}
 	switch {
 	case !ok:
 		if id, ok := r.t.(*ast.Ident); ok {
@@ -1646,7 +1651,12 @@ func (c *compiler) get(r ref) {
 	default:
 		c.emitFB(OpGetNamedProperty, r.obj, c.name(m.Property), 0, &c.ba.NumPropFB)
 	}
-	if ok {
+	switch {
+	case ok && r.private && m.Private.Var != nil && m.Private.Var.Method:
+		c.at(m.NamePos, m.End)
+	case ok && r.private && !c.loose(m.Private):
+		c.at(m.Private.Pos, m.End)
+	case ok:
 		c.at(m.NamePos, m.End)
 		c.placeless(last)
 	}
@@ -1666,7 +1676,7 @@ func (c *compiler) put(r ref) {
 	case r.sp:
 		c.emit(OpSetSuper, r.home, r.this, r.key)
 	case r.private:
-		c.emit(OpSetPrivate, r.obj, r.key, 0)
+		c.emit(OpSetPrivate, r.obj, r.key, b32(r.result))
 	case m.Index != nil:
 		c.emit(OpSetKeyedProperty, r.obj, r.key, b32(c.strict()))
 	default:
@@ -1924,7 +1934,9 @@ func (c *compiler) putOr(r ref, init bool) {
 	if m, ok := r.t.(*ast.MemberExpr); ok {
 		c.patSrc = span{}
 		c.put(r)
-		c.placeless(c.exprPos(m.Object, m.Pos))
+		if m.Private == nil || m.Private.Var == nil || !m.Private.Var.Method {
+			c.placeless(c.exprPos(m.Object, m.Pos))
+		}
 	} else {
 		c.assignTo(r.t, init)
 	}
