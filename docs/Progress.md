@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1408 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1409 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1676,6 +1676,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Web sockets of workers and frames of other sites | 2026-12-27 08:33 | n/a | n/a | Network tells them in the session of the worker or of the frame once tools are attached to it, as Chromium does, and else in the page's; tested with local pages in TestTargetSockets, not compared with a recording of Chromium |
 | WebAuthn domain (virtual authenticators) | 2026-12-25 09:44 | n/a | n/a | Virtual authenticators for the WebAuthn panel, and passkeys in navigator.credentials while they are on: CTAP 2 and U2F, seven kinds of keys, attestation, prf, largeBlob, credProps, the signal methods; signatures checked on a local page (TestWebAuthn). Left: credBlob, credProtect, minPinLength, cmtgKey, conditional mediation, a session shared by two clients, a look at the panel itself, a comparison with Chromium 162 |
 | WebMCP | 2026-12-27 03:52 |  |  | Answers as Chromium 162 does for a page without tools (TestWebMCP); Chromium gives document.modelContext only to pages in an origin trial, and Gomium takes part in none, so there are no tools to list |
+| device toolbar beside undocked tools | 2026-12-27 12:44 | n/a |  | The undocked tools keep their own styles: the page's window holds the device toolbar in a second body of their document, whose copy of the common styles came last and won over them, so that the drawer's console left half of its list empty (TestToolsDrawerMoves; seen in a real window). Left: position fixed in that body is the tools' window's. |
 | ended pages and workers | 2026-12-27 09:19 | n/a |  | No crash when a page or worker ends just as a session of the developer tools lets go of it; TestTargetStuck failed in 13 of 40 runs before, 0 of 40 now. Not run in a native boot. |
 | how fast the tools feel | 2026-12-27 07:47 |  |  | TestToolSpeed measures the first lines of the Elements tree and the whole tree separately, at the first and second opening, the same in Gomium and Chromium 162. 480 rows on a busy PC, two runs: whole tree 10.7 and 30.7 s, Chromium 1.8 and 2.3 s. By processor time both openings cost Gomium about the same, 14 to 19 s. To be repeated on a quiet PC |
 | licenses of the libraries in the developer tools page | 2026-12-25 09:37 | n/a | n/a | LICENSES.txt in frontend.zip has the notices of all 21 libraries, and now of those packed inside lighthouse, puppeteer and codemirror (axe-core 4.14.1, jpeg-js, rxjs and others). All allow shipping: MIT, BSD, Apache-2.0, and MPL-2.0 for axe-core, with the address of its source. TestLicenses |
