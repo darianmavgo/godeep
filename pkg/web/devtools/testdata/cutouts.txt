@@ -1,0 +1,32 @@
+=== CSS.enable 
+{"result":{}}
+=== Overlay.setShowDisplayCutout {"displayCutoutConfig":{"shape":"notch","rect":{"x":300,"y":0,"width":200,"height":30},"upperRadius":6,"lowerRadius":20}}
+{"result":{}}
+=== Overlay.setShowDisplayCutout {"displayCutoutConfig":{"shape":"pill","rect":{"x":300,"y":10,"width":120,"height":35},"borderRadius":17}}
+{"result":{}}
+=== Overlay.setShowDisplayCutout {"displayCutoutConfig":{"shape":"circle","rect":{"x":380,"y":10,"width":30,"height":30},"cx":395,"cy":25,"radius":15}}
+{"result":{}}
+=== Overlay.setShowDisplayCutout {"displayCutoutConfig":{"shape":"rectangle","rect":{"x":10,"y":10,"width":30,"height":30}}}
+{"result":{}}
+=== Overlay.setShowDisplayCutout {"displayCutoutConfig":{"rect":{"x":0,"y":0,"width":10,"height":10},"shape":"star"}}
+{"error":{"code":-32602,"message":"Unsupported display cutout shape."}}
+=== Overlay.setShowDisplayCutout {"displayCutoutConfig":{"rect":{"x":0,"y":0,"width":10,"height":10},"shape":"pill"}}
+{"error":{"code":-32602,"message":"Pill display cutout requires borderRadius."}}
+=== Overlay.setShowDisplayCutout {"displayCutoutConfig":{"rect":{"x":0,"y":0,"width":10,"height":10},"shape":"notch","upperRadius":1}}
+{"error":{"code":-32602,"message":"Notch display cutout requires upperRadius and lowerRadius."}}
+=== Overlay.setShowDisplayCutout {"displayCutoutConfig":{"rect":{"x":0,"y":0,"width":10,"height":10},"shape":"circle","cx":1,"cy":2}}
+{"error":{"code":-32602,"message":"Circle display cutout requires cx, cy, and radius."}}
+=== Overlay.setShowDisplayCutout {"displayCutoutConfig":{"rect":{"x":0,"y":0,"width":10,"height":10},"shape":"circle","cx":-1,"cy":2}}
+{"error":{"code":-32602,"message":"Invalid display cutout geometry."}}
+=== Overlay.setShowDisplayCutout {"displayCutoutConfig":{"shape":"pill"}}
+{
+ error: {
+  code: -32602
+  data: "Failed to deserialize params.displayCutoutConfig.rect - BINDINGS: mandatory field missing"
+  message: "Invalid parameters"
+ }
+}
+=== Overlay.setShowDisplayCutout 
+{"result":{}}
+=== Overlay.setShowHinge 
+{"result":{}}

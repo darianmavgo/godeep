@@ -88,6 +88,9 @@ type Node struct {
 	Manual *Manual
 	// Chosen is what a file field says that it holds, "" for nothing.
 	Chosen string
+	// Made is what a layout keeps with a node that it made up, such as ::before. Those of
+	// the document have none.
+	Made any
 	// Is is the name of the custom element that this built-in one is meant to
 	// be; nil if its is attribute says so, which counts until a script changes it.
 	Is *string

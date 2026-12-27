@@ -51,6 +51,8 @@ type Emulation struct {
 	NoBars    bool   // there are no scroll bars, neither in the page nor of the window
 	NoCookies bool   // document.cookie knows none
 	Driven    bool   // navigator.webdriver tells that a program works the page
+
+	NoLocalFonts bool // a font rule finds no installed font: for fonts asked for from now on
 }
 
 // Place is somewhere on Earth, or with Unknown nowhere. What isn't said is nil.
@@ -186,6 +188,7 @@ func (p *Page) Emulate(e *Emulation) {
 		p.styler.SetDarkMode(p.DarkMode())
 	}
 	p.tellScreen()
+	p.mediaIsOther()
 	for _, f := range p.frames {
 		if f.page != nil {
 			f.page.Emulate(e)

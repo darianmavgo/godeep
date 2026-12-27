@@ -53,8 +53,6 @@ for (const h of document.querySelectorAll("y-a")) { const r = h.attachShadow({mo
 		ask("DOM.requestNode", fmt.Sprintf(`{"objectId":%q}`, got.Result.ObjectID), &node)
 		ids = append(ids, node.NodeID)
 	}
-	// The rules of a sheet that two adopted are only found for one of these yet, so it is
-	// there once.
 	look := func() (colors, sheets []string, ranges []json.RawMessage) {
 		t.Helper()
 		for i, id := range ids {
@@ -71,14 +69,14 @@ for (const h of document.querySelectorAll("y-a")) { const r = h.attachShadow({mo
 				}
 			}
 		}
-		if len(sheets) != 3 || len(colors) != 4 {
+		if len(sheets) != 4 || len(colors) != 4 {
 			t.Fatalf("sheets %q colors %q", sheets, colors)
 		}
 		return colors, sheets, ranges
 	}
 	const red, blue, green = "rgb(255, 0, 0)", "rgb(0, 0, 255)", "rgb(0, 128, 0)"
 	colors, sheets, ranges := look()
-	if !slices.Equal(colors, []string{red, red, red, red}) || sheets[0] == sheets[1] || sheets[0] == "" || slices.Contains(sheets[:2], sheets[2]) {
+	if !slices.Equal(colors, []string{red, red, red, red}) || sheets[0] == sheets[1] || sheets[0] == "" || sheets[2] != sheets[3] || slices.Contains(sheets[:2], sheets[2]) {
 		t.Fatalf("at first: %q in %q", colors, sheets)
 	}
 	edit := func(i int, text string, want ...string) {

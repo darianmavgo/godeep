@@ -38,7 +38,10 @@ func (e *engine) contentPic(n *dom.Node) *css.BGLayer {
 
 // picture is what n shows if it is laid out as a picture.
 func (e *engine) picture(n *dom.Node) image.Image {
-	l := e.drawn[n]
+	var l *css.BGLayer
+	if m, ok := n.Made.(*made); ok {
+		l = m.picture
+	}
 	if l == nil {
 		l = e.contentPic(n)
 	}
@@ -53,12 +56,7 @@ func (e *engine) picture(n *dom.Node) image.Image {
 
 // pictureNode is the picture l as a child of the pseudo-element pn.
 func (e *engine) pictureNode(pn *dom.Node, l *css.BGLayer, st *css.Style) *dom.Node {
-	n := &dom.Node{Type: dom.TypeElement, Tag: pictureTag, Parent: pn, Density: pixels(l)}
-	if e.drawn == nil {
-		e.drawn = map[*dom.Node]*css.BGLayer{}
-	}
-	e.drawn[n], e.pseudoStyles[n] = l, st
-	return n
+	return &dom.Node{Type: dom.TypeElement, Tag: pictureTag, Parent: pn, Density: pixels(l), Made: &made{style: st, picture: l}}
 }
 
 // pixels is how many pixels of l make a CSS pixel, 0 for one. That is for pictures

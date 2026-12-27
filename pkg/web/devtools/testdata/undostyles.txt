@@ -1,0 +1,215 @@
+=== CSS.enable
+{
+ method: "CSS.styleSheetAdded"
+ params: {
+  header: {
+   disabled: false
+   endColumn: 30
+   endLine: 1
+   isConstructed: false
+   isInline: true
+   isMutable: false
+   length: 61
+   origin: "regular"
+   sourceURL: "SITE/"
+   startColumn: 44
+   startLine: 0
+   styleSheetId: "S0:44"
+   title: ""
+  }
+ }
+}
+{"result":{}}
+=== DOM.markUndoableState
+{"result":{}}
+=== CSS.setStyleTexts {"edits":[{"styleSheetId":"S0:44","range":{"startLine":0,"startColumn":4,"endLine":0,"endColumn":29},"text":" /* color: red; */ margin: 1px "}]}
+{
+ result: {
+  styles: [
+   {
+    cssProperties: [
+     {"disabled":true,"name":"color","range":"0:5-0:22","text":"/* color: red; */","value":"red"}
+     {
+      disabled: false
+      implicit: false
+      longhandProperties: [
+       {"name":"margin-top","value":"1px"}
+       {"name":"margin-right","value":"1px"}
+       {"name":"margin-bottom","value":"1px"}
+       {"name":"margin-left","value":"1px"}
+      ]
+      name: "margin"
+      range: "0:23-0:35"
+      text: "margin: 1px "
+      value: "1px"
+     }
+     {"name":"margin-top","value":"1px"}
+     {"name":"margin-right","value":"1px"}
+     {"name":"margin-bottom","value":"1px"}
+     {"name":"margin-left","value":"1px"}
+    ]
+    cssText: " /* color: red; */ margin: 1px "
+    range: "0:4-0:35"
+    shorthandEntries: [{"name":"margin","value":"1px"}]
+    styleSheetId: "S0:44"
+   }
+  ]
+ }
+}
+=== CSS.getStyleSheetText {"styleSheetId":"S0:44"}
+{"result":{"text":"#a { /* color: red; */ margin: 1px }\n@media screen { p { top: 0 } }"}}
+=== DOM.undo
+{"method":"CSS.styleSheetChanged","params":{"styleSheetId":"S0:44"}}
+{"result":{}}
+=== CSS.getStyleSheetText {"styleSheetId":"S0:44"}
+{"result":{"text":"#a { color: red; margin: 1px }\n@media screen { p { top: 0 } }"}}
+=== DOM.redo
+{"method":"CSS.styleSheetChanged","params":{"styleSheetId":"S0:44"}}
+{"result":{}}
+=== CSS.getStyleSheetText {"styleSheetId":"S0:44"}
+{"result":{"text":"#a { /* color: red; */ margin: 1px }\n@media screen { p { top: 0 } }"}}
+=== DOM.undo
+{"method":"CSS.styleSheetChanged","params":{"styleSheetId":"S0:44"}}
+{"result":{}}
+=== DOM.markUndoableState
+{"result":{}}
+=== CSS.setStyleTexts {"edits":[{"styleSheetId":"S0:44","range":{"startLine":0,"startColumn":4,"endLine":0,"endColumn":29},"text":"color: blue"}]}
+{
+ result: {
+  styles: [
+   {
+    cssProperties: [
+     {"disabled":false,"implicit":false,"name":"color","range":"0:4-0:15","text":"color: blue","value":"blue"}
+     {"name":"color","value":"blue"}
+    ]
+    cssText: "color: blue"
+    range: "0:4-0:15"
+    styleSheetId: "S0:44"
+   }
+  ]
+ }
+}
+=== CSS.setStyleTexts {"edits":[{"styleSheetId":"S0:44","range":{"startLine":0,"startColumn":4,"endLine":0,"endColumn":15},"text":"color: lime; top: 0"}]}
+{
+ result: {
+  styles: [
+   {
+    cssProperties: [
+     {"disabled":false,"implicit":false,"name":"color","range":"0:4-0:16","text":"color: lime;","value":"lime"}
+     {"disabled":false,"implicit":false,"name":"top","range":"0:17-0:23","text":"top: 0","value":"0"}
+     {"name":"color","value":"lime"}
+     {"name":"top","value":"0px"}
+    ]
+    cssText: "color: lime; top: 0"
+    range: "0:4-0:23"
+    styleSheetId: "S0:44"
+   }
+  ]
+ }
+}
+=== DOM.undo
+{"method":"CSS.styleSheetChanged","params":{"styleSheetId":"S0:44"}}
+{"result":{}}
+=== CSS.getStyleSheetText {"styleSheetId":"S0:44"}
+{"result":{"text":"#a { color: red; margin: 1px }\n@media screen { p { top: 0 } }"}}
+=== DOM.redo
+{"method":"CSS.styleSheetChanged","params":{"styleSheetId":"S0:44"}}
+{"result":{}}
+=== CSS.getStyleSheetText {"styleSheetId":"S0:44"}
+{"result":{"text":"#a {color: lime; top: 0}\n@media screen { p { top: 0 } }"}}
+=== DOM.undo
+{"method":"CSS.styleSheetChanged","params":{"styleSheetId":"S0:44"}}
+{"result":{}}
+=== DOM.markUndoableState
+{"result":{}}
+=== CSS.setRuleSelector {"styleSheetId":"S0:44","range":{"startLine":0,"startColumn":0,"endLine":0,"endColumn":2},"selector":"div"}
+{
+ result: {
+  selectorList: {
+   selectors: [{"range":"0:0-0:3","specificity":{"a":0,"b":0,"c":1,"components":[{"a":0,"b":0,"c":1,"text":"div"}]},"text":"div"}]
+   text: "div"
+  }
+ }
+}
+=== DOM.markUndoableState
+{"result":{}}
+=== CSS.setMediaText {"styleSheetId":"S0:44","range":{"startLine":1,"startColumn":7,"endLine":1,"endColumn":13},"text":"print"}
+{
+ result: {"media":{"range":"1:7-1:12","source":"mediaRule","sourceURL":"SITE/","styleSheetId":"S0:44","text":"print"}}
+}
+=== DOM.markUndoableState
+{"result":{}}
+=== CSS.addRule {"styleSheetId":"S0:44","ruleText":"b { top: 1px }","location":{"startLine":0,"startColumn":0,"endLine":0,"endColumn":0}}
+{
+ result: {
+  rule: {
+   origin: "regular"
+   selectorList: {
+    selectors: [{"range":"0:0-0:1","specificity":{"a":0,"b":0,"c":1,"components":[{"a":0,"b":0,"c":1,"text":"b"}]},"text":"b"}]
+    text: "b"
+   }
+   style: {
+    cssProperties: [
+     {"disabled":false,"implicit":false,"name":"top","range":"0:4-0:13","text":"top: 1px ","value":"1px"}
+     {"name":"top","value":"1px"}
+    ]
+    cssText: " top: 1px "
+    range: "0:3-0:13"
+    styleSheetId: "S0:44"
+   }
+   styleSheetId: "S0:44"
+  }
+ }
+}
+=== CSS.getStyleSheetText {"styleSheetId":"S0:44"}
+{"result":{"text":"b { top: 1px }div { color: red; margin: 1px }\n@media print { p { top: 0 } }"}}
+=== DOM.undo
+{"method":"CSS.styleSheetChanged","params":{"styleSheetId":"S0:44"}}
+{"result":{}}
+=== CSS.getStyleSheetText {"styleSheetId":"S0:44"}
+{"result":{"text":"div { color: red; margin: 1px }\n@media print { p { top: 0 } }"}}
+=== DOM.undo
+{"method":"CSS.styleSheetChanged","params":{"styleSheetId":"S0:44"}}
+{"result":{}}
+=== DOM.undo
+{"method":"CSS.styleSheetChanged","params":{"styleSheetId":"S0:44"}}
+{"result":{}}
+=== CSS.getStyleSheetText {"styleSheetId":"S0:44"}
+{"result":{"text":"#a { color: red; margin: 1px }\n@media screen { p { top: 0 } }"}}
+=== DOM.redo
+{"method":"CSS.styleSheetChanged","params":{"styleSheetId":"S0:44"}}
+{"result":{}}
+=== DOM.redo
+{"method":"CSS.styleSheetChanged","params":{"styleSheetId":"S0:44"}}
+{"result":{}}
+=== DOM.redo
+{"method":"CSS.styleSheetChanged","params":{"styleSheetId":"S0:44"}}
+{"result":{}}
+=== CSS.getStyleSheetText {"styleSheetId":"S0:44"}
+{"result":{"text":"b { top: 1px }div { color: red; margin: 1px }\n@media print { p { top: 0 } }"}}
+=== DOM.markUndoableState
+{"result":{}}
+=== CSS.setStyleSheetText {"styleSheetId":"S0:44","text":"i { top: 0 }"}
+{"result":{}}
+=== DOM.undo
+{"method":"CSS.styleSheetChanged","params":{"styleSheetId":"S0:44"}}
+{"result":{}}
+=== CSS.getStyleSheetText {"styleSheetId":"S0:44"}
+{"result":{"text":"b { top: 1px }div { color: red; margin: 1px }\n@media print { p { top: 0 } }"}}
+=== DOM.markUndoableState
+{"result":{}}
+=== CSS.setEffectivePropertyValueForNode {"nodeId":"$#a","propertyName":"left","value":"5px"}
+{"method":"CSS.styleSheetChanged","params":{"styleSheetId":"inline 0"}}
+{"result":{}}
+=== DOM.getOuterHTML {"nodeId":"$#a"}
+{"result":{"outerHTML":"<div id=\"a\" style=\"left: 5px;\">x</div>"}}
+=== DOM.undo
+{"method":"CSS.styleSheetChanged","params":{"styleSheetId":"inline 0"}}
+{"result":{}}
+=== DOM.getOuterHTML {"nodeId":"$#a"}
+{"result":{"outerHTML":"<div id=\"a\" style=\"left: 1px\">x</div>"}}
+=== DOM.redo
+{"method":"CSS.styleSheetChanged","params":{"styleSheetId":"inline 0"}}
+{"result":{}}
+=== DOM.getOuterHTML {"nodeId":"$#a"}
+{"result":{"outerHTML":"<div id=\"a\" style=\"left: 5px;\">x</div>"}}

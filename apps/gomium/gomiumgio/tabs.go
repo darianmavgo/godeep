@@ -78,6 +78,7 @@ type Window struct {
 	told      []*downloadResult // for the list of downloads
 	starred   starBubble
 	zoomed    zoomBubble
+	dropper   eyeDropper
 	shows     int // how often a tab was shown, see Tab.shown
 	full      fullState
 	view      atomic.Pointer[viewSize]
@@ -403,6 +404,7 @@ func (w *Window) Frame(gtx layout.Context) {
 		w.fullHint(gtx)
 		w.layoutMenu(gtx)
 		w.layoutTip(gtx)
+		w.layoutDropper(gtx)
 		return
 	}
 	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
@@ -418,6 +420,7 @@ func (w *Window) Frame(gtx layout.Context) {
 	w.layoutMenu(gtx)
 	w.layoutDeparture(gtx)
 	w.layoutTip(gtx)
+	w.layoutDropper(gtx)
 }
 
 func (w *Window) keys(gtx layout.Context) {

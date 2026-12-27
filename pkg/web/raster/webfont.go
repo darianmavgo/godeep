@@ -41,6 +41,7 @@ type webFont struct {
 	font   *gotext.Font
 	shaper *shaper
 	axes   map[string]axisRange
+	local  bool // it is installed
 }
 
 const (

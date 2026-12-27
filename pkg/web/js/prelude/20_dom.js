@@ -1958,6 +1958,7 @@
   let owning = false;
   const ownStyle = (el, s) => { owning = true; try { setAttr(el, "style", s); } finally { owning = false; } };
   _int.__ownStyle = ownStyle;
+  const faceDescs = new Set(__cssom("face"));
   class CSSStyleDeclaration {
     constructor(el) { define(this, "_el", el || null); define(this, "_text", ""); define(this, "_cache", null); define(this, "_old", null); }
     // _quirks reports whether the element is in a document without <!DOCTYPE html>,
@@ -1975,10 +1976,13 @@
     _decls() {
       const s = this._src(), c = this._cache;
       if (c && c.src === s) return c.decls;
-      const decls = s ? __cssom("parse", s, this._quirks()) : [];
+      const decls = s ? this._parse(s) : [];
       this._cache = { src: s, decls };
       return decls;
     }
+    // In an @font-face rule text gives descriptors only, and scripts can add properties.
+    get _face() { return !!(this._el && this._el._face); }
+    _parse(s) { return this._face ? __cssom("faceParse", s) : __cssom("parse", s, this._quirks()); }
     _at(p) {
       const l = this._decls();
       for (let i = 0; i < l.length; i++) if (l[i][0] === p) return i;
@@ -1991,16 +1995,17 @@
     }
     get cssText() { return declText(this._decls()); }
     set cssText(v) {
-      const d = __cssom("parse", v === null ? "" : String(v), this._quirks());
+      const d = this._parse(v === null ? "" : String(v));
       if (!d.length && this._el) { ownStyle(this._el, ""); this._cache = null; return; }
       this._write(d);
     }
     get length() { return this._decls().length; }
-    get parentRule() { return null; }
+    get parentRule() { return (this._el && this._el._rule) || null; }
     item(i) { const d = this._decls()[i >>> 0]; return d ? d[0] : ""; }
     getPropertyValue(n) {
       const p = styleProp(n);
       if (!p) return "";
+      if (p === "font-variant" && this._face) return "";
       const i = this._at(p);
       if (i >= 0) return this._decls()[i][1];
       const all = shorthands.has(p) && this._parts(p);
@@ -2027,6 +2032,11 @@
       if (v === "") { this.removeProperty(p); return; } // also --x, which " " leaves empty
       prio = String(prio === undefined || prio === null ? "" : prio).toLowerCase();
       if (prio !== "" && prio !== "important") return;
+      if (this._face && faceDescs.has(p)) {
+        const val = __cssom("face", p, v), d = this._decls().slice();
+        if (val !== null && val !== undefined) { this._put(d, [p, val, prio, "", ""]); this._write(d); }
+        return;
+      }
       const val = __cssom("value", p, v, this._quirks());
       if (val === null || val === undefined) return; // invalid: ignored, as in browsers
       const d = this._decls().slice(), parts = shorthands.has(p) ? __cssom("parts", p, val) : null;
@@ -2075,7 +2085,7 @@
     },
     set(t, k, v, recv) {
       const d = typeof k === "string" && styleNames.get(k);
-      if (d) { recv.setProperty(d, v); return true; }
+      if (d) { if (!recv._face || faceDescs.has(d)) recv.setProperty(d, v); return true; }
       Object.defineProperty(recv, k, { value: v, writable: true, configurable: true, enumerable: true });
       return true;
     },
