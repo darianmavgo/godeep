@@ -37,6 +37,19 @@ func (p *Page) TakeMoved() []image.Rectangle {
 	return out
 }
 
+// MovedArea returns the total area in CSS pixels squared queued in motions.parts
+// without consuming it.
+func (p *Page) MovedArea() int {
+	if p == nil {
+		return 0
+	}
+	area := 0
+	for _, r := range p.motions.parts {
+		area += r.Dx() * r.Dy()
+	}
+	return area
+}
+
 // MovedIn tells the page how long it took to draw what TakeMoved returned.
 func (p *Page) MovedIn(d time.Duration) {
 	m := &p.motions
@@ -52,19 +65,24 @@ func (p *Page) inMotion() (movers []mover, wait time.Duration) {
 	if !m.shown || len(m.run) == 0 {
 		return nil, 0
 	}
-	now := p.Runtime.TaskNow()
-	since := now - m.last
+	now := p.motionNow()
+	since := p.Runtime.TaskNow() - m.last
+	later := func(d float64) {
+		if d, ok := p.motionWait(time.Duration(d)); ok {
+			wait = minWait(wait, max(time.Millisecond, d))
+		}
+	}
 	for who, runs := range m.of {
 		moves, ends := false, false
 		for _, run := range runs {
 			at, rate := run.at(now), run.rate
 			switch {
-			case run.paused || rate > 0 && at >= run.takes || rate < 0 && at < 0:
+			case run.paused || p.MotionRate() == 0 || rate > 0 && at >= run.takes || rate < 0 && at < 0:
 			case at >= run.takes:
-				wait = minWait(wait, max(time.Millisecond, time.Duration(float64(at-run.takes)/-rate)))
+				later(float64(at-run.takes) / -rate)
 			case at < 0:
 				if rate > 0 {
-					wait = minWait(wait, max(time.Millisecond, time.Duration(float64(-at)/rate)))
+					later(float64(-at) / rate)
 				}
 			default:
 				moves = true
@@ -75,7 +93,7 @@ func (p *Page) inMotion() (movers []mover, wait time.Duration) {
 			continue
 		}
 		if !p.rendered(who) {
-			p.forget(who, now)
+			p.forget(who, p.Runtime.TaskNow())
 			continue
 		}
 		if !moves {
@@ -146,13 +164,17 @@ func (p *Page) stepMotions() {
 	}
 	p.attachStyleImages(res.Changed)
 	if res.Layout {
-		if !p.layoutAround(&res, nil) {
+		around := p.look(&res)
+		if !p.layoutAround(&res, around) {
+			p.noteDirty("motion:layout")
 			p.frameDirty, p.boxDirty = true, true
 			m.cost = (m.cost + time.Since(begun)) / 2
 			return
 		}
 		rebindBoxStyles(p.lastBox, p.Styles)
-		whole = true
+		if !p.repaint(around) {
+			whole = true
+		}
 	}
 	for _, who := range movers {
 		if svgPart(who.n) {
@@ -175,6 +197,7 @@ func (p *Page) stepMotions() {
 		return
 	}
 	if whole {
+		p.noteDirty("motion:whole")
 		p.frameDirty = true
 		return
 	}
@@ -288,6 +311,13 @@ func (p *Page) reachOf(who mover, picture bool) (r image.Rectangle, ok bool) {
 	}
 	if who.pseudo != "" {
 		n = ix.Pseudo(n, who.pseudo)
+	}
+	if n != nil {
+		for up := n.Up(); up != nil && up.Tag != "body" && up.Tag != "html"; up = up.Up() {
+			if st := p.Styles[up]; st != nil && len(st.Filters) > 0 && ix.Box(up) != nil {
+				n = up
+			}
+		}
 	}
 	b := ix.Box(n)
 	var x0, y0, x1, y1 float64

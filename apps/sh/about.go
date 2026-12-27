@@ -541,7 +541,7 @@ func aboutCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 		group = groupOverview
 	}
 	if !text && env.inWindow() {
-		return env.OpenGio(ctx, aboutTitle, newAboutApp(env, group))
+		return env.OpenGio(ctx, settingsTitle, newSettingsApp(env, "about:"+group, ""))
 	}
 	tw := tabwriter.NewWriter(env.out(), 0, 4, 2, ' ', 0)
 	section := func(s infoSection) error {

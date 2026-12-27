@@ -1538,10 +1538,28 @@
       if (off) return Promise.reject(new TypeError("Failed to execute 'query' on 'Permissions': " + off + " is not enabled."));
       const st = Object.create(PermissionStatus.prototype);
       define(st, "_name", String(desc.name));
-      define(st, "_state", _int.__insecure ? (String(desc.name) === "storage-access" ? "prompt" : "denied") : String(desc.name) === "storage-access" && g.self === g.top ? "granted" : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone|clipboard-read)$|network/.test(String(desc.name)) ? host("permissionState", String(desc.name)) || "prompt" : "prompt"));
+      define(st, "_state", _int.__insecure ? (String(desc.name) === "storage-access" ? "prompt" : "denied") : String(desc.name) === "storage-access" ? ((host("permissionState", "storage-access") === "denied") ? "denied" : g.self === g.top ? "granted" : host("permissionState", "storage-access") || "prompt") : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone|notifications|clipboard-read|persistent-storage|window-management|local-fonts|idle-detection|keyboard-lock|pointer-lock)$|network/.test(String(desc.name)) ? host("permissionState", String(desc.name)) || "prompt" : "prompt"));
       return Promise.resolve(st);
     }
   }
+  let permAskID = 0;
+  const permAsks = new Map();
+  define(_int, "__permissionAsked", (id, state) => {
+    const resolve = permAsks.get(id);
+    if (!resolve) return;
+    permAsks.delete(id);
+    resolve(state);
+  });
+  const askPermission = (kind) => new Promise((resolve) => {
+    const id = ++permAskID;
+    const st = host("askPermission", id, kind);
+    if (st === "pending") {
+      permAsks.set(id, resolve);
+      return;
+    }
+    resolve(st || "prompt");
+  });
+  define(_int, "__askPermission", askPermission);
   class NetworkInformation extends EventTarget {
     constructor() { throw new TypeError("Illegal constructor"); }
     get effectiveType() { return mode.network.effective_type; }
@@ -1614,10 +1632,10 @@
       const d = usage("estimate");
       let n = 0;
       for (const k in d) n += d[k];
-      return { quota: (mode.quota || 0) + n, usage: n, usageDetails: d };
+      return { quota: host("storageQuota") ?? (mode.quota || 0) + n, usage: n, usageDetails: d };
     }
-    async persisted() { usage("persisted"); return false; }
-    async persist() { usage("persist"); return false; }
+    async persisted() { usage("persisted"); return host("permissionState", "persistent-storage") === "granted"; }
+    async persist() { usage("persist"); return (await askPermission("persistent-storage")) === "granted"; }
   }
   // Presentation API: there are no displays to present on, and the API says so.
   class PresentationAvailability extends EventTarget {
@@ -1701,7 +1719,7 @@
     deviceMemory: mode.memory,
     // Pointer Events Â§11: no touch screen on the desktop targets.
     get maxTouchPoints() { return 0; },
-    doNotTrack: null,
+    doNotTrack: mode.dnt ? "1" : null,
     pdfViewerEnabled: true,
     get webdriver() { return host("webdriver") === true; },
     javaEnabled: () => false,
@@ -1818,7 +1836,18 @@
 
   const gone = []; // for when the site has it all cleared (Clear-Site-Data)
   define(_int, "__storageGone", () => { for (const fn of gone) fn(); });
+  define(_int, "__localGone", () => { for (const fn of gone) if (fn.kind === "local") fn(); });
   define(_int, "__sessionGone", () => { for (const fn of gone) if (fn.kind === "session") fn(); });
+  // __storageDo is a change by the developer tools: the page hears of it, as of one that another page makes.
+  const kept = {};
+  define(_int, "__storageDo", (kind, op, key = null, value = null) => {
+    const a = kept[kind];
+    if (!a) return "no storage";
+    const had = a.length, was = key === null ? null : a.methods.getItem(key);
+    try { a.methods[op](...[key, value].slice(0, op === "setItem" ? 2 : op === "removeItem" ? 1 : 0)); } catch (e) { return String(e && e.message || e); }
+    if (op === "clear" ? had > 0 : was !== value) _int.__dispatchTo(g, new g.StorageEvent("storage", { key, oldValue: was, newValue: value, url: String(g.location.href), storageArea: a.area }));
+    return "";
+  });
   function makeStorage(kind) {
     const map = new Map();
     const listOp = kind === "local" ? "storageList" : "sessionList";
@@ -1894,7 +1923,7 @@
     };
     gone.push(Object.assign(() => { map.clear(); used = 0; }, { kind }));
     const target = Object.create(Storage.prototype);
-    return new Proxy(target, {
+    const area = new Proxy(target, {
       get(t, p) {
         if (p === "length") return map.size;
         if (typeof p === "string" && Object.prototype.hasOwnProperty.call(methods, p)) return methods[p];
@@ -1927,6 +1956,8 @@
         return Reflect.getOwnPropertyDescriptor(t, p);
       },
     });
+    kept[kind] = { area, methods, get length() { return map.size; } };
+    return area;
   }
   for (const [k, kind] of [["localStorage", "local"], ["sessionStorage", "session"]]) {
     if (host("opaque")) Object.defineProperty(g, k, { get() { _int.__boxed("read", k, "Window"); }, enumerable: true, configurable: true });
@@ -2154,6 +2185,7 @@
     [Symbol.toStringTag]: "CSS",
   });
   Object.defineProperty(g.CSS, Symbol.toStringTag, { enumerable: false, writable: false });
+  Object.defineProperty(g.CSS, "highlights", Object.getOwnPropertyDescriptor({ get highlights() { return _int.__highlights; } }, "highlights"));
   _int.__setFrameElement = (el) => { _int.__frame = el; };
   // What getComputedStyle returns: a CSSStyleDeclaration that is read from
   // the element each time and can't be changed.
@@ -5283,11 +5315,68 @@
     for (const [k, fn] of Object.entries(navMethods)) {
       if (!(k in navProto)) Object.defineProperty(navProto, k, { value: fn, writable: true, enumerable: true, configurable: true });
     }
+    const wakeLockSecret = Symbol("wakeLock");
+    const activeWakeLocks = new Set();
+    let wakeLockVisBound = false;
+    class WakeLockSentinel extends EventTarget {
+      #type = "screen";
+      #released = false;
+      constructor(secret, type) {
+        super();
+        if (secret !== wakeLockSecret) throw new TypeError("Illegal constructor");
+        this.#type = type;
+      }
+      get released() { return this.#released; }
+      get type() { return this.#type; }
+      release() {
+        if (this.#released) return Promise.resolve();
+        this.#released = true;
+        activeWakeLocks.delete(this);
+        host("wakeLock", "release");
+        return Promise.resolve().then(() => {
+          this.dispatchEvent(new Event("release"));
+        });
+      }
+    }
+    _int.__defineHandlers(WakeLockSentinel.prototype, ["onrelease"]);
+    define(g, "WakeLockSentinel", WakeLockSentinel);
+    class WakeLock {
+      constructor(secret) {
+        if (secret !== wakeLockSecret) throw new TypeError("Illegal constructor");
+      }
+      request(type = "screen") {
+        type = String(type);
+        if (type !== "screen") {
+          return Promise.reject(new TypeError("Failed to execute 'request' on 'WakeLock': The provided value '" + type + "' is not a valid enum value of type WakeLockType."));
+        }
+        if (_int.__insecure) {
+          return Promise.reject(new DOMException("Failed to execute 'request' on 'WakeLock': Wake Lock requires a secure context.", "NotAllowedError"));
+        }
+        if (g.document && g.document.visibilityState !== "visible") {
+          return Promise.reject(new DOMException("Failed to execute 'request' on 'WakeLock': The requesting page is not visible", "NotAllowedError"));
+        }
+        if (!host("wakeLock", "acquire")) {
+          return Promise.reject(new DOMException("Failed to execute 'request' on 'WakeLock': Wake Lock permission request denied", "NotAllowedError"));
+        }
+        const sentinel = new WakeLockSentinel(wakeLockSecret, type);
+        activeWakeLocks.add(sentinel);
+        if (!wakeLockVisBound && g.document && typeof g.document.addEventListener === "function") {
+          wakeLockVisBound = true;
+          g.document.addEventListener("visibilitychange", () => {
+            if (g.document.visibilityState !== "visible") {
+              for (const s of [...activeWakeLocks]) s.release();
+            }
+          });
+        }
+        return Promise.resolve(sentinel);
+      }
+    }
+    define(g, "WakeLock", WakeLock);
     const navObjs = {
       cpuPerformance: 4,
-      ...(mode.gpc ? { globalPrivacyControl: false } : {}),
+      ...(mode.gpc ? { globalPrivacyControl: !!mode.gpcOn } : {}),
       userActivation: { get hasBeenActive() { return !!host("windowActive").ever; }, get isActive() { return !!host("windowActive").now; } },
-      wakeLock: { request() { return Promise.reject(new DOMException("WakeLock not supported", "NotAllowedError")); } },
+      wakeLock: new WakeLock(wakeLockSecret),
       geolocation: { getCurrentPosition(_ok, err) { if (err) err({ code: 1, message: _int.__insecure ? "Only secure origins are allowed (see: https://goo.gl/Y0ZkNV)." : "User denied Geolocation", PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 }); }, watchPosition() { return 0; }, clearWatch() {} },
       mediaCapabilities: { decodingInfo() { return Promise.resolve({ supported: true, smooth: true, powerEfficient: true }); }, encodingInfo() { return Promise.resolve({ supported: true, smooth: true, powerEfficient: true }); } },
       mediaSession: { metadata: null, playbackState: "none", setActionHandler() {}, setPositionState() {} },
@@ -5297,7 +5386,16 @@
       serial: Object.assign(new EventTarget(), { getPorts() { return Promise.resolve([]); } }),
       gpu: { requestAdapter() { return Promise.resolve(null); }, getPreferredCanvasFormat() { return "bgra8unorm"; } },
       xr: Object.assign(new EventTarget(), { isSessionSupported() { return Promise.resolve(false); } }),
-      keyboard: { getLayoutMap() { return Promise.resolve(new Map()); }, lock() { return Promise.resolve(); }, unlock() {} },
+      keyboard: {
+        getLayoutMap() { return Promise.resolve(new Map()); },
+        lock() {
+          if (_int.__insecure || host("permissionState", "keyboard-lock") === "denied") {
+            return Promise.reject(new DOMException("Keyboard lock permission denied", "NotAllowedError"));
+          }
+          return Promise.resolve();
+        },
+        unlock() {},
+      },
       virtualKeyboard: Object.assign(new EventTarget(), { boundingRect: new DOMRect(), overlaysContent: false, show() {}, hide() {} }),
       devicePosture: Object.assign(new EventTarget(), { type: "continuous", onchange: null }),
       login: { setStatus() { return Promise.resolve(); } },
@@ -5364,12 +5462,67 @@
     showOpenFilePicker() { return Promise.reject(new DOMException("User gesture required", "NotAllowedError")); },
     showSaveFilePicker() { return Promise.reject(new DOMException("User gesture required", "NotAllowedError")); },
     showDirectoryPicker() { return Promise.reject(new DOMException("User gesture required", "NotAllowedError")); },
-    queryLocalFonts() { return Promise.resolve([]); },
-    getScreenDetails() { return Promise.reject(new DOMException("Permission denied", "NotAllowedError")); },
+    queryLocalFonts() {
+      if (_int.__insecure) {
+        return Promise.reject(new DOMException("Permission denied", "NotAllowedError"));
+      }
+      return askPermission("local-fonts").then((st) => {
+        if (st !== "granted") throw new DOMException("Permission denied", "NotAllowedError");
+        return [];
+      });
+    },
+    getScreenDetails() {
+      if (_int.__insecure) {
+        return Promise.reject(new DOMException("Permission denied", "NotAllowedError"));
+      }
+      return askPermission("window-management").then((st) => {
+        if (st !== "granted") throw new DOMException("Permission denied", "NotAllowedError");
+        const scr = g.screen || {};
+        const cur = Object.assign(new EventTarget(), {
+          width: scr.width || 0, height: scr.height || 0,
+          availWidth: scr.availWidth || scr.width || 0, availHeight: scr.availHeight || scr.height || 0,
+          left: 0, top: 0, availLeft: 0, availTop: 0,
+          colorDepth: scr.colorDepth || 24, pixelDepth: scr.pixelDepth || 24,
+          devicePixelRatio: g.devicePixelRatio || 1,
+          isPrimary: true, isInternal: true, isExtended: false, label: "",
+        });
+        return Object.assign(new EventTarget(), {
+          screens: [cur], currentScreen: cur,
+          onscreenschange: null, oncurrentscreenchange: null,
+        });
+      });
+    },
     fetchLater() { return { activated: false }; },
   })) {
     if (!(k in g)) define(g, k, fn);
   }
+  class IdleDetector extends EventTarget {
+    #user = null;
+    #screen = null;
+    get userState() { return this.#user; }
+    get screenState() { return this.#screen; }
+    static requestPermission() {
+      if (_int.__insecure) return Promise.resolve("denied");
+      return askPermission("idle-detection");
+    }
+    start(options = {}) {
+      if (_int.__insecure || host("permissionState", "idle-detection") !== "granted") {
+        return Promise.reject(new DOMException("Idle detection permission denied", "NotAllowedError"));
+      }
+      const threshold = options && options.threshold !== undefined ? Number(options.threshold) : 60000;
+      if (!(threshold >= 60000)) {
+        return Promise.reject(new TypeError("Threshold must be at least 60000 milliseconds."));
+      }
+      if (options && options.signal && options.signal.aborted) {
+        return Promise.reject(options.signal.reason || new DOMException("The operation was aborted.", "AbortError"));
+      }
+      this.#user = "active";
+      this.#screen = "unlocked";
+      return Promise.resolve().then(() => { this.dispatchEvent(new Event("change")); });
+    }
+  }
+  _int.__defineHandlers(IdleDetector.prototype, ["onchange"]);
+  define(g, "IdleDetector", IdleDetector);
 
   // Standard constructible Web API classes
   class SpeechSynthesisUtterance extends EventTarget {

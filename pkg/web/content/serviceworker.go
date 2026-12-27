@@ -1007,7 +1007,9 @@ func (p *Page) do(ctx context.Context, req fetch.Request) (*fetch.Response, erro
 		case "image", "audio", "video":
 			ctx = fetch.WithUpgrades(ctx)
 		case "", "empty", "script", "style", "font", "track", "worker":
-			ctx = fetch.WithoutMixed(ctx)
+			if !p.mixedAllowed() {
+				ctx = fetch.WithoutMixed(ctx)
+			}
 		}
 	}
 	if h := p.sw.Load(); h != nil && ctx.Value(pastWorker{}) == nil && (strings.HasPrefix(req.URL, "https:") || strings.HasPrefix(req.URL, "http:")) {

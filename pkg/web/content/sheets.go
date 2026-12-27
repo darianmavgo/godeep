@@ -33,6 +33,8 @@ type sheet struct {
 	failed  bool             // one of its imports did not come
 	up      *sheet           // the sheet that imports it,
 	rule    *importedSheet   // with this
+	at      *dom.Node        // the parent of owner, or the shadow root it is right in, when blocks were made
+	inner   bool             // it is in a shadow tree
 	open    int              // imports that scripts have put in, and that are to come
 	number  int              // that scripts have for an imported sheet
 }
@@ -51,6 +53,12 @@ type sheets struct {
 }
 
 func (p *Page) setSheet(owner *dom.Node, text string) *sheet {
+	sh := p.newSheet(owner, text)
+	p.sheetsChanged(owner)
+	return sh
+}
+
+func (p *Page) newSheet(owner *dom.Node, text string) *sheet {
 	s := &p.sheets
 	if s.of == nil {
 		s.of = map[*dom.Node]*sheet{}
@@ -60,14 +68,12 @@ func (p *Page) setSheet(owner *dom.Node, text string) *sheet {
 	sh := &sheet{owner: owner, text: text, media: media, said: media, gen: s.gen, quirks: quirky(p.Doc)}
 	sh.readHead()
 	s.of[owner] = sh
-	p.sheetsChanged(owner)
 	return sh
 }
 
 // sheetsChanged notes that the styles at n, or in the shadow tree it is in,
 // may differ.
 func (p *Page) sheetsChanged(n *dom.Node) {
-	p.sheets.dirty = true
 	p.stylesDirty = true
 	p.frameDirty = true
 	if n != nil {
@@ -76,8 +82,10 @@ func (p *Page) sheetsChanged(n *dom.Node) {
 		}
 		if n.ShadowHost != nil {
 			n.ShadowHost.MarkStyle(dom.StyleKids)
+			return // the document's own are as they were
 		}
 	}
+	p.sheets.dirty = true
 }
 
 // styleText is the text of a style element. It is the same string while the
@@ -109,7 +117,7 @@ func (p *Page) checkSheets() {
 		if !isConnected(n) {
 			delete(p.sheets.of, n)
 			p.styleSeen.drop(n)
-			p.sheets.dirty = true
+			p.sheets.dirty = p.sheets.dirty || !s.inner
 			continue
 		}
 		if n.Tag == "style" {
@@ -117,6 +125,11 @@ func (p *Page) checkSheets() {
 				p.changeStyle(n, t)
 				continue
 			}
+		}
+		if s.at != nil && s.at != n.Parent && s.implicit() { // it is for what is around it
+			p.sheetsChanged(s.at)
+			p.sheetsChanged(n)
+			s.forget()
 		}
 		if off := n.Tag == "link" && n.HasAttr("disabled"); off != s.off {
 			s.off = off
@@ -134,6 +147,9 @@ func (p *Page) checkSheets() {
 func (s *sheet) css() []*css.Block {
 	if s.disabled || isNonScreenMedia(s.media) || s.owner != nil && s.owner.Tag == "link" && s.owner.HasAttr("disabled") {
 		return nil
+	}
+	if s.owner != nil {
+		s.at = s.owner.Parent
 	}
 	if s.split {
 		for i, t := range s.rules {
@@ -181,14 +197,22 @@ func (s *sheet) block(text string) *css.Block {
 	return b
 }
 
+// implicit reports whether a rule of the sheet depends on where its element is.
+func (s *sheet) implicit() bool {
+	if slices.ContainsFunc(s.blocks, func(b *css.Block) bool { return b != nil && b.Implicit() }) {
+		return true
+	}
+	return slices.ContainsFunc(s.imports, func(i *importedSheet) bool { return i.sheet != nil && i.sheet.implicit() })
+}
+
 func (s *sheet) blockOf(text string) *css.Block {
 	if s.up != nil {
-		return css.NewBlockIn(text, css.OriginAuthor, s.around())
+		return css.NewBlockIn(text, css.OriginAuthor, s.around()).OwnedBy(s.root().owner)
 	}
 	if s.media != "" && !strings.EqualFold(s.media, "all") {
 		text = "@media " + s.media + " { " + text + " }"
 	}
-	return css.NewBlock(text, css.OriginAuthor)
+	return css.NewBlock(text, css.OriginAuthor).OwnedBy(s.owner)
 }
 
 // list splits the sheet into rules.
@@ -288,30 +312,29 @@ func (s *sheet) forget() {
 	}
 }
 
-// shadowCSS is the text of the stylesheets of a shadow tree.
-func (p *Page) shadowCSS(root *dom.Node) string {
-	var b strings.Builder
-	add := func(sh *sheet) {
-		for _, bl := range sh.css() {
-			b.WriteString(bl.Text)
-			b.WriteByte('\n')
-		}
-	}
+// shadowCSS are the stylesheets of a shadow tree.
+func (p *Page) shadowCSS(root *dom.Node) (l []*css.Block) {
 	root.Walk(func(n *dom.Node) {
 		if n.Type != dom.TypeElement || n.Tag != "style" && n.Tag != "link" {
 			return
 		}
-		if sh := p.sheets.of[n]; sh != nil {
-			add(sh)
-		} else if n.Tag == "style" {
-			b.WriteString(p.styleText(n))
-			b.WriteByte('\n')
+		sh := p.sheets.of[n]
+		if n.Tag == "style" {
+			if text := p.styleText(n); sh == nil && importsIn(text) { // they aren't there yet
+				l = append(l, css.NewBlock(text, css.OriginAuthor).OwnedBy(n))
+			} else if sh == nil || sh.text != text {
+				sh = p.newSheet(n, text)
+			}
+		}
+		if sh != nil {
+			sh.inner = true
+			l = append(l, sh.css()...)
 		}
 	})
 	for _, sh := range p.sheets.adopted[root] {
-		add(sh)
+		l = append(l, sh.css()...)
 	}
-	return b.String()
+	return l
 }
 
 // handleSheet does what a CSSStyleSheet of the page's scripts asks for:

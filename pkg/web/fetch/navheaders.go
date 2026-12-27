@@ -19,13 +19,13 @@ func (f *Fetcher) NavigationHeaders(ctx context.Context, r Request, u *url.URL) 
 	}
 	setDefault(h, "Accept", m.Get("request.accept.document"))
 	setDefault(h, "Upgrade-Insecure-Requests", "1")
-	h.Set("User-Agent", f.GetUserAgent())
+	h.Set("User-Agent", f.userAgent(ctx))
 	if r.Method != "" && r.Method != http.MethodGet && r.Method != http.MethodHead && r.InitiatorOrigin != "" {
 		setDefault(h, "Origin", r.InitiatorOrigin)
 	}
 	meta := reqMeta{isTopLevelNav: r.Dest != "iframe", mode: "navigate", dest: r.Dest, frameAllow: r.FrameAllow}
 	wants, screen := f.hintsWith(ctx, u, meta)
-	applyClientHints(h, Trustworthy(u), m, wants, screen)
+	applyClientHints(ctx, h, Trustworthy(u), m, wants, screen)
 	f.tellSearchVersion(ctx, h, u, true)
 	return h
 }

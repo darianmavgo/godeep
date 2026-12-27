@@ -583,6 +583,7 @@ func (w *d8Worker) run(ctx context.Context, parent *Isolate, src string) {
 	w.child = child
 	w.mu.Unlock()
 	child.Start = parent.Start
+	child.ScriptCache = parent.ScriptCache
 	child.ReadFile = parent.ReadFile
 	child.PrepareWorker = parent.PrepareWorker
 	child.ModuleHost = parent.ModuleHost

@@ -1,0 +1,542 @@
+=== Animation.getPlaybackRate
+{"result":{"playbackRate":1}}
+=== Animation.enable
+{"method":"Animation.animationCreated",
+ "params":{"id":"A1"}}
+{"method":"Animation.animationStarted",
+ "params":{"animation":{"cssId":"C1",
+ "currentTime":"some",
+ "id":"A1",
+ "name":"slide",
+ "pausedState":false,
+ "playState":"running",
+ "playbackRate":1,
+ "source":{"backendNodeId":"N1",
+ "delay":1000,
+ "direction":"alternate",
+ "duration":20000,
+ "easing":"linear",
+ "endDelay":0,
+ "fill":"both",
+ "iterationStart":0,
+ "iterations":3,
+ "keyframesRule":{"keyframes":[{"easing":"ease-out",
+ "offset":"0%"},{"easing":"ease-in",
+ "offset":"30%"},{"easing":"ease-out",
+ "offset":"100%"}]}},
+ "startTime":"some",
+ "type":"CSSAnimation"}}}
+{"method":"Animation.animationCreated",
+ "params":{"id":"A2"}}
+{"method":"Animation.animationStarted",
+ "params":{"animation":{"cssId":"C2",
+ "currentTime":"some",
+ "id":"A2",
+ "name":"glow",
+ "pausedState":false,
+ "playState":"running",
+ "playbackRate":1,
+ "source":{"backendNodeId":"N2",
+ "delay":0,
+ "direction":"normal",
+ "duration":30000,
+ "easing":"linear",
+ "endDelay":0,
+ "fill":"none",
+ "iterationStart":0,
+ "keyframesRule":{"keyframes":[{"easing":"ease",
+ "offset":"50%"}]}},
+ "startTime":"some",
+ "type":"CSSAnimation"}}}
+{"method":"Animation.animationCreated",
+ "params":{"id":"A3"}}
+{"method":"Animation.animationStarted",
+ "params":{"animation":{"cssId":"C2",
+ "currentTime":"some",
+ "id":"A3",
+ "name":"glow",
+ "pausedState":false,
+ "playState":"running",
+ "playbackRate":1,
+ "source":{"backendNodeId":"N3",
+ "delay":0,
+ "direction":"normal",
+ "duration":30000,
+ "easing":"linear",
+ "endDelay":0,
+ "fill":"none",
+ "iterationStart":0,
+ "keyframesRule":{"keyframes":[{"easing":"ease",
+ "offset":"50%"}]}},
+ "startTime":"some",
+ "type":"CSSAnimation"}}}
+{"result":{}}
+=== run document.getElementById("d").className = "on"
+{"method":"Animation.animationCanceled",
+ "params":{"id":"A4"}}
+{"method":"Animation.animationCreated",
+ "params":{"id":"A5"}}
+{"method":"Animation.animationCreated",
+ "params":{"id":"A6"}}
+{"method":"Animation.animationStarted",
+ "params":{"animation":{"cssId":"C3",
+ "currentTime":"some",
+ "id":"A5",
+ "name":"height",
+ "pausedState":false,
+ "playState":"running",
+ "playbackRate":1,
+ "source":{"backendNodeId":"N4",
+ "delay":200,
+ "direction":"normal",
+ "duration":90000,
+ "easing":"ease",
+ "endDelay":0,
+ "fill":"backwards",
+ "iterationStart":0,
+ "iterations":1},
+ "startTime":"some",
+ "type":"CSSTransition"}}}
+{"method":"Animation.animationStarted",
+ "params":{"animation":{"cssId":"C4",
+ "currentTime":"some",
+ "id":"A6",
+ "name":"width",
+ "pausedState":false,
+ "playState":"running",
+ "playbackRate":1,
+ "source":{"backendNodeId":"N4",
+ "delay":0,
+ "direction":"normal",
+ "duration":40000,
+ "easing":"linear",
+ "endDelay":0,
+ "fill":"backwards",
+ "iterationStart":0,
+ "iterations":1},
+ "startTime":"some",
+ "type":"CSSTransition"}}}
+=== Animation.setPaused {"animations":["A1"],"paused":true}
+{"method":"Animation.animationCanceled",
+ "params":{"id":"A1"}}
+{"result":{}}
+=== Animation.setPaused {"animations":["A1"],"paused":true}
+{"result":{}}
+=== Animation.seekAnimations {"animations":["A1"],"currentTime":5000}
+{"result":{}}
+=== Animation.getCurrentTime {"id":"A1"}
+{"result":{"currentTime":"some"}}
+=== run console.assert(Math.abs(parseFloat(getComputedStyle(a).left) - 42.19) < .05); if (Math.abs(parseFloat(getComputedStyle(a).left) - 42.19) > .05) throw Error(getComputedStyle(a).left)
+=== Animation.seekAnimations {"animations":["A1"],"currentTimes":[90000]}
+{"result":{}}
+=== Animation.getCurrentTime {"id":"A1"}
+{"result":{"currentTime":"some"}}
+=== Animation.seekAnimations {"animations":["A1"],"currentTimes":[1,2]}
+{"error":{"code":-32600,
+ "message":"current_times should be the same size as animation_ids."}}
+=== Animation.seekAnimations {"animations":["A1"]}
+{"error":{"code":-32600,
+ "message":"Only one of current_time or current_times may be set."}}
+=== Animation.seekAnimations {"animations":["A1"],"currentTime":1,"currentTimes":[1]}
+{"error":{"code":-32600,
+ "message":"Only one of current_time or current_times may be set."}}
+=== Animation.setPaused {"animations":["A1"],"paused":false}
+{"result":{}}
+{"method":"Animation.animationUpdated",
+ "params":{"animation":{"cssId":"C1",
+ "currentTime":"some",
+ "id":"A1",
+ "name":"slide",
+ "pausedState":false,
+ "playState":"finished",
+ "playbackRate":1,
+ "source":{"backendNodeId":"N1",
+ "delay":1000,
+ "direction":"alternate",
+ "duration":20000,
+ "easing":"linear",
+ "endDelay":0,
+ "fill":"both",
+ "iterationStart":0,
+ "iterations":3,
+ "keyframesRule":{"keyframes":[{"easing":"ease-out",
+ "offset":"0%"},{"easing":"ease-in",
+ "offset":"30%"},{"easing":"ease-out",
+ "offset":"100%"}]}},
+ "startTime":"some",
+ "type":"CSSAnimation"}}}
+=== run 1
+=== Animation.setTiming {"animationId":"A2","duration":7000,"delay":300}
+{"result":{}}
+{"method":"Animation.animationUpdated",
+ "params":{"animation":{"cssId":"C2",
+ "currentTime":"some",
+ "id":"A2",
+ "name":"glow",
+ "pausedState":false,
+ "playState":"running",
+ "playbackRate":1,
+ "source":{"backendNodeId":"N2",
+ "delay":300,
+ "direction":"normal",
+ "duration":7000,
+ "easing":"linear",
+ "endDelay":0,
+ "fill":"none",
+ "iterationStart":0,
+ "keyframesRule":{"keyframes":[{"easing":"ease",
+ "offset":"50%"}]}},
+ "startTime":"some",
+ "type":"CSSAnimation"}}}
+=== run 2
+=== Animation.getCurrentTime {"id":"none"}
+{"error":{"code":-32000,
+ "message":"Could not find animation with given id"}}
+=== Animation.setTiming {"animationId":"none","duration":7000,"delay":300}
+{"error":{"code":-32000,
+ "message":"Could not find animation with given id"}}
+=== run window.w = a.animate([{color: "red"}, {color: "blue", offset: .25, easing: "ease-in-out"}, {color: "green"}], {duration: 60000, id: "tint", iterations: 2.5, iterationStart: .5, endDelay: 70, direction: "reverse", fill: "forwards", easing: "steps(4)"}); 0
+{"method":"Animation.animationCreated",
+ "params":{"id":"A7"}}
+{"method":"Animation.animationStarted",
+ "params":{"animation":{"currentTime":"some",
+ "id":"A7",
+ "name":"tint",
+ "pausedState":false,
+ "playState":"running",
+ "playbackRate":1,
+ "source":{"backendNodeId":"N1",
+ "delay":0,
+ "direction":"reverse",
+ "duration":60000,
+ "easing":"steps(4)",
+ "endDelay":70,
+ "fill":"forwards",
+ "iterationStart":0.5,
+ "iterations":2.5,
+ "keyframesRule":{"keyframes":[{"easing":"linear",
+ "offset":"0%"},{"easing":"ease-in-out",
+ "offset":"25%"},{"easing":"linear",
+ "offset":"100%"}]}},
+ "startTime":"some",
+ "type":"WebAnimation"}}}
+=== run w.pause()
+{"method":"Animation.animationCanceled",
+ "params":{"id":"A7"}}
+=== run w.play()
+{"method":"Animation.animationUpdated",
+ "params":{"animation":{"currentTime":"some",
+ "id":"A7",
+ "name":"tint",
+ "pausedState":false,
+ "playState":"running",
+ "playbackRate":1,
+ "source":{"backendNodeId":"N1",
+ "delay":0,
+ "direction":"reverse",
+ "duration":60000,
+ "easing":"steps(4)",
+ "endDelay":70,
+ "fill":"forwards",
+ "iterationStart":0.5,
+ "iterations":2.5,
+ "keyframesRule":{"keyframes":[{"easing":"linear",
+ "offset":"0%"},{"easing":"ease-in-out",
+ "offset":"25%"},{"easing":"linear",
+ "offset":"100%"}]}},
+ "startTime":"some",
+ "type":"WebAnimation"}}}
+=== run w.playbackRate = 2
+{"method":"Animation.animationUpdated",
+ "params":{"animation":{"currentTime":"some",
+ "id":"A7",
+ "name":"tint",
+ "pausedState":false,
+ "playState":"running",
+ "playbackRate":2,
+ "source":{"backendNodeId":"N1",
+ "delay":0,
+ "direction":"reverse",
+ "duration":60000,
+ "easing":"steps(4)",
+ "endDelay":70,
+ "fill":"forwards",
+ "iterationStart":0.5,
+ "iterations":2.5,
+ "keyframesRule":{"keyframes":[{"easing":"linear",
+ "offset":"0%"},{"easing":"ease-in-out",
+ "offset":"25%"},{"easing":"linear",
+ "offset":"100%"}]}},
+ "startTime":"some",
+ "type":"WebAnimation"}}}
+=== run w.effect.updateTiming({duration: 50000})
+{"method":"Animation.animationUpdated",
+ "params":{"animation":{"currentTime":"some",
+ "id":"A7",
+ "name":"tint",
+ "pausedState":false,
+ "playState":"running",
+ "playbackRate":2,
+ "source":{"backendNodeId":"N1",
+ "delay":0,
+ "direction":"reverse",
+ "duration":50000,
+ "easing":"steps(4)",
+ "endDelay":70,
+ "fill":"forwards",
+ "iterationStart":0.5,
+ "iterations":2.5,
+ "keyframesRule":{"keyframes":[{"easing":"linear",
+ "offset":"0%"},{"easing":"ease-in-out",
+ "offset":"25%"},{"easing":"linear",
+ "offset":"100%"}]}},
+ "startTime":"some",
+ "type":"WebAnimation"}}}
+=== run w.effect.setKeyframes({opacity: [0, .5, 1]})
+{"method":"Animation.animationUpdated",
+ "params":{"animation":{"currentTime":"some",
+ "id":"A7",
+ "name":"tint",
+ "pausedState":false,
+ "playState":"running",
+ "playbackRate":2,
+ "source":{"backendNodeId":"N1",
+ "delay":0,
+ "direction":"reverse",
+ "duration":50000,
+ "easing":"steps(4)",
+ "endDelay":70,
+ "fill":"forwards",
+ "iterationStart":0.5,
+ "iterations":2.5,
+ "keyframesRule":{"keyframes":[{"easing":"linear",
+ "offset":"0%"},{"easing":"linear",
+ "offset":"50%"},{"easing":"linear",
+ "offset":"100%"}]}},
+ "startTime":"some",
+ "type":"WebAnimation"}}}
+=== run w.finish()
+{"method":"Animation.animationUpdated",
+ "params":{"animation":{"currentTime":"some",
+ "id":"A7",
+ "name":"tint",
+ "pausedState":false,
+ "playState":"finished",
+ "playbackRate":2,
+ "source":{"backendNodeId":"N1",
+ "delay":0,
+ "direction":"reverse",
+ "duration":50000,
+ "easing":"steps(4)",
+ "endDelay":70,
+ "fill":"forwards",
+ "iterationStart":0.5,
+ "iterations":2.5,
+ "keyframesRule":{"keyframes":[{"easing":"linear",
+ "offset":"0%"},{"easing":"linear",
+ "offset":"50%"},{"easing":"linear",
+ "offset":"100%"}]}},
+ "startTime":"some",
+ "type":"WebAnimation"}}}
+=== run w.cancel()
+{"method":"Animation.animationCanceled",
+ "params":{"id":"A7"}}
+=== run q.className = "on"
+{"method":"Animation.animationCreated",
+ "params":{"id":"A8"}}
+{"method":"Animation.animationStarted",
+ "params":{"animation":{"cssId":"C5",
+ "currentTime":"some",
+ "id":"A8",
+ "name":"glow",
+ "pausedState":false,
+ "playState":"running",
+ "playbackRate":1,
+ "source":{"backendNodeId":"N5",
+ "delay":0,
+ "direction":"normal",
+ "duration":8000,
+ "easing":"linear",
+ "endDelay":0,
+ "fill":"none",
+ "iterationStart":0,
+ "iterations":1,
+ "keyframesRule":{"keyframes":[{"easing":"steps(3)",
+ "offset":"50%"}]}},
+ "startTime":"some",
+ "type":"CSSAnimation"}}}
+=== run document.getElementById("d").className = ""
+{"method":"Animation.animationCanceled",
+ "params":{"id":"A5"}}
+{"method":"Animation.animationCanceled",
+ "params":{"id":"A6"}}
+{"method":"Animation.animationCreated",
+ "params":{"id":"A9"}}
+{"method":"Animation.animationCreated",
+ "params":{"id":"A10"}}
+{"method":"Animation.animationStarted",
+ "params":{"animation":{"cssId":"C6",
+ "currentTime":"some",
+ "id":"A9",
+ "name":"height",
+ "pausedState":false,
+ "playState":"running",
+ "playbackRate":1,
+ "source":{"backendNodeId":"N4",
+ "delay":200,
+ "direction":"normal",
+ "duration":"some",
+ "easing":"ease",
+ "endDelay":0,
+ "fill":"backwards",
+ "iterationStart":0,
+ "iterations":1},
+ "startTime":"some",
+ "type":"CSSTransition"}}}
+{"method":"Animation.animationStarted",
+ "params":{"animation":{"cssId":"C7",
+ "currentTime":"some",
+ "id":"A10",
+ "name":"width",
+ "pausedState":false,
+ "playState":"running",
+ "playbackRate":1,
+ "source":{"backendNodeId":"N4",
+ "delay":0,
+ "direction":"normal",
+ "duration":"some",
+ "easing":"linear",
+ "endDelay":0,
+ "fill":"backwards",
+ "iterationStart":0,
+ "iterations":1},
+ "startTime":"some",
+ "type":"CSSTransition"}}}
+=== run window.v = c.animate({width: ["1px", "9px"]}, 100); 0
+{"method":"Animation.animationCreated",
+ "params":{"id":"A11"}}
+{"method":"Animation.animationStarted",
+ "params":{"animation":{"currentTime":"some",
+ "id":"A11",
+ "name":"",
+ "pausedState":false,
+ "playState":"running",
+ "playbackRate":1,
+ "source":{"backendNodeId":"N3",
+ "delay":0,
+ "direction":"normal",
+ "duration":100,
+ "easing":"linear",
+ "endDelay":0,
+ "fill":"none",
+ "iterationStart":0,
+ "iterations":1,
+ "keyframesRule":{"keyframes":[{"easing":"linear",
+ "offset":"0%"},{"easing":"linear",
+ "offset":"100%"}]}},
+ "startTime":"some",
+ "type":"WebAnimation"}}}
+=== run window.n = new Animation(new KeyframeEffect(c, null, 1000)); 0
+{"method":"Animation.animationCreated",
+ "params":{"id":"A12"}}
+=== run n.play()
+{"method":"Animation.animationStarted",
+ "params":{"animation":{"currentTime":"some",
+ "id":"A12",
+ "name":"",
+ "pausedState":false,
+ "playState":"running",
+ "playbackRate":1,
+ "source":{"backendNodeId":"N3",
+ "delay":0,
+ "direction":"normal",
+ "duration":1000,
+ "easing":"linear",
+ "endDelay":0,
+ "fill":"none",
+ "iterationStart":0,
+ "iterations":1,
+ "keyframesRule":{"keyframes":[]}},
+ "startTime":"some",
+ "type":"WebAnimation"}}}
+=== run window.o = document.getElementById("in").animate({opacity: [0, 1]}, {timeline: new ScrollTimeline({source: s})}); 0
+{"method":"Animation.animationCreated",
+ "params":{"id":"A13"}}
+{"method":"Animation.animationStarted",
+ "params":{"animation":{"currentTime":0,
+ "id":"A13",
+ "name":"",
+ "pausedState":false,
+ "playState":"running",
+ "playbackRate":1,
+ "source":{"backendNodeId":"N6",
+ "delay":0,
+ "direction":"normal",
+ "duration":100,
+ "easing":"linear",
+ "endDelay":0,
+ "fill":"none",
+ "iterationStart":0,
+ "iterations":1,
+ "keyframesRule":{"keyframes":[{"easing":"linear",
+ "offset":"0%"},{"easing":"linear",
+ "offset":"100%"}]}},
+ "startTime":0,
+ "type":"WebAnimation",
+ "viewOrScrollTimeline":{"axis":"vertical",
+ "endOffset":832,
+ "sourceNodeId":"N7",
+ "startOffset":0}}}}
+=== run window.z = document.getElementById("in").animate({opacity: [0, 1]}, {timeline: new ViewTimeline({subject: document.getElementById("in")})}); 0
+{"method":"Animation.animationCreated",
+ "params":{"id":"A14"}}
+{"method":"Animation.animationStarted",
+ "params":{"animation":{"currentTime":1.344,
+ "id":"A14",
+ "name":"",
+ "pausedState":false,
+ "playState":"running",
+ "playbackRate":1,
+ "source":{"backendNodeId":"N6",
+ "delay":0,
+ "direction":"normal",
+ "duration":100,
+ "easing":"linear",
+ "endDelay":0,
+ "fill":"none",
+ "iterationStart":0,
+ "iterations":1,
+ "keyframesRule":{"keyframes":[{"easing":"linear",
+ "offset":"0%"},{"easing":"linear",
+ "offset":"100%"}]}},
+ "startTime":0,
+ "type":"WebAnimation",
+ "viewOrScrollTimeline":{"axis":"vertical",
+ "endOffset":916,
+ "sourceNodeId":"N7",
+ "startOffset":-84,
+ "subjectNodeId":"N6"}}}}
+=== Animation.setPlaybackRate {"playbackRate":0}
+{"result":{}}
+=== Animation.getPlaybackRate
+{"result":{"playbackRate":0}}
+=== run window.t = document.timeline.currentTime; setTimeout(() => { if (document.timeline.currentTime !== t) document.title = "moved" }, 50)
+=== run if (document.title === "moved") throw Error("the time goes on")
+=== Animation.setPlaybackRate {"playbackRate":1e9}
+{"error":{"code":-32602,
+ "message":"playbackRate must be 0 or have a magnitude between 1e-6 and 1e6"}}
+=== Animation.setPlaybackRate {"playbackRate":0.1}
+{"result":{}}
+=== Animation.getPlaybackRate
+{"result":{"playbackRate":0.1}}
+=== Animation.releaseAnimations {"animations":["A1","A2"]}
+{"result":{}}
+=== Animation.getCurrentTime {"id":"A1"}
+{"error":{"code":-32000,
+ "message":"Could not find animation with given id"}}
+=== run document.getElementById("a").style.animationDuration = "3s"
+=== Animation.disable
+{"result":{}}
+=== Animation.getPlaybackRate
+{"result":{"playbackRate":1}}
+=== run b.animate({width: ["1px", "9px"]}, 100); 0

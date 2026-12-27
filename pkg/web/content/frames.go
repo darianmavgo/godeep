@@ -389,6 +389,7 @@ func (p *Page) showFrame(n *dom.Node, f *frame, sub *Page) {
 	sub.setUnshown(p.isUnshown(n))
 	sub.setAway(p.frameAway(n))
 	p.boxDirty, p.frameDirty = true, true
+	p.tellWatchers()
 	for _, m := range f.early {
 		if m.from == 0 {
 			sub.DeliverMessage(m.data, m.origin)
@@ -397,6 +398,9 @@ func (p *Page) showFrame(n *dom.Node, f *frame, sub *Page) {
 		}
 	}
 	f.early = nil
+	if sub.Doc != nil && sub.URL != aboutBlank && sub.Doc.LineQuirks() {
+		sub.addIssue(Issue{Quirks: sub.Doc})
+	}
 	if f.heard {
 		p.Runtime.After(0, f.tellLoad)
 	}
@@ -482,9 +486,11 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		Fetcher:        p.fetcher,
 		asks:           p.asks.of(p, n, f),
 		Passwords:      p.passwords,
+		passkeys:       p.passkeys,
 		Store:          p.store,
 		SessionStorage: storage,
 		Broadcast:      p.broadcast,
+		ScriptCache:    p.scriptCache,
 		BindWebRTC:     p.bindWebRTC,
 		Media:          p.media,
 		Sound:          p.sound,
@@ -508,6 +514,10 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		maker:          p.clientURL(),
 		place:          p.windowIn(n),
 		onConsole:      p.showConsole,
+		onNote:         p.showNote,
+		onIssue:        p.addIssue,
+		onSocket:       p.tellSocket,
+		request:        p.request,
 		frameCount:     p.frameCount,
 		Opaque:         p.opaque || sandboxed(n),
 		insecure:       !p.secure || !src.secure(),
@@ -609,6 +619,7 @@ func (p *Page) closeFrame(n *dom.Node) {
 	if f := p.frames[n]; f != nil {
 		f.close()
 		delete(p.frames, n)
+		p.tellWatchers()
 		p.dropPicture(n)
 	}
 }

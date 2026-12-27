@@ -64,4 +64,18 @@ func TestTryOnceRoundTrip(t *testing.T) {
 	if _, ok := ParseTryOnce([]byte("# empty\n")); ok {
 		t.Fatal("empty try_once should not parse")
 	}
+
+	macIn := TryOnce{Entry: "macos"}
+	macRaw := FormatTryOnce(macIn)
+	macGot, ok := ParseTryOnce(macRaw)
+	if !ok || macGot != macIn {
+		t.Fatalf("macos try_once = (%+v, %v), raw=%q", macGot, ok, string(macRaw))
+	}
+
+	omIn := TryOnce{Entry: "omarchy", BootArgs: "loglevel=7"}
+	omRaw := FormatTryOnce(omIn)
+	omGot, ok := ParseTryOnce(omRaw)
+	if !ok || omGot != omIn {
+		t.Fatalf("omarchy try_once = (%+v, %v), raw=%q", omGot, ok, string(omRaw))
+	}
 }

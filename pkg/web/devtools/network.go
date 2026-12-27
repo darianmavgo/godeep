@@ -1,0 +1,497 @@
+package devtools
+
+import (
+	"cmp"
+	"context"
+	"encoding/base64"
+	"errors"
+	"mime"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"unicode/utf8"
+
+	"godeep/pkg/web/content"
+	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/wire"
+)
+
+func init() { Register("Network", newNetwork) }
+
+// network tells of the requests of the tab (InspectorNetworkAgent and NetworkHandler),
+// from when the client asks for it, as in Chromium: what came before isn't known.
+type network struct {
+	s    *Session
+	stop func() // nil: it isn't enabled
+
+	mu   sync.Mutex // requests end on goroutines of their own
+	open map[string]*request
+	kept []*request // with a body, the oldest first
+	size int        // of these
+}
+
+// networkKeeps is how much of all bodies is kept, as in Chromium.
+const networkKeeps = 200 << 20
+
+type request struct {
+	id    string
+	sent  *fetch.Sent
+	told  bool // its headers as sent
+	head  *fetch.Answered
+	ended bool
+	body  []byte
+	whole bool
+}
+
+func newNetwork(s *Session) Part {
+	n := &network{s: s, open: map[string]*request{}}
+	return Part{
+		Commands: Commands{
+			"enable":               n.enable,
+			"disable":              func(*Call) (any, error) { n.close(); return nil, nil },
+			"getResponseBody":      n.body,
+			"getRequestPostData":   n.posted,
+			"searchInResponseBody": n.search,
+		},
+		Close: n.close,
+	}
+}
+
+func (n *network) enable(*Call) (any, error) {
+	if n.stop == nil {
+		n.stop = n.s.target.Watch().Listen(n.step)
+	}
+	return nil, nil
+}
+
+func (n *network) close() {
+	if n.stop != nil {
+		n.stop()
+		n.stop = nil
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.open, n.kept, n.size = map[string]*request{}, nil, 0
+}
+
+// resourceType is the protocol's Network.ResourceType.
+func resourceType(kind string) string {
+	switch kind {
+	case "document", "iframe", "frame", "object", "embed":
+		return "Document"
+	case "style":
+		return "Stylesheet"
+	case "script", "worker", "sharedworker", "serviceworker", "audioworklet", "paintworklet":
+		return "Script"
+	case "image":
+		return "Image"
+	case "font":
+		return "Font"
+	case "audio", "video":
+		return "Media"
+	case "track":
+		return "TextTrack"
+	case "xhr":
+		return "XHR"
+	case "":
+		return "Fetch"
+	case "prefetch":
+		return "Prefetch"
+	case "eventsource":
+		return "EventSource"
+	case "manifest":
+		return "Manifest"
+	case "preflight":
+		return "Preflight"
+	}
+	return "Other"
+}
+
+// stackTrace is the protocol's Runtime.StackTrace.
+func stackTrace(l []fetch.StackFrame) map[string]any {
+	now, later := []any{}, []any{}
+	for _, s := range l {
+		f := map[string]any{"functionName": s.Function, "scriptId": "", "url": s.URL, "lineNumber": s.Line - 1, "columnNumber": s.Column - 1}
+		if s.Async || len(later) > 0 {
+			later = append(later, f)
+		} else {
+			now = append(now, f)
+		}
+	}
+	m := map[string]any{"callFrames": now}
+	if len(later) > 0 {
+		m["parent"] = map[string]any{"description": "await", "callFrames": later}
+	}
+	return m
+}
+
+// priority is the protocol's Network.ResourcePriority: what the request says of
+// itself (RFC 9218), else what such a one has in Chromium.
+func priority(s *fetch.Sent) string {
+	if m := urgency.FindStringSubmatch(s.Header.Get("Priority")); m != nil {
+		return []string{"VeryHigh", "High", "Medium", "Low", "VeryLow", "VeryLow", "VeryLow", "VeryLow"}[m[1][0]-'0']
+	}
+	switch resourceType(s.Kind) {
+	case "Document", "Stylesheet":
+		return "VeryHigh"
+	case "Script", "XHR", "Fetch", "Font", "Preflight":
+		return "High"
+	}
+	return "Low"
+}
+
+var urgency = regexp.MustCompile(`\bu=([0-7])`)
+
+// joined is h with one text for each name, as the protocol has it.
+func joined(h http.Header, spell func(string) string) map[string]string {
+	m := make(map[string]string, len(h))
+	for name, l := range h {
+		with := ", "
+		switch name {
+		case "Set-Cookie":
+			with = "\n"
+		case "Cookie":
+			with = "; "
+		}
+		m[spell(name)] = strings.Join(l, with)
+	}
+	return m
+}
+
+// spelling is how names of headers are written over a protocol.
+func spelling(protocol string) func(string) string {
+	if strings.HasPrefix(protocol, "http/1") {
+		return wire.Spelled
+	}
+	return strings.ToLower
+}
+
+// sentHeaders is all that went out with a, what the connection adds too.
+func sentHeaders(a *fetch.Answered, method string, body int) map[string]string {
+	m := joined(a.Sent, spelling(a.Protocol))
+	u, err := url.Parse(a.URL)
+	if err != nil {
+		return m
+	}
+	if !strings.HasPrefix(a.Protocol, "http/1") {
+		m[":method"], m[":authority"], m[":scheme"], m[":path"] = method, u.Host, u.Scheme, u.RequestURI()
+		if body > 0 {
+			m["content-length"] = strconv.Itoa(body)
+		}
+		return m
+	}
+	m["Host"] = u.Host
+	if m["Connection"] == "" {
+		m["Connection"] = "keep-alive"
+	}
+	if body > 0 {
+		m["Content-Length"] = strconv.Itoa(body)
+	}
+	return m
+}
+
+func (n *network) response(a *fetch.Answered) map[string]any {
+	kind, params, err := mime.ParseMediaType(a.Header.Get("Content-Type"))
+	if err != nil {
+		kind, _, _ = strings.Cut(a.Header.Get("Content-Type"), ";")
+		kind = strings.ToLower(strings.TrimSpace(kind))
+	}
+	safe := "insecure"
+	if u, err := url.Parse(a.URL); err == nil && fetch.Trustworthy(u) {
+		safe = "secure"
+	}
+	m := map[string]any{
+		"url": a.URL, "status": a.Status, "statusText": a.StatusText, "headers": joined(a.Header, spelling(a.Protocol)),
+		"mimeType": kind, "charset": params["charset"], "connectionReused": false, "connectionId": 0, "alternateProtocolUsage": "unspecifiedReason",
+		"fromDiskCache": a.Kept == "disk", "fromServiceWorker": false, "fromPrefetchCache": false, "encodedDataLength": a.Encoded,
+		"responseTime": float64(a.At.UnixMilli()), "protocol": a.Protocol, "securityState": safe,
+	}
+	if d := securityDetails(a.TLS, a.Protocol); d != nil {
+		m["securityDetails"] = d
+	}
+	timing(a.Timing, m)
+	return m
+}
+
+// memoryCached is for what Blink has a cache of its own for (MemoryCache); the rest
+// comes from that of the network, which the protocol calls the disk.
+func memoryCached(resource string) bool {
+	switch resource {
+	case "Stylesheet", "Script", "Image", "Font":
+		return true
+	}
+	return false
+}
+
+// step is told by the fetcher (fetch.Watch).
+func (n *network) step(step any) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	switch t := step.(type) {
+	case *fetch.Sent:
+		n.goes(t)
+	case *fetch.Answered:
+		if r := n.open[t.ID]; r != nil {
+			n.answered(r, t)
+		}
+	case *fetch.Came:
+		if r := n.open[t.ID]; r != nil && r.head != nil {
+			n.s.Event("Network.dataReceived", map[string]any{"requestId": t.ID, "timestamp": Timestamp(t.At), "dataLength": t.Bytes, "encodedDataLength": 0})
+		}
+	case *fetch.Ended:
+		if r := n.open[t.ID]; r != nil {
+			n.ended(r, t)
+		}
+	}
+}
+
+func (n *network) goes(t *fetch.Sent) {
+	r := n.open[t.ID]
+	led := r != nil && t.Redirect != nil
+	if led {
+		n.extra(r, t.Redirect)
+	}
+	r = &request{id: t.ID, sent: t}
+	n.open[t.ID] = r
+	shown := joined(t.Header, wire.Spelled)
+	delete(shown, "Cookie")
+	address, fragment, _ := strings.Cut(t.URL, "#")
+	asked := map[string]any{
+		"url": address, "method": t.Method, "headers": shown, "initialPriority": priority(t),
+		"referrerPolicy": "strict-origin-when-cross-origin", "mixedContentType": "none", "isSameSite": sameSite(t),
+	}
+	if fragment != "" {
+		asked["urlFragment"] = "#" + fragment
+	}
+	if len(t.Body) > 0 {
+		asked["hasPostData"] = true
+		asked["postDataEntries"] = []any{map[string]any{"bytes": base64.StdEncoding.EncodeToString(t.Body)}}
+		if len(t.Body) <= 64<<10 && utf8.Valid(t.Body) { // more is asked for with getRequestPostData
+			asked["postData"] = string(t.Body)
+		}
+	}
+	by := map[string]any{"type": "parser", "url": cmp.Or(t.From, t.Page)}
+	switch resourceType(t.Kind) {
+	case "XHR", "Fetch", "EventSource":
+		by = map[string]any{"type": "script"}
+		if len(t.Stack) > 0 {
+			by["stack"] = stackTrace(t.Stack)
+		}
+	case "Preflight":
+		by = map[string]any{"type": "preflight", "requestId": strings.TrimSuffix(t.ID, ".preflight")}
+	case "Document":
+		if t.Kind == "document" {
+			by = map[string]any{"type": "other"}
+		}
+	}
+	e := map[string]any{
+		"requestId": t.ID, "loaderId": t.Document, "documentURL": t.Page, "request": asked, "timestamp": Timestamp(t.At),
+		"wallTime": float64(t.At.UnixMicro()) / 1e6, "initiator": by, "redirectHasExtraInfo": led && t.Redirect.Sent != nil,
+		"type": resourceType(t.Kind), "frameId": n.s.FrameID(), "hasUserGesture": t.Gesture,
+	}
+	if led {
+		e["redirectResponse"] = n.response(t.Redirect)
+	}
+	n.s.Event("Network.requestWillBeSent", e)
+}
+
+func sameSite(t *fetch.Sent) bool {
+	a, err := url.Parse(t.Page)
+	b, err2 := url.Parse(t.URL)
+	return err == nil && err2 == nil && fetch.SameSite(a, b)
+}
+
+// extra tells of the headers as they went over the wire.
+func (n *network) extra(r *request, a *fetch.Answered) {
+	if a.Sent == nil {
+		return
+	}
+	if !r.told {
+		r.told = true
+		n.s.Event("Network.requestWillBeSentExtraInfo", map[string]any{
+			"requestId": r.id, "associatedCookies": []any{}, "headers": sentHeaders(a, r.sent.Method, len(r.sent.Body)),
+			"connectTiming": map[string]any{"requestTime": Timestamp(r.sent.At)},
+		})
+	}
+	space := "Public"
+	switch a.Space {
+	case "local":
+		space = "Local"
+	case "loopback":
+		space = "Loopback"
+	}
+	n.s.Event("Network.responseReceivedExtraInfo", map[string]any{
+		"requestId": r.id, "blockedCookies": []any{}, "headers": joined(a.Header, spelling(a.Protocol)),
+		"resourceIPAddressSpace": space, "statusCode": a.Status,
+	})
+}
+
+func (n *network) answered(r *request, a *fetch.Answered) {
+	if a.Kept == "memory" && !memoryCached(resourceType(r.sent.Kind)) {
+		b := *a
+		b.Kept = "disk"
+		a = &b
+	}
+	r.head = a
+	if a.Kept == "memory" {
+		n.s.Event("Network.requestServedFromCache", map[string]any{"requestId": r.id})
+	}
+	n.extra(r, a)
+	n.s.Event("Network.responseReceived", map[string]any{
+		"requestId": r.id, "loaderId": r.sent.Document, "timestamp": Timestamp(a.At), "type": resourceType(r.sent.Kind),
+		"response": n.response(a), "hasExtraInfo": a.Sent != nil, "frameId": n.s.FrameID(),
+	})
+}
+
+func (n *network) ended(r *request, t *fetch.Ended) {
+	r.ended = true
+	if t.Err != nil {
+		if !r.told && r.sent.Wire { // it went out, and nothing came
+			r.told = true
+			n.s.Event("Network.requestWillBeSentExtraInfo", map[string]any{
+				"requestId": r.id, "associatedCookies": []any{}, "headers": joined(r.sent.Header, wire.Spelled),
+				"connectTiming": map[string]any{"requestTime": Timestamp(r.sent.At)},
+			})
+		}
+		e := map[string]any{"requestId": r.id, "timestamp": Timestamp(t.At), "type": resourceType(r.sent.Kind), "errorText": errorText(t.Err)}
+		if errors.Is(t.Err, context.Canceled) {
+			e["canceled"] = true
+		}
+		n.s.Event("Network.loadingFailed", e)
+		return
+	}
+	r.body, r.whole = t.Body, t.Whole
+	if n.size += len(r.body); len(r.body) > 0 {
+		n.kept = append(n.kept, r)
+	}
+	for n.size > networkKeeps {
+		old := n.kept[0]
+		n.size -= len(old.body)
+		old.body, old.whole = nil, false
+		n.kept = n.kept[1:]
+	}
+	n.s.Event("Network.loadingFinished", map[string]any{"requestId": r.id, "timestamp": Timestamp(t.At), "encodedDataLength": t.WireBytes})
+}
+
+// errorText is Chromium's name of err.
+func errorText(err error) string {
+	if errors.Is(err, context.Canceled) {
+		return "net::ERR_ABORTED"
+	}
+	return "net::" + strings.TrimPrefix(fetch.ErrorCode(err), "NET::")
+}
+
+var errNoRequest = errors.New("No resource with given identifier found")
+
+// find is the request that a command names.
+func (n *network) find(c *Call) (*request, error) {
+	var in struct {
+		RequestID string `json:"requestId"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	r := n.open[in.RequestID]
+	if r == nil {
+		return nil, errNoRequest
+	}
+	return r, nil
+}
+
+// text is r's body, if it is one that is shown as text.
+func (n *network) text(r *request) (text string, plain bool, err error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	switch {
+	case !r.ended || r.head == nil:
+		return "", false, errors.New("No data found for resource with given identifier")
+	case !r.whole:
+		return "", false, errors.New("Request content was evicted from inspector cache")
+	}
+	kind := r.head.Header.Get("Content-Type")
+	if !textual(resourceType(r.sent.Kind), kind) {
+		return base64.StdEncoding.EncodeToString(r.body), false, nil
+	}
+	return content.Decoded(kind, r.body), true, nil
+}
+
+func textual(resource, contentType string) bool {
+	switch resource {
+	case "Document", "Stylesheet", "Script":
+		return true
+	}
+	kind, _, _ := strings.Cut(strings.ToLower(contentType), ";")
+	kind = strings.TrimSpace(kind)
+	return strings.HasPrefix(kind, "text/") || strings.HasSuffix(kind, "json") || strings.HasSuffix(kind, "xml") ||
+		strings.HasSuffix(kind, "javascript") || kind == "application/x-www-form-urlencoded" || kind == "application/json+protobuf"
+}
+
+func (n *network) body(c *Call) (any, error) {
+	r, err := n.find(c)
+	if err != nil {
+		return nil, err
+	}
+	text, plain, err := n.text(r)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"body": text, "base64Encoded": !plain}, nil
+}
+
+func (n *network) posted(c *Call) (any, error) {
+	r, err := n.find(c)
+	if err != nil {
+		return nil, err
+	}
+	if len(r.sent.Body) == 0 {
+		return nil, errors.New("No post data available for the request")
+	}
+	if !utf8.Valid(r.sent.Body) {
+		return map[string]any{"postData": base64.StdEncoding.EncodeToString(r.sent.Body), "base64Encoded": true}, nil
+	}
+	return map[string]any{"postData": string(r.sent.Body), "base64Encoded": false}, nil
+}
+
+func (n *network) search(c *Call) (any, error) {
+	var in struct {
+		Query         string `json:"query"`
+		CaseSensitive bool   `json:"caseSensitive"`
+		IsRegex       bool   `json:"isRegex"`
+	}
+	r, err := n.find(c)
+	if err == nil {
+		err = c.Bind(&in)
+	}
+	if err != nil {
+		return nil, err
+	}
+	text, plain, err := n.text(r)
+	if err != nil {
+		return nil, err
+	}
+	found := []any{}
+	if !plain {
+		return map[string]any{"result": found}, nil
+	}
+	if !in.IsRegex {
+		in.Query = regexp.QuoteMeta(in.Query)
+	}
+	if !in.CaseSensitive {
+		in.Query = "(?i)" + in.Query
+	}
+	re, err := regexp.Compile(in.Query)
+	if err != nil {
+		return nil, err
+	}
+	for i, line := range strings.Split(text, "\n") {
+		if re.MatchString(line) {
+			found = append(found, map[string]any{"lineNumber": i, "lineContent": strings.TrimSuffix(line, "\r")})
+		}
+	}
+	return map[string]any{"result": found}, nil
+}

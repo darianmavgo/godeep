@@ -4,6 +4,7 @@ import (
 	"context"
 	"image"
 	"image/color"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -62,7 +63,9 @@ type Window struct {
 	searchBtn widget.Clickable // lists the open tabs
 	frameBtns frameButtons
 	menu      menuState
-	started   bool // the first frame is done
+	started   bool                       // the first frame is done
+	toolsAt   atomic.Pointer[ToolsPlace] // where a window of developer tools opens; nil: it isn't read yet
+	frames    sync.Mutex                 // one window draws at a time: this one, or that of a tab's developer tools
 	kept      tabKeeper
 	marks     markBar
 	card      tabCard
@@ -79,9 +82,10 @@ type Window struct {
 	full      fullState
 	view      atomic.Pointer[viewSize]
 	wanted    atomic.Pointer[Tab] // askShow
-	plusRect  image.Rectangle     // the + button in the strip, from the last frame
-	picks     map[*Tab]*widget.Clickable
-	closes    map[*Tab]*widget.Clickable
+	plusRect   image.Rectangle // the + button in the strip, from the last frame
+	stripOther stripOther
+	picks      map[*Tab]*widget.Clickable
+	closes     map[*Tab]*widget.Clickable
 
 	saved          *settings.Store // the person's; opt.Store is it too, but in an incognito window
 	bookmarks      []settings.WebBookmark
@@ -181,9 +185,11 @@ func (w *Window) Closed() {
 	defer cancel()
 	w.closeTabs(ctx)
 	w.closingAll()
+	w.frames.Lock()
 	for _, t := range w.tabs {
 		t.do(t.close)
 	}
+	w.frames.Unlock()
 	if w.unwatch != nil {
 		w.unwatch()
 	}
@@ -260,8 +266,18 @@ func (w *Window) closeTab(i int) {
 	if !t.mayGo(false, func() { w.closeTab(w.tabOf(t.seat)) }) {
 		return
 	}
+	w.removeTab(i, true)
+}
+
+// removeTab closes and removes tab i from the window, recording it in
+// recentlyClosed when recordClosed is true and other tabs remain.
+func (w *Window) removeTab(i int, recordClosed bool) {
+	if i < 0 || i >= len(w.tabs) {
+		return
+	}
+	t := w.tabs[i]
 	opener, shown := t.seat.Opener(), i == w.cur
-	if len(w.tabs) > 1 { // else the window closes, with its last tab
+	if recordClosed && len(w.tabs) > 1 { // else the window closes, with its last tab
 		w.closing(t)
 	} else {
 		t.do(t.keepPlace)
@@ -283,6 +299,28 @@ func (w *Window) closeTab(i int) {
 	if j := w.tabOf(opener); shown && j >= 0 { // as in Chromium, back to who opened it
 		w.setCur(j)
 	}
+}
+
+// moveTab moves tab from by delta (-1 or +1) within its pinned or unpinned
+// section (TabStripModel::MoveTabRelative).
+func (w *Window) moveTab(from, delta int) {
+	if from < 0 || from >= len(w.tabs) || delta == 0 {
+		return
+	}
+	pins := w.pinned()
+	lo, hi := pins, len(w.tabs)-1
+	if w.tabs[from].pinned {
+		lo, hi = 0, pins-1
+	}
+	to := max(lo, min(hi, from+delta))
+	if to == from {
+		return
+	}
+	cur := w.tab()
+	t := w.tabs[from]
+	w.tabs = slices.Delete(w.tabs, from, from+1)
+	w.tabs = slices.Insert(w.tabs, to, t)
+	w.cur, w.opened = w.tabOf(cur.seat), 0
 }
 
 func (w *Window) selectTab(i int) {
@@ -319,6 +357,8 @@ func (w *Window) lastTab() int {
 
 // Frame lays out one frame.
 func (w *Window) Frame(gtx layout.Context) {
+	w.frames.Lock()
+	defer w.frames.Unlock()
 	// The desktop's text size is not for this window: its bars have fixed
 	// heights, and Chromium's text keeps its size in them too. Pages have zoom.
 	gtx.Metric.PxPerSp = gtx.Metric.PxPerDp
@@ -336,6 +376,7 @@ func (w *Window) Frame(gtx layout.Context) {
 	for i, t := range w.tabs {
 		if i != w.cur {
 			t.dialogBehind()
+			t.do(func() { t.unseenTools(gtx) })
 			t.do(func() { t.runUnseen(gtx) })
 		}
 	}
@@ -421,6 +462,10 @@ func (w *Window) keys(gtx layout.Context) {
 			w.setCur((w.cur + 1) % n)
 		case do == cmdPreviousTab:
 			w.setCur((w.cur + n - 1) % n)
+		case do == cmdMoveTabNext:
+			w.moveTab(w.cur, 1)
+		case do == cmdMoveTabPrevious:
+			w.moveTab(w.cur, -1)
 		case e.Name == "9": // the last tab, as Chromium
 			w.setCur(n - 1)
 		default:
@@ -433,6 +478,7 @@ func (w *Window) clicks(gtx layout.Context) {
 	if w.newBtn.Clicked(gtx) {
 		w.newTab(gtx)
 	}
+	w.stripEvents(gtx)
 	for i := len(w.tabs) - 1; i >= 0; i-- {
 		t := w.tabs[i]
 		if c := w.closes[t]; c != nil && c.Clicked(gtx) {

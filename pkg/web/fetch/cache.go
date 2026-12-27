@@ -17,9 +17,9 @@ import (
 
 // In-memory subresource cache limits.
 const (
-	CacheMaxBytes   = 64 << 20 // total bytes kept
-	CacheMaxEntries = 1024     // total entries kept
-	CacheMaxEntry   = 8 << 20  // largest single body kept
+	CacheMaxBytes   = 128 << 20 // total bytes kept
+	CacheMaxEntries = 1024      // total entries kept
+	CacheMaxEntry   = 16 << 20  // largest single body kept
 
 	cacheDefaultTTL = 5 * time.Minute
 	cacheMinTTL     = 10 * time.Second
@@ -92,21 +92,21 @@ func (f *Fetcher) doCached(ctx context.Context, r Request, method string, u *url
 	old := c.find(key)
 	if old != nil && mode != "reload" && (mode == "force-cache" || mode == "only-if-cached" || mode != "no-cache" && old.usable(f.now(), pageOf(ctx), r.Dest)) && f.fits(ctx, old, r, u) {
 		c.hits.Add(1)
-		f.logKept(u, "in memory")
-		return old.answer()
+		f.logKept(ctx, u, "in memory")
+		return f.useKept(ctx, old, r, method, u)
 	}
 	r.hops = &hops{c, strings.TrimSuffix(key, u.String()), r}
 	if old != nil && (mode == "" || mode == "default") && old.staleFor(f.now(), r.Dest) && f.fits(ctx, old, r, u) {
 		c.hits.Add(1)
-		f.logKept(u, "in memory, old")
+		f.logKept(ctx, u, "in memory, old")
 		r.keep = c.maxEntry
-		f.refresh(ctx, c, old, r, method, u)
-		return old.answer()
+		f.refresh(WithWatch(ctx, nil), c, old, r, method, u)
+		return f.useKept(ctx, old, r, method, u)
 	}
 
 	r.keep = c.maxEntry
 	fk, share := flightKey(r, u)
-	if !share || r.OnHead != nil {
+	if !share || r.OnHead != nil || holderOf(ctx) != nil {
 		return f.ask(ctx, c, key, old, r, method, u)
 	}
 	for {
@@ -124,7 +124,7 @@ func (f *Fetcher) doCached(ctx context.Context, r Request, method string, u *url
 			continue
 		}
 		c.shared.Add(1)
-		f.logKept(u, "shared with a request on its way")
+		f.logKept(ctx, u, "shared with a request on its way")
 		return cloneResponse(call.res, call.res != nil && call.res.FromCache), call.err
 	}
 }

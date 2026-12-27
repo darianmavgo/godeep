@@ -650,7 +650,7 @@ func (e *Encoder) state() string {
 
 // Devices is for lsdev.
 func (e *Encoder) Devices() []string {
-	s := fmt.Sprintf("H.264 encoder: %d videos, %d pictures, firmware started %d times, %d interrupts, %d timed polls",
+	s := fmt.Sprintf("H.264/HEVC encoder: %d videos, %d pictures, firmware started %d times, %d interrupts, %d timed polls",
 		e.videos.Load(), e.pictures.Load(), e.starts.Load(), e.interrupts.Load(), e.polls.Load())
 	if n := e.recoveries.Load(); n > 0 {
 		s += fmt.Sprintf(", restarted %d times after it got stuck", n)

@@ -1176,6 +1176,7 @@
       return trying(() => {
         const where = call("setSinkId", "AudioContext"), s = stateOf(this);
         want(arguments, 1, where);
+        if (!audio("canSink", 0)) throw err("NotAllowedError", `${where}: Audio output selection is not allowed.`);
         const to = sinkOf(sinkId, saysOf(where));
         if (s.state === "closed") throw err("InvalidStateError", `Cannot proceed setSinkId on a closed AudioContext.`);
         if (typeof to === "string" && to !== "" && to !== "default") throw err("NotFoundError", `AudioContext.setSinkId(): failed: the device ${to} is not found.`);

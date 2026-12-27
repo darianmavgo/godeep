@@ -85,7 +85,7 @@
       if (s.state === 0) throw new DOMException(what + "Still in CONNECTING state.", "InvalidStateError");
       s.waits += bytes ? bytes.length : utf8.encode(data).length;
       if (s.state !== 1) return;
-      if (bytes) host("ws", "binary", s.id, bytesToB64(bytes)); else host("ws", "text", s.id, data);
+      if (bytes) host("ws", "binary", s.id, bytesToB64(bytes), data instanceof Blob); else host("ws", "text", s.id, data);
     }
   }
   numbers(WebSocket, ["CONNECTING", "OPEN", "CLOSING", "CLOSED"]);
