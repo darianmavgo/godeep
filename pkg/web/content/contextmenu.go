@@ -235,6 +235,9 @@ func (m *ContextMenu) changed() ClickResult {
 	return ClickResult{Changed: true}
 }
 
+// Node is what was clicked.
+func (m *ContextMenu) Node() *dom.Node { return m.node }
+
 // ReloadFrame loads the iframe again.
 func (m *ContextMenu) ReloadFrame() ClickResult {
 	if m.around == nil || !m.around.inDocument(m.in) {
