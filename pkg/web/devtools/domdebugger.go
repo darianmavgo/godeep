@@ -9,9 +9,12 @@ import (
 )
 
 // DOMDebugger is the breakpoints on changes of the tree, on events and on requests, as in
-// Blink's InspectorDOMDebuggerAgent. Debugger does the pausing: see Session.Pause.
+// Blink's InspectorDOMDebuggerAgent. Debugger does the pausing: see pause.go.
 
-func init() { Register("DOMDebugger", newBreaks) }
+func init() {
+	Register("DOMDebugger", newBreaks)
+	Register("EventBreakpoints", newPlaces)
+}
 
 type breaker struct {
 	s *Session
@@ -22,6 +25,7 @@ type breaker struct {
 	urls   []string                      // parts of addresses
 	all    bool                          // each request
 	csp    map[string]bool
+	places map[string]bool        // of EventBreakpoints
 	on     map[*content.Page]bool // the pages that were told
 }
 
@@ -31,9 +35,17 @@ const (
 	removal = "node-removed"
 )
 
+// breaker is what DOMDebugger and EventBreakpoints have together.
+func (s *Session) breaker() *breaker {
+	if s.breaks == nil {
+		s.breaks = &breaker{s: s, t: s.Nodes(), places: map[string]bool{}, on: map[*content.Page]bool{}}
+		s.breaks.clear()
+	}
+	return s.breaks
+}
+
 func newBreaks(s *Session) Part {
-	b := &breaker{s: s, t: s.Nodes()}
-	b.clear()
+	b := s.breaker()
 	return Part{
 		Commands: Commands{
 			"setDOMBreakpoint":              b.node(true),
@@ -60,33 +72,31 @@ func newBreaks(s *Session) Part {
 func (b *breaker) clear() {
 	b.nodes, b.events, b.csp = map[*dom.Node]map[string]bool{}, map[string]bool{}, map[string]bool{}
 	b.urls, b.all = nil, false
-	if b.on == nil {
-		b.on = map[*content.Page]bool{}
-	}
 }
 
 // tell has the pages of the tab say what there is a breakpoint for, and no more than that.
 func (b *breaker) tell() {
-	var change func(string, *dom.Node)
-	var event func(string, string)
+	var to content.Breaks
 	if len(b.nodes) > 0 {
-		change = b.change
+		to.Change = b.change
 	}
 	if len(b.events) > 0 {
-		event = b.hears
+		to.Event = b.hears
 	}
-	var request func(string)
 	if b.all || len(b.urls) > 0 {
-		request = b.requests
+		to.Request = b.requests
 	}
-	on := change != nil || event != nil || request != nil
+	if len(b.places) > 0 {
+		to.Place = b.reaches
+	}
+	on := to.Change != nil || to.Event != nil || to.Request != nil || to.Place != nil
 	if !on && len(b.on) == 0 || b.s.page == nil {
 		return
 	}
 	var add func(p *content.Page)
 	add = func(p *content.Page) {
 		if on || b.on[p] {
-			p.BreakOn(change, event, request)
+			p.BreakOn(to)
 		}
 		if on {
 			b.on[p] = true
@@ -201,13 +211,6 @@ func (b *breaker) violation(c *Call) (any, error) {
 	return nil, nil
 }
 
-// pause has the script that runs pause, if there is a debugger.
-func (b *breaker) pause(reason string, data map[string]any) {
-	if b.s.Pause != nil {
-		b.s.Pause(reason, data)
-	}
-}
-
 // under is the node with a breakpoint for the tree below it that n is in, or is.
 func (b *breaker) under(n *dom.Node) *dom.Node {
 	for ; n != nil; n = b.t.up(n) {
@@ -225,13 +228,13 @@ func (b *breaker) change(what string, n *dom.Node) {
 	}
 	inside := func(at, target *dom.Node, insertion bool) {
 		if at != nil {
-			b.pause("DOM", map[string]any{"type": subtree, "nodeId": b.t.Known(at), "targetNodeId": b.t.Push(target), "insertion": insertion})
+			b.s.BreakProgram("DOM", map[string]any{"type": subtree, "nodeId": b.t.Known(at), "targetNodeId": b.t.Push(target), "insertion": insertion})
 		}
 	}
 	switch what {
 	case "attr":
 		if b.nodes[n][attrs] {
-			b.pause("DOM", map[string]any{"type": attrs, "nodeId": b.t.Known(n)})
+			b.s.BreakProgram("DOM", map[string]any{"type": attrs, "nodeId": b.t.Known(n)})
 		}
 	case "insert":
 		inside(b.under(n), n, true)
@@ -239,7 +242,7 @@ func (b *breaker) change(what string, n *dom.Node) {
 		inside(b.under(b.t.up(n)), n, false)
 	case "remove":
 		if b.nodes[n][removal] {
-			b.pause("DOM", map[string]any{"type": removal, "nodeId": b.t.Known(n)})
+			b.s.BreakProgram("DOM", map[string]any{"type": removal, "nodeId": b.t.Known(n)})
 		} else {
 			inside(b.under(b.t.up(n)), n, false)
 		}
@@ -255,11 +258,13 @@ func (b *breaker) change(what string, n *dom.Node) {
 	}
 }
 
-// hears is told before a listener is called.
-func (b *breaker) hears(name, target string) {
-	if (b.events[eventKey(name, "")] || b.events[eventKey(name, target)]) && b.s.PauseNext != nil {
-		b.s.PauseNext("EventListener", map[string]any{"eventName": "listener:" + name, "targetName": target})
+// hears is told before a listener is called, and returns what is to do after it.
+func (b *breaker) hears(name, target string) (after func()) {
+	if !b.events[eventKey(name, "")] && !b.events[eventKey(name, target)] {
+		return nil
 	}
+	b.s.SchedulePause("EventListener", map[string]any{"eventName": "listener:" + name, "targetName": target})
+	return b.s.CancelPause
 }
 
 // requests is told before a script's request goes out.
@@ -271,6 +276,6 @@ func (b *breaker) requests(url string) {
 		}
 	}
 	if hit {
-		b.pause("XHR", map[string]any{"breakpointURL": at, "url": url})
+		b.s.BreakProgram("XHR", map[string]any{"breakpointURL": at, "url": url})
 	}
 }
