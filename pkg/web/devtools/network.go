@@ -5,15 +5,19 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"math"
 	"mime"
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
+	"godeep/board/clock"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/cookies"
 	"godeep/pkg/web/fetch"
@@ -34,6 +38,9 @@ type network struct {
 	past func()     // ends "Disable cache"; nil: it's off
 	size int        // of these
 	page string     // the loader of the page shown
+	next string     // that of the one on its way
+	held []heldStep // of its files, until the client knows of the page
+	from time.Time  // when held began
 
 	lasting lastingBodies
 }
@@ -41,30 +48,45 @@ type network struct {
 // networkKeeps is how much of all bodies is kept, as in Chromium.
 const networkKeeps = 200 << 20
 
+type heldStep struct {
+	step any
+	id   string // of the request
+	nr   int64  // see Session.arrivals
+}
+
+// heldFor is the longest that requests wait for the page they are of.
+const heldFor = 2 * time.Second
+
 type request struct {
-	id    string
-	sent  *fetch.Sent
-	ahead bool // the answer's extra information is told of, before it was held
-	told  bool // its headers as sent
-	head  *fetch.Answered
-	ended bool
-	body  []byte
-	whole bool
-	gone  bool // with its page: the client can ask for nothing of it
-	left  bool // the body is with network.lasting, or nowhere
+	id     string
+	sent   *fetch.Sent
+	ahead  bool // the answer's extra information is told of, before it was held
+	told   bool // its headers as sent
+	head   *fetch.Answered
+	ended  bool
+	body   []byte
+	whole  bool
+	gone   bool // with its page: the client can ask for nothing of it
+	left   bool // the body is with network.lasting, or nowhere
+	failed bool
+
+	came   []byte // the body until now, of one that has no end or a bad one
+	stream bool   // the client is told what comes
 }
 
 func newNetwork(s *Session) Part {
 	n := &network{s: s, open: map[string]*request{}, page: s.LoaderID()}
+	s.release = n.letGo
 	return Part{
 		Commands: Commands{
 			"enable":                   n.enable,
 			"configureDurableMessages": n.keepLonger,
 
-			"disable":              func(*Call) (any, error) { n.close(); return nil, nil },
-			"getResponseBody":      n.body,
-			"getRequestPostData":   n.posted,
-			"searchInResponseBody": n.search,
+			"disable":               func(*Call) (any, error) { n.close(); return nil, nil },
+			"getResponseBody":       n.body,
+			"getRequestPostData":    n.posted,
+			"searchInResponseBody":  n.search,
+			"streamResourceContent": n.streams,
 
 			"emulateNetworkConditions":       n.emulate,
 			"emulateNetworkConditionsByRule": n.emulateByRule,
@@ -132,7 +154,7 @@ func (n *network) close() {
 	n.fresh(false)
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	n.open, n.kept, n.size = map[string]*request{}, nil, 0
+	n.open, n.kept, n.size, n.held = map[string]*request{}, nil, 0, nil
 	n.lasting.on = false
 }
 
@@ -306,7 +328,12 @@ func priority(s *fetch.Sent) string {
 	switch resourceType(s.Kind) {
 	case "Document", "Stylesheet":
 		return "VeryHigh"
-	case "Script", "XHR", "Fetch", "EventSource", "Font", "Preflight":
+	case "Font":
+		if s.Priority == "font_preload" {
+			return "High"
+		}
+		return "VeryHigh"
+	case "Script", "XHR", "Fetch", "EventSource", "Preflight":
 		return "High"
 	}
 	return "Low"
@@ -318,6 +345,9 @@ var urgency = regexp.MustCompile(`\bu=([0-7])`)
 // rest later, which only the event with the extra information has.
 func pageHeaders(t *fetch.Sent) http.Header {
 	h := t.Header.Clone()
+	if t.Refused != "" {
+		return h
+	}
 	asked := t.Again().Header
 	kind := typeOfSent(t)
 	script := kind == "XHR" || kind == "Fetch"
@@ -474,6 +504,78 @@ func memoryCached(resource string) bool {
 func (n *network) step(step any) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if !n.early(step) {
+		n.tell(step)
+	}
+}
+
+// early keeps step if it is of a page that the client doesn't know yet: at
+// Page.frameNavigated, which comes first in Chromium, it starts a new list.
+func (n *network) early(step any) bool {
+	id := ""
+	switch t := step.(type) {
+	case *fetch.Sent:
+		id = t.ID
+		switch {
+		case t.Kind == "document" && t.Frame == "":
+			n.tellHeld(math.MaxInt64)
+			n.next = t.ID
+			return false
+		case t.Document == n.page, n.open[id] != nil, len(n.held) == 0 && (t.Document != n.next || n.next == n.page):
+			return false
+		}
+	case *fetch.Answered:
+		id = t.ID
+	case *fetch.Came:
+		id = t.ID
+	case *fetch.Event:
+		id = t.ID
+	case *fetch.Ended:
+		id = t.ID
+	}
+	if id == "" || len(n.held) == 0 && n.next == "" || n.open[id] != nil {
+		return false
+	}
+	now := clock.Now()
+	if _, asks := step.(*fetch.Sent); !asks && !slices.ContainsFunc(n.held, func(h heldStep) bool { return h.id == id }) {
+		return false
+	}
+	if len(n.held) == 0 { // the page may never be there, or not be told
+		n.from = now
+		time.AfterFunc(heldFor, func() { n.letGoOf(now) })
+	}
+	n.held = append(n.held, heldStep{step, id, n.s.arrivals.Add(1)})
+	return true
+}
+
+// letGoOf tells what is held if that began at at.
+func (n *network) letGoOf(at time.Time) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if len(n.held) > 0 && n.from.Equal(at) {
+		n.tellHeld(math.MaxInt64)
+		n.next = ""
+	}
+}
+
+func (n *network) letGo(till int64) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.tellHeld(till)
+	if len(n.held) == 0 && till == math.MaxInt64 {
+		n.next = ""
+	}
+}
+
+func (n *network) tellHeld(till int64) {
+	for len(n.held) > 0 && n.held[0].nr < till {
+		step := n.held[0].step
+		n.held = n.held[1:]
+		n.tell(step)
+	}
+}
+
+func (n *network) tell(step any) {
 	switch t := step.(type) {
 	case *fetch.Sent:
 		n.goes(t)
@@ -483,7 +585,14 @@ func (n *network) step(step any) {
 		}
 	case *fetch.Came:
 		if r := n.open[t.ID]; r != nil && r.head != nil && r.sent.Kind != "prefetch" { // no renderer gets that body
-			n.s.Event("Network.dataReceived", map[string]any{"requestId": t.ID, "timestamp": Timestamp(t.At), "dataLength": t.Bytes, "encodedDataLength": t.Wire})
+			e := map[string]any{"requestId": t.ID, "timestamp": Timestamp(t.At), "dataLength": t.Bytes, "encodedDataLength": t.Wire}
+			if r.stream && 0 < t.Bytes && t.Bytes <= len(t.Body) {
+				e["data"] = base64.StdEncoding.EncodeToString(t.Body[len(t.Body)-t.Bytes:])
+			}
+			if t.Bytes > 0 && !r.gone && !n.lasting.on {
+				r.came = t.Body
+			}
+			n.s.Event("Network.dataReceived", e)
 		}
 	case *fetch.Event:
 		if n.open[t.ID] != nil {
@@ -513,6 +622,9 @@ func (n *network) goes(t *fetch.Sent) {
 	asked := map[string]any{
 		"url": address, "method": t.Method, "headers": shown, "initialPriority": priority(t),
 		"referrerPolicy": "strict-origin-when-cross-origin", "mixedContentType": "none", "isSameSite": sameSite(t),
+	}
+	if t.Refused == "mixed-content" {
+		asked["mixedContentType"] = "blockable"
 	}
 	if t.Kind == "prefetch" {
 		asked["initialPriority"] = "VeryLow"
@@ -576,7 +688,7 @@ func (n *network) goes(t *fetch.Sent) {
 func sameSite(t *fetch.Sent) bool {
 	a, err := url.Parse(t.Page)
 	b, err2 := url.Parse(t.URL)
-	return err == nil && err2 == nil && fetch.SameSite(a, b)
+	return !t.Apart && err == nil && err2 == nil && fetch.SameSite(a, b)
 }
 
 func (n *network) sentExtra(r *request, headers any) {
@@ -677,11 +789,12 @@ func (n *network) answered(r *request, a *fetch.Answered) {
 }
 
 func (n *network) ended(r *request, t *fetch.Ended) {
-	r.ended = true
+	r.ended, r.stream = true, false
 	if r.gone {
 		defer delete(n.open, r.id)
 	}
 	if t.Err != nil {
+		r.failed = true
 		if !r.told && r.sent.Wire && !t.Unsent { // it went out, and nothing came
 			r.told = true
 			n.sentExtra(r, joined(r.sent.Header, wire.Spelled))
@@ -694,13 +807,16 @@ func (n *network) ended(r *request, t *fetch.Ended) {
 			code, parameter := refused.Status()
 			e["corsErrorStatus"] = map[string]any{"corsError": code, "failedParameter": parameter}
 		}
+		if refused := (*fetch.RefusedError)(nil); errors.As(t.Err, &refused) {
+			e["errorText"], e["blockedReason"] = "", refused.Rule
+		}
 		if blocked := (*fetch.BlockedError)(nil); errors.As(t.Err, &blocked) && blockedReasons[blocked.Reason] != "" {
 			e["blockedReason"], e["errorText"] = blockedReasons[blocked.Reason], blocked.Error()
 		}
 		n.s.Event("Network.loadingFailed", e)
 		return
 	}
-	r.body, r.whole = t.Body, t.Whole
+	r.body, r.whole, r.came = t.Body, t.Whole, nil
 	if n.lasting.on {
 		n.lasting.add(r)
 		switch typeOfSent(r.sent) {
@@ -769,7 +885,7 @@ func (n *network) text(p *content.Page, r *request) (text string, plain bool, er
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	switch {
-	case !r.ended || r.head == nil || r.left:
+	case !r.ended || r.head == nil || r.left || r.failed:
 		return "", false, errors.New("No data found for resource with given identifier")
 	case !r.whole:
 		return "", false, errors.New("Request content was evicted from inspector cache")
@@ -845,6 +961,24 @@ func (n *network) body(c *Call) (any, error) {
 		return nil, err
 	}
 	return map[string]any{"body": text, "base64Encoded": !plain}, nil
+}
+
+// streams has the client told of the body of a request as it comes, and gives what is there.
+func (n *network) streams(c *Call) (any, error) {
+	r, err := n.find(c)
+	if errors.Is(err, errNoRequest) {
+		return nil, invalid("Request with the provided ID does not exists")
+	}
+	if err != nil {
+		return nil, err
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if r.ended && !r.failed {
+		return nil, invalid("Request with the provided ID has already finished loading")
+	}
+	r.stream = !r.ended
+	return map[string]any{"bufferedData": base64.StdEncoding.EncodeToString(r.came)}, nil
 }
 
 func (n *network) posted(c *Call) (any, error) {

@@ -339,11 +339,16 @@ func (c *chromiumTools) memory() float64 {
 }
 
 func openChromiumTools(t *testing.T, path, address string, prepare ...func(profile string)) *chromiumTools {
+	return openChromiumToolsWith(t, path, address, nil, prepare...)
+}
+
+// openChromiumToolsWith is openChromiumTools with more flags.
+func openChromiumToolsWith(t *testing.T, path, address string, flags []string, prepare ...func(profile string)) *chromiumTools {
 	dir := t.TempDir()
 	for _, fn := range prepare {
 		fn(dir)
 	}
-	cmd := exec.Command(path, "--headless=new", "--mute-audio", "--no-first-run", "--window-size=1264,892", "--disable-gpu-vsync", "--disable-frame-rate-limit", "--remote-debugging-port=0", "--user-data-dir="+dir, address)
+	cmd := exec.Command(path, append(append([]string{"--headless=new", "--mute-audio", "--no-first-run", "--window-size=1264,892", "--disable-gpu-vsync", "--disable-frame-rate-limit", "--remote-debugging-port=0", "--user-data-dir=" + dir}, flags...), address)...)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}

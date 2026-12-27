@@ -1044,7 +1044,11 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 		limit = min(r.MaxLength, most)
 	}
 	if resp.Body != nil {
-		body, err = io.ReadAll(io.LimitReader(resp.Body, limit+1))
+		from := io.Reader(resp.Body)
+		if t := watchedOf(ctx); t.on() && t.early() {
+			from = t.reads(f.head(meta, resp), from)
+		}
+		body, err = io.ReadAll(io.LimitReader(from, limit+1))
 		if err != nil {
 			return nil, err
 		}
