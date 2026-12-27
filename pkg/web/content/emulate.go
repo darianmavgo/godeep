@@ -53,10 +53,11 @@ type Emulation struct {
 	NoCookies bool   // document.cookie knows none
 	Driven    bool   // navigator.webdriver tells that a program works the page
 
-	Insets    map[string]string // the edges that something covers, by their names for env()
-	TextScale float64           // how much larger the person has text in all programs; 0: as it is
-	NoImages  []string          // types of pictures that it can't show, such as "image/avif"
-	Tier      string            // how fast it is: navigator.cpuPerformance
+	Insets       map[string]string // the edges that something covers, by their names for env()
+	TextScale    float64           // how much larger the person has text in all programs; 0: as it is
+	NoImages     []string          // types of pictures that it can't show, such as "image/avif"
+	Tier         string            // how fast it is: navigator.cpuPerformance
+	NoLocalFonts bool              // a font rule finds no installed font: for fonts asked for from now on
 }
 
 // Place is somewhere on Earth, or with Unknown nowhere. What isn't said is nil.
@@ -202,6 +203,7 @@ func (p *Page) Emulate(e *Emulation) {
 		p.styler.SetDarkMode(p.DarkMode())
 	}
 	p.tellScreen()
+	p.mediaIsOther()
 	for _, f := range p.frames {
 		if f.page != nil {
 			f.page.Emulate(e)

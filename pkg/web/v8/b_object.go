@@ -814,7 +814,9 @@ func (iso *Isolate) createFunction(async, gen bool, def *value.Object) value.Nat
 		}
 		ba := ignition.CompileFunction(prog)
 		opts := iso.parseOptions()
-		ba.Src().Internal = iso.internal
+		if ba.Src().Internal = iso.internal; !iso.internal && ba.Src().Name == "" {
+			ba.Src().EvalOrigin = iso.evalOrigin()
+		}
 		ba.Src().Of = func() *ignition.BytecodeArray {
 			prog, err := ast.ParseFunctionWith(strings.Join(parts, ","), body, async, gen, opts)
 			if err != nil {

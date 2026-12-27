@@ -9,6 +9,9 @@ import (
 
 	gotext "github.com/go-text/typesetting/font"
 	"github.com/go-text/typesetting/font/opentype"
+	"github.com/go-text/typesetting/font/opentype/tables"
+
+	"godeep/pkg/woff2"
 )
 
 // The axes of variable web fonts, after ResolveVariations in Chromium's
@@ -122,4 +125,45 @@ func (p *webPart) vary(key fontKey) {
 		set("opsz", cmp.Or(key.optical, key.size))
 	}
 	p.face.SetVariations(append(append(all, settingsOf(w.Axes)...), settingsOf(key.axes)...))
+}
+
+// FontAxis is an axis of a variable font as its file names it.
+type FontAxis struct {
+	Tag, Name         string
+	Min, Max, Default float64
+}
+
+// AboutFont is the family that a font's file says it is of, and its axes in their order.
+func AboutFont(file []byte) (family string, axes []FontAxis) {
+	defer func() { _ = recover() }() // it may be damaged
+	if woff2.Is(file) {
+		b, err := woff2.Decode(file)
+		if err != nil {
+			return "", nil
+		}
+		file = b
+	}
+	family = strings.TrimSpace(fontNames(file, 0)[0])
+	l, err := opentype.NewLoader(bytes.NewReader(file))
+	if err != nil {
+		return family, nil
+	}
+	t, err := l.RawTable(opentype.MustNewTag("fvar"))
+	if err != nil || len(t) < 16 {
+		return family, nil
+	}
+	names := tables.Name{}
+	if b, err := l.RawTable(opentype.MustNewTag("name")); err == nil {
+		names, _, _ = tables.ParseName(b)
+	}
+	at, n, size := int(binary.BigEndian.Uint16(t[4:])), int(binary.BigEndian.Uint16(t[8:])), int(binary.BigEndian.Uint16(t[10:]))
+	fixed := func(b []byte) float64 { return float64(int32(binary.BigEndian.Uint32(b))) / 65536 }
+	for i := range n {
+		if size < 20 || at+i*size+20 > len(t) {
+			break
+		}
+		a := t[at+i*size:]
+		axes = append(axes, FontAxis{string(a[:4]), names.Name(tables.NameID(binary.BigEndian.Uint16(a[18:]))), fixed(a[4:]), fixed(a[12:]), fixed(a[8:])})
+	}
+	return family, axes
 }

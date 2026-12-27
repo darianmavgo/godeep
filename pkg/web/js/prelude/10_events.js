@@ -493,12 +493,12 @@
   let muted = 0;
   _int.__mute = (n) => { muted = n; };
   const userEvent = (kind, type, init) => {
-    const C = { touch: g.TouchEvent, mouse: g.MouseEvent, pointer: g.PointerEvent, wheel: g.WheelEvent, key: g.KeyboardEvent, input: g.InputEvent, composition: g.CompositionEvent }[kind] || Event;
+    const C = { touch: g.TouchEvent, mouse: g.MouseEvent, pointer: g.PointerEvent, wheel: g.WheelEvent, drag: g.DragEvent, key: g.KeyboardEvent, input: g.InputEvent, composition: g.CompositionEvent }[kind] || Event;
     const was = own;
     own = true;
     try {
       init = Object.assign({ view: g }, init);
-      if (kind === "mouse" || kind === "key" || wholeClicks[type] && init.pointerType === "mouse") init.sourceCapabilities = muted === 1 ? aFinger : aMouse;
+      if (kind === "mouse" || kind === "drag" || kind === "key" || wholeClicks[type] && init.pointerType === "mouse") init.sourceCapabilities = muted === 1 ? aFinger : aMouse;
       else if (kind === "touch" || wholeClicks[type] && init.pointerType === "touch") init.sourceCapabilities = aFinger;
       const ev = new C(type, init);
       ev[X].trusted = true;
@@ -574,13 +574,13 @@
   // __heardAt gives [type, capture, once, passive, the function, what was given for it] for each
   // listener of o, for the developer tools.
   define(_int, "__heardAt", (o) => {
-    const was = new Set((o[L] || new Map()).keys());
+    const was = new Map([...(o[L] || [])].map(([type, list]) => [type, list.length]));
     if (o === g) _int.__bodyHandlers?.();
     else if (o.nodeType === 1) for (const k of _int.__attrNames(o)) if (k.startsWith("on")) attrHandler(o, k.slice(2));
     const out = [];
     // An attribute that nobody has needed yet was there before the scripts that listen.
     const map = o[L] || new Map();
-    if (map.size > was.size) for (const type of was) { const list = map.get(type); map.delete(type); map.set(type, list); }
+    for (const [type, n] of was) { const list = map.get(type); if (list.length === n) { map.delete(type); map.set(type, list); } }
     for (const [type, list] of [...map]) for (const l of [...list]) {
       if (l.own || l.removed || _int.__isFar(l.cb)) continue;
       const own = l.cb[F] !== undefined, was = own ? handler(o, type) : l.cb, f = own || typeof was === "function" ? was : was.handleEvent;
@@ -590,6 +590,16 @@
   });
   define(_int, "__listenersOf", (o) => [...(o[L] || [])].flatMap(([type, list]) => list.filter((l) => !l.own).map((l) => [type, l.cb, l.capture, l.once, l.passive])));
   define(_int, "__countListeners", (all) => { let n = 0; for (const o of all) for (const list of o[L] ? o[L].values() : []) for (const l of list) if (!l.own) n++; return n; });
+  // __holding is for which of all a listener can stop fingers (1) or the wheel (2), as "index:sum".
+  define(_int, "__holding", (all) => {
+    const out = [], holds = (o, type) => o[L].get(type)?.some((l) => !l.own && !l.removed && !l.passive);
+    for (let i = 0; i < all.length; i++) {
+      if (!all[i][L]) continue;
+      const n = (holds(all[i], "touchstart") || holds(all[i], "touchmove") ? 1 : 0) + (holds(all[i], "wheel") || holds(all[i], "mousewheel") ? 2 : 0);
+      if (n) out.push(i + ":" + n);
+    }
+    return out.join(" ");
+  });
   define(_int, "__dropListeners", (o) => { for (const list of o[L] ? o[L].values() : []) for (const l of list.splice(0)) l.removed = true; });
   // Chromium has done away with unload: a page hears it only if its header
   // Permissions-Policy asks for that (__mayUnload).

@@ -40,3 +40,30 @@ func imgHints(n *dom.Node, hint func(prop, val string)) {
 		hint("vertical-align", "text-top")
 	}
 }
+
+// ratioHint is the aspect-ratio that the attributes width and height of n stand for, "" if
+// they don't.
+func ratioHint(n *dom.Node) string {
+	if n == nil || n.Tag != "canvas" && (n.Tag == "iframe" || !sized(n)) || !n.HasAttr("width") || !n.HasAttr("height") {
+		return ""
+	}
+	out := "auto"
+	for i, a := range [2]string{"width", "height"} {
+		v := ""
+		if n.Tag == "canvas" {
+			if k, err := strconv.Atoi(strings.TrimSpace(n.Get(a))); err == nil && k >= 0 {
+				v = strconv.Itoa(k)
+			}
+		} else if l, ok := strings.CutSuffix(htmlLength(n.Get(a), true), "px"); ok {
+			v = l
+		}
+		if v == "" {
+			return ""
+		}
+		if i == 1 {
+			v = "/ " + v
+		}
+		out += " " + v
+	}
+	return out
+}

@@ -83,6 +83,7 @@ type Window struct {
 	view       atomic.Pointer[viewSize]
 	wanted     atomic.Pointer[Tab] // askShow
 	plusRect   image.Rectangle     // the + button in the strip, from the last frame
+	dropper    eyeDropper
 	stripOther stripOther
 	picks      map[*Tab]*widget.Clickable
 	closes     map[*Tab]*widget.Clickable
@@ -403,6 +404,7 @@ func (w *Window) Frame(gtx layout.Context) {
 		w.fullHint(gtx)
 		w.layoutMenu(gtx)
 		w.layoutTip(gtx)
+		w.layoutDropper(gtx)
 		return
 	}
 	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
@@ -418,6 +420,7 @@ func (w *Window) Frame(gtx layout.Context) {
 	w.layoutMenu(gtx)
 	w.layoutDeparture(gtx)
 	w.layoutTip(gtx)
+	w.layoutDropper(gtx)
 }
 
 func (w *Window) keys(gtx layout.Context) {

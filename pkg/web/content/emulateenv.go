@@ -113,15 +113,3 @@ func (p *Page) refuses(b []byte) error {
 	}
 	return nil
 }
-
-// ScreenSeen is what media queries go by, to be compared with that of later.
-type ScreenSeen struct {
-	w, h, ratio float64
-	dark        bool
-	as          *css.Device
-}
-
-// SeeScreen is what the page's media queries go by now.
-func (p *Page) SeeScreen() ScreenSeen {
-	return ScreenSeen{p.viewportW, p.viewportH, p.PixelRatio(), p.DarkMode(), p.emu.media}
-}

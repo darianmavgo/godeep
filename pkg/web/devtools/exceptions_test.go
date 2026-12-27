@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"time"
 )
 
 // An exception stops a page once, however many functions await it, and says whether
@@ -61,6 +62,53 @@ function returned(x) { (async () => later(x))().catch(() => {}) }
 		}
 		if !slices.Equal(got, c.want) {
 			t.Errorf("%s: %q, not %q", c.run, got, c.want)
+		}
+	}
+}
+
+// Whether an uncaught error stops the page, as what and in which column, as Chromium 162
+// says it for the same code in a timer.
+func TestPauseOnUncaught(t *testing.T) {
+	p := newProbe(t, "<p>")
+	p.call("Runtime.enable", "")
+	p.call("Debugger.enable", "")
+	p.call("Debugger.setPauseOnExceptions", `{"state":"uncaught"}`)
+	p.b.idle = func() { p.s.Receive([]byte(`{"id":900,"method":"Debugger.resume"}`)) }
+	for _, c := range []struct{ code, want string }{
+		{`new Map('a')`, "exception true 16"},
+		{`JSON.parse('{')`, "exception true 21"},
+		{`Promise.all(1)`, "promiseRejection true 24"},
+		{`new Promise(1)`, "promiseRejection true 16"},
+		{`Promise.reject(1)`, "promiseRejection true 24"},
+		{`null.x`, "exception true 21"},
+		{`eval('{')`, "exception true 16"},
+		{`new Function('{')`, "exception true 16"},
+		{`[1].forEach(x=>x.a.b)`, "exception true 35"},
+		{`queueMicrotask(()=>{throw 1})`, "exception true 36"},
+		{`fetch()`, "promiseRejection true 16"},
+		{`new Response('').text.call(1)`, "promiseRejection true 38"},
+		{`document.fonts.load().catch(()=>1)`, ""},
+		{`Promise.all.call(1)`, "promiseRejection true 28"},
+		{`Promise.any([])`, ""},
+		{`new Promise((a,b)=>b(1))`, "promiseRejection true 35"},
+		{`new Promise(()=>{throw 1})`, "promiseRejection true 33"},
+		{`Promise.resolve().then(()=>null.x)`, "promiseRejection true 48"},
+		{`(async()=>{await 1; null.x})()`, "promiseRejection true 41"},
+		{`fetch('x:y')`, ""},
+	} {
+		from := len(p.events("Debugger.paused"))
+		q, _ := json.Marshal("setTimeout(()=>{" + c.code + "},0)")
+		p.call("Runtime.evaluate", `{"expression":`+string(q)+`}`)
+		for range 10 {
+			time.Sleep(2 * time.Millisecond)
+			p.b.tick()
+		}
+		got := ""
+		for _, e := range p.events("Debugger.paused")[from:] {
+			got += fmt.Sprint(at(e, "reason"), " ", at(e, "data.uncaught"), " ", at(e, "callFrames.0.location.columnNumber"))
+		}
+		if got != c.want {
+			t.Errorf("%s: %s, want %s", c.code, got, c.want)
 		}
 	}
 }

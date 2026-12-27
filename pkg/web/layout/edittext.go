@@ -32,11 +32,7 @@ func (e *engine) fieldLines(b *Box, n *dom.Node, base *css.Style, text string, x
 	}
 	node := &dom.Node{Type: dom.TypeElement, Tag: "::text", Parent: n}
 	node.Children = []*dom.Node{{Type: dom.TypeText, Text: text, Parent: node}}
-	if e.pseudoStyles == nil {
-		e.pseudoStyles = map[*dom.Node]*css.Style{}
-	}
-	e.pseudoStyles[node] = &in
-	defer delete(e.pseudoStyles, node)
+	node.Made = &made{style: &in}
 	floats := e.floats
 	e.floats = nil // they are outside
 	holder.Lines = e.wrapLines(holder, node.Children, &in, x, y, w, 0)

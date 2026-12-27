@@ -13,8 +13,8 @@ import (
 )
 
 // Input: the mouse and the keyboard, as a client wants them (Chromium's
-// content/browser/devtools/protocol/input_handler.cc). Fingers are in touch.go; dragging
-// isn't there yet.
+// content/browser/devtools/protocol/input_handler.cc). Fingers are in touch.go, dragging in
+// drag.go.
 
 func init() { Register("Input", newInput) }
 
@@ -35,6 +35,8 @@ type input struct {
 	script   *dom.Node // what FocusedByScript last said
 	ignoring bool
 	fingers  map[int]content.Finger // that are down, where they are in the window
+
+	intercepts, took bool // drags; and the page knows
 }
 
 func newInput(s *Session) Part {
@@ -46,6 +48,9 @@ func newInput(s *Session) Part {
 			"insertText":         in.insert,
 			"imeSetComposition":  in.compose,
 			"dispatchTouchEvent": in.touch,
+			"dispatchDragEvent":  in.drag,
+			"setInterceptDrags":  in.intercept,
+			"cancelDragging":     in.giveUp,
 
 			"synthesizeTapGesture":       in.tap,
 			"synthesizeScrollGesture":    in.scroll,
@@ -54,8 +59,16 @@ func newInput(s *Session) Part {
 
 			"setIgnoreInputEvents": in.ignore,
 		},
-		Page:  func(*content.Page) { in.focused, in.script, in.fingers = nil, nil, nil },
-		Close: func() { in.drop(false) },
+		Page: func(p *content.Page) {
+			in.focused, in.script, in.fingers, in.took = nil, nil, nil, false
+			in.taker(p)
+		},
+		Close: func() {
+			in.drop(false)
+			if in.intercepts = false; in.took {
+				in.taker(in.s.page)
+			}
+		},
 	}
 }
 
@@ -180,12 +193,13 @@ func (in *input) mouse(c *Call) (any, error) { return in.mouseAs(c, "") }
 // mouseAs is the mouse, or what scripts take for a pointer of that type.
 func (in *input) mouseAs(c *Call, pointer string) (any, error) {
 	var a struct {
-		Type      string
-		X, Y      float64
-		Modifiers int
-		Button    string
-		DeltaX    *float64
-		DeltaY    *float64
+		Type       string
+		X, Y       float64
+		Modifiers  int
+		Button     string
+		DeltaX     *float64
+		DeltaY     *float64
+		ClickCount int
 		pointerProps
 	}
 	if err := c.Bind(&a); err != nil {
@@ -226,7 +240,8 @@ func (in *input) mouseAs(c *Call, pointer string) (any, error) {
 		x, y := pointOnPage(p, a.X, a.Y)
 		p.Held, p.PointerType = held, pointer
 		p.Held.Still = a.Type != "mouseMoved" && a.Type != "mouseWheel"
-		defer func() { p.PointerType, p.Held.Still = "", false }()
+		p.Held.Again = a.Type == "mouseMoved"
+		defer func() { p.PointerType, p.Held.Still, p.Held.Again = "", false, false }()
 		switch a.Type {
 		case "mouseMoved":
 			res.Changed = p.MouseMove(x, y)
@@ -238,6 +253,7 @@ func (in *input) mouseAs(c *Call, pointer string) (any, error) {
 		case "mousePressed":
 			if a.Button == "left" {
 				p.Extend, p.NewTab = held.Shift, held.Shift || held.Ctrl
+				p.Clicks = a.ClickCount
 				return p.Press(x, y, focused)
 			} else if other != 0 {
 				return p.PressOther(x, y, other, focused)
@@ -367,6 +383,9 @@ func (in *input) key(c *Call) (any, error) {
 		}
 	}
 	return in.act(c, held, func(p *content.Page, focused *dom.Node) content.ClickResult {
+		if p.Dragging() {
+			return content.ClickResult{} // the page hears of no input then, and only the person gives up a drag this way
+		}
 		p.Held = held
 		typing := p.Typing(focused)
 		switch {
