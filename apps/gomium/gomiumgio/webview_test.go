@@ -388,7 +388,7 @@ func TestWebViewGitHubLikePageAndLinkHitTest(t *testing.T) {
 	}
 }
 
-func TestWebViewShortcutsAndDevTools(t *testing.T) {
+func TestWebViewShortcuts(t *testing.T) {
 	w := open(t, HomeURL)
 	win := w.win
 	var (
@@ -413,20 +413,10 @@ func TestWebViewShortcutsAndDevTools(t *testing.T) {
 	runFrame()
 	runFrame()
 
-	// Its key toggles the DevTools drawer.
-	router.Queue(press(chordOf(cmdConsole)))
-	runFrame()
-	if !win.tab().devtools.open {
-		t.Fatalf("expected its key to open DevTools drawer")
-	}
-
-	// Evaluate a JS expression via DevTools console and render the drawer.
 	val, err := win.tab().web.page.EvalConsole("21 * 2")
 	if err != nil || val != "42" {
 		t.Fatalf("EvalConsole(21*2) = %q, %v", val, err)
 	}
-	runFrame()
-	shot(t, win, "devtools", size)
 
 	// Cmd+T opens a new tab on chrome://newtab.
 	router.Queue(key.Event{Name: "T", Modifiers: key.ModShortcut, State: key.Press})

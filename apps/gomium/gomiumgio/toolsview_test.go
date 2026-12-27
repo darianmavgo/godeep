@@ -524,3 +524,25 @@ func TestToolsDivider(t *testing.T) {
 		t.Errorf("opened again the tools leave the page %d px, not %d", tab.viewSize.X, left)
 	}
 }
+
+// Its key opens the console of the tools, with what the page has said before, and what
+// is typed there is worked out in the page.
+func TestToolsConsole(t *testing.T) {
+	r := openWith(t, settings.Open(memfs.New("GODEEPDATA")), `data:text/html,<title>x</title><h1 id=a>first</h1><script>console.log("said early"); console.error("went wrong")</script>`)
+	k := chordOf(cmdConsole)
+	r.press(k.name, k.mods)
+	r.toolsSay("said early", "went wrong")
+	r.run()
+	r.router.Queue(key.EditEvent{Text: `document.getElementById("a").textContent = "by " + 6 * 7`})
+	r.run()
+	r.press(key.NameReturn, 0)
+	r.toolsSay("by 42")
+	if got := r.eval(`document.getElementById("a").textContent`); got != "by 42" {
+		t.Errorf("the page has %q", got)
+	}
+	r.press(k.name, k.mods)
+	r.run()
+	if r.win.tab().tools == nil {
+		t.Error("the key for the console closes the tools")
+	}
+}
