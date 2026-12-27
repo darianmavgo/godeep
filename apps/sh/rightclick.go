@@ -29,6 +29,37 @@ func (m *openMenu) act(dk *desktop, do string) {
 	dk.do(do)
 }
 
+// popupAt opens a menu anchored at p (screen pixels).
+func (dk *desktop) popupAt(p image.Point, title string, items []menuItem, run func(action string)) {
+	m := &openMenu{id: "popup", here: true, at: p, run: run, levels: []menuLevel{{title: title, items: items, sel: -1}}}
+	select {
+	case dk.acts <- desktopAction{kind: "popup", menu: m}:
+	default:
+	}
+}
+
+// zoomMenuItems returns the Sequoia-style green-button hover/right-click menu.
+func zoomMenuItems() []menuItem {
+	return []menuItem{
+		menuOf("Fill", "tile_top"),
+		menuOf("Center", "tile_center"),
+		menuRule(),
+		menuOf("Left Half", "tile_left"),
+		menuOf("Right Half", "tile_right"),
+		menuOf("Top Half", "tile_top_half"),
+		menuOf("Bottom Half", "tile_bottom_half"),
+		menuRule(),
+		menuOf("Top Left", "tile_top_left"),
+		menuOf("Top Right", "tile_top_right"),
+		menuOf("Bottom Left", "tile_bottom_left"),
+		menuOf("Bottom Right", "tile_bottom_right"),
+		menuOf("Return to Previous Size", "tile_restore"),
+		menuRule(),
+		menuOf("Enter Full Screen", "fullscreen"),
+		menuOf("Zoom", "maximize"),
+	}
+}
+
 // popup opens a menu at the pointer. run, if set, gets the chosen item's
 // action instead of the desktop, on the desktop's goroutine: it must not
 // wait. Safe from any goroutine; it never waits either.

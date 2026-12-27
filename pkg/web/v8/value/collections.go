@@ -210,3 +210,16 @@ func SameValue(a, b Value) bool {
 	}
 	return StrictEqual(a, b)
 }
+
+// Passed is how many of the entries that there are now the iterator has left behind.
+func (it *MapIter) Passed() (n int) {
+	if it.t == nil {
+		return 0
+	}
+	for i := range it.t.entries[:min(it.pos, len(it.t.entries))] {
+		if !it.t.entries[i].dead {
+			n++
+		}
+	}
+	return n
+}

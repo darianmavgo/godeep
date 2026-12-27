@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"sync/atomic"
 )
 
 // Picture is 8-bit 4:2:0, video range: rows of luma, then rows of CbCr pairs
@@ -18,14 +19,14 @@ type Picture struct {
 
 // session is one video the firmware has open.
 type session struct {
-	p      params
-	b      *buffers
-	client uint32
-	token  uint64
-	n      uint32 // pictures sent
-	rate   *rate  // nil: one QP for all
-	qps    [frameSlots]int
-	change func(c command, start bool) // nil: nothing to change
+	p        params
+	b        *buffers
+	client   uint32
+	token    uint64
+	n        uint32 // pictures sent
+	forceKey atomic.Bool
+	qps      [frameSlots]int
+	change   func(c command, start bool) // nil: nothing to change
 }
 
 func (s *session) nextToken() uint64 {
@@ -53,9 +54,6 @@ func (e *Encoder) open(ctx context.Context, in Params, change func(c command, st
 		return nil, err
 	}
 	s := &session{p: p, token: tokenBase, change: change}
-	if in.BitRate > 0 {
-		s.rate = newRate(&s.p, in.BitRate)
-	}
 	return &Video{e: e, s: s}, e.ask(ctx, func() error {
 		if e.session != nil {
 			return ErrBusy
@@ -73,16 +71,24 @@ func (e *Encoder) open(ctx context.Context, in Params, change func(c command, st
 		e.clients += 10
 		s.client, e.session = e.clients, s
 		l := e.link
-		if err := l.scalar("open", cmdOpen, scalarSize, s.client, s.nextToken(), subOpen, nil); err != nil {
+		if err := l.scalarCodec("open", cmdOpen, p.codec, scalarSize, s.client, s.nextToken(), subOpen, nil); err != nil {
 			return e.fail(err)
 		}
-		c := command(l.ipc.Bytes[startAt : startAt+startSize])
+		op, sz := uint16(cmdStart), startSize
+		if p.codec == CodecHEVC {
+			op, sz = cmdStartHEVC, hevcStartSize
+		}
+		c := command(l.ipc.Bytes[startAt : startAt+sz])
 		clear(c)
-		p.start(c, s.b, s.client, s.nextToken())
+		if p.codec == CodecHEVC {
+			p.startHEVC(c, s.b, s.client, s.nextToken())
+		} else {
+			p.start(c, s.b, s.client, s.nextToken())
+		}
 		if change != nil {
 			change(c, true)
 		}
-		if err := l.call("start", cmdStart, startAt, startSize, startLimit, startTimeout); err != nil {
+		if err := l.call("start", op, startAt, sz, startLimit, startTimeout); err != nil {
 			return e.fail(err)
 		}
 		return nil
@@ -116,20 +122,26 @@ func (s *session) submit(e *Encoder) error {
 		return err
 	}
 	clear(sl.result.Bytes) // so old results aren't taken for new
-	c := command(l.ipc.Bytes[off : off+processSize])
+	sz := processSize
+	if s.p.codec == CodecHEVC {
+		sz = hevcProcessSize
+	}
+	c := command(l.ipc.Bytes[off : off+sz])
 	clear(c)
 	qp := s.p.qp
-	if s.rate != nil {
-		qp = s.rate.next(s.key(s.n))
-	}
+	fk := s.forceKey.Swap(false)
 	s.qps[at] = qp
-	s.p.process(c, s.b, s.client, s.nextToken(), s.n, qp)
+	if s.p.codec == CodecHEVC {
+		s.p.processHEVC(c, s.b, s.client, s.nextToken(), s.n, qp, fk)
+	} else {
+		s.p.processEx(c, s.b, s.client, s.nextToken(), s.n, qp, fk)
+	}
 	if s.change != nil {
 		s.change(c, false)
 	}
 	sl.busy, sl.status = true, 0
 	s.n++
-	return l.post(off, processSize, processLimit)
+	return l.post(off, sz, processLimit)
 }
 
 // collect waits for picture n and returns its stream.
@@ -142,11 +154,14 @@ func (s *session) collect(e *Encoder, n uint32) ([]byte, error) {
 		return nil, fmt.Errorf("ave: picture %d: the firmware's status is %#x: %s", n, sl.status, e.state())
 	}
 	e.pictures.Add(1)
-	out, err := s.result(n)
-	if err == nil && s.rate != nil {
-		s.rate.done(s.key(n), s.qps[n%frameSlots], len(out))
+	return s.result(n)
+}
+
+// ForceKeyFrame requests an immediate IDR key frame on the next Encode call.
+func (v *Video) ForceKeyFrame() {
+	if v != nil && v.s != nil {
+		v.s.forceKey.Store(true)
 	}
-	return out, err
 }
 
 func (s *session) key(n uint32) bool { return n%uint32(s.p.gop) == 0 }
@@ -155,18 +170,26 @@ func (s *session) key(n uint32) bool { return n%uint32(s.p.gop) == 0 }
 func (s *session) result(n uint32) ([]byte, error) {
 	sl := &s.b.slots[n%frameSlots]
 	r, le := sl.result.Bytes, binary.LittleEndian
-	coded, trim := int(le.Uint32(r[0x180:])), int(r[0x38c])
+	coded := int(le.Uint32(r[0x180:]))
+	trim := int(r[0x38c])
+	shdr := 0
+	if s.p.codec == CodecHEVC {
+		shdr = int(le.Uint32(r[hevcSliceHdrOffset:]))
+	}
 	sets := (int(le.Uint32(r[0x98:])) + 7) / 8
-	if coded <= trim || coded > s.p.codedCap || sets > paramSetSize || le.Uint32(r[0x10c:]) != n {
-		return nil, fmt.Errorf("ave: picture %d: the firmware reports %d bytes less %d, %d of parameter sets, picture %d, type %d",
-			n, coded, trim, sets, le.Uint32(r[0x10c:]), le.Uint32(r[0x110:]))
+	if coded <= trim || coded > s.p.codedCap || sets > paramSetSize || shdr > hevcShdrStride || shdr > len(sl.stats.Bytes) || le.Uint32(r[0x10c:]) != n {
+		return nil, fmt.Errorf("ave: picture %d: the firmware reports %d bytes less %d, %d of parameter sets, %d of slice header, picture %d, type %d",
+			n, coded, trim, sets, shdr, le.Uint32(r[0x10c:]), le.Uint32(r[0x110:]))
 	}
 	coded -= trim
-	out := make([]byte, sets+coded)
+	out := make([]byte, sets+shdr+coded)
 	copy(out, s.b.paramSets.Bytes[:sets])
-	copy(out[sets:], sl.coded.Bytes[:coded])
+	if shdr > 0 {
+		copy(out[sets:], sl.stats.Bytes[:shdr])
+	}
+	copy(out[sets+shdr:], sl.coded.Bytes[:coded])
 	if !bytes.HasPrefix(out, []byte{0, 0, 1}) && !bytes.HasPrefix(out, []byte{0, 0, 0, 1}) {
-		return nil, fmt.Errorf("ave: picture %d isn't an H.264 stream (% x)", n, out[:min(16, len(out))])
+		return nil, fmt.Errorf("ave: picture %d isn't an Annex B stream (% x)", n, out[:min(16, len(out))])
 	}
 	return out, nil
 }
@@ -198,13 +221,13 @@ func (v *Video) Encode(ctx context.Context, pic *Picture) (out []byte, err error
 // close ends the video and the firmware and frees their memory.
 func (s *session) close(e *Encoder) error {
 	l := e.link
-	if err := l.scalar("drain", cmdComplete, scalarSize, s.client, s.nextToken(), subComplete, nil); err != nil {
+	if err := l.scalarCodec("drain", cmdComplete, s.p.codec, scalarSize, s.client, s.nextToken(), subComplete, nil); err != nil {
 		return err
 	}
-	if err := l.scalar("stop", cmdStop, scalarSize, s.client, s.nextToken(), subStop, nil); err != nil {
+	if err := l.scalarCodec("stop", cmdStop, s.p.codec, scalarSize, s.client, s.nextToken(), subStop, nil); err != nil {
 		return err
 	}
-	if err := l.scalar("close", cmdClose, closeSize, s.client, s.nextToken(), subClose, nil); err != nil {
+	if err := l.scalarCodec("close", cmdClose, s.p.codec, closeSize, s.client, s.nextToken(), subClose, nil); err != nil {
 		return err
 	}
 	if err := e.halt(); err != nil {

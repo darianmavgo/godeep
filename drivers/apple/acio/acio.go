@@ -33,6 +33,7 @@ import (
 	"godeep/drivers/apple/pmgr"
 	"godeep/drivers/usb4"
 	"godeep/kernel/dev"
+	"godeep/kernel/irq"
 	"godeep/kernel/mmio"
 	"godeep/kernel/rtkit"
 )
@@ -68,6 +69,7 @@ type Host struct {
 	state    string
 	info     uint32 // the cable information in force (0: off)
 	root     rootRouter
+	cm       *usb4.CM
 	starts   int
 	events   []string // the last hot-plug events and notifications
 	lastErr  string
@@ -113,6 +115,9 @@ func (h *Host) Devices() []string {
 			h.info, rt.hdr.Vendor, rt.hdr.Device, rt.hdr.USB4Version(), len(rt.ports), rt.locked))
 		for _, p := range rt.ports {
 			out = append(out, fmt.Sprintf("    port %d: %v", p.Number, p.Type))
+		}
+		if h.cm != nil {
+			out = append(out, h.cm.Summary()...)
 		}
 	}
 	if h.lastErr != "" {
@@ -205,6 +210,8 @@ type session struct {
 	tables  *dart.Tables
 	tx, rx  *ring
 	ctl     *ctl
+	cm      *usb4.CM
+	rxLine  *irq.Line
 	powered bool
 }
 
@@ -287,22 +294,34 @@ func start(ctx context.Context, d *dev.Device, regs func(uint64) mmio.Regs64, c 
 	}
 	h.set(func(h *Host) { h.dartRegs = dr })
 	alloc := d.DMA.Translated(IOVABase)
-	nhi.Write32(nhiIRQEnable, 0) // polled
+	if d.Bridge != nil && len(c.NHIIRQs) > c.Rings && c.NHIIRQs[c.Rings] >= 0 {
+		if l, lerr := d.Bridge.Request(c.NHIIRQs[c.Rings], d.Name+"-rx0"); lerr == nil {
+			s.rxLine = l
+			nhi.Write32(nhiIRQEnable, 1<<uint(c.Rings)) // RX ring 0
+		}
+	}
+	if s.rxLine == nil {
+		nhi.Write32(nhiIRQEnable, 0) // polled
+	}
 	if s.tx, err = newRing(nhi, pdf, alloc, true, 0, usb4.CtlRingFrames); err != nil {
 		return s, err
 	}
 	if s.rx, err = newRing(nhi, pdf, alloc, false, 0, usb4.CtlRingFrames); err != nil {
 		return s, err
 	}
-	s.ctl = &ctl{tx: s.tx, rx: s.rx, events: s.event}
+	s.ctl = &ctl{tx: s.tx, rx: s.rx, nhi: nhi, irq: s.rxLine, events: s.event}
 
 	step("root router")
 	rt, err := s.ctl.bringUp(ctx, info)
 	if err != nil {
 		return s, fmt.Errorf("acio: %w%s", err, s.faults())
 	}
+	s.cm = usb4.NewCM(s.ctl)
+	if _, cmErr := s.cm.Enumerate(ctx, 0); cmErr != nil {
+		d.Logf("acio: CM enumerate: %v", cmErr)
+	}
 	h.set(func(h *Host) {
-		h.info, h.root = info, rt
+		h.info, h.root, h.cm = info, rt, s.cm
 		h.state = fmt.Sprintf("up, %s", describe(info))
 	})
 	return s, nil
@@ -322,8 +341,18 @@ func (s *session) event(p usb4.Packet) {
 	switch {
 	case p.Type == usb4.PktEvent && p.Plug < 0:
 		e = fmt.Sprintf("unplug at router %#x port %d", uint64(p.Route), p.Port)
+		if s.cm != nil {
+			_ = s.cm.HandleHotplug(context.Background(), p.Route, p.Port, true)
+		}
 	case p.Type == usb4.PktEvent:
-		e = fmt.Sprintf("plug at router %#x port %d (not enumerated: no connection manager yet)", uint64(p.Route), p.Port)
+		e = fmt.Sprintf("plug at router %#x port %d", uint64(p.Route), p.Port)
+		if s.cm != nil {
+			hctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			if err := s.cm.HandleHotplug(hctx, p.Route, p.Port, false); err != nil {
+				e += fmt.Sprintf(" (CM: %v)", err)
+			}
+			cancel()
+		}
 	case p.Type == usb4.PktXDomainReq:
 		e = fmt.Sprintf("XDomain request from %#x (another host; not answered)", uint64(p.Route))
 	default:
@@ -351,6 +380,16 @@ func (s *session) stop(ctx context.Context) {
 	if s == nil {
 		return
 	}
+	if s.cm != nil {
+		sctx, cancel := context.WithTimeout(ctx, time.Second)
+		s.cm.Close(sctx)
+		cancel()
+		s.cm = nil
+	}
+	if s.rxLine != nil {
+		s.rxLine.Release()
+		s.rxLine = nil
+	}
 	if s.tx != nil {
 		s.tx.stop()
 	}
@@ -377,7 +416,7 @@ func (s *session) stop(ctx context.Context) {
 		}
 	}
 	s.h.set(func(h *Host) {
-		h.info, h.root, h.dartRegs = 0, rootRouter{}, nil
+		h.info, h.root, h.cm, h.dartRegs = 0, rootRouter{}, nil, nil
 		h.state = "off, waiting for a USB4/Thunderbolt cable"
 	})
 }

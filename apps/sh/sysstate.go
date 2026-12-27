@@ -3,13 +3,16 @@ package sh
 import (
 	"context"
 	"image"
-	"strings"
 	"time"
 
 	"godeep/apps/deskmode"
 	"godeep/drivers/apple/smc"
 	"godeep/drivers/broadcom/brcmfmac"
 	"godeep/kernel/gpu"
+	"godeep/kernel/wm"
+	"godeep/net/bluetooth"
+	"godeep/net/tailscale"
+	"godeep/pkg/gooutside"
 	"godeep/pkg/settings"
 )
 
@@ -19,11 +22,25 @@ type sysState struct {
 	wifiWhy string
 	saved   []brcmfmac.Network
 
+	bt    *bluetooth.HostSnap // nil: no controller
+	btWhy string
+
 	network           string // netName
 	net               netPref
 	netWhy            string // why there's nothing to set
 	addr, router, dns string
 	source            string
+	localIP           string
+	canRenew          bool
+	ifaces            []localIface
+	lanPeers          []gooutside.PeerRecord
+
+	tsAvail     bool
+	tsState     tailscale.ServiceState
+	tsSaved     tailscaleSavedConfig
+	tsHasState  bool
+	tsAutoTrust bool
+	hasGoShare  bool
 
 	keys  keyboardPref
 	ptr   pointerPref
@@ -44,9 +61,11 @@ type sysState struct {
 	mic    micPref
 	mics   []string
 	play   playSnap
-	night  nightPref
+	night    nightPref
 	mode     string          // the desktop's
 	organs   []deskmode.Mode // the modes there are
+	dock     dockPref
+	hot      wm.HotCorners
 	style    string
 	styles   []string
 	appear   appearancePref
@@ -88,6 +107,7 @@ func readSys(ctx context.Context, env Env) sysState {
 	s.saved, _ = loadNetworks(ctx, env)
 	s.keys, s.ptr = defKeyboard, defPointer
 	s.disp, s.energy, s.mic, s.night, s.zoom, s.talk = defDisplays, defEnergy, defMic, defNight, defZoom, defNarrator
+	s.dock = defDock
 	s.appear = defAppearance
 	names := func(ctx context.Context) []string { return styleNames(ctx, env) }
 	if st, err := deskChoices(ctx, env); err == nil {
@@ -96,6 +116,8 @@ func readSys(ctx context.Context, env Env) sysState {
 		s.clock = readClock(ctx, st)
 		s.disp = deskPref(ctx, st, "displays", defDisplays)
 		s.mode, s.style = deskmode.Current(ctx, st), styleInUse(ctx, st)
+		s.dock = deskPref(ctx, st, "dock", defDock).normalized()
+		s.hot = deskPref(ctx, st, "hotcorners", defHotCorners)
 		s.appear = deskPref(ctx, st, "appearance", defAppearance)
 		if s.appear.check() != nil {
 			s.appear = defAppearance
@@ -136,17 +158,23 @@ func readSys(ctx context.Context, env Env) sysState {
 	}
 	s.network = netName(env)
 	s.net, _ = netPrefFor(ctx, env, s.network)
-	if n, err := netStackNow(ctx, env); err != nil {
-		s.netWhy = strings.TrimSpace(err.Error())
-	} else {
-		c := n.Config()
-		if c.Addr.IsValid() {
-			s.addr = c.Addr.String()
-		}
-		if c.Gateway.IsValid() {
-			s.router = c.Gateway.String()
-		}
-		s.dns, s.source = joinAddrs(c.DNS), n.Source()
+	ln := readLocalNetwork(ctx, env, true)
+	s.ifaces = ln.Interfaces
+	s.lanPeers = ln.LANPeers
+	s.canRenew = ln.CanRenew
+	s.localIP = ln.IP
+	s.addr, s.router, s.dns, s.source, s.netWhy = ln.Addr, ln.Router, ln.DNS, ln.Source, ln.NetWhy
+	if env.Tailscale != nil {
+		s.tsAvail = true
+		s.tsState = env.Tailscale.Snapshot()
+		s.tsSaved, _ = loadTailscaleConfig(ctx, env)
+		s.tsHasState = env.Tailscale.HasSavedState()
+	}
+	if env.GoShare != nil {
+		s.hasGoShare = true
+		pctx, cancel := context.WithTimeout(ctx, 150*time.Millisecond)
+		s.tsAutoTrust = env.GoShare.Status(pctx).AutoTrustTailscale
+		cancel()
 	}
 	return s
 }

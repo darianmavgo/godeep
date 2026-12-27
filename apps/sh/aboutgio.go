@@ -3,7 +3,6 @@ package sh
 import (
 	"context"
 	"fmt"
-	"image"
 	"image/color"
 	"strings"
 	"sync/atomic"
@@ -33,7 +32,7 @@ const (
 )
 
 func (dk *desktop) openAbout(group string) {
-	_ = dk.openGioSized(aboutTitle, image.Pt(1240, 780), newAboutApp(dk.env, group))
+	dk.openSettings("about:"+group, "")
 }
 
 // hwGroupIndex is a group's place in the sidebar, or -1.
@@ -51,6 +50,7 @@ type aboutApp struct {
 	th    *material.Theme
 	close func()
 	wake  chan struct{}
+	poke  func()
 
 	tree  atomic.Pointer[hwTree]
 	live  atomic.Pointer[hwLive]
@@ -82,6 +82,17 @@ func newAboutApp(env Env, group string) func(*material.Theme, func()) GioApp {
 func (a *aboutApp) Closed()               {}
 func (a *aboutApp) Wake() <-chan struct{} { return a.wake }
 
+func (a *aboutApp) notify() {
+	if a.poke != nil {
+		a.poke()
+		return
+	}
+	select {
+	case a.wake <- struct{}{}:
+	default:
+	}
+}
+
 // Window starts the readers: the tree and what runs, which is quick, and
 // beside it the saved records, which may take seconds.
 func (a *aboutApp) Window(ctx context.Context, p *proc.Proc, _ *wm.Window) {
@@ -94,10 +105,7 @@ func (a *aboutApp) Window(ctx context.Context, p *proc.Proc, _ *wm.Window) {
 		t := time.NewTicker(aboutEvery)
 		defer t.Stop()
 		for a.read() {
-			select {
-			case a.wake <- struct{}{}:
-			default:
-			}
+			a.notify()
 			select {
 			case <-ctx.Done():
 				return
@@ -105,10 +113,7 @@ func (a *aboutApp) Window(ctx context.Context, p *proc.Proc, _ *wm.Window) {
 			case <-t.C:
 			}
 		}
-		select {
-		case a.wake <- struct{}{}:
-		default:
-		}
+		a.notify()
 	})
 }
 
@@ -164,10 +169,14 @@ func (a *aboutApp) Frame(gtx layout.Context) {
 	if t == nil {
 		a.keys(gtx, nil)
 		layout.UniformInset(style.PageInset).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			if e := a.fail.Load(); e != nil {
-				return panel.Note(a.th, *e)(gtx)
-			}
-			return a.overview(gtx, nil, nil)
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+				layout.Rigid(panel.Title(a.th, aboutTitle)),
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					if e := a.fail.Load(); e != nil {
+						return panel.Note(a.th, *e)(gtx)
+					}
+					return a.overview(gtx, nil, nil)
+				}))
 		})
 		return
 	}
@@ -281,9 +290,9 @@ func (a *aboutApp) body(gtx layout.Context, t *hwTree, l *hwLive, nodes []*hwNod
 		}
 	}
 	return layout.UniformInset(14).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		title := t.model
-		if hwGroups[a.group].id == groupOverview {
-			title = aboutTitle
+		title := aboutTitle
+		if g := hwGroups[a.group]; g.id != groupOverview {
+			title = aboutTitle + " — " + g.name
 		}
 		top := []layout.FlexChild{
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {

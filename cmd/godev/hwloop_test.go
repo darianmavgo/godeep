@@ -124,3 +124,65 @@ func TestHWLoopBootLeaseContention(t *testing.T) {
 		t.Fatalf("hwloopLeaseTTL(default) = %v, want %v", got, DefaultLeaseTTL)
 	}
 }
+
+func TestMultibootHelpers(t *testing.T) {
+	got, err := parseMultibootTargets("")
+	if err != nil || strings.Join(got, ",") != "godeep" {
+		t.Fatalf("parseMultibootTargets(\"\") = (%v, %v), want [godeep]", got, err)
+	}
+	got, err = parseMultibootTargets("godeep, Omarchy, MACOS, godeep")
+	if err != nil || strings.Join(got, ",") != "godeep,omarchy,macos" {
+		t.Fatalf("parseMultibootTargets list = (%v, %v)", got, err)
+	}
+	if _, err := parseMultibootTargets("godeep,freebsd"); err == nil {
+		t.Fatal("parseMultibootTargets should reject unknown target")
+	}
+
+	for _, tc := range []struct {
+		device, wantDrv, wantCap string
+	}{
+		{"godeep", "goboot", "try_once one-shot candidate boot with auto-fallback"},
+		{"try_once", "goboot", "try_once one-shot candidate boot with auto-fallback"},
+		{"omarchy", "goboot", "direct Linux & Omarchy boot menu"},
+		{"macos", "cmd/goboot", "macOS direct boot"},
+		{"custom", "", ""},
+	} {
+		drv, capName := progressTargetForDevice(tc.device, "TestSMP")
+		if drv != tc.wantDrv || capName != tc.wantCap {
+			t.Errorf("progressTargetForDevice(%q) = (%q, %q), want (%q, %q)", tc.device, drv, capName, tc.wantDrv, tc.wantCap)
+		}
+	}
+
+	bootAt := time.Date(2026, 12, 26, 17, 35, 0, 0, time.Local)
+	passArgs := strings.Join(buildProgressSetArgs("goboot", "cap", "gemini", "PASS", "ok", bootAt), " ")
+	if !strings.Contains(passArgs, "--native 2026-12-26 17:35") {
+		t.Errorf("PASS args missing --native timestamp: %q", passArgs)
+	}
+	for _, st := range []string{"FAIL", "HUNG", "NOLOG"} {
+		args := strings.Join(buildProgressSetArgs("goboot", "cap", "gemini", st, "err", bootAt), " ")
+		if strings.Contains(args, "--native") {
+			t.Errorf("%s args must not include --native: %q", st, args)
+		}
+	}
+}
+
+func TestSplitHWLoopArgs(t *testing.T) {
+	pos, kv := splitHWLoopArgs([]string{
+		"192.168.4.200",
+		"godeep,omarchy,macos",
+		"IMAGE=out/kernel",
+		"TESTS=TestSMP,TestAIC",
+		"DEPLOY_GOBOOT=1",
+		"lower=kept",
+		"1BAD=kept",
+		"=kept",
+	})
+	wantPos := "192.168.4.200|godeep,omarchy,macos|lower=kept|1BAD=kept|=kept"
+	if got := strings.Join(pos, "|"); got != wantPos {
+		t.Fatalf("pos = %q, want %q", got, wantPos)
+	}
+	wantKV := "IMAGE|out/kernel|TESTS|TestSMP,TestAIC|DEPLOY_GOBOOT|1"
+	if got := strings.Join(kv, "|"); got != wantKV {
+		t.Fatalf("kv = %q, want %q", got, wantKV)
+	}
+}

@@ -29,16 +29,86 @@ func TestNativeConnectivity(t *testing.T) {
 	addrs := nativeCandidates(t)
 	var errs []string
 	for _, addr := range addrs {
-		ver, err := confirmNative(t, addr)
+		cl, cleanup, ver, err := confirmNative(t, addr)
 		if err != nil {
 			errs = append(errs, addr+": "+err.Error())
 			t.Logf("%s: %v", addr, err)
 			continue
 		}
+		defer cleanup()
 		t.Logf("native godeep at %s: %s", addr, ver)
+		t.Run("NPU", func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+			defer cancel()
+			out, err := cl.Exec(ctx, "selftest TestANE")
+			if err != nil {
+				t.Fatalf("selftest TestANE failed: %v\n%s", err, out)
+			}
+			r, ok := findSelftestResult(string(out), "TestANE")
+			if !ok {
+				t.Fatalf("no TestANE result in output:\n%s", out)
+			}
+			if r.Status != "PASS" {
+				t.Fatalf("TestANE %s: %s\n%s", r.Status, r.Reason, out)
+			}
+			t.Log(r.Reason)
+		})
+		t.Run("Tailscale", func(t *testing.T) {
+			wantTailnet := strings.TrimSpace(os.Getenv("GOOUTSIDE_TAILNET"))
+			if wantTailnet == "" {
+				wantTailnet = "darianmavgo.github"
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+			defer cancel()
+			out, err := cl.Exec(ctx, "selftest TestTailscale")
+			if err != nil {
+				t.Fatalf("selftest TestTailscale failed: %v\n%s", err, out)
+			}
+			r, ok := findSelftestResult(string(out), "TestTailscale")
+			if !ok {
+				t.Fatalf("no TestTailscale result in output:\n%s", out)
+			}
+			if r.Status != "PASS" {
+				t.Fatalf("TestTailscale %s: %s\n%s", r.Status, r.Reason, out)
+			}
+			wantTag := "tailnet=" + strings.ToLower(wantTailnet)
+			if !strings.Contains(strings.ToLower(r.Reason), wantTag) {
+				t.Fatalf("TestTailscale reason %q does not confirm %s", r.Reason, wantTag)
+			}
+			t.Log(r.Reason)
+		})
+		t.Run("GomiumTelemetry", func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			mem, err := cl.Exec(ctx, "cat proc:/meminfo")
+			if err != nil {
+				t.Fatalf("cat proc:/meminfo failed: %v\n%s", err, mem)
+			}
+			memText := strings.TrimSpace(string(mem))
+			if !strings.Contains(memText, "HeapAlloc") {
+				t.Fatalf("proc:/meminfo missing HeapAlloc:\n%s", memText)
+			}
+			t.Logf("proc:/meminfo:\n%s", memText)
+			if ps, err := cl.Exec(ctx, "ps"); err == nil {
+				t.Logf("ps:\n%s", strings.TrimSpace(string(ps)))
+			}
+		})
 		return
 	}
 	t.Fatalf("not connected to native godeep:\n%s", strings.Join(errs, "\n"))
+}
+
+func findSelftestResult(text, name string) (target.Result, bool) {
+	results, ok := target.ParseSelftest(text)
+	if !ok {
+		return target.Result{}, false
+	}
+	for _, r := range results {
+		if r.Name == name {
+			return r, true
+		}
+	}
+	return target.Result{}, false
 }
 
 func nativeCandidates(t *testing.T) []string {
@@ -184,32 +254,38 @@ func announceTargets(port int) []*net.UDPAddr {
 	return out
 }
 
-func confirmNative(t *testing.T, addr string) (string, error) {
+func confirmNative(t *testing.T, addr string) (*gooutside.Client, func(), string, error) {
 	t.Helper()
 	pc, err := net.ListenPacket("udp", ":0")
 	if err != nil {
-		return "", err
+		return nil, nil, "", err
 	}
-	defer pc.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
 	cl, err := gooutside.DialWithConfig(ctx, pc, addr, clientKey())
 	if err != nil {
-		return "", fmt.Errorf("dial: %w", err)
+		pc.Close()
+		return nil, nil, "", fmt.Errorf("dial: %w", err)
 	}
-	defer cl.Close()
+	cleanup := func() {
+		cl.Close()
+		pc.Close()
+	}
 	if hi, err := cl.Hello(ctx); err == nil && hi.OS != "" && hi.OS != "godeep" {
-		return "", fmt.Errorf("hello OS %q, want godeep", hi.OS)
+		cleanup()
+		return nil, nil, "", fmt.Errorf("hello OS %q, want godeep", hi.OS)
 	}
 	out, err := cl.Exec(ctx, "cat proc:/version")
 	if err != nil {
-		return "", fmt.Errorf("exec: %w", err)
+		cleanup()
+		return nil, nil, "", fmt.Errorf("exec: %w", err)
 	}
 	line := strings.TrimSpace(string(out))
 	if !strings.Contains(line, "godeep/arm64") {
-		return "", fmt.Errorf("proc:/version %q is not native godeep/arm64", line)
+		cleanup()
+		return nil, nil, "", fmt.Errorf("proc:/version %q is not native godeep/arm64", line)
 	}
-	return line, nil
+	return cl, cleanup, line, nil
 }
 
 // clientKey is the dev station's GoOutside key when one is on disk.

@@ -422,7 +422,7 @@ func (j *CookieJar) storeLocked(u *url.URL, c *http.Cookie, fromJS bool, partiti
 	// Prefix rules (__Secure- and __Host-), SameSite=None; Secure (RFC 6265bis §5.3.7),
 	// and CHIPS Partitioned; Secure.
 	isSecureScheme := Trusted(u)
-	if from == nil && !c.Partitioned && j.refusesLocked(partition) {
+	if from == nil && (j.blocksAllLocked() || !c.Partitioned && j.refusesLocked(partition)) {
 		return "USER_PREFERENCES"
 	}
 	if from == nil && fromOtherSite(partition) && c.SameSite != http.SameSiteNoneMode {
@@ -539,6 +539,9 @@ func (j *CookieJar) storeLocked(u *url.URL, c *http.Cookie, fromJS bool, partiti
 }
 
 func (j *CookieJar) matchingLocked(u *url.URL, partition string, includeHTTPOnly bool) []*storedCookie {
+	if j.blocksAllLocked() {
+		return nil
+	}
 	now := j.now()
 
 	refused := j.refusesLocked(partition)

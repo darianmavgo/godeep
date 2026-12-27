@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"godeep/apps/keybind"
+	"godeep/kernel/input"
 	"godeep/kernel/proc"
 	"godeep/kernel/wm"
 )
@@ -35,6 +36,38 @@ func (dk *desktop) windowContext(w *wm.Window) keybind.WindowContext {
 		Class:      title,
 		Title:      title,
 	}
+}
+
+// superKey resolves a Super/Command key event against browser conventions and
+// the active keybinding profile. handled=true means the desktop consumes the
+// event (running action on KeyDown if non-empty); handled=false with
+// action="pass" passes the event straight to the focused window.
+func (dk *desktop) superKey(e input.Event, wctx keybind.WindowContext) (action string, handled bool) {
+	// In a browser, Super+W closes the active tab (Gomium handles it) and
+	// Super+Q closes the entire browser, in every desktop mode.
+	if wctx.IsBrowser && heldKinds(e.Mods) == input.ModLGUI {
+		switch e.Code {
+		case 0x1a: // W
+			return "pass", false
+		case 0x14: // Q
+			return "quit_app", true
+		}
+	}
+	if prof := dk.kb.Load(); prof != nil {
+		if m, ok := prof.Lookup(e, wctx); ok {
+			if m.HasSend {
+				// Let non-terminal GUI apps (Gomium, Doc, etc.) receive the shortcut directly.
+				if wctx.IsTerminal {
+					return "", true
+				}
+				return "pass", false
+			}
+			if elsewhere := m.Action == "none" && m.Rule.Action != "none" && m.Rule.FallbackAction != "none"; !elsewhere {
+				return m.Action, true
+			} // a rule for another app: the mode's key
+		}
+	}
+	return "", false
 }
 
 func (dk *desktop) cheatSheetTitle() string {

@@ -5,6 +5,8 @@ const (
 	PillCPU       = "cpu"
 	PillMemory    = "mem"
 	PillWiFi      = "wifi"
+	PillNetwork   = "net"
+	PillTailscale = "tailscale"
 	PillBluetooth = "bt"
 	PillBattery   = "battery"
 	PillVolume    = "volume"

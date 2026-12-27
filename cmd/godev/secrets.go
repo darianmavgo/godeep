@@ -123,6 +123,9 @@ func (r *Run) secrets() (map[string]settings.SecretCopy, error) {
 	if err := r.syncAIAuth(st, data, privateDir); err != nil {
 		return nil, err
 	}
+	if err := r.syncWebAccounts(st, data, privateDir); err != nil {
+		return nil, err
+	}
 	var names []string
 	for _, k := range settings.KnownSecrets {
 		if _, ok := all[k.Name]; ok {

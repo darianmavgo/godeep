@@ -248,7 +248,7 @@ func RuntimeOp(ctx Ctx, h Host, info *CallInfo, env *value.Env, args, in []V) (v
 
 // newPrivateName makes the name for one evaluation of a class.
 func newPrivateName(h Host, ba *BytecodeArray, ins *Instruction) V {
-	s := h.Shapes().NewPrivateKey(ba.Names[ins.A])
+	s := h.Shapes().NewPrivateKey(ba.Names[ins.A], ba.src != nil && ba.src.Internal)
 	switch ins.B {
 	case 1:
 		s.Brand = "an instance of class " + ba.Names[ins.C]

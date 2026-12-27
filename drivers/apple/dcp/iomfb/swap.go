@@ -95,20 +95,30 @@ const (
 
 	colorspaceNative = 12
 	xferSDR          = 13
+
+	// Exported transfer-function and colorspace values for HDR/EDR surfaces.
+	XferSDR          uint8 = 13
+	XferPQ           uint8 = 16
+	XferHLG          uint8 = 18
+	ColorspaceBT2020 uint8 = 9
+	ColorspaceNative uint8 = 12
+	ColorspaceP3     uint8 = 12
 )
 
 // Surface is one plane of a swap: a linear buffer at IOVA in the display
 // DART, its source rectangle and where it goes on the panel (panel rows
 // include the notch: y = 0 is the top row beside it).
 type Surface struct {
-	ID       uint32 // nonzero, stable per plane
-	IOVA     uint64
-	Format   uint32
-	Width    int
-	Height   int
-	Stride   int // bytes per row
-	Src, Dst image.Rectangle
-	Opaque   bool // not premultiplied
+	ID         uint32 // nonzero, stable per plane
+	IOVA       uint64
+	Format     uint32
+	Width      int
+	Height     int
+	Stride     int // bytes per row
+	Src, Dst   image.Rectangle
+	Opaque     bool  // not premultiplied
+	XferFunc   uint8 // 0 defaults to XferSDR
+	Colorspace uint8 // 0 defaults to ColorspaceNative
 }
 
 // Swap describes one swap_submit.
@@ -117,9 +127,10 @@ type Swap struct {
 	Surfaces   [SwapSurfaces]*Surface // nil: unchanged (bit off) unless Clear
 	Clear      uint32                 // surfaces to switch off this swap (bitmask)
 	Background bool                   // paint BgColor behind the surfaces
-	BgColor    uint32                 // 0xAARRGGBB
-	Brightness uint32                 // nonzero: set the backlight (min 0x10000000)
-	Timestamps bool                   // the 120 Hz hint (Linux sets ts1..3 to 120)
+	BgColor       uint32                 // 0xAARRGGBB
+	Brightness    uint32                 // backlight DAC value (NitsToDAC)
+	SetBrightness bool                   // true: encode Brightness even when 0 (MinNits)
+	Timestamps    bool                   // the 120 Hz hint (Linux sets ts1..3 to 120)
 }
 
 func putRect(b []byte, r image.Rectangle) {
@@ -164,7 +175,7 @@ func SwapSubmitReq(s Swap) []byte {
 		le.PutUint64(b[swTS2:], 120)
 		le.PutUint64(b[swTS3:], 120)
 	}
-	if s.Brightness != 0 {
+	if s.SetBrightness || s.Brightness != 0 {
 		le.PutUint64(b[swBLUnk:], 1)
 		le.PutUint32(b[swBLValue:], s.Brightness)
 		b[swBLPower] = 0x40
@@ -179,8 +190,16 @@ func putSurface(b []byte, s *Surface) {
 	le.PutUint32(b[sfPlaneCnt:], 1)
 	le.PutUint32(b[sfPlaneCnt2:], 1)
 	le.PutUint32(b[sfFormat:], s.Format)
-	b[sfXferFunc] = xferSDR
-	b[sfColorspace] = colorspaceNative
+	xfer := s.XferFunc
+	if xfer == 0 {
+		xfer = xferSDR
+	}
+	cs := s.Colorspace
+	if cs == 0 {
+		cs = colorspaceNative
+	}
+	b[sfXferFunc] = xfer
+	b[sfColorspace] = cs
 	le.PutUint32(b[sfStride:], uint32(s.Stride))
 	le.PutUint16(b[sfPixSize:], 1)
 	b[sfPelW], b[sfPelH] = 1, 1

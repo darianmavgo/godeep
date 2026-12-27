@@ -56,7 +56,7 @@ type ring struct {
 
 // opReplies are the firmware's answer to each command.
 var opReplies = map[uint16]uint16{
-	cmdConfig: 0xe01, cmdOpen: 0xe02, cmdStart: 0xe04, cmdStop: 0xe05,
+	cmdConfig: 0xe01, cmdOpen: 0xe02, cmdStart: 0xe04, cmdStartHEVC: 0xe04, cmdStop: 0xe05,
 	cmdClose: 0xe0a, cmdComplete: 0xe0b,
 }
 
@@ -431,6 +431,10 @@ const (
 // scalar sends one of the small commands; unless it is Halt it waits for
 // the answer. fill, if any, adds to the header.
 func (l *link) scalar(what string, op uint16, size int, client uint32, token uint64, sub uint32, fill func(command)) error {
+	return l.scalarCodec(what, op, CodecH264, size, client, token, sub, fill)
+}
+
+func (l *link) scalarCodec(what string, op uint16, codec Codec, size int, client uint32, token uint64, sub uint32, fill func(command)) error {
 	off := scalarAt + l.next*scalarRoom
 	if err := l.wait(what+" (free buffer)", replyTimeout, func() bool { return !l.unacked[off] }); err != nil {
 		return err
@@ -438,7 +442,7 @@ func (l *link) scalar(what string, op uint16, size int, client uint32, token uin
 	l.next = (l.next + 1) % scalars
 	c := command(l.ipc.Bytes[off : off+size])
 	clear(c)
-	c.header(op, client, token, sub)
+	c.headerCodec(op, codec, client, token, sub)
 	if fill != nil {
 		fill(c)
 	}

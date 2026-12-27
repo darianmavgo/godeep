@@ -48,6 +48,141 @@ func TestSitePages(t *testing.T) {
 		t.Error("sites can be added to the camera")
 	}
 
+	// Notifications default behavior.
+	tab.navigate(sitesURL+"/notifications", true)
+	r.run()
+	text("Notifications", "Sites can ask to send notifications")
+	r.do(`document.getElementById("default-block").click()`)
+	state(a, content.Notifications, "denied")
+	r.do(`document.getElementById("default-open").click()`)
+	state(a, content.Notifications, "prompt")
+
+	// Images default behavior.
+	tab.navigate(sitesURL+"/images", true)
+	r.run()
+	text("Images", "Sites can show images")
+	r.do(`document.getElementById("default-block").click()`)
+	state(a, content.Images, "denied")
+	r.do(`document.getElementById("default-open").click()`)
+	state(a, content.Images, "granted")
+
+	// Insecure content (mixed-script) default behavior.
+	tab.navigate(sitesURL+"/insecureContent", true)
+	r.run()
+	text("Insecure content", "Sites can load insecure content")
+	r.do(`document.getElementById("default-open").click()`)
+	state(a, content.MixedScript, "granted")
+	r.do(`document.getElementById("default-block").click()`)
+	state(a, content.MixedScript, "denied")
+
+	// Autoplay default behavior.
+	tab.navigate(sitesURL+"/autoplay", true)
+	r.run()
+	text("Autoplay", "Sites can autoplay media")
+	r.do(`document.getElementById("default-block").click()`)
+	state(a, content.Autoplay, "denied")
+	r.do(`document.getElementById("default-open").click()`)
+	state(a, content.Autoplay, "granted")
+
+	// Cookies default behavior.
+	tab.navigate(sitesURL+"/cookies", true)
+	r.run()
+	text("Cookies", "Sites can save and read cookie data")
+	r.do(`document.getElementById("default-block").click()`)
+	state(a, content.Cookies, "denied")
+	r.do(`document.getElementById("default-open").click()`)
+	state(a, content.Cookies, "granted")
+
+	// Automatic fullscreen default behavior.
+	tab.navigate(sitesURL+"/automaticFullscreen", true)
+	r.run()
+	text("Automatic fullscreen", "Sites can enter fullscreen automatically")
+	r.do(`document.getElementById("default-open").click()`)
+	state(a, content.AutomaticFullscreen, "granted")
+	r.do(`document.getElementById("default-block").click()`)
+	state(a, content.AutomaticFullscreen, "denied")
+
+	// Automatic picture-in-picture default behavior.
+	tab.navigate(sitesURL+"/autoPictureInPicture", true)
+	r.run()
+	text("Automatic picture-in-picture", "Sites can ask to automatically enter picture-in-picture")
+	r.do(`document.getElementById("default-block").click()`)
+	state(a, content.AutoPictureInPicture, "denied")
+	r.do(`document.getElementById("default-open").click()`)
+	state(a, content.AutoPictureInPicture, "prompt")
+
+	// Persistent storage (durable-storage) default behavior.
+	tab.navigate(sitesURL+"/durableStorage", true)
+	r.run()
+	text("Persistent storage", "Sites can ask for persistent storage")
+	r.do(`document.getElementById("default-block").click()`)
+	state(a, content.DurableStorage, "denied")
+	r.do(`document.getElementById("default-open").click()`)
+	state(a, content.DurableStorage, "prompt")
+
+	// Embedded content (storage-access) default behavior.
+	tab.navigate(sitesURL+"/storageAccess", true)
+	r.run()
+	text("Embedded content", "Sites can ask to access their data in embedded content")
+	r.do(`document.getElementById("default-block").click()`)
+	state(a, content.StorageAccess, "denied")
+	r.do(`document.getElementById("default-open").click()`)
+	state(a, content.StorageAccess, "prompt")
+
+	// Window management (window-placement) default behavior.
+	tab.navigate(sitesURL+"/windowPlacement", true)
+	r.run()
+	text("Window management", "Sites can ask to manage windows on your displays")
+	r.do(`document.getElementById("default-block").click()`)
+	state(a, content.WindowPlacement, "denied")
+	r.do(`document.getElementById("default-open").click()`)
+	state(a, content.WindowPlacement, "prompt")
+
+	// Speaker selection default behavior.
+	tab.navigate(sitesURL+"/speakerSelection", true)
+	r.run()
+	text("Speaker selection", "Sites can ask to select audio output devices")
+	r.do(`document.getElementById("default-block").click()`)
+	state(a, content.SpeakerSelection, "denied")
+	r.do(`document.getElementById("default-open").click()`)
+	state(a, content.SpeakerSelection, "prompt")
+
+	// Fonts (local-fonts) default behavior.
+	tab.navigate(sitesURL+"/localFonts", true)
+	r.run()
+	text("Fonts", "Sites can ask to use fonts installed on your device")
+	r.do(`document.getElementById("default-block").click()`)
+	state(a, content.LocalFonts, "denied")
+	r.do(`document.getElementById("default-open").click()`)
+	state(a, content.LocalFonts, "prompt")
+
+	// Your device use (idle-detection) default behavior.
+	tab.navigate(sitesURL+"/idleDetection", true)
+	r.run()
+	text("Your device use", "Sites can ask to know when you're actively using your device")
+	r.do(`document.getElementById("default-block").click()`)
+	state(a, content.IdleDetection, "denied")
+	r.do(`document.getElementById("default-open").click()`)
+	state(a, content.IdleDetection, "prompt")
+
+	// Keyboard lock default behavior.
+	tab.navigate(sitesURL+"/keyboardLock", true)
+	r.run()
+	text("Keyboard lock", "Sites can lock your keyboard")
+	r.do(`document.getElementById("default-block").click()`)
+	state(a, content.KeyboardLock, "denied")
+	r.do(`document.getElementById("default-open").click()`)
+	state(a, content.KeyboardLock, "granted")
+
+	// Pointer lock default behavior.
+	tab.navigate(sitesURL+"/pointerLock", true)
+	r.run()
+	text("Pointer lock", "Sites can lock your mouse pointer")
+	r.do(`document.getElementById("default-block").click()`)
+	state(a, content.PointerLock, "denied")
+	r.do(`document.getElementById("default-open").click()`)
+	state(a, content.PointerLock, "granted")
+
 	// Sites with their own answer.
 	tab.navigate(sitesURL+"/clipboard", true)
 	r.run()
@@ -70,7 +205,7 @@ func TestSitePages(t *testing.T) {
 	r.do(`document.querySelector(".site").click()`)
 	text("a.test", "Reset permissions")
 	const chosen = `[...document.querySelectorAll("select")].map((e) => e.id + ":" + e.selectedOptions[0].text).join(" ")`
-	if got := r.eval(chosen); !strings.HasPrefix(got, "camera:Ask (default) ") || !strings.Contains(got, " clipboard:Allow ") || !strings.HasSuffix(got, "sound:Allow (default)") {
+	if got := r.eval(chosen); !strings.HasPrefix(got, "camera:Ask (default) ") || !strings.Contains(got, " clipboard:Allow ") || !strings.Contains(got, " sound:Allow (default)") || !strings.Contains(got, " insecureContent:Block (default)") {
 		t.Errorf("a.test has %s", got)
 	}
 	r.do(`sound.value = [...sound.options].find((o) => o.text === "Block").value; sound.dispatchEvent(new Event("change"))`)
@@ -88,7 +223,7 @@ func TestSitePages(t *testing.T) {
 	r = openWith(t, st, string(siteTo(a)))
 	defer r.win.Closed()
 	tab = r.win.tab()
-	if got := r.eval(chosen); !strings.Contains(got, " clipboard:Allow ") || !strings.HasSuffix(got, "sound:Block") {
+	if got := r.eval(chosen); !strings.Contains(got, " clipboard:Allow ") || !strings.Contains(got, " sound:Block") {
 		t.Errorf("in the next window a.test has %s", got)
 	}
 	tab.setSite(a, "", "reset")

@@ -127,6 +127,11 @@
               "action": "settings:network"
             },
             {
+              "icon": "󰖂",
+              "label": "Tailscale",
+              "action": "settings:tailscale"
+            },
+            {
               "icon": "",
               "label": "Appearance",
               "action": "settings:appearance"

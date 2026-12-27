@@ -3,6 +3,7 @@ package acio
 import (
 	"fmt"
 
+	"godeep/drivers/apple/aic"
 	"godeep/drivers/apple/pmgr"
 	"godeep/drivers/usb4"
 	"godeep/kernel/fdt"
@@ -34,6 +35,7 @@ type Config struct {
 	Streams     []int // the NHI's DART streams
 	NHITunables []Tunable
 	Rings       int    // ring pairs: half the NHI's interrupts
+	NHIIRQs     []int  // AIC2 IRQ numbers for NHI rings (optional; polled if empty)
 	DROM        []byte // apple,thunderbolt-drom
 
 	HPM string // the port controller (CD321x) this router's connector belongs to
@@ -111,6 +113,7 @@ func ConfigFromFDT(n *fdt.Node) (Config, error) {
 		return c, fmt.Errorf("acio: %s has %d ring interrupts", nhi.Path, irqs)
 	}
 	c.Rings = irqs / 2
+	c.NHIIRQs, _ = aic.IRQs(nhi)
 	cells := nhi.U32s("apple,thunderbolt-drom")
 	if len(cells) == 0 {
 		return c, fmt.Errorf("acio: %s has no apple,thunderbolt-drom (m1n1 adds it)", nhi.Path)

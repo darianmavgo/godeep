@@ -2,6 +2,7 @@ package sh
 
 import (
 	"context"
+	"fmt"
 	"image"
 	"image/color"
 	"strings"
@@ -45,20 +46,22 @@ var settingsPanes []settingsPane
 
 func init() {
 	settingsPanes = []settingsPane{
+		{"overview", "Overview", nil},
 		{"wi-fi", "Wi-Fi", (*settingsApp).wifiRows},
 		{"bluetooth", "Bluetooth", nil}, // the Bluetooth window's own contents
+		{"sound", "Audio", (*settingsApp).soundRows},
 		{"network", "Network", (*settingsApp).networkRows},
+		{"tailscale", "Tailscale", (*settingsApp).tailscaleRows},
 		{"appearance", "Appearance", (*settingsApp).appearanceRows},
 		{"desktop", "Desktop", (*settingsApp).desktopRows},
 		{"displays", "Displays", (*settingsApp).displayRows},
-		{"sound", "Sound", (*settingsApp).soundRows},
 		{"battery", "Battery", (*settingsApp).batteryRows},
 		{"keyboard", "Keyboard", (*settingsApp).keyboardRows},
 		{"trackpad", "Trackpad & Mouse", (*settingsApp).pointerRows},
 		{"clock", "Date & Time", (*settingsApp).clockRows},
 		{"accessibility", "Accessibility", (*settingsApp).accessRows},
 	}
-	builtins["prefs"] = builtin{"prefs [PANE]: the Settings window (Cmd+,): wi-fi, bluetooth, network, ...", prefsCmd}
+	builtins["prefs"] = builtin{"prefs [PANE]: fullscreen Settings & About System (Cmd+,): overview, wi-fi, bluetooth, audio, ...", prefsCmd}
 }
 
 func prefsCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
@@ -72,10 +75,17 @@ func prefsCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	return env.OpenGio(ctx, settingsTitle, newSettingsApp(env, pane, ""))
 }
 
-// openSettings opens the window on a pane. ssid: the Wi-Fi network whose
-// password it asks for.
+// openSettings opens the merged Settings & About System window fullscreen on
+// a pane (or "about:<group>"). ssid: the Wi-Fi network whose password it asks for.
 func (dk *desktop) openSettings(pane, ssid string) {
-	_ = dk.openGioSized(settingsTitle, image.Pt(920, 640), newSettingsApp(dk.env, pane, ssid))
+	_ = dk.openGioIn(settingsTitle, func(ctx context.Context, _ int) (*wm.Window, error) {
+		sz := dk.m.Size()
+		w, err := dk.m.NewWindow(ctx, settingsTitle, max(200, sz.X), max(200, sz.Y))
+		if err == nil {
+			_ = dk.m.ToggleFullscreen(ctx, w, 1)
+		}
+		return w, err
+	}, newSettingsApp(dk.env, pane, ssid))
 }
 
 type settingsApp struct {
@@ -88,22 +98,27 @@ type settingsApp struct {
 	done  chan func() // results of work, run on the frame's goroutine
 
 	pane    int
+	hwGroup int // >= 1 when showing an About System hardware group; -1 for Settings panes
 	note    string
 	bad     bool
 	writing int // work under way: the polled state may be older than the window's
 
-	live  atomic.Pointer[sysState] // what the poller read last
-	s     sysState                 // what the window shows
-	side  []widget.Clickable
-	list  widget.List
-	bt    *btGioApp
-	click map[string]*widget.Clickable
-	bools map[string]*widget.Bool
-	float map[string]*slideState
-	edits map[string]*editState
+	live   atomic.Pointer[sysState] // what the poller read last
+	s      sysState                 // what the window shows
+	side   []widget.Clickable
+	hwSide []widget.Clickable
+	sideL  widget.List
+	list   widget.List
+	bt     *btGioApp
+	about  *aboutApp
+	click  map[string]*widget.Clickable
+	bools  map[string]*widget.Bool
+	float  map[string]*slideState
+	edits  map[string]*editState
 
 	wifi wifiPane
 	net  netPane
+	ts   tsPane
 	mic  micMeterState
 	wall wallBrowser
 }
@@ -128,14 +143,33 @@ func newSettingsApp(env Env, pane, ssid string) func(*material.Theme, func()) Gi
 		}
 		a := &settingsApp{env: env, th: th, close: close, ctx: context.Background(),
 			wake: make(chan struct{}, 1), done: make(chan func(), 64),
-			side:  make([]widget.Clickable, len(settingsPanes)),
-			click: map[string]*widget.Clickable{}, bools: map[string]*widget.Bool{},
+			hwGroup: -1,
+			side:    make([]widget.Clickable, len(settingsPanes)),
+			hwSide:  make([]widget.Clickable, max(0, len(hwGroups)-1)),
+			click:   map[string]*widget.Clickable{}, bools: map[string]*widget.Bool{},
 			float: map[string]*slideState{}, edits: map[string]*editState{}}
+		a.sideL.Axis = layout.Vertical
 		a.list.Axis = layout.Vertical
 		a.wifi.ask = ssid
-		for i, p := range settingsPanes {
-			if p.id == pane || strings.ToLower(p.name) == pane {
-				a.pane = i
+		a.about = newAboutApp(env, groupOverview)(th, close).(*aboutApp)
+		a.about.poke = a.poke
+		if pane == "" && ssid != "" {
+			pane = "wi-fi"
+		}
+		if pane == "audio" {
+			pane = "sound"
+		}
+		if strings.HasPrefix(pane, "about:") {
+			g := strings.TrimPrefix(pane, "about:")
+			if idx := hwGroupIndex(g); idx >= 1 {
+				a.hwGroup = idx
+				a.about.group = idx
+			}
+		} else if pane != "" {
+			for i, p := range settingsPanes {
+				if p.id == pane || strings.ToLower(p.name) == pane {
+					a.pane = i
+				}
 			}
 		}
 		// Populate fast local state synchronously so Frame 1 never shows
@@ -191,6 +225,10 @@ func readFastSys(ctx context.Context, env Env) sysState {
 	if g, _, err := findDisplay(env); err == nil {
 		s.panel = g.Size()
 	}
+	if env.Tailscale != nil {
+		s.tsAvail = true
+		s.tsState = env.Tailscale.Snapshot()
+	}
 	return s
 }
 
@@ -207,6 +245,15 @@ func readSlowSys(ctx context.Context, env Env, s *sysState) {
 		s.wifi = &snap
 	}
 	s.saved, _ = loadNetworks(ctx, env)
+	s.bt, s.btWhy = nil, ""
+	if h, _, err := lookupBluetooth(env); err != nil {
+		s.btWhy = err.Error()
+	} else if h != nil {
+		snap := h.Snapshot()
+		s.bt = &snap
+	} else {
+		s.btWhy = "No Bluetooth controller"
+	}
 	s.port, s.mon, s.shows, s.modes = false, image.Point{}, "", nil
 	if m, _ := findMonitor(env); m != nil {
 		s.port = true
@@ -221,25 +268,43 @@ func readSlowSys(ctx context.Context, env Env, s *sysState) {
 	s.network = netName(env)
 	s.net, _ = netPrefFor(ctx, env, s.network)
 	s.netWhy, s.addr, s.router, s.dns, s.source = "", "", "", "", ""
-	if n, err := netStackNow(ctx, env); err != nil {
-		s.netWhy = strings.TrimSpace(err.Error())
-	} else {
-		c := n.Config()
-		if c.Addr.IsValid() {
-			s.addr = c.Addr.String()
+	s.localIP, s.canRenew, s.ifaces, s.lanPeers = "", false, nil, nil
+	ln := readLocalNetwork(ctx, env, true)
+	s.ifaces = ln.Interfaces
+	s.lanPeers = ln.LANPeers
+	s.canRenew = ln.CanRenew
+	s.localIP = ln.IP
+	s.netWhy, s.addr, s.router, s.dns, s.source = ln.NetWhy, ln.Addr, ln.Router, ln.DNS, ln.Source
+	if env.Tailscale != nil {
+		s.tsAvail = true
+		s.tsSaved, _ = loadTailscaleConfig(ctx, env)
+		s.tsHasState = env.Tailscale.HasSavedState()
+		snap := env.Tailscale.Snapshot()
+		if snap.Running && (snap.Updated.IsZero() || time.Since(snap.Updated) > 5*time.Second) {
+			tctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+			_, _ = env.Tailscale.Status(tctx)
+			cancel()
+			snap = env.Tailscale.Snapshot()
 		}
-		if c.Gateway.IsValid() {
-			s.router = c.Gateway.String()
-		}
-		s.dns, s.source = joinAddrs(c.DNS), n.Source()
+		s.tsState = snap
+	}
+	if env.GoShare != nil {
+		s.hasGoShare = true
+		pctx, cancel := context.WithTimeout(ctx, 150*time.Millisecond)
+		s.tsAutoTrust = env.GoShare.Status(pctx).AutoTrustTailscale
+		cancel()
 	}
 }
 
 func mergeSlowSys(dst *sysState, prev sysState, bat *smc.Battery) {
 	dst.wifi, dst.wifiWhy, dst.saved = prev.wifi, prev.wifiWhy, prev.saved
+	dst.bt, dst.btWhy = prev.bt, prev.btWhy
 	dst.port, dst.mon, dst.shows, dst.modes = prev.port, prev.mon, prev.shows, prev.modes
 	dst.network, dst.net, dst.netWhy = prev.network, prev.net, prev.netWhy
 	dst.addr, dst.router, dst.dns, dst.source = prev.addr, prev.router, prev.dns, prev.source
+	dst.localIP, dst.canRenew, dst.ifaces, dst.lanPeers = prev.localIP, prev.canRenew, prev.ifaces, prev.lanPeers
+	dst.tsAvail, dst.tsState, dst.tsSaved = prev.tsAvail, prev.tsState, prev.tsSaved
+	dst.tsHasState, dst.tsAutoTrust, dst.hasGoShare = prev.tsHasState, prev.tsAutoTrust, prev.hasGoShare
 	dst.bat = bat
 }
 
@@ -259,10 +324,13 @@ func (a *settingsApp) poke() {
 	}
 }
 
-// Window gives the app its lifetime and starts the poller.
-func (a *settingsApp) Window(ctx context.Context, p *proc.Proc, _ *wm.Window) {
+// Window gives the app its lifetime and starts the poller and hardware reader.
+func (a *settingsApp) Window(ctx context.Context, p *proc.Proc, w *wm.Window) {
 	a.ctx, a.p = ctx, p
 	p.Go(func(context.Context) { a.poll(ctx) })
+	if a.about != nil {
+		a.about.Window(ctx, p, w)
+	}
 }
 
 // poll keeps live fresh while the window is open, publishing fast local
@@ -345,9 +413,19 @@ func (a *settingsApp) Frame(gtx layout.Context) {
 	}
 	for i := range a.side {
 		for a.side[i].Clicked(gtx) {
-			a.pane, a.note = i, ""
+			a.pane, a.hwGroup, a.note = i, -1, ""
 			a.mic.stop()
 			a.list.ScrollTo(0)
+			gtx.Execute(key.FocusCmd{})
+		}
+	}
+	for i := range a.hwSide {
+		for a.hwSide[i].Clicked(gtx) {
+			a.hwGroup, a.note = i+1, ""
+			a.mic.stop()
+			if a.about != nil {
+				a.about.pick(i + 1)
+			}
 			gtx.Execute(key.FocusCmd{})
 		}
 	}
@@ -356,7 +434,13 @@ func (a *settingsApp) Frame(gtx layout.Context) {
 	layout.Flex{}.Layout(gtx,
 		layout.Rigid(a.sidebar),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			if settingsPanes[a.pane].id == "bluetooth" {
+			if a.hwGroup >= 1 && a.about != nil {
+				return a.aboutPane(gtx)
+			}
+			switch settingsPanes[a.pane].id {
+			case "overview":
+				return a.overviewBody(gtx)
+			case "bluetooth":
 				defer gioclip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
 				if a.bt == nil {
 					a.bt = newBTGioApp(a.ctx, a.env, a.p, a.th, a.close)
@@ -364,8 +448,9 @@ func (a *settingsApp) Frame(gtx layout.Context) {
 				}
 				a.bt.Frame(gtx)
 				return layout.Dimensions{Size: gtx.Constraints.Max}
+			default:
+				return a.body(gtx)
 			}
-			return a.body(gtx)
 		}),
 	)
 }
@@ -374,6 +459,7 @@ func (a *settingsApp) Frame(gtx layout.Context) {
 // the panes.
 func (a *settingsApp) keys(gtx layout.Context) {
 	filters := []event.Filter{key.Filter{Name: key.NameEscape},
+		key.Filter{Name: "W", Required: key.ModCommand},
 		key.Filter{Name: key.NameUpArrow, Required: key.ModCommand}, key.Filter{Name: key.NameDownArrow, Required: key.ModCommand}}
 	for {
 		ev, ok := gtx.Event(filters...)
@@ -388,11 +474,14 @@ func (a *settingsApp) keys(gtx layout.Context) {
 		case key.NameEscape:
 			if a.wifi.ask != "" || a.wifi.other {
 				a.wifi.ask, a.wifi.other = "", false
+				gtx.Execute(key.FocusCmd{})
 			} else if a.wall.open {
 				a.wall.open = false
 			} else {
 				a.close()
 			}
+		case "W":
+			a.close()
 		case key.NameUpArrow:
 			a.pane = max(0, a.pane-1)
 		case key.NameDownArrow:
@@ -401,15 +490,374 @@ func (a *settingsApp) keys(gtx layout.Context) {
 	}
 }
 
-func (a *settingsApp) sidebar(gtx layout.Context) layout.Dimensions {
-	return panel.Sidebar(gtx, a.th, style.SideWidth, func(gtx layout.Context) layout.Dimensions {
-		rows := []layout.FlexChild{layout.Rigid(layout.Spacer{Height: 10}.Layout)}
-		for i, p := range settingsPanes {
-			rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return panel.Row(gtx, a.th, &a.side[i], i == a.pane, panel.Line(a.th, 14, p.name, a.th.Fg))
-			}))
+func (a *settingsApp) selectPane(id string) {
+	for i, p := range settingsPanes {
+		if p.id == id {
+			a.pane, a.hwGroup, a.note = i, -1, ""
+			a.mic.stop()
+			a.list.ScrollTo(0)
+			return
 		}
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
+	}
+}
+
+func (a *settingsApp) sidebar(gtx layout.Context) layout.Dimensions {
+	var t *hwTree
+	var l *hwLive
+	if a.about != nil {
+		t, l = a.about.tree.Load(), a.about.live.Load()
+	}
+	// Sidebar items:
+	//   [0..len(settingsPanes)-1]       Settings panes (Overview, Wi-Fi, Bluetooth, Audio, ...)
+	//   [len(settingsPanes)]            "About System" section label
+	//   [len(settingsPanes)+1..]        hwGroups[1:] (Device Tree, CPU, GPU, ...)
+	nSettings := len(settingsPanes)
+	nHW := len(a.hwSide)
+	total := nSettings + 1 + nHW
+	return panel.Sidebar(gtx, a.th, style.SideWidth+24, func(gtx layout.Context) layout.Dimensions {
+		return material.List(a.th, &a.sideL).Layout(gtx, total, func(gtx layout.Context, idx int) layout.Dimensions {
+			if idx < nSettings {
+				p := settingsPanes[idx]
+				topPad := unit.Dp(0)
+				if idx == 0 {
+					topPad = 8
+				}
+				return layout.Inset{Top: topPad}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return panel.Row(gtx, a.th, &a.side[idx], a.hwGroup < 0 && idx == a.pane, panel.Line(a.th, 14, p.name, a.th.Fg))
+				})
+			}
+			if idx == nSettings {
+				return layout.Inset{Top: 14, Bottom: 4, Left: 12, Right: 12}.Layout(gtx, panel.Line(a.th, 11, "ABOUT SYSTEM", a.muted()))
+			}
+			hi := idx - (nSettings + 1)
+			g := hwGroups[hi+1]
+			count := ""
+			if t != nil {
+				count = fmt.Sprint(len(t.inGroup(l, g.id)))
+			}
+			return panel.Row(gtx, a.th, &a.hwSide[hi], a.hwGroup == hi+1, func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(a.about.icon(g.kind, a.th.ContrastBg)),
+					layout.Flexed(1, panel.Line(a.th, 13, g.name, a.th.Fg)),
+					layout.Rigid(panel.Line(a.th, 11, count, a.muted())))
+			})
+		})
+	})
+}
+
+func (a *settingsApp) aboutPane(gtx layout.Context) layout.Dimensions {
+	t, l := a.about.tree.Load(), a.about.live.Load()
+	if t == nil {
+		return layout.UniformInset(style.PageInset).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+				layout.Rigid(panel.Title(a.th, aboutTitle)),
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					if e := a.about.fail.Load(); e != nil {
+						return panel.Note(a.th, *e)(gtx)
+					}
+					return a.about.overview(gtx, nil, nil)
+				}))
+		})
+	}
+	nodes := a.about.shown(t, l)
+	return a.about.body(gtx, t, l, nodes)
+}
+
+// overviewBody is the default fullscreen landing page: Wi-Fi, Bluetooth, and
+// Audio quick configuration right in the top fold, with About System (Software
+// & Hardware) immediately below.
+func (a *settingsApp) overviewBody(gtx layout.Context) layout.Dimensions {
+	var t *hwTree
+	var l *hwLive
+	if a.about != nil {
+		t, l = a.about.tree.Load(), a.about.live.Load()
+	}
+	return layout.UniformInset(style.PageInset).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return layout.Inset{Bottom: 12}.Layout(gtx, panel.Title(a.th, "System Settings & About System"))
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return layout.Inset{Bottom: 16}.Layout(gtx, a.topFoldCards)
+			}),
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				if a.about == nil {
+					return layout.Dimensions{}
+				}
+				return a.about.overview(gtx, t, l)
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if a.note == "" {
+					return layout.Dimensions{}
+				}
+				c := a.muted()
+				if a.bad {
+					c = style.Bad
+				}
+				l := material.Label(a.th, 13, a.note)
+				l.Color, l.MaxLines = c, 2
+				return layout.Inset{Top: 8}.Layout(gtx, l.Layout)
+			}),
+		)
+	})
+}
+
+// topFoldCards renders Wi-Fi, Bluetooth, and Audio quick configuration on row 1
+// and Local Network + Tailscale quick cards on row 2.
+func (a *settingsApp) topFoldCards(gtx layout.Context) layout.Dimensions {
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Alignment: layout.Start}.Layout(gtx,
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					return layout.Inset{Right: 10}.Layout(gtx, a.quickWifiCard)
+				}),
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					return layout.Inset{Right: 10}.Layout(gtx, a.quickBTCard)
+				}),
+				layout.Flexed(1, a.quickAudioCard),
+			)
+		}),
+		layout.Rigid(layout.Spacer{Height: 10}.Layout),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Alignment: layout.Start}.Layout(gtx,
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					return layout.Inset{Right: 10}.Layout(gtx, a.quickLocalNetCard)
+				}),
+				layout.Flexed(1, a.quickTailscaleCard),
+			)
+		}),
+	)
+}
+
+func (a *settingsApp) quickLocalNetCard(gtx layout.Context) layout.Dimensions {
+	name := printable(a.s.network)
+	if name == "" || name == wired {
+		name = "Local Network"
+	}
+	status := "Offline"
+	if a.s.localIP != "" {
+		status = name + " · " + a.s.localIP
+	} else if a.s.addr != "" {
+		status = name + " · " + a.s.addr
+	} else if a.s.netWhy != "" {
+		status = a.s.netWhy
+	}
+	if len(a.s.lanPeers) > 0 {
+		status += fmt.Sprintf(" · %d device(s)", len(a.s.lanPeers))
+	}
+	btns := []layout.Widget{a.button("quick-net-open", "Network Settings", func() { a.selectPane("network") })}
+	if ip := firstNonEmpty(a.s.localIP, stripCIDR(a.s.addr)); ip != "" {
+		btns = append(btns, a.button("quick-net-copy", "Copy IP", func() {
+			_ = copyClipboard(a.ctx, a.env, "", []byte(ip))
+			a.note, a.bad = "Copied "+ip, false
+		}))
+	}
+	return panel.Card(gtx, a.th, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(panel.Line(a.th, 15, "Local Network", a.th.Fg)),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return layout.Inset{Top: 6, Bottom: 10}.Layout(gtx, panel.Line(a.th, 13, status, a.muted()))
+			}),
+			layout.Rigid(several(btns...)),
+		)
+	})
+}
+
+func (a *settingsApp) quickTailscaleCard(gtx layout.Context) layout.Dimensions {
+	ts := a.s.tsState
+	status := "Unavailable"
+	if a.s.tsAvail {
+		switch {
+		case ts.Running:
+			ip := ""
+			if len(ts.Status.Self.IPs) > 0 {
+				ip = ts.Status.Self.IPs[0].String()
+			}
+			online := 0
+			for _, p := range ts.Status.Peers {
+				if p.Online {
+					online++
+				}
+			}
+			status = "Connected"
+			if ip != "" {
+				status += " · " + ip
+			}
+			status += fmt.Sprintf(" · %d online", online)
+		case ts.AuthURL != "":
+			status = "Sign in needed"
+		case ts.Starting:
+			status = "Connecting…"
+		default:
+			status = "Off"
+		}
+	}
+	var hdr []layout.FlexChild
+	hdr = append(hdr, layout.Flexed(1, panel.Line(a.th, 15, "Tailscale", a.th.Fg)))
+	if a.s.tsAvail {
+		on := ts.Running || ts.Starting
+		hdr = append(hdr, layout.Rigid(a.toggle("quick-ts", on, func(v bool) {
+			if v {
+				a.startTailscaleConnect()
+				return
+			}
+			a.work(func(context.Context) error {
+				return a.env.Tailscale.Down()
+			}, nil)
+		})))
+	}
+	return panel.Card(gtx, a.th, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx, hdr...)
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return layout.Inset{Top: 6, Bottom: 10}.Layout(gtx, panel.Line(a.th, 13, status, a.muted()))
+			}),
+			layout.Rigid(a.button("quick-ts-open", "Tailscale Settings", func() { a.selectPane("tailscale") })),
+		)
+	})
+}
+
+func (a *settingsApp) quickWifiCard(gtx layout.Context) layout.Dimensions {
+	status := "Looking for radio…"
+	on := false
+	hasRadio := a.s.wifi != nil
+	if a.s.wifi == nil {
+		if a.s.wifiWhy != "" {
+			status = a.s.wifiWhy
+		}
+	} else {
+		snap := *a.s.wifi
+		on = !snap.Off
+		switch {
+		case !snap.Booted:
+			status = snap.State
+		case snap.Off:
+			status = "Off"
+		case snap.Associated:
+			status = printable(snap.SSID)
+			if a.s.addr != "" {
+				status += " · " + a.s.addr
+			}
+		case snap.Joining:
+			status = "Joining " + printable(snap.SSID) + "…"
+		default:
+			status = "Not connected"
+		}
+	}
+	return panel.Card(gtx, a.th, func(gtx layout.Context) layout.Dimensions {
+		var hdr []layout.FlexChild
+		hdr = append(hdr, layout.Flexed(1, panel.Line(a.th, 15, "Wi-Fi", a.th.Fg)))
+		if hasRadio {
+			hdr = append(hdr, layout.Rigid(a.toggle("quick-wifi", on, func(v bool) {
+				if a.s.wifi != nil {
+					a.s.wifi.Off = !v
+				}
+				a.wifi.scanned = false
+				a.work(func(ctx context.Context) error {
+					return setRadios(ctx, a.env, func(r *radiosPref) { r.WiFiOff = !v })
+				}, nil)
+			})))
+		}
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx, hdr...)
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return layout.Inset{Top: 6, Bottom: 10}.Layout(gtx, panel.Line(a.th, 13, status, a.muted()))
+			}),
+			layout.Rigid(a.button("quick-wifi-open", "Wi-Fi Settings", func() { a.selectPane("wi-fi") })),
+		)
+	})
+}
+
+func (a *settingsApp) quickBTCard(gtx layout.Context) layout.Dimensions {
+	status := "Looking for controller…"
+	on := false
+	hasBT := a.s.bt != nil
+	if a.s.bt == nil {
+		if a.s.btWhy != "" {
+			status = a.s.btWhy
+		}
+	} else {
+		snap := *a.s.bt
+		on = !snap.Off
+		switch {
+		case snap.Off:
+			status = "Off"
+		case len(snap.Conns) > 0:
+			var names []string
+			for _, c := range snap.Conns {
+				n := c.Name
+				if n == "" {
+					n = c.Addr
+				}
+				names = append(names, n)
+			}
+			status = "Connected: " + strings.Join(names, ", ")
+		case snap.State != "":
+			status = snap.State
+		default:
+			status = "On"
+		}
+	}
+	return panel.Card(gtx, a.th, func(gtx layout.Context) layout.Dimensions {
+		var hdr []layout.FlexChild
+		hdr = append(hdr, layout.Flexed(1, panel.Line(a.th, 15, "Bluetooth", a.th.Fg)))
+		if hasBT {
+			hdr = append(hdr, layout.Rigid(a.toggle("quick-bt", on, func(v bool) {
+				if a.s.bt != nil {
+					a.s.bt.Off = !v
+				}
+				a.work(func(ctx context.Context) error {
+					return setRadios(ctx, a.env, func(r *radiosPref) { r.BluetoothOff = !v })
+				}, nil)
+			})))
+		}
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx, hdr...)
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return layout.Inset{Top: 6, Bottom: 10}.Layout(gtx, panel.Line(a.th, 13, status, a.muted()))
+			}),
+			layout.Rigid(a.button("quick-bt-open", "Bluetooth Settings", func() { a.selectPane("bluetooth") })),
+		)
+	})
+}
+
+func (a *settingsApp) quickAudioCard(gtx layout.Context) layout.Dimensions {
+	s := &a.s.play
+	outName := s.Output
+	if outName == "" {
+		outName = "Speakers"
+	}
+	levels := func(f func(*soundPref)) {
+		v := soundPref{Volume: s.Volume, Muted: s.Muted, Quiet: s.Quiet}
+		f(&v)
+		s.Volume, s.Muted, s.Quiet = v.Volume, v.Muted, v.Quiet
+		session.setLevels(v)
+	}
+	return panel.Card(gtx, a.th, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Flexed(1, panel.Line(a.th, 15, "Audio", a.th.Fg)),
+					layout.Rigid(panel.Line(a.th, 12, outName, a.muted())),
+					layout.Rigid(layout.Spacer{Width: 8}.Layout),
+					layout.Rigid(a.toggle("quick-mute", !s.Muted, func(on bool) {
+						levels(func(v *soundPref) { v.Muted = !on })
+					})),
+				)
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return layout.Inset{Top: 6, Bottom: 8}.Layout(gtx, a.slider("quick-vol", 0, 100, s.Volume, percent, func(n int) {
+					levels(func(v *soundPref) { v.Volume = n })
+				}))
+			}),
+			layout.Rigid(a.button("quick-audio-open", "Audio Settings", func() { a.selectPane("sound") })),
+		)
 	})
 }
 
