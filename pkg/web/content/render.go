@@ -547,6 +547,7 @@ type Page struct {
 
 	written                               []*dom.Node // scripts that document.write has made meanwhile
 	byScript                              bool        // document.open made the document anew
+	badSrcsets                            map[[2]string]bool // whose faults the console has
 	darkMode                              bool
 	darkModeSet                           bool
 	modules                               moduleFiles
