@@ -3,8 +3,13 @@ package content
 import (
 	"cmp"
 	"image"
+	"maps"
 	"math"
+	"slices"
+	"strings"
 	"time"
+
+	"godeep/pkg/web/dom"
 )
 
 // Pinching: on an emulated device the person can enlarge what it shows of the page. The
@@ -15,6 +20,8 @@ import (
 
 const (
 	pinchBy     = 0.002 // of the logarithm of the scale, for each pixel of the drag
+	pinchSpan   = 125.0 // pixels: fingers that are nearer than that don't pinch
+	pinchSlop   = 30.0  // that they go before they do
 	pinchMargin = 100.0 // pixels: around a point so near to an edge that edge stays in place
 )
 
@@ -39,6 +46,10 @@ type pinch struct {
 	atY    float64
 	from   float64 // where the drag began, in those of the window
 	scaled float64 // by the drag so far
+
+	// of several fingers, in the pixels of the device
+	first, span float64 // how far they were apart at first, and at the last step
+	midX, midY  float64
 }
 
 // spare is how much further than the device shows the window for the layout goes.
@@ -140,21 +151,23 @@ func (p *Page) underGlass(g Glass) (docX, docY float64) {
 	return g.X/s + p.scrollX + p.spot.x, g.Y/s + p.scrollY + p.spot.y
 }
 
+// toEdge is v, or the edge of size that it is so near to that this stays in place.
+func toEdge(v, size float64) float64 {
+	if v < pinchMargin {
+		return 0
+	} else if v > size-pinchMargin {
+		return size
+	}
+	return v
+}
+
 // startPinch begins a pinch around g.
 func (p *Page) startPinch(g Glass) {
 	if !p.onDevice() {
 		return
 	}
 	by := g.perPixel(p)
-	near := func(v, size float64) float64 {
-		if v < pinchMargin {
-			return 0
-		} else if v > size-pinchMargin {
-			return size
-		}
-		return v
-	}
-	p.pinch = pinch{on: true, atX: near(g.X/by, p.emu.fit.w), atY: near(g.Y/by, p.emu.fit.h), from: g.Y, scaled: 1}
+	p.pinch = pinch{on: true, atX: toEdge(g.X/by, p.emu.fit.w), atY: toEdge(g.Y/by, p.emu.fit.h), from: g.Y, scaled: 1}
 }
 
 // pinches has the drag go on to g.
@@ -257,8 +270,83 @@ func (p *Page) fingerPinches(f *finger, g Glass, first bool) bool {
 
 // stays has f be at g, which may be another point of the page now.
 func (f *finger) stays(p *Page, g Glass) {
-	if p.onDevice() {
+	if p.onDevice() && p.Glass != nil { // others say where they are in the window for the layout
 		x, y := p.underGlass(g)
 		f.atX, f.atY = x-p.scrollX, y-p.scrollY
 	}
+}
+
+// spanned is how far apart the fingers are and the middle of them, in the pixels of the
+// device, as Chromium's ScaleGestureDetector has it.
+func (p *Page) spanned() (span, midX, midY float64) {
+	s, n := cmp.Or(p.emu.fit.scale, 1), float64(len(p.fingers))
+	for _, f := range p.fingers {
+		midX, midY = midX+f.atX*s/n, midY+f.atY*s/n
+	}
+	var x, y float64
+	for _, f := range p.fingers {
+		x, y = x+math.Abs(f.atX*s-midX)*2/n, y+math.Abs(f.atY*s-midY)*2/n
+	}
+	return math.Hypot(x, y), midX, midY
+}
+
+// spread begins anew with the fingers that are there, after one came or went.
+func (p *Page) spread() {
+	p.pinch = pinch{}
+	if len(p.fingers) > 1 {
+		p.pinch.first, _, _ = p.spanned()
+	}
+}
+
+// fingersPinch has several fingers enlarge or shrink what the device shows by how much
+// further apart they are, and take along what is under the middle of them.
+func (p *Page) fingersPinch(stopped bool) {
+	if !p.onDevice() {
+		return
+	}
+	g := &p.pinch
+	span, x, y := p.spanned()
+	if !g.on {
+		if stopped || max(span, g.first) < pinchSpan || math.Abs(span-g.first) <= pinchSlop {
+			return
+		}
+		for _, f := range p.fingers {
+			if f.refused || f.still || !p.mayPinch(f.target) {
+				return
+			}
+		}
+		g.on, g.midX, g.midY = true, x, y
+		g.span = max(g.first+math.Copysign(pinchSlop, span-g.first), pinchSpan)
+		g.atX, g.atY = toEdge(x, p.emu.fit.w)-x, toEdge(y, p.emu.fit.h)-y
+		for _, id := range slices.Sorted(maps.Keys(p.fingers)) {
+			f := p.fingers[id]
+			if f.sure = false; !f.scrolls {
+				f.scrolls = true
+				at := f.now(p)
+				p.fingerCall("__touchScrolls", p.fingerInit(p.under(at.X, at.Y), at, 1))
+			}
+		}
+	}
+	s := p.emu.fit.scale
+	if x != g.midX || y != g.midY {
+		for _, f := range p.fingers {
+			p.pan(f, (g.midX-x)/s, (g.midY-y)/s)
+			break
+		}
+	}
+	p.zoomAround(s*max(span, pinchSpan)/g.span, x+g.atX, y+g.atY)
+	g.span, g.midX, g.midY = span, x, y
+	if span < pinchSpan {
+		g.on, g.first = false, span
+	}
+}
+
+// mayPinch is what touch-action leaves of that on n.
+func (p *Page) mayPinch(n *dom.Node) bool {
+	for ; n != nil && n.Type == dom.TypeElement; n = n.Above() {
+		if a := p.ComputedStyle(n, "touch-action"); a != "" && a != "auto" && a != "manipulation" && !strings.Contains(a, "pinch-zoom") {
+			return false
+		}
+	}
+	return true
 }

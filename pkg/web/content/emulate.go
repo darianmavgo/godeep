@@ -340,6 +340,10 @@ func (p *Page) fitDevice(box *layout.Box) {
 		}
 		fit.least, fit.most, fit.scale = low, high, max(low, min(high, zoom))
 	}
+	if !p.emu.Meta { // Chromium's limits for a page that has no say in it
+		fit.most = 4
+		fit.scale = max(1, min(fit.most, p.emu.own))
+	}
 	p.emu.fit = fit
 	p.showsAs()
 	sw, sh := p.spare()

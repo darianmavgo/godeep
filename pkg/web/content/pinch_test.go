@@ -95,3 +95,43 @@ function now(){return [v.scale,v.width,v.height,v.offsetLeft,v.offsetTop,v.pageT
 		t.Errorf("its own scale is %v", p.emu.fit.scale)
 	}
 }
+
+// Two fingers pinch by how far they are apart, from 30 pixels further than at first on. The
+// numbers are Chromium 162's for the same points, which it takes as enlarged with the page.
+func TestTwoFingersPinch(t *testing.T) {
+	for _, c := range []struct {
+		style string
+		desk  bool
+		spans []float64
+		want  [][4]float64 // scale, offsets of the visual viewport, for each span after the first; -1: not compared, as the fingers are beyond the device's edge
+	}{
+		{"", false, []float64{100, 120, 128, 132, 136}, [][4]float64{{1, 0, 0}, {1, 0, 0}, {1.0154, 3, 6}, {1.0622, 10, 18}}},
+		{"", false, []float64{100, 200, 260}, [][4]float64{{1.5385, 70, 140}, {3.0769, 100, 200}}},
+		{"", false, []float64{40, 80, 100}, [][4]float64{{1, 0, 0}, {1, 0, 0}}},
+		{"", true, []float64{100, 300, 600}, [][4]float64{{2.3077, 113, 227}, {4, -1, -1}}},
+		{"touch-action:pan-y", false, []float64{100, 200}, [][4]float64{{1, 0, 0}}},
+	} {
+		p, err := LoadHTML(t.Context(), "https://pinch.test/", `<!doctype html><meta name=viewport content="width=device-width"><body style="margin:0;height:3000px;`+c.style+`">`, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.Emulate(&Emulation{Metrics: true, Width: 390, Height: 844, Ratio: 1, Mobile: !c.desk, Meta: !c.desk, Overlay: !c.desk, Touch: 5})
+		p.LayoutBox(390, nil)
+		at := func(span float64) []Finger {
+			return []Finger{{ID: 0, X: 200 + p.scrollX, Y: 400 - span/2 + p.scrollY, Force: 1}, {ID: 1, X: 200 + p.scrollX, Y: 400 + span/2 + p.scrollY, Force: 1}}
+		}
+		for _, f := range at(c.spans[0]) {
+			p.FingerDown(f, nil)
+		}
+		for i, span := range c.spans[1:] {
+			p.FingersMove(at(span))
+			w := c.want[i]
+			if got := p.emu.fit.scale; math.Abs(got-w[0]) > 0.001 || w[1] >= 0 && (math.Abs(p.spot.x-w[1]) > 1.5 || math.Abs(p.spot.y-w[2]) > 1.5) { // Chromium scrolls by whole pixels
+				t.Errorf("%v %s: at %v the scale is %.4f at %.1f, %.1f, want %v", c.spans, c.style, span, got, p.spot.x, p.spot.y, w)
+			}
+		}
+		p.FingerUp(1, time.Time{}, nil)
+		p.FingerUp(0, time.Time{}, nil)
+		p.Close()
+	}
+}

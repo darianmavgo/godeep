@@ -15,7 +15,7 @@ import (
 // Fingers: the page hears pointer and touch events of them, a drag scrolls, and a tap
 // clicks. They come from a client of the developer tools (FingerDown and so on), and
 // from the mouse on an emulated device (Chromium's TouchEmulator and its gesture
-// detector). Two of them don't pinch yet.
+// detector). Two of them pinch (pinch.go).
 
 const (
 	fingerSlop = 8                      // CSS pixels that a finger may move and still tap
@@ -253,6 +253,7 @@ func (p *Page) fingerDown(at Finger) (res ClickResult, took bool) {
 		p.setActive(target)
 	}
 	p.fingers[at.ID] = f
+	p.spread()
 	if p.JSDOM != nil {
 		f.refused = p.fingerCall("__touchDown", p.JSDOM.ID(target), p.fingerInit(target, at, 1))
 	}
@@ -308,6 +309,8 @@ func (p *Page) fingersMove(l []Finger) bool {
 	}
 	if len(p.fingers) == 1 && p.press.finger == f {
 		p.fingerScrolls(f, byX, byY, first, stopped, init)
+	} else if len(p.fingers) > 1 {
+		p.fingersPinch(stopped)
 	}
 	p.ConsumeDOMChanged()
 	return true
@@ -400,6 +403,7 @@ func (p *Page) fingerUp(docX, docY float64, currentFocus *dom.Node) (res ClickRe
 func (p *Page) liftFinger(f *finger, when time.Time, currentFocus *dom.Node) (res ClickResult) {
 	long := orNow(when).Sub(f.since) > fingerLong
 	delete(p.fingers, f.ID)
+	p.spread()
 	if p.press.finger == f {
 		p.press = press{}
 		p.setActive(nil)
