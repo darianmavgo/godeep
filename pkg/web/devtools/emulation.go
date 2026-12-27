@@ -21,6 +21,13 @@ func init() { Register("Emulation", newEmulation) }
 // with nil. The session tells the page itself.
 type DeviceKeeper interface{ Emulate(*content.Emulation) }
 
+// Network has the command too, for its drawer of conditions, and hands it on.
+func init() {
+	Join("Network", func(s *Session) Part {
+		return Part{Commands: Commands{"setUserAgentOverride": func(c *Call) (any, error) { return s.device.userAgent(c) }}}
+	})
+}
+
 type emulation struct {
 	s        *Session
 	now      content.Emulation
@@ -31,6 +38,7 @@ type emulation struct {
 
 func newEmulation(s *Session) Part {
 	e := &emulation{s: s}
+	s.device = e
 	none := func(*Call) (any, error) { return nil, nil }
 	return Part{
 		Commands: Commands{

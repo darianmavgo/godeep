@@ -197,7 +197,11 @@ type (
 
 // WithWatch has the requests made with ctx told to w.
 func WithWatch(ctx context.Context, w *Watch) context.Context {
-	return trace.With(context.WithValue(ctx, watchKey{}, w), &w.Trace)
+	ctx = context.WithValue(ctx, watchKey{}, w)
+	if w == nil { // what the tools themselves ask for
+		return ctx
+	}
+	return trace.With(ctx, &w.Trace)
 }
 
 // Watching reports whether somebody listens to what is requested with ctx.

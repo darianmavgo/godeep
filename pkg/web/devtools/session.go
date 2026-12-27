@@ -208,6 +208,7 @@ type Session struct {
 	page   *content.Page
 	parts  map[string]Part
 	run    *scripts // the part for Runtime
+	device *emulation
 	nodes  *Nodes
 	over   bool
 	files  streams

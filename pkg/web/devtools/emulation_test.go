@@ -127,7 +127,9 @@ func TestEmulatedIdentity(t *testing.T) {
 	}
 	c.must("Emulation.setUserAgentOverride", `{"userAgent":"Phone/2"}`)
 	c.evals(`JSON.stringify(navigator.userAgentData)`, `{"brands":[],"mobile":false,"platform":""}`)
-	c.must("Emulation.setUserAgentOverride", `{"userAgent":""}`)
+	c.must("Network.setUserAgentOverride", `{"userAgent":"Phone/3"}`)
+	c.evals("navigator.userAgent", "Phone/3")
+	c.must("Network.setUserAgentOverride", `{"userAgent":""}`)
 	if now := c.eval("navigator.userAgent"); now != own {
 		t.Errorf("the name is %q afterwards, not %q", now, own)
 	}

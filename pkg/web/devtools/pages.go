@@ -39,6 +39,7 @@ func newPageMore(s *Session) Part {
 		"captureScreenshot":                   p.picture,
 		"addScriptToEvaluateOnNewDocument":    p.add,
 		"removeScriptToEvaluateOnNewDocument": p.remove,
+		"createIsolatedWorld":                 func(c *Call) (any, error) { return p.s.run.isolated(c) },
 	}}
 }
 
@@ -235,16 +236,21 @@ func (p *pageMore) add(c *Call) (any, error) {
 	var in struct {
 		Source string `json:"source"`
 		World  string `json:"worldName"`
+		Now    bool   `json:"runImmediately"`
 	}
 	if err := c.Bind(&in); err != nil {
 		return nil, err
 	}
-	if in.World != "" { // in the page's own it would be seen
-		return nil, errors.New("Gomium has no isolated worlds yet")
-	}
 	p.next++
 	id := strconv.Itoa(p.next)
-	p.first[id] = p.s.target.Watch().First(in.Source)
+	if in.World != "" {
+		stop, err := p.s.run.addApart(in.Source, in.World, in.Now)
+		if p.first[id] = stop; err != nil {
+			return nil, err
+		}
+	} else {
+		p.first[id] = p.s.target.Watch().First(in.Source)
+	}
 	return map[string]any{"identifier": id}, nil
 }
 
