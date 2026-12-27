@@ -36,6 +36,8 @@ func steady(v any) any {
 			l[i] = steady(v[i])
 		}
 		return l
+	case string: // without a window it has another name
+		return strings.ReplaceAll(v, "HeadlessChrome/", "Chrome/")
 	}
 	return v
 }

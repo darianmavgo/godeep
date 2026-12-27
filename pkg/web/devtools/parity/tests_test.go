@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -336,7 +337,7 @@ func TestParity(t *testing.T) {
 	now := filepath.Join(os.Getenv("DEVTOOLS_OUT"), name+".now")
 	if b, err := os.ReadFile(now); err == nil && len(b) > 0 {
 		if _, ok := have[string(b)]; !ok {
-			keep(outcome{Test: string(b), Log: "it ended the browser"})
+			keep(outcome{Test: string(b), Log: "it ended the browser, or held it for a minute"})
 		}
 	}
 	to := open(t)
@@ -347,7 +348,14 @@ func TestParity(t *testing.T) {
 		if err := os.WriteFile(now, []byte(l), 0o644); err != nil {
 			t.Fatal(err)
 		}
+		var held *time.Timer
+		if run == "" { // a page of Gomium that never lets go holds this program too
+			held = time.AfterFunc(time.Minute, func() { log.Printf("%s holds it", l); os.Exit(3) })
+		}
 		o := tell(t, root, l, run == "", quiet, to)
+		if held != nil {
+			held.Stop()
+		}
 		keep(o)
 		if testing.Verbose() && len(list) < 20 {
 			t.Logf("%s, done %t\n%s", l, o.Done, o.Log)
