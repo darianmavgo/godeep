@@ -92,6 +92,16 @@ func (t *toolsView) show(gtx layout.Context, top int) {
 	in.drawn(gtx, func(gtx layout.Context) {
 		in.serveClipboard(gtx)
 		in.webView(gtx)
+		if in.web.page != nil {
+			if t.shutList {
+				t.shutList = false
+				in.web.page.CloseMenu()
+				t.beside.busy = gtx.Now.Add(roomBusy)
+				in.poke()
+			}
+			t.list[0], t.list[1], t.list[2], t.list[3] = in.web.page.MenuRect()
+		}
+		t.paintRoom(gtx)
 	})
 }
 
@@ -132,12 +142,16 @@ func (t *toolsView) raise() {
 // menu opens a menu of the tools in the tab's window, at a point of their page.
 func (t *toolsView) menu(x, y float64, items []devtools.MenuItem) {
 	in, win := t.tab, t.of.win
-	still := func() bool { return win.tab() == t.of && !t.ended && t.out.Load() == nil }
+	above := y < 0 // in the room that is around the page
+	still := func() bool { return win.tab() == t.of && !t.ended && (t.out.Load() != nil) == above }
 	if !still() || in.web.cacheScale <= 0 {
 		t.when((*devtools.Frontend).MenuShut)
 		return
 	}
 	at := image.Pt(in.viewX+int(x*in.web.cacheScale), in.viewY+int(y*in.web.cacheScale))
+	if above {
+		at = t.beside.at.Add(image.Pt(int(x*t.beside.scale), int((y-devtools.RoomTop)*t.beside.scale)))
+	}
 	win.menu.show(at, 0, t.menuItems(items))
 	win.menu.still = still
 	win.menu.gone = func() { // the choice, if there is one, comes in this frame
