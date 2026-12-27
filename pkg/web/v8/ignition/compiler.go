@@ -600,11 +600,15 @@ func constness(v *ast.Var, strict bool) uint8 {
 
 // scopeInfo describes the Env of s and numbers the variables in it.
 func scopeInfo(s *ast.Scope) *value.ScopeInfo {
-	info := &value.ScopeInfo{Func: s.VarEval, Params: s.VarEval && s.Fn.BodyScope != nil && s.Fn.BodyScope != s}
+	info := &value.ScopeInfo{Func: s.VarEval, Params: s.Kind == ast.ScopeFunc && s.Fn != nil && s.Fn.BodyScope != nil && s.Fn.BodyScope != s}
 	if s.Fn != nil {
 		info.Of = s.Fn.Name
 	}
 	switch s.Kind {
+	case ast.ScopeBlock:
+		if s.Parent != nil && s.Parent.Parent == nil {
+			info.Kind = value.EvalScope // a module says so itself
+		}
 	case ast.ScopeFunc:
 		info.Kind = value.FunctionScope
 	case ast.ScopeCatch:

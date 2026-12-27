@@ -42,7 +42,7 @@ func (iso *Isolate) CompileAt(src, name string, repl bool) (*Code, error) {
 func (iso *Isolate) RunCode(ctx Ctx, c *Code) (v V, later bool, err error) {
 	defer iso.contain(iso.depth, &err)
 	defer iso.use(ctx)()
-	v, err = ignition.Run(ctx, iso, ignition.NewClosure(c.ba, nil), iso.global.Self(), nil)
+	v, err = iso.runTyped(ctx, ignition.NewClosure(c.ba, nil), iso.global.Self())
 	return v, c.awaits, err
 }
 

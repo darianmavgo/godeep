@@ -1,0 +1,33 @@
+a form q
+-- fragment with fields
+b form late
+-- named form in a fragment
+b form null
+-- named form goes
+b form late
+-- named form in an element
+e off true
+-- disabled fieldset
+d off true
+-- legend before it, in a fragment
+d off false
+g off true
+-- replace by a fragment
+d off true
+-- legend as an element
+c form late
+-- form attribute while away
+e form q
+-- form attribute as a node
+e form null
+-- id of the form
+e form q
+-- id back by a fragment
+d off false
+g off false
+d off true
+g off true
+-- moved with others
+h off true
+i off true
+-- nested fragment, not in the page

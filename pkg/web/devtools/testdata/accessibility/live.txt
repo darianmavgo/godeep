@@ -1,0 +1,100 @@
+=== on
+=== changed, not asked for
+=== full
+n2 RootWebArea computedString "Live" ignored false in - [n1] focused=true
+n1 none - ignored true in n2 [n3]
+n3 none - ignored true in n1 [n4]
+n4 main computedString "" ignored false in n3 [n5 n6 n7 n8 n9 n10]
+n5 heading computedString "Changed" ignored false in n4 [n11]
+n6 button computedString "Save" ignored false in n4 [n12]
+n7 textbox computedString "Name" ignored false in n4 [n13]
+n8 paragraph computedString "" ignored false in n4 [n14]
+n9 group computedString "" ignored false in n4 [n15 n16]
+n10 Iframe computedString "Frame" ignored false in n4 []
+n11 StaticText computedString "Changed" ignored false in n5 []
+n12 StaticText computedString "Save" ignored false in n6 []
+n13 generic computedString "" ignored false in n7 []
+n14 StaticText computedString "words" ignored false in n8 []
+n15 none - ignored true in n9 [n17]
+n17 DisclosureTriangle computedString "More" ignored false in n15 [n18 n19] expanded=false
+n16 none - ignored true in n9 []
+n20 InlineTextBox computedString "Changed" ignored false in n11 []
+n21 InlineTextBox computedString "Save" ignored false in n12 []
+n22 InlineTextBox computedString "words" ignored false in n14 []
+n18 none - ignored true in n17 [n23]
+n23 none - ignored true in n18 []
+n19 StaticText computedString "More" ignored false in n17 []
+n24 InlineTextBox computedString "More" ignored false in n19 []
+=== changed, still not asked for
+=== opened
+n1 none - ignored true in n2 [n3]
+n3 none - ignored true in n1 [n4]
+n4 main computedString "" ignored false in n3 [n5 n6 n7 n8 n9 n10]
+n5 heading computedString "Head" ignored false in n4 [n25]
+n6 button computedString "Save" ignored false in n4 [n12]
+n7 textbox computedString "Name" ignored false in n4 [n13]
+n8 paragraph computedString "" ignored false in n4 [n14]
+n9 group computedString "" ignored false in n4 [n15 n16]
+n10 Iframe computedString "Frame" ignored false in n4 []
+n25 StaticText computedString "Head" ignored false in n5 []
+n12 StaticText computedString "Save" ignored false in n6 []
+n13 generic computedString "" ignored false in n7 []
+n14 StaticText computedString "words" ignored false in n8 []
+n15 none - ignored true in n9 [n17]
+n17 DisclosureTriangle computedString "More" ignored false in n15 [n18 n19] expanded=false
+n16 none - ignored true in n9 []
+n26 InlineTextBox computedString "Head" ignored false in n25 []
+n21 InlineTextBox computedString "Save" ignored false in n12 []
+n22 InlineTextBox computedString "words" ignored false in n14 []
+n18 none - ignored true in n17 [n23]
+n23 none - ignored true in n18 []
+n19 StaticText computedString "More" ignored false in n17 []
+n24 InlineTextBox computedString "More" ignored false in n19 []
+=== h.textContent = "Again"
+updated n5 heading computedString "Again" ignored false in n4 [n27]
+=== b.disabled = true
+updated n6 button computedString "Save" ignored false in n4 [n12] disabled=true
+=== i.setAttribute("aria-label", "Other name")
+updated n7 textbox computedString "Other name" ignored false in n4 [n13]
+=== p.append(document.createElement("button"))
+updated n8 paragraph computedString "" ignored false in n4 [n14 n28]
+=== p.remove()
+updated n4 main computedString "" ignored false in n3 [n5 n6 n7 n9 n10]
+=== d.open = true
+updated n17 DisclosureTriangle computedString "More" ignored false in n15 [n18 n19] expanded=true
+=== i.focus()
+updated n7 textbox computedString "Other name" ignored false in n4 [n13] focused=true
+=== b.setAttribute("aria-hidden", "true")
+updated n4 main computedString "" ignored false in n3 [n5 n7 n9 n10]
+=== b.setAttribute("role", "checkbox")
+=== h.style.display = "none"
+updated n4 main computedString "" ignored false in n3 [n7 n9 n10]
+=== root of the frame
+n30 RootWebArea computedString "Inner" ignored false in - [n29]
+=== full of the frame
+n30 RootWebArea computedString "Inner" ignored false in - [n29]
+n29 none - ignored true in n30 [n31]
+n31 none - ignored true in n29 [n32 n33]
+n32 heading computedString "In the frame" ignored false in n31 [n34]
+n33 link computedString "link" ignored false in n31 [n35]
+n34 StaticText computedString "In the frame" ignored false in n32 []
+n35 StaticText computedString "link" ignored false in n33 []
+n36 InlineTextBox computedString "In the frame" ignored false in n34 []
+n37 InlineTextBox computedString "link" ignored false in n35 []
+=== the frame opened
+n29 none - ignored true in n30 [n31]
+n31 none - ignored true in n29 [n32 n33]
+n32 heading computedString "In the frame" ignored false in n31 [n34]
+n33 link computedString "link" ignored false in n31 [n35]
+n34 StaticText computedString "In the frame" ignored false in n32 []
+n35 StaticText computedString "link" ignored false in n33 []
+n36 InlineTextBox computedString "In the frame" ignored false in n34 []
+n37 InlineTextBox computedString "link" ignored false in n35 []
+=== change in the frame
+updated n32 heading computedString "New" ignored false in n31 [n38]
+=== another page
+loadComplete n39 RootWebArea computedString "Other" ignored false in - [n40] focused=true
+=== change there
+=== change of its title
+updated n39 RootWebArea computedString "New title" ignored false in - [n40]
+=== off

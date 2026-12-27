@@ -73,6 +73,9 @@ func (f *DebugFrame) Realm() *value.Intrinsics { return f.Script.Realm }
 // doesn't use it.
 func (f *DebugFrame) This() V {
 	if ba := codeOf(f.Call); ba.IsArrow {
+		if f.info != nil && f.info.Bindless() {
+			return value.Undefined()
+		}
 		_, env, _ := f.Call.Frame()
 		if env == nil {
 			env = f.Call.Fn.ClosureEnv
@@ -87,9 +90,27 @@ func (f *DebugFrame) This() V {
 		return value.Undefined()
 	}
 	if v := f.Call.This; v.Kind() != value.KindHole && !codeOf(f.Call).Strict {
-		return ignition.CoerceThis(f.d.iso, v)
+		f.Call.This = ignition.CoerceThis(f.d.iso, v) // once: a string gets one object for the whole call
+		return f.Call.This
 	}
-	return shown(f.Call.This)
+	return shown(f.bound())
+}
+
+// bound is the function's this, a hole before super() has given it one.
+func (f *DebugFrame) bound() V {
+	v := f.Call.This
+	if v.Kind() != value.KindHole {
+		return v
+	}
+	levels, _, regs := f.levels()
+	for _, x := range levels {
+		for _, s := range x.Slots {
+			if s.Name == ".this" {
+				return s.Get(regs)
+			}
+		}
+	}
+	return v
 }
 
 func shown(v V) V {
@@ -162,6 +183,7 @@ func (f *DebugFrame) Scopes(in *Inspector) (l []FrameScope) {
 	regs, env, ok := f.Call.Frame()
 	if !ok || f.info == nil {
 		env = f.Call.Fn.ClosureEnv
+		ok = f.Call.PC < 0 // a constructor whose fields are made has not begun
 	}
 	i, src, pc := f.info, f.Script, f.Call.PC
 	for own := true; i != nil && ok; own = false {
@@ -333,10 +355,31 @@ func (s *FrameScope) Set(ctx Ctx, name string, v V) bool {
 	return false
 }
 
+// typedThis is evalThis for code typed where a function has stopped.
+var typedThis = &value.ScopeInfo{Names: []string{".this"}, Consts: []uint8{1}, Holes: []bool{false}, Lex: []bool{false}, Typed: true}
+
 // scope makes the Envs that code sees which runs in place of the function's next
-// instruction, and what writes changed variables back.
-func (f *DebugFrame) scope() (env *value.Env, back func()) {
+// instruction, or in one of its scopes, and what writes changed variables back.
+func (f *DebugFrame) scope(in *FrameScope) (env *value.Env, back func()) {
 	levels, env, regs := f.levels()
+	switch {
+	case in != nil && in.level == nil:
+		levels, env = nil, in.env
+	case in != nil && in.level.Outer:
+		if levels = nil; in.f.info == f.info && f.info != nil {
+			env = f.info.Around(f.Call.PC, env, in.level)
+		} else if env = in.level.Env; env == nil {
+			env = in.env
+		}
+	case f.info != nil && regs != nil:
+		if env = f.info.Around(f.Call.PC, env, nil); in != nil {
+			if i := slices.IndexFunc(levels, func(x ignition.Level) bool {
+				return x.Kind == in.level.Kind && x.From == in.level.From && x.To == in.level.To
+			}); i > 0 {
+				levels = levels[i:]
+			}
+		}
+	}
 	type shadow struct {
 		e    *value.Env
 		l    *ignition.Level
@@ -344,25 +387,39 @@ func (f *DebugFrame) scope() (env *value.Env, back func()) {
 	}
 	var shadows []shadow
 	ba := codeOf(f.Call)
-	if len(levels) == 0 {
-		env = value.NewEnv(env, evalThis)
-		env.Slots[0] = f.This()
+	this := f.This()
+	if !ba.IsArrow && f.bound().Kind() == value.KindHole {
+		this = value.Hole()
 	}
+	if len(levels) == 0 {
+		env = value.NewEnv(env, typedThis)
+		env.Slots[0] = this
+	}
+	hides := slices.ContainsFunc(levels, func(x ignition.Level) bool {
+		return x.Body && slices.ContainsFunc(x.Slots, func(s ignition.Slot) bool { return s.Name == "arguments" })
+	})
+	module := f.Script != nil && f.Script.Module
 	for i := len(levels) - 1; i >= 0; i-- {
 		x := &levels[i]
 		if x.Env != nil {
 			c := *x.Env
-			c.Parent = env
+			if c.Parent = env; c.Info != nil && !(module && x.Top) {
+				info := *c.Info
+				info.Typed, c.Info = true, &info
+			}
 			env = &c
 		}
 		if x.Body {
 			has := env != nil && env.Info != nil && slices.Contains(env.Info.Names, ".this")
 			if !has {
-				env = value.NewEnv(env, evalThis)
-				env.Slots[0] = f.This()
+				env = value.NewEnv(env, typedThis)
+				env.Slots[0] = this
 			}
 		}
-		info := &value.ScopeInfo{}
+		info := &value.ScopeInfo{Typed: true}
+		if module && x.Top {
+			info.Typed, info.Kind = false, value.ModuleScope
+		}
 		var vals []V
 		var slot []int
 		add := func(name string, v V, readonly uint8, from int) {
@@ -372,7 +429,7 @@ func (f *DebugFrame) scope() (env *value.Env, back func()) {
 			info.Lex = append(info.Lex, false)
 			vals, slot = append(vals, v), append(slot, from)
 		}
-		args := false
+		args := hides
 		for n := range x.Slots {
 			s := &x.Slots[n]
 			args = args || s.Name == "arguments"
@@ -408,15 +465,20 @@ func (f *DebugFrame) scope() (env *value.Env, back func()) {
 
 // Eval runs src as if it stood where the function has stopped. ready, if not nil, is
 // called with the script before it runs.
-func (f *DebugFrame) Eval(ctx Ctx, src string, ready func(*Script)) (v V, err error) {
+func (f *DebugFrame) Eval(ctx Ctx, src string, ready func(*Script)) (V, error) {
+	return f.EvalIn(ctx, src, nil, ready)
+}
+
+// EvalIn is Eval in one of the function's scopes, as if src stood there.
+func (f *DebugFrame) EvalIn(ctx Ctx, src string, in *FrameScope, ready func(*Script)) (v V, err error) {
 	iso := f.d.iso
 	defer iso.contain(iso.depth, &err)
 	defer iso.use(ctx)()
 	defer iso.EnterRealm(iso.EnterRealm(f.Realm()))
 	opts := iso.parseOptions()
-	ba := codeOf(f.Call)
-	opts.Eval, opts.Function, opts.Strict, opts.PrivateEnv = true, true, ba.Strict, true
-	opts.Private = f.privateNames()
+	opts.Eval, opts.Function, opts.Strict, opts.PrivateEnv = true, true, false, true // sloppy, whatever the function is
+	opts.Private, opts.Paused = f.privateNames(), true
+	opts.Meta = f.Script != nil && (f.Script.Module || f.Script.MetaOf != nil)
 	prog, err := ast.ParseWith(src, opts)
 	if err != nil {
 		var se *ast.SyntaxError
@@ -429,11 +491,16 @@ func (f *DebugFrame) Eval(ctx Ctx, src string, ready func(*Script)) (v V, err er
 	code.Name = "eval"
 	s := code.Src()
 	s.FromEval, s.Typed, s.Opts, s.EvalOrigin = true, true, opts, iso.evalOrigin()
+	if opts.Meta {
+		if s.MetaOf = f.Script; f.Script.MetaOf != nil {
+			s.MetaOf = f.Script.MetaOf
+		}
+	}
 	iso.adopt(code)
 	if ready != nil {
 		ready(s)
 	}
-	env, back := f.scope()
+	env, back := f.scope(in)
 	defer back()
-	return ignition.Run(ctx, iso, ignition.NewClosure(code, env), f.This(), nil)
+	return iso.runTyped(ctx, ignition.NewClosure(code, env), f.This())
 }

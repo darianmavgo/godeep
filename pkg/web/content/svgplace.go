@@ -13,8 +13,51 @@ import (
 // around its shapes in its own units, and that with their lines too. It isn't known of
 // texts.
 func (p *Page) DrawnQuad(n *dom.Node) (bare, q [8]float64, ok bool) {
-	if n.NS != "svg" || p.ensureBox() == nil {
+	at := p.drawnAt(n)
+	if at == nil {
 		return bare, q, false
+	}
+	for i, to := range []*[8]float64{&bare, &q} {
+		at.l.lines = i == 1
+		r, ok := at.l.around(n, at.m, at.room)
+		if !ok {
+			return bare, q, false
+		}
+		*to = at.quad(r)
+	}
+	return bare, q, true
+}
+
+// PartQuad is where the rectangle is shown that is in the units of n, a part of a drawing.
+func (p *Page) PartQuad(n *dom.Node, x, y, w, h float64) (q [8]float64, ok bool) {
+	if at := p.drawnAt(n); at != nil {
+		return at.quad([4]float64{x, y, x + w, y + h}), true
+	}
+	return q, false
+}
+
+// drawnAt is where a part of a drawing is: m puts its units in the content box in of
+// the drawing, which is wide and high.
+type drawnAt struct {
+	l          svgLooker
+	m          css.Matrix
+	room       [2]float64
+	in         [8]float64
+	wide, high float64
+}
+
+func (at *drawnAt) quad(r [4]float64) (q [8]float64) {
+	m, c := at.m, at.in
+	for i, v := range [4][2]float64{{r[0], r[1]}, {r[2], r[1]}, {r[2], r[3]}, {r[0], r[3]}} {
+		x, y := (m.A*v[0]+m.C*v[1]+m.E)/at.wide, (m.B*v[0]+m.D*v[1]+m.F)/at.high
+		q[2*i], q[2*i+1] = c[0]+x*(c[2]-c[0])+y*(c[6]-c[0]), c[1]+x*(c[3]-c[1])+y*(c[7]-c[1])
+	}
+	return q
+}
+
+func (p *Page) drawnAt(n *dom.Node) *drawnAt {
+	if n.NS != "svg" || p.ensureBox() == nil {
+		return nil
 	}
 	up := []*dom.Node{n} // to the outermost <svg>
 	for at := n; at.Parent != nil && at.Parent.NS == "svg"; at = at.Parent {
@@ -23,14 +66,14 @@ func (p *Page) DrawnQuad(n *dom.Node) (bare, q [8]float64, ok bool) {
 	root := up[len(up)-1]
 	in, ok := p.QuadsOf(root)
 	if !ok || root == n || root.Tag != "svg" {
-		return bare, q, false
+		return nil
 	}
 	c := in.Content
 	long := func(q [8]float64, i int) float64 { return math.Hypot(q[i+2]-q[i], q[i+3]-q[i+1]) }
 	wide, high := in.Width*long(c, 0)/max(long(in.Border, 0), 1e-9), in.Height*long(c, 2)/max(long(in.Border, 2), 1e-9)
 	m, ok := svgView(root, wide, high)
 	if !ok || wide <= 0 || high <= 0 {
-		return bare, q, false
+		return nil
 	}
 	l := svgLooker{p: p}
 	w, h := svgRoom(root, wide, high)
@@ -39,32 +82,21 @@ func (p *Page) DrawnQuad(n *dom.Node) (bare, q [8]float64, ok bool) {
 		at := up[i]
 		st := p.Styles[at]
 		if st == nil {
-			return bare, q, false
+			return nil
 		}
 		m = m.Mul(l.moves(at, st))
 		if at.Tag == "svg" && i > 0 {
 			x, y, w, h := l.within(at, room)
 			fit, ok := svgView(at, w, h)
 			if !ok {
-				return bare, q, false
+				return nil
 			}
 			m = m.Mul(css.Matrix{A: 1, D: 1, E: x, F: y}).Mul(fit)
 			w, h = svgRoom(at, w, h)
 			room = [2]float64{w, h}
 		}
 	}
-	for i, to := range []*[8]float64{&bare, &q} {
-		l.lines = i == 1
-		r, ok := l.around(n, m, room)
-		if !ok {
-			return bare, q, false
-		}
-		for i, v := range [4][2]float64{{r[0], r[1]}, {r[2], r[1]}, {r[2], r[3]}, {r[0], r[3]}} {
-			x, y := (m.A*v[0]+m.C*v[1]+m.E)/wide, (m.B*v[0]+m.D*v[1]+m.F)/high
-			to[2*i], to[2*i+1] = c[0]+x*(c[2]-c[0])+y*(c[6]-c[0]), c[1]+x*(c[3]-c[1])+y*(c[7]-c[1])
-		}
-	}
-	return bare, q, true
+	return &drawnAt{l, m, room, c, wide, high}
 }
 
 // within is the x, y, width and height of an <svg> in another.

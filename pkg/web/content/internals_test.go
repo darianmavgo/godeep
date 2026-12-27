@@ -8,12 +8,19 @@ import (
 
 // ElementInternals and custom elements in forms. testdata/internals.txt is what
 // Chromium 162 says for internals.js.
-func TestElementInternals(t *testing.T) {
-	src, err := os.ReadFile("testdata/internals.js")
+func TestElementInternals(t *testing.T) { asInChromium(t, "internals") }
+
+// TestFieldsMoved: which form custom elements are told of, and whether they are disabled,
+// when they or what they are in is put in, moved or replaced, also in fragments.
+func TestFieldsMoved(t *testing.T) { asInChromium(t, "fieldsmoved") }
+
+func asInChromium(t *testing.T, name string) {
+	t.Helper()
+	src, err := os.ReadFile("testdata/" + name + ".js")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := os.ReadFile("testdata/internals.txt")
+	want, err := os.ReadFile("testdata/" + name + ".txt")
 	if err != nil {
 		t.Fatal(err)
 	}
