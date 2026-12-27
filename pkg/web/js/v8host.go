@@ -227,7 +227,7 @@ func (r *Runtime) RunPreludeV8(ctx context.Context) error {
 	}
 	// Remove all internal __* host functions and prelude bindings from globalThis
 	// so Object.getOwnPropertyNames(window) matches a real browser's global surface.
-	_, _ = r.v8iso.Eval(ctx, `(function(){ for (const k of Object.getOwnPropertyNames(globalThis)) { if (k.startsWith("__")) { try { delete globalThis[k]; } catch (_) {} } } })(); void 0;`)
+	_, _ = r.v8iso.EvalInternal(ctx, `(function(){ for (const k of Object.getOwnPropertyNames(globalThis)) { if (k.startsWith("__")) { try { delete globalThis[k]; } catch (_) {} } } })(); void 0;`, "")
 	if err := r.v8iso.DrainMicrotasks(ctx); err != nil {
 		return fmt.Errorf("js: prelude microtasks: %w", err)
 	}

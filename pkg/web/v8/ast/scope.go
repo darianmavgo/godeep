@@ -51,6 +51,7 @@ type Var struct {
 	initSeq  int
 	pos      int32 // of a lexical declaration, for errors
 	twice    bool  // a plain function in a block, which sloppy code may declare again
+	Used     bool  // something besides its declaration names it, for tools
 	exprs    bool  // parameter with an initializer or computed key near it, so it can be used too early
 }
 
@@ -89,6 +90,9 @@ type Scope struct {
 	simple  bool            // catch scope with a plain identifier
 	catch   bool            // the block of a catch clause
 	env     int8            // cached NeedsEnv: 1 no, 2 yes
+
+	From, To int32 // where it is, for tools
+	Hidden   bool  // of the parser's own making, for tools
 }
 
 // NeedsEnv reports whether entering the scope creates an Env.
@@ -149,6 +153,7 @@ type ref struct {
 	scope *Scope
 	seq   int
 	decl  bool // the binding itself, not a use
+	bare  bool // a var without a value
 }
 
 type resolver struct {
@@ -206,6 +211,12 @@ func resolve(prog *Program, opt Options, p *parser) {
 func (r *resolver) push(kind ScopeKind) *Scope {
 	s := &Scope{Parent: r.s, Fn: r.fn, Kind: kind, Strict: r.fn.Strict}
 	r.s = s
+	return s
+}
+
+func (r *resolver) pushAt(kind ScopeKind, from, to int) *Scope {
+	s := r.push(kind)
+	s.From, s.To = int32(from), int32(to)
 	return s
 }
 
@@ -423,7 +434,7 @@ func (r *resolver) block(b *BlockStmt, catch bool) {
 		r.stmts(b.Body)
 		return
 	}
-	b.Scope = r.push(ScopeBlock)
+	b.Scope = r.pushAt(ScopeBlock, b.Pos, b.End)
 	b.Scope.catch = catch
 	r.declareAll(b.Body, false)
 	r.stmts(b.Body)
@@ -446,6 +457,9 @@ func (r *resolver) stmt(s Stmt) {
 				r.expr(d.Init)
 			}
 			r.initTarget(d.Target, s.Kind != TokVar)
+			if n := len(r.refs); d.Init == nil && s.Kind == TokVar && n > 0 && r.refs[n-1].id == d.Target {
+				r.refs[n-1].bare = true
+			}
 		}
 	case *FuncDecl:
 		if r.s.Kind != ScopeFunc && !(r.fn == r.prog.Fn && r.s == r.prog.Scope) {
@@ -470,7 +484,7 @@ func (r *resolver) stmt(s Stmt) {
 		r.expr(s.Cond)
 	case *ForStmt:
 		if l, ok := s.Init.(*VarDeclList); ok && l.Kind != TokVar {
-			s.Scope = r.push(ScopeBlock)
+			s.Scope = r.pushAt(ScopeBlock, s.From, s.To)
 			r.declareAll([]Stmt{l}, false)
 			defer r.pop()
 		}
@@ -503,11 +517,12 @@ func (r *resolver) stmt(s Stmt) {
 			boundNames(s.Target, func(id *Ident) { r.declVar(id, VarVar) })
 		}
 		if lex {
-			s.HeadScope = r.push(ScopeBlock)
+			s.HeadScope = r.pushAt(ScopeBlock, s.From, s.To)
+			s.HeadScope.Hidden = true
 			declare()
 			r.expr(s.Iter)
 			r.pop()
-			s.Scope = r.push(ScopeBlock)
+			s.Scope = r.pushAt(ScopeBlock, s.From, s.To)
 			s.Scope.Using = s.Using != 0
 			declare()
 			defer r.pop()
@@ -520,7 +535,7 @@ func (r *resolver) stmt(s Stmt) {
 		r.stmt(s.Body)
 	case *SwitchStmt:
 		r.expr(s.Discriminant)
-		s.Scope = r.push(ScopeSwitch)
+		s.Scope = r.pushAt(ScopeSwitch, s.From, s.To)
 		for _, c := range s.Cases {
 			r.declareAll(c.Body, false)
 		}
@@ -533,7 +548,7 @@ func (r *resolver) stmt(s Stmt) {
 		r.block(s.Try, false)
 		if s.HasCatch {
 			if s.Param != nil {
-				s.CatchScope = r.push(ScopeCatch)
+				s.CatchScope = r.pushAt(ScopeCatch, s.CatchPos, s.Catch.End)
 				_, s.CatchScope.simple = s.Param.(*Ident)
 				boundNames(s.Param, func(id *Ident) {
 					if r.s.Lookup(id.Name) != nil {
@@ -557,7 +572,7 @@ func (r *resolver) stmt(s Stmt) {
 		r.expr(s.Arg)
 	case *WithStmt:
 		r.expr(s.Object)
-		s.Scope = r.push(ScopeWith)
+		s.Scope = r.pushAt(ScopeWith, s.From, s.To)
 		r.stmt(s.Body)
 		r.pop()
 	case *FieldDef:
@@ -863,7 +878,7 @@ func (r *resolver) function(f *Func) {
 		r.s = s
 	}
 	r.fn = f
-	f.Scope = r.push(ScopeFunc)
+	f.Scope = r.pushAt(ScopeFunc, max(f.at-1, f.Pos), f.End)
 	exprs := false
 	for _, a := range f.Params {
 		boundNames(a, func(id *Ident) {
@@ -931,7 +946,7 @@ func hasExprs(e Expr) bool {
 func (r *resolver) class(c *ClassExpr) {
 	strict := r.fn.Strict
 	defer func() { r.fn.Strict = strict }()
-	c.Scope = r.push(ScopeClass)
+	c.Scope = r.pushAt(ScopeClass, c.Pos, c.End)
 	c.Scope.Strict = true
 	if c.Name != "" {
 		c.NameVar = c.Scope.add(&Var{Name: c.Name, Kind: VarConst, initSeq: 1 << 60})
@@ -939,7 +954,7 @@ func (r *resolver) class(c *ClassExpr) {
 	r.expr(c.Super)
 	if c.Super != nil && len(c.Private) > 0 {
 		// The heritage does not see the private names.
-		c.PrivScope = r.push(ScopeClass)
+		c.PrivScope = r.pushAt(ScopeClass, c.Pos, c.End)
 		c.PrivScope.Strict = true
 	}
 	private := r.s
@@ -1074,6 +1089,7 @@ func (r *resolver) resolveRef(f *ref) {
 				return
 			}
 			id.Var = v
+			v.Used = v.Used || !f.bare
 			if v.Scope.Fn != fn || dyn {
 				v.Captured = true
 			}

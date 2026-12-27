@@ -24,6 +24,7 @@ type Inspector struct {
 	Client func(v V) (subtype, description string)
 
 	describing []*value.Object
+	at         *DebugFrame // where Pure looks for variables first, or nil
 }
 
 // Hidden is the Data of the objects that stand for something in a script that is
@@ -720,7 +721,9 @@ func (in *Inspector) Inside(ctx Ctx, v V) (l []Inner) {
 			x.Set("value", e.Value)
 			vals = append(vals, value.FromObject(x))
 		}
-		add("Entries", value.FromArray(value.NewArray(vals, nil)))
+		a := value.NewArray(vals, nil)
+		a.Tree = in.shapes
+		add("Entries", value.FromArray(a))
 	}
 	if fn != nil && fn.Bytecode != nil && !in.OfHost(v) {
 		add("Scopes", in.scopes(fn.ClosureEnv, true))
@@ -863,7 +866,12 @@ func (iso *Isolate) numbered(src *Script) {
 	if src.ID != 0 {
 		return
 	}
-	iso.lastScript++
+	if src.Internal { // V8 numbers those too, but has them in its snapshot
+		iso.lastHidden--
+		src.ID = iso.lastHidden
+		return
+	}
+	iso.lastScript = max(iso.lastScript, 2) + 1
 	src.ID = iso.lastScript
 	if len(iso.sources) == cap(iso.sources) {
 		iso.sources = slices.DeleteFunc(iso.sources, func(p weak.Pointer[Script]) bool { return p.Value() == nil })
