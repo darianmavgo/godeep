@@ -85,7 +85,7 @@ func (e *engine) flexItem(n *dom.Node, contentW float64) flexItem {
 	if w, ok := outer(st.MinWidth); ok {
 		f.min = w
 	} else if n.Tag == "svg" { // Chrome lets it shrink away, unlike other pictures
-	} else if st.Overflow != "hidden" && (f.shrink > 0 || based) {
+	} else if !scrolls(st) && (f.shrink > 0 || based) {
 		// An item doesn't get narrower than its longest word, unless it says so.
 		f.min = min(e.leastItemWidth(n, contentW)+ml+mr, f.max)
 		if hasWidth {
@@ -409,9 +409,12 @@ func justify(boxes []*Box, how string, freeX, freeY float64) {
 // stretch makes a box higher that was laid out with the height of its
 // content, and places the content of a flex box anew.
 func (e *engine) stretch(b *Box, by float64) {
+	b.open()
 	// What a box with contain: size holds had no part in its height until now.
 	if by > 0 && (columnOfParts(b) || !b.Anon && b.Node != nil && b.Style != nil && b.Style.Contains(css.ContainSize)) {
-		e.setHeight(b, b.H+by, -1)
+		if by >= 0.01 {
+			e.layoutAgain(b, b.H+by, -1)
+		}
 		return
 	}
 	if by > 0 && !b.Anon && b.Style != nil && strings.HasSuffix(b.Style.Display, "flex") && strings.HasPrefix(b.Style.FlexDirection, "column") && natural(b) > b.H+0.01 {
@@ -533,6 +536,7 @@ func (e *engine) moreRoom(c *Box, st *css.Style, by, room float64) {
 // columnOfParts reports whether b is a flex column with an item whose height
 // is a part of the height of b, or one that grows and has such a one in it.
 func columnOfParts(b *Box) bool {
+	b.open()
 	if b.Anon || b.Style == nil || b.Node == nil || !strings.HasSuffix(b.Style.Display, "flex") || !strings.HasPrefix(b.Style.FlexDirection, "column") {
 		return false
 	}
@@ -572,6 +576,7 @@ func placesContent(b *Box) bool {
 // blockOfParts reports whether b is a block without a height of its own and
 // with a child whose height is a part of the height of b.
 func blockOfParts(b *Box) bool {
+	b.open()
 	if st := b.Style; b.Node == nil || b.Node.Tag == "button" || st.Height.Unit != css.UnitAuto || !asBlock(st.Display) {
 		return false
 	}
@@ -583,6 +588,7 @@ func blockOfParts(b *Box) bool {
 // linesOfParts reports whether b is a block with a box or a picture in a line
 // of its text whose height is a part of the height of b.
 func linesOfParts(b *Box) bool {
+	b.open()
 	if b.Anon || b.Style == nil || b.Node == nil || b.Node.Tag == "button" || !asBlock(b.Style.Display) {
 		return false
 	}
@@ -597,7 +603,10 @@ func linesOfParts(b *Box) bool {
 			})
 		})
 	}
-	return in(b.Lines) || slices.ContainsFunc(b.Children, func(c *Box) bool { return c.Anon && in(c.Lines) })
+	return in(b.Lines) || slices.ContainsFunc(b.Children, func(c *Box) bool {
+		c.open()
+		return c.Anon && in(c.Lines)
+	})
 }
 
 // stretchPart makes a box whose height is a part of h higher, now that h is

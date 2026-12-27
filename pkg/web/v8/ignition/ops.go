@@ -36,6 +36,7 @@ type JSException struct {
 type Place struct {
 	Script    string
 	Line, Col int
+	Source    *Source // of a script that couldn't be compiled, if somebody debugs
 }
 
 // Locate notes that e came out of the instruction at pc of fn, if it is not

@@ -33,7 +33,7 @@
   if (typeof __namedProps === "function") {
     __namedProps(named, (key) => {
       const doc = g.document;
-      if (!doc || /[\0-\x1f]/.test(key)) return undefined;
+      if (!doc || /[\0-\x1f]/.test(key) || key in EventTarget.prototype) return undefined;
       if (/^(0|[1-9]\d{0,8})$/.test(key)) {
         const el = frameEls()[key];
         if (el) return _int.__windowIn(el);
@@ -56,9 +56,6 @@
   if (host("worker", "inside") !== true) { // 42_worker.js has the global object of a worker
     for (const o of [Window.prototype, named, EventTarget.prototype]) _int.__fixProto(o);
     _int.__fixProto(g, true);
-  }
-  for (const m of ["addEventListener", "removeEventListener", "dispatchEvent"]) {
-    define(Window.prototype, m, EventTarget.prototype[m]);
   }
   _int.__defineHandlers(g, _int.__handlerNames.concat([
     "onhashchange", "onpopstate", "onunload", "onbeforeunload", "onmessage",
@@ -2624,6 +2621,7 @@
     get _asks() { return host("sheet", "container", 0, rulePrelude(this._text).replace(/^@container\s*/i, "")) || ["", "", ""]; }
     get _head() { return "@container " + this._asks[0]; }
   }
+  class CSSStartingStyleRule extends CSSGroupingRule {}
   class CSSLayerBlockRule extends CSSGroupingRule { get name() { return rulePrelude(this._text).replace(/^@layer\s*/i, ""); } }
   class CSSLayerStatementRule extends CSSRule {
     get nameList() { return Object.freeze(this._text.replace(/^@layer\s*|\s*;$/gi, "").split(/\s*,\s*/)); }
@@ -2718,7 +2716,7 @@
     _rebuild() { this._set(rulePrelude(this._text) + " { " + this._list.map((r) => r._text).join(" ") + " }"); }
   }
   const ruleKinds = {
-    media: CSSMediaRule, supports: CSSSupportsRule, container: CSSContainerRule, layer: CSSLayerBlockRule, import: CSSImportRule, property: CSSPropertyRule,
+    media: CSSMediaRule, supports: CSSSupportsRule, container: CSSContainerRule, layer: CSSLayerBlockRule, "starting-style": CSSStartingStyleRule, import: CSSImportRule, property: CSSPropertyRule,
     "font-face": CSSFontFaceRule, keyframes: CSSKeyframesRule, "-webkit-keyframes": CSSKeyframesRule,
   };
   function makeRule(text, sheet, parent) {
@@ -2816,7 +2814,7 @@
     }
   }
   for (const [n, C] of Object.entries({
-    CSSRuleList, MediaList, CSSRule, CSSStyleRule, CSSGroupingRule, CSSConditionRule, CSSMediaRule, CSSSupportsRule, CSSContainerRule, CSSLayerBlockRule, CSSLayerStatementRule,
+    CSSRuleList, MediaList, CSSRule, CSSStyleRule, CSSGroupingRule, CSSConditionRule, CSSMediaRule, CSSSupportsRule, CSSContainerRule, CSSLayerBlockRule, CSSStartingStyleRule, CSSLayerStatementRule,
     CSSImportRule, CSSPropertyRule, CSSFontFaceRule, CSSKeyframesRule, CSSKeyframeRule, StyleSheet, CSSStyleSheet,
   })) define(g, n, C);
   const sheetMap = new WeakMap();
@@ -4973,6 +4971,7 @@
     constructor(cfg = {}) {
       super();
       this._cfg = cfg;
+      if (cfg && cfg.rtcpMuxPolicy === "negotiate") _int.__deprecated("RtcpMuxPolicyNegotiate");
       this.signalingState = "stable";
       this.iceConnectionState = "new";
       this.iceGatheringState = "new";
@@ -5332,7 +5331,7 @@
   });
   if (!("speechSynthesis" in g)) define(g, "speechSynthesis", Object.assign(new EventTarget(), {
     speaking: false, pending: false, paused: false, onvoiceschanged: null,
-    getVoices() { return []; }, speak() {}, cancel() {}, pause() {}, resume() {},
+    getVoices() { return []; }, speak() { if (!g.navigator.userActivation.hasBeenActive) _int.__deprecated("TextToSpeech_DisallowedByAutoplay"); }, cancel() {}, pause() {}, resume() {},
   }));
   if (!("GPUBufferUsage" in g)) define(g, "GPUBufferUsage", { MAP_READ: 1, MAP_WRITE: 2, COPY_SRC: 4, COPY_DST: 8, INDEX: 16, VERTEX: 32, UNIFORM: 64, STORAGE: 128, INDIRECT: 256, QUERY_RESOLVE: 512 });
   if (!("GPUColorWrite" in g)) define(g, "GPUColorWrite", { RED: 1, GREEN: 2, BLUE: 4, ALPHA: 8, ALL: 15 });
@@ -5473,7 +5472,8 @@
       webkitTemporaryStorage: { queryUsageAndQuota(cb) { if (cb) cb(0, 0); }, requestQuota(_n, cb) { if (cb) cb(0); } },
     };
     for (const [k, val] of Object.entries(navObjs)) {
-      if (!(k in navProto)) Object.defineProperty(navProto, k, { get() { return val; }, enumerable: true, configurable: true });
+      const get = k === "webkitPersistentStorage" ? { get() { _int.__deprecated("PersistentQuotaType"); return val; } }.get : { get() { return val; } }.get;
+      if (!(k in navProto)) Object.defineProperty(navProto, k, { get, enumerable: true, configurable: true });
     }
     if (g.navigator.mediaDevices && !("ondevicechange" in g.navigator.mediaDevices)) {
       g.navigator.mediaDevices.ondevicechange = null;
@@ -5517,8 +5517,9 @@
   }
 
   // Standard window functions & aliases
-  define(g, "webkitRequestAnimationFrame", g.requestAnimationFrame);
-  define(g, "webkitCancelAnimationFrame", g.cancelAnimationFrame);
+  const { requestAnimationFrame, cancelAnimationFrame } = g;
+  define(g, "webkitRequestAnimationFrame", { webkitRequestAnimationFrame(callback) { _int.__deprecated("PrefixedRequestAnimationFrame"); return requestAnimationFrame(...arguments); } }.webkitRequestAnimationFrame);
+  define(g, "webkitCancelAnimationFrame", { webkitCancelAnimationFrame(id) { _int.__deprecated("PrefixedCancelAnimationFrame"); return cancelAnimationFrame(...arguments); } }.webkitCancelAnimationFrame);
   define(g, "webkitURL", g.URL);
   define(g, "webkitMediaStream", g.MediaStream);
   define(g, "WebKitCSSMatrix", g.DOMMatrix);
@@ -5632,7 +5633,7 @@
     "CSSLayerStatementRule CSSMarginRule CSSMathClamp CSSMathInvert CSSMathMax CSSMathMin CSSMathNegate CSSMathProduct CSSMathSum CSSMathValue " +
     "CSSMatrixComponent CSSNamespaceRule CSSNestedDeclarations CSSNumericArray CSSNumericValue CSSPageRule CSSPerspective CSSPositionTryDescriptors " +
     "CSSPositionTryRule CSSPositionValue CSSPseudoElement CSSRotate CSSRuleList CSSScale CSSScopeRule CSSSkew CSSSkewX CSSSkewY " +
-    "CSSStartingStyleRule CSSStyleValue CSSTransformComponent CSSTransformValue CSSTransition CSSTranslate CSSUnitValue CSSUnparsedValue " +
+    "CSSStyleValue CSSTransformComponent CSSTransformValue CSSTransition CSSTranslate CSSUnitValue CSSUnparsedValue " +
     "CSSVariableReferenceValue CSSViewTransitionRule Cache CacheStorage CanvasPaintEvent CaptureController CaretPosition " +
     "ChapterInformation CharacterBoundsUpdateEvent ClipboardChangeEvent ClipboardItem CommandEvent " +
     "ContentVisibilityAutoStateChangeEvent CookieChangeEvent CookieStore CookieStoreManager CrashReportContext CreateMonitor CropTarget " +

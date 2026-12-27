@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"godeep/board/clock"
 	"godeep/pkg/web/wire"
 )
 
@@ -52,7 +53,7 @@ func (t *timed) done() *Timing {
 		return nil
 	}
 	c := *t.now
-	c.HeadEnd = time.Now()
+	c.HeadEnd = clock.Now()
 	if c.Head.IsZero() {
 		c.Head = c.HeadEnd
 	}
@@ -67,14 +68,14 @@ func (t *timed) done() *Timing {
 
 // keptTiming is of an answer that needed no request.
 func keptTiming(start time.Time) *Timing {
-	now := time.Now()
+	now := clock.Now()
 	return &Timing{Start: start, Send: start, Sent: start, Head: now, HeadEnd: now}
 }
 
 // trace is ctx with hooks that only look: nothing is sent otherwise for them.
 func (t *timed) trace(ctx context.Context) context.Context {
 	note := func(set func(h *Timing, now time.Time)) {
-		now := time.Now()
+		now := clock.Now()
 		t.mu.Lock()
 		defer t.mu.Unlock()
 		if t.now != nil {

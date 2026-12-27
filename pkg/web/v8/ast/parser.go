@@ -19,7 +19,10 @@ type Options struct {
 	Private            []string // the names that may, if known
 	ExperimentalRegexp bool     // V8's experimental regexp l flag
 	NestLimit          int      // parser nesting; 0 means 3000
+	Blocks             bool     // keep Program.Blocks
 	Hide               bool     // a host script: properties with names such as _x are hidden
+	Paused             bool     // eval code typed in the tools where a function has stopped
+	Meta               bool     // import.meta is allowed, as such code may have it in a module
 	Repl               bool     // typed at a console: await is allowed, and makes Program.Async true
 }
 
@@ -51,7 +54,11 @@ func parse(src string, opt Options, module *Module) (prog *Program, err error) {
 	}
 	p := &parser{lex: NewLexer(src), src: src, cover: -1, dup: -1, module: module, eval: opt.Eval, experimentalRegexp: opt.ExperimentalRegexp, nestLimit: nest, hide: opt.Hide}
 	p.fn = &fnState{strict: opt.Strict, isFn: opt.Function, superProp: opt.SuperProp, superCall: opt.SuperCall, noArgs: opt.NoArgs}
-	p.private, p.paramsEnd = opt.PrivateEnv, opt.paramsEnd
+	p.private, p.paramsEnd = opt.PrivateEnv || opt.Repl, opt.paramsEnd
+	p.meta, p.paused = opt.Meta, opt.Paused
+	if opt.Blocks {
+		p.blocks = &Blocks{}
+	}
 	if module != nil {
 		p.lex.html = false
 		p.fn.async = true
@@ -60,7 +67,7 @@ func parse(src string, opt Options, module *Module) (prog *Program, err error) {
 		p.repl, p.fn.async = true, true
 	}
 	p.next()
-	prog = &Program{Src: src, Module: module}
+	prog = &Program{Src: src, Module: module, Blocks: p.blocks}
 	prog.Body = p.body(TokEOF)
 	prog.Strict, prog.Async = p.fn.strict, p.async
 	resolve(prog, opt, p)
@@ -153,11 +160,14 @@ type parser struct {
 	noIn               bool
 	module             *Module // nil in a script
 	repl, async        bool    // see Options.Repl
+	meta, paused       bool    // see Options.Meta and Options.Paused
 	awaitAt            int     // the last place where await was read as a name, plus one; 0 if none
 	eval               bool    // eval code
 	names              int     // about how many names were read
 	private            bool    // in a class, or in code that may be in one
 	paramsEnd          int     // see Options
+	blocks             *Blocks // nil if nobody wants them
+	inner              int     // functions and calls of eval so far, for blocks
 }
 
 func (p *parser) next() Token {
@@ -239,6 +249,9 @@ func (p *parser) semi() {
 		return
 	}
 	if !p.fn.async && p.src[p.prevPos:p.prevEnd] == "await" && !p.is(TokIllegal) {
+		if p.paused {
+			p.fail(p.prevPos, "await can not be used when evaluating code while paused in the debugger")
+		}
 		p.fail(p.prevPos, "await is only valid in async functions and the top level bodies of modules")
 	}
 	p.unexpected(p.cur)
@@ -482,10 +495,15 @@ func (p *parser) stmt(decl bool) Stmt {
 	case TokIf:
 		p.next()
 		cond := p.paren()
+		at := p.cur.Pos
 		s := &IfStmt{Cond: cond, Then: p.ifBody(), Pos: t.Pos}
+		b := Block{Then: p.since(at)}
 		if p.eat(TokElse) {
 			s.Else = p.ifBody()
+			b.Else = p.since(b.Then.To)
 		}
+		b.Next = p.prevEnd
+		p.mark(s, b)
 		return s
 	case TokReturn:
 		if !p.fn.isFn || p.fn.up == nil {
@@ -498,20 +516,24 @@ func (p *parser) stmt(decl bool) Stmt {
 		}
 		p.semi()
 		s.End = p.prevEnd
+		p.mark(s, Block{Next: s.End})
 		return s
 	case TokWhile:
 		p.next()
 		at := p.peek().Pos
 		cond := p.paren()
-		return &WhileStmt{Cond: cond, Body: p.loopBody(), Pos: at}
+		s := &WhileStmt{Cond: cond, Pos: at}
+		s.Body = p.loopBody(s)
+		return s
 	case TokDo:
 		p.next()
-		b := p.loopBody()
+		s := &DoWhileStmt{}
+		s.Body = p.loopBody(s)
 		p.expect(TokWhile)
-		at := p.peek().Pos
-		cond := p.paren()
+		s.Pos = p.peek().Pos
+		s.Cond = p.paren()
 		p.eat(TokSemicolon)
-		return &DoWhileStmt{Body: b, Cond: cond, Pos: at}
+		return s
 	case TokFor:
 		return p.forStmt()
 	case TokBreak, TokContinue:
@@ -540,9 +562,13 @@ func (p *parser) stmt(decl bool) Stmt {
 		}
 		p.semi()
 		if t.Kind == TokBreak {
-			return &BreakStmt{Label: name, Pos: t.Pos}
+			s := &BreakStmt{Label: name, Pos: t.Pos}
+			p.mark(s, Block{Next: p.prevEnd})
+			return s
 		}
-		return &ContinueStmt{Label: name, Pos: t.Pos}
+		s := &ContinueStmt{Label: name, Pos: t.Pos}
+		p.mark(s, Block{Next: p.prevEnd})
+		return s
 	case TokSwitch:
 		return p.switchStmt()
 	case TokWith:
@@ -564,6 +590,7 @@ func (p *parser) stmt(decl bool) Stmt {
 		}
 		s := &ThrowStmt{Arg: p.expr(), Pos: t.Pos}
 		p.semi()
+		p.mark(s, Block{Next: p.prevEnd})
 		return s
 	case TokDebugger:
 		p.next()
@@ -659,10 +686,13 @@ func (p *parser) ifBody() Stmt {
 	return p.stmt(false)
 }
 
-func (p *parser) loopBody() Stmt {
+// loopBody parses the body of loop.
+func (p *parser) loopBody(loop Stmt) Stmt {
 	p.fn.loops++
+	at := p.cur.Pos
 	s := p.stmt(false)
 	p.fn.loops--
+	p.mark(loop, Block{Then: p.since(at), Next: p.prevEnd})
 	return s
 }
 
@@ -864,6 +894,7 @@ func (p *parser) assignIn() Expr {
 
 func (p *parser) forStmt() Stmt {
 	p.next()
+	inner := p.inner
 	await := false
 	if p.word("await") {
 		if !p.fn.async {
@@ -1003,8 +1034,11 @@ func (p *parser) forStmt() Stmt {
 		f.Post = p.expr()
 	}
 	p.expect(TokRParen)
-	f.Body = p.loopBody()
+	f.Body = p.loopBody(f)
 	f.To = p.prevEnd
+	if l, ok := init.(*VarDeclList); ok && l.Kind == TokLet && p.inner > inner {
+		p.each(f)
+	}
 	return f
 }
 
@@ -1019,7 +1053,7 @@ func (p *parser) forInOf(f *ForInOfStmt) Stmt {
 	}
 	f.End = p.prevEnd
 	p.expect(TokRParen)
-	f.Body = p.loopBody()
+	f.Body = p.loopBody(f)
 	f.To = p.prevEnd
 	return f
 }
@@ -1034,6 +1068,7 @@ func (p *parser) switchStmt() Stmt {
 	def := false
 	for !p.eat(TokRBrace) {
 		var c SwitchCase
+		at := p.cur.Pos
 		if p.is(TokDefault) {
 			if def {
 				p.fail(p.cur.Pos, "More than one default clause in switch statement")
@@ -1057,6 +1092,7 @@ func (p *parser) switchStmt() Stmt {
 				c.Body = append(c.Body, st)
 			}
 		}
+		p.mark(CaseOf{s, len(s.Cases)}, Block{Then: p.since(at)})
 		s.Cases = append(s.Cases, c)
 	}
 	p.fn.switches--
@@ -1067,6 +1103,7 @@ func (p *parser) switchStmt() Stmt {
 func (p *parser) tryStmt() Stmt {
 	p.next()
 	s := &TryStmt{Try: p.block()}
+	at := p.cur.Pos
 	if p.eat(TokCatch) {
 		s.HasCatch = true
 		if p.eat(TokLParen) {
@@ -1075,9 +1112,12 @@ func (p *parser) tryStmt() Stmt {
 			p.expect(TokRParen)
 		}
 		s.Catch = p.block()
+		p.mark(CatchOf{s}, Block{Then: p.since(at), Next: p.prevEnd})
+		at = p.cur.Pos
 	}
 	if p.eat(TokFinally) {
 		s.Finally = p.block()
+		p.mark(FinallyOf{s}, Block{Then: p.since(at), Next: p.prevEnd})
 	}
 	if !s.HasCatch && s.Finally == nil {
 		p.fail(p.prevPos, "Missing catch or finally after try")
@@ -1197,6 +1237,7 @@ func (p *parser) function(kind FuncKind, async, gen bool, pos int) *Func {
 	}
 	p.funcBody(f)
 	p.fn = up
+	p.inner++
 	p.noIn, p.cover = noIn, cover
 	return f
 }
@@ -1360,6 +1401,7 @@ func (p *parser) arrow(items []Expr, at []int, async bool, pos int) Expr {
 		p.finishFunc(f, false, pos)
 	}
 	p.fn = up
+	p.inner++
 	p.noIn, p.cover = noIn, cover
 	return &FuncExpr{Fn: f}
 }
@@ -1652,6 +1694,7 @@ func (p *parser) class(decl bool) *ClassExpr {
 					}
 				}
 				p.fn = up
+				p.inner++
 				f.End = p.cur.End
 				p.next()
 				m.Kind, m.Fn, m.End = "static-block", f, f.End
@@ -1744,9 +1787,11 @@ func (p *parser) class(decl bool) *ClassExpr {
 			if p.eat(TokAssign) {
 				up := p.fn
 				p.fn = &fnState{up: up, strict: true, superProp: true, noArgs: true, isFn: true}
+				m.InitAt = p.cur.Pos
 				m.Init = p.assignIn()
 				p.fn = up
 			}
+			p.inner++
 			m.End = p.prevEnd
 			p.semi()
 		}
@@ -1917,6 +1962,7 @@ func (p *parser) yield() Expr {
 		p.fail(p.cur.Pos, "Yield expression not allowed in formal parameter")
 	}
 	p.next()
+	defer func() { p.mark(y, Block{Next: p.afterSemi()}) }()
 	if p.cur.NewlineBefore {
 		return y
 	}
@@ -1941,10 +1987,14 @@ func (p *parser) cond() Expr {
 	if !p.is(TokQuestion) {
 		return c
 	}
-	p.next()
-	then := p.assignIn()
-	p.expect(TokColon)
-	return &CondExpr{Cond: c, Then: then, Else: p.assign()}
+	at := p.next().Pos
+	x := &CondExpr{Cond: c, Then: p.assignIn()}
+	b := Block{Then: p.since(at)}
+	at = p.expect(TokColon).Pos
+	x.Else = p.assign()
+	b.Else = p.since(at)
+	p.mark(x, b)
+	return x
 }
 
 func binaryPrec(k TokenKind) int {
@@ -2037,6 +2087,7 @@ func (p *parser) binary(min int) Expr {
 				p.unexpected(opTok)
 			}
 			left = &LogicalExpr{Op: op, Left: left, Right: right, Pos: at}
+			p.mark(left, Block{Then: p.since(opTok.Pos)})
 		} else {
 			left = &BinaryExpr{Op: op, Left: left, Right: right, Pos: opTok.Pos, End: p.prevEnd}
 		}
@@ -2085,7 +2136,9 @@ func (p *parser) unary() Expr {
 			p.enter()
 			defer func() { p.depth-- }()
 			p.next()
-			return &AwaitExpr{Pos: t.Pos, Arg: p.unary()}
+			x := &AwaitExpr{Pos: t.Pos, Arg: p.unary()}
+			p.mark(x, Block{Next: p.afterSemi()})
+			return x
 		}
 	}
 	e := p.leftHandSide()
@@ -2210,7 +2263,7 @@ func (p *parser) tail(e Expr, pos int, calls bool) Expr {
 			}
 			chain = true
 			end := p.prevEnd
-			p.next()
+			at := p.next().Pos
 			switch p.cur.Kind {
 			case TokLParen:
 				e = &CallExpr{Callee: e, Args: p.callArgs(), Optional: true, Pos: pos, End: end}
@@ -2227,6 +2280,7 @@ func (p *parser) tail(e Expr, pos int, calls bool) Expr {
 				p.dotName(m)
 				e = m
 			}
+			p.mark(e, Block{Then: p.since(at)})
 		case TokLBracket:
 			m := p.member(e, pos)
 			m.NamePos = p.cur.Pos
@@ -2242,6 +2296,7 @@ func (p *parser) tail(e Expr, pos int, calls bool) Expr {
 			c.Args = p.callArgs()
 			if id, ok := e.(*Ident); ok && id.Name == "eval" {
 				c.Eval = true
+				p.inner++
 			}
 			e = c
 		case TokTemplate, TokTemplateHead:
@@ -2457,7 +2512,7 @@ func (p *parser) primary() Expr {
 					phase = p.next().Lit
 				} else if !p.word("meta") {
 					p.unexpected(p.cur)
-				} else if p.module == nil {
+				} else if p.module == nil && !p.meta {
 					p.fail(p.cur.Pos, "Cannot use 'import.meta' outside a module")
 				} else {
 					p.next()

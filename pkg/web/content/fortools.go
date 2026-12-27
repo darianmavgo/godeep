@@ -88,6 +88,17 @@ func (p *Page) initiatedBy(el *dom.Node) *fetch.Initiator {
 	return by
 }
 
+// leaving is by for a request whose answer takes the place of p: the numbers of its
+// scripts will be those of others then.
+func leaving(by *fetch.Initiator) *fetch.Initiator {
+	if by != nil {
+		for i := range by.Stack {
+			by.Stack[i].Script = 0
+		}
+	}
+	return by
+}
+
 // askedBy is who asks for a file of kind dest that the style sheet at the address
 // sheet names; by itself if there's none.
 func askedBy(by *fetch.Initiator, dest, sheet string) *fetch.Initiator {

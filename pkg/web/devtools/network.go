@@ -1,6 +1,7 @@
 package devtools
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -32,6 +33,9 @@ type network struct {
 	kept []*request // with a body, the oldest first
 	past func()     // ends "Disable cache"; nil: it's off
 	size int        // of these
+	page string     // the loader of the page shown
+
+	lasting lastingBodies
 }
 
 // networkKeeps is how much of all bodies is kept, as in Chromium.
@@ -45,13 +49,17 @@ type request struct {
 	ended bool
 	body  []byte
 	whole bool
+	gone  bool // with its page: the client can ask for nothing of it
+	left  bool // the body is with network.lasting, or nowhere
 }
 
 func newNetwork(s *Session) Part {
-	n := &network{s: s, open: map[string]*request{}}
+	n := &network{s: s, open: map[string]*request{}, page: s.LoaderID()}
 	return Part{
 		Commands: Commands{
-			"enable":               n.enable,
+			"enable":                   n.enable,
+			"configureDurableMessages": n.keepLonger,
+
 			"disable":              func(*Call) (any, error) { n.close(); return nil, nil },
 			"getResponseBody":      n.body,
 			"getRequestPostData":   n.posted,
@@ -68,11 +76,29 @@ func newNetwork(s *Session) Part {
 			"replayXHR":                      n.replay,
 			"loadNetworkResource":            n.load,
 		},
+		Page:  n.shows,
 		Close: n.close,
 	}
 }
 
-func (n *network) enable(*Call) (any, error) {
+func (n *network) enable(c *Call) (any, error) {
+	var in struct {
+		Most *int  `json:"maxTotalBufferSize"`
+		Keep *bool `json:"enableDurableMessages"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	if in.Keep != nil {
+		most := 0
+		if *in.Keep {
+			if in.Most == nil || *in.Most == 0 {
+				return nil, invalid("maxTotalBufferSize is required with enableDurableMessages")
+			}
+			most = *in.Most
+		}
+		n.last(most)
+	}
 	if n.stop == nil {
 		n.stop = n.s.target.Watch().Listen(n.step)
 	}
@@ -104,6 +130,7 @@ func (n *network) close() {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.open, n.kept, n.size = map[string]*request{}, nil, 0
+	n.lasting.on = false
 }
 
 func (n *network) fresh(yes bool) {
@@ -245,7 +272,7 @@ func typeOfSent(t *fetch.Sent) string {
 func stackTrace(l []fetch.StackFrame) map[string]any {
 	now, later := []any{}, []any{}
 	for _, s := range l {
-		f := map[string]any{"functionName": s.Function, "scriptId": "", "url": s.URL, "lineNumber": s.Line - 1, "columnNumber": s.Column - 1}
+		f := map[string]any{"functionName": s.Function, "scriptId": strconv.Itoa(s.Script), "url": s.URL, "lineNumber": s.Line - 1, "columnNumber": s.Column - 1}
 		if s.Async || len(later) > 0 {
 			later = append(later, f)
 		} else {
@@ -525,7 +552,7 @@ func sameSite(t *fetch.Sent) bool {
 func (n *network) sentExtra(r *request, headers any) {
 	e := map[string]any{
 		"requestId": r.id, "associatedCookies": associated(r.sent.Cookies), "siteHasCookieInOtherPartition": r.sent.Elsewhere, "headers": headers,
-		"connectTiming": map[string]any{"requestTime": Timestamp(r.sent.At)},
+		"connectTiming": map[string]any{"requestTime": Timestamp(cmp.Or(r.sent.Out, r.sent.At))},
 	}
 	if r.sent.Rule != "" {
 		e["appliedNetworkConditionsId"] = r.sent.Rule
@@ -601,6 +628,9 @@ func (n *network) answered(r *request, a *fetch.Answered) {
 
 func (n *network) ended(r *request, t *fetch.Ended) {
 	r.ended = true
+	if r.gone {
+		defer delete(n.open, r.id)
+	}
 	if t.Err != nil {
 		if !r.told && r.sent.Wire && !t.Unsent { // it went out, and nothing came
 			r.told = true
@@ -614,6 +644,17 @@ func (n *network) ended(r *request, t *fetch.Ended) {
 		return
 	}
 	r.body, r.whole = t.Body, t.Whole
+	if n.lasting.on {
+		n.lasting.add(r)
+		switch typeOfSent(r.sent) {
+		case "Stylesheet", "Script", "Image", "Font": // the page has them itself
+		default:
+			r.body, r.left = nil, true
+		}
+	}
+	if r.gone {
+		r.body = nil
+	}
 	if n.size += len(r.body); len(r.body) > 0 {
 		n.kept = append(n.kept, r)
 	}
@@ -627,7 +668,7 @@ func (n *network) ended(r *request, t *fetch.Ended) {
 	if r.head != nil {
 		body = max(0, body-r.head.Encoded)
 	}
-	if body > 0 && r.sent.Kind != "document" && !ahead(r.sent) { // known only now, for all parts together
+	if body > 0 && typeOfSent(r.sent) != "Document" && !ahead(r.sent) { // known only now, for all parts together
 		n.s.Event("Network.dataReceived", map[string]any{"requestId": r.id, "timestamp": Timestamp(t.At), "dataLength": 0, "encodedDataLength": body})
 	}
 	n.s.Event("Network.loadingFinished", map[string]any{"requestId": r.id, "timestamp": Timestamp(t.At), "encodedDataLength": t.WireBytes, "encodedBodyLength": body})
@@ -654,23 +695,29 @@ func (n *network) find(c *Call) (*request, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	r := n.open[in.RequestID]
-	if r == nil {
+	if r == nil || r.gone {
 		return nil, errNoRequest
 	}
 	return r, nil
 }
 
 // text is r's body, if it is one that is shown as text.
-func (n *network) text(r *request) (text string, plain bool, err error) {
+func (n *network) text(p *content.Page, r *request) (text string, plain bool, err error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	switch {
-	case !r.ended || r.head == nil:
+	case !r.ended || r.head == nil || r.left:
 		return "", false, errors.New("No data found for resource with given identifier")
 	case !r.whole:
 		return "", false, errors.New("Request content was evicted from inspector cache")
 	}
 	kind := r.head.Header.Get("Content-Type")
+	if len(r.body) == 0 {
+		return "", true, nil
+	}
+	if t := typeOfSent(r.sent); p != nil && (t == "Script" || t == "Stylesheet") { // they may have the encoding of the page
+		return p.Decoded(kind, r.body), true, nil
+	}
 	if !textual(typeOfSent(r.sent), kind) {
 		return base64.StdEncoding.EncodeToString(r.body), false, nil
 	}
@@ -689,11 +736,19 @@ func textual(resource, contentType string) bool {
 }
 
 func (n *network) body(c *Call) (any, error) {
+	if b, ok, err := n.lastingOf(c); err != nil {
+		return nil, err
+	} else if ok {
+		if utf8.Valid(b) {
+			return map[string]any{"body": string(b), "base64Encoded": false}, nil
+		}
+		return map[string]any{"body": base64.StdEncoding.EncodeToString(b), "base64Encoded": true}, nil
+	}
 	r, err := n.find(c)
 	if err != nil {
 		return nil, err
 	}
-	text, plain, err := n.text(r)
+	text, plain, err := n.text(c.Page, r)
 	if err != nil {
 		return nil, err
 	}
@@ -716,6 +771,17 @@ func (n *network) posted(c *Call) (any, error) {
 
 func (n *network) search(c *Call) (any, error) {
 	var in searchFor
+	if b, ok, err := n.lastingOf(c); err != nil {
+		return nil, err
+	} else if ok {
+		if err := c.Bind(&in); err != nil {
+			return nil, err
+		}
+		if !utf8.Valid(b) {
+			return map[string]any{"result": []any{}}, nil
+		}
+		return in.in(string(b))
+	}
 	r, err := n.find(c)
 	if err == nil {
 		err = c.Bind(&in)
@@ -723,7 +789,7 @@ func (n *network) search(c *Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	text, plain, err := n.text(r)
+	text, plain, err := n.text(c.Page, r)
 	if err != nil {
 		return nil, err
 	}

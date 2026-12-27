@@ -541,7 +541,16 @@ func (p *Page) EnsureJS() error {
 		rt.TaskTimeout = 0 // as in Chromium: who sees the page can end it
 	}
 	rt.Notice = p.AddConsole
+	rt.Deprecated = func(name string) { p.deprecated(name, nil) }
 	p.Runtime = rt
+	root := p // whose developer tools show the scripts of all frames
+	for root.frameOf != nil {
+		root = root.frameOf
+	}
+	if root.numbers == nil {
+		root.numbers = &v8.Numbers{}
+	}
+	rt.V8().CountWith(root.numbers)
 	if p.emu.Emulation != nil {
 		p.emu.puts(rt)
 	}
@@ -854,7 +863,7 @@ func (p *Page) refreshStyles() {
 	if len(res.Moves) > 0 {
 		p.beginMotions()
 	}
-	if elements = res.Elements; p.trace.On() != nil { // the layout that may follow isn't a part of it
+	if elements = res.Elements; p.trace.On() != nil || p.trace.Measured() { // the layout that may follow isn't a part of it
 		styled(elements)
 		styled = func(int) {}
 	}
@@ -1459,9 +1468,9 @@ func (p *Page) redraw(nodes []*dom.Node) (all bool) {
 }
 
 // rebindBoxStyles points a kept layout at the new styles.
-// styleIn is the style of n, which can stand for a ::before or ::after.
+// styleIn is the style of n, which can stand for a ::before, ::after or ::backdrop.
 func styleIn(styles map[*dom.Node]*css.Style, n *dom.Node) *css.Style {
-	if n.Tag == "::before" || n.Tag == "::after" {
+	if n.Tag == "::before" || n.Tag == "::after" || n.Tag == "::backdrop" {
 		return styles[n.Parent].Part(n.Tag)
 	}
 	return styles[n]
@@ -1854,6 +1863,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 		p.tellArrival(p.arrival) // all of it is there
 		_, _ = p.Runtime.Call("__domReady")
 		p.passwordNotes()
+		p.formsCome()
 		startFrames()
 
 		p.holdLoad(-1)
@@ -2022,6 +2032,7 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, dynamic bool, complete f
 						DurationMS: dur.Milliseconds(),
 						Error:      err.Error(),
 					})
+					p.noteRefused(err)
 					p.Warnings = append(p.Warnings, fmt.Sprintf("script %s: %v", srcAttr, err))
 					_, _ = p.Runtime.Call("__loaded", p.JSDOM.ID(n), false)
 					return
@@ -2155,6 +2166,7 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 				Origin:     scriptOrigin,
 				Referer:    scriptReferer,
 			})
+			p.noteRefused(err)
 			p.Warnings = append(p.Warnings, fmt.Sprintf("script %s: %v", srcAttr, err))
 			_, _ = p.Runtime.Call("__loaded", p.JSDOM.ID(s), false)
 			return
@@ -2273,7 +2285,7 @@ func (p *Page) layoutPage(w float64) {
 	p.sortPictures()
 	p.showFrames()
 	p.useScreen()
-	done := p.traceLayout()
+	done, _ := p.traceLayout()
 	p.lastBox = layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, w, p.lastFocused)
 	done(nil)
 	p.logWork(debuglog.Layout, 1)
@@ -2317,10 +2329,11 @@ func (p *Page) layoutAround(res *css.Result, around *surroundings) bool {
 	}
 	p.useScreen()
 	at := p.lastBox.Anchor(layout.View{Top: p.scrollY, H: p.viewportH})
-	done := p.traceLayout()
+	done, given := p.traceLayout()
 	parts, ok := layout.Again(p.lastBox, p.Styles, p.Replaced, p.fonts, p.lastFocused, res.Resized, func(b *layout.Box) { around.add(p, b.Node) })
 	p.boxes = nil
 	if !ok || p.boxDirty {
+		given()
 		return false
 	}
 	done(parts)
@@ -2554,9 +2567,6 @@ func (p *Page) ComputedPart(n *dom.Node, pseudo, prop string) string {
 	}
 	say := func(one string) string { return p.wholeURLs(p.styler.Computed(n, pseudo, st, one, used)) }
 	prop = strings.ToLower(prop)
-	if v, ok := css.OldComputed(prop, say); ok {
-		return v
-	}
 	prop = css.Unaliased(prop)
 	if v, ok := css.ComputedShorthand(prop, say); ok {
 		return v
@@ -2569,16 +2579,7 @@ func (p *Page) standsAlone(n *dom.Node, st *css.Style) bool {
 	if st.Float == "left" || st.Float == "right" || st.Position == "absolute" || st.Position == "fixed" {
 		return true
 	}
-	for up := n.Parent; up != nil; up = up.Parent {
-		pst := p.Styles[up]
-		if pst == nil {
-			return false
-		}
-		if pst.Display != "contents" {
-			return strings.HasSuffix(pst.Display, "flex") || strings.HasSuffix(pst.Display, "grid")
-		}
-	}
-	return false
+	return p.isItem(n)
 }
 
 // Viewport returns the viewport size and scroll offset.
@@ -2753,6 +2754,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			return "", nil
 		}
 		if p.fetcher != nil && p.fetcher.Cookies != nil && p.Base != nil {
+			p.scriptReadsCookies(p.cookieURL())
 			return p.fetcher.Cookies.DocumentCookie(p.cookieURL(), p.partition(p.cookieURL())), nil
 		}
 		var parts []string
@@ -2788,6 +2790,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if len(a) > 1 {
 			raw := fmt.Sprint(a[1])
 			if p.fetcher != nil && p.fetcher.Cookies != nil && p.Base != nil {
+				p.scriptSetsCookie(p.cookieURL(), raw)
 				p.fetcher.Cookies.SetDocumentCookie(p.cookieURL(), p.partition(p.cookieURL()), raw)
 				return nil, nil
 			}
@@ -3151,7 +3154,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 					p.onLive = nil
 					p.holder.showFrame(p.heldIn, f, p)
 				}
+				p.holder.telling = true // the window has its pageshow before the page around it goes on
 				f.tellLoad()
+				p.holder.telling = false
 				return true, nil
 			}
 		}
@@ -3858,7 +3863,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				p.Runtime.Post(func() { p.runAddress(by, target, false) })
 			} else if target != "" {
 				p.leadsAnew()
-				p.PendingNav = target
+				p.PendingNav, p.pendingBy = target, p.initiatedBy(nil)
 				p.PendingNavReplace = len(a) == 2 && p.inPlace() // with a third it is a link's
 				p.pendingNavPush = len(a) > 2
 			}
@@ -3922,7 +3927,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				p.Runtime.Post(func() { p.runAddress(by, target, false) })
 			} else if target != "" {
 				p.leadsAnew()
-				p.PendingNav = target
+				p.PendingNav, p.pendingBy = target, p.initiatedBy(nil)
 				p.PendingNavReplace = true
 			}
 		}
@@ -4150,8 +4155,12 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 		fire := fireLoad
 		p.holdLoad(1)
 		fireLoad = func() {
-			fire()
-			p.holdLoad(-1)
+			telling := p.telling
+			if fire(); telling && p.Runtime != nil {
+				p.Runtime.After(0, func() { p.holdLoad(-1) })
+			} else {
+				p.holdLoad(-1)
+			}
 		}
 	}
 	if srcdoc := n.Get("srcdoc"); srcdoc != "" {
@@ -4302,6 +4311,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 			FrameAllow:      allow,
 			Name:            loader,
 			Begun:           start,
+			By:              from.By,
 		}
 		if post != nil {
 			sent := post.Request()
@@ -4327,6 +4337,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 			err = nil // the site's own page about it
 		}
 		if err != nil || res == nil {
+			p.blockedIssue(err, targetURL, n)
 			p.timed(targetURL, n.Tag, start, res, came.steps)
 			errMsg := ""
 			if err != nil {
@@ -4393,7 +4404,11 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 				source.charset, source.view, source.mime = o.Charset, o.view, o.mime
 			}
 		}
-		refused := refusesFrame(res.Header, finalURL, parentOrigin, above...) || p.refusesEmbedding(res.Header, finalURL) != nil
+		refused := refusesFrame(res.Header, finalURL, parentOrigin, above...)
+		if err := p.refusesEmbedding(res.Header, finalURL); err != nil && !refused {
+			refused = true
+			p.blockedIssue(res.About(err), finalURL, n)
+		}
 		if to, err := url.Parse(finalURL); err != nil || finalURL != targetURL && p.allowed(csp, fetch.CSPUse{Directive: "frame-src", URL: to, Redirected: true}, place{}) != nil {
 			refused = true
 		}

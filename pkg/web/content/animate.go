@@ -384,7 +384,7 @@ func (p *Page) scriptShows(run *motion, st css.Step) (l layer, ok bool) {
 	return layer{frames: st.FramesOf(s.frames), far: s.ease.AtSide(far, left), ease: css.Linear}, true
 }
 
-func partOrder(pseudo string) int { return slices.Index([]string{"", "::before", "::after"}, pseudo) }
+func partOrder(pseudo string) int { return slices.Index([]string{"", "::before", "::after", "::backdrop"}, pseudo) }
 
 // treeOrder is less than 0 if a comes before b, which is another node.
 func treeOrder(a, b *dom.Node) int {

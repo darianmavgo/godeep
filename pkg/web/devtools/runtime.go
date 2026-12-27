@@ -8,12 +8,14 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/js"
 	"godeep/pkg/web/v8"
+	"godeep/pkg/web/v8/ignition"
 	"godeep/pkg/web/v8/value"
 )
 
@@ -28,7 +30,7 @@ type scripts struct {
 	w        *world // of the page shown; nil until it is needed
 	worlds   int    // counts them
 	objects  int
-	nodes    []*dom.Node // $0 to $4
+	picked   []pick // $0 to $4
 	compiled map[int]*v8.Code
 	bindings []binding
 	frames   []*world // of the pages in its frames
@@ -40,12 +42,14 @@ type scripts struct {
 	size     uint64   // what heap said last, of counted, which it asks again after count
 	counted  *js.Runtime
 	count    time.Time
+
+	early func()   // ends keep's
+	kept  sync.Map // of each *js.Runtime that isn't shown yet what ends its keeping
 }
 
 func newRuntime(s *Session) Part {
 	r := &scripts{s: s, compiled: map[int]*v8.Code{}}
 	s.run = r
-	none := func(*Call) (any, error) { return nil, nil }
 	return Part{
 		Commands: Commands{
 			"enable":                          r.enable,
@@ -68,10 +72,27 @@ func newRuntime(s *Session) Part {
 			"removeBinding":                   r.removeBinding,
 			"setCustomObjectFormatterEnabled": r.needsOn,
 			"setMaxCallStackSizeToCapture":    r.setStackSize,
-			"setAsyncCallStackDepth":          none,
+			"setAsyncCallStackDepth":          func(c *Call) (any, error) { return s.debug.setDepth(c) },
 		},
 		Page:  r.page,
-		Close: r.leave,
+		Close: func() { r.leave(); r.keep(false) },
+	}
+}
+
+// keep has new documents keep what their scripts log until begin is there to tell of it.
+// Without a listener they let go of the objects in it.
+func (r *scripts) keep(yes bool) {
+	if r.early != nil {
+		r.early()
+		r.early = nil
+		r.kept.Clear()
+	}
+	if yes {
+		none := func(*js.Message) {}
+		r.early = r.s.target.Watch().Begin(func(rt any) {
+			_, stop := rt.(*js.Runtime).Watch(&js.Watcher{Said: none, Revoked: none})
+			r.kept.Store(rt, stop)
+		})
 	}
 }
 
@@ -97,6 +118,9 @@ func (r *scripts) setStackSize(c *Call) (any, error) {
 	for _, w := range r.mains() {
 		w.page.Runtime.SetStackSize(r.stack)
 	}
+	if h := r.s.shared.Load(); h != nil {
+		h.chain()
+	}
 	return nil, nil
 }
 
@@ -120,7 +144,7 @@ func (r *scripts) world() (*world, error) {
 		return nil, err
 	}
 	if h := r.s.shared.Load(); h != nil {
-		h.engine(p.Runtime.V8())
+		h.come(p)
 	}
 	r.w = r.newWorld(p, newInspector(p.Runtime))
 	r.watchFrames(p)
@@ -152,10 +176,10 @@ func (r *scripts) deaf() {
 func (r *scripts) page(*content.Page) {
 	r.leave()
 	clear(r.compiled)
-	r.nodes = nil
+	r.picked = nil
 	if r.on {
 		r.s.Event("Runtime.executionContextsCleared", nil)
-		r.begin()
+		r.begin(true)
 	}
 	if r.s.page == nil {
 		return
@@ -174,7 +198,8 @@ func (r *scripts) page(*content.Page) {
 func (r *scripts) enable(*Call) (any, error) {
 	if !r.on {
 		r.on = true
-		r.begin()
+		r.keep(true)
+		r.begin(false)
 	}
 	return nil, nil
 }
@@ -182,6 +207,7 @@ func (r *scripts) enable(*Call) (any, error) {
 func (r *scripts) disable(*Call) (any, error) {
 	if r.on {
 		r.on, r.bindings = false, nil
+		r.keep(false)
 		clear(r.compiled)
 		r.deaf()
 		for _, w := range r.all() {
@@ -194,8 +220,9 @@ func (r *scripts) disable(*Call) (any, error) {
 	return nil, nil
 }
 
-// begin tells of the page's world, and of what its scripts have said.
-func (r *scripts) begin() {
+// begin tells of the page's world, and of what its scripts have said. here is whether it was
+// said while the client listened, which is told with previews of the objects in it.
+func (r *scripts) begin(here bool) {
 	r.quiet = true
 	_, err := r.world()
 	if r.quiet = false; err != nil {
@@ -204,7 +231,7 @@ func (r *scripts) begin() {
 	for _, w := range slices.Backward(r.all()) {
 		r.announce(w)
 	}
-	r.earlier()
+	r.earlier(here)
 }
 
 func (r *scripts) unique(w *world) string { return r.s.LoaderID() + "." + strconv.Itoa(w.id) }
@@ -216,7 +243,7 @@ func (r *scripts) said(w *world, m *js.Message, previewed bool) {
 	rt := w.page.Runtime
 	rt.Mute(func() {
 		if m.Type == "" {
-			d := &exceptionDetails{ID: m.ID, Text: m.Text, Line: max(m.Line, 0), Column: max(m.Column, 0), URL: m.URL, Stack: trace(rt, m.Frames), World: w.id}
+			d := &exceptionDetails{ID: m.ID, Text: m.Text, Line: max(m.Line, 0), Column: max(m.Column, 0), URL: m.URL, Stack: trace(rt, m.Frames, m.Led), World: w.id}
 			if m.Script != nil {
 				d.Script = strconv.Itoa(m.Script.ID)
 			}
@@ -246,7 +273,11 @@ func (r *scripts) said(w *world, m *js.Message, previewed bool) {
 					}
 				}
 			}
-			if a, err := w.table(m.Args[0], columns); err == nil {
+			a, err := w.table(m.Args[0], columns)
+			if err != nil || a.Preview == nil { // a function, for example
+				a, err = w.remote(value.FromString(m.Text), "console", idOnly)
+			}
+			if err == nil {
 				args = append(args, a)
 			}
 		} else {
@@ -259,7 +290,14 @@ func (r *scripts) said(w *world, m *js.Message, previewed bool) {
 			}
 		}
 		e := map[string]any{"type": m.Type, "args": args, "executionContextId": w.id, "timestamp": ms(m.Time)}
-		if t := trace(rt, m.Frames); t != nil {
+		if t := trace(rt, m.Frames, m.Led); t != nil {
+			switch m.Type {
+			case "assert", "error", "trace", "warning":
+			default: // the client can ask for the rest
+				if t = trace(rt, m.Frames, nil); m.Led != nil && rt.V8().ChainDepth() > 0 {
+					t = chained(rt, m.Frames, "", m.Led, 0)
+				}
+			}
 			e["stackTrace"] = t
 		}
 		if m.Console != "" {
@@ -315,6 +353,40 @@ type answer struct {
 }
 
 // wrapped answers with v, or with err, which a script threw.
+// wrappedPure is wrapped for what may have no side effect: to show it may have one too.
+func (r *scripts) wrappedPure(w *world, v value.Value, err error, group string, as wrap) (any, error) {
+	check := func(show func() error) (thrown bool, err error) {
+		_, err = w.in.Purely(func() (value.Value, error) { return value.Undefined(), show() })
+		var je *ignition.JSException
+		return errors.As(err, &je), err
+	}
+	var a answer
+	thrown := err != nil
+	if !thrown {
+		if thrown, err = check(func() (err error) { a.Result, err = w.remote(v, group, as); return err }); err == nil {
+			if group == "console" {
+				w.last = v
+			}
+			return a, nil
+		}
+		if !thrown {
+			return nil, err
+		}
+	}
+	show := func() (e error) { a.Result, a.Exception, e = w.thrown(err, group); return e }
+	thrown, e := check(show)
+	if thrown {
+		err = e
+		if _, e = check(show); a.Result != nil {
+			e = nil
+		}
+	}
+	if e != nil {
+		return nil, e
+	}
+	return a, nil
+}
+
 func (r *scripts) wrapped(w *world, v value.Value, err error, group string, as wrap) (any, error) {
 	if err != nil {
 		o, d, e := w.thrown(err, group)
@@ -422,19 +494,31 @@ func (r *scripts) evaluate(c *Call) (result any, err error) {
 	later, as := false, wrapAs(in.ByValue, in.Preview)
 	e := w.do(in.Silent || in.Pure, time.Duration(in.Timeout*float64(time.Millisecond)), func(ctx context.Context) {
 		if in.API {
-			defer r.lend(ctx, w)()
+			defer r.lend(ctx, w, in.Pure && in.Repl)()
 		}
 		if in.Pure && w.own != nil {
 			failed = w.in.Changes() // what it says would be of the page
 			return
 		}
 		if in.Pure {
-			v, failed = w.in.Pure(ctx, in.Expression, "")
+			v, failed = w.in.Purely(func() (v value.Value, err error) {
+				v, later, err = w.run(ctx, in.Expression, in.Repl)
+				return v, err
+			})
+			if failed == nil && (later || in.Await && !in.Repl) {
+				if v, failed = w.in.Fulfilled(v); later && v.Kind() == value.KindArray {
+					v = first(v.Arr().Elements)
+				}
+			}
 			return
 		}
 		v, later, failed = w.run(ctx, in.Expression, in.Repl)
 	}, func() {
-		if failed == nil && (later || in.Await && !in.Pure) {
+		if in.Pure {
+			result, err = r.wrappedPure(w, v, failed, in.group(), as)
+			return
+		}
+		if failed == nil && (later || in.Await) {
 			r.settle(c, w, v, in.group(), as, later)
 			return
 		}
@@ -500,22 +584,27 @@ func (r *scripts) callFunctionOn(c *Call) (result any, err error) {
 			args = append(args, x)
 		}
 		var f value.Value
-		if in.Pure { // only a function: to say which one it is changes nothing
-			failed = w.in.Changes()
-			return
-		}
 		if f, _, failed = w.run(ctx, "("+in.Function+")", false); failed != nil {
 			as = idOnly
 			return
 		}
 		if notFunction = !f.IsCallable(); !notFunction {
-			v, failed = w.in.Call(ctx, f, this, args)
+			call := func() (value.Value, error) { return w.in.Call(ctx, f, this, args) }
+			if in.Pure {
+				if v, failed = w.in.Purely(call); failed == nil && in.Await {
+					v, failed = w.in.Fulfilled(v)
+				}
+			} else {
+				v, failed = call()
+			}
 		}
 	}, func() {
 		switch {
 		case err != nil:
 		case notFunction:
 			err = errors.New("Given expression does not evaluate to a function")
+		case in.Pure:
+			result, err = r.wrappedPure(w, v, failed, group, as)
 		case failed == nil && in.Await:
 			r.settle(c, w, v, group, as, false)
 		default:
@@ -642,6 +731,9 @@ func (r *scripts) getProperties(c *Call) (result any, err error) {
 			p := property{Name: x.Name, Configurable: &x.Configurable, Enumerable: &x.Enumerable, Own: x.Own}
 			if x.HasValue {
 				p.Value, p.Writable = tell(x.Value, as), &x.Writable
+			}
+			if x.Unavailable {
+				p.Writable = &x.Writable
 			}
 			if x.HasGet {
 				p.Get = tell(x.Get, as)
@@ -803,7 +895,7 @@ func (r *scripts) runScript(c *Call) (result any, err error) {
 	as := wrapAs(in.ByValue, in.Preview)
 	e := w.do(in.Silent, 0, func(ctx context.Context) {
 		if in.API {
-			defer r.lend(ctx, w)()
+			defer r.lend(ctx, w, false)()
 		}
 		v, _, failed = w.in.RunCode(ctx, code)
 	}, func() {
@@ -946,7 +1038,7 @@ var consoleAPI string
 
 // lend gives scripts the functions of the console, such as $ and copy, but for the
 // names that the page has taken. The function it returns takes them back.
-func (r *scripts) lend(ctx context.Context, w *world) func() {
+func (r *scripts) lend(ctx context.Context, w *world, guarded bool) func() {
 	iso := w.in.Isolate
 	if !w.api.IsObject() {
 		make, err := iso.EvalInternal(ctx, consoleAPI, "devtools-console")
@@ -959,9 +1051,14 @@ func (r *scripts) lend(ctx context.Context, w *world) func() {
 		if w.api, err = iso.Call(ctx, make, value.Undefined(), []value.Value{host}); err != nil {
 			return func() {}
 		}
+		for _, name := range w.api.Obj().OwnKeys(true) {
+			if f, _ := w.api.Obj().Get(name); f.Kind() == value.KindFunction {
+				iso.MarkBuiltin(f.Fn(), name)
+			}
+		}
 	}
 	g := iso.Global()
-	var lent []string
+	var lent, guards []string
 	api := w.api.Obj()
 	for _, name := range api.OwnKeys(true) {
 		if _, has := g.Get(name); has || iso.Cells()[name] != nil {
@@ -973,11 +1070,23 @@ func (r *scripts) lend(ctx context.Context, w *world) func() {
 			d.Value = v
 		}
 		d.Enumerable, d.Configurable, d.Writable = false, true, true
+		if guarded && !harmless[name] {
+			// To read it counts as a side effect (IsUnsafeCommandLineAPIFn).
+			d = value.PropDesc{HasGet: true, Get: iso.NewFunction("", 0, func(context.Context, value.Value, []value.Value) (value.Value, error) {
+				return value.Undefined(), iso.SideEffect()
+			}), Configurable: true}
+			g.DefineProperty(name, d)
+			guards = append(guards, name)
+			continue
+		}
 		g.DefineProperty(name, d)
 		lent = append(lent, name)
 	}
 	g.Moved()
 	return func() {
+		for _, name := range guards {
+			g.Delete(name)
+		}
 		for _, name := range lent {
 			// One that the script has given a value since is the page's.
 			if d := g.GetOwnDescriptor(name); d != nil && !d.Enumerable && !d.IsAccessor() {
@@ -989,6 +1098,10 @@ func (r *scripts) lend(ctx context.Context, w *world) func() {
 }
 
 // asked is what a function of the console wants of the browser.
+// harmless are the functions of the console that have no side effect.
+var harmless = map[string]bool{"keys": true, "values": true, "$": true, "$$": true, "$x": true, "getEventListeners": true,
+	"$_": true, "$0": true, "$1": true, "$2": true, "$3": true, "$4": true}
+
 func (r *scripts) asked(ctx context.Context, w *world, a []value.Value) value.Value {
 	if len(a) == 0 {
 		return value.Undefined()
@@ -1003,9 +1116,13 @@ func (r *scripts) asked(ctx context.Context, w *world, a []value.Value) value.Va
 	case "last":
 		return w.last
 	case "node":
-		if i := int(arg(1).ToNumber()); i < len(r.nodes) {
-			v, _ := w.page.NodeValue(ctx, r.nodes[i], r.s.Nodes().Page(r.nodes[i]))
+		if i := int(arg(1).ToNumber()); i < len(r.picked) {
+			v := r.picked[i](ctx, w)
 			return v
+		}
+	case "debug", "undebug", "monitor", "unmonitor":
+		if d := r.s.debug; d.on && d.h != nil && arg(1).Kind() == value.KindFunction {
+			d.command(w, what, arg(1).Fn(), arg(2))
 		}
 	case "inspect", "copy", "queryObjects":
 		if !r.on {
@@ -1031,8 +1148,18 @@ func (r *scripts) asked(ctx context.Context, w *world, a []value.Value) value.Va
 
 // InspectNode makes n what $0 is in the console.
 func (s *Session) InspectNode(n *dom.Node) {
+	s.inspect(func(ctx context.Context, w *world) value.Value {
+		v, _ := w.page.NodeValue(ctx, n, s.Nodes().Page(n))
+		return v
+	})
+}
+
+// pick is something that the user picked in a panel, looked up when the console asks.
+type pick func(ctx context.Context, w *world) value.Value
+
+func (s *Session) inspect(p pick) {
 	r := s.run
-	r.nodes = append([]*dom.Node{n}, r.nodes[:min(len(r.nodes), 4)]...)
+	r.picked = append([]pick{p}, r.picked[:min(len(r.picked), 4)]...)
 }
 
 // NodeObject is n as a value of the scripts of its page, for commands such as

@@ -84,7 +84,7 @@ func (f *frame) resume(ctx Ctx, h Host, mode int32, v V) (V, signal, error) {
 		}
 	}
 	if mode == ModeThrow {
-		f.thrown = &JSException{Val: v}
+		f.thrown = &JSException{Val: v, Told: in.Op != OpYield} // after await V8 throws it again (ReThrow)
 	}
 	if err := h.Enter(&f.info); err != nil {
 		f.thrown = nil

@@ -52,6 +52,7 @@ type Shape struct {
 	indexKeys bool     // some key is an array index, so key order needs sorting
 	dead      int      // tombstones, dictionary only
 	enum      []string // what EnumKeys returned, not for dictionaries
+	enumNames []Value  // and EnumNames
 	args      int      // for that of arguments objects: their number and 1
 
 	// What PlainKeys returned, and whether one of these has a getter or setter.
@@ -276,6 +277,8 @@ type Accessor struct {
 	// Own, if set, is the hidden key under which an object has the value. The
 	// browser's own scripts can set it so where a page can't.
 	Own string
+	// Unavailable is for a variable that a debugger shows before it has a value.
+	Unavailable bool
 }
 
 // PropDesc represents an ECMAScript Property Descriptor (data or accessor).
@@ -774,6 +777,21 @@ func (s *Shape) EnumKeys() ([]string, bool) {
 		}
 	}
 	return s.enum, true
+}
+
+// EnumNames is EnumKeys as strings of scripts, for loops over many objects of one shape.
+func (s *Shape) EnumNames() ([]Value, bool) {
+	keys, ok := s.EnumKeys()
+	if !ok {
+		return nil, false
+	}
+	if s.enumNames == nil {
+		s.enumNames = make([]Value, len(keys))
+		for i, k := range keys {
+			s.enumNames[i] = FromString(k)
+		}
+	}
+	return s.enumNames, true
 }
 
 // HasEnum reports whether some property with a string name is enumerable.

@@ -55,11 +55,15 @@ func TestDialog(t *testing.T) {
 		typed   string
 		several bool
 		press   uintptr
+		save    string
 		want    []string
 	}{
-		{filepath.Join(dir, "one ä.txt"), false, 1, []string{filepath.Join(dir, "one ä.txt")}},
-		{`"` + filepath.Join(dir, "one ä.txt") + `" "` + filepath.Join(dir, "two.txt") + `"`, true, 1, []string{filepath.Join(dir, "one ä.txt"), filepath.Join(dir, "two.txt")}},
-		{"", false, 2, nil}, // Cancel
+		{filepath.Join(dir, "one ä.txt"), false, 1, "", []string{filepath.Join(dir, "one ä.txt")}},
+		{`"` + filepath.Join(dir, "one ä.txt") + `" "` + filepath.Join(dir, "two.txt") + `"`, true, 1, "", []string{filepath.Join(dir, "one ä.txt"), filepath.Join(dir, "two.txt")}},
+		{"", false, 2, "", nil}, // Cancel
+		{filepath.Join(dir, "new"), false, 1, "a.har", []string{filepath.Join(dir, "new.har")}},
+		{"", false, 1, "b ä.har", []string{filepath.Join(dir, "b ä.har")}}, // as it is proposed
+		{"", false, 2, "a.har", nil},
 	} {
 		type answer struct {
 			paths []string
@@ -73,6 +77,15 @@ func TestDialog(t *testing.T) {
 				return
 			}
 			thread <- uintptr(windows.GetCurrentThreadId())
+			if c.save != "" {
+				path, err := askSavePath(t.Context(), 0, filepath.Join(dir, c.save))
+				a := answer{err: err}
+				if path != "" {
+					a.paths = []string{path}
+				}
+				done <- a
+				return
+			}
 			paths, err := choosePaths(t.Context(), 0, content.FileAsk{Several: c.several, About: "Custom Files", Ends: []string{"txt"}})
 			done <- answer{paths, err}
 		}()
@@ -93,6 +106,7 @@ func TestDialog(t *testing.T) {
 			return 1
 		})
 		const fileName, setText, command = 0x47c, 0xc, 0x111 // cmb13, WM_SETTEXT, WM_COMMAND
+		const selectText, replaceText = 0xb1, 0xc2           // EM_SETSEL, EM_REPLACESEL
 		got := false
 		for end := time.Now().Add(30 * time.Second); !got && time.Now().Before(end); time.Sleep(300 * time.Millisecond) {
 			if dialog = 0; call("EnumThreadWindows", id, found, 0) == 0 || dialog == 0 {
@@ -103,7 +117,20 @@ func TestDialog(t *testing.T) {
 				}
 				continue
 			}
-			call("SendDlgItemMessageW", dialog, fileName, setText, 0, text(c.typed))
+			if c.save == "" {
+				call("SendDlgItemMessageW", dialog, fileName, setText, 0, text(c.typed))
+			} else if edit := uintptr(0); c.typed != "" {
+				call("EnumChildWindows", dialog, syscall.NewCallback(func(w, _ uintptr) uintptr {
+					var class [32]uint16
+					call("GetClassNameW", w, uintptr(unsafe.Pointer(&class[0])), 32)
+					if call("GetDlgCtrlID", w) == 1001 && syscall.UTF16ToString(class[:]) == "Edit" { // the field with the name
+						edit = w
+					}
+					return 1
+				}), 0)
+				call("SendMessageW", edit, selectText, 0, ^uintptr(0))
+				call("SendMessageW", edit, replaceText, 0, text(c.typed))
+			}
 			call("PostMessageW", dialog, command, c.press, 0)
 			select {
 			case a = <-done:

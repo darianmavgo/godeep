@@ -182,11 +182,12 @@ func balance(boxes []*Box, top, h float64, n int, step, limit float64) (float64,
 
 // whole reports whether a box goes to one column with all that is in it.
 func whole(b *Box) bool {
+	b.open()
 	if b.Anon {
 		return false
 	}
 	st := b.Style
-	if st == nil || b.Image != nil || st.Unbroken || st.Overflow == "hidden" || outOfFlow(st) || floats(st) || inColumns(st) {
+	if st == nil || b.Image != nil || st.Unbroken || scrolls(st) || outOfFlow(st) || floats(st) || inColumns(st) {
 		return true
 	}
 	return st.Display != "block" && st.Display != "list-item" || len(b.Lines) == 0 && len(b.Children) == 0

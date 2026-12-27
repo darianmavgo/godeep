@@ -72,7 +72,8 @@ func newTree(s *Session) Part {
 			"setInspectedNode":                d.inspected,
 			"setFileInputFiles":               d.putFiles,
 			"forceShowPopover":                d.holdPopover,
-			"setNodeStackTracesEnabled":       nothing,
+			"setNodeStackTracesEnabled":       d.keepStacks,
+			"getNodeStackTraces":              d.stackOf,
 
 			"getQueryingDescendantsForContainer": d.querying,
 			"getDetachedDomNodes":                d.detached,
@@ -84,11 +85,13 @@ func newTree(s *Session) Part {
 	}
 }
 
-func (d *tree) page(*content.Page) {
+func (d *tree) page(p *content.Page) {
 	d.searches = nil
 	d.t.past = history{}
 	d.t.forget()
-	if d.t.on {
+	// Not while there is no page: the frontend would ask for its document, and never again
+	// after the error.
+	if d.t.on && p != nil {
 		d.s.Event("DOM.documentUpdated", nil)
 	}
 }
@@ -391,20 +394,7 @@ func (d *tree) frameOwner(c *Call) (any, error) {
 	if in.Frame == d.s.FrameID() {
 		return nil, errors.New("Frame with the given id does not belong to the target.")
 	}
-	var at *dom.Node
-	var look func(p *content.Page)
-	look = func(p *content.Page) {
-		p.Frames(func(n *dom.Node, sub *content.Page) {
-			if p.FrameIn(n) == in.Frame {
-				at = n
-			}
-			look(sub)
-		})
-	}
-	if c.Page != nil {
-		look(c.Page)
-	}
-	if at != nil {
+	if at := frameAt(c.Page, in.Frame); at != nil {
 		out := map[string]int{"backendNodeId": d.t.Backend(at)}
 		if c.Page != nil && d.t.on && d.t.Known(c.Page.Doc) != 0 {
 			out["nodeId"] = d.t.Push(at)

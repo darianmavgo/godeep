@@ -115,8 +115,7 @@ func (iso *Isolate) runModule(ctx Ctx, m *module) (V, error) {
 func (iso *Isolate) parseModule(src, url string) (*module, error) {
 	prog, err := ast.ParseModuleWith(src, iso.parseOptions())
 	if err != nil {
-		iso.mistaken(src, url, 0, 0, true)
-		return nil, iso.syntaxError(err, url)
+		return nil, iso.syntaxErrorIn(err, url, iso.mistaken(src, url, 0, 0, true))
 	}
 	m := &module{iso: iso, url: url, prog: prog, code: ignition.CompileModule(prog, url), async: prog.Module.Async}
 	m.code.Body.Src().Opts = iso.parseOptions()
@@ -887,6 +886,9 @@ func (iso *Isolate) importType(ctx Ctx, options V) (string, error) {
 
 // ImportMeta implements ignition.Host.
 func (iso *Isolate) ImportMeta(src *ignition.Source) V {
+	if src.MetaOf != nil {
+		src = src.MetaOf
+	}
 	if o := iso.metas[src]; o != nil {
 		return value.FromObject(o)
 	}

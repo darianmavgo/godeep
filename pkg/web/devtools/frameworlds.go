@@ -43,6 +43,14 @@ func (r *scripts) come(p *content.Page) {
 	}
 	w := r.newWorld(p, newInspector(p.Runtime))
 	r.frames = append(r.frames, w)
+	if h := r.s.shared.Load(); h != nil {
+		e := h.come(p)
+		defer func() { // after the context has been announced
+			if d := r.s.debug; d != nil && d.h == h {
+				d.came(e)
+			}
+		}()
+	}
 	if r.on && !r.quiet {
 		r.announce(w)
 		for _, m := range r.listen(w) {
@@ -66,6 +74,9 @@ func (r *scripts) gone(p *content.Page) {
 			r.s.Event("Runtime.executionContextDestroyed", map[string]any{"executionContextId": w.id, "executionContextUniqueId": r.unique(w)})
 		}
 	}
+	if h := r.s.shared.Load(); h != nil {
+		h.goesAway(p)
+	}
 	left := func(w *world) bool { return w.page == p }
 	r.frames, r.others = slices.DeleteFunc(r.frames, left), slices.DeleteFunc(r.others, left)
 }
@@ -79,11 +90,14 @@ func (r *scripts) listen(w *world) []*js.Message {
 		},
 	})
 	w.stop = stop
+	if end, ok := r.kept.LoadAndDelete(w.page.Runtime); ok {
+		end.(func())()
+	}
 	return before
 }
 
-// earlier tells of what was said before the client came, in all worlds in order of time.
-func (r *scripts) earlier() {
+// earlier tells of what was said before begin, in all worlds in order of time. See there for here.
+func (r *scripts) earlier(here bool) {
 	type line struct {
 		w *world // nil: it is gone
 		m *js.Message
@@ -102,7 +116,7 @@ func (r *scripts) earlier() {
 		if x.w == nil {
 			r.saidOnce(x.m)
 		} else {
-			r.said(x.w, x.m, false)
+			r.said(x.w, x.m, here)
 		}
 	}
 }
@@ -111,7 +125,7 @@ func (r *scripts) earlier() {
 func (r *scripts) saidOnce(m *js.Message) {
 	was := &js.Runtime{DocumentURL: m.Page}
 	if m.Type == "" {
-		d := &exceptionDetails{ID: m.ID, Text: m.Whole, Line: max(m.Line, 0), Column: max(m.Column, 0), URL: m.URL, Stack: trace(was, m.Frames)}
+		d := &exceptionDetails{ID: m.ID, Text: m.Whole, Line: max(m.Line, 0), Column: max(m.Column, 0), URL: m.URL, Stack: trace(was, m.Frames, m.Led)}
 		if m.Script != nil {
 			d.Script = strconv.Itoa(m.Script.ID)
 		}
@@ -123,7 +137,7 @@ func (r *scripts) saidOnce(m *js.Message) {
 	}
 	text, _ := json.Marshal(m.Text)
 	e := map[string]any{"type": m.Type, "args": []*RemoteObject{{Type: "string", Value: text}}, "executionContextId": 0, "timestamp": ms(m.Time)}
-	if t := trace(was, m.Frames); t != nil {
+	if t := trace(was, m.Frames, m.Led); t != nil {
 		e["stackTrace"] = t
 	}
 	if m.Console != "" {
@@ -208,4 +222,25 @@ func (r *scripts) home(w *world, v value.Value) (*world, value.Value) {
 		}
 	}
 	return w, v
+}
+
+// apartOf is the isolated world of w's page whose script made function f, or nil.
+func (r *scripts) apartOf(w *world, f value.Value) *world {
+	for f.Kind() == value.KindFunction && f.Fn().Bound != nil {
+		f = f.Fn().Bound.Target
+	}
+	if f.Kind() != value.KindFunction || len(r.others) == 0 {
+		return nil
+	}
+	for e := f.Fn().ClosureEnv; e != nil; e = e.Parent {
+		if e.With == nil || !e.With.IsObject() {
+			continue
+		}
+		for _, o := range r.others { // their scripts run with the world's global object as a scope
+			if o.page == w.page && value.StrictEqual(o.global, *e.With) {
+				return o
+			}
+		}
+	}
+	return nil
 }

@@ -1,17 +1,19 @@
 package devtools
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"strings"
 
 	"godeep/pkg/web/content"
+	"godeep/pkg/web/cookies"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
 )
 
 // Audits: the issues of the Issues panel (blink's inspector_audits_issue.cc). Not
-// there yet: cookies, answers blocked by COEP and CORP, deprecations, style sheets
-// that don't load, and getEncodedResponse.
+// there yet: getEncodedResponse.
 
 func init() { Register("Audits", newAudits) }
 
@@ -19,6 +21,8 @@ type audits struct {
 	s    *Session
 	on   bool
 	stop func() // of the page's issues
+
+	looked map[*content.Page]*lookedAt
 }
 
 func newAudits(s *Session) Part {
@@ -44,6 +48,10 @@ func (a *audits) leave() {
 		a.stop()
 		a.stop = nil
 	}
+	for p := range a.looked {
+		p.Watch(a, nil)
+	}
+	a.looked = nil
 }
 
 func (a *audits) enable() {
@@ -64,14 +72,48 @@ func (a *audits) watch() {
 	if p == nil {
 		return
 	}
+	page := p.Request()
+	ours := func(s *fetch.CookieStep) {
+		// Those of the next page's own request wait for that page.
+		if (s.Framed || s.ID != s.Document || s.ID == page && s.Open) && fetch.After(cmp.Or(s.Document, s.ID), page) {
+			id := s.ID
+			if !s.Open {
+				id = "" // the Network panel doesn't have it
+			}
+			for _, n := range s.Notes() {
+				a.cookie(n, s.Set, s.URL, s.Site, id)
+			}
+		}
+	}
+	steps, leave := a.s.target.Watch().Cookies(ours)
 	before, stop := p.WatchIssues(a.tell)
-	a.stop = stop
+	a.stop = func() { stop(); leave() }
+	for _, s := range steps {
+		ours(s)
+	}
 	for _, i := range before {
 		a.tell(i)
 	}
+	a.watchForms(p)
 	if p.Doc != nil && p.URL != "" && p.URL != "about:blank" && p.Doc.LineQuirks() {
 		a.quirks(p.Doc)
 	}
+}
+
+// cookie tells of one that a page at address, or the request with the ID, has met.
+func (a *audits) cookie(n cookies.Note, set bool, address, site, id string) {
+	d := fields{"cookie": fields{"name": n.Name, "domain": n.Domain, "path": n.Path}, "operation": "ReadCookie", "cookieUrl": address,
+		"cookieExclusionReasons": append([]string{}, n.Excluded...), "cookieWarningReasons": append([]string{}, n.Warned...)}
+	if set {
+		d["operation"] = "SetCookie"
+	}
+	if site != "" {
+		d["siteForCookies"] = site
+	}
+	if id != "" {
+		d["request"] = fields{"requestId": id, "url": address}
+	}
+	a.add("CookieIssue", "cookieIssueDetails", d)
 }
 
 func (a *audits) quirks(doc *dom.Node) {
@@ -90,9 +132,29 @@ var mixedType = map[string]string{"audio": "Audio", "video": "Video", "image": "
 	"script": "Script", "style": "Stylesheet", "track": "Track", "worker": "Worker", "sharedworker": "SharedWorker", "serviceworker": "ServiceWorker",
 	"eventsource": "EventSource", "object": "PluginResource", "embed": "PluginResource", "prefetch": "Prefetch", "empty": "Resource", "fetch": "Resource"}
 
+// in calls fn with the name of the frame that shows p, on the page's goroutine if it
+// isn't the page itself.
+func (a *audits) in(p *content.Page, fn func(frame string)) {
+	page := a.s.page
+	if page == nil || p == page || p == nil {
+		fn(a.s.FrameID())
+	} else if rt := page.Runtime; rt != nil {
+		rt.Post(func() {
+			if a.s.page == page && p.Doc != nil {
+				fn(a.s.Nodes().FrameIDOf(p.Doc))
+			}
+		})
+	}
+}
+
 // tell sends i. It runs on any goroutine.
 func (a *audits) tell(i content.Issue) {
 	switch {
+	case i.Cookie != nil:
+		a.cookie(i.Cookie.Note, i.Cookie.Set, i.URL, i.Cookie.Site, "")
+	case i.Waits:
+		a.add("PerformanceIssue", "performanceIssueDetails", fields{"performanceIssueType": "DocumentCookie",
+			"sourceCodeLocation": fields{"url": i.URL, "lineNumber": i.Line - 1, "columnNumber": max(i.Col-1, 0)}})
 	case i.Quirks != nil:
 		a.quirks(i.Quirks)
 	case i.Violation != nil:
@@ -110,6 +172,39 @@ func (a *audits) tell(i content.Issue) {
 			d["violatingNodeId"] = a.s.Nodes().Backend(i.Node)
 		}
 		a.add("ContentSecurityPolicyIssue", "contentSecurityPolicyIssueDetails", d)
+	case i.Deprecated != "":
+		a.in(i.In, func(frame string) {
+			a.add("DeprecationIssue", "deprecationIssueDetails", fields{"affectedFrame": fields{"frameId": frame}, "type": i.Deprecated,
+				"sourceCodeLocation": fields{"url": i.URL, "lineNumber": i.Line - 1, "columnNumber": i.Col - 1}})
+		})
+	case i.Blocked != "":
+		a.in(i.In, func(frame string) {
+			asked := fields{"url": i.URL}
+			if i.Request != "" {
+				asked["requestId"] = i.Request
+			}
+			d := fields{"request": asked, "parentFrame": fields{"frameId": frame}, "reason": i.Blocked}
+			if strings.HasPrefix(i.Blocked, "NotSame") {
+				d["reason"] = "Corp" + i.Blocked
+			}
+			if i.Node != nil {
+				d["blockedFrame"] = fields{"frameId": a.s.Nodes().FrameIn(i.Node)}
+			}
+			a.add("BlockedByResponseIssue", "blockedByResponseIssueDetails", d)
+		})
+	case i.Sheet != nil:
+		failed := fields{"url": i.URL, "failureMessage": "net::ERR_ABORTED"}
+		if status, blocked := (*fetch.StatusError)(nil), (*fetch.BlockedError)(nil); errors.As(i.Sheet, &blocked) {
+			failed["failureMessage"] = blocked.Error()
+		} else if !errors.As(i.Sheet, &status) {
+			failed["failureMessage"] = errorText(i.Sheet)
+		}
+		if i.Request != "" {
+			failed["requestId"] = i.Request
+		}
+		file, line, col := i.By.Place()
+		a.add("StylesheetLoadingIssue", "stylesheetLoadingIssueDetails", fields{"styleSheetLoadingIssueReason": "RequestFailed", "failedRequestInfo": failed,
+			"sourceCodeLocation": fields{"url": file, "lineNumber": line - 1, "columnNumber": col}})
 	case i.CORS != nil:
 		code, parameter, at := "InvalidResponse", "", i.URL
 		if e := (*fetch.CORSError)(nil); errors.As(i.CORS, &e) {
@@ -126,13 +221,23 @@ func (a *audits) tell(i content.Issue) {
 		if !i.Secure {
 			policy = "BlockFromInsecureToMorePrivate"
 		}
+		asked := fields{"url": at}
+		if id := fetch.RequestOf(i.CORS); id != "" {
+			asked["requestId"] = id
+		}
 		by := i.Origin // as the address of its root
 		if by != "null" && by != "" {
 			by += "/"
 		}
 		a.add("CorsIssue", "corsIssueDetails", fields{"corsErrorStatus": fields{"corsError": code, "failedParameter": parameter},
-			"isWarning": false, "request": fields{"url": at}, "initiatorOrigin": by,
+			"isWarning": false, "request": asked, "initiatorOrigin": by,
 			"clientSecurityState": fields{"initiatorIPAddressSpace": space, "initiatorIsSecureContext": i.Secure, "localNetworkAccessRequestPolicy": policy}})
+	case i.Forms:
+		a.s.target.Do(func(*content.Page) {
+			if a.on && a.looked[i.In] == nil {
+				a.formsOf(i.In)
+			}
+		})
 	case i.Mixed != "":
 		d := fields{"resolutionStatus": "MixedContentBlocked", "insecureURL": i.URL, "mainResourceURL": i.Page, "request": fields{"url": i.URL}}
 		if i.Upgraded {
@@ -148,15 +253,12 @@ func (a *audits) tell(i content.Issue) {
 func (a *audits) forms(c *Call) (any, error) {
 	var look func(p *content.Page)
 	look = func(p *content.Page) {
-		if p == nil || p.Doc == nil {
-			return
-		}
-		for _, i := range formIssues(p.Doc) {
-			a.add("GenericIssue", "genericIssueDetails", fields{"errorType": i.kind, "violatingNodeId": a.s.Nodes().Backend(i.node), "violatingNodeAttribute": i.attr})
+		if at := a.looked[p]; at != nil && p.Doc != nil {
+			a.tellForms(p, at)
 		}
 		p.Frames(func(_ *dom.Node, sub *content.Page) { look(sub) })
 	}
-	if a.on {
+	if a.on && c.Page != nil {
 		look(c.Page)
 	}
 	return fields{"formIssues": []any{}}, nil // all of them come as events

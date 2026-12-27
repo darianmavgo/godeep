@@ -36,6 +36,8 @@
       const to = how === "PopoverTarget" ? n.popoverTargetElement : how === "InterestTarget" ? n.interestForElement : how === "CommandFor" ? n.commandForElement : null;
       return to ? _int.__idOf(to) : 0;
     },
+    // The boxes of a text in a drawing (26_svg.js).
+    words: (n) => _int.__words(n),
     popover: (n) => typeof n.popover === "string",
     // The numbers of the elements that show the popover n.
     openers: (n) => {

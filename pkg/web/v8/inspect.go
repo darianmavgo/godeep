@@ -1,6 +1,7 @@
 package v8
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -22,6 +23,13 @@ type Inspector struct {
 	// Client, if set, knows the objects of the host: their subtype, "" for others,
 	// and their description, "" for the usual one.
 	Client func(in *Inspector, v V) (subtype, description string)
+	// Named, if set, are the properties that v has of its own by what it is to the host,
+	// such as the CSS properties of a style, without their values. Scripts here find
+	// them in a prototype.
+	Named func(in *Inspector, v V) []Property
+	// Members, if set, are the names in the prototype of an interface of the host, in
+	// the order in which they are listed, or nil.
+	Members func(class string) []string
 
 	describing []*value.Object
 	at         *DebugFrame // where Pure looks for variables first, or nil
@@ -55,6 +63,7 @@ type Property struct {
 	Writable, Configurable, Enumerable bool
 	Own, Index                         bool
 	Synthetic                          bool // Value is what a getter of the host said
+	Unavailable                        bool // a variable that has no value yet
 	Err                                error
 }
 
@@ -103,6 +112,12 @@ func (in *Inspector) ClassName(v V) string {
 	// The constructor that made it, though scripts may have changed the property since.
 	for p := o; p != nil && p.ProxyData() == nil; p = p.Proto {
 		if d := p.GetOwnDescriptor("constructor"); d != nil && d.Value.Kind() == value.KindFunction {
+			// A class of the host may have another name in its script than for pages.
+			if b, ok := d.Value.Fn().Bytecode.(*ignition.BytecodeArray); ok && b.Src() != nil && b.Src().Internal {
+				if t := p.GetOwnDescriptor(value.SymToStringTag.Key); t != nil && t.Value.Kind() == value.KindString && t.Value.Str() != "" {
+					return t.Value.Str()
+				}
+			}
 			if n := d.Value.Fn().Name; n != "" {
 				return n
 			}
@@ -222,7 +237,7 @@ func (in *Inspector) home(v V) (*Inspector, V) {
 	if iso == nil || IsFar(x) {
 		return nil, v
 	}
-	return &Inspector{Isolate: iso, Client: in.Client}, x
+	return &Inspector{Isolate: iso, Client: in.Client, Named: in.Named, Members: in.Members}, x
 }
 
 func (in *Inspector) counted(v V, n int) string {
@@ -313,7 +328,7 @@ func (in *Inspector) ofError(ctx Ctx, v V, key string) (string, bool) {
 				return "", false
 			}
 			var err error
-			if x, err = in.Call(ctx, d.Get, v, nil); err != nil {
+			if in.asHost(func() { x, err = in.Call(ctx, d.Get, v, nil) }); err != nil {
 				return "", false
 			}
 		}
@@ -433,6 +448,28 @@ func (in *Inspector) Properties(ctx Ctx, v V, of PropertiesOf) ([]Property, erro
 			}
 		}
 	}
+	if in.Named != nil && !of.Accessors {
+		for _, p := range in.Named(in, from) {
+			k := p.Name
+			_, index := value.ParseIndex(k)
+			if index && of.NotIndexed || seen[k] {
+				continue
+			}
+			got, err := ignition.Get(ctx, in.Isolate, from, k, from)
+			if err != nil {
+				return out, err
+			}
+			seen[k] = true
+			p.Own, p.Index = true, index
+			if got.Kind() == value.KindUndefined { // there are names without a property
+				p.Writable, p.Enumerable, p.Configurable = false, false, false
+			} else {
+				p.HasValue, p.Value = true, got
+			}
+			out = append(out, p)
+		}
+	}
+	moved := map[string]*ignition.Desc{} // what belongs in a prototype further up
 	own := true
 	for at := from; at.IsObject(); own = false {
 		if !own && of.Own {
@@ -446,6 +483,7 @@ func (in *Inspector) Properties(ctx Ctx, v V, of PropertiesOf) ([]Property, erro
 		if err != nil {
 			return out, err
 		}
+		keys = in.inOrder(ctx, at, keys, moved, own)
 		type one struct {
 			key  string
 			desc *ignition.Desc
@@ -462,6 +500,13 @@ func (in *Inspector) Properties(ctx Ctx, v V, of PropertiesOf) ([]Property, erro
 			}
 			seen[k] = true
 			d, err := ignition.GetOwn(ctx, in.Isolate, at, k)
+			if m := moved[k]; m != nil {
+				if d != nil {
+					m.Enumerable = d.Enumerable
+				}
+				d, err = m, nil
+				delete(moved, k)
+			}
 			if err == nil && d == nil {
 				continue
 			}
@@ -482,7 +527,9 @@ func (in *Inspector) Properties(ctx Ctx, v V, of PropertiesOf) ([]Property, erro
 			accessor := false
 			if d := x.desc; d != nil {
 				p.Configurable, p.Enumerable, p.Writable = d.Configurable, d.Enumerable, d.Writable
-				if accessor = d.IsAccessor(); accessor {
+				if accessor = d.IsAccessor(); accessor && unavailable(o, x.key) {
+					accessor, p.Writable, p.Unavailable = false, true, true
+				} else if accessor {
 					p.HasGet, p.Get, p.HasSet, p.Set = true, d.Get, true, d.Set
 					if in.OfHost(d.Get) && x.key != "__proto__" && !in.observable(o, x.key) {
 						if got, err := in.Call(ctx, d.Get, from, nil); err == nil {
@@ -509,6 +556,16 @@ func (in *Inspector) Properties(ctx Ctx, v V, of PropertiesOf) ([]Property, erro
 	return out, nil
 }
 
+// unavailable says whether key is a variable without a value yet, in a scope (V8's
+// value_unavailable_accessor).
+func unavailable(o *value.Object, key string) bool {
+	if o == nil || o.Shape == nil || o.ProxyData() != nil {
+		return false
+	}
+	i := o.Shape.Lookup(key)
+	return i >= 0 && o.Slots[i].Kind() == value.KindAccessor && o.Slots[i].Acc().Unavailable
+}
+
 // ofPage says whether o is a Proxy of the page, whose functions tools don't call.
 func ofPage(o *value.Object) bool {
 	p := o.ProxyData()
@@ -529,7 +586,17 @@ func (in *Inspector) observable(o *value.Object, key string) bool {
 		return false
 	}
 	n := in.ClassName(value.FromObject(o))
-	return n == "Request" || n == "Response"
+	if n == "Request" || n == "Response" {
+		return true
+	}
+	for _, name := range []string{"Request", "Response"} { // the page may have its own
+		if f, err := ignition.GetV(in.Context(), in.Isolate, in.global.Self(), name); err == nil && f.IsObject() && !in.OfHost(f) {
+			if is, err := ignition.InstanceOf(in.Context(), in.Isolate, value.FromObject(o), f); err == nil && is {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Private are the fields and accessors with a # that v has.
@@ -802,11 +869,11 @@ func (in *Inspector) ScopesOf(env *value.Env) (l []Scope) {
 				return
 			}
 			v = v.Deref()
-			if v.Kind() == value.KindHole {
+			if n++; v.Kind() == value.KindHole {
+				in.lacks(o, name)
 				return
 			}
 			o.Set(name, v)
-			n++
 		}
 		for i, name := range e.Info.Names {
 			if i < len(e.Slots) {
@@ -838,8 +905,10 @@ func (in *Inspector) ScopesOf(env *value.Env) (l []Scope) {
 		for _, name := range in.LexicalNames() {
 			if v := in.cells[name].V; v.Kind() != value.KindHole {
 				o.Set(name, v)
-				n++
+			} else {
+				in.lacks(o, name)
 			}
+			n++
 		}
 		if n > 0 {
 			l = append(l, Scope{Type: "script", Object: value.FromObject(o)})
@@ -876,6 +945,14 @@ func (in *Inspector) LexicalNames() []string {
 // Script is one that has run, or is about to.
 type Script = ignition.Source
 
+// Numbers are the last ones that were given to scripts, and to what a debugger names.
+type Numbers struct{ script, breakpoint, function, chain int }
+
+// CountWith has the numbers go on from those of n, which other engines count with too: those
+// of a page and of the frames in it. It is for an engine that has run none of the page's
+// scripts yet.
+func (iso *Isolate) CountWith(n *Numbers) { iso.numbers = n }
+
 // numbered gives src its number and keeps it for Scripts as long as it is in use.
 func (iso *Isolate) numbered(src *Script) {
 	if src.ID != 0 {
@@ -886,12 +963,31 @@ func (iso *Isolate) numbered(src *Script) {
 		src.ID = iso.lastHidden
 		return
 	}
-	iso.lastScript = max(iso.lastScript, 2) + 1
-	src.ID = iso.lastScript
+	iso.numbers.script = max(iso.numbers.script, 2) + 1
+	src.ID = iso.numbers.script
 	if len(iso.sources) == cap(iso.sources) {
 		iso.sources = slices.DeleteFunc(iso.sources, func(p weak.Pointer[Script]) bool { return p.Value() == nil })
 	}
 	iso.sources = append(iso.sources, weak.Make(src))
+	iso.hold(src)
+}
+
+// hold keeps the last short scripts though nothing uses them any more: one without
+// functions is done when it has run, and tools that are opened later list it all the same
+// (in V8 its compilation cache has it). It costs little, as the document has the text too.
+func (iso *Isolate) hold(src *Script) {
+	const most = 256 << 10 // of their text
+	if src.FromEval || src.Caller != nil || src.Of != nil || len(src.Text) > most/4 {
+		return
+	}
+	iso.ran = append(iso.ran, src)
+	n := 0
+	for i, s := range slices.Backward(iso.ran) {
+		if n += len(s.Text) + 256; n > most {
+			iso.ran = append(iso.ran[:0:0], iso.ran[i+1:]...)
+			return
+		}
+	}
 }
 
 // Scripts are those of the page that are in use, in the order they came.
@@ -926,6 +1022,31 @@ func (in *Inspector) locate(f *value.Function, pc int) *Location {
 // LocationOf is where f begins, at its parameters or, for an event attribute, its code, or nil if it is of no script.
 func (in *Inspector) LocationOf(f *value.Function) *Location { return locationOf(f) }
 
+// paramsAt is where the parameters of a function begin, after its name, which may be
+// computed: [name()]() {}. It is 0 if there are none.
+func paramsAt(text string) int {
+	depth, quote := 0, byte(0)
+	for i := 0; i < len(text); i++ {
+		switch c := text[i]; {
+		case quote != 0:
+			if c == '\\' {
+				i++
+			} else if c == quote {
+				quote = 0
+			}
+		case c == '[':
+			depth++
+		case c == ']':
+			depth--
+		case depth > 0 && (c == '"' || c == '\'' || c == '`'):
+			quote = c
+		case c == '(' && depth <= 0:
+			return i
+		}
+	}
+	return max(strings.IndexByte(text, '('), 0)
+}
+
 func locationOf(f *value.Function) *Location {
 	b, ok := f.Bytecode.(*ignition.BytecodeArray)
 	if !ok || b.Src() == nil || b.Src().Internal {
@@ -937,9 +1058,7 @@ func locationOf(f *value.Function) *Location {
 		text = b.Src().Text[min(at, len(b.Src().Text)):]
 	}
 	if !f.IsArrow && !(f.IsClass && strings.HasPrefix(text, "class")) {
-		if i := strings.IndexByte(text, '('); i >= 0 {
-			at += i
-		}
+		at += paramsAt(text)
 	}
 	at = max(at, b.Src().Body)
 	line, col := b.Src().Line(min(at, len(b.Src().Text)))
@@ -979,22 +1098,22 @@ func (iso *Isolate) captureRunning(most int) (l []callSite) {
 		if c.Fn == nil || c.Fn.Bytecode == nil || iso.hiddenFrame(c.Fn) {
 			continue
 		}
-		l = append(l, callSite{fn: c.Fn, pc: c.PC, this: c.This, ctor: c.Ctor, index: -1})
+		l = append(l, iso.site(c))
 	}
 	return l
 }
 
 // Fault is where err comes from: the script, or nil, the line and column from 0, and
-// the functions that ran, which are only known of an Error.
-func (iso *Isolate) Fault(err error) (src *Script, line, col int, frames []Frame) {
+// the functions that ran and what led to them, which are only known of an Error.
+func (iso *Isolate) Fault(err error) (src *Script, line, col int, frames []Frame, led *Chain) {
 	err, iso = iso.Thrown(err)
 	var se *ast.SyntaxError
 	if errors.As(err, &se) {
-		return nil, se.Line - 1, max(se.Col-1, 0), nil
+		return nil, se.Line - 1, max(se.Col-1, 0), nil, nil
 	}
 	var je *ignition.JSException
 	if !errors.As(err, &je) {
-		return nil, 0, 0, nil
+		return nil, 0, 0, nil, nil
 	}
 	if o := je.Val.Obj(); je.Val.Kind() == value.KindObject && o != nil {
 		if t := traceOf(o); t != nil {
@@ -1004,21 +1123,33 @@ func (iso *Isolate) Fault(err error) (src *Script, line, col int, frames []Frame
 					sites = append(sites, s)
 				}
 			}
-			frames = iso.framesOf(sites)
+			frames, led = iso.framesOf(sites), t.led.alive()
 		}
+	}
+	if je.At == nowhere {
+		return &Script{ID: 1}, -1, -1, frames, led // V8's empty script
+	}
+	if je.At != nil && je.At.Source != nil {
+		return je.At.Source, je.At.Line - 1, je.At.Col - 1, frames, led
 	}
 	if b := je.Code; b != nil && b.Src() != nil && !b.Src().Internal {
 		_, _, line, col = position(b, je.PC)
-		return b.Src(), line - 1, col - 1, frames
+		return b.Src(), line - 1, col - 1, frames, led
 	}
 	if len(frames) > 0 {
-		return frames[0].Script, frames[0].Line, frames[0].Column, frames
+		return frames[0].Script, frames[0].Line, frames[0].Column, frames, led
 	}
 	if je.At != nil {
-		return nil, je.At.Line - 1, je.At.Col - 1, nil
+		return nil, je.At.Line - 1, je.At.Col - 1, nil, nil
 	}
-	return nil, 0, 0, nil
+	return nil, 0, 0, nil, nil
 }
 
-// Context is that of the latest call: for what tools ask between two.
-func (iso *Isolate) Context() Ctx { return iso.curCtx() }
+// Context is that of the call that runs, for what tools ask; between two it is that of the
+// latest, unless that has ended.
+func (iso *Isolate) Context() Ctx {
+	if iso.top == nil && iso.ctx != nil && iso.ctx.Err() != nil {
+		return context.Background()
+	}
+	return iso.curCtx()
+}

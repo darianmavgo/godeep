@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -82,6 +83,9 @@ fetch("`+other.URL+`/none").catch(done); fetch("`+other.URL+`/wrong").catch(done
 		return `CorsIssue {"clientSecurityState":{"initiatorIPAddressSpace":"Loopback","initiatorIsSecureContext":true,"localNetworkAccessRequestPolicy":"PermissionBlock"},"corsErrorStatus":{"corsError":"` + code + `","failedParameter":"` + parameter + `"},"initiatorOrigin":"` + at.URL + `/","isWarning":false,"request":{"url":"` + url + `"}}`
 	}
 	got := c.issues()
+	for i := range got {
+		got[i] = requestID.ReplaceAllString(got[i], "")
+	}
 	for _, want := range []string{
 		`QuirksModeIssue {"isLimitedQuirksMode":false,"url":"` + at.URL + `/"}`,
 		cors(other.URL+"/none", "MissingAllowOriginHeader", ""),
@@ -104,12 +108,6 @@ fetch("`+other.URL+`/none").catch(done); fetch("`+other.URL+`/wrong").catch(done
 	c.events = nil
 	b.Navigate(at.URL + "/forms")
 	b.tick()
-	if got := c.issues(); len(got) != 0 {
-		t.Errorf("a page without issues has %s", got)
-	}
-	if got := c.ask("Audits.checkFormsIssues", "{}"); got != `{"formIssues":[]}` {
-		t.Error(got)
-	}
 	want := []string{
 		`{"errorType":"FormLabelHasNeitherForNorNestedInputError","violatingNodeAttribute":""}`,
 		`{"errorType":"FormInputAssignedAutocompleteValueToIdOrNameAttributeError","violatingNodeAttribute":"name"}`,
@@ -125,7 +123,16 @@ fetch("`+other.URL+`/none").catch(done); fetch("`+other.URL+`/wrong").catch(done
 	for i := range want {
 		want[i] = "GenericIssue " + want[i]
 	}
-	if got := c.issues(); !slices.Equal(got, want) {
-		t.Errorf("forms: got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	// They come twice by themselves, and once more when asked for but for the labels'.
+	for _, want := range [][]string{append(slices.Clone(want), want...), want[:len(want)-2]} {
+		if got := c.issues(); !slices.Equal(got, want) {
+			t.Errorf("forms: got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
+		c.events = nil
+		if got := c.ask("Audits.checkFormsIssues", "{}"); got != `{"formIssues":[]}` {
+			t.Error(got)
+		}
 	}
 }
+
+var requestID = regexp.MustCompile(`"requestId":"1000\.\d+",`)

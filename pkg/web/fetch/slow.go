@@ -12,6 +12,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"godeep/board/clock"
 )
 
 // ErrOffline is what a request ends with while the developer tools have the tab offline.
@@ -92,7 +94,7 @@ func (t *watched) blocked() {
 	t.mu.Unlock()
 	t.ends(nil, ErrInspector)
 	if led && t.on() {
-		t.w.tell(&Ended{ID: t.id, Err: context.Canceled, At: time.Now()})
+		t.w.tell(&Ended{ID: t.id, Err: context.Canceled, At: clock.Now()})
 	}
 }
 
@@ -189,7 +191,7 @@ func (t *timed) wentOut() time.Time {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.now == nil || t.now.Sent.IsZero() {
-		return time.Now()
+		return clock.Now()
 	}
 	return t.now.Sent
 }
@@ -200,7 +202,7 @@ func (t *timed) stillSends() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.now != nil {
-		t.now.Sent = time.Now()
+		t.now.Sent = clock.Now()
 	}
 }
 
@@ -300,7 +302,7 @@ func newPace(c Conditions) *pace {
 		return max(time.Duration(packet/speed*float64(time.Second)), time.Microsecond)
 	}
 	c.Latency = max(c.Latency, 0)
-	return &pace{Conditions: c, begun: time.Now(), down: lane{tick: tick(c.Down)}, up: lane{tick: tick(c.Up)}}
+	return &pace{Conditions: c, begun: clock.Now(), down: lane{tick: tick(c.Down)}, up: lane{tick: tick(c.Up)}}
 }
 
 // wait returns when bytes are through, and how many less than none are left then, which

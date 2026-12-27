@@ -407,8 +407,8 @@ func TestDecodedImageLRUCacheHitAndEviction(t *testing.T) {
 	}
 	defer p2.Close()
 
-	if got := hits.Load(); got != 1 {
-		t.Fatalf("/logo.png fetched %d times across two pages; want 1 (decoded image LRU cache hit)", got)
+	if got := hits.Load(); got != 2 { // it says nothing of how long it may be kept
+		t.Fatalf("/logo.png fetched %d times by two pages; want 2", got)
 	}
 	if !hasExact(renderPage(p2), magenta) {
 		t.Fatal("cached image not painted on second page")
@@ -419,19 +419,19 @@ func TestDecodedImageLRUCacheHitAndEviction(t *testing.T) {
 	imgA := image.NewNRGBA(image.Rect(0, 0, 10, 10))
 	imgB := image.NewNRGBA(image.Rect(0, 0, 10, 10))
 	imgC := image.NewNRGBA(image.Rect(0, 0, 10, 10))
-	small.put("http://ex/a.png", imgA)
-	small.put("http://ex/b.png", imgB)
-	if _, ok := small.get("http://ex/a.png"); !ok { // promote a.png
+	small.put([32]byte{'a'}, imgA)
+	small.put([32]byte{'b'}, imgB)
+	if _, ok := small.get([32]byte{'a'}); !ok { // promote a.png
 		t.Fatal("a.png missing before eviction")
 	}
-	small.put("http://ex/c.png", imgC) // should evict b.png (LRU)
-	if _, ok := small.get("http://ex/b.png"); ok {
+	small.put([32]byte{'c'}, imgC) // should evict b.png (LRU)
+	if _, ok := small.get([32]byte{'b'}); ok {
 		t.Fatal("b.png should have been evicted as LRU")
 	}
-	if _, ok := small.get("http://ex/a.png"); !ok {
+	if _, ok := small.get([32]byte{'a'}); !ok {
 		t.Fatal("a.png should remain in cache")
 	}
-	if _, ok := small.get("http://ex/c.png"); !ok {
+	if _, ok := small.get([32]byte{'c'}); !ok {
 		t.Fatal("c.png should be in cache")
 	}
 }

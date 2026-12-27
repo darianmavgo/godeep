@@ -197,7 +197,15 @@ func (iso *Isolate) resolvers3(o *value.Object) (resolve, reject func(ctx Ctx, v
 			iso.settle(p, value.PromiseFulfilled, v)
 			return
 		}
+		var from *value.JSPromise
+		if iso.dbg != nil && iso.isPromise(v) {
+			from = v.Obj().PromiseData()
+			iso.dbg.leads(from, p)
+		}
 		iso.EnqueueMicrotask(func(ctx Ctx) {
+			if from != nil && iso.dbg != nil {
+				delete(iso.dbg.outer, from)
+			}
 			res, rej := iso.resolvers(o)
 			if then.Fn() != nil && then.Fn() == iso.intr["PromiseThen"].Fn() && iso.isPromise(v) {
 				if c, err := iso.speciesCtor(ctx, v); err == nil && (c.Kind() == kindUndef || c.Fn() == iso.promiseCtor) {
@@ -288,7 +296,17 @@ func (iso *Isolate) Await(ctx Ctx, v V, waiter *ignition.CallInfo, done func(ctx
 	if err != nil {
 		return err
 	}
-	iso.react(p.Obj().PromiseData(), func(ctx Ctx, s value.PromiseState, v V) { done(ctx, v, s == value.PromiseRejected) })
+	var t *Task
+	if waiter != nil {
+		t = iso.awaitTask()
+	}
+	iso.react(p.Obj().PromiseData(), func(ctx Ctx, s value.PromiseState, v V) {
+		if t != nil {
+			defer iso.finish(t)
+			iso.start(t)
+		}
+		done(ctx, v, s == value.PromiseRejected)
+	})
 	if waiter != nil {
 		iso.waits(p.Obj().PromiseData(), waiter)
 	}
@@ -382,7 +400,12 @@ func (iso *Isolate) then(p *value.JSPromise, onF, onR V, cp *capability) {
 			iso.waits(p, promiseLink{next: next, caught: onR.IsCallable() && !passing})
 		}()
 	}
+	t := iso.thenTask()
 	iso.react(p, func(ctx Ctx, s value.PromiseState, v V) {
+		if t != nil {
+			defer iso.finish(t)
+			iso.start(t)
+		}
 		h := onF
 		if s == value.PromiseRejected {
 			h = onR
@@ -634,8 +657,8 @@ func (iso *Isolate) installPromise() {
 		iso.then(this.Obj().PromiseData(), arg(a, 0), arg(a, 1), cp)
 		return cp.promise, nil
 	})
-	iso.method(p, "catch", 1, func(ctx Ctx, this V, a []V) (V, error) { return iso.invoke(ctx, this, "then", V{}, arg(a, 0)) })
-	iso.method(p, "finally", 1, func(ctx Ctx, this V, a []V) (V, error) {
+	iso.intr["PromiseCatch"] = iso.method(p, "catch", 1, func(ctx Ctx, this V, a []V) (V, error) { return iso.invoke(ctx, this, "then", V{}, arg(a, 0)) })
+	iso.intr["PromiseFinally"] = iso.method(p, "finally", 1, func(ctx Ctx, this V, a []V) (V, error) {
 		if !this.IsObject() {
 			return V{}, iso.typeError("Promise.prototype.finally called on a non-object")
 		}

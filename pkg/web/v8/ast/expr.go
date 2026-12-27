@@ -14,7 +14,7 @@ func ParseExpr(src string) (e Expr, err error) {
 			e, err = nil, se
 		}
 	}()
-	p := &parser{lex: NewLexer(src), src: src, cover: -1, dup: -1}
+	p := &parser{lex: NewLexer(src), src: src, cover: -1, dup: -1, private: true}
 	p.fn = &fnState{isFn: true, superProp: true, superCall: true, async: strings.Contains(src, "await "), generator: strings.Contains(src, "yield ")}
 	p.next()
 	e = p.expr()

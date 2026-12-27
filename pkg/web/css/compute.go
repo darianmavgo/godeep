@@ -26,6 +26,7 @@ type BoxShadow struct {
 
 type Style struct {
 	on                      *Screen // what it was computed for; not a part of what it says
+	starting                bool    // with the rules of @starting-style
 	Display                 string
 	Color                   color.NRGBA
 	Shades                  map[propID]*shade // the colors that aren't one of the old ones, as they were written
@@ -36,7 +37,7 @@ type Style struct {
 	HasBG                   bool
 	BG                      []BGLayer // the pictures over the color
 	Masks                   []BGLayer
-	MaskOp                  string      // how masks are put together: add, subtract, intersect or exclude
+	MaskOp                  string      // how masks are put together: add, subtract, intersect or exclude, or the older words
 	TextFill                color.NRGBA // what text is painted with, if HasFill
 	HasFill                 bool
 	KeepScroll              bool      // overscroll-behavior: the page doesn't scroll on when it is at its end
@@ -151,6 +152,7 @@ type Style struct {
 	BorderWidth          [4]float64 // pixels
 	BorderColor          color.NRGBA
 	BorderColors         [4]color.NRGBA // top right bottom left
+	carved               uint8          // of the sides whose color is currentcolor, those that look carved: that is drawn in a gray
 	BorderStyles         [4]LineStyle   // of sides that have a width
 	BorderRadius         Length         // of all corners, unless CornersDiffer
 	CornerRadius         [4]Length      // top left, top right, bottom right, bottom left
@@ -553,7 +555,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	if pseudoElem == "" {
 		if dir := dirOf(n); dir != "" {
 			consider(&Decl{Prop: "direction", Value: dir}, OriginAuthor, [3]int{0, 0, 0}, -2)
-			consider(&Decl{Prop: "unicode-bidi", Value: "isolate"}, OriginUA, [3]int{0, 0, 0}, -2)
+			consider(&Decl{Prop: "unicode-bidi", Value: isolation(n)}, OriginUA, [3]int{0, 0, 0}, -2)
 		}
 		if n.HasAttr("bgcolor") {
 			switch n.Tag {
@@ -655,7 +657,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			imgHints(n, func(prop, val string) { consider(&Decl{Prop: prop, Value: val}, OriginAuthor, [3]int{0, 0, 0}, -2) })
 		}
 		if n.Tag == "iframe" {
-			if b := strings.ToLower(strings.TrimSpace(n.Get("frameborder"))); b == "0" || b == "no" {
+			if n.HasAttr("frameborder") && leadingInt(n.Get("frameborder")) == 0 {
 				for _, side := range [4]string{"top", "right", "bottom", "left"} {
 					consider(&Decl{Prop: "border-" + side + "-width", Value: "0"}, OriginAuthor, [3]int{0, 0, 0}, -2)
 				}
@@ -1909,15 +1911,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	st.Masks = layersOf(st.Masks, maskIDs, has, strVal, pictures(propMaskImage))
 	if has(propMaskComposite) {
 		op, _, _ := strings.Cut(strings.ToLower(strVal(propMaskComposite)), ",")
-		switch op = strings.TrimSpace(op); op {
-		case "xor":
-			op = "exclude"
-		case "source-in":
-			op = "intersect"
-		case "source-out":
-			op = "subtract"
-		}
-		st.MaskOp = op
+		st.MaskOp = strings.TrimSpace(op)
 	}
 	if has(propOverflowAnchor) {
 		st.NoAnchor = strings.EqualFold(strings.TrimSpace(strVal(propOverflowAnchor)), "none")
@@ -2070,6 +2064,16 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		} else {
 			st.TextAlign = preparseDecl("text-align", strVal(propTextAlign)).strVal
 		}
+		if strings.HasSuffix(st.TextAlign, "match-parent") {
+			if st.TextAlign = parent.TextAlign; strings.HasPrefix(parent.AlignWord, "-") {
+				st.TextAlign = parent.AlignWord
+			}
+		}
+		if st.TextAlign == "-internal-center" { // of a th: only if nothing says how its row is aligned
+			if st.TextAlign = "center"; parent.AlignWord != "start" {
+				st.TextAlign = or(parent.AlignWord, parent.TextAlign)
+			}
+		}
 		if st.AlignWord = ""; st.TextAlign == "start" || st.TextAlign == "end" || st.TextAlign[0] == '-' {
 			st.AlignWord = st.TextAlign
 		}
@@ -2164,6 +2168,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	}
 	st.computeBorders(has, strVal, wins[:])
 	st.BorderColor = st.Color
+	st.carved = 0
 	w, _, _ := tableBorder(n)
 	own := w != "" // that of a table by its attribute is the text's
 	if has(propBorderColor) {
@@ -2186,6 +2191,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		case LineInset, LineOutset, LineRidge, LineGroove:
 			if !own { // one that looks carved isn't of the text's color
 				st.BorderColors[i] = color.NRGBA{238, 238, 238, 255}
+				st.carved |= 1 << i
 			}
 		}
 	}

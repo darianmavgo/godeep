@@ -7,7 +7,6 @@ import (
 	"log"
 	"net/url"
 	"runtime"
-	"strings"
 	"sync"
 
 	"godeep/pkg/settings"
@@ -44,9 +43,18 @@ type Window struct {
 	// Menu opens a menu at a point of the frontend's page, and answers with
 	// Frontend.MenuChose and then MenuShut, or only the latter.
 	Menu     func(x, y float64, items []MenuItem)
-	Inspects func(address string)                     // the page inspected, for the title "DevTools - ADDRESS"
-	Loaded   func()                                   // the frontend can be shown
-	Save     func(name string, data []byte, ask bool) // keeps a file
+	Inspects func(address string) // the page inspected, for the title "DevTools - ADDRESS"
+	Loaded   func()               // the frontend can be shown
+	// Live, if not nil, gets the frontend while its page still loads, as
+	// content.Options.OnLive.
+	Live func(*Frontend) func(do func()) bool
+	// Save writes a file, for which the frontend has a name of its own or an address. ask
+	// has the person say where it goes though they have said it before. done is told its
+	// path, "" if they changed their mind. Append adds to one that was saved, and SaveEnd
+	// says that nothing more comes. done may be called on any goroutine.
+	Save    func(address string, data []byte, ask bool, done func(path string))
+	Append  func(address string, data []byte, done func())
+	SaveEnd func(address string)
 }
 
 // MenuItem is an entry of a menu: an item, a checkbox, a separator or a subMenu.
@@ -166,6 +174,9 @@ func Open(ctx context.Context, opt content.Options, t Target, win Window, panel 
 	opt.Fetcher = own
 	opt.WallClock = true
 	opt.Prepare = f.prepare
+	if win.Live != nil {
+		opt.OnLive = func(*content.Page) func(func()) bool { return win.Live(f) }
+	}
 	f.Session = NewTabSession(t, func(m []byte) { f.protocol(m) })
 	q := url.Values{"targetType": {"tab"}, "can_dock": {fmt.Sprint(win.SetDocked != nil)}}
 	if panel != "" {
@@ -176,6 +187,8 @@ func Open(ctx context.Context, opt content.Options, t Target, win Window, panel 
 		f.Session.Close()
 		return nil, err
 	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.Page = p
 	return f, nil
 }
@@ -427,14 +440,24 @@ func (f *Frontend) message(method string, params []json.RawMessage) (answer any,
 		// Of Chromium's themes Gomium has the default one, and that for incognito windows.
 		return map[string]any{"channel": "stable", "isOffTheRecord": f.win.OffRecord, "userColorSource": "baseline-default",
 			"devToolsAdsPanel": map[string]any{"enabled": true}, "deviceBoundSessionsDebugging": map[string]any{"enabled": true},
-			"devToolsAnimationStylesInStylesTab": map[string]any{"enabled": true}}, true
+			"devToolsEnableDurableMessages":      map[string]any{"enabled": true},
+			"devToolsAnimationStylesInStylesTab": map[string]any{"enabled": true}, "devToolsSourceMapScopesInSourcesPanel": map[string]any{"enabled": true},
+			"devToolsFlexibleLayout": map[string]any{"verticalDrawerEnabled": true}, "devToolsJpegXlImageFormat": map[string]any{"enabled": true},
+			"devToolsComments": map[string]any{"enabled": true}, "caretBlinkInterval": 530}, true
 	case "requestFileSystems":
 		f.tell("fileSystemsLoaded", []any{})
 	case "loadNetworkResource":
 		return f.resource(str(0)), true
 	case "save":
-		name := str(0)
-		f.save(name, str(1), yes(2), yes(3))
+		f.save(str(0), str(1), yes(2), yes(3))
+	case "append":
+		if address := str(0); f.win.Append != nil {
+			f.win.Append(address, []byte(str(1)), func() { f.tell("appendedToURL", address) })
+		}
+	case "close":
+		if f.win.SaveEnd != nil {
+			f.win.SaveEnd(str(0))
+		}
 	case "canShowSurvey":
 		return map[string]any{"canShowSurvey": false}, true
 	}
@@ -466,9 +489,13 @@ func (f *Frontend) save(address, text string, ask, coded bool) {
 		}
 		data = b
 	}
-	name := address[strings.LastIndexAny(address, `/\`)+1:]
-	f.win.Save(name, data, ask)
-	f.tell("savedURL", address, name)
+	f.win.Save(address, data, ask, func(path string) {
+		if path == "" {
+			f.tell("canceledSaveURL", address)
+		} else {
+			f.tell("savedURL", address, path)
+		}
+	})
 }
 
 func (f *Frontend) prefer(name, value string, gone bool) {

@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf16"
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/v8"
@@ -47,6 +46,7 @@ type debugger struct {
 	contexts  []string          // whose scripts are ignored
 
 	skip, enter map[int][]v8.Spot // for the step that goes on
+	depth       int               // of the chains of calls that this client wants
 	waits       bool              // at the beginning of a script
 	why         []because
 }
@@ -54,6 +54,7 @@ type debugger struct {
 // script is one that a client has been told of.
 type script struct {
 	*v8.Script
+	e                    *engine
 	url, sourceMap, hash string
 	named, failed        bool // by a comment in it
 }
@@ -199,10 +200,10 @@ func (d *debugger) attach() {
 		return
 	}
 	d.w, d.h = w, h
-	h.attach(d, w.in.Isolate)
+	h.attach(d)
 	d.exceptions()
-	for _, s := range w.in.Scripts() {
-		d.parsed(s, false)
+	for _, e := range h.all() {
+		d.came(e)
 	}
 	if d.active {
 		h.activate(1)
@@ -212,6 +213,28 @@ func (d *debugger) attach() {
 	}
 }
 
+// came tells of the scripts that e has.
+func (d *debugger) came(e *engine) {
+	defer d.h.in(e)()
+	for _, s := range e.iso.Scripts() {
+		d.parsed(s, false)
+	}
+}
+
+// here is the world whose script runs or has stopped, else that of the page. It is nil if
+// this client hasn't been told of the frame yet.
+func (d *debugger) here() *world {
+	if d.h.at == nil || d.h.at.page == d.w.page {
+		return d.w
+	}
+	for _, w := range d.s.run.frames {
+		if w.page == d.h.at.page {
+			return w
+		}
+	}
+	return nil
+}
+
 func (d *debugger) detach() {
 	h := d.h
 	if h == nil {
@@ -219,7 +242,7 @@ func (d *debugger) detach() {
 	}
 	if !h.left.Load() {
 		for id := range d.names {
-			h.d.RemoveBreakpoint(id)
+			h.removeBreakpoint(id)
 		}
 		if d.active {
 			h.activate(-1)
@@ -239,6 +262,10 @@ func (d *debugger) disable() {
 		d.on = false
 		d.detach()
 		d.clear()
+		d.depth = 0
+		if h := d.s.shared.Load(); h != nil {
+			h.chain()
+		}
 	}
 }
 
@@ -272,44 +299,36 @@ func locate(s *v8.Script, p v8.Spot) *location {
 
 // parsed tells of a new script (didParseSource).
 func (d *debugger) parsed(s *v8.Script, failed bool) {
-	if d.scripts[s.ID] != nil {
+	w := d.here()
+	if d.scripts[s.ID] != nil || w == nil {
 		return
 	}
-	rt := d.w.page.Runtime
-	x := &script{Script: s, url: s.Magic("sourceURL"), sourceMap: s.Magic("sourceMappingURL"), failed: failed}
+	rt := w.page.Runtime
+	x := &script{Script: s, e: d.h.at, url: s.Magic("sourceURL"), sourceMap: s.Magic("sourceMappingURL"), failed: failed}
 	name := rt.AddressOf(s)
 	if x.named = x.url != ""; !x.named {
 		x.url = name
 	}
-	text := utf16.Encode([]rune(s.Text))
-	bytes := make([]byte, 0, 2*len(text))
-	for _, u := range text {
-		bytes = append(bytes, byte(u), byte(u>>8))
-	}
-	sum := sha256.Sum256(bytes)
+	sum := sha256.Sum256([]byte(s.Text)) // Script::GetScriptHash
 	x.hash = hex.EncodeToString(sum[:])
 	d.scripts[s.ID] = x
-	d.h.d.ForgetIgnored()
+	x.e.d.ForgetIgnored()
 	end := v8.PlaceOf(s, len(s.Text))
 	e := map[string]any{"scriptId": strconv.Itoa(s.ID), "url": x.url, "startLine": s.AtLine, "startColumn": s.AtCol,
-		"endLine": end.Line, "endColumn": end.Column, "executionContextId": d.w.id, "hash": x.hash, "buildId": s.Magic("debugId"),
-		"sourceMapURL": x.sourceMap, "length": len(text), "scriptLanguage": "JavaScript", "embedderName": name}
+		"endLine": end.Line, "endColumn": end.Column, "executionContextId": w.id, "hash": x.hash, "buildId": s.Magic("debugId"),
+		"sourceMapURL": x.sourceMap, "length": value.UTF16Len(s.Text), "hasSourceURL": x.named, "isModule": s.Module, "scriptLanguage": "JavaScript", "embedderName": name}
 	if d.s.worker() == nil {
-		e["executionContextAuxData"] = map[string]any{"isDefault": true, "type": "default", "frameId": d.s.FrameID()}
+		id, _ := d.s.run.frameOf(w)
+		e["executionContextAuxData"] = map[string]any{"isDefault": true, "type": "default", "frameId": id}
 	}
-	if x.named {
-		e["hasSourceURL"] = true
-	}
-	if s.Module {
-		e["isModule"] = true
-	}
-	if t := trace(rt, d.w.in.PageFrames(1)); t != nil {
+	if t := trace(rt, w.in.PageFrames(1), w.in.LedHere()); t != nil {
 		e["stackTrace"] = t
 	}
 	if failed {
 		d.s.Event("Debugger.scriptFailedToParse", e)
 		return
 	}
+	e["isLiveEdit"] = false
 	type resolved struct {
 		ID string    `json:"breakpointId"`
 		At *location `json:"location"`
@@ -346,7 +365,7 @@ func (d *debugger) atStart(x *script, end v8.Spot) {
 			return
 		}
 	}
-	if b := d.h.d.SetFirst(x.Script); b != nil {
+	if b := x.e.d.SetFirst(x.Script); b != nil {
 		d.names[b.ID] = id
 		d.ids[id] = append(d.ids[id], b.ID)
 	}
@@ -430,10 +449,10 @@ func (d *debugger) matches(x *script, kind int, selector string) bool {
 
 // set sets one in x, and returns where it is now.
 func (d *debugger) set(id string, x *script, condition string, at v8.Spot) *location {
-	if x == nil || x.failed {
+	if x == nil || x.failed || x.e.d == nil {
 		return nil
 	}
-	b := d.h.d.SetBreakpoint(x.Script, at, condition)
+	b := x.e.d.SetBreakpoint(x.Script, at, condition)
 	if b == nil {
 		return nil
 	}
@@ -592,13 +611,14 @@ func (d *debugger) setOnCall(c *Call) (any, error) {
 	if err := c.Bind(&in); err != nil {
 		return nil, err
 	}
-	_, o, err := d.s.run.object(in.Object)
+	w, o, err := d.s.run.object(in.Object)
 	if err != nil {
 		return nil, err
 	}
 	if o.v.Kind() != value.KindFunction {
 		return nil, errors.New("Could not find function with given id")
 	}
+	defer d.h.in(d.h.come(w.page))()
 	id, ok := d.onFunction(o.v.Fn(), byEntry, in.Condition)
 	if !ok {
 		return nil, errBreakpointThere
@@ -646,9 +666,23 @@ func (d *debugger) remove(c *Call) (any, error) {
 	return nil, nil
 }
 
+// command is debug(), monitor() and what ends them, in the console.
+func (d *debugger) command(w *world, what string, fn *value.Function, condition value.Value) {
+	defer d.h.in(d.h.come(w.page))()
+	kind := byDebug
+	if strings.HasSuffix(what, "monitor") {
+		kind = byMonitor
+	}
+	if strings.HasPrefix(what, "un") {
+		d.removeID(fmt.Sprintf("%d:%d", kind, d.h.d.Number(fn)))
+		return
+	}
+	d.onFunction(fn, kind, condition.ToString())
+}
+
 func (d *debugger) removeID(id string) {
 	for _, n := range d.ids[id] {
-		d.h.d.RemoveBreakpoint(n)
+		d.h.removeBreakpoint(n)
 		delete(d.names, n)
 	}
 	delete(d.ids, id)
@@ -686,8 +720,8 @@ func (d *debugger) possible(c *Call) (any, error) {
 		Type string `json:"type,omitempty"`
 	}
 	l := []breakLocation{}
-	if !x.failed {
-		found, _ := d.h.d.Breakable(x.Script, from, to, in.One)
+	if !x.failed && x.e.d != nil {
+		found, _ := x.e.d.Breakable(x.Script, from, to, in.One)
 		for _, b := range found[:min(len(found), 1000)] {
 			e := breakLocation{location: *locate(x.Script, b.Spot)}
 			switch b.Kind {
@@ -758,9 +792,11 @@ func (d *debugger) setPauseOn(c *Call) (any, error) {
 
 func (d *debugger) exceptions() {
 	if d.h != nil {
-		d.h.d.Caught = d.pauseOn == "all" || d.pauseOn == "caught"
-		d.h.d.Uncaught = d.pauseOn == "all" || d.pauseOn == "uncaught"
-		d.h.d.Tune()
+		d.h.debuggers(func(e *v8.Debugger) {
+			e.Caught = d.pauseOn == "all" || d.pauseOn == "caught"
+			e.Uncaught = d.pauseOn == "all" || d.pauseOn == "uncaught"
+			e.Tune()
+		})
 	}
 }
 
@@ -792,7 +828,7 @@ func (d *debugger) ignores(s *v8.Script, from, to v8.Spot) bool {
 	if x.url != "" && d.pattern != nil && finds(d.pattern, x.url) || d.anonymous && x.url == "" {
 		return true
 	}
-	if len(d.contexts) > 0 && slices.Contains(d.contexts, d.s.run.unique(d.w)) {
+	if len(d.contexts) > 0 && d.here() != nil && slices.Contains(d.contexts, d.s.run.unique(d.here())) {
 		return true
 	}
 	return within(d.ranges[s.ID], from, to)
@@ -806,7 +842,7 @@ func (d *debugger) skips(s *v8.Script, p v8.Spot) bool {
 
 func (d *debugger) forget() {
 	if d.h != nil {
-		d.h.d.ForgetIgnored()
+		d.h.debuggers((*v8.Debugger).ForgetIgnored)
 	}
 }
 
@@ -932,8 +968,8 @@ func (d *debugger) pause(*Call) (any, error) {
 	case d.h.first:
 		d.h.pauses = true
 	case d.h.paused:
-	case d.h.d.CanPause():
-		d.w.in.Ask(v8.AskPause)
+	case d.h.running() != nil:
+		d.h.running().iso.Ask(v8.AskPause)
 	default:
 		d.why = append(d.why, because{"other", nil})
 		d.h.atNextCall(true)
@@ -943,7 +979,7 @@ func (d *debugger) pause(*Call) (any, error) {
 
 // goesOn is what all that let the script go on do first.
 func (d *debugger) goesOn() {
-	d.w.release("backtrace")
+	d.here().release("backtrace")
 	d.waits = false
 }
 
@@ -997,6 +1033,7 @@ func (d *debugger) stepInto(c *Call) (any, error) {
 	d.skip = skip
 	d.goesOn()
 	d.h.d.StepNext(v8.StepInto, false)
+	d.h.d.StepIntoTask(in.Async)
 	d.h.goOn(false)
 	return nil, nil
 }
@@ -1019,11 +1056,11 @@ func (d *debugger) continueTo(c *Call) (any, error) {
 	}
 	failed := errors.New("Cannot continue to specified location")
 	x := d.scripts[scriptNumber(in.At.Script)]
-	if x == nil || x.failed {
+	if x == nil || x.failed || x.e.d == nil {
 		return nil, failed
 	}
 	d.skip = nil
-	b := d.h.d.SetBreakpoint(x.Script, in.At.place(), "")
+	b := x.e.d.SetBreakpoint(x.Script, in.At.place(), "")
 	if b == nil {
 		return nil, failed
 	}
@@ -1092,8 +1129,8 @@ type debugScope struct {
 
 func (d *debugger) scopes(f *v8.DebugFrame) ([]debugScope, error) {
 	l := []debugScope{}
-	for _, s := range f.Scopes(d.w.in) {
-		o, err := d.w.remote(s.Object, "backtrace", idOnly)
+	for _, s := range f.Scopes(d.here().in) {
+		o, err := d.here().remote(s.Object, "backtrace", idOnly)
 		if err != nil {
 			return nil, err
 		}
@@ -1114,17 +1151,17 @@ func (d *debugger) scopes(f *v8.DebugFrame) ([]debugScope, error) {
 func (d *debugger) frames() []debugFrame {
 	l := []debugFrame{}
 	for i, f := range d.h.d.Frames() {
-		x := debugFrame{ID: fmt.Sprintf("%d.%d.%d", 1, d.w.id, i), Function: f.Name(), At: locate(f.Script, v8.Spot{Line: f.Line, Column: f.Column}), CanRestart: f.CanRestart()}
+		x := debugFrame{ID: fmt.Sprintf("%d.%d.%d", 1, d.here().id, i), Function: f.Name(), At: locate(f.Script, v8.Spot{Line: f.Line, Column: f.Column}), CanRestart: f.CanRestart()}
 		x.Start = locate(f.Script, f.Start())
 		var err error
 		if x.Scopes, err = d.scopes(f); err != nil {
 			return []debugFrame{}
 		}
-		if x.This, err = d.w.remote(f.This(), "backtrace", idOnly); err != nil {
+		if x.This, err = d.here().remote(f.This(), "backtrace", idOnly); err != nil {
 			return []debugFrame{}
 		}
 		if v, ok := f.Returns(); ok {
-			x.Returns, _ = d.w.remote(v, "backtrace", idOnly)
+			x.Returns, _ = d.here().remote(v, "backtrace", idOnly)
 		}
 		l = append(l, x)
 	}
@@ -1146,7 +1183,7 @@ func (d *debugger) stopped(p *v8.Pause) {
 			if p.Why&v8.ForRejection != 0 {
 				b.reason = "promiseRejection"
 			}
-			if o, err := d.w.remote(p.Exception, "backtrace", idOnly); err == nil {
+			if o, err := d.here().remote(p.Exception, "backtrace", idOnly); err == nil {
 				b.data = struct {
 					*RemoteObject
 					Uncaught bool `json:"uncaught"`
@@ -1197,7 +1234,11 @@ func (d *debugger) stopped(p *v8.Pause) {
 }
 
 func (d *debugger) told(e map[string]any) {
-	d.w.page.Runtime.Mute(func() { e["callFrames"] = d.frames() })
+	rt := d.here().page.Runtime
+	if c := rt.V8().CurrentChain(); c != nil {
+		e["asyncStackTrace"] = ledBy(rt, c, rt.V8().ChainDepth()-1)
+	}
+	d.here().page.Runtime.Mute(func() { e["callFrames"] = d.frames() })
 	d.s.Event("Debugger.paused", e)
 }
 
@@ -1233,7 +1274,7 @@ func (d *debugger) frame(id string) (*v8.DebugFrame, int, error) {
 			return nil, 0, errors.New("Invalid call frame id")
 		}
 	}
-	if n[0] != 1 || n[1] != d.w.id {
+	if n[0] != 1 || n[1] != d.here().id {
 		return nil, 0, errors.New("Cannot find context with specified id")
 	}
 	f := d.h.d.Frames()
@@ -1276,23 +1317,34 @@ func (d *debugger) evaluate(c *Call) (result any, err error) {
 	if err != nil {
 		return nil, err
 	}
-	if in.Scope != nil && (*in.Scope < 0 || *in.Scope >= len(f.Scopes(d.w.in))) {
-		return nil, errors.New("Could not find scope with given number")
+	var at *v8.FrameScope
+	if in.Scope != nil {
+		l := f.Scopes(d.here().in)
+		if *in.Scope < 0 || *in.Scope >= len(l) {
+			return nil, errors.New("Could not find scope with given number")
+		}
+		if *in.Scope > 0 {
+			at = &l[*in.Scope]
+		}
 	}
-	w := d.w
+	w := d.here()
 	var v value.Value
 	var failed error
 	e := w.do(in.Silent || in.Pure, time.Duration(in.Timeout*float64(time.Millisecond)), func(ctx context.Context) {
 		if in.API {
-			defer d.s.run.lend(ctx, w)()
+			defer d.s.run.lend(ctx, w, false)()
 		}
 		if in.Pure {
-			v, failed = f.Pure(ctx, w.in, in.Expression)
+			v, failed = w.in.Purely(func() (value.Value, error) { return f.EvalIn(ctx, in.Expression, at, nil) })
 			return
 		}
-		v, failed = f.Eval(ctx, in.Expression, nil)
+		v, failed = f.EvalIn(ctx, in.Expression, at, nil)
 	}, func() {
-		result, err = d.s.run.wrapped(w, v, failed, in.group(), wrapAs(in.ByValue, in.Preview))
+		show := d.s.run.wrapped
+		if in.Pure {
+			show = d.s.run.wrappedPure
+		}
+		result, err = show(w, v, failed, in.group(), wrapAs(in.ByValue, in.Preview))
 	})
 	if e != nil {
 		return nil, e
@@ -1315,12 +1367,12 @@ func (d *debugger) setVariable(c *Call) (any, error) {
 		return nil, err
 	}
 	done := false
-	d.w.page.Runtime.Do(false, 0, func(ctx context.Context) {
+	d.here().page.Runtime.Do(false, 0, func(ctx context.Context) {
 		var v value.Value
-		if v, err = d.s.run.argument(ctx, d.w, in.Value); err != nil {
+		if v, err = d.s.run.argument(ctx, d.here(), in.Value); err != nil {
 			return
 		}
-		l := f.Scopes(d.w.in)
+		l := f.Scopes(d.here().in)
 		if in.Scope < 0 || in.Scope >= len(l) {
 			err = errors.New("Could not find scope with given number")
 			return
@@ -1348,9 +1400,9 @@ func (d *debugger) setReturn(c *Call) (any, error) {
 		return nil, errors.New("Could not update return value at non-return position")
 	}
 	var err error
-	d.w.page.Runtime.Do(false, 0, func(ctx context.Context) {
+	d.here().page.Runtime.Do(false, 0, func(ctx context.Context) {
 		var v value.Value
-		if v, err = d.s.run.argument(ctx, d.w, in.Value); err == nil {
+		if v, err = d.s.run.argument(ctx, d.here(), in.Value); err == nil {
 			l[0].SetReturn(v)
 		}
 	})
@@ -1359,15 +1411,24 @@ func (d *debugger) setReturn(c *Call) (any, error) {
 
 func (d *debugger) stackTrace(c *Call) (any, error) {
 	var in struct {
-		ID struct {
-			ID string `json:"id"`
-		} `json:"stackTraceId"`
+		ID stackID `json:"stackTraceId"`
 	}
 	if err := c.Bind(&in); err != nil {
 		return nil, err
 	}
-	if _, err := strconv.ParseInt(in.ID.ID, 10, 64); err != nil {
+	n, err := strconv.ParseInt(in.ID.ID, 10, 64)
+	if a, b := int64(0), int64(0); in.ID.Debugger != "" && err == nil {
+		_, err = fmt.Sscanf(in.ID.Debugger, "%d.%d", &a, &b)
+	}
+	if err != nil || n == 0 {
 		return nil, errors.New("Invalid stack trace id")
+	}
+	if h := d.s.shared.Load(); h != nil && (in.ID.Debugger == "" || in.ID.Debugger == d.id()) {
+		for _, e := range h.all() {
+			if c := e.iso.Chain(int(n)); c != nil {
+				return map[string]any{"stackTrace": ledBy(e.page.Runtime, c, e.iso.ChainDepth())}, nil
+			}
+		}
 	}
 	return nil, errors.New("Stack trace with given id is not found")
 }
@@ -1381,6 +1442,10 @@ func (d *debugger) setDepth(c *Call) (any, error) {
 	}
 	if !d.on && !d.s.run.on {
 		return nil, errDebugOff
+	}
+	d.depth = in.Most
+	if h := d.s.shared.Load(); h != nil {
+		h.chain()
 	}
 	return nil, nil
 }

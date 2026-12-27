@@ -153,6 +153,18 @@ func (p *Page) markField() {
 // changedField has the caret and the selection of n painted again.
 func (p *Page) changedField() { p.sel.stale, p.frameDirty = true, true }
 
+// movedField is changedField after the person has changed n, or moved the caret in it:
+// scripts hear of that, unless the caret is where it was.
+func (p *Page) movedField(n *dom.Node, was *edit) {
+	p.changedField()
+	if e := p.editing(n); was != nil && e.from == was.from && e.to == was.to && e.back == was.back {
+		return
+	}
+	if p.Runtime != nil && p.JSDOM != nil {
+		_, _ = p.Runtime.Call("__fieldMoved", p.JSDOM.ID(n))
+	}
+}
+
 // pressField puts the caret where the button went down on the field n, or
 // selects a word, or everything.
 func (p *Page) pressField(n *dom.Node, docX, docY float64, extend bool) {
@@ -166,6 +178,7 @@ func (p *Page) pressField(n *dom.Node, docX, docY float64, extend bool) {
 		return
 	}
 	e.along = false
+	was := *e
 	near, char := t.At(docX, docY-p.boxIndex().ShownAt(n, p.view()))
 	p.press.field = n
 	s := &p.sel
@@ -181,7 +194,7 @@ func (p *Page) pressField(n *dom.Node, docX, docY float64, extend bool) {
 		p.press.from, p.press.to = p.fieldUnit(n, t, near, char)
 		e.from, e.to, e.back, e.reveal = p.press.from, p.press.to, false, true
 	}
-	p.changedField()
+	p.movedField(n, &was)
 }
 
 // fieldUnit is what one step of a selection takes in at a place.
@@ -220,7 +233,7 @@ func (p *Page) dragField(docX, docY float64) bool {
 		return false
 	}
 	e.reveal = true
-	p.changedField()
+	p.movedField(n, &was)
 	return true
 }
 
@@ -304,8 +317,9 @@ func (p *Page) keyMove(n *dom.Node, ev KeyInputEvent) bool {
 		}
 	}
 	e.along = updown != 0
+	was := *e
 	e.put(at, ev.Shift)
-	p.changedField()
+	p.movedField(n, &was)
 	return true
 }
 
@@ -411,25 +425,34 @@ func (p *Page) changeOf(n *dom.Node, ev KeyInputEvent) (c change, ok bool) {
 		}
 		c.text, c.data = t, &t
 	}
-	if most := attrNumber(n, "maxlength"); most >= 0 && inputType(n) != "number" {
-		room := max(0, most-len16(e.text)+len16(string(text[c.from:c.to])))
-		if len16(c.text) > room {
-			short := ""
-			for _, r := range c.text { // no half of a character
-				if room -= utf16.RuneLen(r); room < 0 {
-					break
-				}
-				short += string(r)
-			}
-			c.text = short
-			if c.data != nil {
-				t := c.text
-				c.data = &t
-			}
-			return c, c.text != "" || some
-		}
+	if c.fit(n, e.text) {
+		return c, c.text != "" || some
 	}
 	return c, true
+}
+
+// fit shortens what c puts in the text of n to what its maxlength leaves room for,
+// and reports whether it had to.
+func (c *change) fit(n *dom.Node, now string) bool {
+	most := attrNumber(n, "maxlength")
+	if most < 0 || inputType(n) == "number" {
+		return false
+	}
+	room := max(0, most-len16(now)+len16(string([]rune(now)[c.from:c.to])))
+	if len16(c.text) <= room {
+		return false
+	}
+	short := ""
+	for _, r := range c.text { // no half of a character
+		if room -= utf16.RuneLen(r); room < 0 {
+			break
+		}
+		short += string(r)
+	}
+	if c.text = short; c.data != nil {
+		c.data = &short
+	}
+	return true
 }
 
 func attrNumber(n *dom.Node, key string) int {
@@ -462,6 +485,7 @@ func (p *Page) apply(n *dom.Node, c change) {
 	p.setField(n, string(text[:from])+c.text+string(text[to:]))
 	e.put(from+utf8.RuneCountInString(c.text), false)
 	e.typing = typed
+	p.movedField(n, nil)
 }
 
 func (p *Page) setField(n *dom.Node, text string) {
@@ -493,14 +517,16 @@ func (p *Page) undo(n *dom.Node, again bool) bool {
 	*to = append(*to, version{e.text, e.from, e.to})
 	p.setField(n, v.text)
 	e.from, e.to, e.back, e.reveal, e.typing = v.from, v.to, false, true, false
+	p.movedField(n, nil)
 	return true
 }
 
 // selectField selects all of the text of n.
 func (p *Page) selectField(n *dom.Node) {
 	e := p.editing(n)
+	was := *e
 	e.from, e.to, e.back = 0, utf8.RuneCountInString(e.text), false
-	p.changedField()
+	p.movedField(n, &was)
 }
 
 // FieldSelection is what of the text of the field n is selected, in UTF-16

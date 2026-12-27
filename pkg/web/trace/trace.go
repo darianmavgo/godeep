@@ -135,7 +135,11 @@ func (r *Recorder) Take() []Event {
 }
 
 // Slot is where a tab has its recorder while there is a recording.
-type Slot struct{ r atomic.Pointer[Recorder] }
+type Slot struct {
+	r        atomic.Pointer[Recorder]
+	measured atomic.Bool
+	meter    Meter
+}
 
 // Set begins a recording, or ends it with nil.
 func (s *Slot) Set(r *Recorder) { s.r.Store(r) }
@@ -162,6 +166,7 @@ type Page struct {
 	slot    *Slot
 	frame   string // after the main one's; "" for that
 	tasks   *int   // how deep it is in tasks
+	working *working
 
 	// Count, if set, is asked now and then for what UpdateCounters has.
 	Count   func() Args
@@ -176,9 +181,9 @@ func NewPage(ctx context.Context, around *Page, frame string) *Page {
 		return nil
 	}
 	if around != nil {
-		return &Page{Process: around.Process, slot: s, frame: around.frame + "." + frame, tasks: around.tasks}
+		return &Page{Process: around.Process, slot: s, frame: around.frame + "." + frame, tasks: around.tasks, working: around.working}
 	}
-	return &Page{Process: int(processes.Add(1)) + Browser, slot: s, tasks: new(int)}
+	return &Page{Process: int(processes.Add(1)) + Browser, slot: s, tasks: new(int), working: new(working)}
 }
 
 // On is the recorder of the recording that is on now, or nil.
@@ -241,12 +246,18 @@ const idle = 100 * time.Microsecond
 func (p *Page) Task() (end func()) {
 	r := p.On()
 	if r == nil {
-		return nothing
+		if !p.Measured() {
+			return nothing
+		}
+		end := p.Work(Other)
+		return func() { end(false) }
 	}
+	work := p.Work(Other)
 	*p.tasks++
 	start := time.Now()
 	was, _ := r.Len()
 	return func() {
+		work(false)
 		if *p.tasks--; *p.tasks == 0 {
 			if n, _ := r.Len(); n == was && time.Since(start) < idle {
 				return

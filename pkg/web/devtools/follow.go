@@ -193,6 +193,10 @@ func (t *Nodes) come(b *bound) {
 		}
 		return
 	case dom.TypeElement:
+		if starts := t.starts(b.n); starts && !b.starts {
+			b.starts = true
+			t.s.Event("DOM.affectedByStartingStylesFlagUpdated", map[string]any{"nodeId": b.id, "affectedByStartingStyles": true})
+		}
 		if pseudoType[b.n.Tag] != "" {
 			return
 		}

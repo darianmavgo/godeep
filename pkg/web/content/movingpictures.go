@@ -199,6 +199,7 @@ func (p *Page) lookMoving() {
 		if st != nil {
 			add(mover{n, "::before"}, st.Before)
 			add(mover{n, "::after"}, st.After)
+			add(mover{n, "::backdrop"}, st.Behind)
 		}
 	}
 }

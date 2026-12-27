@@ -17,6 +17,7 @@ type callSite struct {
 	this        V
 	ctor, async bool
 	index       int // of the promise in a combinator, or -1
+	stop        int // 1 + where it has stopped for the debugger, or 0
 	hidden      bool
 	method      string
 }
@@ -27,6 +28,7 @@ type trace struct {
 	lazy   bool // name is read again when the stack is first read
 	msg    string
 	sites  []callSite
+	led    *Chain // to the call, if somebody wants to know
 	val    V
 	done   bool
 }
@@ -63,6 +65,17 @@ func (iso *Isolate) hiddenFrame(fn *value.Function) bool {
 	return iso.hiddenFns[fn]
 }
 
+// site is the place that c is at.
+func (iso *Isolate) site(c *ignition.CallInfo) callSite {
+	s := callSite{fn: c.Fn, pc: c.PC, this: c.This, ctor: c.Ctor, index: -1}
+	if d := iso.dbg; d != nil && c == d.at {
+		if b := breakAt(d.info(codeOf(c)), c.PC); b != nil {
+			s.stop = b.At + 1
+		}
+	}
+	return s
+}
+
 // ScriptPlace is what the innermost function of the page's own scripts is at: the script,
 // and the line and column from 1. ok is false if none runs.
 func (iso *Isolate) ScriptPlace() (file string, line, col int, ok bool) {
@@ -70,7 +83,7 @@ func (iso *Isolate) ScriptPlace() (file string, line, col int, ok bool) {
 		if c.Fn == nil || c.Fn.Bytecode == nil || iso.hiddenFrame(c.Fn) {
 			continue
 		}
-		s := callSite{fn: c.Fn, pc: c.PC, this: c.This, ctor: c.Ctor, index: -1}
+		s := iso.site(c)
 		file, _, line, col = s.position()
 		return file, line, col, line > 0
 	}
@@ -107,7 +120,7 @@ func (iso *Isolate) capture(limit, drop int, skip *value.Function) []callSite {
 		if iso.hiddenFrame(c.Fn) || iso.helps(c) {
 			continue
 		}
-		l = append(l, callSite{fn: c.Fn, pc: c.PC, this: c.This, ctor: c.Ctor, index: -1})
+		l = append(l, iso.site(c))
 
 		if c.Up == iso.jobBase && c.Promise != nil {
 			p = c.Promise
@@ -149,6 +162,9 @@ func (iso *Isolate) capture(limit, drop int, skip *value.Function) []callSite {
 }
 
 func (iso *Isolate) toplevel(s *callSite) bool {
+	if b := s.ba(); b != nil && b.Src() != nil && b.Src().Typed && b.IsEval {
+		return true
+	}
 	return s.this.IsNullish() || s.this.Kind() == value.KindHole || s.this.Kind() == value.KindObject && s.this.Obj() == iso.global
 }
 
@@ -158,7 +174,7 @@ func (s *callSite) typeName() string {
 		return ""
 	case value.KindFunction:
 		f := s.this.Fn()
-		if f.Name != "" && (f.IsClass || f.IsCtor()) {
+		if f.Name != "" {
 			return f.Name
 		}
 		return "Function"
@@ -174,15 +190,33 @@ func (s *callSite) typeName() string {
 		if s.this.Obj().ProxyData() != nil {
 			return "Proxy"
 		}
-		for p := s.this.Obj(); p != nil && p.ProxyData() == nil; p = p.Proto {
-			if d := p.GetOwnDescriptor(value.SymToStringTag.Key); d != nil {
-				if !d.IsAccessor() && d.Value.Kind() == value.KindString {
-					return d.Value.Str()
+		o := s.this.Obj()
+		if p := o.Proto; p != nil && p.ProxyData() == nil {
+			// What a function without a superclass has made is named after that, whatever its tag.
+			if d := p.GetOwnDescriptor("constructor"); d != nil && !d.IsAccessor() && d.Value.Kind() == value.KindFunction {
+				f := d.Value.Fn()
+				if b, ok := f.Bytecode.(*ignition.BytecodeArray); ok && !b.IsDerived && f.Name != "" && f.Name != "Object" {
+					return f.Name
 				}
-				break
 			}
 		}
-		return ignition.CtorName(s.this.Obj())
+		for p := o; p != nil && p.ProxyData() == nil; p = p.Proto {
+			if d := p.GetOwnDescriptor(value.SymToStringTag.Key); d != nil && !d.IsAccessor() && d.Value.Kind() == value.KindString {
+				return d.Value.Str()
+			}
+			if p == o { // a prototype is no instance of its own constructor
+				continue
+			}
+			if d := p.GetOwnDescriptor("constructor"); d != nil && !d.IsAccessor() && d.Value.Kind() == value.KindFunction {
+				if n := d.Value.Fn().Name; n != "" && n != "Object" {
+					return n
+				}
+			}
+		}
+		if o.Data == nil {
+			return "Object"
+		}
+		return ignition.CtorName(o)
 	}
 	return "Object"
 }
@@ -207,21 +241,42 @@ func (iso *Isolate) inferredMethod(s *callSite) string {
 	default:
 		return ""
 	}
-	for depth := 0; o != nil && depth < 10; depth++ {
-		if o.ProxyData() != nil {
-			return ""
+	is := func(p *value.Object, k string) bool {
+		i := p.Shape.Lookup(k)
+		return i >= 0 && p.Slots[i].Kind() == value.KindFunction && p.Slots[i].Fn() == s.fn
+	}
+	own := s.fn.Name
+	if own == "" {
+		own = s.inferred()
+		own = own[strings.LastIndexByte(own, '.')+1:]
+	}
+	if own != "" {
+		for p, depth := o, 0; p != nil && depth < 10 && p.ProxyData() == nil; p, depth = p.Proto, depth+1 {
+			if p.Shape.Lookup(own) >= 0 {
+				if is(p, own) {
+					s.method = own
+					return own
+				}
+				break
+			}
 		}
-		for _, k := range o.OwnKeys(true) {
-			i := o.Shape.Lookup(k)
-			if i < 0 {
+	}
+	found := ""
+	for depth := 0; o != nil && depth < 10 && o.ProxyData() == nil; depth++ {
+		for _, k := range o.OwnKeys(false) {
+			if value.IsSymbolKey(k) || k == found || !is(o, k) {
 				continue
 			}
-			if v := o.Slots[i]; v.Kind() == value.KindFunction && v.Fn() == s.fn {
-				s.method = k
-				return k
+			if found != "" { // it has two names
+				return ""
 			}
+			found = k
 		}
 		o = o.Proto
+	}
+	if found != "" {
+		s.method = found
+		return found
 	}
 	return s.method
 }
@@ -273,6 +328,10 @@ func (s *callSite) position() (file string, offset, line, col int) {
 	b := s.ba()
 	if b == nil || b.Src() == nil {
 		return "", 0, 0, 0
+	}
+	if s.stop > 0 {
+		line, col = b.Src().Line(s.stop - 1)
+		return b.Src().Name, s.stop - 1, line, col
 	}
 	return position(b, s.pc)
 }
@@ -358,18 +417,18 @@ func (iso *Isolate) evalOrigin() string {
 	if c == nil {
 		return "eval"
 	}
-	s := callSite{fn: c.Fn, pc: c.PC, this: c.This, ctor: c.Ctor, index: -1}
+	s := iso.site(c)
 	fn := s.name()
 	if fn == "" {
 		fn = "<anonymous>"
 	}
 	file, _, line, col := s.position()
-	loc := file
-	if loc == "" {
-		loc = "<anonymous>"
+	if s.stop > 0 && s.pc == 0 {
+		line, col = s.ba().Src().Line(0) // V8 takes the offset 0 in the code for one in the source
 	}
+	loc := "<anonymous>"
 	if line > 0 {
-		loc = fmt.Sprintf("%s:%d:%d", loc, line, col)
+		loc = fmt.Sprintf("%s:%d:%d", file, line, col)
 	}
 	if o := s.evalOrigin(); o != "" {
 		loc = o
@@ -423,7 +482,7 @@ func (iso *Isolate) siteString(s *callSite) string {
 			fn = t + ".<anonymous>"
 		case fn == "":
 			fn = "<anonymous>"
-		case t != "" && t != fn && isIdent(strings.TrimPrefix(fn, "#")):
+		case t != "" && t != fn && fn[0] != '#' && isIdent(fn):
 			fn = t + "." + fn
 		}
 		fn += alias
@@ -523,7 +582,7 @@ func (t *trace) stackTrace() *trace { return t }
 
 // addStack gives o its stack property.
 func (iso *Isolate) addStack(o *value.Object, header string, sites []callSite) {
-	t := &trace{header: header, sites: sites}
+	t := &trace{header: header, sites: sites, led: iso.LedHere()}
 	if o.Data == nil {
 		o.Data = t
 		o.Define("stack", value.FromAccessor(iso.stackAccessor()), value.Configurable|value.AccessorProp)
@@ -633,7 +692,7 @@ func (iso *Isolate) installErrors() {
 				sites = iso.capture(limit, 1, skip)
 			}
 			if limit >= 0 {
-				o.Data = &trace{sites: sites}
+				o.Data = &trace{sites: sites, led: iso.LedHere()}
 				o.Define("stack", value.FromAccessor(iso.stackAccessor()), value.Configurable|value.AccessorProp)
 			}
 			if m := arg(a, msgAt); m.Kind() != kindUndef {
@@ -724,7 +783,7 @@ func (iso *Isolate) installErrors() {
 		if err != nil {
 			header = ignition.Describe(o)
 		}
-		t := &trace{header: header, sites: iso.capture(limit, drop, skip)}
+		t := &trace{header: header, sites: iso.capture(limit, drop, skip), led: iso.LedHere()}
 		// The trace belongs to the property, so that objects with other data
 		// can have one as well.
 		owner := func(this V) bool {

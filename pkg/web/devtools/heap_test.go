@@ -3,6 +3,7 @@ package devtools
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -22,6 +23,7 @@ type heapFile struct {
 		}
 	}
 	Nodes, Edges, Samples []int
+	Locations             []int
 	Strings               []string
 }
 
@@ -293,10 +295,44 @@ func TestHeapObjects(t *testing.T) {
 		if got := c.ask("HeapProfiler.getObjectByHeapObjectId", fmt.Sprintf(`{"objectId":%q}`, id)); !strings.Contains(got, want) {
 			t.Errorf("%s: %s", expr, got)
 		}
+		c.must("HeapProfiler.addInspectedHeapObject", fmt.Sprintf(`{"heapObjectId":%q}`, id))
+		if got := c.ask("Runtime.evaluate", fmt.Sprintf(`{"expression":"$0 === %s","includeCommandLineAPI":true}`, expr)); !strings.Contains(got, `"value":true`) {
+			t.Errorf("$0 for %s: %s", expr, got)
+		}
 	}
 	for id, want := range map[string]string{"x": "error: Invalid heap snapshot object id", "-1": "error: Object is not available", "2000000000": "error: Object is not available"} {
 		if got := c.ask("HeapProfiler.getObjectByHeapObjectId", fmt.Sprintf(`{"objectId":%q}`, id)); got != want {
 			t.Errorf("%s: %s", id, got)
 		}
+		if got := c.ask("HeapProfiler.addInspectedHeapObject", fmt.Sprintf(`{"heapObjectId":%q}`, id)); got != want {
+			t.Errorf("$0 for %s: %s", id, got)
+		}
+	}
+}
+
+// Functions, and objects of classes and generators, say where in the scripts they come
+// from. locations.txt has what Chromium 162 says of this page, without the closures of whole scripts, which it still has.
+func TestHeapLocations(t *testing.T) {
+	src, err := os.ReadFile("testdata/locations.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := newTab(t, site(t, map[string]string{"/": "<!DOCTYPE html><title>l</title><script src=loc.js></script><script>  function inPage(a) { return a } held.push(inPage)</script>\n", "/loc.js": string(src)})+"/")
+	c := newTalker(t, b)
+	c.must("HeapProfiler.enable", "{}")
+	h := c.heap("{}")
+	var got []string
+	for i := 0; i+4 <= len(h.Locations); i += 4 {
+		// Chromium has the name of the class there.
+		say := strings.Replace(h.say(h.Locations[i]), "<instance_members_initializer>", "Bare", 1)
+		got = append(got, fmt.Sprintf("%s %d:%d", say, h.Locations[i+2], h.Locations[i+3]))
+	}
+	slices.Sort(got)
+	want, err := os.ReadFile("testdata/locations.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := strings.Fields(strings.ReplaceAll(string(want), "\r", "")); strings.Join(strings.Fields(strings.Join(got, "\n")), " ") != strings.Join(w, " ") {
+		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), want)
 	}
 }

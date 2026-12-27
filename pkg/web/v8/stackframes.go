@@ -6,6 +6,7 @@ type StackFrame struct {
 	URL          string // of the script
 	Line, Column int    // from 1
 	Async        bool   // it awaits what the ones before it do
+	Script       int    // the script's number in this engine, as the debugger names it
 }
 
 // StackFrames are the functions of the page that run now, at most limit, the
@@ -21,7 +22,7 @@ func (iso *Isolate) StackFrames(limit int) []StackFrame {
 		if name == "" {
 			name = s.inferred()
 		}
-		l = append(l, StackFrame{Function: name, URL: url, Line: line, Column: col, Async: s.async})
+		l = append(l, StackFrame{Function: name, URL: url, Line: line, Column: col, Async: s.async, Script: s.ba().Src().ID})
 	}
 	return l
 }

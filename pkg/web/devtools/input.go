@@ -13,8 +13,8 @@ import (
 )
 
 // Input: the mouse and the keyboard, as a client wants them (Chromium's
-// content/browser/devtools/protocol/input_handler.cc). Touch, dragging and
-// composing aren't there yet.
+// content/browser/devtools/protocol/input_handler.cc). Fingers are in touch.go; dragging
+// isn't there yet.
 
 func init() { Register("Input", newInput) }
 
@@ -34,18 +34,27 @@ type input struct {
 	focused  *dom.Node // without Hands
 	script   *dom.Node // what FocusedByScript last said
 	ignoring bool
+	fingers  map[int]content.Finger // that are down, where they are in the window
 }
 
 func newInput(s *Session) Part {
 	in := &input{s: s}
 	return Part{
 		Commands: Commands{
-			"dispatchMouseEvent":   in.mouse,
-			"dispatchKeyEvent":     in.key,
-			"insertText":           in.insert,
+			"dispatchMouseEvent": in.mouse,
+			"dispatchKeyEvent":   in.key,
+			"insertText":         in.insert,
+			"imeSetComposition":  in.compose,
+			"dispatchTouchEvent": in.touch,
+
+			"synthesizeTapGesture":       in.tap,
+			"synthesizeScrollGesture":    in.scroll,
+			"synthesizePinchGesture":     in.pinch,
+			"emulateTouchFromMouseEvent": in.fromMouse,
+
 			"setIgnoreInputEvents": in.ignore,
 		},
-		Page:  func(*content.Page) { in.focused, in.script = nil, nil },
+		Page:  func(*content.Page) { in.focused, in.script, in.fingers = nil, nil, nil },
 		Close: func() { in.drop(false) },
 	}
 }
@@ -73,12 +82,21 @@ func (in *input) act(c *Call, held content.Held, fn func(p *content.Page, focuse
 	if c.Page == nil {
 		return nil, &Error{Code: -32603, Message: "Internal error"}
 	}
-	if h, ok := in.s.target.(Hands); ok {
+	if _, ok := in.s.target.(Hands); ok {
 		answer := c.Later()
-		h.Act(held, fn, func() { answer(nil, nil) })
+		in.send(c.Page, held, fn, func() { answer(nil, nil) })
 		return nil, nil
 	}
-	p := c.Page
+	in.send(c.Page, held, fn, func() {})
+	return nil, nil
+}
+
+// send has fn give p an event, and calls done once that is over.
+func (in *input) send(p *content.Page, held content.Held, fn func(p *content.Page, focused *dom.Node) content.ClickResult, done func()) {
+	if h, ok := in.s.target.(Hands); ok {
+		h.Act(held, fn, done)
+		return
+	}
 	in.follow(p)
 	res := fn(p, in.focused)
 	if res.Blur {
@@ -94,7 +112,7 @@ func (in *input) act(c *Call, held content.Held, fn func(p *content.Page, focuse
 	if res.Navigate != "" && p.Leads(res.Navigate) {
 		in.s.target.Navigate(res.Navigate)
 	}
-	return nil, nil
+	done()
 }
 
 // follow takes the focus to where a script has put it.
@@ -157,7 +175,10 @@ func need(c *Call, names ...string) error {
 	return nil
 }
 
-func (in *input) mouse(c *Call) (any, error) {
+func (in *input) mouse(c *Call) (any, error) { return in.mouseAs(c, "") }
+
+// mouseAs is the mouse, or what scripts take for a pointer of that type.
+func (in *input) mouseAs(c *Call, pointer string) (any, error) {
 	var a struct {
 		Type      string
 		X, Y      float64
@@ -201,11 +222,15 @@ func (in *input) mouse(c *Call) (any, error) {
 	return in.act(c, held, func(p *content.Page, focused *dom.Node) (res content.ClickResult) {
 		_, _, left, top := p.Viewport()
 		x, y := a.X+left, a.Y+top
-		p.Held = held
+		p.Held, p.PointerType = held, pointer
+		defer func() { p.PointerType = "" }()
 		switch a.Type {
 		case "mouseMoved":
 			res.Changed = p.MouseMove(x, y)
 		case "mouseWheel":
+			if pointer != "" { // Chromium takes these the other way round
+				return wheel(p, x, y, -*a.DeltaX, -*a.DeltaY)
+			}
 			return wheel(p, x, y, *a.DeltaX, *a.DeltaY)
 		case "mousePressed":
 			if a.Button == "left" {
@@ -350,9 +375,34 @@ func (in *input) insert(c *Call) (any, error) {
 		return nil, err
 	}
 	return in.act(c, content.Held{}, func(p *content.Page, focused *dom.Node) content.ClickResult {
-		if a.Text == "" || !p.Typing(focused) {
-			return content.ClickResult{}
+		return p.Commit(focused, a.Text)
+	})
+}
+
+func (in *input) compose(c *Call) (any, error) {
+	var a struct {
+		Text     string
+		From     int  `json:"selectionStart"`
+		To       int  `json:"selectionEnd"`
+		Over     *int `json:"replacementStart"`
+		OverLast *int `json:"replacementEnd"`
+	}
+	if err := c.Bind(&a); err != nil {
+		return nil, err
+	}
+	if err := need(c, "text", "selectionStart", "selectionEnd"); err != nil {
+		return nil, err
+	}
+	var over *[2]int
+	if (a.Over == nil) != (a.OverLast == nil) {
+		return nil, invalid("Either both replacement start/end are specified or neither.")
+	} else if a.Over != nil {
+		if *a.Over < 0 || *a.OverLast < 0 {
+			return nil, invalid("Replacement start and end must be non-negative.")
 		}
-		return p.KeyInput(focused, content.KeyInputEvent{Text: a.Text, Told: true, Down: true})
+		over = &[2]int{min(*a.Over, *a.OverLast), max(*a.Over, *a.OverLast)}
+	}
+	return in.act(c, content.Held{}, func(p *content.Page, focused *dom.Node) content.ClickResult {
+		return p.Compose(focused, a.Text, a.From, a.To, over)
 	})
 }

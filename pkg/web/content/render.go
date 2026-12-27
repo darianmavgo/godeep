@@ -234,7 +234,7 @@ type Page struct {
 	Styles            map[*dom.Node]*css.Style
 	Replaced          map[*dom.Node]image.Image
 	parked            byNode[image.Image] // of elements outside the document
-	hadImages         sync.Map            // the names in the image cache of the pictures that the page has loaded
+	hadImages         sync.Map            // by address (imageKey), the hashes of the pictures that the page has loaded
 	loadHolds         int                 // see holdLoad
 	loaded            bool
 	press             press
@@ -269,8 +269,9 @@ type Page struct {
 	PendingPost       *FormSubmission
 	sending           []*sending // to frames
 	PendingReload     bool
-	holdScroll        bool // see HoldsScroll
-	pendingNavPush    bool // PendingNav makes a new entry in any case
+	holdScroll        bool             // see HoldsScroll
+	pendingNavPush    bool             // PendingNav makes a new entry in any case
+	pendingBy         *fetch.Initiator // who has asked for PendingNav, until Referral says it
 	refresh           refresh
 	loadEnded         bool                 // the load event is over
 	leaveHeard        *atomic.Bool         // a script hears of beforeunload; shared with the frames
@@ -284,6 +285,8 @@ type Page struct {
 	steps             []HistoryStep
 	atAddress         bool              // a javascript address is at work: the page opens its document itself
 	halted            bool              // window.stop was called before the load event
+	telling           bool              // a frame of it has its load event, inside of a script
+	composing         composing         // what an input method writes
 	bound             map[*dom.Node]int // how often an iframe was sent somewhere
 	dropped           bool              // the load of a frame ends that has no event, see fetchFrame
 	ScrollFree        bool              // a script restores the scroll position itself
@@ -348,6 +351,7 @@ type Page struct {
 	fontMu              sync.Mutex
 	fontsIn             []func()             // the fonts that came, to take on the page's goroutine; guarded by fontMu
 	passwordsSeen       byNode[bool]         // see passwordNotes
+	formsThere          bool                 // see FormsThere
 	fontFiles           map[string]*fontFile // by address; guarded by fontMu
 	onUpdate            func()               // calls updated; nil without Options.OnUpdate
 	update              func()               // Options.OnUpdate
@@ -424,6 +428,7 @@ type Page struct {
 	scriptNonce         string             // of the last script with one: the modules it imports have it too
 	violations          []*fetch.Violation // to tell the page of; guarded by devtoolsMu
 	issues              issues             // for the developer tools
+	cookiesTold         []string           // that a script read, in a frame of another site: see scriptReadsCookies
 	styleSeen           byNode[styleCheck]
 	attrs               givenTo
 	scroll              scrolling
@@ -473,7 +478,11 @@ type Page struct {
 	display             Display  // the last answer of where
 	emu                 emulated // see Emulate
 	shownAs             atomic.Pointer[shownAs]
-	tapping             bool // see fingerUp
+	tapping             bool            // see fingerUp
+	PointerType         string          // what scripts take the mouse for, if not for one
+	fingers             map[int]*finger // that are down, by their IDs
+	fingersIn           map[int]fingerIn
+	fling               *fling // of the last one
 	shownBy             shownBy
 	resized             bool // its scripts are still to hear of a new size
 	viewportH           float64
@@ -566,7 +575,8 @@ type Page struct {
 	frameCount                            *atomic.Int32
 	trace                                 *trace.Page // what the Performance panel records; nil: nothing
 	drawn                                 framesDrawn
-	largests                              int // candidates that a recording was told of
+	moments                               [2]time.Time // see Moments
+	largests                              int          // candidates that a recording was told of
 	joint                                 *joint
 	onStep                                func(*Page)
 	top                                   *url.URL // the page in the address bar
@@ -590,6 +600,7 @@ type Page struct {
 
 	forFrame    *frame // that it is for, in the page around; see engines.go
 	frameOf     *Page
+	numbers     *v8.Numbers // of the scripts here and in the frames
 	engineWatch []*func(sub *Page, came bool)
 	frameSaid   []*js.Message
 }
@@ -1495,6 +1506,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	} else {
 		out.logLoad("parsed")
 		out.logLoad("DOMContentLoaded")
+		out.formsCome()
 		out.logLoad("load")
 		out.take(func() {
 			out.loaded = true // a runtime may come yet: from the console
@@ -1647,6 +1659,9 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		return nil, meta, err
 	}
 	meta.URL = abs.String()
+	if at := from.doc.url; abs.User != nil && (at == nil || at.User == nil || *at.User != *abs.User || fetch.Origin(at) != fetch.Origin(abs)) {
+		p.addIssue(Issue{Deprecated: "RequestedSubresourceWithEmbeddedCredentials", In: p, URL: p.Address()})
+	}
 	mode, credentials := from.subresourceCORS()
 	if forceCORS && mode != "cors" {
 		mode, credentials = "cors", "same-origin"
@@ -1712,6 +1727,18 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		if errors.Is(err, fetch.ErrCORS) {
 			p.refused(err, dest, meta.URL)
 		}
+		if dest == "script" && !from.module && res != nil && res.Header != nil && statusOf(err) != 0 && !runnable(res.Header) {
+			err = refuseScript(res, err)
+		}
+		if dest == "style" && from.sheetAt.file != "" && ctx.Err() == nil {
+			i := Issue{Sheet: err, In: p, By: from.sheetAt, URL: meta.URL}
+			if i.By.line == 0 { // a script has made the element
+				if i.Request = fetch.RequestOf(err); res != nil {
+					i.Request = res.Request
+				}
+			}
+			p.addIssue(i)
+		}
 		return nil, meta, err
 	}
 	if meta.Status == 0 {
@@ -1719,11 +1746,11 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	}
 	if dest == "script" && from.module && res.Header != nil {
 		if err := moduleType(from.kind, fetch.ContentType(res.Header)); err != nil {
-			p.AddConsole("error", err.Error())
+			p.noteEntry(ConsoleEntry{Source: FromJavaScript, Level: "error", Text: err.Error(), URL: res.URL, Request: res.Request})
 			return nil, meta, err
 		}
 	} else if dest == "script" && res.Header != nil && abs.Scheme != "blob" && !runnable(res.Header) {
-		return nil, meta, fmt.Errorf("script %s: refused, its type is %q", abs, fetch.ContentType(res.Header))
+		return nil, meta, refuseScript(res, fmt.Errorf("script %s: refused, its type is %q", abs, fetch.ContentType(res.Header)))
 	}
 	if dest == "style" && res.Header != nil && (abs.Scheme == "http" || abs.Scheme == "https") {
 		final, uerr := url.Parse(res.URL)
@@ -1736,6 +1763,10 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		}
 	}
 	if from.integrity != "" {
+		if !meta.Readable && (abs.Scheme == "http" || abs.Scheme == "https") && fetch.HasSRI(from.integrity) {
+			p.AddNote(FromSecurity, "error", "Subresource Integrity: The resource '"+meta.URL+"' has an integrity attribute, but the resource requires the request to be CORS enabled to check the integrity, and it is not. The resource has been blocked because the integrity cannot be enforced.")
+			return nil, meta, errors.New("the integrity of " + meta.URL + " can't be checked")
+		}
 		if sriErr := fetch.VerifySRI(from.integrity, res.Body); sriErr != nil {
 			meta.Mismatch = true
 			return nil, meta, sriErr

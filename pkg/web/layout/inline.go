@@ -225,6 +225,7 @@ func lineBaseline(b *Box, last bool) (y float64, ok bool) {
 }
 
 func lineBaselineIn(b *Box, last bool) (float64, bool) {
+	b.open()
 	if b.base != 0 {
 		return b.base, true
 	}
@@ -242,10 +243,18 @@ func lineBaselineIn(b *Box, last bool) (float64, bool) {
 		if c == nil || c.Style != nil && !c.Anon && (outOfFlow(c.Style) || c.Style.Float == "left" || c.Style.Float == "right") {
 			continue
 		}
-		if last && c.Style != nil && !c.Anon && c.Style.Overflow == "hidden" && c.Style.OverflowY != "clip" && (b.Style == nil || asBlock(b.Style.Display)) {
-			return c.Y + c.H + c.Margin[2], true // what scrolls stands on its bottom edge
+		end := last
+		if last && c.Style != nil && !c.Anon && (b.Style == nil || asBlock(b.Style.Display)) {
+			switch d := c.Style.Display; { // BlockLayoutAlgorithm::PropagateBaselineFromBlockChild
+			case strings.HasSuffix(d, "table"):
+				continue
+			case strings.HasSuffix(d, "flex"), strings.HasSuffix(d, "grid"):
+				end = false // it stands on its first line, if it scrolls too
+			case c.Style.Overflow == "hidden" && c.Style.OverflowY != "clip":
+				return c.Y + c.H + c.Margin[2], true // what scrolls stands on its bottom edge
+			}
 		}
-		if y, ok := lineBaseline(c, last); ok {
+		if y, ok := lineBaseline(c, end); ok {
 			return y, true
 		}
 		if b.Style != nil && !b.Anon && (strings.HasSuffix(b.Style.Display, "flex") || strings.HasSuffix(b.Style.Display, "grid")) {

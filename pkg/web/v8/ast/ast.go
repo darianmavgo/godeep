@@ -3,6 +3,7 @@ package ast
 // Program is the root AST node of a script or of eval code, with every
 // identifier resolved to its variable.
 type Program struct {
+	Blocks *Blocks // if Options.Blocks
 	Body   []Stmt
 	Strict bool
 	Async  bool // see Options.Repl
@@ -35,7 +36,7 @@ type (
 		Pos, End int
 	}
 	DebuggerStmt struct{ Pos int }
-	ExprStmt struct {
+	ExprStmt     struct {
 		Expr Expr
 		Pos  int
 	}
@@ -118,7 +119,7 @@ type (
 		Label string
 		Pos   int
 	}
-	SwitchCase   struct {
+	SwitchCase struct {
 		Test Expr // nil for default
 		Body []Stmt
 	}
@@ -160,6 +161,7 @@ type (
 		Key    PropKey
 		KeyRef *Ident // computed key, evaluated with the class definition
 		Init   Expr
+		InitAt int    // where Init begins
 		Method *Ident // private method or accessor, made with the class
 		Kind   string
 	}
@@ -207,6 +209,7 @@ type Func struct {
 	SelfScope *Scope
 	Funcs     []*FuncDecl // declarations to instantiate on entry
 	HasEval   bool        // contains a direct eval
+	OuterThis bool        // an arrow function that uses this, or has one in it that does
 
 	// Implicit bindings, nil when the function does not need them.
 	This, NewTarget, HomeObj, Self, Arguments *Var
@@ -335,6 +338,7 @@ type (
 		KeyVar *Ident // where a computed field key is kept
 		Fn     *Func
 		Init   Expr
+		InitAt int // where Init begins
 		Pos    int // of the first word, and the end without the semicolon
 		End    int
 	}

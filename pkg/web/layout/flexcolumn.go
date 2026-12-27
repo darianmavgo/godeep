@@ -53,6 +53,7 @@ func outerHeight(b *Box, l css.Length, h float64) (v float64, ok bool) {
 
 // natural is how high b would be with its border if its content said so.
 func natural(b *Box) float64 {
+	b.open()
 	top := b.Y - b.moved[1] + b.BorderW[0] + b.Pad[0]
 	end := top
 	for i := range b.Lines {
@@ -140,6 +141,7 @@ func (e *engine) layoutAgain(b *Box, h, room float64) {
 
 // plainBlock reports whether b can get lower and nothing in it changes.
 func plainBlock(b *Box) bool {
+	b.open()
 	st := b.Style
 	if n := b.Node; n.Tag == "button" || n.Tag == "input" || n.Tag == "textarea" || IsMenu(n) || replacedTag(n.Tag) || n.IsPicture() || placesContent(b) ||
 		st.Display != "block" && st.Display != "list-item" && st.Display != "inline-block" {
@@ -227,7 +229,7 @@ func columnItems(boxes []*Box, room float64) []flexItem {
 			switch {
 			case least >= 0:
 				f.min = least + out
-			case st.Overflow == "hidden":
+			case scrolls(st):
 				f.min = 0
 			default:
 				if set && b.Image == nil {
