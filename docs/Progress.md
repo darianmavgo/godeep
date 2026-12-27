@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1357 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1358 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1617,6 +1617,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Prefetches in Network | 2026-12-27 05:28 | n/a | n/a | Prefetches of links and of speculation rules are told as Chromium 162 tells them, event for event (TestNetworkLike). |
 | Properties tab and previews of objects | 2026-12-27 08:54 | n/a | n/a | Members come in the order of Chromium 162 (members.txt, from its own getOwnPropertyNames), attributes are nodes with their names, styles have their CSS properties as their own. Compared with Chromium 162 for attributes, validity, style, classList, an Attr and a div. Left: interestForElement, some computed shorthands are empty, styleSheets and adoptedStyleSheets as arrays. |
 | Runtime: an execution context for each frame | 2026-12-27 06:07 | n/a | n/a | The console can run scripts in each frame of the page's process: contexts come and go with the frames, and evaluate, $0, DOM.resolveNode, getEventListeners, bindings, isolated worlds, messages and errors go by the frame, compared with Chromium 162 (TestFrameContexts, TestFrameObjects). Left: the debugger isn't attached to the engines of frames; a call from one page's script into another's shows only the called page's part of the stack; Console.enable tells only of the tab's page |
+| Runtime: messages of frames | 2026-12-27 10:15 | n/a | n/a | Scripts of a frame made from text are about:srcdoc in the console and in Sources, and messages of all frames are in the order in which they were said, as in Chromium 162. What a script in the page imports is found from the base element's address. Left: Chromium runs a srcdoc frame before a frame that is loaded, so their numbers can differ |
 | Security domain | 2026-12-25 09:51 |  |  | Security panel: the state of the page and its certificate are told as Chromium 162 told them for the same local pages, with TLS 1.3, TLS 1.2 and a certificate that nobody vouches for. No program can turn certificate checks off: such commands are refused. Left: mixed content that was only shown, and what the connection was when it ended at its certificate. |
 | Security of a frame | 2026-12-27 03:54 | n/a |  | Opener, embedder and content security policies, permissions policy, secure context and isolation of the page as in Chromium 162. Left: frames inside the page. |
 | Service workers | 2026-12-25 11:01 | n/a |  | The ServiceWorker domain: registrations, versions, running state, errors, start, stop, update, skip waiting, unregister, update on reload, push, sync and periodic sync, in the order in which a plain Chromium 162 tells of them on a local page (seen 2026-12-25). Small numbers for registrations and versions, kept in godeep.db. Left: the clients' lines need Target.getTargetInfo, Offline and Bypass for network are the Network domain's |

@@ -538,7 +538,7 @@ func (p *Page) EnsureJS() error {
 	if err != nil {
 		return err
 	}
-	rt.DocumentURL = p.URL
+	rt.DocumentURL = p.Address()
 	if p.wallClock {
 		rt.TaskTimeout = 0 // as in Chromium: who sees the page can end it
 	}
@@ -2229,7 +2229,7 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 	if srcAttr != "" {
 		line, col = 0, 0
 	} else if from = ""; fallbackName != madeByScript {
-		from = p.URL
+		from = p.Address()
 	}
 	after := p.stopsAt("scriptFirstStatement", "")
 	err := p.Runtime.EvalAt(code, from, line, col)

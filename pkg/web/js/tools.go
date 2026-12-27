@@ -105,13 +105,9 @@ func (r *Runtime) say(m *Message) {
 	if r.mute > 0 {
 		return
 	}
-	// The console orders messages by their times and ends its groups by them, and the
-	// clock of some systems stands still for longer than a script needs for two.
-	m.Time = time.Now()
-	if next := r.lastSaid.Add(time.Microsecond); m.Time.Before(next) {
-		m.Time = next
-	}
-	r.lastSaid = m.Time
+	// The console orders messages by their times, those of frames too, and ends its groups
+	// by them.
+	m.Time = r.v8iso.Now()
 	if m.Type == "clear" {
 		r.ForgetMessages()
 	}
