@@ -67,7 +67,7 @@ func fontFaces(s string, media func(string) bool) []FontFace {
 			if media(strings.TrimSpace(head[1+n:])) {
 				out = append(out, fontFaces(body, media)...)
 			}
-		case "layer", "supports":
+		case "layer", "supports", "starting-style":
 			out = append(out, fontFaces(body, media)...)
 		}
 	}

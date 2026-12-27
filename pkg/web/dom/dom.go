@@ -122,6 +122,7 @@ type Own struct {
 	Flaws   uint16   // a set of package forms: what is wrong with it
 	Message string   // and what the person is told of that
 	Forced  []string // the states that the developer tools have it in
+	Starts  []string // what the developer tools have @starting-style for: it (""), or its "before"
 }
 
 // Force has selectors take n to be in these states, as "hover", whatever it does.
@@ -141,6 +142,20 @@ func (n *Node) Forced() []string {
 		return nil
 	}
 	return n.Own.Forced
+}
+
+// StartIn has @starting-style count for n ("") and its pseudo-elements, or only for
+// those named, whether they appear or not.
+func (n *Node) StartIn(parts []string) {
+	if n.Own == nil {
+		n.Own = &Own{}
+	}
+	n.Own.Starts = parts
+}
+
+// StartsIn reports whether StartIn is for a pseudo-element of n, or for n itself ("").
+func (n *Node) StartsIn(part string) bool {
+	return n.Own != nil && n.Own.Starts != nil && (slices.Contains(n.Own.Starts, "") || slices.Contains(n.Own.Starts, part))
 }
 
 // IsField reports whether n is a custom element that takes part in forms.

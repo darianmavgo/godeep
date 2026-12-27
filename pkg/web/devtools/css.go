@@ -37,7 +37,8 @@ type styles struct {
 	inlines  map[*dom.Node]string
 	ours     map[any]bool // sheets for new rules
 	forced   map[*dom.Node][]string
-	above    []*dom.Node // are :focus-within for them
+	starting map[*dom.Node][]string // that have @starting-style, or whose pseudo-elements do
+	above    []*dom.Node            // are :focus-within for them
 	used     map[*css.SourceRule]bool
 	track    bool // which rules are used
 	watched  [][2]string
@@ -103,6 +104,7 @@ func (a *styles) commands() Commands {
 		"addRule":                          a.quietly(a.addRule),
 		"createStyleSheet":                 a.create,
 		"forcePseudoState":                 a.force,
+		"forceStartingStyle":               a.forceStarting,
 		"setEffectivePropertyValueForNode": a.setEffective,
 		"trackComputedStyleUpdatesForNode": a.trackNode,
 		"trackComputedStyleUpdates":        a.trackComputed,
@@ -127,7 +129,7 @@ func (a *styles) commands() Commands {
 	all["enable"] = a.enable
 	all["disable"] = a.disable
 	all["getMediaQueries"] = a.mediaQueries // knows of none before enable
-	for _, name := range []string{"setLocalFontsEnabled", "forceStartingStyle", "forcePositionTryOption"} {
+	for _, name := range []string{"setLocalFontsEnabled", "forcePositionTryOption"} {
 		all[name] = func(*Call) (any, error) { return nil, nil }
 	}
 	return all
@@ -161,6 +163,7 @@ func (a *styles) clear() {
 		a.asked = nil
 	}
 	a.ours, a.forced = map[any]bool{}, map[*dom.Node][]string{}
+	a.starting = map[*dom.Node][]string{}
 }
 
 // leave forgets the page.

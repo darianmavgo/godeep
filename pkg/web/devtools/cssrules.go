@@ -262,6 +262,8 @@ func (a *styles) around(o *openSheet, r *css.SourceRule, out obj) {
 			scopes, types = append(scopes, at), append(types, "ScopeRule")
 		case "starting-style":
 			delete(at, "text")
+			name := css.Span{From: up.Head.From, To: len(strings.TrimRight(o.Text[:up.Head.From], " \t\r\n\f"))} // as Chromium has it: to the end of the word
+			at["range"] = o.at(name)
 			starts, types = append(starts, at), append(types, "StartingStyleRule")
 		case "container":
 			containers, types = append(containers, container(at, text)), append(types, "ContainerRule")

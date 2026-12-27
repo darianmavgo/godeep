@@ -187,6 +187,11 @@ func (r *SourceRule) settle(in Rule, p *parents) {
 		}
 		r.media = in.Media
 		return
+	case "starting-style":
+		if head != "" {
+			return
+		}
+		in.starts = true
 	case "scope":
 		sc, ok := newScoping(head, p)
 		if !ok {
