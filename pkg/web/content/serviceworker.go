@@ -1121,7 +1121,7 @@ func (p *Page) do(ctx context.Context, req fetch.Request) (*fetch.Response, erro
 			}
 		}
 	}
-	if h := p.sw.Load(); h != nil && ctx.Value(pastWorker{}) == nil && !fetch.BypassesWorkers(ctx) && !fetch.ForKept(ctx) && (strings.HasPrefix(req.URL, "https:") || strings.HasPrefix(req.URL, "http:")) {
+	if h := p.sw.Load(); h != nil && ctx.Value(pastWorker{}) == nil && !fetch.BypassesWorkers(ctx) && (strings.HasPrefix(req.URL, "https:") || strings.HasPrefix(req.URL, "http:")) {
 		h.mu.Lock()
 		var v *swVersion
 		id := ""
@@ -1158,6 +1158,7 @@ func (p *Page) do(ctx context.Context, req fetch.Request) (*fetch.Response, erro
 		}
 	}
 	res, err := p.fetcher.Do(p.withTop(ctx), req)
+	p.blockedIssue(err, req.URL, nil)
 	p.takeHints(res)
 	return res, err
 }

@@ -493,7 +493,7 @@
   let muted = 0;
   _int.__mute = (n) => { muted = n; };
   const userEvent = (kind, type, init) => {
-    const C = { touch: g.TouchEvent, mouse: g.MouseEvent, pointer: g.PointerEvent, wheel: g.WheelEvent, key: g.KeyboardEvent, input: g.InputEvent }[kind] || Event;
+    const C = { touch: g.TouchEvent, mouse: g.MouseEvent, pointer: g.PointerEvent, wheel: g.WheelEvent, key: g.KeyboardEvent, input: g.InputEvent, composition: g.CompositionEvent }[kind] || Event;
     const was = own;
     own = true;
     try {

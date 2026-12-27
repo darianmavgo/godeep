@@ -143,7 +143,7 @@ func (r *scripts) world() (*world, error) {
 		return nil, err
 	}
 	if h := r.s.shared.Load(); h != nil {
-		h.engine(p.Runtime.V8())
+		h.come(p)
 	}
 	r.w = r.newWorld(p, newInspector(p.Runtime))
 	r.watchFrames(p)
@@ -272,7 +272,11 @@ func (r *scripts) said(w *world, m *js.Message, previewed bool) {
 					}
 				}
 			}
-			if a, err := w.table(m.Args[0], columns); err == nil {
+			a, err := w.table(m.Args[0], columns)
+			if err != nil || a.Preview == nil { // a function, for example
+				a, err = w.remote(value.FromString(m.Text), "console", idOnly)
+			}
+			if err == nil {
 				args = append(args, a)
 			}
 		} else {
@@ -675,6 +679,9 @@ func (r *scripts) getProperties(c *Call) (result any, err error) {
 			p := property{Name: x.Name, Configurable: &x.Configurable, Enumerable: &x.Enumerable, Own: x.Own}
 			if x.HasValue {
 				p.Value, p.Writable = tell(x.Value, as), &x.Writable
+			}
+			if x.Unavailable {
+				p.Writable = &x.Writable
 			}
 			if x.HasGet {
 				p.Get = tell(x.Get, as)

@@ -30,6 +30,9 @@ type Watch struct {
 	some atomic.Bool  // is there anyone
 	past atomic.Int32 // see PastCache
 
+	met     []*CookieStep // the last ones, for tools that are opened later
+	meeting map[int]func(*CookieStep)
+
 	holder atomic.Pointer[Holder] // held.go
 	holds  atomic.Int64
 
@@ -220,7 +223,7 @@ type StackFrame struct {
 	Function, URL string
 	Line, Column  int  // from 1
 	Async         bool // it awaits what the ones before it do
-	Script        int  // the script's number in the engine of the tab's page; 0: it's gone, -1: a frame's
+	Script        int  // the script's number, of those of the page and its frames; 0: it's gone
 }
 
 // Answered is the head of an answer.
@@ -270,7 +273,6 @@ type (
 	watchKey    struct{}
 	documentKey struct{}
 	watchedKey  struct{}
-	onlyKeptKey struct{}
 	frameKey    struct{}
 )
 
@@ -304,16 +306,6 @@ func PastKept(ctx context.Context) bool {
 	w, _ := ctx.Value(watchKey{}).(*Watch)
 	return w != nil && w.past.Load() > 0
 }
-
-// OnlyKept is for a request whose answer the page has already, in another form: it is made
-// for the Watch to be told, never goes to the network, and is told only if the answer is
-// still kept.
-func OnlyKept(ctx context.Context) context.Context {
-	return context.WithValue(ctx, onlyKeptKey{}, true)
-}
-
-// ForKept reports whether ctx is of OnlyKept. No service worker is asked then.
-func ForKept(ctx context.Context) bool { return ctx.Value(onlyKeptKey{}) != nil }
 
 // Watching reports whether somebody listens to what is requested with ctx.
 func Watching(ctx context.Context) bool {
@@ -354,6 +346,7 @@ type watched struct {
 	id        string
 	document  string
 	page      string
+	top       *url.URL // of that page if no other site comes between
 	frame     string
 	r         Request
 	spaceOf   func(host string) string
@@ -363,7 +356,6 @@ type watched struct {
 	asked     cookies.Asked
 	takes     []cookies.Considered
 	elsewhere bool
-	quiet     bool // see OnlyKept
 
 	mu     sync.Mutex
 	sent   bool
@@ -395,8 +387,10 @@ func (f *Fetcher) watch(ctx context.Context, r Request) *watched {
 	t := &watched{w: w, id: cmp.Or(r.Name, NewID()), r: r, begun: clock.Now()}
 	t.times.conns = &f.numbers
 	t.document, _ = ctx.Value(documentKey{}).(string)
-	if page, _, ok := TopLevel(ctx); ok && page != nil {
-		t.page = page.String()
+	if page, cross, ok := TopLevel(ctx); ok && page != nil {
+		if t.page = page.String(); !cross {
+			t.top = page
+		}
 	}
 	in := frameOf(ctx)
 	t.frame, t.page = in.id, cmp.Or(in.page, t.page)
@@ -433,13 +427,22 @@ func (t *watched) on() bool { return t != nil && t.w.some.Load() }
 
 // asks is told which cookies are looked for, before goes.
 func (t *watched) asks(jar *cookies.CookieJar, r cookies.Asked) {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	t.jar, t.asked = jar, r
+	t.mu.Unlock()
+	if _, cross := cookies.TopSite(r.Partition); jar != nil && (cross || !r.SameSite) {
+		t.meets(nil)
+	}
 	if !t.on() {
 		return
 	}
 	takes, elsewhere := jar.Consider(r)
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.jar, t.asked, t.takes, t.elsewhere = jar, r, takes, elsewhere
+	t.takes, t.elsewhere = takes, elsewhere
 }
 
 // goes is told before a request goes out, with everything that it has.
@@ -489,6 +492,9 @@ func (t *watched) step(method, address string, h http.Header) *Sent {
 
 // answered is told of the answer to r, before anything is taken from it.
 func (t *watched) answered(r *http.Request, resp *http.Response, kept string) {
+	if t != nil && resp != nil && kept == "" && len(resp.Header["Set-Cookie"]) > 0 && t.jar != nil {
+		t.meets(http.Header{"Set-Cookie": resp.Header["Set-Cookie"], "Date": resp.Header["Date"]})
+	}
 	if !t.on() || resp == nil {
 		return
 	}
@@ -649,7 +655,7 @@ func (t *watched) ends(res *Response, err error) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.over || t.quiet && err != nil {
+	if t.over {
 		return
 	}
 	t.over = true
@@ -707,14 +713,33 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 	if t.w.past.Load() > 0 && !strings.EqualFold(r.Cache, "only-if-cached") { // InspectorNetworkAgent::PrepareRequest
 		r.Cache = "reload"
 	}
-	if t.quiet = r.Cache != "reload" && ForKept(ctx); t.quiet {
-		r.Cache = "only-if-cached"
-	}
 	res, err := f.do(t.times.trace(context.WithValue(ctx, watchedKey{}, t)), t.follow(r))
 	if errors.Is(err, ErrInspector) {
 		t.blocked()
 		return nil, err
 	}
 	t.ends(res, err)
+	if blocked := (*BlockedError)(nil); errors.Is(err, ErrCORS) || errors.As(err, &blocked) {
+		err = &askedError{err, t.id}
+	}
 	return res, err
+}
+
+// askedError is what is wrong with the answer to a request, with its ID.
+type askedError struct {
+	error
+	id string
+}
+
+func (e *askedError) Unwrap() error { return e.error }
+
+// About is err, which is about the answer res, for RequestOf.
+func (res *Response) About(err error) error { return &askedError{err, res.Request} }
+
+// RequestOf is the ID of the request that err is about, or "".
+func RequestOf(err error) string {
+	if e := (*askedError)(nil); errors.As(err, &e) {
+		return e.id
+	}
+	return ""
 }

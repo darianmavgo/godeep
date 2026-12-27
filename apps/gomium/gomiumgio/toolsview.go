@@ -35,6 +35,7 @@ type toolsView struct {
 	ready     bool                       // the frontend hears what it is told to do
 	loaded    bool                       // its page has settled
 	seen      *content.Page              // of the tab, that the session knows
+	failed    error                      // of the tab, that the session knows
 	docked    bool
 	at        atomic.Value                // the address that they inspect
 	out       atomic.Pointer[ToolsWindow] // theirs, when they aren't docked
@@ -488,6 +489,12 @@ func (w *Tab) serveTools(gtx layout.Context) {
 		t.tab.crashed(err)
 		w.closeTools(true)
 		return
+	}
+	if t.front != nil && w.err != t.failed {
+		t.failed = w.err
+		if _, bad := lost(w.err); bad {
+			t.front.Session.Crashed()
+		}
 	}
 	if t.front != nil {
 		t.follows(w.web.shown())

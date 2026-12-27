@@ -45,12 +45,9 @@ func newFloatShape(b *Box, w float64) *floatShape {
 	if clip != nil {
 		x0, y0, x1, y1, radii, points = clip.Within(bw, bh, b.Style.FontSize)
 	} else {
-		radii = b.Style.Corners(b.W, b.H)
-		for i := range 4 { // each corner is between two sides
-			side, end := [4]int{3, 1, 1, 3}[i], [4]int{0, 0, 2, 2}[i]
-			radii[i], radii[i+4] = boxCorner(radii[i], in[side]), boxCorner(radii[i+4], in[end])
-		}
+		radii = b.Style.Corners(bw, bh) // as in Chromium: those of the border box, whichever box it is
 	}
+	b.shape = lines(in[3], in[0], x0, y0, x1, y1, radii, clip != nil && clip.Oval(), points, s.margin)
 	if points == nil {
 		points = roundRect(x0, y0, x1, y1, radii)
 	}
@@ -67,28 +64,10 @@ func newFloatShape(b *Box, w float64) *floatShape {
 	return s
 }
 
-// boxCorner is a corner of the border box for the box that is in inside it, or
-// around it if in is less than 0. A sharp corner stays that way.
-func boxCorner(r, in float64) float64 {
-	if r == 0 {
-		return 0
-	}
-	if in < 0 && r < -in {
-		k := r/-in - 1
-		return r - in*(1+k*k*k)
-	}
-	return max(0, r-in)
-}
-
 // roundRect is the outline of a rectangle with round corners.
 func roundRect(x0, y0, x1, y1 float64, r [8]float64) (out [][2]float64) {
 	x1, y1 = max(x0, x1), max(y0, y1)
-	k := 1.0
-	for _, s := range [4][3]float64{{x1 - x0, r[0], r[1]}, {x1 - x0, r[2], r[3]}, {y1 - y0, r[4], r[7]}, {y1 - y0, r[5], r[6]}} {
-		if s[1]+s[2] > s[0] {
-			k = min(k, s[0]/(s[1]+s[2]))
-		}
-	}
+	k := fitCorners(x1-x0, y1-y0, r)
 	const steps = 64
 	for i, c := range [4][2]float64{{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}} {
 		rx, ry := r[i]*k, r[i+4]*k
@@ -111,6 +90,17 @@ func roundRect(x0, y0, x1, y1 float64, r [8]float64) (out [][2]float64) {
 	return out
 }
 
+// fitCorners is what makes the corners of a rectangle small enough for its sides.
+func fitCorners(w, h float64, r [8]float64) float64 {
+	k := 1.0
+	for _, s := range [4][3]float64{{w, r[0], r[1]}, {w, r[2], r[3]}, {h, r[4], r[7]}, {h, r[5], r[6]}} {
+		if s[1]+s[2] > s[0] {
+			k = min(k, s[0]/(s[1]+s[2]))
+		}
+	}
+	return k
+}
+
 // along has a point at least at every half pixel of the outline.
 func along(points [][2]float64) (out [][2]float64) {
 	for i, p := range points {
@@ -127,7 +117,7 @@ func along(points [][2]float64) (out [][2]float64) {
 // between is what the shape takes of the lines from y0 to y1.
 func (s *floatShape) between(y0, y1 float64) (left, right float64, ok bool) {
 	left, right = math.Inf(1), math.Inf(-1)
-	if len(s.points) == 0 || y1 < s.top-s.margin || y0 >= s.bottom+s.margin {
+	if len(s.points) == 0 || y1 <= s.top-s.margin && y1 > y0 || y1 < s.top-s.margin || y0 >= s.bottom+s.margin {
 		return 0, 0, false
 	}
 	if s.margin > 0 {
