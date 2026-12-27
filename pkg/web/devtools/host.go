@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/url"
 	"runtime"
+	"strings"
 	"sync"
 
 	"godeep/pkg/settings"
@@ -99,7 +100,24 @@ const hostScript = `(() => {
     upgradeDraggedFileSystemPermissions() {},
     showContextMenuAtPoint: (x, y, items) => { host("menu", JSON.stringify({x, y, items})); },
   };
+  // A file picked to be written (Recorder's exports, "Save image as") is asked for once it is whole.
+  const picked = new Map();
+  let picks = 0;
+  globalThis.showSaveFilePicker = async ({ suggestedName = "" } = {}) => ({ kind: "file", name: suggestedName, async createWritable() {
+    const parts = [];
+    return {
+      async write(d) { parts.push(d?.type === "write" ? d.data : d); },
+      async close() {
+        const data = new Uint8Array(await new Blob(parts).arrayBuffer()).toBase64();
+        const { promise, resolve } = Promise.withResolvers();
+        picked.set(++picks, resolve);
+        host("picked", JSON.stringify({ id: picks, name: suggestedName, data }));
+        if (!await promise) throw new DOMException("The user aborted a request.", "AbortError");
+      },
+    };
+  } });
   const own = {
+    picked(id, kept) { picked.get(id)(kept); picked.delete(id); },
     room(w, h) { size = [w, h]; fit(); globalThis.dispatchEvent(new Event("resize")); },
     setUseSoftMenu(yes) { soft = yes; DevToolsAPI.setUseSoftMenu(yes && !inside); },
   };
@@ -321,6 +339,22 @@ func (f *Frontend) called(a []any) (any, error) {
 			return 1.0, nil
 		}
 		return f.win.ZoomFactor(), nil
+	case "picked":
+		var m struct {
+			ID   int
+			Name string
+			Data []byte
+		}
+		if err := json.Unmarshal([]byte(text), &m); err != nil {
+			return nil, err
+		}
+		if f.win.Save == nil {
+			f.tell("picked", m.ID, false)
+			break
+		}
+		// As FileSystemAccessManagerImpl makes the name safe.
+		name := strings.NewReplacer("%", "_", "/", "_", "\\", "_").Replace(m.Name)
+		f.win.Save(Address+"picked/"+url.PathEscape(name), m.Data, true, func(path string) { f.tell("picked", m.ID, path != "") })
 	case "menu":
 		var m struct {
 			X, Y  float64

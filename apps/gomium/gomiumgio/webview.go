@@ -2215,6 +2215,7 @@ func (w *Tab) navigateFormPost(sub content.FormSubmission) {
 		case w.pages <- l:
 		case <-ctx.Done():
 			if l.webPage != nil && !l.webPage.Live() { // or the window has it
+				w.toolsLose(l.webPage)
 				_ = l.webPage.Close()
 			}
 			return

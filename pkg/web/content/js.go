@@ -1559,7 +1559,7 @@ func rebindBoxStyles(b *layout.Box, styles map[*dom.Node]*css.Style) {
 	}
 }
 
-func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(func()) bool, settle time.Duration, staticIframes ...[]*dom.Node) error {
+func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(func()) bool, settle time.Duration, staticIframes ...[]*dom.Node) (failed error) {
 	if p.Live() { // the first part of the document had no script
 		var err error
 		if !p.take(func() {
@@ -1581,7 +1581,7 @@ func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(fun
 		p.ctx, p.onLive = ctx, live
 		if p.onBegins != nil {
 			p.begun = p.onBegins(p)
-			defer p.toOwner(false)
+			defer func() { p.toOwner(failed == nil && ctx.Err() == nil) }() // it comes as the result of the load, as one with an error does
 		}
 	}
 	var scripts []*dom.Node
