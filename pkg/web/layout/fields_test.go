@@ -115,3 +115,14 @@ func TestFieldSizes(t *testing.T) {
 		t.Fatalf("the legend is not on the border: %+v in %+v", l, f)
 	}
 }
+
+// The top margin of a legend does not count, and its bottom one does. The numbers are
+// Chromium's.
+func TestLegendMargins(t *testing.T) {
+	doc, styles := styled(t, `<!doctype html><style>body{margin:0;font:12px/14px Arial}</style>
+<fieldset id=f style="border:none;margin:0;padding:8px"><legend id=l style="margin:8px 0;padding:0">Name</legend><div id=d>x</div></fieldset>`)
+	root := Layout(doc, styles, nil, skia.NewFonts(), 800)
+	if f, l, d := root.ByID("f"), root.ByID("l"), root.ByID("d"); l.Y != 0 || d.Y != 30 || f.H != 52 {
+		t.Errorf("legend at %g, content at %g, %g high", l.Y, d.Y, f.H)
+	}
+}

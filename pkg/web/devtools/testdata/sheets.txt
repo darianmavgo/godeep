@@ -1,0 +1,1332 @@
+=== CSS.enable
+{
+ method: "CSS.styleSheetAdded"
+ params: {
+  header: {
+   disabled: false
+   endColumn: 67
+   endLine: 0
+   isConstructed: false
+   isInline: false
+   isMutable: false
+   length: 67
+   origin: "regular"
+   sourceURL: ""
+   startColumn: 0
+   startLine: 0
+   styleSheetId: "S."
+   title: ""
+  }
+ }
+}
+{
+ method: "CSS.styleSheetAdded"
+ params: {
+  header: {
+   disabled: false
+   endColumn: 0
+   endLine: 1
+   isConstructed: true
+   isInline: false
+   isMutable: true
+   length: 16
+   loadingFailed: false
+   origin: "regular"
+   sourceURL: ""
+   startColumn: 0
+   startLine: 0
+   styleSheetId: "S.+"
+   title: ""
+  }
+ }
+}
+{
+ method: "CSS.styleSheetAdded"
+ params: {
+  header: {
+   disabled: false
+   endColumn: 37
+   endLine: 0
+   isConstructed: false
+   isInline: true
+   isMutable: false
+   length: 15
+   origin: "regular"
+   sourceURL: "SITE/frame"
+   startColumn: 22
+   startLine: 0
+   styleSheetId: "S0:22"
+   title: ""
+  }
+ }
+}
+{
+ method: "CSS.styleSheetAdded"
+ params: {
+  header: {
+   disabled: false
+   endColumn: 26
+   endLine: 3
+   hasSourceURL: true
+   isConstructed: false
+   isInline: true
+   isMutable: false
+   length: 147
+   origin: "regular"
+   sourceURL: "named.css"
+   startColumn: 7
+   startLine: 2
+   styleSheetId: "S2:7"
+   title: ""
+  }
+ }
+}
+{
+ method: "CSS.styleSheetAdded"
+ params: {
+  header: {
+   disabled: false
+   endColumn: 0
+   endLine: 3
+   isConstructed: false
+   isInline: false
+   isMutable: false
+   length: 78
+   loadingFailed: false
+   origin: "regular"
+   sourceURL: "SITE/a.css"
+   startColumn: 0
+   startLine: 0
+   styleSheetId: "Sa.css"
+   title: "t"
+  }
+ }
+}
+{
+ method: "CSS.styleSheetAdded"
+ params: {
+  header: {
+   disabled: false
+   endColumn: 28
+   endLine: 0
+   isConstructed: false
+   isInline: false
+   isMutable: false
+   length: 28
+   loadingFailed: false
+   origin: "regular"
+   sourceURL: "SITE/b.css"
+   startColumn: 0
+   startLine: 0
+   styleSheetId: "Sb.css"
+   title: ""
+  }
+ }
+}
+{"result":{}}
+=== CSS.getMatchedStylesForNode {"nodeId":"$x-y"}
+{
+ result: {
+  inherited: [{},{}]
+  inheritedPseudoElements: [
+   {
+    pseudoElements: [
+     {
+      matches: [
+       {
+        matchingSelectors: [0]
+        rule: {
+         origin: "regular"
+         selectorList: {
+          selectors: [
+           {
+            range: "0:47-0:58"
+            specificity: {"a":0,"b":0,"c":1,"components":[{"a":0,"b":0,"c":1,"text":"::selection"}]}
+            text: "::selection"
+           }
+          ]
+          text: "::selection"
+         }
+         style: {
+          cssProperties: [
+           {"disabled":false,"implicit":false,"name":"color","range":"0:61-0:72","text":"color: red ","value":"red"}
+           {"name":"color","value":"red"}
+          ]
+          cssText: " color: red "
+          range: "0:60-0:72"
+          styleSheetId: "S2:7"
+         }
+         styleSheetId: "S2:7"
+        }
+       }
+      ]
+      pseudoType: "selection"
+     }
+    ]
+   }
+   {
+    pseudoElements: [
+     {
+      matches: [
+       {
+        matchingSelectors: [0]
+        rule: {
+         origin: "regular"
+         selectorList: {
+          selectors: [
+           {
+            range: "0:47-0:58"
+            specificity: {"a":0,"b":0,"c":1,"components":[{"a":0,"b":0,"c":1,"text":"::selection"}]}
+            text: "::selection"
+           }
+          ]
+          text: "::selection"
+         }
+         style: {
+          cssProperties: [
+           {"disabled":false,"implicit":false,"name":"color","range":"0:61-0:72","text":"color: red ","value":"red"}
+           {"name":"color","value":"red"}
+          ]
+          cssText: " color: red "
+          range: "0:60-0:72"
+          styleSheetId: "S2:7"
+         }
+         styleSheetId: "S2:7"
+        }
+       }
+      ]
+      pseudoType: "selection"
+     }
+    ]
+   }
+  ]
+  inlineStyle: {"cssText":"","range":"0:0-0:0","styleSheetId":"inline 0"}
+  matchedCSSRules: [
+   {
+    matchingSelectors: [0]
+    rule: {
+     origin: "regular"
+     selectorList: {
+      selectors: [
+       {
+        range: "0:0-0:5"
+        specificity: {"a":0,"b":1,"c":0,"components":[{"a":0,"b":1,"c":0,"text":":host"}]}
+        text: ":host"
+       }
+      ]
+      text: ":host"
+     }
+     style: {
+      cssProperties: [
+       {"disabled":false,"implicit":false,"name":"top","range":"0:8-0:15","text":"top: 0 ","value":"0"}
+       {"name":"top","value":"0px"}
+      ]
+      cssText: " top: 0 "
+      range: "0:7-0:15"
+      styleSheetId: "S."
+     }
+     styleSheetId: "S."
+    }
+   }
+   {
+    matchingSelectors: [0]
+    rule: {
+     layers: [{"range":"0:19-0:36","styleSheetId":"Sa.css","text":"low"}]
+     media: [
+      {
+       mediaList: [{"active":true,"expressions":[{"computedLength":5,"feature":"min-width","unit":"px","value":5}]}]
+       source: "linkedSheet"
+       sourceURL: "SITE/"
+       text: "(min-width: 5px)"
+      }
+      {"range":"0:19-0:36","source":"importRule","sourceURL":"SITE/a.css","styleSheetId":"Sa.css","text":"screen"}
+     ]
+     origin: "regular"
+     ruleTypes: ["LayerRule","MediaRule","MediaRule"]
+     selectorList: {
+      selectors: [
+       {"range":"0:0-0:2","specificity":{"a":0,"b":1,"c":0,"components":[{"a":0,"b":1,"c":0,"text":".x"}]},"text":".x"}
+      ]
+      text: ".x"
+     }
+     style: {
+      cssProperties: [
+       {"disabled":false,"implicit":false,"name":"color","range":"0:5-0:17","text":"color: blue;","value":"blue"}
+       {"disabled":false,"implicit":false,"name":"top","range":"0:18-0:27","text":"top: 1px ","value":"1px"}
+       {"name":"color","value":"blue"}
+       {"name":"top","value":"1px"}
+      ]
+      cssText: " color: blue; top: 1px "
+      range: "0:4-0:27"
+      styleSheetId: "Sb.css"
+     }
+     styleSheetId: "Sb.css"
+    }
+   }
+   {
+    matchingSelectors: [0]
+    rule: {
+     origin: "regular"
+     selectorList: {
+      selectors: [
+       {
+        range: "0:29-0:32"
+        specificity: {"a":0,"b":0,"c":1,"components":[{"a":0,"b":0,"c":1,"text":"x-y"}]}
+        text: "x-y"
+       }
+      ]
+      text: "x-y"
+     }
+     style: {
+      cssProperties: [
+       {"disabled":false,"implicit":false,"name":"left","range":"0:35-0:45","text":"left: 1px ","value":"1px"}
+       {"name":"left","value":"1px"}
+      ]
+      cssText: " left: 1px "
+      range: "0:34-0:45"
+      styleSheetId: "S2:7"
+     }
+     styleSheetId: "S2:7"
+    }
+   }
+   {
+    matchingSelectors: [0]
+    rule: {
+     media: [
+      {
+       mediaList: [{"active":true,"expressions":[{"computedLength":5,"feature":"min-width","unit":"px","value":5}]}]
+       source: "linkedSheet"
+       sourceURL: "SITE/"
+       text: "(min-width: 5px)"
+      }
+     ]
+     origin: "regular"
+     ruleTypes: ["MediaRule"]
+     selectorList: {
+      selectors: [
+       {"range":"1:0-1:2","specificity":{"a":0,"b":1,"c":0,"components":[{"a":0,"b":1,"c":0,"text":".x"}]},"text":".x"}
+      ]
+      text: ".x"
+     }
+     style: {
+      cssProperties: [
+       {"disabled":false,"implicit":false,"name":"color","range":"1:5-1:16","text":"color: red ","value":"red"}
+       {"name":"color","value":"red"}
+      ]
+      cssText: " color: red "
+      range: "1:4-1:16"
+      styleSheetId: "Sa.css"
+     }
+     styleSheetId: "Sa.css"
+    }
+   }
+  ]
+  parentLayoutNodeId: 8
+  pseudoElements: [
+   {
+    matches: [
+     {
+      matchingSelectors: [0]
+      rule: {
+       origin: "regular"
+       selectorList: {
+        selectors: [
+         {
+          range: "0:47-0:58"
+          specificity: {"a":0,"b":0,"c":1,"components":[{"a":0,"b":0,"c":1,"text":"::selection"}]}
+          text: "::selection"
+         }
+        ]
+        text: "::selection"
+       }
+       style: {
+        cssProperties: [
+         {"disabled":false,"implicit":false,"name":"color","range":"0:61-0:72","text":"color: red ","value":"red"}
+         {"name":"color","value":"red"}
+        ]
+        cssText: " color: red "
+        range: "0:60-0:72"
+        styleSheetId: "S2:7"
+       }
+       styleSheetId: "S2:7"
+      }
+     }
+    ]
+    pseudoType: "selection"
+   }
+  ]
+ }
+}
+=== CSS.getMatchedStylesForNode {"nodeId":"$.g"}
+{
+ result: {
+  attributesStyle: {
+   cssProperties: [
+    {"name":"margin-inline-start","value":"auto"}
+    {"name":"margin-inline-end","value":"auto"}
+    {"name":"border-top-width","value":"2px"}
+    {"name":"border-bottom-width","value":"2px"}
+    {"name":"border-left-width","value":"2px"}
+    {"name":"border-right-width","value":"2px"}
+    {"name":"-webkit-border-horizontal-spacing","value":"3px"}
+    {"name":"-webkit-border-vertical-spacing","value":"3px"}
+    {"name":"background-color","value":"rgb(255, 255, 0)"}
+   ]
+  }
+  inherited: [{},{}]
+  inheritedPseudoElements: [
+   {
+    pseudoElements: [
+     {
+      matches: [
+       {
+        matchingSelectors: [0]
+        rule: {
+         origin: "regular"
+         selectorList: {
+          selectors: [
+           {
+            range: "0:47-0:58"
+            specificity: {"a":0,"b":0,"c":1,"components":[{"a":0,"b":0,"c":1,"text":"::selection"}]}
+            text: "::selection"
+           }
+          ]
+          text: "::selection"
+         }
+         style: {
+          cssProperties: [
+           {"disabled":false,"implicit":false,"name":"color","range":"0:61-0:72","text":"color: red ","value":"red"}
+           {"name":"color","value":"red"}
+          ]
+          cssText: " color: red "
+          range: "0:60-0:72"
+          styleSheetId: "S2:7"
+         }
+         styleSheetId: "S2:7"
+        }
+       }
+      ]
+      pseudoType: "selection"
+     }
+    ]
+   }
+   {
+    pseudoElements: [
+     {
+      matches: [
+       {
+        matchingSelectors: [0]
+        rule: {
+         origin: "regular"
+         selectorList: {
+          selectors: [
+           {
+            range: "0:47-0:58"
+            specificity: {"a":0,"b":0,"c":1,"components":[{"a":0,"b":0,"c":1,"text":"::selection"}]}
+            text: "::selection"
+           }
+          ]
+          text: "::selection"
+         }
+         style: {
+          cssProperties: [
+           {"disabled":false,"implicit":false,"name":"color","range":"0:61-0:72","text":"color: red ","value":"red"}
+           {"name":"color","value":"red"}
+          ]
+          cssText: " color: red "
+          range: "0:60-0:72"
+          styleSheetId: "S2:7"
+         }
+         styleSheetId: "S2:7"
+        }
+       }
+      ]
+      pseudoType: "selection"
+     }
+    ]
+   }
+  ]
+  inlineStyle: {"cssText":"","range":"0:0-0:0","styleSheetId":"inline 1"}
+  matchedCSSRules: [
+   {
+    matchingSelectors: [0]
+    rule: {
+     origin: "regular"
+     selectorList: {
+      selectors: [
+       {
+        range: "0:74-0:76"
+        specificity: {"a":0,"b":1,"c":0,"components":[{"a":0,"b":1,"c":0,"text":".g"}]}
+        text: ".g"
+       }
+      ]
+      text: ".g"
+     }
+     style: {
+      cssProperties: [
+       {"disabled":false,"implicit":false,"name":"font","range":"0:79-0:93","text":"font: inherit;","value":"inherit"}
+       {
+        disabled: false
+        implicit: false
+        important: true
+        name: "display"
+        range: "0:94-0:119"
+        text: "display: grid !important "
+        value: "grid !important"
+       }
+       {"name":"font-style","value":"inherit"}
+       {"name":"font-variant-ligatures","value":"inherit"}
+       {"name":"font-variant-caps","value":"inherit"}
+       {"name":"font-variant-numeric","value":"inherit"}
+       {"name":"font-variant-east-asian","value":"inherit"}
+       {"name":"font-variant-alternates","value":"inherit"}
+       {"name":"font-variant-position","value":"inherit"}
+       {"name":"font-variant-emoji","value":"inherit"}
+       {"name":"font-weight","value":"inherit"}
+       {"name":"font-stretch","value":"inherit"}
+       {"name":"font-size","value":"inherit"}
+       {"name":"line-height","value":"inherit"}
+       {"name":"font-family","value":"inherit"}
+       {"name":"font-optical-sizing","value":"inherit"}
+       {"name":"font-size-adjust","value":"inherit"}
+       {"name":"font-kerning","value":"inherit"}
+       {"name":"font-feature-settings","value":"inherit"}
+       {"name":"font-variation-settings","value":"inherit"}
+       {"name":"font-language-override","value":"inherit"}
+       {"important":true,"name":"display","value":"grid !important"}
+      ]
+      cssText: " font: inherit; display: grid !important "
+      range: "0:78-0:119"
+      shorthandEntries: [{"name":"font","value":"inherit"}]
+      styleSheetId: "S2:7"
+     }
+     styleSheetId: "S2:7"
+    }
+   }
+  ]
+  parentLayoutNodeId: 8
+  pseudoElements: [
+   {
+    matches: [
+     {
+      matchingSelectors: [0]
+      rule: {
+       origin: "regular"
+       selectorList: {
+        selectors: [
+         {
+          range: "0:47-0:58"
+          specificity: {"a":0,"b":0,"c":1,"components":[{"a":0,"b":0,"c":1,"text":"::selection"}]}
+          text: "::selection"
+         }
+        ]
+        text: "::selection"
+       }
+       style: {
+        cssProperties: [
+         {"disabled":false,"implicit":false,"name":"color","range":"0:61-0:72","text":"color: red ","value":"red"}
+         {"name":"color","value":"red"}
+        ]
+        cssText: " color: red "
+        range: "0:60-0:72"
+        styleSheetId: "S2:7"
+       }
+       styleSheetId: "S2:7"
+      }
+     }
+    ]
+    pseudoType: "selection"
+   }
+  ]
+ }
+}
+=== CSS.getMatchedStylesForNode {"nodeId":"$tr"}
+{
+ result: {
+  attributesStyle: {"cssProperties":[{"name":"vertical-align","value":"top"},{"name":"height","value":"5px"}]}
+  inherited: [
+   {}
+   {
+    matchedCSSRules: [
+     {
+      matchingSelectors: [0]
+      rule: {
+       origin: "regular"
+       selectorList: {
+        selectors: [
+         {
+          range: "0:74-0:76"
+          specificity: {"a":0,"b":1,"c":0,"components":[{"a":0,"b":1,"c":0,"text":".g"}]}
+          text: ".g"
+         }
+        ]
+        text: ".g"
+       }
+       style: {
+        cssProperties: [
+         {
+          disabled: false
+          implicit: false
+          name: "font"
+          range: "0:79-0:93"
+          text: "font: inherit;"
+          value: "inherit"
+         }
+         {
+          disabled: false
+          implicit: false
+          important: true
+          name: "display"
+          range: "0:94-0:119"
+          text: "display: grid !important "
+          value: "grid !important"
+         }
+         {"name":"font-style","value":"inherit"}
+         {"name":"font-variant-ligatures","value":"inherit"}
+         {"name":"font-variant-caps","value":"inherit"}
+         {"name":"font-variant-numeric","value":"inherit"}
+         {"name":"font-variant-east-asian","value":"inherit"}
+         {"name":"font-variant-alternates","value":"inherit"}
+         {"name":"font-variant-position","value":"inherit"}
+         {"name":"font-variant-emoji","value":"inherit"}
+         {"name":"font-weight","value":"inherit"}
+         {"name":"font-stretch","value":"inherit"}
+         {"name":"font-size","value":"inherit"}
+         {"name":"line-height","value":"inherit"}
+         {"name":"font-family","value":"inherit"}
+         {"name":"font-optical-sizing","value":"inherit"}
+         {"name":"font-size-adjust","value":"inherit"}
+         {"name":"font-kerning","value":"inherit"}
+         {"name":"font-feature-settings","value":"inherit"}
+         {"name":"font-variation-settings","value":"inherit"}
+         {"name":"font-language-override","value":"inherit"}
+         {"important":true,"name":"display","value":"grid !important"}
+        ]
+        cssText: " font: inherit; display: grid !important "
+        range: "0:78-0:119"
+        shorthandEntries: [{"name":"font","value":"inherit"}]
+        styleSheetId: "S2:7"
+       }
+       styleSheetId: "S2:7"
+      }
+     }
+    ]
+   }
+   {}
+   {}
+  ]
+  inheritedPseudoElements: [
+   {
+    pseudoElements: [
+     {
+      matches: [
+       {
+        matchingSelectors: [0]
+        rule: {
+         origin: "regular"
+         selectorList: {
+          selectors: [
+           {
+            range: "0:47-0:58"
+            specificity: {"a":0,"b":0,"c":1,"components":[{"a":0,"b":0,"c":1,"text":"::selection"}]}
+            text: "::selection"
+           }
+          ]
+          text: "::selection"
+         }
+         style: {
+          cssProperties: [
+           {"disabled":false,"implicit":false,"name":"color","range":"0:61-0:72","text":"color: red ","value":"red"}
+           {"name":"color","value":"red"}
+          ]
+          cssText: " color: red "
+          range: "0:60-0:72"
+          styleSheetId: "S2:7"
+         }
+         styleSheetId: "S2:7"
+        }
+       }
+      ]
+      pseudoType: "selection"
+     }
+    ]
+   }
+   {
+    pseudoElements: [
+     {
+      matches: [
+       {
+        matchingSelectors: [0]
+        rule: {
+         origin: "regular"
+         selectorList: {
+          selectors: [
+           {
+            range: "0:47-0:58"
+            specificity: {"a":0,"b":0,"c":1,"components":[{"a":0,"b":0,"c":1,"text":"::selection"}]}
+            text: "::selection"
+           }
+          ]
+          text: "::selection"
+         }
+         style: {
+          cssProperties: [
+           {"disabled":false,"implicit":false,"name":"color","range":"0:61-0:72","text":"color: red ","value":"red"}
+           {"name":"color","value":"red"}
+          ]
+          cssText: " color: red "
+          range: "0:60-0:72"
+          styleSheetId: "S2:7"
+         }
+         styleSheetId: "S2:7"
+        }
+       }
+      ]
+      pseudoType: "selection"
+     }
+    ]
+   }
+   {
+    pseudoElements: [
+     {
+      matches: [
+       {
+        matchingSelectors: [0]
+        rule: {
+         origin: "regular"
+         selectorList: {
+          selectors: [
+           {
+            range: "0:47-0:58"
+            specificity: {"a":0,"b":0,"c":1,"components":[{"a":0,"b":0,"c":1,"text":"::selection"}]}
+            text: "::selection"
+           }
+          ]
+          text: "::selection"
+         }
+         style: {
+          cssProperties: [
+           {"disabled":false,"implicit":false,"name":"color","range":"0:61-0:72","text":"color: red ","value":"red"}
+           {"name":"color","value":"red"}
+          ]
+          cssText: " color: red "
+          range: "0:60-0:72"
+          styleSheetId: "S2:7"
+         }
+         styleSheetId: "S2:7"
+        }
+       }
+      ]
+      pseudoType: "selection"
+     }
+    ]
+   }
+   {
+    pseudoElements: [
+     {
+      matches: [
+       {
+        matchingSelectors: [0]
+        rule: {
+         origin: "regular"
+         selectorList: {
+          selectors: [
+           {
+            range: "0:47-0:58"
+            specificity: {"a":0,"b":0,"c":1,"components":[{"a":0,"b":0,"c":1,"text":"::selection"}]}
+            text: "::selection"
+           }
+          ]
+          text: "::selection"
+         }
+         style: {
+          cssProperties: [
+           {"disabled":false,"implicit":false,"name":"color","range":"0:61-0:72","text":"color: red ","value":"red"}
+           {"name":"color","value":"red"}
+          ]
+          cssText: " color: red "
+          range: "0:60-0:72"
+          styleSheetId: "S2:7"
+         }
+         styleSheetId: "S2:7"
+        }
+       }
+      ]
+      pseudoType: "selection"
+     }
+    ]
+   }
+  ]
+  inlineStyle: {"cssText":"","range":"0:0-0:0","styleSheetId":"inline 2"}
+  parentLayoutNodeId: 13
+  pseudoElements: [
+   {
+    matches: [
+     {
+      matchingSelectors: [0]
+      rule: {
+       origin: "regular"
+       selectorList: {
+        selectors: [
+         {
+          range: "0:47-0:58"
+          specificity: {"a":0,"b":0,"c":1,"components":[{"a":0,"b":0,"c":1,"text":"::selection"}]}
+          text: "::selection"
+         }
+        ]
+        text: "::selection"
+       }
+       style: {
+        cssProperties: [
+         {"disabled":false,"implicit":false,"name":"color","range":"0:61-0:72","text":"color: red ","value":"red"}
+         {"name":"color","value":"red"}
+        ]
+        cssText: " color: red "
+        range: "0:60-0:72"
+        styleSheetId: "S2:7"
+       }
+       styleSheetId: "S2:7"
+      }
+     }
+    ]
+    pseudoType: "selection"
+   }
+  ]
+ }
+}
+=== CSS.getMatchedStylesForNode {"nodeId":"$td"}
+{
+ result: {
+  attributesStyle: {
+   cssProperties: [
+    {"name":"white-space-collapse","value":"collapse"}
+    {"name":"text-wrap-mode","value":"nowrap"}
+    {"name":"width","value":"20%"}
+   ]
+  }
+  inherited: [
+   {}
+   {}
+   {
+    matchedCSSRules: [
+     {
+      matchingSelectors: [0]
+      rule: {
+       origin: "regular"
+       selectorList: {
+        selectors: [
+         {
+          range: "0:74-0:76"
+          specificity: {"a":0,"b":1,"c":0,"components":[{"a":0,"b":1,"c":0,"text":".g"}]}
+          text: ".g"
+         }
+        ]
+        text: ".g"
+       }
+       style: {
+        cssProperties: [
+         {
+          disabled: false
+          implicit: false
+          name: "font"
+          range: "0:79-0:93"
+          text: "font: inherit;"
+          value: "inherit"
+         }
+         {
+          disabled: false
+          implicit: false
+          important: true
+          name: "display"
+          range: "0:94-0:119"
+          text: "display: grid !important "
+          value: "grid !important"
+         }
+         {"name":"font-style","value":"inherit"}
+         {"name":"font-variant-ligatures","value":"inherit"}
+         {"name":"font-variant-caps","value":"inherit"}
+         {"name":"font-variant-numeric","value":"inherit"}
+         {"name":"font-variant-east-asian","value":"inherit"}
+         {"name":"font-variant-alternates","value":"inherit"}
+         {"name":"font-variant-position","value":"inherit"}
+         {"name":"font-variant-emoji","value":"inherit"}
+         {"name":"font-weight","value":"inherit"}
+         {"name":"font-stretch","value":"inherit"}
+         {"name":"font-size","value":"inherit"}
+         {"name":"line-height","value":"inherit"}
+         {"name":"font-family","value":"inherit"}
+         {"name":"font-optical-sizing","value":"inherit"}
+         {"name":"font-size-adjust","value":"inherit"}
+         {"name":"font-kerning","value":"inherit"}
+         {"name":"font-feature-settings","value":"inherit"}
+         {"name":"font-variation-settings","value":"inherit"}
+         {"name":"font-language-override","value":"inherit"}
+         {"important":true,"name":"display","value":"grid !important"}
+        ]
+        cssText: " font: inherit; display: grid !important "
+        range: "0:78-0:119"
+        shorthandEntries: [{"name":"font","value":"inherit"}]
+        styleSheetId: "S2:7"
+       }
+       styleSheetId: "S2:7"
+      }
+     }
+    ]
+   }
+   {}
+   {}
+  ]
+  inheritedPseudoElements: [
+   {
+    pseudoElements: [
+     {
+      matches: [
+       {
+        matchingSelectors: [0]
+        rule: {
+         origin: "regular"
+         selectorList: {
+          selectors: [
+           {
+            range: "0:47-0:58"
+            specificity: {"a":0,"b":0,"c":1,"components":[{"a":0,"b":0,"c":1,"text":"::selection"}]}
+            text: "::selection"
+           }
+          ]
+          text: "::selection"
+         }
+         style: {
+          cssProperties: [
+           {"disabled":false,"implicit":false,"name":"color","range":"0:61-0:72","text":"color: red ","value":"red"}
+           {"name":"color","value":"red"}
+          ]
+          cssText: " color: red "
+          range: "0:60-0:72"
+          styleSheetId: "S2:7"
+         }
+         styleSheetId: "S2:7"
+        }
+       }
+      ]
+      pseudoType: "selection"
+     }
+    ]
+   }
+   {
+    pseudoElements: [
+     {
+      matches: [
+       {
+        matchingSelectors: [0]
+        rule: {
+         origin: "regular"
+         selectorList: {
+          selectors: [
+           {
+            range: "0:47-0:58"
+            specificity: {"a":0,"b":0,"c":1,"components":[{"a":0,"b":0,"c":1,"text":"::selection"}]}
+            text: "::selection"
+           }
+          ]
+          text: "::selection"
+         }
+         style: {
+          cssProperties: [
+           {"disabled":false,"implicit":false,"name":"color","range":"0:61-0:72","text":"color: red ","value":"red"}
+           {"name":"color","value":"red"}
+          ]
+          cssText: " color: red "
+          range: "0:60-0:72"
+          styleSheetId: "S2:7"
+         }
+         styleSheetId: "S2:7"
+        }
+       }
+      ]
+      pseudoType: "selection"
+     }
+    ]
+   }
+   {
+    pseudoElements: [
+     {
+      matches: [
+       {
+        matchingSelectors: [0]
+        rule: {
+         origin: "regular"
+         selectorList: {
+          selectors: [
+           {
+            range: "0:47-0:58"
+            specificity: {"a":0,"b":0,"c":1,"components":[{"a":0,"b":0,"c":1,"text":"::selection"}]}
+            text: "::selection"
+           }
+          ]
+          text: "::selection"
+         }
+         style: {
+          cssProperties: [
+           {"disabled":false,"implicit":false,"name":"color","range":"0:61-0:72","text":"color: red ","value":"red"}
+           {"name":"color","value":"red"}
+          ]
+          cssText: " color: red "
+          range: "0:60-0:72"
+          styleSheetId: "S2:7"
+         }
+         styleSheetId: "S2:7"
+        }
+       }
+      ]
+      pseudoType: "selection"
+     }
+    ]
+   }
+   {
+    pseudoElements: [
+     {
+      matches: [
+       {
+        matchingSelectors: [0]
+        rule: {
+         origin: "regular"
+         selectorList: {
+          selectors: [
+           {
+            range: "0:47-0:58"
+            specificity: {"a":0,"b":0,"c":1,"components":[{"a":0,"b":0,"c":1,"text":"::selection"}]}
+            text: "::selection"
+           }
+          ]
+          text: "::selection"
+         }
+         style: {
+          cssProperties: [
+           {"disabled":false,"implicit":false,"name":"color","range":"0:61-0:72","text":"color: red ","value":"red"}
+           {"name":"color","value":"red"}
+          ]
+          cssText: " color: red "
+          range: "0:60-0:72"
+          styleSheetId: "S2:7"
+         }
+         styleSheetId: "S2:7"
+        }
+       }
+      ]
+      pseudoType: "selection"
+     }
+    ]
+   }
+   {
+    pseudoElements: [
+     {
+      matches: [
+       {
+        matchingSelectors: [0]
+        rule: {
+         origin: "regular"
+         selectorList: {
+          selectors: [
+           {
+            range: "0:47-0:58"
+            specificity: {"a":0,"b":0,"c":1,"components":[{"a":0,"b":0,"c":1,"text":"::selection"}]}
+            text: "::selection"
+           }
+          ]
+          text: "::selection"
+         }
+         style: {
+          cssProperties: [
+           {"disabled":false,"implicit":false,"name":"color","range":"0:61-0:72","text":"color: red ","value":"red"}
+           {"name":"color","value":"red"}
+          ]
+          cssText: " color: red "
+          range: "0:60-0:72"
+          styleSheetId: "S2:7"
+         }
+         styleSheetId: "S2:7"
+        }
+       }
+      ]
+      pseudoType: "selection"
+     }
+    ]
+   }
+  ]
+  inlineStyle: {"cssText":"","range":"0:0-0:0","styleSheetId":"inline 3"}
+  parentLayoutNodeId: 14
+  pseudoElements: [
+   {
+    matches: [
+     {
+      matchingSelectors: [0]
+      rule: {
+       origin: "regular"
+       selectorList: {
+        selectors: [
+         {
+          range: "0:47-0:58"
+          specificity: {"a":0,"b":0,"c":1,"components":[{"a":0,"b":0,"c":1,"text":"::selection"}]}
+          text: "::selection"
+         }
+        ]
+        text: "::selection"
+       }
+       style: {
+        cssProperties: [
+         {"disabled":false,"implicit":false,"name":"color","range":"0:61-0:72","text":"color: red ","value":"red"}
+         {"name":"color","value":"red"}
+        ]
+        cssText: " color: red "
+        range: "0:60-0:72"
+        styleSheetId: "S2:7"
+       }
+       styleSheetId: "S2:7"
+      }
+     }
+    ]
+    pseudoType: "selection"
+   }
+  ]
+ }
+}
+=== CSS.getMatchedStylesForNode {"nodeId":"$#li"}
+{
+ result: {
+  inherited: [{},{},{}]
+  inheritedPseudoElements: [
+   {
+    pseudoElements: [
+     {
+      matches: [
+       {
+        matchingSelectors: [0]
+        rule: {
+         origin: "regular"
+         selectorList: {
+          selectors: [
+           {
+            range: "0:47-0:58"
+            specificity: {"a":0,"b":0,"c":1,"components":[{"a":0,"b":0,"c":1,"text":"::selection"}]}
+            text: "::selection"
+           }
+          ]
+          text: "::selection"
+         }
+         style: {
+          cssProperties: [
+           {"disabled":false,"implicit":false,"name":"color","range":"0:61-0:72","text":"color: red ","value":"red"}
+           {"name":"color","value":"red"}
+          ]
+          cssText: " color: red "
+          range: "0:60-0:72"
+          styleSheetId: "S2:7"
+         }
+         styleSheetId: "S2:7"
+        }
+       }
+      ]
+      pseudoType: "selection"
+     }
+    ]
+   }
+   {
+    pseudoElements: [
+     {
+      matches: [
+       {
+        matchingSelectors: [0]
+        rule: {
+         origin: "regular"
+         selectorList: {
+          selectors: [
+           {
+            range: "0:47-0:58"
+            specificity: {"a":0,"b":0,"c":1,"components":[{"a":0,"b":0,"c":1,"text":"::selection"}]}
+            text: "::selection"
+           }
+          ]
+          text: "::selection"
+         }
+         style: {
+          cssProperties: [
+           {"disabled":false,"implicit":false,"name":"color","range":"0:61-0:72","text":"color: red ","value":"red"}
+           {"name":"color","value":"red"}
+          ]
+          cssText: " color: red "
+          range: "0:60-0:72"
+          styleSheetId: "S2:7"
+         }
+         styleSheetId: "S2:7"
+        }
+       }
+      ]
+      pseudoType: "selection"
+     }
+    ]
+   }
+   {
+    pseudoElements: [
+     {
+      matches: [
+       {
+        matchingSelectors: [0]
+        rule: {
+         origin: "regular"
+         selectorList: {
+          selectors: [
+           {
+            range: "0:47-0:58"
+            specificity: {"a":0,"b":0,"c":1,"components":[{"a":0,"b":0,"c":1,"text":"::selection"}]}
+            text: "::selection"
+           }
+          ]
+          text: "::selection"
+         }
+         style: {
+          cssProperties: [
+           {"disabled":false,"implicit":false,"name":"color","range":"0:61-0:72","text":"color: red ","value":"red"}
+           {"name":"color","value":"red"}
+          ]
+          cssText: " color: red "
+          range: "0:60-0:72"
+          styleSheetId: "S2:7"
+         }
+         styleSheetId: "S2:7"
+        }
+       }
+      ]
+      pseudoType: "selection"
+     }
+    ]
+   }
+  ]
+  inlineStyle: {"cssText":"","range":"0:0-0:0","styleSheetId":"inline 4"}
+  parentLayoutNodeId: 17
+  pseudoElements: [
+   {
+    matches: [
+     {
+      matchingSelectors: [0]
+      rule: {
+       origin: "regular"
+       selectorList: {
+        selectors: [
+         {
+          range: "0:47-0:58"
+          specificity: {"a":0,"b":0,"c":1,"components":[{"a":0,"b":0,"c":1,"text":"::selection"}]}
+          text: "::selection"
+         }
+        ]
+        text: "::selection"
+       }
+       style: {
+        cssProperties: [
+         {"disabled":false,"implicit":false,"name":"color","range":"0:61-0:72","text":"color: red ","value":"red"}
+         {"name":"color","value":"red"}
+        ]
+        cssText: " color: red "
+        range: "0:60-0:72"
+        styleSheetId: "S2:7"
+       }
+       styleSheetId: "S2:7"
+      }
+     }
+    ]
+    pseudoType: "selection"
+   }
+  ]
+ }
+}
+=== CSS.getInlineStylesForNode {"nodeId":"$iframe"}
+{"result":{"inlineStyle":{"cssText":"","range":"0:0-0:0","styleSheetId":"inline 5"}}}
+=== CSS.getMediaQueries
+{
+ result: {
+  medias: [
+   {
+    mediaList: [{"active":true,"expressions":[{"computedLength":5,"feature":"min-width","unit":"px","value":5}]}]
+    source: "linkedSheet"
+    sourceURL: "SITE/"
+    text: "(min-width: 5px)"
+   }
+   {"range":"0:19-0:36","source":"importRule","sourceURL":"SITE/a.css","styleSheetId":"Sa.css","text":"screen"}
+  ]
+ }
+}
+=== CSS.getLayersForNode {"nodeId":"$x-y"}
+{"result":{"rootLayer":{"name":"implicit outer layer","order":1,"subLayers":[{"name":"low","order":0}]}}}
+=== CSS.startRuleUsageTracking
+{"result":{}}
+=== CSS.stopRuleUsageTracking
+{
+ result: {
+  ruleUsage: [
+   {"endOffset":120,"startOffset":74,"styleSheetId":"S2:7","used":true}
+   {"endOffset":15,"startOffset":0,"styleSheetId":"S.+","used":true}
+   {"endOffset":15,"startOffset":0,"styleSheetId":"S0:22","used":true}
+   {"endOffset":16,"startOffset":0,"styleSheetId":"S.","used":true}
+   {"endOffset":28,"startOffset":0,"styleSheetId":"S2:7","used":true}
+   {"endOffset":28,"startOffset":0,"styleSheetId":"Sb.css","used":true}
+   {"endOffset":41,"startOffset":17,"styleSheetId":"S.","used":true}
+   {"endOffset":46,"startOffset":29,"styleSheetId":"S2:7","used":true}
+   {"endOffset":55,"startOffset":38,"styleSheetId":"Sa.css","used":true}
+   {"endOffset":73,"startOffset":47,"styleSheetId":"S2:7","used":true}
+  ]
+ }
+}
+=== CSS.stopRuleUsageTracking
+{"error":{"code":-32000,"message":"CSS rule usage tracking is not enabled"}}
+=== run s.insertRule("i { left: 0 }")
+{"method":"CSS.styleSheetChanged","params":{"styleSheetId":"S.+"}}
+=== run document.querySelector("style").append("b { top: 0 }")
+{"method":"CSS.styleSheetRemoved","params":{"styleSheetId":"S2:7"}}
+{
+ method: "CSS.styleSheetAdded"
+ params: {
+  header: {
+   disabled: false
+   endColumn: 38
+   endLine: 3
+   hasSourceURL: true
+   isConstructed: false
+   isInline: true
+   isMutable: false
+   length: 159
+   origin: "regular"
+   sourceURL: "named.css"
+   startColumn: 7
+   startLine: 2
+   styleSheetId: "S2:7+"
+   title: ""
+  }
+ }
+}
+=== run document.querySelector("link").remove()
+{"method":"CSS.styleSheetRemoved","params":{"styleSheetId":"Sa.css"}}
+{"method":"CSS.styleSheetRemoved","params":{"styleSheetId":"Sb.css"}}
+=== run document.body.append(Object.assign(document.createElement("style"), {textContent: "q {}"}))
+{
+ method: "CSS.styleSheetAdded"
+ params: {
+  header: {
+   disabled: false
+   endColumn: 4
+   endLine: 0
+   isConstructed: false
+   isInline: false
+   isMutable: false
+   length: 4
+   origin: "regular"
+   sourceURL: ""
+   startColumn: 0
+   startLine: 0
+   styleSheetId: "S.++"
+   title: ""
+  }
+ }
+}
+=== CSS.disable
+{"result":{}}
+=== CSS.getMediaQueries
+{"result":{}}

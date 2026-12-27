@@ -165,7 +165,6 @@ type Tab struct {
 	icon  tabIcon
 	other tabOther
 
-
 	copiedPicture atomic.Pointer[bytes.Buffer] // a PNG for the clipboard
 	clips         clipReads
 
@@ -235,7 +234,6 @@ type Tab struct {
 	web       webState
 	signIn    signInWatch
 	find      findState
-	devtools  devToolsState
 	tools     *toolsView   // its developer tools, if they are open
 	toolsOf   *Tab         // this is the page of that one's developer tools,
 	toolsIn   *toolsView   // these
@@ -297,7 +295,6 @@ func newTab(win *Window, seat *content.Window) *Tab {
 	w.opt.Go = w.starts(win.opt.Go)
 	w.bar.SingleLine, w.bar.Submit = true, true
 	w.find.init()
-	w.devtools.init()
 	w.ac.init()
 	return w
 }
@@ -656,7 +653,6 @@ func (w *Tab) frame(gtx layout.Context) {
 		above(w.topBar),
 		above(w.bookmarkBar),
 		layout.Flexed(1, w.content),
-		layout.Rigid(w.devToolsDrawer),
 	)
 	w.findBubble(gtx)
 	w.questionOverlay(gtx)
@@ -771,9 +767,6 @@ func (w *Tab) keys(gtx layout.Context) {
 				gtx.Execute(key.FocusCmd{Tag: &w.web.viewTag})
 			} else if w.web.page.TakesEscape() {
 				w.pageEscape()
-			} else if w.devtools.open {
-				w.devtools.open = false
-				gtx.Execute(key.FocusCmd{Tag: &w.web.viewTag})
 			} else if w.loading {
 				w.stopLoad()
 			} else if w.win.loads.open {

@@ -1,0 +1,761 @@
+package devtools
+
+import (
+	"cmp"
+	"errors"
+	"slices"
+	"strings"
+
+	"godeep/pkg/web/content"
+	"godeep/pkg/web/css"
+	"godeep/pkg/web/dom"
+	"godeep/pkg/web/js"
+)
+
+// obj is an object of the protocol.
+type obj = map[string]any
+
+// styled is the node of a call that asks for the styles of an element, or of a
+// pseudo-element, whose name is in part then.
+func (a *styles) styled(id int) (n *dom.Node, part string, err error) {
+	if n, err = a.nodes().Element(id); err != nil {
+		return nil, "", err
+	}
+	if of, tag := PseudoOf(n); of != nil {
+		n, part = of, strings.TrimPrefix(tag, "::")
+	}
+	a.p = a.pageOf(n)
+	return n, part, nil
+}
+
+func (a *styles) node(c *Call) (n *dom.Node, part string, err error) {
+	var in struct{ NodeID int }
+	if err := c.Bind(&in); err != nil {
+		return nil, "", err
+	}
+	return a.styled(in.NodeID)
+}
+
+// declaration is a CSSProperty.
+type declaration struct {
+	Name      string        `json:"name"`
+	Value     string        `json:"value"`
+	Important bool          `json:"important,omitempty"`
+	Implicit  *bool         `json:"implicit,omitempty"`
+	Text      string        `json:"text,omitempty"`
+	ParsedOK  *bool         `json:"parsedOk,omitempty"`
+	Disabled  *bool         `json:"disabled,omitempty"`
+	Range     *sourceRange  `json:"range,omitempty"`
+	Longhands []declaration `json:"longhandProperties,omitempty"`
+}
+
+var yes, no = true, false
+
+// partsOfBorder are the shorthands that the longhands of border count for.
+var partsOfBorder = []string{"border-width", "border-style", "border-color", "border-image"}
+
+// wide are the keywords that any property takes.
+var wide = []string{"inherit", "initial", "unset", "revert", "revert-layer"}
+
+func plain(value string, important bool) string {
+	if important {
+		return value + " !important"
+	}
+	return value
+}
+
+// block is a CSSStyle with declarations as they are written, of which o is the sheet if
+// they have places in one.
+func block(o *openSheet, props []css.SourceProp) obj {
+	list := []declaration{}
+	var text strings.Builder
+	from := map[string]string{} // longhand -> the shorthand that set it last
+	strong := map[string]bool{}
+	hidden := map[string]bool{}
+	for _, p := range props {
+		value := p.Value
+		if p.Important {
+			value = strings.TrimSpace(value[:strings.LastIndexByte(value, '!')])
+		}
+		d := declaration{Name: p.Name, Value: p.Value}
+		if o != nil {
+			d.Important, d.Text, d.Range, d.Disabled = p.Important, p.At.Of(o.Text), o.at(p.At), &yes
+			if !p.Off {
+				d.Implicit, d.Disabled = &no, &no
+			}
+		}
+		if !p.OK {
+			d.ParsedOK = &no
+		}
+		for _, l := range js.Longhands(p.Name, value) {
+			if o == nil || slices.Contains(wide, strings.ToLower(value)) {
+				break
+			}
+			d.Longhands = append(d.Longhands, declaration{Name: l.Name, Value: plain(l.Value, p.Important), Important: p.Important})
+		}
+		if o != nil {
+			list = append(list, d)
+		}
+		if p.Off || !p.OK {
+			continue
+		}
+		text.WriteString(p.Name + ":" + p.Value + ";")
+		name := js.CanonicalProperty(p.Name)
+		parts := js.ShorthandParts(name)
+		if parts == nil {
+			parts = []string{name}
+		}
+		for _, l := range parts {
+			if strong[l] && !p.Important {
+				continue
+			}
+			strong[l], hidden[l] = p.Important, false
+			if from[l] = name; l == name {
+				from[l] = ""
+			} else if name == "border" {
+				for _, s := range partsOfBorder {
+					if slices.Contains(js.ShorthandParts(s), l) {
+						from[l] = s
+					}
+				}
+				hidden[l] = strings.HasPrefix(l, "border-image")
+			}
+		}
+	}
+	set := js.Declarations(text.String())
+	slices.SortStableFunc(set, func(a, b js.Declared) int { // Chromium keeps them this way
+		switch {
+		case a.Important == b.Important:
+			return 0
+		case b.Important:
+			return -1
+		}
+		return 1
+	})
+	shorts := []obj{}
+	said := map[string]bool{}
+	for _, d := range set {
+		one := declaration{Name: d.Name, Value: plain(d.Value, d.Important), Important: d.Important}
+		if hidden[d.Name] {
+			one.Implicit = &yes
+		}
+		list = append(list, one)
+		if s := from[d.Name]; s != "" && !said[s] {
+			said[s] = true
+			e := obj{"name": s, "value": plain(js.ShorthandOf(s, set), d.Important)}
+			if d.Important {
+				e["important"] = true
+			}
+			shorts = append(shorts, e)
+		}
+	}
+	return obj{"cssProperties": list, "shorthandEntries": shorts}
+}
+
+// ruleStyle is the CSSStyle of a rule.
+func ruleStyle(o *openSheet, r *css.SourceRule) obj {
+	if o.origin == "user-agent" {
+		return block(nil, r.Props)
+	}
+	b := block(o, r.Props)
+	b["styleSheetId"], b["cssText"], b["range"] = o.id, r.Decls.Of(o.Text), o.at(r.Decls)
+	return b
+}
+
+// inlineStyle is that of the attribute style of n.
+func (a *styles) inlineStyle(n *dom.Node) obj {
+	text := n.Get("style")
+	o := &openSheet{id: a.inlineID(n), lines: lineStarts(text)}
+	o.Text = text
+	b := block(o, css.ReadDecls(text))
+	b["styleSheetId"], b["cssText"], b["range"] = o.id, text, o.at(css.Span{From: 0, To: len(text)})
+	return b
+}
+
+// hintStyle is that of the attributes of n that stand for styles, or nil.
+func hintStyle(n *dom.Node) obj {
+	var props []css.SourceProp
+	for _, h := range css.Hints(n) {
+		props = append(props, css.SourceProp{Name: h[0], Value: h[1], OK: true})
+	}
+	if props == nil {
+		return nil
+	}
+	b := block(nil, props)
+	b["shorthandEntries"] = []obj{}
+	return b
+}
+
+func selectorList(o *openSheet, r *css.SourceRule) obj {
+	of := r
+	for len(of.Selectors) == 0 && of.Up != nil {
+		of = of.Up
+	}
+	l := []obj{}
+	for i, at := range r.Selectors {
+		all, parts := r.Specificity(i)
+		each := []obj{}
+		for _, p := range parts {
+			each = append(each, obj{"text": p.Text, "a": p.Spec[0], "b": p.Spec[1], "c": p.Spec[2]})
+		}
+		s := obj{"text": strings.TrimSpace(css.WithoutComments(at.Of(o.Text))), "specificity": obj{"a": all[0], "b": all[1], "c": all[2], "components": each}}
+		if o.origin != "user-agent" {
+			s["range"] = o.at(at)
+		}
+		l = append(l, s)
+	}
+	return obj{"selectors": l, "text": css.SelectorText(of.Head.Of(o.Text))}
+}
+
+// media is a CSSMedia.
+func (a *styles) media(o *openSheet, text, source string, r *css.SourceRule) obj {
+	m := obj{"text": css.MediaText(text), "source": source}
+	list := []obj{}
+	for _, q := range a.p.MediaAsks(text) {
+		each := []obj{}
+		for _, n := range q.Numbers {
+			e := obj{"feature": n.Feature, "unit": n.Unit, "value": n.Value}
+			if n.Length {
+				e["computedLength"] = int(n.Px)
+			}
+			each = append(each, e)
+		}
+		if len(each) > 0 {
+			list = append(list, obj{"active": q.Active, "expressions": each})
+		}
+	}
+	if len(list) > 0 {
+		m["mediaList"] = list
+	}
+	if o != nil {
+		m["sourceURL"] = o.Address
+		if source != "linkedSheet" {
+			m["styleSheetId"] = o.id
+		}
+		if r != nil {
+			m["range"] = o.at(r.Head)
+		}
+	}
+	return m
+}
+
+// around puts in what a rule is in, the innermost first.
+func (a *styles) around(o *openSheet, r *css.SourceRule, out obj) {
+	media, supports, scopes, layers, containers, starts, types := []obj{}, []obj{}, []obj{}, []obj{}, []obj{}, []obj{}, []string{}
+	var nesting []string
+	for up := r.Up; up != nil; up = up.Up {
+		text := strings.TrimSpace(css.WithoutComments(up.Head.Of(o.Text)))
+		at := obj{"text": text, "range": o.at(up.Head), "styleSheetId": o.id}
+		switch up.Kind {
+		case "style":
+			if len(up.Selectors) > 0 {
+				nesting, types = append(nesting, css.SelectorText(text)), append(types, "StyleRule")
+			}
+		case "media":
+			media, types = append(media, a.media(o, text, "mediaRule", up)), append(types, "MediaRule")
+		case "supports":
+			at["active"] = css.Supports == nil || css.Supports(text)
+			supports, types = append(supports, at), append(types, "SupportsRule")
+		case "layer":
+			layers, types = append(layers, at), append(types, "LayerRule")
+		case "scope":
+			scopes, types = append(scopes, at), append(types, "ScopeRule")
+		case "starting-style":
+			delete(at, "text")
+			starts, types = append(starts, at), append(types, "StartingStyleRule")
+		case "container":
+			containers, types = append(containers, container(at, text)), append(types, "ContainerRule")
+		}
+	}
+	for in := o; in != nil; {
+		up, by := a.importer(in)
+		if by != nil {
+			if l := in.In[len(in.In)-1].Layer; l != "" {
+				if strings.HasPrefix(l, "-import-layer-") {
+					l = ""
+				}
+				layers, types = append(layers, obj{"text": l, "range": up.at(by.Head), "styleSheetId": up.id}), append(types, "LayerRule")
+			}
+		}
+		if m := a.sheetMedia(in); m != nil {
+			media, types = append(media, m), append(types, "MediaRule")
+		}
+		in = up
+	}
+	slices.Reverse(layers)
+	out["media"], out["supports"], out["scopes"], out["layers"], out["containerQueries"] = media, supports, scopes, layers, containers
+	out["startingStyles"], out["navigations"], out["ruleTypes"] = starts, []obj{}, types
+	if nesting != nil {
+		out["nestingSelectors"] = nesting
+	}
+}
+
+// importer is the sheet that imports o, and the rule that does.
+func (a *styles) importer(o *openSheet) (*openSheet, *css.SourceRule) {
+	up := a.by[o.Importer()]
+	if up == nil || len(o.In) == 0 {
+		return nil, nil
+	}
+	nth := 0
+	for _, r := range up.src.Rules {
+		if r.Kind == "import" {
+			if nth == o.Nth {
+				return up, r
+			}
+			nth++
+		}
+	}
+	return nil, nil
+}
+
+// sheetMedia is the CSSMedia of a whole sheet, nil if it is for all.
+func (a *styles) sheetMedia(o *openSheet) obj {
+	if len(o.In) == 0 || o.In[len(o.In)-1].Media == "" {
+		return nil
+	}
+	text := o.In[len(o.In)-1].Media
+	if o.Importer() != nil {
+		up, by := a.importer(o)
+		if up == nil {
+			return nil
+		}
+		return a.media(up, text, "importRule", by)
+	}
+	if o.Owner == nil {
+		m := a.media(o, text, "inlineSheet", nil)
+		m["sourceURL"] = o.p.Address()
+		return m
+	}
+	m := a.media(o, text, "linkedSheet", nil)
+	m["sourceURL"] = o.p.Address()
+	return m
+}
+
+// container completes a CSSContainerQuery, whose text is that without the name.
+func container(q obj, text string) obj {
+	full, asks := css.ContainerText(text)
+	q["conditionText"], q["text"] = full, text
+	if len(asks) == 0 {
+		return q
+	}
+	q["text"] = asks[0][1]
+	if asks[0][0] != "" {
+		q["name"] = asks[0][0]
+	}
+	has := func(words ...string) bool {
+		return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(strings.ToLower(asks[0][1]), w) })
+	}
+	both := has("aspect-ratio", "orientation")
+	if w, h := has("width"), has("height"); w && h || both {
+		q["physicalAxes"] = "Both"
+	} else if w {
+		q["physicalAxes"] = "Horizontal"
+	} else if h {
+		q["physicalAxes"] = "Vertical"
+	}
+	if w, h := has("inline-size"), has("block-size"); w && h {
+		q["logicalAxes"] = "Both"
+	} else if w {
+		q["logicalAxes"] = "Inline"
+	} else if h {
+		q["logicalAxes"] = "Block"
+	}
+	if has("scroll-state(") {
+		q["queriesScrollState"] = true
+	}
+	return q
+}
+
+// rule is a CSSRule.
+func (a *styles) rule(o *openSheet, r *css.SourceRule) obj {
+	out := obj{"origin": o.origin, "selectorList": selectorList(o, r), "style": ruleStyle(o, r)}
+	if o.origin != "user-agent" {
+		out["styleSheetId"] = o.id
+		root := o.Root
+		if root == nil {
+			root = o.p.Doc
+		}
+		out["originTreeScopeNodeId"] = a.nodes().Backend(root)
+	}
+	a.around(o, r, out)
+	return out
+}
+
+func (a *styles) matches(l []css.Matched) []obj {
+	out := []obj{}
+	for _, m := range l {
+		o := a.sheetOf(m.Rule)
+		if o == nil || len(m.Rule.Props) == 0 && len(m.Rule.Rules) == 0 && strings.TrimSpace(m.Rule.Body.Of(o.Text)) == "" && len(m.Rule.Selectors) == 0 {
+			continue
+		}
+		out = append(out, obj{"rule": a.rule(o, m.Rule), "matchingSelectors": m.Selectors})
+	}
+	return out
+}
+
+func (a *styles) sheetOf(r *css.SourceRule) *openSheet {
+	for _, o := range a.ua {
+		if o.src == r.Sheet {
+			return o
+		}
+	}
+	for _, o := range a.sheets {
+		if o.src == r.Sheet {
+			return o
+		}
+	}
+	return nil
+}
+
+func (a *styles) inspector() *css.Inspector {
+	l := []*css.Source{a.agent(a.p).src}
+	for _, o := range a.sheets {
+		if !o.Disabled && o.p == a.p {
+			l = append(l, o.src)
+		}
+	}
+	return a.p.Inspector(l)
+}
+
+// pseudos are the pseudo-elements of the protocol in Chromium's order, with the names
+// that selectors have for them.
+var pseudos = [][2]string{
+	{"first-line", "first-line"}, {"first-letter", "first-letter"}, {"checkmark", "checkmark"}, {"before", "before"}, {"after", "after"},
+	{"picker-icon", "picker-icon"}, {"marker", "marker"}, {"backdrop", "backdrop"}, {"selection", "selection"}, {"scrollbar", "-webkit-scrollbar"},
+	{"scroll-marker", "scroll-marker"}, {"scroll-marker-group", "scroll-marker-group"}, {"scroll-button", "scroll-button"}, {"column", "column"},
+	{"search-text", "search-text"}, {"target-text", "target-text"}, {"highlight", "highlight"}, {"spelling-error", "spelling-error"}, {"grammar-error", "grammar-error"},
+	{"scrollbar-thumb", "-webkit-scrollbar-thumb"}, {"scrollbar-button", "-webkit-scrollbar-button"},
+	{"scrollbar-track", "-webkit-scrollbar-track"}, {"scrollbar-track-piece", "-webkit-scrollbar-track-piece"}, {"scrollbar-corner", "-webkit-scrollbar-corner"},
+	{"resizer", "-webkit-resizer"}, {"placeholder", "placeholder"}, {"file-selector-button", "file-selector-button"}, {"details-content", "details-content"},
+}
+
+var highlights = []string{"selection", "search-text", "target-text", "highlight", "spelling-error", "grammar-error"}
+
+func isAgent(m css.Matched) bool { return m.Rule.Sheet.Origin == css.OriginUA }
+
+func (a *styles) matched(c *Call) (any, error) {
+	n, part, err := a.node(c)
+	if err != nil {
+		return nil, err
+	}
+	p := a.p
+	in := a.inspector()
+	own, pseudo := in.For(n)
+	out := obj{}
+	keep := func(name string) []css.Matched {
+		l := pseudo[name]
+		if !p.HasPart(n, name) { // none is made: the browser's rules would stand at every element
+			l = slices.DeleteFunc(slices.Clone(l), isAgent)
+		}
+		return l
+	}
+	above := n.Above()
+	if part != "" {
+		for _, x := range pseudos {
+			if x[0] == part {
+				own = pseudo[x[1]]
+			}
+		}
+		above = n
+	} else {
+		if a.track {
+			a.use(own)
+		}
+		out["inlineStyle"] = a.inlineStyle(n)
+		if h := hintStyle(n); h != nil {
+			out["attributesStyle"] = h
+		}
+	}
+	out["matchedCSSRules"] = a.matches(own)
+	of := []obj{}
+	if part == "" {
+		for _, x := range pseudos {
+			if l := keep(x[1]); len(l) > 0 {
+				of = append(of, obj{"pseudoType": x[0], "matches": a.matches(l)})
+			}
+		}
+	}
+	inherited, inheritedParts := []obj{}, []obj{}
+	for up := above; up != nil; up = up.Above() {
+		if up.Type != dom.TypeElement {
+			continue
+		}
+		l, pl := in.For(up)
+		e := obj{"matchedCSSRules": a.matches(l)}
+		if up.HasAttr("style") && len(js.Declarations(up.Get("style"))) > 0 {
+			e["inlineStyle"] = a.inlineStyle(up)
+		}
+		inherited = append(inherited, e)
+		hl := []obj{}
+		for _, name := range highlights {
+			if l := slices.DeleteFunc(slices.Clone(pl[name]), isAgent); len(l) > 0 {
+				hl = append(hl, obj{"pseudoType": name, "matches": a.matches(l)})
+			}
+		}
+		inheritedParts = append(inheritedParts, obj{"pseudoElements": hl})
+	}
+	out["inherited"] = inherited
+	if part == "" {
+		out["pseudoElements"], out["inheritedPseudoElements"] = of, inheritedParts
+	}
+	value := func(prop string) string {
+		if part != "" {
+			return p.ComputedPart(n, part, prop)
+		}
+		return p.ComputedStyle(n, prop)
+	}
+	out["cssKeyframesRules"] = a.keyframes(value("animation-name"))
+	out["cssPropertyRules"], out["cssPropertyRegistrations"] = a.properties(), []obj{}
+	if tries := a.tries(value("position-try-fallbacks")); len(tries) > 0 {
+		out["cssPositionTryRules"] = tries
+	}
+	out["cssAtRules"] = a.atRules(value)
+	if up := n.Above(); up != nil && up.Type == dom.TypeElement {
+		if id := a.nodes().Known(up); id != 0 {
+			out["parentLayoutNodeId"] = id
+		}
+	}
+	return out, nil
+}
+
+// find is the last rule of a kind that takes, or nil.
+func (a *styles) find(kind string, takes func(head string) bool) (o *openSheet, found *css.SourceRule) {
+	for i := len(a.sheets) - 1; i >= 0 && found == nil; i-- {
+		a.sheets[i].src.Walk(func(r *css.SourceRule) {
+			if r.Kind == kind && takes(strings.TrimSpace(css.WithoutComments(r.Head.Of(r.Sheet.Text)))) {
+				o, found = a.sheets[i], r
+			}
+		})
+	}
+	return o, found
+}
+
+func headValue(o *openSheet, r *css.SourceRule, text string) obj {
+	return obj{"text": text, "range": o.at(r.Head)}
+}
+
+func (a *styles) keyframes(names string) []obj {
+	out := []obj{}
+	for _, name := range strings.Split(names, ",") {
+		if name = strings.TrimSpace(name); name == "" || name == "none" {
+			continue
+		}
+		o, r := a.find("keyframes", func(head string) bool { return strings.Trim(head, `"'`) == strings.Trim(name, `"'`) })
+		if r == nil {
+			continue
+		}
+		keys := []obj{}
+		for _, k := range r.Rules {
+			keys = append(keys, a.keyframe(o, k))
+		}
+		out = append(out, obj{"animationName": headValue(o, r, strings.Trim(name, `"'`)), "keyframes": keys})
+	}
+	return out
+}
+
+func (a *styles) keyframe(o *openSheet, k *css.SourceRule) obj {
+	return obj{"origin": o.origin, "styleSheetId": o.id, "keyText": headValue(o, k, keyText(k.Head.Of(o.Text))), "style": ruleStyle(o, k)}
+}
+
+func keyText(head string) string {
+	l := strings.Split(css.WithoutComments(head), ",")
+	for i, k := range l {
+		switch k = strings.TrimSpace(k); strings.ToLower(k) {
+		case "from":
+			k = "0%"
+		case "to":
+			k = "100%"
+		}
+		l[i] = k
+	}
+	return strings.Join(l, ", ")
+}
+
+// described is the style of an at-rule with descriptors, which aren't properties.
+func described(o *openSheet, r *css.SourceRule) obj {
+	list := []declaration{}
+	for _, p := range r.Props {
+		list = append(list, declaration{Name: p.Name, Value: p.Value, Text: p.At.Of(o.Text), Range: o.at(p.At), Disabled: &p.Off, Implicit: &no})
+	}
+	for _, p := range r.Props {
+		if !p.Off {
+			list = append(list, declaration{Name: p.Name, Value: p.Value})
+		}
+	}
+	return obj{"cssProperties": list, "shorthandEntries": []obj{}, "styleSheetId": o.id, "cssText": r.Decls.Of(o.Text), "range": o.at(r.Decls)}
+}
+
+func (a *styles) properties() []obj {
+	out := []obj{}
+	for _, o := range a.sheets {
+		o.src.Walk(func(r *css.SourceRule) {
+			if r.Kind == "property" {
+				out = append(out, a.property(o, r))
+			}
+		})
+	}
+	return out
+}
+
+func (a *styles) property(o *openSheet, r *css.SourceRule) obj {
+	return obj{"origin": o.origin, "styleSheetId": o.id, "propertyName": headValue(o, r, r.Head.Of(o.Text)), "style": described(o, r)}
+}
+
+func (a *styles) tries(fallbacks string) (out []obj) {
+	for _, name := range strings.FieldsFunc(fallbacks, func(r rune) bool { return r == ',' || r == ' ' }) {
+		if !strings.HasPrefix(name, "--") {
+			continue
+		}
+		if o, r := a.find("position-try", func(head string) bool { return head == name }); r != nil {
+			out = append(out, obj{"origin": o.origin, "styleSheetId": o.id, "name": headValue(o, r, name), "style": ruleStyle(o, r), "active": false})
+		}
+	}
+	return out
+}
+
+// atRules are the others that the styles of an element name.
+func (a *styles) atRules(value func(string) string) []obj {
+	out := []obj{}
+	add := func(kind, name string) {
+		if o, r := a.find(kind, func(head string) bool { return head == name }); r != nil {
+			out = append(out, obj{"type": kind, "origin": o.origin, "styleSheetId": o.id, "name": headValue(o, r, name), "style": described(o, r)})
+		}
+	}
+	if v := value("font-palette"); strings.HasPrefix(v, "--") {
+		add("font-palette-values", v)
+	}
+	if v := value("list-style-type"); v != "" && v != "none" {
+		add("counter-style", v)
+	}
+	return out
+}
+
+func (a *styles) inlineStyles(c *Call) (any, error) {
+	n, part, err := a.node(c)
+	if err != nil {
+		return nil, err
+	}
+	out := obj{}
+	if part == "" {
+		out["inlineStyle"] = a.inlineStyle(n)
+		if h := hintStyle(n); h != nil {
+			out["attributesStyle"] = h
+		}
+	}
+	return out, nil
+}
+
+// computedOf are the computed values of n or its pseudo-element.
+func computedOf(p *content.Page, n *dom.Node, part string) []obj {
+	value := func(name string) string { return p.ComputedStyle(n, name) }
+	if part != "" {
+		value = func(name string) string { return p.ComputedPart(n, part, name) }
+	}
+	out := []obj{}
+	for _, name := range css.ComputedNames() {
+		switch name { // shorthands that getComputedStyle has
+		case "-webkit-mask-box-image", "contain-intrinsic-size", "font-variant", "text-decoration":
+			continue
+		case "background-position":
+			out = append(out, obj{"name": name + "-x", "value": value(name + "-x")}, obj{"name": name + "-y", "value": value(name + "-y")})
+			continue
+		case "mask-position":
+			continue
+		}
+		out = append(out, obj{"name": name, "value": value(name)})
+	}
+	// Chromium also lists what can't be computed.
+	for _, name := range strings.Fields("-webkit-perspective-origin-x -webkit-perspective-origin-y -webkit-transform-origin-x -webkit-transform-origin-y -webkit-transform-origin-z all page-margin-safety page-orientation size") {
+		out = append(out, obj{"name": name, "value": ""})
+	}
+	out = append(out, obj{"name": "page", "value": cmp.Or(value("page"), "auto")})
+	for _, name := range strings.Fields(value("--*")) {
+		out = append(out, obj{"name": name, "value": value(name)})
+	}
+	return out
+}
+
+func (a *styles) computed(c *Call) (any, error) {
+	n, part, err := a.node(c)
+	if err != nil {
+		return nil, err
+	}
+	looks := a.p.ComputedStyle(n, "appearance")
+	return obj{"computedStyle": computedOf(a.p, n, part), "extraFields": obj{"isAppearanceBase": looks == "base" || looks == "base-select"}}, nil
+}
+
+func (a *styles) mediaQueries(c *Call) (any, error) {
+	out := []obj{}
+	for _, o := range a.sheets {
+		a.p = o.p
+		if m := a.sheetMedia(o); m != nil {
+			out = append(out, m)
+		}
+		o.src.Walk(func(r *css.SourceRule) {
+			if r.Kind == "media" {
+				out = append(out, a.media(o, r.Head.Of(o.Text), "mediaRule", r))
+			}
+		})
+	}
+	return obj{"medias": out}, nil
+}
+
+func (a *styles) layers(c *Call) (any, error) {
+	n, _, err := a.node(c)
+	if err != nil {
+		return nil, err
+	}
+	type layer struct {
+		Name  string   `json:"name"`
+		Subs  []*layer `json:"subLayers,omitempty"`
+		Order int      `json:"order"`
+	}
+	root := &layer{Name: "implicit outer layer"}
+	by := map[string]*layer{"": root}
+	names := a.inspector().Layers(n)
+	for i := len(names) - 1; i >= 0; i-- { // those around others come after them
+		up, name := "", names[i]
+		if dot := strings.LastIndexByte(name, '.'); dot >= 0 {
+			up, name = name[:dot], name[dot+1:]
+		}
+		if strings.HasPrefix(name, " ") || strings.HasPrefix(name, "-import-layer-") {
+			name = "<anonymous>"
+		}
+		l := &layer{Name: name, Order: i}
+		by[names[i]] = l
+		if in := cmp.Or(by[up], root); in != nil {
+			in.Subs = append([]*layer{l}, in.Subs...)
+		}
+	}
+	root.Order = len(names)
+	return obj{"rootLayer": root}, nil
+}
+
+func (a *styles) longhands(c *Call) (any, error) {
+	var in struct{ ShorthandName, Value string }
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	if js.ShorthandParts(js.CanonicalProperty(in.ShorthandName)) == nil {
+		return nil, errors.New("Invalid shorthandName")
+	}
+	out := []declaration{}
+	for _, l := range js.Longhands(in.ShorthandName, in.Value) {
+		out = append(out, declaration{Name: l.Name, Value: l.Value})
+	}
+	if len(out) == 0 {
+		return nil, errors.New("Error parsing shorthand.")
+	}
+	return obj{"longhandProperties": out}, nil
+}
+
+func (a *styles) environment(*Call) (any, error) {
+	v := obj{"preferred-text-scale": "1"}
+	for _, n := range []string{"bottom", "height", "left", "right", "top", "width"} {
+		v["keyboard-inset-"+n] = "0px"
+	}
+	for _, n := range []string{"bottom", "left", "right", "top"} {
+		v["safe-area-inset-"+n], v["safe-area-max-inset-"+n] = "0px", "0px"
+	}
+	return obj{"environmentVariables": v}, nil
+}
