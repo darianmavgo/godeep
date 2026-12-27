@@ -33,6 +33,11 @@ type PropertyRule struct {
 	Initial  *string
 }
 
+func validSyntax(s string) bool {
+	_, ok := ParseSyntax(s)
+	return ok
+}
+
 // ReadPropertyRule reads a @property rule.
 func ReadPropertyRule(prelude, body string) (r PropertyRule) {
 	name, rest := syntaxWord(strings.TrimSpace(prelude))
@@ -44,8 +49,9 @@ func ReadPropertyRule(prelude, body string) (r PropertyRule) {
 		switch v = strings.TrimSpace(v); strings.ToLower(strings.TrimSpace(k)) {
 		case "syntax":
 			if len(v) > 1 && (v[0] == '"' || v[0] == '\'') && skipString(v, 0) == len(v) {
-				v = stringText(v)
-				r.Syntax = &v
+				if v = stringText(v); validSyntax(v) { // else an earlier one stays
+					r.Syntax = &v
+				}
 			}
 		case "inherits":
 			if low := strings.ToLower(v); low == "true" || low == "false" {
@@ -275,7 +281,11 @@ func (v *Vars) inherited() *Vars {
 
 // withEnv puts the values of env() into s. This is no phone: nothing covers a
 // part of the window.
-func withEnv(s string) string {
+func withEnv(s string) string { return EnvIn(s, nil) }
+
+// EnvIn puts the values of env() into s that are, by their names, or with nil those of
+// a common window.
+func EnvIn(s string, are map[string]string) string {
 	for from := 0; ; {
 		i := strings.Index(s[from:], "env(")
 		if i < 0 {
@@ -301,6 +311,13 @@ func withEnv(s string) string {
 		case i > 0 && isNameByte(s[i-1]):
 			from = i + 4
 			continue
+		case are != nil && are[name] == "":
+			from = i + 4
+			continue
+		case are != nil:
+			val = are[name]
+		case name == "preferred-text-scale":
+			val = "1"
 		case strings.HasPrefix(name, "safe-area-") || strings.HasPrefix(name, "keyboard-inset-"):
 			val = "0px"
 		case !has:

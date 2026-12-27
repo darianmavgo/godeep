@@ -148,6 +148,26 @@ internal static class Program
             ShellSession.FindIncompleteAnsiTail("hello\x1B[32") == 5
             && ShellSession.FindIncompleteAnsiTail("hello\x1B]0;ti") == 5
             && ShellSession.FindIncompleteAnsiTail("hello\x1B[32m") == -1);
+
+        var structured = KernelLog.ParseStructured("[   42.100] netd: dhcp lease acquired", 3);
+        Check("KernelLog.ParseStructured returns typed KernelLogRow",
+            structured.Seq == 3 && structured.TimeSeconds == "42.100" && structured.Subsystem == "netd" && structured.Message == "dhcp lease acquired");
+
+        var allRows = KernelLog.ParseAll("[ 1.0] boot: start\n\n[ 2.5] vfs: mounted ram:\n");
+        Check("KernelLog.ParseAll skips blank lines and assigns sequential seq",
+            allRows.Count == 2 && allRows[0].Seq == 1 && allRows[1].Seq == 2 && allRows[1].Subsystem == "vfs");
+
+        var uiTarget = new UITargetResult
+        {
+            Target = "windows_amd64",
+            Fields = new Dictionary<string, string> { ["banquet_bar"] = "hub:Overview, procs:Processes, shell" },
+        };
+        var banquet = uiTarget.BanquetItems();
+        Check("UITargetResult.BanquetItems parses id:label and bare entries",
+            banquet.Count == 3
+            && banquet[0] == new BanquetBarItem("hub", "Overview")
+            && banquet[1] == new BanquetBarItem("procs", "Processes")
+            && banquet[2] == new BanquetBarItem("shell", "shell"));
     }
 
     private static async Task RunLiveIpcChecksAsync()

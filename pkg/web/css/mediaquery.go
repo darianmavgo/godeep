@@ -264,7 +264,7 @@ var mediaWords = map[string]string{
 	"color-gamut": "srgb p3 rec2020", "device-posture": "continuous folded", "display-mode": "browser fullscreen standalone minimal-ui window-controls-overlay picture-in-picture tabbed unframed",
 	"dynamic-range": "standard high", "forced-colors": "none active", "inverted-colors": "none inverted", "orientation": "landscape portrait",
 	"overflow-block": "scroll none paged", "overflow-inline": "scroll none", "prefers-color-scheme": "light dark", "prefers-contrast": "no-preference more less custom",
-	"prefers-reduced-data": "no-preference reduce", "prefers-reduced-motion": "no-preference reduce", "prefers-reduced-transparency": "no-preference reduce",
+	"prefers-reduced-motion": "no-preference reduce", "prefers-reduced-transparency": "no-preference reduce",
 	"scan": " progressive interlace", "scripting": "enabled initial-only none", "update": "fast slow none",
 }
 

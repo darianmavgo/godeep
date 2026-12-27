@@ -618,6 +618,9 @@ func (p *Page) EnsureJS() error {
 	} else {
 		_, _ = rt.Call("__timeVisible", "visible", 0)
 	}
+	if p.unfocused {
+		_, _ = rt.Call("__pageFocus", false, false)
+	}
 	p.setBreaks(Breaks{})
 	p.tellArrival(p.arrival)
 	rt.OnLong = func(begun, took float64) {
@@ -2885,7 +2888,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "pageScale":
 		if p.onDevice() {
 			s := float32(p.emu.fit.scale)
-			return []any{float64(s), float64(float32(p.emu.fit.w) / s), float64(float32(p.emu.fit.h) / s)}, nil
+			return []any{float64(s), float64(float32(p.emu.fit.w) / s), float64(float32(p.emu.fit.h) / s), p.spot.x, p.spot.y}, nil
 		}
 		return nil, nil
 	case "mode":
@@ -3619,7 +3622,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		by, shown := p.initiatedBy(nil), ""
 		if by != nil && len(a) > 14 && a[14] == "track" { // of a <track>, for its video
-			by, shown = p.startedBy(p.trackOf(u)), "track"
+			by, shown = p.startedBy(p.trackOf(u), false), "track"
 		}
 		if a[0] == "fetchNow" {
 			return p.fetchNow(fetch.Request{
@@ -4335,7 +4338,9 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 		p.holdLoad(1)
 		fireLoad = func() {
 			telling := p.telling
-			if fire(); telling && p.Runtime != nil {
+			fire()
+			p.frameEnded(n) // before the end of the page around it, which this may be
+			if telling && p.Runtime != nil {
 				p.Runtime.After(0, func() { p.holdLoad(-1) })
 			} else {
 				p.holdLoad(-1)
@@ -4359,8 +4364,9 @@ func (p *Page) showSrcdoc(n *dom.Node, fireLoad func()) {
 	loader := p.frameBegins(n, aboutSrcdoc, "scriptInitiated")
 	loaded := fireLoad
 	fireLoad = func() {
+		p.frameEnds(n, loader)
 		loaded()
-		p.frameStops(n, loader)
+		p.frameEnded(n)
 	}
 	p.openFrame(n, frameSource{loader: loader, url: p.URL, base: p.Base, markup: n.Get("srcdoc"), referrer: p.referrerFor(p.documentURL()), origin: p.origin, inherits: true, noScripts: noFrameScripts(n)}, fireLoad, rt.Done)
 }
@@ -4426,8 +4432,9 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 	loader := p.frameBegins(n, u.String(), why)
 	loaded := fireLoad
 	fireLoad = func() {
+		p.frameEnds(n, loader)
 		loaded()
-		p.frameStops(n, loader)
+		p.frameEnded(n)
 	}
 	// outdated reports whether n is on its way to somewhere else by now, and lets
 	// go of what waits for this load, which has no event then.

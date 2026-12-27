@@ -120,6 +120,7 @@ func (p *Page) traceLoad(step string) {
 	if p.outer == nil {
 		switch step {
 		case "DOMContentLoaded":
+			p.tellSelf(Parsed, "", "") // the tree is told of first
 			p.tellSelf("domContentEventFired", "", "")
 		case "load":
 			p.tellSelf("loadEventFired", "", "")

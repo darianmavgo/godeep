@@ -265,6 +265,9 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 		if !j.told {
 			p.tellData(ctx, j.ref, b, by, j.from.doc.url)
 		}
+		if err := p.refuses(b); err != nil {
+			return nil, err
+		}
 		img, err := skia.DecodePicture(b)
 		if err != nil {
 			return nil, fmt.Errorf("image %s: %v", j.ref, err)
@@ -284,7 +287,7 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 		return img, err
 	}
 	start := time.Now()
-	b, meta, err := p.fetchSubresourceWithMeta(ctx, j.ref, "image", j.from, p.fetcher.AcceptImage(), j.referrer, j.referrerPolicy, j.mask)
+	b, meta, err := p.fetchSubresourceWithMeta(ctx, j.ref, "image", j.from, p.acceptImage(), j.referrer, j.referrerPolicy, j.mask)
 	dur := time.Since(start)
 	if meta.URL != "" && (strings.HasPrefix(meta.URL, "http://") || strings.HasPrefix(meta.URL, "https://")) {
 		entry := NetworkEntry{
@@ -308,6 +311,9 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 		p.AddNetwork(entry)
 	}
 	if err != nil {
+		return nil, err
+	}
+	if err := p.refuses(b); err != nil {
 		return nil, err
 	}
 	img, sum, err := decodeImage(j.ref, b, meta.Readable)

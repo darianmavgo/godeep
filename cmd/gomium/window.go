@@ -15,11 +15,13 @@ import (
 	"time"
 
 	"gioui.org/app"
+	"gioui.org/io/key"
 	"gioui.org/io/system"
 	"gioui.org/op"
 
 	"godeep/apps/gomium"
 	"godeep/apps/gomium/gomiumgio"
+	"godeep/board/keyboard"
 	"godeep/board/speakers"
 	"godeep/pkg/panel"
 	"godeep/pkg/settings"
@@ -189,6 +191,7 @@ func (b *browser) window(profile *gomiumgio.Profile, target string, made func(*g
 		NewWindow: b.open,
 
 		CopiesPictures: runtime.GOOS == "windows",
+		AltGr:          func(n key.Name, shift bool) bool { return keyboard.AltGr(string(n), shift) },
 
 		Profile:   profile,
 		Store:     b.st,

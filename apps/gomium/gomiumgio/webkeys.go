@@ -56,12 +56,12 @@ func chordFilters(tag event.Tag) []event.Filter {
 
 // isChord reports whether e is held with other keys than Shift, for something
 // else than a character.
-func isChord(e key.Event) bool {
+func (w *Tab) isChord(e key.Event) bool {
 	switch e.Modifiers &^ key.ModShift {
 	case 0:
 		return false
 	case key.ModCtrl | key.ModAlt: // AltGr
-		return key.ModShortcut != key.ModCtrl
+		return key.ModShortcut != key.ModCtrl || w.win.opt.AltGr == nil || !w.win.opt.AltGr(e.Name, e.Modifiers.Contain(key.ModShift))
 	case key.ModAlt: // on a Mac it types
 		return key.ModShortcut == key.ModCtrl || pageNames[e.Name] != ""
 	}
@@ -98,7 +98,22 @@ func chordKey(e key.Event) content.KeyInputEvent {
 func (w *Tab) tellKey(gtx layout.Context, e key.Event) {
 	ws := &w.web
 	ev := chordKey(e)
-	if ev.Key == "" && ev.Text == "" || isReserved(e) {
+	if ev.Key == "" && ev.Text == "" {
+		return
+	}
+	if in := w.toolsIn; in != nil && in.out.Load() != nil && w.toolsOf != nil {
+		switch do := commandIn(shortcuts(), e); {
+		case do >= cmdNextTab && do <= cmdMoveTabPrevious: // theirs, in a window without tabs
+		case do == cmdCloseTab || do == cmdCloseWindow:
+			in.tell(func(layout.Context) { w.toolsOf.closeTools(false) })
+			return
+		case isReserved(e):
+			if e.State == key.Press {
+				in.tell(func(gtx layout.Context) { w.toolsOf.win.tabKey(gtx, e) })
+			}
+			return
+		}
+	} else if isReserved(e) {
 		return
 	}
 	_, ev.Again = ws.down[e.Name]
@@ -107,7 +122,7 @@ func (w *Tab) tellKey(gtx layout.Context, e key.Event) {
 		ws.used = true
 	}
 	typ, link := "", w.hover
-	if e.Modifiers.Contain(key.ModShortcut) && commandIn(shortcuts(), e) == cmdNone { // Ctrl+Shift+C isn't Ctrl+C
+	if e.Modifiers.Contain(key.ModShortcut) && !e.Modifiers.Contain(key.ModAlt) && commandIn(shortcuts(), e) == cmdNone { // Ctrl+Shift+C isn't Ctrl+C
 		typ = map[key.Name]string{"C": "copy", "X": "cut"}[e.Name]
 	}
 	var copied content.ClickResult

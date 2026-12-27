@@ -43,6 +43,12 @@ func (w *ToolsWindow) Wake() <-chan struct{} { return w.wake }
 // Gone reports whether the window is to close: the tools are docked or closed.
 func (w *ToolsWindow) Gone() bool { return w.gone.Load() }
 
+// Active is Window.Active for this one.
+func (w *ToolsWindow) Active() {
+	w.t.of.win.workIn(w.t)
+	w.t.of.poke()
+}
+
 func (w *ToolsWindow) poke() {
 	select {
 	case w.wake <- struct{}{}:
@@ -126,6 +132,7 @@ func (t *toolsView) dock(on bool) {
 			out.placed.now = ToolsPlace{}.orFirst()
 		}
 		t.out.Store(out)
+		t.of.win.workIn(t)
 		t.of.win.opt.OpenTools(out)
 	}
 }

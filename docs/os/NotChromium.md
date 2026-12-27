@@ -35,6 +35,9 @@ Not Chromium's way yet, found while deleting:
   so is what sets a cookie or varies by it. The reload button asks as a visit does.
 - PDF files are saved instead of shown.
 - A page wider than the window scrolls sideways, but not in a page written from right to left, boxes stuck to the left or right don't stick, and going back in the history starts at the left.
+- On a device that the developer tools emulate, Shift with a drag enlarges the page as in Chromium, and so do two
+  fingers of the protocol (`Input.dispatchTouchEvent`), but `Page.captureScreenshot` takes the page as if it weren't
+  enlarged, and without such a device nothing pinches.
 - The mouse goes by what it is over, not by the page's `cursor`. Over a picture
   that a click zooms it is a hand: Gio has no magnifying glass.
 - A video in a page without a script shows no first picture until it is played,
