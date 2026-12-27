@@ -2,9 +2,14 @@ package gomiumgio
 
 import (
 	"image"
+	"image/color"
+	"math"
 
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 
 	"godeep/pkg/web/devtools"
@@ -94,4 +99,37 @@ func (w *Tab) overlayKey(e key.Event) {
 			o.Escape()
 		}
 	}
+}
+
+// paintFlashes draws where the page was painted again and where things moved, for the
+// tools that ask for it. scale is pixels per CSS pixel of the page.
+func (w *Tab) paintFlashes(gtx layout.Context, size image.Point, scale float64) {
+	t := w.tools
+	if t == nil || t.front == nil || t.ended {
+		return
+	}
+	l := t.front.Session.Overlay().Flashes()
+	if len(l) == 0 {
+		return
+	}
+	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
+	px := func(v int, round func(float64) float64) int { return int(round(float64(v) * scale)) }
+	for _, f := range l {
+		r := image.Rect(px(f.Min.X, math.Floor), px(f.Min.Y, math.Floor), px(f.Max.X, math.Ceil), px(f.Max.Y, math.Ceil))
+		fill := func(c color.NRGBA, r image.Rectangle) { paint.FillShape(gtx.Ops, c, clip.Rect(r).Op()) }
+		fill(f.Fill, r)
+		if f.Line.A == 0 {
+			continue
+		}
+		in, out := r.Inset(1), r.Inset(-1) // half of the line is on either side of the edge
+		if in.Empty() {
+			fill(f.Line, out)
+			continue
+		}
+		fill(f.Line, image.Rect(out.Min.X, out.Min.Y, out.Max.X, in.Min.Y))
+		fill(f.Line, image.Rect(out.Min.X, in.Max.Y, out.Max.X, out.Max.Y))
+		fill(f.Line, image.Rect(out.Min.X, in.Min.Y, in.Min.X, in.Max.Y))
+		fill(f.Line, image.Rect(in.Max.X, in.Min.Y, out.Max.X, in.Max.Y))
+	}
+	gtx.Execute(op.InvalidateCmd{})
 }

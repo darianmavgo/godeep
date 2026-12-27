@@ -2329,7 +2329,11 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 	}
 	if outOfFlow(st) && n.Tag != "br" {
 		if !forMeasure {
-			e.held = append(e.held, &absChild{node: n, box: &Box{Node: n, Style: st}, at: len(*out), inside: e.inside})
+			inside := e.inside
+			if n.Top != 0 || inside != nil && st.Position == "fixed" && !holdsFixed(e.style(inside)) { // the page, or a box around, holds it
+				inside = nil
+			}
+			e.held = append(e.held, &absChild{node: n, box: &Box{Node: n, Style: st}, at: len(*out), inside: inside})
 		}
 		return
 	}

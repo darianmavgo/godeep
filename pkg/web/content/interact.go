@@ -323,6 +323,7 @@ func (p *Page) RenderViewport(dst *image.NRGBA, scale float64, focused *dom.Node
 	paint.PaintScaled(dst, box, scale)
 	p.see(dst, scale)
 	painted(dst, scale, start)
+	p.flashPaints()
 	return box.Extent()
 }
 
@@ -341,6 +342,7 @@ func (p *Page) ScrollViewport(dst *image.NRGBA, in *paint.Sliding, scale float64
 	painted, start := p.traceFrame(), time.Now()
 	paint.Scroll(dst, in, box, scale, from)
 	painted(dst, scale, start)
+	p.flashPaints()
 	return box.Extent()
 }
 

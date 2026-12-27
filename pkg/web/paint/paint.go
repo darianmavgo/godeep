@@ -5,6 +5,7 @@ package paint
 import (
 	"image"
 	"image/color"
+	"image/draw"
 	"math"
 
 	"godeep/pkg/web/css"
@@ -257,6 +258,12 @@ func (p painter) imageStyled(x0, y0, x1, y1 float64, img image.Image, rad skia.R
 		return
 	}
 	if s, ok := img.(*skia.SVG); ok {
+		if s.Spills {
+			if all := s.Spilt(r.Size(), p.s); all != nil {
+				draw.Draw(p.dst, all.Rect.Add(r.Min), all, all.Rect.Min, draw.Over)
+				return
+			}
+		}
 		img = s.Unboxed(r.Size(), p.s)
 	}
 	skia.DrawImageStyled(p.dst, r, img, rad.Scale(p.s), cover)
@@ -289,14 +296,14 @@ func styleRadii(st *css.Style, w, h float64) (r skia.Radii) {
 }
 
 func pageBackground(root *layout.Box) color.NRGBA {
-	white := color.NRGBA{R: 255, G: 255, B: 255, A: 255}
-	if root != nil && root.Style != nil && root.Style.UsedDarkScheme {
-		white = color.NRGBA{R: 18, G: 18, B: 18, A: 255}
+	canvas := color.NRGBA{R: 255, G: 255, B: 255, A: 255}
+	if root != nil {
+		canvas = root.Style.Canvas()
 	}
 	if b := backed(root); b != nil {
-		return over(b.Style.Background, white)
+		return over(b.Style.Background, canvas)
 	}
-	return white
+	return canvas
 }
 
 // backed is the box whose background is that of the page: root, or the body if
@@ -345,7 +352,7 @@ func pageBacked(root *layout.Box) bool {
 		return false
 	}
 	b := backed(root)
-	return root.Style.UsedDarkScheme || b != nil && b.Style.Background.A > 0
+	return root.Style.UsedDarkScheme || root.Style.Forced() || b != nil && b.Style.Background.A > 0
 }
 
 // over makes c opaque, on what is behind a page.

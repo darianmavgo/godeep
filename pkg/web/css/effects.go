@@ -165,6 +165,18 @@ func stacks(v string) bool {
 	return false
 }
 
+// lifts reports whether v, of will-change, names a property that Chromium has an element
+// painted apart for.
+func lifts(v string) bool {
+	for _, p := range strings.Split(strings.ToLower(v), ",") {
+		switch strings.TrimSpace(p) {
+		case "opacity", "transform", "translate", "rotate", "scale", "filter", "backdrop-filter":
+			return true
+		}
+	}
+	return false
+}
+
 // outlineParts reads the outline shorthand, or a part of it.
 func outlineParts(val string) (width, style, col string) {
 	width, style, col = "medium", "none", "currentcolor"

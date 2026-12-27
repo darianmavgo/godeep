@@ -73,12 +73,14 @@ func shadowRootOf(n *dom.Node) *dom.Node {
 
 // Matched is a rule that is for an element.
 type Matched struct {
+	Scope     *dom.Node // of the Source that has it: sheets can be for several trees
 	Rule      *SourceRule
 	Selectors []int // of Rule.Selectors, those that match
 }
 
 type hit struct {
 	r                 *SourceRule
+	scope             *dom.Node
 	of                int
 	tree, layer, near int
 	spec              [3]int
@@ -153,7 +155,7 @@ func (in *Inspector) For(n *dom.Node) (own []Matched, pseudo map[string][]Matche
 				}
 				name, _, _ := strings.Cut(k.r.Sel.PseudoElem, "(") // of ::highlight(NAME)
 				name, _, _ = strings.Cut(name, ":")
-				hits[name] = append(hits[name], hit{r, k.of, tree, layer, int(near), k.r.Spec, seq})
+				hits[name] = append(hits[name], hit{r, src.Scope, k.of, tree, layer, int(near), k.r.Spec, seq})
 			}
 		})
 	}
@@ -216,13 +218,17 @@ func inOrder(l []hit) (out []Matched) {
 		}
 		return cmp.Compare(a.seq, b.seq)
 	})
-	at := map[*SourceRule]int{}
+	type key struct {
+		r     *SourceRule
+		scope *dom.Node
+	}
+	at := map[key]int{}
 	for i := len(l) - 1; i >= 0; i-- { // a rule stands where its strongest selector does
-		k, ok := at[l[i].r]
+		k, ok := at[key{l[i].r, l[i].scope}]
 		if !ok {
 			k = len(out)
-			at[l[i].r] = k
-			out = append(out, Matched{Rule: l[i].r})
+			at[key{l[i].r, l[i].scope}] = k
+			out = append(out, Matched{Rule: l[i].r, Scope: l[i].scope})
 		}
 		if !slices.Contains(out[k].Selectors, l[i].of) {
 			out[k].Selectors = append(out[k].Selectors, l[i].of)
@@ -240,6 +246,20 @@ func inOrder(l []hit) (out []Matched) {
 // has of several attributes, or gives its cells.
 func Hints(n *dom.Node) (out [][2]string) {
 	for _, name := range n.AttrNames() {
+		if name == "xml:lang" || name == "lang" && !(n.NS != "" && n.HasAttr("xml:lang")) {
+			if l := n.Attr[name]; l != "" {
+				out = append(out, [2]string{"-webkit-locale", strconv.Quote(l)})
+			} else {
+				out = append(out, [2]string{"-webkit-locale", "auto"})
+			}
+			continue
+		}
+		if n.NS != "" {
+			if prop, val, ok := svgHint(n, name); ok {
+				out = append(out, [2]string{prop, val})
+			}
+			continue
+		}
 		one := *n
 		one.Attr = map[string]string{name: n.Attr[name]}
 		for _, k := range []string{"type", "href"} { // what some others count for
@@ -340,9 +360,12 @@ func hintsOf(n *dom.Node) (out [][2]string) {
 		length("height", "height")
 	}
 	if n.HasAttr("dir") {
-		if d := dirOf(n); d != "" {
+		if strings.EqualFold(n.Get("dir"), "auto") {
+			if n.Tag != "bdo" && n.Tag != "textarea" && n.Tag != "pre" {
+				hint("unicode-bidi", isolation(n))
+			}
+		} else if d := dirOf(n); d != "" {
 			hint("direction", d)
-			hint("unicode-bidi", isolation(n))
 		}
 	}
 	hints(n, hint)
@@ -421,7 +444,10 @@ func SelectorText(s string) string {
 			case c == '"' || c == '\'':
 				end = skipString(t, i)
 			case c == '[':
-				end = closeAt(t, i, ']') + 1
+				end = min(closeAt(t, i, ']')+1, len(t))
+				b.WriteString(attrText(t[i:end]))
+				i = end - 1
+				continue
 			case c == '(':
 				end = closeAt(t, i, ')') + 1
 			case isSpace(c) || strings.IndexByte(">+~", c) >= 0:
@@ -624,4 +650,36 @@ func (s *Source) OwnedBy(owner *dom.Node) {
 	}
 	i := 0
 	each(func(r *Rule) { *r, i = rules[i], i+1 })
+}
+
+// attrText is an attribute selector, with its brackets, as scripts read it.
+func attrText(s string) string {
+	in := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(s, "["), "]"))
+	at := strings.IndexByte(in, '=')
+	if at < 0 || !strings.HasSuffix(s, "]") {
+		return "[" + in + "]"
+	}
+	op := at
+	if at > 0 && strings.IndexByte("~|^$*", in[at-1]) >= 0 {
+		op--
+	}
+	name, val, flag := strings.TrimSpace(in[:op]), strings.TrimSpace(in[at+1:]), ""
+	if val == "" {
+		return s
+	}
+	end := len(val)
+	if val[0] == '"' || val[0] == '\'' {
+		end = min(skipString(val, 0), len(val))
+	} else if i := strings.IndexFunc(val, func(r rune) bool { return r == ' ' || r == '\t' || r == '\n' }); i >= 0 {
+		end = i
+	}
+	if f := strings.TrimSpace(val[end:]); f != "" {
+		flag = " " + strings.ToLower(f)
+	}
+	if val = val[:end]; val[0] == '\'' && !strings.ContainsAny(val, `"\`) {
+		val = `"` + strings.Trim(val, "'") + `"`
+	} else if val[0] != '"' && !strings.Contains(val, `\`) {
+		val = `"` + val + `"`
+	}
+	return "[" + name + in[op:at+1] + val + flag + "]"
 }

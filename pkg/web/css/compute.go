@@ -25,8 +25,9 @@ type BoxShadow struct {
 }
 
 type Style struct {
-	on                      *Screen // what it was computed for; not a part of what it says
-	starting                bool    // with the rules of @starting-style
+	on                      *Screen  // what it was computed for; not a part of what it says
+	starting                bool     // with the rules of @starting-style
+	forced                  *forcing // with forced colors only
 	Display                 string
 	Color                   color.NRGBA
 	Shades                  map[propID]*shade // the colors that aren't one of the old ones, as they were written
@@ -112,6 +113,7 @@ type Style struct {
 	HasZIndex bool
 	Blend     string // mix-blend-mode, "" for normal
 	Isolated  bool   // isolation: isolate, or anything else that only makes a stacking context
+	OwnLayer  bool   // Chromium gives it a picture of its own, which can move and fade without being painted again
 	Top       Length
 	Right     Length
 	Bottom    Length
@@ -917,7 +919,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	st.UsedDarkScheme = resolveUsedDarkScheme(st.ColorScheme, dark)
 	// Only the page's own scheme changes the colour that text starts with: below
 	// the root it is inherited, as in Chromium.
-	if st.UsedDarkScheme != parent.UsedDarkScheme && (n.Tag == "html" || n.Parent == nil) {
+	if !st.on.forces() && st.UsedDarkScheme != parent.UsedDarkScheme && (n.Tag == "html" || n.Parent == nil) {
 		black := color.NRGBA{A: 255}
 		white := color.NRGBA{R: 255, G: 255, B: 255, A: 255}
 		if st.UsedDarkScheme && st.Color == black {
@@ -927,6 +929,20 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		}
 	}
 
+	st.force(n, pseudoElem, parent, func(id propID) (string, bool, bool) {
+		if !has(id) {
+			return "", false, false
+		}
+		rank := int(wins[id].key >> 60)
+		return resolveVars(wins[id].val, st.Vars, 0), rank == OriginUA.rank(false) || rank == OriginUA.rank(true), true
+	}, func(id propID, v string) {
+		key := wins[id].key
+		if !has(id) {
+			key = uint64(OriginUA.rank(false)) << 60 // not the page's
+		}
+		wins[id] = winner{val: v, key: key, parsed: preparseDecl(propNames[id], v)}
+		mask[id>>6] |= uint64(1) << (id & 63)
+	})
 	colVal := func(id propID) (color.NRGBA, bool, bool) {
 		w := wins[id]
 		if !w.parsed.hasVar {
@@ -1259,6 +1275,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	if has(propWillChange) && stacks(strVal(propWillChange)) {
 		st.Isolated = true
 	}
+	st.OwnLayer = has(propWillChange) && lifts(strVal(propWillChange)) || strings.Contains(st.Transform, "3d(") || strings.Contains(strings.ToLower(st.Transform), "translatez(")
 	if has(propBlendMode) {
 		if v := strings.ToLower(strings.TrimSpace(strVal(propBlendMode))); blendModes[v] {
 			st.Blend, st.Isolated = v, true
@@ -2064,7 +2081,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		} else {
 			st.TextAlign = preparseDecl("text-align", strVal(propTextAlign)).strVal
 		}
-		if strings.HasSuffix(st.TextAlign, "match-parent") {
+		if st.TextAlign == "-webkit-match-parent" {
 			if st.TextAlign = parent.TextAlign; strings.HasPrefix(parent.AlignWord, "-") {
 				st.TextAlign = parent.AlignWord
 			}

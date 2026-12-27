@@ -1262,10 +1262,11 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 
 // svgState is what the picture made of an inline <svg> depends on.
 type svgState struct {
-	hash  uint64 // of the elements and attributes
-	color color.NRGBA
-	w, h  float64
-	slow  bool // it took too long to draw to be seen to move
+	spills bool   // it shows what is outside of its box
+	hash   uint64 // of the elements and attributes
+	color  color.NRGBA
+	w, h   float64
+	slow   bool // it took too long to draw to be seen to move
 }
 
 var svgSeed = maphash.MakeSeed()
@@ -1420,7 +1421,7 @@ func (p *Page) drawSVG(n *dom.Node, again bool, defs func() map[string]*dom.Node
 		}
 	}
 	hash, uses := hashSVG(n, p.Styles, p.styler, p.svgPicture)
-	seen := svgState{hash: hash, color: curColor, w: targetW, h: targetH}
+	seen := svgState{hash: hash, color: curColor, w: targetW, h: targetH, spills: st != nil && st.OverflowX == "visible" && st.OverflowY == "visible"}
 	if seen.slow = p.svgCache[n].slow; p.svgCache[n] == seen && !uses {
 		return false, uses
 	}
@@ -1467,6 +1468,7 @@ func (p *Page) drawSVG(n *dom.Node, again bool, defs func() map[string]*dom.Node
 		return false, uses
 	}
 	seen.slow = time.Since(begun) > slowPicture
+	img.Spills = seen.spills
 	p.Replaced[n] = img
 	p.svgCache[n] = seen
 	p.noteDirty("svg")
@@ -3777,6 +3779,13 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "mediaGetUserMedia":
 		if len(a) > 3 {
 			p.getUserMedia(toIntAny(a[1]), toBoolAny(a[2]), toBoolAny(a[3]))
+		}
+		return nil, nil
+	case "eyeDropper":
+		if len(a) > 2 && a[2] == "open" {
+			p.openDropper(toIntAny(a[1]))
+		} else {
+			p.shutDropper()
 		}
 		return nil, nil
 	case "clipboardRead":

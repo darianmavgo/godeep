@@ -1858,7 +1858,10 @@ func (d *DOM) offset(n *dom.Node) (x, y float64, parent *dom.Node) {
 	}
 	_, _, sx, sy := d.host.Viewport()
 	pos := d.host.ComputedStyle(n, "position")
-	if n.Tag == "body" || n.Tag == "html" || pos == "fixed" {
+	if n.Tag == "body" && n.NS == "" {
+		return 0, 0, nil // as Blink has it, wherever it is
+	}
+	if n.Tag == "html" || pos == "fixed" {
 		return x + sx, y + sy, nil
 	}
 	home := map[*dom.Node]bool{} // the trees that n may know of
