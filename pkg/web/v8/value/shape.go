@@ -276,6 +276,8 @@ type Accessor struct {
 	// Own, if set, is the hidden key under which an object has the value. The
 	// browser's own scripts can set it so where a page can't.
 	Own string
+	// Unavailable is for a variable that a debugger shows before it has a value.
+	Unavailable bool
 }
 
 // PropDesc represents an ECMAScript Property Descriptor (data or accessor).

@@ -1,6 +1,7 @@
 package content
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -38,6 +39,41 @@ func runnable(h http.Header) bool {
 		return false
 	}
 	return javaScript(kind) || !strings.EqualFold(strings.TrimSpace(h.Get("X-Content-Type-Options")), "nosniff")
+}
+
+// refusedScript is why a classic script isn't run whose type is that of something else.
+type refusedScript struct {
+	error
+	note ConsoleEntry
+}
+
+func (e *refusedScript) Unwrap() error { return e.error }
+
+// refuseScript is err with what Chromium says of the answer res (AllowedByNosniff::MimeTypeAsScript).
+func refuseScript(res *fetch.Response, err error) error {
+	text := "Refused to execute script from '" + fetch.Elided(res.URL) + "' because its MIME type ('" + typeOf(fetch.ContentType(res.Header)) + "') is not executable"
+	if strings.EqualFold(strings.TrimSpace(res.Header.Get("X-Content-Type-Options")), "nosniff") {
+		text += ", and strict MIME type checking is enabled"
+	}
+	return &refusedScript{err, ConsoleEntry{Source: FromSecurity, Level: "error", Text: text + ".", URL: res.URL, Request: res.Request}}
+}
+
+// noteRefused tells the console if err is that a script was refused for its type.
+func (p *Page) noteRefused(err error) {
+	var no *refusedScript
+	if errors.As(err, &no) {
+		p.noteEntry(no.note)
+	}
+}
+
+// noteEntry is AddNote for a message that names what it is about.
+func (p *Page) noteEntry(e ConsoleEntry) {
+	if p = p.tells(); p == nil {
+		return
+	}
+	p.logConsole(e.Level, e.Text)
+	p.showEntry(e)
+	p.showConsole(e.Level, e.Text, e.Source)
 }
 
 // moduleType is an error, with Chromium's words, if a module of the type want, which
