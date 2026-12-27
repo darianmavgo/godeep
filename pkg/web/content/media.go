@@ -278,6 +278,9 @@ func (p *Page) startMedia() error {
 	if _, err := p.Runtime.Call("__onMedia", h.handler); err != nil {
 		return err
 	}
+	if _, err := p.Runtime.Call("__ownHeard"); err != nil {
+		return err
+	}
 	p.mediaEls = h
 	p.Runtime.Added("HTMLMediaElement", "HTMLVideoElement", "HTMLAudioElement", "HTMLTrackElement", "MediaError", "MediaEncryptedEvent", "MediaKeyMessageEvent", "MediaKeySession", "MediaKeyStatusMap", "MediaKeySystemAccess", "MediaKeys", "MediaSource",
 		"MediaSourceHandle", "SourceBuffer", "SourceBufferList", "TextTrack", "TextTrackCue", "TextTrackCueList", "TextTrackList",
