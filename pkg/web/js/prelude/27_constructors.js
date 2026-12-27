@@ -101,6 +101,8 @@
   put("TaskSignal", TaskSignal);
   put("TaskController", TaskController);
 
+  let rec = null, lastTask = 0; // see trace.go
+  _int.__recorder((f) => { rec = f; });
   const queue = []; // { run, signal, priority }
   const rank = (t) => priorities.indexOf(t.priority || (t.signal && t.signal.priority) || "user-visible");
   const pump = () => {
@@ -116,20 +118,24 @@
         const p = opts.priority === undefined ? null : checked(String(opts.priority));
         if (typeof callback !== "function") throw new TypeError("Failed to execute 'postTask' on 'Scheduler': parameter 1 is not of type 'Function'.");
         if (signal && signal.aborted) { reject(signal.reason); return; }
+        const id = lastTask++, wait = Number(delay) || 0, now = () => p || (signal && signal.priority) || "user-visible";
         const task = { signal, priority: p, run() {
           if (signal) signal.removeEventListener("abort", stop);
-          try { resolve(callback()); } catch (e) { reject(e); }
+          if (rec !== null) rec("begin", "RunPostTaskCallback", "taskId", id, "priority", now(), "delay", wait);
+          try { resolve(callback()); } catch (e) { reject(e); } finally { if (rec !== null) rec("end"); }
         } };
         const add = () => { queue.push(task); _int.__task(pump); };
         let timer = 0;
         const stop = () => {
+          if (rec !== null) { rec("begin", "AbortPostTaskCallback", "taskId", id); rec("end"); }
           clearTimeout(timer);
           const i = queue.indexOf(task);
           if (i >= 0) queue.splice(i, 1);
           reject(signal.reason);
         };
         if (signal) signal.addEventListener("abort", stop, { once: true });
-        if (delay > 0) timer = setTimeout(add, delay); else add();
+        if (rec !== null) rec("asked", "SchedulePostTaskCallback", "taskId", id, "priority", now(), "delay", wait);
+        if (delay > 0) timer = _int.__later(add, delay); else add();
       });
     }
     yield() { return new Promise((resolve) => { queue.unshift({ priority: "user-blocking", run: resolve }); _int.__task(pump); }); }

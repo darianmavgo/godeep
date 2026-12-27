@@ -599,6 +599,7 @@ func (p *Page) EnsureJS() error {
 		return err
 	}
 	p.inbox.start(p, rt)
+	p.traceMotions(p.trace.On() != nil)
 	p.restrictEval()
 	if p.hidden {
 		_, _ = rt.Call("__setHidden", true, false)
