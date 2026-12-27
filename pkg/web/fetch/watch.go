@@ -270,7 +270,6 @@ type (
 	watchKey    struct{}
 	documentKey struct{}
 	watchedKey  struct{}
-	onlyKeptKey struct{}
 	frameKey    struct{}
 )
 
@@ -304,16 +303,6 @@ func PastKept(ctx context.Context) bool {
 	w, _ := ctx.Value(watchKey{}).(*Watch)
 	return w != nil && w.past.Load() > 0
 }
-
-// OnlyKept is for a request whose answer the page has already, in another form: it is made
-// for the Watch to be told, never goes to the network, and is told only if the answer is
-// still kept.
-func OnlyKept(ctx context.Context) context.Context {
-	return context.WithValue(ctx, onlyKeptKey{}, true)
-}
-
-// ForKept reports whether ctx is of OnlyKept. No service worker is asked then.
-func ForKept(ctx context.Context) bool { return ctx.Value(onlyKeptKey{}) != nil }
 
 // Watching reports whether somebody listens to what is requested with ctx.
 func Watching(ctx context.Context) bool {
@@ -363,7 +352,6 @@ type watched struct {
 	asked     cookies.Asked
 	takes     []cookies.Considered
 	elsewhere bool
-	quiet     bool // see OnlyKept
 
 	mu     sync.Mutex
 	sent   bool
@@ -649,7 +637,7 @@ func (t *watched) ends(res *Response, err error) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.over || t.quiet && err != nil {
+	if t.over {
 		return
 	}
 	t.over = true
@@ -706,9 +694,6 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 	r.Header = WithAddedHeaders(ctx, r.Dest, r.Header)
 	if t.w.past.Load() > 0 && !strings.EqualFold(r.Cache, "only-if-cached") { // InspectorNetworkAgent::PrepareRequest
 		r.Cache = "reload"
-	}
-	if t.quiet = r.Cache != "reload" && ForKept(ctx); t.quiet {
-		r.Cache = "only-if-cached"
 	}
 	res, err := f.do(t.times.trace(context.WithValue(ctx, watchedKey{}, t)), t.follow(r))
 	if errors.Is(err, ErrInspector) {
