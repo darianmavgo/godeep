@@ -64,6 +64,7 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 		return res
 	}
 	p.seen.closed = true
+	p.endComposing()
 	p.press, p.sel.by, p.sel.put = press{}, 0, false
 	p.focusPlayer(playerPart{})
 	p.touched()

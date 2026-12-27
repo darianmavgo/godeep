@@ -265,6 +265,7 @@ type Page struct {
 	atAddress         bool              // a javascript address is at work: the page opens its document itself
 	halted            bool              // window.stop was called before the load event
 	telling           bool              // a frame of it has its load event, inside of a script
+	composing         composing         // what an input method writes
 	bound             map[*dom.Node]int // how often an iframe was sent somewhere
 	dropped           bool              // the load of a frame ends that has no event, see fetchFrame
 	ScrollFree        bool              // a script restores the scroll position itself

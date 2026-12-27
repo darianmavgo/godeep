@@ -3891,6 +3891,7 @@
       const now = read(el);
       if (was[0] !== now[0] || was[1] !== now[1] || was[2] !== now[2]) news(el, true);
     };
+    _int.__caretNews ||= (el) => news(el);
     const news = (el, select) => {
       const e = ex(el);
       if (select && !e.selectNews) { e.selectNews = true; _int.__task(() => { e.selectNews = false; _int.__dispatchTo(el, new g.Event("select", { bubbles: true })); }); }
@@ -5247,6 +5248,7 @@
     if (r) _int.__picked(told);
     if (lastPicked === (lastPicked = at.join()) || selectionNews) return;
     selectionNews = true;
+    if (_int.__toField) { selectionNews = false; return; } // which hears of it
     _int.__task(() => { selectionNews = false; _int.__dispatchTo(g.document, new g.Event("selectionchange")); });
   }
   const selection = Object.create(Selection.prototype);
@@ -5986,10 +5988,20 @@
     const el = id ? wrap(id) : g.document.body || g.document.documentElement;
     return !_int.__userInput(el, "key", typ, { key, shiftKey: !!shiftKey, ctrlKey: !!ctrlKey, altKey: !!altKey, metaKey: !!metaKey, repeat: !!repeat, location: /^(Shift|Control|Alt|Meta)$/.test(key) ? 1 : 0, bubbles: true, cancelable: true, composed: true });
   };
-  _int.__interactInput = (id, typ, inputType, hasData, data, cancelable) => {
+  _int.__interactInput = (id, typ, inputType, hasData, data, cancelable, isComposing) => {
     const el = wrap(id);
-    return !_int.__userInput(el, "input", typ, { inputType, data: hasData ? data : null, bubbles: true, cancelable: !!cancelable, composed: true });
+    return !_int.__userInput(el, "input", typ, { inputType, data: hasData ? data : null, bubbles: true, cancelable: !!cancelable, composed: true, isComposing: !!isComposing });
   };
+  // __textInput tells el of text that is about to be put in, and of what an input
+  // method does, and reports whether scripts let it.
+  _int.__textInput = (el, type, data) => {
+    if (type !== "textInput") return _int.__userInput(el, "composition", type, { data, bubbles: true, cancelable: true, composed: true });
+    const e = _int.__textEvent();
+    e.initTextEvent(type, true, true, g, data);
+    return _int.__dispatchTo(el, e);
+  };
+  _int.__fieldMoved = (id) => { const el = wrap(id); if (el) _int.__caretNews(el); };
+  _int.__interactCompose = (id, type, data) => !_int.__textInput(wrap(id), type, data);
   _int.__interactSubmit = (formId, submitterId) => {
     const f = wrap(formId);
     if (!f) return false;

@@ -346,6 +346,11 @@ func (r *Runtime) NodeValue(ctx context.Context, n *dom.Node) (value.Value, erro
 	return r.internal(ctx, "__wrap", value.Smi(int32(r.dom.ID(n))))
 }
 
+// MotionValue is the Animation with an id of the host's, as scripts have it.
+func (r *Runtime) MotionValue(ctx context.Context, id int) (value.Value, error) {
+	return r.internal(ctx, "__motionObject", value.Smi(int32(id)))
+}
+
 // NodeOf is the node that v is, or nil.
 func NodeOf(v value.Value) *dom.Node {
 	if v.Kind() != value.KindObject || v.Obj() == nil {

@@ -695,6 +695,7 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 	if p.keyLogins(ev, &res) {
 		return res
 	}
+	p.endComposing()
 	prevented := !ev.Paste && p.dispatchKeyEvent(focused, "keydown", ev.Key, ev.Text)
 	if p.ConsumeDOMChanged() {
 		res.Changed = true
@@ -760,10 +761,12 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 		} else if c, ok := p.changeOf(focused, ev); !ok {
 			if strings.HasPrefix(c.kind, "delete") && c.kind != "deleteByCut" { // scripts hear of it all the same
 				p.dispatchInputEvent(focused, "beforeinput", c.kind, nil)
-			} else if ev.Text != "" && !focused.HasAttr("readonly") && inputType(focused) == "number" {
-				p.dispatchInputEvent(focused, "beforeinput", "insertText", &ev.Text)
+			} else if ev.Text != "" && !ev.Paste && (focused.HasAttr("readonly") || inputType(focused) == "number") {
+				if !p.dispatchInputEvent(focused, "beforeinput", "insertText", &ev.Text) {
+					p.composeEvent(focused, "textInput", ev.Text)
+				}
 			}
-		} else if !p.dispatchInputEvent(focused, "beforeinput", c.kind, c.data) {
+		} else if !p.dispatchInputEvent(focused, "beforeinput", c.kind, c.data) && !(c.kind == "insertText" && p.composeEvent(focused, "textInput", ev.Text)) {
 			// beforeinput can cancel the edit; input reports it.
 			p.apply(focused, c)
 			p.dispatchInputEvent(focused, "input", c.kind, c.data)
@@ -1221,6 +1224,7 @@ func (p *Page) mouseMove(docX, docY float64) (changed bool) {
 
 func (p *Page) dispatchFocus(old, next *dom.Node) {
 	if old != next {
+		p.endComposing()
 		p.focusPlayer(playerPart{})
 		p.commitField(old)
 		if layout.IsDate(old) || layout.IsDate(next) { // which part the keys go to shows
@@ -1283,6 +1287,10 @@ func (p *Page) dispatchKeyEvent(target *dom.Node, typ, keyName, text string) (pr
 // can be canceled, or "input") with inputType and data, and reports whether
 // it was canceled.
 func (p *Page) dispatchInputEvent(target *dom.Node, typ, inputType string, data *string) (prevented bool) {
+	return p.inputEvent(target, typ, inputType, data, false)
+}
+
+func (p *Page) inputEvent(target *dom.Node, typ, inputType string, data *string, composing bool) (prevented bool) {
 	if p.Runtime == nil || p.JSDOM == nil || target == nil {
 		return false
 	}
@@ -1291,7 +1299,7 @@ func (p *Page) dispatchInputEvent(target *dom.Node, typ, inputType string, data 
 	if hasData {
 		dataStr = *data
 	}
-	v, err := p.Runtime.Call("__interactInput", p.JSDOM.ID(target), typ, inputType, hasData, dataStr, typ == "beforeinput")
+	v, err := p.Runtime.Call("__interactInput", p.JSDOM.ID(target), typ, inputType, hasData, dataStr, typ == "beforeinput" && !composing, composing)
 	if err != nil {
 		return false
 	}

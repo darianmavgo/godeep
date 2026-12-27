@@ -488,7 +488,7 @@
   // person causes are trusted (isTrusted true), unlike ones scripts create,
   // and carry the window as view.
   const userEvent = (kind, type, init) => {
-    const C = { mouse: g.MouseEvent, pointer: g.PointerEvent, wheel: g.WheelEvent, key: g.KeyboardEvent, input: g.InputEvent }[kind] || Event;
+    const C = { mouse: g.MouseEvent, pointer: g.PointerEvent, wheel: g.WheelEvent, key: g.KeyboardEvent, input: g.InputEvent, composition: g.CompositionEvent }[kind] || Event;
     const was = own;
     own = true;
     try {
