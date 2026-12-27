@@ -4,13 +4,15 @@ import (
 	"strings"
 
 	"godeep/pkg/web/dom"
+	"sync/atomic"
 )
 
 // crule is a rule prepared for matching.
 type crule struct {
 	r     *Rule
 	seq   uint32
-	media int32 // index into RuleSet.media, or -1
+	set   uint32 // the number of its RuleSet, which no other has
+	media int32  // index into RuleSet.media, or -1
 	// anc are hashes of names that ancestors of a match must carry, so the
 	// ancestor filter can reject the rule without walking up the tree.
 	anc    [4]uint32
@@ -111,14 +113,17 @@ func NewRuleSet(rules []Rule) *RuleSet {
 	return rs
 }
 
+var ruleSets atomic.Uint32 // how many there have been
+
 func indexRules(rules []Rule) *RuleSet {
 	rs := &RuleSet{rules: rules, layers: placeLayers(rules, nil)}
 	mediaIdx := map[string]int32{}
 	compiled := make([]crule, len(rules))
+	set := ruleSets.Add(1)
 	for i := range rules {
 		r := &rules[i]
 		c := &compiled[i]
-		c.r, c.seq, c.media = r, uint32(i), -1
+		c.r, c.seq, c.set, c.media = r, uint32(i), set, -1
 		c.in = r.In
 		rs.starts = rs.starts || r.starts
 		for j := range r.Decls {
