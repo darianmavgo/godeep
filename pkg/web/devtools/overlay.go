@@ -47,6 +47,8 @@ type Overlay struct {
 	meter   *Meter
 	hinge   *screenPart
 	cutout  *screenPart
+	held    bool // what holds up scrolling shows
+	layers  bool // and the borders of layers
 
 	hovered *dom.Node // while one is chosen
 	target  *dom.Node // what the mouse would press, if that is another
@@ -120,16 +122,17 @@ func (o *Overlay) commands() Commands {
 		"setShowIsolatedElements":       o.setIsolated,
 		"setShowWindowControlsOverlay":  o.setControls,
 
-		"setShowPaintRects":         o.flash(func(f *flashes) *bool { return &f.paints }),
-		"setShowLayoutShiftRegions": o.flash(func(f *flashes) *bool { return &f.shifts }),
-		"setShowFPSCounter":         o.shows(o.setMeter),
+		"setShowPaintRects":            o.flash(func(f *flashes) *bool { return &f.paints }),
+		"setShowLayoutShiftRegions":    o.flash(func(f *flashes) *bool { return &f.shifts }),
+		"setShowFPSCounter":            o.shows(o.setMeter),
+		"setShowDebugBorders":          o.shows(o.setLayers),
+		"setShowScrollBottleneckRects": o.shows(o.setHeld),
 
 		"getHighlightObjectForTest":            o.testNode,
 		"getGridHighlightObjectsForTest":       o.testGrids,
 		"getSourceOrderHighlightObjectForTest": o.testOrder,
 	}
-	for _, name := range []string{"setShowAdHighlights", "setShowDebugBorders",
-		"setShowScrollBottleneckRects", "setShowHitTestBorders", "setShowWebVitals", "setShowInspectedElementAnchor"} {
+	for _, name := range []string{"setShowAdHighlights", "setShowHitTestBorders", "setShowWebVitals", "setShowInspectedElementAnchor"} {
 		all[name] = nothing
 	}
 	return all
@@ -151,6 +154,8 @@ func (o *Overlay) disable() {
 	was := o.tool != nil
 	o.unsize()
 	o.setMeter(false)
+	o.setHeld(false)
+	o.setLayers(false)
 	o.setPart(&o.hinge, nil)
 	o.setPart(&o.cutout, nil)
 	o.s.pausedFor.Store("")
