@@ -3523,6 +3523,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 		switch a[1] {
 		case "local-network-access": // the old name of both
 			return p.asks.answer(LocalNetwork), nil
+		case Notifications:
+			return p.sitePermissionState(Notifications, "site_permission.notifications"), nil
 		case DurableStorage:
 			return p.sitePermissionState(DurableStorage, "site_permission.durable-storage"), nil
 		case StorageAccess:
@@ -3541,6 +3543,28 @@ func (p *Page) hostCall(a []any) (any, error) {
 			return p.sitePermissionState(PointerLock, "site_permission.pointer-lock"), nil
 		}
 		return p.asks.answer(fmt.Sprint(a[1])), nil
+	case "askPermission":
+		if len(a) < 3 {
+			return "denied", nil
+		}
+		id, kind := toIntAny(a[1]), fmt.Sprint(a[2])
+		modeKey := sitePermissionModeKey(kind)
+		st := p.sitePermissionState(kind, modeKey)
+		if st == "granted" || st == "denied" {
+			return st, nil
+		}
+		if p.asks == nil || p.asks.Ask == nil {
+			return "prompt", nil
+		}
+		p.spawn(func(context.Context) {
+			allowed := p.asks.ask(p.ctxOrBG(), kind)
+			ans := p.sitePermissionState(kind, modeKey)
+			if allowed {
+				ans = "granted"
+			}
+			p.post(func() { _, _ = p.Runtime.Call("__permissionAsked", id, ans) })
+		})
+		return "pending", nil
 	case "wakeLock":
 		if len(a) > 1 && a[1] == "acquire" {
 			p.wakeLocks.Add(1)

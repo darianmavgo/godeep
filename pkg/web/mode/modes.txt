@@ -258,10 +258,6 @@ key	permission_answer.screen-wake-lock	used	components/permissions/contexts/wake
 permission_answer.screen-wake-lock	granted
 key	permission_answer.payment-handler	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::PAYMENT_HANDLER	
 permission_answer.payment-handler	granted
-key	permission_answer.keyboard-lock	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::KEYBOARD_LOCK	
-permission_answer.keyboard-lock	granted
-key	permission_answer.pointer-lock	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::POINTER_LOCK	
-permission_answer.pointer-lock	granted
 key	permission_answer.periodic-background-sync	used	chrome/browser/background_sync/periodic_background_sync_permission_context.cc	PeriodicBackgroundSyncPermissionContext	only an installed app may
 permission_answer.periodic-background-sync	denied
 key	window.chrome.runtime	used	chrome/browser/resources/contextual_tasks/extension/manifest.json	externally_connectable.matches	the pages that can reach an extension have it; these are those of the extensions that 162 comes with
@@ -928,10 +924,10 @@ key	site_permission.speaker-selection	used	components/content_settings/core/brow
 site_permission.speaker-selection	ask
 key	site_permission.direct-sockets	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::DIRECT_SOCKETS	Gomium has no permission by site yet, and no question to ask
 site_permission.direct-sockets	allow
-key	site_permission.keyboard-lock	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::KEYBOARD_LOCK	ask: navigator.keyboard.lock() follows site_permission.keyboard-lock and web_site_settings
-site_permission.keyboard-lock	ask
-key	site_permission.pointer-lock	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::POINTER_LOCK	ask: Element.requestPointerLock()/exitPointerLock() and document.pointerLockElement follow site_permission.pointer-lock and web_site_settings
-site_permission.pointer-lock	ask
+key	site_permission.keyboard-lock	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::KEYBOARD_LOCK	allow: navigator.keyboard.lock() and permissions.query("keyboard-lock") follow site_permission.keyboard-lock and web_site_settings
+site_permission.keyboard-lock	allow
+key	site_permission.pointer-lock	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::POINTER_LOCK	allow: Element.requestPointerLock()/exitPointerLock(), document.pointerLockElement, and permissions.query("pointer-lock") follow site_permission.pointer-lock and web_site_settings
+site_permission.pointer-lock	allow
 key	site_permission.display-media-system-audio	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::DISPLAY_MEDIA_SYSTEM_AUDIO	Gomium has no permission by site yet, and no question to ask
 site_permission.display-media-system-audio	block
 key	site_permission.web-app-installation	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::WEB_APP_INSTALLATION	Gomium has no permission by site yet, and no question to ask
@@ -1024,9 +1020,9 @@ permission_answer.clipboard-write	prompt
 permission_answer.background-fetch	prompt
 permission_answer.screen-wake-lock	prompt
 permission_answer.payment-handler	prompt
-permission_answer.keyboard-lock	prompt
-permission_answer.pointer-lock	prompt
 permission_answer.periodic-background-sync	prompt
+site_permission.keyboard-lock	ask
+site_permission.pointer-lock	ask
 window.chrome.runtime	*://*/*
 cache.megabytes	1024
 dns.cache_seconds	300

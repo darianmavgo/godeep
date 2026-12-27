@@ -2,6 +2,7 @@ package content
 
 import (
 	"bytes"
+	"context"
 	"image"
 	"image/color"
 	"image/png"
@@ -591,10 +592,11 @@ func TestSitePermissionSpeakerSelection(t *testing.T) {
 		}
 		p, err := LoadHTMLWithOptions(t.Context(), "https://meet.example/", `<!doctype html><html><body><audio id="a"></audio><script>
 			window.__ss = "pending";
-			document.getElementById("a").setSinkId("default").then(
-				() => { window.__ss = "ok"; },
-				(e) => { window.__ss = e.name; }
-			);
+			(async () => {
+				const el = await document.getElementById("a").setSinkId("default").then(() => "ok", (e) => e.name);
+				const ac = await new AudioContext().setSinkId("default").then(() => "ok", (e) => e.name);
+				window.__ss = el + ":" + ac;
+			})();
 		</script></body></html>`, Options{
 			ViewportWidth:  400,
 			ViewportHeight: 300,
@@ -613,17 +615,17 @@ func TestSitePermissionSpeakerSelection(t *testing.T) {
 		return got
 	}
 
-	if got := run("ask", ""); got != `"ok"` {
-		t.Fatalf("default ask: got %q, want \"ok\"", got)
+	if got := run("ask", ""); got != `"ok:ok"` {
+		t.Fatalf("default ask: got %q, want \"ok:ok\"", got)
 	}
-	if got := run("block", ""); got != `"NotAllowedError"` {
-		t.Fatalf("default block: got %q, want \"NotAllowedError\"", got)
+	if got := run("block", ""); got != `"NotAllowedError:NotAllowedError"` {
+		t.Fatalf("default block: got %q, want \"NotAllowedError:NotAllowedError\"", got)
 	}
-	if got := run("block", "granted"); got != `"ok"` {
-		t.Fatalf("block+granted: got %q, want \"ok\"", got)
+	if got := run("block", "granted"); got != `"ok:ok"` {
+		t.Fatalf("block+granted: got %q, want \"ok:ok\"", got)
 	}
-	if got := run("ask", "denied"); got != `"NotAllowedError"` {
-		t.Fatalf("ask+denied: got %q, want \"NotAllowedError\"", got)
+	if got := run("ask", "denied"); got != `"NotAllowedError:NotAllowedError"` {
+		t.Fatalf("ask+denied: got %q, want \"NotAllowedError:NotAllowedError\"", got)
 	}
 }
 
@@ -749,10 +751,10 @@ func TestSitePermissionKeyboardLock(t *testing.T) {
 		}
 		p, err := LoadHTMLWithOptions(t.Context(), "https://keys.example/", `<!doctype html><html><body><script>
 			window.__kl = "pending";
-			navigator.keyboard.lock(["Escape"]).then(
-				() => { window.__kl = "ok"; },
-				(e) => { window.__kl = e.name; }
-			);
+			Promise.all([
+				navigator.permissions.query({name: "keyboard-lock"}).then((s) => s.state),
+				navigator.keyboard.lock(["Escape"]).then(() => "ok", (e) => e.name)
+			]).then((r) => { window.__kl = r.join(":"); });
 		</script></body></html>`, Options{
 			ViewportWidth:  400,
 			ViewportHeight: 300,
@@ -771,17 +773,20 @@ func TestSitePermissionKeyboardLock(t *testing.T) {
 		return got
 	}
 
-	if got := run("ask", ""); got != `"ok"` {
-		t.Fatalf("default ask: got %q, want \"ok\"", got)
+	if got := run("allow", ""); got != `"granted:ok"` {
+		t.Fatalf("default allow: got %q, want \"granted:ok\"", got)
 	}
-	if got := run("block", ""); got != `"NotAllowedError"` {
-		t.Fatalf("default block: got %q, want \"NotAllowedError\"", got)
+	if got := run("ask", ""); got != `"prompt:ok"` {
+		t.Fatalf("default ask: got %q, want \"prompt:ok\"", got)
 	}
-	if got := run("block", "granted"); got != `"ok"` {
-		t.Fatalf("block+granted: got %q, want \"ok\"", got)
+	if got := run("block", ""); got != `"denied:NotAllowedError"` {
+		t.Fatalf("default block: got %q, want \"denied:NotAllowedError\"", got)
 	}
-	if got := run("ask", "denied"); got != `"NotAllowedError"` {
-		t.Fatalf("ask+denied: got %q, want \"NotAllowedError\"", got)
+	if got := run("block", "granted"); got != `"granted:ok"` {
+		t.Fatalf("block+granted: got %q, want \"granted:ok\"", got)
+	}
+	if got := run("allow", "denied"); got != `"denied:NotAllowedError"` {
+		t.Fatalf("allow+denied: got %q, want \"denied:NotAllowedError\"", got)
 	}
 }
 
@@ -801,15 +806,16 @@ func TestSitePermissionPointerLock(t *testing.T) {
 		p, err := LoadHTMLWithOptions(t.Context(), "https://ptr.example/", `<!doctype html><html><body><div id="box"></div><script>
 			window.__pl = "pending";
 			(async () => {
+				const q = (await navigator.permissions.query({name: "pointer-lock"})).state;
 				const el = document.getElementById("box");
 				try {
 					await el.requestPointerLock();
 					const locked = document.pointerLockElement === el;
 					document.exitPointerLock();
 					const cleared = document.pointerLockElement === null;
-					window.__pl = "ok:" + locked + ":" + cleared;
+					window.__pl = q + ":ok:" + locked + ":" + cleared;
 				} catch (e) {
-					window.__pl = e.name + ":" + (document.pointerLockElement === null);
+					window.__pl = q + ":" + e.name + ":" + (document.pointerLockElement === null);
 				}
 			})();
 		</script></body></html>`, Options{
@@ -830,17 +836,201 @@ func TestSitePermissionPointerLock(t *testing.T) {
 		return got
 	}
 
-	if got := run("ask", ""); got != `"ok:true:true"` {
-		t.Fatalf("default ask: got %q, want \"ok:true:true\"", got)
+	if got := run("allow", ""); got != `"granted:ok:true:true"` {
+		t.Fatalf("default allow: got %q, want \"granted:ok:true:true\"", got)
 	}
-	if got := run("block", ""); got != `"NotAllowedError:true"` {
-		t.Fatalf("default block: got %q, want \"NotAllowedError:true\"", got)
+	if got := run("ask", ""); got != `"prompt:ok:true:true"` {
+		t.Fatalf("default ask: got %q, want \"prompt:ok:true:true\"", got)
 	}
-	if got := run("block", "granted"); got != `"ok:true:true"` {
-		t.Fatalf("block+granted: got %q, want \"ok:true:true\"", got)
+	if got := run("block", ""); got != `"denied:NotAllowedError:true"` {
+		t.Fatalf("default block: got %q, want \"denied:NotAllowedError:true\"", got)
 	}
-	if got := run("ask", "denied"); got != `"NotAllowedError:true"` {
-		t.Fatalf("ask+denied: got %q, want \"NotAllowedError:true\"", got)
+	if got := run("block", "granted"); got != `"granted:ok:true:true"` {
+		t.Fatalf("block+granted: got %q, want \"granted:ok:true:true\"", got)
+	}
+	if got := run("allow", "denied"); got != `"denied:NotAllowedError:true"` {
+		t.Fatalf("allow+denied: got %q, want \"denied:NotAllowedError:true\"", got)
+	}
+}
+
+func TestSitePermissionNotifications(t *testing.T) {
+	run := func(defaultVal, siteAnswer string) string {
+		f := fetch.New()
+		f.SetMode(f.Mode().With("site_permission.notifications", defaultVal))
+		var perms Permissions
+		if siteAnswer != "" {
+			perms.Answer = func(_, kind string) string {
+				if kind == Notifications {
+					return siteAnswer
+				}
+				return ""
+			}
+		}
+		p, err := LoadHTMLWithOptions(t.Context(), "https://notify.example/", `<!doctype html><html><body><script>
+			window.__nt = "pending";
+			navigator.permissions.query({name: "notifications"}).then((s) => {
+				window.__nt = s.state + ":" + Notification.permission;
+			});
+		</script></body></html>`, Options{
+			ViewportWidth:  400,
+			ViewportHeight: 300,
+			Fetcher:        f,
+			Permissions:    perms,
+			Settle:         150 * time.Millisecond,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer p.Close()
+		got, err := p.EvalConsole("window.__nt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	if got := run("ask", ""); got != `"prompt:default"` {
+		t.Fatalf("default ask: got %q, want \"prompt:default\"", got)
+	}
+	if got := run("block", ""); got != `"denied:denied"` {
+		t.Fatalf("default block: got %q, want \"denied:denied\"", got)
+	}
+	if got := run("allow", ""); got != `"granted:granted"` {
+		t.Fatalf("default allow: got %q, want \"granted:granted\"", got)
+	}
+	if got := run("block", "granted"); got != `"granted:granted"` {
+		t.Fatalf("block+granted: got %q, want \"granted:granted\"", got)
+	}
+	if got := run("allow", "denied"); got != `"denied:denied"` {
+		t.Fatalf("allow+denied: got %q, want \"denied:denied\"", got)
+	}
+}
+
+func TestSitePermissionAskPrompts(t *testing.T) {
+	waitRes := func(p *Page) string {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for {
+			p.Tick()
+			got, err := p.EvalConsole("window.__res")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != `"pending"` || time.Now().After(deadline) {
+				if got == `"pending"` && len(p.Console) > 0 {
+					t.Logf("console: %+v", p.Console)
+				}
+				return got
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	run := func(setting, defaultVal, script string, grant bool) (string, int32) {
+		var asked atomic.Int32
+		f := fetch.New()
+		f.SetMode(f.Mode().With(setting, defaultVal))
+		perms := Permissions{
+			Ask: func(_ context.Context, _ string, _ ...string) bool {
+				asked.Add(1)
+				return grant
+			},
+		}
+		p, err := LoadHTMLWithOptions(t.Context(), "https://prompt.example/", `<!doctype html><html><body><video id="v"></video><script>`+script+`</script></body></html>`, Options{
+			ViewportWidth:  400,
+			ViewportHeight: 300,
+			Fetcher:        f,
+			Permissions:    perms,
+			Float:          func(*Float) bool { return true },
+			Settle:         200 * time.Millisecond,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer p.Close()
+		return waitRes(p), asked.Load()
+	}
+
+	cases := []struct {
+		name, setting, script, wantAllow, wantDeny string
+	}{
+		{"durable-storage", "site_permission.durable-storage", `window.__res="pending"; navigator.storage.persist().then((ok)=>{window.__res=String(ok);});`, `"true"`, `"false"`},
+		{"window-placement", "site_permission.window-placement", `window.__res="pending"; window.getScreenDetails().then(()=>window.__res="ok",(e)=>window.__res=e.name);`, `"ok"`, `"NotAllowedError"`},
+		{"local-fonts", "site_permission.local-fonts", `window.__res="pending"; window.queryLocalFonts().then(()=>window.__res="ok",(e)=>window.__res=e.name);`, `"ok"`, `"NotAllowedError"`},
+		{"idle-detection", "site_permission.idle-detection", `window.__res="pending"; IdleDetector.requestPermission().then((s)=>window.__res=s);`, `"granted"`, `"prompt"`},
+	}
+	for _, tc := range cases {
+		if got, n := run(tc.setting, "ask", tc.script, true); got != tc.wantAllow || n != 1 {
+			t.Errorf("%s ask+grant: got %q asked=%d, want %s asked=1", tc.name, got, n, tc.wantAllow)
+		}
+		if got, n := run(tc.setting, "ask", tc.script, false); got != tc.wantDeny || n != 1 {
+			t.Errorf("%s ask+deny: got %q asked=%d, want %s asked=1", tc.name, got, n, tc.wantDeny)
+		}
+		if got, n := run(tc.setting, "block", tc.script, true); n != 0 {
+			t.Errorf("%s block: got %q asked=%d, want asked=0", tc.name, got, n)
+		}
+	}
+
+	// auto-picture-in-picture: video.requestPictureInPicture() triggers Ask when default is "ask" and no gesture.
+	var asked atomic.Int32
+	f := fetch.New()
+	f.SetMode(f.Mode().With("site_permission.auto-picture-in-picture", "ask"))
+	p, err := LoadHTMLWithOptions(t.Context(), "https://prompt.example/", `<!doctype html><html><body><video id="v"></video><script>
+		const v = document.getElementById("v");
+		Object.defineProperty(v, "readyState", { value: 4 });
+		Object.defineProperty(v, "videoWidth", { value: 320 });
+		Object.defineProperty(v, "videoHeight", { value: 180 });
+		window.__res = "pending";
+		v.requestPictureInPicture().then(() => { window.__res = "ok"; }, (e) => { window.__res = e.name; });
+	</script></body></html>`, Options{
+		ViewportWidth:  400,
+		ViewportHeight: 300,
+		Fetcher:        f,
+		Permissions: Permissions{
+			Ask: func(_ context.Context, _ string, kinds ...string) bool {
+				for _, k := range kinds {
+					if k == AutoPictureInPicture {
+						asked.Add(1)
+					}
+				}
+				return false
+			},
+		},
+		Float:  func(*Float) bool { return true },
+		Settle: 200 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if got := waitRes(p); got != `"NotAllowedError"` || asked.Load() != 1 {
+		t.Errorf("auto-pip ask+deny: got %q asked=%d, want \"NotAllowedError\" asked=1", got, asked.Load())
+	}
+	fBlock := fetch.New()
+	fBlock.SetMode(fBlock.Mode().With("site_permission.auto-picture-in-picture", "block"))
+	var askedBlock atomic.Int32
+	pBlock, err := LoadHTMLWithOptions(t.Context(), "https://prompt.example/", `<!doctype html><html><body><video id="v"></video><script>
+		const v = document.getElementById("v");
+		Object.defineProperty(v, "readyState", { value: 4 });
+		Object.defineProperty(v, "videoWidth", { value: 320 });
+		Object.defineProperty(v, "videoHeight", { value: 180 });
+		window.__res = "pending";
+		v.requestPictureInPicture().then(() => { window.__res = "ok"; }, (e) => { window.__res = e.name; });
+	</script></body></html>`, Options{
+		ViewportWidth:  400,
+		ViewportHeight: 300,
+		Fetcher:        fBlock,
+		Permissions: Permissions{
+			Ask: func(_ context.Context, _ string, _ ...string) bool { askedBlock.Add(1); return true },
+		},
+		Float:  func(*Float) bool { return true },
+		Settle: 200 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pBlock.Close()
+	if got := waitRes(pBlock); got != `"NotAllowedError"` || askedBlock.Load() != 0 {
+		t.Errorf("auto-pip block: got %q asked=%d, want \"NotAllowedError\" asked=0", got, askedBlock.Load())
 	}
 }
 

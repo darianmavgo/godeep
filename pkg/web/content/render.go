@@ -825,7 +825,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		opt.base, opt.origin = opt.Window.blank()
 	}
 	policies := opt.documentPolicies(u)
-	forbidden := opt.siteAsks(u, false).told(JavaScript) == "denied"
+	jsRule := opt.siteAsks(u, false).told(JavaScript)
+	forbidden := jsRule == "denied" || jsRule == "" && opt.Fetcher != nil && opt.Fetcher.Mode().Get("site_permission.javascript") == "block"
 	opt.NoJS = opt.NoJS || forbidden
 	var a *arriving
 	if opt.Incoming != nil {

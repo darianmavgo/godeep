@@ -1538,10 +1538,28 @@
       if (off) return Promise.reject(new TypeError("Failed to execute 'query' on 'Permissions': " + off + " is not enabled."));
       const st = Object.create(PermissionStatus.prototype);
       define(st, "_name", String(desc.name));
-      define(st, "_state", _int.__insecure ? (String(desc.name) === "storage-access" ? "prompt" : "denied") : String(desc.name) === "storage-access" ? ((host("permissionState", "storage-access") === "denied") ? "denied" : g.self === g.top ? "granted" : host("permissionState", "storage-access") || "prompt") : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone|clipboard-read|persistent-storage|window-management|local-fonts|idle-detection)$|network/.test(String(desc.name)) ? host("permissionState", String(desc.name)) || "prompt" : "prompt"));
+      define(st, "_state", _int.__insecure ? (String(desc.name) === "storage-access" ? "prompt" : "denied") : String(desc.name) === "storage-access" ? ((host("permissionState", "storage-access") === "denied") ? "denied" : g.self === g.top ? "granted" : host("permissionState", "storage-access") || "prompt") : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone|notifications|clipboard-read|persistent-storage|window-management|local-fonts|idle-detection|keyboard-lock|pointer-lock)$|network/.test(String(desc.name)) ? host("permissionState", String(desc.name)) || "prompt" : "prompt"));
       return Promise.resolve(st);
     }
   }
+  let permAskID = 0;
+  const permAsks = new Map();
+  define(_int, "__permissionAsked", (id, state) => {
+    const resolve = permAsks.get(id);
+    if (!resolve) return;
+    permAsks.delete(id);
+    resolve(state);
+  });
+  const askPermission = (kind) => new Promise((resolve) => {
+    const id = ++permAskID;
+    const st = host("askPermission", id, kind);
+    if (st === "pending") {
+      permAsks.set(id, resolve);
+      return;
+    }
+    resolve(st || "prompt");
+  });
+  define(_int, "__askPermission", askPermission);
   class NetworkInformation extends EventTarget {
     constructor() { throw new TypeError("Illegal constructor"); }
     get effectiveType() { return mode.network.effective_type; }
@@ -1617,7 +1635,7 @@
       return { quota: host("storageQuota") ?? (mode.quota || 0) + n, usage: n, usageDetails: d };
     }
     async persisted() { usage("persisted"); return host("permissionState", "persistent-storage") === "granted"; }
-    async persist() { usage("persist"); return host("permissionState", "persistent-storage") === "granted"; }
+    async persist() { usage("persist"); return (await askPermission("persistent-storage")) === "granted"; }
   }
   // Presentation API: there are no displays to present on, and the API says so.
   class PresentationAvailability extends EventTarget {
@@ -5445,28 +5463,34 @@
     showSaveFilePicker() { return Promise.reject(new DOMException("User gesture required", "NotAllowedError")); },
     showDirectoryPicker() { return Promise.reject(new DOMException("User gesture required", "NotAllowedError")); },
     queryLocalFonts() {
-      if (_int.__insecure || host("permissionState", "local-fonts") !== "granted") {
+      if (_int.__insecure) {
         return Promise.reject(new DOMException("Permission denied", "NotAllowedError"));
       }
-      return Promise.resolve([]);
+      return askPermission("local-fonts").then((st) => {
+        if (st !== "granted") throw new DOMException("Permission denied", "NotAllowedError");
+        return [];
+      });
     },
     getScreenDetails() {
-      if (_int.__insecure || host("permissionState", "window-management") !== "granted") {
+      if (_int.__insecure) {
         return Promise.reject(new DOMException("Permission denied", "NotAllowedError"));
       }
-      const scr = g.screen || {};
-      const cur = Object.assign(new EventTarget(), {
-        width: scr.width || 0, height: scr.height || 0,
-        availWidth: scr.availWidth || scr.width || 0, availHeight: scr.availHeight || scr.height || 0,
-        left: 0, top: 0, availLeft: 0, availTop: 0,
-        colorDepth: scr.colorDepth || 24, pixelDepth: scr.pixelDepth || 24,
-        devicePixelRatio: g.devicePixelRatio || 1,
-        isPrimary: true, isInternal: true, isExtended: false, label: "",
+      return askPermission("window-management").then((st) => {
+        if (st !== "granted") throw new DOMException("Permission denied", "NotAllowedError");
+        const scr = g.screen || {};
+        const cur = Object.assign(new EventTarget(), {
+          width: scr.width || 0, height: scr.height || 0,
+          availWidth: scr.availWidth || scr.width || 0, availHeight: scr.availHeight || scr.height || 0,
+          left: 0, top: 0, availLeft: 0, availTop: 0,
+          colorDepth: scr.colorDepth || 24, pixelDepth: scr.pixelDepth || 24,
+          devicePixelRatio: g.devicePixelRatio || 1,
+          isPrimary: true, isInternal: true, isExtended: false, label: "",
+        });
+        return Object.assign(new EventTarget(), {
+          screens: [cur], currentScreen: cur,
+          onscreenschange: null, oncurrentscreenchange: null,
+        });
       });
-      return Promise.resolve(Object.assign(new EventTarget(), {
-        screens: [cur], currentScreen: cur,
-        onscreenschange: null, oncurrentscreenchange: null,
-      }));
     },
     fetchLater() { return { activated: false }; },
   })) {
@@ -5479,7 +5503,7 @@
     get screenState() { return this.#screen; }
     static requestPermission() {
       if (_int.__insecure) return Promise.resolve("denied");
-      return Promise.resolve(host("permissionState", "idle-detection") || "prompt");
+      return askPermission("idle-detection");
     }
     start(options = {}) {
       if (_int.__insecure || host("permissionState", "idle-detection") !== "granted") {

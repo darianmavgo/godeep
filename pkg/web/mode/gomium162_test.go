@@ -61,7 +61,7 @@ func TestAreas(t *testing.T) {
 func TestParityRatchet(t *testing.T) {
 	const (
 		maxNotUsedYet  = 227
-		maxGomiumNotes = 271
+		maxGomiumNotes = 269
 	)
 	b := Builtin()
 	notUsed := 0

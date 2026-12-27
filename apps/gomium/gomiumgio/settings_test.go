@@ -277,3 +277,16 @@ func TestStartup(t *testing.T) {
 	}
 	r.win.Closed()
 }
+
+// TestHTTPSOnlyMode verifies preference.https_only_mode_enabled upgrades
+// top-level http:// navigations to https:// in the GUI window (loadTarget).
+func TestHTTPSOnlyMode(t *testing.T) {
+	s := newWebSite(t)
+	s.page("secure.test/", `<!doctype html><title>scheme</title><script>document.title = location.protocol;</script>`)
+	b := s.open(t, s.profile(), "http://secure.test/")
+	b.title("http:")
+
+	b.win.ensureFetcher().Prefer(httpsOnly, "true")
+	b.win.tab().navigate("http://secure.test/", true)
+	b.title("https:")
+}

@@ -237,7 +237,6 @@ type Fetcher struct {
 	chMu        sync.RWMutex
 	acceptCH    map[string]map[string]struct{}
 	altSvc      *altSvcCache
-	h3Once      sync.Once
 	h3RT        http.RoundTripper
 	h3TLS       func(where string) func(*tls.QUICConfig) quic.TLSConn // nil for that of Go
 	quic        quicPool

@@ -215,15 +215,31 @@ func (p *Page) floatCall(args []value.Value) value.Value {
 			return value.Smi(1)
 		}
 		return value.Smi(2)
-	case "use": // whether the user has just used the page. That counts once
+	case "use": // 0: denied, 1: ask, 2: allowed (user activation spent, or auto-pip granted)
 		if !p.active() {
-			return value.FromBool(p.autoPictureInPictureAllowed())
+			if p.autoPictureInPictureAllowed() {
+				return value.Smi(2)
+			}
+			if p.asks != nil && p.asks.Ask != nil && p.sitePermissionState(AutoPictureInPicture, "site_permission.auto-picture-in-picture") == "prompt" {
+				return value.Smi(1)
+			}
+			return value.Smi(0)
 		}
 		p.usedAt.Store(0)
 		if p.onSpend != nil {
 			p.onSpend()
 		}
-		return value.FromBool(true)
+		return value.Smi(2)
+	case "ask":
+		if len(args) < 4 || p.asks == nil || p.asks.Ask == nil {
+			return none
+		}
+		id := int32(args[3].ToNumber())
+		p.spawn(func(context.Context) {
+			allowed := p.asks.ask(p.ctxOrBG(), AutoPictureInPicture)
+			p.post(func() { p.tellFloat("asked", value.Smi(id), value.FromBool(allowed)) })
+		})
+		return none
 	case "open": // [the video's width, height, the screen's] -> the window's
 		n := p.nodeOf(args)
 		if n == nil || len(args) < 7 || p.openFloat == nil {

@@ -81,13 +81,44 @@ func (p *Page) autoPictureInPictureAllowed() bool {
 	return p.fetcher != nil && p.fetcher.Mode().Get("site_permission.auto-picture-in-picture") == "allow"
 }
 
+// sitePermissionModeKey returns the mode-table key for a site permission kind.
+func sitePermissionModeKey(kind string) string {
+	switch kind {
+	case Notifications:
+		return "site_permission.notifications"
+	case DurableStorage:
+		return "site_permission.durable-storage"
+	case StorageAccess:
+		return "site_permission.storage-access"
+	case WindowPlacement:
+		return "site_permission.window-placement"
+	case SpeakerSelection:
+		return "site_permission.speaker-selection"
+	case LocalFonts:
+		return "site_permission.local-fonts"
+	case IdleDetection:
+		return "site_permission.idle-detection"
+	case KeyboardLock:
+		return "site_permission.keyboard-lock"
+	case PointerLock:
+		return "site_permission.pointer-lock"
+	case AutoPictureInPicture:
+		return "site_permission.auto-picture-in-picture"
+	}
+	return ""
+}
+
 // sitePermissionState resolves a permission kind ("granted", "denied", or "prompt")
-// from per-site answers first and then the mode's site_permission.<key> default.
+// from document denials first, then per-site answers, then the mode's
+// site_permission.<key> default.
 func (p *Page) sitePermissionState(kind, modeKey string) string {
+	if p.asks != nil && p.asks.denies(kind) {
+		return "denied"
+	}
 	if s := p.asks.told(kind); s != "" {
 		return s
 	}
-	if p.fetcher != nil {
+	if p.fetcher != nil && modeKey != "" {
 		switch p.fetcher.Mode().Get(modeKey) {
 		case "block":
 			return "denied"
@@ -96,5 +127,17 @@ func (p *Page) sitePermissionState(kind, modeKey string) string {
 		}
 	}
 	return "prompt"
+}
+
+// popupsAllowed reports whether site_permission.popups or a per-site rule
+// permits pop-ups without transient user activation.
+func (p *Page) popupsAllowed() bool {
+	switch p.asks.told(Popups) {
+	case "granted":
+		return true
+	case "denied":
+		return false
+	}
+	return p.fetcher != nil && p.fetcher.Mode().Get("site_permission.popups") == "allow"
 }
 

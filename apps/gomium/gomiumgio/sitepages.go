@@ -104,11 +104,11 @@ var sitePages = []sitePage{
 	{content.IdleDetection, "idleDetection", false, "Sites can detect when you're actively using your device to update your availability status",
 		"Sites can ask to know when you're actively using your device", "Don't allow sites to know when you're actively using your device", "",
 		"Allowed to know when you're actively using your device", "Not allowed to know when you're actively using your device"},
-	{content.KeyboardLock, "keyboardLock", false, "Sites can capture system keyboard shortcuts while in fullscreen mode",
-		"Sites can ask to lock your keyboard", "Don't allow sites to lock your keyboard", "",
+	{content.KeyboardLock, "keyboardLock", true, "Sites can capture system keyboard shortcuts while in fullscreen mode",
+		"Sites can lock your keyboard", "Don't allow sites to lock your keyboard", "",
 		"Allowed to lock your keyboard", "Not allowed to lock your keyboard"},
-	{content.PointerLock, "pointerLock", false, "Sites can hide and lock your mouse pointer for 3D apps and games",
-		"Sites can ask to lock your mouse pointer", "Don't allow sites to lock your mouse pointer", "",
+	{content.PointerLock, "pointerLock", true, "Sites can hide and lock your mouse pointer for 3D apps and games",
+		"Sites can lock your mouse pointer", "Don't allow sites to lock your mouse pointer", "",
 		"Allowed to lock your mouse pointer", "Not allowed to lock your mouse pointer"},
 }
 
