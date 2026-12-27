@@ -75,5 +75,8 @@ func (iso *Isolate) adopt(ba *ignition.BytecodeArray) {
 	if src := ba.Src(); src != nil {
 		src.Realm = iso.realm()
 		iso.numbered(src)
+		if iso.cfg.cover != nil {
+			iso.cfg.cover.began(ba)
+		}
 	}
 }

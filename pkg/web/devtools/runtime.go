@@ -41,7 +41,6 @@ type scripts struct {
 func newRuntime(s *Session) Part {
 	r := &scripts{s: s, compiled: map[int]*v8.Code{}}
 	s.run = r
-	s.Nodes().OfObject = s.ObjectNode
 	none := func(*Call) (any, error) { return nil, nil }
 	return Part{
 		Commands: Commands{
