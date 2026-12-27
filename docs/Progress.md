@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1307 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1308 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1589,6 +1589,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Security domain | 2026-12-25 09:51 |  |  | Security panel: the state of the page and its certificate are told as Chromium 162 told them for the same local pages, with TLS 1.3, TLS 1.2 and a certificate that nobody vouches for. No program can turn certificate checks off: such commands are refused. Left: mixed content that was only shown, and what the connection was when it ended at its certificate. |
 | Security of a frame | 2026-12-27 03:54 | n/a |  | Opener, embedder and content security policies, permissions policy, secure context and isolation of the page as in Chromium 162. Left: frames inside the page. |
 | Service workers | 2026-12-25 11:01 | n/a |  | The ServiceWorker domain: registrations, versions, running state, errors, start, stop, update, skip waiting, unregister, update on reload, push, sync and periodic sync, in the order in which a plain Chromium 162 tells of them on a local page (seen 2026-12-25). Small numbers for registrations and versions, kept in godeep.db. Left: the clients' lines need Target.getTargetInfo, Offline and Bypass for network are the Network domain's |
+| Sources: breakpoints, stepping, scopes | 2026-12-27 05:50 | n/a |  | The Debugger domain on the engine's own debugger: breakpoints, stepping, call stacks, scopes, evaluating in a frame, pauses on exceptions and debugger statements; pauses end when the tools close or the page is left. 242 of V8's 546 inspector tests of the debugger pass. Missing: stacks through awaits, breakpoints before a page's first script, scripts of frames, WebAssembly. |
 | Speculative loads | 2026-12-27 04:21 | n/a |  | Speculation rules, what wants a page and what came of its prefetch as Chromium 162 tells it of a local page; a prefetch ends when no rule or link wants it any more, and is in the Network list. Left: prerendering, which Gomium has not; how many prefetches run at a time. |
 | Storage of file pages | 2026-12-27 03:36 | n/a |  | Pages opened from a file keep localStorage, databases, caches and locks together as file:///, as in Chromium 162, and the Application panel shows them. Left: windows opened by a file without an address of their own. |
 | Storage overview | 2026-12-25 10:27 | n/a |  | The Storage view of the Application panel: what a site uses by kind, the quota and a quota of one's own, and Clear site data, as storage_handler.cc of Chromium 162 does it (TestStorageOverview, TestApplicationPanel). Left: storage buckets, trust tokens, and the events for indexedDB and caches. |

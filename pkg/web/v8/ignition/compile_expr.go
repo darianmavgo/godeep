@@ -248,6 +248,12 @@ func (c *compiler) expr(e ast.Expr) {
 	case *ast.YieldExpr:
 		c.yield(e)
 	case *ast.AwaitExpr:
+		if d := c.dbg; d != nil {
+			if d.awaits == nil {
+				d.awaits = map[int]int{}
+			}
+			d.awaits[len(c.ba.Code)] = e.Pos
+		}
 		c.expr(e.Arg)
 		c.emit(OpAwait, 0, 0, 0)
 		c.point(e.Pos)
@@ -318,6 +324,7 @@ func (c *compiler) expr(e ast.Expr) {
 			c.emitFB(OpConstruct, f, a, int32(len(e.Args)), &c.ba.NumCallFB)
 		}
 		c.at(e.Pos, e.End)
+		c.called(e)
 	case *ast.SeqExpr:
 		for i, x := range e.Exprs {
 			if i > 0 {
@@ -478,6 +485,9 @@ func (c *compiler) callExpr(e *ast.CallExpr) {
 		c.superCall(e, s)
 		return
 	}
+	if c.dbg != nil {
+		c.chained(e)
+	}
 	recv := c.callee(e.Callee, e.Args)
 	fn := c.star()
 	if e.Optional {
@@ -507,6 +517,7 @@ func (c *compiler) callExpr(e *ast.CallExpr) {
 		}
 	}
 	c.at(e.Pos, e.End)
+	c.called(e)
 }
 
 // evalOptions says what a direct eval in scope s may contain.

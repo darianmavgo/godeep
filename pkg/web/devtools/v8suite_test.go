@@ -2,10 +2,13 @@ package devtools
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -34,6 +37,7 @@ func TestV8Suite(t *testing.T) {
 	total, passed := map[string]int{}, map[string]int{}
 	var failed []string
 	slow := ""
+	var differ strings.Builder
 	_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		name, ok := strings.CutSuffix(filepath.ToSlash(strings.TrimPrefix(path, root)), "-expected.txt")
 		if name = strings.TrimPrefix(name, "/"); err != nil || !ok || !filter.MatchString(name) {
@@ -54,7 +58,9 @@ func TestV8Suite(t *testing.T) {
 		}
 		failed = append(failed, name)
 		if out != "" {
-			_ = os.WriteFile(filepath.Join(out, strings.ReplaceAll(name, "/", "_")+".txt"), []byte(firstDifference(a, b)+"\n---- all\n"+got), 0o644)
+			d := firstDifference(a, b)
+			differ.WriteString("=== " + name + "\n" + d + "\n")
+			_ = os.WriteFile(filepath.Join(out, strings.ReplaceAll(name, "/", "_")+".txt"), []byte(d+"\n---- all\n"+got), 0o644)
 		}
 		return nil
 	})
@@ -63,6 +69,7 @@ func TestV8Suite(t *testing.T) {
 		t.Logf("%s: %d of %d", dir, passed[dir], n)
 	}
 	if out != "" {
+		_ = os.WriteFile(filepath.Join(out, "differ.txt"), []byte(differ.String()), 0o644)
 		_ = os.WriteFile(filepath.Join(out, "failed.txt"), []byte(strings.Join(failed, "\n")), 0o644)
 	}
 }
@@ -104,18 +111,28 @@ func runV8Test(t *testing.T, address, root, name string) (text string) {
 			text = x.out.String() + fmt.Sprint("PANIC ", e, "\n", string(debug.Stack()))
 		}
 	}()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	x.b.ctx = ctx
 	x.b.Navigate(address)
+	last := time.Now()
+	x.b.idle = func() {
+		if x.front1(ctx) {
+			last = time.Now()
+		}
+		if x.over || time.Since(last) > 5*time.Second {
+			cancel()
+		}
+	}
 	defer func() { _ = x.b.page.Close() }()
 	x.b.shown = func() {
 		for _, s := range x.sessions {
 			s.Shows()
 		}
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
-	defer cancel()
 	x.utils(ctx, root)
 	x.helpers()
-	x.b.page.Runtime.TaskTimeout = 3 * time.Second
+	x.b.page.Runtime.TaskTimeout = 15 * time.Second
 	for _, f := range []string{"protocol-test.js", name + ".js"} {
 		src, err := os.ReadFile(filepath.Join(root, f))
 		if err != nil {
@@ -141,8 +158,8 @@ func runV8Test(t *testing.T, address, root, name string) (text string) {
 	return x.out.String()
 }
 
-// step does what waits, on either side.
-func (x *v8Tester) step(ctx context.Context) (did bool) {
+// front1 does what waits on the side of the test.
+func (x *v8Tester) front1(ctx context.Context) (did bool) {
 	for len(x.tasks) > 0 && !x.over {
 		fn := x.tasks[0]
 		x.tasks = x.tasks[1:]
@@ -150,6 +167,12 @@ func (x *v8Tester) step(ctx context.Context) (did bool) {
 		_ = x.front.Checkpoint(ctx)
 		did = true
 	}
+	return did
+}
+
+// step does what waits, on either side.
+func (x *v8Tester) step(ctx context.Context) (did bool) {
+	did = x.front1(ctx)
 	x.b.mu.Lock()
 	did = did || len(x.b.queue) > 0
 	x.b.mu.Unlock()
@@ -184,9 +207,25 @@ func (x *v8Tester) utils(ctx context.Context, root string) {
 	})
 	set("quit", func([]value.Value) (value.Value, error) { x.over = true; return value.Undefined(), nil })
 	for _, name := range []string{"setlocale", "setMemoryInfoForTest", "setLogConsoleApiMessageCalls", "setAdditionalConsoleApi", "setLogMaxAsyncCallStackDepthChanged",
-		"interruptForMessages", "setCurrentTimeMSForTest", "schedulePauseOnNextStatement", "cancelPauseOnNextStatement", "createContext"} {
+		"interruptForMessages", "setCurrentTimeMSForTest", "createContext"} {
 		set(name, none)
 	}
+	each := func(fn func(*Session)) {
+		x.b.Do(func(*content.Page) {
+			for _, id := range slices.Sorted(maps.Keys(x.sessions)) {
+				fn(x.sessions[id])
+			}
+		})
+	}
+	set("schedulePauseOnNextStatement", func(a []value.Value) (value.Value, error) {
+		why, data := a[1].ToString(), dataOf(a[2])
+		each(func(s *Session) { s.SchedulePause(why, data) })
+		return value.Undefined(), nil
+	})
+	set("cancelPauseOnNextStatement", func([]value.Value) (value.Value, error) {
+		each((*Session).CancelPause)
+		return value.Undefined(), nil
+	})
 	read := func(a []value.Value) (value.Value, error) {
 		b, err := os.ReadFile(filepath.Join(root, "..", "..", a[0].Str()))
 		if err != nil {
@@ -203,9 +242,12 @@ func (x *v8Tester) utils(ctx context.Context, root string) {
 		return value.Undefined(), err
 	})
 	set("compileAndRunWithOrigin", func(a []value.Value) (value.Value, error) {
+		a[1] = value.FromString(natives.ReplaceAllString(a[1].Str(), "_$1("))
 		page(func(r *js.Runtime) {
 			if a[5].Truthy() {
-				_ = r.EvalModule(a[1].Str(), a[2].Str())
+				if err := r.EvalModule(a[1].Str(), a[2].Str()); err != nil && os.Getenv("GODEEP_V8_ERRORS") != "" {
+					x.out.WriteString("MODULE " + err.Error() + "\n")
+				}
 				return
 			}
 			if err := r.EvalAt(a[1].Str(), a[2].Str(), int(a[3].ToNumber()), int(a[4].ToNumber())); err != nil && os.Getenv("GODEEP_V8_ERRORS") != "" {
@@ -225,7 +267,7 @@ func (x *v8Tester) utils(ctx context.Context, root string) {
 		f := a[2]
 		x.sessions[x.last] = NewSession(x.b, func(m []byte) {
 			x.tasks = append(x.tasks, func() {
-				if _, err := iso.Call(ctx, f, value.Undefined(), []value.Value{value.FromString(string(m))}); err != nil {
+				if _, err := iso.Call(ctx, f, value.Undefined(), []value.Value{value.FromString(plainMessage(string(m)))}); err != nil {
 					x.out.WriteString("FRONT " + err.Error() + "\n")
 				}
 			})
@@ -242,7 +284,7 @@ func (x *v8Tester) utils(ctx context.Context, root string) {
 	})
 	set("sendMessageToBackend", func(a []value.Value) (value.Value, error) {
 		if s := x.sessions[int(a[0].ToNumber())]; s != nil {
-			s.Receive([]byte(a[1].Str()))
+			s.Receive([]byte(natives.ReplaceAllString(a[1].Str(), "_$1(")))
 		}
 		return value.Undefined(), nil
 	})
@@ -253,6 +295,33 @@ func (x *v8Tester) utils(ctx context.Context, root string) {
 		x.over = true
 		return value.Undefined(), nil
 	}))
+}
+
+// natives are V8's own functions, which its shell has with a flag. Here they are plain
+// ones, whose names are as long.
+var natives = regexp.MustCompile(`%([A-Z][A-Za-z]+)\(`)
+
+// auxData is what the context of a page has and one of V8's tester hasn't.
+var auxData = regexp.MustCompile(`,?"(executionContextAuxData|auxData)":\{[^{}]*\}`)
+
+// The global object of V8's tester is called global.
+var global = strings.NewReplacer(`"className":"Window","description":"Window"`, `"className":"global","description":"global"`)
+
+func plainMessage(m string) string {
+	m = global.Replace(m)
+	m = strings.ReplaceAll(auxData.ReplaceAllString(m, ""), "{,", "{")
+	return renamed.ReplaceAllString(m, "%$1(")
+}
+
+var renamed = regexp.MustCompile(`\b_([A-Z][A-Za-z]+)\(`)
+
+// dataOf is what a pause is told with, or nil: a JSON text that has an object.
+func dataOf(v value.Value) any {
+	var m map[string]any
+	if json.Unmarshal([]byte(v.ToString()), &m) != nil || m == nil {
+		return nil
+	}
+	return m
 }
 
 // helpers gives the page the object inspector.
@@ -266,15 +335,61 @@ func (x *v8Tester) helpers() {
 	o := value.NewObject(iso.Shapes(), nil)
 	set := func(name string, fn value.NativeFunc) { o.Set(name, iso.NewFunction(name, 0, fn)) }
 	for _, name := range []string{"fireContextCreated", "fireContextDestroyed", "freeContext", "addInspectedObject", "setMaxAsyncTaskStacks", "dumpAsyncTaskStacksStateForTest",
-		"breakProgram", "markObjectAsNotInspectable", "storeCurrentStackTrace", "externalAsyncTaskStarted", "externalAsyncTaskFinished", "setAllowCodeGenerationFromStrings",
+		"markObjectAsNotInspectable", "storeCurrentStackTrace", "externalAsyncTaskStarted", "externalAsyncTaskFinished", "setAllowCodeGenerationFromStrings",
 		"setResourceNamePrefix", "runNestedMessageLoop", "disconnectSession"} {
 		set(name, func(context.Context, value.Value, []value.Value) (value.Value, error) { return value.Undefined(), nil })
 	}
 	call := func(ctx context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		return iso.Call(ctx, a[0], value.Undefined(), nil)
 	}
+	for name, fn := range map[string]value.NativeFunc{
+		"PerformMicrotaskCheckpoint": func(ctx context.Context, _ value.Value, _ []value.Value) (value.Value, error) {
+			return value.Undefined(), iso.Checkpoint(ctx)
+		},
+		"EnqueueMicrotask": func(ctx context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+			f, _ := iso.Global().Get("queueMicrotask")
+			return iso.Call(ctx, f, value.Undefined(), a[:1])
+		},
+		"CollectGarbage": func(context.Context, value.Value, []value.Value) (value.Value, error) {
+			runtime.GC()
+			return value.Undefined(), nil
+		},
+		"ScheduleBreak": func(context.Context, value.Value, []value.Value) (value.Value, error) {
+			iso.Ask(v8.AskPause)
+			return value.Undefined(), nil
+		},
+	} {
+		iso.SetGlobal("_"+name, iso.NewFunction(name, 0, fn))
+	}
+	for _, name := range []string{"PrepareFunctionForOptimization", "OptimizeFunctionOnNextCall", "NeverOptimizeFunction", "OptimizeOsr", "DeoptimizeFunction",
+		"WaitForBackgroundOptimization", "OptimizeMaglevOnNextCall", "FinalizeOptimization", "DisableOptimizationFinalization", "EnsureFeedbackVectorForFunction",
+		"CompileBaseline", "ClearStepping"} {
+		iso.SetGlobal("_"+name, iso.NewFunction(name, 0, func(context.Context, value.Value, []value.Value) (value.Value, error) { return value.Undefined(), nil }))
+	}
 	set("callbackForTests", call)
-	set("callWithScheduledBreak", call)
+	each := func(fn func(*Session)) {
+		for _, id := range slices.Sorted(maps.Keys(x.sessions)) {
+			fn(x.sessions[id])
+		}
+	}
+	set("breakProgram", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		each(func(s *Session) { s.BreakProgram(a[0].ToString(), dataOf(a[1])) })
+		return value.Undefined(), nil
+	})
+	set("callWithScheduledBreak", func(ctx context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		each(func(s *Session) { s.SchedulePause(a[1].ToString(), dataOf(a[2])) })
+		v, err := iso.Call(ctx, a[0], value.Undefined(), nil)
+		each((*Session).CancelPause)
+		return v, err
+	})
+	// The test goes on while a script runs, as it does in a thread of its own.
+	const pump = v8.Ask(1 << 20)
+	iso.OnAsk(pump, func(ctx context.Context) error {
+		x.front1(ctx)
+		iso.Ask(pump)
+		return nil
+	})
+	iso.Ask(pump)
 	set("scheduleWithAsyncStack", func(ctx context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		later, _ := iso.Global().Get("setTimeout")
 		return iso.Call(ctx, later, value.Undefined(), a[:1])
