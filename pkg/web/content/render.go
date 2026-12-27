@@ -343,6 +343,7 @@ type Page struct {
 	fontMu              sync.Mutex
 	fontsIn             []func()             // the fonts that came, to take on the page's goroutine; guarded by fontMu
 	passwordsSeen       byNode[bool]         // see passwordNotes
+	formsThere          bool                 // see FormsThere
 	fontFiles           map[string]*fontFile // by address; guarded by fontMu
 	onUpdate            func()               // calls updated; nil without Options.OnUpdate
 	update              func()               // Options.OnUpdate
@@ -1481,6 +1482,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	} else {
 		out.logLoad("parsed")
 		out.logLoad("DOMContentLoaded")
+		out.formsCome()
 		out.logLoad("load")
 		out.take(func() {
 			out.loaded = true // a runtime may come yet: from the console

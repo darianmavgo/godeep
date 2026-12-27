@@ -1814,6 +1814,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 		p.tellArrival(p.arrival) // all of it is there
 		_, _ = p.Runtime.Call("__domReady")
 		p.passwordNotes()
+		p.formsCome()
 		startFrames()
 
 		p.holdLoad(-1)
