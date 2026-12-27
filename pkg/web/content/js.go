@@ -620,6 +620,7 @@ func (p *Page) EnsureJS() error {
 	}
 	p.setBreaks(Breaks{})
 	p.tellArrival(p.arrival)
+	p.tellMissed()
 	rt.OnLong = func(begun, took float64) {
 		_, _ = rt.Call("__longTask", begun, took)
 	}
@@ -2696,12 +2697,8 @@ func (p *Page) ScrollTo(x, y float64) {
 // Changed marks style and layout stale after a DOM mutation.
 func (p *Page) Changed() {
 	if p.trace.On() != nil {
-		if !p.stylesDirty {
-			p.traceStale("ScheduleStyleRecalculation", nil)
-		}
-		if !p.boxDirty {
-			p.traceStale("InvalidateLayout", nil)
-		}
+		p.traceStale("ScheduleStyleRecalculation", nil)
+		p.traceStale("InvalidateLayout", nil)
 	}
 	p.noteDirty("changed")
 	p.svgsDirty = p.svgsDirty || len(p.svgCache) > 0 // a shape can change without a style

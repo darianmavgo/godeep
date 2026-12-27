@@ -9,9 +9,11 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"godeep/board/clock"
 )
 
-var began = time.Now()
+var began = clock.Now()
 
 // Seconds is t as the developer tools' protocol has it, and Micros as events do.
 func Seconds(t time.Time) float64 { return t.Sub(began).Seconds() + 1 }
@@ -159,16 +161,20 @@ type slotKey struct{}
 // With has the pages that are loaded with ctx recorded by s.
 func With(ctx context.Context, s *Slot) context.Context { return context.WithValue(ctx, slotKey{}, s) }
 
-var processes atomic.Int64
+var processes, samples atomic.Int64
+
+// Sample is a new number for what a script did, by which a profile may tell where it was.
+func Sample() int64 { return samples.Add(1) }
 
 // Page is what a page, and its scripts, record with. One goroutine at a time has it.
 // Nil records nothing.
 type Page struct {
-	Process int
-	slot    *Slot
-	frame   string // after the main one's; "" for that
-	tasks   *int   // how deep it is in tasks
-	working *working
+	Process    int
+	Navigation string // the request of its document
+	slot       *Slot
+	frame      string // after the main one's; "" for that
+	tasks      *int   // how deep it is in tasks
+	working    *working
 
 	// Count, if set, is asked now and then for what UpdateCounters has.
 	Count   func() Args
@@ -219,6 +225,8 @@ const (
 	Frames     = byDefault + "devtools.timeline.frame"
 	Screenshot = byDefault + "devtools.screenshot"
 	UserTiming = "blink.user_timing"
+	Console    = "blink.console"
+	Stacks     = byDefault + "devtools.timeline.stack"
 	Profiler   = byDefault + "v8.cpu_profiler"
 	Scripts    = byDefault + "devtools.v8-source-rundown"
 	Sources    = byDefault + "devtools.v8-source-rundown-sources"
@@ -227,12 +235,12 @@ const (
 
 // Since records what has gone on from start until now.
 func (p *Page) Since(r *Recorder, name, cat string, start time.Time, args Args) {
-	r.Add(Event{Name: name, Cat: cat, Ph: "X", At: start, Dur: time.Since(start), Args: args, Process: p.Process, Thread: Main})
+	r.Add(Event{Name: name, Cat: cat, Ph: "X", At: start, Dur: clock.Since(start), Args: args, Process: p.Process, Thread: Main})
 }
 
 // Now records a moment.
 func (p *Page) Now(r *Recorder, name, cat string, args Args) {
-	r.Add(Event{Name: name, Cat: cat, Ph: "I", At: time.Now(), Args: args, Process: p.Process, Thread: Main})
+	r.Add(Event{Name: name, Cat: cat, Ph: "I", At: clock.Now(), Args: args, Process: p.Process, Thread: Main})
 }
 
 // Mark records a point of the page's life, such as firstPaint.
@@ -269,12 +277,12 @@ func (p *Page) Task() (end func()) {
 	}
 	work := p.Work(Other)
 	*p.tasks++
-	start := time.Now()
+	start := clock.Now()
 	was, _ := r.Len()
 	return func() {
 		work(false)
 		if *p.tasks--; *p.tasks == 0 {
-			if n, _ := r.Len(); n == was && time.Since(start) < idle {
+			if n, _ := r.Len(); n == was && clock.Since(start) < idle {
 				return
 			}
 			p.Since(r, "RunTask", Details, start, Args{})
@@ -287,10 +295,10 @@ func nothing() {}
 
 // count records the counters, which may take a 20th of the time.
 func (p *Page) count(r *Recorder) {
-	start := time.Now()
+	start := clock.Now()
 	if p.Count == nil || start.Before(p.counted) || !r.Wants(Details) {
 		return
 	}
 	p.Now(r, "UpdateCounters", Details, Args{"data": p.Count()})
-	p.counted = time.Now().Add(max(100*time.Millisecond, 20*time.Since(start)))
+	p.counted = clock.Now().Add(max(100*time.Millisecond, 20*clock.Since(start)))
 }

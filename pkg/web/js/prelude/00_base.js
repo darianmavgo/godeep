@@ -108,6 +108,8 @@
   let contexts = 0;
   let profiled = null; // see sampler.go
   _int.__onProfile = (f) => { profiled = f; };
+  let stamped = null; // likewise
+  _int.__onStamp = (f) => { stamped = f; };
   // consoleOf makes the functions of a console; those of console.context(name) have
   // counters and timers of their own.
   const consoleOf = (context) => {
@@ -143,7 +145,7 @@
       // These are for recordings of the developer tools; without one they do nothing.
       profile: (...a) => { const l = labelOf(a); if (profiled !== null) profiled(true, a[0] === undefined ? "" : l); },
       profileEnd: (...a) => { const l = labelOf(a); if (profiled !== null) profiled(false, a[0] === undefined ? "" : l); },
-      time: (...a) => { const l = labelOf(a); if (timers.has(l)) line("warning", "warn", "Timer '" + l + "' already exists", []); else timers.set(l, __clockMS()); },
+      time: (...a) => { const l = labelOf(a); if (timers.has(l)) line("warning", "warn", "Timer '" + l + "' already exists", []); else { timers.set(l, __clockMS()); if (rec !== null) rec("time", l); } },
       timeLog: (...a) => {
         const l = labelOf(a), from = timers.get(l);
         if (from === undefined) return missing("Timer", l);
@@ -153,9 +155,10 @@
         const l = labelOf(a), from = timers.get(l);
         if (from === undefined) return missing("Timer", l);
         timers.delete(l);
+        if (rec !== null) rec("timeEnd", l);
         line("timeEnd", "debug", l + ": " + since(from), []);
       },
-      timeStamp: (...a) => { labelOf(a); if (rec !== null && a.length) rec("stamp", ...a); },
+      timeStamp: (...a) => { const l = labelOf(a); if (stamped !== null) stamped(l); if (rec !== null && a.length) { if (a[6] !== null && typeof a[6] === "object") a[6] = JSON.stringify(a[6]); rec("stamp", ...a); } },
     };
   };
   const theConsole = Object.assign(Object.create({}), consoleOf(""), {
