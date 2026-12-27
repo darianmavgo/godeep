@@ -4,6 +4,7 @@ import (
 	"maps"
 	"slices"
 
+	"godeep/pkg/web/v8/ignition"
 	"godeep/pkg/web/v8/value"
 )
 
@@ -12,6 +13,19 @@ import (
 // script runs. progress may be nil. h.Tree is set here, and the caller says the rest.
 func (iso *Isolate) TakeHeap(h *value.Heap, held []value.HeapValue, things []any, progress func(done, total int)) *value.HeapIDs {
 	h.Tree = iso.shapes
+	if h.Place == nil {
+		h.Place = heapPlace()
+	}
+	h.Named = func(f *value.Function) (string, bool) { // a computed name isn't in the source
+		b, ok := f.Bytecode.(*ignition.BytecodeArray)
+		return "", ok && b.Name == "" && b.IsMethod && !b.Internal()
+	}
+	h.MadeBy = func(o *value.Object) *value.Function {
+		if g, ok := o.Data.(*ignition.Generator); ok {
+			return g.Function()
+		}
+		return nil
+	}
 	states := []*realmState{iso.realmState}
 	for _, r := range iso.realms {
 		if r.state != nil && r.state != iso.realmState {
@@ -47,4 +61,20 @@ func (iso *Isolate) TakeHeap(h *value.Heap, held []value.HeapValue, things []any
 		c.EachValue(func(v V) { stack = append(stack, v) })
 	}
 	return h.Take([]value.HeapRoot{global, plain("(Stack roots)", stack), plain("(Handle scope)", slices.Collect(maps.Keys(iso.kept)))}, progress)
+}
+
+// heapPlace finds the places of functions, each once: a long line takes time.
+func heapPlace() func(*value.Function) (script, line, column int, ok bool) {
+	known := map[*value.Function]*Location{}
+	return func(f *value.Function) (script, line, column int, ok bool) {
+		at, has := known[f]
+		if !has {
+			at = locationOf(f)
+			known[f] = at
+		}
+		if at == nil || at.Script == 0 {
+			return 0, 0, 0, false
+		}
+		return at.Script, at.Line, at.Column, true
+	}
 }

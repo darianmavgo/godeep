@@ -85,7 +85,7 @@ func (w *ToolsWindow) Frame(gtx layout.Context) {
 func (t *toolsView) show(gtx layout.Context, top int) {
 	in := t.tab
 	in.viewX, in.viewY, in.viewSize, in.shownAt = 0, top, gtx.Constraints.Max, gtx.Now
-	if t.focus {
+	if t.focus && t.shows {
 		t.focus = false
 		gtx.Execute(key.FocusCmd{Tag: &in.web.viewTag})
 	}
@@ -107,7 +107,7 @@ func (t *toolsView) show(gtx layout.Context, top int) {
 
 // dock puts the tools in the tab's window or in one of their own.
 func (t *toolsView) dock(on bool) {
-	t.docked, t.focus = on, true
+	t.docked, t.focus, t.shows = on, true, true
 	defer func() { t.when(func(f *devtools.Frontend) { f.OwnMenus(t.out.Load() != nil) }) }()
 	switch out := t.out.Load(); {
 	case on && out != nil:

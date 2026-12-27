@@ -23,6 +23,13 @@ type Inspector struct {
 	// Client, if set, knows the objects of the host: their subtype, "" for others,
 	// and their description, "" for the usual one.
 	Client func(in *Inspector, v V) (subtype, description string)
+	// Named, if set, are the properties that v has of its own by what it is to the host,
+	// such as the CSS properties of a style, without their values. Scripts here find
+	// them in a prototype.
+	Named func(in *Inspector, v V) []Property
+	// Members, if set, are the names in the prototype of an interface of the host, in
+	// the order in which they are listed, or nil.
+	Members func(class string) []string
 
 	describing []*value.Object
 	at         *DebugFrame // where Pure looks for variables first, or nil
@@ -104,6 +111,12 @@ func (in *Inspector) ClassName(v V) string {
 	// The constructor that made it, though scripts may have changed the property since.
 	for p := o; p != nil && p.ProxyData() == nil; p = p.Proto {
 		if d := p.GetOwnDescriptor("constructor"); d != nil && d.Value.Kind() == value.KindFunction {
+			// A class of the host may have another name in its script than for pages.
+			if b, ok := d.Value.Fn().Bytecode.(*ignition.BytecodeArray); ok && b.Src() != nil && b.Src().Internal {
+				if t := p.GetOwnDescriptor(value.SymToStringTag.Key); t != nil && t.Value.Kind() == value.KindString && t.Value.Str() != "" {
+					return t.Value.Str()
+				}
+			}
 			if n := d.Value.Fn().Name; n != "" {
 				return n
 			}
@@ -223,7 +236,7 @@ func (in *Inspector) home(v V) (*Inspector, V) {
 	if iso == nil || IsFar(x) {
 		return nil, v
 	}
-	return &Inspector{Isolate: iso, Client: in.Client}, x
+	return &Inspector{Isolate: iso, Client: in.Client, Named: in.Named, Members: in.Members}, x
 }
 
 func (in *Inspector) counted(v V, n int) string {
@@ -434,6 +447,28 @@ func (in *Inspector) Properties(ctx Ctx, v V, of PropertiesOf) ([]Property, erro
 			}
 		}
 	}
+	if in.Named != nil && !of.Accessors {
+		for _, p := range in.Named(in, from) {
+			k := p.Name
+			_, index := value.ParseIndex(k)
+			if index && of.NotIndexed || seen[k] {
+				continue
+			}
+			got, err := ignition.Get(ctx, in.Isolate, from, k, from)
+			if err != nil {
+				return out, err
+			}
+			seen[k] = true
+			p.Own, p.Index = true, index
+			if got.Kind() == value.KindUndefined { // there are names without a property
+				p.Writable, p.Enumerable, p.Configurable = false, false, false
+			} else {
+				p.HasValue, p.Value = true, got
+			}
+			out = append(out, p)
+		}
+	}
+	moved := map[string]*ignition.Desc{} // what belongs in a prototype further up
 	own := true
 	for at := from; at.IsObject(); own = false {
 		if !own && of.Own {
@@ -447,6 +482,7 @@ func (in *Inspector) Properties(ctx Ctx, v V, of PropertiesOf) ([]Property, erro
 		if err != nil {
 			return out, err
 		}
+		keys = in.inOrder(ctx, at, keys, moved, own)
 		type one struct {
 			key  string
 			desc *ignition.Desc
@@ -463,6 +499,13 @@ func (in *Inspector) Properties(ctx Ctx, v V, of PropertiesOf) ([]Property, erro
 			}
 			seen[k] = true
 			d, err := ignition.GetOwn(ctx, in.Isolate, at, k)
+			if m := moved[k]; m != nil {
+				if d != nil {
+					m.Enumerable = d.Enumerable
+				}
+				d, err = m, nil
+				delete(moved, k)
+			}
 			if err == nil && d == nil {
 				continue
 			}
@@ -927,6 +970,31 @@ func (in *Inspector) locate(f *value.Function, pc int) *Location {
 // LocationOf is where f begins, at its parameters or, for an event attribute, its code, or nil if it is of no script.
 func (in *Inspector) LocationOf(f *value.Function) *Location { return locationOf(f) }
 
+// paramsAt is where the parameters of a function begin, after its name, which may be
+// computed: [name()]() {}. It is 0 if there are none.
+func paramsAt(text string) int {
+	depth, quote := 0, byte(0)
+	for i := 0; i < len(text); i++ {
+		switch c := text[i]; {
+		case quote != 0:
+			if c == '\\' {
+				i++
+			} else if c == quote {
+				quote = 0
+			}
+		case c == '[':
+			depth++
+		case c == ']':
+			depth--
+		case depth > 0 && (c == '"' || c == '\'' || c == '`'):
+			quote = c
+		case c == '(' && depth <= 0:
+			return i
+		}
+	}
+	return max(strings.IndexByte(text, '('), 0)
+}
+
 func locationOf(f *value.Function) *Location {
 	b, ok := f.Bytecode.(*ignition.BytecodeArray)
 	if !ok || b.Src() == nil || b.Src().Internal {
@@ -938,9 +1006,7 @@ func locationOf(f *value.Function) *Location {
 		text = b.Src().Text[min(at, len(b.Src().Text)):]
 	}
 	if !f.IsArrow && !(f.IsClass && strings.HasPrefix(text, "class")) {
-		if i := strings.IndexByte(text, '('); i >= 0 {
-			at += i
-		}
+		at += paramsAt(text)
 	}
 	at = max(at, b.Src().Body)
 	line, col := b.Src().Line(min(at, len(b.Src().Text)))

@@ -65,6 +65,7 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 		return res
 	}
 	p.seen.closed = true
+	p.endComposing()
 	p.press, p.sel.by, p.sel.put = press{}, 0, false
 	p.focusPlayer(playerPart{})
 	p.touched()
@@ -77,7 +78,7 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 		if p.Glass != nil {
 			docX, docY = p.underGlass(*p.Glass)
 		}
-		if res, took := p.fingerDown(docX, docY); took {
+		if res, took := p.fingerDown(theMouse(docX, docY)); took {
 			return res
 		}
 	}
@@ -326,6 +327,10 @@ func (p *Page) CancelPress() {
 	if p == nil || !p.press.held {
 		return
 	}
+	if p.press.finger != nil {
+		p.FingersCancel()
+		return
+	}
 	was := p.press
 	p.press = press{}
 	p.setActive(nil)
@@ -333,8 +338,6 @@ func (p *Page) CancelPress() {
 		was.frame.page.CancelPress()
 	} else if was.kept {
 		p.tellPlayer(was.target, "drag", "drop")
-	} else if f := was.finger; f != nil {
-		p.fingerCall("__touchUp", "touchcancel", p.mouseInitJSON(was.target, f.atX+p.scrollX, f.atY+p.scrollY, 0, 0, 0), false)
 	} else if p.Runtime != nil && p.JSDOM != nil {
 		_, _ = p.Runtime.Call("__interactCancel", p.JSDOM.ID(was.target))
 	}

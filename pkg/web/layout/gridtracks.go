@@ -1110,6 +1110,7 @@ func (e *engine) layoutGridItem(b *Box, p *gridPlaced, st *css.Style, x, y, room
 	if stretch && e.shaped(p.node, p.st, room, rowH) == p.st {
 		e.fill = p.node
 	}
+	e.forget(p.node)
 	e.item = p.node
 	child := e.layoutBlock(p.node, x, y, w, rowH)
 	if child == nil {

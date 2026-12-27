@@ -1758,6 +1758,9 @@ func (p *Page) tellControls(pl *mediaPlayer) {
 		return
 	}
 	pl.node.Media = &m
+	if was == nil || was.Playing != m.Playing || was.Muted != m.Muted || was.Volume != m.Volume || was.Length != m.Length || int(4*was.At) != int(4*m.At) {
+		p.tellWatchers() // four times a second, as Chromium's timeupdate
+	}
 	if !p.redrawn(pl.node) {
 		p.noteDirty("media:controls")
 		p.frameDirty = true

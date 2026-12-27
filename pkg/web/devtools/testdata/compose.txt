@@ -1,0 +1,228 @@
+=== Input.imeSetComposition {"text":"に","selectionStart":1,"selectionEnd":1}
+
+:none
+===  i.focus(); i.setSelectionRange(2, 2)
+selectionchange i
+:i "abcd" 2-2
+=== Input.imeSetComposition {"text":"に","selectionStart":1,"selectionEnd":1}
+compositionstart i "" can
+compositionupdate i "に" can
+beforeinput i "に" insertCompositionText composing
+input i "に" insertCompositionText composing
+selectionchange i
+:i "abにcd" 3-3
+=== Input.imeSetComposition {"text":"にほ","selectionStart":2,"selectionEnd":2}
+compositionupdate i "にほ" can
+beforeinput i "にほ" insertCompositionText composing
+input i "にほ" insertCompositionText composing
+selectionchange i
+:i "abにほcd" 4-4
+=== Input.imeSetComposition {"text":"にほん","selectionStart":0,"selectionEnd":2}
+compositionupdate i "にほん" can
+beforeinput i "にほん" insertCompositionText composing
+input i "にほん" insertCompositionText composing
+selectionchange i
+:i "abにほんcd" 2-4
+=== Input.insertText {"text":"日本"}
+compositionupdate i "日本" can
+beforeinput i "日本" insertCompositionText composing
+textInput i "日本" can
+input i "日本" insertCompositionText composing
+compositionend i "日本" can
+selectionchange i
+:i "ab日本cd" 4-4
+=== Input.imeSetComposition {"text":"x","selectionStart":1,"selectionEnd":1}
+compositionstart i "" can
+compositionupdate i "x" can
+beforeinput i "x" insertCompositionText composing
+input i "x" insertCompositionText composing
+selectionchange i
+:i "ab日本xcd" 5-5
+=== Input.imeSetComposition {"text":"","selectionStart":0,"selectionEnd":0}
+compositionupdate i "" can
+beforeinput i "" insertCompositionText composing
+textInput i "" can
+input i null insertCompositionText composing
+compositionend i "" can
+selectionchange i
+:i "ab日本cd" 4-4
+===  i.select()
+selectionchange i
+:i "ab日本cd" 0-6
+=== Input.imeSetComposition {"text":"y","selectionStart":1,"selectionEnd":1}
+compositionstart i "ab日本cd" can
+compositionupdate i "y" can
+beforeinput i "y" insertCompositionText composing
+input i "y" insertCompositionText composing
+selectionchange i
+:i "y" 1-1
+===  i.blur()
+compositionend i "y" can
+change i
+blur i
+:none
+===  i.value = "abcdef"; i.focus()
+selectionchange i
+:i "abcdef" 6-6
+=== Input.imeSetComposition {"text":"Z","selectionStart":1,"selectionEnd":1,"replacementStart":1,"replacementEnd":3}
+compositionstart i "bc" can
+compositionupdate i "Z" can
+beforeinput i "Z" insertCompositionText composing
+input i "Z" insertCompositionText composing
+selectionchange i
+:i "aZdef" 2-2
+=== Input.insertText {"text":"Z"}
+compositionupdate i "Z" can
+beforeinput i "Z" insertCompositionText composing
+textInput i "Z" can
+input i "Z" insertCompositionText composing
+compositionend i "Z" can
+selectionchange i
+:i "aZdef" 2-2
+===  a.focus(); a.setSelectionRange(3, 3)
+change i
+blur i
+selectionchange a
+:a "one two" 3-3
+=== Input.imeSetComposition {"text":"ka","selectionStart":2,"selectionEnd":2}
+compositionstart a "" can
+compositionupdate a "ka" can
+beforeinput a "ka" insertCompositionText composing
+input a "ka" insertCompositionText composing
+selectionchange a
+:a "oneka two" 5-5
+=== Input.insertText {"text":"か"}
+compositionupdate a "か" can
+beforeinput a "か" insertCompositionText composing
+textInput a "か" can
+input a "か" insertCompositionText composing
+compositionend a "か" can
+selectionchange a
+:a "oneか two" 4-4
+=== Input.insertText {"text":"!"}
+beforeinput a "!" insertText can
+textInput a "!" can
+input a "!" insertText
+selectionchange a
+:a "oneか! two" 5-5
+===  e.focus(); getSelection().collapse(e.firstChild, 2)
+change a
+blur a
+selectionchange 
+:e "text" 2-2
+=== Input.imeSetComposition {"text":"né","selectionStart":2,"selectionEnd":2}
+compositionstart e "" can
+compositionupdate e "né" can
+beforeinput e "né" insertCompositionText composing
+input e "né" insertCompositionText composing
+selectionchange 
+:e "tenéxt" 4-4
+=== Input.imeSetComposition {"text":"née","selectionStart":1,"selectionEnd":1}
+compositionupdate e "née" can
+beforeinput e "née" insertCompositionText composing
+input e "née" insertCompositionText composing
+selectionchange 
+:e "tenéext" 3-3
+=== Input.insertText {"text":"née"}
+compositionupdate e "née" can
+beforeinput e "née" insertCompositionText composing
+textInput e "née" can
+input e "née" insertCompositionText composing
+compositionend e "née" can
+selectionchange 
+:e "tenéext" 5-5
+===  m.focus()
+blur e
+selectionchange m
+:m "" 0-0
+=== Input.imeSetComposition {"text":"abcde","selectionStart":5,"selectionEnd":5}
+compositionstart m "" can
+compositionupdate m "abcde" can
+beforeinput m "abcde" insertCompositionText composing
+input m "abcde" insertCompositionText composing
+selectionchange m
+:m "abcde" 5-5
+=== Input.insertText {"text":"abcde"}
+compositionupdate m "abcde" can
+beforeinput m "abcde" insertCompositionText composing
+textInput m "abc" can
+input m "abc" insertCompositionText composing
+compositionend m "abcde" can
+selectionchange m
+:m "abc" 3-3
+===  r.focus()
+change m
+blur m
+selectionchange r
+:r "fixed" 0-0
+=== Input.imeSetComposition {"text":"a","selectionStart":1,"selectionEnd":1}
+
+:r "fixed" 0-0
+=== Input.insertText {"text":"a"}
+beforeinput r "a" insertText can
+textInput r "a" can
+:r "fixed" 0-0
+===  p.focus()
+blur r
+:p "p" 5-5
+=== Input.imeSetComposition {"text":"a","selectionStart":1,"selectionEnd":1}
+
+:p "p" 5-5
+===  i.value = ""; i.focus(); i.oncompositionupdate = (e) => { if (e.data === "q") i.value = "by script"; }
+blur p
+selectionchange i
+:i "" 0-0
+=== Input.imeSetComposition {"text":"q","selectionStart":1,"selectionEnd":1}
+compositionstart i "" can
+compositionupdate i "q" can
+beforeinput i "q" insertCompositionText composing
+input i "q" insertCompositionText composing
+selectionchange i
+:i "q" 1-1
+=== Input.insertText {"text":"w"}
+compositionupdate i "w" can
+beforeinput i "w" insertCompositionText composing
+textInput i "w" can
+input i "w" insertCompositionText composing
+compositionend i "w" can
+selectionchange i
+:i "w" 1-1
+===  i.oncompositionupdate = null; i.onbeforeinput = (e) => e.preventDefault()
+
+:i "w" 1-1
+=== Input.imeSetComposition {"text":"k","selectionStart":1,"selectionEnd":1}
+compositionstart i "" can
+compositionupdate i "k" can
+beforeinput i "k" insertCompositionText composing
+input i "k" insertCompositionText composing
+selectionchange i
+:i "wk" 2-2
+=== Input.insertText {"text":"k"}
+compositionupdate i "k" can
+beforeinput i "k" insertCompositionText composing
+textInput i "k" can
+input i "k" insertCompositionText composing
+compositionend i "k" can
+selectionchange i
+:i "wk" 2-2
+=== Input.imeSetComposition {"text":"a","selectionStart":5,"selectionEnd":5}
+compositionstart i "" can
+compositionupdate i "a" can
+beforeinput i "a" insertCompositionText composing
+input i "a" insertCompositionText composing
+selectionchange i
+:i "wka" 3-3
+=== Input.imeSetComposition {"text":"a","selectionStart":-1,"selectionEnd":-1}
+compositionupdate i "a" can
+beforeinput i "a" insertCompositionText composing
+input i "a" insertCompositionText composing
+selectionchange i
+:i "wka" 1-1
+=== Input.imeSetComposition {"text":"a","selectionStart":1,"selectionEnd":1,"replacementStart":1}
+error: Either both replacement start/end are specified or neither.
+
+:i "wka" 1-1
+=== Input.imeSetComposition {"text":"a"}
+error: Invalid parameters
+
+:i "wka" 1-1
