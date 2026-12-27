@@ -262,7 +262,7 @@
       const cross = el.getAttribute("crossorigin");
       let url;
       try { url = new URL(src, document.baseURI); } catch (_) { end(3); return; }
-      fetch(url, cross === null ? { mode: url.protocol === "data:" ? "cors" : "same-origin" } : { mode: "cors", credentials: cross.toLowerCase() === "use-credentials" ? "include" : "same-origin" })
+      kit.fetchTrack(url, cross === null ? { mode: url.protocol === "data:" ? "cors" : "same-origin" } : { mode: "cors", credentials: cross.toLowerCase() === "use-credentials" ? "include" : "same-origin" })
         .then((a) => { if (!a.ok) throw new Error("HTTP " + a.status); return a.arrayBuffer(); })
         .then((b) => {
           if (r.run !== run) return;

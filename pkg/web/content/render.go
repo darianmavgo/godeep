@@ -372,6 +372,7 @@ type Page struct {
 	unshowns            int                    // counts them
 	pictured            bool                   // the pictures that styles had at first have been asked for
 	attemptedImages     map[string]bool        // the pictures of backgrounds and masks that have been asked for
+	toldData            map[string]bool        // see tellsOnce
 	sheets              sheets
 	fetcher             *fetch.Fetcher
 	store               *settings.Store
