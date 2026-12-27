@@ -2,8 +2,10 @@ package content
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -130,5 +132,36 @@ func TestFrameWindowWhileLoading(t *testing.T) {
 	}
 	if got != want {
 		t.Errorf("\n%s, want\n%s", got, want)
+	}
+}
+
+// TestLoadWaitsForInnerFrames: a page has loaded only when the frames inside its
+// frames have, however long those take.
+func TestLoadWaitsForInnerFrames(t *testing.T) {
+	mux := http.NewServeMux()
+	page := func(path, text string, wait time.Duration) {
+		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
+			time.Sleep(wait)
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = io.WriteString(w, text)
+		})
+	}
+	page("/", `<!doctype html><script>var l = []; onload = () => l.push("top")</script><iframe src=/mid onload="l.push('mid element')"></iframe>`, 0)
+	page("/mid", `<!doctype html><script>onload = () => top.l.push("mid")</script><iframe src=/in></iframe>`, 0)
+	page("/in", `<!doctype html><script>onload = () => top.l.push("in")</script>`, 900*time.Millisecond)
+	s := httptest.NewServer(mux)
+	defer s.Close()
+	p, err := LoadWithOptions(t.Context(), s.URL+"/", Options{ViewportWidth: 800, ViewportHeight: 600})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	got := ""
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end) && !strings.Contains(got, "top"); time.Sleep(2 * time.Millisecond) {
+		p.Tick()
+		got, _, _ = p.Runtime.EvalText("l.join()", "test")
+	}
+	if want := "in,mid,mid element,top"; got != want {
+		t.Errorf("loaded: %s, want %s", got, want)
 	}
 }

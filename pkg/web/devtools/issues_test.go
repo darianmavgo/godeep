@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestIssuesInFrames: the issues of a page with frames are those that Chromium 162
@@ -33,7 +34,7 @@ func TestIssuesInFrames(t *testing.T) {
 	mux.Handle("/policy", page("img-src 'none'; script-src 'self'; style-src 'self'", `<!doctype html><img src=/x.png><script>1</script><p style="color:red" onclick="1">p`))
 	mux.Handle("/old", page("", `<p>old`))
 	mux.Handle("/half", page("", `<!doctype html public "-//W3C//DTD XHTML 1.0 Transitional//EN"><p>half`))
-	mux.Handle("/cors", page("", `<!doctype html><script>function ask() { fetch("`+far.URL+`/data").catch(() => {}) }</script>`))
+	mux.Handle("/cors", page("", `<!doctype html><script>function ask() { return fetch("`+far.URL+`/data").catch(() => {}) }</script>`))
 	mux.Handle("/deep", page("", `<!doctype html><iframe src=/policy?in></iframe><iframe src=/old?in></iframe>`))
 	mux.Handle("/forms", page("", `<!doctype html><form><input autocomplete=""><label>one</label></form>`))
 	s := httptest.NewServer(mux)
@@ -94,12 +95,18 @@ func issuesLike(t *testing.T, file, address, script, next string, names *strings
 	ask := func(c asker) string {
 		got := c.do("Network.enable", "") // without it Chromium doesn't tell of CORS
 		got = append(got, c.do("Audits.enable", "")...)
-		got = append(got, c.run(script)...)
+		got = append(got, c.run("var asked = "+script)...)
+		if o, ok := c.(*own); ok {
+			got = append(got, o.over("asked")...)
+		}
 		got = append(got, c.do("Audits.checkFormsIssues", "")...)
 		if next != "" {
 			got = append(got, c.do("Page.navigate", `{"url":"`+next+`"}`)...)
 			got = append(got, c.run("0")...)
 			got = append(got, c.run("0")...)
+			if o, ok := c.(*own); ok {
+				o.loaded()
+			}
 		}
 		got = append(got, c.run("0")...)
 		var l []string
@@ -172,5 +179,33 @@ func issuesLike(t *testing.T, file, address, script, next string, names *strings
 // shows has the client stay with the tab when it goes to another page.
 func shows(o *own) *own {
 	o.b.shown = o.s.Shows
+	o.loaded()
 	return o
+}
+
+// over waits until the promise in the variable name is settled.
+func (o *own) over(name string) []string {
+	got := o.run(name + `.finally(() => { ` + name + ` = "over" })`)
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+		o.b.tick()
+		if s, _, _ := o.b.page.Runtime.EvalText(name, "test"); s == "over" {
+			return append(got, o.run("0")...)
+		}
+	}
+	o.t.Fatal("the script never ends")
+	return nil
+}
+
+// loaded waits until the page and its frames are there, however busy the computer is.
+func (o *own) loaded() {
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+		o.b.tick()
+		if err := o.b.page.EnsureJS(); err != nil {
+			o.t.Fatal(err)
+		}
+		if s, _, _ := o.b.page.Runtime.EvalText("document.readyState", "test"); s == "complete" {
+			return
+		}
+	}
+	o.t.Fatal("the page never loads")
 }

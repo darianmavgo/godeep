@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1217 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1218 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1344,6 +1344,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | live connections | 2026-12-24 02:26 |  |  | EventSource connects, reads events as they come and connects again with the last one's id. Web sockets send in the order of the script, close as both sides agree, check what the server sends, keep its cookies and use the browser's own dialer. Web Locks are shared by the pages and workers of a site. A synchronous XMLHttpRequest has its answer when send returns, and XMLHttpRequest checks its arguments and tells of uploads as Chrome does. Host tests and the shared web tests, run on Windows; not run on Parallels or the Mac. Left: web sockets over HTTP/2 and 3, WebSocketStream, an event source doesn't go through a service worker. |
 | load event of frames | 2026-12-25 03:10 |  |  | A frame's load event comes inside its window's, before pageshow, and once for a page written anew, as in Chromium 162; modules may not use document.write. 9 of 9 document-write/module tests pass. Left: windows reused after the empty page |
 | load event waits for added scripts | 2026-12-23 18:15 |  |  | The window's load event waits for scripts and stylesheets that scripts add, and events show scripts only isTrusted; pkg.go.dev's cookie bar shows on Windows and it differs from Chrome in 4.3% of pixels (was 8.0%). Not run on Parallels or the Mac. |
+| load event waits for inner frames | 2026-12-27 03:13 |  |  | A page has loaded only when the frames inside its frames have, however long those take (TestLoadWaitsForInnerFrames); the issue tests no longer ask before that: 120 of 120 runs on a busy PC. Host only; full content suite not run (light work while a game runs) |
 | load event waits for pictures | 2026-12-24 09:55 |  |  | A page's load event comes after its pictures, as in Chrome; lazy and failed ones don't hold it, nor does one that never answers for more than a minute, and the page shows meanwhile. img.decode() waits for the picture. Not run on Parallels or the Mac. |
 | load events of dropped iframes | 2026-12-23 08:42 |  |  | An iframe that a script removes while it loads no longer ends in Uncaught Error: no such node. Discarded elements are freed since d00d7264, and the load event was sent to an iframe by an id that nothing kept. A removed iframe now gets no load event, as in Chrome, and a loading script keeps its element. Ad code on bbc.com/news did this. Not run on Parallels or the Mac |
 | loads without cut-offs | 2026-12-24 00:10 |  |  | Sheets, scripts, pictures and fonts are no longer cut off after 4 to 10 s: a load ends when the server or the user ends it, async scripts and preloads hold nothing up, and Escape or the stop button keeps what has come and leaves the page alive. Tested against local servers that never answer; not tested on the Mac |

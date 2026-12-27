@@ -359,7 +359,9 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, load, done func()) {
 				p.showFrame(n, f, sub)
 			}
 			f.early = nil
-			f.tellLoad()
+			if f.page == nil || f.page.Runtime == nil || f.page.loaded || f.page.halted {
+				f.tellLoad()
+			} // else it still waits for something, such as a frame in it: onLoad tells
 			done()
 		})
 	})
