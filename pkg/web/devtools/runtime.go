@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"godeep/pkg/web/content"
@@ -28,7 +29,7 @@ type scripts struct {
 	w        *world // of the page shown; nil until it is needed
 	worlds   int    // counts them
 	objects  int
-	nodes    []*dom.Node // $0 to $4
+	picked   []pick // $0 to $4
 	compiled map[int]*v8.Code
 	bindings []binding
 	frames   []*world // of the pages in its frames
@@ -40,6 +41,9 @@ type scripts struct {
 	size     uint64   // what heap said last, of counted, which it asks again after count
 	counted  *js.Runtime
 	count    time.Time
+
+	early func()   // ends keep's
+	kept  sync.Map // of each *js.Runtime that isn't shown yet what ends its keeping
 }
 
 func newRuntime(s *Session) Part {
@@ -70,7 +74,24 @@ func newRuntime(s *Session) Part {
 			"setAsyncCallStackDepth":          func(c *Call) (any, error) { return s.debug.setDepth(c) },
 		},
 		Page:  r.page,
-		Close: r.leave,
+		Close: func() { r.leave(); r.keep(false) },
+	}
+}
+
+// keep has new documents keep what their scripts log until begin is there to tell of it.
+// Without a listener they let go of the objects in it.
+func (r *scripts) keep(yes bool) {
+	if r.early != nil {
+		r.early()
+		r.early = nil
+		r.kept.Clear()
+	}
+	if yes {
+		none := func(*js.Message) {}
+		r.early = r.s.target.Watch().Begin(func(rt any) {
+			_, stop := rt.(*js.Runtime).Watch(&js.Watcher{Said: none, Revoked: none})
+			r.kept.Store(rt, stop)
+		})
 	}
 }
 
@@ -154,10 +175,10 @@ func (r *scripts) deaf() {
 func (r *scripts) page(*content.Page) {
 	r.leave()
 	clear(r.compiled)
-	r.nodes = nil
+	r.picked = nil
 	if r.on {
 		r.s.Event("Runtime.executionContextsCleared", nil)
-		r.begin()
+		r.begin(true)
 	}
 	if r.s.page == nil {
 		return
@@ -176,7 +197,8 @@ func (r *scripts) page(*content.Page) {
 func (r *scripts) enable(*Call) (any, error) {
 	if !r.on {
 		r.on = true
-		r.begin()
+		r.keep(true)
+		r.begin(false)
 	}
 	return nil, nil
 }
@@ -184,6 +206,7 @@ func (r *scripts) enable(*Call) (any, error) {
 func (r *scripts) disable(*Call) (any, error) {
 	if r.on {
 		r.on, r.bindings = false, nil
+		r.keep(false)
 		clear(r.compiled)
 		r.deaf()
 		for _, w := range r.all() {
@@ -196,8 +219,9 @@ func (r *scripts) disable(*Call) (any, error) {
 	return nil, nil
 }
 
-// begin tells of the page's world, and of what its scripts have said.
-func (r *scripts) begin() {
+// begin tells of the page's world, and of what its scripts have said. here is whether it was
+// said while the client listened, which is told with previews of the objects in it.
+func (r *scripts) begin(here bool) {
 	r.quiet = true
 	_, err := r.world()
 	if r.quiet = false; err != nil {
@@ -206,7 +230,7 @@ func (r *scripts) begin() {
 	for _, w := range slices.Backward(r.all()) {
 		r.announce(w)
 	}
-	r.earlier()
+	r.earlier(here)
 }
 
 func (r *scripts) unique(w *world) string { return r.s.LoaderID() + "." + strconv.Itoa(w.id) }
@@ -1012,8 +1036,8 @@ func (r *scripts) asked(ctx context.Context, w *world, a []value.Value) value.Va
 	case "last":
 		return w.last
 	case "node":
-		if i := int(arg(1).ToNumber()); i < len(r.nodes) {
-			v, _ := w.page.NodeValue(ctx, r.nodes[i], r.s.Nodes().Page(r.nodes[i]))
+		if i := int(arg(1).ToNumber()); i < len(r.picked) {
+			v := r.picked[i](ctx, w)
 			return v
 		}
 	case "inspect", "copy", "queryObjects":
@@ -1040,8 +1064,18 @@ func (r *scripts) asked(ctx context.Context, w *world, a []value.Value) value.Va
 
 // InspectNode makes n what $0 is in the console.
 func (s *Session) InspectNode(n *dom.Node) {
+	s.inspect(func(ctx context.Context, w *world) value.Value {
+		v, _ := w.page.NodeValue(ctx, n, s.Nodes().Page(n))
+		return v
+	})
+}
+
+// pick is something that the user picked in a panel, looked up when the console asks.
+type pick func(ctx context.Context, w *world) value.Value
+
+func (s *Session) inspect(p pick) {
 	r := s.run
-	r.nodes = append([]*dom.Node{n}, r.nodes[:min(len(r.nodes), 4)]...)
+	r.picked = append([]pick{p}, r.picked[:min(len(r.picked), 4)]...)
 }
 
 // NodeObject is n as a value of the scripts of its page, for commands such as
