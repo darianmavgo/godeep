@@ -1154,6 +1154,10 @@ func (p *Page) mouseInit(target *dom.Node, docX, docY float64, buttons, detail i
 		mx, my = math.Floor(cx)-math.Floor(p.pointer.cx), math.Floor(cy)-math.Floor(p.pointer.cy)
 	}
 	sx, sy := p.onScreen(cx, cy)
+	kind := p.PointerType
+	if kind == "" {
+		kind = "mouse"
+	}
 	return map[string]any{
 		"bubbles": true, "cancelable": true, "composed": true,
 		"clientX": cx, "clientY": cy, "x": cx, "y": cy, "pageX": docX, "pageY": docY,
@@ -1161,7 +1165,7 @@ func (p *Page) mouseInit(target *dom.Node, docX, docY float64, buttons, detail i
 		"movementX": mx, "movementY": my, "button": 0, "buttons": buttons,
 		"detail": detail, "which": 1,
 		"shiftKey": p.Held.Shift, "ctrlKey": p.Held.Ctrl, "altKey": p.Held.Alt, "metaKey": p.Held.Meta,
-		"pointerId": 1, "pointerType": "mouse", "isPrimary": true, "pressure": pressure, "width": 1, "height": 1,
+		"pointerId": 1, "pointerType": kind, "isPrimary": true, "pressure": pressure, "width": 1, "height": 1,
 	}
 }
 

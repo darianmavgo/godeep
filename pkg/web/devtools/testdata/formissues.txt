@@ -1,0 +1,80 @@
+=== tools come
+FormEmptyIdAndNameAttributesForInputError "" node 1
+FormEmptyIdAndNameAttributesForInputError "" node 1
+=== a field more
+FormEmptyIdAndNameAttributesForInputError "" node 1
+FormEmptyIdAndNameAttributesForInputError "" node 2
+=== two at once
+FormEmptyIdAndNameAttributesForInputError "" node 1
+FormEmptyIdAndNameAttributesForInputError "" node 2
+FormEmptyIdAndNameAttributesForInputError "" node 3
+FormEmptyIdAndNameAttributesForInputError "" node 4
+=== a box to tick
+=== a form
+FormEmptyIdAndNameAttributesForInputError "" node 1
+FormEmptyIdAndNameAttributesForInputError "" node 2
+FormEmptyIdAndNameAttributesForInputError "" node 3
+FormEmptyIdAndNameAttributesForInputError "" node 4
+=== one gone
+=== a name
+=== asked
+FormEmptyIdAndNameAttributesForInputError "" node 1
+FormEmptyIdAndNameAttributesForInputError "" node 2
+=== /all
+FormLabelHasNeitherForNorNestedInputError "" node 1
+FormAutocompleteAttributeEmptyError "autocomplete" node 2
+FormAriaLabelledByToNonExistingIdError "aria-labelledby" node 3
+FormDuplicateIdForInputError "id" node 4
+FormDuplicateIdForInputError "id" node 5
+FormLabelHasNeitherForNorNestedInputError "" node 1
+FormEmptyIdAndNameAttributesForInputError "" node 6
+FormEmptyIdAndNameAttributesForInputError "" node 7
+FormLabelForNameError "for" node 8
+FormLabelForMatchesNonExistingIdError "for" node 9
+FormLabelForMatchesNonExistingIdError "for" node 8
+FormLabelForMatchesNonExistingIdError "for" node 9
+FormLabelHasNeitherForNorNestedInputError "" node 1
+FormAutocompleteAttributeEmptyError "autocomplete" node 2
+FormAriaLabelledByToNonExistingIdError "aria-labelledby" node 3
+FormDuplicateIdForInputError "id" node 4
+FormDuplicateIdForInputError "id" node 5
+FormLabelHasNeitherForNorNestedInputError "" node 1
+FormEmptyIdAndNameAttributesForInputError "" node 6
+FormEmptyIdAndNameAttributesForInputError "" node 7
+FormLabelForNameError "for" node 8
+FormLabelForMatchesNonExistingIdError "for" node 9
+FormLabelForMatchesNonExistingIdError "for" node 8
+FormLabelForMatchesNonExistingIdError "for" node 9
+=== /frame
+FormEmptyIdAndNameAttributesForInputError "" node 1
+FormEmptyIdAndNameAttributesForInputError "" node 1
+=== /none
+=== /shadow
+FormLabelHasNeitherForNorNestedInputError "" node 1
+FormInputAssignedAutocompleteValueToIdOrNameAttributeError "name" node 2
+FormAutocompleteAttributeEmptyError "autocomplete" node 3
+FormEmptyIdAndNameAttributesForInputError "" node 3
+FormLabelHasNeitherForNorNestedInputError "" node 1
+FormEmptyIdAndNameAttributesForInputError "" node 4
+FormDuplicateIdForInputError "id" node 5
+FormDuplicateIdForInputError "id" node 6
+FormLabelHasNeitherForNorNestedInputError "" node 1
+FormInputAssignedAutocompleteValueToIdOrNameAttributeError "name" node 2
+FormAutocompleteAttributeEmptyError "autocomplete" node 3
+FormEmptyIdAndNameAttributesForInputError "" node 3
+FormLabelHasNeitherForNorNestedInputError "" node 1
+FormEmptyIdAndNameAttributesForInputError "" node 4
+FormDuplicateIdForInputError "id" node 5
+FormDuplicateIdForInputError "id" node 6
+=== /late
+=== a shadow tree
+FormEmptyIdAndNameAttributesForInputError "" node 1
+=== a field more in it
+FormEmptyIdAndNameAttributesForInputError "" node 1
+FormEmptyIdAndNameAttributesForInputError "" node 2
+=== /
+FormEmptyIdAndNameAttributesForInputError "" node 1
+FormEmptyIdAndNameAttributesForInputError "" node 1
+=== again on
+FormEmptyIdAndNameAttributesForInputError "" node 1
+FormEmptyIdAndNameAttributesForInputError "" node 1

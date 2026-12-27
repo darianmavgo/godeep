@@ -1,0 +1,1800 @@
+=== DOM.enable
+{"result":{}}
+=== Overlay.enable
+{"result":{}}
+=== DOM.getBoxModel {"nodeId":"$#circle"}
+{
+ result: {
+  model: {
+   border: [10,10,110,10,110,90,10,90]
+   content: [10,10,110,10,110,90,10,90]
+   height: 80
+   margin: [0,0,120,0,120,100,0,100]
+   padding: [10,10,110,10,110,90,10,90]
+   shapeOutside: {
+    bounds: [3,-17,97,-17,97,77,3,77]
+    marginShape: [
+     "M"
+     97
+     40
+     "Q"
+     97
+     59
+     83
+     73
+     "Q"
+     69
+     87
+     50
+     87
+     "Q"
+     31
+     87
+     17
+     73
+     "Q"
+     3
+     59
+     3
+     40
+     "Q"
+     3
+     21
+     17
+     7
+     "Q"
+     31
+     -7
+     50
+     -7
+     "Q"
+     69
+     -7
+     83
+     7
+     "Q"
+     97
+     21
+     97
+     40
+     "Z"
+    ]
+    shape: [
+     "M"
+     90
+     40
+     "Q"
+     90
+     57
+     78
+     68
+     "Q"
+     67
+     80
+     50
+     80
+     "Q"
+     33
+     80
+     22
+     68
+     "Q"
+     10
+     57
+     10
+     40
+     "Q"
+     10
+     23
+     22
+     12
+     "Q"
+     33
+     0
+     50
+     0
+     "Q"
+     67
+     0
+     78
+     12
+     "Q"
+     90
+     23
+     90
+     40
+     "Z"
+    ]
+   }
+   width: 100
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#circle"}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "generic"
+    idValue: "circle"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutBlockFlow"
+    nodeHeight: "80"
+    nodeWidth: "100"
+    showAccessibilityInfo: true
+    tagName: "div"
+   }
+   paths: [
+    {
+     fillColor: "rgba(0, 0, 0, 0)"
+     path: [
+      "M"
+      90
+      40
+      "Q"
+      90
+      57
+      78
+      68
+      "Q"
+      67
+      80
+      50
+      80
+      "Q"
+      33
+      80
+      22
+      68
+      "Q"
+      10
+      57
+      10
+      40
+      "Q"
+      10
+      23
+      22
+      12
+      "Q"
+      33
+      0
+      50
+      0
+      "Q"
+      67
+      0
+      78
+      12
+      "Q"
+      90
+      23
+      90
+      40
+      "Z"
+     ]
+    }
+    {
+     fillColor: "rgba(128, 128, 128, 0)"
+     path: [
+      "M"
+      97
+      40
+      "Q"
+      97
+      59
+      83
+      73
+      "Q"
+      69
+      87
+      50
+      87
+      "Q"
+      31
+      87
+      17
+      73
+      "Q"
+      3
+      59
+      3
+      40
+      "Q"
+      3
+      21
+      17
+      7
+      "Q"
+      31
+      -7
+      50
+      -7
+      "Q"
+      69
+      -7
+      83
+      7
+      "Q"
+      97
+      21
+      97
+      40
+      "Z"
+     ]
+    }
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",10,10,"L",110,10,"L",110,90,"L",10,90,"Z"]
+    }
+    {"fillColor":"rgba(0, 255, 0, 0)","name":"padding","path":["M",10,10,"L",110,10,"L",110,90,"L",10,90,"Z"]}
+    {"fillColor":"rgba(0, 0, 255, 0)","name":"border","path":["M",10,10,"L",110,10,"L",110,90,"L",10,90,"Z"]}
+    {"fillColor":"rgba(255, 255, 255, 0)","name":"margin","path":["M",0,0,"L",120,0,"L",120,100,"L",0,100,"Z"]}
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== DOM.getBoxModel {"nodeId":"$#ellipse"}
+{
+ result: {
+  model: {
+   border: [0,160,116,160,116,256,0,256]
+   content: [8,168,108,168,108,248,8,248]
+   height: 96
+   margin: [0,160,116,160,116,256,0,256]
+   padding: [3,163,113,163,113,253,3,253]
+   shapeOutside: {
+    bounds: [0,140.8125,69.59375,140.8125,69.59375,256,0,256]
+    shape: [
+     "M"
+     70
+     198
+     "Q"
+     70
+     222
+     59
+     239
+     "Q"
+     49
+     256
+     35
+     256
+     "Q"
+     20
+     256
+     10
+     239
+     "Q"
+     0
+     222
+     0
+     198
+     "Q"
+     0
+     175
+     10
+     158
+     "Q"
+     20
+     141
+     35
+     141
+     "Q"
+     49
+     141
+     59
+     158
+     "Q"
+     70
+     175
+     70
+     198
+     "Z"
+    ]
+   }
+   width: 116
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#ellipse"}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "generic"
+    idValue: "ellipse"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutBlockFlow"
+    nodeHeight: "96"
+    nodeWidth: "116"
+    showAccessibilityInfo: true
+    tagName: "div"
+   }
+   paths: [
+    {
+     fillColor: "rgba(0, 0, 0, 0)"
+     path: [
+      "M"
+      70
+      198
+      "Q"
+      70
+      222
+      59
+      239
+      "Q"
+      49
+      256
+      35
+      256
+      "Q"
+      20
+      256
+      10
+      239
+      "Q"
+      0
+      222
+      0
+      198
+      "Q"
+      0
+      175
+      10
+      158
+      "Q"
+      20
+      141
+      35
+      141
+      "Q"
+      49
+      141
+      59
+      158
+      "Q"
+      70
+      175
+      70
+      198
+      "Z"
+     ]
+    }
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",8,168,"L",108,168,"L",108,248,"L",8,248,"Z"]
+    }
+    {"fillColor":"rgba(0, 255, 0, 0)","name":"padding","path":["M",3,163,"L",113,163,"L",113,253,"L",3,253,"Z"]}
+    {"fillColor":"rgba(0, 0, 255, 0)","name":"border","path":["M",0,160,"L",116,160,"L",116,256,"L",0,256,"Z"]}
+    {"fillColor":"rgba(255, 255, 255, 0)","name":"margin","path":["M",0,160,"L",116,160,"L",116,256,"L",0,256,"Z"]}
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== DOM.getBoxModel {"nodeId":"$#inset"}
+{
+ result: {
+  model: {
+   border: [116,160,216,160,216,240,116,240]
+   content: [116,160,216,160,216,240,116,240]
+   height: 80
+   margin: [116,160,216,160,216,240,116,240]
+   padding: [116,160,216,160,216,240,116,240]
+   shapeOutside: {"bounds":[128,170,211,170,211,224,128,224],"shape":["M",128,170,"L",211,170,"L",211,224,"L",128,224,"Z"]}
+   width: 100
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#inset"}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "generic"
+    idValue: "inset"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutBlockFlow"
+    nodeHeight: "80"
+    nodeWidth: "100"
+    showAccessibilityInfo: true
+    tagName: "div"
+   }
+   paths: [
+    {"fillColor":"rgba(0, 0, 0, 0)","path":["M",128,170,"L",211,170,"L",211,224,"L",128,224,"Z"]}
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",116,160,"L",216,160,"L",216,240,"L",116,240,"Z"]
+    }
+    {"fillColor":"rgba(0, 255, 0, 0)","name":"padding","path":["M",116,160,"L",216,160,"L",216,240,"L",116,240,"Z"]}
+    {"fillColor":"rgba(0, 0, 255, 0)","name":"border","path":["M",116,160,"L",216,160,"L",216,240,"L",116,240,"Z"]}
+    {"fillColor":"rgba(255, 255, 255, 0)","name":"margin","path":["M",116,160,"L",216,160,"L",216,240,"L",116,240,"Z"]}
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== DOM.getBoxModel {"nodeId":"$#round"}
+{
+ result: {
+  model: {
+   border: [0,320,100,320,100,400,0,400]
+   content: [0,320,100,320,100,400,0,400]
+   height: 80
+   margin: [0,320,100,320,100,400,0,400]
+   padding: [0,320,100,320,100,400,0,400]
+   shapeOutside: {
+    bounds: [1,321,99,321,99,399,1,399]
+    marginShape: [
+     "M"
+     15
+     321
+     "L"
+     75
+     321
+     "Q"
+     85
+     321
+     92
+     325
+     "Q"
+     99
+     328
+     99
+     333
+     "L"
+     99
+     387
+     "Q"
+     99
+     392
+     95
+     395
+     "Q"
+     91
+     399
+     85
+     399
+     "L"
+     25
+     399
+     "Q"
+     15
+     399
+     8
+     395
+     "Q"
+     1
+     392
+     1
+     387
+     "L"
+     1
+     333
+     "Q"
+     1
+     328
+     5
+     325
+     "Q"
+     9
+     321
+     15
+     321
+     "Z"
+    ]
+    shape: [
+     "M"
+     15
+     325
+     "L"
+     75
+     325
+     "Q"
+     83
+     325
+     89
+     327
+     "Q"
+     95
+     330
+     95
+     333
+     "L"
+     95
+     387
+     "Q"
+     95
+     390
+     92
+     393
+     "Q"
+     89
+     395
+     85
+     395
+     "L"
+     25
+     395
+     "Q"
+     17
+     395
+     11
+     393
+     "Q"
+     5
+     390
+     5
+     387
+     "L"
+     5
+     333
+     "Q"
+     5
+     330
+     8
+     327
+     "Q"
+     11
+     325
+     15
+     325
+     "Z"
+    ]
+   }
+   width: 100
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#round"}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "generic"
+    idValue: "round"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutBlockFlow"
+    nodeHeight: "80"
+    nodeWidth: "100"
+    showAccessibilityInfo: true
+    tagName: "div"
+   }
+   paths: [
+    {
+     fillColor: "rgba(0, 0, 0, 0)"
+     path: [
+      "M"
+      15
+      325
+      "L"
+      75
+      325
+      "Q"
+      83
+      325
+      89
+      327
+      "Q"
+      95
+      330
+      95
+      333
+      "L"
+      95
+      387
+      "Q"
+      95
+      390
+      92
+      393
+      "Q"
+      89
+      395
+      85
+      395
+      "L"
+      25
+      395
+      "Q"
+      17
+      395
+      11
+      393
+      "Q"
+      5
+      390
+      5
+      387
+      "L"
+      5
+      333
+      "Q"
+      5
+      330
+      8
+      327
+      "Q"
+      11
+      325
+      15
+      325
+      "Z"
+     ]
+    }
+    {
+     fillColor: "rgba(128, 128, 128, 0)"
+     path: [
+      "M"
+      15
+      321
+      "L"
+      75
+      321
+      "Q"
+      85
+      321
+      92
+      325
+      "Q"
+      99
+      328
+      99
+      333
+      "L"
+      99
+      387
+      "Q"
+      99
+      392
+      95
+      395
+      "Q"
+      91
+      399
+      85
+      399
+      "L"
+      25
+      399
+      "Q"
+      15
+      399
+      8
+      395
+      "Q"
+      1
+      392
+      1
+      387
+      "L"
+      1
+      333
+      "Q"
+      1
+      328
+      5
+      325
+      "Q"
+      9
+      321
+      15
+      321
+      "Z"
+     ]
+    }
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",0,320,"L",100,320,"L",100,400,"L",0,400,"Z"]
+    }
+    {"fillColor":"rgba(0, 255, 0, 0)","name":"padding","path":["M",0,320,"L",100,320,"L",100,400,"L",0,400,"Z"]}
+    {"fillColor":"rgba(0, 0, 255, 0)","name":"border","path":["M",0,320,"L",100,320,"L",100,400,"L",0,400,"Z"]}
+    {"fillColor":"rgba(255, 255, 255, 0)","name":"margin","path":["M",0,320,"L",100,320,"L",100,400,"L",0,400,"Z"]}
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== DOM.getBoxModel {"nodeId":"$#polygon"}
+{
+ result: {
+  model: {
+   border: [100,320,200,320,200,400,100,400]
+   content: [100,320,200,320,200,400,100,400]
+   height: 80
+   margin: [100,320,200,320,200,400,100,400]
+   padding: [100,320,200,320,200,400,100,400]
+   shapeOutside: {"bounds":[95,315,205,315,205,405,95,405],"shape":["M",100,320,"L",200,330,"L",160,400,"L",111,390,"Z"]}
+   width: 100
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#polygon"}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "generic"
+    idValue: "polygon"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutBlockFlow"
+    nodeHeight: "80"
+    nodeWidth: "100"
+    showAccessibilityInfo: true
+    tagName: "div"
+   }
+   paths: [
+    {"fillColor":"rgba(0, 0, 0, 0)","path":["M",100,320,"L",200,330,"L",160,400,"L",111,390,"Z"]}
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",100,320,"L",200,320,"L",200,400,"L",100,400,"Z"]
+    }
+    {"fillColor":"rgba(0, 255, 0, 0)","name":"padding","path":["M",100,320,"L",200,320,"L",200,400,"L",100,400,"Z"]}
+    {"fillColor":"rgba(0, 0, 255, 0)","name":"border","path":["M",100,320,"L",200,320,"L",200,400,"L",100,400,"Z"]}
+    {"fillColor":"rgba(255, 255, 255, 0)","name":"margin","path":["M",100,320,"L",200,320,"L",200,400,"L",100,400,"Z"]}
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== DOM.getBoxModel {"nodeId":"$#margin"}
+{
+ result: {
+  model: {
+   border: [35,485,135,485,135,565,35,565]
+   content: [35,485,135,485,135,565,35,565]
+   height: 80
+   margin: [0,480,150,480,150,590,0,590]
+   padding: [35,485,135,485,135,565,35,565]
+   shapeOutside: {
+    bounds: [0,475,150,475,150,585,0,585]
+    shape: [
+     "M"
+     30
+     480
+     "L"
+     120
+     480
+     "Q"
+     132
+     480
+     141
+     489
+     "Q"
+     150
+     498
+     150
+     510
+     "L"
+     150
+     560
+     "Q"
+     150
+     572
+     141
+     581
+     "Q"
+     132
+     590
+     120
+     590
+     "L"
+     30
+     590
+     "Q"
+     18
+     590
+     9
+     581
+     "Q"
+     0
+     572
+     0
+     560
+     "L"
+     0
+     510
+     "Q"
+     0
+     498
+     9
+     489
+     "Q"
+     18
+     480
+     30
+     480
+     "Z"
+    ]
+   }
+   width: 100
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#margin"}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "generic"
+    idValue: "margin"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutBlockFlow"
+    nodeHeight: "80"
+    nodeWidth: "100"
+    showAccessibilityInfo: true
+    tagName: "div"
+   }
+   paths: [
+    {
+     fillColor: "rgba(0, 0, 0, 0)"
+     path: [
+      "M"
+      30
+      480
+      "L"
+      120
+      480
+      "Q"
+      132
+      480
+      141
+      489
+      "Q"
+      150
+      498
+      150
+      510
+      "L"
+      150
+      560
+      "Q"
+      150
+      572
+      141
+      581
+      "Q"
+      132
+      590
+      120
+      590
+      "L"
+      30
+      590
+      "Q"
+      18
+      590
+      9
+      581
+      "Q"
+      0
+      572
+      0
+      560
+      "L"
+      0
+      510
+      "Q"
+      0
+      498
+      9
+      489
+      "Q"
+      18
+      480
+      30
+      480
+      "Z"
+     ]
+    }
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",35,485,"L",135,485,"L",135,565,"L",35,565,"Z"]
+    }
+    {"fillColor":"rgba(0, 255, 0, 0)","name":"padding","path":["M",35,485,"L",135,485,"L",135,565,"L",35,565,"Z"]}
+    {"fillColor":"rgba(0, 0, 255, 0)","name":"border","path":["M",35,485,"L",135,485,"L",135,565,"L",35,565,"Z"]}
+    {"fillColor":"rgba(255, 255, 255, 0)","name":"margin","path":["M",0,480,"L",150,480,"L",150,590,"L",0,590,"Z"]}
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== DOM.getBoxModel {"nodeId":"$#plain"}
+{
+ result: {
+  model: {
+   border: [162,492,262,492,262,572,162,572]
+   content: [162,492,262,492,262,572,162,572]
+   height: 80
+   margin: [150,480,274,480,274,584,150,584]
+   padding: [162,492,262,492,262,572,162,572]
+   shapeOutside: {
+    bounds: [156,486,268,486,268,578,156,578]
+    marginShape: [
+     "M"
+     162
+     486
+     "L"
+     262
+     486
+     "Q"
+     264
+     486
+     266
+     488
+     "Q"
+     268
+     490
+     268
+     492
+     "L"
+     268
+     572
+     "Q"
+     268
+     574
+     266
+     576
+     "Q"
+     264
+     578
+     262
+     578
+     "L"
+     162
+     578
+     "Q"
+     160
+     578
+     158
+     576
+     "Q"
+     156
+     574
+     156
+     572
+     "L"
+     156
+     492
+     "Q"
+     156
+     490
+     158
+     488
+     "Q"
+     160
+     486
+     162
+     486
+     "Z"
+    ]
+    shape: ["M",162,492,"L",262,492,"L",262,572,"L",162,572,"Z"]
+   }
+   width: 100
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#plain"}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "generic"
+    idValue: "plain"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutBlockFlow"
+    nodeHeight: "80"
+    nodeWidth: "100"
+    showAccessibilityInfo: true
+    tagName: "div"
+   }
+   paths: [
+    {"fillColor":"rgba(0, 0, 0, 0)","path":["M",162,492,"L",262,492,"L",262,572,"L",162,572,"Z"]}
+    {
+     fillColor: "rgba(128, 128, 128, 0)"
+     path: [
+      "M"
+      162
+      486
+      "L"
+      262
+      486
+      "Q"
+      264
+      486
+      266
+      488
+      "Q"
+      268
+      490
+      268
+      492
+      "L"
+      268
+      572
+      "Q"
+      268
+      574
+      266
+      576
+      "Q"
+      264
+      578
+      262
+      578
+      "L"
+      162
+      578
+      "Q"
+      160
+      578
+      158
+      576
+      "Q"
+      156
+      574
+      156
+      572
+      "L"
+      156
+      492
+      "Q"
+      156
+      490
+      158
+      488
+      "Q"
+      160
+      486
+      162
+      486
+      "Z"
+     ]
+    }
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",162,492,"L",262,492,"L",262,572,"L",162,572,"Z"]
+    }
+    {"fillColor":"rgba(0, 255, 0, 0)","name":"padding","path":["M",162,492,"L",262,492,"L",262,572,"L",162,572,"Z"]}
+    {"fillColor":"rgba(0, 0, 255, 0)","name":"border","path":["M",162,492,"L",262,492,"L",262,572,"L",162,572,"Z"]}
+    {"fillColor":"rgba(255, 255, 255, 0)","name":"margin","path":["M",150,480,"L",274,480,"L",274,584,"L",150,584,"Z"]}
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== DOM.getBoxModel {"nodeId":"$#content"}
+{
+ result: {
+  model: {
+   border: [0,640,124,640,124,744,0,744]
+   content: [12,652,112,652,112,732,12,732]
+   height: 104
+   margin: [0,640,124,640,124,744,0,744]
+   padding: [2,642,122,642,122,742,2,742]
+   shapeOutside: {
+    bounds: [12,664,112,664,112,744,12,744]
+    shape: [
+     "M"
+     52
+     652
+     "L"
+     112
+     652
+     "Q"
+     112
+     652
+     112
+     652
+     "Q"
+     112
+     652
+     112
+     652
+     "L"
+     112
+     712
+     "Q"
+     112
+     720
+     106
+     726
+     "Q"
+     100
+     732
+     92
+     732
+     "L"
+     42
+     732
+     "Q"
+     30
+     732
+     21
+     723
+     "Q"
+     12
+     714
+     12
+     702
+     "L"
+     12
+     692
+     "Q"
+     12
+     675
+     24
+     664
+     "Q"
+     35
+     652
+     52
+     652
+     "Z"
+    ]
+   }
+   width: 124
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#content"}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "generic"
+    idValue: "content"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutBlockFlow"
+    nodeHeight: "104"
+    nodeWidth: "124"
+    showAccessibilityInfo: true
+    tagName: "div"
+   }
+   paths: [
+    {
+     fillColor: "rgba(0, 0, 0, 0)"
+     path: [
+      "M"
+      52
+      652
+      "L"
+      112
+      652
+      "Q"
+      112
+      652
+      112
+      652
+      "Q"
+      112
+      652
+      112
+      652
+      "L"
+      112
+      712
+      "Q"
+      112
+      720
+      106
+      726
+      "Q"
+      100
+      732
+      92
+      732
+      "L"
+      42
+      732
+      "Q"
+      30
+      732
+      21
+      723
+      "Q"
+      12
+      714
+      12
+      702
+      "L"
+      12
+      692
+      "Q"
+      12
+      675
+      24
+      664
+      "Q"
+      35
+      652
+      52
+      652
+      "Z"
+     ]
+    }
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",12,652,"L",112,652,"L",112,732,"L",12,732,"Z"]
+    }
+    {"fillColor":"rgba(0, 255, 0, 0)","name":"padding","path":["M",2,642,"L",122,642,"L",122,742,"L",2,742,"Z"]}
+    {"fillColor":"rgba(0, 0, 255, 0)","name":"border","path":["M",0,640,"L",124,640,"L",124,744,"L",0,744,"Z"]}
+    {"fillColor":"rgba(255, 255, 255, 0)","name":"margin","path":["M",0,640,"L",124,640,"L",124,744,"L",0,744,"Z"]}
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== DOM.getBoxModel {"nodeId":"$#oval"}
+{
+ result: {
+  model: {
+   border: [128,644,228,644,228,724,128,724]
+   content: [128,644,228,644,228,724,128,724]
+   height: 80
+   margin: [124,640,232,640,232,728,124,728]
+   padding: [128,644,228,644,228,724,128,724]
+   shapeOutside: {
+    bounds: [124,636,232,636,232,724,124,724]
+    shape: [
+     "M"
+     178
+     640
+     "Q"
+     200
+     640
+     216
+     653
+     "Q"
+     232
+     666
+     232
+     684
+     "Q"
+     232
+     702
+     216
+     715
+     "Q"
+     200
+     728
+     178
+     728
+     "Q"
+     156
+     728
+     140
+     715
+     "Q"
+     124
+     702
+     124
+     684
+     "Q"
+     124
+     666
+     140
+     653
+     "Q"
+     156
+     640
+     178
+     640
+     "Z"
+    ]
+   }
+   width: 100
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#oval"}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "generic"
+    idValue: "oval"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutBlockFlow"
+    nodeHeight: "80"
+    nodeWidth: "100"
+    showAccessibilityInfo: true
+    tagName: "div"
+   }
+   paths: [
+    {
+     fillColor: "rgba(0, 0, 0, 0)"
+     path: [
+      "M"
+      178
+      640
+      "Q"
+      200
+      640
+      216
+      653
+      "Q"
+      232
+      666
+      232
+      684
+      "Q"
+      232
+      702
+      216
+      715
+      "Q"
+      200
+      728
+      178
+      728
+      "Q"
+      156
+      728
+      140
+      715
+      "Q"
+      124
+      702
+      124
+      684
+      "Q"
+      124
+      666
+      140
+      653
+      "Q"
+      156
+      640
+      178
+      640
+      "Z"
+     ]
+    }
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",128,644,"L",228,644,"L",228,724,"L",128,724,"Z"]
+    }
+    {"fillColor":"rgba(0, 255, 0, 0)","name":"padding","path":["M",128,644,"L",228,644,"L",228,724,"L",128,724,"Z"]}
+    {"fillColor":"rgba(0, 0, 255, 0)","name":"border","path":["M",128,644,"L",228,644,"L",228,724,"L",128,724,"Z"]}
+    {"fillColor":"rgba(255, 255, 255, 0)","name":"margin","path":["M",124,640,"L",232,640,"L",232,728,"L",124,728,"Z"]}
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== DOM.getBoxModel {"nodeId":"$#right"}
+{
+ result: {
+  model: {
+   border: [600,640,700,640,700,720,600,720]
+   content: [600,640,700,640,700,720,600,720]
+   height: 80
+   margin: [600,640,700,640,700,720,600,720]
+   padding: [600,640,700,640,700,720,600,720]
+   shapeOutside: {
+    bounds: [604.71875,634.734375,695.265625,634.734375,695.265625,725.28125,604.71875,725.28125]
+    shape: [
+     "M"
+     695
+     680
+     "Q"
+     695
+     699
+     682
+     712
+     "Q"
+     669
+     725
+     650
+     725
+     "Q"
+     631
+     725
+     618
+     712
+     "Q"
+     605
+     699
+     605
+     680
+     "Q"
+     605
+     661
+     618
+     648
+     "Q"
+     631
+     635
+     650
+     635
+     "Q"
+     669
+     635
+     682
+     648
+     "Q"
+     695
+     661
+     695
+     680
+     "Z"
+    ]
+   }
+   width: 100
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#right"}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "generic"
+    idValue: "right"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutBlockFlow"
+    nodeHeight: "80"
+    nodeWidth: "100"
+    showAccessibilityInfo: true
+    tagName: "div"
+   }
+   paths: [
+    {
+     fillColor: "rgba(0, 0, 0, 0)"
+     path: [
+      "M"
+      695
+      680
+      "Q"
+      695
+      699
+      682
+      712
+      "Q"
+      669
+      725
+      650
+      725
+      "Q"
+      631
+      725
+      618
+      712
+      "Q"
+      605
+      699
+      605
+      680
+      "Q"
+      605
+      661
+      618
+      648
+      "Q"
+      631
+      635
+      650
+      635
+      "Q"
+      669
+      635
+      682
+      648
+      "Q"
+      695
+      661
+      695
+      680
+      "Z"
+     ]
+    }
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",600,640,"L",700,640,"L",700,720,"L",600,720,"Z"]
+    }
+    {"fillColor":"rgba(0, 255, 0, 0)","name":"padding","path":["M",600,640,"L",700,640,"L",700,720,"L",600,720,"Z"]}
+    {"fillColor":"rgba(0, 0, 255, 0)","name":"border","path":["M",600,640,"L",700,640,"L",700,720,"L",600,720,"Z"]}
+    {"fillColor":"rgba(255, 255, 255, 0)","name":"margin","path":["M",600,640,"L",700,640,"L",700,720,"L",600,720,"Z"]}
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== DOM.getBoxModel {"nodeId":"$#tb"}
+{
+ result: {
+  model: {
+   border: [3,793,165,793,165,925,3,925]
+   content: [9,799,159,799,159,919,9,919]
+   height: 88
+   margin: [3,793,165,793,165,925,3,925]
+   padding: [9,799,159,799,159,919,9,919]
+   shapeOutside: {
+    bounds: [39,820,129,820,129,910,39,910]
+    shape: [
+     "M"
+     84
+     844
+     "Q"
+     84
+     856
+     75
+     865
+     "Q"
+     66
+     874
+     54
+     874
+     "Q"
+     42
+     874
+     33
+     865
+     "Q"
+     24
+     856
+     24
+     844
+     "Q"
+     24
+     832
+     33
+     823
+     "Q"
+     42
+     814
+     54
+     814
+     "Q"
+     66
+     814
+     75
+     823
+     "Q"
+     84
+     832
+     84
+     844
+     "Z"
+    ]
+   }
+   width: 108
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#tb"}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "generic"
+    idValue: "tb"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutBlockFlow"
+    nodeHeight: "132"
+    nodeWidth: "162"
+    showAccessibilityInfo: true
+    tagName: "div"
+   }
+   paths: [
+    {
+     fillColor: "rgba(0, 0, 0, 0)"
+     path: [
+      "M"
+      84
+      844
+      "Q"
+      84
+      856
+      75
+      865
+      "Q"
+      66
+      874
+      54
+      874
+      "Q"
+      42
+      874
+      33
+      865
+      "Q"
+      24
+      856
+      24
+      844
+      "Q"
+      24
+      832
+      33
+      823
+      "Q"
+      42
+      814
+      54
+      814
+      "Q"
+      66
+      814
+      75
+      823
+      "Q"
+      84
+      832
+      84
+      844
+      "Z"
+     ]
+    }
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",9,799,"L",159,799,"L",159,919,"L",9,919,"Z"]
+    }
+    {"fillColor":"rgba(0, 255, 0, 0)","name":"padding","path":["M",9,799,"L",159,799,"L",159,919,"L",9,919,"Z"]}
+    {"fillColor":"rgba(0, 0, 255, 0)","name":"border","path":["M",3,793,"L",165,793,"L",165,925,"L",3,925,"Z"]}
+    {"fillColor":"rgba(255, 255, 255, 0)","name":"margin","path":["M",3,793,"L",165,793,"L",165,925,"L",3,925,"Z"]}
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== DOM.getBoxModel {"nodeId":"$#none"}
+{
+ result: {
+  model: {
+   border: [108,800,208,800,208,880,108,880]
+   content: [108,800,208,800,208,880,108,880]
+   height: 80
+   margin: [108,800,208,800,208,880,108,880]
+   padding: [108,800,208,800,208,880,108,880]
+   width: 100
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#none"}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "generic"
+    idValue: "none"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutBlockFlow"
+    nodeHeight: "80"
+    nodeWidth: "100"
+    showAccessibilityInfo: true
+    tagName: "div"
+   }
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",108,800,"L",208,800,"L",208,880,"L",108,880,"Z"]
+    }
+    {"fillColor":"rgba(0, 255, 0, 0)","name":"padding","path":["M",108,800,"L",208,800,"L",208,880,"L",108,880,"Z"]}
+    {"fillColor":"rgba(0, 0, 255, 0)","name":"border","path":["M",108,800,"L",208,800,"L",208,880,"L",108,880,"Z"]}
+    {"fillColor":"rgba(255, 255, 255, 0)","name":"margin","path":["M",108,800,"L",208,800,"L",208,880,"L",108,880,"Z"]}
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== DOM.getBoxModel {"nodeId":"$#flow"}
+{
+ result: {
+  model: {
+   border: [0,960,100,960,100,1040,0,1040]
+   content: [0,960,100,960,100,1040,0,1040]
+   height: 80
+   margin: [0,960,100,960,100,1040,0,1040]
+   padding: [0,960,100,960,100,1040,0,1040]
+   width: 100
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#flow"}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "generic"
+    idValue: "flow"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutBlockFlow"
+    nodeHeight: "80"
+    nodeWidth: "100"
+    showAccessibilityInfo: true
+    tagName: "div"
+   }
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",0,960,"L",100,960,"L",100,1040,"L",0,1040,"Z"]
+    }
+    {"fillColor":"rgba(0, 255, 0, 0)","name":"padding","path":["M",0,960,"L",100,960,"L",100,1040,"L",0,1040,"Z"]}
+    {"fillColor":"rgba(0, 0, 255, 0)","name":"border","path":["M",0,960,"L",100,960,"L",100,1040,"L",0,1040,"Z"]}
+    {"fillColor":"rgba(255, 255, 255, 0)","name":"margin","path":["M",0,960,"L",100,960,"L",100,1040,"L",0,1040,"Z"]}
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}

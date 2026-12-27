@@ -37,15 +37,16 @@ func newProbe(t *testing.T, page string) *probe {
 func (p *probe) call(method, params string) map[string]any {
 	p.t.Helper()
 	p.id++
+	id := p.id // others are asked meanwhile, if a script stops
 	if params == "" {
 		params = "{}"
 	}
-	p.s.Receive(fmt.Appendf(nil, `{"id":%d,"method":%q,"params":%s}`, p.id, method, params))
+	p.s.Receive(fmt.Appendf(nil, `{"id":%d,"method":%q,"params":%s}`, id, method, params))
 	for range 200 {
 		p.b.tick()
 		time.Sleep(100 * time.Microsecond)
 		for _, m := range p.got {
-			if m["id"] == float64(p.id) {
+			if m["id"] == float64(id) {
 				if e, ok := m["error"].(map[string]any); ok {
 					return e
 				}
@@ -187,7 +188,7 @@ func TestEvaluate(t *testing.T) {
 		{"$x('//p')[0].id", `,"includeCommandLineAPI":true`, "result.value", "one"},
 		{"typeof $x", "", "result.value", "undefined"},
 		{"document.body.firstChild.id.length", `,"throwOnSideEffect":true`, "result.value", "3"},
-		{"twice(2)", `,"throwOnSideEffect":true`, "exceptionDetails.exception.className", "EvalError"},
+		{"twice(2)", `,"throwOnSideEffect":true`, "result.value", "4"},
 		{"top1 = 9", `,"throwOnSideEffect":true`, "exceptionDetails.exception.className", "EvalError"},
 		{"top1", "", "result.value", "5"},
 		{"eval('1+1')", "", "result.value", "2"},

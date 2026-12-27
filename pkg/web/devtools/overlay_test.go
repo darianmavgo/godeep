@@ -277,3 +277,50 @@ func TestOverlayInspect(t *testing.T) {
 		t.Error("the client isn't told")
 	}
 }
+
+// The size of the page stands in its corner for a second after it has changed, if the client wants that.
+func TestSizeWhileResizing(t *testing.T) {
+	o := newOwn(t, site(t, map[string]string{"/": `<!doctype html><title>t</title><style>body { background: #2050a0 }</style>`})+"/")
+	w, h := 0, 0
+	size := func(x, y int) {
+		w, h = x, y
+		o.b.page.SetViewport(float64(x), float64(y))
+	}
+	written := func() bool {
+		img := image.NewNRGBA(image.Rect(0, 0, w, h))
+		o.b.page.RenderViewport(img, 1, nil)
+		o.s.Overlay().Paint(img, 1, 1)
+		return img.NRGBAAt(w-3, 22) != img.NRGBAAt(5, 300)
+	}
+	size(790, 600)
+	o.settle(0)
+	o.do("DOM.enable", "")
+	o.do("Overlay.enable", "")
+	size(780, 600)
+	o.settle(0)
+	if written() {
+		t.Error("the size is shown though nobody asked")
+	}
+	o.do("Overlay.setShowViewportSizeOnResize", `{"show":true}`)
+	if o.settle(0); written() {
+		t.Error("the size is shown before it changes")
+	}
+	size(800, 600)
+	if o.settle(0); !written() {
+		t.Fatal("the size isn't shown")
+	}
+	o.settle(600 * time.Millisecond)
+	size(800, 590)
+	if o.settle(600 * time.Millisecond); !written() {
+		t.Error("the size goes before a second has passed since the last change")
+	}
+	if o.settle(700 * time.Millisecond); written() {
+		t.Error("the size stays")
+	}
+	size(800, 600)
+	o.settle(0)
+	o.do("Overlay.disable", "")
+	if written() {
+		t.Error("the size stays when the overlay is off")
+	}
+}

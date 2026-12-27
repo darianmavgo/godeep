@@ -205,6 +205,7 @@ const said = () => log.splice(0).join(" ");</script>`})
 		for _, y := range to {
 			mouse("Moved", y)
 		}
+		time.Sleep(50 * time.Millisecond) // else the finger flings the page
 		mouse("Released", to[len(to)-1])
 	}
 	drag(130, 144, 160)

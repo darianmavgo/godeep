@@ -37,9 +37,19 @@ type Issue struct {
 	Col      int
 	Upgraded bool // Mixed is loaded over https instead; else it is blocked
 	Page     string
+	Forms    bool // the document of In is all there, and may have forms with mistakes
 	Origin   string
 	Secure   bool   // with CORS, that the page is a secure context
 	Space    string // and where it came from: loopback, local or "" for public
+}
+
+// FormsThere reports whether the document is all there, so that its forms can be looked
+// at. An Issue with Forms has said so.
+func (p *Page) FormsThere() bool { return p.formsThere }
+
+func (p *Page) formsCome() {
+	p.formsThere = true
+	p.addIssue(Issue{Forms: true, In: p})
 }
 
 const maxIssues = 1000 // InspectorIssueStorage
@@ -90,6 +100,12 @@ func (p *Page) addIssue(i Issue) {
 	}
 	p.devtoolsMu.Lock()
 	defer p.devtoolsMu.Unlock()
+	if i.Forms { // whoever comes later looks at the page
+		for _, fn := range p.issues.told {
+			fn(i)
+		}
+		return
+	}
 	if name := i.Deprecated; name != "" { // each is told once
 		if p.issues.old[name] {
 			return
