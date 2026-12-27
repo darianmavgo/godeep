@@ -246,6 +246,7 @@ type Tab struct {
 	toolsIn   *toolsView                   // these
 	parting   []*toolsView                 // closed, and the page may have something of theirs yet
 	apart     atomic.Pointer[content.Page] // its scripts run in a goroutine of their own now
+	inspects  atomic.Pointer[toolsView]    // tools, once they are there
 	ac        autocompleteState
 	sug       suggesting
 	asked     questions

@@ -185,7 +185,7 @@ func (p *Page) readEvents(ctx context.Context, id int, req fetch.Request, referr
 			if errors.Is(err, mime.ErrInvalidMediaParameter) {
 				err = nil
 			}
-			e.Status = r.StatusCode
+			e.Status, e.Request = r.StatusCode, r.Request
 			open = r.StatusCode == http.StatusOK && err == nil && kind == "text/event-stream"
 			if u, err := url.Parse(r.URL); err == nil {
 				origin = fetch.Origin(u)

@@ -77,6 +77,12 @@ func (iso *Isolate) ScriptPlace() (file string, line, col int, ok bool) {
 	return "", 0, 0, false
 }
 
+// helps reports whether c is a function of the engine that one of the host's own scripts
+// has called: in a browser there is C++ in its place, which stacks don't show.
+func (iso *Isolate) helps(c *ignition.CallInfo) bool {
+	return c.Fn != nil && c.Fn.Bytecode == nil && c.Up != nil && c.Up.Fn != nil && c.Up.Fn.Bytecode != nil && iso.hiddenFrame(c.Up.Fn)
+}
+
 // capture records the call stack, leaving out everything above and including
 // function skip, or the first drop frames.
 func (iso *Isolate) capture(limit, drop int, skip *value.Function) []callSite {
@@ -98,7 +104,7 @@ func (iso *Isolate) capture(limit, drop int, skip *value.Function) []callSite {
 	var l []callSite
 	p := iso.jobPromise
 	for ; c != nil && len(l) < limit; c = c.Up {
-		if iso.hiddenFrame(c.Fn) {
+		if iso.hiddenFrame(c.Fn) || iso.helps(c) {
 			continue
 		}
 		l = append(l, callSite{fn: c.Fn, pc: c.PC, this: c.This, ctor: c.Ctor, index: -1})
