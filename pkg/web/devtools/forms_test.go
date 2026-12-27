@@ -26,6 +26,9 @@ func TestFormIssues(t *testing.T) {
 	page("/all", `<form><input id=same><input id=same><label>a</label><input name=email autocomplete=""><input name=q autocomplete="e-mail"><input id=k aria-labelledby=none><label for=q>q</label><label for=gone>g</label><input type=checkbox><input type=submit></form><select></select><textarea></textarea>`)
 	page("/frame", `<input id=ok><iframe src="/"></iframe>`)
 	page("/none", `<p id=p>x</p>`)
+	page("/shadow", `<input id=a><label>in the page</label><div><template shadowrootmode=open><input><input id=a><label>in the tree</label><input id=b><input id=b><label for=none>n</label></template></div>
+<form><div><template shadowrootmode=closed><input name=email><form><input autocomplete=""></form></template></div><input id=ok></form>`)
+	page("/late", `<div id=d></div>`)
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 	kind := regexp.MustCompile(`"errorType":"(\w+)"`)
@@ -61,13 +64,17 @@ func TestFormIssues(t *testing.T) {
 		tell("one gone", c.run(`document.querySelector("input").remove(); 0`))
 		tell("a name", c.run(`document.querySelector("input").name = "n"; 0`))
 		tell("asked", c.do("Audits.checkFormsIssues", ""))
-		for _, at := range []string{"/all", "/frame", "/none", "/"} {
+		for _, at := range []string{"/all", "/frame", "/none", "/shadow", "/late", "/"} {
 			l := c.do("Page.navigate", `{"url":"`+srv.URL+at+`"}`)
 			l = append(l, c.run("0")...)
 			if o, ok := c.(*own); ok {
 				o.loaded()
 			}
 			tell(at, l)
+			if at == "/late" {
+				tell("a shadow tree", c.run(`d.attachShadow({mode: "open"}).innerHTML = "<input>"; 0`))
+				tell("a field more in it", c.run(`d.shadowRoot.append(document.createElement("textarea")); 0`))
+			}
 		}
 		tell("again on", append(c.do("Audits.disable", ""), c.do("Audits.enable", "")...))
 		return b.String()

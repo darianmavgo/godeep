@@ -62,21 +62,22 @@ func formIssues(doc *dom.Node, seen seenForms) (l []formIssue) {
 	of := map[*dom.Node][]*dom.Node{} // the fields of the forms, and of none
 	var forms, labels []*dom.Node
 	labelled := map[*dom.Node]bool{}
-	doc.Walk(func(n *dom.Node) {
+	doc.Walk(func(n *dom.Node) { // labels in shadow trees don't count
 		if n.Type != dom.TypeElement || n.NS != "" {
 			return
 		}
-		switch n.Tag {
-		case "form":
-			forms = append(forms, n)
-		case "label":
+		if n.Tag == "label" {
 			labels = append(labels, n)
 		}
 		for _, label := range n.Labels() {
 			labelled[label] = true
 		}
-		if fillable(n) {
-			form := n.Form()
+	})
+	doc.WalkShadow(func(n *dom.Node) {
+		if n.Type == dom.TypeElement && n.NS == "" && n.Tag == "form" && outermost(n) == n {
+			forms = append(forms, n)
+		} else if fillable(n) {
+			form := outermost(n)
 			of[form] = append(of[form], n)
 		}
 	})
@@ -112,16 +113,23 @@ func formIssues(doc *dom.Node, seen seenForms) (l []formIssue) {
 				}
 			}
 		}
-		byID := map[string][]*dom.Node{}
-		var ids []string
+		type inTree struct {
+			host *dom.Node
+			id   string
+		}
+		byID := map[inTree][]*dom.Node{}
+		var ids []inTree
 		for _, n := range fields {
 			if id := n.Get("id"); id != "" {
-				byID[id] = append(byID[id], n)
-				ids = append(ids, id)
+				k := inTree{shadowHost(n), id}
+				if byID[k] == nil {
+					ids = append(ids, k)
+				}
+				byID[k] = append(byID[k], n)
 			}
 		}
-		slices.Sort(ids)
-		for _, id := range slices.Compact(ids) {
+		slices.SortStableFunc(ids, func(a, b inTree) int { return strings.Compare(a.id, b.id) })
+		for _, id := range ids {
 			if same := byID[id]; len(same) > 1 {
 				for _, n := range same {
 					add("FormDuplicateIdForInputError", n, "id")
@@ -297,11 +305,11 @@ func (a *audits) formsOf(p *content.Page) {
 
 func formParts(doc *dom.Node) map[*dom.Node]*dom.Node {
 	m := map[*dom.Node]*dom.Node{}
-	doc.Walk(func(n *dom.Node) {
+	doc.WalkShadow(func(n *dom.Node) {
 		if n.Type == dom.TypeElement && n.NS == "" && n.Tag == "form" {
 			m[n] = nil
 		} else if fillable(n) {
-			m[n] = n.Form()
+			m[n] = outermost(n)
 		}
 	})
 	return m
@@ -311,4 +319,35 @@ func (a *audits) tellForms(p *content.Page, at *lookedAt) {
 	for _, i := range formIssues(p.Doc, at.seen) {
 		a.add("GenericIssue", "genericIssueDetails", fields{"errorType": i.kind, "violatingNodeId": a.s.Nodes().Backend(i.node), "violatingNodeAttribute": i.attr})
 	}
+}
+
+// outermost is the form that Chromium's autofill counts n to, which may be itself: the
+// outermost one, also across the bounds of shadow trees.
+func outermost(n *dom.Node) (form *dom.Node) {
+	if n.Tag != "form" {
+		if form = n.Form(); form != nil {
+			n = form
+		}
+	}
+	for ; n != nil; n = above(n) {
+		if n.Type == dom.TypeElement && n.NS == "" && n.Tag == "form" {
+			form = n
+		}
+	}
+	return form
+}
+
+func above(n *dom.Node) *dom.Node {
+	if n.Parent != nil {
+		return n.Parent
+	}
+	return n.ShadowHost
+}
+
+// shadowHost is the host of the shadow tree that n is in, or nil.
+func shadowHost(n *dom.Node) *dom.Node {
+	for n.Parent != nil {
+		n = n.Parent
+	}
+	return n.ShadowHost
 }
