@@ -43,9 +43,9 @@ func TestRefusedScriptsAreNoted(t *testing.T) {
 	defer p.Close()
 	want := []string{
 		"network /gone.js Failed to load resource: the server responded with a status of 404 (Not Found)",
-		"security /gone.js Refused to execute script from '/gone.js' because its MIME type ('text/plain') is not executable, and strict MIME type checking is enabled.",
-		"security /strict.js Refused to execute script from '/strict.js' because its MIME type ('text/plain') is not executable, and strict MIME type checking is enabled.",
-		"security /picture.js Refused to execute script from '/picture.js' because its MIME type ('image/png') is not executable.",
+		"security / Refused to execute script from '/gone.js' because its MIME type ('text/plain') is not executable, and strict MIME type checking is enabled.",
+		"security / Refused to execute script from '/strict.js' because its MIME type ('text/plain') is not executable, and strict MIME type checking is enabled.",
+		"security / Refused to execute script from '/picture.js' because its MIME type ('image/png') is not executable.",
 		`javascript /module.js Failed to load module script: Expected a JavaScript-or-Wasm module script but the server responded with a MIME type of "text/plain". Strict MIME type checking is enforced for module scripts per HTML spec.`,
 	}
 	var got []string

@@ -228,6 +228,9 @@ func (w *Tab) scrollToFindMatch() {
 	if m.y < w.web.scrollY || m.y+m.h > w.web.scrollY+vh {
 		w.scrollWebBy(max(0, m.y+m.h/2-vh/2) - w.web.scrollY)
 	}
+	if vw := w.web.viewW; vw > 0 && (m.x < w.web.scrollX || m.x+m.w > w.web.scrollX+vw) {
+		w.scrollAcross(max(0, m.x+m.w/2-vw/2)-w.web.scrollX, false)
+	}
 }
 
 // foldFind is r as it is compared: without its case and its accents, as
@@ -462,7 +465,7 @@ func (w *Tab) findPlace(gtx layout.Context) image.Rectangle {
 	if f := &w.find; f.cur >= 0 && f.cur < len(f.matches) && w.web.cacheScale > 0 {
 		s := w.web.cacheScale
 		m := f.matches[f.cur]
-		x, y := w.viewX+int(m.x*s), w.viewY-gtx.Dp(stripH)+int((m.y-w.web.scrollY)*s)
+		x, y := w.viewX+int((m.x-w.web.scrollX)*s), w.viewY-gtx.Dp(stripH)+int((m.y-w.web.scrollY)*s)
 		hit := image.Rect(x, y, x+int(m.w*s), y+int(m.h*s))
 		if left := x - size.X - gtx.Dp(findApart); hit.Overlaps(r) && left >= 0 {
 			r = r.Add(image.Pt(left-r.Min.X, 0))
@@ -590,6 +593,7 @@ type findMarksKey struct {
 	box    *weblayout.Box
 	query  string
 	cur    int
+	left   int
 	top    int
 	paints uint64
 	scale  float64
@@ -603,7 +607,7 @@ func (w *Tab) paintFindHighlights(gtx layout.Context, size image.Point, scale fl
 	if !f.open || len(f.matches) == 0 || ws.cacheImg == nil || !ws.cacheValid {
 		return
 	}
-	k := findMarksKey{f.boxRef, f.query, f.cur, ws.cacheScrollY, ws.paints, ws.cacheScale, ws.cacheSize}
+	k := findMarksKey{f.boxRef, f.query, f.cur, ws.cacheScrollX, ws.cacheScrollY, ws.paints, ws.cacheScale, ws.cacheSize}
 	if k != f.marksFor {
 		f.marksFor = k
 		f.marks = f.marks[:0]
@@ -611,9 +615,9 @@ func (w *Tab) paintFindHighlights(gtx layout.Context, size image.Point, scale fl
 			for _, p := range m.pieces() {
 				s := ws.cacheScale
 				r := image.Rect(int(math.Round(p.x*s)), int(math.Round(p.y*s)), int(math.Round((p.x+p.w)*s)), int(math.Round((p.y+p.h)*s)))
-				r = r.Sub(image.Pt(0, ws.cacheScrollY)).Intersect(image.Rectangle{Max: ws.cacheSize})
+				r = r.Sub(image.Pt(ws.cacheScrollX, ws.cacheScrollY)).Intersect(image.Rectangle{Max: ws.cacheSize})
 				if !r.Empty() {
-					f.marks = append(f.marks, findMark{r.Min.Add(image.Pt(0, ws.cacheScrollY)), paint.NewImageOp(blackOn(ws.cacheImg, r, col))})
+					f.marks = append(f.marks, findMark{r.Min.Add(image.Pt(ws.cacheScrollX, ws.cacheScrollY)), paint.NewImageOp(blackOn(ws.cacheImg, r, col))})
 				}
 			}
 		}
@@ -627,9 +631,9 @@ func (w *Tab) paintFindHighlights(gtx layout.Context, size image.Point, scale fl
 		}
 	}
 	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
-	top := int(math.Round(ws.scrollY * scale))
+	left, top := int(math.Round(ws.scrollX*scale)), int(math.Round(ws.scrollY*scale))
 	for _, m := range f.marks {
-		at := op.Offset(m.at.Sub(image.Pt(0, top))).Push(gtx.Ops)
+		at := op.Offset(m.at.Sub(image.Pt(left, top))).Push(gtx.Ops)
 		m.img.Filter = paint.FilterNearest
 		m.img.Add(gtx.Ops)
 		area := clip.Rect{Max: m.img.Size()}.Push(gtx.Ops)

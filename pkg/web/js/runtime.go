@@ -82,7 +82,6 @@ type Runtime struct {
 	console   Console
 	said      []*Message // see Watch
 	saidSize  int
-	lastSaid time.Time
 	stackSize int
 	watchers  []*Watcher
 	mute      int
@@ -667,6 +666,7 @@ type timer struct {
 	due      time.Duration
 	interval time.Duration
 	repeat   bool
+	own      bool // it is for something else than setTimeout
 	depth    int // how many timers led to it, each set by the one before
 	index    int
 	task     *v8.Task
@@ -710,7 +710,7 @@ func (r *Runtime) registerCore() {
 		if ms < 0 {
 			if t := r.timers.find(id); t != nil {
 				heap.Remove(&r.timers, t.index)
-				if r.recorded && id > 0 {
+				if r.recorded && id > 0 && !t.own {
 					r.asked("TimerRemove", trace.Args{"timerId": id})
 				}
 			}
@@ -728,10 +728,11 @@ func (r *Runtime) registerCore() {
 		if depth > deepTimer {
 			d = max(d, deepDelay)
 		}
+		own := len(a) > 3 && a[3] == true
 		r.timerSeq++
-		heap.Push(&r.timers, &timer{id: id, seq: r.timerSeq, due: r.clock.Now() + d, interval: d, repeat: repeat, depth: depth,
+		heap.Push(&r.timers, &timer{id: id, own: own, seq: r.timerSeq, due: r.clock.Now() + d, interval: d, repeat: repeat, depth: depth,
 			task: r.v8iso.ScheduleFor(repeat, "setTimeout", "setInterval", "requestIdleCallback")})
-		if r.recorded && id > 0 {
+		if r.recorded && id > 0 && !own {
 			r.asked("TimerInstall", trace.Args{"timerId": id, "timeout": ms, "singleShot": !repeat})
 		}
 		return nil, nil
@@ -784,7 +785,7 @@ func (r *Runtime) runDue() bool {
 		} else {
 			r.timerDepth = depth
 			fire := func() { r.v8iso.Run(t.task, func() { r.Call("__fireTimer", t.id) }) }
-			if r.recorded && t.id > 0 {
+			if r.recorded && t.id > 0 && !t.own {
 				r.task(func() { r.during("TimerFire", trace.Args{"timerId": t.id}, fire) })
 			} else {
 				r.task(fire)
@@ -799,6 +800,12 @@ func (r *Runtime) runDue() bool {
 // Task is the function of the prelude that calls another in a task of its own.
 func (r *Runtime) Task() value.Value {
 	f, _ := r.internalVal.Obj().Get("__task")
+	return f
+}
+
+// FetchTrack is __fetchTrack of the prelude, which gets the file of a <track>.
+func (r *Runtime) FetchTrack() value.Value {
+	f, _ := r.internalVal.Obj().Get("__fetchTrack")
 	return f
 }
 

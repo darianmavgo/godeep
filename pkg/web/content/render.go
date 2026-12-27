@@ -99,6 +99,7 @@ type Options struct {
 	turn                func(*Page, func()) bool // see Page.turn
 	forFrame            *frame                   // that shows it, in the page around
 	frameOf             *Page
+	seat                seat
 	noPopups            bool
 	boundPopups         bool // its sandbox counts for windows that it opens too
 	noDownloads         bool
@@ -126,19 +127,19 @@ type Options struct {
 	above               func() bool // for a frame: see Page.heard
 	ruled, given        bool
 	onUsed              func(origin string)
-	leaveHeard          *atomic.Bool                                    // see Page.leaveHeard
-	Opaque              bool                                            // a sandbox whose origin is no other's
-	IframeDepth         int                                             // how many pages it is in
-	frameIn             *Page                                           // the nearest of them
-	around              []string                                        // their addresses
-	ancestors           []string                                        // their origins, the nearest first
-	maker               *url.URL                                        // see clientURL
-	place               *tabWindow                                      // that the page is in, nil for one of its own
-	onConsole           func(level, text, source string)                // is told of each line of the console
-	onNote              func(source, level, text, url string, line int) // is told of each of the browser's own
-	Failure             error                                           // that the page is there to explain: it is the browser's own
-	onSocket            func(SocketEvent)                               // is told of the web sockets, in place of those that watch the page
-	onIssue             func(Issue)                                     // is told of each issue, for the page around a frame
+	leaveHeard          *atomic.Bool                     // see Page.leaveHeard
+	Opaque              bool                             // a sandbox whose origin is no other's
+	IframeDepth         int                              // how many pages it is in
+	frameIn             *Page                            // the nearest of them
+	around              []string                         // their addresses
+	ancestors           []string                         // their origins, the nearest first
+	maker               *url.URL                         // see clientURL
+	place               *tabWindow                       // that the page is in, nil for one of its own
+	onConsole           func(level, text, source string) // is told of each line of the console
+	onNote              func(ConsoleEntry)               // is told of each of the browser's own
+	Failure             error                            // that the page is there to explain: it is the browser's own
+	onSocket            func(SocketEvent)                // is told of the web sockets, in place of those that watch the page
+	onIssue             func(Issue)                      // is told of each issue, for the page around a frame
 	// Prepare, if set, runs in the page's empty script engine before its own scripts
 	// do: a page of the browser itself gets its functions there. Frames don't have it.
 	Prepare func(*Page) error
@@ -222,6 +223,7 @@ type Result struct {
 type Page struct {
 	notes       []ConsoleEntry // what the browser itself says (see WatchNotes)
 	notesGone   int
+	unread      map[string]string // the requests of failedload.go, by address
 	noteWatch   map[int]func(ConsoleEntry)
 	noteWatches int
 
@@ -241,6 +243,7 @@ type Page struct {
 	other             press // of the middle or right button
 	sel               selection
 	lights            lights
+	misspelled        []*Misspelled
 	edits             byNode[*edit]
 	key               keyNow
 	blobs             map[string]bool                   // the addresses scripts made for blobs and still hold
@@ -369,6 +372,7 @@ type Page struct {
 	unshowns            int                    // counts them
 	pictured            bool                   // the pictures that styles had at first have been asked for
 	attemptedImages     map[string]bool        // the pictures of backgrounds and masks that have been asked for
+	toldData            map[string]bool        // see tellsOnce
 	sheets              sheets
 	fetcher             *fetch.Fetcher
 	store               *settings.Store
@@ -461,6 +465,7 @@ type Page struct {
 	frameDirty          bool
 	dirtyWhy            string
 	retexted            []*dom.Node // what TextChanged was told of since the last styles
+	rekidded            []*dom.Node // what KidsChanged was told of since then
 	shifted             float64     // TakeShift
 	svgCache            map[*dom.Node]svgState
 	svgHits             svgHits // see svgPart
@@ -487,6 +492,7 @@ type Page struct {
 	resized             bool // its scripts are still to hear of a new size
 	viewportH           float64
 	scrollX             float64
+	pinned              bool // what is fixed to the window has been moved by scrollX
 	scrollY             float64
 	skipExternalScripts bool
 	wallClock           bool
@@ -560,11 +566,11 @@ type Page struct {
 	ancestors                             []string // the origins of the pages around it, the nearest first
 	maker                                 *url.URL // where the page around it came from
 	place                                 *tabWindow
-	onConsole                             func(level, text, source string)                // is told of each line of the console
-	onNote                                func(source, level, text, url string, line int) // is told of each of the browser's own
-	prepare                               func(*Page) error                               // see Options.Prepare
-	onBegins                              func(*Page) func(bool)                          // see Options.Begins
-	begun                                 func(bool)                                      // what that returned
+	onConsole                             func(level, text, source string) // is told of each line of the console
+	onNote                                func(ConsoleEntry)               // is told of each of the browser's own
+	prepare                               func(*Page) error                // see Options.Prepare
+	onBegins                              func(*Page) func(bool)           // see Options.Begins
+	begun                                 func(bool)                       // what that returned
 	manifest                              siteManifest
 	request                               string            // see Request
 	onSocket                              func(SocketEvent) // see Options.onSocket
@@ -600,6 +606,7 @@ type Page struct {
 
 	forFrame    *frame // that it is for, in the page around; see engines.go
 	frameOf     *Page
+	seat        seat
 	numbers     *v8.Numbers // of the scripts here and in the frames
 	engineWatch []*func(sub *Page, came bool)
 	frameSaid   []*js.Message
@@ -1072,7 +1079,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	if out.place == nil {
 		out.place = newWindowTree()
 	}
-	out.forFrame, out.frameOf = opt.forFrame, opt.frameOf
+	out.forFrame, out.frameOf, out.seat = opt.forFrame, opt.frameOf, opt.seat
 	if opt.turn != nil {
 		out.turn = func(do func()) bool { return opt.turn(out, do) }
 	}

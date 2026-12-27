@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/binary"
 	"fmt"
 	"strings"
@@ -10,7 +11,9 @@ import (
 
 	"godeep/assets/dtb"
 	"godeep/board/goboot"
+	"godeep/pkg/bootslot"
 	"godeep/pkg/goboot/adtx"
+	"godeep/pkg/goboot/boothealth"
 	"godeep/pkg/goboot/chainload"
 	"godeep/pkg/goboot/menu"
 	"godeep/pkg/goboot/netslot"
@@ -46,7 +49,8 @@ func runPayloads(pl *platform, base uint64, set *payload.Set) {
 			say("boot: no device tree for %s among payloads or built-in\n", pl.compat())
 			return
 		}
-		if err := bootKernel(pl, set.Kernel, dtData, set.Initrd, set.Chosen, false); err != nil {
+		armWDT := !hasBootArg(set.Chosen, "godeep.nowdt")
+		if err := bootKernel(pl, set.Kernel, dtData, set.Initrd, set.Chosen, false, armWDT); err != nil {
 			say("boot: %v\n", err)
 		}
 	}
@@ -282,9 +286,87 @@ func bootFromDisk(pl *platform, set *payload.Set) error {
 		targetInitrd = ""
 	}
 
+	isGoDeep := isGoDeepTarget(targetKernel, targetInitrd, consoleOnFB)
+	noRevert := hasBootArg(chosen, "godeep.norevert")
+	armWDT := isGoDeep && !hasBootArg(chosen, "godeep.nowdt")
+
+	// Crash-detection and auto-revert for GoDeep boots (skipped for try_once,
+	// Linux/Omarchy, and explicit godeep.norevert).
+	var healthRec boothealth.Record
+	targetID := boothealth.TargetID(d.PartLabel(targetPart), targetKernel)
+	if !tryConsumed && isGoDeep && !noRevert {
+		if rawH, herr := d.ReadFile("GODEEPDATA", boothealth.RelPath); herr == nil {
+			healthRec = boothealth.Parse(rawH)
+		}
+		dec := boothealth.Decide(healthRec, targetID, 0)
+		if dec.Action == boothealth.ActionFallback {
+			say("boot: CRASH DETECTED — %s; reverting to stable\n", dec.Reason)
+			if cand, ok := boothealth.PickFallback(targetID, dec.Next.Tried, fallbackCandidates(d)); ok {
+				if cand.Loader != "" {
+					return activateStableLoader(pl, &d, dec.Next, cand, targetID, dec.Reason)
+				}
+				say("boot: reverting to fallback %s (%s)\n", cand.Title, cand.ID)
+				nextRec := boothealth.RecordFallback(dec.Next, targetID, cand.ID, dec.Reason, false)
+				writeBootHealth(pl, &d, nextRec)
+				healthRec = nextRec
+				targetPart = cand.Part
+				targetKernel = cand.Image
+				targetDTB = ""
+				targetInitrd = ""
+				targetID = cand.ID
+			} else {
+				say("boot: no stable fallback available; retrying %s\n", targetID)
+				writeBootHealth(pl, &d, dec.Next)
+				healthRec = dec.Next
+			}
+		} else {
+			if dec.Reason != "" {
+				say("boot: WARNING — %s\n", dec.Reason)
+			}
+			writeBootHealth(pl, &d, dec.Next)
+			healthRec = dec.Next
+		}
+	}
+
+	ks, dtbBytes, initrd, dtbLabel, klen, err := loadBootTarget(pl, d, targetPart, targetKernel, targetDTB, targetInitrd)
+	if err != nil && isGoDeep && !noRevert {
+		say("boot: %s failed to load (%v) — reverting to stable immediately\n", targetKernel, err)
+		cands := fallbackCandidates(d)
+		tried := append([]string(nil), healthRec.Tried...)
+		tried = append(tried, targetID)
+		for {
+			cand, ok := boothealth.PickFallback(targetID, tried, cands)
+			if !ok {
+				break
+			}
+			tried = append(tried, cand.ID)
+			if cand.Loader != "" {
+				return activateStableLoader(pl, &d, healthRec, cand, targetID, "load error: "+err.Error())
+			}
+			say("boot: trying fallback %s (%s)\n", cand.Title, cand.ID)
+			fks, fdtb, finitrd, fdtbLabel, fklen, ferr := loadBootTarget(pl, d, cand.Part, cand.Image, "", "")
+			if ferr != nil {
+				say("boot: fallback %s also failed to load (%v)\n", cand.ID, ferr)
+				continue
+			}
+			nextRec := boothealth.RecordFallback(healthRec, targetID, cand.ID, "load error: "+err.Error(), false)
+			writeBootHealth(pl, &d, nextRec)
+			ks, dtbBytes, initrd, dtbLabel, klen, err = fks, fdtb, finitrd, fdtbLabel, fklen, nil
+			targetKernel = cand.Image
+			break
+		}
+	}
+	d.Close() // the kernel starts the SSD's firmware itself
+	if err != nil {
+		return err
+	}
+	say("boot: %s %d bytes (kernel %d), %s %d bytes, initrd %d bytes\n", targetKernel, klen, len(ks.Kernel), dtbLabel, len(dtbBytes), len(initrd))
+	return bootKernel(pl, ks.Kernel, dtbBytes, initrd, chosen, consoleOnFB, armWDT)
+}
+
+func loadBootTarget(pl *platform, d *disk, targetPart, targetKernel, targetDTB, targetInitrd string) (ks *payload.Set, dtbBytes, initrd []byte, dtbLabel string, klen int, err error) {
 	k, err := d.ReadFile(targetPart, targetKernel)
-	var dtbBytes, initrd []byte
-	dtbLabel := "built-in:" + pl.compat()
+	dtbLabel = "built-in:" + pl.compat()
 	if err == nil && targetDTB != "" {
 		if b, derr := d.ReadFile(targetPart, targetDTB); derr == nil {
 			dtbBytes = b
@@ -305,21 +387,126 @@ func bootFromDisk(pl *platform, set *payload.Set) error {
 	if err == nil && targetInitrd != "" {
 		initrd, err = d.ReadFile(targetPart, targetInitrd)
 	}
-	d.Close() // the kernel starts the SSD's firmware itself
 	if err != nil {
-		return err
+		return nil, nil, nil, dtbLabel, 0, err
 	}
-	klen := len(k)
-	ks, err := payload.Walk(k)
+	klen = len(k)
+	ks, err = payload.Walk(k)
 	k = nil // release compressed buffer once unpacked
 	if err != nil {
-		return fmt.Errorf("%s: %v", targetKernel, err)
+		return nil, nil, nil, dtbLabel, klen, fmt.Errorf("%s: %v", targetKernel, err)
 	}
 	if ks.Kernel == nil {
-		return fmt.Errorf("%s holds no arm64 Image", targetKernel)
+		return nil, nil, nil, dtbLabel, klen, fmt.Errorf("%s holds no arm64 Image", targetKernel)
 	}
-	say("boot: %s %d bytes (kernel %d), %s %d bytes, initrd %d bytes\n", targetKernel, klen, len(ks.Kernel), dtbLabel, len(dtbBytes), len(initrd))
-	return bootKernel(pl, ks.Kernel, dtbBytes, initrd, chosen, consoleOnFB)
+	return ks, dtbBytes, initrd, dtbLabel, klen, nil
+}
+
+func ensureDiskWritable(pl *platform, dp **disk) error {
+	if (*dp).writable {
+		return nil
+	}
+	(*dp).Close()
+	wd, err := openDiskWritable(pl)
+	if err != nil {
+		// Reopen read-only so callers can still boot.
+		if rd, rerr := openDisk(pl); rerr == nil {
+			*dp = rd
+		}
+		return err
+	}
+	*dp = wd
+	return nil
+}
+
+func writeBootHealth(pl *platform, dp **disk, rec boothealth.Record) {
+	if err := ensureDiskWritable(pl, dp); err != nil {
+		say("boot: boot_health writable open failed (%v); continuing\n", err)
+		return
+	}
+	if err := (*dp).WriteFile("GODEEPDATA", boothealth.RelPath, boothealth.Format(rec)); err != nil {
+		say("boot: write %s failed (%v); continuing\n", boothealth.RelPath, err)
+	}
+}
+
+func fallbackCandidates(d *disk) []boothealth.Candidate {
+	var out []boothealth.Candidate
+	addImage := func(part, rel, title string) {
+		if d.FileExists(part, rel) {
+			out = append(out, boothealth.Candidate{
+				ID:    boothealth.TargetID(part, rel),
+				Part:  part,
+				Image: rel,
+				Title: title,
+			})
+		}
+	}
+	// 1. Most recently confirmed healthy GoDeep kernel (auto-saved by boothealthd).
+	addImage("GODEEPDATA", boothealth.LastGoodImage, "GoDeep (last good)")
+	// 2. Manually-blessed known-good kernel on GODEEPDATA if present.
+	addImage("GODEEPDATA", boothealth.KnownGoodImage, "GoDeep (known good)")
+	// 3. Explicit stable kernel on GODEEPDATA if present.
+	addImage("GODEEPDATA", boothealth.StableImage, "GoDeep (stable)")
+	// 3. Explicit stable stage-2 loader (BOOTGODEEP1:/godeep/stable.bin).
+	if stableBin, err := d.ReadFile(netslot.Label1, boothealth.StableLoader); err == nil && len(stableBin) > 0 {
+		curBin, _ := d.ReadFile(netslot.Label1, boothealth.ActiveLoader)
+		if !bytes.Equal(curBin, stableBin) {
+			out = append(out, boothealth.Candidate{
+				ID:     boothealth.TargetID(netslot.Label1, boothealth.StableLoader),
+				Part:   netslot.Label1,
+				Loader: boothealth.StableLoader,
+				Title:  "GoDeep (stable.bin)",
+			})
+		}
+	}
+	// 4. A/B ring slots on GODEEPDATA.
+	addImage("GODEEPDATA", bootslot.SlotImage(bootslot.SlotA), "GoDeep (slot-a)")
+	addImage("GODEEPDATA", bootslot.SlotImage(bootslot.SlotB), "GoDeep (slot-b)")
+	return out
+}
+
+func activateStableLoader(pl *platform, dp **disk, prev boothealth.Record, cand boothealth.Candidate, failingTarget, reason string) error {
+	stableBin, err := (*dp).ReadFile(cand.Part, cand.Loader)
+	if err != nil {
+		return fmt.Errorf("read %s:%s: %v", cand.Part, cand.Loader, err)
+	}
+	if err := ensureDiskWritable(pl, dp); err != nil {
+		return fmt.Errorf("writable SSD for stable revert: %v", err)
+	}
+	rec := boothealth.RecordFallback(prev, failingTarget, cand.ID, reason, true)
+	if err := (*dp).WriteFile("GODEEPDATA", boothealth.RelPath, boothealth.Format(rec)); err != nil {
+		say("boot: write %s failed (%v)\n", boothealth.RelPath, err)
+	}
+	if err := (*dp).WriteFile(cand.Part, boothealth.ActiveLoader, stableBin); err != nil {
+		return fmt.Errorf("write %s:%s: %v", cand.Part, boothealth.ActiveLoader, err)
+	}
+	verify, verr := (*dp).ReadFile(cand.Part, boothealth.ActiveLoader)
+	if verr != nil || !bytes.Equal(verify, stableBin) {
+		return fmt.Errorf("verify %s:%s failed after stable revert", cand.Part, boothealth.ActiveLoader)
+	}
+	say("boot: switched %s:%s -> %s (%d bytes); rebooting into stable...\n",
+		cand.Part, boothealth.ActiveLoader, cand.Loader, len(stableBin))
+	(*dp).Close()
+	pl.wdt.Reboot(goboot.Bus())
+	return nil
+}
+
+func isGoDeepTarget(kernelPath, initrd string, consoleOnFB bool) bool {
+	return !consoleOnFB && initrd == "" && strings.Contains(strings.ToLower(kernelPath), "godeep")
+}
+
+func hasBootArg(vars []payload.Var, flag string) bool {
+	for _, v := range vars {
+		if v.Key != "chosen.bootargs" {
+			continue
+		}
+		for _, w := range strings.Fields(v.Value) {
+			if w == flag {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func buildBootMenuConfig(d *disk, specPartUUID string, hasActive bool, active netslot.Slot) *menu.Config {
@@ -356,6 +543,26 @@ func buildBootMenuConfig(d *disk, specPartUUID string, hasActive bool, active ne
 		})
 		seenID[id] = true
 	}
+	// Offer GoDeep stable / last-good fallbacks when present on GODEEPDATA.
+	for _, fb := range []struct {
+		id, title, img string
+	}{
+		{"godeep-lastgood", "GoDeep (last good)", boothealth.LastGoodImage},
+		{"godeep-stable", "GoDeep (stable)", boothealth.StableImage},
+	} {
+		if seenID[fb.id] {
+			continue
+		}
+		if d.FileExists("GODEEPDATA", fb.img) {
+			cfg.Entries = append(cfg.Entries, menu.Entry{
+				ID:     fb.id,
+				Title:  fb.title,
+				Part:   "GODEEPDATA",
+				Kernel: fb.img,
+			})
+			seenID[fb.id] = true
+		}
+	}
 	// Offer Omarchy / Linux BLS entries discovered on the SSD.
 	for _, bls := range d.DiscoverBLS() {
 		if !seenID[bls.ID] {
@@ -375,7 +582,40 @@ func buildBootMenuConfig(d *disk, specPartUUID string, hasActive bool, active ne
 	if hasActive {
 		cfg.Default = "godeep-slot-" + string(active)
 	}
+	// Annotate every GoDeep boot option with its commit ID when available.
+	for i := range cfg.Entries {
+		e := &cfg.Entries[i]
+		if !isGoDeepTarget(e.Kernel, e.Initrd, false) {
+			continue
+		}
+		if c := readEntryCommit(d, e.Part, e.Kernel); c != "" {
+			e.Title = boothealth.FormatMenuTitle(e.Title, c)
+		}
+	}
 	return cfg
+}
+
+func readEntryCommit(d *disk, partID, kernelPath string) string {
+	dir := strings.TrimPrefix(kernelPath, "/")
+	if idx := strings.LastIndexByte(dir, '/'); idx >= 0 {
+		dir = dir[:idx]
+	} else {
+		dir = ""
+	}
+	join := func(name string) string {
+		if dir == "" {
+			return name
+		}
+		return dir + "/" + name
+	}
+	for _, name := range []string{"commit", "info.txt"} {
+		if b, err := d.ReadFile(partID, join(name)); err == nil {
+			if c := boothealth.ParseCommitInfo(b); c != "" {
+				return c
+			}
+		}
+	}
+	return ""
 }
 
 func setChosenVar(vars []payload.Var, key, val string) []payload.Var {

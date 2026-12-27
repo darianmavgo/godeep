@@ -286,7 +286,7 @@ func TestLog(t *testing.T) {
 	p := newProbe(t, `<body><script src="gone.js"></script></body>`)
 	p.call("Log.enable", "")
 	l := p.events("Log.entryAdded")
-	if len(l) != 2 || at(l[1], "entry.source") != "security" || at(l[1], "entry.networkRequestId") != at(l[0], "entry.networkRequestId") || at(l[0], "entry.source") != "network" || at(l[0], "entry.level") != "error" || !strings.HasSuffix(fmt.Sprint(at(l[0], "entry.url")), "/gone.js") ||
+	if len(l) != 2 || at(l[1], "entry.source") != "security" || at(l[1], "entry.networkRequestId") != nil || !strings.HasSuffix(fmt.Sprint(at(l[1], "entry.url")), "/") || at(l[0], "entry.source") != "network" || at(l[0], "entry.level") != "error" || !strings.HasSuffix(fmt.Sprint(at(l[0], "entry.url")), "/gone.js") ||
 		at(l[0], "entry.text") != "Failed to load resource: the server responded with a status of 404 (Not Found)" {
 		t.Error(l)
 	}

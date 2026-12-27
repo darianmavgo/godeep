@@ -34,6 +34,7 @@ type Box struct {
 	Margin      [4]float64
 	Focused     bool
 	Pinned      bool        // it stays in place when the page scrolls
+	across      float64     // how far PinAcross has moved it
 	end         margins     // those at the bottom of what is in it, which stick out of it
 	abs         []*absChild // the elements out of the flow that are placed in it
 	CaretX      float64
@@ -85,7 +86,6 @@ type Box struct {
 	from     *call   // how it was laid out
 	shut     shell   // whose what is in it is, until it is opened
 	known    *memory // of the root
-	leans    [2]lean // what its first and last lines said of where it stands
 	empties  []spot  // inline elements that aren't on a line, since that would have nothing on it
 }
 

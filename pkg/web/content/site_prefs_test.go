@@ -192,6 +192,7 @@ func TestSitePermissionAutoplay(t *testing.T) {
 			Fetcher:        f,
 			Permissions:    perms,
 			NoJS:           true,
+			Engaged:        func(*url.URL) bool { return false },
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -200,14 +201,18 @@ func TestSitePermissionAutoplay(t *testing.T) {
 		return p.maySound()
 	}
 
-	if got := check("allow", ""); got != soundFree {
-		t.Fatalf("default allow: got %d, want soundFree (%d)", got, soundFree)
+	if got := check("allow", ""); got != soundNever {
+		t.Fatalf("default allow, before a click: got %d, want soundNever (%d)", got, soundNever)
 	}
 	if got := check("block", ""); got != soundNever {
 		t.Fatalf("default block: got %d, want soundNever (%d)", got, soundNever)
 	}
 	if got := check("block", "granted"); got != soundFree {
 		t.Fatalf("block+granted: got %d, want soundFree (%d)", got, soundFree)
+	}
+	// The default also comes as the site's answer. It leaves Chromium's rules in force.
+	if got := check("allow", "granted"); got != soundNever {
+		t.Fatalf("allow+granted, before a click: got %d, want soundNever (%d)", got, soundNever)
 	}
 	if got := check("allow", "denied"); got != soundNever {
 		t.Fatalf("allow+denied: got %d, want soundNever (%d)", got, soundNever)

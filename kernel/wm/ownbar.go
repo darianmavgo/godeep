@@ -22,11 +22,15 @@ func (w *Window) SetOwnBar(ctx context.Context, free image.Rectangle) error {
 			return
 		}
 		was := w.outer()
+		wasContent := w.content().Size()
 		if !w.own.on && w.slot.Empty() {
+			if w.floating && w.fullscreen == 0 && w.titleH() > 0 {
+				w.slot = w.frame()
+			}
 			w.at.Y -= w.titleH() // its upper edge stays where it is
 		}
 		w.own = ownBar{on: true, free: free}
-		if now := w.outer(); now != was {
+		if now := w.outer(); now != was || w.content().Size() != wasContent {
 			w.m.damage = w.m.damage.Union(was).Union(now)
 			w.notifyResize()
 		}
