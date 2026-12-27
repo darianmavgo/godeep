@@ -9,6 +9,7 @@ import (
 	"unicode/utf16"
 
 	"godeep/pkg/web/cookies"
+	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
 )
@@ -30,6 +31,7 @@ type Issue struct {
 	Sheet      error  // why the style sheet at URL didn't load, which In has asked for at By
 	By         place
 	In         *Page
+	Rule       *css.WrongRule // of the sheet at URL, at Line and Col
 
 	Request  string // the ID of the request, or ""
 	URL      string
@@ -46,6 +48,12 @@ type Issue struct {
 // FormsThere reports whether the document is all there, so that its forms can be looked
 // at. An Issue with Forms has said so.
 func (p *Page) FormsThere() bool { return p.formsThere }
+
+// SheetIssue notes that a rule of the sheet at address is wrong, which the tools find
+// out as they read it. The place counts from 1.
+func (p *Page) SheetIssue(r css.WrongRule, address string, line, col int) {
+	p.addIssue(Issue{Rule: &r, In: p, URL: address, Line: line, Col: col})
+}
 
 func (p *Page) formsCome() {
 	p.formsThere = true

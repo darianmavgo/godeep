@@ -58,6 +58,7 @@ type request struct {
 func newNetwork(s *Session) Part {
 	n := &network{s: s, open: map[string]*request{}, page: s.LoaderID()}
 	n.icons.n = n
+	s.bodyOf = n.body
 	return Part{
 		Commands: Commands{
 			"enable":                   n.enable,

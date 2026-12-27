@@ -106,11 +106,13 @@ public sealed class GoDeepPipeClient : IAsyncDisposable
     /// (pkg/hostipc SSHForwardPort). Then no local godeep.exe is started and
     /// Quit never sends daemon.shutdown. null: the local named pipe.
     /// </summary>
-    public static Uri? RemoteEndpoint()
+    public static Uri? RemoteEndpoint() =>
+        ParseRemoteEndpoint(Environment.GetEnvironmentVariable("GODEEP_CONTROL"));
+
+    public static Uri? ParseRemoteEndpoint(string? v)
     {
-        string? v = Environment.GetEnvironmentVariable("GODEEP_CONTROL");
         if (string.IsNullOrWhiteSpace(v)) return null;
-        if (Uri.TryCreate(v, UriKind.Absolute, out var u) && u.Scheme == "tcp" && u.Port > 0) return u;
+        if (Uri.TryCreate(v.Trim(), UriKind.Absolute, out var u) && u.Scheme == "tcp" && !string.IsNullOrEmpty(u.Host) && u.Port > 0) return u;
         throw new InvalidOperationException($"GODEEP_CONTROL={v}: want tcp://HOST:PORT, e.g. tcp://127.0.0.1:5643");
     }
 

@@ -1,0 +1,13 @@
+/a.png "encoding":"png": of 124, png (40,30), its size is told: true 3,5,1,8 6,2,4,4
+/a.png "encoding":"webp": of 124, webp (40,30), its size is told: true 3,5,1,8 6,2,4,4
+/a.png "encoding":"jpeg": of 124, jpeg (40,30), its size is told: true 3,5,1,8 3,1,2,8
+/a.png "encoding":"jpeg","quality":0.5: of 124, jpeg (40,30), its size is told: true 3,5,1,8 3,1,2,8
+/a.png "encoding":"webp","quality":0.5: of 124, webp (40,30), its size is told: true 3,5,1,8 6,2,4,4
+/a.png "encoding":"png","sizeOnly":true: of 124, only the size: true
+/a.png "encoding":"gif": -32602 Invalid encoding
+/a.png "quality":1: -32602 Invalid parameters
+/none "encoding":"gif": -32602 Invalid encoding
+/none "encoding":"png": -32000 No resource with given identifier found
+/broken.png "encoding":"png": -32000 Could not encode image with given settings
+/text "encoding":"png": -32000 Failed to decode original image
+/a.png "encoding":"webp","quality":7: of 124, webp (40,30), its size is told: true 3,5,1,8 6,2,4,4

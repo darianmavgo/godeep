@@ -25,7 +25,7 @@ public sealed record ParsedTable(IReadOnlyList<string> Columns, IReadOnlyList<st
 /// </summary>
 public static partial class TextTable
 {
-    [GeneratedRegex(@"\x1B\[[0-9;?]*[ -/]*[@-~]|\x1B\][^\x07]*\x07|\x1B[()][0-9A-Za-z]")]
+    [GeneratedRegex(@"\x1B\[[0-?]*[ -/]*[@-~]|\x1B\][^\x07\x1B]*(?:\x07|\x1B\\)|\x1B[()][0-9A-Za-z]|\x1B[=><78cDEHM]")]
     private static partial Regex AnsiRegex();
 
     public static string StripAnsi(string s) =>
