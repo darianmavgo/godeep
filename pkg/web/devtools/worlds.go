@@ -37,12 +37,12 @@ type binding struct {
 	world string // only in the worlds of that name; "": in the page's own
 }
 
-// all are the worlds of the page shown, its own first.
+// all are the worlds of the page shown and its frames: its own first, then theirs.
 func (r *scripts) all() []*world {
 	if r.w == nil {
 		return nil
 	}
-	return append([]*world{r.w}, r.others...)
+	return append(r.mains(), r.others...)
 }
 
 // at is the world with an id, or nil.
@@ -58,17 +58,20 @@ func (r *scripts) at(id int) *world {
 // newWorld makes a world for the page shown, in its engine.
 func (r *scripts) newWorld(p *content.Page, in *v8.Inspector) *world {
 	r.worlds++
+	if r.stack != 0 {
+		p.Runtime.SetStackSize(r.stack)
+	}
 	return &world{id: r.worlds, page: p, in: in, objects: map[int]object{}, groups: map[string][]int{}, next: &r.objects, bound: map[string]func(string){}}
 }
 
-// other finds the isolated world of that name, or makes it.
-func (r *scripts) other(name string) (*world, error) {
-	main, err := r.world()
+// other finds the isolated world of that name in p, or makes it.
+func (r *scripts) other(p *content.Page, name string) (*world, error) {
+	main, err := r.of(p)
 	if err != nil {
 		return nil, err
 	}
 	for _, w := range r.others {
-		if w.name == name {
+		if w.name == name && w.page == main.page {
 			return w, nil
 		}
 	}
@@ -98,19 +101,19 @@ func (r *scripts) other(name string) (*world, error) {
 
 // announce tells of a world, and gives it its bindings.
 func (r *scripts) announce(w *world) {
-	if !r.on {
+	if !r.on || r.quiet {
 		return
 	}
-	f := r.s.frame()
+	frame, origin := r.frameOf(w)
 	kind := "default"
 	if w.own != nil {
 		kind = "isolated"
 	}
-	e := map[string]any{"id": w.id, "origin": f.SecurityOrigin, "name": w.name, "uniqueId": r.unique(w)}
+	e := map[string]any{"id": w.id, "origin": origin, "name": w.name, "uniqueId": r.unique(w)}
 	if i := r.s.worker(); i != nil { // which is in no frame
 		e["origin"], e["name"] = i.Address()
 	} else {
-		e["auxData"] = map[string]any{"isDefault": w.own == nil, "type": kind, "frameId": f.ID}
+		e["auxData"] = map[string]any{"isDefault": w.own == nil, "type": kind, "frameId": frame}
 	}
 	r.s.Event("Runtime.executionContextCreated", map[string]any{"context": e})
 	for _, b := range r.bindings {
@@ -120,9 +123,9 @@ func (r *scripts) announce(w *world) {
 	}
 }
 
-// runApart runs a client's script in the world of that name.
-func (r *scripts) runApart(a apart) error {
-	w, err := r.other(a.world)
+// runApart runs a client's script in the world of that name in p.
+func (r *scripts) runApart(a apart, p *content.Page) error {
+	w, err := r.other(p, a.world)
 	if err != nil {
 		return err
 	}
@@ -148,7 +151,10 @@ func (r *scripts) addApart(in apart, now bool) (stop func(), err error) {
 	a := &in
 	r.aparts = append(r.aparts, a)
 	if now && r.s.page != nil {
-		err = r.runApart(*a)
+		err = r.runApart(*a, r.s.page)
+		for _, w := range r.frames {
+			err = errors.Join(err, r.runApart(*a, w.page))
+		}
 	}
 	return func() { r.aparts = slices.DeleteFunc(r.aparts, func(b *apart) bool { return a == b }) }, err
 }
@@ -209,10 +215,11 @@ func (r *scripts) isolated(c *Call) (any, error) {
 	if err := need(c, "frameId"); err != nil {
 		return nil, err
 	}
-	if in.Frame != r.s.FrameID() {
+	p := r.framed(in.Frame)
+	if p == nil {
 		return nil, errors.New("No frame for given id found")
 	}
-	w, err := r.other(in.Name)
+	w, err := r.other(p, in.Name)
 	if err != nil {
 		return nil, err
 	}

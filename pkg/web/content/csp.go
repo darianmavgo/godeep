@@ -281,6 +281,7 @@ func (p *Page) evalMay(quiet bool) bool {
 		return true
 	}
 	blocked.Quiet = quiet
+	p.stopsAt("scriptBlockedByCSP", blocked.Rule())()
 	return p.violated(p.askedAt(nil))(blocked, seen) == nil
 }
 

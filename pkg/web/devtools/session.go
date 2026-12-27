@@ -266,14 +266,10 @@ type Session struct {
 	sampler *js.Sampler // see profiler.go
 	device  *emulation
 	nodes   *Nodes
+	breaks  *breaker
 	over    bool
 	files   streams
 	direct  atomic.Pointer[Commands] // of all parts, by their whole names
-
-	// Pause has the script that runs pause now and returns when it goes on; PauseNext has it
-	// pause at its next statement. reason and data are those of Debugger.paused. Debugger
-	// sets both while it is enabled.
-	Pause, PauseNext func(reason string, data map[string]any)
 
 	queueMu sync.Mutex
 	queue   []order

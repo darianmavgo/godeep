@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -33,11 +34,12 @@ type asker interface {
 
 // names gives what is different in each run the same name in all.
 type names struct {
-	scripts map[string]string
-	site    string
-	backend map[string]string // to B1
-	frames  map[string]string // to F1
-	nodes   map[string]string // to N1, after a step "load": until then they are the same
+	scripts  map[string]string
+	site     string
+	backend  map[string]string // to B1
+	frames   map[string]string // to F1
+	contexts map[string]string
+	nodes    map[string]string // to N1, after a step "load": until then they are the same
 }
 
 func (l *names) short(of map[string]string, letter, v string) string {
@@ -86,6 +88,10 @@ func (l *names) plain(t *testing.T, m string) string {
 					if id != "0" {
 						v[k] = l.short(l.scripts, "S", id)
 					}
+				case "uniqueId", "executionContextUniqueId":
+					v[k] = l.short(l.contexts, "U", id)
+				case "timestamp":
+					v[k] = "T"
 				case "frameId":
 					v[k] = l.short(l.frames, "F", id)
 				default:
@@ -173,8 +179,12 @@ func byName(c asker, root int, step string, plain func([]string) string) (string
 		l := c.do("Runtime.evaluate", string(q))
 		say(c.do("DOMDebugger.getEventListeners", `{"objectId":`+strconv.Quote(last(l).Result.Result.ObjectID)+strings.TrimSuffix(", "+more, ", ")+strings.Repeat("}", 1-strings.Count(more, "}"))))
 	case what == "FIND":
-		q, _ := json.Marshal(rest)
-		l := c.do("DOM.performSearch", `{"query":`+string(q)+`}`)
+		text, more, has := strings.Cut(rest, ` {"include`)
+		if has {
+			more = `,"include` + strings.TrimSuffix(more, "}")
+		}
+		q, _ := json.Marshal(text)
+		l := c.do("DOM.performSearch", `{"query":`+string(q)+more+`}`)
 		m := last(l).Result
 		fmt.Fprintf(&b, "%d found\n", m.ResultCount)
 		if m.ResultCount > 0 {
@@ -203,7 +213,7 @@ func byName(c asker, root int, step string, plain func([]string) string) (string
 func like(t *testing.T, name string, pages map[string]string, steps ...string) {
 	at := site(t, pages)
 	say := func(c asker) string {
-		l := &names{site: at, backend: map[string]string{}, frames: map[string]string{}, scripts: map[string]string{}}
+		l := &names{site: at, backend: map[string]string{}, frames: map[string]string{}, contexts: map[string]string{}, scripts: map[string]string{}}
 		var b strings.Builder
 		root := 1
 		// Whether something can be scrolled is told with the next picture, whenever that is: it
@@ -211,6 +221,14 @@ func like(t *testing.T, name string, pages map[string]string, steps ...string) {
 		var later []string
 		plain := func(got []string) string {
 			var b strings.Builder
+			// Chromium tells of a frame's context before or after its element, as it comes.
+			of := func(m string) int {
+				if strings.Contains(m, `"Runtime.executionContextCreated"`) || strings.Contains(m, `"Runtime.executionContextDestroyed"`) {
+					return 0
+				}
+				return 1
+			}
+			slices.SortStableFunc(got, func(a, b string) int { return of(a) - of(b) })
 			for _, m := range got {
 				if strings.Contains(m, `"DOM.scrollableFlagUpdated"`) {
 					later = append(later, m)

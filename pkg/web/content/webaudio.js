@@ -1124,6 +1124,7 @@
         if (s.state !== "suspended" || s.byUser) return;
         if (no) warnBarred(); else runs(this);
       };
+      host("atPlace", "audioContextCreated");
       if (!barred(s)) runs(this); // at once, and its statechange comes later
     }
     get baseLatency() { return (host("soundRate") ?? 48000) / 100 / stateOf(this).rate; }
@@ -1137,6 +1138,7 @@
         const s = stateOf(this);
         if (s.state === "closed") return closed("close");
         audio("end", s.h);
+        host("atPlace", "audioContextClosed");
         return new Promise((ok) => task(() => {
           becomes(this, "closed");
           s.cleared = true;
@@ -1165,6 +1167,7 @@
       return trying(() => {
         const s = stateOf(this);
         if (s.state === "closed") return closed("resume");
+        host("atPlace", "audioContextResumed");
         s.byUser = false;
         return new Promise((ok, no) => {
           s.waits.push([ok, no]);
@@ -1193,6 +1196,7 @@
         if (s.state === "closed") return closed("suspend");
         s.byUser = true;
         becomes(this, "suspended");
+        host("atPlace", "audioContextSuspended");
       });
     }
   }

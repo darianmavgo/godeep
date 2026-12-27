@@ -31,6 +31,10 @@ type scripts struct {
 	nodes    []*dom.Node // $0 to $4
 	compiled map[int]*v8.Code
 	bindings []binding
+	frames   []*world // of the pages in its frames
+	unframe  func()   // ends the watch for those
+	quiet    bool     // begin tells of them all together
+	stack    int      // of setMaxCallStackSizeToCapture; 0: as many as usual
 	others   []*world // isolated ones of the page shown
 	aparts   []*apart // scripts for those of new documents
 	size     uint64   // what heap said last, of counted, which it asks again after count
@@ -72,6 +76,7 @@ func newRuntime(s *Session) Part {
 }
 
 var errRuntimeOff = errors.New("Runtime agent is not enabled")
+var errNoContext = errors.New("Cannot find default execution context")
 
 func (r *scripts) setStackSize(c *Call) (any, error) {
 	var in struct {
@@ -86,12 +91,11 @@ func (r *scripts) setStackSize(c *Call) (any, error) {
 	if !r.on {
 		return nil, errRuntimeOff
 	}
-	if r.w != nil {
-		n := in.Size
-		if n == 0 {
-			n = -1
-		}
-		r.w.page.Runtime.SetStackSize(n)
+	if r.stack = in.Size; r.stack == 0 {
+		r.stack = -1
+	}
+	for _, w := range r.mains() {
+		w.page.Runtime.SetStackSize(r.stack)
 	}
 	return nil, nil
 }
@@ -107,7 +111,7 @@ func (r *scripts) needsOn(*Call) (any, error) {
 func (r *scripts) world() (*world, error) {
 	p := r.s.page
 	if p == nil {
-		return nil, errors.New("Cannot find default execution context")
+		return nil, errNoContext
 	}
 	if r.w != nil && r.w.page == p {
 		return r.w, nil
@@ -119,17 +123,30 @@ func (r *scripts) world() (*world, error) {
 		h.engine(p.Runtime.V8())
 	}
 	r.w = r.newWorld(p, newInspector(p.Runtime))
+	r.watchFrames(p)
 	return r.w, nil
 }
 
 func (r *scripts) leave() {
-	if r.w != nil && r.w.stop != nil {
-		r.w.stop()
+	if r.unframe != nil {
+		r.unframe()
+		r.unframe = nil
 	}
+	r.deaf()
 	for _, w := range r.all() {
 		clear(w.bound)
 	}
-	r.w, r.others, r.counted = nil, nil, nil
+	r.w, r.frames, r.others, r.counted = nil, nil, nil, nil
+}
+
+// deaf ends what listen began.
+func (r *scripts) deaf() {
+	for _, w := range r.mains() {
+		if w.stop != nil {
+			w.stop()
+			w.stop = nil
+		}
+	}
 }
 
 func (r *scripts) page(*content.Page) {
@@ -144,7 +161,13 @@ func (r *scripts) page(*content.Page) {
 		return
 	}
 	for _, a := range r.aparts {
-		_ = r.runApart(*a)
+		for _, w := range append([]*world{nil}, r.frames...) {
+			p := r.s.page
+			if w != nil {
+				p = w.page
+			}
+			_ = r.runApart(*a, p)
+		}
 	}
 }
 
@@ -160,40 +183,28 @@ func (r *scripts) disable(*Call) (any, error) {
 	if r.on {
 		r.on, r.bindings = false, nil
 		clear(r.compiled)
-		if r.w != nil && r.w.stop != nil {
-			r.w.stop()
-			r.w.stop = nil
-		}
+		r.deaf()
 		for _, w := range r.all() {
 			clear(w.objects)
 			clear(w.groups)
 			clear(w.bound)
 			w.last = value.Undefined()
 		}
-		r.s.Event("Runtime.executionContextsCleared", nil)
 	}
 	return nil, nil
 }
 
 // begin tells of the page's world, and of what its scripts have said.
 func (r *scripts) begin() {
-	w, err := r.world()
-	if err != nil {
+	r.quiet = true
+	_, err := r.world()
+	if r.quiet = false; err != nil {
 		return
 	}
-	for _, w := range r.all() {
+	for _, w := range slices.Backward(r.all()) {
 		r.announce(w)
 	}
-	before, stop := w.page.Runtime.Watch(&js.Watcher{
-		Said: func(m *js.Message) { r.said(w, m, true) },
-		Revoked: func(m *js.Message) {
-			r.s.Event("Runtime.exceptionRevoked", map[string]any{"reason": "Handler added to rejected promise", "exceptionId": m.ID})
-		},
-	})
-	w.stop = stop
-	for _, m := range before {
-		r.said(w, m, false)
-	}
+	r.earlier()
 }
 
 func (r *scripts) unique(w *world) string { return r.s.LoaderID() + "." + strconv.Itoa(w.id) }
@@ -208,6 +219,9 @@ func (r *scripts) said(w *world, m *js.Message, previewed bool) {
 			d := &exceptionDetails{ID: m.ID, Text: m.Text, Line: max(m.Line, 0), Column: max(m.Column, 0), URL: m.URL, Stack: trace(rt, m.Frames), World: w.id}
 			if m.Script != nil {
 				d.Script = strconv.Itoa(m.Script.ID)
+			}
+			if len(m.Frames) > 0 { // where the error was made, not where it was thrown
+				d.Line, d.Column, d.Script = m.Frames[0].Line, m.Frames[0].Column, strconv.Itoa(m.Frames[0].Script.ID)
 			}
 			if len(m.Args) > 0 {
 				d.Exception, _ = w.remote(m.Args[0], "console", wrapAs(false, previewed))
@@ -808,6 +822,10 @@ func (r *scripts) runScript(c *Call) (result any, err error) {
 func (r *scripts) discard(*Call) (any, error) {
 	if r.s.page != nil && r.s.page.Runtime != nil {
 		r.s.page.Runtime.ForgetMessages()
+		r.s.page.ForgetSaid()
+		for _, w := range r.frames {
+			w.page.Runtime.ForgetMessages()
+		}
 	}
 	return nil, nil
 }
@@ -819,6 +837,9 @@ func (r *scripts) heap(*Call) (any, error) {
 		r.size = 0
 	} else if start := time.Now(); r.counted != p.Runtime || start.After(r.count) {
 		r.size, r.counted = p.Runtime.Size(), p.Runtime
+		for _, w := range r.frames {
+			r.size += w.page.Runtime.Size()
+		}
 		r.count = start.Add(20 * time.Since(start))
 	}
 	return map[string]any{"usedSize": r.size, "totalSize": r.size, "embedderHeapUsedSize": 0, "backingStorageSize": 0}, nil
@@ -991,7 +1012,7 @@ func (r *scripts) asked(ctx context.Context, w *world, a []value.Value) value.Va
 		return w.last
 	case "node":
 		if i := int(arg(1).ToNumber()); i < len(r.nodes) {
-			v, _ := w.page.Runtime.NodeValue(ctx, r.nodes[i])
+			v, _ := w.page.NodeValue(ctx, r.nodes[i], r.s.Nodes().Page(r.nodes[i]))
 			return v
 		}
 	case "name", "role":
@@ -1043,23 +1064,14 @@ func (s *Session) InspectNode(n *dom.Node) {
 	r.nodes = append([]*dom.Node{n}, r.nodes[:min(len(r.nodes), 4)]...)
 }
 
-// NodeObject is n as a value of the page's scripts, for commands such as
+// NodeObject is n as a value of the scripts of its page, for commands such as
 // DOM.resolveNode. The object belongs to the group.
 func (s *Session) NodeObject(n *dom.Node, group string) (o *RemoteObject, err error) {
-	w, err := s.run.world()
+	w, err := s.run.of(s.Nodes().Page(n))
 	if err != nil {
 		return nil, err
 	}
-	if w.page.Runtime == nil { // it has closed
-		return nil, errors.New("Cannot find default execution context")
-	}
-	w.page.Runtime.Do(false, 0, func(ctx context.Context) {
-		var v value.Value
-		if v, err = w.page.Runtime.NodeValue(ctx, n); err == nil {
-			o, err = w.remote(v, group, idOnly)
-		}
-	})
-	return o, err
+	return s.run.nodeObject(w, n, w.page, group)
 }
 
 // Wrap is v as the protocol has it, with a preview if wanted. An object gets an id, which
@@ -1075,8 +1087,8 @@ func (s *Session) Wrap(v value.Value, group string, preview bool) (o *RemoteObje
 
 // ReleaseGroup forgets the objects of a group.
 func (s *Session) ReleaseGroup(group string) {
-	if s.run.w != nil {
-		s.run.w.release(group)
+	for _, w := range s.run.all() {
+		w.release(group)
 	}
 }
 
@@ -1096,11 +1108,11 @@ func (s *Session) FunctionPlace(v value.Value) (script string, line, column int,
 
 // ObjectNode is the node that has the object's id, or an error as Chromium's.
 func (s *Session) ObjectNode(id string) (*dom.Node, error) {
-	_, o, err := s.run.object(id)
+	w, o, err := s.run.object(id)
 	if err != nil {
 		return nil, err
 	}
-	n := js.NodeOf(o.v)
+	n := w.page.Runtime.NodeBehind(o.v)
 	if n == nil {
 		return nil, errors.New("Object id doesn't reference a Node")
 	}
