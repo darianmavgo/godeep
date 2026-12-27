@@ -17,7 +17,7 @@ import (
 var changing = strings.Fields(`id nodeId objectId scriptId timestamp backendNodeId parentId frameId loaderId baseURL
 	documentURL styleSheetId executionContextId executionContextUniqueId openerId targetId browserContextId sessionId
 	receivedBytes ownerNode guid requestId openerFrameId parentFrameId issueId initiatingFrameId pipelineId debuggerId uniqueId
-	backendDOMNodeId backendNodeIds nodeIds registrationId versionId connectionId networkId`)
+	backendDOMNodeId backendNodeIds nodeIds registrationId versionId connectionId networkId childIds`)
 
 func steady(v any) any {
 	switch v := v.(type) {
