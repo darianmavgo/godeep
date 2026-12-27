@@ -30,17 +30,31 @@ func TestBreakpoints(t *testing.T) {
 	)
 }
 
-// The pauses that are asked for. That a script then does pause is for Debugger's tests.
+// A script stops where there is a breakpoint, and goes on.
 func TestBreaks(t *testing.T) {
 	o := newOwn(t, site(t, map[string]string{"/": `<!DOCTYPE html><body><div id=a><p id=p>x</p></div><b id=b>b</b>`})+"/")
 	var got []string
-	note := func(how string) func(string, map[string]any) {
-		return func(reason string, data map[string]any) {
-			b, _ := json.Marshal(data)
-			got = append(got, how+reason+" "+string(b))
+	o.do("Debugger.enable", "")
+	o.b.idle = func() {
+		for _, m := range o.got {
+			var v struct {
+				Method string
+				Params struct {
+					Reason string
+					Data   map[string]any
+					Frames []any `json:"callFrames"`
+				}
+			}
+			if _ = json.Unmarshal([]byte(m), &v); v.Method == "Debugger.paused" {
+				b, _ := json.Marshal(v.Params.Data)
+				if got = append(got, v.Params.Reason+" "+string(b)); len(v.Params.Frames) == 0 {
+					t.Error("it stopped nowhere")
+				}
+				o.s.Receive([]byte(`{"id":100000,"method":"Debugger.resume"}`))
+			}
 		}
+		o.got = nil
 	}
-	o.s.Pause, o.s.PauseNext = note(""), note("next ")
 	o.do("DOM.getDocument", `{"depth":-1}`)
 	id := func(sel string) int {
 		l := o.do("DOM.querySelector", fmt.Sprintf(`{"nodeId":1,"selector":%q}`, sel))
@@ -81,10 +95,10 @@ func TestBreaks(t *testing.T) {
 	is(`b.remove()`, fmt.Sprintf(`DOM {"nodeId":%d,"type":"node-removed"}`, b))
 	is(`a.onclick = () => {}; a.click()`)
 	o.do("DOMDebugger.setEventListenerBreakpoint", `{"eventName":"click","targetName":"DIV"}`)
-	is(`a.click()`, `next EventListener {"eventName":"listener:click","targetName":"DIV"}`)
+	is(`a.click()`, `EventListener {"eventName":"listener:click","targetName":"DIV"}`)
 	is(`onclick = () => {}; document.body.click()`)
 	o.do("DOMDebugger.setEventListenerBreakpoint", `{"eventName":"click"}`)
-	is(`document.body.click()`, `next EventListener {"eventName":"listener:click","targetName":"Window"}`)
+	is(`document.body.click()`, `EventListener {"eventName":"listener:click","targetName":"Window"}`)
 	o.do("DOMDebugger.setXHRBreakpoint", `{"url":"api"}`)
 	is(`fetch("/other").catch(() => {}); fetch("/api/x").catch(() => {})`, `XHR {"breakpointURL":"api","url":"`+strings.TrimSuffix(o.b.page.URL, "/")+`/api/x"}`)
 }

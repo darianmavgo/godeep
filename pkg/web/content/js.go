@@ -631,6 +631,9 @@ func (p *Page) EnsureJS() error {
 	if p.inspected != nil {
 		p.inspected.begins(p.loading(), p)
 	}
+	if p.shownBy.page != nil {
+		p.engineCame()
+	}
 	return nil
 }
 
@@ -1493,6 +1496,9 @@ func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(fun
 	} else {
 		if err := p.EnsureJS(); err != nil {
 			return err
+		}
+		if p.turn != nil && !p.turn(p.engineCame) {
+			return ctx.Err()
 		}
 		p.ctx, p.onLive = ctx, live
 	}
@@ -3841,7 +3847,17 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "willHear":
 		if p.breaks.event != nil {
-			p.breaks.event(fmt.Sprint(a[1]), fmt.Sprint(a[2]))
+			if after := p.breaks.event(fmt.Sprint(a[1]), fmt.Sprint(a[2])); after != nil {
+				p.hearing = append(p.hearing, after)
+				return true, nil
+			}
+		}
+		return false, nil
+	case "hasHeard":
+		if i := len(p.hearing) - 1; i >= 0 {
+			after := p.hearing[i]
+			p.hearing = p.hearing[:i]
+			after()
 		}
 		return nil, nil
 	case "wheelHeard":

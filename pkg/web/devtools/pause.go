@@ -376,7 +376,7 @@ func (h *shared) stopped(ctx context.Context, p *v8.Pause) {
 	if h.next {
 		h.next = false
 		h.d.StopAtCall(false)
-		p.Why |= v8.ForAsked
+		// Why is with who asked for it: "other" isn't added (V8's kAgent).
 	}
 	if !h.accepts() {
 		return

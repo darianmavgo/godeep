@@ -53,9 +53,8 @@
   _int.__attrNames = (n) => getAttributeNames.call(n);
   // __breakEvents says whether Go is asked before a listener is called: it may have the script pause.
   const { toString } = Object.prototype;
-  _int.__breakEvents = (on) => _int.__breaks(on ? (type, target) => {
-    __host("willHear", type, target.nodeType ? target.nodeName : toString.call(target).slice(8, -1));
-  } : null);
+  const heard = () => { __host("hasHeard"); };
+  _int.__breakEvents = (on) => _int.__breaks(on ? (type, target) => __host("willHear", type, target.nodeType ? target.nodeName : toString.call(target).slice(8, -1)) ? heard : null : null);
   // __inspect gives [what the operation gave, how it failed].
   _int.__inspect = (op, id, ...a) => {
     try { return [ops[op](el(id), ...a), ""]; } catch (e) {
