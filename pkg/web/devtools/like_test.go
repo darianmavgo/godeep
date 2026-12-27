@@ -281,11 +281,12 @@ func like(t *testing.T, name string, pages map[string]string, steps ...string) {
 
 // own is a client of a page in Gomium.
 type own struct {
-	t   *testing.T
-	b   *tab
-	s   *Session
-	got []string
-	id  int
+	t      *testing.T
+	b      *tab
+	s      *Session
+	got    []string
+	id     int
+	byTime bool // run waits a while, whatever the frames do
 }
 
 func newOwn(t *testing.T, address string) *own {
@@ -338,7 +339,7 @@ func (o *own) do(method, params string) []string {
 }
 
 // begin runs a script and doesn't wait for the pages below /slow, as late does.
-func (o *own) begin(script string) {
+func (o *own) begin(script string) []string {
 	if err := o.b.page.EnsureJS(); err != nil {
 		o.t.Fatal(err)
 	}
@@ -349,7 +350,7 @@ func (o *own) begin(script string) {
 		o.b.tick()
 		time.Sleep(2 * time.Millisecond)
 	}
-	o.take()
+	return o.take()
 }
 
 func (o *own) late() []string {
@@ -358,6 +359,9 @@ func (o *own) late() []string {
 }
 
 func (o *own) run(script string) []string {
+	if o.byTime {
+		return o.begin(script)
+	}
 	if err := o.b.page.EnsureJS(); err != nil {
 		o.t.Fatal(err)
 	}
