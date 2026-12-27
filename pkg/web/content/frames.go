@@ -431,9 +431,6 @@ func (p *Page) showFrame(n *dom.Node, f *frame, sub *Page) {
 		}
 	}
 	f.early = nil
-	if sub.Doc != nil && sub.URL != aboutBlank && sub.Doc.LineQuirks() {
-		sub.addIssue(Issue{Quirks: sub.Doc})
-	}
 	if f.heard {
 		p.Runtime.After(0, f.tellLoad)
 	}

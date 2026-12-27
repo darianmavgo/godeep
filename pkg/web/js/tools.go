@@ -191,6 +191,11 @@ func (r *Runtime) initSaid() {
 		}
 	}
 	r.v8iso.OnBreakIterator = func() { deprecated("IntlV8BreakIterator") }
+	r.v8iso.OnSharedMemory = func() {
+		if r.OnSharing != nil && r.mute == 0 && r.shares == nil {
+			r.OnSharing(false)
+		}
+	}
 	r.v8iso.RegisterHostFunc("__deprecated", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		if len(a) > 0 {
 			deprecated(a[0].ToString())

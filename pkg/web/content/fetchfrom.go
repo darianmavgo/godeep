@@ -43,6 +43,8 @@ type fetchFrom struct {
 	at          place                        // who asked, for reports of its policy
 	by          *fetch.Initiator             // and for the developer tools, if they listen
 	sheetAt     place                        // who asked for a style sheet, for issues of it
+	sheetRule   [2]int                       // the line and column of the @import in a file that asked, from 1
+	parsed      bool                         // the parser made the element
 }
 
 // docInfo is what a request says of the document it comes from.
@@ -67,6 +69,7 @@ func (p *Page) from(el *dom.Node) fetchFrom {
 	if f.by != nil && el.Tag == "img" && strings.HasPrefix(strings.TrimSpace(el.Get("src")), "data:") {
 		f.by = p.startedBy(el)
 	}
+	f.parsed = p.fromParser(el)
 	if f.tag = el.Tag; el.Tag == "link" || el.Tag == "style" {
 		f.sheetAt = p.sheetPlace(el)
 	}
@@ -141,6 +144,12 @@ func (p *Page) mixedAllowed() bool {
 // secured is u as p may ask for it, once its policy has had its say: a page over
 // https gets pictures and media over https, and may not ask for the rest over http.
 func (p *Page) secured(u *url.URL, dest string) (*url.URL, error) {
+	return p.securedAs(u, dest, func(error) string { return "" })
+}
+
+// securedAs is secured for a request that the developer tools show: name gives its ID,
+// also if err is why it isn't made.
+func (p *Page) securedAs(u *url.URL, dest string, name func(err error) string) (*url.URL, error) {
 	if u.Scheme != "http" && u.Scheme != "ws" {
 		return u, nil
 	}
@@ -148,7 +157,13 @@ func (p *Page) secured(u *url.URL, dest string) (*url.URL, error) {
 	if page == nil {
 		return u, nil
 	}
+	warn := func() {
+		if fetch.Mixed(page, u) {
+			p.mixedIssue(page, u, dest, mixedWarning, name(nil))
+		}
+	}
 	if p.mixedAllowed() {
+		warn()
 		return u, nil
 	}
 	switch dest {
@@ -156,7 +171,7 @@ func (p *Page) secured(u *url.URL, dest string) (*url.URL, error) {
 		if net.ParseIP(strings.Trim(u.Hostname(), "[]")) == nil {
 			up := fetch.Upgraded(u)
 			if up.Scheme != u.Scheme {
-				p.mixedIssue(page, u, dest, true)
+				p.mixedIssue(page, u, dest, mixedUpgraded, name(nil))
 			}
 			return up, nil
 		}
@@ -165,7 +180,9 @@ func (p *Page) secured(u *url.URL, dest string) (*url.URL, error) {
 	}
 	err := fetch.CheckMixedContent(page, u, dest)
 	if err != nil {
-		p.mixedIssue(page, u, dest, false)
+		p.mixedIssue(page, u, dest, mixedBlocked, name(err))
+	} else {
+		warn()
 	}
 	return u, err
 }

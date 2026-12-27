@@ -291,22 +291,27 @@ func WithoutMixed(ctx context.Context) context.Context {
 // fetch) loaded by an https:// page (loopback hosts are potentially trustworthy
 // and always permitted).
 func CheckMixedContent(pageURL, targetURL *url.URL, dest string) error {
-	if pageURL == nil || targetURL == nil {
-		return nil
-	}
-	if !strings.EqualFold(pageURL.Scheme, "https") || !strings.EqualFold(targetURL.Scheme, "http") && !strings.EqualFold(targetURL.Scheme, "ws") {
-		return nil
-	}
 	// What is asked of the local network is held to that (addressspace.go).
-	if isLoopbackHost(targetURL.Hostname()) || hostSpace(targetURL.Hostname()) != "" {
+	if !Mixed(pageURL, targetURL) || hostSpace(targetURL.Hostname()) != "" {
 		return nil
 	}
 	switch strings.ToLower(dest) {
-	case "script", "style", "iframe", "empty", "fetch", "worker", "sharedworker", "serviceworker", "eventsource", "font", "track", "websocket":
-		return fmt.Errorf("mixed content blocked: active %s %s from %s", dest, targetURL.String(), pageURL.Scheme)
+	case "script", "style", "iframe", "empty", "fetch", "xmlhttprequest", "worker", "sharedworker", "serviceworker", "eventsource", "font", "track", "websocket":
+		return &MixedError{fmt.Sprintf("mixed content blocked: active %s %s from %s", dest, targetURL.String(), pageURL.Scheme)}
 	default:
 		return nil
 	}
+}
+
+// MixedError is that an https page may not ask for something over http.
+type MixedError struct{ says string }
+
+func (e *MixedError) Error() string { return e.says }
+
+// Mixed reports whether page is over https and target over http, and not of this computer.
+func Mixed(page, target *url.URL) bool {
+	return page != nil && target != nil && strings.EqualFold(page.Scheme, "https") &&
+		(strings.EqualFold(target.Scheme, "http") || strings.EqualFold(target.Scheme, "ws")) && !isLoopbackHost(target.Hostname())
 }
 
 func isLoopbackHost(host string) bool {

@@ -58,6 +58,14 @@ func (p *Page) inlineStyle(n, by *dom.Node, text string, policies fetch.CSPs) st
 // event, of n to; own: through element.style, which no policy is against. It
 // reports whether other declarations count now though the text may be the same.
 func (p *Page) AttrGiven(n *dom.Node, k, v string, own bool) bool {
+	if n.Tag == "use" && (k == "href" || k == "xlink:href") {
+		p.noticeUse(v, nil)
+		return false
+	}
+	if k == "action" {
+		p.noticeForm(n, v)
+		return false
+	}
 	if k == "allow" {
 		if n.Get(k) != v {
 			p.noticeAllow(n, v)

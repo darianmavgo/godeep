@@ -394,7 +394,11 @@ func (f *Fetcher) watch(ctx context.Context, r Request) *watched {
 		h.t.r = r
 		return h.t
 	}
-	t := &watched{w: w, id: cmp.Or(r.Name, NewID()), r: r, begun: clock.Now()}
+	id := cmp.Or(r.Name, r.ID)
+	if id == "" {
+		id = NewID()
+	}
+	t := &watched{w: w, id: id, r: r, begun: clock.Now()}
 	t.times.conns = &f.numbers
 	t.icon = ctx.Value(iconKey{}) != nil
 	t.document, _ = ctx.Value(documentKey{}).(string)
@@ -753,6 +757,13 @@ func (f *Fetcher) TellData(ctx context.Context, r Request, kind string, body []b
 		t.w.tell(&Came{ID: t.id, Bytes: len(body), At: now})
 	}
 	t.w.tell(&Ended{ID: t.id, Body: body, Whole: true, At: now.Add(time.Microsecond)})
+}
+
+// Refuse tells of r, which isn't made because of err.
+func (f *Fetcher) Refuse(ctx context.Context, r Request, err error) {
+	if Watching(ctx) {
+		f.watch(ctx, r).ends(nil, err)
+	}
 }
 
 // Do executes an HTTP(S) request with custom headers and body.

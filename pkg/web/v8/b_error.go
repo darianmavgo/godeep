@@ -91,6 +91,23 @@ func (iso *Isolate) ScriptPlace() (file string, line, col int, ok bool) {
 	return "", 0, 0, false
 }
 
+// ScriptAt is ScriptPlace with the script itself, which has its number then.
+func (iso *Isolate) ScriptAt() (s *Script, line, col int) {
+	for c := iso.top; c != nil; c = c.Up {
+		if c.Fn == nil || c.Fn.Bytecode == nil || iso.hiddenFrame(c.Fn) {
+			continue
+		}
+		at := iso.site(c)
+		if b := at.ba(); b != nil && b.Src() != nil {
+			_, _, line, col = at.position()
+			iso.numbered(b.Src())
+			return b.Src(), line, col
+		}
+		break
+	}
+	return nil, 0, 0
+}
+
 // helps reports whether c is a function of the engine that one of the host's own scripts
 // has called: in a browser there is C++ in its place, which stacks don't show.
 func (iso *Isolate) helps(c *ignition.CallInfo) bool {

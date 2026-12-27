@@ -1104,9 +1104,18 @@ type pastWorker struct{}
 // do makes a request of p, by way of the service worker that controls p. It may be
 // called on any goroutine.
 func (p *Page) do(ctx context.Context, req fetch.Request) (*fetch.Response, error) {
-	if strings.HasPrefix(req.URL, "http:") {
+	if strings.HasPrefix(req.URL, "http:") && req.ID == "" { // else it was looked at when it got that
 		if u, err := url.Parse(req.URL); err == nil {
-			if u, err = p.secured(u, req.Dest); err != nil {
+			dest := req.Dest
+			if req.XHR && dest == "empty" {
+				dest = "xmlhttprequest"
+			}
+			if u, err = p.securedAs(u, dest, func(err error) string {
+				if req.ID = cmp.Or(req.ID, fetch.NewID()); err != nil {
+					p.fetcher.Refuse(ctx, req, err)
+				}
+				return req.ID
+			}); err != nil {
 				return nil, err
 			}
 			req.URL = u.String()

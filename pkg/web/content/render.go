@@ -439,6 +439,7 @@ type Page struct {
 	violations          []*fetch.Violation // to tell the page of; guarded by devtoolsMu
 	issues              issues             // for the developer tools
 	cookiesTold         []string           // that a script read, in a frame of another site: see scriptReadsCookies
+	sharedMade          bool               // see sharingIssue
 	styleSeen           byNode[styleCheck]
 	attrs               givenTo
 	scroll              scrolling
@@ -1106,8 +1107,6 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	out.noticeHeaders(opt.Header)
 	out.atHead = &dom.Node{Type: dom.TypeFragment, Children: headerLinks(opt.Header, out.documentURL())}
 	out.checkAttrs(doc)
-	out.noticeParsed(out.atHead)
-	out.noticeParsed(doc)
 	out.readBase(base)
 	if a != nil {
 		a.base = base
@@ -1127,6 +1126,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	}
 	out.bodyPolicy = metaPolicy(doc, doc.First("head"))
 	out.docNow()
+	out.noticeParsed(out.atHead)
+	out.noticeParsed(doc)
 	out.unseen.Store(opt.Hidden)
 	// Scripts see the values on their way from the start in a page that will show them.
 	out.moving.live, out.moving.stale = opt.OnLive != nil, true
@@ -1677,20 +1678,31 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	if abs.Scheme == "file" && p.origin != "" {
 		return nil, meta, fmt.Errorf("blocked file URL from %s", p.origin)
 	}
+	asked := ""
 	if dest == "image" { // as in Chromium, before its policy has its say
-		abs, _ = p.secured(abs, dest)
+		abs, _ = p.securedAs(abs, dest, func(error) string { asked = fetch.NewID(); return asked })
 	}
 	if err := p.subresourceAllowed(from, dest, abs, nil); err != nil {
 		return nil, meta, err
 	}
-	if abs, err = p.secured(abs, dest); err != nil {
+	mode, credentials := from.subresourceCORS()
+	id := ""
+	if abs, err = p.securedAs(abs, dest, func(err error) string {
+		if id = fetch.NewID(); err != nil {
+			if from.parsed && (from.tag == "script" || from.tag == "link") && referrerOverride == "" { // the preload scanner has asked too
+				p.mixedIssue(p.securePage(), abs, dest, mixedBlocked, fetch.NewID())
+			}
+			p.fetcher.Refuse(ctx, fetch.Request{ID: id, Method: http.MethodGet, URL: abs.String(), Mode: mode, Credentials: credentials, Dest: dest,
+				InitiatorOrigin: p.initiator(), Priority: from.priority, Begun: from.begun, By: askedBy(from.by, dest, referrerOverride)}, err)
+		}
+		return id
+	}); err != nil {
 		return nil, meta, err
 	}
 	meta.URL = abs.String()
 	if at := from.doc.url; abs.User != nil && (at == nil || at.User == nil || *at.User != *abs.User || fetch.Origin(at) != fetch.Origin(abs)) {
 		p.addIssue(Issue{Deprecated: "RequestedSubresourceWithEmbeddedCredentials", In: p, URL: p.Address()})
 	}
-	mode, credentials := from.subresourceCORS()
 	if forceCORS && mode != "cors" {
 		mode, credentials = "cors", "same-origin"
 	}
@@ -1724,6 +1736,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	ctx = steps.watch(from.turn.wait(ctx))
 	defer from.turn.end()
 	res, err := p.do(ctx, fetch.Request{
+		ID:              cmp.Or(id, asked),
 		Method:          http.MethodGet,
 		URL:             abs.String(),
 		Header:          hdr,
@@ -1760,7 +1773,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		}
 		if dest == "style" && from.sheetAt.file != "" && ctx.Err() == nil {
 			i := Issue{Sheet: err, In: p, By: from.sheetAt, URL: meta.URL}
-			if i.By.line == 0 { // a script has made the element
+			if i.SheetRule = from.sheetRule; i.Request == "" {
 				if i.Request = fetch.RequestOf(err); res != nil {
 					i.Request = res.Request
 				}

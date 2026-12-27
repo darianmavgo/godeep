@@ -90,6 +90,7 @@ func (n *network) enable(c *Call) (any, error) {
 	if err := c.Bind(&in); err != nil {
 		return nil, err
 	}
+	n.s.networkOn.Store(true)
 	if in.Keep != nil {
 		most := 0
 		if *in.Keep {
@@ -134,6 +135,7 @@ func (n *network) close() {
 	defer n.mu.Unlock()
 	n.open, n.kept, n.size = map[string]*request{}, nil, 0
 	n.lasting.on = false
+	n.s.networkOn.Store(false)
 }
 
 func (n *network) fresh(yes bool) {
@@ -666,6 +668,9 @@ func (n *network) ended(r *request, t *fetch.Ended) {
 		e := map[string]any{"requestId": r.id, "timestamp": Timestamp(t.At), "type": typeOfSent(r.sent), "errorText": errorText(t.Err), "canceled": errors.Is(t.Err, context.Canceled)}
 		if errors.Is(t.Err, fetch.ErrInspector) {
 			e["errorText"], e["blockedReason"] = "", "inspector"
+		}
+		if mixed := (*fetch.MixedError)(nil); errors.As(t.Err, &mixed) {
+			e["errorText"], e["blockedReason"] = "", "mixed-content"
 		}
 		if refused := (*fetch.CORSError)(nil); errors.As(t.Err, &refused) {
 			code, parameter := refused.Status()

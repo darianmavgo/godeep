@@ -798,7 +798,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 			return nil, nil
 		}
 		again := false // the same text counts now, or no longer
-		if g, ok := d.host.(givenAttrs); ok && strings.IndexByte(k, 0) < 0 && (k == "style" || k == "allow" && n.Tag == "iframe" || strings.HasPrefix(k, "on")) {
+		if g, ok := d.host.(givenAttrs); ok && strings.IndexByte(k, 0) < 0 && (k == "style" || k == "allow" && n.Tag == "iframe" || k == "action" && n.Tag == "form" || n.Tag == "use" && (k == "href" || k == "xlink:href") || strings.HasPrefix(k, "on")) {
 			again = g.AttrGiven(n, k, v, arg(3) == true)
 		}
 		old, had := n.Attr[k]

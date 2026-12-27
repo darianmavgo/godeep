@@ -94,6 +94,11 @@ type Runtime struct {
 
 	// Deprecated, if set, is told that a script uses something it should not any more.
 	Deprecated func(name string)
+	// Happened is when what the user does now has happened, if a client says so.
+	Happened time.Time
+	// OnSharing, if set, is told that a script of a page that isn't isolated makes memory to be shared, or (sent)
+	// would send it to another place.
+	OnSharing func(sent bool)
 
 	// Trace is what the Performance panel records of the page; nil: nothing.
 	Trace       *trace.Page
@@ -744,7 +749,12 @@ func (r *Runtime) registerCore() {
 		}
 		return nil, nil
 	})
-	r.Register("__now", func(a []any) (any, error) {
+	r.Register("__now", func(a []any) (any, error) { // with an argument: when what the user does has happened
+		if len(a) > 0 && !r.Happened.IsZero() {
+			if at, ok := r.At(r.Happened); ok {
+				return at, nil
+			}
+		}
 		return r.NowMS(), nil
 	})
 	r.initSaid()
