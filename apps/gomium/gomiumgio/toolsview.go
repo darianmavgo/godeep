@@ -43,7 +43,8 @@ type toolsView struct {
 	deaf      bool         // the page doesn't hear the person
 	acts      []toolsAct   // that wait for the page
 	acting    func()       // is told when the one that goes on is done
-	overStale atomic.Bool  // what they draw over the page is to be drawn again
+	held      pausedView
+	overStale atomic.Bool // what they draw over the page is to be drawn again
 	ended     bool
 	quiet     atomic.Bool // ended, and its session asks nothing more
 
@@ -395,6 +396,9 @@ func (w *Tab) closeTools(focus bool) {
 	t.shutWindow()
 	if focus {
 		w.web.wantKeys = true
+	}
+	if t.held.over != nil {
+		t.held.over.Close()
 	}
 	w.parting = append(w.parting, t)
 	if t.front != nil {

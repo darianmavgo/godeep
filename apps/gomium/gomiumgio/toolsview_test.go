@@ -370,8 +370,15 @@ func TestToolsMenu(t *testing.T) {
 	if got := tools(`document.documentElement.className`); !strings.Contains(got, "baseline-default") {
 		t.Errorf("the tools don't have the colors of Chromium's default theme: %q", got)
 	}
-	// Their own zoom is another than the page's, and leaves the page its room.
+	// Their own zoom is another than the page's, and leaves the page its room. The keys are
+	// for whoever has the keyboard.
 	room := tab.viewSize
+	if r.press("+", key.ModCtrl); tab.tools.tab.ZoomPercent() != 110 || tab.ZoomPercent() != 100 {
+		t.Errorf("with the keyboard in the tools the page's zoom: %d%%, theirs: %d%%", tab.ZoomPercent(), tab.tools.tab.ZoomPercent())
+	}
+	r.press("0", key.ModCtrl)
+	r.click(float32(tab.viewX+100), float32(tab.viewY+200))
+	r.run()
 	if r.press("+", key.ModCtrl); tab.tools.tab.ZoomPercent() != 100 || tab.ZoomPercent() != 110 {
 		t.Errorf("the page's zoom: %d%%, the tools': %d%%", tab.ZoomPercent(), tab.tools.tab.ZoomPercent())
 	}

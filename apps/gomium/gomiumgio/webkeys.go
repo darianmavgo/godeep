@@ -155,6 +155,9 @@ func (w *Tab) runShortcuts(gtx layout.Context) {
 
 func (w *Tab) shortcut(gtx layout.Context, e key.Event) {
 	ws := &w.web
+	if w.toolsWant(e) {
+		return
+	}
 	if do := commandIn(shortcuts(), e); do != cmdNone { // Ctrl+Shift+A isn't Ctrl+A
 		w.command(gtx, do)
 		return
