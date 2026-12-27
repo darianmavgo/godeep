@@ -541,7 +541,7 @@
       let m;
       toMany = true;
       try { m = sent(what, message, undefined, true); } finally { toMany = false; }
-      for (const c of Array.from(channels)) if (c !== this) c._hear(this.#name, m, g.location.origin);
+      for (const c of Array.from(channels)) if (c !== this) c._hear(this.#name, m, _int.__toldOrigin());
       host("bcPost", this.#name, m);
     }
     _hear(name, m, origin) {

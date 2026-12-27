@@ -251,9 +251,12 @@ func (s *Session) Shows() {
 			return
 		}
 		s.page = p
-		for _, name := range Domains() {
-			if f := s.parts[name].Page; f != nil {
-				s.guard(name, func() { f(p) })
+		// The client forgets the sheets it has at Page.frameNavigated, so that comes first.
+		for _, first := range []bool{true, false} {
+			for _, name := range Domains() {
+				if f := s.parts[name].Page; f != nil && (name == "Page") == first {
+					s.guard(name, func() { f(p) })
+				}
 			}
 		}
 	})

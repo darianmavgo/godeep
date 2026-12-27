@@ -1,6 +1,7 @@
 package devtools
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"strconv"
@@ -10,6 +11,7 @@ import (
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/idb"
+	"godeep/pkg/web/js"
 )
 
 // IndexedDB is the databases of a site
@@ -22,17 +24,27 @@ type indexedDB struct{ s *Session }
 func newIndexedDB(s *Session) Part {
 	d := &indexedDB{s}
 	nothing := func(*Call) (any, error) { return nil, nil }
+	forget := func(*Call) (any, error) {
+		if s.run != nil && s.run.w != nil {
+			s.run.w.release(shownEntries)
+		}
+		return nil, nil
+	}
 	return Part{Commands: Commands{
 		"enable":                   nothing,
-		"disable":                  nothing,
+		"disable":                  forget,
 		"requestDatabaseNames":     d.names,
 		"requestDatabase":          d.database,
+		"requestData":              d.data,
 		"getMetadata":              d.metadata,
 		"deleteDatabase":           d.delete,
 		"clearObjectStore":         d.clear,
 		"deleteObjectStoreEntries": d.deleteEntries,
 	}}
 }
+
+// shownEntries is the group that the objects of entries are in.
+const shownEntries = "indexeddb"
 
 type databaseCall struct {
 	SecurityOrigin *string `json:"securityOrigin"`
@@ -76,7 +88,7 @@ func (s *Session) pageWith(origin, key *string, inBucket bool, bucket func() (ke
 	}
 	if s.page != nil {
 		for _, p := range s.page.Tree() {
-			if p.StorageKey() == "" || key != nil && p.StorageKey() != *key || key == nil && p.Origin() != *origin {
+			if p.StorageKey() == "" || key != nil && p.StorageKey() != *key || key == nil && content.OriginOf(p.StorageKey()) != *origin {
 				continue
 			}
 			if named {
@@ -153,6 +165,93 @@ func (d *indexedDB) do(c *Call, in *databaseCall, p *content.Page, write bool, f
 	return nil, nil
 }
 
+// data gives some of the entries of a store, or of one of its indexes.
+func (d *indexedDB) data(c *Call) (any, error) {
+	var part struct {
+		IndexName *string `json:"indexName"`
+		SkipCount *int    `json:"skipCount"`
+		PageSize  *int    `json:"pageSize"`
+	}
+	if err := c.Bind(&part); err != nil {
+		return nil, err
+	}
+	if part.SkipCount == nil || part.PageSize == nil {
+		return nil, invalid("Invalid parameters")
+	}
+	in, p, err := d.at(c)
+	if in == nil {
+		return nil, err
+	}
+	var r idb.Range
+	if in.KeyRange != nil {
+		var ok bool
+		if r, ok = in.KeyRange.keys(); !ok {
+			return nil, errors.New("Can not parse key range.")
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	size := *part.PageSize
+	var rows []idb.Row
+	return d.do(c, in, p, false, func(h *idb.Hub, tx int, s *idb.Object) (err error) {
+		q := idb.Query{Tx: tx, Store: s.ID, Range: r, Skip: *part.SkipCount, Values: true}
+		if size >= 0 {
+			q.Limit = size + 1
+		}
+		if part.IndexName != nil {
+			for _, x := range s.Indexes {
+				if x.Name == *part.IndexName {
+					q.Index = x.ID
+				}
+			}
+			if q.Index == 0 {
+				return errors.New("Could not get index")
+			}
+		}
+		if q.Skip < 0 { // more than there can be
+			return nil
+		}
+		rows, err = h.Find(q)
+		return err
+	}, func() any {
+		more := size >= 0 && len(rows) > size
+		if more {
+			rows = rows[:size]
+		}
+		return map[string]any{"objectStoreDataEntries": d.entries(rows), "hasMore": more}
+	})
+}
+
+// entries tells of records as objects of the page's scripts.
+func (d *indexedDB) entries(rows []idb.Row) []any {
+	out := []any{}
+	w, err := d.s.run.world()
+	if err != nil {
+		return out
+	}
+	_ = w.page.ForTools(func(rt *js.Runtime) {
+		rt.Do(false, 0, func(ctx context.Context) {
+			for _, r := range rows {
+				row, err := rt.DatabaseRow(ctx, r.Key, r.Primary, r.Value)
+				if err != nil {
+					continue
+				}
+				entry := map[string]any{}
+				for i, name := range []string{"key", "primaryKey", "value"} {
+					if entry[name], err = w.remote(row[i], shownEntries, withPreview); err != nil {
+						break
+					}
+				}
+				if err == nil {
+					out = append(out, entry)
+				}
+			}
+		})
+	})
+	return out
+}
+
 func none() any { return nil }
 
 func (d *indexedDB) metadata(c *Call) (any, error) {
@@ -223,7 +322,7 @@ type shownKey struct {
 
 // keys is r as the databases have it, if it is one.
 func (r *shownKeyRange) keys() (out idb.Range, ok bool) {
-	if r == nil {
+	if r == nil || r.Lower == nil && r.Upper == nil {
 		return out, false
 	}
 	out.LowerOpen, out.UpperOpen = r.LowerOpen, r.UpperOpen
