@@ -212,9 +212,6 @@ func (w *worker) fetch(p *Page, req fetch.Request) (string, error) {
 	}
 	res, err := p.fetcher.Do(p.withTop(w.ctx), req)
 	if err != nil {
-		if status := statusOf(err); status != 0 {
-			p.tells().noteStatus(status, req.URL, requestOf(err))
-		}
 		return "", err
 	}
 	if (w.module || !strings.HasPrefix(req.URL, "blob:")) && !isScriptType(res.Header) {
@@ -575,7 +572,7 @@ func (p *Page) importScript(ref string) (any, error) {
 		h.Set("Referer", r)
 	}
 	begun := time.Now()
-	res, err := p.fetcher.Do(p.withTop(p.ctxOrBG()), fetch.Request{Method: http.MethodGet, URL: ref, Mode: "no-cors", Dest: "script", Credentials: "include", InitiatorOrigin: p.initiator(), Header: h,
+	res, err := p.send(p.withTop(p.ctxOrBG()), fetch.Request{Method: http.MethodGet, URL: ref, Mode: "no-cors", Dest: "script", Credentials: "include", InitiatorOrigin: p.initiator(), Header: h,
 		Allow: func(to *url.URL) error { return may(to, true) }})
 	e := NetworkEntry{Kind: "script", Method: http.MethodGet, URL: ref, DurationMS: time.Since(begun).Milliseconds()}
 	if res != nil {

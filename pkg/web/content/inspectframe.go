@@ -5,7 +5,10 @@ import (
 	"slices"
 	"strings"
 
+	"godeep/pkg/web/css"
+	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/layout"
 )
 
 // What the developer tools are told of how a page is shut off from others.
@@ -86,4 +89,20 @@ func (p *Page) Security() FrameSecurity {
 		s.Features = append(s.Features, Feature{Name: name, Allowed: ok || !said})
 	}
 	return s
+}
+
+// RelayoutBoundary is the element around n, or n itself, inside which Blink would lay out
+// alone, or nil if n has no box. It is the document if there is none.
+func (p *Page) RelayoutBoundary(n *dom.Node) *dom.Node {
+	p.ensureBox()
+	ix := p.boxIndex()
+	if at := n; n != p.Doc {
+		if n.Type != dom.TypeElement {
+			at = n.Parent
+		}
+		if at == nil || ix.Box(at) == nil && p.Styles[at] == nil || p.boxless(at) || at.NS != "svg" && len(p.ContentQuads(n)) == 0 {
+			return nil
+		}
+	}
+	return layout.RelayoutBoundary(n, func(n *dom.Node) *css.Style { return p.Styles[n] }, ix.Box)
 }

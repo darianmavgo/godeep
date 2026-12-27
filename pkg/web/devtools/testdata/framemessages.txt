@@ -1,0 +1,170 @@
+=== Runtime.enable {}
+{
+ "method": "Runtime.executionContextCreated",
+ "params": {
+  "context": {
+   "auxData": {
+    "frameId": "F1",
+    "isDefault": true,
+    "type": "default"
+   },
+   "id": 2,
+   "name": "",
+   "origin": "SITE",
+   "uniqueId": "U1"
+  }
+ }
+}
+{
+ "method": "Runtime.executionContextCreated",
+ "params": {
+  "context": {
+   "auxData": {
+    "frameId": "F2",
+    "isDefault": true,
+    "type": "default"
+   },
+   "id": 1,
+   "name": "",
+   "origin": "SITE",
+   "uniqueId": "U2"
+  }
+ }
+}
+{
+ "method": "Runtime.consoleAPICalled",
+ "params": {
+  "args": [
+   {
+    "type": "string",
+    "value": "top"
+   }
+  ],
+  "executionContextId": 1,
+  "stackTrace": {
+   "callFrames": [
+    {
+     "columnNumber": 8,
+     "functionName": "",
+     "lineNumber": 0,
+     "scriptId": "S1",
+     "url": "SITE/site.js"
+    }
+   ]
+  },
+  "timestamp": "T",
+  "type": "log"
+ }
+}
+{
+ "method": "Runtime.consoleAPICalled",
+ "params": {
+  "args": [
+   {
+    "type": "string",
+    "value": "in srcdoc"
+   }
+  ],
+  "executionContextId": 2,
+  "stackTrace": {
+   "callFrames": [
+    {
+     "columnNumber": 27,
+     "functionName": "",
+     "lineNumber": 0,
+     "scriptId": "S2",
+     "url": "about:srcdoc"
+    }
+   ]
+  },
+  "timestamp": "T",
+  "type": "log"
+ }
+}
+{
+ "method": "Runtime.consoleAPICalled",
+ "params": {
+  "args": [
+   {
+    "type": "string",
+    "value": "a module"
+   }
+  ],
+  "executionContextId": 2,
+  "stackTrace": {
+   "callFrames": [
+    {
+     "columnNumber": 8,
+     "functionName": "",
+     "lineNumber": 0,
+     "scriptId": "S3",
+     "url": "SITE/m.mjs"
+    }
+   ]
+  },
+  "timestamp": "T",
+  "type": "log"
+ }
+}
+{
+ "method": "Runtime.exceptionThrown",
+ "params": {
+  "exceptionDetails": {
+   "columnNumber": 93,
+   "exception": {
+    "className": "ReferenceError",
+    "description": "ReferenceError: late is not defined\n    at about:srcdoc:1:94",
+    "objectId": "O",
+    "subtype": "error",
+    "type": "object"
+   },
+   "exceptionId": 1,
+   "executionContextId": 2,
+   "lineNumber": 0,
+   "scriptId": "S2",
+   "text": "Uncaught",
+   "url": "about:srcdoc"
+  },
+  "timestamp": "T"
+ }
+}
+{
+ "result": {}
+}
+=== Log.enable {}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression": "console.log(\"again\")"}
+{
+ "method": "Runtime.consoleAPICalled",
+ "params": {
+  "args": [
+   {
+    "type": "string",
+    "value": "again"
+   }
+  ],
+  "executionContextId": 1,
+  "stackTrace": {
+   "callFrames": [
+    {
+     "columnNumber": 8,
+     "functionName": "",
+     "lineNumber": 0,
+     "scriptId": "S4",
+     "url": ""
+    }
+   ]
+  },
+  "timestamp": "T",
+  "type": "log"
+ }
+}
+{
+ "result": {
+  "result": {
+   "type": "undefined"
+  }
+ }
+}

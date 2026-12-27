@@ -264,7 +264,7 @@ func (p *Page) ensureModuleLoader() {
 		return
 	}
 	p.modules.m = map[string]*moduleFile{}
-	p.Runtime.DocumentURL = p.URL
+	p.Runtime.DocumentURL = p.Address()
 	p.Runtime.InlineBase = func() string {
 		if p.Base != nil {
 			return p.Base.String()
@@ -300,6 +300,9 @@ func (p *Page) ensureModuleLoader() {
 			}
 		},
 		func(baseName, moduleName string) (string, error) {
+			if baseName == p.Address() { // a script in the page
+				baseName = ""
+			}
 			return p.names.resolve(baseName, moduleName, p.Base)
 		},
 	)
@@ -307,6 +310,9 @@ func (p *Page) ensureModuleLoader() {
 		if p.skipExternalScripts {
 			ready()
 			return
+		}
+		if by == p.Address() {
+			by = p.URL // of which about:srcdoc is a part
 		}
 		done := p.fetchModule(by, address, kind)
 		p.spawn(func(context.Context) {
