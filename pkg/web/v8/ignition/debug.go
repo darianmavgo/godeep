@@ -1,0 +1,746 @@
+package ignition
+
+import (
+	"errors"
+	"slices"
+	"sort"
+
+	"godeep/pkg/web/v8/ast"
+	"godeep/pkg/web/v8/value"
+)
+
+// What the debugger knows of code (V8's src/debug/debug.cc, class BreakIterator).
+// Nothing of it is kept when a function is compiled: once somebody debugs, a
+// second compilation of the same source, which gives the same code, says it.
+
+// BreakKind is what there is to stop at.
+type BreakKind uint8
+
+const (
+	BreakStatement BreakKind = iota
+	BreakCall
+	BreakReturn
+	BreakDebugger
+	BreakSuspend // a yield or await: only steps stop there
+)
+
+// Break is a place where a function can stop.
+type Break struct {
+	PC   int
+	At   int // offset in the source
+	Kind BreakKind
+	Stmt bool // a statement begins here
+	Of   int  // where the statement begins that it is in
+}
+
+type scopeFrom struct {
+	pc    int
+	scope *ast.Scope
+}
+
+// DebugInfo is a function as the debugger sees it.
+type DebugInfo struct {
+	Breaks []Break // by PC, then as V8 has them
+	From   int     // the parenthesis of the parameters
+	Start  int     // the function's first letter
+	To     int
+	Top    bool // it is the script itself
+
+	ba      *BytecodeArray // compiled for this only
+	kids    []*DebugInfo
+	fn      *ast.Func
+	scopes  []scopeFrom
+	last    *ast.Scope
+	catches map[int]bool      // where catch blocks begin
+	caught  map[ast.Expr]bool // calls whose result gets a handler for rejections at once
+	calls   map[int]bool      // where those are
+	awaits  map[int]int       // where await is whose operand begins there
+	born    map[*ast.Var]int
+	ret     int // where the return statement ends that is compiled now, or -1
+	done    bool
+}
+
+func (d *DebugInfo) statement(pc, at int) {
+	if d == nil {
+		return
+	}
+	if n := len(d.Breaks); n > 0 && d.Breaks[n-1].PC == pc && d.Breaks[n-1].Stmt {
+		d.Breaks = d.Breaks[:n-1]
+	}
+	d.Breaks = append(d.Breaks, Break{PC: pc, At: at, Stmt: true})
+}
+
+func (d *DebugInfo) end() int {
+	if d.Top {
+		return d.To
+	}
+	if d.To > d.Start && d.To <= len(d.ba.src.Text) && d.ba.src.Text[d.To-1] == '}' && !(d.fn.Arrow && d.implied()) {
+		return d.To - 1
+	}
+	return d.To
+}
+
+func (d *DebugInfo) implied() bool {
+	if len(d.fn.Body) != 1 {
+		return false
+	}
+	r, ok := d.fn.Body[0].(*ast.ReturnStmt)
+	return ok && r.Implied
+}
+
+func isCall(op Opcode) bool {
+	switch op {
+	case OpCallAnyReceiver, OpCallAnyReceiverSpread, OpCallProperty, OpCallPropertySpread, OpCallEval, OpConstruct, OpConstructSpread, OpSuperCall:
+		return true
+	}
+	return false
+}
+
+// own is the place that the instruction at pc has itself.
+func (d *DebugInfo) own(pc int) (int, bool) {
+	if at, ok := d.awaits[pc]; ok {
+		return at, true
+	}
+	switch d.ba.Code[pc].Op {
+	case OpLdaGlobal, OpLdaLookup, OpLdaLookupCall, OpLdaContext, OpThrowIfHole:
+		return 0, false
+	}
+	if at, ok := d.ba.Place(pc); ok {
+		return at, true
+	}
+	if _, _, ok := d.ba.Pos(pc); ok {
+		return d.ba.Where(pc), true
+	}
+	return 0, false
+}
+
+// elide moves the statements that begin with the load of a register, for which V8 has no
+// code if an instruction takes it from there, or if the accumulator has it anyway: such a
+// statement begins with that instruction, and has its place
+// (BytecodeRegisterOptimizer, BytecodeArrayBuilder::AttachOrEmitDeferredSourceInfo).
+func (d *DebugInfo) elide() {
+	code := d.ba.Code
+	for i := range d.Breaks {
+		b := &d.Breaks[i]
+		if !b.Stmt {
+			continue
+		}
+		pc, loads := b.PC, false
+	scan:
+		for ; pc < len(code); pc++ {
+			switch op := code[pc].Op; {
+			case op == OpLdar && pc > 0 && code[pc-1].Op == OpStar && code[pc-1].A == code[pc].A:
+			case op == OpLdar, op == OpLdaThis:
+				if pc+1 < len(code) && code[pc+1].Op != OpStar && code[pc+1].Op != OpLdar && code[pc+1].Op != OpLdaThis {
+					loads = true
+					break scan
+				}
+			case op == OpMov, op == OpStar && pc > b.PC:
+			default:
+				break scan
+			}
+		}
+		if loads || pc >= len(code) {
+			continue
+		}
+		if code[pc].Op == OpReturn {
+			for j := range d.Breaks {
+				if r := &d.Breaks[j]; r.PC == pc && j != i {
+					r.Stmt, b.PC = true, len(code) // which drops b
+				}
+			}
+			continue
+		}
+		if at, ok := d.own(pc); ok {
+			b.PC, b.At = pc, at
+		}
+	}
+}
+
+// dead drops what is after a return and the like and can't be reached, which V8 has no
+// code for.
+func (d *DebugInfo) dead() {
+	code := d.ba.Code
+	to := make([]bool, len(code)+1)
+	for i := range code {
+		if t, ok := code[i].IsJump(); ok && t >= 0 && int(t) < len(to) {
+			to[t] = true
+		}
+	}
+	gone, dead := make([]bool, len(code)+1), false
+	for pc := range code {
+		dead = dead && !to[pc]
+		gone[pc] = dead
+		switch code[pc].Op {
+		case OpReturn, OpThrow, OpJump, OpJumpLoop:
+			dead = true
+		}
+	}
+	d.Breaks = slices.DeleteFunc(d.Breaks, func(b Break) bool { return b.PC < len(gone) && gone[b.PC] })
+}
+
+// compiled puts together what compiling ba has said.
+func (d *DebugInfo) compiled() {
+	ba := d.ba
+	d.dead()
+	d.elide()
+	seen := map[int]bool{}
+	for i := range d.Breaks {
+		b := &d.Breaks[i]
+		if b.PC >= len(ba.Code) {
+			continue
+		}
+		switch op := ba.Code[b.PC].Op; {
+		case op == OpReturn:
+			b.Kind = BreakReturn
+		case op == OpDebugger:
+			b.Kind = BreakDebugger
+		case isCall(op):
+			b.Kind = BreakCall
+			seen[b.PC] = true
+		}
+	}
+	for pc := range ba.Code {
+		switch op := ba.Code[pc].Op; {
+		case isCall(op) && !seen[pc]:
+			d.Breaks = append(d.Breaks, Break{PC: pc, At: ba.Where(pc), Kind: BreakCall})
+		case op == OpYield, op == OpAwait, op == OpInitialYield:
+			d.Breaks = append(d.Breaks, Break{PC: pc, At: ba.Where(pc), Kind: BreakSuspend})
+		}
+	}
+	d.Breaks = slices.DeleteFunc(d.Breaks, func(b Break) bool { return b.PC >= len(ba.Code) })
+	sort.SliceStable(d.Breaks, func(i, j int) bool { return d.Breaks[i].PC < d.Breaks[j].PC })
+	at := d.From
+	for i := range d.Breaks {
+		if d.Breaks[i].Stmt {
+			at = d.Breaks[i].At
+		}
+		d.Breaks[i].Of = at
+	}
+	for _, s := range ba.SubFuncs {
+		f := s.fn
+		if f == nil { // one that no source has, such as a default constructor
+			continue
+		}
+		k := &DebugInfo{ba: s, fn: f, Start: f.Pos, From: f.Pos, To: f.End, ret: -1}
+		if f.Scope != nil && int(f.Scope.From) >= f.Pos {
+			k.From = int(f.Scope.From)
+		}
+		d.kids = append(d.kids, k)
+	}
+	d.done = true
+}
+
+// Prepare compiles the function for the debugger.
+func (d *DebugInfo) Prepare() {
+	if !d.done {
+		d.ret = -1
+		compileFor(d.ba, d)
+		d.compiled()
+	}
+}
+
+// DebugScript parses src again, for the debugger. It is nil if that isn't possible.
+func DebugScript(src *Source) *DebugInfo {
+	copied := *src
+	d := &DebugInfo{Top: true, To: len(src.Text), ret: -1}
+	if src.Of != nil {
+		ba := src.Of()
+		if ba == nil || ba.fn == nil {
+			return nil
+		}
+		d.ba, d.fn, d.Start, d.To = ba, ba.fn, ba.fn.Pos, ba.fn.End
+		d.Top = false
+		if ba.fn.Scope != nil {
+			d.From = int(ba.fn.Scope.From)
+		}
+		return d
+	}
+	if src.Module {
+		prog, err := ast.ParseModuleWith(src.Text, src.Opts)
+		if err != nil {
+			return nil
+		}
+		m := compileModule(prog, &copied, d)
+		d.ba = m.Body
+		d.compiled()
+		// Its functions are made by Init.
+		init := &DebugInfo{ba: m.Init, ret: -1}
+		init.compiled()
+		d.kids = append(d.kids, init.kids...)
+		return d
+	}
+	prog, err := ast.ParseWith(src.Text, src.Opts)
+	if err != nil {
+		return nil
+	}
+	opts := src.Opts
+	if !opts.Eval {
+		opts = ast.Options{Repl: opts.Repl}
+	}
+	d.ba = compileScript(prog, &copied, opts, d)
+	d.compiled()
+	return d
+}
+
+// Kids are the functions in d.
+func (d *DebugInfo) Kids() []*DebugInfo { return d.kids }
+
+// Strict and the like for tools.
+func (d *DebugInfo) Name() string { return d.ba.Name }
+
+// Has reports whether at is in the function.
+func (d *DebugInfo) Has(at int) bool { return d.Top || d.Start <= at && at < d.To }
+
+// Find is the part of d for ba, or nil.
+func (d *DebugInfo) Find(ba *BytecodeArray) *DebugInfo {
+	ba.Prepare()
+	d.Prepare()
+	if d.is(ba) {
+		return d
+	}
+	for _, k := range d.kids {
+		if k.To > k.Start && (ba.Start() < k.Start || ba.Start() >= k.To) {
+			continue
+		}
+		if x := k.Find(ba); x != nil {
+			return x
+		}
+	}
+	return nil
+}
+
+func (d *DebugInfo) is(ba *BytecodeArray) bool {
+	if d.Top != (ba.fn == nil && ba.start == 0 && ba.Source == "") {
+		return false
+	}
+	if !d.Top && d.Start != ba.Start() || len(d.ba.Code) != len(ba.Code) || d.ba.IsArrow != ba.IsArrow || d.ba.IsMethod != ba.IsMethod || d.ba.IsClass != ba.IsClass {
+		return false
+	}
+	for i := range ba.Code {
+		if a, b := &ba.Code[i], &d.ba.Code[i]; a.Op != b.Op || a.A != b.A || a.B != b.B || a.C != b.C {
+			return false
+		}
+	}
+	return true
+}
+
+// At is the break that a function at pc is at, or the last before it; nil if there is none.
+func (d *DebugInfo) At(pc int) *Break {
+	var b *Break
+	for i := range d.Breaks {
+		if d.Breaks[i].PC > pc {
+			break
+		}
+		b = &d.Breaks[i]
+	}
+	return b
+}
+
+// scopeAt is the innermost scope at pc.
+func (d *DebugInfo) scopeAt(pc int) *ast.Scope {
+	var s *ast.Scope
+	for _, x := range d.scopes {
+		if x.pc > pc {
+			break
+		}
+		s = x.scope
+	}
+	return s
+}
+
+// Slot is a variable of a scope.
+type Slot struct {
+	Name  string
+	Reg   int // in a register, or -1
+	Env   *value.Env
+	Index int
+	Const bool
+	Gone  bool // it has no value that can be had
+}
+
+// Get is its value, a hole if there is none.
+func (s *Slot) Get(regs []V) V {
+	switch {
+	case s.Gone:
+	case s.Env != nil:
+		return s.Env.Slots[s.Index].Deref()
+	case s.Reg >= 0 && s.Reg < len(regs):
+		return regs[s.Reg]
+	}
+	return value.Hole()
+}
+
+// Set changes it.
+func (s *Slot) Set(regs []V, v V) bool {
+	if s.Env != nil {
+		if p := &s.Env.Slots[s.Index]; p.Kind() == value.KindRef {
+			*p.Obj().Data.(*V) = v
+		} else {
+			*p = v
+		}
+	} else if s.Reg >= 0 && s.Reg < len(regs) {
+		regs[s.Reg] = v
+	} else {
+		return false
+	}
+	return true
+}
+
+// Level is a scope that a function sees which has stopped.
+type Level struct {
+	Kind     ast.ScopeKind
+	Slots    []Slot
+	Env      *value.Env // if it has one
+	From, To int
+	Body     bool // a function's own, or a program's
+	Top      bool // a program's
+	Outer    bool // not of the function that has stopped
+	Named    bool // the function around it can say its name
+	Of       string
+}
+
+// matches reports whether env is the one of s. A function can stop before it has it.
+func matches(s *ast.Scope, env *value.Env) bool {
+	if env == nil || (s.Kind == ast.ScopeWith) != (env.With != nil) {
+		return false
+	}
+	if s.Kind == ast.ScopeWith {
+		return true
+	}
+	if env.Info == nil {
+		return false
+	}
+	n := 0
+	for _, v := range s.Vars {
+		if v.Captured {
+			if n >= len(env.Info.Names) || env.Info.Names[n] != v.Name {
+				return false
+			}
+			n++
+		}
+	}
+	return n == len(env.Info.Names)
+}
+
+// Levels are the scopes that the function sees at pc in env, the innermost first, as far
+// as they are in its script, and the Env around those. With own they are only the
+// function's.
+func (d *DebugInfo) Levels(pc int, env *value.Env, own bool) (l []Level, outer *value.Env) {
+	var child *ast.Scope // merged into the next
+	for s := d.scopeAt(pc); s != nil && s.Kind != ast.ScopeScript; s = s.Parent {
+		mine := d.fn == nil || s.Fn == d.fn
+		if own && !mine {
+			break
+		}
+		x := Level{Kind: s.Kind, From: int(s.From), To: int(s.To), Body: s.Kind == ast.ScopeFunc, Top: s.Parent == nil, Outer: !mine}
+		if s.Fn != nil {
+			x.Of = s.Fn.Name
+			for f := s; f != nil && f.Fn == s.Fn; f = f.Parent {
+				x.Named = x.Named || f.Kind == ast.ScopeFunc && f.Parent != nil && f.NeedsEnv()
+			}
+		}
+		if s.NeedsEnv() {
+			if own && env != nil || matches(s, env) {
+				x.Env, env = env, env.Parent
+			}
+		}
+		for _, v := range s.Vars {
+			y := Slot{Name: v.Name, Reg: -1, Const: v.Kind == ast.VarConst}
+			switch v.Kind {
+			case ast.VarVar, ast.VarFunc, ast.VarFnName, ast.VarConst, ast.VarClass:
+				if !own && !v.Used && !s.HasEval && !x.Top && !(x.Kind == ast.ScopeBlock && s.Parent != nil && s.Parent.Parent == nil) {
+					continue
+				}
+			}
+			if v.Captured {
+				if x.Env == nil || v.Index >= len(x.Env.Slots) {
+					y.Gone = true
+				} else {
+					y.Env, y.Index = x.Env, v.Index
+				}
+			} else if s.Kind == ast.ScopeFunc && mine && d.Top && !d.ba.IsEval && !d.ba.src.Module {
+				continue // global
+			} else if !mine {
+				y.Gone = true
+			} else {
+				y.Reg = v.Index
+			}
+			if at, ok := d.born[v]; ok && mine && !v.Hole && pc <= at {
+				y.Gone = true
+			}
+			x.Slots = append(x.Slots, y)
+		}
+		if own {
+			l = append(l, x)
+			continue
+		}
+		n := len(l)
+		hidden := s.Hidden && n > 0
+		if hidden {
+			for _, v := range x.Slots {
+				hidden = hidden && slices.ContainsFunc(l[n-1].Slots, func(y Slot) bool { return y.Name == v.Name })
+			}
+		}
+		switch {
+		case hidden:
+		case n > 0 && s.Kind == ast.ScopeBlock && len(s.Vars) > 0 && s.Vars[0].Kind == ast.VarFnName:
+			// The name of a function expression is with its own variables.
+			for _, v := range x.Slots {
+				if !slices.ContainsFunc(l[n-1].Slots, func(y Slot) bool { return y.Name == v.Name }) {
+					l[n-1].Slots = append([]Slot{v}, l[n-1].Slots...)
+				}
+			}
+		case n > 0 && child != nil:
+			y := &l[n-1]
+			x.Slots = append(x.Slots, y.Slots...)
+			if x.Env == nil || len(x.Env.Dyn) == 0 {
+				x.Env = y.Env
+			}
+			*y = x
+		case s.Kind == ast.ScopeBlock && len(s.Vars) == 0 && !x.Top && !(s.Parent != nil && s.Parent.Parent == nil):
+		default:
+			l = append(l, x)
+		}
+		child = nil
+		if p := s.Parent; p != nil && (p.Parent == nil || s.Kind == ast.ScopeFunc && p.Kind == ast.ScopeFunc && p.Fn == s.Fn && !s.VarEval ||
+			s.Kind == ast.ScopeClass && p.Kind == ast.ScopeClass && p.From == s.From) {
+			child = s
+		}
+	}
+	return l, env
+}
+
+// --- Code that can stop ---
+
+// Instrument gives ba code of its own that the debugger may change. A frame that runs
+// the function has the same.
+func (ba *BytecodeArray) Instrument() {
+	ba.Prepare()
+	if ba.Stops {
+		return
+	}
+	if ba.Stops = true; ba.Fast == nil {
+		ba.Fast = slices.Clone(ba.Code)
+	} else {
+		copy(ba.Fast, ba.Code)
+	}
+}
+
+// Restore undoes Instrument.
+func (ba *BytecodeArray) Restore() {
+	if ba.Compiled != nil && ba.Stops {
+		copy(ba.Fast, ba.Code)
+		ba.Fast, ba.Sparkplug, ba.Stops = nil, nil, false
+	}
+}
+
+// Stop has frames ask the host before the instruction at pc, or no longer.
+func (ba *BytecodeArray) Stop(pc int, on bool) {
+	if on {
+		ba.Fast[pc].Op = OpDebugBreak
+	} else {
+		ba.Fast[pc] = ba.Code[pc]
+	}
+}
+
+// Frame returns the registers of a call and its Env, or false for one whose code is
+// optimized.
+func (c *CallInfo) Frame() (regs []V, env *value.Env, ok bool) {
+	if c.frame == nil {
+		return nil, nil, false
+	}
+	return c.frame.regs, c.frame.env, true
+}
+
+// Handled reports whether the call is in a try whose handler gets exceptions.
+func (c *CallInfo) Handled() bool { return c.frame != nil && len(c.frame.handlers) > 0 }
+
+// Handlers are where those begin, the innermost last.
+func (c *CallInfo) Handlers() (l []int) {
+	if c.frame != nil {
+		for _, h := range c.frame.handlers {
+			l = append(l, int(h.PC))
+		}
+	}
+	return l
+}
+
+// Result is what a function returns that has stopped at its end, and SetResult changes it.
+func (c *CallInfo) Result() V {
+	if c.frame == nil {
+		return V{}
+	}
+	return c.frame.acc
+}
+
+func (c *CallInfo) SetResult(v V) {
+	if c.frame != nil {
+		c.frame.acc = v
+	}
+}
+
+// Initial reports whether the call is at the yield before a generator's body.
+func (c *CallInfo) Initial() bool {
+	ba, _ := c.Fn.Bytecode.(*BytecodeArray)
+	return ba != nil && ba.Code[c.PC].Op == OpInitialYield
+}
+
+// Arguments makes the object arguments for a function that has none of its own.
+func (c *CallInfo) Arguments(h Host) (v V, ok bool) {
+	if c.frame == nil || c.frame.ba.IsArrow {
+		return V{}, false
+	}
+	return c.frame.arguments(h, 2), true
+}
+
+// Passed are the arguments and new.target.
+func (c *CallInfo) Passed() ([]V, V) {
+	if c.frame != nil {
+		return c.frame.args, c.frame.newTarget
+	}
+	return c.Args, c.NewTarget
+}
+
+// Terminated is the error of a script that is ended from outside: none can catch it.
+var Terminated = errors.New("execution was terminated")
+
+// Restart is the error that has the function of Call begin again. Those that it has
+// called end.
+type Restart struct{ Call *CallInfo }
+
+func (*Restart) Error() string { return "a function begins again" }
+
+// uncatchable reports whether scripts must not see err.
+func uncatchable(err error) bool {
+	if err == Terminated {
+		return true
+	}
+	_, ok := err.(*Restart)
+	return ok
+}
+
+// again readies f to run from its start if err asks for that.
+func (f *frame) again(h Host, info *CallInfo, err error) bool {
+	r, ok := err.(*Restart)
+	if !ok || r.Call != info || f.ba.IsGenerator || f.ba.IsAsync {
+		return false
+	}
+	clear(f.regs)
+	SetArgs(h, f.ba, f.regs, f.args)
+	f.env, f.handlers = f.info.Fn.ClosureEnv, f.handlers[:0]
+	return true
+}
+
+// chained notes the calls in e whose result has catch or then called on it
+// (CallsCatchMethod).
+func (c *compiler) chained(e *ast.CallExpr) {
+	m, ok := e.Callee.(*ast.MemberExpr)
+	if !ok || m.Index != nil || m.Private != nil || m.Optional || e.Optional || len(e.Args) == 0 || len(e.Args) > 2 || hasSpread(e.Args) {
+		return
+	}
+	for _, a := range e.Args {
+		switch a.(type) {
+		case *ast.CondExpr, *ast.LogicalExpr, *ast.AwaitExpr, *ast.YieldExpr:
+			return
+		}
+	}
+	switch m.Property {
+	case "catch":
+	case "then":
+		if len(e.Args) != 2 && !c.dbg.caught[e] {
+			return
+		}
+	case "finally":
+		if !c.dbg.caught[e] {
+			return
+		}
+	default:
+		return
+	}
+	switch m.Object.(type) {
+	case *ast.CallExpr, *ast.NewExpr:
+		c.dbg.catching(m.Object)
+	}
+}
+
+func (d *DebugInfo) catching(e ast.Expr) {
+	if d.caught == nil {
+		d.caught = map[ast.Expr]bool{}
+	}
+	d.caught[e] = true
+}
+
+// followed notes the call that s stores in a variable, if next goes on with that one.
+func (c *compiler) followed(s, next ast.Stmt) {
+	var name string
+	var from ast.Expr
+	switch s := s.(type) {
+	case *ast.VarDeclList:
+		d := s.Decls[len(s.Decls)-1]
+		if id, ok := d.Target.(*ast.Ident); ok {
+			name, from = id.Name, d.Init
+		}
+	case *ast.ExprStmt:
+		if a, ok := s.Expr.(*ast.AssignExpr); ok && a.Op == ast.TokAssign {
+			if id, ok := a.Left.(*ast.Ident); ok {
+				name, from = id.Name, a.Right
+			}
+		}
+	}
+	switch from.(type) {
+	case *ast.CallExpr, *ast.NewExpr:
+	default:
+		return
+	}
+	x, ok := next.(*ast.ExprStmt)
+	if !ok {
+		return
+	}
+	gets := false
+	for e := x.Expr; ; {
+		call, ok := e.(*ast.CallExpr)
+		if !ok {
+			break
+		}
+		m, ok := call.Callee.(*ast.MemberExpr)
+		if !ok || m.Index != nil || m.Private != nil {
+			return
+		}
+		switch {
+		case m.Property == "catch" && len(call.Args) > 0, m.Property == "then" && len(call.Args) == 2:
+			gets = true
+		case m.Property != "then" && m.Property != "finally":
+			gets = false
+		}
+		e = m.Object
+		if id, ok := e.(*ast.Ident); ok && id.Name == name && gets {
+			c.dbg.catching(from)
+		}
+	}
+}
+
+// called is told of the call e that was emitted last.
+func (c *compiler) called(e ast.Expr) {
+	if c.dbg != nil && c.dbg.caught[e] {
+		if c.dbg.calls == nil {
+			c.dbg.calls = map[int]bool{}
+		}
+		c.dbg.calls[len(c.ba.Code)-1] = true
+	}
+}
+
+// CallsCatch reports whether the call at pc gives a promise that gets a handler for
+// rejections right after.
+func (d *DebugInfo) CallsCatch(pc int) bool { return d.calls[pc] }
+
+// Catches reports whether one of these handlers is a catch, and not only the end of a
+// finally block or of a loop, which throw the exception again.
+func (d *DebugInfo) Catches(handlers []int) bool {
+	for _, pc := range handlers {
+		if d.catches[pc] {
+			return true
+		}
+	}
+	return false
+}

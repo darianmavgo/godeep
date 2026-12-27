@@ -24,7 +24,9 @@ type Heap struct {
 	Class func(o *Object) string
 	// Numbers has the numbers of properties in it, too.
 	Numbers bool
-	Tree    *ShapeTree
+	// Functions, if set, is told of each function there is.
+	Functions func(*Function)
+	Tree      *ShapeTree
 	// Samples are the times in microseconds since the first, each with the highest id then.
 	Samples [][2]uint64
 
@@ -279,6 +281,9 @@ func (h *Heap) Take(roots []HeapRoot, progress func(done, total int)) *HeapIDs {
 	}
 	for i := 0; i < len(h.things); i++ {
 		if t := h.things[i]; t != nil {
+			if f, ok := t.(*Function); ok && h.Functions != nil {
+				h.Functions(f)
+			}
 			h.fill(int32(i), t)
 		}
 		if progress != nil && i%10000 == 9999 {

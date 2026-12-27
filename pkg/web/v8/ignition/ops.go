@@ -28,6 +28,8 @@ type JSException struct {
 	PC   int
 	// At is where the error is instead, for one in a script that never ran.
 	At *Place
+	// Told: the debugger has been told of it.
+	Told bool
 }
 
 // Place is a position in a script. Lines and columns count from 1.
