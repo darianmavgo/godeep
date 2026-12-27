@@ -153,8 +153,7 @@ func (p *Page) snapAgain(n *dom.Node, sn *snapping) {
 func (p *Page) jump(n *dom.Node, to [2]float64) {
 	if n == p.Doc {
 		p.ScrollTo(to[0], to[1])
-		y := p.scrollY
-		p.scroll.asked = &y
+		p.scroll.asked = &[2]float64{p.scrollX, p.scrollY}
 	} else if p.scrollBox(n, to[0], to[1]) {
 		p.frameDirty = true
 	}
