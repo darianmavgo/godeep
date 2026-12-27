@@ -20,7 +20,46 @@ func HTTP1(c net.Conn, s Settings) net.Conn { return &conn1{Conn: c, order: s.or
 
 // Got counts what has come over an HTTP/1 connection for one request, heads and
 // the marks of chunks too.
-type Got struct{ n atomic.Int64 }
+type Got struct {
+	n    atomic.Int64
+	head []byte // what there is of the answer's head
+	text atomic.Pointer[string]
+}
+
+// Head is the head of the answer as it came, "" if it isn't there or is very long. One that
+// only says that another follows doesn't count.
+func (g *Got) Head() string {
+	if s := g.text.Load(); s != nil {
+		return *s
+	}
+	return ""
+}
+
+var headEnd = []byte("\r\n\r\n")
+
+// take gets p, which came next. Only the goroutine that reads the connection calls it.
+func (g *Got) take(p []byte) {
+	for g.text.Load() == nil && len(p) > 0 {
+		before := len(g.head)
+		g.head = append(g.head, p[:min(len(p), maxHead)]...)
+		from := max(0, before-3)
+		at := bytes.Index(g.head[from:], headEnd)
+		if at < 0 && len(g.head) <= maxHead {
+			return // there is more to come
+		}
+		if at += from + len(headEnd); len(g.head) > maxHead && at > maxHead || at < from+len(headEnd) {
+			g.text.Store(new(string))
+			g.head = nil
+			return
+		}
+		head := string(g.head[:at])
+		p, g.head = p[at-before:], nil
+		if _, status, _ := strings.Cut(head, " "); strings.HasPrefix(status, "1") && !strings.HasPrefix(status, "101") {
+			continue
+		}
+		g.text.Store(&head)
+	}
+}
 
 // Bytes is how many.
 func (g *Got) Bytes() int64 { return g.n.Load() }
@@ -41,6 +80,7 @@ func (c *conn1) Read(p []byte) (int, error) {
 	n, err := c.Conn.Read(p)
 	if g := c.got.Load(); g != nil {
 		g.n.Add(int64(n))
+		g.take(p[:n])
 	}
 	return n, err
 }

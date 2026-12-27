@@ -185,9 +185,22 @@ func TestDOMStorage(t *testing.T) {
 // TestApplicationPanel opens the panel in the frontend and goes to the tables.
 func TestApplicationPanel(t *testing.T) {
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/sw.js" {
+			w.Header().Set("Content-Type", "text/javascript")
+			_, _ = w.Write([]byte(`onactivate = (e) => e.waitUntil(clients.claim()); onfetch = () => {};`))
+			return
+		}
+		if r.URL.Path == "/m.json" {
+			_, _ = w.Write([]byte(`{"name": "Jam Jars", "short_name": "Jars", "description": "Keeps jam", "start_url": "/?app", "display": "standalone", "theme_color": "#803020", "background_color": "linen", "orientation": "sideways",
+"icons": [{"src": "/icon.png", "sizes": "144x144", "type": "image/png"}],
+"shortcuts": [{"name": "New jar", "url": "/new"}],
+"protocol_handlers": [{"protocol": "web+jam", "url": "/open?%s"}],
+"display_override": ["window-controls-overlay"]}`))
+			return
+		}
 		w.Header().Set("Content-Type", "text/html")
 		w.Header().Add("Set-Cookie", "biscuit=crumbs; HttpOnly; SameSite=Strict")
-		_, _ = w.Write([]byte(`<title>One</title><script>localStorage.setItem("shelf", "books"); indexedDB.open("cupboard", 2).onupgradeneeded = (e) => e.target.result.createObjectStore("jars", { autoIncrement: true }).createIndex("by lid", "lid"); caches.open("pantry").then((c) => c.put("/jam", new Response("plum", { headers: { "X-Lid": "red" } })))</script>`))
+		_, _ = w.Write([]byte(`<title>One</title><link rel=manifest href=/m.json><script type=speculationrules>{"prefetch":[{"urls":["/early"]}]}</script><script>navigator.serviceWorker.register("/sw.js"); localStorage.setItem("shelf", "books"); indexedDB.open("cupboard", 2).onupgradeneeded = (e) => e.target.result.createObjectStore("jars", { autoIncrement: true }).createIndex("by lid", "lid").objectStore.put({ lid: "tin", fruit: ["plum", "pear"] }); caches.open("pantry").then((c) => c.put("/jam", new Response("plum", { headers: { "X-Lid": "red" } })))</script>`))
 	}))
 	defer s.Close()
 	b := newTab(t, "")
@@ -246,6 +259,31 @@ func TestApplicationPanel(t *testing.T) {
 			f.Page.Tick()
 		}
 	}
+	open("", "Manifest", "Enter")
+	until("Jam Jars")
+	until("unknown 'orientation' value ignored.")
+	until("New jar")
+	until("web+jam")
+	shot(t, f.Page, "application-manifest")
+	open("", "Service workers", "Enter")
+	until("activated and is running")
+	until("Periodic sync")
+	shot(t, f.Page, "application-workers")
+	open("", "Ads", "Enter")
+	until("Viewport ad density")
+	until("Highlight ad-related resources")
+	shot(t, f.Page, "application-ads")
+	open("", "Device bound sessions", "ArrowRight")
+	open("", "Speculative loads", "Enter")
+	until("Speculations initiated by this page")
+	shot(t, f.Page, "application-speculative")
+	open("Speculative loads", "Rules", "Enter")
+	until("1 ready")
+	shot(t, f.Page, "application-rules")
+	open("Speculative loads", "Speculations", "Enter")
+	until("/early")
+	until("Ready")
+	shot(t, f.Page, "application-speculations")
 	open("", "Storage", "Enter")
 	until("storage quota")
 	until("Clear selected")
@@ -269,6 +307,13 @@ func TestApplicationPanel(t *testing.T) {
 	open("IndexedDB", "cupboard", "Enter")
 	until("Object stores")
 	shot(t, f.Page, "application-databases")
+	open("IndexedDB", "jars", "Enter")
+	until("Total entries: 1")
+	until("fruit")
+	shot(t, f.Page, "application-entries")
+	open("IndexedDB", "by lid", "Enter")
+	until(`"tin"`)
+	shot(t, f.Page, "application-index")
 	open("", "Cache storage", "ArrowRight")
 	open("Cache storage", "pantry", "Enter")
 	until("/jam")

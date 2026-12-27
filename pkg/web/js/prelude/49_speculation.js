@@ -9,7 +9,7 @@
   if (!g.document) return;
   const { URL, URLPattern, Element, JSON, document } = g, __host = g.__host;
   const matches = Element.prototype.matches, all = g.Document.prototype.querySelectorAll;
-  const sets = []; // { el, tag, base, rules }
+  let sets = []; // { num, el, tag, rules }
   let watched = null;
   const isMap = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
   class Bad extends Error {}
@@ -73,7 +73,7 @@
       source = "urls" in r ? "list" : "document";
     }
     need(source === "list" || source === "document", "A rule has an unknown source: \"" + source + "\".");
-    const out = { action, urls: null, where: null, policy: "", tag: null, eager: source === "list" ? "immediate" : "conservative" };
+    const out = { action, urls: null, where: null, policy: "", tag: null, hint: "", form: false, eager: source === "list" ? "immediate" : "conservative" };
     if (source === "list") {
       need(!("where" in r), "A list rule may not have document rule matchers.");
       if ("relative_to" in r) {
@@ -107,6 +107,7 @@
       need(typeof t === "string", "\"target_hint\" must be a string.");
       need(t && (t[0] !== "_" || /^_(blank|self|parent|top)$/i.test(t)), "A rule has an invalid \"target_hint\": \"" + t + "\".");
       need(action !== "prefetch", "\"target_hint\" may not be set for prefetch rules.");
+      out.hint = { _blank: "Blank", _self: "Self" }[t.toLowerCase()] ?? "";
     }
     if ("referrer_policy" in r) {
       need(typeof r.referrer_policy === "string", "A referrer policy must be a string.");
@@ -127,21 +128,30 @@
     if ("form_submission" in r) {
       need(typeof r.form_submission === "boolean", "form_submission's value must be a boolean.");
       need(!r.form_submission || action !== "prefetch", "\"form_submission\" may not be set for prefetch rules.");
+      out.form = r.form_submission;
     }
     return out;
   };
 
-  // __addRules takes in the rules of a script element, or of a file at base. It
-  // returns what is wrong with them, "" if nothing is.
-  _int.__define(_int, "__addRules", (id, text, base) => {
+  // __addRules takes in the rules of a script element, or of a file at base, as the set
+  // num. It returns [what kind of thing is wrong, what is wrong, tag] with "" for nothing.
+  _int.__define(_int, "__addRules", (num, id, text, base) => {
+    const set = { num, el: id ? _int.__wrap(id) : null, tag: null, rules: [] };
+    sets.push(set);
+    const wrong = take(set, text, base);
+    if (set.rules.some((r) => r.where && r.eager === "immediate")) watch();
+    return JSON.stringify([...wrong, set.tag ?? ""]);
+  });
+  const take = (set, text, base) => {
     let top, wrong = "";
-    try { top = JSON.parse(text); } catch (e) { return "Parsed JSON must be an object. " + e.message; }
-    if (!isMap(top)) return "Parsed JSON must be an object.";
+    const notMap = ["SourceIsNotJsonObject", "Parsed JSON must be an object."], badTag = "InvalidRulesetLevelTag";
+    try { top = JSON.parse(text); } catch (e) { return notMap; }
+    if (!isMap(top)) return notMap;
     if ("tag" in top) {
-      if (typeof top.tag !== "string") return "Tag value must be a string.";
-      if (!printable(top.tag)) return "Tag value is invalid: must be ASCII printable.";
+      if (typeof top.tag !== "string") return [badTag, "Tag value must be a string."];
+      if (!printable(top.tag)) return [badTag, "Tag value is invalid: must be ASCII printable."];
+      set.tag = top.tag;
     }
-    const set = { el: id ? _int.__wrap(id) : null, tag: top.tag ?? null, rules: [] };
     for (const action of ["prefetch", "prerender", "prerender_until_script"]) {
       if (!(action in top)) continue;
       if (!Array.isArray(top[action])) { wrong ||= "A rule set for a key must be an array: path = [\"" + action + "\"]"; continue; }
@@ -152,37 +162,56 @@
         } catch (e) { if (!(e instanceof Bad)) throw e; wrong ||= e.message; }
       });
     }
-    sets.push(set);
-    if (!watched && set.rules.some((r) => r.where && r.eager === "immediate")) {
-      watched = new g.MutationObserver(() => __host("speculate"));
-      watched.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["href", "class", "rel", "id"] });
-    }
-    return wrong;
+    return wrong ? ["InvalidRulesSkipped", wrong] : ["", ""];
+  };
+  // watch has the page told of changes that may be such of what the rules want.
+  const watch = () => {
+    if (watched) return;
+    watched = new g.MutationObserver(() => __host("speculate"));
+    watched.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["href", "class", "rel", "id"] });
+  };
+  _int.__define(_int, "__watchRules", watch);
+  // __rulesGone forgets the sets whose element has left the document, and lists them.
+  _int.__define(_int, "__rulesGone", () => {
+    const gone = sets.filter((s) => s.el && !s.el.isConnected);
+    if (gone.length) sets = sets.filter((s) => !gone.includes(s));
+    return JSON.stringify(gone.map((s) => s.num));
   });
 
   const goes = (a) => /^https?:/.test(a.href);
   // __rulesNow lists what the rules want when kind (now, hover or press) comes to
-  // the link id: [[action, address, referrer policy, tags, eagerness], ...].
-  const when = { now: ["immediate"], eager: ["eager"], moderate: ["moderate"], press: ["eager", "moderate", "conservative"] };
+  // the link id, or all that they name if kind is "all": [[action, address, referrer
+  // policy, tags, eagerness, proxy, target hint, for forms, sets, links], ...].
+  const when = { all: ["immediate", "eager", "moderate", "conservative"], now: ["immediate"], eager: ["eager"], moderate: ["moderate"], press: ["eager", "moderate", "conservative"] };
   _int.__define(_int, "__rulesNow", (kind, id) => {
     const out = new Map(), link = id ? _int.__wrap(id) : null;
     if (link && !goes(link)) return "[]";
-    const add = (set, r, url, policy) => {
-      const k = r.action + " " + url.split("#")[0], tags = [r.tag, set.tag].filter((t) => t !== null);
+    const add = (set, r, url, policy, a) => {
+      const k = [r.action, r.hint, r.form, url].join(" "), tags = [r.tag, set.tag].filter((t) => t !== null);
       let c = out.get(k);
-      if (!c) out.set(k, c = [r.action, url, policy, [], r.eager, !!r.proxy]);
+      if (!c) out.set(k, c = [r.action, url, policy, [], r.eager, !!r.proxy, r.hint, r.form, [], []]);
+      if (!c[8].includes(set.num)) c[8].push(set.num);
+      const at = a ? _int.__idOf(a) : 0;
+      if (at && !c[9].includes(at)) c[9].push(at);
       for (const t of tags.length ? tags : [null]) if (!c[3].includes(t)) c[3].push(t);
     };
     let links = null;
     for (const set of sets) {
       if (set.el && !set.el.isConnected) continue;
       for (const r of set.rules) {
-        if (!when[kind].includes(r.eager)) continue;
+        // prerender_until_script is an origin trial in Chromium: its rules are only read.
+        if (!when[kind].includes(r.eager) || r.action === "prerender_until_script") continue;
         if (r.urls) { for (const u of r.urls) if (!link || link.href === u) add(set, r, u, r.policy); continue; }
         links ??= link ? [link] : Array.from(all.call(document, "a[href],area[href]")).filter(goes);
-        for (const a of links) if (r.where(a)) add(set, r, a.href, r.policy || (a.relList.contains("noreferrer") ? "no-referrer" : a.referrerPolicy));
+        for (const a of links) if (r.where(a)) add(set, r, a.href, r.policy || (a.relList.contains("noreferrer") ? "no-referrer" : a.referrerPolicy), a);
       }
     }
     return JSON.stringify([...out.values()]);
+  });
+  // __stillWanted reports whether a rule wants the address still, by one of the links ids
+  // or by its own list. If not, __rulesNow may know another link.
+  _int.__define(_int, "__stillWanted", (action, hint, form, url, ids) => {
+    const links = JSON.parse(ids).map(_int.__wrap).filter((a) => a && a.isConnected && a.href === url);
+    return sets.some((s) => s.rules.some((r) => r.action === action && r.hint === hint && r.form === form && (r.urls ? r.urls.includes(url) : links.some(r.where))));
   });
 })();

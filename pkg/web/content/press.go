@@ -27,6 +27,7 @@ type press struct {
 	field         *dom.Node  // whose text is being selected
 	from, to      int        // what of it is selected in any case
 	before        string     // its value
+	finger        *finger    // it isn't the mouse's, on an emulated device
 	frame         *frame     // the one it is in
 	in            *dom.Node  // and its element
 	dx, dy        float64    // and from a point in that to one in the document
@@ -71,6 +72,11 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 	p.Extend = false
 	if p.LayoutBox(p.viewportW, currentFocus) == nil {
 		return res
+	}
+	if p.touches() {
+		if res, took := p.fingerDown(docX, docY); took {
+			return res
+		}
 	}
 	clicks := p.sel.countClick(docX, docY)
 	p.playerShut = nil
@@ -252,6 +258,9 @@ func (p *Page) Release(docX, docY float64, currentFocus *dom.Node) (res ClickRes
 		p.press = press{}
 		return p.releaseFrame(was, docX, docY, currentFocus)
 	}
+	if was.finger != nil {
+		return p.fingerUp(docX, docY, currentFocus)
+	}
 	p.MouseMove(docX, docY)
 	p.press = press{}
 	p.setActive(nil)
@@ -321,6 +330,8 @@ func (p *Page) CancelPress() {
 		was.frame.page.CancelPress()
 	} else if was.kept {
 		p.tellPlayer(was.target, "drag", "drop")
+	} else if f := was.finger; f != nil {
+		p.fingerCall("__touchUp", "touchcancel", p.mouseInitJSON(was.target, f.atX+p.scrollX, f.atY+p.scrollY, 0, 0, 0), false)
 	} else if p.Runtime != nil && p.JSDOM != nil {
 		_, _ = p.Runtime.Call("__interactCancel", p.JSDOM.ID(was.target))
 	}

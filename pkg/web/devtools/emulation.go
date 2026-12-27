@@ -1,0 +1,590 @@
+package devtools
+
+import (
+	"math"
+	"slices"
+	"strings"
+
+	"godeep/pkg/web/content"
+	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/v8"
+)
+
+// Emulation: the device toolbar, and what Rendering and Sensors have a page believe
+// (Chromium's content/browser/devtools/protocol/emulation_handler.cc and blink's
+// inspector_emulation_agent.cc). A command that Gomium can't do yet says so.
+
+func init() { Register("Emulation", newEmulation) }
+
+// DeviceKeeper is what a Target has too if it is a window: that keeps the device for the
+// pages to come, shows the page as Page.ShownScale and Page.ViewSize say, and forgets it
+// with nil. The session tells the page itself.
+type DeviceKeeper interface{ Emulate(*content.Emulation) }
+
+// Network has the command too, for its drawer of conditions, and hands it on.
+func init() {
+	Join("Network", func(s *Session) Part {
+		return Part{Commands: Commands{"setUserAgentOverride": func(c *Call) (any, error) { return s.device.userAgent(c) }}}
+	})
+}
+
+type emulation struct {
+	s        *Session
+	now      content.Emulation
+	id       fetch.Identity // of now
+	platform string
+	on       bool // now has something
+}
+
+func newEmulation(s *Session) Part {
+	e := &emulation{s: s}
+	s.device = e
+	none := func(*Call) (any, error) { return nil, nil }
+	return Part{
+		Commands: Commands{
+			"canEmulate":                     func(*Call) (any, error) { return map[string]bool{"result": true}, nil },
+			"setDeviceMetricsOverride":       e.metrics,
+			"clearDeviceMetricsOverride":     e.clearMetrics,
+			"setTouchEmulationEnabled":       e.touch,
+			"setEmitTouchEventsForMouse":     e.emit,
+			"setEmulatedMedia":               e.media,
+			"setUserAgentOverride":           e.userAgent,
+			"setNavigatorOverrides":          e.navigator,
+			"setHardwareConcurrencyOverride": e.cpus,
+			"setScriptExecutionDisabled":     e.scripts,
+			"setTimezoneOverride":            e.zone,
+			"setLocaleOverride":              e.locale,
+			"setCPUThrottlingRate":           e.slow,
+			"setGeolocationOverride":         e.place,
+			"clearGeolocationOverride":       e.noPlace,
+			"clearIdleOverride":              none,
+			"clearDevicePostureOverride":     none,
+			"clearDisplayFeaturesOverride":   none,
+			"resetPageScaleFactor":           none,
+			"setEmulatedVisionDeficiency":    e.vision,
+			"setEmulatedOSTextScale":         e.only("scale", "", "1"),
+			"setAutoDarkModeOverride":        e.only("enabled", "", "false"),
+			"setDataSaverOverride":           e.only("dataSaverEnabled", "", "false"),
+			"setFocusEmulationEnabled":       e.flag("enabled", func(n *content.Emulation) *bool { return &n.Focus }),
+			"setScrollbarsHidden":            e.flag("hidden", func(n *content.Emulation) *bool { return &n.NoBars }),
+			"setDocumentCookieDisabled":      e.flag("disabled", func(n *content.Emulation) *bool { return &n.NoCookies }),
+			"setDisabledImageTypes":          e.only("imageTypes", "[]"),
+		},
+		Page: func(p *content.Page) {
+			if e.on && p != nil {
+				p.Emulate(e.made())
+			}
+		},
+		Close: func() {
+			if e.on {
+				e.tell(nil)
+			}
+		},
+	}
+}
+
+// only is a command that can be asked for one of these values so far, which change nothing.
+func (e *emulation) only(name string, can ...string) Command {
+	return func(c *Call) (any, error) {
+		m := map[string]rawValue{}
+		if err := c.Bind(&m); err != nil {
+			return nil, err
+		}
+		if slices.Contains(can, string(m[name])) {
+			return nil, nil
+		}
+		return nil, &Error{Code: serverError, Message: c.Method + ": Gomium can't do this yet"}
+	}
+}
+
+// flag is a command that switches the setting at with its parameter name.
+func (e *emulation) flag(name string, at func(*content.Emulation) *bool) Command {
+	return func(c *Call) (any, error) {
+		m := map[string]rawValue{}
+		if err := c.Bind(&m); err != nil {
+			return nil, err
+		}
+		v := string(m[name])
+		if v != "true" && v != "false" {
+			if err := need(c, name); err != nil {
+				return nil, err
+			}
+			return nil, &Error{Code: invalidParams, Message: "Invalid parameters", Data: "Failed to deserialize params." + name + " - BINDINGS: bool value expected"}
+		}
+		if on := at(&e.now); *on != (v == "true") {
+			*on = v == "true"
+			e.apply()
+		}
+		return nil, nil
+	}
+}
+
+func (e *emulation) vision(c *Call) (any, error) {
+	var a struct {
+		Type string `json:"type"`
+	}
+	if err := c.Bind(&a); err != nil {
+		return nil, err
+	}
+	if err := need(c, "type"); err != nil {
+		return nil, err
+	}
+	if a.Type == "none" {
+		a.Type = ""
+	} else if !content.Vision(a.Type) {
+		return nil, invalid("Unknown vision deficiency type")
+	}
+	if e.now.Vision != a.Type {
+		e.now.Vision = a.Type
+		e.apply()
+	}
+	return nil, nil
+}
+
+type rawValue string
+
+func (r *rawValue) UnmarshalJSON(b []byte) error { *r = rawValue(b); return nil }
+
+// made is a copy of what is asked for now, or nil: pages keep theirs unchanged.
+func (e *emulation) made() *content.Emulation {
+	if !e.on {
+		return nil
+	}
+	n := e.now
+	if n.Platform = e.platform; e.id != (fetch.Identity{}) {
+		id := e.id
+		n.Identity = &id
+	}
+	return &n
+}
+
+// apply tells the page and the window what e is now.
+func (e *emulation) apply() {
+	n := &e.now
+	e.on = n.Metrics || n.Touch > 0 || n.Mouse || n.Media != "" || len(n.Is) > 0 || n.CPUs > 0 || n.NoJS ||
+		n.Zone != "" || n.Locale != "" || n.Slow > 1 || n.Place != nil ||
+		n.Vision != "" || n.Focus || n.NoBars || n.NoCookies ||
+		e.platform != "" || e.id != (fetch.Identity{})
+	e.tell(e.made())
+}
+
+func (e *emulation) tell(n *content.Emulation) {
+	if w, ok := e.s.target.(DeviceKeeper); ok {
+		w.Emulate(n)
+	}
+	if p := e.s.page; p != nil {
+		p.Emulate(n)
+	}
+}
+
+const (
+	mostSize  = 10000000
+	mostScale = 10
+)
+
+var orientations = map[string]string{"portraitPrimary": "portrait-primary", "portraitSecondary": "portrait-secondary",
+	"landscapePrimary": "landscape-primary", "landscapeSecondary": "landscape-secondary"}
+
+func (e *emulation) metrics(c *Call) (any, error) {
+	var a struct {
+		Width             int      `json:"width"`
+		Height            int      `json:"height"`
+		Ratio             float64  `json:"deviceScaleFactor"`
+		Mobile            bool     `json:"mobile"`
+		Scale             *float64 `json:"scale"`
+		ScreenWidth       int      `json:"screenWidth"`
+		ScreenHeight      int      `json:"screenHeight"`
+		X                 *int     `json:"positionX"`
+		Y                 *int     `json:"positionY"`
+		ScreenOrientation *struct {
+			Type  string `json:"type"`
+			Angle int    `json:"angle"`
+		} `json:"screenOrientation"`
+		ScrollbarType string `json:"scrollbarType"`
+		ViewportMeta  string `json:"viewportMeta"`
+	}
+	if err := c.Bind(&a); err != nil {
+		return nil, err
+	}
+	if err := need(c, "width", "height", "deviceScaleFactor", "mobile"); err != nil {
+		return nil, err
+	}
+	outside := func(v int) bool { return v < 0 || v > mostSize }
+	x, y := 0, 0
+	if a.X != nil {
+		x = *a.X
+	}
+	if a.Y != nil {
+		y = *a.Y
+	}
+	scale := 1.0
+	if a.Scale != nil {
+		scale = *a.Scale
+	}
+	switch {
+	case outside(a.ScreenWidth) || outside(a.ScreenHeight):
+		return nil, invalid("Screen width and height values must be positive, not greater than %d", mostSize)
+	case x < 0 || y < 0 || x > a.ScreenWidth || y > a.ScreenHeight:
+		return nil, invalid("View position should be on the screen")
+	case outside(a.Width) || outside(a.Height):
+		return nil, invalid("Width and height values must be positive, not greater than %d", mostSize)
+	case a.Ratio < 0 || a.Ratio > math.MaxFloat32:
+		return nil, invalid("deviceScaleFactor must be finite and non-negative")
+	case a.Ratio != 0 && (a.Ratio < 0.01 || a.Ratio > 100):
+		return nil, invalid("deviceScaleFactor must be zero or between 0.01 and 100")
+	case scale <= 0 || scale > mostScale:
+		return nil, invalid("scale must be positive, not greater than %d", mostScale)
+	}
+	n := e.now
+	n.Orientation, n.Angle = "", 0
+	if o := a.ScreenOrientation; o != nil {
+		if n.Orientation = orientations[o.Type]; n.Orientation == "" {
+			return nil, invalid("Invalid screen orientation type value")
+		}
+		if n.Angle = o.Angle; o.Angle < 0 || o.Angle >= 360 {
+			return nil, invalid("Screen orientation angle must be non-negative, less than 360")
+		}
+	}
+	switch a.ScrollbarType {
+	case "", "default":
+		n.Overlay = a.Mobile
+	case "overlay", "classic":
+		n.Overlay = a.ScrollbarType == "overlay"
+	default:
+		return nil, invalid("Invalid scrollbarType: %s", a.ScrollbarType)
+	}
+	n.Metrics, n.Mobile, n.Meta = true, a.Mobile, a.Mobile || a.ViewportMeta == "enable"
+	n.Width, n.Height, n.Ratio, n.Scale = float64(a.Width), float64(a.Height), a.Ratio, scale
+	n.ScreenW, n.ScreenH = float64(a.ScreenWidth), float64(a.ScreenHeight)
+	n.Placed, n.X, n.Y = a.X != nil && a.Y != nil, float64(x), float64(y)
+	e.now = n
+	e.apply()
+	return nil, nil
+}
+
+func (e *emulation) clearMetrics(*Call) (any, error) {
+	if !e.now.Metrics {
+		return nil, nil
+	}
+	n := &e.now
+	n.Metrics, n.Mobile, n.Meta, n.Overlay, n.Placed, n.Orientation, n.Angle = false, false, false, false, false, "", 0
+	n.Width, n.Height, n.Ratio, n.Scale, n.ScreenW, n.ScreenH, n.X, n.Y = 0, 0, 0, 0, 0, 0, 0, 0
+	e.apply()
+	return nil, nil
+}
+
+func (e *emulation) touch(c *Call) (any, error) {
+	var a struct {
+		Enabled bool `json:"enabled"`
+		Points  *int `json:"maxTouchPoints"`
+	}
+	if err := c.Bind(&a); err != nil {
+		return nil, err
+	}
+	if err := need(c, "enabled"); err != nil {
+		return nil, err
+	}
+	points := 1
+	if a.Points != nil {
+		points = *a.Points
+	}
+	if points < 1 {
+		return nil, invalid("Touch points must be greater than 0")
+	}
+	if !a.Enabled {
+		points = 0
+	}
+	if e.now.Touch != points {
+		e.now.Touch = points
+		e.apply()
+	}
+	return nil, nil
+}
+
+func (e *emulation) emit(c *Call) (any, error) {
+	var a struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := c.Bind(&a); err != nil {
+		return nil, err
+	}
+	if err := need(c, "enabled"); err != nil {
+		return nil, err
+	}
+	if e.now.Mouse != a.Enabled {
+		e.now.Mouse = a.Enabled
+		e.apply()
+	}
+	return nil, nil
+}
+
+// mediaCan are the features that can be said to be something else, and their values.
+var mediaCan = map[string]string{
+	"color-gamut":                  "srgb p3 rec2020",
+	"forced-colors":                "none active",
+	"prefers-color-scheme":         "light dark",
+	"prefers-contrast":             "no-preference more less custom",
+	"prefers-reduced-data":         "no-preference reduce",
+	"prefers-reduced-motion":       "no-preference reduce",
+	"prefers-reduced-transparency": "no-preference reduce",
+}
+
+func (e *emulation) media(c *Call) (any, error) {
+	var a struct {
+		Media    string `json:"media"`
+		Features *[]struct {
+			Name  string `json:"name"`
+			Value string `json:"value"`
+		} `json:"features"`
+	}
+	if err := c.Bind(&a); err != nil {
+		return nil, err
+	}
+	is := map[string]string{} // without features, those from before are gone too
+	if a.Features != nil {
+		for _, f := range *a.Features {
+			if delete(is, f.Name); slices.Contains(strings.Fields(mediaCan[f.Name]), f.Value) {
+				is[f.Name] = f.Value
+			}
+		}
+	}
+	e.now.Media, e.now.Is = strings.ToLower(a.Media), is
+	e.apply()
+	return nil, nil
+}
+
+type brand struct {
+	Brand   string `json:"brand"`
+	Version string `json:"version"`
+}
+
+// headerValue reports whether s can stand in a header.
+func headerValue(s string) bool { return !strings.ContainsAny(s, "\x00\r\n") }
+
+// plainText reports whether s can be a string of a client hint.
+func plainText(s string) bool {
+	return !strings.ContainsFunc(s, func(r rune) bool { return r < 0x20 || r > 0x7e })
+}
+
+var hintEscape = strings.NewReplacer(`\`, `\\`, `"`, `\"`)
+
+func hintText(s string) string { return `"` + hintEscape.Replace(s) + `"` }
+
+func hintFlag(v bool) string {
+	if v {
+		return "?1"
+	}
+	return "?0"
+}
+
+func (e *emulation) userAgent(c *Call) (any, error) {
+	var a struct {
+		UserAgent string `json:"userAgent"`
+		Languages string `json:"acceptLanguage"`
+		Platform  string `json:"platform"`
+		Metadata  *struct {
+			Brands          *[]brand  `json:"brands"`
+			FullVersionList *[]brand  `json:"fullVersionList"`
+			FullVersion     *string   `json:"fullVersion"`
+			Platform        string    `json:"platform"`
+			PlatformVersion string    `json:"platformVersion"`
+			Architecture    string    `json:"architecture"`
+			Model           string    `json:"model"`
+			Mobile          bool      `json:"mobile"`
+			Bitness         *string   `json:"bitness"`
+			Wow64           *bool     `json:"wow64"`
+			FormFactors     *[]string `json:"formFactors"`
+		} `json:"userAgentMetadata"`
+	}
+	if err := c.Bind(&a); err != nil {
+		return nil, err
+	}
+	if err := need(c, "userAgent"); err != nil {
+		return nil, err
+	}
+	if !headerValue(a.UserAgent) {
+		return nil, invalid("Invalid characters found in userAgent")
+	} else if !headerValue(a.Languages) {
+		return nil, invalid("Invalid characters found in acceptLanguage")
+	}
+	id := fetch.Identity{UserAgent: a.UserAgent, Languages: a.Languages}
+	if m := a.Metadata; m != nil {
+		if a.UserAgent == "" {
+			return nil, invalid("Empty userAgent invalid with userAgentMetadata provided")
+		}
+		h := e.s.page.BrowserHints()
+		for i, l := range []*[]brand{m.Brands, m.FullVersionList} {
+			if l == nil {
+				continue
+			}
+			var out []string
+			for _, b := range *l {
+				if !plainText(b.Brand) {
+					return nil, invalid("Invalid brand string")
+				} else if !plainText(b.Version) {
+					return nil, invalid("Invalid brand version string")
+				}
+				out = append(out, hintText(b.Brand)+";v="+hintText(b.Version))
+			}
+			*[]*string{&h.UA, &h.FullVersionList}[i] = strings.Join(out, ", ")
+		}
+		for _, t := range []struct {
+			what string
+			v    *string
+			to   *string
+		}{
+			{"full version", m.FullVersion, &h.FullVersion}, {"platform", &m.Platform, &h.Platform},
+			{"platform version", &m.PlatformVersion, &h.PlatformVersion}, {"architecture", &m.Architecture, &h.Arch},
+			{"model", &m.Model, &h.Model}, {"bitness", m.Bitness, &h.Bitness},
+		} {
+			if t.v == nil {
+				continue
+			}
+			if !plainText(*t.v) {
+				return nil, invalid("Invalid %s string", t.what)
+			}
+			*t.to = hintText(*t.v)
+		}
+		if h.Mobile = hintFlag(m.Mobile); m.Wow64 != nil {
+			h.WoW64 = hintFlag(*m.Wow64)
+		}
+		if m.FormFactors != nil {
+			var out []string
+			for _, f := range *m.FormFactors {
+				if !plainText(f) {
+					return nil, invalid("Invalid form factor string")
+				}
+				if !slices.Contains([]string{"Desktop", "Automotive", "Mobile", "Tablet", "XR", "EInk", "Watch"}, f) {
+					return nil, invalid("Can't specify UserAgentMetadata with invalid form factors.")
+				}
+				out = append(out, hintText(f))
+			}
+			h.FormFactors = strings.Join(out, ", ")
+		}
+		id.Hints = &h
+	}
+	e.id, e.platform = id, a.Platform
+	e.apply()
+	return nil, nil
+}
+
+func (e *emulation) navigator(c *Call) (any, error) {
+	var a struct {
+		Platform string `json:"platform"`
+	}
+	if err := c.Bind(&a); err != nil {
+		return nil, err
+	}
+	e.platform = a.Platform
+	e.apply()
+	return nil, nil
+}
+
+func (e *emulation) cpus(c *Call) (any, error) {
+	var a struct {
+		N int `json:"hardwareConcurrency"`
+	}
+	if err := c.Bind(&a); err != nil {
+		return nil, err
+	}
+	if a.N <= 0 {
+		return nil, invalid("HardwareConcurrency must be a positive number")
+	}
+	e.now.CPUs = a.N
+	e.apply()
+	return nil, nil
+}
+
+func (e *emulation) scripts(c *Call) (any, error) {
+	var a struct {
+		Value bool `json:"value"`
+	}
+	if err := c.Bind(&a); err != nil {
+		return nil, err
+	}
+	if e.now.NoJS != a.Value {
+		e.now.NoJS = a.Value
+		e.apply()
+	}
+	return nil, nil
+}
+
+func (e *emulation) zone(c *Call) (any, error) {
+	var a struct {
+		ID string `json:"timezoneId"`
+	}
+	if err := c.Bind(&a); err != nil {
+		return nil, err
+	}
+	if err := need(c, "timezoneId"); err != nil {
+		return nil, err
+	}
+	if ok, _ := v8.KnowsPlace(a.ID, ""); !ok {
+		return nil, invalid("Invalid timezone id")
+	}
+	e.now.Zone = a.ID
+	e.apply()
+	return nil, nil
+}
+
+func (e *emulation) locale(c *Call) (any, error) {
+	var a struct {
+		Locale string `json:"locale"`
+	}
+	if err := c.Bind(&a); err != nil {
+		return nil, err
+	}
+	a.Locale = strings.ReplaceAll(a.Locale, "_", "-") // ICU's way of writing it
+	if _, ok := v8.KnowsPlace("", a.Locale); !ok {
+		return nil, &Error{Code: serverError, Message: "Invalid locale name"}
+	}
+	e.now.Locale = a.Locale
+	e.apply()
+	return nil, nil
+}
+
+func (e *emulation) slow(c *Call) (any, error) {
+	var a struct {
+		Rate float64 `json:"rate"`
+	}
+	if err := c.Bind(&a); err != nil {
+		return nil, err
+	}
+	if err := need(c, "rate"); err != nil {
+		return nil, err
+	}
+	e.now.Slow = a.Rate
+	e.apply()
+	return nil, nil
+}
+
+func (e *emulation) place(c *Call) (any, error) {
+	var a struct {
+		content.Place
+		Latitude  *float64 `json:"latitude"`
+		Longitude *float64 `json:"longitude"`
+		Accuracy  *float64 `json:"accuracy"`
+	}
+	if err := c.Bind(&a); err != nil {
+		return nil, err
+	}
+	p := &content.Place{Unknown: true}
+	if a.Latitude != nil && a.Longitude != nil && a.Accuracy != nil {
+		*p = a.Place
+		p.Unknown, p.Latitude, p.Longitude, p.Accuracy = false, *a.Latitude, *a.Longitude, *a.Accuracy
+		if math.Abs(p.Latitude) > 90 || math.Abs(p.Longitude) > 180 || p.Accuracy < 0 {
+			return nil, &Error{Code: serverError, Message: "Invalid geolocation"}
+		}
+	}
+	e.now.Place = p
+	e.apply()
+	return nil, nil
+}
+
+func (e *emulation) noPlace(*Call) (any, error) {
+	if e.now.Place != nil {
+		e.now.Place = nil
+		e.apply()
+	}
+	return nil, nil
+}

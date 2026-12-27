@@ -45,7 +45,8 @@ type ConsoleEntry struct {
 	Text  string `json:"text"`
 	// Source is the part of the browser that says it, "" for a script (see AddNote).
 	Source string `json:"source,omitempty"`
-	URL    string `json:"url,omitempty"` // what it is about, for a note
+	URL    string `json:"url,omitempty"`  // what it is about, for a note
+	Line   int    `json:"line,omitempty"` // in that, counting from 1; 0 if none is known
 }
 
 // NetworkEntry records one HTTP/resource/fetch request performed for the page.
@@ -96,6 +97,9 @@ func (p *Page) note(source, level, text, log string) {
 	if p == nil {
 		return
 	}
+	if p.self != nil && p.self.sw != nil && level == "error" && text != "" {
+		p.self.swHub.informOfError(p.self.sw, text, p.self.url, 0, -1)
+	}
 	if p.boss != nil || p.hosts != nil {
 		p.tells().note(source, level, text, log)
 		return
@@ -105,7 +109,7 @@ func (p *Page) note(source, level, text, log string) {
 		return
 	}
 	if source != "" && level != "eval" && level != "result" {
-		p.showNote(source, level, text, "")
+		p.showNote(source, level, text, "", 0)
 	}
 	p.showConsole(level, text, source)
 }
@@ -145,7 +149,7 @@ func (p *Page) AddNetwork(e NetworkEntry) {
 		return
 	}
 	if e.Status >= 400 {
-		p.showNote(FromNetwork, "error", fmt.Sprintf("Failed to load resource: the server responded with a status of %d (%s)", e.Status, http.StatusText(e.Status)), e.URL)
+		p.showNote(FromNetwork, "error", fmt.Sprintf("Failed to load resource: the server responded with a status of %d (%s)", e.Status, http.StatusText(e.Status)), e.URL, 0)
 	}
 	p.devtoolsMu.Lock()
 	defer p.devtoolsMu.Unlock()
@@ -305,7 +309,7 @@ func (p *Page) LocalStorageSnapshot() map[string]string {
 	if p == nil {
 		return out
 	}
-	if p.store != nil && p.origin != "" {
+	if p.store != nil && p.storageKey() != "" {
 		if m, err := p.store.WebStorageList(p.ctxOrBG(), p.storageKey()); err == nil {
 			return m
 		}
@@ -331,7 +335,7 @@ func (p *Page) SessionStorageSnapshot() map[string]string {
 }
 
 func (p *Page) sessionOriginKey() string {
-	if p != nil && p.origin != "" {
+	if p != nil && p.storageKey() != "" {
 		return p.storageKey()
 	}
 	return "null"
@@ -518,6 +522,7 @@ func (p *Page) EnsureJS() error {
 		Console:     p.addConsole,
 		Insecure:    !p.secure,
 		Shares:      p.isolation.shares(p.origin),
+		Trace:       p.trace,
 	})
 	if err != nil {
 		return err
@@ -528,6 +533,9 @@ func (p *Page) EnsureJS() error {
 	}
 	rt.Notice = p.AddConsole
 	p.Runtime = rt
+	if p.emu.Emulation != nil {
+		p.emu.puts(rt)
+	}
 	p.JSDOM = js.BindDOM(rt, p.Doc, p)
 	rt.Near = p.near
 	rt.MayGoTo = p.mayGiveScript
@@ -546,7 +554,7 @@ func (p *Page) EnsureJS() error {
 	if p.localStorage == nil {
 		p.localStorage = map[string]string{}
 	}
-	if p.store != nil && p.origin != "" {
+	if p.store != nil && p.storageKey() != "" {
 		if m, err := p.store.WebStorageList(p.ctxOrBG(), p.storageKey()); err == nil {
 			p.localStorage = m
 		}
@@ -615,6 +623,9 @@ func (p *Page) EnsureJS() error {
 	// was stopped before has no script to end.
 	if load := p.loading(); load.Err() == nil {
 		p.unwatchLoad = context.AfterFunc(load, rt.StopScript)
+	}
+	if p.inspected != nil {
+		p.inspected.begins(p.loading(), p)
 	}
 	return nil
 }
@@ -724,6 +735,11 @@ func (p *Page) DarkMode() bool {
 	if p == nil {
 		return false
 	}
+	if p.emu.media != nil {
+		if v := p.emu.media.Is["prefers-color-scheme"]; v != "" {
+			return v == "dark"
+		}
+	}
 	if p.darkModeSet {
 		return p.darkMode
 	}
@@ -789,6 +805,8 @@ func (p *Page) refreshStyles() {
 		p.loadSheets()
 	}
 	p.useScreen()
+	styled, elements := p.traceStyles(), 0
+	defer func() { styled(elements) }()
 	p.styler.SetDarkMode(p.DarkMode())
 	if p.styler.Uses(dom.Valid | dom.Invalid) {
 		forms.Mark(p.Doc)
@@ -819,6 +837,10 @@ func (p *Page) refreshStyles() {
 	}
 	if len(res.Moves) > 0 {
 		p.beginMotions()
+	}
+	if elements = res.Elements; p.trace.On() != nil { // the layout that may follow isn't a part of it
+		styled(elements)
+		styled = func(int) {}
 	}
 	restyled := res.Elements > 0
 	p.addTexts(&res)
@@ -2200,7 +2222,9 @@ func (p *Page) layoutPage(w float64) {
 	p.sortPictures()
 	p.showFrames()
 	p.useScreen()
+	done := p.traceLayout()
 	p.lastBox = layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, w, p.lastFocused)
+	done(nil)
 	p.logWork(debuglog.Layout, 1)
 	p.lastWidth = w
 	p.laidOut()
@@ -2215,6 +2239,7 @@ func (p *Page) layoutPage(w float64) {
 
 // laidOut does what the page needs after a layout.
 func (p *Page) laidOut() {
+	p.fitDevice(p.lastBox)
 	p.refit, p.underStale = true, true
 	p.scrollBoxes(p.lastBox)
 	p.fitFrames()
@@ -2241,11 +2266,13 @@ func (p *Page) layoutAround(res *css.Result, around *surroundings) bool {
 	}
 	p.useScreen()
 	at := p.lastBox.Anchor(layout.View{Top: p.scrollY, H: p.viewportH})
+	done := p.traceLayout()
 	parts, ok := layout.Again(p.lastBox, p.Styles, p.Replaced, p.fonts, p.lastFocused, res.Resized, func(b *layout.Box) { around.add(p, b.Node) })
 	p.boxes = nil
 	if !ok || p.boxDirty {
 		return false
 	}
+	done(parts)
 	res.Turned = slices.DeleteFunc(res.Turned, func(mv css.Move) bool {
 		return slices.ContainsFunc(parts, func(b *layout.Box) bool {
 			for n := mv.Node; n != nil; n = n.Up() {
@@ -2507,6 +2534,9 @@ func (p *Page) standsAlone(n *dom.Node, st *css.Style) bool {
 func (p *Page) Viewport() (w, h, scrollX, scrollY float64) {
 	p.lookAround()
 	w, h = p.viewportW, p.viewportH
+	if p.onDevice() {
+		w, h = math.Round(p.emu.fit.w/p.emu.fit.least), math.Round(p.emu.fit.h/p.emu.fit.least)
+	}
 	if w <= 0 {
 		w = DefaultViewport
 	}
@@ -2529,6 +2559,14 @@ func (p *Page) ScrollTo(x, y float64) {
 
 // Changed marks style and layout stale after a DOM mutation.
 func (p *Page) Changed() {
+	if p.trace.On() != nil {
+		if !p.stylesDirty {
+			p.traceStale("ScheduleStyleRecalculation", nil)
+		}
+		if !p.boxDirty {
+			p.traceStale("InvalidateLayout", nil)
+		}
+	}
 	p.noteDirty("changed")
 	p.stylesDirty = true
 	p.boxDirty = true
@@ -2550,6 +2588,9 @@ func (p *Page) TextChanged(n *dom.Node) {
 			p.Changed()
 			return
 		}
+	}
+	if p.trace.On() != nil {
+		p.traceStale("InvalidateLayout", n)
 	}
 	p.stylesDirty = true
 	switch {
@@ -2575,10 +2616,18 @@ func readsText(n *dom.Node) bool {
 
 // StyleChanged marks only styles stale (e.g. class/id/style attribute change);
 // RefreshStyles will skip relayout if only paint-only properties changed.
-func (p *Page) StyleChanged() { p.stylesDirty = true }
+func (p *Page) StyleChanged() {
+	if !p.stylesDirty {
+		p.traceStale("ScheduleStyleRecalculation", nil)
+	}
+	p.stylesDirty = true
+}
 
 // StyleChangedNode marks a single element's subtree for incremental style recalc.
 func (p *Page) StyleChangedNode(n *dom.Node) {
+	if !p.stylesDirty {
+		p.traceStale("ScheduleStyleRecalculation", n)
+	}
 	p.stylesDirty = true
 	p.frameDirty = true
 }
@@ -2605,12 +2654,20 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		return false, nil
 	case "userAgent":
-		if p.fetcher != nil {
+		if p.fetcher != nil { // what a device says instead comes with "device"
 			if ua := p.fetcher.GetUserAgent(); ua != "" {
 				return ua, nil
 			}
 		}
 		return fetch.ResolveUserAgent("chrome"), nil
+	case "device":
+		return p.deviceForScripts(), nil
+	case "pageScale":
+		if p.onDevice() {
+			s := float32(p.emu.fit.scale)
+			return []any{float64(s), float64(float32(p.emu.fit.w) / s), float64(float32(p.emu.fit.h) / s)}, nil
+		}
+		return nil, nil
 	case "mode":
 		return p.modeForScripts(), nil
 	case "network":
@@ -2641,7 +2698,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "opaque":
 		return p.opaque, nil
 	case "cookie":
-		if p.opaque || p.cookiesBlocked() {
+		if p.opaque || p.cookiesBlocked() || p.noCookies() {
 			return "", nil
 		}
 		if p.fetcher != nil && p.fetcher.Cookies != nil && p.Base != nil {
@@ -2674,7 +2731,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		p.watchCookies()
 		return nil, nil
 	case "setCookie":
-		if p.opaque || p.cookiesBlocked() {
+		if p.opaque || p.cookiesBlocked() || p.noCookies() {
 			return nil, nil
 		}
 		if len(a) > 1 {
@@ -2740,7 +2797,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "storageGet":
 		if len(a) > 1 {
 			k := fmt.Sprint(a[1])
-			if p.store != nil && p.origin != "" {
+			if p.store != nil && p.storageKey() != "" {
 				if v, ok, err := p.store.WebStorageGet(p.ctxOrBG(), p.storageKey(), k); err == nil && ok {
 					return v, nil
 				}
@@ -2758,7 +2815,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			defer func() { p.changedStorage(true, &k, was, &v) }()
 			p.localStorage[k] = v
 			p.logStorage("local", "set", k, v)
-			if p.store != nil && p.origin != "" {
+			if p.store != nil && p.storageKey() != "" {
 				_ = p.store.WebStorageSet(p.ctxOrBG(), p.storageKey(), k, v)
 				return nil, nil
 			}
@@ -2771,7 +2828,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			defer func() { p.changedStorage(true, &k, was, nil) }()
 			delete(p.localStorage, k)
 			p.logStorage("local", "remove", k, "")
-			if p.store != nil && p.origin != "" {
+			if p.store != nil && p.storageKey() != "" {
 				_ = p.store.WebStorageDelete(p.ctxOrBG(), p.storageKey(), k)
 				return nil, nil
 			}
@@ -2781,7 +2838,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		p.logStorage("local", "clear", "", "")
 		p.clearedStorage(true)
 		p.localStorage = map[string]string{}
-		if p.store != nil && p.origin != "" {
+		if p.store != nil && p.storageKey() != "" {
 			_ = p.store.WebStorageClear(p.ctxOrBG(), p.storageKey())
 			return nil, nil
 		}
@@ -2833,8 +2890,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "clipboardWrite": // text, and whether it is of execCommand
 		return len(a) > 1 && p.copyOut(fmt.Sprint(a[1]), len(a) > 2), nil
 	case "bcPost":
-		if p.broadcast != nil && p.origin != "" && len(a) >= 3 {
-			p.broadcast.Post(p, p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]))
+		if p.broadcast != nil && p.storageKey() != "" && len(a) >= 3 {
+			p.broadcast.Post(p, cmp.Or(p.origin, "null"), fmt.Sprint(a[1]), fmt.Sprint(a[2]))
 		}
 		return nil, nil
 	case "frameFocus":
@@ -3486,6 +3543,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "lock":
 		return p.lockHost(a[1:]), nil
 	case "speculate":
+		p.rulesChange()
 		p.speculate("now", nil)
 		return nil, nil
 	case "files":

@@ -137,7 +137,7 @@ func (p *Page) openSocket(id int, address string, protocols []string) {
 		if p.fetcher.Now != nil {
 			opts.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12, Time: p.fetcher.Now}
 		}
-		if ua := p.fetcher.GetUserAgent(); ua != "" {
+		if ua := p.userAgent(); ua != "" {
 			hdr.Set("User-Agent", ua)
 		}
 		if p.fetcher.Cookies != nil {
@@ -156,6 +156,8 @@ func (p *Page) openSocket(id int, address string, protocols []string) {
 			}
 		}
 	}
+	opts.Header = fetch.WithAddedHeaders(p.ctxOrBG(), "websocket", hdr)
+	pace := fetch.SlowSocket(p.ctxOrBG(), u)
 	ctx, cancel := context.WithCancel(p.ctxOrBG())
 	s := &socket{number: lastSocket.Add(1), address: address, cancel: cancel, wake: make(chan struct{}, 1)}
 	made := SocketEvent{Kind: "created", Socket: s.number, URL: address}
@@ -191,7 +193,15 @@ func (p *Page) openSocket(id int, address string, protocols []string) {
 		var conn *ws.Conn
 		err := blocked
 		if err == nil {
+			err = pace.Asks()
+		}
+		if err == nil {
 			conn, err = ws.Dial(dial, address, opts)
+		}
+		if err == nil {
+			if err = pace.Opens(dial, begun); err != nil {
+				_ = conn.Close(0, "")
+			}
 		}
 		late := dial.Err() == context.DeadlineExceeded
 		done()
@@ -210,10 +220,13 @@ func (p *Page) openSocket(id int, address string, protocols []string) {
 		store(conn.Header())
 		tell(false, "__wsOpen", conn.Protocol())
 		p.spawn(func(context.Context) {
-			s.write(ctx, conn, func(n int) { tell(false, "__wsSent", n) })
+			s.write(ctx, conn, pace, func(n int) { tell(false, "__wsSent", n) })
 		})
 		for {
 			op, data, err := conn.ReadMessage()
+			if err == nil {
+				err = pace.Passes(ctx, len(data), false)
+			}
 			switch {
 			case err != nil:
 				if ce, ok := err.(*ws.CloseError); ok {
@@ -256,7 +269,7 @@ func socketFailure(err, blocked error, late bool) string {
 }
 
 // write sends what is in out until ctx ends, and with it the connection.
-func (s *socket) write(ctx context.Context, conn *ws.Conn, sent func(int)) {
+func (s *socket) write(ctx context.Context, conn *ws.Conn, pace *fetch.SocketPace, sent func(int)) {
 	var late <-chan time.Time
 	for {
 		select {
@@ -276,7 +289,7 @@ func (s *socket) write(ctx context.Context, conn *ws.Conn, sent func(int)) {
 				late = t.C
 				continue
 			}
-			if conn.WriteMessage(o.op, o.data) == nil {
+			if pace.Passes(ctx, len(o.data), true) == nil && conn.WriteMessage(o.op, o.data) == nil {
 				sent(len(o.data))
 			}
 		}

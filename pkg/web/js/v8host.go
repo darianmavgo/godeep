@@ -81,6 +81,7 @@ func (r *Runtime) initV8Host(cfg v8.TierConfig) {
 	r.initBuiltins()
 	r.initFields()
 	r.initUncaught()
+	r.initTrace()
 	r.initBase64()
 	_ = r.Register("__v8", func(args []any) (any, error) {
 		if len(args) == 0 {
@@ -231,6 +232,7 @@ func (r *Runtime) RunPreludeV8(ctx context.Context) error {
 		return fmt.Errorf("js: prelude microtasks: %w", err)
 	}
 	r.builtins = len(r.v8iso.Global().OwnKeys(true))
+	r.Record(r.Trace.On() != nil)
 	r.HideSecure()
 	r.guardFunctions(nil)
 	r.noteFunctions()

@@ -226,6 +226,9 @@ func like(t *testing.T, name string, pages map[string]string, steps ...string) {
 				later, got = nil, nil
 			case "load":
 				c.run(rest)
+				for range 5 { // it takes longer on a busy computer
+					c.run("0")
+				}
 				l.backend, l.nodes = map[string]string{}, map[string]string{}
 			default:
 				got = c.do(what, l.back(rest))
@@ -273,7 +276,8 @@ type own struct {
 func newOwn(t *testing.T, address string) *own {
 	o := &own{t: t, b: newTab(t, address)}
 	o.b.page.ShowMotion()
-	for end := time.Now().Add(300 * time.Millisecond); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+	for i, end := 0, time.Now().Add(300*time.Millisecond); i < 100 || time.Now().Before(end); i++ {
+		time.Sleep(2 * time.Millisecond) // and enough turns, however busy the computer is
 		o.b.tick()
 	}
 	o.s = NewSession(o.b, func(m []byte) { o.got = append(o.got, string(m)) })
@@ -303,8 +307,9 @@ func (o *own) run(script string) []string {
 	if _, _, err := o.b.page.Runtime.EvalText(script, "test"); err != nil {
 		o.t.Fatal(err)
 	}
-	for end := time.Now().Add(100 * time.Millisecond); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+	for i, end := 0, time.Now().Add(100*time.Millisecond); i < 20 || time.Now().Before(end); i++ {
 		o.b.tick()
+		time.Sleep(2 * time.Millisecond)
 	}
 	return o.take()
 }

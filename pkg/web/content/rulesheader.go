@@ -86,7 +86,7 @@ func (p *Page) loadRuleFile(d docInfo, u *url.URL) {
 				p.AddConsole("warn", `Received a response with invalid MIME type "`+t+`" for the rule set requested from "`+u.String()+`" found in the Speculation-Rules header.`)
 				return
 			}
-			p.takeRules(0, string(res.Body), res.URL)
+			p.takeRules(nil, string(res.Body), res.URL, res.Request)
 		})
 	})
 }

@@ -2,7 +2,9 @@ package fetch
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"strings"
 	"sync/atomic"
 
 	"godeep/pkg/web/mode"
@@ -12,7 +14,7 @@ import (
 // device that the developer tools have it be.
 type Identity struct {
 	UserAgent string       // "": the browser's own
-	Languages string       // for Accept-Language; "": the browser's own
+	Languages string       // such as "fr-FR,fr"; "": the browser's own
 	Hints     *ClientHints // nil: a user agent of another's comes without hints
 }
 
@@ -58,10 +60,31 @@ func (f *Fetcher) identify(ctx context.Context, h http.Header, m *mode.Mode) {
 	if h.Get("Accept-Language") == "" {
 		languages := m.Get("request.accept_language")
 		if id := IdentityOf(ctx); id != nil && id.Languages != "" {
-			languages = id.Languages
+			languages = acceptLanguage(id.Languages)
 		}
 		h.Set("Accept-Language", languages)
 	}
+}
+
+// acceptLanguage is the header for a list of languages (net::HttpUtil::GenerateAcceptLanguageHeader).
+func acceptLanguage(list string) string {
+	var out strings.Builder
+	q := 10
+	for one := range strings.SplitSeq(list, ",") {
+		if one == "" {
+			continue
+		}
+		if q < 10 {
+			out.WriteByte(',')
+		}
+		if out.WriteString(one); q == 10 {
+			q = 9
+			continue
+		}
+		fmt.Fprintf(&out, ";q=0.%d", q)
+		q = max(1, q-1)
+	}
+	return out.String()
 }
 
 // hintsOf are the client hints that go with the name ua in a request with ctx.

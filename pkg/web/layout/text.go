@@ -1119,6 +1119,10 @@ func splitWord(s string, by lineRules, add func(part string, brk, shy bool)) {
 		}
 		prev = r
 	}
+	if start == len(s) && strings.Trim(s, "\u200b\u00ad") == "" { // it's no text to see, but makes a line
+		add("\u200b", false, false)
+		return
+	}
 	cut(len(s), false)
 }
 

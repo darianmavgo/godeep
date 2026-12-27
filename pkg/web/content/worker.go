@@ -45,6 +45,8 @@ type worker struct {
 
 	audio *audioWorklet // of an AudioWorklet only
 
+	target *Inspected // for developer tools, while it runs
+
 	// Of a service worker only.
 	sw        *swVersion
 	swHub     *swHub
@@ -182,11 +184,12 @@ func (p *Page) startWorker(s workerSource) int {
 func (p *Page) workerPage(w *worker) *Page {
 	sub := &Page{
 		opened: time.Now(), URL: w.url, fonts: skia.NewFonts(), fetcher: p.fetcher, store: p.store,
-		broadcast: p.broadcast, origin: p.origin, opaque: p.opaque, secure: p.secure, viewportW: p.viewportW, viewportH: p.viewportH, ratio: p.ratio,
+		broadcast: p.broadcast, origin: p.origin, files: p.files, opaque: p.opaque, secure: p.secure, viewportW: p.viewportW, viewportH: p.viewportH, ratio: p.ratio,
 		wallClock: true, darkMode: p.darkMode, darkModeSet: p.darkModeSet, spawn: p.spawn, ctx: w.ctx,
-		top: p.top, crossSiteFrame: p.crossSiteFrame, respRefPolicy: p.respRefPolicy, ports: w.hub, boss: p, self: w,
+		targets: new(targets), top: p.top, crossSiteFrame: p.crossSiteFrame, respRefPolicy: p.respRefPolicy, ports: w.hub, boss: p, self: w,
 		videoDecoder: p.videoDecoder, noVP9: p.noVP9, mediaLog: p.mediaLog,
 	}
+	sub.emu = emulated{Emulation: p.emu.Emulation, media: p.emu.media}
 	if strings.HasPrefix(w.url, "data:") {
 		sub.origin, sub.opaque = "", true
 	}
@@ -244,6 +247,12 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 		sub.csp = fetch.HeaderCSP(w.header, sub.Base)
 	}
 	sub.isolation = w.isolation
+	target := w.inspected(sub)
+	if target != nil {
+		sub.ctx = fetch.WithInnerWatch(sub.ctx, &target.watch)
+	} else if w.shared {
+		sub.ctx = fetch.WithWatch(sub.ctx, nil) // not that of the page that began it
+	}
 	refused, _ := sub.csp.AllowEval()
 	sub.evalAllowed = refused == nil
 	var err error
@@ -299,6 +308,17 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 		return err
 	}
 	rt.HideSecure()
+	if t := target; t != nil {
+		defer t.leaves(true)
+		w.mu.Lock()
+		w.target = t
+		w.mu.Unlock()
+		t.begins(w.ctx, sub)
+		t.runs(func() { sub.post(t.drain) })
+		if w.ctx.Err() != nil {
+			return nil
+		}
+	}
 	sub.logWorker("runs", w.url, "")
 	sub.ensureModuleLoader()
 	src = strings.TrimPrefix(src, "\uFEFF")
@@ -408,6 +428,9 @@ func (w *worker) end() {
 	}
 	maps.DeleteFunc(w.hub.media, func(_ int, of *worker) bool { return of == w })
 	w.hub.mu.Unlock()
+	if w.sw != nil {
+		w.swHub.stops(w)
+	}
 	w.each(func(p *Page, id int) {
 		p.post(func() {
 			delete(p.workers, id)
@@ -500,6 +523,8 @@ func (p *Page) workerHost(a []any) (any, error) {
 		if w := p.self; w != nil {
 			msg, file, line, col := str(1), str(2), num(3), num(4)
 			if w.sw != nil {
+				w.swHub.informOfError(w.sw, msg, file, line, col)
+				w.swHub.informOfError(w.sw, msg, file, line, -1) // that of its console
 				w.boss.addConsole("error", fmt.Sprintf("%s (%s:%d)", msg, file, line), msg)
 			}
 			w.each(func(p *Page, id int) {

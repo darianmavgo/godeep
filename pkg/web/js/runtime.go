@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"godeep/pkg/web/share"
+	"godeep/pkg/web/trace"
 	"godeep/pkg/web/v8"
 	"godeep/pkg/web/v8/ignition"
 	"godeep/pkg/web/v8/value"
@@ -91,6 +92,13 @@ type Runtime struct {
 	Notice    func(level, text string)
 	lastFault int
 
+	// Trace is what the Performance panel records of the page; nil: nothing.
+	Trace       *trace.Page
+	recorded    bool // the prelude was told of a recording
+	marks       []mark
+	measures    int
+	interaction float64 // the id of the first that a recording was told of
+
 	// Threw, if set, is told of each error that nothing has caught.
 	Threw func(Thrown)
 
@@ -125,6 +133,7 @@ type Runtime struct {
 	hostFns  map[string]func(args []any) (any, error)
 	errs     []error
 	canvases *canvasHost
+	zone     *time.Location // see SetPlace
 	v8iso    *v8.Isolate
 	trust    bool // NeedTrust
 	first    firstFunctions
@@ -160,13 +169,14 @@ type Options struct {
 	Context context.Context // ends the scripts for good; nil: Close alone does
 	// OnPost, when it is set, is called after each Post, from its goroutine:
 	// the owner has a task to run.
-	OnPost   func()
-	Virtual  bool         // virtual time (headless); wall clock otherwise
-	Start    time.Time    // when the page was asked for, by the wall clock; zero: now
+	OnPost      func()
+	Virtual     bool            // virtual time (headless); wall clock otherwise
+	Start       time.Time       // when the page was asked for, by the wall clock; zero: now
 	Console     Console         // nil: discard
 	Engine      *v8.Settings    // nil: the engine's defaults
 	ScriptCache *v8.ScriptCache // optional shared compiled script cache
 	Insecure    bool            // not a secure context, which lacks much
+	Trace       *trace.Page     // see Runtime.Trace
 	Shares      *Shares         // what scripts share memory with; nil: self.crossOriginIsolated is false
 }
 
@@ -183,6 +193,7 @@ func New(opt Options) (*Runtime, error) {
 		console:     opt.Console,
 		insecure:    opt.Insecure,
 		shares:      opt.Shares,
+		Trace:       opt.Trace,
 		posted:      make(chan func(), 256),
 		onPost:      opt.OnPost,
 		TaskTimeout: 20 * time.Second,
@@ -383,7 +394,13 @@ func (r *Runtime) EvalAt(src, name string, line, col int) error {
 	defer cancel()
 	var err error
 	r.task(func() {
-		if _, err = r.v8iso.EvalAt(ctx, src, name, line, col); err != nil {
+		run := func() { _, err = r.v8iso.EvalAt(ctx, src, name, line, col) }
+		if r.recorded {
+			r.during("EvaluateScript", trace.Args{"url": r.scriptAddress(name), "lineNumber": line + 1, "columnNumber": col + 1}, run)
+		} else {
+			run()
+		}
+		if err != nil {
 			r.report(err)
 		}
 		r.microtasks()
@@ -566,6 +583,11 @@ func (r *Runtime) microtasks() {
 	}
 	ctx, cancel := r.taskCtx()
 	defer cancel()
+	if n := r.v8iso.Waiting(); r.recorded && n > 0 {
+		if rec, start := r.Trace.On(), time.Now(); rec != nil {
+			defer r.Trace.Since(rec, "RunMicrotasks", "v8.execute", start, trace.Args{"microtask_count": n})
+		}
+	}
 	if err := r.v8iso.DrainMicrotasks(ctx); err != nil {
 		r.report(err)
 	}
@@ -677,6 +699,9 @@ func (r *Runtime) registerCore() {
 		if ms < 0 {
 			if t := r.timers.find(id); t != nil {
 				heap.Remove(&r.timers, t.index)
+				if r.recorded && id > 0 {
+					r.asked("TimerRemove", trace.Args{"timerId": id})
+				}
 			}
 			return nil, nil
 		}
@@ -694,10 +719,16 @@ func (r *Runtime) registerCore() {
 		}
 		r.timerSeq++
 		heap.Push(&r.timers, &timer{id: id, seq: r.timerSeq, due: r.clock.Now() + d, interval: d, repeat: repeat, depth: depth})
+		if r.recorded && id > 0 {
+			r.asked("TimerInstall", trace.Args{"timerId": id, "timeout": ms, "singleShot": !repeat})
+		}
 		return nil, nil
 	})
 	r.Register("__raf", func(a []any) (any, error) {
 		r.rafs = append(r.rafs, toInt(a[0]))
+		if r.recorded {
+			r.asked("RequestAnimationFrame", trace.Args{"id": toInt(a[0])})
+		}
 		return nil, nil
 	})
 	r.Register("__now", func(a []any) (any, error) {
@@ -739,7 +770,12 @@ func (r *Runtime) runDue() bool {
 			t.fn()
 		} else {
 			r.timerDepth = depth
-			r.task(func() { r.Call("__fireTimer", t.id) })
+			fire := func() { r.Call("__fireTimer", t.id) }
+			if r.recorded && t.id > 0 {
+				r.task(func() { r.during("TimerFire", trace.Args{"timerId": t.id}, fire) })
+			} else {
+				r.task(fire)
+			}
 			r.timerDepth = 0
 		}
 		ran = true
@@ -774,6 +810,10 @@ func (r *Runtime) Frame() bool {
 	r.task(func() {
 		r.call("__startFrames")
 		for _, id := range ids {
+			if r.recorded {
+				r.during("FireAnimationFrame", trace.Args{"id": id}, func() { r.call("__fireFrame", id, now) })
+				continue
+			}
 			r.call("__fireFrame", id, now)
 		}
 		r.call("__endFrames")
@@ -911,6 +951,9 @@ func (r *Runtime) task(fn func()) {
 	r.tasks++
 	func() {
 		defer func() { r.tasks-- }()
+		if r.recorded {
+			defer r.Trace.Task()()
+		}
 		fn()
 	}()
 	if d := r.clock.Now() - begun; r.tasks == 0 && d >= longTask && r.OnLong != nil {

@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"godeep/pkg/settings"
@@ -30,6 +31,7 @@ type swHub struct {
 	// all in one order. No page's goroutine takes it.
 	telling sync.Mutex
 
+	targets *targets   // the workers that run, for developer tools
 	home    *swHome    // where the workers run, or nil: with their pages
 	mu      sync.Mutex // for all below, and in swReg and swVersion
 	last    int
@@ -50,10 +52,17 @@ type swHub struct {
 	bodies  []*cacheEntry // that are among the changes
 	asked   bool          // a goroutine is to write them
 	saving  sync.Mutex
+
+	// See inspectsw.go.
+	watch      []*func(WorkerChange)
+	numbers    swNumbers
+	background backgroundLog
+	renews     atomic.Bool // each document has its worker's script looked at first
 }
 
 type swReg struct {
 	id                          int
+	num                         int    // what the developer tools show, and 1
 	origin, scope, cache        string // origin: the storage key
 	installing, waiting, active *swVersion
 	gone                        bool // unregistered, but pages may still have its worker
@@ -66,6 +75,7 @@ type swReg struct {
 // swVersion is one script of a registration: a ServiceWorker.
 type swVersion struct {
 	id      int
+	num     int // as in swReg
 	reg     *swReg
 	url     string
 	module  bool
@@ -76,6 +86,9 @@ type swVersion struct {
 	skip    bool // skipWaiting
 	fetches bool // it listens for fetches
 	w       *worker
+	runs    string    // how w does: see inspectsw.go
+	target  string    // names w
+	got     time.Time // when its script came
 }
 
 type swClient struct {
@@ -94,7 +107,7 @@ func (b *BroadcastBus) serviceWorkers() *swHub {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.sw == nil {
-		b.sw = &swHub{home: b.home, jobs: map[string]*sync.Mutex{}, clients: map[*Page]*swClient{}}
+		b.sw = &swHub{targets: new(targets), home: b.home, jobs: map[string]*sync.Mutex{}, clients: map[*Page]*swClient{}}
 	}
 	return b.sw
 }
@@ -137,10 +150,10 @@ func (p *Page) enterSW(kind string, from *swVersion) {
 	h.mu.Lock()
 	var due, look *swReg
 	var come []*swReg
-	if p.origin != "" && !p.opaque {
+	if p.storageKey() != "" && !p.opaque {
 		come = h.open(p.ctxOrBG(), p.store, p.storageKey())
 	}
-	if from == nil && kind != "service" && p.origin != "" && !p.opaque {
+	if from == nil && kind != "service" && p.origin != "" && !p.opaque && !fetch.BypassesWorkers(p.ctxOrBG()) {
 		if reg := h.match(p.storageKey(), p.URL); reg != nil {
 			c.control = reg.active
 			if reg.waiting != nil && !h.used(reg.active) {
@@ -154,6 +167,7 @@ func (p *Page) enterSW(kind string, from *swVersion) {
 	h.last++
 	c.seq = h.last
 	h.clients[p] = c
+	h.informOf(c.control)
 	h.mu.Unlock()
 	p.sw.Store(h)
 	for _, reg := range come {
@@ -187,6 +201,9 @@ func (p *Page) leaveSW() {
 	h.mu.Lock()
 	c := h.clients[p]
 	delete(h.clients, p)
+	if c != nil {
+		h.informOf(c.control)
+	}
 	h.closeCaches(p)
 	var end []*worker
 	var due []*swReg
@@ -226,6 +243,7 @@ func (p *Page) leaveSW() {
 			h.mu.Lock()
 			h.drop(reg)
 			h.mu.Unlock()
+			h.forgetBackground(reg)
 		}
 	}
 	h.save()
@@ -357,6 +375,7 @@ func (h *swHub) change(reg *swReg, found bool, fn func() []*swVersion) {
 	var moved []*swView
 	for _, v := range fn() {
 		moved = append(moved, v.view())
+		h.informOf(v)
 	}
 	h.keep(reg)
 	view, states := jsonOf(reg.view()), jsonOf(moved)
@@ -383,11 +402,18 @@ func (h *swHub) control(v *swVersion, fits func(*swClient) bool) {
 	defer h.telling.Unlock()
 	h.mu.Lock()
 	var to []*Page
+	var was []*swVersion
 	for p, c := range h.clients {
 		if c.kind != "service" && c.control != v && fits(c) {
+			if c.control != nil && !slices.Contains(was, c.control) {
+				was = append(was, c.control)
+			}
 			c.control = v
 			to = append(to, p)
 		}
+	}
+	if len(to) > 0 {
+		h.informOf(append(was, v)...)
 	}
 	view := jsonOf(v.view())
 	h.mu.Unlock()
@@ -420,13 +446,21 @@ func (h *swHub) running(p *Page, v *swVersion) *worker {
 	w := &worker{module: v.module, url: v.url, header: v.header, hub: p.ports, users: map[*Page]int{}, sw: v, swHub: h, boss: p, ran: make(chan struct{}), isolation: p.isolation}
 	_ = w.isolate(p.secure) // a service worker has its own
 	w.ctx, w.cancel = context.WithCancel(fetch.WithWorker(p.ctxOrBG()))
-	v.w = w
+	h.starts(v, w)
 	sub := p.workerPage(w)
 	sub.origin, sub.crossSiteFrame = of.Origin, of.Top != ""
 	p.spawn(func(ctx context.Context) {
 		defer context.AfterFunc(ctx, w.end)()
 		defer w.end()
-		if err := w.run(sub, v.source, func() { close(w.ran) }); err != nil && w.ctx.Err() == nil {
+		loaded := func() {
+			h.mu.Lock()
+			if v.state != "parsed" { // else it is being installed, which comes first
+				h.goes(v, w, swRunning)
+			}
+			h.mu.Unlock()
+			close(w.ran)
+		}
+		if err := w.run(sub, v.source, loaded); err != nil && w.ctx.Err() == nil {
 			p.AddConsole("error", "service worker: "+err.Error())
 		}
 	})
@@ -605,15 +639,19 @@ func (h *swHub) job(origin, scope string) func() {
 }
 
 // script gets the script of a service worker.
-func (h *swHub) script(p *Page, address, scope string) (*swVersion, error) {
+func (h *swHub) script(p *Page, address, scope string, past bool) (*swVersion, error) {
 	if p.fetcher == nil {
 		return nil, &swError{"TypeError", "there is nothing at this address"}
 	}
 	fail := func(kind, why string) (*swVersion, error) {
 		return nil, &swError{kind, fmt.Sprintf("Failed to register a ServiceWorker for scope ('%s') with script ('%s'): %s", scope, address, why)}
 	}
+	fresh := "max-age=0"
+	if past {
+		fresh = "no-cache"
+	}
 	res, err := p.fetcher.Do(p.withTop(p.ctxOrBG()), fetch.Request{Method: http.MethodGet, URL: address, Dest: "serviceworker", Mode: "same-origin", Redirect: "error", InitiatorOrigin: p.initiator(),
-		Header: http.Header{"Service-Worker": {"script"}, "Cache-Control": {"max-age=0"}, "Referer": {p.docSeen().referrerTo(address)}}})
+		Header: http.Header{"Service-Worker": {"script"}, "Cache-Control": {fresh}, "Referer": {p.docSeen().referrerTo(address)}}})
 	var bad *fetch.StatusError
 	switch {
 	case errors.As(err, &bad):
@@ -637,7 +675,7 @@ func (h *swHub) script(p *Page, address, scope string) (*swVersion, error) {
 	if !strings.HasPrefix(s.EscapedPath(), most) {
 		return nil, &swError{"SecurityError", fmt.Sprintf("Failed to register a ServiceWorker for scope ('%s') with script ('%s'): The path of the provided scope ('%s') is not under the max scope allowed ('%s'). Adjust the scope, move the Service Worker script, or use the Service-Worker-Allowed HTTP header to allow the scope.", scope, address, s.EscapedPath(), most)}
 	}
-	return &swVersion{url: address, header: res.Header, source: strings.TrimPrefix(string(res.Body), "\uFEFF")}, nil
+	return &swVersion{url: address, got: time.Now(), header: res.Header, source: strings.TrimPrefix(string(res.Body), "\uFEFF")}, nil
 }
 
 func (d docInfo) referrerTo(address string) string {
@@ -664,7 +702,7 @@ func (h *swHub) register(p *Page, address, scope, cache string, module bool, rep
 		reply(h.viewOf(reg), nil)
 		return
 	}
-	next, err := h.script(p, address, scope)
+	next, err := h.script(p, address, scope, false)
 	if err != nil {
 		reply(nil, err)
 		return
@@ -690,6 +728,12 @@ func (h *swHub) register(p *Page, address, scope, cache string, module bool, rep
 
 // update looks for a new version of the script of a registration.
 func (h *swHub) update(p *Page, reg *swReg, reply func(any, error)) {
+	h.renew(p, reg, false, false, reply)
+}
+
+// renew is update, which can ask past what is kept of the script, and can take it for new
+// also if it is the same.
+func (h *swHub) renew(p *Page, reg *swReg, past, always bool, reply func(any, error)) {
 	done := h.job(reg.origin, reg.scope)
 	defer done()
 	h.mu.Lock()
@@ -699,7 +743,7 @@ func (h *swHub) update(p *Page, reg *swReg, reply func(any, error)) {
 		reply(nil, &swError{"TypeError", fmt.Sprintf("Failed to update a ServiceWorker for scope ('%s') with script ('Unknown'): No installed service worker", reg.scope)})
 		return
 	}
-	next, err := h.script(p, v.url, reg.scope)
+	next, err := h.script(p, v.url, reg.scope, past)
 	if err != nil {
 		reply(nil, err)
 		return
@@ -710,7 +754,7 @@ func (h *swHub) update(p *Page, reg *swReg, reply func(any, error)) {
 		was[k] = s
 	}
 	h.mu.Unlock()
-	same := next.source == v.source
+	same := next.source == v.source && !always
 	for at, s := range was {
 		if !same {
 			break
@@ -733,8 +777,25 @@ func (h *swHub) install(p *Page, reg *swReg, v *swVersion, reply func(any, error
 	h.mu.Lock()
 	h.last++
 	v.id, v.reg, v.state, v.imports = h.last, reg, "parsed", map[string]string{}
+	made := reg.newest() == nil
+	h.numbered(reg, v)
+	if made {
+		h.informOfReg(reg)
+	}
+	got := v.got
+	v.got = time.Time{}
+	h.informOf(v)
+	v.got = got
+	h.informOf(v)
 	h.mu.Unlock()
+	h.keepNumbers()
+	p.broadcast.sites.use(reg.origin)
 	fail := func(why string) {
+		what := "register"
+		if !made {
+			what = "update"
+		}
+		h.informOfError(v, fmt.Sprintf("Failed to %s a ServiceWorker for scope ('%s') with script ('%s'): ", what, reg.scope, v.url), "", -1, -1)
 		h.change(reg, false, func() []*swVersion {
 			v.state = "redundant"
 			if reg.installing == v {
@@ -772,6 +833,12 @@ func (h *swHub) install(p *Page, reg *swReg, v *swVersion, reply func(any, error
 		reg.installing, v.state = v, "installing"
 		return []*swVersion{v}
 	})
+	h.mu.Lock()
+	if made {
+		h.informOfReg(reg)
+	}
+	h.goes(v, v.w, swRunning)
+	h.mu.Unlock()
 	reply(h.viewOf(reg), nil)
 	h.change(reg, true, func() []*swVersion { return nil })
 	if !h.event(p.ctxOrBG(), p, v, "install", nil).ok {
@@ -845,6 +912,9 @@ func (h *swHub) unregister(reg *swReg) bool {
 	was := reg.gone
 	reg.gone = true
 	h.keep(reg)
+	if !was {
+		h.informOfReg(reg)
+	}
 	used := h.used(reg.active)
 	h.mu.Unlock()
 	reg.cookies.end()
@@ -873,6 +943,7 @@ func (h *swHub) clear(reg *swReg) {
 			v.w.retire()
 		}
 	}
+	h.forgetBackground(reg)
 }
 
 // swRequest is a request as a FetchEvent gets it.
@@ -1012,7 +1083,7 @@ func (p *Page) do(ctx context.Context, req fetch.Request) (*fetch.Response, erro
 			}
 		}
 	}
-	if h := p.sw.Load(); h != nil && ctx.Value(pastWorker{}) == nil && (strings.HasPrefix(req.URL, "https:") || strings.HasPrefix(req.URL, "http:")) {
+	if h := p.sw.Load(); h != nil && ctx.Value(pastWorker{}) == nil && !fetch.BypassesWorkers(ctx) && (strings.HasPrefix(req.URL, "https:") || strings.HasPrefix(req.URL, "http:")) {
 		h.mu.Lock()
 		var v *swVersion
 		id := ""

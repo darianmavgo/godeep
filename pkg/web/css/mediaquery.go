@@ -542,7 +542,11 @@ func (q mediaQuery) on(on *Screen) bool {
 	if q.bad {
 		return false
 	}
-	is := truthOf(q.kind == "all" || q.kind == "screen")
+	kind := "screen"
+	if on.As != nil && on.As.Type != "" {
+		kind = on.As.Type
+	}
+	is := truthOf(q.kind == "all" || q.kind == kind)
 	if is == yes && q.cond != nil {
 		is = q.cond.on(on)
 	}
@@ -618,6 +622,11 @@ func (on *Screen) feature(c *mediaCond) bool {
 		case "orientation":
 			if on.H >= on.W {
 				is = "portrait"
+			}
+		}
+		if on.As != nil && on.As.Is[base] != "" {
+			if is = on.As.Is[base]; base == "color-gamut" && c.high.op != "" { // a wide one has the narrow ones too
+				return c.high.val == is || c.high.val == "srgb" || c.high.val == "p3" && is == "rec2020"
 			}
 		}
 		if c.high.op == "" {

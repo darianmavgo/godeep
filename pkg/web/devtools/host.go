@@ -194,8 +194,8 @@ func (f *Frontend) push(t told) {
 	f.posted = f.posted || first
 	f.mu.Unlock()
 	if first {
-		// Post waits when the page is behind, and this may be its own goroutine.
-		p.Runtime.Post(f.drain)
+		// PostAll never waits: the frontend may be stuck, and this may be the tab's goroutine.
+		p.Runtime.PostAll(f.drain)
 	}
 }
 
@@ -329,7 +329,8 @@ func (f *Frontend) message(method string, params []json.RawMessage) (answer any,
 		return map[string]any{"isSyncActive": false, "arePreferencesSynced": false}, true
 	case "getHostConfig":
 		// Of Chromium's themes Gomium has the default one, and that for incognito windows.
-		return map[string]any{"channel": "stable", "isOffTheRecord": f.win.OffRecord, "userColorSource": "baseline-default"}, true
+		return map[string]any{"channel": "stable", "isOffTheRecord": f.win.OffRecord, "userColorSource": "baseline-default",
+			"devToolsAdsPanel": map[string]any{"enabled": true}, "deviceBoundSessionsDebugging": map[string]any{"enabled": true}}, true
 	case "requestFileSystems":
 		f.tell("fileSystemsLoaded", []any{})
 	case "loadNetworkResource":

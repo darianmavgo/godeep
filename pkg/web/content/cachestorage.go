@@ -93,7 +93,7 @@ func (c *swCache) remove(h *swHub, ids []int) {
 
 // cacheHost is what scripts ask about caches.
 func (p *Page) cacheHost(h *swHub, op string, str func(int) string, num func(int) int, on func(int) bool) any {
-	if p.origin == "" || p.opaque {
+	if p.storageKey() == "" || p.opaque {
 		return nil
 	}
 	h.mu.Lock()

@@ -5,8 +5,6 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -32,18 +30,24 @@ type scripts struct {
 	objects  int
 	nodes    []*dom.Node // $0 to $4
 	compiled map[int]*v8.Code
-	bindings []string
+	bindings []binding
+	others   []*world // isolated ones of the page shown
+	aparts   []*apart // scripts for those of new documents
+	size     uint64   // what heap said last, of counted, which it asks again after count
+	counted  *js.Runtime
+	count    time.Time
 }
 
 func newRuntime(s *Session) Part {
 	r := &scripts{s: s, compiled: map[int]*v8.Code{}}
 	s.run = r
+	s.Nodes().OfObject = s.ObjectNode
 	none := func(*Call) (any, error) { return nil, nil }
 	return Part{
 		Commands: Commands{
 			"enable":                          r.enable,
 			"disable":                         r.disable,
-			"runIfWaitingForDebugger":         none,
+			"runIfWaitingForDebugger":         func(*Call) (any, error) { s.Resume(); return nil, nil },
 			"evaluate":                        r.evaluate,
 			"callFunctionOn":                  r.callFunctionOn,
 			"awaitPromise":                    r.awaitPromise,
@@ -112,8 +116,7 @@ func (r *scripts) world() (*world, error) {
 	if err := p.EnsureJS(); err != nil {
 		return nil, err
 	}
-	r.worlds++
-	r.w = &world{id: r.worlds, page: p, in: newInspector(p.Runtime), objects: map[int]object{}, groups: map[string][]int{}, next: &r.objects, bound: map[string]func(string){}}
+	r.w = r.newWorld(p, newInspector(p.Runtime))
 	return r.w, nil
 }
 
@@ -121,10 +124,10 @@ func (r *scripts) leave() {
 	if r.w != nil && r.w.stop != nil {
 		r.w.stop()
 	}
-	if r.w != nil {
-		clear(r.w.bound)
+	for _, w := range r.all() {
+		clear(w.bound)
 	}
-	r.w = nil
+	r.w, r.others, r.counted = nil, nil, nil
 }
 
 func (r *scripts) page(*content.Page) {
@@ -134,6 +137,12 @@ func (r *scripts) page(*content.Page) {
 	if r.on {
 		r.s.Event("Runtime.executionContextsCleared", nil)
 		r.begin()
+	}
+	if r.s.page == nil {
+		return
+	}
+	for _, a := range r.aparts {
+		_ = r.runApart(*a)
 	}
 }
 
@@ -153,11 +162,11 @@ func (r *scripts) disable(*Call) (any, error) {
 			r.w.stop()
 			r.w.stop = nil
 		}
-		if r.w != nil {
-			clear(r.w.objects)
-			clear(r.w.groups)
-			clear(r.w.bound)
-			r.w.last = value.Undefined()
+		for _, w := range r.all() {
+			clear(w.objects)
+			clear(w.groups)
+			clear(w.bound)
+			w.last = value.Undefined()
 		}
 		r.s.Event("Runtime.executionContextsCleared", nil)
 	}
@@ -170,13 +179,8 @@ func (r *scripts) begin() {
 	if err != nil {
 		return
 	}
-	f := r.s.frame()
-	r.s.Event("Runtime.executionContextCreated", map[string]any{"context": map[string]any{
-		"id": w.id, "origin": f.SecurityOrigin, "name": "", "uniqueId": r.unique(w),
-		"auxData": map[string]any{"isDefault": true, "type": "default", "frameId": f.ID},
-	}})
-	for _, name := range r.bindings {
-		r.bind(w, name)
+	for _, w := range r.all() {
+		r.announce(w)
 	}
 	before, stop := w.page.Runtime.Watch(&js.Watcher{
 		Said: func(m *js.Message) { r.said(w, m, true) },
@@ -257,10 +261,16 @@ func (r *scripts) in(id *int, unique *string) (*world, error) {
 		return nil, &Error{Code: invalidParams, Message: "contextId and uniqueContextId are mutually exclusive"}
 	case err != nil:
 		return nil, err
-	case id != nil && *id != w.id:
-		return nil, errors.New("Cannot find context with specified id")
-	case unique != nil && *unique != r.unique(w):
-		return nil, &Error{Code: invalidParams, Message: "uniqueContextId not found"}
+	case id != nil:
+		if w = r.at(*id); w == nil {
+			return nil, errors.New("Cannot find context with specified id")
+		}
+	case unique != nil:
+		i := slices.IndexFunc(r.all(), func(w *world) bool { return r.unique(w) == *unique })
+		if i < 0 {
+			return nil, &Error{Code: invalidParams, Message: "uniqueContextId not found"}
+		}
+		w = r.all()[i]
 	}
 	return w, nil
 }
@@ -271,14 +281,15 @@ func (r *scripts) object(id string) (*world, object, error) {
 	if err != nil {
 		return nil, object{}, err
 	}
-	if r.w == nil || r.w.id != of {
+	w := r.at(of)
+	if w == nil {
 		return nil, object{}, errors.New("Cannot find context with specified id")
 	}
-	o, ok := r.w.objects[n]
+	o, ok := w.objects[n]
 	if !ok {
 		return nil, object{}, errors.New("Could not find object with given id")
 	}
-	return r.w, o, nil
+	return w, o, nil
 }
 
 // answer is the result of a command that has run a script.
@@ -397,14 +408,15 @@ func (r *scripts) evaluate(c *Call) (result any, err error) {
 		if in.API {
 			defer r.lend(ctx, w)()
 		}
+		if in.Pure && w.own != nil {
+			failed = w.in.Changes() // what it says would be of the page
+			return
+		}
 		if in.Pure {
 			v, failed = w.in.Pure(ctx, in.Expression, "")
 			return
 		}
-		var code *v8.Code
-		if code, failed = w.in.CompileAt(in.Expression, "", in.Repl); failed == nil {
-			v, later, failed = w.in.RunCode(ctx, code)
-		}
+		v, later, failed = w.run(ctx, in.Expression, in.Repl)
 	}, func() {
 		if failed == nil && (later || in.Await && !in.Pure) {
 			r.settle(c, w, v, in.group(), as, later)
@@ -456,7 +468,7 @@ func (r *scripts) callFunctionOn(c *Call) (result any, err error) {
 		if w, err = r.in(in.World, in.Unique); err != nil {
 			return nil, err
 		}
-		this = w.in.Global().Self()
+		this = w.self()
 	}
 	var v value.Value
 	var failed error
@@ -471,16 +483,12 @@ func (r *scripts) callFunctionOn(c *Call) (result any, err error) {
 			}
 			args = append(args, x)
 		}
-		var code *v8.Code
-		if code, failed = w.in.CompileAt("("+in.Function+")", "", false); failed != nil {
-			return
-		}
 		var f value.Value
 		if in.Pure { // only a function: to say which one it is changes nothing
 			failed = w.in.Changes()
 			return
 		}
-		if f, _, failed = w.in.RunCode(ctx, code); failed != nil {
+		if f, _, failed = w.run(ctx, "("+in.Function+")", false); failed != nil {
 			as = idOnly
 			return
 		}
@@ -699,8 +707,8 @@ func (r *scripts) releaseGroup(c *Call) (any, error) {
 	if err := c.Bind(&in); err != nil {
 		return nil, err
 	}
-	if r.w != nil {
-		r.w.release(in.Group)
+	for _, w := range r.all() {
+		w.release(in.Group)
 	}
 	return nil, nil
 }
@@ -802,19 +810,16 @@ func (r *scripts) discard(*Call) (any, error) {
 	return nil, nil
 }
 
-func (r *scripts) isolateID(*Call) (any, error) {
-	w, err := r.world()
-	if err != nil {
-		return nil, err
-	}
-	return map[string]any{"id": strings.TrimPrefix(fmt.Sprintf("%p", w.in.Isolate), "0x")}, nil
-}
-
-// heap tells of the memory of all of Gomium: pages have none of their own.
+// heap tells how much the page's scripts and its document hold. To count that takes
+// longer the more there is, so it is done again only after a rest.
 func (r *scripts) heap(*Call) (any, error) {
-	var m runtime.MemStats
-	runtime.ReadMemStats(&m)
-	return map[string]any{"usedSize": m.HeapAlloc, "totalSize": m.HeapSys, "embedderHeapUsedSize": 0, "backingStorageSize": 0}, nil
+	if p := r.s.page; p == nil || p.Runtime == nil {
+		r.size = 0
+	} else if start := time.Now(); r.counted != p.Runtime || start.After(r.count) {
+		r.size, r.counted = p.Runtime.Size(), p.Runtime
+		r.count = start.Add(20 * time.Since(start))
+	}
+	return map[string]any{"usedSize": r.size, "totalSize": r.size, "embedderHeapUsedSize": 0, "backingStorageSize": 0}, nil
 }
 
 func (r *scripts) details(c *Call) (any, error) {
@@ -852,17 +857,29 @@ func (r *scripts) addBinding(c *Call) (any, error) {
 	if in.World != nil && in.In != nil {
 		return nil, &Error{Code: invalidParams, Message: "executionContextName is mutually exclusive with executionContextId"}
 	}
-	w, err := r.world()
-	if err != nil {
-		return nil, err
+	if in.World != nil {
+		w := r.at(*in.World)
+		if w == nil {
+			return nil, &Error{Code: invalidParams, Message: "Cannot find execution context with given executionContextId"}
+		}
+		r.bind(w, in.Name)
+		return nil, nil
 	}
-	if in.World != nil && *in.World != w.id {
-		return nil, &Error{Code: invalidParams, Message: "Cannot find execution context with given executionContextId"}
+	b := binding{name: in.Name}
+	if in.In != nil {
+		b.world = *in.In
 	}
-	if in.World == nil && !slices.Contains(r.bindings, in.Name) {
-		r.bindings = append(r.bindings, in.Name)
+	if !slices.Contains(r.bindings, b) {
+		r.bindings = append(r.bindings, b)
 	}
-	r.bind(w, in.Name)
+	if _, err := r.world(); err != nil {
+		return nil, nil // it waits for the page
+	}
+	for _, w := range r.all() {
+		if w.name == b.world {
+			r.bind(w, in.Name)
+		}
+	}
 	return nil, nil
 }
 
@@ -876,7 +893,7 @@ func (r *scripts) bind(w *world, name string) {
 		r.s.Event("Runtime.bindingCalled", map[string]any{"name": name, "payload": s, "executionContextId": w.id})
 	}
 	iso := w.in.Isolate
-	iso.SetGlobal(name, iso.NewFunction(name, 0, func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+	w.put(name, iso.NewFunction(name, 0, func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		if len(a) != 1 || a[0].Kind() != value.KindString {
 			return value.Undefined(), iso.ThrowError("Error", "Invalid arguments: should be exactly one string.")
 		}
@@ -894,9 +911,9 @@ func (r *scripts) removeBinding(c *Call) (any, error) {
 	if err := c.Bind(&in); err != nil {
 		return nil, err
 	}
-	r.bindings = slices.DeleteFunc(r.bindings, func(s string) bool { return s == in.Name })
-	if r.w != nil {
-		delete(r.w.bound, in.Name)
+	r.bindings = slices.DeleteFunc(r.bindings, func(b binding) bool { return b.name == in.Name })
+	for _, w := range r.all() {
+		delete(w.bound, in.Name)
 	}
 	return nil, nil
 }
@@ -1009,6 +1026,38 @@ func (s *Session) NodeObject(n *dom.Node, group string) (o *RemoteObject, err er
 		}
 	})
 	return o, err
+}
+
+// Wrap is v as the protocol has it, with a preview if wanted. An object gets an id, which
+// is good until group is released.
+func (s *Session) Wrap(v value.Value, group string, preview bool) (o *RemoteObject, err error) {
+	w, err := s.run.world()
+	if err != nil {
+		return nil, err
+	}
+	w.page.Runtime.Do(false, 0, func(context.Context) { o, err = w.remote(v, group, wrapAs(false, preview)) })
+	return o, err
+}
+
+// ReleaseGroup forgets the objects of a group.
+func (s *Session) ReleaseGroup(group string) {
+	if s.run.w != nil {
+		s.run.w.release(group)
+	}
+}
+
+// FunctionPlace is where v, a function, is written: the script's id, the line and the
+// column, both from 0. It is not ok for one that no script has.
+func (s *Session) FunctionPlace(v value.Value) (script string, line, column int, ok bool) {
+	w, err := s.run.world()
+	if err != nil || v.Kind() != value.KindFunction {
+		return "", 0, 0, false
+	}
+	at := w.in.LocationOf(v.Fn())
+	if at == nil {
+		return "", 0, 0, false
+	}
+	return strconv.Itoa(at.Script), at.Line, at.Column, true
 }
 
 // ObjectNode is the node that has the object's id, or an error as Chromium's.

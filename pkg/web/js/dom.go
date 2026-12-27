@@ -1705,7 +1705,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 	case "scrollTo":
 		x, y := toFloat(arg(0)), toFloat(arg(1))
 		if root := d.doc.First("html"); root != nil && x+y > 0 {
-			cw, ch := d.window()
+			cw, ch := d.inView()
 			w, h := d.contents(root)
 			x, y = min(x, max(0, math.Round(w-cw))), min(y, max(0, math.Round(h-ch)))
 		}
@@ -1916,6 +1916,19 @@ func (d *DOM) client(n *dom.Node) (x, y, w, h float64) {
 
 // window is the size of the window without its scroll bars.
 func (d *DOM) window() (w, h float64) {
+	if l, ok := d.host.(interface {
+		LayoutWindow() (w, h float64, ok bool)
+	}); ok {
+		if w, h, ok := l.LayoutWindow(); ok { // scroll bars take none of it
+			return w, h
+		}
+	}
+	return d.inView()
+}
+
+// inView is what the window shows of the page, without the scroll bars. It's more than
+// window on an emulated telephone that shows a page smaller.
+func (d *DOM) inView() (w, h float64) {
 	w, h, _, _ = d.host.Viewport()
 	if b, ok := d.host.(interface{ WindowBars() (w, h float64) }); ok {
 		bw, bh := b.WindowBars()
@@ -1959,7 +1972,7 @@ func (d *DOM) scrollSize(n *dom.Node) (w, h float64) {
 // contents is the size of the page, whose root element is root: at least that of
 // the window.
 func (d *DOM) contents(root *dom.Node) (w, h float64) {
-	w, h = d.window()
+	w, h = d.inView()
 	_, _, rw, rh, _ := d.flat(root)
 	w, h = max(w, rw), max(h, rh)
 	if s, ok := d.host.(interface {
