@@ -16,6 +16,7 @@ import (
 var (
 	comdlg32        = syscall.NewLazyDLL("comdlg32.dll")
 	getOpenFileName = comdlg32.NewProc("GetOpenFileNameW")
+	getSaveFileName = comdlg32.NewProc("GetSaveFileNameW")
 	commDlgError    = comdlg32.NewProc("CommDlgExtendedError")
 	ole32           = syscall.NewLazyDLL("ole32.dll")
 	coInitializeEx  = ole32.NewProc("CoInitializeEx")
@@ -49,6 +50,7 @@ type openFileName struct {
 }
 
 const (
+	ofnOverwritePrompt  = 0x2
 	ofnNoChangeDir      = 0x8
 	ofnHideReadOnly     = 0x4
 	ofnAllowMultiSelect = 0x200
@@ -56,6 +58,44 @@ const (
 	ofnFileMustExist    = 0x1000
 	ofnExplorer         = 0x80000
 )
+
+// savePath asks where a file goes, beginning with path.
+func savePath(_ context.Context, owner uintptr, path string) (string, error) {
+	runtime.LockOSThread() // the dialog has its messages here
+	defer runtime.UnlockOSThread()
+	if r, _, _ := coInitializeEx.Call(0, 2 /* COINIT_APARTMENTTHREADED */); int32(r) >= 0 {
+		defer coUninitialize.Call()
+	}
+	var ask content.FileAsk
+	if ext := strings.TrimPrefix(filepath.Ext(path), "."); ext != "" {
+		ask.About, ask.Ends = strings.ToUpper(ext)+" File", []string{ext}
+	}
+	filter := chooserFilter(ask)
+	dir, err := syscall.UTF16FromString(filepath.Dir(path))
+	if err != nil {
+		return "", err
+	}
+	buf := make([]uint16, 1<<15)
+	copy(buf[:len(buf)-1], utf16.Encode([]rune(filepath.Base(path))))
+	var ext *uint16 // the name gets it if the person writes none
+	if len(ask.Ends) > 0 {
+		if ext, err = syscall.UTF16PtrFromString(ask.Ends[0]); err != nil {
+			return "", err
+		}
+	}
+	o := openFileName{
+		owner: owner, filter: &filter[0], filterIndex: 1, file: &buf[0], maxFile: uint32(len(buf)), initialDir: &dir[0], defExt: ext,
+		flags: ofnNoChangeDir | ofnHideReadOnly | ofnPathMustExist | ofnOverwritePrompt | ofnExplorer,
+	}
+	o.size = uint32(unsafe.Sizeof(o))
+	if ok, _, _ := getSaveFileName.Call(uintptr(unsafe.Pointer(&o))); ok == 0 {
+		if code, _, _ := commDlgError.Call(); code != 0 {
+			return "", fmt.Errorf("the dialog to save a file failed: %#x", code)
+		}
+		return "", nil // they changed their mind
+	}
+	return syscall.UTF16ToString(buf), nil
+}
 
 func choosePaths(_ context.Context, owner uintptr, ask content.FileAsk) ([]string, error) {
 	runtime.LockOSThread() // the dialog has its messages here

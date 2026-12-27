@@ -321,6 +321,27 @@ func TestClosed(t *testing.T) {
 	gone("after the tools were closed")
 }
 
+// What a page logs while it loads is told whole to tools that were open before.
+func TestLoggedEarly(t *testing.T) {
+	at0 := site(t, map[string]string{"/a": "<title>a</title>", "/b": `<script>console.log("one", {gone: 1})</script>`})
+	p := newProbe(t, "<body>")
+	p.call("Runtime.enable", "")
+	p.b.shown = func() {
+		for range 5 {
+			runtime.GC()
+		}
+		p.s.Shows()
+	}
+	for i := range 2 {
+		p.b.Navigate(at0 + "/b")
+		p.b.tick()
+		l := p.events("Runtime.consoleAPICalled")
+		if len(l) != i+1 || at(l[i], "args.1.preview.properties.0.name") != "gone" {
+			t.Error(l)
+		}
+	}
+}
+
 // What other panels do with values: get ids for them, look where functions are, and
 // release a group.
 func TestWrapAndRelease(t *testing.T) {
