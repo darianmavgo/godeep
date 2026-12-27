@@ -614,6 +614,7 @@ func (p *Page) EnsureJS() error {
 			return err
 		}
 	}
+	rt.EndNatives()
 	if fetch.Covered(p.ctxOrBG()) {
 		rt.Cover(true)
 	}

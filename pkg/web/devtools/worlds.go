@@ -3,10 +3,12 @@ package devtools
 import (
 	"context"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"hash/crc32"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"godeep/pkg/web/content"
@@ -73,11 +75,12 @@ func (r *scripts) other(name string) (*world, error) {
 	err = w.do(true, 0, func(ctx context.Context) {
 		iso := w.in.Isolate
 		var pair value.Value
-		if pair, failed = iso.EvalInternal(ctx, worldScript, "devtools-world"); failed != nil {
+		names, _ := json.Marshal(iso.Natives())
+		if pair, failed = iso.EvalInternal(ctx, strings.TrimSpace(worldScript)+"("+string(names)+")", "devtools-world"); failed != nil {
 			return
 		}
-		if l := pair; l.Kind() == value.KindArray && len(l.Arr().Elements) == 2 {
-			w.global, w.own = l.Arr().Elements[0], l.Arr().Elements[1].Obj()
+		if l := pair; l.Kind() == value.KindArray && len(l.Arr().Elements) == 3 {
+			w.global, w.own, w.scope = l.Arr().Elements[0], l.Arr().Elements[1].Obj(), l.Arr().Elements[2]
 		} else {
 			failed = errors.New("Could not create isolated world")
 		}
@@ -163,7 +166,7 @@ func (w *world) run(ctx context.Context, src string, repl bool) (v value.Value, 
 	if err != nil {
 		return v, false, err
 	}
-	v, err = w.in.Call(ctx, f, value.Undefined(), []value.Value{w.global})
+	v, err = w.in.Call(ctx, f, value.Undefined(), []value.Value{w.scope})
 	return v, false, err
 }
 

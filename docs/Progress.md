@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1305 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1306 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1570,6 +1570,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Frames inside a page | 2026-12-27 04:51 | n/a | n/a | The files of child frames are in Page.getResourceTree, and 17 recorded steps equal Chromium 162 (TestFramesLike): frames, the frame of each request, pictures from memory, Page.frameResized. Left: anchor clicks and lazy frames were not compared. |
 | IndexedDB | 2026-12-25 10:40 | n/a |  | Databases, stores, indexes and now their entries, with keys and values as real objects of the page; 24 questions about a local page have the same answers as in Chromium 162. Left: databases of frames show their values in the main page's scripts. |
 | Input domain | 2026-12-25 09:30 | n/a | n/a | DevTools protocol Input: mouse, wheel, keys and insertText work on the page with Chromium's checks and errors; TestInput on a local page. Left: the window has to implement devtools.Hands; touch, drag, composition and gestures; keypress for a lone char event; not compared with a running Chromium |
+| Lighthouse | 2026-12-27 06:17 | n/a |  | A report runs to the end on a local page, with the same four scores as Chromium 162's. Single audits still differ: back/forward cache, DOM size, script time, request chains, main thread work. |
 | Measure of the protocol against Chromium 162 | 2026-12-27 04:03 | n/a | n/a | Chromium's own protocol tests run against Chromium 162 and Gomium, and answers and events are compared by domain. Tried on 68 tests; the full run is still to come. PHP tests and those of real devices are left out. |
 | Media panel | 2026-12-27 04:04 |  |  | The players of a page with their properties, events, messages and errors: for the same video and sound the same as Chromium 162 reports, with our own decoder names. Left: frame rate and smoothness; not seen in the window yet |
 | Memory (HeapProfiler) | 2026-12-27 04:04 |  |  | Heap snapshots of the scripts and the document, with class names, retainers, weak links and detached elements, the allocation timeline and the DOM counters. Chromium 162 opens our snapshots in its own heap code. Left: allocation sampling, places in the source; not seen in the window yet |

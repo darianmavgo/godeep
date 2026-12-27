@@ -10,3 +10,6 @@ func (r *Runtime) Covering() bool { return r.v8iso.Covering() }
 
 // TakeCovered is v8.Isolate's.
 func (r *Runtime) TakeCovered(counts bool) []v8.Covered { return r.v8iso.TakeCovered(counts) }
+
+// EndNatives is v8.Isolate's: what is global from now on is the page's.
+func (r *Runtime) EndNatives() { r.v8iso.EndNatives() }

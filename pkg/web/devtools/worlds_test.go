@@ -21,7 +21,7 @@ func TestIsolatedWorld(t *testing.T) {
 	src, _ := json.Marshal(`window.secret = 5; const own = 1; Window.prototype.addEventListener = 7; Document.prototype.x = 8;
 globalThis.PerformanceObserver = class extends globalThis.PerformanceObserver { constructor(f) { super(f); this.ours = true } };
 window.node = () => document.getElementById("p") // the last line
-setTimeout(() => tell(document.title + secret + mine + (window === self) + (self === globalThis) + new PerformanceObserver(() => {}).ours), 0)`)
+setTimeout(() => tell(document.title + secret + typeof mine + (window === self) + (self === globalThis) + new PerformanceObserver(() => {}).ours), 0)`)
 	c.ask("Page.addScriptToEvaluateOnNewDocument", `{"source":`+string(src)+`,"worldName":"apart","runImmediately":true}`)
 	world := func() (id int) {
 		t.Helper()
@@ -55,21 +55,22 @@ setTimeout(() => tell(document.title + secret + mine + (window === self) + (self
 		}
 		t.Errorf("no %s in %s", want, c.said())
 	}
-	heard(fmt.Sprintf(`"executionContextId":%d,"name":"tell","payload":"One51truetruetrue"`, id))
+	heard(fmt.Sprintf(`"executionContextId":%d,"name":"tell","payload":"One5undefinedtruetruetrue"`, id))
 	c.evals(`typeof secret + typeof own + typeof tell + typeof node + typeof addEventListener + typeof document.x + new PerformanceObserver(() => {}).ours`, "undefinedundefinedundefinedundefinedfunctionundefinedundefined")
 	eval := func(js string) string {
 		b, _ := json.Marshal(js)
 		return c.ask("Runtime.evaluate", fmt.Sprintf(`{"contextId":%d,"expression":%s}`, id, b))
 	}
 	for js, want := range map[string]string{
-		`secret + mine`: `"value":6`,
-		`window.node()`: `"subtype":"node"`,
-		`let a = 2; a`:  `"type":"undefined"`,
-		`nothing`:       `nothing is not defined`,
-		`1 +`:           `SyntaxError`,
-		`"mine" in window && Object.keys(window).includes("mine")`: `"value":true`,
-		`document instanceof Document && window instanceof Window`: `"value":true`,
-		`getComputedStyle(document.body).display`:                  `"value":"block"`,
+		`secret + typeof mine`: `"value":"5undefined"`,
+		`window.node()`:        `"subtype":"node"`,
+		`let a = 2; a`:         `"type":"undefined"`,
+		`nothing`:              `nothing is not defined`,
+		`1 +`:                  `SyntaxError`,
+		`"mine" in window || Object.keys(window).includes("mine") || !("name" in window) || !p.id`:     `"value":false`,
+		`Element.prototype.matches.call(p, "#p") && (window.has = p.matches, window.has.call(p, "p"))`: `"value":true`,
+		`document instanceof Document && window instanceof Window`:                                     `"value":true`,
+		`getComputedStyle(document.body).display`:                                                      `"value":"block"`,
 	} {
 		if got := eval(js); !strings.Contains(got, want) {
 			t.Errorf("%s: %s", js, got)
