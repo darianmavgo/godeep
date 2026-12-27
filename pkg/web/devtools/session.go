@@ -278,6 +278,8 @@ type Session struct {
 	id      string
 	resume  func(*Session) // lets a target go on that waits for the client; may be nil
 	overlay *Overlay
+	// pausedFor is a string: what the page shows while the debugger holds it.
+	pausedFor atomic.Value
 
 	mu     sync.Mutex // for send: messages go one at a time, in order
 	closed bool
