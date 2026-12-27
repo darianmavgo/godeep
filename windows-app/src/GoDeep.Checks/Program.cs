@@ -133,6 +133,21 @@ internal static class Program
         var tblNull = JsonSerializer.Deserialize<SqlTableInfo>("{\"name\":\"x\",\"kind\":\"table\",\"columns\":null}")!;
         Check("SqlTableInfo null columns deserialize to empty list",
             tblNull.Columns is not null && tblNull.Columns.Count == 0);
+
+        var remoteUri = GoDeepPipeClient.ParseRemoteEndpoint("tcp://127.0.0.1:5643");
+        Check("GoDeepPipeClient.ParseRemoteEndpoint parses tcp://HOST:PORT",
+            remoteUri is not null && remoteUri.Host == "127.0.0.1" && remoteUri.Port == 5643);
+        Check("GoDeepPipeClient.ParseRemoteEndpoint returns null for empty",
+            GoDeepPipeClient.ParseRemoteEndpoint(null) is null && GoDeepPipeClient.ParseRemoteEndpoint("  ") is null);
+
+        Check("TextTable.StripAnsi strips CSI colors and private modes",
+            TextTable.StripAnsi("\x1B[1;38:2:255:0:0mhi\x1B[?25h\x1B[0m") == "hi");
+        Check("TextTable.StripAnsi strips OSC with BEL and ST terminators",
+            TextTable.StripAnsi("\x1B]0;title\x07ok\x1B]8;;https://example.com\x1B\\link\x1B]8;;\x1B\\") == "oklink");
+        Check("ShellSession.FindIncompleteAnsiTail detects split CSI/OSC",
+            ShellSession.FindIncompleteAnsiTail("hello\x1B[32") == 5
+            && ShellSession.FindIncompleteAnsiTail("hello\x1B]0;ti") == 5
+            && ShellSession.FindIncompleteAnsiTail("hello\x1B[32m") == -1);
     }
 
     private static async Task RunLiveIpcChecksAsync()

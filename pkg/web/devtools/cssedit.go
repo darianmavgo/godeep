@@ -114,7 +114,7 @@ type styleEdit struct {
 // edited is the rule whose declarations stand at a place of o, for which text is to be put
 // there. The errors are Chromium's.
 func edited(o *openSheet, at css.Span, text string) (*css.SourceRule, error) {
-	r := ruleAt(o, func(r *css.SourceRule) bool { return r.Decls == at && slices.Contains(editable, r.Kind) })
+	r := ruleAt(o, func(r *css.SourceRule) bool { return r.Decls == at && slices.Contains(stylable, r.Kind) })
 	switch {
 	case r == nil:
 		return nil, errors.New("NotFoundError Source range didn't match existing style source range")
@@ -133,8 +133,8 @@ func edited(o *openSheet, at css.Span, text string) (*css.SourceRule, error) {
 	return r, nil
 }
 
-// editable are the kinds of rules whose declarations can be changed: not @page.
-var editable = []string{"style", "keyframe", "property", "font-palette-values", "position-try", "font-feature", "font-face", "counter-style"}
+// stylable are the kinds of rules whose declarations can be changed: not @page.
+var stylable = []string{"style", "keyframe", "property", "font-palette-values", "position-try", "font-feature", "font-face", "counter-style"}
 
 // quietly has a command not tell the client of what it changes in sheets.
 func (a *styles) quietly(do Command) Command {
@@ -302,7 +302,7 @@ func (a *styles) setHeadOf(c *Call, kind string, text func(headEdit) string, sta
 	}
 	r := ruleAt(o, func(r *css.SourceRule) bool { return r.Kind == kind && r.Head == at })
 	if r == nil {
-		if ruleAt(o, func(r *css.SourceRule) bool { return r.Head == at && slices.Contains(editable, r.Kind) }) != nil { // of another kind
+		if ruleAt(o, func(r *css.SourceRule) bool { return r.Head == at && slices.Contains(stylable, r.Kind) }) != nil { // of another kind
 			return nil, nil, errors.New("NotFoundError Source range didn't match existing style source range")
 		}
 		return nil, nil, errors.New("NotFoundError Source range didn't match existing source range")

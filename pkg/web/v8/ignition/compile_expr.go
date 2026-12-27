@@ -61,6 +61,7 @@ func (c *compiler) operand(e ast.Expr, later ...ast.Expr) int32 {
 	if id, ok := e.(*ast.Ident); ok && id.Var != nil && !id.Var.Captured && !id.Dynamic && !id.Check && !anyAssigns(later) {
 		c.consume()
 		c.loads(id, len(c.ba.Code))
+		c.dbg.pass(len(c.ba.Code))
 		return int32(id.Var.Index)
 	}
 	c.expr(e)
@@ -673,6 +674,9 @@ func (c *compiler) array(l []ast.Expr, args bool) {
 		}
 		vals = append(vals, v)
 	}
+	if !args {
+		c.dbg.array(len(c.ba.Code))
+	}
 	if len(vals) == len(l) && len(l) > 0 {
 		c.ba.Constants = append(c.ba.Constants, value.FromArray(value.NewArray(vals, nil)))
 		c.emit(OpCloneArray, int32(len(c.ba.Constants)-1), 0, 0)
@@ -974,9 +978,13 @@ func (c *compiler) yield(e *ast.YieldExpr) {
 	} else {
 		c.emit(OpLdaUndefined, 0, 0, 0)
 	}
-	giveBack := func() {
-		if async {
+	giveBack := func(await bool) {
+		if await {
 			c.emit(OpAwait, 0, 0, 0)
+		}
+		if c.dbg != nil {
+			defer func(at int) { c.dbg.ret = at }(c.dbg.ret)
+			c.dbg.ret = nowhere
 		}
 		c.ret()
 	}
@@ -986,7 +994,7 @@ func (c *compiler) yield(e *ast.YieldExpr) {
 		}
 		j := c.jump(OpYield)
 		c.point(e.Tok)
-		giveBack()
+		giveBack(async)
 		c.patch(j)
 		return
 	}
@@ -1021,13 +1029,7 @@ func (c *compiler) yield(e *ast.YieldExpr) {
 		c.emit(OpAwait, 0, 0, 0)
 	}
 	c.patch(r)
-	if c.dbg != nil {
-		c.dbg.ret = nowhere
-	}
-	c.ret()
-	if c.dbg != nil {
-		c.dbg.ret = -1
-	}
+	giveBack(false)
 	c.patch(end)
 }
 
@@ -1104,7 +1106,7 @@ func (c *compiler) class(e *ast.ClassExpr, name string) {
 		}
 		key := int32(-1)
 		if x.Key.Computed != nil {
-			c.beginExpr(x.Key.Computed, -1)
+			c.beginExpr(x.Key.Computed, x.Key.ExprAt)
 			c.expr(x.Key.Computed)
 			c.emit(OpToKey, 0, 0, 0)
 			key = c.star()
@@ -1168,6 +1170,9 @@ func (c *compiler) class(e *ast.ClassExpr, name string) {
 	if e.Statics != nil {
 		c.closure(e.Statics, "<static_initializer>")
 		c.emit(OpRunStatics, ctor, 0, 0)
+	}
+	if e.Fields != nil || e.Statics != nil || e.NameVar == nil || !e.NameVar.Captured {
+		c.dbg.loads(len(c.ba.Code))
 	}
 	c.ldar(ctor)
 	c.leave(e.PrivScope)

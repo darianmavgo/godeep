@@ -318,6 +318,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, load, done func()) {
 		}
 		if !p.ownFrame(n, src) {
 			p.shutFrame(n)
+			p.tellLife(n, "DOMContentLoaded", "load")
 		}
 		load()
 		done()
@@ -396,6 +397,9 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, load, done func()) {
 func (p *Page) showFrame(n *dom.Node, f *frame, sub *Page) {
 	f.page, f.live = sub, sub
 	sub.shownBy = shownBy{p, n}
+	for _, s := range sub.Life() { // until now it was on its own
+		p.tellLife(n, s.Name)
+	}
 	if sub.inspected != nil {
 		sub.inspected.shows(p, sub)
 	}

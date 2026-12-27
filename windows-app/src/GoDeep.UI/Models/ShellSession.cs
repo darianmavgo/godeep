@@ -75,9 +75,25 @@ public sealed class ShellSession : INotifyPropertyChanged, IAsyncDisposable
         }
     }
 
+    private string _pendingAnsi = "";
+
     public void AppendOutput(string chunk)
     {
-        string clean = TextTable.StripAnsi(chunk).Replace("\r\n", "\n", StringComparison.Ordinal);
+        if (string.IsNullOrEmpty(chunk))
+        {
+            return;
+        }
+        string combined = _pendingAnsi.Length > 0 ? _pendingAnsi + chunk : chunk;
+        _pendingAnsi = "";
+
+        int splitAt = FindIncompleteAnsiTail(combined);
+        if (splitAt >= 0)
+        {
+            _pendingAnsi = combined[splitAt..];
+            combined = combined[..splitAt];
+        }
+
+        string clean = TextTable.StripAnsi(combined).Replace("\r\n", "\n", StringComparison.Ordinal);
         foreach (char c in clean)
         {
             if (c == '\b')
@@ -104,8 +120,62 @@ public sealed class ShellSession : INotifyPropertyChanged, IAsyncDisposable
         OutputText = _buffer.ToString();
     }
 
+    /// <summary>
+    /// Returns the index of an incomplete trailing ANSI escape sequence (CSI, OSC, or charset)
+    /// that may complete in the next chunk, or -1 if the chunk ends cleanly.
+    /// </summary>
+    public static int FindIncompleteAnsiTail(string s)
+    {
+        int esc = s.LastIndexOf('\x1B');
+        if (esc < 0)
+        {
+            return -1;
+        }
+        int rem = s.Length - esc;
+        if (rem == 1)
+        {
+            return esc; // bare ESC at end
+        }
+        char next = s[esc + 1];
+        if (next == '[')
+        {
+            // CSI ends at first byte in 0x40..0x7E ('@'..'~').
+            for (int i = esc + 2; i < s.Length; i++)
+            {
+                char ch = s[i];
+                if (ch >= '@' && ch <= '~')
+                {
+                    return -1;
+                }
+            }
+            return rem <= 64 ? esc : -1;
+        }
+        if (next == ']')
+        {
+            // OSC ends at BEL (\x07) or ST (\x1B\\).
+            for (int i = esc + 2; i < s.Length; i++)
+            {
+                if (s[i] == '\x07')
+                {
+                    return -1;
+                }
+                if (s[i] == '\x1B' && i + 1 < s.Length && s[i + 1] == '\\')
+                {
+                    return -1;
+                }
+            }
+            return rem <= 256 ? esc : -1;
+        }
+        if (next is '(' or ')')
+        {
+            return rem < 3 ? esc : -1;
+        }
+        return -1;
+    }
+
     public void ClearOutput()
     {
+        _pendingAnsi = "";
         _buffer.Clear();
         OutputText = "";
     }
