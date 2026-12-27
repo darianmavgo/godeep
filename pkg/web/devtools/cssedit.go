@@ -314,7 +314,7 @@ func (a *styles) addRule(c *Call) (any, error) {
 		return nil, errors.New("SyntaxError Rule text is not valid.")
 	}
 	a.wrote(o, "rule "+strconv.Itoa(len(o.Text)), at.From, "", in.RuleText)
-	return obj{"rule": a.rule(o, r)}, nil
+	return obj{"rule": a.rule(o, r, o.Root)}, nil
 }
 
 func (a *styles) create(c *Call) (any, error) {

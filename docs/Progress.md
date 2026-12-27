@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1403 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1404 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1672,6 +1672,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | position-try: the place in use, and forcing one | 2026-12-27 08:15 | n/a |  | getMatchedStylesForNode marks the active @position-try rule and its index, and CSS.forcePositionTryOption holds an element at a place; both answer as Chromium 162 does (recorded comparison, TestForcedPlace). Left for pages: position-try-order, @container anchored(), the script class of the rule. Not tried on the Mac. |
 | rules that scripts make | 2026-12-27 11:29 | n/a |  | Styles shows the rules of sheets that scripts make or put rules in as Chromium 162 does, with the values as cssText has them, editing included, and also while a script is paused (TestSweptStyles, TestSheetsWhilePaused). The specificity hint says ::before, and the attributes width and height give aspect-ratio. Different on purpose: once the tools have edited such a sheet and a script puts another rule in, Chromium still shows the old text, ours the new. |
 | shape-outside in the box model and the highlight | 2026-12-27 08:49 | n/a |  | DOM.getBoxModel and the highlight of a float give the shape that text goes around, and its margin, with the same steps as Chromium 162 (recorded comparison, 13 elements). Left: path() and pictures as shapes, which lines don't go around either. Not tried on the Mac. |
+| style sheets that several trees share | 2026-12-27 12:45 | n/a |  | Styles shows the rules of a constructed sheet for each web component that adopts it, in each one's own order, and is told the parent box of elements in shadow trees: Chromium 162's recorded answers. Tested on Windows, not run on the Mac |
 | the box that a positioned element goes by, in the highlight | 2026-12-27 09:16 | n/a |  | imcbInfo of Overlay.highlightNode: what the insets leave, the containing block, the anchor and the position-area grid. 11 cases compared by eye and by pixels with Chromium 162's pictures; only the label text differs, which is thinner here (TestHeldBy pins the numbers). Left: boxes that go by an inline element and scrolled ones are not compared. Not seen in the real window yet. |
 | the page's size shown while it is resized | 2026-12-27 08:53 | n/a |  | Overlay.setShowViewportSizeOnResize: the size stands in the page's corner until a second after the last change, drawn by Chromium's overlay script (TestSizeWhileResizing). Not yet seen in the window, nor tried on the Mac. |
 | undo of style changes | 2026-12-27 12:34 | n/a |  | Undo and redo of edited declarations, rules, sheets and inline styles give Chromium 162's recorded answers, and were used side by side in Styles on Windows. Not run on the Mac |

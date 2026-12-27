@@ -375,12 +375,11 @@ func container(q obj, text string) obj {
 	return q
 }
 
-// rule is a CSSRule.
-func (a *styles) rule(o *openSheet, r *css.SourceRule) obj {
+// rule is a CSSRule. root is the shadow root of the tree that it is for, or nil.
+func (a *styles) rule(o *openSheet, r *css.SourceRule, root *dom.Node) obj {
 	out := obj{"origin": o.origin, "selectorList": selectorList(o, r), "style": ruleStyle(o, r)}
 	if o.origin != "user-agent" {
 		out["styleSheetId"] = o.id
-		root := o.Root
 		if root == nil {
 			root = o.p.Doc
 		}
@@ -397,7 +396,7 @@ func (a *styles) matches(l []css.Matched) []obj {
 		if o == nil || len(m.Rule.Props) == 0 && len(m.Rule.Rules) == 0 && strings.TrimSpace(m.Rule.Body.Of(o.Text)) == "" && len(m.Rule.Selectors) == 0 {
 			continue
 		}
-		out = append(out, obj{"rule": a.rule(o, m.Rule), "matchingSelectors": m.Selectors})
+		out = append(out, obj{"rule": a.rule(o, m.Rule, m.Scope), "matchingSelectors": m.Selectors})
 	}
 	return out
 }
@@ -418,9 +417,9 @@ func (a *styles) sheetOf(r *css.SourceRule) *openSheet {
 
 func (a *styles) inspector() *css.Inspector {
 	l := []*css.Source{a.agent(a.p).src}
-	for _, o := range a.sheets {
+	for _, o := range a.inTrees {
 		if !o.Disabled && o.p == a.p {
-			l = append(l, o.src)
+			l = append(l, o.src.For(o.root))
 		}
 	}
 	return a.p.Inspector(l)
@@ -525,7 +524,11 @@ func (a *styles) matched(c *Call) (any, error) {
 		out["cssPositionTryRules"] = tries
 	}
 	out["cssAtRules"] = a.atRules(value)
-	if up := n.Above(); up != nil && up.Type == dom.TypeElement {
+	up := n.Above()
+	for up != nil && (up.ShadowHost != nil || p.Styles[up] != nil && p.Styles[up].Display == "contents") { // which have no box
+		up = up.Above()
+	}
+	if up != nil && up.Type == dom.TypeElement {
 		if id := a.nodes().Known(up); id != 0 {
 			out["parentLayoutNodeId"] = id
 		}

@@ -29,7 +29,8 @@ type styles struct {
 	stops    []func()
 	heard    map[*content.Page]bool
 	count    int
-	sheets   []*openSheet // the strongest last
+	sheets   []*openSheet  // the strongest last
+	inTrees  []placedSheet // those sheets, once for each tree
 	by       map[any]*openSheet
 	named    map[string]*openSheet
 	ua       map[string]*openSheet // the browser's own, by their texts
@@ -60,6 +61,12 @@ type openSheet struct {
 	p      *content.Page
 	src    *css.Source
 	lines  []int // where each line starts
+}
+
+// placedSheet is a sheet in one of the trees that it is for.
+type placedSheet struct {
+	*openSheet
+	root *dom.Node
 }
 
 func newStyles(s *Session) Part {
@@ -153,7 +160,7 @@ func (a *styles) disable(*Call) (any, error) {
 }
 
 func (a *styles) clear() {
-	a.sheets, a.ua, a.heard, a.p, a.due, a.used, a.seen, a.above = nil, map[string]*openSheet{}, map[*content.Page]bool{}, nil, false, nil, nil, nil
+	a.sheets, a.inTrees, a.ua, a.heard, a.p, a.due, a.used, a.seen, a.above = nil, nil, map[string]*openSheet{}, map[*content.Page]bool{}, nil, false, nil, nil, nil
 	if a.track { // goes on in the next page
 		a.used = map[*css.SourceRule]bool{}
 	}
@@ -218,6 +225,7 @@ func (a *styles) sync() {
 	a.due = false
 	there := map[any]bool{}
 	var list []*openSheet
+	a.inTrees = nil
 	var each func(p *content.Page)
 	each = func(p *content.Page) {
 		if !a.heard[p] {
@@ -240,6 +248,7 @@ func (a *styles) sync() {
 // know adds the sheets of p to list.
 func (a *styles) know(p *content.Page, list []*openSheet, there map[any]bool) []*openSheet {
 	for _, in := range p.InspectSheets() {
+		seen := there[in.Key()] // another tree has it too
 		there[in.Key()] = true
 		o := a.by[in.Key()]
 		if o == nil {
@@ -257,10 +266,13 @@ func (a *styles) know(p *content.Page, list []*openSheet, there map[any]bool) []
 			if !a.quiet {
 				a.s.Event("CSS.styleSheetChanged", map[string]any{"styleSheetId": o.id})
 			}
-		} else {
+		} else if !seen {
 			o.InspectedSheet = in
 		}
-		list = append(list, o)
+		a.inTrees = append(a.inTrees, placedSheet{o, in.Root})
+		if !seen {
+			list = append(list, o)
+		}
 	}
 	return list
 }

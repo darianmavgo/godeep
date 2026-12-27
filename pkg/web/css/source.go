@@ -617,3 +617,14 @@ func commentedOut(comment string) (SourceProp, bool) {
 	p.Off, p.Important, p.OK = true, false, true
 	return p, true
 }
+
+// For is s for the tree of another shadow root, or for the document if that's nil: scripts
+// give several trees one sheet. The rules are the same ones.
+func (s *Source) For(scope *dom.Node) *Source {
+	if s.Scope == scope {
+		return s
+	}
+	c := *s
+	c.Scope = scope
+	return &c
+}

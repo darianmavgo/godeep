@@ -73,12 +73,14 @@ func shadowRootOf(n *dom.Node) *dom.Node {
 
 // Matched is a rule that is for an element.
 type Matched struct {
+	Scope     *dom.Node // of the Source that has it: sheets can be for several trees
 	Rule      *SourceRule
 	Selectors []int // of Rule.Selectors, those that match
 }
 
 type hit struct {
 	r                 *SourceRule
+	scope             *dom.Node
 	of                int
 	tree, layer, near int
 	spec              [3]int
@@ -153,7 +155,7 @@ func (in *Inspector) For(n *dom.Node) (own []Matched, pseudo map[string][]Matche
 				}
 				name, _, _ := strings.Cut(k.r.Sel.PseudoElem, "(") // of ::highlight(NAME)
 				name, _, _ = strings.Cut(name, ":")
-				hits[name] = append(hits[name], hit{r, k.of, tree, layer, int(near), k.r.Spec, seq})
+				hits[name] = append(hits[name], hit{r, src.Scope, k.of, tree, layer, int(near), k.r.Spec, seq})
 			}
 		})
 	}
@@ -216,13 +218,17 @@ func inOrder(l []hit) (out []Matched) {
 		}
 		return cmp.Compare(a.seq, b.seq)
 	})
-	at := map[*SourceRule]int{}
+	type key struct {
+		r     *SourceRule
+		scope *dom.Node
+	}
+	at := map[key]int{}
 	for i := len(l) - 1; i >= 0; i-- { // a rule stands where its strongest selector does
-		k, ok := at[l[i].r]
+		k, ok := at[key{l[i].r, l[i].scope}]
 		if !ok {
 			k = len(out)
-			at[l[i].r] = k
-			out = append(out, Matched{Rule: l[i].r})
+			at[key{l[i].r, l[i].scope}] = k
+			out = append(out, Matched{Rule: l[i].r, Scope: l[i].scope})
 		}
 		if !slices.Contains(out[k].Selectors, l[i].of) {
 			out[k].Selectors = append(out[k].Selectors, l[i].of)
