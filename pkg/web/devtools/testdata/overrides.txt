@@ -1,0 +1,44 @@
+=== extra headers
+GET /cross X-Extra=one Accept-Language=xx Origin=SITE Referer=SITE/
+GET /echo X-Extra=one Accept-Language=xx Origin=SITE
+GET /frame X-Extra=one Accept-Language=xx Referer=SITE/
+GET /inworker Accept-Language=en-US,en;q=0.9 Referer=SITE/worker.js
+GET /nocors X-Extra=one Accept-Language=xx Referer=SITE/
+GET /own X-Extra=one X-Page=a Accept-Language=xx Referer=SITE/
+GET /pic X-Extra=one Accept-Language=xx Referer=SITE/
+GET /redirect X-Extra=one Accept-Language=xx Referer=SITE/
+GET /same X-Extra=one Accept-Language=xx Referer=SITE/
+GET /target X-Extra=one Accept-Language=xx Referer=SITE/
+GET /worker.js X-Extra=one Accept-Language=xx Referer=SITE/
+OPTIONS /cross Accept-Language=en-US,en;q=0.9 Origin=SITE Referer=SITE/ Access-Control-Request-Headers=x-extra
+POST /beacon X-Extra=one Accept-Language=xx Origin=SITE Referer=SITE/
+POST /xhr X-Extra=one Accept-Language=xx Origin=SITE Referer=SITE/
+SAW basic,cors,opaque,basic,basic
+=== no more
+GET /same Accept-Language=en-US,en;q=0.9 Referer=SITE/
+SAW 200
+=== a language of the page's
+GET /language X-Page=a Accept-Language=de Origin=SITE Referer=SITE/
+OPTIONS /language Accept-Language=en-US,en;q=0.9 Origin=SITE Referer=SITE/ Access-Control-Request-Headers=x-page
+SAW 200
+=== service worker
+GET /sw.js Accept-Language=en-US,en;q=0.9 Referer=SITE/
+SAW <title>worker</title>worker
+=== with it
+
+SAW <title>worker</title>worker,worker,true,true
+=== past it
+GET /a Accept-Language=en-US,en;q=0.9 Referer=SITE/
+GET /frame Accept-Language=en-US,en;q=0.9 Referer=SITE/
+SAW server,x,false,true
+=== with it again
+
+SAW <title>worker</title>worker,worker,true,true
+=== many
+GET /echo Origin=SITE
+=== slow socket
+GET /echo Origin=SITE
+SAW true true true true
+=== online again
+
+SAW -1,0,1,1

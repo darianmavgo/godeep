@@ -33,6 +33,7 @@ type asker interface {
 
 // names gives what is different in each run the same name in all.
 type names struct {
+	scripts map[string]string
 	site    string
 	backend map[string]string // to B1
 	frames  map[string]string // to F1
@@ -79,6 +80,12 @@ func (l *names) plain(t *testing.T, m string) string {
 				switch id := fmt.Sprint(v[k]); k {
 				case "backendNodeId":
 					v[k] = l.short(l.backend, "B", id)
+				case "objectId":
+					v[k] = "O"
+				case "scriptId":
+					if id != "0" {
+						v[k] = l.short(l.scripts, "S", id)
+					}
 				case "frameId":
 					v[k] = l.short(l.frames, "F", id)
 				default:
@@ -134,6 +141,9 @@ func byName(c asker, root int, step string, plain func([]string) string) (string
 			NodeID      int    `json:"nodeId"`
 			SearchID    string `json:"searchId"`
 			ResultCount int    `json:"resultCount"`
+			Result      struct {
+				ObjectID string `json:"objectId"`
+			}
 		}
 	}) {
 		_ = json.Unmarshal([]byte(l[len(l)-1]), &m)
@@ -157,6 +167,11 @@ func byName(c asker, root int, step string, plain func([]string) string) (string
 		}
 		say(c.do("DOM.getBoxModel", n))
 		say(c.do("DOM.getContentQuads", n))
+	case what == "LISTENERS": // of what a script gives
+		src, more, _ := strings.Cut(rest, " {")
+		q, _ := json.Marshal(map[string]string{"expression": src, "objectGroup": "g"})
+		l := c.do("Runtime.evaluate", string(q))
+		say(c.do("DOMDebugger.getEventListeners", `{"objectId":`+strconv.Quote(last(l).Result.Result.ObjectID)+strings.TrimSuffix(", "+more, ", ")+strings.Repeat("}", 1-strings.Count(more, "}"))))
 	case what == "FIND":
 		q, _ := json.Marshal(rest)
 		l := c.do("DOM.performSearch", `{"query":`+string(q)+`}`)
@@ -188,7 +203,7 @@ func byName(c asker, root int, step string, plain func([]string) string) (string
 func like(t *testing.T, name string, pages map[string]string, steps ...string) {
 	at := site(t, pages)
 	say := func(c asker) string {
-		l := &names{site: at, backend: map[string]string{}, frames: map[string]string{}}
+		l := &names{site: at, backend: map[string]string{}, frames: map[string]string{}, scripts: map[string]string{}}
 		var b strings.Builder
 		root := 1
 		// Whether something can be scrolled is told with the next picture, whenever that is: it
@@ -226,6 +241,9 @@ func like(t *testing.T, name string, pages map[string]string, steps ...string) {
 				later, got = nil, nil
 			case "load":
 				c.run(rest)
+				for range 5 { // it takes longer on a busy computer
+					c.run("0")
+				}
 				l.backend, l.nodes = map[string]string{}, map[string]string{}
 			default:
 				got = c.do(what, l.back(rest))
@@ -263,22 +281,46 @@ func like(t *testing.T, name string, pages map[string]string, steps ...string) {
 
 // own is a client of a page in Gomium.
 type own struct {
-	t   *testing.T
-	b   *tab
-	s   *Session
-	got []string
-	id  int
+	t      *testing.T
+	b      *tab
+	s      *Session
+	got    []string
+	id     int
+	byTime bool // run waits a while, whatever the frames do
 }
 
 func newOwn(t *testing.T, address string) *own {
 	o := &own{t: t, b: newTab(t, address)}
 	o.b.page.ShowMotion()
-	for end := time.Now().Add(300 * time.Millisecond); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
-		o.b.tick()
-	}
+	o.settle(300 * time.Millisecond)
 	o.s = NewSession(o.b, func(m []byte) { o.got = append(o.got, string(m)) })
 	return o
 }
+
+// settle waits that long and for some turns of the page, which a busy machine may not
+// have given by then, and then until all frames have loaded what they are to show.
+func (o *own) settle(least time.Duration) {
+	for begun, turns := time.Now(), 1; ; time.Sleep(2 * time.Millisecond) {
+		o.b.tick()
+		if turns++; turns <= 5 || time.Since(begun) < least {
+			continue
+		}
+		if o.b.page != nil && o.b.page.EnsureJS() == nil {
+			if s, _, err := o.b.page.Runtime.EvalText(allLoaded, "test"); err == nil && s == "true" {
+				break
+			}
+		}
+		if time.Since(begun) > 20*time.Second {
+			o.t.Fatal("the frames don't load")
+		}
+	}
+	o.b.tick()
+}
+
+const allLoaded = `String([...document.querySelectorAll("iframe")].every((f) => {
+	const d = f.contentDocument;
+	return d && d.readyState === "complete" && (f.srcdoc ? d.URL === "about:srcdoc" : !f.src || d.URL === f.src);
+}))`
 
 func (o *own) take() []string {
 	l := o.got
@@ -296,18 +338,37 @@ func (o *own) do(method, params string) []string {
 	return o.take()
 }
 
-func (o *own) run(script string) []string {
+// begin runs a script and doesn't wait for the pages below /slow, as late does.
+func (o *own) begin(script string) []string {
 	if err := o.b.page.EnsureJS(); err != nil {
 		o.t.Fatal(err)
 	}
 	if _, _, err := o.b.page.Runtime.EvalText(script, "test"); err != nil {
 		o.t.Fatal(err)
 	}
-	// also some turns, for a computer that has little time for them
-	for end, n := time.Now().Add(100*time.Millisecond), 0; n < 25 || time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
-		n++
+	for i, end := 0, time.Now().Add(100*time.Millisecond); i < 20 || time.Now().Before(end); i++ {
 		o.b.tick()
+		time.Sleep(2 * time.Millisecond)
 	}
+	return o.take()
+}
+
+func (o *own) late() []string {
+	o.settle(100 * time.Millisecond)
+	return o.take()
+}
+
+func (o *own) run(script string) []string {
+	if o.byTime {
+		return o.begin(script)
+	}
+	if err := o.b.page.EnsureJS(); err != nil {
+		o.t.Fatal(err)
+	}
+	if _, _, err := o.b.page.Runtime.EvalText(script, "test"); err != nil {
+		o.t.Fatal(err)
+	}
+	o.settle(100 * time.Millisecond)
 	return o.take()
 }
 

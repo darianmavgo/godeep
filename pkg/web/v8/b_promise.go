@@ -67,18 +67,36 @@ func (iso *Isolate) runJob(ctx Ctx, job func(Ctx)) (err error) {
 // promiseLink is the Waiter of a promise whose result goes to another one,
 // for a combinator as element i.
 type promiseLink struct {
-	next *value.JSPromise
-	fn   *value.Function // Promise.all and the like, or nil
-	i    int
+	next   *value.JSPromise
+	fn     *value.Function // Promise.all and the like, or nil
+	i      int32
+	caught bool // a rejection ends there
 }
 
-// waits records who waits for p, which is only known if there is just one.
-func waits(p *value.JSPromise, w any) {
+// waits records who waits for p, which is only known if there is just one, or if
+// somebody debugs.
+func (iso *Isolate) waits(p *value.JSPromise, w any) {
+	if iso.dbg != nil && len(p.Reactions) > 1 {
+		l, ok := p.Waiter.(waiters)
+		if !ok {
+			l = waiters{p.Waiter}
+		}
+		if n := len(l); n == len(p.Reactions) {
+			l[n-1] = w // it says more of the last
+		} else {
+			l = append(l, w)
+		}
+		p.Waiter = l
+		return
+	}
 	if len(p.Reactions) > 1 {
 		w = nil
 	}
 	p.Waiter = w
 }
+
+// waiters is the Waiter of a promise that several wait for.
+type waiters []any
 
 func (iso *Isolate) newPromise() *value.Object {
 	o := iso.newObj(iso.promiseProto)
@@ -141,6 +159,12 @@ func (iso *Isolate) react(p *value.JSPromise, r value.PromiseReaction) {
 
 // resolvers makes the pair of functions that settle o once.
 func (iso *Isolate) resolvers(o *value.Object) (resolve, reject func(ctx Ctx, v V)) {
+	resolve, reject, _ = iso.resolvers3(o)
+	return resolve, reject
+}
+
+// resolvers3 also says whether one of them was called.
+func (iso *Isolate) resolvers3(o *value.Object) (resolve, reject func(ctx Ctx, v V), called *bool) {
 	done := false
 	p := o.PromiseData()
 	reject = func(_ Ctx, v V) {
@@ -184,7 +208,7 @@ func (iso *Isolate) resolvers(o *value.Object) (resolve, reject func(ctx Ctx, v 
 							res(ctx, x)
 						}
 					})
-					waits(v.Obj().PromiseData(), promiseLink{next: p})
+					iso.waits(v.Obj().PromiseData(), promiseLink{next: p})
 					return
 				}
 			}
@@ -197,7 +221,7 @@ func (iso *Isolate) resolvers(o *value.Object) (resolve, reject func(ctx Ctx, v 
 			}
 		})
 	}
-	return resolve, reject
+	return resolve, reject, &done
 }
 
 func (iso *Isolate) resolverFns(res, rej func(Ctx, V)) (V, V) {
@@ -266,7 +290,7 @@ func (iso *Isolate) Await(ctx Ctx, v V, waiter *ignition.CallInfo, done func(ctx
 	}
 	iso.react(p.Obj().PromiseData(), func(ctx Ctx, s value.PromiseState, v V) { done(ctx, v, s == value.PromiseRejected) })
 	if waiter != nil {
-		waits(p.Obj().PromiseData(), waiter)
+		iso.waits(p.Obj().PromiseData(), waiter)
 	}
 	return nil
 }
@@ -347,13 +371,15 @@ func (iso *Isolate) fns(cp *capability) (V, V) {
 // then implements PerformPromiseThen; cp may be nil.
 func (iso *Isolate) then(p *value.JSPromise, onF, onR V, cp *capability) {
 	var next *value.JSPromise
+	passing := iso.passing
+	iso.passing = false
 	if cp != nil && iso.isPromise(cp.promise) {
 		next = cp.promise.Obj().PromiseData()
 		defer func() {
 			if l, ok := p.Waiter.(promiseLink); ok && l.fn != nil {
 				return
 			}
-			waits(p, promiseLink{next: next})
+			iso.waits(p, promiseLink{next: next, caught: onR.IsCallable() && !passing})
 		}()
 	}
 	iso.react(p, func(ctx Ctx, s value.PromiseState, v V) {
@@ -400,8 +426,16 @@ func (iso *Isolate) installPromise() {
 			return V{}, err
 		}
 		o.Data = &value.JSPromise{Self: o}
-		res, rej := iso.resolvers(o)
-		x, y := iso.resolverFns(res, rej)
+		res, rej, done := iso.resolvers3(o)
+		x := iso.fn("", 1, func(ctx Ctx, _ V, a []V) (V, error) { res(ctx, arg(a, 0)); return V{}, nil })
+		y := iso.fn("", 1, func(ctx Ctx, _ V, a []V) (V, error) {
+			var err error
+			if iso.dbg != nil && !*done {
+				err = iso.dbg.rejects(ctx, o.PromiseData(), arg(a, 0))
+			}
+			rej(ctx, arg(a, 0))
+			return V{}, err
+		})
 		if _, err := iso.Call(ctx, ex, V{}, []V{x, y}); err != nil {
 			e, ok := ignition.ToException(ctx, iso, err)
 			if !ok {
@@ -459,7 +493,7 @@ func (iso *Isolate) installPromise() {
 				x, y := each(ctx, cp, i, &vals, &left)
 				_, err = iso.invoke(ctx, np, "then", x, y)
 				if iso.isPromise(np) && iso.isPromise(cp.promise) {
-					waits(np.Obj().PromiseData(), promiseLink{cp.promise.Obj().PromiseData(), self.Fn(), i})
+					iso.waits(np.Obj().PromiseData(), promiseLink{cp.promise.Obj().PromiseData(), self.Fn(), int32(i), name == "allSettled"})
 				}
 				return err
 			})
@@ -533,7 +567,14 @@ func (iso *Isolate) installPromise() {
 			return cp.promise, f(ctx, this, a, cp)
 		})
 	}
-	static("reject", 1, func(ctx Ctx, _ V, a []V, cp *capability) error { return cp.reject(ctx, arg(a, 0)) })
+	static("reject", 1, func(ctx Ctx, _ V, a []V, cp *capability) error {
+		if iso.dbg != nil && iso.isPromise(cp.promise) && cp.resV.Kind() == kindUndef {
+			if err := iso.dbg.rejects(ctx, nil, arg(a, 0)); err != nil {
+				return err
+			}
+		}
+		return cp.reject(ctx, arg(a, 0))
+	})
 	iso.method(c, "try", 1, func(ctx Ctx, this V, a []V) (V, error) {
 		if !this.IsObject() {
 			return V{}, iso.typeError("PromiseResolve called on non-object")
@@ -623,6 +664,7 @@ func (iso *Isolate) installPromise() {
 				return iso.invoke(ctx, q, "then", iso.fn("", 0, func(ctx Ctx, _ V, _ []V) (V, error) { return end(ctx, x, nil) }))
 			})
 		}
+		iso.passing = iso.dbg != nil
 		return iso.invoke(ctx, this, "then",
 			mk(func(_ Ctx, x V, _ []V) (V, error) { return x, nil }),
 			mk(func(_ Ctx, x V, _ []V) (V, error) { return V{}, &ignition.JSException{Val: x} }))

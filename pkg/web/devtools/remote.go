@@ -66,6 +66,11 @@ type world struct {
 	api     value.Value // the functions of the console
 	stop    func()
 	bound   map[string]func(payload string) // nil: taken back
+
+	// Of an isolated world: its name, the global object, and what its scripts define there.
+	name   string
+	global value.Value
+	own    *value.Object // nil in the page's own world
 }
 
 type object struct {
@@ -115,7 +120,7 @@ func hostText(in *v8.Inspector, v value.Value) (subtype, text string) {
 	case "NodeList", "RadioNodeList", "DOMTokenList", "HTMLCollection", "HTMLOptionsCollection", "HTMLFormControlsCollection", "HTMLAllCollection":
 		return "array", ""
 	case "Blob", "File":
-		return "blob", class
+		return "blob", "" // this only makes a plain object of it
 	case "TrustedHTML", "TrustedScript", "TrustedScriptURL":
 		if s, err := ignition.ToStr(in.Context(), in.Isolate, v); err == nil {
 			return "trustedtype", s
@@ -195,7 +200,7 @@ func (w *world) remote(v value.Value, group string, as wrap) (*RemoteObject, err
 		return r, nil
 	}
 	if as == byValue {
-		b, err := w.json(v, 1000)
+		b, err := w.json(v, 1000, &budget{10_000_000, 1<<29 - 24})
 		if err != nil {
 			return nil, err
 		}
@@ -255,7 +260,19 @@ func cutID(id string) (world, n int, err error) {
 }
 
 // json is v by value, which may run its getters.
-func (w *world) json(v value.Value, deep int) (json.RawMessage, error) {
+// budget is how many elements and properties, and characters, of a value are still told
+// (V8's ProtocolValueBudget).
+type budget struct{ values, characters int }
+
+func (b *budget) take(values, characters int) error {
+	if values > b.values || characters > b.characters {
+		return errors.New("Object is too large to be returned by value")
+	}
+	b.values, b.characters = b.values-values, b.characters-characters
+	return nil
+}
+
+func (w *world) json(v value.Value, deep int, left *budget) (json.RawMessage, error) {
 	if deep <= 0 {
 		return nil, errors.New("Object reference chain is too long")
 	}
@@ -272,15 +289,24 @@ func (w *world) json(v value.Value, deep int) (json.RawMessage, error) {
 		}
 		return json.Marshal(n)
 	case value.KindString:
+		if err := left.take(0, v.StrLen()); err != nil {
+			return nil, err
+		}
 		return text(v.Str()), nil
 	case value.KindArray:
+		if v.Arr().Len() > 10_000_000 {
+			return nil, errors.New("Array length exceeds maximum limit")
+		}
+		if err := left.take(v.Arr().Len(), 0); err != nil {
+			return nil, err
+		}
 		b := []byte{'['}
 		for i := range v.Arr().Len() {
 			x, err := ignition.GetIdx(ctx, w.in.Isolate, v, i)
 			if err != nil {
 				return nil, &Error{Code: internalError, Message: "Internal error"}
 			}
-			e, err := w.json(x, deep-1)
+			e, err := w.json(x, deep-1, left)
 			if err != nil {
 				return nil, err
 			}
@@ -294,6 +320,9 @@ func (w *world) json(v value.Value, deep int) (json.RawMessage, error) {
 		keys, err := ignition.OwnKeys(ctx, w.in.Isolate, v)
 		if err != nil {
 			return nil, &Error{Code: internalError, Message: "Internal error"}
+		}
+		if err := left.take(len(keys), 0); err != nil {
+			return nil, err
 		}
 		b := []byte{'{'}
 		for _, k := range keys {
@@ -314,7 +343,7 @@ func (w *world) json(v value.Value, deep int) (json.RawMessage, error) {
 			if x.Kind() == value.KindUndefined {
 				continue
 			}
-			e, err := w.json(x, deep-1)
+			e, err := w.json(x, deep-1, left)
 			if err != nil {
 				return nil, err
 			}

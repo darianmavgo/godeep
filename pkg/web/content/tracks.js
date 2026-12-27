@@ -418,8 +418,7 @@
     return cues;
   };
 
-  const area = document.createElement("textarea");
-  const plain = (s) => { if (!s.includes("&")) return s; area.innerHTML = s.replace(/</g, "&lt;"); return area.value; };
+  const plain = (s) => { if (!s.includes("&")) return s; const area = document.createElement("textarea"); area.innerHTML = s.replace(/</g, "&lt;"); return area.value; };
   // fragment is the text of a cue as nodes.
   const fragment = (text) => {
     const root = document.createDocumentFragment(), open = [[root, ""]], langs = [];

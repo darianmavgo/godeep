@@ -1,6 +1,7 @@
 package fetch
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -14,11 +15,14 @@ import (
 	"time"
 
 	"godeep/pkg/web/cookies"
+	"godeep/pkg/web/trace"
 )
 
 // Watch tells the developer tools of a tab what its pages request, as it is sent
 // and answered. The requests made with a context of WithWatch belong to it.
 type Watch struct {
+	Trace trace.Slot // the recording of the Performance panel
+
 	mu   sync.Mutex
 	next int
 	to   map[int]func(any)
@@ -31,7 +35,13 @@ type Watch struct {
 	paces   []*pace               // slow.go
 	block   func(u *url.URL) bool // the same
 	network atomic.Pointer[Network]
-	first   []*string // see First
+	changed chan struct{} // closed when paces are others
+	extra   atomic.Pointer[http.Header]
+	direct  atomic.Bool
+	first   []*string    // see First
+	begins  []*func(any) // see Begin
+
+	around atomic.Pointer[Watch] // see WithInnerWatch
 }
 
 // First has each document from now on run source before its own scripts, until stop
@@ -45,6 +55,33 @@ func (w *Watch) First(source string) (stop func()) {
 		w.mu.Lock()
 		defer w.mu.Unlock()
 		w.first = slices.DeleteFunc(slices.Clone(w.first), func(o *string) bool { return o == s })
+	}
+}
+
+// Begin has each document from now on call f with its *js.Runtime before it runs any
+// script, on its own goroutine, until stop is called.
+func (w *Watch) Begin(f func(runtime any)) (stop func()) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.begins = append(w.begins[:len(w.begins):len(w.begins)], &f)
+	return func() {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		w.begins = slices.DeleteFunc(slices.Clone(w.begins), func(o *func(any)) bool { return o == &f })
+	}
+}
+
+// Begins tells those that asked of the runtime of a document that is loaded with ctx.
+func Begins(ctx context.Context, runtime any) {
+	w, _ := ctx.Value(watchKey{}).(*Watch)
+	if w == nil {
+		return
+	}
+	w.mu.Lock()
+	l := w.begins
+	w.mu.Unlock()
+	for _, f := range l {
+		(*f)(runtime)
 	}
 }
 
@@ -91,6 +128,13 @@ func (w *Watch) Listen(fn func(step any)) (stop func()) {
 	}
 }
 
+// Tell tells the Watch of ctx, if it has listeners, of a step that isn't of a request.
+func Tell(ctx context.Context, step any) {
+	if w, _ := ctx.Value(watchKey{}).(*Watch); w != nil && w.some.Load() {
+		w.tell(step)
+	}
+}
+
 func (w *Watch) tell(step any) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -105,6 +149,7 @@ type Sent struct {
 	ID        string
 	Document  string // the ID of the request that brought the page it is for; its own for a page
 	Page      string // the address of that page
+	Frame     string // see WithFrame
 	Kind      string // what for: a Dest, "document", "xhr", "preflight" or "" for a script's fetch
 	Method    string
 	URL       string
@@ -120,13 +165,42 @@ type Sent struct {
 	Cookies   []cookies.Considered // that go along or stay behind
 	Elsewhere bool                 // the site has some in another partition
 	Rule      string               // the ID of the Conditions that it goes under
+	Told      bool                 // it has been told of already, before a service worker left it to the network
+	Client    *Client              // the page that asks; nil: the browser does
 	asked     Request
+}
+
+// Client is what decides whether a page may ask for something local.
+type Client struct {
+	Space  string // its address space, "" for the public one
+	Secure bool
+	Free   bool // it goes there itself, which isn't held to the rules
+}
+
+func (t *watched) client(ctx context.Context) *Client {
+	asks, known := clientOf(ctx)
+	top := t.page
+	if t.kind() == "document" {
+		asks, _ = url.Parse(t.r.InitiatorOrigin)
+		known, top = t.r.InitiatorOrigin != "", ""
+	}
+	if !known {
+		return nil
+	}
+	if asks == nil {
+		return &Client{}
+	}
+	c := &Client{Space: t.spaceOf(asks.Hostname()), Secure: Trustworthy(asks), Free: t.kind() == "document"}
+	if u, err := url.Parse(top); err == nil && top != "" && !Trustworthy(u) {
+		c.Secure = false
+	}
+	return c
 }
 
 // Again is the request as the page made it, to be made once more.
 func (s *Sent) Again() Request {
 	r := s.asked
-	r.Header, r.OnHead, r.OnBody, r.Begun = r.Header.Clone(), nil, nil, time.Time{}
+	r.Header, r.OnHead, r.OnBody, r.Named, r.Begun = r.Header.Clone(), nil, nil, nil, time.Time{}
 	return r
 }
 
@@ -162,7 +236,10 @@ type Answered struct {
 	Partition  string            // a cookies.PartitionKey: where partitioned ones of it go
 	Timing     *Timing           // nil if the answer never came to that
 	TLS        *tls.ConnectionState
-	Encoded    int // the length of the head as it came, over HTTP/1
+	Encoded    int       // the length of the head as it came, over HTTP/1 and HTTP/2
+	Text       string    // that head, if it is known
+	Led        bool      // here by another answer of a worker
+	By         *ByWorker // the service worker's way to it, nil if there was none
 }
 
 // Came is a part of the body.
@@ -178,7 +255,7 @@ type Ended struct {
 	Err       error
 	Body      []byte // decoded; nil if it is longer than what is kept
 	Whole     bool   // Body is all
-	WireBytes int    // with the head and the marks of chunks, over HTTP/1
+	WireBytes int    // with the head, and the marks of chunks or frames, over HTTP/1 and HTTP/2
 	Unsent    bool   // it was offline
 	At        time.Time
 }
@@ -190,12 +267,50 @@ type (
 	watchKey    struct{}
 	documentKey struct{}
 	watchedKey  struct{}
+	onlyKeptKey struct{}
+	frameKey    struct{}
 )
 
 // WithWatch has the requests made with ctx told to w.
 func WithWatch(ctx context.Context, w *Watch) context.Context {
-	return context.WithValue(ctx, watchKey{}, w)
+	ctx = context.WithValue(ctx, watchKey{}, w)
+	if w == nil { // what the tools themselves ask for
+		return ctx
+	}
+	return trace.With(ctx, &w.Trace)
 }
+
+// WithWatchOf is ctx with the requests made with it told to who is told of those of from.
+func WithWatchOf(ctx, from context.Context) context.Context {
+	w, _ := from.Value(watchKey{}).(*Watch)
+	return WithWatch(ctx, w)
+}
+
+// WithInnerWatch is WithWatch for a part of what ctx belongs to that has a Watch of
+// its own, such as a worker of a page: what it requests is told to w alone, but w shows
+// the Network of the Watch around it unless it has one.
+func WithInnerWatch(ctx context.Context, w *Watch) context.Context {
+	if out, _ := ctx.Value(watchKey{}).(*Watch); out != w {
+		w.around.Store(out)
+	}
+	return WithWatch(ctx, w)
+}
+
+// PastKept reports whether the requests made with ctx go past what is kept (PastCache).
+func PastKept(ctx context.Context) bool {
+	w, _ := ctx.Value(watchKey{}).(*Watch)
+	return w != nil && w.past.Load() > 0
+}
+
+// OnlyKept is for a request whose answer the page has already, in another form: it is made
+// for the Watch to be told, never goes to the network, and is told only if the answer is
+// still kept.
+func OnlyKept(ctx context.Context) context.Context {
+	return context.WithValue(ctx, onlyKeptKey{}, true)
+}
+
+// ForKept reports whether ctx is of OnlyKept. No service worker is asked then.
+func ForKept(ctx context.Context) bool { return ctx.Value(onlyKeptKey{}) != nil }
 
 // Watching reports whether somebody listens to what is requested with ctx.
 func Watching(ctx context.Context) bool {
@@ -212,7 +327,23 @@ func WithDocument(ctx context.Context, id string) context.Context {
 	return context.WithValue(ctx, documentKey{}, id)
 }
 
+// WithFrame says from which frame the requests made with ctx are; "" is the page of the
+// tab, or of the target that the Watch is of. page is the address of the document there.
+func WithFrame(ctx context.Context, id, page string) context.Context {
+	return context.WithValue(ctx, frameKey{}, frame{id, page})
+}
+
+type frame struct{ id, page string }
+
+func frameOf(ctx context.Context) frame {
+	f, _ := ctx.Value(frameKey{}).(frame)
+	return f
+}
+
 var watchedIDs atomic.Int64
+
+// NewID is an ID for a request, and for the document that it brings.
+func NewID() string { return "1000." + strconv.FormatInt(watchedIDs.Add(1), 10) }
 
 // watched is one request that a Watch is told of.
 type watched struct {
@@ -220,6 +351,7 @@ type watched struct {
 	id        string
 	document  string
 	page      string
+	frame     string
 	r         Request
 	spaceOf   func(host string) string
 	times     timed
@@ -228,6 +360,7 @@ type watched struct {
 	asked     cookies.Asked
 	takes     []cookies.Considered
 	elsewhere bool
+	quiet     bool // see OnlyKept
 
 	mu     sync.Mutex
 	sent   bool
@@ -239,6 +372,10 @@ type watched struct {
 	at     time.Time // of the last Sent
 	body   []byte
 	size   int
+	told   bool // see Sent.Told
+	led    bool // see Answered.Led
+	worker WorkerTimes
+	by     *ByWorker
 }
 
 // watch begins to follow r; nil if nobody may ask for it. The ID is given also when
@@ -248,14 +385,23 @@ func (f *Fetcher) watch(ctx context.Context, r Request) *watched {
 	if w == nil || r.Own {
 		return nil
 	}
-	t := &watched{w: w, id: "1000." + strconv.FormatInt(watchedIDs.Add(1), 10), r: r, begun: time.Now()}
+	if h, _ := ctx.Value(handedKey{}).(*handed); h != nil && h.t.w == w && h.taken.CompareAndSwap(false, true) {
+		h.t.r = r
+		return h.t
+	}
+	t := &watched{w: w, id: cmp.Or(r.Name, NewID()), r: r, begun: time.Now()}
 	t.times.conns = &f.numbers
 	t.document, _ = ctx.Value(documentKey{}).(string)
 	if page, _, ok := TopLevel(ctx); ok && page != nil {
 		t.page = page.String()
 	}
-	if t.kind() == "document" {
+	in := frameOf(ctx)
+	t.frame, t.page = in.id, cmp.Or(in.page, t.page)
+	if t.kind() == "document" || r.Name != "" || forRule(r.Priority) {
 		t.document, t.page = t.id, r.URL
+	}
+	if r.Named != nil {
+		r.Named(t.id)
 	}
 	return t
 }
@@ -268,6 +414,8 @@ func watchedOf(ctx context.Context) *watched {
 func (t *watched) kind() string {
 	mode, dest := strings.ToLower(strings.TrimSpace(t.r.Mode)), strings.ToLower(strings.TrimSpace(t.r.Dest))
 	switch {
+	case forRule(t.r.Priority):
+		return "prefetch"
 	case t.r.XHR:
 		return "xhr"
 	case dest == "" && (mode == "" || mode == "navigate"):
@@ -306,13 +454,14 @@ func (t *watched) goes(r *http.Request) {
 		return
 	}
 	s := t.step(r.Method, r.URL.String(), r.Header.Clone())
-	s.Wire, s.Cookies, s.Elsewhere = true, t.takes, t.elsewhere
+	s.Wire, s.Cookies, s.Elsewhere, s.Client = true, t.takes, t.elsewhere, t.client(r.Context())
 	if p := t.w.paceFor(r.URL); p != nil {
 		s.Rule = p.ID
 	}
 	if t.sent {
 		s.Redirect = t.last
 	}
+	s.Told, t.told = t.told, false
 	if r.Method != t.r.Method && !(t.r.Method == "" && r.Method == http.MethodGet) {
 		s.Body = nil // a redirect made a GET of it
 	}
@@ -324,7 +473,11 @@ func (t *watched) step(method, address string, h http.Header) *Sent {
 	if method == "" {
 		method = http.MethodGet
 	}
-	return &Sent{ID: t.id, Document: t.document, Page: t.page, Kind: t.kind(), Method: method, URL: address, Header: h, Body: t.r.Body,
+	page := t.page
+	if forRule(t.r.Priority) {
+		page = address
+	}
+	return &Sent{ID: t.id, Document: t.document, Page: page, Frame: t.frame, Kind: t.kind(), Method: method, URL: address, Header: h, Body: t.r.Body,
 		From: t.r.Referrer, By: t.r.By, Priority: t.r.Priority, At: time.Now(), Gesture: t.kind() == "document" && !t.r.Unasked, asked: t.r}
 }
 
@@ -336,6 +489,17 @@ func (t *watched) answered(r *http.Request, resp *http.Response, kept string) {
 	a := answerOf(t.id, r, resp)
 	a.Kept, a.Space = kept, t.spaceOf(r.URL.Hostname())
 	a.Timing = t.times.done()
+	if a.Timing != nil {
+		a.Timing.Worker = WorkerTimes{Start: t.worker.Start, Ready: t.worker.Ready}
+	}
+	if kept == "" && resp.ProtoMajor == 1 && a.Timing != nil && a.Timing.got != nil {
+		if a.Text = a.Timing.got.Head(); a.Text != "" {
+			a.Encoded = len(a.Text)
+		}
+	}
+	if kept == "" && resp.ProtoMajor == 2 && a.Timing != nil && a.Timing.got != nil {
+		a.Encoded = int(a.Timing.got.Packed())
+	}
 	if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" && t.r.Method != http.MethodOptions {
 		t.preflight(r, a)
 		return
@@ -381,7 +545,7 @@ func headLength(resp *http.Response) int {
 // is a request of its own.
 func (t *watched) preflight(r *http.Request, a *Answered) {
 	s := t.step(r.Method, a.URL, a.Sent)
-	s.ID, s.Kind, s.Body, s.Wire, s.Gesture = t.id+".preflight", "preflight", nil, true, false
+	s.ID, s.Kind, s.Body, s.Wire, s.Gesture, s.Client = t.id+".preflight", "preflight", nil, true, false, t.client(r.Context())
 	a.ID = s.ID
 	t.w.tell(s)
 	t.w.tell(a)
@@ -411,6 +575,11 @@ func (t *watched) heads(res *Response) {
 		s := t.step(t.r.Method, res.URL, t.r.Header.Clone())
 		t.at = s.At
 		t.w.tell(s)
+	}
+	if t.by != nil {
+		t.head = true
+		t.w.tell(t.workerAnswer(res))
+		return
 	}
 	a := t.last
 	if a == nil || a.URL != res.URL && t.kept != "" {
@@ -468,9 +637,13 @@ func (t *watched) ends(res *Response, err error) {
 	if res != nil {
 		res.Request = t.id
 	}
+	var bad *StatusError
+	if errors.As(err, &bad) {
+		bad.Request = t.id
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.over {
+	if t.over || t.quiet && err != nil {
 		return
 	}
 	t.over = true
@@ -502,7 +675,7 @@ func (t *watched) ends(res *Response, err error) {
 				t.w.tell(&Came{ID: t.id, Bytes: len(res.Body), At: e.At})
 			}
 		}
-		if t.kept != "" {
+		if t.kept != "" || t.by != nil {
 			e.WireBytes = 0
 		} else if a := t.last; a != nil && a.Timing != nil && a.Timing.got != nil {
 			e.WireBytes = int(a.Timing.got.Bytes())
@@ -519,14 +692,23 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 		return f.do(ctx, r)
 	}
 	if t.refuses() {
-		t.ends(nil, ErrInspector)
+		t.blocked()
 		return nil, ErrInspector
 	}
+	r.Allow = t.passes(r.Allow)
 	t.spaceOf = f.hosts.spaceOf
+	r.Header = WithAddedHeaders(ctx, r.Dest, r.Header)
 	if t.w.past.Load() > 0 && !strings.EqualFold(r.Cache, "only-if-cached") { // InspectorNetworkAgent::PrepareRequest
 		r.Cache = "reload"
 	}
+	if t.quiet = r.Cache != "reload" && ForKept(ctx); t.quiet {
+		r.Cache = "only-if-cached"
+	}
 	res, err := f.do(t.times.trace(context.WithValue(ctx, watchedKey{}, t)), t.follow(r))
+	if errors.Is(err, ErrInspector) {
+		t.blocked()
+		return nil, err
+	}
 	t.ends(res, err)
 	return res, err
 }

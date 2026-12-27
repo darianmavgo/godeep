@@ -74,7 +74,7 @@ func (h *swHub) host(p *Page) *Page {
 		ctx = share.With(ctx, g.Apart())
 	}
 	q := &Page{
-		opened: time.Now(), URL: p.URL, fetcher: p.fetcher, store: p.store, broadcast: p.broadcast, origin: p.origin, opaque: p.opaque, secure: p.secure,
+		opened: time.Now(), URL: p.URL, fetcher: p.fetcher, store: p.store, broadcast: p.broadcast, origin: p.origin, files: p.files, opaque: p.opaque, secure: p.secure,
 		viewportW: p.viewportW, viewportH: p.viewportH, ratio: p.ratio, wallClock: true, darkMode: p.darkMode, darkModeSet: p.darkModeSet,
 		spawn: h.home.spawn, ctx: ctx, top: p.top, crossSiteFrame: p.crossSiteFrame,
 		respRefPolicy: p.respRefPolicy, ports: p.ports, videoDecoder: p.videoDecoder, noVP9: p.noVP9, mediaLog: p.mediaLog, hosts: h,
@@ -135,6 +135,11 @@ func (w *worker) goesOn() (left time.Duration, ok bool) {
 	}
 	var late []func(swAnswer)
 	w.mu.Lock()
+	if w.target != nil && w.target.used() { // developer tools keep it awake, as in Chromium
+		w.rested = time.Now()
+		w.mu.Unlock()
+		return w.swHub.home.idle, true
+	}
 	left = w.swHub.home.idle - time.Since(w.rested)
 	for id, begun := range w.busy {
 		if of := swLongest - time.Since(begun); of > 0 {

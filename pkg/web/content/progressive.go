@@ -121,6 +121,11 @@ func (c *decodedImageCache) get(key string) (image.Image, bool) {
 	return nil, false
 }
 
+func (c *decodedImageCache) has(key string) bool {
+	_, ok := c.get(key)
+	return ok
+}
+
 func (c *decodedImageCache) put(key string, img image.Image) {
 	sz := imagePixelBytes(img)
 	if sz <= 0 || sz > c.maxBytes {
@@ -277,8 +282,19 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 		return nil, fmt.Errorf("image %s: no such blob", j.ref)
 	}
 	cacheKey, own, cors := p.imageKey(j)
-	if img, err := p.cachedImage(j); img != nil || err != nil {
-		return img, err
+	past := false
+	if _, had := p.hadImages.Load(cacheKey); !had && cacheKey != "" && fetch.Watching(ctx) {
+		if past = fetch.PastKept(ctx); !past && defaultImageCache.has(cacheKey) { // the developer tools show it all the same
+			b, meta, err := p.fetchSubresourceWithMeta(fetch.OnlyKept(ctx), j.ref, "image", j.from, p.fetcher.AcceptImage(), j.referrer, j.referrerPolicy, j.mask)
+			if err == nil && meta.URL != "" {
+				p.AddNetwork(NetworkEntry{Kind: "image", Method: http.MethodGet, URL: meta.URL, Status: meta.Status, Request: meta.Request, Bytes: len(b), Referer: meta.Referer, Origin: meta.Origin})
+			}
+		}
+	}
+	if !past {
+		if img, err := p.cachedImage(j); img != nil || err != nil {
+			return img, err
+		}
 	}
 	start := time.Now()
 	b, meta, err := p.fetchSubresourceWithMeta(ctx, j.ref, "image", j.from, p.fetcher.AcceptImage(), j.referrer, j.referrerPolicy, j.mask)
@@ -289,6 +305,7 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 			Method:     http.MethodGet,
 			URL:        meta.URL,
 			Status:     meta.Status,
+			Request:    meta.Request,
 			DurationMS: dur.Milliseconds(),
 			Bytes:      len(b),
 			Referer:    meta.Referer,

@@ -1,13 +1,11 @@
 package devtools
 
 import (
-	"cmp"
 	"fmt"
 	"net/url"
 	"time"
 
-	"godeep/pkg/web/content"
-	"godeep/pkg/web/fetch"
+	recording "godeep/pkg/web/trace"
 )
 
 // Which page there is (Page), as far as the frontend can't start without it and to
@@ -18,7 +16,12 @@ func init() {
 }
 
 // FrameID names the main frame of a tab. It stays the same from page to page.
-func (s *Session) FrameID() string { return fmt.Sprintf("%p", s.target) }
+func (s *Session) FrameID() string {
+	if t, ok := s.target.(interface{ ID() string }); ok {
+		return t.ID()
+	}
+	return fmt.Sprintf("%p", s.target)
+}
 
 // LoaderID names the page shown: another document has another one. Requests of a
 // page have it in Network's events, and the document's own request has it as its id.
@@ -29,55 +32,41 @@ func (s *Session) LoaderID() string {
 	return fmt.Sprintf("%p", s.page)
 }
 
-type frame struct {
-	ID             string `json:"id"`
-	LoaderID       string `json:"loaderId"`
-	URL            string `json:"url"`
-	Domain         string `json:"domainAndRegistry"`
-	SecurityOrigin string `json:"securityOrigin"`
-	MimeType       string `json:"mimeType"`
-	SecureContext  string `json:"secureContextType"`
-	CrossOrigin    string `json:"crossOriginIsolatedContextType"`
-	GatedAPIs      []any  `json:"gatedAPIFeatures"`
-}
-
-func (s *Session) frame() frame {
-	f := frame{ID: s.FrameID(), LoaderID: s.LoaderID(), URL: "about:blank", SecurityOrigin: "://", MimeType: "text/html",
-		SecureContext: "InsecureScheme", CrossOrigin: "NotIsolated", GatedAPIs: []any{}}
-	if s.page == nil {
-		return f
-	}
-	f.URL = cmp.Or(s.page.URL, f.URL)
-	if u, err := url.Parse(f.URL); err == nil && u.Host != "" {
-		f.SecurityOrigin = fetch.Origin(u)
-	}
-	if fetch.SecureContext(f.URL) {
-		f.SecureContext = "Secure"
-	}
-	return f
-}
-
 type pages struct {
-	s  *Session
-	on bool
+	s      *Session
+	frames *followed
+	stop   func() // while it is enabled
 }
 
 func newPages(s *Session) Part {
-	p := &pages{s: s}
+	p := &pages{s: s, frames: &followed{s: s, shown: s.page}}
 	return Part{
 		Commands: Commands{
-			"enable":       func(*Call) (any, error) { p.on = true; return nil, nil },
-			"disable":      func(*Call) (any, error) { p.on = false; return nil, nil },
+			"enable": func(*Call) (any, error) {
+				if p.stop == nil {
+					p.stop = p.frames.listen()
+				}
+				return nil, nil
+			},
+			"disable":      func(*Call) (any, error) { p.close(); return nil, nil },
 			"getFrameTree": p.tree,
 			"reload":       p.reload,
 			"navigate":     p.navigate,
 		},
-		Page: p.page,
+		Page:  p.frames.page,
+		Close: p.close,
+	}
+}
+
+func (p *pages) close() {
+	if p.stop != nil {
+		p.stop()
+		p.stop = nil
 	}
 }
 
 func (p *pages) tree(*Call) (any, error) {
-	return map[string]any{"frameTree": map[string]any{"frame": p.s.frame(), "resources": []any{}}}, nil
+	return map[string]any{"frameTree": p.s.frameTree(nil)}, nil
 }
 
 func (p *pages) reload(c *Call) (any, error) {
@@ -105,18 +94,5 @@ func (p *pages) navigate(c *Call) (any, error) {
 	return map[string]any{"frameId": p.s.FrameID()}, nil
 }
 
-var began = time.Now()
-
 // Timestamp is t as the protocol's MonotonicTime.
-func Timestamp(t time.Time) float64 { return t.Sub(began).Seconds() + 1 }
-
-func (p *pages) page(shown *content.Page) {
-	if !p.on || shown == nil {
-		return
-	}
-	p.s.Event("Page.frameNavigated", map[string]any{"frame": p.s.frame(), "type": "Navigation"})
-	// The tab shows a page once it can be seen: its document is there.
-	now := map[string]any{"timestamp": Timestamp(time.Now())}
-	p.s.Event("Page.domContentEventFired", now)
-	p.s.Event("Page.loadEventFired", now)
-}
+func Timestamp(t time.Time) float64 { return recording.Seconds(t) }

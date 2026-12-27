@@ -57,6 +57,8 @@ func TestTransitionEvents(t *testing.T) {
 		"changed again": {`<style>#a { transition: opacity .1s }</style><script>a.offsetWidth; hear(a, "transitionend", "transitioncancel"); a.className = "on";
 			setTimeout(() => a.style.opacity = .5, 50)</script>`, "transitioncancel:opacity@50/0.05 transitionend:opacity@150/0.1"},
 		"a page's own": {`<script>hear(a, "webkitTransitionEnd"); a.dispatchEvent(new TransitionEvent("transitionend"))</script>`, ""},
+		"in a shadow tree": {`<script>const s = p.attachShadow({ mode: "open" }); s.innerHTML = "<style>@keyframes s { to { top: 9px } }</style><i>x</i>"; const i = s.lastChild; hear(i, "animationstart", "animationend"); i.style.animation = "s .1s"</script>`,
+			"animationstart:s@20/0 animationend:s@100/0.1"},
 		"animation": {`<script>hear(p, "animationstart", "animationend"); a.style.animation = "k .1s ease 2 50ms both"</script>`,
 			"animationstart:k@50/0 animationend:k@250/0.2"},
 		"endless animation": {`<script>hear(p, "animationstart", "animationend"); a.style.animation = "k 10ms infinite"</script>`, "animationstart:k@20/0"},

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"godeep/pkg/web/v8/value"
 )
 
 // client is one at the protocol, without the frontend.
@@ -294,27 +296,73 @@ func TestLog(t *testing.T) {
 	}
 }
 
-// TestClosed: with the tools closed nothing lives longer because it was logged.
+// Logged objects stay for the console until it is cleared, as in V8. What only the
+// tools had goes when they are closed.
 func TestClosed(t *testing.T) {
-	p := newProbe(t, `<body><script>let kept = {k: 1}; console.log(kept); console.log({gone: 1}, "text"); window.ref = new WeakRef((() => { const o = {big: 1}; console.log(o); return o })())</script></body>`)
-	gone := func(when string) {
+	const made = "ref = new WeakRef((() => { const o = {big: 1}; console.log(o); return o })())"
+	p := newProbe(t, "<body><script>window."+made+"</script></body>")
+	gone := func() bool {
 		t.Helper()
 		for range 20 {
 			runtime.GC()
 			p.b.tick()
 			if s, _, err := p.b.page.Runtime.EvalText("String(ref.deref())", "test"); err == nil && s == "undefined" {
-				return
+				return true
 			}
 		}
-		t.Error("a logged object is still there", when)
+		return false
 	}
-	gone("before the tools were open")
+	if gone() {
+		t.Error("a logged object is gone before the tools were open")
+	}
 	p.call("Runtime.enable", "")
-	l := p.events("Runtime.consoleAPICalled")
-	if len(l) != 3 || at(l[0], "args.0.className") != "Object" || at(l[1], "args.0.value") != "Object" || at(l[1], "args.1.value") != "text" {
+	if l := p.events("Runtime.consoleAPICalled"); len(l) != 1 || at(l[0], "args.0.className") != "Object" {
 		t.Error(l)
 	}
-	p.eval("ref = new WeakRef((() => { const o = {big: 1}; console.log(o); return o })()); 0", "")
+	p.eval("console.clear(); 0", "")
+	p.eval("(() => { const o = {big: 1}; ref = new WeakRef(o); return o })()", "")
 	p.s.Close()
-	gone("after the tools were closed")
+	if !gone() {
+		t.Error("what the tools had is still there after they were closed")
+	}
+	if _, _, err := p.b.page.Runtime.EvalText(made+"; console.clear()", "test"); err != nil {
+		t.Fatal(err)
+	}
+	if !gone() {
+		t.Error("a logged object is still there after console.clear")
+	}
+}
+
+// What other panels do with values: get ids for them, look where functions are, and
+// release a group.
+func TestWrapAndRelease(t *testing.T) {
+	p := newProbe(t, "<script>\nfunction there(a) {}\n</script>")
+	get := func(src string) value.Value {
+		v, _, err := p.s.ObjectValue(at(p.eval(src, ""), "result.objectId").(string))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	o, err := p.s.Wrap(get(`({a: 1})`), "mine", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o.Type != "object" || o.Preview == nil || len(o.Preview.Properties) != 1 {
+		t.Errorf("wrapped: %+v", o)
+	}
+	if _, _, err := p.s.ObjectValue(o.ObjectID); err != nil {
+		t.Error(err)
+	}
+	p.s.ReleaseGroup("mine")
+	if _, _, err := p.s.ObjectValue(o.ObjectID); err == nil {
+		t.Error("the object is still there after its group was released")
+	}
+	script, line, column, ok := p.s.FunctionPlace(get(`there`))
+	if !ok || script == "" || line != 1 || column != 14 {
+		t.Errorf("there is at %q %d:%d, %v", script, line, column, ok)
+	}
+	if _, _, _, ok := p.s.FunctionPlace(get(`Math.max`)); ok {
+		t.Error("Math.max has a place")
+	}
 }

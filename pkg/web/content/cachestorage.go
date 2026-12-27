@@ -80,6 +80,15 @@ func (h *swHub) cacheNamed(origin, name string) (int, *swCache) {
 	return 0, nil
 }
 
+func (h *swHub) nameOfCache(id int) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if c := h.caches[id]; c != nil {
+		return c.name
+	}
+	return ""
+}
+
 func (c *swCache) remove(h *swHub, ids []int) {
 	c.entries = slices.DeleteFunc(c.entries, func(e *cacheEntry) bool {
 		if !slices.Contains(ids, e.id) {
@@ -93,7 +102,7 @@ func (c *swCache) remove(h *swHub, ids []int) {
 
 // cacheHost is what scripts ask about caches.
 func (p *Page) cacheHost(h *swHub, op string, str func(int) string, num func(int) int, on func(int) bool) any {
-	if p.origin == "" || p.opaque {
+	if p.storageKey() == "" || p.opaque {
 		return nil
 	}
 	h.mu.Lock()

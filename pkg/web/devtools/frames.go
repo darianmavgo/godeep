@@ -1,0 +1,235 @@
+package devtools
+
+import (
+	"cmp"
+	"net/url"
+	"strings"
+	"sync"
+
+	"godeep/pkg/web/content"
+	"godeep/pkg/web/fetch"
+)
+
+// The frames in the page shown: Page's events of them, and how other domains find the
+// page of one. content.FrameStep tells what becomes of them.
+
+// frame is the protocol's Page.Frame.
+type frame struct {
+	ID             string         `json:"id"`
+	Parent         string         `json:"parentId,omitempty"`
+	LoaderID       string         `json:"loaderId"`
+	Name           *string        `json:"name,omitempty"` // not of the page's own
+	URL            string         `json:"url"`
+	Fragment       string         `json:"urlFragment,omitempty"`
+	Domain         string         `json:"domainAndRegistry"`
+	SecurityOrigin string         `json:"securityOrigin"`
+	AdStatus       map[string]any `json:"adFrameStatus"`
+	Details        map[string]any `json:"securityOriginDetails"`
+	MimeType       string         `json:"mimeType"`
+	Unreachable    string         `json:"unreachableUrl,omitempty"`
+	SecureContext  string         `json:"secureContextType"`
+	CrossOrigin    string         `json:"crossOriginIsolatedContextType"`
+	GatedAPIs      []any          `json:"gatedAPIFeatures"`
+}
+
+func (s *Session) frameOf(i content.FrameInfo) frame {
+	address, fragment, has := strings.Cut(i.URL, "#")
+	if has {
+		fragment = "#" + fragment
+	}
+	f := frame{ID: cmp.Or(i.ID, s.FrameID()), LoaderID: i.Loader, URL: address, Fragment: fragment, SecurityOrigin: cmp.Or(i.Origin, "://"), MimeType: cmp.Or(i.Mime, "text/html"),
+		Unreachable: i.Failed, SecureContext: "InsecureScheme", CrossOrigin: "NotIsolated", GatedAPIs: []any{}, AdStatus: map[string]any{"adFrameType": "none"}}
+	if i.ID != "" && i.ID != s.FrameID() {
+		f.Parent, f.Name = cmp.Or(i.Parent, s.FrameID()), &i.Name
+	}
+	local := false
+	if u, err := url.Parse(f.SecurityOrigin); err == nil {
+		local = fetch.Local(u.Hostname())
+	}
+	f.Details = map[string]any{"isLocalhost": local}
+	if u, err := url.Parse(address); err == nil && u.Host != "" {
+		f.Domain = domainAndRegistry(u)
+	}
+	if i.Isolated {
+		f.CrossOrigin, f.GatedAPIs = "Isolated", []any{"SharedArrayBuffers", "SharedArrayBuffersTransferAllowed"}
+	}
+	if i.Secure {
+		if f.SecureContext = "Secure"; local {
+			f.SecureContext = "SecureLocalhost"
+		}
+	}
+	return f
+}
+
+// frame is the page's own.
+func (s *Session) frame() frame {
+	i := content.FrameInfo{Loader: s.LoaderID(), URL: "about:blank"}
+	if s.page == nil {
+		return s.frameOf(i)
+	}
+	i.URL = cmp.Or(s.page.URL, i.URL)
+	i.Isolated = s.page.Isolated()
+	if u, err := url.Parse(i.URL); err == nil && u.Scheme == "file" {
+		i.Origin = "file://"
+	} else if err == nil && u.Host != "" {
+		i.Origin = fetch.Origin(u)
+	}
+	i.Mime = s.page.MimeType()
+	i.Secure = fetch.SecureContext(i.URL)
+	return s.frameOf(i)
+}
+
+// frameTree is that of the page and the frames in it. with adds to one of them.
+func (s *Session) frameTree(with func(page *content.Page, of map[string]any)) map[string]any {
+	var in func(f frame, p *content.Page) map[string]any
+	in = func(f frame, p *content.Page) map[string]any {
+		m := map[string]any{"frame": f}
+		if with != nil {
+			with(p, m)
+		}
+		var kids []any
+		if p != nil {
+			p.FrameTree(func(i content.FrameInfo, sub *content.Page) { kids = append(kids, in(s.frameOf(i), sub)) })
+		}
+		if len(kids) > 0 {
+			m["childFrames"] = kids
+		}
+		return m
+	}
+	return in(s.frame(), s.page)
+}
+
+// pageOf is the page in the frame with an id, or nil.
+func (s *Session) pageOf(id string) (found *content.Page) {
+	if s.page == nil || id == s.FrameID() {
+		return s.page
+	}
+	var in func(p *content.Page)
+	in = func(p *content.Page) {
+		p.FrameTree(func(i content.FrameInfo, sub *content.Page) {
+			if i.ID == id {
+				found = sub
+			}
+			if sub != nil && found == nil {
+				in(sub)
+			}
+		})
+	}
+	in(s.page)
+	return found
+}
+
+// siteOf is the page that has the site of the frame named id: its own, or the one around
+// it for an empty frame that shows none.
+func (s *Session) siteOf(id string) (found *content.Page) {
+	if p := s.pageOf(id); p != nil || s.page == nil {
+		return p
+	}
+	var in func(p *content.Page)
+	in = func(p *content.Page) {
+		p.FrameTree(func(i content.FrameInfo, sub *content.Page) {
+			if i.ID == id {
+				found = p
+			}
+			if sub != nil && found == nil {
+				in(sub)
+			}
+		})
+	}
+	in(s.page)
+	return found
+}
+
+// frameID is the protocol's name for a frame that content or fetch names id.
+func (s *Session) frameID(id string) string { return cmp.Or(id, s.FrameID()) }
+
+// followed tells the client of the frames. What becomes of those in a page that the tab
+// doesn't show yet is told once it does: until then the client's commands are of the page before.
+type followed struct {
+	s     *Session
+	mu    sync.Mutex
+	on    bool
+	shown *content.Page
+	early map[*content.Page][]*content.FrameStep
+}
+
+// listen has the client told from now on.
+func (f *followed) listen() (stop func()) {
+	f.mu.Lock()
+	f.on = true
+	f.mu.Unlock()
+	end := f.s.target.Watch().Listen(f.step)
+	return func() {
+		end()
+		f.mu.Lock()
+		f.on, f.early = false, nil
+		f.mu.Unlock()
+	}
+}
+
+func (f *followed) step(step any) {
+	switch t := step.(type) {
+	case *fetch.Sent:
+		if t.Kind == "document" && t.Redirect == nil && t.Frame == "" {
+			id := f.s.FrameID()
+			f.s.Event("Page.frameStartedNavigating", map[string]any{"frameId": id, "url": t.URL, "loaderId": t.Document, "navigationType": "differentDocument"})
+			f.s.Event("Page.frameStartedLoading", map[string]any{"frameId": id})
+		}
+	case *content.FrameStep:
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		switch {
+		case !f.on:
+		case t.Of == f.shown:
+			f.tell(t)
+		default:
+			if f.early == nil {
+				f.early = map[*content.Page][]*content.FrameStep{}
+			}
+			f.early[t.Of] = append(f.early[t.Of], t)
+		}
+	}
+}
+
+// page is told that the tab shows p now.
+func (f *followed) page(p *content.Page) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.shown = p
+	early := f.early[p]
+	f.early = nil
+	if !f.on || p == nil {
+		return
+	}
+	f.s.Event("Page.frameNavigated", map[string]any{"frame": f.s.frame(), "type": "Navigation"})
+	for _, t := range early {
+		f.tell(t)
+	}
+}
+
+func (f *followed) tell(t *content.FrameStep) {
+	m := map[string]any{"frameId": f.s.frameID(t.Frame)}
+	switch t.Event {
+	case "domContentEventFired", "loadEventFired":
+		m = map[string]any{"timestamp": Timestamp(t.At)}
+	case "frameResized":
+		m = map[string]any{}
+	case "frameAttached":
+		m["parentFrameId"] = f.s.frameID(t.Parent)
+	case "frameDetached":
+		m["reason"] = t.Why
+	case "frameRequestedNavigation":
+		m["reason"], m["url"], m["disposition"] = t.Why, t.URL, "currentTab"
+	case "frameScheduledNavigation":
+		m["reason"], m["url"], m["delay"] = t.Why, t.URL, 0
+	case "frameStartedNavigating":
+		m["url"], m["loaderId"], m["navigationType"] = t.URL, t.Loader, t.Why
+	case "navigatedWithinDocument":
+		m["url"], m["navigationType"] = t.URL, t.Why
+	case "frameNavigated":
+		m = map[string]any{"frame": f.s.frameOf(t.Info), "type": t.Why}
+	case "documentOpened":
+		m = map[string]any{"frame": f.s.frameOf(t.Info)}
+	}
+	f.s.Event("Page."+t.Event, m)
+}

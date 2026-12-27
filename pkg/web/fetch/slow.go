@@ -40,6 +40,10 @@ func (w *Watch) Emulate(rules []Conditions) {
 	w.mu.Lock()
 	old := w.paces
 	w.paces = now
+	if w.changed != nil {
+		close(w.changed)
+		w.changed = nil
+	}
 	w.mu.Unlock()
 	for _, p := range old {
 		p.stop(w)
@@ -78,6 +82,44 @@ func (t *watched) refuses() bool {
 	}
 	u, err := url.Parse(t.r.URL)
 	return err == nil && block(u)
+}
+
+// blocked ends t, whose address is blocked. One that an answer led there ends twice, as
+// in Chromium: Blink stops it, and then its loader.
+func (t *watched) blocked() {
+	t.mu.Lock()
+	led := t.led || t.last != nil
+	t.mu.Unlock()
+	t.ends(nil, ErrInspector)
+	if led && t.on() {
+		t.w.tell(&Ended{ID: t.id, Err: context.Canceled, At: time.Now()})
+	}
+}
+
+// passes is allow, and that the developer tools don't block where an answer leads.
+func (t *watched) passes(allow func(*url.URL) error) func(*url.URL) error {
+	t.w.mu.Lock()
+	block := t.w.block
+	t.w.mu.Unlock()
+	if block == nil || t.kind() == "document" || inFrame(t.r.Dest) {
+		return allow
+	}
+	return func(to *url.URL) error {
+		if allow != nil {
+			if err := allow(to); err != nil {
+				return err
+			}
+		}
+		if !block(to) {
+			return nil
+		}
+		t.mu.Lock()
+		s := t.step(t.r.Method, to.String(), t.r.Header.Clone())
+		s.Redirect, t.last, t.led = t.last, nil, true
+		t.w.tell(s)
+		t.mu.Unlock()
+		return ErrInspector
+	}
 }
 
 // slowly has send see to r, no faster than the conditions say.
@@ -423,10 +465,12 @@ func (w *Watch) ShowsNetwork() bool { return w.network.Load() != nil }
 // NetworkOf is what the pages that ctx is of are told, or nil.
 func NetworkOf(ctx context.Context) *Network {
 	w, _ := ctx.Value(watchKey{}).(*Watch)
-	if w == nil {
-		return nil
+	for ; w != nil; w = w.around.Load() {
+		if n := w.network.Load(); n != nil {
+			return n
+		}
 	}
-	return w.network.Load()
+	return nil
 }
 
 var networkSalt = rand.Uint32N(20)
@@ -456,4 +500,121 @@ func (n *Network) Shown(host string) (kind string, rtt int, down float64) {
 		kbit = n.Down / (1 << 17) * 1000
 	}
 	return kind, rtt, math.Round(min(kbit*by, 10000)/50) * 50 / 1000
+}
+
+// ErrSocketOver is why a web socket that waits gives up.
+var ErrSocketOver = errors.New("the web socket is closed")
+
+// SlowSocket is the pace of a web socket to u that is made with ctx, or nil if nobody
+// can slow it.
+func SlowSocket(ctx context.Context, u *url.URL) *SocketPace {
+	w, _ := ctx.Value(watchKey{}).(*Watch)
+	if w == nil {
+		return nil
+	}
+	return &SocketPace{w, u}
+}
+
+// SocketPace has a web socket wait (network::WebSocketInterceptor).
+type SocketPace struct {
+	w *Watch
+	u *url.URL
+}
+
+// Asks reports whether there is a network to connect through.
+func (s *SocketPace) Asks() error {
+	if s != nil {
+		if p := s.w.paceFor(s.u); p != nil && p.Offline {
+			return ErrOffline
+		}
+	}
+	return nil
+}
+
+// Opens waits until the answer may be there of what was asked at that time.
+func (s *SocketPace) Opens(ctx context.Context, asked time.Time) error {
+	if s == nil {
+		return nil
+	}
+	p := s.w.paceFor(s.u)
+	if p == nil {
+		return nil
+	}
+	_, err := p.wait(ctx, 0, asked, true, false)
+	return err
+}
+
+// Passes waits until a message of so many bytes is through; offline, until that is over.
+func (s *SocketPace) Passes(ctx context.Context, bytes int, up bool) error {
+	for s != nil {
+		p, changed := s.w.paceAndChange(s.u)
+		if p == nil {
+			return nil
+		}
+		if !p.Offline {
+			_, err := p.wait(ctx, int64(bytes), time.Time{}, false, up)
+			if !errors.Is(err, ErrOffline) {
+				return err
+			}
+			continue // it went offline meanwhile
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return ErrSocketOver
+		}
+	}
+	return nil
+}
+
+func (w *Watch) paceAndChange(u *url.URL) (*pace, <-chan struct{}) {
+	w.mu.Lock()
+	if w.changed == nil {
+		w.changed = make(chan struct{})
+	}
+	changed := w.changed
+	w.mu.Unlock()
+	return w.paceFor(u), changed
+}
+
+// AddHeaders has all requests of the tab carry these too, instead of what they have
+// under the same names, but not those that workers make.
+func (w *Watch) AddHeaders(h http.Header) {
+	if len(h) == 0 {
+		w.extra.Store(nil)
+		return
+	}
+	w.extra.Store(&h)
+}
+
+// WithAddedHeaders is h with those of AddHeaders for a request with ctx for dest: h
+// itself if there are none.
+func WithAddedHeaders(ctx context.Context, dest string, h http.Header) http.Header {
+	w, _ := ctx.Value(watchKey{}).(*Watch)
+	if w == nil {
+		return h
+	}
+	if a := askerOf(ctx); a != nil && a.worker && dest != "worker" && dest != "sharedworker" {
+		return h
+	}
+	extra := w.extra.Load()
+	if extra == nil {
+		return h
+	}
+	if h = h.Clone(); h == nil {
+		h = http.Header{}
+	}
+	for k, v := range *extra {
+		h[k] = v
+	}
+	return h
+}
+
+// BypassWorkers has no service worker answer the requests of the tab.
+func (w *Watch) BypassWorkers(on bool) { w.direct.Store(on) }
+
+// BypassesWorkers reports whether no service worker is to answer a request with ctx.
+func BypassesWorkers(ctx context.Context) bool {
+	w, _ := ctx.Value(watchKey{}).(*Watch)
+	return w != nil && w.direct.Load()
 }

@@ -658,7 +658,7 @@
     const [from, to] = part(src);
     if (!e.start) e.start = from;
     e.until = to;
-    const sid = media("open", idOf(el), e.vol, el.muted, e.rate, !!e.bends);
+    const sid = media("open", idOf(el), e.vol, el.muted, e.rate, !!e.bends, handle ? "" : src);
     if (e.texts) media("wait", idOf(el), true);
     if (e.wants) { e.wants = false; media("play", idOf(el)); }
     const bad = () => { if (e.run === run) fail(el, 4, FORMAT); };

@@ -15,7 +15,7 @@ func (p *Page) idbHub() *idb.Hub {
 	if p.idb != nil {
 		return p.idb
 	}
-	if p.origin == "" { // nobody else can have the same databases
+	if p.storageKey() == "" { // nobody else can have the same databases
 		p.idb = idb.New(nil)
 		return p.idb
 	}
@@ -87,7 +87,7 @@ func (p *Page) idbCall(a []any) (any, error) {
 		if p.opaque {
 			return nil, fmt.Errorf("SecurityError:access to the Indexed Database API is denied in this context.")
 		}
-		if p.broadcast != nil && p.origin != "" {
+		if p.broadcast != nil && p.storageKey() != "" {
 			p.broadcast.sites.use(p.storageKey())
 		}
 	}

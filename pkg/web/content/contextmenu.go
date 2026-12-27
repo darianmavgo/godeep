@@ -51,7 +51,7 @@ type ContextMenu struct {
 func (p *Page) contextMenu(target *dom.Node, docX, docY float64) *ContextMenu {
 	m := &ContextMenu{page: p, node: target}
 	var link *dom.Node
-	for cur := target; cur != nil; cur = cur.Up() {
+	for cur := target; cur != nil; cur = cur.Above() {
 		if cur.Type == dom.TypeElement && (cur.Tag == "a" || cur.Tag == "area") && strings.TrimSpace(cur.Get("href")) != "" {
 			if to, err := p.Resolve(cur.Get("href")); err == nil {
 				link, m.Link, m.Name = cur, to, cur.Get("download")
@@ -234,6 +234,9 @@ func (m *ContextMenu) changed() ClickResult {
 	}
 	return ClickResult{Changed: true}
 }
+
+// Node is what was clicked.
+func (m *ContextMenu) Node() *dom.Node { return m.node }
 
 // ReloadFrame loads the iframe again.
 func (m *ContextMenu) ReloadFrame() ClickResult {

@@ -77,6 +77,12 @@ func (iso *Isolate) ScriptPlace() (file string, line, col int, ok bool) {
 	return "", 0, 0, false
 }
 
+// helps reports whether c is a function of the engine that one of the host's own scripts
+// has called: in a browser there is C++ in its place, which stacks don't show.
+func (iso *Isolate) helps(c *ignition.CallInfo) bool {
+	return c.Fn != nil && c.Fn.Bytecode == nil && c.Up != nil && c.Up.Fn != nil && c.Up.Fn.Bytecode != nil && iso.hiddenFrame(c.Up.Fn)
+}
+
 // capture records the call stack, leaving out everything above and including
 // function skip, or the first drop frames.
 func (iso *Isolate) capture(limit, drop int, skip *value.Function) []callSite {
@@ -98,7 +104,7 @@ func (iso *Isolate) capture(limit, drop int, skip *value.Function) []callSite {
 	var l []callSite
 	p := iso.jobPromise
 	for ; c != nil && len(l) < limit; c = c.Up {
-		if iso.hiddenFrame(c.Fn) {
+		if iso.hiddenFrame(c.Fn) || iso.helps(c) {
 			continue
 		}
 		l = append(l, callSite{fn: c.Fn, pc: c.PC, this: c.This, ctor: c.Ctor, index: -1})
@@ -109,13 +115,17 @@ func (iso *Isolate) capture(limit, drop int, skip *value.Function) []callSite {
 	}
 	// Then come the functions that await the result of this job.
 	for n := 0; p != nil && len(l) < limit && n < 10000; n++ {
-		switch w := p.Waiter.(type) {
+		waiter := p.Waiter
+		if w, ok := waiter.(waiters); ok && len(w) == 1 {
+			waiter = w[0]
+		}
+		switch w := waiter.(type) {
 		case *ignition.CallInfo:
 			l = append(l, callSite{fn: w.Fn, pc: w.PC, this: w.This, async: true, index: -1})
 			p = w.Promise
 		case promiseLink:
 			if w.fn != nil {
-				l = append(l, callSite{fn: w.fn, this: value.FromFunc(iso.promiseCtor), async: true, index: w.i})
+				l = append(l, callSite{fn: w.fn, this: value.FromFunc(iso.promiseCtor), async: true, index: int(w.i)})
 			}
 			p = w.next
 		default:

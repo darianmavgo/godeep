@@ -174,6 +174,7 @@
   define(g, "InputDeviceCapabilities", InputDeviceCapabilities);
   const aMouse = new InputDeviceCapabilities();
   define(_int, "__aMouse", aMouse);
+  const aFinger = new InputDeviceCapabilities({ firesTouchEvents: true });
   const more = (proto, o) => {
     const d = Object.getOwnPropertyDescriptors(o);
     for (const k in d) d[k].enumerable = true;
@@ -487,13 +488,18 @@
   // Native user input (content.Page Click, MouseMove, KeyInput): the events a
   // person causes are trusted (isTrusted true), unlike ones scripts create,
   // and carry the window as view.
+  // Of a finger, the page hears no mouse: 1 is for the click that a tap makes, whose
+  // pointer is up already, and 2 for the other buttons.
+  let muted = 0;
+  _int.__mute = (n) => { muted = n; };
   const userEvent = (kind, type, init) => {
-    const C = { mouse: g.MouseEvent, pointer: g.PointerEvent, wheel: g.WheelEvent, key: g.KeyboardEvent, input: g.InputEvent }[kind] || Event;
+    const C = { touch: g.TouchEvent, mouse: g.MouseEvent, pointer: g.PointerEvent, wheel: g.WheelEvent, key: g.KeyboardEvent, input: g.InputEvent }[kind] || Event;
     const was = own;
     own = true;
     try {
       init = Object.assign({ view: g }, init);
-      if (kind === "mouse" || kind === "key" || wholeClicks[type] && init.pointerType === "mouse") init.sourceCapabilities = aMouse;
+      if (kind === "mouse" || kind === "key" || wholeClicks[type] && init.pointerType === "mouse") init.sourceCapabilities = muted === 1 ? aFinger : aMouse;
+      else if (kind === "touch" || wholeClicks[type] && init.pointerType === "touch") init.sourceCapabilities = aFinger;
       const ev = new C(type, init);
       ev[X].trusted = true;
       if (type === "pointermove") { ev[X].coalesced = [new C(type, init)]; ev[X].coalesced[0][X].trusted = true; }
@@ -512,7 +518,7 @@
   define(_int, "__userEvent", userEvent);
   // __userInput dispatches one trusted event and reports whether it was
   // not canceled (like dispatchEvent).
-  define(_int, "__userInput", (el, kind, type, init) => (el ? sendTimed(el, userEvent(kind, type, init)) : true));
+  define(_int, "__userInput", (el, kind, type, init) => (el && !(muted && (type.startsWith("pointer") || muted > 1 && (type.startsWith("mouse") || type === "auxclick"))) ? sendTimed(el, userEvent(kind, type, init)) : true));
   // __userHover moves the pointer from oldEl to newEl the way Chrome does:
   // pointerout/mouseout on the old target, pointerleave/mouseleave on each
   // old ancestor the pointer left, pointerover/mouseover on the new target
@@ -520,12 +526,13 @@
   // All pointer events come before the mouse events, and say that no button
   // changed. With gone, what the pointer was over was taken out of the page:
   // oldEl, which it was in, hears of no pointerout.
-  define(_int, "__userHover", (oldEl, newEl, init, button = -1, was = init, gone = false) => {
+  define(_int, "__userHover", (oldEl, newEl, init, button = -1, was = init, gone = false, finger = false) => {
     // The document is one of them, and so are slots and the hosts of shadow trees.
     const chain = (n) => { const a = []; for (let c = n?.isConnected ? n : null; c?.nodeType; c = _int.__eventParent(c)) if (c.nodeType !== 11) a.push(c); return a; };
     const oldC = chain(oldEl), newC = chain(newEl);
     const left = oldC.filter((n) => !newC.includes(n)), entered = newC.filter((n) => !oldC.includes(n)).reverse();
     for (const kind of ["pointer", "mouse"]) {
+      if (muted > (kind === "mouse" ? 1 : 0) || finger && kind === "mouse") continue;
       const which = { which: init.buttons || button === 0 ? 1 : 0 };
       if (kind === "pointer") { which.button = button; which.which = button + 1; }
       const send = (el, what, other, bubbles, at = init) => sendTimed(el, userEvent(kind, kind + what, Object.assign({}, at, which, { bubbles, cancelable: bubbles, composed: bubbles, relatedTarget: other || null })));
@@ -562,7 +569,23 @@
     }
   });
   define(_int, "__hears", (o) => { for (const list of o[L] ? o[L].values() : []) if (list.length) return true; return false; });
-  define(_int, "__listenersOf", (o) => [...(o[L] || [])].flatMap(([type, list]) => list.map((l) => [type, l.cb, l.capture, l.once, l.passive])));
+  // __ownHeard says that what is heard so far is for the browser itself.
+  define(_int, "__ownHeard", () => { for (const o of [g, g.document]) for (const list of o?.[L]?.values() ?? []) for (const l of list) l.own = true; });
+  // __heardAt gives [type, capture, once, passive, the function, what was given for it] for each
+  // listener of o, for the developer tools.
+  define(_int, "__heardAt", (o) => {
+    if (o === g) _int.__bodyHandlers?.();
+    else if (o.nodeType === 1) for (const k of _int.__attrNames(o)) if (k.startsWith("on")) attrHandler(o, k.slice(2));
+    const out = [];
+    for (const [type, list] of [...(o[L] || [])]) for (const l of [...list]) {
+      if (l.own || l.removed || _int.__isFar(l.cb)) continue;
+      const own = l.cb[F] !== undefined, was = own ? handler(o, type) : l.cb, f = own || typeof was === "function" ? was : was.handleEvent;
+      if (typeof f === "function") out.push([type, l.capture, l.once, l.passive, f, was]);
+    }
+    return out;
+  });
+  define(_int, "__listenersOf", (o) => [...(o[L] || [])].flatMap(([type, list]) => list.filter((l) => !l.own).map((l) => [type, l.cb, l.capture, l.once, l.passive])));
+  define(_int, "__countListeners", (all) => { let n = 0; for (const o of all) for (const list of o[L] ? o[L].values() : []) for (const l of list) if (!l.own) n++; return n; });
   define(_int, "__dropListeners", (o) => { for (const list of o[L] ? o[L].values() : []) for (const l of list.splice(0)) l.removed = true; });
   // Chromium has done away with unload: a page hears it only if its header
   // Permissions-Policy asks for that (__mayUnload).
@@ -591,7 +614,7 @@
       if (list.some((l) => l.cb === cb && l.capture === capture)) return;
       // The window doesn't wait for listeners that hear of all its scrolling.
       const passive = o.passive !== undefined ? !!o.passive : scrolls[type] === true && (self === g || self.nodeType === 9 || self === g.document?.documentElement || self === g.document?.body);
-      const entry = { cb, capture, once: !!o.once, passive, removed: false };
+      const entry = { cb, capture, once: !!o.once, passive, removed: false, own: false };
       list.push(entry);
       if (type === "wheel" || type === "mousewheel") _int.__wheelHeard?.(self);
       if (type === "click" || type === "mousedown" || type === "mouseup") _int.__mouseHeard?.(self);
@@ -659,7 +682,15 @@
   // nothing about it, and one of another page is that page's. A page may have an
   // event of its own.
   let now;
+  let rec = null; // of the Performance panel, see trace.go
+  _int.__recorder((f) => { rec = f; });
   const call = (cb, target, ev) => {
+    if (rec !== null) {
+      rec("call", typeof cb === "function" ? cb[F]?.v ?? cb : cb.handleEvent);
+      try { heard(cb, target, ev); } finally { rec?.("end"); }
+    } else heard(cb, target, ev);
+  };
+  const heard = (cb, target, ev) => {
     if (typeof cb === "function") { cb.call(target, ev); return; }
     const f = cb.handleEvent;
     if (typeof f === "function") f.call(cb, ev); // Chromium says nothing about another
@@ -689,6 +720,9 @@
 
   // invokeType calls the listeners of target that are for capturing, or those
   // that are not, or all of them (null), and reports whether there is one.
+  // breaks is what the developer tools want to know before a listener is called.
+  let breaks = null;
+  _int.__breaks = (f) => { breaks = f; };
   function invokeType(target, ev, phase, capture) {
     let found = false;
     if (_int.__gone) return false; // a frame that is no longer there
@@ -710,6 +744,7 @@
         found = true;
         if (l.once) target.removeEventListener(ev[X].type, l.cb, { capture: l.capture });
         ev[X].passive = l.passive;
+        if (breaks !== null && !l.own) breaks(ev[X].type, target);
         const was = now;
         if (_int.__isFar(l.cb)) _int.__farCall("__hear", l.cb, target, ev, !hidden);
         else {
@@ -754,6 +789,7 @@
   // __across); the host is a target too, also of an event that doesn't bubble.
   function dispatch(target, ev) {
     const x = ev[X];
+    if (rec !== null) rec("event", x.type);
     x.dispatching = true;
     x.target = x.first = target;
     const path = [target];
@@ -771,6 +807,7 @@
     x.across = across;
     if (across?.none) { // it comes from inside of target
       x.dispatching = false; x.path = x.across = null;
+      if (rec !== null) rec("end");
       return !x.canceled;
     }
     const done = x.type === "click" ? _int.__clicked(path, ev) : null;
@@ -806,6 +843,7 @@
       x.handled = old[X].canceled;
       if (done && !x.handled) done(false);
     }
+    if (rec !== null) rec("end");
     return !x.canceled;
   }
   define(_int, "__dispatch", dispatch);
@@ -907,7 +945,7 @@
   // No ontouchstart, as in Chrome without a touch screen: pages take it for a
   // telephone, and Wikipedia then leaves out the previews of its links.
   define(_int, "__handlerNames", ("abort auxclick beforecopy beforecut beforeinput beforematch beforepaste beforetoggle beforexrselect blur cancel canplay canplaythrough change click close command contentvisibilityautostatechange contextlost contextmenu contextrestored copy cuechange cut dblclick drag dragend dragenter dragleave dragover dragstart drop durationchange emptied ended error focus focusin focusout formdata fullscreenchange fullscreenerror input installresult invalid keydown keypress keyup load loadeddata loadedmetadata loadstart mousedown mouseenter mouseleave mousemove mouseout mouseover mouseup mousewheel paste pause play playing pointercancel pointerdown pointerenter pointerleave pointermove pointerout pointerover pointerrawupdate pointerup progress ratechange reset resize scroll scrollend scrollsnapchange scrollsnapchanging search securitypolicyviolation seeked seeking select selectionchange selectstart slotchange stalled submit suspend timeupdate toggle volumechange waiting wheel animationcancel animationstart animationend animationiteration transitionstart transitionend transitionrun transitioncancel gotpointercapture lostpointercapture webkitanimationend webkitanimationiteration webkitanimationstart webkitfullscreenchange webkitfullscreenerror webkittransitionend")
-    .split(" ").map((n) => "on" + n));
+    .split(" ").concat(typeof __host === "function" && JSON.parse(__host("device") || "null")?.touch ? ["touchcancel", "touchend", "touchmove", "touchstart"] : []).map((n) => "on" + n));
 
   // AbortController / AbortSignal. What runs when a signal is aborted runs in the
   // order of the DOM's standard: first the algorithms of the browser itself

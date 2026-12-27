@@ -213,7 +213,9 @@ func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fet
 		AsyncImages:    true,
 		OnUpdate:       w.poke,
 		OnLive:         onLive,
+		Begins:         w.toolsBegin,
 		Load:           load,
+		Emulation:      w.device.Load(),
 		PixelRatio:     view.scale,
 		Where:          w.display,
 		Spawn:          w.spawnFor(ctx, "gomium-subresource"),
@@ -674,7 +676,8 @@ func (w *Tab) webView(gtx layout.Context) {
 	if baseScale <= 0 {
 		baseScale = 1
 	}
-	scale := baseScale * w.Zoom()
+	ownScale := baseScale * w.Zoom()
+	scale := ws.shown().ShownScale(ownScale)
 	viewCSSW := float64(size.X) / scale
 	viewCSSH := float64(size.Y) / scale
 
@@ -697,7 +700,7 @@ func (w *Tab) webView(gtx layout.Context) {
 		// Keys and clicks come first: what is typed shows in this frame, and
 		// the page's own tasks run in the next.
 		var typed bool
-		if early, typed = w.earlyEvents(gtx); typed {
+		if early, typed = w.earlyEvents(gtx); typed || ws.heldFirst() {
 			gtx.Execute(op.InvalidateCmd{})
 			break
 		}
@@ -738,6 +741,10 @@ func (w *Tab) webView(gtx layout.Context) {
 	fast := w.resizeBlit(gtx.Now, size, scale)
 	if !fast {
 		w.EnsureWebLayout(viewCSSW, viewCSSH)
+		if now := ws.shown().ShownScale(ownScale); now != scale { // the emulated device has found how much of the page fits
+			scale, viewCSSW, viewCSSH = now, float64(size.X)/now, float64(size.Y)/now
+			w.EnsureWebLayout(viewCSSW, viewCSSH)
+		}
 	}
 	pace.now[stageLayout] += time.Since(begun)
 	w.drainPageSignals()
@@ -1365,6 +1372,9 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 			}
 			ws.pressed, ws.mouse.moved = false, false
 			docX, docY := float64(e.Position.X)/scale, float64(e.Position.Y)/scale+scrollY
+			if d := w.device.Load(); d != nil && d.Mouse {
+				docY += ws.scrollY - scrollY // a finger, which has scrolled the page itself
+			}
 			w.script(func(p *content.Page, focused *dom.Node) content.ClickResult {
 				if e.Kind == pointer.Cancel {
 					p.CancelPress()

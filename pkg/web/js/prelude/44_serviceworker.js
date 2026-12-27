@@ -278,7 +278,7 @@
     if (e.of.o && !cacheOp("allowed", id, e.id)) throw new TypeError("Failed Cross-Origin-Resource-Policy check.");
     const { headers, body, ...r } = e.of.r, resp = new Response();
     if (e.of.o) origins.set(resp, e.of.o);
-    Object.assign(resp._r, r, { headers: headersFrom(headers, "response") });
+    Object.assign(resp._r, r, { headers: headersFrom(headers, "response"), source: "cache-storage", cache: id });
     if (body) resp._body = { bytes: b64ToBytes(cacheOp("body", id, e.id) || ""), type: "" };
     return resp;
   };
@@ -473,6 +473,52 @@
     }
     own(ExtendableCookieChangeEvent, "ExtendableCookieChangeEvent", ["changed", "deleted"]);
     own(ExtendableMessageEvent, "ExtendableMessageEvent", ["data", "origin", "lastEventId", "source", "ports"]);
+    class PushMessageData {
+      constructor() { guard(); }
+      arrayBuffer() { return of(this).slice().buffer; }
+      blob() { return new g.Blob([of(this)]); }
+      bytes() { return of(this).slice(); }
+      json() { return JSON.parse(this.text()); }
+      text() { return new TextDecoder("utf-8", { ignoreBOM: true }).decode(of(this)); }
+    }
+    idl(PushMessageData, "PushMessageData");
+    class PushEvent extends ExtendableEvent {
+      constructor(type, init) {
+        if (!arguments.length) throw new TypeError("Failed to construct 'PushEvent': 1 argument required, but only 0 present.");
+        super(type, init);
+        let data = (init ?? {}).data;
+        if (data === undefined) data = null;
+        else {
+          const bytes = data instanceof ArrayBuffer ? new Uint8Array(data) : ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : new TextEncoder().encode(String(data));
+          facts.set(data = build(PushMessageData), bytes.slice());
+        }
+        extra.set(this, { data });
+      }
+    }
+    own(PushEvent, "PushEvent", ["data"]);
+    const tagged = (name, args, init) => {
+      const what = "Failed to construct '" + name + "': ";
+      if (args < 2) throw new TypeError(what + "2 arguments required, but only " + args + " present.");
+      if (init !== undefined && init !== null && typeof init !== "object" && typeof init !== "function") throw new TypeError(what + "The provided value is not of type '" + name + "Init'.");
+      if (init?.tag === undefined) throw new TypeError(what + "Failed to read the 'tag' property from '" + name + "Init': Required member is undefined.");
+      return String(init.tag);
+    };
+    class SyncEvent extends ExtendableEvent {
+      constructor(type, init) {
+        const tag = tagged("SyncEvent", arguments.length, init);
+        super(type, init);
+        extra.set(this, { tag, lastChance: !!init.lastChance });
+      }
+    }
+    own(SyncEvent, "SyncEvent", ["tag", "lastChance"]);
+    class PeriodicSyncEvent extends ExtendableEvent {
+      constructor(type, init) {
+        const tag = tagged("PeriodicSyncEvent", arguments.length, init);
+        super(type, init);
+        extra.set(this, { tag });
+      }
+    }
+    own(PeriodicSyncEvent, "PeriodicSyncEvent", ["tag"]);
     const answers = new WeakMap(); // FetchEvent → the promise given to respondWith
     class FetchEvent extends ExtendableEvent {
       constructor(type, init) {
@@ -557,7 +603,7 @@
     const skipWaiting = function skipWaiting() { return ask("skip"); };
     if (_int.__markNative) _int.__markNative(skipWaiting, "skipWaiting");
     Object.defineProperty(g, "skipWaiting", { value: skipWaiting, writable: true, enumerable: true, configurable: true });
-    handlers(g, ["oninstall", "onactivate", "onfetch", "oncookiechange", "onmessage", "onmessageerror"]);
+    handlers(g, ["oninstall", "onactivate", "onfetch", "oncookiechange", "onpush", "onsync", "onperiodicsync", "onmessage", "onmessageerror"]);
 
     // answer is what the page gets of ev: {json, body}, or nothing for the network.
     // A body that is still being made is given to part as it comes.
@@ -573,7 +619,7 @@
         return { json: JSON.stringify({ status: l.status, statusText: "", headers: [["location", l.to]], type: s.type, url: "" }), body: "" };
       }
       if (s.type === "opaque" || s.type === "opaqueredirect") return null;
-      const head = () => JSON.stringify({ status: s.status, statusText: s.statusText, headers: Array.from(s.headers), type: s.type, url: s.url });
+      const head = () => JSON.stringify({ status: s.status, statusText: s.statusText, headers: Array.from(s.headers), type: s.type, url: s.url, source: s.source, cache: s.cache });
       if (r._body && (r._body.stream || r._body.net)) {
         const from = r.body.getReader();
         if (!part(1, head(), "")) { from.cancel().catch(() => {}); return { json: "", body: "" }; }
@@ -599,6 +645,9 @@
         run(new ExtendableCookieChangeEvent(kind, _int.__cookieChange(item, Deleted)), over);
         return;
       }
+      if (kind === "push") { run(new PushEvent(kind, data.data === null ? {} : data), over); return; }
+      if (kind === "sync") { run(new SyncEvent(kind, data), over); return; }
+      if (kind === "periodicsync") { run(new PeriodicSyncEvent(kind, data), over); return; }
       if (kind === "message") {
         const m = _int.__unpack(data.message, {});
         run(new ExtendableMessageEvent(m.type, { data: m.data, ports: m.ports, origin: data.origin, source: data.worker ? workerOf(data.worker) : data.client ? clientOf(data.client) : null }), over);

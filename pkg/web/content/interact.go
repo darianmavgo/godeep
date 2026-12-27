@@ -183,6 +183,10 @@ func (p *Page) SetViewport(w, h float64) {
 	if p == nil || w <= 0 || h <= 0 {
 		return
 	}
+	if p.onDevice() {
+		p.givenRoom(w, h)
+		w, h = p.sizeFor(w, h)
+	}
 	p.setSize(w, h)
 	p.tellResized()
 }
@@ -207,6 +211,7 @@ func (p *Page) tellResized() {
 		return
 	}
 	p.resized = false
+	p.tellResize()
 	if p.Runtime != nil {
 		_, _ = p.Runtime.Call("__notifyResize")
 		p.FlushCanvases()
@@ -216,6 +221,15 @@ func (p *Page) tellResized() {
 // SetPixelRatio tells the page how many pixels of the screen make a CSS pixel,
 // which it is painted at.
 func (p *Page) SetPixelRatio(r float64) {
+	if p != nil && p.onDevice() && r > 0 {
+		if s := p.shownAs.Load(); s != nil {
+			r /= s.scale
+		}
+		p.emu.givenRatio = r
+		if p.emu.Ratio > 0 {
+			return
+		}
+	}
 	if p == nil || r <= 0 || math.Abs(p.PixelRatio()-r) < 1e-6 {
 		return
 	}
@@ -240,7 +254,7 @@ func (p *Page) PixelRatio() float64 {
 // screen is what the page's media queries ask about.
 func (p *Page) screen() css.Screen {
 	m := p.fetcher.Mode()
-	return css.Screen{W: p.viewportW, H: p.viewportH, WholeW: p.display.Screen.W, WholeH: p.display.Screen.H, Ratio: p.PixelRatio(), Dark: p.DarkMode(), Inline: p,
+	return css.Screen{W: p.viewportW, H: p.viewportH, WholeW: p.display.Screen.W, WholeH: p.display.Screen.H, Ratio: p.PixelRatio(), Dark: p.DarkMode(), Inline: p, As: p.emu.media,
 		Text: m.Int("preference.webkit.webprefs.default_font_size"), Fixed: m.Int("preference.webkit.webprefs.default_fixed_font_size"), MinText: m.Int("preference.webkit.webprefs.minimum_font_size")}
 }
 
@@ -256,6 +270,12 @@ func (p *Page) LayoutBox(width float64, focused *dom.Node) *layout.Box {
 	p.ApplyAsyncImages()
 	p.FlushCanvases()
 	p.workView()
+	if p.onDevice() {
+		if p.boxDirty || p.stylesDirty || p.lastBox == nil {
+			p.setSize(p.sizeFor(p.viewportW, p.viewportH))
+		}
+		width = p.viewportW
+	}
 	for round := range 2 { // what follows scrolling is seen where it has got to
 		if p.stylesDirty || p.Styles == nil {
 			p.RefreshStyles()
@@ -292,13 +312,17 @@ func (p *Page) RenderViewport(dst *image.NRGBA, scale float64, focused *dom.Node
 	}
 	vw := float64(dst.Bounds().Dx()) / scale
 	vh := float64(dst.Bounds().Dy()) / scale
+	painted := p.traceFrame()
 	p.SetPixelRatio(scale)
 	p.SetViewport(vw, vh)
-	box := p.LayoutBox(vw, focused)
+	box, start := p.LayoutBox(vw, focused), time.Now()
 	if box == nil {
+		painted(nil, scale, start)
 		return 0, 0
 	}
 	paint.PaintScaled(dst, box, scale)
+	p.see(dst, scale)
+	painted(dst, scale, start)
 	return box.Extent()
 }
 
@@ -311,10 +335,12 @@ func (p *Page) ScrollViewport(dst *image.NRGBA, in *paint.Sliding, scale float64
 	p.SetPixelRatio(scale)
 	p.SetViewport(vw, float64(dst.Bounds().Dy())/scale)
 	box := p.LayoutBox(vw, focused)
-	if box == nil || box != was {
+	if box == nil || box != was || p.eyes() {
 		return p.RenderViewport(dst, scale, focused)
 	}
+	painted, start := p.traceFrame(), time.Now()
 	paint.Scroll(dst, in, box, scale, from)
+	painted(dst, scale, start)
 	return box.Extent()
 }
 
@@ -322,7 +348,7 @@ func (p *Page) ScrollViewport(dst *image.NRGBA, in *paint.Sliding, scale float64
 // what stays in place when the window scrolls. It reports false if p has
 // changed since.
 func (p *Page) PaintStill(dst *image.NRGBA, scale float64) bool {
-	if p.lastBox == nil || p.boxDirty || p.stylesDirty {
+	if p.lastBox == nil || p.boxDirty || p.stylesDirty || p.eyes() {
 		return false
 	}
 	paint.PaintStill(dst, p.lastBox, scale)
@@ -341,7 +367,7 @@ func (p *Page) HitTest(docX, docY float64) *dom.Node {
 	if _, in := p.menuAt(docX, docY); in {
 		return p.menu.sel
 	}
-	return box.HitTest(docX, docY, p.view())
+	return p.traceHit(docX, docY, func() *dom.Node { return box.HitTest(docX, docY, p.view()) })
 }
 
 // HoverInfo returns the resolved link URL (if hovering an <a>) and the pointer
@@ -360,7 +386,7 @@ func (p *Page) HoverInfo(docX, docY float64) (href, cursor string) {
 	if _, in := p.menuAt(docX, docY); in {
 		return "", "default"
 	}
-	for cur := n; cur != nil; cur = cur.Up() {
+	for cur := n; cur != nil; cur = cur.Above() {
 		if cur.Type != dom.TypeElement {
 			continue
 		}
@@ -385,7 +411,7 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 	}
 	// Walk up to find the nearest interactive element.
 	byLabel := false
-	for cur := target; cur != nil; cur = cur.Up() {
+	for cur := target; cur != nil; cur = cur.Above() {
 		if cur.Type != dom.TypeElement {
 			continue
 		}
@@ -798,6 +824,9 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 	if p == nil {
 		return false, 0, false
 	}
+	if p.emu.Emulation != nil {
+		defer p.slowly()()
+	}
 	imgs := p.ApplyAsyncImages()
 	had := p.bubble != nil
 	left := minWait(p.bubbleTime(), p.goOnByItself())
@@ -1138,6 +1167,13 @@ func (p *Page) mouseInit(target *dom.Node, docX, docY float64, buttons, detail i
 // when the element under it changes, then pointermove and mousemove, all
 // trusted. It reports whether the page's DOM changed.
 func (p *Page) MouseMove(docX, docY float64) bool {
+	if p.touches() {
+		if p.press.finger != nil {
+			return p.fingerMove(docX, docY)
+		} else if !p.press.held {
+			return false // a finger that isn't there
+		}
+	}
 	changed := p.mouseMove(docX, docY)
 	if p != nil && p.press.held && p.press.frame == nil {
 		if p.press.field != nil {
@@ -1459,7 +1495,7 @@ func (p *Page) showChosen(sel *dom.Node) {
 
 func (p *Page) labelTarget(label *dom.Node) *dom.Node {
 	if forID := strings.TrimSpace(label.Get("for")); forID != "" && p.Doc != nil {
-		return p.Doc.ByID(forID)
+		return label.Root().ByID(forID)
 	}
 	var found *dom.Node
 	var walk func(*dom.Node)
@@ -1500,39 +1536,6 @@ func (p *Page) wraps(cur, next *dom.Node, back bool) bool {
 	list := p.focusables(cur)
 	a, b := slices.Index(list, cur), slices.Index(list, next)
 	return back && b >= a || !back && b <= a
-}
-
-// focusables are the elements Tab goes to, in order; cur is one if it can
-// have the focus at all.
-func (p *Page) focusables(cur *dom.Node) (list []*dom.Node) {
-	var walk func(*dom.Node)
-	walk = func(n *dom.Node) {
-		if n == nil {
-			return
-		}
-		if n.Type == dom.TypeElement {
-			if n.HasAttr("hidden") || n.Tag == "template" || n.Tag == "script" || n.Tag == "style" {
-				return
-			}
-			if p.Styles != nil {
-				if st := p.Styles[n]; st != nil && strings.EqualFold(st.Display, "none") {
-					return
-				}
-			}
-			if takesFocus(n) && (n == cur || !strings.HasPrefix(strings.TrimSpace(n.Get("tabindex")), "-") && !p.radioPassed(n, cur)) {
-				list = append(list, n)
-			}
-		}
-		for _, c := range n.Children {
-			walk(c)
-		}
-	}
-	if d := p.modal(); d != nil {
-		walk(d)
-	} else {
-		walk(p.Doc)
-	}
-	return list
 }
 
 func originOfURL(raw string) string {

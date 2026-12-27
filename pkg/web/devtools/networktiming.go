@@ -19,13 +19,16 @@ func timing(t *fetch.Timing, response map[string]any) {
 		if at.IsZero() {
 			return -1
 		}
-		return float64(at.Sub(t.Start).Microseconds()) / 1000
+		if ms := float64(at.Sub(t.Start).Microseconds()) / 1000; ms != -1 { // which says that it isn't known
+			return ms
+		}
+		return -1.001
 	}
 	response["timing"] = map[string]any{
 		"requestTime": Timestamp(t.Start), "proxyStart": -1, "proxyEnd": -1,
 		"dnsStart": since(t.DNS), "dnsEnd": since(t.DNSEnd), "connectStart": since(t.Dial), "connectEnd": since(t.Dialed),
 		"sslStart": since(t.TLS), "sslEnd": since(t.TLSEnd),
-		"workerStart": -1, "workerReady": -1, "workerFetchStart": -1, "workerRespondWithSettled": -1,
+		"workerStart": since(t.Worker.Start), "workerReady": since(t.Worker.Ready), "workerFetchStart": since(t.Worker.Asked), "workerRespondWithSettled": since(t.Worker.Settled),
 		"sendStart": since(t.Send), "sendEnd": since(t.Sent), "pushStart": 0, "pushEnd": 0,
 		"receiveHeadersStart": since(t.Head), "receiveHeadersEnd": since(t.HeadEnd),
 	}

@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
 )
 
@@ -39,6 +40,7 @@ func newPageMore(s *Session) Part {
 		"captureScreenshot":                   p.picture,
 		"addScriptToEvaluateOnNewDocument":    p.add,
 		"removeScriptToEvaluateOnNewDocument": p.remove,
+		"createIsolatedWorld":                 func(c *Call) (any, error) { return p.s.run.isolated(c) },
 	}}
 }
 
@@ -50,9 +52,14 @@ var kinds = map[string][2]string{
 }
 
 func (p *pageMore) tree(*Call) (any, error) {
+	return map[string]any{"frameTree": p.s.frameTree(func(page *content.Page, of map[string]any) { of["resources"] = filesOf(page) })}, nil
+}
+
+// filesOf is what the page has loaded, but for the frames in it.
+func filesOf(page *content.Page) []any {
 	files, seen := []any{}, map[string]bool{}
-	if p.s.page != nil {
-		for _, e := range p.s.page.NetworkSnapshot() {
+	if page != nil {
+		for _, e := range page.NetworkSnapshot() {
 			kind, ok := kinds[e.Kind]
 			address, _, _ := strings.Cut(e.URL, "#")
 			if !ok || e.Kind == "document" || seen[address] {
@@ -70,7 +77,7 @@ func (p *pageMore) tree(*Call) (any, error) {
 			files = append(files, f)
 		}
 	}
-	return map[string]any{"frameTree": map[string]any{"frame": p.s.frame(), "resources": files}}, nil
+	return files
 }
 
 // load gives done the text of a file of the page: the kept one, as the page has it.
@@ -235,16 +242,21 @@ func (p *pageMore) add(c *Call) (any, error) {
 	var in struct {
 		Source string `json:"source"`
 		World  string `json:"worldName"`
+		Now    bool   `json:"runImmediately"`
 	}
 	if err := c.Bind(&in); err != nil {
 		return nil, err
 	}
-	if in.World != "" { // in the page's own it would be seen
-		return nil, errors.New("Gomium has no isolated worlds yet")
-	}
 	p.next++
 	id := strconv.Itoa(p.next)
-	p.first[id] = p.s.target.Watch().First(in.Source)
+	if in.World != "" {
+		stop, err := p.s.run.addApart(in.Source, in.World, in.Now)
+		if p.first[id] = stop; err != nil {
+			return nil, err
+		}
+	} else {
+		p.first[id] = p.s.target.Watch().First(in.Source)
+	}
 	return map[string]any{"identifier": id}, nil
 }
 

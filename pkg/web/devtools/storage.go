@@ -108,6 +108,9 @@ func isKey(s string) bool {
 // originOf is the origin of a URL, or "" if it has none that keeps anything.
 func originOf(s string) string {
 	u, err := url.Parse(s)
+	if err == nil && u.Scheme == "file" {
+		return "file://"
+	}
 	if err != nil || u.Host == "" || u.Scheme != "http" && u.Scheme != "https" {
 		return ""
 	}
@@ -187,14 +190,6 @@ func (t *storage) clear(c *Call) (any, error) {
 	return nil, nil
 }
 
-// frame is the page in the frame with an id, or nil.
-func (s *Session) pageOf(frame string) *content.Page {
-	if s.page != nil && frame == s.FrameID() {
-		return s.page
-	}
-	return nil
-}
-
 func (t *storage) key(c *Call) (any, error) {
 	var in struct {
 		FrameID *string `json:"frameId"`
@@ -205,7 +200,7 @@ func (t *storage) key(c *Call) (any, error) {
 	if in.FrameID == nil {
 		return nil, invalid("Target is not a supported worker type for storage inspection.")
 	}
-	p := t.s.pageOf(*in.FrameID)
+	p := t.s.siteOf(*in.FrameID)
 	if p == nil {
 		return nil, invalid("Frame tree node for given frame not found")
 	}

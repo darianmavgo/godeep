@@ -40,15 +40,17 @@ type atom struct {
 	upright
 	margin [4]float64 // of a picture
 
-	apart bool    // a line can break before it, between two elements
-	keep  bool    // a space that white-space keeps
-	tab   float64 // of a tab: how far apart the places are that it goes to
-	brk   bool    // a line can break before it, inside a word
-	shy   bool    // and it ends with a hyphen then
-	shuts bool    // of a gap: it's where an element ends
-	clone int8    // of a gap: 1 if it comes again after every break until one with -1
-	tail  float64 // and how wide that one is
-	level uint8   // odd: it runs to the left (UAX #9)
+	apart  bool    // a line can break before it, between two elements
+	keep   bool    // a space that white-space keeps
+	tab    float64 // of a tab: how far apart the places are that it goes to
+	brk    bool    // a line can break before it, inside a word
+	shy    bool    // and it ends with a hyphen then
+	shuts  bool    // of a gap: it's where an element ends
+	opens  bool    // of a box: a nowrap element in text that wraps starts with it
+	closes bool    // and ends with it
+	clone  int8    // of a gap: 1 if it comes again after every break until one with -1
+	tail   float64 // and how wide that one is
+	level  uint8   // odd: it runs to the left (UAX #9)
 }
 
 func (a *atom) width() float64 {
@@ -72,6 +74,33 @@ func startsBefore(atoms []atom, i int) bool {
 		}
 	}
 	return false
+}
+
+// firstThing is what atoms begin with, if that is a box.
+func firstThing(atoms []atom) *atom {
+	for i := range atoms {
+		if k := atoms[i].kind; k != atomGap && k != atomFloat {
+			return boxed(&atoms[i])
+		}
+	}
+	return nil
+}
+
+// lastThing is what atoms end with, if that is a box.
+func lastThing(atoms []atom) *atom {
+	for i := range slices.Backward(atoms) {
+		if k := atoms[i].kind; k != atomGap && k != atomFloat {
+			return boxed(&atoms[i])
+		}
+	}
+	return nil
+}
+
+func boxed(a *atom) *atom {
+	if a.kind == atomImage || a.kind == atomBox {
+		return a
+	}
+	return nil
 }
 
 // canBreak reports whether a line can end before atoms[i].
@@ -104,6 +133,18 @@ func canBreak(atoms []atom, i int) bool {
 		}
 	} else if a.kind != atomGap && !a.shy && startsBefore(atoms, next) {
 		return false
+	}
+	if a.opens && p.kind != atomBreak && p.kind != atomSpace {
+		return true
+	}
+	if a.kind == atomWord || a.kind == atomImage || a.kind == atomBox {
+		q := i
+		for q > 0 && atoms[q].kind == atomGap && atoms[q].shuts {
+			q--
+		}
+		if atoms[q].closes {
+			return !strings.ContainsAny(a.text[:min(1, len(a.text))], ",.;:!?)]}/\"'")
+		}
 	}
 	switch {
 	case p.kind == atomBreak || a.apart:
@@ -1118,6 +1159,10 @@ func splitWord(s string, by lineRules, add func(part string, brk, shy bool)) {
 			}
 		}
 		prev = r
+	}
+	if start == len(s) && strings.Trim(s, "\u200b\u00ad") == "" { // it's no text to see, but makes a line
+		add("\u200b", false, false)
+		return
 	}
 	cut(len(s), false)
 }

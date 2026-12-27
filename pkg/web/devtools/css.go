@@ -43,6 +43,11 @@ type styles struct {
 	watched  [][2]string
 	seen     map[*dom.Node]string // what of the watched properties each has
 	styledAt int
+	asked    func(any, error) // answers takeComputedStyleUpdates
+	looks    bool             // is to see whether it can
+	told     int              // the node whose styles the client hears of
+	toldSeen content.StyleSeen
+	telling  bool
 }
 
 // openSheet is a sheet as the client knows it.
@@ -99,6 +104,7 @@ func (a *styles) commands() Commands {
 		"createStyleSheet":                 a.create,
 		"forcePseudoState":                 a.force,
 		"setEffectivePropertyValueForNode": a.setEffective,
+		"trackComputedStyleUpdatesForNode": a.trackNode,
 		"trackComputedStyleUpdates":        a.trackComputed,
 		"takeComputedStyleUpdates":         a.takeComputed,
 		"startRuleUsageTracking":           a.startUsage,
@@ -121,7 +127,7 @@ func (a *styles) commands() Commands {
 	all["enable"] = a.enable
 	all["disable"] = a.disable
 	all["getMediaQueries"] = a.mediaQueries // knows of none before enable
-	for _, name := range []string{"setLocalFontsEnabled", "trackComputedStyleUpdatesForNode", "forceStartingStyle", "forcePositionTryOption"} {
+	for _, name := range []string{"setLocalFontsEnabled", "forceStartingStyle", "forcePositionTryOption"} {
 		all[name] = func(*Call) (any, error) { return nil, nil }
 	}
 	return all
@@ -144,8 +150,16 @@ func (a *styles) disable(*Call) (any, error) {
 
 func (a *styles) clear() {
 	a.sheets, a.ua, a.heard, a.p, a.due, a.used, a.seen, a.above = nil, map[string]*openSheet{}, map[*content.Page]bool{}, nil, false, nil, nil, nil
+	if a.track { // goes on in the next page
+		a.used = map[*css.SourceRule]bool{}
+	}
 	a.by, a.named = map[any]*openSheet{}, map[string]*openSheet{}
 	a.inline, a.inlines = map[string]*dom.Node{}, map[*dom.Node]string{}
+	a.told, a.toldSeen, a.telling, a.looks = 0, content.StyleSeen{}, false, false
+	if a.asked != nil {
+		a.asked(obj{"nodeIds": []int{}}, nil)
+		a.asked = nil
+	}
 	a.ours, a.forced = map[any]bool{}, map[*dom.Node][]string{}
 }
 
@@ -175,6 +189,7 @@ func (a *styles) watch() { a.sync() }
 func (a *styles) hear(p *content.Page) {
 	tab := a.s.page
 	a.heard[p] = true
+	a.stops = append(a.stops, p.WatchStyled(func() { a.restyled(p) }))
 	a.stops = append(a.stops, p.WatchSheets(func() { // in the middle of finding the styles
 		if a.due {
 			return

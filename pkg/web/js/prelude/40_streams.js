@@ -616,7 +616,7 @@
   const received = (body, r) => {
     const resp = new Response();
     const headers = headersFrom(Object.entries(r.headers).filter(([k]) => k !== "set-cookie" && k !== "set-cookie2" && k !== ":exposed"), "immutable");
-    Object.assign(resp._r, { type: "basic" }, r, { headers, exposed: (r.headers[":exposed"] || "").split(",") });
+    Object.assign(resp._r, { type: "basic" }, r, { source: "network", headers, exposed: (r.headers[":exposed"] || "").split(",") });
     resp._body = body;
     return resp;
   };

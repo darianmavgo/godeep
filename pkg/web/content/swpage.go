@@ -128,7 +128,7 @@ func (p *Page) open(ctx context.Context, req fetch.Request, came *arrived) (*fet
 // workerOf gives the registration for documents at u and its active worker, or
 // nil if that doesn't listen for fetches.
 func (h *swHub) workerOf(p *Page, u *url.URL) (*swReg, *swVersion) {
-	if u.Scheme != "http" && u.Scheme != "https" {
+	if u.Scheme != "http" && u.Scheme != "https" || fetch.BypassesWorkers(p.ctxOrBG()) {
 		return nil, nil
 	}
 	key := p.storageKeyFor(u, fetch.Origin(u))
@@ -149,14 +149,24 @@ func (h *swHub) document(ctx context.Context, req fetch.Request, client string, 
 		return send(ctx, req)
 	}
 	u = at(u).fetcher.Secured(u)
+	renewed := false
 	for came.redirects <= at(u).fetcher.Mode().Int("request.max_redirects") {
 		p := at(u)
 		req.URL = u.String()
 		var to *url.URL
 		method := req.Method
+		if h.renews.Load() && !renewed {
+			renewed = true
+			h.renewed(ctx, p, u)
+		}
 		if reg, v := h.workerOf(p, u); v != nil {
 			came.worker = true
-			res, ok, err := h.answered(ctx, p, reg, v, req, client, nav, came)
+			asks := req
+			asks.Dest = cmp.Or(req.Dest, "document")
+			if ctx, asks, err = p.fetcher.ToWorker(p.withTop(ctx), asks); err != nil {
+				return nil, err
+			}
+			res, ok, err := h.answered(ctx, p, reg, v, asks, client, nav, came)
 			if ok && (err != nil || res == nil) {
 				var status *fetch.StatusError
 				if res != nil && errors.As(err, &status) {
@@ -283,7 +293,7 @@ func (l *preload) cancel() {
 // preload makes the request req, with header. It goes on until it is cancelled.
 func (p *Page) preload(ctx context.Context, h *swHub, req fetch.Request, header string) *preload {
 	l := &preload{ready: make(chan struct{})}
-	ctx, l.stop = context.WithCancel(context.WithoutCancel(p.withTop(ctx)))
+	ctx, l.stop = context.WithCancel(fetch.WithWatch(context.WithoutCancel(p.withTop(ctx)), nil)) // the page's request is the one that the worker gets
 	waits := func() *answer {
 		select {
 		case <-l.ready:

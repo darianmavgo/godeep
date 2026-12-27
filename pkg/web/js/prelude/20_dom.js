@@ -132,6 +132,10 @@
   // What is to capture it from the next event on, and where the pointer is as
   // the page was told: over the catcher, as long as there is one.
   let asked = null, told = null, diverted = false;
+  // The finger that is down, or was last: what it touched (el), what its pointer is
+  // over, and whether that is gone, because it scrolls. The mouse has the number 1.
+  let finger = null, fingers = 1;
+  const pointerNow = () => (finger && down ? finger.id : 1);
   const caught = (el) => (catcher && catcher.isConnected ? catcher : el);
   const capture = (init) => {
     const was = catcher;
@@ -1528,6 +1532,7 @@
     cloneNode() { throw new DOMException("Failed to execute 'cloneNode' on 'Node': ShadowRoot nodes are not clonable.", "NotSupportedError"); }
     elementFromPoint(x, y) { return pointed(this, x, y); }
     elementsFromPoint(x, y) { return pointedAll(this, x, y); }
+    getSelection() { checkNode(this); return _int.__selectionIn(this); }
     get mode() { return this._mode; }
     get innerHTML() { return rawD("innerHTML", checkNode(this)); }
     set innerHTML(v) {
@@ -1641,7 +1646,7 @@
     const s = wrap(r[0]);
     if (!s._host) {
       Object.setPrototypeOf(s, ShadowRoot.prototype);
-      s._host = el; s._mode = r[1]; s._declared = r[2]; s._clonable = r[3];
+      s._host = el; s._mode = r[1]; s._declared = r[2]; s._clonable = r[3]; s._delegates = r[4];
       ex(el).shadow = s;
       shadowed = true;
     }
@@ -2584,7 +2589,7 @@
         return own;
       }
       if (own) throw new DOMException("Shadow root cannot be created on a host which already hosts a shadow tree.", "NotSupportedError");
-      const s = wrap(D("attachShadow", checkNode(this), init.mode, !!init.clonable, init.slotAssignment === "manual"));
+      const s = wrap(D("attachShadow", checkNode(this), init.mode, !!init.clonable, init.slotAssignment === "manual", !!init.delegatesFocus));
       Object.setPrototypeOf(s, ShadowRoot.prototype);
       s._host = this; s._mode = init.mode; s._clonable = !!init.clonable; s._serializable = !!init.serializable; s._delegates = !!init.delegatesFocus; s._slots = init.slotAssignment === "manual" ? "manual" : "named";
       e.shadow = s;
@@ -2648,15 +2653,15 @@
     }
     setPointerCapture(id) {
       checkNode(this);
-      if (id !== 1) throw new DOMException("Failed to execute 'setPointerCapture' on 'Element': No active pointer with the given id is found.", "NotFoundError");
+      if (id !== pointerNow()) throw new DOMException("Failed to execute 'setPointerCapture' on 'Element': No active pointer with the given id is found.", "NotFoundError");
       if (down && this.isConnected) asked = this;
     }
     releasePointerCapture(id) {
       checkNode(this);
-      if (id !== 1) throw new DOMException("Failed to execute 'releasePointerCapture' on 'Element': No active pointer with the given id is found.", "NotFoundError");
+      if (id !== pointerNow()) throw new DOMException("Failed to execute 'releasePointerCapture' on 'Element': No active pointer with the given id is found.", "NotFoundError");
       if (asked === this) asked = null;
     }
-    hasPointerCapture(id) { checkNode(this); return id === 1 && asked === this; }
+    hasPointerCapture(id) { checkNode(this); return id === pointerNow() && asked === this; }
     checkVisibility() { const [, , w, h] = rawD("rect", checkNode(this)); return w > 0 || h > 0; }
   }
   // W3C ARIA 1.2 ARIAMixin IDL attribute reflection on Element.prototype.
@@ -5108,34 +5113,61 @@
     define(g, C.name, C);
   }
 
+  // The selection as a shadow root's getSelection has it: what is outside of that tree
+  // isn't there, and what is in a tree within it is at the host of that one.
+  const scopes = new WeakMap(), scoped = new WeakMap();
+  const rangeOf = (sel) => {
+    const root = scopes.get(sel);
+    if (!root || !selected) return selected;
+    const at = (n, o) => {
+      let inner = n;
+      for (let r; (r = inner.getRootNode()) !== root; inner = r.host) if (!r.host) return null;
+      return inner === n ? [n, o] : [inner.parentNode, nodeIndexInParent(inner)];
+    };
+    const { anchor, focus } = across || {};
+    const a = anchor ? at(anchor.startContainer, anchor.startOffset) : at(selected.startContainer, selected.startOffset);
+    let f = focus ? at(focus.startContainer, focus.startOffset) : at(selected.endContainer, selected.endOffset);
+    if (!a) return null;
+    f ??= backward ? [root, 0] : [root, root.childNodes.length]; // it leaves the tree
+    const r = new Range();
+    r._put(...(anchor && backward ? [...f, ...a] : [...a, ...f]));
+    return r;
+  };
+  _int.__selectionIn = (root) => {
+    if (!root.host.ownerDocument.defaultView) return null;
+    let sel = scoped.get(root);
+    if (!sel) { scoped.set(root, (sel = Object.create(Selection.prototype))); scopes.set(sel, root); }
+    return sel;
+  };
   class Selection {
     constructor() { throw new TypeError("Illegal constructor"); }
-    get rangeCount() { return selected ? 1 : 0; }
-    get isCollapsed() { return !selected || selected.collapsed; }
-    get type() { return !selected ? "None" : selected.collapsed && !across ? "Caret" : "Range"; }
+    get rangeCount() { return rangeOf(this) ? 1 : 0; }
+    get isCollapsed() { return rangeOf(this)?.collapsed ?? true; }
+    get type() { return !rangeOf(this) ? "None" : selected.collapsed && !across ? "Caret" : "Range"; }
     get direction() { return !selected || !directed || selected.collapsed && !across ? "none" : backward ? "backward" : "forward"; }
-    get anchorNode() { return selected && (backward ? selected.endContainer : selected.startContainer); }
-    get anchorOffset() { return selected ? (backward ? selected.endOffset : selected.startOffset) : 0; }
-    get focusNode() { return selected && (backward ? selected.startContainer : selected.endContainer); }
-    get focusOffset() { return selected ? (backward ? selected.startOffset : selected.endOffset) : 0; }
+    get anchorNode() { const s = rangeOf(this); return s && (backward ? s.endContainer : s.startContainer); }
+    get anchorOffset() { const s = rangeOf(this); return s ? (backward ? s.endOffset : s.startOffset) : 0; }
+    get focusNode() { const s = rangeOf(this); return s && (backward ? s.startContainer : s.endContainer); }
+    get focusOffset() { const s = rangeOf(this); return s ? (backward ? s.startOffset : s.endOffset) : 0; }
     get baseNode() { return this.anchorNode; }
     get baseOffset() { return this.anchorOffset; }
     get extentNode() { return this.focusNode; }
     get extentOffset() { return this.focusOffset; }
     getRangeAt(i) {
-      if (!selected || i >>> 0) throw rangeError("IndexSizeError", "Failed to execute 'getRangeAt' on 'Selection': " + (i >>> 0) + " is not a valid index.");
-      return selected;
+      const s = rangeOf(this);
+      if (!s || i >>> 0) throw rangeError("IndexSizeError", "Failed to execute 'getRangeAt' on 'Selection': " + (i >>> 0) + " is not a valid index.");
+      return s;
     }
     addRange(r) {
       if (!(r instanceof Range)) throw new TypeError("Failed to execute 'addRange' on 'Selection': parameter 1 is not of type 'Range'.");
-      if (selected || (r.startContainer.ownerDocument || r.startContainer) !== g.document) return;
+      if (rangeOf(this) || (r.startContainer.ownerDocument || r.startContainer) !== g.document) return;
       if (!r.startContainer.isConnected) { console.warn("addRange(): The given range isn't in document."); return; }
       directed = false;
       pick(r, false);
     }
     removeRange(r) {
       if (!(r instanceof Range)) throw new TypeError("Failed to execute 'removeRange' on 'Selection': parameter 1 is not of type 'Range'.");
-      if (r !== selected) throw rangeError("NotFoundError", "Failed to execute 'removeRange' on 'Selection': Range not found.");
+      if (r !== rangeOf(this)) throw rangeError("NotFoundError", "Failed to execute 'removeRange' on 'Selection': Range not found.");
       pick(null, false);
     }
     getComposedRanges(options = {}) {
@@ -5192,8 +5224,9 @@
     containsNode(n, partly) {
       if (!(n instanceof Node)) throw new TypeError("Failed to execute 'containsNode' on 'Selection': parameter 1 is not of type 'Node'.");
       const p = n.parentNode;
-      if (!selected || !p || p.getRootNode() !== selected.startContainer.getRootNode()) return false;
-      const i = nodeIndexInParent(n), { startContainer: sc, startOffset: so, endContainer: ec, endOffset: eo } = selected;
+      const s = rangeOf(this);
+      if (!s || !p || p.getRootNode() !== s.startContainer.getRootNode()) return false;
+      const i = nodeIndexInParent(n), { startContainer: sc, startOffset: so, endContainer: ec, endOffset: eo } = s;
       if (comparePoints(p, i, sc, so) >= 0 && comparePoints(p, i + 1, ec, eo) <= 0) return true;
       return (!!partly || isText(n)) && comparePoints(p, i, ec, eo) <= 0 && comparePoints(p, i + 1, sc, so) >= 0;
     }
@@ -5481,6 +5514,7 @@
     }
     elementFromPoint(x, y) { return pointed(this, x, y); }
     elementsFromPoint(x, y) { return pointedAll(this, x, y); }
+    getSelection() { checkNode(this); return _int.__selectionIn(this); }
     getSelection() { return this === g.document ? selection : null; }
     exitFullscreen() { return _int.__exitFullscreen(); }
     exitPointerLock() {
@@ -5877,7 +5911,7 @@
     byUser = true;
     try {
       if (next && next.focus) next.focus();
-      if (old && old.blur) old.blur(); // if it is still there
+      if (old && old.blur && focused === old) old.blur(); // if it is still there
     } finally { byUser = false; }
   };
   _int.__blurByID = (id) => { const el = wrap(id); if (el && el.blur) el.blur(); };
@@ -5935,6 +5969,58 @@
     return idOf(was);
   };
   let goBack = null;
+  // What a finger does, for the developer tools: pointer and touch events.
+  const fingerInit = (json, on, button) => Object.assign(JSON.parse(json), { pointerId: finger.id, pointerType: "touch", button, which: button + 1, buttons: on ? 1 : 0, pressure: on ? 1 : 0, width: on ? 23 : 1, height: on ? 23 : 1 });
+  const fingerOver = (el, init, button) => {
+    const was = finger.over;
+    if (was === el) return;
+    finger.over = el;
+    _int.__userHover(was, el, init, button, was && was.isConnected ? from(was, init) : init, false, true);
+  };
+  const touch = (type, i, cancelable) => {
+    const { el } = finger, on = type === "touchstart" || type === "touchmove";
+    const spot = new g.Touch({ identifier: 0, target: el, clientX: i.clientX, clientY: i.clientY, pageX: i.pageX, pageY: i.pageY, screenX: i.screenX, screenY: i.screenY, radiusX: 11.5, radiusY: 11.5, force: on ? 1 : 0 });
+    return !_int.__userInput(el, "touch", type, { touches: on ? [spot] : [], targetTouches: on ? [spot] : [], changedTouches: [spot], bubbles: true, cancelable, composed: true, ctrlKey: i.ctrlKey, shiftKey: i.shiftKey, altKey: i.altKey, metaKey: i.metaKey });
+  };
+  _int.__touchDown = (id, json) => {
+    const el = wrap(id);
+    if (!el) return false;
+    finger = { id: ++fingers, el, over: null, gone: false };
+    const init = fingerInit(json, true, 0);
+    down = true;
+    fingerOver(el, init, 0);
+    asked = el;
+    _int.__userInput(el, "pointer", "pointerdown", init);
+    return touch("touchstart", init, true);
+  };
+  // told: the touch has moved far enough for a touchmove.
+  _int.__touchMove = (id, json, told, cancelable) => {
+    const init = fingerInit(json, true, -1);
+    if (!finger.gone) {
+      capture(init);
+      const el = caught(id ? wrap(id) : null);
+      fingerOver(el, init, -1);
+      _int.__userInput(el, "pointer", "pointermove", place(init));
+    }
+    return told && touch("touchmove", init, cancelable);
+  };
+  const fingerLeaves = (type, init) => {
+    finger.gone = true;
+    capture(init);
+    _int.__userInput(caught(finger.over), "pointer", type, place({ ...init, cancelable: type !== "pointercancel" }));
+    asked = null;
+    capture(init);
+    fingerOver(null, init, 0);
+  };
+  _int.__touchScrolls = (json) => fingerLeaves("pointercancel", fingerInit(json, false, 0));
+  _int.__touchUp = (type, json, cancelable) => {
+    const init = fingerInit(json, false, 0);
+    if (!finger.gone) fingerLeaves(type === "touchend" ? "pointerup" : "pointercancel", init);
+    down = false;
+    return touch(type, init, cancelable);
+  };
+  let tapping = false;
+  _int.__tap = (on) => { tapping = on; _int.__mute(on ? 1 : 0); };
   _int.__interactCancel = (id) => {
     _int.__userInput(caught(id ? wrap(id) : null), "pointer", "pointercancel", { pointerId: 1, pointerType: "mouse", isPrimary: true, bubbles: true, composed: true });
     down = quiet = false;
@@ -5944,7 +6030,7 @@
   _int.__usePlayer = (id, part) => { const el = wrap(id); if (el && onMedia) onMedia(el, "use", part); };
   _int.__interactClick = (id, initJSON) => {
     const el = wrap(id);
-    lastClick = el ? _int.__userEvent("pointer", "click", { ...JSON.parse(initJSON), isPrimary: false }) : null;
+    lastClick = el ? _int.__userEvent("pointer", "click", { ...JSON.parse(initJSON), isPrimary: false, ...(tapping ? { pointerId: finger.id, pointerType: "touch" } : null) }) : null;
     const stopped = !!el && !_int.__sendTimed(el, lastClick);
     if (goBack) goBack();
     return stopped;

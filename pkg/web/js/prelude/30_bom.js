@@ -536,6 +536,8 @@
   // that of the page around it, and for a sandboxed one none.
   const ownOrigin = () => (!g.location ? "null" : g.location.protocol !== "file:" && host("origin") || g.location.origin);
   _int.__ownOrigin = ownOrigin;
+  const toldOrigin = () => g.location && g.location.protocol === "file:" ? "null" : ownOrigin(); // no page learns that another is a file
+  _int.__toldOrigin = toldOrigin;
   const recordFor = (what, raw, base) => {
     raw = String(raw);
     if (base !== undefined) base = String(base);
@@ -687,7 +689,7 @@
   const leave = () => { const e = histStack[histIdx]; if (e) e.scrolled = [g.scrollX, g.scrollY]; };
   // land makes url the page's address, within its document, and tells its
   // scripts: type is as for window.navigation.
-  const land = (type, url, { state = null, packed = "", nav = "", popstate = false } = {}) => {
+  const land = (type, url, { state = null, packed = "", nav = "", popstate = false, why = "" } = {}) => {
     const oldURL = g.location.href, was = histStack[histIdx];
     if (type === "push" || type === "replace") {
       const e = { state, url, ...ids(), nav, rest: scrollRestorationMode };
@@ -702,7 +704,7 @@
         histStack[histIdx] = e;
       }
       goTo(url);
-      host(type === "push" ? "pushState" : "replaceState", url, packed, e.key, e.id, nav);
+      host(type === "push" ? "pushState" : "replaceState", url, packed, e.key, e.id, nav, why);
     }
     const hashed = popstate && oldURL !== url && oldURL.split("#")[0] === url.split("#")[0];
     if (hashed) _int.__task(() => _int.__dispatchTo(g, new HashChangeEvent("hashchange", { oldURL, newURL: url })));
@@ -721,7 +723,7 @@
       if (popstate) pop();
     } });
     if (verdict !== "go") return false;
-    land(type, url, { popstate: true, nav: _int.__navigation.nav() })();
+    land(type, url, { popstate: true, nav: _int.__navigation.nav(), why: user ? "anchorClick" : "scriptInitiated" })();
     showFragment(new URL(url).hash);
     return true;
   };
@@ -940,7 +942,7 @@
   });
   _int.__navTiming({ name: g.location.href.split("#")[0] });
   Object.defineProperty(g, "origin", {
-    get: function origin() { return ownOrigin(); },
+    get: function origin() { return toldOrigin(); },
     set: function origin(v) { Object.defineProperty(g, "origin", { value: v, writable: true, enumerable: true, configurable: true }); },
     enumerable: true, configurable: true,
   });
@@ -1165,8 +1167,8 @@
   // is 24 (8 bits per channel), as the spec requires for sRGB displays.
   class ScreenOrientation extends EventTarget {
     constructor() { throw new TypeError("Illegal constructor"); }
-    get type() { return place(0) >= place(1) ? "landscape-primary" : "portrait-primary"; }
-    get angle() { return 0; }
+    get type() { return device?.orientation ? device.orientation : place(0) >= place(1) ? "landscape-primary" : "portrait-primary"; }
+    get angle() { return device?.angle || 0; }
     lock() { return Promise.reject(new DOMException("screen.orientation.lock() is not available on this device.", "NotSupportedError")); }
     unlock() {}
   }
@@ -1199,9 +1201,9 @@
     get offsetTop() { return 0; }
     get pageLeft() { return vp()[2]; }
     get pageTop() { return vp()[3]; }
-    get width() { return seen()[0]; }
-    get height() { return seen()[1]; }
-    get scale() { return 1; }
+    get width() { return host("pageScale")?.[1] ?? seen()[0]; }
+    get height() { return host("pageScale")?.[2] ?? seen()[1]; }
+    get scale() { return host("pageScale")?.[0] ?? 1; }
   }
   _int.__defineHandlers(VisualViewport.prototype, ["onresize", "onscroll", "onscrollend"]);
   define(g, "VisualViewport", VisualViewport);
@@ -1287,6 +1289,8 @@
   const mode = { graphics: {}, network: {}, ...JSON.parse(host("mode") || "{}") };
   _int.__mode = mode;
   const ua = host("userAgent") || "";
+  // The device that the developer tools have the tab be, or null (emulate.go in pkg/web/content).
+  let device = JSON.parse(host("device") || "null");
   class MediaStreamTrack extends EventTarget {
     constructor(kind = "video", label = "", opts = {}) {
       super();
@@ -1420,7 +1424,7 @@
     getHighEntropyValues(hints) {
       const h = this._hi;
       const all = {
-        architecture: h.architecture, bitness: h.bitness, formFactors: [h.mobile ? "Mobile" : "Desktop"], model: "", wow64: false,
+        architecture: h.architecture, bitness: h.bitness, formFactors: h.formFactors || [h.mobile ? "Mobile" : "Desktop"], model: h.model || "", wow64: h.wow64 || false,
         platformVersion: h.platformVersion, uaFullVersion: h.uaFullVersion,
         fullVersionList: h.fullVersionList.map((b) => ({ ...b })),
       };
@@ -1486,7 +1490,51 @@
     const [platform, version, full, arch, bits] = [h.Platform, h.PlatformVersion, h.FullVersion, h.Arch, h.Bitness].map((v) => JSON.parse(v));
     return new NavigatorUAData(list(h.UA), list(h.FullVersionList), false, platform, version, full, arch, bits);
   };
+  // What a device says of itself; one without hints says nothing.
+  const deviceUAData = (h) => {
+    const text = (v) => (v ? JSON.parse(v) : "");
+    const list = (s) => (s ? [...s.matchAll(/("(?:[^"\\]|\\.)*");v=("[^"]*")/g)].map((m) => ({ brand: JSON.parse(m[1]), version: JSON.parse(m[2]) })) : []);
+    if (!h) return new NavigatorUAData([], [], false, "", "", "", "", "");
+    const d = new NavigatorUAData(list(h.UA), list(h.FullVersionList), h.Mobile === "?1", text(h.Platform), text(h.PlatformVersion), text(h.FullVersion), text(h.Arch), text(h.Bitness));
+    Object.assign(d._hi, { model: text(h.Model), wow64: h.WoW64 === "?1", formFactors: (h.FormFactors || "").split(", ").filter(Boolean).map((v) => JSON.parse(v)) });
+    return d;
+  };
+  let deviceData, deviceLanguages;
+  const setDevice = (d) => {
+    device = d;
+    deviceData = d?.ua ? deviceUAData(d.hints) : null;
+    deviceLanguages = d?.languages?.length ? Object.freeze(d.languages) : null;
+  };
+  if (device) setDevice(device);
+  // Where the device is, for navigator.geolocation: a place, or false for an unknown one.
+  const watches = new Map();
+  let watched = 0;
+  const tellPlace = (ok, err) => {
+    const at = device.place;
+    _int.__task(() => {
+      if (at.unknown) { if (typeof err === "function") err(_int.__as("GeolocationPositionError", { code: 2, message: "", PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 })); return; }
+      const { latitude, longitude, accuracy, altitude = null, altitudeAccuracy = null, heading = null, speed = null } = at;
+      if (typeof ok === "function") ok(_int.__as("GeolocationPosition", { coords: _int.__as("GeolocationCoordinates", { latitude, longitude, altitude, accuracy, altitudeAccuracy, heading, speed }), timestamp: Date.now() }));
+    });
+  };
+  // __emulated tells the page of another device, or that there is none any more.
+  // __emulating comes before.
+  let type, angle;
+  _int.__emulating = () => { type = screenOrientation.type; angle = screenOrientation.angle; };
+  _int.__emulated = (json) => {
+    const was = JSON.stringify(device?.place);
+    setDevice(json ? JSON.parse(json) : null);
+    if (device?.place && JSON.stringify(device.place) !== was) for (const [ok, err] of watches.values()) tellPlace(ok, err);
+    if (type === screenOrientation.type && angle === screenOrientation.angle) return;
+    if (device?.mobile) _int.__dispatchTo(g, new Event("orientationchange"));
+    _int.__dispatchTo(screenOrientation, new Event("change"));
+  };
+  if (device?.mobile && g.document) {
+    Object.defineProperty(g, "orientation", { get: () => { const a = screenOrientation.angle; return a === 270 ? -90 : a; }, set(v) { Object.defineProperty(g, "orientation", { value: v, writable: true, enumerable: true, configurable: true }); }, enumerable: true, configurable: true });
+    _int.__defineHandlers(g, ["onorientationchange"]);
+  }
   const uaData = mode.own ? ownUAData(mode.own) : isChromiumUA ? makeUAData(chromeM, edgeM, uadPlatform, uadPlatformVer, /Android/.test(ua) && /Mobile/.test(ua), uadArch, uadBitness) : undefined;
+  _int.__ownData = uaData;
 
   class Credential {
     constructor() { throw new TypeError("Failed to construct '" + new.target.name + "': Illegal constructor"); }
@@ -1702,31 +1750,31 @@
   const navLanguages = Object.freeze(["en-US", "en"]);
   const navCPUs = (() => { const n = typeof __webapi === "function" ? Number(__webapi("cpus")) : 0; return n >= 1 ? Math.floor(n) : 1; })();
   define(g, "navigator", {
-    userAgent: ua,
+    get userAgent() { return device?.ua || ua; },
     appName: "Netscape",
-    appVersion: ua.replace(/^Mozilla\//, ""),
+    get appVersion() { return (device?.ua || ua).replace(/^Mozilla\//, ""); },
     appCodeName: "Mozilla",
     product: "Gecko",
     productSub: "20030107",
     vendor: navVendor,
     vendorSub: "",
-    platform: navPlatform,
-    get language() { return navLanguages[0]; },
+    get platform() { return device?.platform || navPlatform; },
+    get language() { return (deviceLanguages || navLanguages)[0]; },
     // HTML Â§8.9.1.3: the user's preferred languages, most preferred first;
     // the same frozen array until they change, and [0] is navigator.language.
-    get languages() { return navLanguages; },
+    get languages() { return deviceLanguages || navLanguages; },
     get onLine() { return networkNow()[0]; },
-    cookieEnabled: true,
+    get cookieEnabled() { return !device?.noCookies; },
     // HTML Â§8.9.1.7: the number of logical processors (Go's runtime.NumCPU).
-    get hardwareConcurrency() { return navCPUs; },
+    get hardwareConcurrency() { return device?.cpus || navCPUs; },
     deviceMemory: mode.memory,
     // Pointer Events Â§11: no touch screen on the desktop targets.
-    get maxTouchPoints() { return 0; },
+    get maxTouchPoints() { return device?.touch || 0; },
     doNotTrack: mode.dnt ? "1" : null,
     pdfViewerEnabled: true,
     get webdriver() { return host("webdriver") === true; },
     javaEnabled: () => false,
-    userAgentData: uaData,
+    get userAgentData() { return deviceData || uaData; },
     credentials: credentialsContainer,
     mediaDevices,
     permissions: navPermissions,
@@ -2288,10 +2336,10 @@
     }
   });
   define(_int, "__notifyResize", () => {
-    _int.__notifyMediaChange();
     const ev = new Event("resize");
     if (typeof g.onresize === "function") g.onresize(ev);
     _int.__dispatchTo(g, ev);
+    _int.__notifyMediaChange(); // after the event, as in a frame of HTML's event loop
   });
   // FontFace and document.fonts (css-font-loading). The page (fontface.go in
   // pkg/web/content) has the files; a font of a style sheet has a key below 0.
@@ -5393,7 +5441,7 @@
       ...(mode.gpc ? { globalPrivacyControl: !!mode.gpcOn } : {}),
       userActivation: { get hasBeenActive() { return !!host("windowActive").ever; }, get isActive() { return !!host("windowActive").now; } },
       wakeLock: new WakeLock(wakeLockSecret),
-      geolocation: { getCurrentPosition(_ok, err) { if (err) err({ code: 1, message: _int.__insecure ? "Only secure origins are allowed (see: https://goo.gl/Y0ZkNV)." : "User denied Geolocation", PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 }); }, watchPosition() { return 0; }, clearWatch() {} },
+      geolocation: { getCurrentPosition(ok, err) { if (device?.place && !_int.__insecure) tellPlace(ok, err); else if (err) err({ code: 1, message: _int.__insecure ? "Only secure origins are allowed (see: https://goo.gl/Y0ZkNV)." : "User denied Geolocation", PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 }); }, watchPosition(ok, err) { if (!device?.place || _int.__insecure) return 0; watches.set(++watched, [ok, err]); tellPlace(ok, err); return watched; }, clearWatch(id) { watches.delete(id); } },
       mediaCapabilities: { decodingInfo() { return Promise.resolve({ supported: true, smooth: true, powerEfficient: true }); }, encodingInfo() { return Promise.resolve({ supported: true, smooth: true, powerEfficient: true }); } },
       mediaSession: { metadata: null, playbackState: "none", setActionHandler() {}, setPositionState() {} },
       scheduling: { isInputPending() { return false; } },

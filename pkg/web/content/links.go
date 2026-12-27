@@ -116,6 +116,7 @@ func (p *Page) loadLink(n *dom.Node) {
 					Method:     http.MethodGet,
 					URL:        meta.URL,
 					Status:     meta.Status,
+					Request:    meta.Request,
 					DurationMS: dur.Milliseconds(),
 					Bytes:      len(b),
 					Referer:    meta.Referer,

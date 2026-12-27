@@ -92,6 +92,13 @@ type Host interface {
 	CheckRealmAccess(v V) error
 	// EnterRealm makes r the realm that runs, and returns the one that did.
 	EnterRealm(r *value.Intrinsics) *value.Intrinsics
+	// Check is asked now and then by code that runs for long. Its error ends that.
+	Check(ctx context.Context) error
+	// Stopped is asked at an OpDebugBreak and at a debugger statement, and Throws
+	// when an exception appears in a function. An error takes the place of what
+	// would come next.
+	Stopped(ctx context.Context, c *CallInfo, statement bool) error
+	Throws(ctx context.Context, c *CallInfo, e *JSException) error
 }
 
 // CallInfo is one entry of the call stack.
@@ -111,6 +118,7 @@ type CallInfo struct {
 	NewTarget V
 	// Entry is the state of the frame whose loop runs in optimized code.
 	Entry *FrameState
+	frame *frame // set for code that isn't optimized
 }
 
 // EachValue gives what the call holds (value.Holder).
@@ -418,6 +426,7 @@ func RunWithTarget(ctx Ctx, h Host, fn *value.Function, this V, args []V, newTar
 	}
 	f.ba, f.env, f.args, f.newTarget = ba, fn.ClosureEnv, args, newTarget
 	f.info.Fn, f.info.This, f.info.Ctor, f.info.Args = fn, this, newTarget.Kind() != value.KindUndefined, args
+	f.info.frame = f
 	SetArgs(h, ba, f.regs, args)
 	if keep {
 		f.args = append([]V(nil), args...)
@@ -452,8 +461,9 @@ func RunFromFrame(ctx Ctx, h Host, info *CallInfo, st FrameState) (V, error) {
 	f := &frame{info: CallInfo{Fn: info.Fn, This: info.This}, ba: info.Fn.Bytecode.(*BytecodeArray), pc: st.PC, acc: st.Acc, regs: st.Regs, args: st.Args, env: st.Env, handlers: st.Handlers, newTarget: info.NewTarget}
 	f.info.Up, f.info.Depth, f.info.Slots = info.Up, info.Depth, info.Slots
 	// The entry of the optimized frame stays on the stack: keep it current.
-	f.live = info
+	f.live, info.frame = info, f
 	v, _, err := f.run(ctx, h)
+	info.frame = nil
 	return v, err
 }
 
@@ -475,7 +485,7 @@ func ToException(ctx Ctx, h Host, err error) (V, bool) {
 	if e, ok := err.(*JSException); ok {
 		return e.Val, true
 	}
-	if ctx.Err() != nil || err == context.Canceled || err == context.DeadlineExceeded {
+	if ctx.Err() != nil || uncatchable(err) || err == context.Canceled || err == context.DeadlineExceeded {
 		return V{}, false
 	}
 	return h.MakeError("Error", err.Error()), true
@@ -536,6 +546,17 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 			je, _ := err.(*JSException)
 			if je != nil {
 				je.Locate(ba, info.PC)
+				if !je.Told {
+					je.Told = true
+					if e := h.Throws(ctx, info, je); e != nil {
+						err = e
+						continue
+					}
+				}
+			} else if f.again(h, info, err) {
+				acc, pc, err = V{}, 0, nil
+				code = ba.Fast
+				continue
 			}
 			n := len(f.handlers)
 			if n == 0 {
@@ -560,8 +581,19 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 		info.PC = pc
 		pc++
 
+	dispatch:
 		switch ins.Op {
 		case OpNop:
+		case OpDebugger:
+			f.acc = acc
+			err = h.Stopped(ctx, info, true)
+		case OpDebugBreak:
+			f.acc = acc
+			if err = h.Stopped(ctx, info, false); err != nil {
+				continue
+			}
+			acc, ins = f.acc, &ba.Code[pc-1]
+			goto dispatch
 		case OpLdaZero:
 			acc = value.Smi(0)
 		case OpLdaSmi:
@@ -811,8 +843,8 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 			fb.LoopTicks++
 			loops++
 			if loops&0x7f == 0 {
-				if e := ctx.Err(); e != nil {
-					return V{}, sigReturn, e
+				if err = h.Check(ctx); err != nil {
+					continue
 				}
 				if h.OnLoopBackEdge(f.info.Fn) {
 					st := &FrameState{PC: pc, Acc: acc, Regs: regs, Args: f.args, Env: f.env, Handlers: f.handlers}

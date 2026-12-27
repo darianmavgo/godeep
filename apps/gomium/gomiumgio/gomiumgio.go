@@ -171,8 +171,9 @@ type Tab struct {
 	viewX    int // where in the window the page begins
 	viewY    int
 	viewSize image.Point
-	shown    int       // when it was shown last, by Window.shows
-	came     time.Time // when it became the one shown
+	device   atomic.Pointer[content.Emulation] // that the developer tools have the tab be; nil: itself
+	shown    int                               // when it was shown last, by Window.shows
+	came     time.Time                         // when it became the one shown
 
 	win  *Window
 	seat *content.Window // the tab as scripts of others know it
@@ -234,10 +235,12 @@ type Tab struct {
 	web       webState
 	signIn    signInWatch
 	find      findState
-	tools     *toolsView   // its developer tools, if they are open
-	toolsOf   *Tab         // this is the page of that one's developer tools,
-	toolsIn   *toolsView   // these
-	parting   []*toolsView // closed, and the page may have something of theirs yet
+	tools     *toolsView                   // its developer tools, if they are open
+	toolsOf   *Tab                         // this is the page of that one's developer tools,
+	toolsIn   *toolsView                   // these
+	parting   []*toolsView                 // closed, and the page may have something of theirs yet
+	apart     atomic.Pointer[content.Page] // its scripts run in a goroutine of their own now
+	inspects  atomic.Pointer[toolsView]    // tools, once they are there
 	ac        autocompleteState
 	sug       suggesting
 	asked     questions
@@ -674,7 +677,10 @@ func (w *Tab) frame(gtx layout.Context) {
 func (w *Tab) keys(gtx layout.Context) {
 	event.Op(gtx.Ops, w)
 	inField := gtx.Focused(&w.web.viewTag) && w.web.typing()
-	filters := w.commandFilters(gtx)
+	var filters []event.Filter
+	if !w.toolsHaveKeys(gtx) { // what they have no use for comes back, see command
+		filters = w.commandFilters(gtx)
+	}
 	// Escape in a focused page text field is the field's (it blurs it).
 	// That of a dialog is the dialog's, like every key but those of the window.
 	dialog := w.modal()
@@ -702,8 +708,9 @@ func (w *Tab) keys(gtx layout.Context) {
 		}
 		// What the window has no use for is the page's, though nobody has
 		// clicked in it yet.
-		if pageFirst && e.Name != key.NameEscape && !w.hangs() {
+		if pageFirst && e.Name != key.NameEscape && (!w.hangs() || w.paused() != nil) {
 			switch {
+			case w.pausedEvent(gtx, e, 1):
 			case w.web.away != nil:
 				w.holdEvent(gtx, e, w.web.scrollY)
 			case e.State == key.Press:

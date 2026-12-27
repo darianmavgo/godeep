@@ -67,16 +67,17 @@ func (d *DOM) inlineStyle(n *dom.Node) string {
 // DOM binds a document to a runtime. Nodes cross into JavaScript as integer
 // ids, and a node has one wrapper object; see nodeTable.
 type DOM struct {
-	r        *Runtime
-	host     Host
-	doc      *dom.Node
-	bridges  []*Bridge // to the frames that scripts use the documents of
-	above    *Bridge   // to the page around this one, likewise
-	nodes    nodeTable
-	selCache map[string][]css.Selector
-	xpaths   map[string]*xpath.Expr
-	writers  map[*dom.Node]*dom.Stream         // of the documents that scripts write
-	prefixes map[weak.Pointer[dom.Node]]string // of elements of HTML, SVG and MathML that have one
+	framesTold func() // host.FramesTold, or nil
+	r          *Runtime
+	host       Host
+	doc        *dom.Node
+	bridges    []*Bridge // to the frames that scripts use the documents of
+	above      *Bridge   // to the page around this one, likewise
+	nodes      nodeTable
+	selCache   map[string][]css.Selector
+	xpaths     map[string]*xpath.Expr
+	writers    map[*dom.Node]*dom.Stream         // of the documents that scripts write
+	prefixes   map[weak.Pointer[dom.Node]]string // of elements of HTML, SVG and MathML that have one
 
 	idxValid bool
 	idxSize  int // elements in the last index
@@ -100,6 +101,11 @@ type DOM struct {
 	filled  shownState
 
 	slots dom.SlotChanges // since a script was last told
+
+	// Before is told of what a script is about to do to n: "insert" something into it, "remove"
+	// it or change an "attr" of it; and of "data", its text, when that has changed. It is
+	// for breakpoints, and nil without one.
+	Before func(what string, n *dom.Node)
 }
 
 // learn adds the ids and names of the elements below n to d.names.
@@ -238,6 +244,9 @@ func (d *DOM) registerLegacy() {
 func BindDOM(r *Runtime, doc *dom.Node, host Host) *DOM {
 	d := &DOM{r: r, host: host, doc: doc, selCache: map[string][]css.Selector{}, names: map[string]struct{}{}, docNames: map[string]struct{}{}}
 	r.dom = d
+	if h, ok := host.(interface{ FramesTold() }); ok {
+		d.framesTold = h.FramesTold
+	}
 	d.learn(doc)
 	doc.Walk(func(n *dom.Node) { d.shadows = d.shadows || n.ShadowRoot != nil })
 	d.startShown()
@@ -252,6 +261,9 @@ func BindDOM(r *Runtime, doc *dom.Node, host Host) *DOM {
 func (d *DOM) invalidateIdx() {
 	d.idxValid = false
 	d.walked = 0
+	if d.framesTold != nil {
+		d.framesTold()
+	}
 	if len(d.bridges) > 0 { // a frame may be out of the page now
 		if h, ok := d.host.(interface{ FramesMoved() }); ok {
 			h.FramesMoved()
@@ -451,6 +463,9 @@ func (d *DOM) call(a []any) (res any, err error) {
 	}
 	node := func(i int) *dom.Node { return d.Node(toInt(arg(i))) }
 	n := node(0)
+	if d.Before != nil && n != nil {
+		defer d.before(op, n, node(1), a)()
+	}
 	switch op {
 	case "doc":
 		return d.ID(d.doc), nil
@@ -918,12 +933,12 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return d.ID(&dom.Node{Type: dom.TypeText, Tag: dom.CDATA, Text: toStr(arg(0)), Owner: d.owner(node(1))}), nil
 	case "createFragment":
 		return d.ID(&dom.Node{Type: dom.TypeFragment, Owner: d.owner(node(0))}), nil
-	case "shadow": // [id, mode, whether it is the page's own markup, clonable] of a shadow root that no script made
+	case "shadow": // [id, mode, whether it is the page's own markup, clonable, delegates the focus] of a shadow root that no script made
 		if n == nil || n.ShadowRoot == nil || n.ShadowRoot.Attr["mode"] == "" {
 			return nil, nil
 		}
 		_, clonable := n.ShadowRoot.Attr["clonable"]
-		return []any{d.ID(n.ShadowRoot), n.ShadowRoot.Attr["mode"], n.ShadowRoot.Attr["made"] == "", clonable}, nil
+		return []any{d.ID(n.ShadowRoot), n.ShadowRoot.Attr["mode"], n.ShadowRoot.Attr["made"] == "", clonable, n.ShadowRoot.HasAttr("delegates")}, nil
 	case "assigned": // to the slot n
 		return d.idList(n.AssignedNodes()), nil
 	case "assign": // to the slot n
@@ -987,10 +1002,13 @@ func (d *DOM) call(a []any) (res any, err error) {
 			d.changedIn(n)
 		}
 		return nil, nil
-	case "attachShadow": // mode, clonable
+	case "attachShadow": // mode, clonable, manual, delegates the focus
 		frag := &dom.Node{Type: dom.TypeFragment, Owner: d.owner(n.Document()), ShadowHost: n}
 		if arg(2) == true {
 			frag.Attr = map[string]string{"made": toStr(arg(1)), "clonable": ""}
+		}
+		if arg(4) == true {
+			frag.SetAttr("delegates", "")
 		}
 		if arg(3) == true { // its slots are filled by scripts
 			frag.Manual = &dom.Manual{}
@@ -1702,7 +1720,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 	case "scrollTo":
 		x, y := toFloat(arg(0)), toFloat(arg(1))
 		if root := d.doc.First("html"); root != nil && x+y > 0 {
-			cw, ch := d.window()
+			cw, ch := d.inView()
 			w, h := d.contents(root)
 			x, y = min(x, max(0, math.Round(w-cw))), min(y, max(0, math.Round(h-ch)))
 		}
@@ -1913,6 +1931,19 @@ func (d *DOM) client(n *dom.Node) (x, y, w, h float64) {
 
 // window is the size of the window without its scroll bars.
 func (d *DOM) window() (w, h float64) {
+	if l, ok := d.host.(interface {
+		LayoutWindow() (w, h float64, ok bool)
+	}); ok {
+		if w, h, ok := l.LayoutWindow(); ok { // scroll bars take none of it
+			return w, h
+		}
+	}
+	return d.inView()
+}
+
+// inView is what the window shows of the page, without the scroll bars. It's more than
+// window on an emulated telephone that shows a page smaller.
+func (d *DOM) inView() (w, h float64) {
 	w, h, _, _ = d.host.Viewport()
 	if b, ok := d.host.(interface{ WindowBars() (w, h float64) }); ok {
 		bw, bh := b.WindowBars()
@@ -1956,7 +1987,7 @@ func (d *DOM) scrollSize(n *dom.Node) (w, h float64) {
 // contents is the size of the page, whose root element is root: at least that of
 // the window.
 func (d *DOM) contents(root *dom.Node) (w, h float64) {
-	w, h = d.window()
+	w, h = d.inView()
 	_, _, rw, rh, _ := d.flat(root)
 	w, h = max(w, rw), max(h, rh)
 	if s, ok := d.host.(interface {

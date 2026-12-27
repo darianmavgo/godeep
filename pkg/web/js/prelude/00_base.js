@@ -103,6 +103,8 @@
   // labelOf is the label of a counter or a timer. It throws what its toString does.
   const labelOf = (a) => a.length === 0 || a[0] === undefined ? "default" : `${a[0]}`;
   let contexts = 0;
+  let profiled = null; // see sampler.go
+  _int.__onProfile = (f) => { profiled = f; };
   // consoleOf makes the functions of a console; those of console.context(name) have
   // counters and timers of their own.
   const consoleOf = (context) => {
@@ -136,8 +138,8 @@
         __console("error", "Assertion failed: " + fmt(a), a.length ? logged(a) : "console.assert", "assert", a.length ? a : ["console.assert"], context);
       },
       // These are for recordings of the developer tools; without one they do nothing.
-      profile: (...a) => { labelOf(a); },
-      profileEnd: (...a) => { labelOf(a); },
+      profile: (...a) => { const l = labelOf(a); if (profiled !== null) profiled(true, a[0] === undefined ? "" : l); },
+      profileEnd: (...a) => { const l = labelOf(a); if (profiled !== null) profiled(false, a[0] === undefined ? "" : l); },
       time: (...a) => { const l = labelOf(a); if (timers.has(l)) line("warning", "warn", "Timer '" + l + "' already exists", []); else timers.set(l, __clockMS()); },
       timeLog: (...a) => {
         const l = labelOf(a), from = timers.get(l);
@@ -150,7 +152,7 @@
         timers.delete(l);
         line("timeEnd", "debug", l + ": " + since(from), []);
       },
-      timeStamp: (...a) => { labelOf(a); },
+      timeStamp: (...a) => { labelOf(a); if (rec !== null && a.length) rec("stamp", ...a); },
     };
   };
   const theConsole = Object.assign(Object.create({}), consoleOf(""), {
@@ -205,9 +207,14 @@
     if (rejection("unhandledrejection", promise, reason)) uncaught(__caught(reason, true), reason, "Uncaught (in promise) ", promise);
   };
   _int.__rejectionHandled = (promise, reason) => { rejection("rejectionhandled", promise, reason); };
+  let rec = null; // see trace.go
   const guard = (fn, thisArg, args) => {
-    try { return fn.apply(thisArg, args); } catch (e) { _int.__reportErrorOf(fn, e); } finally { __checkpoint(); }
+    if (rec !== null) rec("call", fn);
+    try { return fn.apply(thisArg, args); } catch (e) { _int.__reportErrorOf(fn, e); } finally { if (rec !== null) rec("end"); __checkpoint(); }
   };
+  const { __trace } = g, recorders = [(f) => { rec = f; }];
+  _int.__recorder = (f) => { recorders.push(f); };
+  _int.__record = (on) => { for (const f of recorders) f(on ? __trace : null); };
   _int.__guard = guard;
 
   // timers

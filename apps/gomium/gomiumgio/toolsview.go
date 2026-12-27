@@ -4,6 +4,7 @@ import (
 	"image"
 	"log"
 	"math"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
+	"gioui.org/op/paint"
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/devtools"
@@ -33,18 +35,119 @@ type toolsView struct {
 	at        atomic.Value                // the address that they inspect
 	out       atomic.Pointer[ToolsWindow] // theirs, when they aren't docked
 	bounds    devtools.Bounds
+	beside    toolsRoom  // when they aren't docked
+	list      [4]float64 // an open list of theirs, which may reach over the page
+	shutList  bool
 	zoom      atomic.Value // how large they are, a float64
 	focus     bool         // the tools want the keyboard
 	deaf      bool         // the page doesn't hear the person
 	acts      []toolsAct   // that wait for the page
 	acting    func()       // is told when the one that goes on is done
-	overStale atomic.Bool  // what they draw over the page is to be drawn again
+	held      pausedView
+	overStale atomic.Bool // what they draw over the page is to be drawn again
 	ended     bool
 	quiet     atomic.Bool // ended, and its session asks nothing more
 
 	mu   sync.Mutex
 	asks []func(*content.Page)  // of Do
 	told []func(layout.Context) // for the window
+	over bool                   // ended, for Emulate
+	// The session is with this page although the window doesn't show it yet; see toolsBegin.
+	with  *content.Page
+	loads atomic.Pointer[content.Page] // that page, while its load has it
+}
+
+// handOver is how long the load of a page waits at most for the page before it to let go
+// of the developer tools.
+const handOver = 2 * time.Second
+
+// toolsBegin has the tools go over to p, which is loading, before its first script runs, so
+// that breakpoints hold there and nothing of it is missed. It is content.Options.Begins.
+func (w *Tab) toolsBegin(p *content.Page) func(bool) {
+	t := w.inspects.Load()
+	if t == nil {
+		return nil
+	}
+	s := t.front.Session
+	if p.Live() { // this is the goroutine of the tab's page
+		s.Goes(p)
+		return nil
+	}
+	// The page before it may still run, so its own goroutine takes the tools from it.
+	s.Leaves(nil)
+	left := make(chan struct{})
+	var once atomic.Bool
+	t.Do(func(*content.Page) {
+		if once.Swap(true) {
+			return
+		}
+		s.Goes(nil)
+		t.mu.Lock()
+		t.with = p
+		t.mu.Unlock()
+		close(left)
+	})
+	late := time.NewTimer(handOver)
+	defer late.Stop()
+	again := time.NewTicker(5 * time.Millisecond)
+	defer again.Stop()
+	for waits := true; waits; {
+		select {
+		case <-left:
+			waits = false
+		case <-again.C:
+			// That may be the page of a load that was given up, which nobody has any more.
+			t.mu.Lock()
+			if t.loads.Load() == nil {
+				t.with = nil
+			}
+			t.mu.Unlock()
+			w.poke()
+		case <-late.C:
+			if !once.Swap(true) {
+				return nil // they come when the window shows it
+			}
+			<-left
+			waits = false
+		}
+	}
+	t.loads.Store(p)
+	s.Goes(p)
+	t.answer(p)
+	return func(live bool) {
+		t.loads.CompareAndSwap(p, nil)
+		t.mu.Lock()
+		if t.with == p && (!live || t.over) {
+			t.with = nil
+		}
+		t.mu.Unlock()
+		if !live {
+			s.Shows()
+		}
+		t.of.poke()
+	}
+}
+
+// follows has the session go to the page that the window shows now.
+func (t *toolsView) follows(p *content.Page) {
+	t.mu.Lock()
+	with := t.with
+	loading := with != nil && t.loads.Load() == with
+	if !loading && (with == p || p != t.seen) {
+		t.with = nil
+	}
+	t.mu.Unlock()
+	was := t.seen
+	if p == was {
+		return
+	}
+	if t.seen = p; loading || with != nil && with == p {
+		return
+	}
+	if was != nil {
+		t.front.Session.Leaves(was)
+	}
+	t.front.Session.Shows()
 }
 
 // toolsAct is an event of the tools' own for the page.
@@ -64,7 +167,15 @@ func (t *toolsView) Do(fn func(*content.Page)) {
 	t.mu.Lock()
 	t.asks = append(t.asks, fn)
 	t.mu.Unlock()
+	if p := t.loads.Load(); p != nil {
+		p.Runtime.PostAll(func() { t.answer(p) })
+	}
 	t.of.poke()
+}
+
+// CanPause is devtools.Pauser's: a script that runs in the window's own goroutine must not stop.
+func (t *toolsView) CanPause(p *content.Page) bool {
+	return t.of.apart.Load() == p || t.loads.Load() == p
 }
 
 // Watch is devtools.Target's.
@@ -81,6 +192,28 @@ func (t *toolsView) Reload(anew bool) {
 		t.of.reload()
 		t.of.anew = false
 	})
+}
+
+// Front is devtools.Fronter's.
+func (t *toolsView) Front() {
+	t.tell(func(layout.Context) {
+		w := t.of.win
+		w.selectTab(slices.Index(w.tabs, t.of))
+		if w.opt.Raise != nil {
+			w.opt.Raise()
+		}
+	})
+}
+
+// Emulate has the tab be another device for the pages to come; the one that it shows is told
+// by the session, from any goroutine.
+func (t *toolsView) Emulate(e *content.Emulation) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.over {
+		t.of.device.Store(e)
+		t.of.poke()
+	}
 }
 
 // Act and IgnoreInput are devtools.Hands's.
@@ -144,16 +277,16 @@ func (t *toolsView) tell(fn func(layout.Context)) {
 func (t *toolsView) answer(p *content.Page) (did bool) {
 	for {
 		t.mu.Lock()
-		l := t.asks
-		t.asks = nil
-		t.mu.Unlock()
-		if len(l) == 0 {
+		if len(t.asks) == 0 || t.with != nil && t.with != p {
+			t.mu.Unlock()
 			return did
 		}
+		fn := t.asks[0]
+		t.asks[0] = nil
+		t.asks = t.asks[1:]
+		t.mu.Unlock()
 		did = true
-		for _, fn := range l {
-			fn(p)
-		}
+		fn(p)
 	}
 }
 
@@ -207,7 +340,7 @@ func (w *Tab) openTools(panel string, then func(*devtools.Frontend)) {
 		},
 		OffRecord:    w.win.incognito(),
 		SetDocked:    func(on bool) { t.tell(func(layout.Context) { t.dock(on) }) },
-		SetBounds:    func(b devtools.Bounds) { t.tell(func(layout.Context) { t.bounds = b }) },
+		SetBounds:    func(b devtools.Bounds) { t.tell(func(layout.Context) { t.setBounds(b) }) },
 		Close:        func() { t.tell(func(layout.Context) { w.closeTools(true) }) },
 		BringToFront: func() { t.tell(func(layout.Context) { t.focus = true; t.raise() }) },
 		Open:         func(address string) { t.tell(func(layout.Context) { w.win.openTab(address, true) }) },
@@ -252,9 +385,20 @@ func (w *Tab) closeTools(focus bool) {
 		return
 	}
 	w.tools, t.ended = nil, true
+	w.inspects.Store(nil)
+	t.mu.Lock()
+	t.over = true
+	if t.loads.Load() == nil {
+		t.with = nil
+	}
+	w.device.Store(nil)
+	t.mu.Unlock()
 	t.shutWindow()
 	if focus {
 		w.web.wantKeys = true
+	}
+	if t.held.over != nil {
+		t.held.over.Close()
 	}
 	w.parting = append(w.parting, t)
 	if t.front != nil {
@@ -315,6 +459,7 @@ func (w *Tab) serveTools(gtx layout.Context) {
 			return
 		}
 		t.front = o.front
+		w.inspects.Store(t)
 		ws := &t.tab.web
 		ws.page = o.front.Page
 		ws.dirtyLayout, ws.dirtyPaint = true, true
@@ -331,9 +476,8 @@ func (w *Tab) serveTools(gtx layout.Context) {
 		w.closeTools(true)
 		return
 	}
-	if p := w.web.shown(); t.front != nil && p != t.seen {
-		t.seen = p
-		t.front.Session.Shows()
+	if t.front != nil {
+		t.follows(w.web.shown())
 	}
 	t.act()
 	if !w.web.has() { // else its page's own goroutine does it
@@ -362,14 +506,18 @@ func stillParting(l []*toolsView) (out []*toolsView) {
 
 // toolsHaveKeys reports whether the keyboard is with the developer tools.
 func (w *Tab) toolsHaveKeys(gtx layout.Context) bool {
-	return w.tools != nil && gtx.Focused(&w.tools.tab.web.viewTag)
+	return w.tools != nil && (gtx.Focused(&w.tools.tab.web.viewTag) || gtx.Focused(&w.tools.beside.tag))
 }
 
 // withTools draws the developer tools, and page in the room that they leave for it.
 func (w *Tab) withTools(gtx layout.Context, page func(layout.Context)) {
 	t, size := w.tools, gtx.Constraints.Max
-	if t == nil || t.front == nil || w.web.full || t.out.Load() != nil {
+	if t == nil || t.front == nil || w.web.full {
 		page(gtx)
+		return
+	}
+	if t.out.Load() != nil {
+		t.around(gtx, page)
 		return
 	}
 	top := 0
@@ -385,12 +533,21 @@ func (w *Tab) withTools(gtx layout.Context, page func(layout.Context)) {
 	if r.Empty() {
 		return
 	}
-	defer op.Offset(r.Min).Push(gtx.Ops).Pop()
-	defer clip.Rect{Max: r.Size()}.Push(gtx.Ops).Pop()
-	gtx.Constraints = layout.Exact(r.Size())
+	offset := op.Offset(r.Min).Push(gtx.Ops)
+	clipped := clip.Rect{Max: r.Size()}.Push(gtx.Ops)
+	inner := gtx
+	inner.Constraints = layout.Exact(r.Size())
 	was := w.viewY
 	w.viewX, w.viewY = r.Min.X, was+r.Min.Y
-	page(gtx)
+	page(inner)
+	w.touchCursor(inner)
+	clipped.Pop()
+	offset.Pop()
+	if ws := &t.tab.web; ws.cacheValid {
+		at := op.Offset(image.Pt(0, top)).Push(gtx.Ops)
+		t.overPage(gtx, ws.scrollY, ws.cacheScale, &ws.viewTag, ws.cursor, func() { t.tab.lastOp().Add(gtx.Ops); paint.PaintOp{}.Add(gtx.Ops) })
+		at.Pop()
+	}
 }
 
 // room is where the page goes in size: all of it until the tools have said so.

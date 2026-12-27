@@ -2495,6 +2495,14 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 	for i := ends; ends > before && i < len(*out); i++ {
 		(*out)[i].shuts = true
 	}
+	if (st.WhiteSpace == "nowrap" || st.WhiteSpace == "pre") && e.wraps(n) { // lines may break around it
+		if a := firstThing((*out)[before:]); a != nil {
+			a.opens = true
+		}
+		if a := lastThing((*out)[before:]); a != nil {
+			a.closes = true
+		}
+	}
 	if d := relativeOffset(st, cbW, cbH); d != [2]float64{} && !forMeasure {
 		for i := first; i < len(*out); i++ {
 			a := &(*out)[i]

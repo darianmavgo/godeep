@@ -77,11 +77,15 @@ func (p *Page) ForgetNotes() {
 const maxNotes = 1000
 
 // showNote gives those who watch what the browser says.
-func (p *Page) showNote(source, level, text, url string) {
+func (p *Page) showNote(source, level, text, url string, line int) {
+	p.showEntry(ConsoleEntry{Source: source, Level: level, Text: text, URL: url, Line: line})
+}
+
+func (p *Page) showEntry(e ConsoleEntry) {
 	if p.onNote != nil {
-		p.onNote(source, level, text, url)
+		p.onNote(e.Source, e.Level, e.Text, e.URL, e.Line)
 	}
-	e := ConsoleEntry{Time: time.Now().UnixMilli(), Source: source, Level: level, Text: text, URL: url}
+	e.Time = time.Now().UnixMilli()
 	p.devtoolsMu.Lock()
 	if len(p.notes) == maxNotes {
 		p.notes = append(p.notes[:0:0], p.notes[1:]...)
@@ -96,6 +100,15 @@ func (p *Page) showNote(source, level, text, url string) {
 	for _, fn := range l {
 		fn(e)
 	}
+}
+
+// requestOf names the request that err is about, "" if it wasn't answered.
+func requestOf(err error) string {
+	var bad *fetch.StatusError
+	if errors.As(err, &bad) {
+		return bad.Request
+	}
+	return ""
 }
 
 // statusOf is the status of the answer that err is about; 0 if there was none.

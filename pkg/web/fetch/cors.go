@@ -293,7 +293,9 @@ func (f *Fetcher) preflight(ctx context.Context, c *crossing, r *http.Request, r
 		h.Set("Access-Control-Request-Headers", strings.Join(unsafe, ","))
 	}
 	h.Set("Origin", c.sent())
-	for _, k := range []string{"User-Agent", "Accept-Language", "Accept-Encoding", "Referer", "Sec-Fetch-Site", "Sec-Fetch-Mode", "Sec-Fetch-Dest"} {
+	h.Set("User-Agent", r.Header.Get("User-Agent"))
+	f.identify(ctx, h, f.Mode()) // not the Accept-Language that the page gave r
+	for _, k := range []string{"Accept-Encoding", "Referer", "Sec-Fetch-Site", "Sec-Fetch-Mode", "Sec-Fetch-Dest"} {
 		if v := r.Header.Get(k); v != "" {
 			h.Set(k, v)
 		}

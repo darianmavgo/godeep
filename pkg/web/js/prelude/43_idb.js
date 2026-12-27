@@ -215,6 +215,7 @@
   };
   const pack = (v, what) => _int.__pack(what, v, undefined, true);
   const unpack = (s) => _int.__unpackValue(s);
+  _int.__idbRow = (key, primary, value) => ({ key: dec(key), primary: dec(primary), value: unpack(value) }); // for the developer tools
 
   const names = (list) => _int.__stringList(list.slice().sort());
 

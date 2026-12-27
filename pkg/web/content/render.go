@@ -32,6 +32,7 @@ import (
 	"godeep/pkg/web/layout"
 	"godeep/pkg/web/paint"
 	"godeep/pkg/web/raster"
+	"godeep/pkg/web/trace"
 	"godeep/pkg/web/v8"
 	"godeep/pkg/web/v8/value"
 	"godeep/pkg/web/webrtc"
@@ -92,6 +93,7 @@ type Options struct {
 	ParentPostMessage   func(dataJSON, targetOrigin string) // optional cross-frame postMessage callback for iframe sub-realms
 	base                *url.URL                            // for a document without an address of its own
 	origin              string                              // likewise; "" for that of the address
+	files               bool                                // likewise: it is written in a page that is a file
 	ports               *portHub
 	onSpend             func()
 	turn                func(*Page, func()) bool // see Page.turn
@@ -112,27 +114,40 @@ type Options struct {
 	quiet, away         bool       // see quietAway and frameAway
 	unshownFrame        bool       // see setUnshown
 	name                *frameName // nil: not in a frame
-	signed              *SignIn    // for a frame: what was sent from the page that was there
+	framesMade          int
+	newFrames           bool    // the parser has brought iframes since framesBegin
+	outer               *Page   // see Page.outermost
+	mimeType            string  // of the answer that brought it
+	signed              *SignIn // for a frame: what was sent from the page that was there
 	onSigned            func(SignIn)
 	from                use         // see carry
 	above               func() bool // for a frame: see Page.heard
 	ruled, given        bool
 	onUsed              func(origin string)
-	leaveHeard          *atomic.Bool                          // see Page.leaveHeard
-	Opaque              bool                                  // a sandbox whose origin is no other's
-	IframeDepth         int                                   // how many pages it is in
-	around              []string                              // their addresses
-	ancestors           []string                              // their origins, the nearest first
-	maker               *url.URL                              // see clientURL
-	place               *tabWindow                            // that the page is in, nil for one of its own
-	onConsole           func(level, text, source string)      // is told of each line of the console
-	onNote              func(source, level, text, url string) // is told of each of the browser's own
-	Failure             error                                 // that the page is there to explain: it is the browser's own
-	onSocket            func(SocketEvent)                     // is told of the web sockets, in place of those that watch the page
-	onIssue             func(Issue)                           // is told of each issue, for the page around a frame
+	leaveHeard          *atomic.Bool                                    // see Page.leaveHeard
+	Opaque              bool                                            // a sandbox whose origin is no other's
+	IframeDepth         int                                             // how many pages it is in
+	frameIn             *Page                                           // the nearest of them
+	around              []string                                        // their addresses
+	ancestors           []string                                        // their origins, the nearest first
+	maker               *url.URL                                        // see clientURL
+	place               *tabWindow                                      // that the page is in, nil for one of its own
+	onConsole           func(level, text, source string)                // is told of each line of the console
+	onNote              func(source, level, text, url string, line int) // is told of each of the browser's own
+	Failure             error                                           // that the page is there to explain: it is the browser's own
+	onSocket            func(SocketEvent)                               // is told of the web sockets, in place of those that watch the page
+	onIssue             func(Issue)                                     // is told of each issue, for the page around a frame
 	// Prepare, if set, runs in the page's empty script engine before its own scripts
 	// do: a page of the browser itself gets its functions there. Frames don't have it.
-	Prepare    func(*Page) error
+	Prepare func(*Page) error
+	// Begins, if set, is told of the page before its first script runs, on the goroutine
+	// that has it, for the developer tools. What it returns, if not nil, is told when the
+	// load gives the page to its owner (OnLive), or with false that it won't. Frames don't
+	// have it.
+	Begins     func(*Page) (live func(bool))
+	targets    *targets      // of the page around a frame of its site, which shares them
+	outermost  *targets      // of the tab's page, for a frame of another site
+	inspected  *Inspected    // that frame
 	request    string        // see Page.Request; for a frame
 	frameCount *atomic.Int32 // frames in the tab; nil for its page
 	joint      *joint        // as frameCount
@@ -166,6 +181,8 @@ type Options struct {
 	// PixelRatio is how many pixels of the screen make a CSS px, which scripts,
 	// media queries and pictures in several sizes go by; 0 is 1.
 	PixelRatio float64
+	// Emulation, if not nil, is another device that the page is to be on (Page.Emulate).
+	Emulation *Emulation
 	// Where, if not nil, tells of the screen that the page is on. Any goroutine may ask.
 	Where func() Display
 	// Load, made from the context of the load, ends the loading of what the
@@ -315,6 +332,7 @@ type Page struct {
 	wakeLocks           atomic.Int32       // active Screen Wake Lock sentinels held by the page
 	onFocus             func()             // in a frame, while it is pressed in: takes the focus
 	mediaLog            func(string)
+	mediaTold           MediaLog // of the tab's page
 	mediaKeys           *MediaKeys
 	mediaKeyed          mediaKeyed // what mediaKeys was told
 	failedNotes         int        // failed requests told to it
@@ -355,8 +373,10 @@ type Page struct {
 	logins              logins
 	answered            atomic.Int64 // requests of scripts that went well
 	origin              string
-	respRefPolicy       string // from the document response; <meta name=referrer> overrides it
-	referrer            string // as scripts see it
+	files               bool        // it is a file, or is written in one: see storageKey
+	policyHeaders       http.Header // see Security
+	respRefPolicy       string      // from the document response; <meta name=referrer> overrides it
+	referrer            string      // as scripts see it
 	ctx                 context.Context
 	asker               *fetch.Asker // what its requests tell of its screen
 	cookies             map[string]string
@@ -389,6 +409,7 @@ type Page struct {
 	asks                *asks      // see Permissions
 	lead                leading    // whether it may send the whole tab elsewhere
 	hidden              bool       // see SetHidden
+	behind              bool       // what SetHidden was last told
 	quiet, away         bool       // see quietAway and frameAway
 	unshownFrame        bool       // see setUnshown
 	frameName           *frameName // nil: not in a frame
@@ -405,8 +426,13 @@ type Page struct {
 	attrs               givenTo
 	scroll              scrolling
 	lazy                lazyLoads
-	frames              map[*dom.Node]*frame // what the iframes show
-	fitting             bool                 // fitFrames runs
+	frames              map[*dom.Node]*frame       // what the iframes show
+	framed              map[*dom.Node]*frameRecord // the frames as the developer tools know them
+	outer               *Page                      // see outermost; nil for p itself
+	framesMade          int
+	newFrames           bool   // the parser has brought iframes since framesBegin
+	mimeType            string // of the answer that brought it
+	fitting             bool   // fitFrames runs
 	stylesDirty         bool
 	styler              *css.Styler
 	opened              time.Time
@@ -442,7 +468,10 @@ type Page struct {
 	viewportW           float64
 	ratio               float64 // see SetPixelRatio
 	where               func() Display
-	display             Display // the last answer of where
+	display             Display  // the last answer of where
+	emu                 emulated // see Emulate
+	shownAs             atomic.Pointer[shownAs]
+	tapping             bool // see fingerUp
 	shownBy             shownBy
 	resized             bool // its scripts are still to hear of a new size
 	viewportH           float64
@@ -497,7 +526,8 @@ type Page struct {
 	incoming                              *Incoming       // see Options.Incoming
 	baseFrom                              *url.URL        // the base address without an element base
 	watchers                              map[any]func()  // see Watch
-	ports                                 *portHub        // see hub
+	breaks                                breaks
+	ports                                 *portHub // see hub
 	inbox                                 inbox
 	idb                                   *idb.Hub     // what indexedDB asks, see idbHub
 	charset                               string       // the document's encoding, "" for UTF-8
@@ -513,20 +543,27 @@ type Page struct {
 	aheadTurn                             *turn               // of the last link that prefetches
 	parentPostMessage                     func(dataJSON, targetOrigin string)
 	iframeDepth                           int
+	frameIn                               *Page // the page around it, if it is in a frame
 	around                                []string
 	ancestors                             []string // the origins of the pages around it, the nearest first
 	maker                                 *url.URL // where the page around it came from
 	place                                 *tabWindow
-	onConsole                             func(level, text, source string)      // is told of each line of the console
-	onNote                                func(source, level, text, url string) // is told of each of the browser's own
-	prepare                               func(*Page) error                     // see Options.Prepare
-	manifest                              string                                // the web app manifest that was asked for, as its link has it
-	request                               string                                // see Request
-	onSocket                              func(SocketEvent)                     // see Options.onSocket
-	onIssue                               func(Issue)                           // has the issues instead, those of a frame
+	onConsole                             func(level, text, source string)                // is told of each line of the console
+	onNote                                func(source, level, text, url string, line int) // is told of each of the browser's own
+	prepare                               func(*Page) error                               // see Options.Prepare
+	onBegins                              func(*Page) func(bool)                          // see Options.Begins
+	begun                                 func(bool)                                      // what that returned
+	manifest                              siteManifest
+	request                               string            // see Request
+	onSocket                              func(SocketEvent) // see Options.onSocket
+	onIssue                               func(Issue)       // has the issues instead, those of a frame
 	socketWatch                           socketWatch
+	Tools                                 any   // of the developer tools that are open: what they share
 	Failure                               error // see Options.Failure
 	frameCount                            *atomic.Int32
+	trace                                 *trace.Page // what the Performance panel records; nil: nothing
+	drawn                                 framesDrawn
+	largests                              int // candidates that a recording was told of
 	joint                                 *joint
 	onStep                                func(*Page)
 	top                                   *url.URL // the page in the address bar
@@ -544,6 +581,9 @@ type Page struct {
 	pressed                               []*dom.Node                // what the mouse button is held on, and what that is in
 	ring                                  focusRing                  // whether the focus shows
 	pointer                               pointerState               // native mouse position and hover target
+
+	targets   *targets   // see targets.go; nil in a page that is never shown
+	inspected *Inspected // the frame it is in, if that is of another site
 }
 
 // Render loads raw (an http(s) URL, a file URL, or a filesystem path) and
@@ -629,7 +669,7 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 		}
 		return LoadSource(ctx, at, res, opt)
 	}
-	ask := fetch.WithScreen(ctx, opt.screen())
+	ask := opt.Emulation.Context(ctx, opt.screen())
 	if f.Mode().Bool("preference.https_only_mode_enabled") {
 		ask = fetch.WithUpgrades(ask)
 	}
@@ -831,6 +871,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	forbidden := jsRule == "denied" || jsRule == "" && opt.Fetcher != nil && opt.Fetcher.Mode().Get("site_permission.javascript") == "block"
 	opt.NoJS = opt.NoJS || forbidden
 	var a *arriving
+	parsed := time.Now()
 	if opt.Incoming != nil {
 		a = &arriving{in: opt.Incoming, parse: dom.NewStream(!opt.NoJS), sheets: map[*dom.Node]*sheetFetch{}}
 		doc = a.firstPart()
@@ -857,6 +898,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		base = opt.base
 	}
 
+	if opt.Emulation != nil && opt.Emulation.NoJS {
+		opt.NoJS = true
+	}
 	vw := opt.ViewportWidth
 	if vw <= 0 {
 		vw = DefaultViewport
@@ -918,10 +962,13 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		noDownloads:         opt.noDownloads,
 		lead:                opt.lead,
 		hidden:              opt.Hidden,
+		behind:              opt.Hidden,
 		quiet:               opt.quiet,
 		away:                opt.away,
 		unshownFrame:        opt.unshownFrame,
 		frameName:           opt.name,
+		outer:               opt.outer,
+		mimeType:            opt.mimeOf(),
 		own:                 opt.view,
 		bindWebRTC:          opt.BindWebRTC,
 		update:              opt.OnUpdate,
@@ -940,6 +987,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		mediaKeys:           opt.MediaKeys,
 		media:               opt.Media,
 		origin:              origin,
+		files:               !opt.Opaque && (opt.files || u != nil && u.Scheme == "file"),
+		policyHeaders:       policyHeaders(opt.Header),
 		respRefPolicy:       fetch.ParseReferrerPolicy(cmp.Or(opt.ReferrerPolicy, opt.Header.Get("Referrer-Policy"))),
 		referrer:            seenFrom(opt.Referrer, u),
 		ctx:                 ctx,
@@ -954,6 +1003,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		darkModeSet:         opt.DarkMode,
 		parentPostMessage:   opt.ParentPostMessage,
 		iframeDepth:         opt.IframeDepth,
+		frameIn:             opt.frameIn,
 		around:              opt.around,
 		ancestors:           opt.ancestors,
 		maker:               opt.maker,
@@ -964,6 +1014,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		onSocket:            opt.onSocket,
 		Failure:             opt.Failure,
 		prepare:             opt.Prepare,
+		onBegins:            opt.Begins,
+		targets:             opt.targets,
+		inspected:           opt.inspected,
 		request:             opt.requested(),
 		frameCount:          cmp.Or(opt.frameCount, new(atomic.Int32)),
 		opaque:              opt.Opaque,
@@ -973,9 +1026,15 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		visit:               opt.Visit,
 		spawn:               spawner(opt.Spawn),
 	}
+	if out.targets == nil {
+		out.targets = &targets{top: opt.outermost}
+	}
+	out.targets.visits(origin)
 	if out.joint.page == nil {
 		out.joint.page = out
 	}
+	out.traceStart(ctx, parsed)
+	out.startsAs(opt.Emulation)
 	out.srcdoc, out.blank = opt.srcdoc, opt.blank
 	out.asks, out.noJS, out.scriptsForbidden = ask, opt.NoJS, forbidden
 	out.dialogs = out.dialogsOf(&opt, u)
@@ -1303,6 +1362,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 						Method:     http.MethodGet,
 						URL:        meta.URL,
 						Status:     meta.Status,
+						Request:    meta.Request,
 						DurationMS: dur.Milliseconds(),
 						Bytes:      len(b),
 						Referer:    meta.Referer,
@@ -1429,6 +1489,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		out.logLoad("load")
 		out.take(func() {
 			out.loaded = true // a runtime may come yet: from the console
+			out.newFrames = true
+			out.framesBegin() // empty ones, or it would have a runtime
 			out.lookForIcon()
 		})
 	}
@@ -1518,6 +1580,7 @@ type subresourceMeta struct {
 	URL            string
 	Readable       bool // scripts may read it: it's the page's own, or CORS lets them
 	Status         int
+	Request        string // see NetworkEntry
 	Referer        string
 	Origin         string
 	ReferrerPolicy string
@@ -1625,6 +1688,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	steps.blocking = from.blocking
 	p.timed(meta.URL, initiatorOf(from.tag, dest, referrerOverride != ""), begun, res, steps)
 	if res != nil {
+		meta.Request = res.Request
 		if res.StatusCode != 0 {
 			meta.Status = res.StatusCode
 		}

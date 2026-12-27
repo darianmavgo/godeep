@@ -70,6 +70,7 @@ type logEntry struct {
 	Text   string  `json:"text"`
 	Time   float64 `json:"timestamp"`
 	URL    string  `json:"url,omitempty"`
+	Line   *int    `json:"lineNumber,omitempty"` // counts from 0
 }
 
 var logLevels = map[string]string{"error": "error", "warn": "warning", "warning": "warning", "debug": "verbose"}
@@ -84,7 +85,12 @@ func (n *notes) begin() {
 		if level == "" {
 			level = "info"
 		}
-		n.s.Event("Log.entryAdded", map[string]any{"entry": logEntry{e.Source, level, e.Text, float64(e.Time), e.URL}})
+		entry := logEntry{e.Source, level, e.Text, float64(e.Time), e.URL, nil}
+		if e.Line > 0 {
+			at := e.Line - 1
+			entry.Line = &at
+		}
+		n.s.Event("Log.entryAdded", map[string]any{"entry": entry})
 	}
 	before, gone, stop := p.WatchNotes(tell)
 	n.stop = stop

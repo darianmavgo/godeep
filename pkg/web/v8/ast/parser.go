@@ -497,6 +497,7 @@ func (p *parser) stmt(decl bool) Stmt {
 			s.Arg = p.expr()
 		}
 		p.semi()
+		s.End = p.prevEnd
 		return s
 	case TokWhile:
 		p.next()
@@ -539,9 +540,9 @@ func (p *parser) stmt(decl bool) Stmt {
 		}
 		p.semi()
 		if t.Kind == TokBreak {
-			return &BreakStmt{Label: name}
+			return &BreakStmt{Label: name, Pos: t.Pos}
 		}
-		return &ContinueStmt{Label: name}
+		return &ContinueStmt{Label: name, Pos: t.Pos}
 	case TokSwitch:
 		return p.switchStmt()
 	case TokWith:
@@ -550,7 +551,10 @@ func (p *parser) stmt(decl bool) Stmt {
 		}
 		p.next()
 		obj := p.paren()
-		return &WithStmt{Object: obj, Body: p.stmt(false), Pos: t.Pos}
+		s := &WithStmt{Object: obj, Pos: t.Pos, From: p.prevPos}
+		s.Body = p.stmt(false)
+		s.To = p.prevEnd
+		return s
 	case TokTry:
 		return p.tryStmt()
 	case TokThrow:
@@ -564,7 +568,7 @@ func (p *parser) stmt(decl bool) Stmt {
 	case TokDebugger:
 		p.next()
 		p.semi()
-		return nil
+		return &DebuggerStmt{Pos: t.Pos}
 	case TokImport:
 		if n := p.peek(); n.Kind != TokLParen && n.Kind != TokDot {
 			if p.module != nil {
@@ -674,7 +678,7 @@ func (p *parser) paren() Expr {
 
 func (p *parser) block() *BlockStmt {
 	p.expect(TokLBrace)
-	b := &BlockStmt{}
+	b := &BlockStmt{Pos: p.prevPos}
 	p.fn.nest++
 	for !p.is(TokRBrace) {
 		if s := p.stmt(true); s != nil {
@@ -682,6 +686,7 @@ func (p *parser) block() *BlockStmt {
 		}
 	}
 	p.fn.nest--
+	b.End = p.cur.End
 	p.next()
 	return b
 }
@@ -869,6 +874,7 @@ func (p *parser) forStmt() Stmt {
 		await = true
 	}
 	p.expect(TokLParen)
+	from := p.prevPos
 	var init Stmt
 	kind := TokenKind(0)
 	start := p.cur
@@ -891,7 +897,7 @@ func (p *parser) forStmt() Stmt {
 			if p.is(TokIn) {
 				p.fail(p.cur.Pos, "Invalid 'using' in for-in loop")
 			}
-			return p.forInOf(&ForInOfStmt{IsOf: true, IsAwait: await, Kind: TokConst, Target: d.Target, Using: u})
+			return p.forInOf(&ForInOfStmt{IsOf: true, IsAwait: await, Kind: TokConst, Target: d.Target, Using: u, From: from})
 		}
 		init = l
 	} else if kind != 0 {
@@ -929,7 +935,7 @@ func (p *parser) forStmt() Stmt {
 					p.fail(d.last, "%s loop variable declaration may not have an initializer.", map[bool]string{true: "for-of", false: "for-in"}[isOf])
 				}
 			}
-			f := &ForInOfStmt{IsOf: isOf, IsAwait: await, Kind: kind, Target: d.Target, VarInit: d.Init, Last: d.last}
+			f := &ForInOfStmt{IsOf: isOf, IsAwait: await, Kind: kind, Target: d.Target, VarInit: d.Init, Last: d.last, From: from}
 			return p.forInOf(f)
 		}
 		p.needInit(d, kind, pos)
@@ -972,7 +978,7 @@ func (p *parser) forStmt() Stmt {
 			if _, ok := tgt.(*AssignPattern); ok {
 				p.fail(start.Pos, "Invalid left-hand side in for-loop")
 			}
-			f := &ForInOfStmt{IsOf: isOf, IsAwait: await, Target: tgt}
+			f := &ForInOfStmt{IsOf: isOf, IsAwait: await, Target: tgt, From: from}
 			p.cover = cover
 			return p.forInOf(f)
 		}
@@ -986,7 +992,7 @@ func (p *parser) forStmt() Stmt {
 		p.unexpected(p.cur)
 	}
 	p.expect(TokSemicolon)
-	f := &ForStmt{Init: init}
+	f := &ForStmt{Init: init, From: from}
 	if !p.is(TokSemicolon) {
 		f.CondPos = p.cur.Pos
 		f.Cond = p.expr()
@@ -998,6 +1004,7 @@ func (p *parser) forStmt() Stmt {
 	}
 	p.expect(TokRParen)
 	f.Body = p.loopBody()
+	f.To = p.prevEnd
 	return f
 }
 
@@ -1013,6 +1020,7 @@ func (p *parser) forInOf(f *ForInOfStmt) Stmt {
 	f.End = p.prevEnd
 	p.expect(TokRParen)
 	f.Body = p.loopBody()
+	f.To = p.prevEnd
 	return f
 }
 
@@ -1021,6 +1029,7 @@ func (p *parser) switchStmt() Stmt {
 	p.next()
 	s := &SwitchStmt{Discriminant: p.paren(), Pos: at}
 	p.expect(TokLBrace)
+	s.From = p.prevPos
 	p.fn.switches++
 	def := false
 	for !p.eat(TokRBrace) {
@@ -1051,6 +1060,7 @@ func (p *parser) switchStmt() Stmt {
 		s.Cases = append(s.Cases, c)
 	}
 	p.fn.switches--
+	s.To = p.prevEnd
 	return s
 }
 
@@ -1060,6 +1070,7 @@ func (p *parser) tryStmt() Stmt {
 	if p.eat(TokCatch) {
 		s.HasCatch = true
 		if p.eat(TokLParen) {
+			s.CatchPos = p.prevPos
 			s.Param = p.bindingTarget(false)
 			p.expect(TokRParen)
 		}
@@ -1622,7 +1633,7 @@ func (p *parser) class(decl bool) *ClassExpr {
 		if p.eat(TokSemicolon) {
 			continue
 		}
-		m := ClassMember{Kind: "method"}
+		m := ClassMember{Kind: "method", Pos: p.cur.Pos}
 		start := p.cur
 		endName := func(k TokenKind) bool {
 			return k == TokLParen || k == TokAssign || k == TokSemicolon || k == TokRBrace
@@ -1643,7 +1654,7 @@ func (p *parser) class(decl bool) *ClassExpr {
 				p.fn = up
 				f.End = p.cur.End
 				p.next()
-				m.Kind, m.Fn = "static-block", f
+				m.Kind, m.Fn, m.End = "static-block", f, f.End
 				c.Members = append(c.Members, m)
 				continue
 			}
@@ -1736,6 +1747,7 @@ func (p *parser) class(decl bool) *ClassExpr {
 				m.Init = p.assignIn()
 				p.fn = up
 			}
+			m.End = p.prevEnd
 			p.semi()
 		}
 		c.Members = append(c.Members, m)

@@ -21,14 +21,15 @@ func TestBackgroundShorthand(t *testing.T) {
 	px := func(v float64) Length { return Length{Unit: UnitPx, Value: v} }
 	pc := func(v float64) Length { return Length{Unit: UnitPercent, Value: v} }
 	for v, want := range map[string]BGPlace{ // of the last picture
-		`url(a.png)`:                                     {X: pc(0), Y: pc(0)},
-		`url(a.png) no-repeat center/cover`:              {Fit: "cover", X: pc(50), Y: pc(50), OnceX: true, Once: true},
-		`#fff url("a b/c.png") right 5px / 10px 20px`:    {W: px(10), H: px(20), Right: true, Y: px(5)},
-		`url(a.png) right 4px bottom 6px repeat-x`:       {X: px(4), Y: px(6), Right: true, Bottom: true, Once: true},
-		`url(a.png)0 -20px`:                              {X: px(0), Y: px(-20)},
-		`url(a.png) top`:                                 {X: pc(50)},
-		`linear-gradient(red,blue) 0 100%/50% 2px, #eee`: {W: pc(50), H: px(2), X: px(0), Y: pc(100)},
-		`linear-gradient(red,blue), url(a.png) 7px 8px`:  {X: px(7), Y: px(8)},
+		`url(a.png)`:                                               {X: pc(0), Y: pc(0)},
+		`url(a.png) no-repeat center/cover`:                        {Fit: "cover", X: pc(50), Y: pc(50), OnceX: true, Once: true},
+		`#fff url("a b/c.png") right 5px / 10px 20px`:              {W: px(10), H: px(20), Right: true, Y: px(5)},
+		`url(a.png) right 4px bottom 6px repeat-x`:                 {X: px(4), Y: px(6), Right: true, Bottom: true, Once: true},
+		`url(a.png)0 -20px`:                                        {X: px(0), Y: px(-20)},
+		`linear-gradient(red,blue) 5px/calc(10px - 1px) no-repeat`: {W: Length{Unit: UnitCalc, Expr: "calc(10px - 1px)"}, X: px(5), Y: pc(50), OnceX: true, Once: true},
+		`url(a.png) top`:                                           {X: pc(50)},
+		`linear-gradient(red,blue) 0 100%/50% 2px, #eee`:           {W: pc(50), H: px(2), X: px(0), Y: pc(100)},
+		`linear-gradient(red,blue), url(a.png) 7px 8px`:            {X: px(7), Y: px(8)},
 	} {
 		for _, decl := range []string{"background:" + v, "--v:" + v + ";background:var(--v)"} {
 			st := styleOf(t, decl)
