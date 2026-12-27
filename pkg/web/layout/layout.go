@@ -288,6 +288,7 @@ type engine struct {
 	pseudoMarker map[*dom.Node]*dom.Node
 	pseudoBehind map[*dom.Node]*dom.Node
 	pseudoAlt    map[*dom.Node]*dom.Node
+	groupNames   map[*dom.Node]*dom.Node // the text of the names of groups in list boxes
 	pseudoRuby   map[*dom.Node][]*dom.Node
 	runs         map[*dom.Node][]*dom.Node // the texts of an item of a flex box or a grid, by the first
 	numbers      map[*dom.Node]int         // of the items of the lists that have been counted
@@ -1897,6 +1898,25 @@ func (e *engine) folded(n *dom.Node, kids []*dom.Node) []*dom.Node {
 	return append(out, rest...)
 }
 
+// groupName is the line with the name of n, an optgroup in a list box.
+func (e *engine) groupName(n *dom.Node) *dom.Node {
+	text := e.groupNames[n]
+	if text == nil {
+		if text = (&dom.Node{Type: dom.TypeText, Parent: n}); e.groupNames == nil {
+			e.groupNames = map[*dom.Node]*dom.Node{}
+		}
+		e.groupNames[n] = text
+	}
+	text.Text = n.Get("label")
+	line := e.anonymous(n, []*dom.Node{text}, "block")
+	text.Parent = line
+	st, em := e.pseudoStyles[line], e.style(n).FontSize
+	st.WhiteSpace = "pre"
+	st.Padding = [4]css.Length{{}, {Unit: css.UnitPx, Value: 2}, {Unit: css.UnitPx, Value: 1}, {Unit: css.UnitPx, Value: 2}}
+	st.MinHeight = css.Length{Unit: css.UnitPx, Value: 1.2 * em}
+	return line
+}
+
 func (e *engine) composedChildren(n *dom.Node) []*dom.Node {
 	if n == nil {
 		return nil
@@ -1910,6 +1930,8 @@ func (e *engine) composedChildren(n *dom.Node) []*dom.Node {
 		kids = e.ruby(n, kids)
 	} else if n.Tag == "details" && n.NS == "" {
 		kids = e.folded(n, kids)
+	} else if n.Tag == "optgroup" && n.NS == "" {
+		kids = append([]*dom.Node{e.groupName(n)}, kids...)
 	}
 	kids = e.withBackdrops(kids)
 	if n.Type == dom.TypeElement {

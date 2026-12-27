@@ -477,7 +477,7 @@ var alwaysAttrs = map[string]featUse{
 }
 
 var pseudoAttrs = map[string][]string{
-	"link": {"href"}, "any-link": {"href"}, "checked": {"checked", "selected"}, "open": {"open"},
+	"link": {"href"}, "any-link": {"href"}, "-webkit-any-link": {"href"}, "checked": {"checked", "selected"}, "open": {"open"},
 	"disabled": {"disabled"}, "enabled": {"disabled"}, "placeholder-shown": {"placeholder", "value"},
 	"muted": {"muted"}, "required": {"required"}, "optional": {"required"},
 	"read-only": {"readonly", "disabled", "type", "contenteditable"}, "read-write": {"readonly", "disabled", "type", "contenteditable"},

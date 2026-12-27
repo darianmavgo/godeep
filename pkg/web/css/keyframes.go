@@ -44,7 +44,7 @@ func NewKeyframes(name string, frames []KeyframeText) *Keyframes {
 	order := 0
 	for _, t := range frames {
 		var rest []Decl
-		f := keyframe{at: t.At, decls: parseDeclsRest(t.Decls, &order, &rest), adds: t.Adds}
+		f := keyframe{at: t.At, decls: parseDeclsRest(t.Decls, &order, &rest, false), adds: t.Adds}
 		f.rest = restDecls(f.decls, rest)
 		for i := range f.decls {
 			f.decls[i].Important = false

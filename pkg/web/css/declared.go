@@ -316,7 +316,12 @@ func ofLine(prop, val string) string {
 
 // parseRule is parseDecls for a rule: rest is what no Style has a place for.
 func parseRule(s string, order *int) (decls, rest []Decl) {
-	decls = parseDeclsRest(s, order, &rest)
+	decls = parseDeclsRest(s, order, &rest, false)
+	return decls, rest
+}
+
+func parseRuleOf(s string, order *int, own bool) (decls, rest []Decl) {
+	decls = parseDeclsRest(s, order, &rest, own)
 	return decls, rest
 }
 
@@ -1256,14 +1261,7 @@ func boxShadowText(shs []BoxShadow, current string) string {
 func snap(v float64) float64 { return math.Floor(v*64+1e-6) / 64 }
 
 // laidOut is snap for a sum of the layout, which may be a hair off.
-func laidOut(v float64) float64 { return math.Floor(v*64+0.02) / 64 }
-
-// isolates are the elements that Chromium's own style sheet gives
-// unicode-bidi: isolate, which changes nothing for a block.
-var isolates = strings.Fields("address article aside blockquote center dd details dialog dir div dl dt fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr legend li listing main menu nav ol p plaintext pre search section summary table tbody td tfoot th thead tr ul xmp caption col colgroup optgroup option")
-
-// Isolates reports whether n has unicode-bidi: isolate if nothing is declared.
-func Isolates(n *dom.Node) bool { return n.NS == "" && slices.Contains(isolates, n.Tag) }
+func laidOut(v float64) float64 { return math.Floor(v*64+0.05) / 64 }
 
 // PhysicalName is the property that a logical one stands for, if it is one.
 func PhysicalName(prop string, rtl bool) string {

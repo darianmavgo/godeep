@@ -334,7 +334,7 @@ func hintsOf(n *dom.Node) (out [][2]string) {
 	if n.HasAttr("dir") {
 		if d := dirOf(n); d != "" {
 			hint("direction", d)
-			hint("unicode-bidi", "isolate")
+			hint("unicode-bidi", isolation(n))
 		}
 	}
 	hints(n, hint)

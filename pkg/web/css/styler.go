@@ -1068,26 +1068,26 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 		h ^= s.units.gen * 0x9e3779b97f4a7c15
 		if n.Tag == "svg" {
 			for i, a := range [2]string{"width", "height"} {
-				if v := n.Get(a); v != "" {
+				if v := n.Get(a); v != "" || a == "frameborder" && n.HasAttr(a) {
 					h = (h ^ maphash.String(nameSeed, v)) * (uint64(2*i) + 0x100000001b3)
 				}
 			}
 		}
 		if sized(n) {
 			for i, a := range [7]string{"width", "height", "frameborder", "border", "hspace", "vspace", "align"} {
-				if v := n.Get(a); v != "" {
+				if v := n.Get(a); v != "" || a == "frameborder" && n.HasAttr(a) {
 					h = (h ^ maphash.String(nameSeed, v)) * (uint64(2*i) + 0x100000001b3)
 				}
 			}
 		}
 		if svgElement(n) {
 			for i, a := range svgAttrs {
-				if v := n.Get(a); v != "" {
+				if v := n.Get(a); v != "" || a == "frameborder" && n.HasAttr(a) {
 					h = (h ^ maphash.String(nameSeed, v)) * (uint64(2*i) + 0x100000001b3)
 				}
 			}
 			for i, a := range svgText {
-				if v := n.Get(a); v != "" {
+				if v := n.Get(a); v != "" || a == "frameborder" && n.HasAttr(a) {
 					h = (h ^ maphash.String(nameSeed, v)) * (uint64(2*i) + 0x10000000233)
 				}
 			}
