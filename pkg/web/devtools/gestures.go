@@ -373,7 +373,9 @@ func (in *input) pinch(c *Call) (any, error) {
 	}
 	takes := time.Duration(2 * math.Abs(to-from) / float64(speed) * float64(time.Second))
 	two := func(p *content.Page, far float64) []content.Finger {
-		return onPage(p, []content.Finger{fingerAt(fingerOne, time.Time{}, a.X, a.Y-far), fingerAt(fingerOne+1, time.Time{}, a.X, a.Y+far)})
+		one, other := toldAt(time.Time{}, a.X, a.Y-far), toldAt(time.Time{}, a.X, a.Y+far)
+		other.ID++
+		return onPage(p, []content.Finger{one, other})
 	}
 	start := time.Now()
 	var step func()

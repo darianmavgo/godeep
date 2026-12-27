@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"gioui.org/io/key"
+	"gioui.org/io/pointer"
 
 	"godeep/fs/memfs"
 	"godeep/pkg/settings"
@@ -130,5 +131,55 @@ func TestToolsWindowKeys(t *testing.T) {
 	settled()
 	if !opened[0].Gone() || tab.tools != nil || len(r.win.tabs) != 2 {
 		t.Errorf("Ctrl+W: gone %v, %d tabs", opened[0].Gone(), len(r.win.tabs))
+	}
+}
+
+// "Capture area screenshot": the mouse draws the area over the page, which hears nothing.
+func TestToolsCaptureArea(t *testing.T) {
+	r := openWith(t, settings.Open(memfs.New("GODEEPDATA")), `data:text/html,<title>A</title><body>some words<script>var got = 0; onmousedown = () => got++</script>`)
+	r.press(key.NameF12, 0)
+	r.toolsSay("Elements", "Styles")
+	page := r.win.tab().tools.tab.WebPage()
+	ev := func(js string) string {
+		got, _, err := page.Runtime.EvalText(js, "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	until := func(js string) {
+		t.Helper()
+		for end := time.Now().Add(10 * time.Second); ev(js+` ? "yes" : "no"`) != "yes"; time.Sleep(3 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal("never: ", js, " ", ev("String(globalThis.ready)"))
+			}
+			r.frame(16*time.Millisecond, r.win.Frame)
+		}
+	}
+	ev(`Promise.all([import("./ui/legacy/legacy.js"), import("./core/platform/platform.js")]).then(async ([u, p]) => {
+		p.HostRuntime.HOST_RUNTIME.saveScreenshot = async (a) => { const i = new Image(); i.onload = () => { globalThis.size = i.width + "x" + i.height; }; i.src = "data:image/png;base64," + a.base64Png; };
+		await u.ActionRegistry.ActionRegistry.instance().getAction("elements.capture-area-screenshot").execute(); globalThis.ready = 1; }).catch((e) => { globalThis.ready = String(e.stack || e); }); 0`)
+	until(`globalThis.ready === 1`)
+	for range 30 {
+		r.frame(16*time.Millisecond, r.win.Frame)
+		time.Sleep(3 * time.Millisecond)
+	}
+	top := float32(r.win.tab().viewY)
+	r.pointer(pointer.Move, 40, top+50, 0)
+	r.frame(16*time.Millisecond, r.win.Frame)
+	r.pointer(pointer.Press, 40, top+50, pointer.ButtonPrimary)
+	r.frame(16*time.Millisecond, r.win.Frame)
+	r.pointer(pointer.Move, 100, top+90, pointer.ButtonPrimary)
+	r.frame(16*time.Millisecond, r.win.Frame)
+	r.pointer(pointer.Move, 160, top+130, pointer.ButtonPrimary)
+	r.frame(16*time.Millisecond, r.win.Frame)
+	r.pointer(pointer.Release, 160, top+130, 0)
+	r.frame(16*time.Millisecond, r.win.Frame)
+	until(`globalThis.size !== undefined`)
+	if got := ev("size"); got != "120x80" {
+		t.Errorf("the picture is %s", got)
+	}
+	if got := r.eval("got + ' ' + getSelection()"); got != "0 " {
+		t.Errorf("the page has %q", got)
 	}
 }

@@ -44,4 +44,11 @@ function said() { const w = l.splice(0); return w.length > 1 && [w[0].slice(1), 
 	is("0.1", "1.00")
 	c.do("Emulation.setPageScaleFactor", `{"pageScaleFactor":4}`)
 	is("9", "5.00")
+	// with touch only scripts hear of it
+	c.calm(2 * time.Second)
+	c.do("Emulation.setPageScaleFactor", `{"pageScaleFactor":1}`)
+	c.do("Runtime.evaluate", `{"expression":"var n = {}; for (const t of ['touchstart', 'touchmove', 'touchend']) addEventListener(t, () => n[t] = 1)"}`)
+	c.do("Input.synthesizePinchGesture", `{"x":70,"y":150,"scaleFactor":2,"gestureSourceType":"touch"}`)
+	c.calm(1500 * time.Millisecond)
+	says("Object.keys(n).join() + visualViewport.scale", "touchstart,touchmove,touchend1")
 }

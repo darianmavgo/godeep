@@ -321,7 +321,7 @@ func (p *Page) fingersPinch(stopped bool) {
 			return
 		}
 		for _, f := range p.fingers {
-			if f.refused || f.still || !p.mayPinch(f.target) {
+			if f.Told || f.refused || f.still || !p.mayPinch(f.target) {
 				return
 			}
 		}
