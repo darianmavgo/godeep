@@ -549,12 +549,29 @@ install_image() {
 		run $S mkdir -p "$mnt/m1n1"
 		# Only rotate boot.bin -> boot.bin.prev if boot.bin is larger than 1 MB
 		# (avoids overwriting a good backup with a truncated failed copy).
+		local rotated=""
 		if [ -f "$boot" ] && [ "$(stat -f %z "$boot" 2>/dev/null || echo 0)" -gt 1048576 ]; then
 			run $S mv -f "$boot" "$mnt/m1n1/boot.bin.prev"
+			rotated=1
 		else
 			[ -f "$boot" ] && run $S rm -f "$boot"
 		fi
-		COPYFILE_DISABLE=1 run $S cp "$newboot" "$boot"
+		# If the ESP lacks space for newboot alongside boot.bin.prev, drop boot.bin.prev first.
+		local need_kb avail_kb
+		need_kb=$(( ($(stat -f %z "$newboot" 2>/dev/null || echo 0) + 1023) / 1024 ))
+		avail_kb=$(df -k "$mnt" | awk 'NR==2 { print $4 }')
+		if [ -n "$avail_kb" ] && [ "$avail_kb" -lt "$need_kb" ] && [ -f "$mnt/m1n1/boot.bin.prev" ]; then
+			warn "ESP has ${avail_kb} KB free (need ${need_kb} KB); removing m1n1/boot.bin.prev to make room"
+			run $S rm -f "$mnt/m1n1/boot.bin.prev"
+			rotated=""
+		fi
+		if ! COPYFILE_DISABLE=1 run $S cp "$newboot" "$boot"; then
+			$S rm -f "$boot"
+			if [ -n "$rotated" ] && [ -f "$mnt/m1n1/boot.bin.prev" ]; then
+				$S mv -f "$mnt/m1n1/boot.bin.prev" "$boot"
+			fi
+			die "failed to copy boot.bin to $mnt (out of space?)"
+		fi
 		# Strip any macOS AppleDouble clutter from the FAT32 boot volume.
 		$S rm -f "$mnt"/._* "$mnt/m1n1"/._* 2>/dev/null || true
 		ok "m1n1/boot.bin: GoBoot → godeep (previous copy: m1n1/boot.bin.prev)"

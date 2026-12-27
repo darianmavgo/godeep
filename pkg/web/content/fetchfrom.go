@@ -120,6 +120,16 @@ func (p *Page) securePage() *url.URL {
 	return nil
 }
 
+func (p *Page) mixedAllowed() bool {
+	switch p.asks.told(MixedScript) {
+	case "granted":
+		return true
+	case "denied":
+		return false
+	}
+	return p.fetcher != nil && p.fetcher.Mode().Get("site_permission.mixed-script") == "allow"
+}
+
 // secured is u as p may ask for it, once its policy has had its say: a page over
 // https gets pictures and media over https, and may not ask for the rest over http.
 func (p *Page) secured(u *url.URL, dest string) (*url.URL, error) {
@@ -128,6 +138,9 @@ func (p *Page) secured(u *url.URL, dest string) (*url.URL, error) {
 	}
 	page := p.securePage()
 	if page == nil {
+		return u, nil
+	}
+	if p.mixedAllowed() {
 		return u, nil
 	}
 	switch dest {

@@ -103,3 +103,57 @@ func (o onTop) shaped(r image.Rectangle, z sizing, border int) image.Rectangle {
 	r.Max.Y = r.Min.Y + in.Y
 	return r
 }
+
+// TogglePiP toggles always-on-top Picture-in-Picture mode for w, shrinking it
+// to the bottom-right corner on enable and restoring its prior frame on disable.
+func (m *Manager) TogglePiP(ctx context.Context, w *Window) error {
+	if w == nil {
+		return nil
+	}
+	return m.do(ctx, func() {
+		if w.closed {
+			return
+		}
+		m.damage = m.damage.Union(w.outer())
+		if w.over.on {
+			w.over = onTop{}
+			w.sticky = false
+			if !w.unfull.Empty() {
+				w.slot = w.unfull
+				w.at = w.content().Min
+				w.unfull = image.Rectangle{}
+				w.notifyResize()
+				w.settle()
+			}
+			m.overLast()
+			m.damage = m.all()
+			return
+		}
+		s := m.th.Scale
+		w.unfull = w.frame()
+		w.floating = true
+		w.fullscreen = 0
+		w.sticky = true
+		origW, origH := max(1, w.w), max(1, w.h)
+		pipW := max(220*s, min(420*s, origW/2))
+		pipH := max(130*s, origH*pipW/origW)
+		if pipH > 280*s {
+			pipH = 280 * s
+			pipW = max(180*s, origW*pipH/origH)
+		}
+		w.over = onTop{
+			on:    true,
+			shape: image.Pt(origW, origH),
+			least: image.Pt(180*s, 120*s),
+		}
+		work := m.workRect(m.ws)
+		b := m.th.BorderW
+		pad := 16 * s
+		pos := image.Pt(work.Max.X-pipW-b-pad, work.Max.Y-pipH-b-pad)
+		w.slot = image.Rect(pos.X-b, pos.Y-b, pos.X+pipW+b, pos.Y+pipH+b)
+		w.at = w.content().Min
+		w.notifyResize()
+		m.overLast()
+		m.damage = m.all()
+	})
+}

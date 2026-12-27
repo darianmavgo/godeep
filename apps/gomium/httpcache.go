@@ -1,7 +1,10 @@
 package gomium
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
+	"io"
 	"strings"
 	"time"
 
@@ -27,14 +30,69 @@ const ConfigPackage = "godeep/apps/gomium"
 // KeyPrefix keeps the answers apart from what else is in the hash table.
 const KeyPrefix = "http "
 
+// diskGzipMagic marks gzip-compressed bodies stored in godeep.db's hash table.
+// Storing the tag on the body rather than in meta keeps 304 SetMeta updates
+// lossless and lets existing uncompressed entries read without migration.
+var diskGzipMagic = []byte{0x00, 'G', 'D', 'Z'}
+
+const diskGzipMinBytes = 1024
+
 type diskCache struct{ f *settings.HashFile }
 
 func (d diskCache) Get(ctx context.Context, key string) (meta, body []byte, ok bool) {
 	e, ok := d.f.Get(ctx, KeyPrefix+key)
-	return e.Meta, e.Value, ok
+	if !ok {
+		return nil, nil, false
+	}
+	if bytes.HasPrefix(e.Value, diskGzipMagic) {
+		body, ok = gunzipBody(e.Value[len(diskGzipMagic):])
+		if !ok {
+			return nil, nil, false
+		}
+		return e.Meta, body, true
+	}
+	return e.Meta, e.Value, true
 }
 
-func (d diskCache) Put(key string, meta, body []byte) { d.f.Put(KeyPrefix+key, body, meta) }
+func (d diskCache) Put(key string, meta, body []byte) {
+	d.f.Put(KeyPrefix+key, maybeGzipBody(body), meta)
+}
+
+func maybeGzipBody(body []byte) []byte {
+	hasMagic := bytes.HasPrefix(body, diskGzipMagic)
+	if len(body) < diskGzipMinBytes && !hasMagic {
+		return body
+	}
+	var buf bytes.Buffer
+	buf.Write(diskGzipMagic)
+	w, err := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
+	if err != nil {
+		return body
+	}
+	if _, err := w.Write(body); err != nil {
+		return body
+	}
+	if err := w.Close(); err != nil {
+		return body
+	}
+	if !hasMagic && buf.Len() >= len(body) {
+		return body
+	}
+	return buf.Bytes()
+}
+
+func gunzipBody(data []byte) ([]byte, bool) {
+	r, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		return nil, false
+	}
+	defer r.Close()
+	out, err := io.ReadAll(r)
+	if err != nil {
+		return nil, false
+	}
+	return out, true
+}
 
 // Forget deletes the answers used since t.
 func (d diskCache) Forget(ctx context.Context, t time.Time) error {

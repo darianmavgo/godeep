@@ -105,3 +105,37 @@ func TestPageKeys(t *testing.T) {
 	press(key.NameReturn, key.Release)
 	check("a field sends its form", "keydown t Enter,keypress t Enter,click ok 0,submit ok,keyup t Enter")
 }
+
+func TestPageKeysNonTextFocusWithoutViewTagFocus(t *testing.T) {
+	waitLikeTheWindow(t)
+	w := open(t, writeHTML(t, "nontext.html", `<!doctype html><style>body{margin:0}</style>
+		<div id=p tabindex=0 style="height:200px">player</div>
+		<div style="height:2000px"></div>
+		<script>
+		log = [];
+		document.addEventListener("keydown", (e) => { log.push(e.target.id + ":" + e.code); });
+		document.getElementById("p").focus({preventScroll: true});
+		</script>`))
+	r := newRig(image.Pt(800, 600))
+	run := func() {
+		for range 40 {
+			time.Sleep(time.Millisecond)
+			r.frame(16*time.Millisecond, w.win.Frame)
+			w.takeBack(-1)
+		}
+	}
+	run()
+	// Clear Gio focus from viewTag while #p remains DOM-focused.
+	r.router.Source().Execute(key.FocusCmd{Tag: nil})
+	run()
+	r.router.Queue(key.Event{Name: key.NameDownArrow, State: key.Press})
+	r.router.Queue(key.Event{Name: key.NameDownArrow, State: key.Release})
+	run()
+	if err := w.WebPage().Eval(`document.title = log.join()`, "test"); err != nil {
+		t.Fatal(err)
+	}
+	run()
+	if got := w.WebPage().Doc.First("title").TextContent(); got != "p:ArrowDown" {
+		t.Errorf("got %q, want %q", got, "p:ArrowDown")
+	}
+}

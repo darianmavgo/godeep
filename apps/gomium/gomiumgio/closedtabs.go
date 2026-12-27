@@ -220,7 +220,7 @@ func (w *Window) newWindow() {
 }
 
 // tabMenu is what the right button opens on the i-th tab: of
-// TabMenuModel::Build what Gomium has.
+// TabMenuModel::Build what Gomium has, plus Reopen closed tab when the strip is full.
 func (w *Window) tabMenu(t *Tab, at image.Point) {
 	on := func(do func(i int)) func(layout.Context) {
 		return func(layout.Context) {
@@ -239,7 +239,7 @@ func (w *Window) tabMenu(t *Tab, at image.Point) {
 		})
 	}
 	i := w.tabOf(t.seat)
-	w.menu.show(at, 0, []menuItem{
+	items := []menuItem{
 		{label: "New tab to the right", off: len(w.tabs) >= maxTabs, act: func(gtx layout.Context) {
 			i := w.tabOf(t.seat)
 			if i < 0 {
@@ -248,16 +248,54 @@ func (w *Window) tabMenu(t *Tab, at image.Point) {
 			w.setCur(i)
 			w.newTab(gtx)
 		}},
-		{label: "Reload", keys: "Ctrl+R", line: true, act: on(func(int) { t.reload() })},
-		{label: "Duplicate", keys: keysFor(cmdDuplicate), off: len(w.tabs) >= maxTabs, act: on(w.duplicate)},
+	}
+	if w.opt.NewWindow != nil {
+		items = append(items, menuItem{label: "Move tab to new window", icon: "openinnew", off: len(w.tabs) <= 1, act: on(w.moveTabToNewWindow)})
+	}
+	reopen := w.reopenItem()
+	reopen.line = true
+	items = append(items,
+		menuItem{label: "Reload", keys: "Ctrl+R", line: true, act: on(func(int) { t.reload() })},
+		menuItem{label: "Duplicate", keys: keysFor(cmdDuplicate), off: len(w.tabs) >= maxTabs, act: on(w.duplicate)},
 		w.pinItem(t),
 		t.muteItem(),
-		{label: "Copy link", icon: "copy", line: true, off: t.currentURL() == "", act: func(gtx layout.Context) { copyText(gtx, t.currentURL()) }},
-		{label: "Close", keys: keysFor(cmdCloseTab), line: true, act: on(w.closeTab)},
-		{label: "Close other tabs", off: !slices.ContainsFunc(w.tabs, func(o *Tab) bool { return o != t && !o.pinned }), act: shutAll(func(i, of int) bool { return i != of })},
-		{label: "Close tabs to the right", off: i == len(w.tabs)-1, act: shutAll(func(i, of int) bool { return i > of })},
-	})
+		menuItem{label: "Copy link", icon: "copy", line: true, off: t.currentURL() == "", act: func(gtx layout.Context) { copyText(gtx, t.currentURL()) }},
+		menuItem{label: "Close", keys: keysFor(cmdCloseTab), line: true, act: on(w.closeTab)},
+		menuItem{label: "Close other tabs", off: !slices.ContainsFunc(w.tabs, func(o *Tab) bool { return o != t && !o.pinned }), act: shutAll(func(i, of int) bool { return i != of })},
+		menuItem{label: "Close tabs to the right", off: i == len(w.tabs)-1, act: shutAll(func(i, of int) bool { return i > of })},
+		reopen,
+	)
+	w.menu.show(at, 0, items)
 	w.menu.still = func() bool { return w.tabOf(t.seat) >= 0 }
+}
+
+// moveTabToNewWindow moves tab i into a new window of its own, keeping its
+// history and scroll place, without recording it in recentlyClosed.
+func (w *Window) moveTabToNewWindow(i int) {
+	if i < 0 || i >= len(w.tabs) || len(w.tabs) <= 1 || w.opt.NewWindow == nil {
+		return
+	}
+	t := w.tabs[i]
+	if !t.mayGo(false, func() { w.moveTabToNewWindow(w.tabOf(t.seat)) }) {
+		return
+	}
+	k, ok := t.asClosed()
+	pinned := t.pinned
+	w.removeTab(i, false)
+	if ok {
+		w.opt.NewWindow(HomeURL, w.incognito(), func(to *Window) {
+			to.fill(closedEntry{tabs: []keptTab{k}})
+			if pinned && len(to.tabs) > 0 {
+				to.pin(0)
+			}
+		})
+		return
+	}
+	w.opt.NewWindow(HomeURL, w.incognito(), func(to *Window) {
+		if pinned && len(to.tabs) > 0 {
+			to.pin(0)
+		}
+	})
 }
 
 // duplicate opens the i-th tab once more, right of it, with its history.
@@ -273,18 +311,22 @@ func (w *Window) duplicate(i int) {
 	w.openTab(HomeURL, true)
 }
 
-// tabOther is what the middle and right buttons of the mouse need of a tab.
+// tabOther is what the mouse buttons and drag-to-reorder need of a tab.
 type tabOther struct {
-	area image.Rectangle // in the strip
-	down bool            // the middle button
+	area   image.Rectangle // in the strip
+	down   bool            // the middle button
+	drag   bool            // primary button held on this tab
+	moved  bool            // crossed drag threshold
+	pressX float32
 }
 
-// otherOnTab is what the other buttons of the mouse do on a tab: the middle one
-// closes it when it is let go, the right one opens the menu.
+// otherOnTab is what the mouse does on a tab: the middle button closes it when
+// let go, the right one opens its menu, and dragging with the primary button
+// reorders it within its pinned or unpinned section.
 func (w *Window) otherOnTab(gtx layout.Context, t *Tab) {
 	o := &t.other
 	for {
-		ev, ok := gtx.Event(pointer.Filter{Target: o, Kinds: pointer.Press | pointer.Release | pointer.Cancel})
+		ev, ok := gtx.Event(pointer.Filter{Target: o, Kinds: pointer.Press | pointer.Drag | pointer.Release | pointer.Cancel})
 		if !ok {
 			break
 		}
@@ -296,14 +338,60 @@ func (w *Window) otherOnTab(gtx layout.Context, t *Tab) {
 		case e.Kind == pointer.Press && e.Buttons == pointer.ButtonSecondary:
 			w.card.close()
 			w.tabMenu(t, e.Position.Round())
+		case e.Kind == pointer.Press && e.Buttons == pointer.ButtonPrimary:
+			o.drag, o.moved, o.pressX = true, false, e.Position.X
 		case e.Kind == pointer.Press:
 			o.down = e.Buttons == pointer.ButtonTertiary
-		case o.down:
-			o.down = false
-			if p := e.Position.Round(); e.Kind == pointer.Release && p.In(o.area) {
-				w.closeTab(w.tabOf(t.seat))
-				return
+		case e.Kind == pointer.Drag && o.drag:
+			dx := e.Position.X - o.pressX
+			if dx < 0 {
+				dx = -dx
 			}
+			if !o.moved && dx >= float32(gtx.Dp(8)) {
+				o.moved = true
+				w.card.close()
+				if i := w.tabOf(t.seat); i >= 0 {
+					w.setCur(i)
+				}
+			}
+			if o.moved {
+				w.dragTabTo(t, int(e.Position.X))
+			}
+		case e.Kind == pointer.Release || e.Kind == pointer.Cancel:
+			o.drag, o.moved = false, false
+			if o.down {
+				o.down = false
+				if p := e.Position.Round(); e.Kind == pointer.Release && p.In(o.area) {
+					w.closeTab(w.tabOf(t.seat))
+					return
+				}
+			}
+		}
+	}
+}
+
+// dragTabTo moves t left or right past a neighbor whose midpoint x has crossed.
+func (w *Window) dragTabTo(t *Tab, x int) {
+	i := w.tabOf(t.seat)
+	if i < 0 {
+		return
+	}
+	pins := w.pinned()
+	lo, hi := pins, len(w.tabs)-1
+	if t.pinned {
+		lo, hi = 0, pins-1
+	}
+	if i > lo {
+		prev := w.tabs[i-1].other.area
+		if !prev.Empty() && x < (prev.Min.X+prev.Max.X)/2 {
+			w.moveTab(i, -1)
+			return
+		}
+	}
+	if i < hi {
+		next := w.tabs[i+1].other.area
+		if !next.Empty() && x > (next.Min.X+next.Max.X)/2 {
+			w.moveTab(i, 1)
 		}
 	}
 }
@@ -315,6 +403,46 @@ func (o *tabOther) layout(gtx layout.Context, area image.Rectangle) {
 	defer clip.Rect(area).Push(gtx.Ops).Pop()
 	defer pointer.PassOp{}.Push(gtx.Ops).Pop()
 	event.Op(gtx.Ops, o)
+}
+
+// stripOther is what the right button does on the empty part of the tab strip.
+type stripOther struct {
+	area image.Rectangle
+}
+
+func (o *stripOther) layout(gtx layout.Context, area image.Rectangle) {
+	o.area = area
+	if area.Empty() {
+		return
+	}
+	defer clip.Rect(area).Push(gtx.Ops).Pop()
+	defer pointer.PassOp{}.Push(gtx.Ops).Pop()
+	event.Op(gtx.Ops, o)
+}
+
+func (w *Window) stripEvents(gtx layout.Context) {
+	for {
+		ev, ok := gtx.Event(pointer.Filter{Target: &w.stripOther, Kinds: pointer.Press | pointer.Release | pointer.Cancel})
+		if !ok {
+			break
+		}
+		e, ok := ev.(pointer.Event)
+		if ok && e.Kind == pointer.Press && e.Buttons == pointer.ButtonSecondary {
+			w.card.close()
+			w.stripMenu(e.Position.Round())
+		}
+	}
+}
+
+// stripMenu is what the right button opens on the empty space of the tab strip
+// (SystemMenuModelBuilder / TabStrip context menu).
+func (w *Window) stripMenu(at image.Point) {
+	w.menu.show(at, 0, []menuItem{
+		{label: "New &tab", icon: "newtab", keys: keysFor(cmdNewTab), off: len(w.tabs) >= maxTabs, act: w.newTab},
+		w.reopenItem(),
+		{label: "&Bookmark all tabs...", icon: "folder", keys: keysFor(cmdBookmarkAll), line: true, off: w.saved == nil || len(w.bookmarkableTabs()) == 0, act: func(layout.Context) { w.bookmarkAllTabs() }},
+	})
+	w.menu.still = func() bool { return true }
 }
 
 // reopenItem is Ctrl+Shift+T in the menu.

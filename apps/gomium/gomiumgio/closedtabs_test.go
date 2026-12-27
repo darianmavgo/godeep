@@ -255,3 +255,152 @@ func TestDayOf(t *testing.T) {
 		}
 	}
 }
+
+// Right-clicking the empty tab strip opens the strip menu with New tab,
+// Reopen closed tab, and Bookmark all tabs.
+func TestStripMenu(t *testing.T) {
+	srv := manyPages(t)
+	st := settings.Open(memfs.New("GODEEPDATA"))
+	r := openWith(t, st, srv.URL+"/a")
+	win := r.win
+	win.openTab(srv.URL+"/b", true)
+	r.run()
+	rightClickStrip := func() {
+		a := win.stripOther.area
+		if a.Empty() {
+			t.Fatal("empty strip area not recorded")
+		}
+		r.mouse(float32(a.Min.X+20), float32(a.Min.Y+15), pointer.ButtonSecondary)
+	}
+	rightClickStrip()
+	if got := win.menu.labels(); got != "New tab|(Reopen closed tab)|Bookmark all tabs..." {
+		t.Fatalf("strip menu: %q", got)
+	}
+	if !win.menu.items[1].off {
+		t.Error("Reopen closed tab should be disabled before any tab closes")
+	}
+	// Close /b, then reopen it from the empty strip menu.
+	r.press(key.NameEscape, 0)
+	win.closeTab(1)
+	r.run()
+	rightClickStrip()
+	if win.menu.items[1].off {
+		t.Fatal("Reopen closed tab should be enabled after closing /b")
+	}
+	r.pick("Reopen closed tab")
+	if got := strings.ReplaceAll(strings.Join(win.addresses(), " "), srv.URL, ""); got != "/a /b" {
+		t.Fatalf("after strip reopen: %s", got)
+	}
+	// Bookmark all tabs via the strip menu.
+	rightClickStrip()
+	r.pick("Bookmark all tabs...")
+	if !win.IsBookmarked(srv.URL+"/a") || !win.IsBookmarked(srv.URL+"/b") {
+		t.Errorf("expected both tabs bookmarked: a=%v b=%v", win.IsBookmarked(srv.URL+"/a"), win.IsBookmarked(srv.URL+"/b"))
+	}
+	// Reopen closed tab is also available on a tab's context menu.
+	win.closeTab(1)
+	r.run()
+	c := win.tabs[0].other.area
+	r.mouse(float32(c.Min.X+40), float32(c.Min.Y+10), pointer.ButtonSecondary)
+	r.pick("Reopen closed tab")
+	if got := strings.ReplaceAll(strings.Join(win.addresses(), " "), srv.URL, ""); got != "/a /b" {
+		t.Fatalf("after tab menu reopen: %s", got)
+	}
+}
+
+// Move tab to new window detaches a tab with its history without adding it to
+// recentlyClosed.
+func TestMoveTabToNewWindow(t *testing.T) {
+	srv := manyPages(t)
+	st := settings.Open(memfs.New("GODEEPDATA"))
+	var all Profiles
+	var opened []*settingsRig
+	var open func(target string, incognito bool, made func(*Window))
+	open = func(target string, _ bool, made func(*Window)) {
+		var closed bool
+		opt := localOptions(&closed)
+		opt.Store, opt.NewWindow = st, open
+		opt.Profile = all.Use("", func() *fetch.Fetcher { return &fetch.Fetcher{} })
+		r := &settingsRig{newRig(image.Pt(1264, 892)), t, New(theme(), opt, target)}
+		if made != nil {
+			made(r.win)
+		}
+		r.run()
+		opened = append(opened, r)
+	}
+	open(srv.URL+"/a", false, nil)
+	win := opened[0].win
+	win.openTab(srv.URL+"/b", true)
+	opened[0].run()
+	win.tab().navigate(srv.URL+"/c", true)
+	opened[0].run()
+
+	c := win.tabs[1].other.area
+	opened[0].mouse(float32(c.Min.X+40), float32(c.Min.Y+10), pointer.ButtonSecondary)
+	opened[0].pick("Move tab to new window")
+	if len(opened) != 2 {
+		t.Fatalf("got %d windows, want 2", len(opened))
+	}
+	if win.Tabs() != 1 || win.tab().currentURL() != srv.URL+"/a" {
+		t.Errorf("source window has %v", win.addresses())
+	}
+	moved := opened[1].win
+	if moved.Tabs() != 1 || moved.tab().currentURL() != srv.URL+"/c" || !moved.tab().can(-1) {
+		t.Errorf("moved window has %v, canBack=%v", moved.addresses(), moved.tab().can(-1))
+	}
+	if n := len(win.profile.recentlyClosed()); n != 0 {
+		t.Errorf("moving a tab should not record it as closed, got %d", n)
+	}
+	moved.Closed()
+	win.Closed()
+}
+
+// Tabs reorder via Ctrl+Shift+PageUp/PageDown and by dragging, staying inside
+// their pinned or unpinned section.
+func TestReorderTabs(t *testing.T) {
+	srv := manyPages(t)
+	r := openWith(t, settings.Open(memfs.New("GODEEPDATA")), srv.URL+"/a")
+	win := r.win
+	for _, at := range []string{"/b", "/c"} {
+		win.openTab(srv.URL+at, true)
+	}
+	r.run()
+	paths := func() string {
+		return strings.ReplaceAll(strings.Join(win.addresses(), " "), srv.URL, "") + fmt.Sprint(" ", win.cur)
+	}
+	// Move /c left twice with Ctrl+Shift+PageUp, then right once with Ctrl+Shift+PageDown.
+	r.press(key.NamePageUp, key.ModCtrl|key.ModShift)
+	if got := paths(); got != "/a /c /b 1" {
+		t.Fatalf("PageUp 1: %s", got)
+	}
+	r.press(key.NamePageUp, key.ModCtrl|key.ModShift)
+	if got := paths(); got != "/c /a /b 0" {
+		t.Fatalf("PageUp 2: %s", got)
+	}
+	r.press(key.NamePageDown, key.ModCtrl|key.ModShift)
+	if got := paths(); got != "/a /c /b 1" {
+		t.Fatalf("PageDown: %s", got)
+	}
+	// Pinned boundary: pin /a, then /c cannot move left past /a.
+	win.pin(0)
+	r.run()
+	r.press(key.NamePageUp, key.ModCtrl|key.ModShift)
+	if got := paths(); got != "/a /c /b 1" {
+		t.Fatalf("past pinned: %s", got)
+	}
+	// Drag /c right past /b's midpoint.
+	cArea := win.tabs[1].other.area
+	bArea := win.tabs[2].other.area
+	startX := float32((cArea.Min.X + cArea.Max.X) / 2)
+	endX := float32(bArea.Max.X - 10)
+	y := float32((cArea.Min.Y + cArea.Max.Y) / 2)
+	r.pointer(pointer.Move, startX, y, 0)
+	r.pointer(pointer.Press, startX, y, pointer.ButtonPrimary)
+	r.pointer(pointer.Move, endX, y, pointer.ButtonPrimary)
+	r.pointer(pointer.Release, endX, y, 0)
+	r.run()
+	if got := paths(); got != "/a /b /c 2" {
+		t.Errorf("drag right: %s", got)
+	}
+}
+

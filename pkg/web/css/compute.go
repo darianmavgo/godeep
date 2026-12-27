@@ -962,6 +962,9 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			return family, size
 		}, parent)
 	}
+	if on != nil && on.MinText > 0 && st.FontSize > 0 && st.FontSize < float64(on.MinText) {
+		st.FontSize = float64(on.MinText)
+	}
 	if has(propFontWeight) {
 		st.FontWeight = resolveWeight(strVal(propFontWeight), parent.FontWeight)
 	}

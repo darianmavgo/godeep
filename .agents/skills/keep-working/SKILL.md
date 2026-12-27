@@ -27,12 +27,13 @@ Start it in the background with `notify_on_output` matching `^AGENT_LOOP_TICK_ke
 
 ## On each tick
 
-1. `git fetch origin`. If local `main` is behind `origin/main`, fast-forward.
+1. `git fetch origin`. If local `main` is behind `origin/main`, fast-forward (`git merge --ff-only origin/main`).
 2. If this agent's own finished work is uncommitted and its tests passed, ship it with the ship-main skill. Do not commit another agent's unfinished files.
 3. Read the Mac menu bar commit. If it is not `origin/main`, build that commit from a clean tree, push it to the latest slot, switch the slot, reboot, and confirm the bar.
-4. If an open request is unfinished and the tree is free, continue that request.
-5. If the loop has stopped and the user has not said to stop, arm it again.
-6. Tell the user only when something shipped, failed, or is blocked. A tick that finds nothing to do needs no message.
+4. After confirming a native boot/reboot or running `godev hwloop multiboot`, update `docs/progress.db` and regenerate `docs/Progress.md` (`godev progress set ...` + `godev progress md` or `godev progress commit` + `git push origin main`) whenever a native boot result or milestone changed. Never hand-edit `docs/Progress.md`.
+5. If an open request is unfinished and the tree is free, continue that request.
+6. If the loop has stopped and the user has not said to stop, arm it again.
+7. Tell the user only when something shipped, failed, or is blocked. A tick that finds nothing to do needs no message.
 
 ## Stop
 
