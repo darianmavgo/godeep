@@ -1,0 +1,63 @@
+=== Console.enable
+{
+ "method": "Console.messageAdded",
+ "params": {
+  "message": {
+   "column": 38,
+   "level": "log",
+   "line": 1,
+   "source": "console-api",
+   "text": "one",
+   "url": "SITE/"
+  }
+ }
+}
+{
+ "method": "Console.messageAdded",
+ "params": {
+  "message": {
+   "column": 32,
+   "level": "warning",
+   "line": 1,
+   "source": "console-api",
+   "text": "two 2",
+   "url": "SITE/f"
+  }
+ }
+}
+{
+ "result": {}
+}
+=== run f.contentWindow.say("three")
+{
+ "method": "Console.messageAdded",
+ "params": {
+  "message": {
+   "column": 74,
+   "level": "error",
+   "line": 1,
+   "source": "console-api",
+   "text": "three",
+   "url": "SITE/f"
+  }
+ }
+}
+=== run f.contentWindow.location.reload(); 0
+{
+ "method": "Console.messageAdded",
+ "params": {
+  "message": {
+   "column": 32,
+   "level": "warning",
+   "line": 1,
+   "source": "console-api",
+   "text": "two 2",
+   "url": "SITE/f"
+  }
+ }
+}
+=== Console.disable
+{
+ "result": {}
+}
+=== run f.contentWindow.say("four")
