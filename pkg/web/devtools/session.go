@@ -557,6 +557,10 @@ func (s *Session) do(command Command, c *Call) {
 	if c.Page != nil && c.Page.Meter().Measured() {
 		defer c.Page.Meter().Work(recording.Command)(false)
 	}
+	if err = checkParams(c.Method, c.Params); err != nil {
+		s.answer(c.id, nil, err)
+		return
+	}
 	if !s.guard(c.Method, func() { result, err = command(c) }) {
 		result, err = nil, &Error{Code: -32603, Message: "Internal error"}
 		c.later = false

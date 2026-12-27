@@ -123,7 +123,7 @@
       if (Array.isArray(x)) {
         if (only && seen.size === 1) return undefined;
         const keys = Object.keys(x);
-        if (keys.length !== x.length) return ["a", x.length, names(x, keys)];
+        if (keys.length !== x.length || x.length && keys[x.length - 1] !== String(x.length - 1)) return ["a", x.length, names(x, keys)];
         const out = new Array(x.length);
         for (let i = 0; i < out.length; i++) out[i] = walk(x[i]);
         return ["A", out];
