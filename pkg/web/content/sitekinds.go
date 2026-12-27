@@ -21,6 +21,8 @@ const (
 	StorageAccess        = "storage-access"
 	WindowPlacement      = "window-management"
 	SpeakerSelection     = "speaker-selection"
+	LocalFonts           = "local-fonts"
+	IdleDetection        = "idle-detection"
 )
 
 // told is what the person has said of kind for the page's site: "granted",

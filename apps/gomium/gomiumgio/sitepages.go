@@ -98,6 +98,12 @@ var sitePages = []sitePage{
 	{content.SpeakerSelection, "speakerSelection", false, "Sites can switch which speakers or headphones play call and media audio",
 		"Sites can ask to select audio output devices", "Don't allow sites to select audio output devices", "",
 		"Allowed to select audio output devices", "Not allowed to select audio output devices"},
+	{content.LocalFonts, "localFonts", false, "Sites can use fonts installed on your device to render custom typography",
+		"Sites can ask to use fonts installed on your device", "Don't allow sites to use fonts installed on your device", "",
+		"Allowed to use fonts installed on your device", "Not allowed to use fonts installed on your device"},
+	{content.IdleDetection, "idleDetection", false, "Sites can detect when you're actively using your device to update your availability status",
+		"Sites can ask to know when you're actively using your device", "Don't allow sites to know when you're actively using your device", "",
+		"Allowed to know when you're actively using your device", "Not allowed to know when you're actively using your device"},
 }
 
 // isSitePage reports whether at, without its query, is one of these pages.

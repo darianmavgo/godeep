@@ -61,6 +61,8 @@ var choices = map[string]func(string) bool{
 	"site_permission.storage-access":                     oneOf("ask", "block"),
 	"site_permission.window-placement":                   oneOf("ask", "block"),
 	"site_permission.speaker-selection":                  oneOf("ask", "block"),
+	"site_permission.local-fonts":                        oneOf("ask", "block"),
+	"site_permission.idle-detection":                     oneOf("ask", "block"),
 	"preference.webkit.webprefs.default_fixed_font_size": fontSize,
 }
 

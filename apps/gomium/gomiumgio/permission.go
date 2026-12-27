@@ -65,6 +65,8 @@ var permissionKinds = map[string]struct {
 	content.StorageAccess:        {"Use embedded content storage", "info", "Embedded content", "site_permission.storage-access", false},
 	content.WindowPlacement:      {"Manage windows on your displays", "desktop", "Window management", "site_permission.window-placement", false},
 	content.SpeakerSelection:     {"Select audio output devices", "volumeup", "Speaker selection", "site_permission.speaker-selection", false},
+	content.LocalFonts:           {"Use fonts installed on your device", "info", "Fonts", "site_permission.local-fonts", false},
+	content.IdleDetection:        {"Know when you're actively using your device", "info", "Your device use", "site_permission.idle-detection", false},
 	automaticDownloads:           {"Download multiple files", "download", "Automatic downloads", "site_permission.automatic-downloads", false},
 }
 

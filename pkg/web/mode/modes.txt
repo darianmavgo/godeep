@@ -896,9 +896,9 @@ key	site_permission.camera-pan-tilt-zoom	not used yet	components/content_setting
 site_permission.camera-pan-tilt-zoom	ask
 key	site_permission.window-placement	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::WINDOW_MANAGEMENT	ask: window.getScreenDetails() and permissions.query("window-management") follow site_permission.window-placement and web_site_settings
 site_permission.window-placement	ask
-key	site_permission.local-fonts	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::LOCAL_FONTS	Gomium has no permission by site yet, and no question to ask
+key	site_permission.local-fonts	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::LOCAL_FONTS	ask: window.queryLocalFonts() and permissions.query("local-fonts") follow site_permission.local-fonts and web_site_settings
 site_permission.local-fonts	ask
-key	site_permission.idle-detection	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::IDLE_DETECTION	Gomium has no permission by site yet, and no question to ask
+key	site_permission.idle-detection	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::IDLE_DETECTION	ask: IdleDetector.requestPermission()/start() and permissions.query("idle-detection") follow site_permission.idle-detection and web_site_settings
 site_permission.idle-detection	ask
 key	site_permission.javascript-jit	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::JAVASCRIPT_JIT	Gomium has no permission by site yet, and no question to ask
 site_permission.javascript-jit	allow

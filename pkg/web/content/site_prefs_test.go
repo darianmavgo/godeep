@@ -627,6 +627,114 @@ func TestSitePermissionSpeakerSelection(t *testing.T) {
 	}
 }
 
+func TestSitePermissionLocalFonts(t *testing.T) {
+	run := func(defaultVal, siteAnswer string) string {
+		f := fetch.New()
+		f.SetMode(f.Mode().With("site_permission.local-fonts", defaultVal))
+		var perms Permissions
+		if siteAnswer != "" {
+			perms.Answer = func(_, kind string) string {
+				if kind == LocalFonts {
+					return siteAnswer
+				}
+				return ""
+			}
+		}
+		p, err := LoadHTMLWithOptions(t.Context(), "https://fonts.example/", `<!doctype html><html><body><script>
+			window.__lf = "pending";
+			Promise.all([
+				navigator.permissions.query({name: "local-fonts"}).then((s) => s.state),
+				window.queryLocalFonts().then((list) => "ok:" + Array.isArray(list), (e) => e.name)
+			]).then((r) => { window.__lf = r.join("|"); });
+		</script></body></html>`, Options{
+			ViewportWidth:  400,
+			ViewportHeight: 300,
+			Fetcher:        f,
+			Permissions:    perms,
+			Settle:         150 * time.Millisecond,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer p.Close()
+		got, err := p.EvalConsole("window.__lf")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	if got := run("ask", ""); got != `"prompt|NotAllowedError"` {
+		t.Fatalf("default ask: got %q, want \"prompt|NotAllowedError\"", got)
+	}
+	if got := run("block", ""); got != `"denied|NotAllowedError"` {
+		t.Fatalf("default block: got %q, want \"denied|NotAllowedError\"", got)
+	}
+	if got := run("ask", "granted"); got != `"granted|ok:true"` {
+		t.Fatalf("ask+granted: got %q, want \"granted|ok:true\"", got)
+	}
+	if got := run("ask", "denied"); got != `"denied|NotAllowedError"` {
+		t.Fatalf("ask+denied: got %q, want \"denied|NotAllowedError\"", got)
+	}
+}
+
+func TestSitePermissionIdleDetection(t *testing.T) {
+	run := func(defaultVal, siteAnswer string) string {
+		f := fetch.New()
+		f.SetMode(f.Mode().With("site_permission.idle-detection", defaultVal))
+		var perms Permissions
+		if siteAnswer != "" {
+			perms.Answer = func(_, kind string) string {
+				if kind == IdleDetection {
+					return siteAnswer
+				}
+				return ""
+			}
+		}
+		p, err := LoadHTMLWithOptions(t.Context(), "https://idle.example/", `<!doctype html><html><body><script>
+			window.__id = "pending";
+			(async () => {
+				const q = (await navigator.permissions.query({name: "idle-detection"})).state;
+				const rp = await IdleDetector.requestPermission();
+				const d = new IdleDetector();
+				let changed = false;
+				d.onchange = () => { changed = true; };
+				const res = await d.start({threshold: 60000}).then(() => d.userState + ":" + d.screenState + ":" + changed, (e) => e.name);
+				window.__id = [q, rp, res].join("|");
+			})();
+		</script></body></html>`, Options{
+			ViewportWidth:  400,
+			ViewportHeight: 300,
+			Fetcher:        f,
+			Permissions:    perms,
+			Settle:         150 * time.Millisecond,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer p.Close()
+		got, err := p.EvalConsole("window.__id")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	if got := run("ask", ""); got != `"prompt|prompt|NotAllowedError"` {
+		t.Fatalf("default ask: got %q, want \"prompt|prompt|NotAllowedError\"", got)
+	}
+	if got := run("block", ""); got != `"denied|denied|NotAllowedError"` {
+		t.Fatalf("default block: got %q, want \"denied|denied|NotAllowedError\"", got)
+	}
+	if got := run("ask", "granted"); got != `"granted|granted|active:unlocked:true"` {
+		t.Fatalf("ask+granted: got %q, want \"granted|granted|active:unlocked:true\"", got)
+	}
+	if got := run("ask", "denied"); got != `"denied|denied|NotAllowedError"` {
+		t.Fatalf("ask+denied: got %q, want \"denied|denied|NotAllowedError\"", got)
+	}
+}
+
+
 
 
 

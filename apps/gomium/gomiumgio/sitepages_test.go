@@ -147,6 +147,24 @@ func TestSitePages(t *testing.T) {
 	r.do(`document.getElementById("default-open").click()`)
 	state(a, content.SpeakerSelection, "prompt")
 
+	// Fonts (local-fonts) default behavior.
+	tab.navigate(sitesURL+"/localFonts", true)
+	r.run()
+	text("Fonts", "Sites can ask to use fonts installed on your device")
+	r.do(`document.getElementById("default-block").click()`)
+	state(a, content.LocalFonts, "denied")
+	r.do(`document.getElementById("default-open").click()`)
+	state(a, content.LocalFonts, "prompt")
+
+	// Your device use (idle-detection) default behavior.
+	tab.navigate(sitesURL+"/idleDetection", true)
+	r.run()
+	text("Your device use", "Sites can ask to know when you're actively using your device")
+	r.do(`document.getElementById("default-block").click()`)
+	state(a, content.IdleDetection, "denied")
+	r.do(`document.getElementById("default-open").click()`)
+	state(a, content.IdleDetection, "prompt")
+
 	// Sites with their own answer.
 	tab.navigate(sitesURL+"/clipboard", true)
 	r.run()

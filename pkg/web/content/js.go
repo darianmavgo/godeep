@@ -3493,6 +3493,10 @@ func (p *Page) hostCall(a []any) (any, error) {
 			return p.sitePermissionState(WindowPlacement, "site_permission.window-placement"), nil
 		case SpeakerSelection:
 			return p.sitePermissionState(SpeakerSelection, "site_permission.speaker-selection"), nil
+		case LocalFonts:
+			return p.sitePermissionState(LocalFonts, "site_permission.local-fonts"), nil
+		case IdleDetection:
+			return p.sitePermissionState(IdleDetection, "site_permission.idle-detection"), nil
 		}
 		return p.asks.answer(fmt.Sprint(a[1])), nil
 	case "wakeLock":

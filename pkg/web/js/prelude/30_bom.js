@@ -1538,7 +1538,7 @@
       if (off) return Promise.reject(new TypeError("Failed to execute 'query' on 'Permissions': " + off + " is not enabled."));
       const st = Object.create(PermissionStatus.prototype);
       define(st, "_name", String(desc.name));
-      define(st, "_state", _int.__insecure ? (String(desc.name) === "storage-access" ? "prompt" : "denied") : String(desc.name) === "storage-access" ? ((host("permissionState", "storage-access") === "denied") ? "denied" : g.self === g.top ? "granted" : host("permissionState", "storage-access") || "prompt") : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone|clipboard-read|persistent-storage|window-management)$|network/.test(String(desc.name)) ? host("permissionState", String(desc.name)) || "prompt" : "prompt"));
+      define(st, "_state", _int.__insecure ? (String(desc.name) === "storage-access" ? "prompt" : "denied") : String(desc.name) === "storage-access" ? ((host("permissionState", "storage-access") === "denied") ? "denied" : g.self === g.top ? "granted" : host("permissionState", "storage-access") || "prompt") : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone|clipboard-read|persistent-storage|window-management|local-fonts|idle-detection)$|network/.test(String(desc.name)) ? host("permissionState", String(desc.name)) || "prompt" : "prompt"));
       return Promise.resolve(st);
     }
   }
@@ -5435,7 +5435,12 @@
     showOpenFilePicker() { return Promise.reject(new DOMException("User gesture required", "NotAllowedError")); },
     showSaveFilePicker() { return Promise.reject(new DOMException("User gesture required", "NotAllowedError")); },
     showDirectoryPicker() { return Promise.reject(new DOMException("User gesture required", "NotAllowedError")); },
-    queryLocalFonts() { return Promise.resolve([]); },
+    queryLocalFonts() {
+      if (_int.__insecure || host("permissionState", "local-fonts") !== "granted") {
+        return Promise.reject(new DOMException("Permission denied", "NotAllowedError"));
+      }
+      return Promise.resolve([]);
+    },
     getScreenDetails() {
       if (_int.__insecure || host("permissionState", "window-management") !== "granted") {
         return Promise.reject(new DOMException("Permission denied", "NotAllowedError"));
@@ -5458,6 +5463,33 @@
   })) {
     if (!(k in g)) define(g, k, fn);
   }
+  class IdleDetector extends EventTarget {
+    #user = null;
+    #screen = null;
+    get userState() { return this.#user; }
+    get screenState() { return this.#screen; }
+    static requestPermission() {
+      if (_int.__insecure) return Promise.resolve("denied");
+      return Promise.resolve(host("permissionState", "idle-detection") || "prompt");
+    }
+    start(options = {}) {
+      if (_int.__insecure || host("permissionState", "idle-detection") !== "granted") {
+        return Promise.reject(new DOMException("Idle detection permission denied", "NotAllowedError"));
+      }
+      const threshold = options && options.threshold !== undefined ? Number(options.threshold) : 60000;
+      if (!(threshold >= 60000)) {
+        return Promise.reject(new TypeError("Threshold must be at least 60000 milliseconds."));
+      }
+      if (options && options.signal && options.signal.aborted) {
+        return Promise.reject(options.signal.reason || new DOMException("The operation was aborted.", "AbortError"));
+      }
+      this.#user = "active";
+      this.#screen = "unlocked";
+      return Promise.resolve().then(() => { this.dispatchEvent(new Event("change")); });
+    }
+  }
+  _int.__defineHandlers(IdleDetector.prototype, ["onchange"]);
+  define(g, "IdleDetector", IdleDetector);
 
   // Standard constructible Web API classes
   class SpeechSynthesisUtterance extends EventTarget {
