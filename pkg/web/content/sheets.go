@@ -27,6 +27,12 @@ type sheet struct {
 	rules  []string // if split
 	blocks []*css.Block
 
+	touched bool   // scripts have changed the rules
+	raw     string // the text as it came, if text is another
+	edited  bool   // the developer tools gave it its text,
+	own     string // and this is what its element had
+	ours    bool   // they made it
+
 	imports []*importedSheet // its @import rules
 	first   *css.Block       // the order of layers that stands before them
 	src     *sheetFetch      // how it came; nil if it's not known
@@ -50,6 +56,9 @@ type sheets struct {
 	dirty    bool
 	gen      int
 	imported int // sheets that scripts have a number for
+	watch    []*func()
+	stirred  bool     // watch is to be told of a change
+	ours     []*sheet // of the developer tools
 }
 
 func (p *Page) setSheet(owner *dom.Node, text string) *sheet {
@@ -68,12 +77,14 @@ func (p *Page) newSheet(owner *dom.Node, text string) *sheet {
 	sh := &sheet{owner: owner, text: text, media: media, said: media, gen: s.gen, quirks: quirky(p.Doc)}
 	sh.readHead()
 	s.of[owner] = sh
+	s.stirred = true
 	return sh
 }
 
 // sheetsChanged notes that the styles at n, or in the shadow tree it is in,
 // may differ.
 func (p *Page) sheetsChanged(n *dom.Node) {
+	p.sheets.stirred = true
 	p.stylesDirty = true
 	p.frameDirty = true
 	if n != nil {
@@ -118,10 +129,11 @@ func (p *Page) checkSheets() {
 			delete(p.sheets.of, n)
 			p.styleSeen.drop(n)
 			p.sheets.dirty = p.sheets.dirty || !s.inner
+			p.sheets.stirred = true
 			continue
 		}
 		if n.Tag == "style" {
-			if t := p.styleText(n); t != s.text {
+			if t := p.styleText(n); t != s.given() {
 				p.changeStyle(n, t)
 				continue
 			}
@@ -225,9 +237,6 @@ func (s *sheet) list() []string {
 		s.rules = append(head, slices.DeleteFunc(knownRules(rest), func(r string) bool {
 			return isImport(r) || r != "" && r[0] != '@' && !strings.Contains(r, "{") || len(r) > 8 && strings.EqualFold(r[:8], "@charset")
 		})...)
-		if s.owner == nil {
-			s.text = ""
-		}
 		s.split = true
 		s.blocks = make([]*css.Block, len(s.rules))
 	}
@@ -295,11 +304,14 @@ func (p *Page) loadSheets() {
 	for _, sh := range s.adopted[p.Doc] {
 		add(sh)
 	}
+	for _, sh := range s.ours {
+		add(sh)
+	}
 	p.styler.SetSheets(p.Doc, blocks)
 	for who := range p.motions.moving { // the keyframes may be others
 		p.styler.Tick(who.n)
 	}
-	s.dirty = false
+	s.dirty, s.stirred = false, true
 }
 
 // forget drops the parsed rules.
@@ -325,7 +337,7 @@ func (p *Page) shadowCSS(root *dom.Node) (l []*css.Block) {
 		if n.Tag == "style" {
 			if text := p.styleText(n); sh == nil && importsIn(text) { // they aren't there yet
 				l = append(l, css.NewBlock(text, css.OriginAuthor).OwnedBy(n))
-			} else if sh == nil || sh.text != text {
+			} else if sh == nil || sh.given() != text {
 				sh = p.newSheet(n, text)
 			}
 		}
@@ -407,10 +419,13 @@ func (p *Page) handleSheet(a []any) any {
 		}
 	} else {
 		if owner = p.JSDOM.Node(id); owner == nil || !isConnected(owner) {
+			if op == "insert" && len(a) > 3 && len(knownRules(fmt.Sprint(a[3]))) != 1 {
+				return "SyntaxError"
+			}
 			return nil
 		}
 		if owner.Tag == "style" {
-			if sh = s.of[owner]; sh == nil || sh.text != p.styleText(owner) {
+			if sh = s.of[owner]; sh == nil || sh.given() != p.styleText(owner) {
 				if text := p.styleText(owner); importsIn(text) {
 					p.changeStyle(owner, text)
 				} else {
@@ -459,6 +474,7 @@ func (p *Page) handleSheet(a []any) any {
 		if len(a) > 2 {
 			s.gen++
 			sh.text, sh.split, sh.rules, sh.blocks, sh.gen = fmt.Sprint(a[2]), false, nil, nil, s.gen
+			sh.touched, sh.raw = false, ""
 			changed()
 		}
 	case "insert", "set": // [insert, sheet, index, rule]
@@ -494,7 +510,7 @@ func (p *Page) handleSheet(a []any) any {
 			sh.blocks = append(sh.blocks, nil)
 			copy(sh.blocks[at+1:], sh.blocks[at:])
 		}
-		sh.rules[at], sh.blocks[at] = text[0], nil
+		sh.rules[at], sh.blocks[at], sh.touched = text[0], nil, true
 		changed()
 		return ""
 	case "delete": // [delete, sheet, index]
@@ -507,6 +523,7 @@ func (p *Page) handleSheet(a []any) any {
 		}
 		sh.rules = append(sh.rules[:at], sh.rules[at+1:]...)
 		sh.blocks = append(sh.blocks[:at], sh.blocks[at+1:]...)
+		sh.touched = true
 		changed()
 		return ""
 	case "media":

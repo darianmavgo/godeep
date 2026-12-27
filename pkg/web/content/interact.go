@@ -290,6 +290,9 @@ func (p *Page) LayoutBox(width float64, focused *dom.Node) *layout.Box {
 	if p.sel.stale {
 		p.markSelected()
 	}
+	if p.lights.stale {
+		p.light()
+	}
 	if p.Runtime == nil { // Tick sees to the others
 		p.lookForLazy()
 	}

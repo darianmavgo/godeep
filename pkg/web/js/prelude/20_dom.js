@@ -4715,6 +4715,7 @@
         this.#kept = true;
       }
       this.#sc = sc; this.#so = so; this.#ec = ec; this.#eo = eo;
+      if (ref) _int.__rangeMoved?.();
     }
     _put(sc, so, ec, eo) { this.#set(sc, so, ec, eo); if (this === selected) { if (inPage(sc)) pick(this, backward); else pick(null, false); } }
     // _move is _put for a tree that is about to change.
