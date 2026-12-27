@@ -4,11 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-<<<<<<< HEAD
-1299 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
-=======
-1297 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
->>>>>>> origin/main
+1302 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1591,6 +1587,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Speculative loads | 2026-12-27 04:21 | n/a |  | Speculation rules, what wants a page and what came of its prefetch as Chromium 162 tells it of a local page; a prefetch ends when no rule or link wants it any more, and is in the Network list. Left: prerendering, which Gomium has not; how many prefetches run at a time. |
 | Storage of file pages | 2026-12-27 03:36 | n/a |  | Pages opened from a file keep localStorage, databases, caches and locks together as file:///, as in Chromium 162, and the Application panel shows them. Left: windows opened by a file without an address of their own. |
 | Storage overview | 2026-12-25 10:27 | n/a |  | The Storage view of the Application panel: what a site uses by kind, the quota and a quota of one's own, and Clear site data, as storage_handler.cc of Chromium 162 does it (TestStorageOverview, TestApplicationPanel). Left: storage buckets, trust tokens, and the events for indexedDB and caches. |
+| Tab above the page | 2026-12-27 05:37 | n/a |  | The frontend is attached to a tab with the page under it, and Target.attachToTarget opens more sessions, as Lighthouse and Recorder need. Not pushed before the thread that has target.go has agreed. |
 | Target: a tab brought to the front | 2026-12-27 03:15 |  |  | Target.activateTarget shows the tab that is inspected, in its window, brought to the front; the Service workers panel needs it for its clients. Tested on the PC, not seen on Parallels or the Mac |
 | Target: workers and frames as targets | 2026-12-25 09:51 |  |  | Workers, worklets, service workers, frames of other sites and sandboxed frames are targets of their own on the client's one connection, attached by themselves and held until the tools let them go, as Chromium 162 answered to the same commands. Their requests and the Console, with evaluation in them, come in their own sessions. Shared workers aren't attached there either. Tools that are stuck hold up neither their tab nor other tools, and closing them frees their memory (tests on the PC with local pages). Left: a worker's web sockets are told to the page; breakpoints come with the Debugger; a far frame without scripts isn't held; not seen on Parallels or the Mac |
 | Web app manifest | 2026-12-27 03:14 | n/a |  | The Manifest view of the Application panel: the manifest read as Chromium 162 reads it, with its errors, installability, app id and icon; the answers for 98 local manifests are the same as Chromium's. Left: pictures in the view and the short name of the link need the Network and Sources parts. |
