@@ -493,7 +493,7 @@ func (n *network) response(a *fetch.Answered) map[string]any {
 			safe = "insecure" // taken in spite of its certificate
 		}
 	}
-	if a.Given {
+	if a.Given && strings.HasPrefix(a.URL, "https:") { // there is no certificate
 		safe = "unknown"
 	}
 	shown := joined(a.Header, spelling(a.Protocol))
