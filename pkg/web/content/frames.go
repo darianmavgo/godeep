@@ -54,9 +54,11 @@ type frame struct {
 // frameName is a frame's window.name. It outlives the pages in the frame.
 type frameName struct {
 	mu   sync.Mutex
+	id   string // see Page.FrameID
 	name string
 
-	trail frameTrail
+	trail  frameTrail
+	target *Inspected // while it shows a page of another site
 }
 
 func (n *frameName) get() string {
@@ -293,7 +295,12 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, load, done func()) {
 	if name.trail.lands(address, src.origin, unfinished) {
 		p.joint.push(jointStep{p, n, was, was + 1})
 	}
-	p.closeFrame(n)
+	p.clearFrame(n)
+	if !p.isApart(n, src) {
+		name.unapart()
+	} else if name.target == nil && p.targets != nil {
+		name.target = newInspected(name.frameID(), "iframe", p.targets)
+	}
 	if p.Runtime == nil || p.frameRoom() <= 0 || !src.inherits && p.inItself(src.url) || strings.TrimSpace(src.markup) == "" && src.incoming == nil && XMLType(src.header, nil) == "" {
 		if src.incoming != nil {
 			src.incoming.Stop()
@@ -308,6 +315,9 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, load, done func()) {
 	p.noticeSandbox(n, src)
 	at, _ := url.Parse(src.url)
 	ctx, cancel := context.WithCancel(fetch.WithTopLevel(p.withTop(p.ctxOrBG()), p.top, p.crossSiteFrame || !fetch.SameSite(p.top, at)))
+	if name.target != nil {
+		ctx = fetch.WithInnerWatch(ctx, &name.target.watch)
+	}
 	f := &frame{src: src, cancel: cancel, asked: true, before: before, name: name, load: load, kept: kept}
 	if p.frames == nil {
 		p.frames = map[*dom.Node]*frame{}
@@ -369,6 +379,9 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, load, done func()) {
 func (p *Page) showFrame(n *dom.Node, f *frame, sub *Page) {
 	f.page, f.live = sub, sub
 	sub.shownBy = shownBy{p, n}
+	if sub.inspected != nil {
+		sub.inspected.shows(p, sub)
+	}
 	sub.noJS = sub.noJS || f.src.noScripts
 	if sub.Runtime != nil {
 		if sub.place != nil {
@@ -587,6 +600,13 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 			})
 		},
 	}
+	if t := f.name.target; t != nil {
+		if opt.inspected, opt.outermost = t, p.targets; p.targets.top != nil {
+			opt.outermost = p.targets.top
+		}
+	} else {
+		opt.targets = p.targets
+	}
 	f.signed = nil
 	p.frameSounds(&opt, n, f)
 	return opt
@@ -618,8 +638,27 @@ func (p *Page) shutFrame(n *dom.Node) {
 
 // closeFrame forgets what n shows.
 func (p *Page) closeFrame(n *dom.Node) {
+	if f := p.frames[n]; f != nil {
+		f.name.unapart()
+	}
+	p.clearFrame(n)
+}
+
+// unapart ends the frame as a target of its own.
+func (n *frameName) unapart() {
+	if n != nil {
+		n.target.leaves(false)
+		n.target = nil
+	}
+}
+
+// clearFrame is closeFrame before another page comes into n.
+func (p *Page) clearFrame(n *dom.Node) {
 	delete(p.shut, n)
 	if f := p.frames[n]; f != nil {
+		if f.name != nil {
+			f.name.target.empties()
+		}
 		f.close()
 		delete(p.frames, n)
 		p.tellWatchers()
@@ -638,6 +677,7 @@ func (p *Page) FramesMoved() {
 		if f.page != nil && f.page.Runtime != nil {
 			f.page.takenOut()
 		}
+		f.name.unapart()
 		f.unbridge()
 		if f.page != nil && f.page.Runtime != nil {
 			f.page.Runtime.Leave()
@@ -715,6 +755,7 @@ func (p *Page) fitFrames() {
 		case w <= 2 && h <= 2: // it has done its work. One that has a width yet asks for its height
 			if f.page != nil && !f.asked && !f.used && !f.spoke && !p.ownFrame(n, f.src) { // one that has sent a message may get an answer
 				f.unbridge()
+				f.name.target.empties()
 				_ = f.page.Close()
 				f.page = nil
 			}

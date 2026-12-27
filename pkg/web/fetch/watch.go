@@ -38,6 +38,8 @@ type Watch struct {
 	extra   atomic.Pointer[http.Header]
 	direct  atomic.Bool
 	first   []*string // see First
+
+	around atomic.Pointer[Watch] // see WithInnerWatch
 }
 
 // First has each document from now on run source before its own scripts, until stop
@@ -239,6 +241,16 @@ func WithWatch(ctx context.Context, w *Watch) context.Context {
 // WithWatchOf is ctx with the requests made with it told to who is told of those of from.
 func WithWatchOf(ctx, from context.Context) context.Context {
 	w, _ := from.Value(watchKey{}).(*Watch)
+	return WithWatch(ctx, w)
+}
+
+// WithInnerWatch is WithWatch for a part of what ctx belongs to that has a Watch of
+// its own, such as a worker of a page: what it requests is told to w alone, but w shows
+// the Network of the Watch around it unless it has one.
+func WithInnerWatch(ctx context.Context, w *Watch) context.Context {
+	if out, _ := ctx.Value(watchKey{}).(*Watch); out != w {
+		w.around.Store(out)
+	}
 	return WithWatch(ctx, w)
 }
 

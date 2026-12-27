@@ -136,6 +136,9 @@ type Options struct {
 	// Prepare, if set, runs in the page's empty script engine before its own scripts
 	// do: a page of the browser itself gets its functions there. Frames don't have it.
 	Prepare    func(*Page) error
+	targets    *targets      // of the page around a frame of its site, which shares them
+	outermost  *targets      // of the tab's page, for a frame of another site
+	inspected  *Inspected    // that frame
 	request    string        // see Page.Request; for a frame
 	frameCount *atomic.Int32 // frames in the tab; nil for its page
 	joint      *joint        // as frameCount
@@ -560,6 +563,9 @@ type Page struct {
 	pressed                               []*dom.Node                // what the mouse button is held on, and what that is in
 	ring                                  focusRing                  // whether the focus shows
 	pointer                               pointerState               // native mouse position and hover target
+
+	targets   *targets   // see targets.go; nil in a page that is never shown
+	inspected *Inspected // the frame it is in, if that is of another site
 }
 
 // Render loads raw (an http(s) URL, a file URL, or a filesystem path) and
@@ -988,6 +994,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		onSocket:            opt.onSocket,
 		Failure:             opt.Failure,
 		prepare:             opt.Prepare,
+		targets:             opt.targets,
+		inspected:           opt.inspected,
 		request:             opt.requested(),
 		frameCount:          cmp.Or(opt.frameCount, new(atomic.Int32)),
 		opaque:              opt.Opaque,
@@ -997,6 +1005,10 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		visit:               opt.Visit,
 		spawn:               spawner(opt.Spawn),
 	}
+	if out.targets == nil {
+		out.targets = &targets{top: opt.outermost}
+	}
+	out.targets.visits(origin)
 	if out.joint.page == nil {
 		out.joint.page = out
 	}
