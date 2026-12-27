@@ -52,7 +52,7 @@ func (b *Box) hit(x, pageY, off float64, v View) *dom.Node {
 	}
 	y := pageY - off
 	inside := b.contains(x, y)
-	visible := b.Style == nil || takesMouse(b.Style)
+	visible := b.Style == nil || v.takes(b.Style)
 	if inside || !b.Clips() {
 		if n := b.hitFlow(x, pageY, off, visible, v); n != nil {
 			return n
@@ -75,9 +75,9 @@ func (b *Box) hit(x, pageY, off float64, v View) *dom.Node {
 	return nil
 }
 
-// takesMouse reports whether what has the style st can be under the mouse.
-func takesMouse(st *css.Style) bool {
-	return st.Visibility != "hidden" && st.Visibility != "collapse" && st.PointerEvents != "none"
+// takes reports whether what has the style st can be under the mouse.
+func (v *View) takes(st *css.Style) bool {
+	return st.Visibility != "hidden" && st.Visibility != "collapse" && (v.All || st.PointerEvents != "none")
 }
 
 // part is what of the drawing n, which is w by h, is at x, y of it.
@@ -108,7 +108,7 @@ func (b *Box) hitFlow(x, pageY, off float64, visible bool, v View) *dom.Node {
 					return n
 				}
 			}
-			if st := r.Style; st == nil && visible || st != nil && takesMouse(st) {
+			if st := r.Style; st == nil && visible || st != nil && v.takes(st) {
 				return r.Node
 			}
 		}

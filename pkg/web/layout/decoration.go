@@ -7,6 +7,7 @@ import (
 
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
+	skia "godeep/pkg/web/raster"
 )
 
 // Decor are lines that an element draws along the text in it.
@@ -34,7 +35,12 @@ func (e *engine) decorated(n *dom.Node, st *css.Style, inline bool, rise float64
 	if d.Lines == 0 {
 		return lines
 	}
-	face := e.styleFace(st)
+	return append(lines[:len(lines):len(lines)], decorOf(st, e.styleFace(st), rise))
+}
+
+// decorOf are those that st has, along text in face.
+func decorOf(st *css.Style, face *skia.Face, rise float64) Decor {
+	d := &st.Decoration
 	own := Decor{Lines: d.Lines, Style: d.Style, Color: st.Color, Ascent: face.Ascent, Skip: !st.InkThrough, rise: rise}
 	if d.HasColor {
 		own.Color = d.Color
@@ -48,7 +54,7 @@ func (e *engine) decorated(n *dom.Node, st *css.Style, inline bool, rise float64
 	if v, ok := css.Resolve(st.UnderlineOffset, st.FontSize, st.FontSize); ok && st.UnderlineOffset.Unit != css.UnitAuto {
 		own.Under = v
 	}
-	return append(lines[:len(lines):len(lines)], own)
+	return own
 }
 
 // look is how text differs from plain text by the elements it is in.

@@ -88,7 +88,7 @@ func (s Selector) Spec() [3]int {
 			}
 		}
 	}
-	if s.PseudoElem != "" {
+	if s.PseudoElem != "" && s.PseudoElem != litAny {
 		spec[1] += strings.Count(s.PseudoElem, ":") // the states of a scroll bar
 		spec[2]++
 	}
@@ -457,6 +457,20 @@ func (p *selParser) compound() (Compound, string, error) {
 					return c, "", errSel
 				} else if part := partName(name); part != "" {
 					name = part
+				}
+				if name == "highlight" && pseudoElem == "" {
+					name, ok := p.highlight()
+					if !ok {
+						return c, "", errSel
+					}
+					pseudoElem = name
+					continue
+				}
+				if isLit(name) && pseudoElem == "" && p.peek() != '(' {
+					if pseudoElem = p.foundMark(name); !p.litEnds() {
+						return c, "", errSel
+					}
+					continue
 				}
 				if (name == "before" || name == "after" || name == "placeholder" || name == "marker" || name == "backdrop" || name == "selection" || name == "first-line" || name == "first-letter" || partName(name) != "" || barParts[name]) && pseudoElem == "" && p.peek() != '(' {
 					pseudoElem = name

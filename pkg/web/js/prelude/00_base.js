@@ -150,7 +150,7 @@
         timers.delete(l);
         line("timeEnd", "debug", l + ": " + since(from), []);
       },
-      timeStamp: (...a) => { labelOf(a); },
+      timeStamp: (...a) => { labelOf(a); if (rec !== null && a.length) rec("stamp", ...a); },
     };
   };
   const theConsole = Object.assign(Object.create({}), consoleOf(""), {
@@ -205,9 +205,14 @@
     if (rejection("unhandledrejection", promise, reason)) uncaught(__caught(reason, true), reason, "Uncaught (in promise) ", promise);
   };
   _int.__rejectionHandled = (promise, reason) => { rejection("rejectionhandled", promise, reason); };
+  let rec = null; // see trace.go
   const guard = (fn, thisArg, args) => {
-    try { return fn.apply(thisArg, args); } catch (e) { _int.__reportErrorOf(fn, e); } finally { __checkpoint(); }
+    if (rec !== null) rec("call", fn);
+    try { return fn.apply(thisArg, args); } catch (e) { _int.__reportErrorOf(fn, e); } finally { if (rec !== null) rec("end"); __checkpoint(); }
   };
+  const { __trace } = g, recorders = [(f) => { rec = f; }];
+  _int.__recorder = (f) => { recorders.push(f); };
+  _int.__record = (on) => { for (const f of recorders) f(on ? __trace : null); };
   _int.__guard = guard;
 
   // timers

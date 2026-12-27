@@ -208,10 +208,13 @@ type Session struct {
 	page   *content.Page
 	parts  map[string]Part
 	run    *scripts // the part for Runtime
+	device *emulation
 	nodes  *Nodes
 	over   bool
 	files  streams
 	direct atomic.Pointer[Commands] // of all parts, by their whole names
+
+	overlay *Overlay
 
 	mu     sync.Mutex // for send: messages go one at a time, in order
 	closed bool

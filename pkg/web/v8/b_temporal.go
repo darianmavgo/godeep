@@ -2418,13 +2418,13 @@ func (iso *Isolate) installNow(t *temporalClasses, ns *value.Object) {
 	ns.Define("Now", value.FromObject(now), value.HiddenFlags)
 	iso.tag(now, "Temporal.Now")
 	clock := func() *big.Int { return msToNs(float64(time.Now().UnixMilli())) }
-	iso.method(now, "timeZoneId", 0, func(Ctx, V, []V) (V, error) { return str(hostZone()), nil })
+	iso.method(now, "timeZoneId", 0, func(Ctx, V, []V) (V, error) { return str(iso.zoneName()), nil })
 	iso.method(now, "instant", 0, func(Ctx, V, []V) (V, error) { return t.instant.make(&tInstant{clock()}), nil })
 	local := func(name string, mk func(z *tZoned) V) {
 		iso.method(now, name, 0, func(_ Ctx, _ V, a []V) (V, error) {
 			v := arg(a, 0)
 			if v.Kind() == kindUndef {
-				v = str(hostZone())
+				v = str(iso.zoneName())
 			}
 			z, err := iso.toZone(v)
 			if err != nil {
