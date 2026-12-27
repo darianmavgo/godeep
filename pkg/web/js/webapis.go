@@ -35,7 +35,7 @@ func (r *Runtime) initWebAPIHost() {
 			if math.IsNaN(ms) || math.IsInf(ms, 0) {
 				return nil, nil
 			}
-			_, offSec := time.UnixMilli(int64(ms)).In(time.Local).Zone()
+			_, offSec := time.UnixMilli(int64(ms)).In(r.localZone()).Zone()
 			return -offSec / 60, nil
 		case "medias":
 			out := []any{}

@@ -22,6 +22,7 @@ func (p *Page) debugAddress() string {
 }
 
 func (p *Page) logLoad(step string) {
+	p.traceLoad(step)
 	if l := p.fetcher.Debug(); l.On() && !p.blank { // Chromium tells nobody of it
 		l.Add(debuglog.Load, step+"; "+p.debugAddress())
 	}
