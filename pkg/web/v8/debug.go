@@ -53,6 +53,8 @@ type Debugged struct {
 	Compiled func(s *Script)
 	// Failed is one with a mistake, that will never run.
 	Failed func(s *Script)
+	// Refused is the error of a breakpoint's condition. It may be nil.
+	Refused func(err error)
 	// Skips reports whether steps don't stop at a place, and Ignored whether they
 	// don't stop anywhere in a function. Both may be nil.
 	Skips   func(s *Script, line, column int) bool
@@ -119,6 +121,7 @@ type Debugger struct {
 	cfg     TierConfig
 	careful bool
 	scripts map[*Script]*debugScript
+	natives map[*value.Function]*stopped
 	inside  int // the debugger runs something itself
 	quiet   int // see Quietly
 	next    Step
@@ -157,6 +160,7 @@ func (iso *Isolate) Debug() *Debugger {
 		d := &Debugger{iso: iso, cfg: iso.cfg, scripts: map[*Script]*debugScript{}, step: StepNone, next: StepNone}
 		d.clearStepping()
 		iso.dbg = d
+		iso.listen()
 		iso.cfg.SparkplugThreshold = 0 // every function gets a copy of its code
 	}
 	return iso.dbg
@@ -172,8 +176,10 @@ func (d *Debugger) Close() {
 		ba.Restore()
 	}
 	d.scripts = nil
+	d.offNative(0)
 	if d.iso.dbg == d {
 		d.iso.dbg, d.iso.cfg = nil, d.cfg
+		d.iso.listen()
 	}
 }
 
@@ -194,6 +200,7 @@ func (d *Debugger) Tune() {
 		for _, s := range d.scripts {
 			on = on || len(s.breaks) > 0
 		}
+		on = on || len(d.natives) > 0
 	}
 	if on == d.careful {
 		return
@@ -350,7 +357,7 @@ func innermost(i *ignition.DebugInfo, at int) *ignition.DebugInfo {
 func settable(i *ignition.DebugInfo) (l []ignition.Break) {
 	i.Prepare()
 	for _, b := range i.Breaks {
-		if b.Kind != ignition.BreakSuspend {
+		if b.Kind != ignition.BreakSuspend && !(b.Kind == ignition.BreakReturn && i.Part()) {
 			l = append(l, b)
 		}
 	}
@@ -381,7 +388,7 @@ func within(i *ignition.DebugInfo, from, to int) (l []*ignition.DebugInfo) {
 	i.Prepare()
 	l = append(l, i)
 	for _, k := range i.Kids() {
-		if k.To > k.Start && k.Start < to && from < k.To {
+		if k.To > k.Start && k.Start < to && from <= k.To { // an arrow function returns there
 			l = append(l, within(k, from, to)...)
 		}
 	}
@@ -423,15 +430,14 @@ func (d *Debugger) SetBreakpoint(s *Script, p Spot, condition string) *Breakpoin
 
 // SetFunctionBreakpoint sets one where fn begins.
 func (d *Debugger) SetFunctionBreakpoint(fn *value.Function, condition string) *Breakpoint {
-	ba, _ := fn.Bytecode.(*ignition.BytecodeArray)
-	if ba == nil {
-		return nil
+	if foreign(fn) {
+		return d.onNative(fn, condition)
 	}
-	i := d.info(ba)
+	i := d.info(fn.Bytecode.(*ignition.BytecodeArray))
 	if i == nil {
 		return nil
 	}
-	return d.set(ba.Src(), i, breakable(i, 0), condition)
+	return d.set(fn.Bytecode.(*ignition.BytecodeArray).Src(), i, breakable(i, 0), condition)
 }
 
 func (d *Debugger) set(s *Script, i *ignition.DebugInfo, at int, condition string) *Breakpoint {
@@ -470,6 +476,7 @@ func (b *Breakpoint) Place() Spot { return placeAt(b.Script, b.At) }
 
 // RemoveBreakpoint takes one away.
 func (d *Debugger) RemoveBreakpoint(id int) {
+	d.offNative(id)
 	for _, x := range d.scripts {
 		n := slices.IndexFunc(x.breaks, func(b *Breakpoint) bool { return b.ID == id })
 		if n < 0 {
@@ -758,6 +765,11 @@ func (iso *Isolate) Stopped(ctx Ctx, c *ignition.CallInfo, statement bool) error
 		d.prepare(c, StepOut)
 		return nil
 	}
+	if ba.Part && b.Kind == ignition.BreakReturn && step != StepNone { // on with what it is a part of
+		d.clearStepping()
+		d.prepare(c, StepOut)
+		return nil
+	}
 	stop := false
 	switch step {
 	case StepNone:
@@ -806,9 +818,14 @@ func (iso *Isolate) Stopped(ctx Ctx, c *ignition.CallInfo, statement bool) error
 
 // holds evaluates a breakpoint's condition.
 func (d *Debugger) holds(ctx Ctx, c *ignition.CallInfo, condition string) bool {
+	was := d.at
+	d.at = c // for the place that an error gets
 	d.inside++
-	defer func() { d.inside-- }()
+	defer func() { d.at = was; d.inside-- }()
 	v, err := d.frame(c).Eval(ctx, condition, nil)
+	if err != nil && d.On.Refused != nil && d.iso.Check(ctx) == nil {
+		d.On.Refused(err)
+	}
 	return err == nil && v.Truthy()
 }
 
@@ -827,6 +844,13 @@ func (d *Debugger) PauseNow(ctx Ctx, why Reasons) error {
 func (d *Debugger) Quietly(fn func()) {
 	d.quiet++
 	defer func() { d.quiet-- }()
+	fn()
+}
+
+// Unbroken runs fn, in which nothing stops (DisableBreak).
+func (d *Debugger) Unbroken(fn func()) {
+	d.inside++
+	defer func() { d.inside-- }()
 	fn()
 }
 
@@ -1014,6 +1038,9 @@ func (d *Debugger) catcher(p *value.JSPromise, rejection bool) (caught bool, kin
 	for x := d.iso.top; x != nil; x = x.Up {
 		ba := codeOf(x)
 		if ba != nil && ba.Internal() {
+			if x.Up == d.iso.jobBase && ba.Name == "microtask" { // of queueMicrotask, where no promise is
+				job = nil
+			}
 			continue
 		}
 		at := d.predict(x)
@@ -1111,6 +1138,9 @@ func (d *Debugger) leads(p, next *value.JSPromise) {
 // Throws is Debug::OnThrow.
 func (iso *Isolate) Throws(ctx Ctx, c *ignition.CallInfo, e *ignition.JSException) error {
 	d := iso.dbg
+	if iso.thrownFrom > 0 && e.Stack == nil && e.Code == codeOf(c) && !(e.Val.Kind() == value.KindObject && traceOf(e.Val.Obj()) != nil) {
+		e.Stack = &trace{sites: iso.capture(iso.thrownFrom, 0, nil), led: iso.LedHere()}
+	}
 	if d == nil || d.inside > 0 || d.top() != c {
 		if d != nil && d.inside == 0 {
 			e.Told = false // it is told of when it reaches a function of the page
@@ -1138,8 +1168,11 @@ func (d *Debugger) exception(ctx Ctx, c *ignition.CallInfo, e *ignition.JSExcept
 	if !d.Caught && !d.Uncaught || d.quiet > 0 {
 		return nil
 	}
-	caught, kind, shown := d.catcher(of, rejection)
-	caught = caught || e.At != nil && e.At.Source != nil // V8 takes a script that can't be compiled for caught
+	caught, kind, shown := d.catcher(of, rejection || e.Promised)
+	if e.Promised {
+		kind = caughtByPromise
+	}
+	caught = caught || e.At != nil && e.At.Source != nil && d.typed() // V8 has that of eval for caught there
 	if !shown || caught && !d.Caught || !caught && !d.Uncaught {
 		return nil
 	}
@@ -1158,6 +1191,16 @@ func (d *Debugger) exception(ctx Ctx, c *ignition.CallInfo, e *ignition.JSExcept
 		d.next = next
 	}
 	return err
+}
+
+// typed reports whether what runs was typed at the console.
+func (d *Debugger) typed() bool {
+	c := d.iso.top
+	for c != nil && c.Up != nil {
+		c = c.Up
+	}
+	ba := codeOf(c)
+	return ba != nil && ba.Src() != nil && ba.Src().Name == ""
 }
 
 // pauseKeeping is pause for an exception, which doesn't end a step by itself.

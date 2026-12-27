@@ -11,6 +11,14 @@ type Sizer struct {
 	last  uintptr // the page asked for last, and its bits
 	bits  *[pageBits / 64]uint64
 	todo  [][]Value
+
+	// Found is told of each thing that has a prototype, if it is set, with that.
+	Found func(v Value, proto *Object)
+	// Keyed is told of the entries of the weak map In, if that is set.
+	Keyed func(k, v Value)
+	In    *JSWeakMap
+	// Closed says which functions are not looked into.
+	Closed func(f *Function) bool
 }
 
 const (
@@ -166,7 +174,7 @@ func (s *Sizer) value(v Value) {
 		}
 	case *Symbol:
 		if s.first(reflect.ValueOf(p).Pointer(), 128) {
-			s.weak(p.weak)
+			s.weak(p.weak, v)
 		}
 	case *bigBox:
 		if s.first(reflect.ValueOf(p).Pointer(), 48) {
@@ -178,6 +186,9 @@ func (s *Sizer) value(v Value) {
 func (s *Sizer) object(o *Object) {
 	if o == nil || !s.first(reflect.ValueOf(o).Pointer(), objectSize) {
 		return
+	}
+	if s.Found != nil && o.FnOwner == nil && o.ArrOwner == nil {
+		s.Found(FromObject(o), o.Proto)
 	}
 	s.Bytes += uint64(cap(o.Slots)) * valueSize
 	if o.Shape != nil && o.Shape.dict && s.first(reflect.ValueOf(o.Shape).Pointer(), sizeOf[Shape]()) {
@@ -196,7 +207,7 @@ func (s *Sizer) object(o *Object) {
 	if o.ArrOwner != nil {
 		s.one(FromArray(o.ArrOwner))
 	}
-	s.weak(o.weak)
+	s.weak(o.weak, FromObject(o))
 	switch d := o.Data.(type) {
 	case nil:
 	case *JSMap:
@@ -248,6 +259,9 @@ func (s *Sizer) array(a *Array) {
 	if !s.first(reflect.ValueOf(a).Pointer(), arraySize) {
 		return
 	}
+	if s.Found != nil {
+		s.Found(FromArray(a), a.Proto)
+	}
 	s.Bytes += uint64(cap(a.Elements)) * valueSize
 	s.push(a.Elements)
 	if a.Props != nil {
@@ -256,14 +270,19 @@ func (s *Sizer) array(a *Array) {
 	if a.Proto != nil {
 		s.one(FromObject(a.Proto))
 	}
-	s.weak(a.weak)
+	s.weak(a.weak, FromArray(a))
 }
 
 func (s *Sizer) function(f *Function) {
 	if !s.first(reflect.ValueOf(f).Pointer(), functionSize) {
 		return
 	}
-	s.Env(f.ClosureEnv)
+	if s.Found != nil {
+		s.Found(FromFunc(f), f.proto())
+	}
+	if s.Closed == nil || !s.Closed(f) {
+		s.Env(f.ClosureEnv)
+	}
 	if f.Props != nil {
 		s.one(FromObject(f.Props))
 	}
@@ -278,7 +297,15 @@ func (s *Sizer) function(f *Function) {
 		s.one(b.This)
 		s.push(b.Args)
 	}
-	s.weak(f.weak)
+	s.weak(f.weak, FromFunc(f))
+}
+
+// proto is the prototype of f, or nil if it has the one that all have.
+func (f *Function) proto() *Object {
+	if f.Props == nil {
+		return nil
+	}
+	return f.Props.Proto
 }
 
 // Env counts the variables of a scope and of those around it.
@@ -295,9 +322,14 @@ func (s *Sizer) Env(e *Env) {
 	}
 }
 
-func (s *Sizer) weak(t *weakTable) {
+func (s *Sizer) weak(t *weakTable, of Value) {
 	if t == nil {
 		return
+	}
+	if s.In != nil {
+		if i := t.find(s.In.id); i >= 0 {
+			s.Keyed(of, t.list[i].val)
+		}
 	}
 	s.Bytes += uint64(cap(t.list)) * sizeOf[weakEntry]()
 	for _, e := range t.list {

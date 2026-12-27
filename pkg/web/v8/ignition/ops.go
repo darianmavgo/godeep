@@ -30,6 +30,12 @@ type JSException struct {
 	At *Place
 	// Told: the debugger has been told of it.
 	Told bool
+	// Promised: a built-in function threw it that makes the exceptions of others rejections.
+	Promised bool
+	// Again: it is thrown again for an await, which leaves nothing to say of where.
+	Again bool
+	// Stack is where a value that is no error was thrown, if somebody wants to know.
+	Stack any
 }
 
 // Place is a position in a script. Lines and columns count from 1.

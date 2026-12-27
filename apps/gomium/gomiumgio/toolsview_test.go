@@ -782,7 +782,9 @@ func TestToolsDevice(t *testing.T) {
 	for i := range 6 {
 		r.pointer(pointer.Move, cx, cy-float32(10*(i+1)), pointer.ButtonPrimary)
 		r.frame(16*time.Millisecond, r.win.Frame)
+		time.Sleep(16 * time.Millisecond)
 	}
+	time.Sleep(60 * time.Millisecond) // it rests, and flings nothing
 	r.pointer(pointer.Release, cx, cy-60, 0)
 	settled()
 	if got, _ := strconv.ParseFloat(r.eval(`String(scrollY)`), 64); math.Abs(got-(60/k-8)) > 1 { // less what a finger may move and still tap

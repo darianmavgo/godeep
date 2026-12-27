@@ -3,10 +3,12 @@ package devtools
 import (
 	"context"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"hash/crc32"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"godeep/pkg/web/content"
@@ -24,7 +26,10 @@ import (
 var worldScript string
 
 // apart is a script that every new document runs in a world of its own.
-type apart struct{ source, world string }
+type apart struct {
+	source, world string
+	api           bool // with the functions of the console
+}
 
 // binding is a function that scripts have to tell the client something.
 type binding struct {
@@ -56,7 +61,7 @@ func (r *scripts) newWorld(p *content.Page, in *v8.Inspector) *world {
 	if r.stack != 0 {
 		p.Runtime.SetStackSize(r.stack)
 	}
-	return &world{id: r.worlds, page: p, in: in, objects: map[int]object{}, groups: map[string][]int{}, next: &r.objects, on: &r.on, bound: map[string]func(string){}}
+	return &world{id: r.worlds, by: r, page: p, in: in, objects: map[int]object{}, groups: map[string][]int{}, next: &r.objects, on: &r.on, bound: map[string]func(string){}}
 }
 
 // other finds the isolated world of that name in p, or makes it.
@@ -76,11 +81,12 @@ func (r *scripts) other(p *content.Page, name string) (*world, error) {
 	err = w.do(true, 0, func(ctx context.Context) {
 		iso := w.in.Isolate
 		var pair value.Value
-		if pair, failed = iso.EvalInternal(ctx, worldScript, "devtools-world"); failed != nil {
+		names, _ := json.Marshal(iso.Natives())
+		if pair, failed = iso.EvalInternal(ctx, strings.TrimSpace(worldScript)+"("+string(names)+")", "devtools-world"); failed != nil {
 			return
 		}
-		if l := pair; l.Kind() == value.KindArray && len(l.Arr().Elements) == 2 {
-			w.global, w.own = l.Arr().Elements[0], l.Arr().Elements[1].Obj()
+		if l := pair; l.Kind() == value.KindArray && len(l.Arr().Elements) == 3 {
+			w.global, w.own, w.scope = l.Arr().Elements[0], l.Arr().Elements[1].Obj(), l.Arr().Elements[2]
 		} else {
 			failed = errors.New("Could not create isolated world")
 		}
@@ -124,7 +130,12 @@ func (r *scripts) runApart(a apart, p *content.Page) error {
 		return err
 	}
 	var failed error
-	err = w.do(false, 0, func(ctx context.Context) { _, _, failed = w.run(ctx, a.source, false) }, func() {
+	err = w.do(false, 0, func(ctx context.Context) {
+		if a.api {
+			defer r.lend(ctx, w)()
+		}
+		_, _, failed = w.run(ctx, a.source, false)
+	}, func() {
 		if failed != nil {
 			if _, d, err := w.thrown(failed, ""); err == nil && r.on {
 				r.s.Event("Runtime.exceptionThrown", map[string]any{"timestamp": ms(time.Now()), "exceptionDetails": d})
@@ -136,8 +147,8 @@ func (r *scripts) runApart(a apart, p *content.Page) error {
 
 // addApart has new documents run a script in a world of its own, and with now the one
 // shown too. It returns what ends that.
-func (r *scripts) addApart(source, world string, now bool) (stop func(), err error) {
-	a := &apart{source, world}
+func (r *scripts) addApart(in apart, now bool) (stop func(), err error) {
+	a := &in
 	r.aparts = append(r.aparts, a)
 	if now && r.s.page != nil {
 		err = r.runApart(*a, r.s.page)
@@ -172,7 +183,7 @@ func (w *world) run(ctx context.Context, src string, repl bool) (v value.Value, 
 	if err != nil {
 		return v, false, err
 	}
-	v, err = w.in.Call(ctx, f, value.Undefined(), []value.Value{w.global})
+	v, err = w.in.Call(ctx, f, value.Undefined(), []value.Value{w.scope})
 	return v, false, err
 }
 

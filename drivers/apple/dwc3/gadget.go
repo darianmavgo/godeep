@@ -921,7 +921,12 @@ func runGadget(ctx context.Context, r mmio.Regs, a *dma.Allocator, g *Gadget) er
 	}
 	defer x.stop()
 	g.setState("waiting for the host")
-	t := time.NewTicker(time.Millisecond)
+	const (
+		pollConnected = time.Millisecond
+		pollIdle      = 25 * time.Millisecond
+	)
+	fast := false
+	t := time.NewTicker(pollIdle)
 	defer t.Stop()
 	for {
 		select {
@@ -930,6 +935,14 @@ func runGadget(ctx context.Context, r mmio.Regs, a *dma.Allocator, g *Gadget) er
 			return nil
 		case <-t.C:
 			x.poll()
+			if up := g.linkUp.Load(); up != fast {
+				fast = up
+				if fast {
+					t.Reset(pollConnected)
+				} else {
+					t.Reset(pollIdle)
+				}
+			}
 		}
 	}
 }

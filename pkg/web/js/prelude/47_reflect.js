@@ -57,6 +57,7 @@
   };
   const texts = (s) => s.split(" ").map((p) => [p]);
   const color = (s) => s.split(" ").map((p) => [p, "legacy"]);
+  const policies = ["no-referrer", "origin", "no-referrer-when-downgrade", "origin-when-cross-origin", "unsafe-url", "same-origin", "strict-origin", "strict-origin-when-cross-origin"];
   const priority = ["fetchPriority", "word", "fetchpriority", ["high", "low", "auto"], "auto"];
   const lazy = ["loading", "word", "loading", ["lazy", "eager", "auto"], "auto"];
   add("HTMLElement", [["dir", "word", "dir", ["ltr", "rtl", "auto"]], ["enterKeyHint", "word", "enterkeyhint", ["enter", "done", "go", "next", "previous", "search", "send"]], ["inputMode", "word", "inputmode", ["none", "text", "tel", "url", "email", "numeric", "decimal", "search"]],
@@ -68,7 +69,7 @@
   const cors = ["crossOrigin", "named", "crossorigin", { "": "anonymous", anonymous: "anonymous", "use-credentials": "use-credentials" }, null, "anonymous"];
   for (const n of ["HTMLImageElement", "HTMLLinkElement", "HTMLScriptElement", "HTMLMediaElement", "SVGImageElement"]) add(n, [cors]);
   add("HTMLAnchorElement", texts("charset coords name rev shape hrefTranslate"));
-  add("HTMLAreaElement", [...texts("alt coords shape target download ping rel"), ["noHref", "bool"]]);
+  add("HTMLAreaElement", [["referrerPolicy", "word", "referrerpolicy", policies], ...texts("alt coords shape target download ping rel"), ["noHref", "bool"]]);
   add("HTMLBRElement", [["clear"]]);
   add("HTMLBodyElement", [["background"], ...color("text link vLink aLink bgColor")]);
   add("HTMLButtonElement", [["formNoValidate", "bool"], ["formTarget"], ["formEnctype", "word", "formenctype", ["application/x-www-form-urlencoded", "multipart/form-data", "text/plain"], "", "application/x-www-form-urlencoded"], ["formMethod", "word", "formmethod", ["get", "post", "dialog"], "", "get"], ["name"]]);
@@ -91,7 +92,7 @@
   add("HTMLInputElement", [...texts("align useMap accept alt dirName pattern placeholder step min max formTarget"), ["formNoValidate", "bool"], ["readOnly", "bool"], ["required", "bool"], ["multiple", "bool"]]);
   add("HTMLLIElement", [["value", "long"], ["type"]]);
   add("HTMLLegendElement", [["align"]]);
-  add("HTMLLinkElement", [...texts("charset rev target hreflang media type integrity"), priority]);
+  add("HTMLLinkElement", [...texts("charset rev target hreflang media type integrity imageSizes imageSrcset"), priority]);
   add("HTMLMapElement", [["name"]]);
   add("HTMLMarqueeElement", [...texts("behavior bgColor direction height width"), ["hspace", "ulong"], ["vspace", "ulong"], ["trueSpeed", "bool"], ["scrollAmount", "ulong", "scrollamount", 6], ["scrollDelay", "ulong", "scrolldelay", 85]]);
   add("HTMLMenuElement", [["compact", "bool"]]);
@@ -117,6 +118,8 @@
   add("HTMLTableSectionElement", [["align"], ["ch", "text", "char"], ["chOff", "text", "charoff"], ["vAlign"]]);
   add("HTMLTemplateElement", [["shadowRootMode", "word", "shadowrootmode", ["open", "closed"]], ["shadowRootDelegatesFocus", "bool"], ["shadowRootClonable", "bool"], ["shadowRootSerializable", "bool"]]);
   add("HTMLTextAreaElement", [["dirName"], ["placeholder"], ["wrap"], ["readOnly", "bool"], ["required", "bool"]]);
+  add("SVGAElement", [["referrerPolicy", "word", "referrerpolicy", policies], ...texts("download hreflang rel type")]);
+  add("SVGStyleElement", texts("media title type"));
   add("HTMLTimeElement", [["dateTime"]]);
   add("HTMLTrackElement", [["src", "url"], ["srclang"], ["label"], ["default", "bool"], ["kind", "word", "kind", ["subtitles", "captions", "descriptions", "chapters", "metadata"], "subtitles", "metadata"]]);
   add("HTMLUListElement", [["compact", "bool"], ["type"]]);

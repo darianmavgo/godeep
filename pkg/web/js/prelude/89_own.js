@@ -56,5 +56,5 @@
   };
   for (const name in none) for (const k of none[name].split(" ")) del(g[name]?.prototype, k);
   for (const k of ("CSS2Properties PERSISTENT TEMPORARY VTTRegion oncopy oncut onpaste " + clip + focus + full).split(" ")) del(g, k);
-  for (const name of ["HTMLInputElement", "HTMLButtonElement"]) for (const k of ["autofocus", "inputMode"]) if (k in (g.HTMLElement?.prototype || {})) del(g[name].prototype, k);
+  for (const name of ["HTMLInputElement", "HTMLButtonElement", "HTMLSelectElement", "HTMLTextAreaElement"]) for (const k of ["autofocus", "inputMode"]) if (k in (g.HTMLElement?.prototype || {})) del(g[name].prototype, k);
 })();

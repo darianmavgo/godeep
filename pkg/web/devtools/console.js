@@ -7,36 +7,50 @@
   const api = { __proto__: null };
   const add = (name, args, f) => {
     defineProperty(f, "name", { value: name, configurable: true });
+    if (args === null) {
+      api[name] = f; // one of V8's
+      return;
+    }
     f.toString = { toString() { return "function " + name + "(" + args + ") { [Command Line API] }"; } }.toString;
     defineProperty(f, "toString", { enumerable: false });
     api[name] = f;
   };
-  add("dir", "value", (...a) => dir(...a));
-  add("dirxml", "value", (...a) => dirxml(...a));
-  add("profile", "title", (...a) => profile(...a));
-  add("profileEnd", "title", (...a) => profileEnd(...a));
-  add("clear", "", () => clear());
-  add("table", "data, [columns]", (...a) => table(...a));
-  add("keys", "object", (o) => (isObject(o) ? Object.keys(o) : []));
-  add("values", "object", (o) => (isObject(o) ? Object.keys(o).map((k) => o[k]) : []));
-  add("inspect", "object", (...a) => { if (a.length) ask("inspect", a[0], isObject(a[1]) && a[1].focus === false); return a[0]; });
-  add("copy", "value", (...a) => { if (a.length) ask("copy", a[0]); });
-  add("queryObjects", "constructor", (...a) => {
+  add("dir", null, (...a) => dir(...a));
+  add("dirxml", null, (...a) => dirxml(...a));
+  add("profile", null, (...a) => profile(...a));
+  add("profileEnd", null, (...a) => profileEnd(...a));
+  add("clear", null, () => clear());
+  add("table", null, (...a) => table(...a));
+  add("keys", null, (o) => (isObject(o) ? Object.keys(o) : []));
+  add("values", null, (o) => (isObject(o) ? Object.keys(o).map((k) => o[k]) : []));
+  add("inspect", null, (...a) => { if (a.length) ask("inspect", a[0], isObject(a[1]) && a[1].focus === false); return a[0]; });
+  add("copy", null, (...a) => { if (a.length) ask("copy", a[0]); });
+  add("queryObjects", null, (...a) => {
     if (!a.length) return;
     let o = a[0];
     if (typeof o === "function" && isObject(o.prototype)) o = o.prototype;
     ask("queryObjects", o);
   });
   const only = (f, g) => { if (typeof f === "function") g(f); };
-  add("debug", "function, condition", (f, c) => only(f, () => ask("debug", f, typeof c === "string" ? c : "")));
-  add("undebug", "function", (f) => only(f, () => ask("undebug", f)));
-  add("monitor", "function", (f) => only(f, () => {
-    const name = typeof f.name === "string" && f.name ? f.name : "(anonymous function)";
+  add("debug", null, (f, c) => only(f, () => ask("debug", f, typeof c === "string" ? c : "")));
+  add("undebug", null, (f) => only(f, () => ask("undebug", f)));
+  add("monitor", null, (f) => only(f, () => {
+    const name = (typeof f.name === "string" && f.name.replace(/^(bound )+/, "")) || "(anonymous function)";
     ask("monitor", f, "console.log(\"function " + name + " called\" + (typeof arguments !== \"undefined\" && arguments.length > 0 ? \" with arguments: \" + Array.prototype.join.call(arguments, \", \") : \"\")) && false");
   }));
-  add("unmonitor", "function", (f) => only(f, () => ask("unmonitor", f)));
-  add("$_", "", () => ask("last"));
-  for (let i = 0; i < 5; i++) add("$" + i, "", () => ask("node", i));
+  add("unmonitor", null, (f) => only(f, () => ask("unmonitor", f)));
+  add("$_", null, () => ask("last"));
+  for (let i = 0; i < 5; i++) add("$" + i, null, () => ask("node", i));
+  add("getEventListeners", "node", (...a) => {
+    if (!a.length) return undefined;
+    const all = {}, put = (o, k, value) => defineProperty(o, k, { value, writable: true, enumerable: true, configurable: true });
+    let last, l;
+    ask("listeners", a[0], (type, listener, useCapture, passive, once) => {
+      if (type !== last || !l) put(all, last = type, l = []);
+      put(l, l.length, { listener, useCapture, passive, once, type });
+    });
+    return all;
+  });
   if (typeof document === "object") {
     const within = (n) => (n instanceof Node && "querySelector" in n ? n : document);
     add("$", "selector, [startNode]", (s, n) => (s === undefined ? null : within(n).querySelector(String(s))));
@@ -53,6 +67,21 @@
       for (let x = r.iterateNext(); x; x = r.iterateNext()) l.push(x);
       return l;
     });
+    // The tree of names and roles is made anew once the document has changed, or in a later task.
+    const seen = new MutationObserver(() => {}), { observe, takeRecords, disconnect } = MutationObserver.prototype, soon = queueMicrotask;
+    let fresh = false;
+    const heard = (what) => (n) => {
+      if (!(n instanceof Node)) return undefined;
+      const anew = !fresh || takeRecords.call(seen).length > 0;
+      if (!fresh) {
+        fresh = true;
+        observe.call(seen, document, { subtree: true, childList: true, attributes: true, characterData: true });
+        soon(() => { fresh = false; disconnect.call(seen); });
+      }
+      return ask(what, n, anew);
+    };
+    add("getAccessibleName", "node", heard("name"));
+    add("getAccessibleRole", "node", heard("role"));
     const groups = {
       mouse: ["auxclick", "click", "dblclick", "mousedown", "mouseeenter", "mouseleave", "mousemove", "mouseout", "mouseover", "mouseup", "mouseleave", "mousewheel"],
       key: ["keydown", "keyup", "keypress", "textInput"],

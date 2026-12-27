@@ -212,7 +212,7 @@ func (p *Page) stepMotions() {
 
 // windowPart is what the window shows of the document.
 func (p *Page) windowPart() image.Rectangle {
-	return image.Rect(0, int(p.scrollY)-1, int(math.Ceil(p.viewportW)), int(math.Ceil(p.scrollY+p.viewportH))+1)
+	return image.Rect(int(p.scrollX), int(p.scrollY)-1, int(math.Ceil(p.scrollX+p.viewportW)), int(math.Ceil(p.scrollY+p.viewportH))+1)
 }
 
 // redrawn has only n painted again, whose picture is another one. It reports

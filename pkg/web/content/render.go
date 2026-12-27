@@ -49,6 +49,7 @@ type Options struct {
 	Permissions    Permissions                                                       // how to ask the person; nothing: what would be asked is refused
 	asks           *asks                                                             // for a frame
 	Passwords      Passwords                                                         // the saved ones, to fill in forms with; nil: none are, and none are saved
+	Authenticators Authenticators                                                    // optional platform WebAuthn/passkey authenticator for the page and its frames
 	Store          *settings.Store                                                   // optional persistent profile store for origin localStorage
 	insecure       bool                                                              // in a page that is no secure context, or itself none
 	passkeys       *passkeys                                                         // of the page around it
@@ -145,8 +146,8 @@ type Options struct {
 	Prepare func(*Page) error
 	// Begins, if set, is told of the page before its first script runs, on the goroutine
 	// that has it, for the developer tools. What it returns, if not nil, is told when the
-	// load gives the page to its owner (OnLive), or with false that it won't. Frames don't
-	// have it.
+	// load gives the page to its owner (OnLive, or as its result), or with false that it won't.
+	// Frames don't have it.
 	Begins     func(*Page) (live func(bool))
 	targets    *targets      // of the page around a frame of its site, which shares them
 	outermost  *targets      // of the tab's page, for a frame of another site
@@ -251,6 +252,7 @@ type Page struct {
 	wheelHeard        byNode[WheelHeard]                // who listens for the wheel; nil is the window
 	Held              Held                              // the keys that are down while the mouse does something
 	Extend            bool                              // the next press takes the selection to where it is (Shift)
+	Clicks            int                               // which one the next press is in its place, if a client says so; 0 counts them
 	NewTab            bool                              // the press or release has the keys that open links in a new tab
 	broken            map[weak.Pointer[dom.Node]]string // the src of pictures that failed
 	chosen            map[weak.Pointer[dom.Node]]string // the file of each picture that has several
@@ -276,9 +278,10 @@ type Page struct {
 	pendingNavPush    bool             // PendingNav makes a new entry in any case
 	pendingBy         *fetch.Initiator // who has asked for PendingNav, until Referral says it
 	refresh           refresh
-	loadEnded         bool                 // the load event is over
-	leaveHeard        *atomic.Bool         // a script hears of beforeunload; shared with the frames
-	kept              atomic.Pointer[kept] // see Keep; nil: it isn't
+	loadEnded         bool                     // the load event is over
+	leaveHeard        *atomic.Bool             // a script hears of beforeunload; shared with the frames
+	kept              atomic.Pointer[kept]     // see Keep; nil: it isn't
+	back              atomic.Pointer[CameBack] // see SetBack
 	unwatchKept       func()
 	cameWell          bool        // the document is the answer 200 to a GET
 	live              atomic.Bool // it has had what a page with no-store isn't kept with
@@ -305,6 +308,8 @@ type Page struct {
 	onLoad func()                        // Options.onLoad
 	turned bool                          // a frame has just had its turn
 	liveTo atomic.Bool                   // it was
+
+	dragState
 
 	devtoolsMu          sync.Mutex
 	fetchMu             sync.Mutex
@@ -364,6 +369,7 @@ type Page struct {
 	canvasCaptures      []*canvasCapture
 	rtcSend             atomic.Pointer[webrtc.Manager] // rtc, for what is captured
 	nextConsoleID       int
+	waits               atomic.Pointer[waited] // the synchronous request that a script waits for
 	nextNetworkID       int
 	fonts               *skia.Fonts
 	urlImages           map[string]image.Image
@@ -372,6 +378,7 @@ type Page struct {
 	unshowns            int                    // counts them
 	pictured            bool                   // the pictures that styles had at first have been asked for
 	attemptedImages     map[string]bool        // the pictures of backgrounds and masks that have been asked for
+	toldData            map[string]bool        // see tellsOnce
 	sheets              sheets
 	fetcher             *fetch.Fetcher
 	store               *settings.Store
@@ -491,13 +498,15 @@ type Page struct {
 	resized             bool // its scripts are still to hear of a new size
 	viewportH           float64
 	scrollX             float64
+	pinned              bool // what is fixed to the window has been moved by scrollX
 	scrollY             float64
 	skipExternalScripts bool
 	wallClock           bool
-	opaque              bool // a sandbox whose origin is no other's
-	secure              bool // a secure context (isSecureContext)
-	noJS                bool // a sandbox without scripts
-	scriptsForbidden    bool // by the person (sitekinds.go)
+	opaque              bool   // a sandbox whose origin is no other's
+	secure              bool   // a secure context (isSecureContext)
+	space               string // the address space of where it came from: loopback, local or "" for public
+	noJS                bool   // a sandbox without scripts
+	scriptsForbidden    bool   // by the person (sitekinds.go)
 	scriptsRefused      bool
 	parsing             bool                 // the scripts of the document run
 	held                []heldPart           // what follows the script that the parser waits for
@@ -577,6 +586,7 @@ type Page struct {
 	Tools                                 any   // of the developer tools that are open: what they share
 	Failure                               error // see Options.Failure
 	frameCount                            *atomic.Int32
+	life                                  life
 	trace                                 *trace.Page // what the Performance panel records; nil: nothing
 	drawn                                 framesDrawn
 	moments                               [2]time.Time // see Moments
@@ -958,6 +968,11 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	if !f.ClearsStorage() {
 		opt.Broadcast.ClearsFor(f, opt.Store)
 	}
+	pks := cmp.Or(opt.passkeys, &passkeys{})
+	if opt.Authenticators != nil {
+		a := opt.Authenticators
+		pks.base.Store(&a)
+	}
 	out := &Page{
 		opened:              time.Now(),
 		URL:                 abs,
@@ -968,7 +983,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		fetcher:             f,
 		store:               opt.Store,
 		passwords:           opt.Passwords,
-		passkeys:            cmp.Or(opt.passkeys, &passkeys{}),
+		passkeys:            pks,
 		logins:              logins{look: true, after: opt.signed, tell: opt.onSigned},
 		sessionStorage:      opt.SessionStorage,
 		broadcast:           opt.Broadcast,
@@ -1049,6 +1064,12 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		came:                opt.came,
 		visit:               opt.Visit,
 		spawn:               spawner(opt.Spawn),
+	}
+	if u := out.clientURL(); u != nil {
+		out.space = fetch.HostSpace(u.Hostname())
+	}
+	if h := opt.History; h != nil && h.NotKept != "" {
+		out.SetBack(&CameBack{Why: h.NotKept})
 	}
 	if out.targets == nil {
 		out.targets = &targets{top: opt.outermost}
@@ -1514,7 +1535,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		out.formsCome()
 		out.logLoad("load")
 		out.take(func() {
-			out.loaded = true // a runtime may come yet: from the console
+			out.loaded, out.loadEnded = true, true // a runtime may come yet: from the console
 			out.newFrames = true
 			out.framesBegin() // empty ones, or it would have a runtime
 			out.lookForIcon()
@@ -1532,7 +1553,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 // afterScripts sees to what the scripts of the document have made of it.
 func (out *Page) afterScripts(ctx context.Context, asyncImages bool) {
 	if title, ok := out.Doc.Title(); ok {
-		out.Title = title
+		if out.Title = title; out.win != nil {
+			out.win.titled(out)
+		}
 	}
 	// Fetch any CSS background/mask images activated by JS class toggles or
 	// dynamically injected stylesheets.

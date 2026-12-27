@@ -185,7 +185,7 @@ func (p *Page) askedAt(el *dom.Node) place {
 	if len(p.csp) == 0 {
 		return place{}
 	}
-	made := el != nil && p.fromParser(el)
+	made := el != nil && p.fromParser(el) && el.Tag != "video" && el.Tag != "audio" && el.Tag != "track"
 	if el != nil && el.IsPicture() && !made {
 		return place{} // pictures are asked for once the script is through
 	}

@@ -85,6 +85,14 @@ func headOf(res *fetch.Response, creds bool) (status int, url string, hdrs map[s
 // as long, as it does in Chrome.
 func (p *Page) fetchNow(req fetch.Request) any {
 	begun := time.Now()
+	w := &waited{address: req.URL}
+	if p.Runtime != nil {
+		for _, s := range p.Runtime.StackFrames(200) {
+			w.frames = append(w.frames, fetch.StackFrame(s))
+		}
+	}
+	p.waits.Store(w)
+	defer p.waits.Store(nil)
 	// The page stands still meanwhile, and the window may: nobody could answer.
 	steps := &steps{}
 	res, err := p.do(steps.watch(fetch.WithAsk(p.ctxOrBG(), nil)), req)

@@ -232,11 +232,12 @@ type Tab struct {
 	before              *trail                      // the history as it was before the load that goes on
 	noted               struct{ url, title string } // the last one put in the browser's history
 	visit               visiting
-	departs             *departure        // waits for what the page says to it
-	agreed              bool              // the page has let the tab go
-	parted              bool              // and the window too, which waits for other tabs
-	keeps               bool              // and the page it leaves can be kept
-	kept                map[int]*keptPage // by index in history
+	departs             *departure // waits for what the page says to it
+	agreed              bool       // the page has let the tab go
+	parted              bool       // and the window too, which waits for other tabs
+	keeps               bool       // and the page it leaves can be kept
+	whyNot              string     // or else why it can't
+	kept map[int]*keptPage // by index in history
 
 	web       webState
 	signIn    signInWatch
@@ -247,10 +248,13 @@ type Tab struct {
 	parting   []*toolsView                 // closed, and the page may have something of theirs yet
 	apart     atomic.Pointer[content.Page] // its scripts run in a goroutine of their own now
 	inspects  atomic.Pointer[toolsView]    // tools, once they are there
+	guests    *toolsView                   // for the tools of other tabs, see guests; may be nil
+	guestsNow atomic.Pointer[toolsView]    // guests, for any goroutine
 	ac        autocompleteState
 	sug       suggesting
 	asked     questions
 	signs     signIns
+	pk        passkeyUI
 	autos     autoSigns
 	signedAs  string                 // who the bubble names
 	savedAs   atomic.Pointer[string] // what came of saving a password
@@ -312,6 +316,7 @@ func newTab(win *Window, seat *content.Window) *Tab {
 func (w *Tab) close() {
 	w.closeTools(false)
 	w.closeDialog(false, "")
+	w.clearPasskeyPrompt(true)
 	w.tellGone(false)
 	w.seat.Closed()
 	w.arrives(nil)
@@ -476,6 +481,7 @@ func (w *Tab) navigate(target string, push bool) {
 		case w.pages <- l:
 		case <-ctx.Done():
 			if l.webPage != nil && !l.webPage.Live() { // or the window has it
+				w.toolsLose(l.webPage)
 				_ = l.webPage.Close()
 			}
 			return
@@ -553,6 +559,7 @@ const focusWait = 250 * time.Millisecond
 func (w *Tab) showPage(l loaded) {
 	if l.seq != w.seq {
 		if l.webPage != nil && (l.live || !l.webPage.Live()) { // else it was shown once
+			w.toolsLose(l.webPage)
 			_ = l.webPage.Close()
 		}
 		return
@@ -676,6 +683,7 @@ func (w *Tab) frame(gtx layout.Context) {
 		w.accountOverlay(gtx)
 	}
 	w.signInOverlay(gtx)
+	w.passkeyOverlay(gtx)
 	w.dialogOverlay(gtx)
 	w.autocompleteOverlay(gtx)
 }
@@ -714,11 +722,11 @@ func (w *Tab) keys(gtx layout.Context) {
 		}
 		// What the window has no use for is the page's, though nobody has
 		// clicked in it yet.
-		if pageFirst && e.Name != key.NameEscape && (!w.hangs() || w.paused() != nil) {
+		if pageFirst && e.Name != key.NameEscape && commandIn(shortcuts(), e) != cmdAddress && (!w.hangs() || w.paused() != nil) {
 			switch {
 			case w.pausedEvent(gtx, e, 1):
 			case w.web.away != nil:
-				w.holdEvent(gtx, e, w.web.scrollY)
+				w.holdEvent(gtx, e)
 			case e.State == key.Press:
 				w.handleWebKey(gtx, e, w.web.viewH)
 			default:
@@ -785,7 +793,7 @@ func (w *Tab) keys(gtx layout.Context) {
 			} else if w.win.loads.open {
 				w.win.loads.shut()
 			} else if w.web.away != nil && !gtx.Focused(&w.bar) {
-				w.holdEvent(gtx, e, w.web.scrollY)
+				w.holdEvent(gtx, e)
 			} else if w.web.has() && !gtx.Focused(&w.bar) {
 				w.pageEscape()
 			}

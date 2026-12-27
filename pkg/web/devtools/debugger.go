@@ -669,6 +669,9 @@ func (d *debugger) remove(c *Call) (any, error) {
 // command is debug(), monitor() and what ends them, in the console.
 func (d *debugger) command(w *world, what string, fn *value.Function, condition value.Value) {
 	defer d.h.in(d.h.come(w.page))()
+	for fn.Bound != nil && fn.Bound.Target.Kind() == value.KindFunction {
+		fn = fn.Bound.Target.Fn()
+	}
 	kind := byDebug
 	if strings.HasSuffix(what, "monitor") {
 		kind = byMonitor
@@ -1332,7 +1335,7 @@ func (d *debugger) evaluate(c *Call) (result any, err error) {
 	var failed error
 	e := w.do(in.Silent || in.Pure, time.Duration(in.Timeout*float64(time.Millisecond)), func(ctx context.Context) {
 		if in.API {
-			defer d.s.run.lend(ctx, w, false)()
+			defer d.s.run.lend(ctx, w)()
 		}
 		if in.Pure {
 			v, failed = w.in.Purely(func() (value.Value, error) { return f.EvalIn(ctx, in.Expression, at, nil) })

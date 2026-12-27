@@ -213,10 +213,32 @@ func (f *followed) page(p *content.Page) {
 	if !f.on || p == nil {
 		return
 	}
-	f.s.Event("Page.frameNavigated", map[string]any{"frame": f.s.frame(), "type": "Navigation"})
+	how, back := "Navigation", p.Back()
+	if back != nil && back.Kept {
+		how = "BackForwardCacheRestore"
+	}
+	f.s.Event("Page.frameNavigated", map[string]any{"frame": f.s.frame(), "type": how})
+	if back != nil && !back.Kept {
+		why := []any{map[string]any{"type": notKeptType(back.Why), "reason": back.Why}}
+		f.s.Event("Page.backForwardCacheNotUsed", map[string]any{"loaderId": f.s.LoaderID(), "frameId": f.s.FrameID(), "notRestoredExplanations": why,
+			"notRestoredExplanationsTree": map[string]any{"url": p.URL, "explanations": why, "children": []any{}}})
+	}
 	for _, t := range early {
 		f.tell(t)
 	}
+}
+
+// notKeptType is whose matter a reason of content.Page.WhyNotKept is (MapNotRestoredReasonToType
+// and MapBlocklistedFeatureToType in Chromium).
+func notKeptType(why string) string {
+	switch why {
+	case "WebRTC", "OutstandingNetworkRequestOthers", "OutstandingNetworkRequestFetch", "BroadcastChannel", "IndexedDBEvent", "LiveMediaStreamTrack",
+		"CacheControlNoStoreCookieModified":
+		return "PageSupportNeeded"
+	case "WebSocket", "WebLocks", "Unknown":
+		return "SupportPending"
+	}
+	return "Circumstantial"
 }
 
 func (f *followed) tell(t *content.FrameStep) {

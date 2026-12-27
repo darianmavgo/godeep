@@ -28,6 +28,7 @@ type trace struct {
 	lazy   bool // name is read again when the stack is first read
 	msg    string
 	sites  []callSite
+	all    []callSite // for tools, which show more of them than the script does
 	led    *Chain // to the call, if somebody wants to know
 	val    V
 	done   bool
@@ -159,6 +160,16 @@ func (iso *Isolate) capture(limit, drop int, skip *value.Function) []callSite {
 		s.hidden = poisoned
 	}
 	return l
+}
+
+// captureBoth is capture, and what of it a tool wants to know.
+func (iso *Isolate) captureBoth(limit, drop int, skip *value.Function) (l, all []callSite) {
+	if iso.thrownFrom <= limit {
+		l = iso.capture(limit, drop, skip)
+		return l, l[:min(iso.thrownFrom, len(l))]
+	}
+	all = iso.capture(iso.thrownFrom, drop, skip)
+	return all[:min(limit, len(all))], all
 }
 
 func (iso *Isolate) toplevel(s *callSite) bool {
@@ -419,7 +430,7 @@ func (iso *Isolate) evalOrigin() string {
 	}
 	s := iso.site(c)
 	fn := s.name()
-	if fn == "" {
+	if b := s.ba(); fn == "" || b != nil && b.IsEval {
 		fn = "<anonymous>"
 	}
 	file, _, line, col := s.position()
@@ -581,8 +592,8 @@ func traceOf(o *value.Object) *trace {
 func (t *trace) stackTrace() *trace { return t }
 
 // addStack gives o its stack property.
-func (iso *Isolate) addStack(o *value.Object, header string, sites []callSite) {
-	t := &trace{header: header, sites: sites, led: iso.LedHere()}
+func (iso *Isolate) addStack(o *value.Object, header string, sites, all []callSite) {
+	t := &trace{header: header, sites: sites, all: all, led: iso.LedHere()}
 	if o.Data == nil {
 		o.Data = t
 		o.Define("stack", value.FromAccessor(iso.stackAccessor()), value.Configurable|value.AccessorProp)
@@ -614,7 +625,8 @@ func (iso *Isolate) MakeError(name, msg string) V {
 		header += ": " + msg
 	}
 	if n := iso.stackLimit(); n >= 0 {
-		iso.addStack(o, header, iso.capture(n, drop, nil))
+		sites, all := iso.captureBoth(n, drop, nil)
+		iso.addStack(o, header, sites, all)
 	}
 	o.Define("message", str(msg), value.HiddenFlags)
 	return value.FromObject(o)
@@ -682,18 +694,21 @@ func (iso *Isolate) installErrors() {
 				return V{}, err
 			}
 			o.IsError = true
-			var sites []callSite
+			var sites, all []callSite
 			limit := iso.stackLimit()
 			if limit >= 0 {
 				var skip *value.Function
 				if nt.Kind() == value.KindFunction {
 					skip = nt.Fn()
 				}
-				sites = iso.capture(limit, 1, skip)
+				sites, all = iso.captureBoth(limit, 1, skip)
 			}
 			if limit >= 0 {
-				o.Data = &trace{sites: sites, led: iso.LedHere()}
+				o.Data = &trace{sites: sites, all: all, led: iso.LedHere()}
 				o.Define("stack", value.FromAccessor(iso.stackAccessor()), value.Configurable|value.AccessorProp)
+			} else if iso.thrownFrom > 0 {
+				_, all = iso.captureBoth(0, 1, nil)
+				o.Data = &trace{all: all, led: iso.LedHere()}
 			}
 			if m := arg(a, msgAt); m.Kind() != kindUndef {
 				s, err := ignition.ToStr(ctx, iso, m)
@@ -932,7 +947,7 @@ func (iso *Isolate) installCallSite() {
 	})
 	def("isAsync", func(s *callSite) V { return boolv(s.async) })
 	def("isConstructor", func(s *callSite) V { return boolv(s.ctor) })
-	def("isEval", func(s *callSite) V { b := s.ba(); return boolv(b != nil && b.IsEval) })
+	def("isEval", func(s *callSite) V { return boolv(s.inEval()) })
 	def("isNative", func(s *callSite) V { return boolv(false) })
 	def("isPromiseAll", func(s *callSite) V { return boolv(s.index >= 0 && s.fn.Name == "all") })
 	def("isToplevel", func(s *callSite) V { return boolv(iso.toplevel(s)) })

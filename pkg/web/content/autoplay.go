@@ -96,13 +96,11 @@ const (
 )
 
 func (p *Page) maySound() int {
-	switch p.asks.told(Autoplay) {
-	case "denied":
-		return soundNever
-	case "granted":
+	blocks := p.fetcher != nil && p.fetcher.Mode().Get("site_permission.autoplay") == "block"
+	switch said := p.asks.told(Autoplay); {
+	case said == "granted" && blocks: // of this site only: "granted" is also what the default says
 		return soundFree
-	}
-	if p.fetcher != nil && p.fetcher.Mode().Get("site_permission.autoplay") == "block" {
+	case said == "denied" || blocks:
 		return soundNever
 	}
 	switch {

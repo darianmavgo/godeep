@@ -98,6 +98,9 @@ func compileScript(prog *ast.Program, src *Source, opts ast.Options, dbg *DebugI
 		c.emit(OpDeclareFunc, c.name(f.Name), 0, 0)
 	}
 	c.counted()
+	if c.dbg != nil {
+		c.dbg.used = resultsOf(prog.Body)
+	}
 	c.stmts(prog.Body)
 	if prog.Async { // in an array: the promise is not to wait for the value
 		c.emit(OpCreateArray, c.completion, 1, 0)
@@ -199,7 +202,8 @@ type ctl struct {
 	breaks, conts []int // jumps to patch
 	token, val    int32 // finally
 	exits         []exit
-	exitAt        int // 1 + where the first return in there ends, for the debugger
+	final         *final // for the debugger
+	index         int    // of that
 	entries       []int
 	iter          int32
 	async         bool
@@ -737,6 +741,7 @@ func (c *compiler) initVar(v *ast.Var) {
 		c.emit(OpStaContext, c.depth(v), int32(v.Index), 0)
 	} else {
 		c.emit(OpStar, int32(v.Index), 0, 0)
+		c.dbg.keep(len(c.ba.Code) - 1)
 	}
 }
 
@@ -766,6 +771,7 @@ func (c *compiler) loadIdent(id *ast.Ident, typeof int32) {
 	default:
 		p := c.pend
 		c.ldar(int32(id.Var.Index))
+		c.loads(id, len(c.ba.Code)-1)
 		if id.Check {
 			c.pend = p
 			c.emit(OpThrowIfHole, c.name(id.Name), 0, 0)
@@ -831,6 +837,7 @@ func (c *compiler) store(id *ast.Ident) {
 			c.nreg--
 		}
 		c.emit(OpStar, int32(v.Index), 0, 0)
+		c.dbg.keep(len(c.ba.Code) - 1)
 	}
 }
 
@@ -890,14 +897,25 @@ func (c *compiler) stmt(s ast.Stmt) {
 			c.block(s)
 		}
 	case *ast.ExprStmt:
-		if !constant(s.Expr) {
+		idle := constant(s.Expr)
+		if !idle {
 			c.begin(s.Pos)
+		} else if c.pend = 0; c.dbg != nil && c.dbg.used[s] {
+			c.stops(s.Pos)
+			idle = false
 		}
 		if c.completion >= 0 {
 			c.expr(s.Expr)
 			c.emit(OpStar, c.completion, 0, 0)
 		} else {
-			c.effect(s.Expr)
+			e := s.Expr
+			for u, ok := e.(*ast.UnaryExpr); ok && u.Op == ast.TokNot && !idle; u, ok = e.(*ast.UnaryExpr) {
+				e = u.Arg
+			}
+			c.effect(e)
+		}
+		if idle { // no code: what comes next has its place, unless that begins a statement
+			c.begin(s.Pos)
 		}
 	case *ast.VarDeclList:
 		for _, d := range s.Decls {
@@ -905,6 +923,7 @@ func (c *compiler) stmt(s ast.Stmt) {
 				if s.Kind == ast.TokVar {
 					continue
 				}
+				c.begin(targetPos(d.Target))
 				c.emit(OpLdaUndefined, 0, 0, 0)
 			} else {
 				c.begin(d.Pos)
@@ -919,6 +938,7 @@ func (c *compiler) stmt(s ast.Stmt) {
 		}
 	case *ast.FuncDecl:
 		if s.VarId != nil {
+			c.stops(s.Fn.End)
 			c.load(&ast.Ident{Name: s.Name, Var: s.Id.Var})
 			if len(c.ba.AnnexB) > 0 {
 				c.emit(OpStaAnnexB, c.name(s.Name), 0, 0)
@@ -1144,13 +1164,17 @@ func (c *compiler) exit(kind exitKind, target *ctl) {
 			if id < 0 {
 				id = len(x.exits)
 				x.exits = append(x.exits, exit{kind, target})
-				if c.dbg != nil && kind == exitReturn {
-					x.exitAt = c.dbg.ret + 1
-				}
 			}
 			c.emit(OpLdaSmi, int32(id), 0, 0)
 			c.emit(OpStar, x.token, 0, 0)
 			x.entries = append(x.entries, c.jump(OpJump))
+			if x.final != nil {
+				pc := x.entries[len(x.entries)-1]
+				x.final.from[-1-id] = append(x.final.from[-1-id], pc)
+				if kind == exitReturn {
+					x.final.leaves(pc, c.dbg.ret)
+				}
+			}
 			return
 		}
 	}
@@ -1183,7 +1207,10 @@ func (c *compiler) exit(kind exitKind, target *ctl) {
 func (c *compiler) returns() {
 	if d := c.dbg; d != nil {
 		at := d.ret
-		if at < 0 {
+		if at == nowhere {
+			return
+		}
+		if at == -1 {
 			at = d.end()
 		}
 		d.statement(len(c.ba.Code), at)
@@ -1532,6 +1559,10 @@ func (c *compiler) tryCatch(s *ast.TryStmt) {
 // how body ended (tokThrow for an exception) and with what value.
 func (c *compiler) tryFinally(body func(), finally func(token, val int32)) {
 	fin := c.push(&ctl{kind: ctlFinally, token: c.tmp(), val: c.tmp()})
+	if c.dbg != nil {
+		fin.final, fin.index = &final{from: map[int][]int{}}, len(c.dbg.finals)
+		c.dbg.finals = append(c.dbg.finals, fin.final)
+	}
 	h1 := c.jump(OpEnterTry)
 	body()
 	c.pop()
@@ -1540,6 +1571,7 @@ func (c *compiler) tryFinally(body func(), finally func(token, val int32)) {
 	c.emit(OpStar, fin.token, 0, 0)
 	j := c.jump(OpJump)
 	c.patch(h1)
+	h1handler := len(c.ba.Code)
 	c.emit(OpStar, fin.val, 0, 0)
 	c.emit(OpLdaSmi, tokThrow, 0, 0)
 	c.emit(OpStar, fin.token, 0, 0)
@@ -1552,6 +1584,13 @@ func (c *compiler) tryFinally(body func(), finally func(token, val int32)) {
 	}
 	th := c.emit(OpJumpIfToken, -1, tokThrow, fin.token)
 	end := c.jump(OpJump)
+	if f := fin.final; f != nil {
+		for i, pc := range to {
+			f.from[pc] = f.from[-1-i]
+			delete(f.from, -1-i)
+		}
+		f.from[th], f.from[end] = []int{h1handler}, []int{j}
+	}
 	c.patch(th)
 	c.ldar(fin.val)
 	c.emit(OpThrow, 1, 0, 0)
@@ -1560,7 +1599,7 @@ func (c *compiler) tryFinally(body func(), finally func(token, val int32)) {
 		c.ldar(fin.val)
 		n := c.nreg
 		if c.dbg != nil && e.kind == exitReturn {
-			c.dbg.ret = fin.exitAt - 1
+			c.dbg.ret = -2 - fin.index
 		}
 		c.exit(e.kind, e.target)
 		if c.dbg != nil {
@@ -1922,6 +1961,9 @@ func (c *compiler) assignTo(t ast.Expr, init bool, target ...ref) {
 			r := c.ref(t.Rest)
 			c.ldar(v)
 			c.emit(OpCopyDataPropsExcept, keys, int32(len(t.Props)), 0)
+			if at := targetPos(t.Rest); at > 0 {
+				c.point(at)
+			}
 			c.putOr(r, init)
 		}
 		c.ldar(v)

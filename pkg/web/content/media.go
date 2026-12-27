@@ -272,7 +272,7 @@ func (p *Page) startMedia() error {
 		_, _ = rand.Read(b[:])
 		b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
 		return value.FromString(fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])), nil
-	}), p.Runtime.Task()})
+	}), p.Runtime.Task(), p.Runtime.FetchTrack()})
 	if err != nil {
 		return err
 	}
@@ -525,6 +525,7 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		case "load":
 			dest := "video"
 			from := p.from(pl.node)
+			from.by = p.startedBy(pl.node)
 			if pl.node != nil {
 				dest = pl.node.Tag
 			}

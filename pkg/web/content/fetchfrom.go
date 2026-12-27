@@ -64,6 +64,9 @@ func (p *Page) from(el *dom.Node) fetchFrom {
 	if el == nil {
 		return f
 	}
+	if f.by != nil && el.Tag == "img" && strings.HasPrefix(strings.TrimSpace(el.Get("src")), "data:") {
+		f.by = p.startedBy(el)
+	}
 	if f.tag = el.Tag; el.Tag == "link" || el.Tag == "style" {
 		f.sheetAt = p.sheetPlace(el)
 	}
@@ -77,6 +80,8 @@ func (p *Page) from(el *dom.Node) fetchFrom {
 	if f.by != nil && (el.Tag == "script" || el.Tag == "link") {
 		if f.by.Blocks = "NonBlocking"; f.blocking {
 			f.by.Blocks = "Blocking"
+		} else if el.Tag == "script" && p.fromParser(el) && stopsParser(el) {
+			f.by.Blocks = "InBodyParserBlocking"
 		}
 	}
 	if !el.IsPicture() {
@@ -234,6 +239,11 @@ func (p *Page) chosenReferrer(u *url.URL, a []any) string {
 	return d.referrerFor(u)
 }
 
+// stopsParser reports whether the parser waits for the script el.
+func stopsParser(el *dom.Node) bool {
+	return !el.HasAttr("async") && !el.HasAttr("defer") && !strings.EqualFold(strings.TrimSpace(el.Get("type")), "module")
+}
+
 // blocksPainting reports whether el, which the parser made, is a style sheet or a
 // script in the head that the first painting waits for.
 func blocksPainting(el *dom.Node) bool {
@@ -243,7 +253,7 @@ func blocksPainting(el *dom.Node) bool {
 			return false
 		}
 	case "script":
-		if el.HasAttr("async") || el.HasAttr("defer") || strings.EqualFold(strings.TrimSpace(el.Get("type")), "module") {
+		if !stopsParser(el) {
 			return false
 		}
 	default:

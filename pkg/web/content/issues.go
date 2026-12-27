@@ -82,12 +82,13 @@ func (p *Page) WatchIssues(fn func(Issue)) (before []Issue, stop func()) {
 }
 
 // corsIssue is that an answer from address may not be read by origin.
+// Chromium has the network service say so, which only does while the tools look at the
+// requests: it isn't told later either (NetworkServiceDevToolsObserver::OnCorsError).
 func (p *Page) corsIssue(err error, address, origin string) {
-	i := Issue{CORS: err, URL: address, Origin: origin, Secure: p.secure}
-	if u, err := url.Parse(origin); err == nil {
-		i.Space = fetch.HostSpace(u.Hostname())
+	if !fetch.Networked(p.ctxOrBG()) {
+		return
 	}
-	p.addIssue(i)
+	p.addIssue(Issue{CORS: err, URL: address, Origin: origin, Secure: p.secure, Space: p.space})
 }
 
 func (p *Page) addIssue(i Issue) {

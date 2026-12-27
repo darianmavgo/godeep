@@ -23,6 +23,8 @@ type profiler struct {
 	counts bool
 	blocks bool
 	stop   func() // of precise coverage: new documents no longer begin with it
+	eager  bool   // it is told of without a question as a page loads
+	deaf   func() // to how far the page's load is
 
 	every    time.Duration  // between two samples
 	last     int            // id of a profile
@@ -44,7 +46,7 @@ func newProfiler(s *Session) Part {
 			"start":                 p.sample,
 			"stop":                  p.sampled,
 		},
-		Page:  func(shown *content.Page) { s.sample(shown); p.hear() },
+		Page:  func(shown *content.Page) { s.sample(shown); p.hear(); p.follow(shown) },
 		Close: func() { _, _ = p.disable(nil) },
 	}
 }
@@ -78,6 +80,7 @@ func (p *profiler) start(c *Call) (any, error) {
 	var in struct {
 		Counts bool `json:"callCount"`
 		Blocks bool `json:"detailed"`
+		Eager  bool `json:"allowTriggeredUpdates"`
 	}
 	if err := c.Bind(&in); err != nil {
 		return nil, err
@@ -88,10 +91,13 @@ func (p *profiler) start(c *Call) (any, error) {
 	if p.stop != nil {
 		p.stop()
 	}
-	p.counts, p.blocks = in.Counts, in.Blocks
+	p.counts, p.blocks, p.eager = in.Counts, in.Blocks, in.Eager
 	p.stop = p.s.target.Watch().Begin(func(rt any) { rt.(*js.Runtime).StartCoverage(in.Counts, in.Blocks, true) })
 	if rt := p.runtime(); rt != nil {
 		rt.StartCoverage(in.Counts, in.Blocks, false)
+	}
+	if p.deaf == nil && p.s.page != nil {
+		_, p.deaf = p.s.page.WatchLife(p.step)
 	}
 	return map[string]any{"timestamp": recording.Seconds(time.Now())}, nil
 }
@@ -104,10 +110,59 @@ func (p *profiler) end(*Call) (any, error) {
 		p.stop()
 		p.stop = nil
 	}
+	p.follow(nil)
 	if rt := p.runtime(); rt != nil {
 		rt.StopCoverage()
 	}
 	return nil, nil
+}
+
+// follow has the coverage told of as page loads.
+func (p *profiler) follow(page *content.Page) {
+	if p.deaf != nil {
+		p.deaf()
+		p.deaf = nil
+	}
+	if p.stop == nil || page == nil {
+		return
+	}
+	var steps []content.LifeStep
+	steps, p.deaf = page.WatchLife(p.step)
+	for _, s := range steps {
+		p.step(s)
+	}
+}
+
+// step tells of what ran since the last time, as the page has come to a step of its
+// load. Chromium's first meaningful paint is the first contentful one, told of when the
+// network has been quiet; here that is a second later.
+func (p *profiler) step(s content.LifeStep) {
+	switch s.Name {
+	case "DOMContentLoaded":
+		p.update("DomContentLoaded")
+	case "firstPaint":
+		p.update("firstPaint")
+	case "firstContentfulPaint":
+		p.update("firstMeaningfulPaintCandidate")
+		p.update("firstContentfulPaint")
+		if rt := p.runtime(); rt != nil {
+			rt.After(time.Second, func() {
+				if rt == p.runtime() {
+					p.update("firstMeaningfulPaint")
+				}
+			})
+		}
+	}
+}
+
+func (p *profiler) update(occasion string) {
+	if p.stop == nil || !p.eager {
+		return
+	}
+	r, _ := p.take(nil)
+	m := r.(map[string]any)
+	m["occasion"] = occasion
+	p.s.Event("Profiler.preciseCoverageDeltaUpdate", m)
 }
 
 type (
@@ -194,7 +249,7 @@ func (p *profiler) hear() {
 		if !p.on || len(at) == 0 {
 			return
 		}
-		place := map[string]any{"scriptId": strconv.Itoa(at[0].Script.ID), "lineNumber": at[0].Line, "columnNumber": at[0].Column}
+		place := map[string]any{"scriptId": strconv.Itoa(at[0].Script.ID), "lineNumber": at[0].Line + 1, "columnNumber": at[0].Column + 1}
 		if begin {
 			n := namedProfile{p.next(), title, p.s.sampling(p.every).Start()}
 			p.profiles = append(p.profiles, n)
