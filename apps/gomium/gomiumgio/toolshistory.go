@@ -45,7 +45,10 @@ func (t *toolsView) History(done func(at int, entries []devtools.HistoryEntry)) 
 
 func (t *toolsView) Forget(done func(ok bool)) {
 	t.tell(func(layout.Context) {
-		if t.of.web.away != nil { // its page is told too
+		t.mu.Lock()
+		comes := t.with != nil // the page that the tools know of is still to be shown
+		t.mu.Unlock()
+		if comes || t.of.web.away != nil { // the one shown is told too
 			t.Forget(done)
 			return
 		}

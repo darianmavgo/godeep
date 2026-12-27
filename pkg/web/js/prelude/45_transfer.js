@@ -43,6 +43,7 @@
   const clear = (s, type) => { const i = s.items.findIndex((it) => !it.file && it.type === type); if (i >= 0) { s.items.splice(i, 1); changed(s); } };
   const put = (s, type, text) => { clear(s, type); s.items.push(itemOf(s, { type, text })); changed(s); };
   const reads = (s) => s.mode !== "numb";
+  const readsData = (s) => s.mode === "readable" || s.mode === "writable";
 
   class DataTransfer {
     constructor() {
@@ -79,7 +80,7 @@
     getData(format) {
       const s = of(this);
       if (!arguments.length) throw new TypeError("Failed to execute 'getData' on 'DataTransfer': 1 argument required, but only 0 present.");
-      const [type, url] = normal(format), it = reads(s) && s.items.find((it) => !it.file && it.type === type);
+      const [type, url] = normal(format), it = readsData(s) && s.items.find((it) => !it.file && it.type === type);
       if (!it) return "";
       return url ? it.text.split("\n").map((l) => l.trim()).find((l) => l && l[0] !== "#") ?? "" : it.text;
     }
@@ -139,9 +140,9 @@
       const it = of(this);
       if (!arguments.length) throw new TypeError("Failed to execute 'getAsString' on 'DataTransferItem': 1 argument required, but only 0 present.");
       if (callback !== null && callback !== undefined && typeof callback !== "function") throw new TypeError("Failed to execute 'getAsString' on 'DataTransferItem': parameter 1 is not of type 'Function'.");
-      if (callback && reads(it.store) && !it.file) { const text = it.text; _int.__task(() => callback(text)); }
+      if (callback && readsData(it.store) && !it.file) { const text = it.text; _int.__task(() => callback(text)); }
     },
-    getAsFile() { const it = of(this); return reads(it.store) && it.file || null; },
+    getAsFile() { const it = of(this); return readsData(it.store) && it.file || null; },
     webkitGetAsEntry() { of(this); return null; }, // files from other programs have one, and those can't be dropped here yet
     async getAsFileSystemHandle() { of(this); return null; },
   });
@@ -155,6 +156,51 @@
     s.mode = mode;
     return d;
   };
+  // What the events of dragging give (content/drag.go): a new object for each, with what is
+  // dragged: "types" says only which kinds of data there are.
+  const dragging = (mode, items, allowed, drop) => {
+    const d = new DataTransfer(), s = stores.get(d);
+    s.drag = true;
+    s.allowed = allowed;
+    s.drop = drop;
+    s.items = items.map((i) => itemOf(s, i.file ? { type: i.type, file: i.file instanceof File ? i.file : new File([], i.file, { type: i.type }) } : { type: i.type, text: i.text, more: i }));
+    s.mode = mode;
+    changed(s);
+    return d;
+  };
+  const ends = (d) => { const s = stores.get(d); s.mode = "numb"; changed(s); };
+  const send = (el, type, init, d) => _int.__userInput(el, "drag", type, { ...init, cancelable: type !== "dragleave" && type !== "dragend", dataTransfer: d });
+  const every = { uninitialized: "copy", all: "copy", copyMove: "move", linkMove: "move", move: "move", copyLink: "copy", copy: "copy", link: "link" };
+  let source = null;
+  // What is dragged, as Go has it. What a script has put in its place has no title and no base.
+  const plainItems = (s) => s.items.map((i) => (i.file ? { type: i.type, text: "", file: i.file.name } : { ...(i.more && i.more.text === i.text ? i.more : null), type: i.type, text: i.text }));
+  _int.__dragStart = (id, initJSON, itemsJSON) => {
+    const el = _int.__wrap(id), d = dragging("writable", JSON.parse(itemsJSON), "uninitialized", "none"), s = stores.get(d);
+    source = { items: s.items, allowed: s.allowed };
+    const go = send(el, "dragstart", JSON.parse(initJSON), d);
+    source = { items: s.items.map((i) => ({ type: i.type, text: i.text, file: i.file })), allowed: s.allowed };
+    const out = JSON.stringify({ Go: go, Allowed: s.allowed, Items: plainItems(s) });
+    ends(d);
+    return out;
+  };
+  _int.__dragSource = (id, type, initJSON, effect) => {
+    const el = _int.__wrap(id);
+    if (!el || !source) return;
+    const d = dragging("types", source.items, source.allowed, effect);
+    send(el, type, JSON.parse(initJSON), d);
+    ends(d);
+    if (type === "dragend") source = null;
+  };
+  // __dragTarget gives the effect that the script has chosen which has taken the event.
+  _int.__dragTarget = (id, other, type, initJSON, itemsJSON, allowed, effect) => {
+    const el = _int.__wrap(id);
+    if (!el) return "";
+    const d = dragging(type === "drop" ? "readable" : "types", JSON.parse(itemsJSON), allowed, type === "dragleave" ? "none" : effect || every[allowed] || "none");
+    const go = send(el, type, { ...JSON.parse(initJSON), relatedTarget: other ? _int.__wrap(other) : null }, d), drop = stores.get(d).drop;
+    ends(d);
+    return go ? "" : drop;
+  };
+  _int.__dropped = (items, allowed) => dragging("readable", items, allowed, "none");
   _int.__transferDone = (d) => {
     const s = stores.get(d), it = s.items.find((it) => !it.file && it.type === "text/plain");
     s.mode = "numb";

@@ -173,6 +173,11 @@ func (iso *Isolate) callGuarded(ctx Ctx, s *Signature, fn *value.Function, this 
 		iso.nameError(s, err)
 	}
 	if e, ok := err.(*ignition.JSException); ok && s.Promise {
+		if iso.dbg != nil && !e.Told {
+			if err := iso.dbg.rejects(ctx, nil, e.Val); err != nil {
+				return V{}, err
+			}
+		}
 		return iso.NewRejectedPromise(e.Val), nil
 	}
 	return V{}, err

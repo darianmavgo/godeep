@@ -124,6 +124,32 @@ func isConnected(n *dom.Node) bool {
 	}
 }
 
+func ofSheet(n *dom.Node) bool { return n.Tag == "style" || n.Tag == "link" }
+
+// inSheet reports whether n is an element with a stylesheet, or in one.
+func inSheet(n *dom.Node) bool {
+	for ; n != nil; n = n.Parent {
+		if ofSheet(n) {
+			return true
+		}
+	}
+	return false
+}
+
+// holdSheet reports whether an element with a stylesheet may be among kids or in
+// them. It doesn't look through many.
+func holdSheet(kids []*dom.Node) bool {
+	left := 1000
+	var held func(n *dom.Node) bool
+	held = func(n *dom.Node) bool {
+		if left--; left < 0 || ofSheet(n) {
+			return true
+		}
+		return slices.ContainsFunc(n.Children, held) || n.ShadowRoot != nil && held(n.ShadowRoot)
+	}
+	return slices.ContainsFunc(kids, held)
+}
+
 // checkSheets notices elements with a stylesheet that left the page, or whose
 // text or media changed.
 func (p *Page) checkSheets() {

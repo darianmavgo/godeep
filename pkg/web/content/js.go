@@ -51,6 +51,8 @@ type ConsoleEntry struct {
 	Request string `json:"request,omitempty"`
 	// Category is a ConsoleMessageCategory of Chromium, "" for none.
 	Category string `json:"category,omitempty"`
+	// Frames are the functions that ran, the innermost first, if a script waited for it.
+	Frames []fetch.StackFrame `json:"-"`
 }
 
 // NetworkEntry records one HTTP/resource/fetch request performed for the page.
@@ -143,8 +145,8 @@ func (p *Page) showConsole(level, text, source string) {
 }
 
 func (p *Page) noteStatus(status int, address, request string) {
-	p.tells().showEntry(ConsoleEntry{Source: FromNetwork, Level: "error", URL: address, Request: request,
-		Text: fmt.Sprintf("Failed to load resource: the server responded with a status of %d (%s)", status, http.StatusText(status))})
+	p.tells().showEntry(p.placed(address, ConsoleEntry{Source: FromNetwork, Level: "error", URL: address, Request: request,
+		Text: fmt.Sprintf("Failed to load resource: the server responded with a status of %d (%s)", status, http.StatusText(status))}))
 }
 
 // AddNetwork appends a network request entry and bumps DevToolsRev.
@@ -1557,7 +1559,7 @@ func rebindBoxStyles(b *layout.Box, styles map[*dom.Node]*css.Style) {
 	}
 }
 
-func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(func()) bool, settle time.Duration, staticIframes ...[]*dom.Node) error {
+func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(func()) bool, settle time.Duration, staticIframes ...[]*dom.Node) (failed error) {
 	if p.Live() { // the first part of the document had no script
 		var err error
 		if !p.take(func() {
@@ -1579,7 +1581,7 @@ func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(fun
 		p.ctx, p.onLive = ctx, live
 		if p.onBegins != nil {
 			p.begun = p.onBegins(p)
-			defer p.toOwner(false)
+			defer func() { p.toOwner(failed == nil && ctx.Err() == nil) }() // it comes as the result of the load, as one with an error does
 		}
 	}
 	var scripts []*dom.Node
@@ -2704,6 +2706,17 @@ func (p *Page) Changed() {
 	p.frameDirty = true
 }
 
+// AttrChanged is Changed for an attribute of n.
+func (p *Page) AttrChanged(n *dom.Node) { p.changedAt(n) }
+
+// changedAt is Changed for n, or for kids of it. The stylesheets are looked at
+// again only if one can be among these, or n in one.
+func (p *Page) changedAt(n *dom.Node, kids ...*dom.Node) {
+	checked := p.sheets.checked
+	p.Changed()
+	p.sheets.checked = checked && !inSheet(n) && !holdSheet(kids)
+}
+
 // NodeRemoved is told when a node is taken out of its place: what the mouse is
 // over may be gone.
 func (p *Page) NodeRemoved() { p.overLast() }
@@ -2716,7 +2729,7 @@ func (p *Page) TextChanged(n *dom.Node) {
 	}
 	for up := n; up != nil; up = up.Up() {
 		if up.Type == dom.TypeElement && readsText(up) {
-			p.Changed()
+			p.changedAt(n)
 			return
 		}
 	}
@@ -2727,7 +2740,7 @@ func (p *Page) TextChanged(n *dom.Node) {
 	switch {
 	case p.boxDirty || slices.Contains(p.retexted, n):
 	case len(p.retexted) == most:
-		p.Changed()
+		p.changedAt(n)
 	default:
 		p.retexted = append(p.retexted, n)
 	}
@@ -2740,13 +2753,13 @@ func (p *Page) KidsChanged(n *dom.Node, kids []*dom.Node) {
 		n = n.ShadowHost
 	}
 	if p.boxDirty || p.lastBox == nil || n.Type != dom.TypeElement || !p.plainKids(n, kids) {
-		p.Changed()
+		p.changedAt(n, kids...)
 		return
 	}
 	known := false
 	for up := n; up != nil; up = up.Up() {
 		if up.Type == dom.TypeElement && readsText(up) {
-			p.Changed()
+			p.changedAt(n, kids...)
 			return
 		}
 		known = known || slices.Contains(p.rekidded, up)
@@ -2754,7 +2767,7 @@ func (p *Page) KidsChanged(n *dom.Node, kids []*dom.Node) {
 	// What is new in one of these is laid out with it.
 	if !known || p.Styles[n] != nil && !slices.Contains(p.rekidded, n) {
 		if len(p.rekidded) == most {
-			p.Changed()
+			p.changedAt(n, kids...)
 			return
 		}
 		p.rekidded = append(p.rekidded, n)

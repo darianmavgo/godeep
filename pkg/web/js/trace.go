@@ -33,6 +33,7 @@ func (r *Runtime) initTrace() {
 		return func() { end(false) }
 	}
 	r.v8iso.Compiled = func(s *v8.Script, began time.Time) {
+		r.Trace.Compiled(time.Since(began))
 		if rec := r.Trace.On(); rec != nil {
 			address := r.scriptAddress(s.Name)
 			r.Trace.Since(rec, "v8.compile", "v8,"+trace.Timeline, began, trace.Args{"fileName": address, "worldId": 0,
