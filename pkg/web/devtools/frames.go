@@ -75,9 +75,20 @@ func (s *Session) frame() frame {
 	} else if err == nil && u.Host != "" {
 		i.Origin = fetch.Origin(u)
 	}
+	if s.page.Opaque() {
+		i.Origin = ""
+	}
 	i.Mime = s.page.MimeType()
 	i.Secure = fetch.SecureContext(i.URL)
-	return s.frameOf(i)
+	f := s.frameOf(i)
+	if parent, name, ok := s.page.Seat(); ok {
+		f.Parent, f.Name = cmp.Or(parent, s.root.FrameID()), &name
+		f.AdStatus["explanations"] = []any{}
+	}
+	if !s.page.Isolable() {
+		f.CrossOrigin = "NotIsolatedFeatureDisabled"
+	}
+	return f
 }
 
 // frameTree is that of the page and the frames in it. with adds to one of them.

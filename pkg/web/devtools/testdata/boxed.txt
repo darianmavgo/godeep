@@ -174,3 +174,128 @@
   }
  }
 }
+=== Target.setAutoAttach {"autoAttach": true, "waitForDebuggerOnStart": false, "flatten": true, "filter": [{"type": "iframe"}]}
+{
+ "method": "Target.attachedToTarget",
+ "params": {
+  "sessionId": "S",
+  "targetInfo": {
+   "attached": true,
+   "canAccessOpener": false,
+   "parentFrameId": "F2",
+   "parentId": "F2",
+   "targetId": "F4",
+   "title": "SITE/boxed",
+   "type": "iframe",
+   "url": "SITE/boxed"
+  },
+  "waitingForDebugger": false
+ }
+}
+{
+ "result": {}
+}
+=== in Page.getFrameTree {}
+{
+ "result": {
+  "frameTree": {
+   "frame": {
+    "adFrameStatus": {
+     "adFrameType": "none",
+     "explanations": []
+    },
+    "crossOriginIsolatedContextType": "NotIsolatedFeatureDisabled",
+    "domainAndRegistry": "",
+    "gatedAPIFeatures": [],
+    "id": "F4",
+    "loaderId": "L",
+    "mimeType": "text/html",
+    "name": "box",
+    "parentId": "F2",
+    "secureContextType": "Secure",
+    "securityOrigin": "://",
+    "securityOriginDetails": {
+     "isLocalhost": false
+    },
+    "url": "SITE/boxed"
+   }
+  }
+ }
+}
+=== in Page.getResourceTree {}
+{
+ "result": {
+  "frameTree": {
+   "frame": {
+    "adFrameStatus": {
+     "adFrameType": "none",
+     "explanations": []
+    },
+    "crossOriginIsolatedContextType": "NotIsolatedFeatureDisabled",
+    "domainAndRegistry": "",
+    "gatedAPIFeatures": [],
+    "id": "F4",
+    "loaderId": "L",
+    "mimeType": "text/html",
+    "name": "box",
+    "parentId": "F2",
+    "secureContextType": "Secure",
+    "securityOrigin": "://",
+    "securityOriginDetails": {
+     "isLocalhost": false
+    },
+    "url": "SITE/boxed"
+   },
+   "resources": []
+  }
+ }
+}
+=== in Log.enable {}
+{
+ "result": {}
+}
+=== in Runtime.enable {}
+{
+ "method": "Runtime.executionContextCreated",
+ "params": {
+  "context": {
+   "auxData": {
+    "frameId": "F4",
+    "isDefault": true,
+    "type": "default"
+   },
+   "id": 1,
+   "name": "",
+   "origin": "://",
+   "uniqueId": "U1"
+  }
+ }
+}
+{
+ "method": "Runtime.consoleAPICalled",
+ "params": {
+  "args": [
+   {
+    "type": "string",
+    "value": "boxed"
+   }
+  ],
+  "executionContextId": 1,
+  "stackTrace": {
+   "callFrames": [
+    {
+     "columnNumber": 59,
+     "functionName": "",
+     "lineNumber": 0,
+     "scriptId": "S1",
+     "url": "SITE/boxed"
+    }
+   ]
+  },
+  "timestamp": "T",
+  "type": "log"
+ }
+}
+{
+ "result": {}
+}
