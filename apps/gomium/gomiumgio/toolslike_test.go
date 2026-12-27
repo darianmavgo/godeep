@@ -24,6 +24,7 @@ import (
 
 	"godeep/fs/memfs"
 	"godeep/pkg/settings"
+	"godeep/pkg/web/content"
 	"image"
 )
 
@@ -82,6 +83,12 @@ console.log(f, f.elements, new FormData(f), f.checkValidity());
 fetch("/api").then(r => r.json()).catch(e => console.error(e));
 document.querySelector("..");`,
 	}},
+	{"led", "p", map[string]string{ // a reload leads elsewhere, in the page and in a frame
+		"/":     "<!doctype html><title>Led</title><p>First<script>function lead() { location = '/two'; }\nif (performance.getEntriesByType('navigation')[0].type === 'reload') setTimeout(lead, 100)</script>",
+		"/two":  "<!doctype html><title>Two</title><p>Second<iframe src=/in></iframe>",
+		"/in":   "<!doctype html><script>function go() { fetch('/data'); location = '/end'; }\nsetTimeout(go, 100)</script>",
+		"/data": "{}", "/end": "<p>End",
+	}},
 	{"long", "#r150", map[string]string{
 		"/": "<!doctype html><title>Long</title><style>table { border-collapse: collapse } td { border: 1px solid #ccc; padding: 2px 6px } tr:nth-child(odd) { background: #eee }</style><table>" + besideRows() + "</table><script>for (let i = 0; i < 300; i++) console.log('line ' + i, i)</script>",
 	}},
@@ -104,8 +111,19 @@ var besideSteps = []struct{ name, script string }{
 	{"dom-properties", `await views.showView("elements.dom-properties");`},
 	{"accessibility", `await views.showView("accessibility.view");`},
 	{"console", `await views.showView("console");`},
-	{"network", `await views.showView("network");`},
 	{"sources", `await views.showView("sources"); const Workspace = await import("./models/workspace/workspace.js"); const u = Workspace.Workspace.WorkspaceImpl.instance().uiSourceCodes().find(u => u.url().endsWith("site.js")); if (u) await Common.Revealer.reveal(u);`},
+	{"requests", `await views.showView("network"); SDK.TargetManager.TargetManager.instance().primaryPageTarget().model(SDK.ResourceTreeModel.ResourceTreeModel).reloadPage(); await new Promise((r) => setTimeout(r, 4000));`},
+	{"headers", besideTab("headers-component")},
+	{"response", besideTab("response")},
+	{"initiator", besideTab("initiator")},
+	{"timing", besideTab("timing")},
+}
+
+// besideTab shows a tab of the last request that a page's own file is for.
+func besideTab(tab string) string {
+	return `const Logs = await import("./models/logs/logs.js"), Forward = await import("./panels/network/forward/forward.js");
+const l = Logs.NetworkLog.NetworkLog.instance().requests().filter((r) => !r.url().endsWith("/favicon.ico"));
+await Common.Revealer.reveal(Forward.UIRequestLocation.UIRequestLocation.tab(l.at(-1), "` + tab + `"));`
 }
 
 func besideScript(step string) string {
@@ -175,16 +193,23 @@ func beside(t *testing.T, to, chromium, pick string, files map[string]string) {
 	r.press(key.NameF12, 0)
 	r.toolsSay("Elements", "Styles")
 	r.toolsAt(srv.URL + "/")
-	page := r.win.tab().tools.tab.WebPage()
+	own := r.win.tab().tools.tab
+	// While a script takes long, the page is another goroutine's: ours has to have it back first.
+	theirs := func() *content.Page {
+		if !own.takeBack(20 * time.Second) {
+			t.Fatal("the tools' own page is busy")
+		}
+		return own.WebPage()
+	}
 	for i, s := range besideSteps {
-		if _, _, err := page.Runtime.EvalText(besideScript(strings.Replace(s.script, "PICK", strconv.Quote(pick), 1)), "beside"); err != nil {
+		if _, _, err := theirs().Runtime.EvalText(besideScript(strings.Replace(s.script, "PICK", strconv.Quote(pick), 1)), "beside"); err != nil {
 			t.Fatal(err)
 		}
 		said := ""
 		for end, more := time.Now().Add(20*time.Second), 0; time.Now().Before(end) && more < 700; time.Sleep(2 * time.Millisecond) {
 			r.frame(16*time.Millisecond, r.win.Frame)
 			if more == 0 {
-				said, _, _ = page.Runtime.EvalText("String(globalThis.besideSaid)", "beside")
+				said, _, _ = theirs().Runtime.EvalText("String(globalThis.besideSaid)", "beside")
 			}
 			if strings.Count(said, "done")+strings.Count(said, "FAILED") > i { // what it shows comes a little later
 				more++
@@ -192,13 +217,13 @@ func beside(t *testing.T, to, chromium, pick string, files map[string]string) {
 		}
 		if strings.Contains(said, "FAILED") || strings.Count(said, "done") != i+1 {
 			t.Errorf("%s: %s", s.name, said)
-			for _, m := range page.ConsoleSnapshot() {
+			for _, m := range theirs().ConsoleSnapshot() {
 				if m.Level == "error" && i <= 1 {
 					t.Log(m.Text)
 				}
 			}
 		}
-		text, _, err := page.Runtime.EvalText(toolsText, "beside")
+		text, _, err := theirs().Runtime.EvalText(toolsText, "beside")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -210,12 +235,12 @@ func beside(t *testing.T, to, chromium, pick string, files map[string]string) {
 		write(s.name+"-gomium.png", b.Bytes())
 	}
 	var size image.Point
-	at, _ := page.EvalConsole("innerWidth + ' ' + innerHeight")
+	at, _ := theirs().EvalConsole("innerWidth + ' ' + innerHeight")
 	if n, _ := fmt.Sscan(strings.Trim(at, "\"'"), &size.X, &size.Y); n != 2 {
 		t.Fatal(at)
 	}
 	size.X -= int(r.win.tab().tools.bounds.X + r.win.tab().tools.bounds.Width) // the tools draw the page's place too
-	for _, m := range page.Console {
+	for _, m := range theirs().Console {
 		if m.Level == "error" {
 			t.Log(m.Text)
 		}
@@ -300,6 +325,9 @@ func beside(t *testing.T, to, chromium, pick string, files map[string]string) {
 	for _, s := range besideSteps {
 		do("Runtime.evaluate", map[string]any{"expression": besideScript(strings.Replace(s.script, "PICK", strconv.Quote(pick), 1))})
 		time.Sleep(2 * time.Second)
+		if s.name == "requests" {
+			time.Sleep(4 * time.Second)
+		}
 		var text struct{ Result struct{ Value string } }
 		_ = json.Unmarshal(do("Runtime.evaluate", map[string]any{"expression": toolsText}), &text)
 		write(s.name+"-chromium.txt", lines(text.Result.Value))

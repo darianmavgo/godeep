@@ -594,6 +594,8 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 			}
 			acc, ins = f.acc, &ba.Code[pc-1]
 			goto dispatch
+		case OpCount:
+			ba.Blocks[ins.A].Count++
 		case OpLdaZero:
 			acc = value.Smi(0)
 		case OpLdaSmi:

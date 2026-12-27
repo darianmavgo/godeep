@@ -79,11 +79,14 @@ func (r *scripts) listen(w *world) []*js.Message {
 		},
 	})
 	w.stop = stop
+	if end, ok := r.kept.LoadAndDelete(w.page.Runtime); ok {
+		end.(func())()
+	}
 	return before
 }
 
-// earlier tells of what was said before the client came, in all worlds in order of time.
-func (r *scripts) earlier() {
+// earlier tells of what was said before begin, in all worlds in order of time. See there for here.
+func (r *scripts) earlier(here bool) {
 	type line struct {
 		w *world // nil: it is gone
 		m *js.Message
@@ -102,7 +105,7 @@ func (r *scripts) earlier() {
 		if x.w == nil {
 			r.saidOnce(x.m)
 		} else {
-			r.said(x.w, x.m, false)
+			r.said(x.w, x.m, here)
 		}
 	}
 }
@@ -111,7 +114,7 @@ func (r *scripts) earlier() {
 func (r *scripts) saidOnce(m *js.Message) {
 	was := &js.Runtime{DocumentURL: m.Page}
 	if m.Type == "" {
-		d := &exceptionDetails{ID: m.ID, Text: m.Whole, Line: max(m.Line, 0), Column: max(m.Column, 0), URL: m.URL, Stack: trace(was, m.Frames)}
+		d := &exceptionDetails{ID: m.ID, Text: m.Whole, Line: max(m.Line, 0), Column: max(m.Column, 0), URL: m.URL, Stack: trace(was, m.Frames, m.Led)}
 		if m.Script != nil {
 			d.Script = strconv.Itoa(m.Script.ID)
 		}
@@ -123,7 +126,7 @@ func (r *scripts) saidOnce(m *js.Message) {
 	}
 	text, _ := json.Marshal(m.Text)
 	e := map[string]any{"type": m.Type, "args": []*RemoteObject{{Type: "string", Value: text}}, "executionContextId": 0, "timestamp": ms(m.Time)}
-	if t := trace(was, m.Frames); t != nil {
+	if t := trace(was, m.Frames, m.Led); t != nil {
 		e["stackTrace"] = t
 	}
 	if m.Console != "" {

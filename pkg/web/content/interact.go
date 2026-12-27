@@ -1415,7 +1415,7 @@ func (p *Page) queueFormSubmit(form, submitter *dom.Node) {
 		p.PendingPost = post
 	default:
 		p.leadsAnew()
-		p.PendingNav, p.PendingNavReplace = to, p.inPlace()
+		p.PendingNav, p.PendingNavReplace, p.pendingBy = to, p.inPlace(), p.initiatedBy(nil)
 	}
 }
 

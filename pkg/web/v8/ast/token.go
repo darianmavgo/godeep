@@ -178,3 +178,10 @@ var keywords = map[string]TokenKind{
 	"super":      TokSuper,
 	"with":       TokWith,
 }
+
+// Reserved reports whether word is a keyword that no function has as its name, unlike
+// super, let and await (the opposite of V8's Token::IsCallable).
+func Reserved(word string) bool {
+	k, ok := keywords[word]
+	return ok && k != TokSuper
+}

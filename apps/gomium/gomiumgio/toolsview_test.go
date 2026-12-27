@@ -122,7 +122,7 @@ func TestToolsNetwork(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/html")
-		_, _ = w.Write([]byte("<!doctype html><title>Page</title><p>Text<script>fetch('/data.json', {headers: {'X-Asked': 'by the page'}})</script>"))
+		_, _ = w.Write([]byte("<!doctype html><title>Page</title><p>Text<script>function lead() { location = '/three' }; fetch('/data.json', {headers: {'X-Asked': 'by the page'}})</script>"))
 	}))
 	defer srv.Close()
 	r := openWith(t, settings.Open(memfs.New("GODEEPDATA")), srv.URL+"/one")
@@ -133,6 +133,8 @@ func TestToolsNetwork(t *testing.T) {
 	if text := r.toolsSay("two", "data.json", "favicon.ico", "Load: "); strings.Contains(text, "devtools_app") {
 		t.Errorf("the tools show themselves: %s", text)
 	}
+	r.eval("lead()")
+	r.toolsSay("three", "three:1", "Script") // the line that asked for its data; that of the page before is gone
 	for range 60 { // it makes the list anew when it hears that the page is another
 		r.frame(16*time.Millisecond, r.win.Frame)
 		time.Sleep(5 * time.Millisecond)

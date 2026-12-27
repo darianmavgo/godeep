@@ -27,7 +27,7 @@ func TestNetworkLike(t *testing.T) {
 			w.Header().Add("Set-Cookie", "a=1; Path=/")
 			w.Header().Add("Set-Cookie", "b=2; Path=/; HttpOnly; SameSite=Strict")
 			text = `<!doctype html><meta charset=utf-8><title>Net</title><link rel=stylesheet href=/net.css><script src=/net.js></script>` +
-				"\n<img src=/pic.svg>\n<script type=module src=/mod.js></script>\n<script defer src=/late.js></script><p>Text"
+				"\n<img src=/pic.svg>\n<script type=module src=/mod.js></script>\n<script defer src=/late.js></script><p>Text\n<iframe src=/inner></iframe>"
 		case "/net.css":
 			kind, text = "text/css", "@import '/more.css';\nbody { background: url(/back.svg) }"
 		case "/more.css":
@@ -47,6 +47,9 @@ addEventListener("load", function loaded() {
       await fetch("/moved");
       await fetch("/none");
       new Image().src = "/late.svg";
+      const f = document.createElement("iframe");
+      f.src = "/made";
+      document.body.append(f);
       const l = document.createElement("link");
       l.rel = "prefetch";
       l.href = "/soon";
@@ -71,7 +74,11 @@ addEventListener("load", function loaded() {
 		case "/moved":
 			http.Redirect(w, r, "/data?x=2", http.StatusFound)
 			return
-		case "/", "/soon", "/next":
+		case "/inner":
+			text = "<title>Inner</title>\n<link rel=stylesheet href=/inner.css>\n<script>function lead() { location = \"/led\"; }\nsetTimeout(lead, 50)</script>"
+		case "/inner.css":
+			kind, text = "text/css", "p { color: green }"
+		case "/", "/soon", "/next", "/made", "/led":
 			text = "<title>" + r.URL.Path + "</title>"
 		default:
 			http.NotFound(w, r)
@@ -112,6 +119,7 @@ addEventListener("load", function loaded() {
 		t.Fatal(err)
 	}
 	o := newOwn(t, at+"/")
+	o.byTime = true // a frame leads itself elsewhere
 	o.b.fetcher.SetCookieJar(cookies.NewCookieJar())
 	o.b.shown = o.s.Shows
 	got := say(o)

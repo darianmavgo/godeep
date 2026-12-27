@@ -1471,9 +1471,9 @@ func (p *Page) redraw(nodes []*dom.Node) (all bool) {
 }
 
 // rebindBoxStyles points a kept layout at the new styles.
-// styleIn is the style of n, which can stand for a ::before or ::after.
+// styleIn is the style of n, which can stand for a ::before, ::after or ::backdrop.
 func styleIn(styles map[*dom.Node]*css.Style, n *dom.Node) *css.Style {
-	if n.Tag == "::before" || n.Tag == "::after" {
+	if n.Tag == "::before" || n.Tag == "::after" || n.Tag == "::backdrop" {
 		return styles[n.Parent].Part(n.Tag)
 	}
 	return styles[n]
@@ -3870,7 +3870,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				p.Runtime.Post(func() { p.runAddress(by, target, false) })
 			} else if target != "" {
 				p.leadsAnew()
-				p.PendingNav = target
+				p.PendingNav, p.pendingBy = target, p.initiatedBy(nil)
 				p.PendingNavReplace = len(a) == 2 && p.inPlace() // with a third it is a link's
 				p.pendingNavPush = len(a) > 2
 			}
@@ -3934,7 +3934,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				p.Runtime.Post(func() { p.runAddress(by, target, false) })
 			} else if target != "" {
 				p.leadsAnew()
-				p.PendingNav = target
+				p.PendingNav, p.pendingBy = target, p.initiatedBy(nil)
 				p.PendingNavReplace = true
 			}
 		}
@@ -4314,6 +4314,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 			FrameAllow:      allow,
 			Name:            loader,
 			Begun:           start,
+			By:              from.By,
 		}
 		if post != nil {
 			sent := post.Request()

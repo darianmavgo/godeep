@@ -162,14 +162,40 @@ func listHint(n *dom.Node, hint func(prop, val string)) {
 	}
 }
 
+// asciiLower is s with small letters for A to Z only, as HTML compares its keywords.
+func asciiLower(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'A' && r <= 'Z' {
+			r += 32
+		}
+		return r
+	}, s)
+}
+
+// leadingInt is the whole number that s begins with, 0 if with none.
+func leadingInt(s string) (v int) {
+	s = strings.TrimLeft(s, " \t\n\f\r+-")
+	for i := 0; i < len(s) && s[i] >= '0' && s[i] <= '9' && v < 1e6; i++ {
+		v = v*10 + int(s[i]-'0')
+	}
+	return v
+}
+
 // tableRules is what the rules and frame of a table make of its edge.
 func tableRules(n *dom.Node, hint func(prop, val string)) {
-	switch strings.ToLower(n.Get("rules")) {
+	rules := false
+	switch asciiLower(n.Get("rules")) {
 	case "none", "groups", "rows", "cols", "all":
+		rules = true
 		hint("border-collapse", "collapse")
 	}
 	sides, ok := map[string]string{"void": "", "above": "t", "below": "b", "hsides": "tb", "vsides": "lr", "lhs": "l", "rhs": "r", "box": "tblr", "border": "tblr"}[strings.ToLower(n.Get("frame"))]
 	if !ok {
+		if w, _, _ := tableBorder(n); rules && w == "" && !n.HasAttr("bordercolor") {
+			for _, side := range [4]string{"top", "right", "bottom", "left"} {
+				hint("border-"+side+"-style", "hidden") // it wins over the edges of the cells
+			}
+		}
 		return
 	}
 	for _, side := range [4]string{"top", "right", "bottom", "left"} {
