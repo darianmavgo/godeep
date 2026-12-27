@@ -5,6 +5,7 @@ import (
 	"maps"
 	"math"
 	"slices"
+	"strings"
 	"unicode/utf16"
 	"weak"
 
@@ -70,10 +71,11 @@ type bound struct {
 	parts                  []*bound // its pseudo-elements
 
 	// What it was told of.
-	attrs []string
-	text  string
-	slots []backendNode
-	moves bool // it can be scrolled
+	attrs  []string
+	text   string
+	slots  []backendNode
+	moves  bool // it can be scrolled
+	starts bool // it appeared with rules of @starting-style
 }
 
 // Nodes is what the client of s knows of the document.
@@ -365,6 +367,7 @@ type node struct {
 	Compat        string         `json:"compatibilityMode,omitempty"`
 	Slot          *backendNode   `json:"assignedSlot,omitempty"`
 	Scrolls       bool           `json:"isScrollable,omitempty"`
+	Starts        bool           `json:"affectedByStartingStyles,omitempty"`
 }
 
 // backendNode is DOM.BackendNode.
@@ -492,6 +495,8 @@ func (t *Nodes) build(n *dom.Node, depth int, pierce bool, m map[*dom.Node]*boun
 		v.LocalName, v.SVG = n.Tag, n.NS == "svg"
 		b.attrs = attributes(n)
 		v.Attributes = &b.attrs
+		b.starts = t.starts(n)
+		v.Starts = b.starts
 		if tag := pseudoType[n.Tag]; tag != "" {
 			v.PseudoType = tag
 			break
@@ -600,6 +605,16 @@ func (t *Nodes) distributed(slot *dom.Node) []backendNode {
 		}
 	}
 	return l
+}
+
+// starts reports whether n appeared with rules of @starting-style.
+func (t *Nodes) starts(n *dom.Node) bool {
+	part := ""
+	if of, tag := PseudoOf(n); of != nil {
+		n, part = of, strings.TrimPrefix(tag, "::")
+	}
+	p := t.Page(n)
+	return p != nil && p.StartsFor(n, part)
 }
 
 // pseudoType is the protocol's name of each pseudo-element.

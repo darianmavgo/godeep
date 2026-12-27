@@ -12,7 +12,7 @@ import (
 
 // made is told by content.Breaks.Made.
 func (b *breaker) made(p *content.Page, n *dom.Node) {
-	if t := trace(p.Runtime, p.Runtime.Calls()); t != nil {
+	if t := trace(p.Runtime, p.Runtime.Calls(), p.Runtime.V8().LedHere()); t != nil {
 		b.stacks[weak.Make(n)] = t
 		if len(b.stacks) > 2*b.living+1000 { // those of nodes that are gone
 			maps.DeleteFunc(b.stacks, func(k weak.Pointer[dom.Node], _ *callStack) bool { return k.Value() == nil })

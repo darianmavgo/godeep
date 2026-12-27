@@ -1,6 +1,7 @@
 package v8
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -1028,16 +1029,16 @@ func (iso *Isolate) captureRunning(most int) (l []callSite) {
 }
 
 // Fault is where err comes from: the script, or nil, the line and column from 0, and
-// the functions that ran, which are only known of an Error.
-func (iso *Isolate) Fault(err error) (src *Script, line, col int, frames []Frame) {
+// the functions that ran and what led to them, which are only known of an Error.
+func (iso *Isolate) Fault(err error) (src *Script, line, col int, frames []Frame, led *Chain) {
 	err, iso = iso.Thrown(err)
 	var se *ast.SyntaxError
 	if errors.As(err, &se) {
-		return nil, se.Line - 1, max(se.Col-1, 0), nil
+		return nil, se.Line - 1, max(se.Col-1, 0), nil, nil
 	}
 	var je *ignition.JSException
 	if !errors.As(err, &je) {
-		return nil, 0, 0, nil
+		return nil, 0, 0, nil, nil
 	}
 	if o := je.Val.Obj(); je.Val.Kind() == value.KindObject && o != nil {
 		if t := traceOf(o); t != nil {
@@ -1047,128 +1048,27 @@ func (iso *Isolate) Fault(err error) (src *Script, line, col int, frames []Frame
 					sites = append(sites, s)
 				}
 			}
-			frames = iso.framesOf(sites)
+			frames, led = iso.framesOf(sites), t.led.alive()
 		}
 	}
 	if b := je.Code; b != nil && b.Src() != nil && !b.Src().Internal {
 		_, _, line, col = position(b, je.PC)
-		return b.Src(), line - 1, col - 1, frames
+		return b.Src(), line - 1, col - 1, frames, led
 	}
 	if len(frames) > 0 {
-		return frames[0].Script, frames[0].Line, frames[0].Column, frames
+		return frames[0].Script, frames[0].Line, frames[0].Column, frames, led
 	}
 	if je.At != nil {
-		return nil, je.At.Line - 1, je.At.Col - 1, nil
+		return nil, je.At.Line - 1, je.At.Col - 1, nil, nil
 	}
-	return nil, 0, 0, nil
+	return nil, 0, 0, nil, nil
 }
 
-// Context is that of the latest call: for what tools ask between two.
-func (iso *Isolate) Context() Ctx { return iso.curCtx() }
-
-// inOrder puts the names in a prototype of the host in the order of Members. Those
-// that its interface doesn't have, but one that it inherits from, go to moved and are
-// listed there.
-func (in *Inspector) inOrder(ctx Ctx, at V, keys []string, moved map[string]*ignition.Desc, own bool) []string {
-	if in.Members == nil || own || at.Kind() != value.KindObject {
-		return keys
+// Context is that of the call that runs, for what tools ask; between two it is that of the
+// latest, unless that has ended.
+func (iso *Isolate) Context() Ctx {
+	if iso.top == nil && iso.ctx != nil && iso.ctx.Err() != nil {
+		return context.Background()
 	}
-	name := in.interfaceOf(ctx, at)
-	members := in.Members(name)
-	if members == nil && (name != "" || !in.behind(ctx, at)) {
-		return keys
-	}
-	rank := make(map[string]int, len(members))
-	for i, k := range members {
-		rank[k] = i + 1
-	}
-	var l []string
-	for _, k := range keys {
-		if rank[k] == 0 && k != "constructor" && k != value.SymToStringTag.Key && in.inherited(ctx, at, k) {
-			if moved[k] == nil {
-				if d, err := ignition.GetOwn(ctx, in.Isolate, at, k); err == nil && d != nil {
-					moved[k] = d
-				}
-			}
-			continue
-		}
-		l = append(l, k)
-	}
-	last := func(k string) int { // the constructor, and then the symbols
-		switch n := rank[k]; {
-		case n > 0:
-			return n
-		case !value.IsSymbolKey(k):
-			return len(members) + 1
-		case k == value.SymToStringTag.Key:
-			return len(members) + 2
-		}
-		return len(members) + 3
-	}
-	slices.SortStableFunc(l, func(a, b string) int { return last(a) - last(b) })
-	return l
-}
-
-// interfaceOf is the interface of the host that at is the prototype of, or "".
-func (in *Inspector) interfaceOf(ctx Ctx, at V) string {
-	d, err := ignition.GetOwn(ctx, in.Isolate, at, "constructor")
-	if err != nil || d == nil || d.IsAccessor() || !in.OfHost(d.Value) {
-		return ""
-	}
-	d, err = ignition.GetOwn(ctx, in.Isolate, at, value.SymToStringTag.Key)
-	if err != nil || d == nil || d.Value.Kind() != value.KindString {
-		return ""
-	}
-	return d.Value.Str()
-}
-
-// inherited reports whether an interface that at's inherits from has a member k, and
-// lists it.
-func (in *Inspector) inherited(ctx Ctx, at V, k string) bool {
-	for {
-		up, err := ignition.GetProto(ctx, in.Isolate, at)
-		if err != nil || !up.IsObject() || ofPage(up.Object(in.shapes)) {
-			return false
-		}
-		at = up
-		if d, err := ignition.GetOwn(ctx, in.Isolate, at, k); err == nil && d != nil && (value.IsSymbolKey(k) || slices.Contains(in.Members(in.interfaceOf(ctx, at)), k)) {
-			return true
-		}
-	}
-}
-
-// HostField is what the private member name (with its #) of a class of the host is in
-// v, or undefined. No script of a page can make one.
-func (in *Inspector) HostField(v V, name string) V {
-	if v.Kind() == value.KindObject && v.Obj().Shape != nil && v.Obj().ProxyData() == nil {
-		for _, k := range v.Obj().Shape.AllKeys() {
-			if value.IsHostKey(k, name) {
-				return v.Obj().Slots[v.Obj().Shape.Lookup(k)]
-			}
-		}
-	}
-	return value.Undefined()
-}
-
-// behind reports whether at, which has no constructor, is what the host puts before the
-// prototype of an interface for some of its objects.
-func (in *Inspector) behind(ctx Ctx, at V) bool {
-	up, err := ignition.GetProto(ctx, in.Isolate, at)
-	if err != nil || !up.IsObject() || in.Members(in.interfaceOf(ctx, up)) == nil {
-		return false
-	}
-	keys := at.Object(in.shapes).Shape
-	if keys == nil {
-		return false
-	}
-	for _, k := range keys.AllKeys() {
-		d := at.Object(in.shapes).GetOwnDescriptor(k)
-		if d == nil {
-			continue
-		}
-		if k == "constructor" || !in.OfHost(d.Value) && !in.OfHost(d.Get) {
-			return false
-		}
-	}
-	return true
+	return iso.curCtx()
 }

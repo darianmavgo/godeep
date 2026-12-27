@@ -114,7 +114,7 @@ func (r *scripts) earlier(here bool) {
 func (r *scripts) saidOnce(m *js.Message) {
 	was := &js.Runtime{DocumentURL: m.Page}
 	if m.Type == "" {
-		d := &exceptionDetails{ID: m.ID, Text: m.Whole, Line: max(m.Line, 0), Column: max(m.Column, 0), URL: m.URL, Stack: trace(was, m.Frames)}
+		d := &exceptionDetails{ID: m.ID, Text: m.Whole, Line: max(m.Line, 0), Column: max(m.Column, 0), URL: m.URL, Stack: trace(was, m.Frames, m.Led)}
 		if m.Script != nil {
 			d.Script = strconv.Itoa(m.Script.ID)
 		}
@@ -126,7 +126,7 @@ func (r *scripts) saidOnce(m *js.Message) {
 	}
 	text, _ := json.Marshal(m.Text)
 	e := map[string]any{"type": m.Type, "args": []*RemoteObject{{Type: "string", Value: text}}, "executionContextId": 0, "timestamp": ms(m.Time)}
-	if t := trace(was, m.Frames); t != nil {
+	if t := trace(was, m.Frames, m.Led); t != nil {
 		e["stackTrace"] = t
 	}
 	if m.Console != "" {

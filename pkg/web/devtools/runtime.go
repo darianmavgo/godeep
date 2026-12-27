@@ -29,7 +29,7 @@ type scripts struct {
 	w        *world // of the page shown; nil until it is needed
 	worlds   int    // counts them
 	objects  int
-	nodes    []*dom.Node // $0 to $4
+	picked   []pick // $0 to $4
 	compiled map[int]*v8.Code
 	bindings []binding
 	frames   []*world // of the pages in its frames
@@ -49,7 +49,6 @@ type scripts struct {
 func newRuntime(s *Session) Part {
 	r := &scripts{s: s, compiled: map[int]*v8.Code{}}
 	s.run = r
-	none := func(*Call) (any, error) { return nil, nil }
 	return Part{
 		Commands: Commands{
 			"enable":                          r.enable,
@@ -72,7 +71,7 @@ func newRuntime(s *Session) Part {
 			"removeBinding":                   r.removeBinding,
 			"setCustomObjectFormatterEnabled": r.needsOn,
 			"setMaxCallStackSizeToCapture":    r.setStackSize,
-			"setAsyncCallStackDepth":          none,
+			"setAsyncCallStackDepth":          func(c *Call) (any, error) { return s.debug.setDepth(c) },
 		},
 		Page:  r.page,
 		Close: func() { r.leave(); r.keep(false) },
@@ -117,6 +116,9 @@ func (r *scripts) setStackSize(c *Call) (any, error) {
 	}
 	for _, w := range r.mains() {
 		w.page.Runtime.SetStackSize(r.stack)
+	}
+	if h := r.s.shared.Load(); h != nil {
+		h.chain()
 	}
 	return nil, nil
 }
@@ -173,7 +175,7 @@ func (r *scripts) deaf() {
 func (r *scripts) page(*content.Page) {
 	r.leave()
 	clear(r.compiled)
-	r.nodes = nil
+	r.picked = nil
 	if r.on {
 		r.s.Event("Runtime.executionContextsCleared", nil)
 		r.begin(true)
@@ -240,7 +242,7 @@ func (r *scripts) said(w *world, m *js.Message, previewed bool) {
 	rt := w.page.Runtime
 	rt.Mute(func() {
 		if m.Type == "" {
-			d := &exceptionDetails{ID: m.ID, Text: m.Text, Line: max(m.Line, 0), Column: max(m.Column, 0), URL: m.URL, Stack: trace(rt, m.Frames), World: w.id}
+			d := &exceptionDetails{ID: m.ID, Text: m.Text, Line: max(m.Line, 0), Column: max(m.Column, 0), URL: m.URL, Stack: trace(rt, m.Frames, m.Led), World: w.id}
 			if m.Script != nil {
 				d.Script = strconv.Itoa(m.Script.ID)
 			}
@@ -283,7 +285,14 @@ func (r *scripts) said(w *world, m *js.Message, previewed bool) {
 			}
 		}
 		e := map[string]any{"type": m.Type, "args": args, "executionContextId": w.id, "timestamp": ms(m.Time)}
-		if t := trace(rt, m.Frames); t != nil {
+		if t := trace(rt, m.Frames, m.Led); t != nil {
+			switch m.Type {
+			case "assert", "error", "trace", "warning":
+			default: // the client can ask for the rest
+				if t = trace(rt, m.Frames, nil); m.Led != nil && rt.V8().ChainDepth() > 0 {
+					t = chained(rt, m.Frames, "", m.Led, 0)
+				}
+			}
 			e["stackTrace"] = t
 		}
 		if m.Console != "" {
@@ -1027,8 +1036,8 @@ func (r *scripts) asked(ctx context.Context, w *world, a []value.Value) value.Va
 	case "last":
 		return w.last
 	case "node":
-		if i := int(arg(1).ToNumber()); i < len(r.nodes) {
-			v, _ := w.page.NodeValue(ctx, r.nodes[i], r.s.Nodes().Page(r.nodes[i]))
+		if i := int(arg(1).ToNumber()); i < len(r.picked) {
+			v := r.picked[i](ctx, w)
 			return v
 		}
 	case "inspect", "copy", "queryObjects":
@@ -1055,8 +1064,18 @@ func (r *scripts) asked(ctx context.Context, w *world, a []value.Value) value.Va
 
 // InspectNode makes n what $0 is in the console.
 func (s *Session) InspectNode(n *dom.Node) {
+	s.inspect(func(ctx context.Context, w *world) value.Value {
+		v, _ := w.page.NodeValue(ctx, n, s.Nodes().Page(n))
+		return v
+	})
+}
+
+// pick is something that the user picked in a panel, looked up when the console asks.
+type pick func(ctx context.Context, w *world) value.Value
+
+func (s *Session) inspect(p pick) {
 	r := s.run
-	r.nodes = append([]*dom.Node{n}, r.nodes[:min(len(r.nodes), 4)]...)
+	r.picked = append([]pick{p}, r.picked[:min(len(r.picked), 4)]...)
 }
 
 // NodeObject is n as a value of the scripts of its page, for commands such as

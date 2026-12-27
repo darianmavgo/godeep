@@ -135,6 +135,11 @@ func (st Step) RestTransitions() (out []RestTransition) {
 			continue
 		}
 		of := func(style *Style) string {
+			if style.starting {
+				top := st.s.top()
+				top.startAt = st.Node
+				defer func() { top.startAt = nil }()
+			}
 			switch prop {
 			case "clip-path": // Computed asks the rules, which are the new ones
 				if style.Clip == nil || style.Clip.written == "" {

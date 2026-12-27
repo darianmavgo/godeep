@@ -47,6 +47,7 @@ type debugger struct {
 	contexts  []string          // whose scripts are ignored
 
 	skip, enter map[int][]v8.Spot // for the step that goes on
+	depth       int               // of the chains of calls that this client wants
 	waits       bool              // at the beginning of a script
 	why         []because
 }
@@ -239,6 +240,10 @@ func (d *debugger) disable() {
 		d.on = false
 		d.detach()
 		d.clear()
+		d.depth = 0
+		if h := d.s.shared.Load(); h != nil {
+			h.chain()
+		}
 	}
 }
 
@@ -303,7 +308,7 @@ func (d *debugger) parsed(s *v8.Script, failed bool) {
 	if s.Module {
 		e["isModule"] = true
 	}
-	if t := trace(rt, d.w.in.PageFrames(1)); t != nil {
+	if t := trace(rt, d.w.in.PageFrames(1), d.w.in.LedHere()); t != nil {
 		e["stackTrace"] = t
 	}
 	if failed {
@@ -997,6 +1002,7 @@ func (d *debugger) stepInto(c *Call) (any, error) {
 	d.skip = skip
 	d.goesOn()
 	d.h.d.StepNext(v8.StepInto, false)
+	d.h.d.StepIntoTask(in.Async)
 	d.h.goOn(false)
 	return nil, nil
 }
@@ -1197,6 +1203,10 @@ func (d *debugger) stopped(p *v8.Pause) {
 }
 
 func (d *debugger) told(e map[string]any) {
+	rt := d.w.page.Runtime
+	if c := rt.V8().CurrentChain(); c != nil {
+		e["asyncStackTrace"] = ledBy(rt, c, rt.V8().ChainDepth()-1)
+	}
 	d.w.page.Runtime.Mute(func() { e["callFrames"] = d.frames() })
 	d.s.Event("Debugger.paused", e)
 }
@@ -1359,15 +1369,24 @@ func (d *debugger) setReturn(c *Call) (any, error) {
 
 func (d *debugger) stackTrace(c *Call) (any, error) {
 	var in struct {
-		ID struct {
-			ID string `json:"id"`
-		} `json:"stackTraceId"`
+		ID stackID `json:"stackTraceId"`
 	}
 	if err := c.Bind(&in); err != nil {
 		return nil, err
 	}
-	if _, err := strconv.ParseInt(in.ID.ID, 10, 64); err != nil {
+	n, err := strconv.ParseInt(in.ID.ID, 10, 64)
+	if a, b := int64(0), int64(0); in.ID.Debugger != "" && err == nil {
+		_, err = fmt.Sscanf(in.ID.Debugger, "%d.%d", &a, &b)
+	}
+	if err != nil || n == 0 {
 		return nil, errors.New("Invalid stack trace id")
+	}
+	if h := d.s.shared.Load(); h != nil && (in.ID.Debugger == "" || in.ID.Debugger == d.id()) {
+		if iso := h.iso.Load(); iso != nil {
+			if c := iso.Chain(int(n)); c != nil {
+				return map[string]any{"stackTrace": ledBy(h.page.Runtime, c, iso.ChainDepth())}, nil
+			}
+		}
 	}
 	return nil, errors.New("Stack trace with given id is not found")
 }
@@ -1381,6 +1400,10 @@ func (d *debugger) setDepth(c *Call) (any, error) {
 	}
 	if !d.on && !d.s.run.on {
 		return nil, errDebugOff
+	}
+	d.depth = in.Most
+	if h := d.s.shared.Load(); h != nil {
+		h.chain()
 	}
 	return nil, nil
 }
