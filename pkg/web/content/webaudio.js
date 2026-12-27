@@ -235,12 +235,16 @@
 
   // make gives a class what an instance of it is: kind and numbers are for the
   // graph, params are the names of its parameters in order.
-  const make = (C, ctx, kind, numbers, { inputs = 1, outputs = 1, params = [], ...more } = {}) => {
+  const make = (C, ctx, kind, numbers, { inputs = 1, outputs = 1, params = [], late = false, ...more } = {}) => {
     if (stateOf(ctx).state === "closed" && stateOf(ctx).cleared) console.warn(`Construction of ${C.name} is not useful when context is closed.`);
     const h = audio("node", stateOf(ctx).h, kind, ...numbers), n = { h, ctx, C, inputs, outputs, ...more };
     params.forEach(([key, name, how], i) => { n[key] = newParam(ctx, audio("param", h, i), name, how); });
+    if (!late && audio("watched", null)) shown(n, C === PannerNode ? params.map(([key]) => n[key]) : params.map(([key]) => key).sort((a, b) => (a.toLowerCase() < b.toLowerCase() ? -1 : 1)).map((key) => n[key]));
     return n;
   };
+  // shown tells the developer tools of a new node.
+  const forTools = (list) => list.flatMap((p) => { const { h, name, rate } = paramOf(p); return [h, name, rate]; });
+  const shown = (n, list) => audio("made", n.h, n.C.name, n.inputs, n.outputs, n.count ?? 2, n.mode ?? "max", n.how ?? "speakers", ...forTools(list));
   const getters = (C, from, ...names) => {
     for (const k of names) Object.defineProperty(C.prototype, k, { get: Object.getOwnPropertyDescriptor({ get [k]() { return from(this)[k]; } }, k).get, enumerable: true, configurable: true });
   };
@@ -743,6 +747,7 @@
       s.listener = new AudioListener(secret, this);
       s.worklet = new AudioWorklet(secret, this);
       audio("context is", h, this);
+      if (audio("watched", null)) audio("made", h, of(s.destination).h, "AudioDestinationNode", 1, 0, channels, "explicit", "speakers", ...forTools(hearing.map((k) => listenerOf(s.listener)[k])));
     }
     get destination() { return stateOf(this).destination; }
     get sampleRate() { return stateOf(this).rate; }
@@ -921,7 +926,7 @@
       if (!s.ready) throw no("InvalidStateError", "AudioWorkletNode cannot be created: AudioWorklet does not have a valid AudioWorkletGlobalScope. Load a script via audioWorklet.addModule() first.");
       if (!known) throw no("InvalidStateError", `AudioWorkletNode cannot be created: The node name '${name}' is not defined in AudioWorkletGlobalScope.`);
       if (inputs > 1e4 || outputs > 1e4) throw no("NotSupportedError", "AudioWorkletNode cannot be created.");
-      super(secret, make(AudioWorkletNode, context, "worklet", [inputs, outputs, sizes ? Float64Array.from(sizes) : null, Float64Array.from(known.flatMap((o) => [o.first, o.low, o.high]))], { inputs, outputs }));
+      super(secret, make(AudioWorkletNode, context, "worklet", [inputs, outputs, sizes ? Float64Array.from(sizes) : null, Float64Array.from(known.flatMap((o) => [o.first, o.low, o.high]))], { inputs, outputs, late: true }));
       const n = of(this), map = new Map();
       known.forEach((o, i) => {
         const p = newParam(context, audio("param", n.h, i), `AudioWorkletNode("${name}").${o.name}`), h = paramOf(p).h;
@@ -930,6 +935,7 @@
         map.set(o.name, p);
       });
       n.parameters = new AudioParamMap(secret, map);
+      if (audio("watched", null)) shown(n, [...map.values()]);
       mixed(this, mix, where);
       const given = {};
       for (const [k, v] of Object.entries({ channelCount: mix.count, channelCountMode: mix.mode, channelInterpretation: mix.how, numberOfInputs: inputs, numberOfOutputs: outputs, outputChannelCount: sizes, parameterData: values, processorOptions: more })) if (v !== undefined) given[k] = v;
