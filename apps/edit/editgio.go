@@ -126,6 +126,11 @@ type GioApp struct {
 	sidebarList       widget.List
 	sidebarBtns       []widget.Clickable
 	sidebarRefreshBtn widget.Clickable
+
+	// Go code intelligence hover info bar state (Cmd+K / Ctrl+K).
+	hoverOpen     bool
+	hoverInfo     GoHoverInfo
+	hoverCloseBtn widget.Clickable
 }
 
 // NewGioApp creates a Gio desktop editor opening filePaths as tabs (or one
@@ -752,6 +757,76 @@ func (a *GioApp) CheckDiagnostics() error {
 	return nil
 }
 
+// GotoDefinition jumps to the declaration of the Go symbol under the cursor
+// (F12), opening the target file if it is in another file of the package or
+// workspace.
+func (a *GioApp) GotoDefinition() bool {
+	t := a.tab()
+	if t.lang != LangGo {
+		a.status = "go def: active buffer is not a .go file"
+		a.statusErr = false
+		return false
+	}
+	src := t.ed.Text()
+	caret, _ := t.ed.Selection()
+	line, col := lineColForRuneOffset(src, caret)
+	res, ok := GoDefinition(context.Background(), t.path, src, line, col, a.collectFiles(), a.opts.ReadFile)
+	if !ok {
+		a.status = "go def: no symbol under cursor"
+		a.statusErr = false
+		return false
+	}
+	if res.Location.Path != "" && res.Location.Path != "buffer.go" && res.Location.Path != t.path {
+		if err := a.OpenFile(res.Location.Path); err != nil {
+			a.status = "go def: " + err.Error()
+			a.statusErr = true
+			return false
+		}
+	}
+	a.JumpToLine(res.Location.Line, res.Location.Col)
+	a.status = fmt.Sprintf("def: %s (%s:%d)", res.Hover.Name, relDisplayPath(a.rootDir, res.Location.Path), res.Location.Line)
+	a.statusErr = false
+	return true
+}
+
+// HoverSymbol displays signature and doc comment info for the Go symbol under
+// the cursor (Cmd+K / Ctrl+K) in the hover bar and status line.
+func (a *GioApp) HoverSymbol() bool {
+	t := a.tab()
+	if t.lang != LangGo {
+		a.status = "go hover: active buffer is not a .go file"
+		a.statusErr = false
+		return false
+	}
+	src := t.ed.Text()
+	caret, _ := t.ed.Selection()
+	line, col := lineColForRuneOffset(src, caret)
+	info, ok := GoHover(context.Background(), t.path, src, line, col, a.collectFiles(), a.opts.ReadFile)
+	if !ok {
+		a.hoverOpen = false
+		a.status = "go hover: no symbol under cursor"
+		a.statusErr = false
+		return false
+	}
+	a.hoverInfo = info
+	a.hoverOpen = true
+	a.status = info.Signature
+	a.statusErr = false
+	return true
+}
+
+// CloseHover dismisses the Go symbol hover bar.
+func (a *GioApp) CloseHover() {
+	a.hoverOpen = false
+	a.focusEditor = true
+}
+
+// HoverInfo returns the active Go hover information and whether the hover bar
+// is currently visible.
+func (a *GioApp) HoverInfo() (GoHoverInfo, bool) {
+	return a.hoverInfo, a.hoverOpen
+}
+
 func (a *GioApp) collectFiles() []string {
 	if a.opts.ListFiles != nil {
 		dir := a.rootDir
@@ -992,6 +1067,9 @@ func (a *GioApp) Frame(gtx layout.Context) {
 	if a.sidebarRefreshBtn.Clicked(gtx) {
 		a.RefreshFiles()
 	}
+	if a.hoverCloseBtn.Clicked(gtx) {
+		a.CloseHover()
+	}
 
 	// Apply deferred focus transitions after event draining.
 	switch {
@@ -1078,6 +1156,19 @@ func (a *GioApp) Frame(gtx layout.Context) {
 					)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if !a.hoverOpen {
+						return layout.Dimensions{}
+					}
+					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return hrule(gtx, look.Edge)
+						}),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return a.hoverBar(gtx, look)
+						}),
+					)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return hrule(gtx, look.Edge)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -1119,7 +1210,11 @@ func (a *GioApp) handleKeys(gtx layout.Context, t *editorTab) (closed bool) {
 		// New tab (Cmd+T / Ctrl+T)
 		key.Filter{Name: "T", Required: key.ModShortcut},
 		key.Filter{Name: "T", Required: key.ModCtrl},
-		// Escape closes Quick-Open, Project Search, or Find bar
+		// Go code intelligence: Go-to-Definition (F12) and Hover/Signature info (Cmd+K / Ctrl+K)
+		key.Filter{Name: key.NameF12},
+		key.Filter{Name: "K", Required: key.ModShortcut},
+		key.Filter{Name: "K", Required: key.ModCtrl},
+		// Escape closes Quick-Open, Project Search, Find bar, or Hover bar
 		key.Filter{Name: key.NameEscape},
 	}
 
@@ -1247,6 +1342,12 @@ func (a *GioApp) handleKeys(gtx layout.Context, t *editorTab) (closed bool) {
 			if ke.Modifiers.Contain(key.ModShortcut) || ke.Modifiers.Contain(key.ModCtrl) {
 				a.NewTab()
 			}
+		case key.NameF12:
+			a.GotoDefinition()
+		case "K":
+			if ke.Modifiers.Contain(key.ModShortcut) || ke.Modifiers.Contain(key.ModCtrl) {
+				a.HoverSymbol()
+			}
 		case key.NameEscape:
 			if a.quickOpen {
 				a.CloseQuickOpen()
@@ -1254,6 +1355,8 @@ func (a *GioApp) handleKeys(gtx layout.Context, t *editorTab) (closed bool) {
 				a.CloseProjectSearch()
 			} else if a.findOpen {
 				a.CloseFind()
+			} else if a.hoverOpen {
+				a.CloseHover()
 			}
 		case key.NameUpArrow:
 			if a.quickOpen && len(a.quickResults) > 0 {
@@ -1861,6 +1964,56 @@ func (a *GioApp) projectSearchPanel(gtx layout.Context, look style.Look) layout.
 	)
 }
 
+func (a *GioApp) hoverBar(gtx layout.Context, look style.Look) layout.Dimensions {
+	info := a.hoverInfo
+	h := gtx.Dp(unit.Dp(32))
+	if info.Doc != "" {
+		h = gtx.Dp(unit.Dp(48))
+	}
+	gtx.Constraints.Min.Y, gtx.Constraints.Max.Y = h, h
+	paint.FillShape(gtx.Ops, look.Side, clip.Rect{Max: image.Pt(gtx.Constraints.Max.X, h)}.Op())
+
+	loc := ""
+	if info.Location.Path != "" && info.Location.Line > 0 {
+		loc = fmt.Sprintf("%s:%d", relDisplayPath(a.rootDir, info.Location.Path), info.Location.Line)
+	}
+
+	return layout.Inset{Left: 12, Right: 12, Top: 4, Bottom: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+								l := material.Label(a.th, 12, info.Signature)
+								l.Color = look.Accent
+								l.Font.Weight = font.Bold
+								l.MaxLines = 1
+								return l.Layout(gtx)
+							}),
+							layout.Rigid(layout.Spacer{Width: 10}.Layout),
+							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+								if loc == "" {
+									return layout.Dimensions{}
+								}
+								return panel.Line(a.th, 11, loc, look.Muted)(gtx)
+							}),
+						)
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						if info.Doc == "" {
+							return layout.Dimensions{}
+						}
+						return panel.Line(a.th, 11, info.Doc, look.Text)(gtx)
+					}),
+				)
+			}),
+			layout.Rigid(layout.Spacer{Width: 8}.Layout),
+			layout.Rigid(panel.Button(a.th, &a.hoverCloseBtn, "×")),
+		)
+	})
+}
+
 func (a *GioApp) statusBar(gtx layout.Context, look style.Look, content string) layout.Dimensions {
 	t := a.tab()
 	h := gtx.Dp(unit.Dp(24))
@@ -1883,7 +2036,7 @@ func (a *GioApp) statusBar(gtx layout.Context, look style.Look, content string) 
 	}
 
 	line, col := t.ed.CaretPos()
-	right := fmt.Sprintf("Ln %d, Col %d · %d lines · Cmd+P Open · Cmd+F Find · Cmd+Shift+F Grep · Cmd+S Fmt+Save",
+	right := fmt.Sprintf("Ln %d, Col %d · %d lines · F12 Def · Cmd+K Info · Cmd+P Open · Cmd+F Find · Cmd+S Fmt+Save",
 		line+1, col+1, strings.Count(content, "\n")+1)
 
 	return layout.Inset{Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
