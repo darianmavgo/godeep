@@ -66,6 +66,11 @@ type world struct {
 	api     value.Value // the functions of the console
 	stop    func()
 	bound   map[string]func(payload string) // nil: taken back
+
+	// Of an isolated world: its name, the global object, and what its scripts define there.
+	name   string
+	global value.Value
+	own    *value.Object // nil in the page's own world
 }
 
 type object struct {

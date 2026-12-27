@@ -259,6 +259,7 @@ const (
 	propTextEmphasisColor
 	propTextEmphasisPosition
 	propBoxDecorationBreak
+	propBaselineSource
 	propColumnRuleWidth
 	propColumnRuleStyle
 	propColumnRuleColor
@@ -447,6 +448,7 @@ var propByName = map[string]propID{
 	"text-emphasis-color":        propTextEmphasisColor,
 	"text-emphasis-position":     propTextEmphasisPosition,
 	"box-decoration-break":       propBoxDecorationBreak,
+	"baseline-source":            propBaselineSource,
 	"border-image-source":        propBorderImageSource,
 	"border-image-slice":         propBorderImageSlice,
 	"border-image-width":         propBorderImageWidth,

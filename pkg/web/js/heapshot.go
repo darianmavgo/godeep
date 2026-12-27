@@ -1,0 +1,147 @@
+package js
+
+import (
+	"net/url"
+	"strings"
+
+	"godeep/pkg/web/dom"
+	"godeep/pkg/web/v8/value"
+)
+
+// TakeHeap makes a picture of what the scripts of the page hold and of its document, for
+// the Memory panel. ids are what the one before returned, or nil.
+func (r *Runtime) TakeHeap(ids *value.HeapIDs, numbers bool, progress func(done, total int)) (*value.Heap, *value.HeapIDs) {
+	h := value.NewHeap(ids)
+	h.Numbers = numbers
+	h.Class = func(o *value.Object) string {
+		if r.v8iso.Global() == o {
+			return "Window / " + originOf(r.DocumentURL)
+		}
+		return ""
+	}
+	held := []value.HeapValue{{Name: "internals", V: r.internalVal}}
+	var things []any
+	if d := r.dom; d != nil {
+		n := &heapNodes{d: d, of: d.wrapped()}
+		h.Host = n
+		if d.doc != nil {
+			things = append(things, d.doc)
+		}
+	}
+	return h, r.v8iso.TakeHeap(h, held, things, progress)
+}
+
+// heapNodes is the document in a heap.
+type heapNodes struct {
+	d  *DOM
+	of map[*value.Object]*dom.Node
+}
+
+func (h *heapNodes) Of(o *value.Object) any {
+	if n := h.of[o]; n != nil {
+		return n
+	}
+	return nil
+}
+
+func (h *heapNodes) Describe(thing any) (name string, size uint64, detached uint8, o *value.Object, links func(func(any))) {
+	n, ok := thing.(*dom.Node)
+	if !ok {
+		return "", 0, 0, nil, func(func(any)) {}
+	}
+	size = nodeSize + uint64(cap(n.Children))*8 + uint64(len(n.Text))
+	if len(n.Attr) > 0 {
+		size += 48
+	}
+	for k, v := range n.Attr {
+		size += uint64(len(k)+len(v)) + 40
+	}
+	if ref := h.d.known(n); ref != nil {
+		o = ref.w
+	}
+	detached = 2
+	for up := n; up != nil; up = up.Up() {
+		if up == h.d.doc {
+			detached = 1
+			break
+		}
+	}
+	return heapNodeName(n), size, detached, o, func(yield func(any)) {
+		for _, k := range n.Children {
+			yield(k)
+		}
+		for _, k := range []*dom.Node{n.Parent, n.Content, n.ShadowRoot, n.ShadowHost} {
+			if k != nil {
+				yield(k)
+			}
+		}
+	}
+}
+
+// heapNodeName is as Blink's Node::NameInHeapSnapshot.
+func heapNodeName(n *dom.Node) string {
+	switch n.Type {
+	case dom.TypeText:
+		return "Text"
+	case dom.TypeComment:
+		return "Comment"
+	case dom.TypeDocument:
+		return "HTMLDocument"
+	case dom.TypeDoctype:
+		return "DocumentType"
+	case dom.TypeFragment:
+		if n.ShadowHost != nil {
+			return "ShadowRoot"
+		}
+		return "DocumentFragment"
+	}
+	var b strings.Builder
+	b.WriteString("<" + n.Tag)
+	for _, k := range []string{"id", "class"} {
+		if v := n.Get(k); v != "" {
+			b.WriteString(" " + k + "=\"" + v + "\"")
+		}
+	}
+	return b.String() + ">"
+}
+
+func originOf(address string) string {
+	if u, err := url.Parse(address); err == nil && u.Host != "" {
+		return u.Scheme + "://" + u.Host
+	}
+	return address
+}
+
+// wrapped are the nodes that scripts know, also those that are out of the page.
+func (d *DOM) wrapped() map[*value.Object]*dom.Node {
+	of := map[*value.Object]*dom.Node{}
+	for _, c := range d.nodes.chunks {
+		if c == nil {
+			continue
+		}
+		for i := range c {
+			if n := c[i].Value(); n != nil {
+				if ref := d.known(n); ref != nil && ref.w != nil {
+					of[ref.w] = n
+				}
+			}
+		}
+	}
+	return of
+}
+
+// Listeners is how many the window and the nodes have for events.
+func (r *Runtime) Listeners() int {
+	all := []any{value.FromObject(r.v8iso.Global())}
+	if r.dom != nil {
+		for o := range r.dom.wrapped() {
+			all = append(all, value.FromObject(o))
+		}
+	}
+	n, err := r.Call("__countListeners", all)
+	if err != nil {
+		return 0
+	}
+	f, _ := n.(int64)
+	return int(f)
+}
