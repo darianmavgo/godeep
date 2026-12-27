@@ -325,7 +325,7 @@ func (iso *Isolate) resolveLocale(ctx Ctx, v V) (localeTag, error) {
 			return t, err
 		}
 	}
-	t, _ := parseLocale(defaultLocale)
+	t, _ := parseLocale(iso.localeName())
 	return t, err
 }
 
@@ -1031,7 +1031,7 @@ func (iso *Isolate) newDateFormat(ctx Ctx, locales, opts V, required, defaults s
 		return nil, o.err
 	}
 	if tz.Kind() == kindUndef {
-		f.zone, f.tz = time.Local, hostZone()
+		f.zone, f.tz = iso.localZone(), iso.zoneName()
 	} else {
 		s, err := ignition.ToStr(ctx, iso, tz)
 		if err != nil {
@@ -1680,7 +1680,7 @@ func (iso *Isolate) installIntl() {
 		if err != nil {
 			return nil, err
 		}
-		t, _ := parseLocale(defaultLocale)
+		t, _ := parseLocale(iso.localeName())
 		rules := t.data()
 		for _, s := range l {
 			x, _ := parseLocale(s)

@@ -209,6 +209,7 @@ type Session struct {
 	page   *content.Page
 	parts  map[string]Part
 	run    *scripts // the part for Runtime
+	device *emulation
 	nodes  *Nodes
 	over   bool
 	files  streams
@@ -216,9 +217,10 @@ type Session struct {
 
 	// One connection has the sessions of several targets (see target.go). The first
 	// is root of all; the messages of the others name theirs.
-	root   *Session
-	id     string
-	resume func(*Session) // lets a target go on that waits for the client; may be nil
+	root    *Session
+	id      string
+	resume  func(*Session) // lets a target go on that waits for the client; may be nil
+	overlay *Overlay
 
 	mu     sync.Mutex // for send: messages go one at a time, in order
 	closed bool

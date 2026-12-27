@@ -14,6 +14,8 @@ import (
 type span struct {
 	x0, x1 int
 	mark   *layout.Mark
+	lits   []lit       // the highlights
+	run    *layout.Run // that they are of
 }
 
 // selected paints what a selection puts under the text of a line, and returns
@@ -48,13 +50,13 @@ func (p painter) selected(ln *layout.Line) (parts []span) {
 			continue
 		}
 		if at < box.Min.X {
-			parts = append(parts, span{at, box.Min.X, nil})
+			parts = append(parts, span{x0: at, x1: box.Min.X})
 		}
-		parts = append(parts, span{box.Min.X, box.Max.X, m})
+		parts = append(parts, span{x0: box.Min.X, x1: box.Max.X, mark: m})
 		at = box.Max.X
 	}
 	if len(parts) > 0 {
-		parts = append(parts, span{at, math.MaxInt32, nil})
+		parts = append(parts, span{x0: at, x1: math.MaxInt32})
 	}
 	return parts
 }
@@ -69,6 +71,7 @@ func (p painter) inPart(s span) (painter, bool) {
 	p.dst = p.dst.SubImage(c).(*image.NRGBA)
 	p.minX, p.maxX = float64(c.Min.X)/p.s, float64(c.Max.X)/p.s
 	p.mark = s.mark
+	p.lits, p.litRun = s.lits, s.run
 	return p, true
 }
 

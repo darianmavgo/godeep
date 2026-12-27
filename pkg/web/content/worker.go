@@ -189,6 +189,7 @@ func (p *Page) workerPage(w *worker) *Page {
 		targets: new(targets), top: p.top, crossSiteFrame: p.crossSiteFrame, respRefPolicy: p.respRefPolicy, ports: w.hub, boss: p, self: w,
 		videoDecoder: p.videoDecoder, noVP9: p.noVP9, mediaLog: p.mediaLog,
 	}
+	sub.emu = emulated{Emulation: p.emu.Emulation, media: p.emu.media}
 	if strings.HasPrefix(w.url, "data:") {
 		sub.origin, sub.opaque = "", true
 	}

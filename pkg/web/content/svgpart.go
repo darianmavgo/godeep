@@ -23,9 +23,10 @@ type svgHit struct {
 
 // svgLooker looks for a part of one drawing.
 type svgLooker struct {
-	p    *Page
-	uses int // how many <use> it is in
-	ids  map[string]*dom.Node
+	p     *Page
+	uses  int  // how many <use> it is in
+	lines bool // around counts the lines of shapes
+	ids   map[string]*dom.Node
 }
 
 // byID is the element with that id in the tree that n is in.

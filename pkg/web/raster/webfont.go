@@ -189,6 +189,9 @@ func parseWebFont(b []byte) (f *gotext.Font, sh *shaper, axes map[string]axisRan
 		return nil, nil, nil, err
 	}
 	sh = newShaper(face.Font)
+	if sh != nil {
+		sh.names = fontNames(b, 0)
+	}
 	if l := readLineMetrics(b); l != nil && sh != nil {
 		sh.widest = l.widest
 	}

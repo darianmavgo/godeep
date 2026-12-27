@@ -57,6 +57,14 @@
   const painted = ["paintTime", "presentationTime"], notShown = new Set(["element", "target", "node", "window"]);
   // navigationId is the number of the visit, which every entry has.
   const navigationId = 100 + Math.floor(Math.random() * 9901);
+  let rec = null; // of the Performance panel, see trace.go
+  _int.__recorder?.((f) => { rec = f; });
+  const recorded = (e) => {
+    const f = facts.get(e);
+    let detail;
+    if (f.detail !== null) try { detail = JSON.stringify(f.detail); } catch (_) {}
+    rec(f.entryType, f.name, f.startTime, f.duration, detail);
+  };
   const make = (C, values) => {
     const o = Object.create(C.prototype);
     if (values.entryType !== undefined && values.navigationId === undefined) values.navigationId = navigationId;
@@ -374,6 +382,7 @@
       of(this);
       const m = new PerformanceMark(name, options);
       kinds.mark.list.push(m);
+      if (rec !== null) recorded(m);
       tell(m);
       return m;
     }
@@ -402,7 +411,9 @@
         end = endMark !== undefined ? markTime(endMark) : __now();
         start = o === undefined && startOrOptions !== undefined && startOrOptions !== null ? markTime(startOrOptions) : 0;
       }
-      return add(PerformanceMeasure, { name, entryType: "measure", startTime: start, duration: end - start, detail: copied(detail) });
+      const m = add(PerformanceMeasure, { name, entryType: "measure", startTime: start, duration: end - start, detail: copied(detail) });
+      if (rec !== null) recorded(m);
+      return m;
     }
     getEntries() { of(this); return byStart(listed()); }
     getEntriesByType(type) { need(1, arguments, "getEntriesByType"); of(this); type = String(type); if (unlisted.has(type)) __console("warn", "Deprecated API for given entry type."); return chosen(listed(), undefined, type); }
@@ -543,6 +554,7 @@
   const flushEvents = () => {
     while (waiting.length && waiting[0].end && waiting[0].interactionId !== null) {
       const f = waiting.shift(), end = f.end;
+      if (rec !== null) rec("timing", f.name, f.startTime, end, f.processingStart, f.processingEnd, f.cancelable, f.interactionId || 0, f.target?.nodeType ? _int.__idOf(f.target) : 0);
       const v = { name: f.name, entryType: "event", startTime: f.startTime, duration: Math.round(Math.max(0, end - f.startTime) / 8) * 8, processingStart: f.processingStart, processingEnd: f.processingEnd,
         cancelable: f.cancelable, interactionId: f.interactionId, get target() { const n = f.target; return n && n.isConnected && n.ownerDocument === g.document ? n : null; } };
       if (f.interactionId && !kinds["first-input"].list.length) add(PerformanceEventTiming, Object.defineProperty(facts_({}, v), "entryType", { value: "first-input" }));

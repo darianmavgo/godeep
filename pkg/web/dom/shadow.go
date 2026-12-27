@@ -151,3 +151,14 @@ func (n *Node) AttachShadowRoots() (any bool) {
 	}
 	return any
 }
+
+// WalkShadow is Walk with the shadow trees, each before the children of its host.
+func (n *Node) WalkShadow(fn func(*Node)) {
+	fn(n)
+	if n.ShadowRoot != nil {
+		n.ShadowRoot.WalkShadow(fn)
+	}
+	for _, c := range n.Children {
+		c.WalkShadow(fn)
+	}
+}

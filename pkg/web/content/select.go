@@ -382,7 +382,11 @@ func (p *Page) between(from, to point, v visitor) {
 		visit(from.n)
 		return
 	}
-	visit(p.Doc)
+	root := from.n.Root()
+	if root != to.n.Root() {
+		root = p.Doc
+	}
+	visit(root)
 }
 
 func len16(s string) int {
@@ -469,8 +473,10 @@ func (p *Page) selectedColors(n *dom.Node) (s layout.Selected) {
 	if st == nil || st.Selected == nil {
 		return s
 	}
-	if own := st.Selected; own.Background.A > 0 || own.Color != st.Color {
-		s.Ink, s.Back = own.Color, own.Background
+	if own := st.Selected; own.Background.A > 0 || own.SetsInk() {
+		if s.Ink, s.Back = st.Color, own.Background; own.SetsInk() {
+			s.Ink = own.Color
+		}
 	}
 	return s
 }
