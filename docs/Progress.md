@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1253 capabilities of 175 drivers and subsystems: 277 confirmed native, 10 seen on Parallels.
+1253 capabilities of 175 drivers and subsystems: 278 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -978,10 +978,10 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | CycleFocus cross-workspace switch and full damage on fullscreen exit | 2026-12-21 18:02 |  |  | CycleFocus now switches to target.ws when cycling to a window on another workspace and damages m.all() so the menu bar and newly focused window redraw cleanly over a fullscreen window; verified 3x |
-| Hot Corners (Settings + hotcorners CLI) | 2026-12-26 19:58 |  |  | Built 180ms corner dwell triggers, hotcorners CLI, and Settings > Desktop UI with host tests; needs native Mac verification. |
-| Interactive Mission Control (drag to Space, + Space) & App Exposé | 2026-12-26 19:58 |  |  | Built drag-to-Space, + New Space button, ToggleAppExpose (Ctrl+Down), ToggleShowDesktop (F11) with host tests; needs native Mac verification. |
+| Hot Corners (Settings + hotcorners CLI) | 2026-12-26 19:58 |  | 2026-12-26 20:00 | Booted 72e5d134 on M1 Pro; bar shows 72e5d134 in bin/gooutside-shot.jpg; hotcorners status verified live on Mac. |
+| Interactive Mission Control (drag to Space, + Space) & App Exposé | 2026-12-26 19:58 |  |  | Built and booted in 72e5d134 on M1 Pro (bar verified); drag-to-Space, + Space, Ctrl+Down and F11 need interactive test. |
 | Sequoia snap preview, quarter tiling & traffic-light polish | 2026-12-26 19:41 |  |  | Built and booted in 6b04abee on M1 Pro (bar verified); drag snap ghost, quarters, traffic-light hover glyphs, Option-zoom and green popover need interactive test on Mac. |
-| Trackpad gestures (Mission Control, App Exposé, Show Desktop) | 2026-12-26 19:58 |  |  | Built gestureTracker for 3/4-finger left/right/up/down swipes and 4-finger spread Show Desktop with host tests; needs native Mac trackpad test. |
+| Trackpad gestures (Mission Control, App Exposé, Show Desktop) | 2026-12-26 19:58 |  |  | Built and booted in 72e5d134 on M1 Pro (bar verified); 3/4-finger vertical swipes and 4-finger spread need interactive trackpad test. |
 | bar and full screen clear of the notch in every mode | 2026-12-17 07:21 |  | 2026-12-17 10:30 | Added fitFull (non-notched scale-3 tray/menu trimming), fitLeft (left-of-notch menu trimming), and wm.State BarItems+Notch inspection; extended TestDesktop (rightclick, F6-F12 fnkeys + Now Playing, tray pill clicks) and TestSettings (macos scale-3 bar bounds check). Host 50x -race and applem1 build pass; not tested against the real Mac yet (needs next hwloop boot) |
 | compact macOS chrome font sizing, Appearance font controls, and MacOSParity doc | 2026-12-21 16:52 |  |  | Added wm.ChromeFontSize (12.5dp base, clamped gentle scaling) and 50% TopBarH cap so window title bars and menu bar stay compact at Retina + 150% text; added Text size (85%-150%) and Title bar & menu bar font (Auto/Compact/Regular/Large) controls in Settings -> Appearance; added docs/mac/MacOSParity.md; host-verified 3x, deploying to M1 Pro |
 | desktop: tiling, workspaces, bar, terminals | 2026-11-27 14:48 | 2026-11-28 23:20 | 2026-12-01 14:47 |  |
