@@ -7,3 +7,9 @@
 package runtime
 
 func sigReady() *g { return nil }
+
+//go:nosplit
+func godeepEfficientMask() uint64 { return 0 }
+
+//go:nosplit
+func godeepCurrentCorePref() uint8 { return 0 }

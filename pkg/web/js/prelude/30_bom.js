@@ -5472,6 +5472,7 @@
       webkitPersistentStorage: { queryUsageAndQuota(cb) { if (cb) cb(0, 0); }, requestQuota(_n, cb) { if (cb) cb(0); } },
       webkitTemporaryStorage: { queryUsageAndQuota(cb) { if (cb) cb(0, 0); }, requestQuota(_n, cb) { if (cb) cb(0); } },
     };
+    _int.__quotas = [navObjs.webkitPersistentStorage, navObjs.webkitTemporaryStorage];
     for (const [k, val] of Object.entries(navObjs)) {
       const get = k === "webkitPersistentStorage" ? { get() { _int.__deprecated("PersistentQuotaType"); return val; } }.get : { get() { return val; } }.get;
       if (!(k in navProto)) Object.defineProperty(navProto, k, { get, enumerable: true, configurable: true });

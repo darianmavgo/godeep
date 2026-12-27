@@ -1,0 +1,90 @@
+=== Runtime.evaluate {"expression":"[\"a\",\"b\",\"c\",\"d\",\"e\",\"f\",\"g\"].map(i =\u003e { const n = document.getElementById(i); return i + n.x + \",\" + n.y; }).join(\" \")","returnByValue":true}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "a11,11 b15,36 c8,146 d8,106 e0,0 f70,30 g13,129"
+  }
+ }
+}
+=== Runtime.evaluate {"expression":"scrollTo(0, 60); document.getElementById('scroll').scrollTop = 30; [\"a\",\"b\",\"c\",\"d\",\"e\",\"f\",\"g\"].map(i =\u003e { const n = document.getElementById(i); return i + n.x + \",\" + n.y; }).join(\" \")","returnByValue":true}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "a11,-48 b15,-23 c8,56 d8,46 e0,0 f70,30 g13,69"
+  }
+ }
+}
+=== Runtime.evaluate {"expression":"[new Image().x, [...s].map(o =\u003e o.text).join(), m.areas.length, m.areas[0].referrerPolicy, String(m.areas[0]).endsWith('/x'), o.relList.length, o.relList.contains('x'), v.rel, v.download, w.media, w.type].join('|')","returnByValue":true}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "0|1,2|1|origin|true|2|true|x|y|print|"
+  }
+ }
+}
+=== Runtime.evaluate {"expression":"(() =\u003e { const l = document.createElement(\"link\"); l.imageSrcset = \"a 1x\"; l.imageSizes = \"9px\"; return l.outerHTML; })()","returnByValue":true}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "<link imagesrcset=\"a 1x\" imagesizes=\"9px\">"
+  }
+ }
+}
+=== Runtime.evaluate {"expression":"(() =\u003e { const f = document.createDocumentFragment(), p = document.createElement(\"p\"); f.append(document.createElement(\"b\")); f.append(p); f.moveBefore(p, f.firstChild); return [...f.children].map(n =\u003e n.tagName).join(); })()","returnByValue":true}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "P,B"
+  }
+ }
+}
+=== Runtime.evaluate {"expression":"(() =\u003e { try { return String(document.createDocumentFragment().moveBefore(document.createElement('p'), null)); } catch (e) { return e.name + \": \" + e.message; } })()","returnByValue":true}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "HierarchyRequestError: Failed to execute 'moveBefore' on 'DocumentFragment': State-preserving atomic move cannot be performed on nodes participating in an invalid hierarchy."
+  }
+ }
+}
+=== Runtime.evaluate {"expression":"(() =\u003e { try { return String(document.body.moveBefore(document.createElement('p'), null)); } catch (e) { return e.name + \": \" + e.message; } })()","returnByValue":true}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "HierarchyRequestError: Failed to execute 'moveBefore' on 'Element': State-preserving atomic move cannot be performed on nodes participating in an invalid hierarchy."
+  }
+ }
+}
+=== Runtime.evaluate {"expression":"(() =\u003e { const r = document.createElement(\"div\").attachShadow({mode: \"open\"}); let n = 0; r.onslotchange = () =\u003e n++; r.dispatchEvent(new Event(\"slotchange\")); return [n, r.pointerLockElement].join(); })()","returnByValue":true}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "1,"
+  }
+ }
+}
+=== Runtime.evaluate {"expression":"[document.featurePolicy, m.ownerDocument.fragmentDirective, performance.memory, navigator.webkitTemporaryStorage, styleMedia].map(o =\u003e Object.prototype.toString.call(o)).join() + styleMedia.type + styleMedia.matchMedium(\"screen\")","returnByValue":true}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "[object PermissionsPolicy],[object FragmentDirective],[object MemoryInfo],[object DeprecatedStorageQuota],[object StyleMedia]screentrue"
+  }
+ }
+}
+=== Runtime.evaluate {"expression":"(() =\u003e { const d = Object.getOwnPropertyDescriptor(Element, \"prototype\"); return [d.writable, Object.getOwnPropertyDescriptor(Image, \"prototype\").writable, Object.getOwnPropertyDescriptor(window, \"alert\").enumerable, Object.getOwnPropertyDescriptor(window, \"Element\").enumerable].join(); })()","returnByValue":true}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "false,false,true,false"
+  }
+ }
+}

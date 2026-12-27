@@ -96,6 +96,8 @@ func osinit() {
 	godeep.SchedSnapshot = godeepSchedSnapshot
 	godeep.FuncName = godeepFuncName
 	godeep.WaitReason = godeepWaitReason
+	godeep.SetCoreClass = godeepSetCoreClass
+	godeep.CoreClass = godeepGetCoreClass
 
 	if godeep.Bloc != 0 {
 		bloc = godeep.Bloc
@@ -103,6 +105,47 @@ func osinit() {
 	} else {
 		initBloc()
 	}
+}
+
+//go:nosplit
+func godeepEfficientMask() uint64 {
+	return atomic.Load64(&godeep.EfficientMask)
+}
+
+//go:nosplit
+func godeepCurrentCorePref() uint8 {
+	gp := getg()
+	if gp == nil {
+		return 0
+	}
+	if gp.m != nil && gp.m.curg != nil {
+		return gp.m.curg.godeepCoreClass
+	}
+	return gp.godeepCoreClass
+}
+
+func godeepSetCoreClass(class uint8) {
+	gp := getg()
+	if gp == nil {
+		return
+	}
+	gp.godeepCoreClass = class
+	mask := atomic.Load64(&godeep.EfficientMask)
+	if mask == 0 || gp.m == nil {
+		return
+	}
+	isEff := gp.m.procid < 64 && (mask&(uint64(1)<<gp.m.procid)) != 0
+	if (class == godeep.CorePerformance && isEff) || (class == godeep.CoreEfficiency && !isEff) {
+		Gosched()
+	}
+}
+
+func godeepGetCoreClass() uint8 {
+	gp := getg()
+	if gp == nil {
+		return 0
+	}
+	return gp.godeepCoreClass
 }
 
 func readRandom(r []byte) int {
