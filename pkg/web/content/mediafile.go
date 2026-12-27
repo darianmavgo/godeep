@@ -73,7 +73,7 @@ func (f *mediaFile) block(n int64) ([]byte, error) {
 		}
 		res, err = f.get(f.ctx, http.Header{"Range": {fmt.Sprintf("bytes=%d-%d", from, from+f.step-1)}}, f.most)
 		var status *fetch.StatusError
-		if err == nil || errors.As(err, &status) || errors.Is(err, fetch.ErrTooLong) {
+		if err == nil || n == 0 && f.size == 0 || errors.As(err, &status) || errors.Is(err, fetch.ErrTooLong) {
 			break
 		}
 	}
@@ -198,7 +198,7 @@ func (p *Page) mediaGetter(ref string, from fetchFrom, dest string) (func(contex
 		if referer != "" {
 			h.Set("Referer", referer)
 		}
-		return p.do(ctx, fetch.Request{Method: http.MethodGet, URL: abs, Header: h,
+		return p.do(ctx, fetch.Request{By: from.by, Method: http.MethodGet, URL: abs, Header: h,
 			Credentials: credentials, InitiatorOrigin: origin, Mode: mode, Dest: dest, MaxLength: most,
 			Allow: func(to *url.URL) error { return p.subresourceAllowed(from, dest, to, u) }})
 	}, nil

@@ -162,7 +162,7 @@ func (p *Page) stepGlides(now time.Time) (wait time.Duration) {
 		}
 		if g.of == p.Doc {
 			p.ScrollTo(to[0], to[1])
-			p.scroll.asked = &to[1]
+			p.scroll.asked = &[2]float64{to[0], to[1]}
 		} else if p.scrollBox(g.of, to[0], to[1]) {
 			p.frameDirty = true
 		}

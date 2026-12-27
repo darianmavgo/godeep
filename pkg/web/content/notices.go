@@ -54,7 +54,13 @@ func (p *Page) noticeAllow(n *dom.Node, allow string) {
 	if n.HasAttr("allowpaymentrequest") && slices.Contains(named, "payment") {
 		l = append(l, fetch.Notice{Level: "warn", Text: "Allow attribute will take precedence over 'allowpaymentrequest'."})
 	}
-	p.tellNotices(l)
+	line := 0
+	if n.Line != 0 || n.Col != 0 {
+		line = int(n.Line) + 1
+	}
+	for _, x := range l {
+		p.noteLine(FromOther, x.Level, x.Text, p.address(), line)
+	}
 }
 
 // noticePreload tells of a link that says to preload nothing that there is
@@ -114,7 +120,11 @@ func (p *Page) noticeModule(n *dom.Node) {
 // nothing in.
 func (p *Page) noticeSandbox(n *dom.Node, src frameSource) {
 	if tokens := strings.ToLower(n.Get("sandbox")); len(p.ancestors) == 0 && hasWord(tokens, "allow-scripts") && hasWord(tokens, "allow-same-origin") && p.ownFrame(n, src) {
-		p.AddConsole("warn", "An iframe which has both allow-scripts and allow-same-origin for its sandbox attribute can escape its sandboxing.")
+		at := src.url
+		if u, err := p.Base.Parse(src.url); err == nil && src.url != "" {
+			at = u.String()
+		}
+		p.noteLine(FromSecurity, "warn", "An iframe which has both allow-scripts and allow-same-origin for its sandbox attribute can escape its sandboxing.", at, 0)
 	}
 }
 

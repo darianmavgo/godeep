@@ -55,12 +55,14 @@ func newRuntime(s *Session) Part {
 			"enable":                          r.enable,
 			"disable":                         r.disable,
 			"runIfWaitingForDebugger":         func(*Call) (any, error) { s.Resume(); return nil, nil },
+			"terminateExecution":              r.terminate,
 			"evaluate":                        r.evaluate,
 			"callFunctionOn":                  r.callFunctionOn,
 			"awaitPromise":                    r.awaitPromise,
 			"getProperties":                   r.getProperties,
 			"releaseObject":                   r.releaseObject,
 			"releaseObjectGroup":              r.releaseGroup,
+			"queryObjects":                    r.query,
 			"globalLexicalScopeNames":         r.lexicalNames,
 			"compileScript":                   r.compile,
 			"runScript":                       r.runScript,
@@ -210,6 +212,12 @@ func (r *scripts) disable(*Call) (any, error) {
 		r.keep(false)
 		clear(r.compiled)
 		r.deaf()
+		if r.stack != 0 {
+			r.stack = 0
+			for _, w := range r.mains() {
+				w.page.Runtime.SetStackSize(0)
+			}
+		}
 		for _, w := range r.all() {
 			clear(w.objects)
 			clear(w.groups)
@@ -244,6 +252,9 @@ func (r *scripts) said(w *world, m *js.Message, previewed bool) {
 	rt.Mute(func() {
 		if m.Type == "" {
 			d := &exceptionDetails{ID: m.ID, Text: m.Text, Line: max(m.Line, 0), Column: max(m.Column, 0), URL: m.URL, Stack: trace(rt, m.Frames, m.Led), World: w.id}
+			if strings.HasPrefix(d.URL, "data:") { // V8ConsoleMessage::setLocation
+				d.URL = ""
+			}
 			if m.Script != nil {
 				d.Script = strconv.Itoa(m.Script.ID)
 			}
@@ -417,19 +428,7 @@ func (r *scripts) settle(c *Call, w *world, v value.Value, group string, as wrap
 		}
 		return tell(r.wrapped(w, x, nil, group, as))
 	}, func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
-		x := first(a)
-		o, d, err := w.thrown(iso.Caught(x), group)
-		if err != nil {
-			return tell(nil, err)
-		}
-		if !typed {
-			d.Text = "Uncaught (in promise)"
-			if x.Kind() == value.KindObject && x.Obj().IsError {
-				s, _, _ := strings.Cut(o.Description, "\n    at ")
-				d.Text += " " + s
-			}
-		}
-		return tell(answer{o, d}, nil)
+		return tell(w.refused(v, first(a), group, as, typed))
 	})
 }
 
@@ -474,12 +473,35 @@ func (h *how) group() string {
 	return *h.Group
 }
 
+// terminate ends the script that runs, or else the next one. The answer comes when it has.
+func (r *scripts) terminate(c *Call) (any, error) {
+	h := r.s.shared.Load()
+	if h == nil {
+		return nil, nil
+	}
+	all := h.all()
+	if slices.ContainsFunc(all, func(e *engine) bool { return e.iso.Terminating() }) {
+		return nil, errors.New("There is current termination request in progress")
+	}
+	answer := c.Later()
+	for _, e := range all {
+		e.iso.Terminate(func() {
+			for _, e := range all {
+				e.iso.Spare()
+			}
+			answer(nil, nil)
+		})
+	}
+	return nil, nil
+}
+
 func (r *scripts) evaluate(c *Call) (result any, err error) {
 	var in struct {
 		how
 		Expression string  `json:"expression" need:""`
 		World      *int    `json:"contextId"`
 		Timeout    float64 `json:"timeout"`
+		Unbroken   bool    `json:"disableBreaks"`
 		Repl       bool    `json:"replMode"`
 	}
 	if err := c.Bind(&in); err != nil {
@@ -494,7 +516,7 @@ func (r *scripts) evaluate(c *Call) (result any, err error) {
 	later, as := false, wrapAs(in.ByValue, in.Preview)
 	e := w.do(in.Silent || in.Pure, time.Duration(in.Timeout*float64(time.Millisecond)), func(ctx context.Context) {
 		if in.API {
-			defer r.lend(ctx, w, in.Pure && in.Repl)()
+			defer r.lend(ctx, w)()
 		}
 		if in.Pure && w.own != nil {
 			failed = w.in.Changes() // what it says would be of the page
@@ -512,7 +534,12 @@ func (r *scripts) evaluate(c *Call) (result any, err error) {
 			}
 			return
 		}
-		v, later, failed = w.run(ctx, in.Expression, in.Repl)
+		run := func() { v, later, failed = w.run(ctx, in.Expression, in.Repl) }
+		if d := w.in.Debugging(); d != nil && in.Unbroken {
+			d.Unbroken(run)
+		} else {
+			run()
+		}
 	}, func() {
 		if in.Pure {
 			result, err = r.wrappedPure(w, v, failed, in.group(), as)
@@ -821,6 +848,40 @@ func (r *scripts) releaseGroup(c *Call) (any, error) {
 	return nil, nil
 }
 
+// query answers with an array of all objects that have a prototype.
+func (r *scripts) query(c *Call) (any, error) {
+	var in struct {
+		Proto string  `json:"prototypeObjectId" need:""`
+		Group *string `json:"objectGroup"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	w, o, err := r.object(in.Proto)
+	if err != nil {
+		return nil, err
+	}
+	if !o.v.IsObject() {
+		return nil, errors.New("Prototype should be instance of Object")
+	}
+	if in.Group == nil {
+		in.Group = &o.group
+	}
+	var held []value.Value
+	for _, a := range r.all() {
+		if a.page == w.page {
+			for _, x := range a.objects {
+				held = append(held, x.v)
+			}
+		}
+	}
+	x, err := w.remote(w.page.Runtime.Having(w.in, o.v, held), *in.Group, idOnly)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"objects": x}, nil
+}
+
 func (r *scripts) lexicalNames(c *Call) (any, error) {
 	var in struct {
 		World *int `json:"executionContextId"`
@@ -895,7 +956,7 @@ func (r *scripts) runScript(c *Call) (result any, err error) {
 	as := wrapAs(in.ByValue, in.Preview)
 	e := w.do(in.Silent, 0, func(ctx context.Context) {
 		if in.API {
-			defer r.lend(ctx, w, false)()
+			defer r.lend(ctx, w)()
 		}
 		v, _, failed = w.in.RunCode(ctx, code)
 	}, func() {
@@ -1038,7 +1099,7 @@ var consoleAPI string
 
 // lend gives scripts the functions of the console, such as $ and copy, but for the
 // names that the page has taken. The function it returns takes them back.
-func (r *scripts) lend(ctx context.Context, w *world, guarded bool) func() {
+func (r *scripts) lend(ctx context.Context, w *world) func() {
 	iso := w.in.Isolate
 	if !w.api.IsObject() {
 		make, err := iso.EvalInternal(ctx, consoleAPI, "devtools-console")
@@ -1058,38 +1119,50 @@ func (r *scripts) lend(ctx context.Context, w *world, guarded bool) func() {
 		}
 	}
 	g := iso.Global()
-	var lent, guards []string
+	has := func(name string) bool {
+		_, has := g.Get(name)
+		return has || iso.Cells()[name] != nil
+	}
+	if w.own != nil {
+		g = w.own
+		has = func(name string) bool { return g.GetOwnDescriptor(name) != nil }
+	}
+	lent := map[string]*value.Function{}
 	api := w.api.Obj()
 	for _, name := range api.OwnKeys(true) {
-		if _, has := g.Get(name); has || iso.Cells()[name] != nil {
+		if has(name) {
 			continue
 		}
-		d := *api.GetOwnDescriptor(name)
-		if len(name) == 2 && name[0] == '$' && name != "$$" && name != "$x" { // $_ and $0 to $4 are values
-			v, _ := iso.Call(ctx, d.Value, value.Undefined(), nil)
-			d.Value = v
-		}
-		d.Enumerable, d.Configurable, d.Writable = false, true, true
-		if guarded && !harmless[name] {
-			// To read it counts as a side effect (IsUnsafeCommandLineAPIFn).
-			d = value.PropDesc{HasGet: true, Get: iso.NewFunction("", 0, func(context.Context, value.Value, []value.Value) (value.Value, error) {
-				return value.Undefined(), iso.SideEffect()
-			}), Configurable: true}
-			g.DefineProperty(name, d)
-			guards = append(guards, name)
-			continue
-		}
-		g.DefineProperty(name, d)
-		lent = append(lent, name)
+		v, _ := api.Get(name)
+		called := len(name) == 2 && name[0] == '$' && name != "$$" && name != "$x" // $_ and $0 to $4 are values
+		get := iso.NewFunction("get "+name, 0, func(ctx context.Context, _ value.Value, _ []value.Value) (value.Value, error) {
+			if !harmless[name] { // IsUnsafeCommandLineAPIFn: to read it counts as a side effect
+				if err := iso.SideEffect(); err != nil {
+					return value.Undefined(), err
+				}
+			}
+			if called {
+				if name == "$_" {
+					return r.asked(ctx, w, []value.Value{value.FromString("last")}), nil
+				}
+				return r.asked(ctx, w, []value.Value{value.FromString("node"), value.NumberValue(float64(name[1] - '0'))}), nil
+			}
+			return v, nil
+		})
+		// What a script gives the name becomes the page's.
+		set := iso.NewFunction("set "+name, 1, func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+			g.Delete(name)
+			g.DefineProperty(name, value.PropDesc{HasValue: true, Value: first(a), Writable: true, Enumerable: true, Configurable: true})
+			g.Moved()
+			return value.Undefined(), nil
+		})
+		g.DefineProperty(name, value.PropDesc{HasGet: true, Get: get, HasSet: true, Set: set, Configurable: true})
+		lent[name] = get.Fn()
 	}
 	g.Moved()
 	return func() {
-		for _, name := range guards {
-			g.Delete(name)
-		}
-		for _, name := range lent {
-			// One that the script has given a value since is the page's.
-			if d := g.GetOwnDescriptor(name); d != nil && !d.Enumerable && !d.IsAccessor() {
+		for name, get := range lent {
+			if d := g.GetOwnDescriptor(name); d != nil && d.IsAccessor() && d.Get.Fn() == get {
 				g.Delete(name)
 			}
 		}
@@ -1120,6 +1193,27 @@ func (r *scripts) asked(ctx context.Context, w *world, a []value.Value) value.Va
 			v := r.picked[i](ctx, w)
 			return v
 		}
+	case "name", "role":
+		if arg(2).Truthy() {
+			_, w.heard = w.page.Accessibility()
+		}
+		n := js.NodeOf(arg(1))
+		if n == nil || n.Type != dom.TypeElement || !w.page.Renders(n) {
+			break
+		}
+		o := w.heard(n)
+		switch {
+		case o == nil:
+			return value.FromString("")
+		case what == "name":
+			s, _, _ := o.Name()
+			return value.FromString(s)
+		}
+		s, own, _ := content.AXRole(o.Role)
+		if own {
+			s = ""
+		}
+		return value.FromString(s)
 	case "debug", "undebug", "monitor", "unmonitor":
 		if d := r.s.debug; d.on && d.h != nil && arg(1).Kind() == value.KindFunction {
 			d.command(w, what, arg(1).Fn(), arg(2))

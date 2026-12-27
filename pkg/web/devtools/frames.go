@@ -41,6 +41,7 @@ func (s *Session) frameOf(i content.FrameInfo) frame {
 		Unreachable: i.Failed, SecureContext: "InsecureScheme", CrossOrigin: "NotIsolated", GatedAPIs: []any{}, AdStatus: map[string]any{"adFrameType": "none"}}
 	if i.ID != "" && i.ID != s.FrameID() {
 		f.Parent, f.Name = cmp.Or(i.Parent, s.FrameID()), &i.Name
+		f.AdStatus["explanations"] = []any{}
 	}
 	local := false
 	if u, err := url.Parse(f.SecurityOrigin); err == nil {
@@ -74,9 +75,20 @@ func (s *Session) frame() frame {
 	} else if err == nil && u.Host != "" {
 		i.Origin = fetch.Origin(u)
 	}
+	if s.page.Opaque() {
+		i.Origin = ""
+	}
 	i.Mime = s.page.MimeType()
 	i.Secure = fetch.SecureContext(i.URL)
-	return s.frameOf(i)
+	f := s.frameOf(i)
+	if parent, name, ok := s.page.Seat(); ok {
+		f.Parent, f.Name = cmp.Or(parent, s.root.FrameID()), &name
+		f.AdStatus["explanations"] = []any{}
+	}
+	if !s.page.Isolable() {
+		f.CrossOrigin = "NotIsolatedFeatureDisabled"
+	}
+	return f
 }
 
 // frameTree is that of the page and the frames in it. with adds to one of them.
@@ -201,10 +213,32 @@ func (f *followed) page(p *content.Page) {
 	if !f.on || p == nil {
 		return
 	}
-	f.s.Event("Page.frameNavigated", map[string]any{"frame": f.s.frame(), "type": "Navigation"})
+	how, back := "Navigation", p.Back()
+	if back != nil && back.Kept {
+		how = "BackForwardCacheRestore"
+	}
+	f.s.Event("Page.frameNavigated", map[string]any{"frame": f.s.frame(), "type": how})
+	if back != nil && !back.Kept {
+		why := []any{map[string]any{"type": notKeptType(back.Why), "reason": back.Why}}
+		f.s.Event("Page.backForwardCacheNotUsed", map[string]any{"loaderId": f.s.LoaderID(), "frameId": f.s.FrameID(), "notRestoredExplanations": why,
+			"notRestoredExplanationsTree": map[string]any{"url": p.URL, "explanations": why, "children": []any{}}})
+	}
 	for _, t := range early {
 		f.tell(t)
 	}
+}
+
+// notKeptType is whose matter a reason of content.Page.WhyNotKept is (MapNotRestoredReasonToType
+// and MapBlocklistedFeatureToType in Chromium).
+func notKeptType(why string) string {
+	switch why {
+	case "WebRTC", "OutstandingNetworkRequestOthers", "OutstandingNetworkRequestFetch", "BroadcastChannel", "IndexedDBEvent", "LiveMediaStreamTrack",
+		"CacheControlNoStoreCookieModified":
+		return "PageSupportNeeded"
+	case "WebSocket", "WebLocks", "Unknown":
+		return "SupportPending"
+	}
+	return "Circumstantial"
 }
 
 func (f *followed) tell(t *content.FrameStep) {

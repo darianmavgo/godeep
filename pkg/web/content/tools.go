@@ -82,11 +82,19 @@ func (p *Page) showNote(source, level, text, url string, line int) {
 }
 
 func (p *Page) showEntry(e ConsoleEntry) {
-	if p.onNote != nil {
-		p.onNote(e.Source, e.Level, e.Text, e.URL, e.Line)
+	if p == nil {
+		return
 	}
 	e.Time = time.Now().UnixMilli()
 	p.devtoolsMu.Lock()
+	if e.Source == FromNetwork && e.Request != "" { // more than one part of the page may tell of it
+		for _, had := range p.notes[max(0, len(p.notes)-50):] {
+			if had.Request == e.Request && had.Text == e.Text {
+				p.devtoolsMu.Unlock()
+				return
+			}
+		}
+	}
 	if len(p.notes) == maxNotes {
 		p.notes = append(p.notes[:0:0], p.notes[1:]...)
 		p.notesGone++
@@ -99,6 +107,9 @@ func (p *Page) showEntry(e ConsoleEntry) {
 	p.devtoolsMu.Unlock()
 	for _, fn := range l {
 		fn(e)
+	}
+	if p.onNote != nil && p.inspected == nil { // a target of its own has a console of its own
+		p.onNote(e)
 	}
 }
 

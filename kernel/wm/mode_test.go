@@ -1,8 +1,10 @@
 package wm
 
 import (
+	"context"
 	"image"
 	"testing"
+	"time"
 
 	"godeep/kernel/input"
 )
@@ -273,5 +275,151 @@ func TestOmarchyClockCentered(t *testing.T) {
 	}
 	if r := m.barAnchor("pill battery"); r.Max.X < 1700 {
 		t.Errorf("the battery ends at %d", r.Max.X)
+	}
+}
+
+func startReqLoop(t *testing.T, m *Manager) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case fn := <-m.req:
+				fn()
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	return ctx
+}
+
+// Default terminals open at 1/2 screen, a second terminal or web window fills
+// the open half beside it, SetOwnBar keeps the frame flush top and bottom, and
+// tiling mode continues to tile normally.
+func TestDefaultHalfAndBesidePlacement(t *testing.T) {
+	m := macScene(t, 1)
+	m.th.GapsOut, m.th.GapsIn = 8, 6
+	ctx := startReqLoop(t, m)
+
+	work := m.workRect(m.ws)
+	wantLeft := snapRectFor(work, TileLeft, m.th.GapsOut, m.th.GapsIn)
+	wantRight := snapRectFor(work, TileRight, m.th.GapsOut, m.th.GapsIn)
+
+	// 1. First terminal opens in the left half.
+	term1Ctx, term1Cancel := context.WithCancel(ctx)
+	term1, err := m.NewHalfWindowOn(term1Ctx, "term1 · sh", 600, 400, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := term1.frame(); got != wantLeft {
+		t.Fatalf("term1 frame = %v, want left half %v", got, wantLeft)
+	}
+	if term1.frame().Overlaps(wantRight) {
+		t.Fatalf("term1 overlaps open right half %v", wantRight)
+	}
+
+	// 2. Second terminal opens in the right half without overlapping term1.
+	term2Ctx, term2Cancel := context.WithCancel(ctx)
+	term2, err := m.NewHalfWindowOn(term2Ctx, "term2 · sh", 600, 400, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := term2.frame(); got != wantRight {
+		t.Fatalf("term2 frame = %v, want right half %v", got, wantRight)
+	}
+	if term1.frame().Overlaps(term2.frame()) {
+		t.Fatalf("term1 %v overlaps term2 %v", term1.frame(), term2.frame())
+	}
+
+	waitWins := func(want int) {
+		t.Helper()
+		deadline := time.Now().Add(time.Second)
+		for time.Now().Before(deadline) {
+			var n int
+			_ = m.do(ctx, func() { n = len(m.wins) })
+			if n == want {
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+		var n int
+		_ = m.do(ctx, func() { n = len(m.wins) })
+		t.Fatalf("timed out waiting for %d windows, have %d", want, n)
+	}
+
+	// 3. Close term2, then open web window via NewWindowBeside -> fills right half.
+	term2Cancel()
+	waitWins(1)
+	webCtx, webCancel := context.WithCancel(ctx)
+	web, err := m.NewWindowBeside(webCtx, "Gomium", 1100, 800)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := web.frame(); got != wantRight {
+		t.Fatalf("web beside frame = %v, want right half %v", got, wantRight)
+	}
+
+	// 4. SetOwnBar preserves flush outer frame and notifies taller content size.
+	wantContent := image.Pt(wantRight.Dx()-2*m.th.BorderW, wantRight.Dy()-2*m.th.BorderW)
+	if err := web.SetOwnBar(ctx, image.Rect(0, 0, 0, 36)); err != nil {
+		t.Fatal(err)
+	}
+	if got := web.frame(); got != wantRight || got.Min.Y != term1.frame().Min.Y || got.Max.Y != term1.frame().Max.Y {
+		t.Fatalf("after SetOwnBar, web frame = %v, term1 frame = %v, want %v", got, term1.frame(), wantRight)
+	}
+	select {
+	case sz := <-web.Resizes():
+		if sz != wantContent {
+			t.Fatalf("after SetOwnBar, resize = %v, want %v", sz, wantContent)
+		}
+	default:
+		t.Fatal("expected SetOwnBar to send taller content size on Resizes()")
+	}
+
+	// 5. With empty desktop, NewWindowBeside and NewWindow open full work area,
+	// and a second app window opens half-screen.
+	term1Cancel()
+	webCancel()
+	waitWins(0)
+	wantMacFull := work.Inset(m.th.GapsOut)
+	soloCtx, soloCancel := context.WithCancel(ctx)
+	solo, err := m.NewWindowBeside(soloCtx, "Gomium", 1100, 800)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := solo.frame(); got != wantMacFull {
+		t.Fatalf("empty desktop NewWindowBeside frame = %v, want full %v", got, wantMacFull)
+	}
+	second, err := m.NewWindow(ctx, "Settings", 640, 480)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := second.frame(); got != wantLeft && got != wantRight {
+		t.Fatalf("second NewWindow frame = %v, want half (%v or %v)", got, wantLeft, wantRight)
+	}
+	soloCancel()
+
+	// 6. In tiling mode, NewHalfWindowOn still tiles normally.
+	m2 := modeScene(t, image.Pt(1600, 900), 1, "bar-omarchy", func(th *Theme) {
+		th.Tiling, th.TitleH, th.GapsOut, th.GapsIn, th.BorderW = true, 0, 8, 6, 2
+	})
+	ctx2 := startReqLoop(t, m2)
+	tw1, err := m2.NewHalfWindowOn(ctx2, "term1 · sh", 600, 400, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tw1.floating {
+		t.Fatal("tiling mode NewHalfWindowOn should not float")
+	}
+	wantFull := m2.workRect(m2.ws).Inset(m2.th.GapsOut)
+	if got := tw1.frame(); got != wantFull {
+		t.Fatalf("tiling mode single window frame = %v, want %v", got, wantFull)
 	}
 }

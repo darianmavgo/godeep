@@ -12,6 +12,7 @@ import (
 	"godeep/pkg/web/v8/ast"
 	"godeep/pkg/web/v8/ignition"
 	"godeep/pkg/web/v8/value"
+	"time"
 )
 
 // What developer tools see of values and scripts, as V8's inspector has it
@@ -104,6 +105,9 @@ func (in *Inspector) ClassName(v V) string {
 		return "Array"
 	}
 	if n, ok := o.Data.(*value.Namespace); ok && n != nil {
+		if n.Deferred {
+			return "Deferred Module"
+		}
 		return "Module"
 	}
 	if o.IsArguments {
@@ -121,9 +125,6 @@ func (in *Inspector) ClassName(v V) string {
 			if n := d.Value.Fn().Name; n != "" {
 				return n
 			}
-		}
-		if p == o {
-			continue
 		}
 		if d := p.GetOwnDescriptor(value.SymToStringTag.Key); d != nil && d.Value.Kind() == value.KindString && d.Value.Str() != "" {
 			return d.Value.Str()
@@ -317,18 +318,24 @@ func (in *Inspector) OfHost(f V) bool {
 
 // ofError is what an error has under key, unless a getter of a script is to say.
 func (in *Inspector) ofError(ctx Ctx, v V, key string) (string, bool) {
-	for o := v.Object(in.shapes); o != nil && o.ProxyData() == nil; o = o.Proto {
+	first := v.Object(in.shapes)
+	for o := first; o != nil && o.ProxyData() == nil; o = o.Proto {
 		d := o.GetOwnDescriptor(key)
 		if d == nil {
 			continue
 		}
 		x := d.Value
 		if d.IsAccessor() {
-			if !in.OfHost(d.Get) {
+			if o == first && (in.checks != nil || !in.OfHost(d.Get)) {
 				return "", false
 			}
 			var err error
-			if in.asHost(func() { x, err = in.Call(ctx, d.Get, v, nil) }); err != nil {
+			if !in.OfHost(d.Get) {
+				x, err = in.Call(ctx, d.Get, v, nil)
+			} else {
+				in.asHost(func() { x, err = in.Call(ctx, d.Get, v, nil) })
+			}
+			if err != nil {
 				return "", false
 			}
 		}
@@ -397,17 +404,30 @@ func (in *Inspector) entryText(ctx Ctx, o *value.Object) string {
 	return val
 }
 
+// BigText is a BigInt as V8's GetBigIntDescription has it: a very long one in hexadecimal, as
+// that takes less time.
+func BigText(v V) string {
+	n := v.Big()
+	if n.BitLen() <= 100*1000*64 {
+		return v.ToString() + "n"
+	}
+	if n.Sign() < 0 {
+		return "-0x" + n.Text(16)[1:] + "n"
+	}
+	return "0x" + n.Text(16) + "n"
+}
+
 // Text is the description of any value.
 func (in *Inspector) Text(ctx Ctx, v V) string {
 	switch v.Kind() {
 	case value.KindString:
 		return v.Str()
 	case value.KindBigInt:
-		s := v.ToString()
-		if len(s) > 99 {
+		s := BigText(v)
+		if len(s) > 100 {
 			s = s[:50] + "…" + s[len(s)-49:]
 		}
-		return s + "n"
+		return s
 	case value.KindSmi, value.KindNumber:
 		if n := v.ToNumber(); n == 0 && 1/n < 0 {
 			return "-0"
@@ -723,10 +743,12 @@ func (in *Inspector) Inside(ctx Ctx, v V) (l []Inner) {
 	}
 	gen, _ := o.Data.(*ignition.Generator)
 	if gen != nil {
-		if f, pc := gen.At(); f != nil {
-			if at := in.locate(f, pc); at != nil {
-				l = append(l, Inner{Name: "[[GeneratorLocation]]", At: at})
-			}
+		at := in.LocationOf(gen.Function())
+		if gen.Begun() {
+			at = in.locate(gen.At())
+		}
+		if at != nil {
+			l = append(l, Inner{Name: "[[GeneratorLocation]]", At: at})
 		}
 	}
 	h, _ := o.Data.(*Hidden)
@@ -785,7 +807,14 @@ func (in *Inspector) Inside(ctx Ctx, v V) (l []Inner) {
 		text("GeneratorState", gen.State())
 		if f := gen.Function(); f != nil {
 			add("GeneratorFunction", value.FromFunc(f))
-			add("GeneratorReceiver", gen.This())
+			this := gen.This()
+			if ba, ok := f.Bytecode.(*ignition.BytecodeArray); ok && !ba.Strict {
+				this = ignition.CoerceThis(in.Isolate, this)
+			}
+			add("GeneratorReceiver", this)
+		}
+		if c := gen.Waiting(); c != nil && !in.OfHost(value.FromFunc(c.Fn)) {
+			add("Scopes", in.waitingScopes(c))
 		}
 	}
 	if fn != nil && fn.Bound != nil {
@@ -808,7 +837,7 @@ func (in *Inspector) Inside(ctx Ctx, v V) (l []Inner) {
 		add("Entries", value.FromArray(a))
 	}
 	if fn != nil && fn.Bytecode != nil && !in.OfHost(v) {
-		add("Scopes", in.scopes(fn.ClosureEnv, true))
+		add("Scopes", in.scopes(in.ScopesOf(fn.ClosureEnv)))
 	}
 	var methods []V
 	in.eachPrivate(v, func(name string, x V, method bool) {
@@ -863,6 +892,10 @@ func (in *Inspector) ScopesOf(env *value.Env) (l []Scope) {
 			continue
 		}
 		o := value.NewObject(in.shapes, nil)
+		more := e.Info.Kind == value.ModuleScope && len(l) > 0 && l[len(l)-1].Type == "module" // a module has several, which are shown as one
+		if more {
+			o = l[len(l)-1].Object.Obj()
+		}
 		n := 0
 		put := func(name string, v V) {
 			if name == "" || name[0] == '.' || name[0] == '*' || name[0] == '#' {
@@ -883,7 +916,7 @@ func (in *Inspector) ScopesOf(env *value.Env) (l []Scope) {
 		for name, v := range e.Dyn {
 			put(name, v)
 		}
-		if n == 0 {
+		if n == 0 || more {
 			continue
 		}
 		s := Scope{Type: "block", Name: e.Info.Of, Object: value.FromObject(o), env: e}
@@ -917,10 +950,39 @@ func (in *Inspector) ScopesOf(env *value.Env) (l []Scope) {
 	return append(l, Scope{Type: "global", Object: in.global.Self()})
 }
 
-func (in *Inspector) scopes(env *value.Env, _ bool) V {
+// waitingScopes are the scopes of a generator that waits, and those its function was made in
+// (V8Debugger::generatorScopes).
+func (in *Inspector) waitingScopes(c *ignition.CallInfo) V {
+	var l []Scope
+	d := in.dbg
+	if d == nil {
+		d = &Debugger{iso: in.Isolate, scripts: map[*Script]*debugScript{}}
+	}
+	for _, s := range d.frame(c).Scopes(in) {
+		if s.Type == "local" || !s.Empty {
+			l = append(l, s.Scope)
+		}
+		if s.Type == "local" {
+			break
+		}
+	}
+	return in.scopes(append(l, in.ScopesOf(c.Fn.ClosureEnv)...))
+}
+
+func (in *Inspector) scopes(all []Scope) V {
 	var l []V
-	for _, s := range in.ScopesOf(env) {
+	for i, s := range all {
 		text := scopeTitles[s.Type]
+		switch s.Type {
+		case "catch":
+			s.Name = ""
+		case "with":
+			for _, x := range all[i:] {
+				if s.Name == "" {
+					s.Name = x.Name
+				}
+			}
+		}
 		if s.Name != "" {
 			text += " (" + s.Name + ")"
 		}
@@ -946,12 +1008,26 @@ func (in *Inspector) LexicalNames() []string {
 type Script = ignition.Source
 
 // Numbers are the last ones that were given to scripts, and to what a debugger names.
-type Numbers struct{ script, breakpoint, function, chain int }
+type Numbers struct {
+	script, breakpoint, function, chain int
+	now                                 time.Time
+}
 
 // CountWith has the numbers go on from those of n, which other engines count with too: those
 // of a page and of the frames in it. It is for an engine that has run none of the page's
 // scripts yet.
 func (iso *Isolate) CountWith(n *Numbers) { iso.numbers = n }
+
+// Now is the time, and later than it was ever told before: the clock of some systems stands
+// still for longer than a script needs for two messages.
+func (iso *Isolate) Now() time.Time {
+	now := time.Now()
+	if next := iso.numbers.now.Add(time.Microsecond); now.Before(next) {
+		now = next
+	}
+	iso.numbers.now = now
+	return now
+}
 
 // numbered gives src its number and keeps it for Scripts as long as it is in use.
 func (iso *Isolate) numbered(src *Script) {
@@ -981,12 +1057,16 @@ func (iso *Isolate) hold(src *Script) {
 		return
 	}
 	iso.ran = append(iso.ran, src)
+	if iso.ranSize += len(src.Text) + 256; iso.ranSize <= most {
+		return
+	}
 	n := 0
 	for i, s := range slices.Backward(iso.ran) {
-		if n += len(s.Text) + 256; n > most {
-			iso.ran = append(iso.ran[:0:0], iso.ran[i+1:]...)
+		if n+len(s.Text)+256 > most*3/4 { // not one by one, which would take long
+			iso.ran, iso.ranSize = append(iso.ran[:0:0], iso.ran[i+1:]...), n
 			return
 		}
+		n += len(s.Text) + 256
 	}
 }
 
@@ -1115,16 +1195,25 @@ func (iso *Isolate) Fault(err error) (src *Script, line, col int, frames []Frame
 	if !errors.As(err, &je) {
 		return nil, 0, 0, nil, nil
 	}
-	if o := je.Val.Obj(); je.Val.Kind() == value.KindObject && o != nil {
-		if t := traceOf(o); t != nil {
-			var sites []callSite
-			for _, s := range t.sites {
-				if s.fn != nil && s.fn.Bytecode != nil && !s.async && !iso.hiddenFrame(s.fn) {
-					sites = append(sites, s)
-				}
-			}
-			frames, led = iso.framesOf(sites), t.led.alive()
+	t, _ := je.Stack.(*trace)
+	if o := je.Val.Obj(); je.Val.Kind() == value.KindObject && o != nil && traceOf(o) != nil {
+		t = traceOf(o)
+	}
+	if t != nil {
+		var sites []callSite
+		all := t.sites
+		if len(t.all) > 0 {
+			all = t.all
 		}
+		for _, s := range all {
+			if s.fn != nil && s.fn.Bytecode != nil && !s.async && !iso.hiddenFrame(s.fn) {
+				sites = append(sites, s)
+			}
+		}
+		frames, led = iso.framesOf(sites), t.led.alive()
+	}
+	if iso.thrownFrom == 0 {
+		defer func() { frames, led = nil, nil }()
 	}
 	if je.At == nowhere {
 		return &Script{ID: 1}, -1, -1, frames, led // V8's empty script
@@ -1144,6 +1233,10 @@ func (iso *Isolate) Fault(err error) (src *Script, line, col int, frames []Frame
 	}
 	return nil, 0, 0, nil, nil
 }
+
+// KeepThrown has Fault know up to n functions of the stack that a value which is no error
+// was thrown with; 0 is none.
+func (iso *Isolate) KeepThrown(n int) { iso.thrownFrom = n }
 
 // Context is that of the call that runs, for what tools ask; between two it is that of the
 // latest, unless that has ended.

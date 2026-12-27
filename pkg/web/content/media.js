@@ -1,6 +1,6 @@
 // Media playback: MediaSource, and HTMLMediaElement on the player in media.go.
 // Evaluated after the prelude as (media) => {...}; media is the host function.
-(function (media, tracks, encrypted, uuid, task) {
+(function (media, tracks, encrypted, uuid, task, fetchTrack) {
   const g = globalThis;
   const ids = new WeakMap();
   const idOf = (el) => { let id = ids.get(el); if (!id) ids.set(el, (id = media("id", el))); return id; };
@@ -427,8 +427,8 @@
   // run what was chosen last to play.
   const els = new WeakMap();
   const of = (el) => { let e = els.get(el); if (!e) els.set(el, (e = { ms: null, vol: 1, muted: null, rate: 1, usual: 1, plays: [], error: null, net: 0, wants: false, start: 0, src: "", gen: 0, run: 0, at: null, kids: false, waits: false, later: null, played: [], from: NaN })); return e; };
-  const TIME = 0, PAUSED = 1, SEEKING = 2, ENDED = 3, READY = 4, DURATION = 5, W = 6, H = 7, SHOWN = 8, DROPPED = 9;
-  const idle = [0, true, false, false, 0, NaN, 0, 0, 0, 0];
+  const TIME = 0, PAUSED = 1, SEEKING = 2, ENDED = 3, READY = 4, DURATION = 5, W = 6, H = 7, SHOWN = 8, DROPPED = 9, HEARD = 10, SEEN = 11;
+  const idle = [0, true, false, false, 0, NaN, 0, 0, 0, 0, 0, 0];
   const state = (el) => { const e = els.get(el); if (e && e.stream) return e.stream(); return e && e.live ? media("state", idOf(el), []) : idle; };
   const settle = (e, x) => { const l = e.plays; e.plays = []; for (const [ok, no] of l) x ? no(x) : ok(); };
   // tell queues an event, which the next load takes back.
@@ -483,7 +483,7 @@
   };
   const M = HTMLMediaElement.prototype, V = HTMLVideoElement.prototype;
   const drawn = new Set(); // whose subtitles are about to be drawn anew
-  const texts = tracks({ priv, inner, handlers, idl, task, fire, send: (t, ev) => send(t, ev), err, want, finite,
+  const texts = tracks({ fetchTrack, priv, inner, handlers, idl, task, fire, send: (t, ev) => send(t, ev), err, want, finite,
     redraw: (el) => {
       if (!(el instanceof HTMLVideoElement) || drawn.has(el)) return;
       drawn.add(el);
@@ -808,7 +808,6 @@
       return play(this);
     },
     pause() { unwatch(of(this)); pause(this, byCall); },
-    fastSeek(t) { this.currentTime = t; },
   });
   function play(el) {
     const e = of(el);
@@ -907,14 +906,51 @@
       load(this, true);
     }],
     crossOrigin: [function () { const v = this.getAttribute("crossorigin"); return v === null ? null : v.toLowerCase() === "use-credentials" ? "use-credentials" : "anonymous"; }, function (v) { if (v === null || v === undefined) this.removeAttribute("crossorigin"); else this.setAttribute("crossorigin", String(v)); }],
-    controlsList: [function () {
-      const e = of(this);
-      if (!e.list) {
-        e.list = new DOMTokenList(this, "controlslist");
-        Object.defineProperty(e.list, "supports", { value: (t) => ["nodownload", "nofullscreen", "noplaybackrate", "noremoteplayback"].includes(String(t).toLowerCase()) });
-      }
-      return e.list;
-    }, function (v) { this.setAttribute("controlslist", String(v)); }],
+    controlsList: [function () { const e = of(this); return e.list ??= new DOMTokenList(this, "controlslist"); }, function (v) { this.setAttribute("controlslist", String(v)); }],
+  });
+  // There is never another device to play on.
+  const remoteOf = (r) => { const el = priv.get(r)?.plays; if (!el) throw new TypeError("Illegal invocation"); return el; };
+  let watchID = 0;
+  class RemotePlayback extends EventTarget {
+    #watches = new Map();
+    constructor() {
+      const [k, el] = arguments;
+      if (k !== inner) throw new TypeError("Failed to construct 'RemotePlayback': Illegal constructor");
+      super();
+      priv.set(this, { plays: el });
+    }
+    get state() { remoteOf(this); return "disconnected"; }
+    async watchAvailability(callback) {
+      const where = "Failed to execute 'watchAvailability' on 'RemotePlayback': ";
+      if (!arguments.length) throw new TypeError(where + "1 argument required, but only 0 present.");
+      if (typeof callback !== "function") throw new TypeError(where + "parameter 1 is not of type 'Function'.");
+      may(this, where);
+      const id = ++watchID, l = this.#watches;
+      l.set(id, callback);
+      task(() => l.get(id)?.call(this, false));
+      return id;
+    }
+    async cancelWatchAvailability(id) {
+      const where = "Failed to execute 'cancelWatchAvailability' on 'RemotePlayback': ";
+      may(this, where);
+      if (id === undefined) this.#watches.clear();
+      else if (!this.#watches.delete(id | 0)) throw err("NotFoundError", where + "A callback with the given id is not found.");
+    }
+    async prompt() {
+      const where = "Failed to execute 'prompt' on 'RemotePlayback': ";
+      may(this, where);
+      if (!navigator.userActivation.isActive) throw err("InvalidAccessError", where + "RemotePlayback::prompt() requires user gesture.");
+      throw err("NotFoundError", where + "No remote playback devices found.");
+    }
+  }
+  const may = (r, where) => { if (remoteOf(r).hasAttribute("disableremoteplayback")) throw err("InvalidStateError", where + "disableRemotePlayback attribute is present."); };
+  handlers(RemotePlayback, "connecting connect disconnect");
+  idl(RemotePlayback);
+  getters(M, {
+    remote: function () { const e = of(this); return e.remote ??= new RemotePlayback(inner, this); },
+    disableRemotePlayback: [function () { return this.hasAttribute("disableremoteplayback"); }, function (v) { this.toggleAttribute("disableremoteplayback", !!v); }],
+    webkitAudioDecodedByteCount: function () { return state(this)[HEARD] || 0; },
+    webkitVideoDecodedByteCount: function () { return state(this)[SEEN] || 0; },
   });
   getters(V, {
     videoWidth: function () { return state(this)[W]; },

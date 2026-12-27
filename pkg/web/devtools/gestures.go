@@ -102,8 +102,8 @@ func (in *input) tap(c *Call) (any, error) {
 		if a.Source == "mouse" {
 			g.send(stay, func(p *content.Page, focused *dom.Node) content.ClickResult {
 				_, _, left, top := p.Viewport()
-				p.Held, p.Extend, p.NewTab = content.Held{}, false, false
-				p.MouseMove(a.X+left, a.Y+top)
+				p.Held, p.Extend, p.NewTab = content.Held{Still: true}, false, false
+				defer func() { p.Held.Still = false }()
 				return p.Press(a.X+left, a.Y+top, focused)
 			}, func() {
 				g.send(gestureStep, func(p *content.Page, focused *dom.Node) content.ClickResult {
@@ -120,6 +120,15 @@ func (in *input) tap(c *Call) (any, error) {
 	return nil, nil
 }
 
+// toldAt is a finger of a tap or a scroll. In Chromium for desktops only the page hears
+// of it: no click and no scroll come of it, since such touches go past what makes them
+// (SyntheticGestureTargetAura::DispatchWebTouchEventToPlatform).
+func toldAt(when time.Time, x, y float64) content.Finger {
+	f := fingerAt(fingerOne, when, x, y)
+	f.Told = true
+	return f
+}
+
 func fingerAt(id int, when time.Time, x, y float64) content.Finger {
 	return content.Finger{ID: id, X: x, Y: y, RadiusX: 1, RadiusY: 1, Force: 1, When: when}
 }
@@ -127,7 +136,7 @@ func fingerAt(id int, when time.Time, x, y float64) content.Finger {
 func (g *gesture) press(when time.Time, d time.Duration, x, y float64, next func()) {
 	g.send(d, func(p *content.Page, focused *dom.Node) content.ClickResult {
 		p.Held = content.Held{}
-		return p.FingerDown(onPage(p, []content.Finger{fingerAt(fingerOne, when, x, y)})[0], focused)
+		return p.FingerDown(onPage(p, []content.Finger{toldAt(when, x, y)})[0], focused)
 	}, next)
 }
 
@@ -251,7 +260,7 @@ func (g *gesture) along(ways [][2]float64, speed, x, y float64, finger bool, nex
 		g.send(gestureStep, func(p *content.Page, _ *dom.Node) (res content.ClickResult) {
 			p.Held = content.Held{}
 			if finger {
-				return p.FingersMove(onPage(p, []content.Finger{fingerAt(fingerOne, time.Time{}, x+toX, y+toY)}))
+				return p.FingersMove(onPage(p, []content.Finger{toldAt(time.Time{}, x+toX, y+toY)}))
 			} else if byX != 0 || byY != 0 {
 				_, _, left, top := p.Viewport()
 				return wheel(p, x+left, y+top, -byX, -byY)

@@ -276,3 +276,16 @@ func (b *Box) TextLines() []Line {
 	}
 	return b.Lines
 }
+
+// Light gives what is between two places a highlight, over those it has.
+func (t *EditText) Light(from, to int, st *css.Style) {
+	for _, p := range t.pieces {
+		if a, b := max(from, p.from), min(to, p.to); a < b && p.r.Face != nil {
+			in := Light{From: byteAt(p.r.Text, a-p.from), To: byteAt(p.r.Text, b-p.from), Style: st}
+			if st.Decoration.Lines != 0 {
+				in.Lines = decorOf(st, p.r.Face, p.r.rise)
+			}
+			p.r.Lights = append(p.r.Lights, in)
+		}
+	}
+}

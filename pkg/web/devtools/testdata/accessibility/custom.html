@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><head><title>Custom elements</title></head><body>
+<my-c title="A title">c</my-c>
+<my-h style="display: block">h</my-h>
+<my-j aria-label="A label">j</my-j>
+<my-k aria-label="A label" title="A title">k</my-k>
+<my-f title="Of the host"><template shadowrootmode="open"><p title="Of a paragraph">in</p><slot></slot></template>f</my-f>
+<my-d role="button">d</my-d>
+<div title="Of a div">v</div>
+<div aria-label="Of a div">w</div>
+<p title="Of a paragraph">p</p>
+<my-g role="paragraph" title="Of a paragraph">g</my-g>
+<script>customElements.define("my-h", class extends HTMLElement {})</script>
+</body></html>

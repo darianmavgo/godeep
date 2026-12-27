@@ -93,6 +93,74 @@ func TestFarAreasAreDrawnApart(t *testing.T) {
 	}
 }
 
+func TestRoundedShadowAndSideEdges(t *testing.T) {
+	m := New(nil)
+	m.size = image.Pt(400, 300)
+	m.screen = newSceneSurface(m.size)
+	bg := color.RGBA{0x10, 0x20, 0x30, 0xff}
+	shadow := color.RGBA{0x04, 0x05, 0x06, 0xff}
+	border := color.RGBA{0x00, 0xbc, 0xd7, 0xff}
+	m.th = &Theme{
+		Background:   bg,
+		Background2:  bg,
+		BorderFocus:  border,
+		BorderIdle:   border,
+		TitleFocus:   color.RGBA{0x23, 0x24, 0x27, 0xff},
+		TitleIdle:    color.RGBA{0x23, 0x24, 0x27, 0xff},
+		ContentBG:    color.RGBA{0x2b, 0x2d, 0x31, 0xff},
+		Shadow:       shadow,
+		ShadowOff:    8,
+		CornerRadius: 20,
+		BorderW:      4,
+		TitleH:       32,
+		Scale:        2,
+	}
+	w := &Window{m: m, title: "test", w: 200, h: 140, at: image.Pt(60, 70), floating: true,
+		pix: make([]byte, 4*200*140), shown: make([]byte, 4*200*140)}
+	for i := 0; i < len(w.shown); i += 4 {
+		w.shown[i], w.shown[i+1], w.shown[i+2], w.shown[i+3] = 0x31, 0x2d, 0x2b, 0xff
+	}
+	m.wins = []*Window{w}
+	m.focus = w
+	m.damage = m.screen.Bounds()
+	m.flush()
+
+	pxAt := func(x, y int) color.RGBA {
+		p := m.screen.Pix()[y*m.screen.Stride()+4*x:]
+		return color.RGBA{R: p[2], G: p[1], B: p[0], A: 0xff}
+	}
+	f := w.frame()
+	s := f.Add(image.Pt(m.th.ShadowOff, m.th.ShadowOff))
+
+	// Top-right corner of shadow rectangle must remain desktop background (rounded, not square).
+	if got := pxAt(s.Max.X-1, s.Min.Y); got != bg {
+		t.Fatalf("shadow top-right (%d,%d) = %v, want background %v (square shadow protrusion)", s.Max.X-1, s.Min.Y, got, bg)
+	}
+	// Bottom-left corner of shadow rectangle must remain desktop background (rounded, not square).
+	if got := pxAt(s.Min.X, s.Max.Y-1); got != bg {
+		t.Fatalf("shadow bottom-left (%d,%d) = %v, want background %v (square shadow protrusion)", s.Min.X, s.Max.Y-1, got, bg)
+	}
+	// Pixel just outside the rounded bottom-right window corner (still inside f's bbox and inside s)
+	// must be shadow, NOT unpainted background gap.
+	if got := pxAt(f.Max.X-2, f.Max.Y-2); got != shadow {
+		t.Fatalf("bottom-right corner shadow gap at (%d,%d) = %v, want shadow %v", f.Max.X-2, f.Max.Y-2, got, shadow)
+	}
+
+	// Borderless rounded window must not leak border color at corners.
+	m.th.BorderW = 0
+	m.th.ShadowOff = 0
+	m.damage = m.screen.Bounds()
+	m.flush()
+	f = w.frame()
+	for y := f.Min.Y; y < f.Min.Y+m.th.CornerRadius; y++ {
+		for x := f.Min.X; x < f.Min.X+m.th.CornerRadius; x++ {
+			if got := pxAt(x, y); got == border {
+				t.Fatalf("borderless window leaked border color %v at (%d,%d)", got, x, y)
+			}
+		}
+	}
+}
+
 // A film in a window: 1080p on the Mac's panel.
 func BenchmarkWindowPresent(b *testing.B) {
 	for _, rad := range []int{0, 12} {

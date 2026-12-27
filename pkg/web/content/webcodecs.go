@@ -156,7 +156,7 @@ func (p *Page) startCodecs() error {
 		err = p.startFloat(ctx, h.handler, page)
 	}
 	p.Runtime.Added("AnalyserNode", "AudioBuffer", "AudioBufferSourceNode", "AudioContext", "AudioDestinationNode", "AudioListener", "AudioNode", "AudioParam", "AudioPlaybackStats", "AudioProcessingEvent", "AudioScheduledSourceNode", "AudioSinkInfo", "AudioParamMap", "AudioWorklet", "AudioWorkletNode", "Worklet", "BaseAudioContext", "BiquadFilterNode", "ChannelMergerNode", "ChannelSplitterNode", "ConstantSourceNode", "ConvolverNode", "DelayNode", "DynamicsCompressorNode", "GainNode", "IIRFilterNode", "MediaElementAudioSourceNode", "MediaStreamAudioDestinationNode", "MediaStreamAudioSourceNode", "OfflineAudioCompletionEvent", "OfflineAudioContext", "OscillatorNode", "PannerNode", "PeriodicWave", "ScriptProcessorNode", "StereoPannerNode", "WaveShaperNode",
-		"AudioData", "AudioDecoder", "AudioEncoder", "BlobEvent", "CanvasCaptureMediaStreamTrack", "EncodedAudioChunk", "EncodedVideoChunk", "ImageDecoder", "ImageTrack", "ImageTrackList", "MediaRecorder", "PictureInPictureEvent", "PictureInPictureWindow", "VideoColorSpace", "VideoDecoder", "VideoEncoder", "VideoFrame")
+		"AudioData", "AudioDecoder", "AudioEncoder", "BlobEvent", "CanvasCaptureMediaStreamTrack", "EncodedAudioChunk", "EncodedVideoChunk", "ImageDecoder", "ImageTrack", "ImageTrackList", "MediaRecorder", "PictureInPictureEvent", "PictureInPictureWindow", "RemotePlayback", "VideoColorSpace", "VideoDecoder", "VideoEncoder", "VideoFrame")
 	return err
 }
 

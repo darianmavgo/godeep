@@ -49,6 +49,8 @@ type ConsoleEntry struct {
 	Line   int    `json:"line,omitempty"` // in that, counting from 1; 0 if none is known
 	// Request names the request that it is about: NetworkEntry.Request.
 	Request string `json:"request,omitempty"`
+	// Category is a ConsoleMessageCategory of Chromium, "" for none.
+	Category string `json:"category,omitempty"`
 }
 
 // NetworkEntry records one HTTP/resource/fetch request performed for the page.
@@ -141,7 +143,7 @@ func (p *Page) showConsole(level, text, source string) {
 }
 
 func (p *Page) noteStatus(status int, address, request string) {
-	p.showEntry(ConsoleEntry{Source: FromNetwork, Level: "error", URL: address, Request: request,
+	p.tells().showEntry(ConsoleEntry{Source: FromNetwork, Level: "error", URL: address, Request: request,
 		Text: fmt.Sprintf("Failed to load resource: the server responded with a status of %d (%s)", status, http.StatusText(status))})
 }
 
@@ -536,7 +538,7 @@ func (p *Page) EnsureJS() error {
 	if err != nil {
 		return err
 	}
-	rt.DocumentURL = p.URL
+	rt.DocumentURL = p.Address()
 	if p.wallClock {
 		rt.TaskTimeout = 0 // as in Chromium: who sees the page can end it
 	}
@@ -634,6 +636,7 @@ func (p *Page) EnsureJS() error {
 			return err
 		}
 	}
+	rt.EndNatives()
 	if p.trace == nil || p.trace.Outermost() {
 		fetch.Begins(p.ctxOrBG(), rt)
 	}
@@ -1006,12 +1009,12 @@ func viewBoxSize(n *dom.Node) (w, h float64) {
 
 // svgOwnStyle is the style attribute text without what is written of st, which
 // has the values that show now.
-func svgOwnStyle(text string, st *css.Style) string {
+func svgOwnStyle(text string, st *css.Style, sides map[string]string) string {
 	var out []string
 	for _, d := range strings.Split(text, ";") {
 		name, _, _ := strings.Cut(d, ":")
 		switch name = strings.ToLower(strings.TrimSpace(name)); {
-		case name == "opacity", name == "transform", css.SVGAttr(name) && st.SVG.Get(name) != "":
+		case sides[name] != "", name == "opacity", name == "transform", css.SVGAttr(name) && st.SVG.Get(name) != "":
 		default:
 			out = append(out, d)
 		}
@@ -1020,8 +1023,8 @@ func svgOwnStyle(text string, st *css.Style) string {
 }
 
 // serializeSVGWithUses writes n as a document of its own, with what the page's
-// styles make of its shapes. beneath is css.Styler.Beneath, for what a <use> shows.
-func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*dom.Node]*css.Style, beneath func(n *dom.Node, parent *css.Style) *css.Style, own func(n *dom.Node) string, picture func(n *dom.Node) string) string {
+// styles make of its shapes.
+func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*dom.Node]*css.Style, styler *css.Styler, own func(n *dom.Node) string, picture func(n *dom.Node) string) string {
 	var b strings.Builder
 	attr := func(name, value string) {
 		b.WriteByte(' ')
@@ -1069,7 +1072,7 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 		case dom.TypeElement:
 			st, above := styles[cur], parent
 			if parent != nil {
-				if as := beneath(cur, parent); as != nil {
+				if as := styler.Beneath(cur, parent); as != nil {
 					st = as
 				}
 			} else {
@@ -1165,6 +1168,11 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 				}
 			}
 
+			sides := map[string]string{}
+			styler.ShapeSides(cur, st, func(name, v string) {
+				sides[name] = v
+				attr(name, strings.TrimSuffix(v, "px"))
+			})
 			shows := ""
 			if isSVGPicture(cur) {
 				if shows = picture(cur); shows != "" {
@@ -1172,6 +1180,9 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 				}
 			}
 			for _, k := range slices.Sorted(maps.Keys(cur.Attr)) {
+				if sides[k] != "" {
+					continue
+				}
 				if shows != "" && (k == "href" || k == "xlink:href") {
 					continue
 				}
@@ -1191,7 +1202,7 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 					continue // written below
 				}
 				if k == "style" && st != nil {
-					attr(k, svgOwnStyle(own(cur), st))
+					attr(k, svgOwnStyle(own(cur), st, sides))
 					continue
 				}
 				if st == nil || !css.SVGAttr(k) || st.SVG.Get(k) == "" { // nothing is styled in what isn't shown
@@ -1261,7 +1272,7 @@ var svgSeed = maphash.MakeSeed()
 
 // hashSVG hashes an svg's markup and the styles of it without building it, and reports whether it
 // has a <use>, whose target is elsewhere.
-func hashSVG(n *dom.Node, styles map[*dom.Node]*css.Style, picture func(n *dom.Node) image.Image) (hash uint64, uses bool) {
+func hashSVG(n *dom.Node, styles map[*dom.Node]*css.Style, styler *css.Styler, picture func(n *dom.Node) image.Image) (hash uint64, uses bool) {
 	hash = maphash.String(svgSeed, n.Tag) + maphash.String(svgSeed, n.Text)*3
 	if isSVGPicture(n) {
 		if img := picture(n); img != nil {
@@ -1277,6 +1288,9 @@ func hashSVG(n *dom.Node, styles map[*dom.Node]*css.Style, picture func(n *dom.N
 	if st := styles[n]; st != nil {
 		st.SVG.Each(func(name, v string) {
 			hash += maphash.String(svgSeed, name)*37 ^ maphash.String(svgSeed, v)
+		})
+		styler.ShapeSides(n, st, func(name, v string) {
+			hash += maphash.String(svgSeed, name)*47 ^ maphash.String(svgSeed, v)
 		})
 		c := st.Color
 		hash = hash*31 + uint64(c.R)<<24 + uint64(c.G)<<16 + uint64(c.B)<<8 + uint64(c.A)
@@ -1294,7 +1308,7 @@ func hashSVG(n *dom.Node, styles map[*dom.Node]*css.Style, picture func(n *dom.N
 	}
 	uses = n.Tag == "use"
 	for _, c := range n.Children {
-		h, u := hashSVG(c, styles, picture)
+		h, u := hashSVG(c, styles, styler, picture)
 		hash = hash*1099511628211 + h
 		uses = uses || u
 	}
@@ -1405,7 +1419,7 @@ func (p *Page) drawSVG(n *dom.Node, again bool, defs func() map[string]*dom.Node
 			targetH = p.viewportH
 		}
 	}
-	hash, uses := hashSVG(n, p.Styles, p.svgPicture)
+	hash, uses := hashSVG(n, p.Styles, p.styler, p.svgPicture)
 	seen := svgState{hash: hash, color: curColor, w: targetW, h: targetH}
 	if seen.slow = p.svgCache[n].slow; p.svgCache[n] == seen && !uses {
 		return false, uses
@@ -1415,7 +1429,7 @@ func (p *Page) drawSVG(n *dom.Node, again bool, defs func() map[string]*dom.Node
 		of = defs()
 	}
 	var pictures map[string]image.Image
-	markup := serializeSVGWithUses(n, of, p.Styles, p.styler.Beneath, p.InlineStyle, func(n *dom.Node) string {
+	markup := serializeSVGWithUses(n, of, p.Styles, p.styler, p.InlineStyle, func(n *dom.Node) string {
 		img := p.svgPicture(n)
 		if img == nil {
 			return ""
@@ -2263,7 +2277,7 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 	if srcAttr != "" {
 		line, col = 0, 0
 	} else if from = ""; fallbackName != madeByScript {
-		from = p.URL
+		from = p.Address()
 	}
 	after := p.stopsAt("scriptFirstStatement", "")
 	err := p.Runtime.EvalAt(code, from, line, col)
@@ -2338,6 +2352,7 @@ func (p *Page) layoutPage(w float64) {
 // laidOut does what the page needs after a layout.
 func (p *Page) laidOut() {
 	p.fitDevice(p.lastBox)
+	p.pinAcross()
 	p.refit, p.underStale = true, true
 	p.scrollBoxes(p.lastBox)
 	p.fitFrames()
@@ -2390,6 +2405,8 @@ func (p *Page) layoutAround(res *css.Result, around *surroundings) bool {
 	p.useScreen()
 	at := p.lastBox.Anchor(layout.View{Top: p.scrollY, H: p.viewportH})
 	done, given := p.traceLayout()
+	layout.PinAcross(p.lastBox, 0)
+	defer p.pinAcross()
 	parts, ok := layout.Again(p.lastBox, p.Styles, p.Replaced, p.fonts, p.lastFocused, res.Resized, func(b *layout.Box) { around.add(p, b.Node) })
 	p.boxes = nil
 	if !ok || p.boxDirty {
@@ -2667,6 +2684,7 @@ func (p *Page) ScrollTo(x, y float64) {
 		y = 0
 	}
 	p.scrollX, p.scrollY = x, y
+	p.pinAcross()
 }
 
 // Changed marks style and layout stale after a DOM mutation.
@@ -2868,7 +2886,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "network":
 		return p.networkForScripts(), nil
 	case "webdriver":
-		return p.fetcher != nil && p.fetcher.Automated != nil && p.fetcher.Automated(p.opened), nil
+		return p.driven() || p.fetcher != nil && p.fetcher.Automated != nil && p.fetcher.Automated(p.opened), nil
 	case "baseAllowed":
 		if len(a) > 1 {
 			u, err := url.Parse(fmt.Sprint(a[1]))
@@ -3592,7 +3610,10 @@ func (p *Page) hostCall(a []any) (any, error) {
 				}
 			}
 		}
-		by := p.initiatedBy(nil)
+		by, shown := p.initiatedBy(nil), ""
+		if by != nil && len(a) > 14 && a[14] == "track" { // of a <track>, for its video
+			by, shown = p.startedBy(p.trackOf(u)), "track"
+		}
 		if a[0] == "fetchNow" {
 			return p.fetchNow(fetch.Request{
 				By:     by,
@@ -3641,7 +3662,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				p.noteFailed(entry, start, failure)
 			}
 			if blocked != "" {
-				p.AddConsole("error", blocked)
+				p.sayRefused(failure, blocked, resolvedURL, initiatorOrigin)
 			}
 			delete(p.answers, id)
 			rt.Done()
@@ -3672,6 +3693,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				Mode:            fetchMode,
 				Passed:          passed,
 				Dest:            "empty",
+				Shown:           shown,
 				XHR:             len(a) > 14 && a[14] == "xmlhttprequest",
 				Priority:        priority,
 				OnHead:          func(r *fetch.Response) { streamed = true; ans.head(r) },
@@ -3703,7 +3725,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				if len(a) > 14 && a[14] == "xmlhttprequest" {
 					by = "xmlhttprequest"
 				}
-				blocked = fetch.CORSMessage(err, by, resolvedURL, initiatorOrigin)
+				blocked = by
 				p.corsIssue(err, resolvedURL, initiatorOrigin)
 			}
 			ans.end(failed)

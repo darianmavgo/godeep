@@ -300,7 +300,7 @@ func TestWebInputFocusTypingAndCaret(t *testing.T) {
 	img := image.NewRGBA(image.Rectangle{Max: r.size})
 	var cr cpurender.Renderer
 	cr.Render(img, &r.ops)
-	ring := docRectToViewport([4]float64{b.X, b.Y, b.W, b.H}, 0, 1, r.size)
+	ring := docRectToViewport([4]float64{b.X, b.Y, b.W, b.H}, 0, 0, 1, r.size)
 	// It is dark, on the edge of the field, in a white one.
 	for y, want := range map[int]uint8{ring.Min.Y - 1: 255, ring.Min.Y: 16, ring.Min.Y + 1: 16, ring.Max.Y - 2: 16, ring.Max.Y - 1: 16, ring.Max.Y: 255} {
 		if c := img.RGBAAt(ring.Min.X+ring.Dx()/2, y); c != (color.RGBA{want, want, want, 255}) {

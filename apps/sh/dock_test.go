@@ -47,3 +47,13 @@ func TestBuildDockItems(t *testing.T) {
 		t.Errorf("items[5] = %+v, want Trash last", items[5])
 	}
 }
+
+func TestDockDisabledByDefault(t *testing.T) {
+	if defDock.Enabled {
+		t.Fatal("expected bottom Dock to be disabled by default")
+	}
+	cfg, items := buildDockItems(defDock, nil, "macos")
+	if cfg.Enabled || len(items) != 0 {
+		t.Fatalf("expected disabled empty dock for default prefs, got %+v %+v", cfg, items)
+	}
+}
