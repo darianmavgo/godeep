@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1404 capabilities of 176 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1405 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -441,6 +441,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | a window of its own on a host | 2026-12-24 10:40 | n/a | n/a | gomium [URL] opens a window without the desktop. Used for a real session on Windows 11; not tried on macOS or Linux. |
+
+## `docs`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| Chromium 162 and macOS parity docs | 2026-12-27 17:47 | n/a |  | Updated docs/os/BrowserModes.md (removed stale WebCodecs gap, documented TestParityRatchet 210/437 ceiling and host-confirmed preferences, site permissions, and Web APIs), docs/mac/MacOSParity.md (replaced stale QuickJS/WebSocket/IndexedDB/ServiceWorker/Canvas 2D notes with pure-Go pkg/web/v8 and current Meet/Web API parity), and docs/Testing.md (noted NPU, Tailscale, and GomiumTelemetry subtests in check-native-link). Host nofakes and pkg/web/mode passed; native Mac deploy still pending. |
 
 ## `drivers/apple/acio`
 
