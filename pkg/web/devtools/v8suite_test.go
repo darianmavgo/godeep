@@ -198,7 +198,14 @@ func (x *v8Tester) utils(ctx context.Context, root string) {
 		}))
 	}
 	none := func([]value.Value) (value.Value, error) { return value.Undefined(), nil }
-	page := func(fn func(r *js.Runtime)) { x.b.Do(func(p2 *content.Page) { _ = p2.EnsureJS(); fn(p2.Runtime) }) }
+	page := func(fn func(r *js.Runtime)) {
+		run := func(p2 *content.Page) { _ = p2.EnsureJS(); fn(p2.Runtime) }
+		for _, id := range slices.Sorted(maps.Keys(x.sessions)) {
+			x.sessions[id].give(run, false) // in line with the commands
+			return
+		}
+		x.b.Do(run)
+	}
 	set("print", func(a []value.Value) (value.Value, error) {
 		if !x.over {
 			x.out.WriteString(a[0].ToString() + "\n")

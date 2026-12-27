@@ -187,7 +187,7 @@ func whole(b *Box) bool {
 		return false
 	}
 	st := b.Style
-	if st == nil || b.Image != nil || st.Unbroken || st.Overflow == "hidden" || outOfFlow(st) || floats(st) || inColumns(st) {
+	if st == nil || b.Image != nil || st.Unbroken || scrolls(st) || outOfFlow(st) || floats(st) || inColumns(st) {
 		return true
 	}
 	return st.Display != "block" && st.Display != "list-item" || len(b.Lines) == 0 && len(b.Children) == 0

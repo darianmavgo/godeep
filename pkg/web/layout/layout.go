@@ -2595,7 +2595,7 @@ func materialIconGlyph(name string) (string, bool) {
 // growsWithContent reports whether a box may be higher than its set height.
 func growsWithContent(st *css.Style) bool {
 	return strings.HasPrefix(st.Display, "table") && st.Display != "table-caption" || st.Display == "inline-table" ||
-		st.Height.Unit == css.UnitAuto && st.AspectRatio > 0 && st.Overflow != "hidden"
+		st.Height.Unit == css.UnitAuto && st.AspectRatio > 0 && !scrolls(st)
 }
 
 // hollow reports whether there is nothing among atoms that says where the
