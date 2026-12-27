@@ -76,13 +76,13 @@ func (p *Page) lookAhead() {
 		return
 	}
 	r, start := p.trace.On(), clock.Now()
-	line, column := a.parse.Place()
+	line, column := a.parse.Reached()
 	text, last := a.in.take()
 	pieces, err := a.parse.Write(text, last)
 	p.end.add(text)
 	a.ended = last || err != nil
 	if len(pieces) > 0 {
-		l, c := a.parse.Place()
+		l, c := a.parse.Reached()
 		p.traceParsed(r, start, [2]int{line, column}, [2]int{l, c})
 	}
 	for _, pc := range pieces {
