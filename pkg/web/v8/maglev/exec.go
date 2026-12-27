@@ -700,7 +700,7 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 			goto branch
 		case OpJumpLoop:
 			if loops++; loops&0x3ff == 0 {
-				if err := ctx.Err(); err != nil {
+				if err := host.Check(ctx); err != nil {
 					fail, at = err, n.Node
 					goto thrown
 				}
@@ -710,7 +710,7 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 				b, i, pause := g.Native.Loop(ctx, g, n.T.Block, vals, i32, f64, bools)
 				pc = b.Start + i
 				if pause {
-					if err := ctx.Err(); err != nil {
+					if err := host.Check(ctx); err != nil {
 						fail, at = err, code[pc].Node
 						goto thrown
 					}

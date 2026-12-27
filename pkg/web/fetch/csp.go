@@ -59,6 +59,9 @@ func HeaderCSP(h http.Header, self *url.URL) CSPs {
 	return out
 }
 
+// Text is the policy as it came.
+func (c *CSP) Text() string { return c.text }
+
 // MetaCSP is the policies of a <meta http-equiv=Content-Security-Policy>.
 func MetaCSP(content string, self *url.URL) CSPs {
 	out := ParseCSP(content, self)

@@ -46,7 +46,7 @@ func newRuntime(s *Session) Part {
 		Commands: Commands{
 			"enable":                          r.enable,
 			"disable":                         r.disable,
-			"runIfWaitingForDebugger":         none,
+			"runIfWaitingForDebugger":         func(*Call) (any, error) { s.Resume(); return nil, nil },
 			"evaluate":                        r.evaluate,
 			"callFunctionOn":                  r.callFunctionOn,
 			"awaitPromise":                    r.awaitPromise,
@@ -1025,6 +1025,38 @@ func (s *Session) NodeObject(n *dom.Node, group string) (o *RemoteObject, err er
 		}
 	})
 	return o, err
+}
+
+// Wrap is v as the protocol has it, with a preview if wanted. An object gets an id, which
+// is good until group is released.
+func (s *Session) Wrap(v value.Value, group string, preview bool) (o *RemoteObject, err error) {
+	w, err := s.run.world()
+	if err != nil {
+		return nil, err
+	}
+	w.page.Runtime.Do(false, 0, func(context.Context) { o, err = w.remote(v, group, wrapAs(false, preview)) })
+	return o, err
+}
+
+// ReleaseGroup forgets the objects of a group.
+func (s *Session) ReleaseGroup(group string) {
+	if s.run.w != nil {
+		s.run.w.release(group)
+	}
+}
+
+// FunctionPlace is where v, a function, is written: the script's id, the line and the
+// column, both from 0. It is not ok for one that no script has.
+func (s *Session) FunctionPlace(v value.Value) (script string, line, column int, ok bool) {
+	w, err := s.run.world()
+	if err != nil || v.Kind() != value.KindFunction {
+		return "", 0, 0, false
+	}
+	at := w.in.LocationOf(v.Fn())
+	if at == nil {
+		return "", 0, 0, false
+	}
+	return strconv.Itoa(at.Script), at.Line, at.Column, true
 }
 
 // ObjectNode is the node that has the object's id, or an error as Chromium's.

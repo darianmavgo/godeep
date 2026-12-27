@@ -120,7 +120,7 @@ func hostText(in *v8.Inspector, v value.Value) (subtype, text string) {
 	case "NodeList", "RadioNodeList", "DOMTokenList", "HTMLCollection", "HTMLOptionsCollection", "HTMLFormControlsCollection", "HTMLAllCollection":
 		return "array", ""
 	case "Blob", "File":
-		return "blob", class
+		return "blob", "" // this only makes a plain object of it
 	case "TrustedHTML", "TrustedScript", "TrustedScriptURL":
 		if s, err := ignition.ToStr(in.Context(), in.Isolate, v); err == nil {
 			return "trustedtype", s

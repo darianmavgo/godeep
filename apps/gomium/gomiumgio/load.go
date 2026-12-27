@@ -80,7 +80,7 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, from content.
 		} else if view.cache == "" && !source {
 			ask.Ahead = w.win.early.Take(engine.Same(norm))
 		}
-		load = fetch.WithScreen(load, fetch.Screen{Width: view.w, Height: view.h, Ratio: view.scale, Dark: true, Calm: css.ReducedMotion()}) // as pageOptions
+		load = w.device.Load().Context(load, fetch.Screen{Width: view.w, Height: view.h, Ratio: view.scale, Dark: true, Calm: css.ReducedMotion()}) // as pageOptions
 		if f.Mode().Bool("preference.https_only_mode_enabled") {
 			load = fetch.WithUpgrades(load)
 		}

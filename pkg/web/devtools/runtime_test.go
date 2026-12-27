@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"godeep/pkg/web/v8/value"
 )
 
 // client is one at the protocol, without the frontend.
@@ -317,4 +319,38 @@ func TestClosed(t *testing.T) {
 	p.eval("ref = new WeakRef((() => { const o = {big: 1}; console.log(o); return o })()); 0", "")
 	p.s.Close()
 	gone("after the tools were closed")
+}
+
+// What other panels do with values: get ids for them, look where functions are, and
+// release a group.
+func TestWrapAndRelease(t *testing.T) {
+	p := newProbe(t, "<script>\nfunction there(a) {}\n</script>")
+	get := func(src string) value.Value {
+		v, _, err := p.s.ObjectValue(at(p.eval(src, ""), "result.objectId").(string))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	o, err := p.s.Wrap(get(`({a: 1})`), "mine", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o.Type != "object" || o.Preview == nil || len(o.Preview.Properties) != 1 {
+		t.Errorf("wrapped: %+v", o)
+	}
+	if _, _, err := p.s.ObjectValue(o.ObjectID); err != nil {
+		t.Error(err)
+	}
+	p.s.ReleaseGroup("mine")
+	if _, _, err := p.s.ObjectValue(o.ObjectID); err == nil {
+		t.Error("the object is still there after its group was released")
+	}
+	script, line, column, ok := p.s.FunctionPlace(get(`there`))
+	if !ok || script == "" || line != 1 || column != 14 {
+		t.Errorf("there is at %q %d:%d, %v", script, line, column, ok)
+	}
+	if _, _, _, ok := p.s.FunctionPlace(get(`Math.max`)); ok {
+		t.Error("Math.max has a place")
+	}
 }

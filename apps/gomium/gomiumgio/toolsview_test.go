@@ -3,6 +3,7 @@ package gomiumgio
 import (
 	"fmt"
 	"image"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -186,6 +187,17 @@ func TestToolsWindow(t *testing.T) {
 	if got, want := opened[0].Title(), "DevTools - "+strings.TrimPrefix(srv.URL, "http://")+"/one"; got != want {
 		t.Errorf("the title is %q, not %q", got, want)
 	}
+	raised := 0
+	r.win.opt.Raise = func() { raised++ }
+	r.win.openTab(srv.URL+"/two", true)
+	r.run()
+	tools.front.Session.Receive([]byte(`{"id":900001,"method":"Target.activateTarget","params":{"targetId":"` + tools.front.Session.FrameID() + `"}}`))
+	for range 20 {
+		r.run()
+	}
+	if r.win.tab() != tab || raised != 1 {
+		t.Errorf("the tab isn't brought to the front: raised %d times", raised)
+	}
 	if tools.tab.viewSize != image.Pt(640, 640) || tab.viewSize != whole {
 		t.Errorf("the tools have %v, and the page %v of %v", tools.tab.viewSize, tab.viewSize, whole)
 	}
@@ -266,21 +278,7 @@ func TestToolsDockSides(t *testing.T) {
 			time.Sleep(5 * time.Millisecond)
 		}
 	}
-	// at is the middle of the button of the tools with this name.
-	at := func(name string) (x, y float32) {
-		t.Helper()
-		got, _, err := tab.tools.tab.WebPage().Runtime.EvalText(`(() => { const find = (n) => {
-			if (n.nodeType === 1 && (n.getAttribute("aria-label") === `+strconv.Quote(name)+` || n.title === `+strconv.Quote(name)+`)) { const b = n.getBoundingClientRect(); if (b.width) return b; }
-			for (const c of [...(n.shadowRoot ? n.shadowRoot.childNodes : []), ...n.childNodes]) { const f = find(c); if (f) return f; } };
-			const b = find(document.body); return b ? (b.x + b.width/2) + " " + (b.y + b.height/2) : ""; })()`, "test")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if n, _ := fmt.Sscan(got, &x, &y); n != 2 {
-			t.Fatalf("the tools have no %q: %s", name, tab.tools.tab.title())
-		}
-		return x, y
-	}
+	at := r.toolsButton
 	click := func(name string) {
 		t.Helper()
 		x, y := at(name)
@@ -579,5 +577,83 @@ func TestToolsConsole(t *testing.T) {
 	r.run()
 	if r.win.tab().tools == nil {
 		t.Error("the key for the console closes the tools")
+	}
+}
+
+// toolsButton is the middle of the button of the tools with this name.
+func (r *settingsRig) toolsButton(name string) (x, y float32) {
+	r.t.Helper()
+	got, _, err := r.win.tab().tools.tab.WebPage().Runtime.EvalText(`(() => { const find = (n) => {
+		if (n.nodeType === 1 && (n.getAttribute("aria-label") === `+strconv.Quote(name)+` || n.title === `+strconv.Quote(name)+`)) { const b = n.getBoundingClientRect(); if (b.width) return b; }
+		for (const c of [...(n.shadowRoot ? n.shadowRoot.childNodes : []), ...n.childNodes]) { const f = find(c); if (f) return f; } };
+		const b = find(document.body); return b ? (b.x + b.width/2) + " " + (b.y + b.height/2) : ""; })()`, "test")
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	if n, _ := fmt.Sscan(got, &x, &y); n != 2 {
+		r.t.Fatalf("the tools have no %q: %s", name, r.win.tab().tools.tab.title())
+	}
+	return x, y
+}
+
+// The device toolbar has the page be on a telephone: its view, its scale, a finger for
+// the mouse, for the next page too, and everything as before without it.
+func TestToolsDevice(t *testing.T) {
+	const doc = `data:text/html,<title>x</title><meta name=viewport content="width=device-width"><body style="margin:0"><div id=a style="height:3000px;background:linear-gradient(red,blue)">x</div>` +
+		`<script>var got=[];for (const k of ["touchstart","touchend","click"]) addEventListener(k, e => got.push(k + (e.touches && e.touches[0] ? " " + Math.round(e.touches[0].clientX) + "," + Math.round(e.touches[0].clientY) : "")))</script>`
+	r := openWith(t, settings.Open(memfs.New("GODEEPDATA")), doc)
+	tab := r.win.tab()
+	settled := func() {
+		for range 80 {
+			r.frame(16*time.Millisecond, r.win.Frame)
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	const view = `[innerWidth, innerHeight, devicePixelRatio, navigator.maxTouchPoints, matchMedia("(pointer:coarse)").matches].join()`
+	r.press(key.NameF12, 0)
+	r.toolsSay("Elements", "Styles")
+	settled()
+	before := r.eval(view)
+	x, y := r.toolsButton("Toggle device toolbar")
+	r.click(x, y+float32(tab.tools.tab.viewY))
+	r.toolsSay("Dimensions")
+	settled()
+	shot(t, r.win, "tools-device", image.Pt(1264, 892))
+	on := r.eval(view)
+	t.Logf("before %s, on the device %s, shown %v at %d,%d, scale %v", before, on, tab.viewSize, tab.viewX, tab.viewY, tab.web.cacheScale)
+	if on == before {
+		t.Fatalf("the page is as before: %s", on)
+	}
+	if !strings.HasSuffix(on, "true") {
+		t.Errorf("the page has no touch screen: %s", on)
+	}
+	cx, cy := float32(tab.viewX+tab.viewSize.X/2), float32(tab.viewY+tab.viewSize.Y/2)
+	r.click(cx, cy)
+	settled()
+	k := tab.web.cacheScale
+	want := fmt.Sprintf("touchstart %.0f,%.0f|touchend|click", math.Round(float64(tab.viewSize.X/2)/k), math.Round(float64(tab.viewSize.Y/2)/k))
+	if got := r.eval(`got.join("|")`); got != want {
+		t.Errorf("a tap: %s, want %s", got, want)
+	}
+	r.pointer(pointer.Press, cx, cy, pointer.ButtonPrimary)
+	for i := range 6 {
+		r.pointer(pointer.Move, cx, cy-float32(10*(i+1)), pointer.ButtonPrimary)
+		r.frame(16*time.Millisecond, r.win.Frame)
+	}
+	r.pointer(pointer.Release, cx, cy-60, 0)
+	settled()
+	if got, _ := strconv.ParseFloat(r.eval(`String(scrollY)`), 64); math.Abs(got-(60/k-8)) > 1 { // less what a finger may move and still tap
+		t.Errorf("a finger that goes 60 pixels up scrolls the page by %v", got)
+	}
+	r.press("R", key.ModCtrl)
+	settled()
+	if got := r.eval(view); got != on {
+		t.Errorf("the page loaded again has %s, not %s", got, on)
+	}
+	x, y = r.toolsButton("Toggle device toolbar")
+	r.click(x, y+float32(tab.tools.tab.viewY))
+	settled()
+	if got := r.eval(view); got != before {
+		t.Errorf("without the device the page has %s, not %s", got, before)
 	}
 }
