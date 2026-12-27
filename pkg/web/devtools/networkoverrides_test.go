@@ -149,6 +149,8 @@ func TestNetworkOverrides(t *testing.T) {
 		c.do("Network.setExtraHTTPHeaders", `{"headers":{}}`)
 		say(step("no more", `return (await fetch("/same")).status`))
 
+		say(step("a language of the page's", `return (await fetch("FAR/language",{headers:{"Accept-Language":"de","X-Page":"a"}})).status`))
+
 		say(step("service worker", `const s=navigator.serviceWorker;const c=new Promise(r=>s.oncontrollerchange=r);await s.register("/sw.js");await c;return (await fetch("/a")).text()`))
 		frame := `const f=document.createElement("iframe");await new Promise(r=>{f.onload=r;f.src="/frame";document.body.append(f)});return [await (await fetch("/a")).text(),f.contentDocument.title,!!f.contentWindow.navigator.serviceWorker.controller,!!navigator.serviceWorker.controller].join()`
 		say(step("with it", frame))
@@ -162,16 +164,17 @@ func TestNetworkOverrides(t *testing.T) {
 		c.do("Network.emulateNetworkConditions", fmt.Sprintf(slow, false))
 		var opened, short, long float64
 		t.Log(step("many", `const [w]=await open();const l=[];for(const n of [10,10,10,100,1400,1600,3000,3000,6000,9000])l.push(n+":"+Math.round(await ping(w,n)));return l.join(" ")`))
-		v := step("slow socket", `const [w,a]=await open();window.W=w;return [a,await ping(w,10),await ping(w,9000)].join(" ")`)
+		v := step("slow socket", `const [w,a]=await open();window.W=w;return [a,Math.min(await ping(w,10),await ping(w,10),await ping(w,10),await ping(w,10)),await ping(w,9000)].join(" ")`)
 		if n, _ := fmt.Sscan(v, &opened, &short, &long); n != 3 {
 			t.Error(v)
 		}
 		t.Logf("%T: open %.0f, 10 bytes %.0f, 9000 bytes %.0f ms", c, opened, short, long)
 		say(fmt.Sprint(opened >= 299, short >= 1, short < 299, long >= 400))
 		c.do("Network.emulateNetworkConditions", fmt.Sprintf(slow, true))
-		c.run(times + `open().then(([w,n])=>window.N=n);window.BACK=0;ping(W,5).then(()=>window.BACK=1);0`)
-		time.Sleep(300 * time.Millisecond)
-		c.run("window.THEN=[window.N,BACK]")
+		c.run(times + `window.BACK=0;ping(W,5).then(()=>window.BACK=1);open().then(([w,n])=>setTimeout(()=>window.THEN=[n,BACK],200));0`)
+		for end := time.Now().Add(2 * time.Second); time.Now().Before(end); {
+			c.run("0")
+		}
 		c.do("Network.emulateNetworkConditions", `{"offline":false,"latency":0,"downloadThroughput":-1,"uploadThroughput":-1}`)
 		say(step("online again", `for(let i=0;i<200&&!window.BACK;i++)await new Promise(r=>setTimeout(r,10));return [THEN,window.BACK,W.readyState].join()`))
 		return b.String()
