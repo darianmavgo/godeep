@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1399 capabilities of 176 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1400 capabilities of 176 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -86,6 +86,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | New tab page icons from the store | 2026-12-24 16:35 | n/a |  | Tiles show the icons that visits have left in godeep.db (chrome://favicon2, by page, else by host) and ask no site. Tested off screen; no real window yet. Left: icons for sites never visited show a letter, as in Chromium. |
 | Only Chromium's behaviour | 2026-12-23 23:36 |  |  | Without a camera or microphone a page sees an empty device list and NotFoundError, not made-up devices; offline shows the error, not a stale copy; the Safari, Firefox, iPhone and ChromiumGo names and --impersonate are gone. Host tests pass; not run on Parallels or the Mac. |
 | Only Chromium's window | 2026-12-23 23:24 |  |  | The SQLite tables and the side panel (outline, links, images, history; Cmd+\) are out of the browser. A SQLite file named by a bookmark, history, a link or the address field opens in Sqliter. Host tests pass (gomiumgio, gomium, sqliter, sh); not run on Parallels or the Mac. |
+| Permissions: nothing without a question | 2026-12-27 12:04 |  |  | TestNothingUnasked opens a site nobody has answered for in gomium162 and chromium162: clipboard, notifications, fonts, screens and idle detection ask, location is refused, and no default counts as the person's answer; camera and microphone only up to the question, since the test has no devices |
 | Pop-ups and sign-in | 2026-12-23 21:37 |  | 2026-12-23 22:06 | Mac, d6480f70, local pages: a click opens a pop-up, its message reaches the opener, sessionStorage is copied, it closes itself; one without a click is blocked and the bar's Open button opens it; godeep:// and file:// are refused from a web page. Ten tabs: typing 58 ms (55 with one), 0.2 cores (0.1). Left: real sign-in pages with a pop-up |
 | QR code sign-in (Facebook) | 2026-12-23 18:34 |  |  | Assigning an address to window.location (also location, self.location, top.location) goes there: it replaced the location object with a string and went nowhere, so Facebook's QR login stopped without an error after the code was approved. On the Mac (c10a0f20) a page that assigns window.location goes to the new address. Tests: TestAssignToLocation, TestSignInApprovedOnAnotherDevice. Not tested with a real Facebook sign-in; needs Darian's account and phone |
 | ScrollTimeline and ViewTimeline | 2026-12-24 14:18 | n/a |  | Scripts tie animations to scrolling, with ranges, percent times and CSSUnitValue. 31 lines of values compared with a running Chromium 162; the first time is known at once here and a frame later there. Host tests; not run on the Mac. Left: getAnimations() leaves out CSS animations that follow scrolling, and the other classes of Typed OM and CSS.px() are missing. |
