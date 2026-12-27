@@ -391,37 +391,41 @@ func (s *Session) Page() *content.Page { return s.page }
 // Shows tells s, and the others on its connection that are with the same tab, that this has
 // another page now, or none. The tab calls it from any goroutine.
 func (s *Session) Shows() {
-	s.showsOwn()
-	if s != s.root {
-		return
-	}
-	s.mu.Lock()
-	var same []*Session
-	for _, c := range s.others {
-		if c.target == s.target {
-			same = append(same, c)
-		}
-	}
-	s.mu.Unlock()
-	for _, c := range same {
-		c.showsOwn()
+	for _, c := range s.same() {
+		s.target.Do(c.show)
 	}
 }
 
-func (s *Session) showsOwn() {
-	s.target.Do(s.show)
+// same is s, and if that is the first on its connection the others that are with its tab.
+func (s *Session) same() []*Session {
+	l := []*Session{s}
+	if s != s.root {
+		return l
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range s.others {
+		if c.target == s.target {
+			l = append(l, c)
+		}
+	}
+	return l
 }
 
 // Goes is Shows for a page that is still loading, or none, at once. The caller has that
-// page, and sees to it that nothing else of s runs meanwhile.
-func (s *Session) Goes(p *content.Page) { s.show(p) }
+// page, and sees to it that nothing else of these sessions runs meanwhile.
+func (s *Session) Goes(p *content.Page) {
+	for _, c := range s.same() {
+		c.show(p)
+	}
+}
 
 func (s *Session) show(p *content.Page) {
 	if s.over || p == s.page {
 		return
 	}
 	if h := s.shared.Load(); h != nil {
-		s.Leaves(h.page)
+		s.leaves(h.page)
 		h.mu.Lock()
 		defer h.mu.Unlock()
 	}
