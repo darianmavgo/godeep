@@ -61,9 +61,10 @@ type world struct {
 	in      *v8.Inspector
 	objects map[int]object
 	groups  map[string][]int
-	next    *int        // counts the objects of the session
-	last    value.Value // what the console's last expression gave, $_
-	api     value.Value // the functions of the console
+	next    *int                            // counts the objects of the session
+	last    value.Value                     // what the console's last expression gave, $_
+	api     value.Value                     // the functions of the console
+	heard   func(*dom.Node) *content.AXNode // what the page is for a screen reader, see asked
 	stop    func()
 	on      *bool // whether Runtime is enabled
 	bound   map[string]func(payload string) // nil: taken back
@@ -71,6 +72,7 @@ type world struct {
 	// Of an isolated world: its name, the global object, and what its scripts define there.
 	name   string
 	global value.Value
+	scope  value.Value   // where scripts of a world that isn't the page's look for names
 	own    *value.Object // nil in the page's own world
 }
 

@@ -232,11 +232,12 @@ type Tab struct {
 	before              *trail                      // the history as it was before the load that goes on
 	noted               struct{ url, title string } // the last one put in the browser's history
 	visit               visiting
-	departs             *departure        // waits for what the page says to it
-	agreed              bool              // the page has let the tab go
-	parted              bool              // and the window too, which waits for other tabs
-	keeps               bool              // and the page it leaves can be kept
-	kept                map[int]*keptPage // by index in history
+	departs             *departure // waits for what the page says to it
+	agreed              bool       // the page has let the tab go
+	parted              bool       // and the window too, which waits for other tabs
+	keeps               bool       // and the page it leaves can be kept
+	whyNot              string     // or else why it can't
+	kept map[int]*keptPage // by index in history
 
 	web       webState
 	signIn    signInWatch
@@ -247,6 +248,8 @@ type Tab struct {
 	parting   []*toolsView                 // closed, and the page may have something of theirs yet
 	apart     atomic.Pointer[content.Page] // its scripts run in a goroutine of their own now
 	inspects  atomic.Pointer[toolsView]    // tools, once they are there
+	guests    *toolsView                   // for the tools of other tabs, see guests; may be nil
+	guestsNow atomic.Pointer[toolsView]    // guests, for any goroutine
 	ac        autocompleteState
 	sug       suggesting
 	asked     questions

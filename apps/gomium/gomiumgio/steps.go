@@ -1,6 +1,7 @@
 package gomiumgio
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"strings"
@@ -21,6 +22,8 @@ type step struct {
 	// done anything in it. As in Chromium, Back passes it by: else a page could
 	// keep the user.
 	skip bool
+	// gone is why its page isn't kept (content.Page.WhyNotKept); "": it never was here.
+	gone string
 }
 
 // push adds target to the history after the entry shown, in the place of what
@@ -130,7 +133,7 @@ func (w *Tab) past() *content.History {
 	case w.comes == "reload":
 		h.Type = "reload"
 	case w.comes == "back_forward":
-		h.Type = "traverse"
+		h.Type, h.NotKept = "traverse", cmp.Or(w.steps[w.at].gone, "SessionRestored")
 	case b == nil || len(b.history) == 0 || b.at == w.at: // a tab begins with an empty page, whose place the first takes
 		h.Type = "replace"
 	default:
@@ -324,6 +327,34 @@ func (w *Tab) toFragment(target string) bool {
 		w.applyWebResult(res, 0)
 		w.poke()
 	})
+	return true
+}
+
+// forgetOthers leaves only the entry that is shown in the history, and reports whether
+// that can be done.
+func (w *Tab) forgetOthers() bool {
+	if w.before != nil || !w.showsAt() || w.web.page == nil {
+		return false
+	}
+	w.keepPlace()
+	i := w.at
+	for _, k := range w.kept {
+		k.close()
+	}
+	w.kept = nil
+	w.history, w.at = []string{w.history[i]}, 0
+	w.steps = map[int]step{0: w.steps[i]}
+	w.froms = map[int]content.Referral{0: w.froms[i]}
+	y, been := w.places.y[i]
+	if w.places = (places{shown: 1}); been {
+		w.places.y = map[int]float64{0: y}
+	}
+	past := w.past()
+	past.Type = "" // the page has not come anew
+	w.script(func(p *content.Page, _ *dom.Node) content.ClickResult {
+		p.Around(past)
+		return content.ClickResult{}
+	}, func(content.ClickResult) {})
 	return true
 }
 

@@ -276,9 +276,10 @@ type Page struct {
 	pendingNavPush    bool             // PendingNav makes a new entry in any case
 	pendingBy         *fetch.Initiator // who has asked for PendingNav, until Referral says it
 	refresh           refresh
-	loadEnded         bool                 // the load event is over
-	leaveHeard        *atomic.Bool         // a script hears of beforeunload; shared with the frames
-	kept              atomic.Pointer[kept] // see Keep; nil: it isn't
+	loadEnded         bool                     // the load event is over
+	leaveHeard        *atomic.Bool             // a script hears of beforeunload; shared with the frames
+	kept              atomic.Pointer[kept]     // see Keep; nil: it isn't
+	back              atomic.Pointer[CameBack] // see SetBack
 	unwatchKept       func()
 	cameWell          bool        // the document is the answer 200 to a GET
 	live              atomic.Bool // it has had what a page with no-store isn't kept with
@@ -579,6 +580,7 @@ type Page struct {
 	Tools                                 any   // of the developer tools that are open: what they share
 	Failure                               error // see Options.Failure
 	frameCount                            *atomic.Int32
+	life                                  life
 	trace                                 *trace.Page // what the Performance panel records; nil: nothing
 	drawn                                 framesDrawn
 	moments                               [2]time.Time // see Moments
@@ -1052,6 +1054,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		visit:               opt.Visit,
 		spawn:               spawner(opt.Spawn),
 	}
+	if h := opt.History; h != nil && h.NotKept != "" {
+		out.SetBack(&CameBack{Why: h.NotKept})
+	}
 	if out.targets == nil {
 		out.targets = &targets{top: opt.outermost}
 	}
@@ -1516,7 +1521,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		out.formsCome()
 		out.logLoad("load")
 		out.take(func() {
-			out.loaded = true // a runtime may come yet: from the console
+			out.loaded, out.loadEnded = true, true // a runtime may come yet: from the console
 			out.newFrames = true
 			out.framesBegin() // empty ones, or it would have a runtime
 			out.lookForIcon()
@@ -1534,7 +1539,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 // afterScripts sees to what the scripts of the document have made of it.
 func (out *Page) afterScripts(ctx context.Context, asyncImages bool) {
 	if title, ok := out.Doc.Title(); ok {
-		out.Title = title
+		if out.Title = title; out.win != nil {
+			out.win.titled(out)
+		}
 	}
 	// Fetch any CSS background/mask images activated by JS class toggles or
 	// dynamically injected stylesheets.

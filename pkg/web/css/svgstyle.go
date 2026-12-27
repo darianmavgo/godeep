@@ -124,3 +124,34 @@ func init() {
 		alwaysAttrs[a] |= useSelf
 	}
 }
+
+// shapeSides are the attributes of svg shapes that are properties too and lengths.
+var shapeSides = map[string][]string{
+	"rect": {"x", "y", "rx", "ry"}, "circle": {"cx", "cy", "r"}, "ellipse": {"cx", "cy", "rx", "ry"},
+	"image": {"x", "y"}, "svg": {"x", "y"}, "use": {"x", "y"},
+}
+
+// ShapeSides calls f with the sides of the svg shape n, whose style is st, that a rule or
+// its style attribute sets and that count before its attributes, in the order of names.
+func (s *Styler) ShapeSides(n *dom.Node, st *Style, f func(name, value string)) {
+	sides := shapeSides[n.Tag]
+	if s == nil || st == nil || sides == nil || n.NS == "" {
+		return
+	}
+	of := s.of(n)
+	if of == nil {
+		return
+	}
+	index, inline := of.rs.declIndex(), s.on.inline(n)
+	for _, name := range sides {
+		if len(index[name]) == 0 && !strings.Contains(inline, name) {
+			continue
+		}
+		if _, _, found := s.declaredValue(n, "", name); !found {
+			continue
+		}
+		if v := s.Computed(n, "", st, name, nil); v != "" && v != "auto" {
+			f(name, v)
+		}
+	}
+}
