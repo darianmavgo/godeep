@@ -1,6 +1,7 @@
 package devtools
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -555,7 +556,7 @@ func sameSite(t *fetch.Sent) bool {
 func (n *network) sentExtra(r *request, headers any) {
 	e := map[string]any{
 		"requestId": r.id, "associatedCookies": associated(r.sent.Cookies), "siteHasCookieInOtherPartition": r.sent.Elsewhere, "headers": headers,
-		"connectTiming": map[string]any{"requestTime": Timestamp(r.sent.At)},
+		"connectTiming": map[string]any{"requestTime": Timestamp(cmp.Or(r.sent.Out, r.sent.At))},
 	}
 	if r.sent.Rule != "" {
 		e["appliedNetworkConditionsId"] = r.sent.Rule
