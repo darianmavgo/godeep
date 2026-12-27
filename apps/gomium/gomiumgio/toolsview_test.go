@@ -783,6 +783,8 @@ func TestToolsDevice(t *testing.T) {
 		r.pointer(pointer.Move, cx, cy-float32(10*(i+1)), pointer.ButtonPrimary)
 		r.frame(16*time.Millisecond, r.win.Frame)
 	}
+	time.Sleep(60 * time.Millisecond) // a finger that lets go sooner flings the page
+	r.pointer(pointer.Move, cx, cy-60, pointer.ButtonPrimary)
 	r.pointer(pointer.Release, cx, cy-60, 0)
 	settled()
 	if got, _ := strconv.ParseFloat(r.eval(`String(scrollY)`), 64); math.Abs(got-(60/k-8)) > 1 { // less what a finger may move and still tap

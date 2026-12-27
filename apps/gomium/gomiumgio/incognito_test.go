@@ -224,7 +224,7 @@ func TestCookieSetting(t *testing.T) {
 	b.open(cookiesURL, false, nil)
 	r := b.opened[0]
 	blocks := func(r *settingsRig) bool { return r.win.ensureFetcher().Cookies.BlocksThirdParty() }
-	if got := r.eval(switches); got != "*cookies-allow cookies-block" || blocks(r) {
+	if got := r.eval(switches); got != "*cookies-allow cookies-block dnt gpc" || blocks(r) {
 		t.Fatalf("at first: %s", got)
 	}
 	b.open(HomeURL, true, nil)
@@ -233,7 +233,7 @@ func TestCookieSetting(t *testing.T) {
 		t.Error("an incognito window lets them through")
 	}
 	r.do(`document.getElementById("cookies-block").click()`)
-	if got := r.eval(switches); got != "cookies-allow *cookies-block" || !blocks(r) {
+	if got := r.eval(switches); got != "cookies-allow *cookies-block dnt gpc" || !blocks(r) {
 		t.Errorf("blocked: %s", got)
 	}
 	for _, r := range b.opened {
