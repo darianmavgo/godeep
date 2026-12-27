@@ -220,7 +220,7 @@
     for (;;) {
       const keep = el ? at(el) : -1;
       let last = top.length - 1;
-      while (last > keep && top[last].kind !== "auto" && top[last].kind !== "hint") last--;
+      while (last > keep && (top[last].kind !== "auto" && top[last].kind !== "hint" || _int.__held?.has(top[last].el))) last--; // a held one stays
       if (last <= keep) return;
       hide(top[last].el, focus);
     }

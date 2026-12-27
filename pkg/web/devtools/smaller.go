@@ -233,6 +233,8 @@ func (d *tree) holdPopover(c *Call) (any, error) {
 		if by = d.t.OfBackend(*in.Invoker); by == nil {
 			return nil, &Error{Code: invalidParams, Message: "invoker id not found"}
 		}
+	} else if l := d.t.openers(n); len(l) > 0 {
+		by = l[0]
 	}
 	if at < 0 {
 		d.t.held = append(d.t.held, n)

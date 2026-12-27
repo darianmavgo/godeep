@@ -76,6 +76,8 @@ func newTree(s *Session) Part {
 
 			"getQueryingDescendantsForContainer": d.querying,
 			"getDetachedDomNodes":                d.detached,
+			"getAnchorElement":                   d.anchor,
+			"getImplicitAnchorCandidates":        d.openersOf,
 		},
 		Page:  d.page,
 		Close: func() { d.t.letGo(); d.t.unwatch() },

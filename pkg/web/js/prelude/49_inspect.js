@@ -9,6 +9,8 @@
   const { insertBefore, removeChild, replaceChild } = Node.prototype;
   const { setAttribute, removeAttribute, scrollIntoViewIfNeeded, getAttributeNames, getAttribute } = Element.prototype;
   const { createElement, createProcessingInstruction } = Document.prototype;
+  const { getRootNode: getRoot } = Node.prototype;
+  const queryAll = Document.prototype.querySelectorAll, queryIn = g.DocumentFragment.prototype.querySelectorAll;
   const { focus } = g.HTMLElement.prototype;
   const value = Object.getOwnPropertyDescriptor(Node.prototype, "nodeValue").set;
   const active = Object.getOwnPropertyDescriptor(Document.prototype, "activeElement").get;
@@ -35,6 +37,16 @@
       return to ? _int.__idOf(to) : 0;
     },
     popover: (n) => typeof n.popover === "string",
+    // The numbers of the elements that show the popover n.
+    openers: (n) => {
+      const l = [];
+      for (let r = getRoot.call(n); r; r = r.host && getRoot.call(r.host)) {
+        if (r.nodeType !== 9 && !r.host) break; // it is in no document
+        for (const b of (r.host ? queryIn : queryAll).call(r, "[popovertarget]")) if (b.popoverTargetElement === n) l.push(_int.__idOf(b));
+        for (const b of (r.host ? queryIn : queryAll).call(r, "[commandfor]")) if (b.commandForElement === n) l.push(_int.__idOf(b));
+      }
+      return l.join(" ");
+    },
     hold: (n, on, by) => { _int.__hold(n, on, el(by)); },
     focus: (n) => { focus.call(n); return active.call(own(n)) === n; },
   };

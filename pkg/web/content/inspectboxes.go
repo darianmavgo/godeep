@@ -231,3 +231,13 @@ func (p *Page) RenderOver(dst *image.NRGBA, scale float64) {
 		paint.PaintOnto(dst, box, scale)
 	}
 }
+
+// AnchorFor is the element that n is placed by, that with this name or its default one if
+// name is nil. ok is false if n has no box of its own.
+func (p *Page) AnchorFor(n *dom.Node, name *string) (a *dom.Node, ok bool) {
+	st := p.Styles[n]
+	if st == nil || p.BoxName(n) == "" || p.BoxName(n) == "LayoutInline" {
+		return nil, false
+	}
+	return layout.AnchorFor(p.Styles, n, name), true
+}
