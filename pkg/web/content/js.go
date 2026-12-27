@@ -1344,7 +1344,7 @@ func (p *Page) syncInlineSVGs(of ...*dom.Node) {
 // it has. With again it changes often. uses reports whether it has a <use>, whose targets are in defs.
 func (p *Page) drawSVG(n *dom.Node, again bool, defs func() map[string]*dom.Node) (drawn, uses bool) {
 	st := p.Styles[n]
-	if st != nil && st.Display == "none" || !svgHasDrawableShapes(n) {
+	if st != nil && st.Display == "none" || p.Replaced[n] == nil && !svgHasDrawableShapes(n) {
 		return false, false
 	}
 	curColor := color.NRGBA{R: 0, G: 0, B: 0, A: 255}
@@ -2619,6 +2619,7 @@ func (p *Page) Changed() {
 		}
 	}
 	p.noteDirty("changed")
+	p.svgsDirty = p.svgsDirty || len(p.svgCache) > 0 // a shape can change without a style
 	p.stylesDirty = true
 	p.boxDirty = true
 	p.frameDirty = true
