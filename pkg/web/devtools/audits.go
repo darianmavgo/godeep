@@ -25,7 +25,8 @@ type audits struct {
 	on   bool
 	stop func() // of the page's issues
 
-	looked map[*content.Page]*lookedAt
+	looked   map[*content.Page]*lookedAt
+	elements map[*content.Page]*seenElements
 }
 
 func newAudits(s *Session) Part {
@@ -57,6 +58,7 @@ func (a *audits) leave() {
 		p.Watch(a, nil)
 	}
 	a.looked = nil
+	a.leaveElements()
 }
 
 func (a *audits) enable() {
@@ -100,6 +102,7 @@ func (a *audits) watch() {
 		a.tell(i)
 	}
 	a.watchForms(p)
+	a.watchElements(p)
 	if p.Doc != nil && p.URL != "" && p.URL != "about:blank" && p.Doc.LineQuirks() {
 		a.quirks(p.Doc)
 	}
@@ -243,6 +246,7 @@ func (a *audits) tell(i content.Issue) {
 		a.s.target.Do(func(*content.Page) {
 			if a.on && a.looked[i.In] == nil {
 				a.formsOf(i.In)
+				a.watchElements(i.In)
 			}
 		})
 	case i.Mixed != "":

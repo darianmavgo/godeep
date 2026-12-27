@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1453 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1454 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1652,6 +1652,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Issues panel: cookies | 2026-12-25 11:06 | n/a | n/a | Cookies held back, refused or odd make the same issues as in Chromium 162 on a page with a frame of another site, scripts and a navigation, also when the tools open later; document.cookie reads make the performance issue. Reasons come from cookies/why.go. Left: redirect downgrades, cookies of WebSockets, domains that aren't ASCII |
 | Issues panel: fields in web components | 2026-12-27 09:48 |  |  | Issues of forms count fields and forms in shadow trees, with the outermost form and ids within each tree, as Chromium 162 (TestFormIssues). Speedometer's React app has the same 29 issues and its Lit app the same 30 as there. Left: autofill that a permissions policy turns off, and the order where forms lie at different depths. |
 | Issues panel: forms by themselves | 2026-12-27 06:05 |  |  | A page tells of the mistakes in its forms by itself: when it is there, when the tools come, and 100 ms after a field or form is added, also in frames, with the label checks for each form. 13 recorded steps are the same as Chromium 162's (TestFormIssues). Left: the issue of forms for WebMCP without a tool name, and autofill turned off by a permissions policy. |
+| Issues panel: lazy pictures, summaries | 2026-12-27 15:52 |  |  | Lazy pictures without a size and buttons, fields or tabindex inside a summary make the issues that Chromium 162 has (TestElementIssues). What was removed before the tools open isn't told; the same checks for selects wait for appearance: base-select. |
 | Issues panel: pictures in another format | 2026-12-27 15:46 |  |  | Audits.getEncodedResponse gives a picture that has come as PNG, JPEG or WebP, or only its size; answers, errors and pictures are Chromium 162's (TestEncodedResponse), the files are of other encoders so their sizes differ. |
 | Issues: refused cross-origin requests | 2026-12-27 11:16 |  |  | A refused cross-origin answer is an issue only if it came while the client had Network.enable on, as in Chromium 162, and a sandbox has no initiator origin but the address space it came from (TestCORSIssues, 8 steps equal to Chromium 162; 0 issues in both on the page with frames and video). Left: such issues of workers aren't compared. |
 | Lighthouse | 2026-12-27 06:17 | n/a |  | The panel's report runs to the end in Gomium's own window on a local page, with Chromium 162's scores and, but for times of the machine, its result for every audit (TestToolsLighthouse). DOM size, request chains and the back/forward cache are answered; a page's icon is no picture in the tools. Not compared: pages of the web, the mobile report's throttling. |
