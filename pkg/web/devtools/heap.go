@@ -1,13 +1,14 @@
 package devtools
 
 import (
+	"context"
 	"errors"
 	"runtime"
 	"strconv"
 	"time"
 
 	"godeep/pkg/web/content"
-	jsheap "godeep/pkg/web/v8/value"
+	"godeep/pkg/web/v8/value"
 )
 
 // HeapProfiler is what the Memory panel asks: pictures of what the page's scripts hold
@@ -20,8 +21,8 @@ func init() {
 
 type heapProfiler struct {
 	s    *Session
-	ids  *jsheap.HeapIDs // they go on from page to page
-	line *heapLine       // allocations on the timeline, while they are recorded
+	ids  *value.HeapIDs // they go on from page to page
+	line *heapLine      // allocations on the timeline, while they are recorded
 }
 
 type heapLine struct {
@@ -43,7 +44,7 @@ func newHeapProfiler(s *Session) Part {
 			"takeHeapSnapshot":         h.take,
 			"startTrackingHeapObjects": h.track,
 			"stopTrackingHeapObjects":  h.untrack,
-			"addInspectedHeapObject":   none,
+			"addInspectedHeapObject":   h.inspect,
 			"getObjectByHeapObjectId":  h.object,
 			"getHeapObjectId":          h.id,
 			"startSampling": func(*Call) (any, error) {
@@ -71,12 +72,12 @@ func (h *heapProfiler) take(c *Call) (any, error) {
 }
 
 // picture is one of the page as it is now.
-func (h *heapProfiler) picture(numbers bool, progress func(done, total int)) (*jsheap.Heap, error) {
+func (h *heapProfiler) picture(numbers bool, progress func(done, total int)) (*value.Heap, error) {
 	p := h.s.page
 	if p == nil || p.Runtime == nil {
 		return nil, &Error{Code: serverError, Message: "Failed to take heap snapshot"}
 	}
-	var heap *jsheap.Heap
+	var heap *value.Heap
 	heap, h.ids = p.Runtime.TakeHeap(h.ids, numbers, progress)
 	return heap, nil
 }
@@ -111,13 +112,9 @@ func (h *heapProfiler) object(c *Call) (any, error) {
 	if err := c.Bind(&in); err != nil {
 		return nil, err
 	}
-	id, err := strconv.ParseInt(in.ObjectID, 10, 32)
+	_, v, err := h.find(in.ObjectID)
 	if err != nil {
-		return nil, errors.New("Invalid heap snapshot object id")
-	}
-	v, ok := h.ids.Find(uint32(id))
-	if !ok {
-		return nil, errors.New("Object is not available")
+		return nil, err
 	}
 	w, err := h.s.run.world()
 	if err != nil {
@@ -140,7 +137,7 @@ func (h *heapProfiler) id(c *Call) (any, error) {
 		return nil, err
 	}
 	if h.ids == nil {
-		h.ids = jsheap.NewHeapIDs()
+		h.ids = value.NewHeapIDs()
 	}
 	return map[string]any{"heapSnapshotObjectId": strconv.FormatUint(uint64(h.ids.ID(o.v)), 10)}, nil
 }
@@ -180,7 +177,7 @@ func (h *heapProfiler) update(l *heapLine) {
 	})
 }
 
-func (h *heapProfiler) tell(l *heapLine, heap *jsheap.Heap) {
+func (h *heapProfiler) tell(l *heapLine, heap *value.Heap) {
 	l.at, l.last = append(l.at, uint64(time.Since(l.begun).Microseconds())), append(l.last, h.ids.Last()+1)
 	l.counts, l.bytes = append(l.counts, 0), append(l.bytes, 0)
 	counts, bytes := heap.Since(l.last)
@@ -227,4 +224,36 @@ func newMemory(s *Session) Part {
 		"forciblyPurgeJavaScriptMemory":      func(*Call) (any, error) { runtime.GC(); return nil, nil },
 		"setPressureNotificationsSuppressed": func(*Call) (any, error) { return nil, nil },
 	}}
+}
+
+// find is the object with the id of a snapshot.
+func (h *heapProfiler) find(text string) (id uint32, v value.Value, err error) {
+	n, err := strconv.ParseInt(text, 10, 32)
+	if err != nil {
+		return 0, v, errors.New("Invalid heap snapshot object id")
+	}
+	v, ok := h.ids.Find(uint32(n))
+	if !ok {
+		return 0, v, errors.New("Object is not available")
+	}
+	return uint32(n), v, nil
+}
+
+// inspect makes the object what $0 is in the console. That does not keep it alive.
+func (h *heapProfiler) inspect(c *Call) (any, error) {
+	var in struct{ HeapObjectID string }
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	id, _, err := h.find(in.HeapObjectID)
+	if err != nil {
+		return nil, err
+	}
+	h.s.inspect(func(context.Context, *world) value.Value {
+		if v, ok := h.ids.Find(id); ok {
+			return v
+		}
+		return value.Undefined()
+	})
+	return nil, nil
 }
