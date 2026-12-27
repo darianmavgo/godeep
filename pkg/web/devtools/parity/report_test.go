@@ -16,7 +16,8 @@ import (
 // those of Chromium's harness (TestRunner.stabilizeNames).
 var changing = strings.Fields(`id nodeId objectId scriptId timestamp backendNodeId parentId frameId loaderId baseURL
 	documentURL styleSheetId executionContextId executionContextUniqueId openerId targetId browserContextId sessionId
-	receivedBytes ownerNode guid requestId openerFrameId parentFrameId issueId initiatingFrameId pipelineId debuggerId uniqueId`)
+	receivedBytes ownerNode guid requestId openerFrameId parentFrameId issueId initiatingFrameId pipelineId debuggerId uniqueId
+	backendDOMNodeId backendNodeIds nodeIds registrationId versionId connectionId networkId`)
 
 func steady(v any) any {
 	switch v := v.(type) {
