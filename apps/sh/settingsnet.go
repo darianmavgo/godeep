@@ -284,72 +284,226 @@ func (a *settingsApp) wifiLine(n wifiNet) layout.Widget {
 }
 
 type netPane struct {
-	network string // the one the fields are about
-	manual  bool
-	dirty   bool // manual was chosen here and isn't saved yet
+	network  string // the one the fields are about
+	manual   bool
+	dirty    bool              // manual was chosen here and isn't saved yet
+	pingOut  map[string]string // peer ID -> last ping result
+	scanning bool
 }
 
 func (a *settingsApp) networkRows() []layout.Widget {
 	s := &a.s
 	if a.net.network != s.network { // another network: its own settings
-		a.net = netPane{network: s.network}
+		a.net = netPane{network: s.network, pingOut: map[string]string{}}
 		for _, id := range []string{"net-addr", "net-router", "net-dns"} {
 			delete(a.edits, id)
 		}
 	}
+	if a.net.pingOut == nil {
+		a.net.pingOut = map[string]string{}
+	}
 	name := printable(s.network)
-	if s.network == wired {
+	if name == "" || s.network == wired {
 		name = "Wired"
 	}
+
+	var rows []layout.Widget
+	summaryBtns := []layout.Widget{}
+	if ip := firstNonEmpty(s.localIP, stripCIDR(s.addr)); ip != "" {
+		summaryBtns = append(summaryBtns, a.button("net-copy-ip", "Copy IP", func() {
+			_ = copyClipboard(a.ctx, a.env, "", []byte(ip))
+			a.note, a.bad = "Copied "+ip, false
+		}))
+	}
+	if s.canRenew && !a.net.manual {
+		summaryBtns = append(summaryBtns, a.button("net-renew", "Renew DHCP", func() {
+			a.work(func(ctx context.Context) error { return networkRenewCmd(ctx, a.env) }, func(err error) {
+				if err == nil {
+					a.note = "Requested DHCP renewal"
+				}
+			})
+		}))
+	}
+	if s.wifi != nil {
+		summaryBtns = append(summaryBtns, a.button("net-goto-wifi", "Wi-Fi…", func() { a.selectPane("wi-fi") }))
+	}
+	summaryBtns = append(summaryBtns, a.button("net-goto-ts", "Tailscale…", func() { a.selectPane("tailscale") }))
+
+	summarySub := fmt.Sprintf("Address %s · router %s · DNS %s\n%s", orDash(s.addr), orDash(s.router), orDash(s.dns), orDash(s.source))
+	rows = append(rows, a.row(name, summarySub, several(summaryBtns...)))
+
+	rows = append(rows, a.head("IPv4 & DNS"))
 	if s.netWhy != "" {
-		return []layout.Widget{a.row(name, s.netWhy, nil)}
-	}
-	if !a.net.dirty {
-		a.net.manual = s.net.Mode == "manual"
-	}
-	save := func(n netPref) {
-		network := s.network
-		a.work(func(ctx context.Context) error { return saveNet(ctx, a.env, network, n) }, func(err error) {
-			if err == nil {
-				a.net.dirty = false
-				a.note = "Saved for " + name
-			}
-		})
-	}
-	collect := func() netPref {
-		n := netPref{Mode: "auto", DNS: strings.FieldsFunc(a.typed("net-dns"), func(r rune) bool { return r == ' ' || r == ',' || r == ';' })}
-		if a.net.manual {
-			n.Mode, n.Address, n.Router = "manual", strings.TrimSpace(a.typed("net-addr")), strings.TrimSpace(a.typed("net-router"))
+		rows = append(rows, a.row("IPv4 & DNS", s.netWhy, nil))
+	} else {
+		if !a.net.dirty {
+			a.net.manual = s.net.Mode == "manual"
 		}
-		return n
-	}
-	how := 0
-	if a.net.manual {
-		how = 1
-	}
-	rows := []layout.Widget{
-		a.row(name, fmt.Sprintf("Address %s · router %s · DNS %s\n%s", orDash(s.addr), orDash(s.router), orDash(s.dns), s.source), nil),
-		a.row("Address", "Automatic: the network gives one (DHCP).", a.choose("net-mode", []string{"Automatic", "Manual"}, how, func(i int) {
+		save := func(n netPref) {
+			network := s.network
+			a.work(func(ctx context.Context) error { return saveNet(ctx, a.env, network, n) }, func(err error) {
+				if err == nil {
+					a.net.dirty = false
+					a.note = "Saved for " + name
+				}
+			})
+		}
+		collect := func() netPref {
+			n := netPref{Mode: "auto", DNS: strings.FieldsFunc(a.typed("net-dns"), func(r rune) bool { return r == ' ' || r == ',' || r == ';' })}
+			if a.net.manual {
+				n.Mode, n.Address, n.Router = "manual", strings.TrimSpace(a.typed("net-addr")), strings.TrimSpace(a.typed("net-router"))
+			}
+			return n
+		}
+		how := 0
+		if a.net.manual {
+			how = 1
+		}
+		rows = append(rows, a.row("Address", "Automatic: the network gives one (DHCP).", a.choose("net-mode", []string{"Automatic", "Manual"}, how, func(i int) {
 			a.net.manual, a.net.dirty = i == 1, true
 			if i == 0 {
 				save(collect())
 			}
-		})),
-	}
-	submit := func(string) { save(collect()) }
-	if a.net.manual {
-		addr, router := s.net.Address, s.net.Router
-		if addr == "" {
-			addr, router = s.addr, s.router
+		})))
+		submit := func(string) { save(collect()) }
+		if a.net.manual {
+			addr, router := s.net.Address, s.net.Router
+			if addr == "" {
+				addr, router = s.addr, s.router
+			}
+			rows = append(rows,
+				a.row("IP address", "With the network's size, like 192.168.1.20/24", a.field("net-addr", "192.168.1.20/24", addr, 190, 0, submit)),
+				a.row("Router", "", a.field("net-router", "192.168.1.1", router, 190, 0, submit)))
 		}
-		rows = append(rows,
-			a.row("IP address", "With the network's size, like 192.168.1.20/24", a.field("net-addr", "192.168.1.20/24", addr, 190, 0, submit)),
-			a.row("Router", "", a.field("net-router", "192.168.1.1", router, 190, 0, submit)))
+		rows = append(rows, a.row("DNS servers", "Empty: the network's own. Several: with spaces between.",
+			a.field("net-dns", "automatic", strings.Join(s.net.DNS, " "), 190, 0, submit)))
+		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Top: 4, Bottom: 8}.Layout(gtx, several(a.button("net-save", "Save", func() { save(collect()) })))
+		})
+		rows = append(rows, a.text("Each Wi-Fi network has its own settings here (net_setup in godeep.db)."))
 	}
-	rows = append(rows, a.row("DNS servers", "Empty: the network's own. Several: with spaces between.",
-		a.field("net-dns", "automatic", strings.Join(s.net.DNS, " "), 190, 0, submit)))
-	rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-		return layout.Inset{Top: 4}.Layout(gtx, several(a.button("net-save", "Save", func() { save(collect()) })))
-	})
-	return append(rows, a.text("Each Wi-Fi network has its own settings here (net_setup in godeep.db)."))
+
+	if len(s.ifaces) > 0 {
+		rows = append(rows, a.head("Local Interfaces"))
+		for _, ifc := range s.ifaces {
+			var parts []string
+			parts = append(parts, ifc.Kind, ifc.State)
+			if ifc.Addr != "" {
+				parts = append(parts, ifc.Addr)
+			}
+			if ifc.MAC != "" {
+				parts = append(parts, ifc.MAC)
+			}
+			sub := strings.Join(parts, " · ")
+			if ifc.Details != "" && ifc.Details != ifc.Addr {
+				sub += "\n" + ifc.Details
+			}
+			var ctrl layout.Widget
+			if ip := stripCIDR(strings.Split(ifc.Addr, ", ")[0]); ip != "" {
+				ipCopy := ip
+				ctrl = a.button("net-ifc-copy\x00"+ifc.Name, "Copy IP", func() {
+					_ = copyClipboard(a.ctx, a.env, "", []byte(ipCopy))
+					a.note, a.bad = "Copied "+ipCopy, false
+				})
+			}
+			rows = append(rows, a.row(ifc.Name, sub, ctrl))
+		}
+	}
+
+	scanTitle := fmt.Sprintf("Local Network Devices (%d)", len(s.lanPeers))
+	if a.net.scanning {
+		scanTitle += " · scanning…"
+	}
+	rows = append(rows, a.head(scanTitle))
+	if s.hasGoShare {
+		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Bottom: 6}.Layout(gtx, a.button("net-scan", "Scan Local Network", func() {
+				if a.net.scanning || a.env.GoShare == nil {
+					return
+				}
+				a.net.scanning = true
+				a.work(func(ctx context.Context) error {
+					a.env.GoShare.RefreshPeers(ctx)
+					return nil
+				}, func(error) {
+					a.net.scanning = false
+				})
+			}))
+		})
+	}
+	if len(s.lanPeers) == 0 {
+		msg := "No GoDeep devices discovered on the local network yet."
+		if !s.hasGoShare {
+			msg = "GoShare discovery is not running on this board."
+		}
+		rows = append(rows, a.text(msg))
+	} else {
+		for _, peer := range s.lanPeers {
+			p := peer
+			var info []string
+			info = append(info, fmt.Sprintf("%s:%d", p.Addr, p.Port))
+			if p.OS != "" {
+				info = append(info, p.OS)
+			}
+			if p.Trusted {
+				info = append(info, "trusted")
+			}
+			if out, ok := a.net.pingOut[p.ID]; ok && out != "" {
+				info = append(info, out)
+			}
+			var ctrls []layout.Widget
+			if s.hasGoShare {
+				ctrls = append(ctrls, a.button("net-ping\x00"+p.ID, "Ping", func() {
+					a.net.pingOut[p.ID] = "pinging…"
+					var resStr string
+					a.work(func(ctx context.Context) error {
+						res := a.env.GoShare.PingPeer(ctx, p.ID)
+						if !res.Reachable {
+							resStr = "unreachable: " + res.Error
+							return nil
+						}
+						resStr = fmt.Sprintf("%.1f ms · %s", res.RTTMs, res.Transport)
+						return nil
+					}, func(error) {
+						a.net.pingOut[p.ID] = resStr
+					})
+				}))
+			}
+			addrCopy := p.Addr
+			ctrls = append(ctrls, a.button("net-peer-copy\x00"+p.ID, "Copy IP", func() {
+				_ = copyClipboard(a.ctx, a.env, "", []byte(addrCopy))
+				a.note, a.bad = "Copied "+addrCopy, false
+			}))
+			rows = append(rows, a.row(printable(p.Name), strings.Join(info, " · "), several(ctrls...)))
+		}
+	}
+
+	tsSub := "Unavailable on this board."
+	if s.tsAvail {
+		switch {
+		case s.tsState.Running:
+			ip := ""
+			if len(s.tsState.Status.Self.IPs) > 0 {
+				ip = s.tsState.Status.Self.IPs[0].String()
+			}
+			tsSub = "Connected"
+			if ip != "" {
+				tsSub += " · " + ip
+			}
+			if s.tsState.Status.TailnetName != "" {
+				tsSub += " · " + s.tsState.Status.TailnetName
+			}
+		case s.tsState.AuthURL != "":
+			tsSub = "Waiting for sign-in"
+		case s.tsState.Starting:
+			tsSub = "Connecting…"
+		default:
+			tsSub = "Disconnected"
+		}
+	}
+	rows = append(rows, a.head("Tailscale"))
+	rows = append(rows, a.row("Tailscale VPN", tsSub, a.button("net-open-ts", "Manage Tailscale", func() {
+		a.selectPane("tailscale")
+	})))
+	return rows
 }

@@ -26,6 +26,7 @@ import (
 	"godeep/pkg/web/debuglog"
 	webdom "godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/v8"
 )
 
 // WebTermUsage describes the webterm command (identical in the godeep shell
@@ -244,6 +245,7 @@ type WebTermEval struct {
 // WebSession holds an active interactive pure-Go browser session for webterm.
 type WebSession struct {
 	shared    *content.BroadcastBus // see bus
+	scripts   *v8.ScriptCache
 	icons     *content.Icons
 	opt       *WebTermOptions
 	env       WebTermEnv
@@ -302,6 +304,7 @@ func NewWebSession(ctx context.Context, opt *WebTermOptions, env WebTermEnv) (*W
 		env:     env,
 		fetcher: f,
 		store:   st,
+		scripts: v8.NewScriptCache(0),
 		icons:   content.NewIcons(st),
 		stored:  map[string]map[string]string{},
 		histAt:  -1,
@@ -426,6 +429,7 @@ func (s *WebSession) open(ctx context.Context, target string, push bool, cache s
 		Store:          s.store,
 		SessionStorage: s.stored,
 		Broadcast:      s.bus(),
+		ScriptCache:    s.scripts,
 		Icons:          s.icons,
 		NoJS:           s.opt.NoJS,
 		ChooseFiles:    s.opt.ChooseFiles,
@@ -454,6 +458,7 @@ func (s *WebSession) post(ctx context.Context, sub content.FormSubmission) error
 		Store:          s.store,
 		SessionStorage: s.stored,
 		Broadcast:      s.bus(),
+		ScriptCache:    s.scripts,
 		Icons:          s.icons,
 		NoJS:           s.opt.NoJS,
 		ChooseFiles:    s.opt.ChooseFiles,

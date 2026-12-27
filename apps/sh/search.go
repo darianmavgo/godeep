@@ -390,9 +390,14 @@ var omniActions = []omniAction{
 		run:      func(_ context.Context, dk *desktop) { dk.openSettings("bluetooth", "") },
 	},
 	{
-		kind: "Setting", title: "Network Settings", detail: "IP address, router, and DNS settings",
-		keywords: "network ip dns dhcp ethernet settings",
+		kind: "Setting", title: "Network Settings", detail: "Local network, IP, DNS, interfaces, and LAN devices",
+		keywords: "network local lan ip dns dhcp ethernet router interfaces peers settings",
 		run:      func(_ context.Context, dk *desktop) { dk.openSettings("network", "") },
+	},
+	{
+		kind: "Setting", title: "Tailscale", detail: "Tailnet VPN, devices, MagicDNS, and sign-in",
+		keywords: "tailscale vpn tailnet mesh 100.64 magicdns tsnet peers login settings",
+		run:      func(_ context.Context, dk *desktop) { dk.openSettings("tailscale", "") },
 	},
 	{
 		kind: "Setting", title: "Desktop Settings", detail: "Mode (Omarchy / macOS) and theme",
@@ -639,6 +644,8 @@ func evalSearchSQL(ctx context.Context, st *settings.Store, q string) (title, de
 
 type searchHit struct {
 	kind, title, detail string
+	copyVal             string // text copied by Cmd+C (falls back to title)
+	reveal              string // folder opened by Cmd+Return
 	open                func()
 }
 
@@ -655,6 +662,7 @@ type searchApp struct {
 	sel   int
 	list  widget.List
 	begun bool
+	note  string
 }
 
 // openSearch opens the search field, or closes it if it is open.
@@ -685,33 +693,60 @@ func (a *searchApp) find(q string) {
 	st, dbErr := godeepDB(a.ctx, a.dk.env)
 	if title, detail, ok := evalSearchSQL(a.ctx, st, q); ok {
 		val := title
-		a.hits = append(a.hits, searchHit{"SQL", title, detail, func() {
+		a.hits = append(a.hits, searchHit{kind: "SQL", title: title, detail: detail, copyVal: val, open: func() {
 			if val != "" && val != "SQL error" && val != "(0 rows)" {
 				_ = copyClipboard(a.ctx, a.dk.env, "", []byte(val))
 			}
 		}})
 		return
 	}
+	if ans, det, ok := convertQuery(q, deskNow(a.dk.env)); ok {
+		a.hits = append(a.hits, searchHit{kind: "Convert", title: ans, detail: det, copyVal: ans, open: func() {
+			_ = copyClipboard(a.ctx, a.dk.env, "", []byte(ans))
+		}})
+	}
 	if v, ok := calc(q); ok {
 		s := strconv.FormatFloat(v, 'g', 12, 64)
-		a.hits = append(a.hits, searchHit{"=", s, "Return copies it", func() {
+		a.hits = append(a.hits, searchHit{kind: "=", title: s, detail: "Return copies it", copyVal: s, open: func() {
 			_ = copyClipboard(a.ctx, a.dk.env, "", []byte(s))
 		}})
 	}
 	for _, act := range matchOmniActions(q) {
 		act := act
-		a.hits = append(a.hits, searchHit{act.kind, act.title, act.detail, func() { act.run(a.ctx, a.dk) }})
+		a.hits = append(a.hits, searchHit{kind: act.kind, title: act.title, detail: act.detail, open: func() { act.run(a.ctx, a.dk) }})
+	}
+	if a.dk != nil && a.dk.m != nil {
+		ql := strings.ToLower(q)
+		if ws, err := a.dk.m.Inspect(a.ctx); err == nil {
+			for i := len(ws.Windows) - 1; i >= 0; i-- {
+				w := ws.Windows[i]
+				if w.Title == "" || w.Title == searchTitle || w.Window == nil {
+					continue
+				}
+				if strings.Contains(strings.ToLower(w.Title), ql) {
+					win := w.Window
+					a.hits = append(a.hits, searchHit{kind: "Window", title: w.Title, detail: appName(w.Title) + " · switch to window", open: func() {
+						_ = win.Raise(a.ctx)
+					}})
+				}
+			}
+		}
 	}
 	for _, i := range matchApps(q) {
 		app := menuApps[i]
-		a.hits = append(a.hits, searchHit{"App", app.name, app.label, func() { app.open(a.ctx, a.dk) }})
+		a.hits = append(a.hits, searchHit{kind: "App", title: app.name, detail: app.label, open: func() { app.open(a.ctx, a.dk) }})
 	}
 	if dbErr != nil || st == nil {
 		return
 	}
+	if allNotes, err := loadNotes(a.ctx, a.dk.env); err == nil {
+		for _, n := range searchNotes(allNotes, q) {
+			a.hits = append(a.hits, searchHit{kind: "Note", title: n.Title, detail: singleLinePreview(n.Body, 48), copyVal: n.Body, open: func() { a.dk.openNotes(a.ctx) }})
+		}
+	}
 	for _, wh := range searchWebHits(a.ctx, st, q, 12) {
 		wh := wh
-		a.hits = append(a.hits, searchHit{wh.Kind, wh.Title, wh.URL, func() { a.dk.openGomium(a.ctx, wh.URL) }})
+		a.hits = append(a.hits, searchHit{kind: wh.Kind, title: wh.Title, detail: wh.URL, copyVal: wh.URL, open: func() { a.dk.openGomium(a.ctx, wh.URL) }})
 	}
 	found, err := findFiles(a.ctx, a.dk.env, st, q, 40)
 	if err != nil {
@@ -723,7 +758,7 @@ func (a *searchApp) find(q string) {
 		if f.Dir {
 			kind = "Folder"
 		}
-		a.hits = append(a.hits, searchHit{kind, path.Base(p), path.Dir(p), func() { a.dk.openPath(a.ctx, p, f.Dir) }})
+		a.hits = append(a.hits, searchHit{kind: kind, title: path.Base(p), detail: path.Dir(p), copyVal: p, reveal: path.Dir(p), open: func() { a.dk.openPath(a.ctx, p, f.Dir) }})
 	}
 }
 
@@ -762,9 +797,14 @@ func (a *searchApp) Frame(gtx layout.Context) {
 		gtx.Execute(key.FocusCmd{Tag: &a.field})
 	}
 	for {
-		ev, ok := gtx.Event(key.Filter{Focus: &a.field, Name: key.NameEscape}, key.Filter{Focus: &a.field, Name: key.NameReturn},
-			key.Filter{Focus: &a.field, Name: key.NameEnter},
-			key.Filter{Focus: &a.field, Name: key.NameUpArrow}, key.Filter{Focus: &a.field, Name: key.NameDownArrow})
+		ev, ok := gtx.Event(
+			key.Filter{Focus: &a.field, Name: key.NameEscape},
+			key.Filter{Focus: &a.field, Name: key.NameReturn, Optional: key.ModCommand},
+			key.Filter{Focus: &a.field, Name: key.NameEnter, Optional: key.ModCommand},
+			key.Filter{Focus: &a.field, Name: "C", Required: key.ModCommand},
+			key.Filter{Focus: &a.field, Name: key.NameUpArrow},
+			key.Filter{Focus: &a.field, Name: key.NameDownArrow},
+		)
 		if !ok {
 			break
 		}
@@ -776,8 +816,26 @@ func (a *searchApp) Frame(gtx layout.Context) {
 		case key.NameEscape:
 			a.close()
 			return
+		case "C":
+			if a.sel >= 0 && a.sel < len(a.hits) {
+				h := a.hits[a.sel]
+				val := h.copyVal
+				if val == "" {
+					val = h.title
+				}
+				if val != "" {
+					_ = copyClipboard(a.ctx, a.dk.env, "", []byte(val))
+					a.note = "Copied to clipboard"
+				}
+			}
 		case key.NameReturn, key.NameEnter:
 			a.find(a.field.Text())
+			if e.Modifiers.Contain(key.ModCommand) && a.sel >= 0 && a.sel < len(a.hits) && a.hits[a.sel].reveal != "" {
+				dir := a.hits[a.sel].reveal
+				a.close()
+				a.dk.openFiles(a.ctx, dir)
+				return
+			}
 			a.run(a.sel)
 			return
 		case key.NameUpArrow:
@@ -795,6 +853,7 @@ func (a *searchApp) Frame(gtx layout.Context) {
 		}
 	}
 	if q := a.field.Text(); q != a.asked {
+		a.note = ""
 		a.find(q)
 		a.list.ScrollTo(0)
 	}
@@ -809,7 +868,7 @@ func (a *searchApp) Frame(gtx layout.Context) {
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Top: 14, Bottom: 6, Left: 14, Right: 14}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return panel.CardEdge(gtx, a.th, a.th.ContrastBg, func(gtx layout.Context) layout.Dimensions {
-					e := material.Editor(a.th, &a.field, "Search apps, files, settings, bookmarks, or =select ...")
+					e := material.Editor(a.th, &a.field, "Search apps, files, conversions, windows, or =select ...")
 					e.TextSize = 20
 					e.HintColor = panel.Muted(a.th)
 					return e.Layout(gtx)
@@ -820,10 +879,58 @@ func (a *searchApp) Frame(gtx layout.Context) {
 			if len(a.hits) == 0 && strings.TrimSpace(a.asked) != "" {
 				return layout.UniformInset(style.PageInset).Layout(gtx, panel.Line(a.th, 14, "Nothing found", panel.Muted(a.th)))
 			}
+			if len(a.hits) == 0 || gtx.Constraints.Max.X < gtx.Dp(540) {
+				return layout.Inset{Top: 4, Bottom: 12, Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return material.List(a.th, &a.list).Layout(gtx, len(a.hits), a.row)
+				})
+			}
 			return layout.Inset{Top: 4, Bottom: 12, Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return material.List(a.th, &a.list).Layout(gtx, len(a.hits), a.row)
+				return layout.Flex{Axis: layout.Horizontal}.Layout(gtx,
+					layout.Flexed(58, func(gtx layout.Context) layout.Dimensions {
+						return material.List(a.th, &a.list).Layout(gtx, len(a.hits), a.row)
+					}),
+					layout.Rigid(layout.Spacer{Width: 10}.Layout),
+					layout.Flexed(42, a.previewPane),
+				)
 			})
 		}))
+}
+
+func (a *searchApp) previewPane(gtx layout.Context) layout.Dimensions {
+	if a.sel < 0 || a.sel >= len(a.hits) {
+		return layout.Dimensions{}
+	}
+	h := a.hits[a.sel]
+	l := panel.Look(a.th)
+	return panel.Card(gtx, a.th, func(gtx layout.Context) layout.Dimensions {
+		hints := "Return open · Cmd+C copy"
+		if h.reveal != "" {
+			hints += " · Cmd+Return reveal"
+		}
+		children := []layout.FlexChild{
+			layout.Rigid(panel.Line(a.th, 11, strings.ToUpper(h.kind), l.Accent)),
+			layout.Rigid(layout.Spacer{Height: 8}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				lbl := material.Label(a.th, 22, h.title)
+				lbl.MaxLines = 3
+				return lbl.Layout(gtx)
+			}),
+			layout.Rigid(layout.Spacer{Height: 6}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				lbl := material.Label(a.th, 12, h.detail)
+				lbl.Color = l.Muted
+				lbl.MaxLines = 4
+				return lbl.Layout(gtx)
+			}),
+			layout.Flexed(1, layout.Spacer{}.Layout),
+		}
+		if a.note != "" {
+			children = append(children, layout.Rigid(panel.Line(a.th, 11, a.note, style.Good)))
+			children = append(children, layout.Rigid(layout.Spacer{Height: 4}.Layout))
+		}
+		children = append(children, layout.Rigid(panel.Line(a.th, 11, hints, l.Muted)))
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
+	})
 }
 
 func (a *searchApp) row(gtx layout.Context, i int) layout.Dimensions {

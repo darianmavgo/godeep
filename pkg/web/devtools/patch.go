@@ -38,7 +38,7 @@ func (p *patch) sum(n *dom.Node, fresh bool) *summed {
 	}
 	put(string(rune('0' + nodeType(n))))
 	put(n.NodeName())
-	put(value(n))
+	put(nodeValue(n))
 	if n.Type == dom.TypeElement {
 		for _, c := range n.Children {
 			k := p.sum(c, fresh)
@@ -57,8 +57,8 @@ func (p *patch) sum(n *dom.Node, fresh bool) *summed {
 	return s
 }
 
-// value is the nodeValue of n.
-func value(n *dom.Node) string {
+// nodeValue is the nodeValue of n.
+func nodeValue(n *dom.Node) string {
 	if n.Type == dom.TypeText || n.Type == dom.TypeComment {
 		return n.Text
 	}
@@ -160,8 +160,8 @@ func (p *patch) one(old, by *summed) error {
 	if nodeType(old.n) != nodeType(by.n) || old.n.NodeName() != by.n.NodeName() {
 		return p.e.replace(by.n, old.n)
 	}
-	if value(old.n) != value(by.n) {
-		if err := p.e.value(old.n, value(by.n)); err != nil {
+	if nodeValue(old.n) != nodeValue(by.n) {
+		if err := p.e.value(old.n, nodeValue(by.n)); err != nil {
 			return err
 		}
 	}

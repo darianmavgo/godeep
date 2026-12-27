@@ -2325,6 +2325,7 @@
     };
     for (let p = el.parentNode; p; p = p.parentNode || p.host) {
       if (p.nodeType !== 1 || p === root || p === view) continue;
+      if (!call("canScroll", p[ID])) continue;
       if (p.scrollHeight <= p.clientHeight && p.scrollWidth <= p.clientWidth) continue;
       const r = rect(), q = p.getBoundingClientRect();
       const x = q.left + p.clientLeft, y = q.top + p.clientTop;
@@ -2633,7 +2634,18 @@
       movesNow = !!node && node.isConnected && this.isConnected;
       try { return putIn(this, node, child || null); } finally { movesNow = was; }
     }
-    requestPointerLock() {}
+    requestPointerLock() {
+      const doc = this.ownerDocument || g.document;
+      if (typeof __host === "function" && __host("permissionState", "pointer-lock") === "denied") {
+        if (doc) Promise.resolve().then(() => doc.dispatchEvent(new Event("pointerlockerror")));
+        return Promise.reject(new DOMException("Pointer lock permission denied", "NotAllowedError"));
+      }
+      if (doc) {
+        doc._pointerLockElement = this;
+        Promise.resolve().then(() => doc.dispatchEvent(new Event("pointerlockchange")));
+      }
+      return Promise.resolve();
+    }
     setPointerCapture(id) {
       checkNode(this);
       if (id !== 1) throw new DOMException("Failed to execute 'setPointerCapture' on 'Element': No active pointer with the given id is found.", "NotFoundError");
@@ -4232,7 +4244,14 @@
   _int.__defineHandlers(Media.prototype, ["onencrypted", "onwaitingforkey"]);
   Object.assign(Media.prototype, {
     play() { return Promise.reject(new DOMException("media playback is not supported yet", "NotSupportedError")); },
-    pause() {}, load() {}, canPlayType() { return ""; }, fastSeek() {}, setSinkId() { return Promise.resolve(); },
+    pause() {}, load() {}, canPlayType() { return ""; }, fastSeek() {},
+    setSinkId(sinkId = "") {
+      if (typeof __host === "function" && __host("permissionState", "speaker-selection") === "denied") {
+        return Promise.reject(new DOMException("Failed to execute 'setSinkId' on 'HTMLMediaElement': Audio output selection is not allowed.", "NotAllowedError"));
+      }
+      ex(this).sinkId = String(sinkId);
+      return Promise.resolve();
+    },
     addTextTrack() { return {}; },
   });
   const accessors = (proto, o) => {
@@ -5451,7 +5470,7 @@
     get fonts() { return _int.__fontFaceSet; }
     get fullscreenElement() { return this === g.document ? _int.__fullElement() : null; }
     get fullscreenEnabled() { return this === g.document && _int.__canFull(); }
-    get pointerLockElement() { return null; }
+    get pointerLockElement() { return this._pointerLockElement || null; }
     get scrollingElement() { return wrap(rawD("scroller", this[ID])); }
     get timeline() { return { currentTime: __now() }; }
     get implementation() {
@@ -5463,7 +5482,12 @@
     elementsFromPoint(x, y) { return pointedAll(this, x, y); }
     getSelection() { return this === g.document ? selection : null; }
     exitFullscreen() { return _int.__exitFullscreen(); }
-    exitPointerLock() {}
+    exitPointerLock() {
+      if (this._pointerLockElement) {
+        this._pointerLockElement = null;
+        Promise.resolve().then(() => this.dispatchEvent(new Event("pointerlockchange")));
+      }
+    }
     open(...a) {
       if (a.length > 2) return g.open(...a);
       _int.__documentOpen(this);
@@ -5473,8 +5497,23 @@
     write(...s) { _int.__documentWrite(this, writes(s, "write")); }
     writeln(...s) { _int.__documentWrite(this, writes(s, "writeln") + "\n"); }
     startViewTransition(cb) { const p = Promise.resolve().then(() => cb && cb()); return _int.__as("ViewTransition", { finished: p, ready: p, updateCallbackDone: p, skipTransition() {} }); }
-    hasStorageAccess() { return Promise.resolve(true); }
-    requestStorageAccess() { return Promise.resolve(); }
+    hasStorageAccess() { return Promise.resolve(!(typeof __host === "function" && __host("permissionState", "storage-access") === "denied")); }
+    requestStorageAccess() {
+      if (typeof __host === "function") {
+        const st = __host("permissionState", "storage-access");
+        if (st === "denied") {
+          return Promise.reject(new DOMException("requestStorageAccess not allowed", "NotAllowedError"));
+        }
+        if (g.self !== g.top && st === "prompt" && typeof _int.__askPermission === "function") {
+          return _int.__askPermission("storage-access").then((ans) => {
+            if (ans === "denied") {
+              throw new DOMException("requestStorageAccess not allowed", "NotAllowedError");
+            }
+          });
+        }
+      }
+      return Promise.resolve();
+    }
     hasUnpartitionedCookieAccess() { return Promise.resolve(true); }
     hasPrivateToken() { return Promise.resolve(false); }
     hasRedemptionRecord() { return Promise.resolve(false); }

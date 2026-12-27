@@ -119,3 +119,40 @@ func (s *vfsStore) HasSavedState() bool {
 	}
 	return false
 }
+
+// ClearState deletes all saved Tailscale state files from GODEEPDATA and ram.
+func (s *vfsStore) ClearState() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.ns == nil {
+		clear(s.mem)
+		return nil
+	}
+	var firstErr error
+	for _, volName := range []string{"GODEEPDATA", "ram"} {
+		v, err := s.ns.Open(context.Background(), volName)
+		if err != nil {
+			continue
+		}
+		w, ok := v.(vfs.Writable)
+		if !ok {
+			continue
+		}
+		entries, err := fs.ReadDir(v, "tailscale")
+		if err != nil {
+			if !errors.Is(err, fs.ErrNotExist) && firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		for _, e := range entries {
+			if !e.IsDir() && strings.HasSuffix(e.Name(), ".state") {
+				if err := w.Remove("tailscale/" + e.Name()); err != nil && !errors.Is(err, fs.ErrNotExist) && firstErr == nil {
+					firstErr = err
+				}
+			}
+		}
+	}
+	return firstErr
+}

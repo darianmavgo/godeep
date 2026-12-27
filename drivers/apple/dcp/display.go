@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"godeep/drivers/apple/dart"
@@ -67,9 +68,15 @@ type display struct {
 	connected bool          // an external display's hotplug state
 	hotplug   bool          // the last hotplug callback, also during a mode set
 	drops     int           // times an external display went away
-	changed   chan struct{} // closed and replaced when modes or connected change
-	blSet     int           // brightness godeep asked for, in nits (0: never)
-	blDAC     uint32        // its backlight value, waiting for the next swap (0: none)
+	changed    chan struct{} // closed and replaced when modes or connected change
+	blSet      int            // brightness godeep asked for, in nits (0: never)
+	blDAC      uint32         // its backlight value, waiting for the next swap
+	blPending  bool           // blDAC needs to be sent on the next swap (even if 0)
+	vrrEnabled bool           // adaptive sync enabled via SetVRR
+	vrrFloor   iomfb.VRRFloor // armed adaptive-sync floor for the active mode
+	edrTarget  uint32         // requested EDR headroom x1000 (0 or 1000: SDR)
+	edrCurrent uint32         // last stepped EDR headroom x1000
+	poweredOff atomic.Bool    // panel powered off via SetPowerState(false)
 }
 
 const (
@@ -699,8 +706,11 @@ func (x *display) attachDisplayDART(extra ...dart.Region) error {
 func (x *display) SetBrightness(ctx context.Context, nits int) (int, error) {
 	nits = min(max(nits, iomfb.MinNits), iomfb.MaxNits)
 	x.mu.Lock()
-	x.blSet, x.blDAC = nits, iomfb.NitsToDAC(nits)
+	x.blSet, x.blDAC, x.blPending = nits, iomfb.NitsToDAC(nits), true
 	x.mu.Unlock()
+	if x.poweredOff.Load() {
+		return nits, nil
+	}
 	var err error
 	if x.scr != nil {
 		err = x.scr.reswap(ctx)
@@ -708,6 +718,55 @@ func (x *display) SetBrightness(ctx context.Context, nits int) (int, error) {
 		_, err = x.SwapBoot(ctx, 0)
 	}
 	return nits, err
+}
+
+// SetPowerState powers the internal panel off (false) or back on (true) via
+// IOMFB's set_power_state. While powered off, swaps are suppressed so DCP stays
+// asleep; powering back on re-swaps the active surface and any pending brightness.
+func (x *display) SetPowerState(ctx context.Context, on bool) error {
+	if x.conn == nil {
+		return errors.New("IOMFB is not up (dcp up)")
+	}
+	if !on {
+		if x.poweredOff.Load() {
+			return nil
+		}
+		if x.scr != nil {
+			if err := x.scr.suspend(ctx); err != nil {
+				return err
+			}
+		} else {
+			x.poweredOff.Store(true)
+		}
+		err := x.conn.Do(ctx, func(ctx context.Context) error {
+			_, err := x.conn.Call(ctx, iomfb.SetPowerState, iomfb.PowerStateReq(false))
+			return err
+		})
+		if err != nil {
+			x.poweredOff.Store(false)
+			return err
+		}
+		x.event("panel powered off")
+		return nil
+	}
+	if !x.poweredOff.Load() {
+		return nil
+	}
+	err := x.conn.Do(ctx, func(ctx context.Context) error {
+		_, err := x.conn.Call(ctx, iomfb.SetPowerState, iomfb.PowerStateReq(true))
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	x.poweredOff.Store(false)
+	x.event("panel powered on")
+	if x.scr != nil {
+		_ = x.scr.resume(ctx)
+	} else {
+		_, _ = x.SwapBoot(ctx, 0)
+	}
+	return nil
 }
 
 // Brightness is the last brightness in nits: godeep's if it set one, else
@@ -743,6 +802,81 @@ func (x *display) SwapBoot(ctx context.Context, clear uint32) (time.Duration, er
 	}}})
 }
 
+// SetVRR toggles adaptive sync (ProMotion variable refresh rate) using
+// Aurora's VRRFloor policy via set_parameter_dcp(ParamAdaptiveSync, ...).
+func (x *display) SetVRR(ctx context.Context, on bool) error {
+	if x.conn == nil {
+		return errors.New("IOMFB is not up (dcp up)")
+	}
+	x.mu.Lock()
+	var rate uint32
+	if len(x.modes) > 0 {
+		m := x.modes[0]
+		rate = m.RateQ16
+		if rate == 0 && m.Hz > 0 {
+			rate = uint32(m.Hz * 65536)
+		}
+	}
+	low, high, ok := iomfb.RefreshRange(rate, 0, 0, !x.cfg.External)
+	if !ok {
+		x.mu.Unlock()
+		return errors.New("dcp: active display mode does not support VRR")
+	}
+	if x.vrrFloor.On == 0 {
+		x.vrrFloor.Arm(low, high, rate)
+	}
+	target := x.vrrFloor.Target(on)
+	x.mu.Unlock()
+	err := x.conn.Do(ctx, func(ctx context.Context) error {
+		_, err := x.conn.Call(ctx, iomfb.SetParameter, iomfb.AdaptiveSyncReq(target))
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	x.mu.Lock()
+	x.vrrEnabled = on
+	x.vrrFloor.Sent = target
+	x.mu.Unlock()
+	x.event("VRR %v (min %.2f Hz)", on, float64(target)/65536)
+	return nil
+}
+
+// VRR reports whether adaptive sync is enabled and its active Hz range.
+func (x *display) VRR() (enabled bool, lowHz, highHz float64) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return x.vrrEnabled, float64(x.vrrFloor.On) / 65536, float64(x.vrrFloor.Off) / 65536
+}
+
+// EDRCeiling returns the panel's EDR headroom ceiling x1000 (0: SDR only).
+func (x *display) EDRCeiling() uint32 { return x.cfg.Panel.EDRCeiling }
+
+// SetEDR sets the target EDR headroom (x1000, e.g. 1000=SDR, 2000=2x SDR)
+// clamped to the panel's advertised EDRPotentialHeadroom ceiling.
+func (x *display) SetEDR(ctx context.Context, headroom uint32) error {
+	ceil := x.cfg.Panel.EDRCeiling
+	if ceil == 0 {
+		return errors.New("dcp: panel does not advertise EDR headroom")
+	}
+	if headroom < iomfb.EDRUnity {
+		headroom = iomfb.EDRUnity
+	}
+	if headroom > ceil {
+		headroom = ceil
+	}
+	x.mu.Lock()
+	if x.edrCurrent == 0 {
+		x.edrCurrent = iomfb.EDRUnity
+	}
+	x.edrTarget = headroom
+	x.edrCurrent = iomfb.EDRNext(x.edrCurrent, headroom, 0, 0)
+	cur := x.edrCurrent
+	x.mu.Unlock()
+	x.event("EDR target %d -> step %d (ceiling %d)", headroom, cur, ceil)
+	return nil
+}
+
 // has120Hz reports whether DCP advertised a ProMotion / high-refresh (>=100 Hz)
 // preferred mode. On Apple Silicon ProMotion panels, IOMFB requires non-zero
 // swap timestamps (ts1..3 = 120) to keep the display running at 120 Hz instead
@@ -750,7 +884,15 @@ func (x *display) SwapBoot(ctx context.Context, clear uint32) (time.Duration, er
 func (x *display) has120Hz() bool {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	return len(x.modes) > 0 && x.modes[0].Hz >= 100
+	if len(x.modes) == 0 {
+		return false
+	}
+	m := x.modes[0]
+	rate := m.RateQ16
+	if rate == 0 && m.Hz > 0 {
+		rate = uint32(m.Hz * 65536)
+	}
+	return iomfb.NeedsDeadline(rate, m.VRR || x.vrrEnabled, !x.cfg.External, false) || m.Hz >= 100
 }
 
 // errRefused: the firmware answered a swap with an error.
@@ -774,10 +916,11 @@ func (x *display) submitSwap(ctx context.Context, s iomfb.Swap) (uint32, time.Ti
 		return 0, time.Time{}, errors.New("IOMFB is not up (dcp up)")
 	}
 	x.mu.Lock()
-	bl := x.blDAC
+	bl, blPending := x.blDAC, x.blPending
 	x.mu.Unlock()
-	if s.Brightness == 0 {
+	if !s.SetBrightness && s.Brightness == 0 && blPending {
 		s.Brightness = bl // a brightness change rides on the next swap, as Linux's does
+		s.SetBrightness = true
 	}
 	var id uint32
 	var t0 time.Time
@@ -805,8 +948,8 @@ func (x *display) submitSwap(ctx context.Context, s iomfb.Swap) (uint32, time.Ti
 	x.mu.Lock()
 	x.swaps++
 	x.lastSwap = id
-	if err == nil && bl != 0 && x.blDAC == bl {
-		x.blDAC = 0 // sent
+	if err == nil && blPending && x.blDAC == bl {
+		x.blPending = false // sent
 	}
 	x.mu.Unlock()
 	if err != nil {

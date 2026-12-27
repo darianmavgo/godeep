@@ -17,13 +17,16 @@ import (
 
 	"github.com/ncruces/go-sqlite3"
 
+	"godeep/drivers/apple/ave"
 	"godeep/drivers/apple/isp"
+	"godeep/drivers/apple/sleep"
 	"godeep/kernel/dev"
 	"godeep/kernel/font"
 	"godeep/kernel/gpu"
 	"godeep/kernel/proc"
 	"godeep/kernel/vfs"
 	"godeep/pkg/machw"
+	"godeep/pkg/mp4"
 )
 
 // hwDemo runs a human-obvious hardware proof demo for a category, subsystem
@@ -35,7 +38,7 @@ func hwDemo(ctx context.Context, env Env, p *proc.Proc, db *sqlite3.Conn, args [
 		fmt.Fprintln(tw, "DEMO\tCOMMAND\tWHAT A HUMAN VISIBLY SEES")
 		demos := []struct{ name, cmd, what string }{
 			{"gpu", "agx demo", "3D Capability Graph + rotating Blinn-Phong Torus-Knot rendered with live AGX G13S compute shaders & stamp counter"},
-			{"display", "hw demo display", "Sweeps DCP panel brightness down/up + draws full-screen RGB color bars & Retina checkerboard"},
+			{"display", "hw demo display", "Sweeps DCP brightness, tests ProMotion VRR & EDR ceiling, shows dpext0 state, draws RGB color bars"},
 			{"cpu", "hw demo cpu", "Lights up all CPU cores in parallel with live per-core utilization bars & throughput readout"},
 			{"memory", "hw demo memory", "Live multi-core DRAM bandwidth burst with GB/s & Go heap readout"},
 			{"storage", "hw demo storage", "Writes a timestamped file to /Volumes/GODEEPDATA, flushes, reads back, verifies SHA-256 & reports MB/s"},
@@ -44,15 +47,15 @@ func hwDemo(ctx context.Context, env Env, p *proc.Proc, db *sqlite3.Conn, args [
 			{"bt", "hw demo bt", "Shows BCM4387 status, MX Master 3S / bonded devices, and runs a 5-second live scan"},
 			{"kbdlight", "hw demo kbdlight", "Breathes the MacBook keyboard backlight smoothly 0% -> 100% -> 0%"},
 			{"input", "hw demo input", "Live interactive keyboard/trackpad echo showing every keystroke/event (3s or ^C)"},
-			{"power", "hw demo power", "Live 5-second SMC dashboard: battery %, charger, lid sensor, wall clock ticking, temperatures"},
-			{"usb", "hw demo usb", "Lists all 3 USB-C / USB4 / Thunderbolt 4 ports, PD cable state, and xHCI/ACIO devices"},
+			{"power", "hw demo power", "Live SMC telemetry (battery, charger, lid, clock) + read-only t6000 S2R preflight probe"},
+			{"usb", "hw demo usb", "Lists USB-C / USB4 / TB4 routers (acio0..2 CM summary), dpext0 DP Alt-Mode, and xHCI/dwc3 state"},
 			{"security", "hw demo security", "Prints verified hardware isolation table (DART/SART IOMMUs, SecureROM, iBoot, SEP, Touch ID)"},
-			{"ane", "hw demo ane", "Displays Apple Neural Engine (ane0) 16-core task-queue & DART readiness"},
-			{"media", "hw demo media", "Lists AVD/AVE/JPEG/Scaler hardware media engine readiness"},
+			{"ane", "hw demo ane", "Live Apple Neural Engine (ane0) Task Manager, DART IOMMU, SelfTest & wedged probe"},
+			{"media", "hw demo media", "Lists media engines and verifies live AVE H.264 RC (avc1) + HEVC RC (hvc1) MP4 mux round-trip"},
 			{"audio", "hw demo audio", "Displays MCA/ADMAC/CS42L84/TAS2764 audio hardware state"},
 			{"camera", "hw demo camera", "Shows a FaceTime HD frame from isp0 when the ISP returns one"},
 			{"platform", "hw demo platform", "Prints live AIC2 IRQ, PMGR, SIO RTKit, PCIe, GPIO/I2C/SPI readiness"},
-			{"all", "hw demo all", "Runs the quick visible proof sequence: cpu, memory, storage, power, kbdlight, display, gpu"},
+			{"all", "hw demo all", "Runs the full visible proof sequence: cpu, memory, storage, power, kbdlight, display, media, ane, usb, gpu"},
 		}
 		for _, d := range demos {
 			fmt.Fprintf(tw, "%s\t%s\t%s\n", d.name, d.cmd, d.what)
@@ -64,13 +67,20 @@ func hwDemo(ctx context.Context, env Env, p *proc.Proc, db *sqlite3.Conn, args [
 	target := strings.ToLower(strings.TrimSpace(args[0]))
 	switch target {
 	case "all":
-		steps := []string{"cpu", "memory", "storage", "power", "kbdlight", "display", "gpu"}
+		steps := []string{"cpu", "memory", "storage", "power", "kbdlight", "display", "media", "ane", "usb", "gpu"}
 		for _, s := range steps {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
 			fmt.Fprintf(out, "\n=== hw demo %s ===\n", s)
-			if err := hwDemo(ctx, env, p, db, []string{s}); err != nil {
+			var err error
+			if s == "ane" {
+				// Avoid opening a blocking Gio GUI window during automated runs.
+				err = hwDemoANEText(ctx, env)
+			} else {
+				err = hwDemo(ctx, env, p, db, []string{s})
+			}
+			if err != nil {
 				fmt.Fprintf(out, "  (%s: %v)\n", s, err)
 			}
 		}
@@ -98,11 +108,11 @@ func hwDemo(ctx context.Context, env Env, p *proc.Proc, db *sqlite3.Conn, args [
 	case "power", "smc", "battery", "power_sensors":
 		return hwDemoPower(ctx, env)
 	case "usb", "usb_tb", "thunderbolt", "acio":
-		return hwDemoDevices(env, "USB-C / USB4 / Thunderbolt 4", []string{"usb", "dwc3", "cd321", "hpm", "acio", "xhci", "atc"})
+		return hwDemoDevices(env, "USB-C / USB4 / Thunderbolt 4", []string{"usb", "dwc3", "cd321", "hpm", "acio", "xhci", "atc", "dpext"})
 	case "ane", "npu":
-		return hwDemoDevices(env, "Apple Neural Engine (ANE)", []string{"ane"})
+		return hwDemoANE(ctx, env)
 	case "media", "video", "avd", "ave", "jpeg":
-		return hwDemoDevices(env, "Hardware Media Engines", []string{"avd", "ave", "video-codec", "jpeg", "scaler"})
+		return hwDemoMedia(ctx, env)
 	case "audio", "speakers", "mca", "admac":
 		return hwDemoDevices(env, "Audio Hardware (MCA/ADMAC/CS42L84/TAS2764)", []string{"audio", "mca", "admac", "cs42", "tas27", "codec", "sio"})
 	case "camera", "isp":
@@ -225,15 +235,40 @@ func hwDemoDisplay(ctx context.Context, env Env, p *proc.Proc) error {
 	sz := disp.Size()
 	fmt.Fprintf(out, "Display demo on %s (%dx%d): painting color bars & sweeping brightness...\n", name, sz.X, sz.Y)
 
-	// Sweep DCP brightness gently if dcp0 is present (visible physical proof).
+	// Sweep DCP brightness gently if dcp0 is present (visible physical proof),
+	// and verify ProMotion VRR toggle/restore and EDR headroom ceiling.
 	if env.Dev != nil {
-		if _, err := env.Dev.Get(ctx, "dcp0"); err == nil {
+		if svc, err := env.Dev.Get(ctx, "dcp0"); err == nil {
 			for _, lvl := range []string{"150", "80", "250", "180"} {
 				if ctx.Err() != nil {
 					break
 				}
 				_ = dcpCmd(ctx, env, p, []string{"brightness", lvl})
 				sleepCtx(ctx, 220*time.Millisecond)
+			}
+			type dcpAuroraCtl interface {
+				SetVRR(ctx context.Context, on bool) error
+				VRR() (enabled bool, lowHz, highHz float64)
+				SetEDR(ctx context.Context, headroom uint32) error
+				EDRCeiling() uint32
+			}
+			if ctl, ok := svc.(dcpAuroraCtl); ok {
+				origVRR, _, _ := ctl.VRR()
+				if err := ctl.SetVRR(ctx, true); err != nil {
+					fmt.Fprintf(out, "  ProMotion VRR: %v\n", err)
+				} else {
+					_, lowHz, highHz := ctl.VRR()
+					_ = ctl.SetVRR(ctx, origVRR)
+					fmt.Fprintf(out, "  ProMotion VRR: active %.2f-%.2f Hz (restored to enabled=%v)\n", lowHz, highHz, origVRR)
+				}
+				ceil := ctl.EDRCeiling()
+				if ceil > 1000 {
+					_ = ctl.SetEDR(ctx, ceil)
+					_ = ctl.SetEDR(ctx, 1000)
+					fmt.Fprintf(out, "  EDR headroom: ceiling %.2fx (tested and restored to 1.00x SDR)\n", float64(ceil)/1000)
+				} else {
+					fmt.Fprintf(out, "  EDR headroom: SDR only (ceiling=%d)\n", ceil)
+				}
 			}
 		}
 	}
@@ -285,6 +320,7 @@ func hwDemoDisplay(ctx context.Context, env Env, p *proc.Proc) error {
 		sleepCtx(ctx, 33*time.Millisecond)
 	}
 	fmt.Fprintf(out, "Display demo complete: %d frames presented on %s (%dx%d)\n", frame, name, sz.X, sz.Y)
+	_ = hwDemoDevices(env, "USB-C DisplayPort (dcpext)", []string{"dpext"})
 	return nil
 }
 
@@ -515,7 +551,155 @@ func hwDemoPower(ctx context.Context, env Env) error {
 			sleepCtx(ctx, 1*time.Second)
 		}
 	}
-	return hwDemoDevices(env, "SMC / Watchdog / Power", []string{"smc", "wdt", "pmgr", "spmi", "tmp103"})
+	type s2rProbe interface {
+		Preflight() sleep.PreflightReport
+	}
+	if sc, ok := find[s2rProbe](env); ok {
+		r := sc.Preflight()
+		fmt.Fprintln(out, "t6000 S2R deep sleep (read-only probe; never entered by demo):")
+		fmt.Fprintf(out, "  enabled=%v ready=%v hooks=%v\n", r.Enabled, r.Ready, r.Hooks)
+		fmt.Fprintf(out, "  pmgr=%#x pmgr-east=%#x pmgr-mini=%#x mcc=%#x wdt=%#x aic=%#x smc=%#x\n",
+			r.PMGR, r.PMGREast, r.PMGRMini, r.MCC, r.WDT, r.AIC, r.SMC)
+		if len(r.Missing) > 0 {
+			fmt.Fprintf(out, "  missing: %s\n", strings.Join(r.Missing, ", "))
+		}
+	}
+	return hwDemoDevices(env, "SMC / Watchdog / Power", []string{"smc", "wdt", "pmgr", "spmi", "tmp103", "sleep"})
+}
+
+func hwDemoANE(ctx context.Context, env Env) error {
+	if env.inWindow() && env.OpenGio != nil {
+		return env.OpenGio(ctx, aneDemoTitle, newANEGioApp(env))
+	}
+	return hwDemoANEText(ctx, env)
+}
+
+func hwDemoANEText(ctx context.Context, env Env) error {
+	if err := hwDemoDevices(env, "Apple Neural Engine (ANE)", []string{"ane"}); err != nil {
+		return err
+	}
+	return printANEText(ctx, env)
+}
+
+func demoNV12Picture(w, h, n int) *ave.Picture {
+	p := &ave.Picture{
+		YStride: w,
+		CStride: w,
+		Y:       make([]byte, w*h),
+		CbCr:    make([]byte, w*(h/2)),
+	}
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			v := (x*160/w + y*40/h + 16 + n*12) & 0xff
+			if v < 16 {
+				v = 16
+			} else if v > 235 {
+				v = 235
+			}
+			p.Y[y*w+x] = byte(v)
+		}
+	}
+	for y := 0; y < h/2; y++ {
+		for x := 0; x < w/2; x++ {
+			p.CbCr[y*w+2*x] = byte(64 + (x*128/(w/2)+n*6)&0x7f)
+			p.CbCr[y*w+2*x+1] = byte(192 - y*128/(h/2))
+		}
+	}
+	return p
+}
+
+func verifyAVEMux(ctx context.Context, enc filmEncoder, name string, p ave.Params, hevc bool) (string, error) {
+	t0 := time.Now()
+	v, err := enc.Open(ctx, p)
+	if err != nil {
+		return "", fmt.Errorf("%s: open: %w", name, err)
+	}
+	var w *mp4.Writer
+	wantCodec := "avc1"
+	if hevc {
+		w = mp4.NewHEVCWriter(p.Width, p.Height)
+		wantCodec = "hvc1"
+	} else {
+		w = mp4.NewWriter(p.Width, p.Height)
+	}
+	times := [4]time.Duration{0, 33 * time.Millisecond, 66 * time.Millisecond, 100 * time.Millisecond}
+	for n := 0; n < 4; n++ {
+		if n == 2 {
+			v.ForceKeyFrame()
+		}
+		b, err := v.Encode(ctx, demoNV12Picture(p.Width, p.Height, n))
+		if err != nil {
+			_ = v.Close()
+			return "", fmt.Errorf("%s: encode frame %d: %w", name, n, err)
+		}
+		if err := w.Picture(b, times[n]); err != nil {
+			_ = v.Close()
+			return "", fmt.Errorf("%s: mux frame %d: %w", name, n, err)
+		}
+	}
+	if err := v.Close(); err != nil {
+		return "", fmt.Errorf("%s: close: %w", name, err)
+	}
+	encDur := time.Since(t0)
+	var buf bytes.Buffer
+	if _, err := w.WriteTo(&buf); err != nil {
+		return "", fmt.Errorf("%s: write mp4: %w", name, err)
+	}
+	f, err := mp4.Open(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err != nil || len(f.Tracks) != 1 {
+		return "", fmt.Errorf("%s: reopen mp4: tracks=%d err=%v", name, len(f.Tracks), err)
+	}
+	tr := f.Tracks[0]
+	if tr.Codec != wantCodec {
+		return "", fmt.Errorf("%s: codec=%q, want %q", name, tr.Codec, wantCodec)
+	}
+	if len(tr.Samples) != 4 || !tr.Samples[0].Key || !tr.Samples[2].Key {
+		return "", fmt.Errorf("%s: unexpected samples/keys (%d samples)", name, len(tr.Samples))
+	}
+	if _, _, err := tr.AnnexB(); err != nil {
+		return "", fmt.Errorf("%s: AnnexB: %w", name, err)
+	}
+	return fmt.Sprintf("codec=%s, 4 frames, %d bytes, %v", tr.Codec, buf.Len(), encDur.Round(time.Millisecond)), nil
+}
+
+func hwDemoMedia(ctx context.Context, env Env) error {
+	out := env.out()
+	if err := hwDemoDevices(env, "Hardware Media Engines", []string{"avd", "ave", "video-codec", "jpeg", "scaler"}); err != nil {
+		return err
+	}
+	enc, ok := find[filmEncoder](env)
+	if !ok {
+		return nil
+	}
+	checks := []struct {
+		label string
+		p     ave.Params
+		hevc  bool
+	}{
+		{
+			label: "H.264 RC + avc1 MP4",
+			p:     ave.Params{Width: 640, Height: 480, FPSNum: 30, FPSDen: 1, GOP: 30, Quality: 60, Profile: ave.High, BitRate: 4_000_000, Thrifty: true},
+			hevc:  false,
+		},
+		{
+			label: "HEVC RC + hvc1 MP4",
+			p:     ave.Params{Codec: ave.CodecHEVC, Width: 640, Height: 480, FPSNum: 30, FPSDen: 1, GOP: 30, Quality: 60, Profile: ave.ProfileHEVCMain, BitRate: 4_000_000},
+			hevc:  true,
+		},
+	}
+	var firstErr error
+	for _, c := range checks {
+		msg, err := verifyAVEMux(ctx, enc, c.label, c.p, c.hevc)
+		if err != nil {
+			fmt.Fprintf(out, "  %s: FAIL (%v)\n", c.label, err)
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		fmt.Fprintf(out, "  %s: PASS (%s)\n", c.label, msg)
+	}
+	return firstErr
 }
 
 func hwDemoSecurity(ctx context.Context, env Env, db *sqlite3.Conn) error {

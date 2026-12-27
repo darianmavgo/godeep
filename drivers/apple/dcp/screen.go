@@ -268,9 +268,48 @@ func (s *screen) bootBack() {
 // all is the whole panel.
 func (s *screen) all() gpu.Areas { return gpu.AreasOf(image.Rectangle{Max: s.size}) }
 
+// suspend drains any in-flight swap and marks the panel powered off under
+// s.mu so no concurrent present/pointer swap can race with SetPowerState(false).
+func (s *screen) suspend(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.finishPendingLocked(ctx); err != nil {
+		return err
+	}
+	s.x.poweredOff.Store(true)
+	return nil
+}
+
+// resume marks both scanout buffers stale after SetPowerState(true) and swaps
+// the active surface (or boot framebuffer) back onto the panel.
+func (s *screen) resume(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stale = [2]gpu.Areas{s.all(), s.all()}
+	if s.shown != nil {
+		return s.present(ctx, s.shown, s.shown.Bounds())
+	}
+	if s.front < 0 {
+		_, err := s.x.SwapBoot(ctx, 0)
+		return err
+	}
+	if err := s.submit(ctx, s.front, s.frontW, s.frontH, s.frontStride, gpu.Areas{}); err != nil {
+		return err
+	}
+	return s.finishPendingLocked(ctx)
+}
+
 // present copies damage of sf (and whatever the back buffer lacks) into the
 // back buffer in parallel across CPU cores and swaps it in. Called with s.mu held.
 func (s *screen) present(ctx context.Context, sf *surface, damage ...image.Rectangle) error {
+	if s.x.poweredOff.Load() {
+		for _, r := range damage {
+			c := r.Intersect(sf.Bounds()).Intersect(image.Rectangle{Max: s.size})
+			s.stale[0].Add(c)
+			s.stale[1].Add(c)
+		}
+		return nil
+	}
 	if err := s.finishPendingLocked(ctx); err != nil {
 		return err
 	}
@@ -356,6 +395,10 @@ func (s *screen) presentScaled(ctx context.Context, sf *surface, src []byte, w, 
 	if w <= 0 || h <= 0 || srcStride < w*4 || len(src) < h*srcStride {
 		return errors.New("dcp: invalid scaled frame dimensions")
 	}
+	if s.x.poweredOff.Load() {
+		s.stale = [2]gpu.Areas{s.all(), s.all()}
+		return nil
+	}
 	// Wait for the previous frame's swap_complete so the other scanout buffer
 	// is guaranteed idle before we write into it.
 	if err := s.finishPendingLocked(ctx); err != nil {
@@ -437,6 +480,9 @@ func (s *screen) presentScaled(ctx context.Context, sf *surface, src []byte, w, 
 func (s *screen) reswap(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.x.poweredOff.Load() {
+		return nil
+	}
 	if err := s.finishPendingLocked(ctx); err != nil {
 		return err
 	}

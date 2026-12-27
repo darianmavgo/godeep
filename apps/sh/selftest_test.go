@@ -71,14 +71,14 @@ func TestSelftestListAndTargets(t *testing.T) {
 	if err := selftestCmd(context.Background(), Env{Out: &out}, nil, []string{"-list"}); err != nil {
 		t.Fatal(err)
 	}
-	if s := out.String(); !strings.Contains(s, "TestRTKit") || !strings.Contains(s, "mac") || !strings.Contains(s, "(this is host)") {
+	if s := out.String(); !strings.Contains(s, "TestRTKit") || !strings.Contains(s, "TestANE") || !strings.Contains(s, "TestTailscale") || !strings.Contains(s, "mac") || !strings.Contains(s, "(this is host)") {
 		t.Fatalf("-list:\n%s", s)
 	}
 	out.Reset()
-	if err := selftestCmd(context.Background(), Env{Out: &out}, nil, []string{"RTKit"}); err != nil {
+	if err := selftestCmd(context.Background(), Env{Out: &out}, nil, []string{"RTKit", "TestANE", "TestTailscale"}); err != nil {
 		t.Fatal(err)
 	}
-	if s := out.String(); !strings.Contains(s, "--- SKIP: TestRTKit") || !strings.Contains(s, "for mac only (this is host)") {
+	if s := out.String(); !strings.Contains(s, "--- SKIP: TestRTKit") || !strings.Contains(s, "--- SKIP: TestANE") || !strings.Contains(s, "--- SKIP: TestTailscale") || !strings.Contains(s, "for mac only (this is host)") {
 		t.Fatalf("Mac-only test on the host:\n%s", s)
 	}
 }

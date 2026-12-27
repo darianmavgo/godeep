@@ -148,9 +148,11 @@ type trayFacts struct {
 	LatOK        bool
 	Cores        []int
 
-	WiFi *wifiFacts
-	BT   *btFacts
-	Bat  *batFacts
+	WiFi      *wifiFacts
+	Net       *netFacts
+	Tailscale *tsFacts
+	BT        *btFacts
+	Bat       *batFacts
 
 	Commit   string
 	BootSlot string
@@ -188,6 +190,36 @@ func readFacts(env Env, prev *[]time.Duration, prevAt *time.Time) trayFacts {
 	f.Commit, f.BootSlot = env.Commit, env.BootSlot
 	f.GOMAXPROCS = runtime.GOMAXPROCS(0)
 	applySamples(readMetricSamples(), &f)
+	if env.Net != nil {
+		ln := readLocalNetwork(context.Background(), env, false)
+		f.Net = &netFacts{
+			Name:     ln.Name,
+			Up:       ln.Up,
+			Addr:     ln.Addr,
+			IP:       ln.IP,
+			Router:   ln.Router,
+			DNS:      ln.DNS,
+			Source:   ln.Source,
+			CanRenew: ln.CanRenew,
+		}
+	}
+	if env.Tailscale != nil {
+		ts := env.Tailscale.Snapshot()
+		tf := &tsFacts{
+			Running:   ts.Running,
+			Starting:  ts.Starting,
+			AuthURL:   ts.AuthURL,
+			LastError: ts.LastError,
+			Tailnet:   ts.Status.TailnetName,
+			SelfName:  ts.Status.Self.HostName,
+			SelfDNS:   ts.Status.Self.DNSName,
+			Peers:     ts.Status.Peers,
+		}
+		if len(ts.Status.Self.IPs) > 0 {
+			tf.SelfIP = ts.Status.Self.IPs[0].String()
+		}
+		f.Tailscale = tf
+	}
 	if env.Dev == nil {
 		return f
 	}
@@ -376,10 +408,17 @@ func formatTray(f trayFacts) wm.BarStatus {
 		st.Pills = append(st.Pills, wm.Pill{ID: wm.PillBluetooth, Label: btLabel(*f.BT)})
 		st.Detail[wm.PillBluetooth], _ = btMenu(*f.BT)
 	}
+	if f.Tailscale != nil {
+		st.Pills = append(st.Pills, wm.Pill{ID: wm.PillTailscale, Label: tsLabel(*f.Tailscale), Alert: tsAlert(*f.Tailscale)})
+		st.Detail[wm.PillTailscale], _ = tsMenu(*f.Tailscale)
+	}
 	if f.WiFi != nil {
 		label, alert := wifiLabel(*f.WiFi)
 		st.Pills = append(st.Pills, wm.Pill{ID: wm.PillWiFi, Label: label, Alert: alert})
 		st.Detail[wm.PillWiFi], _ = wifiMenu(f.WiFi.Snap, wifiState{})
+	} else if f.Net != nil {
+		st.Pills = append(st.Pills, wm.Pill{ID: wm.PillNetwork, Label: netPillLabel(*f.Net), Alert: !f.Net.Up})
+		st.Detail[wm.PillNetwork], _ = netMenu(*f.Net)
 	}
 	if f.Bat != nil && f.Bat.OK {
 		label, alert := batLabel(*f.Bat)
@@ -415,14 +454,14 @@ func addSessionPills(st *wm.BarStatus, snap playSnap, now time.Time) {
 	}
 	st.Detail[wm.PillClock] = clockLines(now, snap)
 	st.Detail[wm.PillVolume] = volumeLines(snap)
-	insertPillBefore(&st.Pills, wm.Pill{ID: wm.PillVolume, Label: volumeLabel(snap)}, wm.PillWiFi, wm.PillBattery)
+	insertPillBefore(&st.Pills, wm.Pill{ID: wm.PillVolume, Label: volumeLabel(snap)}, wm.PillTailscale, wm.PillWiFi, wm.PillNetwork, wm.PillBattery)
 	if snap.HasTrack {
 		st.Detail[wm.PillMedia] = mediaLines(snap)
-		insertPillBefore(&st.Pills, wm.Pill{ID: wm.PillMedia, Label: mediaLabel(snap)}, wm.PillBluetooth, wm.PillWiFi, wm.PillBattery)
+		insertPillBefore(&st.Pills, wm.Pill{ID: wm.PillMedia, Label: mediaLabel(snap)}, wm.PillBluetooth, wm.PillTailscale, wm.PillWiFi, wm.PillNetwork, wm.PillBattery)
 	}
 	if snap.Quiet {
 		st.Detail[wm.PillQuiet] = quietLines(snap)
-		insertPillBefore(&st.Pills, wm.Pill{ID: wm.PillQuiet, Label: "Quiet"}, wm.PillBluetooth, wm.PillWiFi, wm.PillBattery)
+		insertPillBefore(&st.Pills, wm.Pill{ID: wm.PillQuiet, Label: "Quiet"}, wm.PillBluetooth, wm.PillTailscale, wm.PillWiFi, wm.PillNetwork, wm.PillBattery)
 	}
 }
 
@@ -622,6 +661,9 @@ const (
 	icWiFi       = "\U000F0928" // wifi-strength-4
 	icWiFiWeak   = "\U000F091F" // wifi-strength-1: link up, not associated
 	icWiFiOff    = "\U000F05AA" // wifi-off
+	icNet        = "\U000F0200" // ethernet
+	icNetOff     = "\U000F0201" // ethernet-off
+	icTailscale  = "\U000F0582" // vpn
 	icBT         = "\U000F00AF" // bluetooth
 	icBTConn     = "\U000F00B1" // bluetooth-connect
 	icBTOff      = "\U000F00B2" // bluetooth-off
@@ -670,6 +712,27 @@ func iconLabels(st *wm.BarStatus, f trayFacts) {
 				p.Label = icWiFiWeak
 			default:
 				p.Label = icWiFiOff
+			}
+		case wm.PillNetwork:
+			if f.Net != nil && f.Net.Up {
+				p.Label = icNet
+			} else {
+				p.Label = icNetOff
+			}
+		case wm.PillTailscale:
+			if f.Tailscale == nil {
+				p.Label = icTailscale + " off"
+				break
+			}
+			switch {
+			case f.Tailscale.Running:
+				p.Label = icTailscale
+			case f.Tailscale.AuthURL != "":
+				p.Label = icTailscale + "!"
+			case f.Tailscale.Starting:
+				p.Label = icTailscale + "…"
+			default:
+				p.Label = icTailscale + " off"
 			}
 		case wm.PillBluetooth:
 			switch b := *f.BT; {
@@ -824,6 +887,10 @@ func pillTitle(id string) string {
 		return "Memory"
 	case wm.PillWiFi:
 		return "Wi-Fi"
+	case wm.PillNetwork:
+		return "Local Network"
+	case wm.PillTailscale:
+		return "Tailscale"
 	case wm.PillBluetooth:
 		return "Bluetooth"
 	case wm.PillBattery:
