@@ -13,6 +13,8 @@ type ScopeInfo struct {
 	Lex    []bool  // let, const or class: conflicts with a var of an eval
 	Kind   ScopeKind
 	Of     string // the name of the function it is in, for tools
+	Typed  bool   // made for code typed while a function has stopped (IsDebugEvaluateScope)
+	Gone   bool   // has the names that such code can't reach: nothing kept their values
 }
 
 // ScopeKind is what makes a scope, for tools.

@@ -353,7 +353,7 @@ func (iso *Isolate) suppress(ctx Ctx, prev error, err error) error {
 	e := iso.MakeError("SuppressedError", "An error was suppressed during disposal.")
 	e.Obj().Define("error", b, value.HiddenFlags)
 	e.Obj().Define("suppressed", a, value.HiddenFlags)
-	return &ignition.JSException{Val: e}
+	return &ignition.JSException{Val: e, Told: true} // the debugger has been told of both
 }
 
 func (iso *Isolate) installDisposable() {

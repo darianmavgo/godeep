@@ -49,6 +49,8 @@ type ConsoleEntry struct {
 	Line   int    `json:"line,omitempty"` // in that, counting from 1; 0 if none is known
 	// Request names the request that it is about: NetworkEntry.Request.
 	Request string `json:"request,omitempty"`
+	// Category is a ConsoleMessageCategory of Chromium, "" for none.
+	Category string `json:"category,omitempty"`
 }
 
 // NetworkEntry records one HTTP/resource/fetch request performed for the page.
@@ -141,7 +143,7 @@ func (p *Page) showConsole(level, text, source string) {
 }
 
 func (p *Page) noteStatus(status int, address, request string) {
-	p.showEntry(ConsoleEntry{Source: FromNetwork, Level: "error", URL: address, Request: request,
+	p.tells().showEntry(ConsoleEntry{Source: FromNetwork, Level: "error", URL: address, Request: request,
 		Text: fmt.Sprintf("Failed to load resource: the server responded with a status of %d (%s)", status, http.StatusText(status))})
 }
 
@@ -536,7 +538,7 @@ func (p *Page) EnsureJS() error {
 	if err != nil {
 		return err
 	}
-	rt.DocumentURL = p.URL
+	rt.DocumentURL = p.Address()
 	if p.wallClock {
 		rt.TaskTimeout = 0 // as in Chromium: who sees the page can end it
 	}
@@ -607,6 +609,7 @@ func (p *Page) EnsureJS() error {
 		return err
 	}
 	p.inbox.start(p, rt)
+	p.traceMotions(p.trace.On() != nil)
 	p.restrictEval()
 	if p.hidden {
 		_, _ = rt.Call("__setHidden", true, false)
@@ -874,6 +877,7 @@ func (p *Page) refreshStyles() {
 		}
 	}
 	p.addTexts(&res)
+	p.addKids(&res)
 	if !restyled && len(res.Resized) == 0 {
 		return
 	}
@@ -920,6 +924,39 @@ func (p *Page) addTexts(res *css.Result) {
 			continue
 		}
 		if st.Display == "none" {
+			continue
+		}
+		res.Layout = true
+		res.Resized = append(res.Resized, css.Move{Node: n, Old: st, New: st})
+	}
+}
+
+// addKids adds the elements that have other children to those to lay out again, instead
+// of the children that are new.
+func (p *Page) addKids(res *css.Result) {
+	in := p.rekidded
+	p.rekidded = nil
+	if len(in) == 0 || p.boxDirty {
+		return
+	}
+	res.Resized = slices.DeleteFunc(res.Resized, func(m css.Move) bool {
+		if m.Old != nil {
+			return false
+		}
+		p.boxDirty = p.boxDirty || m.New.Counts()
+		for n := m.Node.Up(); n != nil; n = n.Up() {
+			if slices.Contains(in, n) {
+				return true
+			}
+		}
+		return false
+	})
+	for _, n := range in {
+		st := p.Styles[n]
+		if st == nil {
+			if p.inDocument(n) {
+				p.boxDirty = true
+			}
 			continue
 		}
 		res.Layout = true
@@ -1863,6 +1900,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 		p.tellArrival(p.arrival) // all of it is there
 		_, _ = p.Runtime.Call("__domReady")
 		p.passwordNotes()
+		p.formsCome()
 		startFrames()
 
 		p.holdLoad(-1)
@@ -2227,7 +2265,7 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 	if srcAttr != "" {
 		line, col = 0, 0
 	} else if from = ""; fallbackName != madeByScript {
-		from = p.URL
+		from = p.Address()
 	}
 	after := p.stopsAt("scriptFirstStatement", "")
 	err := p.Runtime.EvalAt(code, from, line, col)
@@ -2314,6 +2352,31 @@ func (p *Page) laidOut() {
 	p.showFirst()
 	p.findSnapping()
 	p.loadWebFonts()
+}
+
+// refocus lays out what looks different once focused has the focus: fields, which show
+// where one types. It reports false if that takes a layout of the page.
+func (p *Page) refocus(focused *dom.Node) bool {
+	was := p.lastFocused
+	p.lastFocused = focused
+	if p.boxDirty || p.lastBox == nil {
+		return false
+	}
+	res := css.Result{Layout: true}
+	for _, n := range []*dom.Node{was, focused} {
+		if n == nil || n.Tag != "input" && n.Tag != "textarea" && n.Tag != "select" || !p.inDocument(n) {
+			continue
+		}
+		st := p.Styles[n]
+		if st == nil {
+			return false
+		}
+		if st.Display != "none" {
+			res.Resized = append(res.Resized, css.Move{Node: n, Old: st, New: st})
+		}
+	}
+	p.sel.stale = true
+	return len(res.Resized) == 0 || p.layoutAround(&res, nil)
 }
 
 // layoutAround brings the layout up to date after the elements in res.Resized
@@ -2619,6 +2682,7 @@ func (p *Page) Changed() {
 		}
 	}
 	p.noteDirty("changed")
+	p.sheets.checked = false
 	p.stylesDirty = true
 	p.boxDirty = true
 	p.frameDirty = true
@@ -2653,9 +2717,80 @@ func (p *Page) TextChanged(n *dom.Node) {
 	}
 }
 
+// KidsChanged is Changed for an element or shadow root n into which kids have come, or
+// which they are about to leave.
+func (p *Page) KidsChanged(n *dom.Node, kids []*dom.Node) {
+	if n.Type == dom.TypeFragment && n.ShadowHost != nil {
+		n = n.ShadowHost
+	}
+	if p.boxDirty || p.lastBox == nil || n.Type != dom.TypeElement || !p.plainKids(n, kids) {
+		p.Changed()
+		return
+	}
+	known := false
+	for up := n; up != nil; up = up.Up() {
+		if up.Type == dom.TypeElement && readsText(up) {
+			p.Changed()
+			return
+		}
+		known = known || slices.Contains(p.rekidded, up)
+	}
+	// What is new in one of these is laid out with it.
+	if !known || p.Styles[n] != nil && !slices.Contains(p.rekidded, n) {
+		if len(p.rekidded) == most {
+			p.Changed()
+			return
+		}
+		p.rekidded = append(p.rekidded, n)
+	}
+	if p.trace.On() != nil {
+		p.traceStale("InvalidateLayout", n)
+	}
+	p.stylesDirty = true
+}
+
+// plainKids reports whether kids of n are few and only matter to the layout by their boxes.
+func (p *Page) plainKids(n *dom.Node, kids []*dom.Node) bool {
+	left := 500
+	var plain func(k *dom.Node, list bool) bool
+	plain = func(k *dom.Node, list bool) bool {
+		if left--; left < 0 {
+			return false
+		}
+		if k.Type == dom.TypeElement {
+			if k.NS != "" || p.Styles[k].Counts() {
+				return false // it is drawn by itself, or others go by its number
+			}
+			switch k.Tag {
+			case "img", "picture", "source", "iframe", "frame", "object", "embed", "video", "audio", "canvas", "base", "link", "meta", "title", "body", "option", "optgroup":
+				return false
+			case "ol", "ul", "menu":
+				list = true
+			case "li":
+				if !list {
+					return false // it counts in one further out
+				}
+			}
+		}
+		for _, c := range k.Children {
+			if !plain(c, list) {
+				return false
+			}
+		}
+		return k.ShadowRoot == nil || plain(k.ShadowRoot, false)
+	}
+	list := n.Tag == "ol" || n.Tag == "ul" || n.Tag == "menu"
+	for _, k := range kids {
+		if !plain(k, list) {
+			return false
+		}
+	}
+	return true
+}
+
 // readsText reports whether the text in n is for more than to be laid out.
 func readsText(n *dom.Node) bool {
-	if n.NS != "" || n.HasAttr("contenteditable") || strings.EqualFold(n.Get("dir"), "auto") {
+	if n.NS != "" || strings.EqualFold(n.Get("dir"), "auto") {
 		return true
 	}
 	switch n.Tag {
@@ -3497,7 +3632,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				p.noteFailed(entry, start, failure)
 			}
 			if blocked != "" {
-				p.AddConsole("error", blocked)
+				p.sayRefused(failure, blocked, resolvedURL, initiatorOrigin)
 			}
 			delete(p.answers, id)
 			rt.Done()
@@ -3559,7 +3694,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				if len(a) > 14 && a[14] == "xmlhttprequest" {
 					by = "xmlhttprequest"
 				}
-				blocked = fetch.CORSMessage(err, by, resolvedURL, initiatorOrigin)
+				blocked = by
 				p.corsIssue(err, resolvedURL, initiatorOrigin)
 			}
 			ans.end(failed)

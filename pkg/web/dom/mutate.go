@@ -2,6 +2,7 @@ package dom
 
 import (
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -224,16 +225,17 @@ func (n *Node) AttrNames() []string {
 		return nil
 	}
 	out := make([]string, 0, len(n.Attr))
-	seen := map[string]bool{}
 	for _, k := range n.attrOrder {
-		if _, ok := n.Attr[k]; ok && !seen[k] {
-			seen[k] = true
+		if _, ok := n.Attr[k]; ok && !slices.Contains(out, k) {
 			out = append(out, k)
 		}
 	}
 	tail := len(out)
+	if tail == len(n.Attr) {
+		return out
+	}
 	for k := range n.Attr {
-		if !seen[k] {
+		if !slices.Contains(out[:tail], k) {
 			out = append(out, k)
 		}
 	}

@@ -3,6 +3,7 @@ package content
 import (
 	"fmt"
 	"math"
+	"time"
 )
 
 // A worker's MediaSource plays in an element of a page. The player is the
@@ -100,9 +101,9 @@ func (pl *mediaPlayer) seekable(source bool) []float64 {
 		if len(r) == 0 {
 			return pl.live
 		}
-		from, to := 0.0, r[len(r)-1].Seconds()
+		from, to := 0.0, inSeconds(r[len(r)-1])
 		if pl.live != nil {
-			from, to = min(pl.live[0], r[0].Seconds()), max(pl.live[1], to)
+			from, to = min(pl.live[0], inSeconds(r[0])), max(pl.live[1], to)
 		}
 		return []float64{from, to}
 	case (source || pl.ready > 0) && d > 0 && !math.IsInf(d, 1):
@@ -110,3 +111,6 @@ func (pl *mediaPlayer) seekable(source bool) []float64 {
 	}
 	return nil
 }
+
+// inSeconds is the number nearest to d, which d.Seconds isn't always: it adds two parts.
+func inSeconds(d time.Duration) float64 { return float64(d) / float64(time.Second) }

@@ -334,3 +334,20 @@ func (p *Page) tellResize() {
 		p.tellSelf("frameResized", "", "")
 	}
 }
+
+// seat is the place of a page in another one when it came: for a page that is a target of
+// its own, whose goroutine can't look there.
+type seat struct {
+	is           bool
+	parent, name string
+}
+
+// Seat gives the frame that the page's frame is in, which is empty for the page of the tab,
+// and the name of its own. A page that is in no frame has none.
+func (p *Page) Seat() (parent, name string, ok bool) { return p.seat.parent, p.seat.name, p.seat.is }
+
+// Opaque reports whether the page has an origin that is like no other, as in a sandbox.
+func (p *Page) Opaque() bool { return p.opaque }
+
+// Isolable reports whether the policies let the page be isolated.
+func (p *Page) Isolable() bool { return p.isolation.may }

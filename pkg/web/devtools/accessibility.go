@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"strconv"
+	"time"
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/dom"
@@ -11,9 +12,7 @@ import (
 
 // Accessibility: the tree that screen readers are told of, for the pane beside Styles
 // and the tree in Elements (Chromium's inspector_accessibility_agent.cc). The rules
-// are package content's (axtree.go, axname.go). Left out: loadComplete and
-// nodesUpdated, so the tree in Elements is as it was when it was asked for, and
-// frames, which have objects but nothing in them.
+// are package content's (axtree.go, axname.go). Frames have trees of their own.
 
 func init() { Register("Accessibility", newAccessibility) }
 
@@ -24,6 +23,14 @@ type accessibility struct {
 	// -1000000000.
 	ids  map[axKey]int
 	next int
+
+	// See axlive.go.
+	said          map[string]string // by the IDs, what the client knows of the objects that it follows
+	told          *content.Page     // whose loadComplete has been sent
+	pages         []*content.Page   // that are watched
+	last          time.Time
+	waits, inside bool
+	stop          func()
 }
 
 type axKey struct {
@@ -33,10 +40,10 @@ type axKey struct {
 }
 
 func newAccessibility(s *Session) Part {
-	a := &accessibility{s: s, ids: map[axKey]int{}, next: -1000000000}
-	return Part{Commands: Commands{
-		"enable":                func(*Call) (any, error) { a.on = true; return nil, nil },
-		"disable":               func(*Call) (any, error) { a.on = false; return nil, nil },
+	a := &accessibility{s: s, ids: map[axKey]int{}, next: -1000000000, said: map[string]string{}}
+	return Part{Page: func(*content.Page) { a.loaded() }, Close: a.disable, Commands: Commands{
+		"enable":                func(*Call) (any, error) { a.enable(); return nil, nil },
+		"disable":               func(*Call) (any, error) { a.disable(); return nil, nil },
 		"getPartialAXTree":      a.partial,
 		"getFullAXTree":         a.full,
 		"getRootAXNode":         a.root,
@@ -46,13 +53,18 @@ func newAccessibility(s *Session) Part {
 	}}
 }
 
+func axID(id int) string { return strconv.Itoa(id) }
+
 func (a *accessibility) id(o *content.AXNode) int {
 	if o.Node != nil {
 		return a.s.Nodes().Backend(o.Node)
 	}
 	part := o.Part
-	if part == "line" { // of a node, or of a part
+	switch part {
+	case "line": // of a node, or of a part
 		part += " " + o.Parent.Part
+	case "content", "lines": // of a details element that is open; else that is a slot
+		part = "slot"
 	}
 	key := axKey{a.s.Nodes().Backend(o.Host), part, o.At}
 	if a.ids[key] == 0 {
@@ -69,11 +81,26 @@ func (a *accessibility) enabled() error {
 	return nil
 }
 
-func (a *accessibility) frame(id *string) error {
-	if id != nil && *id != a.s.FrameID() {
-		return invalid("Frame with the given frameId is not found.")
+// frame is the page in the frame with an id, or that of the tab.
+func (a *accessibility) frame(c *Call, id *string) (*content.Page, error) {
+	if id == nil {
+		return c.Page, nil
 	}
-	return nil
+	p := a.s.pageOf(*id)
+	if p == nil || p.Doc == nil {
+		return nil, invalid("Frame with the given frameId is not found.")
+	}
+	return p, nil
+}
+
+// of is the tree of the page that n is in.
+func (a *accessibility) of(c *Call, n *dom.Node) func(*dom.Node) *content.AXNode {
+	p := a.s.Nodes().Page(n)
+	if p == nil {
+		p = c.Page
+	}
+	_, of := p.Accessibility()
+	return of
 }
 
 func (a *accessibility) root(c *Call) (any, error) {
@@ -81,14 +108,17 @@ func (a *accessibility) root(c *Call) (any, error) {
 	if err := c.Bind(&in); err != nil {
 		return nil, err
 	}
-	if err := a.frame(in.FrameID); err != nil {
+	p, err := a.frame(c, in.FrameID)
+	if err != nil {
 		return nil, err
 	}
 	if err := a.enabled(); err != nil {
 		return nil, err
 	}
-	root, _ := c.Page.Accessibility()
-	return fields{"node": a.say(root, false)}, nil
+	root, _ := p.Accessibility()
+	f := a.say(root, false)
+	a.asked(f)
+	return fields{"node": f}, nil
 }
 
 func (a *accessibility) full(c *Call) (any, error) {
@@ -99,10 +129,11 @@ func (a *accessibility) full(c *Call) (any, error) {
 	if err := c.Bind(&in); err != nil {
 		return nil, err
 	}
-	if err := a.frame(in.FrameID); err != nil {
+	p, err := a.frame(c, in.FrameID)
+	if err != nil {
 		return nil, err
 	}
-	root, _ := c.Page.Accessibility()
+	root, _ := p.Accessibility()
 	l := []fields{a.say(root, false)}
 	type step struct {
 		o     *content.AXNode
@@ -155,7 +186,7 @@ func (a *accessibility) partial(c *Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, of := c.Page.Accessibility()
+	of := a.of(c, n)
 	o := of(n)
 	var l []fields
 	if o != nil {
@@ -182,7 +213,7 @@ func (a *accessibility) partial(c *Call) (any, error) {
 		if first && (o == nil || o.Ignored) {
 			id := "0"
 			if o != nil {
-				id = strconv.Itoa(a.id(o))
+				id = axID(a.id(o))
 			}
 			f["childIds"] = append([]string{id}, f["childIds"].([]string)...)
 		}
@@ -203,8 +234,7 @@ func (a *accessibility) ancestors(c *Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, of := c.Page.Accessibility()
-	o := of(n)
+	o := a.of(c, n)(n)
 	if o == nil {
 		return fields{"nodes": []fields{a.none(n)}}, nil
 	}
@@ -212,6 +242,7 @@ func (a *accessibility) ancestors(c *Call) (any, error) {
 	for ; o != nil; o = o.Parent {
 		l = append(l, a.say(o, false))
 	}
+	a.asked(l...)
 	return fields{"nodes": l}, nil
 }
 
@@ -226,10 +257,11 @@ func (a *accessibility) children(c *Call) (any, error) {
 	if err := c.Bind(&in); err != nil {
 		return nil, err
 	}
-	if err := a.frame(in.FrameID); err != nil {
+	p, err := a.frame(c, in.FrameID)
+	if err != nil {
 		return nil, err
 	}
-	root, _ := c.Page.Accessibility()
+	root, _ := p.Accessibility()
 	id, _ := strconv.Atoi(in.ID)
 	var o *content.AXNode
 	eachAX(root, func(k *content.AXNode) {
@@ -244,6 +276,7 @@ func (a *accessibility) children(c *Call) (any, error) {
 	if l == nil {
 		l = []fields{}
 	}
+	a.asked(l...)
 	return fields{"nodes": l}, nil
 }
 
@@ -270,9 +303,8 @@ func (a *accessibility) query(c *Call) (any, error) {
 	if n.ShadowHost != nil {
 		n = n.ShadowHost
 	}
-	_, of := c.Page.Accessibility()
 	l := []fields{}
-	if o := of(n); o != nil {
+	if o := a.of(c, n)(n); o != nil {
 		eachAX(o, func(k *content.AXNode) {
 			if k.Part == "line" {
 				return
@@ -332,10 +364,10 @@ func (a *accessibility) related(l []content.AXRelated) []fields {
 // say is o as an AXNode of the protocol. all gives the role and the name of what is
 // ignored too.
 func (a *accessibility) say(o *content.AXNode, all bool) fields {
-	f := fields{"nodeId": strconv.Itoa(a.id(o)), "ignored": o.Ignored}
+	f := fields{"nodeId": axID(a.id(o)), "ignored": o.Ignored}
 	kids := []string{}
 	for _, c := range o.Children {
-		kids = append(kids, strconv.Itoa(a.id(c)))
+		kids = append(kids, axID(a.id(c)))
 	}
 	f["childIds"] = kids
 	if o.Node != nil {
@@ -348,9 +380,9 @@ func (a *accessibility) say(o *content.AXNode, all bool) fields {
 		}
 	}
 	if o.Parent != nil {
-		f["parentId"] = strconv.Itoa(a.id(o.Parent))
+		f["parentId"] = axID(a.id(o.Parent))
 	} else {
-		f["frameId"] = a.s.FrameID()
+		f["frameId"] = a.s.Nodes().FrameIDOf(o.Node)
 	}
 	if o.Ignored {
 		role := "None"
