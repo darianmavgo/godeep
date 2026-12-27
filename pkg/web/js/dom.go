@@ -101,6 +101,11 @@ type DOM struct {
 	filled  shownState
 
 	slots dom.SlotChanges // since a script was last told
+
+	// Before is told of what a script is about to do to n: "insert" something into it, "remove"
+	// it or change an "attr" of it; and of "data", its text, when that has changed. It is
+	// for breakpoints, and nil without one.
+	Before func(what string, n *dom.Node)
 }
 
 // learn adds the ids and names of the elements below n to d.names.
@@ -458,6 +463,9 @@ func (d *DOM) call(a []any) (res any, err error) {
 	}
 	node := func(i int) *dom.Node { return d.Node(toInt(arg(i))) }
 	n := node(0)
+	if d.Before != nil && n != nil {
+		defer d.before(op, n, node(1), a)()
+	}
 	switch op {
 	case "doc":
 		return d.ID(d.doc), nil
@@ -925,12 +933,12 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return d.ID(&dom.Node{Type: dom.TypeText, Tag: dom.CDATA, Text: toStr(arg(0)), Owner: d.owner(node(1))}), nil
 	case "createFragment":
 		return d.ID(&dom.Node{Type: dom.TypeFragment, Owner: d.owner(node(0))}), nil
-	case "shadow": // [id, mode, whether it is the page's own markup, clonable] of a shadow root that no script made
+	case "shadow": // [id, mode, whether it is the page's own markup, clonable, delegates the focus] of a shadow root that no script made
 		if n == nil || n.ShadowRoot == nil || n.ShadowRoot.Attr["mode"] == "" {
 			return nil, nil
 		}
 		_, clonable := n.ShadowRoot.Attr["clonable"]
-		return []any{d.ID(n.ShadowRoot), n.ShadowRoot.Attr["mode"], n.ShadowRoot.Attr["made"] == "", clonable}, nil
+		return []any{d.ID(n.ShadowRoot), n.ShadowRoot.Attr["mode"], n.ShadowRoot.Attr["made"] == "", clonable, n.ShadowRoot.HasAttr("delegates")}, nil
 	case "assigned": // to the slot n
 		return d.idList(n.AssignedNodes()), nil
 	case "assign": // to the slot n
@@ -994,10 +1002,13 @@ func (d *DOM) call(a []any) (res any, err error) {
 			d.changedIn(n)
 		}
 		return nil, nil
-	case "attachShadow": // mode, clonable
+	case "attachShadow": // mode, clonable, manual, delegates the focus
 		frag := &dom.Node{Type: dom.TypeFragment, Owner: d.owner(n.Document()), ShadowHost: n}
 		if arg(2) == true {
 			frag.Attr = map[string]string{"made": toStr(arg(1)), "clonable": ""}
+		}
+		if arg(4) == true {
+			frag.SetAttr("delegates", "")
 		}
 		if arg(3) == true { // its slots are filled by scripts
 			frag.Manual = &dom.Manual{}

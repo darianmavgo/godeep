@@ -44,6 +44,7 @@ func newTree(s *Session) Part {
 			"pushNodesByBackendIdsToFrontend": d.pushBackend,
 			"getFrameOwner":                   d.frameOwner,
 			"requestNode":                     d.ofObject,
+			"resolveNode":                     d.resolve,
 			"getBoxModel":                     d.boxModel,
 			"getContentQuads":                 d.contentQuads,
 			"getNodeForLocation":              d.atPoint,
@@ -64,9 +65,22 @@ func newTree(s *Session) Part {
 			"undo":                            d.edits(d.undo),
 			"redo":                            d.edits(d.redo),
 			"markUndoableState":               d.mark,
+			"getTopLayerElements":             d.topLayer,
+			"getContainerForNode":             d.containerOf,
+			"getNodesForSubtreeByStyle":       d.byStyle,
+			"getElementByRelation":            d.related,
+			"setInspectedNode":                d.inspected,
+			"setFileInputFiles":               d.putFiles,
+			"forceShowPopover":                d.holdPopover,
+			"setNodeStackTracesEnabled":       nothing,
+
+			"getQueryingDescendantsForContainer": d.querying,
+			"getDetachedDomNodes":                d.detached,
+			"getAnchorElement":                   d.anchor,
+			"getImplicitAnchorCandidates":        d.openersOf,
 		},
 		Page:  d.page,
-		Close: d.t.unwatch,
+		Close: func() { d.t.letGo(); d.t.unwatch() },
 	}
 }
 
@@ -98,6 +112,7 @@ func (d *tree) disable(*Call) (any, error) {
 	if !d.t.on {
 		return nil, errOff
 	}
+	d.t.letGo()
 	d.t.on, d.t.white = false, false
 	d.searches, d.t.past = nil, history{}
 	d.t.unwatch()

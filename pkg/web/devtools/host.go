@@ -426,7 +426,8 @@ func (f *Frontend) message(method string, params []json.RawMessage) (answer any,
 	case "getHostConfig":
 		// Of Chromium's themes Gomium has the default one, and that for incognito windows.
 		return map[string]any{"channel": "stable", "isOffTheRecord": f.win.OffRecord, "userColorSource": "baseline-default",
-			"devToolsAdsPanel": map[string]any{"enabled": true}, "deviceBoundSessionsDebugging": map[string]any{"enabled": true}}, true
+			"devToolsAdsPanel": map[string]any{"enabled": true}, "deviceBoundSessionsDebugging": map[string]any{"enabled": true},
+			"devToolsAnimationStylesInStylesTab": map[string]any{"enabled": true}}, true
 	case "requestFileSystems":
 		f.tell("fileSystemsLoaded", []any{})
 	case "loadNetworkResource":

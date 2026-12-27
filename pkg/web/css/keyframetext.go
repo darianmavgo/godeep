@@ -15,7 +15,7 @@ func (s *Styler) StepOf(n *dom.Node, pseudo string) (st Step, ok bool) {
 	if rec == nil || rec.base == nil || rec.base.Part(pseudo) == nil {
 		return Step{}, false
 	}
-	st = Step{Node: n, Pseudo: pseudo, Old: rec.base.Part(pseudo), Shown: rec.style.Part(pseudo), New: rec.base.Part(pseudo), s: s, rec: rec}
+	st = Step{Node: n, Pseudo: pseudo, Old: rec.base.Part(pseudo), Shown: rec.style.Part(pseudo), New: rec.base.Part(pseudo), s: rec.s, rec: rec}
 	if pseudo != "" {
 		st.parent = rec.style
 	} else if up := n.Above(); up != nil {

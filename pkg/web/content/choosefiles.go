@@ -2,6 +2,7 @@ package content
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -200,4 +201,28 @@ var fileKinds = []struct{ kind, ends string }{
 	{"text/x-sh", "sh"},
 	{"text/xml", "xsl,xbl,xslt"},
 	{"video/mpeg", "mpeg,mpg,mpe"},
+}
+
+// PutFiles puts the files at these paths in the file field n, as if the person had chosen them.
+func (p *Page) PutFiles(n *dom.Node, paths []string) error {
+	if err := p.EnsureJS(); err != nil {
+		return err
+	}
+	args := []any{p.JSDOM.ID(n)}
+	for _, at := range paths {
+		at = filepath.Clean(at)
+		b, err := os.ReadFile(at)
+		if err != nil {
+			return err
+		}
+		var when int64
+		if i, err := os.Stat(at); err == nil {
+			when = i.ModTime().UnixMilli()
+		}
+		name := filepath.Base(at)
+		args = append(args, name, kindOfFile(name), when, p.Runtime.V8().NewArrayBuffer(b))
+	}
+	_, err := p.Runtime.Call("__filesChosen", args...)
+	p.Changed()
+	return err
 }

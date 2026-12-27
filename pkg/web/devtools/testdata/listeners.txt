@@ -1,0 +1,947 @@
+=== DOM.getDocument
+{
+ "result": {
+  "root": {
+   "backendNodeId": "B1",
+   "baseURL": "SITE/",
+   "childNodeCount": 2,
+   "children": [
+    {
+     "backendNodeId": "B2",
+     "localName": "",
+     "nodeId": 2,
+     "nodeName": "html",
+     "nodeType": 10,
+     "nodeValue": "",
+     "parentId": 1,
+     "publicId": "",
+     "systemId": ""
+    },
+    {
+     "attributes": [],
+     "backendNodeId": "B3",
+     "childNodeCount": 2,
+     "children": [
+      {
+       "attributes": [],
+       "backendNodeId": "B4",
+       "childNodeCount": 0,
+       "localName": "head",
+       "nodeId": 4,
+       "nodeName": "HEAD",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 3
+      },
+      {
+       "attributes": [],
+       "backendNodeId": "B5",
+       "childNodeCount": 4,
+       "localName": "body",
+       "nodeId": 5,
+       "nodeName": "BODY",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 3
+      }
+     ],
+     "frameId": "F1",
+     "localName": "html",
+     "nodeId": 3,
+     "nodeName": "HTML",
+     "nodeType": 1,
+     "nodeValue": "",
+     "parentId": 1
+    }
+   ],
+   "compatibilityMode": "NoQuirksMode",
+   "documentURL": "SITE/",
+   "localName": "",
+   "nodeId": 1,
+   "nodeName": "#document",
+   "nodeType": 9,
+   "nodeValue": "",
+   "xmlVersion": ""
+  }
+ }
+}
+=== LISTENERS a
+{
+ "result": {
+  "listeners": [
+   {
+    "backendNodeId": "B6",
+    "columnNumber": 14,
+    "handler": {
+     "className": "Function",
+     "description": "function named(e) {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 2,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "function named(e) {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S1",
+    "type": "click",
+    "useCapture": true
+   },
+   {
+    "backendNodeId": "B6",
+    "columnNumber": 49,
+    "handler": {
+     "className": "Function",
+     "description": "function onclick(event) {\na.x = 1\n}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 0,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "function onclick(event) {\na.x = 1\n}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S2",
+    "type": "click",
+    "useCapture": false
+   },
+   {
+    "backendNodeId": "B6",
+    "columnNumber": 14,
+    "handler": {
+     "className": "Function",
+     "description": "function named(e) {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 2,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "function named(e) {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S1",
+    "type": "click",
+    "useCapture": false
+   },
+   {
+    "backendNodeId": "B6",
+    "columnNumber": 28,
+    "handler": {
+     "className": "Function",
+     "description": "(e) => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 5,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "(e) => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": true,
+    "scriptId": "S1",
+    "type": "wheel",
+    "useCapture": false
+   },
+   {
+    "backendNodeId": "B6",
+    "columnNumber": 43,
+    "handler": {
+     "className": "Function",
+     "description": "handleEvent(e) { return 1; }",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 6,
+    "once": true,
+    "originalHandler": {
+     "className": "Object",
+     "description": "Object",
+     "objectId": "O",
+     "type": "object"
+    },
+    "passive": false,
+    "scriptId": "S1",
+    "type": "keydown",
+    "useCapture": false
+   }
+  ]
+ }
+}
+=== LISTENERS a {"depth": 2}
+{
+ "result": {
+  "listeners": [
+   {
+    "backendNodeId": "B6",
+    "columnNumber": 14,
+    "handler": {
+     "className": "Function",
+     "description": "function named(e) {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 2,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "function named(e) {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S1",
+    "type": "click",
+    "useCapture": true
+   },
+   {
+    "backendNodeId": "B6",
+    "columnNumber": 49,
+    "handler": {
+     "className": "Function",
+     "description": "function onclick(event) {\na.x = 1\n}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 0,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "function onclick(event) {\na.x = 1\n}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S2",
+    "type": "click",
+    "useCapture": false
+   },
+   {
+    "backendNodeId": "B6",
+    "columnNumber": 14,
+    "handler": {
+     "className": "Function",
+     "description": "function named(e) {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 2,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "function named(e) {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S1",
+    "type": "click",
+    "useCapture": false
+   },
+   {
+    "backendNodeId": "B6",
+    "columnNumber": 28,
+    "handler": {
+     "className": "Function",
+     "description": "(e) => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 5,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "(e) => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": true,
+    "scriptId": "S1",
+    "type": "wheel",
+    "useCapture": false
+   },
+   {
+    "backendNodeId": "B6",
+    "columnNumber": 43,
+    "handler": {
+     "className": "Function",
+     "description": "handleEvent(e) { return 1; }",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 6,
+    "once": true,
+    "originalHandler": {
+     "className": "Object",
+     "description": "Object",
+     "objectId": "O",
+     "type": "object"
+    },
+    "passive": false,
+    "scriptId": "S1",
+    "type": "keydown",
+    "useCapture": false
+   },
+   {
+    "backendNodeId": "B7",
+    "columnNumber": 21,
+    "handler": {
+     "className": "Function",
+     "description": "function () {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 8,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "function () {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S1",
+    "type": "click",
+    "useCapture": false
+   }
+  ]
+ }
+}
+=== LISTENERS a {"depth": -1}
+{
+ "result": {
+  "listeners": [
+   {
+    "backendNodeId": "B6",
+    "columnNumber": 14,
+    "handler": {
+     "className": "Function",
+     "description": "function named(e) {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 2,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "function named(e) {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S1",
+    "type": "click",
+    "useCapture": true
+   },
+   {
+    "backendNodeId": "B6",
+    "columnNumber": 49,
+    "handler": {
+     "className": "Function",
+     "description": "function onclick(event) {\na.x = 1\n}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 0,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "function onclick(event) {\na.x = 1\n}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S2",
+    "type": "click",
+    "useCapture": false
+   },
+   {
+    "backendNodeId": "B6",
+    "columnNumber": 14,
+    "handler": {
+     "className": "Function",
+     "description": "function named(e) {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 2,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "function named(e) {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S1",
+    "type": "click",
+    "useCapture": false
+   },
+   {
+    "backendNodeId": "B6",
+    "columnNumber": 28,
+    "handler": {
+     "className": "Function",
+     "description": "(e) => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 5,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "(e) => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": true,
+    "scriptId": "S1",
+    "type": "wheel",
+    "useCapture": false
+   },
+   {
+    "backendNodeId": "B6",
+    "columnNumber": 43,
+    "handler": {
+     "className": "Function",
+     "description": "handleEvent(e) { return 1; }",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 6,
+    "once": true,
+    "originalHandler": {
+     "className": "Object",
+     "description": "Object",
+     "objectId": "O",
+     "type": "object"
+    },
+    "passive": false,
+    "scriptId": "S1",
+    "type": "keydown",
+    "useCapture": false
+   },
+   {
+    "backendNodeId": "B7",
+    "columnNumber": 21,
+    "handler": {
+     "className": "Function",
+     "description": "function () {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 8,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "function () {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S1",
+    "type": "click",
+    "useCapture": false
+   },
+   {
+    "backendNodeId": "B8",
+    "columnNumber": 14,
+    "handler": {
+     "className": "Function",
+     "description": "function named(e) {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 2,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "function () { [native code] }",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S1",
+    "type": "focus",
+    "useCapture": false
+   },
+   {
+    "backendNodeId": "B8",
+    "columnNumber": 24,
+    "handler": {
+     "className": "Function",
+     "description": "class { static handleEvent() {} }",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 10,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "class { static handleEvent() {} }",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S1",
+    "type": "x",
+    "useCapture": false
+   },
+   {
+    "backendNodeId": "B8",
+    "columnNumber": 112,
+    "handler": {
+     "className": "Function",
+     "description": "class A { x = 1; constructor(a) {} }",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 10,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "class A { x = 1; constructor(a) {} }",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S1",
+    "type": "y",
+    "useCapture": false
+   }
+  ]
+ }
+}
+=== LISTENERS p
+{
+ "result": {
+  "listeners": [
+   {
+    "backendNodeId": "B7",
+    "columnNumber": 21,
+    "handler": {
+     "className": "Function",
+     "description": "function () {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 8,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "function () {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S1",
+    "type": "click",
+    "useCapture": false
+   }
+  ]
+ }
+}
+=== LISTENERS i
+{
+ "result": {
+  "listeners": [
+   {
+    "backendNodeId": "B8",
+    "columnNumber": 14,
+    "handler": {
+     "className": "Function",
+     "description": "function named(e) {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 2,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "function () { [native code] }",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S1",
+    "type": "focus",
+    "useCapture": false
+   },
+   {
+    "backendNodeId": "B8",
+    "columnNumber": 24,
+    "handler": {
+     "className": "Function",
+     "description": "class { static handleEvent() {} }",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 10,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "class { static handleEvent() {} }",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S1",
+    "type": "x",
+    "useCapture": false
+   },
+   {
+    "backendNodeId": "B8",
+    "columnNumber": 112,
+    "handler": {
+     "className": "Function",
+     "description": "class A { x = 1; constructor(a) {} }",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 10,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "class A { x = 1; constructor(a) {} }",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S1",
+    "type": "y",
+    "useCapture": false
+   }
+  ]
+ }
+}
+=== LISTENERS u
+{
+ "result": {
+  "listeners": []
+ }
+}
+=== LISTENERS b {"depth": -1}
+{
+ "result": {
+  "listeners": []
+ }
+}
+=== LISTENERS b {"depth": -1, "pierce": true}
+{
+ "result": {
+  "listeners": []
+ }
+}
+=== LISTENERS window
+{
+ "result": {
+  "listeners": [
+   {
+    "columnNumber": 14,
+    "handler": {
+     "className": "Function",
+     "description": "function named(e) {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 2,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "function named(e) {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S1",
+    "type": "resize",
+    "useCapture": false
+   },
+   {
+    "columnNumber": 14,
+    "handler": {
+     "className": "Function",
+     "description": "function named(e) {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 2,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "function named(e) {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S1",
+    "type": "load",
+    "useCapture": false
+   }
+  ]
+ }
+}
+=== LISTENERS document
+{
+ "result": {
+  "listeners": [
+   {
+    "backendNodeId": "B1",
+    "columnNumber": 14,
+    "handler": {
+     "className": "Function",
+     "description": "function named(e) {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 2,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "function named(e) {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": true,
+    "scriptId": "S1",
+    "type": "touchstart",
+    "useCapture": false
+   }
+  ]
+ }
+}
+=== LISTENERS r
+{
+ "result": {
+  "listeners": []
+ }
+}
+=== LISTENERS e
+{
+ "result": {
+  "listeners": []
+ }
+}
+=== LISTENERS ({})
+{
+ "result": {
+  "listeners": []
+ }
+}
+=== LISTENERS named
+{
+ "result": {
+  "listeners": []
+ }
+}
+=== DOMDebugger.getEventListeners {"objectId": "1.2.99"}
+{
+ "error": {
+  "code": -32000,
+  "message": "Cannot find context with specified id"
+ }
+}
+=== DOMDebugger.getEventListeners {"objectId": "x"}
+{
+ "error": {
+  "code": -32000,
+  "message": "Invalid remote object id"
+ }
+}
+=== DOM.resolveNode NODE #a
+{
+ "method": "DOM.setChildNodes",
+ "params": {
+  "nodes": [
+   {
+    "attributes": [
+     "id",
+     "a",
+     "onclick",
+     "a.x = 1"
+    ],
+    "backendNodeId": "B6",
+    "childNodeCount": 1,
+    "localName": "div",
+    "nodeId": 6,
+    "nodeName": "DIV",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 5
+   },
+   {
+    "attributes": [
+     "id",
+     "b"
+    ],
+    "backendNodeId": "B9",
+    "childNodeCount": 0,
+    "localName": "b",
+    "nodeId": 7,
+    "nodeName": "B",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 5
+   },
+   {
+    "attributes": [
+     "id",
+     "u",
+     "onclick",
+     "}"
+    ],
+    "backendNodeId": "B10",
+    "childNodeCount": 0,
+    "localName": "u",
+    "nodeId": 8,
+    "nodeName": "U",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 5
+   },
+   {
+    "attributes": [],
+    "backendNodeId": "B11",
+    "childNodeCount": 1,
+    "children": [
+     {
+      "backendNodeId": "B12",
+      "localName": "",
+      "nodeId": 10,
+      "nodeName": "#text",
+      "nodeType": 3,
+      "nodeValue": "\nfunction named(e) {}\na.addEventListener(\"click\", named);\n  a.addEventListener(\"click\", named, true);\na.addEventListener(\"wheel\", (e) => {}, { passive: true });\na.addEventListener(\"keydown\", { handleEvent(e) { return 1; } }, { once: true });\na.addEventListener(\"keydown\", {});\np.onclick = function () {};\ni.addEventListener(\"focus\", named.bind(null));\ni.addEventListener(\"x\", class { static handleEvent() {} }); i.addEventListener(\"y\", class A { x = 1; constructor(a) {} });\nu.setAttribute(\"onclick\", \"}\");\nu.addEventListener(\"gone\", named); u.removeEventListener(\"gone\", named);\naddEventListener(\"resize\", named); document.addEventListener(\"touchstart\", named); onload = named;\nb.attachShadow({ mode: \"open\" }).innerHTML = \"<s></s>\";\nb.shadowRoot.firstChild.addEventListener(\"in\", named);\nr = new XMLHttpRequest; r.onload = named; e = new EventTarget; e.addEventListener(\"own\", async () => {});\n",
+      "parentId": 9
+     }
+    ],
+    "localName": "script",
+    "nodeId": 9,
+    "nodeName": "SCRIPT",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 5
+   }
+  ],
+  "parentId": 5
+ }
+}
+{
+ "result": {
+  "nodeId": 6
+ }
+}
+{
+ "result": {
+  "object": {
+   "className": "HTMLDivElement",
+   "description": "div#a",
+   "objectId": "O",
+   "subtype": "node",
+   "type": "object"
+  }
+ }
+}
+=== DOM.resolveNode NODE #p {"objectGroup": "g"}
+{
+ "method": "DOM.setChildNodes",
+ "params": {
+  "nodes": [
+   {
+    "attributes": [
+     "id",
+     "p"
+    ],
+    "backendNodeId": "B7",
+    "childNodeCount": 2,
+    "localName": "p",
+    "nodeId": 11,
+    "nodeName": "P",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 6
+   }
+  ],
+  "parentId": 6
+ }
+}
+{
+ "result": {
+  "nodeId": 11
+ }
+}
+{
+ "result": {
+  "object": {
+   "className": "HTMLParagraphElement",
+   "description": "p#p",
+   "objectId": "O",
+   "subtype": "node",
+   "type": "object"
+  }
+ }
+}
+=== DOM.resolveNode NODE #p {"executionContextId": 99}
+{
+ "result": {
+  "nodeId": 11
+ }
+}
+{
+ "error": {
+  "code": -32000,
+  "message": "Node with given id does not belong to the document"
+ }
+}
+=== DOM.resolveNode {"nodeId": 99}
+{
+ "error": {
+  "code": -32000,
+  "message": "No node with given id found"
+ }
+}
+=== DOM.resolveNode {}
+{
+ "error": {
+  "code": -32000,
+  "message": "Either nodeId or backendNodeId must be specified."
+ }
+}
+=== DOM.requestNode {"objectId": "x"}
+{
+ "error": {
+  "code": -32000,
+  "message": "Invalid remote object id"
+ }
+}
+=== DOM.setInspectedNode NODE #a
+{
+ "result": {
+  "nodeId": 6
+ }
+}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression": "$0.id", "includeCommandLineAPI": true}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "a"
+  }
+ }
+}

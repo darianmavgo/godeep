@@ -1,0 +1,190 @@
+=== DOM.getDocument
+{
+ "result": {
+  "root": {
+   "backendNodeId": "B1",
+   "baseURL": "SITE/",
+   "childNodeCount": 2,
+   "children": [
+    {
+     "backendNodeId": "B2",
+     "localName": "",
+     "nodeId": 2,
+     "nodeName": "html",
+     "nodeType": 10,
+     "nodeValue": "",
+     "parentId": 1,
+     "publicId": "",
+     "systemId": ""
+    },
+    {
+     "attributes": [],
+     "backendNodeId": "B3",
+     "childNodeCount": 2,
+     "children": [
+      {
+       "attributes": [],
+       "backendNodeId": "B4",
+       "childNodeCount": 0,
+       "localName": "head",
+       "nodeId": 4,
+       "nodeName": "HEAD",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 3
+      },
+      {
+       "attributes": [],
+       "backendNodeId": "B5",
+       "childNodeCount": 3,
+       "localName": "body",
+       "nodeId": 5,
+       "nodeName": "BODY",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 3
+      }
+     ],
+     "frameId": "F1",
+     "localName": "html",
+     "nodeId": 3,
+     "nodeName": "HTML",
+     "nodeType": 1,
+     "nodeValue": "",
+     "parentId": 1
+    }
+   ],
+   "compatibilityMode": "NoQuirksMode",
+   "documentURL": "SITE/",
+   "localName": "",
+   "nodeId": 1,
+   "nodeName": "#document",
+   "nodeType": 9,
+   "nodeValue": "",
+   "xmlVersion": ""
+  }
+ }
+}
+=== run getSelection().removeAllRanges()
+=== Runtime.evaluate {"returnByValue": true, "expression": "((s, n) => [s.type, s.rangeCount, s.isCollapsed, s.direction, n(s.anchorNode), s.anchorOffset, n(s.focusNode), s.focusOffset, s.containsNode(i), s.containsNode(j), String(s), s === outer.getSelection()].join())(outer.getSelection(), (n) => n && (n.id || n.nodeName))"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "None,0,true,none,,0,,0,false,false,,true"
+  }
+ }
+}
+=== Runtime.evaluate {"returnByValue": true, "expression": "((s, n) => [s.type, s.rangeCount, s.isCollapsed, s.direction, n(s.anchorNode), s.anchorOffset, n(s.focusNode), s.focusOffset, s.containsNode(i), s.containsNode(j), String(s), s === inner.getSelection()].join())(inner.getSelection(), (n) => n && (n.id || n.nodeName))"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "None,0,true,none,,0,,0,false,false,,true"
+  }
+ }
+}
+=== run getSelection().setBaseAndExtent(i.firstChild, 1, i.firstChild, 3)
+=== Runtime.evaluate {"returnByValue": true, "expression": "((s, n) => [s.type, s.rangeCount, s.isCollapsed, s.direction, n(s.anchorNode), s.anchorOffset, n(s.focusNode), s.focusOffset, s.containsNode(i), s.containsNode(j), String(s), s === outer.getSelection()].join())(outer.getSelection(), (n) => n && (n.id || n.nodeName))"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "Range,1,false,forward,#text,1,#text,3,false,false,ex,true"
+  }
+ }
+}
+=== Runtime.evaluate {"returnByValue": true, "expression": "((s, n) => [s.type, s.rangeCount, s.isCollapsed, s.direction, n(s.anchorNode), s.anchorOffset, n(s.focusNode), s.focusOffset, s.containsNode(i), s.containsNode(j), String(s), s === inner.getSelection()].join())(inner.getSelection(), (n) => n && (n.id || n.nodeName))"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "None,0,true,forward,,0,,0,false,false,ex,true"
+  }
+ }
+}
+=== run getSelection().setBaseAndExtent(i.firstChild, 3, i.firstChild, 1)
+=== Runtime.evaluate {"returnByValue": true, "expression": "((s, n) => [s.type, s.rangeCount, s.isCollapsed, s.direction, n(s.anchorNode), s.anchorOffset, n(s.focusNode), s.focusOffset, s.containsNode(i), s.containsNode(j), String(s), s === outer.getSelection()].join())(outer.getSelection(), (n) => n && (n.id || n.nodeName))"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "Range,1,false,backward,#text,3,#text,1,false,false,ex,true"
+  }
+ }
+}
+=== Runtime.evaluate {"returnByValue": true, "expression": "((s, n) => [s.type, s.rangeCount, s.isCollapsed, s.direction, n(s.anchorNode), s.anchorOffset, n(s.focusNode), s.focusOffset, s.containsNode(i), s.containsNode(j), String(s), s === inner.getSelection()].join())(inner.getSelection(), (n) => n && (n.id || n.nodeName))"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "None,0,true,backward,,0,,0,false,false,ex,true"
+  }
+ }
+}
+=== run getSelection().collapse(i.firstChild, 2)
+=== Runtime.evaluate {"returnByValue": true, "expression": "((s, n) => [s.type, s.rangeCount, s.isCollapsed, s.direction, n(s.anchorNode), s.anchorOffset, n(s.focusNode), s.focusOffset, s.containsNode(i), s.containsNode(j), String(s), s === outer.getSelection()].join())(outer.getSelection(), (n) => n && (n.id || n.nodeName))"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "Caret,1,true,none,#text,2,#text,2,false,false,,true"
+  }
+ }
+}
+=== Runtime.evaluate {"returnByValue": true, "expression": "((s, n) => [s.type, s.rangeCount, s.isCollapsed, s.direction, n(s.anchorNode), s.anchorOffset, n(s.focusNode), s.focusOffset, s.containsNode(i), s.containsNode(j), String(s), s === inner.getSelection()].join())(inner.getSelection(), (n) => n && (n.id || n.nodeName))"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "None,0,true,none,,0,,0,false,false,,true"
+  }
+ }
+}
+=== run getSelection().setBaseAndExtent(j.firstChild, 0, j.firstChild, 2)
+=== Runtime.evaluate {"returnByValue": true, "expression": "((s, n) => [s.type, s.rangeCount, s.isCollapsed, s.direction, n(s.anchorNode), s.anchorOffset, n(s.focusNode), s.focusOffset, s.containsNode(i), s.containsNode(j), String(s), s === outer.getSelection()].join())(outer.getSelection(), (n) => n && (n.id || n.nodeName))"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "Range,1,true,forward,#document-fragment,1,#document-fragment,1,false,false,de,true"
+  }
+ }
+}
+=== Runtime.evaluate {"returnByValue": true, "expression": "((s, n) => [s.type, s.rangeCount, s.isCollapsed, s.direction, n(s.anchorNode), s.anchorOffset, n(s.focusNode), s.focusOffset, s.containsNode(i), s.containsNode(j), String(s), s === inner.getSelection()].join())(inner.getSelection(), (n) => n && (n.id || n.nodeName))"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "Range,1,false,forward,#text,0,#text,2,false,false,de,true"
+  }
+ }
+}
+=== run getSelection().setBaseAndExtent(p.firstChild, 0, p.firstChild, 2)
+=== Runtime.evaluate {"returnByValue": true, "expression": "((s, n) => [s.type, s.rangeCount, s.isCollapsed, s.direction, n(s.anchorNode), s.anchorOffset, n(s.focusNode), s.focusOffset, s.containsNode(i), s.containsNode(j), String(s), s === outer.getSelection()].join())(outer.getSelection(), (n) => n && (n.id || n.nodeName))"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "None,0,true,forward,,0,,0,false,false,li,true"
+  }
+ }
+}
+=== Runtime.evaluate {"returnByValue": true, "expression": "((s, n) => [s.type, s.rangeCount, s.isCollapsed, s.direction, n(s.anchorNode), s.anchorOffset, n(s.focusNode), s.focusOffset, s.containsNode(i), s.containsNode(j), String(s), s === inner.getSelection()].join())(inner.getSelection(), (n) => n && (n.id || n.nodeName))"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "None,0,true,forward,,0,,0,false,false,li,true"
+  }
+ }
+}
+=== Runtime.evaluate {"returnByValue": true, "expression": "[ShadowRoot.prototype.hasOwnProperty('getSelection'), ShadowRoot.prototype.getSelection.length].join()"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "true,0"
+  }
+ }
+}
