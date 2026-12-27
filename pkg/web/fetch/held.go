@@ -53,6 +53,7 @@ type Held struct {
 	Dest, Mode string // as in Request
 	Document   bool   // of a tab or a frame
 	Frame      bool   // of a frame
+	In         string // the frame that asks, or that it is the document of; see WithFrame
 	Ping       bool   // of sendBeacon, or a report
 	Urgency    int    // of its Priority: 0 is the first
 	Method     string
@@ -170,6 +171,7 @@ func (c *chain) begin(r *http.Request, meta reqMeta, urgency int) {
 	c.now = Held{
 		ID: c.id(c.hop), Name: c.name, URL: r.URL, Method: r.Method, Dest: meta.dest, Mode: meta.mode, Urgency: urgency,
 		Frame:    inFrame(meta.dest),
+		In:       frameOf(r.Context()).id,
 		Ping:     meta.priority == "beacon",
 		Document: meta.isTopLevelNav || inFrame(meta.dest) && meta.mode == "navigate",
 	}

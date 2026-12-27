@@ -187,14 +187,6 @@ func (t *storage) clear(c *Call) (any, error) {
 	return nil, nil
 }
 
-// frame is the page in the frame with an id, or nil.
-func (s *Session) pageOf(frame string) *content.Page {
-	if s.page != nil && frame == s.FrameID() {
-		return s.page
-	}
-	return nil
-}
-
 func (t *storage) key(c *Call) (any, error) {
 	var in struct {
 		FrameID *string `json:"frameId"`
