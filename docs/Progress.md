@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1394 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1394 capabilities of 176 drivers and subsystems: 288 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -406,7 +406,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| boot crash detection and auto-revert to stable | 2026-12-27 10:59 |  |  | added known-good fallback and commit ID labels on all GoDeep boot menu entries; deploying GoBoot+GoDeep to Mac now |
+| boot crash detection and auto-revert to stable | 2026-12-27 10:59 |  | 2026-12-27 11:38 | confirmed on M1 Pro: stage2=goboot-bbcedad8 booted bbcedad8, boothealthd confirmed healthy at 15.0s and saved GODEEPDATA:/godeep/lastgood/Image.gz (99818 KB); slot status shows lastgood+health; menu shows commit IDs on all GoDeep entries |
 | boot: ADT mapping check | 2026-12-11 22:49 | n/a | 2026-12-11 22:58 | Boot of d299b55 on 2026-12-11 22:58 (photo IMG_2464): the MMU refuses the ADT at 0x10005078000 with PAR 0x903 (address size fault, level 1); fix 1 (clean tables, TLBI ALLE2) still faults, fix 2 (no 1 GB blocks, pgtable SplitMemoryGB) works (PAR 0x4400010005078b00), and boot then reads boot_args and the ADT. Left: make fix 2 the default and drop the probe. |
 | embedded kernel over 64 MB | 2026-12-23 19:58 | n/a |  | GoBoot read only 64 MB of the payloads in boot.bin, and godeep's Image is 76.8 MB packed: now up to 256 MB. Builds; not booted. |
 | macOS direct boot | 2026-12-26 14:15 |  |  | Fixed ADT lookup bug: M1 Pro boot NOR flash is /arm-io/spi1/spinor/anvram (not /arm-io/spi0); added nvram.FindInADT to discover spi*/spinor/anvram and its exact reg offset/size from live ADT, and added 5s pause on bootMacOS error in cmd/goboot/boot.go so errors stay readable before reboot. Host 50x -race on pkg/goboot/nvram passed; not yet tested on native Mac (needs make goboot + boot.bin update). |
