@@ -60,6 +60,7 @@ func anyAssigns(l []ast.Expr) bool {
 func (c *compiler) operand(e ast.Expr, later ...ast.Expr) int32 {
 	if id, ok := e.(*ast.Ident); ok && id.Var != nil && !id.Var.Captured && !id.Dynamic && !id.Check && !anyAssigns(later) {
 		c.consume()
+		c.loads(id, len(c.ba.Code))
 		return int32(id.Var.Index)
 	}
 	c.expr(e)
@@ -346,6 +347,9 @@ func (c *compiler) expr(e ast.Expr) {
 		for i, x := range e.Exprs {
 			if i > 0 {
 				c.beginExpr(x, -1)
+			}
+			if i+1 < len(e.Exprs) && constant(x) {
+				c.pend = 0
 			}
 			c.expr(x)
 			c.nreg = n
@@ -1017,7 +1021,13 @@ func (c *compiler) yield(e *ast.YieldExpr) {
 		c.emit(OpAwait, 0, 0, 0)
 	}
 	c.patch(r)
+	if c.dbg != nil {
+		c.dbg.ret = nowhere
+	}
 	c.ret()
+	if c.dbg != nil {
+		c.dbg.ret = -1
+	}
 	c.patch(end)
 }
 

@@ -1634,12 +1634,17 @@ func lookup(ctx Ctx, h Host, env *value.Env, name string, mode int32) (v, recv V
 	}
 	v = e.Slots[i].Deref()
 	if v.Kind() == value.KindHole && mode != 2 {
-		if name == ".this" && e.Info.Typed {
-			return V{}, V{}, Throw(h, "ReferenceError", "Cannot access 'this' from debugger")
-		}
-		return V{}, V{}, throwName(h, name)
+		return V{}, V{}, unavailable(h, e, name)
 	}
 	return v, V{}, nil
+}
+
+// unavailable is the error for a variable of e that has no value yet.
+func unavailable(h Host, e *value.Env, name string) error {
+	if e.Info.Typed {
+		return Throw(h, "ReferenceError", "Cannot access '%s' from debugger", strings.TrimPrefix(name, "."))
+	}
+	return throwName(h, name)
 }
 
 func assignLookup(ctx Ctx, h Host, env *value.Env, name string, v V, mode int32) error {
@@ -1658,7 +1663,7 @@ func assignLookup(ctx Ctx, h Host, env *value.Env, name string, v V, mode int32)
 	}
 	if mode != 2 {
 		if e.Slots[i].Kind() == value.KindHole {
-			return throwName(h, name)
+			return unavailable(h, e, name)
 		}
 		if c := e.Info.Consts[i]; c == 1 {
 			return throwConst(h)

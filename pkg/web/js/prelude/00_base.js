@@ -324,7 +324,7 @@
 
   define(g, "queueMicrotask", (fn) => {
     if (typeof fn !== "function") throw new TypeError((typeof fn === "string" ? JSON.stringify(fn) : typeof fn === "object" && fn !== null ? Object.prototype.toString.call(fn) : String(fn)) + " is not a function");
-    Promise.resolve().then(() => guard(fn, g, []));
+    Promise.resolve().then(function microtask() { guard(fn, g, []); });
   });
 
   // DOMException

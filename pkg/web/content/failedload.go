@@ -80,7 +80,7 @@ func (p *Page) sayRefused(err error, kind, address, origin string) {
 	if q == nil {
 		return
 	}
-	q.showEntry(ConsoleEntry{Source: FromJavaScript, Level: "error", Category: aboutCORS, URL: p.address(), Text: text})
+	q.showEntry(p.placed(address, ConsoleEntry{Source: FromJavaScript, Level: "error", Category: aboutCORS, URL: p.address(), Text: text}))
 	q.showConsole("error", text, FromJavaScript)
 	p.noteUnread(address, err)
 }
@@ -91,7 +91,22 @@ func (p *Page) noteUnloaded(address, id string, err error) {
 	if errors.Is(err, fetch.ErrCORS) {
 		e.Category = aboutCORS
 	}
-	p.tells().showEntry(e)
+	p.tells().showEntry(p.placed(address, e))
+}
+
+// waited is a request that a script stands still for.
+type waited struct {
+	address string
+	frames  []fetch.StackFrame
+}
+
+// placed is e, which tells of the request for address, with the place in the script that
+// waits for it, if one does: V8 knows that only while the script runs.
+func (p *Page) placed(address string, e ConsoleEntry) ConsoleEntry {
+	if w := p.waits.Load(); w != nil && w.address == address && len(w.frames) > 0 {
+		e.URL, e.Line, e.Frames = w.frames[0].URL, w.frames[0].Line, w.frames
+	}
+	return e
 }
 
 // address is the one of the document or worker, as the console names it.
