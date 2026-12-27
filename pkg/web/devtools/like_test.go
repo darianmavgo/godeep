@@ -59,13 +59,16 @@ func (l *names) back(params string) string {
 	for v, k := range l.frames {
 		params = strings.ReplaceAll(params, `"`+k+`"`, `"`+v+`"`)
 	}
-	return strings.ReplaceAll(params, "SITE", l.site)
+	return strings.ReplaceAll(strings.ReplaceAll(params, "SITE", l.site), "OTHER", otherHost(l.site))
 }
+
+// otherHost is the same server by its other name, OTHER in the steps: another origin.
+func otherHost(site string) string { return strings.Replace(site, "127.0.0.1", "localhost", 1) }
 
 // plain is a message with the names of l, its keys in order.
 func (l *names) plain(t *testing.T, m string) string {
 	var v any
-	d := json.NewDecoder(strings.NewReader(strings.ReplaceAll(m, l.site, "SITE")))
+	d := json.NewDecoder(strings.NewReader(strings.ReplaceAll(strings.ReplaceAll(m, l.site, "SITE"), otherHost(l.site), "OTHER")))
 	d.UseNumber()
 	if err := d.Decode(&v); err != nil {
 		t.Fatalf("%v: %s", err, m)
@@ -78,6 +81,9 @@ func (l *names) plain(t *testing.T, m string) string {
 				walk(c)
 			}
 		case map[string]any:
+			if s, ok := v["id"].(string); ok && v["loaderId"] != nil { // a frame
+				v["id"] = l.short(l.frames, "F", s)
+			}
 			for _, k := range sortedKeys(v) {
 				switch id := fmt.Sprint(v[k]); k {
 				case "backendNodeId":
@@ -90,6 +96,14 @@ func (l *names) plain(t *testing.T, m string) string {
 					}
 				case "uniqueId", "executionContextUniqueId":
 					v[k] = l.short(l.contexts, "U", id)
+				case "loaderId":
+					v[k] = "L"
+				case "parentId":
+					if s, ok := v[k].(string); ok {
+						v[k] = l.short(l.frames, "F", s)
+					}
+				case "networkRequestId":
+					v[k] = "R"
 				case "timestamp":
 					v[k] = "T"
 				case "frameId":
@@ -365,7 +379,9 @@ func (o *own) settle(least time.Duration) {
 }
 
 const allLoaded = `String([...document.querySelectorAll("iframe")].every((f) => {
+	if (f.sandbox.length && !f.sandbox.contains("allow-same-origin")) return true; // nobody sees into it
 	const d = f.contentDocument;
+	if (f.src.startsWith("http://127.0.0.1:1/")) return true;
 	return d && d.readyState === "complete" && (f.srcdoc ? d.URL === "about:srcdoc" : !f.src || d.URL === f.src);
 }))`
 

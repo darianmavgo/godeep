@@ -718,3 +718,10 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 	t.ends(res, err)
 	return res, err
 }
+
+// Watched reports whether the requests made with ctx are a page's, which the developer
+// tools show, and not of the browser's own.
+func Watched(ctx context.Context) bool {
+	w, _ := ctx.Value(watchKey{}).(*Watch)
+	return w != nil
+}

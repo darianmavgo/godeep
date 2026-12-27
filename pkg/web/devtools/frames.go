@@ -41,6 +41,7 @@ func (s *Session) frameOf(i content.FrameInfo) frame {
 		Unreachable: i.Failed, SecureContext: "InsecureScheme", CrossOrigin: "NotIsolated", GatedAPIs: []any{}, AdStatus: map[string]any{"adFrameType": "none"}}
 	if i.ID != "" && i.ID != s.FrameID() {
 		f.Parent, f.Name = cmp.Or(i.Parent, s.FrameID()), &i.Name
+		f.AdStatus["explanations"] = []any{}
 	}
 	local := false
 	if u, err := url.Parse(f.SecurityOrigin); err == nil {

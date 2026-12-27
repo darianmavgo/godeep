@@ -547,7 +547,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		maker:          p.clientURL(),
 		place:          p.windowIn(n),
 		onConsole:      p.showConsole,
-		onNote:         p.showNote,
+		onNote:         p.showEntry,
 		onIssue:        p.addIssue,
 		onSocket:       p.tellSocket,
 		request:        cmp.Or(src.loader, p.request),

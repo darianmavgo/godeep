@@ -135,7 +135,7 @@ type Options struct {
 	maker               *url.URL                                        // see clientURL
 	place               *tabWindow                                      // that the page is in, nil for one of its own
 	onConsole           func(level, text, source string)                // is told of each line of the console
-	onNote              func(source, level, text, url string, line int) // is told of each of the browser's own
+	onNote              func(ConsoleEntry) // is told of each of the browser's own
 	Failure             error                                           // that the page is there to explain: it is the browser's own
 	onSocket            func(SocketEvent)                               // is told of the web sockets, in place of those that watch the page
 	onIssue             func(Issue)                                     // is told of each issue, for the page around a frame
@@ -222,6 +222,7 @@ type Result struct {
 type Page struct {
 	notes       []ConsoleEntry // what the browser itself says (see WatchNotes)
 	notesGone   int
+	unread      map[string]string // the requests of failedload.go, by address
 	noteWatch   map[int]func(ConsoleEntry)
 	noteWatches int
 
@@ -553,7 +554,7 @@ type Page struct {
 	maker                                 *url.URL // where the page around it came from
 	place                                 *tabWindow
 	onConsole                             func(level, text, source string)                // is told of each line of the console
-	onNote                                func(source, level, text, url string, line int) // is told of each of the browser's own
+	onNote                                func(ConsoleEntry) // is told of each of the browser's own
 	prepare                               func(*Page) error                               // see Options.Prepare
 	onBegins                              func(*Page) func(bool)                          // see Options.Begins
 	begun                                 func(bool)                                      // what that returned

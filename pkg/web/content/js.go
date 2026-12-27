@@ -49,6 +49,8 @@ type ConsoleEntry struct {
 	Line   int    `json:"line,omitempty"` // in that, counting from 1; 0 if none is known
 	// Request names the request that it is about: NetworkEntry.Request.
 	Request string `json:"request,omitempty"`
+	// Category is a ConsoleMessageCategory of Chromium, "" for none.
+	Category string `json:"category,omitempty"`
 }
 
 // NetworkEntry records one HTTP/resource/fetch request performed for the page.
@@ -141,7 +143,7 @@ func (p *Page) showConsole(level, text, source string) {
 }
 
 func (p *Page) noteStatus(status int, address, request string) {
-	p.showEntry(ConsoleEntry{Source: FromNetwork, Level: "error", URL: address, Request: request,
+	p.tells().showEntry(ConsoleEntry{Source: FromNetwork, Level: "error", URL: address, Request: request,
 		Text: fmt.Sprintf("Failed to load resource: the server responded with a status of %d (%s)", status, http.StatusText(status))})
 }
 
@@ -3493,7 +3495,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				p.noteFailed(entry, start, failure)
 			}
 			if blocked != "" {
-				p.AddConsole("error", blocked)
+				p.sayRefused(failure, blocked, resolvedURL, initiatorOrigin)
 			}
 			delete(p.answers, id)
 			rt.Done()
@@ -3555,7 +3557,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				if len(a) > 14 && a[14] == "xmlhttprequest" {
 					by = "xmlhttprequest"
 				}
-				blocked = fetch.CORSMessage(err, by, resolvedURL, initiatorOrigin)
+				blocked = by
 				p.corsIssue(err, resolvedURL, initiatorOrigin)
 			}
 			ans.end(failed)
