@@ -207,6 +207,7 @@ type Session struct {
 	send    func(message []byte)
 	page    *content.Page
 	parts   map[string]Part
+	run     *scripts // the part for Runtime
 	nodes   *Nodes
 	overlay *Overlay
 	over    bool
@@ -367,7 +368,7 @@ func (s *Session) write(m map[string]any) {
 		if m["id"] == nil {
 			return
 		}
-		b, _ = json.Marshal(map[string]any{"id": m["id"], "error": &Error{Code: -32603, Message: "Internal error"}})
+		b, _ = json.Marshal(map[string]any{"id": m["id"], "error": &Error{Code: internalError, Message: "Internal error"}})
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

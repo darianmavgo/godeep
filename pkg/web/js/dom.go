@@ -1726,6 +1726,16 @@ func (d *DOM) call(a []any) (res any, err error) {
 	case "snaps": // whether scrolling in n snaps
 		h, ok := d.host.(interface{ Snaps(n *dom.Node) bool })
 		return ok && h.Snaps(n), nil
+	case "canScroll":
+		if h, ok := d.host.(interface{ CanScroll(*dom.Node) bool }); ok {
+			return h.CanScroll(n), nil
+		}
+		if d.host != nil && n != nil {
+			ox, oy := d.host.ComputedStyle(n, "overflow-x"), d.host.ComputedStyle(n, "overflow-y")
+			can := func(v string) bool { return v == "auto" || v == "scroll" || v == "hidden" || v == "overlay" }
+			return can(ox) || can(oy), nil
+		}
+		return false, nil
 	case "scrollRoom": // the scroll-margin of n, or its scroll-padding
 		if h, ok := d.host.(interface {
 			ScrollRoom(n *dom.Node, in bool) [4]float64

@@ -195,8 +195,10 @@ func (w *Window) strip(gtx layout.Context) layout.Dimensions {
 	w.plusRect = image.Rect(0, 0, btn, btn).Add(at)
 	w.iconButton(gtx, &w.newBtn, w.plusRect, "add", 16, btn/2, color.NRGBA{}, w.pal.icon, true)
 	w.hint(&w.newBtn, "New tab")
+	free := image.Rect(w.plusRect.Max.X, 0, end, h)
+	w.stripOther.layout(gtx, free)
 	if f != nil && f.Free != nil {
-		f.Free(image.Rect(w.plusRect.Max.X, 0, end, h))
+		f.Free(free)
 	}
 	return layout.Dimensions{Size: image.Pt(width, h)}
 }

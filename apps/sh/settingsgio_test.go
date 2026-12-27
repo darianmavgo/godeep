@@ -1,8 +1,10 @@
 package sh
 
 import (
+	"bytes"
 	"context"
 	"image"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +15,8 @@ import (
 	"godeep/drivers/broadcom/brcmfmac"
 	"godeep/kernel/wm"
 	"godeep/net/bluetooth"
+	"godeep/net/tailscale"
+	"godeep/pkg/gooutside"
 )
 
 func someNets() []brcmfmac.BSS {
@@ -301,5 +305,201 @@ func TestSettingsFrame1Populated(t *testing.T) {
 	}
 	if a2.s.now.IsZero() {
 		t.Error("Frame 1 wall time zero with DB env")
+	}
+}
+
+func TestSettingsMergedOverviewAndAbout(t *testing.T) {
+	a := newSettingsApp(Env{}, "", "")(gioTheme(deskTheme(t), nil, nil), func() {}).(*settingsApp)
+	if settingsPanes[a.pane].id != "overview" {
+		t.Fatalf("default pane = %q, want overview", settingsPanes[a.pane].id)
+	}
+	if settingsPanes[1].id != "wi-fi" || settingsPanes[2].id != "bluetooth" || settingsPanes[3].id != "sound" {
+		t.Fatalf("top fold panes = %q, %q, %q; want wi-fi, bluetooth, sound",
+			settingsPanes[1].id, settingsPanes[2].id, settingsPanes[3].id)
+	}
+	a.about.read()
+	d := &appDriver{t: t, app: a, size: image.Pt(1440, 900)}
+	d.frame()
+	d.shot("settings-overview-topfold")
+
+	// Opening with about:<group> jumps straight into the embedded About System hardware view.
+	aHW := newSettingsApp(Env{}, "about:"+groupTree, "")(gioTheme(deskTheme(t), nil, nil), func() {}).(*settingsApp)
+	if aHW.hwGroup != hwGroupIndex(groupTree) {
+		t.Fatalf("about:tree hwGroup = %d, want %d", aHW.hwGroup, hwGroupIndex(groupTree))
+	}
+	aHW.about.read()
+	d2 := &appDriver{t: t, app: aHW, size: image.Pt(1440, 900)}
+	d2.frame()
+}
+
+func TestTSAndNetMenus(t *testing.T) {
+	lines, acts := tsMenu(tsFacts{})
+	if len(lines) != len(acts) || !strings.Contains(strings.Join(acts, "|"), "ts-up") || !strings.Contains(strings.Join(acts, "|"), "settings:tailscale") {
+		t.Fatalf("off tsMenu: lines=%q acts=%q", lines, acts)
+	}
+	lines, acts = tsMenu(tsFacts{AuthURL: "https://login.tailscale.com/a/123"})
+	if !strings.Contains(strings.Join(acts, "|"), "auth:https://login.tailscale.com/a/123") || !strings.Contains(strings.Join(acts, "|"), "copy:https://login.tailscale.com/a/123") {
+		t.Fatalf("auth tsMenu: lines=%q acts=%q", lines, acts)
+	}
+	lines, acts = tsMenu(tsFacts{
+		Running:  true,
+		Tailnet:  "example.ts.net",
+		SelfName: "godeep-mac",
+		SelfIP:   "100.64.0.5",
+		SelfDNS:  "godeep-mac.example.ts.net.",
+		Peers: []tailscale.Peer{
+			{HostName: "offline-box", Online: false, OS: "linux"},
+			{HostName: "darianpc", Online: true, OS: "windows", IPs: []netip.Addr{netip.MustParseAddr("100.64.0.9")}},
+		},
+	})
+	joined := strings.Join(acts, "|")
+	for _, want := range []string{"ts-down", "ts-refresh", "copy:100.64.0.5", "copy:100.64.0.9", "settings:network"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("running tsMenu missing %q in %q", want, joined)
+		}
+	}
+
+	nLines, nActs := netMenu(netFacts{
+		Name:     "Home",
+		Up:       true,
+		Addr:     "192.168.1.50/24",
+		IP:       "192.168.1.50",
+		Router:   "192.168.1.1",
+		DNS:      "1.1.1.1",
+		Source:   "dhcp",
+		CanRenew: true,
+		LANPeers: []gooutside.PeerRecord{{ID: "p1", Name: "Win11", Addr: "192.168.1.22", OS: "windows", Online: true}},
+	})
+	if len(nLines) != len(nActs) {
+		t.Fatalf("netMenu len mismatch: %d vs %d", len(nLines), len(nActs))
+	}
+	nj := strings.Join(nActs, "|")
+	for _, want := range []string{"copy:192.168.1.50", "copy:192.168.1.1", "copy:192.168.1.22", "net-renew", "net-scan", "settings:network", "settings:tailscale"} {
+		if !strings.Contains(nj, want) {
+			t.Errorf("netMenu missing %q in %q", want, nj)
+		}
+	}
+}
+
+func TestSettingsTailscaleAndNetworkPanes(t *testing.T) {
+	ctx := context.Background()
+	_, env, _, _ := filesEnv(t)
+	env.Tailscale = tailscale.NewService(env.FS, nil)
+
+	// Save and read back tailscale_config via putTailscaleConfig / loadTailscaleConfig.
+	want := tailscaleSavedConfig{Hostname: "godeep-test", Tailnet: "example.ts.net", Auto: "false"}
+	if err := putTailscaleConfig(ctx, env, want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := loadTailscaleConfig(ctx, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Hostname != want.Hostname || got.Tailnet != want.Tailnet || got.Auto != want.Auto {
+		t.Fatalf("saved config = %+v, want %+v", got, want)
+	}
+
+	// TS_AUTHKEY secret acts as fallback when tailscale.config.auth_key is unset.
+	st, err := godeepDB(ctx, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.PutSecret(ctx, "TS_AUTHKEY", "tskey-auth-from-secret", "test"); err != nil {
+		t.Fatal(err)
+	}
+	got, err = loadTailscaleConfig(ctx, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.AuthKey != "tskey-auth-from-secret" {
+		t.Fatalf("AuthKey fallback = %q, want tskey-auth-from-secret", got.AuthKey)
+	}
+	// Explicit tailscale.config.auth_key overrides the secret fallback.
+	withKey := want
+	withKey.AuthKey = "tskey-auth-explicit"
+	if err := putTailscaleConfig(ctx, env, withKey); err != nil {
+		t.Fatal(err)
+	}
+	got, err = loadTailscaleConfig(ctx, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.AuthKey != "tskey-auth-explicit" {
+		t.Fatalf("explicit AuthKey = %q, want tskey-auth-explicit", got.AuthKey)
+	}
+
+	// Render Tailscale pane: off, auth-URL, running with peers.
+	for name, state := range map[string]tailscale.ServiceState{
+		"off":     {},
+		"authurl": {Starting: true, AuthURL: "https://login.tailscale.com/a/test"},
+		"running": {
+			Running: true,
+			Status: tailscale.Status{
+				BackendState: "Running",
+				TailnetName:  "example.ts.net",
+				Self:         tailscale.Peer{HostName: "godeep-mac", DNSName: "godeep-mac.example.ts.net.", IPs: []netip.Addr{netip.MustParseAddr("100.64.0.5")}},
+				Peers:        []tailscale.Peer{{HostName: "darianpc", Online: true, SameUser: true, OS: "windows", IPs: []netip.Addr{netip.MustParseAddr("100.64.0.9")}}},
+			},
+		},
+	} {
+		d, a := settingsDriver(t, env, "tailscale", sysState{
+			tsAvail: true,
+			tsState: state,
+			tsSaved: want,
+		})
+		if settingsPanes[a.pane].id != "tailscale" {
+			t.Fatalf("%s: wrong pane %q", name, settingsPanes[a.pane].id)
+		}
+		d.frame()
+	}
+
+	// Render Network pane with local interfaces + LAN peers + tailscale link.
+	d, _ := settingsDriver(t, env, "network", sysState{
+		network:  "Home",
+		addr:     "192.168.1.50/24",
+		localIP:  "192.168.1.50",
+		router:   "192.168.1.1",
+		dns:      "1.1.1.1",
+		source:   "dhcp",
+		canRenew: true,
+		ifaces:   []localIface{{Name: "eth0", Kind: "ethernet", State: "up", Addr: "192.168.1.50/24", MAC: "00:11:22:33:44:55"}},
+		lanPeers: []gooutside.PeerRecord{{ID: "p1", Name: "Win11", Addr: "192.168.1.22", Port: 5644, OS: "windows", Trusted: true, Online: true}},
+		tsAvail:  true,
+	})
+	d.frame()
+
+	// Exercise network & tailscale CLI builtins.
+	var out bytes.Buffer
+	cliEnv := env
+	cliEnv.Out = &out
+	if err := networkCmd(ctx, cliEnv, nil, []string{"status"}); err != nil {
+		t.Fatalf("network status: %v", err)
+	}
+	if !strings.Contains(out.String(), "Local Network:") || !strings.Contains(out.String(), "Tailscale:") {
+		t.Fatalf("network status output:\n%s", out.String())
+	}
+	out.Reset()
+	if err := networkCmd(ctx, cliEnv, nil, []string{"peers"}); err != nil {
+		t.Fatalf("network peers: %v", err)
+	}
+	out.Reset()
+	if err := tailscaleCmd(ctx, cliEnv, nil, nil); err != nil {
+		t.Fatalf("tailscale (no args): %v", err)
+	}
+	if !strings.Contains(out.String(), "tailscale: stopped") {
+		t.Fatalf("tailscale summary output:\n%s", out.String())
+	}
+	out.Reset()
+	if err := tailscaleCmd(ctx, cliEnv, nil, []string{"auto", "on"}); err != nil {
+		t.Fatalf("tailscale auto on: %v", err)
+	}
+	if got, _ = loadTailscaleConfig(ctx, env); got.Auto != "true" {
+		t.Fatalf("after auto on, Auto = %q, want true", got.Auto)
+	}
+	if err := tailscaleCmd(ctx, cliEnv, nil, []string{"auto", "off"}); err != nil {
+		t.Fatalf("tailscale auto off: %v", err)
+	}
+	if got, _ = loadTailscaleConfig(ctx, env); got.Auto != "false" {
+		t.Fatalf("after auto off, Auto = %q, want false", got.Auto)
 	}
 }

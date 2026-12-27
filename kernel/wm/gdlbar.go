@@ -219,6 +219,11 @@ func (m *Manager) barSignal(d barData) func(name, field string) string {
 			return title
 		case "workspace":
 			return strconv.Itoa(m.ws)
+		case "control":
+			if m.barIcons() {
+				return "\U000F062E" // nf-md-tune-variant
+			}
+			return "CC"
 		case "search":
 			if m.barIcons() {
 				return "\U000F0349" // nf-md-magnify
@@ -226,6 +231,10 @@ func (m *Manager) barSignal(d barData) func(name, field string) string {
 			return "Search"
 		case "wifi":
 			return d.pill[PillWiFi]
+		case "network":
+			return d.pill[PillNetwork]
+		case "tailscale":
+			return d.pill[PillTailscale]
 		case "bluetooth":
 			return d.pill[PillBluetooth]
 		case "battery":

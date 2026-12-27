@@ -155,7 +155,7 @@ func (p *Page) sayViolations() (tell func()) {
 			level = "info"
 		}
 		if !v.Quiet {
-			p.AddConsole(level, v.Message())
+			p.AddNote(FromSecurity, level, v.Message())
 		}
 	}
 	return func() {

@@ -29,9 +29,115 @@ const (
 
 // Adapter (port) configuration space.
 const (
-	AdpCS4    = 0x04
-	AdpCS4Lck = 1 << 31 // the adapter is locked (after reset)
+	AdpCS0        = 0x00
+	AdpCS1        = 0x01
+	AdpCS3        = 0x03
+	AdpCS4        = 0x04
+	AdpCS4Lck     = 1 << 31 // the adapter is locked (after reset)
+	AdpCS4Plugged = 1 << 30 // partner detected on lane adapter
+	AdpCS4NFC     = 1 << 29
+	AdpCS5        = 0x05
+
+	// Protocol adapter enable bits in adapter CS0.
+	AdpPCIeCS0       = 0x00
+	AdpPCIeEnable    = 1 << 31
+	AdpUSB3CS0       = 0x00
+	AdpUSB3Enable    = 1 << 31
+	AdpUSB3Valid     = 1 << 30
+	AdpDPCS0         = 0x00
+	AdpDPVideoEnable = 1 << 31
+	AdpDPAudioEnable = 1 << 30
+	AdpDPAuxEnable   = 1 << 29
+
+	// FirstHopID is the first non-reserved hop ID for tunneled paths (0..7 are reserved).
+	FirstHopID = 8
+	// MaxDepth is the maximum USB4 router topology depth (USB4 spec).
+	MaxDepth = 6
 )
+
+// PathEntry is one 2-dword hop entry in SpaceHops (at dword offset hopID*2).
+type PathEntry struct {
+	OutPort                uint8
+	NextHop                uint16
+	Valid                  bool
+	Priority               uint8
+	Weight                 uint8
+	IngressSharedBuffering bool
+	EgressFlowControl      bool
+	EgressSharedBuffering  bool
+	Credits                uint8
+}
+
+// Encode serializes e into its two USB4 Path CS dwords.
+func (e PathEntry) Encode() [2]uint32 {
+	w0 := uint32(e.NextHop&0x7ff) |
+		uint32(e.OutPort&0x3f)<<11 |
+		uint32(e.Credits&0x7f)<<24
+	if e.Valid {
+		w0 |= 1 << 31
+	}
+	w1 := uint32(e.Weight&0x3f) | uint32(e.Priority&0x7)<<8
+	if e.IngressSharedBuffering {
+		w1 |= 1 << 24
+	}
+	if e.EgressFlowControl {
+		w1 |= 1 << 25
+	}
+	if e.EgressSharedBuffering {
+		w1 |= 1 << 26
+	}
+	return [2]uint32{w0, w1}
+}
+
+// DecodePathEntry decodes two USB4 Path CS dwords.
+func DecodePathEntry(w0, w1 uint32) PathEntry {
+	return PathEntry{
+		NextHop:                uint16(w0 & 0x7ff),
+		OutPort:                uint8((w0 >> 11) & 0x3f),
+		Credits:                uint8((w0 >> 24) & 0x7f),
+		Valid:                  w0&(1<<31) != 0,
+		Weight:                 uint8(w1 & 0x3f),
+		Priority:               uint8((w1 >> 8) & 0x7),
+		IngressSharedBuffering: w1&(1<<24) != 0,
+		EgressFlowControl:      w1&(1<<25) != 0,
+		EgressSharedBuffering:  w1&(1<<26) != 0,
+	}
+}
+
+// Depth returns the topology depth of route r (0 for the host router).
+func (r Route) Depth() int {
+	d := 0
+	for v := uint64(r); v != 0; v >>= 8 {
+		d++
+	}
+	return d
+}
+
+// Child returns the downstream router route reached through port.
+func (r Route) Child(port uint8) Route {
+	d := r.Depth()
+	return Route(uint64(r) | uint64(port&0x3f)<<(d*8))
+}
+
+// Parent returns the upstream router route and the parent port leading to r.
+func (r Route) Parent() (Route, uint8) {
+	d := r.Depth()
+	if d == 0 {
+		return 0, 0
+	}
+	shift := (d - 1) * 8
+	port := uint8((uint64(r) >> shift) & 0x3f)
+	parent := Route(uint64(r) & ^(uint64(0xff) << shift))
+	return parent, port
+}
+
+// String formats route r as a hex path string.
+func (r Route) String() string {
+	if r == 0 {
+		return "0"
+	}
+	return fmt.Sprintf("%x", uint64(r))
+}
 
 // SwitchHeader is the first five dwords of a router's configuration space
 // (struct tb_regs_switch_header).

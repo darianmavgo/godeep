@@ -45,6 +45,8 @@
   idl(PictureInPictureEvent);
 
   let shown = null, win = null; // the element, and its window
+  let askID = 0;
+  const asks = new Map();
   const tell = (el, type, w) => page.dispatchTo(el, new PictureInPictureEvent(type, { bubbles: true, pictureInPictureWindow: w }));
   const left = () => {
     if (!shown) return;
@@ -92,8 +94,21 @@
         const refuse = (e) => no(err(e.name, "Failed to execute 'requestPictureInPicture' on 'HTMLVideoElement': " + e.message));
         const why = refused(this);
         if (why) return refuse(why);
-        if (!shown && !float("use", 0, this)) return refuse(err("NotAllowedError", "Must be handling a user gesture if there isn't already an element in Picture-in-Picture."));
-        enter(this, ok, no);
+        if (shown) return enter(this, ok, no);
+        const use = float("use", 0, this);
+        if (use === 2) return enter(this, ok, no);
+        if (use === 1) {
+          const id = ++askID;
+          asks.set(id, (allowed) => {
+            if (!allowed) return refuse(err("NotAllowedError", "Must be handling a user gesture if there isn't already an element in Picture-in-Picture."));
+            const why2 = refused(this);
+            if (why2) return refuse(why2);
+            enter(this, ok, no);
+          });
+          float("ask", 0, this, id);
+          return;
+        }
+        return refuse(err("NotAllowedError", "Must be handling a user gesture if there isn't already an element in Picture-in-Picture."));
       });
     },
     get disablePictureInPicture() { if (!(this instanceof HTMLVideoElement)) throw illegal(); return this.hasAttribute("disablepictureinpicture"); },
@@ -127,6 +142,7 @@
       case "may": return !refused(x);
       case "toggle": if (x === shown) leave(); else if (!refused(x)) enter(x, () => {}, () => {}); return;
       case "leave": if (shown) leave(); return;
+      case "asked": { const f = asks.get(x); asks.delete(x); if (f) f(y); return; }
     }
     const el = shown;
     if (!el) return;

@@ -10,15 +10,24 @@ import (
 	"godeep/kernel/input"
 )
 
-// The overview is Mission Control: the active screen's windows side by
-// side, live and shrunk to fit, under a strip of the workspaces. A click or
-// Return goes to a window, a click on the strip to a workspace.
+// The overview is Mission Control (or App Exposé when appFilter is set): the
+// active screen's windows side by side, live and shrunk to fit, under a strip
+// of workspaces with a "+" button to switch to a free Space. Windows can be
+// dragged onto any Space thumbnail in the strip (or "+").
 type overview struct {
-	on    bool
-	area  image.Rectangle
-	cells []overCell
-	strip []stripCell
-	sel   int
+	on        bool
+	appFilter string // non-empty: App Exposé for this app
+	area      image.Rectangle
+	cells     []overCell
+	strip     []stripCell
+	addBtn    image.Rectangle // "+" New Space button at right end of strip
+	addWS     int             // free workspace id for addBtn (0 if all 10 used)
+	sel       int
+	dragIdx   int // cell index pressed (-1 if none)
+	dragDown  image.Point
+	dragAt    image.Point
+	dragging  bool
+	dropWS    int // hovered strip/addBtn workspace during drag (0 if none)
 }
 
 type overCell struct {
@@ -31,26 +40,71 @@ type stripCell struct {
 	r  image.Rectangle
 }
 
-// ToggleOverview opens or closes the overview.
+// ToggleOverview opens or closes Mission Control.
 func (m *Manager) ToggleOverview(ctx context.Context) error {
-	return m.do(ctx, func() {
-		if m.over.on {
-			m.overviewEnd(nil)
-			return
-		}
-		if m.pick.on || m.dnd.on {
-			return
-		}
-		m.over = overview{on: true}
-		m.modal.Store(true)
-		m.layoutOverview()
-		for i, c := range m.over.cells {
-			if c.w == m.focus {
-				m.over.sel = i
+	return m.do(ctx, func() { m.toggleOverview("") })
+}
+
+// ToggleAppExpose opens or closes App Exposé filtered to app.
+func (m *Manager) ToggleAppExpose(ctx context.Context, app string) error {
+	return m.do(ctx, func() { m.toggleOverview(app) })
+}
+
+// ToggleShowDesktop temporarily hides all windows on the current workspace to
+// reveal the desktop, or restores them on the second call.
+func (m *Manager) ToggleShowDesktop(ctx context.Context) error {
+	return m.do(ctx, func() { m.toggleShowDesktop() })
+}
+
+func (m *Manager) toggleShowDesktop() {
+	if m.desktopShown {
+		for _, w := range m.desktopHidden {
+			if !w.closed {
+				w.hidden = false
 			}
 		}
+		m.desktopShown = false
+		m.desktopHidden = nil
+		if top := m.topOn(m.ws); top != nil {
+			m.setFocus(top)
+		}
+		if m.th.Tiling {
+			m.retile()
+		}
 		m.damage = m.all()
-	})
+		return
+	}
+	var hidden []*Window
+	for _, w := range m.wins {
+		if w.closed || w.hidden || w.over.on || (w.ws != m.ws && !w.sticky) {
+			continue
+		}
+		w.hidden = true
+		hidden = append(hidden, w)
+	}
+	m.desktopShown = true
+	m.desktopHidden = hidden
+	m.setFocus(nil)
+	m.damage = m.all()
+}
+
+func (m *Manager) toggleOverview(appFilter string) {
+	if m.over.on && m.over.appFilter == appFilter {
+		m.overviewEnd(nil)
+		return
+	}
+	if m.pick.on || m.dnd.on {
+		return
+	}
+	m.over = overview{on: true, appFilter: appFilter, dragIdx: -1}
+	m.modal.Store(true)
+	m.layoutOverview()
+	for i, c := range m.over.cells {
+		if c.w == m.focus {
+			m.over.sel = i
+		}
+	}
+	m.damage = m.all()
 }
 
 // Overview says whether it is open, and what it shows.
@@ -65,10 +119,12 @@ func (m *Manager) Overview(ctx context.Context) (on bool, titles []string) {
 }
 
 func (m *Manager) overviewEnd(w *Window) {
-	m.over = overview{}
+	m.over = overview{dragIdx: -1}
 	m.modal.Store(m.pick.on)
 	if w != nil && !w.closed {
 		w.hidden = false
+		m.desktopShown = false
+		m.desktopHidden = nil
 		if w.ws != m.ws && !w.sticky {
 			m.switchWorkspace(w.ws)
 		}
@@ -81,50 +137,105 @@ func (m *Manager) overviewEnd(w *Window) {
 	m.damage = m.all()
 }
 
+// overviewStripWorkspaces computes the sorted list of used workspaces to show
+// in the Mission Control strip and the first free workspace id for "+" (0 if full).
+func overviewStripWorkspaces(activeWS, otherWS int, winWS []int) (shown []int, addWS int) {
+	used := map[int]bool{activeWS: true}
+	if otherWS > 0 {
+		used[otherWS] = true
+	}
+	for _, ws := range winWS {
+		if ws >= 1 && ws <= 10 {
+			used[ws] = true
+		}
+	}
+	for i := 1; i <= 10; i++ {
+		if used[i] {
+			shown = append(shown, i)
+		} else if addWS == 0 {
+			addWS = i
+		}
+	}
+	return shown, addWS
+}
+
 func (m *Manager) layoutOverview() {
 	s := m.th.Scale
 	o := &m.over
 	o.area = m.workRect(m.ws)
 	o.cells, o.strip = o.cells[:0], o.strip[:0]
+	o.addBtn, o.addWS = image.Rectangle{}, 0
 
-	// The strip: workspaces with windows, the ones on screen and one more.
-	used := map[int]bool{m.ws: true, m.freeWS(): true}
-	if m.mon != nil {
-		used[m.otherWS] = true
-	}
-	for _, w := range m.wins {
-		used[w.ws] = true
-	}
-	scr := m.outRect(m.ws)
-	h := 84 * s
-	w := h * scr.Dx() / scr.Dy()
-	n := 0
-	for i := 1; i <= 10; i++ {
-		if used[i] {
-			n++
+	var room image.Rectangle
+	if o.appFilter != "" {
+		// App Exposé: clean header above all windows of o.appFilter.
+		room = o.area
+		room.Min.Y += m.lineH() + 28*s
+		room.Max.Y -= m.lineH()
+		for _, win := range m.wins {
+			if win.closed || win.over.on {
+				continue
+			}
+			if m.opt.AppName != nil && m.opt.AppName(win.title) == o.appFilter {
+				o.cells = append(o.cells, overCell{w: win})
+			}
 		}
-	}
-	w = min(w, (o.area.Dx()-24*s)/n-12*s)
-	x := (o.area.Min.X + o.area.Max.X - n*w - (n-1)*12*s) / 2
-	y := o.area.Min.Y + 12*s
-	for i := 1; i <= 10; i++ {
-		if used[i] {
-			o.strip = append(o.strip, stripCell{ws: i, r: image.Rect(x, y, x+w, y+h)})
-			x += w + 12*s
+	} else {
+		var winWS []int
+		for _, w := range m.wins {
+			if !w.closed {
+				winWS = append(winWS, w.ws)
+			}
 		}
+		other := 0
+		if m.mon != nil {
+			other = m.otherWS
+		}
+		shown, addWS := overviewStripWorkspaces(m.ws, other, winWS)
+		o.addWS = addWS
+		scr := m.outRect(m.ws)
+		h := 84 * s
+		w := h * scr.Dx() / scr.Dy()
+		slots := len(shown)
+		addW := 0
+		if addWS > 0 {
+			addW = max(36*s, h/2)
+		}
+		gap := 12 * s
+		avail := o.area.Dx() - 24*s - addW
+		if addWS > 0 {
+			avail -= gap
+		}
+		w = min(w, max(24*s, avail/max(1, slots)-gap))
+		totalW := slots*w + max(0, slots-1)*gap
+		if addWS > 0 {
+			totalW += gap + addW
+		}
+		x := (o.area.Min.X + o.area.Max.X - totalW) / 2
+		y := o.area.Min.Y + 12*s
+		for _, ws := range shown {
+			o.strip = append(o.strip, stripCell{ws: ws, r: image.Rect(x, y, x+w, y+h)})
+			x += w + gap
+		}
+		if addWS > 0 {
+			o.addBtn = image.Rect(x, y, x+addW, y+h)
+		}
+
+		for _, win := range m.wins {
+			if win.closed || (win.ws != m.ws && !win.sticky) {
+				continue
+			}
+			o.cells = append(o.cells, overCell{w: win})
+		}
+		room = o.area
+		room.Min.Y = y + h + m.lineH() + 24*s
+		room.Max.Y -= m.lineH()
 	}
 
-	var sizes []image.Point
-	for _, win := range m.wins {
-		if win.closed || win.ws != m.ws && !win.sticky {
-			continue
-		}
-		o.cells = append(o.cells, overCell{w: win})
-		sizes = append(sizes, image.Pt(win.w, win.h))
+	sizes := make([]image.Point, len(o.cells))
+	for i, c := range o.cells {
+		sizes[i] = image.Pt(c.w.w, c.w.h)
 	}
-	room := o.area
-	room.Min.Y = y + h + m.lineH() + 24*s
-	room.Max.Y -= m.lineH() // the last row's names
 	for i, r := range gridLayout(sizes, room.Inset(16*s), 28*s+m.lineH()) {
 		o.cells[i].r = r
 	}
@@ -185,8 +296,33 @@ func (m *Manager) overviewChanged(w *Window) {
 }
 
 func (m *Manager) overviewMove(p image.Point) {
-	for i, c := range m.over.cells {
-		if p.In(c.r) && i != m.over.sel {
+	o := &m.over
+	if o.dragIdx >= 0 {
+		if !o.dragging {
+			d := p.Sub(o.dragDown)
+			if max(d.X, -d.X, d.Y, -d.Y) > 8*m.th.Scale {
+				o.dragging = true
+			}
+		}
+		if o.dragging {
+			o.dragAt = p
+			dropWS := 0
+			for _, c := range o.strip {
+				if p.In(c.r) {
+					dropWS = c.ws
+					break
+				}
+			}
+			if dropWS == 0 && !o.addBtn.Empty() && p.In(o.addBtn) && o.addWS > 0 {
+				dropWS = o.addWS
+			}
+			o.dropWS = dropWS
+			m.damage = m.all()
+		}
+		return
+	}
+	for i, c := range o.cells {
+		if p.In(c.r) && i != o.sel {
 			m.overviewSelect(i)
 		}
 	}
@@ -203,23 +339,57 @@ func (m *Manager) overviewSelect(i int) {
 }
 
 func (m *Manager) overviewButton(e input.Event) {
-	if !e.Down || e.Code != 0 {
+	if e.Code != 0 {
 		return
 	}
-	for _, c := range m.over.cells {
-		if m.ptr.In(c.r) {
-			m.overviewEnd(c.w)
-			return
+	o := &m.over
+	if e.Down {
+		for i, c := range o.cells {
+			if m.ptr.In(c.r) {
+				o.dragIdx = i
+				o.dragDown = m.ptr
+				o.dragAt = m.ptr
+				o.dragging = false
+				o.dropWS = 0
+				return
+			}
 		}
-	}
-	for _, c := range m.over.strip {
-		if m.ptr.In(c.r) {
+		for _, c := range o.strip {
+			if m.ptr.In(c.r) {
+				m.overviewEnd(nil)
+				m.switchWorkspace(c.ws)
+				return
+			}
+		}
+		if !o.addBtn.Empty() && m.ptr.In(o.addBtn) && o.addWS > 0 {
+			ws := o.addWS
 			m.overviewEnd(nil)
-			m.switchWorkspace(c.ws)
+			m.switchWorkspace(ws)
 			return
 		}
+		m.overviewEnd(nil)
+		return
 	}
-	m.overviewEnd(nil)
+	// Button released.
+	if o.dragIdx >= 0 {
+		idx, wasDrag, targetWS := o.dragIdx, o.dragging, o.dropWS
+		o.dragIdx, o.dragging, o.dropWS = -1, false, 0
+		if !wasDrag {
+			if idx < len(o.cells) {
+				m.overviewEnd(o.cells[idx].w)
+			} else {
+				m.overviewEnd(nil)
+			}
+			return
+		}
+		if targetWS > 0 && idx < len(o.cells) {
+			w := o.cells[idx].w
+			w.ws = targetWS
+			w.sticky = false
+			m.layoutOverview()
+		}
+		m.damage = m.all()
+	}
 }
 
 func (m *Manager) overviewKey(e input.Event) bool {
@@ -274,7 +444,14 @@ func (m *Manager) drawOverview(clip image.Rectangle) {
 	// What was there while windows came, went or changed size.
 	live := 0
 	for _, w := range m.wins {
-		if !w.closed && (w.ws == m.ws || w.sticky) {
+		if w.closed || w.over.on {
+			continue
+		}
+		if m.over.appFilter != "" {
+			if m.opt.AppName != nil && m.opt.AppName(w.title) == m.over.appFilter {
+				live++
+			}
+		} else if w.ws == m.ws || w.sticky {
 			live++
 		}
 	}
@@ -293,8 +470,25 @@ func (m *Manager) drawOverview(clip image.Rectangle) {
 	}
 	dim := m.over.area.Intersect(clip)
 	shade(m.screen, dim, true, color.RGBA{0, 0, 0, 0xff})
-	for _, c := range m.over.strip {
-		m.drawMini(c, clip)
+	if m.over.appFilter != "" {
+		hdr := "App Exposé — " + m.over.appFilter
+		m.drawStrong((m.over.area.Min.X+m.over.area.Max.X-m.strongWidth(hdr))/2, m.over.area.Min.Y+14*s, hdr, th.BarFG, clip)
+	} else {
+		for _, c := range m.over.strip {
+			m.drawMini(c, clip)
+		}
+		if !m.over.addBtn.Empty() && m.over.addBtn.Overlaps(clip) {
+			edge := th.BorderIdle
+			if m.over.dropWS == m.over.addWS {
+				edge = th.BarAccent
+			}
+			b := m.over.addBtn.Inset(-2 * s)
+			m.fillRounded(b, b, clip, 6*s, edge)
+			m.fillRounded(m.over.addBtn, m.over.addBtn, clip, 5*s, th.Background)
+			px := m.over.addBtn.Min.X + (m.over.addBtn.Dx()-m.strongWidth("+"))/2
+			py := m.over.addBtn.Min.Y + (m.over.addBtn.Dy()-m.lineH())/2
+			m.drawStrong(px, py, "+", th.BarFG, clip)
+		}
 	}
 	for i, c := range m.over.cells {
 		if i == m.over.sel {
@@ -311,7 +505,18 @@ func (m *Manager) drawOverview(clip image.Rectangle) {
 	}
 	if len(m.over.cells) == 0 {
 		t := "No windows on this workspace"
+		if m.over.appFilter != "" {
+			t = "No open windows for " + m.over.appFilter
+		}
 		m.drawBarText((m.over.area.Min.X+m.over.area.Max.X-m.textWidth(t))/2, rectCenter(m.over.area).Y, t, th.BarFG, clip)
+	}
+	if m.over.dragging && m.over.dragIdx >= 0 && m.over.dragIdx < len(m.over.cells) {
+		c := m.over.cells[m.over.dragIdx]
+		gw, gh := 120*s, 80*s
+		gr := image.Rect(m.over.dragAt.X-gw/2, m.over.dragAt.Y-gh/2, m.over.dragAt.X+gw/2, m.over.dragAt.Y+gh/2)
+		b := gr.Inset(-3 * s)
+		m.fillRounded(b, b, clip, 6*s, th.BarAccent)
+		thumbnail(m.screen, gr, clip, c.w.shown, c.w.w, c.w.h)
 	}
 	if th.ShowBar {
 		m.drawBar(clip)
@@ -322,7 +527,7 @@ func (m *Manager) drawOverview(clip image.Rectangle) {
 func (m *Manager) drawMini(c stripCell, clip image.Rectangle) {
 	th, s := m.th, m.th.Scale
 	edge := th.BorderIdle
-	if c.ws == m.ws {
+	if c.ws == m.ws || c.ws == m.over.dropWS {
 		edge = th.BarAccent
 	}
 	b := c.r.Inset(-2 * s)

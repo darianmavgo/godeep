@@ -417,8 +417,9 @@ type wifiState struct {
 	seen  []brcmfmac.BSS
 	saved []brcmfmac.Network
 	at    time.Time // of the scan; zero: none yet
-	busy  bool      // scanning
-	err   string
+	busy      bool      // scanning
+	err       string
+	localAddr string // optional local IPv4/CIDR shown in the Wi-Fi menu
 }
 
 // wifiKeeper is the desktop's goroutine for the radios: it scans when the
@@ -586,6 +587,9 @@ func wifiMenu(snap brcmfmac.WiFiSnap, s wifiState) (lines, acts []string) {
 		case w.Current:
 			add("▸ "+printable(w.SSID)+"\t"+strings.TrimSpace(info), "")
 			add("Leave "+printable(w.SSID), "leave")
+			if s.localAddr != "" {
+				add("Local IP\t"+s.localAddr, "copy:"+stripCIDR(s.localAddr))
+			}
 			continue
 		case !shown:
 			shown = true
@@ -615,6 +619,9 @@ func wifiMenu(snap brcmfmac.WiFiSnap, s wifiState) (lines, acts []string) {
 		add("Look again", "scan")
 	}
 	add("Turn Wi-Fi off", "off")
+	if s.localAddr != "" {
+		add("Network Settings…", "netsettings")
+	}
 	add("Wi-Fi Settings…", "settings")
 	return
 }
@@ -687,6 +694,13 @@ func (dk *desktop) radioClick(lines, acts []string, i int, bt bool) (close bool)
 		return false
 	case "settings":
 		dk.openSettings(strings.ToLower(app), "")
+	case "netsettings":
+		dk.openSettings("network", "")
+	case "copy":
+		if arg != "" {
+			_ = copyClipboard(context.Background(), env, "", []byte(arg))
+			dk.house.banner("Copied", arg)
+		}
 	case "ask":
 		dk.openSettings("wi-fi", arg)
 	case "scan":

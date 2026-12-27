@@ -29,7 +29,7 @@ func (p *Page) AskLeave() (ask bool) {
 		over()
 		if err == nil && v == true {
 			if ask = p.everUsed.Load(); !ask {
-				p.AddConsole("error", "Blocked attempt to show a 'beforeunload' confirmation panel for a frame that never had a user gesture since its load. https://www.chromestatus.com/feature/5082396709879808")
+				p.AddNote(FromIntervention, "error", "Blocked attempt to show a 'beforeunload' confirmation panel for a frame that never had a user gesture since its load. https://www.chromestatus.com/feature/5082396709879808")
 			}
 		}
 	}
