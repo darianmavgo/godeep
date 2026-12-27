@@ -132,7 +132,7 @@ func (t *Nodes) gone(b *bound) {
 			return true
 		})
 	}
-	if b.shadow != nil && b.shadow.n != b.n.ShadowRoot {
+	if b.shadow != nil && b.shadow.n != t.shadowOf(b.n) {
 		t.s.Event("DOM.shadowRootPopped", map[string]int{"hostId": b.id, "rootId": b.shadow.id})
 		t.unbind(b.shadow)
 		b.shadow = nil
@@ -220,10 +220,10 @@ func (t *Nodes) come(b *bound) {
 		}
 		b.kids, b.count = l, len(l)
 	}
-	if b.n.ShadowRoot != nil && b.shadow == nil {
+	if root := t.shadowOf(b.n); root != nil && b.shadow == nil {
 		t.children(b, 1, false)
-		v := t.build(b.n.ShadowRoot, 0, false, b.in, nil)
-		b.shadow = b.in[b.n.ShadowRoot]
+		v := t.build(root, 0, false, b.in, nil)
+		b.shadow = b.in[root]
 		t.s.Event("DOM.shadowRootPushed", map[string]any{"hostId": b.id, "root": v})
 	}
 	if b.n.Type == dom.TypeElement {
@@ -277,11 +277,14 @@ func (t *Nodes) attrs(b *bound) {
 		was[b.attrs[i]] = b.attrs[i+1]
 	}
 	for i := 0; i < len(b.attrs); i += 2 {
-		if _, ok := b.n.Attr[b.attrs[i]]; !ok {
+		if _, ok := b.n.Marked(b.attrs[i]); !ok {
 			t.s.Event("DOM.attributeRemoved", map[string]any{"nodeId": b.id, "name": b.attrs[i]})
 		}
 	}
 	for i := 0; i < len(now); i += 2 {
+		if now[i] == "style" && inUA(b.n) != nil {
+			continue // Chromium sets it property by property
+		}
 		if v, ok := was[now[i]]; !ok || v != now[i+1] {
 			t.s.Event("DOM.attributeModified", map[string]any{"nodeId": b.id, "name": now[i], "value": now[i+1]})
 		}

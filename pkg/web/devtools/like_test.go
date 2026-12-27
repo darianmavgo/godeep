@@ -179,8 +179,12 @@ func byName(c asker, root int, step string, plain func([]string) string) (string
 		l := c.do("Runtime.evaluate", string(q))
 		say(c.do("DOMDebugger.getEventListeners", `{"objectId":`+strconv.Quote(last(l).Result.Result.ObjectID)+strings.TrimSuffix(", "+more, ", ")+strings.Repeat("}", 1-strings.Count(more, "}"))))
 	case what == "FIND":
-		q, _ := json.Marshal(rest)
-		l := c.do("DOM.performSearch", `{"query":`+string(q)+`}`)
+		text, more, has := strings.Cut(rest, ` {"include`)
+		if has {
+			more = `,"include` + strings.TrimSuffix(more, "}")
+		}
+		q, _ := json.Marshal(text)
+		l := c.do("DOM.performSearch", `{"query":`+string(q)+more+`}`)
 		m := last(l).Result
 		fmt.Fprintf(&b, "%d found\n", m.ResultCount)
 		if m.ResultCount > 0 {
