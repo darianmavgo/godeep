@@ -601,6 +601,7 @@ for (const [of, type, start] of kinds.slice(FROM, FROM + 1)) {
 		await use.inPage("fetch('/drip/on?of=" + name + "').then(() => 1)"); await use.sleep(200);
 		if (!raw) l.push(await text());
 		await use.inPage("globalThis.es?.close(); fetch('/drip/on?of=" + name + "').then(() => 1)"); await use.sleep(300);
+		for (let i = 0; i < 50 && !r.finished; i++) await use.sleep(100);
 		l.push("finished " + r.finished + " " + r.failed + " " + r.canceled);
 		if (raw) l.push(say(await net.invoke_getResponseBody({requestId: id})), say(await net.invoke_streamResourceContent({requestId: id})));
 		else l.push(await text());
@@ -635,6 +636,7 @@ for (const [of, type, start] of kinds) {
 	out.push("--- " + of);
 	for (let i = 0; i < 4; i++) {
 		await use.sleep(600);
+		for (let j = 0; i === 3 && j < 50 && !r.finished; j++) await use.sleep(100);
 		out.push("  " + say());
 		if (i < 3) await use.inPage("fetch('/drip/on?of=" + of + "').then(() => 1)");
 	}
