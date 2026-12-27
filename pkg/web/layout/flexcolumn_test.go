@@ -61,3 +61,32 @@ func TestStretchedContainedColumn(t *testing.T) {
 		}
 	}
 }
+
+// align-content places what is in an item that is a block, an inline element that has
+// become one too, and also if the box around it makes it higher. The numbers are
+// Chromium's.
+func TestAlignContentInItems(t *testing.T) {
+	for _, c := range []struct {
+		html string
+		want float64
+	}{
+		{`<div style="display:flex;align-items:center;height:22px"><span id=a style="height:inherit;align-content:center">x</span></div>`, 4},
+		{`<div style="display:flex;height:22px"><span id=a style="align-content:center">x</span></div>`, 4},
+		{`<div style="display:flex;flex-direction:column;height:22px"><span id=a style="flex:1;align-content:center">x</span></div>`, 4},
+		{`<div style="display:flex;flex-direction:column;height:22px"><div id=a style="flex:1;align-content:end"><p style="margin:0">x</p></div></div>`, 8},
+		{`<div style="display:grid;height:22px"><span id=a style="align-content:center">x</span></div>`, 4},
+		{`<div style="display:flex;min-height:22px"><span id=a style="align-content:end">x</span></div>`, 8},
+	} {
+		doc, styles := styled(t, `<!DOCTYPE html><style>body{margin:0;font:12px/14px Arial}</style>`+c.html)
+		b := Layout(doc, styles, nil, nil, 400).ByID("a")
+		if b.H != 22 {
+			t.Errorf("%s: %g high", c.html, b.H)
+		}
+		for len(b.Lines) == 0 {
+			b = b.Children[0]
+		}
+		if got := b.Lines[0].Y; got != c.want {
+			t.Errorf("%s: the text is at %g, want %g", c.html, got, c.want)
+		}
+	}
+}

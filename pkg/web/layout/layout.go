@@ -897,7 +897,7 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		}
 		shiftBoxContents(b, 0, max(0, contentH-h)/2)
 	}
-	if how := st.AlignContent; how != "" && how != "normal" && (contentH > natural || st.AlignUnsafe) && (st.Display == "block" || st.Display == "inline-block" || st.Display == "list-item") && n.Tag != "button" && !inColumns(st) {
+	if how := st.AlignContent; how != "" && how != "normal" && (contentH > natural || st.AlignUnsafe) && asBlock(st.Display) && n.Tag != "button" && !inColumns(st) {
 		one := tracks{size: []float64{natural}, how: how}
 		shiftBoxContents(b, 0, one.spread(contentH - natural)[0])
 	}

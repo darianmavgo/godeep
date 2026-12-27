@@ -418,7 +418,7 @@ func (e *engine) stretch(b *Box, by float64) {
 		e.layoutAgain(b, b.H+by, -1) // what is in it has taken some of that room already, as with contain: size
 		return
 	}
-	if by > 0 && linesOfParts(b) || e.old && by >= 0 && !b.Anon && deepParts(b) {
+	if by > 0 && (linesOfParts(b) || placesContent(b)) || e.old && by >= 0 && !b.Anon && deepParts(b) {
 		e.layoutAgain(b, b.H+by, -1)
 		return
 	}
@@ -558,6 +558,15 @@ func asBlock(display string) bool {
 		return true
 	}
 	return false
+}
+
+// placesContent reports whether the block b has its content elsewhere than at its top if
+// there is room (align-content).
+func placesContent(b *Box) bool {
+	if b.Anon || b.Style == nil || b.Node == nil || b.Node.Tag == "button" || !asBlock(b.Style.Display) || inColumns(b.Style) {
+		return false
+	}
+	return b.Style.AlignContent != "" && b.Style.AlignContent != "normal"
 }
 
 // blockOfParts reports whether b is a block without a height of its own and
