@@ -10,7 +10,7 @@ n.onnavigatesuccess=(e)=>P("success",e.constructor.name,e.bubbles,E(n.currentEnt
 n.onnavigateerror=(e)=>P("error",e.constructor.name,er(e.error),e.message,sh(e.filename));
 n.oncurrententrychange=(e)=>P("change",e.navigationType,E(e.from),"->",E(n.currentEntry));
 onpopstate=(e)=>P("popstate",e.state,sh(location)); onhashchange=(e)=>P("hashchange",sh(e.oldURL),sh(e.newURL));
-const wait=(t=60)=>new Promise(r=>setTimeout(r,t)); const res=(l,r)=>{r.committed.then(e=>P(l,"committed",E(e)),e=>P(l,"committed bad",er(e)));r.finished.then(e=>P(l,"finished",E(e)),e=>P(l,"finished bad",er(e)))};
+const wait=async(t=60)=>{for(let i=0;i<6;i++)await new Promise(r=>setTimeout(r,t/6))}; /* in turns, for a slow computer */ const res=(l,r)=>{r.committed.then(e=>P(l,"committed",E(e)),e=>P(l,"committed bad",er(e)));r.finished.then(e=>P(l,"finished",E(e)),e=>P(l,"finished bad",er(e)))};
 const all=()=>P("entries",n.entries().map(e=>E(e)+K(e.key)),n.canGoBack,n.canGoForward,history.state);
 onload=async()=>{await wait(); const step=async(l,f)=>{P("== "+l);const r=tr(f);if(r&&r.committed)res(l,r);else if(r!==undefined)P(r);await wait();all()};
  P(E(n.currentEntry),n.activation&&[n.activation.navigationType,E(n.activation.entry),E(n.activation.from)],n.transition);
