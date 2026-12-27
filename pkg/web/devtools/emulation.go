@@ -162,7 +162,7 @@ func (e *emulation) made() *content.Emulation {
 // apply tells the page and the window what e is now.
 func (e *emulation) apply() {
 	n := &e.now
-	e.on = n.NoLocalFonts || n.Metrics || n.Touch > 0 || n.Mouse || n.Media != "" || len(n.Is) > 0 || n.CPUs > 0 || n.NoJS ||
+	e.on = n.TextSize > 0 || n.FixedSize > 0 || n.Families != nil || n.NoLocalFonts || n.Metrics || n.Touch > 0 || n.Mouse || n.Media != "" || len(n.Is) > 0 || n.CPUs > 0 || n.NoJS ||
 		n.Zone != "" || n.Locale != "" || n.Slow > 1 || n.Place != nil ||
 		n.Vision != "" || n.Focus || n.NoBars || n.NoCookies || n.Driven ||
 		e.platform != "" || e.id != (fetch.Identity{})

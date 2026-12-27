@@ -281,7 +281,9 @@ func (p *Page) frameLeads(n *dom.Node, f *frame, page *Page) {
 			t.next = frameTurn{how: "push"}
 		}
 		page.PendingNavReplace, page.pendingNavPush = false, false
+		p.frameWhy = page.pendingWhy
 		p.goFrameFrom(n, to, page.Referral(to, nil))
+		p.frameWhy = ""
 	}
 	if post := page.PendingPost; post != nil && f.page == page {
 		page.PendingPost = nil

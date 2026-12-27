@@ -30,10 +30,11 @@ type network struct {
 
 	mu   sync.Mutex // requests end on goroutines of their own
 	open map[string]*request
-	kept []*request // with a body, the oldest first
-	past func()     // ends "Disable cache"; nil: it's off
-	size int        // of these
-	page string     // the loader of the page shown
+	away map[string]*request // of workers, see ofWorker
+	kept []*request          // with a body, the oldest first
+	past func()              // ends "Disable cache"; nil: it's off
+	size int                 // of these
+	page string              // the loader of the page shown
 
 	lasting lastingBodies
 }
@@ -102,8 +103,8 @@ func (n *network) enable(c *Call) (any, error) {
 	}
 	if n.stop == nil {
 		w := n.s.target.Watch()
-		listens, looks := w.Listen(n.step), w.Networks()
-		n.stop = func() { listens(); looks() }
+		listens, workers, looks := w.Listen(n.step), w.ListenWorkers(n.ofWorker), w.Networks()
+		n.stop = func() { listens(); workers(); looks() }
 	}
 	return nil, nil
 }
@@ -132,7 +133,7 @@ func (n *network) close() {
 	n.fresh(false)
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	n.open, n.kept, n.size = map[string]*request{}, nil, 0
+	n.open, n.away, n.kept, n.size = map[string]*request{}, nil, nil, 0
 	n.lasting.on = false
 }
 
@@ -176,8 +177,9 @@ func (n *network) load(c *Call) (any, error) {
 		FrameID *string `json:"frameId"`
 		URL     string  `json:"url"`
 		Options struct {
-			DisableCache       bool `json:"disableCache"`
-			IncludeCredentials bool `json:"includeCredentials"`
+			DisableCache       bool    `json:"disableCache"`
+			IncludeCredentials bool    `json:"includeCredentials"`
+			LoaderID           *string `json:"loaderId"`
 		} `json:"options"`
 	}
 	if err := c.Bind(&in); err != nil {
@@ -189,12 +191,22 @@ func (n *network) load(c *Call) (any, error) {
 		return nil, invalid("The url must be valid")
 	case u.Scheme != "http" && u.Scheme != "https":
 		return nil, invalid("Unsupported URL scheme")
-	case in.FrameID == nil:
-		return nil, invalid("Parameter frameId must be provided for frame targets")
 	}
-	p := n.s.pageOf(*in.FrameID)
-	if p == nil {
-		return nil, invalid("Frame not found")
+	p := n.s.page
+	if w := n.s.worker(); w != nil {
+		if w.Kind() == "worker" || p == nil {
+			return nil, &Error{Code: serverError, Message: "Target not supported"}
+		}
+	} else {
+		if in.FrameID == nil {
+			return nil, invalid("Parameter frameId must be provided for frame targets")
+		}
+		if p = n.s.siteOf(*in.FrameID); p == nil {
+			return nil, invalid("Frame not found")
+		}
+		if id := in.Options.LoaderID; id != nil && *id != n.s.loaderOf(*in.FrameID) {
+			return nil, invalid("Document identified by loaderId is not current in the frame")
+		}
 	}
 	cache, credentials := "", "same-origin"
 	if in.Options.DisableCache {
@@ -207,15 +219,14 @@ func (n *network) load(c *Call) (any, error) {
 	if err := p.LoadForTools(u, cache, credentials, func(res *fetch.Response, err error) {
 		out := map[string]any{"success": err == nil}
 		if err != nil {
-			out["netErrorName"] = errorText(err)
-			out["netError"] = -2 // net::ERR_FAILED; the name says which one it is
+			name := errorText(err)
+			if bad := (*fetch.StatusError)(nil); errors.As(err, &bad) {
+				name = "net::ERR_HTTP_RESPONSE_CODE_FAILURE"
+			}
+			out["netErrorName"], out["netError"] = name, cmp.Or(netErrors[strings.TrimPrefix(name, "net::ERR_")], -2)
 		}
 		if res != nil {
 			out["httpStatusCode"], out["headers"] = res.StatusCode, joined(res.Header, spelling(res.Protocol))
-			if err != nil && res.StatusCode >= 400 { // it's an answer all the same
-				delete(out, "netErrorName")
-				delete(out, "netError")
-			}
 		}
 		if err == nil {
 			out["stream"] = n.s.stream(res.Body)
@@ -225,6 +236,17 @@ func (n *network) load(c *Call) (any, error) {
 		answer(nil, &Error{Code: serverError, Message: "CSP violation"})
 	}
 	return nil, nil
+}
+
+// netErrors are the numbers of the errors that Gomium has (net/base/net_error_list.h).
+var netErrors = map[string]int{
+	"ABORTED": -3, "ACCESS_DENIED": -10, "ADDRESS_UNREACHABLE": -109, "BAD_SSL_CLIENT_AUTH_CERT": -117, "BLOCKED_BY_CLIENT": -20,
+	"BLOCKED_BY_LOCAL_NETWORK_ACCESS_CHECKS": -385, "BLOCKED_BY_RESPONSE": -27, "CERT_AUTHORITY_INVALID": -202, "CERT_COMMON_NAME_INVALID": -200,
+	"CERT_DATE_INVALID": -201, "CERT_INVALID": -207, "CONNECTION_ABORTED": -103, "CONNECTION_CLOSED": -100, "CONNECTION_FAILED": -104,
+	"CONNECTION_REFUSED": -102, "CONNECTION_RESET": -101, "CONNECTION_TIMED_OUT": -118, "CONTENT_LENGTH_MISMATCH": -354, "EMPTY_RESPONSE": -324,
+	"FAILED": -2, "FILE_NOT_FOUND": -6, "HTTP_RESPONSE_CODE_FAILURE": -379, "INTERNET_DISCONNECTED": -106, "INVALID_HTTP_RESPONSE": -370,
+	"NAME_NOT_RESOLVED": -105, "NETWORK_ACCESS_DENIED": -138, "SSL_PROTOCOL_ERROR": -107, "SSL_VERSION_OR_CIPHER_MISMATCH": -113, "TIMED_OUT": -7,
+	"TOO_MANY_REDIRECTS": -310, "UNSAFE_PORT": -312,
 }
 
 // resourceType is the protocol's Network.ResourceType.
@@ -275,6 +297,9 @@ func typeOfSent(t *fetch.Sent) string {
 func stackTrace(l []fetch.StackFrame) map[string]any {
 	now, later := []any{}, []any{}
 	for _, s := range l {
+		if strings.HasPrefix(s.URL, "data:") { // as V8's StackFrame::buildInspectorObject
+			s.URL = ""
+		}
 		f := map[string]any{"functionName": s.Function, "scriptId": strconv.Itoa(s.Script), "url": s.URL, "lineNumber": s.Line - 1, "columnNumber": s.Column - 1}
 		if s.Async || len(later) > 0 {
 			later = append(later, f)
@@ -418,6 +443,12 @@ func (n *network) response(a *fetch.Answered) map[string]any {
 	safe := "insecure"
 	if u, err := url.Parse(a.URL); err == nil && fetch.Trustworthy(u) {
 		safe = "secure"
+		if u.Scheme == "https" && a.Kept == "" && a.TLS != nil && len(a.TLS.VerifiedChains) == 0 {
+			safe = "insecure" // taken in spite of its certificate
+		}
+	}
+	if a.Given {
+		safe = "unknown"
 	}
 	shown := joined(a.Header, spelling(a.Protocol))
 	if a.Sent != nil { // it's in the event with the extra information
@@ -436,10 +467,14 @@ func (n *network) response(a *fetch.Answered) map[string]any {
 		delete(m, "responseTime")
 		delete(m, "alternateProtocolUsage")
 	}
-	if d := securityDetails(a.TLS, a.Protocol); d != nil {
+	if d := securityDetails(a.TLS, a.Protocol); d != nil && !a.Given {
 		m["securityDetails"] = d
 	}
 	timing(a.Timing, m)
+	if a.Given {
+		delete(m, "remoteIPAddress")
+		delete(m, "remotePort")
+	}
 	if a.By != nil {
 		m["fromServiceWorker"], m["serviceWorkerResponseSource"], m["alternateProtocolUsage"] = true, a.By.Source, "alternativeJobWonWithoutRace"
 		if a.Led { // Blink no longer knows then
@@ -485,6 +520,39 @@ func (n *network) step(step any) {
 		if t.Event == "frameAttached" || t.Event == "frameNavigated" { // a frame begins with an empty document
 			n.s.Event("Network.policyUpdated", map[string]any{})
 		}
+	}
+}
+
+// ofWorker is step for what a worker of the page requests that is a target of its own. Its
+// session hears all but the headers as they went over the wire, which the page's does.
+func (n *network) ofWorker(step any) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	switch t := step.(type) {
+	case *fetch.Sent:
+		if r := n.away[t.ID]; r != nil && t.Redirect != nil {
+			n.extra(r, t.Redirect)
+		}
+		if n.away == nil {
+			n.away = map[string]*request{}
+		}
+		n.away[t.ID] = &request{id: t.ID, sent: t}
+	case *fetch.Answered:
+		if r := n.away[t.ID]; r != nil {
+			n.extra(r, t)
+		}
+	case *fetch.Ended:
+		if r := n.away[t.ID]; r != nil && t.Err != nil && !r.told && r.sent.Wire && !t.Unsent {
+			n.sentExtra(r, joined(r.sent.Header, wire.Spelled))
+		}
+		delete(n.away, t.ID)
+	}
+}
+
+// extraEvent sends an event with extra information, unless the page's session does.
+func (n *network) extraEvent(name string, e map[string]any) {
+	if w := n.s.worker(); w == nil || w.Kind() != "worker" {
+		n.s.Event(name, e)
 	}
 }
 
@@ -589,7 +657,7 @@ func (n *network) sentExtra(r *request, headers any) {
 		}
 		e["clientSecurityState"] = map[string]any{"initiatorIsSecureContext": c.Secure, "initiatorIPAddressSpace": spaceName(c.Space), "localNetworkAccessRequestPolicy": policy}
 	}
-	n.s.Event("Network.requestWillBeSentExtraInfo", e)
+	n.extraEvent("Network.requestWillBeSentExtraInfo", e)
 }
 
 func spaceName(space string) string {
@@ -621,7 +689,7 @@ func (n *network) extra(r *request, a *fetch.Answered) {
 	if site, cross := cookies.TopSite(a.Partition); site != "" {
 		e["cookiePartitionKey"], e["cookiePartitionKeyOpaque"] = partitionKey{site, cross}, false
 	}
-	n.s.Event("Network.responseReceivedExtraInfo", e)
+	n.extraEvent("Network.responseReceivedExtraInfo", e)
 }
 
 func (n *network) answered(r *request, a *fetch.Answered) {

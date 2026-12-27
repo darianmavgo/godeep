@@ -27,7 +27,12 @@ type Watch struct {
 	mu   sync.Mutex
 	next int
 	to   map[int]func(any)
-	some atomic.Bool  // is there anyone
+	some atomic.Bool // is there anyone
+
+	workers     []*func(any) // see ListenWorkers
+	someWorkers atomic.Bool
+	ofWorker    atomic.Bool
+
 	past atomic.Int32 // see PastCache
 
 	networks atomic.Int32 // see Networks
@@ -38,11 +43,12 @@ type Watch struct {
 	holder atomic.Pointer[Holder] // held.go
 	holds  atomic.Int64
 
-	paces   []*pace               // slow.go
-	block   func(u *url.URL) bool // the same
+	paces   []*pace                       // slow.go
+	blocks  map[any]func(u *url.URL) bool // the same; not to be changed
 	network atomic.Pointer[Network]
 	changed chan struct{} // closed when paces are others
 	extra   atomic.Pointer[http.Header]
+	extras  []extraHeaders // what it is made of
 	direct  atomic.Bool
 	first   []*string    // see First
 	begins  []*func(any) // see Begin
@@ -143,10 +149,50 @@ func Tell(ctx context.Context, step any) {
 
 func (w *Watch) tell(step any) {
 	w.mu.Lock()
-	defer w.mu.Unlock()
 	for _, fn := range w.to {
 		fn(step)
 	}
+	w.mu.Unlock()
+	if w.ofWorker.Load() {
+		if o := w.around.Load(); o != nil {
+			o.mu.Lock()
+			defer o.mu.Unlock()
+			for _, fn := range o.workers {
+				(*fn)(step)
+			}
+		}
+	}
+}
+
+// heard reports whether anyone is told of steps.
+func (w *Watch) heard() bool {
+	if w.some.Load() {
+		return true
+	}
+	o := w.around.Load()
+	return o != nil && w.ofWorker.Load() && o.someWorkers.Load()
+}
+
+// ListenWorkers is Listen for what the workers of the pages request that have a Watch of
+// their own.
+func (w *Watch) ListenWorkers(fn func(step any)) (stop func()) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	at := &fn
+	w.workers = append(w.workers, at)
+	w.someWorkers.Store(true)
+	return func() {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		w.workers = slices.DeleteFunc(w.workers, func(l *func(any)) bool { return l == at })
+		w.someWorkers.Store(len(w.workers) > 0)
+	}
+}
+
+// WithWorkerWatch is WithInnerWatch for a worker of a page.
+func WithWorkerWatch(ctx context.Context, w *Watch) context.Context {
+	w.ofWorker.Store(true)
+	return WithInnerWatch(ctx, w)
 }
 
 // Sent is a request on its way, or one that needs none since the answer is kept.
@@ -173,6 +219,7 @@ type Sent struct {
 	Elsewhere bool                 // the site has some in another partition
 	Rule      string               // the ID of the Conditions that it goes under
 	Told      bool                 // it has been told of already, before a service worker left it to the network
+	Visit     string               // Request.Visit
 	Client    *Client              // the page that asks; nil: the browser does
 	asked     Request
 }
@@ -249,6 +296,7 @@ type Answered struct {
 	Led        bool      // here by another answer of a worker
 	Barred     bool      // the page gets nothing of it, only that the request failed
 	By         *ByWorker // the service worker's way to it, nil if there was none
+	Given      bool      // a Holder gave it, and no server
 }
 
 // Came is a part of the body.
@@ -438,7 +486,7 @@ func (t *watched) kind() string {
 	return dest
 }
 
-func (t *watched) on() bool { return t != nil && t.w.some.Load() }
+func (t *watched) on() bool { return t != nil && t.w.heard() }
 
 // asks is told which cookies are looked for, before goes.
 func (t *watched) asks(jar *cookies.CookieJar, r cookies.Asked) {
@@ -501,7 +549,7 @@ func (t *watched) step(method, address string, h http.Header) *Sent {
 	if forRule(t.r.Priority) {
 		page = address
 	}
-	return &Sent{ID: t.id, Document: t.document, Page: page, Frame: t.frame, Kind: t.kind(), Method: method, URL: address, Header: h, Body: t.r.Body,
+	return &Sent{ID: t.id, Visit: t.r.Visit, Document: t.document, Page: page, Frame: t.frame, Kind: t.kind(), Method: method, URL: address, Header: h, Body: t.r.Body,
 		From: t.r.Referrer, By: t.r.By, Priority: t.r.Priority, At: clock.Now(), Gesture: t.kind() == "document" && !t.r.Unasked, asked: t.r}
 }
 
@@ -631,7 +679,7 @@ func (t *watched) heads(res *Response) {
 	}
 	if res.altered { // by who holds it
 		b := *a
-		b.Status, b.StatusText, b.Header = res.StatusCode, res.StatusText, res.Header.Clone()
+		b.Status, b.StatusText, b.Header, b.Given = res.StatusCode, res.StatusText, res.Header.Clone(), res.given
 		a = &b
 	}
 	a.Space = res.local
@@ -691,7 +739,7 @@ func (t *watched) ends(res *Response, err error) {
 		return
 	}
 	t.over = true
-	if !t.w.some.Load() {
+	if !t.w.heard() {
 		return
 	}
 	var status *StatusError

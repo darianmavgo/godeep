@@ -125,7 +125,11 @@ func (r *scripts) announce(w *world) {
 
 // runApart runs a client's script in the world of that name in p.
 func (r *scripts) runApart(a apart, p *content.Page) error {
-	w, err := r.other(p, a.world)
+	find := r.other
+	if a.world == "" {
+		find = func(p *content.Page, _ string) (*world, error) { return r.of(p) }
+	}
+	w, err := find(p, a.world)
 	if err != nil {
 		return err
 	}
@@ -149,14 +153,19 @@ func (r *scripts) runApart(a apart, p *content.Page) error {
 // shown too. It returns what ends that.
 func (r *scripts) addApart(in apart, now bool) (stop func(), err error) {
 	a := &in
-	r.aparts = append(r.aparts, a)
+	stop = func() { r.aparts = slices.DeleteFunc(r.aparts, func(b *apart) bool { return a == b }) }
+	if a.world != "" || a.api {
+		r.aparts = append(r.aparts, a)
+	} else {
+		stop = r.s.target.Watch().First(a.source)
+	}
 	if now && r.s.page != nil {
 		err = r.runApart(*a, r.s.page)
 		for _, w := range r.frames {
 			err = errors.Join(err, r.runApart(*a, w.page))
 		}
 	}
-	return func() { r.aparts = slices.DeleteFunc(r.aparts, func(b *apart) bool { return a == b }) }, err
+	return stop, err
 }
 
 // run runs a script in w. later says that v is a promise of the value.

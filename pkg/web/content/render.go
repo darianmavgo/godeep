@@ -276,6 +276,8 @@ type Page struct {
 	PendingReload     bool
 	holdScroll        bool             // see HoldsScroll
 	pendingNavPush    bool             // PendingNav makes a new entry in any case
+	pendingWhy        string           // the protocol's reason for it
+	frameWhy          string           // that for the frame that is sent somewhere next
 	pendingBy         *fetch.Initiator // who has asked for PendingNav, until Referral says it
 	refresh           refresh
 	loadEnded         bool                     // the load event is over
@@ -336,6 +338,7 @@ type Page struct {
 	soundClock          func() time.Duration
 	videoDecoder        VideoDecoderFunc
 	filePicker          ChooseFilesFunc
+	fileTakers          fileTakers
 	choosing            bool // the dialog is open
 	noVP9               bool
 	tabbedOut           bool               // Tab went past the end of this page, which is in a frame
@@ -426,6 +429,8 @@ type Page struct {
 	dropper             func()     // ends the picking of a color; see openDropper
 	lead                leading    // whether it may send the whole tab elsewhere
 	hidden              bool       // see SetHidden
+	frozen              bool       // see Freeze
+	finding             *finding   // see Find
 	behind              bool       // what SetHidden was last told
 	quiet, away         bool       // see quietAway and frameAway
 	unshownFrame        bool       // see setUnshown
@@ -470,6 +475,7 @@ type Page struct {
 	typed               typeahead
 	boxDirty            bool
 	frameDirty          bool
+	looks               int // see Drawn
 	dirtyWhy            string
 	retexted            []*dom.Node // what TextChanged was told of since the last styles
 	rekidded            []*dom.Node // what KidsChanged was told of since then
@@ -541,7 +547,7 @@ type Page struct {
 	timingMu                              sync.Mutex
 	downloads                             []download // that the scripts have yet to be told of
 	seen                                  seen
-	flash               flashing
+	flash                                 flashing
 	shifts                                shifts
 	told                                  map[string]toldOf // the downloads that the scripts were told of
 	fontsComing                           int
@@ -733,9 +739,10 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 				InitiatorOrigin: navOrigin,
 				Unasked:         alone,
 				Cache:           again,
+				Visit:           opt.Visit,
 			})
 		} else {
-			res, err = f.Do(ask, fetch.Request{Method: http.MethodGet, URL: abs, Cache: opt.Cache})
+			res, err = f.Do(ask, fetch.Request{Method: http.MethodGet, URL: abs, Cache: opt.Cache, Visit: opt.Visit})
 		}
 		came.in.end(res, err)
 		dur := time.Since(start)
@@ -780,7 +787,7 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 			page.PrependNetwork(docEntry)
 		}
 		nextURL := ""
-		if page != nil && loadErr == nil && ctx.Err() == nil && hop < maxClientRedirects {
+		if page != nil && loadErr == nil && ctx.Err() == nil && hop < maxClientRedirects && opt.Begins == nil { // else who shows it does that
 			nextURL = page.initialClientRedirect()
 		}
 		if nextURL == "" {
@@ -1515,7 +1522,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 
 	// Frames need the engine too, also those of a page that may have no scripts,
 	// which then runs none (p.noJS).
-	needsJS := hasJS || len(staticIframes) > 0 || (!opt.NoJS && (namesRules(opt.Header, opt.IframeDepth) || autofocuses(doc) || autoplays(doc)))
+	needsJS := hasJS || !opt.NoJS && out.inspected != nil && out.inspected.in.waits() || len(staticIframes) > 0 || (!opt.NoJS && (namesRules(opt.Header, opt.IframeDepth) || autofocuses(doc) || autoplays(doc)))
 	if a != nil && !needsJS {
 		out.onLive = opt.OnLive
 		var ok bool

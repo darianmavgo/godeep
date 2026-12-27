@@ -34,7 +34,7 @@ func (f *Fetcher) head(meta reqMeta, resp *http.Response) *Response {
 		_, res.StatusText, _ = strings.Cut(resp.Status, " ")
 	}
 	if c := meta.held; c != nil {
-		res.altered, res.kept = c.altered, c.used && !c.altered
+		res.altered, res.given, res.kept = c.altered, c.given, c.used && !c.altered
 	}
 	if meta.crossing != nil {
 		res.Type, res.Leads = meta.crossing.kind(), meta.crossing.leads

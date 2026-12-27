@@ -36,6 +36,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
@@ -281,6 +282,8 @@ type Session struct {
 
 	queueMu sync.Mutex
 	queue   []order
+	then    []func()    // for the end of show: what the page did before that, once its worlds are told
+	waits   *time.Timer // while the queue is for the page that comes; see holds
 	// One connection has the sessions of several targets (see target.go). The first
 	// is root of all; the messages of the others name theirs.
 	root    *Session
@@ -382,6 +385,13 @@ func (s *Session) begin() {
 	})
 }
 
+// held reports whether the target waits for Resume.
+func (s *Session) held() bool {
+	s.root.mu.Lock()
+	defer s.root.mu.Unlock()
+	return s.resume != nil
+}
+
 // Resume lets the target go on, if it was held for the client.
 func (s *Session) Resume() {
 	r := s.root
@@ -450,6 +460,14 @@ func (s *Session) show(p *content.Page) {
 		if f := s.parts[name].Page; f != nil {
 			s.guard(name, func() { f(p) })
 		}
+	}
+	then := s.then
+	s.then = nil
+	for _, f := range then {
+		f()
+	}
+	if p != nil {
+		s.resumes()
 	}
 }
 

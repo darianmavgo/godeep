@@ -457,6 +457,7 @@ type how struct {
 	Await   bool    `json:"awaitPromise"`
 	Pure    bool    `json:"throwOnSideEffect"`
 	API     bool    `json:"includeCommandLineAPI"`
+	Gesture bool    `json:"userGesture"`
 	Unique  *string `json:"uniqueContextId"`
 }
 
@@ -511,6 +512,9 @@ func (r *scripts) evaluate(c *Call) (result any, err error) {
 	e := w.do(in.Silent || in.Pure, time.Duration(in.Timeout*float64(time.Millisecond)), func(ctx context.Context) {
 		if in.API {
 			defer r.lend(ctx, w)()
+		}
+		if in.Gesture && w.page != nil {
+			w.page.Use()
 		}
 		if in.Pure && w.own != nil {
 			failed = w.in.Changes() // what it says would be of the page
@@ -608,6 +612,9 @@ func (r *scripts) callFunctionOn(c *Call) (result any, err error) {
 		if f, _, failed = w.run(ctx, "("+in.Function+")", false); failed != nil {
 			as = idOnly
 			return
+		}
+		if in.Gesture && w.page != nil {
+			w.page.Use()
 		}
 		if notFunction = !f.IsCallable(); !notFunction {
 			call := func() (value.Value, error) { return w.in.Call(ctx, f, this, args) }

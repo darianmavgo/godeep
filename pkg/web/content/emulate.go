@@ -52,6 +52,9 @@ type Emulation struct {
 	NoCookies bool   // document.cookie knows none
 	Driven    bool   // navigator.webdriver tells that a program works the page
 
+	TextSize, FixedSize int               // of text without a size, and of monospace; 0: as the person has it
+	Families            map[string]string // the fonts that words such as "serif" stand for; "": that of text without any
+
 	NoLocalFonts bool // a font rule finds no installed font: for fonts asked for from now on
 }
 
@@ -237,8 +240,18 @@ const slowest = 5 * time.Second
 // emulates makes e that of p, without telling its scripts.
 func (p *Page) emulates(e *Emulation) {
 	p.emu = emulated{Emulation: e, media: e.media()}
+	p.genericFonts()
 	p.display = Display{}
 	p.shownAs.Store(nil)
+}
+
+// genericFonts has the page's fonts stand for the words that a client says.
+func (p *Page) genericFonts() {
+	var is map[string]string
+	if p.emu.Emulation != nil {
+		is = p.emu.Families
+	}
+	p.fonts.SetGeneric(is)
 }
 
 // startsAs is emulates for a page that is being made: opt says what the window is like.

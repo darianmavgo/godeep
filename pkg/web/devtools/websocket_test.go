@@ -125,10 +125,13 @@ func (t *tab) untilDone() {
 	}
 }
 
+var socketScript = regexp.MustCompile("\"scriptId\":\"\\d+\"")
+
 // socketEvents is what Chromium 162.0.8227 told of the same page and answers, as
 // kind and what follows its times and the socket's number.
+// The calls that led to the socket are written by hand, as V8 numbers them.
 var socketEvents = []string{
-	`Created {"initiator":{"stack":{"callFrames":[{"columnNumber":41,"functionName":"","lineNumber":2,"scriptId":"0","url":"AT/?go"}]},"type":"script"},"url":"WS/s"}`,
+	`Created {"initiator":{"stack":{"callFrames":[{"columnNumber":41,"functionName":"","lineNumber":2,"scriptId":"N","url":"AT/?go"},{"columnNumber":9,"functionName":"run","lineNumber":2,"scriptId":"N","url":"AT/?go"},{"columnNumber":8,"functionName":"all","lineNumber":6,"scriptId":"N","url":"AT/?go"},{"columnNumber":21,"functionName":"","lineNumber":13,"scriptId":"N","url":"AT/?go"}]},"type":"script"},"url":"WS/s"}`,
 	`WillSendHandshakeRequest`,
 	`HandshakeResponseReceived`,
 	`FrameSent {"response":{"mask":true,"opcode":1,"payloadData":"héllo"}}`,
@@ -215,6 +218,7 @@ func TestWebSockets(t *testing.T) {
 			delete(p, "requestId")
 			delete(p, "timestamp")
 			text, _ := json.Marshal(p)
+			text = socketScript.ReplaceAll(text, []byte("\"scriptId\":\"N\""))
 			line := kind + " " + strings.NewReplacer(site.at, "AT", "ws"+strings.TrimPrefix(site.at, "http"), "WS").Replace(string(text))
 			if i := len(got); i < len(socketEvents) && !strings.Contains(socketEvents[i], " ") {
 				line = kind

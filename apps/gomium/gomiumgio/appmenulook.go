@@ -18,6 +18,8 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
+
+	"godeep/pkg/web/content"
 )
 
 // How the menu under ⋮ looks (ActionAppMenu, Chromium's kAppMenuGlowUp): a field
@@ -86,7 +88,7 @@ func (w *Window) appFieldEvents(gtx layout.Context, take func(i int), shut func(
 	m := &w.menu
 	find := func() {
 		q := m.input.Text()
-		if len(foldAll(q)) == 0 {
+		if len(content.Fold(q)) == 0 {
 			if m.found {
 				m.found = false
 				m.put(m.all)

@@ -211,6 +211,11 @@ func (t *toolsView) Reload(anew bool) {
 	})
 }
 
+// Close is devtools.Closer's: the page may still ask to stay.
+func (t *toolsView) Close() {
+	t.tell(func(layout.Context) { t.of.win.closeTab(t.of.win.tabOf(t.of.seat)) })
+}
+
 // ID names the tab for the tools, as those of other tabs know it.
 func (t *toolsView) ID() string { return t.of.seat.ID() }
 

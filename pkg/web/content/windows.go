@@ -502,9 +502,11 @@ func (p *Page) openWindow(to, name string, apart bool, from Referral, post *Form
 			post.InPlace = p.inPlace()
 			p.leadsAnew()
 			p.PendingPost = post
+			p.tellGoes("formSubmissionPost", post.URL)
 		} else if to != "" {
 			p.leadsAnew()
 			p.PendingNav, p.PendingNavReplace, p.pendingBy = to, p.inPlace(), p.initiatedBy(nil)
+			p.tellGoes("scriptInitiated", to)
 		}
 		return thisWindow
 	case "", "_blank", "_new":
@@ -646,7 +648,11 @@ func (p *Page) elsewhere(n *dom.Node, target, to string, post *FormSubmission) b
 			if post != nil {
 				p.postFrame(in, post)
 			} else {
+				if p.frameWhy = "anchorClick"; n.Tag == "form" {
+					p.frameWhy = "formSubmissionGet"
+				}
 				p.goFrameFrom(in, to, from)
+				p.frameWhy = ""
 			}
 		}
 		if n.Tag == "form" && p.Runtime != nil {

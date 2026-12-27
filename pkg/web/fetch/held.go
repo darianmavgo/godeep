@@ -114,6 +114,7 @@ type chain struct {
 	want    *bool
 	used    bool // old is the answer
 	altered bool // the answer isn't a server's
+	given   bool // nor is anything of its body
 	now     Held // of this hop
 }
 
@@ -223,7 +224,7 @@ func (c *chain) ask(r *http.Request, cookie func(*url.URL) string, from *url.URL
 		return r, nil, ch.Err
 	}
 	if ch.Answer != nil {
-		c.altered = true
+		c.altered, c.given = true, true
 		return r, ch.Answer.response(r), nil
 	}
 	if ch.URL == nil && ch.Method == "" && ch.Body == nil && !ch.Headers {
@@ -375,6 +376,7 @@ func (c *chain) answered(asked, r *http.Request, resp *http.Response, raw http.H
 			_ = resp.Body.Close()
 		}
 	} else {
+		c.given = true
 		end()
 	}
 	return out, nil

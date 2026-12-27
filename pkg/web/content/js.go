@@ -3754,6 +3754,14 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "squeeze":
 		return p.squeezeHost(a[1:]), nil
+	case "dataFetched": // for the developer tools
+		if by := p.initiatedBy(nil); by != nil && len(a) > 2 {
+			ref := fmt.Sprint(a[1])
+			if res, err := fetch.Data(ref); err == nil {
+				p.tellData(p.ctxOrBG(), ref, res.Body, by, p.Base, "empty", a[2] == true)
+			}
+		}
+		return nil, nil
 	case "fetchAbort":
 		if len(a) > 1 {
 			id := toIntAny(a[1])
@@ -4045,6 +4053,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 				p.PendingNav, p.pendingBy = target, p.initiatedBy(nil)
 				p.PendingNavReplace = len(a) == 2 && p.inPlace() // with a third it is a link's
 				p.pendingNavPush = len(a) > 2
+				if len(a) == 2 || a[2] == "link" {
+					p.tellGoes("anchorClick", target)
+				} else {
+					p.tellGoes("scriptInitiated", target)
+				}
 			}
 		}
 		return nil, nil
@@ -4108,12 +4121,14 @@ func (p *Page) hostCall(a []any) (any, error) {
 				p.leadsAnew()
 				p.PendingNav, p.pendingBy = target, p.initiatedBy(nil)
 				p.PendingNavReplace = true
+				p.tellGoes("scriptInitiated", target)
 			}
 		}
 		return nil, nil
 	case "reload":
 		p.leadsAnew()
 		p.PendingReload = true
+		p.tellGoes("reload", p.URL)
 		return nil, nil
 	case "resetForm":
 		if len(a) > 1 && p.JSDOM != nil {
@@ -4307,6 +4322,8 @@ func (p *Page) takeDirty() bool {
 	}
 	if !changed {
 		p.dirtyWhy = ""
+	} else {
+		p.looks++
 	}
 	return changed
 }
@@ -4407,7 +4424,12 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 	if p.Base != nil {
 		u = fetch.Resolve(p.Base, u)
 	}
-	if u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "blob" && u.Scheme != "data" {
+	switch u.Scheme {
+	case "http", "https", "blob", "data":
+	default:
+		if u.Scheme == "file" && p.files {
+			break // no page of a site gets there
+		}
 		p.Runtime.Post(fireLoad)
 		return
 	}
@@ -4417,7 +4439,8 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 	}
 	turn := p.sent(n)
 	p.notLazy(n)
-	why := "scriptInitiated"
+	why := cmp.Or(p.frameWhy, "scriptInitiated")
+	p.frameWhy = ""
 	if post == nil {
 		p.dontSend(nil, n)
 	} else {

@@ -354,6 +354,14 @@ func (r *targets) look(w *watch) {
 	}
 }
 
+// waits reports whether a watcher wants to have what comes before its first script. A
+// document without one gets its engine for that.
+func (r *targets) waits() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.ContainsFunc(r.by, func(w *watch) bool { return w.Wait })
+}
+
 // visits notes that a page of origin is in the tab.
 func (r *targets) visits(origin string) {
 	if r.top != nil {

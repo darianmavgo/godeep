@@ -4360,7 +4360,7 @@
       return true;
     }
     if (to.includes("#") && to.split("#")[0] === g.location.href.split("#")[0] && (!el.target || el.target === "_self") && !el.hasAttribute("download")) _int.__goToHash(to.slice(to.indexOf("#")), idOf(el), user);
-    else if (typeof __host === "function" && __host("follow", idOf(el), to) !== true && !_int.__leads(to, idOf(el), user)) __host("navigate", to, true);
+    else if (typeof __host === "function" && __host("follow", idOf(el), to) !== true && !_int.__leads(to, idOf(el), user)) __host("navigate", to, "link");
     return true;
   };
 
@@ -5960,6 +5960,7 @@
     _int.__timeVisible(v ? "hidden" : "visible", tell ? __now() : 0);
     if (tell) _int.__dispatchTo(g.document, new g.Event("visibilitychange", { bubbles: true }));
   };
+  _int.__freezes = (v) => { _int.__dispatchTo(g.document, new g.Event(v ? "freeze" : "resume")); };
   _int.__setReadyState = (s, noScripts) => { _int.__readyState = s; _int.__noScripts = !!noScripts; };
   // __parsed: the document is all there, the scripts with defer come next.
   _int.__parsed = () => {

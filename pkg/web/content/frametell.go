@@ -27,6 +27,8 @@ type FrameStep struct {
 	Loader string
 	Info   FrameInfo // of frameNavigated and documentOpened
 	At     time.Time
+	Delay  time.Duration      // of frameScheduledNavigation
+	Stack  []fetch.StackFrame // of frameAttached: the script that made it
 }
 
 // FrameInfo is what a frame shows.
@@ -68,6 +70,27 @@ func (p *Page) tellSelf(event, why, address string) {
 	p.tellFrame(FrameStep{Event: event, Frame: p.FrameID(), Why: why, URL: address})
 }
 
+// isTab reports whether p is what a tab, or another target, shows, and in no frame of another page's.
+func (p *Page) isTab() bool { return p.outer == nil }
+
+// tellGoes tells that p is sent to the address to. The browser takes it there; of a page in
+// a frame the one around it tells.
+func (p *Page) tellGoes(why, to string) {
+	p.pendingWhy = why
+	if !p.isTab() {
+		return
+	}
+	if at, err := p.Resolve(to); err == nil {
+		to = at
+	}
+	first, second := "frameScheduledNavigation", "frameRequestedNavigation"
+	if strings.HasPrefix(why, "form") {
+		first, second = second, first
+	}
+	p.tellSelf(first, why, to)
+	p.tellSelf(second, why, to)
+}
+
 // framedIn is the frame of the iframe n, which begins with this if it is new.
 func (p *Page) framedIn(n *dom.Node) *frameRecord {
 	r := p.framed[n]
@@ -81,7 +104,7 @@ func (p *Page) framedIn(n *dom.Node) *frameRecord {
 		if f := p.frames[n]; f != nil && f.name != nil && f.name.target == nil {
 			f.name.id = r.id
 		}
-		p.tellFrame(FrameStep{Event: "frameAttached", Frame: r.id, Parent: p.FrameID()})
+		p.tellFrame(FrameStep{Event: "frameAttached", Frame: r.id, Parent: p.FrameID(), Stack: p.stackNow()})
 	}
 	return r
 }
@@ -98,7 +121,7 @@ func (p *Page) FrameIn(n *dom.Node) string {
 // protocol's reason for it.
 func (p *Page) frameBegins(n *dom.Node, address, why string) (loader string) {
 	r := p.framedIn(n)
-	kind := "differentDocument"
+	kind, asked := "differentDocument", why == toolsSend
 	if f := p.frames[n]; f != nil && f.name != nil {
 		switch f.name.trail.next.how {
 		case "reload":
@@ -115,19 +138,57 @@ func (p *Page) frameBegins(n *dom.Node, address, why string) (loader string) {
 	tell := func(event, why string) {
 		p.tellFrame(FrameStep{Event: event, Frame: r.id, Why: why, URL: address, Loader: r.loader})
 	}
-	if again && !r.far {
+	form := strings.HasPrefix(why, "form")
+	if again && !r.far && !form && !asked {
 		tell("frameScheduledNavigation", why)
 	}
-	tell("frameRequestedNavigation", why)
-	if r.far || !again && blankOf(n) != "" && n.Get("srcdoc") == "" {
-		return r.loader // told by the other target; or it is there already
+	if !asked {
+		tell("frameRequestedNavigation", why)
+	}
+	if again && !r.far && form {
+		tell("frameScheduledNavigation", why)
+	}
+	if r.far { // the target that shows it until now has the rest
+		if sub := p.FramePage(n); sub != nil {
+			p = sub
+		} else {
+			return r.loader
+		}
+	} else if !again && blankOf(n) != "" && n.Get("srcdoc") == "" {
+		return r.loader // it is there already
 	}
 	tell("frameStartedNavigating", kind)
 	tell("frameStartedLoading", "")
-	if again {
+	if again && !asked {
 		tell("frameClearedScheduledNavigation", "")
 	}
 	return r.loader
+}
+
+// toolsSend is the reason that frameBegins has for GoFrame: no page asks for it.
+const toolsSend = "tools"
+
+// GoFrame sends the frame id, in p or in a frame of p, to an address, for the developer
+// tools. loader names the load, or is empty if the document stays. ok is false if there is
+// no such frame.
+func (p *Page) GoFrame(id, to string) (loader string, ok bool) {
+	for n, r := range p.framed {
+		if r.id == id && p.EnsureJS() == nil {
+			before := r.loader
+			p.frameWhy = toolsSend
+			p.goFrameFrom(n, to, Referral{})
+			if p.frameWhy = ""; r.loader != before {
+				loader = r.loader
+			}
+			return loader, true
+		}
+		if sub := p.FramePage(n); sub != nil && !r.far {
+			if loader, ok = sub.GoFrame(id, to); ok {
+				return loader, true
+			}
+		}
+	}
+	return "", false
 }
 
 // frameShows notes that a load of the iframe n has brought a document. src.url is where
@@ -137,17 +198,24 @@ func (p *Page) frameShows(n *dom.Node, src frameSource, failed bool) {
 	if r == nil || src.loader == "" {
 		return
 	}
-	if was := p.FramePage(n); was != nil && !r.far {
-		p.partsGone(was)
+	if was := p.FramePage(n); was != nil {
+		if p.partsGone(was, r.far); !r.far {
+			p.frames[n].engineGone()
+		}
 	}
 	blank := blankAddress(src.url) != ""
 	r.src = src.url
 	r.info = FrameInfo{Loader: src.loader, URL: src.url, Mime: "text/html", Origin: src.origin}
-	if p.opaque || sandboxed(n) || src.origin == "" || src.origin == "null" {
+	switch {
+	case p.opaque || sandboxed(n):
+		r.info.Origin = "://"
+	case src.inherits && p.files || !src.inherits && fetch.SchemeOf(src.url) == "file":
+		r.info.Origin = "file://"
+	case src.origin == "" || src.origin == "null":
 		r.info.Origin = "://"
 	}
 	switch u := src.url; {
-	case src.inherits && !blank && src.markup != "" && n.Get("srcdoc") != "":
+	case src.inherits && n.HasAttr("srcdoc") && (n.Get("srcdoc") == "" || !blank && src.markup != ""):
 		r.info.URL = aboutSrcdoc
 	case src.answer != nil:
 		r.info.Mime = mimeOf(src.answer.Header, "text/plain")
@@ -210,8 +278,10 @@ func (p *Page) FramesTold() {
 
 func (p *Page) frameLeft(n *dom.Node, r *frameRecord) {
 	p.tellFrame(FrameStep{Event: "frameSubtreeWillBeDetached", Frame: r.id})
-	if sub := p.FramePage(n); sub != nil && !r.far {
-		p.partsGone(sub)
+	if sub := p.FramePage(n); sub != nil && r.far {
+		sub.apartGone(sub)
+	} else if sub != nil {
+		p.partsGone(sub, false)
 	}
 	delete(p.framed, n)
 	p.tellFrame(FrameStep{Event: "frameDetached", Frame: r.id, Why: "remove"})
@@ -275,16 +345,38 @@ func (p *Page) withFrameLoad(ctx context.Context, n *dom.Node) context.Context {
 	return fetch.WithFrame(ctx, r.id, "")
 }
 
-// partsGone tells that the frames in sub, a frame's page, go with it.
-func (p *Page) partsGone(sub *Page) {
+// partsGone tells that the frames in sub, a frame's page, go with it. far: sub is what
+// another target shows, which is told instead of that of p.
+func (p *Page) partsGone(sub *Page, far bool) {
+	if far {
+		p = sub
+	}
 	for _, n := range sub.framesInOrder() {
 		r := sub.framed[n]
-		if in := sub.FramePage(n); in != nil && !r.far {
-			p.partsGone(in)
+		if in := sub.FramePage(n); in != nil {
+			p.partsGone(in, r.far)
 		}
 		p.tellFrame(FrameStep{Event: "frameDetached", Frame: r.id, Why: "remove"})
 	}
 	sub.framed = nil
+}
+
+// apartGone tells that p goes, which is what a target shows, with the frames in it that are
+// targets too: the browser tells of those, and nobody of the others. in is p, or a frame's
+// page in it.
+func (p *Page) apartGone(in *Page) {
+	for _, n := range in.framesInOrder() {
+		r, sub := in.framed[n], in.FramePage(n)
+		if r.far {
+			if sub != nil {
+				sub.apartGone(sub)
+			}
+			p.tellFrame(FrameStep{Event: "frameDetached", Frame: r.id, Why: "remove"})
+		} else if sub != nil {
+			p.apartGone(sub)
+		}
+	}
+	in.framed = nil
 }
 
 // framesInOrder is the frames as they came, which is the order that Chromium has too.

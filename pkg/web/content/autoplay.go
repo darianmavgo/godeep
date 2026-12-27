@@ -156,12 +156,17 @@ func (p *Page) use1() {
 	p.uses.Add(1)
 }
 
+// Use is as if the person had just used p, for the developer tools.
+func (p *Page) Use() {
+	p.use1()
+	p.pass(p.origin)
+}
+
 // touched notes that the user has clicked or pressed a key in the page. That
 // counts for the pages around it, and for all of its origin in the tab.
 func (p *Page) touched() {
 	p.excused()
-	p.use1()
-	p.pass(p.origin)
+	p.Use()
 }
 
 func (p *Page) pass(origin string) {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"hash/fnv"
 	"io"
+	"maps"
 	"math"
 	"math/rand/v2"
 	"net/http"
@@ -32,16 +33,31 @@ type Conditions struct {
 	Up      float64
 }
 
-// Emulate has the requests of the tab go as the first of rules says that is for them.
-// Those that have been slowed already go on as it says now. Kept answers aren't slowed.
-func (w *Watch) Emulate(rules []Conditions) {
+// Emulate has the requests of the tab go as the first rule says that is for them. rules are
+// those of by, in the place of what they had; those of who came first come first.
+// Requests that have been slowed already go on as it says now. Kept answers aren't slowed.
+func (w *Watch) Emulate(by any, rules []Conditions) {
 	var now []*pace
 	for _, c := range rules {
-		now = append(now, newPace(c))
+		p := newPace(c)
+		p.by = by
+		now = append(now, p)
 	}
 	w.mu.Lock()
-	old := w.paces
-	w.paces = now
+	at, old := len(w.paces), []*pace(nil)
+	if i := slices.IndexFunc(w.paces, func(p *pace) bool { return p.by == by }); i >= 0 {
+		at = i
+	}
+	rest := slices.Clone(w.paces[:at])
+	rest = append(rest, now...)
+	for _, p := range w.paces[at:] {
+		if p.by == by {
+			old = append(old, p)
+		} else {
+			rest = append(rest, p)
+		}
+	}
+	w.paces = rest
 	if w.changed != nil {
 		close(w.changed)
 		w.changed = nil
@@ -52,11 +68,37 @@ func (w *Watch) Emulate(rules []Conditions) {
 	}
 }
 
-// Block has the requests of the tab, but not those for documents, fail that block says so of.
-func (w *Watch) Block(block func(u *url.URL) bool) {
+// Block has the requests of the tab, but not those for documents, fail that the block of
+// anyone says so of. That of by is block from now on, or none.
+func (w *Watch) Block(by any, block func(u *url.URL) bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.block = block
+	blocks := maps.Clone(w.blocks)
+	if delete(blocks, by); block != nil {
+		if blocks == nil {
+			blocks = map[any]func(*url.URL) bool{}
+		}
+		blocks[by] = block
+	}
+	w.blocks = blocks
+}
+
+// blocker is what says whether an address is blocked, or nil.
+func (w *Watch) blocker() func(*url.URL) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	blocks := w.blocks
+	if len(blocks) == 0 {
+		return nil
+	}
+	return func(u *url.URL) bool {
+		for _, block := range blocks {
+			if block(u) {
+				return true
+			}
+		}
+		return false
+	}
 }
 
 func (w *Watch) paceFor(u *url.URL) *pace {
@@ -76,9 +118,7 @@ func (t *watched) refuses() bool {
 	case "document", "iframe", "frame", "object", "embed":
 		return false
 	}
-	t.w.mu.Lock()
-	block := t.w.block
-	t.w.mu.Unlock()
+	block := t.w.blocker()
 	if block == nil {
 		return false
 	}
@@ -100,9 +140,7 @@ func (t *watched) blocked() {
 
 // passes is allow, and that the developer tools don't block where an answer leads.
 func (t *watched) passes(allow func(*url.URL) error) func(*url.URL) error {
-	t.w.mu.Lock()
-	block := t.w.block
-	t.w.mu.Unlock()
+	block := t.w.blocker()
 	if block == nil || t.kind() == "document" || inFrame(t.r.Dest) {
 		return allow
 	}
@@ -270,6 +308,7 @@ const packet = 1500
 // pace shares out what goes through the connection that Conditions say, a packet of
 // each request in turn (network::ThrottlingNetworkInterceptor).
 type pace struct {
+	by any // who asked for it
 	Conditions
 	begun    time.Time
 	down, up lane
@@ -580,13 +619,29 @@ func (w *Watch) paceAndChange(u *url.URL) (*pace, <-chan struct{}) {
 }
 
 // AddHeaders has all requests of the tab carry these too, instead of what they have
-// under the same names, but not those that workers make.
-func (w *Watch) AddHeaders(h http.Header) {
-	if len(h) == 0 {
+// under the same names, but not those that workers make. They are those of by, in the
+// place of what they had.
+func (w *Watch) AddHeaders(by any, h http.Header) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.extras = slices.DeleteFunc(slices.Clone(w.extras), func(e extraHeaders) bool { return e.by == by })
+	if len(h) > 0 {
+		w.extras = append(w.extras, extraHeaders{by, h})
+	}
+	if len(w.extras) == 0 {
 		w.extra.Store(nil)
 		return
 	}
-	w.extra.Store(&h)
+	all := http.Header{}
+	for _, e := range w.extras {
+		maps.Copy(all, e.h)
+	}
+	w.extra.Store(&all)
+}
+
+type extraHeaders struct {
+	by any
+	h  http.Header
 }
 
 // WithAddedHeaders is h with those of AddHeaders for a request with ctx for dest: h

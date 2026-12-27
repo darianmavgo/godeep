@@ -749,6 +749,7 @@
       if (req._r.blob) return blobAnswer(req, by);
       b = dataURL(url);
       if (!b) throw new TypeError("Failed to fetch");
+      host("dataFetched", url, by === "xmlhttprequest");
       return received(b, { status: 200, statusText: "OK", headers: b.type ? { "content-type": b.type } : {}, url });
     }
     // The request goes out before the script goes on, unless its body is a stream.
@@ -954,6 +955,7 @@
         if (req._r.blob) resp = blobAnswer(req, "xmlhttprequest");
         else if (url.startsWith("data:")) {
           const b = dataURL(url);
+          if (b) host("dataFetched", url, true);
           resp = b && received(b, { status: 200, statusText: "OK", headers: b.type ? { "content-type": b.type } : {}, url });
         } else {
           const b = req._body, start = performance.now();

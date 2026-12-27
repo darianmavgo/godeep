@@ -2,8 +2,10 @@ package devtools
 
 import (
 	"cmp"
+	"errors"
 	"net/url"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -27,7 +29,9 @@ type lifecycle struct {
 	main   *stages
 	frames []*stages                              // as they came
 	early  map[*content.Page][]*content.FrameStep // of pages that the tab doesn't show yet
+	keeps  bool                                   // those of page too, until the client knows its worlds
 	going  *going
+	holds  string // the request whose page the commands wait for
 }
 
 // stages is how far a document is, that of the page or of a frame.
@@ -61,7 +65,7 @@ func newLifecycle(s *Session) Part {
 	l := &lifecycle{s: s}
 	l.main = l.document(s.FrameID(), s.LoaderID(), nil)
 	if s.page != nil {
-		l.of(s.page)
+		l.of(s.page, false)
 	}
 	return Part{
 		Commands: Commands{
@@ -180,8 +184,8 @@ func (l *lifecycle) framed(id string) *stages {
 	return nil
 }
 
-// of has l follow p.
-func (l *lifecycle) of(p *content.Page) {
+// of has l follow p, with then once its worlds are told.
+func (l *lifecycle) of(p *content.Page, then bool) {
 	if l.stop != nil {
 		l.stop()
 		l.stop = nil
@@ -191,12 +195,31 @@ func (l *lifecycle) of(p *content.Page) {
 	l.forget()
 	was, loader := l.main, l.s.LoaderID()
 	l.main, l.page = l.document(l.s.FrameID(), loader, was.pending), p
-	early := l.early[p]
-	l.early = nil
-	if p == nil {
+	if l.early = map[*content.Page][]*content.FrameStep{p: l.early[p]}; p == nil {
+		l.early, l.keeps = nil, false
 		return
 	}
 	d := l.main
+	if l.told {
+		d.event(content.LifeStep{Name: "init", At: time.Now()})
+	}
+	if l.keeps = then; then {
+		l.s.then = append(l.s.then, func() {
+			l.mu.Lock()
+			defer l.mu.Unlock()
+			if l.main == d {
+				l.catchUp(p, d)
+			}
+		})
+		return
+	}
+	l.catchUp(p, d)
+}
+
+// catchUp tells what p, whose document is d, did before l followed it, with mu.
+func (l *lifecycle) catchUp(p *content.Page, d *stages) {
+	early := l.early[p]
+	l.early, l.keeps = nil, false
 	steps, stop := p.WatchLife(func(s content.LifeStep) {
 		l.mu.Lock()
 		defer l.mu.Unlock()
@@ -205,9 +228,6 @@ func (l *lifecycle) of(p *content.Page) {
 		}
 	})
 	l.stop = stop
-	if l.told {
-		d.event(content.LifeStep{Name: "init", At: time.Now()})
-	}
 	for _, t := range early { // among the page's own, in the order that they came
 		upTo := map[string]string{"domContentEventFired": "DOMContentLoaded", "loadEventFired": "load"}[t.Event]
 		for len(steps) > 0 && (steps[0].At.Before(t.At) || steps[0].Name == upTo) {
@@ -222,7 +242,7 @@ func (l *lifecycle) of(p *content.Page) {
 }
 
 func (l *lifecycle) shows(p *content.Page) {
-	l.of(p)
+	l.of(p, true)
 	l.mu.Lock()
 	g := l.going
 	l.going = nil
@@ -333,9 +353,9 @@ func (l *lifecycle) step(step any) {
 	switch e := step.(type) {
 	case *content.FrameStep:
 		switch {
-		case e.Of == l.page:
+		case e.Of == l.page && !l.keeps:
 			l.inFrame(e)
-		case l.told:
+		case l.told || l.keeps && e.Of == l.page:
 			if l.early == nil {
 				l.early = map[*content.Page][]*content.FrameStep{}
 			}
@@ -356,9 +376,16 @@ func (l *lifecycle) step(step any) {
 	case *fetch.Answered:
 		if g != nil && g.id == e.ID && (e.Status < 300 || e.Status > 399 || e.Header.Get("Location") == "") {
 			l.going = nil
+			if e.Status != 204 && e.Status != 205 { // which leave the page as it is
+				l.s.holds()
+				l.holds = e.ID
+			}
 			g.answer(l.gone(e.ID))
 		}
 	case *fetch.Ended:
+		if e.Err != nil && e.ID == l.holds {
+			l.s.resumes()
+		}
 		if g != nil && g.id == e.ID && e.Err != nil {
 			l.going = nil
 			g.answer(map[string]any{"frameId": l.s.FrameID(), "loaderId": e.ID, "errorText": errorText(e.Err), "isDownload": false}, nil)
@@ -376,9 +403,14 @@ func (l *lifecycle) gone(loader string) (any, error) {
 	return map[string]any{"frameId": l.s.FrameID(), "loaderId": loader, "isDownload": false}, nil
 }
 
+var referrerPolicies = []string{"noReferrer", "noReferrerWhenDowngrade", "origin", "originWhenCrossOrigin", "sameOrigin", "strictOrigin", "strictOriginWhenCrossOrigin", "unsafeUrl"}
+
 func (l *lifecycle) navigate(c *Call) (any, error) {
 	var in struct {
-		URL string `json:"url"`
+		URL        string  `json:"url"`
+		FrameID    string  `json:"frameId"`
+		Transition string  `json:"transitionType"`
+		Policy     *string `json:"referrerPolicy"`
 	}
 	if err := cmp.Or(need(c, "url"), c.Bind(&in)); err != nil {
 		return nil, err
@@ -387,10 +419,41 @@ func (l *lifecycle) navigate(c *Call) (any, error) {
 	if err != nil || u.Scheme == "" {
 		return nil, &Error{Code: serverError, Message: "Cannot navigate to invalid URL"}
 	}
-	if (u.Scheme == "http" || u.Scheme == "https") && u.Path == "" {
-		u.Path = "/"
+	address := in.URL
+	if u.Opaque == "" && u.Host+u.Path != "" { // without dots, and as it is asked for
+		u = fetch.Resolve(u, u)
+		address = u.String()
+	}
+	if in.FrameID != "" && in.FrameID != l.s.FrameID() {
+		var loader string
+		ok := false
+		if l.s.page != nil {
+			loader, ok = l.s.page.GoFrame(in.FrameID, address)
+		}
+		if !ok {
+			return nil, errors.New("No frame with given id found")
+		}
+		m := map[string]any{"frameId": in.FrameID, "isDownload": false}
+		if loader != "" {
+			m["loaderId"] = loader
+		}
+		return m, nil
+	}
+	if in.Policy != nil && !slices.Contains(referrerPolicies, *in.Policy) {
+		return nil, invalid("Invalid referrerPolicy")
+	}
+	if in.Transition == "auto_subframe" || in.Transition == "manual_subframe" {
+		return nil, invalid("Subframe transitionType cannot be used for a main frame")
 	}
 	u.Fragment, u.RawFragment = "", ""
+	if p := l.s.page; p != nil {
+		at, _, _ := strings.Cut(p.URL, "#")
+		if _, _, part := strings.Cut(address, "#"); part && at == u.String() { // the page tells the rest
+			l.s.Event("Page.frameStartedNavigating", map[string]any{"frameId": l.s.FrameID(), "url": address, "loaderId": content.NewID(), "navigationType": "sameDocument"})
+			l.s.target.Navigate(address)
+			return map[string]any{"frameId": l.s.FrameID(), "isDownload": false}, nil
+		}
+	}
 	l.listen()
 	l.mu.Lock()
 	before := l.going
@@ -399,6 +462,6 @@ func (l *lifecycle) navigate(c *Call) (any, error) {
 	if before != nil {
 		before.answer(map[string]any{"frameId": l.s.FrameID(), "loaderId": before.id, "errorText": "net::ERR_ABORTED", "isDownload": false}, nil)
 	}
-	l.s.target.Navigate(in.URL)
+	l.s.target.Navigate(address)
 	return nil, nil
 }

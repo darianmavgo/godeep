@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
@@ -131,6 +132,28 @@ func (s *Session) pageOf(id string) (found *content.Page) {
 	return found
 }
 
+// loaderOf names the document in the frame with an id.
+func (s *Session) loaderOf(id string) (loader string) {
+	if id == s.FrameID() {
+		return s.frame().LoaderID
+	}
+	var in func(p *content.Page)
+	in = func(p *content.Page) {
+		p.FrameTree(func(i content.FrameInfo, sub *content.Page) {
+			if i.ID == id {
+				loader = s.frameOf(i).LoaderID
+			}
+			if sub != nil && loader == "" {
+				in(sub)
+			}
+		})
+	}
+	if s.page != nil {
+		in(s.page)
+	}
+	return loader
+}
+
 // siteOf is the page that has the site of the frame named id: its own, or the one around
 // it for an empty frame that shows none.
 func (s *Session) siteOf(id string) (found *content.Page) {
@@ -163,6 +186,9 @@ type followed struct {
 	on    bool
 	shown *content.Page
 	early map[*content.Page][]*content.FrameStep
+	keeps bool // also those of the page shown, for a moment
+
+	scheduled atomic.Bool // the page is about to go somewhere
 }
 
 // listen has the client told from now on.
@@ -171,6 +197,15 @@ func (f *followed) listen() (stop func()) {
 	f.on = true
 	f.mu.Unlock()
 	end := f.s.target.Watch().Listen(f.step)
+	if i, ok := f.s.target.(inspected); ok && i.Kind() == "iframe" && f.s.held() { // in Chromium that waits before its document comes
+		f.s.target.Do(func(p *content.Page) {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			if f.on && p != nil && p == f.shown {
+				f.s.Event("Page.frameNavigated", map[string]any{"frame": f.s.frame(), "type": "Navigation"})
+			}
+		})
+	}
 	return func() {
 		end()
 		f.mu.Lock()
@@ -184,15 +219,19 @@ func (f *followed) step(step any) {
 	case *fetch.Sent:
 		if t.Kind == "document" && t.Redirect == nil && t.Frame == "" {
 			id := f.s.FrameID()
-			f.s.Event("Page.frameStartedNavigating", map[string]any{"frameId": id, "url": t.URL, "loaderId": t.Document, "navigationType": "differentDocument"})
+			kind := map[string]string{"reload": "reload", "back_forward": "historyDifferentDocument"}[t.Visit]
+			f.s.Event("Page.frameStartedNavigating", map[string]any{"frameId": id, "url": t.URL, "loaderId": t.Document, "navigationType": cmp.Or(kind, "differentDocument")})
 			f.s.Event("Page.frameStartedLoading", map[string]any{"frameId": id})
+			if f.scheduled.Swap(false) {
+				f.s.Event("Page.frameClearedScheduledNavigation", map[string]any{"frameId": id})
+			}
 		}
 	case *content.FrameStep:
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		switch {
 		case !f.on:
-		case t.Of == f.shown:
+		case t.Of == f.shown && !f.keeps:
 			f.tell(t)
 		default:
 			if f.early == nil {
@@ -208,11 +247,20 @@ func (f *followed) page(p *content.Page) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.shown = p
-	early := f.early[p]
-	f.early = nil
-	if !f.on || p == nil {
+	if f.early = map[*content.Page][]*content.FrameStep{p: f.early[p]}; !f.on || p == nil {
+		f.early, f.keeps = nil, false
 		return
 	}
+	f.keeps = true
+	f.s.then = append(f.s.then, func() {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		early := f.early[p]
+		f.early, f.keeps = nil, false
+		for _, t := range early {
+			f.tell(t)
+		}
+	})
 	how, back := "Navigation", p.Back()
 	if back != nil && back.Kept {
 		how = "BackForwardCacheRestore"
@@ -222,9 +270,6 @@ func (f *followed) page(p *content.Page) {
 		why := []any{map[string]any{"type": notKeptType(back.Why), "reason": back.Why}}
 		f.s.Event("Page.backForwardCacheNotUsed", map[string]any{"loaderId": f.s.LoaderID(), "frameId": f.s.FrameID(), "notRestoredExplanations": why,
 			"notRestoredExplanationsTree": map[string]any{"url": p.URL, "explanations": why, "children": []any{}}})
-	}
-	for _, t := range early {
-		f.tell(t)
 	}
 }
 
@@ -247,18 +292,28 @@ func (f *followed) tell(t *content.FrameStep) {
 	}
 	m := map[string]any{"frameId": f.s.frameID(t.Frame)}
 	switch t.Event {
+	case "frameClearedScheduledNavigation":
+		if m["frameId"] == f.s.FrameID() {
+			f.scheduled.Store(false)
+		}
 	case "domContentEventFired", "loadEventFired":
 		m = map[string]any{"timestamp": Timestamp(t.At)}
 	case "frameResized":
 		m = map[string]any{}
 	case "frameAttached":
 		m["parentFrameId"] = f.s.frameID(t.Parent)
+		if len(t.Stack) > 0 {
+			m["stack"] = stackTrace(t.Stack)
+		}
 	case "frameDetached":
 		m["reason"] = t.Why
 	case "frameRequestedNavigation":
 		m["reason"], m["url"], m["disposition"] = t.Why, t.URL, "currentTab"
 	case "frameScheduledNavigation":
-		m["reason"], m["url"], m["delay"] = t.Why, t.URL, 0
+		m["reason"], m["url"], m["delay"] = t.Why, t.URL, t.Delay.Seconds()
+		if f.s.frameID(t.Frame) == f.s.FrameID() && t.Why != "fragment" {
+			f.scheduled.Store(true)
+		}
 	case "frameStartedNavigating":
 		m["url"], m["loaderId"], m["navigationType"] = t.URL, t.Loader, t.Why
 	case "navigatedWithinDocument":

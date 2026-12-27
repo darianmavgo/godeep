@@ -42,6 +42,15 @@ func (s *Session) stream(b []byte) string {
 	return id
 }
 
+// add gives the stream with a handle more bytes, which aren't text.
+func (f *streams) add(id string, b []byte) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if o := f.all[id]; o != nil {
+		o.b, o.binary = append(o.b, b...), true
+	}
+}
+
 // flow is stream for bytes that are still coming.
 func (s *Session) flow(pull func(int, func([]byte, error))) string {
 	id := s.stream(nil)

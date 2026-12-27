@@ -139,8 +139,9 @@ func endOf(s *dom.Node) (line, col int) {
 	return line, col + len("</script>")
 }
 
-// tellData tells the developer tools of a picture that is in its own address.
-func (p *Page) tellData(ctx context.Context, ref string, b []byte, by *fetch.Initiator, page *url.URL) {
+// tellData tells the developer tools of a file that is in its own address, for dest. xhr:
+// an XMLHttpRequest asks for it.
+func (p *Page) tellData(ctx context.Context, ref string, b []byte, by *fetch.Initiator, page *url.URL, dest string, xhr bool) {
 	if by == nil || p.fetcher == nil {
 		return
 	}
@@ -152,7 +153,7 @@ func (p *Page) tellData(ctx context.Context, ref string, b []byte, by *fetch.Ini
 			h.Set("Referer", from)
 		}
 	}
-	p.fetcher.TellData(p.withTop(ctx), fetch.Request{URL: ref, Header: h, Dest: "image", Mode: "no-cors", By: by}, kind, b)
+	p.fetcher.TellData(p.withTop(ctx), fetch.Request{URL: ref, Header: h, Dest: dest, XHR: xhr, Mode: "no-cors", By: by}, kind, b)
 }
 
 // tellsOnce reports whether the developer tools haven't heard of the picture ref of a style
@@ -205,4 +206,16 @@ func askedBy(by *fetch.Initiator, dest, sheet string) *fetch.Initiator {
 		to.Line, to.Col = 1, 1
 	}
 	return to
+}
+
+// stackNow are the functions of scripts that run now, for the developer tools: none if
+// nobody listens.
+func (p *Page) stackNow() (l []fetch.StackFrame) {
+	if p.Runtime == nil || !fetch.Watching(p.ctxOrBG()) {
+		return nil
+	}
+	for _, s := range p.Runtime.StackFrames(200) {
+		l = append(l, fetch.StackFrame(s))
+	}
+	return l
 }

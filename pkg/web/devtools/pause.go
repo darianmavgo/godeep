@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/js"
@@ -321,23 +322,54 @@ func (s *Session) give(fn func(*content.Page), hurries bool) {
 			h.ask(v8.AskCommands)
 		}
 	}
-	s.target.Do(func(p *content.Page) {
-		s.show(p)
-		if h := s.shared.Load(); h != nil {
-			if !h.enter() {
-				return
-			}
-			defer h.exit()
+	s.target.Do(s.serve)
+}
+
+// serve does what waits, for the page that the tab has.
+func (s *Session) serve(p *content.Page) {
+	s.show(p)
+	if h := s.shared.Load(); h != nil {
+		if !h.enter() {
+			return
 		}
-		for s.one(p, false) {
-		}
-	})
+		defer h.exit()
+	}
+	for s.one(p, false) {
+	}
+}
+
+// waitsAtMost is how long commands wait for the page that a client has asked for.
+const waitsAtMost = 3 * time.Second
+
+// holds keeps what the client asks for now for the page that comes instead of the one
+// shown, as Chromium does from the answer to Page.navigate until the page is there
+// (DevToolsSession::SuspendSendingMessagesToAgent). resumes ends that, as does the page.
+func (s *Session) holds() {
+	s.queueMu.Lock()
+	defer s.queueMu.Unlock()
+	if s.waits != nil {
+		s.waits.Stop()
+	}
+	s.waits = time.AfterFunc(waitsAtMost, s.resumes)
+}
+
+func (s *Session) resumes() {
+	s.queueMu.Lock()
+	if s.waits != nil {
+		s.waits.Stop()
+		s.waits = nil
+	}
+	waits := len(s.queue) > 0 // also since the page before was left with it
+	s.queueMu.Unlock()
+	if waits {
+		s.target.Do(s.serve)
+	}
 }
 
 // one does the first thing that waits, of those that hurry if that is set.
 func (s *Session) one(p *content.Page, hurry bool) bool {
 	s.queueMu.Lock()
-	i := slices.IndexFunc(s.queue, func(o order) bool { return o.hurries || !hurry })
+	i := slices.IndexFunc(s.queue, func(o order) bool { return o.hurries || !hurry && s.waits == nil })
 	if i < 0 {
 		s.queueMu.Unlock()
 		return false

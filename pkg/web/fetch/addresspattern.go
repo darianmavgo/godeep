@@ -39,8 +39,14 @@ func NewAddressPattern(s string) (*AddressPattern, error) {
 		return nil, errPattern
 	}
 	p := &AddressPattern{}
-	if p.of[inScheme], err = patternRegexp(*given[inScheme], strings.ToLower, "", ""); err != nil {
+	wrong := false
+	if p.of[inScheme], err = patternRegexp(*given[inScheme], func(s string) string {
+		wrong = wrong || !schemeText.MatchString(s)
+		return strings.ToLower(s)
+	}, "", ""); err != nil {
 		return nil, err
+	} else if wrong {
+		return nil, errPattern
 	}
 	special := matchesSpecial(p.of[inScheme])
 	for i := inUser; i < parts; i++ {
@@ -88,6 +94,8 @@ func NewAddressPattern(s string) (*AddressPattern, error) {
 	}
 	return p, nil
 }
+
+var schemeText = regexp.MustCompile("^[A-Za-z][A-Za-z0-9+.-]*$")
 
 // escaped is s with what may not be in a part of an address as %XX.
 func escaped(s, not string) string {

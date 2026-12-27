@@ -3,6 +3,7 @@ package devtools
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -36,6 +37,9 @@ func addressPattern(s string) (*fetch.AddressPattern, error) {
 }
 
 func (n *network) emulate(c *Call) (any, error) {
+	if w := n.s.worker(); w != nil && w.Kind() == "worker" {
+		return nil, errors.New("Not supported")
+	}
 	var p conditions
 	if err := c.Bind(&p); err != nil {
 		return nil, err
@@ -44,7 +48,7 @@ func (n *network) emulate(c *Call) (any, error) {
 	if p.Offline || p.Latency > 0 || p.Down > 0 || p.Up > 0 {
 		rules = append(rules, p.of(""))
 	}
-	n.s.target.Watch().Emulate(rules)
+	n.s.target.Watch().Emulate(n, rules)
 	return n.state(c)
 }
 
@@ -72,7 +76,7 @@ func (n *network) emulateByRule(c *Call) (any, error) {
 		}
 		ids, rules = append(ids, rule.ID), append(rules, rule)
 	}
-	n.s.target.Watch().Emulate(rules)
+	n.s.target.Watch().Emulate(n, rules)
 	return map[string]any{"ruleIds": ids}, nil
 }
 
@@ -126,10 +130,10 @@ func (n *network) blockURLs(c *Call) (any, error) {
 		}
 	}
 	if len(rules)+len(p.URLs) == 0 {
-		n.s.target.Watch().Block(nil)
+		n.s.target.Watch().Block(n, nil)
 		return nil, nil
 	}
-	n.s.target.Watch().Block(func(u *url.URL) bool {
+	n.s.target.Watch().Block(n, func(u *url.URL) bool {
 		for i, r := range rules {
 			if r.Matches(u) {
 				return p.Patterns[i].Block
@@ -163,9 +167,9 @@ func holdsInTurn(s, pattern string) bool {
 // free has all go as without the developer tools.
 func (n *network) free() {
 	w := n.s.target.Watch()
-	w.Emulate(nil)
-	w.Block(nil)
-	w.AddHeaders(nil)
+	w.Emulate(n, nil)
+	w.Block(n, nil)
+	w.AddHeaders(n, nil)
 	w.BypassWorkers(false)
 	if w.ShowsNetwork() {
 		n.show(nil)
@@ -180,11 +184,19 @@ func (n *network) addHeaders(c *Call) (any, error) {
 	}
 	h := http.Header{}
 	for k, v := range p.Headers {
-		if s, ok := v.(string); ok {
+		s, ok := v.(string)
+		if ok && strings.EqualFold(k, "Referer") {
+			var u *url.URL
+			if u, _ = url.Parse(s); u == nil || u.Scheme == "" {
+				continue
+			}
+			s = fetch.Resolve(u, u).String()
+		}
+		if ok {
 			h.Set(k, s)
 		}
 	}
-	n.s.target.Watch().AddHeaders(h)
+	n.s.target.Watch().AddHeaders(n, h)
 	return nil, nil
 }
 

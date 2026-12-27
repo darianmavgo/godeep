@@ -24,7 +24,7 @@ const eventRetry = 3 * time.Second
 // maxEvent is how long a line or the data of an event may get.
 const maxEvent = 16 << 20
 
-var errEventStream = errors.New("not an event stream")
+var errEventStream = fmt.Errorf("not an event stream: %w", context.Canceled) // the page leaves it
 
 // An eventParser reads a stream of events, in parts as they come.
 type eventParser struct {
@@ -178,7 +178,7 @@ func (p *Page) readEvents(ctx context.Context, id int, req fetch.Request, referr
 		if parser.last != "" {
 			req.Header.Set("Last-Event-ID", parser.last)
 		}
-		begun, open, refused := time.Now(), false, ""
+		begun, open, refused, long := time.Now(), false, "", int64(-1)
 		e := NetworkEntry{Kind: "eventsource", Method: req.Method, URL: req.URL}
 		req.OnHead = func(r *fetch.Response) {
 			kind, _, err := mime.ParseMediaType(fetch.ContentType(r.Header))
@@ -186,6 +186,7 @@ func (p *Page) readEvents(ctx context.Context, id int, req fetch.Request, referr
 				err = nil
 			}
 			e.Status, e.Request = r.StatusCode, r.Request
+			long, _ = strconv.ParseInt(r.Header.Get("Content-Length"), 10, 64)
 			open = r.StatusCode == http.StatusOK && err == nil && kind == "text/event-stream"
 			if r.StatusCode == http.StatusOK && !open { // others the console knows already
 				refused = `EventSource's response has a MIME type ("` + kind + `") that is not "text/event-stream". Aborting the connection.`
@@ -198,6 +199,9 @@ func (p *Page) readEvents(ctx context.Context, id int, req fetch.Request, referr
 			}
 		}
 		req.OnBody = func(b []byte) error {
+			if !open && int64(len(b)) == long {
+				return nil // that was all, before it could be left
+			}
 			if !open {
 				return errEventStream
 			}
