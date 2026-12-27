@@ -36,6 +36,11 @@ bar: row { align: center; padding: 0 8px 0 6px; gap: 2px;
       tray-label: text { bind: item.label; color: var(--bar-fg); :alert { color: var(--bar-alert); } }
     }
   }
+  control: row { height: 22px; padding: 0 8px; align: center; radius: 5px; shrink: 0;
+    on-click: "do control_center";
+    :hover { background: var(--bar-border); }
+    control-label: text { bind: signal(control); color: var(--bar-fg); }
+  }
   search: row { height: 22px; padding: 0 8px; align: center; radius: 5px; shrink: 0;
     on-click: "do search";
     :hover { background: var(--bar-border); }

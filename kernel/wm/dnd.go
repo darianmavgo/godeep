@@ -83,6 +83,9 @@ func (m *Manager) dragEnd(drop bool) {
 	if !d.from.closed { // it saw the button go down
 		send(d.from, input.Event{Kind: input.Button, Code: 0})
 	}
+	if drop && m.dockTrashDrop(d.d.Paths) {
+		return
+	}
 	w := m.under(m.ptr)
 	if !drop || w == nil || !m.ptr.In(w.content()) {
 		return

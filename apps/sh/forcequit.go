@@ -26,37 +26,48 @@ const forceQuitTitle = "Force Quit Applications"
 
 func init() {
 	builtins["forcequit"] = builtin{
-		"forcequit [PID | -text]: macOS-style Force Quit Applications dialog (Opt+Cmd+Esc), or kill a process by PID",
+		"forcequit [-all | -text | PID]: macOS-style Force Quit Applications dialog (Opt+Cmd+Esc), or kill a process by PID",
 		forceQuitCmd,
 	}
 }
 
 func forceQuitCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
-	if len(args) == 1 && args[0] != "-text" {
-		pid, err := strconv.Atoi(args[0])
-		if err != nil {
-			return fmt.Errorf("usage: forcequit [PID | -text]")
+	showAll := false
+	wantText := false
+	for _, a := range args {
+		switch a {
+		case "-all":
+			showAll = true
+		case "-text":
+			wantText = true
+		default:
+			if len(args) == 1 {
+				pid, err := strconv.Atoi(a)
+				if err != nil {
+					return fmt.Errorf("usage: forcequit [-all | -text | PID]")
+				}
+				if pid <= 1 {
+					return fmt.Errorf("forcequit: refusing to kill kernel/init PID %d", pid)
+				}
+				if env.Table == nil {
+					return fmt.Errorf("forcequit: no process table")
+				}
+				if err := env.Table.Kill(pid); err != nil {
+					return fmt.Errorf("forcequit: %w", err)
+				}
+				fmt.Fprintf(env.out(), "forcequit: sent kill to PID %d\n", pid)
+				return nil
+			}
+			return fmt.Errorf("usage: forcequit [-all | -text | PID]")
 		}
-		if pid <= 1 {
-			return fmt.Errorf("forcequit: refusing to kill kernel/init PID %d", pid)
-		}
-		if env.Table == nil {
-			return fmt.Errorf("forcequit: no process table")
-		}
-		if err := env.Table.Kill(pid); err != nil {
-			return fmt.Errorf("forcequit: %w", err)
-		}
-		fmt.Fprintf(env.out(), "forcequit: sent kill to PID %d\n", pid)
-		return nil
 	}
-	wantText := len(args) > 0 && args[0] == "-text"
 	if !wantText && env.OpenGio != nil {
-		return env.OpenGio(ctx, forceQuitTitle, newForceQuitApp(env, env.desk))
+		return env.OpenGio(ctx, forceQuitTitle, newForceQuitApp(env, env.desk, showAll))
 	}
-	return printForceQuitText(ctx, env)
+	return printForceQuitText(ctx, env, showAll)
 }
 
-func printForceQuitText(ctx context.Context, env Env) error {
+func printForceQuitText(ctx context.Context, env Env, showAll bool) error {
 	out := env.out()
 	if env.desk != nil && env.desk.m != nil {
 		if st, err := env.desk.m.Inspect(ctx); err == nil {
@@ -80,12 +91,16 @@ func printForceQuitText(ctx context.Context, env Env) error {
 	gcnt := countGoroutinesByPID(gs)
 	fmt.Fprintln(out, "Processes:")
 	for _, p := range env.Table.List() {
-		if p.PID <= 1 {
+		if p.PID <= 1 || (!showAll && isKernelDriverProc(p.Name)) {
 			continue
 		}
 		fmt.Fprintf(out, "  PID %-5d  %-20s  %s  %dg\n", p.PID, p.Name, p.State(), gcnt[p.PID])
 	}
 	return nil
+}
+
+func isKernelDriverProc(name string) bool {
+	return len(name) >= 4 && name[:4] == "drv/"
 }
 
 func (dk *desktop) openForceQuit(_ context.Context) {
@@ -94,7 +109,7 @@ func (dk *desktop) openForceQuit(_ context.Context) {
 		w := min(460*scale, max(300, sz.X-40))
 		h := min(400*scale, max(260, sz.Y-60))
 		return dk.m.NewWindow(ctx, forceQuitTitle, w, h)
-	}, newForceQuitApp(dk.env, dk))
+	}, newForceQuitApp(dk.env, dk, false))
 }
 
 // buildSwitcherItems groups the desktop's windows into MRU app order.
@@ -141,13 +156,14 @@ type fqEntry struct {
 }
 
 type forceQuitApp struct {
-	env   Env
-	dk    *desktop
-	th    *material.Theme
-	close func()
-	ctx   context.Context
-	p     *proc.Proc
-	wake  chan struct{}
+	env     Env
+	dk      *desktop
+	th      *material.Theme
+	close   func()
+	ctx     context.Context
+	p       *proc.Proc
+	wake    chan struct{}
+	showAll bool
 
 	mu      sync.Mutex
 	entries []fqEntry
@@ -163,15 +179,16 @@ type forceQuitApp struct {
 	started bool
 }
 
-func newForceQuitApp(env Env, dk *desktop) func(*material.Theme, func()) GioApp {
+func newForceQuitApp(env Env, dk *desktop, showAll bool) func(*material.Theme, func()) GioApp {
 	return func(th *material.Theme, close func()) GioApp {
 		a := &forceQuitApp{
-			env:   env,
-			dk:    dk,
-			th:    th,
-			close: close,
-			ctx:   context.Background(),
-			wake:  make(chan struct{}, 1),
+			env:     env,
+			dk:      dk,
+			th:      th,
+			close:   close,
+			ctx:     context.Background(),
+			wake:    make(chan struct{}, 1),
+			showAll: showAll,
 		}
 		a.list.Axis = layout.Vertical
 		return a
@@ -236,7 +253,7 @@ func (a *forceQuitApp) sample(ctx context.Context) {
 	if a.env.Table != nil {
 		gcnt := countGoroutinesByPID(proc.Snapshot())
 		for _, p := range a.env.Table.List() {
-			if p.PID <= 1 || p.PID == selfPID || p.Name == "forcequit" {
+			if p.PID <= 1 || p.PID == selfPID || p.Name == "forcequit" || (!a.showAll && isKernelDriverProc(p.Name)) {
 				continue
 			}
 			list = append(list, fqEntry{

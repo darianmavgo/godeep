@@ -208,6 +208,15 @@ type Options struct {
 	// ZoomMenu, if set, is called (on the compositor's goroutine) when hovering
 	// or right-clicking the green zoom button on a floating window.
 	ZoomMenu func(w *Window, anchor image.Point)
+	// DockClick, if set, is called (on the compositor's goroutine) when a Dock
+	// icon is clicked.
+	DockClick func(item DockItem, rightClick bool)
+	// DockTrashDrop, if set, is called (on the compositor's goroutine) when
+	// files are dropped onto the Dock's Trash icon.
+	DockTrashDrop func(paths []string)
+	// FocusChanged, if set, is called (on the compositor's goroutine) when the
+	// focused application name changes.
+	FocusChanged func(app string)
 	// Now returns the current wall-clock time for the top bar (nil: time.Now).
 	Now func() time.Time
 }
@@ -333,6 +342,8 @@ type Manager struct {
 	hoverBtnIdx   int // -1 when not hovering a leftButton cluster
 	zoomMenuFired bool
 	zoomTimer     *time.Timer
+	dock          dockState
+	lastFocusApp  string
 }
 
 // New returns a compositor for d with the Classic theme; Run starts it.
@@ -348,6 +359,7 @@ func NewWith(d gpu.Display, opt Options) *Manager {
 		ws:          1,
 		prevWS:      1,
 		hoverBtnIdx: -1,
+		dock:        dockState{hover: -1},
 		masterRatio: 0.5,
 	}
 	m.th = &m.opt.Theme
@@ -1265,6 +1277,16 @@ func (m *Manager) setFocus(win *Window) {
 		m.damage = m.damage.Union(win.frame())
 	}
 	m.damageBar()
+	if m.opt.FocusChanged != nil && m.opt.AppName != nil {
+		title := ""
+		if win != nil && !win.closed {
+			title = win.title
+		}
+		if app := m.opt.AppName(title); app != m.lastFocusApp {
+			m.lastFocusApp = app
+			m.opt.FocusChanged(app)
+		}
+	}
 }
 
 func (m *Manager) raise(win *Window) {
@@ -1382,6 +1404,7 @@ func (m *Manager) movePointer(p image.Point) {
 	if m.barDoc != nil && m.barVisible() {
 		m.gdlBarHover(p)
 	}
+	m.dockPointerMove(p)
 	w := m.under(p)
 	hover := w
 	if w == nil || !p.In(w.closeBox()) {
@@ -1454,6 +1477,9 @@ func (m *Manager) handle(e input.Event) {
 		}
 		if e.Down && e.Code == 0 && m.barHit(m.ptr) {
 			m.gdlBarClick(m.ptr)
+			return
+		}
+		if m.dockClick(e) {
 			return
 		}
 		if e.Down && e.Code == 0 && m.overlayTitle != "" {
@@ -1710,6 +1736,9 @@ func (m *Manager) drawScene(r image.Rectangle) {
 		}
 		if m.barVisible() {
 			m.drawBar(r)
+		}
+		if m.dockVisible() {
+			m.drawDock(r)
 		}
 		if m.overlayTitle != "" {
 			m.drawOverlay(r)

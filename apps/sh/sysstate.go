@@ -48,9 +48,10 @@ type sysState struct {
 	mic    micPref
 	mics   []string
 	play   playSnap
-	night  nightPref
+	night    nightPref
 	mode     string          // the desktop's
 	organs   []deskmode.Mode // the modes there are
+	dock     dockPref
 	style    string
 	styles   []string
 	appear   appearancePref
@@ -92,6 +93,7 @@ func readSys(ctx context.Context, env Env) sysState {
 	s.saved, _ = loadNetworks(ctx, env)
 	s.keys, s.ptr = defKeyboard, defPointer
 	s.disp, s.energy, s.mic, s.night, s.zoom, s.talk = defDisplays, defEnergy, defMic, defNight, defZoom, defNarrator
+	s.dock = defDock
 	s.appear = defAppearance
 	names := func(ctx context.Context) []string { return styleNames(ctx, env) }
 	if st, err := deskChoices(ctx, env); err == nil {
@@ -100,6 +102,7 @@ func readSys(ctx context.Context, env Env) sysState {
 		s.clock = readClock(ctx, st)
 		s.disp = deskPref(ctx, st, "displays", defDisplays)
 		s.mode, s.style = deskmode.Current(ctx, st), styleInUse(ctx, st)
+		s.dock = deskPref(ctx, st, "dock", defDock).normalized()
 		s.appear = deskPref(ctx, st, "appearance", defAppearance)
 		if s.appear.check() != nil {
 			s.appear = defAppearance

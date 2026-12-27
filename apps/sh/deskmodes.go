@@ -253,12 +253,26 @@ func (dk *desktop) refresh(ctx context.Context) {
 	}
 }
 
+func (dk *desktop) syncBarMenus(ctx context.Context) {
+	if dk.m == nil {
+		return
+	}
+	app := ""
+	if w := dk.m.Focused(ctx); w != nil {
+		app = appName(w.TitleNow())
+	} else {
+		app = appName("")
+	}
+	_ = dk.m.SetBarMenus(ctx, barMenusForApp(&dk.mode.Load().Mode, app))
+}
+
 // showMode brings windows and bar to the mode in use.
 func (dk *desktop) showMode(ctx context.Context) {
 	if dk.panel != nil {
 		dk.restyle(ctx, dk.panel, dk.panel.Size())
 	}
-	_ = dk.m.SetBarMenus(ctx, barMenus(&dk.mode.Load().Mode))
+	dk.syncBarMenus(ctx)
+	dk.syncDock(ctx)
 	select {
 	case dk.barPoke <- struct{}{}:
 	default:
@@ -350,6 +364,7 @@ var plainActions = map[string]desktopAction{
 	"search":            {kind: "search"},
 	"files":             {kind: "files"},
 	"settings":          {kind: "settings"},
+	"control_center":    {kind: "control_center"},
 	"help":              {kind: "help"},
 	"mission":           {kind: "mission"},
 	"narrator":          {kind: "narrator"},

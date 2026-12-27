@@ -174,6 +174,8 @@ type desktop struct {
 	listed    []*wm.Window      // the windows the open menu names (window:N); the main loop's
 	swItems   []wm.SwitcherItem // open Cmd+Tab switcher items; the main loop's
 	swSel     int               // selected index in swItems; the main loop's
+	ccMu      sync.Mutex
+	ccClose   func() // closes open Control Center popover if non-nil
 
 	ctx context.Context // the desktop's: windows opened for commands live as long as it
 
@@ -508,8 +510,10 @@ type desktopAction struct {
 	arg  int
 	flag bool
 	name string
-	ev   input.Event // menu_key
-	menu *openMenu   // popup
+	ev       input.Event // menu_key
+	menu     *openMenu   // popup
+	dockItem wm.DockItem // dock_click
+	paths    []string    // dock_trash
 }
 
 // aboutLines is the software About System shows.
@@ -729,13 +733,29 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 		ZoomMenu: func(_ *wm.Window, p image.Point) {
 			dk.popupAt(p, "Tile & Move", zoomMenuItems(), nil)
 		},
+		DockClick: func(item wm.DockItem, rightClick bool) {
+			select {
+			case actions <- desktopAction{kind: "dock_click", dockItem: item, flag: rightClick}:
+			default:
+			}
+		},
+		DockTrashDrop: func(paths []string) {
+			select {
+			case actions <- desktopAction{kind: "dock_trash", paths: paths}:
+			default:
+			}
+		},
+		FocusChanged: func(_ string) {
+			act("focus_changed", 0, false)
+		},
 		RightClick: dk.rightClick,
 	})
 	ran := make(chan error, 1)
 	if !p.Go(func(context.Context) { ran <- dk.m.Run(ctx) }) {
 		return proc.ErrKilled
 	}
-	_ = dk.m.SetBarMenus(ctx, barMenus(&dk.mode.Load().Mode))
+	dk.syncBarMenus(ctx)
+	dk.syncDock(ctx)
 	dk.watchBarDoc(ctx, p)
 	session.setWindows(func(ctx context.Context, title string, w, h int) (gpu.Surface, error) {
 		screen := dk.m.Size()
@@ -764,6 +784,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 			dk.refresh(pctx)
 			tray.ensureBTStore(pctx, env)
 			tray.sample(env)
+			dk.syncDock(pctx)
 			_ = dk.m.RedrawBar(pctx)
 			act("tray", 0, false)
 		}
@@ -970,6 +991,17 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 			case "force_quit":
 				shut()
 				dk.openForceQuit(ctx)
+			case "control_center":
+				shut()
+				dk.toggleControlCenter(ctx)
+			case "dock_click":
+				shut()
+				dk.handleDockClick(ctx, a.dockItem, a.flag)
+			case "dock_trash":
+				dk.handleDockTrashDrop(ctx, a.paths)
+			case "focus_changed":
+				dk.syncBarMenus(ctx)
+				dk.syncDock(ctx)
 			case "activity":
 				shut()
 				dk.openActivity(ctx)
@@ -1393,6 +1425,7 @@ var menuApps = []deskApp{
 	{"Claude", "AI in a terminal (claude)", inTerminal("claude")},
 	{"Grok", "AI in a terminal (grok)", inTerminal("grok")},
 	{"Antigravity", "AI in a terminal (agy)", inTerminal("agy")},
+	{"Control Center", "Wi-Fi, Bluetooth, Focus, brightness, sound and media (controlcenter)", func(ctx context.Context, dk *desktop) { dk.toggleControlCenter(ctx) }},
 	{"Activity", "Processes, CPU and memory (activity)", func(ctx context.Context, dk *desktop) { dk.openActivity(ctx) }},
 	{"Force Quit", "Force quit unresponsive apps (forcequit)", func(ctx context.Context, dk *desktop) { dk.openForceQuit(ctx) }},
 	{"About System", "The software, the hardware and the Mac's whole device tree (about)", func(ctx context.Context, dk *desktop) { dk.openAbout(groupOverview) }},

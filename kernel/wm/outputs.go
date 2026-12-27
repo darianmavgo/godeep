@@ -137,6 +137,7 @@ func (m *Manager) workRect(ws int) image.Rectangle {
 	r := m.outRect(ws)
 	if r.Min.X == 0 {
 		r.Min.Y += m.topInset()
+		r = m.dockInset(r)
 	}
 	return r
 }
