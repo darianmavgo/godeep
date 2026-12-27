@@ -82,7 +82,7 @@ type Runtime struct {
 	console   Console
 	said      []*Message // see Watch
 	saidSize  int
-	lastSaid time.Time
+	lastSaid  time.Time
 	stackSize int
 	watchers  []*Watcher
 	mute      int
@@ -668,7 +668,7 @@ type timer struct {
 	interval time.Duration
 	repeat   bool
 	own      bool // it is for something else than setTimeout
-	depth    int // how many timers led to it, each set by the one before
+	depth    int  // how many timers led to it, each set by the one before
 	index    int
 	task     *v8.Task
 	fn       func() // of the browser itself (After), else the script's with id
