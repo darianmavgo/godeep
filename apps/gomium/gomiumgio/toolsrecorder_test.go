@@ -1,6 +1,7 @@
 package gomiumgio
 
 import (
+	"context"
 	"image"
 	"net/http"
 	"net/http/httptest"
@@ -143,6 +144,66 @@ func (r *recorderRig) ends() {
 	}
 }
 
+// exports compares the files that the recording is exported to with Chromium's own.
+func (r *recorderRig) exports() {
+	r.t.Helper()
+	var asked string
+	files := make(chan string, 1)
+	r.tab.opt.SaveAs = func(_ context.Context, path string) (string, error) {
+		if asked = filepath.Base(path); strings.HasSuffix(path, "no.json") {
+			files <- ""
+			return "", nil
+		}
+		return filepath.Join(r.t.TempDir(), asked), nil
+	}
+	r.tab.opt.WriteFile = func(_ context.Context, _ string, data []byte, _ bool) error {
+		files <- string(data)
+		return nil
+	}
+	export := func(what string) (data string) {
+		r.push("Export recording")
+		r.wait(what, func() bool {
+			return r.run1(`(() => { const find = (n) => { if (n.shadowRoot) { const r = find(n.shadowRoot); if (r) return r; }
+				if (n.tagName === "DEVTOOLS-MENU-ITEM" && n.textContent.trim() === `+strconv.Quote(what)+`) return n;
+				for (const c of n.children || []) { const r = find(c); if (r) return r; } return null; };
+				const n = find(document.body); if (!n) return ""; n.click(); return "clicked"; })()`) == "clicked"
+		})
+		r.wait("file", func() bool {
+			select {
+			case data = <-files:
+				return true
+			default:
+				return false
+			}
+		})
+		return data
+	}
+	for i, what := range []string{"JSON", "@puppeteer/replay", "Puppeteer", "Puppeteer (for Firefox)", "Puppeteer (including Lighthouse analysis)"} {
+		data := export(what)
+		if !strings.HasPrefix(asked, "Recording ") || !strings.HasSuffix(asked, map[bool]string{true: ".json", false: ".js"}[i == 0]) || strings.ContainsAny(asked, "/:") {
+			r.t.Errorf("%s is to be saved as %q", what, asked)
+		}
+		var lines []string
+		for l := range strings.Lines(strings.ReplaceAll(data, r.at, "http://local")) {
+			if !strings.Contains(l, "width") && !strings.Contains(l, "height") && !strings.Contains(l, "Recording 1") {
+				lines = append(lines, l)
+			}
+		}
+		want, err := os.ReadFile(filepath.Join(r.dir, "export"+strconv.Itoa(i+1)+".txt"))
+		if err != nil {
+			r.t.Fatal(err)
+		}
+		if got, want := strings.TrimSpace(strings.Join(lines, "")), strings.TrimSpace(strings.ReplaceAll(string(want), "\r\n", "\n")); got != want {
+			r.t.Errorf("%s:\n%s, not\n%s", what, got, want)
+		}
+	}
+	// Who changes their mind has no file, and no error.
+	r.run1(`globalThis.failed = ""; addEventListener("unhandledrejection", (e) => { failed = String(e.reason); });
+		showSaveFilePicker({ suggestedName: "no.json" }).then((h) => h.createWritable()).then(async (w) => { await w.write("a"); await w.close(); }).catch((e) => { globalThis.no = e.name; }); ""`)
+	r.wait("end of the dialog", func() bool { return r.run1(`String(globalThis.no)`) == "AbortError" })
+	<-files
+}
+
 // The Recorder panel records what is done on a page and does it again.
 func TestToolsRecorder(t *testing.T) {
 	r := recorder(t, "")
@@ -218,7 +279,9 @@ func TestToolsRecorderMore(t *testing.T) {
 	r.steps(13)
 	r.run1(`globalThis.with = 0; addEventListener("recorderAttachedToTarget", () => globalThis.with++); ""`)
 	r.mouse(60, top+285, pointer.ButtonPrimary) // the window
-	r.wait("window", func() bool { return r.win.tab() != r.tab && r.win.tab().web.page != nil && r.win.tab().web.page.Title == "Second" })
+	r.wait("window", func() bool {
+		return r.win.tab() != r.tab && r.win.tab().web.page != nil && r.win.tab().web.page.Title == "Second"
+	})
 	r.wait("session with the window", func() bool { return r.run1(`String(globalThis.with)`) == "1" })
 	r.mouse(60, float32(r.win.tab().viewY)+35, pointer.ButtonPrimary) // Done
 	r.pause(30)
@@ -230,6 +293,7 @@ func TestToolsRecorderMore(t *testing.T) {
 	}
 	r.ends()
 	shot(t, r.win, "tools-recorder-more", image.Pt(1264, 892))
+	r.exports()
 	r.do(`localStorage.did = ""`)
 	r.push("Replay")
 	r.wait("end of the replay", func() bool {

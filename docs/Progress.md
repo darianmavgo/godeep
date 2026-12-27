@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1416 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1417 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1655,6 +1655,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Prefetches in Network | 2026-12-27 05:28 | n/a | n/a | Prefetches of links and of speculation rules are told as Chromium 162 tells them, event for event (TestNetworkLike). |
 | Properties tab and previews of objects | 2026-12-27 08:54 | n/a | n/a | Members come in the order of Chromium 162 (members.txt, from its own getOwnPropertyNames), attributes are nodes with their names, styles have their CSS properties as their own. Compared with Chromium 162 for attributes, validity, style, classList, an Attr and a div. Left: interestForElement, some computed shorthands are empty, styleSheets and adoptedStyleSheets as arrays. |
 | Recorder | 2026-12-27 07:22 | n/a |  | Records and replays a local page (clicks, typing, a checkbox, a click in a frame, a second page) with exactly the steps, selectors and page events of Chromium 162. All sessions of a tab go to a loading page together, Page.resetNavigationHistory works. Not compared yet: double clicks, select boxes, windows that a page opens, touch, throttled and slow replays, exports. |
+| Recorder: export recording | 2026-12-27 13:59 | n/a | n/a | Export recording asks for a place and writes the file; before, nothing was written. All five formats are the same line by line as Chromium 162's (but for the window's size and the time in the title). Serves Save image as too, which isn't tested by itself; not run natively |
 | Recorder: replay while a page is still to be shown | 2026-12-27 13:52 | n/a | n/a | Page.resetNavigationHistory waits until the window shows the page that the tools already know of; a replay stopped now and then with 'History cannot be pruned'. Reproduced on Windows with pages shown 300 ms late, and passes there with the repair; not run natively |
 | Recorder: windows that a page opens | 2026-12-27 09:10 | n/a |  | The tools hear of the other tabs and connect to them. Double clicks, right clicks, keys, select boxes, shadow trees and clicks in opened windows are recorded and replayed with the steps and page events of Chromium 162. Tabs of other Gomium windows aren't told of. |
 | Runtime: an execution context for each frame | 2026-12-27 06:07 | n/a | n/a | The console can run scripts in each frame of the page's process: contexts come and go with the frames, and evaluate, $0, DOM.resolveNode, getEventListeners, bindings, isolated worlds, messages and errors go by the frame, compared with Chromium 162 (TestFrameContexts, TestFrameObjects). Left: the debugger isn't attached to the engines of frames; a call from one page's script into another's shows only the called page's part of the stack; Console.enable tells only of the tab's page |
