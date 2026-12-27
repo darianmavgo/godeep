@@ -87,6 +87,8 @@ type Window struct {
 	plusRect   image.Rectangle     // the + button in the strip, from the last frame
 	dropper    eyeDropper
 	stripOther stripOther
+	soonMu     sync.Mutex
+	soon       []func() // see Tab.soon
 	picks      map[*Tab]*widget.Clickable
 	closes     map[*Tab]*widget.Clickable
 
@@ -373,6 +375,7 @@ func (w *Window) Frame(gtx layout.Context) {
 	w.syncMarks()
 	w.renderers()
 	w.sweep(gtx.Now)
+	w.serveSoon()
 	w.serveScripts()
 	w.showWanted()
 	w.tidyKept()

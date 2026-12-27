@@ -15,6 +15,7 @@ import (
 	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/css"
+	"godeep/pkg/web/devtools"
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/search"
 )
@@ -29,6 +30,10 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, from content.
 	}
 	if bare, _, _ := strings.Cut(trimmed, "#"); strings.EqualFold(strings.SplitN(bare, "?", 2)[0], "about:blank") {
 		p, err := content.LoadHTMLWithOptions(ctx, trimmed, "<!doctype html>"+w.seat.Written(), w.pageOptions(ctx, load, view, f, w.onLive(ctx, seq, "", push)))
+		return p, nil, 0, trimmed, err
+	}
+	if trimmed == devtools.TraceApp && fromTools(from) {
+		p, err := w.loadTrace(ctx, load, view, seq, push)
 		return p, nil, 0, trimmed, err
 	}
 	if isBuiltInURL(trimmed) {
