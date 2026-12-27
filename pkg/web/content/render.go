@@ -113,6 +113,7 @@ type Options struct {
 	NoWorkerPages       bool       // FetchPage doesn't ask service workers
 	control             *swVersion // the service worker of the page it inherits from
 	Hidden              bool       // the page opens in a tab behind another
+	Unfocused           bool       // the keyboard is with the developer tools, see SetFocused
 	quiet, away         bool       // see quietAway and frameAway
 	unshownFrame        bool       // see setUnshown
 	name                *frameName // nil: not in a frame
@@ -417,6 +418,9 @@ type Page struct {
 	lead                leading    // whether it may send the whole tab elsewhere
 	hidden              bool       // see SetHidden
 	behind              bool       // what SetHidden was last told
+	unfocused           bool       // nothing here has the focus, whatever is the active element
+	keysAway            bool       // the opposite of what SetFocused was last told
+	focusAt             *dom.Node  // what has the focus, or would have it
 	quiet, away         bool       // see quietAway and frameAway
 	unshownFrame        bool       // see setUnshown
 	frameName           *frameName // nil: not in a frame
@@ -529,7 +533,7 @@ type Page struct {
 	timingMu                              sync.Mutex
 	downloads                             []download // that the scripts have yet to be told of
 	seen                                  seen
-	flash               flashing
+	flash                                 flashing
 	shifts                                shifts
 	told                                  map[string]toldOf // the downloads that the scripts were told of
 	fontsComing                           int
@@ -985,6 +989,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		lead:                opt.lead,
 		hidden:              opt.Hidden,
 		behind:              opt.Hidden,
+		unfocused:           opt.Unfocused,
+		keysAway:            opt.Unfocused,
 		quiet:               opt.quiet,
 		away:                opt.away,
 		unshownFrame:        opt.unshownFrame,

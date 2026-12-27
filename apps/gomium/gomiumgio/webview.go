@@ -198,6 +198,7 @@ func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fet
 		ScriptCache:    w.win.profile.scripts,
 		Icons:          w.win.icons,
 		Hidden:         w.behind.Load(),
+		Unfocused:      w.toolsKeys.Load(),
 		BindWebRTC:     w.opt.BindWebRTC,
 		Media:          w.opt.Media,
 		Sound:          w.sound(),
@@ -1318,6 +1319,9 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 		}
 		w.handleWebKey(gtx, e, viewCSSH)
 	case pointer.Event:
+		if e.Kind == pointer.Press {
+			w.win.workIn(w.toolsIn)
+		}
 		if w.scrollbarEvent(gtx, e, size, viewCSSH) || w.innerBarEvent(gtx, e, scale) {
 			return
 		}

@@ -43,6 +43,9 @@ func (p *Page) setFocusState(n *dom.Node) {
 	if p.bubble != nil && p.bubble.at != n {
 		p.closeBubble()
 	}
+	if p.focusAt = n; p.unfocused { // nothing shows it then
+		n = nil
+	}
 	var one []*dom.Node
 	if n != nil && n.Tag != "iframe" { // which only has it within
 		one = []*dom.Node{n}
@@ -59,6 +62,26 @@ func (p *Page) setFocusState(n *dom.Node) {
 	p.focusOn = p.setState(dom.Focus, p.focusOn, on)
 	p.showFocus()
 	p.focusIn = p.setState(dom.FocusWithin, p.focusIn, chain(n))
+}
+
+// SetFocused tells the page whether the keyboard is with it, or with another
+// window or the developer tools. Its active element stays what it is.
+func (p *Page) SetFocused(focused bool) {
+	p.keysAway = !focused
+	focused = focused || p.emu.Emulation != nil && p.emu.Focus
+	if p.unfocused == !focused {
+		return
+	}
+	p.unfocused = !focused
+	p.setFocusState(p.focusAt)
+	for _, f := range p.frames {
+		if f.page != nil {
+			f.page.SetFocused(focused)
+		}
+	}
+	if p.Runtime != nil {
+		_, _ = p.Runtime.Call("__pageFocus", focused, true)
+	}
 }
 
 // showFocus has the focus show as Chromium does (SelectorChecker::

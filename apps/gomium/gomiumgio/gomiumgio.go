@@ -262,6 +262,7 @@ type Tab struct {
 	downloads downloadLimits
 	blocked   blockedSigns
 	behind    atomic.Bool // another tab is shown
+	toolsKeys atomic.Bool // the person works in the developer tools, see toolsTook
 	heardOf   tabSound
 	pinned    bool
 	shownAt   time.Time // when it was last the one shown
@@ -682,6 +683,7 @@ func (w *Tab) frame(gtx layout.Context) {
 
 func (w *Tab) keys(gtx layout.Context) {
 	event.Op(gtx.Ops, w)
+	w.toolsTook(gtx)
 	inField := gtx.Focused(&w.web.viewTag) && w.web.typing()
 	var filters []event.Filter
 	if !w.toolsHaveKeys(gtx) { // what they have no use for comes back, see command
