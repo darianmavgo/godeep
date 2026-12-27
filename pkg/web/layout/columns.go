@@ -182,6 +182,7 @@ func balance(boxes []*Box, top, h float64, n int, step, limit float64) (float64,
 
 // whole reports whether a box goes to one column with all that is in it.
 func whole(b *Box) bool {
+	b.open()
 	if b.Anon {
 		return false
 	}
