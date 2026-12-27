@@ -32,6 +32,7 @@ type Nodes struct {
 	pages   map[*dom.Node]*content.Page // by their documents
 	parts   map[partOf]*dom.Node
 	insides map[*dom.Node]*dom.Node // what the browser's own controls have in them (shadowOf)
+	players map[*dom.Node]*player   // what videos and sounds showed last
 
 	past    history     // what the client has changed
 	held    []*dom.Node // popovers that are open for the client
@@ -78,7 +79,7 @@ type bound struct {
 // Nodes is what the client of s knows of the document.
 func (s *Session) Nodes() *Nodes {
 	if s.nodes == nil {
-		s.nodes = &Nodes{s: s, parts: map[partOf]*dom.Node{}, insides: map[*dom.Node]*dom.Node{}, backend: map[weak.Pointer[dom.Node]]int{}, byBackend: map[int]weak.Pointer[dom.Node]{}}
+		s.nodes = &Nodes{s: s, parts: map[partOf]*dom.Node{}, insides: map[*dom.Node]*dom.Node{}, players: map[*dom.Node]*player{}, backend: map[weak.Pointer[dom.Node]]int{}, byBackend: map[int]weak.Pointer[dom.Node]{}}
 		s.nodes.forget()
 	}
 	return s.nodes
@@ -90,6 +91,7 @@ func (t *Nodes) forget() {
 	t.pages = map[*dom.Node]*content.Page{}
 	maps.DeleteFunc(t.parts, func(k partOf, _ *dom.Node) bool { return t.Page(k.host) == nil })
 	maps.DeleteFunc(t.insides, func(k, _ *dom.Node) bool { return t.Page(k) == nil })
+	maps.DeleteFunc(t.players, func(k *dom.Node, _ *player) bool { return t.Page(k) == nil })
 	for n, id := range t.backend {
 		if n.Value() == nil {
 			delete(t.backend, n)
