@@ -145,6 +145,63 @@ type conn2 struct {
 
 	mu   sync.Mutex
 	open [8][]uint32 // streams by priority, for what a new one depends on
+	next *Got        // for the next stream, see Expect
+	got  map[uint32]*Got
+}
+
+// Expect has what comes for the next request over c counted, if c is an HTTP/2
+// connection; else it is nil. It is to be called while net/http puts the headers of that
+// request together (httptrace's WroteHeaderField): no other can come between then.
+func Expect(c net.Conn) *Got {
+	if k, ok := c.(known); ok {
+		c = k.Conn
+	}
+	h, ok := c.(*conn2)
+	if !ok {
+		return nil
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.next = new(Got)
+	return h.next
+}
+
+// counts adds a frame of the server's, as SpdySession does: of a header block in several
+// frames only the last counts.
+func (c *conn2) counts(kind http2.FrameType, flags http2.Flags, id uint32, size int) {
+	if kind != http2.FrameData && kind != http2.FrameHeaders && kind != http2.FrameContinuation && kind != http2.FrameRSTStream {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	g := c.got[id]
+	if g == nil {
+		return
+	}
+	switch over := flags.Has(http2.FlagDataEndStream); kind {
+	case http2.FrameRSTStream:
+		delete(c.got, id)
+	case http2.FrameData:
+		g.body = true
+		g.n.Add(int64(headLen + size))
+		if over {
+			delete(c.got, id)
+		}
+	case http2.FrameHeaders, http2.FrameContinuation:
+		if kind == http2.FrameHeaders {
+			g.last = over
+		}
+		if !flags.Has(http2.FlagHeadersEndHeaders) {
+			return
+		}
+		g.n.Add(int64(headLen + size))
+		if !g.body {
+			g.pack.Add(int64(headLen + size))
+		}
+		if g.last {
+			delete(c.got, id)
+		}
+	}
 }
 
 func (c *conn2) Write(p []byte) (int, error) {
@@ -251,6 +308,14 @@ func frameHead(b []byte, size int, kind http2.FrameType, flags http2.Flags, id u
 
 // headers writes the header block again, in Chromium's order.
 func (c *conn2) headers(out []byte, id uint32) ([]byte, error) {
+	c.mu.Lock()
+	if c.next != nil {
+		if c.got == nil {
+			c.got = map[uint32]*Got{}
+		}
+		c.got[id], c.next = c.next, nil
+	}
+	c.mu.Unlock()
 	sizes, block, err := c.sizes(c.block)
 	if err != nil {
 		return nil, err
@@ -389,6 +454,7 @@ func (c *conn2) Read(p []byte) (int, error) {
 		c.inHave = 0
 		c.inSkip = int(c.in[0])<<16 | int(c.in[1])<<8 | int(c.in[2])
 		kind := http2.FrameType(c.in[3])
+		c.counts(kind, http2.Flags(c.in[4]), binary.BigEndian.Uint32(c.in[5:])&(1<<31-1), c.inSkip)
 		if kind == http2.FrameRSTStream || (kind == http2.FrameData || kind == http2.FrameHeaders) && c.in[4]&byte(http2.FlagDataEndStream) != 0 {
 			c.closed(binary.BigEndian.Uint32(c.in[5:]) & (1<<31 - 1))
 		}

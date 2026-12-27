@@ -196,7 +196,7 @@ type Answered struct {
 	Partition  string            // a cookies.PartitionKey: where partitioned ones of it go
 	Timing     *Timing           // nil if the answer never came to that
 	TLS        *tls.ConnectionState
-	Encoded    int    // the length of the head as it came, over HTTP/1
+	Encoded    int    // the length of the head as it came, over HTTP/1 and HTTP/2
 	Text       string // that head, if it is known
 }
 
@@ -213,7 +213,7 @@ type Ended struct {
 	Err       error
 	Body      []byte // decoded; nil if it is longer than what is kept
 	Whole     bool   // Body is all
-	WireBytes int    // with the head and the marks of chunks, over HTTP/1
+	WireBytes int    // with the head, and the marks of chunks or frames, over HTTP/1 and HTTP/2
 	Unsent    bool   // it was offline
 	At        time.Time
 }
@@ -379,6 +379,9 @@ func (t *watched) answered(r *http.Request, resp *http.Response, kept string) {
 		if a.Text = a.Timing.got.Head(); a.Text != "" {
 			a.Encoded = len(a.Text)
 		}
+	}
+	if kept == "" && resp.ProtoMajor == 2 && a.Timing != nil && a.Timing.got != nil {
+		a.Encoded = int(a.Timing.got.Packed())
 	}
 	if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" && t.r.Method != http.MethodOptions {
 		t.preflight(r, a)

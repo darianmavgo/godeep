@@ -114,6 +114,13 @@ func (t *timed) trace(ctx context.Context) context.Context {
 				h.Dial, h.Dialed = h.DNSEnd, now
 			})
 		},
+		WroteHeaderField: func(string, []string) {
+			note(func(h *Timing, _ time.Time) {
+				if h.over != nil && h.got == nil {
+					h.got = wire.Expect(h.over)
+				}
+			})
+		},
 		WroteHeaders: func() { note(func(h *Timing, now time.Time) { h.Sent = now }) },
 		WroteRequest: func(httptrace.WroteRequestInfo) {
 			note(func(h *Timing, now time.Time) {
@@ -125,7 +132,10 @@ func (t *timed) trace(ctx context.Context) context.Context {
 		GotFirstResponseByte: func() {
 			note(func(h *Timing, now time.Time) {
 				h.Head = now
-				h.got, h.over = wire.GotOver(h.over), nil
+				if h.got == nil {
+					h.got = wire.GotOver(h.over)
+				}
+				h.over = nil
 			})
 		},
 	})
