@@ -278,7 +278,7 @@
     if (e.of.o && !cacheOp("allowed", id, e.id)) throw new TypeError("Failed Cross-Origin-Resource-Policy check.");
     const { headers, body, ...r } = e.of.r, resp = new Response();
     if (e.of.o) origins.set(resp, e.of.o);
-    Object.assign(resp._r, r, { headers: headersFrom(headers, "response") });
+    Object.assign(resp._r, r, { headers: headersFrom(headers, "response"), source: "cache-storage", cache: id });
     if (body) resp._body = { bytes: b64ToBytes(cacheOp("body", id, e.id) || ""), type: "" };
     return resp;
   };
@@ -619,7 +619,7 @@
         return { json: JSON.stringify({ status: l.status, statusText: "", headers: [["location", l.to]], type: s.type, url: "" }), body: "" };
       }
       if (s.type === "opaque" || s.type === "opaqueredirect") return null;
-      const head = () => JSON.stringify({ status: s.status, statusText: s.statusText, headers: Array.from(s.headers), type: s.type, url: s.url });
+      const head = () => JSON.stringify({ status: s.status, statusText: s.statusText, headers: Array.from(s.headers), type: s.type, url: s.url, source: s.source, cache: s.cache });
       if (r._body && (r._body.stream || r._body.net)) {
         const from = r.body.getReader();
         if (!part(1, head(), "")) { from.cancel().catch(() => {}); return { json: "", body: "" }; }
