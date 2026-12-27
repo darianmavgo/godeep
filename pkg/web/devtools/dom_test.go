@@ -168,3 +168,25 @@ func TestLateFrame(t *testing.T) {
 		}
 	}
 }
+
+// The tools ask a shadow root for the selection in it when something is unfolded.
+func TestShadowSelection(t *testing.T) {
+	is := func(root string) string {
+		return `Runtime.evaluate {"returnByValue": true, "expression": "((s, n) => [s.type, s.rangeCount, s.isCollapsed, s.direction, n(s.anchorNode), s.anchorOffset, n(s.focusNode), s.focusOffset, s.containsNode(i), s.containsNode(j), String(s), s === ` + root + `.getSelection()].join())(` + root + `.getSelection(), (n) => n && (n.id || n.nodeName))"}`
+	}
+	all := []string{`DOM.getDocument`}
+	for _, sel := range []string{
+		`getSelection().removeAllRanges()`,
+		`getSelection().setBaseAndExtent(i.firstChild, 1, i.firstChild, 3)`,
+		`getSelection().setBaseAndExtent(i.firstChild, 3, i.firstChild, 1)`,
+		`getSelection().collapse(i.firstChild, 2)`,
+		`getSelection().setBaseAndExtent(j.firstChild, 0, j.firstChild, 2)`,
+		`getSelection().setBaseAndExtent(p.firstChild, 0, p.firstChild, 2)`,
+	} {
+		all = append(all, `run `+sel, is(`outer`), is(`inner`))
+	}
+	like(t, "shadowselection", map[string]string{"/": `<!DOCTYPE html><p id=p>light</p><div id=h></div><script>
+outer = h.attachShadow({ mode: "open" }); outer.innerHTML = "<i id=i>text</i><span id=b></span>"; i = outer.firstChild;
+inner = outer.lastChild.attachShadow({ mode: "open" }); inner.innerHTML = "<u id=j>deep</u>"; j = inner.firstChild;
+</script>`}, append(all, `Runtime.evaluate {"returnByValue": true, "expression": "[ShadowRoot.prototype.hasOwnProperty('getSelection'), ShadowRoot.prototype.getSelection.length].join()"}`)...)
+}
