@@ -627,6 +627,13 @@ func (a *styles) trackComputed(c *Call) (any, error) {
 		return nil, err
 	}
 	a.watched, a.seen, a.styledAt = nil, nil, 0
+	if len(in.PropertiesToTrack) == 0 {
+		if a.asked != nil {
+			a.asked(obj{"nodeIds": []int{}}, nil)
+			a.asked = nil
+		}
+		return nil, nil
+	}
 	for _, p := range in.PropertiesToTrack {
 		a.watched = append(a.watched, [2]string{p.Name, p.Value})
 	}
@@ -658,20 +665,84 @@ func (a *styles) look(p *content.Page) (changed []*dom.Node) {
 	return changed
 }
 
+// takeComputed answers when there is something to tell.
 func (a *styles) takeComputed(c *Call) (any, error) {
 	if a.watched == nil {
 		return nil, errors.New("No computed styles are being tracked right now.")
 	}
-	ids := []int{}
+	if a.asked != nil {
+		return nil, errors.New("A previous request has not been resolved yet.")
+	}
 	a.p.RefreshStylesIfDue()
-	if a.styledAt != a.p.Styled() {
-		for _, n := range a.look(a.p) {
+	if ids := a.changedIDs(); len(ids) > 0 {
+		return obj{"nodeIds": ids}, nil
+	}
+	a.asked = c.Later()
+	return nil, nil
+}
+
+func (a *styles) changedIDs() []int {
+	ids := []int{}
+	if a.s.page != nil && a.styledAt != a.s.page.Styled() {
+		for _, n := range a.look(a.s.page) {
 			if id := a.nodes().Known(n); id != 0 {
 				ids = append(ids, id)
 			}
 		}
 	}
-	return obj{"nodeIds": ids}, nil
+	return ids
+}
+
+// trackNode has the client told of updates of the style of one node.
+func (a *styles) trackNode(c *Call) (any, error) {
+	var in struct{ NodeID int }
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	if a.told = in.NodeID; a.told != 0 {
+		if n := a.nodes().Node(a.told); n != nil {
+			if p := a.nodes().Page(n); p != nil {
+				a.toldSeen, _ = p.SeeStyle(n, content.StyleSeen{})
+			}
+		}
+	}
+	return nil, nil
+}
+
+// restyled is called in the middle of finding the styles of p.
+func (a *styles) restyled(p *content.Page) {
+	if a.told != 0 {
+		if n := a.nodes().Node(a.told); n != nil && a.nodes().Page(n) == p {
+			now, fresh := p.SeeStyle(n, a.toldSeen)
+			a.toldSeen = now
+			if id := a.told; fresh && !a.telling {
+				a.telling = true
+				tell := func() {
+					if a.telling = false; a.on && a.told == id {
+						a.s.Event("CSS.computedStyleUpdated", obj{"nodeId": id})
+					}
+				}
+				if p.Runtime != nil {
+					p.Runtime.After(50*time.Millisecond, tell)
+				} else {
+					a.s.target.Do(func(*content.Page) { tell() })
+				}
+			}
+		}
+	}
+	if a.asked != nil && !a.looks {
+		a.looks = true
+		a.s.target.Do(func(*content.Page) {
+			a.looks = false
+			if a.asked == nil || a.s.over {
+				return
+			}
+			if ids := a.changedIDs(); len(ids) > 0 {
+				a.asked(obj{"nodeIds": ids}, nil)
+				a.asked = nil
+			}
+		})
+	}
 }
 
 // Which rules are used, for the panel Coverage.

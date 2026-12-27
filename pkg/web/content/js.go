@@ -821,6 +821,11 @@ func (p *Page) refreshStyles() {
 		p.beginMotions()
 	}
 	restyled := res.Elements > 0
+	if restyled {
+		for _, fn := range p.sheets.styled {
+			(*fn)()
+		}
+	}
 	p.addTexts(&res)
 	if !restyled && len(res.Resized) == 0 {
 		return
