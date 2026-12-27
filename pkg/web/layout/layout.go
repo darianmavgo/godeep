@@ -878,6 +878,9 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 			}
 		}
 	}
+	if contentH != natural {
+		b.end = margins{} // the end of what is in it isn't at its bottom, so their margins don't touch
+	}
 	if st.Display == "list-item" && !st.ListInside {
 		if h, moved := e.marker(b, n, st, contentX, contentY); !heightSet {
 			contentH = max(contentH+moved, h)
