@@ -962,6 +962,10 @@ func (r *resolver) class(c *ClassExpr) {
 		r.key(&m.Key)
 		add := func(d Stmt) {
 			f := *field(m.Static)
+			if f.End == c.Pos { // from the first of the fields to the last
+				f.Pos = m.Pos
+			}
+			f.End = m.End
 			f.Body = append(f.Body, d)
 		}
 		si := 0

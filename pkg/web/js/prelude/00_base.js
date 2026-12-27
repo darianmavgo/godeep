@@ -103,6 +103,8 @@
   // labelOf is the label of a counter or a timer. It throws what its toString does.
   const labelOf = (a) => a.length === 0 || a[0] === undefined ? "default" : `${a[0]}`;
   let contexts = 0;
+  let profiled = null; // see sampler.go
+  _int.__onProfile = (f) => { profiled = f; };
   // consoleOf makes the functions of a console; those of console.context(name) have
   // counters and timers of their own.
   const consoleOf = (context) => {
@@ -136,8 +138,8 @@
         __console("error", "Assertion failed: " + fmt(a), a.length ? logged(a) : "console.assert", "assert", a.length ? a : ["console.assert"], context);
       },
       // These are for recordings of the developer tools; without one they do nothing.
-      profile: (...a) => { labelOf(a); },
-      profileEnd: (...a) => { labelOf(a); },
+      profile: (...a) => { const l = labelOf(a); if (profiled !== null) profiled(true, a[0] === undefined ? "" : l); },
+      profileEnd: (...a) => { const l = labelOf(a); if (profiled !== null) profiled(false, a[0] === undefined ? "" : l); },
       time: (...a) => { const l = labelOf(a); if (timers.has(l)) line("warning", "warn", "Timer '" + l + "' already exists", []); else timers.set(l, __clockMS()); },
       timeLog: (...a) => {
         const l = labelOf(a), from = timers.get(l);

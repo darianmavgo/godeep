@@ -901,7 +901,9 @@ func (in *Inspector) locate(f *value.Function, pc int) *Location {
 }
 
 // LocationOf is where f begins, at its parameters or, for an event attribute, its code, or nil if it is of no script.
-func (in *Inspector) LocationOf(f *value.Function) *Location {
+func (in *Inspector) LocationOf(f *value.Function) *Location { return locationOf(f) }
+
+func locationOf(f *value.Function) *Location {
 	b, ok := f.Bytecode.(*ignition.BytecodeArray)
 	if !ok || b.Src() == nil || b.Src().Internal {
 		return nil
