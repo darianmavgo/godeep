@@ -319,7 +319,8 @@ func (o *own) settle(least time.Duration) {
 
 const allLoaded = `String([...document.querySelectorAll("iframe")].every((f) => {
 	const d = f.contentDocument;
-	return d && d.readyState === "complete" && (f.srcdoc ? d.URL === "about:srcdoc" : !f.src || d.URL === f.src);
+	if (!d) return !!f.src && new URL(f.src).origin !== location.origin; // which can't be seen
+	return d.readyState === "complete" && (f.srcdoc ? d.URL === "about:srcdoc" : !f.src || d.URL === f.src);
 }))`
 
 func (o *own) take() []string {
