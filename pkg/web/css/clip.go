@@ -9,7 +9,9 @@ import (
 type ClipShape struct {
 	kind   string // rect, inset, circle, ellipse or polygon
 	at     [4]Length
-	round  [4]Length
+	round  [4]Length // the corners of an inset across, and tall down
+	tall   [4]Length
+	far    [2]bool // a circle or an ellipse goes to the farthest side, not the closest
 	points [][2]Length
 	// Path is the d of an SVG path that is the shape instead, in pixels, and
 	// Ref the id of the <clipPath> that is.
@@ -78,10 +80,18 @@ func parseClipPath(val string) *ClipShape {
 			}
 			c.at[i] = l
 		}
-		round, _, _ = strings.Cut(round, "/")
+		round, tall, apart := strings.Cut(round, "/")
 		if sides = boxSides(round); sides != nil {
 			for i, s := range sides {
 				c.round[i], _ = parseLen(s)
+			}
+		}
+		if c.tall = c.round; apart {
+			if sides = boxSides(tall); sides == nil {
+				return nil
+			}
+			for i, s := range sides {
+				c.tall[i], _ = parseLen(s)
 			}
 		}
 	case "circle", "ellipse":
@@ -91,7 +101,11 @@ func parseClipPath(val string) *ClipShape {
 			if i > 1 {
 				return nil
 			}
-			if p == "closest-side" {
+			switch p {
+			case "farthest-side":
+				c.far[i] = true
+				continue
+			case "closest-side":
 				continue
 			}
 			l, ok := parseLen(p)
@@ -189,13 +203,17 @@ func (c *ClipShape) Within(w, h, font float64) (x0, y0, x1, y1 float64, radii [8
 	case "inset":
 		x0, y0, x1, y1 = size(c.at[3], w), size(c.at[0], h), w-size(c.at[1], w), h-size(c.at[2], h)
 		for i, l := range c.round {
-			radii[i], radii[i+4] = size(l, w), size(l, h)
+			radii[i], radii[i+4] = size(l, w), size(c.tall[i], h)
 		}
 	case "circle", "ellipse":
 		cx, cy := size(c.at[2], w), size(c.at[3], h)
-		rx, ry := min(math.Abs(cx), math.Abs(w-cx)), min(math.Abs(cy), math.Abs(h-cy))
+		rx, ry := c.reaches(math.Abs(cx), math.Abs(w-cx), 0), c.reaches(math.Abs(cy), math.Abs(h-cy), 1)
 		if c.kind == "circle" {
-			rx = min(rx, ry)
+			if c.far[0] {
+				rx = max(rx, math.Abs(cy), math.Abs(h-cy))
+			} else {
+				rx = min(rx, ry)
+			}
 			if c.at[0].Unit != UnitAuto {
 				rx = size(c.at[0], math.Hypot(w, h)/math.Sqrt2)
 			}
@@ -227,4 +245,12 @@ func (c *ClipShape) Within(w, h, font float64) (x0, y0, x1, y1 float64, radii [8
 		}
 	}
 	return
+}
+
+// reaches is the radius of an ellipse on an axis whose sides are a and b away.
+func (c *ClipShape) reaches(a, b float64, axis int) float64 {
+	if c.far[axis] {
+		return max(a, b)
+	}
+	return min(a, b)
 }

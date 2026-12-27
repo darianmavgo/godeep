@@ -3,6 +3,7 @@ package devtools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -198,7 +199,15 @@ func (x *v8Tester) utils(ctx context.Context, root string) {
 		}))
 	}
 	none := func([]value.Value) (value.Value, error) { return value.Undefined(), nil }
-	page := func(fn func(r *js.Runtime)) { x.b.Do(func(p2 *content.Page) { _ = p2.EnsureJS(); fn(p2.Runtime) }) }
+	modules := map[string]string{}
+	page := func(fn func(r *js.Runtime)) {
+		run := func(p2 *content.Page) { _ = p2.EnsureJS(); fn(p2.Runtime) }
+		for _, id := range slices.Sorted(maps.Keys(x.sessions)) {
+			x.sessions[id].give(run, false) // in line with the commands
+			return
+		}
+		x.b.Do(run)
+	}
 	set("print", func(a []value.Value) (value.Value, error) {
 		if !x.over {
 			x.out.WriteString(a[0].ToString() + "\n")
@@ -245,6 +254,13 @@ func (x *v8Tester) utils(ctx context.Context, root string) {
 		a[1] = value.FromString(natives.ReplaceAllString(a[1].Str(), "_$1("))
 		page(func(r *js.Runtime) {
 			if a[5].Truthy() {
+				modules[a[2].Str()] = a[1].Str()
+				r.SetModuleLoader(func(url, _ string) (string, error) {
+					if s, ok := modules[url]; ok {
+						return s, nil
+					}
+					return "", errors.New("no such module")
+				}, func(_, name string) (string, error) { return name, nil })
 				if err := r.EvalModule(a[1].Str(), a[2].Str()); err != nil && os.Getenv("GODEEP_V8_ERRORS") != "" {
 					x.out.WriteString("MODULE " + err.Error() + "\n")
 				}

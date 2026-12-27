@@ -698,6 +698,11 @@ func (r *resolver) implicit(name string) *Ident {
 			}
 		}
 	}
+	if name == ".this" {
+		for s := r.s; s != nil && s.Fn != nil && s.Fn.Arrow; s = s.Parent {
+			s.Fn.OuterThis = true
+		}
+	}
 	id := &Ident{Name: name}
 	r.ident(id)
 	return id
@@ -867,6 +872,9 @@ func (r *resolver) directEval(e *CallExpr) {
 		}
 	}
 	r.evals = append(r.evals, r.s)
+	for s := r.s; s != nil && s.Fn != nil && s.Fn.Arrow; s = s.Parent {
+		s.Fn.OuterThis = true
+	}
 }
 
 func (r *resolver) function(f *Func) {
@@ -989,7 +997,7 @@ func (r *resolver) class(c *ClassExpr) {
 		}
 		switch m.Kind {
 		case "field":
-			d := &FieldDef{Key: m.Key, Init: m.Init, Kind: "field"}
+			d := &FieldDef{Key: m.Key, Init: m.Init, InitAt: m.InitAt, Kind: "field"}
 			if m.Key.Computed != nil {
 				r.keys++
 				name := ".key" + strconv.Itoa(r.keys)
@@ -1007,7 +1015,7 @@ func (r *resolver) class(c *ClassExpr) {
 			r.keys++
 			name := "#.acc" + strconv.Itoa(r.keys)
 			private.add(&Var{Name: name, Kind: VarPrivate})
-			add(&FieldDef{Key: PropKey{Private: &Ident{Name: name}}, Init: m.Init, Kind: "field"})
+			add(&FieldDef{Key: PropKey{Private: &Ident{Name: name}}, Init: m.Init, InitAt: m.InitAt, Kind: "field"})
 			m.KeyVar = &Ident{Name: name}
 			r.ident(m.KeyVar)
 		default:
@@ -1106,6 +1114,10 @@ func (r *resolver) resolveRef(f *ref) {
 		if s.VarEval && id.Name[0] != '.' && id.Name[0] != '#' {
 			dyn = true
 		}
+	}
+	if id.Name[0] == '#' && r.opt.Repl {
+		id.Dynamic = true // see value.LoosePrivate
+		return
 	}
 	if id.Name[0] == '#' && (!r.opt.PrivateEnv || r.opt.Private != nil && !slices.Contains(r.opt.Private, id.Name)) {
 		r.p.fail(id.Pos, "Private field '%s' must be declared in an enclosing class", id.Name)

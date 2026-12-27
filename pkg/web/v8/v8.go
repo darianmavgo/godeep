@@ -68,6 +68,7 @@ type Isolate struct {
 	calls        uint64 // direct calls, to look at the context now and then
 	waiters      []waiter
 	re           regExpState
+	checks       *checks // while nothing may have a side effect, or nil
 	draining     bool
 	jobBase      *ignition.CallInfo     // top of the stack when the current job began
 	passing      bool                   // the next reaction hands a rejection on (finally)
@@ -146,7 +147,8 @@ type Isolate struct {
 	asyncModules int                // counts modules as they become async
 	metas        map[*ignition.Source]*value.Object
 	sources      []weak.Pointer[ignition.Source] // see Scripts
-	lastScript   int
+	ran          []*ignition.Source              // see hold
+	numbers      *Numbers
 	lastHidden   int
 	asks         atomic.Uint32 // see Ask
 	dbg          *Debugger     // nil unless somebody debugs
@@ -171,7 +173,7 @@ func NewIsolate(cfg TierConfig) *Isolate {
 	if cfg.SparkplugThreshold <= 0 {
 		cfg = DefaultTierConfig()
 	}
-	iso := &Isolate{collected: &collected{},
+	iso := &Isolate{numbers: &Numbers{}, collected: &collected{},
 		shapes: value.NewShapeTree(), cfg: cfg,
 		wake:   make(chan struct{}, 1),
 		Start:  func(fn func()) { go fn() },
@@ -503,6 +505,11 @@ func (iso *Isolate) FreeRegs(r []V) {
 // --- Running code ---
 
 func (iso *Isolate) syntaxError(err error, script string) error {
+	return iso.syntaxErrorIn(err, script, nil)
+}
+
+// syntaxErrorIn is syntaxError for src, if that isn't nil.
+func (iso *Isolate) syntaxErrorIn(err error, script string, src *Script) error {
 	kind := "SyntaxError"
 	if se, ok := err.(*ast.SyntaxError); ok {
 		if se.Kind != "" {
@@ -510,7 +517,7 @@ func (iso *Isolate) syntaxError(err error, script string) error {
 		}
 		ex := ignition.Throw(iso, kind, "%s", se.Msg)
 		if js, ok := ex.(*ignition.JSException); ok {
-			js.At = &ignition.Place{Script: script, Line: se.Line, Col: se.Col}
+			js.At = &ignition.Place{Script: script, Line: se.Line, Col: se.Col, Source: src}
 		}
 		return ex
 	}
@@ -645,8 +652,7 @@ func (iso *Isolate) DirectEval(ctx Ctx, src V, env *value.Env, opts ast.Options)
 	opts.NestLimit = iso.parseDepth
 	prog, err := ast.ParseWith(src.Str(), opts)
 	if err != nil {
-		iso.mistaken(src.Str(), "", 0, 0, false)
-		return V{}, iso.syntaxError(err, "")
+		return V{}, iso.syntaxErrorIn(err, "", iso.mistaken(src.Str(), "", 0, 0, false))
 	}
 	if !opts.Function {
 		env = value.NewEnv(env, evalThis)
@@ -833,6 +839,11 @@ func (iso *Isolate) callNative(ctx Ctx, fn *value.Function, this V, args []V, ta
 		}
 		return iso.Construct(ctx, b.Target, args, target)
 	}
+	if iso.checks != nil {
+		if err := iso.checks.native(fn, this); err != nil {
+			return V{}, err
+		}
+	}
 	if fn.Quick != nil && target.Kind() == value.KindUndefined {
 		if v, ok := fn.Quick(this, args); ok {
 			return v, nil
@@ -860,6 +871,9 @@ func (iso *Isolate) callNative(ctx Ctx, fn *value.Function, this V, args []V, ta
 		v, err = fn.New(ctx, target, args)
 	} else {
 		v, err = fn.Native(ctx, this, args)
+	}
+	if iso.checks != nil && err == nil {
+		iso.checks.returned(fn, v, args, c.Ctor)
 	}
 	iso.Leave(c)
 	iso.freeCallInfo(c)
@@ -950,10 +964,13 @@ func (iso *Isolate) construct(ctx Ctx, callee V, args []V, newTarget V) (V, erro
 		obj = value.NewObject(iso.shapes, proto)
 	}
 	this := value.FromObject(obj)
+	if iso.checks != nil {
+		iso.checks.makes(this)
+	}
 	if fn.IsClass {
 		// The constructor is on the stack while its instance fields run.
 		info := iso.newInfo()
-		info.Fn, info.This, info.Ctor, info.PC, info.Args, info.Promise = fn, this, true, 0, args, nil
+		info.Fn, info.This, info.Ctor, info.PC, info.Args, info.Promise = fn, this, true, -1, args, nil
 		info.Up = iso.top
 		iso.top = info
 		err := ignition.InitFields(ctx, iso, fn, this)

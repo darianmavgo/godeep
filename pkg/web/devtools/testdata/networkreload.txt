@@ -1,0 +1,48 @@
+== again
+/page
+/bare.css
+/bare.js
+/bare.png
+/keep.css from memory
+/keep.js from memory
+/keep.png from memory
+/old.css from memory
+/old.js from memory
+/old.png from memory
+asked: /bare.css /bare.js /bare.png /page
+== reload
+/page
+/bare.css
+/bare.js
+/bare.png
+/keep.css from memory
+/keep.js from memory
+/keep.png from memory
+/old.css from memory
+/old.js from memory
+/old.png from memory
+asked: /bare.css /bare.js /bare.png /page
+== elsewhere
+/page?2
+/bare.css
+/bare.js
+/bare.png
+/keep.css from memory
+/keep.js from memory
+/keep.png from memory
+/old.css from memory
+/old.js from memory
+/old.png from memory
+asked: /bare.css /bare.js /bare.png /page?2
+== back again
+/page
+/bare.css
+/bare.js
+/bare.png
+/keep.css from memory
+/keep.js from memory
+/keep.png from memory
+/old.css from memory
+/old.js from memory
+/old.png from memory
+asked: /bare.css /bare.js /bare.png /page

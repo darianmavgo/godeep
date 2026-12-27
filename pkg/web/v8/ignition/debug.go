@@ -58,6 +58,8 @@ type DebugInfo struct {
 	born    map[*ast.Var]int
 	ret     int // where the return statement ends that is compiled now, or -1
 	done    bool
+	// around has the scopes that the default constructors of classes are in.
+	around map[*BytecodeArray]*ast.Scope
 }
 
 func (d *DebugInfo) statement(pc, at int) {
@@ -71,7 +73,7 @@ func (d *DebugInfo) statement(pc, at int) {
 }
 
 func (d *DebugInfo) end() int {
-	if d.Top {
+	if d.Top || d.fn.Kind == ast.FuncFieldInit {
 		return d.To
 	}
 	if d.To > d.Start && d.To <= len(d.ba.src.Text) && d.ba.src.Text[d.To-1] == '}' && !(d.fn.Arrow && d.implied()) {
@@ -99,6 +101,9 @@ func isCall(op Opcode) bool {
 // own is the place that the instruction at pc has itself.
 func (d *DebugInfo) own(pc int) (int, bool) {
 	if at, ok := d.awaits[pc]; ok {
+		if op := d.ba.Code[pc].Op; op <= OpLdaSelf || op == OpLdaContext && d.ba.Code[pc].C == 0 {
+			return 0, false // these can't fail, so V8 gives them no place (IsWithoutExternalSideEffects)
+		}
 		return at, true
 	}
 	switch d.ba.Code[pc].Op {
@@ -220,6 +225,13 @@ func (d *DebugInfo) compiled() {
 	for _, s := range ba.SubFuncs {
 		f := s.fn
 		if f == nil { // one that no source has, such as a default constructor
+			if s.IsClass {
+				at, end := int(s.start), len(s.Code)-1
+				fn := &ast.Func{Name: s.Name, Pos: at, End: at + 1, Strict: true}
+				fn.Scope = &ast.Scope{Kind: ast.ScopeFunc, Fn: fn, Parent: d.around[s], Strict: true, From: int32(at), To: int32(at)}
+				d.kids = append(d.kids, &DebugInfo{ba: s, fn: fn, Start: at, From: at, To: at + 1, ret: -1, done: true, scopes: []scopeFrom{{0, fn.Scope}},
+					Breaks: []Break{{PC: end, At: at, Of: at, Stmt: true, Kind: BreakReturn}}})
+			}
 			continue
 		}
 		k := &DebugInfo{ba: s, fn: f, Start: f.Pos, From: f.Pos, To: f.End, ret: -1}
@@ -341,7 +353,7 @@ func (d *DebugInfo) At(pc int) *Break {
 func (d *DebugInfo) scopeAt(pc int) *ast.Scope {
 	var s *ast.Scope
 	for _, x := range d.scopes {
-		if x.pc > pc {
+		if x.pc > max(pc, 0) {
 			break
 		}
 		s = x.scope
@@ -400,6 +412,70 @@ type Level struct {
 	Of       string
 }
 
+// Around is env, the scopes around the function that has stopped at pc, for code that is
+// typed there: a variable that nothing kept hides those of its name further out
+// (EnsureLocalsBlockList). With from it is what that scope and those around it are.
+func (d *DebugInfo) Around(pc int, env *value.Env, from *Level) *value.Env {
+	type step struct {
+		env  *value.Env
+		gone *value.ScopeInfo
+	}
+	var steps []step
+	any := false
+	for s := d.scopeAt(pc); s != nil && s.Kind != ast.ScopeScript; s = s.Parent {
+		if d.fn == nil || s.Fn == d.fn {
+			continue
+		}
+		var x step
+		if s.NeedsEnv() && matches(s, env) {
+			x.env, env = env, env.Parent
+		}
+		if from != nil {
+			if from.Kind != s.Kind || from.From != int(s.From) || from.To != int(s.To) {
+				continue
+			}
+			from = nil
+		}
+		if s.Kind != ast.ScopeFunc || s.Parent != nil {
+			for _, v := range s.Vars {
+				if !v.Captured && v.Name != "" && v.Name[0] != '.' {
+					if x.gone == nil {
+						x.gone = &value.ScopeInfo{Typed: true, Gone: true}
+					}
+					x.gone.Names = append(x.gone.Names, v.Name)
+					any = true
+				}
+			}
+		}
+		steps = append(steps, x)
+	}
+	if !any {
+		for _, x := range slices.Backward(steps) {
+			if x.env != nil {
+				env = x.env
+			}
+		}
+		return env
+	}
+	for _, x := range slices.Backward(steps) {
+		if x.env != nil {
+			if x.env.Info.Func && x.env.Dyn == nil {
+				x.env.Dyn = map[string]V{}
+			}
+			c := *x.env
+			c.Parent, env = env, &c
+		}
+		if x.gone != nil {
+			env = &value.Env{Parent: env, Info: x.gone}
+		}
+	}
+	return env
+}
+
+// Bindless reports whether the function is an arrow function that has no use for this:
+// then the tools can't tell what it is.
+func (d *DebugInfo) Bindless() bool { return d.fn != nil && d.fn.Arrow && !d.fn.OuterThis }
+
 // matches reports whether env is the one of s. A function can stop before it has it.
 func matches(s *ast.Scope, env *value.Env) bool {
 	if env == nil || (s.Kind == ast.ScopeWith) != (env.With != nil) {
@@ -446,6 +522,9 @@ func (d *DebugInfo) Levels(pc int, env *value.Env, own bool) (l []Level, outer *
 			}
 		}
 		for _, v := range s.Vars {
+			if own && v.Kind == ast.VarFnName && !v.Used && !s.HasEval {
+				continue // V8 gives it no place
+			}
 			y := Slot{Name: v.Name, Reg: -1, Const: v.Kind == ast.VarConst}
 			switch v.Kind {
 			case ast.VarVar, ast.VarFunc, ast.VarFnName, ast.VarConst, ast.VarClass:
@@ -612,8 +691,11 @@ type Restart struct{ Call *CallInfo }
 func (*Restart) Error() string { return "a function begins again" }
 
 // uncatchable reports whether scripts must not see err.
+// Refused ends a function that may have a side effect, where there must be none.
+var Refused = errors.New("possible side effect")
+
 func uncatchable(err error) bool {
-	if err == Terminated {
+	if err == Terminated || err == Refused {
 		return true
 	}
 	_, ok := err.(*Restart)

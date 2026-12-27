@@ -49,3 +49,6 @@ func (st *Style) FloatShape() (box string, shape *ClipShape, ok bool) {
 	}
 	return box, shape, ok
 }
+
+// Oval reports whether c is a circle or an ellipse.
+func (c *ClipShape) Oval() bool { return c.kind == "circle" || c.kind == "ellipse" }

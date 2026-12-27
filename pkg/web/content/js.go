@@ -543,6 +543,14 @@ func (p *Page) EnsureJS() error {
 	rt.Notice = p.AddConsole
 	rt.Deprecated = func(name string) { p.deprecated(name, nil) }
 	p.Runtime = rt
+	root := p // whose developer tools show the scripts of all frames
+	for root.frameOf != nil {
+		root = root.frameOf
+	}
+	if root.numbers == nil {
+		root.numbers = &v8.Numbers{}
+	}
+	rt.V8().CountWith(root.numbers)
 	if p.emu.Emulation != nil {
 		p.emu.puts(rt)
 	}
@@ -1856,6 +1864,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 		p.tellArrival(p.arrival) // all of it is there
 		_, _ = p.Runtime.Call("__domReady")
 		p.passwordNotes()
+		p.formsCome()
 		startFrames()
 
 		p.holdLoad(-1)
@@ -2024,6 +2033,7 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, dynamic bool, complete f
 						DurationMS: dur.Milliseconds(),
 						Error:      err.Error(),
 					})
+					p.noteRefused(err)
 					p.Warnings = append(p.Warnings, fmt.Sprintf("script %s: %v", srcAttr, err))
 					_, _ = p.Runtime.Call("__loaded", p.JSDOM.ID(n), false)
 					return
@@ -2157,6 +2167,7 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 				Origin:     scriptOrigin,
 				Referer:    scriptReferer,
 			})
+			p.noteRefused(err)
 			p.Warnings = append(p.Warnings, fmt.Sprintf("script %s: %v", srcAttr, err))
 			_, _ = p.Runtime.Call("__loaded", p.JSDOM.ID(s), false)
 			return
@@ -2557,9 +2568,6 @@ func (p *Page) ComputedPart(n *dom.Node, pseudo, prop string) string {
 	}
 	say := func(one string) string { return p.wholeURLs(p.styler.Computed(n, pseudo, st, one, used)) }
 	prop = strings.ToLower(prop)
-	if v, ok := css.OldComputed(prop, say); ok {
-		return v
-	}
 	prop = css.Unaliased(prop)
 	if v, ok := css.ComputedShorthand(prop, say); ok {
 		return v
@@ -2572,16 +2580,7 @@ func (p *Page) standsAlone(n *dom.Node, st *css.Style) bool {
 	if st.Float == "left" || st.Float == "right" || st.Position == "absolute" || st.Position == "fixed" {
 		return true
 	}
-	for up := n.Parent; up != nil; up = up.Parent {
-		pst := p.Styles[up]
-		if pst == nil {
-			return false
-		}
-		if pst.Display != "contents" {
-			return strings.HasSuffix(pst.Display, "flex") || strings.HasSuffix(pst.Display, "grid")
-		}
-	}
-	return false
+	return p.isItem(n)
 }
 
 // Viewport returns the viewport size and scroll offset.

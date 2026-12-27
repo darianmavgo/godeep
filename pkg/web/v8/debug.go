@@ -4,7 +4,6 @@ import (
 	"math"
 	"slices"
 	"sort"
-	"weak"
 
 	"godeep/pkg/web/v8/ast"
 	"godeep/pkg/web/v8/ignition"
@@ -15,7 +14,6 @@ import (
 // functions are in the comments. A place where code is to stop has another
 // instruction there, so code without one runs as ever; while there is one, or a step
 // goes on, functions aren't optimized.
-
 
 // Step is how to go on.
 type Step int8
@@ -121,8 +119,8 @@ type Debugger struct {
 	cfg     TierConfig
 	careful bool
 	scripts map[*Script]*debugScript
-	last    int // number of the last breakpoint
 	inside  int // the debugger runs something itself
+	quiet   int // see Quietly
 	next    Step
 	enters  bool // a step over calls asks On.Enters
 	restart *ignition.CallInfo
@@ -146,7 +144,11 @@ type Debugger struct {
 	flooded      []*ignition.BytecodeArray
 	suspended    *ignition.CallInfo
 	suspendedFor *value.JSPromise
-	functions    []weak.Pointer[value.Function] // see Number
+	functions    []counted // see Number
+
+	// outer has the promises that others have been resolved to, until those are told of it by
+	// a job (promise_handled_by_symbol).
+	outer map[*value.JSPromise]*value.JSPromise
 }
 
 // Debug makes the scripts of iso ones that can be debugged, or returns what does.
@@ -225,7 +227,7 @@ func (d *Debugger) tree(s *Script) *ignition.DebugInfo {
 	return x.info
 }
 
-// info is what there is to know of ba, or nil.
+// info is what there is to know of ba, or nil. Once it is known, ba has its breakpoints.
 func (d *Debugger) info(ba *ignition.BytecodeArray) *ignition.DebugInfo {
 	if ba == nil || ba.Src() == nil || ba.Src().Internal {
 		return nil
@@ -237,6 +239,7 @@ func (d *Debugger) info(ba *ignition.BytecodeArray) *ignition.DebugInfo {
 			i = t.Find(ba)
 		}
 		x.found[ba] = i
+		d.apply(x, ba)
 	}
 	return i
 }
@@ -432,8 +435,8 @@ func (d *Debugger) SetFunctionBreakpoint(fn *value.Function, condition string) *
 }
 
 func (d *Debugger) set(s *Script, i *ignition.DebugInfo, at int, condition string) *Breakpoint {
-	d.last++
-	b := &Breakpoint{ID: d.last, Script: s, At: at, Condition: condition, in: i}
+	d.iso.numbers.breakpoint++
+	b := &Breakpoint{ID: d.iso.numbers.breakpoint, Script: s, At: at, Condition: condition, in: i}
 	for _, x := range settable(i) {
 		if x.At == at {
 			b.pcs = append(b.pcs, x.PC)
@@ -557,9 +560,7 @@ func (d *Debugger) enter(c *ignition.CallInfo) {
 		d.iso.baseline(ba)
 	}
 	if x := d.scripts[ba.Src()]; x != nil && len(x.breaks) > 0 {
-		if _, ok := x.found[ba]; !ok {
-			d.apply(x, ba)
-		}
+		d.info(ba)
 	}
 	d.resumed(c)
 	// PrepareStepIn
@@ -666,6 +667,9 @@ func breakAt(i *ignition.DebugInfo, pc int) *ignition.Break {
 
 // Stopped is Debug::Break and, at a debugger statement, Debug::HandleDebugBreak.
 func (iso *Isolate) Stopped(ctx Ctx, c *ignition.CallInfo, statement bool) error {
+	if iso.checks != nil {
+		return iso.checks.stopped(c)
+	}
 	d := iso.dbg
 	if d == nil || d.inside > 0 {
 		return nil
@@ -817,6 +821,13 @@ func (d *Debugger) PauseNow(ctx Ctx, why Reasons) error {
 	last := d.step
 	d.clearStepping()
 	return d.pause(ctx, c, &Pause{Why: why}, last)
+}
+
+// Quietly runs fn, whose exceptions stop nothing.
+func (d *Debugger) Quietly(fn func()) {
+	d.quiet++
+	defer func() { d.quiet-- }()
+	fn()
 }
 
 // CanPause reports whether a script of the page runs.
@@ -997,7 +1008,7 @@ func (d *Debugger) promising(fn *value.Function) int {
 // there is a function to show (Isolate::WalkCallStackAndPromiseTree). kind is who gets
 // it first (PredictExceptionCatcher).
 func (d *Debugger) catcher(p *value.JSPromise, rejection bool) (caught bool, kind int, shown bool) {
-	follow := p != nil && p.State == value.PromisePending && len(p.Reactions) > 0
+	follow := p != nil && p.State == value.PromisePending && (len(p.Reactions) > 0 || d.outer[p] != nil)
 	job := d.iso.jobPromise
 	see := false
 	for x := d.iso.top; x != nil; x = x.Up {
@@ -1082,7 +1093,19 @@ func (d *Debugger) handled(p *value.JSPromise, shown *bool, depth int) bool {
 		caught = caught || next != nil && d.handled(next, shown, depth+1)
 		yes, no = yes || caught, no || !caught
 	}
-	return yes && !no
+	if yes && !no {
+		return true
+	}
+	next := d.outer[p]
+	return next != nil && d.handled(next, shown, depth+1)
+}
+
+// leads notes that what becomes of p becomes of next.
+func (d *Debugger) leads(p, next *value.JSPromise) {
+	if d.outer == nil {
+		d.outer = map[*value.JSPromise]*value.JSPromise{}
+	}
+	d.outer[p] = next
 }
 
 // Throws is Debug::OnThrow.
@@ -1094,7 +1117,7 @@ func (iso *Isolate) Throws(ctx Ctx, c *ignition.CallInfo, e *ignition.JSExceptio
 		}
 		return nil
 	}
-	if err := d.exception(ctx, c, e.Val, nil, false); err != nil {
+	if err := d.exception(ctx, c, e, nil, false); err != nil {
 		return err
 	}
 	d.onThrow(c)
@@ -1107,15 +1130,16 @@ func (d *Debugger) rejects(ctx Ctx, p *value.JSPromise, v V) error {
 	if c == nil || d.inside > 0 {
 		return nil
 	}
-	return d.exception(ctx, c, v, p, true)
+	return d.exception(ctx, c, &ignition.JSException{Val: v}, p, true)
 }
 
 // exception is Debug::OnException.
-func (d *Debugger) exception(ctx Ctx, c *ignition.CallInfo, v V, of *value.JSPromise, rejection bool) error {
-	if !d.Caught && !d.Uncaught {
+func (d *Debugger) exception(ctx Ctx, c *ignition.CallInfo, e *ignition.JSException, of *value.JSPromise, rejection bool) error {
+	if !d.Caught && !d.Uncaught || d.quiet > 0 {
 		return nil
 	}
 	caught, kind, shown := d.catcher(of, rejection)
+	caught = caught || e.At != nil && e.At.Source != nil // V8 takes a script that can't be compiled for caught
 	if !shown || caught && !d.Caught || !caught && !d.Uncaught {
 		return nil
 	}
@@ -1124,7 +1148,7 @@ func (d *Debugger) exception(ctx Ctx, c *ignition.CallInfo, v V, of *value.JSPro
 			return nil
 		}
 	}
-	p := &Pause{Why: ForException, Exception: v, Uncaught: !caught}
+	p := &Pause{Why: ForException, Exception: e.Val, Uncaught: !caught}
 	if rejection || kind == caughtByAwait || kind == caughtByPromise {
 		p.Why = ForRejection
 	}

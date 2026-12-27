@@ -63,6 +63,7 @@ type Property struct {
 	Writable, Configurable, Enumerable bool
 	Own, Index                         bool
 	Synthetic                          bool // Value is what a getter of the host said
+	Unavailable                        bool // a variable that has no value yet
 	Err                                error
 }
 
@@ -327,7 +328,7 @@ func (in *Inspector) ofError(ctx Ctx, v V, key string) (string, bool) {
 				return "", false
 			}
 			var err error
-			if x, err = in.Call(ctx, d.Get, v, nil); err != nil {
+			if in.asHost(func() { x, err = in.Call(ctx, d.Get, v, nil) }); err != nil {
 				return "", false
 			}
 		}
@@ -526,7 +527,9 @@ func (in *Inspector) Properties(ctx Ctx, v V, of PropertiesOf) ([]Property, erro
 			accessor := false
 			if d := x.desc; d != nil {
 				p.Configurable, p.Enumerable, p.Writable = d.Configurable, d.Enumerable, d.Writable
-				if accessor = d.IsAccessor(); accessor {
+				if accessor = d.IsAccessor(); accessor && unavailable(o, x.key) {
+					accessor, p.Writable, p.Unavailable = false, true, true
+				} else if accessor {
 					p.HasGet, p.Get, p.HasSet, p.Set = true, d.Get, true, d.Set
 					if in.OfHost(d.Get) && x.key != "__proto__" && !in.observable(o, x.key) {
 						if got, err := in.Call(ctx, d.Get, from, nil); err == nil {
@@ -553,6 +556,16 @@ func (in *Inspector) Properties(ctx Ctx, v V, of PropertiesOf) ([]Property, erro
 	return out, nil
 }
 
+// unavailable says whether key is a variable without a value yet, in a scope (V8's
+// value_unavailable_accessor).
+func unavailable(o *value.Object, key string) bool {
+	if o == nil || o.Shape == nil || o.ProxyData() != nil {
+		return false
+	}
+	i := o.Shape.Lookup(key)
+	return i >= 0 && o.Slots[i].Kind() == value.KindAccessor && o.Slots[i].Acc().Unavailable
+}
+
 // ofPage says whether o is a Proxy of the page, whose functions tools don't call.
 func ofPage(o *value.Object) bool {
 	p := o.ProxyData()
@@ -573,7 +586,17 @@ func (in *Inspector) observable(o *value.Object, key string) bool {
 		return false
 	}
 	n := in.ClassName(value.FromObject(o))
-	return n == "Request" || n == "Response"
+	if n == "Request" || n == "Response" {
+		return true
+	}
+	for _, name := range []string{"Request", "Response"} { // the page may have its own
+		if f, err := ignition.GetV(in.Context(), in.Isolate, in.global.Self(), name); err == nil && f.IsObject() && !in.OfHost(f) {
+			if is, err := ignition.InstanceOf(in.Context(), in.Isolate, value.FromObject(o), f); err == nil && is {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Private are the fields and accessors with a # that v has.
@@ -846,11 +869,11 @@ func (in *Inspector) ScopesOf(env *value.Env) (l []Scope) {
 				return
 			}
 			v = v.Deref()
-			if v.Kind() == value.KindHole {
+			if n++; v.Kind() == value.KindHole {
+				in.lacks(o, name)
 				return
 			}
 			o.Set(name, v)
-			n++
 		}
 		for i, name := range e.Info.Names {
 			if i < len(e.Slots) {
@@ -882,8 +905,10 @@ func (in *Inspector) ScopesOf(env *value.Env) (l []Scope) {
 		for _, name := range in.LexicalNames() {
 			if v := in.cells[name].V; v.Kind() != value.KindHole {
 				o.Set(name, v)
-				n++
+			} else {
+				in.lacks(o, name)
 			}
+			n++
 		}
 		if n > 0 {
 			l = append(l, Scope{Type: "script", Object: value.FromObject(o)})
@@ -920,6 +945,14 @@ func (in *Inspector) LexicalNames() []string {
 // Script is one that has run, or is about to.
 type Script = ignition.Source
 
+// Numbers are the last ones that were given to scripts, and to what a debugger names.
+type Numbers struct{ script, breakpoint, function, chain int }
+
+// CountWith has the numbers go on from those of n, which other engines count with too: those
+// of a page and of the frames in it. It is for an engine that has run none of the page's
+// scripts yet.
+func (iso *Isolate) CountWith(n *Numbers) { iso.numbers = n }
+
 // numbered gives src its number and keeps it for Scripts as long as it is in use.
 func (iso *Isolate) numbered(src *Script) {
 	if src.ID != 0 {
@@ -930,12 +963,31 @@ func (iso *Isolate) numbered(src *Script) {
 		src.ID = iso.lastHidden
 		return
 	}
-	iso.lastScript = max(iso.lastScript, 2) + 1
-	src.ID = iso.lastScript
+	iso.numbers.script = max(iso.numbers.script, 2) + 1
+	src.ID = iso.numbers.script
 	if len(iso.sources) == cap(iso.sources) {
 		iso.sources = slices.DeleteFunc(iso.sources, func(p weak.Pointer[Script]) bool { return p.Value() == nil })
 	}
 	iso.sources = append(iso.sources, weak.Make(src))
+	iso.hold(src)
+}
+
+// hold keeps the last short scripts though nothing uses them any more: one without
+// functions is done when it has run, and tools that are opened later list it all the same
+// (in V8 its compilation cache has it). It costs little, as the document has the text too.
+func (iso *Isolate) hold(src *Script) {
+	const most = 256 << 10 // of their text
+	if src.FromEval || src.Caller != nil || src.Of != nil || len(src.Text) > most/4 {
+		return
+	}
+	iso.ran = append(iso.ran, src)
+	n := 0
+	for i, s := range slices.Backward(iso.ran) {
+		if n += len(s.Text) + 256; n > most {
+			iso.ran = append(iso.ran[:0:0], iso.ran[i+1:]...)
+			return
+		}
+	}
 }
 
 // Scripts are those of the page that are in use, in the order they came.
@@ -1046,7 +1098,7 @@ func (iso *Isolate) captureRunning(most int) (l []callSite) {
 		if c.Fn == nil || c.Fn.Bytecode == nil || iso.hiddenFrame(c.Fn) {
 			continue
 		}
-		l = append(l, callSite{fn: c.Fn, pc: c.PC, this: c.This, ctor: c.Ctor, index: -1})
+		l = append(l, iso.site(c))
 	}
 	return l
 }
@@ -1073,6 +1125,12 @@ func (iso *Isolate) Fault(err error) (src *Script, line, col int, frames []Frame
 			}
 			frames, led = iso.framesOf(sites), t.led.alive()
 		}
+	}
+	if je.At == nowhere {
+		return &Script{ID: 1}, -1, -1, frames, led // V8's empty script
+	}
+	if je.At != nil && je.At.Source != nil {
+		return je.At.Source, je.At.Line - 1, je.At.Col - 1, frames, led
 	}
 	if b := je.Code; b != nil && b.Src() != nil && !b.Src().Internal {
 		_, _, line, col = position(b, je.PC)

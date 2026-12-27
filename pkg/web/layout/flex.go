@@ -85,7 +85,7 @@ func (e *engine) flexItem(n *dom.Node, contentW float64) flexItem {
 	if w, ok := outer(st.MinWidth); ok {
 		f.min = w
 	} else if n.Tag == "svg" { // Chrome lets it shrink away, unlike other pictures
-	} else if st.Overflow != "hidden" && (f.shrink > 0 || based) {
+	} else if !scrolls(st) && (f.shrink > 0 || based) {
 		// An item doesn't get narrower than its longest word, unless it says so.
 		f.min = min(e.leastItemWidth(n, contentW)+ml+mr, f.max)
 		if hasWidth {

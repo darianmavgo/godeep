@@ -158,7 +158,7 @@ func (e *engine) shaped(n *dom.Node, st *css.Style, cbW, cbH float64) *css.Style
 		w = min(w, most)
 	}
 	w = max(w, least)
-	if st.MinWidth.Unit == css.UnitAuto && (st.Overflow == "" || st.Overflow == "visible") { // no narrower than what is in it
+	if st.MinWidth.Unit == css.UnitAuto && !scrolls(st) { // no narrower than what is in it
 		free := *st
 		free.AspectRatio, free.MaxWidth = 0, css.Length{}
 		in := 0.0

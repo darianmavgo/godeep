@@ -24,11 +24,7 @@ func (e *engine) content(host *dom.Node, tag string, pst *css.Style) []string {
 	}
 	if e.contents == nil {
 		e.contents = map[contentKey][]string{}
-		root := host
-		for root.Parent != nil {
-			root = root.Parent
-		}
-		(&counting{e: e, now: map[string][]counter{}}).walk(root)
+		(&counting{e: e, now: map[string][]counter{}}).walk(host.ShadowRootNode()) // all trees count together
 	}
 	return e.contents[contentKey{host, tag}]
 }

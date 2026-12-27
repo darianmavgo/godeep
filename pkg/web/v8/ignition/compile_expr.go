@@ -1,6 +1,8 @@
 package ignition
 
 import (
+	"strings"
+
 	"godeep/pkg/web/v8/ast"
 	"godeep/pkg/web/v8/value"
 )
@@ -282,7 +284,13 @@ func (c *compiler) expr(e ast.Expr) {
 			k := c.star()
 			c.ldar(v)
 			c.emit(OpHasPrivate, k, 0, 0)
-			c.at(e.Pos, e.End)
+			if c.loose(e.Left.(*ast.Ident)) {
+				at := e.Pos + len("in")
+				at += len(c.ba.src.Text[at:]) - len(strings.TrimLeft(c.ba.src.Text[at:], " \t\r\n("))
+				c.at(c.exprPos(e.Right, at), e.End)
+			} else {
+				c.at(e.Pos, e.End)
+			}
 		} else {
 			c.binary(e.Op, func() int32 { return c.operand(e.Left, e.Right) }, func() { c.expr(e.Left) }, e.Right, e.Pos, e.End)
 		}
@@ -422,8 +430,10 @@ func (c *compiler) member(e *ast.MemberExpr, recv *int32, later ...ast.Expr) {
 		*recv = o
 		n = c.nreg
 	}
+	last := -1
 	switch {
 	case e.Private != nil:
+		last = c.lastPlace()
 		c.load(e.Private)
 		k := c.star()
 		c.emit(OpGetPrivate, o, k, 0)
@@ -433,8 +443,21 @@ func (c *compiler) member(e *ast.MemberExpr, recv *int32, later ...ast.Expr) {
 	default:
 		c.emitFB(OpGetNamedProperty, o, c.name(e.Property), 0, &c.ba.NumPropFB)
 	}
-	c.at(e.NamePos, e.End)
+	if e.Private != nil && c.loose(e.Private) {
+		c.at(c.exprPos(e.Object, e.Pos), e.End)
+		c.placeless(last)
+	} else if e.Private != nil && e.Optional {
+		c.at(e.Private.Pos, e.End)
+	} else {
+		c.at(e.NamePos, e.End)
+	}
 	c.nreg = n
+}
+
+// loose reports whether id is a private name for which the class isn't known.
+func (c *compiler) loose(id *ast.Ident) bool {
+	o := &c.ba.opts
+	return id.Dynamic && (o.Repl || o.PrivateEnv && o.Private == nil)
 }
 
 // callee evaluates a call's function into acc and returns the register of
@@ -874,6 +897,9 @@ func (c *compiler) update(e *ast.UpdateExpr, used bool) {
 	}
 	c.emitFB(op, 0, 0, 0, &c.ba.NumBinaryFB)
 	c.placeless(last)
+	if m, ok := r.t.(*ast.MemberExpr); ok && e.Prefix && r.private {
+		r.result = c.loose(m.Private)
+	}
 	c.storing(e.OpPos, func() { c.put(r) })
 	if old >= 0 {
 		c.ldar(old)
@@ -1043,6 +1069,12 @@ func (c *compiler) class(e *ast.ClassExpr, name string) {
 		}
 		_ = kind
 		d.pos = []position{{0, int32(e.Pos), int32(e.Pos)}}
+		if c.dbg != nil {
+			if c.dbg.around == nil {
+				c.dbg.around = map[*BytecodeArray]*ast.Scope{}
+			}
+			c.dbg.around[d] = c.scope
+		}
 		c.ba.SubFuncs = append(c.ba.SubFuncs, d)
 		c.emit(OpCreateClosure, int32(len(c.ba.SubFuncs)-1), 0, 0)
 	}
@@ -1062,6 +1094,7 @@ func (c *compiler) class(e *ast.ClassExpr, name string) {
 		}
 		key := int32(-1)
 		if x.Key.Computed != nil {
+			c.beginExpr(x.Key.Computed, -1)
 			c.expr(x.Key.Computed)
 			c.emit(OpToKey, 0, 0, 0)
 			key = c.star()
@@ -1163,7 +1196,7 @@ func (c *compiler) fieldDef(d *ast.FieldDef) {
 		if d.Key.Private != nil {
 			name = d.Key.Private.Name
 		}
-		c.beginExpr(d.Init, -1)
+		c.beginExpr(d.Init, d.InitAt)
 		if ce, ok := d.Init.(*ast.ClassExpr); ok && ce.Name == "" && d.KeyRef != nil {
 			c.nameKey = key + 1
 			c.expr(d.Init)

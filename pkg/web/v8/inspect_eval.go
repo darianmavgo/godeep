@@ -29,8 +29,7 @@ func (iso *Isolate) CompileAt(src, name string, repl bool) (*Code, error) {
 		if errors.As(err, &se) {
 			se.File = name
 		}
-		iso.mistaken(src, name, 0, 0, false)
-		return nil, iso.syntaxError(err, name)
+		return nil, iso.syntaxErrorIn(err, name, iso.mistaken(src, name, 0, 0, false))
 	}
 	ba := ignition.CompileScript(prog, name, ast.Options{Repl: repl})
 	ba.Src().Opts = opts
@@ -43,7 +42,7 @@ func (iso *Isolate) CompileAt(src, name string, repl bool) (*Code, error) {
 func (iso *Isolate) RunCode(ctx Ctx, c *Code) (v V, later bool, err error) {
 	defer iso.contain(iso.depth, &err)
 	defer iso.use(ctx)()
-	v, err = ignition.Run(ctx, iso, ignition.NewClosure(c.ba, nil), iso.global.Self(), nil)
+	v, err = iso.runTyped(ctx, ignition.NewClosure(c.ba, nil), iso.global.Self())
 	return v, c.awaits, err
 }
 

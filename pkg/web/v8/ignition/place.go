@@ -13,6 +13,13 @@ import (
 
 // Where is the place in the source of the instruction at pc.
 func (ba *BytecodeArray) Where(pc int) int {
+	if pc < 0 { // a constructor that has not begun, whose fields are made
+		at := int(ba.start)
+		if text := ba.src.Text; at < len(text) && !strings.HasPrefix(text[at:], "class") {
+			at += max(strings.IndexByte(text[at:], '('), 0)
+		}
+		return at
+	}
 	if at, ok := ba.Place(pc); ok {
 		return at
 	}
@@ -32,14 +39,14 @@ func (ba *BytecodeArray) Where(pc int) int {
 }
 
 // callPlace is the place of a call whose callee is text[start:end]: the last
-// name in that, unless it is a reserved word (Token::IsCallable), or else the parenthesis
+// name in that, unless it is private or a reserved word (Token::IsCallable), or else the parenthesis
 // after it.
 func callPlace(text string, start, end int) int {
 	i := end
 	for i > start && identByte(text[i-1]) {
 		i--
 	}
-	literal := i < end && (text[i] >= '0' && text[i] <= '9' || ast.Reserved(text[i:end]))
+	literal := i < end && (text[i] == '#' || text[i] >= '0' && text[i] <= '9' || ast.Reserved(text[i:end]))
 	if i < end && !literal {
 		return i
 	}
