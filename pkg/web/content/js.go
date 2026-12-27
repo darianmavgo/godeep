@@ -53,6 +53,9 @@ type ConsoleEntry struct {
 	Category string `json:"category,omitempty"`
 	// Frames are the functions that ran, the innermost first, if a script waited for it.
 	Frames []fetch.StackFrame `json:"-"`
+	// Here is what ran when a script had the browser say it, and Led what led to that.
+	Here []v8.Frame `json:"-"`
+	Led  *v8.Chain  `json:"-"`
 }
 
 // NetworkEntry records one HTTP/resource/fetch request performed for the page.

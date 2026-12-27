@@ -50,6 +50,53 @@ type Inspected struct {
 	shown     bool // page is on the goroutine of the page around it
 	gone      bool
 	unnamed   bool // see Watcher.Named
+	asleep    bool // see rests
+	clients   []*func(stopped bool)
+}
+
+// Attach is for a client of t, which goes on with it while it does. changed is called on any
+// goroutine when t, a service worker, has been stopped, and when it runs again: t.Do gives
+// its new page then. A service worker without clients is another target when it runs again.
+func (t *Inspected) Attach(changed func(stopped bool)) (detach func()) {
+	c := &changed
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.clients = append(slices.Clone(t.clients), c)
+	return func() {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		t.clients = slices.DeleteFunc(slices.Clone(t.clients), func(o *func(bool)) bool { return o == c })
+	}
+}
+
+func (t *Inspected) attached() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return len(t.clients) > 0
+}
+
+func (t *Inspected) sleeps() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.asleep && !t.gone
+}
+
+// rests is leaves for a service worker that may run again, if it has clients: else it does
+// nothing and reports false.
+func (t *Inspected) rests() bool {
+	t.mu.Lock()
+	l := t.clients
+	if len(l) == 0 || t.gone {
+		t.mu.Unlock()
+		return false
+	}
+	t.page, t.wake, t.asleep, t.holds = nil, nil, true, 0
+	t.mu.Unlock()
+	for _, fn := range l {
+		(*fn)(true)
+	}
+	t.drain()
+	return true
 }
 
 func newInspected(id, kind string, in *targets) *Inspected {
@@ -120,7 +167,7 @@ func (t *Inspected) Address() (address, name string) {
 func (t *Inspected) Do(fn func(*Page)) {
 	t.mu.Lock()
 	t.queue = append(t.queue, fn)
-	gone, wake := t.gone, t.wake
+	gone, wake := t.gone || t.asleep, t.wake
 	t.mu.Unlock()
 	if gone {
 		t.drain()
@@ -136,7 +183,7 @@ func (t *Inspected) Watch() *fetch.Watch { return &t.watch }
 // Resume lets t go on that was held for a watcher.
 func (t *Inspected) Resume() {
 	t.mu.Lock()
-	t.holds--
+	t.holds = max(0, t.holds-1)
 	t.mu.Unlock()
 	t.nudge()
 }
@@ -194,7 +241,14 @@ func (t *Inspected) begins(ctx context.Context, p *Page) {
 		return
 	}
 	t.page, t.url, t.wake = p, p.Address(), t.nudge
+	was, l := t.asleep, t.clients
+	t.asleep = false
 	t.mu.Unlock()
+	if was {
+		for _, fn := range l {
+			(*fn)(false)
+		}
+	}
 	defer t.in.name(t)
 	t.in.add(t, !p.srcdoc) // Chromium attaches to that one when it is there
 	for {
@@ -290,7 +344,7 @@ type watch struct {
 }
 
 func (r *targets) offer(w *watch, t *Inspected, hold bool) {
-	if w.has[t] || w.fits != nil && !w.fits(t) {
+	if w.has[t] || w.fits != nil && !w.fits(t) || t.sleeps() {
 		return
 	}
 	hold = hold && w.Wait
@@ -324,7 +378,9 @@ func (r *targets) add(t *Inspected, hold bool) {
 	}
 	if known {
 		for _, w := range r.by {
-			if w.has[t] {
+			if t.kind == "service_worker" { // it runs again
+				r.offer(w, t, hold)
+			} else if w.has[t] {
 				w.Changed(t)
 			}
 		}
@@ -472,12 +528,51 @@ func (w *worker) inspected(sub *Page) *Inspected {
 	if in == nil {
 		return nil
 	}
+	if w.sw != nil {
+		return w.swHub.seen(w)
+	}
 	t := newInspected(newTargetID(), kind, in)
 	t.name, t.frame = w.name, sub.FrameID()
-	if w.sw != nil {
-		t.origin = siteOf(w.sw.reg.origin).Origin
-	}
 	return t
+}
+
+// seen is what the developer tools have for w, the worker of a service worker.
+func (h *swHub) seen(w *worker) *Inspected {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if w.sw.w != w {
+		return nil
+	}
+	return w.sw.seen
+}
+
+// target makes what the developer tools have for the next worker of v: the same as before if
+// they are still with it. It is called with mu held.
+func (h *swHub) target(v *swVersion) {
+	if t := v.seen; t != nil {
+		if t.sleeps() && t.attached() {
+			return
+		}
+		go t.leaves(false)
+	}
+	v.seen = newInspected(newTargetID(), "service_worker", h.targets)
+	v.seen.origin = siteOf(v.reg.origin).Origin
+}
+
+// leaves is for a worker that has ended, whose page is on this goroutine.
+func (w *worker) leaves(t *Inspected) {
+	if w.sw != nil {
+		h := w.swHub
+		again := func() bool {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			return w.sw.seen == t && w.sw.state != "redundant" && (h.home == nil || h.home.ctx.Err() == nil)
+		}
+		if again() && t.rests() && again() {
+			return
+		}
+	}
+	t.leaves(true)
 }
 
 // isApart reports whether src, in the iframe n of p, is of another site, or of an

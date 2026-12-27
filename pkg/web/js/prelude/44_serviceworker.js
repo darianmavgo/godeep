@@ -685,6 +685,11 @@
         done(false, "{}");
       }).then(less);
     });
-    define(_int, "__swListens", (type) => _int.__listens(g, type));
+    // __swRan is called once the script has run: 0 without a listener for requests, 1 if all of
+    // them do nothing, else 2.
+    define(_int, "__swRan", () => {
+      _int.__heard = (type) => { host("late", type); };
+      return !_int.__listens(g, "fetch") ? 0 : _int.__idles(g, "fetch") ? 1 : 2;
+    });
   });
 })();

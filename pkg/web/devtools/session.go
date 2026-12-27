@@ -300,6 +300,7 @@ type Session struct {
 	// See inspector.go.
 	crashed bool   // the tab has no page because that has crashed
 	onCrash func() // of the part for Inspector
+	detach  func() // from a worker or frame; may be nil
 }
 
 // NewTabSession connects a client to the tab that t is in, as Chromium's own tools are:
@@ -365,6 +366,19 @@ func (s *Session) attach(t Target, id string, resume func(*Session)) *Session {
 	}
 	r.others[id] = c
 	r.mu.Unlock()
+	if i, ok := t.(inspected); ok {
+		c.detach = i.Attach(func(stopped bool) {
+			i.Do(func(p *content.Page) {
+				if stopped && !c.over && !c.crashed {
+					c.crashed = true
+					if c.onCrash != nil {
+						c.onCrash()
+					}
+				}
+				c.show(p)
+			})
+		})
+	}
 	return c
 }
 
@@ -472,6 +486,9 @@ func (s *Session) Close() {
 	r.mu.Unlock()
 	for _, c := range others {
 		c.Close()
+	}
+	if s.detach != nil {
+		s.detach()
 	}
 	s.Resume()
 	if v, ok := s.target.(Visited); ok {

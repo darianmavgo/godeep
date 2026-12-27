@@ -271,6 +271,9 @@ func typeOfSent(t *fetch.Sent) string {
 	return resourceType(t.Kind)
 }
 
+// browsers reports whether the browser asks for t, for a service worker, and no frame does.
+func browsers(t *fetch.Sent) bool { return t.Kind == "serviceworker" || t.Kind == "navigationpreload" }
+
 // stackTrace is the protocol's Runtime.StackTrace.
 func stackTrace(l []fetch.StackFrame) map[string]any {
 	now, later := []any{}, []any{}
@@ -559,6 +562,10 @@ func (n *network) goes(t *fetch.Sent) {
 		e["documentURL"], e["loaderId"], e["type"] = address, "", "Other"
 		delete(e, "frameId")
 	}
+	if browsers(t) {
+		delete(e, "frameId")
+		delete(e, "renderBlockingBehavior")
+	}
 	if led {
 		e["redirectResponse"] = n.response(t.Redirect)
 	}
@@ -656,6 +663,9 @@ func (n *network) answered(r *request, a *fetch.Answered) {
 	}
 	if r.sent.Kind == "preflight" { // the network's process tells of it, which knows of no frames
 		e["loaderId"], e["type"] = "", "Preflight"
+		delete(e, "frameId")
+	}
+	if browsers(r.sent) {
 		delete(e, "frameId")
 	}
 	n.s.Event("Network.responseReceived", e)

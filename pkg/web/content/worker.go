@@ -293,7 +293,7 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 			return err
 		}
 		if t := target; t != nil {
-			defer t.leaves(true)
+			defer w.leaves(t)
 			if !w.watched(t, sub) {
 				return nil
 			}
@@ -317,9 +317,20 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 	}
 	rt.HideSecure()
 	if t := target; t != nil {
-		defer t.leaves(true)
+		defer w.leaves(t)
 		if !w.watched(t, sub) {
 			return nil
+		}
+	}
+	if w.sw != nil {
+		w.swHub.mu.Lock()
+		steps := w.sw.steps
+		w.sw.steps = nil
+		w.swHub.mu.Unlock()
+		if target != nil {
+			for _, s := range steps {
+				fetch.Tell(sub.ctx, named(s, target.id))
+			}
 		}
 	}
 	sub.logWorker("runs", w.url, "")
@@ -332,10 +343,14 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 		w.evalErr = rt.Eval(src, w.url)
 	}
 	if w.sw != nil {
-		on, _ := rt.Call("__swListens", "fetch")
+		on, _ := rt.Call("__swRan")
+		kind := toIntAny(on)
 		w.swHub.mu.Lock()
-		w.sw.fetches = on == true
+		w.sw.fetches = kind > 0
 		w.swHub.mu.Unlock()
+		if kind == 1 {
+			sub.showNote(FromJavaScript, "warn", "Fetch event handler is recognized as no-op. No-op fetch handler may bring overhead during navigation. Consider removing the handler if possible.", "", 0)
+		}
 	}
 	return w.loop(sub, loaded)
 }
