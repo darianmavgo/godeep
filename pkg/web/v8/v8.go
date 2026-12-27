@@ -135,6 +135,8 @@ type Isolate struct {
 	metas        map[*ignition.Source]*value.Object
 	sources      []weak.Pointer[ignition.Source] // see Scripts
 	lastScript   int
+	asks         atomic.Uint32 // see Ask
+	onAsk        map[Ask]func(Ctx) error
 	Console      []string
 	OSRCount     int
 	LoopEntries  int // how often a running loop went on in Turboshaft code
@@ -418,7 +420,7 @@ func (iso *Isolate) EnterCall(fn *value.Function, this V, args []V) (*ignition.C
 	iso.slots += cost
 	if iso.calls++; iso.calls&0xff == 0 {
 		iso.settleShared(iso.ctx)
-		if err := iso.ctx.Err(); err != nil {
+		if err := iso.Check(iso.ctx); err != nil {
 			iso.LeaveCall(c)
 			return nil, err
 		}
