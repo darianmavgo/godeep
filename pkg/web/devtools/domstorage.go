@@ -1,6 +1,10 @@
 package devtools
 
-import "godeep/pkg/web/content"
+import (
+	"cmp"
+
+	"godeep/pkg/web/content"
+)
 
 // DOMStorage is localStorage and sessionStorage
 // (blink/renderer/modules/storage/inspector_dom_storage_agent.cc).
@@ -72,7 +76,7 @@ func (d *domStorage) at(c *Call) (*storageCall, *content.Page, error) {
 	}
 	if d.s.page != nil {
 		for _, p := range d.s.page.Tree() {
-			if id := in.StorageID; id.StorageKey != "" && p.StorageKey() == id.StorageKey || id.StorageKey == "" && id.SecurityOrigin == p.Origin() {
+			if id := in.StorageID; id.StorageKey != "" && p.StorageKey() == id.StorageKey || id.StorageKey == "" && id.SecurityOrigin == cmp.Or(content.OriginOf(p.StorageKey()), p.Origin()) {
 				if p.StorageKey() == "" {
 					which := "session"
 					if id.IsLocalStorage {

@@ -46,6 +46,7 @@ type toolsView struct {
 	mu   sync.Mutex
 	asks []func(*content.Page)  // of Do
 	told []func(layout.Context) // for the window
+	over bool                   // ended, for Emulate
 }
 
 // toolsAct is an event of the tools' own for the page.
@@ -93,6 +94,17 @@ func (t *toolsView) Front() {
 			w.opt.Raise()
 		}
 	})
+}
+
+// Emulate has the tab be another device for the pages to come; the one that it shows is told
+// by the session, from any goroutine.
+func (t *toolsView) Emulate(e *content.Emulation) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.over {
+		t.of.device.Store(e)
+		t.of.poke()
+	}
 }
 
 // Act and IgnoreInput are devtools.Hands's.
@@ -264,6 +276,10 @@ func (w *Tab) closeTools(focus bool) {
 		return
 	}
 	w.tools, t.ended = nil, true
+	t.mu.Lock()
+	t.over = true
+	w.device.Store(nil)
+	t.mu.Unlock()
 	t.shutWindow()
 	if focus {
 		w.web.wantKeys = true

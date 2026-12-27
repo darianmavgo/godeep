@@ -93,6 +93,7 @@ type Options struct {
 	ParentPostMessage   func(dataJSON, targetOrigin string) // optional cross-frame postMessage callback for iframe sub-realms
 	base                *url.URL                            // for a document without an address of its own
 	origin              string                              // likewise; "" for that of the address
+	files               bool                                // likewise: it is written in a page that is a file
 	ports               *portHub
 	onSpend             func()
 	turn                func(*Page, func()) bool // see Page.turn
@@ -119,18 +120,19 @@ type Options struct {
 	above               func() bool // for a frame: see Page.heard
 	ruled, given        bool
 	onUsed              func(origin string)
-	leaveHeard          *atomic.Bool                          // see Page.leaveHeard
-	Opaque              bool                                  // a sandbox whose origin is no other's
-	IframeDepth         int                                   // how many pages it is in
-	around              []string                              // their addresses
-	ancestors           []string                              // their origins, the nearest first
-	maker               *url.URL                              // see clientURL
-	place               *tabWindow                            // that the page is in, nil for one of its own
-	onConsole           func(level, text, source string)      // is told of each line of the console
-	onNote              func(source, level, text, url string) // is told of each of the browser's own
-	Failure             error                                 // that the page is there to explain: it is the browser's own
-	onSocket            func(SocketEvent)                     // is told of the web sockets, in place of those that watch the page
-	onIssue             func(Issue)                           // is told of each issue, for the page around a frame
+	leaveHeard          *atomic.Bool                                    // see Page.leaveHeard
+	Opaque              bool                                            // a sandbox whose origin is no other's
+	IframeDepth         int                                             // how many pages it is in
+	frameIn             *Page                                           // the nearest of them
+	around              []string                                        // their addresses
+	ancestors           []string                                        // their origins, the nearest first
+	maker               *url.URL                                        // see clientURL
+	place               *tabWindow                                      // that the page is in, nil for one of its own
+	onConsole           func(level, text, source string)                // is told of each line of the console
+	onNote              func(source, level, text, url string, line int) // is told of each of the browser's own
+	Failure             error                                           // that the page is there to explain: it is the browser's own
+	onSocket            func(SocketEvent)                               // is told of the web sockets, in place of those that watch the page
+	onIssue             func(Issue)                                     // is told of each issue, for the page around a frame
 	// Prepare, if set, runs in the page's empty script engine before its own scripts
 	// do: a page of the browser itself gets its functions there. Frames don't have it.
 	Prepare    func(*Page) error
@@ -362,8 +364,10 @@ type Page struct {
 	logins              logins
 	answered            atomic.Int64 // requests of scripts that went well
 	origin              string
-	respRefPolicy       string // from the document response; <meta name=referrer> overrides it
-	referrer            string // as scripts see it
+	files               bool        // it is a file, or is written in one: see storageKey
+	policyHeaders       http.Header // see Security
+	respRefPolicy       string      // from the document response; <meta name=referrer> overrides it
+	referrer            string      // as scripts see it
 	ctx                 context.Context
 	asker               *fetch.Asker // what its requests tell of its screen
 	cookies             map[string]string
@@ -524,19 +528,18 @@ type Page struct {
 	aheadTurn                             *turn               // of the last link that prefetches
 	parentPostMessage                     func(dataJSON, targetOrigin string)
 	iframeDepth                           int
+	frameIn                               *Page // the page around it, if it is in a frame
 	around                                []string
 	ancestors                             []string // the origins of the pages around it, the nearest first
 	maker                                 *url.URL // where the page around it came from
 	place                                 *tabWindow
-	targets                               *targets                              // see targets.go; nil in a page that is never shown
-	inspected                             *Inspected                            // the frame it is in, if that is of another site
-	onConsole                             func(level, text, source string)      // is told of each line of the console
-	onNote                                func(source, level, text, url string) // is told of each of the browser's own
-	prepare                               func(*Page) error                     // see Options.Prepare
-	manifest                              string                                // the web app manifest that was asked for, as its link has it
-	request                               string                                // see Request
-	onSocket                              func(SocketEvent)                     // see Options.onSocket
-	onIssue                               func(Issue)                           // has the issues instead, those of a frame
+	onConsole                             func(level, text, source string)                // is told of each line of the console
+	onNote                                func(source, level, text, url string, line int) // is told of each of the browser's own
+	prepare                               func(*Page) error                               // see Options.Prepare
+	manifest                              siteManifest
+	request                               string            // see Request
+	onSocket                              func(SocketEvent) // see Options.onSocket
+	onIssue                               func(Issue)       // has the issues instead, those of a frame
 	socketWatch                           socketWatch
 	Failure                               error // see Options.Failure
 	frameCount                            *atomic.Int32
@@ -560,6 +563,9 @@ type Page struct {
 	pressed                               []*dom.Node                // what the mouse button is held on, and what that is in
 	ring                                  focusRing                  // whether the focus shows
 	pointer                               pointerState               // native mouse position and hover target
+
+	targets   *targets   // see targets.go; nil in a page that is never shown
+	inspected *Inspected // the frame it is in, if that is of another site
 }
 
 // Render loads raw (an http(s) URL, a file URL, or a filesystem path) and
@@ -961,6 +967,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		mediaKeys:           opt.MediaKeys,
 		media:               opt.Media,
 		origin:              origin,
+		files:               !opt.Opaque && (opt.files || u != nil && u.Scheme == "file"),
+		policyHeaders:       policyHeaders(opt.Header),
 		respRefPolicy:       fetch.ParseReferrerPolicy(cmp.Or(opt.ReferrerPolicy, opt.Header.Get("Referrer-Policy"))),
 		referrer:            seenFrom(opt.Referrer, u),
 		ctx:                 ctx,
@@ -975,6 +983,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		darkModeSet:         opt.DarkMode,
 		parentPostMessage:   opt.ParentPostMessage,
 		iframeDepth:         opt.IframeDepth,
+		frameIn:             opt.frameIn,
 		around:              opt.around,
 		ancestors:           opt.ancestors,
 		maker:               opt.maker,

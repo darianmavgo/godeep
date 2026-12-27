@@ -1,0 +1,220 @@
+=== empty object
+{}
+=== good
+{
+  "name": " My\tApp ", "short_name": "App", "description": "  Two\nlines ", "id": "/app?x=1#frag", "start_url": "./start?a=1",
+  "scope": "/dir/?q#h", "display": "standalone", "display_override": ["window-controls-overlay", {"display": "minimal-ui"}, "nonsense", "tabbed", "unframed", 4],
+  "orientation": "landscape-primary", "lang": "en-us", "dir": "rtl", "theme_color": "rebeccapurple", "background_color": "rgba(1, 2, 3, 0.5)",
+  "icons": [{"src": "icon.png", "sizes": "144x144 48X48 any", "type": "image/png", "purpose": "any maskable"}, {"src": "/icon.svg", "sizes": "any"}],
+  "screenshots": [{"src": "shot.png", "sizes": "640x480", "form_factor": "wide", "label": " Shot "}, {"src": "shot2.png"}],
+  "shortcuts": [{"name": "One", "url": "one", "short_name": "1", "description": "First", "icons": [{"src": "s.png", "sizes": "96x96"}]}],
+  "share_target": {"action": "share", "method": "POST", "enctype": "multipart/form-data", "params": {"title": "t", "text": "x", "url": "u", "files": [{"name": "f", "accept": ["image/*", ".txt"]}]}},
+  "file_handlers": [{"action": "open", "name": "Texts", "accept": {"text/plain": [".txt", ".text"]}, "launch_type": "multiple-clients"}],
+  "protocol_handlers": [{"protocol": "web+tea", "url": "tea?type=%s"}, {"protocol": "mailto", "url": "mail?to=%s"}],
+  "scope_extensions": [{"type": "origin", "origin": "https://*.example.com"}, {"type": "origin", "origin": "https://example.org:8443"}],
+  "related_applications": [{"platform": "play", "url": "https://play.example/x", "id": "com.example"}, {"platform": "webapp", "url": "https://example.com/m.json"}],
+  "prefer_related_applications": true, "launch_handler": {"client_mode": ["nope", "focus-existing"]}, "gcm_sender_id": "12", "version": "1"
+}
+=== start url same as scope default
+{"name": "N", "start_url": "/a/b/c.html?x#y"}
+=== display browser
+{"name": "N", "start_url": "/", "display": "browser", "icons": [{"src": "icon.png", "sizes": "512x512"}]}
+=== override browser first
+{"name": "N", "start_url": "/", "display": "standalone", "display_override": ["browser", "standalone"], "icons": [{"src": "icon.png", "sizes": "512x512", "type": "image/png"}]}
+=== installable
+{"name": "N", "start_url": "/", "display": "standalone", "icons": [{"src": "icon.png", "sizes": "144x144", "type": "image/png"}]}
+=== icon missing on the server
+{"name": "N", "start_url": "/", "display": "fullscreen", "icons": [{"src": "gone.png", "sizes": "144x144", "type": "image/png"}]}
+=== icon not a picture
+{"name": "N", "start_url": "/", "display": "fullscreen", "icons": [{"src": "text.png", "sizes": "144x144", "type": "image/png"}]}
+=== icon smaller than said
+{"name": "N", "start_url": "/", "display": "fullscreen", "icons": [{"src": "small.png", "sizes": "144x144", "type": "image/png"}]}
+=== icons of other kinds
+{"name": "N", "start_url": "/", "display": "minimal-ui", "icons": [{"src": "a.jpg", "sizes": "512x512"}, {"src": "a", "sizes": "512x512"}, {"src": "b.png", "sizes": "96x96"}, {"src": "c.png", "sizes": "512x300"}, {"src": "d.png", "sizes": "2000x2000"}, {"src": "e.png", "sizes": "512x512", "purpose": "maskable"}]}
+=== wrong types
+{"name": 1, "short_name": null, "description": [], "start_url": 5, "id": {}, "scope": true, "display": 1, "display_override": "x", "orientation": 2, "icons": {}, "screenshots": 3, "shortcuts": "s", "share_target": 4, "file_handlers": {}, "protocol_handlers": 1, "scope_extensions": 1, "related_applications": 1, "prefer_related_applications": "yes", "theme_color": 7, "background_color": false, "gcm_sender_id": 9, "launch_handler": 3, "dir": 0, "lang": 0, "note_taking": 1, "version": 2, "migrate_from": 1, "migrate_to": 1, "update_manifest_url": 3, "icons_localized": 1, "name_localized": 1, "short_name_localized": 1, "description_localized": 1, "translations": 1, "tab_strip": 1}
+=== wrong values
+{"name": "", "short_name": " \n ", "description": "", "start_url": "https://other.example/", "id": "https://other.example/", "scope": "/elsewhere/", "display": "window-controls-overlay", "orientation": "up", "theme_color": "purpel", "background_color": "", "dir": "sideways", "lang": "not a tag", "launch_handler": {"client_mode": "x"}, "update_manifest_url": "::"}
+=== display unknown
+{"display": " Fancy ", "lang": "", "dir": " LTR ", "orientation": " Portrait ", "launch_handler": {"client_mode": 4}}
+=== display upper case
+{"display": " MINIMAL-UI ", "launch_handler": {"client_mode": [5, {"a": "b\"c"}, "navigate-new"]}, "lang": "ZH-hant-tw"}
+=== launch handler empty
+{"launch_handler": {}, "id": "", "start_url": ""}
+=== urls invalid
+{"start_url": "http://[", "scope": "http://[", "id": "http://["}
+=== scope elsewhere
+{"start_url": "/dir/x", "scope": "https://other.example/dir/"}
+=== icons wrong
+{"icons": [1, {}, {"src": 4}, {"src": "ftp://x/y.png"}, {"src": "a.png", "sizes": "12"}, {"src": "a.png", "sizes": 3, "type": 4, "purpose": 5}, {"src": "a.png", "sizes": "0x0 1x01 10x10", "purpose": "badge"}, {"src": "a.png", "sizes": "10x10 junk", "purpose": "badge monochrome"}, {"src": "a.png", "sizes": "10x10", "purpose": " "}, {"src": "data:image/png;base64,AAAA", "sizes": " 7x8  9x10 "}, {"src": ""}]}
+=== screenshots wrong
+{"screenshots": [1, {"src": "a.png", "form_factor": "tall", "label": 5}, {"src": "a.png", "form_factor": "NARROW", "label": ""}]}
+=== shortcuts wrong
+{"shortcuts": [1, {}, {"url": "a"}, {"name": 4, "url": "a"}, {"name": " ", "url": "a"}, {"name": "x", "url": "/up"}, {"name": "x", "url": 5}, {"name": "x", "url": "a", "short_name": "", "description": 6, "icons": 7}]}
+=== too many shortcuts
+{"shortcuts": [{"name": "1", "url": "a"}, {"name": "2", "url": "a"}, {"name": "3", "url": "a"}, {"name": "4", "url": "a"}, {"name": "5", "url": "a"}, {"name": "6", "url": "a"}, {"name": "7", "url": "a"}, {"name": "8", "url": "a"}, {"name": "9", "url": "a"}, {"name": "10", "url": "a"}, {"name": "11", "url": "a"}]}
+=== share target without params
+{"share_target": {"action": "share"}}
+=== share target without action
+{"share_target": {"params": {}}}
+=== share target get
+{"share_target": {"action": "share", "params": {"title": 1}}}
+=== share target bad method
+{"share_target": {"action": "share", "method": "PUT", "params": {}}}
+=== share target bad enctype
+{"share_target": {"action": "share", "method": "post", "enctype": "text/plain", "params": {}}}
+=== share target get multipart
+{"share_target": {"action": "share", "method": "GET", "enctype": "multipart/form-data", "params": {}}}
+=== share target files by get
+{"share_target": {"action": "share", "method": "GET", "enctype": "application/x-www-form-urlencoded", "params": {"files": {"name": "f", "accept": "image/png"}}}}
+=== share target files wrong
+{"share_target": {"action": "share", "method": "POST", "enctype": "multipart/form-data", "params": {"files": [1, {}, {"name": 4}, {"name": ""}, {"name": "a"}, {"name": "a", "accept": 4}, {"name": "a", "accept": [5]}, {"name": "ok", "accept": [6, "*/*"]}]}}}
+=== share target files bad kind
+{"share_target": {"action": "share", "method": "POST", "enctype": "multipart/form-data", "params": {"files": [{"name": "ok", "accept": ["imagepng"]}]}}}
+=== share target files other
+{"share_target": {"action": "share", "method": "POST", "enctype": "multipart/form-data", "params": {"files": 6}}}
+=== file handlers wrong
+{"file_handlers": [1, {}, {"action": "/up"}, {"action": "a"}, {"action": "a", "accept": {"text": ".x"}}, {"action": "a", "accept": {"image/png": 4}}, {"action": "a", "accept": {"image/png": "png"}}, {"action": "a", "accept": {"image/png": ["."]}}, {"action": "a", "accept": {"image/png": [7, ".png"]}, "launch_type": "x"}, {"action": "a", "name": 4, "accept": {"x-other/kind": ".q", "application/x-thing": ".q"}, "launch_type": ["y", 3]}]}
+=== protocol handlers wrong
+{"protocol_handlers": [1, {}, {"protocol": 4}, {"protocol": "http"}, {"protocol": "web+"}, {"protocol": "web+Tea9", "url": "x%s"}, {"protocol": "web+tea"}, {"protocol": "web+tea", "url": 4}, {"protocol": "web+tea", "url": "nothing"}, {"protocol": "web+tea", "url": "/up?%s"}, {"protocol": " WEB+tea ", "url": "a?%s"}]}
+=== scope extensions wrong
+{"scope_extensions": [null, 1, {}, {"type": "x", "origin": "y"}, {"type": 4, "origin": "y"}, {"type": "origin", "origin": 5}, {"type": "origin", "origin": "nothing"}, {"type": "origin", "origin": "http://example.com"}, {"type": "origin", "origin": "https://com"}, {"type": "origin", "origin": "https://co.uk"}, {"type": "origin", "origin": "https://example.nosuchtld"}, {"type": "origin", "origin": "https://10.0.0.1"}, {"type": "origin", "origin": "https://*.co.uk"}, {"type": "origin", "origin": " https://a.example.com/path "}]}
+=== related applications wrong
+{"related_applications": [1, {}, {"platform": "play"}, {"platform": "play", "url": "http://["}, {"platform": "play", "id": "x"}, {"platform": "", "id": "x"}]}
+=== migrate
+{"migrate_from": ["/x"], "migrate_to": {}}
+=== migrate with id
+{"id": "/me", "migrate_from": [1, "http://[", "https://other.example/", "/old", {}, {"id": "/a", "install_url": "https://other.example/"}, {"id": "/a", "behavior": "x"}], "migrate_to": {"id": "/n"}}
+=== migrate to elsewhere
+{"migrate_to": {"id": "/n", "install_url": "https://other.example/"}}
+=== note taking
+{"note_taking": {"new_note_url": "/up"}}
+=== permissions policy not an object
+{"name": "N", "permissions_policy": [1, "a"]}
+=== permissions policy without a list
+{"name": 4, "permissions_policy": {"usb": "self"}}
+=== permissions policy with a number
+{"permissions_policy": {"usb": ["self", 5]}}
+=== localized
+{"name_localized": {"en": "A", "not a tag": "B", "de": 5, "fr": {"value": "C", "dir": "ltr", "lang": "fr"}, "it": {"value": 5}, "es": {}, "pt": {"value": "x", "dir": "up", "lang": "no tag"}}, "icons_localized": {"en": [{"src": "a.png"}], "x y": [], "de": 5}}
+=== colours
+{"theme_color": "#abc", "background_color": "hsl(120 100% 25% / 25%)"}
+=== colours of other kinds
+{"theme_color": "currentcolor", "background_color": "color(display-p3 1 0 0)"}
+=== transparent
+{"theme_color": "transparent", "background_color": " Red "}
+=== comments
+{
+  // one
+  "name": "N" /* two */
+}
+=== twice the same name
+{"name": "A", "name": "B"}
+=== not json
+nothing
+=== nothing at all
+
+=== a list
+[1]
+=== a string
+"x"
+=== comma at the end
+{"name": "N",
+ "x": 1,
+}
+=== comma at the end of a list
+{"icons": [1,]}
+=== missing colon
+{
+  "name" "N"}
+=== missing comma
+{"a": 1
+  "b": 2}
+=== bad escape
+{"a": "\q"}
+=== line in a string
+{"a": "x
+y"}
+=== end too early
+{"a": [1, 2
+=== end in a string
+{"a": "x
+=== more after the end
+{"a": 1} x
+=== second object
+{"a": 1}
+{}
+=== number with a zero
+{"a": 01}
+=== number cut
+{"a": 1.}
+=== word cut
+{"a": tru}
+=== name not a string
+{a: 1}
+=== bad hex
+{"a": "\u12G4"}
+=== comment not closed
+{"a": 1 /* x
+=== language en_US
+{"lang": "en_US"}
+=== language en-Latn-US
+{"lang": "en-Latn-US"}
+=== language iw
+{"lang": "iw"}
+=== language xx
+{"lang": "xx"}
+=== language tlh-zzzz
+{"lang": "tlh-zzzz"}
+=== language zh-yue
+{"lang": "zh-yue"}
+=== language i-klingon
+{"lang": "i-klingon"}
+=== language sh
+{"lang": "sh"}
+=== language en-u-ca-gregory
+{"lang": "en-u-ca-gregory"}
+=== language e
+{"lang": "e"}
+=== language no
+{"lang": "no"}
+=== language cmn
+{"lang": "cmn"}
+=== language zh-chs
+{"lang": "zh-chs"}
+=== language mo
+{"lang": "mo"}
+=== language en-US-x-a
+{"lang": "en-US-x-a"}
+=== language abcdefghi
+{"lang": "abcdefghi"}
+=== language x-a
+{"lang": "x-a"}
+=== language de-1996
+{"lang": "de-1996"}
+=== language sr-latn
+{"lang": "sr-latn"}
+=== language und
+{"lang": "und"}
+=== addresses with signs
+{"start_url": "a b/../ü?q=ü&r=%zz#%", "protocol_handlers": [{"protocol": "web+tea", "url": "tea/%s/x?a=%s"}, {"protocol": "web+tea", "url": "t%zz?%s#%s"}, {"protocol": "payto", "url": "%s"}, {"protocol": "sftp", "url": "./x/%s"}, {"protocol": "a b", "url": "%s"}, {"protocol": "", "url": "%s"}]}
+=== start with a query alone
+{"start_url": "?a", "scope": ".", "name": "x\u0000\u00e9\ud83d\ude00", "description": "\u0009a\u00a0"}
+=== numbers and values written out
+{"launch_handler": {"client_mode": [1.5, 1e21, -0, 0.1, 123456789012, true, null, "a\nb", [], ["\u00e9<\u2028\\/"], {}, 1E-7]}}
+=== a letter that is not ascii before a fault
+{"é😀": 1,, }
+=== lone surrogate
+{"name": "\ud800"}
+=== deep fault in line three
+{"a": [
+{"b": "é",
+   "c": nul}]}
+=== tabs in a string
+{"a": "	"}
+=== null values
+{"name": null, "icons": null, "launch_handler": null, "share_target": null, "scope_extensions": null, "theme_color": null}
+=== extension with spaces
+{"file_handlers": [{"action": "a", "accept": {"text/plain ": ".x", "TEXT/Plain": ".y", "*/*": ".z", "text/*": ".q", "b/c": ".r", "audio/x;a=b": ".s", "application/b": [".b", ".a"], "application/a": ".c"}}]}
+=== wildcard host
+{"scope_extensions": [{"type": "origin", "origin": "https://*.co.uk"}, {"type": "origin", "origin": "https://EXAMPLE.com:443"}, {"type": "origin", "origin": "https://bücher.de"}, {"type": "origin", "origin": "https://a.github.io"}, {"type": "origin", "origin": "https://github.io"}, {"type": "origin", "origin": "https://[::1]:5"}, {"type": "origin", "origin": "https://localhost"}, {"type": "origin", "origin": "https://user:x@example.com"}]}

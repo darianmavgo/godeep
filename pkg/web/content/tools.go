@@ -77,11 +77,11 @@ func (p *Page) ForgetNotes() {
 const maxNotes = 1000
 
 // showNote gives those who watch what the browser says.
-func (p *Page) showNote(source, level, text, url string) {
+func (p *Page) showNote(source, level, text, url string, line int) {
 	if p.onNote != nil {
-		p.onNote(source, level, text, url)
+		p.onNote(source, level, text, url, line)
 	}
-	e := ConsoleEntry{Time: time.Now().UnixMilli(), Source: source, Level: level, Text: text, URL: url}
+	e := ConsoleEntry{Time: time.Now().UnixMilli(), Source: source, Level: level, Text: text, URL: url, Line: line}
 	p.devtoolsMu.Lock()
 	if len(p.notes) == maxNotes {
 		p.notes = append(p.notes[:0:0], p.notes[1:]...)
