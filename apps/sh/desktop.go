@@ -996,6 +996,11 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 			case "force_quit":
 				shut()
 				dk.openForceQuit(ctx)
+			case "clip_history":
+				shut()
+				dk.openClipHist(ctx)
+			case "pip":
+				_ = dk.m.TogglePiP(ctx, dk.m.Focused(ctx))
 			case "control_center":
 				shut()
 				dk.toggleControlCenter(ctx)
@@ -1446,6 +1451,13 @@ var menuApps = []deskApp{
 	{"Claude", "AI in a terminal (claude)", inTerminal("claude")},
 	{"Grok", "AI in a terminal (grok)", inTerminal("grok")},
 	{"Antigravity", "AI in a terminal (agy)", inTerminal("agy")},
+	{"Clipboard", "Searchable clipboard history (cliphist)", func(ctx context.Context, dk *desktop) { dk.openClipHist(ctx) }},
+	{"Notes", "Quick notes stored in godeep.db (notes)", func(ctx context.Context, dk *desktop) { dk.openNotes(ctx) }},
+	{"Calculator", "Basic and Programmer calculator (calc)", func(ctx context.Context, dk *desktop) { dk.openCalc(ctx) }},
+	{"Preview", "Image and document viewer (preview)", func(ctx context.Context, dk *desktop) { dk.openPreview(ctx, "") }},
+	{"Disk Utility", "Disks, partitions and volumes (diskutil)", func(ctx context.Context, dk *desktop) { dk.openDiskUtil(ctx) }},
+	{"Timer", "Countdown timer and stopwatch (timer)", func(ctx context.Context, dk *desktop) { dk.openTimer(ctx) }},
+	{"Color Meter", "Pixel RGB, Hex and HSL eyedropper (colormeter)", func(ctx context.Context, dk *desktop) { dk.openColorMeter(ctx) }},
 	{"Control Center", "Wi-Fi, Bluetooth, Focus, brightness, sound and media (controlcenter)", func(ctx context.Context, dk *desktop) { dk.toggleControlCenter(ctx) }},
 	{"Notification Center", "Calendar, widgets, Focus and grouped notifications (notifcenter)", func(ctx context.Context, dk *desktop) { dk.toggleNotifCenter(ctx) }},
 	{"Activity", "Processes, CPU and memory (activity)", func(ctx context.Context, dk *desktop) { dk.openActivity(ctx) }},

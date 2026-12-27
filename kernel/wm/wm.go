@@ -2260,3 +2260,26 @@ func (m *Manager) PointerAt(ctx context.Context) image.Point {
 	_ = m.do(ctx, func() { p = m.ptr })
 	return p
 }
+
+// PixelAt samples the composed scene pixel color at p (in screen pixels).
+func (m *Manager) PixelAt(ctx context.Context, p image.Point) (color.RGBA, bool) {
+	var c color.RGBA
+	var ok bool
+	_ = m.do(ctx, func() {
+		if m.screen == nil {
+			return
+		}
+		b := m.screen.Bounds()
+		if !p.In(b) {
+			return
+		}
+		pix, stride := m.screen.Pix(), m.screen.Stride()
+		off := p.Y*stride + 4*p.X
+		if off+3 >= len(pix) {
+			return
+		}
+		c = color.RGBA{R: pix[off+2], G: pix[off+1], B: pix[off], A: 0xff}
+		ok = true
+	})
+	return c, ok
+}

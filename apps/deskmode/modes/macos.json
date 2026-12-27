@@ -45,6 +45,7 @@
       {"label": "Cut", "action": "key:SUPER + X"},
       {"label": "Copy", "action": "key:SUPER + C"},
       {"label": "Paste", "action": "key:SUPER + V"},
+      {"label": "Clipboard History…", "action": "clip_history"},
       {"label": "Select All", "action": "key:SUPER + A"}
     ]},
     {"id": "view", "label": "View", "items": [
@@ -71,6 +72,7 @@
     ]},
     {"id": "window", "label": "Window", "items": [
       {"label": "Minimize", "action": "minimize"},
+      {"label": "Picture in Picture", "action": "pip"},
       {"label": "Fill", "action": "tile_top"},
       {"label": "Center", "action": "tile_center"},
       {"rule": true},
@@ -135,6 +137,8 @@
     {"group": "Spaces", "combo": "CTRL + 1..0", "action": "workspace:N", "label": "Space 1 to 10"},
     {"group": "Editing", "combo": "SUPER + C", "action": "copy", "label": "Copy"},
     {"group": "Editing", "combo": "SUPER + V", "action": "paste", "label": "Paste"},
+    {"group": "Editing", "combo": "SUPER + SHIFT + V", "action": "clip_history", "label": "Clipboard History"},
+    {"group": "Windows", "combo": "SUPER + SHIFT + P", "action": "pip", "label": "Toggle Picture in Picture"},
     {"group": "Screen", "combo": "SUPER + SHIFT + 3", "action": "screenshot", "label": "Screenshot"},
     {"group": "Screen", "combo": "SUPER + SHIFT + 4", "action": "screenshot_region", "label": "Screenshot of a part (Space: a window)"},
     {"group": "Screen", "combo": "SUPER + SHIFT + 5", "action": "screenshot_menu", "label": "Screenshot options"},

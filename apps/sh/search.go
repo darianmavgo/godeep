@@ -734,6 +734,11 @@ func (a *searchApp) find(q string) {
 	if dbErr != nil || st == nil {
 		return
 	}
+	if allNotes, err := loadNotes(a.ctx, a.dk.env); err == nil {
+		for _, n := range searchNotes(allNotes, q) {
+			a.hits = append(a.hits, searchHit{kind: "Note", title: n.Title, detail: singleLinePreview(n.Body, 48), copyVal: n.Body, open: func() { a.dk.openNotes(a.ctx) }})
+		}
+	}
 	for _, wh := range searchWebHits(a.ctx, st, q, 12) {
 		wh := wh
 		a.hits = append(a.hits, searchHit{kind: wh.Kind, title: wh.Title, detail: wh.URL, copyVal: wh.URL, open: func() { a.dk.openGomium(a.ctx, wh.URL) }})

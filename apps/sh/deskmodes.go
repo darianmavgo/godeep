@@ -383,6 +383,8 @@ var plainActions = map[string]desktopAction{
 	"zoom_off":          {kind: "zoom"},
 	"copy":              {kind: "copy"},
 	"paste":             {kind: "paste"},
+	"clip_history":      {kind: "clip_history"},
+	"pip":               {kind: "pip"},
 	"minimize":          {kind: "minimize"},
 	"hide_others":       {kind: "hide_others"},
 	"restore_all":       {kind: "restore_all"},
