@@ -82,7 +82,10 @@ window.addEventListener("load", () => {
   TestRunner.prototype._start = async function (...a) { const r = await start.apply(this, a); __parity("started", ""); return r; };
   if (%[2]t) {
     Page.prototype._navigate = async function (at) { await DevToolsAPI._sendCommand("", "Parity.navigate", { targetId: this._targetId, url: at }); };
-    Page.prototype.loadHTML = async function (html) { await DevToolsAPI._sendCommand("", "Parity.write", { targetId: this._targetId, html }); };
+    Page.prototype.loadHTML = async function (html) {
+      html = (0, eval)("'" + html.replace(/'/g, "\\'").replace(/\n/g, "\\n") + "'"); // it is written from a script there, whose escapes count
+      await DevToolsAPI._sendCommand("", "Parity.write", { targetId: this._targetId, html });
+    };
   }
 }, { once: true });
 </script><script src="/inspector-protocol/resources/inspector-protocol-test.js"></script>`
