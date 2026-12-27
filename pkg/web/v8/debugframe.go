@@ -1,0 +1,406 @@
+package v8
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+
+	"godeep/pkg/web/v8/ast"
+	"godeep/pkg/web/v8/ignition"
+	"godeep/pkg/web/v8/value"
+)
+
+// DebugFrame is a function that runs while the script has stopped (V8's
+// src/debug/debug-scopes.cc and debug-evaluate.cc).
+type DebugFrame struct {
+	Frame
+	Call *ignition.CallInfo
+	d    *Debugger
+	info *ignition.DebugInfo
+
+	fixed bool // it can't begin again
+}
+
+// Frames are the functions of the page that run, the innermost first.
+func (d *Debugger) Frames() (l []*DebugFrame) {
+	resumes := false
+	for c := d.at; c != nil; c = c.Up {
+		if ba := codeOf(c); ba != nil && !ba.Internal() {
+			resumes = resumes || ba.IsAsync || ba.IsGenerator
+			f := d.frame(c)
+			f.fixed = resumes || c.Ctor || ba.IsClass
+			l = append(l, f)
+		}
+	}
+	return l
+}
+
+func (d *Debugger) frame(c *ignition.CallInfo) *DebugFrame {
+	f := &DebugFrame{Call: c, d: d, info: d.info(codeOf(c))}
+	sites := []callSite{{fn: c.Fn, pc: c.PC, this: c.This, ctor: c.Ctor, index: -1}}
+	if l := d.iso.framesOf(sites); len(l) > 0 {
+		f.Frame = l[0]
+	}
+	if f.Name() == "" || codeOf(c).Name == "<script>" || codeOf(c).Name == "eval" {
+		f.Function = ""
+	}
+	if f.info != nil {
+		// Where a statement begins, not what in it an error would name.
+		if b := breakAt(f.info, c.PC); b != nil && c == d.at {
+			p := placeAt(f.Script, b.At)
+			f.Line, f.Column = p.Line, p.Column
+		}
+	}
+	return f
+}
+
+// Name is the function's.
+func (f *DebugFrame) Name() string { return f.Function }
+
+// Start is where the function begins, at its parameters.
+func (f *DebugFrame) Start() Spot {
+	if f.info == nil {
+		return Spot{f.Line, f.Column}
+	}
+	return placeAt(f.Script, f.info.From)
+}
+
+// Realm is the one of the function.
+func (f *DebugFrame) Realm() *value.Intrinsics { return f.Script.Realm }
+
+// This is what the function was called on. It is undefined for an arrow function that
+// doesn't use it.
+func (f *DebugFrame) This() V {
+	if ba := codeOf(f.Call); ba.IsArrow {
+		_, env, _ := f.Call.Frame()
+		if env == nil {
+			env = f.Call.Fn.ClosureEnv
+		}
+		for ; env != nil; env = env.Parent {
+			if env.Info != nil {
+				if i := slices.Index(env.Info.Names, ".this"); i >= 0 {
+					return shown(env.Slots[i].Deref())
+				}
+			}
+		}
+		return value.Undefined()
+	}
+	if v := f.Call.This; v.Kind() != value.KindHole && !codeOf(f.Call).Strict {
+		return ignition.CoerceThis(f.d.iso, v)
+	}
+	return shown(f.Call.This)
+}
+
+func shown(v V) V {
+	if v.Kind() == value.KindHole {
+		return value.Undefined()
+	}
+	return v
+}
+
+// Returns is what the function returns, if it has stopped where it does.
+func (f *DebugFrame) Returns() (V, bool) {
+	if !f.AtReturn() {
+		return V{}, false
+	}
+	return f.Call.Result(), true
+}
+
+// AtReturn reports whether the function is about to return.
+func (f *DebugFrame) AtReturn() bool {
+	if f.info == nil {
+		return false
+	}
+	b := breakAt(f.info, f.Call.PC)
+	return b != nil && b.Kind == ignition.BreakReturn
+}
+
+// SetReturn has it return v.
+func (f *DebugFrame) SetReturn(v V) bool {
+	if !f.AtReturn() {
+		return false
+	}
+	f.Call.SetResult(v)
+	return true
+}
+
+// CanRestart reports whether the function can begin again.
+func (f *DebugFrame) CanRestart() bool {
+	_, _, ok := f.Call.Frame()
+	return ok && !f.fixed && f.info != nil
+}
+
+// FrameScope is a scope that the function sees.
+type FrameScope struct {
+	Scope
+	Script   *Script
+	From, To Spot // of a scope of a script that is known
+	Placed   bool
+	Empty    bool // it has no variables
+	Gone     bool // none of them has a value that can be had
+
+	level *ignition.Level
+	f     *DebugFrame
+}
+
+func visible(name string) bool {
+	return name != "" && name[0] != '.' && name[0] != '*' && name[0] != '#'
+}
+
+func (f *DebugFrame) levels() ([]ignition.Level, *value.Env, []V) {
+	regs, env, ok := f.Call.Frame()
+	if !ok || f.info == nil {
+		return nil, f.Call.Fn.ClosureEnv, nil
+	}
+	l, outer := f.info.Levels(f.Call.PC, env, true)
+	return l, outer, regs
+}
+
+// Scopes are those that the function sees, the innermost first (ScopeIterator).
+func (f *DebugFrame) Scopes(in *Inspector) (l []FrameScope) {
+	regs, env, ok := f.Call.Frame()
+	if !ok || f.info == nil {
+		env = f.Call.Fn.ClosureEnv
+	}
+	i, src, pc := f.info, f.Script, f.Call.PC
+	for own := true; i != nil && ok; own = false {
+		var levels []ignition.Level
+		levels, env = i.Levels(pc, env, false)
+		if own && f.AtReturn() {
+			for len(levels) > 1 && !levels[0].Body {
+				levels = levels[1:]
+			}
+		}
+		for n := range levels {
+			x := &levels[n]
+			x.Outer = x.Outer || !own
+			if s, ok := f.scopeOf(in, src, x, regs); ok {
+				l = append(l, s)
+			}
+		}
+		if src.Caller == nil {
+			break
+		}
+		i, pc, src = f.d.info(src.Caller), src.CallerPC, src.Caller.Src()
+	}
+	for _, s := range in.ScopesOf(env) {
+		l = append(l, FrameScope{Scope: s, f: f})
+	}
+	return l
+}
+
+func (f *DebugFrame) scopeOf(in *Inspector, src *Script, x *ignition.Level, regs []V) (s FrameScope, ok bool) {
+	s = FrameScope{level: x, f: f, Script: src, Placed: true}
+	s.From, s.To = placeAt(src, x.From), placeAt(src, x.To)
+	if !x.Outer {
+		s.Name = f.Name()
+	} else if x.Named {
+		s.Name = x.Of
+	}
+	if x.Kind == ast.ScopeWith {
+		if x.Env == nil {
+			s.Type, s.Object, s.Gone = "with", value.FromObject(value.NewObject(in.shapes, nil)), true
+			return s, true
+		}
+		s.Type, s.Object, s.env = "with", *x.Env.With, x.Env
+		return s, true
+	}
+	switch {
+	case x.Top:
+		if s.From, s.To = placeAt(src, 0), placeAt(src, len(src.Text)); src.Module {
+			s.Type, s.Name = "module", ""
+		} else if !src.FromEval {
+			return s, false
+		} else if s.Type = "eval"; x.Outer {
+			s.Type = "closure"
+		}
+	case x.Body && x.Outer:
+		s.Type = "closure"
+	case x.Body:
+		s.Type = "local"
+	case x.Kind == ast.ScopeCatch:
+		s.Type = "catch"
+	default:
+		s.Type = "block"
+	}
+	o := value.NewObject(in.shapes, nil)
+	n, there := 0, false
+	put := func(name string, v V) {
+		if !visible(name) {
+			return
+		}
+		if n++; v.Kind() != value.KindHole {
+			there = true
+			o.Set(name, v)
+			return
+		}
+		in.accessor(o, name, name, func(Ctx, V, []V) (V, error) {
+			return V{}, in.ThrowError("ReferenceError", fmt.Sprintf("Cannot access '%s' from debugger", name))
+		}, func(Ctx, V, []V) (V, error) {
+			return V{}, in.ThrowError("ReferenceError", fmt.Sprintf("Cannot access '%s' from debugger", name))
+		})
+		o.Define(name, o.Slots[o.Shape.Lookup(name)], value.Configurable|value.Enumerable|value.AccessorProp)
+	}
+	for i := range x.Slots {
+		put(x.Slots[i].Name, x.Slots[i].Get(regs))
+	}
+	if x.Env != nil {
+		for _, name := range slices.Sorted(maps.Keys(x.Env.Dyn)) {
+			put(name, x.Env.Dyn[name].Deref())
+		}
+	}
+	if n == 0 && x.Top && !src.Module {
+		return s, false
+	}
+	s.Empty, s.Gone = n == 0, n > 0 && !there
+	s.Object = value.FromObject(o)
+	return s, true
+}
+
+// Set gives a variable of the scope another value. It is false if there is none.
+func (s *FrameScope) Set(ctx Ctx, name string, v V) bool {
+	switch s.Type {
+	case "with", "global":
+		o := s.Object
+		if o.Kind() != value.KindObject {
+			return false
+		}
+		if ok, err := ignition.Has(ctx, s.f.d.iso, o, name); err != nil || !ok {
+			return false
+		}
+		return ignition.Put(ctx, s.f.d.iso, o, name, v) == nil
+	case "script":
+		c := s.f.d.iso.cells[name]
+		if c == nil {
+			return false
+		}
+		c.V = v
+		return true
+	}
+	if s.level != nil {
+		regs, _, _ := s.f.Call.Frame()
+		for i := range s.level.Slots {
+			if x := &s.level.Slots[i]; x.Name == name {
+				return x.Set(regs, v)
+			}
+		}
+		return false
+	}
+	if s.env != nil && s.env.Info != nil {
+		if i := slices.Index(s.env.Info.Names, name); i >= 0 {
+			x := ignition.Slot{Env: s.env, Index: i}
+			x.Set(nil, v)
+			return true
+		}
+		if _, ok := s.env.Dyn[name]; ok {
+			s.env.Dyn[name] = v
+			return true
+		}
+	}
+	return false
+}
+
+// scope makes the Envs that code sees which runs in place of the function's next
+// instruction, and what writes changed variables back.
+func (f *DebugFrame) scope() (env *value.Env, back func()) {
+	levels, env, regs := f.levels()
+	type shadow struct {
+		e    *value.Env
+		l    *ignition.Level
+		slot []int
+	}
+	var shadows []shadow
+	ba := codeOf(f.Call)
+	if len(levels) == 0 {
+		env = value.NewEnv(env, evalThis)
+		env.Slots[0] = f.This()
+	}
+	for i := len(levels) - 1; i >= 0; i-- {
+		x := &levels[i]
+		if x.Env != nil {
+			c := *x.Env
+			c.Parent = env
+			env = &c
+		}
+		if x.Body {
+			has := env != nil && env.Info != nil && slices.Contains(env.Info.Names, ".this")
+			if !has {
+				env = value.NewEnv(env, evalThis)
+				env.Slots[0] = f.This()
+			}
+		}
+		info := &value.ScopeInfo{}
+		var vals []V
+		var slot []int
+		add := func(name string, v V, readonly uint8, from int) {
+			info.Names = append(info.Names, name)
+			info.Consts = append(info.Consts, readonly)
+			info.Holes = append(info.Holes, false)
+			info.Lex = append(info.Lex, false)
+			vals, slot = append(vals, v), append(slot, from)
+		}
+		args := false
+		for n := range x.Slots {
+			s := &x.Slots[n]
+			args = args || s.Name == "arguments"
+			if s.Env == nil && s.Name != ".this" {
+				ro := uint8(0)
+				if s.Const {
+					ro = 1
+				}
+				add(s.Name, s.Get(regs), ro, n)
+			}
+		}
+		if x.Body && !args && !ba.IsArrow && !f.info.Top {
+			if v, ok := f.Call.Arguments(f.d.iso); ok {
+				add("arguments", v, 0, -1)
+			}
+		}
+		if len(vals) > 0 {
+			env = value.NewEnv(env, info)
+			copy(env.Slots, vals)
+			shadows = append(shadows, shadow{env, x, slot})
+		}
+	}
+	return env, func() {
+		for _, s := range shadows {
+			for i, n := range s.slot {
+				if n >= 0 {
+					s.l.Slots[n].Set(regs, s.e.Slots[i].Deref())
+				}
+			}
+		}
+	}
+}
+
+// Eval runs src as if it stood where the function has stopped. ready, if not nil, is
+// called with the script before it runs.
+func (f *DebugFrame) Eval(ctx Ctx, src string, ready func(*Script)) (v V, err error) {
+	iso := f.d.iso
+	defer iso.contain(iso.depth, &err)
+	defer iso.use(ctx)()
+	defer iso.EnterRealm(iso.EnterRealm(f.Realm()))
+	opts := iso.parseOptions()
+	ba := codeOf(f.Call)
+	opts.Eval, opts.Function, opts.Strict = true, true, ba.Strict
+	prog, err := ast.ParseWith(src, opts)
+	if err != nil {
+		var se *ast.SyntaxError
+		if errors.As(err, &se) {
+			return V{}, iso.syntaxError(err, "")
+		}
+		return V{}, err
+	}
+	code := ignition.CompileScript(prog, "", opts)
+	code.Name = "eval"
+	s := code.Src()
+	s.FromEval, s.Opts = true, opts
+	iso.adopt(code)
+	if ready != nil {
+		ready(s)
+	}
+	env, back := f.scope()
+	defer back()
+	return ignition.Run(ctx, iso, ignition.NewClosure(code, env), f.This(), nil)
+}
