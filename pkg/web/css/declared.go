@@ -584,6 +584,13 @@ func (s *Styler) Computed(n *dom.Node, part string, st *Style, prop string, used
 		}
 	}
 	v := s.wrote(n, part, st, prop, info)
+	if prop == "aspect-ratio" && v == info.initial && part == "" {
+		if _, _, said := s.declaredValue(n, part, prop); !said {
+			if h := ratioHint(n); h != "" {
+				return h
+			}
+		}
+	}
 	if prop == "transition-behavior" && v == info.initial {
 		v += strings.Repeat(", "+v, strings.Count(s.Computed(n, part, st, "transition-property", nil), ","))
 	}

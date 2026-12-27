@@ -2726,6 +2726,7 @@
     r._within = parent || null;
     return r;
   }
+  _int.__writeRules = (texts) => texts.split("\0").map((t) => makeRule(t, null).cssText).join("\0");
   let sheetCount = 0;
   class StyleSheet {
     get type() { return "text/css"; }

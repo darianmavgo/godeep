@@ -183,6 +183,13 @@ func hintStyle(n *dom.Node) obj {
 	}
 	b := block(nil, props)
 	b["shorthandEntries"] = []obj{}
+	if slices.ContainsFunc(props, func(p css.SourceProp) bool { return p.Name == "aspect-ratio" }) { // said twice
+		list := []declaration{}
+		for _, p := range props {
+			list = append(list, declaration{Name: p.Name, Value: p.Value})
+		}
+		b["cssProperties"] = list
+	}
 	return b
 }
 
@@ -204,7 +211,7 @@ func selectorList(o *openSheet, r *css.SourceRule) obj {
 		}
 		l = append(l, s)
 	}
-	return obj{"selectors": l, "text": css.SelectorText(of.Head.Of(o.Text))}
+	return obj{"selectors": l, "text": css.TwoColons(css.SelectorText(of.Head.Of(o.Text)))}
 }
 
 // media is a CSSMedia.

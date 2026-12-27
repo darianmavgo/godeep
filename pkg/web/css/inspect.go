@@ -255,6 +255,11 @@ func Hints(n *dom.Node) (out [][2]string) {
 				}
 			}
 		}
+		if name == "width" || name == "height" {
+			if v := ratioHint(n); v != "" {
+				l = append(l, [2]string{"aspect-ratio", v})
+			}
+		}
 		for _, h := range l {
 			switch n.Tag {
 			case "table", "td", "th":
@@ -262,7 +267,7 @@ func Hints(n *dom.Node) (out [][2]string) {
 					continue
 				}
 			}
-			if !slices.Contains(out, h) {
+			if h[0] == "aspect-ratio" || !slices.Contains(out, h) {
 				out = append(out, h)
 			}
 		}
@@ -474,26 +479,118 @@ func GradientColors(v string) (out []color.NRGBA) {
 // RGBText is a color as scripts read it.
 func RGBText(c color.NRGBA) string { return cssColor(c) }
 
-// WithRules is the text of a sheet that scripts gave rules. If they only added some,
-// the rest stays as it is written.
-func WithRules(text string, rules []string) string {
+// WithRules is the text of a sheet whose rules were was, and now are rules, as Chromium
+// tells it: the text as it came, with what scripts put in after the rule before it. What
+// they took out stays, and gone says where. write gives the text of rules put in.
+func WithRules(text string, was, rules []string, write func(string) string) (out string, gone []Span) {
 	var b strings.Builder
-	at := 0
-	for _, r := range rules {
-		if r == "" {
+	at, next := 0, 0
+	kept := inBoth(was, rules)
+	take := func(to int, held bool) {
+		for ; next < to; next++ {
+			if k := strings.Index(text[at:], was[next]); k >= 0 {
+				b.WriteString(text[at : at+k+len(was[next])])
+				at += k + len(was[next])
+				if !held || next < to-1 {
+					gone = append(gone, Span{b.Len() - len(was[next]), b.Len()})
+				}
+			}
+		}
+	}
+	for i, r := range rules {
+		if kept[i] < 0 {
+			b.WriteString(write(r))
 			continue
 		}
-		if i := strings.Index(text[at:], r); i >= 0 && strings.TrimSpace(stripComments(text[at:at+i])) == "" {
-			b.WriteString(text[at : at+i+len(r)])
-			at += i + len(r)
-			continue
+		take(kept[i]+1, true)
+	}
+	take(len(was), false)
+	return b.String() + text[at:], gone
+}
+
+// inBoth says for each of now which of was it is, or -1: as many as can be in their order.
+func inBoth(was, now []string) []int {
+	out := make([]int, len(now))
+	for i := range out {
+		out[i] = -1
+	}
+	from := 0
+	for from < len(was) && from < len(now) && was[from] == now[from] {
+		out[from] = from
+		from++
+	}
+	w, n := len(was), len(now)
+	for w > from && n > from && was[w-1] == now[n-1] {
+		w, n = w-1, n-1
+		out[n] = w
+	}
+	if (w-from)*(n-from) > 4_000_000 {
+		for i, at := from, from; i < n; i++ {
+			if k := slices.Index(was[at:w], now[i]); k >= 0 {
+				out[i] = at + k
+				at += k + 1
+			}
 		}
-		b.WriteString(r)
+		return out
 	}
-	if strings.TrimSpace(stripComments(text[at:])) != "" { // others are gone or changed
-		return strings.Join(rules, "\n\n")
+	was, now = was[from:w], now[from:n]
+	wide := len(now) + 1
+	most := make([]int32, (len(was)+1)*wide) // that the ends of both have in common
+	for i := len(was) - 1; i >= 0; i-- {
+		for j := len(now) - 1; j >= 0; j-- {
+			if was[i] == now[j] {
+				most[i*wide+j] = most[(i+1)*wide+j+1] + 1
+			} else {
+				most[i*wide+j] = max(most[(i+1)*wide+j], most[i*wide+j+1])
+			}
+		}
 	}
-	return b.String() + text[at:]
+	for i, j := 0, 0; i < len(was) && j < len(now); {
+		switch {
+		case was[i] == now[j]:
+			out[from+j] = from + i
+			i, j = i+1, j+1
+		case most[(i+1)*wide+j] >= most[i*wide+j+1]:
+			i++
+		default:
+			j++
+		}
+	}
+	return out
+}
+
+// TwoColons writes the pseudo-elements of selectors that may have one colon with two, as
+// Chromium does.
+func TwoColons(s string) string {
+	if !strings.Contains(s, ":") {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		end := i + 1
+		switch c := s[i]; {
+		case c == '\\':
+			end = i + 2
+		case c == '"' || c == '\'':
+			end = skipString(s, i)
+		case c == '[':
+			end = closeAt(s, i, ']') + 1
+		case c == ':':
+			for end < len(s) && (s[end] == ':' || inPseudoName(s[end])) {
+				end++
+			}
+			switch name := strings.ToLower(s[i:end]); name {
+			case ":before", ":after", ":first-line", ":first-letter":
+				b.WriteString(":" + name)
+				i = end
+				continue
+			}
+		}
+		end = min(max(end, i+1), len(s))
+		b.WriteString(s[i:end])
+		i = end
+	}
+	return b.String()
 }
 
 // Asks reports whether a rule that is for n goes by the size of container.

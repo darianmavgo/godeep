@@ -267,6 +267,7 @@ func (a *styles) know(p *content.Page, list []*openSheet, there map[any]bool) []
 
 func (o *openSheet) read(p *content.Page) {
 	o.src = css.NewSource(o.Text, css.OriginAuthor, o.In, o.Root)
+	o.src.Drop(o.Gone)
 	o.src.OwnedBy(o.Holder())
 	if p.Quirks() {
 		o.src.FoldNames()

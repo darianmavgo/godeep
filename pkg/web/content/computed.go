@@ -2,6 +2,7 @@ package content
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -65,12 +66,14 @@ func (p *Page) computedStyle(n *dom.Node, prop string, laid bool) string {
 			used = &css.Used{W: b.W, H: b.H, Pad: b.Pad, Border: b.BorderW, Margin: b.Margin}
 		}
 	}
+	if used == nil && (name == "width" || name == "height" || strings.HasSuffix(name, "e-size") || strings.HasSuffix(name, "k-size") || strings.HasSuffix(name, "-origin")) &&
+		(n.IsPicture() || slices.Contains([]string{"svg", "canvas", "video", "iframe"}, n.Tag)) && p.boxIndex().Box(n) == nil {
+		if _, _, w, h, ok := p.boxIndex().NodeRect(n); ok { // it stands in a line without edges of its own
+			used = &css.Used{W: w, H: h}
+		}
+	}
 	if used == nil && st.Display == "inline" && p.boxIndex().Box(n) == nil && strings.HasSuffix(name, "-origin") {
 		used = &css.Used{} // a box of a line has none
-		if n.IsPicture() || n.Tag == "svg" || n.Tag == "canvas" || n.Tag == "video" || n.Tag == "iframe" {
-			used.W, _ = strconv.ParseFloat(strings.TrimSuffix(p.ComputedStyle(n, "width"), "px"), 64)
-			used.H, _ = strconv.ParseFloat(strings.TrimSuffix(p.ComputedStyle(n, "height"), "px"), 64)
-		}
 	}
 	name = css.PhysicalName(name, st.RTL)
 	if used != nil {
@@ -100,13 +103,6 @@ func (p *Page) computedStyle(n *dom.Node, prop string, laid bool) string {
 				out[i] = pxText(s / st.Zoomed())
 			}
 			return strings.Join(out, " ")
-		}
-	case "aspect-ratio":
-		w, h := n.Get("width"), n.Get("height")
-		if _, err := strconv.Atoi(w); v == "auto" && n.IsPicture() && err == nil {
-			if _, err := strconv.Atoi(h); err == nil {
-				return "auto " + w + " / " + h
-			}
 		}
 	case "width", "height":
 		if v == "auto" && n.NS != "" && n.Tag != "svg" && n.HasAttr(name) {

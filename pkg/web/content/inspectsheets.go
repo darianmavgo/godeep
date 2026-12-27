@@ -5,6 +5,7 @@ import (
 	"context"
 	"reflect"
 	"slices"
+	"strings"
 
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
@@ -19,11 +20,12 @@ type InspectedSheet struct {
 	Owner       *dom.Node // the style or link element, or nil
 	Root        *dom.Node // the shadow root that it is for, or nil
 	Text        string
-	Address     string // where it was loaded from, or the page it is in
-	Inline      bool   // it stands in the document
-	Constructed bool   // a script made it
-	Ours        bool   // AddInspectorSheet did
-	Changed     bool   // scripts work on its rules
+	Gone        []css.Span // the rules in Text that scripts took out
+	Address     string     // where it was loaded from, or the page it is in
+	Inline      bool       // it stands in the document
+	Constructed bool       // a script made it
+	Ours        bool       // AddInspectorSheet did
+	Changed     bool       // scripts work on its rules
 	Disabled    bool
 	Failed      bool
 	Line, Col   int // where it starts in the document, counted from 0
@@ -55,7 +57,8 @@ func (p *Page) InspectSheets() []InspectedSheet {
 				add(i.sheet, root, k)
 			}
 		}
-		s := InspectedSheet{sh: sh, Owner: sh.owner, Root: root, Text: sh.source(), Address: p.URL, Constructed: sh.owner == nil && sh.up == nil && !sh.ours, Ours: sh.ours,
+		text, gone := p.sourceOf(sh)
+		s := InspectedSheet{sh: sh, Owner: sh.owner, Root: root, Text: text, Gone: gone, Address: p.URL, Constructed: sh.owner == nil && sh.up == nil && !sh.ours, Ours: sh.ours,
 			Changed: sh.touched, Disabled: sh.disabled || sh.off, Failed: sh.failed, In: sh.around(), up: sh.up, Nth: nth}
 		if sh.owner != nil && sh.owner.Tag == "style" {
 			s.Inline, s.Line, s.Col = true, int(sh.owner.Line), int(sh.owner.Col)
@@ -98,12 +101,55 @@ func (p *Page) InspectSheets() []InspectedSheet {
 	return out
 }
 
-// source is the text of s as it came, or was given last. Once scripts have changed its
-// rules it is made of these.
+// sourceOf is the source of sh with what scripts did to its rules. A sheet that a script made
+// has the text of its rules, as scripts read them.
+func (p *Page) sourceOf(sh *sheet) (text string, gone []css.Span) {
+	made := sh.owner == nil && sh.up == nil && !sh.ours
+	if !sh.touched && (!made || sh.raw != "") {
+		return sh.source(), nil
+	}
+	if made {
+		p.writeRules(sh.list())
+		var b strings.Builder
+		for _, r := range sh.rules {
+			b.WriteString(p.sheets.wrote[r] + "\n")
+		}
+		return b.String(), nil
+	}
+	p.writeRules(sh.rules)
+	was := &sheet{owner: sh.owner, text: sh.text, imports: sh.imports}
+	return css.WithRules(sh.source(), was.list(), sh.rules, func(r string) string { return p.sheets.wrote[r] })
+}
+
+// writeRules has the scripts' side write rules as cssText has them.
+func (p *Page) writeRules(rules []string) {
+	s := &p.sheets
+	if s.wrote == nil || len(s.wrote) > 50_000 {
+		s.wrote = map[string]string{}
+	}
+	var ask []string
+	for _, r := range rules {
+		if _, ok := s.wrote[r]; !ok {
+			ask = append(ask, r)
+			s.wrote[r] = r
+		}
+	}
+	if len(ask) == 0 || p.Runtime == nil {
+		return
+	}
+	v, _ := p.Runtime.Call("__writeRules", strings.Join(ask, "\x00"))
+	if text, ok := v.(string); ok {
+		for i, t := range strings.Split(text, "\x00") {
+			if i < len(ask) {
+				s.wrote[ask[i]] = t
+			}
+		}
+	}
+}
+
+// source is the text of s as it came, or was given last.
 func (s *sheet) source() string {
 	switch {
-	case s.touched:
-		return css.WithRules(cmp.Or(s.raw, s.text), s.rules)
 	case s.raw != "":
 		return s.raw
 	case s.src != nil && !s.src.inline:
@@ -129,6 +175,15 @@ func (p *Page) SetSheetText(of InspectedSheet, text string) {
 	p.sheets.gen++
 	s.gen = p.sheets.gen
 	s.touched, s.split, s.rules, s.blocks, s.first = false, false, nil, nil, nil
+	if len(of.Gone) > 0 { // which stay out
+		at := 0
+		for _, g := range of.Gone {
+			if i := slices.Index(s.list()[at:], g.Of(of.Text)); i >= 0 {
+				at += i
+				s.rules, s.blocks, s.touched = slices.Delete(s.rules, at, at+1), slices.Delete(s.blocks, at, at+1), true
+			}
+		}
+	}
 	if now, _ := css.ImportHead(text); !slices.Equal(was, now) && !of.Constructed {
 		s.readHead()
 		if len(s.imports) > 0 {
