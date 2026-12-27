@@ -1,7 +1,9 @@
 package devtools
 
 import (
+	"errors"
 	"runtime"
+	"strconv"
 	"time"
 
 	"godeep/pkg/web/content"
@@ -42,6 +44,8 @@ func newHeapProfiler(s *Session) Part {
 			"startTrackingHeapObjects": h.track,
 			"stopTrackingHeapObjects":  h.untrack,
 			"addInspectedHeapObject":   none,
+			"getObjectByHeapObjectId":  h.object,
+			"getHeapObjectId":          h.id,
 			"startSampling": func(*Call) (any, error) {
 				return nil, &Error{Code: serverError, Message: "Gomium can't sample allocations yet"}
 			},
@@ -98,6 +102,47 @@ func (h *heapProfiler) send(in heapOptions) error {
 		}
 	}
 	return heap.Write(heapChunks{h.s})
+}
+
+// object is the value that a snapshot has under an id, for the console and the pop-up of
+// a row in the Memory panel.
+func (h *heapProfiler) object(c *Call) (any, error) {
+	var in struct{ ObjectID, ObjectGroup string }
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	id, err := strconv.ParseInt(in.ObjectID, 10, 32)
+	if err != nil {
+		return nil, errors.New("Invalid heap snapshot object id")
+	}
+	v, ok := h.ids.Find(uint32(id))
+	if !ok {
+		return nil, errors.New("Object is not available")
+	}
+	w, err := h.s.run.world()
+	if err != nil {
+		return nil, err
+	}
+	o, err := w.remote(v, in.ObjectGroup, idOnly)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"result": o}, nil
+}
+
+func (h *heapProfiler) id(c *Call) (any, error) {
+	var in struct{ ObjectID string }
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	_, o, err := h.s.run.object(in.ObjectID)
+	if err != nil {
+		return nil, err
+	}
+	if h.ids == nil {
+		h.ids = jsheap.NewHeapIDs()
+	}
+	return map[string]any{"heapSnapshotObjectId": strconv.FormatUint(uint64(h.ids.ID(o.v)), 10)}, nil
 }
 
 // heapChunks sends what is written to it.
