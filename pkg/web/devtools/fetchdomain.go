@@ -3,6 +3,7 @@ package devtools
 import (
 	"context"
 	"encoding/base64"
+	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -49,6 +50,10 @@ type waiting struct {
 	signIn  bool
 	on      chan heldAnswer // one place
 	read    chan func([]byte, error)
+	parts   chan func() // of the body, once it is taken
+	reading bool        // the whole body
+	taken   bool
+	stuck   bool // it was to go on without the body that was taken
 	drop    func()
 	settled bool
 }
@@ -71,6 +76,8 @@ func newHolds(s *Session) Part {
 			"fulfillRequest":   h.fulfill,
 			"failRequest":      h.fail,
 			"getResponseBody":  h.body,
+
+			"takeResponseBodyAsStream": h.take,
 		},
 		Close: h.stop,
 	}
@@ -191,7 +198,7 @@ func (h *paused) SignIn(ctx context.Context, r *fetch.Held, s fetch.SignIn) (use
 
 // wait tells the client of w and gives what it says.
 func (h *paused) wait(ctx context.Context, event string, params map[string]any, w *waiting) heldAnswer {
-	w.on, w.read = make(chan heldAnswer, 1), make(chan func([]byte, error), 16)
+	w.on, w.read, w.parts = make(chan heldAnswer, 1), make(chan func([]byte, error), 16), make(chan func(), 16)
 	h.mu.Lock()
 	if !h.on {
 		h.mu.Unlock()
@@ -227,6 +234,8 @@ func (h *paused) wait(ctx context.Context, event string, params map[string]any, 
 			select {
 			case then := <-w.read:
 				read(then)
+			case part := <-w.parts:
+				part()
 			default:
 				return
 			}
@@ -241,6 +250,8 @@ func (h *paused) wait(ctx context.Context, event string, params map[string]any, 
 			return heldAnswer{}
 		case then := <-w.read:
 			read(then)
+		case part := <-w.parts:
+			part()
 		}
 	}
 }
@@ -265,6 +276,11 @@ func (h *paused) settle(id string, a heldAnswer, signIn, end bool) error {
 		return &Error{Code: invalidParams, Message: "authChallengeResponse required."}
 	case !w.signIn && signIn:
 		return &Error{Code: invalidParams, Message: "authChallengeResponse not expected."}
+	case w.stuck:
+		return &Error{Code: serverError, Message: "Invalid state for continueInterceptedRequest"}
+	case w.taken && a.change.Err == nil && (a.change.Answer == nil || a.change.Answer.Own):
+		w.stuck = true // as there: only the end of the domain or of the page frees it
+		return &Error{Code: invalidParams, Message: "Unable to continue request as is after body is taken"}
 	}
 	delete(h.waiting, id)
 	w.settled = true
@@ -513,17 +529,11 @@ func (h *paused) body(c *Call) (any, error) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	w := h.waiting[in.ID]
-	switch {
-	case !h.on:
-		return nil, errNotEnabled
-	case w == nil:
-		return nil, errNoSuchID
-	case !w.held.Answered && !h.wants(w.held, true):
-		return nil, &Error{Code: serverError, Message: "Can only get response body on HeadersReceived pattern matched requests."}
-	case w.signIn || !w.held.Answered || w.held.Read == nil:
-		return nil, &Error{Code: serverError, Message: "Can only get response body on requests captured after headers received."}
+	w, err := h.withBody(in.ID)
+	if err != nil {
+		return nil, err
 	}
+	w.reading = true
 	answer := c.Later()
 	select {
 	case w.read <- func(b []byte, err error) {
@@ -538,6 +548,71 @@ func (h *paused) body(c *Call) (any, error) {
 		return nil, errCancelled
 	}
 	return nil, nil
+}
+
+// withBody is the request id, whose answer has a body that nobody took. It is called
+// with mu held.
+func (h *paused) withBody(id string) (*waiting, error) {
+	w := h.waiting[id]
+	switch {
+	case !h.on:
+		return nil, errNotEnabled
+	case w == nil:
+		return nil, errNoSuchID
+	case !w.held.Answered && !h.wants(w.held, true):
+		return nil, &Error{Code: serverError, Message: "Can only get response body on HeadersReceived pattern matched requests."}
+	case w.signIn || !w.held.Answered || w.held.Read == nil || w.taken:
+		return nil, &Error{Code: serverError, Message: "Can only get response body on requests captured after headers received."}
+	}
+	return w, nil
+}
+
+// take gives the body to the client as it comes. The page can then only get another.
+func (h *paused) take(c *Call) (any, error) {
+	var in struct {
+		ID string `json:"requestId"`
+	}
+	if err := h.enabled(); err != nil {
+		return nil, err
+	}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	w, err := h.withBody(in.ID)
+	if err != nil {
+		return nil, err
+	}
+	if w.reading {
+		return nil, &Error{Code: serverError, Message: "Response body is already being read by getResponseBody"}
+	}
+	w.taken = true
+	from := w.held.Take()
+	return map[string]any{"stream": h.s.flow(func(size int, then func([]byte, error)) {
+		part := func() {
+			b, err := io.ReadAll(io.LimitReader(from, int64(size)))
+			if h.mu.Lock(); w.settled { // nobody reads it any more
+				err = nil
+			}
+			h.mu.Unlock()
+			if len(b) > 0 {
+				err = nil // which the next one gets
+			}
+			then(b, err)
+		}
+		h.mu.Lock()
+		over := w.settled
+		h.mu.Unlock()
+		if !over {
+			select {
+			case w.parts <- part:
+				return
+			default:
+			}
+		}
+		then(nil, nil)
+	})}, nil
 }
 
 // told is what all events say of r.
