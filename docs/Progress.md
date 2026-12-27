@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1505 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1506 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -270,6 +270,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | address bar text as in Chrome | 2026-12-24 09:55 |  |  | https:// is hidden at rest however the page was opened: the bar took its own change of the address for typing, which kept the long form after a link in a new tab or a page given on the command line. A test opens pages by typed address, link, link in a new tab, command line, new tab page tile, Back, Forward and reload; Gomium restores no tabs at start, so that way isn't tested. The size is right on the Mac since fc40a4f2; the hidden https:// is not run there yet. |
 | autofocus and focus() take the keyboard | 2026-12-23 21:27 | n/a |  | A page that opens gets the window's keyboard, and so does a field that a script focuses: letters reach Google's email field without a click. Before, only the ring and caret showed (seen on the Mac at 8a9dcf01). Someone who types in the address, find or DevTools keeps it. The window test starts without focus on the page now. Not tried on the Mac yet. |
 | click highlight ends on time | 2026-12-23 20:18 |  |  | The highlight of a click runs by the frames' clock from the first frame that shows it. It mixed that with the wall clock, so TestQuietPageLetsTheWindowRest failed on a busy PC (26 of 96 runs; now 0 of 480). Not seen on the Mac. |
+| developer tools: a saved recording in a tab of its own | 2026-12-27 18:28 | n/a |  | Load profile in Performance opens a recording that was saved with its scripts in a tab with trace_app.html, as Chromium does; only the tools can open that page, and it stays out of the history (TestToolsTrace). Left: undocked tools open it as a tab, not as a window of its own; not run on the Mac nor clicked through in the real window |
 | kept clicks go before a page's timers | 2026-12-27 06:15 | n/a |  | A button let go while the page was busy with the press no longer counts as held down. No test of its own; not tried on the Mac. |
 | shortcuts of the new tab page | 2026-12-24 10:33 |  | 2026-12-24 13:33 | Shortcuts are never replaced by the default ones when the list can't be read in time, as on a busy computer; the page says that the new one wasn't saved. Tests pass on the PC. Not run on Parallels or the Mac. Mac, b64bc650, 12-24 13:37: added, renamed, kept after closing and opening Gomium, removed. |
 | tabs apart as Chromium's processes | 2026-12-24 16:59 | n/a |  | Each tab, or the tabs whose scripts know each other, has a renderer: its context, counted goroutines, and what a panic ends (docs/gomium/TabSeparation.md). A crash shows Aw, Snap! only there, a closed tab leaves no goroutine, and shared and service workers belong to no tab. Tested on Windows. Go can't contain fatal errors of its runtime or the end of all memory. Not tried natively or with the race detector. |
