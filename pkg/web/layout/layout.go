@@ -71,6 +71,7 @@ type Box struct {
 	Lines    []Line
 	Layer    bool        // it's among the Layers of a box further out, and not painted with what holds it
 	shape    *FloatShape // that lines beside it go along
+	goesBy   *Held       // what it goes by, if it is out of the flow
 
 	Place   int32        // which of the places to try it is at, 1 for the first, 0 for its own
 	over    int32        // the place in the top layer of what has no element: a menu

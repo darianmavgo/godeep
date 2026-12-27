@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1342 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1343 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1626,6 +1626,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | outlines of text in drawings | 2026-12-27 08:59 | n/a |  | SVG text and tspan have a box model, content quads and a highlight, equal to recorded Chromium 162 within 0.05 px (TestSVGTextOutlines: plain, middle anchor, turned, own positions, nested, empty). Left: textPath and rotate= have none; under a scale and at the end of some pieces Chromium's boxes are up to a pixel wider (ink of the last letter), and so is its tooltip for tspan. Not seen in the real window yet. |
 | position-try: the place in use, and forcing one | 2026-12-27 08:15 | n/a |  | getMatchedStylesForNode marks the active @position-try rule and its index, and CSS.forcePositionTryOption holds an element at a place; both answer as Chromium 162 does (recorded comparison, TestForcedPlace). Left for pages: position-try-order, @container anchored(), the script class of the rule. Not tried on the Mac. |
 | shape-outside in the box model and the highlight | 2026-12-27 08:49 | n/a |  | DOM.getBoxModel and the highlight of a float give the shape that text goes around, and its margin, with the same steps as Chromium 162 (recorded comparison, 13 elements). Left: path() and pictures as shapes, which lines don't go around either. Not tried on the Mac. |
+| the box that a positioned element goes by, in the highlight | 2026-12-27 09:16 | n/a |  | imcbInfo of Overlay.highlightNode: what the insets leave, the containing block, the anchor and the position-area grid. 11 cases compared by eye and by pixels with Chromium 162's pictures; only the label text differs, which is thinner here (TestHeldBy pins the numbers). Left: boxes that go by an inline element and scrolled ones are not compared. Not seen in the real window yet. |
 | the page's size shown while it is resized | 2026-12-27 08:53 | n/a |  | Overlay.setShowViewportSizeOnResize: the size stands in the page's corner until a second after the last change, drawn by Chromium's overlay script (TestSizeWhileResizing). Not yet seen in the window, nor tried on the Mac. |
 
 ## `pkg/web/dom`

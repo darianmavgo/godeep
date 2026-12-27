@@ -22,6 +22,7 @@ type absChild struct {
 	at               int     // the atom it stands before, on a line
 
 	in           *Box // it is placed in, nil for the page
+	loose        bool // in is the page: no box holds it
 	placed       bool
 	sx, sy       float64 // the place in the flow, from the corner of the box it is placed in
 	roomW, roomH float64 // of which fx and fy say where it goes
@@ -112,7 +113,7 @@ func (e *engine) placeAll(b *Box, mark int) {
 
 // placeIn places c in the padding box of b.
 func (e *engine) placeIn(b *Box, c *absChild) {
-	c.in = b
+	c.in, c.loose = b, false
 	bw := b.BorderW
 	if b.cells != nil {
 		e.placeInCells(b, c)
@@ -144,6 +145,7 @@ func (e *engine) placeRest(root *Box, w, h float64) {
 		e.pending = nil
 		for _, c := range wait {
 			c.in = root
+			c.loose = true
 			if c.box.Style.Position != "fixed" {
 				e.place(c, 0, 0, w, h)
 				continue
@@ -293,6 +295,7 @@ func (e *engine) placeBy(c *absChild, st *css.Style, x, y, w, h float64, t *tie)
 	}
 	dx := along(b.W, w, left, right, hasL, hasR, 3, 1, c.sx, c.roomW, c.fx, false)
 	dy := along(b.H, h, top, bottom, hasT, hasB, 0, 2, c.sy, c.roomH, c.fy, true)
+	held := e.holdAs(c, st, x, y, w, h, [4]float64{left, top, right, bottom}, [4]bool{hasL, hasT, hasR, hasB}, t)
 	if t != nil {
 		if hasL && hasR && !fills(0) {
 			dx = t.align(0, left+m[3], w-right-m[1], b.W)
@@ -303,6 +306,7 @@ func (e *engine) placeBy(c *absChild, st *css.Style, x, y, w, h float64, t *tie)
 		t.fits = dx-m[3] >= left-0.02 && dx+b.W+m[1] <= w-right+0.02 && dy-m[0] >= top-0.02 && dy+b.H+m[2] <= h-bottom+0.02
 		x, y, dx, dy = t.turned(x, y, dx, dy, b.W, b.H, &m)
 	}
+	b.goesBy = held
 	if b.Margin = m; t != nil {
 		b.Place = t.place
 	}

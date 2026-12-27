@@ -126,6 +126,7 @@ type highlightConfig struct {
 	FlexContainerHighlightConfig                                  *flexConfig
 	FlexItemHighlightConfig                                       *flexItemConfig
 	ContainerQueryContainerHighlightConfig                        *containerConfig
+	ImcbHighlightConfig                                           *heldConfig
 }
 
 // The configs of the commands that are for tests.
@@ -285,6 +286,11 @@ func (h highlighter) node(n *dom.Node, c *highlightConfig, info bool) obj {
 	if c.ContainerQueryContainerHighlightConfig != nil {
 		if o := h.container(n, c.ContainerQueryContainerHighlightConfig); o != nil {
 			out["containerQueryInfo"] = []obj{o}
+		}
+	}
+	if c.ImcbHighlightConfig != nil {
+		if o := h.heldBy(n, c.ImcbHighlightConfig); o != nil {
+			out["imcbInfo"] = []obj{o}
 		}
 	}
 	return out

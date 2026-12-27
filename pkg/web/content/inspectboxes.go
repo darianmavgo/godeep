@@ -270,3 +270,42 @@ func (p *Page) FloatShape(n *dom.Node) (s *layout.FloatShape, x, y float64) {
 	}
 	return b.FloatShape(), x, y
 }
+
+// HeldBy tells what n goes by, if it is out of the flow, and where: put gives the place in
+// the window of a point from the corner that the numbers in by are measured from.
+func (p *Page) HeldBy(n *dom.Node) (by *layout.Held, put func(x, y float64) (float64, float64)) {
+	b := p.boxIndex().Box(p.boxed(n))
+	if b == nil || b.Held() == nil {
+		return nil, nil
+	}
+	by = b.Held()
+	if by.By == nil {
+		return by, func(x, y float64) (float64, float64) {
+			if b.Pinned {
+				return x, y
+			}
+			return x - p.scrollX, y - p.scrollY
+		}
+	}
+	return by, func(x, y float64) (float64, float64) {
+		q := p.LocalQuad(by.By, x, y, 0, 0)
+		return q[0], q[1]
+	}
+}
+
+// AnchorName is what the developer tools call the anchor of n: by the name that n goes by,
+// its own, its id or its tag.
+func (p *Page) AnchorName(n, anchor *dom.Node) string {
+	if st := p.Styles[n]; st != nil {
+		if name := st.Anchor.Default(); strings.HasPrefix(name, "--") {
+			return name
+		}
+	}
+	if st := p.Styles[anchor]; st != nil && st.Anchor != nil && len(st.Anchor.Names) > 0 {
+		return st.Anchor.Names[0]
+	}
+	if id := anchor.Attr["id"]; id != "" {
+		return "#" + id
+	}
+	return strings.ToLower(anchor.Tag)
+}
