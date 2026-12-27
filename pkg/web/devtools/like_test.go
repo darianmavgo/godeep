@@ -33,6 +33,7 @@ type asker interface {
 
 // names gives what is different in each run the same name in all.
 type names struct {
+	scripts map[string]string
 	site    string
 	backend map[string]string // to B1
 	frames  map[string]string // to F1
@@ -79,6 +80,12 @@ func (l *names) plain(t *testing.T, m string) string {
 				switch id := fmt.Sprint(v[k]); k {
 				case "backendNodeId":
 					v[k] = l.short(l.backend, "B", id)
+				case "objectId":
+					v[k] = "O"
+				case "scriptId":
+					if id != "0" {
+						v[k] = l.short(l.scripts, "S", id)
+					}
 				case "frameId":
 					v[k] = l.short(l.frames, "F", id)
 				default:
@@ -134,6 +141,9 @@ func byName(c asker, root int, step string, plain func([]string) string) (string
 			NodeID      int    `json:"nodeId"`
 			SearchID    string `json:"searchId"`
 			ResultCount int    `json:"resultCount"`
+			Result      struct {
+				ObjectID string `json:"objectId"`
+			}
 		}
 	}) {
 		_ = json.Unmarshal([]byte(l[len(l)-1]), &m)
@@ -157,6 +167,11 @@ func byName(c asker, root int, step string, plain func([]string) string) (string
 		}
 		say(c.do("DOM.getBoxModel", n))
 		say(c.do("DOM.getContentQuads", n))
+	case what == "LISTENERS": // of what a script gives
+		src, more, _ := strings.Cut(rest, " {")
+		q, _ := json.Marshal(map[string]string{"expression": src, "objectGroup": "g"})
+		l := c.do("Runtime.evaluate", string(q))
+		say(c.do("DOMDebugger.getEventListeners", `{"objectId":`+strconv.Quote(last(l).Result.Result.ObjectID)+strings.TrimSuffix(", "+more, ", ")+strings.Repeat("}", 1-strings.Count(more, "}"))))
 	case what == "FIND":
 		q, _ := json.Marshal(rest)
 		l := c.do("DOM.performSearch", `{"query":`+string(q)+`}`)
@@ -188,7 +203,7 @@ func byName(c asker, root int, step string, plain func([]string) string) (string
 func like(t *testing.T, name string, pages map[string]string, steps ...string) {
 	at := site(t, pages)
 	say := func(c asker) string {
-		l := &names{site: at, backend: map[string]string{}, frames: map[string]string{}}
+		l := &names{site: at, backend: map[string]string{}, frames: map[string]string{}, scripts: map[string]string{}}
 		var b strings.Builder
 		root := 1
 		// Whether something can be scrolled is told with the next picture, whenever that is: it

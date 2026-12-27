@@ -44,12 +44,6 @@ type Nodes struct {
 	lastBackend int
 	backend     map[weak.Pointer[dom.Node]]int
 	byBackend   map[int]weak.Pointer[dom.Node]
-
-	// Inspected are the nodes that are $0 to $4 in the console.
-	Inspected []*dom.Node
-
-	// OfObject is the node that a remote object of Runtime stands for. Runtime sets it.
-	OfObject func(objectID string) (*dom.Node, error)
 	// OnAttributes are told of an element that the client knows whose attributes have
 	// changed: CSS tells of its style attribute then.
 	OnAttributes []func(*dom.Node)
@@ -163,10 +157,7 @@ func (t *Nodes) Find(r NodeRef) (*dom.Node, error) {
 		}
 		return nil, errors.New("No node found for given backend id")
 	case r.ObjectID != nil:
-		if t.OfObject == nil {
-			return nil, errors.New("Invalid remote object id")
-		}
-		return t.OfObject(*r.ObjectID)
+		return t.s.ObjectNode(*r.ObjectID)
 	}
 	return nil, errors.New("Either nodeId, backendNodeId or objectId must be specified")
 }

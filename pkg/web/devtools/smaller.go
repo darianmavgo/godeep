@@ -153,8 +153,7 @@ func (d *tree) inspected(c *Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	l := append([]*dom.Node{n}, d.t.Inspected...)
-	d.t.Inspected = l[:min(len(l), 5)]
+	d.s.InspectNode(n)
 	return nil, nil
 }
 

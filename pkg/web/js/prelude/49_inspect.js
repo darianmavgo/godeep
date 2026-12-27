@@ -38,6 +38,7 @@
     hold: (n, on, by) => { _int.__hold(n, on, el(by)); },
     focus: (n) => { focus.call(n); return active.call(own(n)) === n; },
   };
+  _int.__attrNames = (n) => getAttributeNames.call(n);
   // __breakEvents says whether Go is asked before a listener is called: it may have the script pause.
   const { toString } = Object.prototype;
   _int.__breakEvents = (on) => _int.__breaks(on ? (type, target) => {

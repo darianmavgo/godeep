@@ -42,6 +42,7 @@ func (iso *Isolate) Handler(ctx Ctx, name, params, body, file string, line, col 
 	ba := ignition.CompileScript(prog, file, opts)
 	iso.adopt(ba)
 	ba.Src().AtLine, ba.Src().AtCol = line, col
+	ba.Src().Body = len(head)
 	iso.remember(len(src), ba)
 	v, err := ignition.Run(ctx, iso, ignition.NewClosure(ba, env), iso.global.Self(), nil)
 	if err != nil {

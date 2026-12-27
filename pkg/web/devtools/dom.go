@@ -44,6 +44,7 @@ func newTree(s *Session) Part {
 			"pushNodesByBackendIdsToFrontend": d.pushBackend,
 			"getFrameOwner":                   d.frameOwner,
 			"requestNode":                     d.ofObject,
+			"resolveNode":                     d.resolve,
 			"getBoxModel":                     d.boxModel,
 			"getContentQuads":                 d.contentQuads,
 			"getNodeForLocation":              d.atPoint,

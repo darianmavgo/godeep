@@ -43,6 +43,7 @@ func newBreaks(s *Session) Part {
 			"setXHRBreakpoint":              b.request(true),
 			"removeXHRBreakpoint":           b.request(false),
 			"setBreakOnCSPViolation":        b.violation,
+			"getEventListeners":             b.listeners,
 		},
 		Page: func(*content.Page) {
 			clear(b.nodes)

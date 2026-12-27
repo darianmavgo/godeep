@@ -564,6 +564,19 @@
   define(_int, "__hears", (o) => { for (const list of o[L] ? o[L].values() : []) if (list.length) return true; return false; });
   // __ownHeard says that what is heard so far is for the browser itself.
   define(_int, "__ownHeard", () => { for (const o of [g, g.document]) for (const list of o?.[L]?.values() ?? []) for (const l of list) l.own = true; });
+  // __heardAt gives [type, capture, once, passive, the function, what was given for it] for each
+  // listener of o, for the developer tools.
+  define(_int, "__heardAt", (o) => {
+    if (o === g) _int.__bodyHandlers?.();
+    else if (o.nodeType === 1) for (const k of _int.__attrNames(o)) if (k.startsWith("on")) attrHandler(o, k.slice(2));
+    const out = [];
+    for (const [type, list] of [...(o[L] || [])]) for (const l of [...list]) {
+      if (l.own || l.removed || _int.__isFar(l.cb)) continue;
+      const own = l.cb[F] !== undefined, was = own ? handler(o, type) : l.cb, f = own || typeof was === "function" ? was : was.handleEvent;
+      if (typeof f === "function") out.push([type, l.capture, l.once, l.passive, f, was]);
+    }
+    return out;
+  });
   define(_int, "__listenersOf", (o) => [...(o[L] || [])].flatMap(([type, list]) => list.filter((l) => !l.own).map((l) => [type, l.cb, l.capture, l.once, l.passive])));
   define(_int, "__dropListeners", (o) => { for (const list of o[L] ? o[L].values() : []) for (const l of list.splice(0)) l.removed = true; });
   // Chromium has done away with unload: a page hears it only if its header

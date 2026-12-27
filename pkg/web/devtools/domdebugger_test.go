@@ -88,3 +88,50 @@ func TestBreaks(t *testing.T) {
 	o.do("DOMDebugger.setXHRBreakpoint", `{"url":"api"}`)
 	is(`fetch("/other").catch(() => {}); fetch("/api/x").catch(() => {})`, `XHR {"breakpointURL":"api","url":"`+strings.TrimSuffix(o.b.page.URL, "/")+`/api/x"}`)
 }
+
+func TestListeners(t *testing.T) {
+	like(t, "listeners", map[string]string{"/": `<!DOCTYPE html><body><div id=a onclick="a.x = 1"><p id=p>x <i id=i>y</i></p></div><b id=b></b><u id=u></u>
+<script>
+function named(e) {}
+a.addEventListener("click", named);
+  a.addEventListener("click", named, true);
+a.addEventListener("wheel", (e) => {}, { passive: true });
+a.addEventListener("keydown", { handleEvent(e) { return 1; } }, { once: true });
+a.addEventListener("keydown", {});
+p.onclick = function () {};
+i.addEventListener("focus", named.bind(null));
+i.addEventListener("x", class { static handleEvent() {} }); i.addEventListener("y", class A { x = 1; constructor(a) {} });
+u.setAttribute("onclick", "}");
+u.addEventListener("gone", named); u.removeEventListener("gone", named);
+addEventListener("resize", named); document.addEventListener("touchstart", named); onload = named;
+b.attachShadow({ mode: "open" }).innerHTML = "<s></s>";
+b.shadowRoot.firstChild.addEventListener("in", named);
+r = new XMLHttpRequest; r.onload = named; e = new EventTarget; e.addEventListener("own", async () => {});
+</script>`},
+		`DOM.getDocument`,
+		`LISTENERS a`,
+		`LISTENERS a {"depth": 2}`,
+		`LISTENERS a {"depth": -1}`,
+		`LISTENERS p`,
+		`LISTENERS i`,
+		`LISTENERS u`,
+		`LISTENERS b {"depth": -1}`,
+		`LISTENERS b {"depth": -1, "pierce": true}`,
+		`LISTENERS window`,
+		`LISTENERS document`,
+		`LISTENERS r`,
+		`LISTENERS e`,
+		`LISTENERS ({})`,
+		`LISTENERS named`,
+		`DOMDebugger.getEventListeners {"objectId": "1.2.99"}`,
+		`DOMDebugger.getEventListeners {"objectId": "x"}`,
+		`DOM.resolveNode NODE #a`,
+		`DOM.resolveNode NODE #p {"objectGroup": "g"}`,
+		`DOM.resolveNode NODE #p {"executionContextId": 99}`,
+		`DOM.resolveNode {"nodeId": 99}`,
+		`DOM.resolveNode {}`,
+		`DOM.requestNode {"objectId": "x"}`,
+		`DOM.setInspectedNode NODE #a`,
+		`Runtime.evaluate {"expression": "$0.id", "includeCommandLineAPI": true}`,
+	)
+}

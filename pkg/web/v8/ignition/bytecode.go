@@ -377,6 +377,8 @@ type Source struct {
 	// AtLine and AtCol are where Text begins in the document that it is part
 	// of, from 0.
 	AtLine, AtCol int
+	// Body is where the code of an event attribute begins in Text, after what was put before it.
+	Body int
 }
 
 // Line returns the 1-based line and column of offset pos, in UTF-16 units.
