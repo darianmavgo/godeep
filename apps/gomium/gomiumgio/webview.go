@@ -1297,6 +1297,9 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 			w.webKeyUp(e)
 			return
 		}
+		if w.win.dropper.key(e) {
+			return
+		}
 		w.overlayKey(e)
 		if printableKeyText(e) != "" && ws.takesText(ws.focused) {
 			ws.typedKey = e

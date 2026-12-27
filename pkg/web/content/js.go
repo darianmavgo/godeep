@@ -3759,6 +3759,13 @@ func (p *Page) hostCall(a []any) (any, error) {
 			p.getUserMedia(toIntAny(a[1]), toBoolAny(a[2]), toBoolAny(a[3]))
 		}
 		return nil, nil
+	case "eyeDropper":
+		if len(a) > 2 && a[2] == "open" {
+			p.openDropper(toIntAny(a[1]))
+		} else {
+			p.shutDropper()
+		}
+		return nil, nil
 	case "clipboardRead":
 		if len(a) > 1 {
 			p.readClipboard(toIntAny(a[1]))
