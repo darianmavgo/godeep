@@ -241,6 +241,22 @@ func NewTabSession(t Target, send func(message []byte)) *Session {
 	return s
 }
 
+// Shown is the first session with the page, on the connection of a session with its tab:
+// the tab's own while there is none, and s if that isn't with a tab.
+func (s *Session) Shown() *Session {
+	if s.tab {
+		s.root.mu.Lock()
+		defer s.root.mu.Unlock()
+		if s.root.shown != nil {
+			return s.root.shown
+		}
+	}
+	return s
+}
+
+// ID is what messages for s have as sessionId. The first session of a connection has none.
+func (s *Session) ID() string { return s.id }
+
 // ofTab are the domains that a session with a tab has.
 var ofTab = []string{"IO", "Target", "Tracing"}
 

@@ -233,7 +233,8 @@ func TestToolsHands(t *testing.T) {
 	r.press(key.NameF12, 0)
 	r.toolsSay("Elements")
 	send := func(id int, method, params string) {
-		tab.tools.front.Session.Receive([]byte(fmt.Sprintf(`{"id":%d,"method":"Input.%s","params":%s}`, 90000+id, method, params)))
+		s := tab.tools.front.Session
+		s.Receive([]byte(fmt.Sprintf(`{"id":%d,"method":"Input.%s","params":%s,"sessionId":%q}`, 90000+id, method, params, s.Shown().ID())))
 		for range 10 {
 			r.run()
 		}
