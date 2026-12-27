@@ -126,7 +126,7 @@ func TestFrontendFreed(t *testing.T) {
 	}
 }
 
-// Chromium's page has a worker, a service worker and a far frame as targets.
+// Chromium's page has a worker, a service worker and a far frame as targets, and the tab around all.
 func TestFrontendTargets(t *testing.T) {
 	far := strings.Replace(site(t, map[string]string{"/far": "<title>Far</title>far<script>1</script>"}), "127.0.0.1", "localhost", 1)
 	at := site(t, map[string]string{
@@ -152,11 +152,11 @@ func TestFrontendTargets(t *testing.T) {
 			}
 		}
 	}
-	until("frame Main; frame far; service-worker sw.js; worker before")
+	until("frame Main; frame far; service-worker sw.js; tab Tab; worker before")
 	if _, err := b.page.Runtime.EvalAny(`w = new Worker("/w.js", {name: "after"}); w.onmessage = () => { document.title = "ran" }; 0`); err != nil {
 		t.Fatal(err)
 	}
-	until("frame Main; frame far; service-worker sw.js; worker after; worker before")
+	until("frame Main; frame far; service-worker sw.js; tab Tab; worker after; worker before")
 	for end := time.Now().Add(20 * time.Second); ; time.Sleep(time.Millisecond) { // the frontend lets it go
 		b.tick()
 		f.Page.Tick()

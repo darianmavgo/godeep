@@ -227,6 +227,29 @@ type Session struct {
 	mu     sync.Mutex // for send: messages go one at a time, in order
 	closed bool
 	others map[string]*Session // of the root: by id
+	tab    bool                // it is with the tab, and not the page in it
+	shown  *Session            // of a root with the tab: the first one with its page
+}
+
+// NewTabSession connects a client to the tab that t is in, as Chromium's own tools are:
+// that knows of targets and can record, and has the page as a target within it, which gets
+// a session of its own (Target.setAutoAttach).
+func NewTabSession(t Target, send func(message []byte)) *Session {
+	s := &Session{target: t, send: send, parts: map[string]Part{}, tab: true}
+	s.root = s
+	s.begin()
+	return s
+}
+
+// ofTab are the domains that a session with a tab has.
+var ofTab = []string{"IO", "Target", "Tracing"}
+
+// domains are those that s has.
+func (s *Session) domains() []string {
+	if s.tab {
+		return ofTab
+	}
+	return Domains()
 }
 
 // NewSession connects a client to t. send is given the messages for it, one at a
@@ -259,11 +282,14 @@ func (s *Session) begin() {
 	s.target.Do(func(p *content.Page) {
 		s.page = p
 		direct := Commands{}
-		for _, name := range Domains() {
+		for _, name := range s.domains() {
 			s.parts[name] = joinedPart(s, name)
 			for k, c := range s.parts[name].Direct {
 				direct[name+"."+k] = c
 			}
+		}
+		if s.tab {
+			s.parts["Runtime"] = Part{Commands: Commands{"runIfWaitingForDebugger": func(*Call) (any, error) { return nil, nil }}}
 		}
 		s.direct.Store(&direct)
 	})
@@ -287,8 +313,27 @@ func (s *Session) Target() Target { return s.target }
 // Page is the page that the tab shows, or nil. It is for the functions of parts.
 func (s *Session) Page() *content.Page { return s.page }
 
-// Shows tells s that the tab has another page now, or none. The tab calls it from any goroutine.
+// Shows tells s, and the others on its connection that are with the same tab, that this has
+// another page now, or none. The tab calls it from any goroutine.
 func (s *Session) Shows() {
+	s.showsOwn()
+	if s != s.root {
+		return
+	}
+	s.mu.Lock()
+	var same []*Session
+	for _, c := range s.others {
+		if c.target == s.target {
+			same = append(same, c)
+		}
+	}
+	s.mu.Unlock()
+	for _, c := range same {
+		c.showsOwn()
+	}
+}
+
+func (s *Session) showsOwn() {
 	s.target.Do(func(p *content.Page) {
 		if s.over || p == s.page {
 			return
@@ -296,7 +341,7 @@ func (s *Session) Shows() {
 		s.page = p
 		// The client forgets the sheets it has at Page.frameNavigated, so that comes first.
 		for _, first := range []bool{true, false} {
-			for _, name := range Domains() {
+			for _, name := range s.domains() {
 				if f := s.parts[name].Page; f != nil && (name == "Page") == first {
 					s.guard(name, func() { f(p) })
 				}
