@@ -1684,14 +1684,17 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	if dest == "image" { // as in Chromium, before its policy has its say
 		abs, _ = p.secured(abs, dest)
 	}
-	if err := p.subresourceAllowed(from, dest, abs, nil); err != nil {
-		return nil, meta, err
+	rule, against := "csp", p.subresourceAllowed(from, dest, abs, nil)
+	if against == nil {
+		rule = "mixed-content"
+		if abs, against = p.secured(abs, dest); against == nil {
+			meta.URL = abs.String()
+		}
 	}
-	if abs, err = p.secured(abs, dest); err != nil {
-		return nil, meta, err
+	if against != nil && !fetch.Watching(ctx) {
+		return nil, meta, against
 	}
-	meta.URL = abs.String()
-	if at := from.doc.url; abs.User != nil && (at == nil || at.User == nil || *at.User != *abs.User || fetch.Origin(at) != fetch.Origin(abs)) {
+	if at := from.doc.url; against == nil && abs.User != nil && (at == nil || at.User == nil || *at.User != *abs.User || fetch.Origin(at) != fetch.Origin(abs)) {
 		p.addIssue(Issue{Deprecated: "RequestedSubresourceWithEmbeddedCredentials", In: p, URL: p.Address()})
 	}
 	mode, credentials := from.subresourceCORS()
@@ -1723,6 +1726,26 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	if mode == "cors" && p.origin != "" { // also to its own (FetchParameters::SetCrossOriginAccessControl)
 		hdr.Set("Origin", p.origin)
 		meta.Origin = p.origin
+	}
+	if against != nil {
+		hdr.Del("Accept")
+		if from.refusedBy != nil {
+			from.by = from.refusedBy
+		}
+		if from.priority == "script_late" || from.priority == "image_early" { // so are they ahead of the parser
+			from.priority = ""
+		}
+		r := fetch.Request{Method: http.MethodGet, URL: abs.String(), Header: hdr, Mode: mode, Dest: dest, Priority: from.priority, By: askedBy(from.by, dest, referrerOverride)}
+		r.Named = func(id string) { meta.Request = id }
+		p.fetcher.TellRefused(p.withTop(ctx), r, rule)
+		if dest == "style" && from.sheetAt.file != "" {
+			i := Issue{Sheet: against, In: p, By: from.sheetAt, URL: meta.URL}
+			if i.By.line == 0 {
+				i.Request = meta.Request
+			}
+			p.addIssue(i)
+		}
+		return nil, meta, against
 	}
 	begun, steps := time.Now(), &steps{}
 	ctx = steps.watch(from.turn.wait(ctx))

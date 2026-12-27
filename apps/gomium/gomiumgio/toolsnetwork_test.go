@@ -12,10 +12,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -33,7 +35,7 @@ const [Common, SDK, UI, Workspace, Persistence, Network, Logs, HAR, Host, Platfo
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (what, fn) => { for (let i = 0; i < 400; i++) { const v = await fn(); if (v) return v; await sleep(50); } throw new Error("too long: " + what); };
 const all = (q, from = document, out = []) => { for (const e of from.querySelectorAll("*")) { if (e.matches(q)) out.push(e); if (e.shadowRoot) all(q, e.shadowRoot, out); } return out; };
-const text = (e) => { let s = ""; const walk = (n) => { if (n.nodeType === 3) s += n.data; else if (n.nodeName !== "STYLE") for (const c of (n.shadowRoot ?? n).childNodes) walk(c); }; walk(e); return s.replace(/\s+/g, " ").trim(); };
+const text = (e) => { let s = ""; const walk = (n) => { if (n.nodeType === 3) s += n.data; else if (n.nodeName !== "STYLE") for (const c of n.nodeName === "SLOT" && n.assignedNodes().length ? n.assignedNodes() : (n.shadowRoot ?? n).childNodes) walk(c); }; walk(e); return s.replace(/\s+/g, " ").trim(); };
 const requests = () => Logs.NetworkLog.NetworkLog.instance().requests().filter((r) => !r.url().endsWith("/favicon.ico"));
 const main = () => SDK.TargetManager.TargetManager.instance().primaryPageTarget();
 const calm = async () => { for (let n = -1, same = 0; same < 6; await sleep(100)) { const now = requests().length * 1000 + requests().filter((r) => r.finished).length; same = now === n ? same + 1 : 0; n = now; } };
@@ -46,10 +48,11 @@ const reload = async () => {
 };
 const overriding = () => Common.Settings.Settings.instance().resolve(Persistence.NetworkPersistenceManager.persistenceNetworkOverridesEnabledSettingDescriptor);
 const lines = (l) => "\n" + l.join("\n");
+const tab = (panel) => { const i = panel.networkItemView?.element, p = i && all("devtools-tabbed-pane", i)[0]?.getWidget(); return { item: i, id: p?.selectedTabId, view: p?.visibleView?.element }; };
 const hidden = (n) => Network.NetworkLogView.isRequestFilteredOut(n);
 const folders = () => Persistence.IsolatedFileSystemManager.IsolatedFileSystemManager.instance().fileSystems().filter((f) => f.type() === "overrides");
 const panel = async () => { await UI.ViewManager.ViewManager.instance().showView("network"); return Network.NetworkPanel.NetworkPanel.instance(); };
-return { Common, SDK, UI, Workspace, Persistence, Network, Logs, HAR, Host, Platform, at, sleep, until, all, text, requests, main, calm, reload, inPage, panel, overriding, folders, lines, hidden };
+return { Common, SDK, UI, Workspace, Persistence, Network, Logs, HAR, Host, Platform, at, sleep, until, all, text, requests, main, calm, reload, inPage, panel, tab, overriding, folders, lines, hidden };
 })()`
 
 // usePage asks for one thing after another, so that the list has an order.
@@ -84,6 +87,22 @@ func networkPages(rw http.ResponseWriter, r *http.Request) {
 		kind, body = "application/json", `{"from":"server","list":[1,2,3]}`
 	case "/use":
 		kind, body = "text/html; charset=utf-8", usePage
+	case "/fonts":
+		kind, body = "text/html; charset=utf-8", `<!doctype html><title>Fonts</title><link rel=icon href="data:,"><style>
+@font-face { font-family: A; src: url(/font/bold.woff2); } @font-face { font-family: B; src: url(/font/variable.ttf); }
+@font-face { font-family: C; src: url(/font/broken.woff2); } @font-face { font-family: D; src: url(/font/plain); }</style>
+<p style="font-family: A">one<p style="font-family: B">two<p style="font-family: C">three<p style="font-family: D">four`
+	case "/font/bold.woff2", "/font/variable.ttf", "/font/plain", "/font/broken.woff2":
+		file := map[string]string{"bold.woff2": "raster/roboto/Roboto-Bold.woff2", "variable.ttf": "content/testdata/variable.ttf", "plain": "raster/roboto/Roboto-Medium.woff2"}[path.Base(r.URL.Path)]
+		kind, body = map[string]string{".woff2": "font/woff2", ".ttf": "font/ttf", "": "application/octet-stream"}[path.Ext(r.URL.Path)], "not a font"
+		if file != "" {
+			b, err := os.ReadFile("../../../pkg/web/" + file)
+			if err != nil {
+				body = err.Error()
+			} else {
+				body = string(b)
+			}
+		}
 	case "/pictures":
 		kind, body = "text/html", `<!doctype html><title>Pictures</title>
 <img src="/picture.png?n=01 parser">
@@ -117,6 +136,26 @@ onload = () => { new Image().src = P + "17 onload"; setTimeout(() => { fetch("/d
 		kind, body = "image/png", b.String()
 	case "/picture.svg":
 		kind, body = "image/svg+xml", `<svg xmlns="http://www.w3.org/2000/svg" width="30" height="40"></svg>`
+	case "/drip": // it goes on when /drip/on is asked for
+		on := make(chan bool, 8)
+		drips.Store(r.Host+r.FormValue("of"), on)
+		rw.Header().Set("Content-Type", r.FormValue("type"))
+		for _, part := range r.URL.Query()["part"] {
+			_, _ = io.WriteString(rw, part)
+			rw.(http.Flusher).Flush()
+			select {
+			case <-on:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		return
+	case "/drip/on":
+		if on, ok := drips.Load(r.Host + r.FormValue("of")); ok {
+			on.(chan bool) <- true
+		}
+	case "/stream":
+		kind, body = "text/html", "<!doctype html><title>Stream</title><link rel=icon href=\"data:,\"><body><script>var bench = () => 0;</script>"
 	case "/binary":
 		kind, body = "application/octet-stream", "\x00\x01\x02\xffabc\r\n"
 	case "/page.html":
@@ -168,6 +207,9 @@ type networkStep struct {
 }
 
 // networkOpened opens a page that asks for many kinds of things.
+// drips are the answers of /drip that wait, by who they are for.
+var drips sync.Map
+
 var networkOpened = networkStep{"list", `await use.panel();
 await use.main().runtimeAgent().invoke_evaluate({expression: "document.cookie = 'mine=1'"});
 await use.main().pageAgent().invoke_navigate({url: (await use.inPage("location.origin")) + "/use"});
@@ -503,14 +545,98 @@ for (const r of use.requests().slice(FROM, FROM + 1)) {
 	const panel = await use.panel();
 	for (const tab of ["preview", "response", "payload", "cookies", "eventSource"]) {
 		await panel.selectAndActivateRequest(r, tab);
-		await use.sleep(120);
-		const item = use.all(".network-item-view")[0];
+		for (let i = 0, was, same = 0; i < 60 && same < 5; i++) { // it comes in pieces
+			await use.sleep(100);
+			const {view} = use.tab(panel), now = view ? use.text(view) : "";
+			same = now === was ? same + 1 : 0;
+			was = now;
+		}
+		const {item, id, view} = use.tab(panel);
 		const tabs = item && use.all("[role=tab]", item.shadowRoot ?? item).map((t) => use.text(t)).join(",");
-		const shown = item && use.all("[role=tabpanel]", item.shadowRoot ?? item)[0];
+		const shown = id?.toLowerCase().includes(tab.toLowerCase()) && view;
 		if (tab === "preview") out.push("--- " + r.name() + " [" + tabs + "]");
 		let s = shown ? use.text(shown) : "nothing";
 		const pictures = shown ? use.all("img", shown).map((i) => i.naturalWidth + "x" + i.naturalHeight).join(",") : "";
+		s = s.replace(/(?<=\d\/)20\d\d-[-\dT:.]+Z/g, "TIME").replace(/\d\d:\d\d:\d\d\.\d{3}/g, "TIME").replace(/(000000[0-9A-F]{2})+(?=Base64)/, "");
 		out.push(tab + ": " + s.slice(0, 700) + (pictures ? " PICTURE " + pictures : ""));
+	}
+}
+return use.lines(out);`, nil},
+	},
+	"streams": { // the content of requests that go on
+		{"open", `await use.main().pageAgent().invoke_navigate({url: (await use.inPage("location.origin")) + "/stream"});
+await use.until("the page", () => use.inPage("location.pathname === '/stream' && document.readyState === 'complete'"));
+await use.panel();
+await use.calm();
+return 1;`, nil},
+		{"tab", `const out = [], net = use.main().networkAgent();
+const drip = (of, type, ...parts) => "/drip?of=" + of + "&type=" + encodeURIComponent(type) + parts.map((p) => "&part=" + encodeURIComponent(p)).join("");
+const kinds = [
+	["read", "text/plain", "fetch(URL).then((r) => r.text()); 0"],
+	["reader", "text/plain", "(async () => { const r = (await fetch(URL)).body.getReader(); while (!(await r.read()).done); })(); 0"],
+	["unread", "text/plain", "fetch(URL); 0"],
+	["json", "application/json", "fetch(URL).then((r) => r.text()); 0"],
+	["bytes", "application/octet-stream", "fetch(URL).then((r) => r.text()); 0"],
+	["bad", "text/plain;charset=windows-1251", "fetch(URL).then((r) => r.text()); 0"],
+	["events", "text/event-stream", "globalThis.es = new EventSource(URL); 0"],
+	["frame", "text/html", "(() => { const f = document.createElement('iframe'); f.src = URL; document.body.append(f); })(), 0"],
+];
+const say = (r) => { const e = r.getError?.(); return e ? "error " + e : r.bufferedData !== undefined ? "data " + JSON.stringify(atob(r.bufferedData)) : "body " + JSON.stringify(r.body) + " " + r.base64Encoded; };
+for (const [of, type, start] of kinds.slice(FROM, FROM + 1)) {
+	const parts = of === "events" ? ["data: one\n\n", "data: two\n\n", "data: three\n\n"] : of === "json" ? ['{"a":1,', '"b":2,', '"c":3}'] : ["/* one */\n", "/* two \u0436 */\n", "/* three */\n"];
+	for (const raw of [false, true]) {
+		const name = of + (raw ? "-raw" : "");
+		await use.inPage(start.replace("URL", JSON.stringify(drip(name, type, ...parts))));
+		const r = await use.until(name, () => use.requests().find((r) => r.url().includes("of=" + name + "&")));
+		await use.sleep(700);
+		const id = r.backendRequestId(), panel = await use.panel(), l = ["status " + r.statusCode];
+		const text = async () => { let was, t; for (let i = 0; i < 12; i++) { await use.sleep(150); const {id, view} = use.tab(panel); t = id + ": " + (view ? use.text(view) : "nothing").replace(/ReplaceReplace all$/, "").replace(/(000000[0-9A-F]{2})+(?=Base64)/, ""); if (t === was && i > 3) break; was = t; } return t.slice(0, 300); };
+		if (raw) l.push(say(await net.invoke_getResponseBody({requestId: id})), say(await net.invoke_streamResourceContent({requestId: id})));
+		else {
+			for (let i = 0; i < 20 && panel.networkItemView?.request() !== r; i++) { await use.sleep(100); await panel.selectAndActivateRequest(r, "response"); }
+			l.push(await text());
+		}
+		await use.inPage("fetch('/drip/on?of=" + name + "').then(() => 1)"); await use.sleep(200);
+		l.push(raw ? say(await net.invoke_streamResourceContent({requestId: id})) : await text());
+		await use.inPage("fetch('/drip/on?of=" + name + "').then(() => 1)"); await use.sleep(200);
+		if (!raw) l.push(await text());
+		await use.inPage("globalThis.es?.close(); fetch('/drip/on?of=" + name + "').then(() => 1)"); await use.sleep(300);
+		l.push("finished " + r.finished + " " + r.failed + " " + r.canceled);
+		if (raw) l.push(say(await net.invoke_getResponseBody({requestId: id})), say(await net.invoke_streamResourceContent({requestId: id})));
+		else l.push(await text());
+		out.push("--- " + name, ...l.map((s) => "  " + s));
+	}
+}
+if (FROM === 0) out.push(say(await net.invoke_streamResourceContent({requestId: "none"})));
+return use.lines(out);`, nil},
+	},
+	"begun": { // what is known of files that are still coming
+		{"open", `await use.main().pageAgent().invoke_navigate({url: (await use.inPage("location.origin")) + "/stream"});
+await use.until("the page", () => use.inPage("location.pathname === '/stream' && document.readyState === 'complete'"));
+await use.panel();
+await use.calm();
+return 1;`, nil},
+		{"kind", `const out = [];
+const kinds = [
+	["sheet", "text/css", "(() => { const f = document.createElement('link'); f.rel = 'stylesheet'; f.href = URL; document.head.append(f); })(), 0"],
+	["script", "text/javascript", "(() => { const f = document.createElement('script'); f.src = URL; document.body.append(f); })(), 0"],
+	["module", "text/javascript", "(() => { const f = document.createElement('script'); f.type = 'module'; f.src = URL; document.body.append(f); })(), 0"],
+	["picture", "image/svg+xml", "(() => { const f = new Image(); f.src = URL; document.body.append(f); })(), 0"],
+	["font", "font/woff2", "(() => { const f = new FontFace('mine', 'url(' + URL + ')'); f.load().catch(() => 0); })(), 0"],
+	["xhr", "application/json", "(() => { const x = new XMLHttpRequest(); x.open('GET', URL); x.send(); })(), 0"],
+	["preload", "text/css", "(() => { const f = document.createElement('link'); f.rel = 'preload'; f.as = 'style'; f.href = URL; document.head.append(f); })(), 0"],
+	["prefetch", "text/css", "(() => { const f = document.createElement('link'); f.rel = 'prefetch'; f.href = URL; document.head.append(f); })(), 0"],
+];
+for (const [of, type, start] of kinds) {
+	const parts = of === "picture" ? ["<svg xmlns='http://www.w3.org/2000/svg'", " width='10'", " height='10'></svg>"] : ["/* one */\n", "/* two */\n", "/* three */\n"];
+	await use.inPage(start.replace("URL", JSON.stringify("/drip?of=" + of + "&type=" + encodeURIComponent(type) + parts.map((p) => "&part=" + encodeURIComponent(p)).join(""))));
+	const r = await use.until(of, () => use.requests().find((r) => r.url().includes("of=" + of + "&")));
+	const say = () => [r.statusCode, r.mimeType, r.resourceType().name(), r.resourceSize, r.transferSize > 0, r.responseReceivedTime > 0, r.finished].join(" ");
+	out.push("--- " + of);
+	for (let i = 0; i < 4; i++) {
+		await use.sleep(600);
+		out.push("  " + say());
+		if (i < 3) await use.inPage("fetch('/drip/on?of=" + of + "').then(() => 1)");
 	}
 }
 return use.lines(out);`, nil},
@@ -544,7 +670,7 @@ u.setWorkingCopy(JSON.stringify([{applyTo: "site.css", headers: [{name: "x-from"
 await u.commitWorkingCopy();
 await use.sleep(500);
 await use.reload();
-return use.requests().map((r) => [r.name(), r.hasOverriddenHeaders(), r.responseHeaders.map((h) => h.name.toLowerCase() + "=" + h.value).filter((h) => h.startsWith("x-")).sort()]);`, nil},
+return use.requests().map((r) => [r.name(), r.hasOverriddenHeaders(), r.responseHeaders.map((h) => h.name.toLowerCase() + "=" + h.value).filter((h) => h.startsWith("x-")).sort()]).sort((a, b) => a[0] < b[0] ? -1 : 1);`, nil},
 		{"page", `return use.inPage("said + ' ' + getComputedStyle(h).color");`, nil},
 		{"search", `const {SearchConfig} = (await use.at("models/workspace/workspace.js")).SearchConfig;
 const p = use.Persistence.NetworkPersistenceManager.NetworkPersistenceManager.instance().project();
@@ -616,9 +742,9 @@ func TestNetworkUse(t *testing.T) {
 				var out strings.Builder
 				b.inTools("(async () => { " + networkUse + "; return 1 })()")
 				steps := steps
-				if last := steps[len(steps)-1]; last.name == "views" { // one request in a step
+				if last := steps[len(steps)-1]; last.name == "views" || last.name == "tab" { // one request in a step
 					steps = steps[: len(steps)-1 : len(steps)-1]
-					for i := range 22 {
+					for i := range map[string]int{"views": 22, "tab": 8}[last.name] {
 						steps = append(steps, networkStep{last.name, strings.ReplaceAll(last.script, "FROM", strconv.Itoa(i)), nil})
 					}
 				}

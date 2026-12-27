@@ -130,8 +130,19 @@ func (p *Page) eventsHost(a []any) any {
 		u = fetch.Upgraded(u)
 	}
 	at := p.askedAt(nil)
+	refused := func(rule string) {
+		r := fetch.Request{Method: http.MethodGet, URL: u.String(), Header: http.Header{"Accept": {"text/event-stream"}}, Dest: "eventsource", By: &fetch.Initiator{Type: "other"}}
+		if ref := p.referrerFor(u); ref != "" {
+			r.Header.Set("Referer", ref)
+		}
+		p.post(func() { // it asks once the script is through
+			p.byParser(r.By)
+			p.fetcher.TellRefused(p.withTop(p.ctxOrBG()), r, rule)
+			_, _ = p.Runtime.Call("__esError", id, true)
+		})
+	}
 	if p.connectAllowed(csp, u, nil, at) != nil {
-		p.post(func() { _, _ = p.Runtime.Call("__esError", id, true) })
+		refused("csp")
 		return nil
 	}
 	req := fetch.Request{Method: http.MethodGet, URL: u.String(), Mode: "cors", Credentials: "same-origin", Dest: "eventsource", InitiatorOrigin: p.initiator(),
@@ -141,7 +152,7 @@ func (p *Page) eventsHost(a []any) any {
 	}
 	if u, err = p.secured(u, req.Dest); err != nil {
 		p.AddConsole("error", err.Error())
-		p.post(func() { _, _ = p.Runtime.Call("__esError", id, true) })
+		refused("mixed-content")
 		return nil
 	}
 	req.URL = u.String()

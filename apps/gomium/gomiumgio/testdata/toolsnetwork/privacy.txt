@@ -1,0 +1,256 @@
+--- requests
+http://plain.test/events
+  eventsource,0,,mixed-content,,blockable,unknown,false,strict-origin-when-cross-origin
+  sent
+  not sent
+  got
+  refused
+  GET,High,other,,,,,true,false,true,
+  Accept: text/event-stream; Referer:
+http://plain.test/fetch
+  fetch,0,,mixed-content,,blockable,unknown,false,strict-origin-when-cross-origin
+  sent
+  not sent
+  got
+  refused
+  GET,High,script,,,,onload:10:8,true,false,true,
+  Referer:
+http://plain.test/script
+  script,0,,mixed-content,,blockable,unknown,false,strict-origin-when-cross-origin
+  sent
+  not sent
+  got
+  refused
+  GET,High,parser,https://app.test/,2,85,,true,false,true,
+  Referer:
+http://plain.test/sheet
+  stylesheet,0,,mixed-content,,blockable,unknown,false,strict-origin-when-cross-origin
+  sent
+  not sent
+  got
+  refused
+  GET,VeryHigh,parser,https://app.test/,3,52,,true,false,true,
+  Referer:
+http://plain.test/xhr
+  xhr,0,,mixed-content,,blockable,unknown,false,strict-origin-when-cross-origin
+  sent
+  not sent
+  got
+  refused
+  PUT,High,script,,,,onload:12:165,true,false,true,body
+  Content-Type: text/plain;charset=UTF-8; Referer:
+https://app.test/
+  document,200,,,,none,secure,true,strict-origin-when-cross-origin
+  sent __Host-b!None apart!None* first!None lax!None none!None script!None strict!None unsaid!None
+  not sent __Host-b:DomainMismatch apart:DomainMismatch lax:DomainMismatch none:DomainMismatch strict:DomainMismatch unsaid:DomainMismatch
+  got elsewhere first old strict
+  refused elsewhere=1; Domain=:InvalidDomain
+  TLS 1.3,,X25519MLKEM768,AES_128_GCM,,godeep test *.test *.app.test *.co.uk www.youtube.com,*.test/*.app.test/*.co.uk/www.youtube.com,godeep test ,true,unknown,1027,false
+https://app.test/ruled
+  document,200,,,,none,secure,true,strict-origin-when-cross-origin
+  sent __Host-b!None apart!None* first!None lax!None none!None script!None strict!None unsaid!None
+  not sent __Host-b:DomainMismatch apart:DomainMismatch lax:DomainMismatch none:DomainMismatch strict:DomainMismatch unsaid:DomainMismatch
+  got
+  refused
+  TLS 1.3,,X25519MLKEM768,AES_128_GCM,,godeep test *.test *.app.test *.co.uk www.youtube.com,*.test/*.app.test/*.co.uk/www.youtube.com,godeep test ,true,unknown,1027,false
+https://app.test/set?n=own
+  fetch,200,,,,none,secure,true,strict-origin-when-cross-origin
+  sent __Host-b!None apart!None* first!None lax!None none!None script!None strict!None unsaid!None
+  not sent __Host-b:DomainMismatch apart:DomainMismatch lax:DomainMismatch none:DomainMismatch strict:DomainMismatch unsaid:DomainMismatch
+  got __Host-b __Secure-a apart* apartwrong* insecure lax none strict unsaid
+  refused =; Secure:NoCookieContent __Secure-a=1:InvalidPrefix big=xxxxxxxxxxxxxxxx:NameValuePairExceedsMaxSize insecure:SameSiteNoneInsecure
+  TLS 1.3,,X25519MLKEM768,AES_128_GCM,,godeep test *.test *.app.test *.co.uk www.youtube.com,*.test/*.app.test/*.co.uk/www.youtube.com,godeep test ,true,unknown,1027,false
+https://plain.test/picture
+  image,200,,,,none,secure,false,strict-origin-when-cross-origin
+  sent
+  not sent
+  got
+  refused
+  TLS 1.3,,X25519MLKEM768,AES_128_GCM,,godeep test *.test *.app.test *.co.uk www.youtube.com,*.test/*.app.test/*.co.uk/www.youtube.com,godeep test ,true,unknown,1027,false
+https://sub.app.test/set?n=near
+  image,200,,,,none,secure,true,strict-origin-when-cross-origin
+  sent __Host-b!None apart!None* lax!None none!None strict!None unsaid!None
+  not sent __Host-b:DomainMismatch apart:DomainMismatch first:DomainMismatch lax:DomainMismatch none:DomainMismatch script:DomainMismatch strict:DomainMismatch unsaid:DomainMismatch
+  got __Host-b __Secure-a apart* apartwrong* insecure lax none strict unsaid
+  refused =; Secure:NoCookieContent __Secure-a=1:InvalidPrefix big=xxxxxxxxxxxxxxxx:NameValuePairExceedsMaxSize insecure:SameSiteNoneInsecure
+  TLS 1.3,,X25519MLKEM768,AES_128_GCM,,godeep test *.test *.app.test *.co.uk www.youtube.com,*.test/*.app.test/*.co.uk/www.youtube.com,godeep test ,true,unknown,1027,false
+https://two.test/frame
+  document,200,,,,none,secure,false,strict-origin-when-cross-origin
+  sent __Host-b!None apart!None* inframe!None none!None
+  not sent
+  got
+  refused
+  TLS 1.3,,X25519MLKEM768,AES_128_GCM,,godeep test *.test *.app.test *.co.uk www.youtube.com,*.test/*.app.test/*.co.uk/www.youtube.com,godeep test ,true,unknown,1027,false
+https://two.test/open?n=cors
+  fetch,200,,,,none,secure,false,strict-origin-when-cross-origin
+  sent __Host-b!None apart!None* inframe!None none!None
+  not sent
+  got __Host-b __Secure-a apart* apartwrong* insecure lax none strict unsaid
+  refused =; Secure:NoCookieContent __Secure-a=1:InvalidPrefix big=xxxxxxxxxxxxxxxx:NameValuePairExceedsMaxSize insecure:SameSiteNoneInsecure lax:SchemefulSameSiteLax strict:SchemefulSameSiteStrict unsaid:SchemefulSameSiteUnspecifiedTreatedAsLax
+  TLS 1.3,,X25519MLKEM768,AES_128_GCM,,godeep test *.test *.app.test *.co.uk www.youtube.com,*.test/*.app.test/*.co.uk/www.youtube.com,godeep test ,true,unknown,1027,false
+https://two.test/ruled-background
+  image,0,,csp,,none,unknown,false,strict-origin-when-cross-origin
+  sent
+  not sent
+  got
+  refused
+  GET,Low,,,,,,true,false,true,
+  Referer: https://app.test/
+https://two.test/ruled-events
+  eventsource,0,,csp,,none,unknown,false,strict-origin-when-cross-origin
+  sent
+  not sent
+  got
+  refused
+  GET,High,,,,,,true,false,true,
+  Accept: text/event-stream; Referer: https://app.test/
+https://two.test/ruled-font
+  font,0,,csp,,none,unknown,false,strict-origin-when-cross-origin
+  sent
+  not sent
+  got
+  refused
+  GET,VeryHigh,,,,,,true,false,true,
+  Origin: https://app.test; Referer: https://app.test/
+https://two.test/ruled-picture
+  image,0,,csp,,none,unknown,false,strict-origin-when-cross-origin
+  sent
+  not sent
+  got
+  refused
+  GET,Low,parser,https://app.test/ruled,0,130,,true,false,true,
+  Referer: https://app.test/
+https://two.test/ruled-script
+  script,0,,csp,,none,unknown,false,strict-origin-when-cross-origin
+  sent
+  not sent
+  got
+  refused
+  GET,High,parser,https://app.test/ruled,0,130,,true,false,true,
+  Referer: https://app.test/
+https://two.test/ruled-sheet
+  stylesheet,0,,csp,,none,unknown,false,strict-origin-when-cross-origin
+  sent
+  not sent
+  got
+  refused
+  GET,VeryHigh,parser,https://app.test/ruled,1,57,,true,false,true,
+  Referer: https://app.test/
+https://two.test/set?n=first
+  image,200,,,,none,secure,false,strict-origin-when-cross-origin
+  sent __Host-b!None apart!None* inframe!None none!None
+  not sent
+  got __Host-b __Secure-a apart* apartwrong* insecure lax none strict unsaid
+  refused =; Secure:NoCookieContent __Secure-a=1:InvalidPrefix big=xxxxxxxxxxxxxxxx:NameValuePairExceedsMaxSize insecure:SameSiteNoneInsecure lax:SchemefulSameSiteLax strict:SchemefulSameSiteStrict unsaid:SchemefulSameSiteUnspecifiedTreatedAsLax
+  TLS 1.3,,X25519MLKEM768,AES_128_GCM,,godeep test *.test *.app.test *.co.uk www.youtube.com,*.test/*.app.test/*.co.uk/www.youtube.com,godeep test ,true,unknown,1027,false
+https://two.test/set?n=inside
+  fetch,200,,,,none,secure,false,strict-origin-when-cross-origin
+  sent __Host-b!None apart!None* inframe!None none!None
+  not sent
+  got __Host-b __Secure-a apart* apartwrong* insecure lax none strict unsaid
+  refused =; Secure:NoCookieContent __Secure-a=1:InvalidPrefix big=xxxxxxxxxxxxxxxx:NameValuePairExceedsMaxSize insecure:SameSiteNoneInsecure lax:SchemefulSameSiteLax strict:SchemefulSameSiteStrict unsaid:SchemefulSameSiteUnspecifiedTreatedAsLax
+  TLS 1.3,,X25519MLKEM768,AES_128_GCM,,godeep test *.test *.app.test *.co.uk www.youtube.com,*.test/*.app.test/*.co.uk/www.youtube.com,godeep test ,true,unknown,1027,false
+https://two.test/set?n=second
+  fetch,200,,,,none,secure,false,strict-origin-when-cross-origin
+  sent __Host-b!None apart!None* inframe!None none!None
+  not sent
+  got __Host-b __Secure-a apart* apartwrong* insecure lax none strict unsaid
+  refused =; Secure:NoCookieContent __Secure-a=1:InvalidPrefix big=xxxxxxxxxxxxxxxx:NameValuePairExceedsMaxSize insecure:SameSiteNoneInsecure lax:SchemefulSameSiteLax strict:SchemefulSameSiteStrict unsaid:SchemefulSameSiteUnspecifiedTreatedAsLax
+  TLS 1.3,,X25519MLKEM768,AES_128_GCM,,godeep test *.test *.app.test *.co.uk www.youtube.com,*.test/*.app.test/*.co.uk/www.youtube.com,godeep test ,true,unknown,1027,false
+--- the page
+  no events
+  no xhr
+--- issues
+  ContentSecurityPolicyIssue::kURLViolation PageError
+  CookieIssue::ExcludeSameSiteNoneInsecure::SetCookie PageError insecure SetCookie WarnSameSiteNoneInsecure ExcludeSameSiteNoneInsecure https://app.test/set?n=own https://app.test/
+  CookieIssue::ExcludeSameSiteNoneInsecure::SetCookie PageError insecure SetCookie WarnSameSiteNoneInsecure ExcludeSameSiteNoneInsecure https://sub.app.test/set?n=near https://app.test/
+  CookieIssue::ExcludeSameSiteNoneInsecure::SetCookie PageError insecure SetCookie WarnSameSiteNoneInsecure ExcludeSameSiteNoneInsecure https://two.test/open?n=cors https://app.test/
+  CookieIssue::ExcludeSameSiteNoneInsecure::SetCookie PageError insecure SetCookie WarnSameSiteNoneInsecure ExcludeSameSiteNoneInsecure https://two.test/set?n=first https://app.test/
+  CookieIssue::ExcludeSameSiteNoneInsecure::SetCookie PageError insecure SetCookie WarnSameSiteNoneInsecure ExcludeSameSiteNoneInsecure https://two.test/set?n=inside
+  CookieIssue::ExcludeSameSiteNoneInsecure::SetCookie PageError insecure SetCookie WarnSameSiteNoneInsecure ExcludeSameSiteNoneInsecure https://two.test/set?n=second https://app.test/
+  CookieIssue::WarnThirdPartyPhaseout::ReadCookie BreakingChange __Host-b ReadCookie WarnThirdPartyPhaseout
+  CookieIssue::WarnThirdPartyPhaseout::ReadCookie BreakingChange inframe ReadCookie WarnThirdPartyPhaseout
+  CookieIssue::WarnThirdPartyPhaseout::ReadCookie BreakingChange none ReadCookie WarnThirdPartyPhaseout
+  CookieIssue::WarnThirdPartyPhaseout::SetCookie BreakingChange __Host-b SetCookie WarnThirdPartyPhaseout https://two.test/open?n=cors https://app.test/
+  CookieIssue::WarnThirdPartyPhaseout::SetCookie BreakingChange __Host-b SetCookie WarnThirdPartyPhaseout https://two.test/set?n=first https://app.test/
+  CookieIssue::WarnThirdPartyPhaseout::SetCookie BreakingChange __Host-b SetCookie WarnThirdPartyPhaseout https://two.test/set?n=inside
+  CookieIssue::WarnThirdPartyPhaseout::SetCookie BreakingChange __Host-b SetCookie WarnThirdPartyPhaseout https://two.test/set?n=second https://app.test/
+  CookieIssue::WarnThirdPartyPhaseout::SetCookie BreakingChange inframe SetCookie WarnThirdPartyPhaseout https://two.test/frame
+  CookieIssue::WarnThirdPartyPhaseout::SetCookie BreakingChange none SetCookie WarnThirdPartyPhaseout https://two.test/open?n=cors https://app.test/
+  CookieIssue::WarnThirdPartyPhaseout::SetCookie BreakingChange none SetCookie WarnThirdPartyPhaseout https://two.test/set?n=first https://app.test/
+  CookieIssue::WarnThirdPartyPhaseout::SetCookie BreakingChange none SetCookie WarnThirdPartyPhaseout https://two.test/set?n=inside
+  CookieIssue::WarnThirdPartyPhaseout::SetCookie BreakingChange none SetCookie WarnThirdPartyPhaseout https://two.test/set?n=second https://app.test/
+  MixedContentIssue Improvement http://plain.test/picture MixedContentAutomaticallyUpgraded Image
+  MixedContentIssue PageError http://plain.test/events MixedContentBlocked EventSource
+  MixedContentIssue PageError http://plain.test/fetch MixedContentBlocked Resource
+  MixedContentIssue PageError http://plain.test/frame MixedContentBlocked Frame
+  MixedContentIssue PageError http://plain.test/script MixedContentBlocked Script
+  MixedContentIssue PageError http://plain.test/sheet MixedContentBlocked Stylesheet
+  MixedContentIssue PageError http://plain.test/xhr MixedContentBlocked XMLHttpRequest
+  StylesheetLoadingIssue::RequestFailed PageError
+--- cookies kept
+  app.test __Host-b / true false None true
+  app.test apart / true false None true {"topLevelSite":"https://app.test","hasCrossSiteAncestor":false}
+  app.test first / true true  true
+  app.test lax / false false Lax true
+  app.test none / true false None true
+  app.test script / true false  true
+  app.test strict / false false Strict true
+  app.test unsaid / false false  true
+  sub.app.test __Host-b / true false None true
+  sub.app.test apart / true false None true {"topLevelSite":"https://app.test","hasCrossSiteAncestor":false}
+  sub.app.test lax / false false Lax true
+  sub.app.test none / true false None true
+  sub.app.test strict / false false Strict true
+  sub.app.test unsaid / false false  true
+  two.test __Host-b / true false None true
+  two.test apart / true false None true {"topLevelSite":"https://app.test","hasCrossSiteAncestor":true}
+  two.test inframe / true false None true
+  two.test none / true false None true
+--- network-show-blocked-cookies-only-setting
+  https://app.test/
+  https://app.test/set?n=own
+  https://sub.app.test/set?n=near
+  https://two.test/open?n=cors
+  https://two.test/set?n=first
+  https://two.test/set?n=inside
+  https://two.test/set?n=second
+--- network-only-blocked-requests
+  http://plain.test/events
+  http://plain.test/fetch
+  http://plain.test/script
+  http://plain.test/sheet
+  http://plain.test/xhr
+  https://two.test/ruled-background
+  https://two.test/ruled-events
+  https://two.test/ruled-font
+  https://two.test/ruled-picture
+  https://two.test/ruled-script
+  https://two.test/ruled-sheet
+--- network-only-third-party-setting
+  http://plain.test/events
+  http://plain.test/fetch
+  http://plain.test/script
+  http://plain.test/sheet
+  http://plain.test/xhr
+  https://plain.test/picture
+  https://two.test/frame
+  https://two.test/open?n=cors
+  https://two.test/ruled-background
+  https://two.test/ruled-events
+  https://two.test/ruled-font
+  https://two.test/ruled-picture
+  https://two.test/ruled-script
+  https://two.test/ruled-sheet
+  https://two.test/set?n=first
+  https://two.test/set?n=inside
+  https://two.test/set?n=second
+cookie-name:lax: 8
+cookie-domain:two.test: 6
+set-cookie-name:none: 6
+has-overrides:no: 21
+mixed-content:all: 5
+mixed-content:displayed: 0
+scheme:http: 5
+is:service-worker-initiated: 0
+domain:*.test: 21

@@ -1,10 +1,12 @@
 package fetch
 
 import (
+	"bufio"
 	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -155,6 +157,7 @@ type Sent struct {
 	ID        string
 	Document  string // the ID of the request that brought the page it is for; its own for a page
 	Page      string // the address of that page
+	Apart     bool   // that page, or one around it, is of another site than the one in the address bar
 	Frame     string // see WithFrame
 	Kind      string // what for: a Dest, "icon", "document", "xhr", "preflight" or "" for a script's fetch
 	Method    string
@@ -172,6 +175,7 @@ type Sent struct {
 	Cookies   []cookies.Considered // that go along or stay behind
 	Elsewhere bool                 // the site has some in another partition
 	Rule      string               // the ID of the Conditions that it goes under
+	Refused   string               // the rule of the page that keeps it from being made, as in RefusedError
 	Told      bool                 // it has been told of already, before a service worker left it to the network
 	Client    *Client              // the page that asks; nil: the browser does
 	asked     Request
@@ -260,7 +264,8 @@ type Answered struct {
 type Came struct {
 	ID    string
 	Bytes int
-	Wire  int // as they came, only for a request that doesn't end yet
+	Wire  int    // as they came, only for a request that doesn't end yet
+	Body  []byte // all until now, to be read only; nil if it is longer than what is kept
 	At    time.Time
 }
 
@@ -415,6 +420,8 @@ type watched struct {
 	document  string
 	page      string
 	top       *url.URL // of that page if no other site comes between
+	apart     bool     // one does
+	refused   string
 	frame     string
 	r         Request
 	spaceOf   func(host string) string
@@ -458,7 +465,7 @@ func (f *Fetcher) watch(ctx context.Context, r Request) *watched {
 	t.icon = ctx.Value(iconKey{}) != nil
 	t.document, _ = ctx.Value(documentKey{}).(string)
 	if page, cross, ok := TopLevel(ctx); ok && page != nil {
-		if t.page = page.String(); !cross {
+		if t.page, t.apart = page.String(), cross; !cross {
 			t.top = page
 		}
 	}
@@ -561,7 +568,12 @@ func (t *watched) step(method, address string, h http.Header) *Sent {
 	if forRule(t.r.Priority) {
 		page = address
 	}
-	return &Sent{ID: t.id, Document: t.document, Page: page, Frame: t.frame, Kind: t.kind(), Method: method, URL: address, Header: h, Body: t.r.Body,
+	apart := t.apart
+	if t.top != nil && inFrame(t.r.Dest) {
+		u, err := url.Parse(address)
+		apart = err != nil || !SameSite(t.top, u)
+	}
+	return &Sent{ID: t.id, Refused: t.refused, Document: t.document, Page: page, Apart: apart, Frame: t.frame, Kind: t.kind(), Method: method, URL: address, Header: h, Body: t.r.Body,
 		From: t.r.Referrer, By: t.r.By, Priority: t.r.Priority, At: clock.Now(), Gesture: t.kind() == "document" && !t.r.Unasked, asked: t.r}
 }
 
@@ -759,19 +771,55 @@ func (t *watched) follow(r Request) Request {
 	if body := r.OnBody; body != nil {
 		r.OnBody = func(b []byte) error {
 			if t.on() {
-				t.mu.Lock()
-				if t.size += len(b); t.size <= watchKeeps {
-					t.body = append(t.body, b...)
-				} else {
-					t.body = nil
-				}
-				t.mu.Unlock()
-				t.w.tell(&Came{ID: t.id, Bytes: len(b), At: clock.Now()})
+				t.came(b)
 			}
 			return body(b)
 		}
 	}
 	return r
+}
+
+// early reports whether Chromium tells of r's answer before all of it is there, though
+// the page has to wait: scripts and fonts are kept back until then.
+func (t *watched) early() bool {
+	switch t.kind() {
+	case "style", "image":
+		return true
+	case "prefetch":
+		return !forRule(t.r.Priority)
+	}
+	return false
+}
+
+// reads has an answer, res, that is read as a whole told of as it comes from body.
+func (t *watched) reads(res *Response, body io.Reader) io.Reader {
+	t.mu.Lock()
+	t.heads(res)
+	t.mu.Unlock()
+	return bufio.NewReaderSize(reading(func(b []byte) (int, error) {
+		n, err := body.Read(b)
+		if n > 0 && t.on() {
+			t.came(b[:n])
+		}
+		return n, err
+	}), 64<<10)
+}
+
+type reading func([]byte) (int, error)
+
+func (r reading) Read(b []byte) (int, error) { return r(b) }
+
+// came tells of b, the next part of the body.
+func (t *watched) came(b []byte) {
+	t.mu.Lock()
+	if t.size += len(b); t.size <= watchKeeps {
+		t.body = append(t.body, b...)
+	} else {
+		t.body = nil
+	}
+	all := t.body[:len(t.body):len(t.body)]
+	t.mu.Unlock()
+	t.w.tell(&Came{ID: t.id, Bytes: len(b), Body: all, At: clock.Now()})
 }
 
 // ends is told how r ended.
@@ -820,7 +868,7 @@ func (t *watched) ends(res *Response, err error) {
 			e.Body, e.Whole = t.body, t.size <= watchKeeps
 		case len(res.Body) <= watchKeeps && !res.partial:
 			if e.Body, e.Whole = res.Body, true; len(res.Body) > 0 {
-				t.w.tell(&Came{ID: t.id, Bytes: len(res.Body), At: e.At})
+				t.w.tell(&Came{ID: t.id, Bytes: len(res.Body), Body: res.Body, At: e.At})
 			}
 		}
 		if a := t.last; a != nil && a.Given {
@@ -878,6 +926,33 @@ func (f *Fetcher) TellData(ctx context.Context, r Request, kind string, body []b
 		t.w.tell(&Came{ID: t.id, Bytes: len(body), At: now})
 	}
 	t.w.tell(&Ended{ID: t.id, Body: body, Whole: true, At: now.Add(time.Microsecond)})
+}
+
+// RefusedError is that a rule of the page has kept a request from being made: "csp" or
+// "mixed-content", as the developer tools call them.
+type RefusedError struct{ Rule string }
+
+func (e *RefusedError) Error() string { return "refused by the page: " + e.Rule }
+
+// TellRefused tells of r, which isn't made since a rule of the page is against it.
+func (f *Fetcher) TellRefused(ctx context.Context, r Request, rule string) {
+	if !Watching(ctx) {
+		return
+	}
+	t := f.watch(ctx, r)
+	if t == nil {
+		return
+	}
+	h := WithAddedHeaders(ctx, r.Dest, r.Header).Clone()
+	if h == nil {
+		h = http.Header{}
+	}
+	h.Set("User-Agent", f.GetUserAgent())
+	if h.Get("Referer") == "" {
+		h.Set("Referer", "")
+	}
+	t.r.Header, t.refused = h, rule
+	t.ends(nil, &RefusedError{rule})
 }
 
 // Do executes an HTTP(S) request with custom headers and body.

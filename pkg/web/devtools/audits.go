@@ -130,7 +130,7 @@ var violationType = map[string]string{"inline": "kInlineViolation", "eval": "kEv
 // mixedType is MixedContentResourceType for a destination.
 var mixedType = map[string]string{"audio": "Audio", "video": "Video", "image": "Image", "font": "Font", "iframe": "Frame", "manifest": "Manifest",
 	"script": "Script", "style": "Stylesheet", "track": "Track", "worker": "Worker", "sharedworker": "SharedWorker", "serviceworker": "ServiceWorker",
-	"eventsource": "EventSource", "object": "PluginResource", "embed": "PluginResource", "prefetch": "Prefetch", "empty": "Resource", "fetch": "Resource"}
+	"eventsource": "EventSource", "object": "PluginResource", "embed": "PluginResource", "prefetch": "Prefetch", "empty": "Resource", "fetch": "Resource", "xhr": "XMLHttpRequest", "websocket": "Resource"}
 
 // in calls fn with the name of the frame that shows p, on the page's goroutine if it
 // isn't the page itself.
