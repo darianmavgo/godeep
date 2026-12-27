@@ -132,16 +132,25 @@
   // What is to capture it from the next event on, and where the pointer is as
   // the page was told: over the catcher, as long as there is one.
   let asked = null, told = null, diverted = false;
-  // The finger that is down, or was last: what it touched (el), what its pointer is
-  // over, and whether that is gone, because it scrolls. The mouse has the number 1.
-  let finger = null, fingers = 1;
-  const pointerNow = () => (finger && down ? finger.id : 1);
+  // The finger that does something, or did last: what it touched (el), what its pointer
+  // is over, and whether that is gone, because it scrolls. The mouse has the number 1.
+  // hands are those that are down, and busy is the one that tells something now.
+  let finger = null, fingers = 1, busy = null;
+  const hands = new Map();
+  // holder is what has the pointer with an id: a finger, 1 for the one that tells
+  // something now, or null.
+  const holder = (id) => {
+    if (id === (busy ? busy.id : 1)) return 1;
+    for (const f of hands.values()) if (f.id === id) return f;
+    return null;
+  };
   const caught = (el) => (catcher && catcher.isConnected ? catcher : el);
   const capture = (init) => {
     const was = catcher;
     if (asked && !asked.isConnected) asked = null;
     if (was === asked) return;
     catcher = asked;
+    init = { ...init, cancelable: false };
     if (was) _int.__userInput(was.isConnected ? was : g.document, "pointer", "lostpointercapture", was.isConnected ? from(was, init) : init);
     if (catcher) _int.__userInput(catcher, "pointer", "gotpointercapture", place(init));
   };
@@ -2652,15 +2661,17 @@
     }
     setPointerCapture(id) {
       checkNode(this);
-      if (id !== pointerNow()) throw new DOMException("Failed to execute 'setPointerCapture' on 'Element': No active pointer with the given id is found.", "NotFoundError");
-      if (down && this.isConnected) asked = this;
+      const h = holder(id);
+      if (!h) throw new DOMException("Failed to execute 'setPointerCapture' on 'Element': No active pointer with the given id is found.", "NotFoundError");
+      if (h === 1) { if (down && this.isConnected) asked = this; } else if (this.isConnected) h.asked = this;
     }
     releasePointerCapture(id) {
       checkNode(this);
-      if (id !== pointerNow()) throw new DOMException("Failed to execute 'releasePointerCapture' on 'Element': No active pointer with the given id is found.", "NotFoundError");
-      if (asked === this) asked = null;
+      const h = holder(id);
+      if (!h) throw new DOMException("Failed to execute 'releasePointerCapture' on 'Element': No active pointer with the given id is found.", "NotFoundError");
+      if (h === 1) { if (asked === this) asked = null; } else if (h.asked === this) h.asked = null;
     }
-    hasPointerCapture(id) { checkNode(this); return id === pointerNow() && asked === this; }
+    hasPointerCapture(id) { checkNode(this); const h = holder(id); return !!h && (h === 1 ? asked : h.asked) === this; }
     checkVisibility() { const [, , w, h] = rawD("rect", checkNode(this)); return w > 0 || h > 0; }
   }
   // W3C ARIA 1.2 ARIAMixin IDL attribute reflection on Element.prototype.
@@ -5972,55 +5983,106 @@
     return idOf(was);
   };
   let goBack = null;
-  // What a finger does, for the developer tools: pointer and touch events.
-  const fingerInit = (json, on, button) => Object.assign(JSON.parse(json), { pointerId: finger.id, pointerType: "touch", button, which: button + 1, buttons: on ? 1 : 0, pressure: on ? 1 : 0, width: on ? 23 : 1, height: on ? 23 : 1 });
+  // What fingers do, for the developer tools: pointer and touch events. Each has
+  // what it captures for itself; by has it be the pointer while fn runs.
+  const by = (f, fn) => {
+    const was = [down, asked, catcher, diverted];
+    finger = f;
+    ({ down, asked, catcher } = f);
+    diverted = false;
+    busy = f;
+    try { return fn(); } finally {
+      Object.assign(f, { down, asked, catcher });
+      [down, asked, catcher, diverted] = was;
+      busy = null;
+    }
+  };
+  const fingerInit = (json, on, button, cancel) => {
+    const init = typeof json === "string" ? JSON.parse(json) : json, { rx, ry, force } = init.finger, wide = on || cancel;
+    return Object.assign(init, { pointerId: finger.id, isPrimary: finger.first, pointerType: "touch", button, which: button + 1, buttons: on ? 1 : 0, pressure: on ? force : 0, width: wide ? rx * 2 : 1, height: wide ? ry * 2 : 1 });
+  };
   const fingerOver = (el, init, button) => {
     const was = finger.over;
     if (was === el) return;
     finger.over = el;
     _int.__userHover(was, el, init, button, was && was.isConnected ? from(was, init) : init, false, true);
   };
-  const touch = (type, i, cancelable) => {
-    const { el } = finger, on = type === "touchstart" || type === "touchmove";
-    const spot = new g.Touch({ identifier: 0, target: el, clientX: i.clientX, clientY: i.clientY, pageX: i.pageX, pageY: i.pageY, screenX: i.screenX, screenY: i.screenY, radiusX: 11.5, radiusY: 11.5, force: on ? 1 : 0 });
-    return !_int.__userInput(el, "touch", type, { touches: on ? [spot] : [], targetTouches: on ? [spot] : [], changedTouches: [spot], bubbles: true, cancelable, composed: true, ctrlKey: i.ctrlKey, shiftKey: i.shiftKey, altKey: i.altKey, metaKey: i.metaKey });
+  const spotOf = (f, i) => { f.keys = { ctrlKey: i.ctrlKey, shiftKey: i.shiftKey, altKey: i.altKey, metaKey: i.metaKey }; f.spot = new g.Touch({ identifier: i.finger.key, target: f.el, clientX: i.clientX, clientY: i.clientY, pageX: i.pageX, pageY: i.pageY, screenX: i.screenX, screenY: i.screenY, radiusX: i.finger.rx, radiusY: i.finger.ry, rotationAngle: i.finger.angle, force: i.finger.force }); };
+  const byKey = (l) => [...l].sort((a, b) => a.key - b.key);
+  // touch tells what the fingers of changed have touched, and reports whether one
+  // of these has prevented it.
+  const touch = (type, changed, cancelable) => {
+    const all = byKey(hands.values());
+    const { keys } = [...all, ...changed].reduce((a, b) => (b.id < a.id ? b : a)); // of the one that came first
+    changed = byKey(changed);
+    let stopped = false;
+    for (const el of new Set(changed.map((f) => f.el))) {
+      const spots = (l) => l.map((f) => f.spot);
+      stopped = !_int.__userInput(el, "touch", type, { touches: spots(all), targetTouches: spots(all.filter((f) => f.el === el)), changedTouches: spots(changed), bubbles: true, cancelable, composed: true, ...keys }) || stopped;
+    }
+    return stopped;
   };
   _int.__touchDown = (id, json) => {
     const el = wrap(id);
     if (!el) return false;
-    finger = { id: ++fingers, el, over: null, gone: false };
-    const init = fingerInit(json, true, 0);
-    down = true;
-    fingerOver(el, init, 0);
-    asked = el;
-    _int.__userInput(el, "pointer", "pointerdown", init);
-    return touch("touchstart", init, true);
+    const i = JSON.parse(json), f = { id: ++fingers, key: i.finger.key, el, over: null, gone: false, first: !hands.size, down: true, asked: null, catcher: null };
+    hands.set(f.key, f);
+    by(f, () => {
+      const init = fingerInit(i, true, 0);
+      spotOf(f, init);
+      fingerOver(el, init, 0);
+      asked = el;
+      _int.__userInput(el, "pointer", "pointerdown", init);
+    });
+    return touch("touchstart", [f], true);
   };
-  // told: the touch has moved far enough for a touchmove.
-  _int.__touchMove = (id, json, told, cancelable) => {
-    const init = fingerInit(json, true, -1);
-    if (!finger.gone) {
+  _int.__touchMove = (id, json) => {
+    const i = JSON.parse(json), f = hands.get(i.finger.key);
+    if (!f) return;
+    by(f, () => {
+      const init = fingerInit(i, true, -1);
+      spotOf(f, init);
+      if (f.gone) return;
       capture(init);
       const el = caught(id ? wrap(id) : null);
       fingerOver(el, init, -1);
       _int.__userInput(el, "pointer", "pointermove", place(init));
-    }
-    return told && touch("touchmove", init, cancelable);
+    });
   };
+  // __touchMoved: the fingers have moved far enough for a touchmove.
+  _int.__touchMoved = (keys, cancelable) => { const l = keys.map((k) => hands.get(k)).filter(Boolean); return l.length > 0 && touch("touchmove", l, cancelable); };
   const fingerLeaves = (type, init) => {
     finger.gone = true;
     capture(init);
     _int.__userInput(caught(finger.over), "pointer", type, place({ ...init, cancelable: type !== "pointercancel" }));
     asked = null;
     capture(init);
-    fingerOver(null, init, 0);
+    fingerOver(null, init, init.button);
   };
-  _int.__touchScrolls = (json) => fingerLeaves("pointercancel", fingerInit(json, false, 0));
-  _int.__touchUp = (type, json, cancelable) => {
-    const init = fingerInit(json, false, 0);
-    if (!finger.gone) fingerLeaves(type === "touchend" ? "pointerup" : "pointercancel", init);
-    down = false;
-    return touch(type, init, cancelable);
+  // __touchScrolls: the finger scrolls now, which is no matter of its pointer. The
+  // events say nothing of where it is.
+  const nowhere = { clientX: 0, clientY: 0, x: 0, y: 0, screenX: 0, screenY: 0, movementX: 0, movementY: 0, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false };
+  _int.__touchScrolls = (json) => {
+    const i = JSON.parse(json), f = hands.get(i.finger.key);
+    if (f) by(f, () => fingerLeaves("pointercancel", Object.assign(fingerInit(i, false, 0), nowhere, { pageX: g.scrollX, pageY: g.scrollY })));
+  };
+  _int.__touchUp = (json, cancelable) => {
+    const i = JSON.parse(json), f = hands.get(i.finger.key);
+    if (!f) return false;
+    by(f, () => {
+      if (!f.gone) fingerLeaves("pointerup", fingerInit(i, false, 0));
+      down = false;
+    });
+    spotOf(f, i);
+    hands.delete(f.key);
+    return touch("touchend", [f], cancelable);
+  };
+  _int.__touchesCancel = (l) => {
+    l = l.map((json) => JSON.parse(json));
+    const all = l.map((i) => hands.get(i.finger.key)).filter(Boolean);
+    for (const i of l) { const f = hands.get(i.finger.key); if (f) by(f, () => { if (!f.gone) fingerLeaves("pointercancel", fingerInit(i, false, -1, true)); down = false; }); }
+    hands.clear();
+    if (all.length) touch("touchcancel", all, false);
   };
   let tapping = false;
   _int.__tap = (on) => { tapping = on; _int.__mute(on ? 1 : 0); };

@@ -1171,7 +1171,7 @@ func (p *Page) mouseInit(target *dom.Node, docX, docY float64, buttons, detail i
 func (p *Page) MouseMove(docX, docY float64) bool {
 	if p.touches() {
 		if p.press.finger != nil {
-			return p.fingerMove(docX, docY)
+			return p.fingersMove([]Finger{theMouse(docX, docY)})
 		} else if !p.press.held {
 			return false // a finger that isn't there
 		}

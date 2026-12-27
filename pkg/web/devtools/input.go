@@ -13,8 +13,8 @@ import (
 )
 
 // Input: the mouse and the keyboard, as a client wants them (Chromium's
-// content/browser/devtools/protocol/input_handler.cc). Touch and dragging
-// aren't there yet.
+// content/browser/devtools/protocol/input_handler.cc). Fingers are in touch.go; dragging
+// isn't there yet.
 
 func init() { Register("Input", newInput) }
 
@@ -34,6 +34,7 @@ type input struct {
 	focused  *dom.Node // without Hands
 	script   *dom.Node // what FocusedByScript last said
 	ignoring bool
+	fingers  map[int]content.Finger // that are down, where they are in the window
 }
 
 func newInput(s *Session) Part {
@@ -44,9 +45,10 @@ func newInput(s *Session) Part {
 			"dispatchKeyEvent":     in.key,
 			"insertText":           in.insert,
 			"imeSetComposition":    in.compose,
+			"dispatchTouchEvent":   in.touch,
 			"setIgnoreInputEvents": in.ignore,
 		},
-		Page:  func(*content.Page) { in.focused, in.script = nil, nil },
+		Page:  func(*content.Page) { in.focused, in.script, in.fingers = nil, nil, nil },
 		Close: func() { in.drop(false) },
 	}
 }

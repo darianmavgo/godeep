@@ -453,7 +453,9 @@ type Page struct {
 	display             Display  // the last answer of where
 	emu                 emulated // see Emulate
 	shownAs             atomic.Pointer[shownAs]
-	tapping             bool // see fingerUp
+	tapping             bool            // see fingerUp
+	fingers             map[int]*finger // that are down, by their IDs
+	fingersIn           map[int]fingerIn
 	shownBy             shownBy
 	resized             bool // its scripts are still to hear of a new size
 	viewportH           float64
