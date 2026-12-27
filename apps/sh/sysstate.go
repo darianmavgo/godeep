@@ -3,7 +3,6 @@ package sh
 import (
 	"context"
 	"image"
-	"strings"
 	"time"
 
 	"godeep/apps/deskmode"
@@ -12,6 +11,8 @@ import (
 	"godeep/kernel/gpu"
 	"godeep/kernel/wm"
 	"godeep/net/bluetooth"
+	"godeep/net/tailscale"
+	"godeep/pkg/gooutside"
 	"godeep/pkg/settings"
 )
 
@@ -29,6 +30,17 @@ type sysState struct {
 	netWhy            string // why there's nothing to set
 	addr, router, dns string
 	source            string
+	localIP           string
+	canRenew          bool
+	ifaces            []localIface
+	lanPeers          []gooutside.PeerRecord
+
+	tsAvail     bool
+	tsState     tailscale.ServiceState
+	tsSaved     tailscaleSavedConfig
+	tsHasState  bool
+	tsAutoTrust bool
+	hasGoShare  bool
 
 	keys  keyboardPref
 	ptr   pointerPref
@@ -146,17 +158,23 @@ func readSys(ctx context.Context, env Env) sysState {
 	}
 	s.network = netName(env)
 	s.net, _ = netPrefFor(ctx, env, s.network)
-	if n, err := netStackNow(ctx, env); err != nil {
-		s.netWhy = strings.TrimSpace(err.Error())
-	} else {
-		c := n.Config()
-		if c.Addr.IsValid() {
-			s.addr = c.Addr.String()
-		}
-		if c.Gateway.IsValid() {
-			s.router = c.Gateway.String()
-		}
-		s.dns, s.source = joinAddrs(c.DNS), n.Source()
+	ln := readLocalNetwork(ctx, env, true)
+	s.ifaces = ln.Interfaces
+	s.lanPeers = ln.LANPeers
+	s.canRenew = ln.CanRenew
+	s.localIP = ln.IP
+	s.addr, s.router, s.dns, s.source, s.netWhy = ln.Addr, ln.Router, ln.DNS, ln.Source, ln.NetWhy
+	if env.Tailscale != nil {
+		s.tsAvail = true
+		s.tsState = env.Tailscale.Snapshot()
+		s.tsSaved, _ = loadTailscaleConfig(ctx, env)
+		s.tsHasState = env.Tailscale.HasSavedState()
+	}
+	if env.GoShare != nil {
+		s.hasGoShare = true
+		pctx, cancel := context.WithTimeout(ctx, 150*time.Millisecond)
+		s.tsAutoTrust = env.GoShare.Status(pctx).AutoTrustTailscale
+		cancel()
 	}
 	return s
 }

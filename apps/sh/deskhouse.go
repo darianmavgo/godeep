@@ -109,9 +109,10 @@ type housekeeper struct {
 	turned  int // how monitor is rotated
 	power   powerState
 	talk    narratorPref
-	tune    *input.Tuning
-	focus   *wm.Window
-	voice   *narrator
+	tune        *input.Tuning
+	focus       *wm.Window
+	voice       *narrator
+	tsRefreshAt time.Time
 }
 
 type shownNote struct {
@@ -229,6 +230,14 @@ func (h *housekeeper) look(ctx context.Context) {
 	}
 	h.followMonitor(ctx)
 	h.narrateFocus(ctx)
+	if env.Tailscale != nil && env.Tailscale.Running() && now.Sub(h.tsRefreshAt) >= 15*time.Second {
+		h.tsRefreshAt = now
+		h.dk.parent.Go(func(pctx context.Context) {
+			rctx, cancel := context.WithTimeout(pctx, 3*time.Second)
+			defer cancel()
+			_, _ = env.Tailscale.Status(rctx)
+		})
+	}
 }
 
 // read takes what changed in the database.
@@ -487,15 +496,34 @@ func (dk *desktop) pillLines(tray *trayState, id string) ([]string, bool) {
 	return lines, ok
 }
 
-// radioMenu is the Wi-Fi or Bluetooth menu now, with its actions (nil: id
-// is another menu, or there is no such radio).
+// radioMenu is the Wi-Fi, Bluetooth, Tailscale, or Local Network menu now,
+// with its actions (nil: id is another menu, or there is no such service).
 func (dk *desktop) radioMenu(tray *trayState, id string) (lines, acts []string) {
 	f := tray.now()
 	switch {
 	case id == wm.PillWiFi && f.WiFi != nil:
-		return wifiMenu(f.WiFi.Snap, *dk.wifi.state.Load())
+		ws := *dk.wifi.state.Load()
+		if f.Net != nil && f.Net.Addr != "" {
+			ws.localAddr = f.Net.Addr
+		}
+		return wifiMenu(f.WiFi.Snap, ws)
 	case id == wm.PillBluetooth && f.BT != nil:
 		return btMenu(*f.BT)
+	case id == wm.PillTailscale && f.Tailscale != nil:
+		return tsMenu(*f.Tailscale)
+	case id == wm.PillNetwork && f.Net != nil:
+		nf := *f.Net
+		if dk.env.GoShare != nil {
+			pctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+			st := dk.env.GoShare.Status(pctx)
+			cancel()
+			for _, pr := range st.Peers {
+				if pr.Transport == "lan-quic" || !pr.OnTailnet {
+					nf.LANPeers = append(nf.LANPeers, pr)
+				}
+			}
+		}
+		return netMenu(nf)
 	}
 	return nil, nil
 }

@@ -1,12 +1,16 @@
 package sh
 
 import (
+	"net/netip"
 	"runtime/metrics"
+	"strings"
 	"testing"
 	"time"
 
 	"godeep/kernel/wm"
 	"godeep/net/bluetooth"
+	"godeep/net/tailscale"
+	"godeep/pkg/gooutside"
 )
 
 func TestFormatTray(t *testing.T) {
@@ -164,5 +168,81 @@ func TestIconLabels(t *testing.T) {
 	}
 	if batIcon(50, true) != icBatCharge {
 		t.Error("charging")
+	}
+}
+
+func TestFormatTrayNetworkAndTailscale(t *testing.T) {
+	f := trayFacts{
+		Net: &netFacts{
+			Name:     "Ethernet",
+			Up:       true,
+			Addr:     "192.168.4.200/24",
+			IP:       "192.168.4.200",
+			Router:   "192.168.4.1",
+			DNS:      "1.1.1.1",
+			Source:   "dhcp",
+			CanRenew: true,
+			LANPeers: []gooutside.PeerRecord{{ID: "p1", Name: "Win11", Addr: "192.168.4.10", OS: "windows", Online: true}},
+		},
+		Tailscale: &tsFacts{
+			Running:  true,
+			Tailnet:  "example.ts.net",
+			SelfName: "godeep-mac",
+			SelfIP:   "100.64.0.42",
+			SelfDNS:  "godeep-mac.example.ts.net.",
+			Peers: []tailscale.Peer{
+				{HostName: "darianpc", IPs: []netip.Addr{netip.MustParseAddr("100.64.0.10")}, Online: true, OS: "windows"},
+			},
+		},
+	}
+	st := formatTray(f)
+	addSessionPills(&st, playSnap{Volume: 50}, time.Date(2026, 12, 26, 20, 0, 0, 0, time.UTC))
+	if len(st.Pills) != 3 {
+		t.Fatalf("pills = %+v, want volume, tailscale, net", st.Pills)
+	}
+	if st.Pills[0].ID != wm.PillVolume || st.Pills[1].ID != wm.PillTailscale || st.Pills[2].ID != wm.PillNetwork {
+		t.Fatalf("order = %+v", st.Pills)
+	}
+	if st.Pills[1].Label != "TS" || st.Pills[1].Alert {
+		t.Errorf("ts pill = %+v", st.Pills[1])
+	}
+	if st.Pills[2].Label != "LAN 192.168.4.200" || st.Pills[2].Alert {
+		t.Errorf("net pill = %+v", st.Pills[2])
+	}
+
+	iconLabels(&st, f)
+	if st.Pills[1].Label != icTailscale || st.Pills[2].Label != icNet {
+		t.Errorf("icons = %q, %q", st.Pills[1].Label, st.Pills[2].Label)
+	}
+
+	// AuthURL raises alert on Tailscale pill.
+	fAuth := trayFacts{Tailscale: &tsFacts{AuthURL: "https://login.tailscale.com/a/abc"}}
+	stAuth := formatTray(fAuth)
+	if !stAuth.Pills[0].Alert || stAuth.Pills[0].Label != "TS login" {
+		t.Errorf("auth pill = %+v", stAuth.Pills[0])
+	}
+	iconLabels(&stAuth, fAuth)
+	if stAuth.Pills[0].Label != icTailscale+"!" {
+		t.Errorf("auth icon = %q", stAuth.Pills[0].Label)
+	}
+
+	// Offline LAN shows alert pill.
+	fOff := trayFacts{Net: &netFacts{Name: "Wired", Up: false}}
+	stOff := formatTray(fOff)
+	if !stOff.Pills[0].Alert || stOff.Pills[0].Label != "LAN off" {
+		t.Errorf("off lan pill = %+v", stOff.Pills[0])
+	}
+	iconLabels(&stOff, fOff)
+	if stOff.Pills[0].Label != icNetOff {
+		t.Errorf("off lan icon = %q", stOff.Pills[0].Label)
+	}
+	if got := pillTitle(wm.PillNetwork); got != "Local Network" {
+		t.Errorf("pillTitle(net) = %q", got)
+	}
+	if got := pillTitle(wm.PillTailscale); got != "Tailscale" {
+		t.Errorf("pillTitle(tailscale) = %q", got)
+	}
+	if !strings.Contains(strings.Join(st.Detail[wm.PillTailscale], "\n"), "Tailscale Settings…") {
+		t.Errorf("ts detail missing settings: %v", st.Detail[wm.PillTailscale])
 	}
 }

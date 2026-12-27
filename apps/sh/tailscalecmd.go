@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/netip"
 	"runtime"
+	"sort"
 	"strings"
 	"time"
 
@@ -17,14 +19,14 @@ import (
 
 func init() {
 	builtins["tailscale"] = builtin{
-		"tailscale up | save | auto | down | status | ip | ping HOST: connect to your tailnet (native tsnet or host fallback)",
+		"tailscale [status | up | down | logout | peers | ui | save | auto [on|off] | ip | ping HOST]: connect and manage your tailnet",
 		tailscaleCmd,
 	}
 }
 
 func tailscaleCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: tailscale up | save | auto | down | status | ip | ping HOST")
+		return tailscaleSummaryCmd(ctx, env)
 	}
 	switch args[0] {
 	case "up":
@@ -32,19 +34,84 @@ func tailscaleCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) err
 	case "save":
 		return tailscaleSaveCmd(ctx, env, args[1:])
 	case "auto":
-		if len(args) != 1 {
-			return errors.New("usage: tailscale auto")
+		if len(args) == 1 {
+			return tailscaleAutoCmd(ctx, env)
 		}
-		return tailscaleAutoCmd(ctx, env)
+		if len(args) == 2 {
+			var val string
+			switch strings.ToLower(args[1]) {
+			case "on", "true", "1", "yes":
+				val = "true"
+			case "off", "false", "0", "no":
+				val = "false"
+			default:
+				return fmt.Errorf("tailscale auto: expected on or off, got %q", args[1])
+			}
+			if err := saveTailscaleConfig(ctx, env, tailscaleSavedConfig{Auto: val}, true); err != nil {
+				return err
+			}
+			fmt.Fprintf(env.out(), "tailscale: auto-connect set to %s\n", val)
+			return nil
+		}
+		return errors.New("usage: tailscale auto [on|off]")
 	case "down":
 		if len(args) != 1 {
 			return errors.New("usage: tailscale down")
 		}
-		if env.Tailscale == nil || !env.Tailscale.Running() {
+		if env.Tailscale == nil || (!env.Tailscale.Running() && !env.Tailscale.Snapshot().Starting) {
 			fmt.Fprintln(env.out(), "tailscale: not running")
 			return nil
 		}
 		return env.Tailscale.Down()
+	case "logout":
+		if len(args) != 1 {
+			return errors.New("usage: tailscale logout")
+		}
+		if env.Tailscale == nil {
+			return errors.New("tailscale: service is not initialized (no network)")
+		}
+		if err := env.Tailscale.Logout(); err != nil {
+			return err
+		}
+		fmt.Fprintln(env.out(), "tailscale: disconnected and cleared saved node state")
+		return nil
+	case "peers":
+		if env.Tailscale != nil && env.Tailscale.Running() {
+			st, err := env.Tailscale.Status(ctx)
+			if err != nil {
+				return err
+			}
+			peers := sortTailscalePeers(st.Peers)
+			if len(peers) == 0 {
+				fmt.Fprintln(env.out(), "no tailnet peers")
+				return nil
+			}
+			w := table(env.out())
+			fmt.Fprintln(w, "NAME\tIP\tDNS\tOS\tSTATE")
+			for _, p := range peers {
+				ip := "-"
+				if len(p.IPs) > 0 {
+					ip = p.IPs[0].String()
+				}
+				state := "offline"
+				if p.Online {
+					state = "online"
+				}
+				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n",
+					firstNonEmpty(p.HostName, "-"),
+					ip,
+					firstNonEmpty(strings.TrimSuffix(p.DNSName, "."), "-"),
+					firstNonEmpty(p.OS, "-"),
+					state)
+			}
+			return w.Flush()
+		}
+		return runHostTailscaleStatus(ctx, env)
+	case "ui":
+		if env.OpenGio != nil {
+			return env.OpenGio(ctx, settingsTitle, newSettingsApp(env, "tailscale", ""))
+		}
+		return tailscaleSummaryCmd(ctx, env)
 	case "status":
 		if env.Tailscale != nil && env.Tailscale.Running() {
 			st, err := env.Tailscale.Status(ctx)
@@ -88,8 +155,56 @@ func tailscaleCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) err
 		}
 		return tailscalePing(ctx, env, args[1])
 	default:
-		return fmt.Errorf("tailscale: unsupported %q (up, save, auto, down, status, ip, ping)", args[0])
+		return fmt.Errorf("tailscale: unsupported %q (status, up, down, logout, peers, ui, save, auto, ip, ping)", args[0])
 	}
+}
+
+func tailscaleSummaryCmd(ctx context.Context, env Env) error {
+	out := env.out()
+	if env.Tailscale == nil {
+		fmt.Fprintln(out, "tailscale: unavailable (no network)")
+		fmt.Fprintln(out, "usage: tailscale status | up | down | logout | peers | ui | save | auto [on|off] | ip | ping HOST")
+		return nil
+	}
+	snap := env.Tailscale.Snapshot()
+	saved, _ := loadTailscaleConfig(ctx, env)
+	switch {
+	case snap.Running:
+		ip := "-"
+		if len(snap.Status.Self.IPs) > 0 {
+			ip = snap.Status.Self.IPs[0].String()
+		}
+		fmt.Fprintf(out, "tailscale: running (%s) tailnet=%s peers=%d\n", ip, orDash(snap.Status.TailnetName), len(snap.Status.Peers))
+	case snap.AuthURL != "":
+		fmt.Fprintf(out, "tailscale: waiting for sign-in: %s\n", snap.AuthURL)
+	case snap.Starting:
+		fmt.Fprintf(out, "tailscale: connecting as %s…\n", firstNonEmpty(snap.Hostname, defaultTailscaleHostname()))
+	default:
+		fmt.Fprintf(out, "tailscale: stopped (hostname=%s, auto=%s, saved_state=%v)\n",
+			firstNonEmpty(saved.Hostname, defaultTailscaleHostname()),
+			firstNonEmpty(saved.Auto, "default"),
+			env.Tailscale.HasSavedState())
+		if snap.LastError != "" {
+			fmt.Fprintf(out, "last error: %s\n", snap.LastError)
+		}
+	}
+	fmt.Fprintln(out, "usage: tailscale status | up | down | logout | peers | ui | save | auto [on|off] | ip | ping HOST")
+	return nil
+}
+
+// sortTailscalePeers returns a copy sorted online-first, then case-insensitive hostname.
+func sortTailscalePeers(peers []tailscale.Peer) []tailscale.Peer {
+	cp := make([]tailscale.Peer, len(peers))
+	copy(cp, peers)
+	sort.Slice(cp, func(i, j int) bool {
+		if cp[i].Online != cp[j].Online {
+			return cp[i].Online
+		}
+		ni := strings.ToLower(firstNonEmpty(cp[i].HostName, cp[i].DNSName))
+		nj := strings.ToLower(firstNonEmpty(cp[j].HostName, cp[j].DNSName))
+		return ni < nj
+	})
+	return cp
 }
 
 type tailscaleSavedConfig struct {
@@ -233,38 +348,34 @@ func tailscaleUpCmd(ctx context.Context, env Env, args []string) error {
 	return nil
 }
 
-func tailscaleSaveCmd(ctx context.Context, env Env, args []string) error {
-	flags, autoSet, _, err := parseTailscaleFlags(args)
-	if err != nil {
-		return err
-	}
+func saveTailscaleConfig(ctx context.Context, env Env, cfg tailscaleSavedConfig, autoSet bool) error {
 	vol, err := godeepData(ctx, env)
 	if err != nil {
 		return err
 	}
 	st := settings.Open(vol)
-	if flags.Hostname != "" {
-		if err := st.Put(ctx, settings.TailscaleConfig, "hostname", flags.Hostname); err != nil {
+	if cfg.Hostname != "" {
+		if err := st.Put(ctx, settings.TailscaleConfig, "hostname", cfg.Hostname); err != nil {
 			return err
 		}
 	}
-	if flags.AuthKey != "" {
-		if err := st.Put(ctx, settings.TailscaleConfig, "auth_key", flags.AuthKey); err != nil {
+	if cfg.AuthKey != "" {
+		if err := st.Put(ctx, settings.TailscaleConfig, "auth_key", cfg.AuthKey); err != nil {
 			return err
 		}
 	}
-	if flags.ControlURL != "" {
-		if err := st.Put(ctx, settings.TailscaleConfig, "control_url", flags.ControlURL); err != nil {
+	if cfg.ControlURL != "" {
+		if err := st.Put(ctx, settings.TailscaleConfig, "control_url", cfg.ControlURL); err != nil {
 			return err
 		}
 	}
-	if flags.Tailnet != "" {
-		if err := st.Put(ctx, settings.TailscaleConfig, "tailnet", flags.Tailnet); err != nil {
+	if cfg.Tailnet != "" {
+		if err := st.Put(ctx, settings.TailscaleConfig, "tailnet", cfg.Tailnet); err != nil {
 			return err
 		}
 	}
 	if autoSet {
-		if err := st.Put(ctx, settings.TailscaleConfig, "auto", flags.Auto); err != nil {
+		if err := st.Put(ctx, settings.TailscaleConfig, "auto", cfg.Auto); err != nil {
 			return err
 		}
 	} else {
@@ -274,6 +385,85 @@ func tailscaleSaveCmd(ctx context.Context, env Env, args []string) error {
 				return err
 			}
 		}
+	}
+	return nil
+}
+
+// putTailscaleConfig writes all editable Tailscale fields, deleting keys left empty.
+func putTailscaleConfig(ctx context.Context, env Env, cfg tailscaleSavedConfig) error {
+	vol, err := godeepData(ctx, env)
+	if err != nil {
+		return err
+	}
+	st := settings.Open(vol)
+	write := func(k, v string) error {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			return st.Delete(ctx, settings.TailscaleConfig, k)
+		}
+		return st.Put(ctx, settings.TailscaleConfig, k, v)
+	}
+	for _, kv := range [][2]string{
+		{"hostname", cfg.Hostname},
+		{"auth_key", cfg.AuthKey},
+		{"control_url", cfg.ControlURL},
+		{"tailnet", cfg.Tailnet},
+		{"auto", cfg.Auto},
+	} {
+		if err := write(kv[0], kv[1]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// tailscaleConnect brings up env.Tailscale using saved configuration.
+func tailscaleConnect(ctx context.Context, env Env, out io.Writer) error {
+	if env.Tailscale == nil {
+		return errors.New("tailscale: service is not initialized (no network)")
+	}
+	if env.Tailscale.Running() {
+		return nil
+	}
+	if out == nil {
+		out = io.Discard
+	}
+	saved, _ := loadTailscaleConfig(ctx, env)
+	hostname := firstNonEmpty(saved.Hostname, defaultTailscaleHostname())
+	if env.Net != nil {
+		rctx, rcancel := context.WithTimeout(ctx, 15*time.Second)
+		_, rerr := cap.Ready(rctx, env.Net)
+		rcancel()
+		if rerr != nil {
+			return fmt.Errorf("tailscale: network not ready: %w", rerr)
+		}
+	}
+	timeout := 60 * time.Second
+	if saved.AuthKey == "" && !env.Tailscale.HasSavedState() {
+		timeout = 3 * time.Minute
+	}
+	uctx, ucancel := context.WithTimeout(ctx, timeout)
+	defer ucancel()
+	return env.Tailscale.Up(uctx, tailscale.Config{
+		Hostname:   hostname,
+		AuthKey:    saved.AuthKey,
+		ControlURL: saved.ControlURL,
+		Logf: func(format string, a ...any) {
+			msg := fmt.Sprintf(format, a...)
+			if strings.Contains(msg, "login.tailscale.com") || strings.Contains(msg, "http") || strings.Contains(msg, "AuthURL") {
+				fmt.Fprintf(out, "tailscale: %s\n", msg)
+			}
+		},
+	})
+}
+
+func tailscaleSaveCmd(ctx context.Context, env Env, args []string) error {
+	flags, autoSet, _, err := parseTailscaleFlags(args)
+	if err != nil {
+		return err
+	}
+	if err := saveTailscaleConfig(ctx, env, flags, autoSet); err != nil {
+		return err
 	}
 	fmt.Fprintf(env.out(), "saved Tailscale config in %s (tailscale_config); startd runs tailscale auto after Wi-Fi once the boot is done (shell: startup)\n", savedNetworks)
 	return nil

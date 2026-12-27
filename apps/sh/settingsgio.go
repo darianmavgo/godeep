@@ -51,6 +51,7 @@ func init() {
 		{"bluetooth", "Bluetooth", nil}, // the Bluetooth window's own contents
 		{"sound", "Audio", (*settingsApp).soundRows},
 		{"network", "Network", (*settingsApp).networkRows},
+		{"tailscale", "Tailscale", (*settingsApp).tailscaleRows},
 		{"appearance", "Appearance", (*settingsApp).appearanceRows},
 		{"desktop", "Desktop", (*settingsApp).desktopRows},
 		{"displays", "Displays", (*settingsApp).displayRows},
@@ -117,6 +118,7 @@ type settingsApp struct {
 
 	wifi wifiPane
 	net  netPane
+	ts   tsPane
 	mic  micMeterState
 	wall wallBrowser
 }
@@ -223,6 +225,10 @@ func readFastSys(ctx context.Context, env Env) sysState {
 	if g, _, err := findDisplay(env); err == nil {
 		s.panel = g.Size()
 	}
+	if env.Tailscale != nil {
+		s.tsAvail = true
+		s.tsState = env.Tailscale.Snapshot()
+	}
 	return s
 }
 
@@ -262,17 +268,31 @@ func readSlowSys(ctx context.Context, env Env, s *sysState) {
 	s.network = netName(env)
 	s.net, _ = netPrefFor(ctx, env, s.network)
 	s.netWhy, s.addr, s.router, s.dns, s.source = "", "", "", "", ""
-	if n, err := netStackNow(ctx, env); err != nil {
-		s.netWhy = strings.TrimSpace(err.Error())
-	} else {
-		c := n.Config()
-		if c.Addr.IsValid() {
-			s.addr = c.Addr.String()
+	s.localIP, s.canRenew, s.ifaces, s.lanPeers = "", false, nil, nil
+	ln := readLocalNetwork(ctx, env, true)
+	s.ifaces = ln.Interfaces
+	s.lanPeers = ln.LANPeers
+	s.canRenew = ln.CanRenew
+	s.localIP = ln.IP
+	s.netWhy, s.addr, s.router, s.dns, s.source = ln.NetWhy, ln.Addr, ln.Router, ln.DNS, ln.Source
+	if env.Tailscale != nil {
+		s.tsAvail = true
+		s.tsSaved, _ = loadTailscaleConfig(ctx, env)
+		s.tsHasState = env.Tailscale.HasSavedState()
+		snap := env.Tailscale.Snapshot()
+		if snap.Running && (snap.Updated.IsZero() || time.Since(snap.Updated) > 5*time.Second) {
+			tctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+			_, _ = env.Tailscale.Status(tctx)
+			cancel()
+			snap = env.Tailscale.Snapshot()
 		}
-		if c.Gateway.IsValid() {
-			s.router = c.Gateway.String()
-		}
-		s.dns, s.source = joinAddrs(c.DNS), n.Source()
+		s.tsState = snap
+	}
+	if env.GoShare != nil {
+		s.hasGoShare = true
+		pctx, cancel := context.WithTimeout(ctx, 150*time.Millisecond)
+		s.tsAutoTrust = env.GoShare.Status(pctx).AutoTrustTailscale
+		cancel()
 	}
 }
 
@@ -282,6 +302,9 @@ func mergeSlowSys(dst *sysState, prev sysState, bat *smc.Battery) {
 	dst.port, dst.mon, dst.shows, dst.modes = prev.port, prev.mon, prev.shows, prev.modes
 	dst.network, dst.net, dst.netWhy = prev.network, prev.net, prev.netWhy
 	dst.addr, dst.router, dst.dns, dst.source = prev.addr, prev.router, prev.dns, prev.source
+	dst.localIP, dst.canRenew, dst.ifaces, dst.lanPeers = prev.localIP, prev.canRenew, prev.ifaces, prev.lanPeers
+	dst.tsAvail, dst.tsState, dst.tsSaved = prev.tsAvail, prev.tsState, prev.tsSaved
+	dst.tsHasState, dst.tsAutoTrust, dst.hasGoShare = prev.tsHasState, prev.tsAutoTrust, prev.hasGoShare
 	dst.bat = bat
 }
 
@@ -579,18 +602,120 @@ func (a *settingsApp) overviewBody(gtx layout.Context) layout.Dimensions {
 	})
 }
 
-// topFoldCards renders Wi-Fi, Bluetooth, and Audio quick configuration side by
-// side in the top fold of the fullscreen Settings & About System window.
+// topFoldCards renders Wi-Fi, Bluetooth, and Audio quick configuration on row 1
+// and Local Network + Tailscale quick cards on row 2.
 func (a *settingsApp) topFoldCards(gtx layout.Context) layout.Dimensions {
-	return layout.Flex{Alignment: layout.Start}.Layout(gtx,
-		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Right: 10}.Layout(gtx, a.quickWifiCard)
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Alignment: layout.Start}.Layout(gtx,
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					return layout.Inset{Right: 10}.Layout(gtx, a.quickWifiCard)
+				}),
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					return layout.Inset{Right: 10}.Layout(gtx, a.quickBTCard)
+				}),
+				layout.Flexed(1, a.quickAudioCard),
+			)
 		}),
-		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Right: 10}.Layout(gtx, a.quickBTCard)
+		layout.Rigid(layout.Spacer{Height: 10}.Layout),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Alignment: layout.Start}.Layout(gtx,
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					return layout.Inset{Right: 10}.Layout(gtx, a.quickLocalNetCard)
+				}),
+				layout.Flexed(1, a.quickTailscaleCard),
+			)
 		}),
-		layout.Flexed(1, a.quickAudioCard),
 	)
+}
+
+func (a *settingsApp) quickLocalNetCard(gtx layout.Context) layout.Dimensions {
+	name := printable(a.s.network)
+	if name == "" || name == wired {
+		name = "Local Network"
+	}
+	status := "Offline"
+	if a.s.localIP != "" {
+		status = name + " · " + a.s.localIP
+	} else if a.s.addr != "" {
+		status = name + " · " + a.s.addr
+	} else if a.s.netWhy != "" {
+		status = a.s.netWhy
+	}
+	if len(a.s.lanPeers) > 0 {
+		status += fmt.Sprintf(" · %d device(s)", len(a.s.lanPeers))
+	}
+	btns := []layout.Widget{a.button("quick-net-open", "Network Settings", func() { a.selectPane("network") })}
+	if ip := firstNonEmpty(a.s.localIP, stripCIDR(a.s.addr)); ip != "" {
+		btns = append(btns, a.button("quick-net-copy", "Copy IP", func() {
+			_ = copyClipboard(a.ctx, a.env, "", []byte(ip))
+			a.note, a.bad = "Copied "+ip, false
+		}))
+	}
+	return panel.Card(gtx, a.th, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(panel.Line(a.th, 15, "Local Network", a.th.Fg)),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return layout.Inset{Top: 6, Bottom: 10}.Layout(gtx, panel.Line(a.th, 13, status, a.muted()))
+			}),
+			layout.Rigid(several(btns...)),
+		)
+	})
+}
+
+func (a *settingsApp) quickTailscaleCard(gtx layout.Context) layout.Dimensions {
+	ts := a.s.tsState
+	status := "Unavailable"
+	if a.s.tsAvail {
+		switch {
+		case ts.Running:
+			ip := ""
+			if len(ts.Status.Self.IPs) > 0 {
+				ip = ts.Status.Self.IPs[0].String()
+			}
+			online := 0
+			for _, p := range ts.Status.Peers {
+				if p.Online {
+					online++
+				}
+			}
+			status = "Connected"
+			if ip != "" {
+				status += " · " + ip
+			}
+			status += fmt.Sprintf(" · %d online", online)
+		case ts.AuthURL != "":
+			status = "Sign in needed"
+		case ts.Starting:
+			status = "Connecting…"
+		default:
+			status = "Off"
+		}
+	}
+	var hdr []layout.FlexChild
+	hdr = append(hdr, layout.Flexed(1, panel.Line(a.th, 15, "Tailscale", a.th.Fg)))
+	if a.s.tsAvail {
+		on := ts.Running || ts.Starting
+		hdr = append(hdr, layout.Rigid(a.toggle("quick-ts", on, func(v bool) {
+			a.work(func(ctx context.Context) error {
+				if v {
+					return tailscaleConnect(ctx, a.env, nil)
+				}
+				return a.env.Tailscale.Down()
+			}, nil)
+		})))
+	}
+	return panel.Card(gtx, a.th, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx, hdr...)
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return layout.Inset{Top: 6, Bottom: 10}.Layout(gtx, panel.Line(a.th, 13, status, a.muted()))
+			}),
+			layout.Rigid(a.button("quick-ts-open", "Tailscale Settings", func() { a.selectPane("tailscale") })),
+		)
+	})
 }
 
 func (a *settingsApp) quickWifiCard(gtx layout.Context) layout.Dimensions {

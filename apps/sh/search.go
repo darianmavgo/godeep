@@ -390,9 +390,14 @@ var omniActions = []omniAction{
 		run:      func(_ context.Context, dk *desktop) { dk.openSettings("bluetooth", "") },
 	},
 	{
-		kind: "Setting", title: "Network Settings", detail: "IP address, router, and DNS settings",
-		keywords: "network ip dns dhcp ethernet settings",
+		kind: "Setting", title: "Network Settings", detail: "Local network, IP, DNS, interfaces, and LAN devices",
+		keywords: "network local lan ip dns dhcp ethernet router interfaces peers settings",
 		run:      func(_ context.Context, dk *desktop) { dk.openSettings("network", "") },
+	},
+	{
+		kind: "Setting", title: "Tailscale", detail: "Tailnet VPN, devices, MagicDNS, and sign-in",
+		keywords: "tailscale vpn tailnet mesh 100.64 magicdns tsnet peers login settings",
+		run:      func(_ context.Context, dk *desktop) { dk.openSettings("tailscale", "") },
 	},
 	{
 		kind: "Setting", title: "Desktop Settings", detail: "Mode (Omarchy / macOS) and theme",

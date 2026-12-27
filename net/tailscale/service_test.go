@@ -1,6 +1,7 @@
 package tailscale
 
 import (
+	"errors"
 	"net/netip"
 	"strings"
 	"testing"
@@ -54,5 +55,59 @@ func TestFormatStatusTailnet(t *testing.T) {
 	})
 	if !strings.Contains(out, "Tailnet: darianmavgo.github\n") {
 		t.Fatalf("FormatStatus missing Tailnet line:\n%s", out)
+	}
+}
+
+func TestExtractAuthURL(t *testing.T) {
+	cases := []struct {
+		msg  string
+		want string
+	}{
+		{"To authenticate, visit: https://login.tailscale.com/a/12345abc.", "https://login.tailscale.com/a/12345abc"},
+		{"AuthURL: https://login.tailscale.com/a/xyz)", "https://login.tailscale.com/a/xyz"},
+		{"Please visit: http://headscale.local/register/token,", "http://headscale.local/register/token"},
+		{"connected to https://example.com unrelated log", ""},
+		{"ordinary status line", ""},
+	}
+	for _, tc := range cases {
+		if got := ExtractAuthURL(tc.msg); got != tc.want {
+			t.Errorf("ExtractAuthURL(%q) = %q, want %q", tc.msg, got, tc.want)
+		}
+	}
+}
+
+func TestServiceSnapshotDownLogout(t *testing.T) {
+	svc := NewService(nil, nil)
+	snap := svc.Snapshot()
+	if snap.Running || snap.Starting || snap.AuthURL != "" {
+		t.Fatalf("unexpected initial snapshot: %+v", snap)
+	}
+	if err := svc.Down(); !errors.Is(err, ErrNotRunning) {
+		t.Fatalf("Down when stopped = %v, want ErrNotRunning", err)
+	}
+
+	st := newVFSStore(nil)
+	if err := st.Write("profile", []byte("secret")); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	if !st.HasSavedState() {
+		t.Fatal("expected saved state after Write")
+	}
+	if got, err := st.Read("profile"); err != nil || string(got) != "secret" {
+		t.Fatalf("Read = %q, %v", got, err)
+	}
+	if err := st.ClearState(); err != nil {
+		t.Fatalf("ClearState: %v", err)
+	}
+	if st.HasSavedState() {
+		t.Fatal("expected no saved state after ClearState")
+	}
+	if _, err := st.Read("profile"); !errors.Is(err, ErrStateNotFound) {
+		t.Fatalf("Read after ClearState = %v, want ErrStateNotFound", err)
+	}
+
+	// Logout on stopped service clears state without returning ErrNotRunning.
+	if err := svc.Logout(); err != nil {
+		t.Fatalf("Logout when stopped: %v", err)
 	}
 }

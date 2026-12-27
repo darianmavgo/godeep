@@ -84,6 +84,37 @@ type Status struct {
 	Peers        []Peer
 }
 
+// ServiceState is a non-blocking snapshot of Service's lifecycle and last known status.
+type ServiceState struct {
+	Running   bool
+	Starting  bool
+	AuthURL   string
+	LastError string
+	Hostname  string
+	Status    Status
+	Updated   time.Time
+}
+
+// ExtractAuthURL returns an http/https login URL found in a Tailscale log line, or "".
+func ExtractAuthURL(msg string) string {
+	low := strings.ToLower(msg)
+	if !strings.Contains(low, "login.tailscale.com") &&
+		!strings.Contains(low, "authenticate") &&
+		!strings.Contains(low, "visit:") &&
+		!strings.Contains(low, "authurl") {
+		return ""
+	}
+	for _, tok := range strings.Fields(msg) {
+		if strings.HasPrefix(tok, "https://") || strings.HasPrefix(tok, "http://") {
+			u := strings.TrimRight(tok, ".,;)]\"'")
+			if u != "" {
+				return u
+			}
+		}
+	}
+	return ""
+}
+
 // PingResult is the outcome of a Tailscale ping.
 type PingResult struct {
 	IP       netip.Addr
@@ -115,6 +146,13 @@ type Service struct {
 	mu        sync.RWMutex
 	b         backend
 	up        bool
+	starting  bool
+	authURL   string
+	lastErr   string
+	hostname  string
+	cancelUp  context.CancelFunc
+	cached    Status
+	cachedAt  time.Time
 	upCh      chan struct{} // closed while up; replaced on Down
 	magicSuf  string
 	peerHosts map[string]netip.Addr
@@ -140,7 +178,7 @@ func (s *Service) Up(ctx context.Context, cfg Config) error {
 		cfg.Hostname = "godeep"
 	}
 	s.mu.Lock()
-	if s.up {
+	if s.up || s.starting {
 		s.mu.Unlock()
 		return ErrAlreadyRunning
 	}
@@ -149,22 +187,65 @@ func (s *Service) Up(ctx context.Context, cfg Config) error {
 		s.mu.Unlock()
 		return err
 	}
+	uctx, cancel := context.WithCancel(ctx)
 	s.b = b
+	s.starting = true
+	s.cancelUp = cancel
+	s.authURL = ""
+	s.lastErr = ""
+	s.hostname = cfg.Hostname
 	s.mu.Unlock()
+	defer cancel()
 
-	if err := b.Up(ctx, cfg, s.fs, s.log); err != nil {
+	userLogf := cfg.Logf
+	cfg.Logf = func(format string, args ...any) {
+		msg := fmt.Sprintf(format, args...)
+		if u := ExtractAuthURL(msg); u != "" {
+			s.mu.Lock()
+			if s.b == b {
+				s.authURL = u
+			}
+			s.mu.Unlock()
+		}
+		if userLogf != nil {
+			userLogf(format, args...)
+		} else {
+			fmt.Fprintf(s.log, "tailscale: "+format+"\n", args...)
+		}
+	}
+
+	if err := b.Up(uctx, cfg, s.fs, s.log); err != nil {
 		_ = b.Down()
 		s.mu.Lock()
 		if s.b == b {
 			s.b = nil
+			s.starting = false
+			s.cancelUp = nil
+			if ctx.Err() == nil && uctx.Err() != nil {
+				// Canceled by Down(): keep lastErr clear.
+				s.lastErr = ""
+			} else if s.authURL != "" || !errors.Is(err, context.Canceled) {
+				s.lastErr = err.Error()
+			}
 		}
 		s.mu.Unlock()
 		return err
 	}
 
-	st, _ := b.Status(ctx)
+	st, _ := b.Status(uctx)
 	s.mu.Lock()
+	if s.b != b {
+		s.mu.Unlock()
+		_ = b.Down()
+		return context.Canceled
+	}
 	s.up = true
+	s.starting = false
+	s.cancelUp = nil
+	s.authURL = ""
+	s.lastErr = ""
+	s.cached = cloneStatus(st)
+	s.cachedAt = time.Now()
 	s.updatePeersLocked(st)
 	close(s.upCh)
 	s.mu.Unlock()
@@ -175,20 +256,81 @@ func (s *Service) Up(ctx context.Context, cfg Config) error {
 func (s *Service) Down() error {
 	s.mu.Lock()
 	b := s.b
+	cancel := s.cancelUp
 	wasUp := s.up
+	wasStarting := s.starting
 	s.b = nil
 	s.up = false
+	s.starting = false
+	s.cancelUp = nil
+	s.authURL = ""
+	s.lastErr = ""
 	s.magicSuf = ""
+	s.cached = Status{}
+	s.cachedAt = time.Time{}
 	s.peerHosts = make(map[string]netip.Addr)
 	if wasUp {
 		s.upCh = make(chan struct{})
 	}
 	s.mu.Unlock()
 
-	if b == nil {
+	if cancel != nil {
+		cancel()
+	}
+	if b == nil && !wasUp && !wasStarting {
 		return ErrNotRunning
 	}
-	return b.Down()
+	if b != nil {
+		return b.Down()
+	}
+	return nil
+}
+
+// Logout stops the Tailscale node (if running or starting) and deletes saved
+// state files from GODEEPDATA and ram.
+func (s *Service) Logout() error {
+	if err := s.Down(); err != nil && !errors.Is(err, ErrNotRunning) {
+		return err
+	}
+	return newVFSStore(s.fs).ClearState()
+}
+
+// Snapshot returns a non-blocking deep copy of the service's current state.
+func (s *Service) Snapshot() ServiceState {
+	if s == nil {
+		return ServiceState{}
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return ServiceState{
+		Running:   s.up,
+		Starting:  s.starting,
+		AuthURL:   s.authURL,
+		LastError: s.lastErr,
+		Hostname:  s.hostname,
+		Status:    cloneStatus(s.cached),
+		Updated:   s.cachedAt,
+	}
+}
+
+func clonePeer(p Peer) Peer {
+	cp := p
+	if len(p.IPs) > 0 {
+		cp.IPs = append([]netip.Addr(nil), p.IPs...)
+	}
+	return cp
+}
+
+func cloneStatus(st Status) Status {
+	cp := st
+	cp.Self = clonePeer(st.Self)
+	if len(st.Peers) > 0 {
+		cp.Peers = make([]Peer, len(st.Peers))
+		for i, p := range st.Peers {
+			cp.Peers[i] = clonePeer(p)
+		}
+	}
+	return cp
 }
 
 // Running reports whether the Tailscale node is currently up.
@@ -226,6 +368,8 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 	}
 	s.mu.Lock()
 	if s.b == b {
+		s.cached = cloneStatus(st)
+		s.cachedAt = time.Now()
 		s.updatePeersLocked(st)
 	}
 	s.mu.Unlock()

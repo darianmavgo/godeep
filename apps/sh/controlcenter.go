@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"io"
 	"sync"
 	"time"
 
@@ -67,6 +68,30 @@ func printControlCenterText(ctx context.Context, env Env) error {
 	fmt.Fprintf(out, "Control Center:\n")
 	fmt.Fprintf(out, "  Wi-Fi:       %s\n", wifi)
 	fmt.Fprintf(out, "  Bluetooth:   %s\n", bt)
+	ln := readLocalNetwork(ctx, env, false)
+	lan := "offline"
+	if ln.Up {
+		lan = firstNonEmpty(ln.IP, ln.Name)
+	}
+	fmt.Fprintf(out, "  Local Net:   %s\n", lan)
+	tsLine := "unavailable"
+	if env.Tailscale != nil {
+		ts := env.Tailscale.Snapshot()
+		switch {
+		case ts.Running:
+			tsLine = "connected"
+			if len(ts.Status.Self.IPs) > 0 {
+				tsLine = ts.Status.Self.IPs[0].String()
+			}
+		case ts.AuthURL != "":
+			tsLine = "needs sign-in"
+		case ts.Starting:
+			tsLine = "connecting"
+		default:
+			tsLine = "off"
+		}
+	}
+	fmt.Fprintf(out, "  Tailscale:   %s\n", tsLine)
 	fmt.Fprintf(out, "  Quiet/DND:   %v\n", snap.Quiet)
 	fmt.Fprintf(out, "  Night Color: %s\n", night.Mode)
 	fmt.Fprintf(out, "  Brightness:  %s\n", nits)
@@ -88,7 +113,7 @@ func (dk *desktop) toggleControlCenter(ctx context.Context) {
 	_ = dk.openGioIn(controlCenterTitle, func(ctx context.Context, scale int) (*wm.Window, error) {
 		sz := dk.m.Size()
 		w := min(360*scale, max(280, sz.X-24))
-		h := min(470*scale, max(320, sz.Y-60))
+		h := min(540*scale, max(360, sz.Y-60))
 		win, err := dk.m.NewWindow(ctx, controlCenterTitle, w, h)
 		if err == nil {
 			// Anchor top-right directly under the menu bar.
@@ -102,19 +127,28 @@ func (dk *desktop) toggleControlCenter(ctx context.Context) {
 }
 
 type ccSnap struct {
-	wifiOff   bool
-	wifiName  string
-	btOff     bool
-	nightOn   bool
-	quiet     bool
-	hasDims   bool
-	brightPct int
-	volume    int
-	muted     bool
-	hasTrack  bool
-	track     string
-	playing   bool
-	output    string
+	wifiOff       bool
+	wifiName      string
+	btOff         bool
+	localUp       bool
+	localName     string
+	localIP       string
+	tsAvail       bool
+	tsRunning     bool
+	tsStarting    bool
+	tsIP          string
+	tsAuthURL     string
+	tsOnlinePeers int
+	nightOn       bool
+	quiet         bool
+	hasDims       bool
+	brightPct     int
+	volume        int
+	muted         bool
+	hasTrack      bool
+	track         string
+	playing       bool
+	output        string
 }
 
 type controlCenterApp struct {
@@ -129,8 +163,8 @@ type controlCenterApp struct {
 	mu   sync.Mutex
 	snap ccSnap
 
-	wifiB, btB, dndB, nightB widget.Clickable
-	muteB, prevB, playB      widget.Clickable
+	wifiB, btB, localB, tsB, dndB, nightB widget.Clickable
+	muteB, prevB, playB                   widget.Clickable
 	nextB, prefsB, closeB    widget.Clickable
 	brightS, volS            widget.Float
 	brightHeld, volHeld      bool
@@ -200,6 +234,25 @@ func (a *controlCenterApp) poll(ctx context.Context) {
 	}
 	if !s.wifiOff {
 		s.wifiName = netName(a.env)
+	}
+	ln := readLocalNetwork(ctx, a.env, false)
+	s.localUp = ln.Up
+	s.localName = ln.Name
+	s.localIP = ln.IP
+	if a.env.Tailscale != nil {
+		s.tsAvail = true
+		ts := a.env.Tailscale.Snapshot()
+		s.tsRunning = ts.Running
+		s.tsStarting = ts.Starting
+		s.tsAuthURL = ts.AuthURL
+		if len(ts.Status.Self.IPs) > 0 {
+			s.tsIP = ts.Status.Self.IPs[0].String()
+		}
+		for _, p := range ts.Status.Peers {
+			if p.Online {
+				s.tsOnlinePeers++
+			}
+		}
 	}
 	if b, ok := find[backlight](a.env); ok {
 		if v := b.Brightness(); v > 0 {
@@ -319,6 +372,31 @@ func (a *controlCenterApp) Frame(gtx layout.Context) {
 			_ = setRadios(ctx, a.env, func(r *radiosPref) { r.BluetoothOff = wantOff })
 		})
 	}
+	if a.localB.Clicked(gtx) {
+		a.close()
+		if a.dk != nil {
+			a.dk.openSettings("network", "")
+		}
+		return
+	}
+	if a.tsB.Clicked(gtx) {
+		if !s.tsAvail || s.tsAuthURL != "" {
+			a.close()
+			if a.dk != nil {
+				a.dk.openSettings("tailscale", "")
+			}
+			return
+		}
+		if s.tsRunning || s.tsStarting {
+			a.async(func(context.Context) {
+				_ = a.env.Tailscale.Down()
+			})
+		} else {
+			a.async(func(ctx context.Context) {
+				_ = tailscaleConnect(ctx, a.env, io.Discard)
+			})
+		}
+	}
 	if a.dndB.Clicked(gtx) {
 		session.apply("quiet")
 		a.poll(a.ctx)
@@ -416,6 +494,24 @@ func (a *controlCenterApp) Frame(gtx layout.Context) {
 	if !s.btOff {
 		btSub = "On"
 	}
+	localSub := "Offline"
+	if s.localUp {
+		localSub = firstNonEmpty(s.localIP, s.localName, "Connected")
+	}
+	tsSub := "Off"
+	switch {
+	case !s.tsAvail:
+		tsSub = "Unavailable"
+	case s.tsRunning:
+		tsSub = firstNonEmpty(s.tsIP, "Connected")
+		if s.tsOnlinePeers > 0 {
+			tsSub = fmt.Sprintf("%s · %d online", tsSub, s.tsOnlinePeers)
+		}
+	case s.tsAuthURL != "":
+		tsSub = "Sign in…"
+	case s.tsStarting:
+		tsSub = "Connecting…"
+	}
 	dndSub := "Off"
 	if s.quiet {
 		dndSub = "Quiet"
@@ -455,6 +551,18 @@ func (a *controlCenterApp) Frame(gtx layout.Context) {
 					layout.Rigid(layout.Spacer{Width: 8}.Layout),
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 						return a.quickTile(gtx, &a.btB, !s.btOff, "Bluetooth", btSub)
+					}),
+				)
+			}),
+			layout.Rigid(layout.Spacer{Height: 8}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Axis: layout.Horizontal}.Layout(gtx,
+					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+						return a.quickTile(gtx, &a.localB, s.localUp, "Local Network", localSub)
+					}),
+					layout.Rigid(layout.Spacer{Width: 8}.Layout),
+					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+						return a.quickTile(gtx, &a.tsB, s.tsRunning, "Tailscale", tsSub)
 					}),
 				)
 			}),

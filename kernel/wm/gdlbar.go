@@ -231,6 +231,10 @@ func (m *Manager) barSignal(d barData) func(name, field string) string {
 			return "Search"
 		case "wifi":
 			return d.pill[PillWiFi]
+		case "network":
+			return d.pill[PillNetwork]
+		case "tailscale":
+			return d.pill[PillTailscale]
 		case "bluetooth":
 			return d.pill[PillBluetooth]
 		case "battery":

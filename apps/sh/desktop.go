@@ -1197,6 +1197,18 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 				if a.name == wm.PillWiFi {
 					dk.wifi.look()
 				}
+				if a.name == wm.PillTailscale && env.Tailscale != nil && env.Tailscale.Running() {
+					p.Go(func(pctx context.Context) {
+						rctx, cancel := context.WithTimeout(pctx, 3*time.Second)
+						defer cancel()
+						_, _ = env.Tailscale.Status(rctx)
+					})
+				}
+				if a.name == wm.PillNetwork && env.GoShare != nil {
+					p.Go(func(pctx context.Context) {
+						env.GoShare.RefreshPeers(pctx)
+					})
+				}
 				if a.name == pillNotes || a.name == wm.PillClock {
 					dk.notesSeen(ctx)
 				}
@@ -1234,7 +1246,13 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 					if id, ok := strings.CutPrefix(overlayKind, "pill:"); ok {
 						lines, _ := dk.pillLines(tray, id)
 						if menu, acts := dk.radioMenu(tray, id); menu != nil {
-							if dk.radioClick(menu, acts, a.arg, id == wm.PillBluetooth) {
+							var closeMenu bool
+							if id == wm.PillTailscale || id == wm.PillNetwork {
+								closeMenu = dk.netMenuClick(ctx, menu, acts, a.arg)
+							} else {
+								closeMenu = dk.radioClick(menu, acts, a.arg, id == wm.PillBluetooth)
+							}
+							if closeMenu {
 								overlayKind = ""
 								_ = dk.clearOverlay(ctx)
 							}
@@ -1440,6 +1458,8 @@ var menuApps = []deskApp{
 	{"Sqliter", "Tables of SQLite files (sqliter)", func(ctx context.Context, dk *desktop) { dk.openSqliter(ctx, sqliterHome) }},
 	{"Agy", "OS-native AI sidecar (agy-ui)", func(ctx context.Context, dk *desktop) { dk.openAgy(ctx) }},
 	{"Bluetooth", "Devices and fast pairing (bt)", func(ctx context.Context, dk *desktop) { dk.openBT(ctx) }},
+	{"Network", "Local network, IP, DNS, interfaces and LAN peers (network)", func(_ context.Context, dk *desktop) { dk.openSettings("network", "") }},
+	{"Tailscale", "Tailnet VPN, devices, MagicDNS and sign-in (tailscale)", func(_ context.Context, dk *desktop) { dk.openSettings("tailscale", "") }},
 	{"Sleep", "Screen and keyboard light off until a key or the trackpad (battery sleep)", func(ctx context.Context, dk *desktop) { dk.sleepNow() }},
 	{"Focus", "Site blocker: its lists and timer (focus)", inTerminal("focus status")},
 	{"Keybind", "Keybinding profiles (keybind)", inTerminal("keybind")},
