@@ -78,6 +78,28 @@ func (w *Tab) toolsBegin(p *content.Page) func(bool) {
 	}
 }
 
+// toolsLose has the tools go back to the page shown from p, whose load has ended but which the
+// window won't show.
+func (w *Tab) toolsLose(p *content.Page) {
+	for _, t := range []*toolsView{w.inspects.Load(), w.guestsNow.Load()} {
+		if t == nil {
+			continue
+		}
+		t.mu.Lock()
+		lost := t.with == p
+		if lost {
+			t.with = nil
+		}
+		t.mu.Unlock()
+		if lost {
+			for _, s := range t.sessions() {
+				s.Shows()
+			}
+			w.poke()
+		}
+	}
+}
+
 // serveGuests is serveTools for the tools of other tabs.
 func (w *Tab) serveGuests(gtx layout.Context) {
 	t := w.guests
