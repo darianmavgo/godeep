@@ -1354,6 +1354,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 						Method:     http.MethodGet,
 						URL:        meta.URL,
 						Status:     meta.Status,
+						Request:    meta.Request,
 						DurationMS: dur.Milliseconds(),
 						Bytes:      len(b),
 						Referer:    meta.Referer,
@@ -1571,6 +1572,7 @@ type subresourceMeta struct {
 	URL            string
 	Readable       bool // scripts may read it: it's the page's own, or CORS lets them
 	Status         int
+	Request        string // see NetworkEntry
 	Referer        string
 	Origin         string
 	ReferrerPolicy string
@@ -1678,6 +1680,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	steps.blocking = from.blocking
 	p.timed(meta.URL, initiatorOf(from.tag, dest, referrerOverride != ""), begun, res, steps)
 	if res != nil {
+		meta.Request = res.Request
 		if res.StatusCode != 0 {
 			meta.Status = res.StatusCode
 		}

@@ -376,7 +376,7 @@ func (p *Page) loadIcon(ctx context.Context, address string, from fetchFrom) sit
 	b, meta, err := p.fetchSubresourceWithMeta(ctx, address, "image", from, p.fetcher.AcceptImage(), "", "", false)
 	if err != nil || meta.Status != 0 && meta.Status != 200 {
 		if meta.Status >= 400 {
-			p.noteStatus(meta.Status, meta.URL) // it's no file of the page, but the console says it
+			p.noteStatus(meta.Status, meta.URL, meta.Request) // it's no file of the page, but the console says it
 		}
 		if meta.Status == 404 {
 			p.icons.mu.Lock()
