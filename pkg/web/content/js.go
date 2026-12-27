@@ -3863,7 +3863,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				p.Runtime.Post(func() { p.runAddress(by, target, false) })
 			} else if target != "" {
 				p.leadsAnew()
-				p.PendingNav = target
+				p.PendingNav, p.pendingBy = target, p.initiatedBy(nil)
 				p.PendingNavReplace = len(a) == 2 && p.inPlace() // with a third it is a link's
 				p.pendingNavPush = len(a) > 2
 			}
@@ -3927,7 +3927,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				p.Runtime.Post(func() { p.runAddress(by, target, false) })
 			} else if target != "" {
 				p.leadsAnew()
-				p.PendingNav = target
+				p.PendingNav, p.pendingBy = target, p.initiatedBy(nil)
 				p.PendingNavReplace = true
 			}
 		}
@@ -4311,6 +4311,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 			FrameAllow:      allow,
 			Name:            loader,
 			Begun:           start,
+			By:              from.By,
 		}
 		if post != nil {
 			sent := post.Request()

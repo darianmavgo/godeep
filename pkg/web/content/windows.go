@@ -45,12 +45,13 @@ type WindowAsk struct {
 
 // Referral is what the page that sends a window on says of itself.
 type Referral struct {
-	Referrer string       // the header Referer
-	Origin   string       // "" for the user, and for the browser's own pages
-	by       *use         // what the user has done in the page
-	Alone    bool         // the page does it by itself: no click or key came just before
-	Used     int64        // when the last click or key in the page was, in Unix nanoseconds; 0: never
-	Ahead    *fetch.Ahead // pages that the page has asked for already
+	Referrer string           // the header Referer
+	Origin   string           // "" for the user, and for the browser's own pages
+	by       *use             // what the user has done in the page
+	Alone    bool             // the page does it by itself: no click or key came just before
+	Used     int64            // when the last click or key in the page was, in Unix nanoseconds; 0: never
+	Ahead    *fetch.Ahead     // pages that the page has asked for already
+	By       *fetch.Initiator // for the developer tools, nil if they don't listen
 }
 
 // Referral is what the page says of itself when it leads to the address to: by
@@ -60,6 +61,14 @@ func (p *Page) Referral(to string, by *dom.Node) Referral {
 	from := Referral{Origin: p.initiator(), by: &did, Alone: !p.active(), Used: p.lastUsed.Load()}
 	if p.spec != nil {
 		from.Ahead = &p.spec.pages
+	}
+	switch {
+	case by != nil && by.Tag == "iframe":
+		from.By = p.initiatedBy(by)
+	case by == nil && p.pendingBy != nil:
+		from.By, p.pendingBy = leaving(p.pendingBy), nil
+	default:
+		from.By = leaving(p.initiatedBy(nil))
 	}
 	base := p.Base
 	if base == nil {
@@ -472,7 +481,7 @@ func (p *Page) openWindow(to, name string, apart bool, from Referral, post *Form
 			p.PendingPost = post
 		} else if to != "" {
 			p.leadsAnew()
-			p.PendingNav, p.PendingNavReplace = to, p.inPlace()
+			p.PendingNav, p.PendingNavReplace, p.pendingBy = to, p.inPlace(), p.initiatedBy(nil)
 		}
 		return thisWindow
 	case "", "_blank", "_new":

@@ -269,8 +269,9 @@ type Page struct {
 	PendingPost       *FormSubmission
 	sending           []*sending // to frames
 	PendingReload     bool
-	holdScroll        bool // see HoldsScroll
-	pendingNavPush    bool // PendingNav makes a new entry in any case
+	holdScroll        bool             // see HoldsScroll
+	pendingNavPush    bool             // PendingNav makes a new entry in any case
+	pendingBy         *fetch.Initiator // who has asked for PendingNav, until Referral says it
 	refresh           refresh
 	loadEnded         bool                 // the load event is over
 	leaveHeard        *atomic.Bool         // a script hears of beforeunload; shared with the frames

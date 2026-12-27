@@ -180,6 +180,8 @@ func (b *browser) window(profile *gomiumgio.Profile, target string, made func(*g
 		ReadFile:       func(_ context.Context, path string) ([]byte, error) { return os.ReadFile(path) },
 		SaveDownload:   saveAs(0o644),
 		CreateDownload: beginDownload,
+		SaveAs:         func(ctx context.Context, path string) (string, error) { return askSavePath(ctx, handle.Load(), path) },
+		WriteFile:      writeFile,
 		ChooseFiles: func(ctx context.Context, ask content.FileAsk) ([]content.ChosenFile, error) {
 			return chooseFiles(ctx, handle.Load(), ask)
 		},
