@@ -437,28 +437,30 @@ func TestDecodedImageLRUCacheHitAndEviction(t *testing.T) {
 }
 
 func TestScriptPrefetchOverlapsStylesheetFetch(t *testing.T) {
-	var inflight, maxInflight atomic.Int32
+	// Neither is answered before both are asked for.
+	var asked atomic.Int32
+	var late atomic.Bool
+	both := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		cur := inflight.Add(1)
-		defer inflight.Add(-1)
-		for {
-			m := maxInflight.Load()
-			if cur <= m || maxInflight.CompareAndSwap(m, cur) {
-				break
-			}
-		}
+		kind, body := "text/css", `body { margin: 0; background: #000; }`
 		switch r.URL.Path {
 		case "/slow.css":
-			time.Sleep(300 * time.Millisecond)
-			w.Header().Set("Content-Type", "text/css")
-			w.Write([]byte(`body { margin: 0; background: #000; }`))
 		case "/slow.js":
-			time.Sleep(300 * time.Millisecond)
-			w.Header().Set("Content-Type", "text/javascript")
-			w.Write([]byte(`window.ran = "yes";`))
+			kind, body = "text/javascript", `window.ran = "yes";`
 		default:
 			http.NotFound(w, r)
+			return
 		}
+		if asked.Add(1) == 2 {
+			close(both)
+		}
+		select {
+		case <-both:
+		case <-time.After(20 * time.Second):
+			late.Store(true)
+		}
+		w.Header().Set("Content-Type", kind)
+		w.Write([]byte(body))
 	}))
 	defer srv.Close()
 
@@ -467,22 +469,17 @@ func TestScriptPrefetchOverlapsStylesheetFetch(t *testing.T) {
 		<script src="/slow.js"></script>
 	</head><body><p>overlap</p></body></html>`
 
-	start := time.Now()
 	p, err := LoadHTMLWithOptions(context.Background(), srv.URL+"/", html, Options{
 		ViewportWidth: 320,
 		Settle:        10 * time.Millisecond,
 	})
-	took := time.Since(start)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer p.Close()
 
-	if got := maxInflight.Load(); got < 2 {
-		t.Fatalf("CSS and JS did not overlap (max in flight = %d, want >= 2)", got)
-	}
-	if took >= 580*time.Millisecond {
-		t.Fatalf("overlapped CSS+JS load took %v; want < 580ms (sequential would be >= 600ms)", took)
+	if late.Load() {
+		t.Fatal("the script was not asked for while the stylesheet was on its way")
 	}
 	got, err := p.EvalConsole("window.ran")
 	if err != nil || !strings.Contains(got, "yes") {
