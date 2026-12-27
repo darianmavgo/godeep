@@ -1033,7 +1033,7 @@ func (c *compiler) class(e *ast.ClassExpr, name string) {
 		c.ba.SubFuncs[len(c.ba.SubFuncs)-1].Source = e.Source
 	} else {
 		kind := ast.FuncCtor
-		d := &BytecodeArray{Name: name, Source: e.Source, IsClass: true, IsDerived: super >= 0, Strict: true, src: c.ba.src, Compiled: &Compiled{}}
+		d := &BytecodeArray{Name: name, Source: e.Source, IsClass: true, IsDerived: super >= 0, Strict: true, src: c.ba.src, start: int32(e.Pos), Compiled: &Compiled{}}
 		if super >= 0 {
 			kind = ast.FuncDerivedCtor
 			d.Code = []Instruction{{Op: OpDefaultCtor, FBSlot: -1}, {Op: OpReturn, FBSlot: -1}}

@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1306 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1315 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -130,7 +130,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | desktop window: Banquet bar, navigator, 4-layer HTML, images, SQLite grids | 2026-12-10 13:42 |  |  | Added daily-driver Gomium UX upgrades in apps/gomium/gomiumgio: Retina page zoom (Cmd+=/Cmd+-/Cmd+0, 50%-200% with clickable toolbar badge), smooth trackpad/wheel & keyboard navigation (Space/PageUp/PageDown/Home/End/Cmd+Up/Down/Cmd+[/]/Cmd+R), smart URL bar search routing (DuckDuckGo) + upgraded 6-card start page, and floating bottom-left hover URL preview pill with [Hardware Video] YouTube badge; 3x host + Gio frame tests, nofakes, go vet, and applem1 build pass; pending native Mac push |
 | details and summary | 2026-12-24 10:56 | n/a |  | A click on the heading of a details element opens and closes it, with and without scripts on the page; before, it did nothing. Those with the same name are open one at a time, and toggle events come as in Chromium 162. Host tests; the same page gives the same lines in both browsers; not run on the Mac. Left: a details element that is open in the page's HTML gets no toggle event, in Chromium it does. |
 | developer tools window | 2026-12-25 10:58 | n/a |  | The line between the page and the tools is tested: it follows the mouse over the page too, and stays where it was left. Left: Inspect choosing the element under the mouse, the window's part of the device toolbar (written, waits for the engine's part), the console key and with it the old console, the device toolbar while undocked. Not seen in a real window or on the Mac |
-| device toolbar of the developer tools | 2026-12-27 04:18 | n/a |  | The device toolbar has the page be on a telephone: the size and scale of its view, the pixel ratio, and a finger for the mouse that taps and scrolls, kept for the next page and gone with the tools. Tested in the window tests, not seen in a real window or on the Mac. Missing: Chromium's round cursor for the finger, and a place for the toolbar while the tools have a window of their own |
+| device toolbar of the developer tools | 2026-12-27 05:14 | n/a |  | The device toolbar is around the page in the tab's window while the tools have a window of their own, with its menu, lists, fields and edges; an open list of the tools shows over the page, and a mouse that is a finger has Chromium's round cursor. Tested in the test window (TestToolsRoom, TestToolsDevice); not seen in a real window or on the Mac. Missing: the pinch with Shift and its cursor |
 | downloads button and list | 2026-12-24 20:38 | n/a |  | A button in the toolbar for an hour after a file, with Chromium 162's list, in place of the message at the bottom. Checked off screen, not in a real window; left: progress, pause and cancel, files of other windows |
 | downloads on their way | 2026-12-25 06:04 | n/a |  | Files of any size go to the disk as they come (a name of their own until whole), and on when their tab closes. The list has the bar, time left, pause, resume, cancel and Try again; the button a ring and a number; chrome://downloads the same with Retry. Drawings compared with pictures of Chromium 162, not seen in a real window yet. Left: going on with a part of a file (Range), files of other windows in the list, the question when the last window closes. |
 | editing by Chromium's own tests | 2026-12-24 23:13 |  |  | execCommand looks (bold, colors, fonts, removeFormat, createLink), styleWithCSS and queryCommandState/Value work as Chromium's ApplyStyleCommand: 88,694 of 89,845 of its editing/run tests, checked on Windows only. Left: lists, justify, places that can't be edited, focus tests, selection tests |
@@ -260,6 +260,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | address bar text as in Chrome | 2026-12-24 09:55 |  |  | https:// is hidden at rest however the page was opened: the bar took its own change of the address for typing, which kept the long form after a link in a new tab or a page given on the command line. A test opens pages by typed address, link, link in a new tab, command line, new tab page tile, Back, Forward and reload; Gomium restores no tabs at start, so that way isn't tested. The size is right on the Mac since fc40a4f2; the hidden https:// is not run there yet. |
 | autofocus and focus() take the keyboard | 2026-12-23 21:27 | n/a |  | A page that opens gets the window's keyboard, and so does a field that a script focuses: letters reach Google's email field without a click. Before, only the ring and caret showed (seen on the Mac at 8a9dcf01). Someone who types in the address, find or DevTools keeps it. The window test starts without focus on the page now. Not tried on the Mac yet. |
 | click highlight ends on time | 2026-12-23 20:18 |  |  | The highlight of a click runs by the frames' clock from the first frame that shows it. It mixed that with the wall clock, so TestQuietPageLetsTheWindowRest failed on a busy PC (26 of 96 runs; now 0 of 480). Not seen on the Mac. |
+| kept clicks go before a page's timers | 2026-12-27 06:15 | n/a |  | A button let go while the page was busy with the press no longer counts as held down. No test of its own; not tried on the Mac. |
 | shortcuts of the new tab page | 2026-12-24 10:33 |  | 2026-12-24 13:33 | Shortcuts are never replaced by the default ones when the list can't be read in time, as on a busy computer; the page says that the new one wasn't saved. Tests pass on the PC. Not run on Parallels or the Mac. Mac, b64bc650, 12-24 13:37: added, renamed, kept after closing and opening Gomium, removed. |
 | tabs apart as Chromium's processes | 2026-12-24 16:59 | n/a |  | Each tab, or the tabs whose scripts know each other, has a renderer: its context, counted goroutines, and what a panic ends (docs/gomium/TabSeparation.md). A crash shows Aw, Snap! only there, a closed tab leaves no goroutine, and shared and service workers belong to no tab. Tested on Windows. Go can't contain fatal errors of its runtime or the end of all memory. Not tried natively or with the race detector. |
 | typing in the address while a page loads | 2026-12-23 22:11 | n/a |  | What is typed in the address stays, with its caret, until Enter or Escape: a page that finished loading, moved on by itself or changed its address had replaced it (seen on the Mac at b291cc43). Escape brings the page's address back. A page that opens leaves the keyboard with whoever is in the address. Window test with a slow local server. Not tried on the Mac yet. |
@@ -1329,6 +1330,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Speculation-Rules header | 2026-12-24 20:54 |  |  | The header Speculation-Rules loads the rule files that it names, as Chromium 162 (request, priority, order, warnings), and prefetches what they say. Compared on local servers: 2,515 of 2,516 facts the same; the other is a cookie's timing. The number of redirects before a page is told again where the terminal browser loads it. |
 | Streamed WebM (MediaSource) | 2026-12-23 20:42 |  | 2026-12-23 21:02 | Mac, 8a9dcf01: selftest TestPageFiles streams a VP9 and Opus WebM, plays it and seeks. Not tried on YouTube. |
 | Styles by how a video plays | 2026-12-24 08:43 | n/a |  | The selectors :playing, :paused, :seeking, :buffering and :muted ask what a video or sound does, at once for a script and in the styles; :stalled and :volume-locked are known and never match. Also: load() takes back the error of a source without an address, a MediaStream in srcObject empties currentSrc, and played covers the whole of a video that loops. web-platform-tests media-elements: 760 of 786, 753 before. Not on the Mac yet |
+| Tab key through shadow trees and slots | 2026-12-27 05:18 | n/a |  | Order by scopes as Chromium 162 has it, compared on a page with hosts, slots, delegatesFocus and positive tabindex, forwards in a test. Labels in a shadow tree find their field. Not tried on the Mac. |
 | Tab through frames | 2026-12-24 03:30 | n/a |  | Tab goes into a frame, through it and out again in both directions, as in Chrome on a test page; it never came out before. Not tried on the Mac. Left: focus() called inside a frame that hasn't the focus |
 | VP9 in software in modes without H.264 | 2026-12-24 13:38 |  |  | Also beside a hardware decoder, which isn't given VP9 (the Mac): chromium162 offers VP9 there and software decodes it, a host test says so; TestVP9 passed natively (b64bc650), a page not seen on the Mac yet. The log says which decoder each video got |
 | Video and audio files in the page | 2026-12-23 19:13 |  | 2026-12-23 19:28 | On the Mac selftest TestPageFiles passes (1080p60 film: 80 to 86 pictures, 7 left out), and a web MP4 and MP3 play, pause and seek in the page. <video src> and <audio src> play in the page from web and local pages in place of the separate player: MP4, MP3 and WebM (VP9 or AV1), read in 1 MB parts so films of any length start and seek at once; a failed file goes back to the play button and says why in the console; scripts can't fetch file URLs, as in Chromium. WAV and Vorbis have their own row |
@@ -1491,6 +1493,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | a wrong value leaves the one before it | 2026-12-23 22:34 | n/a |  | color: red; color: new-function(...) stays red, and display: flex; display: -ms-flexbox stays flex. For position, display, colors, alignment and flex keywords. Left: the other properties. |
 | animations of custom properties | 2026-12-24 07:49 |  |  | Keyframes move a page's own variables, by their registered type (length, angle, number, color) or switching half way, and every other property that they could not change before: z-index, clip-path, object-position, svg x and y, display and so on. Before, such keyframes did nothing. Host tests and the shared web tests' animation part; not run on Parallels or the Mac. Left: transitions of these (transition-behavior: allow-discrete), CSS.registerProperty, lists of different lengths, and moving svg geometry on screen. |
 | animations that add to a value | 2026-12-24 07:33 |  |  | animation-composition and composite add and accumulate for lengths, numbers, transforms and shadows. Corner shapes move too. Scripts that run while a page loads see its animations on their way, not only their end, and an element that is animated before it is first drawn shows it. Host tests and the shared web tests' animation part; not run on Parallels or the Mac. Left: accumulate is the same as add, and the numbers of x, y and other svg geometry don't move. |
+| calc() with exponents; isolate for blocks | 2026-12-27 06:15 | n/a |  | calc(100% + 1e+06px), as scripts read it back, was ignored; blocks have unicode-bidi: isolate in the browser's sheet. Not tried on the Mac. |
 | calculated numbers | 2026-12-24 05:24 |  |  | calc(), min(), clamp(), sin(), pow() and the like work in every property that takes numbers, angles, times or percentages; 74 of 81 declarations have Chromium's computed value, the rest are shorthands, oklch() and three oddities. Not run on GoDeep yet |
 | cascade layers and shorthands with variables | 2026-12-23 14:54 |  |  | @layer order, shorthands made of variables, mod(), round() and the like, and monospace text at 13 px. GitHub's colours and heading sizes are Chrome's. Not yet seen on Parallels or the Mac |
 | clip-path path() | 2026-12-24 03:45 |  |  | clip-path takes path(), url(#id) of a clipPath in the page and the nonzero rule of polygon(); 12 shapes confirmed against Chromium 149 on a PC |
@@ -1565,7 +1568,8 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Chromium's own developer tools page, and the protocol it talks | 2026-12-25 09:24 | n/a | n/a | Chromium 162's page opens in Gomium and talks to a page over the DevTools protocol (host tests with a local server); Page and Runtime are begun, the other domains and the window's docking are left |
 | Console and Log | 2026-12-25 09:27 | n/a |  | The console of Chromium's developer tools works on real objects: properties, previews, evaluate with await, $0, $_, $$ and $x, console messages with their values and source lines, uncaught errors, and the browser's own messages. With the tools closed logged objects are not kept alive. V8's own inspector tests run against it (TestV8Suite). Left: contexts of frames, full checks for side effects while typing, Sources; not seen on the Mac yet. |
 | Coverage panel | 2026-12-27 05:37 |  |  | Which functions of the scripts have run, and how often: for a test page the same functions, places and counts as Chromium 162, also over a reload. Chromium's own Coverage panel shows the style sheets. Left: scripts show up in the panel only once Debugger.scriptParsed is sent, counts per block, scripts of frames; not seen in the window yet |
-| DOM domain (Elements tree) | 2026-12-25 09:47 | n/a | n/a | Tree, live changes, box model, content quads, hit test, editing with undo and redo, and search give the messages of Chromium 162 in the compared steps (testdata, asked of a local Chromium build). Left: event listeners and breakpoints, user-agent shadow trees, setFileInputFiles, top layer. Full content and js suites not run with it yet; no -race here. |
+| DOM domain (Elements tree) | 2026-12-25 09:47 | n/a | n/a | getAnchorElement and getImplicitAnchorCandidates, compared with a local Chromium 162 (TestAnchors). A popover that the tools hold open no longer stops the page in an endless loop when another one opens. Open: a change through element.style is told as attributeModified too, a loading frame's first empty document, user-agent shadow trees, nodes of frames as objects, getRelayoutBoundary, getFileInfo. Host tests only. |
+| DOMDebugger domain (breakpoints on changes, events and requests) | 2026-12-25 10:41 | n/a | n/a | getEventListeners gives the messages of Chromium 162 (TestListeners, asked of a local build): attributes, bound functions, handleEvent, shadow trees, window and other targets. Breakpoints are kept and noticed; the pause waits for the Debugger domain. Left: listeners inside frames, Trusted Types violations, instrumentation breakpoints. Host tests only. |
 | Emulation (device toolbar) | 2026-12-25 09:40 |  |  | The device toolbar's commands work on the page: sizes, pixel ratio, mobile layout with the viewport meta tag, screen, orientation, media type and features, touch detection, navigator's name, languages, platform, client hints and processors. The answers of a run of telephone and desktop sizes are those of Chromium 162. The mouse is a finger there (tap, drag, scroll: the same events as Chromium 162). Processor slowdown, location, time zone and language work. Colour blindness and blurred vision give the colours of Chromium 162's screenshots; focus emulation, hidden scroll bars, no cookies. Left: long press, fling, pinch |
 | Fetch domain | 2026-12-25 10:12 |  |  | Holds, changes, answers and fails requests as Chromium 162 does: on a page with 25 kinds of requests events and results equal those measured there (testdata/held162.txt); held and let go, what is sent is the same. Left: takeResponseBodyAsStream (needs IO), frames have the main frame's id, the internal redirect of HSTS isn't told |
 | Frames inside a page | 2026-12-27 04:51 | n/a | n/a | The files of child frames are in Page.getResourceTree, and 17 recorded steps equal Chromium 162 (TestFramesLike): frames, the frame of each request, pictures from memory, Page.frameResized. Left: anchor clicks and lazy frames were not compared. |
@@ -1583,6 +1587,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Network panel: timing, connections and sizes | 2026-12-25 10:25 |  |  | Each request tells its phases (waiting, DNS, connecting, TLS, sending, answer), its connection, the server's address, its certificate and its size with headers; on a local page connections, phases and sizes equal those measured in Chromium 162 (TestTiming), and no byte that is sent changes (TestWatchSendsTheSame). Left: compressed header sizes over HTTP/2 and HTTP/3, phases of a new QUIC connection, service worker times, the address of kept answers; Windows' clock gives Go steps of half a millisecond |
 | Overlay domain (highlighting and picking elements) | 2026-12-25 10:37 | n/a | n/a | Boxes, tooltip, grid and flex lines are drawn by Chromium's own overlay script; Ctrl+Shift+C picks with the mouse. Compared with Chromium 162's answers (testdata/highlights.txt, overlaycommands.txt) and by eye in nine pictures; picking has a window test only. Left: shape-outside, quads of SVG text, the size shown on resize, buttons of the paused notice. |
 | Page and IO: files, screenshots, source maps, scripts for new documents | 2026-12-25 10:40 | n/a | n/a | The panels get a page's files and their text, search in them, screenshots (view, whole page, a part), layout sizes, source maps (of other sites too) and scripts that run first in new documents. TestPageAndNetwork, with a local server. Left: files of frames, isolated worlds, webp pictures, screencast, the MIME type of a file as its server said it. |
+| Panels beside Chromium's | 2026-12-27 06:05 | n/a | n/a | TestToolsBeside shows nine panels for four pages in Gomium's tools and in those of Chromium 162, and writes the text and a picture of each, to compare. What differs goes to the owners of the panels. |
 | Performance (Tracing) | 2026-12-27 05:37 |  |  | Recordings now have the functions that ran: Record and reload in Chromium's own panel draws the flame chart with their names, tested without the window. A recording has scripts, timers, events, input timing, style, layout, painting, frames, screenshots, network, user timing, paint timing, memory graph. Chromium 162's own trace model reads our recording of a page and finds the same requests, long task, interactions, marks and metrics as in its own. The live numbers (LCP with its element, CLS) show in the panel. Left: PrePaint and Layerize (Gomium has no such steps), garbage collections, recordings as a stream; not seen in the window yet |
 | Prefetches in Network | 2026-12-27 05:28 | n/a | n/a | Prefetches of links and of speculation rules are told as Chromium 162 tells them, event for event (TestNetworkLike). |
 | Security domain | 2026-12-25 09:51 |  |  | Security panel: the state of the page and its certificate are told as Chromium 162 told them for the same local pages, with TLS 1.3, TLS 1.2 and a certificate that nobody vouches for. No program can turn certificate checks off: such commands are refused. Left: mixed content that was only shown, and what the connection was when it ended at its certificate. |
@@ -1592,6 +1597,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Speculative loads | 2026-12-27 04:21 | n/a |  | Speculation rules, what wants a page and what came of its prefetch as Chromium 162 tells it of a local page; a prefetch ends when no rule or link wants it any more, and is in the Network list. Left: prerendering, which Gomium has not; how many prefetches run at a time. |
 | Storage of file pages | 2026-12-27 03:36 | n/a |  | Pages opened from a file keep localStorage, databases, caches and locks together as file:///, as in Chromium 162, and the Application panel shows them. Left: windows opened by a file without an address of their own. |
 | Storage overview | 2026-12-25 10:27 | n/a |  | The Storage view of the Application panel: what a site uses by kind, the quota and a quota of one's own, and Clear site data, as storage_handler.cc of Chromium 162 does it (TestStorageOverview, TestApplicationPanel). Left: storage buckets, trust tokens, and the events for indexedDB and caches. |
+| Styles panel in use, beside Chromium 162 | 2026-12-27 05:18 | n/a |  | Editing a value, adding a rule, forcing :hover, the class list and Computed with Show all, driven by the same clicks and keys in both browsers on a local page: text and pictures the same. The client hears of recalculated styles (CSS.computedStyleUpdated) when Chromium's does, which also shows the styles of running animations. The box model's sizes are exact. Not tried on the Mac. |
 | Target: a tab brought to the front | 2026-12-27 03:15 |  |  | Target.activateTarget shows the tab that is inspected, in its window, brought to the front; the Service workers panel needs it for its clients. Tested on the PC, not seen on Parallels or the Mac |
 | Target: workers and frames as targets | 2026-12-25 09:51 |  |  | Workers, worklets, service workers, frames of other sites and sandboxed frames are targets of their own on the client's one connection, attached by themselves and held until the tools let them go, as Chromium 162 answered to the same commands. Their requests and the Console, with evaluation in them, come in their own sessions. Shared workers aren't attached there either. Tools that are stuck hold up neither their tab nor other tools, and closing them frees their memory (tests on the PC with local pages). Left: a worker's web sockets are told to the page; breakpoints come with the Debugger; a far frame without scripts isn't held; not seen on Parallels or the Mac |
 | Web app manifest | 2026-12-27 03:14 | n/a |  | The Manifest view of the Application panel: the manifest read as Chromium 162 reads it, with its errors, installability, app id and icon; the answers for 98 local manifests are the same as Chromium's. Left: pictures in the view and the short name of the link need the Network and Sources parts. |
@@ -1677,6 +1683,8 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Range, nodes, events and selectors as in Chromium 162 | 2026-12-24 23:27 |  |  | Range, node and event rules follow Chromium 162's source: 55,679 of 59,572 of the public checks for Range and nodes passed before the last corrections. surroundContents, extractContents and deleteContents pass whole; events in shadow trees and slots that scripts fill (TestEventsInShadowTrees, TestSlots), slotchange, class lists, mutation records (TestNodeRules), selectors with namespaces, nodes that move between documents, and ARIA properties that hold elements (26 of 27 checks). Left: attribute namespaces, createElementNS and case rules, processing instructions' attributes, elementFromPoint in shadow trees. Not run on Parallels or the Mac. |
 | SVG values for scripts | 2026-12-24 22:51 |  |  | lengths, angles, numbers and lists of drawings work as in Chromium 162: svg/types 912 of the 916 tests that Chromium passes, 713 before. getBBox, getScreenCTM with transforms around the drawing, isPointInStroke with caps, joins and dashes. Left: CSS zoom, d as a CSS property. Not seen on the Mac |
 | Scripts in inserted markup | 2026-12-23 22:24 |  |  | innerHTML, insertAdjacentHTML, outerHTML and DOMParser no longer run the scripts in their markup, as in Chromium; new Text, Comment and DocumentFragment make nodes. Not run on the Mac yet |
+| Selection and animations in shadow trees; tasks never wait | 2026-12-27 05:18 | n/a |  | ShadowRoot.getSelection; CSS animations start in shadow trees; a page that posts more than 256 tasks of its own in one go no longer waits for itself forever. Left: selections across trees are cut to the tree. Not tried on the Mac. |
+| ShadowRoot.getSelection | 2026-12-27 03:34 | n/a | n/a | A shadow root has the selection as seen from its tree, compared with a local Chromium 162 (TestShadowSelection). Without it nothing unfolded in the developer tools' Event Listeners tab. Host tests only. |
 | Streams, fetch and XMLHttpRequest | 2026-12-22 21:37 |  | 2026-12-22 21:46 | Readable, writable and transform streams, compression, and request and response bodies follow the web standards, and an error status with an empty body no longer looks like a lost connection, the likely reason YouTube said it was offline when a video opened in place. 42 cases tested on the host, some against a real local server. A response still arrives whole, not piece by piece. On the M1 Pro: YouTube results, BBC News, GitHub and Google sign-in pages load through it; YouTube's in-place watch page not checked |
 | TextEncoder and TextDecoder | 2026-12-22 21:43 |  |  | Done in Go: decoding 625 KB takes under 1 ms on Windows, and took 4 s in script with the page frozen. All the web's encodings, characters split between two pieces, and invalid bytes as the standard says, fuzzed. Compiled for bare metal, not run there |
 | Trusted Types (require-trusted-types-for) wherever text becomes markup or script | 2026-12-25 01:24 |  |  | Attributes in other namespaces and of mixed case are taken as they are, as in Chromium, now that they mean nothing to HTML (TestOddAttributesDoNothing copies, moves and adopts them). innerHTML and its relatives, script texts and addresses, handlers, eval, timers and workers ask the policy; 2,636 of 2,651 of Chromium's own tests that it passes, and the Sanitizer 3,564 of 3,621. Not seen on Parallels or the Mac. Left: scoped registries; SVG animation |
@@ -1810,6 +1818,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | legends of fieldsets | 2026-12-27 03:16 | n/a |  | The top margin of a legend no longer moves it down; numbers of Chromium 162. A top border thicker than the legend does not center it yet. Not run on the Mac |
 | line breaks at hyphens | 2026-12-23 02:13 |  |  | Lines break after a hyphen between digits too (phone numbers), and an inline element's margin is no longer part of its box. ecstuning.com's phone number stays beside its icon; 'Sign In' wraps at 1280 px in Chrome too, on a page with the same styles. Not yet seen on the Mac |
 | line breaks by UAX #14 and line-break | 2026-12-24 22:03 | n/a |  | Words with other than ASCII characters break by Unicode's rules with ICU's changes for loose, normal, strict, Chinese and Japanese: Chromium's css-text-line-break-zh-cj-strict passes 51 of 51, from 23. Not run natively. Left: Thai, Lao, Khmer and Burmese need a dictionary |
+| line breaks by boxes in nowrap elements | 2026-12-27 06:15 | n/a |  | 58 cases measured in Chromium 162 come out the same. Not tried on the Mac. |
 | lists shared between layouts | 2026-12-24 02:59 | n/a |  | Lines and words are put together in lists that layouts hand on to each other. AP's saved copy allocates about 620 instead of 1250 MB in layout on the PC. Not measured on the Mac. |
 | lists, columns, tabs, counters and quotes | 2026-12-23 14:54 |  |  | Text is as wide as in Chrome to a fraction of a pixel, with its line breaks. In saved copies Wikipedia's Go article has 114 of 5,956 elements in another place than Chrome (5,582 before), GitHub 8 of 1,045, pkg.go.dev 193 of 5,177. Not yet seen on Parallels or the Mac |
 | margins that touch | 2026-12-23 02:54 |  |  | The margins of a box and of its first and last blocks become one, as in Chrome, and so do those of empty boxes: 24 boxes of a test page are where Chrome has them. What is bigger than the flex box it is centered in sticks out on both sides, as YouTube's clear-search button does. display: flow-root and space-evenly work. Tables have no spacing between cells and no rowspan yet. Seen on the PC only, not on the Mac |
@@ -2194,259 +2203,237 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 ## Platforms
 
-What macOS, a Linux desktop and Windows 11 provide, and whether godeep does. `yes`, `partial` or `no`. When the three are `yes`, godeep should be too. **On the Mac** is the day it was first seen working there; `yes` without a day is only in the code. Change a cell with `godev progress platform set CAPABILITY --godeep yes|partial|no --native YYYY-MM-DD`. The seed is `INSERT OR IGNORE`, so a set value stays.
+What macOS, a Linux desktop and Windows 11 provide, and whether godeep does. `yes`, `partial` or `no`. When the three are `yes`, godeep should be too. Change a cell with `godev progress platform set CAPABILITY --godeep yes|partial|no`. The seed is `INSERT OR IGNORE`, so a set value stays.
 
-Features that macOS and Linux both have: █ seen working on the Mac, ▓ in the code but not seen there, ▒ partial, ░ missing.
-
-| Area | Progress | On the Mac | Only in the code | Partial | Missing | Features |
+| Area | Capability | macOS | Linux | Windows 11 | GoDeep | Notes |
 |---|---|---|---|---|---|---|
-| accessibility | `██▓▓▓▓░░░░░░░░░░░░░░` | 1 | 2 | 0 | 7 | 10 |
-| apps | `██▓▓▓▓▒▒░░░░░░░░░░░░` | 2 | 3 | 2 | 11 | 18 |
-| boot | `████████▓▓▓▓▓▒▒▒▒▒░░` | 5 | 3 | 3 | 1 | 12 |
-| desktop | `██████████▓▓▓▓▒░░░░░` | 12 | 4 | 1 | 6 | 23 |
-| display | `███████████▓▓▓▒░░░░░` | 7 | 2 | 1 | 3 | 13 |
-| files | `████▓▒▒▒▒▒▒▒▒▒░░░░░░` | 4 | 2 | 9 | 7 | 22 |
-| hardware | `████████▓▓▓▓▒░░░░░░░` | 11 | 4 | 2 | 9 | 26 |
-| kernel | `████████▓▓▓▒▒▒▒░░░░░` | 6 | 3 | 3 | 4 | 16 |
-| keys | `█████████▒▒▒▒▒▒▒▒▒▒▒` | 3 | 0 | 4 | 0 | 7 |
-| media | `████████████████████` | 3 | 0 | 0 | 0 | 3 |
-| network | `████████▓▒▒▒▒░░░░░░░` | 7 | 1 | 4 | 6 | 18 |
-| power | `███████████▓▓▓▒▒▒▒▒▒` | 4 | 1 | 2 | 0 | 7 |
-| security | `▓▓▒▒▒▒░░░░░░░░░░░░░░` | 0 | 1 | 2 | 7 | 10 |
-| settings | `████▓▓▓▓▓▓▓▓▓▓▒▒░░░░` | 3 | 7 | 1 | 3 | 14 |
-| terminal | `███████▓▓▓▓▒▒▒▒▒░░░░` | 5 | 3 | 3 | 3 | 14 |
-| tray | `█████████████▓▓▓▓▒▒▒` | 8 | 2 | 2 | 0 | 12 |
-| all | `███████▓▓▓▓▒▒▒░░░░░░` | 81 | 38 | 39 | 67 | 225 |
-
-| Area | Capability | macOS | Linux | Windows 11 | GoDeep | On the Mac | Notes |
-|---|---|---|---|---|---|---|---|
-| accessibility | bigger pointer | yes | yes | yes | no |  |  |
-| accessibility | flash the screen for alerts | yes | yes | yes | no |  |  |
-| accessibility | high contrast | yes | yes | yes | no |  |  |
-| accessibility | larger text | yes | yes | yes | yes | 2026-12-17 |  |
-| accessibility | less motion | yes | yes | yes | no |  |  |
-| accessibility | move the pointer with the keyboard | yes | yes | yes | no |  |  |
-| accessibility | on-screen keyboard | yes | yes | yes | no |  |  |
-| accessibility | screen reader | yes | yes | yes | yes |  | Speaks windows, menus and notifications. A person has to judge it. |
-| accessibility | sticky and slow keys | yes | yes | yes | no |  |  |
-| accessibility | zoom the screen | yes | yes | yes | yes |  | Switches on and off on the Mac. A person has to look at it. |
-| apps | PDF viewer | yes | yes | yes | no |  |  |
-| apps | app store | yes | yes | yes | no |  | Every app is compiled in. |
-| apps | calculator | yes | yes | yes | partial |  | Cmd+Space does sums. No calculator window. |
-| apps | calendar with events | yes | yes | yes | no |  | The clock menu shows a month without events. |
-| apps | camera app | yes | yes | yes | yes | 2026-12-17 | Records film with sound. |
-| apps | clocks, alarms and timers | yes | yes | yes | no |  |  |
-| apps | contacts | yes | yes | partial | no |  |  |
-| apps | disk tool | yes | yes | yes | no |  |  |
-| apps | install and remove apps | yes | yes | yes | no |  |  |
-| apps | mail | yes | yes | yes | no |  | On hold until Gomium matches Chromium. |
-| apps | maps | yes | yes | partial | no |  |  |
-| apps | notes and documents | yes | yes | yes | yes |  | doc. Not recorded on the Mac. |
-| apps | photo library | yes | yes | yes | no |  |  |
-| apps | picture viewer | yes | yes | yes | yes |  | view and Files. Not recorded on the Mac. |
-| apps | sound recorder | yes | yes | yes | yes | 2026-12-17 | mic record. |
-| apps | task manager | yes | yes | yes | partial |  | top in the terminal. No window. |
-| apps | text and code editor | yes | yes | yes | yes |  | edit, with tabs, search and undo. Not recorded on the Mac. |
-| apps | weather | yes | yes | yes | no |  |  |
-| boot | boot screen with progress | yes | yes | yes | yes | 2026-12-09 | Logo and progress bar. |
-| boot | clock set from the internet | yes | yes | yes | yes | 2026-12-17 | Set over NTP within a minute of the start. |
-| boot | clock that keeps time while off | yes | yes | yes | partial |  | The hardware clock is read, but it was reset, so the date is wrong until NTP answers. |
-| boot | crash report after a restart | yes | yes | yes | yes |  | crash.txt holds a fatal error's text. Not seen on the Mac: crash fatal waits for a person there. |
-| boot | install a system update | yes | yes | yes | partial |  | A new version can be sent over the network or built on the machine. Nothing looks for updates. |
-| boot | installer | yes | yes | yes | no |  | GoDeep is put on the disk from a dev machine or from Linux. |
-| boot | recovery or safe start | yes | yes | yes | partial |  | A new version is tried once and the next start goes back to the stable one (Mac, 2026-12-20). There is no recovery screen to repair or reinstall from. |
-| boot | restart | yes | yes | yes | yes | 2026-12-20 | A clean restart through the power controller. |
-| boot | shut down | yes | yes | yes | yes |  | halt, the menu and the power button. The fixed power button hasn't been pressed on the Mac. |
-| boot | start from the internal disk | yes | yes | yes | yes | 2026-12-20 | GoBoot starts GoDeep from the Mac's own disk, beside macOS. |
-| boot | start-up services | yes | yes | yes | yes |  | A table in godeep.db says what starts, in which order. Not seen on the Mac yet. |
-| boot | system log | yes | yes | yes | yes | 2026-12-09 | dmesg, and log.txt and console.txt on the disk. |
-| desktop | accent color | yes | yes | yes | yes | 2026-12-21 |  |
-| desktop | app menu | yes | yes | yes | yes | 2026-12-17 | The system panel lists every app. |
-| desktop | change keyboard shortcuts | yes | yes | yes | yes |  | keybind, no window for it. Not recorded on the Mac. |
-| desktop | clipboard | yes | yes | yes | yes |  | Copy and paste, including the host clipboard when one is connected. |
-| desktop | clipboard history | yes | yes | yes | no |  |  |
-| desktop | dark mode | yes | yes | yes | yes | 2026-12-21 |  |
-| desktop | desktop widgets | yes | yes | yes | no |  |  |
-| desktop | dock or taskbar | yes | yes | yes | no |  | The menu bar shows workspaces and menus. There is no row of running apps. |
-| desktop | emoji picker | yes | yes | yes | no |  |  |
-| desktop | file manager | yes | yes | yes | yes | 2026-12-16 | The Files window (Cmd+E): volumes, folders, drag, trash with put back. Native 2026-12-16 23:47. |
-| desktop | icons on the desktop | yes | yes | yes | no |  |  |
-| desktop | keyboard backlight | yes | partial | no | partial |  | kbdlight and the battery menu. The 2021 function row has no backlight keys. Not confirmed on this boot. |
-| desktop | minimize, fill and full screen | yes | yes | yes | yes | 2026-12-23 |  |
-| desktop | move, resize and stack windows | yes | yes | yes | yes | 2026-12-17 | Dragging an edge by hand hasn't been recorded. |
-| desktop | right-click menus | yes | yes | yes | yes | 2026-12-21 |  |
-| desktop | screen recording | yes | yes | yes | yes | 2026-12-21 | H.264 film. |
-| desktop | screen saver | yes | yes | yes | no |  |  |
-| desktop | screenshots | yes | yes | yes | yes | 2026-12-16 | Whole screen and region. |
-| desktop | snap a window to half the screen | yes | yes | yes | yes |  | Not tried by hand on the Mac. |
-| desktop | switch windows with the keyboard | yes | yes | yes | yes |  | Cmd+Tab and Alt+Tab. Not recorded on the Mac. |
-| desktop | terminal | yes | yes | yes | yes | 2026-12-01 | The shell in a window. |
-| desktop | wallpaper | yes | yes | yes | yes | 2026-12-22 |  |
-| desktop | web browser | yes | yes | yes | partial |  | Gomium. It is not a full browser. |
-| desktop | workspaces | yes | yes | yes | yes | 2026-12-01 | Ten workspaces, from the bar or Super+number. |
-| display | Chinese, Japanese and Korean text | yes | yes | yes | no |  | No font for them in the system. Web pages bring their own. |
-| display | HDR | yes | yes | yes | no |  |  |
-| display | arrange and rotate monitors | yes | yes | yes | yes | 2026-12-17 |  |
-| display | choose the resolution | yes | yes | yes | yes | 2026-12-17 |  |
-| display | color emoji | yes | yes | yes | yes |  | Seen on Parallels, not recorded on the Mac. |
-| display | color profiles | yes | yes | yes | no |  |  |
-| display | install more fonts | yes | yes | yes | partial |  | A terminal font can be kept in godeep.db. No font manager. |
-| display | night color | yes | yes | yes | yes |  | Switches on and off on the Mac. A person has to look at the colors. |
-| display | second monitor as more space | yes | yes | yes | yes | 2026-12-17 |  |
-| display | second monitor with the same picture | yes | yes | yes | yes | 2026-12-16 |  |
-| display | size of everything and text size | yes | yes | yes | yes | 2026-12-17 |  |
-| display | smooth 120 Hz picture | yes | yes | yes | yes | 2026-12-16 | No tearing. |
-| display | smooth text | yes | yes | yes | yes | 2026-12-01 |  |
-| files | FAT disks | yes | yes | yes | yes | 2026-12-05 | Read and write. |
-| files | back up and restore the whole system | yes | yes | yes | no |  | Like Time Machine or Déjà Dup. |
-| files | copy, move, rename and delete | yes | yes | yes | yes | 2026-12-16 | In the Files window and the shell. |
-| files | default app for each file type | yes | yes | yes | partial |  | open picks the app by type. You can't change the choice. |
-| files | drag files between windows | yes | yes | yes | partial |  | Dragging inside one window works. Between two windows it isn't proven. |
-| files | edit partitions | yes | yes | yes | no |  |  |
-| files | eject a disk | yes | yes | yes | partial |  | umount in the shell, no button. |
-| files | encrypted disk | yes | yes | yes | no |  |  |
-| files | exFAT disks | yes | yes | yes | no |  | Most big USB sticks and SD cards use it. |
-| files | file system that survives a power cut | yes | yes | partial | partial |  | The main disk is FAT, which doesn't. The SQLite file system does, but isn't the main one. |
-| files | format a disk | yes | yes | yes | partial |  | Only GoDeep's own SQLite file system. |
-| files | free space on a disk | yes | yes | yes | yes |  | df for FAT disks. Not run on the Mac yet. |
-| files | make zip archives | yes | yes | yes | no |  |  |
-| files | network drives | yes | yes | yes | partial |  | mount9p mounts a 9P share. No SMB or NFS drives. |
-| files | open zip archives | yes | yes | yes | yes |  | unzip. Not run on the Mac yet. |
-| files | owners and permissions on files | yes | yes | yes | no |  |  |
-| files | quick preview of a file | yes | yes | partial | partial |  | Space shows text and pictures in the Files window, no other kinds. |
-| files | read and write the internal disk | yes | yes | yes | yes | 2026-12-05 | GoDeep's own partition only. It never touches macOS's. |
-| files | search inside files | yes | yes | yes | partial |  | grep and the code editor's search. Cmd+Space doesn't look inside files. |
-| files | symbolic links | yes | yes | yes | partial |  | Read on Linux disks. FAT can't hold them. |
-| files | trash with put back | yes | yes | yes | yes | 2026-12-16 |  |
-| files | what takes up space | yes | yes | yes | no |  | No du and no storage view. |
-| hardware | 3D graphics on the graphics chip | yes | yes | yes | partial |  | Compute jobs run on the Mac since 2026-12-14. The desktop and WebGL are still drawn by the processor. |
-| hardware | Bluetooth headphones | yes | yes | yes | no |  | No Bluetooth sound. |
-| hardware | Bluetooth keyboard | yes | yes | yes | yes |  | Same driver as the mouse. Not tried with a real one on record. |
-| hardware | Bluetooth mouse | yes | yes | yes | yes | 2026-12-17 | MX Master 3S. |
-| hardware | SD card reader | yes | yes | yes | yes |  | The driver is there. No card has been tried since the last fix. |
-| hardware | Thunderbolt devices | yes | yes | yes | no |  | The ports are found, but no device can be used. |
-| hardware | USB camera | yes | yes | yes | no |  | No driver. |
-| hardware | USB headset | yes | yes | yes | yes | 2026-12-16 | Sound both ways on a Jabra headset. |
-| hardware | USB keyboard and mouse | yes | yes | yes | yes |  | The driver is there. None has been plugged into the Mac yet. |
-| hardware | USB sticks and disks | yes | yes | yes | yes |  | The driver is there. None has been plugged into the Mac yet. |
-| hardware | automatic brightness | yes | yes | yes | no |  | The light sensor starts, but reads 0 lux. |
-| hardware | built-in camera | yes | yes | yes | yes | 2026-12-16 | 1080p. |
-| hardware | built-in keyboard | yes | yes | yes | yes | 2026-11-26 |  |
-| hardware | fingerprint reader | yes | yes | yes | no |  | Left out on purpose: it needs the Secure Enclave, which also guards macOS. |
-| hardware | game controllers | yes | yes | yes | no |  | They are recognized by name in a Bluetooth scan, nothing more. |
-| hardware | headphone jack | yes | yes | yes | yes | 2026-12-16 | TestHeadphones. A person hasn't listened yet. |
-| hardware | microphone | yes | yes | yes | yes | 2026-12-15 | With level and mute. |
-| hardware | monitor over HDMI | yes | yes | yes | yes | 2026-12-16 | Up to 2560x1440 at 60 Hz seen, with sound sent. |
-| hardware | monitor over USB-C | yes | yes | yes | no |  |  |
-| hardware | printing | yes | yes | yes | no |  |  |
-| hardware | scanning | yes | yes | yes | no |  |  |
-| hardware | speakers | yes | yes | yes | yes | 2026-12-15 | All six. |
-| hardware | trackpad | yes | yes | yes | yes | 2026-12-17 | Pointer, two-finger scroll and right-click. |
-| hardware | trackpad gestures | yes | yes | yes | partial |  | No pinch, and no three-finger swipe between workspaces. |
-| hardware | video decoding in hardware | yes | yes | yes | yes | 2026-12-16 | H.264, H.265 and VP9. |
-| hardware | video encoding in hardware | yes | yes | yes | yes | 2026-12-16 | H.264. |
-| kernel | a busy program can't freeze the rest | yes | yes | yes | yes | 2026-12-15 | 10 ms time slices from the timer interrupt. |
-| kernel | a crashing app doesn't stop the others | yes | yes | yes | yes |  | A fault or panic ends only its own program. A library's own goroutine or a fatal runtime error still stops everything. |
-| kernel | add a driver without rebuilding | yes | yes | yes | no |  | Every driver is compiled into the image. |
-| kernel | force quit any program | yes | yes | yes | partial |  | kill works at the program's next blocking call (TestKill). Go can't stop a goroutine that never makes one. |
-| kernel | limits on memory, time and files for a program | yes | yes | yes | yes |  | restrict: memory, time, goroutines, network, volumes. Not recorded on the Mac. |
-| kernel | memory protection between programs | yes | yes | yes | partial |  | Go's memory safety stands in for hardware protection. All programs share one address space, by design. |
-| kernel | pipes between programs | yes | yes | yes | yes |  | Shell pipelines. Not recorded on the Mac on their own. |
-| kernel | processor sleeps when idle | yes | yes | yes | yes | 2026-12-15 | Every core sleeps until an interrupt. |
-| kernel | processor speed follows the load | yes | yes | yes | yes | 2026-12-16 | 2 to 3 GHz, 25 ms after work begins. |
-| kernel | program priorities | yes | yes | yes | no |  | Nothing like nice. |
-| kernel | run many programs at once | yes | yes | yes | yes | 2026-12-17 | TestSpawn. Each program is a group of goroutines. |
-| kernel | run programs made elsewhere | yes | yes | yes | partial |  | Programs are compiled into the image. WebAssembly programs run too. |
-| kernel | swap to disk | yes | yes | yes | no |  | When memory runs out, there is nowhere to put it. |
-| kernel | use all the memory | yes | yes | yes | yes | 2026-12-23 | The heap gets all memory that nothing has reserved. |
-| kernel | use every processor core | yes | yes | yes | yes | 2026-12-04 | 10 of 10 cores. |
-| kernel | virtual machines | yes | yes | yes | no |  | macOS and Linux both have a hypervisor built in. |
-| keys | brightness keys | yes | yes | yes | yes | 2026-12-16 | F1 and F2 set the panel's backlight; the user reported on 2026-12-16 that they work. Fn keeps them as F-keys. |
-| keys | dictation key | yes | partial | yes | no |  | F5 opens the microphone's settings. The microphones work (2026-12-15 19:24), but nothing turns speech into text. |
-| keys | fn chooses F-keys | yes | partial | no | yes |  | Fn held leaves F1–F12 as F-keys and turns the arrows into home, end and page. macOS does this; Windows does not. |
-| keys | media next | yes | yes | yes | partial |  | F9 calls the player. The player was not in the 2026-12-15 image. MP3 playback via play was heard on that boot. |
-| keys | media play pause | yes | yes | yes | partial |  | F8 calls the player. The player was not in the 2026-12-15 image. MP3 playback via play was heard on that boot. |
-| keys | media previous | yes | yes | yes | partial |  | F7 calls the player. The player was not in the 2026-12-15 image. MP3 playback via play was heard on that boot. |
-| keys | search | yes | yes | yes | yes | 2026-12-16 | Cmd+Space or F4: apps, files and sums. Native 2026-12-16 23:40 for apps; a file hit hasn't been seen in the window yet. |
-| keys | volume keys | yes | yes | yes | partial |  | F11 and F12 change the software volume. The keys were not in the 2026-12-15 image. MP3 playback via play was heard on that boot. |
-| keys | window overview | yes | yes | yes | yes | 2026-12-16 | Ctrl+Up or F3: every window live, and the workspaces. Native 2026-12-16 23:47. |
-| media | media player | yes | yes | yes | yes | 2026-12-21 | Music and films in one player, with YouTube's controls. |
-| media | music playback | yes | yes | yes | yes | 2026-12-15 | play /Volumes/GODEEPDATA/Far.mp3 was heard on the Mac on 2026-12-15 05:24 (4m58s, completed). Far-2.mp3 was cut off by a reboot. The player command uses the same card and was not in that image. |
-| media | video playback | yes | yes | yes | yes | 2026-12-16 | H.264 in MP4, decoded by the Mac's own decoder at 1080p60, paced by the sound. Native 2026-12-16 16:17. H.265 and VP9 take the same path; WebM and MKV don't play. |
-| network | IPv6 | yes | yes | yes | no |  | Only for the machine itself. |
-| network | VPN | yes | yes | yes | partial |  | Tailscale is built in and reached the sign-in step. No other VPN. |
-| network | automatic address | yes | yes | yes | yes | 2026-12-05 | DHCP. |
-| network | be seen and used from another computer | yes | yes | yes | yes | 2026-12-23 | The desktop is watched and typed on over the network. |
-| network | company Wi-Fi with a user name | yes | yes | yes | no |  | WPA enterprise. Settings says it can't join. |
-| network | find computers nearby | yes | yes | yes | partial |  | Finds other GoDeeps only, not printers or shares. |
-| network | firewall | yes | yes | yes | no |  | focus blocks chosen sites, but nothing filters what comes in. |
-| network | fixed address and own DNS | yes | yes | yes | yes | 2026-12-17 | For each network. |
-| network | join Wi-Fi | yes | yes | yes | yes | 2026-12-17 |  |
-| network | log in from another computer | yes | yes | yes | yes | 2026-12-20 | SSH. |
-| network | log in to another computer | yes | yes | yes | yes |  | ssh, with known servers. Not run on the Mac yet. |
-| network | pair Bluetooth devices | yes | yes | yes | yes | 2026-12-05 |  |
-| network | proxy settings | yes | yes | yes | no |  |  |
-| network | rejoin known networks | yes | yes | yes | yes | 2026-12-17 | About 8 seconds from the start. |
-| network | send files over Bluetooth | yes | yes | yes | no |  |  |
-| network | share files with other computers | yes | yes | yes | partial |  | SFTP and GoShare. No shared folder that other systems see. |
-| network | share the connection as a hotspot | yes | yes | yes | no |  |  |
-| network | wired network | yes | yes | yes | partial |  | A USB-C cable to another computer works. USB Ethernet adapters haven't been tried. |
-| power | battery health | yes | yes | partial | yes | 2026-12-17 | 81%, 482 cycles, as Linux reads it. |
-| power | energy use by app | yes | yes | yes | partial |  | top shows processor time by program, not energy. |
-| power | keep awake | yes | yes | partial | yes |  | caffeinate. Not recorded on the Mac. |
-| power | low power and high power modes | yes | yes | yes | yes | 2026-12-17 |  |
-| power | screen off when idle | yes | yes | yes | yes | 2026-12-17 |  |
-| power | sleep when the lid closes | yes | yes | yes | partial |  | The screen goes off and the processor slows (seen on 2026-12-17). It isn't a real sleep, so the battery keeps draining. |
-| power | stop charging at 80 percent | yes | yes | partial | yes | 2026-12-17 | The limit is set and read back. Nobody has watched a charge stop there. |
-| security | ask before changing the system | yes | yes | yes | no |  | Any program you start can change settings. |
-| security | ask before using camera or microphone | yes | yes | yes | no |  | Only web pages are asked about. |
-| security | keep an app in a sandbox | yes | yes | yes | yes |  | Programs get only the capabilities they are handed; restrict narrows them. Not recorded on the Mac. |
-| security | limits for children | yes | yes | yes | partial |  | focus blocks sites for a time. No screen time or child accounts. |
-| security | lock screen | yes | yes | yes | no |  |  |
-| security | only run signed software | yes | yes | yes | no |  |  |
-| security | password store | yes | yes | yes | partial |  | Gomium keeps site passwords encrypted on Windows. On the Mac there is no hardware key for it. |
-| security | password to log in | yes | yes | yes | no |  |  |
-| security | secure boot | yes | yes | yes | no |  |  |
-| security | user accounts | yes | yes | yes | no |  | One person, no users. |
-| settings | about this computer | yes | yes | yes | yes | 2026-12-23 |  |
-| settings | choose the microphone | yes | yes | yes | yes |  | Not recorded on the Mac with a headset. |
-| settings | choose the sound output | yes | yes | yes | partial |  | Speakers, headphones and HDMI are there. HDMI in the player hasn't been run. |
-| settings | choose what starts at login | yes | yes | yes | yes |  | startup, no window for it. Not seen on the Mac yet. |
-| settings | key repeat | yes | yes | yes | yes |  | Not tested on the Mac. |
-| settings | keyboard layouts | yes | yes | yes | yes |  | US, German, French, Spanish. Not tested on the Mac. |
-| settings | natural scrolling | yes | yes | yes | yes |  | The setting is saved on the Mac. Which way the page moves needs a person. |
-| settings | online accounts | yes | yes | yes | no |  | No place for mail, calendar or cloud accounts. |
-| settings | pointer and scroll speed | yes | yes | yes | yes |  | Not tested on the Mac. |
-| settings | settings app | yes | yes | yes | yes | 2026-12-17 | 12 panes. |
-| settings | system language | yes | yes | yes | no |  | English only. |
-| settings | tap to click | yes | yes | yes | yes |  | The setting is saved. Tapping hasn't been confirmed on the Mac. |
-| settings | time zone and clock format | yes | yes | yes | yes | 2026-12-23 | Changing the zone hasn't been tried on the Mac. |
-| settings | type Chinese, Japanese and Korean | yes | yes | yes | no |  |  |
-| terminal | C compiler | yes | yes | partial | no |  |  |
-| terminal | Python or another script language | yes | yes | partial | no |  | Shell scripts only. |
-| terminal | SQLite | yes | yes | partial | yes | 2026-12-05 |  |
-| terminal | build programs | yes | yes | yes | yes | 2026-12-16 | Go only. |
-| terminal | download from a web address | yes | yes | yes | yes |  | curl and get. Not recorded on the Mac on their own. |
-| terminal | find what makes a program slow | yes | yes | yes | yes | 2026-12-23 | pprof and top. |
-| terminal | git | yes | yes | partial | yes | 2026-12-21 | clone and log on the Mac; merge and pull not yet. |
-| terminal | history and tab completion | yes | yes | yes | yes |  | Not recorded on the Mac on their own. |
-| terminal | manual pages | yes | yes | partial | partial |  | help lists every command with one line of usage. |
-| terminal | run something at a set time | yes | yes | yes | no |  | Like cron or launchd. |
-| terminal | several terminals | yes | yes | yes | yes | 2026-12-01 |  |
-| terminal | shell with scripts | yes | yes | yes | yes |  | A Bash-like shell. Scripts aren't recorded on the Mac on their own. |
-| terminal | the usual file commands | yes | yes | yes | partial |  | ls, cp, mv, rm, mkdir, cat. No ln, chmod, touch, du or tar. |
-| terminal | the usual text commands | yes | yes | partial | partial |  | grep, sort, head, tail, wc, less. No sed, awk, find, cut, tr or diff. |
-| tray | battery | yes | yes | yes | yes | 2026-12-05 | Percent, charge and lid, from the SMC when it is up. |
-| tray | bluetooth menu | yes | yes | yes | partial |  | Connects and disconnects devices. What a click does passes TestBluetooth; clicking the menu itself needs a person. |
-| tray | calendar | yes | yes | yes | yes |  | The clock menu draws the month, Monday first, with today marked. |
-| tray | clock | yes | yes | yes | yes | 2026-12-17 | The bar draws the time. Clicking it opens the clock menu. |
-| tray | do not disturb | yes | yes | yes | yes | 2026-12-21 | F6 toggles quiet, which holds back banners and is kept in godeep.db. |
-| tray | mute | yes | yes | yes | yes | 2026-12-21 | In the volume menu and on F10, kept in godeep.db. |
-| tray | network menu | yes | yes | yes | partial |  | Lists the networks in range and joins them. What a click does passes TestWiFi; clicking the menu itself needs a person. |
-| tray | notifications | yes | yes | yes | yes | 2026-12-16 | Banners, and a list in the clock's menu, kept in godeep.db. Native 2026-12-16 23:40. Clicking one isn't tested. |
-| tray | now playing | yes | yes | yes | yes | 2026-12-17 | A player pill while something is loaded. Seen in pictures of the 2026-12-17 boot. |
-| tray | power menu | yes | yes | yes | yes |  | Shut down, restart, and leave the desktop. |
-| tray | tray icons | yes | yes | yes | yes | 2026-12-21 | Pills for godeep's own devices. Other programs cannot add an icon. |
-| tray | volume | yes | yes | yes | yes | 2026-12-21 | The menu, the keys and the Sound pane share one level, kept in godeep.db. |
+| accessibility | bigger pointer | yes | yes | yes | no |  |
+| accessibility | flash the screen for alerts | yes | yes | yes | no |  |
+| accessibility | high contrast | yes | yes | yes | no |  |
+| accessibility | larger text | yes | yes | yes | yes |  |
+| accessibility | less motion | yes | yes | yes | no |  |
+| accessibility | move the pointer with the keyboard | yes | yes | yes | no |  |
+| accessibility | on-screen keyboard | yes | yes | yes | no |  |
+| accessibility | screen reader | yes | yes | yes | yes | Speaks windows, menus and notifications. A person has to judge it. |
+| accessibility | sticky and slow keys | yes | yes | yes | no |  |
+| accessibility | zoom the screen | yes | yes | yes | yes | Switches on and off on the Mac. A person has to look at it. |
+| apps | PDF viewer | yes | yes | yes | no |  |
+| apps | app store | yes | yes | yes | no | Every app is compiled in. |
+| apps | calculator | yes | yes | yes | partial | Cmd+Space does sums. No calculator window. |
+| apps | calendar with events | yes | yes | yes | no | The clock menu shows a month without events. |
+| apps | camera app | yes | yes | yes | yes | Records film with sound. |
+| apps | clocks, alarms and timers | yes | yes | yes | no |  |
+| apps | contacts | yes | yes | partial | no |  |
+| apps | disk tool | yes | yes | yes | no |  |
+| apps | install and remove apps | yes | yes | yes | no |  |
+| apps | mail | yes | yes | yes | no | On hold until Gomium matches Chromium. |
+| apps | maps | yes | yes | partial | no |  |
+| apps | notes and documents | yes | yes | yes | yes | doc. Not recorded on the Mac. |
+| apps | photo library | yes | yes | yes | no |  |
+| apps | picture viewer | yes | yes | yes | yes | view and Files. Not recorded on the Mac. |
+| apps | sound recorder | yes | yes | yes | yes | mic record. |
+| apps | task manager | yes | yes | yes | partial | top in the terminal. No window. |
+| apps | text and code editor | yes | yes | yes | yes | edit, with tabs, search and undo. Not recorded on the Mac. |
+| apps | weather | yes | yes | yes | no |  |
+| boot | boot screen with progress | yes | yes | yes | yes | Logo and progress bar. |
+| boot | clock set from the internet | yes | yes | yes | yes | Set over NTP within a minute of the start. |
+| boot | clock that keeps time while off | yes | yes | yes | partial | The hardware clock is read, but it was reset, so the date is wrong until NTP answers. |
+| boot | crash report after a restart | yes | yes | yes | yes | crash.txt holds a fatal error's text. Not seen on the Mac: crash fatal waits for a person there. |
+| boot | install a system update | yes | yes | yes | partial | A new version can be sent over the network or built on the machine. Nothing looks for updates. |
+| boot | installer | yes | yes | yes | no | GoDeep is put on the disk from a dev machine or from Linux. |
+| boot | recovery or safe start | yes | yes | yes | partial | A new version is tried once and the next start goes back to the stable one (Mac, 2026-12-20). There is no recovery screen to repair or reinstall from. |
+| boot | restart | yes | yes | yes | yes | A clean restart through the power controller. |
+| boot | shut down | yes | yes | yes | yes | halt, the menu and the power button. The fixed power button hasn't been pressed on the Mac. |
+| boot | start from the internal disk | yes | yes | yes | yes | GoBoot starts GoDeep from the Mac's own disk, beside macOS. |
+| boot | start-up services | yes | yes | yes | yes | A table in godeep.db says what starts, in which order. Not seen on the Mac yet. |
+| boot | system log | yes | yes | yes | yes | dmesg, and log.txt and console.txt on the disk. |
+| desktop | accent color | yes | yes | yes | yes |  |
+| desktop | app menu | yes | yes | yes | yes | The system panel lists every app. |
+| desktop | change keyboard shortcuts | yes | yes | yes | yes | keybind, no window for it. Not recorded on the Mac. |
+| desktop | clipboard | yes | yes | yes | yes | Copy and paste, including the host clipboard when one is connected. |
+| desktop | clipboard history | yes | yes | yes | no |  |
+| desktop | dark mode | yes | yes | yes | yes |  |
+| desktop | desktop widgets | yes | yes | yes | no |  |
+| desktop | dock or taskbar | yes | yes | yes | no | The menu bar shows workspaces and menus. There is no row of running apps. |
+| desktop | emoji picker | yes | yes | yes | no |  |
+| desktop | file manager | yes | yes | yes | yes | The Files window (Cmd+E): volumes, folders, drag, trash with put back. Native 2026-12-16 23:47. |
+| desktop | icons on the desktop | yes | yes | yes | no |  |
+| desktop | keyboard backlight | yes | partial | no | partial | kbdlight and the battery menu. The 2021 function row has no backlight keys. Not confirmed on this boot. |
+| desktop | minimize, fill and full screen | yes | yes | yes | yes |  |
+| desktop | move, resize and stack windows | yes | yes | yes | yes | Dragging an edge by hand hasn't been recorded. |
+| desktop | right-click menus | yes | yes | yes | yes |  |
+| desktop | screen recording | yes | yes | yes | yes | H.264 film. |
+| desktop | screen saver | yes | yes | yes | no |  |
+| desktop | screenshots | yes | yes | yes | yes | Whole screen and region. |
+| desktop | snap a window to half the screen | yes | yes | yes | yes | Not tried by hand on the Mac. |
+| desktop | switch windows with the keyboard | yes | yes | yes | yes | Cmd+Tab and Alt+Tab. Not recorded on the Mac. |
+| desktop | terminal | yes | yes | yes | yes | The shell in a window. |
+| desktop | wallpaper | yes | yes | yes | yes |  |
+| desktop | web browser | yes | yes | yes | partial | Gomium. It is not a full browser. |
+| desktop | workspaces | yes | yes | yes | yes | Ten workspaces, from the bar or Super+number. |
+| display | Chinese, Japanese and Korean text | yes | yes | yes | no | No font for them in the system. Web pages bring their own. |
+| display | HDR | yes | yes | yes | no |  |
+| display | arrange and rotate monitors | yes | yes | yes | yes |  |
+| display | choose the resolution | yes | yes | yes | yes |  |
+| display | color emoji | yes | yes | yes | yes | Seen on Parallels, not recorded on the Mac. |
+| display | color profiles | yes | yes | yes | no |  |
+| display | install more fonts | yes | yes | yes | partial | A terminal font can be kept in godeep.db. No font manager. |
+| display | night color | yes | yes | yes | yes | Switches on and off on the Mac. A person has to look at the colors. |
+| display | second monitor as more space | yes | yes | yes | yes |  |
+| display | second monitor with the same picture | yes | yes | yes | yes |  |
+| display | size of everything and text size | yes | yes | yes | yes |  |
+| display | smooth 120 Hz picture | yes | yes | yes | yes | No tearing. |
+| display | smooth text | yes | yes | yes | yes |  |
+| files | FAT disks | yes | yes | yes | yes | Read and write. |
+| files | back up and restore the whole system | yes | yes | yes | no | Like Time Machine or Déjà Dup. |
+| files | copy, move, rename and delete | yes | yes | yes | yes | In the Files window and the shell. |
+| files | default app for each file type | yes | yes | yes | partial | open picks the app by type. You can't change the choice. |
+| files | drag files between windows | yes | yes | yes | partial | Dragging inside one window works. Between two windows it isn't proven. |
+| files | edit partitions | yes | yes | yes | no |  |
+| files | eject a disk | yes | yes | yes | partial | umount in the shell, no button. |
+| files | encrypted disk | yes | yes | yes | no |  |
+| files | exFAT disks | yes | yes | yes | no | Most big USB sticks and SD cards use it. |
+| files | file system that survives a power cut | yes | yes | partial | partial | The main disk is FAT, which doesn't. The SQLite file system does, but isn't the main one. |
+| files | format a disk | yes | yes | yes | partial | Only GoDeep's own SQLite file system. |
+| files | free space on a disk | yes | yes | yes | yes | df for FAT disks. Not run on the Mac yet. |
+| files | make zip archives | yes | yes | yes | no |  |
+| files | network drives | yes | yes | yes | partial | mount9p mounts a 9P share. No SMB or NFS drives. |
+| files | open zip archives | yes | yes | yes | yes | unzip. Not run on the Mac yet. |
+| files | owners and permissions on files | yes | yes | yes | no |  |
+| files | quick preview of a file | yes | yes | partial | partial | Space shows text and pictures in the Files window, no other kinds. |
+| files | read and write the internal disk | yes | yes | yes | yes | GoDeep's own partition only. It never touches macOS's. |
+| files | search inside files | yes | yes | yes | partial | grep and the code editor's search. Cmd+Space doesn't look inside files. |
+| files | symbolic links | yes | yes | yes | partial | Read on Linux disks. FAT can't hold them. |
+| files | trash with put back | yes | yes | yes | yes |  |
+| files | what takes up space | yes | yes | yes | no | No du and no storage view. |
+| hardware | 3D graphics on the graphics chip | yes | yes | yes | partial | Compute jobs run on the Mac since 2026-12-14. The desktop and WebGL are still drawn by the processor. |
+| hardware | Bluetooth headphones | yes | yes | yes | no | No Bluetooth sound. |
+| hardware | Bluetooth keyboard | yes | yes | yes | yes | Same driver as the mouse. Not tried with a real one on record. |
+| hardware | Bluetooth mouse | yes | yes | yes | yes | MX Master 3S. |
+| hardware | SD card reader | yes | yes | yes | yes | The driver is there. No card has been tried since the last fix. |
+| hardware | Thunderbolt devices | yes | yes | yes | no | The ports are found, but no device can be used. |
+| hardware | USB camera | yes | yes | yes | no | No driver. |
+| hardware | USB headset | yes | yes | yes | yes | Sound both ways on a Jabra headset. |
+| hardware | USB keyboard and mouse | yes | yes | yes | yes | The driver is there. None has been plugged into the Mac yet. |
+| hardware | USB sticks and disks | yes | yes | yes | yes | The driver is there. None has been plugged into the Mac yet. |
+| hardware | automatic brightness | yes | yes | yes | no | The light sensor starts, but reads 0 lux. |
+| hardware | built-in camera | yes | yes | yes | yes | 1080p. |
+| hardware | built-in keyboard | yes | yes | yes | yes |  |
+| hardware | fingerprint reader | yes | yes | yes | no | Left out on purpose: it needs the Secure Enclave, which also guards macOS. |
+| hardware | game controllers | yes | yes | yes | no | They are recognized by name in a Bluetooth scan, nothing more. |
+| hardware | headphone jack | yes | yes | yes | yes | TestHeadphones. A person hasn't listened yet. |
+| hardware | microphone | yes | yes | yes | yes | With level and mute. |
+| hardware | monitor over HDMI | yes | yes | yes | yes | Up to 2560x1440 at 60 Hz seen, with sound sent. |
+| hardware | monitor over USB-C | yes | yes | yes | no |  |
+| hardware | printing | yes | yes | yes | no |  |
+| hardware | scanning | yes | yes | yes | no |  |
+| hardware | speakers | yes | yes | yes | yes | All six. |
+| hardware | trackpad | yes | yes | yes | yes | Pointer, two-finger scroll and right-click. |
+| hardware | trackpad gestures | yes | yes | yes | partial | No pinch, and no three-finger swipe between workspaces. |
+| hardware | video decoding in hardware | yes | yes | yes | yes | H.264, H.265 and VP9. |
+| hardware | video encoding in hardware | yes | yes | yes | yes | H.264. |
+| kernel | a busy program can't freeze the rest | yes | yes | yes | yes | 10 ms time slices from the timer interrupt. |
+| kernel | a crashing app doesn't stop the others | yes | yes | yes | yes | A fault or panic ends only its own program. A library's own goroutine or a fatal runtime error still stops everything. |
+| kernel | add a driver without rebuilding | yes | yes | yes | no | Every driver is compiled into the image. |
+| kernel | force quit any program | yes | yes | yes | partial | kill works at the program's next blocking call (TestKill). Go can't stop a goroutine that never makes one. |
+| kernel | limits on memory, time and files for a program | yes | yes | yes | yes | restrict: memory, time, goroutines, network, volumes. Not recorded on the Mac. |
+| kernel | memory protection between programs | yes | yes | yes | partial | Go's memory safety stands in for hardware protection. All programs share one address space, by design. |
+| kernel | pipes between programs | yes | yes | yes | yes | Shell pipelines. Not recorded on the Mac on their own. |
+| kernel | processor sleeps when idle | yes | yes | yes | yes | Every core sleeps until an interrupt. |
+| kernel | processor speed follows the load | yes | yes | yes | yes | 2 to 3 GHz, 25 ms after work begins. |
+| kernel | program priorities | yes | yes | yes | no | Nothing like nice. |
+| kernel | run many programs at once | yes | yes | yes | yes | TestSpawn. Each program is a group of goroutines. |
+| kernel | run programs made elsewhere | yes | yes | yes | partial | Programs are compiled into the image. WebAssembly programs run too. |
+| kernel | swap to disk | yes | yes | yes | no | When memory runs out, there is nowhere to put it. |
+| kernel | use all the memory | yes | yes | yes | yes | The heap gets all memory that nothing has reserved. |
+| kernel | use every processor core | yes | yes | yes | yes | 10 of 10 cores. |
+| kernel | virtual machines | yes | yes | yes | no | macOS and Linux both have a hypervisor built in. |
+| keys | brightness keys | yes | yes | yes | yes | F1 and F2 set the panel's backlight; the user reported on 2026-12-16 that they work. Fn keeps them as F-keys. |
+| keys | dictation key | yes | partial | yes | no | F5 opens the microphone's settings. The microphones work (2026-12-15 19:24), but nothing turns speech into text. |
+| keys | fn chooses F-keys | yes | partial | no | yes | Fn held leaves F1–F12 as F-keys and turns the arrows into home, end and page. macOS does this; Windows does not. |
+| keys | media next | yes | yes | yes | partial | F9 calls the player. The player was not in the 2026-12-15 image. MP3 playback via play was heard on that boot. |
+| keys | media play pause | yes | yes | yes | partial | F8 calls the player. The player was not in the 2026-12-15 image. MP3 playback via play was heard on that boot. |
+| keys | media previous | yes | yes | yes | partial | F7 calls the player. The player was not in the 2026-12-15 image. MP3 playback via play was heard on that boot. |
+| keys | search | yes | yes | yes | yes | Cmd+Space or F4: apps, files and sums. Native 2026-12-16 23:40 for apps; a file hit hasn't been seen in the window yet. |
+| keys | volume keys | yes | yes | yes | partial | F11 and F12 change the software volume. The keys were not in the 2026-12-15 image. MP3 playback via play was heard on that boot. |
+| keys | window overview | yes | yes | yes | yes | Ctrl+Up or F3: every window live, and the workspaces. Native 2026-12-16 23:47. |
+| media | media player | yes | yes | yes | yes | Music and films in one player, with YouTube's controls. |
+| media | music playback | yes | yes | yes | yes | play /Volumes/GODEEPDATA/Far.mp3 was heard on the Mac on 2026-12-15 05:24 (4m58s, completed). Far-2.mp3 was cut off by a reboot. The player command uses the same card and was not in that image. |
+| media | video playback | yes | yes | yes | yes | H.264 in MP4, decoded by the Mac's own decoder at 1080p60, paced by the sound. Native 2026-12-16 16:17. H.265 and VP9 take the same path; WebM and MKV don't play. |
+| network | IPv6 | yes | yes | yes | no | Only for the machine itself. |
+| network | VPN | yes | yes | yes | partial | Tailscale is built in and reached the sign-in step. No other VPN. |
+| network | automatic address | yes | yes | yes | yes | DHCP. |
+| network | be seen and used from another computer | yes | yes | yes | yes | The desktop is watched and typed on over the network. |
+| network | company Wi-Fi with a user name | yes | yes | yes | no | WPA enterprise. Settings says it can't join. |
+| network | find computers nearby | yes | yes | yes | partial | Finds other GoDeeps only, not printers or shares. |
+| network | firewall | yes | yes | yes | no | focus blocks chosen sites, but nothing filters what comes in. |
+| network | fixed address and own DNS | yes | yes | yes | yes | For each network. |
+| network | join Wi-Fi | yes | yes | yes | yes |  |
+| network | log in from another computer | yes | yes | yes | yes | SSH. |
+| network | log in to another computer | yes | yes | yes | yes | ssh, with known servers. Not run on the Mac yet. |
+| network | pair Bluetooth devices | yes | yes | yes | yes |  |
+| network | proxy settings | yes | yes | yes | no |  |
+| network | rejoin known networks | yes | yes | yes | yes | About 8 seconds from the start. |
+| network | send files over Bluetooth | yes | yes | yes | no |  |
+| network | share files with other computers | yes | yes | yes | partial | SFTP and GoShare. No shared folder that other systems see. |
+| network | share the connection as a hotspot | yes | yes | yes | no |  |
+| network | wired network | yes | yes | yes | partial | A USB-C cable to another computer works. USB Ethernet adapters haven't been tried. |
+| power | battery health | yes | yes | partial | yes | 81%, 482 cycles, as Linux reads it. |
+| power | energy use by app | yes | yes | yes | partial | top shows processor time by program, not energy. |
+| power | keep awake | yes | yes | partial | yes | caffeinate. Not recorded on the Mac. |
+| power | low power and high power modes | yes | yes | yes | yes |  |
+| power | screen off when idle | yes | yes | yes | yes |  |
+| power | sleep when the lid closes | yes | yes | yes | partial | The screen goes off and the processor slows (seen on 2026-12-17). It isn't a real sleep, so the battery keeps draining. |
+| power | stop charging at 80 percent | yes | yes | partial | yes | The limit is set and read back. Nobody has watched a charge stop there. |
+| security | ask before changing the system | yes | yes | yes | no | Any program you start can change settings. |
+| security | ask before using camera or microphone | yes | yes | yes | no | Only web pages are asked about. |
+| security | keep an app in a sandbox | yes | yes | yes | yes | Programs get only the capabilities they are handed; restrict narrows them. Not recorded on the Mac. |
+| security | limits for children | yes | yes | yes | partial | focus blocks sites for a time. No screen time or child accounts. |
+| security | lock screen | yes | yes | yes | no |  |
+| security | only run signed software | yes | yes | yes | no |  |
+| security | password store | yes | yes | yes | partial | Gomium keeps site passwords encrypted on Windows. On the Mac there is no hardware key for it. |
+| security | password to log in | yes | yes | yes | no |  |
+| security | secure boot | yes | yes | yes | no |  |
+| security | user accounts | yes | yes | yes | no | One person, no users. |
+| settings | about this computer | yes | yes | yes | yes |  |
+| settings | choose the microphone | yes | yes | yes | yes | Not recorded on the Mac with a headset. |
+| settings | choose the sound output | yes | yes | yes | partial | Speakers, headphones and HDMI are there. HDMI in the player hasn't been run. |
+| settings | choose what starts at login | yes | yes | yes | yes | startup, no window for it. Not seen on the Mac yet. |
+| settings | key repeat | yes | yes | yes | yes | Not tested on the Mac. |
+| settings | keyboard layouts | yes | yes | yes | yes | US, German, French, Spanish. Not tested on the Mac. |
+| settings | natural scrolling | yes | yes | yes | yes | The setting is saved on the Mac. Which way the page moves needs a person. |
+| settings | online accounts | yes | yes | yes | no | No place for mail, calendar or cloud accounts. |
+| settings | pointer and scroll speed | yes | yes | yes | yes | Not tested on the Mac. |
+| settings | settings app | yes | yes | yes | yes | 12 panes. |
+| settings | system language | yes | yes | yes | no | English only. |
+| settings | tap to click | yes | yes | yes | yes | The setting is saved. Tapping hasn't been confirmed on the Mac. |
+| settings | time zone and clock format | yes | yes | yes | yes | Changing the zone hasn't been tried on the Mac. |
+| settings | type Chinese, Japanese and Korean | yes | yes | yes | no |  |
+| terminal | C compiler | yes | yes | partial | no |  |
+| terminal | Python or another script language | yes | yes | partial | no | Shell scripts only. |
+| terminal | SQLite | yes | yes | partial | yes |  |
+| terminal | build programs | yes | yes | yes | yes | Go only. |
+| terminal | download from a web address | yes | yes | yes | yes | curl and get. Not recorded on the Mac on their own. |
+| terminal | find what makes a program slow | yes | yes | yes | yes | pprof and top. |
+| terminal | git | yes | yes | partial | yes | clone and log on the Mac; merge and pull not yet. |
+| terminal | history and tab completion | yes | yes | yes | yes | Not recorded on the Mac on their own. |
+| terminal | manual pages | yes | yes | partial | partial | help lists every command with one line of usage. |
+| terminal | run something at a set time | yes | yes | yes | no | Like cron or launchd. |
+| terminal | several terminals | yes | yes | yes | yes |  |
+| terminal | shell with scripts | yes | yes | yes | yes | A Bash-like shell. Scripts aren't recorded on the Mac on their own. |
+| terminal | the usual file commands | yes | yes | yes | partial | ls, cp, mv, rm, mkdir, cat. No ln, chmod, touch, du or tar. |
+| terminal | the usual text commands | yes | yes | partial | partial | grep, sort, head, tail, wc, less. No sed, awk, find, cut, tr or diff. |
+| tray | battery | yes | yes | yes | yes | Percent, charge and lid, from the SMC when it is up. |
+| tray | bluetooth menu | yes | yes | yes | partial | Connects and disconnects devices. What a click does passes TestBluetooth; clicking the menu itself needs a person. |
+| tray | calendar | yes | yes | yes | yes | The clock menu draws the month, Monday first, with today marked. |
+| tray | clock | yes | yes | yes | yes | The bar draws the time. Clicking it opens the clock menu. |
+| tray | do not disturb | yes | yes | yes | yes | F6 toggles quiet, which holds back banners and is kept in godeep.db. |
+| tray | mute | yes | yes | yes | yes | In the volume menu and on F10, kept in godeep.db. |
+| tray | network menu | yes | yes | yes | partial | Lists the networks in range and joins them. What a click does passes TestWiFi; clicking the menu itself needs a person. |
+| tray | notifications | yes | yes | yes | yes | Banners, and a list in the clock's menu, kept in godeep.db. Native 2026-12-16 23:40. Clicking one isn't tested. |
+| tray | now playing | yes | yes | yes | yes | A player pill while something is loaded. Seen in pictures of the 2026-12-17 boot. |
+| tray | power menu | yes | yes | yes | yes | Shut down, restart, and leave the desktop. |
+| tray | tray icons | yes | yes | yes | yes | Pills for godeep's own devices. Other programs cannot add an icon. |
+| tray | volume | yes | yes | yes | yes | The menu, the keys and the Sound pane share one level, kept in godeep.db. |
 
 98 of these are on macOS, Linux and Windows 11 and not yet `yes` in godeep.

@@ -387,6 +387,8 @@ type Source struct {
 	// AtLine and AtCol are where Text begins in the document that it is part
 	// of, from 0.
 	AtLine, AtCol int
+	// Body is where the code of an event attribute begins in Text, after what was put before it.
+	Body int
 
 	// How to parse it again, for the debugger.
 	Opts   ast.Options
