@@ -33,7 +33,7 @@
   if (typeof __namedProps === "function") {
     __namedProps(named, (key) => {
       const doc = g.document;
-      if (!doc || /[\0-\x1f]/.test(key)) return undefined;
+      if (!doc || /[\0-\x1f]/.test(key) || key in EventTarget.prototype) return undefined;
       if (/^(0|[1-9]\d{0,8})$/.test(key)) {
         const el = frameEls()[key];
         if (el) return _int.__windowIn(el);
@@ -56,9 +56,6 @@
   if (host("worker", "inside") !== true) { // 42_worker.js has the global object of a worker
     for (const o of [Window.prototype, named, EventTarget.prototype]) _int.__fixProto(o);
     _int.__fixProto(g, true);
-  }
-  for (const m of ["addEventListener", "removeEventListener", "dispatchEvent"]) {
-    define(Window.prototype, m, EventTarget.prototype[m]);
   }
   _int.__defineHandlers(g, _int.__handlerNames.concat([
     "onhashchange", "onpopstate", "onunload", "onbeforeunload", "onmessage",
