@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1267 capabilities of 176 drivers and subsystems: 284 confirmed native, 10 seen on Parallels.
+1268 capabilities of 176 drivers and subsystems: 285 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -301,6 +301,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | YouTube hardware video playback (youtube/yt + Gomium hook) | 2026-12-20 21:34 |  | 2026-12-20 21:38 | On the M1 Pro with 93dbe1f4 a click on a YouTube result opens the hardware player again, before the page sees the click (YouTube's script had canceled it and shown an offline page), and w3schools' plain video plays too: it is downloaded under Gomium's name, and a failure is a notification |
 | YouTube player controls | 2026-12-17 09:21 |  |  | Fixed fullscreen volume/mute OSD reveal & 3s auto-hide in apps/sh/filmui.go: F10/F11/F12 volume and mute state updates now reveal the player controls bar immediately in fullscreen and auto-hide after controlsStay (3s), with TestFilmControlsVolumeOSDAutoHide 5x passing |
 | audio shots | 2026-12-17 10:28 | n/a | 2026-12-17 10:30 | TestSound on the Mac: left 54 dB and right 56 dB over the room, six tones from 250 Hz to 8 kHz at 26 to 71 dB, a voice and music; 8 shots in audio_shots, their spectrograms looked at. A person hasn't listened to them; audioshot play not tried |
+| automated Aurora hardware demos (hw demo all, TestAVE RC/HEVC) | 2026-12-26 22:03 | n/a | 2026-12-26 10:02 | Extended TestAVE with 640x480 H.264 RC + forceKey and HEVC Main RC + forceKey; extended hw demo (display VRR/EDR/dpext0, media H.264 avc1 + HEVC hvc1 MP4 round-trip, ane non-blocking text + wedged, power read-only S2R probe, usb + dpext0) and included media/ane/usb in hw demo all. Confirmed native on M1 Pro (2026-12-26 10:02, 4dd29d21+fixes): TestAVE PASS (834ms, 211 fps 1080p, H.264 RC+forceKey, HEVC RC+forceKey), hw demo media PASS (avc1 9857B/18-24ms, hvc1 7513B/35-43ms), hw demo display PASS (VRR 24-120Hz toggle/restore, EDR ceiling=0, dpext0 idle), hw demo power/usb/ane/all PASS (22s full run, 0 hangs). |
 | camera: record video and sound | 2026-12-17 09:21 |  | 2026-12-17 09:31 | TestRecord passes (12-17 10:30): 5 s, 150 pictures, tone 47 dB over the room, played back with none left out, seek. 41.7 Mbit/s at QP 33 (128 at QP 24), mostly the sensor's noise; QP 36 not run on the Mac yet |
 | curl -w times | 2026-12-23 13:14 | n/a |  | A step that happened shows at least 1 µs in curl -w; a local connection took less than one step of Windows' clock and showed as 0, which means the step didn't happen (TestCurl failed 39 of 60 runs that way). 440 runs pass on the PC. Not run natively yet. |
 | desktop app menu | 2026-12-10 05:45 |  |  | Replaced by the modes' menus (docs/os/Modes.md): the System Panel, quit screen and hybrid key list are gone |

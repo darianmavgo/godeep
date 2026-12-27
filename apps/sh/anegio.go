@@ -92,6 +92,14 @@ func printANEText(ctx context.Context, env Env) error {
 			q.ID, q.Priority, q.Priority, q.Status, q.Vacant, q.Info)
 	}
 	fmt.Fprintf(out, "  SelfTest   = %s\n", note)
+	if devs := eng.Devices(); len(devs) > 0 {
+		wedged, why := eng.Wedged()
+		if wedged && why != "" {
+			fmt.Fprintf(out, "  Status     = %s (wedged=%v: %s)\n", devs[0], wedged, why)
+		} else {
+			fmt.Fprintf(out, "  Status     = %s (wedged=%v)\n", devs[0], wedged)
+		}
+	}
 	return err
 }
 
