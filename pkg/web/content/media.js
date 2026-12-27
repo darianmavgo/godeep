@@ -910,13 +910,14 @@
     controlsList: [function () { const e = of(this); return e.list ??= new DOMTokenList(this, "controlslist"); }, function (v) { this.setAttribute("controlslist", String(v)); }],
   });
   // There is never another device to play on.
-  const secret = {}, lazy = /^lazy$/i;
+  const lazy = /^lazy$/i;
   const remoteOf = (r) => { const el = priv.get(r)?.plays; if (!el) throw new TypeError("Illegal invocation"); return el; };
   let watchID = 0;
   class RemotePlayback extends EventTarget {
     #watches = new Map();
-    constructor(k, el) {
-      if (k !== secret) throw new TypeError("Failed to construct 'RemotePlayback': Illegal constructor");
+    constructor() {
+      const [k, el] = arguments;
+      if (k !== inner) throw new TypeError("Failed to construct 'RemotePlayback': Illegal constructor");
       super();
       priv.set(this, { plays: el });
     }
@@ -948,7 +949,7 @@
   handlers(RemotePlayback, "connecting connect disconnect");
   idl(RemotePlayback);
   getters(M, {
-    remote: function () { const e = of(this); return e.remote ??= new RemotePlayback(secret, this); },
+    remote: function () { const e = of(this); return e.remote ??= new RemotePlayback(inner, this); },
     disableRemotePlayback: [function () { return this.hasAttribute("disableremoteplayback"); }, function (v) { this.toggleAttribute("disableremoteplayback", !!v); }],
     loading: [function () { return lazy.test(this.getAttribute("loading") ?? "") ? "lazy" : "eager"; }, function (v) { this.setAttribute("loading", String(v)); }],
     webkitAudioDecodedByteCount: function () { return state(this)[HEARD] || 0; },
