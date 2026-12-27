@@ -668,6 +668,9 @@ func breakAt(i *ignition.DebugInfo, pc int) *ignition.Break {
 
 // Stopped is Debug::Break and, at a debugger statement, Debug::HandleDebugBreak.
 func (iso *Isolate) Stopped(ctx Ctx, c *ignition.CallInfo, statement bool) error {
+	if iso.checks != nil {
+		return iso.checks.stopped(c)
+	}
 	d := iso.dbg
 	if d == nil || d.inside > 0 {
 		return nil

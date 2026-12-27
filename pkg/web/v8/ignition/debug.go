@@ -615,8 +615,11 @@ type Restart struct{ Call *CallInfo }
 func (*Restart) Error() string { return "a function begins again" }
 
 // uncatchable reports whether scripts must not see err.
+// Refused ends a function that may have a side effect, where there must be none.
+var Refused = errors.New("possible side effect")
+
 func uncatchable(err error) bool {
-	if err == Terminated {
+	if err == Terminated || err == Refused {
 		return true
 	}
 	_, ok := err.(*Restart)

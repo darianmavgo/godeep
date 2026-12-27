@@ -187,7 +187,7 @@ func TestEvaluate(t *testing.T) {
 		{"$x('//p')[0].id", `,"includeCommandLineAPI":true`, "result.value", "one"},
 		{"typeof $x", "", "result.value", "undefined"},
 		{"document.body.firstChild.id.length", `,"throwOnSideEffect":true`, "result.value", "3"},
-		{"twice(2)", `,"throwOnSideEffect":true`, "exceptionDetails.exception.className", "EvalError"},
+		{"twice(2)", `,"throwOnSideEffect":true`, "result.value", "4"},
 		{"top1 = 9", `,"throwOnSideEffect":true`, "exceptionDetails.exception.className", "EvalError"},
 		{"top1", "", "result.value", "5"},
 		{"eval('1+1')", "", "result.value", "2"},

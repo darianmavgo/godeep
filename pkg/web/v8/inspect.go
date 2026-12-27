@@ -328,7 +328,7 @@ func (in *Inspector) ofError(ctx Ctx, v V, key string) (string, bool) {
 				return "", false
 			}
 			var err error
-			if x, err = in.Call(ctx, d.Get, v, nil); err != nil {
+			if in.asHost(func() { x, err = in.Call(ctx, d.Get, v, nil) }); err != nil {
 				return "", false
 			}
 		}
@@ -586,7 +586,17 @@ func (in *Inspector) observable(o *value.Object, key string) bool {
 		return false
 	}
 	n := in.ClassName(value.FromObject(o))
-	return n == "Request" || n == "Response"
+	if n == "Request" || n == "Response" {
+		return true
+	}
+	for _, name := range []string{"Request", "Response"} { // the page may have its own
+		if f, err := ignition.GetV(in.Context(), in.Isolate, in.global.Self(), name); err == nil && f.IsObject() && !in.OfHost(f) {
+			if is, err := ignition.InstanceOf(in.Context(), in.Isolate, value.FromObject(o), f); err == nil && is {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Private are the fields and accessors with a # that v has.
@@ -1092,6 +1102,9 @@ func (iso *Isolate) Fault(err error) (src *Script, line, col int, frames []Frame
 			}
 			frames, led = iso.framesOf(sites), t.led.alive()
 		}
+	}
+	if je.At == nowhere {
+		return &Script{ID: 1}, -1, -1, frames, led // V8's empty script
 	}
 	if je.At != nil && je.At.Source != nil {
 		return je.At.Source, je.At.Line - 1, je.At.Col - 1, frames, led

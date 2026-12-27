@@ -410,7 +410,11 @@ func Run(ctx Ctx, h Host, fn *value.Function, this V, args []V) (V, error) {
 
 // RunWithTarget is Run with a new.target.
 func RunWithTarget(ctx Ctx, h Host, fn *value.Function, this V, args []V, newTarget V) (V, error) {
-	ba := Prepare(fn)
+	return RunAs(ctx, h, fn, Prepare(fn), this, args, newTarget)
+}
+
+// RunAs is RunWithTarget with ba for the code of fn, which has the same instructions.
+func RunAs(ctx Ctx, h Host, fn *value.Function, ba *BytecodeArray, this V, args []V, newTarget V) (V, error) {
 	keep := ba.IsAsync || ba.IsGenerator
 	var f *frame
 	if keep {

@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1347 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1348 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1572,6 +1572,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Chromium's own developer tools page, and the protocol it talks | 2026-12-25 09:24 | n/a | n/a | Chromium 162's page opens in Gomium and talks to a page over the DevTools protocol (host tests with a local server); Page and Runtime are begun, the other domains and the window's docking are left |
 | Console and Log | 2026-12-25 09:27 | n/a |  | What a page logs while it loads is told with its objects to tools that are open, also when the memory is cleaned up before they hear of it (TestLoggedEarly) |
 | Console and Sources: private members | 2026-12-27 09:23 | n/a |  | this.#x can be read, set, called and looked for in the console and where a function has stopped, outside of its class too, as V8 does it; 17 of V8's 20 inspector tests for it pass. Places and words of errors around private members are Chromium 162's in 62 of 63 cases on a page. Left: unused static private methods give a value instead of V8's error. |
+| Console: preview while typing (throwOnSideEffect) | 2026-12-27 10:11 | n/a |  | Scripts run for a preview as V8's side-effect check has them: functions are called and objects made, and the first change to the page, a variable or the engine's state ends it with EvalError; blink's [Affects=Nothing] functions are allowed. Also debug(), undebug(), monitor() and unmonitor(), and hasSourceURL, isModule, isLiveEdit and the hash in scriptParsed. Tests: TestPreviewWhileTyping, TestDebugAndMonitorCommands; V8's side-effect and evaluate tests 58 of 108 (39 before). Left: Runtime.terminateExecution, deep serialization, import defer. Not seen natively yet |
 | Console: scripts refused for their type | 2026-12-27 08:41 | n/a |  | Refused to execute script and Failed to load module script have Chromium's words and the link to the request. Host tests. |
 | Console: what was said before the tools were opened | 2026-12-27 05:55 | n/a |  | Messages keep their objects, errors and functions as V8 does (1000 messages, 10 MB) and each has a time of its own, by which the console ends its groups. TestConsoleBefore, and seen in Gomium's window on Windows with its links to the script's lines. |
 | Coverage panel | 2026-12-27 07:54 |  |  | Counts per block: which branches, loops, cases and handlers of a function ran, and how often. On two test scripts with all kinds of statements and on two modules the ranges and counts are those of Chromium 162, also over a reload and as yes or no only. Chromium's own Coverage panel lists scripts beside style sheets, with used and unused bytes. Breakpoints stop in the same places while it counts. Left: functions of a script from before the recording that run for the first time during it are counted whole, not by block; scripts of frames; not seen in the window yet |
