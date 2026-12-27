@@ -892,6 +892,10 @@ func (in *Inspector) ScopesOf(env *value.Env) (l []Scope) {
 			continue
 		}
 		o := value.NewObject(in.shapes, nil)
+		more := e.Info.Kind == value.ModuleScope && len(l) > 0 && l[len(l)-1].Type == "module" // a module has several, which are shown as one
+		if more {
+			o = l[len(l)-1].Object.Obj()
+		}
 		n := 0
 		put := func(name string, v V) {
 			if name == "" || name[0] == '.' || name[0] == '*' || name[0] == '#' {
@@ -912,7 +916,7 @@ func (in *Inspector) ScopesOf(env *value.Env) (l []Scope) {
 		for name, v := range e.Dyn {
 			put(name, v)
 		}
-		if n == 0 {
+		if n == 0 || more {
 			continue
 		}
 		s := Scope{Type: "block", Name: e.Info.Of, Object: value.FromObject(o), env: e}
