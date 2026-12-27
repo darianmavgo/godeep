@@ -2,6 +2,7 @@ package ignition
 
 import (
 	"errors"
+	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -62,6 +63,7 @@ type DebugInfo struct {
 	finals  []*final
 	context map[int]bool // where a catch block loads its variable, which V8 has in a context
 	live    []bool       // what can be reached
+	used    map[*ast.ExprStmt]bool // whose value the script may come to
 	done    bool
 	// around has the scopes that the default constructors of classes are in.
 	around map[*BytecodeArray]*ast.Scope
@@ -172,6 +174,10 @@ func (d *DebugInfo) elide() {
 			case op == OpLdar && pc > 2 && pc+1 < len(code) && code[pc+1].Op == OpArraySpread && code[pc-2].Op == OpCreateArray &&
 				code[pc-3].Op == OpStar && code[pc-3].A == code[pc].A: // V8 makes the array of the first spread
 			case op == OpLdar, op == OpLdaThis:
+				if pc+3 < len(code) && code[pc+1].Op == OpRequireObject && code[pc+1].B > 0 && code[pc+3].Op == OpGetNamedProperty {
+					pc++ // the first property is read from the register
+					break scan
+				}
 				if pc+1 < len(code) && code[pc+1].Op != OpStar && code[pc+1].Op != OpLdar && code[pc+1].Op != OpLdaThis {
 					loads = true
 					break scan
@@ -224,6 +230,9 @@ func jumpedTo(code []Instruction) []bool {
 	}
 	return to
 }
+
+// nowhere is the place of the return that yield* has for generators that are told to return.
+const nowhere = math.MinInt
 
 // A final is the end of a try statement with a finally block: the ways out of that, and
 // where they come from.
@@ -323,7 +332,7 @@ func (d *DebugInfo) dead() {
 func (f *final) last(d *DebugInfo, live []bool) int {
 	for _, r := range slices.Backward(f.returns) {
 		switch {
-		case !live[r.pc]:
+		case !live[r.pc], r.at == nowhere:
 		case r.at < -1:
 			return d.finals[-2-r.at].last(d, live)
 		default:
@@ -1021,3 +1030,6 @@ func (c *compiler) loads(id *ast.Ident, pc int) {
 		d.context[pc] = true
 	}
 }
+
+// Part reports whether it is a static block, which returns to the rest of its class.
+func (d *DebugInfo) Part() bool { return d.ba.Part }

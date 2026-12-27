@@ -42,6 +42,9 @@ func (ba *BytecodeArray) Where(pc int) int {
 // name in that, unless it is private or a reserved word (Token::IsCallable), or else the parenthesis
 // after it.
 func callPlace(text string, start, end int) int {
+	if rest := strings.TrimLeft(text[end:], " \t\r\n"); end > start && strings.HasPrefix(rest, "?.") {
+		return end + strings.IndexByte(text[end:], '(')
+	}
 	i := end
 	for i > start && identByte(text[i-1]) {
 		i--
