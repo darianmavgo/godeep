@@ -59,13 +59,16 @@ func (l *names) back(params string) string {
 	for v, k := range l.frames {
 		params = strings.ReplaceAll(params, `"`+k+`"`, `"`+v+`"`)
 	}
-	return strings.ReplaceAll(params, "SITE", l.site)
+	return strings.ReplaceAll(strings.ReplaceAll(params, "SITE", l.site), "OTHER", otherHost(l.site))
 }
+
+// otherHost is the same server by its other name, OTHER in the steps: another origin.
+func otherHost(site string) string { return strings.Replace(site, "127.0.0.1", "localhost", 1) }
 
 // plain is a message with the names of l, its keys in order.
 func (l *names) plain(t *testing.T, m string) string {
 	var v any
-	d := json.NewDecoder(strings.NewReader(strings.ReplaceAll(m, l.site, "SITE")))
+	d := json.NewDecoder(strings.NewReader(strings.ReplaceAll(strings.ReplaceAll(m, l.site, "SITE"), otherHost(l.site), "OTHER")))
 	d.UseNumber()
 	if err := d.Decode(&v); err != nil {
 		t.Fatalf("%v: %s", err, m)
@@ -78,6 +81,9 @@ func (l *names) plain(t *testing.T, m string) string {
 				walk(c)
 			}
 		case map[string]any:
+			if s, ok := v["id"].(string); ok && v["loaderId"] != nil { // a frame
+				v["id"] = l.short(l.frames, "F", s)
+			}
 			for _, k := range sortedKeys(v) {
 				switch id := fmt.Sprint(v[k]); k {
 				case "backendNodeId":
@@ -90,11 +96,25 @@ func (l *names) plain(t *testing.T, m string) string {
 					}
 				case "uniqueId", "executionContextUniqueId":
 					v[k] = l.short(l.contexts, "U", id)
+				case "loaderId":
+					v[k] = "L"
+				case "browserContextId":
+					delete(v, k)
+				case "sessionId":
+					v[k] = "S"
+				case "parentFrameId", "targetId":
+					v[k] = l.short(l.frames, "F", id)
+				case "networkRequestId":
+					v[k] = "R"
 				case "timestamp":
 					v[k] = "T"
 				case "frameId":
 					v[k] = l.short(l.frames, "F", id)
 				default:
+					if s, ok := v[k].(string); ok && k == "parentId" { // of a frame
+						v[k] = l.short(l.frames, "F", s)
+						continue
+					}
 					if n, ok := v[k].(json.Number); ok && l.nodes != nil && n != "0" && strings.HasSuffix(strings.ToLower(k), "id") {
 						v[k] = l.short(l.nodes, "N", id)
 						continue
@@ -237,14 +257,18 @@ func byName(c asker, root int, step string, plain func([]string) string) (string
 	return b.String(), true
 }
 
+var attachedTo = regexp.MustCompile(`"Target\.attachedToTarget".*?"sessionId":"([^"]+)"`)
+
 // like runs steps in a page of the site: "Domain.method PARAMS", "run SCRIPT"
 // or, for one whose messages come as time will have it, "load SCRIPT": they aren't compared.
+// "in Domain.method PARAMS" asks the target that was attached to last.
 func like(t *testing.T, name string, pages map[string]string, steps ...string) {
 	at := site(t, pages)
 	say := func(c asker) string {
 		l := &names{site: at, backend: map[string]string{}, frames: map[string]string{}, contexts: map[string]string{}, scripts: map[string]string{}}
 		var b strings.Builder
 		root := 1
+		session := ""
 		// Whether something can be scrolled is told with the next picture, whenever that is: it
 		// is noted at the next step "run".
 		var later []string
@@ -262,6 +286,9 @@ func like(t *testing.T, name string, pages map[string]string, steps ...string) {
 				if strings.Contains(m, `"DOM.scrollableFlagUpdated"`) {
 					later = append(later, m)
 					continue
+				}
+				if id := attachedTo.FindStringSubmatch(m); id != nil {
+					session = id[1]
 				}
 				if id := rootOfAnswer.FindStringSubmatch(m); id != nil {
 					root, _ = strconv.Atoi(id[1])
@@ -292,6 +319,9 @@ func like(t *testing.T, name string, pages map[string]string, steps ...string) {
 					c.run("0")
 				}
 				l.backend, l.nodes = map[string]string{}, map[string]string{}
+			case "in":
+				what, rest, _ = strings.Cut(rest, " ")
+				got = c.do(what, l.back(rest)+`,"sessionId":"`+session+`"`)
 			default:
 				got = c.do(what, l.back(rest))
 			}
@@ -366,7 +396,8 @@ func (o *own) settle(least time.Duration) {
 
 const allLoaded = `String([...document.querySelectorAll("iframe")].every((f) => {
 	const d = f.contentDocument;
-	if (!d) return !!f.src && new URL(f.src).origin !== location.origin; // which can't be seen
+	if (f.src.startsWith("http://127.0.0.1:1/")) return true;
+	if (!d) return !!f.src && (new URL(f.src).origin !== location.origin || f.sandbox.length > 0); // which can't be seen
 	return d.readyState === "complete" && (f.srcdoc ? d.URL === "about:srcdoc" : !f.src || d.URL === f.src);
 }))`
 
@@ -383,7 +414,15 @@ func (o *own) do(method, params string) []string {
 	}
 	o.s.Receive([]byte(fmt.Sprintf(`{"id":%d,"method":%q,"params":%s}`, o.id, method, params)))
 	o.b.tick()
-	return o.take()
+	l := o.take()
+	for end := time.Now().Add(10 * time.Second); strings.Contains(params, `,"sessionId":`) && !slices.ContainsFunc(l, func(m string) bool {
+		id := answerID.FindStringSubmatch(m)
+		return id != nil && id[1] == strconv.Itoa(o.id)
+	}) && time.Now().Before(end); time.Sleep(time.Millisecond) { // on its own goroutine
+		o.b.tick()
+		l = append(l, o.take()...)
+	}
+	return l
 }
 
 // begin runs a script and doesn't wait for the pages below /slow, as late does.

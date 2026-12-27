@@ -12,6 +12,7 @@ import (
 	"godeep/pkg/web/v8/ast"
 	"godeep/pkg/web/v8/ignition"
 	"godeep/pkg/web/v8/value"
+	"time"
 )
 
 // What developer tools see of values and scripts, as V8's inspector has it
@@ -946,12 +947,26 @@ func (in *Inspector) LexicalNames() []string {
 type Script = ignition.Source
 
 // Numbers are the last ones that were given to scripts, and to what a debugger names.
-type Numbers struct{ script, breakpoint, function, chain int }
+type Numbers struct {
+	script, breakpoint, function, chain int
+	now                                 time.Time
+}
 
 // CountWith has the numbers go on from those of n, which other engines count with too: those
 // of a page and of the frames in it. It is for an engine that has run none of the page's
 // scripts yet.
 func (iso *Isolate) CountWith(n *Numbers) { iso.numbers = n }
+
+// Now is the time, and later than it was ever told before: the clock of some systems stands
+// still for longer than a script needs for two messages.
+func (iso *Isolate) Now() time.Time {
+	now := time.Now()
+	if next := iso.numbers.now.Add(time.Microsecond); now.Before(next) {
+		now = next
+	}
+	iso.numbers.now = now
+	return now
+}
 
 // numbered gives src its number and keeps it for Scripts as long as it is in use.
 func (iso *Isolate) numbered(src *Script) {
