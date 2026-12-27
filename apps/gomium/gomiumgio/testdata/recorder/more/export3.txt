@@ -1,0 +1,178 @@
+import { Locator, launch } from 'puppeteer'; // v25.0.0 or later
+
+const browser = await launch();
+const page = await browser.newPage();
+const timeout = 5000;
+page.setDefaultTimeout(timeout);
+
+{
+    const targetPage = page;
+    await targetPage.setViewport({
+    })
+}
+{
+    const targetPage = page;
+    await targetPage.goto('http://local/');
+}
+{
+    const targetPage = page;
+    await Locator.race([
+        targetPage.locator('::-p-aria(Twice)'),
+        targetPage.locator('#twice'),
+        targetPage.locator('::-p-xpath(//*[@id=\\"twice\\"])'),
+        targetPage.locator(':scope >>> #twice'),
+        targetPage.locator('::-p-text(Twice)')
+    ])
+        .setTimeout(timeout)
+        .click({
+          count: 2,
+          offset: {
+            x: 40,
+            y: 15,
+          },
+        });
+}
+{
+    const targetPage = page;
+    await Locator.race([
+        targetPage.locator('::-p-aria(Inner)'),
+        targetPage.locator('#host >>>> button'),
+        targetPage.locator(':scope >>> #host >>>> :scope >>> button'),
+        targetPage.locator('::-p-text(Inner)')
+    ])
+        .setTimeout(timeout)
+        .click({
+          offset: {
+            x: 10,
+            y: 10,
+          },
+        });
+}
+{
+    const targetPage = page;
+    await Locator.race([
+        targetPage.locator('::-p-aria(Search)'),
+        targetPage.locator("html > body > form > input[type='text']"),
+        targetPage.locator('::-p-xpath(/html/body/form/input[1])'),
+        targetPage.locator(":scope >>> html > body > form > input[type='text']")
+    ])
+        .setTimeout(timeout)
+        .click({
+          offset: {
+            x: 40,
+            y: 10,
+          },
+        });
+}
+{
+    const targetPage = page;
+    await Locator.race([
+        targetPage.locator('::-p-aria(Search)'),
+        targetPage.locator("html > body > form > input[type='text']"),
+        targetPage.locator('::-p-xpath(/html/body/form/input[1])'),
+        targetPage.locator(":scope >>> html > body > form > input[type='text']")
+    ])
+        .setTimeout(timeout)
+        .fill('q');
+}
+{
+    const targetPage = page;
+    await targetPage.keyboard.down('Enter');
+}
+{
+    const targetPage = page;
+    await targetPage.keyboard.up('Enter');
+}
+{
+    const targetPage = page;
+    await Locator.race([
+        targetPage.locator("[data-testid='menu']"),
+        targetPage.locator('::-p-xpath(//*[@data-testid=\\"menu\\"])'),
+        targetPage.locator(":scope >>> [data-testid='menu']"),
+        targetPage.locator('::-p-text(Right here)')
+    ])
+        .setTimeout(timeout)
+        .click({
+          button: 'right',
+          offset: {
+            x: 40,
+            y: 15,
+          },
+        });
+}
+{
+    const targetPage = page;
+    await Locator.race([
+        targetPage.locator('::-p-aria(Search)'),
+        targetPage.locator("html > body > form > input[type='text']"),
+        targetPage.locator('::-p-xpath(/html/body/form/input[1])'),
+        targetPage.locator(":scope >>> html > body > form > input[type='text']"),
+        targetPage.locator('::-p-text(q)')
+    ])
+        .setTimeout(timeout)
+        .click({
+          offset: {
+            x: 40,
+            y: 10,
+          },
+        });
+}
+{
+    const targetPage = page;
+    await targetPage.keyboard.down('Tab');
+}
+{
+    const targetPage = page;
+    await targetPage.keyboard.up('Tab');
+}
+{
+    const targetPage = page;
+    await Locator.race([
+        targetPage.locator('::-p-aria(Size)'),
+        targetPage.locator('#size'),
+        targetPage.locator('::-p-xpath(//*[@id=\\"size\\"])'),
+        targetPage.locator(':scope >>> #size'),
+        targetPage.locator('::-p-text(s)')
+    ])
+        .setTimeout(timeout)
+        .fill('m');
+}
+{
+    const targetPage = page;
+    await Locator.race([
+        targetPage.locator('::-p-aria(Open)'),
+        targetPage.locator('#open'),
+        targetPage.locator('::-p-xpath(//*[@id=\\"open\\"])'),
+        targetPage.locator(':scope >>> #open'),
+        targetPage.locator('::-p-text(Open)')
+    ])
+        .setTimeout(timeout)
+        .click({
+          offset: {
+            x: 40,
+            y: 15,
+          },
+        });
+}
+{
+    const target = await browser.waitForTarget(t => t.url() === 'http://local/two', { timeout });
+    const targetPage = await target.page();
+    targetPage.setDefaultTimeout(timeout);
+    await Locator.race([
+        targetPage.locator('::-p-aria(Done)'),
+        targetPage.locator('button'),
+        targetPage.locator('::-p-xpath(/html/body/button)'),
+        targetPage.locator(':scope >>> button'),
+        targetPage.locator('::-p-text(Done)')
+    ])
+        .setTimeout(timeout)
+        .click({
+          offset: {
+            x: 40,
+            y: 15,
+          },
+        });
+}
+
+await browser.close();
+
