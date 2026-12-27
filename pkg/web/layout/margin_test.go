@@ -47,3 +47,26 @@ func TestFlexOverflowCentered(t *testing.T) {
 		}
 	}
 }
+
+// A box that its least or biggest height makes other than what is in it keeps the margins at
+// the end of that in it. The numbers are Chromium's: the top and the height of each box.
+func TestMarginsInLimitedHeight(t *testing.T) {
+	doc, styles := styled(t, `<!doctype html><style>body{margin:8px;font:14px/20px Arial}div,p{margin:0}</style>
+<div id=a style="min-height:40px"><p id=b style="margin:12px 0">x</p></div><p id=c>next</p>
+<div id=d style="min-height:20px"><p id=e style="margin:12px 0">x</p></div><p id=f>next</p>
+<div id=g style="max-height:10px"><p id=h style="margin:12px 0">x</p></div><p id=i>next</p>
+<div id=j><div id=k style="min-height:32px"><p id=l style="margin:6px 0">x</p></div></div><p id=m>next</p>
+<div id=n style="min-height:32px;margin-bottom:9px"><div id=o><p id=q style="margin:6px 0 15px">x</p></div></div><p id=r>next</p>
+<div id=s style="padding:6px"><div id=t style="min-height:32px"><p id=u style="margin:6px 0">x</p></div></div><p id=v>next</p>
+<script>document.title=1;document.body.append([...document.querySelectorAll("[id]")].map(e=>{const r=e.getBoundingClientRect();return '"'+e.id+'": {'+r.y+", "+r.height+"}"}).join(", "))</script>`)
+	root := Layout(doc, styles, nil, skia.NewFonts(), 800)
+	for id, want := range map[string][2]float64{
+		"a": {12, 40}, "b": {12, 20}, "c": {52, 20}, "d": {84, 20}, "e": {84, 20}, "f": {116, 20}, "g": {148, 10}, "h": {148, 20},
+		"i": {158, 20}, "j": {184, 32}, "k": {184, 32}, "l": {184, 20}, "m": {216, 20}, "n": {242, 32}, "o": {242, 20}, "q": {242, 20},
+		"r": {283, 20}, "s": {303, 50}, "t": {315, 32}, "u": {315, 20}, "v": {353, 20},
+	} {
+		if b := root.ByID(id); b == nil || b.Y != want[0] || b.H != want[1] {
+			t.Errorf("%s: %+v, want %v", id, b, want)
+		}
+	}
+}

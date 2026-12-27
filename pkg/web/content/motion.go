@@ -41,7 +41,10 @@ type motions struct {
 	stale    bool // and since TakeRestyled
 
 	line timeline
-	spy  func(m *MotionInfo, made bool)
+	spy  func(m *MotionInfo, made bool) // told, traced or both
+	told func(m *MotionInfo, made bool) // the developer tools' panel
+
+	traced func(m *MotionInfo) // a recording
 
 	cost time.Duration // how long it takes to move and draw them
 	step time.Duration // how long it took to move them last

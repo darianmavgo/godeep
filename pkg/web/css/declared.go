@@ -135,6 +135,12 @@ func keepRest(prop, val string, imp bool, order int, out *[]Decl) {
 		}
 		return
 	}
+	if parts := partsOfRest(prop, val); parts != nil {
+		for name, v := range parts {
+			add(name, v)
+		}
+		return
+	}
 	if names, ok := restLines[prop]; ok {
 		part := lineParts(val)
 		if wide := parseWide(val); wide != notWide || strings.Contains(val, "var(") {

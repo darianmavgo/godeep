@@ -827,7 +827,7 @@ func (o *AXNode) States() (l []AXState) {
 	if n == nil {
 		if o.up == nil {
 			add("focusable", "booleanOrUndefined", true)
-			if o.tree.focus == nil || o.tree.focus.Tag == "body" {
+			if (o.tree.focus == nil || o.tree.focus.Tag == "body") && o.tree.p.focusIsHere() {
 				add("focused", "booleanOrUndefined", true)
 			}
 			add("url", "string", o.tree.p.URL)
