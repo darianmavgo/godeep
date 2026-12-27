@@ -348,6 +348,9 @@ func (c *compiler) expr(e ast.Expr) {
 			if i > 0 {
 				c.beginExpr(x, -1)
 			}
+			if i+1 < len(e.Exprs) && constant(x) {
+				c.pend = 0
+			}
 			c.expr(x)
 			c.nreg = n
 		}
@@ -1018,7 +1021,13 @@ func (c *compiler) yield(e *ast.YieldExpr) {
 		c.emit(OpAwait, 0, 0, 0)
 	}
 	c.patch(r)
+	if c.dbg != nil {
+		c.dbg.ret = nowhere
+	}
 	c.ret()
+	if c.dbg != nil {
+		c.dbg.ret = -1
+	}
 	c.patch(end)
 }
 
