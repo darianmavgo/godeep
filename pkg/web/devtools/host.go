@@ -7,7 +7,6 @@ import (
 	"log"
 	"net/url"
 	"runtime"
-	"strings"
 	"sync"
 
 	"godeep/pkg/settings"
@@ -44,9 +43,15 @@ type Window struct {
 	// Menu opens a menu at a point of the frontend's page, and answers with
 	// Frontend.MenuChose and then MenuShut, or only the latter.
 	Menu     func(x, y float64, items []MenuItem)
-	Inspects func(address string)                     // the page inspected, for the title "DevTools - ADDRESS"
-	Loaded   func()                                   // the frontend can be shown
-	Save     func(name string, data []byte, ask bool) // keeps a file
+	Inspects func(address string) // the page inspected, for the title "DevTools - ADDRESS"
+	Loaded   func()               // the frontend can be shown
+	// Save writes a file, for which the frontend has a name of its own or an address. ask
+	// has the person say where it goes though they have said it before. done is told its
+	// path, "" if they changed their mind. Append adds to one that was saved, and SaveEnd
+	// says that nothing more comes. done may be called on any goroutine.
+	Save    func(address string, data []byte, ask bool, done func(path string))
+	Append  func(address string, data []byte, done func())
+	SaveEnd func(address string)
 }
 
 // MenuItem is an entry of a menu: an item, a checkbox, a separator or a subMenu.
@@ -71,6 +76,7 @@ type Frontend struct {
 	queue  []told
 	posted bool
 	prefs  map[string]string
+	wanted map[int]bool // of Key: a key's code and what is held with it
 }
 
 // told is a call to the frontend: a method of its DevToolsAPI and the arguments, as JSON.
@@ -165,8 +171,8 @@ func Open(ctx context.Context, opt content.Options, t Target, win Window, panel 
 	opt.Fetcher = own
 	opt.WallClock = true
 	opt.Prepare = f.prepare
-	f.Session = NewSession(t, func(m []byte) { f.protocol(m) })
-	q := url.Values{"can_dock": {fmt.Sprint(win.SetDocked != nil)}}
+	f.Session = NewTabSession(t, func(m []byte) { f.protocol(m) })
+	q := url.Values{"targetType": {"tab"}, "can_dock": {fmt.Sprint(win.SetDocked != nil)}}
 	if panel != "" {
 		q.Set("panel", panel)
 	}
@@ -198,6 +204,25 @@ func (f *Frontend) MenuShut()        { f.tell("contextMenuCleared") }
 // Room says how large the window around the inspected page is, in CSS pixels of the
 // tools, when they aren't docked.
 func (f *Frontend) Room(w, h float64) { f.tell("room", w, h) }
+
+// Key tells the tools of a key that the inspected page had no use for, and reports whether
+// they do something with it (Chromium's DevToolsEventForwarder). name is what events call
+// it, and code its keyCode.
+func (f *Frontend) Key(name string, code int, held content.Held) bool {
+	mods := 0
+	for i, on := range []bool{held.Shift, held.Ctrl, held.Alt, held.Meta} {
+		if on {
+			mods |= 1 << i
+		}
+	}
+	f.mu.Lock()
+	wants := f.wanted[code|mods<<16]
+	f.mu.Unlock()
+	if wants {
+		f.tell("keyEventUnhandled", obj{"type": "keydown", "key": name, "code": "", "keyCode": code, "modifiers": mods})
+	}
+	return wants
+}
 
 // OwnMenus has the frontend draw its menus itself, for a window without Window.Menu's.
 func (f *Frontend) OwnMenus(yes bool) { f.tell("setUseSoftMenu", yes) }
@@ -379,6 +404,20 @@ func (f *Frontend) message(method string, params []json.RawMessage) (answer any,
 		return f.prefs, true
 	case "getPreference":
 		return f.prefs[str(0)], true
+	case "setWhitelistedShortcuts":
+		var keys []struct{ KeyCode, Modifiers int }
+		if json.Unmarshal([]byte(str(0)), &keys) == nil {
+			f.mu.Lock()
+			for _, k := range keys {
+				if k.Modifiers != 0 || k.KeyCode >= 112 && k.KeyCode <= 123 { // F1 to F12
+					if f.wanted == nil {
+						f.wanted = map[int]bool{}
+					}
+					f.wanted[k.KeyCode|k.Modifiers<<16] = true
+				}
+			}
+			f.mu.Unlock()
+		}
 	case "setPreference":
 		f.prefer(str(0), str(1), false)
 	case "removePreference":
@@ -399,8 +438,15 @@ func (f *Frontend) message(method string, params []json.RawMessage) (answer any,
 	case "loadNetworkResource":
 		return f.resource(str(0)), true
 	case "save":
-		name := str(0)
-		f.save(name, str(1), yes(2), yes(3))
+		f.save(str(0), str(1), yes(2), yes(3))
+	case "append":
+		if address := str(0); f.win.Append != nil {
+			f.win.Append(address, []byte(str(1)), func() { f.tell("appendedToURL", address) })
+		}
+	case "close":
+		if f.win.SaveEnd != nil {
+			f.win.SaveEnd(str(0))
+		}
 	case "canShowSurvey":
 		return map[string]any{"canShowSurvey": false}, true
 	}
@@ -432,9 +478,13 @@ func (f *Frontend) save(address, text string, ask, coded bool) {
 		}
 		data = b
 	}
-	name := address[strings.LastIndexAny(address, `/\`)+1:]
-	f.win.Save(name, data, ask)
-	f.tell("savedURL", address, name)
+	f.win.Save(address, data, ask, func(path string) {
+		if path == "" {
+			f.tell("canceledSaveURL", address)
+		} else {
+			f.tell("savedURL", address, path)
+		}
+	})
 }
 
 func (f *Frontend) prefer(name, value string, gone bool) {

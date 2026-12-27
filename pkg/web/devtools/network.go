@@ -64,6 +64,7 @@ func newNetwork(s *Session) Part {
 			"setExtraHTTPHeaders":            n.addHeaders,
 			"setBypassServiceWorker":         n.bypassWorkers,
 			"setCacheDisabled":               n.noCache,
+			"setAttachDebugStack":            n.debugStack,
 			"replayXHR":                      n.replay,
 			"loadNetworkResource":            n.load,
 		},
@@ -74,6 +75,21 @@ func newNetwork(s *Session) Part {
 func (n *network) enable(*Call) (any, error) {
 	if n.stop == nil {
 		n.stop = n.s.target.Watch().Listen(n.step)
+	}
+	return nil, nil
+}
+
+// debugStack has requests from a stopped script say where it stopped, in Chromium. Here
+// each request that a script makes says its line anyway.
+func (n *network) debugStack(c *Call) (any, error) {
+	var in struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	if in.Enabled && n.stop == nil {
+		return nil, invalid("Domain must be enabled")
 	}
 	return nil, nil
 }
@@ -389,6 +405,15 @@ func (n *network) response(a *fetch.Answered) map[string]any {
 		m["securityDetails"] = d
 	}
 	timing(a.Timing, m)
+	if a.By != nil {
+		m["fromServiceWorker"], m["serviceWorkerResponseSource"], m["alternateProtocolUsage"] = true, a.By.Source, "alternativeJobWonWithoutRace"
+		if a.Led { // Blink no longer knows then
+			m["securityState"] = "unknown"
+		}
+		if a.By.Cache != "" {
+			m["cacheStorageCacheName"], m["fromDiskCache"] = a.By.Cache, true
+		}
+	}
 	return m
 }
 
@@ -430,8 +455,12 @@ func (n *network) goes(t *fetch.Sent) {
 	if led {
 		n.extra(r, t.Redirect)
 	}
+	was := r != nil
 	r = &request{id: t.ID, sent: t}
 	n.open[t.ID] = r
+	if t.Told && was {
+		return
+	}
 	shown := joined(pageHeaders(t), wire.Spelled)
 	address, fragment, _ := strings.Cut(t.URL, "#")
 	asked := map[string]any{

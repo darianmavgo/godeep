@@ -78,8 +78,11 @@ func (l *staying) empty() bool {
 	return len(l.grids)+len(l.flexes)+len(l.snaps)+len(l.containers)+len(l.isolated) == 0
 }
 
-// Overlay is that of s.
+// Overlay is that of s. That of a session with a tab is its page's.
 func (s *Session) Overlay() *Overlay {
+	if shown := s.Shown(); shown != s {
+		return shown.Overlay()
+	}
 	if s.overlay == nil {
 		s.overlay = &Overlay{s: s, scale: 1}
 	}
@@ -150,6 +153,7 @@ func (o *Overlay) enable(*Call) (any, error) {
 
 func (o *Overlay) disable() {
 	was := o.tool != nil
+	o.s.pausedFor.Store("")
 	*o = Overlay{s: o.s, scale: o.scale, draws: o.draws}
 	o.draws.close()
 	o.draws = nil
@@ -161,6 +165,7 @@ func (o *Overlay) disable() {
 // page forgets the nodes of the page that is gone.
 func (o *Overlay) page(*content.Page) {
 	o.stays, o.hovered, o.target, o.wants, o.paused = staying{}, nil, nil, nil, ""
+	o.s.pausedFor.Store("")
 	o.pick()
 }
 
@@ -403,6 +408,7 @@ func (o *Overlay) setPaused(c *Call) (any, error) {
 		return nil, err
 	}
 	o.paused = in.Message
+	o.s.pausedFor.Store(in.Message)
 	o.pick()
 	return nil, nil
 }
