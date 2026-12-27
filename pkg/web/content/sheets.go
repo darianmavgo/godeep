@@ -2,6 +2,7 @@ package content
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -58,9 +59,12 @@ type sheets struct {
 	imported int // sheets that scripts have a number for
 	watch    []*func()
 	styled   []*func() // of WatchStyled
-	stirred  bool      // watch is to be told of a change
-	checked  bool      // checkSheets has seen the document as it is
-	ours     []*sheet  // of the developer tools
+	looks    []*LookWatcher
+	lost     map[*dom.Node]*sheet // of links whose file can't be had
+	stirred  bool                 // watch is to be told of a change
+	checked  bool                 // checkSheets has seen the document as it is
+	ours     []*sheet             // of the developer tools
+	wrote    map[string]string    // rules as cssText has them
 }
 
 func (p *Page) setSheet(owner *dom.Node, text string) *sheet {
@@ -154,6 +158,12 @@ func holdSheet(kids []*dom.Node) bool {
 // text or media changed.
 func (p *Page) checkSheets() {
 	p.sheets.checked = true
+	for n := range p.sheets.lost {
+		if !isConnected(n) || p.sheets.of[n] != nil {
+			delete(p.sheets.lost, n)
+			p.sheets.stirred = true
+		}
+	}
 	for n, s := range p.sheets.of {
 		if !isConnected(n) {
 			delete(p.sheets.of, n)
@@ -505,6 +515,9 @@ func (p *Page) handleSheet(a []any) any {
 			s.gen++
 			sh.text, sh.split, sh.rules, sh.blocks, sh.gen = fmt.Sprint(a[2]), false, nil, nil, s.gen
 			sh.touched, sh.raw = false, ""
+			if known := func(l []*sheet) bool { return slices.Contains(l, sh) }; len(s.watch) > 0 && slices.ContainsFunc(slices.Collect(maps.Values(s.adopted)), known) {
+				sh.raw = sh.text // the developer tools show it as it came
+			}
 			changed()
 		}
 	case "insert", "set": // [insert, sheet, index, rule]

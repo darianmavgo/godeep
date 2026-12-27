@@ -56,6 +56,14 @@ func scriptInt(v any) int {
 type step struct {
 	undo, redo func() error
 	mark       bool
+	key        string  // steps in a row with the same one, if it has any, are one
+	text       *change // that such a step makes
+}
+
+// change is a text that took the place of another one.
+type change struct {
+	old, new string
+	leaves   bool // the step is none if they are the same in the end
 }
 
 // history is what was done, by the client's wishes.
@@ -65,6 +73,14 @@ type history struct {
 }
 
 func (h *history) did(s step) {
+	if h.at > 0 && s.key != "" && h.steps[h.at-1].key == s.key {
+		last := h.steps[h.at-1].text
+		if last.new = s.text.new; last.leaves && last.new == last.old {
+			h.at--
+		}
+		h.steps = h.steps[:h.at]
+		return
+	}
 	h.steps = append(h.steps[:h.at:h.at], s)
 	h.at++
 }
@@ -118,9 +134,16 @@ func (h *history) redo() error {
 	return nil
 }
 
-// Did notes a change that another domain has made at the client's wish, so that
-// DOM.undo and DOM.redo have it too.
-func (t *Nodes) Did(undo, redo func() error) { t.past.did(step{undo: undo, redo: redo}) }
+// Wrote notes a text that another domain has changed at the client's wish, so that DOM.undo
+// and DOM.redo have it too. put writes one text in place of the other.
+func (t *Nodes) Wrote(key string, c change, put func(old, new string) error) {
+	is := &c
+	t.past.did(step{
+		key: key, text: is,
+		undo: func() error { return put(is.new, is.old) },
+		redo: func() error { return put(is.old, is.new) },
+	})
+}
 
 // editor changes the tree and notes that in h.
 type editor struct {

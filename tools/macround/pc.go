@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -40,8 +41,13 @@ func gitIn(ctx context.Context, dir string, args ...string) (string, error) {
 
 // goIn runs go in the export and returns what it printed.
 func goIn(ctx context.Context, args ...string) (string, error) {
+	return goInWith(ctx, nil, args...)
+}
+
+// goInWith is goIn with more environment.
+func goInWith(ctx context.Context, env []string, args ...string) (string, error) {
 	c := exec.CommandContext(ctx, "go", args...)
-	c.Dir, c.Env = export, append(os.Environ(), "GOFLAGS=-buildvcs=false -trimpath")
+	c.Dir, c.Env = export, append(append(os.Environ(), "GOFLAGS=-buildvcs=false -trimpath"), env...)
 	quietly(c)
 	out, err := c.CombinedOutput()
 	return string(out), err
@@ -177,6 +183,12 @@ func build(ctx context.Context, commit string, has []string) error {
 		}
 		say("has %s", h)
 	}
+	// What an earlier build left would go into godeep.exe too.
+	for _, name := range signIns {
+		if err := os.Remove(filepath.Join(export, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
 	exe, err := filepath.Abs(filepath.Join("bin", "deploy", "godeep-"+short+".exe"))
 	if err != nil {
 		return err
@@ -188,22 +200,41 @@ func build(ctx context.Context, commit string, has []string) error {
 	if err := os.Remove(img); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	// The owner hasn't decided whether images carry their web sessions: godev
-	// takes them from PRIVATE_DIR, and into this PC's database too.
+	// The owner hasn't decided whether images carry their sign-ins. godev takes
+	// them from PRIVATE_DIR, from this PC's godeep.db and from the environment,
+	// so it gets an empty folder for the first two. The SSH keys are in the
+	// export's bin/ssh, and godev makes others where they are missing: the Mac
+	// would let nobody in.
 	private, err := os.MkdirTemp("", "macround-private")
 	if err != nil {
 		return err
 	}
-	defer os.Remove(private)
-	if out, err := goIn(ctx, "run", "-p", "4", "./cmd/godeep", "godev", "godeep-native", "PRIVATE_DIR="+private); err != nil {
-		return fmt.Errorf("%w\n%s", err, out)
-	}
-	web, err := os.ReadFile(filepath.Join(export, "apps", "sh", "secrets", "web_accounts.json"))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	defer os.RemoveAll(private)
+	data, err := os.MkdirTemp("", "macround-data")
+	if err != nil {
 		return err
 	}
-	if !noSessions(web) {
-		return errors.New("the export has a web session in web_accounts.json: no image")
+	defer os.RemoveAll(data)
+	keys, err := sshKeys()
+	if err != nil {
+		return err
+	}
+	if out, err := goInWith(ctx, []string{"GODEEP_USER_DATA=" + data}, "run", "-p", "4", "./cmd/godeep", "godev", "godeep-native", "PRIVATE_DIR="+private); err != nil {
+		return fmt.Errorf("%w\n%s", err, out)
+	}
+	if now, err := sshKeys(); err != nil {
+		return err
+	} else if now != keys {
+		return errors.New("godev changed the SSH keys in the export: no image")
+	}
+	for _, name := range signIns {
+		b, err := os.ReadFile(filepath.Join(export, name))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if !noSignIns(b) {
+			return fmt.Errorf("the export has something in %s: no image", name)
+		}
 	}
 	b, err := os.ReadFile(img)
 	if err != nil {
@@ -212,8 +243,8 @@ func build(ctx context.Context, commit string, has []string) error {
 	if !bytes.Contains(b, []byte(short)) {
 		return fmt.Errorf("the image doesn't name %s", short)
 	}
-	if hasSessions(b) {
-		return errors.New("the image has a web session in it: not kept")
+	if hasSignIns(b) {
+		return errors.New("the image has a sign-in in it: not kept")
 	}
 	if err := os.WriteFile(image(short), b, 0o644); err != nil {
 		return err
@@ -222,16 +253,42 @@ func build(ctx context.Context, commit string, has []string) error {
 	return nil
 }
 
-// noSessions reports whether a web_accounts.json is missing or has no account.
-func noSessions(b []byte) bool {
-	b = bytes.TrimSpace(b)
-	return len(b) == 0 || string(b) == "[]" || string(b) == "null"
+// signIns are the files that godev fills with the owner's sign-ins and keys and
+// that go into every program built there.
+var signIns = []string{
+	"apps/sh/secrets/web_accounts.json",
+	"apps/sh/secrets/ai_auth.json",
+	"apps/sh/secrets/secrets.json",
 }
 
-// hasSessions reports whether an image has such a file with an account in it,
-// as godev writes it.
-func hasSessions(img []byte) bool {
-	return bytes.Contains(img, []byte("[\n  {\n    \"account\": \""))
+// noSignIns reports whether such a file is missing or has nothing in it.
+func noSignIns(b []byte) bool {
+	switch string(bytes.TrimSpace(b)) {
+	case "", "[]", "{}", "null":
+		return true
+	}
+	return false
+}
+
+// inImage is how those files begin, as godev writes them, with something in them.
+var inImage = regexp.MustCompile("\\[\n  \\{\n    \"account\": \"" +
+	"|\\{\n  \"(?:antigravity|claude|grok|[A-Z][A-Z0-9_]*_(?:KEY|TOKEN))\": \\{\n    \"")
+
+// hasSignIns reports whether an image has such a file with something in it.
+func hasSignIns(img []byte) bool { return inImage.Match(img) }
+
+// sshKeys is the key that the Mac shows and the keys that it lets in, as the
+// export has them.
+func sshKeys() (string, error) {
+	var all string
+	for _, name := range []string{"bin/ssh/host_ed25519", "bin/ssh/id_ed25519", "apps/sshd/keys/host_ed25519", "apps/sshd/keys/authorized_keys"} {
+		b, err := os.ReadFile(filepath.Join(export, name))
+		if err != nil {
+			return "", err
+		}
+		all += string(b) + "\x00"
+	}
+	return all, nil
 }
 
 // test runs nofakes, vet and the tests in the export; with only, just the tests

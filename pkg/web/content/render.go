@@ -423,6 +423,7 @@ type Page struct {
 	noDownloads         bool       // as well
 	frameAllow          string     // the allow attribute of the frame that it is in
 	asks                *asks      // see Permissions
+	dropper             func()     // ends the picking of a color; see openDropper
 	lead                leading    // whether it may send the whole tab elsewhere
 	hidden              bool       // see SetHidden
 	behind              bool       // what SetHidden was last told
@@ -541,6 +542,7 @@ type Page struct {
 	downloads                             []download // that the scripts have yet to be told of
 	seen                                  seen
 	looks                                 looks
+	flash                                 flashing
 	shifts                                shifts
 	told                                  map[string]toldOf // the downloads that the scripts were told of
 	fontsComing                           int
@@ -1532,13 +1534,15 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		out.take(func() { out.afterScripts(ctx, opt.AsyncImages) })
 	} else {
 		out.logLoad("parsed")
+		out.take(func() {
+			out.newFrames = true
+			out.framesBegin() // empty ones, or it would have a runtime
+		})
 		out.logLoad("DOMContentLoaded")
 		out.formsCome()
 		out.logLoad("load")
 		out.take(func() {
 			out.loaded, out.loadEnded = true, true // a runtime may come yet: from the console
-			out.newFrames = true
-			out.framesBegin() // empty ones, or it would have a runtime
 			out.lookForIcon()
 		})
 	}
