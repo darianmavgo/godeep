@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf16"
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/v8"
@@ -310,28 +309,17 @@ func (d *debugger) parsed(s *v8.Script, failed bool) {
 	if x.named = x.url != ""; !x.named {
 		x.url = name
 	}
-	text := utf16.Encode([]rune(s.Text))
-	bytes := make([]byte, 0, 2*len(text))
-	for _, u := range text {
-		bytes = append(bytes, byte(u), byte(u>>8))
-	}
-	sum := sha256.Sum256(bytes)
+	sum := sha256.Sum256([]byte(s.Text)) // Script::GetScriptHash
 	x.hash = hex.EncodeToString(sum[:])
 	d.scripts[s.ID] = x
 	x.e.d.ForgetIgnored()
 	end := v8.PlaceOf(s, len(s.Text))
 	e := map[string]any{"scriptId": strconv.Itoa(s.ID), "url": x.url, "startLine": s.AtLine, "startColumn": s.AtCol,
 		"endLine": end.Line, "endColumn": end.Column, "executionContextId": w.id, "hash": x.hash, "buildId": s.Magic("debugId"),
-		"sourceMapURL": x.sourceMap, "length": len(text), "scriptLanguage": "JavaScript", "embedderName": name}
+		"sourceMapURL": x.sourceMap, "length": value.UTF16Len(s.Text), "hasSourceURL": x.named, "isModule": s.Module, "scriptLanguage": "JavaScript", "embedderName": name}
 	if d.s.worker() == nil {
 		id, _ := d.s.run.frameOf(w)
 		e["executionContextAuxData"] = map[string]any{"isDefault": true, "type": "default", "frameId": id}
-	}
-	if x.named {
-		e["hasSourceURL"] = true
-	}
-	if s.Module {
-		e["isModule"] = true
 	}
 	if t := trace(rt, w.in.PageFrames(1), w.in.LedHere()); t != nil {
 		e["stackTrace"] = t
@@ -340,6 +328,7 @@ func (d *debugger) parsed(s *v8.Script, failed bool) {
 		d.s.Event("Debugger.scriptFailedToParse", e)
 		return
 	}
+	e["isLiveEdit"] = false
 	type resolved struct {
 		ID string    `json:"breakpointId"`
 		At *location `json:"location"`
@@ -675,6 +664,20 @@ func (d *debugger) remove(c *Call) (any, error) {
 	delete(d.first, in.ID)
 	d.removeID(in.ID)
 	return nil, nil
+}
+
+// command is debug(), monitor() and what ends them, in the console.
+func (d *debugger) command(w *world, what string, fn *value.Function, condition value.Value) {
+	defer d.h.in(d.h.come(w.page))()
+	kind := byDebug
+	if strings.HasSuffix(what, "monitor") {
+		kind = byMonitor
+	}
+	if strings.HasPrefix(what, "un") {
+		d.removeID(fmt.Sprintf("%d:%d", kind, d.h.d.Number(fn)))
+		return
+	}
+	d.onFunction(fn, kind, condition.ToString())
 }
 
 func (d *debugger) removeID(id string) {
@@ -1322,15 +1325,19 @@ func (d *debugger) evaluate(c *Call) (result any, err error) {
 	var failed error
 	e := w.do(in.Silent || in.Pure, time.Duration(in.Timeout*float64(time.Millisecond)), func(ctx context.Context) {
 		if in.API {
-			defer d.s.run.lend(ctx, w)()
+			defer d.s.run.lend(ctx, w, false)()
 		}
 		if in.Pure {
-			v, failed = f.Pure(ctx, w.in, in.Expression)
+			v, failed = w.in.Purely(func() (value.Value, error) { return f.Eval(ctx, in.Expression, nil) })
 			return
 		}
 		v, failed = f.Eval(ctx, in.Expression, nil)
 	}, func() {
-		result, err = d.s.run.wrapped(w, v, failed, in.group(), wrapAs(in.ByValue, in.Preview))
+		show := d.s.run.wrapped
+		if in.Pure {
+			show = d.s.run.wrappedPure
+		}
+		result, err = show(w, v, failed, in.group(), wrapAs(in.ByValue, in.Preview))
 	})
 	if e != nil {
 		return nil, e

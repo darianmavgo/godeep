@@ -435,5 +435,5 @@ func (f *DebugFrame) Eval(ctx Ctx, src string, ready func(*Script)) (v V, err er
 	}
 	env, back := f.scope()
 	defer back()
-	return ignition.Run(ctx, iso, ignition.NewClosure(code, env), f.This(), nil)
+	return iso.runTyped(ctx, ignition.NewClosure(code, env), f.This())
 }

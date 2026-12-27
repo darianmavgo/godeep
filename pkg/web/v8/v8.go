@@ -65,6 +65,7 @@ type Isolate struct {
 	calls        uint64 // direct calls, to look at the context now and then
 	waiters      []waiter
 	re           regExpState
+	checks       *checks // while nothing may have a side effect, or nil
 	draining     bool
 	jobBase      *ignition.CallInfo     // top of the stack when the current job began
 	passing      bool                   // the next reaction hands a rejection on (finally)
@@ -828,6 +829,11 @@ func (iso *Isolate) callNative(ctx Ctx, fn *value.Function, this V, args []V, ta
 		}
 		return iso.Construct(ctx, b.Target, args, target)
 	}
+	if iso.checks != nil {
+		if err := iso.checks.native(fn, this); err != nil {
+			return V{}, err
+		}
+	}
 	if fn.Quick != nil && target.Kind() == value.KindUndefined {
 		if v, ok := fn.Quick(this, args); ok {
 			return v, nil
@@ -855,6 +861,9 @@ func (iso *Isolate) callNative(ctx Ctx, fn *value.Function, this V, args []V, ta
 		v, err = fn.New(ctx, target, args)
 	} else {
 		v, err = fn.Native(ctx, this, args)
+	}
+	if iso.checks != nil && err == nil {
+		iso.checks.returned(fn, v, args, c.Ctor)
 	}
 	iso.Leave(c)
 	iso.freeCallInfo(c)
@@ -945,6 +954,9 @@ func (iso *Isolate) construct(ctx Ctx, callee V, args []V, newTarget V) (V, erro
 		obj = value.NewObject(iso.shapes, proto)
 	}
 	this := value.FromObject(obj)
+	if iso.checks != nil {
+		iso.checks.makes(this)
+	}
 	if fn.IsClass {
 		// The constructor is on the stack while its instance fields run.
 		info := iso.newInfo()

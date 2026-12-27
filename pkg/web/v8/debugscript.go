@@ -38,14 +38,6 @@ func (d *Debugger) Number(fn *value.Function) int {
 	return d.iso.numbers.function
 }
 
-// Pure is Inspector.Pure where the function has stopped.
-func (f *DebugFrame) Pure(ctx Ctx, in *Inspector, src string) (V, error) {
-	x := *in
-	x.at = f
-	defer in.EnterRealm(in.EnterRealm(f.Realm()))
-	return x.Pure(ctx, src, "")
-}
-
 // lookup finds a variable that the function sees, other than those of the page. It is a
 // hole before it has a value.
 func (f *DebugFrame) lookup(ctx Ctx, name string) (v V, ok bool, err error) {

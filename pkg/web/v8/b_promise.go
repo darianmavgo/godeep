@@ -197,7 +197,15 @@ func (iso *Isolate) resolvers3(o *value.Object) (resolve, reject func(ctx Ctx, v
 			iso.settle(p, value.PromiseFulfilled, v)
 			return
 		}
+		var from *value.JSPromise
+		if iso.dbg != nil && iso.isPromise(v) {
+			from = v.Obj().PromiseData()
+			iso.dbg.leads(from, p)
+		}
 		iso.EnqueueMicrotask(func(ctx Ctx) {
+			if from != nil && iso.dbg != nil {
+				delete(iso.dbg.outer, from)
+			}
 			res, rej := iso.resolvers(o)
 			if then.Fn() != nil && then.Fn() == iso.intr["PromiseThen"].Fn() && iso.isPromise(v) {
 				if c, err := iso.speciesCtor(ctx, v); err == nil && (c.Kind() == kindUndef || c.Fn() == iso.promiseCtor) {
