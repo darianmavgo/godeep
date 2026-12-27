@@ -29,7 +29,7 @@ type scripts struct {
 	w        *world // of the page shown; nil until it is needed
 	worlds   int    // counts them
 	objects  int
-	nodes    []*dom.Node // $0 to $4
+	picked   []pick // $0 to $4
 	compiled map[int]*v8.Code
 	bindings []binding
 	frames   []*world // of the pages in its frames
@@ -173,7 +173,7 @@ func (r *scripts) deaf() {
 func (r *scripts) page(*content.Page) {
 	r.leave()
 	clear(r.compiled)
-	r.nodes = nil
+	r.picked = nil
 	if r.on {
 		r.s.Event("Runtime.executionContextsCleared", nil)
 		r.begin(true)
@@ -1027,8 +1027,8 @@ func (r *scripts) asked(ctx context.Context, w *world, a []value.Value) value.Va
 	case "last":
 		return w.last
 	case "node":
-		if i := int(arg(1).ToNumber()); i < len(r.nodes) {
-			v, _ := w.page.NodeValue(ctx, r.nodes[i], r.s.Nodes().Page(r.nodes[i]))
+		if i := int(arg(1).ToNumber()); i < len(r.picked) {
+			v := r.picked[i](ctx, w)
 			return v
 		}
 	case "inspect", "copy", "queryObjects":
@@ -1055,8 +1055,18 @@ func (r *scripts) asked(ctx context.Context, w *world, a []value.Value) value.Va
 
 // InspectNode makes n what $0 is in the console.
 func (s *Session) InspectNode(n *dom.Node) {
+	s.inspect(func(ctx context.Context, w *world) value.Value {
+		v, _ := w.page.NodeValue(ctx, n, s.Nodes().Page(n))
+		return v
+	})
+}
+
+// pick is something that the user picked in a panel, looked up when the console asks.
+type pick func(ctx context.Context, w *world) value.Value
+
+func (s *Session) inspect(p pick) {
 	r := s.run
-	r.nodes = append([]*dom.Node{n}, r.nodes[:min(len(r.nodes), 4)]...)
+	r.picked = append([]pick{p}, r.picked[:min(len(r.picked), 4)]...)
 }
 
 // NodeObject is n as a value of the scripts of its page, for commands such as

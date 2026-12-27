@@ -21,6 +21,7 @@ type profiler struct {
 	s      *Session
 	on     bool
 	counts bool
+	blocks bool
 	stop   func() // of precise coverage: new documents no longer begin with it
 
 	every    time.Duration  // between two samples
@@ -76,6 +77,7 @@ func (p *profiler) disable(*Call) (any, error) {
 func (p *profiler) start(c *Call) (any, error) {
 	var in struct {
 		Counts bool `json:"callCount"`
+		Blocks bool `json:"detailed"`
 	}
 	if err := c.Bind(&in); err != nil {
 		return nil, err
@@ -86,10 +88,10 @@ func (p *profiler) start(c *Call) (any, error) {
 	if p.stop != nil {
 		p.stop()
 	}
-	p.counts = in.Counts
-	p.stop = p.s.target.Watch().Begin(func(rt any) { rt.(*js.Runtime).StartCoverage(in.Counts, true) })
+	p.counts, p.blocks = in.Counts, in.Blocks
+	p.stop = p.s.target.Watch().Begin(func(rt any) { rt.(*js.Runtime).StartCoverage(in.Counts, in.Blocks, true) })
 	if rt := p.runtime(); rt != nil {
-		rt.StartCoverage(in.Counts, false)
+		rt.StartCoverage(in.Counts, in.Blocks, false)
 	}
 	return map[string]any{"timestamp": recording.Seconds(time.Now())}, nil
 }
@@ -134,7 +136,7 @@ func (p *profiler) take(*Call) (any, error) {
 	if rt := p.runtime(); rt != nil {
 		var ok bool
 		if l, ok = rt.Coverage(); !ok { // the page began before it knew
-			rt.StartCoverage(p.counts, false)
+			rt.StartCoverage(p.counts, p.blocks, false)
 		}
 	}
 	return map[string]any{"result": p.told(l), "timestamp": recording.Seconds(time.Now())}, nil
@@ -145,20 +147,24 @@ func (p *profiler) told(l []v8.ScriptCoverage) []scriptCoverage {
 	for _, s := range l {
 		t := scriptCoverage{Script: strconv.Itoa(s.Script.ID), URL: p.runtime().URLOf(s.Script)}
 		for _, f := range s.Functions {
-			t.Functions = append(t.Functions, functionCoverage{Name: f.Name, Ranges: []coverageRange{{f.Start, f.End, f.Count}}})
+			g := functionCoverage{Name: f.Name, Ranges: []coverageRange{{f.Start, f.End, f.Count}}, Blocks: f.ByBlock}
+			for _, b := range f.Blocks {
+				g.Ranges = append(g.Ranges, coverageRange{b.From, b.To, b.Count})
+			}
+			t.Functions = append(t.Functions, g)
 		}
 		out = append(out, t)
 	}
 	return out
 }
 
-// best has nothing to tell: without precise coverage nothing is counted for it, as in
-// Chromium for functions that have been collected.
+// best has only something to tell while precise coverage is on: nothing is counted for it.
 func (p *profiler) best(*Call) (any, error) {
-	if !p.on {
-		return nil, errProfilerOff
+	var l []v8.ScriptCoverage
+	if rt := p.runtime(); rt != nil {
+		l = rt.BestCoverage()
 	}
-	return map[string]any{"result": []scriptCoverage{}}, nil
+	return map[string]any{"result": p.told(l)}, nil
 }
 
 // CPU profiles: the functions that run, looked at once in a while.
