@@ -359,6 +359,7 @@ func (p *Page) PaintPart(dst *image.NRGBA, scale float64, part image.Rectangle) 
 		paint.PaintScaled(dst, p.lastBox, scale)
 		p.see(dst, scale)
 		end(dst, scale, start)
+		p.flashPaints()
 		return dst.Rect
 	}
 	px := func(v int) int { return int(math.Round(float64(v) * scale)) }
@@ -368,6 +369,7 @@ func (p *Page) PaintPart(dst *image.NRGBA, scale float64, part image.Rectangle) 
 	}
 	paint.PaintPart(dst, p.lastBox, scale, painted)
 	end(dst, scale, start)
+	p.flashPaints()
 	return painted
 }
 

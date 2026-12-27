@@ -529,6 +529,7 @@ type Page struct {
 	timingMu                              sync.Mutex
 	downloads                             []download // that the scripts have yet to be told of
 	seen                                  seen
+	flash               flashing
 	shifts                                shifts
 	told                                  map[string]toldOf // the downloads that the scripts were told of
 	fontsComing                           int

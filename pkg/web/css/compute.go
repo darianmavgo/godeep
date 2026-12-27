@@ -113,6 +113,7 @@ type Style struct {
 	HasZIndex bool
 	Blend     string // mix-blend-mode, "" for normal
 	Isolated  bool   // isolation: isolate, or anything else that only makes a stacking context
+	OwnLayer  bool   // Chromium gives it a picture of its own, which can move and fade without being painted again
 	Top       Length
 	Right     Length
 	Bottom    Length
@@ -1274,6 +1275,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	if has(propWillChange) && stacks(strVal(propWillChange)) {
 		st.Isolated = true
 	}
+	st.OwnLayer = has(propWillChange) && lifts(strVal(propWillChange)) || strings.Contains(st.Transform, "3d(") || strings.Contains(strings.ToLower(st.Transform), "translatez(")
 	if has(propBlendMode) {
 		if v := strings.ToLower(strings.TrimSpace(strVal(propBlendMode))); blendModes[v] {
 			st.Blend, st.Isolated = v, true

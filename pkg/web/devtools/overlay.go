@@ -43,6 +43,8 @@ type Overlay struct {
 	sized  *time.Timer // hides the size again
 	stays  staying
 
+	flashes flashes
+
 	hovered *dom.Node // while one is chosen
 	target  *dom.Node // what the mouse would press, if that is another
 	bare    bool      // without the tooltip
@@ -130,11 +132,14 @@ func (o *Overlay) commands() Commands {
 		"setShowIsolatedElements":       o.setIsolated,
 		"setShowWindowControlsOverlay":  o.setControls,
 
+		"setShowPaintRects":         o.flash(func(f *flashes) *bool { return &f.paints }),
+		"setShowLayoutShiftRegions": o.flash(func(f *flashes) *bool { return &f.shifts }),
+
 		"getHighlightObjectForTest":            o.testNode,
 		"getGridHighlightObjectsForTest":       o.testGrids,
 		"getSourceOrderHighlightObjectForTest": o.testOrder,
 	}
-	for _, name := range []string{"setShowAdHighlights", "setShowDebugBorders", "setShowFPSCounter", "setShowPaintRects", "setShowLayoutShiftRegions",
+	for _, name := range []string{"setShowAdHighlights", "setShowDebugBorders", "setShowFPSCounter",
 		"setShowScrollBottleneckRects", "setShowHitTestBorders", "setShowWebVitals", "setShowDisplayCutout", "setShowInspectedElementAnchor"} {
 		all[name] = nothing
 	}
@@ -157,7 +162,15 @@ func (o *Overlay) disable() {
 	was := o.tool != nil
 	o.unsize()
 	o.s.pausedFor.Store("")
-	*o = Overlay{s: o.s, scale: o.scale, draws: o.draws}
+	if o.flashes.paints || o.flashes.shifts {
+		o.flashes.paints, o.flashes.shifts = false, false
+		o.watchFlashes(o.s.Page())
+	}
+	o.flashes.mu.Lock()
+	o.flashes.rects = nil
+	o.flashes.mu.Unlock()
+	o.on, o.tool, o.mode, o.config, o.paused, o.deaf, o.sized, o.stays = false, nil, "", nil, "", nil, nil, staying{}
+	o.hovered, o.target, o.bare, o.swallow, o.wants = nil, nil, false, false, nil
 	o.draws.close()
 	o.draws = nil
 	if was {
@@ -166,7 +179,10 @@ func (o *Overlay) disable() {
 }
 
 // page forgets the nodes of the page that is gone.
-func (o *Overlay) page(*content.Page) {
+func (o *Overlay) page(p *content.Page) {
+	if o.flashes.paints || o.flashes.shifts {
+		o.watchFlashes(p)
+	}
 	o.stays, o.hovered, o.target, o.wants, o.paused = staying{}, nil, nil, nil, ""
 	o.s.pausedFor.Store("")
 	o.pick()
