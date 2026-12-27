@@ -1105,7 +1105,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	}
 	at := dom.TextEnd(markup)
 	if a != nil {
-		at[0], at[1] = a.parse.Place()
+		at[0], at[1] = a.parse.Reached()
 	}
 	out.traceStart(ctx, parsed, at)
 	out.startsAs(opt.Emulation)

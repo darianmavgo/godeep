@@ -59,9 +59,9 @@ func (s *Stream) Rest() string { return s.in.Rest() }
 // Doc is the document.
 func (s *Stream) Doc() *Node { return s.doc }
 
-// Place is the line and column up to which the text is parsed, from 0. The end of the
+// Reached is the line and column up to which the text is parsed, from 0. The end of the
 // document counts as a character, as in Chromium's recordings.
-func (s *Stream) Place() (line, column int) { return s.line, s.column }
+func (s *Stream) Reached() (line, column int) { return s.line, s.column }
 
 // TextEnd is the place where a document ends that is parsed at once.
 func TextEnd(text string) [2]int {

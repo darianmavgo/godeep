@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/png"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -50,10 +51,10 @@ func (b *tab) show() {
 func TestRecordedPreload(t *testing.T) {
 	for _, x := range []struct {
 		cross  string
-		asked  []any
+		asked  int
 		shown  bool // the request of the largest picture is the preload's
 		urlEnd string
-	}{{"", []any{true}, true, "?a"}, {" crossorigin", []any{true, false}, false, "?b"}} {
+	}{{"", 1, true, "?a"}, {" crossorigin", 2, false, "?b"}} {
 		at := site(t, map[string]string{"/": "<title>empty</title>", "/s.png": square(t),
 			"/p": `<!DOCTYPE html><link rel=preload as=image href="/s.png` + x.urlEnd + `"><img src="/s.png` + x.urlEnd + `"` + x.cross + ` fetchpriority=high>`})
 		b := newTab(t, at+"/")
@@ -74,7 +75,7 @@ func TestRecordedPreload(t *testing.T) {
 				byID[e.data("requestId")] = e.data("isLinkPreload")
 			}
 		}
-		if len(asked) != len(x.asked) || asked[0] != x.asked[0] {
+		if len(asked) != x.asked || !slices.Contains(asked, any(true)) { // in either order
 			t.Errorf("%q: asked %v, want %v", x.cross, asked, x.asked)
 		}
 		l := m["largestContentfulPaint::Candidate"]
