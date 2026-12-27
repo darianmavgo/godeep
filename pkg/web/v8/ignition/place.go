@@ -56,6 +56,33 @@ func identByte(c byte) bool {
 // begin says that a statement, or what counts as one, begins at pos.
 func (c *compiler) begin(pos int) { c.pend = pos + 1 }
 
+// stops is begin for the debugger alone: errors aren't reported there.
+func (c *compiler) stops(pos int) { c.dbg.statement(len(c.ba.Code), pos) }
+
+// constant reports whether V8 has no code for e where only its effect counts, or only
+// whether it is true.
+func constant(e ast.Expr) bool {
+	switch e := e.(type) {
+	case *ast.NumberLit, *ast.StringLit, *ast.BoolLit, *ast.NullLit:
+		return true
+	case *ast.UnaryExpr:
+		return (e.Op == ast.TokNot || e.Op == ast.TokMinus || e.Op == ast.TokPlus) && constant(e.Arg)
+	case *ast.BinaryExpr:
+		return numeric(e.Left) && numeric(e.Right)
+	}
+	return false
+}
+
+func numeric(e ast.Expr) bool {
+	switch e := e.(type) {
+	case *ast.NumberLit:
+		return true
+	case *ast.BinaryExpr:
+		return numeric(e.Left) && numeric(e.Right)
+	}
+	return false
+}
+
 // begun is called for each instruction.
 func (c *compiler) begun(op Opcode) {
 	if c.pend == 0 || op == OpStar {
@@ -65,6 +92,7 @@ func (c *compiler) begun(op Opcode) {
 	case OpLdaGlobal, OpLdaLookup, OpLdaLookupCall, OpLdaContext, OpThrowIfHole:
 		c.point(c.pend - 1)
 	}
+	c.dbg.statement(len(c.ba.Code)-1, c.pend-1)
 	c.place, c.placePC, c.pend = c.pend, len(c.ba.Code)-1, 0
 }
 
@@ -133,6 +161,7 @@ const (
 // place.
 func (c *compiler) consume() {
 	if c.pend > 0 {
+		c.dbg.statement(len(c.ba.Code), c.pend-1)
 		c.place, c.placePC, c.pend = c.pend, -1, 0
 	}
 }
@@ -149,6 +178,13 @@ func (c *compiler) loadHere(id *ast.Ident) {
 // beginExpr is begin for an expression that counts as a statement. start is
 // where it begins, or -1 if that is not known.
 func (c *compiler) beginExpr(e ast.Expr, start int) {
+	for {
+		s, ok := e.(*ast.SeqExpr)
+		if !ok {
+			break
+		}
+		e = s.Exprs[0]
+	}
 	if pos := c.exprPos(e, start); pos >= 0 {
 		c.begin(pos)
 	}
@@ -196,8 +232,37 @@ func (c *compiler) exprPos(e ast.Expr, start int) int {
 		return e.Pos
 	case *ast.SeqExpr:
 		return c.exprPos(e.Exprs[len(e.Exprs)-1], -1)
+	case *ast.ObjectLit:
+		return e.Pos
+	case *ast.ArrayLit:
+		return e.Pos
 	case *ast.OptChain:
 		return 0 // V8 gives it none
 	}
 	return start
+}
+
+// NewSource is a script that isn't compiled.
+func NewSource(text, name string) *Source { return &Source{Text: text, Name: name} }
+
+// Magic is the value of the last comment //# name=value in the script, or "".
+func (s *Source) Magic(name string) string {
+	for to := len(s.Text); ; {
+		i := strings.LastIndex(s.Text[:to], name+"=")
+		if i < 4 {
+			return ""
+		}
+		to = i
+		if b := s.Text[i-4 : i]; b[:2] != "//" || b[2] != '#' && b[2] != '@' || b[3] != ' ' && b[3] != '\t' {
+			continue
+		}
+		v := s.Text[i+len(name)+1:]
+		if n := strings.IndexAny(v, "\r\n\u2028\u2029"); n >= 0 {
+			v = v[:n]
+		}
+		if v = strings.TrimSpace(v); strings.ContainsAny(v, "\"' \t") {
+			return ""
+		}
+		return v
+	}
 }

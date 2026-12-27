@@ -235,10 +235,11 @@ type Tab struct {
 	web       webState
 	signIn    signInWatch
 	find      findState
-	tools     *toolsView   // its developer tools, if they are open
-	toolsOf   *Tab         // this is the page of that one's developer tools,
-	toolsIn   *toolsView   // these
-	parting   []*toolsView // closed, and the page may have something of theirs yet
+	tools     *toolsView                   // its developer tools, if they are open
+	toolsOf   *Tab                         // this is the page of that one's developer tools,
+	toolsIn   *toolsView                   // these
+	parting   []*toolsView                 // closed, and the page may have something of theirs yet
+	apart     atomic.Pointer[content.Page] // its scripts run in a goroutine of their own now
 	ac        autocompleteState
 	sug       suggesting
 	asked     questions

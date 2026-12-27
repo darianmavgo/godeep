@@ -59,7 +59,7 @@ func findLive(ba *ignition.BytecodeArray) *liveness {
 			default:
 				join(pc + 1)
 				switch ins.Op {
-				case ignition.OpNop, ignition.OpPushEnv, ignition.OpPopEnv, ignition.OpCopyEnv:
+				case ignition.OpNop, ignition.OpDebugger, ignition.OpPushEnv, ignition.OpPopEnv, ignition.OpCopyEnv:
 					usesAcc = false
 				case ignition.OpMov:
 					usesAcc = false

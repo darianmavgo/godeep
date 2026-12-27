@@ -29,7 +29,9 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"reflect"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -165,13 +167,62 @@ type Call struct {
 
 // Bind reads the command's parameters into the struct at v.
 func (c *Call) Bind(v any) error {
-	if len(c.Params) == 0 {
-		return nil
+	if err := c.needs(reflect.TypeOf(v).Elem()); err != nil || len(c.Params) == 0 {
+		return err
 	}
 	if err := json.Unmarshal(c.Params, v); err != nil {
-		return &Error{Code: invalidParams, Message: "Invalid parameters", Data: err.Error()}
+		text := err.Error()
+		if e, ok := errors.AsType[*json.UnmarshalTypeError](err); ok && e.Field != "" {
+			text = undone(e.Field, kindOf(e.Type)+" value expected", int(e.Offset))
+		}
+		return &Error{Code: invalidParams, Message: "Invalid parameters", Data: text}
 	}
 	return nil
+}
+
+// needs is an error if a parameter is missing whose field has the tag need.
+func (c *Call) needs(t reflect.Type) error {
+	if t.Kind() != reflect.Struct {
+		return nil
+	}
+	var m map[string]json.RawMessage
+	for i := range t.NumField() {
+		f := t.Field(i)
+		if _, ok := f.Tag.Lookup("need"); !ok {
+			continue
+		}
+		if m == nil {
+			if m = map[string]json.RawMessage{}; json.Unmarshal(c.Params, &m) != nil {
+				return nil
+			}
+		}
+		if n := f.Tag.Get("json"); m[n] == nil {
+			return &Error{Code: invalidParams, Message: "Invalid parameters", Data: undone(n, "mandatory field missing", len(c.Params))}
+		}
+	}
+	return nil
+}
+
+// undone is what Chromium says of a parameter that it can't use (crdtp's
+// DeserializerState::ErrorMessage).
+func undone(field, what string, at int) string {
+	return fmt.Sprintf("Failed to deserialize params.%s - BINDINGS: %s at position %d", field, what, at)
+}
+
+func kindOf(t reflect.Type) string {
+	switch t.Kind() {
+	case reflect.Bool:
+		return "bool"
+	case reflect.String:
+		return "string"
+	case reflect.Int, reflect.Int32, reflect.Int64:
+		return "int32"
+	case reflect.Float64:
+		return "double"
+	case reflect.Slice:
+		return "array"
+	}
+	return "object"
 }
 
 // Later is for a command whose answer takes time: what the command returns is
@@ -209,7 +260,9 @@ type Session struct {
 	send    func(message []byte)
 	page    *content.Page
 	parts   map[string]Part
-	run     *scripts    // the part for Runtime
+	run     *scripts  // the part for Runtime
+	debug   *debugger // and that for Debugger
+	shared  atomic.Pointer[shared]
 	sampler *js.Sampler // see profiler.go
 	device  *emulation
 	nodes   *Nodes
@@ -217,6 +270,13 @@ type Session struct {
 	files   streams
 	direct  atomic.Pointer[Commands] // of all parts, by their whole names
 
+	// Pause has the script that runs pause now and returns when it goes on; PauseNext has it
+	// pause at its next statement. reason and data are those of Debugger.paused. Debugger
+	// sets both while it is enabled.
+	Pause, PauseNext func(reason string, data map[string]any)
+
+	queueMu sync.Mutex
+	queue   []order
 	// One connection has the sessions of several targets (see target.go). The first
 	// is root of all; the messages of the others name theirs.
 	root    *Session
@@ -297,6 +357,7 @@ func (s *Session) attach(t Target, id string, resume func(*Session)) *Session {
 func (s *Session) begin() {
 	s.target.Do(func(p *content.Page) {
 		s.page = p
+		s.join(p)
 		direct := Commands{}
 		for _, name := range s.domains() {
 			s.parts[name] = joinedPart(s, name)
@@ -350,20 +411,28 @@ func (s *Session) Shows() {
 }
 
 func (s *Session) showsOwn() {
-	s.target.Do(func(p *content.Page) {
-		if s.over || p == s.page {
-			return
+	s.target.Do(s.show)
+}
+
+func (s *Session) show(p *content.Page) {
+	if s.over || p == s.page {
+		return
+	}
+	if h := s.shared.Load(); h != nil {
+		s.Leaves(h.page)
+		h.mu.Lock()
+		defer h.mu.Unlock()
+	}
+	s.page = p
+	s.join(p)
+	// The client forgets the sheets it has at Page.frameNavigated, so that comes first.
+	// Others use the world that Runtime has for the page.
+	l := slices.DeleteFunc(s.domains(), func(n string) bool { return n == "Page" || n == "Runtime" })
+	for _, name := range append([]string{"Page", "Runtime"}, l...) {
+		if f := s.parts[name].Page; f != nil {
+			s.guard(name, func() { f(p) })
 		}
-		s.page = p
-		// The client forgets the sheets it has at Page.frameNavigated, so that comes first.
-		for _, first := range []bool{true, false} {
-			for _, name := range s.domains() {
-				if f := s.parts[name].Page; f != nil && (name == "Page") == first {
-					s.guard(name, func() { f(p) })
-				}
-			}
-		}
-	})
+	}
 }
 
 // Close ends s.
@@ -383,17 +452,18 @@ func (s *Session) Close() {
 		c.Close()
 	}
 	s.Resume()
-	s.target.Do(func(*content.Page) {
+	s.give(func(*content.Page) {
 		if s.over {
 			return
 		}
 		s.over = true
+		defer s.leave()
 		for name, p := range s.parts {
 			if p.Close != nil {
 				s.guard(name, p.Close)
 			}
 		}
-	})
+	}, true)
 }
 
 // guard keeps a mistake in a part from ending the page that is inspected.
@@ -443,7 +513,7 @@ func (s *Session) Receive(message []byte) {
 		s.do((*all)[m.Method], &Call{Session: s, Method: m.Method, Params: m.Params, id: id})
 		return
 	}
-	s.target.Do(func(p *content.Page) {
+	s.give(func(p *content.Page) {
 		if s.over {
 			return
 		}
@@ -457,7 +527,7 @@ func (s *Session) Receive(message []byte) {
 			return
 		}
 		s.do(do, &Call{Session: s, Page: p, Method: m.Method, Params: m.Params, id: id})
-	})
+	}, hurried[m.Method])
 }
 
 func (s *Session) do(command Command, c *Call) {

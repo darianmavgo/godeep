@@ -180,7 +180,8 @@ func (p *Page) KeyboardFocusable(n *dom.Node) bool {
 	return takesFocus(n)
 }
 
-// Querying are the elements in the container n whose rules go by its size.
+// Querying are the elements in the container n whose rules go by its size, without those that
+// are not shown: Chromium has no styles for them.
 func (p *Page) Querying(n *dom.Node) (l []*dom.Node) {
 	var from []*css.Source
 	for _, s := range p.InspectSheets() {
@@ -191,11 +192,19 @@ func (p *Page) Querying(n *dom.Node) (l []*dom.Node) {
 		}
 	}
 	in := p.Inspector(from)
-	n.Walk(func(c *dom.Node) {
-		if c != n && c.Type == dom.TypeElement && in.Asks(c, n) {
-			l = append(l, c)
+	var walk func(n *dom.Node)
+	walk = func(at *dom.Node) {
+		for _, c := range at.Children {
+			if st := p.Styles[c]; c.Type != dom.TypeElement || st == nil || st.Display == "none" {
+				continue
+			}
+			if in.Asks(c, n) {
+				l = append(l, c)
+			}
+			walk(c)
 		}
-	})
+	}
+	walk(n)
 	return l
 }
 
@@ -221,4 +230,14 @@ func (p *Page) RenderOver(dst *image.NRGBA, scale float64) {
 	if box := p.LayoutBox(p.viewportW, nil); box != nil {
 		paint.PaintOnto(dst, box, scale)
 	}
+}
+
+// AnchorFor is the element that n is placed by, that with this name or its default one if
+// name is nil. ok is false if n has no box of its own.
+func (p *Page) AnchorFor(n *dom.Node, name *string) (a *dom.Node, ok bool) {
+	st := p.Styles[n]
+	if st == nil || p.BoxName(n) == "" || p.BoxName(n) == "LayoutInline" {
+		return nil, false
+	}
+	return layout.AnchorFor(p.Styles, n, name), true
 }

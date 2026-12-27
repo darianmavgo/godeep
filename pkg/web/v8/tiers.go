@@ -61,7 +61,7 @@ func (iso *Isolate) runJS(ctx context.Context, fn *value.Function, this V, args 
 	if score := fb.InvocationCount + fb.LoopTicks/16; score >= iso.cfg.SparkplugThreshold {
 		iso.baseline(ba)
 		tier := value.TierSparkplug
-		if score >= iso.cfg.MaglevThreshold && fb.DeoptCount < iso.cfg.MaxDeoptsBeforePin && maglev.CanCompile(ba) {
+		if score >= iso.cfg.MaglevThreshold && fb.DeoptCount < iso.cfg.MaxDeoptsBeforePin && maglev.CanCompile(ba) && !(ba.Debugger && iso.dbg != nil) {
 			tier = iso.optimize(ba, fb, score)
 		}
 		fn.CurrentTier = tier
