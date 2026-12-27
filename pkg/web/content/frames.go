@@ -900,7 +900,7 @@ func (p *Page) goFrameFrom(n *dom.Node, to string, from Referral) {
 
 // postFrame sends a form and shows the answer in n.
 func (p *Page) postFrame(n *dom.Node, post *FormSubmission) {
-	p.fetchFrame(n, post.URL, Referral{Referrer: post.Referrer, Origin: post.Origin}, post, p.frameLoaded(n))
+	p.fetchFrame(n, post.URL, Referral{Referrer: post.Referrer, Origin: post.Origin, By: post.From.By}, post, p.frameLoaded(n))
 }
 
 // frameLoaded returns what tells scripts that n has loaded.
