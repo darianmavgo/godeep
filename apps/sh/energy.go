@@ -664,6 +664,16 @@ func batteryCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error
 			if s.Limit > 0 {
 				fmt.Fprintf(w, "charges to\t%d%%\n", s.Limit)
 			}
+			if s.VoltageMV > 0 || s.SystemW > 0 {
+				var parts []string
+				if s.VoltageMV > 0 {
+					parts = append(parts, fmt.Sprintf("%+.1f W (%.2f V, %d mA)", s.PowerW, float64(s.VoltageMV)/1000, s.CurrentMA))
+				}
+				if s.SystemW > 0 {
+					parts = append(parts, fmt.Sprintf("system %.1f W", s.SystemW))
+				}
+				fmt.Fprintf(w, "power\t%s\n", strings.Join(parts, ", "))
+			}
 		}
 	}
 	fmt.Fprintf(w, "on battery\tmode %s, screen off %s\n", e.BatteryMode, minutes(e.Battery))
