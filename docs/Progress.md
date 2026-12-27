@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1384 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1385 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1658,6 +1658,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | WebMCP | 2026-12-27 03:52 |  |  | Answers as Chromium 162 does for a page without tools (TestWebMCP); Chromium gives document.modelContext only to pages in an origin trial, and Gomium takes part in none, so there are no tools to list |
 | ended pages and workers | 2026-12-27 09:19 | n/a |  | No crash when a page or worker ends just as a session of the developer tools lets go of it; TestTargetStuck failed in 13 of 40 runs before, 0 of 40 now. Not run in a native boot. |
 | how fast the tools feel | 2026-12-27 07:47 |  |  | The tools show as soon as they know where they are docked, as in Chromium, and no longer when all has loaded: after about 2 s, where Elements is complete after 21 to 24 s with 480 rows (Chromium 1 to 2.4 s), beside a running game. They can be closed at any moment of the load. TestToolSpeed measures both browsers on local pages. Left: the script engine's speed, 63% of the opening; repeat on a quiet PC |
+| opening with many rows | 2026-12-27 11:04 | n/a |  | nextElementSibling and getRootNode are one step in Go: what the Elements panel does for 480 rows takes about 50 ms instead of 300, and finding the root of a tree 20 deep 20 to 30 times less. Left: measure opening the tools again on an idle PC |
 | outlines of text in drawings | 2026-12-27 08:59 | n/a |  | SVG text and tspan have a box model, content quads and a highlight, equal to recorded Chromium 162 within 0.05 px (TestSVGTextOutlines: plain, middle anchor, turned, own positions, nested, empty). Left: textPath and rotate= have none; under a scale and at the end of some pieces Chromium's boxes are up to a pixel wider (ink of the last letter), and so is its tooltip for tspan. Not seen in the real window yet. |
 | position-try: the place in use, and forcing one | 2026-12-27 08:15 | n/a |  | getMatchedStylesForNode marks the active @position-try rule and its index, and CSS.forcePositionTryOption holds an element at a place; both answer as Chromium 162 does (recorded comparison, TestForcedPlace). Left for pages: position-try-order, @container anchored(), the script class of the rule. Not tried on the Mac. |
 | shape-outside in the box model and the highlight | 2026-12-27 08:49 | n/a |  | DOM.getBoxModel and the highlight of a float give the shape that text goes around, and its margin, with the same steps as Chromium 162 (recorded comparison, 13 elements). Left: path() and pictures as shapes, which lines don't go around either. Not tried on the Mac. |
