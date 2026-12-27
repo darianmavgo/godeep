@@ -29,6 +29,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"math"
 	"reflect"
 	"runtime/debug"
 	"slices"
@@ -297,6 +298,9 @@ type Session struct {
 	shown  *Session            // of a root with the tab: the first one with its page
 
 	// See inspector.go.
+	arrivals atomic.Int64     // counts what is told of a page before the tab shows it
+	release  func(till int64) // of Network: tells what it holds from before that; may be nil
+
 	crashed bool                     // the tab has no page because that has crashed
 	onCrash func()                   // of the part for Inspector
 	bodyOf  func(*Call) (any, error) // Network.getResponseBody
@@ -451,6 +455,15 @@ func (s *Session) show(p *content.Page) {
 		if f := s.parts[name].Page; f != nil {
 			s.guard(name, func() { f(p) })
 		}
+	}
+	if p != nil {
+		s.letGo(math.MaxInt64)
+	}
+}
+
+func (s *Session) letGo(till int64) {
+	if s.release != nil {
+		s.release(till)
 	}
 }
 

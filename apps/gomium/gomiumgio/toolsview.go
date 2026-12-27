@@ -391,6 +391,7 @@ func (w *Tab) openTools(panel string, then func(*devtools.Frontend)) {
 		Save:     t.files.save,
 		Append:   t.files.add,
 		SaveEnd:  t.files.end,
+		Folders:  t.folders(),
 	}
 	tab.opt.Go("gomium-devtools", func() {
 		w.win.readToolsPlace(ctx)

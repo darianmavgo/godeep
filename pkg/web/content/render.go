@@ -242,6 +242,10 @@ type Page struct {
 	hadImages         sync.Map            // by address (imageKey), the hashes of the pictures that the page has loaded
 	loadHolds         int                 // see holdLoad
 	loaded            bool
+	loadOver          atomic.Bool                                 // loaded, for the workers
+	parsedTo          [2]int32                                    // where the document ends (dom.Stream.Place)
+	settling          bool                                        // the browser settles a promise
+	pictures          map[weak.Pointer[dom.Node]]*fetch.Initiator // see pictureAsked
 	press             press
 	other             press // of the middle or right button
 	sel               selection
@@ -316,9 +320,10 @@ type Page struct {
 	devtoolsMu          sync.Mutex
 	fetchMu             sync.Mutex
 	fetchCancels        map[int]context.CancelFunc
-	squeezers           map[int]*squeezer // the compression streams that are open, by number
-	squeezed            int               // the last of the numbers
-	answers             map[int]*answer   // to scripts' requests under way; the page's goroutine only
+	readings            map[int]*fetch.Reading // answers that the page hasn't read to the end, for the developer tools
+	squeezers           map[int]*squeezer      // the compression streams that are open, by number
+	squeezed            int                    // the last of the numbers
+	answers             map[int]*answer        // to scripts' requests under way; the page's goroutine only
 	sockets             map[int]*socket
 	eventStops          map[int]context.CancelFunc // of each EventSource
 	hosts               *swHub                     // p is never shown, and only there for service workers of this hub
@@ -1137,6 +1142,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		a.base = base
 		doc.Walk(func(n *dom.Node) { a.based = a.based || isBase(n) })
 		out.arriving, out.end = a, a.end
+	} else {
+		at := strings.LastIndexByte(markup, '\n') + 1
+		out.parsedTo = [2]int32{int32(strings.Count(markup, "\n")), int32(units(markup[at:])) + 1}
 	}
 	if opt.Window != nil {
 		if out.sessionStorage == nil && opt.Window.tab == nil && !out.opaque {
@@ -1556,7 +1564,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			return out, ctx.Err()
 		}
 		if !needsJS {
-			out.take(func() { out.arriving = nil })
+			out.take(out.arrived)
 		}
 	}
 	if needsJS {
@@ -1717,14 +1725,17 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	if dest == "image" { // as in Chromium, before its policy has its say
 		abs, _ = p.secured(abs, dest)
 	}
-	if err := p.subresourceAllowed(from, dest, abs, nil); err != nil {
-		return nil, meta, err
+	rule, against := "csp", p.subresourceAllowed(from, dest, abs, nil)
+	if against == nil {
+		rule = "mixed-content"
+		if abs, against = p.secured(abs, dest); against == nil {
+			meta.URL = abs.String()
+		}
 	}
-	if abs, err = p.secured(abs, dest); err != nil {
-		return nil, meta, err
+	if against != nil && !fetch.Watching(ctx) {
+		return nil, meta, against
 	}
-	meta.URL = abs.String()
-	if at := from.doc.url; abs.User != nil && (at == nil || at.User == nil || *at.User != *abs.User || fetch.Origin(at) != fetch.Origin(abs)) {
+	if at := from.doc.url; against == nil && abs.User != nil && (at == nil || at.User == nil || *at.User != *abs.User || fetch.Origin(at) != fetch.Origin(abs)) {
 		p.addIssue(Issue{Deprecated: "RequestedSubresourceWithEmbeddedCredentials", In: p, URL: p.Address()})
 	}
 	mode, credentials := from.subresourceCORS()
@@ -1756,6 +1767,26 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	if mode == "cors" && p.origin != "" { // also to its own (FetchParameters::SetCrossOriginAccessControl)
 		hdr.Set("Origin", p.origin)
 		meta.Origin = p.origin
+	}
+	if against != nil {
+		hdr.Del("Accept")
+		if from.refusedBy != nil {
+			from.by = from.refusedBy
+		}
+		if from.priority == "script_late" || from.priority == "image_early" { // so are they ahead of the parser
+			from.priority = ""
+		}
+		r := fetch.Request{Method: http.MethodGet, URL: abs.String(), Header: hdr, Mode: mode, Dest: dest, Priority: from.priority, By: askedBy(from.by, dest, referrerOverride)}
+		r.Named = func(id string) { meta.Request = id }
+		p.fetcher.TellRefused(p.withTop(ctx), r, rule)
+		if dest == "style" && from.sheetAt.file != "" {
+			i := Issue{Sheet: against, In: p, By: from.sheetAt, URL: meta.URL}
+			if i.By.line == 0 {
+				i.Request = meta.Request
+			}
+			p.addIssue(i)
+		}
+		return nil, meta, against
 	}
 	begun, steps := time.Now(), &steps{}
 	ctx = steps.watch(from.turn.wait(ctx))

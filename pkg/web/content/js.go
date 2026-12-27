@@ -1913,7 +1913,8 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 	}) && all(&late, func() {
 		p.parsing = false
 		if a != nil {
-			p.arriving, p.scriptPrefetch = nil, nil
+			p.arrived()
+			p.scriptPrefetch = nil
 		}
 		tellLinks()
 		p.framesBegin() // the empty ones are there before that
@@ -2019,6 +2020,7 @@ func (p *Page) holdLoad(n int) {
 	}
 	if p.loadHolds += n; p.loadHolds < 0 && p.picturesCame() {
 		p.loaded = true
+		p.loadOver.Store(true)
 		p.endPictureWait()
 		p.tellDownloads()
 		p.logLoad("load")
@@ -3218,7 +3220,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if n == nil {
 			return nil, nil
 		}
+		p.pictureAsked(n)
 		there := p.pictureNow(n)
+		if there {
+			delete(p.pictures, weak.Make(n))
+		}
 		if p.imageSrc(n) == "" {
 			return "", nil
 		}
@@ -3384,10 +3390,16 @@ func (p *Page) hostCall(a []any) (any, error) {
 				case "img", "input":
 					if n.IsPicture() {
 						p.loadScriptImage(n, len(a) > 2)
+						if len(a) == 2 {
+							delete(p.pictures, weak.Make(n))
+						}
 					}
 				case "image":
 					if isSVGPicture(n) {
 						p.loadScriptImage(n, len(a) > 2)
+						if len(a) == 2 {
+							delete(p.pictures, weak.Make(n))
+						}
 					}
 				case "meta":
 					p.addPolicy(n)
@@ -3658,6 +3670,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 			p.answers = map[int]*answer{}
 		}
 		p.answers[id] = ans
+		xhr := len(a) > 14 && a[14] == "xmlhttprequest"
+		ans.promised = !xhr
+		if !xhr && fetch.Watching(fetchCtx) {
+			ans.reads = &fetch.Reading{}
+		}
 		entry := NetworkEntry{Kind: "fetch", Method: method, URL: resolvedURL, ReqBody: reqPreview}
 		var failure error
 		blocked := ""
@@ -3701,7 +3718,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 				Passed:          passed,
 				Dest:            "empty",
 				Shown:           shown,
-				XHR:             len(a) > 14 && a[14] == "xmlhttprequest",
+				XHR:             xhr,
+				Reading:         ans.reads,
 				Priority:        priority,
 				OnHead:          func(r *fetch.Response) { streamed = true; ans.head(r) },
 				OnBody:          func(b []byte) error { return ans.body(fetchCtx, b) },
@@ -3729,7 +3747,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 			if errors.Is(err, fetch.ErrCORS) && early == nil { // the link has told of it
 				by := "fetch"
-				if len(a) > 14 && a[14] == "xmlhttprequest" {
+				if xhr {
 					by = "xmlhttprequest"
 				}
 				blocked = by
@@ -3738,6 +3756,14 @@ func (p *Page) hostCall(a []any) (any, error) {
 			ans.end(failed)
 		})
 		return true, nil
+	case "fetchRead":
+		if len(a) > 2 {
+			if r := p.readings[toIntAny(a[1])]; r != nil {
+				delete(p.readings, toIntAny(a[1]))
+				r.Over(a[2] == true)
+			}
+		}
+		return nil, nil
 	case "fetchTook":
 		if len(a) > 2 {
 			if ans := p.answers[toIntAny(a[1])]; ans != nil {

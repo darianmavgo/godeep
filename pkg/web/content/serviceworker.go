@@ -1106,7 +1106,12 @@ type pastWorker struct{}
 func (p *Page) do(ctx context.Context, req fetch.Request) (*fetch.Response, error) {
 	if strings.HasPrefix(req.URL, "http:") {
 		if u, err := url.Parse(req.URL); err == nil {
-			if u, err = p.secured(u, req.Dest); err != nil {
+			what := req.Dest
+			if req.XHR {
+				what = "xhr"
+			}
+			if u, err = p.secured(u, what); err != nil {
+				p.fetcher.TellRefused(p.withTop(ctx), req, "mixed-content")
 				return nil, err
 			}
 			req.URL = u.String()

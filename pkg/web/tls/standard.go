@@ -2,7 +2,11 @@ package tls
 
 import (
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
+	"runtime"
+	"sync"
+	"weak"
 )
 
 // Like is conf for this package. It has what a client that checks servers may
@@ -24,10 +28,30 @@ func Like(conf *tls.Config) (*Config, error) {
 // Standard is c's state for net/http.
 func (c *Conn) Standard() tls.ConnectionState {
 	s := c.ConnectionState()
+	if a := s.testingOnlyPeerSignatureAlgorithm; a != 0 && len(s.PeerCertificates) > 0 {
+		leaf := s.PeerCertificates[0]
+		if _, known := signed.Swap(weak.Make(leaf), a); !known {
+			runtime.AddCleanup(leaf, func(at weak.Pointer[x509.Certificate]) { signed.Delete(at) }, weak.Make(leaf))
+		}
+	}
 	return tls.ConnectionState{Version: s.Version, HandshakeComplete: s.HandshakeComplete, DidResume: s.DidResume, CipherSuite: s.CipherSuite,
 		CurveID: tls.CurveID(s.CurveID), NegotiatedProtocol: s.NegotiatedProtocol, NegotiatedProtocolIsMutual: true, ServerName: s.ServerName,
 		PeerCertificates: s.PeerCertificates, VerifiedChains: s.VerifiedChains, SignedCertificateTimestamps: s.SignedCertificateTimestamps,
 		OCSPResponse: s.OCSPResponse, TLSUnique: s.TLSUnique, ECHAccepted: s.ECHAccepted, HelloRetryRequest: s.HelloRetryRequest}
+}
+
+// signed is how the servers that have shown a certificate signed: a state of crypto/tls
+// has no place for it, and one that goes on with a session has no signature.
+var signed sync.Map // of weak.Pointer[x509.Certificate] to SignatureScheme
+
+// SignedWith is how the server of s has signed the handshake, or 0 if that isn't known.
+func SignedWith(s *tls.ConnectionState) tls.SignatureScheme {
+	if s == nil || len(s.PeerCertificates) == 0 {
+		return 0
+	}
+	a, _ := signed.Load(weak.Make(s.PeerCertificates[0]))
+	how, _ := a.(SignatureScheme)
+	return tls.SignatureScheme(how)
 }
 
 // Standard is q's state for quic-go.

@@ -33,6 +33,9 @@ type answer struct {
 	page  *Page
 	done  func()                               // runs on the page's goroutine after the last call
 	facts func(*fetch.Response) map[string]any // see timingOf
+	reads *fetch.Reading                       // for the developer tools, nil without them
+
+	promised bool // for fetch(), not an XMLHttpRequest
 
 	mu     sync.Mutex
 	res    *fetch.Response // its Body is not used
@@ -248,7 +251,8 @@ func (s *answer) deliver() {
 	s.posted = false
 	res, buf, ended, failed := s.res, s.buf, s.ended, s.failed
 	s.buf = nil
-	whole := ended && !failed && !s.begun
+	held := s.reads != nil && res != nil && noStore(res.Header)
+	whole := ended && !failed && !s.begun && !held
 	if !ended && !opaque(res) {
 		if n := asText(buf); n > 0 && n < len(buf) {
 			s.buf = append(s.buf, buf[n:]...) // the rest of the character is coming
@@ -261,6 +265,10 @@ func (s *answer) deliver() {
 	s.mu.Unlock()
 	if ended {
 		defer s.done()
+	}
+	if s.promised {
+		s.page.settling = true
+		defer func() { s.page.settling = false }()
 	}
 	if res == nil {
 		if ended {
@@ -282,7 +290,13 @@ func (s *answer) deliver() {
 			_, _ = s.rt.Call("__fetchDone", s.id, true, status, url, string(hb), text, b64, res.Type, res.StatusText, res.Protocol, s.timing(res, len(buf)))
 			return
 		}
-		_, _ = s.rt.Call("__fetchHead", s.id, status, url, string(hb), res.Type, res.StatusText, res.Protocol, s.timing(res, -1))
+		if held {
+			if s.page.readings == nil {
+				s.page.readings = map[int]*fetch.Reading{}
+			}
+			s.page.readings[s.id] = s.reads
+		}
+		_, _ = s.rt.Call("__fetchHead", s.id, status, url, string(hb), res.Type, res.StatusText, res.Protocol, s.timing(res, -1), held)
 	}
 	if len(buf) > 0 {
 		_, _ = s.rt.Call("__fetchChunk", s.id, text, b64, len(buf))

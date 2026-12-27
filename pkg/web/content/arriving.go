@@ -57,6 +57,14 @@ type sheetFetch struct {
 	imports  []*sheetFetch // for each @import rule of text; nil: nothing to load
 }
 
+// arrived ends the parser.
+func (p *Page) arrived() {
+	if a := p.arriving; a != nil {
+		p.parsedTo[0], p.parsedTo[1] = a.parse.Place()
+		p.arriving = nil
+	}
+}
+
 // firstPart parses what there is of the document.
 func (a *arriving) firstPart() *dom.Node {
 	text, last := a.in.take()

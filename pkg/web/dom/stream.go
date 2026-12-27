@@ -50,6 +50,9 @@ func NewWriter(doc *Node) *Stream {
 	return s
 }
 
+// Place is how far the parser has come (html.Stream.Place).
+func (s *Stream) Place() (line, col int32) { return s.in.Place() }
+
 // Rest takes what Write has left because it stopped behind a script.
 func (s *Stream) Rest() string { return s.in.Rest() }
 

@@ -165,7 +165,12 @@ type followed struct {
 	mu    sync.Mutex
 	on    bool
 	shown *content.Page
-	early map[*content.Page][]*content.FrameStep
+	early map[*content.Page][]earlyStep
+}
+
+type earlyStep struct {
+	*content.FrameStep
+	nr int64 // see Session.arrivals
 }
 
 // listen has the client told from now on.
@@ -199,9 +204,9 @@ func (f *followed) step(step any) {
 			f.tell(t)
 		default:
 			if f.early == nil {
-				f.early = map[*content.Page][]*content.FrameStep{}
+				f.early = map[*content.Page][]earlyStep{}
 			}
-			f.early[t.Of] = append(f.early[t.Of], t)
+			f.early[t.Of] = append(f.early[t.Of], earlyStep{t, f.s.arrivals.Add(1)})
 		}
 	}
 }
@@ -227,7 +232,8 @@ func (f *followed) page(p *content.Page) {
 			"notRestoredExplanationsTree": map[string]any{"url": p.URL, "explanations": why, "children": []any{}}})
 	}
 	for _, t := range early {
-		f.tell(t)
+		f.s.letGo(t.nr)
+		f.tell(t.FrameStep)
 	}
 }
 
