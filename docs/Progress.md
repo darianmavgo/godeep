@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1315 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1316 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1573,6 +1573,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Frames inside a page | 2026-12-27 04:51 | n/a | n/a | The files of child frames are in Page.getResourceTree, and 17 recorded steps equal Chromium 162 (TestFramesLike): frames, the frame of each request, pictures from memory, Page.frameResized. Left: anchor clicks and lazy frames were not compared. |
 | IndexedDB | 2026-12-25 10:40 | n/a |  | Databases, stores, indexes and now their entries, with keys and values as real objects of the page; 24 questions about a local page have the same answers as in Chromium 162. Left: databases of frames show their values in the main page's scripts. |
 | Input domain | 2026-12-25 09:30 | n/a | n/a | DevTools protocol Input: mouse, wheel, keys and insertText work on the page with Chromium's checks and errors; TestInput on a local page. Left: the window has to implement devtools.Hands; touch, drag, composition and gestures; keypress for a lone char event; not compared with a running Chromium |
+| Input: fling and long press | 2026-12-27 06:23 |  |  | A page that a finger lets go of while dragging it goes on by Chromium's curve and comes to rest at the same pixel as in Chromium 162, a finger that stopped first doesn't fling, and the next finger stops it; fingers of the tools tap however long they stay (TestLongPress, 9 recorded cases). Left: pinch zoom, a long press of the mouse on an emulated device, and a scroller at its end doesn't glow. |
 | Input: gestures | 2026-12-27 05:00 |  |  | synthesizeTapGesture, synthesizeScrollGesture and emulateTouchFromMouseEvent work with Chromium's checks and errors: 28 of 33 steps of TestGestures are the same as headless Chromium 162's. Not compared with a real Chromium window: what finger taps and scrolls do to the page (5 steps), since headless makes no click or scroll of them; synthesizePinchGesture moves two fingers, but was only checked for its errors and pages don't zoom by it. Left: long press, fling, pinch zoom, dragging. |
 | Input: input methods | 2026-12-27 04:07 |  |  | imeSetComposition and insertText compose and commit text in fields and in elements that can be edited, with the events, selections and texts of Chromium 162 in 42 steps (TestCompose); fields tell scripts of selectionchange and textInput now. Left: EditContext while composing, an underline under what is composed |
 | Input: touch | 2026-12-27 04:38 |  |  | Input.dispatchTouchEvent puts several fingers on the page, with radius, angle, force, modifiers and Chromium's checks, also in frames; each finger captures its own pointer. The recorded steps of TestFingers are the same as Chromium 162's, with TestTouch on emulated devices. Left: long press, fling, pinch, emulateTouchFromMouseEvent and synthesized gestures. |

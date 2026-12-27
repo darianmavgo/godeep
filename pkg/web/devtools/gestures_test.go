@@ -44,7 +44,7 @@ const said = () => log.splice(0).join("\n") + "\nscroll " + Math.round(scrollX) 
 			b.WriteString("=== " + s[0] + " " + s[1] + "\n")
 			l := c.do("Input."+s[0], s[1])
 			if o, ok := c.(*own); ok {
-				o.calm(600 * time.Millisecond)
+				o.calm(1500 * time.Millisecond)
 				l = append(l, o.take()...)
 			}
 			if len(l) == 0 {

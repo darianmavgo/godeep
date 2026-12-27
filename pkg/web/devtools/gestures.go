@@ -15,7 +15,7 @@ import (
 const (
 	gestureStep  = 16 * time.Millisecond
 	gestureSpeed = 800 // CSS pixels a second
-	gestureSlop  = 8   // what content takes from a drag before it scrolls
+	gestureSlop  = 15  // what content takes from a drag before it scrolls
 	gestureStop  = 100 * time.Millisecond
 	fingerOne    = 1 << 20 // the ID of a finger here, which no client can give
 )
@@ -214,7 +214,11 @@ func (in *input) scroll(c *Call) (any, error) {
 		if finger {
 			g.press(time.Now(), gestureStep, a.X, a.Y, func() {
 				g.along(ways, float64(speed), a.X, a.Y, true, func() {
-					g.after(gestureStop, func() { g.lift(time.Now(), over) })
+					stop := gestureStop
+					if a.PreventFling != nil && !*a.PreventFling {
+						stop = 0
+					}
+					g.after(stop, func() { g.lift(time.Now(), over) })
 				})
 			})
 			return

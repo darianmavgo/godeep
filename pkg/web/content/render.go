@@ -474,6 +474,7 @@ type Page struct {
 	PointerType         string          // what scripts take the mouse for, if not for one
 	fingers             map[int]*finger // that are down, by their IDs
 	fingersIn           map[int]fingerIn
+	fling               *fling // of the last one
 	shownBy             shownBy
 	resized             bool // its scripts are still to hear of a new size
 	viewportH           float64
