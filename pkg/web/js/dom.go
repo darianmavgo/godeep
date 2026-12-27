@@ -1635,6 +1635,13 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		text, sub := forms.Message(n, f)
 		return []any{true, int(f), text, sub}, nil
+	case "fieldsIn": // whether n, or a child of the fragment n, is a fieldset or legend, and then the custom elements in n as "customs" gives them; null for neither
+		sets := func(e *dom.Node) bool { return e.Tag == "fieldset" || e.Tag == "legend" }
+		out := d.arrivals([]any{sets(n) || n.Type == dom.TypeFragment && slices.ContainsFunc(n.Children, sets)}, n, false, true)
+		if len(out) == 1 && out[0] == false {
+			return nil, nil
+		}
+		return out, nil
 	case "field": // the form of a custom element, and whether it is disabled, in the tree arg(1) if that isn't 0
 		form, off := n.Form(), forms.Disabled(n)
 		if in := node(1); in != nil {
