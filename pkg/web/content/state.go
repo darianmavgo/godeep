@@ -93,11 +93,7 @@ func chain(n *dom.Node) (up []*dom.Node) {
 		if n.Type == dom.TypeElement {
 			up = append(up, n)
 		}
-		if n.Parent == nil {
-			n = n.ShadowHost
-		} else {
-			n = n.Parent
-		}
+		n = n.Above()
 	}
 	return up
 }

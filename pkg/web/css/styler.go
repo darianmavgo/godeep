@@ -142,6 +142,7 @@ type record struct {
 	has               uint64 // which RuleSet.feat.has compounds match
 	need              restyle
 	empty, watched    bool
+	times             int // how often it got its style
 	room              *room
 	asked             []answer          // of queries about it
 	ahead             func() *Style     // the new style, while its pseudo-elements get theirs
@@ -624,6 +625,7 @@ func (s *Styler) element(n *dom.Node, parent *Style, all, inherited bool) {
 		rec.style = st
 		all = s.contain(n, rec, old, all)
 		s.Styles[n] = st
+		rec.times++
 		s.res.Elements++
 		if st != old {
 			s.res.Changed = append(s.res.Changed, st)
@@ -841,6 +843,16 @@ func (s *Styler) Beneath(n *dom.Node, parent *Style) *Style {
 	}
 	as := *rec // what it depends on where it is stays noted
 	return in.compute(n, &as, parent, false)
+}
+
+// Times is how often n, which has a style, was styled, whatever came out.
+func (s *Styler) Times(n *dom.Node) int {
+	if in := s.of(n); in != nil {
+		if rec := in.rec(n); rec != nil {
+			return rec.times
+		}
+	}
+	return 0
 }
 
 // PartStyle is the style of a pseudo-element of n such as "::before", also

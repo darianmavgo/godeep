@@ -20,7 +20,7 @@ import (
 // right.
 func (e *engine) levels(atoms []atom, held []heldAt, block *css.Style) ([]atom, bool) {
 	if !block.RTL && !slices.ContainsFunc(atoms, func(a atom) bool {
-		return a.st != nil && (a.st.RTL || !plainBidi(a.st)) || strings.ContainsFunc(a.text, func(r rune) bool { return r >= 0x590 && skia.Turns(r) })
+		return a.st != nil && (a.st.RTL || turns(a.st)) || strings.ContainsFunc(a.text, func(r rune) bool { return r >= 0x590 && skia.Turns(r) })
 	}) {
 		return atoms, false
 	}
@@ -233,6 +233,12 @@ func (e *engine) fromRight(n *dom.Node, st *css.Style) bool {
 	}
 	in := e.style(up)
 	return in != nil && in.RTL && (in.Display == "block" || in.Display == "flow-root" || in.Display == "list-item" || in.Display == "inline-block" || in.Display == "table-cell")
+}
+
+// turns reports whether unicode-bidi says something about the text in a box: isolate, which most
+// blocks have, does only for inline ones.
+func turns(st *css.Style) bool {
+	return !plainBidi(st) && (st.Display == "inline" || st.Display == "contents" || st.Bidi != "isolate")
 }
 
 // plainBidi reports whether unicode-bidi is normal.
