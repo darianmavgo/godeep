@@ -536,6 +536,8 @@
   // that of the page around it, and for a sandboxed one none.
   const ownOrigin = () => (!g.location ? "null" : g.location.protocol !== "file:" && host("origin") || g.location.origin);
   _int.__ownOrigin = ownOrigin;
+  const toldOrigin = () => g.location && g.location.protocol === "file:" ? "null" : ownOrigin(); // no page learns that another is a file
+  _int.__toldOrigin = toldOrigin;
   const recordFor = (what, raw, base) => {
     raw = String(raw);
     if (base !== undefined) base = String(base);
@@ -940,7 +942,7 @@
   });
   _int.__navTiming({ name: g.location.href.split("#")[0] });
   Object.defineProperty(g, "origin", {
-    get: function origin() { return ownOrigin(); },
+    get: function origin() { return toldOrigin(); },
     set: function origin(v) { Object.defineProperty(g, "origin", { value: v, writable: true, enumerable: true, configurable: true }); },
     enumerable: true, configurable: true,
   });

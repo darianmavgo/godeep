@@ -6,8 +6,6 @@ import (
 	"strings"
 	"sync"
 
-	"golang.org/x/net/publicsuffix"
-
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
 )
@@ -25,6 +23,7 @@ type frame struct {
 	Fragment       string         `json:"urlFragment,omitempty"`
 	Domain         string         `json:"domainAndRegistry"`
 	SecurityOrigin string         `json:"securityOrigin"`
+	AdStatus       map[string]any `json:"adFrameStatus"`
 	Details        map[string]any `json:"securityOriginDetails"`
 	MimeType       string         `json:"mimeType"`
 	Unreachable    string         `json:"unreachableUrl,omitempty"`
@@ -39,7 +38,7 @@ func (s *Session) frameOf(i content.FrameInfo) frame {
 		fragment = "#" + fragment
 	}
 	f := frame{ID: cmp.Or(i.ID, s.FrameID()), LoaderID: i.Loader, URL: address, Fragment: fragment, SecurityOrigin: cmp.Or(i.Origin, "://"), MimeType: cmp.Or(i.Mime, "text/html"),
-		Unreachable: i.Failed, SecureContext: "InsecureScheme", CrossOrigin: "NotIsolated", GatedAPIs: []any{}}
+		Unreachable: i.Failed, SecureContext: "InsecureScheme", CrossOrigin: "NotIsolated", GatedAPIs: []any{}, AdStatus: map[string]any{"adFrameType": "none"}}
 	if i.ID != "" && i.ID != s.FrameID() {
 		f.Parent, f.Name = cmp.Or(i.Parent, s.FrameID()), &i.Name
 	}
@@ -48,8 +47,11 @@ func (s *Session) frameOf(i content.FrameInfo) frame {
 		local = fetch.Local(u.Hostname())
 	}
 	f.Details = map[string]any{"isLocalhost": local}
-	if u, err := url.Parse(address); err == nil {
-		f.Domain, _ = publicsuffix.EffectiveTLDPlusOne(u.Hostname())
+	if u, err := url.Parse(address); err == nil && u.Host != "" {
+		f.Domain = domainAndRegistry(u)
+	}
+	if i.Isolated {
+		f.CrossOrigin, f.GatedAPIs = "Isolated", []any{"SharedArrayBuffers", "SharedArrayBuffersTransferAllowed"}
 	}
 	if i.Secure {
 		if f.SecureContext = "Secure"; local {
@@ -66,7 +68,10 @@ func (s *Session) frame() frame {
 		return s.frameOf(i)
 	}
 	i.URL = cmp.Or(s.page.URL, i.URL)
-	if u, err := url.Parse(i.URL); err == nil && u.Host != "" {
+	i.Isolated = s.page.Isolated()
+	if u, err := url.Parse(i.URL); err == nil && u.Scheme == "file" {
+		i.Origin = "file://"
+	} else if err == nil && u.Host != "" {
 		i.Origin = fetch.Origin(u)
 	}
 	i.Mime = s.page.MimeType()

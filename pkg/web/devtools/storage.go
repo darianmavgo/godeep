@@ -108,6 +108,9 @@ func isKey(s string) bool {
 // originOf is the origin of a URL, or "" if it has none that keeps anything.
 func originOf(s string) string {
 	u, err := url.Parse(s)
+	if err == nil && u.Scheme == "file" {
+		return "file://"
+	}
 	if err != nil || u.Host == "" || u.Scheme != "http" && u.Scheme != "https" {
 		return ""
 	}

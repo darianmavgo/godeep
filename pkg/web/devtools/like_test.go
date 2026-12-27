@@ -276,7 +276,8 @@ type own struct {
 func newOwn(t *testing.T, address string) *own {
 	o := &own{t: t, b: newTab(t, address)}
 	o.b.page.ShowMotion()
-	for end := time.Now().Add(300 * time.Millisecond); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+	for i, end := 0, time.Now().Add(300*time.Millisecond); i < 100 || time.Now().Before(end); i++ {
+		time.Sleep(2 * time.Millisecond) // and enough turns, however busy the computer is
 		o.b.tick()
 	}
 	o.s = NewSession(o.b, func(m []byte) { o.got = append(o.got, string(m)) })

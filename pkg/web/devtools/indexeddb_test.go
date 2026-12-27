@@ -1,6 +1,10 @@
 package devtools
 
 import (
+	"encoding/json"
+	"os"
+	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -103,5 +107,66 @@ fill().then(() => state = "ready", (e) => state = "failed: " + e);
 	b.tick()
 	if got := c.run("String(ends)"); got != "1" {
 		t.Errorf("the page's connection has had %s close events", got)
+	}
+}
+
+// The entries of stores and indexes, as Chromium 162 told of the same page.
+func TestDatabaseEntries(t *testing.T) {
+	read := func(name string) string {
+		b, err := os.ReadFile("testdata/indexeddb/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(strings.ReplaceAll(string(b), "\r\n", "\n"))
+	}
+	at := site(t, map[string]string{"/": read("page.html")})
+	b := newTab(t, at)
+	c := connect(t, b)
+	for end := time.Now().Add(20 * time.Second); c.run("state") != "ready"; b.tick() {
+		if time.Now().After(end) {
+			t.Fatal(c.run("state"))
+		}
+	}
+	_, _ = c.ask("Runtime.enable", "{}")
+	id := regexp.MustCompile(`"objectId":"[^"]*"`)
+	clock := regexp.MustCompile(`\w{3} \w{3} \d\d \d{4} [\d:]+ GMT[-+]\d{4} \([^)]*\)`) // it differs from place to place
+	plain := func(s string) any {
+		var v any
+		s = clock.ReplaceAllString(id.ReplaceAllString(s, `"objectId":"-"`), "a day")
+		if json.Unmarshal([]byte(s), &v) != nil {
+			return s
+		}
+		if m, _ := v.(map[string]any); m["code"] != nil {
+			return m["message"]
+		}
+		return v
+	}
+	text := func(v any) string { b, _ := json.Marshal(v); return string(b) }
+	want := strings.Split(read("chromium.txt"), "\n")
+	for i, q := range strings.Split(read("asked.txt"), "\n") {
+		got, _ := c.ask("IndexedDB.requestData", `{"storageKey":"`+at+`/",`+q[1:])
+		got = strings.ReplaceAll(got, at, "http://127.0.0.1:1")
+		g, w := plain(got), plain(want[i])
+		if reflect.DeepEqual(g, w) {
+			continue
+		}
+		gm, _ := g.(map[string]any)
+		wm, _ := w.(map[string]any)
+		gl, _ := gm["objectStoreDataEntries"].([]any)
+		wl, _ := wm["objectStoreDataEntries"].([]any)
+		if len(gl) != len(wl) || len(gl) == 0 {
+			t.Errorf("%s:\n got %s\nwant %s", q, text(g), text(w))
+			continue
+		}
+		for j := range gl {
+			if !reflect.DeepEqual(gl[j], wl[j]) {
+				ge, we := gl[j].(map[string]any), wl[j].(map[string]any)
+				for k := range we {
+					if !reflect.DeepEqual(ge[k], we[k]) {
+						t.Errorf("%s, %s of %d:\n got %s\nwant %s", q, k, j, text(ge[k]), text(we[k]))
+					}
+				}
+			}
+		}
 	}
 }

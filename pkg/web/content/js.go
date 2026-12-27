@@ -45,7 +45,8 @@ type ConsoleEntry struct {
 	Text  string `json:"text"`
 	// Source is the part of the browser that says it, "" for a script (see AddNote).
 	Source string `json:"source,omitempty"`
-	URL    string `json:"url,omitempty"` // what it is about, for a note
+	URL    string `json:"url,omitempty"`  // what it is about, for a note
+	Line   int    `json:"line,omitempty"` // in that, counting from 1; 0 if none is known
 }
 
 // NetworkEntry records one HTTP/resource/fetch request performed for the page.
@@ -96,6 +97,9 @@ func (p *Page) note(source, level, text, log string) {
 	if p == nil {
 		return
 	}
+	if p.self != nil && p.self.sw != nil && level == "error" && text != "" {
+		p.self.swHub.informOfError(p.self.sw, text, p.self.url, 0, -1)
+	}
 	if p.boss != nil || p.hosts != nil {
 		p.tells().note(source, level, text, log)
 		return
@@ -105,7 +109,7 @@ func (p *Page) note(source, level, text, log string) {
 		return
 	}
 	if source != "" && level != "eval" && level != "result" {
-		p.showNote(source, level, text, "")
+		p.showNote(source, level, text, "", 0)
 	}
 	p.showConsole(level, text, source)
 }
@@ -145,7 +149,7 @@ func (p *Page) AddNetwork(e NetworkEntry) {
 		return
 	}
 	if e.Status >= 400 {
-		p.showNote(FromNetwork, "error", fmt.Sprintf("Failed to load resource: the server responded with a status of %d (%s)", e.Status, http.StatusText(e.Status)), e.URL)
+		p.showNote(FromNetwork, "error", fmt.Sprintf("Failed to load resource: the server responded with a status of %d (%s)", e.Status, http.StatusText(e.Status)), e.URL, 0)
 	}
 	p.devtoolsMu.Lock()
 	defer p.devtoolsMu.Unlock()
@@ -305,7 +309,7 @@ func (p *Page) LocalStorageSnapshot() map[string]string {
 	if p == nil {
 		return out
 	}
-	if p.store != nil && p.origin != "" {
+	if p.store != nil && p.storageKey() != "" {
 		if m, err := p.store.WebStorageList(p.ctxOrBG(), p.storageKey()); err == nil {
 			return m
 		}
@@ -331,7 +335,7 @@ func (p *Page) SessionStorageSnapshot() map[string]string {
 }
 
 func (p *Page) sessionOriginKey() string {
-	if p != nil && p.origin != "" {
+	if p != nil && p.storageKey() != "" {
 		return p.storageKey()
 	}
 	return "null"
@@ -550,7 +554,7 @@ func (p *Page) EnsureJS() error {
 	if p.localStorage == nil {
 		p.localStorage = map[string]string{}
 	}
-	if p.store != nil && p.origin != "" {
+	if p.store != nil && p.storageKey() != "" {
 		if m, err := p.store.WebStorageList(p.ctxOrBG(), p.storageKey()); err == nil {
 			p.localStorage = m
 		}
@@ -2795,7 +2799,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "storageGet":
 		if len(a) > 1 {
 			k := fmt.Sprint(a[1])
-			if p.store != nil && p.origin != "" {
+			if p.store != nil && p.storageKey() != "" {
 				if v, ok, err := p.store.WebStorageGet(p.ctxOrBG(), p.storageKey(), k); err == nil && ok {
 					return v, nil
 				}
@@ -2813,7 +2817,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			defer func() { p.changedStorage(true, &k, was, &v) }()
 			p.localStorage[k] = v
 			p.logStorage("local", "set", k, v)
-			if p.store != nil && p.origin != "" {
+			if p.store != nil && p.storageKey() != "" {
 				_ = p.store.WebStorageSet(p.ctxOrBG(), p.storageKey(), k, v)
 				return nil, nil
 			}
@@ -2826,7 +2830,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			defer func() { p.changedStorage(true, &k, was, nil) }()
 			delete(p.localStorage, k)
 			p.logStorage("local", "remove", k, "")
-			if p.store != nil && p.origin != "" {
+			if p.store != nil && p.storageKey() != "" {
 				_ = p.store.WebStorageDelete(p.ctxOrBG(), p.storageKey(), k)
 				return nil, nil
 			}
@@ -2836,7 +2840,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		p.logStorage("local", "clear", "", "")
 		p.clearedStorage(true)
 		p.localStorage = map[string]string{}
-		if p.store != nil && p.origin != "" {
+		if p.store != nil && p.storageKey() != "" {
 			_ = p.store.WebStorageClear(p.ctxOrBG(), p.storageKey())
 			return nil, nil
 		}
@@ -2888,8 +2892,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "clipboardWrite": // text, and whether it is of execCommand
 		return len(a) > 1 && p.copyOut(fmt.Sprint(a[1]), len(a) > 2), nil
 	case "bcPost":
-		if p.broadcast != nil && p.origin != "" && len(a) >= 3 {
-			p.broadcast.Post(p, p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]))
+		if p.broadcast != nil && p.storageKey() != "" && len(a) >= 3 {
+			p.broadcast.Post(p, cmp.Or(p.origin, "null"), fmt.Sprint(a[1]), fmt.Sprint(a[2]))
 		}
 		return nil, nil
 	case "frameFocus":

@@ -144,6 +144,9 @@ func (a *styles) disable(*Call) (any, error) {
 
 func (a *styles) clear() {
 	a.sheets, a.ua, a.heard, a.p, a.due, a.used, a.seen, a.above = nil, map[string]*openSheet{}, map[*content.Page]bool{}, nil, false, nil, nil, nil
+	if a.track { // goes on in the next page
+		a.used = map[*css.SourceRule]bool{}
+	}
 	a.by, a.named = map[any]*openSheet{}, map[string]*openSheet{}
 	a.inline, a.inlines = map[string]*dom.Node{}, map[*dom.Node]string{}
 	a.ours, a.forced = map[any]bool{}, map[*dom.Node][]string{}

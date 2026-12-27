@@ -230,3 +230,33 @@ func inFrame(dest string) bool {
 }
 
 func isIP(u *url.URL) bool { return net.ParseIP(strings.Trim(u.Hostname(), "[]")) != nil }
+
+// ReportTo is the parameter report-to of a header that EmbedderPolicy or OpenerPolicy
+// reads, or "".
+func ReportTo(h http.Header, name string) string {
+	if headerToken(h, name) == "" {
+		return ""
+	}
+	s := strings.Trim(strings.Join(h.Values(name), ", "), " ")
+	to := ""
+	for { // it is known to be well-formed
+		i := strings.IndexByte(s, ';')
+		if i < 0 {
+			return to
+		}
+		s = strings.TrimLeft(s[i+1:], " ")
+		n := strings.IndexAny(s, ";=")
+		if n < 0 || s[n] == ';' {
+			continue
+		}
+		key := s[:n]
+		s = s[n+1:]
+		n = bareItem(s)
+		if key == "report-to" {
+			if to = ""; s[0] == '"' {
+				to = strings.NewReplacer(`\"`, `"`, `\\`, `\`).Replace(s[1 : n-1])
+			}
+		}
+		s = s[n:]
+	}
+}

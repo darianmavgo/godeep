@@ -39,6 +39,7 @@ type FrameInfo struct {
 	Origin     string
 	Name       string
 	Secure     bool
+	Isolated   bool // see Page.Isolated
 }
 
 // frameRecord is a frame of a page from when its element comes into the document until it
@@ -188,6 +189,9 @@ func (p *Page) frameInfo(n *dom.Node, r *frameRecord) FrameInfo {
 		i.Name = f.name.get()
 	}
 	i.Name = cmp.Or(i.Name, n.Get("id"))
+	if sub := p.FramePage(n); sub != nil && !r.far {
+		i.Isolated = sub.Isolated()
+	}
 	if f := p.frames[n]; f != nil && f.page != nil && f.src.loader == i.Loader && !r.far && i.Failed == "" && f.page.URL != r.src && f.page.URL != "" && i.URL != aboutSrcdoc {
 		i.URL = f.page.URL // its scripts have changed that
 	}
