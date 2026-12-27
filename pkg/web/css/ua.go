@@ -112,7 +112,10 @@ ul, ol, menu, dir { margin: 1em 0; padding-inline-start: 40px; }
 dl { margin: 1em 0; }
 dd { margin-inline-start: 40px; }
 bdo { unicode-bidi: bidi-override; }
-bdi { unicode-bidi: isolate; }
+address, blockquote, center, div, figure, figcaption, footer, form, header, hr,
+legend, listing, main, p, plaintext, pre, summary, xmp, article, aside, h1, h2,
+h3, h4, h5, h6, hgroup, nav, section, search, table, caption, colgroup, col,
+thead, tbody, tfoot, tr, td, th, dir, dd, dl, dt, menu, ol, ul, li, bdi, output { unicode-bidi: isolate; }
 ul ul, ul ol, ol ul, ol ol, dl ul, dl ol, ul dl, ol dl, dl dl { margin-top: 0; margin-bottom: 0; }
 blockquote { margin: 1em 40px; }
 figure { margin: 1em 40px; }

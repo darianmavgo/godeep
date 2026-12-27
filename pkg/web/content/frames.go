@@ -378,6 +378,8 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, load, done func()) {
 			f.asked = false
 			if sub := f.loaded.Swap(nil); sub != nil {
 				p.showFrame(n, f, sub)
+			} else if f.page == nil {
+				p.tellWatchers() // it shows nothing
 			}
 			f.early = nil
 			f.tellLoad()
