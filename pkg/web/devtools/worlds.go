@@ -169,9 +169,9 @@ func (w *world) run(ctx context.Context, src string, repl bool) (v value.Value, 
 		return w.in.RunCode(ctx, code)
 	}
 	// A script is an expression, whose value is wanted, or else statements.
-	code, err := w.in.CompileUntold("(function(__scope) { with (__scope) { return (() => (\n"+src+"\n))(); } })")
+	code, err := w.in.CompileUntold("(function(__scope) { with (__scope) { return (() => (\n" + src + "\n))(); } })")
 	if err != nil {
-		if code, err = w.in.CompileUntold("(function(__scope) { with (__scope) { (() => { "+src+"\n})(); } })"); err != nil {
+		if code, err = w.in.CompileUntold("(function(__scope) { with (__scope) { (() => { " + src + "\n})(); } })"); err != nil {
 			_, err = w.in.CompileAt(src, "", repl) // for an error that doesn't tell of the function around it
 			if err == nil {
 				err = errors.New("Gomium can't run this script in an isolated world")
