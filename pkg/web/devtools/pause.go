@@ -533,6 +533,11 @@ func (h *shared) stopped(ctx context.Context, e *engine, p *v8.Pause) {
 			return
 		}
 	}
+	h.debuggers(func(d *v8.Debugger) {
+		if d != h.d {
+			d.Still()
+		}
+	})
 	h.clearTo()
 	h.paused, h.ctx = true, ctx
 	for _, a := range slices.Clone(h.agents) {

@@ -1,0 +1,717 @@
+=== run 0
+=== Runtime.enable
+{
+ "method": "Runtime.executionContextCreated",
+ "params": {
+  "context": {
+   "auxData": {
+    "frameId": "F1",
+    "isDefault": true,
+    "type": "default"
+   },
+   "id": 2,
+   "name": "",
+   "origin": "SITE",
+   "uniqueId": "U1"
+  }
+ }
+}
+{
+ "method": "Runtime.executionContextCreated",
+ "params": {
+  "context": {
+   "auxData": {
+    "frameId": "F2",
+    "isDefault": true,
+    "type": "default"
+   },
+   "id": 1,
+   "name": "",
+   "origin": "SITE",
+   "uniqueId": "U2"
+  }
+ }
+}
+{
+ "result": {}
+}
+=== run setTimeout(one)
+{
+ "method": "Runtime.consoleAPICalled",
+ "params": {
+  "args": [
+   {
+    "type": "string",
+    "value": "inner"
+   }
+  ],
+  "executionContextId": 2,
+  "stackTrace": {
+   "callFrames": [
+    {
+     "columnNumber": 27,
+     "functionName": "inner",
+     "lineNumber": 1,
+     "scriptId": "S1",
+     "url": "SITE/in"
+    },
+    {
+     "columnNumber": 27,
+     "functionName": "one",
+     "lineNumber": 3,
+     "scriptId": "S2",
+     "url": "SITE/"
+    }
+   ]
+  },
+  "timestamp": "T",
+  "type": "trace"
+ }
+}
+=== run setTimeout(two)
+{
+ "method": "Runtime.consoleAPICalled",
+ "params": {
+  "args": [
+   {
+    "type": "string",
+    "value": "outer"
+   }
+  ],
+  "executionContextId": 1,
+  "stackTrace": {
+   "callFrames": [
+    {
+     "columnNumber": 27,
+     "functionName": "shows",
+     "lineNumber": 1,
+     "scriptId": "S2",
+     "url": "SITE/"
+    },
+    {
+     "columnNumber": 20,
+     "functionName": "back",
+     "lineNumber": 2,
+     "scriptId": "S1",
+     "url": "SITE/in"
+    },
+    {
+     "columnNumber": 27,
+     "functionName": "two",
+     "lineNumber": 4,
+     "scriptId": "S2",
+     "url": "SITE/"
+    }
+   ]
+  },
+  "timestamp": "T",
+  "type": "trace"
+ }
+}
+=== run setTimeout(three)
+{
+ "method": "Runtime.exceptionThrown",
+ "params": {
+  "exceptionDetails": {
+   "columnNumber": 24,
+   "exception": {
+    "className": "TypeError",
+    "description": "TypeError: Cannot read properties of null (reading 'x')\n    at fails (SITE/:3:25)\n    at back (SITE/in:3:21)\n    at three (SITE/:6:30)",
+    "objectId": "O",
+    "preview": {
+     "description": "TypeError: Cannot read properties of null (reading 'x')\n    at fails (SITE/:3:25)\n    at back (SITE/in:3:21)\n    at three (SITE/:6:30)",
+     "overflow": false,
+     "properties": [
+      {
+       "name": "stack",
+       "type": "string",
+       "value": "TypeError: Cannot read properties of null (reading…3:21)\n    at three (SITE/:6:30)"
+      },
+      {
+       "name": "message",
+       "type": "string",
+       "value": "Cannot read properties of null (reading 'x')"
+      }
+     ],
+     "subtype": "error",
+     "type": "object"
+    },
+    "subtype": "error",
+    "type": "object"
+   },
+   "exceptionId": 1,
+   "executionContextId": 1,
+   "lineNumber": 2,
+   "scriptId": "S2",
+   "stackTrace": {
+    "callFrames": [
+     {
+      "columnNumber": 24,
+      "functionName": "fails",
+      "lineNumber": 2,
+      "scriptId": "S2",
+      "url": "SITE/"
+     },
+     {
+      "columnNumber": 20,
+      "functionName": "back",
+      "lineNumber": 2,
+      "scriptId": "S1",
+      "url": "SITE/in"
+     },
+     {
+      "columnNumber": 29,
+      "functionName": "three",
+      "lineNumber": 5,
+      "scriptId": "S2",
+      "url": "SITE/"
+     }
+    ]
+   },
+   "text": "Uncaught",
+   "url": "SITE/"
+  },
+  "timestamp": "T"
+ }
+}
+=== run setTimeout(four)
+{
+ "method": "Runtime.exceptionThrown",
+ "params": {
+  "exceptionDetails": {
+   "columnNumber": 27,
+   "exception": {
+    "className": "TypeError",
+    "description": "TypeError: Cannot read properties of undefined (reading 'y')\n    at bad (SITE/in:4:28)\n    at four (SITE/:7:29)",
+    "objectId": "O",
+    "preview": {
+     "description": "TypeError: Cannot read properties of undefined (reading 'y')\n    at bad (SITE/in:4:28)\n    at four (SITE/:7:29)",
+     "overflow": false,
+     "properties": [
+      {
+       "name": "stack",
+       "type": "string",
+       "value": "TypeError: Cannot read properties of undefined (re…:4:28)\n    at four (SITE/:7:29)"
+      },
+      {
+       "name": "message",
+       "type": "string",
+       "value": "Cannot read properties of undefined (reading 'y')"
+      }
+     ],
+     "subtype": "error",
+     "type": "object"
+    },
+    "subtype": "error",
+    "type": "object"
+   },
+   "exceptionId": 2,
+   "executionContextId": 1,
+   "lineNumber": 3,
+   "scriptId": "S1",
+   "stackTrace": {
+    "callFrames": [
+     {
+      "columnNumber": 27,
+      "functionName": "bad",
+      "lineNumber": 3,
+      "scriptId": "S1",
+      "url": "SITE/in"
+     },
+     {
+      "columnNumber": 28,
+      "functionName": "four",
+      "lineNumber": 6,
+      "scriptId": "S2",
+      "url": "SITE/"
+     }
+    ]
+   },
+   "text": "Uncaught",
+   "url": "SITE/in"
+  },
+  "timestamp": "T"
+ }
+}
+=== run setTimeout(later)
+{
+ "method": "Runtime.consoleAPICalled",
+ "params": {
+  "args": [
+   {
+    "type": "string",
+    "value": "TypeError: Cannot read properties of undefined (reading 'z')\n    at wait (SITE/in:10:44)"
+   }
+  ],
+  "executionContextId": 1,
+  "stackTrace": {
+   "callFrames": [
+    {
+     "columnNumber": 76,
+     "functionName": "later",
+     "lineNumber": 26,
+     "scriptId": "S2",
+     "url": "SITE/"
+    }
+   ]
+  },
+  "timestamp": "T",
+  "type": "log"
+ }
+}
+=== run setTimeout(click)
+{
+ "method": "Runtime.consoleAPICalled",
+ "params": {
+  "args": [
+   {
+    "type": "string",
+    "value": "outer"
+   }
+  ],
+  "executionContextId": 1,
+  "stackTrace": {
+   "callFrames": [
+    {
+     "columnNumber": 27,
+     "functionName": "shows",
+     "lineNumber": 1,
+     "scriptId": "S2",
+     "url": "SITE/"
+    },
+    {
+     "columnNumber": 22,
+     "functionName": "press",
+     "lineNumber": 6,
+     "scriptId": "S1",
+     "url": "SITE/in"
+    },
+    {
+     "columnNumber": 97,
+     "functionName": "click",
+     "lineNumber": 27,
+     "scriptId": "S2",
+     "url": "SITE/"
+    }
+   ]
+  },
+  "timestamp": "T",
+  "type": "trace"
+ }
+}
+=== run setTimeout(said, 0, cases[0])
+{
+ "method": "Runtime.consoleAPICalled",
+ "params": {
+  "args": [
+   {
+    "type": "string",
+    "value": "TypeError: Cannot read properties of undefined (reading 'y')\n    at bad (SITE/in:4:28)\n    at c0 (SITE/:10:36)\n    at said (SITE/:8:41)"
+   }
+  ],
+  "executionContextId": 1,
+  "stackTrace": {
+   "callFrames": [
+    {
+     "columnNumber": 67,
+     "functionName": "said",
+     "lineNumber": 7,
+     "scriptId": "S2",
+     "url": "SITE/"
+    }
+   ]
+  },
+  "timestamp": "T",
+  "type": "log"
+ }
+}
+=== run setTimeout(said, 0, cases[1])
+{
+ "method": "Runtime.consoleAPICalled",
+ "params": {
+  "args": [
+   {
+    "type": "string",
+    "value": "TypeError: Cannot read properties of null (reading 'x')\n    at fails (SITE/:3:25)\n    at back (SITE/in:3:21)\n    at c1 (SITE/:11:36)\n    at said (SITE/:8:41)"
+   }
+  ],
+  "executionContextId": 1,
+  "stackTrace": {
+   "callFrames": [
+    {
+     "columnNumber": 67,
+     "functionName": "said",
+     "lineNumber": 7,
+     "scriptId": "S2",
+     "url": "SITE/"
+    }
+   ]
+  },
+  "timestamp": "T",
+  "type": "log"
+ }
+}
+=== run setTimeout(said, 0, cases[2])
+{
+ "method": "Runtime.consoleAPICalled",
+ "params": {
+  "args": [
+   {
+    "type": "string",
+    "value": "Error: here\n    at stack (SITE/in:5:27)\n    at c2 (SITE/:12:36)\n    at said (SITE/:8:41)"
+   }
+  ],
+  "executionContextId": 1,
+  "stackTrace": {
+   "callFrames": [
+    {
+     "columnNumber": 36,
+     "functionName": "said",
+     "lineNumber": 7,
+     "scriptId": "S2",
+     "url": "SITE/"
+    }
+   ]
+  },
+  "timestamp": "T",
+  "type": "log"
+ }
+}
+=== run setTimeout(said, 0, cases[3])
+{
+ "method": "Runtime.consoleAPICalled",
+ "params": {
+  "args": [
+   {
+    "type": "string",
+    "value": "TypeError: frames[0].Thing is not a constructor\n    at c3 (SITE/:13:26)\n    at said (SITE/:8:41)"
+   }
+  ],
+  "executionContextId": 1,
+  "stackTrace": {
+   "callFrames": [
+    {
+     "columnNumber": 67,
+     "functionName": "said",
+     "lineNumber": 7,
+     "scriptId": "S2",
+     "url": "SITE/"
+    }
+   ]
+  },
+  "timestamp": "T",
+  "type": "log"
+ }
+}
+=== run setTimeout(said, 0, cases[4])
+{
+ "method": "Runtime.consoleAPICalled",
+ "params": {
+  "args": [
+   {
+    "type": "string",
+    "value": "Error: here\n    at stack (SITE/in:5:27)\n    at get stack (SITE/in:9:32)\n    at c4 (SITE/:14:42)\n    at said (SITE/:8:41)"
+   }
+  ],
+  "executionContextId": 1,
+  "stackTrace": {
+   "callFrames": [
+    {
+     "columnNumber": 36,
+     "functionName": "said",
+     "lineNumber": 7,
+     "scriptId": "S2",
+     "url": "SITE/"
+    }
+   ]
+  },
+  "timestamp": "T",
+  "type": "log"
+ }
+}
+=== run setTimeout(said, 0, cases[5])
+{
+ "method": "Runtime.consoleAPICalled",
+ "params": {
+  "args": [
+   {
+    "type": "string",
+    "value": "Error: here\n    at stack (SITE/in:5:27)\n    at Object.method (SITE/in:9:62)\n    at c5 (SITE/:15:42)\n    at said (SITE/:8:41)"
+   }
+  ],
+  "executionContextId": 1,
+  "stackTrace": {
+   "callFrames": [
+    {
+     "columnNumber": 36,
+     "functionName": "said",
+     "lineNumber": 7,
+     "scriptId": "S2",
+     "url": "SITE/"
+    }
+   ]
+  },
+  "timestamp": "T",
+  "type": "log"
+ }
+}
+=== run setTimeout(said, 0, cases[6])
+{
+ "method": "Runtime.consoleAPICalled",
+ "params": {
+  "args": [
+   {
+    "type": "string",
+    "value": "Error: here\n    at stack (SITE/in:5:27)\n    at Object.other (SITE/in:9:102)\n    at c6 (SITE/:16:58)\n    at said (SITE/:8:41)"
+   }
+  ],
+  "executionContextId": 1,
+  "stackTrace": {
+   "callFrames": [
+    {
+     "columnNumber": 36,
+     "functionName": "said",
+     "lineNumber": 7,
+     "scriptId": "S2",
+     "url": "SITE/"
+    }
+   ]
+  },
+  "timestamp": "T",
+  "type": "log"
+ }
+}
+=== run setTimeout(said, 0, cases[7])
+{
+ "method": "Runtime.consoleAPICalled",
+ "params": {
+  "args": [
+   {
+    "type": "string",
+    "value": "TypeError: Cannot read properties of undefined (reading 'y')\n    at bad (SITE/in:4:28)\n    at SITE/:17:57\n    at back (SITE/in:3:21)\n    at c7 (SITE/:17:36)\n    at said (SITE/:8:41)"
+   }
+  ],
+  "executionContextId": 1,
+  "stackTrace": {
+   "callFrames": [
+    {
+     "columnNumber": 67,
+     "functionName": "said",
+     "lineNumber": 7,
+     "scriptId": "S2",
+     "url": "SITE/"
+    }
+   ]
+  },
+  "timestamp": "T",
+  "type": "log"
+ }
+}
+=== run setTimeout(said, 0, cases[8])
+{
+ "method": "Runtime.consoleAPICalled",
+ "params": {
+  "args": [
+   {
+    "type": "string",
+    "value": "TypeError: Cannot read properties of null (reading 'x')\n    at fails (SITE/:3:25)\n    at SITE/:18:58\n    at Array.from (<anonymous>)\n    at c8 (SITE/:18:42)\n    at said (SITE/:8:41)"
+   }
+  ],
+  "executionContextId": 1,
+  "stackTrace": {
+   "callFrames": [
+    {
+     "columnNumber": 67,
+     "functionName": "said",
+     "lineNumber": 7,
+     "scriptId": "S2",
+     "url": "SITE/"
+    }
+   ]
+  },
+  "timestamp": "T",
+  "type": "log"
+ }
+}
+=== run setTimeout(said, 0, cases[9])
+{
+ "method": "Runtime.consoleAPICalled",
+ "params": {
+  "args": [
+   {
+    "type": "string",
+    "value": "TypeError: Cannot read properties of undefined (reading 'y')\n    at bad (SITE/in:4:28)\n    at Array.map (<anonymous>)\n    at c9 (SITE/:19:30)\n    at said (SITE/:8:41)"
+   }
+  ],
+  "executionContextId": 1,
+  "stackTrace": {
+   "callFrames": [
+    {
+     "columnNumber": 67,
+     "functionName": "said",
+     "lineNumber": 7,
+     "scriptId": "S2",
+     "url": "SITE/"
+    }
+   ]
+  },
+  "timestamp": "T",
+  "type": "log"
+ }
+}
+=== run setTimeout(said, 0, cases[10])
+{
+ "method": "Runtime.consoleAPICalled",
+ "params": {
+  "args": [
+   {
+    "type": "string",
+    "value": "Error\n    at back (SITE/in:3:21)\n    at c10 (SITE/:20:44)\n    at said (SITE/:8:41)"
+   }
+  ],
+  "executionContextId": 1,
+  "stackTrace": {
+   "callFrames": [
+    {
+     "columnNumber": 36,
+     "functionName": "said",
+     "lineNumber": 7,
+     "scriptId": "S2",
+     "url": "SITE/"
+    }
+   ]
+  },
+  "timestamp": "T",
+  "type": "log"
+ }
+}
+=== run setTimeout(said, 0, cases[11])
+{
+ "method": "Runtime.consoleAPICalled",
+ "params": {
+  "args": [
+   {
+    "type": "string",
+    "value": "Error\n    at f (SITE/:21:74)\n    at back (SITE/in:3:21)\n    at c11 (SITE/:21:44)\n    at said (SITE/:8:41)"
+   }
+  ],
+  "executionContextId": 1,
+  "stackTrace": {
+   "callFrames": [
+    {
+     "columnNumber": 36,
+     "functionName": "said",
+     "lineNumber": 7,
+     "scriptId": "S2",
+     "url": "SITE/"
+    }
+   ]
+  },
+  "timestamp": "T",
+  "type": "log"
+ }
+}
+=== run setTimeout(said, 0, cases[12])
+{
+ "method": "Runtime.consoleAPICalled",
+ "params": {
+  "args": [
+   {
+    "type": "string",
+    "value": "Error: two\n    at SITE/:22:89\n    at back (SITE/in:3:21)"
+   }
+  ],
+  "executionContextId": 1,
+  "stackTrace": {
+   "callFrames": [
+    {
+     "columnNumber": 67,
+     "functionName": "said",
+     "lineNumber": 7,
+     "scriptId": "S2",
+     "url": "SITE/"
+    }
+   ]
+  },
+  "timestamp": "T",
+  "type": "log"
+ }
+}
+=== run setTimeout(said, 0, cases[13])
+{
+ "method": "Runtime.consoleAPICalled",
+ "params": {
+  "args": [
+   {
+    "type": "string",
+    "value": "TypeError: Cannot read properties of null (reading 'x')\n    at fails (SITE/:3:25)\n    at down (SITE/:23:94)\n    at SITE/:23:79\n    at back (SITE/in:3:21)\n    at down (SITE/:23:68)\n    at SITE/:23:79\n    at back (SITE/in:3:21)\n    at down (SITE/:23:68)\n    at SITE/:23:79\n    at back (SITE/in:3:21)"
+   }
+  ],
+  "executionContextId": 1,
+  "stackTrace": {
+   "callFrames": [
+    {
+     "columnNumber": 67,
+     "functionName": "said",
+     "lineNumber": 7,
+     "scriptId": "S2",
+     "url": "SITE/"
+    }
+   ]
+  },
+  "timestamp": "T",
+  "type": "log"
+ }
+}
+=== run setTimeout(said, 0, cases[14])
+{
+ "method": "Runtime.consoleAPICalled",
+ "params": {
+  "args": [
+   {
+    "type": "string",
+    "value": "Error: here\n    at stack (SITE/in:5:27)\n    at eval (eval at c14 (SITE/:24:27), <anonymous>:1:11)\n    at c14 (SITE/:24:27)\n    at said (SITE/:8:41)"
+   }
+  ],
+  "executionContextId": 1,
+  "stackTrace": {
+   "callFrames": [
+    {
+     "columnNumber": 36,
+     "functionName": "said",
+     "lineNumber": 7,
+     "scriptId": "S2",
+     "url": "SITE/"
+    }
+   ]
+  },
+  "timestamp": "T",
+  "type": "log"
+ }
+}
+=== run setTimeout(said, 0, cases[15])
+{
+ "method": "Runtime.consoleAPICalled",
+ "params": {
+  "args": [
+   {
+    "type": "string",
+    "value": ",25,true,,false; back,3,true,,false; c15,25,true,,false; said,8,true,,false"
+   }
+  ],
+  "executionContextId": 1,
+  "stackTrace": {
+   "callFrames": [
+    {
+     "columnNumber": 36,
+     "functionName": "said",
+     "lineNumber": 7,
+     "scriptId": "S2",
+     "url": "SITE/"
+    }
+   ]
+  },
+  "timestamp": "T",
+  "type": "log"
+ }
+}
