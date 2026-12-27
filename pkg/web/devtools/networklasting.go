@@ -87,6 +87,7 @@ func (n *network) shows(p *content.Page) {
 		return
 	}
 	n.page = is
+	n.s.Event("Network.policyUpdated", map[string]any{})
 	first := n.open[is]
 	for id, r := range n.open {
 		if first == nil && r.sent.Document == is || first != nil && !r.sent.At.Before(first.sent.At) {

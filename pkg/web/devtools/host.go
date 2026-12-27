@@ -440,7 +440,7 @@ func (f *Frontend) message(method string, params []json.RawMessage) (answer any,
 		return map[string]any{"isSyncActive": false, "arePreferencesSynced": false}, true
 	case "getHostConfig":
 		// Of Chromium's themes Gomium has the default one, and that for incognito windows.
-		return map[string]any{"channel": "stable", "isOffTheRecord": f.win.OffRecord, "userColorSource": "baseline-default",
+		return map[string]any{"isOffTheRecord": f.win.OffRecord, "userColorSource": "baseline-default",
 			"devToolsAdsPanel": map[string]any{"enabled": true}, "deviceBoundSessionsDebugging": map[string]any{"enabled": true},
 			"devToolsEnableDurableMessages":      map[string]any{"enabled": true},
 			"devToolsAnimationStylesInStylesTab": map[string]any{"enabled": true}, "devToolsSourceMapScopesInSourcesPanel": map[string]any{"enabled": true},

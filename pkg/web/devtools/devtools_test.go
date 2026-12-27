@@ -40,6 +40,7 @@ type tab struct {
 	early   func(*content.Page) // before the first script of a page
 	fronted atomic.Int32
 	device  *content.Emulation
+	icons   *content.Icons
 }
 
 func (t *tab) Idle() {
@@ -66,7 +67,7 @@ func (t *tab) Reload(bool) { t.Navigate(t.page.URL) }
 
 func (t *tab) Navigate(address string) {
 	was := t.page
-	opt := content.Options{ViewportWidth: 800, ViewportHeight: 600, Fetcher: t.fetcher, Broadcast: t.bus, Store: t.store, WallClock: true, Emulation: t.device}
+	opt := content.Options{ViewportWidth: 800, ViewportHeight: 600, Fetcher: t.fetcher, Broadcast: t.bus, Store: t.store, WallClock: true, Emulation: t.device, Icons: t.icons}
 	if t.early != nil {
 		opt.Begins = func(p *content.Page) func(bool) { t.early(p); return nil }
 	}
