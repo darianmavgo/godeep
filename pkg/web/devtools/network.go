@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"godeep/pkg/web/content"
+	"godeep/pkg/web/cookies"
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/wire"
 )
@@ -55,9 +56,14 @@ func newNetwork(s *Session) Part {
 			"getResponseBody":      n.body,
 			"getRequestPostData":   n.posted,
 			"searchInResponseBody": n.search,
-			"setCacheDisabled":     n.noCache,
-			"replayXHR":            n.replay,
-			"loadNetworkResource":  n.load,
+
+			"emulateNetworkConditions":       n.emulate,
+			"emulateNetworkConditionsByRule": n.emulateByRule,
+			"overrideNetworkState":           n.state,
+			"setBlockedURLs":                 n.blockURLs,
+			"setCacheDisabled":               n.noCache,
+			"replayXHR":                      n.replay,
+			"loadNetworkResource":            n.load,
 		},
 		Close: n.close,
 	}
@@ -75,6 +81,7 @@ func (n *network) close() {
 		n.stop()
 		n.stop = nil
 	}
+	n.free()
 	n.fresh(false)
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -289,6 +296,28 @@ func joined(h http.Header, spell func(string) string) map[string]string {
 	return m
 }
 
+// associated has the cookies that went with a request, and those of the site that
+// stayed behind.
+func associated(l []cookies.Considered) []any {
+	out := make([]any, len(l))
+	for i, c := range l {
+		out[i] = map[string]any{"cookie": shownCookie(c.Kept), "blockedReasons": append([]string{}, c.Why...), "exemptionReason": "None"}
+	}
+	return out
+}
+
+func refusedCookies(l []cookies.Refused) []any {
+	out := make([]any, len(l))
+	for i, c := range l {
+		m := map[string]any{"blockedReasons": c.Why, "cookieLine": c.Line}
+		if c.Cookie != nil {
+			m["cookie"] = shownCookie(*c.Cookie)
+		}
+		out[i] = m
+	}
+	return out
+}
+
 // spelling is how names of headers are written over a protocol.
 func spelling(protocol string) func(string) string {
 	if strings.HasPrefix(protocol, "http/1") {
@@ -442,6 +471,17 @@ func sameSite(t *fetch.Sent) bool {
 	return err == nil && err2 == nil && fetch.SameSite(a, b)
 }
 
+func (n *network) sentExtra(r *request, headers any) {
+	e := map[string]any{
+		"requestId": r.id, "associatedCookies": associated(r.sent.Cookies), "siteHasCookieInOtherPartition": r.sent.Elsewhere, "headers": headers,
+		"connectTiming": map[string]any{"requestTime": Timestamp(r.sent.At)},
+	}
+	if r.sent.Rule != "" {
+		e["appliedNetworkConditionsId"] = r.sent.Rule
+	}
+	n.s.Event("Network.requestWillBeSentExtraInfo", e)
+}
+
 // extra tells of the headers as they went over the wire.
 func (n *network) extra(r *request, a *fetch.Answered) {
 	if a.Sent == nil {
@@ -449,10 +489,7 @@ func (n *network) extra(r *request, a *fetch.Answered) {
 	}
 	if !r.told {
 		r.told = true
-		n.s.Event("Network.requestWillBeSentExtraInfo", map[string]any{
-			"requestId": r.id, "associatedCookies": []any{}, "headers": sentHeaders(a, r.sent.Method, len(r.sent.Body)),
-			"connectTiming": map[string]any{"requestTime": Timestamp(r.sent.At)},
-		})
+		n.sentExtra(r, sentHeaders(a, r.sent.Method, len(r.sent.Body)))
 	}
 	space := "Public"
 	switch a.Space {
@@ -461,10 +498,14 @@ func (n *network) extra(r *request, a *fetch.Answered) {
 	case "loopback":
 		space = "Loopback"
 	}
-	n.s.Event("Network.responseReceivedExtraInfo", map[string]any{
-		"requestId": r.id, "blockedCookies": []any{}, "headers": joined(a.Header, spelling(a.Protocol)),
+	e := map[string]any{
+		"requestId": r.id, "blockedCookies": refusedCookies(a.Refused), "exemptedCookies": []any{}, "headers": joined(a.Header, spelling(a.Protocol)),
 		"resourceIPAddressSpace": space, "statusCode": a.Status,
-	})
+	}
+	if site, cross := cookies.TopSite(a.Partition); site != "" {
+		e["cookiePartitionKey"], e["cookiePartitionKeyOpaque"] = partitionKey{site, cross}, false
+	}
+	n.s.Event("Network.responseReceivedExtraInfo", e)
 }
 
 func (n *network) answered(r *request, a *fetch.Answered) {
@@ -491,16 +532,13 @@ func (n *network) answered(r *request, a *fetch.Answered) {
 func (n *network) ended(r *request, t *fetch.Ended) {
 	r.ended = true
 	if t.Err != nil {
-		if !r.told && r.sent.Wire { // it went out, and nothing came
+		if !r.told && r.sent.Wire && !t.Unsent { // it went out, and nothing came
 			r.told = true
-			n.s.Event("Network.requestWillBeSentExtraInfo", map[string]any{
-				"requestId": r.id, "associatedCookies": []any{}, "headers": joined(r.sent.Header, wire.Spelled),
-				"connectTiming": map[string]any{"requestTime": Timestamp(r.sent.At)},
-			})
+			n.sentExtra(r, joined(r.sent.Header, wire.Spelled))
 		}
-		e := map[string]any{"requestId": r.id, "timestamp": Timestamp(t.At), "type": resourceType(r.sent.Kind), "errorText": errorText(t.Err)}
-		if errors.Is(t.Err, context.Canceled) {
-			e["canceled"] = true
+		e := map[string]any{"requestId": r.id, "timestamp": Timestamp(t.At), "type": resourceType(r.sent.Kind), "errorText": errorText(t.Err), "canceled": errors.Is(t.Err, context.Canceled)}
+		if errors.Is(t.Err, fetch.ErrInspector) {
+			e["errorText"], e["blockedReason"] = "", "inspector"
 		}
 		n.s.Event("Network.loadingFailed", e)
 		return

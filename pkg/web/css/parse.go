@@ -13,9 +13,19 @@ type Origin int
 const (
 	OriginUA Origin = iota
 	OriginAuthor
-	OriginInner // of a shadow tree, for its host and what is in its slots
-	OriginOuter // of the tree around a shadow tree, for its parts
+	OriginInner   // of a shadow tree, for its host
+	OriginSlotted // of a shadow tree, for what is in its slots
+	OriginOuter   // of the tree around a shadow tree, for its parts
 )
+
+// rank is the place of o in the cascade: the higher one wins. Of what isn't
+// important, the tree around comes last, and first of what is.
+func (o Origin) rank(important bool) int {
+	if important {
+		return [...]int{OriginUA: 6, OriginOuter: 7, OriginAuthor: 8, OriginSlotted: 9, OriginInner: 10}[o]
+	}
+	return [...]int{OriginUA: 1, OriginInner: 2, OriginSlotted: 3, OriginAuthor: 4, OriginOuter: 5}[o]
+}
 
 // Decl is one longhand declaration.
 type Decl struct {

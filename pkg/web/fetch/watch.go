@@ -5,12 +5,15 @@ import (
 	"crypto/tls"
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"godeep/pkg/web/cookies"
 )
 
 // Watch tells the developer tools of a tab what its pages request, as it is sent
@@ -25,7 +28,10 @@ type Watch struct {
 	holder atomic.Pointer[Holder] // held.go
 	holds  atomic.Int64
 
-	first []*string // see First
+	paces   []*pace               // slow.go
+	block   func(u *url.URL) bool // the same
+	network atomic.Pointer[Network]
+	first   []*string // see First
 }
 
 // First has each document from now on run source before its own scripts, until stop
@@ -96,22 +102,25 @@ func (w *Watch) tell(step any) {
 // Sent is a request on its way, or one that needs none since the answer is kept.
 // A redirect makes another one with the same ID.
 type Sent struct {
-	ID       string
-	Document string // the ID of the request that brought the page it is for; its own for a page
-	Page     string // the address of that page
-	Kind     string // what for: a Dest, "document", "xhr", "preflight" or "" for a script's fetch
-	Method   string
-	URL      string
-	Header   http.Header // all of it if Wire, else what the page gave
-	Wire     bool
-	Body     []byte
-	From     string     // who asked, a Referrer
-	By       *Initiator // nil: it isn't known
-	Priority string     // Request.Priority
-	At       time.Time
-	Redirect *Answered // the answer that led here
-	Gesture  bool
-	asked    Request
+	ID        string
+	Document  string // the ID of the request that brought the page it is for; its own for a page
+	Page      string // the address of that page
+	Kind      string // what for: a Dest, "document", "xhr", "preflight" or "" for a script's fetch
+	Method    string
+	URL       string
+	Header    http.Header // all of it if Wire, else what the page gave
+	Wire      bool
+	Body      []byte
+	From      string     // who asked, a Referrer
+	By        *Initiator // nil: it isn't known
+	Priority  string     // Request.Priority
+	At        time.Time
+	Redirect  *Answered // the answer that led here
+	Gesture   bool
+	Cookies   []cookies.Considered // that go along or stay behind
+	Elsewhere bool                 // the site has some in another partition
+	Rule      string               // the ID of the Conditions that it goes under
+	asked     Request
 }
 
 // Again is the request as the page made it, to be made once more.
@@ -149,7 +158,9 @@ type Answered struct {
 	Kept       string      // "memory" or "disk": it came from there
 	Space      string      // the address space of the server, "" for the public one
 	At         time.Time
-	Timing     *Timing // nil if the answer never came to that
+	Refused    []cookies.Refused // cookies it tried to set
+	Partition  string            // a cookies.PartitionKey: where partitioned ones of it go
+	Timing     *Timing           // nil if the answer never came to that
 	TLS        *tls.ConnectionState
 	Encoded    int // the length of the head as it came, over HTTP/1
 }
@@ -168,6 +179,7 @@ type Ended struct {
 	Body      []byte // decoded; nil if it is longer than what is kept
 	Whole     bool   // Body is all
 	WireBytes int    // with the head and the marks of chunks, over HTTP/1
+	Unsent    bool   // it was offline
 	At        time.Time
 }
 
@@ -204,24 +216,29 @@ var watchedIDs atomic.Int64
 
 // watched is one request that a Watch is told of.
 type watched struct {
-	w        *Watch
-	id       string
-	document string
-	page     string
-	r        Request
-	spaceOf  func(host string) string
-	times    timed
-	begun    time.Time
+	w         *Watch
+	id        string
+	document  string
+	page      string
+	r         Request
+	spaceOf   func(host string) string
+	times     timed
+	begun     time.Time
+	jar       *cookies.CookieJar // nil if no cookies go with it, nor are kept
+	asked     cookies.Asked
+	takes     []cookies.Considered
+	elsewhere bool
 
-	mu   sync.Mutex
-	sent bool
-	head bool // the last answer has been told
-	over bool
-	kept string
-	last *Answered
-	at   time.Time // of the last Sent
-	body []byte
-	size int
+	mu     sync.Mutex
+	sent   bool
+	head   bool // the last answer has been told
+	over   bool
+	kept   string
+	unsent bool
+	last   *Answered
+	at     time.Time // of the last Sent
+	body   []byte
+	size   int
 }
 
 // watch begins to follow r; nil if nobody may ask for it. The ID is given also when
@@ -263,6 +280,17 @@ func (t *watched) kind() string {
 
 func (t *watched) on() bool { return t != nil && t.w.some.Load() }
 
+// asks is told which cookies are looked for, before goes.
+func (t *watched) asks(jar *cookies.CookieJar, r cookies.Asked) {
+	if !t.on() {
+		return
+	}
+	takes, elsewhere := jar.Consider(r)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.jar, t.asked, t.takes, t.elsewhere = jar, r, takes, elsewhere
+}
+
 // goes is told before a request goes out, with everything that it has.
 func (t *watched) goes(r *http.Request) {
 	if !t.on() {
@@ -278,7 +306,10 @@ func (t *watched) goes(r *http.Request) {
 		return
 	}
 	s := t.step(r.Method, r.URL.String(), r.Header.Clone())
-	s.Wire = true
+	s.Wire, s.Cookies, s.Elsewhere = true, t.takes, t.elsewhere
+	if p := t.w.paceFor(r.URL); p != nil {
+		s.Rule = p.ID
+	}
 	if t.sent {
 		s.Redirect = t.last
 	}
@@ -311,6 +342,10 @@ func (t *watched) answered(r *http.Request, resp *http.Response, kept string) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	a.Partition = t.asked.Partition
+	if kept == "" {
+		a.Refused = t.jar.Refuses(t.asked, resp.Header)
+	}
 	if !t.over {
 		t.last = a
 	}
@@ -453,7 +488,7 @@ func (t *watched) ends(res *Response, err error) {
 	} else if t.last != nil && !t.head { // the answer is what is wrong
 		t.w.tell(t.last)
 	}
-	e := &Ended{ID: t.id, Err: err, At: time.Now()}
+	e := &Ended{ID: t.id, Err: err, At: time.Now(), Unsent: t.unsent}
 	if !e.At.After(t.at) { // it took less than a tick of the clock, half a millisecond on Windows
 		e.At = t.at.Add(time.Microsecond) // without any time it counts as not ended
 	}
@@ -482,6 +517,10 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 	t := f.watch(ctx, r)
 	if t == nil {
 		return f.do(ctx, r)
+	}
+	if t.refuses() {
+		t.ends(nil, ErrInspector)
+		return nil, ErrInspector
 	}
 	t.spaceOf = f.hosts.spaceOf
 	if t.w.past.Load() > 0 && !strings.EqualFold(r.Cache, "only-if-cached") { // InspectorNetworkAgent::PrepareRequest
