@@ -6,6 +6,9 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
+	"unicode/utf16"
 
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
@@ -86,6 +89,98 @@ func (p *Page) initiatedBy(el *dom.Node) *fetch.Initiator {
 		}
 	}
 	return by
+}
+
+// startedBy is initiatedBy for what the page asks for once the script that the parser comes
+// to after el has run: the file of a video, or a picture in its own address. Chromium says
+// where the parser is then, at the end of that script.
+func (p *Page) startedBy(el *dom.Node) *fetch.Initiator {
+	by := p.initiatedBy(el)
+	if by == nil || by.Type != "parser" {
+		return by
+	}
+	for n := el; n != nil; n = n.Parent {
+		if n.Parent == nil {
+			break
+		}
+		at := slices.Index(n.Parent.Children, n)
+		for _, next := range n.Parent.Children[at+1:] {
+			if s := firstScript(p, next); s != nil {
+				by.Line, by.Col = endOf(s)
+				return by
+			}
+		}
+	}
+	return by
+}
+
+func firstScript(p *Page, n *dom.Node) *dom.Node {
+	if n.Tag == "script" && p.fromParser(n) {
+		return n
+	}
+	for _, c := range n.Children {
+		if s := firstScript(p, c); s != nil {
+			return s
+		}
+	}
+	return nil
+}
+
+// endOf is where the end tag of the script s ends, from 1.
+func endOf(s *dom.Node) (line, col int) {
+	line, col = int(s.Line)+1, int(s.Col)+1
+	for _, c := range s.Children {
+		if i := strings.LastIndexByte(c.Text, '\n'); i >= 0 {
+			line, col = line+strings.Count(c.Text, "\n"), 1+units(c.Text[i+1:])
+		} else {
+			col += units(c.Text)
+		}
+	}
+	return line, col + len("</script>")
+}
+
+// tellData tells the developer tools of a picture that is in its own address.
+func (p *Page) tellData(ctx context.Context, ref string, b []byte, by *fetch.Initiator, page *url.URL) {
+	if by == nil || p.fetcher == nil {
+		return
+	}
+	kind, _, _ := strings.Cut(strings.TrimPrefix(ref, "data:"), ",")
+	kind = strings.TrimSuffix(kind, ";base64")
+	h := http.Header{}
+	if to, err := url.Parse("https://data/"); err == nil && page != nil {
+		if from := fetch.ReferrerForPolicy("", page, to); from != "" {
+			h.Set("Referer", from)
+		}
+	}
+	p.fetcher.TellData(p.withTop(ctx), fetch.Request{URL: ref, Header: h, Dest: "image", Mode: "no-cors", By: by}, kind, b)
+}
+
+// tellsOnce reports whether the developer tools haven't heard of the picture ref of a style
+// sheet, which is in its own address, and notes that they do now.
+func (p *Page) tellsOnce(ref string) bool {
+	if p.toldData[ref] {
+		return false
+	}
+	if p.toldData == nil {
+		p.toldData = map[string]bool{}
+	}
+	p.toldData[ref] = true
+	return true
+}
+
+// units is how long s is to a script.
+func units(s string) int { return len(utf16.Encode([]rune(s))) }
+
+// trackOf is the first <track> of the document whose file is at u, or nil.
+func (p *Page) trackOf(u *url.URL) (track *dom.Node) {
+	p.Doc.Walk(func(n *dom.Node) {
+		if track == nil && n.Tag == "track" {
+			if at, err := p.Resolve(strings.TrimSpace(n.Get("src"))); err == nil && at == u.String() {
+				track = n
+			}
+		}
+	})
+	return track
 }
 
 // leaving is by for a request whose answer takes the place of p: the numbers of its
