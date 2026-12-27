@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"godeep/pkg/web/dom"
+	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/js"
 	"godeep/pkg/web/v8/value"
 )
@@ -82,8 +83,8 @@ func (p *Page) frameState(n *dom.Node) string {
 		return "own"
 	case f == nil && (p.opaque || sandboxed(n) || p.shut[n]):
 		return "other"
-	case f != nil && f.asked && p.place.hasOther(n):
-		return "other" // its scripts run already
+	case f != nil && f.asked && p.place.hasOther(n) && !(f.src.inherits && p.ownFrame(n, f.src)):
+		return "other" // its scripts run already. The markup of a page from a file is of no origin that has a name, but its own
 	case f == nil || f.asked:
 		return "" // what it shows until its page is here
 	case f.page == nil && p.ownFrame(n, f.src):
@@ -114,8 +115,10 @@ func (p *Page) waitingFrame(n *dom.Node) bool {
 
 // blankOf is the address of the empty page that the attribute src of the iframe
 // n asks for, which may have a query and a fragment, or "".
-func blankOf(n *dom.Node) string {
-	src := strings.TrimSpace(n.Get("src"))
+func blankOf(n *dom.Node) string { return blankAddress(n.Get("src")) }
+
+func blankAddress(src string) string {
+	src = strings.TrimSpace(src)
 	if src == "" {
 		return aboutBlank
 	}
@@ -132,9 +135,12 @@ func (p *Page) emptyFrame(n *dom.Node, name *frameName) bool {
 		return false
 	}
 	f := &frame{src: frameSource{url: p.URL, base: p.Base, markup: "<html><head></head><body></body></html>", referrer: p.referrerFor(p.documentURL()), origin: p.origin, inherits: true, noScripts: noFrameScripts(n)}, used: true, name: name}
+	if r := p.framedIn(n); r.info.Loader == r.loader { // else its own page is on the way
+		f.src.loader = r.loader
+	}
 	opt := p.frameOptions(n, f, 300, 150)
 	opt.Settle, opt.blank = 0, true
-	sub, err := LoadHTMLWithOptions(p.withTop(p.ctxOrBG()), f.src.url, f.src.markup, opt)
+	sub, err := LoadHTMLWithOptions(fetch.WithFrame(p.withTop(p.ctxOrBG()), p.framed[n].id, aboutBlank), f.src.url, f.src.markup, opt)
 	if err != nil || sub == nil {
 		return false
 	}

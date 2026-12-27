@@ -689,7 +689,7 @@
   const leave = () => { const e = histStack[histIdx]; if (e) e.scrolled = [g.scrollX, g.scrollY]; };
   // land makes url the page's address, within its document, and tells its
   // scripts: type is as for window.navigation.
-  const land = (type, url, { state = null, packed = "", nav = "", popstate = false } = {}) => {
+  const land = (type, url, { state = null, packed = "", nav = "", popstate = false, why = "" } = {}) => {
     const oldURL = g.location.href, was = histStack[histIdx];
     if (type === "push" || type === "replace") {
       const e = { state, url, ...ids(), nav, rest: scrollRestorationMode };
@@ -704,7 +704,7 @@
         histStack[histIdx] = e;
       }
       goTo(url);
-      host(type === "push" ? "pushState" : "replaceState", url, packed, e.key, e.id, nav);
+      host(type === "push" ? "pushState" : "replaceState", url, packed, e.key, e.id, nav, why);
     }
     const hashed = popstate && oldURL !== url && oldURL.split("#")[0] === url.split("#")[0];
     if (hashed) _int.__task(() => _int.__dispatchTo(g, new HashChangeEvent("hashchange", { oldURL, newURL: url })));
@@ -723,7 +723,7 @@
       if (popstate) pop();
     } });
     if (verdict !== "go") return false;
-    land(type, url, { popstate: true, nav: _int.__navigation.nav() })();
+    land(type, url, { popstate: true, nav: _int.__navigation.nav(), why: user ? "anchorClick" : "scriptInitiated" })();
     showFragment(new URL(url).hash);
     return true;
   };

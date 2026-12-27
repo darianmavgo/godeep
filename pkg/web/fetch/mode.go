@@ -155,3 +155,6 @@ func (f *Fetcher) Prefer(key, value string) {
 		f.Cookies.SetMode(f.mode)
 	}
 }
+
+// Local reports whether host is this computer.
+func Local(host string) bool { return isLoopbackHost(host) }

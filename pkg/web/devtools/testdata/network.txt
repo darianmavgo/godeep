@@ -320,106 +320,6 @@ Network.responseReceivedExtraInfo {
  "resourceIPAddressSpace": "Loopback",
  "statusCode": 200
 }
-=== /favicon.ico
-Network.requestWillBeSent {
- "documentURL": "SITE/net",
- "frameId": "F",
- "hasUserGesture": false,
- "initiator": {
-  "type": "other"
- },
- "loaderId": "that of /net",
- "redirectHasExtraInfo": false,
- "request": {
-  "headers": {
-   "Referer": "SITE/net",
-   "User-Agent": "*",
-   "sec-ch-ua": "*",
-   "sec-ch-ua-mobile": "?0",
-   "sec-ch-ua-platform": "\"Windows\""
-  },
-  "initialPriority": "High",
-  "isSameSite": true,
-  "method": "GET",
-  "mixedContentType": "none",
-  "referrerPolicy": "strict-origin-when-cross-origin",
-  "url": "SITE/favicon.ico"
- },
- "requestId": "that of /favicon.ico",
- "timestamp": "*",
- "type": "Other",
- "wallTime": "*"
-}
-Network.responseReceived {
- "frameId": "F",
- "hasExtraInfo": true,
- "loaderId": "that of /net",
- "requestId": "that of /favicon.ico",
- "response": {
-  "charset": "utf-8",
-  "connectionId": "*",
-  "connectionReused": "*",
-  "encodedDataLength": 157,
-  "fromDiskCache": false,
-  "fromPrefetchCache": false,
-  "fromServiceWorker": false,
-  "headers": {
-   "Content-Length": "19",
-   "Content-Type": "text/plain; charset=utf-8",
-   "Date": "*",
-   "X-Content-Type-Options": "nosniff"
-  },
-  "mimeType": "text/plain",
-  "protocol": "http/1.1",
-  "responseTime": "*",
-  "securityState": "secure",
-  "status": 404,
-  "statusText": "Not Found",
-  "url": "SITE/favicon.ico"
- },
- "timestamp": "*",
- "type": "Other"
-}
-data: 19, encoded 19
-Network.loadingFinished {
- "encodedBodyLength": 19,
- "encodedDataLength": 176,
- "requestId": "that of /favicon.ico",
- "timestamp": "*"
-}
-Network.requestWillBeSentExtraInfo {
- "connectTiming": {
-  "requestTime": "*"
- },
- "headers": {
-  "Accept": "image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
-  "Accept-Encoding": "gzip, deflate, br, zstd",
-  "Accept-Language": "en-US,en;q=0.9",
-  "Connection": "keep-alive",
-  "Cookie": "a=1; b=2",
-  "Host": "HOST",
-  "Referer": "SITE/net",
-  "Sec-Fetch-Dest": "image",
-  "Sec-Fetch-Mode": "no-cors",
-  "Sec-Fetch-Site": "same-origin",
-  "User-Agent": "*",
-  "sec-ch-ua": "*",
-  "sec-ch-ua-mobile": "?0",
-  "sec-ch-ua-platform": "\"Windows\""
- },
- "requestId": "that of /favicon.ico"
-}
-Network.responseReceivedExtraInfo {
- "headers": {
-  "Content-Length": "19",
-  "Content-Type": "text/plain; charset=utf-8",
-  "Date": "*",
-  "X-Content-Type-Options": "nosniff"
- },
- "requestId": "that of /favicon.ico",
- "resourceIPAddressSpace": "Loopback",
- "statusCode": 404
-}
 === /late.js
 Network.requestWillBeSent {
  "documentURL": "SITE/net",
@@ -1265,7 +1165,7 @@ Network.responseReceived {
   "fromPrefetchCache": false,
   "fromServiceWorker": false,
   "headers": {
-   "Content-Length": "432",
+   "Content-Length": "769",
    "Content-Type": "text/javascript",
    "Date": "*"
   },
@@ -1280,10 +1180,10 @@ Network.responseReceived {
  "timestamp": "*",
  "type": "Script"
 }
-data: 432, encoded 432
+data: 769, encoded 769
 Network.loadingFinished {
- "encodedBodyLength": 432,
- "encodedDataLength": 540,
+ "encodedBodyLength": 769,
+ "encodedDataLength": 877,
  "requestId": "that of /net.js",
  "timestamp": "*"
 }
@@ -1311,11 +1211,113 @@ Network.requestWillBeSentExtraInfo {
 }
 Network.responseReceivedExtraInfo {
  "headers": {
-  "Content-Length": "432",
+  "Content-Length": "769",
   "Content-Type": "text/javascript",
   "Date": "*"
  },
  "requestId": "that of /net.js",
+ "resourceIPAddressSpace": "Loopback",
+ "statusCode": 200
+}
+=== /next
+Network.requestWillBeSent {
+ "documentURL": "SITE/next",
+ "frameId": "F",
+ "hasUserGesture": false,
+ "initiator": {
+  "type": "script",
+  "url": "SITE/net"
+ },
+ "loaderId": "that of /next",
+ "redirectHasExtraInfo": false,
+ "request": {
+  "headers": {
+   "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8",
+   "Referer": "SITE/net",
+   "Sec-Purpose": "prefetch",
+   "Sec-Speculation-Tags": "null",
+   "Upgrade-Insecure-Requests": "1",
+   "sec-ch-ua": "*",
+   "sec-ch-ua-mobile": "?0",
+   "sec-ch-ua-platform": "\"Windows\""
+  },
+  "initialPriority": "VeryLow",
+  "method": "GET",
+  "referrerPolicy": "strict-origin-when-cross-origin",
+  "url": "SITE/next"
+ },
+ "requestId": "that of /next",
+ "timestamp": "*",
+ "type": "Prefetch",
+ "wallTime": "*"
+}
+Network.responseReceived {
+ "frameId": "F",
+ "hasExtraInfo": true,
+ "loaderId": "that of /next",
+ "requestId": "that of /next",
+ "response": {
+  "charset": "",
+  "connectionId": "*",
+  "connectionReused": "*",
+  "encodedDataLength": 101,
+  "fromDiskCache": false,
+  "fromPrefetchCache": true,
+  "fromServiceWorker": false,
+  "headers": {
+   "Content-Length": "20",
+   "Content-Type": "text/html",
+   "Date": "*"
+  },
+  "mimeType": "text/html",
+  "protocol": "http/1.1",
+  "responseTime": "*",
+  "securityState": "secure",
+  "status": 200,
+  "statusText": "OK",
+  "url": "SITE/next"
+ },
+ "timestamp": "*",
+ "type": "Prefetch"
+}
+Network.loadingFinished {
+ "encodedBodyLength": 20,
+ "encodedDataLength": 121,
+ "requestId": "that of /next",
+ "timestamp": "*"
+}
+Network.requestWillBeSentExtraInfo {
+ "connectTiming": {
+  "requestTime": "*"
+ },
+ "headers": {
+  "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8",
+  "Accept-Encoding": "gzip, deflate, br, zstd",
+  "Accept-Language": "en-US,en;q=0.9",
+  "Connection": "keep-alive",
+  "Cookie": "a=1; b=2",
+  "Host": "HOST",
+  "Referer": "SITE/net",
+  "Sec-Fetch-Dest": "document",
+  "Sec-Fetch-Mode": "navigate",
+  "Sec-Fetch-Site": "same-origin",
+  "Sec-Purpose": "prefetch",
+  "Sec-Speculation-Tags": "null",
+  "Upgrade-Insecure-Requests": "1",
+  "User-Agent": "*",
+  "sec-ch-ua": "*",
+  "sec-ch-ua-mobile": "?0",
+  "sec-ch-ua-platform": "\"Windows\""
+ },
+ "requestId": "that of /next"
+}
+Network.responseReceivedExtraInfo {
+ "headers": {
+  "Content-Length": "20",
+  "Content-Type": "text/html",
+  "Date": "*"
+ },
+ "requestId": "that of /next",
  "resourceIPAddressSpace": "Loopback",
  "statusCode": 200
 }
@@ -1542,7 +1544,7 @@ Network.requestWillBeSent {
     {
      "columnNumber": 6,
      "functionName": "",
-     "lineNumber": 13,
+     "lineNumber": 21,
      "scriptId": "*",
      "url": "SITE/net.js"
     }
@@ -1648,6 +1650,117 @@ Network.responseReceivedExtraInfo {
   "Date": "*"
  },
  "requestId": "that of /post",
+ "resourceIPAddressSpace": "Loopback",
+ "statusCode": 200
+}
+=== /soon
+Network.requestWillBeSent {
+ "documentURL": "SITE/net",
+ "frameId": "F",
+ "hasUserGesture": false,
+ "initiator": {
+  "stack": {
+   "callFrames": [
+    {
+     "columnNumber": 20,
+     "functionName": "x.onload",
+     "lineNumber": 15,
+     "scriptId": "*",
+     "url": "SITE/net.js"
+    }
+   ]
+  },
+  "type": "script"
+ },
+ "loaderId": "that of /net",
+ "redirectHasExtraInfo": false,
+ "request": {
+  "headers": {
+   "Referer": "SITE/net",
+   "Sec-Purpose": "prefetch",
+   "User-Agent": "*",
+   "sec-ch-ua": "*",
+   "sec-ch-ua-mobile": "?0",
+   "sec-ch-ua-platform": "\"Windows\""
+  },
+  "initialPriority": "VeryLow",
+  "isSameSite": true,
+  "method": "GET",
+  "mixedContentType": "none",
+  "referrerPolicy": "strict-origin-when-cross-origin",
+  "url": "SITE/soon"
+ },
+ "requestId": "that of /soon",
+ "timestamp": "*",
+ "type": "Other",
+ "wallTime": "*"
+}
+Network.responseReceived {
+ "frameId": "F",
+ "hasExtraInfo": true,
+ "loaderId": "that of /net",
+ "requestId": "that of /soon",
+ "response": {
+  "charset": "",
+  "connectionId": "*",
+  "connectionReused": "*",
+  "encodedDataLength": 101,
+  "fromDiskCache": false,
+  "fromPrefetchCache": false,
+  "fromServiceWorker": false,
+  "headers": {
+   "Content-Length": "20",
+   "Content-Type": "text/html",
+   "Date": "*"
+  },
+  "mimeType": "text/html",
+  "protocol": "http/1.1",
+  "responseTime": "*",
+  "securityState": "secure",
+  "status": 200,
+  "statusText": "OK",
+  "url": "SITE/soon"
+ },
+ "timestamp": "*",
+ "type": "Other"
+}
+data: 0, encoded 20
+Network.loadingFinished {
+ "encodedBodyLength": 20,
+ "encodedDataLength": 121,
+ "requestId": "that of /soon",
+ "timestamp": "*"
+}
+Network.requestWillBeSentExtraInfo {
+ "connectTiming": {
+  "requestTime": "*"
+ },
+ "headers": {
+  "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+  "Accept-Encoding": "gzip, deflate, br, zstd",
+  "Accept-Language": "en-US,en;q=0.9",
+  "Connection": "keep-alive",
+  "Cookie": "a=1; b=2",
+  "Host": "HOST",
+  "Referer": "SITE/net",
+  "Sec-Fetch-Dest": "empty",
+  "Sec-Fetch-Mode": "no-cors",
+  "Sec-Fetch-Site": "same-origin",
+  "Sec-Purpose": "prefetch",
+  "User-Agent": "*",
+  "sec-ch-ua": "*",
+  "sec-ch-ua-mobile": "?0",
+  "sec-ch-ua-platform": "\"Windows\""
+ },
+ "requestId": "that of /soon"
+}
+Network.responseReceivedExtraInfo {
+ "headers": {
+  "Content-Length": "20",
+  "Content-Type": "text/html",
+  "Date": "*"
+ },
+ "requestId": "that of /soon",
  "resourceIPAddressSpace": "Loopback",
  "statusCode": 200
 }

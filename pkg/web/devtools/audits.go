@@ -69,7 +69,7 @@ func (a *audits) watch() {
 	page := p.Request()
 	ours := func(s *fetch.CookieStep) {
 		// Those of the next page's own request wait for that page.
-		if (s.ID != s.Document || s.ID == page && s.Open) && fetch.After(cmp.Or(s.Document, s.ID), page) {
+		if (s.Framed || s.ID != s.Document || s.ID == page && s.Open) && fetch.After(cmp.Or(s.Document, s.ID), page) {
 			id := s.ID
 			if !s.Open {
 				id = "" // the Network panel doesn't have it
@@ -181,7 +181,7 @@ func (a *audits) tell(i content.Issue) {
 				d["reason"] = "Corp" + i.Blocked
 			}
 			if i.Node != nil {
-				d["blockedFrame"] = fields{"frameId": frameName(i.Node)}
+				d["blockedFrame"] = fields{"frameId": a.s.Nodes().FrameIn(i.Node)}
 			}
 			a.add("BlockedByResponseIssue", "blockedByResponseIssueDetails", d)
 		})

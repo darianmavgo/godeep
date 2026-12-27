@@ -1654,7 +1654,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 		}
 		links = p.startLinks(p.Doc)
 		p.loadRules()
-		p.parsing = true
+		p.parsing, p.newFrames = true, true
 	}) {
 		return false
 	}
@@ -1666,6 +1666,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 			p.cameIn(n)
 			links = append(links, p.startLinks(n)...)
 			n.Walk(func(n *dom.Node) {
+				p.newFrames = p.newFrames || n.Tag == "iframe"
 				if isFrame(n) && !slices.Contains(frames, n) {
 					frames = append(frames, n)
 				}
@@ -1686,6 +1687,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 	startFrames := func() {
 		in := frames
 		frames = nil
+		p.framesBegin()
 		for _, n := range in {
 			if f := p.frames[n]; p.bound[n] > 0 || f != nil && f.led {
 				continue // a script has sent it somewhere already
@@ -3090,8 +3092,10 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if at, _, _ := strings.Cut(p.URL, "#"); at == aboutBlank && p.holder != nil && !p.atAddress {
 			to, _, _ := strings.Cut(p.holder.URL, "#")
 			p.URL = to
+			p.tellOpened()
 			return to, nil
 		}
+		p.tellOpened()
 		return nil, nil
 	case "frameLoad": // the window of a frame has had its load event → whether the frame gets its own now
 		if p.holder != nil {
@@ -3175,6 +3179,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 						p.readBase(p.baseFrom)
 					}
 				case "iframe":
+					if r := p.framed[n]; r != nil && r.begun && len(a) > 2 {
+						p.frameLeft(n, r) // it is in another place now, with a new frame
+					}
 					if at := blankOf(n); at != "" && n.Get("srcdoc") == "" {
 						f := p.frames[n]
 						if strings.HasPrefix(at, aboutBlank+"#") && (f == nil || f.page != nil && f.page.URL == aboutBlank) {
@@ -3548,6 +3555,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "lock":
 		return p.lockHost(a[1:]), nil
 	case "speculate":
+		p.rulesChange()
 		p.speculate("now", nil)
 		return nil, nil
 	case "files":
@@ -3953,6 +3961,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "historyAt":
 		if len(a) > 2 {
 			p.moveTo(fmt.Sprint(a[1]))
+			p.tellWithin("fragment", "")
 			if p.history != nil {
 				p.step(HistoryStep{Do: HistoryAt, HistoryEntry: HistoryEntry{URL: p.URL, NavEntry: NavEntry{Key: fmt.Sprint(a[2])}}})
 			}
@@ -3985,6 +3994,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 				return nil, nil // the script was told
 			}
 			p.moveTo(next)
+			if len(a) > 6 && a[6] != "" {
+				p.tellWithin("fragment", fmt.Sprint(a[6]))
+			} else {
+				p.tellWithin("historyApi", "")
+			}
 			if p.history != nil && next != "" {
 				e := HistoryEntry{URL: next}
 				for i, to := range []*string{&e.State, &e.Key, &e.ID, &e.Nav} {
@@ -4047,6 +4061,7 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 	if p == nil || n == nil || p.Runtime == nil || p.JSDOM == nil {
 		return
 	}
+	p.framedIn(n)
 	if f := p.frames[n]; f != nil && f.first && f.page != nil {
 		f.page.leadsAnew() // this comes after what scripts have asked for there
 	}
@@ -4087,7 +4102,13 @@ func (p *Page) showSrcdoc(n *dom.Node, fireLoad func()) {
 	p.sent(n)
 	rt := p.Runtime
 	rt.Begin()
-	p.openFrame(n, frameSource{url: p.URL, base: p.Base, markup: n.Get("srcdoc"), referrer: p.referrerFor(p.documentURL()), origin: p.origin, inherits: true, noScripts: noFrameScripts(n)}, fireLoad, rt.Done)
+	loader := p.frameBegins(n, aboutSrcdoc, "scriptInitiated")
+	loaded := fireLoad
+	fireLoad = func() {
+		loaded()
+		p.frameStops(n, loader)
+	}
+	p.openFrame(n, frameSource{loader: loader, url: p.URL, base: p.Base, markup: n.Get("srcdoc"), referrer: p.referrerFor(p.documentURL()), origin: p.origin, inherits: true, noScripts: noFrameScripts(n)}, fireLoad, rt.Done)
 }
 
 // sent notes that the iframe n goes somewhere, which ends what it is waiting
@@ -4142,8 +4163,17 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 	}
 	turn := p.sent(n)
 	p.notLazy(n)
+	why := "scriptInitiated"
 	if post == nil {
 		p.dontSend(nil, n)
+	} else {
+		why = "formSubmissionPost"
+	}
+	loader := p.frameBegins(n, u.String(), why)
+	loaded := fireLoad
+	fireLoad = func() {
+		loaded()
+		p.frameStops(n, loader)
 	}
 	// outdated reports whether n is on its way to somewhere else by now, and lets
 	// go of what waits for this load, which has no event then.
@@ -4167,7 +4197,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 	}
 	if p.allowed(csp, fetch.CSPUse{Directive: "frame-src", URL: u}, p.askedAt(n)) != nil || unsafe != nil {
 		p.Runtime.Post(func() {
-			p.openFrame(n, frameSource{url: u.String(), origin: "null", noScripts: true}, fireLoad, func() {})
+			p.openFrame(n, frameSource{loader: loader, url: u.String(), origin: "null", noScripts: true}, fireLoad, func() {})
 		})
 		return
 	}
@@ -4187,6 +4217,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 	rt.Begin()
 	referrer, asks := from.Referrer, cmp.Or(from.Origin, parentOrigin)
 	allow := n.Get("allow")
+	ctx = p.withFrameLoad(ctx, n)
 	p.spawn(func(context.Context) {
 		reqHeader := make(http.Header)
 		if ref := referrer; ref != "" {
@@ -4203,6 +4234,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 			Mode:            "navigate",
 			Dest:            "iframe",
 			FrameAllow:      allow,
+			Name:            loader,
 			Begun:           start,
 		}
 		if post != nil {
@@ -4247,6 +4279,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 				if outdated() {
 					return
 				}
+				p.frameShows(n, frameSource{loader: loader, url: targetURL}, true)
 				p.closeFrame(n)
 				p.shutFrame(n)
 				fireLoad()
@@ -4271,7 +4304,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 		if whole {
 			rt.Post(func() { tell(dur, len(res.Body), nil) })
 		}
-		source := frameSource{came: came, answer: res, referrer: referrer, url: finalURL, origin: iframeOrigin}
+		source := frameSource{loader: loader, came: came, answer: res, referrer: referrer, url: finalURL, origin: iframeOrigin}
 		xml := XMLType(res.Header, nil) != "" // of any kind: only a tab shows the source of one
 		if ct := strings.ToLower(fetch.ContentType(res.Header)); ct == "" || xml || strings.Contains(ct, "html") {
 			source.header = res.Header

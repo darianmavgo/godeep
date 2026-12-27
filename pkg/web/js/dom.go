@@ -67,16 +67,17 @@ func (d *DOM) inlineStyle(n *dom.Node) string {
 // DOM binds a document to a runtime. Nodes cross into JavaScript as integer
 // ids, and a node has one wrapper object; see nodeTable.
 type DOM struct {
-	r        *Runtime
-	host     Host
-	doc      *dom.Node
-	bridges  []*Bridge // to the frames that scripts use the documents of
-	above    *Bridge   // to the page around this one, likewise
-	nodes    nodeTable
-	selCache map[string][]css.Selector
-	xpaths   map[string]*xpath.Expr
-	writers  map[*dom.Node]*dom.Stream         // of the documents that scripts write
-	prefixes map[weak.Pointer[dom.Node]]string // of elements of HTML, SVG and MathML that have one
+	framesTold func() // host.FramesTold, or nil
+	r          *Runtime
+	host       Host
+	doc        *dom.Node
+	bridges    []*Bridge // to the frames that scripts use the documents of
+	above      *Bridge   // to the page around this one, likewise
+	nodes      nodeTable
+	selCache   map[string][]css.Selector
+	xpaths     map[string]*xpath.Expr
+	writers    map[*dom.Node]*dom.Stream         // of the documents that scripts write
+	prefixes   map[weak.Pointer[dom.Node]]string // of elements of HTML, SVG and MathML that have one
 
 	idxValid bool
 	idxSize  int // elements in the last index
@@ -238,6 +239,9 @@ func (d *DOM) registerLegacy() {
 func BindDOM(r *Runtime, doc *dom.Node, host Host) *DOM {
 	d := &DOM{r: r, host: host, doc: doc, selCache: map[string][]css.Selector{}, names: map[string]struct{}{}, docNames: map[string]struct{}{}}
 	r.dom = d
+	if h, ok := host.(interface{ FramesTold() }); ok {
+		d.framesTold = h.FramesTold
+	}
 	d.learn(doc)
 	doc.Walk(func(n *dom.Node) { d.shadows = d.shadows || n.ShadowRoot != nil })
 	d.startShown()
@@ -252,6 +256,9 @@ func BindDOM(r *Runtime, doc *dom.Node, host Host) *DOM {
 func (d *DOM) invalidateIdx() {
 	d.idxValid = false
 	d.walked = 0
+	if d.framesTold != nil {
+		d.framesTold()
+	}
 	if len(d.bridges) > 0 { // a frame may be out of the page now
 		if h, ok := d.host.(interface{ FramesMoved() }); ok {
 			h.FramesMoved()
