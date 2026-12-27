@@ -315,6 +315,13 @@ func (o *openSheet) read(p *content.Page) {
 		o.src.FoldNames()
 	}
 	o.lines = lineStarts(o.Text)
+	for _, r := range o.src.Wrong {
+		line, col := place(o.Text, o.lines, r.At)
+		if line == 0 {
+			col += o.Col
+		}
+		p.SheetIssue(r, o.Address, o.Line+line+1, col+1)
+	}
 }
 
 func lineStarts(text string) []int {

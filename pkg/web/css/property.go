@@ -33,6 +33,11 @@ type PropertyRule struct {
 	Initial  *string
 }
 
+func validSyntax(s string) bool {
+	_, ok := ParseSyntax(s)
+	return ok
+}
+
 // ReadPropertyRule reads a @property rule.
 func ReadPropertyRule(prelude, body string) (r PropertyRule) {
 	name, rest := syntaxWord(strings.TrimSpace(prelude))
@@ -44,8 +49,9 @@ func ReadPropertyRule(prelude, body string) (r PropertyRule) {
 		switch v = strings.TrimSpace(v); strings.ToLower(strings.TrimSpace(k)) {
 		case "syntax":
 			if len(v) > 1 && (v[0] == '"' || v[0] == '\'') && skipString(v, 0) == len(v) {
-				v = stringText(v)
-				r.Syntax = &v
+				if v = stringText(v); validSyntax(v) { // else an earlier one stays
+					r.Syntax = &v
+				}
 			}
 		case "inherits":
 			if low := strings.ToLower(v); low == "true" || low == "false" {
