@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1266 capabilities of 176 drivers and subsystems: 283 confirmed native, 10 seen on Parallels.
+1266 capabilities of 176 drivers and subsystems: 284 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -295,7 +295,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Settings panes open without waiting | 2026-12-17 18:01 |  | 2026-12-17 17:57 | A pane's values took 2.07 s before Wi-Fi joined (waiting for the network stack); now 72 ms, the Network pane says 'the network is still starting' (picture looked at). |
 | Settings window | 2026-12-17 04:37 |  | 2026-12-17 05:22 | Panes are empty for seconds: their values took 2.97 s on the Mac (12-17 10:30), not the battery's, which take 1 ms. Every choice opened godeep.db again and fs/fat walked its whole cluster chain for each page. Now one read for all, and fs/fat remembers; neither has run on the Mac yet |
 | Spotlight split preview, unit/timezone conversions & quick actions | 2026-12-26 20:05 |  |  | Built and booted in ccd63b61 on M1 Pro (bar verified); split preview, conversions, Cmd+C/Cmd+Return need interactive test. |
-| Tailscale and Local Network UI and CLI | 2026-12-26 20:30 |  |  | Non-blocking startTailscaleConnect for ts-on/quick-ts/ts-save-connect and TS_AUTHKEY secret fallback; unit tests + vet + nofakes pass; deploying to Mac |
+| Tailscale and Local Network UI and CLI | 2026-12-26 20:30 |  | 2026-12-26 21:05 | Confirmed natively on M1 Pro (192.168.4.200, commit 194661de): menu bar shows commit 194661de, Wi-Fi connected, and Tailscale pill; network status reports patrick-eero 192.168.4.200/22 + wlan0; Tailscale reaches controlplane.tailscale.com and returns live AuthURL; waiting on user TS_AUTHKEY or browser sign-in |
 | Wi-Fi and Bluetooth menus | 2026-12-17 04:37 |  |  | What the menu's clicks do is tested (join, off and on, TestWiFi and TestBluetooth); clicking the menus themselves needs a person. |
 | YouTube hardware video playback (youtube/yt + Gomium hook) | 2026-12-20 21:34 |  | 2026-12-20 21:38 | On the M1 Pro with 93dbe1f4 a click on a YouTube result opens the hardware player again, before the page sees the click (YouTube's script had canceled it and shown an offline page), and w3schools' plain video plays too: it is downloaded under Gomium's name, and a failure is a notification |
 | YouTube player controls | 2026-12-17 09:21 |  |  | Fixed fullscreen volume/mute OSD reveal & 3s auto-hide in apps/sh/filmui.go: F10/F11/F12 volume and mute state updates now reveal the player controls bar immediately in fullscreen and auto-hide after controlsStay (3s), with TestFilmControlsVolumeOSDAutoHide 5x passing |
