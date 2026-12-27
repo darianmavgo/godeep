@@ -80,13 +80,8 @@ func (l *staying) empty() bool {
 
 // Overlay is that of s. That of a session with a tab is its page's.
 func (s *Session) Overlay() *Overlay {
-	if s.tab {
-		s.root.mu.Lock()
-		shown := s.root.shown
-		s.root.mu.Unlock()
-		if shown != nil {
-			return shown.Overlay()
-		}
+	if shown := s.Shown(); shown != s {
+		return shown.Overlay()
 	}
 	if s.overlay == nil {
 		s.overlay = &Overlay{s: s, scale: 1}

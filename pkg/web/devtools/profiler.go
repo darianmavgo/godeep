@@ -1,63 +1,81 @@
 package devtools
 
 import (
+	"errors"
+	"slices"
 	"strconv"
 	"time"
 
 	"godeep/pkg/web/content"
+	"godeep/pkg/web/js"
+	recording "godeep/pkg/web/trace"
+	"godeep/pkg/web/v8"
 )
 
-// Profiler: which functions of the page's scripts have run
-// (V8's v8-profiler-agent-impl.cc). Blocks inside functions aren't told apart.
+// Profiler: which functions of a page's scripts run, for the Coverage panel
+// (V8's v8-profiler-agent-impl.cc).
 
-func init() { Join("Profiler", newProfiler) }
+func init() { Register("Profiler", newProfiler) }
 
 type profiler struct {
 	s      *Session
 	on     bool
 	counts bool
-	stop   func() // for the pages to come; nil: nothing is counted
-}
+	stop   func() // of precise coverage: new documents no longer begin with it
 
-var errProfilerOff = &Error{Code: serverError, Message: "Profiler is not enabled"}
+	every    time.Duration  // between two samples
+	last     int            // id of a profile
+	mine     *v8.Profile    // the client's own
+	profiles []namedProfile // console.profile's
+}
 
 func newProfiler(s *Session) Part {
-	p := &profiler{s: s}
+	p := &profiler{s: s, every: time.Millisecond}
 	return Part{
 		Commands: Commands{
-			"enable":               func(*Call) (any, error) { p.on = true; return nil, nil },
-			"disable":              func(*Call) (any, error) { p.end(); p.on = false; return nil, nil },
-			"startPreciseCoverage": p.start,
-			"takePreciseCoverage":  p.take,
-			"stopPreciseCoverage": func(*Call) (any, error) {
-				if !p.on {
-					return nil, errProfilerOff
-				}
-				p.end()
-				return nil, nil
-			},
+			"enable":                p.enable,
+			"disable":               p.disable,
+			"startPreciseCoverage":  p.start,
+			"stopPreciseCoverage":   p.end,
+			"takePreciseCoverage":   p.take,
+			"getBestEffortCoverage": p.best,
+			"setSamplingInterval":   p.interval,
+			"start":                 p.sample,
+			"stop":                  p.sampled,
 		},
-		Close: p.end,
+		Page:  func(shown *content.Page) { s.sample(shown); p.hear() },
+		Close: func() { _, _ = p.disable(nil) },
 	}
 }
 
-func (p *profiler) cover(page *content.Page, on bool) {
-	if page != nil && page.Runtime != nil && page.Runtime.Covering() != on {
-		page.Runtime.Cover(on)
+var errProfilerOff = errors.New("Profiler is not enabled")
+
+func (p *profiler) runtime() *js.Runtime {
+	if p.s.page == nil {
+		return nil
 	}
+	return p.s.page.Runtime
 }
 
-func (p *profiler) end() {
-	if p.stop != nil {
-		p.stop()
-		p.stop = nil
-		p.cover(p.s.page, false)
+func (p *profiler) disable(*Call) (any, error) {
+	if p.on {
+		_, _ = p.end(nil)
+		for _, o := range p.profiles {
+			p.s.sampler.Stop(o.p)
+		}
+		if p.mine != nil {
+			p.s.sampler.Stop(p.mine)
+		}
+		p.profiles, p.mine = nil, nil
+		p.on = false
+		p.hear()
 	}
+	return nil, nil
 }
 
 func (p *profiler) start(c *Call) (any, error) {
 	var in struct {
-		CallCount bool `json:"callCount"`
+		Counts bool `json:"callCount"`
 	}
 	if err := c.Bind(&in); err != nil {
 		return nil, err
@@ -65,28 +83,242 @@ func (p *profiler) start(c *Call) (any, error) {
 	if !p.on {
 		return nil, errProfilerOff
 	}
-	p.counts = in.CallCount
-	if p.stop == nil {
-		p.stop = p.s.target.Watch().Cover()
+	if p.stop != nil {
+		p.stop()
 	}
-	p.cover(p.s.page, true)
-	return map[string]any{"timestamp": Timestamp(time.Now())}, nil
+	p.counts = in.Counts
+	p.stop = p.s.target.Watch().Begin(func(rt any) { rt.(*js.Runtime).StartCoverage(in.Counts, true) })
+	if rt := p.runtime(); rt != nil {
+		rt.StartCoverage(in.Counts, false)
+	}
+	return map[string]any{"timestamp": recording.Seconds(time.Now())}, nil
 }
+
+func (p *profiler) end(*Call) (any, error) {
+	if !p.on {
+		return nil, errProfilerOff
+	}
+	if p.stop != nil {
+		p.stop()
+		p.stop = nil
+	}
+	if rt := p.runtime(); rt != nil {
+		rt.StopCoverage()
+	}
+	return nil, nil
+}
+
+type (
+	coverageRange struct {
+		Start int `json:"startOffset"`
+		End   int `json:"endOffset"`
+		Count int `json:"count"`
+	}
+	functionCoverage struct {
+		Name   string          `json:"functionName"`
+		Ranges []coverageRange `json:"ranges"`
+		Blocks bool            `json:"isBlockCoverage"`
+	}
+	scriptCoverage struct {
+		Script    string             `json:"scriptId"`
+		URL       string             `json:"url"`
+		Functions []functionCoverage `json:"functions"`
+	}
+)
 
 func (p *profiler) take(*Call) (any, error) {
 	if p.stop == nil {
-		return nil, &Error{Code: serverError, Message: "Precise coverage has not been started."}
+		return nil, errors.New("Precise coverage has not been started.")
 	}
-	scripts := []any{}
-	if p.s.page != nil && p.s.page.Runtime != nil {
-		for _, s := range p.s.page.Runtime.TakeCovered(p.counts) {
-			functions := make([]any, len(s.Functions))
-			for i, f := range s.Functions {
-				functions[i] = map[string]any{"functionName": f.Name, "isBlockCoverage": false,
-					"ranges": []any{map[string]any{"startOffset": f.Start, "endOffset": f.End, "count": f.Count}}}
-			}
-			scripts = append(scripts, map[string]any{"scriptId": strconv.Itoa(s.Script.ID), "url": s.Script.Name, "functions": functions})
+	var l []v8.ScriptCoverage
+	if rt := p.runtime(); rt != nil {
+		var ok bool
+		if l, ok = rt.Coverage(); !ok { // the page began before it knew
+			rt.StartCoverage(p.counts, false)
 		}
 	}
-	return map[string]any{"result": scripts, "timestamp": Timestamp(time.Now())}, nil
+	return map[string]any{"result": p.told(l), "timestamp": recording.Seconds(time.Now())}, nil
+}
+
+func (p *profiler) told(l []v8.ScriptCoverage) []scriptCoverage {
+	out := []scriptCoverage{}
+	for _, s := range l {
+		t := scriptCoverage{Script: strconv.Itoa(s.Script.ID), URL: p.runtime().URLOf(s.Script)}
+		for _, f := range s.Functions {
+			t.Functions = append(t.Functions, functionCoverage{Name: f.Name, Ranges: []coverageRange{{f.Start, f.End, f.Count}}})
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+// best has nothing to tell: without precise coverage nothing is counted for it, as in
+// Chromium for functions that have been collected.
+func (p *profiler) best(*Call) (any, error) {
+	if !p.on {
+		return nil, errProfilerOff
+	}
+	return map[string]any{"result": []scriptCoverage{}}, nil
+}
+
+// CPU profiles: the functions that run, looked at once in a while.
+
+type namedProfile struct {
+	id, title string
+	p         *v8.Profile
+}
+
+func (p *profiler) enable(*Call) (any, error) {
+	p.on = true
+	p.hear()
+	return nil, nil
+}
+
+// hear has the page's scripts tell of console.profile.
+func (p *profiler) hear() {
+	rt := p.runtime()
+	if rt == nil {
+		return
+	}
+	if !p.on {
+		rt.OnProfile(nil)
+		return
+	}
+	rt.OnProfile(func(begin bool, title string, at []v8.Frame) {
+		if !p.on || len(at) == 0 {
+			return
+		}
+		place := map[string]any{"scriptId": strconv.Itoa(at[0].Script.ID), "lineNumber": at[0].Line, "columnNumber": at[0].Column}
+		if begin {
+			n := namedProfile{p.next(), title, p.s.sampling(p.every).Start()}
+			p.profiles = append(p.profiles, n)
+			p.s.Event("Profiler.consoleProfileStarted", map[string]any{"id": n.id, "location": place, "title": title})
+			return
+		}
+		i := len(p.profiles) - 1
+		if title != "" {
+			i = slices.IndexFunc(p.profiles, func(o namedProfile) bool { return o.title == title })
+		}
+		if i < 0 {
+			return
+		}
+		n := p.profiles[i]
+		p.profiles = slices.Delete(p.profiles, i, i+1)
+		p.s.sampler.Stop(n.p)
+		p.s.Event("Profiler.consoleProfileFinished", map[string]any{"id": n.id, "location": place, "title": n.title, "profile": profileOf(n.p, rt)})
+	})
+}
+
+func (p *profiler) next() string { p.last++; return strconv.Itoa(p.last) }
+
+func (p *profiler) interval(c *Call) (any, error) {
+	var in struct{ Interval int }
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	switch {
+	case p.mine != nil || len(p.profiles) > 0:
+		return nil, errors.New("Cannot change sampling interval when profiling.")
+	case in.Interval <= 0:
+		return nil, errors.New("Invalid sampling interval")
+	}
+	p.every = time.Duration(in.Interval) * time.Microsecond
+	return nil, nil
+}
+
+func (p *profiler) sample(*Call) (any, error) {
+	switch {
+	case p.mine != nil:
+		return nil, nil
+	case !p.on:
+		return nil, errProfilerOff
+	}
+	p.next()
+	p.mine = p.s.sampling(p.every).Start()
+	return nil, nil
+}
+
+func (p *profiler) sampled(*Call) (any, error) {
+	if p.mine == nil {
+		return nil, errors.New("No recording profiles found")
+	}
+	l := p.mine
+	p.mine = nil
+	p.s.sampler.Stop(l)
+	return map[string]any{"profile": profileOf(l, p.runtime())}, nil
+}
+
+// sampling is what looks at the page's scripts, for profiles and for recordings of the
+// Performance panel. every is how often if nobody else has it look already.
+func (s *Session) sampling(every time.Duration) *js.Sampler {
+	if s.sampler == nil {
+		s.sampler = js.NewSampler()
+		s.sample(s.page)
+	}
+	s.sampler.Every(every)
+	return s.sampler
+}
+
+// sample goes over to the scripts of p.
+func (s *Session) sample(p *content.Page) {
+	if s.sampler != nil {
+		if p == nil {
+			s.sampler.On(nil)
+		} else {
+			s.sampler.On(p.Runtime)
+		}
+	}
+}
+
+type profileNode struct {
+	ID       int            `json:"id"`
+	Call     callFrame      `json:"callFrame"`
+	Hits     int            `json:"hitCount"`
+	Children []int          `json:"children,omitempty"`
+	Ticks    []positionTick `json:"positionTicks,omitempty"`
+}
+
+type positionTick struct {
+	Line  int `json:"line"`
+	Ticks int `json:"ticks"`
+}
+
+func frameOf(n *v8.ProfileNode, rt *js.Runtime) callFrame {
+	f := callFrame{n.Function, "0", "", n.Line, n.Column}
+	if n.Script != nil {
+		if f.Script = strconv.Itoa(n.Script.ID); rt != nil {
+			f.URL = rt.URLOf(n.Script)
+		}
+	}
+	return f
+}
+
+// profileOf is p, which has ended, as the protocol has it.
+func profileOf(p *v8.Profile, rt *js.Runtime) any {
+	tree, seen := p.Tree()
+	nodes := make([]profileNode, len(tree))
+	for i := range tree {
+		n := &tree[i]
+		nodes[i] = profileNode{ID: i + 1, Call: frameOf(n, rt), Hits: n.Hits, Children: n.Children}
+		for _, l := range n.Lines {
+			nodes[i].Ticks = append(nodes[i].Ticks, positionTick{l[0], l[1]})
+		}
+	}
+	samples, deltas := sampleTimes(seen)
+	from, last := recording.Micros(p.Begun()), int64(0)
+	for _, d := range deltas {
+		last += d
+	}
+	return map[string]any{"nodes": nodes, "startTime": from, "endTime": max(recording.Micros(time.Now()), from+last), "samples": samples, "timeDeltas": deltas}
+}
+
+func sampleTimes(l []v8.ProfileSample) (nodes []int, deltas []int64) {
+	nodes, deltas = []int{}, []int64{}
+	last := int64(0)
+	for _, s := range l {
+		at := s.At.Microseconds()
+		nodes, deltas = append(nodes, s.Node), append(deltas, at-last)
+		last = at
+	}
+	return nodes, deltas
 }

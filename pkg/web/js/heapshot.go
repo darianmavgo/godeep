@@ -145,3 +145,34 @@ func (r *Runtime) Listeners() int {
 	f, _ := n.(int64)
 	return int(f)
 }
+
+// Detached are the nodes that scripts have hold of and that aren't in the page, in the
+// order that they came to be known.
+func (r *Runtime) Detached() (l []*dom.Node) {
+	if r.dom == nil {
+		return nil
+	}
+	d := r.dom
+	for _, c := range d.nodes.chunks {
+		if c == nil {
+			continue
+		}
+		for i := range c {
+			n := c[i].Value()
+			if n == nil {
+				continue
+			}
+			if ref := d.known(n); ref == nil || ref.w == nil {
+				continue
+			}
+			top := n
+			for up := n.Up(); up != nil; up = up.Up() {
+				top = up
+			}
+			if top != d.doc && top.Type != dom.TypeDocument { // another document has no frame
+				l = append(l, n)
+			}
+		}
+	}
+	return l
+}

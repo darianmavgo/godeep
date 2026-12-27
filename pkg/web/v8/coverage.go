@@ -2,6 +2,7 @@ package v8
 
 import (
 	"cmp"
+	"math"
 	"slices"
 	"strings"
 
@@ -9,114 +10,216 @@ import (
 	"godeep/pkg/web/v8/value"
 )
 
-// Which functions have run, for tools (V8's debug::Coverage, by function).
+// Coverage says which functions of the page's scripts have run, and how often, for the
+// developer tools (V8's debug-coverage.cc, at the granularity of functions). As there,
+// nothing is optimized meanwhile, for optimized code doesn't count its calls.
+type Coverage struct {
+	iso     *Isolate
+	counts  bool // how often, not only whether
+	cfg     TierConfig
+	scripts map[*Script]map[*ignition.BytecodeArray]bool // whether it has been told of
+	roots   map[*ignition.BytecodeArray]int              // whole scripts, and how often they ran
+}
 
-// Covered are the functions of a script that ran, and those right in them.
-type Covered struct {
+// ScriptCoverage is that of one script.
+type ScriptCoverage struct {
 	Script    *Script
-	Functions []CoveredFunction // in the order they begin
+	Functions []FunctionCoverage
 }
 
-// CoveredFunction is from Start to End, in UTF-16 units. The script itself is one too.
-type CoveredFunction struct {
-	Name              string
-	Start, End, Count int
+// FunctionCoverage is how often a function has run since Coverage was asked last.
+// Start and End are offsets in the script, in UTF-16 units.
+type FunctionCoverage struct {
+	Name       string
+	Start, End int
+	Count      int
 }
 
-// Cover counts calls from now on, or no longer. Functions aren't optimized meanwhile,
-// since that puts some into others.
-func (iso *Isolate) Cover(on bool) {
-	iso.frames.Calls, iso.reported = nil, nil
-	if on {
-		iso.frames.Calls = map[*ignition.BytecodeArray]int{}
+// StartCoverage begins to count. fns are functions there are already, whose counts
+// begin at 0. Only the goroutine of iso may ask.
+func (iso *Isolate) StartCoverage(counts bool, fns []*value.Function) {
+	if c := iso.cfg.cover; c != nil {
+		iso.StopCoverage()
 	}
-}
-
-// Covering reports whether calls are counted.
-func (iso *Isolate) Covering() bool { return iso.frames.Calls != nil }
-
-// TakeCovered returns what ran since the last time. Without counts a function that ran has
-// 1, and has that only once.
-func (iso *Isolate) TakeCovered(counts bool) (l []Covered) {
-	if iso.frames.Calls == nil {
-		return nil
-	}
-	calls := iso.frames.Calls
-	iso.frames.Calls = map[*ignition.BytecodeArray]int{}
-	if !counts {
-		if iso.reported == nil {
-			iso.reported = map[*ignition.BytecodeArray]bool{}
-		}
-		for ba := range calls {
-			if calls[ba] = 1; iso.reported[ba] {
-				delete(calls, ba)
+	c := &Coverage{iso: iso, counts: counts, cfg: iso.cfg, scripts: map[*Script]map[*ignition.BytecodeArray]bool{}, roots: map[*ignition.BytecodeArray]int{}}
+	iso.cfg.cover = c
+	iso.cfg.MaglevThreshold, iso.cfg.TurboshaftThreshold = math.MaxInt, math.MaxInt
+	for _, f := range fns {
+		if ba, ok := f.Bytecode.(*ignition.BytecodeArray); ok {
+			f.CurrentTier = value.TierIgnition
+			if ba.Src() != nil && !ba.Src().Internal {
+				c.known(ba)
 			}
-			iso.reported[ba] = true
 		}
 	}
-	all := map[*ignition.BytecodeArray]int{}
-	for ba, n := range calls {
-		if ba.Src() == nil || ba.Src().Internal {
-			continue
+	for _, l := range c.scripts {
+		for ba := range l {
+			ba.Top = nil
+			if ba.Compiled != nil {
+				ba.Maglev, ba.Turboshaft, ba.Loops = nil, nil, nil
+			}
+			if ba.Feedback != nil {
+				ba.Feedback.InvocationCount = 0
+			}
 		}
-		all[ba] = n
+	}
+}
+
+// StopCoverage ends it.
+func (iso *Isolate) StopCoverage() {
+	if c := iso.cfg.cover; c != nil {
+		iso.cfg.MaglevThreshold, iso.cfg.TurboshaftThreshold = c.cfg.MaglevThreshold, c.cfg.TurboshaftThreshold
+		iso.cfg.cover = nil
+	}
+}
+
+// began tells of a script that is about to run.
+func (c *Coverage) began(ba *ignition.BytecodeArray) {
+	if src := ba.Src(); src != nil && !src.Internal {
+		if ba.End() == 0 {
+			c.roots[ba]++
+		}
+		c.known(ba)
+	}
+}
+
+// known adds ba and the functions in it that there are by now.
+func (c *Coverage) known(ba *ignition.BytecodeArray) {
+	l := c.scripts[ba.Src()]
+	if l == nil {
+		l = map[*ignition.BytecodeArray]bool{}
+		c.scripts[ba.Src()] = l
+	}
+	if _, has := l[ba]; !has {
+		l[ba] = false
+	}
+	if ba.Compiled != nil {
 		for _, f := range ba.SubFuncs {
-			all[f] = calls[f]
+			c.known(f)
 		}
 	}
-	at := map[*Script]int{}
-	for ba, n := range all {
-		s := ba.Src()
-		i, ok := at[s]
-		f := CoveredFunction{Name: ba.Name, Count: n}
-		f.Start, f.End = ba.Extent()
-		switch {
-		case f.Start < f.End && f.End <= len(s.Text):
-			f.Name = coveredName(ba)
-		case !ba.IsClass && ba.Source == "":
-			f.Name, f.Start, f.End = "", 0, len(s.Text)
-		default:
-			continue
-		}
-		if !ok {
-			iso.numbered(s)
-			i = len(l)
-			at[s], l = i, append(l, Covered{Script: s})
-		}
-		l[i].Functions = append(l[i].Functions, f)
-	}
-	for _, c := range l {
-		slices.SortFunc(c.Functions, func(a, b CoveredFunction) int { return cmp.Or(a.Start-b.Start, b.End-a.End, b.Count-a.Count) })
-		units(c.Script.Text, c.Functions)
-	}
-	slices.SortFunc(l, func(a, b Covered) int { return a.Script.ID - b.Script.ID })
-	return l
 }
 
-func coveredName(ba *ignition.BytecodeArray) string {
-	if ba.IsMethod {
-		for _, kind := range []string{"get ", "set "} {
-			if strings.HasPrefix(ba.Source, kind) && !strings.HasPrefix(strings.TrimLeft(ba.Source[len(kind):], " "), "(") {
-				return kind + ba.Name
+// Coverage is what has run since it was asked last, or since StartCoverage. It reports
+// false if nobody has started it.
+func (iso *Isolate) Coverage() (all []ScriptCoverage, ok bool) {
+	c := iso.cfg.cover
+	if c == nil {
+		return nil, false
+	}
+	for _, l := range c.scripts {
+		for ba := range l { // those in it that have been compiled since
+			if ba.Compiled != nil {
+				for _, f := range ba.SubFuncs {
+					c.known(f)
+				}
 			}
 		}
 	}
-	if ba.Name == "anonymous" && ba.Src().FromEval && ba.Start() == 1 {
-		return "" // of new Function
+	for src, l := range c.scripts {
+		if s := (ScriptCoverage{src, c.of(src, l)}); len(s.Functions) > 0 {
+			all = append(all, s)
+		}
 	}
-	return cmp.Or(ba.Name, inferredName(ba))
+	slices.SortFunc(all, func(a, b ScriptCoverage) int { return cmp.Compare(a.Script.ID, b.Script.ID) })
+	return all, true
 }
 
-// units turns places in text from bytes to UTF-16 units.
-func units(text string, l []CoveredFunction) {
-	var at []*int
-	for i := range l {
-		at = append(at, &l[i].Start, &l[i].End)
+func (c *Coverage) of(src *Script, l map[*ignition.BytecodeArray]bool) (out []FunctionCoverage) {
+	type function struct {
+		FunctionCoverage
+		root bool
 	}
-	slices.SortFunc(at, func(a, b *int) int { return *a - *b })
-	was, n := 0, 0
-	for _, p := range at {
-		n += value.UTF16Len(text[was:*p])
-		was, *p = *p, n
+	var fns []function
+	var whole *function // a module has two, one of them for its declarations
+	for ba, told := range l {
+		n := 0
+		if fb := ba.Feedback; fb != nil {
+			n, fb.InvocationCount = fb.InvocationCount, 0
+		}
+		ran, root := c.roots[ba]
+		if root {
+			n, c.roots[ba] = ran, 0
+		}
+		if n > 0 && !c.counts {
+			if n = 1; told {
+				n = 0
+			}
+			l[ba] = true
+		}
+		f := function{FunctionCoverage{Name: ba.Name, Start: ba.Start(), End: ba.End(), Count: n}, root}
+		if root {
+			f.Name, f.Start, f.End = "", 0, len(src.Text)
+			if whole != nil {
+				whole.Count = max(whole.Count, n)
+				continue
+			}
+			whole = &f
+			continue
+		}
+		if accessor := strings.Fields(ba.Source[:min(4, len(ba.Source))]); ba.IsMethod && len(accessor) == 1 && len(ba.Source) > 3 &&
+			(accessor[0] == "get" || accessor[0] == "set") && !strings.HasPrefix(strings.TrimSpace(ba.Source[3:]), "(") {
+			f.Name = accessor[0] + " " + f.Name
+		}
+		if f.End > f.Start && f.End <= len(src.Text) {
+			fns = append(fns, f)
+		}
 	}
+	if whole != nil {
+		fns = append(fns, *whole)
+	}
+	slices.SortFunc(fns, func(a, b function) int { // outer ones first
+		if a.root != b.root {
+			if a.root {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Or(cmp.Compare(a.Start, b.Start), cmp.Compare(b.End, a.End), cmp.Compare(b.Count, a.Count))
+	})
+	at := offsets(src.Text)
+	var nesting []function
+	for _, f := range fns {
+		for len(nesting) > 0 && nesting[len(nesting)-1].End <= f.Start {
+			nesting = nesting[:len(nesting)-1]
+		}
+		// One is told of if it or the one around it has run.
+		if f.Count == 0 && (len(nesting) == 0 || nesting[len(nesting)-1].Count == 0) {
+			continue
+		}
+		nesting = append(nesting, f)
+		f.Start, f.End = at(f.Start), at(f.End)
+		out = append(out, f.FunctionCoverage)
+	}
+	return out
+}
+
+// offsets returns what turns an offset in the bytes of s into one in UTF-16 units.
+func offsets(s string) func(int) int {
+	i := 0
+	for i < len(s) && s[i] < 0x80 {
+		i++
+	}
+	if i == len(s) {
+		return func(at int) int { return at }
+	}
+	const every = 1 << 10
+	var marks []int // the units before each block
+	for at, units := 0, 0; at <= len(s); at += every {
+		marks = append(marks, units)
+		units += units16(s[at:min(at+every, len(s))])
+	}
+	return func(at int) int { b := at / every; return marks[b] + units16(s[b*every:at]) }
+}
+
+// units16 is how many UTF-16 units begin in s, which may begin or end within a character.
+func units16(s string) (n int) {
+	for i := range len(s) {
+		if c := s[i]; c&0xC0 != 0x80 {
+			if n++; c >= 0xF0 {
+				n++
+			}
+		}
+	}
+	return n
 }

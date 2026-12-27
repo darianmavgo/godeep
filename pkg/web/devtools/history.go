@@ -33,12 +33,6 @@ func init() {
 	})
 	Join("Browser", func(s *Session) Part { return Part{Commands: Commands{"getVersion": s.version}} })
 	Join("Network", func(s *Session) Part { return Part{Commands: Commands{"clearBrowserCache": s.forgetCache}} })
-	Join("Debugger", func(s *Session) Part {
-		return Part{Commands: Commands{ // nothing pauses
-			"setSkipAllPauses":       func(c *Call) (any, error) { return nil, need(c, "skip") },
-			"setAsyncCallStackDepth": func(c *Call) (any, error) { return nil, need(c, "maxDepth") },
-		}}
-	})
 	Join("Performance", newPerformance)
 }
 

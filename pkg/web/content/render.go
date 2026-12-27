@@ -521,7 +521,8 @@ type Page struct {
 	incoming                              *Incoming       // see Options.Incoming
 	baseFrom                              *url.URL        // the base address without an element base
 	watchers                              map[any]func()  // see Watch
-	ports                                 *portHub        // see hub
+	breaks                                breaks
+	ports                                 *portHub // see hub
 	inbox                                 inbox
 	idb                                   *idb.Hub     // what indexedDB asks, see idbHub
 	charset                               string       // the document's encoding, "" for UTF-8
@@ -550,6 +551,7 @@ type Page struct {
 	onSocket                              func(SocketEvent) // see Options.onSocket
 	onIssue                               func(Issue)       // has the issues instead, those of a frame
 	socketWatch                           socketWatch
+	Tools                                 any   // of the developer tools that are open: what they share
 	Failure                               error // see Options.Failure
 	frameCount                            *atomic.Int32
 	life                                  life

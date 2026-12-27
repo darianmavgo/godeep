@@ -154,6 +154,8 @@ func (w *Tab) runAway(viewCSSW float64, run func(*content.Page, *dom.Node) (tick
 				w.poke()
 			}
 		}()
+		w.apart.Store(p)
+		defer w.apart.CompareAndSwap(p, nil)
 		var focused *dom.Node
 		asked := answerTools(tools, parting, p)
 		a.tick, focused = run(p, a.focused)

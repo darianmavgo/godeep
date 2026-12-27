@@ -24,26 +24,27 @@ type Nodes struct {
 	on    bool
 	white bool // text of only white space counts
 
-	last  int
-	byID  map[int]*bound
-	doc   map[*dom.Node]*bound
-	loose []map[*dom.Node]*bound      // the trees that are not in the document
-	pages map[*dom.Node]*content.Page // by their documents
-	parts map[partOf]*dom.Node
+	last   int
+	byID   map[int]*bound
+	doc    map[*dom.Node]*bound
+	loose  []map[*dom.Node]*bound      // the trees that are not in the document
+	listed []map[*dom.Node]*bound      // those of loose that only getDetachedDomNodes has made
+	pages  map[*dom.Node]*content.Page // by their documents
+	parts  map[partOf]*dom.Node
 
-	past    history // what the client has changed
-	steps   int     // of the command that runs
+	past    history     // what the client has changed
+	held    []*dom.Node // popovers that are open for the client
+	over    []*dom.Node // the top layer that it was told of
+	steps   int         // of the command that runs
 	editing bool
 	moved   *dom.Node // by the step that was just done: it is that one that is told to have moved
 
-	waits, inside bool // Follow is to run, or runs
+	waits, inside bool  // Follow is to run, or runs
+	restyled      []int // whose style attributes have changed in this Follow
 
 	lastBackend int
 	backend     map[weak.Pointer[dom.Node]]int
 	byBackend   map[int]weak.Pointer[dom.Node]
-
-	// OfObject is the node that a remote object of Runtime stands for. Runtime sets it.
-	OfObject func(objectID string) (*dom.Node, error)
 	// OnAttributes are told of an element that the client knows whose attributes have
 	// changed: CSS tells of its style attribute then.
 	OnAttributes []func(*dom.Node)
@@ -76,7 +77,7 @@ type bound struct {
 // Nodes is what the client of s knows of the document.
 func (s *Session) Nodes() *Nodes {
 	if s.nodes == nil {
-		s.nodes = &Nodes{s: s, OfObject: s.ObjectNode, parts: map[partOf]*dom.Node{}, backend: map[weak.Pointer[dom.Node]]int{}, byBackend: map[int]weak.Pointer[dom.Node]{}}
+		s.nodes = &Nodes{s: s, parts: map[partOf]*dom.Node{}, backend: map[weak.Pointer[dom.Node]]int{}, byBackend: map[int]weak.Pointer[dom.Node]{}}
 		s.nodes.forget()
 	}
 	return s.nodes
@@ -84,7 +85,7 @@ func (s *Session) Nodes() *Nodes {
 
 // forget drops all that the client knows.
 func (t *Nodes) forget() {
-	t.byID, t.doc, t.loose = map[int]*bound{}, map[*dom.Node]*bound{}, nil
+	t.byID, t.doc, t.loose, t.listed = map[int]*bound{}, map[*dom.Node]*bound{}, nil, nil
 	t.pages = map[*dom.Node]*content.Page{}
 	maps.DeleteFunc(t.parts, func(k partOf, _ *dom.Node) bool { return t.Page(k.host) == nil })
 	for n, id := range t.backend {
@@ -157,10 +158,7 @@ func (t *Nodes) Find(r NodeRef) (*dom.Node, error) {
 		}
 		return nil, errors.New("No node found for given backend id")
 	case r.ObjectID != nil:
-		if t.OfObject == nil {
-			return nil, errors.New("Invalid remote object id")
-		}
-		return t.OfObject(*r.ObjectID)
+		return t.s.ObjectNode(*r.ObjectID)
 	}
 	return nil, errors.New("Either nodeId, backendNodeId or objectId must be specified")
 }

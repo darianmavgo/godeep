@@ -75,6 +75,14 @@ func (iso *Isolate) EnterRealm(r *value.Intrinsics) *value.Intrinsics {
 func (iso *Isolate) adopt(ba *ignition.BytecodeArray) {
 	if src := ba.Src(); src != nil {
 		src.Realm = iso.realm()
-		iso.numbered(src)
+		if src.ID == 0 {
+			iso.numbered(src)
+			if iso.dbg != nil {
+				iso.dbg.compiled(src)
+			}
+		}
+		if iso.cfg.cover != nil {
+			iso.cfg.cover.began(ba)
+		}
 	}
 }

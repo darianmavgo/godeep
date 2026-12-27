@@ -30,9 +30,11 @@ type Expr interface{ exprNode() }
 
 type (
 	BlockStmt struct {
-		Body  []Stmt
-		Scope *Scope
+		Body     []Stmt
+		Scope    *Scope
+		Pos, End int
 	}
+	DebuggerStmt struct{ Pos int }
 	ExprStmt struct {
 		Expr Expr
 		Pos  int
@@ -60,6 +62,7 @@ type (
 	ReturnStmt struct {
 		Arg Expr
 		Pos int
+		End int // after its semicolon
 		// The statement is an arrow function's expression, which begins at Pos.
 		Implied bool
 	}
@@ -84,6 +87,8 @@ type (
 		Post  Expr
 		Body  Stmt
 		Scope *Scope // non-nil for let/const loops
+		From  int    // the parenthesis
+		To    int
 
 		CondPos, PostPos int
 	}
@@ -98,14 +103,21 @@ type (
 		Scope         *Scope // let/const bindings, one per iteration
 		HeadScope     *Scope // the same names in TDZ while Iter is evaluated
 		Pos, End      int    // of Iter
+		From, To      int    // the parenthesis, and the end
 		Last          int    // the last token of a declared Target
 	}
 	LabeledStmt struct {
 		Label string
 		Body  Stmt
 	}
-	BreakStmt    struct{ Label string }
-	ContinueStmt struct{ Label string }
+	BreakStmt struct {
+		Label string
+		Pos   int
+	}
+	ContinueStmt struct {
+		Label string
+		Pos   int
+	}
 	SwitchCase   struct {
 		Test Expr // nil for default
 		Body []Stmt
@@ -115,12 +127,14 @@ type (
 		Cases        []SwitchCase
 		Scope        *Scope
 		Pos          int
+		From, To     int // the braces
 	}
 	TryStmt struct {
 		Try        *BlockStmt
 		HasCatch   bool
 		Param      Expr   // nil without a binding
 		CatchScope *Scope // the parameter's scope
+		CatchPos   int    // its parenthesis
 		Catch      *BlockStmt
 		Finally    *BlockStmt // nil if none
 	}
@@ -133,6 +147,8 @@ type (
 		Body   Stmt
 		Scope  *Scope
 		Pos    int
+		From   int // where Body begins
+		To     int
 	}
 	ClassDecl struct {
 		Id    *Ident
@@ -313,13 +329,14 @@ type (
 		Pos, End   int
 	}
 	ClassMember struct {
-		Pos, End int // of a field or a static block
 		Kind   string // "method", "get", "set", "field", "static-block", "accessor"
 		Static bool
 		Key    PropKey
 		KeyVar *Ident // where a computed field key is kept
 		Fn     *Func
 		Init   Expr
+		Pos    int // of the first word, and the end without the semicolon
+		End    int
 	}
 	YieldExpr struct {
 		Delegate bool
@@ -394,6 +411,7 @@ func (*ExprStmt) stmtNode()     {}
 func (*VarDeclList) stmtNode()  {}
 func (*FuncDecl) stmtNode()     {}
 func (*ReturnStmt) stmtNode()   {}
+func (*DebuggerStmt) stmtNode() {}
 func (*IfStmt) stmtNode()       {}
 func (*WhileStmt) stmtNode()    {}
 func (*DoWhileStmt) stmtNode()  {}

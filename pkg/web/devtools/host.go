@@ -16,13 +16,22 @@ import (
 )
 
 // Bounds is where the frontend has left room for the page, in CSS pixels.
-type Bounds struct{ X, Y, Width, Height float64 }
+type Bounds struct {
+	X, Y, Width, Height float64
+	Apart               bool // in what Frontend.Room is for
+}
+
+// RoomTop is where the frontend's page has what Chromium shows around the inspected page
+// when the tools aren't docked (device_mode_emulation_frame.html): the device toolbar.
+// There that is a window of its own that shares the frontend's scripts and elements; here
+// it is a second body of the same document, far above what the tools' window shows.
+const RoomTop = -5000
 
 // Window is what the browser's window does for the frontend. Its functions are
 // called on the goroutine that has the frontend's page. Nil ones do nothing.
 type Window struct {
 	SetDocked    func(docked bool)
-	SetBounds    func(Bounds) // of the inspected page, when docked
+	SetBounds    func(Bounds) // of the inspected page
 	Close        func()
 	BringToFront func()
 	OffRecord    bool                 // it is an incognito window
@@ -81,7 +90,49 @@ const hostScript = `(() => {
     upgradeDraggedFileSystemPermissions() {},
     showContextMenuAtPoint: (x, y, items) => { host("menu", JSON.stringify({x, y, items})); },
   };
-  globalThis.__devtoolsTell = (method, args) => { DevToolsAPI[method](...JSON.parse(args)); };
+  const own = {
+    room(w, h) { size = [w, h]; fit(); globalThis.dispatchEvent(new Event("resize")); },
+    setUseSoftMenu(yes) { soft = yes; DevToolsAPI.setUseSoftMenu(yes && !inside); },
+  };
+  globalThis.__devtoolsTell = (method, args) => { (own[method] ? own : DevToolsAPI)[method](...JSON.parse(args)); };
+
+  // The window that AdvancedApp opens for the device toolbar; see RoomTop.
+  let el = null, size = null, soft = false, inside = false, apart = false;
+  const fit = () => { if (el && size) { el.style.width = size[0] + "px"; el.style.height = size[1] + "px"; } };
+  const over = (at, own) => new Proxy(at, { get(_, k) {
+    if (Object.hasOwn(own, k)) return own[k]();
+    const v = at[k];
+    return typeof v === "function" ? v.bind(at) : v;
+  } });
+  const begin = () => {
+    const body = document.body, plain = body.getBoundingClientRect;
+    el = document.createElement("body");
+    size ??= [innerWidth, innerHeight];
+    el.style.cssText = "position:absolute;left:0;top:%dpx";
+    fit();
+    const view = over(globalThis, { innerWidth: () => el.offsetWidth, innerHeight: () => el.offsetHeight });
+    const doc = over(document, { body: () => el, defaultView: () => view });
+    Object.defineProperty(el, "ownerDocument", { value: doc });
+    // InspectedPagePlaceholder keeps the page within the body of its document.
+    body.getBoundingClientRect = () => apart ? el.getBoundingClientRect() : plain.call(body);
+    document.documentElement.append(el);
+    for (const k of ["pointerdown", "mousedown", "keydown", "contextmenu"]) document.addEventListener(k, (e) => {
+      const now = el.contains(e.target);
+      if (now !== inside) { inside = now; DevToolsAPI.setUseSoftMenu(soft && !now); }
+    }, true);
+    Emulation.AdvancedApp.instance().deviceModeEmulationFrameLoaded(doc);
+  };
+  const open = globalThis.open;
+  globalThis.open = (to, ...more) => {
+    if (!String(to).includes("/device_mode_emulation_frame.html")) return open.call(globalThis, to, ...more);
+    setTimeout(begin, 0);
+    return {};
+  };
+  const send = DevToolsHost.sendMessageToEmbedder;
+  DevToolsHost.sendMessageToEmbedder = (m) => {
+    if (String(m).includes('"setIsDocked"')) apart = !JSON.parse(m).params[0];
+    send(m);
+  };
 })()`
 
 // platform is the system as Chromium names it to the frontend.
@@ -144,6 +195,10 @@ func (f *Frontend) Pick() { f.tell("enterInspectElementMode") }
 func (f *Frontend) MenuChose(id int) { f.tell("contextMenuItemSelected", id) }
 func (f *Frontend) MenuShut()        { f.tell("contextMenuCleared") }
 
+// Room says how large the window around the inspected page is, in CSS pixels of the
+// tools, when they aren't docked.
+func (f *Frontend) Room(w, h float64) { f.tell("room", w, h) }
+
 // OwnMenus has the frontend draw its menus itself, for a window without Window.Menu's.
 func (f *Frontend) OwnMenus(yes bool) { f.tell("setUseSoftMenu", yes) }
 
@@ -158,7 +213,7 @@ func (f *Frontend) prepare(p *content.Page) error {
 	if err := p.Runtime.Register("__devtoolsHost", f.called); err != nil {
 		return err
 	}
-	if err := p.Runtime.Eval(fmt.Sprintf(hostScript, platform()), "devtools-host"); err != nil {
+	if err := p.Runtime.Eval(fmt.Sprintf(hostScript, platform(), RoomTop), "devtools-host"); err != nil {
 		return err
 	}
 	src, ok := File("devtools_compatibility.js")
@@ -299,6 +354,13 @@ func (f *Frontend) message(method string, params []json.RawMessage) (answer any,
 	case "setInspectedPageBounds":
 		var b Bounds
 		if len(params) > 0 && json.Unmarshal(params[0], &b) == nil && f.win.SetBounds != nil {
+			if b.Apart = b.Y < 0; b.Apart {
+				zoom := 1.0
+				if f.win.ZoomFactor != nil {
+					zoom = f.win.ZoomFactor()
+				}
+				b.Y -= RoomTop * zoom
+			}
 			f.win.SetBounds(b)
 		}
 	case "inspectedURLChanged":

@@ -1,15 +1,25 @@
 package js
 
-import "godeep/pkg/web/v8"
+import (
+	"godeep/pkg/web/v8"
+	"godeep/pkg/web/v8/value"
+)
 
-// Cover has the calls of functions counted, or no longer.
-func (r *Runtime) Cover(on bool) { r.v8iso.Cover(on) }
+// StartCoverage begins to count which functions run; see v8.Isolate.StartCoverage.
+// fresh says that no script of the page has run yet.
+func (r *Runtime) StartCoverage(counts, fresh bool) {
+	var fns []*value.Function
+	if !fresh {
+		h := value.NewHeap(nil)
+		h.Functions = func(f *value.Function) { fns = append(fns, f) }
+		r.v8iso.TakeHeap(h, []value.HeapValue{{Name: "internals", V: r.internalVal}}, nil, nil)
+	}
+	r.v8iso.StartCoverage(counts, fns)
+}
 
-// Covering reports whether they are.
-func (r *Runtime) Covering() bool { return r.v8iso.Covering() }
-
-// TakeCovered is v8.Isolate's.
-func (r *Runtime) TakeCovered(counts bool) []v8.Covered { return r.v8iso.TakeCovered(counts) }
+// StopCoverage ends that, and Coverage is what has run since it was asked last.
+func (r *Runtime) StopCoverage()                         { r.v8iso.StopCoverage() }
+func (r *Runtime) Coverage() ([]v8.ScriptCoverage, bool) { return r.v8iso.Coverage() }
 
 // EndNatives is v8.Isolate's: what is global from now on is the page's.
 func (r *Runtime) EndNatives() { r.v8iso.EndNatives() }

@@ -595,6 +595,7 @@ func (p *Page) EnsureJS() error {
 	} else {
 		_, _ = rt.Call("__timeVisible", "visible", 0)
 	}
+	p.setBreaks(false)
 	p.tellArrival(p.arrival)
 	rt.OnLong = func(begun, took float64) {
 		_, _ = rt.Call("__longTask", begun, took)
@@ -615,8 +616,8 @@ func (p *Page) EnsureJS() error {
 		}
 	}
 	rt.EndNatives()
-	if fetch.Covered(p.ctxOrBG()) {
-		rt.Cover(true)
+	if p.trace == nil || p.trace.Outermost() {
+		fetch.Begins(p.ctxOrBG(), rt)
 	}
 	for _, src := range fetch.FirstScripts(p.ctxOrBG()) { // of the developer tools
 		if err := rt.Eval(src, ""); err != nil {
@@ -3325,6 +3326,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if p.Base != nil {
 			u = fetch.Resolve(p.Base, u)
 		}
+		if p.breaks.request != nil {
+			p.breaks.request(u.String())
+		}
 		if u.Scheme == "file" { // as in Chromium, not even from a file
 			p.Runtime.Post(func() {
 				_, _ = p.Runtime.Call("__fetchDone", id, false, 0, "", "", "scripts can't fetch file URLs")
@@ -3834,6 +3838,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "leaveHeard":
 		if p.leaveHeard != nil {
 			p.leaveHeard.Store(true)
+		}
+		return nil, nil
+	case "willHear":
+		if p.breaks.event != nil {
+			p.breaks.event(fmt.Sprint(a[1]), fmt.Sprint(a[2]))
 		}
 		return nil, nil
 	case "wheelHeard":
