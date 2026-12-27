@@ -5,14 +5,16 @@
 (function () {
   const g = globalThis;
   const __timer = g.__timer;
-  const __raf = g.__raf;
+  const __raf = g.__raf, __chain = g.__chain, __chained = g.__chained;
   const __now = g.__now;
   const { __console, __clockMS, __host } = g;
   const { __caught, __preview, __plain, __evalScript, __farReport, __checkpoint } = g;
   const __webapi = g.__webapi;
   const engineGlobals = new Set(Object.getOwnPropertyNames(g)); // before the prelude adds any
-  const define = (o, name, value) =>
-    Object.defineProperty(o, name, { value, writable: true, configurable: true, enumerable: false });
+  const define = (o, name, value) => {
+    if (typeof value === "function" && typeof name === "string" && value.name === "") Object.defineProperty(value, "name", { value: name, configurable: true });
+    return Object.defineProperty(o, name, { value, writable: true, configurable: true, enumerable: false });
+  };
   const _int = Object.create(null);
   define(g, "__internal", _int); // captured by Runtime.RunPrelude and deleted from globalThis
   _int.__define = define;
@@ -162,8 +164,15 @@
       return Object.assign(new (class Context {})(), consoleOf(label + "#" + ++contexts));
     },
     createTask(name) {
-      if (name === undefined || String(name) === "") throw new TypeError("First argument must be a non-empty string.");
-      return { run(f) { if (typeof f !== "function") throw new TypeError("First argument must be a function."); return f(); } };
+      if (typeof name !== "string" || name === "") throw new Error("First argument must be a non-empty string.");
+      const task = __chain(name), it = {
+        run(f) {
+          if (this !== it) throw new TypeError("Illegal invocation");
+          if (typeof f !== "function") throw new Error("First argument must be a function.");
+          return __chained(task, f);
+        },
+      };
+      return it;
     },
   });
   Object.defineProperty(theConsole, "memory", { get: () => g.performance.memory, set() {}, enumerable: true, configurable: true });

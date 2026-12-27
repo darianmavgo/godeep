@@ -123,7 +123,7 @@ type Runtime struct {
 	timers     timerHeap
 	timerDepth int // that of the timer that runs
 	timerSeq   int
-	rafs       []int
+	rafs       []raf
 	frames     int // how many have come
 	posted     chan func()
 	over       overflow // of Post
@@ -669,7 +669,14 @@ type timer struct {
 	repeat   bool
 	depth    int // how many timers led to it, each set by the one before
 	index    int
+	task     *v8.Task
 	fn       func() // of the browser itself (After), else the script's with id
+}
+
+// raf is a callback of requestAnimationFrame.
+type raf struct {
+	id   int
+	task *v8.Task
 }
 
 type timerHeap []*timer
@@ -722,14 +729,15 @@ func (r *Runtime) registerCore() {
 			d = max(d, deepDelay)
 		}
 		r.timerSeq++
-		heap.Push(&r.timers, &timer{id: id, seq: r.timerSeq, due: r.clock.Now() + d, interval: d, repeat: repeat, depth: depth})
+		heap.Push(&r.timers, &timer{id: id, seq: r.timerSeq, due: r.clock.Now() + d, interval: d, repeat: repeat, depth: depth,
+			task: r.v8iso.ScheduleFor(repeat, "setTimeout", "setInterval", "requestIdleCallback")})
 		if r.recorded && id > 0 {
 			r.asked("TimerInstall", trace.Args{"timerId": id, "timeout": ms, "singleShot": !repeat})
 		}
 		return nil, nil
 	})
 	r.Register("__raf", func(a []any) (any, error) {
-		r.rafs = append(r.rafs, toInt(a[0]))
+		r.rafs = append(r.rafs, raf{toInt(a[0]), r.v8iso.ScheduleFor(false, "requestAnimationFrame")})
 		if r.recorded {
 			r.asked("RequestAnimationFrame", trace.Args{"id": toInt(a[0])})
 		}
@@ -739,6 +747,7 @@ func (r *Runtime) registerCore() {
 		return r.NowMS(), nil
 	})
 	r.initSaid()
+	r.initChains()
 }
 
 // Timers that deepTimer others led to wait at least deepDelay, as in Blink
@@ -774,7 +783,7 @@ func (r *Runtime) runDue() bool {
 			t.fn()
 		} else {
 			r.timerDepth = depth
-			fire := func() { r.Call("__fireTimer", t.id) }
+			fire := func() { r.v8iso.Run(t.task, func() { r.Call("__fireTimer", t.id) }) }
 			if r.recorded && t.id > 0 {
 				r.task(func() { r.during("TimerFire", trace.Args{"timerId": t.id}, fire) })
 			} else {
@@ -813,12 +822,13 @@ func (r *Runtime) Frame() bool {
 	r.frames++
 	r.task(func() {
 		r.call("__startFrames")
-		for _, id := range ids {
+		for _, f := range ids {
+			fire := func() { r.v8iso.Run(f.task, func() { r.call("__fireFrame", f.id, now) }) }
 			if r.recorded {
-				r.during("FireAnimationFrame", trace.Args{"id": id}, func() { r.call("__fireFrame", id, now) })
+				r.during("FireAnimationFrame", trace.Args{"id": f.id}, fire)
 				continue
 			}
-			r.call("__fireFrame", id, now)
+			fire()
 		}
 		r.call("__endFrames")
 	})

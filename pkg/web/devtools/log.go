@@ -71,6 +71,8 @@ type logEntry struct {
 	Time   float64 `json:"timestamp"`
 	URL    string  `json:"url,omitempty"`
 	Line   *int    `json:"lineNumber,omitempty"` // counts from 0
+	// Request is the request that it is about, in the Network domain.
+	Request string `json:"networkRequestId,omitempty"`
 }
 
 var logLevels = map[string]string{"error": "error", "warn": "warning", "warning": "warning", "debug": "verbose"}
@@ -85,7 +87,7 @@ func (n *notes) begin() {
 		if level == "" {
 			level = "info"
 		}
-		entry := logEntry{e.Source, level, e.Text, float64(e.Time), e.URL, nil}
+		entry := logEntry{e.Source, level, e.Text, float64(e.Time), e.URL, nil, e.Request}
 		if e.Line > 0 {
 			at := e.Line - 1
 			entry.Line = &at
