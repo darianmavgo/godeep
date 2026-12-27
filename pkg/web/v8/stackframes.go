@@ -24,6 +24,9 @@ func (iso *Isolate) StackFrames(limit int) []StackFrame {
 		if name == "" {
 			name = s.inferred()
 		}
+		if name == "" && s.inEval() {
+			name = "eval"
+		}
 		l = append(l, StackFrame{Function: name, URL: url, Line: line, Column: col, Async: s.async, Script: s.ba().Src().ID})
 	}
 	return l

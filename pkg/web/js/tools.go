@@ -2,6 +2,7 @@ package js
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"strings"
 	"time"
@@ -426,6 +427,23 @@ func (r *Runtime) NodeBehind(v value.Value) (n *dom.Node) {
 		r.Do(false, 0, func(ctx context.Context) { n = r.dom.behind(ctx, v) })
 	}
 	return n
+}
+
+// Blob is what the Blob v holds, and its name: the given one if it had none before. A v
+// that is no Blob gives false.
+func (r *Runtime) Blob(v value.Value, given string) (name, kind string, b []byte, ok bool) {
+	r.Do(false, 0, func(ctx context.Context) {
+		of, err := r.internal(ctx, "__blobOf", v, value.FromString(given))
+		if err != nil || of.Kind() != value.KindString {
+			return
+		}
+		if l := strings.SplitN(of.Str(), "\n", 3); len(l) == 3 {
+			name, kind = l[0], l[1]
+			b, err = base64.StdEncoding.DecodeString(l[2])
+			ok = err == nil
+		}
+	})
+	return name, kind, b, ok
 }
 
 // FilePath is where the file that v is was chosen, "" if that isn't known. A v that is no

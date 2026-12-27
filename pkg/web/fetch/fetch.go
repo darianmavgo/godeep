@@ -49,6 +49,7 @@ type Request struct {
 	URL             string
 	Header          http.Header
 	Body            []byte
+	Mixed           []byte    // Body as the developer tools can read it, if files, blobs or a stream are in it; nil if not
 	Begun           time.Time // when the page asked for it: a blob: address may have been revoked since
 	OmitCredentials bool
 	Credentials     string // "omit", "same-origin" (cookies only until another origin comes in) or "include", which "" is
@@ -415,7 +416,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 
 		// Apply strict-origin-when-cross-origin Referer stripping on every hop
 		// so OAuth ?code=...&state=... query strings never leak cross-origin.
-		if rawRef := r2.Header.Get("Referer"); rawRef != "" {
+		if rawRef := r2.Header.Get("Referer"); rawRef != "" && rawRef != addedHeader(r2.Context(), "Referer") {
 			if refU, err := url.Parse(rawRef); err == nil {
 				if stripped := StrictOriginWhenCrossOrigin(refU, r2.URL); stripped != "" {
 					r2.Header.Set("Referer", stripped)
@@ -581,7 +582,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		var unsafe error
 		if meta.held != nil {
 			meta.held.begin(r2, meta, urgency(cmp.Or(meta.priority, meta.dest), m))
-			sent, resp, err := meta.held.ask(r2, cookiesOf, initU)
+			sent, resp, err := meta.held.ask(r2, cookiesOf, initU, int64(f.MaxBody()))
 			if err != nil {
 				return nil, err
 			}

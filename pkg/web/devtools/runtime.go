@@ -414,6 +414,9 @@ func (r *scripts) wrapped(w *world, v value.Value, err error, group string, as w
 func (r *scripts) settle(c *Call, w *world, v value.Value, group string, as wrap, typed bool) {
 	done := c.Later()
 	iso := w.in.Isolate
+	if v.IsObject() && (v.Kind() != value.KindObject || v.Obj().PromiseData() == nil) { // one of a frame's, or anything with a then
+		v = iso.NewResolvedPromise(v)
+	}
 	tell := func(result any, err error) (value.Value, error) { done(result, err); return value.Undefined(), nil }
 	iso.AttachPromiseHandlers(v, func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		x := first(a)

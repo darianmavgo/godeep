@@ -2197,6 +2197,13 @@
   // Streams, Headers, Request, Response, fetch and XMLHttpRequest are in
   // 40_streams.js, which takes these with it.
   _int.__bytes = { bufToBytes, bytesToB64, b64ToBytes, objectURLs };
+  const blobNames = new WeakMap();
+  // for the tools: the name of the Blob v, which is the given one if it has none yet, its type and what is in it
+  _int.__blobOf = (v, name) => {
+    if (!(v instanceof Blob)) return null;
+    if (!blobNames.has(v)) blobNames.set(v, name);
+    return blobNames.get(v) + "\n" + v.type + "\n" + bytesToB64(v._bytes);
+  };
 
   // ---- CSS, getComputedStyle, matchMedia, getSelection, Fonts, Sheets -----
   define(g, "CSS", {

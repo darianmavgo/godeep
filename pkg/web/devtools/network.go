@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -32,15 +33,17 @@ type network struct {
 	s    *Session
 	stop func() // nil: it isn't enabled
 
-	mu   sync.Mutex // requests end on goroutines of their own
-	open map[string]*request
-	kept []*request // with a body, the oldest first
-	past func()     // ends "Disable cache"; nil: it's off
-	size int        // of these
-	page string     // the loader of the page shown
-	next string     // that of the one on its way
-	held []heldStep // of its files, until the client knows of the page
-	from time.Time  // when held began
+	mu                  sync.Mutex // requests end on goroutines of their own
+	open                map[string]*request
+	kept                []*request   // with a body, the oldest first
+	past                func()       // ends "Disable cache"; nil: it's off
+	size                int          // of these
+	adds, direct, shown bool         // extra headers, past service workers, and what pages see of the network
+	most                atomic.Int64 // the longest body of a request that is told with it; 0: any
+	page                string       // the loader of the page shown
+	next                string       // that of the one on its way
+	held                []heldStep   // of its files, until the client knows of the page
+	from                time.Time    // when held began
 
 	lasting lastingBodies
 }
@@ -107,6 +110,7 @@ func newNetwork(s *Session) Part {
 
 func (n *network) enable(c *Call) (any, error) {
 	var in struct {
+		Post int   `json:"maxPostDataSize"`
 		Most *int  `json:"maxTotalBufferSize"`
 		Keep *bool `json:"enableDurableMessages"`
 	}
@@ -123,6 +127,7 @@ func (n *network) enable(c *Call) (any, error) {
 		}
 		n.last(most)
 	}
+	n.most.Store(int64(in.Post))
 	if n.stop == nil {
 		w := n.s.target.Watch()
 		listens, looks := w.Listen(n.step), w.Networks()
@@ -199,25 +204,36 @@ func (n *network) load(c *Call) (any, error) {
 		FrameID *string `json:"frameId"`
 		URL     string  `json:"url"`
 		Options struct {
-			DisableCache       bool `json:"disableCache"`
-			IncludeCredentials bool `json:"includeCredentials"`
+			DisableCache       bool    `json:"disableCache"`
+			IncludeCredentials bool    `json:"includeCredentials"`
+			Loader             *string `json:"loaderId"`
 		} `json:"options"`
 	}
 	if err := c.Bind(&in); err != nil {
 		return nil, err
 	}
 	u, err := url.Parse(in.URL)
+	alone := strings.HasSuffix(n.s.kind(), "worker")
 	switch {
 	case err != nil || u.Scheme == "":
 		return nil, invalid("The url must be valid")
-	case u.Scheme != "http" && u.Scheme != "https":
+	case u.Scheme != "http" && u.Scheme != "https" && !alone:
 		return nil, invalid("Unsupported URL scheme")
-	case in.FrameID == nil:
+	case u.Scheme != "http" && u.Scheme != "https", n.s.kind() == "worker":
+		return nil, &Error{Code: serverError, Message: "Target not supported"}
+	case in.FrameID == nil && !alone:
 		return nil, invalid("Parameter frameId must be provided for frame targets")
 	}
-	p := n.s.pageOf(*in.FrameID)
-	if p == nil {
+	id := ""
+	if !alone {
+		id = *in.FrameID
+	}
+	p := n.s.pageOf(id)
+	switch {
+	case p == nil:
 		return nil, invalid("Frame not found")
+	case in.Options.Loader != nil && *in.Options.Loader != n.s.loaderOf(id):
+		return nil, invalid("Document identified by loaderId is not current in the frame")
 	}
 	cache, credentials := "", "same-origin"
 	if in.Options.DisableCache {
@@ -227,11 +243,11 @@ func (n *network) load(c *Call) (any, error) {
 		credentials = "include"
 	}
 	answer := c.Later()
-	if err := p.LoadForTools(u, cache, credentials, func(res *fetch.Response, err error) {
+	if err := p.LoadForTools(u, cache, credentials, !alone, func(res *fetch.Response, err error) {
 		out := map[string]any{"success": err == nil}
 		if err != nil {
 			out["netErrorName"] = errorText(err)
-			out["netError"] = -2 // net::ERR_FAILED; the name says which one it is
+			out["netError"] = errorNumber(errorText(err))
 		}
 		if res != nil {
 			out["httpStatusCode"], out["headers"] = res.StatusCode, joined(res.Header, spelling(res.Protocol))
@@ -317,6 +333,10 @@ func priority(s *fetch.Sent) string {
 		return []string{"VeryHigh", "High", "Medium", "Low", "VeryLow", "VeryLow", "VeryLow", "VeryLow"}[m[1][0]-'0']
 	}
 	switch s.Priority { // of the mode's values
+	case "at_once": // the script waits
+		return "VeryHigh"
+	case "by_script":
+		return "High"
 	case "image_early", "script_late", "style_low":
 		return "Medium"
 	case "image_seen":
@@ -408,7 +428,7 @@ func refusedCookies(l []cookies.Refused) []any {
 
 // spelling is how names of headers are written over a protocol.
 func spelling(protocol string) func(string) string {
-	if strings.HasPrefix(protocol, "http/1") || protocol == "data" {
+	if strings.HasPrefix(protocol, "http/1") || protocol == "data" || protocol == "blob" {
 		return wire.Spelled
 	}
 	return strings.ToLower
@@ -453,7 +473,9 @@ func (n *network) response(a *fetch.Answered) map[string]any {
 	}
 	safe := "insecure"
 	if u, err := url.Parse(a.URL); err == nil && fetch.Trustworthy(u) {
-		safe = "secure"
+		if safe = "secure"; u.Scheme == "https" && a.TLS == nil { // a client gave the answer
+			safe = "unknown"
+		}
 	}
 	shown := joined(a.Header, spelling(a.Protocol))
 	if a.Sent != nil || a.Given { // it's in the event with the extra information
@@ -471,6 +493,13 @@ func (n *network) response(a *fetch.Answered) map[string]any {
 		m["securityState"] = "unknown"
 		delete(m, "responseTime")
 		delete(m, "alternateProtocolUsage")
+	}
+	if a.Protocol == "blob" {
+		m["securityState"], m["alternateProtocolUsage"] = "secure", "alternativeJobWonWithoutRace"
+		delete(m, "responseTime")
+		if kind == "" {
+			m["mimeType"] = "text/plain"
+		}
 	}
 	if d := securityDetails(a.TLS, a.Protocol); d != nil {
 		m["securityDetails"] = d
@@ -645,9 +674,9 @@ func (n *network) goes(t *fetch.Sent) {
 	}
 	if len(t.Body) > 0 {
 		asked["hasPostData"] = true
-		asked["postDataEntries"] = []any{map[string]any{"bytes": base64.StdEncoding.EncodeToString(t.Body)}}
-		if len(t.Body) <= 64<<10 && utf8.Valid(t.Body) { // more is asked for with getRequestPostData
-			asked["postData"] = string(t.Body)
+		if !t.Mixed && (n.most.Load() == 0 || int64(len(t.Body)) <= n.most.Load()) { // else it is asked for with getRequestPostData
+			asked["postDataEntries"] = []any{map[string]any{"bytes": base64.StdEncoding.EncodeToString(t.Body)}}
+			asked["postData"] = posts(t.Body)
 		}
 	}
 	by := map[string]any{"type": "other"}
@@ -692,7 +721,7 @@ func (n *network) goes(t *fetch.Sent) {
 
 func sameSite(t *fetch.Sent) bool {
 	a, err := url.Parse(t.Page)
-	b, err2 := url.Parse(t.URL)
+	b, err2 := url.Parse(strings.TrimPrefix(t.URL, "blob:"))
 	return !t.Apart && err == nil && err2 == nil && fetch.SameSite(a, b)
 }
 
@@ -780,6 +809,9 @@ func (n *network) answered(r *request, a *fetch.Answered) {
 	}
 	n.extra(r, a)
 	head := n.response(a)
+	if a.Given && head["mimeType"] == "" && typeOfSent(r.sent) == "Document" { // which is sniffed
+		head["mimeType"] = "text/plain"
+	}
 	if ahead(r.sent) {
 		head["fromPrefetchCache"] = true
 	}
@@ -824,7 +856,12 @@ func (n *network) ended(r *request, t *fetch.Ended) {
 			r.told = true
 			n.sentExtra(r, joined(r.sent.Header, wire.Spelled))
 		}
-		e := map[string]any{"requestId": r.id, "timestamp": Timestamp(t.At), "type": typeOfSent(r.sent), "errorText": errorText(t.Err), "canceled": errors.Is(t.Err, context.Canceled)}
+		e := map[string]any{"requestId": r.id, "timestamp": Timestamp(t.At), "type": typeOfSent(r.sent), "errorText": errorText(t.Err), "canceled": errorText(t.Err) == "net::ERR_ABORTED"}
+		if e["errorText"] == "net::ERR_BLOCKED_BY_CLIENT" { // a client had it fail
+			if e["blockedReason"] = "inspector"; e["type"] != "Document" {
+				e["errorText"] = "net::ERR_BLOCKED_BY_CLIENT.Inspector"
+			}
+		}
 		if errors.Is(t.Err, fetch.ErrInspector) {
 			e["errorText"], e["blockedReason"] = "", "inspector"
 		}
@@ -868,12 +905,16 @@ func (n *network) ended(r *request, t *fetch.Ended) {
 	}
 	body := t.WireBytes
 	if r.head != nil {
-		body = max(0, body-r.head.Encoded)
+		body = max(0, body-max(0, r.head.Encoded))
 	}
 	if body > 0 && typeOfSent(r.sent) != "Document" && !ahead(r.sent) { // known only now, for all parts together
 		n.s.Event("Network.dataReceived", map[string]any{"requestId": r.id, "timestamp": Timestamp(t.At), "dataLength": 0, "encodedDataLength": body})
 	}
-	n.s.Event("Network.loadingFinished", map[string]any{"requestId": r.id, "timestamp": Timestamp(t.At), "encodedDataLength": t.WireBytes, "encodedBodyLength": body})
+	all := t.WireBytes
+	if t.Own != nil {
+		all, body = t.Own.All, t.Own.Body
+	}
+	n.s.Event("Network.loadingFinished", map[string]any{"requestId": r.id, "timestamp": Timestamp(t.At), "encodedDataLength": all, "encodedBodyLength": body})
 }
 
 // errorText is Chromium's name of err.
@@ -920,6 +961,9 @@ func (n *network) text(p *content.Page, r *request) (text string, plain bool, er
 		return "", false, errors.New("Request content was evicted from inspector cache")
 	}
 	kind := r.head.Header.Get("Content-Type")
+	if r.head.Protocol == "blob" {
+		kind = cmp.Or(kind, "text/plain")
+	}
 	if len(r.body) == 0 {
 		return "", true, nil
 	}
@@ -1008,6 +1052,18 @@ func (n *network) streams(c *Call) (any, error) {
 	}
 	r.stream = !r.ended
 	return map[string]any{"bufferedData": base64.StdEncoding.EncodeToString(r.came)}, nil
+}
+
+// posts is b as Chromium reads it: what is no UTF-8 is Latin-1.
+func posts(b []byte) string {
+	if utf8.Valid(b) {
+		return string(b)
+	}
+	l := make([]rune, len(b))
+	for i, c := range b {
+		l[i] = rune(c)
+	}
+	return string(l)
 }
 
 func (n *network) posted(c *Call) (any, error) {

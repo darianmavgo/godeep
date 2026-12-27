@@ -249,6 +249,9 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 	sub.isolation = w.isolation
 	target := w.inspected(sub)
 	if target != nil {
+		if !w.shared && w.sw == nil {
+			target.watch.HeldBy(sub.ctx)
+		}
 		sub.ctx = fetch.WithInnerWatch(sub.ctx, &target.watch)
 	} else if w.shared || w.sw != nil {
 		sub.ctx = fetch.WithWatch(sub.ctx, nil) // not that of the page that began it

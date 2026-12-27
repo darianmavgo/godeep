@@ -37,10 +37,12 @@ type Watch struct {
 	met     []*CookieStep // the last ones, for tools that are opened later
 	meeting map[int]func(*CookieStep)
 
-	holder atomic.Pointer[Holder] // held.go
+	holder atomic.Pointer[[]heldBy] // held.go, never empty
 	holds  atomic.Int64
 
-	paces   []*pace               // slow.go
+	paces   []*pace // slow.go: those of the first of slows
+	slows   []slowedBy
+	blocks  map[any]func(*url.URL) bool
 	block   func(u *url.URL) bool // the same
 	network atomic.Pointer[Network]
 	changed chan struct{} // closed when paces are others
@@ -50,6 +52,7 @@ type Watch struct {
 	begins  []*func(any) // see Begin
 
 	around atomic.Pointer[Watch] // see WithInnerWatch
+	lends  atomic.Pointer[Watch] // see HeldBy
 }
 
 // First has each document from now on run source before its own scripts, until stop
@@ -165,6 +168,7 @@ type Sent struct {
 	Header    http.Header // all of it if Wire, else what the page gave
 	Wire      bool
 	Body      []byte
+	Mixed     bool       // files, blobs or a stream are in Body
 	From      string     // who asked, a Referrer
 	By        *Initiator // nil: it isn't known
 	Priority  string     // Request.Priority
@@ -330,8 +334,12 @@ type Ended struct {
 	Whole     bool   // Body is all
 	WireBytes int    // with the head, and the marks of chunks or frames, over HTTP/1 and HTTP/2
 	Unsent    bool   // it was offline
+	Own       *Sizes // of an answer that no server gave
 	At        time.Time
 }
+
+// Sizes are how long an answer is said to be: with its head, and its body alone.
+type Sizes struct{ All, Body int }
 
 // watchKeeps is how much of one body the developer tools can show, as in Chromium.
 const watchKeeps = 20 << 20
@@ -443,8 +451,9 @@ type watched struct {
 	at     time.Time // of the last Sent
 	body   []byte
 	size   int
-	told   bool // see Sent.Told
-	led    bool // see Answered.Led
+	told   bool   // see Sent.Told
+	shown  string // the address that the page asked for, if who holds it had another one asked
+	led    bool   // see Answered.Led
 	worker WorkerTimes
 	by     *ByWorker
 }
@@ -573,7 +582,11 @@ func (t *watched) step(method, address string, h http.Header) *Sent {
 		u, err := url.Parse(address)
 		apart = err != nil || !SameSite(t.top, u)
 	}
-	return &Sent{ID: t.id, Refused: t.refused, Document: t.document, Page: page, Apart: apart, Frame: t.frame, Kind: t.kind(), Method: method, URL: address, Header: h, Body: t.r.Body,
+	body := t.r.Body
+	if t.r.Mixed != nil {
+		body = t.r.Mixed
+	}
+	return &Sent{ID: t.id, Refused: t.refused, Document: t.document, Page: page, Apart: apart, Frame: t.frame, Kind: t.kind(), Method: method, URL: address, Header: h, Body: body, Mixed: t.r.Mixed != nil,
 		From: t.r.Referrer, By: t.r.By, Priority: t.r.Priority, At: clock.Now(), Gesture: t.kind() == "document" && !t.r.Unasked, asked: t.r}
 }
 
@@ -622,12 +635,25 @@ func (t *watched) answered(r *http.Request, resp *http.Response, kept string) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	a.URL = cmp.Or(t.shown, a.URL)
 	a.Partition = t.asked.Partition
 	if kept == "" {
 		a.Refused = t.jar.Refuses(t.asked, resp.Header)
 	}
 	if !t.over {
 		t.last = a
+	}
+}
+
+// instead is told that the page has asked for address, unlike what is sent; "": no longer.
+func (t *watched) instead(address string) {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if address == "" || t.shown == "" {
+		t.shown = address
 	}
 }
 
@@ -664,7 +690,7 @@ func (t *watched) changed(r *http.Request, out *http.Response, own bool) {
 	b := Answered{ID: t.id, URL: r.URL.String(), Protocol: "http/1.1", Timing: keptTiming(t.begun), At: clock.Now(), Given: !own}
 	if own && t.last != nil {
 		b = *t.last
-		b.Server = t.last
+		b.Server = cmp.Or(t.last.Server, t.last)
 	} else if own {
 		b.TLS, b.Kept = out.TLS, t.kept
 	}
@@ -674,7 +700,9 @@ func (t *watched) changed(r *http.Request, out *http.Response, own bool) {
 			b.Encoded -= 2 * len(l)
 		}
 	}
-	t.last = &b
+	if t.last = &b; b.Given {
+		t.told = false // where that leads is told of again
+	}
 }
 
 func answerOf(id string, r *http.Request, resp *http.Response) *Answered {
@@ -926,6 +954,63 @@ func (f *Fetcher) TellData(ctx context.Context, r Request, kind string, body []b
 		t.w.tell(&Came{ID: t.id, Bytes: len(body), At: now})
 	}
 	t.w.tell(&Ended{ID: t.id, Body: body, Whole: true, At: now.Add(time.Microsecond)})
+}
+
+// Own is what a page itself has for a request.
+type Own struct {
+	Status     int
+	StatusText string
+	Header     http.Header
+	Body       []byte
+	Err        error
+}
+
+// TellOwn tells of a script's request that needs no server: a is the answer that a blob:
+// address leads to, nil for a data: address. Chromium counts the bytes of both differently.
+func (f *Fetcher) TellOwn(ctx context.Context, r Request, a *Own) {
+	if !Watching(ctx) {
+		return
+	}
+	kind, sizes, head := "blob", Sizes{}, -1
+	if a == nil {
+		kind, head, a = "data", 0, &Own{}
+		if !r.XHR {
+			r.Shown = "other"
+		}
+		if got, err := data(http.MethodGet, r.URL); err != nil {
+			a.Err = errors.New("net::ERR_INVALID_URL")
+		} else {
+			a.Status, a.StatusText, a.Header, a.Body = got.StatusCode, got.StatusText, got.Header, got.Body
+			sizes = Sizes{len(got.Body), len(got.Body)}
+		}
+	} else {
+		sizes.Body = len(a.Body)
+	}
+	if r.Priority == "at_once" {
+		if head = 0; kind == "data" {
+			sizes = Sizes{-1, 0}
+		}
+	}
+	t := f.watch(ctx, r)
+	if t == nil {
+		return
+	}
+	h := r.Header.Clone()
+	if h == nil {
+		h = http.Header{}
+	}
+	h.Set("User-Agent", f.GetUserAgent())
+	t.w.tell(t.step(r.Method, r.URL, h))
+	now := clock.Now()
+	if a.Err != nil {
+		t.w.tell(&Ended{ID: t.id, Err: a.Err, At: now})
+		return
+	}
+	t.w.tell(&Answered{ID: t.id, URL: r.URL, Status: a.Status, StatusText: a.StatusText, Header: a.Header, Protocol: kind, Encoded: head, At: now})
+	if len(a.Body) > 0 {
+		t.w.tell(&Came{ID: t.id, Bytes: len(a.Body), At: now})
+	}
+	t.w.tell(&Ended{ID: t.id, Body: a.Body, Whole: true, Own: &sizes, At: now.Add(time.Microsecond)})
 }
 
 // RefusedError is that a rule of the page has kept a request from being made: "csp" or

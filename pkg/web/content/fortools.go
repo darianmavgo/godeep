@@ -2,6 +2,10 @@ package content
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"image"
 	"math"
 	"net/http"
@@ -28,9 +32,12 @@ func (p *Page) SendAgain(r fetch.Request) {
 // source map, say. cache is a mode of fetch(). The tools don't show the request.
 // The error is that the page's policy is against it; else done is called, from
 // another goroutine.
-func (p *Page) LoadForTools(u *url.URL, cache, credentials string, done func(*fetch.Response, error)) error {
+func (p *Page) LoadForTools(u *url.URL, cache, credentials string, checks bool, done func(*fetch.Response, error)) error {
 	policies := p.csp
 	allow := func(to, first *url.URL) error {
+		if !checks {
+			return nil
+		}
 		blocked, _ := policies.Allow(fetch.CSPUse{Directive: "connect-src", URL: to, Redirected: first != nil, First: first})
 		if blocked != nil {
 			return &fetch.BlockedError{Reason: "csp"}
@@ -212,6 +219,57 @@ func (p *Page) tellData(ctx context.Context, ref string, b []byte, by *fetch.Ini
 		}
 	}
 	p.fetcher.TellData(p.withTop(ctx), fetch.Request{URL: ref, Header: h, Dest: "image", Mode: "no-cors", By: by}, kind, b)
+}
+
+// tellHere tells the developer tools of a script's request for a data: or blob: address,
+// which the page answers itself: a has how it asks, the method, the address, its header, and
+// for a blob the status, its text, the header, the body and why it failed, if it did.
+func (p *Page) tellHere(a []any) error {
+	if len(a) < 6 || p.fetcher == nil {
+		return nil
+	}
+	text := func(i int) string {
+		if i < len(a) && a[i] != nil {
+			return fmt.Sprint(a[i])
+		}
+		return ""
+	}
+	header := func(i int) http.Header {
+		var l map[string]string
+		_ = json.Unmarshal([]byte(text(i)), &l)
+		h := http.Header{}
+		for k, v := range l {
+			h.Set(k, v)
+		}
+		return h
+	}
+	r := fetch.Request{Method: text(2), URL: text(3), Header: header(4), Dest: "empty", Mode: "cors", XHR: text(1) == "xmlhttprequest", By: p.initiatedBy(nil)}
+	to := "https://data/" // no site: only the origin is said
+	if at, isBlob := strings.CutPrefix(r.URL, "blob:"); isBlob {
+		to = at
+	}
+	if u, err := url.Parse(to); err == nil {
+		if from := p.referrerFor(u); from != "" {
+			r.Header.Set("Referer", from)
+		}
+	}
+	if r.Priority = "by_script"; a[5] == true {
+		r.Priority = "at_once"
+	}
+	if strings.HasPrefix(r.URL, "data:") {
+		p.fetcher.TellOwn(p.withTop(p.ctxOrBG()), r, nil)
+		return nil
+	}
+	if why := text(10); why != "" {
+		p.fetcher.TellOwn(p.withTop(p.ctxOrBG()), r, &fetch.Own{Err: errors.New(why)})
+		return nil
+	}
+	b, err := base64.StdEncoding.DecodeString(text(9))
+	if err != nil {
+		return err
+	}
+	p.fetcher.TellOwn(p.withTop(p.ctxOrBG()), r, &fetch.Own{Status: toIntAny(a[6]), StatusText: text(7), Header: header(8), Body: b})
+	return nil
 }
 
 // tellsOnce reports whether the developer tools haven't heard of the picture ref of a style
