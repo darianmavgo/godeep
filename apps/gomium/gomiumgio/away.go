@@ -163,8 +163,10 @@ func (w *Tab) runAway(viewCSSW float64, run func(*content.Page, *dom.Node) (tick
 		a.dirtyWhy = p.TakeDirtyWhy()
 		promoteMoved := !a.tick.dirty && a.backImg != nil && scale > 0 && viewCSSW > 0 && p.MovedArea() > int(viewCSSW*(float64(viewPx.Y)/scale))/3
 		if (a.tick.dirty || promoteMoved) && viewCSSW > 0 && a.state.Load() == awayRunning {
+			var begun time.Time
 			if promoteMoved {
 				a.dirtyWhy = "moved:large"
+				begun = time.Now()
 			}
 			p.ScrollTo(0, scrollY)
 			if a.backImg != nil && scale > 0 {
@@ -176,6 +178,9 @@ func (w *Tab) runAway(viewCSSW float64, run func(*content.Page, *dom.Node) (tick
 				a.painted, a.paintedScroll, a.paintedSize, a.paintedScale, a.paintedFocused = true, scrollPx, viewPx, scale, focused
 			} else {
 				p.LayoutBox(viewCSSW, focused)
+			}
+			if promoteMoved {
+				p.MovedIn(time.Since(begun))
 			}
 		}
 	})
