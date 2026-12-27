@@ -245,6 +245,13 @@ func (h highlighter) node(n *dom.Node, c *highlightConfig, info bool) obj {
 		out["elementInfo"] = o
 	}
 	if n.NS != "" && n.Type == dom.TypeElement && p.BoxName(n) != "LayoutSVGRoot" {
+		if l, _, _, _, _ := h.t.wordQuads(n); l != nil {
+			for _, q := range l {
+				h.larger(&q)
+				paths = append(paths, aPath(q, c.ContentColor, c.outline, ""))
+			}
+			return out
+		}
 		if q, ok := h.drawn(p, n); ok {
 			paths = append(paths, aPath(q, c.ContentColor, c.outline, ""))
 		}
@@ -322,6 +329,8 @@ func (h highlighter) info(p *content.Page, n, of *dom.Node, tag string) obj {
 	if x, y, w, ht, ok := p.Rect(n); ok {
 		width, height = w, ht
 		_, _ = x, y
+	} else if l, _, _, _, _ := h.t.wordQuads(n); l != nil {
+		width, height = extent(l)
 	} else if q, _, ok := p.DrawnQuad(n); ok {
 		width = max(q[0], q[2], q[4], q[6]) - min(q[0], q[2], q[4], q[6])
 		height = max(q[1], q[3], q[5], q[7]) - min(q[1], q[3], q[5], q[7])

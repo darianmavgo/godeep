@@ -105,7 +105,9 @@ func (p *Page) BoxName(n *dom.Node) string {
 		case "text":
 			return "LayoutSVGText"
 		case "tspan":
-			return "LayoutSVGInline"
+			return "LayoutSVGTSpan"
+		case "textPath":
+			return "LayoutSVGTextPath"
 		case "image":
 			return "LayoutSVGImage"
 		case "rect":

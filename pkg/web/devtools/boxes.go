@@ -61,6 +61,13 @@ func (d *tree) boxModel(c *Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if l, x, y, w, h := d.t.wordQuads(n); l != nil {
+		if n.Tag == "text" { // as in Chromium
+			w, h = x, y
+		}
+		q := l[0]
+		return map[string]any{"model": map[string]any{"content": q, "padding": q, "border": q, "margin": q, "width": math.Round(w), "height": math.Round(h)}}, nil
+	}
 	q, ok := d.t.Quads(n)
 	if !ok {
 		return nil, errors.New("Could not compute box model.")
@@ -91,6 +98,9 @@ func (d *tree) contentQuads(c *Call) (any, error) {
 	n, err := d.named(c)
 	if err != nil {
 		return nil, err
+	}
+	if l, _, _, _, _ := d.t.wordQuads(n); l != nil {
+		return map[string]any{"quads": l}, nil
 	}
 	l := []quad{}
 	if p := d.t.Page(n); p != nil {
