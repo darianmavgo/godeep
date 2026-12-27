@@ -530,6 +530,11 @@ func (d *DebugInfo) Around(pc int, env *value.Env, from *Level) *value.Env {
 // then the tools can't tell what it is.
 func (d *DebugInfo) Bindless() bool { return d.fn != nil && d.fn.Arrow && !d.fn.OuterThis }
 
+// onlyThis reports whether env has nothing but what this is.
+func onlyThis(env *value.Env) bool {
+	return env != nil && env.Info != nil && len(env.Info.Names) == 1 && env.Info.Names[0] == ".this" && len(env.Dyn) == 0
+}
+
 // matches reports whether env is the one of s. A function can stop before it has it.
 func matches(s *ast.Scope, env *value.Env) bool {
 	if env == nil || (s.Kind == ast.ScopeWith) != (env.With != nil) {
@@ -571,6 +576,9 @@ func (d *DebugInfo) Levels(pc int, env *value.Env, own bool) (l []Level, outer *
 			}
 		}
 		if s.NeedsEnv() {
+			if !own && onlyThis(env) && !matches(s, env) && matches(s, env.Parent) {
+				env = env.Parent // an eval has one more
+			}
 			if own && env != nil || matches(s, env) {
 				x.Env, env = env, env.Parent
 			}
