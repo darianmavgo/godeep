@@ -45,6 +45,12 @@ func (d *Debugger) frame(c *ignition.CallInfo) *DebugFrame {
 	if f.Name() == "" || codeOf(c).Name == "<script>" || codeOf(c).Name == "eval" {
 		f.Function = ""
 	}
+	switch ba := codeOf(c); {
+	case ba.Part:
+		f.Function = "<static_initializer>"
+	case ba.Name == "anonymous" && ba.Src() != nil && ba.Src().Of != nil && f.info != nil && f.info.To == len(ba.Src().Text):
+		f.Function = "" // what new Function made
+	}
 	if f.info != nil {
 		// Where a statement begins, not what in it an error would name.
 		if b := breakAt(f.info, c.PC); b != nil && c == d.at {
@@ -338,6 +344,12 @@ func (s *FrameScope) Set(ctx Ctx, name string, v V) bool {
 		for i := range s.level.Slots {
 			if x := &s.level.Slots[i]; x.Name == name {
 				return x.Get(regs).Kind() != value.KindHole && x.Set(regs, v)
+			}
+		}
+		if e := s.level.Env; e != nil { // what eval has declared
+			if _, ok := e.Dyn[name]; ok {
+				e.Dyn[name] = v
+				return true
 			}
 		}
 		return false

@@ -98,6 +98,9 @@ func compileScript(prog *ast.Program, src *Source, opts ast.Options, dbg *DebugI
 		c.emit(OpDeclareFunc, c.name(f.Name), 0, 0)
 	}
 	c.counted()
+	if c.dbg != nil {
+		c.dbg.used = resultsOf(prog.Body)
+	}
 	c.stmts(prog.Body)
 	if prog.Async { // in an array: the promise is not to wait for the value
 		c.emit(OpCreateArray, c.completion, 1, 0)
@@ -894,17 +897,25 @@ func (c *compiler) stmt(s ast.Stmt) {
 			c.block(s)
 		}
 	case *ast.ExprStmt:
-		if !constant(s.Expr) {
+		idle := constant(s.Expr)
+		if !idle {
 			c.begin(s.Pos)
+		} else if c.pend = 0; c.dbg != nil && c.dbg.used[s] {
+			c.stops(s.Pos)
+			idle = false
 		}
 		if c.completion >= 0 {
 			c.expr(s.Expr)
 			c.emit(OpStar, c.completion, 0, 0)
 		} else {
-			c.effect(s.Expr)
-			if constant(s.Expr) { // no code: what comes next has its place, unless that begins a statement
-				c.begin(s.Pos)
+			e := s.Expr
+			for u, ok := e.(*ast.UnaryExpr); ok && u.Op == ast.TokNot && !idle; u, ok = e.(*ast.UnaryExpr) {
+				e = u.Arg
 			}
+			c.effect(e)
+		}
+		if idle { // no code: what comes next has its place, unless that begins a statement
+			c.begin(s.Pos)
 		}
 	case *ast.VarDeclList:
 		for _, d := range s.Decls {
@@ -927,6 +938,7 @@ func (c *compiler) stmt(s ast.Stmt) {
 		}
 	case *ast.FuncDecl:
 		if s.VarId != nil {
+			c.stops(s.Fn.End)
 			c.load(&ast.Ident{Name: s.Name, Var: s.Id.Var})
 			if len(c.ba.AnnexB) > 0 {
 				c.emit(OpStaAnnexB, c.name(s.Name), 0, 0)
@@ -1195,6 +1207,9 @@ func (c *compiler) exit(kind exitKind, target *ctl) {
 func (c *compiler) returns() {
 	if d := c.dbg; d != nil {
 		at := d.ret
+		if at == nowhere {
+			return
+		}
 		if at == -1 {
 			at = d.end()
 		}
