@@ -100,7 +100,9 @@ func (n *network) enable(c *Call) (any, error) {
 		n.last(most)
 	}
 	if n.stop == nil {
-		n.stop = n.s.target.Watch().Listen(n.step)
+		w := n.s.target.Watch()
+		listens, looks := w.Listen(n.step), w.Networks()
+		n.stop = func() { listens(); looks() }
 	}
 	return nil, nil
 }

@@ -223,7 +223,8 @@ func (in *input) mouseAs(c *Call, pointer string) (any, error) {
 		_, _, left, top := p.Viewport()
 		x, y := a.X+left, a.Y+top
 		p.Held, p.PointerType = held, pointer
-		defer func() { p.PointerType = "" }()
+		p.Held.Still = a.Type != "mouseMoved" && a.Type != "mouseWheel"
+		defer func() { p.PointerType, p.Held.Still = "", false }()
 		switch a.Type {
 		case "mouseMoved":
 			res.Changed = p.MouseMove(x, y)
