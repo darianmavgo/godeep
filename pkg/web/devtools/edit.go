@@ -162,6 +162,10 @@ func (e editor) act(n *dom.Node, op string, args ...any) error {
 	}
 	_, err := e.t.do(n, op, args...)
 	if e.t.steps++; e.t.steps <= toldAlone {
+		if b := e.t.byID[e.t.Known(n)]; op == "replace" && err == nil && b != nil && !b.asked && b.count > 0 { // one goes, and then one comes
+			b.count--
+			e.t.s.Event("DOM.childNodeCountUpdated", map[string]int{"nodeId": b.id, "childNodeCount": b.count})
+		}
 		e.t.moved = moved
 		e.t.Follow()
 		e.t.moved = nil
@@ -195,7 +199,17 @@ func (e editor) remove(n *dom.Node) error {
 
 func (e editor) replace(by, old *dom.Node) error {
 	in := old.Parent
-	return e.h.do(func() error { return e.act(in, "replace", by, old) }, func() error { return e.act(in, "replace", old, by) })
+	if in == nil {
+		return errors.New("The node to be replaced is in no other")
+	}
+	return e.h.do(func() error {
+		if by.Parent != nil { // the client is told of that first
+			if err := e.act(by.Parent, "remove", by); err != nil {
+				return err
+			}
+		}
+		return e.act(in, "replace", by, old)
+	}, func() error { return e.act(in, "replace", old, by) })
 }
 
 func (e editor) attribute(n *dom.Node, k, v string) error {
@@ -382,9 +396,6 @@ func (d *tree) setName(in edit) (any, error) {
 	if t := nodeType(n); t != 1 && t != 7 {
 		return nil, errors.New("Not an element")
 	}
-	if n.Parent == nil {
-		return nil, errors.New("Cannot remove detached node")
-	}
 	id, err := d.t.do(n, "create", in.name())
 	if err != nil {
 		return nil, err
@@ -399,6 +410,9 @@ func (d *tree) setName(in edit) (any, error) {
 		if err := e.insert(by, n.Children[0], nil); err != nil {
 			return nil, err
 		}
+	}
+	if n.Parent == nil {
+		return pushed{by}, nil
 	}
 	if err := e.insert(n.Parent, by, after(n)); err != nil {
 		return nil, err

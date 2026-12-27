@@ -209,12 +209,14 @@ func (p *Page) PutFiles(n *dom.Node, paths []string) error {
 		return err
 	}
 	args := []any{p.JSDOM.ID(n)}
+	if len(paths) == 0 {
+		return nil
+	}
+	if !n.HasAttr("multiple") {
+		paths = paths[:1]
+	}
 	for _, at := range paths {
-		at = filepath.Clean(at)
-		b, err := os.ReadFile(at)
-		if err != nil {
-			return err
-		}
+		b, _ := os.ReadFile(filepath.Clean(at)) // one that isn't there is a file all the same, as in Chromium
 		var when int64
 		if i, err := os.Stat(at); err == nil {
 			when = i.ModTime().UnixMilli()

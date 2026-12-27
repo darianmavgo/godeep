@@ -66,8 +66,11 @@ func (l *names) back(params string) string {
 func otherHost(site string) string { return strings.Replace(site, "127.0.0.1", "localhost", 1) }
 
 // plain is a message with the names of l, its keys in order.
+var processOfSheet = regexp.MustCompile(`style-sheet-\d+-`)
+
 func (l *names) plain(t *testing.T, m string) string {
 	var v any
+	m = processOfSheet.ReplaceAllString(m, "style-sheet-PID-")
 	d := json.NewDecoder(strings.NewReader(strings.ReplaceAll(strings.ReplaceAll(m, l.site, "SITE"), otherHost(l.site), "OTHER")))
 	d.UseNumber()
 	if err := d.Decode(&v); err != nil {

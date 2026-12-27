@@ -1005,7 +1005,8 @@
       throw new DOMException("Failed to execute 'moveBefore' on '" + (at.nodeType === 1 ? "Element" : at.nodeType === 9 ? "Document" : "DocumentFragment") + "': State-preserving atomic move cannot be performed on nodes participating in an invalid hierarchy.", "HierarchyRequestError");
     const was = movesNow;
     movesNow = !!node && node.isConnected && at.isConnected;
-    try { return putIn(at, node, child || null); } finally { movesNow = was; }
+    rawD("moves", movesNow); // the tools don't stop here
+    try { return putIn(at, node, child || null); } finally { movesNow = was; rawD("moves", was); }
   };
   let nsNow = null; // the namespace of the attribute that setAttributeNS or removeAttributeNS changes
   const localNow = (name) => (nsNow === null ? name : name.slice(name.indexOf(":") + 1));
@@ -1729,6 +1730,7 @@
     }
     return s;
   }
+  _int.__rootOf = (el) => ex(el).shadow || declared(el);
   // slotOf is the slot that a child of a shadow host is in.
   function slotOf(n, open) {
     checkNode(n);
@@ -2402,12 +2404,17 @@
   // intoView scrolls all that el is in until it can be seen.
   // focus: what can be seen in part goes to the nearest edge, and only up or
   // down, as CreateScrollIntoViewParams and Element::UpdateSelectionOnFocus have it.
-  const intoView = (el, block, inline, ifNeeded, focus, how) => {
+  const intoView = _int.__intoView = (el, block, inline, ifNeeded, focus, how, where = () => el.getBoundingClientRect()) => {
     if ((inline === "start" || inline === "end") && g.getComputedStyle(el).direction === "rtl") inline = inline === "start" ? "end" : "start";
     // a, b: with scroll-margin, which counts only for what can be seen in full.
     const by = (how, a, b, before, after, lo, hi, across) => {
       const all = a >= lo && b <= hi || a <= lo && b >= hi;
       if (ifNeeded && all) return 0;
+      if (how === "needed") { // for the tools: only what can't be seen goes to the middle
+        const seen = Math.min(b, hi) - Math.max(a, lo);
+        if (seen >= b - a) return 0;
+        how = seen > 0 ? "nearest" : "center";
+      }
       if (focus && b - after > lo && a + before < hi) { if (across) return 0; how = "nearest"; }
       if (how === "start") return a - lo;
       if (how === "end") return b - hi;
@@ -2421,7 +2428,7 @@
     const none = [0, 0, 0, 0], margin = call("scrollRoom", el[ID], false) || none;
     const cut = [0, 0, 0, 0]; // what the boxes that scroll hide of it, from the top on
     const rect = () => {
-      const r = el.getBoundingClientRect();
+      const r = where();
       return { left: r.left - ax + cut[3] - margin[3], right: r.right - ax - cut[1] + margin[1], top: r.top - ay + cut[0] - margin[0], bottom: r.bottom - ay - cut[2] + margin[2] };
     };
     for (let p = el.parentNode; p; p = p.parentNode || p.host) {
@@ -2686,7 +2693,7 @@
         return own;
       }
       if (own) throw new DOMException("Shadow root cannot be created on a host which already hosts a shadow tree.", "NotSupportedError");
-      const s = wrap(D("attachShadow", checkNode(this), init.mode, !!init.clonable, init.slotAssignment === "manual", !!init.delegatesFocus));
+      const s = wrap(D("attachShadow", checkNode(this), init.mode, !!init.clonable, init.slotAssignment === "manual", !!init.delegatesFocus, !!init.serializable));
       Object.setPrototypeOf(s, ShadowRoot.prototype);
       s._host = this; s._mode = init.mode; s._clonable = !!init.clonable; s._serializable = !!init.serializable; s._delegates = !!init.delegatesFocus; s._slots = init.slotAssignment === "manual" ? "manual" : "named";
       e.shadow = s;

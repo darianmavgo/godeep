@@ -76,6 +76,20 @@ func (slot *Node) Assign(nodes []*Node) (lost []*Node, changed bool) {
 	return lost, !slices.Equal(had, slot.Manual.Nodes)
 }
 
+// ShownChildren are what is shown in n: its shadow tree if it has one, what is assigned
+// to it if it is a slot, or its children.
+func (n *Node) ShownChildren() []*Node {
+	if n.ShadowRoot != nil {
+		return n.ShadowRoot.Children
+	}
+	if n.Tag == "slot" && n.NS == "" {
+		if in := n.AssignedNodes(); len(in) > 0 {
+			return in
+		}
+	}
+	return n.Children
+}
+
 // AssignedNodes are the children of the host that are in the slot n of its
 // shadow tree.
 func (n *Node) AssignedNodes() []*Node {
@@ -128,7 +142,8 @@ func (n *Node) canHost() bool {
 // AttachShadowRoots makes shadow roots of the <template shadowrootmode> in a
 // document that was just parsed. Its shadow roots say so in Attr, where
 // "mode" is open or closed. The ones that a script made have "made" instead, if
-// they are copied with their hosts, and copies of those have both.
+// they are copied with their hosts, and copies of those have both; "is" is that of all that a
+// script made.
 func (n *Node) AttachShadowRoots() (any bool) {
 	for i := 0; i < len(n.Children); i++ {
 		c := n.Children[i]
@@ -154,6 +169,9 @@ func (n *Node) AttachShadowRoots() (any bool) {
 		}
 		if _, ok := c.Attr["shadowrootdelegatesfocus"]; ok {
 			root.Attr["delegates"] = ""
+		}
+		if _, ok := c.Attr["shadowrootserializable"]; ok {
+			root.Attr["serializable"] = ""
 		}
 		if _, ok := c.Attr["shadowrootclonable"]; ok {
 			root.Attr["clonable"] = ""

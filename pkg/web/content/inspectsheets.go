@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
@@ -36,6 +37,28 @@ type InspectedSheet struct {
 
 // Key is the same for the same sheet at any time.
 func (s InspectedSheet) Key() any { return s.sh }
+
+// Number tells s from all other sheets that there have been.
+func (s InspectedSheet) Number() int64 { return s.sh.serial() }
+
+var lastNumber atomic.Int64
+
+func (sh *sheet) serial() int64 {
+	if sh.nr == 0 {
+		sh.nr = lastNumber.Add(1)
+	}
+	return sh.nr
+}
+
+// Adopted are the Numbers of the sheets that a script gave to root, a document or a shadow root,
+// in their order.
+func (p *Page) Adopted(root *dom.Node) []int64 {
+	var l []int64
+	for _, sh := range p.sheets.adopted[root] {
+		l = append(l, sh.serial())
+	}
+	return l
+}
 
 // Importer is the Key of the sheet that imports s, nil if none does.
 func (s InspectedSheet) Importer() any {
