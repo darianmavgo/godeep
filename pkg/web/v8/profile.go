@@ -59,6 +59,10 @@ type ProfileSample struct {
 
 const profileDepth = 255 // frames of a sample, as in V8
 
+// afterTask is added to the time of a sample: where the clock is coarse, as on Windows, the
+// task that the function is in may have begun in the same instant, and it goes around it.
+const afterTask = 2 * time.Microsecond
+
 func NewProfile() *Profile {
 	p := &Profile{begun: time.Now()}
 	for range profileFixed {
@@ -93,7 +97,7 @@ func (p *Profile) Take(iso *Isolate) {
 		}
 		node.ticks[stack[0].PC]++
 	}
-	p.add(at, time.Since(p.begun))
+	p.add(at, time.Since(p.begun)+afterTask)
 }
 
 // Rest adds that no script ran at a time. busy: the page did something else.
@@ -109,7 +113,7 @@ func (p *Profile) Rest(at time.Time, busy bool) {
 
 func (p *Profile) add(node int, at time.Duration) {
 	if n := len(p.seen); n > 0 {
-		at = max(at, p.seen[n-1].at) // two goroutines add
+		at = max(at, p.seen[n-1].at)
 	}
 	p.nodes[node].hits++
 	p.seen = append(p.seen, profileSample{at, node})

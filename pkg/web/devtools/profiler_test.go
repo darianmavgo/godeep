@@ -135,3 +135,179 @@ func TestCoveragePanel(t *testing.T) {
 	shot(t, f.Page, "coverage")
 	t.Errorf("pressed %v, no figures in\n%s", pressed, text)
 }
+
+func TestProfilerCommands(t *testing.T) {
+	b := newTab(t, site(t, map[string]string{"/": "<title>c</title><script>1</script>"})+"/")
+	c := newTalker(t, b)
+	same := func(command, params, want string) {
+		t.Helper()
+		if got := c.ask("Profiler."+command, params); got != want {
+			t.Errorf("%s %s\n got %s\nwant %s", command, params, got, want)
+		}
+	}
+	same("start", "{}", "error: Profiler is not enabled")
+	c.must("Profiler.enable", "{}")
+	same("stop", "{}", "error: No recording profiles found")
+	same("setSamplingInterval", `{"interval":0}`, "error: Invalid sampling interval")
+	same("setSamplingInterval", `{"interval":500}`, "{}")
+	same("start", "{}", "{}")
+	same("setSamplingInterval", `{"interval":100}`, "error: Cannot change sampling interval when profiling.")
+	if got := c.ask("Profiler.stop", "{}"); !strings.HasPrefix(got, `{"profile":{`) {
+		t.Error(got)
+	}
+	before := len(c.said())
+	c.eval(`console.profile("a"); console.profile(); console.profileEnd("none"); console.profileEnd("a"); console.profileEnd(); console.profileEnd(); 1`)
+	var got []string
+	for _, e := range c.said()[before:] {
+		var m struct {
+			Method string
+			Params struct {
+				ID, Title string
+				Location  struct{ LineNumber, ColumnNumber int }
+			}
+		}
+		if json.Unmarshal([]byte(e), &m); strings.HasPrefix(m.Method, "Profiler.") {
+			got = append(got, fmt.Sprintf("%s %q", strings.TrimPrefix(m.Method, "Profiler.consoleProfile"), m.Params.Title))
+		}
+	}
+	if s := strings.Join(got, ", "); s != `Started "a", Started "", Finished "a", Finished ""` {
+		t.Error(s)
+	}
+}
+
+// The functions that take the time are those that the profile has, below what called them.
+func TestCPUProfile(t *testing.T) {
+	b := newTab(t, site(t, map[string]string{"/": `<script>
+function spin(ms) { const end = performance.now() + ms; let n = 0;
+  while (performance.now() < end) { n += Math.sqrt(n) }
+  return n }
+function outer(ms) { return spin(ms) }
+var o = { m() { return outer(200) } };
+</script>`})+"/")
+	c := newTalker(t, b)
+	c.must("Profiler.enable", "{}")
+	c.must("Profiler.setSamplingInterval", `{"interval":1000}`)
+	c.must("Profiler.start", "{}")
+	time.Sleep(50 * time.Millisecond)
+	c.eval("(outer(300), o.m(), 1)")
+	var got struct {
+		Profile struct {
+			Nodes []struct {
+				ID, HitCount int
+				Children     []int
+				CallFrame    struct {
+					FunctionName, URL        string
+					LineNumber, ColumnNumber int
+				}
+				PositionTicks []struct{ Line, Ticks int }
+			}
+			StartTime, EndTime int64
+			Samples            []int
+			TimeDeltas         []int64
+		}
+	}
+	answer := c.ask("Profiler.stop", "{}")
+	if err := json.Unmarshal([]byte(answer), &got); err != nil {
+		t.Fatal(err)
+	}
+	p := got.Profile
+	hits := map[string]int{}
+	var walk func(id int, path string)
+	walk = func(id int, path string) {
+		n := p.Nodes[id-1]
+		path += "/" + n.CallFrame.FunctionName
+		hits[path] += n.HitCount
+		for _, k := range n.Children {
+			walk(k, path)
+		}
+	}
+	walk(1, "")
+	t.Log(len(p.Samples), hits)
+	long, short, idle := hits["/(root)//outer/spin"], hits["/(root)//m/outer/spin"], hits["/(root)/(idle)"]
+	if idle < 5 || long < 50 || short < 30 || long < short {
+		t.Errorf("idle %d, spin %d and %d in %s", idle, long, short, answer)
+	}
+	sum, last := p.StartTime, 0
+	for i, d := range p.TimeDeltas {
+		if sum += d; d < 0 {
+			t.Fatalf("time %d goes back", i)
+		}
+		last = i
+	}
+	if last+1 != len(p.Samples) || sum > p.EndTime {
+		t.Errorf("%d samples, %d times, the last %d after the end", len(p.Samples), last+1, sum-p.EndTime)
+	}
+}
+
+// A recording for the Performance panel has a profile of each page that was shown.
+func TestTracedProfile(t *testing.T) {
+	b := newTab(t, site(t, map[string]string{"/": `<script>
+function busy(ms) { const end = performance.now() + ms; while (performance.now() < end) {} }
+function whileLoading() { busy(150) }
+function later() { busy(150); return 1 }
+whileLoading();
+</script>`})+"/")
+	c := newTalker(t, b)
+	c.must("Tracing.start", `{"traceConfig":{"includedCategories":["disabled-by-default-v8.cpu_profiler","devtools.timeline"]}}`)
+	c.eval("later()")
+	b.Reload(false)
+	b.tick()
+	c.must("Tracing.end", "{}")
+	var all []string
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		if all = c.said(); len(all) > 0 && strings.HasPrefix(all[len(all)-1], `{"method":"Tracing.tracingComplete"`) {
+			break
+		}
+	}
+	ids, names := map[string]int{}, map[string]map[string]int{}
+	for _, e := range all {
+		var m struct {
+			Method string
+			Params struct {
+				Value []struct {
+					Name, Ph, ID string
+					Pid          int
+					Ts           int64
+					Args         struct {
+						Data struct {
+							StartTime  int64
+							TimeDeltas []int64
+							CPUProfile struct {
+								Nodes []struct {
+									ID, Parent int
+									CallFrame  struct{ FunctionName, URL, CodeType string }
+								}
+								Samples []int
+							}
+						}
+					}
+				}
+			}
+		}
+		if json.Unmarshal([]byte(e), &m); m.Method != "Tracing.dataCollected" {
+			continue
+		}
+		for _, v := range m.Params.Value {
+			switch d := v.Args.Data; v.Name {
+			case "Profile":
+				if ids[v.ID] = v.Pid; v.Ph != "P" || d.StartTime != v.Ts || v.Pid < 2 {
+					t.Errorf("a profile begins with %+v", v)
+				}
+			case "ProfileChunk":
+				if ids[v.ID] != v.Pid || len(d.TimeDeltas) != len(d.CPUProfile.Samples) {
+					t.Errorf("a chunk of %q in process %d: %d times for %d samples", v.ID, v.Pid, len(d.TimeDeltas), len(d.CPUProfile.Samples))
+				}
+				names[v.ID] = map[string]int{}
+				for _, id := range d.CPUProfile.Samples {
+					for ; id != 0; id = d.CPUProfile.Nodes[id-1].Parent {
+						names[v.ID][d.CPUProfile.Nodes[id-1].CallFrame.FunctionName]++
+					}
+				}
+			}
+		}
+	}
+	t.Log(ids, names)
+	if len(ids) != 2 || names["0x1"]["later"] < 20 || names["0x1"]["whileLoading"] != 0 || names["0x2"]["whileLoading"] < 20 || names["0x2"]["later"] != 0 {
+		t.Errorf("profiles %v with %v", ids, names)
+	}
+}

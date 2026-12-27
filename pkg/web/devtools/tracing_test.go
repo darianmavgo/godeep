@@ -3,12 +3,15 @@ package devtools
 import (
 	"encoding/base64"
 	"encoding/json"
+
 	"image"
 	"image/jpeg"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	recording "godeep/pkg/web/trace"
 )
 
 type traced struct {
@@ -157,5 +160,21 @@ func TestTracing(t *testing.T) {
 	b.tick()
 	if b.watch.Trace.On() != nil {
 		t.Error("the tools are closed, and it goes on")
+	}
+}
+
+func TestOuterFirst(t *testing.T) {
+	at := time.Now()
+	e := func(name, ph string, from, dur int) recording.Event {
+		return recording.Event{Name: name, Ph: ph, At: at.Add(time.Duration(from) * time.Microsecond), Dur: time.Duration(dur) * time.Microsecond}
+	}
+	l := []recording.Event{e("mark", "I", 5, 0), e("call", "X", 5, 50), e("timer", "X", 5, 50), e("next", "I", 5, 0), e("task", "X", 5, 50), e("short", "X", 5, 0), e("first", "X", 1, 2)}
+	outerFirst(l)
+	got := ""
+	for _, e := range l {
+		got += e.Name + " "
+	}
+	if got != "first task timer call short mark next " {
+		t.Error(got)
 	}
 }

@@ -37,6 +37,7 @@ import (
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/js"
 )
 
 // Target is what is inspected: a tab.
@@ -203,16 +204,17 @@ func (e *Error) Error() string { return e.Message }
 
 // Session is one client's connection to a tab.
 type Session struct {
-	target Target
-	send   func(message []byte)
-	page   *content.Page
-	parts  map[string]Part
-	run    *scripts // the part for Runtime
-	device *emulation
-	nodes  *Nodes
-	over   bool
-	files  streams
-	direct atomic.Pointer[Commands] // of all parts, by their whole names
+	target  Target
+	send    func(message []byte)
+	page    *content.Page
+	parts   map[string]Part
+	run     *scripts    // the part for Runtime
+	sampler *js.Sampler // see profiler.go
+	device  *emulation
+	nodes   *Nodes
+	over    bool
+	files   streams
+	direct  atomic.Pointer[Commands] // of all parts, by their whole names
 
 	overlay *Overlay
 
