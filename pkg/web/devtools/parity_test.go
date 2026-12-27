@@ -308,7 +308,7 @@ func TestParity(t *testing.T) {
 	root, list := tests(t)
 	run := os.Getenv("DEVTOOLS_RUN")
 	name, quiet := run, 6*time.Second
-	open := chromium
+	open := parityChromium
 	if run == "" {
 		name, quiet = "gomium", 2*time.Second
 		open = func(t *testing.T) func(func([]byte)) (inspected, error) {

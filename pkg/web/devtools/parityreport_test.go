@@ -99,14 +99,14 @@ func alike(a, b, got any, at string) (ok bool, where string) {
 	return !reflect.DeepEqual(a, b) || reflect.DeepEqual(a, got), at
 }
 
-func value(m json.RawMessage) any {
+func steadied(m json.RawMessage) any {
 	var v any
 	_ = json.Unmarshal(m, &v)
 	return steady(v)
 }
 
 func TestAlike(t *testing.T) {
-	v := func(s string) any { return value(json.RawMessage(s)) }
+	v := func(s string) any { return steadied(json.RawMessage(s)) }
 	for _, c := range []struct {
 		a, b, got string
 		ok        bool
@@ -224,7 +224,7 @@ func TestParityReport(t *testing.T) {
 				l.why[map[bool]string{true: "an error, not an answer", false: "an answer, not an error"}[got.Failed]]++
 				continue
 			}
-			if ok, where := alike(value(s.Answer), value(o.Answer), value(got.Answer), ""); ok {
+			if ok, where := alike(steadied(s.Answer), steadied(o.Answer), steadied(got.Answer), ""); ok {
 				l.same++
 			} else {
 				l.why[where]++

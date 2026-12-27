@@ -19,23 +19,23 @@ import (
 	"godeep/pkg/web/fetch"
 )
 
-// wire is a connection to Chromium: each test has one, and its sessions end with it.
-type wire struct {
+// parityWire is a connection to Chromium: each test has one, and its sessions end with it.
+type parityWire struct {
 	conn *websocket.Conn
 	stop context.CancelFunc
 	ctx  context.Context
 }
 
-func (w *wire) send(m []byte) {
+func (w *parityWire) send(m []byte) {
 	if err := w.conn.Write(w.ctx, websocket.MessageText, m); err != nil {
 		log.Printf("Chromium: %v", err)
 	}
 }
-func (w *wire) tick()  {}
-func (w *wire) close() { w.stop(); _ = w.conn.CloseNow() }
+func (w *parityWire) tick()  {}
+func (w *parityWire) close() { w.stop(); _ = w.conn.CloseNow() }
 
-// chromium starts one without a window and with a new profile, and again after 100 tests.
-func chromium(t *testing.T) func(func([]byte)) (inspected, error) {
+// parityChromium starts one without a window and with a new profile, and again after 100 tests.
+func parityChromium(t *testing.T) func(func([]byte)) (inspected, error) {
 	program := os.Getenv("DEVTOOLS_CHROME")
 	if program == "" {
 		t.Fatal("DEVTOOLS_CHROME isn't set")
@@ -107,7 +107,7 @@ func chromium(t *testing.T) func(func([]byte)) (inspected, error) {
 					hear(b)
 				}
 			}()
-			return &wire{conn: conn, stop: stop, ctx: ctx}, nil
+			return &parityWire{conn: conn, stop: stop, ctx: ctx}, nil
 		}
 	}
 }
@@ -118,6 +118,7 @@ func chromium(t *testing.T) func(func([]byte)) (inspected, error) {
 type gomium struct {
 	t        *testing.T
 	fetcher  *fetch.Fetcher
+	bus      *content.BroadcastBus
 	hear     func([]byte)
 	tabs     map[string]*parityTab
 	sessions map[string]*Session
@@ -126,7 +127,7 @@ type gomium struct {
 }
 
 func newGomium(t *testing.T, hear func([]byte)) *gomium {
-	return &gomium{t: t, fetcher: fetcher(t), hear: hear, tabs: map[string]*parityTab{}, sessions: map[string]*Session{}, of: map[string]*parityTab{}}
+	return &gomium{t: t, fetcher: fetcher(t), bus: content.NewBroadcastBus(), hear: hear, tabs: map[string]*parityTab{}, sessions: map[string]*Session{}, of: map[string]*parityTab{}}
 }
 
 func (g *gomium) tick() {
@@ -247,6 +248,7 @@ type parityTab struct {
 	page          *content.Page
 	sessions      []*Session
 	whole         func() // to call when the page has loaded
+	watch         fetch.Watch
 
 	loads sync.WaitGroup
 	mu    sync.Mutex
@@ -261,6 +263,7 @@ func (b *parityTab) Do(fn func(*content.Page)) {
 	b.queue = append(b.queue, fn)
 }
 
+func (b *parityTab) Watch() *fetch.Watch     { return &b.watch }
 func (b *parityTab) Navigate(address string) { b.open(address, nil) }
 func (b *parityTab) Reload(bool)             { b.open(b.page.URL, nil) }
 
@@ -268,7 +271,7 @@ func (b *parityTab) open(address string, then func()) {
 	b.loads.Add(1)
 	go func() {
 		defer b.loads.Done()
-		p, err := content.LoadWithOptions(b.ctx, address, content.Options{ViewportWidth: b.width, ViewportHeight: b.height, Fetcher: b.g.fetcher, WallClock: true})
+		p, err := content.LoadWithOptions(fetch.WithWatch(b.ctx, &b.watch), address, content.Options{Broadcast: b.g.bus, ViewportWidth: b.width, ViewportHeight: b.height, Fetcher: b.g.fetcher, WallClock: true})
 		if err != nil {
 			if b.ctx.Err() == nil {
 				log.Printf("%s: %v", address, err)
