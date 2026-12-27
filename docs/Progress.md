@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1418 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1419 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1369,6 +1369,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | closing a page while its scripts load | 2026-12-24 05:28 | n/a |  | loadScript and loadInlineModule keep the engine they began with, and Page.Waits asks under a lock: Close took the engine from the page while they read it. Found by the race detector; every other goroutine of the package was read for the same. No race run since the fix |
 | compression streams | 2026-12-24 10:59 |  |  | CompressionStream and DecompressionStream give their data chunk by chunk instead of all at the end, and tell data that is cut short from junk after its end, as Chromium 162 does. Tests pass on the PC. Not run on Parallels or the Mac. |
 | computed style without a layout | 2026-12-24 01:58 | n/a |  | On a page with container queries, a script that asks for a style gets a layout only if the element is in a container. Style questions on AP's saved copy take 1.2 s instead of 4.0 s of CPU on the PC. Not measured on the Mac yet. |
+| computed values of moved and unshown elements | 2026-12-27 15:29 | n/a |  | top/right/bottom/left without the element's own transform, transform and min-width where nothing is shown, transition-behavior, text-decorations-in-effect, transform-origin in drawings, keywords in lower case: as Chromium 162 (TestComputedOfMoved; sweep of 417 elements of a news page and CodeMirror). Left: offsetTop and offsetLeft still count the element's own transform |
 | console notes on password fields | 2026-12-24 17:21 | n/a |  | Password fields outside forms, missing autocomplete attributes and user names are told in Chromium 162's words, at DOMContentLoaded and load. Left: forms that scripts add later. |
 | console notices of headers, links and frames | 2026-12-24 19:45 | n/a |  | What Chromium 162's console says of permissions policy headers, allow attributes, preload links, open sandboxes, document.domain, old app meta tags, entry types that only observers get, response headers that a script may not read and a timer's text is said, the same on a local page; document.featurePolicy has its 79 features. Left: Link headers, icons of manifests, media key and FedCM messages. |
 | console texts of security policies | 2026-12-24 16:38 | n/a |  | What a Content Security Policy blocks is told in the console in Chromium 162's words, and blockedURI after a redirect is the address asked for. Left: the line and column, sourceFile of blocked imports, blocked WebAssembly. |

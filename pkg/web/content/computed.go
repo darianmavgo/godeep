@@ -81,6 +81,9 @@ func (p *Page) computedStyle(n *dom.Node, prop string, laid bool) string {
 			*v = math.Floor(*v*64+1e-6) / 64
 		}
 	}
+	if used == nil && name == "transform" && p.undrawn(n) {
+		return "none"
+	}
 	v := p.styler.Computed(n, "", st, name, used)
 	if strings.Contains(v, `url("`) {
 		v = p.wholeURLs(v)
@@ -90,6 +93,8 @@ func (p *Page) computedStyle(n *dom.Node, prop string, laid bool) string {
 		switch {
 		case name == "overflow-clip-margin" && n.Tag == "svg" && v == "0px":
 			return "content-box"
+		case name == "transform-origin" && used == nil && st.TransformOrigin == "" && (n.Tag != "svg" || inner && n.Parent.Tag != "foreignObject"):
+			return "0px 0px"
 		case inner && (name == "width" || name == "height") && n.HasAttr(name): // its attributes are no declarations
 			return "auto"
 		case name == "display" && v == "none" && (n.Tag == "style" || n.Tag == "script" || n.Tag == "title"):
@@ -130,7 +135,7 @@ func (p *Page) computedStyle(n *dom.Node, prop string, laid bool) string {
 			}
 		}
 	case "min-width", "min-height":
-		if v == "auto" && (!p.isItem(n) || p.undrawn(n.Above()) || st.Position == "absolute" || st.Position == "fixed") {
+		if v == "auto" && (st.Display == "none" || !p.isItem(n) || p.undrawn(n.Above()) || st.Position == "absolute" || st.Position == "fixed") {
 			return "0px"
 		}
 	case "top", "right", "bottom", "left":
@@ -220,9 +225,10 @@ func (p *Page) insetText(n *dom.Node, st *css.Style, side, v string) string {
 			break
 		}
 	}
-	near, far, room, size, place := st.Left, st.Right, w, b.W+b.Margin[1]+b.Margin[3], b.X-b.Margin[3]-x
+	dx, dy := b.MovedBy(st)
+	near, far, room, size, place := st.Left, st.Right, w, b.W+b.Margin[1]+b.Margin[3], b.X-b.Margin[3]-x-dx
 	if side == "top" || side == "bottom" {
-		near, far, room, size, place = st.Top, st.Bottom, h, b.H+b.Margin[0]+b.Margin[2], b.Y-b.Margin[0]-y
+		near, far, room, size, place = st.Top, st.Bottom, h, b.H+b.Margin[0]+b.Margin[2], b.Y-b.Margin[0]-y-dy
 	}
 	from, ok := css.Resolve(near, st.FontSize, room)
 	ok = ok && near.Unit != css.UnitAuto

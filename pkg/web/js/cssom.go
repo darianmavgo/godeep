@@ -512,6 +512,17 @@ func cssomKeywords(words ...string) cssomChecker {
 	}
 }
 
+// cssomLowered writes the words in lower case, and leaves other values to the grammars.
+func cssomLowered(words string) cssomChecker {
+	one := cssomKeywords(strings.Fields(words)...)
+	return func(v string) (string, bool) {
+		if low, ok := one(v); ok {
+			return low, true
+		}
+		return cssomGeneric(v), true
+	}
+}
+
 func cssomReg(c cssomChecker, names ...string) {
 	for _, n := range names {
 		cssomCheckers[n] = c
@@ -524,6 +535,11 @@ func init() {
 	cssomReg(cssomKeywords("visible", "hidden", "collapse"), "visibility")
 	cssomReg(cssomKeywords("auto", "none", "visiblepainted", "visiblefill", "visiblestroke", "visible", "painted", "fill", "stroke", "all", "bounding-box"), "pointer-events")
 	cssomReg(cssomKeywords("content-box", "border-box"), "box-sizing")
+	cssomReg(cssomLowered("auto optimizespeed optimizelegibility geometricprecision"), "text-rendering")
+	cssomReg(cssomLowered("auto normal none"), "font-kerning")
+	cssomReg(cssomLowered("auto default none context-menu help pointer progress wait cell crosshair text vertical-text alias copy move no-drop not-allowed grab grabbing "+
+		"e-resize n-resize ne-resize nw-resize s-resize se-resize sw-resize w-resize ew-resize ns-resize nesw-resize nwse-resize col-resize row-resize all-scroll zoom-in zoom-out"), "cursor")
+	cssomReg(cssomLowered("none disc circle square decimal decimal-leading-zero lower-roman upper-roman lower-greek lower-latin upper-latin lower-alpha upper-alpha"), "list-style-type")
 	overflow := cssomKeywords("visible", "hidden", "clip", "scroll", "auto", "overlay")
 	cssomReg(overflow, "overflow-x", "overflow-y", "overflow-block", "overflow-inline")
 	cssomReg(cssomRepeat(overflow, 1, 2, true), "overflow")

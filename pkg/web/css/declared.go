@@ -601,8 +601,12 @@ func (s *Styler) Computed(n *dom.Node, part string, st *Style, prop string, used
 	}
 	if prop == "-webkit-text-decorations-in-effect" {
 		for at := n; at != nil; at = at.Up() {
-			if own := s.Styles[at]; own != nil && own.Decoration.Lines != 0 {
+			own := s.Styles[at]
+			if own != nil && own.Decoration.Lines != 0 {
 				return decorationText(own.Decoration.Lines)
+			}
+			if own != nil && own.undecorated(at) {
+				break
 			}
 		}
 	}
@@ -615,7 +619,9 @@ func (s *Styler) Computed(n *dom.Node, part string, st *Style, prop string, used
 		}
 	}
 	if prop == "transition-behavior" && v == info.initial {
-		v += strings.Repeat(", "+v, strings.Count(s.Computed(n, part, st, "transition-property", nil), ","))
+		if _, _, said := s.declaredValue(n, part, prop); said { // the shorthand says it for each
+			v += strings.Repeat(", "+v, strings.Count(s.Computed(n, part, st, "transition-property", nil), ","))
+		}
 	}
 	if prop == "perspective-origin" && used != nil {
 		x, y := positionIn(v, used.W, used.H)
@@ -1351,4 +1357,11 @@ func offsetParts(val string, part map[string]string) {
 	if turn != "" {
 		part["offset-rotate"] = turn
 	}
+}
+
+// undecorated reports whether the lines through and below the text around n don't go on in it
+// (StopPropagateTextDecorations in Chromium's style_adjuster.cc).
+func (st *Style) undecorated(n *dom.Node) bool {
+	return strings.HasPrefix(st.Display, "inline-") || st.Float != "" && st.Float != "none" || st.Position == "absolute" || st.Position == "fixed" ||
+		n.Tag == "canvas" || n.Tag == "svg" && (n.Parent == nil || n.Parent.NS == "")
 }
