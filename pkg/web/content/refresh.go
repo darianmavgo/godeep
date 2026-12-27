@@ -81,7 +81,7 @@ func (p *Page) goOnByItself() time.Duration {
 	if at, _, _ := strings.Cut(p.URL, "#"); r.url == at {
 		p.PendingReload = true
 	} else {
-		p.PendingNav, p.PendingNavReplace = r.url, r.delay <= time.Second
+		p.PendingNav, p.PendingNavReplace, p.pendingBy = r.url, r.delay <= time.Second, nil
 	}
 	return 0
 }
