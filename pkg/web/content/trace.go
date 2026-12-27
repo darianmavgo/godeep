@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	"strconv"
+	"strings"
 	"time"
 
 	"godeep/pkg/web/dom"
@@ -62,7 +63,7 @@ func (p *Page) traceStart(ctx context.Context, parsed time.Time) {
 	if p.iframeDepth > 0 && p.joint.page != nil && p.joint.page != p {
 		around = p.joint.page.trace
 	}
-	p.trace = trace.NewPage(ctx, around, strconv.Itoa(int(p.frameCount.Load())))
+	p.trace = trace.NewPage(ctx, around, strconv.Itoa(int(p.frameCount.Load())), p.URL == "about:blank")
 	if p.trace != nil && p.trace.Outermost() {
 		p.trace.Count = p.counters
 	}
@@ -166,7 +167,7 @@ func (p *Page) tracePainted(name string, largest *part) {
 		}
 		main := p.trace.Outermost()
 		data["candidateIndex"], data["isMainFrame"], data["isOutermostMainFrame"], data["size"], data["type"] = p.largests, main, main, int(largest.area), kind
-		data["nodeId"], data["nodeName"] = p.nodeID(largest.n), nodeName(largest.n)
+		data["nodeId"], data["nodeName"] = p.nodeID(largest.n), cmp.Or(largest.inner, nodeName(largest.n))
 		if largest.url != "" {
 			data["url"] = largest.url
 		}
@@ -208,6 +209,9 @@ func nodeName(n *dom.Node) string {
 		return "#document"
 	}
 	s := n.Tag
+	if strings.HasPrefix(s, "::") {
+		return s
+	}
 	if n.NS == "" {
 		s = upper(s)
 	}

@@ -851,6 +851,11 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 		left = minWait(left, p.tellScrolled(time.Now()))
 		p.moving.stale = p.moving.stale || imgs
 		left = minWait(left, p.stepMoving())
+		if p.seen.stale = p.seen.stale || imgs || p.lastBox != p.seen.box; p.trace.On() != nil {
+			p.tellPainted()
+		} else if s := &p.seen; p.lastBox != nil && !p.hidden { // a recording that begins later isn't told of it
+			s.painted, s.content, s.closed = true, true, true
+		}
 		return imgs || !p.motions.shown && p.moving.moved, left, false
 	}
 	p.tellResized()

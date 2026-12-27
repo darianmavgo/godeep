@@ -185,21 +185,10 @@ func platform() string {
 // not used: the frontend has one of its own, which knows only the frontend's files.
 // panel, such as "network", is the one to show; "": the last one.
 func Open(ctx context.Context, opt content.Options, t Target, win Window, panel string) (*Frontend, error) {
-	f := &Frontend{win: win, store: opt.Store, prefs: map[string]string{}}
-	if f.store != nil {
-		m, err := f.kept().Map(ctx)
-		if err != nil {
-			return nil, err
-		}
-		f.prefs = m
+	f, err := hosted(ctx, &opt, win)
+	if err != nil {
+		return nil, err
 	}
-	own := &fetch.Fetcher{Bundle: bundle, DisableCache: true}
-	if opt.Fetcher != nil {
-		own.SetMode(opt.Fetcher.Mode())
-	}
-	opt.Fetcher = own
-	opt.WallClock = true
-	opt.Prepare = f.prepare
 	if win.Live != nil {
 		opt.OnLive = func(*content.Page) func(func()) bool { return win.Live(f) }
 	}
@@ -219,8 +208,43 @@ func Open(ctx context.Context, opt content.Options, t Target, win Window, panel 
 	return f, nil
 }
 
+// hosted makes opt that of a page of the frontend, which has win around it.
+func hosted(ctx context.Context, opt *content.Options, win Window) (*Frontend, error) {
+	f := &Frontend{win: win, store: opt.Store, prefs: map[string]string{}}
+	if f.store != nil {
+		m, err := f.kept().Map(ctx)
+		if err != nil {
+			return nil, err
+		}
+		f.prefs = m
+	}
+	own := &fetch.Fetcher{Bundle: bundle, DisableCache: true}
+	if opt.Fetcher != nil {
+		own.SetMode(opt.Fetcher.Mode())
+	}
+	opt.Fetcher = own
+	opt.WallClock = true
+	opt.Prepare = f.prepare
+	return f, nil
+}
+
+// TraceApp is the page in which the Performance panel shows a recording that was saved with
+// its scripts. The panel opens a window for it (content.WindowOpen), and gives it the
+// recording by postMessage.
+const TraceApp = Address + "trace_app.html"
+
+// HostTrace makes opt that of a window that the tools have opened for TraceApp: it has the
+// files of the frontend, and is connected to no page. The content.Referral of the window
+// must have the origin of Address: no other page may open one.
+func HostTrace(ctx context.Context, opt *content.Options, win Window) (*Frontend, error) {
+	return hosted(ctx, opt, win)
+}
+
 // Close ends the session and the page. Call it where the page may be used.
 func (f *Frontend) Close() error {
+	if f.Session == nil {
+		return f.Page.Close()
+	}
 	f.Session.Close()
 	f.closeFolders()
 	return f.Page.Close()
@@ -423,7 +447,9 @@ func (f *Frontend) message(method string, params []json.RawMessage) (answer any,
 	}
 	switch method {
 	case "dispatchProtocolMessage":
-		f.Session.Receive([]byte(str(0)))
+		if f.Session != nil {
+			f.Session.Receive([]byte(str(0)))
+		}
 	case "loadCompleted":
 		call(f.win.Loaded)
 	case "bringToFront":
