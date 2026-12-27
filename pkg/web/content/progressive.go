@@ -287,7 +287,7 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 		if past = fetch.PastKept(ctx); !past && defaultImageCache.has(cacheKey) { // the developer tools show it all the same
 			b, meta, err := p.fetchSubresourceWithMeta(fetch.OnlyKept(ctx), j.ref, "image", j.from, p.fetcher.AcceptImage(), j.referrer, j.referrerPolicy, j.mask)
 			if err == nil && meta.URL != "" {
-				p.AddNetwork(NetworkEntry{Kind: "image", Method: http.MethodGet, URL: meta.URL, Status: meta.Status, Bytes: len(b), Referer: meta.Referer, Origin: meta.Origin})
+				p.AddNetwork(NetworkEntry{Kind: "image", Method: http.MethodGet, URL: meta.URL, Status: meta.Status, Request: meta.Request, Bytes: len(b), Referer: meta.Referer, Origin: meta.Origin})
 			}
 		}
 	}
@@ -305,6 +305,7 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 			Method:     http.MethodGet,
 			URL:        meta.URL,
 			Status:     meta.Status,
+			Request:    meta.Request,
 			DurationMS: dur.Milliseconds(),
 			Bytes:      len(b),
 			Referer:    meta.Referer,

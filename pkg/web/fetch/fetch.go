@@ -181,8 +181,9 @@ type Response struct {
 
 // StatusError is returned for HTTP status codes >= 400. Body is still set.
 type StatusError struct {
-	URL    string
-	Status int
+	URL     string
+	Status  int
+	Request string // see Response.Request
 }
 
 func (e *StatusError) Error() string {

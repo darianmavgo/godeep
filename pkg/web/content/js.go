@@ -47,6 +47,8 @@ type ConsoleEntry struct {
 	Source string `json:"source,omitempty"`
 	URL    string `json:"url,omitempty"`  // what it is about, for a note
 	Line   int    `json:"line,omitempty"` // in that, counting from 1; 0 if none is known
+	// Request names the request that it is about: NetworkEntry.Request.
+	Request string `json:"request,omitempty"`
 }
 
 // NetworkEntry records one HTTP/resource/fetch request performed for the page.
@@ -72,6 +74,8 @@ type NetworkEntry struct {
 	// strict-origin-when-cross-origin from the page URL (fetch.ReferrerHeader,
 	// which readRef and fetch() send); "" for documents and WebSockets.
 	Referer string `json:"referer,omitempty"`
+	// Request is the request's name in the developer tools' Network domain, "" if it has none.
+	Request string `json:"request,omitempty"`
 }
 
 const (
@@ -136,6 +140,11 @@ func (p *Page) showConsole(level, text, source string) {
 	p.DevToolsRev++
 }
 
+func (p *Page) noteStatus(status int, address, request string) {
+	p.showEntry(ConsoleEntry{Source: FromNetwork, Level: "error", URL: address, Request: request,
+		Text: fmt.Sprintf("Failed to load resource: the server responded with a status of %d (%s)", status, http.StatusText(status))})
+}
+
 // AddNetwork appends a network request entry and bumps DevToolsRev.
 func (p *Page) AddNetwork(e NetworkEntry) {
 	if p == nil {
@@ -149,7 +158,7 @@ func (p *Page) AddNetwork(e NetworkEntry) {
 		return
 	}
 	if e.Status >= 400 {
-		p.showNote(FromNetwork, "error", fmt.Sprintf("Failed to load resource: the server responded with a status of %d (%s)", e.Status, http.StatusText(e.Status)), e.URL, 0)
+		p.noteStatus(e.Status, e.URL, e.Request)
 	}
 	p.devtoolsMu.Lock()
 	defer p.devtoolsMu.Unlock()
@@ -2009,6 +2018,7 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, dynamic bool, complete f
 						Method:     "GET",
 						URL:        resolved,
 						Status:     statusOf(err),
+						Request:    requestOf(err),
 						DurationMS: dur.Milliseconds(),
 						Error:      err.Error(),
 					})
@@ -2139,6 +2149,7 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 				Method:     "GET",
 				URL:        resolved,
 				Status:     statusOf(err),
+				Request:    requestOf(err),
 				DurationMS: dur.Milliseconds(),
 				Error:      err.Error(),
 				Origin:     scriptOrigin,
@@ -3534,7 +3545,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				entry.Error = err.Error()
 			}
 			if ans.res != nil {
-				entry.Status = ans.res.StatusCode
+				entry.Status, entry.Request = ans.res.StatusCode, ans.res.Request
 				if ans.res.URL != "" {
 					entry.URL = ans.res.URL
 				}
@@ -4348,7 +4359,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 			}
 		}
 		tell := func(dur time.Duration, size int, err error) {
-			e := NetworkEntry{Kind: "iframe", Method: req.Method, URL: finalURL, Status: res.StatusCode, DurationMS: dur.Milliseconds(), Bytes: size}
+			e := NetworkEntry{Kind: "iframe", Method: req.Method, URL: finalURL, Status: res.StatusCode, Request: res.Request, DurationMS: dur.Milliseconds(), Bytes: size}
 			if err != nil {
 				e.Error = err.Error()
 			}

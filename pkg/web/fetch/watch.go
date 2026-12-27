@@ -637,6 +637,10 @@ func (t *watched) ends(res *Response, err error) {
 	if res != nil {
 		res.Request = t.id
 	}
+	var bad *StatusError
+	if errors.As(err, &bad) {
+		bad.Request = t.id
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.over || t.quiet && err != nil {
