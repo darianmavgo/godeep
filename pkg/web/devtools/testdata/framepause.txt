@@ -1,0 +1,152 @@
+=== setTimeout(() => console.log(two(7)))
+stopped, other
+  shows 2:2 local global, on Window
+  back 4:12 local global, on Window
+  two 7:24 local global, on Window
+   0:29 local global, on <nil>
+evaluate 1 z
+  gives 4
+evaluate 2 [own, a, typeof z].join()
+  gives 14,7,undefined
+evaluate 1 this === window
+  gives true
+evaluate 1 (z = 10, typeof own)
+  gives undefined
+evaluate 0 x
+  gives 4
+Debugger.stepOut
+stopped, step
+  back 5:11 local global, on Window
+  two 7:24 local global, on Window
+   0:29 local global, on <nil>
+evaluate 0 z
+  gives 10
+Debugger.stepOut
+stopped, step
+  two 8:2 local global, on Window
+   0:29 local global, on <nil>
+Debugger.stepOver
+stopped, step
+  two 9:13 local global, on Window
+   0:29 local global, on <nil>
+Debugger.stepOver
+stopped, step
+   0:25 local global, on <nil>
+Debugger.resume
+log 24
+=== setTimeout(() => console.log(three(5)))
+stopped, other
+  stops 13:2 local global, on Window
+  three 16:24 local global, on Window
+   0:29 local global, on <nil>
+evaluate 1 a
+  gives 5
+evaluate 0 k
+  gives 5
+Debugger.stepOver
+stopped, step
+  stops 14:2 local global, on Window
+  three 16:24 local global, on Window
+   0:29 local global, on <nil>
+Debugger.stepOver
+stopped, step
+  stops 14:11 local global, on Window
+  three 16:24 local global, on Window
+   0:29 local global, on <nil>
+Debugger.stepOver
+stopped, step
+  three 17:2 local global, on Window
+   0:29 local global, on <nil>
+evaluate 0 a
+  gives 5
+Debugger.stepOver
+stopped, step
+  three 17:17 local global, on Window
+   0:29 local global, on <nil>
+Debugger.resume
+log 10
+=== setTimeout(() => console.log(three(6)))
+stopped, other
+  stops 13:2 local global, on Window
+  three 16:24 local global, on Window
+   0:29 local global, on <nil>
+Debugger.stepOut
+stopped, step
+  three 17:2 local global, on Window
+   0:29 local global, on <nil>
+Debugger.stepInto
+stopped, step
+  three 17:17 local global, on Window
+   0:29 local global, on <nil>
+Debugger.resume
+log 12
+=== setTimeout(() => { debugger; console.log(three(8)) })
+stopped, other
+   0:19 local global, on <nil>
+Debugger.stepOver
+stopped, step
+   0:29 local global, on <nil>
+Debugger.stepInto
+stopped, step
+  three 16:14 local global, on Window
+   0:41 local global, on <nil>
+Debugger.stepInto
+stopped, step
+  stops 12:10 local global, on Window
+  three 16:24 local global, on Window
+   0:41 local global, on <nil>
+Debugger.stepInto
+stopped, ambiguous
+  stops 13:2 local global, on Window
+  three 16:24 local global, on Window
+   0:41 local global, on <nil>
+Debugger.stepOver
+stopped, step
+  stops 14:2 local global, on Window
+  three 16:24 local global, on Window
+   0:41 local global, on <nil>
+Debugger.stepOver
+stopped, step
+  stops 14:11 local global, on Window
+  three 16:24 local global, on Window
+   0:41 local global, on <nil>
+Debugger.resume
+log 16
+=== setTimeout(() => { debugger; console.log(four(8)) })
+stopped, other
+   0:19 local global, on <nil>
+Debugger.stepOver
+stopped, step
+   0:29 local global, on <nil>
+Debugger.stepInto
+stopped, step
+  four 12:14 local global, on Window
+   0:41 local global, on <nil>
+Debugger.stepInto
+stopped, step
+  plain 8:10 local global, on Window
+  four 12:24 local global, on Window
+   0:41 local global, on <nil>
+Debugger.stepInto
+stopped, step
+  plain 9:2 local global, on Window
+  four 12:24 local global, on Window
+   0:41 local global, on <nil>
+Debugger.stepInto
+stopped, step
+  plain 9:11 local global, on Window
+  four 12:24 local global, on Window
+   0:41 local global, on <nil>
+Debugger.stepOver
+stopped, step
+  four 13:2 local global, on Window
+   0:41 local global, on <nil>
+Debugger.stepOver
+stopped, step
+  four 13:17 local global, on Window
+   0:41 local global, on <nil>
+Debugger.stepOver
+stopped, step
+   0:37 local global, on <nil>
+Debugger.resume
+log 16

@@ -25,7 +25,7 @@ func TestDebuggerInFrames(t *testing.T) {
 		}
 		p.got = append(p.got, x)
 	})
-	for range 20 {
+	for until := time.Now().Add(5 * time.Second); at(p.eval("typeof frames[0]?.ten", ""), "result.value") != "number" && time.Now().Before(until); {
 		b.tick()
 	}
 	p.call("Runtime.enable", "")
@@ -51,7 +51,7 @@ func TestDebuggerInFrames(t *testing.T) {
 	if got := at(p.eval("ask()", ""), "result.value"); got != 42.0 {
 		t.Errorf("ask gives %v", got)
 	}
-	if got := strings.Join(seen, "; "); got != "twice:2" {
+	if got := strings.Join(seen, "; "); got != "twice:2 ask:1 :0" {
 		t.Errorf("stopped at %q", got)
 	}
 	sum := func(n int) any {

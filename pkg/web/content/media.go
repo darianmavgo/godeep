@@ -525,7 +525,7 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		case "load":
 			dest := "video"
 			from := p.from(pl.node)
-			from.by = p.startedBy(pl.node)
+			from.by = p.startedBy(pl.node, false)
 			if pl.node != nil {
 				dest = pl.node.Tag
 			}

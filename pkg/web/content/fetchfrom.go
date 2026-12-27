@@ -67,7 +67,7 @@ func (p *Page) from(el *dom.Node) fetchFrom {
 		return f
 	}
 	if f.by != nil && el.Tag == "img" && strings.HasPrefix(strings.TrimSpace(el.Get("src")), "data:") {
-		f.by = p.startedBy(el)
+		f.by = p.startedBy(el, true)
 	}
 	if f.by != nil && f.by.Type == "parser" && (len(f.csp) > 0 || p.securePage() != nil) {
 		switch el.Tag {
@@ -76,7 +76,7 @@ func (p *Page) from(el *dom.Node) fetchFrom {
 			by.Line, by.Col = endOf(el)
 			f.refusedBy = &by
 		case "img":
-			f.refusedBy = p.startedBy(el)
+			f.refusedBy = p.startedBy(el, true)
 		}
 	}
 	if f.tag = el.Tag; el.Tag == "link" || el.Tag == "style" {
@@ -88,6 +88,9 @@ func (p *Page) from(el *dom.Node) fetchFrom {
 	if f.turn = p.turns[el]; f.turn != nil {
 		delete(p.turns, el)
 		f.blocking = blocksPainting(el)
+	}
+	if first := p.preloadBefore(el); f.by != nil && f.by.Type == "parser" && first != nil {
+		f.by.Line, f.by.Col = int(first.Line)+1, int(first.Col)+1
 	}
 	if f.by != nil && (el.Tag == "script" || el.Tag == "link") {
 		if f.by.Blocks = "NonBlocking"; f.blocking {

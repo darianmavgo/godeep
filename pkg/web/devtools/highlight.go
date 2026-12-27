@@ -171,6 +171,7 @@ func points(l ...any) []any {
 type highlighter struct {
 	t    *Nodes
 	zoom float64 // pixels of the overlay in one of the page
+	x, y float64 // what the overlay's top left shows of the page's window
 }
 
 // quads are the boxes of n.
@@ -189,12 +190,12 @@ func (h highlighter) drawn(p *content.Page, n *dom.Node) (quad, bool) {
 }
 
 func (h highlighter) larger(l ...*quad) {
-	if h.zoom == 1 {
+	if h.zoom == 1 && h.x == 0 && h.y == 0 {
 		return
 	}
 	for _, q := range l {
 		for i := range q {
-			q[i] *= h.zoom
+			q[i] = (q[i] - [2]float64{h.x, h.y}[i%2]) * h.zoom
 		}
 	}
 }

@@ -29,8 +29,9 @@ func init() { Register("Network", newNetwork) }
 // network tells of the requests of the tab (InspectorNetworkAgent and NetworkHandler),
 // from when the client asks for it, as in Chromium: what came before isn't known.
 type network struct {
-	s    *Session
-	stop func() // nil: it isn't enabled
+	icons playerIcons
+	s     *Session
+	stop  func() // nil: it isn't enabled
 
 	mu   sync.Mutex // requests end on goroutines of their own
 	open map[string]*request
@@ -78,6 +79,8 @@ type request struct {
 func newNetwork(s *Session) Part {
 	n := &network{s: s, open: map[string]*request{}, page: s.LoaderID()}
 	s.release = n.letGo
+	n.icons.n = n
+	s.bodyOf = n.body
 	return Part{
 		Commands: Commands{
 			"enable":                   n.enable,
@@ -100,7 +103,12 @@ func newNetwork(s *Session) Part {
 			"replayXHR":                      n.replay,
 			"loadNetworkResource":            n.load,
 		},
-		Page:  n.shows,
+		Page: func(p *content.Page) {
+			n.shows(p)
+			if n.icons.on {
+				n.icons.follow(true)
+			}
+		},
 		Close: n.close,
 	}
 }
@@ -127,6 +135,7 @@ func (n *network) enable(c *Call) (any, error) {
 		w := n.s.target.Watch()
 		listens, looks := w.Listen(n.step), w.Networks()
 		n.stop = func() { listens(); looks() }
+		n.icons.start()
 	}
 	return nil, nil
 }
@@ -147,6 +156,7 @@ func (n *network) debugStack(c *Call) (any, error) {
 }
 
 func (n *network) close() {
+	n.icons.stop()
 	if n.stop != nil {
 		n.stop()
 		n.stop = nil

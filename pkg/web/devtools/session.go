@@ -301,8 +301,9 @@ type Session struct {
 	arrivals atomic.Int64     // counts what is told of a page before the tab shows it
 	release  func(till int64) // of Network: tells what it holds from before that; may be nil
 
-	crashed bool   // the tab has no page because that has crashed
-	onCrash func() // of the part for Inspector
+	crashed bool                     // the tab has no page because that has crashed
+	onCrash func()                   // of the part for Inspector
+	bodyOf  func(*Call) (any, error) // Network.getResponseBody
 }
 
 // NewTabSession connects a client to the tab that t is in, as Chromium's own tools are:
