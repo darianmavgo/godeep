@@ -57,50 +57,51 @@ type Style struct {
 	Outline                 Outline
 	Opacity                 float64
 
-	zoomed        float64 // see Zoomed; 0 for 1
-	ownZoom       float64 // the property zoom, 0 if nothing says it
-	FontSize      float64
-	FontWeight    int
-	FontStyle     string // normal or italic
-	FontFamily    string
-	mono          bool   // the family is monospace and nothing else
-	fixedSize     bool   // the font size doesn't go by the browser's own
-	AlignLast     string // of the last line: "" if it goes by TextAlign
-	Cursor        string // the word for it, which follows pictures: "" if it is auto
-	Emphasis      Emphasis
-	TextStroke    TextStroke
-	TextAlign     string // left, right, center, justify
-	AlignWord     string // start or end, if that is what TextAlign comes from, or -webkit-left, -right or -center, which align blocks too
-	RTL           bool   // direction: text and boxes go from right to left
-	Bidi          string // unicode-bidi, "" if it isn't said, which is normal
-	rowTurned     bool   // FlexDirection is turned round, as the direction asks
-	VerticalAlign string // baseline, top, middle, bottom, sub, super, text-top, text-bottom
-	WhiteSpace    string // normal, nowrap, pre, pre-wrap, pre-line
-	TabSize       Length // a number is spaces, auto 8 of them
-	OverflowWrap  string // normal, break-word, anywhere
-	LineBreak     string // "" for auto, loose, normal, strict, anywhere, after-white-space
-	WordBreak     string // normal, break-all, keep-all, break-word
-	LetterSpacing float64
-	WordSpacing   float64
-	ContainerType string // "", inline-size or size
-	ContainerName string
-	Contain       Containment
-	ContainSize   [2]Length // contain-intrinsic-width and -height, without auto
-	ContainAuto   [2]bool
-	TextIndent    Length // of the first line of a block
-	IndentHangs   bool   // of all others instead
-	IndentEach    bool   // of the first after each line break, too
-	ByFont        bool   // a length was counted in the metrics of a font
-	TextWrap      string // auto, balance, pretty, stable
-	SmallCaps     string // "", small-caps, or all-small-caps for capitals too
-	FontNumeric   string // font-variant-numeric, "" for normal
-	FontLigatures string // font-variant-ligatures, "" for normal
-	FontFeatures  string // font-feature-settings, "" for normal
-	FontAxes      Axes
-	TrimOver      string // what is above this goes from the first line: text, cap or ex
-	TrimUnder     string // below the last line: text or alphabetic
-	TextTransform string // uppercase, lowercase, capitalize, or none of them
-	LineHeight    Length
+	zoomed         float64 // see Zoomed; 0 for 1
+	ownZoom        float64 // the property zoom, 0 if nothing says it
+	FontSize       float64
+	FontWeight     int
+	FontStyle      string // normal or italic
+	FontFamily     string
+	mono           bool   // the family is monospace and nothing else
+	fixedSize      bool   // the font size doesn't go by the browser's own
+	AlignLast      string // of the last line: "" if it goes by TextAlign
+	Cursor         string // the word for it, which follows pictures: "" if it is auto
+	Emphasis       Emphasis
+	TextStroke     TextStroke
+	TextAlign      string // left, right, center, justify
+	AlignWord      string // start or end, if that is what TextAlign comes from, or -webkit-left, -right or -center, which align blocks too
+	RTL            bool   // direction: text and boxes go from right to left
+	Bidi           string // unicode-bidi, "" if it isn't said, which is normal
+	rowTurned      bool   // FlexDirection is turned round, as the direction asks
+	VerticalAlign  string // baseline, top, middle, bottom, sub, super, text-top, text-bottom
+	WhiteSpace     string // normal, nowrap, pre, pre-wrap, pre-line
+	TabSize        Length // a number is spaces, auto 8 of them
+	OverflowWrap   string // normal, break-word, anywhere
+	BaselineSource string // "" for auto, first, last
+	LineBreak      string // "" for auto, loose, normal, strict, anywhere, after-white-space
+	WordBreak      string // normal, break-all, keep-all, break-word
+	LetterSpacing  float64
+	WordSpacing    float64
+	ContainerType  string // "", inline-size or size
+	ContainerName  string
+	Contain        Containment
+	ContainSize    [2]Length // contain-intrinsic-width and -height, without auto
+	ContainAuto    [2]bool
+	TextIndent     Length // of the first line of a block
+	IndentHangs    bool   // of all others instead
+	IndentEach     bool   // of the first after each line break, too
+	ByFont         bool   // a length was counted in the metrics of a font
+	TextWrap       string // auto, balance, pretty, stable
+	SmallCaps      string // "", small-caps, or all-small-caps for capitals too
+	FontNumeric    string // font-variant-numeric, "" for normal
+	FontLigatures  string // font-variant-ligatures, "" for normal
+	FontFeatures   string // font-feature-settings, "" for normal
+	FontAxes       Axes
+	TrimOver       string // what is above this goes from the first line: text, cap or ex
+	TrimUnder      string // below the last line: text or alphabetic
+	TextTransform  string // uppercase, lowercase, capitalize, or none of them
+	LineHeight     Length
 
 	BoxSizing string // content-box or border-box
 	Position  string // static, relative, absolute, fixed
@@ -255,7 +256,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.Margin == b.Margin && a.Padding == b.Padding && a.BorderWidth == b.BorderWidth &&
 		a.FontSize == b.FontSize && a.FontWeight == b.FontWeight &&
 		a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily &&
-		a.TextAlign == b.TextAlign && a.VerticalAlign == b.VerticalAlign && a.WhiteSpace == b.WhiteSpace && a.TabSize == b.TabSize && a.LineHeight == b.LineHeight &&
+		a.TextAlign == b.TextAlign && a.VerticalAlign == b.VerticalAlign && a.BaselineSource == b.BaselineSource && a.WhiteSpace == b.WhiteSpace && a.TabSize == b.TabSize && a.LineHeight == b.LineHeight &&
 		a.TableLayout == b.TableLayout && a.BorderCollapse == b.BorderCollapse && a.BorderSpacing == b.BorderSpacing && a.CaptionBottom == b.CaptionBottom && a.HideEmpty == b.HideEmpty && a.FieldByText == b.FieldByText &&
 		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LineBreak == b.LineBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.TextIndent == b.TextIndent && a.IndentHangs == b.IndentHangs && a.IndentEach == b.IndentEach && a.ContainerType == b.ContainerType && a.Contain == b.Contain && a.ContainSize == b.ContainSize && a.ContainerName == b.ContainerName && a.TextWrap == b.TextWrap && a.SmallCaps == b.SmallCaps && a.FontNumeric == b.FontNumeric && a.FontLigatures == b.FontLigatures && a.FontFeatures == b.FontFeatures && a.FontAxes == b.FontAxes && a.RTL == b.RTL && a.Bidi == b.Bidi && a.TrimOver == b.TrimOver && a.TrimUnder == b.TrimUnder && a.TextTransform == b.TextTransform && a.ListType == b.ListType && a.ListInside == b.ListInside && sameLayers(a.ListPic, b.ListPic) && a.Marker.LayoutEqual(b.Marker) && a.HeightFits == b.HeightFits && a.HeightFills == b.HeightFills && (a.Behind == nil) == (b.Behind == nil) && a.Behind.LayoutEqual(b.Behind) && a.TextOverflow == b.TextOverflow && a.Overflow == b.Overflow && a.Bars == b.Bars && (a.Filters == nil) == (b.Filters == nil) && a.Masked() == b.Masked() && (a.Backdrop == nil) == (b.Backdrop == nil) && a.ScrollY == b.ScrollY && a.LineClamp == b.LineClamp &&
 		a.FlexDirection == b.FlexDirection && a.FlexWrap == b.FlexWrap &&
@@ -2027,6 +2028,11 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	if has(propShapeMargin) {
 		if l, ok := parseLen(strVal(propShapeMargin)); ok {
 			st.ShapeMargin = l
+		}
+	}
+	if has(propBaselineSource) {
+		if v := strings.ToLower(strings.TrimSpace(strVal(propBaselineSource))); v == "first" || v == "last" {
+			st.BaselineSource = v
 		}
 	}
 	if has(propBoxDecorationBreak) {
