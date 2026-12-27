@@ -615,6 +615,9 @@ func (st *Style) zoomedText(prop string, used *Used) string {
 		case "border-" + name + "-style":
 			return st.BorderStyles[i].String()
 		case "border-" + name + "-color":
+			if st.carved>>i&1 != 0 {
+				return st.ink()
+			}
 			return st.colorText(borderColorProps[i], st.BorderColors[i])
 		}
 	}

@@ -27,6 +27,7 @@ type trace struct {
 	lazy   bool // name is read again when the stack is first read
 	msg    string
 	sites  []callSite
+	led    *Chain // to the call, if somebody wants to know
 	val    V
 	done   bool
 }
@@ -523,7 +524,7 @@ func (t *trace) stackTrace() *trace { return t }
 
 // addStack gives o its stack property.
 func (iso *Isolate) addStack(o *value.Object, header string, sites []callSite) {
-	t := &trace{header: header, sites: sites}
+	t := &trace{header: header, sites: sites, led: iso.LedHere()}
 	if o.Data == nil {
 		o.Data = t
 		o.Define("stack", value.FromAccessor(iso.stackAccessor()), value.Configurable|value.AccessorProp)
@@ -633,7 +634,7 @@ func (iso *Isolate) installErrors() {
 				sites = iso.capture(limit, 1, skip)
 			}
 			if limit >= 0 {
-				o.Data = &trace{sites: sites}
+				o.Data = &trace{sites: sites, led: iso.LedHere()}
 				o.Define("stack", value.FromAccessor(iso.stackAccessor()), value.Configurable|value.AccessorProp)
 			}
 			if m := arg(a, msgAt); m.Kind() != kindUndef {
@@ -724,7 +725,7 @@ func (iso *Isolate) installErrors() {
 		if err != nil {
 			header = ignition.Describe(o)
 		}
-		t := &trace{header: header, sites: iso.capture(limit, drop, skip)}
+		t := &trace{header: header, sites: iso.capture(limit, drop, skip), led: iso.LedHere()}
 		// The trace belongs to the property, so that objects with other data
 		// can have one as well.
 		owner := func(this V) bool {

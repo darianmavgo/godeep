@@ -418,12 +418,76 @@ func (a *styles) applyForced(p *content.Page, n *dom.Node) {
 	}
 }
 
+func (a *styles) forceStarting(c *Call) (any, error) {
+	var in struct {
+		NodeID int
+		Forced bool
+	}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	n, part, err := a.styled(in.NodeID)
+	if err != nil {
+		return nil, err
+	}
+	was := a.starting[n]
+	if slices.Contains(was, part) == in.Forced {
+		return nil, nil
+	}
+	now := slices.DeleteFunc(slices.Clone(was), func(s string) bool { return s == part })
+	if in.Forced {
+		now = append(now, part)
+	}
+	if a.starting[n] = now; len(now) == 0 {
+		delete(a.starting, n)
+	}
+	a.p.ForceStarting(n, now)
+	return nil, nil
+}
+
+func (a *styles) forcePlace(c *Call) (any, error) {
+	var in struct {
+		NodeID int
+		Index  *int
+	}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	n, part, err := a.styled(in.NodeID)
+	if err != nil {
+		return nil, err
+	}
+	if in.Index != nil && *in.Index < 0 {
+		return nil, invalid("Index must be non-negative")
+	}
+	at := -1
+	if in.Index != nil {
+		at = *in.Index
+	}
+	if part != "" || n.PlacedAt() == at {
+		return nil, nil
+	}
+	if a.placed[n] = true; at < 0 {
+		delete(a.placed, n)
+	}
+	a.p.ForcePlace(n, at)
+	return nil, nil
+}
+
 // restore ends the forced states.
 func (a *styles) restore() {
 	if a.s.page == nil {
 		return
 	}
 	l := a.forced
+	for n := range a.placed {
+		a.pageOf(n).ForcePlace(n, -1)
+	}
+	a.placed = map[*dom.Node]bool{}
+	for n := range a.starting {
+		a.pageOf(n).ForceStarting(n, nil)
+	}
+	a.starting = map[*dom.Node][]string{}
 	a.forced = map[*dom.Node][]string{}
 	for n := range l {
 		a.applyForced(a.pageOf(n), n)

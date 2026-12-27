@@ -291,7 +291,7 @@ func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
 			}
 		}
 		return true
-	case "link", "any-link":
+	case "link", "any-link", "-webkit-any-link":
 		return (n.Tag == "a" || n.Tag == "area") && n.HasAttr("href")
 	case "checked":
 		return n.Tag == "input" && n.HasAttr("checked") || n.Tag == "option" && n.HasAttr("selected")

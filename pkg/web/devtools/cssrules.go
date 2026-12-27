@@ -262,6 +262,8 @@ func (a *styles) around(o *openSheet, r *css.SourceRule, out obj) {
 			scopes, types = append(scopes, at), append(types, "ScopeRule")
 		case "starting-style":
 			delete(at, "text")
+			name := css.Span{From: up.Head.From, To: len(strings.TrimRight(o.Text[:up.Head.From], " \t\r\n\f"))} // as Chromium has it: to the end of the word
+			at["range"] = o.at(name)
 			starts, types = append(starts, at), append(types, "StartingStyleRule")
 		case "container":
 			containers, types = append(containers, container(at, text)), append(types, "ContainerRule")
@@ -506,7 +508,13 @@ func (a *styles) matched(c *Call) (any, error) {
 	}
 	out["cssKeyframesRules"] = a.keyframes(value("animation-name"))
 	out["cssPropertyRules"], out["cssPropertyRegistrations"] = a.properties(), []obj{}
-	if tries := a.tries(value("position-try-fallbacks")); len(tries) > 0 {
+	at := 0
+	if part == "" {
+		if at = p.PlaceOf(n); at > 0 {
+			out["activePositionFallbackIndex"] = at - 1
+		}
+	}
+	if tries := a.tries(value("position-try-fallbacks"), at); len(tries) > 0 {
 		out["cssPositionTryRules"] = tries
 	}
 	out["cssAtRules"] = a.atRules(value)
@@ -601,13 +609,16 @@ func (a *styles) property(o *openSheet, r *css.SourceRule) obj {
 	return obj{"origin": o.origin, "styleSheetId": o.id, "propertyName": headValue(o, r, r.Head.Of(o.Text)), "style": described(o, r)}
 }
 
-func (a *styles) tries(fallbacks string) (out []obj) {
-	for _, name := range strings.FieldsFunc(fallbacks, func(r rune) bool { return r == ',' || r == ' ' }) {
-		if !strings.HasPrefix(name, "--") {
+func (a *styles) tries(fallbacks string, at int) (out []obj) {
+	for i, one := range strings.Split(fallbacks, ",") {
+		words := strings.Fields(one)
+		j := slices.IndexFunc(words, func(w string) bool { return strings.HasPrefix(w, "--") })
+		if j < 0 {
 			continue
 		}
+		name := words[j]
 		if o, r := a.find("position-try", func(head string) bool { return head == name }); r != nil {
-			out = append(out, obj{"origin": o.origin, "styleSheetId": o.id, "name": headValue(o, r, name), "style": ruleStyle(o, r), "active": false})
+			out = append(out, obj{"origin": o.origin, "styleSheetId": o.id, "name": headValue(o, r, name), "style": ruleStyle(o, r), "active": i+1 == at})
 		}
 	}
 	return out

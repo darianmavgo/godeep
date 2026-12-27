@@ -140,6 +140,7 @@ type Isolate struct {
 	lastHidden   int
 	asks         atomic.Uint32 // see Ask
 	dbg          *Debugger     // nil unless somebody debugs
+	chains       *chains       // nil unless somebody wants them
 	onAsk        map[Ask]func(Ctx) error
 	Console      []string
 	OSRCount     int

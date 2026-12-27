@@ -60,7 +60,7 @@ var systemColors = map[string]uint32{
 	"scrollbar": 0xffffff, "threeddarkshadow": 0x000000, "threedface": 0xf0f0f0, "threedhighlight": 0x000000,
 	"threedlightshadow": 0x000000, "threedshadow": 0x000000, "window": 0xffffff, "windowframe": 0x000000,
 	"selecteditem": 0x1967d2, "selecteditemtext": 0xffffff, "accentcolor": 0x0075ff, "accentcolortext": 0xffffff,
-	"activetext": 0xff0000, "windowtext": 0x000000, "canvas": 0xffffff, "canvastext": 0x000000, "linktext": 0x0066cc, "visitedtext": 0x551a8b,
+	"activetext": 0xff0000, "windowtext": 0x000000, "canvas": 0xffffff, "canvastext": 0x000000, "linktext": 0x0066cc, "visitedtext": 0x551a8b, "-webkit-link": 0x0000ee, "-webkit-activelink": 0xff0000,
 	"buttonborder": 0x000000, "field": 0xffffff, "fieldtext": 0x000000, "mark": 0xffff00, "marktext": 0x000000,
 }
 
@@ -71,7 +71,7 @@ var darkSystemColors = map[string]uint32{
 	"window": 0x121212, "windowtext": 0xffffff,
 	"field": 0x3b3b3b, "fieldtext": 0xffffff,
 	"buttonface": 0x6b6b6b, "buttontext": 0xffffff, "buttonborder": 0xffffff, "threedface": 0x6b6b6b,
-	"linktext": 0x9e9eff, "visitedtext": 0xd0adf0,
+	"linktext": 0x9e9eff, "visitedtext": 0xd0adf0, "-webkit-link": 0x9e9eff, "-webkit-activelink": 0xff9e9e,
 	"graytext": 0x808080, "highlight": 0x1967d2, "highlighttext": 0xffffff,
 	"mark": 0xffff00, "marktext": 0x000000,
 }
