@@ -336,6 +336,7 @@
     get totalJSHeapSize() { return 10000000; }
     get jsHeapSizeLimit() { return 2172649472; }
   }
+  Object.defineProperty(MemoryInfo.prototype, Symbol.toStringTag, { value: "MemoryInfo", configurable: true });
   const memory = Object.create(MemoryInfo.prototype);
   class EventCounts {
     constructor() { throw illegal(); }
