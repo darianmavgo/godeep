@@ -414,3 +414,24 @@ func TestTargetConsole(t *testing.T) {
 		t.Error("evaluated in the worker:", got)
 	}
 }
+
+func (t *tab) Front() { t.fronted.Add(1) }
+
+func TestTargetActivate(t *testing.T) {
+	at := site(t, map[string]string{"/": `<title>One</title><script>1</script>`, "/w.js": `1`})
+	b := newTab(t, at+"/")
+	c := connectTargets(t, b)
+	c.call("", "Target.setAutoAttach", attachAll)
+	c.eval(`w = new Worker("/w.js"); 0`)
+	w := c.attached("", "worker")
+	for _, s := range []struct {
+		id    string
+		fails bool
+		front int32
+	}{{c.s.FrameID(), false, 1}, {w.Info.TargetID, false, 1}, {"none", true, 1}} {
+		m := c.call("", "Target.activateTarget", `{"targetId":"`+s.id+`"}`)
+		if (m.Error != nil) != s.fails || b.fronted.Load() != s.front {
+			t.Errorf("%s: error %v, brought to the front %d times", s.id, m.Error, b.fronted.Load())
+		}
+	}
+}

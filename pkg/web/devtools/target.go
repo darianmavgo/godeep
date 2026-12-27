@@ -68,6 +68,7 @@ func newTargets(s *Session) Part {
 			"setAutoAttach":      t.setAutoAttach,
 			"setDiscoverTargets": t.setDiscover,
 			"getTargetInfo":      t.info,
+			"activateTarget":     t.activate,
 			"getTargets":         t.all,
 			"detachFromTarget":   t.detachFrom,
 			"setRemoteLocations": func(*Call) (any, error) { return nil, nil },
@@ -76,6 +77,9 @@ func newTargets(s *Session) Part {
 		Close: t.close,
 	}
 }
+
+// Fronter is a Target that can be brought to the front. Any goroutine may call it.
+type Fronter interface{ Front() }
 
 var notAllowed = &Error{Code: serverError, Message: "Not allowed"}
 
@@ -320,6 +324,33 @@ func (t *targets) info(c *Call) (any, error) {
 		}
 	}
 	return nil, &Error{Code: invalidParams, Message: "No target with given id found"}
+}
+
+// activate shows the tab. Workers have nothing to show, which is no error.
+func (t *targets) activate(c *Call) (any, error) {
+	if _, err := t.info(c); err != nil {
+		return nil, err
+	}
+	var in struct {
+		Target string `json:"targetId"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	if f, ok := t.s.root.target.(Fronter); ok && !t.alone() && t.shows(in.Target) {
+		f.Front()
+	}
+	return nil, nil
+}
+
+// shows reports whether a target is a page or a frame, and not a worker.
+func (t *targets) shows(id string) bool {
+	for _, m := range t.there() {
+		if m["targetId"] == id {
+			return m["type"] == "page" || m["type"] == "iframe"
+		}
+	}
+	return id == t.s.FrameID()
 }
 
 func (t *targets) all(c *Call) (any, error) {

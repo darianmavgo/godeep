@@ -185,6 +185,17 @@ func TestToolsWindow(t *testing.T) {
 	if got, want := opened[0].Title(), "DevTools - "+strings.TrimPrefix(srv.URL, "http://")+"/one"; got != want {
 		t.Errorf("the title is %q, not %q", got, want)
 	}
+	raised := 0
+	r.win.opt.Raise = func() { raised++ }
+	r.win.openTab(srv.URL+"/two", true)
+	r.run()
+	tools.front.Session.Receive([]byte(`{"id":900001,"method":"Target.activateTarget","params":{"targetId":"` + tools.front.Session.FrameID() + `"}}`))
+	for range 20 {
+		r.run()
+	}
+	if r.win.tab() != tab || raised != 1 {
+		t.Errorf("the tab isn't brought to the front: raised %d times", raised)
+	}
 	if tools.tab.viewSize != image.Pt(640, 640) || tab.viewSize != whole {
 		t.Errorf("the tools have %v, and the page %v of %v", tools.tab.viewSize, tab.viewSize, whole)
 	}

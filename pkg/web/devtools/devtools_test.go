@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -31,6 +32,7 @@ type tab struct {
 	watch   fetch.Watch
 	watched bool // the client asked for it
 	ctx     context.Context
+	fronted atomic.Int32
 }
 
 func (t *tab) Do(fn func(*content.Page)) {
