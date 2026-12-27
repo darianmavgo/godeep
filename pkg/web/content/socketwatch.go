@@ -64,16 +64,22 @@ func (p *Page) WatchSockets(early bool, fn func(SocketEvent)) (stop func()) {
 	}
 }
 
-// tellSocket tells those that watch p, or the page around it, of e.
+// tellSocket tells those that watch p, or the page around it, of e. The sockets of a
+// worker or of a frame of another site are told only there once tools are attached to it.
 func (p *Page) tellSocket(e SocketEvent) {
 	if p == nil {
 		return
 	}
-	if p.boss != nil || p.hosts != nil {
+	of := p.inspected
+	if p.self != nil {
+		of = p.self.target
+	}
+	own := of != nil && of.used()
+	if !own && (p.boss != nil || p.hosts != nil) {
 		p.tells().tellSocket(e)
 		return
 	}
-	if p.onSocket != nil {
+	if !own && p.onSocket != nil {
 		p.onSocket(e)
 		return
 	}

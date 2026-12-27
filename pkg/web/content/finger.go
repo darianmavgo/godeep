@@ -18,8 +18,9 @@ import (
 // detector). Two of them pinch (pinch.go).
 
 const (
-	fingerSlop = 8                      // CSS pixels that a finger may move and still tap
-	fingerLong = 500 * time.Millisecond // one that stays longer doesn't tap
+	fingerSlop = 15                     // CSS pixels that a finger may move and still tap
+	mouseSlop  = 8                      // the same for the mouse on an emulated device
+	fingerLong = 500 * time.Millisecond // that mouse doesn't tap if it stays longer
 )
 
 // Finger is where a finger is in the document, and what the glass feels of it.
@@ -29,6 +30,14 @@ type Finger struct {
 	RadiusX, RadiusY float64
 	Angle, Force     float64
 	When             time.Time // when it did that; now if zero
+	mouse            bool
+}
+
+func (f Finger) slop() float64 {
+	if f.mouse {
+		return mouseSlop
+	}
+	return fingerSlop
 }
 
 func orNow(t time.Time) time.Time {
@@ -40,7 +49,7 @@ func orNow(t time.Time) time.Time {
 
 // theMouse is the finger that the mouse is.
 func theMouse(docX, docY float64) Finger {
-	return Finger{X: docX, Y: docY, RadiusX: 11.5, RadiusY: 11.5, Force: 1}
+	return Finger{X: docX, Y: docY, RadiusX: 11.5, RadiusY: 11.5, Force: 1, mouse: true}
 }
 
 type finger struct {
@@ -56,6 +65,7 @@ type finger struct {
 	still        bool // touch-action keeps it from scrolling
 	refused      bool // a script has, for the tap too
 	sure         bool // scripts can still keep it from scrolling
+	path         []fingerAt
 }
 
 // now is f where it is in the document, which may have scrolled under it.
@@ -131,7 +141,12 @@ func (p *Page) FingerDown(at Finger, currentFocus *dom.Node) (res ClickResult) {
 	}
 	p.touched()
 	p.usedHere()
+	held := p.fling != nil // the finger stops it, and does no more than that
+	p.fling = nil
 	if res, took := p.fingerDown(at); took || p.press.held {
+		if f := p.fingers[at.ID]; f != nil && held {
+			f.many = true
+		}
 		return res
 	}
 	put(fingerIn{})
@@ -173,7 +188,7 @@ func (p *Page) FingersMove(l []Finger) (res ClickResult) {
 }
 
 // FingerUp lifts the finger with an ID, at when or now. That is a tap if it hasn't
-// moved and wasn't there for long.
+// moved.
 func (p *Page) FingerUp(id int, when time.Time, currentFocus *dom.Node) (res ClickResult) {
 	if p == nil || p.Doc == nil {
 		return res
@@ -252,6 +267,7 @@ func (p *Page) fingerDown(at Finger) (res ClickResult, took bool) {
 		p.press = press{held: true, target: target, finger: f}
 		p.setActive(target)
 	}
+	f.note(f.since)
 	p.fingers[at.ID] = f
 	p.spread()
 	if p.JSDOM != nil {
@@ -287,12 +303,13 @@ func (p *Page) fingersMove(l []Finger) bool {
 		x, y := at.X-p.scrollX, at.Y-p.scrollY
 		byX, byY = f.atX-x, f.atY-y
 		f.Finger, f.atX, f.atY = at, x, y
-		if !f.far && math.Hypot(x-f.fromX, y-f.fromY) > fingerSlop {
+		f.note(orNow(at.When))
+		if !f.far && math.Hypot(x-f.fromX, y-f.fromY) > f.slop() {
 			f.far, first = true, true
 			byX, byY = f.fromX-x, f.fromY-y
 			p.setActive(nil)
 		}
-		far = far || f.far
+		far = far || f.far || len(p.fingers) > 1 // Chromium holds back only the moves of a single one
 		sure = sure && f.sure && !f.scrolls
 		under, id := p.under(at.X, at.Y), 0
 		if under != nil && p.JSDOM != nil {
@@ -331,7 +348,7 @@ func (p *Page) fingerScrolls(f *finger, byX, byY float64, first, stopped bool, i
 	if f.scrolls && !p.fingerPinches(f, g, first) && (first || byX != 0 || byY != 0) {
 		defer f.stays(p, g)
 		if far := math.Hypot(byX, byY); first && far > 0 {
-			byX, byY = byX*(far-fingerSlop)/far, byY*(far-fingerSlop)/far
+			byX, byY = byX*(far-f.slop())/far, byY*(far-f.slop())/far
 		}
 		p.pan(f, byX, byY)
 	}
@@ -401,7 +418,7 @@ func (p *Page) fingerUp(docX, docY float64, currentFocus *dom.Node) (res ClickRe
 }
 
 func (p *Page) liftFinger(f *finger, when time.Time, currentFocus *dom.Node) (res ClickResult) {
-	long := orNow(when).Sub(f.since) > fingerLong
+	long := f.mouse && orNow(when).Sub(f.since) > fingerLong
 	delete(p.fingers, f.ID)
 	p.spread()
 	if p.press.finger == f {
@@ -409,6 +426,9 @@ func (p *Page) liftFinger(f *finger, when time.Time, currentFocus *dom.Node) (re
 		p.setActive(nil)
 	}
 	res.Handled, res.Changed = true, true
+	if f.scrolls {
+		p.startFling(f, orNow(when))
+	}
 	stopped := p.fingerCall("__touchUp", p.fingerInit(f.target, f.now(p), 0), f.sure)
 	p.ConsumeDOMChanged()
 	if p.consumePending(&res) || f.far || f.many || f.refused || stopped || long {

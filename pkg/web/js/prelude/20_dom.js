@@ -828,6 +828,7 @@
   // disabled, as they were last told.
   let formClasses = 0; // definitions with formAssociated
   const fields = new Set(); // those in the page, in a form or disabled
+  const named = new Set(); // those of them with an attribute form, which any change of the page may matter to
   // settle tells el of its form and of being disabled, if that is new. within
   // is what el was taken out with.
   function settleField(el, within) {
@@ -835,6 +836,7 @@
     if (form !== (e.form ?? null)) { e.form = form; if (def.formAssociatedCallback) react(el, def.formAssociatedCallback, [form]); }
     if (off !== !!e.off) { e.off = off; if (def.formDisabledCallback) react(el, def.formDisabledCallback, [off]); }
     if (form || off || rawD("isConnected", el[ID])) fields.add(el); else fields.delete(el);
+    if (fields.has(el) && rawD("hasAttr", el[ID], "form")) named.add(el); else named.delete(el);
   }
   // settleIn settles what is in node, which has moved, and the others that
   // this may matter to. within: it was taken out.
@@ -855,9 +857,20 @@
     else if (name === "disabled" && el[LN] === "fieldset") settleIn(el, false);
   }
   function settleOthers(all) {
-    if (!fields.size) return;
+    const els = all ? fields : named;
+    if (!els.size) return;
     const begun = begin();
-    for (const e of [...fields]) if (all || rawD("hasAttr", e[ID], "form")) settleField(e, null);
+    for (const e of [...els]) settleField(e, null);
+    finish(begun);
+  }
+  // settleCame settles what "fieldsIn" gave of a node before it was put in.
+  function settleCame(l) {
+    const begun = begin();
+    if (l) for (let i = 1; i < l.length; i += 3) {
+      const e = wrapKnown(l[i], 1, tagOf(l[i + 1]), l[i + 2]);
+      if (e[DEF]?.form) settleField(e, null);
+    }
+    settleOthers(l !== null && l[0]);
     finish(begun);
   }
   function arrivedAll(els, i) {
@@ -1195,7 +1208,7 @@
       const media = onMedia !== null && (c[LN] === "source" || c[LN] === "track") && c[NS] === "", from = media ? c.parentNode : null;
       if (from && plays(from)) onMedia(from, "-child", c);
       const choice = c[LN] === "img" || c[LN] === "source" ? c.parentNode : null;
-      const m = moving(c);
+      const m = moving(c), came = formClasses ? rawD("fieldsIn", c[ID]) : null;
       const res = call("insert", checkNode(this), c[ID], idOf(ref), registry.size > 0);
       if (choice !== null && choice !== this && choice[LN] === "picture") inPicture(choice, c);
       if (this[LN] === "picture") inPicture(this, c);
@@ -1211,7 +1224,7 @@
         if (typeof res !== "number") arrived(res, 1);
         if (this[LN] === "script") startLate(this);
       } else if (m) joinedThere(m.els);
-      if (formClasses) settleIn(c[NT] === 11 ? this : c, false);
+      if (formClasses) settleCame(came);
       if (choicesDue !== null) showChoices();
       finish(begun);
       return c;
@@ -1254,7 +1267,7 @@
       if (who && nextSib === n) nextSib = n.nextSibling;
       const oldWasConnected = old[NT] === 1 && rawD("isConnected", old[ID]);
       const wasConnected = !frag && n !== old && n[NT] === 1 && rawD("isConnected", n[ID]);
-      const m = moving(n);
+      const m = moving(n), came = formClasses ? rawD("fieldsIn", n[ID]) : null;
       call("replace", checkNode(this), n[ID], old[ID]);
       if (this[LN] === "picture") { inPicture(this, old); inPicture(this, n); }
       const begun = begin();
@@ -1267,7 +1280,7 @@
       if (rawD("connected", checkNode(this))) {
         if (frag) for (const k of fragKids) connected(k); else connected(n);
       }
-      if (formClasses) { if (!oldWasConnected && old !== n) settleIn(old, true); settleIn(frag ? this : n, false); }
+      if (formClasses) { if (!oldWasConnected && old !== n) settleIn(old, true); settleCame(came); }
       if (choicesDue !== null) showChoices();
       finish(begun);
       return old;

@@ -126,6 +126,7 @@ type highlightConfig struct {
 	FlexContainerHighlightConfig                                  *flexConfig
 	FlexItemHighlightConfig                                       *flexItemConfig
 	ContainerQueryContainerHighlightConfig                        *containerConfig
+	ImcbHighlightConfig                                           *heldConfig
 }
 
 // The configs of the commands that are for tests.
@@ -144,7 +145,7 @@ func testHighlight() *highlightConfig {
 	line, box := &lineStyle{Color: at(255, 0, 0)}, &boxStyle{at(255, 0, 0), at(255, 0, 0)}
 	return &highlightConfig{
 		ContentColor: at(255, 0, 0), outline: at(128, 0, 0), PaddingColor: at(0, 255, 0), BorderColor: at(0, 0, 255), MarginColor: at(255, 255, 255),
-		ShowInfo: true, ShowRulers: true, ShowExtensionLines: true,
+		ShapeColor: at(0, 0, 0), ShapeMarginColor: at(128, 128, 128), ShowInfo: true, ShowRulers: true, ShowExtensionLines: true,
 		GridHighlightConfig: testGrid(), FlexContainerHighlightConfig: &flexConfig{
 			ContainerBorder: line, LineSeparator: line, ItemSeparator: line, CrossAlignment: line,
 			MainDistributedSpace: box, CrossDistributedSpace: box, RowGapSpace: box, ColumnGapSpace: box,
@@ -231,6 +232,11 @@ func (h highlighter) node(n *dom.Node, c *highlightConfig, info bool) obj {
 	if p == nil {
 		return out
 	}
+	if _, shape, around, ok := h.shape(n); ok {
+		if paths = append(paths, obj{"path": shape, "fillColor": c.ShapeColor.text()}); around != nil {
+			paths = append(paths, obj{"path": around, "fillColor": c.ShapeMarginColor.text()})
+		}
+	}
 	of, tag := PseudoOf(n)
 	if info && (n.Type == dom.TypeElement || n.Type == dom.TypeText) {
 		o := h.info(p, n, of, tag)
@@ -241,6 +247,13 @@ func (h highlighter) node(n *dom.Node, c *highlightConfig, info bool) obj {
 		out["elementInfo"] = o
 	}
 	if n.NS != "" && n.Type == dom.TypeElement && p.BoxName(n) != "LayoutSVGRoot" {
+		if l, _, _, _, _ := h.t.wordQuads(n); l != nil {
+			for _, q := range l {
+				h.larger(&q)
+				paths = append(paths, aPath(q, c.ContentColor, c.outline, ""))
+			}
+			return out
+		}
 		if q, ok := h.drawn(p, n); ok {
 			paths = append(paths, aPath(q, c.ContentColor, c.outline, ""))
 		}
@@ -274,6 +287,11 @@ func (h highlighter) node(n *dom.Node, c *highlightConfig, info bool) obj {
 	if c.ContainerQueryContainerHighlightConfig != nil {
 		if o := h.container(n, c.ContainerQueryContainerHighlightConfig); o != nil {
 			out["containerQueryInfo"] = []obj{o}
+		}
+	}
+	if c.ImcbHighlightConfig != nil {
+		if o := h.heldBy(n, c.ImcbHighlightConfig); o != nil {
+			out["imcbInfo"] = []obj{o}
 		}
 	}
 	return out
@@ -318,6 +336,8 @@ func (h highlighter) info(p *content.Page, n, of *dom.Node, tag string) obj {
 	if x, y, w, ht, ok := p.Rect(n); ok {
 		width, height = w, ht
 		_, _ = x, y
+	} else if l, _, _, _, _ := h.t.wordQuads(n); l != nil {
+		width, height = extent(l)
 	} else if q, _, ok := p.DrawnQuad(n); ok {
 		width = max(q[0], q[2], q[4], q[6]) - min(q[0], q[2], q[4], q[6])
 		height = max(q[1], q[3], q[5], q[7]) - min(q[1], q[3], q[5], q[7])

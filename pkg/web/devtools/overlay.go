@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/css"
@@ -37,8 +38,9 @@ type Overlay struct {
 	tool   *tool        // that shows now
 	mode   string       // of setInspectMode
 	config *highlightConfig
-	paused string // the message, while the debugger holds the page
-	size   bool   // setShowViewportSizeOnResize
+	paused string      // the message, while the debugger holds the page
+	deaf   func()      // ends listening for a new size of the page
+	sized  *time.Timer // hides the size again
 	stays  staying
 
 	hovered *dom.Node // while one is chosen
@@ -153,6 +155,7 @@ func (o *Overlay) enable(*Call) (any, error) {
 
 func (o *Overlay) disable() {
 	was := o.tool != nil
+	o.unsize()
 	o.s.pausedFor.Store("")
 	*o = Overlay{s: o.s, scale: o.scale, draws: o.draws}
 	o.draws.close()
@@ -421,8 +424,50 @@ func (o *Overlay) setSize(c *Call) (any, error) {
 	if err := c.Bind(&in); err != nil {
 		return nil, err
 	}
-	o.size = in.Show
+	if o.unsize(); in.Show {
+		o.deaf = o.s.target.Watch().Listen(func(step any) {
+			if t, ok := step.(*content.FrameStep); ok && t.Event == "frameResized" {
+				o.s.give(func(p *content.Page) {
+					if p == t.Of {
+						o.showSize()
+					}
+				}, false)
+			}
+		})
+	}
 	return nil, nil
+}
+
+// showSize shows how large the page is now, for a second after the last change.
+func (o *Overlay) showSize() {
+	if !o.on || o.deaf == nil {
+		return
+	}
+	_ = o.show(&tool{page: "viewportSize", draw: func() { o.draws.do("drawViewSize", "") }})
+	if o.sized != nil {
+		o.sized.Stop()
+	}
+	var mine *time.Timer
+	mine = time.AfterFunc(time.Second, func() {
+		o.s.give(func(*content.Page) {
+			if o.sized == mine {
+				o.sized = nil
+				o.pick()
+			}
+		}, false)
+	})
+	o.sized = mine
+}
+
+func (o *Overlay) unsize() {
+	if o.deaf != nil {
+		o.deaf()
+		o.deaf = nil
+	}
+	if o.sized != nil {
+		o.sized.Stop()
+		o.sized = nil
+	}
 }
 
 func (o *Overlay) setControls(c *Call) (any, error) {

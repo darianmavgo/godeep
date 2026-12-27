@@ -45,6 +45,7 @@ function now(){return [v.scale,v.width,v.height,v.offsetLeft,v.offsetTop,v.pageT
 			p.Tick()
 		}
 		at(x, y)
+		time.Sleep(flingStops + 10*time.Millisecond) // it rests, and flings nothing
 		p.Release(0, 0, nil)
 		p.Glass = nil
 		time.Sleep(scrollRest + 20*time.Millisecond)

@@ -381,6 +381,7 @@ type Source struct {
 	// EvalOrigin is "eval at f (file:line:col)" for code made by eval.
 	EvalOrigin string
 	FromEval   bool
+	Typed      bool             // in the tools, for a function that has stopped
 	Realm      *value.Intrinsics // see value.Function
 	Blocks     *ast.Blocks       // of Text, if its blocks are counted
 	Internal   bool              // a script of the host, not of the page: hidden from stack traces

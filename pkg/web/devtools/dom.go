@@ -85,11 +85,13 @@ func newTree(s *Session) Part {
 	}
 }
 
-func (d *tree) page(*content.Page) {
+func (d *tree) page(p *content.Page) {
 	d.searches = nil
 	d.t.past = history{}
 	d.t.forget()
-	if d.t.on {
+	// Not while there is no page: the frontend would ask for its document, and never again
+	// after the error.
+	if d.t.on && p != nil {
 		d.s.Event("DOM.documentUpdated", nil)
 	}
 }

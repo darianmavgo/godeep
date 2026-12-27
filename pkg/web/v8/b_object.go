@@ -809,8 +809,8 @@ func (iso *Isolate) createFunction(async, gen bool, def *value.Object) value.Nat
 		}
 		prog, err := ast.ParseFunctionWith(strings.Join(parts, ","), body, async, gen, iso.parseOptions())
 		if err != nil {
-			iso.mistaken("(function anonymous("+strings.Join(parts, ",")+"\n) {\n"+body+"\n})", "", 0, 0, false)
-			return V{}, iso.syntaxError(err, "")
+			src := iso.mistaken("(function anonymous("+strings.Join(parts, ",")+"\n) {\n"+body+"\n})", "", 0, 0, false)
+			return V{}, iso.syntaxErrorIn(err, "", src)
 		}
 		ba := ignition.CompileFunction(prog)
 		opts := iso.parseOptions()

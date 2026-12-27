@@ -234,7 +234,7 @@ type Page struct {
 	Styles            map[*dom.Node]*css.Style
 	Replaced          map[*dom.Node]image.Image
 	parked            byNode[image.Image] // of elements outside the document
-	hadImages         sync.Map            // the names in the image cache of the pictures that the page has loaded
+	hadImages         sync.Map            // by address (imageKey), the hashes of the pictures that the page has loaded
 	loadHolds         int                 // see holdLoad
 	loaded            bool
 	press             press
@@ -351,6 +351,7 @@ type Page struct {
 	fontMu              sync.Mutex
 	fontsIn             []func()             // the fonts that came, to take on the page's goroutine; guarded by fontMu
 	passwordsSeen       byNode[bool]         // see passwordNotes
+	formsThere          bool                 // see FormsThere
 	fontFiles           map[string]*fontFile // by address; guarded by fontMu
 	onUpdate            func()               // calls updated; nil without Options.OnUpdate
 	update              func()               // Options.OnUpdate
@@ -478,8 +479,10 @@ type Page struct {
 	emu                 emulated // see Emulate
 	shownAs             atomic.Pointer[shownAs]
 	tapping             bool            // see fingerUp
+	PointerType         string          // what scripts take the mouse for, if not for one
 	fingers             map[int]*finger // that are down, by their IDs
 	fingersIn           map[int]fingerIn
+	fling               *fling // of the last one
 	shownBy             shownBy
 	resized             bool // its scripts are still to hear of a new size
 	viewportH           float64
@@ -602,6 +605,7 @@ type Page struct {
 
 	forFrame    *frame // that it is for, in the page around; see engines.go
 	frameOf     *Page
+	numbers     *v8.Numbers // of the scripts here and in the frames
 	engineWatch []*func(sub *Page, came bool)
 	frameSaid   []*js.Message
 }
@@ -1507,6 +1511,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	} else {
 		out.logLoad("parsed")
 		out.logLoad("DOMContentLoaded")
+		out.formsCome()
 		out.logLoad("load")
 		out.take(func() {
 			out.loaded = true // a runtime may come yet: from the console
@@ -1727,6 +1732,9 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		if errors.Is(err, fetch.ErrCORS) {
 			p.refused(err, dest, meta.URL)
 		}
+		if dest == "script" && !from.module && res != nil && res.Header != nil && statusOf(err) != 0 && !runnable(res.Header) {
+			err = refuseScript(res, err)
+		}
 		if dest == "style" && from.sheetAt.file != "" && ctx.Err() == nil {
 			i := Issue{Sheet: err, In: p, By: from.sheetAt, URL: meta.URL}
 			if i.By.line == 0 { // a script has made the element
@@ -1743,11 +1751,11 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	}
 	if dest == "script" && from.module && res.Header != nil {
 		if err := moduleType(from.kind, fetch.ContentType(res.Header)); err != nil {
-			p.AddConsole("error", err.Error())
+			p.noteEntry(ConsoleEntry{Source: FromJavaScript, Level: "error", Text: err.Error(), URL: res.URL, Request: res.Request})
 			return nil, meta, err
 		}
 	} else if dest == "script" && res.Header != nil && abs.Scheme != "blob" && !runnable(res.Header) {
-		return nil, meta, fmt.Errorf("script %s: refused, its type is %q", abs, fetch.ContentType(res.Header))
+		return nil, meta, refuseScript(res, fmt.Errorf("script %s: refused, its type is %q", abs, fetch.ContentType(res.Header)))
 	}
 	if dest == "style" && res.Header != nil && (abs.Scheme == "http" || abs.Scheme == "https") {
 		final, uerr := url.Parse(res.URL)

@@ -1,0 +1,370 @@
+=== DOM.enable
+{"result":{}}
+=== Overlay.enable
+{"result":{}}
+=== DOM.getBoxModel {"nodeId":"$#plain"}
+{
+ result: {
+  model: {
+   border: [20,22,123.390625,22,123.390625,44,20,44]
+   content: [20,22,123.390625,22,123.390625,44,20,44]
+   height: 34
+   margin: [20,22,123.390625,22,123.390625,44,20,44]
+   padding: [20,22,123.390625,22,123.390625,44,20,44]
+   width: 113
+  }
+ }
+}
+=== DOM.getContentQuads {"nodeId":"$#plain"}
+{"result":{"quads":[[20,22,123.390625,22,123.390625,44,20,44]]}}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#plain"}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "generic"
+    idValue: "plain"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutSVGText"
+    nodeHeight: "22"
+    nodeWidth: "103.391"
+    showAccessibilityInfo: true
+    tagName: "text"
+   }
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",20,22,"L",123.390625,22,"L",123.390625,44,"L",20,44,"Z"]
+    }
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== DOM.getBoxModel {"nodeId":"$#mid"}
+{
+ result: {
+  model: {
+   border: [119.9375,48,300.0625,48,300.0625,81,119.9375,81]
+   content: [119.9375,48,300.0625,48,300.0625,81,119.9375,81]
+   height: 71
+   margin: [119.9375,48,300.0625,48,300.0625,81,119.9375,81]
+   padding: [119.9375,48,300.0625,48,300.0625,81,119.9375,81]
+   width: 290
+  }
+ }
+}
+=== DOM.getContentQuads {"nodeId":"$#mid"}
+{"result":{"quads":[[119.9375,48,300.0625,48,300.0625,81,119.9375,81]]}}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#mid"}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "generic"
+    idValue: "mid"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutSVGText"
+    nodeHeight: "33"
+    nodeWidth: "180.125"
+    showAccessibilityInfo: true
+    tagName: "text"
+   }
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",119.9375,48,"L",300.0625,48,"L",300.0625,81,"L",119.9375,81,"Z"]
+    }
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== DOM.getBoxModel {"nodeId":"$#span"}
+{
+ result: {
+  model: {
+   border: [184.421875,48,261.125,48,261.125,81,184.421875,81]
+   content: [184.421875,48,261.125,48,261.125,81,184.421875,81]
+   height: 33
+   margin: [184.421875,48,261.125,48,261.125,81,184.421875,81]
+   padding: [184.421875,48,261.125,48,261.125,81,184.421875,81]
+   width: 77
+  }
+ }
+}
+=== DOM.getContentQuads {"nodeId":"$#span"}
+{"result":{"quads":[[184.421875,48,261.125,48,261.125,81,184.421875,81]]}}
+=== DOM.getBoxModel {"nodeId":"$#turned"}
+{
+ result: {
+  model: {
+   border: [
+    28.938980102539062
+    104.15579986572266
+    87.80191040039062
+    125.58015441894531
+    80.2774658203125
+    146.25340270996094
+    21.414535522460938
+    124.82904052734375
+   ]
+   content: [
+    28.938980102539062
+    104.15579986572266
+    87.80191040039062
+    125.58015441894531
+    80.2774658203125
+    146.25340270996094
+    21.414535522460938
+    124.82904052734375
+   ]
+   height: 104
+   margin: [
+    28.938980102539062
+    104.15579986572266
+    87.80191040039062
+    125.58015441894531
+    80.2774658203125
+    146.25340270996094
+    21.414535522460938
+    124.82904052734375
+   ]
+   padding: [
+    28.938980102539062
+    104.15579986572266
+    87.80191040039062
+    125.58015441894531
+    80.2774658203125
+    146.25340270996094
+    21.414535522460938
+    124.82904052734375
+   ]
+   width: 113
+  }
+ }
+}
+=== DOM.getContentQuads {"nodeId":"$#turned"}
+{
+ result: {
+  quads: [
+   [
+    28.938980102539062
+    104.15579986572266
+    87.80191040039062
+    125.58015441894531
+    80.2774658203125
+    146.25340270996094
+    21.414535522460938
+    124.82904052734375
+   ]
+  ]
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#turned"}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "generic"
+    idValue: "turned"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutSVGText"
+    nodeHeight: "42.0976"
+    nodeWidth: "66.3874"
+    showAccessibilityInfo: true
+    tagName: "text"
+   }
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: [
+      "M"
+      28.938980102539062
+      104.15579986572266
+      "L"
+      87.80191040039062
+      125.58015441894531
+      "L"
+      80.2774658203125
+      146.25340270996094
+      "L"
+      21.414535522460938
+      124.82904052734375
+      "Z"
+     ]
+    }
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== DOM.getBoxModel {"nodeId":"$#at"}
+{
+ result: {
+  model: {
+   border: [20,142,101.125,142,101.125,184,20,184]
+   content: [20,142,101.125,142,101.125,184,20,184]
+   height: 174
+   margin: [20,142,101.125,142,101.125,184,20,184]
+   padding: [20,142,101.125,142,101.125,184,20,184]
+   width: 91
+  }
+ }
+}
+=== DOM.getContentQuads {"nodeId":"$#at"}
+{"result":{"quads":[[20,142,101.125,142,101.125,184,20,184]]}}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#at"}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "generic"
+    idValue: "at"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutSVGText"
+    nodeHeight: "42"
+    nodeWidth: "81.125"
+    showAccessibilityInfo: true
+    tagName: "text"
+   }
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",20,142,"L",101.125,142,"L",101.125,184,"L",20,184,"Z"]
+    }
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== DOM.getBoxModel {"nodeId":"$#each"}
+{
+ result: {
+  model: {
+   border: [40,192,70,192,70,214,40,214]
+   content: [40,192,70,192,70,214,40,214]
+   height: 22
+   margin: [40,192,70,192,70,214,40,214]
+   padding: [40,192,70,192,70,214,40,214]
+   width: 30
+  }
+ }
+}
+=== DOM.getContentQuads {"nodeId":"$#each"}
+{"result":{"quads":[[40,192,70,192,70,214,40,214]]}}
+=== DOM.getBoxModel {"nodeId":"$#nested"}
+{
+ result: {
+  model: {
+   border: [260,92,296.703125,92,296.703125,114,260,114]
+   content: [260,92,296.703125,92,296.703125,114,260,114]
+   height: 104
+   margin: [260,92,296.703125,92,296.703125,114,260,114]
+   padding: [260,92,296.703125,92,296.703125,114,260,114]
+   width: 287
+  }
+ }
+}
+=== DOM.getContentQuads {"nodeId":"$#nested"}
+{"result":{"quads":[[260,92,296.703125,92,296.703125,114,260,114]]}}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#nested"}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "generic"
+    idValue: "nested"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutSVGText"
+    nodeHeight: "22"
+    nodeWidth: "36.7031"
+    showAccessibilityInfo: true
+    tagName: "text"
+   }
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",260,92,"L",296.703125,92,"L",296.703125,114,"L",260,114,"Z"]
+    }
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== DOM.getBoxModel {"nodeId":"$#empty"}
+{
+ result: {
+  model: {
+   border: [10,10,10,10,10,10,10,10]
+   content: [10,10,10,10,10,10,10,10]
+   height: 0
+   margin: [10,10,10,10,10,10,10,10]
+   padding: [10,10,10,10,10,10,10,10]
+   width: 0
+  }
+ }
+}
+=== DOM.getContentQuads {"nodeId":"$#empty"}
+{"result":{"quads":[[10,10,10,10,10,10,10,10]]}}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#empty"}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "generic"
+    idValue: "empty"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutSVGText"
+    nodeHeight: "0"
+    nodeWidth: "0"
+    showAccessibilityInfo: true
+    tagName: "text"
+   }
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",10,10,"L",10,10,"L",10,10,"L",10,10,"Z"]
+    }
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== run document.title = ["plain", "mid", "at", "nested"].map((i) => { const e = document.getElementById(i), b = e.getBBox(); return [b.x, b.y, b.width, b.height, e.getComputedTextLength()].join() }).join(" | ")
+=== DOM.getOuterHTML {"nodeId":"$title"}
+{
+ result: {
+  outerHTML: "<title>10,12,103.390625,22,103.390625 | 109.9375,38,180.125,33,180.125 | 10,132,81.125,42,43.375 | 250,82,36.703125,22,36.703125</title>"
+ }
+}
