@@ -312,7 +312,8 @@ func (iso *Isolate) lacks(o *value.Object, name string) {
 	o.Define(name, a, value.Configurable|value.Enumerable|value.AccessorProp)
 }
 
-// Set gives a variable of the scope another value. It is false if there is none.
+// Set gives a variable of the scope another value. It is false if there is none, or if that
+// has no value yet.
 func (s *FrameScope) Set(ctx Ctx, name string, v V) bool {
 	switch s.Type {
 	case "with", "global":
@@ -326,7 +327,7 @@ func (s *FrameScope) Set(ctx Ctx, name string, v V) bool {
 		return ignition.Put(ctx, s.f.d.iso, o, name, v) == nil
 	case "script":
 		c := s.f.d.iso.cells[name]
-		if c == nil {
+		if c == nil || c.V.Kind() == value.KindHole {
 			return false
 		}
 		c.V = v
@@ -336,7 +337,7 @@ func (s *FrameScope) Set(ctx Ctx, name string, v V) bool {
 		regs, _, _ := s.f.Call.Frame()
 		for i := range s.level.Slots {
 			if x := &s.level.Slots[i]; x.Name == name {
-				return x.Set(regs, v)
+				return x.Get(regs).Kind() != value.KindHole && x.Set(regs, v)
 			}
 		}
 		return false
@@ -344,8 +345,7 @@ func (s *FrameScope) Set(ctx Ctx, name string, v V) bool {
 	for e := s.env; e != nil && e.Info != nil; e = e.Parent {
 		if i := slices.Index(e.Info.Names, name); i >= 0 {
 			x := ignition.Slot{Env: e, Index: i}
-			x.Set(nil, v)
-			return true
+			return x.Get(nil).Kind() != value.KindHole && x.Set(nil, v)
 		}
 		if _, ok := e.Dyn[name]; ok {
 			e.Dyn[name] = v

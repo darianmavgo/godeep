@@ -513,6 +513,11 @@ func (iso *Isolate) installPromise() {
 				if !ok {
 					return V{}, err
 				}
+				if je, _ := err.(*ignition.JSException); iso.dbg != nil && (je == nil || !je.Told) {
+					if err := iso.dbg.rejects(ctx, nil, e); err != nil {
+						return V{}, err
+					}
+				}
 				return cp.promise, cp.reject(ctx, e)
 			}
 			resolve, err := ignition.GetV(ctx, iso, this, "resolve")

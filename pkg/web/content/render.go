@@ -369,6 +369,7 @@ type Page struct {
 	canvasCaptures      []*canvasCapture
 	rtcSend             atomic.Pointer[webrtc.Manager] // rtc, for what is captured
 	nextConsoleID       int
+	waits               atomic.Pointer[waited] // the synchronous request that a script waits for
 	nextNetworkID       int
 	fonts               *skia.Fonts
 	urlImages           map[string]image.Image
