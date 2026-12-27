@@ -136,6 +136,10 @@ func (p *Page) showConsole(level, text, source string) {
 	p.DevToolsRev++
 }
 
+func (p *Page) noteStatus(status int, address string) {
+	p.showNote(FromNetwork, "error", fmt.Sprintf("Failed to load resource: the server responded with a status of %d (%s)", status, http.StatusText(status)), address, 0)
+}
+
 // AddNetwork appends a network request entry and bumps DevToolsRev.
 func (p *Page) AddNetwork(e NetworkEntry) {
 	if p == nil {
@@ -149,7 +153,7 @@ func (p *Page) AddNetwork(e NetworkEntry) {
 		return
 	}
 	if e.Status >= 400 {
-		p.showNote(FromNetwork, "error", fmt.Sprintf("Failed to load resource: the server responded with a status of %d (%s)", e.Status, http.StatusText(e.Status)), e.URL, 0)
+		p.noteStatus(e.Status, e.URL)
 	}
 	p.devtoolsMu.Lock()
 	defer p.devtoolsMu.Unlock()

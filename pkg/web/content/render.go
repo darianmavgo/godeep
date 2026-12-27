@@ -1479,6 +1479,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		out.logLoad("load")
 		out.take(func() {
 			out.loaded = true // a runtime may come yet: from the console
+			out.newFrames = true
+			out.framesBegin() // empty ones, or it would have a runtime
 			out.lookForIcon()
 		})
 	}
