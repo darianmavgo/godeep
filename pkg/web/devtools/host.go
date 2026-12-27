@@ -44,9 +44,12 @@ type Window struct {
 	// Menu opens a menu at a point of the frontend's page, and answers with
 	// Frontend.MenuChose and then MenuShut, or only the latter.
 	Menu     func(x, y float64, items []MenuItem)
-	Inspects func(address string)                     // the page inspected, for the title "DevTools - ADDRESS"
-	Loaded   func()                                   // the frontend can be shown
-	Save     func(name string, data []byte, ask bool) // keeps a file
+	Inspects func(address string) // the page inspected, for the title "DevTools - ADDRESS"
+	Loaded   func()               // the frontend can be shown
+	// Live, if not nil, gets the frontend while its page still loads, as
+	// content.Options.OnLive.
+	Live func(*Frontend) func(do func()) bool
+	Save func(name string, data []byte, ask bool) // keeps a file
 }
 
 // MenuItem is an entry of a menu: an item, a checkbox, a separator or a subMenu.
@@ -165,6 +168,9 @@ func Open(ctx context.Context, opt content.Options, t Target, win Window, panel 
 	opt.Fetcher = own
 	opt.WallClock = true
 	opt.Prepare = f.prepare
+	if win.Live != nil {
+		opt.OnLive = func(*content.Page) func(func()) bool { return win.Live(f) }
+	}
 	f.Session = NewSession(t, func(m []byte) { f.protocol(m) })
 	q := url.Values{"can_dock": {fmt.Sprint(win.SetDocked != nil)}}
 	if panel != "" {
@@ -175,6 +181,8 @@ func Open(ctx context.Context, opt content.Options, t Target, win Window, panel 
 		f.Session.Close()
 		return nil, err
 	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.Page = p
 	return f, nil
 }

@@ -143,6 +143,7 @@ func (g *gomiumTools) until(what string, ok func() bool) {
 
 func (g *gomiumTools) in(of func() *Tab, js string) string {
 	eval := func(js string) string {
+		g.until("the page", func() bool { return of().web.page != nil }) // it may be away with its scripts
 		got, err := of().web.page.EvalConsole(js)
 		if err != nil {
 			g.t.Fatal(js, err)
@@ -177,10 +178,16 @@ func (g *gomiumTools) open() {
 		return tl != nil && tl.front != nil && tl.tab.WebPage() != nil
 	})
 	g.t.Log("Gomium: their page is there after ", time.Since(start))
+	g.until("their page", func() bool { return g.tools().web.page != nil })
 	if _, err := g.tools().web.page.EvalConsole(toolspeedJS); err != nil {
 		g.t.Fatal(err)
 	}
+	g.until("being seen", func() bool { return g.page().tools.shows })
+	g.t.Log("Gomium: they show after ", time.Since(start))
 	g.until("Elements", func() bool {
+		if g.tools().web.page == nil {
+			return false
+		}
 		got, err := g.tools().web.page.EvalConsole("speed.ready()")
 		if err != nil {
 			g.t.Fatal(err)
