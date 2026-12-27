@@ -50,6 +50,7 @@ func newInput(s *Session) Part {
 			"dispatchTouchEvent": in.touch,
 			"dispatchDragEvent":  in.drag,
 			"setInterceptDrags":  in.intercept,
+			"cancelDragging":     in.giveUp,
 
 			"synthesizeTapGesture":       in.tap,
 			"synthesizeScrollGesture":    in.scroll,
@@ -359,6 +360,9 @@ func (in *input) key(c *Call) (any, error) {
 		}
 	}
 	return in.act(c, held, func(p *content.Page, focused *dom.Node) content.ClickResult {
+		if p.Dragging() {
+			return content.ClickResult{} // the page hears of no input then, and only the person gives up a drag this way
+		}
 		p.Held = held
 		typing := p.Typing(focused)
 		switch {

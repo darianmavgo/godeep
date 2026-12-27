@@ -16,7 +16,7 @@ func TestDragGivenUp(t *testing.T) {
 		}
 	}
 	for _, giveUp := range []func(){
-		func() { p.KeyInput(nil, KeyInputEvent{Key: "Escape", Down: true}) },
+		func() { p.KeyInput(nil, KeyInputEvent{Key: "Escape", Down: true}); p.Release(10, 60, nil) },
 		p.CancelPress,
 	} {
 		p.sel.clicks = 0 // a double click drags nothing

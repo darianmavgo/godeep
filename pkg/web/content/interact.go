@@ -666,8 +666,11 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 	}
 	if ev.Key != "Escape" {
 		p.touched()
-	} else if p.dragging != nil && ev.Down {
-		p.CancelDrag()
+	}
+	if p.dragging != nil { // the page hears of no keys then
+		if ev.Key == "Escape" && ev.Down {
+			p.CancelDrag()
+		}
 		res.Handled, res.Changed, res.Focus = true, true, focused
 		return res
 	}

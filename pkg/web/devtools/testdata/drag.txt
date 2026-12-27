@@ -708,3 +708,60 @@ dragover t - 260,30,30,0,1,0,1 copy/all  0 0 ""
 drop t - 260,30,30,0,1,0,1 copy/uninitialized  0 0 "" ["","",""]
 dragend d - 260,30,30,0,0,0,1 fixed copy/uninitialized  0 0 ""
 = ["","one twosome whiords","edit some words hi","areaabc","some words",""]
+=== cancelDragging {}
+
+= ["","one twosome whiords","edit some words hi","areaabc","some words",""]
+=== down 10,10
+pointermove in
+mousemove in
+pointerdown in
+mousedown in
+= ["","one twosome whiords","edit some words hi","areaabc","some words",""]
+=== to 260,30
+pointermove t
+mousemove t
+dragstart d - 10,10,10,0,1,0,1 none/uninitialized  0 0 ""
+pointercancel t
+drag d - 260,30,30,0,1,0,1 none/uninitialized  0 0 ""
+dragenter t - 260,30,30,0,1,0,1 copy/all  0 0 ""
+dragover t - 260,30,30,0,1,0,1 copy/all  0 0 ""
+= ["","one twosome whiords","edit some words hi","areaabc","some words",""]
+=== cancelDragging {}
+drag d - 260,30,30,0,1,0,1 none/uninitialized  0 0 ""
+dragleave t - 260,30,30,0,1,0,1 fixed none/all  0 0 ""
+dragend d - 260,30,30,0,0,0,1 fixed none/uninitialized  0 0 ""
+= ["","one twosome whiords","edit some words hi","areaabc","some words",""]
+=== up 260,30
+pointerup t
+mouseup t
+= ["","one twosome whiords","edit some words hi","areaabc","some words",""]
+=== to 261,30
+pointermove t
+mousemove t
+= ["","one twosome whiords","edit some words hi","areaabc","some words",""]
+=== down 10,10
+pointermove in
+mousemove in
+pointerdown in
+mousedown in
+= ["","one twosome whiords","edit some words hi","areaabc","some words",""]
+=== to 260,30
+pointermove t
+mousemove t
+dragstart d - 10,10,10,0,1,0,1 none/uninitialized  0 0 ""
+pointercancel t
+drag d - 260,30,30,0,1,0,1 none/uninitialized  0 0 ""
+dragenter t - 260,30,30,0,1,0,1 copy/all  0 0 ""
+dragover t - 260,30,30,0,1,0,1 copy/all  0 0 ""
+= ["","one twosome whiords","edit some words hi","areaabc","some words",""]
+=== dispatchKeyEvent {"type":"rawKeyDown","key":"Escape","code":"Escape","windowsVirtualKeyCode":27}
+
+= ["","one twosome whiords","edit some words hi","areaabc","some words",""]
+=== up 260,30
+drop t - 260,30,30,0,1,0,1 copy/uninitialized  0 0 "" ["","",""]
+dragend d - 260,30,30,0,0,0,1 fixed copy/uninitialized  0 0 ""
+= ["","one twosome whiords","edit some words hi","areaabc","some words",""]
+=== to 261,30
+pointermove t
+mousemove t
+= ["","one twosome whiords","edit some words hi","areaabc","some words",""]
