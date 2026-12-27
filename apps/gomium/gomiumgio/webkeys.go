@@ -107,7 +107,7 @@ func (w *Tab) tellKey(gtx layout.Context, e key.Event) {
 		ws.used = true
 	}
 	typ, link := "", w.hover
-	if e.Modifiers.Contain(key.ModShortcut) {
+	if e.Modifiers.Contain(key.ModShortcut) && commandIn(shortcuts(), e) == cmdNone { // Ctrl+Shift+C isn't Ctrl+C
 		typ = map[key.Name]string{"C": "copy", "X": "cut"}[e.Name]
 	}
 	var copied content.ClickResult

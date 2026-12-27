@@ -14,7 +14,8 @@ type shaper struct {
 	mu     sync.Mutex
 	hb     *harfbuzz.Font
 	spare  []spareBuffer
-	widest float64 // the room for any letter, in parts of the size, 0 if that isn't known
+	widest float64   // the room for any letter, in parts of the size, 0 if that isn't known
+	names  [2]string // see fontNames
 }
 
 // spareBuffer is a buffer that nobody uses now, and the variation of the font

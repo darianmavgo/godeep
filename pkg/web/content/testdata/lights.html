@@ -1,0 +1,43 @@
+<!doctype html><meta charset=utf-8><title>Highlights</title>
+<style>
+body { font: 20px/30px Arial; margin: 10px; width: 700px }
+p { margin: 0 0 10px }
+::highlight(back) { background-color: yellow; color: green }
+::highlight(ink) { color: red }
+::highlight(under) { text-decoration: underline 3px blue }
+::highlight(through) { text-decoration: line-through; text-decoration-style: double; color: purple }
+::highlight(wavy) { text-decoration: underline wavy red }
+::highlight(shadow) { text-shadow: 2px 2px 2px orange; background-color: #ddeeff }
+::highlight(half) { background-color: rgba(0, 0, 255, .3) }
+::highlight(low) { background-color: cyan; color: blue }
+::highlight(high) { background-color: pink }
+#outer::highlight(kin) { background-color: lightgreen; color: brown }
+#inner::highlight(kin) { color: navy }
+#lined { text-decoration: underline }
+::highlight(any) { background-color: gold }
+.big { font-size: 34px }
+</style>
+<p id=a>One two three four five six seven</p>
+<p id=b>Low and high and both of them together</p>
+<p id=c>Under lines through words wavy gyp shadow</p>
+<p id=outer>outer text <span id=inner>inner text</span> outer again</p>
+<p id=lined>Lined text that is lit in red and yellow</p>
+<p id=wrap>A longer text that takes two lines, so that a highlight has to go on from the end of the first to the start of the second one.</p>
+<p id=mix>small <span class=big>big one</span> small <img id=pic width=40 height=20 src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='40' height='20'><rect width='40' height='20' fill='red'/></svg>"> end</p>
+<script>
+const at = (id, from, to) => { const n = document.getElementById(id).firstChild; const r = new Range(); r.setStart(n, from); r.setEnd(n, to); return r; };
+const find = (id, word) => { const n = document.getElementById(id).firstChild, i = n.data.indexOf(word); return at(id, i, i + word.length); };
+const put = (name, ...r) => { const h = new Highlight(...r); CSS.highlights.set(name, h); return h; };
+put("back", find("a", "two"), find("lined", "yellow"));
+put("ink", find("a", "three four"), find("lined", "red"));
+put("half", find("a", "four five"));
+const low = put("low", find("b", "Low"), find("b", "both of them"));
+put("high", find("b", "high"), find("b", "of them together"));
+low.priority = 1;
+put("under", find("c", "Under lines"));
+put("through", find("c", "lines through"));
+put("wavy", find("c", "wavy gyp"));
+put("shadow", find("c", "shadow"));
+const kin = new Range(); kin.selectNodeContents(document.getElementById("outer")); put("kin", kin);
+put("any", at("wrap", 20, 100), new StaticRange({ startContainer: document.getElementById("mix").firstChild, startOffset: 2, endContainer: document.getElementById("mix").lastChild, endOffset: 3 }));
+</script>

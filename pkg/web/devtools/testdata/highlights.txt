@@ -1,0 +1,2118 @@
+=== Overlay.setInspectMode {"mode":"searchForNode"}
+{"error":{"code":-32000,"message":"Internal error: highlight configuration parameter is missing"}}
+=== Overlay.enable 
+{"result":{}}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#box","includeStyle":true}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "generic"
+    className: ".one.two"
+    contrast: {
+     backgroundColor: "#FAF0E6FF"
+     backgroundColorCssText: "rgb(250, 240, 230)"
+     backgroundColorUnclampedRgba: [0.98,0.94,0.9,1]
+     contrastAlgorithm: "aa"
+     fontSize: "16px"
+     fontWeight: "400"
+     textOpacity: 1
+    }
+    idValue: "box"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutBlockFlow"
+    nodeHeight: "66.5"
+    nodeWidth: "216"
+    showAccessibilityInfo: true
+    style: {
+     background-color: "#FAF0E6FF"
+     background-color-unclamped-rgba: [0.98,0.94,0.9,1]
+     color: "#222222FF"
+     color-unclamped-rgba: [0.13,0.13,0.13,1]
+     font-family: "Arial, sans-serif"
+     font-size: "16px"
+     line-height: "20px"
+     margin: "10px 20px 30px"
+     padding: "5px"
+    }
+    tagName: "div"
+   }
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",36,18,"L",236,18,"L",236,68.5,"L",36,68.5,"Z"]
+    }
+    {"fillColor":"rgba(0, 255, 0, 0)","name":"padding","path":["M",31,13,"L",241,13,"L",241,73.5,"L",31,73.5,"Z"]}
+    {"fillColor":"rgba(0, 0, 255, 0)","name":"border","path":["M",28,10,"L",244,10,"L",244,76.5,"L",28,76.5,"Z"]}
+    {"fillColor":"rgba(255, 255, 255, 0)","name":"margin","path":["M",8,0,"L",264,0,"L",264,106.5,"L",8,106.5,"Z"]}
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#turned","includeStyle":true}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "generic"
+    contrast: {
+     backgroundColor: "#FFFFFFFF"
+     backgroundColorCssText: "rgb(255, 255, 255)"
+     backgroundColorUnclampedRgba: [1,1,1,1]
+     contrastAlgorithm: "aa"
+     fontSize: "16px"
+     fontWeight: "400"
+     textOpacity: 1
+    }
+    idValue: "turned"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutBlockFlow"
+    nodeHeight: "84.641"
+    nodeWidth: "106.603"
+    showAccessibilityInfo: true
+    style: {
+     background-color: "#00000000"
+     background-color-unclamped-rgba: [0,0,0,0]
+     color: "#222222FF"
+     color-unclamped-rgba: [0.13,0.13,0.13,1]
+     font-family: "Arial, sans-serif"
+     font-size: "16px"
+     line-height: "20px"
+     margin: "0px"
+     padding: "0px"
+    }
+    tagName: "div"
+   }
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",24.7,84.18,"L",111.3,134.18,"L",91.3,168.82,"L",4.7,118.82,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 255, 0, 0)"
+     name: "padding"
+     path: ["M",24.7,84.18,"L",111.3,134.18,"L",91.3,168.82,"L",4.7,118.82,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 0, 255, 0)"
+     name: "border"
+     path: ["M",24.7,84.18,"L",111.3,134.18,"L",91.3,168.82,"L",4.7,118.82,"Z"]
+    }
+    {
+     fillColor: "rgba(255, 255, 255, 0)"
+     name: "margin"
+     path: ["M",24.7,84.18,"L",111.3,134.18,"L",91.3,168.82,"L",4.7,118.82,"Z"]
+    }
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#words","includeStyle":true}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "paragraph"
+    idValue: "words"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutBlockFlow"
+    nodeHeight: "20"
+    nodeWidth: "784"
+    showAccessibilityInfo: true
+    style: {
+     background-color: "#00000000"
+     background-color-unclamped-rgba: [0,0,0,0]
+     color: "#222222FF"
+     color-unclamped-rgba: [0.13,0.13,0.13,1]
+     font-family: "Arial, sans-serif"
+     font-size: "16px"
+     line-height: "20px"
+     margin: "16px 0px"
+     padding: "0px"
+    }
+    tagName: "p"
+   }
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",8,162.5,"L",792,162.5,"L",792,182.5,"L",8,182.5,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 255, 0, 0)"
+     name: "padding"
+     path: ["M",8,162.5,"L",792,162.5,"L",792,182.5,"L",8,182.5,"Z"]
+    }
+    {"fillColor":"rgba(0, 0, 255, 0)","name":"border","path":["M",8,162.5,"L",792,162.5,"L",792,182.5,"L",8,182.5,"Z"]}
+    {
+     fillColor: "rgba(255, 255, 255, 0)"
+     name: "margin"
+     path: ["M",8,146.5,"L",792,146.5,"L",792,198.5,"L",8,198.5,"Z"]
+    }
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#bold","includeStyle":true}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "generic"
+    idValue: "bold"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutInline"
+    nodeHeight: "17"
+    nodeWidth: "66.6719"
+    showAccessibilityInfo: true
+    style: {
+     background-color: "#00000000"
+     background-color-unclamped-rgba: [0,0,0,0]
+     color: "#222222FF"
+     color-unclamped-rgba: [0.13,0.13,0.13,1]
+     font-family: "Arial, sans-serif"
+     font-size: "16px"
+     line-height: "20px"
+     margin: "0px"
+     padding: "0px"
+    }
+    tagName: "b"
+   }
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",58.39,163.5,"L",125.06,163.5,"L",125.06,180.5,"L",58.39,180.5,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 255, 0, 0)"
+     name: "padding"
+     path: ["M",58.39,163.5,"L",125.06,163.5,"L",125.06,180.5,"L",58.39,180.5,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 0, 255, 0)"
+     name: "border"
+     path: ["M",58.39,163.5,"L",125.06,163.5,"L",125.06,180.5,"L",58.39,180.5,"Z"]
+    }
+    {
+     fillColor: "rgba(255, 255, 255, 0)"
+     name: "margin"
+     path: ["M",58.39,163.5,"L",125.06,163.5,"L",125.06,180.5,"L",58.39,180.5,"Z"]
+    }
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#link","includeStyle":true}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: "a link"
+    accessibleRole: "link"
+    contrast: {
+     backgroundColor: "#FFFFFFFF"
+     backgroundColorCssText: "rgb(255, 255, 255)"
+     backgroundColorUnclampedRgba: [1,1,1,1]
+     contrastAlgorithm: "aa"
+     fontSize: "16px"
+     fontWeight: "400"
+     textOpacity: 1
+    }
+    idValue: "link"
+    isKeyboardFocusable: true
+    layoutObjectName: "LayoutInline"
+    nodeHeight: "17"
+    nodeWidth: "37.3594"
+    showAccessibilityInfo: true
+    style: {
+     background-color: "#00000000"
+     background-color-unclamped-rgba: [0,0,0,0]
+     color: "#0000EEFF"
+     color-unclamped-rgba: [0,0,0.93,1]
+     font-family: "Arial, sans-serif"
+     font-size: "16px"
+     line-height: "20px"
+     margin: "0px"
+     padding: "0px"
+    }
+    tagName: "a"
+   }
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",129.52,163.5,"L",166.88,163.5,"L",166.88,180.5,"L",129.52,180.5,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 255, 0, 0)"
+     name: "padding"
+     path: ["M",129.52,163.5,"L",166.88,163.5,"L",166.88,180.5,"L",129.52,180.5,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 0, 255, 0)"
+     name: "border"
+     path: ["M",129.52,163.5,"L",166.88,163.5,"L",166.88,180.5,"L",129.52,180.5,"Z"]
+    }
+    {
+     fillColor: "rgba(255, 255, 255, 0)"
+     name: "margin"
+     path: ["M",129.52,163.5,"L",166.88,163.5,"L",166.88,180.5,"L",129.52,180.5,"Z"]
+    }
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#button","includeStyle":true}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: "Press me"
+    accessibleRole: "button"
+    contrast: {
+     backgroundColor: "#F0F0F0FF"
+     backgroundColorCssText: "rgb(240, 240, 240)"
+     backgroundColorUnclampedRgba: [0.94,0.94,0.94,1]
+     contrastAlgorithm: "aa"
+     fontSize: "13.3333px"
+     fontWeight: "400"
+     textOpacity: 1
+    }
+    idValue: "button"
+    isKeyboardFocusable: true
+    layoutObjectName: "LayoutBlockFlow"
+    nodeHeight: "21"
+    nodeWidth: "22.6719"
+    showAccessibilityInfo: true
+    style: {
+     background-color: "#F0F0F0FF"
+     background-color-unclamped-rgba: [0.94,0.94,0.94,1]
+     color: "#000000FF"
+     color-unclamped-rgba: [0,0,0,1]
+     font-family: "Arial"
+     font-size: "13.3333px"
+     line-height: "normal"
+     margin: "0px"
+     padding: "1px 6px"
+    }
+    tagName: "button"
+   }
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",16,206.5,"L",22.67,206.5,"L",22.67,221.5,"L",16,221.5,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 255, 0, 0)"
+     name: "padding"
+     path: ["M",10,205.5,"L",28.67,205.5,"L",28.67,222.5,"L",10,222.5,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 0, 255, 0)"
+     name: "border"
+     path: ["M",8,203.5,"L",30.67,203.5,"L",30.67,224.5,"L",8,224.5,"Z"]
+    }
+    {
+     fillColor: "rgba(255, 255, 255, 0)"
+     name: "margin"
+     path: ["M",8,203.5,"L",30.67,203.5,"L",30.67,224.5,"L",8,224.5,"Z"]
+    }
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#field","includeStyle":true}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: "The field"
+    accessibleRole: "textbox"
+    idValue: "field"
+    isKeyboardFocusable: true
+    layoutObjectName: "LayoutTextControlSingleLine"
+    nodeHeight: "21"
+    nodeWidth: "177"
+    showAccessibilityInfo: true
+    style: {"background-color":"#FFFFFFFF","background-color-unclamped-rgba":[1,1,1,1],"margin":"0px","padding":"1px 2px"}
+    tagName: "input"
+   }
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",100.5,206.5,"L",269.5,206.5,"L",269.5,221.5,"L",100.5,221.5,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 255, 0, 0)"
+     name: "padding"
+     path: ["M",98.5,205.5,"L",271.5,205.5,"L",271.5,222.5,"L",98.5,222.5,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 0, 255, 0)"
+     name: "border"
+     path: ["M",96.5,203.5,"L",273.5,203.5,"L",273.5,224.5,"L",96.5,224.5,"Z"]
+    }
+    {
+     fillColor: "rgba(255, 255, 255, 0)"
+     name: "margin"
+     path: ["M",96.5,203.5,"L",273.5,203.5,"L",273.5,224.5,"L",96.5,224.5,"Z"]
+    }
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#check","includeStyle":true}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "checkbox"
+    idValue: "check"
+    isKeyboardFocusable: true
+    layoutObjectName: "LayoutBlockFlow"
+    nodeHeight: "13"
+    nodeWidth: "13"
+    showAccessibilityInfo: true
+    style: {
+     background-color: "#00000000"
+     background-color-unclamped-rgba: [0,0,0,0]
+     margin: "3px 3px 3px 4px"
+     padding: "0px"
+    }
+    tagName: "input"
+   }
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",281.95,205.5,"L",294.95,205.5,"L",294.95,218.5,"L",281.95,218.5,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 255, 0, 0)"
+     name: "padding"
+     path: ["M",281.95,205.5,"L",294.95,205.5,"L",294.95,218.5,"L",281.95,218.5,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 0, 255, 0)"
+     name: "border"
+     path: ["M",281.95,205.5,"L",294.95,205.5,"L",294.95,218.5,"L",281.95,218.5,"Z"]
+    }
+    {
+     fillColor: "rgba(255, 255, 255, 0)"
+     name: "margin"
+     path: ["M",277.95,202.5,"L",297.95,202.5,"L",297.95,221.5,"L",277.95,221.5,"Z"]
+    }
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#pic","includeStyle":true}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: "A picture"
+    accessibleRole: "image"
+    idValue: "pic"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutImage"
+    nodeHeight: "20"
+    nodeWidth: "30"
+    showAccessibilityInfo: true
+    style: {"background-color":"#00000000","background-color-unclamped-rgba":[0,0,0,0],"margin":"0px","padding":"0px"}
+    tagName: "img"
+   }
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",302.41,198.5,"L",332.41,198.5,"L",332.41,218.5,"L",302.41,218.5,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 255, 0, 0)"
+     name: "padding"
+     path: ["M",302.41,198.5,"L",332.41,198.5,"L",332.41,218.5,"L",302.41,218.5,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 0, 255, 0)"
+     name: "border"
+     path: ["M",302.41,198.5,"L",332.41,198.5,"L",332.41,218.5,"L",302.41,218.5,"Z"]
+    }
+    {
+     fillColor: "rgba(255, 255, 255, 0)"
+     name: "margin"
+     path: ["M",302.41,198.5,"L",332.41,198.5,"L",332.41,218.5,"L",302.41,218.5,"Z"]
+    }
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#grid","includeStyle":true}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "generic"
+    idValue: "grid"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutGrid"
+    nodeHeight: "78"
+    nodeWidth: "308"
+    showAccessibilityInfo: true
+    style: {"background-color":"#00000000","background-color-unclamped-rgba":[0,0,0,0],"margin":"0px","padding":"4px"}
+    tagName: "div"
+   }
+   gridInfo: [
+    {
+     areaNames: {
+      a: ["M",12,228.5,"L",112,228.5,"L",112,268.5,"L",12,268.5,"Z"]
+      b: ["M",132,228.5,"L",312,228.5,"L",312,268.5,"L",132,268.5,"Z"]
+      c: ["M",12,278.5,"L",312,278.5,"L",312,298.5,"L",12,298.5,"Z"]
+     }
+     columnGaps: ["M",112,228.5,"L",132,228.5,"L",132,298.5,"L",112,298.5,"Z"]
+     columnLineNameOffsets: [
+      {"name":"a-end","x":122,"y":228.5}
+      {"name":"a-start","x":12,"y":228.5}
+      {"name":"b-end","x":312,"y":228.5}
+      {"name":"b-start","x":122,"y":228.5}
+      {"name":"c-end","x":312,"y":228.5}
+      {"name":"c-start","x":12,"y":228.5}
+      {"name":"end","x":312,"y":228.5}
+      {"name":"first","x":12,"y":228.5}
+      {"name":"last","x":312,"y":228.5}
+      {"name":"mid","x":122,"y":228.5}
+     ]
+     columnTrackSizes: [
+      {"authoredSize":"100px","computedSize":100,"x":62,"y":228.5}
+      {"authoredSize":"1fr","computedSize":180,"x":222,"y":228.5}
+     ]
+     columns: ["M",12,228.5,"L",12,298.5,"M",112,298.5,"L",112,228.5,"M",132,228.5,"L",132,298.5,"M",312,298.5,"L",312,228.5]
+     gridBorder: ["M",12,228.5,"L",312,228.5,"L",312,298.5,"L",12,298.5,"Z"]
+     gridHighlightConfig: {
+      areaBorderColor: "rgba(255, 0, 0, 0)"
+      columnGapColor: "rgba(0, 0, 255, 0)"
+      columnHatchColor: "rgba(128, 128, 128, 0)"
+      columnLineColor: "rgba(128, 0, 0, 0)"
+      columnLineDash: true
+      gridBackgroundColor: "rgba(255, 0, 0, 0)"
+      gridBorderColor: "rgba(255, 0, 0, 0)"
+      gridBorderDash: false
+      rowGapColor: "rgba(0, 255, 0, 0)"
+      rowHatchColor: "rgba(255, 255, 255, 0)"
+      rowLineColor: "rgba(128, 0, 0, 0)"
+      rowLineDash: true
+      showAreaNames: true
+      showGridExtensionLines: true
+      showLineNames: true
+      showNegativeLineNumbers: true
+      showPositiveLineNumbers: true
+     }
+     isPrimaryGrid: true
+     negativeColumnLineNumberPositions: [{"x":12,"y":298.5},{"x":122,"y":298.5},{"x":312,"y":298.5}]
+     negativeRowLineNumberPositions: [{"x":312,"y":228.5},{"x":312,"y":273.5},{"x":312,"y":298.5}]
+     positiveColumnLineNumberPositions: [{"x":12,"y":228.5},{"x":122,"y":228.5},{"x":312,"y":228.5}]
+     positiveRowLineNumberPositions: [{"x":12,"y":228.5},{"x":12,"y":273.5},{"x":12,"y":298.5}]
+     rotationAngle: 0
+     rowGaps: ["M",12,268.5,"L",312,268.5,"L",312,278.5,"L",12,278.5,"Z"]
+     rowLineNameOffsets: [
+      {"name":"a-end","x":12,"y":273.5}
+      {"name":"a-start","x":12,"y":228.5}
+      {"name":"b-end","x":12,"y":273.5}
+      {"name":"b-start","x":12,"y":228.5}
+      {"name":"c-end","x":12,"y":298.5}
+      {"name":"c-start","x":12,"y":273.5}
+     ]
+     rowTrackSizes: [
+      {"authoredSize":"40px","computedSize":40,"x":12,"y":248.5}
+      {"authoredSize":"auto","computedSize":20,"x":12,"y":288.5}
+     ]
+     rows: ["M",12,228.5,"L",312,228.5,"M",312,268.5,"L",12,268.5,"M",12,278.5,"L",312,278.5,"M",312,298.5,"L",12,298.5]
+     writingMode: "horizontal-tb"
+    }
+   ]
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",12,228.5,"L",312,228.5,"L",312,298.5,"L",12,298.5,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 255, 0, 0)"
+     name: "padding"
+     path: ["M",8,224.5,"L",316,224.5,"L",316,302.5,"L",8,302.5,"Z"]
+    }
+    {"fillColor":"rgba(0, 0, 255, 0)","name":"border","path":["M",8,224.5,"L",316,224.5,"L",316,302.5,"L",8,302.5,"Z"]}
+    {
+     fillColor: "rgba(255, 255, 255, 0)"
+     name: "margin"
+     path: ["M",8,224.5,"L",316,224.5,"L",316,302.5,"L",8,302.5,"Z"]
+    }
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#grid2","includeStyle":true}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "generic"
+    idValue: "grid2"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutGrid"
+    nodeHeight: "60"
+    nodeWidth: "240"
+    showAccessibilityInfo: true
+    style: {"background-color":"#00000000","background-color-unclamped-rgba":[0,0,0,0],"margin":"0px","padding":"0px"}
+    tagName: "div"
+   }
+   gridInfo: [
+    {
+     areaNames: {}
+     columnGaps: [
+      "M"
+      88
+      302.5
+      "L"
+      88
+      302.5
+      "L"
+      88
+      362.5
+      "L"
+      88
+      362.5
+      "Z"
+      "M"
+      168
+      302.5
+      "L"
+      168
+      302.5
+      "L"
+      168
+      362.5
+      "L"
+      168
+      362.5
+      "Z"
+     ]
+     columnTrackSizes: [
+      {"authoredSize":"minmax(20px, 1fr)","computedSize":80,"x":48,"y":302.5}
+      {"authoredSize":"minmax(20px, 1fr)","computedSize":80,"x":128,"y":302.5}
+      {"authoredSize":"minmax(20px, 1fr)","computedSize":80,"x":208,"y":302.5}
+     ]
+     columns: ["M",8,302.5,"L",8,362.5,"M",88,302.5,"L",88,362.5,"M",168,302.5,"L",168,362.5,"M",248,362.5,"L",248,302.5]
+     gridBorder: ["M",8,302.5,"L",248,302.5,"L",248,362.5,"L",8,362.5,"Z"]
+     gridHighlightConfig: {
+      areaBorderColor: "rgba(255, 0, 0, 0)"
+      columnGapColor: "rgba(0, 0, 255, 0)"
+      columnHatchColor: "rgba(128, 128, 128, 0)"
+      columnLineColor: "rgba(128, 0, 0, 0)"
+      columnLineDash: true
+      gridBackgroundColor: "rgba(255, 0, 0, 0)"
+      gridBorderColor: "rgba(255, 0, 0, 0)"
+      gridBorderDash: false
+      rowGapColor: "rgba(0, 255, 0, 0)"
+      rowHatchColor: "rgba(255, 255, 255, 0)"
+      rowLineColor: "rgba(128, 0, 0, 0)"
+      rowLineDash: true
+      showAreaNames: true
+      showGridExtensionLines: true
+      showLineNames: true
+      showNegativeLineNumbers: true
+      showPositiveLineNumbers: true
+     }
+     isPrimaryGrid: true
+     negativeColumnLineNumberPositions: [{"x":8,"y":362.5},{"x":88,"y":362.5},{"x":168,"y":362.5},{"x":248,"y":362.5}]
+     negativeRowLineNumberPositions: [{"x":248,"y":302.5}]
+     positiveColumnLineNumberPositions: [{"x":8,"y":302.5},{"x":88,"y":302.5},{"x":168,"y":302.5},{"x":248,"y":302.5}]
+     positiveRowLineNumberPositions: [{"x":8,"y":302.5},{"x":8,"y":332.5},{"x":8,"y":362.5}]
+     rotationAngle: 0
+     rowGaps: ["M",8,332.5,"L",248,332.5,"L",248,332.5,"L",8,332.5,"Z"]
+     rowTrackSizes: [{"computedSize":30,"x":8,"y":317.5},{"computedSize":30,"x":8,"y":347.5}]
+     rows: ["M",8,302.5,"L",248,302.5,"M",8,332.5,"L",248,332.5,"M",248,362.5,"L",8,362.5]
+     writingMode: "horizontal-tb"
+    }
+   ]
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",8,302.5,"L",248,302.5,"L",248,362.5,"L",8,362.5,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 255, 0, 0)"
+     name: "padding"
+     path: ["M",8,302.5,"L",248,302.5,"L",248,362.5,"L",8,362.5,"Z"]
+    }
+    {"fillColor":"rgba(0, 0, 255, 0)","name":"border","path":["M",8,302.5,"L",248,302.5,"L",248,362.5,"L",8,362.5,"Z"]}
+    {
+     fillColor: "rgba(255, 255, 255, 0)"
+     name: "margin"
+     path: ["M",8,302.5,"L",248,302.5,"L",248,362.5,"L",8,362.5,"Z"]
+    }
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#grid3","includeStyle":true}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "generic"
+    idValue: "grid3"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutGrid"
+    nodeHeight: "100"
+    nodeWidth: "300"
+    showAccessibilityInfo: true
+    style: {"background-color":"#00000000","background-color-unclamped-rgba":[0,0,0,0],"margin":"0px","padding":"0px"}
+    tagName: "div"
+   }
+   gridInfo: [
+    {
+     areaNames: {}
+     columnGaps: ["M",191.34,377.5,"L",258,377.5,"L",258,447.5,"L",191.34,447.5,"Z"]
+     columnTrackSizes: [
+      {"authoredSize":"50px","computedSize":50,"x":283,"y":377.5}
+      {"authoredSize":"50px","computedSize":50,"x":166.34,"y":377.5}
+     ]
+     columns: [
+      "M"
+      258
+      377.5
+      "L"
+      258
+      447.5
+      "M"
+      308
+      447.5
+      "L"
+      308
+      377.5
+      "M"
+      141.34
+      377.5
+      "L"
+      141.34
+      447.5
+      "M"
+      191.34
+      447.5
+      "L"
+      191.34
+      377.5
+     ]
+     gridBorder: ["M",141.34,377.5,"L",308,377.5,"L",308,447.5,"L",141.34,447.5,"Z"]
+     gridHighlightConfig: {
+      areaBorderColor: "rgba(255, 0, 0, 0)"
+      columnGapColor: "rgba(0, 0, 255, 0)"
+      columnHatchColor: "rgba(128, 128, 128, 0)"
+      columnLineColor: "rgba(128, 0, 0, 0)"
+      columnLineDash: true
+      gridBackgroundColor: "rgba(255, 0, 0, 0)"
+      gridBorderColor: "rgba(255, 0, 0, 0)"
+      gridBorderDash: false
+      rowGapColor: "rgba(0, 255, 0, 0)"
+      rowHatchColor: "rgba(255, 255, 255, 0)"
+      rowLineColor: "rgba(128, 0, 0, 0)"
+      rowLineDash: true
+      showAreaNames: true
+      showGridExtensionLines: true
+      showLineNames: true
+      showNegativeLineNumbers: true
+      showPositiveLineNumbers: true
+     }
+     isPrimaryGrid: true
+     negativeColumnLineNumberPositions: [{"x":308,"y":447.5},{"x":224.67,"y":447.5},{"x":141.34,"y":447.5}]
+     negativeRowLineNumberPositions: [{"x":141.34,"y":377.5}]
+     positiveColumnLineNumberPositions: [{"x":308,"y":377.5},{"x":224.67,"y":377.5},{"x":141.34,"y":377.5}]
+     positiveRowLineNumberPositions: [{"x":308,"y":377.5},{"x":308,"y":412.5},{"x":308,"y":447.5}]
+     rotationAngle: 0
+     rowGaps: ["M",141.34,397.5,"L",308,397.5,"L",308,427.5,"L",141.34,427.5,"Z"]
+     rowTrackSizes: [{"computedSize":20,"x":308,"y":387.5},{"computedSize":20,"x":308,"y":437.5}]
+     rows: [
+      "M"
+      141.34
+      377.5
+      "L"
+      308
+      377.5
+      "M"
+      308
+      397.5
+      "L"
+      141.34
+      397.5
+      "M"
+      141.34
+      427.5
+      "L"
+      308
+      427.5
+      "M"
+      308
+      447.5
+      "L"
+      141.34
+      447.5
+     ]
+     writingMode: "horizontal-tb"
+    }
+   ]
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",8,362.5,"L",308,362.5,"L",308,462.5,"L",8,462.5,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 255, 0, 0)"
+     name: "padding"
+     path: ["M",8,362.5,"L",308,362.5,"L",308,462.5,"L",8,462.5,"Z"]
+    }
+    {"fillColor":"rgba(0, 0, 255, 0)","name":"border","path":["M",8,362.5,"L",308,362.5,"L",308,462.5,"L",8,462.5,"Z"]}
+    {
+     fillColor: "rgba(255, 255, 255, 0)"
+     name: "margin"
+     path: ["M",8,362.5,"L",308,362.5,"L",308,462.5,"L",8,462.5,"Z"]
+    }
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#flex","includeStyle":true}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "generic"
+    idValue: "flex"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutFlexibleBox"
+    nodeHeight: "65"
+    nodeWidth: "300"
+    showAccessibilityInfo: true
+    style: {"background-color":"#00000000","background-color-unclamped-rgba":[0,0,0,0],"margin":"0px","padding":"0px"}
+    tagName: "div"
+   }
+   flexInfo: [
+    {
+     alignItemsStyle: "normal"
+     containerBorder: ["M",8,462.5,"L",308,462.5,"L",308,527.5,"L",8,527.5,"Z"]
+     crossGap: 5
+     flexContainerHighlightConfig: {
+      columnGapSpace: {"fillColor":"rgba(255, 0, 0, 0)","hatchColor":"rgba(255, 0, 0, 0)"}
+      containerBorder: {"color":"rgba(255, 0, 0, 0)","pattern":"solid"}
+      crossAlignment: {"color":"rgba(255, 0, 0, 0)","pattern":"solid"}
+      crossDistributedSpace: {"fillColor":"rgba(255, 0, 0, 0)","hatchColor":"rgba(255, 0, 0, 0)"}
+      itemSeparator: {"color":"rgba(255, 0, 0, 0)","pattern":"solid"}
+      lineSeparator: {"color":"rgba(255, 0, 0, 0)","pattern":"solid"}
+      mainDistributedSpace: {"fillColor":"rgba(255, 0, 0, 0)","hatchColor":"rgba(255, 0, 0, 0)"}
+      rowGapSpace: {"fillColor":"rgba(255, 0, 0, 0)","hatchColor":"rgba(255, 0, 0, 0)"}
+     }
+     isHorizontalFlow: true
+     isReverse: false
+     lines: [
+      [
+       {"baseline":15,"itemBorder":["M",8,462.5,"L",101.33,462.5,"L",101.33,492.5,"L",8,492.5,"Z"]}
+       {"baseline":15,"itemBorder":["M",111.33,462.5,"L",204.67,462.5,"L",204.67,492.5,"L",111.33,492.5,"Z"]}
+       {"baseline":15,"itemBorder":["M",214.67,462.5,"L",308,462.5,"L",308,492.5,"L",214.67,492.5,"Z"]}
+      ]
+      [{"baseline":15,"itemBorder":["M",8,497.5,"L",308,497.5,"L",308,527.5,"L",8,527.5,"Z"]}]
+     ]
+     mainGap: 10
+    }
+   ]
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",8,462.5,"L",308,462.5,"L",308,527.5,"L",8,527.5,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 255, 0, 0)"
+     name: "padding"
+     path: ["M",8,462.5,"L",308,462.5,"L",308,527.5,"L",8,527.5,"Z"]
+    }
+    {"fillColor":"rgba(0, 0, 255, 0)","name":"border","path":["M",8,462.5,"L",308,462.5,"L",308,527.5,"L",8,527.5,"Z"]}
+    {
+     fillColor: "rgba(255, 255, 255, 0)"
+     name: "margin"
+     path: ["M",8,462.5,"L",308,462.5,"L",308,527.5,"L",8,527.5,"Z"]
+    }
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#item","includeStyle":true}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "generic"
+    contrast: {
+     backgroundColor: "#FFFFFFFF"
+     backgroundColorCssText: "rgb(255, 255, 255)"
+     backgroundColorUnclampedRgba: [1,1,1,1]
+     contrastAlgorithm: "aa"
+     fontSize: "16px"
+     fontWeight: "400"
+     textOpacity: 1
+    }
+    idValue: "item"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutBlockFlow"
+    nodeHeight: "30"
+    nodeWidth: "93.3438"
+    showAccessibilityInfo: true
+    style: {
+     background-color: "#00000000"
+     background-color-unclamped-rgba: [0,0,0,0]
+     color: "#222222FF"
+     color-unclamped-rgba: [0.13,0.13,0.13,1]
+     font-family: "Arial, sans-serif"
+     font-size: "16px"
+     line-height: "20px"
+     margin: "0px"
+     padding: "0px"
+    }
+    tagName: "div"
+   }
+   flexItemInfo: [
+    {
+     baseSize: 80
+     baseSizePath: ["M",111.33,462.5,"L",191.33,462.5,"L",191.33,492.5,"L",111.33,492.5,"Z"]
+     boxSizing: "content"
+     flexItemHighlightConfig: {
+      baseSizeBorder: {"color":"rgba(255, 0, 0, 0)","pattern":"solid"}
+      baseSizeBox: {"fillColor":"rgba(255, 0, 0, 0)","hatchColor":"rgba(255, 0, 0, 0)"}
+      flexibilityArrow: {"color":"rgba(255, 0, 0, 0)","pattern":"solid"}
+     }
+     isHorizontalFlow: true
+    }
+   ]
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",111.33,462.5,"L",204.67,462.5,"L",204.67,492.5,"L",111.33,492.5,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 255, 0, 0)"
+     name: "padding"
+     path: ["M",111.33,462.5,"L",204.67,462.5,"L",204.67,492.5,"L",111.33,492.5,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 0, 255, 0)"
+     name: "border"
+     path: ["M",111.33,462.5,"L",204.67,462.5,"L",204.67,492.5,"L",111.33,492.5,"Z"]
+    }
+    {
+     fillColor: "rgba(255, 255, 255, 0)"
+     name: "margin"
+     path: ["M",111.33,462.5,"L",204.67,462.5,"L",204.67,492.5,"L",111.33,492.5,"Z"]
+    }
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#col","includeStyle":true}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "generic"
+    idValue: "col"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutFlexibleBox"
+    nodeHeight: "120"
+    nodeWidth: "784"
+    showAccessibilityInfo: true
+    style: {"background-color":"#00000000","background-color-unclamped-rgba":[0,0,0,0],"margin":"0px","padding":"0px"}
+    tagName: "div"
+   }
+   flexInfo: [
+    {
+     alignItemsStyle: "flow-end"
+     containerBorder: ["M",8,527.5,"L",792,527.5,"L",792,647.5,"L",8,647.5,"Z"]
+     crossGap: 0
+     flexContainerHighlightConfig: {
+      columnGapSpace: {"fillColor":"rgba(255, 0, 0, 0)","hatchColor":"rgba(255, 0, 0, 0)"}
+      containerBorder: {"color":"rgba(255, 0, 0, 0)","pattern":"solid"}
+      crossAlignment: {"color":"rgba(255, 0, 0, 0)","pattern":"solid"}
+      crossDistributedSpace: {"fillColor":"rgba(255, 0, 0, 0)","hatchColor":"rgba(255, 0, 0, 0)"}
+      itemSeparator: {"color":"rgba(255, 0, 0, 0)","pattern":"solid"}
+      lineSeparator: {"color":"rgba(255, 0, 0, 0)","pattern":"solid"}
+      mainDistributedSpace: {"fillColor":"rgba(255, 0, 0, 0)","hatchColor":"rgba(255, 0, 0, 0)"}
+      rowGapSpace: {"fillColor":"rgba(255, 0, 0, 0)","hatchColor":"rgba(255, 0, 0, 0)"}
+     }
+     isHorizontalFlow: false
+     isReverse: true
+     lines: [
+      [
+       {"baseline":0,"itemBorder":["M",767.09,607.5,"L",792,607.5,"L",792,627.5,"L",767.09,627.5,"Z"]}
+       {"baseline":0,"itemBorder":["M",765.3,627.5,"L",792,627.5,"L",792,647.5,"L",765.3,647.5,"Z"]}
+      ]
+     ]
+     mainGap: 0
+    }
+   ]
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",8,527.5,"L",792,527.5,"L",792,647.5,"L",8,647.5,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 255, 0, 0)"
+     name: "padding"
+     path: ["M",8,527.5,"L",792,527.5,"L",792,647.5,"L",8,647.5,"Z"]
+    }
+    {"fillColor":"rgba(0, 0, 255, 0)","name":"border","path":["M",8,527.5,"L",792,527.5,"L",792,647.5,"L",8,647.5,"Z"]}
+    {
+     fillColor: "rgba(255, 255, 255, 0)"
+     name: "margin"
+     path: ["M",8,527.5,"L",792,527.5,"L",792,647.5,"L",8,647.5,"Z"]
+    }
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#second","includeStyle":true}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "generic"
+    contrast: {
+     backgroundColor: "#FFFFFFFF"
+     backgroundColorCssText: "rgb(255, 255, 255)"
+     backgroundColorUnclampedRgba: [1,1,1,1]
+     contrastAlgorithm: "aa"
+     fontSize: "16px"
+     fontWeight: "400"
+     textOpacity: 1
+    }
+    idValue: "second"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutBlockFlow"
+    nodeHeight: "20"
+    nodeWidth: "24.9063"
+    showAccessibilityInfo: true
+    style: {
+     background-color: "#00000000"
+     background-color-unclamped-rgba: [0,0,0,0]
+     color: "#222222FF"
+     color-unclamped-rgba: [0.13,0.13,0.13,1]
+     font-family: "Arial, sans-serif"
+     font-size: "16px"
+     line-height: "20px"
+     margin: "0px"
+     padding: "0px"
+    }
+    tagName: "div"
+   }
+   flexItemInfo: [{}]
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",767.09,607.5,"L",792,607.5,"L",792,627.5,"L",767.09,627.5,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 255, 0, 0)"
+     name: "padding"
+     path: ["M",767.09,607.5,"L",792,607.5,"L",792,627.5,"L",767.09,627.5,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 0, 255, 0)"
+     name: "border"
+     path: ["M",767.09,607.5,"L",792,607.5,"L",792,627.5,"L",767.09,627.5,"Z"]
+    }
+    {
+     fillColor: "rgba(255, 255, 255, 0)"
+     name: "margin"
+     path: ["M",767.09,607.5,"L",792,607.5,"L",792,627.5,"L",767.09,627.5,"Z"]
+    }
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#li","includeStyle":true}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "listitem"
+    contrast: {
+     backgroundColor: "#FFFFFFFF"
+     backgroundColorCssText: "rgb(255, 255, 255)"
+     backgroundColorUnclampedRgba: [1,1,1,1]
+     contrastAlgorithm: "aa"
+     fontSize: "16px"
+     fontWeight: "400"
+     textOpacity: 1
+    }
+    idValue: "li"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutListItem"
+    nodeHeight: "20"
+    nodeWidth: "744"
+    showAccessibilityInfo: true
+    style: {
+     background-color: "#00000000"
+     background-color-unclamped-rgba: [0,0,0,0]
+     color: "#222222FF"
+     color-unclamped-rgba: [0.13,0.13,0.13,1]
+     font-family: "Arial, sans-serif"
+     font-size: "16px"
+     line-height: "20px"
+     margin: "0px"
+     padding: "0px"
+    }
+    tagName: "li"
+   }
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",48,663.5,"L",792,663.5,"L",792,683.5,"L",48,683.5,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 255, 0, 0)"
+     name: "padding"
+     path: ["M",48,663.5,"L",792,663.5,"L",792,683.5,"L",48,683.5,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 0, 255, 0)"
+     name: "border"
+     path: ["M",48,663.5,"L",792,663.5,"L",792,683.5,"L",48,683.5,"Z"]
+    }
+    {
+     fillColor: "rgba(255, 255, 255, 0)"
+     name: "margin"
+     path: ["M",48,663.5,"L",792,663.5,"L",792,683.5,"L",48,683.5,"Z"]
+    }
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#table","includeStyle":true}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: ""
+    idValue: "table"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutTable"
+    nodeHeight: "26"
+    nodeWidth: "30.0156"
+    showAccessibilityInfo: true
+    style: {"background-color":"#00000000","background-color-unclamped-rgba":[0,0,0,0],"margin":"0px","padding":"0px"}
+    tagName: "table"
+   }
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",8,699.5,"L",38.02,699.5,"L",38.02,725.5,"L",8,725.5,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 255, 0, 0)"
+     name: "padding"
+     path: ["M",8,699.5,"L",38.02,699.5,"L",38.02,725.5,"L",8,725.5,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 0, 255, 0)"
+     name: "border"
+     path: ["M",8,699.5,"L",38.02,699.5,"L",38.02,725.5,"L",8,725.5,"Z"]
+    }
+    {
+     fillColor: "rgba(255, 255, 255, 0)"
+     name: "margin"
+     path: ["M",8,699.5,"L",38.02,699.5,"L",38.02,725.5,"L",8,725.5,"Z"]
+    }
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#tr","includeStyle":true}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: ""
+    idValue: "tr"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutTableRow"
+    nodeHeight: "22"
+    nodeWidth: "26.0156"
+    showAccessibilityInfo: true
+    style: {"background-color":"#00000000","background-color-unclamped-rgba":[0,0,0,0],"margin":"0px","padding":"0px"}
+    tagName: "tr"
+   }
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",10,701.5,"L",36.02,701.5,"L",36.02,723.5,"L",10,723.5,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 255, 0, 0)"
+     name: "padding"
+     path: ["M",10,701.5,"L",36.02,701.5,"L",36.02,723.5,"L",10,723.5,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 0, 255, 0)"
+     name: "border"
+     path: ["M",10,701.5,"L",36.02,701.5,"L",36.02,723.5,"L",10,723.5,"Z"]
+    }
+    {
+     fillColor: "rgba(255, 255, 255, 0)"
+     name: "margin"
+     path: ["M",10,701.5,"L",36.02,701.5,"L",36.02,723.5,"L",10,723.5,"Z"]
+    }
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#td","includeStyle":true}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: "cell"
+    accessibleRole: ""
+    contrast: {
+     backgroundColor: "#FFFFFFFF"
+     backgroundColorCssText: "rgb(255, 255, 255)"
+     backgroundColorUnclampedRgba: [1,1,1,1]
+     contrastAlgorithm: "aa"
+     fontSize: "16px"
+     fontWeight: "400"
+     textOpacity: 1
+    }
+    idValue: "td"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutTableCell"
+    nodeHeight: "22"
+    nodeWidth: "26.0156"
+    showAccessibilityInfo: true
+    style: {
+     background-color: "#00000000"
+     background-color-unclamped-rgba: [0,0,0,0]
+     color: "#222222FF"
+     color-unclamped-rgba: [0.13,0.13,0.13,1]
+     font-family: "Arial, sans-serif"
+     font-size: "16px"
+     line-height: "20px"
+     margin: "0px"
+     padding: "1px"
+    }
+    tagName: "td"
+   }
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",11,702.5,"L",35.02,702.5,"L",35.02,722.5,"L",11,722.5,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 255, 0, 0)"
+     name: "padding"
+     path: ["M",10,701.5,"L",36.02,701.5,"L",36.02,723.5,"L",10,723.5,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 0, 255, 0)"
+     name: "border"
+     path: ["M",10,701.5,"L",36.02,701.5,"L",36.02,723.5,"L",10,723.5,"Z"]
+    }
+    {
+     fillColor: "rgba(255, 255, 255, 0)"
+     name: "margin"
+     path: ["M",10,701.5,"L",36.02,701.5,"L",36.02,723.5,"L",10,723.5,"Z"]
+    }
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#pseudo","includeStyle":true}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "generic"
+    contrast: {
+     backgroundColor: "#FFFFFFFF"
+     backgroundColorCssText: "rgb(255, 255, 255)"
+     backgroundColorUnclampedRgba: [1,1,1,1]
+     contrastAlgorithm: "aa"
+     fontSize: "16px"
+     fontWeight: "400"
+     textOpacity: 1
+    }
+    idValue: "pseudo"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutInline"
+    nodeHeight: "17"
+    nodeWidth: "20.9063"
+    showAccessibilityInfo: true
+    style: {
+     background-color: "#00000000"
+     background-color-unclamped-rgba: [0,0,0,0]
+     color: "#222222FF"
+     color-unclamped-rgba: [0.13,0.13,0.13,1]
+     font-family: "Arial, sans-serif"
+     font-size: "16px"
+     line-height: "20px"
+     margin: "0px"
+     padding: "0px"
+    }
+    tagName: "span"
+   }
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",8,726.5,"L",28.91,726.5,"L",28.91,743.5,"L",8,743.5,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 255, 0, 0)"
+     name: "padding"
+     path: ["M",8,726.5,"L",28.91,726.5,"L",28.91,743.5,"L",8,743.5,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 0, 255, 0)"
+     name: "border"
+     path: ["M",8,726.5,"L",28.91,726.5,"L",28.91,743.5,"L",8,743.5,"Z"]
+    }
+    {
+     fillColor: "rgba(255, 255, 255, 0)"
+     name: "margin"
+     path: ["M",8,726.5,"L",28.91,726.5,"L",28.91,743.5,"L",8,743.5,"Z"]
+    }
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#none","includeStyle":true}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    contrast: {
+     backgroundColor: "#FFFFFFFF"
+     backgroundColorCssText: "rgb(255, 255, 255)"
+     backgroundColorUnclampedRgba: [1,1,1,1]
+     contrastAlgorithm: "aa"
+     fontSize: "16px"
+     fontWeight: "400"
+     textOpacity: 1
+    }
+    idValue: "none"
+    showAccessibilityInfo: true
+    style: {
+     background-color: "#00000000"
+     background-color-unclamped-rgba: [0,0,0,0]
+     color: "#222222FF"
+     color-unclamped-rgba: [0.13,0.13,0.13,1]
+     font-family: "Arial, sans-serif"
+     font-size: "16px"
+     line-height: "20px"
+     margin: "0px"
+     padding: "0px"
+    }
+    tagName: "div"
+   }
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#head","includeStyle":true}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: "Head"
+    accessibleRole: "heading"
+    contrast: {
+     backgroundColor: "#FFFFFFFF"
+     backgroundColorCssText: "rgb(255, 255, 255)"
+     backgroundColorUnclampedRgba: [1,1,1,1]
+     contrastAlgorithm: "aa"
+     fontSize: "24px"
+     fontWeight: "700"
+     textOpacity: 1
+    }
+    idValue: "head"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutBlockFlow"
+    nodeHeight: "20"
+    nodeWidth: "784"
+    showAccessibilityInfo: true
+    style: {
+     background-color: "#00000000"
+     background-color-unclamped-rgba: [0,0,0,0]
+     color: "#222222FF"
+     color-unclamped-rgba: [0.13,0.13,0.13,1]
+     font-family: "Arial, sans-serif"
+     font-size: "24px"
+     line-height: "20px"
+     margin: "19.92px 0px"
+     padding: "0px"
+    }
+    tagName: "h2"
+   }
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",8,765.41,"L",792,765.41,"L",792,785.41,"L",8,785.41,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 255, 0, 0)"
+     name: "padding"
+     path: ["M",8,765.41,"L",792,765.41,"L",792,785.41,"L",8,785.41,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 0, 255, 0)"
+     name: "border"
+     path: ["M",8,765.41,"L",792,765.41,"L",792,785.41,"L",8,785.41,"Z"]
+    }
+    {
+     fillColor: "rgba(255, 255, 255, 0)"
+     name: "margin"
+     path: ["M",8,745.5,"L",792,745.5,"L",792,805.31,"L",8,805.31,"Z"]
+    }
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#svg","includeStyle":true}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "image"
+    idValue: "svg"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutSVGRoot"
+    nodeHeight: "40"
+    nodeWidth: "50"
+    showAccessibilityInfo: true
+    style: {"background-color":"#00000000","background-color-unclamped-rgba":[0,0,0,0],"margin":"0px","padding":"0px"}
+    tagName: "svg"
+   }
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",8,805.31,"L",58,805.31,"L",58,845.31,"L",8,845.31,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 255, 0, 0)"
+     name: "padding"
+     path: ["M",8,805.31,"L",58,805.31,"L",58,845.31,"L",8,845.31,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 0, 255, 0)"
+     name: "border"
+     path: ["M",8,805.31,"L",58,805.31,"L",58,845.31,"L",8,845.31,"Z"]
+    }
+    {
+     fillColor: "rgba(255, 255, 255, 0)"
+     name: "margin"
+     path: ["M",8,805.31,"L",58,805.31,"L",58,845.31,"L",8,845.31,"Z"]
+    }
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#rect","includeStyle":true}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "graphics-symbol"
+    idValue: "rect"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutSVGRect"
+    nodeHeight: "5"
+    nodeWidth: "10"
+    showAccessibilityInfo: true
+    style: {"background-color":"#00000000","background-color-unclamped-rgba":[0,0,0,0],"margin":"0px","padding":"0px"}
+    tagName: "rect"
+   }
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",10.5,808.31,"L",20.5,808.31,"L",20.5,813.31,"L",10.5,813.31,"Z"]
+    }
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#group","includeStyle":true}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "group"
+    idValue: "group"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutSVGContainer"
+    nodeHeight: "13.5875"
+    nodeWidth: "17.1736"
+    showAccessibilityInfo: true
+    style: {"background-color":"#00000000","background-color-unclamped-rgba":[0,0,0,0],"margin":"0px","padding":"0px"}
+    tagName: "g"
+   }
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",29.78,818.56,"L",43.88,823.69,"L",40.46,833.09,"L",26.36,827.96,"Z"]
+    }
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#circle","includeStyle":true}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "graphics-symbol"
+    idValue: "circle"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutSVGEllipse"
+    nodeHeight: "10.2537"
+    nodeWidth: "10.2537"
+    showAccessibilityInfo: true
+    style: {"background-color":"#00000000","background-color-unclamped-rgba":[0,0,0,0],"margin":"0px","padding":"0px"}
+    tagName: "circle"
+   }
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",29.78,818.56,"L",39.18,821.98,"L",35.76,831.38,"L",26.36,827.96,"Z"]
+    }
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#back","includeStyle":true}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "generic"
+    idValue: "back"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutFlexibleBox"
+    nodeHeight: "20"
+    nodeWidth: "200"
+    showAccessibilityInfo: true
+    style: {"background-color":"#00000000","background-color-unclamped-rgba":[0,0,0,0],"margin":"0px","padding":"0px"}
+    tagName: "div"
+   }
+   flexInfo: [
+    {
+     alignItemsStyle: "normal"
+     containerBorder: ["M",8,850.31,"L",208,850.31,"L",208,870.31,"L",8,870.31,"Z"]
+     crossGap: 0
+     flexContainerHighlightConfig: {
+      columnGapSpace: {"fillColor":"rgba(255, 0, 0, 0)","hatchColor":"rgba(255, 0, 0, 0)"}
+      containerBorder: {"color":"rgba(255, 0, 0, 0)","pattern":"solid"}
+      crossAlignment: {"color":"rgba(255, 0, 0, 0)","pattern":"solid"}
+      crossDistributedSpace: {"fillColor":"rgba(255, 0, 0, 0)","hatchColor":"rgba(255, 0, 0, 0)"}
+      itemSeparator: {"color":"rgba(255, 0, 0, 0)","pattern":"solid"}
+      lineSeparator: {"color":"rgba(255, 0, 0, 0)","pattern":"solid"}
+      mainDistributedSpace: {"fillColor":"rgba(255, 0, 0, 0)","hatchColor":"rgba(255, 0, 0, 0)"}
+      rowGapSpace: {"fillColor":"rgba(255, 0, 0, 0)","hatchColor":"rgba(255, 0, 0, 0)"}
+     }
+     isHorizontalFlow: true
+     isReverse: true
+     lines: [
+      [
+       {"baseline":15,"itemBorder":["M",190.19,850.31,"L",199.09,850.31,"L",199.09,870.31,"L",190.19,870.31,"Z"]}
+       {"baseline":15,"itemBorder":["M",199.09,850.31,"L",208,850.31,"L",208,870.31,"L",199.09,870.31,"Z"]}
+      ]
+     ]
+     mainGap: 0
+    }
+   ]
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",8,850.31,"L",208,850.31,"L",208,870.31,"L",8,870.31,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 255, 0, 0)"
+     name: "padding"
+     path: ["M",8,850.31,"L",208,850.31,"L",208,870.31,"L",8,870.31,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 0, 255, 0)"
+     name: "border"
+     path: ["M",8,850.31,"L",208,850.31,"L",208,870.31,"L",8,870.31,"Z"]
+    }
+    {
+     fillColor: "rgba(255, 255, 255, 0)"
+     name: "margin"
+     path: ["M",8,850.31,"L",208,850.31,"L",208,870.31,"L",8,870.31,"Z"]
+    }
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#wrap","includeStyle":true}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "generic"
+    idValue: "wrap"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutFlexibleBox"
+    nodeHeight: "40"
+    nodeWidth: "100"
+    showAccessibilityInfo: true
+    style: {"background-color":"#00000000","background-color-unclamped-rgba":[0,0,0,0],"margin":"0px","padding":"0px"}
+    tagName: "div"
+   }
+   flexInfo: [
+    {
+     alignItemsStyle: "normal"
+     containerBorder: ["M",8,870.31,"L",108,870.31,"L",108,910.31,"L",8,910.31,"Z"]
+     crossGap: 0
+     flexContainerHighlightConfig: {
+      columnGapSpace: {"fillColor":"rgba(255, 0, 0, 0)","hatchColor":"rgba(255, 0, 0, 0)"}
+      containerBorder: {"color":"rgba(255, 0, 0, 0)","pattern":"solid"}
+      crossAlignment: {"color":"rgba(255, 0, 0, 0)","pattern":"solid"}
+      crossDistributedSpace: {"fillColor":"rgba(255, 0, 0, 0)","hatchColor":"rgba(255, 0, 0, 0)"}
+      itemSeparator: {"color":"rgba(255, 0, 0, 0)","pattern":"solid"}
+      lineSeparator: {"color":"rgba(255, 0, 0, 0)","pattern":"solid"}
+      mainDistributedSpace: {"fillColor":"rgba(255, 0, 0, 0)","hatchColor":"rgba(255, 0, 0, 0)"}
+      rowGapSpace: {"fillColor":"rgba(255, 0, 0, 0)","hatchColor":"rgba(255, 0, 0, 0)"}
+     }
+     isHorizontalFlow: true
+     isReverse: false
+     lines: [
+      [{"baseline":5,"itemBorder":["M",8,870.31,"L",78,870.31,"L",78,890.31,"L",8,890.31,"Z"]}]
+      [{"baseline":5,"itemBorder":["M",8,890.31,"L",68,890.31,"L",68,910.31,"L",8,910.31,"Z"]}]
+     ]
+     mainGap: 0
+    }
+   ]
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",8,870.31,"L",108,870.31,"L",108,910.31,"L",8,910.31,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 255, 0, 0)"
+     name: "padding"
+     path: ["M",8,870.31,"L",108,870.31,"L",108,910.31,"L",8,910.31,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 0, 255, 0)"
+     name: "border"
+     path: ["M",8,870.31,"L",108,870.31,"L",108,910.31,"L",8,910.31,"Z"]
+    }
+    {
+     fillColor: "rgba(255, 255, 255, 0)"
+     name: "margin"
+     path: ["M",8,870.31,"L",108,870.31,"L",108,910.31,"L",8,910.31,"Z"]
+    }
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$#data","includeStyle":true}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "table"
+    idValue: "data"
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutTable"
+    nodeHeight: "26"
+    nodeWidth: "27.8125"
+    showAccessibilityInfo: true
+    style: {"background-color":"#00000000","background-color-unclamped-rgba":[0,0,0,0],"margin":"0px","padding":"0px"}
+    tagName: "table"
+   }
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",8,910.31,"L",35.81,910.31,"L",35.81,936.31,"L",8,936.31,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 255, 0, 0)"
+     name: "padding"
+     path: ["M",8,910.31,"L",35.81,910.31,"L",35.81,936.31,"L",8,936.31,"Z"]
+    }
+    {
+     fillColor: "rgba(0, 0, 255, 0)"
+     name: "border"
+     path: ["M",8,910.31,"L",35.81,910.31,"L",35.81,936.31,"L",8,936.31,"Z"]
+    }
+    {
+     fillColor: "rgba(255, 255, 255, 0)"
+     name: "margin"
+     path: ["M",8,910.31,"L",35.81,910.31,"L",35.81,936.31,"L",8,936.31,"Z"]
+    }
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$body","colorFormat":"hsl","showAccessibilityInfo":false}
+{
+ result: {
+  highlight: {
+   colorFormat: "hsl"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "generic"
+    idValue: ""
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutBlockFlow"
+    nodeHeight: "926.313"
+    nodeWidth: "784"
+    showAccessibilityInfo: false
+    tagName: "body"
+   }
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",8,10,"L",792,10,"L",792,936.31,"L",8,936.31,"Z"]
+    }
+    {"fillColor":"rgba(0, 255, 0, 0)","name":"padding","path":["M",8,10,"L",792,10,"L",792,936.31,"L",8,936.31,"Z"]}
+    {"fillColor":"rgba(0, 0, 255, 0)","name":"border","path":["M",8,10,"L",792,10,"L",792,936.31,"L",8,936.31,"Z"]}
+    {"fillColor":"rgba(255, 255, 255, 0)","name":"margin","path":["M",0,2,"L",800,2,"L",800,944.31,"L",0,944.31,"Z"]}
+   ]
+   showAccessibilityInfo: false
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$html"}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {
+    accessibleName: ""
+    accessibleRole: "generic"
+    idValue: ""
+    isKeyboardFocusable: false
+    layoutObjectName: "LayoutBlockFlow"
+    nodeHeight: "944.313"
+    nodeWidth: "800"
+    showAccessibilityInfo: true
+    tagName: "html"
+   }
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",0,0,"L",800,0,"L",800,944.31,"L",0,944.31,"Z"]
+    }
+    {"fillColor":"rgba(0, 255, 0, 0)","name":"padding","path":["M",0,0,"L",800,0,"L",800,944.31,"L",0,944.31,"Z"]}
+    {"fillColor":"rgba(0, 0, 255, 0)","name":"border","path":["M",0,0,"L",800,0,"L",800,944.31,"L",0,944.31,"Z"]}
+    {"fillColor":"rgba(255, 255, 255, 0)","name":"margin","path":["M",0,0,"L",800,0,"L",800,944.31,"L",0,944.31,"Z"]}
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":"$title"}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   elementInfo: {"idValue":"","showAccessibilityInfo":true,"tagName":"title"}
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":1}
+{
+ result: {
+  highlight: {
+   colorFormat: "hex"
+   paths: [
+    {
+     fillColor: "rgba(255, 0, 0, 0)"
+     name: "content"
+     outlineColor: "rgba(128, 0, 0, 0)"
+     path: ["M",0,0,"L",800,0,"L",800,600,"L",0,600,"Z"]
+    }
+    {"fillColor":"rgba(0, 255, 0, 0)","name":"padding","path":["M",0,0,"L",800,0,"L",800,600,"L",0,600,"Z"]}
+    {"fillColor":"rgba(0, 0, 255, 0)","name":"border","path":["M",0,0,"L",800,0,"L",800,600,"L",0,600,"Z"]}
+    {"fillColor":"rgba(255, 255, 255, 0)","name":"margin","path":["M",0,0,"L",800,0,"L",800,600,"L",0,600,"Z"]}
+   ]
+   showAccessibilityInfo: true
+   showExtensionLines: true
+   showRulers: true
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId":99999}
+{"error":{"code":-32000,"message":"Could not find node with given id"}}
+=== Overlay.getGridHighlightObjectsForTest {"nodeIds":["$#grid","$#box","$#grid2"]}
+{
+ result: {
+  highlights: {
+   gridHighlights: [
+    {
+     areaNames: {
+      a: ["M",12,228.5,"L",112,228.5,"L",112,268.5,"L",12,268.5,"Z"]
+      b: ["M",132,228.5,"L",312,228.5,"L",312,268.5,"L",132,268.5,"Z"]
+      c: ["M",12,278.5,"L",312,278.5,"L",312,298.5,"L",12,298.5,"Z"]
+     }
+     columnGaps: ["M",112,228.5,"L",132,228.5,"L",132,298.5,"L",112,298.5,"Z"]
+     columnLineNameOffsets: [
+      {"name":"a-end","x":122,"y":228.5}
+      {"name":"a-start","x":12,"y":228.5}
+      {"name":"b-end","x":312,"y":228.5}
+      {"name":"b-start","x":122,"y":228.5}
+      {"name":"c-end","x":312,"y":228.5}
+      {"name":"c-start","x":12,"y":228.5}
+      {"name":"end","x":312,"y":228.5}
+      {"name":"first","x":12,"y":228.5}
+      {"name":"last","x":312,"y":228.5}
+      {"name":"mid","x":122,"y":228.5}
+     ]
+     columnTrackSizes: [
+      {"authoredSize":"100px","computedSize":100,"x":62,"y":228.5}
+      {"authoredSize":"1fr","computedSize":180,"x":222,"y":228.5}
+     ]
+     columns: ["M",12,228.5,"L",12,298.5,"M",112,298.5,"L",112,228.5,"M",132,228.5,"L",132,298.5,"M",312,298.5,"L",312,228.5]
+     gridBorder: ["M",12,228.5,"L",312,228.5,"L",312,298.5,"L",12,298.5,"Z"]
+     gridHighlightConfig: {
+      areaBorderColor: "rgba(255, 0, 0, 0)"
+      columnGapColor: "rgba(0, 0, 255, 0)"
+      columnHatchColor: "rgba(128, 128, 128, 0)"
+      columnLineColor: "rgba(128, 0, 0, 0)"
+      columnLineDash: true
+      gridBackgroundColor: "rgba(255, 0, 0, 0)"
+      gridBorderColor: "rgba(255, 0, 0, 0)"
+      gridBorderDash: false
+      rowGapColor: "rgba(0, 255, 0, 0)"
+      rowHatchColor: "rgba(255, 255, 255, 0)"
+      rowLineColor: "rgba(128, 0, 0, 0)"
+      rowLineDash: true
+      showAreaNames: true
+      showGridExtensionLines: true
+      showLineNames: true
+      showNegativeLineNumbers: true
+      showPositiveLineNumbers: true
+     }
+     isPrimaryGrid: true
+     negativeColumnLineNumberPositions: [{"x":12,"y":298.5},{"x":122,"y":298.5},{"x":312,"y":298.5}]
+     negativeRowLineNumberPositions: [{"x":312,"y":228.5},{"x":312,"y":273.5},{"x":312,"y":298.5}]
+     positiveColumnLineNumberPositions: [{"x":12,"y":228.5},{"x":122,"y":228.5},{"x":312,"y":228.5}]
+     positiveRowLineNumberPositions: [{"x":12,"y":228.5},{"x":12,"y":273.5},{"x":12,"y":298.5}]
+     rotationAngle: 0
+     rowGaps: ["M",12,268.5,"L",312,268.5,"L",312,278.5,"L",12,278.5,"Z"]
+     rowLineNameOffsets: [
+      {"name":"a-end","x":12,"y":273.5}
+      {"name":"a-start","x":12,"y":228.5}
+      {"name":"b-end","x":12,"y":273.5}
+      {"name":"b-start","x":12,"y":228.5}
+      {"name":"c-end","x":12,"y":298.5}
+      {"name":"c-start","x":12,"y":273.5}
+     ]
+     rowTrackSizes: [
+      {"authoredSize":"40px","computedSize":40,"x":12,"y":248.5}
+      {"authoredSize":"auto","computedSize":20,"x":12,"y":288.5}
+     ]
+     rows: ["M",12,228.5,"L",312,228.5,"M",312,268.5,"L",12,268.5,"M",12,278.5,"L",312,278.5,"M",312,298.5,"L",12,298.5]
+     writingMode: "horizontal-tb"
+    }
+    {
+     areaNames: {}
+     columnGaps: [
+      "M"
+      88
+      302.5
+      "L"
+      88
+      302.5
+      "L"
+      88
+      362.5
+      "L"
+      88
+      362.5
+      "Z"
+      "M"
+      168
+      302.5
+      "L"
+      168
+      302.5
+      "L"
+      168
+      362.5
+      "L"
+      168
+      362.5
+      "Z"
+     ]
+     columnTrackSizes: [
+      {"authoredSize":"minmax(20px, 1fr)","computedSize":80,"x":48,"y":302.5}
+      {"authoredSize":"minmax(20px, 1fr)","computedSize":80,"x":128,"y":302.5}
+      {"authoredSize":"minmax(20px, 1fr)","computedSize":80,"x":208,"y":302.5}
+     ]
+     columns: ["M",8,302.5,"L",8,362.5,"M",88,302.5,"L",88,362.5,"M",168,302.5,"L",168,362.5,"M",248,362.5,"L",248,302.5]
+     gridBorder: ["M",8,302.5,"L",248,302.5,"L",248,362.5,"L",8,362.5,"Z"]
+     gridHighlightConfig: {
+      areaBorderColor: "rgba(255, 0, 0, 0)"
+      columnGapColor: "rgba(0, 0, 255, 0)"
+      columnHatchColor: "rgba(128, 128, 128, 0)"
+      columnLineColor: "rgba(128, 0, 0, 0)"
+      columnLineDash: true
+      gridBackgroundColor: "rgba(255, 0, 0, 0)"
+      gridBorderColor: "rgba(255, 0, 0, 0)"
+      gridBorderDash: false
+      rowGapColor: "rgba(0, 255, 0, 0)"
+      rowHatchColor: "rgba(255, 255, 255, 0)"
+      rowLineColor: "rgba(128, 0, 0, 0)"
+      rowLineDash: true
+      showAreaNames: true
+      showGridExtensionLines: true
+      showLineNames: true
+      showNegativeLineNumbers: true
+      showPositiveLineNumbers: true
+     }
+     isPrimaryGrid: true
+     negativeColumnLineNumberPositions: [{"x":8,"y":362.5},{"x":88,"y":362.5},{"x":168,"y":362.5},{"x":248,"y":362.5}]
+     negativeRowLineNumberPositions: [{"x":248,"y":302.5}]
+     positiveColumnLineNumberPositions: [{"x":8,"y":302.5},{"x":88,"y":302.5},{"x":168,"y":302.5},{"x":248,"y":302.5}]
+     positiveRowLineNumberPositions: [{"x":8,"y":302.5},{"x":8,"y":332.5},{"x":8,"y":362.5}]
+     rotationAngle: 0
+     rowGaps: ["M",8,332.5,"L",248,332.5,"L",248,332.5,"L",8,332.5,"Z"]
+     rowTrackSizes: [{"computedSize":30,"x":8,"y":317.5},{"computedSize":30,"x":8,"y":347.5}]
+     rows: ["M",8,302.5,"L",248,302.5,"M",8,332.5,"L",248,332.5,"M",248,362.5,"L",8,362.5]
+     writingMode: "horizontal-tb"
+    }
+   ]
+  }
+ }
+}
+=== Overlay.getGridHighlightObjectsForTest {"nodeIds":["$#box"]}
+{"result":{"highlights":{}}}
+=== Overlay.getSourceOrderHighlightObjectForTest {"nodeId":"$#box"}
+{
+ result: {
+  highlight: {
+   paths: [
+    {
+     fillColor: "rgba(0, 0, 0, 0)"
+     name: "border"
+     outlineColor: "rgba(224, 90, 183, 0.004)"
+     path: ["M",28,10,"L",244,10,"L",244,76.5,"L",28,76.5,"Z"]
+    }
+   ]
+   sourceOrder: 0
+  }
+ }
+}
+=== Overlay.getSourceOrderHighlightObjectForTest {"nodeId":"$#none"}
+{"result":{"highlight":{"sourceOrder":0}}}
+=== Overlay.disable 
+{"result":{}}

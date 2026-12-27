@@ -62,6 +62,11 @@ func KnownRule(rule string) bool {
 		case '}': // closes nothing
 			return false
 		case '{':
+			if strings.Contains(strings.ToLower(rule[:i]), "::highlight") {
+				if _, err := ParseSelectors(strings.TrimSpace(rule[:i])); err != nil {
+					return false
+				}
+			}
 			return knownPseudos(rule[:i])
 		}
 	}
