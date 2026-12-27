@@ -400,8 +400,10 @@ func (l *lifecycle) navigate(c *Call) (any, error) {
 	if err != nil || u.Scheme == "" {
 		return nil, &Error{Code: serverError, Message: "Cannot navigate to invalid URL"}
 	}
-	if (u.Scheme == "http" || u.Scheme == "https") && u.Path == "" {
-		u.Path = "/"
+	address := in.URL
+	if u.Opaque == "" && u.Host+u.Path != "" { // without dots, as Chromium writes it
+		u = fetch.Resolve(u, u)
+		address = u.String()
 	}
 	u.Fragment, u.RawFragment = "", ""
 	l.listen()
@@ -412,6 +414,6 @@ func (l *lifecycle) navigate(c *Call) (any, error) {
 	if before != nil {
 		before.answer(map[string]any{"frameId": l.s.FrameID(), "loaderId": before.id, "errorText": "net::ERR_ABORTED", "isDownload": false}, nil)
 	}
-	l.s.target.Navigate(in.URL)
+	l.s.target.Navigate(address)
 	return nil, nil
 }

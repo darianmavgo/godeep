@@ -52,25 +52,29 @@ func (p *Page) UsedFonts(n *dom.Node) (l []skia.FontUse) {
 	return l
 }
 
-// pointedAll are the element at a point of the document and those that it is in.
-func (p *Page) pointedAll(x, y float64) (l []*dom.Node) {
-	for n := p.HitTest(x, y); n != nil; n = n.Above() {
-		if n.Type == dom.TypeElement {
-			l = append(l, n)
+// Painted are elements of a page, the first painted first, and where they are.
+type Painted struct {
+	p  *Page
+	of []*dom.Node
+	at [][4]float64
+}
+
+func (p *Page) Painted(l []*dom.Node) *Painted {
+	w := &Painted{p: p}
+	for _, n := range l {
+		if x, y, r, b, ok := p.Rect(n); ok {
+			w.of, w.at = append(w.of, n), append(w.at, [4]float64{x, y, x + r, y + b})
 		}
 	}
-	return l
+	return w
 }
 
-// BackgroundsOf are the colors that may be behind the text of n, which has nothing else in
-// it. There are none if they can't be told.
-func (p *Page) BackgroundsOf(n *dom.Node) []color.NRGBA {
-	l, _ := p.BehindText(n)
-	return l
-}
-
-// BehindText is BackgroundsOf, and how opaque the text is by the opacity of what it is in.
-func (p *Page) BehindText(n *dom.Node) (l []color.NRGBA, opacity float64) {
+// Behind are the colors that may be behind the text of n, which has nothing else in it,
+// and how opaque the text is by the opacity of what it is in. There are none if they
+// can't be told. As in Chromium what counts is every element painted before n that the
+// text overlaps.
+func (w *Painted) Behind(n *dom.Node) (l []color.NRGBA, opacity float64) {
+	p := w.p
 	opacity = 1
 	if len(n.Children) != 1 || n.Children[0].Type != dom.TypeText {
 		return nil, opacity
@@ -82,19 +86,21 @@ func (p *Page) BehindText(n *dom.Node) (l []color.NRGBA, opacity float64) {
 	if st := p.Styles[n]; st.Forced() {
 		l[0] = st.Canvas()
 	}
-	x, y, w, h, ok := p.Rect(n)
+	x, y, r, b, ok := p.Rect(n)
 	if !ok {
 		return l, opacity
 	}
-	// What counts is the text, whose place Blink rounds to whole pixels around it.
+	r, b = x+r, y+b
+	// Blink rounds the place of the text to whole pixels around it.
 	if q, ok := p.QuadsOf(n.Children[0]); ok {
 		x, y = math.Floor(q.Border[0]), math.Floor(q.Border[1])
-		w, h = math.Ceil(q.Border[4])-x, math.Ceil(q.Border[5])-y
+		r, b = math.Ceil(q.Border[4]), math.Ceil(q.Border[5])
 	}
-	under := p.pointedAll(x+p.scrollX+w/2, y+p.scrollY+h/2)
-	slices.Reverse(under) // the lowest first
-	for _, e := range under {
-		st := p.Styles[e]
+	for i, e := range w.of {
+		st, at := p.Styles[e], w.at[i]
+		if e != n && (math.Round(at[0]) >= r || math.Round(at[1]) >= b || math.Round(at[2]) <= x || math.Round(at[3]) <= y) {
+			continue
+		}
 		switch {
 		case st == nil:
 			continue
@@ -124,16 +130,25 @@ func (p *Page) BehindText(n *dom.Node) (l []color.NRGBA, opacity float64) {
 			}
 		}
 		if v := p.ComputedStyle(e, "background-image"); v != "none" && v != "" {
-			found = true
-			l = nil
-			if stops := css.GradientColors(v); !strings.Contains(v, "url(") && len(stops) > 0 {
+			stops := css.GradientColors(v)
+			switch {
+			case strings.Contains(v, "url(") || len(stops) == 0 || len(l) > 1: // one gradient on another is too much
+				l = nil
+			case len(l) == 0:
 				l = stops
+			default:
+				on := l[0]
+				l = nil
+				for _, s := range stops {
+					found = found || s.A > 0
+					l = append(l, over(s, on))
+				}
 			}
 		}
 		if e == n {
 			break
 		}
-		if ex, ey, ew, eh, ok := p.Rect(e); found && (!ok || ex > x || ey > y || ex+ew < x+w || ey+eh < y+h) {
+		if found && (at[0] > x || at[1] > y || at[2] < r || at[3] < b) {
 			l = nil // only what is behind all of it counts
 		}
 	}

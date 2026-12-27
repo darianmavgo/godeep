@@ -3,7 +3,6 @@ package devtools
 import (
 	"errors"
 	"fmt"
-	"image/color"
 	"regexp"
 	"slices"
 	"strconv"
@@ -22,14 +21,36 @@ const bogus = "-webkit-boguz-propertee"
 
 // standsAlone reports whether text is one rule, with nothing left open.
 func standsAlone(text string) bool {
-	rules := 0
-	var last *css.SourceRule
 	s := css.NewSource(text+" div { "+bogus+": none; }", css.OriginAuthor, nil, nil)
-	s.Walk(func(r *css.SourceRule) { rules, last = rules+1, r })
-	return rules == 2 && len(last.Props) == 1 && last.Props[0].Name == bogus
+	return len(s.Rules) == 2 && len(s.Rules[1].Props) == 1 && s.Rules[1].Props[0].Name == bogus
 }
 
-func styleStands(text string) bool { return standsAlone("div {" + text + "}") }
+// styleStands reports whether text can be the declarations of a rule of that kind.
+func styleStands(kind, text string) bool {
+	if kind == "property" {
+		return standsAlone("@property --property {" + text + "}")
+	}
+	return standsAlone("div {" + text + "}")
+}
+
+// bareStands reports whether text can be bare declarations behind a rule in a rule.
+func bareStands(in, text string) bool {
+	s := css.NewSource(in+text+" }", css.OriginAuthor, nil, nil)
+	if len(s.Rules) != 1 || len(s.Rules[0].Rules) == 0 {
+		return false
+	}
+	last := s.Rules[0].Rules[len(s.Rules[0].Rules)-1]
+	return last.Kind == "style" && last.Head.From == last.Head.To && slices.ContainsFunc(last.Props, func(p css.SourceProp) bool { return p.OK && !p.Off })
+}
+
+func inFunction(r *css.SourceRule) bool {
+	for ; r != nil; r = r.Up {
+		if r.Kind == "function" {
+			return true
+		}
+	}
+	return false
+}
 
 func selectorStands(text string) bool {
 	s := css.NewSource(text+" { "+bogus+": none; }", css.OriginAuthor, nil, nil)
@@ -38,7 +59,11 @@ func selectorStands(text string) bool {
 
 func headStands(kind, text string) bool {
 	s := css.NewSource("@"+kind+" "+text+" { div { "+bogus+": none; } }", css.OriginAuthor, nil, nil)
-	return len(s.Rules) == 1 && s.Rules[0].Kind == kind && len(s.Rules[0].Rules) == 1 && len(s.Rules[0].Rules[0].Props) == 1
+	if len(s.Rules) != 1 || s.Rules[0].Kind != kind || len(s.Rules[0].Rules) != 1 {
+		return false
+	}
+	props := s.Rules[0].Rules[0].Props
+	return len(props) == 1 && props[0].Name == bogus
 }
 
 // put replaces a part of the text of o.
@@ -81,10 +106,35 @@ func ruleAt(o *openSheet, takes func(*css.SourceRule) bool) (found *css.SourceRu
 }
 
 type styleEdit struct {
-	StyleSheetID string
-	Range        sourceRange
-	Text         string
+	StyleSheetID string      `json:"styleSheetId" need:""`
+	Range        sourceRange `json:"range" need:""`
+	Text         string      `json:"text" need:""`
 }
+
+// edited is the rule whose declarations stand at a place of o, for which text is to be put
+// there. The errors are Chromium's.
+func edited(o *openSheet, at css.Span, text string) (*css.SourceRule, error) {
+	r := ruleAt(o, func(r *css.SourceRule) bool { return r.Decls == at && slices.Contains(stylable, r.Kind) })
+	switch {
+	case r == nil:
+		return nil, errors.New("NotFoundError Source range didn't match existing style source range")
+	case !styleStands(r.Kind, text):
+		return nil, errors.New("SyntaxError Style text is not valid.")
+	case r.Kind != "style" || r.Head.From != r.Head.To:
+		return r, nil
+	}
+	in := ".a { .b {} "
+	if inFunction(r) {
+		in = "@function --func() { "
+	}
+	if !bareStands(in, text) {
+		return nil, errors.New("SyntaxError Style text would cause rule to disappear")
+	}
+	return r, nil
+}
+
+// stylable are the kinds of rules whose declarations can be changed: not @page.
+var stylable = []string{"style", "keyframe", "property", "font-palette-values", "position-try", "font-feature", "font-face", "counter-style"}
 
 // quietly has a command not tell the client of what it changes in sheets.
 func (a *styles) quietly(do Command) Command {
@@ -97,7 +147,8 @@ func (a *styles) quietly(do Command) Command {
 
 func (a *styles) setStyles(c *Call) (any, error) {
 	var in struct {
-		Edits []styleEdit
+		Edits []styleEdit `json:"edits" need:""`
+		For   *int        `json:"nodeForPropertySyntaxValidation"`
 	}
 	if err := c.Bind(&in); err != nil {
 		return nil, err
@@ -112,7 +163,21 @@ func (a *styles) setStyles(c *Call) (any, error) {
 		did  func() // notes it
 	}
 	var undos []undo
-	out := []obj{}
+	at := make([]css.Span, len(in.Edits)) // in the texts as they are now
+	for i, e := range in.Edits {
+		text := ""
+		if n := a.inline[e.StyleSheetID]; n != nil {
+			text = n.Get("style")
+		} else if o := a.named[e.StyleSheetID]; o != nil {
+			text = o.Text
+		} else {
+			return nil, fmt.Errorf("StyleSheet not found for edit #%d of %d", i+1, len(in.Edits))
+		}
+		var err error
+		if at[i], err = e.Range.span(text); err != nil {
+			return nil, err
+		}
+	}
 	fail := func(i int, why string) (any, error) {
 		for _, u := range slices.Backward(undos) {
 			if u.n != nil {
@@ -123,45 +188,60 @@ func (a *styles) setStyles(c *Call) (any, error) {
 		}
 		return nil, fmt.Errorf("Failed applying edit #%d: %s", i, why)
 	}
+	kinds := make([]string, len(in.Edits))
 	for i, e := range in.Edits {
 		if n := a.inline[e.StyleSheetID]; n != nil {
-			if !styleStands(e.Text) {
+			if !styleStands("style", e.Text) {
 				return fail(i, "SyntaxError Style text is not valid.")
 			}
 			was := n.Get("style")
 			undos = append(undos, undo{n: n, text: was, did: func() { a.wroteInline(n, was, e.Text) }})
 			a.pageOf(n).SetInlineStyle(n, e.Text)
-			out = append(out, a.inlineStyle(n))
 			continue
 		}
-		o := a.named[e.StyleSheetID]
+		o, at := a.named[e.StyleSheetID], at[i]
 		if o == nil {
-			return nil, fmt.Errorf("StyleSheet not found for edit #%d of %d", i+1, len(in.Edits))
-		}
-		at, err := e.Range.span(o.Text)
-		if err != nil {
-			return nil, err
-		}
-		if !styleStands(e.Text) {
-			return fail(i, "SyntaxError Style text is not valid.")
-		}
-		r := ruleAt(o, func(r *css.SourceRule) bool { return r.Decls == at })
-		if r == nil {
 			return fail(i, "NotFoundError Source range didn't match existing style source range")
+		}
+		r, err := edited(o, at, e.Text)
+		if err != nil {
+			return fail(i, err.Error())
 		}
 		was := at.Of(o.Text)
 		undos = append(undos, undo{o: o, text: o.Text, did: func() { a.wrote(o, "style", at.From, was, e.Text) }})
-		kind := r.Kind
 		a.put(o, at, e.Text)
-		if r = ruleAt(o, func(r *css.SourceRule) bool { return r.Decls.From == at.From && r.Kind == kind }); r == nil {
-			return fail(i, "HierarchyRequestError Style text would cause rule to disappear")
+		if styleAt(o, r.Kind, at.From) == nil {
+			return fail(i, "SyntaxError Style text would cause rule to disappear")
 		}
-		out = append(out, styleOf(o, r))
+		kinds[i] = r.Kind
 	}
-	for _, u := range undos {
-		u.did()
+	out := []obj{}
+	for i, e := range in.Edits {
+		undos[i].did()
+		if n := a.inline[e.StyleSheetID]; n != nil {
+			out = append(out, a.inlineStyle(n))
+			continue
+		}
+		from := at[i].From
+		for k, later := range in.Edits[i+1:] {
+			if was := at[i+1+k]; later.StyleSheetID == e.StyleSheetID && was.From < from {
+				from += len(later.Text) - (was.To - was.From)
+			}
+		}
+		o := a.named[e.StyleSheetID]
+		if r := styleAt(o, kinds[i], from); r != nil {
+			style := styleOf(o, r)
+			a.p = o.p
+			a.fitted(style, in.For)
+			out = append(out, style)
+		}
 	}
 	return obj{"styles": out}, nil
+}
+
+// styleAt is the rule of a kind whose declarations start at from.
+func styleAt(o *openSheet, kind string, from int) *css.SourceRule {
+	return ruleAt(o, func(r *css.SourceRule) bool { return r.Decls.From == from && r.Kind == kind })
 }
 
 // styleOf is the style of any rule that has one.
@@ -199,8 +279,8 @@ func (a *styles) setSheet(c *Call) (any, error) {
 
 // headEdit is a change of what stands before the block of a rule.
 type headEdit struct {
-	StyleSheetID                          string
-	Range                                 sourceRange
+	StyleSheetID                          string      `json:"styleSheetId" need:""`
+	Range                                 sourceRange `json:"range" need:""`
 	Selector, KeyText, PropertyName, Text string
 }
 
@@ -222,6 +302,9 @@ func (a *styles) setHeadOf(c *Call, kind string, text func(headEdit) string, sta
 	}
 	r := ruleAt(o, func(r *css.SourceRule) bool { return r.Kind == kind && r.Head == at })
 	if r == nil {
+		if ruleAt(o, func(r *css.SourceRule) bool { return r.Head == at && slices.Contains(stylable, r.Kind) }) != nil { // of another kind
+			return nil, nil, errors.New("NotFoundError Source range didn't match existing style source range")
+		}
 		return nil, nil, errors.New("NotFoundError Source range didn't match existing source range")
 	}
 	was := at.Of(o.Text)
@@ -285,8 +368,10 @@ func (a *styles) setHead(kind, name string) Command {
 
 func (a *styles) addRule(c *Call) (any, error) {
 	var in struct {
-		StyleSheetID, RuleText string
-		Location               sourceRange
+		StyleSheetID string      `json:"styleSheetId" need:""`
+		RuleText     string      `json:"ruleText" need:""`
+		Location     sourceRange `json:"location" need:""`
+		For          *int        `json:"nodeForPropertySyntaxValidation"`
 	}
 	if err := c.Bind(&in); err != nil {
 		return nil, err
@@ -303,8 +388,17 @@ func (a *styles) addRule(c *Call) (any, error) {
 		return nil, errors.New("NotFoundError Source range must be collapsed.")
 	case !standsAlone(in.RuleText):
 		return nil, errors.New("SyntaxError Rule text is not valid.")
-	case ruleAt(o, func(r *css.SourceRule) bool { return r.Head.From < at.From && at.From < r.Head.To }) != nil:
+	case ruleAt(o, func(r *css.SourceRule) bool { return r.Head.From < at.From && at.From < r.Body.From }) != nil:
 		return nil, errors.New("NotFoundError Cannot insert rule inside rule selector.")
+	}
+	var around *css.SourceRule // the innermost around it
+	o.src.Walk(func(r *css.SourceRule) {
+		if r.Body.From <= at.From && at.From <= r.Body.To && r.Head.From < r.Body.From {
+			around = r
+		}
+	})
+	if around != nil && around.Kind != "media" {
+		return nil, errors.New("NotFoundError Cannot insert rule in non-media rule.")
 	}
 	a.put(o, at, in.RuleText)
 	r := ruleAt(o, func(r *css.SourceRule) bool {
@@ -314,7 +408,19 @@ func (a *styles) addRule(c *Call) (any, error) {
 		return nil, errors.New("SyntaxError Rule text is not valid.")
 	}
 	a.wrote(o, "rule "+strconv.Itoa(len(o.Text)), at.From, "", in.RuleText)
-	return obj{"rule": a.rule(o, r, o.Root)}, nil
+	out := a.rule(o, r, o.Root)
+	a.fitted(out["style"].(obj), in.For)
+	return obj{"rule": out}, nil
+}
+
+// fitted is for the node that a call names, if it does.
+func (a *styles) fitted(style obj, id *int) {
+	var n *dom.Node
+	part := ""
+	if id != nil {
+		n, part, _ = a.styled(*id)
+	}
+	fitted(a.p, style, n, part)
 }
 
 func (a *styles) create(c *Call) (any, error) {
@@ -361,8 +467,11 @@ func (a *styles) places(c *Call) (any, error) {
 	}
 	out := []*sourceRange{}
 	o.src.Walk(func(r *css.SourceRule) {
-		for _, s := range r.Selectors {
-			if css.SelectorText(s.Of(o.Text)) != in.SelectorText {
+		if len(r.Selectors) == 0 {
+			return
+		}
+		for _, s := range css.SplitTop(ruleSelector(o, r), ',') {
+			if strings.TrimSpace(s) != in.SelectorText {
 				continue
 			}
 			at := o.at(r.Head)
@@ -640,8 +749,8 @@ func (a *styles) backgrounds(c *Call) (any, error) {
 	}
 	out := obj{"computedFontSize": a.p.ComputedStyle(n, "font-size"), "computedFontWeight": a.p.ComputedStyle(n, "font-weight")}
 	var l []string
-	for _, b := range a.p.BackgroundsOf(n) {
-		l = append(l, colorText(b))
+	for _, b := range a.nodes().behind(a.p, n) {
+		l = append(l, css.RGBText(b))
 	}
 	if l != nil {
 		out["backgroundColors"] = l
@@ -649,18 +758,12 @@ func (a *styles) backgrounds(c *Call) (any, error) {
 	return out, nil
 }
 
-func colorText(c color.NRGBA) string {
-	if c.A == 255 {
-		return fmt.Sprintf("rgb(%d, %d, %d)", c.R, c.G, c.B)
-	}
-	return fmt.Sprintf("rgba(%d, %d, %d, %.3g)", c.R, c.G, c.B, float64(c.A)/255)
-}
-
 func (a *styles) resolve(c *Call) (any, error) {
 	var in struct {
 		NodeID       int
 		Values       []string
 		PropertyName string
+		PseudoType   string
 	}
 	if err := c.Bind(&in); err != nil {
 		return nil, err
@@ -668,6 +771,18 @@ func (a *styles) resolve(c *Call) (any, error) {
 	n, _, err := a.styled(in.NodeID)
 	if err != nil {
 		return nil, err
+	}
+	if part := in.PseudoType; part != "" {
+		i := slices.IndexFunc(pseudos, func(x [2]string) bool { return x[0] == part })
+		switch {
+		case i < 0 && !slices.Contains(rarePseudos, part):
+			return nil, invalid("Invalid pseudoType")
+		case i < 0 || !a.p.HasPart(n, pseudos[i][1]):
+			return nil, errors.New("Could not retrieve pseudo element.")
+		}
+	}
+	if name := in.PropertyName; name != "" && !strings.HasPrefix(name, "--") && js.CanonicalProperty(name) == "" {
+		return nil, errors.New("Could not resolve property name.")
 	}
 	if in.PropertyName != "" && js.ShorthandParts(js.CanonicalProperty(in.PropertyName)) != nil {
 		return nil, errors.New("Property name must be a longhand property.")
@@ -678,6 +793,11 @@ func (a *styles) resolve(c *Call) (any, error) {
 	}
 	return obj{"results": out}, nil
 }
+
+// rarePseudos are the pseudo-elements that the protocol has besides pseudos.
+var rarePseudos = strings.Fields(`expand-icon interest-button first-line-inherited input-list-button view-transition view-transition-group
+	view-transition-image-pair view-transition-group-children view-transition-old view-transition-new picker select-listbox permission-icon
+	overscroll-area-parent skeleton`)
 
 func setBy(props [][2]string) obj {
 	l := []declaration{}
@@ -755,7 +875,7 @@ func (a *styles) look(p *content.Page) (changed []*dom.Node) {
 		}
 		has := ""
 		for _, w := range a.watched {
-			if p.ComputedStyle(n, w[0]) == w[1] {
+			if p.ComputedValue(n, w[0]) == w[1] {
 				has += w[0] + ":" + w[1] + ";"
 			}
 		}

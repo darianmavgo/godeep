@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 const animationPage = `<!doctype html><title>Animations</title><style>
@@ -184,4 +185,40 @@ func TestAnimation(t *testing.T) {
 			t.Errorf("--- got\n%s\n--- want\n%s", g[i], w[i])
 		}
 	}
+}
+
+// TestAnimationNews: of an animation that a style changes, of a transition that ends before
+// a frame has come, and of animations in a frame that comes later.
+func TestAnimationNews(t *testing.T) {
+	at := site(t, map[string]string{"/": animationPage, "/in": `<style>@keyframes in { to { left: 9px } } p { position: relative; animation: in 30s }</style><p>in`}) + "/"
+	c := newTalker(t, newTab(t, at))
+	c.must("Animation.enable", "{}")
+	heard := func(event, part string, n int) {
+		t.Helper()
+		for wait := 0; ; wait++ {
+			got := 0
+			for _, e := range c.said() {
+				if strings.Contains(e, `"Animation.`+event+`"`) && strings.Contains(e, part) {
+					got++
+				}
+			}
+			if got >= n {
+				return
+			}
+			if wait > 200 {
+				t.Fatalf("%s with %s: %d times, not %d, in %q", event, part, got, n, c.said())
+			}
+			c.b.tick()
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	heard("animationStarted", `"name":"glow"`, 2)
+	c.eval(`b.style.animationDuration = "12s"`)
+	heard("animationUpdated", `"duration":12000`, 1)
+	c.eval(`b.style.animationTimingFunction = "linear"`)
+	heard("animationUpdated", `"easing":"linear"`, 1)
+	c.eval(`a.style.transition = "opacity 1s"; a.offsetTop; a.style.opacity = ".5"; a.offsetTop; a.style.transition = "none"; a.offsetTop`)
+	heard("animationCanceled", "", 1)
+	c.eval(`document.body.append(Object.assign(document.createElement("iframe"), {src: "/in"}))`)
+	heard("animationStarted", `"name":"in"`, 1)
 }

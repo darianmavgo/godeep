@@ -2,7 +2,6 @@ package content
 
 import (
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
@@ -521,7 +520,7 @@ func (p *Page) handleSheet(a []any) any {
 			s.gen++
 			sh.text, sh.split, sh.rules, sh.blocks, sh.gen = fmt.Sprint(a[2]), false, nil, nil, s.gen
 			sh.touched, sh.raw = false, ""
-			if known := func(l []*sheet) bool { return slices.Contains(l, sh) }; len(s.watch) > 0 && slices.ContainsFunc(slices.Collect(maps.Values(s.adopted)), known) {
+			if len(s.watch) > 0 {
 				sh.raw = sh.text // the developer tools show it as it came
 			}
 			changed()

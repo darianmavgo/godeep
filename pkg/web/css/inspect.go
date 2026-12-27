@@ -430,6 +430,9 @@ func (s *Styler) MediaAsks(text string) (out []MediaAsk) {
 	return out
 }
 
+// SplitTop splits on sep outside of quotes, brackets, and parentheses.
+func SplitTop(s string, sep byte) []string { return splitTop(s, sep) }
+
 // SelectorText is a list of selectors as scripts read it.
 func SelectorText(s string) string {
 	var out []string
@@ -507,11 +510,19 @@ func RGBText(c color.NRGBA) string { return cssColor(c) }
 
 // WithRules is the text of a sheet whose rules were was, and now are rules, as Chromium
 // tells it: the text as it came, with what scripts put in after the rule before it. What
-// they took out stays, and gone says where. write gives the text of rules put in.
+// they took out stays, and gone says where. write gives the text of a rule as scripts read
+// it: rules with the same are the same.
 func WithRules(text string, was, rules []string, write func(string) string) (out string, gone []Span) {
 	var b strings.Builder
 	at, next := 0, 0
-	kept := inBoth(was, rules)
+	each := func(l []string) []string {
+		out := make([]string, len(l))
+		for i, r := range l {
+			out[i] = write(r)
+		}
+		return out
+	}
+	kept := inBoth(each(was), each(rules))
 	take := func(to int, held bool) {
 		for ; next < to; next++ {
 			if k := strings.Index(text[at:], was[next]); k >= 0 {
