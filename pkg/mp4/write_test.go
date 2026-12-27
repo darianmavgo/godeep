@@ -90,3 +90,51 @@ func TestWriter(t *testing.T) {
 		t.Error("took a picture from before the last")
 	}
 }
+
+func TestHEVCWriteRead(t *testing.T) {
+	vps := []byte{0x40, 0x01, 0x0c, 0x01, 0xff, 0xff, 0x01, 0x60, 0x00, 0x00, 0x03, 0x00, 0x90, 0x00, 0x00, 0x78}
+	sps := []byte{0x42, 0x01, 0x01, 0x01, 0x60, 0x00, 0x00, 0x03, 0x00, 0x90, 0x00, 0x00, 0x03, 0x00, 0x78}
+	pps := []byte{0x44, 0x01, 0xc1, 0x73, 0xd1, 0x89}
+	idr := []byte{0x26, 0x01, 0xaf, 0x01, 0x02}
+	trail := []byte{0x02, 0x01, 0xd0, 0x03}
+
+	annex := func(nals ...[]byte) []byte {
+		var out []byte
+		for _, n := range nals {
+			out = append(out, 0, 0, 0, 1)
+			out = append(out, n...)
+		}
+		return out
+	}
+
+	w := NewHEVCWriter(1280, 720)
+	if err := w.Picture(annex(vps, sps, pps, idr), 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Picture(annex(trail), 33*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if n, err := w.WriteTo(&out); err != nil || n != int64(out.Len()) {
+		t.Fatal(n, out.Len(), err)
+	}
+	f, err := Open(bytes.NewReader(out.Bytes()), int64(out.Len()))
+	if err != nil || len(f.Tracks) != 1 {
+		t.Fatal(f, err)
+	}
+	tr := f.Tracks[0]
+	if tr.Codec != "hvc1" || tr.Width != 1280 || tr.Height != 720 {
+		t.Fatalf("track = %+v", tr)
+	}
+	sets, lengths, err := tr.AnnexB()
+	if err != nil || lengths != 4 {
+		t.Fatalf("AnnexB: lengths=%d err=%v", lengths, err)
+	}
+	wantSets := annex(vps, sps, pps)
+	if !bytes.Equal(sets, wantSets) {
+		t.Fatalf("AnnexB sets mismatch:\ngot  %x\nwant %x", sets, wantSets)
+	}
+	if len(tr.Samples) != 2 || !tr.Samples[0].Key || tr.Samples[1].Key {
+		t.Fatalf("unexpected samples: %+v", tr.Samples)
+	}
+}

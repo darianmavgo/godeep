@@ -437,7 +437,7 @@
     if (el.localName === "dialog") return refuse("Dialog elements are invalid");
     if (showing(el)) return refuse("The element is already open as a Popover, and therefore cannot be opened via the fullscreen API.");
     if (!_int.__canFull()) return refuse("Disallowed by permissions policy");
-    if (!g.navigator.userActivation.isActive) return refuse("Permissions check failed");
+    if (!g.navigator.userActivation.isActive && !__host("fullscreen", "auto")) return refuse("Permissions check failed");
     later(() => {
       tidy();
       if (!el.isConnected) return refuse("Element is not connected");

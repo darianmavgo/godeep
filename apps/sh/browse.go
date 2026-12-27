@@ -104,6 +104,9 @@ func browseCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error 
 		return gomium.RunModes(ctx, opts, st, env.out())
 	}
 	if opts.Headless {
+		if st, err := godeepDB(ctx, env); err == nil && st != nil {
+			imageSecrets(ctx, st)
+		}
 		return gomium.RunHeadless(ctx, opts, webTermEnv(ctx, env, p, false))
 	}
 	// SQLite files are Sqliter's.
@@ -126,6 +129,9 @@ func browseCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error 
 func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.CLIOptions, open func(context.Context, string, func(*material.Theme, func()) GioApp) error, made func(*gomiumgio.Window)) error {
 	read := gomiumRead(env)
 	st, _ := godeepDB(ctx, env)
+	if st != nil {
+		imageSecrets(ctx, st)
+	}
 	m, err := gomium.ModeHere(ctx, st, opts.Mode)
 	if err != nil {
 		if opts.Mode != "" {
@@ -236,6 +242,9 @@ func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.
 			OpenTools: tools,
 			Raise:     app.raise,
 			Files:     gomiumFiles(env),
+			Notify: func(title, body string) {
+				proc.Kthread("gomium-notify", func() { _ = notify(context.Background(), env, "Gomium", title, body, "") })
+			},
 			OnCustomize: func() {
 				proc.Kthread("gomium-settings", func() { _ = open(context.Background(), settingsTitle, newSettingsApp(env, "appearance", "")) })
 			},

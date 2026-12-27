@@ -38,10 +38,12 @@ type menuLevel struct {
 }
 
 type openMenu struct {
-	id     string
-	anchor string // the bar command it hangs from; "": centered, with typing
-	levels []menuLevel
-	expand func(deskmode.Item) []menuItem // an item's own menu
+	id         string
+	anchor     string // the bar command it hangs from; "": centered, with typing
+	searchable bool   // Help menu: typing searches searchPool (or items if nil)
+	searchPool []menuItem
+	levels     []menuLevel
+	expand     func(deskmode.Item) []menuItem // an item's own menu
 
 	// A right click's menu (rightclick.go): it opens at the pointer, and its
 	// items' actions go to run instead of the desktop, if it is set.
@@ -60,6 +62,10 @@ func (m *openMenu) shown() []menuItem {
 	if len(words) == 0 {
 		return l.items
 	}
+	src := l.items
+	if m.searchable && len(m.searchPool) > 0 {
+		src = m.searchPool
+	}
 	var out []menuItem
 	var walk func(items []menuItem, path string)
 	walk = func(items []menuItem, path string) {
@@ -75,12 +81,12 @@ func (m *openMenu) shown() []menuItem {
 			if all {
 				out = append(out, it)
 			}
-			if it.Action == "" {
+			if it.Action == "" && m.expand != nil {
 				walk(m.expand(it.Item), path+it.Label+" ")
 			}
 		}
 	}
-	walk(l.items, "")
+	walk(src, "")
 	return out
 }
 
@@ -137,7 +143,7 @@ const menuEsc = "\x1b"
 // key takes a key press: do is the action it chose (menuEsc: close), beside
 // -1 or 1 for the menu to the left or right in the bar.
 func (m *openMenu) key(e input.Event) (do string, beside int) {
-	drop := m.anchor != "" || m.here
+	drop := (m.anchor != "" || m.here) && !m.searchable
 	switch e.Code {
 	case 0x29: // Esc
 		return menuEsc, 0
@@ -207,7 +213,7 @@ func (m *openMenu) typed(s string) {
 // view is the top level for the compositor.
 func (m *openMenu) view() wm.Menu {
 	l := m.top()
-	v := wm.Menu{Title: l.title, Typed: l.typed, Filter: m.anchor == "" && !m.here && m.expand != nil, Sel: l.sel, Anchor: m.anchor, Here: m.here, At: m.at}
+	v := wm.Menu{Title: l.title, Typed: l.typed, Filter: (m.anchor == "" && !m.here && m.expand != nil) || m.searchable, Sel: l.sel, Anchor: m.anchor, Here: m.here, At: m.at}
 	for _, it := range m.shown() {
 		v.Items = append(v.Items, wm.MenuItem{Icon: it.Icon, Label: it.Label, Key: it.key, Check: it.check, Off: it.off,
 			Rule: it.Rule, Sub: !it.Rule && !it.off && it.Action == ""})
@@ -237,19 +243,19 @@ func barMenus(m *deskmode.Mode) []wm.BarMenu {
 	return out
 }
 
-// newMenu is the mode's menu called id, ready to show; nil if it has none.
+// newMenu is the mode's (or active app's) menu called id, ready to show; nil if it has none.
 func (dk *desktop) newMenu(ctx context.Context, id string) *openMenu {
 	mode := dk.mode.Load()
-	u := mode.Menu(id)
-	if u == nil {
-		dk.logf("mode %s has no menu %q", mode.Name, id)
-		return nil
-	}
 	app := ""
 	if w := dk.m.Focused(ctx); w != nil {
 		app = appName(w.TitleNow())
 	} else {
 		app = appName("")
+	}
+	u := menuByIDForApp(&mode.Mode, app, id)
+	if u == nil {
+		dk.logf("mode %s has no menu %q", mode.Name, id)
+		return nil
 	}
 	dk.listed = dk.windowsOf(ctx, "")
 	var fill func(items []deskmode.Item) []menuItem
@@ -279,6 +285,10 @@ func (dk *desktop) newMenu(ctx context.Context, id string) *openMenu {
 	if u.Title == "" {
 		m.anchor = "menu " + id
 	}
+	if id == "help" && mode.Name == "macos" {
+		m.searchable = true
+		m.searchPool = append(fill(u.Items), helpSearchItems(&mode.Mode, app)...)
+	}
 	title := u.Title
 	if title == "" {
 		if title = u.Label; title == "" {
@@ -294,15 +304,19 @@ func (dk *desktop) newMenu(ctx context.Context, id string) *openMenu {
 
 // besideMenu is the menu to the left or right of id in the bar.
 func (dk *desktop) besideMenu(ctx context.Context, id string, d int) *openMenu {
+	app := ""
+	if w := dk.m.Focused(ctx); w != nil {
+		app = appName(w.TitleNow())
+	} else {
+		app = appName("")
+	}
 	var ids []string
 	at := 0
-	for _, u := range dk.mode.Load().Menus {
-		if u.Title == "" {
-			if u.ID == id {
-				at = len(ids)
-			}
-			ids = append(ids, u.ID)
+	for _, bm := range barMenusForApp(&dk.mode.Load().Mode, app) {
+		if bm.ID == id {
+			at = len(ids)
 		}
+		ids = append(ids, bm.ID)
 	}
 	if len(ids) < 2 {
 		return nil

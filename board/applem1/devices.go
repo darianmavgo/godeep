@@ -38,6 +38,7 @@ import (
 	"godeep/drivers/apple/prores"
 	"godeep/drivers/apple/scaler"
 	"godeep/drivers/apple/sio"
+	"godeep/drivers/apple/sleep"
 	"godeep/drivers/apple/smc"
 	"godeep/drivers/apple/spihid"
 	"godeep/drivers/apple/spmi"
@@ -177,10 +178,12 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 	// hardware port number.
 	acioName := func(c acio.Config) string { return fmt.Sprintf("acio%d", c.ResetID) }
 	acioByHPM := map[string]string{}
+	atcByHPM := map[string]uint32{}
 	root.Walk(func(n *fdt.Node) {
 		if n.Compatible(acio.Compatible) || n.Compatible(acio.CompatibleBase) {
 			if c, err := acio.ConfigFromFDT(n); err == nil && c.HPM != "" {
 				acioByHPM[c.HPM] = acioName(c)
+				atcByHPM[c.HPM] = uint32(c.ResetID)
 			}
 		}
 	})
@@ -433,6 +436,7 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 				// complete); if it fails dcp0 stays a plain device and the
 				// desktop uses xnufb. godeep.noiomfb keeps it down.
 				c.IOMFB = !bootArg(root, "godeep.noiomfb")
+				c.NoRetry = bootArg(root, "godeep.nodcpretry")
 				c.After = "pmp"
 				c.Counter = CPU.Counter
 				c.OnCrash = panelCrashed
@@ -442,8 +446,19 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 			dcpDev.hold(root, n) // off until enable dcp / godeep.dcp
 		case dcp.CompatibleExt:
 			// Two external display coprocessors: one for the HDMI port, one
-			// for DisplayPort on the USB-C ports (no driver).
+			// for DisplayPort on the USB-C ports (lazy until a DP cable plugs in).
 			if !dcp.IsHDMI(fn) {
+				if bootArg(root, "godeep.nodpext") {
+					continue
+				}
+				n.Name, n.Compatible = "dpext0", dcp.CompatibleUSBCDP
+				if c, err := dcp.USBCDPConfigFromFDT(fn); err != nil {
+					n.Config = err
+				} else {
+					c.Console = panelBootFB(root)
+					c.After = "pmp"
+					n.Config = c
+				}
 				continue
 			}
 			n.Name, n.Compatible = "hdmi0", dcp.CompatibleHDMI
@@ -493,6 +508,10 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 			c.Keys, c.Names = keys, names
 			c.GadgetNCM = !bootArg(root, "godeep.ecm")
 			c.ACIO = acioByHPM[c.HPMPath]
+			if !bootArg(root, "godeep.nodpext") {
+				c.DPExt = "dpext0"
+				c.ATCIndex = atcByHPM[c.HPMPath]
+			}
 			if c.I2C != "" {
 				n.Needs = append(n.Needs, c.I2C)
 			}
@@ -522,6 +541,12 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 			Name: macaudio.ServiceName, Compatible: macaudio.Compatible, Config: cardErr,
 		})
 	}
+	sc, serr := sleep.ConfigFromFDT(root, bootArg(root, "godeep.s2r"))
+	var scfg any = sc
+	if serr != nil {
+		scfg = serr
+	}
+	extra = append(extra, dev.Node{Name: "sleep", Compatible: sleep.Compatible, Config: scfg})
 	return extra
 }
 

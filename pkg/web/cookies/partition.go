@@ -35,7 +35,10 @@ func fromOtherSite(partition string) bool { return strings.HasSuffix(partition, 
 
 // thirdParty is whether pages may use the cookies of other sites (CookieControlsMode):
 // 0 yes, 1 no, 2 not in incognito windows.
-const thirdParty = "preference.profile.cookie_controls_mode"
+const (
+	thirdParty  = "preference.profile.cookie_controls_mode"
+	siteCookies = "site_permission.cookies"
+)
 
 // Incognito says that j is that of incognito windows.
 func (j *CookieJar) Incognito() {
@@ -50,6 +53,10 @@ func (j *CookieJar) BlocksThirdParty() bool {
 	j.mu.RLock()
 	defer j.mu.RUnlock()
 	return j.refusesLocked(crossSite)
+}
+
+func (j *CookieJar) blocksAllLocked() bool {
+	return j.mode != nil && j.mode.Get(siteCookies) == "block"
 }
 
 func (j *CookieJar) refusesLocked(partition string) bool {

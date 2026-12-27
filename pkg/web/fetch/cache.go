@@ -17,9 +17,9 @@ import (
 
 // In-memory subresource cache limits.
 const (
-	CacheMaxBytes   = 64 << 20 // total bytes kept
-	CacheMaxEntries = 1024     // total entries kept
-	CacheMaxEntry   = 8 << 20  // largest single body kept
+	CacheMaxBytes   = 128 << 20 // total bytes kept
+	CacheMaxEntries = 1024      // total entries kept
+	CacheMaxEntry   = 16 << 20  // largest single body kept
 
 	cacheDefaultTTL = 5 * time.Minute
 	cacheMinTTL     = 10 * time.Second

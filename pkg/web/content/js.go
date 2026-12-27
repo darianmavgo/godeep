@@ -43,6 +43,9 @@ type ConsoleEntry struct {
 	Time  int64  `json:"time_ms"`
 	Level string `json:"level"` // "log", "info", "warn", "error", "debug", "eval", "result"
 	Text  string `json:"text"`
+	// Source is the part of the browser that says it, "" for a script (see AddNote).
+	Source string `json:"source,omitempty"`
+	URL    string `json:"url,omitempty"` // what it is about, for a note
 }
 
 // NetworkEntry records one HTTP/resource/fetch request performed for the page.
@@ -82,40 +85,46 @@ func previewText(s string, maxLen int) string {
 	return s[:maxLen] + "…(truncated)"
 }
 
-// AddConsole appends a console entry and bumps DevToolsRev.
-func (p *Page) AddConsole(level, text string) { p.addConsole(level, text, text) }
+// AddConsole appends what the browser says to the console and bumps DevToolsRev.
+func (p *Page) AddConsole(level, text string) { p.note(FromOther, level, text, text) }
 
-// addConsole is AddConsole with another text for the log; without a text for
-// the developer tools there is only that.
-func (p *Page) addConsole(level, text, log string) {
+// addConsole adds what a script says. It has another text for the log; without a text
+// for the developer tools there is only that.
+func (p *Page) addConsole(level, text, log string) { p.note("", level, text, log) }
+
+func (p *Page) note(source, level, text, log string) {
 	if p == nil {
 		return
 	}
 	if p.boss != nil || p.hosts != nil {
-		p.tells().addConsole(level, text, log)
+		p.tells().note(source, level, text, log)
 		return
 	}
 	p.logConsole(level, log)
 	if text == "" && log != "" {
 		return
 	}
-	p.showConsole(level, text)
+	if source != "" && level != "eval" && level != "result" {
+		p.showNote(source, level, text, "")
+	}
+	p.showConsole(level, text, source)
 }
 
 // showConsole adds a line to the console of the developer tools, and to that of
 // the page around a frame, which has the lines of all its frames.
-func (p *Page) showConsole(level, text string) {
+func (p *Page) showConsole(level, text, source string) {
 	if p.onConsole != nil {
-		p.onConsole(level, text)
+		p.onConsole(level, text, source)
 	}
 	p.devtoolsMu.Lock()
 	defer p.devtoolsMu.Unlock()
 	p.nextConsoleID++
 	p.Console = append(p.Console, ConsoleEntry{
-		ID:    p.nextConsoleID,
-		Time:  time.Now().UnixMilli(),
-		Level: level,
-		Text:  text,
+		ID:     p.nextConsoleID,
+		Time:   time.Now().UnixMilli(),
+		Level:  level,
+		Text:   text,
+		Source: source,
 	})
 	if len(p.Console) > maxConsoleEntries {
 		p.Console = append([]ConsoleEntry(nil), p.Console[len(p.Console)-maxConsoleEntries:]...)
@@ -134,6 +143,9 @@ func (p *Page) AddNetwork(e NetworkEntry) {
 	if p.boss != nil || p.hosts != nil {
 		p.tells().AddNetwork(e)
 		return
+	}
+	if e.Status >= 400 {
+		p.showNote(FromNetwork, "error", fmt.Sprintf("Failed to load resource: the server responded with a status of %d (%s)", e.Status, http.StatusText(e.Status)), e.URL)
 	}
 	p.devtoolsMu.Lock()
 	defer p.devtoolsMu.Unlock()
@@ -406,11 +418,20 @@ func hasExecutableScripts(doc *dom.Node) bool {
 	return found
 }
 
+// WakeLocked reports whether the page currently holds an active Screen Wake Lock.
+func (p *Page) WakeLocked() bool {
+	if p == nil {
+		return false
+	}
+	return p.wakeLocks.Load() > 0
+}
+
 // Close releases the page's JavaScript runtime and any open WebSockets.
 func (p *Page) Close() error {
 	if p == nil {
 		return nil
 	}
+	p.wakeLocks.Store(0)
 	p.asks.end()
 	if p.unwatchKept != nil {
 		p.unwatchKept()
@@ -488,14 +509,15 @@ func (p *Page) EnsureJS() error {
 		start = p.came.begun
 	}
 	rt, err := js.New(js.Options{
-		Context:  p.ctxOrBG(),
-		Start:    start,
-		Engine:   engine,
-		Virtual:  !p.wallClock,
-		OnPost:   p.onUpdate,
-		Console:  p.addConsole,
-		Insecure: !p.secure,
-		Shares:   p.isolation.shares(p.origin),
+		Context:     p.ctxOrBG(),
+		Start:       start,
+		Engine:      engine,
+		ScriptCache: p.scriptCache,
+		Virtual:     !p.wallClock,
+		OnPost:      p.onUpdate,
+		Console:     p.addConsole,
+		Insecure:    !p.secure,
+		Shares:      p.isolation.shares(p.origin),
 	})
 	if err != nil {
 		return err
@@ -504,6 +526,7 @@ func (p *Page) EnsureJS() error {
 	if p.wallClock {
 		rt.TaskTimeout = 0 // as in Chromium: who sees the page can end it
 	}
+	rt.Notice = p.AddConsole
 	p.Runtime = rt
 	p.JSDOM = js.BindDOM(rt, p.Doc, p)
 	rt.Near = p.near
@@ -794,6 +817,9 @@ func (p *Page) refreshStyles() {
 		return
 	}
 	around := p.look(&res)
+	if around == nil && p.motions.shown && !p.frameDirty && !p.boxDirty {
+		p.noteDirty("restyle:look")
+	}
 	p.svgsDirty = p.svgsDirty || restyled
 	p.attachStyleImages(res.Changed)
 	p.loadStyleImages(res.Nodes)
@@ -804,11 +830,20 @@ func (p *Page) refreshStyles() {
 		p.underStale = p.underStale || turned
 		p.retransform(res.Turned)
 		p.recolor(res.Recolored)
-		p.redraw(res.Drawn)
+		dirty, why := p.frameDirty, p.dirtyWhy
+		if all := p.redraw(res.Drawn); !all && !p.boxDirty {
+			p.frameDirty, p.dirtyWhy = dirty, why
+		}
 		if !p.repaint(around) {
+			p.noteDirty("restyle:repaint")
 			p.frameDirty = true
 		}
 		return
+	}
+	if res.Layout {
+		p.noteDirty("restyle:layout")
+	} else {
+		p.noteDirty("restyle:box")
 	}
 	p.boxDirty, p.frameDirty = true, true
 }
@@ -1324,6 +1359,7 @@ func (p *Page) drawSVG(n *dom.Node, again bool, defs func() map[string]*dom.Node
 	seen.slow = time.Since(begun) > slowPicture
 	p.Replaced[n] = img
 	p.svgCache[n] = seen
+	p.noteDirty("svg")
 	p.frameDirty = true
 	if was == nil || p.boxDirty || p.lastBox == nil || was.Bounds() != img.Bounds() || !layout.Repicture(p.lastBox, was, img) {
 		p.boxDirty = true
@@ -1331,8 +1367,20 @@ func (p *Page) drawSVG(n *dom.Node, again bool, defs func() map[string]*dom.Node
 	return true, uses
 }
 
-// redraw makes the svg pictures anew that these elements are in.
-func (p *Page) redraw(nodes []*dom.Node) {
+// isSharedSVGNode reports whether n belongs to an SVG element or subtree that
+// may be referenced by <use> elsewhere in the document.
+func isSharedSVGNode(n *dom.Node) bool {
+	for root := n; root != nil && (root.Tag != "svg" || root.Parent != nil && root.Parent.NS == "svg"); root = root.Parent {
+		if root.Get("id") != "" || root.Tag == "symbol" || root.Tag == "defs" {
+			return true
+		}
+	}
+	return false
+}
+
+// redraw makes the svg pictures anew that these elements are in. It reports
+// whether all inline SVGs had to be redrawn.
+func (p *Page) redraw(nodes []*dom.Node) (all bool) {
 	var of []*dom.Node
 	for _, n := range nodes {
 		root, shared := n, false
@@ -1344,7 +1392,7 @@ func (p *Page) redraw(nodes []*dom.Node) {
 		}
 		if shared && p.svgUses { // others may show it too
 			p.syncInlineSVGs()
-			return
+			return true
 		}
 		if root.Tag == "svg" && !slices.Contains(of, root) {
 			of = append(of, root)
@@ -1355,6 +1403,7 @@ func (p *Page) redraw(nodes []*dom.Node) {
 		p.syncInlineSVGs(of...)
 		p.svgUses = uses
 	}
+	return false
 }
 
 // rebindBoxStyles points a kept layout at the new styles.
@@ -1891,7 +1940,7 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, dynamic bool, complete f
 						Kind:       "script",
 						Method:     "GET",
 						URL:        resolved,
-						Status:     0,
+						Status:     statusOf(err),
 						DurationMS: dur.Milliseconds(),
 						Error:      err.Error(),
 					})
@@ -2021,7 +2070,7 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 				Kind:       "script",
 				Method:     "GET",
 				URL:        resolved,
-				Status:     0,
+				Status:     statusOf(err),
 				DurationMS: dur.Milliseconds(),
 				Error:      err.Error(),
 				Origin:     scriptOrigin,
@@ -2467,6 +2516,7 @@ func (p *Page) ScrollTo(x, y float64) {
 
 // Changed marks style and layout stale after a DOM mutation.
 func (p *Page) Changed() {
+	p.noteDirty("changed")
 	p.stylesDirty = true
 	p.boxDirty = true
 	p.frameDirty = true
@@ -2576,7 +2626,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "opaque":
 		return p.opaque, nil
 	case "cookie":
-		if p.opaque {
+		if p.opaque || p.cookiesBlocked() {
 			return "", nil
 		}
 		if p.fetcher != nil && p.fetcher.Cookies != nil && p.Base != nil {
@@ -2610,7 +2660,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		p.watchCookies()
 		return nil, nil
 	case "setCookie":
-		if p.opaque {
+		if p.opaque || p.cookiesBlocked() {
 			return nil, nil
 		}
 		if len(a) > 1 {
@@ -2782,6 +2832,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		return nil, nil
 	case "fullscreen":
+		if len(a) > 1 && a[1] == "auto" {
+			return p.automaticFullscreenAllowed(), nil
+		}
 		if len(a) > 1 && a[1] == "size" {
 			return int(p.fullSize), nil
 		}
@@ -3103,9 +3156,35 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if len(a) >= 3 && p.JSDOM != nil && p.Runtime != nil {
 			n := p.JSDOM.Node(toIntAny(a[1]))
 			if img := p.Runtime.CanvasImage(toIntAny(a[2])); n != nil && img != nil {
+				was := p.picture(n)
 				p.setPicture(n, img)
-				p.boxDirty = true
-				p.frameDirty = true
+				if p.inDocument(n) {
+					switch {
+					case p.boxDirty || p.lastBox == nil:
+						p.noteDirty("canvas:box")
+						p.boxDirty = true
+						p.frameDirty = true
+					case was != nil && was.Bounds() == img.Bounds() && (was == img || layout.Repicture(p.lastBox, was, img)):
+						if !p.redrawn(n) {
+							if !p.motions.shown || p.stylesDirty {
+								p.noteDirty("canvas:redrawn")
+								p.frameDirty = true
+							} else {
+								ix := p.oldIndex()
+								if _, _, _, _, ok := ix.NodeRect(n); ix.Box(n) != nil || ok {
+									p.noteDirty("canvas:redrawn")
+									p.frameDirty = true
+								}
+							}
+						}
+					default:
+						if st := p.Styles[n]; p.stylesDirty || st == nil || st.Display != "none" {
+							p.noteDirty("canvas:new")
+							p.boxDirty = true
+							p.frameDirty = true
+						}
+					}
+				}
 				if p.canvasIDs == nil {
 					p.canvasIDs = map[weak.Pointer[dom.Node]]int{}
 				}
@@ -3127,7 +3206,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		if err != nil {
 			sum := sha256.Sum256(b)
-			p.AddConsole("error", "Failed to find a valid digest in the 'integrity' attribute for resource '"+fmt.Sprint(a[3])+"' with computed SHA-256 integrity '"+base64.StdEncoding.EncodeToString(sum[:])+"'. The resource has been blocked.")
+			p.AddNote(FromSecurity, "error", "Failed to find a valid digest in the 'integrity' attribute for resource '"+fmt.Sprint(a[3])+"' with computed SHA-256 integrity '"+base64.StdEncoding.EncodeToString(sum[:])+"'. The resource has been blocked.")
 		}
 		return err == nil, nil
 	case "fetch", "fetchNow":
@@ -3420,6 +3499,21 @@ func (p *Page) hostCall(a []any) (any, error) {
 			p.readClipboard(toIntAny(a[1]))
 		}
 		return nil, nil
+	case "notificationRequest":
+		if len(a) > 1 {
+			p.requestNotificationPermission(toIntAny(a[1]))
+			return true, nil
+		}
+		return false, nil
+	case "notificationShow":
+		title, body := "", ""
+		if len(a) > 1 {
+			title = fmt.Sprint(a[1])
+		}
+		if len(a) > 2 {
+			body = fmt.Sprint(a[2])
+		}
+		return p.showNotification(title, body), nil
 	case "mediaTrackStop":
 		if len(a) > 1 {
 			p.stopTrack(fmt.Sprint(a[1]))
@@ -3443,10 +3537,65 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if len(a) < 2 {
 			return "", nil
 		}
-		if a[1] == "local-network-access" { // the old name of both
+		switch a[1] {
+		case "local-network-access": // the old name of both
 			return p.asks.answer(LocalNetwork), nil
+		case Notifications:
+			return p.sitePermissionState(Notifications, "site_permission.notifications"), nil
+		case DurableStorage:
+			return p.sitePermissionState(DurableStorage, "site_permission.durable-storage"), nil
+		case StorageAccess:
+			return p.sitePermissionState(StorageAccess, "site_permission.storage-access"), nil
+		case WindowPlacement:
+			return p.sitePermissionState(WindowPlacement, "site_permission.window-placement"), nil
+		case SpeakerSelection:
+			return p.sitePermissionState(SpeakerSelection, "site_permission.speaker-selection"), nil
+		case LocalFonts:
+			return p.sitePermissionState(LocalFonts, "site_permission.local-fonts"), nil
+		case IdleDetection:
+			return p.sitePermissionState(IdleDetection, "site_permission.idle-detection"), nil
+		case KeyboardLock:
+			return p.sitePermissionState(KeyboardLock, "site_permission.keyboard-lock"), nil
+		case PointerLock:
+			return p.sitePermissionState(PointerLock, "site_permission.pointer-lock"), nil
 		}
 		return p.asks.answer(fmt.Sprint(a[1])), nil
+	case "askPermission":
+		if len(a) < 3 {
+			return "denied", nil
+		}
+		id, kind := toIntAny(a[1]), fmt.Sprint(a[2])
+		modeKey := sitePermissionModeKey(kind)
+		st := p.sitePermissionState(kind, modeKey)
+		if st == "granted" || st == "denied" {
+			return st, nil
+		}
+		if p.asks == nil || p.asks.Ask == nil {
+			return "prompt", nil
+		}
+		p.spawn(func(context.Context) {
+			allowed := p.asks.ask(p.ctxOrBG(), kind)
+			ans := p.sitePermissionState(kind, modeKey)
+			if allowed {
+				ans = "granted"
+			}
+			p.post(func() { _, _ = p.Runtime.Call("__permissionAsked", id, ans) })
+		})
+		return "pending", nil
+	case "wakeLock":
+		if len(a) > 1 && a[1] == "acquire" {
+			p.wakeLocks.Add(1)
+			return true, nil
+		}
+		if len(a) > 1 && a[1] == "release" {
+			for {
+				cur := p.wakeLocks.Load()
+				if cur <= 0 || p.wakeLocks.CompareAndSwap(cur, cur-1) {
+					break
+				}
+			}
+		}
+		return nil, nil
 	case "rtcNew":
 		cfgJSON := "{}"
 		if len(a) > 1 {
@@ -3795,6 +3944,15 @@ func (p *Page) ConsumeDOMChanged() bool {
 	return p.takeDirty() || stale
 }
 
+// TakeDirty is ConsumeDOMChanged for a window that also calls TakeMoved:
+// partial repaints recorded in TakeMoved are not reported as dirty.
+func (p *Page) TakeDirty() bool {
+	if p == nil {
+		return false
+	}
+	return p.takeDirty()
+}
+
 // takeDirty is ConsumeDOMChanged for a window that asks for TakeMoved as well:
 // what is in there isn't reported.
 func (p *Page) takeDirty() bool {
@@ -3808,6 +3966,9 @@ func (p *Page) takeDirty() bool {
 	if p.boxDirty {
 		p.lastBox = nil // the next LayoutBox lays out again
 		p.boxDirty = false
+	}
+	if !changed {
+		p.dirtyWhy = ""
 	}
 	return changed
 }

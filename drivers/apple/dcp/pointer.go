@@ -203,8 +203,8 @@ func (s *screen) runPointer(ctx context.Context) {
 func (s *screen) swapPointer(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.ptrDirty || s.front < 0 && !s.pending.active {
-		return nil // taken along, or the console is on screen
+	if s.x.poweredOff.Load() || !s.ptrDirty || s.front < 0 && !s.pending.active {
+		return nil // panel off, taken along, or the console is on screen
 	}
 	if err := s.finishPendingLocked(ctx); err != nil {
 		return err

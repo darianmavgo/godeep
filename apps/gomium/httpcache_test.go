@@ -1,6 +1,7 @@
 package gomium
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net/http"
@@ -178,3 +179,100 @@ func TestPreferredCache(t *testing.T) {
 		}
 	}
 }
+
+// Bundles larger than 8 MiB (e.g. YouTube's 8.37 MiB base JS) are cached in
+// memory and gzip-compressed on disk so they fit well inside HashFile's limit.
+func TestKeepOnDiskLargeGzip(t *testing.T) {
+	// 9 MiB of realistic compressible JS text.
+	const targetSize = 9 << 20
+	chunk := []byte("function ytModule(a,b){return a.playerResponse&&b.videoDetails?a.playerResponse:b;}\n")
+	payload := bytes.Repeat(chunk, targetSize/len(chunk)+1)[:targetSize]
+
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "application/javascript")
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		w.Header().Set("ETag", `"v1"`)
+		_, _ = w.Write(payload)
+	}))
+	defer srv.Close()
+
+	vol, err := hostdir.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer vol.Close()
+	st := settings.Open(vol)
+
+	page, _ := url.Parse("https://www.youtube.com/")
+	fetchOnce := func() []byte {
+		f := fetch.New()
+		stop := KeepOnDisk(f, st, func(_ string, fn func(context.Context)) { go fn(t.Context()) })
+		ctx := fetch.WithClient(fetch.WithTopLevel(t.Context(), page, false), &url.URL{Scheme: "http", Host: "localhost"})
+		r, err := f.Do(ctx, fetch.Request{URL: srv.URL + "/base.js", Mode: "no-cors", Dest: "script", InitiatorOrigin: "https://www.youtube.com"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		<-stop()
+		return r.Body
+	}
+
+	got1 := fetchOnce()
+	if !bytes.Equal(got1, payload) {
+		t.Fatalf("first fetch body mismatch: got %d bytes, want %d", len(got1), len(payload))
+	}
+	if n := hits.Load(); n != 1 {
+		t.Fatalf("first fetch hits = %d, want 1", n)
+	}
+	// Disk size should be dramatically smaller than the 9 MiB uncompressed body.
+	total, err := st.Hash().Total(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total.Bytes == 0 || total.Bytes >= targetSize/4 {
+		t.Fatalf("expected gzip-compressed disk storage << 9 MiB, got %d bytes", total.Bytes)
+	}
+
+	// Second run with a fresh Fetcher must serve the 9 MiB body from disk with 0 network hits.
+	got2 := fetchOnce()
+	if !bytes.Equal(got2, payload) {
+		t.Fatalf("second fetch body mismatch: got %d bytes, want %d", len(got2), len(payload))
+	}
+	if n := hits.Load(); n != 1 {
+		t.Fatalf("second fetch hit network (%d total hits), want 1", n)
+	}
+}
+
+func TestDiskCacheGzipCompat(t *testing.T) {
+	// Legacy uncompressed body, small body, magic-prefix collision, and large body.
+	cases := []struct {
+		name string
+		body []byte
+	}{
+		{"small", []byte("hello")},
+		{"magic-prefix", append(append([]byte{}, diskGzipMagic...), []byte("raw payload")...)},
+		{"compressible", bytes.Repeat([]byte("var x = 12345;\n"), 200)},
+	}
+	for _, tc := range cases {
+		stored := maybeGzipBody(tc.body)
+		var out []byte
+		if bytes.HasPrefix(stored, diskGzipMagic) {
+			var ok bool
+			out, ok = gunzipBody(stored[len(diskGzipMagic):])
+			if !ok {
+				t.Fatalf("%s: gunzip failed", tc.name)
+			}
+		} else {
+			out = stored
+		}
+		if !bytes.Equal(out, tc.body) {
+			t.Fatalf("%s: round-trip mismatch", tc.name)
+		}
+	}
+	// Corrupt gzip payload with magic prefix safely returns false (cache miss).
+	if _, ok := gunzipBody([]byte("not-valid-gzip")); ok {
+		t.Fatal("expected corrupt gzip body to fail decompression")
+	}
+}
+

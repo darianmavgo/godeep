@@ -1,9 +1,12 @@
 package sh
 
 import (
+	"bytes"
+	"context"
 	"encoding/binary"
 	"image"
 	"image/color"
+	"strings"
 	"testing"
 )
 
@@ -78,5 +81,33 @@ func TestEncodeNV12Frame(t *testing.T) {
 	cr0 := raw[8+w*h+1]
 	if y0 < 230 || y0 > 235 || cb0 < 126 || cb0 > 130 || cr0 < 126 || cr0 > 130 {
 		t.Fatalf("white NV12 = (Y=%d, Cb=%d, Cr=%d), want (~235, ~128, ~128)", y0, cb0, cr0)
+	}
+}
+
+func TestDemoNV12Picture(t *testing.T) {
+	p0 := demoNV12Picture(640, 480, 0)
+	p1 := demoNV12Picture(640, 480, 1)
+	if p0.YStride != 640 || p0.CStride != 640 {
+		t.Fatalf("strides = %d/%d, want 640/640", p0.YStride, p0.CStride)
+	}
+	if len(p0.Y) != 640*480 || len(p0.CbCr) != 640*240 {
+		t.Fatalf("sizes = Y:%d UV:%d, want %d/%d", len(p0.Y), len(p0.CbCr), 640*480, 640*240)
+	}
+	if bytes.Equal(p0.Y, p1.Y) || bytes.Equal(p0.CbCr, p1.CbCr) {
+		t.Fatalf("expected distinct moving frames for n=0 and n=1")
+	}
+}
+
+func TestHWDemoListIncludesAurora(t *testing.T) {
+	var buf bytes.Buffer
+	env := Env{Out: &buf}
+	if err := hwDemo(context.Background(), env, nil, nil, []string{"list"}); err != nil {
+		t.Fatal(err)
+	}
+	out := buf.String()
+	for _, want := range []string{"media", "ane", "usb", "dpext0", "hvc1", "S2R", "cpu, memory, storage, power, kbdlight, display, media, ane, usb, gpu"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("hw demo list missing %q:\n%s", want, out)
+		}
 	}
 }

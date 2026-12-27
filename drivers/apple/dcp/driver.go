@@ -26,7 +26,11 @@ const (
 )
 
 // afterTimeout is how long a display waits for FDTConfig.After.
-const afterTimeout = time.Second
+const afterTimeout = 3 * time.Second
+
+// pmpSettle delays waking internal dcp0 briefly after PMP becomes ready so
+// the PMP memory/fabric transition does not race early DCP firmware init.
+const pmpSettle = 50 * time.Millisecond
 
 // FDTConfig holds board-resolved hardware resources for an Apple DCP node.
 type FDTConfig struct {
@@ -54,6 +58,7 @@ type FDTConfig struct {
 	External    bool          // dcpext: no built-in panel; the display comes and goes
 	After       string        // the device that sets the memory's speed (the PMP): let it take over first ("": none)
 	Restart     bool          // restart the firmware's processor if it is silent (shell enable dcp-restart)
+	NoRetry     bool          // disable automatic single restart on internal dcp0 no-HELLO (godeep.nodcpretry)
 	IOMFB       bool          // bring IOMFB up at boot (default; godeep.noiomfb: only by shell dcp up)
 
 	Counter func() uint64        // the counter the firmware's crash reports are timed with (nil: not logged)
@@ -63,6 +68,7 @@ type FDTConfig struct {
 // Panel is the built-in display's node (dcp/panel).
 type Panel struct {
 	WidthMM, HeightMM, MaxBrightness int
+	EDRCeiling                       uint32 // x1000 headroom ceiling from EDRPotentialHeadroom (0: SDR only)
 	MiniLED                          bool
 }
 
@@ -187,6 +193,9 @@ func boot(ctx context.Context, d *dev.Device, c FDTConfig, regs func(base uint64
 			d.Logf("going on without %s after %v: %v", c.After, time.Since(t0).Round(time.Millisecond), err)
 		} else {
 			d.Logf("waited %v for %s", time.Since(t0).Round(time.Millisecond), c.After)
+			if !c.External {
+				time.Sleep(pmpSettle)
+			}
 		}
 	}
 	if !c.External {
@@ -272,7 +281,7 @@ func boot(ctx context.Context, d *dev.Device, c FDTConfig, regs func(base uint64
 		for _, l := range c.crash(regs).Lines {
 			logf("fw: crash: %s", l)
 		}
-		if c.Restart && ctx.Err() == nil {
+		if (c.Restart || (!c.External && !c.NoRetry)) && ctx.Err() == nil {
 			if err = restartCPU(ctx, regs(c.CPU)); err == nil {
 				err = wake()
 			}

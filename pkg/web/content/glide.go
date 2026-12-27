@@ -58,7 +58,7 @@ func (p *Page) scrolledTo(n *dom.Node) (at [2]float64, can [2][2]float64, ok boo
 		vw, vh, x, y := p.Viewport()
 		return [2]float64{x, y}, [2][2]float64{1: {max(0, w-vw), max(0, h-vh)}}, true
 	}
-	if b == nil {
+	if b == nil || !b.Scrolls() {
 		return at, can, false
 	}
 	can[0], can[1] = b.ScrollLimits()

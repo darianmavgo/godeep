@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"weak"
 
 	"godeep/pkg/web/v8/ast"
 	"godeep/pkg/web/v8/collate"
@@ -109,6 +110,10 @@ type Isolate struct {
 	// Start runs fn on a new goroutine. Worker uses it. The host may replace
 	// it so the goroutine is accounted to a Proc.
 	Start func(func())
+	// ScriptCache, if set, caches compiled Ignition bytecode across isolates
+	// (reloads, tabs, frames, workers) so repeat loads skip parsing and top-level
+	// compilation.
+	ScriptCache *ScriptCache
 	// ReadFile loads a script for Worker and importScripts.
 	ReadFile func(name string) (string, error)
 	// PrepareWorker, if set, runs on each new worker isolate before its script.
@@ -128,6 +133,8 @@ type Isolate struct {
 	modules      map[string]*module // by URL, and type if not JavaScript
 	asyncModules int                // counts modules as they become async
 	metas        map[*ignition.Source]*value.Object
+	sources      []weak.Pointer[ignition.Source] // see Scripts
+	lastScript   int
 	Console      []string
 	OSRCount     int
 	LoopEntries  int // how often a running loop went on in Turboshaft code
@@ -548,6 +555,19 @@ func (iso *Isolate) EvalNamed(ctx context.Context, src, name string) (v V, err e
 func (iso *Isolate) EvalAt(ctx context.Context, src, name string, line, col int) (v V, err error) {
 	defer iso.contain(iso.depth, &err)
 	defer iso.use(ctx)()
+	cache := iso.ScriptCache
+	var cacheKey scriptCacheKey
+	useCache := cache != nil && !iso.internal && cache.eligible(len(src))
+	if useCache {
+		cacheKey = makeScriptCacheKey(src, name, line, col, iso.experimentalRegexp, iso.internal)
+		if s, ok := cache.get(cacheKey); ok {
+			ba := s.Copy()
+			iso.adopt(ba)
+			iso.remember(len(src), ba)
+			fn := ignition.NewClosure(ba, nil)
+			return ignition.Run(ctx, iso, fn, iso.global.Self(), nil)
+		}
+	}
 	opts := iso.parseOptions()
 	opts.Hide = iso.internal
 	prog, err := ast.ParseWith(src, opts)
@@ -562,8 +582,13 @@ func (iso *Isolate) EvalAt(ctx context.Context, src, name string, line, col int)
 		return V{}, fmt.Errorf("parse: %w", err)
 	}
 	ba := ignition.CompileScript(prog, name, ast.Options{})
-	iso.adopt(ba)
 	ba.Src().Internal, ba.Src().AtLine, ba.Src().AtCol = iso.internal, line, col
+	if useCache {
+		s := ignition.Share(ba)
+		cache.put(cacheKey, s, int64(len(src)))
+		ba = s.Copy()
+	}
+	iso.adopt(ba)
 	iso.remember(len(src), ba)
 	fn := ignition.NewClosure(ba, nil)
 	return ignition.Run(ctx, iso, fn, iso.global.Self(), nil)
