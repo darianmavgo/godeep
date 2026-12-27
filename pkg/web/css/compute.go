@@ -477,12 +477,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	place := uint16(unlayered) // of the layer of what is considered
 	near := uint16(0)          // of the rule
 	consider := func(d *Decl, origin Origin, spec [3]int, order int) {
-		// Of what isn't important, the tree around comes last, and first of
-		// what is.
-		rank := [...]int{OriginUA: 1, OriginInner: 2, OriginAuthor: 3, OriginOuter: 4}[origin]
-		if d.Important {
-			rank = [...]int{OriginUA: 5, OriginOuter: 6, OriginAuthor: 7, OriginInner: 8}[origin]
-		}
+		rank := origin.rank(d.Important)
 		at := place
 		if d.Important && spec[0] != 0xffff { // the first layer is the strongest then
 			at = unlayered - place

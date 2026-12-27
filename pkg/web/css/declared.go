@@ -386,12 +386,9 @@ func (s *Styler) declaredValue(n *dom.Node, part, prop string) (string, Origin, 
 	var from Origin
 	found := false
 	try := func(d *Decl, origin Origin, spec [3]int, order int, place, near uint16) {
-		rank := [...]int{OriginUA: 1, OriginInner: 2, OriginAuthor: 3, OriginOuter: 4}[origin]
-		if d.Important {
-			rank = [...]int{OriginUA: 5, OriginOuter: 6, OriginAuthor: 7, OriginInner: 8}[origin]
-			if spec[0] != 0xffff {
-				place = unlayered - place
-			}
+		rank := origin.rank(d.Important)
+		if d.Important && spec[0] != 0xffff {
+			place = unlayered - place
 		}
 		key := cascadeKey(rank<<12|int(place), spec)
 		if found && !best.beatenBy(key, near, order) {
