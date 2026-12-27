@@ -225,6 +225,7 @@ func lineBaseline(b *Box, last bool) (y float64, ok bool) {
 }
 
 func lineBaselineIn(b *Box, last bool) (float64, bool) {
+	b.open()
 	if b.base != 0 {
 		return b.base, true
 	}

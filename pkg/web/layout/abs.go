@@ -123,6 +123,7 @@ func (e *engine) placeIn(b *Box, c *absChild) {
 
 // placeAgain places what depends on the height of b, which has changed.
 func (e *engine) placeAgain(b *Box) {
+	b.open()
 	for _, c := range b.abs {
 		if c.of == b {
 			c.roomH = b.ContentH

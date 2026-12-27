@@ -129,6 +129,7 @@ func (e *engine) anchorScope(n *dom.Node, name string) *dom.Node {
 
 // lookIn puts the last anchor in b that is one into a.
 func (e *engine) lookIn(c *absChild, b *Box, pinned bool, is func(*dom.Node) bool, a *anchored) {
+	b.open()
 	if b == nil || b.Node == c.node && !b.Anon {
 		return
 	}
