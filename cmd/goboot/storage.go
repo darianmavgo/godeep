@@ -31,10 +31,11 @@ func init() {
 // the ADT (m1n1 nvme_init). Close shuts the firmware down (nvme_shutdown),
 // which must happen before the next stage starts it again.
 type disk struct {
-	dev    block.Device
-	parts  []*block.Partition
-	devmgr *proc.Proc
-	cancel context.CancelFunc
+	dev      block.Device
+	parts    []*block.Partition
+	devmgr   *proc.Proc
+	cancel   context.CancelFunc
+	writable bool
 }
 
 func openDisk(pl *platform) (*disk, error) {
@@ -55,7 +56,7 @@ func openDiskOpt(pl *platform, writes bool) (*disk, error) {
 	cfg.Writes = writes
 	ctx, cancel := context.WithCancel(context.Background())
 	mgr := dev.NewManager(proc.NewTable(), nil, goboot.DMA())
-	d := &disk{cancel: cancel}
+	d := &disk{cancel: cancel, writable: writes}
 	d.devmgr = mgr.Start(ctx, []dev.Node{{Name: "ans", Compatible: ans.Compatible, Config: cfg}})
 	gctx, gcancel := context.WithTimeout(ctx, 15*time.Second)
 	svc, err := mgr.Get(gctx, "ans")
@@ -114,6 +115,33 @@ func (d *disk) OpenFS(partID string) (fs.FS, *block.Partition, error) {
 		}
 	}
 	return nil, nil, fmt.Errorf("no partition %q on the SSD", partID)
+}
+
+// PartLabel resolves a partition identifier (PARTUUID, GPT name, or FAT label)
+// to its filesystem volume label if available, otherwise its GPT name or partID.
+func (d *disk) PartLabel(partID string) string {
+	for _, p := range d.parts {
+		if strings.EqualFold(p.UUID, partID) || (p.Name != "" && strings.EqualFold(p.Name, partID)) {
+			if _, _, label, err := openPartFS(p); err == nil && label != "" {
+				return label
+			}
+			if p.Name != "" {
+				return p.Name
+			}
+			return p.UUID
+		}
+	}
+	return partID
+}
+
+// FileExists reports whether path exists and is non-empty on partID without reading its contents.
+func (d *disk) FileExists(partID, path string) bool {
+	f, _, err := d.OpenFS(partID)
+	if err != nil {
+		return false
+	}
+	info, err := fs.Stat(f, strings.TrimPrefix(path, "/"))
+	return err == nil && !info.IsDir() && info.Size() > 0
 }
 
 // ReadFile reads path from the FAT or ext2/3/4 partition identified by partID

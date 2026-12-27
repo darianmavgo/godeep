@@ -1,0 +1,20 @@
+<!DOCTYPE html><title>e</title><body><p id=a>x</p><script>
+function idle() { window.idled = 1 }
+function never() {}
+function read() { this.readyState }
+function loaded() {}
+function told(e) {}
+function posted() { return 7 }
+function start() {
+  requestIdleCallback(idle, { timeout: 500 }); cancelIdleCallback(requestIdleCallback(never));
+  cancelAnimationFrame(requestAnimationFrame(never));
+  const x = new XMLHttpRequest(); x.onreadystatechange = read; x.onload = loaded; x.open("GET", "x.json"); x.send();
+  addEventListener("message", told); postMessage("hello", "*");
+  const c = new MessageChannel(); c.port1.onmessage = told; c.port2.postMessage(1);
+  scheduler.postTask(posted, { priority: "background", delay: 10 });
+  const s = new TaskController(); scheduler.postTask(never, { signal: s.signal }).catch(() => {}); s.abort();
+  a.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 60, id: "fade" });
+  const l = []; for (let i = 0; i < 3e5; i++) l.push({ i }); window.l = l;
+}
+setTimeout(start, 30);
+</script><script>window.gc && gc()</script>
