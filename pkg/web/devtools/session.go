@@ -270,6 +270,11 @@ type Session struct {
 	files   streams
 	direct  atomic.Pointer[Commands] // of all parts, by their whole names
 
+	// Pause has the script that runs pause now and returns when it goes on; PauseNext has it
+	// pause at its next statement. reason and data are those of Debugger.paused. Debugger
+	// sets both while it is enabled.
+	Pause, PauseNext func(reason string, data map[string]any)
+
 	queueMu sync.Mutex
 	queue   []order
 	// One connection has the sessions of several targets (see target.go). The first
