@@ -257,9 +257,27 @@ func (u *USBCDP) Attach(ctx context.Context, atc uint32, lanes int, flipped bool
 		release()
 		return cleanup(fmt.Errorf("usbc-dp: connect: %w", err))
 	}
+	var activeMode iomfb.Mode
+	state := fmt.Sprintf("connected on %s (%d lanes, flipped=%v)", portCfg.Name, lanes, flipped)
+	actx, acancel := context.WithTimeout(ctx, 5*time.Second)
+	if werr := disp.waitDisplay(actx); werr != nil {
+		disp.logf("usbc-dp: %s display not reported yet: %v (%s)", portCfg.Name, werr, dp)
+	} else {
+		disp.modesetting(true)
+		if perr := disp.powerOn(actx); perr != nil {
+			disp.logf("usbc-dp: %s power on: %v", portCfg.Name, perr)
+		} else if m, merr := disp.SetMode(actx, 0); merr != nil {
+			disp.logf("usbc-dp: %s set mode 0: %v", portCfg.Name, merr)
+		} else {
+			activeMode = m
+			state = fmt.Sprintf("showing %s on %s (%d lanes, flipped=%v)", m, portCfg.Name, lanes, flipped)
+		}
+		disp.modesetting(false)
+	}
+	acancel()
 	u.mu.Lock()
-	u.disp, u.port, u.eps, u.svc, u.release = disp, dp, eps, svc, release
-	u.state = fmt.Sprintf("connected on %s (%d lanes, flipped=%v)", portCfg.Name, lanes, flipped)
+	u.disp, u.port, u.eps, u.svc, u.release, u.mode = disp, dp, eps, svc, release, activeMode
+	u.state = state
 	u.mu.Unlock()
 	return nil
 }

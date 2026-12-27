@@ -158,4 +158,17 @@ func TestHEVCCommandLayout6070(t *testing.T) {
 	if le.Uint16(pr[0:]) != cmdProcessHEVC || le.Uint32(pr[0x18:]) != uint32(CodecHEVC) || le.Uint32(pr[0x55b8:]) != 6_000_000 || le.Uint32(pr[0x5c9c:]) != 1 || le.Uint32(pr[0x625c:]) != typeIDR {
 		t.Fatalf("HEVC process mismatch")
 	}
+	if opReplies[cmdStartHEVC] != 0xe04 {
+		t.Fatalf("opReplies[cmdStartHEVC] = %#x, want 0xe04", opReplies[cmdStartHEVC])
+	}
+	h264Hdr := make(command, scalarSize)
+	h264Hdr.header(cmdOpen, 10, 100, subOpen)
+	if le.Uint32(h264Hdr[0x18:]) != 0 {
+		t.Fatalf("H.264 header +0x18 = %d, want 0", le.Uint32(h264Hdr[0x18:]))
+	}
+	hevcHdr := make(command, scalarSize)
+	hevcHdr.headerCodec(cmdOpen, CodecHEVC, 10, 100, subOpen)
+	if le.Uint32(hevcHdr[0x18:]) != uint32(CodecHEVC) {
+		t.Fatalf("HEVC header +0x18 = %d, want %d", le.Uint32(hevcHdr[0x18:]), CodecHEVC)
+	}
 }

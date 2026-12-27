@@ -71,7 +71,7 @@ func (e *Encoder) open(ctx context.Context, in Params, change func(c command, st
 		e.clients += 10
 		s.client, e.session = e.clients, s
 		l := e.link
-		if err := l.scalar("open", cmdOpen, scalarSize, s.client, s.nextToken(), subOpen, nil); err != nil {
+		if err := l.scalarCodec("open", cmdOpen, p.codec, scalarSize, s.client, s.nextToken(), subOpen, nil); err != nil {
 			return e.fail(err)
 		}
 		op, sz := uint16(cmdStart), startSize
@@ -217,13 +217,13 @@ func (v *Video) Encode(ctx context.Context, pic *Picture) (out []byte, err error
 // close ends the video and the firmware and frees their memory.
 func (s *session) close(e *Encoder) error {
 	l := e.link
-	if err := l.scalar("drain", cmdComplete, scalarSize, s.client, s.nextToken(), subComplete, nil); err != nil {
+	if err := l.scalarCodec("drain", cmdComplete, s.p.codec, scalarSize, s.client, s.nextToken(), subComplete, nil); err != nil {
 		return err
 	}
-	if err := l.scalar("stop", cmdStop, scalarSize, s.client, s.nextToken(), subStop, nil); err != nil {
+	if err := l.scalarCodec("stop", cmdStop, s.p.codec, scalarSize, s.client, s.nextToken(), subStop, nil); err != nil {
 		return err
 	}
-	if err := l.scalar("close", cmdClose, closeSize, s.client, s.nextToken(), subClose, nil); err != nil {
+	if err := l.scalarCodec("close", cmdClose, s.p.codec, closeSize, s.client, s.nextToken(), subClose, nil); err != nil {
 		return err
 	}
 	if err := e.halt(); err != nil {
