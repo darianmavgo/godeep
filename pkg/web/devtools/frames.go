@@ -242,6 +242,9 @@ func notKeptType(why string) string {
 }
 
 func (f *followed) tell(t *content.FrameStep) {
+	if t.Event == content.FrameLife { // lifecycle.go
+		return
+	}
 	m := map[string]any{"frameId": f.s.frameID(t.Frame)}
 	switch t.Event {
 	case "domContentEventFired", "loadEventFired":

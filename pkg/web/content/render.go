@@ -1533,13 +1533,15 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		out.take(func() { out.afterScripts(ctx, opt.AsyncImages) })
 	} else {
 		out.logLoad("parsed")
+		out.take(func() {
+			out.newFrames = true
+			out.framesBegin() // empty ones, or it would have a runtime
+		})
 		out.logLoad("DOMContentLoaded")
 		out.formsCome()
 		out.logLoad("load")
 		out.take(func() {
 			out.loaded, out.loadEnded = true, true // a runtime may come yet: from the console
-			out.newFrames = true
-			out.framesBegin() // empty ones, or it would have a runtime
 			out.lookForIcon()
 		})
 	}
