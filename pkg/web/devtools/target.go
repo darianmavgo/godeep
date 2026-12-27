@@ -228,6 +228,9 @@ func (t *targets) attachID(id string, auto bool) *Session {
 	t.pages = append(t.pages, paged{id, c, auto})
 	t.mu.Unlock()
 	c.begin()
+	if !tab {
+		t.s.target.Do(func(p *content.Page) { c.Overlay().takeOver(t.s, p) })
+	}
 	t.s.Event("Target.attachedToTarget", map[string]any{"sessionId": c.id, "targetInfo": t.shownAs(tab), "waitingForDebugger": false})
 	return c
 }
