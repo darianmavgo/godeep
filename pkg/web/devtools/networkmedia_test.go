@@ -63,7 +63,7 @@ fetch("OTHER/plain", {mode: "no-cors"}).catch(() => {});</script>
 				return
 			}
 			defer f.Close()
-			// The time of the record: the file's own differs in every clone.
+			// Its own time is when it was checked out; this is what Chromium was told.
 			http.ServeContent(w, r, r.URL.Path, time.Date(2026, 12, 25, 14, 11, 11, 0, time.UTC), f)
 			return
 		default:

@@ -11,6 +11,11 @@ type Sizer struct {
 	last  uintptr // the page asked for last, and its bits
 	bits  *[pageBits / 64]uint64
 	todo  [][]Value
+
+	// Found is told of each thing that has a prototype, if it is set, with that.
+	Found func(v Value, proto *Object)
+	// Closed says which functions are not looked into.
+	Closed func(f *Function) bool
 }
 
 const (
@@ -179,6 +184,9 @@ func (s *Sizer) object(o *Object) {
 	if o == nil || !s.first(reflect.ValueOf(o).Pointer(), objectSize) {
 		return
 	}
+	if s.Found != nil && o.FnOwner == nil && o.ArrOwner == nil {
+		s.Found(FromObject(o), o.Proto)
+	}
 	s.Bytes += uint64(cap(o.Slots)) * valueSize
 	if o.Shape != nil && o.Shape.dict && s.first(reflect.ValueOf(o.Shape).Pointer(), sizeOf[Shape]()) {
 		s.Bytes += uint64(cap(o.Shape.entries)) * propSize
@@ -248,6 +256,9 @@ func (s *Sizer) array(a *Array) {
 	if !s.first(reflect.ValueOf(a).Pointer(), arraySize) {
 		return
 	}
+	if s.Found != nil {
+		s.Found(FromArray(a), a.Proto)
+	}
 	s.Bytes += uint64(cap(a.Elements)) * valueSize
 	s.push(a.Elements)
 	if a.Props != nil {
@@ -263,7 +274,12 @@ func (s *Sizer) function(f *Function) {
 	if !s.first(reflect.ValueOf(f).Pointer(), functionSize) {
 		return
 	}
-	s.Env(f.ClosureEnv)
+	if s.Found != nil {
+		s.Found(FromFunc(f), f.proto())
+	}
+	if s.Closed == nil || !s.Closed(f) {
+		s.Env(f.ClosureEnv)
+	}
 	if f.Props != nil {
 		s.one(FromObject(f.Props))
 	}
@@ -279,6 +295,14 @@ func (s *Sizer) function(f *Function) {
 		s.push(b.Args)
 	}
 	s.weak(f.weak)
+}
+
+// proto is the prototype of f, or nil if it has the one that all have.
+func (f *Function) proto() *Object {
+	if f.Props == nil {
+		return nil
+	}
+	return f.Props.Proto
 }
 
 // Env counts the variables of a scope and of those around it.

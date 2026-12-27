@@ -1189,7 +1189,12 @@
     get previousSibling() { return wrap(rawD("prevSibling", checkNode(this))); }
     hasChildNodes() { return rawD("count", checkNode(this)) > 0; }
     get isConnected() { return rawD("isConnected", checkNode(this)); }
-    getRootNode(opt) { checkNode(this); let n = this; for (let p = n.parentNode || opt && opt.composed && n._host; p; p = n.parentNode || opt && opt.composed && n._host) n = p; return n; }
+    getRootNode(opt) {
+      const composed = opt && opt.composed;
+      let n = wrap(rawD("top", checkNode(this)));
+      while (composed && n._host) n = wrap(rawD("top", checkNode(n._host)));
+      return n;
+    }
     get nodeValue() { const id = checkNode(this); return hasData(this[NT]) ? rawD("data", id) : null; }
     set nodeValue(v) { checkNode(this); if (hasData(this[NT])) this.data = v; }
     get textContent() {
@@ -1420,8 +1425,8 @@
   const parentNode = {
     get children() { return liveList(this, HTMLCollection.prototype, "elements"); },
     get childElementCount() { return rawD("elements", checkNode(this)).length; },
-    get firstElementChild() { const e = rawD("elements", checkNode(this)); return wrap(e[0] || 0); },
-    get lastElementChild() { const e = rawD("elements", checkNode(this)); return wrap(e[e.length - 1] || 0); },
+    get firstElementChild() { return wrap(rawD("firstElement", checkNode(this))); },
+    get lastElementChild() { return wrap(rawD("lastElement", checkNode(this))); },
     append: together({ append(...a) { putIn(this, oneNode(a), null); } }.append),
     prepend: together({ prepend(...a) { putIn(this, oneNode(a), this.firstChild); } }.prepend),
     replaceChildren: together({ replaceChildren(...a) { gather(this, () => { while (this.firstChild) takeOut(this, this.firstChild); if (a.length) putIn(this, oneNode(a), null); }); } }.replaceChildren),
@@ -1449,8 +1454,8 @@
     getElementsByClassName(c) { return liveList(this, HTMLCollection.prototype, "byClass", String(c)); },
   };
   const childNode = {
-    get nextElementSibling() { let n = this.nextSibling; while (n && n.nodeType !== 1) n = n.nextSibling; return n; },
-    get previousElementSibling() { let n = this.previousSibling; while (n && n.nodeType !== 1) n = n.previousSibling; return n; },
+    get nextElementSibling() { if (farThis(this)) return this.nextElementSibling; return wrap(rawD("nextElement", checkNode(this))); },
+    get previousElementSibling() { if (farThis(this)) return this.previousElementSibling; return wrap(rawD("prevElement", checkNode(this))); },
     remove() { checkNode(this); const p = this.parentNode; if (p) takeOut(p, this); },
     before: together({ before(...a) { checkNode(this); const p = this.parentNode; if (!p) return; let at = this.previousSibling; while (at && a.includes(at)) at = at.previousSibling; const n = oneNode(a); putIn(p, n, at ? at.nextSibling : p.firstChild); } }.before),
     after: together({ after(...a) { checkNode(this); const p = this.parentNode; if (!p) return; let at = this.nextSibling; while (at && a.includes(at)) at = at.nextSibling; putIn(p, oneNode(a), at); } }.after),

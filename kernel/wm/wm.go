@@ -1035,8 +1035,8 @@ func (m *Manager) NewHalfWindowOn(ctx context.Context, title string, w, h, ws in
 }
 
 // NewWindowBeside opens a window in the unoccupied half of the work area when
-// exactly one half is occupied in floating mode; otherwise it uses default
-// placement (or tiles normally when Theme.Tiling is enabled).
+// another window is already open in floating mode, or full work area when the
+// workspace is empty (and tiles normally when Theme.Tiling is enabled).
 func (m *Manager) NewWindowBeside(ctx context.Context, title string, w, h int) (*Window, error) {
 	return m.openAs(ctx, title, w, h, 0, false, onTop{}, openBeside)
 }
@@ -1069,28 +1069,24 @@ func (m *Manager) openAs(ctx context.Context, title string, w, h, ws int, float 
 		win.floating, win.panel = float || !m.th.Tiling, float
 		g := m.th.Gap
 		work := m.workRect(win.ws)
-		placedHalf := false
+		placed := false
 		if !float && !ov.on && win.floating && m.size.X > 0 && m.size.Y > 0 {
-			switch place {
-			case openHalf:
-				mode, _, _ := m.pickHalfSide(win.ws)
-				slot := snapRectFor(work, mode, m.th.GapsOut, m.th.GapsIn)
-				win.w = max(1, min(8192, slot.Dx()-2*m.th.BorderW))
-				win.h = max(1, min(8192, slot.Dy()-win.titleH()-2*m.th.BorderW))
-				win.at = image.Pt(slot.Min.X+m.th.BorderW, slot.Min.Y+win.titleH()+m.th.BorderW)
-				placedHalf = true
-			case openBeside:
-				mode, leftOcc, rightOcc := m.pickHalfSide(win.ws)
-				if leftOcc != rightOcc {
-					slot := snapRectFor(work, mode, m.th.GapsOut, m.th.GapsIn)
-					win.w = max(1, min(8192, slot.Dx()-2*m.th.BorderW))
-					win.h = max(1, min(8192, slot.Dy()-win.titleH()-2*m.th.BorderW))
-					win.at = image.Pt(slot.Min.X+m.th.BorderW, slot.Min.Y+win.titleH()+m.th.BorderW)
-					placedHalf = true
-				}
+			mode, leftOcc, rightOcc := m.pickHalfSide(win.ws)
+			var slot image.Rectangle
+			switch {
+			case place == openHalf:
+				slot = snapRectFor(work, mode, m.th.GapsOut, m.th.GapsIn)
+			case !leftOcc && !rightOcc:
+				slot = work.Inset(m.th.GapsOut)
+			default:
+				slot = snapRectFor(work, mode, m.th.GapsOut, m.th.GapsIn)
 			}
+			win.w = max(1, min(8192, slot.Dx()-2*m.th.BorderW))
+			win.h = max(1, min(8192, slot.Dy()-win.titleH()-2*m.th.BorderW))
+			win.at = image.Pt(slot.Min.X+m.th.BorderW, slot.Min.Y+win.titleH()+m.th.BorderW)
+			placed = true
 		}
-		if !placedHalf {
+		if !placed {
 			n := m.next % 8
 			m.next++
 			win.at = work.Min.Add(image.Pt(g+g*n, g+m.th.TitleH+g*n))
