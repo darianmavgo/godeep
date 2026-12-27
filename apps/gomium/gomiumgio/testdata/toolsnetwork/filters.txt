@@ -1,0 +1,112 @@
+== list
+use GET 200 text/html document 1267 
+one.json?q=a%20b&q=2&empty GET 200 application/json fetch 32 
+post POST 200 application/json fetch 12 
+form POST 200 application/json fetch 12 
+put PUT 200 application/json fetch 12 
+cookies GET 200 text/plain fetch 18 
+cookies?again GET 200 text/plain fetch 18 
+moved GET 302 text/html fetch 0 
+one.json GET 200 application/json fetch 32 
+missing GET 404 text/plain fetch 19 
+binary GET 200 application/octet-stream fetch 9 
+page.html GET 200 text/html fetch 48 
+data.xml GET 200 application/xml fetch 24 
+broken.json GET 200 application/json fetch 5 
+jsonp.js GET 200 text/javascript fetch 30 
+latin GET 200 text/plain fetch 4 
+picture.svg GET 200 image/svg+xml fetch 69 
+picture.png GET 200 image/png image 72 
+picture.svg?image GET 200 image/svg+xml image 69 
+events GET 200 text/event-stream eventsource 70 
+frame GET 200 text/html document 79 
+in-frame.txt GET 200 text/plain fetch 18 
+== filters
+json -> one.json?q=a%20b&q=2&empty one.json broken.json jsonp.js
+-json -> use post form put cookies cookies?again moved missing binary page.html data.xml latin picture.svg picture.png picture.svg?image events frame in-frame.txt
+/^.*\.(png|svg)/ -> picture.svg picture.png picture.svg?image
+method:POST -> post form
+-method:GET -> post form put
+status-code:404 -> missing
+status-code:302 -> moved
+mime-type:image/png -> picture.png
+larger-than:50 -> use one.json?q=a%20b&q=2&empty post form put cookies cookies?again moved one.json missing binary page.html data.xml broken.json jsonp.js latin picture.svg picture.png picture.svg?image events frame in-frame.txt
+larger-than:1k -> use
+domain:* -> use one.json?q=a%20b&q=2&empty post form put cookies cookies?again moved one.json missing binary page.html data.xml broken.json jsonp.js latin picture.svg picture.png picture.svg?image events frame in-frame.txt
+domain:nowhere -> 
+has-response-header:set-cookie -> cookies cookies?again
+has-response-header:X-From -> use one.json?q=a%20b&q=2&empty post form put cookies cookies?again one.json binary page.html data.xml broken.json jsonp.js latin picture.svg picture.png picture.svg?image frame in-frame.txt
+has-request-header:x-mine -> one.json?q=a%20b&q=2&empty
+set-cookie-name:first -> cookies cookies?again
+set-cookie-value:2 -> cookies cookies?again
+cookie-name:mine -> use one.json?q=a%20b&q=2&empty post form put cookies cookies?again moved one.json missing binary page.html data.xml broken.json jsonp.js latin picture.svg picture.png picture.svg?image events frame in-frame.txt
+cookie-value:1 -> use one.json?q=a%20b&q=2&empty post form put cookies cookies?again moved one.json missing binary page.html data.xml broken.json jsonp.js latin picture.svg picture.png picture.svg?image events frame in-frame.txt
+cookie-path:/ -> use one.json?q=a%20b&q=2&empty post form put cookies cookies?again moved one.json missing binary page.html data.xml broken.json jsonp.js latin picture.svg picture.png picture.svg?image events frame in-frame.txt
+is:from-cache -> 
+is:running -> in-frame.txt
+resource-type:fetch -> one.json?q=a%20b&q=2&empty post form put cookies cookies?again moved one.json missing binary page.html data.xml broken.json jsonp.js latin picture.svg in-frame.txt
+resource-type:image -> picture.png picture.svg?image
+scheme:http -> use one.json?q=a%20b&q=2&empty post form put cookies cookies?again moved one.json missing binary page.html data.xml broken.json jsonp.js latin picture.svg picture.png picture.svg?image events frame in-frame.txt
+url:one -> one.json?q=a%20b&q=2&empty one.json
+priority:High -> one.json?q=a%20b&q=2&empty post form put cookies cookies?again moved one.json missing binary page.html data.xml broken.json jsonp.js latin picture.svg events in-frame.txt
+priority:Low -> picture.png picture.svg?image
+mixed-content:all -> 
+has-overrides:no -> use one.json?q=a%20b&q=2&empty post form put cookies cookies?again moved one.json missing binary page.html data.xml broken.json jsonp.js latin picture.svg picture.png picture.svg?image events frame in-frame.txt
+json method:GET -> one.json?q=a%20b&q=2&empty one.json broken.json jsonp.js
+form post -> 
+== search
+ONE:
+  cookies | 1 | 5 | 3 | text one
+  cookies | 1 | 5 | 3 | text one
+  events | 4 | 6 | 3 | data: one
+  moved | Location: |  |  | /data/one.json
+  one.json | URL |  |  | http://HOST/data/one.json?q=a%20b&q=2&empty
+  one.json | URL |  |  | http://HOST/data/one.json
+  use | Sec-Fetch-Site: |  |  | none
+  use | 3 | 5 | 3 | var done = false;
+  use | 6 | 18 | 3 | 	await get("/data/one.json?q=a%20b&q=2&empty#part", {headers: {"X-Mine": "it's \"quoted\" $HOME %PATH% !"}});
+  use | 9 | 47 | 3 | 	await get("/put", {method: "PUT", body: "line one\nline two\r\n\ttab"});
+  use | 11 | 120 | 3 | 	for (const u of ["/picture.png", "/picture.svg?image"]) await new Promise((r) => { const i = new Image(); i.onload = i.onerror = r; i.src = u; });
+  use | 12 | 68 | 3 | 	await new Promise((r) => { const e = new EventSource("/events"); e.onerror = () => { e.close(); r(); }; });
+  use | 14 | 2 | 3 | 	done = true;
+ONE:
+x-from:
+  binary | X-From: |  |  | server
+  broken.json | X-From: |  |  | server
+  cookies | X-From: |  |  | server
+  cookies | X-From: |  |  | server
+  data.xml | X-From: |  |  | server
+  form | X-From: |  |  | server
+  frame | X-From: |  |  | server
+  in-frame.txt | X-From: |  |  | server
+  jsonp.js | X-From: |  |  | server
+  latin | X-From: |  |  | server
+  one.json | X-From: |  |  | server
+  one.json | X-From: |  |  | server
+  page.html | X-From: |  |  | server
+  picture.png | X-From: |  |  | server
+  picture.svg | X-From: |  |  | server
+  picture.svg | X-From: |  |  | server
+  post | X-From: |  |  | server
+  put | X-From: |  |  | server
+  use | X-From: |  |  | server
+café:
+"got":true:
+  form | 1 | 2 | 3 | {"got":true}
+  form | 1 | 6 | 5 | {"got":true}
+  post | 1 | 2 | 3 | {"got":true}
+  post | 1 | 6 | 5 | {"got":true}
+  put | 1 | 2 | 3 | {"got":true}
+  put | 1 | 6 | 5 | {"got":true}
+li.e t:
+  use | 9 | 52 | 6 | 	await get("/put", {method: "PUT", body: "line one\nline two\r\n\ttab"});
+some text:
+  page.html | 1 | 39 | 9 | <!doctype html><title>A page</title><p>Some text
+quoted:
+  one.json | X-Mine: |  |  | it's "quoted" $HOME %PATH% !
+  use | 6 | 81 | 6 | 	await get("/data/one.json?q=a%20b&q=2&empty#part", {headers: {"X-Mine": "it's \"quoted\" $HOME %PATH% !"}});
+  use | 7 | 120 | 6 | 	await get("/post", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({text: "it's \"quoted\" & <b> \\ caf\u00e9 $x %y% !z", n: [1, 2]})});
+nowhere to be seen:
+== file old.txt
+here before all
+

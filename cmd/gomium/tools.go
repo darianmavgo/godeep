@@ -40,6 +40,9 @@ func (b *browser) tools(w *gomiumgio.ToolsWindow) {
 			case app.DestroyEvent:
 				return
 			case app.ConfigEvent: // it has moved, too
+				if e.Config.Focused {
+					w.Active()
+				}
 				if p, ok := win.Place(); ok && (e.Config.Mode == app.Windowed || e.Config.Mode == app.Maximized) {
 					w.Moved(p.Window.Min, e.Config.Mode == app.Maximized)
 				}

@@ -74,8 +74,8 @@ type world struct {
 	// Of an isolated world: its name, the global object, and what its scripts define there.
 	name   string
 	global value.Value
-	scope  value.Value   // where scripts of a world that isn't the page's look for names
-	own    *value.Object // nil in the page's own world
+	realm  *value.Intrinsics // of its scripts, nil in the page's own world
+	own    *value.Object     // nil in the page's own world
 }
 
 type object struct {
@@ -611,7 +611,13 @@ func chained(r *js.Runtime, l []v8.Frame, name string, led *v8.Chain, depth int)
 		t.ParentID = &stackID{ID: strconv.Itoa(led.ID())}
 	}
 	for _, f := range l {
-		url := r.URLOf(f.Script)
+		of := r
+		if f.Of != nil { // a function of another frame
+			if o, ok := f.Of.Owner.(*js.Runtime); ok {
+				of = o
+			}
+		}
+		url := of.URLOf(f.Script)
 		if strings.HasPrefix(url, "data:") { // StackFrame::buildInspectorObject
 			url = ""
 		}

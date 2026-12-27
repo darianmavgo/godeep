@@ -242,6 +242,11 @@ func ms(t time.Time) float64 { return float64(t.UnixMicro()) / 1000 }
 
 // said tells of what a script has said, or of an error.
 func (r *scripts) said(w *world, m *js.Message, previewed bool) {
+	if len(m.Frames) > 0 {
+		w = r.madeIn(w, m.Frames[0].Script.Realm)
+	} else if m.Script != nil {
+		w = r.madeIn(w, m.Script.Realm)
+	}
 	rt := w.page.Runtime
 	rt.Mute(func() {
 		if m.Type == "" {
@@ -516,10 +521,6 @@ func (r *scripts) evaluate(c *Call) (result any, err error) {
 		}
 		if in.API {
 			defer r.lend(ctx, w)()
-		}
-		if in.Pure && w.own != nil {
-			failed = w.in.Changes() // what it says would be of the page
-			return
 		}
 		if in.Pure {
 			v, failed = w.in.Purely(func() (v value.Value, err error) {
@@ -912,7 +913,9 @@ func (r *scripts) compile(c *Call) (result any, err error) {
 	if err != nil {
 		return nil, err
 	}
+	back := w.within()
 	code, failed := w.in.CompileAt(in.Expression, in.URL, false)
+	back()
 	if failed != nil {
 		_, d, err := w.thrown(failed, "")
 		if err != nil {
@@ -957,6 +960,7 @@ func (r *scripts) runScript(c *Call) (result any, err error) {
 		if in.API {
 			defer r.lend(ctx, w)()
 		}
+		defer w.within()()
 		v, _, failed = w.in.RunCode(ctx, code)
 	}, func() {
 		if failed == nil && in.Await {

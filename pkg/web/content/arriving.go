@@ -27,6 +27,7 @@ type arriving struct {
 	queue []dom.Piece
 	stops []*dom.Node // what the parser is to stop at in what is held
 	ended bool        // all of it is in queue
+	end   textEnd     // of the first part
 
 	base  *url.URL    // of the document without its element base
 	based bool        // that element is there
@@ -55,6 +56,14 @@ type sheetFetch struct {
 	imports  []*sheetFetch // for each @import rule of text; nil: nothing to load
 }
 
+// arrived ends the parser.
+func (p *Page) arrived() {
+	if a := p.arriving; a != nil {
+		p.parsedTo[0], p.parsedTo[1] = a.parse.Place()
+		p.arriving = nil
+	}
+}
+
 // firstPart parses what there is of the document.
 func (a *arriving) firstPart() *dom.Node {
 	text, last := a.in.take()
@@ -62,6 +71,7 @@ func (a *arriving) firstPart() *dom.Node {
 	for _, p := range pieces {
 		p.Add()
 	}
+	a.end.add(text)
 	a.ended = last || err != nil
 	return a.parse.Doc()
 }
@@ -75,6 +85,7 @@ func (p *Page) lookAhead() {
 	r, start := p.trace.On(), time.Now()
 	text, last := a.in.take()
 	pieces, err := a.parse.Write(text, last)
+	p.end.add(text)
 	a.ended = last || err != nil
 	if len(pieces) > 0 {
 		p.traceParsed(r, start)

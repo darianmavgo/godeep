@@ -172,10 +172,17 @@ func (in *input) touch(c *Call) (any, error) {
 
 // onPage are fingers with the places of the document that they are at in the window.
 func onPage(p *content.Page, l []content.Finger) []content.Finger {
-	_, _, left, top := p.Viewport()
 	l = slices.Clone(l)
 	for i := range l {
-		l[i].X, l[i].Y = l[i].X+left, l[i].Y+top
+		l[i].X, l[i].Y = pointOnPage(p, l[i].X, l[i].Y)
 	}
 	return l
+}
+
+// pointOnPage is the point of the document at x, y of the window, which a device that is
+// shown smaller has more of the page in.
+func pointOnPage(p *content.Page, x, y float64) (docX, docY float64) {
+	_, _, left, top := p.Viewport()
+	s := p.DeviceScale()
+	return x/s + left, y/s + top
 }

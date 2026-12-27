@@ -1,0 +1,134 @@
+== open
+1
+== tab
+--- read
+  status 200
+  response: 912/* one */
+  response: 9123/* one *//* two ж */
+  response: 91234/* one *//* two ж *//* three */
+  finished true undefined undefined
+  response: 91234/* one *//* two ж *//* three */
+--- read-raw
+  status 200
+  error No data found for resource with given identifier
+  data "/* one */\n"
+  data "/* one */\n/* two Ð¶ */\n"
+  finished true undefined undefined
+  body "/* one */\n/* two Ð¶ */\n/* three */\n" false
+  error Request with the provided ID has already finished loading
+error Request with the provided ID does not exists
+== tab
+--- reader
+  status 200
+  response: 91234/* one *//* two ж *//* three */
+  response: 91234/* one *//* two ж *//* three */
+  response: 91234/* one *//* two ж *//* three */
+  finished true undefined undefined
+  response: 91234/* one *//* two ж *//* three */
+--- reader-raw
+  status 200
+  error No data found for resource with given identifier
+  data "/* one */\n"
+  data "/* one */\n/* two Ð¶ */\n"
+  finished true undefined undefined
+  body "/* one */\n/* two Ð¶ */\n/* three */\n" false
+  error Request with the provided ID has already finished loading
+== tab
+--- unread
+  status 200
+  response: 91234/* one *//* two ж *//* three */
+  response: 91234/* one *//* two ж *//* three */
+  response: 91234/* one *//* two ж *//* three */
+  finished true undefined undefined
+  response: 91234/* one *//* two ж *//* three */
+--- unread-raw
+  status 200
+  error No data found for resource with given identifier
+  data "/* one */\n"
+  data "/* one */\n/* two Ð¶ */\n"
+  finished true undefined undefined
+  body "/* one */\n/* two Ð¶ */\n/* three */\n" false
+  error Request with the provided ID has already finished loading
+== tab
+--- json
+  status 200
+  response: 91234/* one *//* two ж *//* three */
+  response: 91234/* one *//* two ж *//* three */
+  response: 91234/* one *//* two ж *//* three */
+  finished true undefined undefined
+  response: 91234/* one *//* two ж *//* three */
+--- json-raw
+  status 200
+  error No data found for resource with given identifier
+  data "{\"a\":1,"
+  data "{\"a\":1,\"b\":2,"
+  finished true undefined undefined
+  body "{\"a\":1,\"b\":2,\"c\":3}" false
+  error Request with the provided ID has already finished loading
+== tab
+--- bytes
+  status 200
+  response: 000000002F2A206F/* o000000046E65202Ane *000000082F0A/.Base64Hex viewerUTF-8
+  response: 000000002F2A206F/* o000000046E65202Ane *000000082F0A2F2A/./*0000000C2074776F two0000001020D0B620 .. 000000142A2F0A*/.Base64Hex viewerUTF-8
+  response: 000000002F2A206F/* o000000046E65202Ane *000000082F0A2F2A/./*0000000C2074776F two0000001020D0B620 .. 000000142A2F0A2F*/./000000182A207468* th0000001C72656520ree 000000202A2F0A*/.Base64Hex viewerUTF-8
+  finished true undefined undefined
+  response: 000000002F2A206F/* o000000046E65202Ane *000000082F0A2F2A/./*0000000C2074776F two0000001020D0B620 .. 000000142A2F0A2F*/./000000182A207468* th0000001C72656520ree 000000202A2F0A*/.Base64Hex viewerUTF-8
+--- bytes-raw
+  status 200
+  error No data found for resource with given identifier
+  data "/* one */\n"
+  data "/* one */\n/* two Ð¶ */\n"
+  finished true undefined undefined
+  body "Lyogb25lICovCi8qIHR3byDQtiAqLwovKiB0aHJlZSAqLwo=" true
+  error Request with the provided ID has already finished loading
+== tab
+--- bad
+  status 200
+  response: 912/* one */
+  response: 9123/* one *//* two Р¶ */
+  response: 91234/* one *//* two Р¶ *//* three */
+  finished true undefined undefined
+  response: 91234/* one *//* two Р¶ *//* three */
+--- bad-raw
+  status 200
+  error No data found for resource with given identifier
+  data "/* one */\n"
+  data "/* one */\n/* two Ð¶ */\n"
+  finished true undefined undefined
+  body "/* one */\n/* two Р¶ */\n/* three */\n" false
+  error Request with the provided ID has already finished loading
+== tab
+--- events
+  status 200
+  response: 9123data: one
+  response: 912345data: onedata: two
+  response: 91234567data: onedata: twodata: three
+  finished true true true
+  response: 91234567data: onedata: twodata: three
+--- events-raw
+  status 200
+  error No data found for resource with given identifier
+  data "data: one\n\n"
+  data "data: one\n\ndata: two\n\n"
+  finished true true true
+  error No data found for resource with given identifier
+  data "data: one\n\ndata: two\n\ndata: three\n\n"
+== tab
+--- frame
+  status 200
+  response: 912/* one */
+  response: 9123/* one *//* two ж */
+  response: 91234/* one *//* two ж *//* three */
+  finished true undefined undefined
+  response: 91234/* one *//* two ж *//* three */
+--- frame-raw
+  status 200
+  error No data found for resource with given identifier
+  data "/* one */\n"
+  data "/* one */\n/* two Ð¶ */\n"
+  finished true undefined undefined
+  body "/* one */\n/* two ж */\n/* three */\n" false
+  error Request with the provided ID has already finished loading
+== file old.txt
+here before all
+

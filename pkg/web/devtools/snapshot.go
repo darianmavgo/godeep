@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"godeep/pkg/web/content"
+	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/forms"
 	"godeep/pkg/web/js"
@@ -129,13 +130,15 @@ type shooter struct {
 	p     *content.Page
 	d     *documentShot
 	facts map[*dom.Node][]string // what the scripts of the page know: see "facts" in js/prelude/49_inspect.js
+
+	painted map[*content.Page]*content.Painted
 }
 
 func capture(s *Session, c *Call) (any, error) {
 	if s.page == nil {
 		return nil, &Error{Code: -32000, Message: "Document is not available"}
 	}
-	o := &shooter{t: s.Nodes(), strings: []string{}, known: map[string]int{}, docs: map[*dom.Node]int{}, order: map[*dom.Node]int{}}
+	o := &shooter{t: s.Nodes(), strings: []string{}, known: map[string]int{}, docs: map[*dom.Node]int{}, order: map[*dom.Node]int{}, painted: map[*content.Page]*content.Painted{}}
 	if err := c.Bind(&o.snapshotWish); err != nil {
 		return nil, err
 	}
@@ -463,8 +466,11 @@ func (o *shooter) laid(n *dom.Node, i int) {
 		behind, opacity := -1, 1.0
 		if _, part := PseudoOf(n); n.Type == dom.TypeElement && part == "" {
 			var l []color.NRGBA
-			if l, opacity = o.p.BehindText(n); len(l) > 0 {
-				behind = o.str(colorText(l[0]))
+			if o.painted[o.p] == nil {
+				o.painted[o.p] = o.p.Painted(paintedIn(o.t, o.p))
+			}
+			if l, opacity = o.painted[o.p].Behind(n); len(l) > 0 {
+				behind = o.str(css.RGBText(l[0]))
 			}
 		}
 		if o.Behind {
@@ -597,6 +603,43 @@ type layer struct {
 
 // textFields are the types of fields with a text that scrolls.
 var textFields = []string{"text", "search", "tel", "url", "email", "password", "number"}
+
+// behind are the colors that may be behind the text of n.
+func (t *Nodes) behind(p *content.Page, n *dom.Node) []color.NRGBA {
+	p.RefreshStylesIfDue()
+	if t.painted.p != p || t.painted.at != p.Styled() || t.painted.l == nil {
+		t.painted.p, t.painted.l = p, paintedIn(t, p)
+		t.painted.at = p.Styled()
+	}
+	l, _ := p.Painted(t.painted.l).Behind(n)
+	return l
+}
+
+// paintedIn are the elements of a page in the order that they are painted: by layers, and
+// in one as they stand in the document.
+func paintedIn(t *Nodes, p *content.Page) (l []*dom.Node) {
+	o := &shooter{t: t, order: map[*dom.Node]int{}}
+	o.paintOrder(p.Doc)
+	o.p = p
+	at := map[*dom.Node]int{}
+	var walk func(n *dom.Node, in int)
+	walk = func(n *dom.Node, in int) {
+		for _, c := range o.flat(n) {
+			if c.Type != dom.TypeElement || o.style(c, "display") == "none" {
+				continue
+			}
+			i, ok := o.order[c]
+			if !ok {
+				i = in
+			}
+			l, at[c] = append(l, c), i
+			walk(c, i)
+		}
+	}
+	walk(p.Doc, 0)
+	slices.SortStableFunc(l, func(a, b *dom.Node) int { return cmp.Compare(at[a], at[b]) })
+	return l
+}
 
 // paintOrder numbers the layers of doc, and of the documents in it, as they are painted.
 func (o *shooter) paintOrder(doc *dom.Node) {

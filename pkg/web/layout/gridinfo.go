@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"slices"
 	"strings"
 
 	"godeep/pkg/web/css"
@@ -165,6 +166,9 @@ func (b *Box) FlexLines() (lines [][]FlexItem) {
 		}
 		lines[len(lines)-1] = append(lines[len(lines)-1], it)
 		last = to
+	}
+	if st.FlexDirection == "column-reverse" { // whose boxes are all in the other order
+		slices.Reverse(lines)
 	}
 	return lines
 }

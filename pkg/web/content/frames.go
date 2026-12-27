@@ -423,6 +423,7 @@ func (p *Page) showFrame(n *dom.Node, f *frame, sub *Page) {
 		_, _ = p.Runtime.Call("__restFrame", p.JSDOM.ID(n)) // connected once a script wants more
 	}
 	sub.SetHidden(p.hidden) // which may have changed since it began to load
+	sub.SetFocused(!p.unfocused)
 	sub.setUnshown(p.isUnshown(n))
 	sub.engineCame()
 	sub.setAway(p.frameAway(n))
@@ -566,6 +567,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		insecure:       !p.secure || !src.secure(),
 		Window:         win,
 		Hidden:         p.hidden,
+		Unfocused:      p.unfocused,
 		quiet:          p.quietAway(n, f),
 		away:           p.frameAway(n),
 		unshownFrame:   p.isUnshown(n),

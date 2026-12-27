@@ -66,6 +66,9 @@ type Isolate struct {
 	Busy func() func()
 	// Compiled, if set, is told of each script of the page once it is compiled.
 	Compiled func(s *Script, began time.Time)
+	// Adopted, if set, is told of each script of the page before it runs, one that was
+	// compiled earlier too.
+	Adopted func(s *Script)
 
 	ctx          Ctx // of the latest call, for promises settled by the host
 	microtasks   []func(Ctx)
@@ -298,7 +301,7 @@ func (iso *Isolate) codegenAllowed() error {
 		if iso.CodegenRefused != nil {
 			iso.CodegenRefused()
 		}
-		return iso.throw("EvalError", cmp.Or(iso.codegenError, noCodegen))
+		return iso.throw("EvalError", "%s", cmp.Or(iso.codegenError, noCodegen))
 	}
 	return nil
 }
@@ -632,6 +635,9 @@ func (iso *Isolate) EvalAt(ctx context.Context, src, name string, line, col int)
 	ba := ignition.CompileScript(prog, name, ast.Options{})
 	s := ba.Src()
 	s.Internal, s.AtLine, s.AtCol, s.Opts = iso.internal, line, col, opts
+	if s.Name != name {
+		s.From = name
+	}
 	if useCache {
 		s := ignition.Share(ba)
 		cache.put(cacheKey, s, int64(len(src)))

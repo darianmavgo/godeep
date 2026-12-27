@@ -27,7 +27,7 @@ type styleGiven struct{ text, counts string }
 // InlineStyle is what the attribute style of n says, as far as the policies let
 // it (css.Inliner).
 func (p *Page) InlineStyle(n *dom.Node) string {
-	return p.inlineStyle(n, n, n.Get("style"), p.policiesFor(n))
+	return withEnv(p.inlineStyle(n, n, n.Get("style"), p.policiesFor(n)), p.sheets.env)
 }
 
 // inlineStyle has text for the attribute, which by asks for: n itself if it came with

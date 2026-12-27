@@ -2976,14 +2976,35 @@
   const isFrame = (el) => !!el && el.localName === "iframe";
   const leaveFrame = (el, on) => {
     if (!byUser) __host("frameFocus", idOf(el), false);
-    if (!on) _int.__dispatchTo(g, new FocusEvent("focus"));
+    if (!on) hears(g, new FocusEvent("focus"));
   };
   // __windowFocus: the focus comes into this frame, or leaves it.
   _int.__windowFocus = (on) => {
     if (!on && focused) focused.blur();
     outside = !on;
-    _int.__dispatchTo(g, new FocusEvent(on ? "focus" : "blur"));
+    if (!on) _int.__dispatchTo(g, new FocusEvent("blur")); // of a frame also while the focus is elsewhere
+    else hears(g, new FocusEvent("focus"));
   };
+  // __pageFocus: the person goes to another window, or to the tools beside the page,
+  // or comes back. The element stays the active one (FocusController::FocusHasChanged).
+  let elsewhere = false;
+  _int.__pageFocus = (on, tell) => {
+    elsewhere = !on;
+    if (!tell || isFrame(focused) || (outside ?? g.parent !== g)) return; // the frame that has it hears of it
+    const el = focused, still = () => focused === el && elsewhere === !on;
+    if (!on && el) {
+      commit(el);
+      _int.__dispatchTo(el, focusEvent("blur"));
+      if (focused === el) _int.__dispatchTo(el, focusEvent("focusout", { bubbles: true }));
+    }
+    _int.__dispatchTo(g, new FocusEvent(on ? "focus" : "blur"));
+    if (on && el && still()) {
+      _int.__dispatchTo(el, focusEvent("focus"));
+      if (still()) _int.__dispatchTo(el, focusEvent("focusin", { bubbles: true }));
+    }
+  };
+  // hears gives to an event of the focus, which nobody hears of while it is elsewhere.
+  const hears = (to, e) => { if (!elsewhere) _int.__dispatchTo(to, e); };
   // shown is what a script says of the ring of the focus, if anything.
   // It reports whether the page around this one had the focus until now.
   let stays = false; // focused could have the focus when it got it
@@ -2997,7 +3018,7 @@
     try { moveFocus(el); } finally { byUser = user; }
     if (g.parent === g || outside === false) return;
     outside = false;
-    _int.__dispatchTo(g, new FocusEvent("focus"));
+    hears(g, new FocusEvent("focus"));
   };
   // __fixFocus takes the focus from what can't have it any more, as it is
   // disabled or hidden (Document::ClearFocusedElementIfNeeded).
@@ -3108,11 +3129,11 @@
     if (focused) { const frame = focused; focused = null; if (was) leaveFrame(frame, into); } // null until old has heard of it
     if (old && !byUser) commit(old);
     if (focused) return;
-    if (old) { __host("focus", 0); _int.__dispatchTo(old, focusEvent("blur", { relatedTarget: to })); _int.__dispatchTo(old, focusEvent("focusout", { bubbles: true, relatedTarget: focused ? null : to })); }
+    if (old) { __host("focus", 0); hears(old, focusEvent("blur", { relatedTarget: to })); hears(old, focusEvent("focusout", { bubbles: true, relatedTarget: focused ? null : to })); }
     if (focused) return; // a listener gave it to another
     if (setFocused(el, shown) && outside !== false) {
       outside = false;
-      _int.__dispatchTo(g, new FocusEvent("focus"));
+      hears(g, new FocusEvent("focus"));
       if (focused !== el) return;
     }
     _int.__focusedArea(el);
@@ -3121,8 +3142,8 @@
       if (inside) return;
       __host("frameFocus", idOf(el), true);
     }
-    _int.__dispatchTo(el, focusEvent("focus", { relatedTarget: old }));
-    _int.__dispatchTo(el, focusEvent("focusin", { bubbles: true, relatedTarget: old }));
+    hears(el, focusEvent("focus", { relatedTarget: old }));
+    hears(el, focusEvent("focusin", { bubbles: true, relatedTarget: old }));
   };
   const blurIt = (el) => {
     if (focused !== el) { // the host of the shadow tree that has it, too
@@ -3135,8 +3156,8 @@
     if (quiet) return;
     commit(el);
     if (focused) return;
-    _int.__dispatchTo(el, focusEvent("blur"));
-    _int.__dispatchTo(el, focusEvent("focusout", { bubbles: true }));
+    hears(el, focusEvent("blur"));
+    hears(el, focusEvent("focusout", { bubbles: true }));
   };
   class HTMLElement extends Element {
     // Only custom elements are constructed: by an upgrade, or by `new`.
@@ -5682,7 +5703,7 @@
       for (let host; e && (host = e.getRootNode().host);) e = host;
       return e;
     }
-    hasFocus() { return this === g.document && !unseen && !(outside ?? g.parent !== g); }
+    hasFocus() { return this === g.document && !unseen && !elsewhere && !(outside ?? g.parent !== g); }
     get readyState() { return _int.__readyState || "complete"; }
     get visibilityState() { return unseen || this !== g.document ? "hidden" : "visible"; }
     get hidden() { return unseen || this !== g.document; }

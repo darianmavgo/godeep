@@ -22,14 +22,22 @@ type DebugFrame struct {
 	fixed bool // it can't begin again
 }
 
-// Frames are the functions of the page that run, the innermost first.
+// Frames are the functions of the page that run, and those of other frames that have led to
+// them, the innermost first.
 func (d *Debugger) Frames() (l []*DebugFrame) {
 	resumes := false
-	for c := d.at; c != nil; c = c.Up {
+	w := walk{d.iso, d.at, d.iso.came}
+	for w.cross(); w.c != nil; w.up() {
+		c, of := w.c, d
+		if w.iso != d.iso { // of another frame, whose scripts have called this one's
+			if of = w.iso.dbg; of == nil {
+				continue
+			}
+		}
 		if ba := codeOf(c); ba != nil && !ba.Internal() {
 			resumes = resumes || ba.IsAsync || ba.IsGenerator
-			f := d.frame(c)
-			f.fixed = resumes || c.Ctor || ba.IsClass
+			f := of.frame(c)
+			f.fixed = resumes || c.Ctor || ba.IsClass || of != d
 			l = append(l, f)
 		}
 	}

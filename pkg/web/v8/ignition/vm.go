@@ -1531,6 +1531,14 @@ func StoreGlobal(ctx Ctx, h Host, name string, v V, strict bool, ic *value.Prope
 			if _, named := p.Data.(*value.Named); named && d == nil {
 				continue // the elements and frames that a window has by name don't count
 			}
+			if d == nil && p.ProxyData() != nil { // it can tell
+				has, err := Has(ctx, h, p.Self(), name)
+				if err != nil {
+					return err
+				}
+				plain = !has
+				break
+			}
 			if d != nil || p.Exotic {
 				plain = d != nil && d.Get.Kind() == value.KindUndefined && d.Set.Kind() == value.KindUndefined && d.Writable
 				break

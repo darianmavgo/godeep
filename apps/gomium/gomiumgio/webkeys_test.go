@@ -10,6 +10,9 @@ import (
 	"gioui.org/io/key"
 	"gioui.org/io/transfer"
 	"gioui.org/layout"
+
+	"godeep/fs/memfs"
+	"godeep/pkg/settings"
 )
 
 const keysPage = `<!doctype html><title>K</title><body style="margin:0">
@@ -191,5 +194,17 @@ func TestReservedKeys(t *testing.T) {
 	press("T", key.ModShortcut)
 	if d := time.Since(at); win.Tabs() != 2 || d > time.Second {
 		t.Errorf("%d tabs, %v after the key for a new one while a script runs", win.Tabs(), d)
+	}
+}
+
+// Ctrl+Alt is AltGr only for keys that type something with it.
+func TestCtrlAltKey(t *testing.T) {
+	r := openWith(t, settings.Open(memfs.New("GODEEPDATA")), "data:text/html,<title>A</title><script>var got = []; onkeydown = (e) => { if (e.key.length == 1) got.push(e.key + e.ctrlKey + e.altKey) }</script>")
+	r.win.opt.AltGr = func(n key.Name, _ bool) bool { return n == "Q" }
+	r.click(100, 200)
+	r.press("C", key.ModCtrl|key.ModAlt)
+	r.press("Q", key.ModCtrl|key.ModAlt)
+	if got := r.eval("got.join()"); got != "ctruetrue" {
+		t.Errorf("the page hears of %q", got)
 	}
 }

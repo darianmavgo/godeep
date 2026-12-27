@@ -376,7 +376,8 @@ type LexDecl struct {
 type Source struct {
 	ID    int // the script's number in its Isolate, for tools; 0: none yet
 	Text  string
-	Name  string
+	Name  string // its address, or what its sourceURL says
+	From  string // its address if Name isn't that
 	lines []int32
 	// EvalOrigin is "eval at f (file:line:col)" for code made by eval.
 	EvalOrigin string

@@ -1,0 +1,90 @@
+== list
+use GET 200 text/html document 1267 
+one.json?q=a%20b&q=2&empty GET 200 application/json fetch 32 
+post POST 200 application/json fetch 12 
+form POST 200 application/json fetch 12 
+put PUT 200 application/json fetch 12 
+cookies GET 200 text/plain fetch 18 
+cookies?again GET 200 text/plain fetch 18 
+moved GET 302 text/html fetch 0 
+one.json GET 200 application/json fetch 32 
+missing GET 404 text/plain fetch 19 
+binary GET 200 application/octet-stream fetch 9 
+page.html GET 200 text/html fetch 48 
+data.xml GET 200 application/xml fetch 24 
+broken.json GET 200 application/json fetch 5 
+jsonp.js GET 200 text/javascript fetch 30 
+latin GET 200 text/plain fetch 4 
+picture.svg GET 200 image/svg+xml fetch 69 
+picture.png GET 200 image/png image 72 
+picture.svg?image GET 200 image/svg+xml image 69 
+events GET 200 text/event-stream eventsource 70 
+frame GET 200 text/html document 79 
+in-frame.txt GET 200 text/plain fetch 18 
+== options
+as it is: use | one.json?q=a%20b&q=2&empty | post | form | put | cookies | cookies?again | moved | one.json | missing | binary | page.html | data.xml | broken.json | jsonp.js | latin | picture.svg | picture.png | picture.svg?image | events | frame | in-frame.txt
+network-hide-data-url: use | one.json?q=a%20b&q=2&empty | post | form | put | cookies | cookies?again | moved | one.json | missing | binary | page.html | data.xml | broken.json | jsonp.js | latin | picture.svg | picture.png | picture.svg?image | events | frame | in-frame.txt
+network-show-blocked-cookies-only-setting: cookies | cookies?again
+network-only-blocked-requests: 
+network-only-third-party-setting: 
+network-invert-filter: use | one.json?q=a%20b&q=2&empty | post | form | put | cookies | cookies?again | moved | one.json | missing | binary | page.html | data.xml | broken.json | jsonp.js | latin | picture.svg | picture.png | picture.svg?image | events | frame | in-frame.txt
+network-log-large-rows: use | one.json?q=a%20b&q=2&empty | post | form | put | cookies | cookies?again | moved | one.json | missing | binary | page.html | data.xml | broken.json | jsonp.js | latin | picture.svg | picture.png | picture.svg?image | events | frame | in-frame.txt
+network.group-by-frame: use | one.json?q=a%20b&q=2&empty | post | form | put | cookies | cookies?again | moved | one.json | missing | binary | page.html | data.xml | broken.json | jsonp.js | latin | picture.svg | picture.png | picture.svg?image | events | [displayName(){return new Ga.ParsedURL.ParsedURL(this.#e.url).domain()||this.#e.name||"<iframe>"}] |  frame |  in-frame.txt
+{"Fetch and XHR":true}: one.json?q=a%20b&q=2&empty | post | form | put | cookies | cookies?again | moved | one.json | missing | binary | page.html | data.xml | broken.json | jsonp.js | latin | picture.svg | events | in-frame.txt
+{"Document":true}: use | frame
+{"Image":true,"Stylesheet":true}: picture.png | picture.svg?image
+{"Other":true}: 
+{"Socket":true}: 
+all: use | one.json?q=a%20b&q=2&empty | post | form | put | cookies | cookies?again | moved | one.json | missing | binary | page.html | data.xml | broken.json | jsonp.js | latin | picture.svg | picture.png | picture.svg?image | events | frame | in-frame.txt
+== import
+rows: 22
+use,GET,200,text/html,document,true,false,,1267,http/1.1,127.0.0.1:PORT,VeryHigh,other,,5,15,0,1,,,
+one.json?q=a%20b&q=2&empty,GET,200,application/json,fetch,true,false,,32,http/1.1,127.0.0.1:PORT,High,script,3,5,15,0,1,,,
+post,POST,200,application/json,fetch,true,false,{"text":"it's \"quoted\" & <b> \\ café $x %y% !z","n":[1,2]},12,http/1.1,127.0.0.1:PORT,High,script,2,5,17,0,1,,,
+form,POST,200,application/json,fetch,true,false,a=1+2&b=%C3%A9%26%3D&c=,12,http/1.1,127.0.0.1:PORT,High,script,2,5,17,0,1,,,
+put,PUT,200,application/json,fetch,true,false,line one
+line two
+	tab,12,http/1.1,127.0.0.1:PORT,High,script,2,5,17,0,1,,,
+cookies,GET,200,text/plain,fetch,true,false,,18,http/1.1,127.0.0.1:PORT,High,script,2,8,14,3,1,,,
+cookies?again,GET,200,text/plain,fetch,true,false,,18,http/1.1,127.0.0.1:PORT,High,script,2,8,14,3,3,,,
+moved,GET,302,text/html,fetch,true,false,,145,http/1.1,127.0.0.1:PORT,High,script,2,4,14,0,3,,,
+one.json,GET,200,application/json,fetch,true,false,,32,http/1.1,127.0.0.1:PORT,High,script,2,5,14,0,3,,,
+missing,GET,404,text/plain,fetch,true,false,,19,http/1.1,127.0.0.1:PORT,High,script,2,4,14,0,3,,,
+binary,GET,200,application/octet-stream,fetch,true,false,,9,http/1.1,127.0.0.1:PORT,High,script,2,5,14,0,3,,,
+page.html,GET,200,text/html,fetch,true,false,,48,http/1.1,127.0.0.1:PORT,High,script,2,5,14,0,3,,,
+data.xml,GET,200,application/xml,fetch,true,false,,24,http/1.1,127.0.0.1:PORT,High,script,2,5,14,0,3,,,
+broken.json,GET,200,application/json,fetch,true,false,,5,http/1.1,127.0.0.1:PORT,High,script,2,5,14,0,3,,,
+jsonp.js,GET,200,text/javascript,fetch,true,false,,30,http/1.1,127.0.0.1:PORT,High,script,2,5,14,0,3,,,
+latin,GET,200,text/plain,fetch,true,false,,4,http/1.1,127.0.0.1:PORT,High,script,2,5,14,0,3,,,
+picture.svg,GET,200,image/svg+xml,fetch,true,false,,69,http/1.1,127.0.0.1:PORT,High,script,2,5,14,0,3,,,
+picture.png,GET,200,image/png,image,true,false,,72,http/1.1,127.0.0.1:PORT,Low,other,,5,14,0,3,,,
+picture.svg?image,GET,200,image/svg+xml,image,true,false,,69,http/1.1,127.0.0.1:PORT,Low,script,0,5,14,0,3,,,
+events,GET,200,text/event-stream,eventsource,true,false,,70,http/1.1,127.0.0.1:PORT,High,other,,3,16,0,3,,,
+frame,GET,200,text/html,document,true,false,,79,http/1.1,127.0.0.1:PORT,VeryHigh,script,2,5,15,0,3,,,
+in-frame.txt,GET,200,text/plain,fetch,true,false,,18,http/1.1,127.0.0.1:PORT,High,script,1,5,14,0,3,,,
+from : Failed to load HAR file with following error: SyntaxError: Unexpected end of JSON input
+from {: Failed to load HAR file with following error: SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)
+from {}: Failed to load HAR file with following error: Error: First parameter is expected to be an object
+from {"log":{}}: Failed to load HAR file with following error: Error: First parameter is expected to be an object
+from {"log":{"version":"1.2","creat: 
+from {"log":{"version":"1.2","creat: 
+b,GET,200,text/plain,script,true,false,,3,h2,:PORT,,,,0,0,0,0,abc,,
+== preserved
+another page: page.html
+kept: 127.0.0.1 page.html* site.css site.js?v=1
+kept, again: 127.0.0.1 127.0.0.1* page.html* site.css* site.js?v=1* site.css site.js?v=1
+bodies: 202 202 No resource with given identifier found 26 28 26 28
+pages: 3
+not kept: page.html
+not recorded: page.html
+recorded: 127.0.0.1 site.css site.js?v=1
+== pictures
+overview: 1 true
+times: false
+before: Press Ctrl + R to reload and capture filmstrip
+then: TIME
+pictures: true true true
+off: 0 0
+== file old.txt
+here before all
+
