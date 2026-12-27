@@ -543,6 +543,14 @@ func (p *Page) EnsureJS() error {
 	rt.Notice = p.AddConsole
 	rt.Deprecated = func(name string) { p.deprecated(name, nil) }
 	p.Runtime = rt
+	root := p // whose developer tools show the scripts of all frames
+	for root.frameOf != nil {
+		root = root.frameOf
+	}
+	if root.numbers == nil {
+		root.numbers = &v8.Numbers{}
+	}
+	rt.V8().CountWith(root.numbers)
 	if p.emu.Emulation != nil {
 		p.emu.puts(rt)
 	}
@@ -2023,6 +2031,7 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, dynamic bool, complete f
 						DurationMS: dur.Milliseconds(),
 						Error:      err.Error(),
 					})
+					p.noteRefused(err)
 					p.Warnings = append(p.Warnings, fmt.Sprintf("script %s: %v", srcAttr, err))
 					_, _ = p.Runtime.Call("__loaded", p.JSDOM.ID(n), false)
 					return
@@ -2156,6 +2165,7 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 				Origin:     scriptOrigin,
 				Referer:    scriptReferer,
 			})
+			p.noteRefused(err)
 			p.Warnings = append(p.Warnings, fmt.Sprintf("script %s: %v", srcAttr, err))
 			_, _ = p.Runtime.Call("__loaded", p.JSDOM.ID(s), false)
 			return

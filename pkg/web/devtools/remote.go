@@ -65,6 +65,7 @@ type world struct {
 	last    value.Value // what the console's last expression gave, $_
 	api     value.Value // the functions of the console
 	stop    func()
+	on      *bool // whether Runtime is enabled
 	bound   map[string]func(payload string) // nil: taken back
 
 	// Of an isolated world: its name, the global object, and what its scripts define there.
@@ -629,7 +630,10 @@ func (w *world) thrown(err error, group string) (*RemoteObject, *exceptionDetail
 		return nil, nil, e
 	}
 	src, line, col, frames, led := w.in.Fault(err)
-	d := &exceptionDetails{ID: w.page.Runtime.NextFault(), Text: "Uncaught", Line: max(line, 0), Column: max(col, 0), Stack: trace(w.page.Runtime, frames, led)}
+	d := &exceptionDetails{ID: w.page.Runtime.NextFault(), Text: "Uncaught", Line: max(line, 0), Column: max(col, 0)}
+	if *w.on { // else V8 doesn't keep them
+		d.Stack = trace(w.page.Runtime, frames, led)
+	}
 	if src != nil {
 		d.Script = strconv.Itoa(src.ID)
 	}
