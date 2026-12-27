@@ -22,7 +22,7 @@ p { color: red }
 	want := []FontFace{
 		{Family: "roboto", Name: "Roboto", MinWeight: 100, MaxWeight: 900, MinWide: 100, MaxWide: 100, Stretch: "100%", URLs: []string{"https://fonts.gstatic.com/s/roboto/v1/a.woff2"},
 			Ranges: [][2]rune{{0, 0xff}, {0x131, 0x131}, {0x400, 0x4ff}}},
-		{Family: "font awesome 6", Name: "Font Awesome 6", MinWeight: 700, MaxWeight: 700, Italic: true, MinSlope: 14, MaxSlope: 14, URLs: []string{"fa.woff2", "data:font/ttf;base64,AAEA"}},
+		{Family: "font awesome 6", Name: "Font Awesome 6", MinWeight: 700, MaxWeight: 700, Italic: true, MinSlope: 14, MaxSlope: 14, URLs: []string{LocalFont + "x", "fa.woff2", "data:font/ttf;base64,AAEA"}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)

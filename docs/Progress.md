@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1411 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1412 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1670,6 +1670,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | WebAuthn domain (virtual authenticators) | 2026-12-25 09:44 | n/a | n/a | Virtual authenticators for the WebAuthn panel, and passkeys in navigator.credentials while they are on: CTAP 2 and U2F, seven kinds of keys, attestation, prf, largeBlob, credProps, the signal methods; signatures checked on a local page (TestWebAuthn). Left: credBlob, credProtect, minPinLength, cmtgKey, conditional mediation, a session shared by two clients, a look at the panel itself, a comparison with Chromium 162 |
 | WebMCP | 2026-12-27 03:52 |  |  | Answers as Chromium 162 does for a page without tools (TestWebMCP); Chromium gives document.modelContext only to pages in an origin trial, and Gomium takes part in none, so there are no tools to list |
 | attributes of drawings and shorthands with variables in Styles | 2026-12-27 14:29 | n/a |  | Styles shows the attributes of svg elements that are declarations (fill, x, d, transform) and lang, and what a shorthand with a variable sets as far as it can be read. Compared with Chromium 162 on a recorded page (testdata/drawings.txt) and 399 elements of a large page. Not run on the Mac |
+| disable local fonts | 2026-12-27 14:38 | n/a |  | src: local() in font rules finds the installed fonts by full or PostScript name in any language, and CSS.setLocalFontsEnabled turns that off from the next load. Checked on Windows with the fonts Chromium 162 told of the same page; fonts within a .ttc beyond the first aren't found. Not run on the Mac |
 | ended pages and workers | 2026-12-27 09:19 | n/a |  | No crash when a page or worker ends just as a session of the developer tools lets go of it; TestTargetStuck failed in 13 of 40 runs before, 0 of 40 now. Not run in a native boot. |
 | how fast the tools feel | 2026-12-27 07:47 |  |  | TestToolSpeed measures the first lines of the Elements tree and the whole tree separately, at the first and second opening, the same in Gomium and Chromium 162. 480 rows on a busy PC, two runs: whole tree 10.7 and 30.7 s, Chromium 1.8 and 2.3 s. By processor time both openings cost Gomium about the same, 14 to 19 s. To be repeated on a quiet PC |
 | outlines of text in drawings | 2026-12-27 08:59 | n/a |  | SVG text and tspan have a box model, content quads and a highlight, equal to recorded Chromium 162 within 0.05 px (TestSVGTextOutlines: plain, middle anchor, turned, own positions, nested, empty). Left: textPath and rotate= have none; under a scale and at the end of some pieces Chromium's boxes are up to a pixel wider (ink of the last letter), and so is its tooltip for tspan. Not seen in the real window yet. |

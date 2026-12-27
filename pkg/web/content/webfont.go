@@ -85,10 +85,22 @@ func (p *Page) getFont(src webFontSrc, n int) {
 	for _, u := range src.URLs {
 		sheets = append(sheets, p.cssReferrers[u])
 	}
+	off := p.emu.Emulation != nil && p.emu.NoLocalFonts
 	p.spawn(func(context.Context) {
 		var data []byte
+		local := false
 		err := errNoFont
 		for i, u := range src.URLs {
+			if name, ok := strings.CutPrefix(u, css.LocalFont); ok {
+				if data = nil; !off {
+					data = skia.LocalFont(name)
+				}
+				if err = errNoFont; data != nil {
+					err, local = nil, true
+					break
+				}
+				continue
+			}
 			if p.fetcher == nil {
 				break
 			}
@@ -102,12 +114,18 @@ func (p *Page) getFont(src webFontSrc, n int) {
 			lerr := error(nil)
 			if f := p.scriptFonts[src.script]; f == nil {
 				lerr = fonts.LoadWeb(n, data)
+				if local {
+					fonts.MarkLocal(n)
+				}
 			} else {
 				if lerr = skia.CheckFont(data); lerr == nil {
 					f.data = data
 				}
 				if f.n >= 0 {
 					_ = p.fonts.LoadWeb(f.n, data)
+					if local {
+						p.fonts.MarkLocal(f.n)
+					}
 				}
 			}
 			if err == nil {

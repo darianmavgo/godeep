@@ -50,6 +50,8 @@ type Emulation struct {
 	Focus     bool   // the page has the focus and is in front, whatever the window says
 	NoBars    bool   // there are no scroll bars, neither in the page nor of the window
 	NoCookies bool   // document.cookie knows none
+
+	NoLocalFonts bool // a font rule finds no installed font: for fonts asked for from now on
 }
 
 // Place is somewhere on Earth, or with Unknown nowhere. What isn't said is nil.

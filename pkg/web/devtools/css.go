@@ -138,9 +138,7 @@ func (a *styles) commands() Commands {
 	all["enable"] = a.enable
 	all["disable"] = a.disable
 	all["getMediaQueries"] = a.mediaQueries // knows of none before enable
-	for _, name := range []string{"setLocalFontsEnabled"} {
-		all[name] = func(*Call) (any, error) { return nil, nil }
-	}
+	all["setLocalFontsEnabled"] = func(c *Call) (any, error) { return a.s.device.localFonts(c) }
 	return all
 }
 
@@ -153,6 +151,10 @@ func (a *styles) enable(c *Call) (any, error) {
 }
 
 func (a *styles) disable(*Call) (any, error) {
+	if e := a.s.device; e != nil && e.now.NoLocalFonts {
+		e.now.NoLocalFonts = false
+		e.apply()
+	}
 	a.restore()
 	a.leave()
 	a.on = false
