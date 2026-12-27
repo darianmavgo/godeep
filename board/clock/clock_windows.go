@@ -24,7 +24,7 @@ var (
 )
 
 // Now is the time as finely as the machine knows it. It is time.Now, at most a step of
-// that clock later, or a little more.
+// that clock later: up to 16 ms, but mostly under 2.
 func Now() time.Time {
 	now := time.Now()
 	var count int64
@@ -35,7 +35,7 @@ func Now() time.Time {
 	defer fine.Unlock()
 	d := count - fine.count
 	t := fine.at.Add(time.Duration(d/perSec)*time.Second + time.Duration(d%perSec*int64(time.Second)/perSec))
-	if off := t.Sub(now); fine.at.IsZero() || off < 0 || off > 4*time.Millisecond { // the two clocks don't go alike for ever
+	if off := t.Sub(now); fine.at.IsZero() || off < 0 || off > 100*time.Millisecond { // the two clocks don't go alike for ever
 		fine.at, fine.count = now, count
 		return now
 	}

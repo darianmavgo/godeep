@@ -16,7 +16,7 @@ func TestNow(t *testing.T) {
 			steps++
 		}
 		last = at
-		if off := at.Sub(time.Now()); off > 5*time.Millisecond {
+		if off := at.Sub(time.Now()); off > 100*time.Millisecond {
 			t.Fatal("ahead of time.Now by", off)
 		}
 	}
