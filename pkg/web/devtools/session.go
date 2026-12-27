@@ -210,6 +210,7 @@ type Session struct {
 	run    *scripts // the part for Runtime
 	nodes  *Nodes
 	over   bool
+	files  streams
 	direct atomic.Pointer[Commands] // of all parts, by their whole names
 
 	// Pause has the script that runs pause now and returns when it goes on; PauseNext has it
