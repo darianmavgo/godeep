@@ -3,6 +3,7 @@ package devtools
 import (
 	"errors"
 	"strings"
+	"weak"
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/dom"
@@ -20,13 +21,17 @@ type breaker struct {
 	s *Session
 	t *Nodes
 
-	nodes  map[*dom.Node]map[string]bool // the kinds of breakpoints by their nodes
-	events map[string]bool               // by name and target: click$$div, or * for all
-	urls   []string                      // parts of addresses
-	all    bool                          // each request
-	csp    map[string]bool
-	places map[string]bool        // of EventBreakpoints
-	on     map[*content.Page]bool // the pages that were told
+	nodes    map[*dom.Node]map[string]bool // the kinds of breakpoints by their nodes
+	events   map[string]bool               // by name and target: click$$div, or * for all
+	urls     []string                      // parts of addresses
+	all      bool                          // each request
+	csp      map[string]bool
+	places   map[string]bool                       // of EventBreakpoints
+	on       map[*content.Page]bool                // the pages that were told
+	follow   func()                                // ends watching for frames that come
+	stacks   map[weak.Pointer[dom.Node]]*callStack // who made a node; nil if nobody asks
+	stacksOn bool
+	living   int // how many of them there were after the last look for nodes that are gone
 }
 
 const (
@@ -60,6 +65,8 @@ func newBreaks(s *Session) Part {
 		Page: func(*content.Page) {
 			clear(b.nodes)
 			clear(b.on)
+			clear(b.stacks)
+			b.unfollow()
 			b.tell()
 		},
 		Close: func() {
@@ -89,23 +96,42 @@ func (b *breaker) tell() {
 	if len(b.places) > 0 {
 		to.Place = b.reaches
 	}
-	on := to.Change != nil || to.Event != nil || to.Request != nil || to.Place != nil
+	if len(b.csp) > 0 {
+		to.Violation = b.violates
+	}
+	on := to.Change != nil || to.Event != nil || to.Request != nil || to.Place != nil || to.Violation != nil || b.stacksOn
 	if !on && len(b.on) == 0 || b.s.page == nil {
 		return
 	}
-	var add func(p *content.Page)
-	add = func(p *content.Page) {
-		if on || b.on[p] {
-			p.BreakOn(to)
+	b.unfollow()
+	tell := func(p *content.Page) {
+		if b.stacksOn {
+			to.Made = func(n *dom.Node) { b.made(p, n) }
 		}
-		if on {
-			b.on[p] = true
-		} else {
-			delete(b.on, p)
-		}
-		p.Frames(func(_ *dom.Node, sub *content.Page) { add(sub) })
+		p.BreakOn(to)
 	}
-	add(b.s.page)
+	if !on {
+		for p := range b.on {
+			tell(p)
+		}
+		clear(b.on)
+		return
+	}
+	tell(b.s.page)
+	b.on[b.s.page] = true
+	b.follow = b.s.page.WatchEngines(func(p *content.Page, came bool) {
+		if delete(b.on, p); came {
+			b.on[p] = true
+			tell(p)
+		}
+	})
+}
+
+func (b *breaker) unfollow() {
+	if b.follow != nil {
+		b.follow()
+		b.follow = nil
+	}
 }
 
 func (b *breaker) node(set bool) Command {
@@ -204,11 +230,20 @@ func (b *breaker) violation(c *Call) (any, error) {
 	for _, k := range in.Types {
 		if k != "trustedtype-sink-violation" && k != "trustedtype-policy-violation" {
 			clear(b.csp)
+			b.tell()
 			return nil, &Error{Code: invalidParams, Message: "Invalid violation type"}
 		}
 		b.csp[k] = true
 	}
+	b.tell()
 	return nil, nil
+}
+
+// violates is told when a policy for Trusted Types was against what a script did.
+func (b *breaker) violates(kind string) {
+	if b.csp[kind] {
+		b.s.BreakProgram("CSPViolation", map[string]any{"violationType": kind})
+	}
 }
 
 // under is the node with a breakpoint for the tree below it that n is in, or is.
