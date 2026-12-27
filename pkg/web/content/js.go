@@ -1913,6 +1913,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 			p.scriptPrefetch = nil
 		}
 		tellLinks()
+		p.framesBegin() // the empty ones are there before that
 		p.logLoad("DOMContentLoaded")
 		p.tellSizes()
 		p.tellArrival(p.arrival) // all of it is there

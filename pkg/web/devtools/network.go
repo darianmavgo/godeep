@@ -66,6 +66,7 @@ type request struct {
 	ended  bool
 	body   []byte
 	whole  bool
+	denied bool // as a style sheet, by its type
 	gone   bool // with its page: the client can ask for nothing of it
 	left   bool // the body is with network.lasting, or nowhere
 	failed bool
@@ -584,7 +585,7 @@ func (n *network) tell(step any) {
 			n.answered(r, t)
 		}
 	case *fetch.Came:
-		if r := n.open[t.ID]; r != nil && r.head != nil && r.sent.Kind != "prefetch" { // no renderer gets that body
+		if r := n.open[t.ID]; r != nil && r.head != nil && r.sent.Kind != "prefetch" && !r.refused() { // no renderer gets that body
 			e := map[string]any{"requestId": t.ID, "timestamp": Timestamp(t.At), "dataLength": t.Bytes, "encodedDataLength": t.Wire}
 			if r.stream && 0 < t.Bytes && t.Bytes <= len(t.Body) {
 				e["data"] = base64.StdEncoding.EncodeToString(t.Body[len(t.Body)-t.Bytes:])
@@ -601,6 +602,10 @@ func (n *network) tell(step any) {
 	case *fetch.Ended:
 		if r := n.open[t.ID]; r != nil {
 			n.ended(r, t)
+		}
+	case *content.FrameStep:
+		if t.Event == "frameAttached" || t.Event == "frameNavigated" { // a frame begins with an empty document
+			n.s.Event("Network.policyUpdated", map[string]any{})
 		}
 	}
 }
@@ -761,7 +766,11 @@ func (n *network) answered(r *request, a *fetch.Answered) {
 		b.Kept = "disk"
 		a = &b
 	}
-	if a.Barred {
+	if h := a.Header; typeOfSent(r.sent) == "Stylesheet" && strings.EqualFold(strings.TrimSpace(h.Get("X-Content-Type-Options")), "nosniff") {
+		kind, _, _ := strings.Cut(h.Get("Content-Type"), ";")
+		r.denied = !strings.EqualFold(strings.TrimSpace(kind), "text/css") // ResourceLoader::CheckResponseNosniff
+	}
+	if a.Barred || r.denied {
 		n.extra(r, a)
 		return
 	}
@@ -786,6 +795,22 @@ func (n *network) answered(r *request, a *fetch.Answered) {
 		delete(e, "frameId")
 	}
 	n.s.Event("Network.responseReceived", e)
+}
+
+// refused says whether the page takes nothing of an answer because of its status: pictures,
+// media, subtitles, scripts' requests and prefetches are taken whatever it is.
+func (r *request) refused() bool {
+	if r.denied {
+		return true
+	}
+	if r.head == nil || r.head.Status < 400 || ahead(r.sent) {
+		return false
+	}
+	switch typeOfSent(r.sent) {
+	case "Script", "Stylesheet", "Font":
+		return true
+	}
+	return false
 }
 
 func (n *network) ended(r *request, t *fetch.Ended) {
@@ -814,6 +839,10 @@ func (n *network) ended(r *request, t *fetch.Ended) {
 			e["blockedReason"], e["errorText"] = blockedReasons[blocked.Reason], blocked.Error()
 		}
 		n.s.Event("Network.loadingFailed", e)
+		return
+	}
+	if r.refused() { // the page's own end of it (ResourceError::HttpError)
+		n.s.Event("Network.loadingFailed", map[string]any{"requestId": r.id, "timestamp": Timestamp(t.At), "type": typeOfSent(r.sent), "errorText": "net::ERR_ABORTED", "canceled": true})
 		return
 	}
 	r.body, r.whole, r.came = t.Body, t.Whole, nil
