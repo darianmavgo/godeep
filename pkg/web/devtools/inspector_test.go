@@ -76,3 +76,44 @@ func TestWebMCP(t *testing.T) {
 		}
 	}
 }
+
+// The browser's own tools are with the tab; the page's session within that is told.
+func TestInspectorCrashInTab(t *testing.T) {
+	o := newOwn(t, plainSite(t))
+	var got []string
+	s := NewTabSession(o.b, func(m []byte) { got = append(got, string(m)) })
+	defer s.Close()
+	s.Receive([]byte(`{"id":1,"method":"Target.setAutoAttach","params":{"autoAttach":true,"waitForDebuggerOnStart":false,"flatten":true}}`))
+	o.b.tick()
+	id := s.Shown().ID()
+	if id == "" {
+		t.Fatalf("the page has no session of its own: %q", got)
+	}
+	s.Receive([]byte(`{"id":2,"method":"Inspector.enable","sessionId":"` + id + `"}`))
+	o.b.tick()
+	page := o.b.page
+	told := func(event string) {
+		t.Helper()
+		o.b.tick()
+		n := 0
+		for _, m := range got {
+			if strings.Contains(m, `"Inspector.`) {
+				if n++; !strings.Contains(m, event) || !strings.Contains(m, `"sessionId":"`+id+`"`) {
+					t.Errorf("told %s, not %s for %s", m, event, id)
+				}
+			}
+		}
+		if n != 1 {
+			t.Errorf("%s is told %d times", event, n)
+		}
+		got = nil
+	}
+	got = nil
+	o.b.page = nil
+	s.Crashed()
+	s.Shows()
+	told("Inspector.targetCrashed")
+	o.b.page = page
+	s.Shows()
+	told("Inspector.targetReloadedAfterCrash")
+}

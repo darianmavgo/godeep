@@ -590,28 +590,30 @@ func TestToolsConsole(t *testing.T) {
 	}
 }
 
-// A page that crashes is told to the tools, which go on with the next one.
+// The tools go on with the next page after one that crashed. Chromium's frontend shows
+// nothing of the crash itself where the page's target is within that of a tab
+// (TargetDetachedDialog.targetCrashed).
 func TestToolsCrash(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
-		_, _ = w.Write([]byte("<!doctype html><title>x</title><h1 id=first>Heading"))
+		_, _ = w.Write([]byte("<!doctype html><title>x</title><h1>Heading"))
 	}))
 	defer srv.Close()
 	r := openWith(t, settings.Open(memfs.New("GODEEPDATA")), srv.URL+"/one")
 	r.press(key.NameF12, 0)
 	r.toolsSay("Elements", "Styles")
-	const gone = "disconnected from the page"
+	r.toolsSay("Heading")
 	r.win.tab().navigate("chrome://crash", true)
-	r.toolsSay(gone)
-	shot(t, r.win, "toolscrash", image.Pt(1264, 892))
-	r.win.tab().navigate(srv.URL+"/two", true)
-	r.toolsAt(srv.URL + "/two")
-	for end := time.Now().Add(20 * time.Second); strings.Contains(r.toolsSay("Elements"), gone); {
+	for end := time.Now().Add(20 * time.Second); r.win.tab().err == nil; r.run() {
 		if time.Now().After(end) {
-			t.Fatal("the tools don't notice that there is a page again")
+			t.Fatal("the page hasn't crashed")
 		}
 	}
-	r.toolsSay("Heading")
+	if r.win.tab().tools == nil {
+		t.Fatal("the tools have closed with the page")
+	}
+	r.win.tab().navigate(srv.URL+"/two", true)
+	r.toolsAt(srv.URL + "/two")
 }
 
 // A debugger statement stops the page while the tools are open. Resuming, closing the

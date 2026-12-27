@@ -396,20 +396,24 @@ func (s *Session) Page() *content.Page { return s.page }
 // another page now, or none. The tab calls it from any goroutine.
 func (s *Session) Shows() {
 	s.showsOwn()
-	if s != s.root {
-		return
-	}
-	s.mu.Lock()
-	var same []*Session
-	for _, c := range s.others {
-		if c.target == s.target {
-			same = append(same, c)
-		}
-	}
-	s.mu.Unlock()
-	for _, c := range same {
+	for _, c := range s.same() {
 		c.showsOwn()
 	}
+}
+
+// same are the other sessions of the connection that s is the root of with its target.
+func (s *Session) same() (l []*Session) {
+	if s != s.root {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range s.others {
+		if c.target == s.target {
+			l = append(l, c)
+		}
+	}
+	return l
 }
 
 func (s *Session) showsOwn() {

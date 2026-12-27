@@ -30,10 +30,14 @@ func newInspectorPart(s *Session) Part {
 // Crashed tells s that the page of the tab has crashed. Shows, called after it with no
 // page and later with another one, says the rest. The tab calls it from any goroutine.
 func (s *Session) Crashed() {
-	s.target.Do(func(*content.Page) {
-		if !s.over && !s.crashed {
-			s.crashed = true
-			s.onCrash()
-		}
-	})
+	for _, c := range append(s.same(), s) {
+		c.target.Do(func(*content.Page) {
+			if !c.over && !c.crashed {
+				c.crashed = true
+				if c.onCrash != nil { // one with the tab has no such part
+					c.onCrash()
+				}
+			}
+		})
+	}
 }
