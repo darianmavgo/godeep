@@ -18,6 +18,7 @@ type Asked struct {
 	SameSite  bool
 	TopLevel  bool // a navigation of the tab
 	Method    string
+	Before    time.Time // if set, only cookies that were there by then count
 }
 
 // Considered is a cookie of the site that a request goes to.
@@ -56,7 +57,7 @@ func (j *CookieJar) Consider(r Asked) (all []Considered, elsewhere bool) {
 	other := !r.SameSite || fromOtherSite(r.Partition)
 	var those []*storedCookie
 	for _, c := range j.cookies {
-		if c.Persistent && !c.Expires.After(now) || RegistrableDomain(c.Domain) != of {
+		if c.Persistent && !c.Expires.After(now) || RegistrableDomain(c.Domain) != of || !r.Before.IsZero() && c.Created.After(r.Before) {
 			continue
 		}
 		if c.PartitionKey != "" && c.PartitionKey != r.Partition {

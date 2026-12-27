@@ -379,10 +379,10 @@ func (o *own) settle(least time.Duration) {
 }
 
 const allLoaded = `String([...document.querySelectorAll("iframe")].every((f) => {
-	if (f.sandbox.length && !f.sandbox.contains("allow-same-origin")) return true; // nobody sees into it
 	const d = f.contentDocument;
 	if (f.src.startsWith("http://127.0.0.1:1/")) return true;
-	return d && d.readyState === "complete" && (f.srcdoc ? d.URL === "about:srcdoc" : !f.src || d.URL === f.src);
+	if (!d) return !!f.src && (new URL(f.src).origin !== location.origin || f.sandbox.length > 0); // which can't be seen
+	return d.readyState === "complete" && (f.srcdoc ? d.URL === "about:srcdoc" : !f.src || d.URL === f.src);
 }))`
 
 func (o *own) take() []string {
@@ -409,11 +409,20 @@ func (o *own) begin(script string) []string {
 	if _, _, err := o.b.page.Runtime.EvalText(script, "test"); err != nil {
 		o.t.Fatal(err)
 	}
-	for i, end := 0, time.Now().Add(100*time.Millisecond); i < 20 || time.Now().Before(end); i++ {
-		o.b.tick()
-		time.Sleep(2 * time.Millisecond)
-	}
+	o.calm(100 * time.Millisecond)
 	return o.take()
+}
+
+// calm has the page go on for d at least, and until nothing has been told for some
+// of its turns, of which there are few in that time on a busy computer.
+func (o *own) calm(d time.Duration) {
+	told, still := len(o.got), 0
+	for end := time.Now().Add(d); time.Now().Before(end) || still < 60; time.Sleep(2 * time.Millisecond) {
+		o.b.tick()
+		if still++; len(o.got) != told {
+			told, still = len(o.got), 0
+		}
+	}
 }
 
 func (o *own) late() []string {

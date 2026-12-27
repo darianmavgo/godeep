@@ -119,6 +119,10 @@ func requestOf(err error) string {
 	if errors.As(err, &bad) {
 		return bad.Request
 	}
+	var no *refusedScript
+	if errors.As(err, &no) {
+		return no.note.Request
+	}
 	return ""
 }
 

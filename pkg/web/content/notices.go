@@ -1,6 +1,7 @@
 package content
 
 import (
+	"cmp"
 	"net/http"
 	"net/url"
 	"slices"
@@ -33,6 +34,10 @@ func (p *Page) noticeParsed(k *dom.Node) {
 			p.noticePreload(n)
 		case "iframe":
 			p.noticeAllow(n, n.Get("allow"))
+		case "use":
+			if ref := cmp.Or(n.Get("href"), n.Get("xlink:href")); len(ref) > 5 && strings.EqualFold(ref[:5], "data:") {
+				p.deprecated("DataUrlInSvgUse", n)
+			}
 		}
 	})
 }
