@@ -4690,6 +4690,10 @@
     }
     nextNode() {
       let n = this.#at, r = 1;
+      if (!this.#filter && n[ID] && this.#root[ID]) { // as lit does for each template
+        const next = wrap(rawD("walk", n[ID], this.#root[ID], this.#what & 0xfff));
+        return next && (this.#at = next);
+      }
       for (;;) {
         while (r !== 2 && n.firstChild) {
           n = n.firstChild;

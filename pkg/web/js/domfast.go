@@ -139,6 +139,29 @@ func (d *DOM) sibling(n *dom.Node, by int, element bool) *dom.Node {
 	return nil
 }
 
+// nextOf is the first node after n in tree order whose type is in what, as in the
+// whatToShow of a TreeWalker. It doesn't leave root, if n is in it.
+func (d *DOM) nextOf(n, root *dom.Node, what int) *dom.Node {
+	for {
+		if len(n.Children) > 0 {
+			n = n.Children[0]
+		} else {
+			var next *dom.Node
+			for ; n != nil && n != root; n = n.Parent {
+				if next = d.sibling(n, 1, false); next != nil {
+					break
+				}
+			}
+			if n = next; n == nil {
+				return nil
+			}
+		}
+		if t := nodeType(n); t > 0 && what>>(t-1)&1 != 0 {
+			return n
+		}
+	}
+}
+
 // fast does op on n if it is one of the common ones that only read.
 func (d *DOM) fast(op string, n *dom.Node, a []value.Value) (value.Value, bool) {
 	switch op {
@@ -176,6 +199,10 @@ func (d *DOM) fast(op string, n *dom.Node, a []value.Value) (value.Value, bool) 
 			}
 		}
 		return value.Smi(0), true
+	case "walk": // the next one of some types after n, up to the end of a root
+		if len(a) == 2 && a[0].Kind() == value.KindSmi && a[1].Kind() == value.KindSmi {
+			return d.wrapper(d.nextOf(n, d.Node(int(a[0].Int())), int(a[1].Int()))), true
+		}
 	case "top": // of the tree that n is in
 		for n.Parent != nil {
 			n = n.Parent

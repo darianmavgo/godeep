@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1481 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1482 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1852,6 +1852,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | WebGL 2 and bitmaprenderer canvases | 2026-12-25 01:03 | n/a |  | A WebGL 2 context has the prelude's hidden methods again, so uniforms and drawing work, and its canvas and size can be read. Canvases have the context bitmaprenderer (ImageBitmapRenderingContext), with Chromium 162's answers on a test page. Airbnb's saved page: its player starts and no error is left that only Gomium has. Host tests; the WebGL rasterizer still does simple shaders only. |
 | WebIDL Event/Node brand checks, Element HTML methods & OfflineAudioContext DSP | 2026-12-22 07:32 |  |  | Added WebIDL Illegal invocation brand checks on Event.prototype and Node.prototype getters, legacy Node constants, Element.getHTML/setHTMLUnsafe/webkitRequestFullscreen/moveBefore, and BaseAudioContext + OfflineAudioContext pure-JS Web Audio DSP renderer; verified via TestEventNodeBrandChecksAndOfflineAudioDSP and webref authcheck (JS API gaps reduced 2780 -> 2609; GitHub login passes; Google MI613e still rejected by BotGuard despite Go HTTP/2 --via-go acceptance). |
 | XML and SVG documents | 2026-12-23 14:56 |  |  | DOMParser, XMLHttpRequest and createDocument make real XML documents (namespaces, capitals, parsererror, XML output) where they used to parse everything as HTML. SVG names keep their capitals (linearGradient, viewBox), every SVG element has its own class, and getElementsByTagNameNS follows the namespace. Checked against Chrome |
+| a TreeWalker without a filter finds the next node in one step | 2026-12-27 17:12 | n/a |  | The templates of the developer tools (lit) go through each copy with one. It finds the same as a walker with a filter that takes all nodes, from 9 roots and with 10 kinds of nodes. Scrolling 480 requests in Network: that function has 75 of 900 samples instead of 134 of 870; a step still takes about 100 ms on the busy PC, most of it other scripts. |
 | a style property set to nothing is removed | 2026-12-23 23:08 | n/a |  | setProperty('--x', '') removes a custom property, as React does for one without a value; it had stayed empty and turned Spotify's icons black. |
 | atob and btoa | 2026-12-23 08:08 |  |  | Done in Go instead of a script loop; 32 cases give Chrome's answers. Not run on the Mac yet |
 | attributes by number | 2026-12-27 10:06 | n/a |  | attributes.length and item() no longer build the list of all attributes each time: 2.9 to 1.2 and 9.3 to 2.5 microseconds. The developer tools go through them for every row of a tree. |
