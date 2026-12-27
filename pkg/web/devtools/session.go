@@ -266,6 +266,7 @@ type Session struct {
 	sampler *js.Sampler // see profiler.go
 	device  *emulation
 	nodes   *Nodes
+	breaks  *breaker
 	over    bool
 	files   streams
 	direct  atomic.Pointer[Commands] // of all parts, by their whole names

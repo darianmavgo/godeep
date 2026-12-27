@@ -2,29 +2,50 @@ package content
 
 import "godeep/pkg/web/dom"
 
-// breaks are what the developer tools want to hear before it happens, to have a script pause there.
-type breaks struct {
-	change  func(what string, n *dom.Node)
-	event   func(name, target string) (after func())
-	request func(url string)
+// Breaks are what the developer tools want to hear of, to have a script pause there. Each
+// may be nil.
+type Breaks struct {
+	// Change is called before a script changes the tree (js.DOM.Before says how).
+	Change func(what string, n *dom.Node)
+	// Event is called before a listener is, for an event at a target. What it returns, if
+	// anything, is called once the listener is through.
+	Event func(name, target string) (after func())
+	// Request is called before a script's request goes out.
+	Request func(url string)
+	// Place is called where a script does something else that it can be stopped at, by
+	// Chromium's names (InspectorEventBreakpointsAgent). Before a function that the browser
+	// calls (setTimeout.callback) and before a script (scriptFirstStatement) it may return
+	// what is to be called after that. rule is the policy that stands against a script.
+	Place func(name, rule string) (after func())
 }
 
-// BreakOn has the page call change before a script changes the tree (js.DOM.Before says
-// how), event before a listener is called for an
-// event at a target, and what that returns, if anything, once the listener is through, and request before a script's request goes out. Each may be nil.
-func (p *Page) BreakOn(change func(what string, n *dom.Node), event func(name, target string) (after func()), request func(url string)) {
-	was := p.breaks.event != nil
-	p.breaks = breaks{change, event, request}
+// BreakOn sets what the page tells of.
+func (p *Page) BreakOn(b Breaks) {
+	was := p.breaks
+	p.breaks = b
 	p.setBreaks(was)
 }
 
-// setBreaks tells the scripts of p.breaks. They needn't have been told before if was isn't set.
-func (p *Page) setBreaks(was bool) {
+// setBreaks tells the scripts of p.breaks. was is what they know.
+func (p *Page) setBreaks(was Breaks) {
 	if p.JSDOM == nil || p.Runtime == nil {
 		return
 	}
-	p.JSDOM.Before = p.breaks.change
-	if on := p.breaks.event != nil; on || was {
+	p.JSDOM.Before = p.breaks.Change
+	if on := p.breaks.Event != nil; on || was.Event != nil {
 		_, _ = p.Runtime.Call("__breakEvents", on)
 	}
+	if on := p.breaks.Place != nil; on || was.Place != nil {
+		_, _ = p.Runtime.Call("__breakPlaces", on)
+	}
+}
+
+// stopsAt tells of a place that a script can be stopped at. after may be called always.
+func (p *Page) stopsAt(name, rule string) (after func()) {
+	if p.breaks.Place != nil {
+		if after = p.breaks.Place(name, rule); after != nil {
+			return after
+		}
+	}
+	return func() {}
 }

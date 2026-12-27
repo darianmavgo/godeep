@@ -11,7 +11,10 @@ import (
 // DOMDebugger is the breakpoints on changes of the tree, on events and on requests, as in
 // Blink's InspectorDOMDebuggerAgent. Debugger does the pausing: see pause.go.
 
-func init() { Register("DOMDebugger", newBreaks) }
+func init() {
+	Register("DOMDebugger", newBreaks)
+	Register("EventBreakpoints", newPlaces)
+}
 
 type breaker struct {
 	s *Session
@@ -22,6 +25,7 @@ type breaker struct {
 	urls   []string                      // parts of addresses
 	all    bool                          // each request
 	csp    map[string]bool
+	places map[string]bool        // of EventBreakpoints
 	on     map[*content.Page]bool // the pages that were told
 }
 
@@ -31,9 +35,17 @@ const (
 	removal = "node-removed"
 )
 
+// breaker is what DOMDebugger and EventBreakpoints have together.
+func (s *Session) breaker() *breaker {
+	if s.breaks == nil {
+		s.breaks = &breaker{s: s, t: s.Nodes(), places: map[string]bool{}, on: map[*content.Page]bool{}}
+		s.breaks.clear()
+	}
+	return s.breaks
+}
+
 func newBreaks(s *Session) Part {
-	b := &breaker{s: s, t: s.Nodes()}
-	b.clear()
+	b := s.breaker()
 	return Part{
 		Commands: Commands{
 			"setDOMBreakpoint":              b.node(true),
@@ -60,33 +72,31 @@ func newBreaks(s *Session) Part {
 func (b *breaker) clear() {
 	b.nodes, b.events, b.csp = map[*dom.Node]map[string]bool{}, map[string]bool{}, map[string]bool{}
 	b.urls, b.all = nil, false
-	if b.on == nil {
-		b.on = map[*content.Page]bool{}
-	}
 }
 
 // tell has the pages of the tab say what there is a breakpoint for, and no more than that.
 func (b *breaker) tell() {
-	var change func(string, *dom.Node)
-	var event func(string, string) func()
+	var to content.Breaks
 	if len(b.nodes) > 0 {
-		change = b.change
+		to.Change = b.change
 	}
 	if len(b.events) > 0 {
-		event = b.hears
+		to.Event = b.hears
 	}
-	var request func(string)
 	if b.all || len(b.urls) > 0 {
-		request = b.requests
+		to.Request = b.requests
 	}
-	on := change != nil || event != nil || request != nil
+	if len(b.places) > 0 {
+		to.Place = b.reaches
+	}
+	on := to.Change != nil || to.Event != nil || to.Request != nil || to.Place != nil
 	if !on && len(b.on) == 0 || b.s.page == nil {
 		return
 	}
 	var add func(p *content.Page)
 	add = func(p *content.Page) {
 		if on || b.on[p] {
-			p.BreakOn(change, event, request)
+			p.BreakOn(to)
 		}
 		if on {
 			b.on[p] = true

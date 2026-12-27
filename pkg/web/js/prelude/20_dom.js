@@ -2519,6 +2519,7 @@
     get innerHTML() { return rawD("innerHTML", checkNode(this)); }
     set innerHTML(v) {
       checkNode(this);
+      _int.__place("Element.setInnerHTML");
       if (T.on) { const [s, o] = T.fragment(this, "innerHTML", v === null ? "" : v, "Element"); if (o) { T.markup("innerHTML", this, "", s, o); return; } v = s; }
       setHTML(this, v === null ? "" : String(v));
     }
@@ -5528,8 +5529,8 @@
       return this;
     }
     close() { _int.__documentClose(this); }
-    write(...s) { _int.__documentWrite(this, writes(s, "write")); }
-    writeln(...s) { _int.__documentWrite(this, writes(s, "writeln") + "\n"); }
+    write(...s) { const text = writes(s, "write"); _int.__place("Document.write"); _int.__documentWrite(this, text); }
+    writeln(...s) { const text = writes(s, "writeln") + "\n"; _int.__place("Document.write"); _int.__documentWrite(this, text); }
     startViewTransition(cb) { const p = Promise.resolve().then(() => cb && cb()); return _int.__as("ViewTransition", { finished: p, ready: p, updateCallbackDone: p, skipTransition() {} }); }
     hasStorageAccess() { return Promise.resolve(!(typeof __host === "function" && __host("permissionState", "storage-access") === "denied")); }
     requestStorageAccess() {

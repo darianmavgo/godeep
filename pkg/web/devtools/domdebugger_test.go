@@ -30,10 +30,9 @@ func TestBreakpoints(t *testing.T) {
 	)
 }
 
-// A script stops where there is a breakpoint, and goes on.
-func TestBreaks(t *testing.T) {
-	o := newOwn(t, site(t, map[string]string{"/": `<!DOCTYPE html><body><div id=a><p id=p>x</p></div><b id=b>b</b>`})+"/")
-	var got []string
+// stops gives what a script stops for in o, always anew: it goes on each time.
+func stops(t *testing.T, o *own) (got *[]string) {
+	got = new([]string)
 	o.do("Debugger.enable", "")
 	o.b.idle = func() {
 		for _, m := range o.got {
@@ -47,7 +46,7 @@ func TestBreaks(t *testing.T) {
 			}
 			if _ = json.Unmarshal([]byte(m), &v); v.Method == "Debugger.paused" {
 				b, _ := json.Marshal(v.Params.Data)
-				if got = append(got, v.Params.Reason+" "+string(b)); len(v.Params.Frames) == 0 {
+				if *got = append(*got, v.Params.Reason+" "+string(b)); len(v.Params.Frames) == 0 {
 					t.Error("it stopped nowhere")
 				}
 				o.s.Receive([]byte(`{"id":100000,"method":"Debugger.resume"}`))
@@ -55,6 +54,13 @@ func TestBreaks(t *testing.T) {
 		}
 		o.got = nil
 	}
+	return got
+}
+
+// A script stops where there is a breakpoint, and goes on.
+func TestBreaks(t *testing.T) {
+	o := newOwn(t, site(t, map[string]string{"/": `<!DOCTYPE html><body><div id=a><p id=p>x</p></div><b id=b>b</b>`})+"/")
+	got := stops(t, o)
 	o.do("DOM.getDocument", `{"depth":-1}`)
 	id := func(sel string) int {
 		l := o.do("DOM.querySelector", fmt.Sprintf(`{"nodeId":1,"selector":%q}`, sel))
@@ -73,10 +79,10 @@ func TestBreaks(t *testing.T) {
 	}
 	is := func(script string, want ...string) {
 		t.Helper()
-		got = nil
+		*got = nil
 		o.run(script)
-		if !slices.Equal(got, want) {
-			t.Errorf("%s\n got %s\nwant %s", script, strings.Join(got, "\n     "), strings.Join(want, "\n     "))
+		if !slices.Equal(*got, want) {
+			t.Errorf("%s\n got %s\nwant %s", script, strings.Join(*got, "\n     "), strings.Join(want, "\n     "))
 		}
 	}
 	in := func(owner, target int, insertion bool) string {

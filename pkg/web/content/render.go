@@ -523,8 +523,8 @@ type Page struct {
 	incoming                              *Incoming       // see Options.Incoming
 	baseFrom                              *url.URL        // the base address without an element base
 	watchers                              map[any]func()  // see Watch
-	breaks                                breaks
-	hearing                               []func() // what breaks.event gave for the listeners that run
+	breaks                                Breaks
+	hearing                               []func() // what Breaks gave for the listeners that run
 	ports                                 *portHub // see hub
 	inbox                                 inbox
 	idb                                   *idb.Hub     // what indexedDB asks, see idbHub

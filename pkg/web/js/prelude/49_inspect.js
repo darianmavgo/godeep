@@ -55,6 +55,7 @@
   const { toString } = Object.prototype;
   const heard = () => { __host("hasHeard"); };
   _int.__breakEvents = (on) => _int.__breaks(on ? (type, target) => __host("willHear", type, target.nodeType ? target.nodeName : toString.call(target).slice(8, -1)) ? heard : null : null);
+  _int.__breakPlaces = (on) => _int.__places(on ? (name) => __host("atPlace", name) ? heard : null : null);
   // __inspect gives [what the operation gave, how it failed].
   _int.__inspect = (op, id, ...a) => {
     try { return [ops[op](el(id), ...a), ""]; } catch (e) {
