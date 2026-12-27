@@ -29,6 +29,15 @@ type typeahead struct {
 // MenuOpen reports whether a drop-down's list or a player's menu is open.
 func (p *Page) MenuOpen() bool { return p != nil && (p.menu != nil || p.player != nil) }
 
+// MenuRect is where the open list of a select is in the document, and nothing without one.
+func (p *Page) MenuRect() (x, y, w, h float64) {
+	if p == nil || p.menu == nil || p.menu.Menu == nil {
+		return 0, 0, 0, 0
+	}
+	b := p.menu.Box
+	return b.X, b.Y, b.W, b.H
+}
+
 // TakesArrows reports whether the arrow keys are for n and not for the page.
 func (p *Page) TakesArrows(n *dom.Node) bool {
 	if f := p.frames[n]; f != nil && f.page != nil {
@@ -74,7 +83,11 @@ func (p *Page) placeMenu() {
 		vh = css.DefaultViewportH
 	}
 	y := b.Y + layout.NewIndex(p.lastBox).ShownAt(at, p.view())
-	m.Menu = layout.NewMenu(m.sel, b.Style, p.fonts, b.X, y, b.W, b.H, p.scrollY, p.scrollY+vh, m.first, m.hot)
+	top := p.scrollY
+	if y+b.H <= top || y >= top+vh { // the window doesn't show it: the developer tools have a part elsewhere (devtools.RoomTop)
+		top = y
+	}
+	m.Menu = layout.NewMenu(m.sel, b.Style, p.fonts, b.X, y, b.W, b.H, top, top+vh, m.first, m.hot)
 	p.lastBox.Children = append(p.lastBox.Children, m.Box)
 	layout.Stack(p.lastBox)
 }
