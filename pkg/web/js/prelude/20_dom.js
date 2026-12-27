@@ -3061,7 +3061,7 @@
     get accessKey() { return attrOf(this, "accesskey") || ""; }
     get autofocus() { return rawD("hasAttr", checkNode(this), "autofocus"); }
     set autofocus(v) { this.toggleAttribute("autofocus", !!v); }
-    get draggable() { return attrOf(this, "draggable") === "true"; }
+    get draggable() { const v = attrOf(this, "draggable").toLowerCase(); return v === "true" || v !== "false" && (this.localName === "img" || this.localName === "a" && this.hasAttribute("href")); }
     get spellcheck() { return attrOf(this, "spellcheck") !== "false"; }
     set spellcheck(v) { setAttr(this, "spellcheck", String(!!v)); }
     get inert() { return rawD("hasAttr", checkNode(this), "inert"); }
@@ -3933,7 +3933,7 @@
     const write = (el, from, to, dir) => {
       const was = read(el), n = el.value.length;
       to = Math.min(to, n); from = Math.min(from, to);
-      _int.__inField = el === focused;
+      if (_int.__inField = el === focused) _int.__fieldOf = el;
       rawD("setFieldSelection", el[ID], from, to, dir === "backward");
       const now = read(el);
       if (was[0] !== now[0] || was[1] !== now[1] || was[2] !== now[2]) news(el, true);
@@ -5305,8 +5305,8 @@
     }
     deleteFromDocument() { if (selected) selected.deleteContents(); }
     toString() {
-      const f = _int.__inField && focused;
-      if (f && /^(input|textarea)$/.test(f.localName) && f.type !== "password") { const [a, b] = rawD("fieldSelection", idOf(f)); return f.value.slice(a, b); }
+      const f = _int.__inField && (focused && /^(input|textarea)$/.test(focused.localName) ? focused : _int.__fieldOf); // which keeps it without the focus
+      if (f && f.isConnected && /^(input|textarea)$/.test(f.localName) && f.type !== "password") { const [a, b] = rawD("fieldSelection", idOf(f)); return f.value.slice(a, b); }
       return selected && (across || !selected.collapsed) ? rawD("selectedText", 0) : "";
     }
   }
@@ -5330,6 +5330,7 @@
   const selection = Object.create(Selection.prototype);
   define(g, "getSelection", () => selection);
   _int.__userSelect = (a, ao, f, fo) => {
+    _int.__inField = false;
     a = a ? wrap(a) : null; f = f ? wrap(f) : null;
     if (!a || !f) { pick(null, false, true); return; }
     const back = comparePoints(f, fo, a, ao) < 0, r = new Range();
