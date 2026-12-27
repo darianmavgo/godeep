@@ -1,0 +1,134 @@
+{
+ "steps": [
+  {
+   "type": "setViewport",
+   "deviceScaleFactor": 1,
+   "isMobile": false,
+   "hasTouch": false,
+   "isLandscape": false
+  },
+  {
+   "type": "navigate",
+   "url": "http://local/",
+   "assertedEvents": [
+    {
+     "type": "navigation",
+     "url": "http://local/",
+     "title": "Touch"
+    }
+   ]
+  },
+  {
+   "type": "click",
+   "target": "main",
+   "selectors": [
+    [
+     "aria/One"
+    ],
+    [
+     "#one"
+    ],
+    [
+     "xpath///*[@id=\"one\"]"
+    ],
+    [
+     "pierce/#one"
+    ],
+    [
+     "text/One"
+    ]
+   ],
+   "offsetY": 20,
+   "offsetX": 40,
+   "deviceType": "touch"
+  },
+  {
+   "type": "click",
+   "target": "main",
+   "selectors": [
+    [
+     "aria/Two"
+    ],
+    [
+     "#two"
+    ],
+    [
+     "xpath///*[@id=\"two\"]"
+    ],
+    [
+     "pierce/#two"
+    ],
+    [
+     "text/Two"
+    ]
+   ],
+   "offsetY": 20,
+   "offsetX": 40,
+   "deviceType": "touch"
+  },
+  {
+   "type": "click",
+   "target": "main",
+   "selectors": [
+    [
+     "aria/Name"
+    ],
+    [
+     "#name"
+    ],
+    [
+     "xpath///*[@id=\"name\"]"
+    ],
+    [
+     "pierce/#name"
+    ]
+   ],
+   "offsetY": 20,
+   "offsetX": 40,
+   "deviceType": "touch"
+  },
+  {
+   "type": "change",
+   "value": "a",
+   "selectors": [
+    [
+     "aria/Name"
+    ],
+    [
+     "#name"
+    ],
+    [
+     "xpath///*[@id=\"name\"]"
+    ],
+    [
+     "pierce/#name"
+    ]
+   ],
+   "target": "main"
+  },
+  {
+   "type": "click",
+   "target": "main",
+   "selectors": [
+    [
+     "aria/Last"
+    ],
+    [
+     "#last"
+    ],
+    [
+     "xpath///*[@id=\"last\"]"
+    ],
+    [
+     "pierce/#last"
+    ],
+    [
+     "text/Last"
+    ]
+   ],
+   "offsetY": 20,
+   "offsetX": 40,
+   "deviceType": "touch"
+  }
+ ]
+}
