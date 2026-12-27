@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image/png"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -119,11 +120,31 @@ say("done"); } catch (e) { say("FAILED " + e + e.stack) } })(); 0`
 // TestToolsBeside shows the same page in the developer tools of Gomium and, with their
 // frontend in a tab, of the Chromium that DEVTOOLS_CHROMIUM names, and writes what both
 // say and look like to GOMIUM_SHOTS, to compare by eye. A page takes two minutes: run one
-// with -run TestToolsBeside/form.
+// with -run TestToolsBeside/form. TestToolsBeside/saved is for a real page: GOMIUM_SAVED is
+// the folder with its files, index.html first, whose addresses must all be local ones, and
+// GOMIUM_SAVED_PICK the selector of the element to look at.
 func TestToolsBeside(t *testing.T) {
 	dir, chromium := os.Getenv("GOMIUM_SHOTS"), os.Getenv("DEVTOOLS_CHROMIUM")
 	if dir == "" || chromium == "" {
 		t.Skip("DEVTOOLS_CHROMIUM or GOMIUM_SHOTS isn't set")
+	}
+	if saved := os.Getenv("GOMIUM_SAVED"); saved != "" {
+		t.Run("saved", func(t *testing.T) {
+			files := map[string]string{}
+			err := filepath.WalkDir(saved, func(name string, d fs.DirEntry, err error) error {
+				if err != nil || d.IsDir() {
+					return err
+				}
+				b, err := os.ReadFile(name)
+				at, _ := filepath.Rel(saved, name)
+				files[strings.TrimSuffix("/"+filepath.ToSlash(at), "index.html")] = string(b)
+				return err
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			beside(t, filepath.Join(dir, "saved-"), chromium, cmp.Or(os.Getenv("GOMIUM_SAVED_PICK"), "body"), files)
+		})
 	}
 	for _, p := range besidePages {
 		t.Run(p.name, func(t *testing.T) { beside(t, filepath.Join(dir, p.name+"-"), chromium, p.pick, p.files) })
@@ -137,7 +158,7 @@ func beside(t *testing.T, to, chromium, pick string, files map[string]string) {
 			http.NotFound(w, r)
 			return
 		}
-		w.Header().Set("Content-Type", cmp.Or(map[string]string{".css": "text/css", ".js": "text/javascript"}[filepath.Ext(r.URL.Path)], "text/html"))
+		w.Header().Set("Content-Type", cmp.Or(map[string]string{".css": "text/css", ".js": "text/javascript", ".png": "image/png", ".woff2": "font/woff2"}[filepath.Ext(r.URL.Path)], "text/html"))
 		_, _ = io.WriteString(w, text)
 	}))
 	defer srv.Close()
@@ -171,6 +192,11 @@ func beside(t *testing.T, to, chromium, pick string, files map[string]string) {
 		}
 		if strings.Contains(said, "FAILED") || strings.Count(said, "done") != i+1 {
 			t.Errorf("%s: %s", s.name, said)
+			for _, m := range page.ConsoleSnapshot() {
+				if m.Level == "error" && i <= 1 {
+					t.Log(m.Text)
+				}
+			}
 		}
 		text, _, err := page.Runtime.EvalText(toolsText, "beside")
 		if err != nil {
@@ -195,7 +221,7 @@ func beside(t *testing.T, to, chromium, pick string, files map[string]string) {
 		}
 	}
 
-	cmd := exec.Command(chromium, "--headless=new", "--mute-audio", "--no-first-run", "--window-size=1264,892", "--remote-debugging-port=0", "--remote-allow-origins=*", "--user-data-dir="+t.TempDir(), srv.URL+"/")
+	cmd := exec.Command(chromium, "--headless=new", "--mute-audio", "--no-first-run", "--window-size=1264,892", "--remote-debugging-port=0", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "--remote-allow-origins=*", "--user-data-dir="+t.TempDir(), srv.URL+"/")
 	user := strings.TrimPrefix(cmd.Args[len(cmd.Args)-2], "--user-data-dir=")
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)

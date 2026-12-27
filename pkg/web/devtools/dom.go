@@ -335,7 +335,7 @@ func (d *tree) ofPath(path string) *dom.Node {
 		} else if words[i] == "d" {
 			c = d.t.frameDoc(n)
 		} else if words[i] == "a" {
-			c = n.ShadowRoot
+			c = d.t.shadowOf(n)
 		}
 		if c == nil || c.NodeName() != words[i+1] {
 			return nil

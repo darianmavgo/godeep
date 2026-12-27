@@ -35,7 +35,8 @@ type tab struct {
 	watch   fetch.Watch
 	watched bool // the client asked for it
 	ctx     context.Context
-	idle    func() // while a script has stopped
+	idle    func()              // while a script has stopped
+	early   func(*content.Page) // before the first script of a page
 	fronted atomic.Int32
 	device  *content.Emulation
 }
@@ -65,6 +66,9 @@ func (t *tab) Reload(bool) { t.Navigate(t.page.URL) }
 func (t *tab) Navigate(address string) {
 	was := t.page
 	opt := content.Options{ViewportWidth: 800, ViewportHeight: 600, Fetcher: t.fetcher, Broadcast: t.bus, Store: t.store, WallClock: true, Emulation: t.device}
+	if t.early != nil {
+		opt.Begins = func(p *content.Page) func(bool) { t.early(p); return nil }
+	}
 	load := func() (*content.Page, error) {
 		if file, ok := strings.CutPrefix(address, "file:///"); ok {
 			b, err := os.ReadFile(file)

@@ -1,0 +1,539 @@
+=== DOM.enable
+{
+ "result": {}
+}
+=== Runtime.enable
+{
+ "method": "Runtime.executionContextCreated",
+ "params": {
+  "context": {
+   "auxData": {
+    "frameId": "F1",
+    "isDefault": true,
+    "type": "default"
+   },
+   "id": 2,
+   "name": "",
+   "origin": "SITE",
+   "uniqueId": "U1"
+  }
+ }
+}
+{
+ "method": "Runtime.executionContextCreated",
+ "params": {
+  "context": {
+   "auxData": {
+    "frameId": "F2",
+    "isDefault": true,
+    "type": "default"
+   },
+   "id": 1,
+   "name": "",
+   "origin": "SITE",
+   "uniqueId": "U2"
+  }
+ }
+}
+{
+ "result": {}
+}
+=== DOM.getDocument {"depth": -1, "pierce": true}
+{
+ "result": {
+  "root": {
+   "backendNodeId": "B1",
+   "baseURL": "SITE/",
+   "childNodeCount": 2,
+   "children": [
+    {
+     "backendNodeId": "B2",
+     "localName": "",
+     "nodeId": 2,
+     "nodeName": "html",
+     "nodeType": 10,
+     "nodeValue": "",
+     "parentId": 1,
+     "publicId": "",
+     "systemId": ""
+    },
+    {
+     "attributes": [],
+     "backendNodeId": "B3",
+     "childNodeCount": 2,
+     "children": [
+      {
+       "attributes": [],
+       "backendNodeId": "B4",
+       "childNodeCount": 1,
+       "children": [
+        {
+         "attributes": [],
+         "backendNodeId": "B5",
+         "childNodeCount": 1,
+         "children": [
+          {
+           "backendNodeId": "B6",
+           "localName": "",
+           "nodeId": 6,
+           "nodeName": "#text",
+           "nodeType": 3,
+           "nodeValue": "top",
+           "parentId": 5
+          }
+         ],
+         "localName": "title",
+         "nodeId": 5,
+         "nodeName": "TITLE",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 4
+        }
+       ],
+       "localName": "head",
+       "nodeId": 4,
+       "nodeName": "HEAD",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 3
+      },
+      {
+       "attributes": [],
+       "backendNodeId": "B7",
+       "childNodeCount": 3,
+       "children": [
+        {
+         "attributes": [
+          "id",
+          "p"
+         ],
+         "backendNodeId": "B8",
+         "childNodeCount": 1,
+         "children": [
+          {
+           "backendNodeId": "B9",
+           "localName": "",
+           "nodeId": 9,
+           "nodeName": "#text",
+           "nodeType": 3,
+           "nodeValue": "top",
+           "parentId": 8
+          }
+         ],
+         "localName": "p",
+         "nodeId": 8,
+         "nodeName": "P",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 7
+        },
+        {
+         "attributes": [
+          "id",
+          "f",
+          "src",
+          "/in"
+         ],
+         "backendNodeId": "B10",
+         "childNodeCount": 0,
+         "children": [],
+         "contentDocument": {
+          "backendNodeId": "B11",
+          "baseURL": "SITE/in",
+          "childNodeCount": 2,
+          "children": [
+           {
+            "backendNodeId": "B12",
+            "localName": "",
+            "nodeId": 12,
+            "nodeName": "html",
+            "nodeType": 10,
+            "nodeValue": "",
+            "parentId": 11,
+            "publicId": "",
+            "systemId": ""
+           },
+           {
+            "attributes": [],
+            "backendNodeId": "B13",
+            "childNodeCount": 2,
+            "children": [
+             {
+              "attributes": [],
+              "backendNodeId": "B14",
+              "childNodeCount": 1,
+              "children": [
+               {
+                "attributes": [],
+                "backendNodeId": "B15",
+                "childNodeCount": 1,
+                "children": [
+                 {
+                  "backendNodeId": "B16",
+                  "localName": "",
+                  "nodeId": 16,
+                  "nodeName": "#text",
+                  "nodeType": 3,
+                  "nodeValue": "in",
+                  "parentId": 15
+                 }
+                ],
+                "localName": "title",
+                "nodeId": 15,
+                "nodeName": "TITLE",
+                "nodeType": 1,
+                "nodeValue": "",
+                "parentId": 14
+               }
+              ],
+              "localName": "head",
+              "nodeId": 14,
+              "nodeName": "HEAD",
+              "nodeType": 1,
+              "nodeValue": "",
+              "parentId": 13
+             },
+             {
+              "attributes": [],
+              "backendNodeId": "B17",
+              "childNodeCount": 2,
+              "children": [
+               {
+                "attributes": [
+                 "id",
+                 "b",
+                 "onclick",
+                 "1"
+                ],
+                "backendNodeId": "B18",
+                "childNodeCount": 1,
+                "children": [
+                 {
+                  "backendNodeId": "B19",
+                  "localName": "",
+                  "nodeId": 19,
+                  "nodeName": "#text",
+                  "nodeType": 3,
+                  "nodeValue": "in",
+                  "parentId": 18
+                 }
+                ],
+                "localName": "b",
+                "nodeId": 18,
+                "nodeName": "B",
+                "nodeType": 1,
+                "nodeValue": "",
+                "parentId": 17
+               },
+               {
+                "attributes": [],
+                "backendNodeId": "B20",
+                "childNodeCount": 1,
+                "children": [
+                 {
+                  "backendNodeId": "B21",
+                  "localName": "",
+                  "nodeId": 21,
+                  "nodeName": "#text",
+                  "nodeType": 3,
+                  "nodeValue": "var here = \"in\"; b.addEventListener(\"keyup\", () => {}); b.own = 5",
+                  "parentId": 20
+                 }
+                ],
+                "localName": "script",
+                "nodeId": 20,
+                "nodeName": "SCRIPT",
+                "nodeType": 1,
+                "nodeValue": "",
+                "parentId": 17
+               }
+              ],
+              "localName": "body",
+              "nodeId": 17,
+              "nodeName": "BODY",
+              "nodeType": 1,
+              "nodeValue": "",
+              "parentId": 13
+             }
+            ],
+            "frameId": "F1",
+            "localName": "html",
+            "nodeId": 13,
+            "nodeName": "HTML",
+            "nodeType": 1,
+            "nodeValue": "",
+            "parentId": 11
+           }
+          ],
+          "compatibilityMode": "NoQuirksMode",
+          "documentURL": "SITE/in",
+          "localName": "",
+          "nodeId": 11,
+          "nodeName": "#document",
+          "nodeType": 9,
+          "nodeValue": "",
+          "xmlVersion": ""
+         },
+         "frameId": "F1",
+         "localName": "iframe",
+         "nodeId": 10,
+         "nodeName": "IFRAME",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 7
+        },
+        {
+         "attributes": [],
+         "backendNodeId": "B22",
+         "childNodeCount": 1,
+         "children": [
+          {
+           "backendNodeId": "B23",
+           "localName": "",
+           "nodeId": 23,
+           "nodeName": "#text",
+           "nodeType": 3,
+           "nodeValue": "var here = \"top\"",
+           "parentId": 22
+          }
+         ],
+         "localName": "script",
+         "nodeId": 22,
+         "nodeName": "SCRIPT",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 7
+        }
+       ],
+       "localName": "body",
+       "nodeId": 7,
+       "nodeName": "BODY",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 3
+      }
+     ],
+     "frameId": "F2",
+     "localName": "html",
+     "nodeId": 3,
+     "nodeName": "HTML",
+     "nodeType": 1,
+     "nodeValue": "",
+     "parentId": 1
+    }
+   ],
+   "compatibilityMode": "NoQuirksMode",
+   "documentURL": "SITE/",
+   "localName": "",
+   "nodeId": 1,
+   "nodeName": "#document",
+   "nodeType": 9,
+   "nodeValue": "",
+   "xmlVersion": ""
+  }
+ }
+}
+=== DOM.setInspectedNode {"nodeId": 18}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression": "$0", "includeCommandLineAPI": true, "contextId": 2}
+{
+ "result": {
+  "result": {
+   "className": "HTMLElement",
+   "description": "b#b",
+   "objectId": "O",
+   "subtype": "node",
+   "type": "object"
+  }
+ }
+}
+=== Runtime.evaluate {"expression": "$0.own", "includeCommandLineAPI": true, "contextId": 2}
+{
+ "result": {
+  "result": {
+   "description": "5",
+   "type": "number",
+   "value": 5
+  }
+ }
+}
+=== Runtime.evaluate {"expression": "$0.own", "includeCommandLineAPI": true}
+{
+ "result": {
+  "result": {
+   "description": "5",
+   "type": "number",
+   "value": 5
+  }
+ }
+}
+=== Runtime.evaluate {"expression": "$0 === f.contentDocument.getElementById('b')", "includeCommandLineAPI": true}
+{
+ "result": {
+  "result": {
+   "type": "boolean",
+   "value": true
+  }
+ }
+}
+=== DOM.setInspectedNode {"nodeId": 7}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression": "$0.id + $1.id", "includeCommandLineAPI": true, "contextId": 2}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "b"
+  }
+ }
+}
+=== Runtime.evaluate {"expression": "$0 === parent.p", "includeCommandLineAPI": true, "contextId": 2}
+{
+ "result": {
+  "result": {
+   "type": "boolean",
+   "value": false
+  }
+ }
+}
+=== DOM.resolveNode {"nodeId": 18}
+{
+ "result": {
+  "object": {
+   "className": "HTMLElement",
+   "description": "b#b",
+   "objectId": "O",
+   "subtype": "node",
+   "type": "object"
+  }
+ }
+}
+=== DOM.resolveNode {"nodeId": 18, "executionContextId": 2}
+{
+ "result": {
+  "object": {
+   "className": "HTMLElement",
+   "description": "b#b",
+   "objectId": "O",
+   "subtype": "node",
+   "type": "object"
+  }
+ }
+}
+=== DOM.resolveNode {"nodeId": 18, "executionContextId": 1}
+{
+ "result": {
+  "object": {
+   "className": "HTMLElement",
+   "description": "b#b",
+   "objectId": "O",
+   "subtype": "node",
+   "type": "object"
+  }
+ }
+}
+=== DOM.resolveNode {"nodeId": 7, "executionContextId": 2}
+{
+ "result": {
+  "object": {
+   "className": "HTMLBodyElement",
+   "description": "body",
+   "objectId": "O",
+   "subtype": "node",
+   "type": "object"
+  }
+ }
+}
+=== LISTENERS f.contentDocument.getElementById("b")
+{
+ "result": {
+  "listeners": []
+ }
+}
+=== LISTENERS f.contentWindow
+{
+ "result": {
+  "listeners": []
+ }
+}
+=== LISTENERS document {"depth": -1, "pierce": true}
+{
+ "result": {
+  "listeners": [
+   {
+    "backendNodeId": "B18",
+    "columnNumber": 58,
+    "handler": {
+     "className": "Function",
+     "description": "function onclick(event) {\n1\n}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 0,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "function onclick(event) {\n1\n}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S1",
+    "type": "click",
+    "useCapture": false
+   },
+   {
+    "backendNodeId": "B18",
+    "columnNumber": 117,
+    "handler": {
+     "className": "Function",
+     "description": "() => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 0,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "() => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S2",
+    "type": "keyup",
+    "useCapture": false
+   }
+  ]
+ }
+}
+=== Runtime.addBinding {"name": "tellMe"}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression": "tellMe('hi')", "contextId": 2}
+{
+ "method": "Runtime.bindingCalled",
+ "params": {
+  "executionContextId": 2,
+  "name": "tellMe",
+  "payload": "hi"
+ }
+}
+{
+ "result": {
+  "result": {
+   "type": "undefined"
+  }
+ }
+}
+=== Runtime.globalLexicalScopeNames {"executionContextId": 2}
+{
+ "result": {
+  "names": []
+ }
+}

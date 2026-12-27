@@ -158,9 +158,12 @@ func (p *Page) emptyFrame(n *dom.Node, name *frameName) bool {
 		delete(p.frames, n)
 		return false
 	}
+	sub.engineCame()
 	if f.first = len(name.trail.steps) == 0; f.first {
 		_, _ = sub.Runtime.Call("__windowBegins")
 	}
-	p.boxDirty, p.frameDirty = true, true
+	if p.boxDirty, p.frameDirty = true, true; blankOf(n) != "" { // else its own page is on the way
+		p.tellWatchers()
+	}
 	return true
 }

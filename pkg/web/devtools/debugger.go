@@ -44,10 +44,10 @@ type debugger struct {
 	anonymous bool // scripts without an address are ignored
 	pattern   *regexp.Program
 	ranges    map[int][]v8.Spot // that are ignored
-	contexts  []string           // whose scripts are ignored
+	contexts  []string          // whose scripts are ignored
 
 	skip, enter map[int][]v8.Spot // for the step that goes on
-	waits       bool               // at the beginning of a script
+	waits       bool              // at the beginning of a script
 	why         []because
 }
 
@@ -293,8 +293,10 @@ func (d *debugger) parsed(s *v8.Script, failed bool) {
 	end := v8.PlaceOf(s, len(s.Text))
 	e := map[string]any{"scriptId": strconv.Itoa(s.ID), "url": x.url, "startLine": s.AtLine, "startColumn": s.AtCol,
 		"endLine": end.Line, "endColumn": end.Column, "executionContextId": d.w.id, "hash": x.hash, "buildId": s.Magic("debugId"),
-		"executionContextAuxData": map[string]any{"isDefault": true, "type": "default", "frameId": d.s.FrameID()},
-		"sourceMapURL":            x.sourceMap, "length": len(text), "scriptLanguage": "JavaScript", "embedderName": name}
+		"sourceMapURL": x.sourceMap, "length": len(text), "scriptLanguage": "JavaScript", "embedderName": name}
+	if d.s.worker() == nil {
+		e["executionContextAuxData"] = map[string]any{"isDefault": true, "type": "default", "frameId": d.s.FrameID()}
+	}
 	if x.named {
 		e["hasSourceURL"] = true
 	}

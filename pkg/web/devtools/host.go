@@ -166,8 +166,8 @@ func Open(ctx context.Context, opt content.Options, t Target, win Window, panel 
 	opt.Fetcher = own
 	opt.WallClock = true
 	opt.Prepare = f.prepare
-	f.Session = NewSession(t, func(m []byte) { f.protocol(m) })
-	q := url.Values{"can_dock": {fmt.Sprint(win.SetDocked != nil)}}
+	f.Session = NewTabSession(t, func(m []byte) { f.protocol(m) })
+	q := url.Values{"targetType": {"tab"}, "can_dock": {fmt.Sprint(win.SetDocked != nil)}}
 	if panel != "" {
 		q.Set("panel", panel)
 	}
