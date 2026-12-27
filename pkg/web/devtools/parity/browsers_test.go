@@ -8,8 +8,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -123,33 +125,31 @@ type gomium struct {
 	hear     func([]byte)
 	tabs     map[string]*tab
 	sessions map[string]*devtools.Session
-	of       map[string]*tab
-	last     int
+
+	mu     sync.Mutex
+	within map[string]*devtools.Session // the connection of a session that Gomium itself began
+	last   int
 }
 
 func newGomium(t *testing.T, hear func([]byte)) *gomium {
-	return &gomium{t: t, fetcher: fetcher(t), bus: content.NewBroadcastBus(), hear: hear, tabs: map[string]*tab{}, sessions: map[string]*devtools.Session{}, of: map[string]*tab{}}
+	return &gomium{t: t, fetcher: fetcher(t), bus: content.NewBroadcastBus(), hear: hear, tabs: map[string]*tab{}, sessions: map[string]*devtools.Session{}, within: map[string]*devtools.Session{}}
 }
 
-func (g *gomium) tick() {
-	for _, b := range g.tabs {
-		b.tick()
-	}
-}
+func (g *gomium) tick() {}
 
 func (g *gomium) close() {
 	for _, s := range g.sessions {
 		s.Close()
 	}
-	g.tick()
 	for _, b := range g.tabs {
 		b.stop()
 		b.loads.Wait()
-		if b.next != nil {
-			_ = b.next.Close()
-		}
-		if b.page != nil {
-			_ = b.page.Close()
+		<-b.done
+		b.answer(b.page)
+		for _, p := range []*content.Page{b.next, b.page} {
+			if p != nil {
+				_ = p.Close()
+			}
 		}
 	}
 }
@@ -192,6 +192,17 @@ func (g *gomium) send(b []byte) {
 	}
 	if m.Session != "" {
 		s := g.sessions[m.Session]
+		if s != nil {
+			// It is the first of its connection, whose messages name none.
+			var all map[string]json.RawMessage
+			_ = json.Unmarshal(b, &all)
+			delete(all, "sessionId")
+			b, _ = json.Marshal(all)
+		} else {
+			g.mu.Lock()
+			s = g.within[m.Session]
+			g.mu.Unlock()
+		}
 		if s == nil {
 			answer("error", &devtools.Error{Code: -32001, Message: "Session with given id not found."})
 			return
@@ -205,12 +216,13 @@ func (g *gomium) send(b []byte) {
 		answer("result", map[string]any{"browserContextId": fmt.Sprint("context", g.last)})
 	case "Target.createTarget":
 		ctx, stop := context.WithCancel(g.t.Context())
-		b := &tab{g: g, ctx: ctx, stop: stop, width: 800, height: 600}
+		id := fmt.Sprintf("%032X", g.last)
+		b := &tab{g: g, id: id, ctx: ctx, stop: stop, width: 800, height: 600, done: make(chan struct{})}
 		if in.Width > 0 && in.Height > 0 {
 			b.width, b.height = in.Width, in.Height
 		}
-		id := fmt.Sprintf("%032X", g.last)
 		g.tabs[id] = b
+		go b.run()
 		b.open("about:blank", func() { answer("result", map[string]any{"targetId": id}) })
 	case "Target.attachToTarget":
 		if b0 == nil {
@@ -218,12 +230,31 @@ func (g *gomium) send(b []byte) {
 			return
 		}
 		id := fmt.Sprintf("%032X", g.last)
-		s := devtools.NewSession(b0, func(b []byte) {
-			// The message is an object with something in it.
-			g.hear([]byte(`{"sessionId":"` + id + `",` + string(b[1:])))
+		var s *devtools.Session
+		s = devtools.NewSession(b0, func(b []byte) {
+			var m struct {
+				Session string `json:"sessionId"`
+				Method  string `json:"method"`
+				Params  struct {
+					Session string `json:"sessionId"`
+				} `json:"params"`
+			}
+			_ = json.Unmarshal(b, &m)
+			if m.Method == "Target.attachedToTarget" {
+				g.mu.Lock()
+				g.within[m.Params.Session] = s
+				g.mu.Unlock()
+			}
+			if m.Session == "" {
+				// The message is an object with something in it.
+				b = []byte(`{"sessionId":"` + id + `",` + string(b[1:]))
+			}
+			g.hear(b)
 		})
 		g.sessions[id] = s
+		b0.mu.Lock()
 		b0.sessions = append(b0.sessions, s)
+		b0.mu.Unlock()
 		answer("result", map[string]any{"sessionId": id})
 	case "Parity.navigate":
 		b0.open(in.URL, func() { answer("result", none) })
@@ -240,51 +271,154 @@ func (g *gomium) send(b []byte) {
 	}
 }
 
-// tab is a tab without a window. Pages load beside it, as in the browser.
+// tab is a tab without a window. As in the browser its page has a goroutine of its own,
+// so that a script can stop there, and the next page loads on another one, which has
+// the sessions go over to it before its first script runs (gomiumgio's toolsBegin).
 type tab struct {
 	g             *gomium
+	id            string
 	ctx           context.Context
 	stop          context.CancelFunc
 	width, height float64
-	page          *content.Page
-	sessions      []*devtools.Session
-	whole         func() // to call when the page has loaded
 	watch         fetch.Watch
+	done          chan struct{} // the goroutine of the page has ended
+	device        atomic.Pointer[content.Emulation]
+	at            atomic.Value // the address of the page that has the sessions, a string
 
-	loads sync.WaitGroup
-	mu    sync.Mutex
-	queue []func(*content.Page)
-	next  *content.Page // to show
-	then  func()
+	// Of the goroutine of the page.
+	page  *content.Page
+	whole func() // to call when the page has loaded
+
+	loads    sync.WaitGroup
+	loading  atomic.Pointer[content.Page] // it has the sessions, and its load has it
+	mu       sync.Mutex
+	queue    []func(*content.Page)
+	with     *content.Page // the only page that does what is in queue; nil: any
+	sessions []*devtools.Session
+	next     *content.Page // to show
+	then     func()
+	end      context.CancelFunc // of the last load
 }
+
+func (b *tab) ID() string                   { return b.id }
+func (b *tab) Watch() *fetch.Watch          { return &b.watch }
+func (b *tab) Navigate(address string)      { b.open(address, nil) }
+func (b *tab) Emulate(e *content.Emulation) { b.device.Store(e) }
+func (b *tab) Reload(bool)                  { b.open(b.at.Load().(string), nil) }
 
 func (b *tab) Do(fn func(*content.Page)) {
 	b.mu.Lock()
-	defer b.mu.Unlock()
 	b.queue = append(b.queue, fn)
+	b.mu.Unlock()
+	if p := b.loading.Load(); p != nil {
+		p.Runtime.PostAll(func() { b.answer(p) })
+	}
 }
 
-func (b *tab) Watch() *fetch.Watch     { return &b.watch }
-func (b *tab) Navigate(address string) { b.open(address, nil) }
-func (b *tab) Reload(bool)             { b.open(b.page.URL, nil) }
+// answer does what waits, on the goroutine of p.
+func (b *tab) answer(p *content.Page) {
+	for {
+		b.mu.Lock()
+		if len(b.queue) == 0 || b.with != nil && b.with != p {
+			b.mu.Unlock()
+			return
+		}
+		fn := b.queue[0]
+		b.queue = b.queue[1:]
+		b.mu.Unlock()
+		fn(p)
+	}
+}
+
+func (b *tab) all() []*devtools.Session {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Clone(b.sessions)
+}
+
+// begins is content.Options.Begins.
+func (b *tab) begins(p *content.Page) func(bool) {
+	l := b.all()
+	if len(l) == 0 {
+		return nil
+	}
+	if p.Live() {
+		for _, s := range l {
+			s.Goes(p)
+		}
+		return nil
+	}
+	for _, s := range l {
+		s.Leaves(nil)
+	}
+	left := make(chan struct{})
+	var once atomic.Bool
+	b.Do(func(*content.Page) {
+		if once.Swap(true) {
+			return
+		}
+		for _, s := range l {
+			s.Goes(nil)
+		}
+		b.mu.Lock()
+		b.with = p
+		b.mu.Unlock()
+		close(left)
+	})
+	select {
+	case <-left:
+	case <-time.After(2 * time.Second):
+		if !once.Swap(true) {
+			return nil
+		}
+		<-left
+	}
+	b.at.Store(p.URL)
+	b.loading.Store(p)
+	for _, s := range l {
+		s.Goes(p)
+	}
+	b.answer(p)
+	return nil
+}
 
 func (b *tab) open(address string, then func()) {
 	b.loads.Add(1)
+	ctx, end := context.WithCancel(b.ctx)
+	b.mu.Lock()
+	if b.end != nil {
+		b.end() // another page takes its place
+	}
+	b.end = end
+	b.mu.Unlock()
 	go func() {
 		defer b.loads.Done()
-		p, err := content.LoadWithOptions(fetch.WithWatch(b.ctx, &b.watch), address, content.Options{Broadcast: b.g.bus, ViewportWidth: b.width, ViewportHeight: b.height, Fetcher: b.g.fetcher, WallClock: true})
+		p, err := content.LoadWithOptions(fetch.WithWatch(ctx, &b.watch), address, content.Options{Broadcast: b.g.bus, ViewportWidth: b.width, ViewportHeight: b.height,
+			Fetcher: b.g.fetcher, WallClock: true, Emulation: b.device.Load(), Begins: b.begins})
+		had := b.loading.Swap(nil)
 		if err != nil {
-			if b.ctx.Err() == nil {
+			b.mu.Lock()
+			if had != nil && b.with == had {
+				b.with = nil
+			}
+			b.mu.Unlock()
+			for _, s := range b.all() {
+				s.Shows()
+			}
+			if ctx.Err() == nil {
 				log.Printf("%s: %v", address, err)
 			}
 			if then != nil {
-				then()
+				b.Do(func(*content.Page) { then() })
 			}
 			return
 		}
 		b.mu.Lock()
 		was := b.next
-		b.next, b.then = p, then
+		b.next = p
+		if then != nil {
+			b.then = then
+		}
 		b.mu.Unlock()
 		if was != nil {
 			_ = was.Close()
@@ -292,35 +426,66 @@ func (b *tab) open(address string, then func()) {
 	}()
 }
 
-func (b *tab) tick() {
-	b.mu.Lock()
-	l, next, then := b.queue, b.next, b.then
-	b.queue, b.next, b.then = nil, nil, nil
-	b.mu.Unlock()
-	for _, fn := range l {
-		fn(b.page)
+// run is the goroutine of the page.
+func (b *tab) run() {
+	defer close(b.done)
+	for {
+		b.mu.Lock()
+		next, then := b.next, b.then
+		b.next = nil
+		if next != nil {
+			b.then = nil
+			if b.with == next {
+				b.with = nil
+			}
+		}
+		b.mu.Unlock()
+		if next != nil {
+			was := b.page
+			b.at.Store(next.URL)
+			if b.page = next; was != nil {
+				for _, s := range b.all() {
+					s.Leaves(was)
+				}
+				_ = was.Close()
+			}
+			for _, s := range b.all() {
+				s.Shows()
+			}
+			if then != nil {
+				b.whole = then
+			}
+		}
+		b.answer(b.page)
+		if b.ctx.Err() != nil {
+			return
+		}
+		if b.page != nil {
+			b.page.Tick()
+			b.leads()
+			if b.whole != nil {
+				if s, err := b.page.EvalV8(b.ctx, "document.readyState"); err != nil || s == "complete" {
+					f := b.whole
+					b.whole = nil
+					f()
+				}
+			}
+		}
+		time.Sleep(time.Millisecond)
 	}
-	if next != nil {
-		was := b.page
-		if b.page = next; was != nil {
-			_ = was.Close()
-		}
-		for _, s := range b.sessions {
-			s.Shows()
-		}
-		if then != nil {
-			b.whole = then
-		}
-	}
-	if b.page == nil {
+}
+
+// leads goes where a script of the page has said.
+func (b *tab) leads() {
+	p := b.page
+	if p.PendingReload {
+		p.PendingReload = false
+		b.open(p.URL, nil)
 		return
 	}
-	b.page.Tick()
-	if b.whole != nil {
-		if s, err := b.page.EvalV8(b.ctx, "document.readyState"); err != nil || s == "complete" {
-			f := b.whole
-			b.whole = nil
-			f()
-		}
+	next := strings.TrimSpace(p.PendingNav)
+	p.PendingNav = ""
+	if next != "" && p.Leads(next) {
+		b.open(next, nil)
 	}
 }
