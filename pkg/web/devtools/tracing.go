@@ -5,17 +5,21 @@ import (
 	"cmp"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"maps"
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/js"
 	recording "godeep/pkg/web/trace"
+	"godeep/pkg/web/v8"
 )
 
 // Tracing is what the Performance panel records with
@@ -30,6 +34,11 @@ type tracing struct {
 	quiet func()        // ends the listening to the network
 	ended chan struct{} // closed at the end of the recording
 	sent  map[string]*fetch.Sent
+
+	mu    sync.Mutex // for what follows: a page begins before it is shown
+	parts []*tracedScripts
+	deaf  func() // ends the wait for new pages; nil without samples
+	every time.Duration
 }
 
 func newTracing(s *Session) Part {
@@ -118,6 +127,14 @@ func (t *tracing) start(c *Call) (any, error) {
 		Args: recording.Args{"data": recording.Args{"frameTreeNodeId": 1, "frames": frames, "persistentIds": true}}})
 	watch := t.s.target.Watch()
 	watch.Trace.Set(r)
+	if r.Wants(profilerCategory) {
+		t.every = time.Millisecond
+		if r.Wants(profilerCategory + ".hires") {
+			t.every = 100 * time.Microsecond
+		}
+		t.s.sampling(t.every)
+		t.deaf = watch.Begin(func(rt any) { t.follow(rt.(*js.Runtime)) })
+	}
 	t.page(t.s.page)
 	t.quiet = watch.Listen(func(step any) { t.network(r, step) })
 	if in.Interval > 0 {
@@ -131,9 +148,17 @@ func (t *tracing) page(p *content.Page) {
 	if t.rec == nil {
 		return
 	}
-	if p != nil {
-		p.Record(true)
+	if p == nil {
+		return
 	}
+	p.Record(true)
+	if t.deaf == nil || p.Runtime == nil {
+		return
+	}
+	t.follow(p.Runtime)
+	t.mu.Lock()
+	t.parts[len(t.parts)-1].process = p.Process()
+	t.mu.Unlock()
 }
 
 // report tells now and then how full the recorder is.
@@ -159,12 +184,82 @@ func (t *tracing) stop() {
 		return
 	}
 	t.quiet()
+	if t.deaf != nil {
+		t.deaf()
+		t.mu.Lock()
+		if n := len(t.parts); n > 0 {
+			t.s.sampler.Stop(t.parts[n-1].p)
+		}
+		t.parts, t.deaf = nil, nil
+		t.mu.Unlock()
+	}
 	close(t.ended)
 	t.s.target.Watch().Trace.Set(nil)
 	if t.s.page != nil {
 		t.s.page.Record(false)
 	}
 	t.rec = nil
+}
+
+// The functions that run, as V8 has them in a recording: one profile for each page.
+
+const profilerCategory = "disabled-by-default-v8.cpu_profiler"
+
+type tracedScripts struct {
+	rt      *js.Runtime
+	p       *v8.Profile
+	process int // 0 for a page that was never shown
+}
+
+// follow begins a profile of the scripts of rt, and ends the one before.
+func (t *tracing) follow(rt *js.Runtime) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if n := len(t.parts); n > 0 {
+		if t.parts[n-1].rt == rt {
+			return
+		}
+		t.s.sampler.Stop(t.parts[n-1].p)
+	}
+	t.s.sampler.On(rt)
+	t.parts = append(t.parts, &tracedScripts{rt: rt, p: t.s.sampler.Start()})
+}
+
+// profiled adds the profiles to the events.
+func (t *tracing) profiled(r *recording.Recorder) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for i, one := range t.parts {
+		if one.process == 0 {
+			continue
+		}
+		tree, seen := one.p.Tree()
+		nodes := []any{}
+		for i := range tree {
+			n := &tree[i]
+			kind := "other"
+			if n.Script != nil {
+				kind = "JS"
+			}
+			m := map[string]any{"id": i + 1, "callFrame": tracedFrame{frameOf(n, one.rt), kind}}
+			if n.Parent != 0 {
+				m["parent"] = n.Parent
+			}
+			nodes = append(nodes, m)
+		}
+		samples, deltas := sampleTimes(seen)
+		id := fmt.Sprintf("0x%x", i+1)
+		add := func(name string, at time.Time, data recording.Args) {
+			r.Add(recording.Event{Name: name, Cat: profilerCategory, Ph: "P", At: at, ID: id, Process: one.process, Thread: recording.Main, Args: recording.Args{"data": data}})
+		}
+		add("Profile", one.p.Begun(), recording.Args{"startTime": recording.Micros(one.p.Begun()), "source": "Internal"})
+		add("ProfileChunk", time.Now(), recording.Args{"source": "Internal", "cpuProfile": map[string]any{"nodes": nodes, "samples": samples}, "timeDeltas": deltas})
+	}
+}
+
+type tracedFrame struct {
+	callFrame
+	Kind string `json:"codeType"`
 }
 
 func (t *tracing) sync(c *Call) (any, error) {
@@ -186,6 +281,7 @@ func (t *tracing) end(c *Call) (any, error) {
 	if r == nil {
 		return nil, &Error{Code: serverError, Message: "Tracing is not started"}
 	}
+	t.profiled(r)
 	t.stop()
 	answer := c.Later()
 	answer(nil, nil)
@@ -228,6 +324,7 @@ const piece = 256 << 10
 
 func (t *tracing) tell(l []recording.Event) {
 	settle(l)
+	outerFirst(l)
 	list := []any{}
 	size := 0
 	send := func() {
@@ -266,6 +363,34 @@ func (t *tracing) tell(l []recording.Event) {
 	send()
 }
 
+// outerFirst sorts the events by time as the front end does, and has of two that begin and
+// end in the same microsecond the outer one first: that was recorded later.
+func outerFirst(l []recording.Event) {
+	slices.Reverse(l)
+	slices.SortStableFunc(l, func(a, b recording.Event) int {
+		return cmp.Or(cmp.Compare(recording.Micros(a.At), recording.Micros(b.At)), cmp.Compare(eventMicros(&b), eventMicros(&a)))
+	})
+	for i := 0; i < len(l); { // what has no duration stays in the order it came
+		j := i + 1
+		if l[i].Ph != "X" {
+			for j < len(l) && l[j].Ph != "X" && recording.Micros(l[j].At) == recording.Micros(l[i].At) {
+				j++
+			}
+			slices.Reverse(l[i:j])
+		}
+		i = j
+	}
+}
+
+// eventMicros is how long e takes, in microseconds of the recording's clock: rounded so that an
+// event ends no later than the one around it. It is -1 for a moment.
+func eventMicros(e *recording.Event) int64 {
+	if e.Ph != "X" {
+		return -1
+	}
+	return recording.Micros(e.At.Add(e.Dur)) - recording.Micros(e.At)
+}
+
 func eventJSON(e *recording.Event) map[string]any {
 	args := e.Args
 	if args == nil {
@@ -281,7 +406,7 @@ func eventJSON(e *recording.Event) map[string]any {
 	m := map[string]any{"name": e.Name, "cat": e.Cat, "ph": e.Ph, "ts": recording.Micros(e.At), "pid": e.Process, "tid": e.Thread, "args": args}
 	switch e.Ph {
 	case "X":
-		m["dur"] = e.Dur.Microseconds()
+		m["dur"] = eventMicros(e)
 	case "I", "R":
 		m["s"] = "t"
 	}

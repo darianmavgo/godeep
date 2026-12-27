@@ -319,6 +319,8 @@ type (
 		KeyVar *Ident // where a computed field key is kept
 		Fn     *Func
 		Init   Expr
+		Pos    int // of the first word, and the end without the semicolon
+		End    int
 	}
 	YieldExpr struct {
 		Delegate bool

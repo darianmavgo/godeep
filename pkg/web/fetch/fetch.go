@@ -44,6 +44,7 @@ const DefaultUserAgent = "Gomium/0.2 (pure Go)"
 // Request describes an HTTP(S) request (GET, POST, PUT, PATCH, DELETE, etc.).
 type Request struct {
 	By              *Initiator // who asks, for the developer tools; see Watching
+	Name            string     // of a frame's document: its ID for the tools (NewID)
 	Method          string
 	URL             string
 	Header          http.Header
@@ -89,6 +90,8 @@ type Request struct {
 	Ahead  func(context.Context) (*Response, error)
 	OnHead func(*Response)
 	OnBody func([]byte) error
+	// Named, if set, is told the ID that a Watch knows the request by, before it is made.
+	Named  func(id string)
 	keep   int64       // for the cache
 	hops   *hops       // for the cache too
 	asks   http.Header // whether what is kept is still the newest

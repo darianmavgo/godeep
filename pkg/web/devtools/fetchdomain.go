@@ -563,7 +563,7 @@ func (h *paused) told(r *fetch.Held) map[string]any {
 			request["postData"] = string(r.Body)
 		}
 	}
-	told := map[string]any{"requestId": r.ID, "request": request, "frameId": h.s.FrameID(), "resourceType": typeOf(r)}
+	told := map[string]any{"requestId": r.ID, "request": request, "frameId": h.s.frameID(r.In), "resourceType": typeOf(r)}
 	if r.Name != "" {
 		told["networkId"] = r.Name
 	}

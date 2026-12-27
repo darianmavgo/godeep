@@ -269,3 +269,34 @@ func TestDOMCounters(t *testing.T) {
 		t.Errorf("%+v, then %+v", a, z)
 	}
 }
+
+// An object found by the id that a snapshot has for it, and the other way round.
+func TestHeapObjects(t *testing.T) {
+	b := newTab(t, site(t, map[string]string{"/": `<script>class Kept { a = 1 }; var kept = new Kept(), list = [1, 2], f = () => 1</script>`})+"/")
+	c := newTalker(t, b)
+	for expr, want := range map[string]string{"kept": `"description":"Kept"`, "list": `"description":"Array(2)"`, "f": `"className":"Function"`} {
+		var o struct{ Result struct{ ObjectID string } }
+		json.Unmarshal([]byte(c.ask("Runtime.evaluate", fmt.Sprintf(`{"expression":%q}`, expr))), &o)
+		ask := func() (id string) {
+			var in struct{ HeapSnapshotObjectID string }
+			got := c.ask("HeapProfiler.getHeapObjectId", fmt.Sprintf(`{"objectId":%q}`, o.Result.ObjectID))
+			if json.Unmarshal([]byte(got), &in); in.HeapSnapshotObjectID == "" || in.HeapSnapshotObjectID == "0" {
+				t.Fatal(expr, got)
+			}
+			return in.HeapSnapshotObjectID
+		}
+		id := ask()
+		c.ask("HeapProfiler.takeHeapSnapshot", "{}")
+		if again := ask(); again != id {
+			t.Errorf("%s: %s is %s after a snapshot", expr, id, again)
+		}
+		if got := c.ask("HeapProfiler.getObjectByHeapObjectId", fmt.Sprintf(`{"objectId":%q}`, id)); !strings.Contains(got, want) {
+			t.Errorf("%s: %s", expr, got)
+		}
+	}
+	for id, want := range map[string]string{"x": "error: Invalid heap snapshot object id", "-1": "error: Object is not available", "2000000000": "error: Object is not available"} {
+		if got := c.ask("HeapProfiler.getObjectByHeapObjectId", fmt.Sprintf(`{"objectId":%q}`, id)); got != want {
+			t.Errorf("%s: %s", id, got)
+		}
+	}
+}

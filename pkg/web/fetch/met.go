@@ -14,6 +14,7 @@ import (
 // CookieStep is a request that may leave cookies behind, or an answer that sets some.
 // It is noted also when no tools are open, so it has only what Notes needs.
 type CookieStep struct {
+	Framed   bool   // a frame in the page asks
 	ID       string // of the request
 	Document string // see Sent
 	URL      string
@@ -60,7 +61,7 @@ func (w *Watch) Cookies(fn func(*CookieStep)) (before []*CookieStep, stop func()
 func (t *watched) meets(answer http.Header) {
 	asked := t.asked
 	asked.Before = time.Now()
-	s := &CookieStep{ID: t.id, Document: t.document, URL: t.asked.URL.String(), Site: SiteFor(t.top), Set: answer != nil, jar: t.jar, asked: asked, answer: answer}
+	s := &CookieStep{ID: t.id, Document: t.document, Framed: t.frame != "", URL: t.asked.URL.String(), Site: SiteFor(t.top), Set: answer != nil, jar: t.jar, asked: asked, answer: answer}
 	if t.kind() == "document" {
 		s.Site = SiteFor(t.asked.URL)
 	}

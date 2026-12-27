@@ -303,7 +303,7 @@ type BytecodeArray struct {
 	IsEval      bool
 	Guarded     bool  // calls from a page are checked: see Isolate.Guard
 	Top         any   // graph of Turboshaft's code, which optimized code calls directly
-	start       int32 // source offset of the function
+	start, end  int32 // source offsets of the function; end is 0 for a script
 	self        bool
 	opts        ast.Options // of the enclosing eval code
 	src         *Source
@@ -404,6 +404,10 @@ func (ba *BytecodeArray) Start() int {
 	}
 	return int(ba.start)
 }
+
+// End is the source offset where this function ends. It is 0 for a whole script, and for
+// a constructor that the source doesn't have.
+func (ba *BytecodeArray) End() int { return int(ba.end) }
 
 // Pos returns the source range recorded for the instruction at pc, or the
 // last one before it.
