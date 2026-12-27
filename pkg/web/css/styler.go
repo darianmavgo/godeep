@@ -56,14 +56,17 @@ type Styler struct {
 	hits       []*crule
 	rules      []*Rule
 
-	gen     uint32
-	mutated []*dom.Node // changed since the last Update, for :has()
-	empties []*dom.Node // elements an :empty rule looks at
-	has     *hasIndex   // nil until a :has() needs it
-	root    *dom.Node
-	res     Result
-	gone    int    // how many of the elements around have display: none
-	sheets  uint32 // counts the calls of SetSheets
+	gen      uint32
+	mutated  []*dom.Node // changed since the last Update, for :has()
+	empties  []*dom.Node // elements an :empty rule looks at
+	has      *hasIndex   // nil until a :has() needs it
+	root     *dom.Node
+	res      Result
+	gone     int       // how many of the elements around have display: none
+	sheets   uint32    // counts the calls of SetSheets
+	startsIn bool      // a shadow tree has @starting-style
+	startHit uint8     // which parts of the element styled last have such rules (startBit)
+	startAt  *dom.Node // that @starting-style is for now, in the Styler of the document
 }
 
 // Result says what an Update did.
@@ -132,6 +135,8 @@ type Move struct {
 type record struct {
 	s                 *Styler
 	style             *Style // what it shows
+	starts            uint8  // which parts of it appeared with rules of @starting-style (startBit)
+	unseen            bool   // something around it had display: none
 	base              *Style // what the rules give it
 	animated, tick    bool   // Animate changed it; it must do so again
 	frames            []stepFrames
@@ -606,9 +611,13 @@ func (s *Styler) element(n *dom.Node, parent *Style, all, inherited bool) {
 	below := false // whether what children inherit changed
 	tick := rec.tick
 	rec.tick = false
+	top, hit := s.top(), uint8(0)
+	unseen := rec.unseen || rec.style == nil
 	if all || inherited || tick {
 		if all || inherited {
+			top.startHit = 0
 			st = s.compute(n, rec, parent, all)
+			hit = top.startHit
 		} else {
 			st = rec.base
 		}
@@ -617,12 +626,21 @@ func (s *Styler) element(n *dom.Node, parent *Style, all, inherited bool) {
 		if s.settling > 0 {
 			wasBase = nil // the style without the room was never shown: nothing moves from it
 		}
+		if hit != 0 && s.gone == 0 {
+			rec.starts |= hit & appearing(old, base, unseen)
+		}
 		if s.Animate != nil && (rec.animated || tick || base.Moves()) {
-			st = s.Animate(Step{Node: n, Old: wasBase, Shown: old, New: base, Hidden: s.gone > 0, s: s, rec: rec, parent: parent})
-			st = s.animateParts(Step{Node: n, Old: wasBase, Shown: old, New: base, Hidden: s.gone > 0 || base.Display == "none", s: s, rec: rec}, st)
+			step := Step{Node: n, Old: wasBase, Shown: old, New: base, Hidden: s.gone > 0, s: s, rec: rec, parent: parent}
+			s.start(&step, unseen, hit)
+			st = s.Animate(step)
+			step.Hidden, step.parent = s.gone > 0 || base.Display == "none", nil
+			st = s.animateParts(step, st)
 			rec.animated = st != base
 		}
 		rec.style = st
+		if rec.unseen = s.gone > 0; s.mayStart() && old != nil && (old.Display == "none") != (st.Display == "none") {
+			all = true // what is in it appears
+		}
 		all = s.contain(n, rec, old, all)
 		s.Styles[n] = st
 		rec.times++
@@ -796,6 +814,12 @@ func (s *Styler) match(idx *ruleIndex, n, scope *dom.Node) {
 					continue
 				}
 				c = c.at(near)
+			}
+			if c.r.starts {
+				s.top().startHit |= startBit(c.r.Sel.PseudoElem)
+				if !s.starting(n, c.r.Sel.PseudoElem) {
+					continue
+				}
 			}
 			s.hits = append(s.hits, c)
 		}
@@ -1075,7 +1099,7 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 		}
 		if sized(n) {
 			for i, a := range [7]string{"width", "height", "frameborder", "border", "hspace", "vspace", "align"} {
-				if v := n.Get(a); v != "" {
+				if v := n.Get(a); v != "" || a == "frameborder" && n.HasAttr(a) {
 					h = (h ^ maphash.String(nameSeed, v)) * (uint64(2*i) + 0x100000001b3)
 				}
 			}

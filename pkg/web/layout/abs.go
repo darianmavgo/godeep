@@ -203,6 +203,7 @@ func (e *engine) placeBy(c *absChild, st *css.Style, x, y, w, h float64, t *tie)
 		how = t.how
 		hasL, hasR = hasL || t.area || how[0] == "anchor", hasR || t.area || how[0] == "anchor"
 		hasT, hasB = hasT || t.area || how[1] == "anchor", hasB || t.area || how[1] == "anchor"
+		t.flip[0], t.flip[1] = t.flip[0] && (hasL || hasR), t.flip[1] && (hasT || hasB) // its place in the flow is the same any way around
 	}
 	fills := func(axis int) bool { return how[axis] == "" || how[axis] == "stretch" }
 
@@ -302,7 +303,9 @@ func (e *engine) placeBy(c *absChild, st *css.Style, x, y, w, h float64, t *tie)
 		t.fits = dx-m[3] >= left-0.02 && dx+b.W+m[1] <= w-right+0.02 && dy-m[0] >= top-0.02 && dy+b.H+m[2] <= h-bottom+0.02
 		x, y, dx, dy = t.turned(x, y, dx, dy, b.W, b.H, &m)
 	}
-	b.Margin = m
+	if b.Margin = m; t != nil {
+		b.Place = t.place
+	}
 	if transformed(st) {
 		tx, ty := b.turn(st)
 		dx, dy = dx+tx, dy+ty

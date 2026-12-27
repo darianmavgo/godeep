@@ -293,10 +293,17 @@ func TestHeapObjects(t *testing.T) {
 		if got := c.ask("HeapProfiler.getObjectByHeapObjectId", fmt.Sprintf(`{"objectId":%q}`, id)); !strings.Contains(got, want) {
 			t.Errorf("%s: %s", expr, got)
 		}
+		c.must("HeapProfiler.addInspectedHeapObject", fmt.Sprintf(`{"heapObjectId":%q}`, id))
+		if got := c.ask("Runtime.evaluate", fmt.Sprintf(`{"expression":"$0 === %s","includeCommandLineAPI":true}`, expr)); !strings.Contains(got, `"value":true`) {
+			t.Errorf("$0 for %s: %s", expr, got)
+		}
 	}
 	for id, want := range map[string]string{"x": "error: Invalid heap snapshot object id", "-1": "error: Object is not available", "2000000000": "error: Object is not available"} {
 		if got := c.ask("HeapProfiler.getObjectByHeapObjectId", fmt.Sprintf(`{"objectId":%q}`, id)); got != want {
 			t.Errorf("%s: %s", id, got)
+		}
+		if got := c.ask("HeapProfiler.addInspectedHeapObject", fmt.Sprintf(`{"heapObjectId":%q}`, id)); got != want {
+			t.Errorf("$0 for %s: %s", id, got)
 		}
 	}
 }

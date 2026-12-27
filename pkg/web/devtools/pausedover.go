@@ -13,15 +13,15 @@ import (
 type PausedOver struct{ o *Overlay }
 
 // Paused is the message over the page while the debugger holds it, else "". Any goroutine
-// may ask.
+// may ask. Of a session with a tab the one with its page is meant, here and below.
 func (s *Session) Paused() string {
-	m, _ := s.pausedFor.Load().(string)
+	m, _ := s.Shown().pausedFor.Load().(string)
 	return m
 }
 
 // PausedOver makes one for s.
 func (s *Session) PausedOver() *PausedOver {
-	o := &Overlay{s: s, on: true, scale: 1}
+	o := &Overlay{s: s.Shown(), on: true, scale: 1}
 	o.tool = &tool{page: "paused", forward: true, draw: func() { o.draws.do("drawPausedInDebuggerMessage", s.Paused()) },
 		heard: func(m json.RawMessage) {
 			switch string(m) {
@@ -40,6 +40,7 @@ func (s *Session) GoOn()     { s.goesOn((*debugger).resume) }
 func (s *Session) StepOver() { s.goesOn((*debugger).stepOver) }
 
 func (s *Session) goesOn(how func(*debugger, *Call) (any, error)) {
+	s = s.Shown()
 	s.give(func(*content.Page) {
 		if d := s.debug; d != nil && d.h != nil && d.h.paused {
 			_, _ = how(d, &Call{})
