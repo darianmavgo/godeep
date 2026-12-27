@@ -254,7 +254,7 @@ func (p *Page) PixelRatio() float64 {
 func (p *Page) screen() css.Screen {
 	m := p.fetcher.Mode()
 	return css.Screen{W: p.viewportW, H: p.viewportH, WholeW: p.display.Screen.W, WholeH: p.display.Screen.H, Ratio: p.PixelRatio(), Dark: p.DarkMode(), Inline: p, As: p.emu.media,
-		Text: m.Int("preference.webkit.webprefs.default_font_size"), Fixed: m.Int("preference.webkit.webprefs.default_fixed_font_size")}
+		Text: m.Int("preference.webkit.webprefs.default_font_size"), Fixed: m.Int("preference.webkit.webprefs.default_fixed_font_size"), MinText: m.Int("preference.webkit.webprefs.minimum_font_size")}
 }
 
 // LayoutBox returns the cached layout tree for width and focused, recomputing
@@ -885,6 +885,11 @@ drained:
 	playing := p.tickMedia()
 	movingWait := p.stepMoving()
 	dirty = p.takeDirty() || imgs || framesDirty
+	if framesDirty {
+		p.noteDirty("frame")
+	} else if imgs {
+		p.noteDirty("imgs")
+	}
 	p.logins.look = p.logins.look || dirty
 	if dirty {
 		_, _ = p.Runtime.Call("__scheduleObserverCheck")

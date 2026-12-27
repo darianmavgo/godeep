@@ -19,10 +19,10 @@ type Screen struct {
 	Within         bool    // it is what is inside a container, not a screen
 	roomless       bool    // it has no size
 	within         *styled // that container, for style()
-	// Text and Fixed are how large text is that no style sheet gives a size, and
-	// such monospace text, in px: Chromium's default_font_size and
-	// default_fixed_font_size. 0: 16 and 13.
-	Text, Fixed int
+	// Text, Fixed and MinText are how large text is that no style sheet gives a
+	// size, such monospace text, and the least non-zero size, in px: Chromium's
+	// default_font_size, default_fixed_font_size and minimum_font_size. 0: 16, 13, none.
+	Text, Fixed, MinText int
 	// Inline says what the attributes style of a page are worth, whose policy may be
 	// against them. nil: what they say.
 	Inline Inliner

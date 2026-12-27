@@ -8,15 +8,14 @@ import (
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/trace"
+	recording "godeep/pkg/web/trace"
 )
 
-// What the frontend can't start without: which page there is (Page), and where its
-// scripts run (Runtime). Page is whole enough to follow the tab from page to page.
+// Which page there is (Page), as far as the frontend can't start without it and to
+// follow the tab from page to page.
 
 func init() {
 	Register("Page", newPages)
-	Register("Runtime", newRuntime)
 }
 
 // FrameID names the main frame of a tab. It stays the same from page to page.
@@ -109,7 +108,7 @@ func (p *pages) navigate(c *Call) (any, error) {
 }
 
 // Timestamp is t as the protocol's MonotonicTime.
-func Timestamp(t time.Time) float64 { return trace.Seconds(t) }
+func Timestamp(t time.Time) float64 { return recording.Seconds(t) }
 
 func (p *pages) page(shown *content.Page) {
 	if !p.on || shown == nil {
@@ -120,49 +119,4 @@ func (p *pages) page(shown *content.Page) {
 	now := map[string]any{"timestamp": Timestamp(time.Now())}
 	p.s.Event("Page.domContentEventFired", now)
 	p.s.Event("Page.loadEventFired", now)
-}
-
-type scripts struct {
-	s     *Session
-	on    bool
-	world int // counts the pages
-}
-
-func newRuntime(s *Session) Part {
-	r := &scripts{s: s, world: 1}
-	return Part{
-		Commands: Commands{
-			"enable":                  r.enable,
-			"disable":                 func(*Call) (any, error) { r.on = false; return nil, nil },
-			"runIfWaitingForDebugger": func(*Call) (any, error) { return nil, nil },
-		},
-		Page: r.page,
-	}
-}
-
-func (r *scripts) enable(*Call) (any, error) {
-	if !r.on {
-		r.on = true
-		r.created()
-	}
-	return nil, nil
-}
-
-func (r *scripts) created() {
-	if r.s.page == nil {
-		return
-	}
-	f := r.s.frame()
-	r.s.Event("Runtime.executionContextCreated", map[string]any{"context": map[string]any{
-		"id": r.world, "origin": f.SecurityOrigin, "name": "", "uniqueId": f.LoaderID + "." + fmt.Sprint(r.world),
-		"auxData": map[string]any{"isDefault": true, "type": "default", "frameId": f.ID},
-	}})
-}
-
-func (r *scripts) page(*content.Page) {
-	r.world++
-	if r.on {
-		r.s.Event("Runtime.executionContextsCleared", nil)
-		r.created()
-	}
 }

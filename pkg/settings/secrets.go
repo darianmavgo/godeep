@@ -40,6 +40,7 @@ var KnownSecrets = []KnownSecret{
 	{"ANTHROPIC_API_KEY", "claude", "https://console.anthropic.com/settings/keys"},
 	{"XAI_API_KEY", "grok", "https://console.x.ai (API keys)"},
 	{"GEMINI_API_KEY", "antigravity (Gemini)", "https://aistudio.google.com/apikey"},
+	{"TS_AUTHKEY", "tailscale", "https://login.tailscale.com/admin/settings/keys"},
 }
 
 // Secret is the value of secret name.

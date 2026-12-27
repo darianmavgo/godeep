@@ -115,7 +115,7 @@ var here = document.getElementById("a");
 var bytes = new Uint8Array(5000), re = /a+/g, bound = closure.bind(shop), get = { get acc() { return 1 } };
 </script>`
 
-func (c *client) heap(params string) *heapFile {
+func (c *talker) heap(params string) *heapFile {
 	c.t.Helper()
 	n := len(c.said())
 	c.must("HeapProfiler.takeHeapSnapshot", params)
@@ -124,7 +124,7 @@ func (c *client) heap(params string) *heapFile {
 
 func TestHeapSnapshot(t *testing.T) {
 	b := newTab(t, site(t, map[string]string{"/": heapPage})+"/")
-	c := newClient(t, b)
+	c := newTalker(t, b)
 	c.must("HeapProfiler.enable", "{}")
 	h := c.heap("{}")
 	follow := func(n int, path ...string) string {
@@ -211,7 +211,7 @@ func TestHeapSnapshot(t *testing.T) {
 
 func TestHeapTimeline(t *testing.T) {
 	b := newTab(t, site(t, map[string]string{"/": heapPage})+"/")
-	c := newClient(t, b)
+	c := newTalker(t, b)
 	c.must("HeapProfiler.startTrackingHeapObjects", `{"trackAllocations":false}`)
 	count := func(what string) (n int) {
 		for _, e := range c.said() {
@@ -255,7 +255,7 @@ func TestHeapTimeline(t *testing.T) {
 
 func TestDOMCounters(t *testing.T) {
 	b := newTab(t, site(t, map[string]string{"/": `<!DOCTYPE html><p>a</p><script></script>`})+"/")
-	c := newClient(t, b)
+	c := newTalker(t, b)
 	read := func() (n struct{ Documents, Nodes, JSEventListeners int }) {
 		if err := json.Unmarshal([]byte(c.ask("Memory.getDOMCounters", "{}")), &n); err != nil {
 			t.Fatal(err)

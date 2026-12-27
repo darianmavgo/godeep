@@ -72,16 +72,25 @@ type Console func(level, text, log string)
 
 // Runtime is one page's JavaScript world, backed solely by the pure-Go V8 Isolate.
 type Runtime struct {
-	ctx      context.Context
-	cancel   context.CancelFunc
-	scripts  scripts
-	share    *share.Runner // it takes breaks for the tabs that are seen, and has a limit
-	dom      *DOM          // nil in a worker
-	clock    Clock
-	virtual  *VirtualClock
-	console  Console
-	insecure bool
-	shares   *Shares
+	ctx       context.Context
+	cancel    context.CancelFunc
+	scripts   scripts
+	share     *share.Runner // it takes breaks for the tabs that are seen, and has a limit
+	dom       *DOM          // nil in a worker
+	clock     Clock
+	virtual   *VirtualClock
+	console   Console
+	said      []*Message // see Watch
+	saidSize  int
+	stackSize int
+	watchers  []*Watcher
+	mute      int
+	insecure  bool
+	shares    *Shares
+
+	// Notice, if set, is told instead of Console of what the browser itself says.
+	Notice    func(level, text string)
+	lastFault int
 
 	// Trace is what the Performance panel records of the page; nil: nothing.
 	Trace       *trace.Page
@@ -160,14 +169,15 @@ type Options struct {
 	Context context.Context // ends the scripts for good; nil: Close alone does
 	// OnPost, when it is set, is called after each Post, from its goroutine:
 	// the owner has a task to run.
-	OnPost   func()
-	Virtual  bool         // virtual time (headless); wall clock otherwise
-	Start    time.Time    // when the page was asked for, by the wall clock; zero: now
-	Console  Console      // nil: discard
-	Engine   *v8.Settings // nil: the engine's defaults
-	Insecure bool         // not a secure context, which lacks much
-	Trace    *trace.Page  // see Runtime.Trace
-	Shares   *Shares      // what scripts share memory with; nil: self.crossOriginIsolated is false
+	OnPost      func()
+	Virtual     bool            // virtual time (headless); wall clock otherwise
+	Start       time.Time       // when the page was asked for, by the wall clock; zero: now
+	Console     Console         // nil: discard
+	Engine      *v8.Settings    // nil: the engine's defaults
+	ScriptCache *v8.ScriptCache // optional shared compiled script cache
+	Insecure    bool            // not a secure context, which lacks much
+	Trace       *trace.Page     // see Runtime.Trace
+	Shares      *Shares         // what scripts share memory with; nil: self.crossOriginIsolated is false
 }
 
 // New starts a runtime backed by a fresh pure-Go V8 Isolate.
@@ -207,6 +217,7 @@ func New(opt Options) (*Runtime, error) {
 		cfg = opt.Engine.Apply(cfg)
 	}
 	r.initV8Host(cfg)
+	r.v8iso.ScriptCache = opt.ScriptCache
 	if r.share != nil {
 		r.v8iso.Round = r.share.Round()
 		r.share.Size = r.size
@@ -583,6 +594,14 @@ func (r *Runtime) microtasks() {
 	r.rejections()
 }
 
+func (r *Runtime) notice(level, text string) {
+	if r.Notice != nil {
+		r.Notice(level, text)
+		return
+	}
+	r.console(level, text, "")
+}
+
 func (r *Runtime) report(err error) {
 	if r.ctx != nil && r.ctx.Err() != nil {
 		return // the page has been left
@@ -590,16 +609,17 @@ func (r *Runtime) report(err error) {
 	r.errs = append(r.errs, err)
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
-		r.console("warning", "A script ran for longer than "+r.TaskTimeout.String()+" and was stopped.", "")
+		r.notice("warning", "A script ran for longer than "+r.TaskTimeout.String()+" and was stopped.")
 		return
 	case errors.Is(err, context.Canceled):
-		r.console("warning", "A script was stopped.", "")
+		r.notice("warning", "A script was stopped.")
 		return
 	}
 	r.thrown("error", err)
 	if r.dispatchUncaught(err) {
 		return
 	}
+	r.sayError(err, nil)
 	msg := "Uncaught " + strings.TrimPrefix(err.Error(), "Uncaught ")
 	var je *ignition.JSException
 	if real, _ := r.v8iso.Thrown(err); errors.As(real, &je) && je.Val.Kind() == value.KindObject && je.Val.Obj() != nil {
@@ -709,21 +729,7 @@ func (r *Runtime) registerCore() {
 	r.Register("__now", func(a []any) (any, error) {
 		return r.NowMS(), nil
 	})
-	r.Register("__console", func(a []any) (any, error) {
-		level, msg, log := "log", "", ""
-		if len(a) > 0 {
-			level = fmt.Sprint(a[0])
-		}
-		if len(a) > 1 && a[1] != nil {
-			msg = fmt.Sprint(a[1])
-			log = msg
-		}
-		if len(a) > 2 {
-			log = fmt.Sprint(a[2])
-		}
-		r.console(level, msg, log)
-		return nil, nil
-	})
+	r.initSaid()
 }
 
 // Timers that deepTimer others led to wait at least deepDelay, as in Blink

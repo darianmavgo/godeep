@@ -96,7 +96,7 @@ async function run() {
   v.removeAttribute("src"); v.load(); globalThis.done = true;
 }
 </script>`, "/pictures.webm": read("pictures-av1.webm"), "/text.webm": "no media at all"})+"/")
-	c := newClient(t, b)
+	c := newTalker(t, b)
 	c.must("Media.enable", "{}")
 	c.eval("run().catch((e) => { globalThis.done = String(e) }), 1")
 	for start := time.Now(); c.eval("String(globalThis.done)") == "undefined" && time.Since(start) < 40*time.Second; {
@@ -142,7 +142,7 @@ async function run() {
 		}
 	}
 	// Who comes later hears all of it.
-	late := newClient(t, b)
+	late := newTalker(t, b)
 	late.must("Media.enable", "{}")
 	l := heardOf(t, late.said())
 	for i, id := range m.order {

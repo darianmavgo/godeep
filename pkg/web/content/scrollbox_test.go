@@ -68,3 +68,63 @@ func TestBoxScrolls(t *testing.T) {
 		t.Error("the page scrolls on from a box that keeps it to itself")
 	}
 }
+
+func TestScrollIntoViewSkipsNonScrollContainer(t *testing.T) {
+	p := scripted(t, `<!doctype html><style>body{margin:0}
+		#shorts-container{height:300px;overflow-y:scroll;scroll-snap-type:y mandatory}
+		#shorts-inner-container{height:300px;overflow:visible}
+		.short{height:300px;scroll-snap-align:start;scroll-snap-stop:always}
+		</style>
+		<div id=shorts-container>
+			<div id=shorts-inner-container>
+				<div class=short id=s0></div>
+				<div class=short id=s1></div>
+				<div class=short id=s2></div>
+			</div>
+		</div>
+		<script>
+		var sc = document.getElementById("shorts-container");
+		var inner = document.getElementById("shorts-inner-container");
+		var s0 = document.getElementById("s0");
+		var s1 = document.getElementById("s1");
+		</script>`)
+	now := time.Now()
+	if p.CanScroll(p.Doc.ByID("shorts-inner-container")) {
+		t.Fatal("overflow:visible inner wrapper reported CanScroll=true")
+	}
+	if !p.CanScroll(p.Doc.ByID("shorts-container")) {
+		t.Fatal("overflow-y:scroll container reported CanScroll=false")
+	}
+	if p.Glide(p.Doc.ByID("shorts-inner-container"), 0, 200) {
+		t.Fatal("Glide succeeded on overflow:visible inner wrapper")
+	}
+	for _, behavior := range []string{"instant", "smooth"} {
+		if _, err := p.EvalConsole(`sc.scrollTop = 0; window.scrollTo(0, 0)`); err != nil {
+			t.Fatal(err)
+		}
+		now = rests(p, now)
+		if _, err := p.EvalConsole(`s1.scrollIntoView({behavior: "` + behavior + `", block: "nearest", inline: "center"})`); err != nil {
+			t.Fatal(err)
+		}
+		now = rests(p, now)
+		got, err := p.EvalConsole(`[sc.scrollTop, inner.scrollTop, window.scrollY].join()`)
+		if err != nil || strings.Trim(got, `"`) != "300,0,0" {
+			t.Errorf("%s down: got %v (err %v), want 300,0,0", behavior, got, err)
+		}
+		if _, err := p.EvalConsole(`s0.scrollIntoView({behavior: "` + behavior + `", block: "nearest", inline: "center"})`); err != nil {
+			t.Fatal(err)
+		}
+		now = rests(p, now)
+		got, err = p.EvalConsole(`[sc.scrollTop, inner.scrollTop, window.scrollY].join()`)
+		if err != nil || strings.Trim(got, `"`) != "0,0,0" {
+			t.Errorf("%s up: got %v (err %v), want 0,0,0", behavior, got, err)
+		}
+	}
+	if _, err := p.EvalConsole(`inner.scrollTo({top: 200, behavior: "smooth"})`); err != nil {
+		t.Fatal(err)
+	}
+	now = rests(p, now)
+	if got, err := p.EvalConsole(`inner.scrollTop + ""`); err != nil || strings.Trim(got, `"`) != "0" {
+		t.Errorf("inner.scrollTo moved non-scroll container to %v (err %v)", got, err)
+	}
+}

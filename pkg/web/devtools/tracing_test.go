@@ -25,7 +25,7 @@ func (e *traced) data(name string) any {
 }
 
 // recording ends the recording of c, and returns its events by their names.
-func (c *client) recording() map[string][]traced {
+func (c *talker) recording() map[string][]traced {
 	c.t.Helper()
 	c.mu.Lock()
 	c.events = nil
@@ -71,7 +71,7 @@ func TestTracing(t *testing.T) {
 		"/s.css": "h1 { color: green }",
 	})
 	b := newTab(t, at+"/")
-	c := newClient(t, b)
+	c := newTalker(t, b)
 	for _, a := range [][3]string{
 		{"end", "{}", "Tracing is not started"},
 		{"start", `{"screenshotMaxSize":0}`, "screenshotMaxSize must be in [1, 4096]."},

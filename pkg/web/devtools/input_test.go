@@ -21,7 +21,7 @@ type talker struct {
 }
 
 // said are the events until now.
-func (c *client) said() []string {
+func (c *talker) said() []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return slices.Clone(c.events)

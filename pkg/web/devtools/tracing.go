@@ -15,7 +15,7 @@ import (
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/trace"
+	recording "godeep/pkg/web/trace"
 )
 
 // Tracing is what the Performance panel records with
@@ -26,7 +26,7 @@ func init() { Register("Tracing", newTracing) }
 
 type tracing struct {
 	s     *Session
-	rec   *trace.Recorder
+	rec   *recording.Recorder
 	quiet func()        // ends the listening to the network
 	ended chan struct{} // closed at the end of the recording
 	sent  map[string]*fetch.Sent
@@ -47,7 +47,7 @@ func newTracing(s *Session) Part {
 }
 
 var traceCategories = []string{
-	"blink", "blink.console", "blink.user_timing", "cc", "devtools.timeline", trace.Screenshot, trace.Details, trace.Frames,
+	"blink", "blink.console", "blink.user_timing", "cc", "devtools.timeline", recording.Screenshot, recording.Details, recording.Frames,
 	"disabled-by-default-v8.cpu_profiler", "loading", "rail", "v8", "v8.execute",
 }
 
@@ -75,7 +75,7 @@ func (t *tracing) start(c *Call) (any, error) {
 	if err := c.Bind(&in); err != nil {
 		return nil, err
 	}
-	shots := trace.Shots{Size: 500, Most: 450}
+	shots := recording.Shots{Size: 500, Most: 450}
 	if in.Size != nil {
 		shots.Size = *in.Size
 	}
@@ -107,15 +107,15 @@ func (t *tracing) start(c *Call) (any, error) {
 	} else if in.Categories != nil {
 		list = *in.Categories
 	}
-	r := trace.NewRecorder(t.s.FrameID(), list)
+	r := recording.NewRecorder(t.s.FrameID(), list)
 	r.Shots = shots
 	t.rec, t.ended, t.sent = r, make(chan struct{}), map[string]*fetch.Sent{}
 	frames := []any{}
 	if p := t.s.page; p != nil && p.Process() != 0 {
 		frames = append(frames, p.TraceFrame(r))
 	}
-	r.Add(trace.Event{Name: "TracingStartedInBrowser", Cat: trace.Details, Ph: "I", At: time.Now(), Process: trace.Browser, Thread: trace.Main,
-		Args: trace.Args{"data": trace.Args{"frameTreeNodeId": 1, "frames": frames, "persistentIds": true}}})
+	r.Add(recording.Event{Name: "TracingStartedInBrowser", Cat: recording.Details, Ph: "I", At: time.Now(), Process: recording.Browser, Thread: recording.Main,
+		Args: recording.Args{"data": recording.Args{"frameTreeNodeId": 1, "frames": frames, "persistentIds": true}}})
 	watch := t.s.target.Watch()
 	watch.Trace.Set(r)
 	t.page(t.s.page)
@@ -137,7 +137,7 @@ func (t *tracing) page(p *content.Page) {
 }
 
 // report tells now and then how full the recorder is.
-func (t *tracing) report(r *trace.Recorder, ended chan struct{}, every time.Duration) {
+func (t *tracing) report(r *recording.Recorder, ended chan struct{}, every time.Duration) {
 	var next func()
 	next = func() {
 		select {
@@ -146,7 +146,7 @@ func (t *tracing) report(r *trace.Recorder, ended chan struct{}, every time.Dura
 		default:
 		}
 		n, _ := r.Len()
-		full := float64(n) / trace.MaxEvents
+		full := float64(n) / recording.MaxEvents
 		t.s.Event("Tracing.bufferUsage", map[string]any{"percentFull": full, "eventCount": 0, "value": full})
 		time.AfterFunc(every, next)
 	}
@@ -177,7 +177,7 @@ func (t *tracing) sync(c *Call) (any, error) {
 	if t.rec == nil {
 		return nil, &Error{Code: serverError, Message: "Tracing is not started"}
 	}
-	t.rec.Add(trace.Event{Name: "clock_sync", Cat: "__metadata", Ph: "c", At: time.Now(), Process: trace.Browser, Thread: trace.Main, Args: trace.Args{"sync_id": in.ID}})
+	t.rec.Add(recording.Event{Name: "clock_sync", Cat: "__metadata", Ph: "c", At: time.Now(), Process: recording.Browser, Thread: recording.Main, Args: recording.Args{"sync_id": in.ID}})
 	return nil, nil
 }
 
@@ -201,22 +201,22 @@ func (t *tracing) end(c *Call) (any, error) {
 
 // settle gives the events of the network to the pages that asked: a document's own
 // request comes before there is a page.
-func settle(l []trace.Event) {
+func settle(l []recording.Event) {
 	at := 0
 	for i := range l {
 		if l[i].Process == 0 {
-			l[i].Process = cmp.Or(at, trace.Browser)
-		} else if l[i].Process != trace.Browser && at == 0 {
+			l[i].Process = cmp.Or(at, recording.Browser)
+		} else if l[i].Process != recording.Browser && at == 0 {
 			at = l[i].Process
 		}
 	}
 	for _, e := range l {
-		data, _ := e.Args["data"].(trace.Args)
+		data, _ := e.Args["data"].(recording.Args)
 		if main, _ := data["isLoadingMainFrame"].(bool); e.Name != "navigationStart" || !main {
 			continue
 		}
 		for i := range l {
-			if d, ok := l[i].Args["data"].(trace.Args); ok && d["requestId"] != nil && !l[i].At.Before(e.At) {
+			if d, ok := l[i].Args["data"].(recording.Args); ok && d["requestId"] != nil && !l[i].At.Before(e.At) {
 				l[i].Process = e.Process
 			}
 		}
@@ -226,7 +226,7 @@ func settle(l []trace.Event) {
 // piece is about how many bytes of events one message has.
 const piece = 256 << 10
 
-func (t *tracing) tell(l []trace.Event) {
+func (t *tracing) tell(l []recording.Event) {
 	settle(l)
 	list := []any{}
 	size := 0
@@ -249,15 +249,15 @@ func (t *tracing) tell(l []trace.Event) {
 	name := func(what string, process, thread int, is string) {
 		add(map[string]any{"name": what, "cat": "__metadata", "ph": "M", "ts": 0, "pid": process, "tid": thread, "args": map[string]any{"name": is}})
 	}
-	name("process_name", trace.Browser, 0, "Browser")
-	name("thread_name", trace.Browser, trace.Main, "CrBrowserMain")
-	known := map[int]bool{trace.Browser: true}
+	name("process_name", recording.Browser, 0, "Browser")
+	name("thread_name", recording.Browser, recording.Main, "CrBrowserMain")
+	known := map[int]bool{recording.Browser: true}
 	for i := range l {
 		if n := l[i].Process; !known[n] {
 			known[n] = true
 			name("process_name", n, 0, "Renderer")
-			name("thread_name", n, trace.Main, "CrRendererMain")
-			name("thread_name", n, trace.Compositor, "Compositor")
+			name("thread_name", n, recording.Main, "CrRendererMain")
+			name("thread_name", n, recording.Compositor, "Compositor")
 		}
 	}
 	for i := range l {
@@ -266,10 +266,10 @@ func (t *tracing) tell(l []trace.Event) {
 	send()
 }
 
-func eventJSON(e *trace.Event) map[string]any {
+func eventJSON(e *recording.Event) map[string]any {
 	args := e.Args
 	if args == nil {
-		args = trace.Args{}
+		args = recording.Args{}
 	}
 	if shot, ok := args["snapshot"].(*image.YCbCr); ok {
 		var b bytes.Buffer
@@ -278,7 +278,7 @@ func eventJSON(e *trace.Event) map[string]any {
 		shown["snapshot"] = base64.StdEncoding.EncodeToString(b.Bytes())
 		args = shown
 	}
-	m := map[string]any{"name": e.Name, "cat": e.Cat, "ph": e.Ph, "ts": trace.Micros(e.At), "pid": e.Process, "tid": e.Thread, "args": args}
+	m := map[string]any{"name": e.Name, "cat": e.Cat, "ph": e.Ph, "ts": recording.Micros(e.At), "pid": e.Process, "tid": e.Thread, "args": args}
 	switch e.Ph {
 	case "X":
 		m["dur"] = e.Dur.Microseconds()
@@ -293,9 +293,9 @@ func eventJSON(e *trace.Event) map[string]any {
 
 // network records what the fetcher tells of, on any goroutine; Watch has it be one at a time.
 // settle says later which process the events are of.
-func (t *tracing) network(r *trace.Recorder, step any) {
-	add := func(name string, at time.Time, data trace.Args) {
-		r.Add(trace.Event{Name: name, Cat: trace.Timeline, Ph: "I", At: at, Thread: trace.Main, Args: trace.Args{"data": data}})
+func (t *tracing) network(r *recording.Recorder, step any) {
+	add := func(name string, at time.Time, data recording.Args) {
+		r.Add(recording.Event{Name: name, Cat: recording.Timeline, Ph: "I", At: at, Thread: recording.Main, Args: recording.Args{"data": data}})
 	}
 	switch s := step.(type) {
 	case *fetch.Sent:
@@ -306,13 +306,13 @@ func (t *tracing) network(r *trace.Recorder, step any) {
 		case "XHR", "Fetch", "EventSource":
 			by, kind = "script", "Other" // as in Chromium, unlike Network
 		}
-		data := trace.Args{"requestId": s.ID, "frame": r.Frame, "url": s.URL, "requestMethod": s.Method, "priority": priority(s), "resourceType": kind,
+		data := recording.Args{"requestId": s.ID, "frame": r.Frame, "url": s.URL, "requestMethod": s.Method, "priority": priority(s), "resourceType": kind,
 			"fetchPriorityHint": "auto", "isLinkPreload": false, "renderBlocking": blocking(s.Kind)}
 		if s.Kind == "document" {
-			add("ResourceWillSendRequest", s.At, trace.Args{"requestId": s.ID})
-			data["initiator"] = trace.Args{"type": "other"}
+			add("ResourceWillSendRequest", s.At, recording.Args{"requestId": s.ID})
+			data["initiator"] = recording.Args{"type": "other"}
 		} else {
-			data["initiator"] = trace.Args{"type": by, "url": s.From}
+			data["initiator"] = recording.Args{"type": by, "url": s.From}
 		}
 		add("ResourceSendRequest", s.At, data)
 	case *fetch.Answered:
@@ -321,27 +321,27 @@ func (t *tracing) network(r *trace.Recorder, step any) {
 			return
 		}
 		if s.Kept == "memory" {
-			add("ResourceMarkAsCached", s.At, trace.Args{"requestId": s.ID})
+			add("ResourceMarkAsCached", s.At, recording.Args{"requestId": s.ID})
 		}
 		kind, _, _ := strings.Cut(s.Header.Get("Content-Type"), ";")
-		data := trace.Args{"requestId": s.ID, "frame": r.Frame, "statusCode": s.Status, "mimeType": strings.ToLower(strings.TrimSpace(kind)), "encodedDataLength": 0,
+		data := recording.Args{"requestId": s.ID, "frame": r.Frame, "statusCode": s.Status, "mimeType": strings.ToLower(strings.TrimSpace(kind)), "encodedDataLength": 0,
 			"fromCache": s.Kept != "", "fromServiceWorker": false, "protocol": s.Protocol, "headers": pairs(s.Header, spelling(s.Protocol)),
 			"responseTime": float64(s.At.UnixMicro()) / 1000, "connectionId": 0, "connectionReused": false}
 		if s.Kept == "" {
 			wait := float64(s.At.Sub(q.At).Microseconds()) / 1000
-			data["timing"] = trace.Args{"requestTime": trace.Seconds(q.At), "proxyStart": -1, "proxyEnd": -1, "dnsStart": -1, "dnsEnd": -1, "connectStart": -1, "connectEnd": -1,
+			data["timing"] = recording.Args{"requestTime": recording.Seconds(q.At), "proxyStart": -1, "proxyEnd": -1, "dnsStart": -1, "dnsEnd": -1, "connectStart": -1, "connectEnd": -1,
 				"sslStart": -1, "sslEnd": -1, "workerStart": -1, "workerReady": -1, "sendStart": 0, "sendEnd": 0, "pushStart": 0, "pushEnd": 0,
 				"receiveHeadersStart": wait, "receiveHeadersEnd": wait}
 		}
 		add("ResourceReceiveResponse", s.At, data)
 	case *fetch.Came:
 		if t.sent[s.ID] != nil {
-			add("ResourceReceivedData", s.At, trace.Args{"requestId": s.ID, "frame": r.Frame, "encodedDataLength": s.Bytes})
+			add("ResourceReceivedData", s.At, recording.Args{"requestId": s.ID, "frame": r.Frame, "encodedDataLength": s.Bytes})
 		}
 	case *fetch.Ended:
 		if t.sent[s.ID] != nil {
 			delete(t.sent, s.ID)
-			add("ResourceFinish", s.At, trace.Args{"requestId": s.ID, "didFail": s.Err != nil, "encodedDataLength": s.WireBytes, "decodedBodyLength": len(s.Body), "finishTime": trace.Seconds(s.At)})
+			add("ResourceFinish", s.At, recording.Args{"requestId": s.ID, "didFail": s.Err != nil, "encodedDataLength": s.WireBytes, "decodedBodyLength": len(s.Body), "finishTime": recording.Seconds(s.At)})
 		}
 	}
 }
@@ -356,11 +356,11 @@ func blocking(kind string) string {
 	return "non_blocking"
 }
 
-func pairs(h http.Header, spell func(string) string) []trace.Args {
-	l := []trace.Args{}
+func pairs(h http.Header, spell func(string) string) []recording.Args {
+	l := []recording.Args{}
 	for name, values := range h {
 		for _, v := range values {
-			l = append(l, trace.Args{"name": spell(name), "value": v})
+			l = append(l, recording.Args{"name": spell(name), "value": v})
 		}
 	}
 	return l

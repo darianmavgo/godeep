@@ -121,8 +121,13 @@ type Config struct {
 	// ACIO is the device name of this port's USB4/Thunderbolt host router
 	// (drivers/apple/acio), "" if none: started for a USB4 or
 	// Thunderbolt partner, after the PHY is in USB4 mode.
-	ACIO  string
-	Keys  chan<- byte
+	ACIO string
+	// DPExt is the device name of the external DisplayPort coprocessor
+	// (drivers/apple/dcp's "dpext0"), "" if none, and ATCIndex is this port's
+	// ATC PHY index (0..2).
+	DPExt    string
+	ATCIndex uint32
+	Keys     chan<- byte
 	Names *xhci.Names // shared by every port
 	// USB 3: the Type-C PHY's "core" and "axi2af" windows and m1n1's
 	// tunables. Without tunables the port runs USB 2 only.
@@ -405,6 +410,7 @@ func run(ctx context.Context, d *dev.Device, regs func(uint64) mmio.Regs, c Conf
 		mode := "host, USB 2"
 		usb3 := false
 		var router tbtRouter // non-nil while this port's host router runs
+		var dpExt dpAltMode  // non-nil while DisplayPort Alt-Mode is attached
 		tbt := usb4.ModeNone
 		if bus != nil && c.ACIO != "" && phy3 != nil {
 			var info uint32
@@ -418,6 +424,23 @@ func run(ctx context.Context, d *dev.Device, regs func(uint64) mmio.Regs, c Conf
 					tbt = usb4.ModeNone
 				} else {
 					mode = "host, " + tbt.String() + " via " + c.ACIO + " (devices behind it not enumerated yet)"
+				}
+			}
+		}
+		if tbt == usb4.ModeNone && bus != nil && c.DPExt != "" {
+			if dsBytes, err := bus.ReadReg(ctx, c.HPM, usb4.CD321xDataStatus, 4); err == nil && len(dsBytes) >= 4 {
+				ds := binary.LittleEndian.Uint32(dsBytes)
+				if dpConn, _, pinAssign := usb4.DPStatus(ds); dpConn {
+					lanes := 2
+					if pinAssign == 1 || pinAssign == 3 { // Pin C/E: 4 DP lanes
+						lanes = 4
+					}
+					if dp, derr := attachDPExt(ctx, d, c.DPExt, c.ATCIndex, lanes, flipped); derr != nil {
+						d.Logf("DP Alt-Mode on %s: %v", c.DPExt, derr)
+					} else {
+						dpExt = dp
+						mode = fmt.Sprintf("host, USB-C DP (%d lanes) via %s", lanes, c.DPExt)
+					}
 				}
 			}
 		}
@@ -456,6 +479,13 @@ func run(ctx context.Context, d *dev.Device, regs func(uint64) mmio.Regs, c Conf
 				}})
 		}
 		cancel()
+		if dpExt != nil {
+			sctx, scancel := context.WithTimeout(context.Background(), 5*time.Second)
+			if derr := dpExt.Detach(sctx, c.ATCIndex); derr != nil {
+				d.Logf("detaching %s: %v", c.DPExt, derr)
+			}
+			scancel()
+		}
 		if router != nil {
 			// The router goes first: its blocks vanish from the bus
 			// with the PHY (apple.c's ordering rule).
@@ -497,6 +527,27 @@ func run(ctx context.Context, d *dev.Device, regs func(uint64) mmio.Regs, c Conf
 // tbtRouter is the part of acio.Host the port uses.
 type tbtRouter interface {
 	SetCable(ctx context.Context, info uint32) error
+}
+
+// dpAltMode is the part of dcp.USBCDP the port uses for DisplayPort Alt-Mode.
+type dpAltMode interface {
+	Attach(ctx context.Context, atc uint32, lanes int, flipped bool) error
+	Detach(ctx context.Context, atc uint32) error
+}
+
+func attachDPExt(ctx context.Context, d *dev.Device, name string, atc uint32, lanes int, flipped bool) (dpAltMode, error) {
+	v, err := d.Lookup(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	dp, ok := v.(dpAltMode)
+	if !ok {
+		return nil, fmt.Errorf("%s is not a DisplayPort coprocessor (%T)", name, v)
+	}
+	if err := dp.Attach(ctx, atc, lanes, flipped); err != nil {
+		return nil, err
+	}
+	return dp, nil
 }
 
 // cableInfo reads what the CD321x knows about a USB4 or Thunderbolt

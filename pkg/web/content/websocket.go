@@ -240,7 +240,7 @@ func (p *Page) openSocket(id int, address string, protocols []string) {
 // socketFails says why s doesn't go on, as WebSocketChannelImpl::Fail.
 func (p *Page) socketFails(s *socket, level, reason string) {
 	p.tellSocket(SocketEvent{Kind: "error", Socket: s.number, Text: reason})
-	p.AddConsole(level, fmt.Sprintf("WebSocket connection to '%s' failed: %s", s.address, reason))
+	p.AddNote(FromNetwork, level, fmt.Sprintf("WebSocket connection to '%s' failed: %s", s.address, reason))
 }
 
 // socketFailure is what Chromium says of err, which kept a socket from opening.

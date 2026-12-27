@@ -117,6 +117,13 @@ func (p *Page) ScrollOffset(n *dom.Node) (x, y float64) {
 	return b.Scrolled[0], b.Scrolled[1]
 }
 
+// CanScroll reports whether n has a layout box that is a scroll container
+// (overflow other than visible/clip).
+func (p *Page) CanScroll(n *dom.Node) bool {
+	b := p.boxIndex().Box(n)
+	return b != nil && b.Scrolls()
+}
+
 // ScrollWindow is ScrollTo for a script: the window follows.
 func (p *Page) ScrollWindow(x, y float64) {
 	p.StopGlide(nil)

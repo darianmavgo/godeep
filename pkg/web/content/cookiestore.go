@@ -11,6 +11,18 @@ import (
 	"godeep/pkg/web/cookies"
 )
 
+// cookiesBlocked reports whether site_permission.cookies or a per-site rule
+// blocks cookie access for p.
+func (p *Page) cookiesBlocked() bool {
+	switch p.asks.told(Cookies) {
+	case "denied":
+		return true
+	case "granted":
+		return false
+	}
+	return p.fetcher != nil && p.fetcher.Mode().Get("site_permission.cookies") == "block"
+}
+
 // readableCookies are those that the page's scripts can read, or that a
 // service worker can at the address at, as JSON.
 func (p *Page) readableCookies(at string) string {
@@ -21,7 +33,7 @@ func (p *Page) readableCookies(at string) string {
 			return "[]"
 		}
 	}
-	if p.opaque || p.fetcher == nil || p.fetcher.Cookies == nil {
+	if p.opaque || p.cookiesBlocked() || p.fetcher == nil || p.fetcher.Cookies == nil {
 		return "[]"
 	}
 	all := p.fetcher.Cookies.Readable(u, p.partition(u))
@@ -40,7 +52,7 @@ func (p *Page) storeCookie(description string) any {
 		Partitioned                         bool
 	}
 	u := p.cookieURL()
-	if err := json.Unmarshal([]byte(description), &v); err != nil || u == nil || p.opaque || p.fetcher == nil || p.fetcher.Cookies == nil {
+	if err := json.Unmarshal([]byte(description), &v); err != nil || u == nil || p.opaque || p.cookiesBlocked() || p.fetcher == nil || p.fetcher.Cookies == nil {
 		return false
 	}
 	c := &http.Cookie{Name: v.Name, Value: v.Value, Domain: v.Domain, Path: v.Path, Secure: true, Partitioned: v.Partitioned,
@@ -63,7 +75,7 @@ func (p *Page) storeCookie(description string) any {
 // watchCookies has the page's scripts told when a cookie of theirs changes.
 func (p *Page) watchCookies() {
 	u := p.cookieURL()
-	if p.unwatchCookies != nil || u == nil || p.opaque || p.fetcher == nil || p.fetcher.Cookies == nil {
+	if p.unwatchCookies != nil || u == nil || p.opaque || p.cookiesBlocked() || p.fetcher == nil || p.fetcher.Cookies == nil {
 		return
 	}
 	p.unwatchCookies = p.fetcher.Cookies.Watch(p.partition(u), func(_ string, readable func(*url.URL) bool) bool { return readable(u) }, func(c cookies.Change) {

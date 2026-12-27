@@ -11,7 +11,20 @@ type ScopeInfo struct {
 	Func   bool    // var declarations of a direct eval go here
 	Params bool    // holds parameters, which such a var may not redeclare
 	Lex    []bool  // let, const or class: conflicts with a var of an eval
+	Kind   ScopeKind
+	Of     string // the name of the function it is in, for tools
 }
+
+// ScopeKind is what makes a scope, for tools.
+type ScopeKind uint8
+
+const (
+	BlockScope ScopeKind = iota
+	FunctionScope
+	CatchScope
+	ModuleScope
+	EvalScope
+)
 
 // Env is one frame of the scope chain: the variables of a scope that closures
 // or eval can reach.
@@ -85,6 +98,7 @@ func (e *Env) At(depth int32) *Env {
 type Cell struct {
 	V     Value // KindHole before initialization
 	Const bool
+	Repl  bool // of a script typed at a console: the next one may declare it again
 }
 
 // Ref returns the value that stands for the variable at p of another module.

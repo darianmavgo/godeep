@@ -10,13 +10,14 @@ import (
 	"godeep/pkg/h26x"
 )
 
-// Writer gathers an H.264 video with AAC sound and writes it the way
+// Writer gathers an H.264 or HEVC video with AAC sound and writes it the way
 // YouTube asks for uploads: the index in front (a player can start before
 // it has the whole file), no edit lists, BT.709 colors. The samples stay in
 // memory until WriteTo.
 type Writer struct {
 	width, height int
-	sps, pps      []byte
+	hevc          bool
+	vps, sps, pps []byte
 	video         []written
 	soundConfig   []byte
 	rate          int
@@ -35,8 +36,13 @@ type written struct {
 // rate.
 const videoScale = 90000
 
-// NewWriter starts a file with a video of this size.
+// NewWriter starts a file with an H.264 video of this size.
 func NewWriter(width, height int) *Writer { return &Writer{width: width, height: height} }
+
+// NewHEVCWriter starts a file with an HEVC (hvc1) video of this size.
+func NewHEVCWriter(width, height int) *Writer {
+	return &Writer{width: width, height: height, hevc: true}
+}
 
 // Sound adds an AAC track: its AudioSpecificConfig, and how many samples a
 // frame has.
@@ -49,28 +55,59 @@ func (w *Writer) Sound(config []byte, rate, channels, perFrame int) {
 func (w *Writer) Picture(stream []byte, at time.Duration) error {
 	s := written{at: at}
 	for _, u := range h26x.Split(stream) {
-		switch u[0] & 31 {
-		case 7:
-			if w.sps == nil {
-				w.sps = append([]byte(nil), u...)
+		if w.hevc {
+			if len(u) < 2 {
+				continue
 			}
-			continue
-		case 8:
-			if w.pps == nil {
-				w.pps = append([]byte(nil), u...)
+			switch (u[0] >> 1) & 0x3f {
+			case 32: // VPS
+				if w.vps == nil {
+					w.vps = append([]byte(nil), u...)
+				}
+				continue
+			case 33: // SPS
+				if w.sps == nil {
+					w.sps = append([]byte(nil), u...)
+				}
+				continue
+			case 34: // PPS
+				if w.pps == nil {
+					w.pps = append([]byte(nil), u...)
+				}
+				continue
+			case 35: // AUD
+				continue
+			case 19, 20, 21: // IDR_W_RADL, IDR_N_LP, CRA_NUT
+				s.key = true
 			}
-			continue
-		case 9: // a delimiter, which MP4 does without
-			continue
-		case 5:
-			s.key = true
+		} else {
+			switch u[0] & 31 {
+			case 7:
+				if w.sps == nil {
+					w.sps = append([]byte(nil), u...)
+				}
+				continue
+			case 8:
+				if w.pps == nil {
+					w.pps = append([]byte(nil), u...)
+				}
+				continue
+			case 9: // a delimiter, which MP4 does without
+				continue
+			case 5:
+				s.key = true
+			}
 		}
 		s.data = append(binary.BigEndian.AppendUint32(s.data, uint32(len(u))), u...)
+	}
+	missingSets := !s.key || len(w.sps) < 4 || w.pps == nil
+	if w.hevc {
+		missingSets = !s.key || len(w.vps) == 0 || len(w.sps) == 0 || len(w.pps) == 0
 	}
 	switch n := len(w.video); {
 	case len(s.data) == 0:
 		return errors.New("mp4: a picture without a slice")
-	case n == 0 && (!s.key || len(w.sps) < 4 || w.pps == nil):
+	case n == 0 && missingSets:
 		return errors.New("mp4: a video begins with a key picture and its parameter sets")
 	case n == 0 && at != 0:
 		return errors.New("mp4: a video begins at 0")
@@ -187,7 +224,11 @@ func (w *Writer) WriteTo(to io.Writer) (int64, error) {
 	chunks := w.chunks()
 	last := chunks[len(chunks)-1]
 	data := last.start + last.size
-	head := atom("ftyp", []byte("isom"), be32(0x200), []byte("isomiso2avc1mp41"))
+	brands := "isomiso2avc1mp41"
+	if w.hevc {
+		brands = "isomiso2hvc1mp41"
+	}
+	head := atom("ftyp", []byte("isom"), be32(0x200), []byte(brands))
 	// The index says where the samples are, which depends on its size, which
 	// doesn't depend on what it says.
 	size := int64(len(head)) + int64(len(w.index(chunks, 0))) + 8
@@ -309,6 +350,44 @@ func (w *Writer) track(sound bool, chunks []chunk, base int64, length uint32) []
 }
 
 func (w *Writer) videoEntry() []byte {
+	if w.hevc {
+		level := byte(120)
+		if len(w.vps) >= 16 {
+			level = w.vps[15]
+		}
+		config := []byte{
+			1,                // configurationVersion
+			0x01,             // general_profile_space=0, tier=0, profile_idc=1 (Main)
+			0x60, 0x00, 0x00, 0x00, // general_profile_compatibility_flags
+			0x90, 0, 0, 0, 0, 0, // general_constraint_indicator_flags
+			level,            // general_level_idc
+			0xf0, 0x00,       // min_spatial_segmentation_idc
+			0xfc,             // parallelismType
+			0xfd,             // chroma_format_idc = 1 (4:2:0)
+			0xf8,             // bit_depth_luma_minus8 = 0
+			0xf8,             // bit_depth_chroma_minus8 = 0
+			0x00, 0x00,       // avgFrameRate
+			0x0f,             // lengthSizeMinusOne = 3 (4-byte lengths)
+			0x03,             // numOfArrays = 3 (VPS, SPS, PPS)
+		}
+		for _, a := range []struct {
+			kind byte
+			nal  []byte
+		}{
+			{0x80 | 32, w.vps},
+			{0x80 | 33, w.sps},
+			{0x80 | 34, w.pps},
+		} {
+			config = append(config, a.kind)
+			config = append(config, be16(1, uint16(len(a.nal)))...)
+			config = append(config, a.nal...)
+		}
+		return atom("hvc1", make([]byte, 6), be16(1), make([]byte, 16),
+			be16(uint16(w.width), uint16(w.height)), be32(72<<16, 72<<16, 0), be16(1), make([]byte, 32), be16(24, 0xffff),
+			atom("hvcC", config),
+			atom("colr", []byte("nclx"), be16(1, 1, 1), []byte{0}), // BT.709, video range
+			atom("pasp", be32(1, 1)))
+	}
 	config := []byte{1, w.sps[1], w.sps[2], w.sps[3], 0xff, 0xe1}
 	config = append(append(config, be16(uint16(len(w.sps)))...), w.sps...)
 	config = append(append(append(config, 1), be16(uint16(len(w.pps)))...), w.pps...)

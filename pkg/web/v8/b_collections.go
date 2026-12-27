@@ -7,6 +7,9 @@ import (
 	"godeep/pkg/web/v8/value"
 )
 
+// weakRef is the Data of a WeakRef.
+type weakRef struct{ to value.Weak }
+
 type collIter struct {
 	it   *value.MapIter
 	kind iterKind
@@ -582,9 +585,6 @@ func (iso *Isolate) installCollections() {
 	})
 	iso.tag(frp, "FinalizationRegistry")
 }
-
-// weakRef is the state of a WeakRef.
-type weakRef struct{ to value.Weak }
 
 // Weakly is for the Memory panel.
 func (r *weakRef) Weakly() V { return r.to.Value() }

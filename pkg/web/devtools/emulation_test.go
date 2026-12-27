@@ -10,14 +10,14 @@ import (
 	"time"
 )
 
-func (c *client) must(method, params string) {
+func (c *talker) must(method, params string) {
 	c.t.Helper()
 	if got := c.ask(method, params); got != "{}" {
 		c.t.Errorf("%s: %s", method, got)
 	}
 }
 
-func (c *client) evals(js, want string) {
+func (c *talker) evals(js, want string) {
 	c.t.Helper()
 	if got := c.eval("String(" + js + ")"); got != want {
 		c.t.Errorf("%s is %q, not %q", js, got, want)
@@ -36,7 +36,7 @@ func TestEmulatedSizes(t *testing.T) {
 		"/wide": `<!DOCTYPE html><meta name="viewport" content="width=device-width"><body style="margin:0"><script></script><div style="width:780px;height:10px">`,
 	})
 	b := newTab(t, at+"/")
-	c := newClient(t, b)
+	c := newTalker(t, b)
 	c.evals(size, "800,600,800,1")
 	if _, _, ok := b.page.ViewSize(); ok || b.page.ShownScale(2) != 2 {
 		t.Error("the page is on a device already")
@@ -78,7 +78,7 @@ func TestEmulatedSizes(t *testing.T) {
 func TestEmulatedMedia(t *testing.T) {
 	at := site(t, map[string]string{"/": `<style>p { color: red } @media print { p { color: blue } } @media (prefers-color-scheme: dark) { p { background: lime } }</style><p>One<script></script>`})
 	b := newTab(t, at+"/")
-	c := newClient(t, b)
+	c := newTalker(t, b)
 	const looks = `(({color, backgroundColor}) => color + backgroundColor)(getComputedStyle(document.querySelector("p")))`
 	c.evals(looks, "rgb(255, 0, 0)rgba(0, 0, 0, 0)")
 	c.must("Emulation.setEmulatedMedia", `{"media":"print","features":[{"name":"prefers-color-scheme","value":"dark"},{"name":"prefers-contrast","value":"nonsense"},{"name":"color-gamut","value":"p3"}]}`)
@@ -104,7 +104,7 @@ func TestEmulatedIdentity(t *testing.T) {
 	}))
 	defer s.Close()
 	b := newTab(t, s.URL+"/")
-	c := newClient(t, b)
+	c := newTalker(t, b)
 	own := c.eval("navigator.userAgent")
 	c.must("Emulation.setUserAgentOverride", `{"userAgent":"Phone/1","acceptLanguage":"fr-FR,fr,de","platform":"Linux armv81",
 		"userAgentMetadata":{"brands":[{"brand":"Ph\"one","version":"1"}],"platform":"Android","platformVersion":"15","architecture":"","model":"P1","mobile":true}}`)
@@ -136,7 +136,7 @@ func TestEmulatedIdentity(t *testing.T) {
 // TestEmulationErrors has what Chromium says of what can't be.
 func TestEmulationErrors(t *testing.T) {
 	b := newTab(t, site(t, map[string]string{"/": "<p>One<script></script>"})+"/")
-	c := newClient(t, b)
+	c := newTalker(t, b)
 	m := func(more string) string {
 		return `{"width":1,"height":1,"deviceScaleFactor":1,"mobile":false` + more + `}`
 	}
@@ -179,7 +179,7 @@ for (const n of ["pointerover","pointerenter","pointerdown","pointermove","point
 	document.addEventListener(n, (e) => { if (e.target.id) log.push(n + (e.pointerType ? "/" + e.pointerType + e.button + e.buttons + "p" + e.pressure + "w" + e.width : "") + (e.touches ? "/" + e.touches.length + e.targetTouches.length + e.changedTouches.length + "," + e.changedTouches[0].clientY + (e.cancelable ? "C" : "") : "")); }, {capture: true, passive: false});
 const said = () => log.splice(0).join(" ");</script>`})
 	b := newTab(t, at+"/")
-	c := newClient(t, b)
+	c := newTalker(t, b)
 	c.must("Emulation.setDeviceMetricsOverride", `{"width":390,"height":844,"deviceScaleFactor":1,"mobile":true}`)
 	c.must("Emulation.setTouchEmulationEnabled", `{"enabled":true}`)
 	c.must("Emulation.setEmitTouchEventsForMouse", `{"enabled":true,"configuration":"mobile"}`)
@@ -229,7 +229,7 @@ const said = () => log.splice(0).join(" ");</script>`})
 
 func TestEmulatedPlace(t *testing.T) {
 	b := newTab(t, site(t, map[string]string{"/": "<p>One<script></script>"})+"/")
-	c := newClient(t, b)
+	c := newTalker(t, b)
 	const now = `[new Date(0).getHours(), new Date(0).getTimezoneOffset(), Intl.DateTimeFormat().resolvedOptions().timeZone, new Date(0).toString()]`
 	own, ownNumber := c.eval("String("+now+")"), c.eval("(1234.5).toLocaleString()")
 	c.must("Emulation.setTimezoneOverride", `{"timezoneId":"Asia/Tokyo"}`)
@@ -256,7 +256,7 @@ func TestEmulatedPlace(t *testing.T) {
 
 func TestSlowProcessor(t *testing.T) {
 	b := newTab(t, site(t, map[string]string{"/": "<p>One<script></script>"})+"/")
-	c := newClient(t, b)
+	c := newTalker(t, b)
 	const work = `(setTimeout(() => { const end = performance.now() + 30; while (performance.now() < end); globalThis.done = true; }), 1)`
 	takes := func() time.Duration {
 		c.eval("globalThis.done = false, " + work)
@@ -276,7 +276,7 @@ func TestSlowProcessor(t *testing.T) {
 // A device without a size has that of the window, also when that changes.
 func TestDeviceInWindow(t *testing.T) {
 	b := newTab(t, site(t, map[string]string{"/": `<!DOCTYPE html><meta name=viewport content="width=device-width"><p>x</p><script>var n = 0; onresize = () => n++</script>`})+"/")
-	c := newClient(t, b)
+	c := newTalker(t, b)
 	c.must("Emulation.setDeviceMetricsOverride", `{"width":0,"height":0,"deviceScaleFactor":2,"mobile":true}`)
 	size := `innerWidth + " " + innerHeight + " " + document.documentElement.clientWidth`
 	c.evals(size, "800 600 800")

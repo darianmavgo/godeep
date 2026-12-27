@@ -43,3 +43,18 @@ func TestNitsToDAC(t *testing.T) {
 		t.Errorf("140 nits: %#x outside part 2", d)
 	}
 }
+
+func TestSwapSubmitReqMinBrightness(t *testing.T) {
+	// Without SetBrightness and with Brightness==0, backlight fields stay zero.
+	plain := SwapSubmitReq(Swap{})
+	if le.Uint64(plain[swBLUnk:]) != 0 || plain[swBLPower] != 0 {
+		t.Fatalf("plain swap unexpectedly set backlight: unk=%d power=%#x", le.Uint64(plain[swBLUnk:]), plain[swBLPower])
+	}
+	// With SetBrightness=true and Brightness=NitsToDAC(0)==0, backlight fields
+	// MUST be encoded so DCP actually drops the backlight to minimum.
+	minReq := SwapSubmitReq(Swap{Brightness: NitsToDAC(0), SetBrightness: true})
+	if le.Uint64(minReq[swBLUnk:]) != 1 || le.Uint32(minReq[swBLValue:]) != 0 || minReq[swBLPower] != 0x40 {
+		t.Fatalf("min brightness swap not encoded: unk=%d val=%#x power=%#x",
+			le.Uint64(minReq[swBLUnk:]), le.Uint32(minReq[swBLValue:]), minReq[swBLPower])
+	}
+}

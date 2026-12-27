@@ -13,7 +13,7 @@ func (iso *Isolate) installProxy() {
 		}
 		o := iso.newObj(nil)
 		o.Exotic = true
-		o.Data = &value.JSProxy{Target: t, Handler: h, Callable: t.IsCallable(), Ctor: t.IsConstructor()}
+		o.Data = &value.JSProxy{Target: t, Handler: h, Callable: t.IsCallable(), Ctor: t.IsConstructor(), Host: iso.FromHost()}
 		return value.FromObject(o), nil
 	}
 	c := iso.ctor("Proxy", 2, nil, nil, func(_ Ctx, _ V, a []V) (V, error) { return mk(a) }).Own(iso.shapes)

@@ -13,6 +13,7 @@
   const g = globalThis;
   const _int = g.__internal;
   const define = _int.__define;
+  const host = g.__host;
   const own = Object.prototype.hasOwnProperty;
   const engineGlobals = _int.__engineGlobals || new Set();
   delete _int.__engineGlobals;
@@ -130,6 +131,16 @@
 
   // ---- Notification ---------------------------------------------------------
   if (typeof g.Notification !== "function" && typeof g.EventTarget === "function") {
+    const notifReqs = new Map();
+    let notifReqID = 0;
+    define(_int, "__notificationPermissionResult", (id, answer) => {
+      const entry = notifReqs.get(id);
+      if (!entry) return;
+      notifReqs.delete(id);
+      const [resolve, cb] = entry;
+      if (typeof cb === "function") queueMicrotask(() => cb(answer));
+      resolve(answer);
+    });
     class Notification extends EventTarget {
       constructor(title, options = {}) {
         super();
@@ -140,17 +151,48 @@
         this.silent = options.silent ?? null;
         this.requireInteraction = !!options.requireInteraction;
         this.onclick = this.onshow = this.onerror = this.onclose = null;
-        // Permission is never granted here, so the notification fails at once.
+        const allowed = Notification.permission === "granted" &&
+          (typeof host !== "function" || !!host("notificationShow", this.title, this.body));
         queueMicrotask(() => {
-          const e = new Event("error");
-          if (typeof this.onerror === "function") this.onerror(e);
+          const kind = allowed ? "show" : "error";
+          const e = new Event(kind);
+          const handler = allowed ? this.onshow : this.onerror;
+          if (typeof handler === "function") handler.call(this, e);
           _int.__dispatchTo(this, e);
         });
       }
       close() {}
-      static get permission() { return _int.__insecure ? "denied" : "default"; }
+      static get permission() {
+        if (_int.__insecure) return "denied";
+        if (typeof host === "function") {
+          const st = host("permissionState", "notifications");
+          if (st === "granted" || st === "denied") return st;
+        }
+        return "default";
+      }
       static get maxActions() { return 2; }
       static requestPermission(cb) {
+        if (_int.__insecure) {
+          if (typeof cb === "function") queueMicrotask(() => cb("denied"));
+          return Promise.resolve("denied");
+        }
+        if (typeof host === "function") {
+          const cur = Notification.permission;
+          if (cur === "granted" || cur === "denied") {
+            if (typeof cb === "function") queueMicrotask(() => cb(cur));
+            return Promise.resolve(cur);
+          }
+          return new Promise((resolve) => {
+            const id = ++notifReqID;
+            notifReqs.set(id, [resolve, cb]);
+            if (host("notificationRequest", id) !== true) {
+              notifReqs.delete(id);
+              const answer = Notification.permission;
+              if (typeof cb === "function") queueMicrotask(() => cb(answer));
+              resolve(answer);
+            }
+          });
+        }
         const answer = Notification.permission;
         if (typeof cb === "function") queueMicrotask(() => cb(answer));
         return Promise.resolve(answer);

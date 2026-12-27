@@ -58,11 +58,16 @@ func (w *Tab) innerMoved(gtx layout.Context, part image.Rectangle) {
 // infinite dy goes to the end.
 func (w *Tab) keyScroll(gtx layout.Context, dy float64) {
 	ws := &w.web
-	if ws.page != nil && ws.inner.keys != nil {
-		if part, took := ws.page.ScrollFrom(ws.inner.keys, dy, math.IsInf(dy, 0)); took {
-			w.innerMoved(gtx, part)
-			ws.inner.going, ws.inner.last = true, gtx.Now
-			return
+	if ws.page != nil {
+		for i, start := range [...]*dom.Node{ws.focused, ws.inner.keys} {
+			if start == nil || (i == 1 && start == ws.focused) {
+				continue
+			}
+			if part, took := ws.page.ScrollFrom(start, dy, math.IsInf(dy, 0)); took {
+				w.innerMoved(gtx, part)
+				ws.inner.going, ws.inner.last = true, gtx.Now
+				return
+			}
 		}
 	}
 	switch {
