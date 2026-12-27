@@ -240,7 +240,7 @@ func (p *Page) choosePicture(n *dom.Node) string {
 				continue
 			}
 			typ, _, _ := strings.Cut(strings.ToLower(s.Get("type")), ";")
-			if typ = strings.TrimSpace(typ); typ != "" && !imageTypes[typ] {
+			if typ = strings.TrimSpace(typ); typ != "" && !p.canShow(typ) {
 				continue
 			}
 			if all := parseSrcset(s.Get("srcset")); len(all) > 0 {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -50,6 +51,11 @@ type Emulation struct {
 	Focus     bool   // the page has the focus and is in front, whatever the window says
 	NoBars    bool   // there are no scroll bars, neither in the page nor of the window
 	NoCookies bool   // document.cookie knows none
+
+	Insets    map[string]string // the edges that something covers, by their names for env()
+	TextScale float64           // how much larger the person has text in all programs; 0: as it is
+	NoImages  []string          // types of pictures that it can't show, such as "image/avif"
+	Tier      string            // how fast it is: navigator.cpuPerformance
 }
 
 // Place is somewhere on Earth, or with Unknown nowhere. What isn't said is nil.
@@ -240,6 +246,10 @@ func (p *Page) emulates(e *Emulation) {
 	}
 	p.emu = emulated{Emulation: e, media: e.media(), own: own}
 	p.display = Display{}
+	p.noImages.Store(nil)
+	if e != nil && len(e.NoImages) > 0 {
+		p.noImages.Store(&e.NoImages)
+	}
 	p.shownAs.Store(nil)
 	if p.pinch = (pinch{}); own == 0 {
 		p.spot = spot{}
@@ -396,6 +406,9 @@ func (p *Page) deviceForScripts() string {
 		return ""
 	}
 	out := map[string]any{"touch": e.Touch, "mobile": e.Metrics && e.Mobile, "cpus": e.CPUs, "platform": e.Platform, "noCookies": e.NoCookies}
+	if at := slices.Index(tiers, e.Tier); at >= 0 {
+		out["tier"] = at
+	}
 	if e.Metrics && e.Orientation != "" {
 		out["orientation"], out["angle"] = e.Orientation, e.Angle
 	}

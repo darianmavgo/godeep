@@ -775,6 +775,10 @@ func (a *styles) trackNode(c *Call) (any, error) {
 
 // restyled is called in the middle of finding the styles of p.
 func (a *styles) restyled(p *content.Page) {
+	if now := p.SeeScreen(); now != a.screens[p] {
+		a.screens[p] = now
+		a.s.Event("CSS.mediaQueryResultChanged", obj{})
+	}
 	if a.told != 0 {
 		if n := a.nodes().Node(a.told); n != nil && a.nodes().Page(n) == p {
 			now, fresh := p.SeeStyle(n, a.toldSeen)

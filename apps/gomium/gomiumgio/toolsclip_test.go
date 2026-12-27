@@ -56,3 +56,25 @@ func TestToolsDrawerMoves(t *testing.T) {
 		t.Errorf("the console's list is %s pixels high (%v)", got, err)
 	}
 }
+
+// "Focus page" in the command menu gives the keyboard back to the page.
+func TestToolsFocusPage(t *testing.T) {
+	r := openWith(t, settings.Open(memfs.New("GODEEPDATA")), "data:text/html,<title>A</title><body>x")
+	r.press(key.NameF12, 0)
+	r.toolsSay("Elements", "Styles")
+	r.frame(50*time.Millisecond, r.win.Frame)
+	r.frame(50*time.Millisecond, r.win.Frame)
+	if r.router.Source().Focused(&r.win.tab().web.viewTag) {
+		t.Fatal("the page has the keyboard beside new tools")
+	}
+	js := `import("./ui/legacy/legacy.js").then((u) => u.ActionRegistry.ActionRegistry.instance().getAction("inspector-main.focus-debuggee").execute()); 0`
+	if _, _, err := r.win.tab().tools.tab.WebPage().Runtime.EvalText(js, "test"); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(5 * time.Second); !r.router.Source().Focused(&r.win.tab().web.viewTag); {
+		if time.Now().After(end) {
+			t.Fatal("the page doesn't have the keyboard")
+		}
+		r.frame(16*time.Millisecond, r.win.Frame)
+	}
+}

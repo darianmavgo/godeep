@@ -761,12 +761,5 @@ func (a *styles) longhands(c *Call) (any, error) {
 }
 
 func (a *styles) environment(*Call) (any, error) {
-	v := obj{"preferred-text-scale": "1"}
-	for _, n := range []string{"bottom", "height", "left", "right", "top", "width"} {
-		v["keyboard-inset-"+n] = "0px"
-	}
-	for _, n := range []string{"bottom", "left", "right", "top"} {
-		v["safe-area-inset-"+n], v["safe-area-max-inset-"+n] = "0px", "0px"
-	}
-	return obj{"environmentVariables": v}, nil
+	return obj{"environmentVariables": a.s.Page().Env()}, nil
 }

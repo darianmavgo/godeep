@@ -28,6 +28,7 @@ type styles struct {
 	p        *content.Page // of the command's node, or the tab's
 	stops    []func()
 	heard    map[*content.Page]bool
+	screens  map[*content.Page]content.ScreenSeen // what the client knows of
 	count    int
 	sheets   []*openSheet // the strongest last
 	by       map[any]*openSheet
@@ -157,6 +158,7 @@ func (a *styles) clear() {
 	if a.track { // goes on in the next page
 		a.used = map[*css.SourceRule]bool{}
 	}
+	a.screens = map[*content.Page]content.ScreenSeen{}
 	a.by, a.named = map[any]*openSheet{}, map[string]*openSheet{}
 	a.inline, a.inlines = map[string]*dom.Node{}, map[*dom.Node]string{}
 	a.told, a.toldSeen, a.telling, a.looks = 0, content.StyleSeen{}, false, false
@@ -195,6 +197,7 @@ func (a *styles) watch() { a.sync() }
 func (a *styles) hear(p *content.Page) {
 	tab := a.s.page
 	a.heard[p] = true
+	a.screens[p] = p.SeeScreen()
 	a.stops = append(a.stops, p.WatchStyled(func() { a.restyled(p) }))
 	a.stops = append(a.stops, p.WatchSheets(func() { // in the middle of finding the styles
 		if a.due {

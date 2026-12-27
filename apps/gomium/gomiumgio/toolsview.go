@@ -201,12 +201,20 @@ func (t *toolsView) Reload(anew bool) {
 }
 
 // Front is devtools.Fronter's.
-func (t *toolsView) Front() {
-	t.tell(func(layout.Context) {
+func (t *toolsView) Front() { t.toFront(false) }
+
+// Focus is devtools.Focuser's.
+func (t *toolsView) Focus() { t.toFront(true) }
+
+func (t *toolsView) toFront(focus bool) {
+	t.tell(func(gtx layout.Context) {
 		w := t.of.win
 		w.selectTab(slices.Index(w.tabs, t.of))
 		if w.opt.Raise != nil {
 			w.opt.Raise()
+		}
+		if focus {
+			gtx.Execute(key.FocusCmd{Tag: &t.of.web.viewTag})
 		}
 	})
 }

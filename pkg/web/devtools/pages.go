@@ -40,6 +40,7 @@ func newPageMore(s *Session) Part {
 		"captureScreenshot":                   p.picture,
 		"addScriptToEvaluateOnNewDocument":    p.add,
 		"removeScriptToEvaluateOnNewDocument": p.remove,
+		"bringToFront":                        p.front,
 		"createIsolatedWorld":                 func(c *Call) (any, error) { return p.s.run.isolated(c) },
 	}}
 }
@@ -49,6 +50,13 @@ func newPageMore(s *Session) Part {
 var kinds = map[string][2]string{
 	"document": {"Document", "text/html"}, "script": {"Script", "text/javascript"}, "stylesheet": {"Stylesheet", "text/css"},
 	"image": {"Image", "image/png"}, "font": {"Font", "font/woff2"},
+}
+
+func (p *pageMore) front(*Call) (any, error) {
+	if f, ok := p.s.target.(Focuser); ok {
+		f.Focus()
+	}
+	return nil, nil
 }
 
 func (p *pageMore) tree(*Call) (any, error) {

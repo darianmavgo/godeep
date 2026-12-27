@@ -157,7 +157,7 @@ func (p *Page) usable(n *dom.Node) bool {
 	}
 	switch strings.ToLower(n.Get("as")) {
 	case "image":
-		return imageTypes[t]
+		return p.canShow(t)
 	case "script":
 		return javaScript(t)
 	case "style":
