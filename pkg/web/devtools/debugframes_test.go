@@ -25,9 +25,7 @@ func TestDebuggerInFrames(t *testing.T) {
 		}
 		p.got = append(p.got, x)
 	})
-	for range 20 {
-		b.tick()
-	}
+	(&own{t: t, b: b}).settle(0) // until the frame is there
 	p.call("Runtime.enable", "")
 	p.call("Debugger.enable", "")
 	p.call("Debugger.setAsyncCallStackDepth", `{"maxDepth":4}`)
@@ -51,7 +49,7 @@ func TestDebuggerInFrames(t *testing.T) {
 	if got := at(p.eval("ask()", ""), "result.value"); got != 42.0 {
 		t.Errorf("ask gives %v", got)
 	}
-	if got := strings.Join(seen, "; "); got != "twice:2" {
+	if got := strings.Join(seen, "; "); got != "twice:2 ask:1 :0" {
 		t.Errorf("stopped at %q", got)
 	}
 	sum := func(n int) any {

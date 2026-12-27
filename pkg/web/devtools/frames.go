@@ -194,7 +194,7 @@ func (f *followed) step(step any) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		switch {
-		case !f.on:
+		case !f.on, t.Event == content.Parsed:
 		case t.Of == f.shown:
 			f.tell(t)
 		default:

@@ -30,6 +30,10 @@ type FrameStep struct {
 	At     time.Time
 }
 
+// Parsed is the FrameStep's Event for the end of the document of a tab's page. The protocol has no
+// such event.
+const Parsed = "parsed"
+
 // FrameInfo is what a frame shows.
 type FrameInfo struct {
 	ID, Parent string // the parent's is empty if that is the page of the tab

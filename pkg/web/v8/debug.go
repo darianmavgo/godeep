@@ -193,6 +193,31 @@ func (d *Debugger) stops() map[*ignition.BytecodeArray]bool {
 	return m
 }
 
+// Still ends the step that is on its way: another page's script has stopped.
+func (d *Debugger) Still() {
+	if d.step != StepNone || d.asked || d.nextCall || len(d.flooded) > 0 {
+		d.clearStepping()
+		d.Tune()
+	}
+}
+
+// stepsTo has a step into a call go on in home, whose function is called now, until that
+// returns.
+func (iso *Isolate) stepsTo(home *Isolate) func() {
+	d, to := iso.dbg, home.dbg
+	if d == nil || to == nil || d.step < StepInto || d.inside > 0 || to.step != StepNone {
+		return func() {}
+	}
+	to.step = StepInto
+	to.Tune()
+	return func() {
+		if d.step >= StepInto && to.step == StepInto {
+			to.clearStepping()
+			to.Tune()
+		}
+	}
+}
+
 // Tune has functions optimized or not, as is needed now.
 func (d *Debugger) Tune() {
 	on := d.Caught || d.Uncaught || d.step != StepNone || d.nextCall || d.awaitedRuns || d.asked || d.suspended != nil || d.at != nil
@@ -960,17 +985,24 @@ func (d *Debugger) prepare(c *ignition.CallInfo, step Step) {
 				break
 			}
 		}
-		for x := c.Up; x != nil; x = x.Up {
-			y := codeOf(x)
-			if y == nil {
+		w := walk{d.iso, c, d.iso.came}
+		for w.up(); w.c != nil; w.up() {
+			y, of := codeOf(w.c), w.iso.dbg
+			if y == nil || of == nil {
 				continue
 			}
-			n--
-			if _, _, plain := x.Frame(); !plain || d.ignored(y) {
+			if _, _, plain := w.c.Frame(); !plain || of.ignored(y) {
 				continue
 			}
-			d.flood(y, false)
-			d.target = n
+			if of != d { // the step goes on in the page that has called this one's scripts
+				step := d.step
+				d.clearStepping()
+				of.clearStepping()
+				of.step = step
+			}
+			of.flood(y, false)
+			of.target = count(w.c)
+			of.Tune()
 			break
 		}
 	case StepOver:
