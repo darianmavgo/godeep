@@ -17,26 +17,26 @@ import (
 
 // Changes to sheets, and what else the domain CSS tells of an element.
 
-const probe = "-webkit-boguz-propertee"
+const bogus = "-webkit-boguz-propertee"
 
 // standsAlone reports whether text is one rule, with nothing left open.
 func standsAlone(text string) bool {
 	rules := 0
 	var last *css.SourceRule
-	s := css.NewSource(text+" div { "+probe+": none; }", css.OriginAuthor, nil, nil)
+	s := css.NewSource(text+" div { "+bogus+": none; }", css.OriginAuthor, nil, nil)
 	s.Walk(func(r *css.SourceRule) { rules, last = rules+1, r })
-	return rules == 2 && len(last.Props) == 1 && last.Props[0].Name == probe
+	return rules == 2 && len(last.Props) == 1 && last.Props[0].Name == bogus
 }
 
 func styleStands(text string) bool { return standsAlone("div {" + text + "}") }
 
 func selectorStands(text string) bool {
-	s := css.NewSource(text+" { "+probe+": none; }", css.OriginAuthor, nil, nil)
-	return len(s.Rules) == 1 && s.Rules[0].Kind == "style" && len(s.Rules[0].Selectors) > 0 && len(s.Rules[0].Props) == 1 && s.Rules[0].Props[0].Name == probe
+	s := css.NewSource(text+" { "+bogus+": none; }", css.OriginAuthor, nil, nil)
+	return len(s.Rules) == 1 && s.Rules[0].Kind == "style" && len(s.Rules[0].Selectors) > 0 && len(s.Rules[0].Props) == 1 && s.Rules[0].Props[0].Name == bogus
 }
 
 func headStands(kind, text string) bool {
-	s := css.NewSource("@"+kind+" "+text+" { div { "+probe+": none; } }", css.OriginAuthor, nil, nil)
+	s := css.NewSource("@"+kind+" "+text+" { div { "+bogus+": none; } }", css.OriginAuthor, nil, nil)
 	return len(s.Rules) == 1 && s.Rules[0].Kind == kind && len(s.Rules[0].Rules) == 1 && len(s.Rules[0].Rules[0].Props) == 1
 }
 
@@ -207,7 +207,7 @@ func (a *styles) setSelector(c *Call) (any, error) {
 
 func (a *styles) setKey(c *Call) (any, error) {
 	o, r, err := a.setHeadOf(c, "keyframe", func(e headEdit) string { return e.KeyText }, func(s string) bool {
-		k := css.NewSource("@keyframes x { "+s+" { "+probe+": none; } }", css.OriginAuthor, nil, nil)
+		k := css.NewSource("@keyframes x { "+s+" { "+bogus+": none; } }", css.OriginAuthor, nil, nil)
 		return len(k.Rules) == 1 && len(k.Rules[0].Rules) == 1 && len(k.Rules[0].Rules[0].Props) == 1
 	}, "Keyframe key text is not valid.")
 	if err != nil {

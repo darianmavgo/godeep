@@ -266,6 +266,13 @@ func TestOverlayInspect(t *testing.T) {
 	if !asked(o.do("Overlay.enable", "")) {
 		t.Error("the client isn't told once it is there")
 	}
+	id := regexp.MustCompile(`"objectId":"((?:[^"\\]|\\.)*)"`).FindStringSubmatch(strings.Join(o.do("Runtime.evaluate", `{"expression":"document.body"}`), ""))
+	if id == nil {
+		t.Fatal("document.body has no objectId")
+	}
+	if got := strings.Join(o.do("Overlay.highlightNode", `{"objectId":"`+id[1]+`","highlightConfig":{}}`), ""); strings.Contains(got, `"error"`) || !strings.Contains(got, `"result"`) {
+		t.Errorf("an object isn't marked: %s", got)
+	}
 	if o.s.Overlay().Inspect(n); !asked(o.take()) {
 		t.Error("the client isn't told")
 	}
