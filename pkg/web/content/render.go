@@ -1737,6 +1737,10 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		}
 	}
 	if from.integrity != "" {
+		if !meta.Readable && (abs.Scheme == "http" || abs.Scheme == "https") && fetch.HasSRI(from.integrity) {
+			p.AddNote(FromSecurity, "error", "Subresource Integrity: The resource '"+meta.URL+"' has an integrity attribute, but the resource requires the request to be CORS enabled to check the integrity, and it is not. The resource has been blocked because the integrity cannot be enforced.")
+			return nil, meta, errors.New("the integrity of " + meta.URL + " can't be checked")
+		}
 		if sriErr := fetch.VerifySRI(from.integrity, res.Body); sriErr != nil {
 			meta.Mismatch = true
 			return nil, meta, sriErr

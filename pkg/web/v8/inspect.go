@@ -22,6 +22,13 @@ type Inspector struct {
 	// Client, if set, knows the objects of the host: their subtype, "" for others,
 	// and their description, "" for the usual one.
 	Client func(in *Inspector, v V) (subtype, description string)
+	// Named, if set, are the properties that v has of its own by what it is to the host,
+	// such as the CSS properties of a style, without their values. Scripts here find
+	// them in a prototype.
+	Named func(in *Inspector, v V) []Property
+	// Members, if set, are the names in the prototype of an interface of the host, in
+	// the order in which they are listed, or nil.
+	Members func(class string) []string
 
 	describing []*value.Object
 	at         *DebugFrame // where Pure looks for variables first, or nil
@@ -103,6 +110,12 @@ func (in *Inspector) ClassName(v V) string {
 	// The constructor that made it, though scripts may have changed the property since.
 	for p := o; p != nil && p.ProxyData() == nil; p = p.Proto {
 		if d := p.GetOwnDescriptor("constructor"); d != nil && d.Value.Kind() == value.KindFunction {
+			// A class of the host may have another name in its script than for pages.
+			if b, ok := d.Value.Fn().Bytecode.(*ignition.BytecodeArray); ok && b.Src() != nil && b.Src().Internal {
+				if t := p.GetOwnDescriptor(value.SymToStringTag.Key); t != nil && t.Value.Kind() == value.KindString && t.Value.Str() != "" {
+					return t.Value.Str()
+				}
+			}
 			if n := d.Value.Fn().Name; n != "" {
 				return n
 			}
@@ -222,7 +235,7 @@ func (in *Inspector) home(v V) (*Inspector, V) {
 	if iso == nil || IsFar(x) {
 		return nil, v
 	}
-	return &Inspector{Isolate: iso, Client: in.Client}, x
+	return &Inspector{Isolate: iso, Client: in.Client, Named: in.Named, Members: in.Members}, x
 }
 
 func (in *Inspector) counted(v V, n int) string {
@@ -433,6 +446,28 @@ func (in *Inspector) Properties(ctx Ctx, v V, of PropertiesOf) ([]Property, erro
 			}
 		}
 	}
+	if in.Named != nil && !of.Accessors {
+		for _, p := range in.Named(in, from) {
+			k := p.Name
+			_, index := value.ParseIndex(k)
+			if index && of.NotIndexed || seen[k] {
+				continue
+			}
+			got, err := ignition.Get(ctx, in.Isolate, from, k, from)
+			if err != nil {
+				return out, err
+			}
+			seen[k] = true
+			p.Own, p.Index = true, index
+			if got.Kind() == value.KindUndefined { // there are names without a property
+				p.Writable, p.Enumerable, p.Configurable = false, false, false
+			} else {
+				p.HasValue, p.Value = true, got
+			}
+			out = append(out, p)
+		}
+	}
+	moved := map[string]*ignition.Desc{} // what belongs in a prototype further up
 	own := true
 	for at := from; at.IsObject(); own = false {
 		if !own && of.Own {
@@ -446,6 +481,7 @@ func (in *Inspector) Properties(ctx Ctx, v V, of PropertiesOf) ([]Property, erro
 		if err != nil {
 			return out, err
 		}
+		keys = in.inOrder(ctx, at, keys, moved, own)
 		type one struct {
 			key  string
 			desc *ignition.Desc
@@ -462,6 +498,13 @@ func (in *Inspector) Properties(ctx Ctx, v V, of PropertiesOf) ([]Property, erro
 			}
 			seen[k] = true
 			d, err := ignition.GetOwn(ctx, in.Isolate, at, k)
+			if m := moved[k]; m != nil {
+				if d != nil {
+					m.Enumerable = d.Enumerable
+				}
+				d, err = m, nil
+				delete(moved, k)
+			}
 			if err == nil && d == nil {
 				continue
 			}
@@ -1022,3 +1065,110 @@ func (iso *Isolate) Fault(err error) (src *Script, line, col int, frames []Frame
 
 // Context is that of the latest call: for what tools ask between two.
 func (iso *Isolate) Context() Ctx { return iso.curCtx() }
+
+// inOrder puts the names in a prototype of the host in the order of Members. Those
+// that its interface doesn't have, but one that it inherits from, go to moved and are
+// listed there.
+func (in *Inspector) inOrder(ctx Ctx, at V, keys []string, moved map[string]*ignition.Desc, own bool) []string {
+	if in.Members == nil || own || at.Kind() != value.KindObject {
+		return keys
+	}
+	name := in.interfaceOf(ctx, at)
+	members := in.Members(name)
+	if members == nil && (name != "" || !in.behind(ctx, at)) {
+		return keys
+	}
+	rank := make(map[string]int, len(members))
+	for i, k := range members {
+		rank[k] = i + 1
+	}
+	var l []string
+	for _, k := range keys {
+		if rank[k] == 0 && k != "constructor" && k != value.SymToStringTag.Key && in.inherited(ctx, at, k) {
+			if moved[k] == nil {
+				if d, err := ignition.GetOwn(ctx, in.Isolate, at, k); err == nil && d != nil {
+					moved[k] = d
+				}
+			}
+			continue
+		}
+		l = append(l, k)
+	}
+	last := func(k string) int { // the constructor, and then the symbols
+		switch n := rank[k]; {
+		case n > 0:
+			return n
+		case !value.IsSymbolKey(k):
+			return len(members) + 1
+		case k == value.SymToStringTag.Key:
+			return len(members) + 2
+		}
+		return len(members) + 3
+	}
+	slices.SortStableFunc(l, func(a, b string) int { return last(a) - last(b) })
+	return l
+}
+
+// interfaceOf is the interface of the host that at is the prototype of, or "".
+func (in *Inspector) interfaceOf(ctx Ctx, at V) string {
+	d, err := ignition.GetOwn(ctx, in.Isolate, at, "constructor")
+	if err != nil || d == nil || d.IsAccessor() || !in.OfHost(d.Value) {
+		return ""
+	}
+	d, err = ignition.GetOwn(ctx, in.Isolate, at, value.SymToStringTag.Key)
+	if err != nil || d == nil || d.Value.Kind() != value.KindString {
+		return ""
+	}
+	return d.Value.Str()
+}
+
+// inherited reports whether an interface that at's inherits from has a member k, and
+// lists it.
+func (in *Inspector) inherited(ctx Ctx, at V, k string) bool {
+	for {
+		up, err := ignition.GetProto(ctx, in.Isolate, at)
+		if err != nil || !up.IsObject() || ofPage(up.Object(in.shapes)) {
+			return false
+		}
+		at = up
+		if d, err := ignition.GetOwn(ctx, in.Isolate, at, k); err == nil && d != nil && (value.IsSymbolKey(k) || slices.Contains(in.Members(in.interfaceOf(ctx, at)), k)) {
+			return true
+		}
+	}
+}
+
+// HostField is what the private member name (with its #) of a class of the host is in
+// v, or undefined. No script of a page can make one.
+func (in *Inspector) HostField(v V, name string) V {
+	if v.Kind() == value.KindObject && v.Obj().Shape != nil && v.Obj().ProxyData() == nil {
+		for _, k := range v.Obj().Shape.AllKeys() {
+			if value.IsHostKey(k, name) {
+				return v.Obj().Slots[v.Obj().Shape.Lookup(k)]
+			}
+		}
+	}
+	return value.Undefined()
+}
+
+// behind reports whether at, which has no constructor, is what the host puts before the
+// prototype of an interface for some of its objects.
+func (in *Inspector) behind(ctx Ctx, at V) bool {
+	up, err := ignition.GetProto(ctx, in.Isolate, at)
+	if err != nil || !up.IsObject() || in.Members(in.interfaceOf(ctx, up)) == nil {
+		return false
+	}
+	keys := at.Object(in.shapes).Shape
+	if keys == nil {
+		return false
+	}
+	for _, k := range keys.AllKeys() {
+		d := at.Object(in.shapes).GetOwnDescriptor(k)
+		if d == nil {
+			continue
+		}
+		if k == "constructor" || !in.OfHost(d.Value) && !in.OfHost(d.Get) {
+			return false
+		}
+	}
+	return true
+}
