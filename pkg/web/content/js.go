@@ -2582,16 +2582,7 @@ func (p *Page) standsAlone(n *dom.Node, st *css.Style) bool {
 	if st.Float == "left" || st.Float == "right" || st.Position == "absolute" || st.Position == "fixed" {
 		return true
 	}
-	for up := n.Parent; up != nil; up = up.Parent {
-		pst := p.Styles[up]
-		if pst == nil {
-			return false
-		}
-		if pst.Display != "contents" {
-			return strings.HasSuffix(pst.Display, "flex") || strings.HasSuffix(pst.Display, "grid")
-		}
-	}
-	return false
+	return p.isItem(n)
 }
 
 // Viewport returns the viewport size and scroll offset.
