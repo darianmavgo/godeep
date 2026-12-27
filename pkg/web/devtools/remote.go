@@ -74,8 +74,8 @@ type world struct {
 	// Of an isolated world: its name, the global object, and what its scripts define there.
 	name   string
 	global value.Value
-	scope  value.Value   // where scripts of a world that isn't the page's look for names
-	own    *value.Object // nil in the page's own world
+	realm  *value.Intrinsics // of its scripts, nil in the page's own world
+	own    *value.Object     // nil in the page's own world
 }
 
 type object struct {

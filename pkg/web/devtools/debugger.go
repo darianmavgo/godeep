@@ -314,12 +314,16 @@ func (d *debugger) parsed(s *v8.Script, failed bool) {
 	d.scripts[s.ID] = x
 	x.e.d.ForgetIgnored()
 	end := v8.PlaceOf(s, len(s.Text))
+	of, kind := d.s.run.madeIn(w, s.Realm), "default"
+	if of.own != nil {
+		kind = "isolated"
+	}
 	e := map[string]any{"scriptId": strconv.Itoa(s.ID), "url": x.url, "startLine": s.AtLine, "startColumn": s.AtCol,
-		"endLine": end.Line, "endColumn": end.Column, "executionContextId": w.id, "hash": x.hash, "buildId": s.Magic("debugId"),
+		"endLine": end.Line, "endColumn": end.Column, "executionContextId": of.id, "hash": x.hash, "buildId": s.Magic("debugId"),
 		"sourceMapURL": x.sourceMap, "length": value.UTF16Len(s.Text), "hasSourceURL": x.named, "isModule": s.Module, "scriptLanguage": "JavaScript", "embedderName": name}
 	if d.s.worker() == nil {
 		id, _ := d.s.run.frameOf(w)
-		e["executionContextAuxData"] = map[string]any{"isDefault": true, "type": "default", "frameId": id}
+		e["executionContextAuxData"] = map[string]any{"isDefault": of.own == nil, "type": kind, "frameId": id}
 	}
 	if t := trace(rt, w.in.PageFrames(1), w.in.LedHere()); t != nil {
 		e["stackTrace"] = t
@@ -1134,11 +1138,11 @@ type debugScope struct {
 func (d *debugger) worldOf(f *v8.DebugFrame) *world {
 	is := func(w *world) bool { return w.page.Runtime != nil && w.page.Runtime.V8() == f.Of }
 	if is(d.w) {
-		return d.w
+		return d.s.run.madeIn(d.w, f.Realm())
 	}
 	for _, w := range d.s.run.frames {
 		if is(w) {
-			return w
+			return d.s.run.madeIn(w, f.Realm())
 		}
 	}
 	return nil

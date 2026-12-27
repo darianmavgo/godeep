@@ -232,15 +232,20 @@ func (r *scripts) apartOf(w *world, f value.Value) *world {
 	if f.Kind() != value.KindFunction || len(r.others) == 0 {
 		return nil
 	}
-	for e := f.Fn().ClosureEnv; e != nil; e = e.Parent {
-		if e.With == nil || !e.With.IsObject() {
-			continue
-		}
-		for _, o := range r.others { // their scripts run with it around them
-			if o.page == w.page && value.StrictEqual(o.scope, *e.With) {
+	if o := r.madeIn(w, f.Fn().Realm); o != w {
+		return o
+	}
+	return nil
+}
+
+// madeIn is the isolated world of w's page whose scripts are of that realm, or else w.
+func (r *scripts) madeIn(w *world, realm *value.Intrinsics) *world {
+	if realm != nil {
+		for _, o := range r.others {
+			if o.page == w.page && o.realm == realm {
 				return o
 			}
 		}
 	}
-	return nil
+	return w
 }

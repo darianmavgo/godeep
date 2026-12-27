@@ -194,7 +194,7 @@ func (iso *Isolate) toplevel(s *callSite) bool {
 	if b := s.ba(); b != nil && b.Src() != nil && b.Src().Typed && b.IsEval {
 		return true
 	}
-	return s.this.IsNullish() || s.this.Kind() == value.KindHole || s.this.Kind() == value.KindObject && s.this.Obj() == iso.global
+	return s.this.IsNullish() || s.this.Kind() == value.KindHole || s.this.Kind() == value.KindObject && s.this.Obj() == iso.globalOf(s.fn)
 }
 
 func (s *callSite) typeName() string {
