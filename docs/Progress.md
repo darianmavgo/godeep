@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1417 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1418 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1744,6 +1744,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| @font-face rules for scripts | 2026-12-27 15:20 | n/a |  | rule.style reads and sets all descriptors, cssText and parentRule as Chromium 162 (TestFontRules, about 50 cases; TestFaceValue), so the tools' font preview can set its src. oblique angles of font rules were taken as radians. Left: the preview itself not looked at in a window; a rule read anew from its sheet loses properties that aren't descriptors |
 | A frame's nodes in the page around it | 2026-12-24 03:38 | n/a |  | Scripts can put nodes made in a same-origin frame into the outer page and back; they stay the same objects and keep their listeners, as in Chrome on test pages. Not tried on the Mac. Left: nodes of a frame that was removed before they were taken out of it, and such a node is an instance of the page's HTMLElement, in Chrome of the frame's |
 | Attributes of one name in several namespaces | 2026-12-25 04:15 |  |  | An element can have several attributes of one name, and names with capitals on HTML elements, as setAttributeNS allows; prefixes of HTML elements count for getElementsByTagName (TestOddAttributes). The public page dom/nodes/case.html has no wrong check left, attributes.html one of 67. Left: an attribute node's realm after its element moves to a frame. Not run on Parallels or the Mac. |
 | BluetoothUUID | 2026-12-24 21:11 |  |  | Names of Bluetooth's services, characteristics and descriptors as UUIDs, from Chromium 162's own tables. Asked all of its names and 22 odd values each, Gomium and the Chromium 162 build on the PC give the same answers and errors. Pages still find no Bluetooth device. Not run on Parallels or the Mac. |

@@ -1,6 +1,7 @@
 package css
 
 import (
+	"math"
 	"strconv"
 	"strings"
 )
@@ -95,7 +96,7 @@ func parseFontFace(body string) (FontFace, bool) {
 				from, ok := parseAngle(w[1])
 				to, ok2 := parseAngle(w[len(w)-1])
 				if ok && ok2 {
-					f.MinSlope, f.MaxSlope = min(from, to), max(from, to)
+					f.MinSlope, f.MaxSlope = min(from, to)*180/math.Pi, max(from, to)*180/math.Pi
 				}
 			}
 		case "font-weight":
