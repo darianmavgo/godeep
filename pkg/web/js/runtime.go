@@ -802,6 +802,12 @@ func (r *Runtime) Task() value.Value {
 	return f
 }
 
+// FetchTrack is __fetchTrack of the prelude, which gets the file of a <track>.
+func (r *Runtime) FetchTrack() value.Value {
+	f, _ := r.internalVal.Obj().Get("__fetchTrack")
+	return f
+}
+
 // After calls fn, a task of the browser itself, once d of page time has
 // passed. Settle doesn't wait for it by the wall clock. Owner goroutine only.
 func (r *Runtime) After(d time.Duration, fn func()) {

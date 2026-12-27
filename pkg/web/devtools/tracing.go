@@ -442,7 +442,7 @@ func (t *tracing) network(r *recording.Recorder, step any) {
 		add("ResourceSendRequest", s.At, data)
 	case *fetch.Answered:
 		q := t.sent[s.ID]
-		if q == nil {
+		if q == nil || s.Barred {
 			return
 		}
 		if s.Kept == "memory" {

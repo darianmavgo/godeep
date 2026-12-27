@@ -1,6 +1,6 @@
 // Media playback: MediaSource, and HTMLMediaElement on the player in media.go.
 // Evaluated after the prelude as (media) => {...}; media is the host function.
-(function (media, tracks, encrypted, uuid, task) {
+(function (media, tracks, encrypted, uuid, task, fetchTrack) {
   const g = globalThis;
   const ids = new WeakMap();
   const idOf = (el) => { let id = ids.get(el); if (!id) ids.set(el, (id = media("id", el))); return id; };
@@ -483,7 +483,7 @@
   };
   const M = HTMLMediaElement.prototype, V = HTMLVideoElement.prototype;
   const drawn = new Set(); // whose subtitles are about to be drawn anew
-  const texts = tracks({ priv, inner, handlers, idl, task, fire, send: (t, ev) => send(t, ev), err, want, finite,
+  const texts = tracks({ fetchTrack, priv, inner, handlers, idl, task, fire, send: (t, ev) => send(t, ev), err, want, finite,
     redraw: (el) => {
       if (!(el instanceof HTMLVideoElement) || drawn.has(el)) return;
       drawn.add(el);

@@ -769,7 +769,7 @@
         sig.addEventListener("abort", onAbort, { once: true });
         cleanup = () => sig.removeEventListener("abort", onAbort);
       }
-      fetches.set(id, { resolve, reject, cleanup, url, net: null, timing: { by, start: performance.now(), responseStart: 0, size: 0, status: 0, type: "" } });
+      fetches.set(id, { resolve, reject, cleanup, url, net: null, timing: { by: by === "track" ? "fetch" : by, start: performance.now(), responseStart: 0, size: 0, status: 0, type: "" } });
       const binary = !!(body && body.bytes);
       const res = host("fetch", id, req.method, url, sending(req._r.headers),
         binary ? bytesToB64(body.bytes) : body ? body.text : "", binary, req.credentials, req.mode, req.redirect, req.cache, req.referrer, req.referrerPolicy, by === "beacon" ? by : req._r.priority, by, req.keepalive);
@@ -780,6 +780,7 @@
       }
     });
   };
+  _int.__fetchTrack = (url, init) => doFetch(url, init, "track"); // pkg/web/content/tracks.js
   // navigator.sendBeacon, which goes by nothing that a page can change.
   _int.__beacon = (at, data) => {
     const failed = "Failed to execute 'sendBeacon' on 'Navigator': ";
