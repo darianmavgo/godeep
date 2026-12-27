@@ -143,3 +143,90 @@ scroll 0,0 scale false
 error: 'deltaX' and 'deltaY' are expected for mouseWheel event
 
 scroll 0,0 scale false
+=== dispatchMouseEvent {"type":"mousePressed","x":10,"y":10,"button":"left","buttons":1,"clickCount":1}
+pointerdown b mouse d0 10,10
+mousedown b  d1 10,10
+scroll 0,0 scale false
+=== dispatchMouseEvent {"type":"mouseReleased","x":50,"y":300,"button":"left","clickCount":1}
+pointerup v mouse
+mouseup v 
+click BODY mouse d1 50,300
+scroll 0,0 scale false
+=== dispatchMouseEvent {"type":"mouseMoved","x":50,"y":310}
+pointermove v mouse
+mousemove v 
+scroll 0,0 scale false
+=== Emulation.setTouchEmulationEnabled {"enabled":true}
+
+scroll 0,0 scale false
+=== synthesizeTapGesture {"x":10,"y":10,"gestureSourceType":"touch"}
+pointerdown b touch d0 10,10
+touchstart b 1/1 d0 10,10
+pointerup b touch
+touchend b 0/1
+scroll 0,0 scale false
+=== synthesizeTapGesture {"x":10,"y":10,"duration":900}
+pointerdown b touch d0 10,10
+touchstart b 1/1 d0 10,10
+pointerup b touch
+touchend b 0/1
+scroll 0,0 scale false
+=== synthesizeScrollGesture {"x":50,"y":400,"yDistance":-200,"preventFling":false,"gestureSourceType":"touch"}
+pointerdown v touch d0 50,400
+touchstart v 1/1 d0 50,400
+pointermove v touch
+pointerup v touch
+touchend v 0/1
+scroll 0,0 scale false
+=== synthesizeScrollGesture {"x":50,"y":400,"yDistance":-200}
+wheel v 
+scroll 0,200 scale false
+=== Emulation.setDeviceMetricsOverride {"width":400,"height":700,"deviceScaleFactor":2,"mobile":true}
+
+scroll 0,0 scale false
+=== synthesizeTapGesture {"x":10,"y":10}
+pointerdown b touch d0 10,10
+touchstart b 1/1 d0 10,10
+pointerup b touch
+touchend b 0/1
+scroll 0,0 scale false
+=== synthesizeScrollGesture {"x":50,"y":400,"yDistance":-200,"gestureSourceType":"touch"}
+pointerdown v touch d0 50,400
+touchstart v 1/1 d0 50,400
+pointermove v touch
+pointerup v touch
+touchend v 0/1
+scroll 0,0 scale false
+=== Runtime.evaluate {"expression":"addEventListener('touchstart', (e) => e.preventDefault(), {passive: false}); 0"}
+
+scroll 0,0 scale false
+=== synthesizeTapGesture {"x":10,"y":10}
+pointerdown b touch d0 10,10
+touchstart b 1/1 d0 10,10
+pointerup b touch
+touchend b 0/1
+scroll 0,0 scale false
+=== synthesizeScrollGesture {"x":50,"y":400,"yDistance":-200,"gestureSourceType":"touch"}
+pointerdown v touch d0 50,400
+touchstart v 1/1 d0 50,400
+pointermove v touch
+touchmove v 1/1
+pointermove v touch
+touchmove v 1/1
+pointermove v touch
+touchmove v 1/1
+pointermove v touch
+touchmove v 1/1
+pointermove v touch
+touchmove v 1/1
+pointermove v touch
+touchmove v 1/1
+pointermove v touch
+touchmove v 1/1
+pointermove v touch
+touchmove v 1/1
+pointermove v touch
+touchmove v 1/1
+pointerup v touch
+touchend v 0/1
+scroll 0,0 scale false
