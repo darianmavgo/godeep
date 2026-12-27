@@ -158,7 +158,7 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 		res.Focus = n
 	}
 	host := EditHost(target)
-	for cur := target; cur != nil; cur = cur.Up() {
+	for cur := target; cur != nil; cur = cur.Above() {
 		switch {
 		case cur.Type != dom.TypeElement:
 		case cur == host:

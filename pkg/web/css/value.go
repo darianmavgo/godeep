@@ -609,6 +609,9 @@ func (p *calcParser) parsePrimary() (float64, bool) {
 		return v, true
 	}
 	start := p.i
+	if c := p.s[p.i]; c == '.' || c >= '0' && c <= '9' {
+		p.i += numberLen(p.s[p.i:]) // 1e+06 is one
+	}
 	for p.i < len(p.s) {
 		c := p.s[p.i]
 		if c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '+' || c == '-' || c == '*' || c == '/' || c == ')' {

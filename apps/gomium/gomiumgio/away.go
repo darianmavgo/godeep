@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -86,6 +87,16 @@ type tickResult struct {
 type heldEvent struct {
 	ev      event.Event
 	scrollY float64
+}
+
+// heldFirst reports whether clicks or keys were kept while the page was away. They came
+// before its next tasks: a button let go at once isn't held down for as long as the page
+// was busy with the press.
+func (ws *webState) heldFirst() bool {
+	return slices.ContainsFunc(ws.held, func(h heldEvent) bool {
+		e, ok := h.ev.(pointer.Event)
+		return !ok || e.Kind != pointer.Drag && e.Kind != pointer.Scroll
+	})
 }
 
 // sendAway runs the page's tasks, and lays it out if they changed it.
