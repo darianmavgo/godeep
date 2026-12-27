@@ -176,7 +176,7 @@ func (p *Page) onSelected(docX, docY float64) bool {
 // reports whether the way of the mouse is about that, and not about text to be selected.
 func (p *Page) tryDrag(docX, docY float64) bool {
 	was := p.press
-	if !was.drag || p.EnsureJS() != nil || p.JSDOM == nil {
+	if !was.drag {
 		return false
 	}
 	on, kind := p.draggable(was.x, was.y)
@@ -186,6 +186,10 @@ func (p *Page) tryDrag(docX, docY float64) bool {
 	}
 	if math.Abs(docX-was.x) < dragWay && math.Abs(docY-was.y) < dragWay {
 		return true
+	}
+	if p.EnsureJS() != nil || p.JSDOM == nil { // only now, as a click needs no scripts
+		p.press.drag = false
+		return false
 	}
 	p.press.drag, p.sel.by, p.press.field = false, 0, nil
 	d := &dragSource{page: p, on: on}
