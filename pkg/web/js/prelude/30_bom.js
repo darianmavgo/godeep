@@ -3006,8 +3006,8 @@
     _int.__guard(obs._cb, obs, [recs, obs]);
   }
   function scheduleObserverCheck() {
-    if (activeResizeObservers.size === 0 && activeIntersectionObservers.size === 0 && !farWatch && !_int.__hasFocus()) return;
     if (observerCheckQueued) return;
+    if (activeResizeObservers.size === 0 && activeIntersectionObservers.size === 0 && !farWatch && !_int.__hasFocus()) return;
     observerCheckQueued = true;
     __raf(0); // ask for a frame; measuring after every task forces a layout each time
   }

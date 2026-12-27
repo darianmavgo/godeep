@@ -55,13 +55,16 @@ type DebugInfo struct {
 	last    *ast.Scope
 	catches map[int]bool      // where catch blocks begin
 	kept    map[int]bool      // where a variable is stored
+	passed  map[int]bool      // where a variable is used that needs no instruction
+	arrays  map[int]bool      // where V8 makes an array, which is before its elements
+	classes map[int]bool      // where a finished class is loaded, which V8 doesn't have in the accumulator
 	caught  map[ast.Expr]bool // calls whose result gets a handler for rejections at once
 	calls   map[int]bool      // where those are
 	awaits  map[int]int       // where await is whose operand begins there
 	born    map[*ast.Var]int
 	ret     int // where the return statement ends that is compiled now, or -1, or -2-i for the one of finals[i]
 	finals  []*final
-	context map[int]bool // where a catch block loads its variable, which V8 has in a context
+	context map[int]bool // where a variable is loaded that V8 has in a context: a catch block's, the script's
 	live    []bool       // what can be reached
 	used    map[*ast.ExprStmt]bool // whose value the script may come to
 	done    bool
@@ -88,6 +91,44 @@ func (d *DebugInfo) keep(pc int) {
 		d.kept = map[int]bool{}
 	}
 	d.kept[pc] = true
+}
+
+// loads says that the load at pc is the one of a finished class.
+func (d *DebugInfo) loads(pc int) {
+	if d == nil {
+		return
+	}
+	if d.classes == nil {
+		d.classes = map[int]bool{}
+	}
+	d.classes[pc] = true
+}
+
+func (d *DebugInfo) pass(pc int) {
+	if d == nil {
+		return
+	}
+	if d.passed == nil {
+		d.passed = map[int]bool{}
+	}
+	d.passed[pc] = true
+}
+
+func (d *DebugInfo) array(pc int) {
+	if d == nil {
+		return
+	}
+	if d.arrays == nil {
+		d.arrays = map[int]bool{}
+	}
+	d.arrays[pc] = true
+}
+
+// late reports whether the variable stored at pc is a class that has to be loaded for that.
+func (d *DebugInfo) late(pc int) bool {
+	for pc--; pc > 0 && d.ba.Code[pc].Op == OpPopEnv; pc-- {
+	}
+	return pc >= 0 && d.classes[pc]
 }
 
 func (d *DebugInfo) end() int {
@@ -128,7 +169,7 @@ func (d *DebugInfo) own(pc int) (int, bool) {
 		return 0, false
 	}
 	switch d.ba.Code[pc].Op {
-	case OpLdaGlobal, OpLdaLookup, OpLdaLookupCall, OpLdaContext, OpThrowIfHole:
+	case OpLdaContext, OpThrowIfHole:
 		return 0, false
 	}
 	if at, ok := d.ba.Place(pc); ok {
@@ -165,9 +206,11 @@ func (d *DebugInfo) elide() {
 				break
 			}
 			switch op := code[pc].Op; {
+			case d.arrays[pc]:
+				break scan
 			case d.context[pc]:
 				break scan
-			case op == OpLdar && pc > 0 && code[pc-1].Op == OpStar && code[pc-1].A == code[pc].A && !(d.kept[pc-1] && pc > 1 && code[pc-2].Op == OpLdar):
+			case op == OpLdar && pc > 0 && code[pc-1].Op == OpStar && code[pc-1].A == code[pc].A && !(d.kept[pc-1] && pc > 1 && (code[pc-2].Op == OpLdar || d.late(pc-1))):
 			case op == OpStar && d.kept[pc]: // a copy between variables
 				copied = true
 				break scan
@@ -187,7 +230,7 @@ func (d *DebugInfo) elide() {
 				break scan
 			}
 		}
-		if copied {
+		if copied || pc < len(code) && !over && d.arrays[pc] {
 			continue
 		}
 		if next := pc + int(b32(loads)); (over || loads) && begins[next] { // a variable alone: the next statement takes its place
@@ -214,7 +257,7 @@ func (d *DebugInfo) elide() {
 		if _, ok := d.awaits[pc]; ok && pc == b.PC && strings.HasPrefix(d.ba.src.Text[b.At:], "return") {
 			continue
 		}
-		if at, ok := d.own(pc); ok {
+		if at, ok := d.own(pc); ok && (pc > b.PC || d.passed[pc] || code[pc].Op != OpLdaGlobal && code[pc].Op != OpLdaLookup && code[pc].Op != OpLdaLookupCall) {
 			b.PC, b.At = pc, at
 		}
 	}
@@ -231,7 +274,7 @@ func jumpedTo(code []Instruction) []bool {
 	return to
 }
 
-// nowhere is the place of the return that yield* has for generators that are told to return.
+// nowhere is the place of the return that yield has for generators that are told to return.
 const nowhere = math.MinInt
 
 // A final is the end of a try statement with a finally block: the ways out of that, and
@@ -1024,11 +1067,25 @@ func (d *DebugInfo) Catches(handlers []int) bool {
 // loads notes for the debugger that id is read at pc, if a catch block has it.
 func (c *compiler) loads(id *ast.Ident, pc int) {
 	if d := c.dbg; d != nil && id.Var.Scope != nil && id.Var.Scope.Kind == ast.ScopeCatch {
-		if d.context == nil {
-			d.context = map[int]bool{}
-		}
-		d.context[pc] = true
+		d.inContext(pc)
 	}
+}
+
+func (d *DebugInfo) inContext(pc int) {
+	if d.context == nil {
+		d.context = map[int]bool{}
+	}
+	d.context[pc] = true
+}
+
+// ofScript reports whether name is a let, const or class of the script itself.
+func (c *compiler) ofScript(name string) bool {
+	for s := c.scope; s != nil; s = s.Parent {
+		if s.Kind == ast.ScopeScript {
+			return slices.ContainsFunc(s.Vars, func(v *ast.Var) bool { return v.Name == name && v.Lexical() })
+		}
+	}
+	return false
 }
 
 // Part reports whether it is a static block, which returns to the rest of its class.

@@ -1969,7 +1969,8 @@ func LoadNamed(ctx Ctx, h Host, v V, key string, ic *value.PropertyIC) (V, error
 	}
 	c := ic.Known()
 	if o != nil {
-		if o.Exotic {
+		// A typed array has rules only for the names that are numbers.
+		if o.Exotic && (key == "" || key[0] < 'a' || key[0] > 'z' || o.TypedArrayData() == nil) {
 			return Get(ctx, h, v, key, v)
 		}
 		if v.Kind() == value.KindObject {

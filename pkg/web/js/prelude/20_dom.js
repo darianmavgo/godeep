@@ -1167,6 +1167,45 @@
   const asciiUpper = (s) => s.replace(/[a-z]+/g, (c) => c.toUpperCase());
   // isXMLName is Document::IsValidName.
   const isXMLName = (s) => /^[A-Za-z_:][-A-Za-z0-9_:.]*$/.test(s) || !/[\uf900-\ufffd\u0132\u0133\u013f\u0140\u0149\u017f\u01c4-\u01cc\u01f1-\u01f3\u0e33\u0eb3\u0edc\u0edd\u1e9a\u2102-\u2115\u2119-\u211d\u2124\u2128\u212c\u212d\u212f-\u2139\u213c-\u213f\u2145-\u2149\u2160-\u217f\u3131-\u318e\u{1d400}-\u{1d7ff}\u{1ee00}-\u{1eeff}]/u.test(s) && /^[\p{Ll}\p{Lu}\p{Lt}\p{Lo}\p{Nl}_:\u02bb-\u02c1\u0559\u06e5\u06e6][\p{L}\p{Nl}\p{M}\p{Nd}_:.\xb7\u0387-]*$/u.test(s);
+  // The short way of the usual changes (domshort.go). calm is whether the prelude itself
+  // has nothing to do for a change; the rest of the reasons to go the whole way are in Go.
+  // Each gives false if it has not done anything.
+  const calm = () => versions === null && !T.on && !shows && choicesDue === null;
+  const changedPlainly = () => {
+    domGen++;
+    if (shadowed && !slotsDue) { slotsDue = true; deliverSoon(); }
+    _int.__scheduleObserverCheck?.();
+  };
+  const putPlain = (p, c, ref) => {
+    if (!calm() || p == null || c == null || named.size !== 0) return false;
+    const id = p[ID], kid = c[ID], before = ref == null ? 0 : ref[ID];
+    if (id === undefined || kid === undefined || before === undefined || movesNow) return false;
+    if (rangeEnds.size !== 0 && (before !== 0 || c[NT] === 11)) return false;
+    if (_int.__movedTo(p) || _int.__movedTo(c)) return false;
+    if (!rawD("putPlain", id, kid, before, registry.size > 0)) return false;
+    if (listed) {
+      if (ownListed) { ownStale(p); if (c[NT] === 11) ownStale(c); }
+      if (deepLists.length) allStale(deepLists);
+      if (classLists.length) allStale(classLists);
+    }
+    changedPlainly();
+    return true;
+  };
+  const takePlain = (p, c) => {
+    if (!calm() || p == null || c == null || named.size !== 0 || rangeEnds.size !== 0 || movesNow) return false;
+    const id = p[ID], kid = c[ID];
+    if (id === undefined || kid === undefined || _int.__movedTo(p) || _int.__movedTo(c)) return false;
+    if (walks.size && rawD("parentNode", kid) === p) iterateAway(c);
+    if (!rawD("takePlain", id, kid, registry.size > 0)) return false;
+    if (listed) {
+      if (ownListed) ownStale(p);
+      if (deepLists.length) allStale(deepLists);
+      if (classLists.length) allStale(classLists);
+    }
+    changedPlainly();
+    if (c[NT] === 1 && focused !== null && registry.size && rawD("contains", kid, focused[ID])) losesFocus(c);
+    return true;
+  };
   class Node extends EventTarget {
     get nodeType() { checkNode(this); return this[NT]; }
     get nodeName() {
@@ -1233,6 +1272,7 @@
     }
     appendChild(c) { return putIn(this, c, null); }
     insertBefore(c, ref) {
+      if (putPlain(this, c, ref)) return c;
       if (farThis(this)) return this.insertBefore(c, ref);
       checkNode(this);
       const there = _int.__movedTo(this);
@@ -1279,6 +1319,7 @@
       return c;
     }
     removeChild(c) {
+      if (takePlain(this, c)) return c;
       if (farThis(this)) return this.removeChild(c);
       checkNode(this);
       if (farThis(c)) { const there = _int.__movedTo(this); if (there) return there.removeChild(c); }
@@ -1731,7 +1772,7 @@
   }
   // slotOf is the slot that a child of a shadow host is in.
   function slotOf(n, open) {
-    checkNode(n);
+    if (!rawD("slotOf", checkNode(n))) return null;
     const p = n.parentNode, s = p && p[NT] === 1 && (ex(p).shadow || declared(p));
     if (!s || open && s._mode !== "open") return null;
     return wrap(rawD("slotOf", n[ID]));
@@ -1824,6 +1865,17 @@
     controlslist: ["nodownload", "nofullscreen", "noplaybackrate", "noremoteplayback"],
   };
   const tokensOf = (tag, attr) => (attr === "rel" && tag === "link" ? known.link : known[attr] ?? null);
+  // classPlain is the short way of what a list of classes does to one word, or null.
+  const classPlain = (l, op, t) => {
+    const el = l._el;
+    if (l._attr !== "class" || versions !== null || el[DEF] !== undefined || el[ID] === undefined) return null;
+    const r = rawD("classPlain", el[ID], op, t);
+    if (r !== null && (r & 2) !== 0) {
+      if (classLists.length) allStale(classLists);
+      changedPlainly();
+    }
+    return r;
+  };
   class DOMTokenList {
     #text; #list;
     constructor(el, attr) { this._el = el; this._attr = attr; _int.__own(this, tokens); }
@@ -1844,12 +1896,14 @@
     item(i) { return this._get()[i >>> 0] ?? null; }
     contains(t) { return this._attr === "class" ? D("classOp", this._el[ID], "contains", String(t)) : this._get().includes(String(t)); }
     add(...ts) {
+      if (ts.length === 1 && classPlain(this, "add", ts[0] = String(ts[0])) !== null) return;
       ts = ts.map(String);
       this._check(ts);
       if (ts.length === 1 && this._attr === "class" && !classWatched(this._el)) { D("classOp", this._el[ID], "add", ts[0]); return; }
       this._set([...new Set([...this._get(), ...ts])]);
     }
     remove(...ts) {
+      if (ts.length === 1 && classPlain(this, "remove", ts[0] = String(ts[0])) !== null) return;
       ts = ts.map(String);
       this._check(ts);
       if (ts.length === 1 && this._attr === "class" && !classWatched(this._el)) { D("classOp", this._el[ID], "remove", ts[0]); return; }
@@ -1857,6 +1911,8 @@
     }
     toggle(t, force) {
       t = String(t);
+      const r = classPlain(this, force === undefined ? "toggle" : force ? "on" : "off", t);
+      if (r !== null) return (r & 1) !== 0;
       this._check([t]);
       if (force === undefined && this._attr === "class" && !classWatched(this._el)) return !!D("classOp", this._el[ID], "toggle", t);
       const l = this._get(), has = l.includes(t);
@@ -2248,6 +2304,7 @@
     const id = checkNode(el);
     if ((ns === null || plainSpace.test(ns)) && !(el[NS] === "" && /[A-Z]/.test(name)) && !rawD("hasAttr", id, name) && /^[^\t\n\f\r />=\x00]+$/.test(name)) return name;
     odd = true;
+    rawD("odd", id);
     return name + "\0" + (ns ?? "");
   };
   // firstKey is the key of the first attribute called n.
@@ -2467,6 +2524,12 @@
   // plainSet sets an attribute without asking whether what it gets is trusted. The
   // check may have run a script, and so comes before all this.
   const plainSet = function setAttribute(n, v) {
+    if (!odd && nsNow === null && explicit === null && calm() && this[DEF] === undefined && rawD("setPlain", checkNode(this), n, v, owning)) {
+      exact = owning = false;
+      if (listed) moved("setAttr", 0, n);
+      changedPlainly();
+      return;
+    }
     const low = this[NS] === "" ? asciiLower(n) : n, tag = this[LN], def = this[DEF];
     if (exact) exact = false;
     else if (odd) { const k = firstKey(this, low); if (k !== low) { putAttr(this, k, v, rawD("attrSpace", this[ID], k)); return; } }
@@ -5514,7 +5577,7 @@
       const other = this !== g.document;
       const def = other || !registry.size ? undefined : registry.get(low);
       if (def !== undefined && def.extends === null) return construct(def);
-      const el = wrapKnown(other ? rawD("create", low, this[ID]) : rawD("create", low), 1, low, "");
+      const el = wrap(rawD("newElement", checkNode(this), low)) || wrapKnown(other ? rawD("create", low, this[ID]) : rawD("create", low), 1, low, "");
       if (low === "script") { forceAsync.add(el); scriptTexts.set(el, ""); }
       if (opts && typeof opts === "object" && opts.is !== undefined) {
         rawD("setIs", el[ID], String(opts.is));
@@ -5533,8 +5596,8 @@
       if (short && prefix !== null) prefixed(el, prefix);
       return el;
     }
-    createTextNode(s) { return wrapKnown(rawD("createText", String(s), this[ID]), 3, "", ""); }
-    createComment(s) { return wrapKnown(rawD("createComment", String(s), this[ID]), 8, "", ""); }
+    createTextNode(s) { return wrap(rawD("newText", this[ID], s = String(s))) || wrapKnown(rawD("createText", String(s), this[ID]), 3, "", ""); }
+    createComment(s) { return wrap(rawD("newComment", this[ID], s = String(s))) || wrapKnown(rawD("createComment", String(s), this[ID]), 8, "", ""); }
     createCDATASection(s) {
       s = String(s);
       if (this[NS] !== "xml") throw new DOMException("Failed to execute 'createCDATASection' on 'Document': This operation is not supported for HTML documents.", "NotSupportedError");
@@ -5547,7 +5610,7 @@
       if (s.includes("?>")) throw badName("createProcessingInstruction", "The data provided ('" + s + "') contains '?>'.");
       return wrap(rawD("createPI", s, this[ID], t));
     }
-    createDocumentFragment() { return wrapKnown(rawD("createFragment", checkNode(this)), 11, "", ""); }
+    createDocumentFragment() { return wrap(rawD("newFragment", checkNode(this), "")) || wrapKnown(rawD("createFragment", checkNode(this)), 11, "", ""); }
     createAttribute(n) {
       n = String(n);
       if (!/^[^\t\n\f\r \/>=\x00]+$/.test(n)) throw new DOMException("Failed to execute 'createAttribute' on 'Document': The localName provided ('" + n + "') contains an invalid character.", "InvalidCharacterError");
@@ -5918,6 +5981,36 @@
     const hidden = trees.map((l) => l[0] instanceof ShadowRoot);
     return { hidden, targets, related: all, path: (at) => path.filter((_, i) => seen(i, at)), clear: tree instanceof ShadowRoot || treeOf(last) instanceof ShadowRoot };
   };
+  // __eventPath is what __eventParent and __across give for the event x at the node t if
+  // there is no related target, or null if t is no node. Go lists the nodes, what is the
+  // target for each and the trees that they are in (DOM.eventPath).
+  _int.__eventPath = (t, x) => {
+    const id = t[ID];
+    if (id === undefined || !(t instanceof Node)) return null;
+    const l = rawD("eventPath", id, x.composed), k = l[0], path = [];
+    for (let i = 1; i <= k; i++) { const n = l[i]; path.push(typeof n === "number" ? wrap(n) : n); }
+    if (path[k - 1] === g.document && x.type !== "load") path.push(g);
+    const root = 3 * k + 1, n = (l.length - root) / 2;
+    if (n === 1 && l[root + 1] === -1) return { path, across: null };
+    for (let r = 0; r < n; r++) if (l[root + n + r] !== -1 && !wrap(l[root + r])._host) return null; // nobody has asked for it yet
+    const targets = [], hidden = [], related = [];
+    let last = 0;
+    for (let i = 0; i < path.length; i++) {
+      if (i < k) last = l[1 + 2 * k + i];
+      targets.push(path[last]); related.push(null); hidden.push(i < k && l[root + n + l[1 + k + i]] !== -1);
+    }
+    return { path, across: { hidden, targets, related, path: (at) => path.filter((_, i) => mayKnow(l, k, i, at)), clear: hidden[last] } };
+  };
+  // mayKnow is whether a listener at the place at on the way l may know of the place i.
+  const mayKnow = (l, k, i, at) => {
+    const root = 3 * k + 1, n = (l.length - root) / 2, tree = (i) => (i < k ? l[1 + k + i] : -1);
+    for (let r = tree(i); r >= 0; r = l[root + n + r]) {
+      for (let a = tree(at); a >= 0; a = l[root + n + a]) if (a === r) return true;
+      if (wrap(l[root + r])._mode === "closed") return false;
+    }
+    return true;
+  };
+  _int.__inShadow = (t) => treeOf(t) instanceof ShadowRoot;
   _int.__eventParent = (t, ev, first) => {
     if (t === g) return null;
     // The load of a picture or script doesn't reach the window. Pages wait there

@@ -61,6 +61,9 @@ func (r *Runtime) initFields() {
 				r.addFields(p, l)
 			}
 		}
+		if r.dom != nil {
+			r.dom.quicken()
+		}
 		return value.Undefined()
 	})
 	host("__only", func(a []value.Value) value.Value {
