@@ -93,6 +93,12 @@ func (h *shared) apart(fn func()) {
 // that a client runs, ends. The tab calls it from any goroutine, before Shows. With nil it
 // is for whatever page s is with.
 func (s *Session) Leaves(p *content.Page) {
+	for _, c := range s.same() {
+		c.leaves(p)
+	}
+}
+
+func (s *Session) leaves(p *content.Page) {
 	h := s.shared.Load()
 	if h == nil || p != nil && h.page != p {
 		return
@@ -131,6 +137,7 @@ func (s *Session) leave() {
 		return
 	}
 	h.sessions = slices.DeleteFunc(h.sessions, func(x *Session) bool { return x == s })
+	h.chain()
 	if len(h.sessions) == 0 {
 		h.page.Tools = nil
 		if h.left.Load() { // interrupt does the rest
@@ -160,6 +167,7 @@ func (h *shared) engine(iso *v8.Isolate) {
 		return h.d.PauseNow(ctx, v8.ForAsked)
 	})
 	h.iso.Store(iso)
+	h.chain()
 }
 
 // order is a command, or something else to do, that waits for the page.
@@ -304,6 +312,24 @@ func (h *shared) detach(a *debugger) {
 		h.next, h.active = false, 0
 		h.d.Close()
 		h.d = nil
+	}
+}
+
+// chain has the engine keep the chains of calls that the longest wish needs.
+func (h *shared) chain() {
+	iso := h.iso.Load()
+	if iso == nil || h.left.Load() {
+		return
+	}
+	n := 0
+	for _, s := range h.sessions {
+		if s.debug != nil {
+			n = max(n, s.debug.depth)
+		}
+	}
+	iso.KeepChains(n)
+	if rt := h.page.Runtime; n > 0 && rt != nil { // a page that has ended has none
+		iso.LimitChains(-1, rt.StackLimit())
 	}
 }
 

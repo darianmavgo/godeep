@@ -36,6 +36,9 @@ type (
 type Isolate struct {
 	*realmState // of the realm that runs
 
+	// OnBreakIterator, if set, is told of each Intl.v8BreakIterator that is made.
+	OnBreakIterator func()
+
 	frames  ignition.FramePool
 	started []started // scripts whose unused syntax trees are still there
 	shapes  *value.ShapeTree
@@ -144,6 +147,7 @@ type Isolate struct {
 	lastHidden   int
 	asks         atomic.Uint32 // see Ask
 	dbg          *Debugger     // nil unless somebody debugs
+	chains       *chains       // nil unless somebody wants them
 	onAsk        map[Ask]func(Ctx) error
 	Console      []string
 	OSRCount     int

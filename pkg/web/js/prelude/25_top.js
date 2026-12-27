@@ -343,6 +343,8 @@
   // Buttons that open and close them.
   for (const C of [g.HTMLButtonElement, g.HTMLInputElement]) _int.__refers(C, "popoverTargetElement", "popovertarget");
   _int.__refers(g.HTMLButtonElement, "commandForElement", "commandfor");
+  for (const C of [g.HTMLButtonElement, g.HTMLInputElement])
+    Object.defineProperty(C.prototype, "popoverTargetAction", { get() { const a = (this.getAttribute("popovertargetaction") || "").toLowerCase(); return a === "show" || a === "hide" ? a : "toggle"; }, set(v) { setAttr(this, "popovertargetaction", String(v)); }, enumerable: true, configurable: true });
   const commands = /^(show-modal|close|request-close|toggle-popover|show-popover|hide-popover)$/;
   Object.defineProperty(g.HTMLButtonElement.prototype, "command", { get() { const c = this.getAttribute("command") || "", low = c.toLowerCase(); return c.startsWith("--") ? c : commands.test(low) ? low : ""; }, set(v) { setAttr(this, "command", v); }, enumerable: true, configurable: true });
   // __invokes reports whether el opens or closes something when it is clicked. One

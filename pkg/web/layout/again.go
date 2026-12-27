@@ -3,6 +3,7 @@ package layout
 import (
 	"image"
 	"math"
+	"slices"
 
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
@@ -18,12 +19,18 @@ import (
 type call struct {
 	x, y, cbW, cbH     float64
 	fill, inFlow, item bool
-	many               bool       // it was also laid out in another way, to measure it
+	ways               *ways      // all in which it was laid out
 	mixed              bool       // floats or lines around it, or what it leaves to be placed, tie it to them
 	as                 *css.Style // the style it was laid out with
 	own                *css.Style // the style that it has
 	at                 [4]float64 // x, y, w and h, before what is around it moved or stretched it
 	margin             [4]float64 // then
+}
+
+// ways is how an element was laid out, which may be more than once, to measure it.
+type ways struct {
+	first *call
+	many  bool // there were others
 }
 
 // memory is what a layout knows for the next one that lays out a part of it.
@@ -66,15 +73,27 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		as: e.style(n), mixed: len(e.floats) > 0 || e.clamp != nil})
 	c := &e.calls[len(e.calls)-1]
 	floats, pending := len(e.floats), len(e.pending)
-	b := e.layoutBlockIn(n, x, y, cbW, cbH)
+	way, keeps := e.ofItem(c)
+	var known *kept
+	if keeps {
+		if i := slices.IndexFunc(e.kept[n], func(k *kept) bool { return k.same(&way) }); i >= 0 {
+			known = e.kept[n][i]
+		}
+	}
+	var b *Box
+	if known != nil && known.box != nil {
+		b = e.keptBox(known, c)
+	}
 	if b == nil {
-		return nil
+		if b = e.layoutBlockIn(n, x, y, cbW, cbH); b == nil {
+			return nil
+		}
+		c.mixed = c.mixed || len(e.floats) != floats || len(e.pending) != pending
+		if keeps && !c.mixed && !e.tied {
+			b = e.keep(n, known, &way, b)
+		}
 	}
-	c.mixed = c.mixed || len(e.floats) != floats || len(e.pending) != pending
-	if was := e.laid[n]; was != nil {
-		c.many = was.many || !c.like(was)
-	}
-	e.laid[n] = c
+	e.know(n, c)
 	c.at, c.margin = [4]float64{b.X, b.Y, b.W, b.H}, b.Margin
 	b.from = c
 	return b
@@ -82,12 +101,16 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 
 // like reports whether c and o give the same box, but for its place.
 func (c *call) like(o *call) bool {
-	if c.cbW != o.cbW || c.cbH != o.cbH || c.fill != o.fill || c.inFlow != o.inFlow || c.item != o.item || c.mixed != o.mixed {
+	near := func(a, b float64) bool { return math.Abs(a-b) < 1e-6 } // sums that were made in another order
+	size := func(a, b css.Length) bool {
+		return a == b || a.Unit == css.UnitPx && b.Unit == css.UnitPx && near(a.Value, b.Value)
+	}
+	if !near(c.cbW, o.cbW) || !near(c.cbH, o.cbH) || c.fill != o.fill || c.inFlow != o.inFlow || c.item != o.item || c.mixed != o.mixed {
 		return false
 	}
 	a, b := c.as, o.as
-	return a == b || a.Width == b.Width && a.MinWidth == b.MinWidth && a.MaxWidth == b.MaxWidth && a.FlexBasis == b.FlexBasis &&
-		a.Height == b.Height && a.MinHeight == b.MinHeight && a.MaxHeight == b.MaxHeight && a.Margin == b.Margin && a.Padding == b.Padding && a.BorderWidth == b.BorderWidth
+	return a == b || size(a.Width, b.Width) && a.MinWidth == b.MinWidth && a.MaxWidth == b.MaxWidth && a.FlexBasis == b.FlexBasis &&
+		size(a.Height, b.Height) && a.MinHeight == b.MinHeight && a.MaxHeight == b.MaxHeight && a.Margin == b.Margin && a.Padding == b.Padding && a.BorderWidth == b.BorderWidth
 }
 
 // each calls do for b and the boxes in it, until it returns false.
@@ -98,6 +121,7 @@ func (b *Box) each(do func(*Box) bool) bool {
 	if !do(b) {
 		return false
 	}
+	b.open()
 	for i := range b.Lines {
 		for j := range b.Lines[i].Runs {
 			if r := &b.Lines[i].Runs[j]; r.Box != nil && !r.Box.each(do) {
@@ -271,7 +295,7 @@ func steady(b *Box) bool {
 // that made no difference to what is around it.
 func (e *engine) again(old *Box, m *memory) bool {
 	c, n := old.from, old.Node
-	if c == nil || old.shares || c.many || c.mixed || c.own != e.style(n) || isTable(c.own) || tablePart(c.own.Display) || byContent(c.own) || // what is around it asks in other ways too
+	if c == nil || old.shares || c.ways.many || c.mixed || c.own != e.style(n) || isTable(c.own) || tablePart(c.own.Display) || byContent(c.own) || // what is around it asks in other ways too
 		old.W != c.at[2] || old.H != c.at[3] || !steady(old) {
 		return false
 	}

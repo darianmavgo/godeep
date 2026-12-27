@@ -6,7 +6,7 @@ import "strings"
 // between two spaces: those that Chromium 149 takes.
 var keywords = [propCount]string{
 	propTextTransform:     " none uppercase lowercase capitalize math-auto ",
-	propTextAlign:         " left right start end center justify -webkit-match-parent -webkit-left -webkit-right -webkit-center -webkit-auto ",
+	propTextAlign:         " left right start end center justify match-parent -webkit-match-parent -webkit-left -webkit-right -webkit-center -webkit-auto -internal-center ",
 	propTextAlignLast:     " auto left right start end center justify ",
 	propVisibility:        " visible hidden collapse ",
 	propOverflowX:         " auto visible hidden scroll clip overlay ",

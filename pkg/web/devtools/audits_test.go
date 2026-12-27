@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -82,6 +83,9 @@ fetch("`+other.URL+`/none").catch(done); fetch("`+other.URL+`/wrong").catch(done
 		return `CorsIssue {"clientSecurityState":{"initiatorIPAddressSpace":"Loopback","initiatorIsSecureContext":true,"localNetworkAccessRequestPolicy":"PermissionBlock"},"corsErrorStatus":{"corsError":"` + code + `","failedParameter":"` + parameter + `"},"initiatorOrigin":"` + at.URL + `/","isWarning":false,"request":{"url":"` + url + `"}}`
 	}
 	got := c.issues()
+	for i := range got {
+		got[i] = requestID.ReplaceAllString(got[i], "")
+	}
 	for _, want := range []string{
 		`QuirksModeIssue {"isLimitedQuirksMode":false,"url":"` + at.URL + `/"}`,
 		cors(other.URL+"/none", "MissingAllowOriginHeader", ""),
@@ -129,3 +133,5 @@ fetch("`+other.URL+`/none").catch(done); fetch("`+other.URL+`/wrong").catch(done
 		t.Errorf("forms: got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
+
+var requestID = regexp.MustCompile(`"requestId":"1000\.\d+",`)

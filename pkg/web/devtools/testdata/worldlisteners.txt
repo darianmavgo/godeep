@@ -1,0 +1,175 @@
+=== Page.enable {}
+{
+ "result": {}
+}
+=== Page.addScriptToEvaluateOnNewDocument {"source": "\naddEventListener('pageshow', function apart(e) {}, true); document.addEventListener('keydown', {handleEvent: function given() {}}); (function () { p.addEventListener('focus', function inside() {}) })()", "worldName": "tools", "runImmediately": true}
+{
+ "result": {
+  "identifier": "1"
+ }
+}
+=== LISTENERS window
+{
+ "result": {
+  "listeners": [
+   {
+    "columnNumber": 83,
+    "handler": {
+     "className": "Function",
+     "description": "function own() {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 0,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "function own() {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S1",
+    "type": "click",
+    "useCapture": false
+   }
+  ]
+ }
+}
+=== LISTENERS document
+{
+ "result": {
+  "listeners": []
+ }
+}
+=== LISTENERS p
+{
+ "result": {
+  "listeners": [
+   {
+    "backendNodeId": "B1",
+    "columnNumber": 116,
+    "handler": {
+     "className": "Function",
+     "description": "function mine() {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 0,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "function mine() {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S1",
+    "type": "click",
+    "useCapture": false
+   }
+  ]
+ }
+}
+=== LISTENERS document {"depth": -1}
+{
+ "result": {
+  "listeners": [
+   {
+    "backendNodeId": "B1",
+    "columnNumber": 116,
+    "handler": {
+     "className": "Function",
+     "description": "function mine() {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 0,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "function mine() {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S1",
+    "type": "click",
+    "useCapture": false
+   }
+  ]
+ }
+}
+=== LISTENERS document {"depth": -1, "pierce": true}
+{
+ "result": {
+  "listeners": [
+   {
+    "backendNodeId": "B2",
+    "columnNumber": 123,
+    "handler": {
+     "className": "Function",
+     "description": "function given() {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 1,
+    "once": false,
+    "originalHandler": {
+     "className": "Object",
+     "description": "Object",
+     "objectId": "O",
+     "type": "object"
+    },
+    "passive": false,
+    "scriptId": "S2",
+    "type": "keydown",
+    "useCapture": false
+   },
+   {
+    "backendNodeId": "B1",
+    "columnNumber": 116,
+    "handler": {
+     "className": "Function",
+     "description": "function mine() {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 0,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "function mine() {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S1",
+    "type": "click",
+    "useCapture": false
+   },
+   {
+    "backendNodeId": "B1",
+    "columnNumber": 190,
+    "handler": {
+     "className": "Function",
+     "description": "function inside() {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 1,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "function inside() {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S2",
+    "type": "focus",
+    "useCapture": false
+   }
+  ]
+ }
+}

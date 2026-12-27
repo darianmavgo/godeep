@@ -75,6 +75,7 @@
   async function createImageBitmap(src, ...rest) {
     if (rest.length > 1 && rest.length < 4) throw new TypeError("Failed to execute 'createImageBitmap' on 'Window': Valid arities are: [1, 2, 5, 6], but " + (rest.length + 1) + " arguments provided.");
     const opts = (rest.length > 1 ? rest[4] : rest[0]) || {};
+    if (opts.imageOrientation === "none") _int.__deprecated("ObsoleteCreateImageBitmapImageOrientationNone");
     let [id, w, h] = grab(src);
     let [sx, sy, sw, sh] = rest.length > 1 ? rest.slice(0, 4).map((v) => Math.trunc(Number(v)) || 0) : [0, 0, w, h];
     try {

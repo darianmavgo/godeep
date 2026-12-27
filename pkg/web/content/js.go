@@ -541,6 +541,7 @@ func (p *Page) EnsureJS() error {
 		rt.TaskTimeout = 0 // as in Chromium: who sees the page can end it
 	}
 	rt.Notice = p.AddConsole
+	rt.Deprecated = func(name string) { p.deprecated(name, nil) }
 	p.Runtime = rt
 	if p.emu.Emulation != nil {
 		p.emu.puts(rt)
@@ -1459,9 +1460,9 @@ func (p *Page) redraw(nodes []*dom.Node) (all bool) {
 }
 
 // rebindBoxStyles points a kept layout at the new styles.
-// styleIn is the style of n, which can stand for a ::before or ::after.
+// styleIn is the style of n, which can stand for a ::before, ::after or ::backdrop.
 func styleIn(styles map[*dom.Node]*css.Style, n *dom.Node) *css.Style {
-	if n.Tag == "::before" || n.Tag == "::after" {
+	if n.Tag == "::before" || n.Tag == "::after" || n.Tag == "::backdrop" {
 		return styles[n.Parent].Part(n.Tag)
 	}
 	return styles[n]
@@ -2754,6 +2755,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			return "", nil
 		}
 		if p.fetcher != nil && p.fetcher.Cookies != nil && p.Base != nil {
+			p.scriptReadsCookies(p.cookieURL())
 			return p.fetcher.Cookies.DocumentCookie(p.cookieURL(), p.partition(p.cookieURL())), nil
 		}
 		var parts []string
@@ -2789,6 +2791,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if len(a) > 1 {
 			raw := fmt.Sprint(a[1])
 			if p.fetcher != nil && p.fetcher.Cookies != nil && p.Base != nil {
+				p.scriptSetsCookie(p.cookieURL(), raw)
 				p.fetcher.Cookies.SetDocumentCookie(p.cookieURL(), p.partition(p.cookieURL()), raw)
 				return nil, nil
 			}
@@ -3152,7 +3155,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 					p.onLive = nil
 					p.holder.showFrame(p.heldIn, f, p)
 				}
+				p.holder.telling = true // the window has its pageshow before the page around it goes on
 				f.tellLoad()
+				p.holder.telling = false
 				return true, nil
 			}
 		}
@@ -4151,8 +4156,12 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 		fire := fireLoad
 		p.holdLoad(1)
 		fireLoad = func() {
-			fire()
-			p.holdLoad(-1)
+			telling := p.telling
+			if fire(); telling && p.Runtime != nil {
+				p.Runtime.After(0, func() { p.holdLoad(-1) })
+			} else {
+				p.holdLoad(-1)
+			}
 		}
 	}
 	if srcdoc := n.Get("srcdoc"); srcdoc != "" {
@@ -4329,6 +4338,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 			err = nil // the site's own page about it
 		}
 		if err != nil || res == nil {
+			p.blockedIssue(err, targetURL, n)
 			p.timed(targetURL, n.Tag, start, res, came.steps)
 			errMsg := ""
 			if err != nil {
@@ -4395,7 +4405,11 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 				source.charset, source.view, source.mime = o.Charset, o.view, o.mime
 			}
 		}
-		refused := refusesFrame(res.Header, finalURL, parentOrigin, above...) || p.refusesEmbedding(res.Header, finalURL) != nil
+		refused := refusesFrame(res.Header, finalURL, parentOrigin, above...)
+		if err := p.refusesEmbedding(res.Header, finalURL); err != nil && !refused {
+			refused = true
+			p.blockedIssue(res.About(err), finalURL, n)
+		}
 		if to, err := url.Parse(finalURL); err != nil || finalURL != targetURL && p.allowed(csp, fetch.CSPUse{Directive: "frame-src", URL: to, Redirected: true}, place{}) != nil {
 			refused = true
 		}

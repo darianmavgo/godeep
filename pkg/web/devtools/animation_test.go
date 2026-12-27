@@ -50,6 +50,10 @@ func TestAnimation(t *testing.T) {
 		`Animation.getCurrentTime {"id":"none"}`,
 		`Animation.setTiming {"animationId":"none","duration":7000,"delay":300}`,
 		`run window.w = a.animate([{color: "red"}, {color: "blue", offset: .25, easing: "ease-in-out"}, {color: "green"}], {duration: 60000, id: "tint", iterations: 2.5, iterationStart: .5, endDelay: 70, direction: "reverse", fill: "forwards", easing: "steps(4)"}); 0`,
+		`Animation.resolveAnimation {"animationId":"A1"}`,
+		`Animation.resolveAnimation {"animationId":"A2"}`,
+		`Animation.resolveAnimation {"animationId":"A6"}`,
+		`Animation.resolveAnimation {"animationId":"none"}`,
 		`run w.pause()`,
 		`run w.play()`,
 		`run w.playbackRate = 2`,
@@ -102,6 +106,8 @@ func TestAnimation(t *testing.T) {
 					switch k {
 					case "id":
 						v[k] = short(ids, "A", one)
+					case "objectId":
+						v[k] = "some"
 					case "cssId":
 						v[k] = short(css, "C", one)
 					case "backendNodeId", "sourceNodeId", "subjectNodeId":

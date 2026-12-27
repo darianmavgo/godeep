@@ -98,7 +98,7 @@ func wrapAs(byVal, previewed bool) wrap {
 }
 
 func newInspector(r *js.Runtime) *v8.Inspector {
-	return &v8.Inspector{Isolate: r.V8(), Client: hostText}
+	return &v8.Inspector{Isolate: r.V8(), Client: hostText, Named: named, Members: members}
 }
 
 // hostText is what blink says of its objects (thread_debugger_common_impl.cc).
@@ -115,6 +115,10 @@ func hostText(in *v8.Inspector, v value.Value) (subtype, text string) {
 	}
 	class := in.ClassName(v)
 	switch class {
+	case "Attr":
+		if s := in.HostField(v, "#name"); s.Kind() == value.KindString {
+			return "node", s.Str()
+		}
 	case "NodeList", "RadioNodeList", "DOMTokenList", "HTMLCollection", "HTMLOptionsCollection", "HTMLFormControlsCollection", "HTMLAllCollection":
 		return "array", ""
 	case "Blob", "File":
@@ -549,14 +553,48 @@ type callFrame struct {
 }
 
 type callStack struct {
-	Frames []callFrame `json:"callFrames"`
+	Description string      `json:"description,omitempty"`
+	Frames      []callFrame `json:"callFrames"`
+	Parent      *callStack  `json:"parent,omitempty"`
+	ParentID    *stackID    `json:"parentId,omitempty"`
 }
 
-func trace(r *js.Runtime, l []v8.Frame) *callStack {
-	if len(l) == 0 {
+type stackID struct {
+	ID       string `json:"id"`
+	Debugger string `json:"debuggerId,omitempty"`
+}
+
+// trace describes the functions l, which led has led to.
+func trace(r *js.Runtime, l []v8.Frame, led *v8.Chain) *callStack {
+	depth := 0
+	if led != nil {
+		if depth = r.V8().ChainDepth(); depth == 0 {
+			led = nil
+		}
+	}
+	if len(l) == 0 && led == nil {
 		return nil
 	}
-	t := &callStack{}
+	return chained(r, l, "", led, depth)
+}
+
+// ledBy describes c with depth more that led to it.
+func ledBy(r *js.Runtime, c *v8.Chain, depth int) *callStack {
+	return chained(r, c.Frames(), c.Description, c.Parent(), depth)
+}
+
+func chained(r *js.Runtime, l []v8.Frame, name string, led *v8.Chain, depth int) *callStack {
+	if led != nil && len(l) == 0 && name == led.Description {
+		return ledBy(r, led, depth)
+	}
+	t := &callStack{Description: name, Frames: []callFrame{}}
+	switch {
+	case led == nil:
+	case depth > 0:
+		t.Parent = ledBy(r, led, depth-1)
+	default:
+		t.ParentID = &stackID{ID: strconv.Itoa(led.ID())}
+	}
 	for _, f := range l {
 		t.Frames = append(t.Frames, callFrame{f.Function, strconv.Itoa(f.Script.ID), r.URLOf(f.Script), f.Line, f.Column})
 	}
@@ -590,8 +628,8 @@ func (w *world) thrown(err error, group string) (*RemoteObject, *exceptionDetail
 	if e != nil {
 		return nil, nil, e
 	}
-	src, line, col, frames := w.in.Fault(err)
-	d := &exceptionDetails{ID: w.page.Runtime.NextFault(), Text: "Uncaught", Line: max(line, 0), Column: max(col, 0), Stack: trace(w.page.Runtime, frames)}
+	src, line, col, frames, led := w.in.Fault(err)
+	d := &exceptionDetails{ID: w.page.Runtime.NextFault(), Text: "Uncaught", Line: max(line, 0), Column: max(col, 0), Stack: trace(w.page.Runtime, frames, led)}
 	if src != nil {
 		d.Script = strconv.Itoa(src.ID)
 	}
