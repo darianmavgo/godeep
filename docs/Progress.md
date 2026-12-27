@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1339 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1340 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1623,6 +1623,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Timing tab of a request | 2026-12-27 08:14 | n/a | n/a | The Timing tab has the same rows as Chromium 162's in the same local page, resource scheduling too, and short times are no longer 0: board/clock reads Windows' performance counter, as time.Now goes in steps of up to 2 ms there. Compared by eye in TestToolsBeside |
 | Web app manifest | 2026-12-27 03:14 | n/a |  | The Manifest view of the Application panel: the manifest read as Chromium 162 reads it, with its errors, installability, app id and icon; the answers for 98 local manifests are the same as Chromium's. Left: pictures in the view and the short name of the link need the Network and Sources parts. |
 | WebAuthn domain (virtual authenticators) | 2026-12-25 09:44 | n/a | n/a | Virtual authenticators for the WebAuthn panel, and passkeys in navigator.credentials while they are on: CTAP 2 and U2F, seven kinds of keys, attestation, prf, largeBlob, credProps, the signal methods; signatures checked on a local page (TestWebAuthn). Left: credBlob, credProtect, minPinLength, cmtgKey, conditional mediation, a session shared by two clients, a look at the panel itself, a comparison with Chromium 162 |
+| ended pages and workers | 2026-12-27 09:19 | n/a |  | No crash when a page or worker ends just as a session of the developer tools lets go of it; TestTargetStuck failed in 13 of 40 runs before, 0 of 40 now. Not run in a native boot. |
 | position-try: the place in use, and forcing one | 2026-12-27 08:15 | n/a |  | getMatchedStylesForNode marks the active @position-try rule and its index, and CSS.forcePositionTryOption holds an element at a place; both answer as Chromium 162 does (recorded comparison, TestForcedPlace). Left for pages: position-try-order, @container anchored(), the script class of the rule. Not tried on the Mac. |
 
 ## `pkg/web/dom`
