@@ -195,6 +195,7 @@ func (p *Page) Emulate(e *Emulation) {
 		}
 	}
 	p.SetHidden(p.behind)
+	p.SetFocused(!p.keysAway)
 	if p.Runtime != nil {
 		p.emu.puts(p.Runtime)
 		_, _ = p.Runtime.Call("__emulated", p.deviceForScripts())
@@ -248,6 +249,7 @@ func (p *Page) startsAs(e *Emulation) {
 	}
 	p.emulates(e)
 	p.hidden = p.behind && !e.Focus
+	p.unfocused = p.keysAway && !e.Focus
 	p.emu.givenW, p.emu.givenH, p.emu.givenRatio = p.viewportW, p.viewportH, p.PixelRatio()
 	if p.iframeDepth > 0 {
 		return

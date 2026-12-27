@@ -618,6 +618,9 @@ func (p *Page) EnsureJS() error {
 	} else {
 		_, _ = rt.Call("__timeVisible", "visible", 0)
 	}
+	if p.unfocused {
+		_, _ = rt.Call("__pageFocus", false, false)
+	}
 	p.setBreaks(Breaks{})
 	p.tellArrival(p.arrival)
 	rt.OnLong = func(begun, took float64) {

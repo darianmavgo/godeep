@@ -118,6 +118,7 @@ input[type="checkbox" i], input[type="radio" i] { padding: 0; border: 0; backgro
 input[type="range" i] { padding: 0; border: 0; }
 input[type="checkbox" i] { margin: 3px 3px 3px 4px; }
 input[type="radio" i] { margin: 3px 3px 0 5px; }
+input[type="password" i] { -webkit-text-security: disc !important; }
 input[type="range" i] { margin: 2px; color: light-dark(#101010, #ffffff); }
 input[type="range" i]:disabled { color: #c5c5c5; }
 input[type="date" i], input[type="time" i], input[type="datetime-local" i], input[type="month" i], input[type="week" i] { cursor: default; padding: 0 0 0 1px; font-family: monospace; }
