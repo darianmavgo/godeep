@@ -3614,7 +3614,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		by, shown := p.initiatedBy(nil), ""
 		if by != nil && len(a) > 14 && a[14] == "track" { // of a <track>, for its video
-			by, shown = p.startedBy(p.trackOf(u)), "track"
+			by, shown = p.startedBy(p.trackOf(u), false), "track"
 		}
 		if a[0] == "fetchNow" {
 			return p.fetchNow(fetch.Request{

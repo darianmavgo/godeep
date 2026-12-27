@@ -27,8 +27,10 @@ type Watch struct {
 	mu   sync.Mutex
 	next int
 	to   map[int]func(any)
-	some atomic.Bool  // is there anyone
-	past atomic.Int32 // see PastCache
+	some atomic.Bool           // is there anyone
+	past atomic.Int32          // see PastCache
+	had  map[string]bool       // see has
+	by   map[string]*Initiator // who asked first for each file that Blink keeps
 
 	networks atomic.Int32 // see Networks
 
@@ -490,6 +492,7 @@ func (t *watched) goes(r *http.Request) {
 		s.Body = nil // a redirect made a GET of it
 	}
 	t.sent, t.head, t.last, t.at = true, false, nil, s.At
+	t.w.has(s, t.kept)
 	t.w.tell(s)
 }
 
@@ -609,6 +612,47 @@ func (t *watched) keeps(where string) {
 	}
 }
 
+// has notes that a document has the file of s, and where it was asked for first. That is
+// the place that Chromium names also for another document which gets it from memory.
+func (w *Watch) has(s *Sent, kept string) {
+	if !blinkKeeps[s.Kind] {
+		return
+	}
+	address, _, _ := strings.Cut(s.URL, "#")
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.had == nil || len(w.had) > 5000 {
+		w.had, w.by = map[string]bool{}, map[string]*Initiator{}
+	}
+	w.had[s.Document+" "+address] = true
+	if kept == "" {
+		w.by[address] = s.By
+		return
+	}
+	first := w.by[address]
+	if kept == "memory" && s.By != nil && first != nil && s.By.Type == "parser" && first.Type == "parser" {
+		by := *s.By
+		by.Line, by.Col = first.Line, first.Col
+		s.By = &by
+	}
+}
+
+// again reports whether a request that memory answers is for a file that its document has
+// already. Chromium tells its developer tools of each once (cached_resources_map_ of
+// resource_fetcher.cc).
+func (t *watched) again() bool {
+	if t.sent || t.kept != "memory" || !blinkKeeps[t.kind()] {
+		return false
+	}
+	address, _, _ := strings.Cut(t.r.URL, "#")
+	t.w.mu.Lock()
+	defer t.w.mu.Unlock()
+	return t.w.had[t.document+" "+address]
+}
+
+// blinkKeeps are the kinds of files that Blink has in its own memory (MemoryCache).
+var blinkKeeps = map[string]bool{"style": true, "script": true, "image": true, "font": true}
+
 // heads tells of the last answer, once.
 func (t *watched) heads(res *Response) {
 	if t.head {
@@ -618,6 +662,7 @@ func (t *watched) heads(res *Response) {
 		t.sent = true
 		s := t.step(t.r.Method, res.URL, t.r.Header.Clone())
 		t.at = s.At
+		t.w.has(s, t.kept)
 		t.w.tell(s)
 	}
 	if t.by != nil {
@@ -697,6 +742,9 @@ func (t *watched) ends(res *Response, err error) {
 	var status *StatusError
 	if errors.As(err, &status) && res != nil {
 		err = nil
+	}
+	if res != nil && err == nil && t.again() {
+		return
 	}
 	if res != nil {
 		t.heads(res)
