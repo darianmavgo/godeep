@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
 	"log"
 	"net/url"
 	"os"
@@ -320,17 +321,18 @@ func (b *tab) Do(fn func(*content.Page)) {
 	}
 }
 
-// answer does what waits, on the goroutine of p.
-func (b *tab) answer(p *content.Page) {
+// answer does what waits, on the goroutine of p, and reports whether there was something.
+func (b *tab) answer(p *content.Page) (did bool) {
 	for {
 		b.mu.Lock()
 		if len(b.queue) == 0 || b.with != nil && b.with != p {
 			b.mu.Unlock()
-			return
+			return did
 		}
 		fn := b.queue[0]
 		b.queue = b.queue[1:]
 		b.mu.Unlock()
+		did = true
 		fn(p)
 	}
 }
@@ -472,12 +474,18 @@ func (b *tab) run() {
 				b.whole = then
 			}
 		}
-		b.answer(b.page)
+		asked := b.answer(b.page)
 		if b.ctx.Err() != nil {
 			return
 		}
 		if b.page != nil {
-			b.page.Tick()
+			dirty, _, _ := b.page.Tick()
+			if asked {
+				dirty = b.page.ConsumeDOMChanged() || dirty
+			}
+			if dirty || next != nil {
+				b.paint()
+			}
 			b.leads()
 			if b.whole != nil {
 				if s, err := b.page.EvalV8(b.ctx, "document.readyState"); err != nil || s == "complete" {
@@ -489,6 +497,20 @@ func (b *tab) run() {
 		}
 		time.Sleep(time.Millisecond)
 	}
+}
+
+// paint shows the page as a window does when it has changed: frames, paint entries and
+// what waits for them come from that.
+func (b *tab) paint() {
+	p := b.page
+	w, h, x, y := p.Viewport()
+	if ew, eh, ok := p.ViewSize(); ok {
+		w, h = ew, eh
+	}
+	if w < 1 || h < 1 || w > 4096 || h > 4096 {
+		w, h = b.width, b.height
+	}
+	p.RenderViewport(image.NewNRGBA(image.Rect(int(x), int(y), int(x)+int(w), int(y)+int(h))), 1, nil)
 }
 
 // leads goes where a script of the page has said.
