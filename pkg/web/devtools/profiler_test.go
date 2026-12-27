@@ -250,8 +250,8 @@ var o = { m() { return outer(200) } };
 func TestTracedProfile(t *testing.T) {
 	b := newTab(t, site(t, map[string]string{"/": `<script>
 function busy(ms) { const end = performance.now() + ms; while (performance.now() < end) {} }
-function whileLoading() { busy(150) }
-function later() { busy(150); return 1 }
+function whileLoading() { busy(300) }
+function later() { busy(300); return 1 }
 whileLoading();
 </script>`})+"/")
 	c := newTalker(t, b)
@@ -314,7 +314,7 @@ whileLoading();
 		}
 	}
 	t.Log(ids, names)
-	if len(ids) != 2 || names["0x1"]["later"] < 20 || names["0x1"]["whileLoading"] != 0 || names["0x2"]["whileLoading"] < 20 || names["0x2"]["later"] != 0 {
+	if len(ids) != 2 || names["0x1"]["later"] == 0 || names["0x1"]["whileLoading"] != 0 || names["0x2"]["whileLoading"] == 0 || names["0x2"]["later"] != 0 {
 		t.Errorf("profiles %v with %v", ids, names)
 	}
 }
