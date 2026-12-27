@@ -1,0 +1,56 @@
+=== run document.title = ['interest-delay', 'interest-delay-start', 'interest-delay-end', '-webkit-mask-composite', 'mask-composite'].map((n) => n + ': ' + getComputedStyle(document.getElementById('plain')).getPropertyValue(n)).join('; ')
+=== DOM.getOuterHTML {"nodeId":"$title"}
+{
+ result: {
+  outerHTML: "<title>interest-delay: normal; interest-delay-start: normal; interest-delay-end: normal; -webkit-mask-composite: add; mask-composite: add</title>"
+ }
+}
+=== run document.title = ['interest-delay', 'interest-delay-start', 'interest-delay-end', '-webkit-mask-composite', 'mask-composite'].map((n) => n + ': ' + getComputedStyle(document.getElementById('one')).getPropertyValue(n)).join('; ')
+=== DOM.getOuterHTML {"nodeId":"$title"}
+{
+ result: {
+  outerHTML: "<title>interest-delay: 0.2s; interest-delay-start: 0.2s; interest-delay-end: 0.2s; -webkit-mask-composite: add; mask-composite: add</title>"
+ }
+}
+=== run document.title = ['interest-delay', 'interest-delay-start', 'interest-delay-end', '-webkit-mask-composite', 'mask-composite'].map((n) => n + ': ' + getComputedStyle(document.getElementById('two')).getPropertyValue(n)).join('; ')
+=== DOM.getOuterHTML {"nodeId":"$title"}
+{
+ result: {
+  outerHTML: "<title>interest-delay: 1s normal; interest-delay-start: 1s; interest-delay-end: normal; -webkit-mask-composite: add; mask-composite: add</title>"
+ }
+}
+=== run document.title = ['interest-delay', 'interest-delay-start', 'interest-delay-end', '-webkit-mask-composite', 'mask-composite'].map((n) => n + ': ' + getComputedStyle(document.getElementById('late')).getPropertyValue(n)).join('; ')
+=== DOM.getOuterHTML {"nodeId":"$title"}
+{
+ result: {
+  outerHTML: "<title>interest-delay: normal 2s; interest-delay-start: normal; interest-delay-end: 2s; -webkit-mask-composite: add; mask-composite: add</title>"
+ }
+}
+=== run document.title = ['interest-delay', 'interest-delay-start', 'interest-delay-end', '-webkit-mask-composite', 'mask-composite'].map((n) => n + ': ' + getComputedStyle(document.getElementById('old')).getPropertyValue(n)).join('; ')
+=== DOM.getOuterHTML {"nodeId":"$title"}
+{
+ result: {
+  outerHTML: "<title>interest-delay: normal; interest-delay-start: normal; interest-delay-end: normal; -webkit-mask-composite: xor; mask-composite: xor</title>"
+ }
+}
+=== run document.title = ['interest-delay', 'interest-delay-start', 'interest-delay-end', '-webkit-mask-composite', 'mask-composite'].map((n) => n + ': ' + getComputedStyle(document.getElementById('olds')).getPropertyValue(n)).join('; ')
+=== DOM.getOuterHTML {"nodeId":"$title"}
+{
+ result: {
+  outerHTML: "<title>interest-delay: normal; interest-delay-start: normal; interest-delay-end: normal; -webkit-mask-composite: source-in; mask-composite: source-in</title>"
+ }
+}
+=== run document.title = ['interest-delay', 'interest-delay-start', 'interest-delay-end', '-webkit-mask-composite', 'mask-composite'].map((n) => n + ': ' + getComputedStyle(document.getElementById('new')).getPropertyValue(n)).join('; ')
+=== DOM.getOuterHTML {"nodeId":"$title"}
+{
+ result: {
+  outerHTML: "<title>interest-delay: normal; interest-delay-start: normal; interest-delay-end: normal; -webkit-mask-composite: subtract; mask-composite: subtract</title>"
+ }
+}
+=== run document.title = `add subtract intersect exclude source-over source-in source-out source-atop destination-over destination-in destination-out destination-atop xor clear copy`.split(` `).map((w) => { const s = document.getElementById(`plain`).style, one = []; s.cssText = (/^(add|subtract|intersect|exclude)$/.test(w) ? `` : `-webkit-`) + `mask-composite: ` + w; one.push(s.cssText, getComputedStyle(document.getElementById(`plain`)).maskComposite); return w + `: ` + one.join(`, `) }).join(` | `)
+=== DOM.getOuterHTML {"nodeId":"$title"}
+{
+ result: {
+  outerHTML: "<title>add: mask-composite: add;, add | subtract: mask-composite: subtract;, subtract | intersect: mask-composite: intersect;, intersect | exclude: mask-composite: exclude;, exclude | source-over: mask-composite: source-over;, source-over | source-in: mask-composite: source-in;, source-in | source-out: mask-composite: source-out;, source-out | source-atop: mask-composite: source-atop;, source-atop | destination-over: mask-composite: destination-over;, destination-over | destination-in: mask-composite: destination-in;, destination-in | destination-out: mask-composite: destination-out;, destination-out | destination-atop: mask-composite: destination-atop;, destination-atop | xor: mask-composite: xor;, xor | clear: mask-composite: clear;, clear | copy: mask-composite: copy;, copy</title>"
+ }
+}

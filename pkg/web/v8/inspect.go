@@ -12,6 +12,7 @@ import (
 	"godeep/pkg/web/v8/ast"
 	"godeep/pkg/web/v8/ignition"
 	"godeep/pkg/web/v8/value"
+	"time"
 )
 
 // What developer tools see of values and scripts, as V8's inspector has it
@@ -328,7 +329,7 @@ func (in *Inspector) ofError(ctx Ctx, v V, key string) (string, bool) {
 				return "", false
 			}
 			var err error
-			if x, err = in.Call(ctx, d.Get, v, nil); err != nil {
+			if in.asHost(func() { x, err = in.Call(ctx, d.Get, v, nil) }); err != nil {
 				return "", false
 			}
 		}
@@ -586,7 +587,17 @@ func (in *Inspector) observable(o *value.Object, key string) bool {
 		return false
 	}
 	n := in.ClassName(value.FromObject(o))
-	return n == "Request" || n == "Response"
+	if n == "Request" || n == "Response" {
+		return true
+	}
+	for _, name := range []string{"Request", "Response"} { // the page may have its own
+		if f, err := ignition.GetV(in.Context(), in.Isolate, in.global.Self(), name); err == nil && f.IsObject() && !in.OfHost(f) {
+			if is, err := ignition.InstanceOf(in.Context(), in.Isolate, value.FromObject(o), f); err == nil && is {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Private are the fields and accessors with a # that v has.
@@ -936,12 +947,26 @@ func (in *Inspector) LexicalNames() []string {
 type Script = ignition.Source
 
 // Numbers are the last ones that were given to scripts, and to what a debugger names.
-type Numbers struct{ script, breakpoint, function, chain int }
+type Numbers struct {
+	script, breakpoint, function, chain int
+	now                                 time.Time
+}
 
 // CountWith has the numbers go on from those of n, which other engines count with too: those
 // of a page and of the frames in it. It is for an engine that has run none of the page's
 // scripts yet.
 func (iso *Isolate) CountWith(n *Numbers) { iso.numbers = n }
+
+// Now is the time, and later than it was ever told before: the clock of some systems stands
+// still for longer than a script needs for two messages.
+func (iso *Isolate) Now() time.Time {
+	now := time.Now()
+	if next := iso.numbers.now.Add(time.Microsecond); now.Before(next) {
+		now = next
+	}
+	iso.numbers.now = now
+	return now
+}
 
 // numbered gives src its number and keeps it for Scripts as long as it is in use.
 func (iso *Isolate) numbered(src *Script) {
@@ -1116,12 +1141,15 @@ func (iso *Isolate) Fault(err error) (src *Script, line, col int, frames []Frame
 			frames, led = iso.framesOf(sites), t.led.alive()
 		}
 	}
-	if b := je.Code; b != nil && b.Src() != nil && !b.Src().Internal {
-		_, _, line, col = position(b, je.PC)
-		return b.Src(), line - 1, col - 1, frames, led
+	if je.At == nowhere {
+		return &Script{ID: 1}, -1, -1, frames, led // V8's empty script
 	}
 	if je.At != nil && je.At.Source != nil {
 		return je.At.Source, je.At.Line - 1, je.At.Col - 1, frames, led
+	}
+	if b := je.Code; b != nil && b.Src() != nil && !b.Src().Internal {
+		_, _, line, col = position(b, je.PC)
+		return b.Src(), line - 1, col - 1, frames, led
 	}
 	if len(frames) > 0 {
 		return frames[0].Script, frames[0].Line, frames[0].Column, frames, led

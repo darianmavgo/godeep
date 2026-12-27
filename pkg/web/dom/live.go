@@ -76,6 +76,14 @@ func (n *Node) MarkedNames() []string {
 	return out
 }
 
+// MarkedCount is the number of MarkedNames.
+func (n *Node) MarkedCount() int {
+	if n.marked == nil {
+		return len(n.Attr)
+	}
+	return len(n.MarkedNames())
+}
+
 // MarkedText is the text that a textarea has in the markup.
 func (n *Node) MarkedText() string {
 	text := ""

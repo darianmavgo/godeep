@@ -176,7 +176,7 @@ func beside(t *testing.T, to, chromium, pick string, files map[string]string) {
 			http.NotFound(w, r)
 			return
 		}
-		w.Header().Set("Content-Type", cmp.Or(map[string]string{".css": "text/css", ".js": "text/javascript", ".png": "image/png", ".woff2": "font/woff2"}[filepath.Ext(r.URL.Path)], "text/html"))
+		w.Header().Set("Content-Type", cmp.Or(map[string]string{".css": "text/css", ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json", ".map": "application/json", ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".ico": "image/x-icon", ".webm": "video/webm", ".wav": "audio/wav", ".png": "image/png", ".woff2": "font/woff2"}[filepath.Ext(r.URL.Path)], "text/html"))
 		_, _ = io.WriteString(w, text)
 	}))
 	defer srv.Close()
@@ -312,6 +312,16 @@ func beside(t *testing.T, to, chromium, pick string, files map[string]string) {
 	var tools target
 	for _, one := range l {
 		if one.URL == srv.URL+"/" {
+			// The page is as large as beside our tools, as long as this connection lives.
+			p, _, err := websocket.Dial(t.Context(), one.Socket, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer p.CloseNow()
+			seen := r.win.tab().viewSize
+			if err := p.Write(t.Context(), websocket.MessageText, fmt.Appendf(nil, `{"id":1,"method":"Emulation.setDeviceMetricsOverride","params":{"width":%d,"height":%d,"deviceScaleFactor":1,"mobile":false}}`, seen.X, seen.Y)); err != nil {
+				t.Fatal(err)
+			}
 			ask("PUT", "/json/new?devtools://devtools/bundled/devtools_app.html?ws=127.0.0.1:"+port+"/devtools/page/"+one.ID, &tools)
 		}
 	}

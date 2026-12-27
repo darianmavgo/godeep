@@ -1069,6 +1069,12 @@ func (c *compiler) class(e *ast.ClassExpr, name string) {
 		}
 		_ = kind
 		d.pos = []position{{0, int32(e.Pos), int32(e.Pos)}}
+		if c.dbg != nil {
+			if c.dbg.around == nil {
+				c.dbg.around = map[*BytecodeArray]*ast.Scope{}
+			}
+			c.dbg.around[d] = c.scope
+		}
 		c.ba.SubFuncs = append(c.ba.SubFuncs, d)
 		c.emit(OpCreateClosure, int32(len(c.ba.SubFuncs)-1), 0, 0)
 	}
@@ -1088,6 +1094,7 @@ func (c *compiler) class(e *ast.ClassExpr, name string) {
 		}
 		key := int32(-1)
 		if x.Key.Computed != nil {
+			c.beginExpr(x.Key.Computed, -1)
 			c.expr(x.Key.Computed)
 			c.emit(OpToKey, 0, 0, 0)
 			key = c.star()
@@ -1189,7 +1196,7 @@ func (c *compiler) fieldDef(d *ast.FieldDef) {
 		if d.Key.Private != nil {
 			name = d.Key.Private.Name
 		}
-		c.beginExpr(d.Init, -1)
+		c.beginExpr(d.Init, d.InitAt)
 		if ce, ok := d.Init.(*ast.ClassExpr); ok && ce.Name == "" && d.KeyRef != nil {
 			c.nameKey = key + 1
 			c.expr(d.Init)

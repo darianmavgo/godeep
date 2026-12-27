@@ -25,12 +25,29 @@ type call struct {
 	own                *css.Style // the style that it has
 	at                 [4]float64 // x, y, w and h, before what is around it moved or stretched it
 	margin             [4]float64 // then
+	gave               outcome
+	leans              [2]lean // what its first and last lines said of where it stands
+	like1              *call   // the first of its ways that is like it, which has the leans of all
+}
+
+// outcome is what a box tells those around it, besides its size and its place.
+type outcome struct {
+	contentW, contentH   float64
+	pad, border          [4]float64
+	end                  margins
+	moved                [2]float64
+	least, most, clamped float64
+}
+
+func (b *Box) outcome() outcome {
+	return outcome{b.ContentW, b.ContentH, b.Pad, b.BorderW, b.end, b.moved, b.least, b.most, b.clamped}
 }
 
 // ways is how an element was laid out, which may be more than once, to measure it.
 type ways struct {
-	first *call
-	many  bool // there were others
+	first  *call
+	others []*call
+	many   bool // there were more
 }
 
 // memory is what a layout knows for the next one that lays out a part of it.
@@ -94,7 +111,7 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		}
 	}
 	e.know(n, c)
-	c.at, c.margin = [4]float64{b.X, b.Y, b.W, b.H}, b.Margin
+	c.at, c.margin, c.gave = [4]float64{b.X, b.Y, b.W, b.H}, b.Margin, b.outcome()
 	b.from = c
 	return b
 }
@@ -160,8 +177,8 @@ type found struct {
 }
 
 // Again brings root, the layout of a page, up to date after only the styles of
-// the elements in changed have changed, or the text in those whose styles are
-// the same. It returns the boxes that it laid out
+// the elements in changed have changed, or the text or the children in those whose
+// styles are the same. It returns the boxes that it laid out
 // again; before is told of each while it is as it was. If ok is false the page
 // needs another layout, and root is of no use.
 func Again(root *Box, styles map[*dom.Node]*css.Style, replaced map[*dom.Node]image.Image, fonts *skia.Fonts, focused *dom.Node, changed []css.Move, before func(*Box)) (parts []*Box, ok bool) {
@@ -265,19 +282,20 @@ func renumbers(c css.Move, styles map[*dom.Node]*css.Style) bool {
 	if (c.Old.Display == "none") == (c.New.Display == "none") {
 		return false
 	}
-	var counts func(n *dom.Node) bool
-	counts = func(n *dom.Node) bool {
-		if st := styles[n]; st != nil && st.Counts() {
+	return counts(c.Node, styles)
+}
+
+// counts reports whether n or something in it takes part in counters or quotes.
+func counts(n *dom.Node, styles map[*dom.Node]*css.Style) bool {
+	if st := styles[n]; st != nil && st.Counts() {
+		return true
+	}
+	for _, k := range n.Children {
+		if counts(k, styles) {
 			return true
 		}
-		for _, k := range n.Children {
-			if counts(k) {
-				return true
-			}
-		}
-		return n.ShadowRoot != nil && counts(n.ShadowRoot)
 	}
-	return counts(c.Node)
+	return n.ShadowRoot != nil && counts(n.ShadowRoot, styles)
 }
 
 // lean is an answer of lineBaseline, from the top of the box.
@@ -289,6 +307,37 @@ type lean struct {
 // steady reports whether nothing in b sticks to something further out.
 func steady(b *Box) bool {
 	return b.each(func(b *Box) bool { return !b.held && (b.Style == nil || b.Style.Position != "sticky") })
+}
+
+// anew lays out n as c did. It is nil if what is around n would learn something new.
+func (e *engine) anew(n *dom.Node, c *call) *Box {
+	if c.mixed {
+		return nil
+	}
+	if c.fill {
+		e.fill = n
+	}
+	if c.inFlow {
+		e.inFlow = n
+	}
+	if c.item {
+		e.item = n
+	}
+	var b *Box
+	e.with(n, c.as, func() { b = e.layoutBlock(n, c.x, c.y, c.cbW, c.cbH) })
+	if b == nil || b.from.mixed || b.from.at != c.at || b.from.margin != c.margin || b.from.gave != c.gave {
+		return nil
+	}
+	for i, was := range c.like1.leans {
+		if !was.asked {
+			continue
+		}
+		lineBaseline(b, i == 1)
+		if is := b.from.like1.leans[i]; is.ok != was.ok || math.Abs(is.at-was.at) > 1e-6 {
+			return nil
+		}
+	}
+	return b
 }
 
 // again lays out what is in old as it was laid out before, and reports whether
@@ -320,30 +369,17 @@ func (e *engine) again(old *Box, m *memory) bool {
 	if was, ok := m.tops[n]; ok && e.topMargins(n, was.w) != was.topMargin {
 		return false
 	}
-	if c.fill {
-		e.fill = n
-	}
-	if c.inFlow {
-		e.inFlow = n
-	}
-	if c.item {
-		e.item = n
-	}
-	var b *Box
-	e.with(n, c.as, func() { b = e.layoutBlock(n, c.x, c.y, c.cbW, c.cbH) })
-	if b == nil || b.from.mixed || b.from.at != c.at || b.from.margin != c.margin ||
-		b.ContentW != old.ContentW || b.ContentH != old.ContentH || b.Pad != old.Pad || b.BorderW != old.BorderW ||
-		b.end != old.end || b.moved != old.moved || b.least != old.least || b.most != old.most || b.clamped != old.clamped || !steady(b) {
+	if o := c.ways.first; o != c.like1 && e.anew(n, o) == nil {
 		return false
 	}
-	for i, was := range old.leans {
-		if !was.asked {
-			continue
-		}
-		lineBaseline(b, i == 1)
-		if is := b.leans[i]; is.ok != was.ok || math.Abs(is.at-was.at) > 1e-6 {
+	for _, o := range c.ways.others {
+		if o != c.like1 && e.anew(n, o) == nil {
 			return false
 		}
+	}
+	b := e.anew(n, c)
+	if b == nil || b.outcome() != old.outcome() || !steady(b) {
+		return false
 	}
 	shiftBox(b, old.X-b.X, old.Y-b.Y)
 	b.X, b.Y = old.X, old.Y

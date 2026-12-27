@@ -227,11 +227,11 @@ func (p painter) mask(b *layout.Box, area image.Rectangle) *image.NRGBA {
 		for k := 3; k < len(all.Pix); k += 4 {
 			s, d := uint32(q.dst.Pix[k]), uint32(all.Pix[k])
 			switch st.MaskOp {
-			case "subtract":
+			case "subtract", "source-out":
 				s = s * (255 - d) / 255
-			case "intersect":
+			case "intersect", "source-in":
 				s = s * d / 255
-			case "exclude":
+			case "exclude", "xor":
 				s = (s*(255-d) + d*(255-s)) / 255
 			default:
 				s += d * (255 - s) / 255

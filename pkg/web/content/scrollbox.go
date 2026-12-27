@@ -151,6 +151,9 @@ func (p *Page) tellScrolled(now time.Time) time.Duration {
 		p.ensureBox() // what it was snapped to may have moved
 	}
 	wait := p.stepGlides(now)
+	if w := p.stepFling(now); w > 0 {
+		wait = minWait(wait, w)
+	}
 	s := &p.scroll
 	tell, jumps := s.tell, s.jumps
 	s.tell, s.jumps = nil, nil
@@ -189,7 +192,7 @@ func (p *Page) tellScrolled(now time.Time) time.Duration {
 			wait = minWait(wait, left)
 			return false
 		}
-		if f := p.press.finger; f != nil && f.scrolls { // it may go on
+		if f := p.press.finger; f != nil && f.scrolls || p.fling != nil { // it may go on
 			wait = minWait(wait, 16*time.Millisecond)
 			return false
 		}

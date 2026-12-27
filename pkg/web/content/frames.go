@@ -549,7 +549,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		maker:          p.clientURL(),
 		place:          p.windowIn(n),
 		onConsole:      p.showConsole,
-		onNote:         p.showNote,
+		onNote:         p.showEntry,
 		onIssue:        p.addIssue,
 		onSocket:       p.tellSocket,
 		request:        cmp.Or(src.loader, p.request),
@@ -621,6 +621,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		},
 	}
 	opt.forFrame, opt.frameOf = f, p
+	opt.seat = seat{true, p.FrameID(), cmp.Or(f.name.get(), n.Get("id"))}
 	if t := f.name.target; t != nil {
 		if opt.inspected, opt.outermost = t, p.targets; p.targets.top != nil {
 			opt.outermost = p.targets.top

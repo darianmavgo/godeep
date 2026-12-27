@@ -178,7 +178,7 @@ func (p *Page) readEvents(ctx context.Context, id int, req fetch.Request, referr
 		if parser.last != "" {
 			req.Header.Set("Last-Event-ID", parser.last)
 		}
-		begun, open := time.Now(), false
+		begun, open, refused := time.Now(), false, ""
 		e := NetworkEntry{Kind: "eventsource", Method: req.Method, URL: req.URL}
 		req.OnHead = func(r *fetch.Response) {
 			kind, _, err := mime.ParseMediaType(fetch.ContentType(r.Header))
@@ -187,6 +187,9 @@ func (p *Page) readEvents(ctx context.Context, id int, req fetch.Request, referr
 			}
 			e.Status, e.Request = r.StatusCode, r.Request
 			open = r.StatusCode == http.StatusOK && err == nil && kind == "text/event-stream"
+			if r.StatusCode == http.StatusOK && !open { // others the console knows already
+				refused = `EventSource's response has a MIME type ("` + kind + `") that is not "text/event-stream". Aborting the connection.`
+			}
 			if u, err := url.Parse(r.URL); err == nil {
 				origin = fetch.Origin(u)
 			}
@@ -201,7 +204,7 @@ func (p *Page) readEvents(ctx context.Context, id int, req fetch.Request, referr
 			e.Bytes += len(b)
 			return parser.write(b)
 		}
-		_, err := p.fetcher.Do(p.withTop(ctx), req)
+		_, err := p.send(p.withTop(ctx), req)
 		if ctx.Err() != nil {
 			return
 		}
@@ -211,12 +214,14 @@ func (p *Page) readEvents(ctx context.Context, id int, req fetch.Request, referr
 		}
 		p.AddNetwork(e)
 		if !open && (e.Status != 0 || errors.Is(err, fetch.ErrCORS)) {
-			why := fmt.Sprintf("EventSource's response has a status %d or a MIME type that is not \"text/event-stream\". Aborting the connection.", e.Status)
 			if e.Status == 0 {
-				why = fetch.CORSMessage(err, "resource", req.URL, req.InitiatorOrigin)
+				p.sayRefused(err, "resource", req.URL, req.InitiatorOrigin)
 				p.corsIssue(err, req.URL, req.InitiatorOrigin)
 			}
-			p.AddConsole("error", why)
+			if refused != "" {
+				p.logConsole("error", refused)
+				p.tells().showEntry(ConsoleEntry{Source: FromJavaScript, Level: "error", URL: p.address(), Text: refused})
+			}
 			tell("__esError", true)
 			return
 		}

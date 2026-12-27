@@ -101,13 +101,13 @@ thead, tbody, tfoot, tr, td, th, dir, dd, dl, dt, menu, ol, ul, li, bdi, output 
 bdo, bdo[dir] { unicode-bidi: isolate-override; }
 textarea[dir=auto i], pre[dir=auto i] { unicode-bidi: plaintext; }
 slot { display: contents; }
-input, textarea, select, button { font: 13.3333333333px Arial; line-height: normal; color: fieldtext; text-align: start; white-space: normal; word-break: normal; overflow-wrap: normal; text-indent: 0; }
-button, input[type="submit" i], input[type="button" i], input[type="reset" i] { box-sizing: border-box; padding: 1px 6px; border: 2px outset light-dark(#000, #858585); background-color: light-dark(#f0f0f0, #6b6b6b); color: buttontext; text-align: center; }
+input, textarea, select, button { margin: 0; font: 13.3333333333px Arial; text-rendering: auto; color: fieldtext; letter-spacing: normal; word-spacing: normal; line-height: normal; text-transform: none; text-indent: 0; text-shadow: none; text-align: start; }
+button, input[type="submit" i], input[type="button" i], input[type="reset" i] { box-sizing: border-box; padding-block: 1px; padding-inline: 6px; border: 2px outset buttonborder; background-color: buttonface; color: buttontext; text-align: center; }
 input::placeholder, textarea::placeholder { color: #757575; }
 input, textarea { cursor: text; }
 input:autofill { background-image: none !important; background-color: light-dark(#e8f0fe, rgba(70,90,126,0.4)) !important; color: fieldtext !important; }
 textarea { resize: both; }
-input { padding: 1px 2px; border: 2px inset light-dark(#767676, #858585); background-color: field; }
+input { padding-block: 1px; padding-inline: 2px; border: 2px inset light-dark(#767676, #858585); background-color: field; }
 button, select, input[type="submit" i], input[type="button" i], input[type="reset" i], input[type="checkbox" i], input[type="radio" i], input[type="range" i], input[type="color" i] { cursor: default; }
 input[type="submit" i], input[type="button" i], input[type="reset" i] { user-select: none; white-space: pre; }
 input[type="hidden" i], input[type="image" i], input[type="file" i] { appearance: none; padding: initial; background-color: initial; border: initial; cursor: default; }
