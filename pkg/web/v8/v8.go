@@ -960,7 +960,7 @@ func (iso *Isolate) construct(ctx Ctx, callee V, args []V, newTarget V) (V, erro
 	if fn.IsClass {
 		// The constructor is on the stack while its instance fields run.
 		info := iso.newInfo()
-		info.Fn, info.This, info.Ctor, info.PC, info.Args, info.Promise = fn, this, true, 0, args, nil
+		info.Fn, info.This, info.Ctor, info.PC, info.Args, info.Promise = fn, this, true, -1, args, nil
 		info.Up = iso.top
 		iso.top = info
 		err := ignition.InitFields(ctx, iso, fn, this)

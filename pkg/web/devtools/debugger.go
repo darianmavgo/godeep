@@ -1317,8 +1317,15 @@ func (d *debugger) evaluate(c *Call) (result any, err error) {
 	if err != nil {
 		return nil, err
 	}
-	if in.Scope != nil && (*in.Scope < 0 || *in.Scope >= len(f.Scopes(d.here().in))) {
-		return nil, errors.New("Could not find scope with given number")
+	var at *v8.FrameScope
+	if in.Scope != nil {
+		l := f.Scopes(d.here().in)
+		if *in.Scope < 0 || *in.Scope >= len(l) {
+			return nil, errors.New("Could not find scope with given number")
+		}
+		if *in.Scope > 0 {
+			at = &l[*in.Scope]
+		}
 	}
 	w := d.here()
 	var v value.Value
@@ -1328,10 +1335,10 @@ func (d *debugger) evaluate(c *Call) (result any, err error) {
 			defer d.s.run.lend(ctx, w, false)()
 		}
 		if in.Pure {
-			v, failed = w.in.Purely(func() (value.Value, error) { return f.Eval(ctx, in.Expression, nil) })
+			v, failed = w.in.Purely(func() (value.Value, error) { return f.EvalIn(ctx, in.Expression, at, nil) })
 			return
 		}
-		v, failed = f.Eval(ctx, in.Expression, nil)
+		v, failed = f.EvalIn(ctx, in.Expression, at, nil)
 	}, func() {
 		show := d.s.run.wrapped
 		if in.Pure {

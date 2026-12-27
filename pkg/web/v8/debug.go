@@ -227,7 +227,7 @@ func (d *Debugger) tree(s *Script) *ignition.DebugInfo {
 	return x.info
 }
 
-// info is what there is to know of ba, or nil.
+// info is what there is to know of ba, or nil. Once it is known, ba has its breakpoints.
 func (d *Debugger) info(ba *ignition.BytecodeArray) *ignition.DebugInfo {
 	if ba == nil || ba.Src() == nil || ba.Src().Internal {
 		return nil
@@ -239,6 +239,7 @@ func (d *Debugger) info(ba *ignition.BytecodeArray) *ignition.DebugInfo {
 			i = t.Find(ba)
 		}
 		x.found[ba] = i
+		d.apply(x, ba)
 	}
 	return i
 }
@@ -559,9 +560,7 @@ func (d *Debugger) enter(c *ignition.CallInfo) {
 		d.iso.baseline(ba)
 	}
 	if x := d.scripts[ba.Src()]; x != nil && len(x.breaks) > 0 {
-		if _, ok := x.found[ba]; !ok {
-			d.apply(x, ba)
-		}
+		d.info(ba)
 	}
 	d.resumed(c)
 	// PrepareStepIn

@@ -37,15 +37,16 @@ func newProbe(t *testing.T, page string) *probe {
 func (p *probe) call(method, params string) map[string]any {
 	p.t.Helper()
 	p.id++
+	id := p.id // others are asked meanwhile, if a script stops
 	if params == "" {
 		params = "{}"
 	}
-	p.s.Receive(fmt.Appendf(nil, `{"id":%d,"method":%q,"params":%s}`, p.id, method, params))
+	p.s.Receive(fmt.Appendf(nil, `{"id":%d,"method":%q,"params":%s}`, id, method, params))
 	for range 200 {
 		p.b.tick()
 		time.Sleep(100 * time.Microsecond)
 		for _, m := range p.got {
-			if m["id"] == float64(p.id) {
+			if m["id"] == float64(id) {
 				if e, ok := m["error"].(map[string]any); ok {
 					return e
 				}

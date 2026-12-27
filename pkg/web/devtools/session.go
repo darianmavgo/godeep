@@ -197,9 +197,16 @@ func (c *Call) needs(t reflect.Type) error {
 				return nil
 			}
 		}
-		if n := f.Tag.Get("json"); m[n] == nil {
-			return &Error{Code: invalidParams, Message: "Invalid parameters", Data: undone(n, "mandatory field missing", len(c.Params))}
+		n, what := f.Tag.Get("json"), ""
+		switch string(m[n]) {
+		case "":
+			what = "mandatory field missing"
+		case "null":
+			what = kindOf(f.Type) + " value expected"
+		default:
+			continue
 		}
+		return &Error{Code: invalidParams, Message: "Invalid parameters", Data: undone(n, what, len(c.Params))}
 	}
 	return nil
 }
