@@ -103,6 +103,9 @@ type Request struct {
 	Cache string
 	// XHR is for the developer tools: an XMLHttpRequest asks, and not fetch().
 	XHR bool
+	// Reading, if set, is how the page gets on with the body: the developer tools take a
+	// request for running until all of a body with no-store is read.
+	Reading *Reading
 }
 
 // ErrTooLong is that a body is longer than Request.MaxLength or Fetcher.MaxBody.
@@ -1041,7 +1044,11 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 		limit = min(r.MaxLength, most)
 	}
 	if resp.Body != nil {
-		body, err = io.ReadAll(io.LimitReader(resp.Body, limit+1))
+		from := io.Reader(resp.Body)
+		if t := watchedOf(ctx); t.on() && t.early() {
+			from = t.reads(f.head(meta, resp), from)
+		}
+		body, err = io.ReadAll(io.LimitReader(from, limit+1))
 		if err != nil {
 			return nil, err
 		}

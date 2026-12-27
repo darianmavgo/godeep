@@ -1,0 +1,81 @@
+== list
+use GET 200 text/html document 1267 
+one.json?q=a%20b&q=2&empty GET 200 application/json fetch 32 
+post POST 200 application/json fetch 12 
+form POST 200 application/json fetch 12 
+put PUT 200 application/json fetch 12 
+cookies GET 200 text/plain fetch 18 
+cookies?again GET 200 text/plain fetch 18 
+moved GET 302 text/html fetch 0 
+one.json GET 200 application/json fetch 32 
+missing GET 404 text/plain fetch 19 
+binary GET 200 application/octet-stream fetch 9 
+page.html GET 200 text/html fetch 48 
+data.xml GET 200 application/xml fetch 24 
+broken.json GET 200 application/json fetch 5 
+jsonp.js GET 200 text/javascript fetch 30 
+latin GET 200 text/plain fetch 4 
+picture.svg GET 200 image/svg+xml fetch 69 
+picture.png GET 200 image/png image 72 
+picture.svg?image GET 200 image/svg+xml image 69 
+events GET 200 text/event-stream eventsource 70 
+frame GET 200 text/html document 79 
+in-frame.txt GET 200 text/plain fetch 18 
+== bodies
+text/plain;charset=iso-8859-1 one h%E9 is text/plain iso-8859-1 6 one hé false 0:one h￩ | |
+text/plain;charset=iso-8859-1 one h%C3%A9 is text/plain iso-8859-1 7 one hÃ© false 0:one hￃﾩ | |
+text/plain;charset=iso-8859-1 one h%C3%A9 %C5%82 is text/plain iso-8859-1 10 one hÃ© Å‚ false 0:one hÃ© Å‚ | |
+text/plain;charset=utf-8 one h%E9 is text/plain utf-8 6 b25lIGjp true | |
+text/plain;charset=utf-8 one h%C3%A9 is text/plain utf-8 7 one hé false 0:one h￩ | |
+text/plain;charset=utf-8 one h%C3%A9 %C5%82 is text/plain utf-8 10 one hé ł false 0:one hé ł | 0:one hé ł |
+text/plain one h%E9 is text/plain  6 one hé false 0:one h￩ | |
+text/plain one h%C3%A9 is text/plain  7 one hÃ© false 0:one hￃﾩ | |
+text/plain one h%C3%A9 %C5%82 is text/plain  10 one hÃ© Å‚ false 0:one hÃ© Å‚ | |
+application/json one h%E9 is application/json  6 b25lIGjp true | |
+application/json one h%C3%A9 is application/json  7 one hé false 0:one h￩ | |
+application/json one h%C3%A9 %C5%82 is application/json  10 one hé ł false 0:one hé ł | 0:one hé ł |
+application/octet-stream one h%E9 is application/octet-stream  6 b25lIGjp true | |
+application/octet-stream one h%C3%A9 is application/octet-stream  7 b25lIGjDqQ== true | |
+application/octet-stream one h%C3%A9 %C5%82 is application/octet-stream  10 b25lIGjDqSDFgg== true | |
+application/octet-stream;charset=utf-8 one h%E9 is application/octet-stream utf-8 6 b25lIGjp true | |
+application/octet-stream;charset=utf-8 one h%C3%A9 is application/octet-stream utf-8 7 one hé false 0:one h￩ | |
+application/octet-stream;charset=utf-8 one h%C3%A9 %C5%82 is application/octet-stream utf-8 10 one hé ł false 0:one hé ł | 0:one hé ł |
+text/html one h%E9 is text/html  6 b25lIGjp true | |
+text/html one h%C3%A9 is text/html  7 one hé false 0:one h￩ | |
+text/html one h%C3%A9 %C5%82 is text/html  10 one hé ł false 0:one hé ł | 0:one hé ł |
+text/css one h%E9 is text/css  6 one hé false 0:one h￩ | |
+text/css one h%C3%A9 is text/css  7 one hÃ© false 0:one hￃﾩ | |
+text/css one h%C3%A9 %C5%82 is text/css  10 one hÃ© Å‚ false 0:one hÃ© Å‚ | |
+text/javascript one h%E9 is text/javascript  6 b25lIGjp true | |
+text/javascript one h%C3%A9 is text/javascript  7 one hé false 0:one h￩ | |
+text/javascript one h%C3%A9 %C5%82 is text/javascript  10 one hé ł false 0:one hé ł | 0:one hé ł |
+application/xml one h%E9 is application/xml  6 b25lIGjp true | |
+application/xml one h%C3%A9 is application/xml  7 one hé false 0:one h￩ | |
+application/xml one h%C3%A9 %C5%82 is application/xml  10 one hé ł false 0:one hé ł | 0:one hé ł |
+application/atom+xml one h%E9 is text/plain  6 one hé false 0:one h￩ | |
+application/atom+xml one h%C3%A9 is text/plain  7 one hÃ© false 0:one hￃﾩ | |
+application/atom+xml one h%C3%A9 %C5%82 is text/plain  10 one hÃ© Å‚ false 0:one hÃ© Å‚ | |
+image/svg+xml one h%E9 is image/svg+xml  6 b25lIGjp true | |
+image/svg+xml one h%C3%A9 is image/svg+xml  7 one hé false 0:one h￩ | |
+image/svg+xml one h%C3%A9 %C5%82 is image/svg+xml  10 one hé ł false 0:one hé ł | 0:one hé ł |
+application/manifest+json one h%E9 is application/manifest+json  6 b25lIGjp true | |
+application/manifest+json one h%C3%A9 is application/manifest+json  7 one hé false 0:one h￩ | |
+application/manifest+json one h%C3%A9 %C5%82 is application/manifest+json  10 one hé ł false 0:one hé ł | 0:one hé ł |
+application/x-www-form-urlencoded one h%E9 is application/x-www-form-urlencoded  6 b25lIGjp true | |
+application/x-www-form-urlencoded one h%C3%A9 is application/x-www-form-urlencoded  7 b25lIGjDqQ== true | |
+application/x-www-form-urlencoded one h%C3%A9 %C5%82 is application/x-www-form-urlencoded  10 b25lIGjDqSDFgg== true | |
+ one h%E9 is   6 b25lIGjp true | |
+ one h%C3%A9 is   7 b25lIGjDqQ== true | |
+ one h%C3%A9 %C5%82 is   10 b25lIGjDqSDFgg== true | |
+font/woff2 one h%E9 is font/woff2  6 b25lIGjp true | |
+font/woff2 one h%C3%A9 is font/woff2  7 b25lIGjDqQ== true | |
+font/woff2 one h%C3%A9 %C5%82 is font/woff2  10 b25lIGjDqSDFgg== true | |
+text/plain;charset=nonsense one h%E9 is text/plain nonsense 6 one hé false 0:one h￩ | |
+text/plain;charset=nonsense one h%C3%A9 is text/plain nonsense 7 one hÃ© false 0:one hￃﾩ | |
+text/plain;charset=nonsense one h%C3%A9 %C5%82 is text/plain nonsense 10 one hÃ© Å‚ false 0:one hÃ© Å‚ | |
+text/plain;charset=shift_jis one h%E9 is text/plain shift_jis 6 b25lIGjp true | |
+text/plain;charset=shift_jis one h%C3%A9 is text/plain shift_jis 7 one hﾃｩ false 0:one hﾃｩ | |
+text/plain;charset=shift_jis one h%C3%A9 %C5%82 is text/plain shift_jis 10 b25lIGjDqSDFgg== true | |
+== file old.txt
+here before all
+

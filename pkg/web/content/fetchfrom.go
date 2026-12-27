@@ -42,6 +42,7 @@ type fetchFrom struct {
 	answered    func(*fetch.Response, error) // gets the answer as it came, if set
 	at          place                        // who asked, for reports of its policy
 	by          *fetch.Initiator             // and for the developer tools, if they listen
+	refusedBy   *fetch.Initiator             // by for a request that a rule of the page stops: what is ahead of the parser isn't then
 	sheetAt     place                        // who asked for a style sheet, for issues of it
 }
 
@@ -61,11 +62,22 @@ func (p *Page) from(el *dom.Node) fetchFrom {
 	f.policy = f.doc.policy
 	f.csp = p.policiesFor(el)
 	f.by = p.initiatedBy(el)
+	p.byParser(f.by)
 	if el == nil {
 		return f
 	}
 	if f.by != nil && el.Tag == "img" && strings.HasPrefix(strings.TrimSpace(el.Get("src")), "data:") {
 		f.by = p.startedBy(el, true)
+	}
+	if f.by != nil && f.by.Type == "parser" && (len(f.csp) > 0 || p.securePage() != nil) {
+		switch el.Tag {
+		case "script":
+			by := *f.by
+			by.Line, by.Col = endOf(el)
+			f.refusedBy = &by
+		case "img":
+			f.refusedBy = p.startedBy(el, true)
+		}
 	}
 	if f.tag = el.Tag; el.Tag == "link" || el.Tag == "style" {
 		f.sheetAt = p.sheetPlace(el)
@@ -166,7 +178,11 @@ func (p *Page) secured(u *url.URL, dest string) (*url.URL, error) {
 	case "":
 		dest = "empty"
 	}
-	err := fetch.CheckMixedContent(page, u, dest)
+	what := dest
+	if dest == "xhr" {
+		what = "empty"
+	}
+	err := fetch.CheckMixedContent(page, u, what)
 	if err != nil {
 		p.mixedIssue(page, u, dest, false)
 	}

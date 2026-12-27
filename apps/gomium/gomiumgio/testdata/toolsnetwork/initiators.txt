@@ -1,0 +1,46 @@
+== list
+use GET 200 text/html document 1267 
+one.json?q=a%20b&q=2&empty GET 200 application/json fetch 32 
+post POST 200 application/json fetch 12 
+form POST 200 application/json fetch 12 
+put PUT 200 application/json fetch 12 
+cookies GET 200 text/plain fetch 18 
+cookies?again GET 200 text/plain fetch 18 
+moved GET 302 text/html fetch 0 
+one.json GET 200 application/json fetch 32 
+missing GET 404 text/plain fetch 19 
+binary GET 200 application/octet-stream fetch 9 
+page.html GET 200 text/html fetch 48 
+data.xml GET 200 application/xml fetch 24 
+broken.json GET 200 application/json fetch 5 
+jsonp.js GET 200 text/javascript fetch 30 
+latin GET 200 text/plain fetch 4 
+picture.svg GET 200 image/svg+xml fetch 69 
+picture.png GET 200 image/png image 72 
+picture.svg?image GET 200 image/svg+xml image 69 
+events GET 200 text/event-stream eventsource 70 
+frame GET 200 text/html document 79 
+in-frame.txt GET 200 text/plain fetch 18 
+== initiators
+01%20parser image parser /pictures 1 36 
+02%20style image parser /pictures 21 10 
+03%20script image script    () < Image(@/pictures:6:16)
+04%20function image script    () < Image(f@/pictures:7:44 @/pictures:8:0)
+05%20inserted image script    () < Image(@/pictures:9:14)
+06%20attribute image script    () < Image(@/pictures:10:45)
+08%20timer image script    () < Image(later@/pictures:12:46) < setTimeout(@/pictures:12:0)
+09%20then image script    () < Image(then@/pictures:13:57) < Promise.then(@/pictures:13:18)
+10%20await image script    () < Image(wait@/pictures:14:53) < await(@/pictures:14:144)
+11%20after%20fetch image parser /pictures 21 10 
+12%20a image script    () < Image(@/pictures:15:98)
+12%20load image script    () < Image(loaded@/pictures:15:72)
+13%20inline%20style image parser /pictures 21 10 
+14%20a image script    () < Image(@/pictures:17:139 @/pictures:17:63 @/pictures:17:154)
+14%20b image script    () < Image(@/pictures:17:139 @/pictures:17:63) < await(@/pictures:17:154)
+14%20c image script    () < Image(@/pictures:17:139 @/pictures:17:63) < await(@/pictures:17:154)
+15%20second image script    () < Image(@/pictures:18:55)
+17%20onload image script    () < Image(onload@/pictures:20:33)
+last image other    
+== file old.txt
+here before all
+

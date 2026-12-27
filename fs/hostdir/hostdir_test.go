@@ -4,6 +4,7 @@ package hostdir
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -66,5 +67,47 @@ func TestHostDir(t *testing.T) {
 		if err := h.WriteFile(name, []byte("y")); err == nil {
 			t.Errorf("wrote %s outside the directory", name)
 		}
+	}
+}
+
+// Nothing outside a Folder can be read or written through it, not by a link either.
+func TestFolder(t *testing.T) {
+	top := t.TempDir()
+	if err := os.WriteFile(filepath.Join(top, "secret"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(top, "in"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f, err := OpenFolder(filepath.Join(top, "in"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := []string{"../secret", filepath.Join(top, "secret")}
+	if os.Symlink(filepath.Join(top, "secret"), filepath.Join(top, "in", "link")) == nil { // not everybody may
+		names = append(names, "link")
+	}
+	for _, name := range names {
+		if _, err := f.ReadFile(name); err == nil {
+			t.Errorf("%s was read", name)
+		}
+		if err := f.WriteFile(name, []byte("y"), 0o600); err == nil {
+			t.Errorf("%s was written", name)
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(top, "secret")); string(b) != "x" {
+		t.Errorf("%q, %v", b, err)
+	}
+	if err := errors.Join(f.Mkdir("a", 0o700), f.WriteFile("a/b", []byte("1"), 0o600), f.Rename("a/b", "a/c")); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := f.ReadFile("a/c"); string(b) != "1" {
+		t.Errorf("%q, %v", b, err)
+	}
+	if err := f.RemoveAll("a"); err != nil {
+		t.Error(err)
+	}
+	if _, err := OpenFolder(filepath.Join(top, "secret")); err == nil {
+		t.Error("a file is no folder")
 	}
 }

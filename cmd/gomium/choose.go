@@ -76,6 +76,22 @@ end run`, filepath.Dir(path), filepath.Base(path))
 	return strings.TrimSuffix(string(out), "\n"), nil
 }
 
+// askFolderTool has the person choose a folder there.
+func askFolderTool(ctx context.Context) (string, error) {
+	cmd := exec.CommandContext(ctx, "zenity", "--file-selection", "--directory")
+	if runtime.GOOS == "darwin" {
+		cmd = exec.CommandContext(ctx, "osascript", "-e", "return POSIX path of (choose folder)")
+	}
+	out, err := cmd.Output()
+	if ended := (*exec.ExitError)(nil); errors.As(err, &ended) {
+		return "", nil // they changed their mind
+	}
+	if err != nil {
+		return "", errors.New("no dialog to choose a folder with: " + err.Error())
+	}
+	return filepath.Clean(strings.TrimSuffix(string(out), "\n")), nil
+}
+
 // askTool is the dialog of a system that has a program for it: AppleScript's on
 // a Mac, zenity's elsewhere.
 func askTool(ctx context.Context, ask content.FileAsk) ([]string, error) {
