@@ -376,20 +376,7 @@ func (d *tree) frameOwner(c *Call) (any, error) {
 	if in.Frame == d.s.FrameID() {
 		return nil, errors.New("Frame with the given id does not belong to the target.")
 	}
-	var at *dom.Node
-	var look func(p *content.Page)
-	look = func(p *content.Page) {
-		p.Frames(func(n *dom.Node, sub *content.Page) {
-			if frameName(n) == in.Frame {
-				at = n
-			}
-			look(sub)
-		})
-	}
-	if c.Page != nil {
-		look(c.Page)
-	}
-	if at != nil {
+	if at := frameAt(c.Page, in.Frame); at != nil {
 		out := map[string]int{"backendNodeId": d.t.Backend(at)}
 		if c.Page != nil && d.t.on && d.t.Known(c.Page.Doc) != 0 {
 			out["nodeId"] = d.t.Push(at)

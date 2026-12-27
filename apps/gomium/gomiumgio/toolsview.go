@@ -29,6 +29,7 @@ type toolsView struct {
 	opened chan openedTools
 	then   []func(*devtools.Frontend) // once there is one
 	seen   *content.Page              // of the tab, that the session knows
+	failed error                      // of the tab, that the session knows
 	docked bool
 	at     atomic.Value                // the address that they inspect
 	out    atomic.Pointer[ToolsWindow] // theirs, when they aren't docked
@@ -329,6 +330,12 @@ func (w *Tab) serveTools(gtx layout.Context) {
 		t.tab.crashed(err)
 		w.closeTools(true)
 		return
+	}
+	if t.front != nil && w.err != t.failed {
+		t.failed = w.err
+		if _, bad := lost(w.err); bad {
+			t.front.Session.Crashed()
+		}
 	}
 	if p := w.web.shown(); t.front != nil && p != t.seen {
 		t.seen = p

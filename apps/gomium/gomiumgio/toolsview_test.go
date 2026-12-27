@@ -546,3 +546,27 @@ func TestToolsConsole(t *testing.T) {
 		t.Error("the key for the console closes the tools")
 	}
 }
+
+// A page that crashes is told to the tools, which go on with the next one.
+func TestToolsCrash(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte("<!doctype html><title>x</title><h1 id=first>Heading"))
+	}))
+	defer srv.Close()
+	r := openWith(t, settings.Open(memfs.New("GODEEPDATA")), srv.URL+"/one")
+	r.press(key.NameF12, 0)
+	r.toolsSay("Elements", "Styles")
+	const gone = "disconnected from the page"
+	r.win.tab().navigate("chrome://crash", true)
+	r.toolsSay(gone)
+	shot(t, r.win, "toolscrash", image.Pt(1264, 892))
+	r.win.tab().navigate(srv.URL+"/two", true)
+	r.toolsAt(srv.URL + "/two")
+	for end := time.Now().Add(20 * time.Second); strings.Contains(r.toolsSay("Elements"), gone); {
+		if time.Now().After(end) {
+			t.Fatal("the tools don't notice that there is a page again")
+		}
+	}
+	r.toolsSay("Heading")
+}

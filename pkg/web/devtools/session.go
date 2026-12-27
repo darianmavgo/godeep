@@ -213,6 +213,9 @@ type Session struct {
 	files  streams
 	direct atomic.Pointer[Commands] // of all parts, by their whole names
 
+	crashed bool   // the tab has no page because that has crashed
+	onCrash func() // of the part for Inspector
+
 	mu     sync.Mutex // for send: messages go one at a time, in order
 	closed bool
 }
