@@ -380,7 +380,7 @@ func (d *tree) frameOwner(c *Call) (any, error) {
 	var look func(p *content.Page)
 	look = func(p *content.Page) {
 		p.Frames(func(n *dom.Node, sub *content.Page) {
-			if frameName(n) == in.Frame {
+			if p.FrameIn(n) == in.Frame {
 				at = n
 			}
 			look(sub)

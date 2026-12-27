@@ -1,6 +1,7 @@
 package fetch
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -99,6 +100,13 @@ func (w *Watch) Listen(fn func(step any)) (stop func()) {
 	}
 }
 
+// Tell tells the Watch of ctx, if it has listeners, of a step that isn't of a request.
+func Tell(ctx context.Context, step any) {
+	if w, _ := ctx.Value(watchKey{}).(*Watch); w != nil && w.some.Load() {
+		w.tell(step)
+	}
+}
+
 func (w *Watch) tell(step any) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -113,6 +121,7 @@ type Sent struct {
 	ID        string
 	Document  string // the ID of the request that brought the page it is for; its own for a page
 	Page      string // the address of that page
+	Frame     string // see WithFrame
 	Kind      string // what for: a Dest, "document", "xhr", "preflight" or "" for a script's fetch
 	Method    string
 	URL       string
@@ -227,6 +236,8 @@ type (
 	watchKey    struct{}
 	documentKey struct{}
 	watchedKey  struct{}
+	onlyKeptKey struct{}
+	frameKey    struct{}
 )
 
 // WithWatch has the requests made with ctx told to w.
@@ -254,6 +265,19 @@ func WithInnerWatch(ctx context.Context, w *Watch) context.Context {
 	return WithWatch(ctx, w)
 }
 
+// PastKept reports whether the requests made with ctx go past what is kept (PastCache).
+func PastKept(ctx context.Context) bool {
+	w, _ := ctx.Value(watchKey{}).(*Watch)
+	return w != nil && w.past.Load() > 0
+}
+
+// OnlyKept is for a request whose answer the page has already, in another form: it is made
+// for the Watch to be told, never goes to the network, and is told only if the answer is
+// still kept.
+func OnlyKept(ctx context.Context) context.Context {
+	return context.WithValue(ctx, onlyKeptKey{}, true)
+}
+
 // Watching reports whether somebody listens to what is requested with ctx.
 func Watching(ctx context.Context) bool {
 	w, _ := ctx.Value(watchKey{}).(*Watch)
@@ -269,7 +293,23 @@ func WithDocument(ctx context.Context, id string) context.Context {
 	return context.WithValue(ctx, documentKey{}, id)
 }
 
+// WithFrame says from which frame the requests made with ctx are; "" is the page of the
+// tab, or of the target that the Watch is of. page is the address of the document there.
+func WithFrame(ctx context.Context, id, page string) context.Context {
+	return context.WithValue(ctx, frameKey{}, frame{id, page})
+}
+
+type frame struct{ id, page string }
+
+func frameOf(ctx context.Context) frame {
+	f, _ := ctx.Value(frameKey{}).(frame)
+	return f
+}
+
 var watchedIDs atomic.Int64
+
+// NewID is an ID for a request, and for the document that it brings.
+func NewID() string { return "1000." + strconv.FormatInt(watchedIDs.Add(1), 10) }
 
 // watched is one request that a Watch is told of.
 type watched struct {
@@ -277,6 +317,7 @@ type watched struct {
 	id        string
 	document  string
 	page      string
+	frame     string
 	r         Request
 	spaceOf   func(host string) string
 	times     timed
@@ -285,6 +326,7 @@ type watched struct {
 	asked     cookies.Asked
 	takes     []cookies.Considered
 	elsewhere bool
+	quiet     bool // see OnlyKept
 
 	mu     sync.Mutex
 	sent   bool
@@ -305,13 +347,15 @@ func (f *Fetcher) watch(ctx context.Context, r Request) *watched {
 	if w == nil || r.Own {
 		return nil
 	}
-	t := &watched{w: w, id: "1000." + strconv.FormatInt(watchedIDs.Add(1), 10), r: r, begun: time.Now()}
+	t := &watched{w: w, id: cmp.Or(r.Name, NewID()), r: r, begun: time.Now()}
 	t.times.conns = &f.numbers
 	t.document, _ = ctx.Value(documentKey{}).(string)
 	if page, _, ok := TopLevel(ctx); ok && page != nil {
 		t.page = page.String()
 	}
-	if t.kind() == "document" || forRule(r.Priority) {
+	in := frameOf(ctx)
+	t.frame, t.page = in.id, cmp.Or(in.page, t.page)
+	if t.kind() == "document" || r.Name != "" || forRule(r.Priority) {
 		t.document, t.page = t.id, r.URL
 	}
 	if r.Named != nil {
@@ -390,7 +434,7 @@ func (t *watched) step(method, address string, h http.Header) *Sent {
 	if forRule(t.r.Priority) {
 		page = address
 	}
-	return &Sent{ID: t.id, Document: t.document, Page: page, Kind: t.kind(), Method: method, URL: address, Header: h, Body: t.r.Body,
+	return &Sent{ID: t.id, Document: t.document, Page: page, Frame: t.frame, Kind: t.kind(), Method: method, URL: address, Header: h, Body: t.r.Body,
 		From: t.r.Referrer, By: t.r.By, Priority: t.r.Priority, At: time.Now(), Gesture: t.kind() == "document" && !t.r.Unasked, asked: t.r}
 }
 
@@ -541,7 +585,7 @@ func (t *watched) ends(res *Response, err error) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.over {
+	if t.over || t.quiet && err != nil {
 		return
 	}
 	t.over = true
@@ -597,6 +641,9 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 	r.Header = WithAddedHeaders(ctx, r.Dest, r.Header)
 	if t.w.past.Load() > 0 && !strings.EqualFold(r.Cache, "only-if-cached") { // InspectorNetworkAgent::PrepareRequest
 		r.Cache = "reload"
+	}
+	if t.quiet = r.Cache != "reload" && ctx.Value(onlyKeptKey{}) != nil; t.quiet {
+		r.Cache = "only-if-cached"
 	}
 	res, err := f.do(t.times.trace(context.WithValue(ctx, watchedKey{}, t)), t.follow(r))
 	t.ends(res, err)

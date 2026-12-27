@@ -103,6 +103,15 @@ func (p *Page) traceLayers(r *trace.Recorder) {
 
 // traceLoad is told of the steps of a load.
 func (p *Page) traceLoad(step string) {
+	if p.outer == nil {
+		switch step {
+		case "DOMContentLoaded":
+			p.tellSelf("domContentEventFired", "", "")
+		case "load":
+			p.tellSelf("loadEventFired", "", "")
+			p.tellSelf("frameStoppedLoading", "", "")
+		}
+	}
 	r := p.trace.On()
 	if r == nil {
 		return
