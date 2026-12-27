@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"godeep/pkg/web/trace"
+	"godeep/pkg/web/v8"
 	"godeep/pkg/web/v8/value"
 )
 
@@ -17,6 +18,7 @@ type mark struct {
 	name  string
 	start time.Time
 	data  trace.Args
+	frame bool // the frame is among the data
 }
 
 func (r *Runtime) initTrace() {
@@ -29,6 +31,13 @@ func (r *Runtime) initTrace() {
 		}
 		end := r.Trace.Work(trace.Script)
 		return func() { end(false) }
+	}
+	r.v8iso.Compiled = func(s *v8.Script, began time.Time) {
+		if rec := r.Trace.On(); rec != nil {
+			address := r.scriptAddress(s.Name)
+			r.Trace.Since(rec, "v8.compile", "v8,"+trace.Timeline, began, trace.Args{"fileName": address, "worldId": 0,
+				"data": trace.Args{"url": address, "scriptId": s.ID, "lineNumber": s.AtLine + 1, "columnNumber": s.AtCol + 1, "streamed": false}})
+		}
 	}
 	r.v8iso.RegisterHostFunc("__trace", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		if !r.closed && len(a) > 0 {
@@ -60,7 +69,7 @@ func (r *Runtime) traced(what string, a []value.Value) {
 			r.marks = r.marks[:n-1]
 			if rec != nil && m.name != "" {
 				args := trace.Args{"data": m.data}
-				if m.name == "FunctionCall" {
+				if m.frame {
 					args = r.Trace.Data(rec, m.data)
 				}
 				r.Trace.Since(rec, m.name, trace.Timeline, m.start, args)
@@ -76,13 +85,29 @@ func (r *Runtime) traced(what string, a []value.Value) {
 		m := mark{start: time.Now()}
 		if arg(0).Kind() == value.KindFunction {
 			if p, ok := r.v8iso.PlaceOf(arg(0).Fn()); ok {
-				m.name = "FunctionCall"
+				m.name, m.frame = "FunctionCall", true
 				m.data = trace.Args{"functionName": p.Function, "url": r.scriptAddress(p.Script), "lineNumber": p.Line, "columnNumber": p.Col, "scriptId": "0"}
 			}
 		}
 		r.marks = append(r.marks, m)
 	case "event":
-		r.marks = append(r.marks, mark{"EventDispatch", time.Now(), trace.Args{"type": arg(0).ToString()}})
+		r.marks = append(r.marks, mark{name: "EventDispatch", start: time.Now(), data: trace.Args{"type": arg(0).ToString()}})
+	case "begin", "asked": // its name, and then the names and values of what it says
+		data := trace.Args{}
+		for i := 1; i+1 < len(a); i += 2 {
+			data[a[i].ToString()] = v8ValueToGo(a[i+1])
+		}
+		if name := arg(0).ToString(); name == "SchedulePostMessage" { // whose frame isn't said, nor that of its end
+			data["stackTrace"] = r.Stack()
+			r.Trace.Now(rec, name, trace.Timeline, trace.Args{"data": data})
+		} else if what == "asked" {
+			r.asked(name, data)
+		} else {
+			if s := r.Stack(); s != nil && (name == "XHRReadyStateChange" || name == "AbortPostTaskCallback") {
+				data["stackTrace"] = s
+			}
+			r.marks = append(r.marks, mark{name, time.Now(), data, name != "HandlePostMessage"})
+		}
 	case "mark", "measure":
 		r.userTiming(rec, what, arg(0).ToString(), arg(1).ToNumber(), arg(2).ToNumber(), arg(3))
 	case "timing": // an event, once its result is shown

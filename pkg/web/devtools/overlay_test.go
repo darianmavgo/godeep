@@ -3,6 +3,7 @@ package devtools
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
@@ -275,6 +276,29 @@ func TestOverlayInspect(t *testing.T) {
 	}
 	if o.s.Overlay().Inspect(n); !asked(o.take()) {
 		t.Error("the client isn't told")
+	}
+}
+
+// What the tab's session is told before the page has one goes to that one.
+func TestOverlayInspectEarly(t *testing.T) {
+	o := newOwn(t, site(t, map[string]string{"/": markedPage})+"/")
+	var got []string
+	s := NewTabSession(o.b, func(m []byte) { got = append(got, string(m)) })
+	defer s.Close()
+	o.b.tick()
+	s.Overlay().Inspect(o.b.page.Doc.ByID("bold"))
+	s.Receive([]byte(`{"id":1,"method":"Target.setAutoAttach","params":{"autoAttach":true,"waitForDebuggerOnStart":false,"flatten":true}}`))
+	o.b.tick()
+	id := s.Shown().ID()
+	if id == "" {
+		t.Fatalf("the page has no session: %v", got)
+	}
+	for i, m := range []string{"DOM.enable", "Overlay.enable"} {
+		s.Receive([]byte(fmt.Sprintf(`{"id":%d,"sessionId":%q,"method":%q,"params":{}}`, i+2, id, m)))
+		o.b.tick()
+	}
+	if all := strings.Join(got, "\n"); strings.Count(all, `"Overlay.inspectNodeRequested"`) != 1 {
+		t.Errorf("the client isn't told once: %s", all)
 	}
 }
 

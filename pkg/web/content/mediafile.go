@@ -73,7 +73,7 @@ func (f *mediaFile) block(n int64) ([]byte, error) {
 		}
 		res, err = f.get(f.ctx, http.Header{"Range": {fmt.Sprintf("bytes=%d-%d", from, from+f.step-1)}}, f.most)
 		var status *fetch.StatusError
-		if err == nil || errors.As(err, &status) || errors.Is(err, fetch.ErrTooLong) {
+		if err == nil || n == 0 && f.size == 0 || errors.As(err, &status) || errors.Is(err, fetch.ErrTooLong) {
 			break
 		}
 	}

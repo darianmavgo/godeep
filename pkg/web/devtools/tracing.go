@@ -31,6 +31,7 @@ func init() { Register("Tracing", newTracing) }
 type tracing struct {
 	s     *Session
 	rec   *recording.Recorder
+	gcs   *collections
 	quiet func()        // ends the listening to the network
 	ended chan struct{} // closed at the end of the recording
 	sent  map[string]*fetch.Sent
@@ -152,6 +153,10 @@ func (t *tracing) page(p *content.Page) {
 		return
 	}
 	p.Record(true)
+	if p.Process() != 0 && (t.gcs == nil || t.gcs.process != p.Process()) {
+		t.forget()
+		t.gcs = traceCollections(t.rec, p.Process())
+	}
 	if t.deaf == nil || p.Runtime == nil {
 		return
 	}
@@ -194,11 +199,20 @@ func (t *tracing) stop() {
 		t.mu.Unlock()
 	}
 	close(t.ended)
+	t.forget()
 	t.s.target.Watch().Trace.Set(nil)
 	if t.s.page != nil {
 		t.s.page.Record(false)
 	}
 	t.rec = nil
+}
+
+// forget ends the recording of garbage collections.
+func (t *tracing) forget() {
+	if t.gcs != nil {
+		t.gcs.ended.Store(true)
+		t.gcs = nil
+	}
 }
 
 // The functions that run, as V8 has them in a recording: one profile for each page.

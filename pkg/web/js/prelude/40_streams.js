@@ -808,6 +808,13 @@
   const xmlOf = (r) => { const d = _int.__tt.document(r.text, r.xml); return d.querySelector("parsererror") ? null : d; };
   // readable are the headers that every answer lets a script read.
   const readable = new Set(["cache-control", "content-language", "content-length", "content-type", "expires", "last-modified", "pragma"]);
+  let rec = null; // see trace.go
+  _int.__recorder((f) => { rec = f; });
+  const during = (name, x, fn) => {
+    if (rec === null) return fn();
+    if (name === "XHRLoad") rec("begin", name, "url", x._req?.url ?? ""); else rec("begin", name, "url", x._req?.url ?? "", "readyState", x._v.readyState);
+    try { fn(); } finally { rec?.("end"); }
+  };
   class XMLHttpRequest extends XMLHttpRequestEventTarget {
     constructor() {
       super();
@@ -822,7 +829,7 @@
       define(this, "_up", -1); // how long the body is that is on its way
       define(this, "_clock", null);
     }
-    _state(n) { this._v.readyState = n; _int.__dispatchTo(this, new Event("readystatechange")); }
+    _state(n) { this._v.readyState = n; during("XHRReadyStateChange", this, () => _int.__dispatchTo(this, new Event("readystatechange"))); }
     _reset() { this._v.status = 0; this._v.statusText = ""; this._v.responseURL = ""; this._res = null; this._respHeaders = new Headers(); this._exposed = null; }
     _end(type, p) {
       const run = this._run;
@@ -835,7 +842,7 @@
       this._up = -1;
       this._state(4);
       if (up >= 0) for (const t of [type, "loadend"]) _int.__dispatchTo(this._v.upload, new ProgressEvent(t, none));
-      _int.__dispatchTo(this, new ProgressEvent(type, p));
+      if (type === "load") during("XHRLoad", this, () => _int.__dispatchTo(this, new ProgressEvent(type, p))); else _int.__dispatchTo(this, new ProgressEvent(type, p));
       _int.__dispatchTo(this, new ProgressEvent("loadend", p));
     }
     // _sent tells upload that all of the body has gone.
@@ -968,7 +975,7 @@
       this._res = res;
       const p = { lengthComputable: false, loaded: size, total: 0 };
       this._state(4);
-      _int.__dispatchTo(this, new ProgressEvent("load", p));
+      during("XHRLoad", this, () => _int.__dispatchTo(this, new ProgressEvent("load", p)));
       _int.__dispatchTo(this, new ProgressEvent("loadend", p));
     }
     send(body = null) {

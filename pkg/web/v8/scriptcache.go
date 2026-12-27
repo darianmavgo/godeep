@@ -6,6 +6,7 @@ import (
 	"io"
 	"sync"
 
+	"godeep/pkg/web/v8/ast"
 	"godeep/pkg/web/v8/ignition"
 )
 
@@ -37,6 +38,7 @@ type scriptCacheKey struct {
 	col    int
 	expRe  bool
 	hide   bool
+	module bool
 }
 
 func makeScriptCacheKey(src, name string, line, col int, expRe, hide bool) scriptCacheKey {
@@ -58,7 +60,15 @@ func makeScriptCacheKey(src, name string, line, col int, expRe, hide bool) scrip
 type scriptCacheEntry struct {
 	key    scriptCacheKey
 	shared *ignition.Shared
+	module *sharedModule // instead of shared
 	size   int64
+}
+
+// sharedModule is a module for many isolates. Nothing changes prog, which has no more than
+// the imports and exports.
+type sharedModule struct {
+	prog *ast.Program
+	code *ignition.SharedModule
 }
 
 // ScriptCache is a bounded, concurrency-safe LRU cache of parsed and compiled
@@ -98,19 +108,31 @@ func (c *ScriptCache) eligible(n int) bool {
 }
 
 func (c *ScriptCache) get(k scriptCacheKey) (*ignition.Shared, bool) {
+	e, ok := c.find(k)
+	return e.shared, ok
+}
+
+func (c *ScriptCache) find(k scriptCacheKey) (scriptCacheEntry, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if el, ok := c.entries[k]; ok {
 		c.lru.MoveToFront(el)
 		c.hits++
-		return el.Value.(*scriptCacheEntry).shared, true
+		return *el.Value.(*scriptCacheEntry), true
 	}
 	c.misses++
-	return nil, false
+	return scriptCacheEntry{}, false
 }
 
 func (c *ScriptCache) put(k scriptCacheKey, s *ignition.Shared, size int64) {
-	if s == nil || size <= 0 || size > c.maxEntry || size > c.maxBytes {
+	if s != nil {
+		c.keep(scriptCacheEntry{key: k, shared: s, size: size})
+	}
+}
+
+func (c *ScriptCache) keep(e scriptCacheEntry) {
+	k, size := e.key, e.size
+	if size <= 0 || size > c.maxEntry || size > c.maxBytes {
 		return
 	}
 	c.mu.Lock()
@@ -118,12 +140,11 @@ func (c *ScriptCache) put(k scriptCacheKey, s *ignition.Shared, size int64) {
 	if el, ok := c.entries[k]; ok {
 		ent := el.Value.(*scriptCacheEntry)
 		c.bytes -= ent.size
-		ent.shared = s
-		ent.size = size
+		*ent = e
 		c.bytes += size
 		c.lru.MoveToFront(el)
 	} else {
-		el := c.lru.PushFront(&scriptCacheEntry{key: k, shared: s, size: size})
+		el := c.lru.PushFront(&e)
 		c.entries[k] = el
 		c.bytes += size
 	}

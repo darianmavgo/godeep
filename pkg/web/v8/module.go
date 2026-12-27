@@ -113,18 +113,43 @@ func (iso *Isolate) runModule(ctx Ctx, m *module) (V, error) {
 }
 
 func (iso *Isolate) parseModule(src, url string) (*module, error) {
-	prog, err := ast.ParseModuleWith(src, iso.parseOptions())
+	prog, code, err := iso.compileModule(src, url)
 	if err != nil {
-		return nil, iso.syntaxErrorIn(err, url, iso.mistaken(src, url, 0, 0, true))
+		return nil, err
 	}
-	m := &module{iso: iso, url: url, prog: prog, code: ignition.CompileModule(prog, url), async: prog.Module.Async}
-	m.code.Body.Src().Opts = iso.parseOptions()
+	m := &module{iso: iso, url: url, prog: prog, code: code, async: prog.Module.Async}
 	iso.adopt(m.code.Init)
 	iso.adopt(m.code.Body)
-	prog.Body, prog.Fn.Funcs = nil, nil
 	iso.remember(len(src), m.code.Init, m.code.Body)
 	m.env = value.NewEnv(value.NewEnv(nil, m.code.Vars), m.code.Lex)
 	return m, nil
+}
+
+// compileModule compiles src, unless iso.ScriptCache has it. While coverage runs, that is
+// left out: only what is compiled for it counts its blocks.
+func (iso *Isolate) compileModule(src, url string) (*ast.Program, *ignition.ModuleCode, error) {
+	var key scriptCacheKey
+	cached := iso.ScriptCache.eligible(len(src)) && !iso.internal && iso.cfg.cover == nil
+	if cached {
+		key = makeScriptCacheKey(src, url, 0, 0, iso.experimentalRegexp, false)
+		key.module = true
+		if e, ok := iso.ScriptCache.find(key); ok {
+			return e.module.prog, e.module.code.Copy(), nil
+		}
+	}
+	prog, err := ast.ParseModuleWith(src, iso.parseOptions())
+	if err != nil {
+		return nil, nil, iso.syntaxErrorIn(err, url, iso.mistaken(src, url, 0, 0, true))
+	}
+	code := ignition.CompileModule(prog, url)
+	code.Body.Src().Opts = iso.parseOptions()
+	prog.Body, prog.Fn.Funcs = nil, nil
+	if cached {
+		m := &sharedModule{prog, ignition.ShareModule(code)}
+		iso.ScriptCache.keep(scriptCacheEntry{key: key, module: m, size: int64(len(src))})
+		code = m.code.Copy()
+	}
+	return prog, code, nil
 }
 
 // synthetic makes a module whose default export is v.

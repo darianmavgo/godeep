@@ -443,7 +443,9 @@ func fallbackCandidates(d *disk) []boothealth.Candidate {
 	}
 	// 1. Most recently confirmed healthy GoDeep kernel (auto-saved by boothealthd).
 	addImage("GODEEPDATA", boothealth.LastGoodImage, "GoDeep (last good)")
-	// 2. Explicit stable kernel on GODEEPDATA if present.
+	// 2. Manually-blessed known-good kernel on GODEEPDATA if present.
+	addImage("GODEEPDATA", boothealth.KnownGoodImage, "GoDeep (known good)")
+	// 3. Explicit stable kernel on GODEEPDATA if present.
 	addImage("GODEEPDATA", boothealth.StableImage, "GoDeep (stable)")
 	// 3. Explicit stable stage-2 loader (BOOTGODEEP1:/godeep/stable.bin).
 	if stableBin, err := d.ReadFile(netslot.Label1, boothealth.StableLoader); err == nil && len(stableBin) > 0 {
@@ -580,7 +582,40 @@ func buildBootMenuConfig(d *disk, specPartUUID string, hasActive bool, active ne
 	if hasActive {
 		cfg.Default = "godeep-slot-" + string(active)
 	}
+	// Annotate every GoDeep boot option with its commit ID when available.
+	for i := range cfg.Entries {
+		e := &cfg.Entries[i]
+		if !isGoDeepTarget(e.Kernel, e.Initrd, false) {
+			continue
+		}
+		if c := readEntryCommit(d, e.Part, e.Kernel); c != "" {
+			e.Title = boothealth.FormatMenuTitle(e.Title, c)
+		}
+	}
 	return cfg
+}
+
+func readEntryCommit(d *disk, partID, kernelPath string) string {
+	dir := strings.TrimPrefix(kernelPath, "/")
+	if idx := strings.LastIndexByte(dir, '/'); idx >= 0 {
+		dir = dir[:idx]
+	} else {
+		dir = ""
+	}
+	join := func(name string) string {
+		if dir == "" {
+			return name
+		}
+		return dir + "/" + name
+	}
+	for _, name := range []string{"commit", "info.txt"} {
+		if b, err := d.ReadFile(partID, join(name)); err == nil {
+			if c := boothealth.ParseCommitInfo(b); c != "" {
+				return c
+			}
+		}
+	}
+	return ""
 }
 
 func setChosenVar(vars []payload.Var, key, val string) []payload.Var {

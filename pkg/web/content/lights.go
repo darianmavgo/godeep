@@ -1,6 +1,8 @@
 package content
 
 import (
+	"unicode/utf16"
+
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/layout"
@@ -20,13 +22,16 @@ func (p *Page) LightsChanged() { p.lights.stale, p.frameDirty = true, true }
 // light puts the highlights into the boxes.
 func (p *Page) light() {
 	p.lights.stale = false
-	if p.lastBox == nil || p.Runtime == nil {
+	if p.lastBox == nil {
 		return
 	}
 	lit := map[*dom.Node][]layout.Lit{}
-	got, _ := p.Runtime.Call("__lights") // from the lowest up: the name, and the ends of its ranges
+	var got any
+	if p.Runtime != nil {
+		got, _ = p.Runtime.Call("__lights") // from the lowest up: the name, and the ends of its ranges
+	}
 	all, _ := got.([]any)
-	p.lights.any = len(all) > 0
+	p.lights.any = len(all)+len(p.misspelled) > 0
 	places := placer{p: p}
 	for _, one := range all {
 		l, _ := one.([]any)
@@ -39,20 +44,35 @@ func (p *Page) light() {
 			if from.n == nil || to.n == nil {
 				continue
 			}
-			p.lightRange(lit, name, from, to, &places)
+			p.lightRange(lit, func(st *css.Style) *css.Style { return st.LitBy(name) }, from, to, &places)
 		}
 	}
-	if len(lit) == 0 && !p.lights.shown {
+	var fields []*Misspelled
+	for _, m := range p.misspelled {
+		if fieldOfText(m.from.n) {
+			fields = append(fields, m)
+		} else if m.from.n.Document() == p.Doc && m.to.n.Document() == p.Doc {
+			p.lightRange(lit, func(st *css.Style) *css.Style { return st.Misspelled(m.kind) }, m.from, m.to, &places)
+		}
+	}
+	if len(lit)+len(fields) == 0 && !p.lights.shown {
 		return
 	}
-	p.lights.shown = len(lit) > 0
+	p.lights.shown = len(lit)+len(fields) > 0
 	p.lastBox.Light(lit)
+	for _, m := range fields {
+		if st, t := p.Styles[m.from.n], p.linesOf(m.from.n); st != nil && t != nil {
+			v := utf16.Encode([]rune(showing(m.from.n)))
+			at := func(unit int) int { return len(utf16.Decode(v[:min(unit, len(v))])) }
+			t.Light(at(m.from.off), at(m.to.off), st.Misspelled(m.kind))
+		}
+	}
 }
 
-func (p *Page) lightRange(lit map[*dom.Node][]layout.Lit, name string, from, to point, places *placer) {
+func (p *Page) lightRange(lit map[*dom.Node][]layout.Lit, by func(*css.Style) *css.Style, from, to point, places *placer) {
 	style := func(n *dom.Node) *css.Style {
 		if st := p.Styles[n]; st != nil {
-			return st.LitBy(name)
+			return by(st)
 		}
 		return nil
 	}
