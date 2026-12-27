@@ -40,10 +40,7 @@ func (e *engine) ruby(n *dom.Node, kids []*dom.Node) []*dom.Node {
 		if h, _, _ := e.strut(st); h > face.Ascent+face.Descent {
 			cst.Margin[0] = css.Length{Unit: css.UnitPx, Value: -(h - face.Ascent - face.Descent) / 2}
 		}
-		if e.pseudoStyles == nil {
-			e.pseudoStyles = map[*dom.Node]*css.Style{}
-		}
-		e.pseudoStyles[col], e.pseudoStyles[under] = cst, ust
+		col.Made, under.Made = &made{style: cst}, &made{style: ust}
 		out, base = append(out, col), nil
 	}
 	out = append(out, base...)

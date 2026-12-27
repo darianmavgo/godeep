@@ -1,0 +1,109 @@
+=== run document.title = [...document.querySelectorAll('#wrap, #fix')].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y] }).join(' ')
+=== DOM.getOuterHTML {"nodeId":"$title"}
+{"result":{"outerHTML":"<title>-10,150 10,200</title>"}}
+=== Input.dispatchMouseEvent {"type":"mousePressed","x":50,"y":40,"button":"left","buttons":1,"clickCount":1}
+{"result":{}}
+=== Input.dispatchMouseEvent {"type":"mouseMoved","x":65,"y":55,"button":"left","buttons":1,"clickCount":1}
+{"result":{}}
+=== Input.dispatchMouseEvent {"type":"mouseMoved","x":65,"y":55,"button":"left","buttons":1,"clickCount":1}
+{"result":{}}
+=== Input.dispatchMouseEvent {"type":"mouseReleased","x":65,"y":55,"button":"left","buttons":0,"clickCount":1}
+{"result":{}}
+=== run document.title = '[50 40 65 55] ' + JSON.stringify(getSelection().toString().trimEnd())
+=== DOM.getOuterHTML {"nodeId":"$title"}
+{"result":{"outerHTML":"<title>[50 40 65 55] \"\"</title>"}}
+=== run getSelection().empty()
+=== Input.dispatchMouseEvent {"type":"mousePressed","x":50,"y":70,"button":"left","buttons":1,"clickCount":1}
+{"result":{}}
+=== Input.dispatchMouseEvent {"type":"mouseMoved","x":70,"y":80,"button":"left","buttons":1,"clickCount":1}
+{"result":{}}
+=== Input.dispatchMouseEvent {"type":"mouseMoved","x":70,"y":80,"button":"left","buttons":1,"clickCount":1}
+{"result":{}}
+=== Input.dispatchMouseEvent {"type":"mouseReleased","x":70,"y":80,"button":"left","buttons":0,"clickCount":1}
+{"result":{}}
+=== run document.title = '[50 70 70 80] ' + JSON.stringify(getSelection().toString().trimEnd())
+=== DOM.getOuterHTML {"nodeId":"$title"}
+{"result":{"outerHTML":"<title>[50 70 70 80] \"\"</title>"}}
+=== run getSelection().empty()
+=== Input.dispatchMouseEvent {"type":"mousePressed","x":50,"y":40,"button":"left","buttons":1,"clickCount":1}
+{"result":{}}
+=== Input.dispatchMouseEvent {"type":"mouseMoved","x":150,"y":50,"button":"left","buttons":1,"clickCount":1}
+{"result":{}}
+=== Input.dispatchMouseEvent {"type":"mouseMoved","x":150,"y":50,"button":"left","buttons":1,"clickCount":1}
+{"result":{}}
+=== Input.dispatchMouseEvent {"type":"mouseReleased","x":150,"y":50,"button":"left","buttons":0,"clickCount":1}
+{"result":{}}
+=== run document.title = '[50 40 150 50] ' + JSON.stringify(getSelection().toString().trimEnd())
+=== DOM.getOuterHTML {"nodeId":"$title"}
+{
+ result: {"outerHTML":"<title>[50 40 150 50] \"ere, long enough\\n\\nFourth line of the text here, long enough\"</title>"}
+}
+=== run getSelection().empty()
+=== Input.dispatchMouseEvent {"type":"mousePressed","x":150,"y":30,"button":"left","buttons":1,"clickCount":1}
+{"result":{}}
+=== Input.dispatchMouseEvent {"type":"mouseMoved","x":50,"y":60,"button":"left","buttons":1,"clickCount":1}
+{"result":{}}
+=== Input.dispatchMouseEvent {"type":"mouseMoved","x":50,"y":60,"button":"left","buttons":1,"clickCount":1}
+{"result":{}}
+=== Input.dispatchMouseEvent {"type":"mouseReleased","x":50,"y":60,"button":"left","buttons":0,"clickCount":1}
+{"result":{}}
+=== run document.title = '[150 30 50 60] ' + JSON.stringify(getSelection().toString().trimEnd())
+=== DOM.getOuterHTML {"nodeId":"$title"}
+{
+ result: {
+  outerHTML: "<title>[150 30 50 60] \"t here, long enough\\n\\nThird line of the text here, long enough\\n\\nFourth line of the text here, long enough\"</title>"
+ }
+}
+=== run getSelection().empty()
+=== Input.dispatchMouseEvent {"type":"mousePressed","x":170,"y":30,"button":"left","buttons":1,"clickCount":1}
+{"result":{}}
+=== Input.dispatchMouseEvent {"type":"mouseMoved","x":50,"y":100,"button":"left","buttons":1,"clickCount":1}
+{"result":{}}
+=== Input.dispatchMouseEvent {"type":"mouseMoved","x":50,"y":100,"button":"left","buttons":1,"clickCount":1}
+{"result":{}}
+=== Input.dispatchMouseEvent {"type":"mouseReleased","x":50,"y":100,"button":"left","buttons":0,"clickCount":1}
+{"result":{}}
+=== run document.title = '[170 30 50 100] ' + JSON.stringify(getSelection().toString().trimEnd())
+=== DOM.getOuterHTML {"nodeId":"$title"}
+{
+ result: {
+  outerHTML: "<title>[170 30 50 100] \"ere, long enough\\n\\nThird line of the text here, long enough\\n\\nFourth\"</title>"
+ }
+}
+=== run getSelection().empty()
+=== Input.dispatchMouseEvent {"type":"mousePressed","x":50,"y":70,"button":"left","buttons":1,"clickCount":1}
+{"result":{}}
+=== Input.dispatchMouseEvent {"type":"mouseMoved","x":5,"y":70,"button":"left","buttons":1,"clickCount":1}
+{"result":{}}
+=== Input.dispatchMouseEvent {"type":"mouseMoved","x":5,"y":70,"button":"left","buttons":1,"clickCount":1}
+{"result":{}}
+=== Input.dispatchMouseEvent {"type":"mouseReleased","x":5,"y":70,"button":"left","buttons":0,"clickCount":1}
+{"result":{}}
+=== run document.title = '[50 70 5 70] ' + JSON.stringify(getSelection().toString().trimEnd())
+=== DOM.getOuterHTML {"nodeId":"$title"}
+{"result":{"outerHTML":"<title>[50 70 5 70] \"ourth line of the text here, long enough\"</title>"}}
+=== run getSelection().empty()
+=== Input.dispatchMouseEvent {"type":"mousePressed","x":210,"y":60,"button":"left","buttons":1,"clickCount":1}
+{"result":{}}
+=== Input.dispatchMouseEvent {"type":"mouseMoved","x":50,"y":60,"button":"left","buttons":1,"clickCount":1}
+{"result":{}}
+=== Input.dispatchMouseEvent {"type":"mouseMoved","x":50,"y":60,"button":"left","buttons":1,"clickCount":1}
+{"result":{}}
+=== Input.dispatchMouseEvent {"type":"mouseReleased","x":50,"y":60,"button":"left","buttons":0,"clickCount":1}
+{"result":{}}
+=== run document.title = '[210 60 50 60] ' + JSON.stringify(getSelection().toString().trimEnd())
+=== DOM.getOuterHTML {"nodeId":"$title"}
+{"result":{"outerHTML":"<title>[210 60 50 60] \"W\"</title>"}}
+=== run getSelection().empty()
+=== Input.dispatchMouseEvent {"type":"mousePressed","x":210,"y":70,"button":"left","buttons":1,"clickCount":1}
+{"result":{}}
+=== Input.dispatchMouseEvent {"type":"mouseMoved","x":270,"y":80,"button":"left","buttons":1,"clickCount":1}
+{"result":{}}
+=== Input.dispatchMouseEvent {"type":"mouseMoved","x":270,"y":80,"button":"left","buttons":1,"clickCount":1}
+{"result":{}}
+=== Input.dispatchMouseEvent {"type":"mouseReleased","x":270,"y":80,"button":"left","buttons":0,"clickCount":1}
+{"result":{}}
+=== run document.title = '[210 70 270 80] ' + JSON.stringify(getSelection().toString().trimEnd())
+=== DOM.getOuterHTML {"nodeId":"$title"}
+{"result":{"outerHTML":"<title>[210 70 270 80] \"ords\"</title>"}}
+=== run getSelection().empty()

@@ -89,6 +89,9 @@ func (r *Runtime) initCSSOMHost() {
 //	__cssom("parts", name, v)     name, value, of, whole of each part, or nothing
 //	__cssom("whole", name, ...)   the shorthand of its parts, five arguments for each as "parse" gives them
 //	__cssom("text", ...)          cssText of such, and with "attribute" what the attribute is to say
+//	__cssom("face")               the descriptors of @font-face. With a name and a value after it "value" for those,
+//	                              or null
+//	__cssom("faceParse", text)    "parse" for them, which are all that such a rule keeps of its text
 //	__cssom("typed", name)        what CSS Typed OM takes for a property (typed.go)
 //	__cssom("calcTree", text)     a calculation as lists (css.CalcTree)
 //	__cssom("calcFrom", lists)    [its text, its lists], or null (css.CalcFromTree)
@@ -154,6 +157,32 @@ func cssomCall(a []any) (any, error) {
 				one = append(one, d.kept)
 			}
 			out[i] = one
+		}
+		return out, nil
+	case "face":
+		if len(a) < 3 {
+			out := make([]any, len(css.FaceDescriptors))
+			for i, n := range css.FaceDescriptors {
+				out[i] = n
+			}
+			return out, nil
+		}
+		if v, ok := css.FaceValue(arg(1), arg(2)); ok {
+			return v, nil
+		}
+		return nil, nil
+	case "faceParse":
+		var ds []cssomDecl
+		for _, part := range cssomSplit(arg(1), ';') {
+			name, v, _ := strings.Cut(part, ":")
+			name = strings.ToLower(strings.TrimSpace(name))
+			if v, ok := css.FaceValue(name, v); ok {
+				ds = cssomPut(ds, cssomDecl{name: name, value: v})
+			}
+		}
+		out := make([]any, len(ds))
+		for i, d := range ds {
+			out[i] = []any{d.name, d.value, "", "", ""}
 		}
 		return out, nil
 	case "typed":
@@ -483,6 +512,17 @@ func cssomKeywords(words ...string) cssomChecker {
 	}
 }
 
+// cssomLowered writes the words in lower case, and leaves other values to the grammars.
+func cssomLowered(words string) cssomChecker {
+	one := cssomKeywords(strings.Fields(words)...)
+	return func(v string) (string, bool) {
+		if low, ok := one(v); ok {
+			return low, true
+		}
+		return cssomGeneric(v), true
+	}
+}
+
 func cssomReg(c cssomChecker, names ...string) {
 	for _, n := range names {
 		cssomCheckers[n] = c
@@ -495,6 +535,11 @@ func init() {
 	cssomReg(cssomKeywords("visible", "hidden", "collapse"), "visibility")
 	cssomReg(cssomKeywords("auto", "none", "visiblepainted", "visiblefill", "visiblestroke", "visible", "painted", "fill", "stroke", "all", "bounding-box"), "pointer-events")
 	cssomReg(cssomKeywords("content-box", "border-box"), "box-sizing")
+	cssomReg(cssomLowered("auto optimizespeed optimizelegibility geometricprecision"), "text-rendering")
+	cssomReg(cssomLowered("auto normal none"), "font-kerning")
+	cssomReg(cssomLowered("auto default none context-menu help pointer progress wait cell crosshair text vertical-text alias copy move no-drop not-allowed grab grabbing "+
+		"e-resize n-resize ne-resize nw-resize s-resize se-resize sw-resize w-resize ew-resize ns-resize nesw-resize nwse-resize col-resize row-resize all-scroll zoom-in zoom-out"), "cursor")
+	cssomReg(cssomLowered("none disc circle square decimal decimal-leading-zero lower-roman upper-roman lower-greek lower-latin upper-latin lower-alpha upper-alpha"), "list-style-type")
 	overflow := cssomKeywords("visible", "hidden", "clip", "scroll", "auto", "overlay")
 	cssomReg(overflow, "overflow-x", "overflow-y", "overflow-block", "overflow-inline")
 	cssomReg(cssomRepeat(overflow, 1, 2, true), "overflow")

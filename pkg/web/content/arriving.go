@@ -550,6 +550,7 @@ func (p *Page) fetchSheet(ctx context.Context, s *sheetFetch) {
 func (p *Page) useSheet(n *dom.Node, s *sheetFetch) {
 	if s.warn != "" {
 		p.Warnings = append(p.Warnings, s.warn)
+		p.sheetLost(n)
 		return
 	}
 	if s.url == nil && p.Base != nil {

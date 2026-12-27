@@ -25,6 +25,7 @@ const keptWays = 6
 type kept struct {
 	call
 	definite, inner bool
+	used            int  // the layout of the page since which it was last asked for
 	box             *Box // as it was before what is around it moved it
 }
 
@@ -67,7 +68,7 @@ func (k *kept) same(o *kept) bool {
 func (e *engine) know(n *dom.Node, c *call) {
 	w := e.laid[n]
 	if w == nil {
-		w = &ways{first: c}
+		w = &ways{first: c, round: e.memory.round}
 		e.laid[n] = w
 	}
 	c.ways, c.like1 = w, c
@@ -92,14 +93,13 @@ func (e *engine) know(n *dom.Node, c *call) {
 // is known to happen more than once. It returns the box for who asked.
 func (e *engine) keep(n *dom.Node, known, way *kept, b *Box) *Box {
 	if known != nil {
-		known.call, known.box = way.call, b
+		known.call, known.box, known.used = way.call, b, e.memory.round
 		return shellOf(b, 0, 0)
 	}
-	if e.kept == nil {
-		e.kept = map[*dom.Node][]*kept{}
-	}
 	if len(e.kept[n]) < keptWays {
+		way.used, way.box = e.memory.round, b
 		e.kept[n] = append(e.kept[n], way)
+		return shellOf(b, 0, 0)
 	}
 	return b
 }

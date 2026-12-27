@@ -392,10 +392,8 @@ func (s *Styler) of(n *dom.Node) *Styler {
 
 // declaredValue is the value of the declaration of prop that counts for n, or
 // for its pseudo-element part.
-func (s *Styler) declaredValue(n *dom.Node, part, prop string) (string, Origin, bool) {
+func (s *Styler) declaredValue(n *dom.Node, part, prop string) (val, whole string, found bool) {
 	var best winner
-	var from Origin
-	found := false
 	try := func(d *Decl, origin Origin, spec [3]int, order int, place, near uint16) {
 		rank := origin.rank(d.Important)
 		if d.Important && spec[0] != 0xffff {
@@ -413,7 +411,10 @@ func (s *Styler) declaredValue(n *dom.Node, part, prop string) (string, Origin, 
 				return
 			}
 		}
-		best, from, found = winner{key: key, near: near, order: order, val: d.Value}, origin, true
+		best, whole, found = winner{key: key, near: near, order: order, val: d.Value}, "", true
+		if d.parsed != nil {
+			whole = d.parsed.whole
+		}
 	}
 	if of := s.of(n); of != nil {
 		index := of.rs.declIndex()
@@ -454,7 +455,7 @@ func (s *Styler) declaredValue(n *dom.Node, part, prop string) (string, Origin, 
 			}
 		}
 	}
-	return best.val, from, found
+	return best.val, whole, found
 }
 
 // svgProps are attributes of svg elements that are properties too.
@@ -468,6 +469,14 @@ var svgProps = map[string]bool{
 
 // svgLength is the value of prop that an attribute of an svg element gives.
 func svgLength(n *dom.Node, prop string) string {
+	if prop == "d" && n.NS != "" && n.Tag == "path" {
+		if v := strings.TrimSpace(n.Get("d")); v != "" && !strings.Contains(v, `"`) {
+			if t, ok := pathText("\"" + v + "\""); ok {
+				return absolutePath(t)
+			}
+		}
+		return ""
+	}
 	if n.NS == "" || !svgProps[prop] {
 		return ""
 	}
@@ -525,6 +534,9 @@ func (s *Styler) Computed(n *dom.Node, part string, st *Style, prop string, used
 			}
 		}
 	}
+	if v, ok := st.forcedText(prop); ok {
+		return v
+	}
 	if one, two, ok := physical(prop, st.RTL); ok {
 		v := s.Computed(n, part, st, one, used)
 		if two != "" {
@@ -576,16 +588,40 @@ func (s *Styler) Computed(n *dom.Node, part string, st *Style, prop string, used
 	if !ok {
 		return ""
 	}
+	if prop == "-webkit-locale" {
+		for at := n; at != nil; at = at.Up() {
+			if l := at.Get("lang"); at.HasAttr("lang") {
+				if l == "" {
+					break
+				}
+				return strconv.Quote(l)
+			}
+		}
+		return "auto"
+	}
 	if prop == "-webkit-text-decorations-in-effect" {
 		for at := n; at != nil; at = at.Up() {
-			if own := s.Styles[at]; own != nil && own.Decoration.Lines != 0 {
+			own := s.Styles[at]
+			if own != nil && own.Decoration.Lines != 0 {
 				return decorationText(own.Decoration.Lines)
+			}
+			if own != nil && own.undecorated(at) {
+				break
 			}
 		}
 	}
 	v := s.wrote(n, part, st, prop, info)
+	if prop == "aspect-ratio" && v == info.initial && part == "" {
+		if _, _, said := s.declaredValue(n, part, prop); !said {
+			if h := ratioHint(n); h != "" {
+				return h
+			}
+		}
+	}
 	if prop == "transition-behavior" && v == info.initial {
-		v += strings.Repeat(", "+v, strings.Count(s.Computed(n, part, st, "transition-property", nil), ","))
+		if _, _, said := s.declaredValue(n, part, prop); said { // the shorthand says it for each
+			v += strings.Repeat(", "+v, strings.Count(s.Computed(n, part, st, "transition-property", nil), ","))
+		}
 	}
 	if prop == "perspective-origin" && used != nil {
 		x, y := positionIn(v, used.W, used.H)
@@ -614,20 +650,20 @@ func (s *Styler) wrote(n *dom.Node, part string, st *Style, prop string, info co
 		return above(at, part), ""
 	}
 	for at := n; at != nil; {
-		var v string
+		var v, whole string
 		var found bool
 		if at == n && seldom[prop] && own.seldom != nil {
 			v, found = own.declares(prop) // which holds for a style that is no more, too
 		}
 		if !found {
-			v, _, found = s.declaredValue(at, part, prop)
+			v, whole, found = s.declaredValue(at, part, prop)
 		}
 		shown := own
 		if at != n {
 			shown = s.Styles[at]
 		}
 		if moved, ok := shown.animatedValue(prop); ok {
-			v, found = moved, true
+			v, whole, found = moved, "", true
 		}
 		if at != n || part != "" {
 			if own := s.Styles[at]; own != nil && (part == "" || lit) {
@@ -642,6 +678,11 @@ func (s *Styler) wrote(n *dom.Node, part string, st *Style, prop string, info co
 			} else {
 				if asked {
 					v = ofLine(prop, v)
+					if d := partOf(whole, v, propByName[prop]); whole != "" && parseWide(v) == notWide {
+						if v = "unset"; d != nil {
+							v = d.Value
+						}
+					}
 				}
 				if wide = parseWide(v); wide == notWide {
 					v = s.lengths(v, st, at)
@@ -650,6 +691,11 @@ func (s *Styler) wrote(n *dom.Node, part string, st *Style, prop string, info co
 		}
 		switch {
 		case found && wide == notWide:
+			if in, ok := strings.CutPrefix(strings.TrimSpace(v), "path("); ok && prop == "d" {
+				if t, ok := pathText(strings.TrimSuffix(in, ")")); ok {
+					return absolutePath(t)
+				}
+			}
 			if v, ok := st.valueOf(prop, v); ok {
 				return v
 			}
@@ -1311,4 +1357,11 @@ func offsetParts(val string, part map[string]string) {
 	if turn != "" {
 		part["offset-rotate"] = turn
 	}
+}
+
+// undecorated reports whether the lines through and below the text around n don't go on in it
+// (StopPropagateTextDecorations in Chromium's style_adjuster.cc).
+func (st *Style) undecorated(n *dom.Node) bool {
+	return strings.HasPrefix(st.Display, "inline-") || st.Float != "" && st.Float != "none" || st.Position == "absolute" || st.Position == "fixed" ||
+		n.Tag == "canvas" || n.Tag == "svg" && (n.Parent == nil || n.Parent.NS == "")
 }

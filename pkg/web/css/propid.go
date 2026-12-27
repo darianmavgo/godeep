@@ -154,6 +154,7 @@ const (
 	propTextBox
 	propAppearance
 	propAccentColor
+	propForcedAdjust
 	propResize
 	propBGSize
 	propBGRepeat
@@ -432,6 +433,7 @@ var propByName = map[string]propID{
 	"text-wrap-style":            propTextWrapStyle,
 	"appearance":                 propAppearance,
 	"accent-color":               propAccentColor,
+	"forced-color-adjust":        propForcedAdjust,
 	"caret-color":                propCaretColor,
 	"resize":                     propResize,
 	"-webkit-appearance":         propAppearance,
@@ -764,7 +766,7 @@ func preparseDecl(prop, val string) *declParsed {
 		}
 	case propTextAlign:
 		switch strings.ToLower(strings.TrimSpace(val)) {
-		case "right", "left", "end", "center", "justify", "-webkit-center", "-webkit-left", "-webkit-right", "match-parent", "-webkit-match-parent", "-internal-center":
+		case "right", "left", "end", "center", "justify", "-webkit-center", "-webkit-left", "-webkit-right", "-webkit-match-parent", "-internal-center":
 			dp.strVal = strings.ToLower(strings.TrimSpace(val))
 		default:
 			dp.strVal = "start"

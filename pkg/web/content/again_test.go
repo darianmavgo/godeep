@@ -37,7 +37,8 @@ func boxesText(root *layout.Box, styles map[*dom.Node]*css.Style) []string {
 	num := func(v ...float64) string {
 		var b strings.Builder
 		for _, v := range v {
-			if v = math.Round(v*1000) / 1000; v == 0 {
+			// a little more, so that sums made in another order round the same way
+			if v = math.Round(v*1000+1e-4) / 1000; v == 0 {
 				v = 0 // not -0
 			}
 			fmt.Fprintf(&b, " %.3f", v)
@@ -55,7 +56,8 @@ func boxesText(root *layout.Box, styles map[*dom.Node]*css.Style) []string {
 			out = append(out, fmt.Sprint(in, " layer ", name(l.Box.Node), l.Z, num(l.Box.X, l.Box.Y)))
 		}
 		if b.Turn != nil {
-			out = append(out, fmt.Sprint(in, " turned ", *b.Turn))
+			t := *b.Turn
+			out = append(out, fmt.Sprint(in, " turned ", num(t.A, t.B, t.C, t.D, t.OX, t.OY, t.E, t.F, t.G, t.H), t.Away))
 		}
 		for p := b.Inside; p != nil; p = p.Up {
 			out = append(out, fmt.Sprint(in, " inside ", name(p.Box.Node), num(p.Box.X, p.Box.Y, p.Box.W, p.Box.H)))
@@ -63,6 +65,9 @@ func boxesText(root *layout.Box, styles map[*dom.Node]*css.Style) []string {
 		for _, ln := range b.Lines {
 			out = append(out, fmt.Sprint(in, " line", num(ln.Y, ln.H, ln.Baseline, ln.Full)))
 			for _, r := range ln.Runs {
+				if r.Img == nil {
+					r.Y = 0 // nothing else has a top of its own
+				}
 				out = append(out, fmt.Sprintf("%s  %q %s%s %p %v", in, r.Text, name(r.Node), num(r.X, r.W, r.Y, r.Rise), r.Face, r.Color))
 				walk(r.Box, in+"  ")
 			}
@@ -222,13 +227,13 @@ func TestLayoutAround(t *testing.T) {
 			}
 			got := p.LayoutBox(600, focused)
 			steps++
-			if got != was {
-				continue
-			}
-			if kept++; moved {
-				kids++
+			if got == was { // else what is the same was taken over from it
+				if kept++; moved {
+					kids++
+				}
 			}
 			is := boxesText(got, p.Styles)
+			p.lastBox.Forget()
 			p.boxDirty = true
 			want := boxesText(p.LayoutBox(600, focused), p.Styles)
 			for i := range max(len(is), len(want)) {

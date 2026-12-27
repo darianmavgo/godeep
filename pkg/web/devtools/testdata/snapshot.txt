@@ -1,0 +1,500 @@
+=== DOMSnapshot.disable
+"DOM snapshot agent hasn't been enabled."
+=== DOMSnapshot.enable
+
+=== DOMSnapshot.captureSnapshot {"computedStyles":["nothing"]}
+error -32602 invalid CSS property
+=== DOMSnapshot.captureSnapshot {"computedStyles":["color","font-size","width","top","display"]}
+document "SITE/""SITE/""Shot"-"windows-1252"-- [0 0 800 600]
+0 in -1: 9 "#document" -
+  box [0 0 800 600] - stacks
+1 in 0: 10 "html" -
+2 in 0: 1 "HTML" - "lang" "en"
+  box [0 0 800 365] - "rgb(0, 0, 0)" "16px" "800px" "auto" "block" stacks
+3 in 2: 1 "HEAD" -
+4 in 3: 1 "TITLE" -
+5 in 4: 3 "#text" "Shot"
+6 in 3: 1 "STYLE" -
+7 in 6: 3 "#text" "\nbody{font:16px/20px Arial;margin:8px;width:600px;background:#fff}\n#a{color:rgb(1,2,3);background:rgba(0,0,255,.5);opacity:.5;padding:4px}\n#b::before{content:\"pre\";color:red}\n#c{position:absolute;top:300px;left:20px;z-index:-1;width:50%;height:10px;border:1px solid lime}\n#d{position:relative;z-index:2}\n#e{display:none}\n#up{text-transform:uppercase}\n#s{overflow:hidden;width:100px;height:30px}\n"
+8 in 2: 1 "BODY" -
+  box [8 8 600 349] - "rgb(0, 0, 0)" "16px" "600px" "auto" "block"
+9 in 8: 1 "DIV" - "id" "a"
+  box [8 8 600 28] - "rgb(1, 2, 3)" "16px" "592px" "auto" "block" stacks
+10 in 9: 3 "#text" "one line"
+  box [12 13 56.05 17] "one line" "rgb(1, 2, 3)" "16px" "592px" "auto" "block" stacks
+    text [12 13 56.05 17] 0+8
+11 in 8: 3 "#text" "\n"
+12 in 8: 1 "P" - "id" "b"
+  box [8 52 600 20] - "rgb(0, 0, 0)" "16px" "600px" "auto" "block"
+13 in 12: 1 "::before" -
+  pseudo "before"
+  box [8 53 23.13 17] - "rgb(255, 0, 0)" "16px" "auto" "auto" "inline"
+  box [8 53 23.13 17] "pre" "rgb(255, 0, 0)" "16px" "auto" "auto" "inline"
+    text [8 53 23.13 17] 0+3
+14 in 12: 3 "#text" "some "
+  box [31.13 53 43.58 17] "some " "rgb(0, 0, 0)" "16px" "600px" "auto" "block"
+    text [31.13 53 43.58 17] 0+5
+15 in 12: 1 "B" -
+  box [74.7 53 33.77 17] - "rgb(0, 0, 0)" "16px" "auto" "auto" "inline"
+16 in 15: 3 "#text" "bold"
+  box [74.7 53 33.77 17] "bold" "rgb(0, 0, 0)" "16px" "auto" "auto" "inline"
+    text [74.7 53 33.77 17] 0+4
+17 in 12: 3 "#text" " words"
+  box [108.47 53 47.13 17] " words" "rgb(0, 0, 0)" "16px" "600px" "auto" "block"
+    text [108.47 53 47.13 17] 0+6
+18 in 8: 3 "#text" "\n"
+19 in 8: 1 "DIV" - "id" "c"
+  box [20 300 402 12] - "rgb(0, 0, 0)" "16px" "400px" "300px" "block" stacks
+20 in 8: 1 "DIV" - "id" "d" "title" "x"
+  box [8 88 600 20] - "rgb(0, 0, 0)" "16px" "600px" "0px" "block" stacks
+21 in 20: 3 "#text" "d"
+  box [8 89 8.91 17] "d" "rgb(0, 0, 0)" "16px" "600px" "0px" "block" stacks
+    text [8 89 8.91 17] 0+1
+22 in 8: 1 "DIV" - "id" "e"
+23 in 22: 3 "#text" "hidden"
+24 in 8: 8 "#comment" "note"
+25 in 8: 3 "#text" "\n"
+26 in 8: 1 "DIV" - "id" "up"
+  box [8 108 600 20] - "rgb(0, 0, 0)" "16px" "600px" "auto" "block"
+27 in 26: 3 "#text" "up"
+  box [8 109 22.23 17] "UP" "rgb(0, 0, 0)" "16px" "600px" "auto" "block"
+    text [8 109 22.23 17] 0+2
+28 in 8: 1 "DIV" - "id" "s"
+  box [8 128 100 30] - "rgb(0, 0, 0)" "16px" "100px" "auto" "block"
+29 in 28: 3 "#text" "long words that take more than one line"
+  box [8 129 77.38 77] "long words that take more than one line" "rgb(0, 0, 0)" "16px" "100px" "auto" "block"
+    text [8 129 77.38 17] 0+10
+    text [8 149 61.38 17] 11+9
+    text [8 169 72.05 17] 21+9
+    text [8 189 56.05 17] 31+8
+30 in 8: 3 "#text" "\n"
+31 in 8: 1 "FORM" -
+  box [8 158 600 42] - "rgb(0, 0, 0)" "16px" "600px" "auto" "block"
+32 in 31: 1 "INPUT" - "id" "t" "value" "v" "style" "padding:0"
+  input "v"
+  clickable
+  box [8 180 173 19] - "rgb(0, 0, 0)" "13.3333px" "169px" "auto" "inline-block"
+33 in 31: 1 "INPUT" - "type" "checkbox" "checked" -
+  input "on"
+  checked
+  clickable
+  box [185 181 13 13] - "rgb(0, 0, 0)" "13.3333px" "13px" "auto" "inline-block"
+34 in 31: 1 "BUTTON" - "style" "width:40px"
+  clickable
+  box [201 179 40 21] - "rgb(0, 0, 0)" "13.3333px" "40px" "auto" "inline-block"
+35 in 34: 3 "#text" "go"
+  box [213.58 182 14.83 15] "go" "rgb(0, 0, 0)" "13.3333px" "40px" "auto" "inline-block"
+    text [213.58 182 14.83 15] 0+2
+36 in 31: 1 "TEXTAREA" -
+  area "area"
+  box [241 158 168 36] - "rgb(0, 0, 0)" "13.3333px" "162px" "auto" "inline-block"
+37 in 36: 3 "#text" "area"
+38 in 31: 1 "SELECT" -
+  box [409 180 30 19] - "rgb(0, 0, 0)" "13.3333px" "30px" "auto" "inline-block"
+39 in 38: 1 "OPTION" -
+40 in 39: 3 "#text" "1"
+41 in 38: 1 "OPTION" - "selected" -
+  selected
+42 in 41: 3 "#text" "2"
+43 in 8: 3 "#text" "\n"
+44 in 8: 1 "OL" - "style" "font:20px/22px Arial"
+  box [8 220 600 22] - "rgb(0, 0, 0)" "20px" "560px" "auto" "block"
+45 in 44: 1 "LI" -
+  box [48 220 560 22] - "rgb(0, 0, 0)" "20px" "560px" "auto" "list-item"
+46 in 45: 1 "::marker" -
+  pseudo "marker"
+  box [25.75 220 22.25 22] - "rgb(0, 0, 0)" "20px" "22.25px" "auto" "inline-block"
+  box [25.75 220 22.25 22] "1. " "rgb(0, 0, 0)" "20px" "22.25px" "auto" "inline-block"
+    text [25.75 220 22.25 22] 0+3
+47 in 45: 3 "#text" "item"
+  box [48 220 37.8 22] "item" "rgb(0, 0, 0)" "20px" "560px" "auto" "list-item"
+    text [48 220 37.8 22] 0+4
+48 in 8: 1 "SELECT" -
+  box [8 263 30 19] - "rgb(0, 0, 0)" "13.3333px" "30px" "auto" "inline-block"
+49 in 48: 1 "OPTION" -
+  selected
+50 in 49: 3 "#text" "3"
+51 in 8: 1 "A" - "href" "x"
+  clickable
+  box [38 263 24.02 17] - "rgb(0, 0, 238)" "16px" "auto" "auto" "inline"
+52 in 51: 3 "#text" "link"
+  box [38 263 24.02 17] "link" "rgb(0, 0, 238)" "16px" "auto" "auto" "inline"
+    text [38 263 24.02 17] 0+4
+53 in 8: 3 "#text" " "
+  box [62.02 263 4.45 17] " " "rgb(0, 0, 0)" "16px" "600px" "auto" "block"
+    text [62.02 263 4.45 17] 0+1
+54 in 8: 1 "SPAN" - "onclick" "1"
+  clickable
+  box [66.47 263 40.03 17] - "rgb(0, 0, 0)" "16px" "auto" "auto" "inline"
+55 in 54: 3 "#text" "hears"
+  box [66.47 263 40.03 17] "hears" "rgb(0, 0, 0)" "16px" "auto" "auto" "inline"
+    text [66.47 263 40.03 17] 0+5
+56 in 8: 3 "#text" "\n"
+  box [0 0 0 0] "\n" "rgb(0, 0, 0)" "16px" "600px" "auto" "block"
+57 in 8: 1 "DIV" - "id" "h"
+  box [8 282 600 20] - "rgb(0, 0, 0)" "16px" "600px" "auto" "block"
+58 in 57: 1 "SLOT" - "name" "x"
+  shadow "open"
+59 in 58: 1 "I" - "slot" "x"
+  box [8 283 47.14 17] - "rgb(0, 0, 0)" "16px" "auto" "auto" "inline"
+60 in 59: 3 "#text" "slotted"
+  box [8 283 47.14 17] "slotted" "rgb(0, 0, 0)" "16px" "auto" "auto" "inline"
+    text [8 283 47.14 17] 0+7
+61 in 57: 1 "EM" -
+  shadow "open"
+  box [55.14 283 12.45 17] - "rgb(0, 0, 0)" "16px" "auto" "auto" "inline"
+62 in 61: 3 "#text" "in"
+  shadow "open"
+  box [55.14 283 12.45 17] "in" "rgb(0, 0, 0)" "16px" "auto" "auto" "inline"
+    text [55.14 283 12.45 17] 0+2
+63 in 8: 3 "#text" "\n"
+64 in 8: 1 "SCRIPT" -
+65 in 64: 3 "#text" "h.attachShadow({mode:\"open\"}).innerHTML=\"<slot name=x></slot><em>in</em>\""
+66 in 8: 3 "#text" "\n"
+67 in 8: 1 "IFRAME" - "srcdoc" "<!DOCTYPE html><p>framed</p>" "style" "width:100px;height:50px;border:0"
+  frame 1
+  box [8 302 100 50] - "rgb(0, 0, 0)" "16px" "100px" "auto" "inline"
+document "about:srcdoc""SITE/"--"UTF-8"-- [0 0 100 50]
+0 in -1: 9 "#document" -
+  box [0 0 100 50] - stacks
+1 in 0: 10 "html" -
+2 in 0: 1 "HTML" -
+  box [0 0 100 50] - "rgb(0, 0, 0)" "16px" "100px" "auto" "block" stacks
+3 in 2: 1 "HEAD" -
+4 in 2: 1 "BODY" -
+  box [8 16 84 18] - "rgb(0, 0, 0)" "16px" "84px" "auto" "block"
+5 in 4: 1 "P" -
+  box [8 16 84 18] - "rgb(0, 0, 0)" "16px" "84px" "auto" "block"
+6 in 5: 3 "#text" "framed"
+  box [8 16 45.31 17] "framed" "rgb(0, 0, 0)" "16px" "84px" "auto" "block"
+    text [8 16 45.31 17] 0+6
+=== DOMSnapshot.captureSnapshot {"computedStyles":[],"includePaintOrder":true,"includeDOMRects":true}
+document "SITE/""SITE/""Shot"-"windows-1252"-- [0 0 800 600]
+0 in -1: 9 "#document" -
+  box [0 0 800 600] - stacks order 0 offset [] client [] scroll []
+1 in 0: 10 "html" -
+2 in 0: 1 "HTML" - "lang" "en"
+  box [0 0 800 365] - stacks order 1 offset [0 0 800 365] client [0 0 800 600] scroll [0 0 800 600]
+3 in 2: 1 "HEAD" -
+4 in 3: 1 "TITLE" -
+5 in 4: 3 "#text" "Shot"
+6 in 3: 1 "STYLE" -
+7 in 6: 3 "#text" "\nbody{font:16px/20px Arial;margin:8px;width:600px;background:#fff}\n#a{color:rgb(1,2,3);background:rgba(0,0,255,.5);opacity:.5;padding:4px}\n#b::before{content:\"pre\";color:red}\n#c{position:absolute;top:300px;left:20px;z-index:-1;width:50%;height:10px;border:1px solid lime}\n#d{position:relative;z-index:2}\n#e{display:none}\n#up{text-transform:uppercase}\n#s{overflow:hidden;width:100px;height:30px}\n"
+8 in 2: 1 "BODY" -
+  box [8 8 600 349] - order 1 offset [0 0 600 349] client [0 0 600 349] scroll [0 0 600 349]
+9 in 8: 1 "DIV" - "id" "a"
+  box [8 8 600 28] - stacks order 14 offset [8 8 600 28] client [0 0 600 28] scroll [0 0 600 28]
+10 in 9: 3 "#text" "one line"
+  box [12 13 56.05 17] "one line" stacks order 14 offset [] client [] scroll []
+    text [12 13 56.05 17] 0+8
+11 in 8: 3 "#text" "\n"
+12 in 8: 1 "P" - "id" "b"
+  box [8 52 600 20] - order 1 offset [8 52 600 20] client [0 0 600 20] scroll [0 0 600 20]
+13 in 12: 1 "::before" -
+  pseudo "before"
+  box [8 53 23.13 17] - order 1 offset [8 53 23 17] client [0 0 0 0] scroll [0 0 0 0]
+  box [8 53 23.13 17] "pre" order 1 offset [8 53 23 17] client [0 0 0 0] scroll [0 0 0 0]
+    text [8 53 23.13 17] 0+3
+14 in 12: 3 "#text" "some "
+  box [31.13 53 43.58 17] "some " order 1 offset [] client [] scroll []
+    text [31.13 53 43.58 17] 0+5
+15 in 12: 1 "B" -
+  box [74.7 53 33.77 17] - order 1 offset [75 53 34 17] client [0 0 0 0] scroll [0 0 0 0]
+16 in 15: 3 "#text" "bold"
+  box [74.7 53 33.77 17] "bold" order 1 offset [] client [] scroll []
+    text [74.7 53 33.77 17] 0+4
+17 in 12: 3 "#text" " words"
+  box [108.47 53 47.13 17] " words" order 1 offset [] client [] scroll []
+    text [108.47 53 47.13 17] 0+6
+18 in 8: 3 "#text" "\n"
+19 in 8: 1 "DIV" - "id" "c"
+  box [20 300 402 12] - stacks order 2 offset [20 300 402 12] client [1 1 400 10] scroll [0 0 400 10]
+20 in 8: 1 "DIV" - "id" "d" "title" "x"
+  box [8 88 600 20] - stacks order 15 offset [8 88 600 20] client [0 0 600 20] scroll [0 0 600 20]
+21 in 20: 3 "#text" "d"
+  box [8 89 8.91 17] "d" stacks order 15 offset [] client [] scroll []
+    text [8 89 8.91 17] 0+1
+22 in 8: 1 "DIV" - "id" "e"
+23 in 22: 3 "#text" "hidden"
+24 in 8: 8 "#comment" "note"
+25 in 8: 3 "#text" "\n"
+26 in 8: 1 "DIV" - "id" "up"
+  box [8 108 600 20] - order 1 offset [8 108 600 20] client [0 0 600 20] scroll [0 0 600 20]
+27 in 26: 3 "#text" "up"
+  box [8 109 22.23 17] "UP" order 1 offset [] client [] scroll []
+    text [8 109 22.23 17] 0+2
+28 in 8: 1 "DIV" - "id" "s"
+  box [8 128 100 30] - order 3 offset [8 128 100 30] client [0 0 100 30] scroll [0 0 100 80]
+29 in 28: 3 "#text" "long words that take more than one line"
+  box [8 129 77.38 77] "long words that take more than one line" order 3 offset [] client [] scroll []
+    text [8 129 77.38 17] 0+10
+    text [8 149 61.38 17] 11+9
+    text [8 169 72.05 17] 21+9
+    text [8 189 56.05 17] 31+8
+30 in 8: 3 "#text" "\n"
+31 in 8: 1 "FORM" -
+  box [8 158 600 42] - order 1 offset [8 158 600 42] client [0 0 600 42] scroll [0 0 600 42]
+32 in 31: 1 "INPUT" - "id" "t" "value" "v" "style" "padding:0"
+  input "v"
+  clickable
+  box [8 180 173 19] - order 4 offset [8 180 173 19] client [2 2 169 15] scroll [0 0 169 15]
+33 in 31: 1 "INPUT" - "type" "checkbox" "checked" -
+  input "on"
+  checked
+  clickable
+  box [185 181 13 13] - order 1 offset [185 181 13 13] client [0 0 13 13] scroll [0 0 13 13]
+34 in 31: 1 "BUTTON" - "style" "width:40px"
+  clickable
+  box [201 179 40 21] - order 1 offset [201 179 40 21] client [2 2 36 17] scroll [0 0 36 17]
+35 in 34: 3 "#text" "go"
+  box [213.58 182 14.83 15] "go" order 1 offset [] client [] scroll []
+    text [213.58 182 14.83 15] 0+2
+36 in 31: 1 "TEXTAREA" -
+  area "area"
+  box [241 158 168 36] - order 6 offset [241 158 168 36] client [1 1 166 34] scroll [0 0 166 34]
+37 in 36: 3 "#text" "area"
+38 in 31: 1 "SELECT" -
+  box [409 180 30 19] - order 7 offset [409 180 30 19] client [1 1 28 17] scroll [0 0 28 17]
+39 in 38: 1 "OPTION" -
+40 in 39: 3 "#text" "1"
+41 in 38: 1 "OPTION" - "selected" -
+  selected
+42 in 41: 3 "#text" "2"
+43 in 8: 3 "#text" "\n"
+44 in 8: 1 "OL" - "style" "font:20px/22px Arial"
+  box [8 220 600 22] - order 1 offset [8 220 600 22] client [0 0 600 22] scroll [0 0 600 22]
+45 in 44: 1 "LI" -
+  box [48 220 560 22] - order 1 offset [48 220 560 22] client [0 0 560 22] scroll [0 0 560 22]
+46 in 45: 1 "::marker" -
+  pseudo "marker"
+  box [25.75 220 22.25 22] - order 1 offset [26 220 22 22] client [0 0 22 22] scroll [0 0 22 22]
+  box [25.75 220 22.25 22] "1. " order 1 offset [26 220 22 22] client [0 0 22 22] scroll [0 0 22 22]
+    text [25.75 220 22.25 22] 0+3
+47 in 45: 3 "#text" "item"
+  box [48 220 37.8 22] "item" order 1 offset [] client [] scroll []
+    text [48 220 37.8 22] 0+4
+48 in 8: 1 "SELECT" -
+  box [8 263 30 19] - order 9 offset [8 263 30 19] client [1 1 28 17] scroll [0 0 28 17]
+49 in 48: 1 "OPTION" -
+  selected
+50 in 49: 3 "#text" "3"
+51 in 8: 1 "A" - "href" "x"
+  clickable
+  box [38 263 24.02 17] - order 1 offset [38 263 24 17] client [0 0 0 0] scroll [0 0 0 0]
+52 in 51: 3 "#text" "link"
+  box [38 263 24.02 17] "link" order 1 offset [] client [] scroll []
+    text [38 263 24.02 17] 0+4
+53 in 8: 3 "#text" " "
+  box [62.02 263 4.45 17] " " order 1 offset [] client [] scroll []
+    text [62.02 263 4.45 17] 0+1
+54 in 8: 1 "SPAN" - "onclick" "1"
+  clickable
+  box [66.47 263 40.03 17] - order 1 offset [66 263 40 17] client [0 0 0 0] scroll [0 0 0 0]
+55 in 54: 3 "#text" "hears"
+  box [66.47 263 40.03 17] "hears" order 1 offset [] client [] scroll []
+    text [66.47 263 40.03 17] 0+5
+56 in 8: 3 "#text" "\n"
+  box [0 0 0 0] "\n" order 1 offset [] client [] scroll []
+57 in 8: 1 "DIV" - "id" "h"
+  box [8 282 600 20] - order 1 offset [8 282 600 20] client [0 0 600 20] scroll [0 0 600 20]
+58 in 57: 1 "SLOT" - "name" "x"
+  shadow "open"
+59 in 58: 1 "I" - "slot" "x"
+  box [8 283 47.14 17] - order 1 offset [8 283 47 17] client [0 0 0 0] scroll [0 0 0 0]
+60 in 59: 3 "#text" "slotted"
+  box [8 283 47.14 17] "slotted" order 1 offset [] client [] scroll []
+    text [8 283 47.14 17] 0+7
+61 in 57: 1 "EM" -
+  shadow "open"
+  box [55.14 283 12.45 17] - order 1 offset [55 283 12 17] client [0 0 0 0] scroll [0 0 0 0]
+62 in 61: 3 "#text" "in"
+  shadow "open"
+  box [55.14 283 12.45 17] "in" order 1 offset [] client [] scroll []
+    text [55.14 283 12.45 17] 0+2
+63 in 8: 3 "#text" "\n"
+64 in 8: 1 "SCRIPT" -
+65 in 64: 3 "#text" "h.attachShadow({mode:\"open\"}).innerHTML=\"<slot name=x></slot><em>in</em>\""
+66 in 8: 3 "#text" "\n"
+67 in 8: 1 "IFRAME" - "srcdoc" "<!DOCTYPE html><p>framed</p>" "style" "width:100px;height:50px;border:0"
+  frame 1
+  box [8 302 100 50] - order 11 offset [8 302 100 50] client [0 0 100 50] scroll [0 0 100 50]
+document "about:srcdoc""SITE/"--"UTF-8"-- [0 0 100 50]
+0 in -1: 9 "#document" -
+  box [0 0 100 50] - stacks order 12 offset [] client [] scroll []
+1 in 0: 10 "html" -
+2 in 0: 1 "HTML" -
+  box [0 0 100 50] - stacks order 13 offset [0 0 100 50] client [0 0 100 50] scroll [0 0 100 50]
+3 in 2: 1 "HEAD" -
+4 in 2: 1 "BODY" -
+  box [8 16 84 18] - order 13 offset [0 0 84 18] client [0 0 84 18] scroll [0 0 84 18]
+5 in 4: 1 "P" -
+  box [8 16 84 18] - order 13 offset [8 16 84 18] client [0 0 84 18] scroll [0 0 84 18]
+6 in 5: 3 "#text" "framed"
+  box [8 16 45.31 17] "framed" order 13 offset [] client [] scroll []
+    text [8 16 45.31 17] 0+6
+=== DOMSnapshot.captureSnapshot {"computedStyles":["background-color"],"includeBlendedBackgroundColors":true,"includeTextColorOpacities":true}
+document "SITE/""SITE/""Shot"-"windows-1252"-- [0 0 800 600]
+0 in -1: 9 "#document" -
+  box [0 0 800 600] - stacks on - 1.00
+1 in 0: 10 "html" -
+2 in 0: 1 "HTML" - "lang" "en"
+  box [0 0 800 365] - "rgba(0, 0, 0, 0)" stacks on - 1.00
+3 in 2: 1 "HEAD" -
+4 in 3: 1 "TITLE" -
+5 in 4: 3 "#text" "Shot"
+6 in 3: 1 "STYLE" -
+7 in 6: 3 "#text" "\nbody{font:16px/20px Arial;margin:8px;width:600px;background:#fff}\n#a{color:rgb(1,2,3);background:rgba(0,0,255,.5);opacity:.5;padding:4px}\n#b::before{content:\"pre\";color:red}\n#c{position:absolute;top:300px;left:20px;z-index:-1;width:50%;height:10px;border:1px solid lime}\n#d{position:relative;z-index:2}\n#e{display:none}\n#up{text-transform:uppercase}\n#s{overflow:hidden;width:100px;height:30px}\n"
+8 in 2: 1 "BODY" -
+  box [8 8 600 349] - "rgb(255, 255, 255)" on - 1.00
+9 in 8: 1 "DIV" - "id" "a"
+  box [8 8 600 28] - "rgba(0, 0, 255, 0.5)" stacks on "rgb(191, 191, 255)" 0.50
+10 in 9: 3 "#text" "one line"
+  box [12 13 56.05 17] "one line" "rgba(0, 0, 255, 0.5)" stacks on - 1.00
+    text [12 13 56.05 17] 0+8
+11 in 8: 3 "#text" "\n"
+12 in 8: 1 "P" - "id" "b"
+  box [8 52 600 20] - "rgba(0, 0, 0, 0)" on - 1.00
+13 in 12: 1 "::before" -
+  pseudo "before"
+  box [8 53 23.13 17] - "rgba(0, 0, 0, 0)" on - 1.00
+  box [8 53 23.13 17] "pre" "rgba(0, 0, 0, 0)" on - 1.00
+    text [8 53 23.13 17] 0+3
+14 in 12: 3 "#text" "some "
+  box [31.13 53 43.58 17] "some " "rgba(0, 0, 0, 0)" on - 1.00
+    text [31.13 53 43.58 17] 0+5
+15 in 12: 1 "B" -
+  box [74.7 53 33.77 17] - "rgba(0, 0, 0, 0)" on "rgb(255, 255, 255)" 1.00
+16 in 15: 3 "#text" "bold"
+  box [74.7 53 33.77 17] "bold" "rgba(0, 0, 0, 0)" on - 1.00
+    text [74.7 53 33.77 17] 0+4
+17 in 12: 3 "#text" " words"
+  box [108.47 53 47.13 17] " words" "rgba(0, 0, 0, 0)" on - 1.00
+    text [108.47 53 47.13 17] 0+6
+18 in 8: 3 "#text" "\n"
+19 in 8: 1 "DIV" - "id" "c"
+  box [20 300 402 12] - "rgba(0, 0, 0, 0)" stacks on - 1.00
+20 in 8: 1 "DIV" - "id" "d" "title" "x"
+  box [8 88 600 20] - "rgba(0, 0, 0, 0)" stacks on "rgb(255, 255, 255)" 1.00
+21 in 20: 3 "#text" "d"
+  box [8 89 8.91 17] "d" "rgba(0, 0, 0, 0)" stacks on - 1.00
+    text [8 89 8.91 17] 0+1
+22 in 8: 1 "DIV" - "id" "e"
+23 in 22: 3 "#text" "hidden"
+24 in 8: 8 "#comment" "note"
+25 in 8: 3 "#text" "\n"
+26 in 8: 1 "DIV" - "id" "up"
+  box [8 108 600 20] - "rgba(0, 0, 0, 0)" on "rgb(255, 255, 255)" 1.00
+27 in 26: 3 "#text" "up"
+  box [8 109 22.23 17] "UP" "rgba(0, 0, 0, 0)" on - 1.00
+    text [8 109 22.23 17] 0+2
+28 in 8: 1 "DIV" - "id" "s"
+  box [8 128 100 30] - "rgba(0, 0, 0, 0)" on "rgb(255, 255, 255)" 1.00
+29 in 28: 3 "#text" "long words that take more than one line"
+  box [8 129 77.38 77] "long words that take more than one line" "rgba(0, 0, 0, 0)" on - 1.00
+    text [8 129 77.38 17] 0+10
+    text [8 149 61.38 17] 11+9
+    text [8 169 72.05 17] 21+9
+    text [8 189 56.05 17] 31+8
+30 in 8: 3 "#text" "\n"
+31 in 8: 1 "FORM" -
+  box [8 158 600 42] - "rgba(0, 0, 0, 0)" on - 1.00
+32 in 31: 1 "INPUT" - "id" "t" "value" "v" "style" "padding:0"
+  input "v"
+  clickable
+  box [8 180 173 19] - "rgb(255, 255, 255)" on - 1.00
+33 in 31: 1 "INPUT" - "type" "checkbox" "checked" -
+  input "on"
+  checked
+  clickable
+  box [185 181 13 13] - "rgba(0, 0, 0, 0)" on - 1.00
+34 in 31: 1 "BUTTON" - "style" "width:40px"
+  clickable
+  box [201 179 40 21] - "rgb(240, 240, 240)" on "rgb(240, 240, 240)" 1.00
+35 in 34: 3 "#text" "go"
+  box [213.58 182 14.83 15] "go" "rgb(240, 240, 240)" on - 1.00
+    text [213.58 182 14.83 15] 0+2
+36 in 31: 1 "TEXTAREA" -
+  area "area"
+  box [241 158 168 36] - "rgb(255, 255, 255)" on "rgb(255, 255, 255)" 1.00
+37 in 36: 3 "#text" "area"
+38 in 31: 1 "SELECT" -
+  box [409 180 30 19] - "rgb(255, 255, 255)" on - 1.00
+39 in 38: 1 "OPTION" -
+40 in 39: 3 "#text" "1"
+41 in 38: 1 "OPTION" - "selected" -
+  selected
+42 in 41: 3 "#text" "2"
+43 in 8: 3 "#text" "\n"
+44 in 8: 1 "OL" - "style" "font:20px/22px Arial"
+  box [8 220 600 22] - "rgba(0, 0, 0, 0)" on - 1.00
+45 in 44: 1 "LI" -
+  box [48 220 560 22] - "rgba(0, 0, 0, 0)" on "rgb(255, 255, 255)" 1.00
+46 in 45: 1 "::marker" -
+  pseudo "marker"
+  box [25.75 220 22.25 22] - "rgba(0, 0, 0, 0)" on - 1.00
+  box [25.75 220 22.25 22] "1. " "rgba(0, 0, 0, 0)" on - 1.00
+    text [25.75 220 22.25 22] 0+3
+47 in 45: 3 "#text" "item"
+  box [48 220 37.8 22] "item" "rgba(0, 0, 0, 0)" on - 1.00
+    text [48 220 37.8 22] 0+4
+48 in 8: 1 "SELECT" -
+  box [8 263 30 19] - "rgb(255, 255, 255)" on - 1.00
+49 in 48: 1 "OPTION" -
+  selected
+50 in 49: 3 "#text" "3"
+51 in 8: 1 "A" - "href" "x"
+  clickable
+  box [38 263 24.02 17] - "rgba(0, 0, 0, 0)" on "rgb(255, 255, 255)" 1.00
+52 in 51: 3 "#text" "link"
+  box [38 263 24.02 17] "link" "rgba(0, 0, 0, 0)" on - 1.00
+    text [38 263 24.02 17] 0+4
+53 in 8: 3 "#text" " "
+  box [62.02 263 4.45 17] " " "rgb(255, 255, 255)" on - 1.00
+    text [62.02 263 4.45 17] 0+1
+54 in 8: 1 "SPAN" - "onclick" "1"
+  clickable
+  box [66.47 263 40.03 17] - "rgba(0, 0, 0, 0)" on "rgb(255, 255, 255)" 1.00
+55 in 54: 3 "#text" "hears"
+  box [66.47 263 40.03 17] "hears" "rgba(0, 0, 0, 0)" on - 1.00
+    text [66.47 263 40.03 17] 0+5
+56 in 8: 3 "#text" "\n"
+  box [0 0 0 0] "\n" "rgb(255, 255, 255)" on - 1.00
+57 in 8: 1 "DIV" - "id" "h"
+  box [8 282 600 20] - "rgba(0, 0, 0, 0)" on - 1.00
+58 in 57: 1 "SLOT" - "name" "x"
+  shadow "open"
+59 in 58: 1 "I" - "slot" "x"
+  box [8 283 47.14 17] - "rgba(0, 0, 0, 0)" on "rgb(255, 255, 255)" 1.00
+60 in 59: 3 "#text" "slotted"
+  box [8 283 47.14 17] "slotted" "rgba(0, 0, 0, 0)" on - 1.00
+    text [8 283 47.14 17] 0+7
+61 in 57: 1 "EM" -
+  shadow "open"
+  box [55.14 283 12.45 17] - "rgba(0, 0, 0, 0)" on "rgb(255, 255, 255)" 1.00
+62 in 61: 3 "#text" "in"
+  shadow "open"
+  box [55.14 283 12.45 17] "in" "rgba(0, 0, 0, 0)" on - 1.00
+    text [55.14 283 12.45 17] 0+2
+63 in 8: 3 "#text" "\n"
+64 in 8: 1 "SCRIPT" -
+65 in 64: 3 "#text" "h.attachShadow({mode:\"open\"}).innerHTML=\"<slot name=x></slot><em>in</em>\""
+66 in 8: 3 "#text" "\n"
+67 in 8: 1 "IFRAME" - "srcdoc" "<!DOCTYPE html><p>framed</p>" "style" "width:100px;height:50px;border:0"
+  frame 1
+  box [8 302 100 50] - "rgba(0, 0, 0, 0)" on - 1.00
+document "about:srcdoc""SITE/"--"UTF-8"-- [0 0 100 50]
+0 in -1: 9 "#document" -
+  box [0 0 100 50] - stacks on - 1.00
+1 in 0: 10 "html" -
+2 in 0: 1 "HTML" -
+  box [0 0 100 50] - "rgba(0, 0, 0, 0)" stacks on - 1.00
+3 in 2: 1 "HEAD" -
+4 in 2: 1 "BODY" -
+  box [8 16 84 18] - "rgba(0, 0, 0, 0)" on - 1.00
+5 in 4: 1 "P" -
+  box [8 16 84 18] - "rgba(0, 0, 0, 0)" on "rgb(255, 255, 255)" 1.00
+6 in 5: 3 "#text" "framed"
+  box [8 16 45.31 17] "framed" "rgba(0, 0, 0, 0)" on - 1.00
+    text [8 16 45.31 17] 0+6
+=== DOMSnapshot.disable
+
