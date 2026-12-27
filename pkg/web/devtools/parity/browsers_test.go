@@ -1,4 +1,4 @@
-package devtools
+package parity
 
 import (
 	"context"
@@ -16,26 +16,27 @@ import (
 	"github.com/coder/websocket"
 
 	"godeep/pkg/web/content"
+	"godeep/pkg/web/devtools"
 	"godeep/pkg/web/fetch"
 )
 
-// parityWire is a connection to Chromium: each test has one, and its sessions end with it.
-type parityWire struct {
+// wire is a connection to Chromium: each test has one, and its sessions end with it.
+type wire struct {
 	conn *websocket.Conn
 	stop context.CancelFunc
 	ctx  context.Context
 }
 
-func (w *parityWire) send(m []byte) {
+func (w *wire) send(m []byte) {
 	if err := w.conn.Write(w.ctx, websocket.MessageText, m); err != nil {
 		log.Printf("Chromium: %v", err)
 	}
 }
-func (w *parityWire) tick()  {}
-func (w *parityWire) close() { w.stop(); _ = w.conn.CloseNow() }
+func (w *wire) tick()  {}
+func (w *wire) close() { w.stop(); _ = w.conn.CloseNow() }
 
-// parityChromium starts one without a window and with a new profile, and again after 100 tests.
-func parityChromium(t *testing.T) func(func([]byte)) (inspected, error) {
+// chromium starts one without a window and with a new profile, and again after 100 tests.
+func chromium(t *testing.T) func(func([]byte)) (inspected, error) {
 	program := os.Getenv("DEVTOOLS_CHROME")
 	if program == "" {
 		t.Fatal("DEVTOOLS_CHROME isn't set")
@@ -107,7 +108,7 @@ func parityChromium(t *testing.T) func(func([]byte)) (inspected, error) {
 					hear(b)
 				}
 			}()
-			return &parityWire{conn: conn, stop: stop, ctx: ctx}, nil
+			return &wire{conn: conn, stop: stop, ctx: ctx}, nil
 		}
 	}
 }
@@ -120,14 +121,14 @@ type gomium struct {
 	fetcher  *fetch.Fetcher
 	bus      *content.BroadcastBus
 	hear     func([]byte)
-	tabs     map[string]*parityTab
-	sessions map[string]*Session
-	of       map[string]*parityTab
+	tabs     map[string]*tab
+	sessions map[string]*devtools.Session
+	of       map[string]*tab
 	last     int
 }
 
 func newGomium(t *testing.T, hear func([]byte)) *gomium {
-	return &gomium{t: t, fetcher: fetcher(t), bus: content.NewBroadcastBus(), hear: hear, tabs: map[string]*parityTab{}, sessions: map[string]*Session{}, of: map[string]*parityTab{}}
+	return &gomium{t: t, fetcher: fetcher(t), bus: content.NewBroadcastBus(), hear: hear, tabs: map[string]*tab{}, sessions: map[string]*devtools.Session{}, of: map[string]*tab{}}
 }
 
 func (g *gomium) tick() {
@@ -192,7 +193,7 @@ func (g *gomium) send(b []byte) {
 	if m.Session != "" {
 		s := g.sessions[m.Session]
 		if s == nil {
-			answer("error", &Error{Code: -32001, Message: "Session with given id not found."})
+			answer("error", &devtools.Error{Code: -32001, Message: "Session with given id not found."})
 			return
 		}
 		s.Receive(b)
@@ -204,7 +205,7 @@ func (g *gomium) send(b []byte) {
 		answer("result", map[string]any{"browserContextId": fmt.Sprint("context", g.last)})
 	case "Target.createTarget":
 		ctx, stop := context.WithCancel(g.t.Context())
-		b := &parityTab{g: g, ctx: ctx, stop: stop, width: 800, height: 600}
+		b := &tab{g: g, ctx: ctx, stop: stop, width: 800, height: 600}
 		if in.Width > 0 && in.Height > 0 {
 			b.width, b.height = in.Width, in.Height
 		}
@@ -213,11 +214,11 @@ func (g *gomium) send(b []byte) {
 		b.open("about:blank", func() { answer("result", map[string]any{"targetId": id}) })
 	case "Target.attachToTarget":
 		if b0 == nil {
-			answer("error", &Error{Code: invalidParams, Message: "No target with given id found"})
+			answer("error", &devtools.Error{Code: -32602, Message: "No target with given id found"})
 			return
 		}
 		id := fmt.Sprintf("%032X", g.last)
-		s := NewSession(b0, func(b []byte) {
+		s := devtools.NewSession(b0, func(b []byte) {
 			// The message is an object with something in it.
 			g.hear([]byte(`{"sessionId":"` + id + `",` + string(b[1:])))
 		})
@@ -235,18 +236,18 @@ func (g *gomium) send(b []byte) {
 			b0.whole = func() { answer("result", none) }
 		})
 	default:
-		answer("error", &Error{Code: notFound, Message: "'" + m.Method + "' wasn't found"})
+		answer("error", &devtools.Error{Code: -32601, Message: "'" + m.Method + "' wasn't found"})
 	}
 }
 
-// parityTab is a tab without a window. Pages load beside it, as in the browser.
-type parityTab struct {
+// tab is a tab without a window. Pages load beside it, as in the browser.
+type tab struct {
 	g             *gomium
 	ctx           context.Context
 	stop          context.CancelFunc
 	width, height float64
 	page          *content.Page
-	sessions      []*Session
+	sessions      []*devtools.Session
 	whole         func() // to call when the page has loaded
 	watch         fetch.Watch
 
@@ -257,17 +258,17 @@ type parityTab struct {
 	then  func()
 }
 
-func (b *parityTab) Do(fn func(*content.Page)) {
+func (b *tab) Do(fn func(*content.Page)) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.queue = append(b.queue, fn)
 }
 
-func (b *parityTab) Watch() *fetch.Watch     { return &b.watch }
-func (b *parityTab) Navigate(address string) { b.open(address, nil) }
-func (b *parityTab) Reload(bool)             { b.open(b.page.URL, nil) }
+func (b *tab) Watch() *fetch.Watch     { return &b.watch }
+func (b *tab) Navigate(address string) { b.open(address, nil) }
+func (b *tab) Reload(bool)             { b.open(b.page.URL, nil) }
 
-func (b *parityTab) open(address string, then func()) {
+func (b *tab) open(address string, then func()) {
 	b.loads.Add(1)
 	go func() {
 		defer b.loads.Done()
@@ -291,7 +292,7 @@ func (b *parityTab) open(address string, then func()) {
 	}()
 }
 
-func (b *parityTab) tick() {
+func (b *tab) tick() {
 	b.mu.Lock()
 	l, next, then := b.queue, b.next, b.then
 	b.queue, b.next, b.then = nil, nil, nil

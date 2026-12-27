@@ -1,4 +1,4 @@
-package devtools
+package parity
 
 // How near the protocol is to Chromium's, measured with Chromium's own tests for it
 // (third_party/blink/web_tests/inspector-protocol, and those in http/tests). Their
@@ -9,7 +9,7 @@ package devtools
 //	DEVTOOLS_OUT=DIR      the results, a line for each test: a.jsonl, b.jsonl, gomium.jsonl
 //	DEVTOOLS_RUN=a|b      a run of Chromium instead of Gomium, with DEVTOOLS_CHROME, its program
 //	DEVTOOLS_ONLY=REGEXP  only these tests
-//	go test ./pkg/web/devtools -run TestParity -v -timeout 2h
+//	go test ./pkg/web/devtools/parity -run TestParity -v -timeout 2h
 //
 // Runs go on where they stopped. TestParityReport compares them.
 
@@ -308,7 +308,7 @@ func TestParity(t *testing.T) {
 	root, list := tests(t)
 	run := os.Getenv("DEVTOOLS_RUN")
 	name, quiet := run, 6*time.Second
-	open := parityChromium
+	open := chromium
 	if run == "" {
 		name, quiet = "gomium", 2*time.Second
 		open = func(t *testing.T) func(func([]byte)) (inspected, error) {
