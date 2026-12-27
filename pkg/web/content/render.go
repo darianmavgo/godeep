@@ -567,7 +567,8 @@ type Page struct {
 	frameCount                            *atomic.Int32
 	trace                                 *trace.Page // what the Performance panel records; nil: nothing
 	drawn                                 framesDrawn
-	largests                              int // candidates that a recording was told of
+	moments                               [2]time.Time // see Moments
+	largests                              int          // candidates that a recording was told of
 	joint                                 *joint
 	onStep                                func(*Page)
 	top                                   *url.URL // the page in the address bar
