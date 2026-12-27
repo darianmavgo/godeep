@@ -111,6 +111,7 @@ type emulated struct {
 	givenW, givenH float64 // the size and the ratio that the window gave the page
 	givenRatio     float64
 	fit            deviceFit
+	own            float64 // the scale that the person has given the page, 0 for none
 }
 
 // deviceFit is how much of a page its device shows.
@@ -118,6 +119,7 @@ type deviceFit struct {
 	w, h  float64 // of the view
 	scale float64 // of the page in it
 	least float64 // the smallest that it can have: scripts see a window as large as that shows
+	most  float64
 }
 
 // ShownAs is how a window has to show a page.
@@ -232,9 +234,16 @@ const slowest = 5 * time.Second
 
 // emulates makes e that of p, without telling its scripts.
 func (p *Page) emulates(e *Emulation) {
-	p.emu = emulated{Emulation: e, media: e.media()}
+	own := 0.0
+	if p.emu.metrics() && e.metrics() {
+		own = p.emu.own // until the tools ask for the page's own (ResetScale)
+	}
+	p.emu = emulated{Emulation: e, media: e.media(), own: own}
 	p.display = Display{}
 	p.shownAs.Store(nil)
+	if p.pinch = (pinch{}); own == 0 {
+		p.spot = spot{}
+	}
 }
 
 // startsAs is emulates for a page that is being made: opt says what the window is like.
@@ -285,7 +294,8 @@ func (p *Page) sizeFor(w, h float64) (float64, float64) {
 // shown at. A device without a size of its own takes all of the room.
 func (p *Page) givenRoom(w, h float64) {
 	if s := p.shownAs.Load(); s != nil {
-		w, h = w*s.scale, h*s.scale
+		by := cmp.Or(p.ShownBy, s.scale)
+		w, h = w*by, h*by
 	}
 	if math.Abs(w-p.emu.givenW) < 0.01 && math.Abs(h-p.emu.givenH) < 0.01 {
 		return
@@ -308,7 +318,7 @@ func (p *Page) fitDevice(box *layout.Box) {
 		return
 	}
 	w, h := p.deviceView()
-	fit := deviceFit{w: w, h: h, scale: 1, least: 1}
+	fit := deviceFit{w: w, h: h, scale: 1, least: 1, most: 1}
 	if p.emu.Meta && w > 0 {
 		wide, _, zoom, low, high := p.viewportMeta().resolve(w, h)
 		if box != nil && p.emu.Mobile { // no less than all of it is shown
@@ -325,9 +335,21 @@ func (p *Page) fitDevice(box *layout.Box) {
 		if zoom == viewAuto {
 			zoom = low
 		}
-		fit.least, fit.scale = low, max(low, min(high, zoom))
+		if p.emu.own > 0 {
+			zoom = p.emu.own
+		}
+		fit.least, fit.most, fit.scale = low, high, max(low, min(high, zoom))
 	}
 	p.emu.fit = fit
+	p.showsAs()
+	sw, sh := p.spare()
+	p.spot.x, p.spot.y = min(p.spot.x, sw), min(p.spot.y, sh)
+}
+
+// showsAs has the window show what p.emu.fit says.
+func (p *Page) showsAs() {
+	fit := &p.emu.fit
+	w, h := fit.w, fit.h
 	p.shownAs.Store(&shownAs{scale: cmp.Or(p.emu.Scale, 1) * fit.scale, w: w / fit.scale, h: h / fit.scale})
 }
 

@@ -320,7 +320,7 @@ func (p *Page) RenderViewport(dst *image.NRGBA, scale float64, focused *dom.Node
 		painted(nil, scale, start)
 		return 0, 0
 	}
-	paint.PaintScaled(dst, box, scale)
+	paint.PaintView(dst, box, scale, p.viewRect(dst.Rect, scale))
 	p.see(dst, scale)
 	painted(dst, scale, start)
 	return box.Extent()
@@ -335,7 +335,7 @@ func (p *Page) ScrollViewport(dst *image.NRGBA, in *paint.Sliding, scale float64
 	p.SetPixelRatio(scale)
 	p.SetViewport(vw, float64(dst.Bounds().Dy())/scale)
 	box := p.LayoutBox(vw, focused)
-	if box == nil || box != was || p.eyes() {
+	if box == nil || box != was || p.eyes() || p.viewRect(dst.Rect, scale) != dst.Rect {
 		return p.RenderViewport(dst, scale, focused)
 	}
 	painted, start := p.traceFrame(), time.Now()
@@ -1168,6 +1168,9 @@ func (p *Page) mouseInit(target *dom.Node, docX, docY float64, buttons, detail i
 // trusted. It reports whether the page's DOM changed.
 func (p *Page) MouseMove(docX, docY float64) bool {
 	if p.touches() {
+		if p.Glass != nil {
+			docX, docY = p.underGlass(*p.Glass)
+		}
 		if p.press.finger != nil {
 			return p.fingerMove(docX, docY)
 		} else if !p.press.held {

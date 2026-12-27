@@ -2711,7 +2711,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "pageScale":
 		if p.onDevice() {
 			s := float32(p.emu.fit.scale)
-			return []any{float64(s), float64(float32(p.emu.fit.w) / s), float64(float32(p.emu.fit.h) / s)}, nil
+			return []any{float64(s), float64(float32(p.emu.fit.w) / s), float64(float32(p.emu.fit.h) / s), p.spot.x, p.spot.y}, nil
 		}
 		return nil, nil
 	case "mode":

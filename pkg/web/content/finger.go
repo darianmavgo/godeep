@@ -21,7 +21,8 @@ type finger struct {
 	fromX, fromY float64 // in the window
 	atX, atY     float64
 	since        time.Time
-	far          bool // it has moved more than a tap may
+	glass        Glass // where it came down
+	far          bool  // it has moved more than a tap may
 	scrolls      bool
 	still        bool // touch-action keeps it from scrolling
 	refused      bool // a script has, for the tap too
@@ -63,7 +64,7 @@ func (p *Page) fingerDown(docX, docY float64) (res ClickResult, took bool) {
 		return res, false // these follow the mouse
 	}
 	x, y := docX-p.scrollX, docY-p.scrollY
-	f := &finger{fromX: x, fromY: y, atX: x, atY: y, since: time.Now(), sure: true}
+	f := &finger{glass: p.onGlass(docX, docY), fromX: x, fromY: y, atX: x, atY: y, since: time.Now(), sure: true}
 	p.press = press{held: true, target: target, finger: f}
 	p.setActive(target)
 	if p.JSDOM != nil {
@@ -107,7 +108,8 @@ func (p *Page) fingerMove(docX, docY float64) bool {
 		}
 		f.sure = false
 	}
-	if f.scrolls {
+	if g := p.onGlass(docX, docY); f.scrolls && !p.fingerPinches(f, g, first) {
+		defer f.stays(p, g)
 		if first || byX != 0 || byY != 0 {
 			if far := math.Hypot(byX, byY); first && far > 0 {
 				byX, byY = byX*(far-fingerSlop)/far, byY*(far-fingerSlop)/far
@@ -155,17 +157,24 @@ func (p *Page) pan(on *dom.Node, dx, dy float64) {
 		return
 	}
 	w, h, left, top := p.Viewport()
+	least := [2]float64{w, h}
+	left, top = left+p.spot.x, top+p.spot.y
 	if vw, vh, ok := p.ViewSize(); ok { // which may show less than scripts are told
 		w, h = vw, vh
 	}
 	wide, high := box.Extent()
+	wide, high = max(wide, least[0]), max(high, least[1])
 	x, y := max(0, min(left+dx, wide-w)), max(0, min(top+dy, high-h))
 	if x != left || y != top {
-		p.ScrollWindow(x, y)
+		p.moveView(x, y)
 	}
 }
 
 func (p *Page) fingerUp(docX, docY float64, currentFocus *dom.Node) (res ClickResult) {
+	if p.Glass != nil {
+		docX, docY = p.underGlass(*p.Glass)
+	}
+	defer func() { p.pinch = pinch{} }()
 	p.fingerMove(docX, docY)
 	f := p.press.finger
 	target := p.press.target

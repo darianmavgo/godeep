@@ -479,6 +479,10 @@ type Page struct {
 	resized             bool // its scripts are still to hear of a new size
 	viewportH           float64
 	scrollX             float64
+	spot                spot
+	ShownBy             float64 // the ShownScale(1) that the window's sizes are for: a pinch may have changed it since
+	pinch               pinch
+	Glass               *Glass // where the mouse is that a call is about, if the window says so
 	pinned              bool // what is fixed to the window has been moved by scrollX
 	scrollY             float64
 	skipExternalScripts bool

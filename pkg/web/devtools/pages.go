@@ -154,8 +154,9 @@ func (p *pageMore) metrics(c *Call) (any, error) {
 	layout := func(k float64) map[string]any {
 		return map[string]any{"pageX": math.Floor(x * k), "pageY": math.Floor(y * k), "clientWidth": math.Ceil(w * k), "clientHeight": math.Ceil(h * k)}
 	}
+	vx, vy, vw, vh, scale := c.Page.Visual()
 	visual := func(k float64) map[string]any {
-		return map[string]any{"offsetX": 0, "offsetY": 0, "pageX": x, "pageY": y, "clientWidth": w * k, "clientHeight": h * k, "scale": 1, "zoom": 1}
+		return map[string]any{"offsetX": vx, "offsetY": vy, "pageX": x + vx, "pageY": y + vy, "clientWidth": vw * k, "clientHeight": vh * k, "scale": scale, "zoom": 1}
 	}
 	size := func(k float64) map[string]any {
 		return map[string]any{"x": 0, "y": 0, "width": math.Floor(all * k), "height": math.Floor(tall * k)}

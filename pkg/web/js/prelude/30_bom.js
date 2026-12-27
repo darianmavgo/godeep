@@ -1192,15 +1192,15 @@
   define(g, "Screen", Screen);
   define(g, "screen", Object.create(Screen.prototype));
 
-  // VisualViewport (CSSOM View Â§7): no pinch zoom, so the visual viewport
-  // is the layout viewport at scale 1, offset (0, 0), scrolled with it.
+  // VisualViewport (CSSOM View Â§7): it is the layout viewport, except on a
+  // device of the developer tools: host("pageScale") is scale, size and place there.
   const hostDom = typeof __dom === "function" ? __dom : undefined, seen = () => hostDom && hostDom("viewport", 1) || vp(); // without scroll bars
   class VisualViewport extends EventTarget {
     constructor() { throw new TypeError("Illegal constructor"); }
-    get offsetLeft() { return 0; }
-    get offsetTop() { return 0; }
-    get pageLeft() { return vp()[2]; }
-    get pageTop() { return vp()[3]; }
+    get offsetLeft() { return host("pageScale")?.[3] ?? 0; }
+    get offsetTop() { return host("pageScale")?.[4] ?? 0; }
+    get pageLeft() { return vp()[2] + this.offsetLeft; }
+    get pageTop() { return vp()[3] + this.offsetTop; }
     get width() { return host("pageScale")?.[1] ?? seen()[0]; }
     get height() { return host("pageScale")?.[2] ?? seen()[1]; }
     get scale() { return host("pageScale")?.[0] ?? 1; }
@@ -1208,6 +1208,7 @@
   _int.__defineHandlers(VisualViewport.prototype, ["onresize", "onscroll", "onscrollend"]);
   define(g, "VisualViewport", VisualViewport);
   define(g, "visualViewport", Object.create(VisualViewport.prototype));
+  _int.__looks = (sized, moved, ended) => { for (const [is, type] of [[sized, "resize"], [moved, "scroll"], [ended, "scrollend"]]) if (is) _int.__dispatchTo(g.visualViewport, new Event(type)); };
 
   // ---- crypto (backed by Go crypto/rand + crypto/* via __crypto) ----------
   const cryptoHost = (...a) => (typeof __crypto === "function" ? __crypto(...a) : null);

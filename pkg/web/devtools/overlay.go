@@ -178,7 +178,10 @@ func (o *Overlay) changed() {
 	}
 }
 
-func (o *Overlay) marks() highlighter { return highlighter{o.s.Nodes(), o.scale} }
+func (o *Overlay) marks() highlighter {
+	x, y, _, _, _ := o.s.page.Visual()
+	return highlighter{o.s.Nodes(), o.scale, x, y}
+}
 
 // show makes t the tool, nil for none.
 func (o *Overlay) show(t *tool) error {
@@ -595,7 +598,7 @@ func (o *Overlay) captured(m json.RawMessage) {
 	if json.Unmarshal(m, &in) != nil || in.X == 0 || in.Y == 0 || in.Width == 0 || in.Height == 0 || o.s.page == nil {
 		return
 	}
-	_, _, left, top := o.s.page.Viewport()
+	left, top := o.corner()
 	in.X, in.Width = min(in.X, in.X+in.Width), max(in.Width, -in.Width)
 	in.Y, in.Height = min(in.Y, in.Y+in.Height), max(in.Height, -in.Height)
 	o.s.Event("Overlay.screenshotRequested", obj{"viewport": obj{
@@ -705,13 +708,20 @@ func (o *Overlay) host(n *dom.Node) *dom.Node {
 	}
 }
 
+// corner is the point of the document that the window shows at its top left.
+func (o *Overlay) corner() (left, top float64) {
+	_, _, left, top = o.s.page.Viewport()
+	x, y, _, _, _ := o.s.page.Visual()
+	return left + x, top + y
+}
+
 // at is the element at a point of the window, in the page's pixels.
 func (o *Overlay) at(x, y float64, held content.Held) (n, target *dom.Node) {
 	p := o.s.page
 	if p == nil {
 		return nil, nil
 	}
-	_, _, left, top := p.Viewport()
+	left, top := o.corner()
 	up := func(n *dom.Node) *dom.Node {
 		for n != nil && n.Type == dom.TypeText {
 			n = n.Up()

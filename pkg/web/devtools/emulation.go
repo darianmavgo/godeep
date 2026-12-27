@@ -60,7 +60,8 @@ func newEmulation(s *Session) Part {
 			"clearIdleOverride":              none,
 			"clearDevicePostureOverride":     none,
 			"clearDisplayFeaturesOverride":   none,
-			"resetPageScaleFactor":           none,
+			"resetPageScaleFactor":           e.ownScale,
+			"setPageScaleFactor":             e.ownScale,
 			"setEmulatedVisionDeficiency":    e.vision,
 			"setEmulatedOSTextScale":         e.only("scale", "", "1"),
 			"setAutoDarkModeOverride":        e.only("enabled", "", "false"),
@@ -81,6 +82,20 @@ func newEmulation(s *Session) Part {
 			}
 		},
 	}
+}
+
+// ownScale gives the page the scale of a person's pinch, or without one its own again.
+func (e *emulation) ownScale(c *Call) (any, error) {
+	var in struct{ PageScaleFactor float64 }
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	if p := e.s.Page(); in.PageScaleFactor > 0 {
+		p.SetScale(in.PageScaleFactor)
+	} else {
+		p.ResetScale()
+	}
+	return nil, nil
 }
 
 // only is a command that can be asked for one of these values so far, which change nothing.

@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1340 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1341 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -182,6 +182,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | pages wider than the window | 2026-12-27 08:54 | n/a |  | The window scrolls sideways by wheel, Shift with the wheel, arrow keys, find and a bar at the bottom; scripts, clicks and boxes with position fixed have Chromium 162's positions then (TestScrolledAcross, TestScrollAcross), and overflow-x hidden leaves it to scripts. Left: pages from right to left, sticky boxes at the left or right, the place when going back in the history. |
 | picture of a page while it loads | 2026-12-23 18:29 | n/a |  | Drawn for the window's real size and the screen's density: it was laid out 1280 wide at one pixel per CSS px and stretched. Gomium's cyan ring around a focused field is gone: the page draws its own. Not seen on the Mac yet. |
 | picture-in-picture window | 2026-12-24 22:32 |  |  | The small window over all others, with Chromium's controls (play, 10 s back and on, time line, back to tab, close, and minimize on Windows). On Windows as a window of the system, in godeep's desktop through wm.NewOver. Tested by its frames; the Windows window option was tried on Windows 11. Not seen on Parallels or the Mac; a Gomium window on macOS opens it in the middle and lets it lose its shape. |
+| pinching on an emulated device | 2026-12-27 09:29 | n/a |  | Shift with a drag enlarges the page of the device toolbar with Chromium 162's scale, limits, fixed point and cursor; visualViewport and its events say so, a finger or the wheel moves what is shown, and Inspect marks the right place with a tooltip of the usual size (TestPinch, TestToolsPinch). Left: two fingers of the protocol, synthesizePinchGesture, pictures of an enlarged page; not seen in a real window yet. |
 | place in a page | 2026-12-23 20:52 |  | 2026-12-23 21:49 | Mac, b291cc43: a reload keeps the scroll position, and Wikipedia's Go article opened at #Concurrency starts at that heading. Left: a window made wider or narrower keeps the scroll offset, not the text that was at the top (seen when switching to full screen). |
 | popstate and history.back() | 2026-12-24 10:56 | n/a |  | A change of the fragment sends popstate at once and hashchange afterwards, a page that is still loading gets no new entry in its history, and back(), forward() and go() come after the script that calls them; go(0) loads again. The same page gives the same lines in Chromium 162; host tests; not run on the Mac. |
 | profile card | 2026-12-24 22:14 | n/a |  | The profile's button opens Chromium's card with what does something here: signing in to Google and the passwords. Host tests and pictures off screen; not tried in a real window. Left: more profiles, guests |
