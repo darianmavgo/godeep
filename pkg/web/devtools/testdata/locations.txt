@@ -1,0 +1,24 @@
+closure  4:134
+closure Bare 1:0
+closure Bare 1:13
+closure Old 3:12
+closure Plain 0:25
+closure Sub 2:0
+closure arrow 4:14
+closure gen 5:13
+closure get prop 4:70
+closure go 0:47
+closure inPage 0:84
+closure indented 7:20
+closure make 2:37
+closure method 4:44
+closure plain 4:104
+object Bare 1:0
+object Old 3:12
+object Plain 0:25
+object Plain 0:25
+object Plain 0:25
+object Plain 0:25
+object Sub 2:0
+object gen 5:13
+object indented 7:20
