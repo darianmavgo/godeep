@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
 )
 
@@ -51,9 +52,14 @@ var kinds = map[string][2]string{
 }
 
 func (p *pageMore) tree(*Call) (any, error) {
+	return map[string]any{"frameTree": p.s.frameTree(func(page *content.Page, of map[string]any) { of["resources"] = filesOf(page) })}, nil
+}
+
+// filesOf is what the page has loaded, but for the frames in it.
+func filesOf(page *content.Page) []any {
 	files, seen := []any{}, map[string]bool{}
-	if p.s.page != nil {
-		for _, e := range p.s.page.NetworkSnapshot() {
+	if page != nil {
+		for _, e := range page.NetworkSnapshot() {
 			kind, ok := kinds[e.Kind]
 			address, _, _ := strings.Cut(e.URL, "#")
 			if !ok || e.Kind == "document" || seen[address] {
@@ -71,7 +77,7 @@ func (p *pageMore) tree(*Call) (any, error) {
 			files = append(files, f)
 		}
 	}
-	return map[string]any{"frameTree": map[string]any{"frame": p.s.frame(), "resources": files}}, nil
+	return files
 }
 
 // load gives done the text of a file of the page: the kept one, as the page has it.

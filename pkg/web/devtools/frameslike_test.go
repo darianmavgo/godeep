@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -87,6 +88,7 @@ func TestFramesLike(t *testing.T) {
 			step(strings.ReplaceAll(s, far, "FAR"), wait(c.run(s)))
 		}
 		step("the tree now", c.do("Page.getFrameTree", ""))
+		step("its files", c.do("Page.getResourceTree", ""))
 		step("another page", wait(c.do("Page.navigate", fmt.Sprintf(`{"url":"%s/b"}`, at))))
 		return b.String()
 	}
@@ -242,6 +244,16 @@ func (l *frameNames) tree(m map[string]any, in string) string {
 	name := l.frame(fmt.Sprint(f["id"]), parent)
 	b, _ := json.Marshal(l.plain(f, name))
 	s := in + string(b) + "\n"
+	files, _ := m["resources"].([]any)
+	var list []string
+	for _, f := range files {
+		f := f.(map[string]any)
+		if u := l.plain(fmt.Sprint(f["url"]), "").(string); !strings.HasSuffix(u, "/favicon.ico") {
+			list = append(list, fmt.Sprintf("%s  %v %v %v\n", in, f["type"], f["mimeType"], u))
+		}
+	}
+	slices.Sort(list)
+	s += strings.Join(list, "")
 	kids, _ := m["childFrames"].([]any)
 	for _, k := range kids {
 		s += l.tree(k.(map[string]any), in+" ")
