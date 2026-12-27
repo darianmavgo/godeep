@@ -123,6 +123,9 @@ func (r *Runtime) Mute(fn func()) {
 	fn()
 }
 
+// Calls are the functions of the page that run now, the innermost first.
+func (r *Runtime) Calls() []v8.Frame { return r.v8iso.PageFrames(StackSize) }
+
 // framesFor are those that a message of that type is kept with: all if somebody
 // watches, else where it comes from.
 func (r *Runtime) framesFor(kind string) []v8.Frame {
