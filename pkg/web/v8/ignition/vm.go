@@ -92,7 +92,10 @@ type Host interface {
 	CheckRealmAccess(v V) error
 	// EnterRealm makes r the realm that runs, and returns the one that did.
 	EnterRealm(r *value.Intrinsics) *value.Intrinsics
+	// Check is asked now and then by code that runs for long. Its error ends that.
+	Check(ctx context.Context) error
 }
+
 
 // CallInfo is one entry of the call stack.
 type CallInfo struct {
@@ -469,13 +472,19 @@ func CoerceThis(h Host, this V) V {
 	return v
 }
 
+// Terminated is the error of a script that is ended from outside: none can catch it.
+var Terminated = errors.New("execution was terminated")
+
+// uncatchable reports whether scripts must not see err.
+func uncatchable(err error) bool { return err == Terminated }
+
 // ToException turns any error of a host function into a JavaScript value, or
 // reports false if script must not see it (the context was cancelled).
 func ToException(ctx Ctx, h Host, err error) (V, bool) {
 	if e, ok := err.(*JSException); ok {
 		return e.Val, true
 	}
-	if ctx.Err() != nil || err == context.Canceled || err == context.DeadlineExceeded {
+	if ctx.Err() != nil || uncatchable(err) || err == context.Canceled || err == context.DeadlineExceeded {
 		return V{}, false
 	}
 	return h.MakeError("Error", err.Error()), true
@@ -811,7 +820,7 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 			fb.LoopTicks++
 			loops++
 			if loops&0x7f == 0 {
-				if e := ctx.Err(); e != nil {
+				if e := h.Check(ctx); e != nil {
 					return V{}, sigReturn, e
 				}
 				if h.OnLoopBackEdge(f.info.Fn) {
