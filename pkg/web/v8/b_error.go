@@ -20,6 +20,7 @@ type callSite struct {
 	stop        int // 1 + where it has stopped for the debugger, or 0
 	hidden      bool
 	method      string
+	of          *Isolate // of another page, or nil
 }
 
 // trace is a captured stack. The text is made when somebody asks for it.
@@ -29,7 +30,7 @@ type trace struct {
 	msg    string
 	sites  []callSite
 	all    []callSite // for tools, which show more of them than the script does
-	led    *Chain // to the call, if somebody wants to know
+	led    *Chain     // to the call, if somebody wants to know
 	val    V
 	done   bool
 }
@@ -91,43 +92,55 @@ func (iso *Isolate) ScriptPlace() (file string, line, col int, ok bool) {
 	return "", 0, 0, false
 }
 
-// helps reports whether c is a function of the engine that one of the host's own scripts
+// helps reports whether w is at a function of the engine that one of the host's own scripts
 // has called: in a browser there is C++ in its place, which stacks don't show.
-func (iso *Isolate) helps(c *ignition.CallInfo) bool {
-	return c.Fn != nil && c.Fn.Bytecode == nil && c.Up != nil && c.Up.Fn != nil && c.Up.Fn.Bytecode != nil && iso.hiddenFrame(c.Up.Fn)
+func (w walk) helps() bool {
+	if w.c.Fn == nil || w.c.Fn.Bytecode != nil {
+		return false
+	}
+	w.up()
+	return w.c != nil && w.c.Fn != nil && w.c.Fn.Bytecode != nil && w.iso.hiddenFrame(w.c.Fn)
 }
 
 // capture records the call stack, leaving out everything above and including
 // function skip, or the first drop frames.
 func (iso *Isolate) capture(limit, drop int, skip *value.Function) []callSite {
-	c := iso.top
+	w := iso.walk()
 	if skip != nil {
-		x := c
-		for x != nil && x.Fn != skip {
-			x = x.Up
+		x := w
+		for x.c != nil && x.c.Fn != skip {
+			x.up()
 		}
-		if x != nil {
-			c, drop = x.Up, 0
+		if x.c != nil {
+			x.up()
+			w, drop = x, 0
 		} else if drop == 0 {
 			return nil
 		}
 	}
-	for ; drop > 0 && c != nil; drop-- {
-		c = c.Up
+	for ; drop > 0 && w.c != nil; drop-- {
+		w.up()
 	}
 	var l []callSite
-	p := iso.jobPromise
-	for ; c != nil && len(l) < limit; c = c.Up {
-		if iso.hiddenFrame(c.Fn) || iso.helps(c) {
+	p, of := w.iso.jobPromise, w.iso
+	for ; w.c != nil && len(l) < limit; w.up() {
+		if w.iso != of {
+			p, of = w.iso.jobPromise, w.iso
+		}
+		c := w.c
+		if of.hiddenFrame(c.Fn) || w.helps() {
 			continue
 		}
-		l = append(l, iso.site(c))
+		l = append(l, w.site(iso))
 
-		if c.Up == iso.jobBase && c.Promise != nil {
+		if c.Up == of.jobBase && c.Promise != nil {
 			p = c.Promise
 		}
 	}
 	// Then come the functions that await the result of this job.
+	if of == iso {
+		of = nil
+	}
 	for n := 0; p != nil && len(l) < limit && n < 10000; n++ {
 		waiter := p.Waiter
 		if w, ok := waiter.(waiters); ok && len(w) == 1 {
@@ -135,11 +148,11 @@ func (iso *Isolate) capture(limit, drop int, skip *value.Function) []callSite {
 		}
 		switch w := waiter.(type) {
 		case *ignition.CallInfo:
-			l = append(l, callSite{fn: w.Fn, pc: w.PC, this: w.This, async: true, index: -1})
+			l = append(l, callSite{fn: w.Fn, pc: w.PC, this: w.This, async: true, index: -1, of: of})
 			p = w.Promise
 		case promiseLink:
 			if w.fn != nil {
-				l = append(l, callSite{fn: w.fn, this: value.FromFunc(iso.promiseCtor), async: true, index: int(w.i)})
+				l = append(l, callSite{fn: w.fn, this: value.FromFunc(iso.promiseCtor), async: true, index: int(w.i), of: of})
 			}
 			p = w.next
 		default:
@@ -152,6 +165,10 @@ func (iso *Isolate) capture(limit, drop int, skip *value.Function) []callSite {
 	for i := range l {
 		s := &l[i]
 		if s.index >= 0 {
+			continue
+		}
+		if s.of != nil { // its objects are no good here
+			s.hidden = true
 			continue
 		}
 		if s.fn != nil && s.fn.Strict {
@@ -173,6 +190,7 @@ func (iso *Isolate) captureBoth(limit, drop int, skip *value.Function) (l, all [
 }
 
 func (iso *Isolate) toplevel(s *callSite) bool {
+	iso = iso.ours(s)
 	if b := s.ba(); b != nil && b.Src() != nil && b.Src().Typed && b.IsEval {
 		return true
 	}
@@ -235,6 +253,7 @@ func (s *callSite) typeName() string {
 // inferredMethod finds the property of the receiver that holds an anonymous
 // function, as V8 does when it prints a stack frame.
 func (iso *Isolate) inferredMethod(s *callSite) string {
+	iso = iso.ours(s)
 	var o *value.Object
 	switch s.this.Kind() {
 	case value.KindObject:
@@ -785,6 +804,25 @@ func (iso *Isolate) installErrors() {
 		if limit < 0 {
 			return V{}, nil
 		}
+		if real, home := iso.realOf(o); home != iso { // of another frame: it gets the text, as this page has made it
+			skip, drop := (*value.Function)(nil), 1
+			if f := arg(a, 1); f.Kind() == value.KindFunction {
+				skip, drop = f.Fn(), 0
+			}
+			header, err := iso.errorString(ctx, o)
+			if err != nil {
+				header = ignition.Describe(real)
+			}
+			text, err := iso.formatTrace(ctx, o, &trace{header: header, sites: iso.capture(limit, drop, skip)})
+			if err != nil {
+				return V{}, err
+			}
+			ok, err := ignition.DefineOwn(ctx, iso, o, "stack", value.PropDesc{HasValue: true, Value: text, Writable: true, HasWritable: true, HasEnumerable: true, Configurable: true, HasConfigurable: true})
+			if err == nil && !ok {
+				err = iso.typeError("Cannot define property stack, object is not extensible")
+			}
+			return V{}, err
+		}
 		x := o.Object(iso.shapes)
 		if x.NoExt && !x.HasOwn("stack") {
 			return V{}, iso.typeError("Cannot define property stack, object is not extensible")
@@ -937,6 +975,9 @@ func (iso *Isolate) installCallSite() {
 		return orNull(n)
 	})
 	def("getTypeName", func(s *callSite) V {
+		if iso.toplevel(s) || s.ctor {
+			return value.Null()
+		}
 		if t := s.typeName(); t != "" {
 			return str(t)
 		}

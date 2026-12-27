@@ -599,7 +599,13 @@ func chained(r *js.Runtime, l []v8.Frame, name string, led *v8.Chain, depth int)
 		t.ParentID = &stackID{ID: strconv.Itoa(led.ID())}
 	}
 	for _, f := range l {
-		url := r.URLOf(f.Script)
+		of := r
+		if f.Of != nil { // a function of another frame
+			if o, ok := f.Of.Owner.(*js.Runtime); ok {
+				of = o
+			}
+		}
+		url := of.URLOf(f.Script)
 		if strings.HasPrefix(url, "data:") { // StackFrame::buildInspectorObject
 			url = ""
 		}
