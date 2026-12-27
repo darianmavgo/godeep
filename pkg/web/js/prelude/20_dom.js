@@ -1000,6 +1000,13 @@
   }
   const joinedThere = (els) => { for (const e of els) if (e[DEF].connected && rawD("isConnected", e[ID])) react(e, e[DEF].connected, []); };
   let movesNow = false; // whether moveBefore is at work
+  const moveIn = (at, node, child) => {
+    if (node instanceof Node && (node.getRootNode({ composed: true }) !== at.getRootNode({ composed: true }) || node.nodeType !== 1 && !(node instanceof CharacterData)))
+      throw new DOMException("Failed to execute 'moveBefore' on '" + (at.nodeType === 1 ? "Element" : at.nodeType === 9 ? "Document" : "DocumentFragment") + "': State-preserving atomic move cannot be performed on nodes participating in an invalid hierarchy.", "HierarchyRequestError");
+    const was = movesNow;
+    movesNow = !!node && node.isConnected && at.isConnected;
+    try { return putIn(at, node, child || null); } finally { movesNow = was; }
+  };
   let nsNow = null; // the namespace of the attribute that setAttributeNS or removeAttributeNS changes
   const localNow = (name) => (nsNow === null ? name : name.slice(name.indexOf(":") + 1));
   const interfaces = new Set(); // the classes of HTML elements
@@ -1539,6 +1546,7 @@
   }
   mix(DocumentType, childNode);
   class DocumentFragment extends Node {
+    moveBefore(node, child) { return moveIn(this, node, child); }
     constructor() { return made(newFragment(), new.target); }
     getElementById(id) {
       const sid = String(id), key = this[ID] + "\0" + sid;
@@ -1597,6 +1605,7 @@
     get delegatesFocus() { return !!this._delegates; }
     get slotAssignment() { return this._slots || "named"; }
     get styleSheets() { return _int.__styleSheets ? _int.__styleSheets(this) : []; }
+    get pointerLockElement() { checkNode(this); const el = this.ownerDocument.pointerLockElement; return el && el.getRootNode() === this ? el : null; }
     cloneNode() { throw new DOMException("Failed to execute 'cloneNode' on 'Node': ShadowRoot nodes are not clonable.", "NotSupportedError"); }
     elementFromPoint(x, y) { return pointed(this, x, y); }
     elementsFromPoint(x, y) { return pointedAll(this, x, y); }
@@ -1883,6 +1892,7 @@
     get(t, k, list) { return typeof k === "string" && k !== "_n" && isPlace(k) && typeof list._n === "number" ? list._get()[k] : Reflect.get(t, k, list); },
   }));
   define(g, "DOMTokenList", DOMTokenList);
+  _int.__tokens = (el, attr) => new DOMTokenList(el, attr);
 
   const camelToDash = (k) => k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
   const dashToCamel = (k) => k.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
@@ -2711,11 +2721,7 @@
     getBoxQuads() { return []; }
     startViewTransition(cb) { const p = Promise.resolve().then(() => (typeof cb === "function" ? cb() : undefined)); return _int.__as("ViewTransition", { finished: p, ready: p, updateCallbackDone: p, skipTransition() {} }); }
     ariaNotify() {}
-    moveBefore(node, child) {
-      const was = movesNow;
-      movesNow = !!node && node.isConnected && this.isConnected;
-      try { return putIn(this, node, child || null); } finally { movesNow = was; }
-    }
+    moveBefore(node, child) { return moveIn(this, node, child); }
     requestPointerLock() {
       const doc = this.ownerDocument || g.document;
       if (typeof __host === "function" && __host("permissionState", "pointer-lock") === "denied") {
@@ -3236,6 +3242,7 @@
   defProp(Anchor.prototype, "text", { get() { return this.textContent; }, set(v) { setText(this, v); } });
   const Area = html("HTMLAreaElement", ["area"], [["href", "url"], ["target"], ["alt"], ["coords"], ["shape"], ["rel"]]);
   defProp(Area.prototype, "relList", relList);
+  Area.prototype.toString = Anchor.prototype.toString;
   defProps(Area.prototype, urlParts);
 
   html("HTMLDivElement", ["div"], [["align"]]);
@@ -4108,6 +4115,7 @@
   defProp(Button.prototype, "type", { get() { checkNode(this); const t = (attrOf(this, "type") || "").toLowerCase(); return ["submit", "reset", "button"].includes(t) ? t : attrOf(this, "command") != null || attrOf(this, "commandfor") != null ? "button" : "submit"; }, set(v) { setAttr(this, "type", v); } });
   const Select = html("HTMLSelectElement", ["select"], [["name"], ["disabled", "bool"], ["multiple", "bool"], ["required", "bool"], ["size", "natural"], ["autocomplete"], ["autofocus", "bool"]]);
   mix(Select, control);
+  Object.defineProperty(Select.prototype, Symbol.iterator, { value: Array.prototype[Symbol.iterator], writable: true, configurable: true });
   fills(Select);
   const Output = g.HTMLOutputElement;
   for (const C of [g.HTMLFieldSetElement, Output, g.HTMLObjectElement]) mix(C, control);
@@ -5469,6 +5477,7 @@
     }
     return T.on && !good ? T.text("TrustedHTML", text, "Failed to execute '" + op + "' on 'Document': ", "Document " + op) : text;
   };
+  const directive = {};
   class Document extends Node {
     constructor() {
       anyXML = true;
@@ -5703,11 +5712,7 @@
     convertPointFromNode(pt) { return new DOMPoint(pt && pt.x || 0, pt && pt.y || 0, pt && pt.z || 0, pt && pt.w || 1); }
     convertQuadFromNode(q) { return q || { p1: new DOMPoint(), p2: new DOMPoint(), p3: new DOMPoint(), p4: new DOMPoint() }; }
     convertRectFromNode(r) { return r || new DOMRect(); }
-    moveBefore(node, child) {
-      const was = movesNow;
-      movesNow = !!node && node.isConnected && this.isConnected;
-      try { return putIn(this, node, child || null); } finally { movesNow = was; }
-    }
+    moveBefore(node, child) { return moveIn(this, node, child); }
     queryCommandIndeterm() { return false; }
     webkitCancelFullScreen() { this.webkitExitFullscreen(); }
     webkitExitFullscreen() { _int.__exitFullscreen().catch(() => {}); }
@@ -5723,7 +5728,7 @@
     get vlinkColor() { return ""; } set vlinkColor(_) {}
     get applets() { return this.getElementsByTagName("applet"); }
     get customElementRegistry() { return g.customElements || null; }
-    get fragmentDirective() { return {}; }
+    get fragmentDirective() { return this === g.document ? directive : null; }
     get fullscreen() { return !!this.fullscreenElement; }
     get webkitCurrentFullScreenElement() { return this.fullscreenElement; }
     get webkitFullscreenElement() { return this.fullscreenElement; }
@@ -5732,7 +5737,7 @@
     get webkitVisibilityState() { return this.visibilityState; }
     get xmlEncoding() { return null; }
     get xmlStandalone() { return false; }
-    get xmlVersion() { return null; }
+    get xmlVersion() { return null; } set xmlVersion(_) {}
     get adoptedStyleSheets() { return _int.__adopted(this); }
     set adoptedStyleSheets(v) { _int.__adopt(this, v); }
   }
