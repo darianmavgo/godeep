@@ -343,7 +343,10 @@ func (p *Page) cachedImage(j *imageJob) (image.Image, error) {
 		return nil, nil
 	}
 	sum, ok := p.hadImages.Load(key)
-	if !ok {
+	if !ok || fetch.Refused(p.ctxOrBG(), resolveImageCacheKey(j.from.doc.base, j.ref)) {
+		return nil, nil
+	}
+	if p.loadOver.Load() && fetch.PastKept(p.ctxOrBG()) { // ResourceFetcher::DetermineRevalidationPolicy
 		return nil, nil
 	}
 	img, ok := defaultImageCache.get(sum.([sha256.Size]byte))

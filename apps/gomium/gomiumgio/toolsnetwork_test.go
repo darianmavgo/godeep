@@ -1,6 +1,7 @@
 package gomiumgio
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -13,8 +14,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"godeep/fs/hostdir"
 	"godeep/fs/memfs"
@@ -42,10 +45,30 @@ const reload = async () => {
 	await calm();
 };
 const overriding = () => Common.Settings.Settings.instance().resolve(Persistence.NetworkPersistenceManager.persistenceNetworkOverridesEnabledSettingDescriptor);
+const lines = (l) => "\n" + l.join("\n");
+const hidden = (n) => Network.NetworkLogView.isRequestFilteredOut(n);
 const folders = () => Persistence.IsolatedFileSystemManager.IsolatedFileSystemManager.instance().fileSystems().filter((f) => f.type() === "overrides");
 const panel = async () => { await UI.ViewManager.ViewManager.instance().showView("network"); return Network.NetworkPanel.NetworkPanel.instance(); };
-return { Common, SDK, UI, Workspace, Persistence, Network, Logs, HAR, Host, Platform, at, sleep, until, all, text, requests, main, calm, reload, inPage, panel, overriding, folders };
+return { Common, SDK, UI, Workspace, Persistence, Network, Logs, HAR, Host, Platform, at, sleep, until, all, text, requests, main, calm, reload, inPage, panel, overriding, folders, lines, hidden };
 })()`
+
+// usePage asks for one thing after another, so that the list has an order.
+const usePage = `<!doctype html><title>Use</title><link rel=icon href="data:,"><body><script>
+var bench = () => 0;
+var done = false;
+(async () => {
+	const get = (u, o) => fetch(u, o).then((r) => r.arrayBuffer()).catch(() => 0);
+	await get("/data/one.json?q=a%20b&q=2&empty#part", {headers: {"X-Mine": "it's \"quoted\" $HOME %PATH% !"}});
+	await get("/post", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({text: "it's \"quoted\" & <b> \\ caf\u00e9 $x %y% !z", n: [1, 2]})});
+	await get("/form", {method: "POST", body: new URLSearchParams({a: "1 2", b: "\u00e9&=", c: ""})});
+	await get("/put", {method: "PUT", body: "line one\nline two\r\n\ttab"});
+	for (const u of ["/cookies", "/cookies?again", "/moved", "/missing", "/binary", "/page.html", "/data.xml", "/broken.json", "/jsonp.js", "/latin", "/picture.svg"]) await get(u);
+	for (const u of ["/picture.png", "/picture.svg?image"]) await new Promise((r) => { const i = new Image(); i.onload = i.onerror = r; i.src = u; });
+	await new Promise((r) => { const e = new EventSource("/events"); e.onerror = () => { e.close(); r(); }; });
+	await new Promise((r) => { const f = document.createElement("iframe"); f.onload = r; f.src = "/frame"; document.body.append(f); });
+	done = true;
+})();
+</script>`
 
 // networkPages answers what the tests of the Network panel ask for.
 func networkPages(rw http.ResponseWriter, r *http.Request) {
@@ -59,6 +82,56 @@ func networkPages(rw http.ResponseWriter, r *http.Request) {
 		kind, body = "text/javascript", "globalThis.said = 'original'"
 	case "/data/one.json":
 		kind, body = "application/json", `{"from":"server","list":[1,2,3]}`
+	case "/use":
+		kind, body = "text/html; charset=utf-8", usePage
+	case "/frame":
+		kind, body = "text/html", `<!doctype html><title>Frame</title><script>fetch("/data/in-frame.txt")</script>`
+	case "/post", "/form", "/put":
+		kind, body = "application/json", `{"got":true}`
+	case "/picture.png":
+		var b bytes.Buffer
+		_ = png.Encode(&b, image.NewGray(image.Rect(0, 0, 20, 10)))
+		kind, body = "image/png", b.String()
+	case "/picture.svg":
+		kind, body = "image/svg+xml", `<svg xmlns="http://www.w3.org/2000/svg" width="30" height="40"></svg>`
+	case "/binary":
+		kind, body = "application/octet-stream", "\x00\x01\x02\xffabc\r\n"
+	case "/page.html":
+		kind, body = "text/html", "<!doctype html><title>A page</title><p>Some text"
+	case "/data.xml":
+		kind, body = "application/xml", `<a><b c="d">text</b></a>`
+	case "/broken.json":
+		kind, body = "application/json", `{"a":`
+	case "/jsonp.js":
+		kind, body = "text/javascript", `callback({"a":[1,{"b":null}]})`
+	case "/latin":
+		kind, body = "text/plain; charset=iso-8859-1", "caf\xe9"
+	case "/say":
+		kind, body = r.FormValue("type"), r.FormValue("text")
+		if n, _ := strconv.Atoi(r.FormValue("times")); n > 0 {
+			body = strings.Repeat(body, n)
+		}
+		if s, _ := strconv.Atoi(r.FormValue("status")); s > 0 {
+			rw.Header().Set("Content-Type", kind)
+			if r.FormValue("cached") == "" {
+				rw.Header().Set("Cache-Control", "no-store")
+			}
+			rw.WriteHeader(s)
+		}
+	case "/cookies":
+		rw.Header().Add("Set-Cookie", "first=1; Path=/; HttpOnly")
+		rw.Header().Add("Set-Cookie", "second=2; Max-Age=1000; SameSite=Strict")
+		rw.Header().Add("Set-Cookie", "bad=3; Secure; Domain=example.com")
+	case "/moved":
+		http.Redirect(rw, r, "/data/one.json", http.StatusFound)
+		return
+	case "/missing":
+		http.NotFound(rw, r)
+		return
+	case "/events":
+		rw.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(rw, "retry: 100000\n\nid: 1\ndata: one\n\nevent: mine\ndata: {\"a\":1}\ndata: more\n\n")
+		return
 	}
 	rw.Header().Set("Content-Type", kind)
 	rw.Header().Set("Cache-Control", "no-store")
@@ -71,9 +144,252 @@ type networkStep struct {
 	before       func(dir string) // what happens outside of the browser
 }
 
+// networkOpened opens a page that asks for many kinds of things.
+var networkOpened = networkStep{"list", `await use.panel();
+await use.main().runtimeAgent().invoke_evaluate({expression: "document.cookie = 'mine=1'"});
+await use.main().pageAgent().invoke_navigate({url: (await use.inPage("location.origin")) + "/use"});
+await use.until("the page", () => use.inPage("location.pathname === '/use' && done"));
+await use.calm();
+return use.lines(use.requests().map((r) => [r.name(), r.requestMethod, r.statusCode, r.mimeType, r.resourceType().name(), r.resourceSize, r.localizedFailDescription].join(" ")));`, nil}
+
 // networkSteps are done one after another in Gomium's tools and in Chromium's. Each gives
 // what is compared, as text.
 var networkSteps = map[string][]networkStep{
+	"use": {
+		networkOpened,
+		{"copy", `const host = use.Host.InspectorFrontendHost.InspectorFrontendHostInstance, was = host.copyText;
+const out = [];
+let got;
+host.copyText = (t) => { got = t; }; // the clipboard is the person's
+try {
+	for (const name of ["one.json", "post", "form", "put", "binary"]) {
+		const r = use.requests().find((r) => r.name().startsWith(name)), items = [];
+		const menu = new use.UI.ContextMenu.ContextMenu(new MouseEvent("contextmenu"));
+		use.Network.NetworkPanel.NetworkPanel.instance().networkLogView.handleContextMenuForRequest(menu, r);
+		const walk = (l, at) => { for (const i of l) if (i.subItems) walk(i.subItems, at + i.label + " > "); else if (i.type !== "separator") items.push([at + i.label, i.id, i.enabled]); };
+		walk(menu.buildDescriptor().subItems, "");
+		if (!out.length) out.push("MENU " + items.map((i) => i[0] + (i[2] ? "" : " (off)")).join("\n     "));
+		for (const [label, id] of items) {
+			if (!label.startsWith("Copy") || label.includes("all")) continue;
+			got = undefined;
+			menu.invokeHandler(id);
+			for (let i = 0; i < 40 && got === undefined; i++) await use.sleep(25);
+			out.push("--- " + name + ": " + label + "\n" + got);
+		}
+	}
+} finally { host.copyText = was; }
+return use.lines(out);`, nil},
+		{"har", `const HAR = use.HAR;
+const l = use.requests(), out = [];
+for (const sanitize of [true, false]) {
+	const log = JSON.parse(JSON.stringify(await HAR.Log.Log.build(l, {sanitize})));
+	out.push(JSON.stringify([log.version, log.creator.name, log.pages.map((p) => [p.id, Object.keys(p.pageTimings)])]));
+	for (const e of log.entries) {
+		for (const h of [...e.request.headers, ...e.response.headers]) if (h.name.toLowerCase() === "date") h.value = "DATE";
+		for (const k of Object.keys(e.timings)) if (e.timings[k] > 0) e.timings[k] = "some";
+		for (const k of ["startedDateTime", "time", "connection", "_initiator", "_connectionId"]) if (e[k] !== undefined && e[k] !== null) e[k] = typeof e[k];
+		for (const k of ["headersSize", "_transferSize"]) if (e.response[k] > 0) e.response[k] = "some";
+		if (e.request.headersSize > 0) e.request.headersSize = "some";
+		for (const c of e.response.cookies) if (c.expires) c.expires = typeof c.expires;
+		for (const c of e.request.cookies) if (c.expires) c.expires = typeof c.expires;
+		for (const m of e._eventSourceMessages ?? []) m.time = typeof m.time;
+		if (sanitize) out.push([e.request.url, e.pageref, e.request.cookies.length, e.response.cookies.length, e.request.headers.length, e.response.headers.length].join(" "));
+		else out.push(JSON.stringify(e, null, 1));
+	}
+}
+return use.lines(out);`, nil},
+	},
+	"filters": {
+		networkOpened,
+		{"filters", `const view = (await use.panel()).networkLogView, out = [];
+const names = () => view.flatNodesList().filter((n) => n.request?.() && !use.hidden(n)).map((n) => n.request().name());
+for (const f of ["json", "-json", "/^.*\\.(png|svg)/", "method:POST", "-method:GET", "status-code:404", "status-code:302", "mime-type:image/png", "larger-than:50", "larger-than:1k", "domain:*", "domain:nowhere", "has-response-header:set-cookie", "has-response-header:X-From", "has-request-header:x-mine", "set-cookie-name:first", "set-cookie-value:2", "cookie-name:mine", "cookie-value:1", "cookie-path:/", "is:from-cache", "is:running", "resource-type:fetch", "resource-type:image", "scheme:http", "url:one", "priority:High", "priority:Low", "mixed-content:all", "has-overrides:no", "json method:GET", "form post"]) {
+	view.setTextFilterValue(f);
+	await use.sleep(60);
+	out.push(f + " -> " + names().join(" "));
+}
+view.setTextFilterValue("");
+return use.lines(out);`, nil},
+		{"search", `const {SearchConfig} = (await use.at("models/workspace/workspace.js")).SearchConfig;
+const scope = new use.Network.NetworkSearchScope.NetworkSearchScope(use.Logs.NetworkLog.NetworkLog.instance()), out = [];
+for (const [q, ignoreCase, regex] of [["ONE", true, false], ["ONE", false, false], ["x-from", true, false], ["caf\u00e9", true, false], ["\"got\":true", true, false], ["li.e t", true, true], ["some text", true, false], ["quoted", true, false], ["nowhere to be seen", true, false]]) {
+	const l = [];
+	await new Promise((r) => scope.performSearch(new SearchConfig(q, ignoreCase, regex), new use.Common.Progress.Progress(), (x) => l.push(x), r));
+	out.push(q + ":");
+	for (const x of l) for (let i = 0; i < x.matchesCount(); i++) out.push("  " + [x.label(), x.matchLabel(i), x.matchColumn(i), x.matchLength(i), x.matchLineContent(i)].join(" | "));
+}
+return use.lines(out);`, nil},
+	},
+	"blocking": { // requests that are blocked or slower, by pattern, and own profiles
+		networkOpened,
+		{"blocking", `const M = use.SDK.NetworkManager, multi = M.MultitargetNetworkManager.instance(), rules = multi.requestConditions, main = use.main(), out = [];
+const ask = async (js) => (await main.runtimeAgent().invoke_evaluate({expression: "(async () => { " + js + " })()", awaitPromise: true, returnByValue: true})).result.value;
+const last = () => { const r = use.requests().at(-1); return r ? [r.name(), r.localizedFailDescription, r.blockedReason(), r.finished, r.failed, r.resourceType().name(), !!multi.appliedRequestConditions(r)].join(" ") : ""; };
+const rule = (p, c) => M.RequestCondition.create(M.RequestURLPattern.create(p), c);
+rules.clear();
+rules.conditionsEnabled = true;
+for (const p of ["*://*:*/data/*", "*://*:*/data/one.json", "/data/*", "*://*/data/*", "*://127.0.0.1:*/*", "*://127.0.0.1/*", "*.json", "*://*:*/DATA/*", "*://*:*/data/:name", "*://*:*/data/{one,two}.json", "*://*:*/data/*?a=1", "*://*:*/data/*\\?a=1", "https://*:*/*", "http{s}?://*:*/data/*", "", "(.*)", "*://*:*/data/one.json#x"]) {
+	const valid = M.RequestURLPattern.isValidPattern(p);
+	out.push("pattern " + p + ": " + valid);
+	if (valid !== "valid") continue;
+	rules.clear();
+	rules.add(rule(p, M.BlockingConditions));
+	await rules.conditionsAppliedForTest();
+	for (const u of ["/data/one.json", "/data/one.json?a=1"]) out.push("  " + u + " " + await ask("return fetch('" + u + "').then((r) => r.text(), (e) => e.name + ': ' + e.message)"));
+	await use.sleep(80);
+	out.push("  " + last());
+}
+rules.clear();
+rules.add(rule("*://*:*/picture.png", M.BlockingConditions), rule("*://*:*/site.*", M.BlockingConditions), rule("*://*:*/frame", M.BlockingConditions));
+await rules.conditionsAppliedForTest();
+out.push("picture " + await ask("return new Promise((r) => { const i = new Image(); i.onload = () => r('there'); i.onerror = () => r('error'); i.src = '/picture.png?n=1'; })"), last());
+out.push("picture, no query " + await ask("return new Promise((r) => { const i = new Image(); i.onload = () => r('there'); i.onerror = () => r('error'); i.src = '/picture.png'; })"), last());
+rules.conditionsEnabled = false;
+await rules.conditionsAppliedForTest();
+await main.networkAgent().invoke_setCacheDisabled({cacheDisabled: true});
+const had = use.requests().length;
+out.push("picture, cache off " + await ask("return new Promise((r) => { const i = new Image(); i.onload = () => r('there'); i.onerror = () => r('error'); i.src = '/picture.png'; })"));
+await use.sleep(100);
+out.push("  asked for again: " + (use.requests().length - had));
+await main.networkAgent().invoke_setCacheDisabled({cacheDisabled: false});
+rules.conditionsEnabled = true;
+await rules.conditionsAppliedForTest();
+out.push("script " + await ask("return new Promise((r) => { const i = document.createElement('script'); i.onload = () => r('there'); i.onerror = () => r('error'); i.src = '/site.js'; document.head.append(i); })"), last());
+out.push("style sheet " + await ask("return new Promise((r) => { const i = document.createElement('link'); i.rel = 'stylesheet'; i.onload = () => r('there'); i.onerror = () => r('error'); i.href = '/site.css'; document.head.append(i); })"), last());
+out.push("frame " + await ask("return new Promise((r) => { const i = document.createElement('iframe'); i.onload = () => { let t = 'far'; try { t = i.contentDocument.title; } catch {} r(t); }; i.src = '/frame'; document.body.append(i); })"), last());
+out.push("XMLHttpRequest " + await ask("return new Promise((r) => { const x = new XMLHttpRequest(); x.onloadend = () => r(x.status + ' ' + x.readyState); x.open('GET', '/site.js'); x.send(); })"), last());
+for (const c of rules.conditions) c.enabled = false;
+await rules.conditionsAppliedForTest();
+out.push("rules off " + await ask("return fetch('/site.js').then((r) => r.text(), (e) => e.name)"));
+for (const c of rules.conditions) c.enabled = true;
+rules.conditionsEnabled = false;
+await rules.conditionsAppliedForTest();
+out.push("all off " + await ask("return fetch('/site.js').then((r) => r.text(), (e) => e.name)"));
+out.push(JSON.stringify([...rules.conditions].map((c) => c.toSetting())));
+rules.clear();
+return use.lines(out);`, nil},
+		{"slower", `const M = use.SDK.NetworkManager, multi = M.MultitargetNetworkManager.instance(), rules = multi.requestConditions, main = use.main(), out = [];
+const ask = async (js) => (await main.runtimeAgent().invoke_evaluate({expression: "(async () => { " + js + " })()", awaitPromise: true, returnByValue: true})).result.value;
+const took = async (u, want = 0) => { const [ms, n] = await ask("const t = performance.now(); const r = await fetch('" + u + "').then((r) => r.text(), (e) => e.name); return [Math.round(performance.now() - t), r.length]"); return (ms >= want - 20 && ms < want + 700 ? "about " + want : ms) + "," + n; };
+const about = () => ask("const c = navigator.connection; return [navigator.onLine, c?.effectiveType, c?.type, c?.saveData].join()");
+const own = (key, download, upload, latency) => ({key, title: key, download, upload, latency});
+const big = "/say?type=text/plain&text=abcdefghij&times=5000", small = "/data/one.json";
+out.push("as it is " + await took(small) + " " + await about());
+const slow = own("USER_CUSTOM_NETWORK_SETTING_1", 50000, 50000, 400), latent = own("USER_CUSTOM_NETWORK_SETTING_2", -1, -1, 800);
+use.Common.Settings.Settings.instance().resolve(use.SDK.SDKSettings.customNetworkConditionsSettingDescriptor).set([slow, latent]);
+multi.setNetworkConditions(slow);
+await rules.conditionsAppliedForTest();
+out.push("own profile " + await took(small, 400) + " " + await took(big, 1400) + " " + await about());
+multi.setNetworkConditions(latent);
+await rules.conditionsAppliedForTest();
+out.push("only late " + await took(small, 800) + " " + await took(big, 800) + " " + await about());
+rules.conditionsEnabled = true;
+rules.add(M.RequestCondition.create(M.RequestURLPattern.create("*://*:*/data/*"), own("USER_CUSTOM_NETWORK_SETTING_3", -1, -1, 1400)));
+await rules.conditionsAppliedForTest();
+out.push("one address slower still " + await took(small, 1400) + " " + await took(big, 800));
+const r = use.requests().filter((r) => r.url().endsWith(small)).at(-1);
+out.push("told of the rule: " + multi.appliedRequestConditions(r)?.urlPattern);
+multi.setNetworkConditions(M.NoThrottlingConditions);
+await rules.conditionsAppliedForTest();
+out.push("only that address " + await took(small, 1400) + " " + await took(big));
+rules.clear();
+multi.setNetworkConditions(M.OfflineConditions);
+await rules.conditionsAppliedForTest();
+out.push("offline " + await took(small) + " " + await about() + " " + use.requests().at(-1).localizedFailDescription);
+multi.setNetworkConditions(M.NoThrottlingConditions);
+await rules.conditionsAppliedForTest();
+out.push("back " + await took(small) + " " + await about());
+rules.conditionsEnabled = false;
+use.Common.Settings.Settings.instance().resolve(use.SDK.SDKSettings.customNetworkConditionsSettingDescriptor).set([]);
+return use.lines(out);`, nil},
+	},
+	"bodies": { // what is text, in which encoding, and how it's looked through
+		networkOpened,
+		{"bodies", `const out = [], a = use.main().networkAgent();
+let i = 0;
+for (const type of ["text/plain;charset=iso-8859-1", "text/plain;charset=utf-8", "text/plain", "application/json", "application/octet-stream", "application/octet-stream;charset=utf-8", "text/html", "text/css", "text/javascript", "application/xml", "application/atom+xml", "image/svg+xml", "application/manifest+json", "application/x-www-form-urlencoded", "", "font/woff2", "text/plain;charset=nonsense", "text/plain;charset=shift_jis"]) {
+	for (const text of ["one h%E9", "one h%C3%A9", "one h%C3%A9 %C5%82"]) {
+		const u = "/say?i=" + (++i) + "&type=" + encodeURIComponent(type) + "&text=" + text;
+		await use.main().runtimeAgent().invoke_evaluate({expression: "fetch(" + JSON.stringify(u) + ").then((r) => r.text())", awaitPromise: true});
+		const r = await use.until("it", () => use.requests().find((r) => r.url().includes("/say?i=" + i + "&") && r.finished)), id = {requestId: r.backendRequestId()};
+		const b = await a.invoke_getResponseBody(id), l = [b.body, b.base64Encoded];
+		for (const query of ["one", "\u00e9"]) l.push(...(await a.invoke_searchInResponseBody({...id, query})).result.map((m) => m.lineNumber + ":" + m.lineContent), "|");
+		out.push([type, text, "is", r.mimeType, r.charset(), r.resourceSize, ...l].join(" "));
+	}
+}
+return use.lines(out);`, nil},
+	},
+	"unread": { // a request ends once the page has read its answer
+		networkOpened,
+		{"unread", `const out = [], main = use.main();
+const seen = () => use.requests().filter((r) => r.url().includes("/say?") || r.url().startsWith("data:text/plain")).map((r) => [r.url().match(/i=(\d+)/)?.[1] ?? "data", r.finished, r.failed, r.canceled, r.localizedFailDescription, r.statusCode, r.resourceSize].join(" "));
+const u = (i, more) => "/say?i=" + i + "&type=text/plain&" + more;
+await main.runtimeAgent().invoke_evaluate({expression: "wait = () => new Promise((r) => setTimeout(r, 200)); 0"});
+const run = [
+	["never read", "keep1 = await fetch(U)", "text=abc"],
+	["never read, nothing in it", "keep2 = await fetch(U)", "text="],
+	["never read, 204", "keep3 = await fetch(U)", "status=204"],
+	["never read, 404", "keep4 = await fetch(U)", "text=abc&status=404"],
+	["HEAD", "keep5 = await fetch(U, {method: 'HEAD'})", "text=abc"],
+	["read", "keep6 = await fetch(U); await keep6.text()", "text=abc"],
+	["all of it is read, but not the end", "keep8 = await fetch(U); keep8r = keep8.body.getReader(); await keep8r.read()", "text=abc"],
+	["canceled", "keep9 = await fetch(U); await wait(); await keep9.body.cancel()", "text=abc"],
+	["a copy is read", "keep10 = await fetch(U); keep10c = keep10.clone(); await keep10c.text()", "text=abc"],
+	["no-cors", "keep11 = await fetch(U, {mode: 'no-cors'})", "text=abc"],
+	["XMLHttpRequest", "await new Promise((r) => { keep12 = new XMLHttpRequest(); keep12.open('GET', U); keep12.onload = r; keep12.send(); })", "text=abc"],
+	["given up after the head", "keep13a = new AbortController(); keep13 = await fetch(U, {signal: keep13a.signal}); await wait(); keep13a.abort()", "text=abc"],
+	["body looked at", "keep14 = await fetch(U); keep14.body", "text=abc"],
+	["much, never read", "keep15 = await fetch(U)", "text=abcdefghij&times=100000"],
+	["keepalive", "keep16 = await fetch(U, {keepalive: true})", "text=abc"],
+	["never read, may be kept", "keep17 = await fetch(U)", "text=abc&status=200&cached=1"],
+	["never read, 404, may be kept", "keep18 = await fetch(U)", "text=abc&status=404&cached=1"],
+	["never read, 404, much", "keep19 = await fetch(U)", "text=abcdefghij&times=100000&status=404"],
+	["never read, 500", "keep20 = await fetch(U)", "text=abc&status=500"],
+	["never read, 299", "keep21 = await fetch(U)", "text=abc&status=299"],
+	["never read, may be kept, much", "keep22 = await fetch(U)", "text=abcdefghij&times=100000&status=200&cached=1"],
+	["not held", "await fetch(U)", "text=abc"],
+	["given up later, then read", "const a = new AbortController(), r = await fetch(U, {signal: a.signal}); await wait(); a.abort(); return r.text().catch((e) => e.name)", "text=abc"],
+	["given up later, then read, may be kept", "const a = new AbortController(), r = await fetch(U, {signal: a.signal}); await wait(); a.abort(); return r.text().catch((e) => e.name)", "text=abc&status=200&cached=1"],
+	["read, given up later", "const a = new AbortController(), r = await fetch(U, {signal: a.signal}), t = await r.text(); a.abort(); return t", "text=abc"],
+	["given up later, a copy is read", "const a = new AbortController(), r = await fetch(U, {signal: a.signal}), c = r.clone(); await wait(); a.abort(); return c.text().catch((e) => e.name)", "text=abc&status=200&cached=1"],
+	["given up later, body used", "const a = new AbortController(), r = await fetch(U, {signal: a.signal}); await wait(); a.abort(); return [r.bodyUsed, r.body.locked, await (async () => r.body.getReader().read())().then((v) => v.done, (e) => e.name + ' ' + e.message), r.bodyUsed].join()", "text=abc"],
+];
+let i = 0;
+for (const [what, js, more] of run) {
+	const said = await main.runtimeAgent().invoke_evaluate({expression: "(async () => { " + js.replace(/\bU\b/g, JSON.stringify(u(++i, more))) + " })()", awaitPromise: true});
+	out.push(i + ": " + what + (js.includes("return") ? ": " + said.result.value : ""));
+}
+await use.sleep(700);
+out.push(...seen());
+await main.runtimeAgent().invoke_evaluate({expression: "(async () => { await keep1.text(); await keep8r.read(); await keep14.text(); })()", awaitPromise: true});
+await use.sleep(500);
+out.push("--- read after all: keep1, keep8, keep14", ...seen());
+await main.heapProfilerAgent().invoke_collectGarbage();
+await use.sleep(500);
+await main.heapProfilerAgent().invoke_collectGarbage();
+await use.sleep(500);
+out.push("--- after a garbage collection", ...seen());
+return use.lines(out);`, nil},
+	},
+	"views": {
+		networkOpened,
+		{"views", `const out = [];
+for (const r of use.requests().slice(FROM, FROM + 1)) {
+	const panel = await use.panel();
+	for (const tab of ["preview", "response", "payload", "cookies", "eventSource"]) {
+		await panel.selectAndActivateRequest(r, tab);
+		await use.sleep(120);
+		const item = use.all(".network-item-view")[0];
+		const tabs = item && use.all("[role=tab]", item.shadowRoot ?? item).map((t) => use.text(t)).join(",");
+		const shown = item && use.all("[role=tabpanel]", item.shadowRoot ?? item)[0];
+		if (tab === "preview") out.push("--- " + r.name() + " [" + tabs + "]");
+		let s = shown ? use.text(shown) : "nothing";
+		const pictures = shown ? use.all("img", shown).map((i) => i.naturalWidth + "x" + i.naturalHeight).join(",") : "";
+		out.push(tab + ": " + s.slice(0, 700) + (pictures ? " PICTURE " + pictures : ""));
+	}
+}
+return use.lines(out);`, nil},
+	},
 	"overrides": {
 		{"folder", `const m = use.Persistence.IsolatedFileSystemManager.IsolatedFileSystemManager.instance();
 await m.waitForFileSystems();
@@ -131,6 +447,29 @@ return !use.Persistence.NetworkPersistenceManager.NetworkPersistenceManager.inst
 	},
 }
 
+// without gives the first line of a, and those that b doesn't have, or the first that is elsewhere there.
+func without(a, b string) string {
+	had := map[string]bool{}
+	for l := range strings.Lines(b) {
+		had[l] = true
+	}
+	var out strings.Builder
+	for l := range strings.Lines(a) {
+		if out.Len() == 0 || !had[l] {
+			out.WriteString(l)
+		}
+	}
+	if of := strings.Split(b, "\n"); a != b && strings.Count(out.String(), "\n") < 2 {
+		for i, l := range strings.Split(a, "\n") {
+			if i >= len(of) || of[i] != l {
+				fmt.Fprintf(&out, "line %d: %q\n", i, l)
+				break
+			}
+		}
+	}
+	return out.String()
+}
+
 type networkBrowser interface{ inTools(js string) string }
 
 // TestNetworkUse uses the Network panel as a web developer does, and compares with
@@ -140,20 +479,35 @@ func TestNetworkUse(t *testing.T) {
 	for name, steps := range networkSteps {
 		t.Run(name, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(networkPages))
-			defer srv.Close()
+			t.Cleanup(func() { srv.CloseClientConnections(); srv.Close() }) // some answers aren't read
 			host := strings.TrimPrefix(srv.URL, "http://")
 			_, port, _ := strings.Cut(host, ":")
 			plain := func(s string) string {
-				return regexp.MustCompile(`127\.0\.0\.1(:|%3a|%3A)`+port).ReplaceAllString(s, "HOST")
+				s = regexp.MustCompile(`127\.0\.0\.1(:|%3a|%3A)`+port).ReplaceAllString(s, "HOST")
+				s = regexp.MustCompile(`\w{3}, \d\d \w{3} \d{4} [\d:]{8} GMT`).ReplaceAllString(s, "DATE")
+				return strings.ReplaceAll(s, "HeadlessChrome", "Chrome")
 			}
 			run := func(b networkBrowser, dir string) string {
 				var out strings.Builder
 				b.inTools("(async () => { " + networkUse + "; return 1 })()")
+				steps := steps
+				if last := steps[len(steps)-1]; last.name == "views" { // one request in a step
+					steps = steps[: len(steps)-1 : len(steps)-1]
+					for i := range 22 {
+						steps = append(steps, networkStep{last.name, strings.ReplaceAll(last.script, "FROM", strconv.Itoa(i)), nil})
+					}
+				}
 				for _, s := range steps {
 					if s.before != nil {
 						s.before(dir)
 					}
+					start := time.Now()
 					got := b.inTools("(async () => { try { " + s.script + " } catch (e) { return 'FAILED ' + e + e.stack } })()")
+					t.Logf("%s: %v", s.name, time.Since(start).Round(time.Millisecond))
+					var text string
+					if json.Unmarshal([]byte(got), &text) == nil && strings.HasPrefix(text, "\n") {
+						got = text[1:]
+					}
 					fmt.Fprintf(&out, "== %s\n%s\n", s.name, plain(got))
 				}
 				_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
@@ -213,10 +567,10 @@ func TestNetworkUse(t *testing.T) {
 					r.win.tab().answer("allow")
 				}
 			}
-			got := strings.Split(run(g, dir), "== ")
-			for i, w := range strings.Split(strings.ReplaceAll(string(want), "\r", ""), "== ") {
+			got := strings.Split(run(g, dir), "\n== ")
+			for i, w := range strings.Split(strings.ReplaceAll(string(want), "\r", ""), "\n== ") {
 				if one := append(got, make([]string, i+1)...)[i]; one != w {
-					t.Errorf("--- got\n%s--- in Chromium\n%s", one, w)
+					t.Errorf("--- got\n%s\n--- in Chromium\n%s", without(one, w), without(w, one))
 				}
 			}
 		})

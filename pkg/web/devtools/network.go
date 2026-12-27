@@ -271,18 +271,16 @@ func typeOfSent(t *fetch.Sent) string {
 
 // stackTrace is the protocol's Runtime.StackTrace.
 func stackTrace(l []fetch.StackFrame) map[string]any {
-	now, later := []any{}, []any{}
+	m := map[string]any{"callFrames": []any{}}
+	in, led := m, 0
 	for _, s := range l {
 		f := map[string]any{"functionName": s.Function, "scriptId": strconv.Itoa(s.Script), "url": s.URL, "lineNumber": s.Line - 1, "columnNumber": s.Column - 1}
-		if s.Async || len(later) > 0 {
-			later = append(later, f)
-		} else {
-			now = append(now, f)
+		if s.Led > led || s.Async && in["description"] == nil {
+			led = s.Led
+			up := map[string]any{"description": cmp.Or(s.Why, "await"), "callFrames": []any{}}
+			in["parent"], in = up, up
 		}
-	}
-	m := map[string]any{"callFrames": now}
-	if len(later) > 0 {
-		m["parent"] = map[string]any{"description": "await", "callFrames": later}
+		in["callFrames"] = append(in["callFrames"].([]any), f)
 	}
 	return m
 }
@@ -306,7 +304,7 @@ func priority(s *fetch.Sent) string {
 	switch resourceType(s.Kind) {
 	case "Document", "Stylesheet":
 		return "VeryHigh"
-	case "Script", "XHR", "Fetch", "Font", "Preflight":
+	case "Script", "XHR", "Fetch", "EventSource", "Font", "Preflight":
 		return "High"
 	}
 	return "Low"
@@ -417,6 +415,9 @@ func (n *network) response(a *fetch.Answered) map[string]any {
 		kind, _, _ = strings.Cut(said, ";")
 		kind = strings.ToLower(strings.TrimSpace(kind))
 	}
+	if feeds[kind] {
+		kind = "text/plain"
+	}
 	safe := "insecure"
 	if u, err := url.Parse(a.URL); err == nil && fetch.Trustworthy(u) {
 		safe = "secure"
@@ -475,7 +476,11 @@ func (n *network) step(step any) {
 		}
 	case *fetch.Came:
 		if r := n.open[t.ID]; r != nil && r.head != nil && r.sent.Kind != "prefetch" { // no renderer gets that body
-			n.s.Event("Network.dataReceived", map[string]any{"requestId": t.ID, "timestamp": Timestamp(t.At), "dataLength": t.Bytes, "encodedDataLength": 0})
+			n.s.Event("Network.dataReceived", map[string]any{"requestId": t.ID, "timestamp": Timestamp(t.At), "dataLength": t.Bytes, "encodedDataLength": t.Wire})
+		}
+	case *fetch.Event:
+		if n.open[t.ID] != nil {
+			n.s.Event("Network.eventSourceMessageReceived", map[string]any{"requestId": t.ID, "timestamp": Timestamp(t.At), "eventName": t.Name, "eventId": t.Last, "data": t.Data})
 		}
 	case *fetch.Ended:
 		if r := n.open[t.ID]; r != nil {
@@ -737,10 +742,39 @@ func (n *network) text(p *content.Page, r *request) (text string, plain bool, er
 	if t := typeOfSent(r.sent); p != nil && (t == "Script" || t == "Stylesheet") { // they may have the encoding of the page
 		return p.Decoded(kind, r.body), true, nil
 	}
-	if !textual(typeOfSent(r.sent), kind) {
-		return base64.StdEncoding.EncodeToString(r.body), false, nil
+	if typeOfSent(r.sent) == "Document" {
+		return content.Decoded(kind, r.body), true, nil
 	}
-	return content.Decoded(kind, r.body), true, nil
+	if text, plain = rawText(kind, r.body); !plain {
+		text = base64.StdEncoding.EncodeToString(r.body)
+	}
+	return text, plain, nil
+}
+
+// feeds are plain text for Chromium (URLLoader::StartReading in url_loader.cc).
+var feeds = map[string]bool{"application/rss+xml": true, "application/atom+xml": true}
+
+// rawText is the body that a script has got, if its Content-Type is one of text and
+// nothing is lost by decoding it (CreateResourceTextDecoder in inspector_page_agent.cc).
+func rawText(contentType string, body []byte) (text string, ok bool) {
+	kind, params, _ := strings.Cut(strings.ToLower(contentType), ";")
+	kind = strings.TrimSpace(kind)
+	if feeds[kind] {
+		kind = "text/plain"
+	}
+	or := ""
+	switch {
+	case strings.Contains(params, "charset="):
+		or = "ISO-8859-1" // if it is no encoding
+	case kind == "text/html", strings.HasSuffix(kind, "/xml"), strings.HasSuffix(kind, "+xml"),
+		strings.HasSuffix(kind, "/json"), strings.HasSuffix(kind, "+json"), strings.HasSuffix(kind, "javascript"), strings.HasSuffix(kind, "ecmascript"):
+	case strings.HasPrefix(kind, "text/"):
+		or = "ISO-8859-1"
+	default:
+		return "", false
+	}
+	text = content.DecodedOr(contentType, body, or)
+	return text, utf8.ValidString(text) && (!strings.ContainsRune(text, utf8.RuneError) || strings.HasSuffix(string(body), text))
 }
 
 func textual(resource, contentType string) bool {
@@ -815,7 +849,21 @@ func (n *network) search(c *Call) (any, error) {
 	if !plain {
 		return map[string]any{"result": []any{}}, nil
 	}
-	return in.in(text)
+	return in.in(narrow(text))
+}
+
+// narrow is text as V8 looks through it: where every character fits in a byte, those past
+// ASCII are taken for negative numbers (toString16 in its string-util.cc), and not found.
+func narrow(text string) string {
+	if strings.ContainsFunc(text, func(r rune) bool { return r > 0xFF }) {
+		return text
+	}
+	return strings.Map(func(r rune) rune {
+		if r >= 0x80 {
+			return 0xFF00 | r
+		}
+		return r
+	}, text)
 }
 
 type searchFor struct {

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"godeep/board/clock"
 	"godeep/pkg/web/fetch"
 )
 
@@ -167,8 +168,12 @@ func (p *Page) readEvents(ctx context.Context, id int, req fetch.Request, referr
 		tell("__esError", true)
 		return
 	}
-	origin := ""
-	parser := &eventParser{retry: eventRetry, event: func(kind, data, last string) { tell("__esEvent", kind, data, last, origin) }}
+	origin, asked := "", ""
+	req.Named = func(id string) { asked = id }
+	parser := &eventParser{retry: eventRetry, event: func(kind, data, last string) {
+		fetch.Tell(ctx, &fetch.Event{ID: asked, Name: kind, Last: last, Data: data, At: clock.Now()})
+		tell("__esEvent", kind, data, last, origin)
+	}}
 	for {
 		parser.reset()
 		req.Header = http.Header{"Accept": {"text/event-stream"}, "Cache-Control": {"no-cache"}, "Pragma": {"no-cache"}}

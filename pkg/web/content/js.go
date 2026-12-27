@@ -1997,6 +1997,7 @@ func (p *Page) holdLoad(n int) {
 	}
 	if p.loadHolds += n; p.loadHolds < 0 && p.picturesCame() {
 		p.loaded = true
+		p.loadOver.Store(true)
 		p.endPictureWait()
 		p.tellDownloads()
 		p.logLoad("load")
@@ -3621,6 +3622,10 @@ func (p *Page) hostCall(a []any) (any, error) {
 			p.answers = map[int]*answer{}
 		}
 		p.answers[id] = ans
+		xhr := len(a) > 14 && a[14] == "xmlhttprequest"
+		if !xhr && fetch.Watching(fetchCtx) {
+			ans.reads = &fetch.Reading{}
+		}
 		entry := NetworkEntry{Kind: "fetch", Method: method, URL: resolvedURL, ReqBody: reqPreview}
 		var failure error
 		blocked := ""
@@ -3663,7 +3668,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 				Mode:            fetchMode,
 				Passed:          passed,
 				Dest:            "empty",
-				XHR:             len(a) > 14 && a[14] == "xmlhttprequest",
+				XHR:             xhr,
+				Reading:         ans.reads,
 				Priority:        priority,
 				OnHead:          func(r *fetch.Response) { streamed = true; ans.head(r) },
 				OnBody:          func(b []byte) error { return ans.body(fetchCtx, b) },
@@ -3691,7 +3697,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 			if errors.Is(err, fetch.ErrCORS) && early == nil { // the link has told of it
 				by := "fetch"
-				if len(a) > 14 && a[14] == "xmlhttprequest" {
+				if xhr {
 					by = "xmlhttprequest"
 				}
 				blocked = by
@@ -3700,6 +3706,14 @@ func (p *Page) hostCall(a []any) (any, error) {
 			ans.end(failed)
 		})
 		return true, nil
+	case "fetchRead":
+		if len(a) > 2 {
+			if r := p.readings[toIntAny(a[1])]; r != nil {
+				delete(p.readings, toIntAny(a[1]))
+				r.Over(a[2] == true)
+			}
+		}
+		return nil, nil
 	case "fetchTook":
 		if len(a) > 2 {
 			if ans := p.answers[toIntAny(a[1])]; ans != nil {

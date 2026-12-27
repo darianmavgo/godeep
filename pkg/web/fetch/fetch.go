@@ -102,6 +102,9 @@ type Request struct {
 	Cache string
 	// XHR is for the developer tools: an XMLHttpRequest asks, and not fetch().
 	XHR bool
+	// Reading, if set, is how the page gets on with the body: the developer tools take a
+	// request for running until all of a body with no-store is read.
+	Reading *Reading
 }
 
 // ErrTooLong is that a body is longer than Request.MaxLength or Fetcher.MaxBody.

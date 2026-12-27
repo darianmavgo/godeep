@@ -1,0 +1,180 @@
+== list
+use GET 200 text/html document 1267 
+one.json?q=a%20b&q=2&empty GET 200 application/json fetch 32 
+post POST 200 application/json fetch 12 
+form POST 200 application/json fetch 12 
+put PUT 200 application/json fetch 12 
+cookies GET 200 text/plain fetch 18 
+cookies?again GET 200 text/plain fetch 18 
+moved GET 302 text/html fetch 0 
+one.json GET 200 application/json fetch 32 
+missing GET 404 text/plain fetch 19 
+binary GET 200 application/octet-stream fetch 9 
+page.html GET 200 text/html fetch 48 
+data.xml GET 200 application/xml fetch 24 
+broken.json GET 200 application/json fetch 5 
+jsonp.js GET 200 text/javascript fetch 30 
+latin GET 200 text/plain fetch 4 
+picture.svg GET 200 image/svg+xml fetch 69 
+picture.png GET 200 image/png image 72 
+picture.svg?image GET 200 image/svg+xml image 69 
+events GET 200 text/event-stream eventsource 70 
+frame GET 200 text/html document 79 
+in-frame.txt GET 200 text/plain fetch 18 
+== views
+--- use [Headers,Preview,Response,Initiator]
+preview: nothing
+response: nothing
+payload: nothing
+cookies: nothing
+eventSource: nothing
+== views
+--- one.json?q=a%20b&q=2&empty [Headers,Payload,Preview,Response]
+preview: nothing
+response: nothing
+payload: nothing
+cookies: nothing
+eventSource: nothing
+== views
+--- post [Headers,Payload,Preview,Response]
+preview: nothing
+response: nothing
+payload: nothing
+cookies: nothing
+eventSource: nothing
+== views
+--- form [Headers,Payload,Preview,Response]
+preview: nothing
+response: nothing
+payload: nothing
+cookies: nothing
+eventSource: nothing
+== views
+--- put [Headers,Payload,Preview,Response]
+preview: nothing
+response: nothing
+payload: nothing
+cookies: nothing
+eventSource: nothing
+== views
+--- cookies [Headers,Preview,Response,Initiator]
+preview: nothing
+response: nothing
+payload: nothing
+cookies: nothing
+eventSource: nothing
+== views
+--- cookies?again [Headers,Payload,Preview,Response]
+preview: nothing
+response: nothing
+payload: nothing
+cookies: nothing
+eventSource: nothing
+== views
+--- moved [Headers,Preview,Response,Initiator]
+preview: nothing
+response: nothing
+payload: nothing
+cookies: nothing
+eventSource: nothing
+== views
+--- one.json [Headers,Preview,Response,Initiator]
+preview: nothing
+response: nothing
+payload: nothing
+cookies: nothing
+eventSource: nothing
+== views
+--- missing [Headers,Preview,Response,Initiator]
+preview: nothing
+response: nothing
+payload: nothing
+cookies: nothing
+eventSource: nothing
+== views
+--- binary [Headers,Preview,Response,Initiator]
+preview: nothing
+response: nothing
+payload: nothing
+cookies: nothing
+eventSource: nothing
+== views
+--- page.html [Headers,Preview,Response,Initiator]
+preview: nothing
+response: nothing
+payload: nothing
+cookies: nothing
+eventSource: nothing
+== views
+--- data.xml [Headers,Preview,Response,Initiator]
+preview: nothing
+response: nothing
+payload: nothing
+cookies: nothing
+eventSource: nothing
+== views
+--- broken.json [Headers,Preview,Response,Initiator]
+preview: nothing
+response: nothing
+payload: nothing
+cookies: nothing
+eventSource: nothing
+== views
+--- jsonp.js [Headers,Preview,Response,Initiator]
+preview: nothing
+response: nothing
+payload: nothing
+cookies: nothing
+eventSource: nothing
+== views
+--- latin [Headers,Preview,Response,Initiator]
+preview: nothing
+response: nothing
+payload: nothing
+cookies: nothing
+eventSource: nothing
+== views
+--- picture.svg [Headers,Preview,Response,Initiator]
+preview: nothing
+response: nothing
+payload: nothing
+cookies: nothing
+eventSource: nothing
+== views
+--- picture.png [Headers,Preview,Response,Initiator]
+preview: nothing
+response: nothing
+payload: nothing
+cookies: nothing
+eventSource: nothing
+== views
+--- picture.svg?image [Headers,Payload,Preview,Response]
+preview: nothing
+response: nothing
+payload: nothing
+cookies: nothing
+eventSource: nothing
+== views
+--- events [Headers,EventStream,Response,Initiator]
+preview: nothing
+response: nothing
+payload: nothing
+cookies: nothing
+eventSource: nothing
+== views
+--- frame [Headers,Preview,Response,Initiator]
+preview: nothing
+response: nothing
+payload: nothing
+cookies: nothing
+eventSource: nothing
+== views
+--- in-frame.txt [Headers,Preview,Response,Initiator]
+preview: nothing
+response: nothing
+payload: nothing
+cookies: nothing
+eventSource: nothing
+== file old.txt
+here before all
+

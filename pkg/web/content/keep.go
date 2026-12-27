@@ -3,12 +3,12 @@ package content
 import (
 	"net/http"
 	"net/url"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"godeep/pkg/web/dom"
+	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/mode"
 )
 
@@ -60,16 +60,7 @@ func (p *Page) updated() {
 // NoStore reports whether the document came with Cache-Control: no-store.
 func (p *Page) NoStore() bool { return noStore(p.arrival) }
 
-func noStore(h http.Header) bool {
-	for _, v := range h.Values("Cache-Control") {
-		for d := range strings.SplitSeq(v, ",") {
-			if strings.EqualFold(strings.TrimSpace(d), "no-store") {
-				return true
-			}
-		}
-	}
-	return false
-}
+func noStore(h http.Header) bool { return fetch.NoStore(h) }
 
 // WhyNotKept is why the page can't be kept when the tab leaves it, or "".
 func (p *Page) WhyNotKept() string {

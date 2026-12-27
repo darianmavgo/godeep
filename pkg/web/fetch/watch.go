@@ -224,6 +224,8 @@ type StackFrame struct {
 	Line, Column  int  // from 1
 	Async         bool // it awaits what the ones before it do
 	Script        int  // the script's number, of those of the page and its frames; 0: it's gone
+	Led           int  // see v8.StackFrame
+	Why           string
 }
 
 // Answered is the head of an answer.
@@ -255,7 +257,61 @@ type Answered struct {
 type Came struct {
 	ID    string
 	Bytes int
+	Wire  int // as they came, only for a request that doesn't end yet
 	At    time.Time
+}
+
+// Reading is how far a page has read an answer.
+type Reading struct {
+	mu             sync.Mutex
+	over, canceled bool
+	then           func(canceled bool)
+}
+
+// Over notes that all of it is read, or that the page doesn't want the rest.
+func (r *Reading) Over(canceled bool) {
+	r.mu.Lock()
+	if r.over {
+		r.mu.Unlock()
+		return
+	}
+	then := r.then
+	r.over, r.canceled, r.then = true, canceled, nil
+	r.mu.Unlock()
+	if then != nil {
+		then(canceled)
+	}
+}
+
+func (r *Reading) after(fn func(canceled bool)) {
+	r.mu.Lock()
+	over, canceled := r.over, r.canceled
+	if !over {
+		r.then = fn
+	}
+	r.mu.Unlock()
+	if over {
+		fn(canceled)
+	}
+}
+
+// NoStore reports whether an answer with these headers may not be kept.
+func NoStore(h http.Header) bool {
+	for _, v := range h.Values("Cache-Control") {
+		for d := range strings.SplitSeq(v, ",") {
+			if strings.EqualFold(strings.TrimSpace(d), "no-store") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Event is one that an EventSource has got from the answer to a request.
+type Event struct {
+	ID               string
+	Name, Last, Data string // Last: the id that the server gave it or one before
+	At               time.Time
 }
 
 // Ended is the end of a request. Err is nil also for an answer such as 404.
@@ -453,6 +509,7 @@ func (t *watched) goes(r *http.Request) {
 	if !t.on() {
 		return
 	}
+	at := clock.Now()
 	out := clock.Now()
 	t.times.starts(out)
 	if t.asksFirst(r) {
@@ -469,7 +526,7 @@ func (t *watched) goes(r *http.Request) {
 		s.Rule = p.ID
 	}
 	if s.Out = out; t.sent {
-		s.Redirect = t.last
+		s.At, s.Redirect = at, t.last
 	} else {
 		s.At = t.begun
 	}
@@ -739,8 +796,30 @@ func (t *watched) ends(res *Response, err error) {
 			e.WireBytes = int(a.Timing.got.Bytes())
 		}
 	}
+	size := max(t.size, 0)
+	if res != nil {
+		size = max(size, len(res.Body))
+	}
 	t.body = nil
-	t.w.tell(e)
+	if t.r.Reading == nil || e.Err != nil || size == 0 || !NoStore(res.Header) {
+		t.w.tell(e)
+		return
+	}
+	if n := e.WireBytes; n > 0 {
+		if t.last != nil {
+			n -= t.last.Encoded
+		}
+		t.w.tell(&Came{ID: t.id, Wire: max(n, 0), At: e.At})
+	}
+	t.r.Reading.after(func(canceled bool) { // the loader of Blink has a pipe that is full (ResourceLoader::DidFinishLoading)
+		if now := clock.Now(); now.After(e.At) {
+			e.At = now
+		}
+		if canceled {
+			e.Err, e.Body, e.Whole = context.Canceled, nil, false
+		}
+		t.w.tell(e)
+	})
 }
 
 // Do executes an HTTP(S) request with custom headers and body.

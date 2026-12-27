@@ -239,6 +239,7 @@ type Page struct {
 	hadImages         sync.Map            // by address (imageKey), the hashes of the pictures that the page has loaded
 	loadHolds         int                 // see holdLoad
 	loaded            bool
+	loadOver          atomic.Bool // loaded, for the workers
 	press             press
 	other             press // of the middle or right button
 	sel               selection
@@ -309,9 +310,10 @@ type Page struct {
 	devtoolsMu          sync.Mutex
 	fetchMu             sync.Mutex
 	fetchCancels        map[int]context.CancelFunc
-	squeezers           map[int]*squeezer // the compression streams that are open, by number
-	squeezed            int               // the last of the numbers
-	answers             map[int]*answer   // to scripts' requests under way; the page's goroutine only
+	readings            map[int]*fetch.Reading // answers that the page hasn't read to the end, for the developer tools
+	squeezers           map[int]*squeezer      // the compression streams that are open, by number
+	squeezed            int                    // the last of the numbers
+	answers             map[int]*answer        // to scripts' requests under way; the page's goroutine only
 	sockets             map[int]*socket
 	eventStops          map[int]context.CancelFunc // of each EventSource
 	hosts               *swHub                     // p is never shown, and only there for service workers of this hub

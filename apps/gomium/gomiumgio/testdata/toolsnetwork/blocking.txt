@@ -1,0 +1,109 @@
+== list
+use GET 200 text/html document 1267 
+one.json?q=a%20b&q=2&empty GET 200 application/json fetch 32 
+post POST 200 application/json fetch 12 
+form POST 200 application/json fetch 12 
+put PUT 200 application/json fetch 12 
+cookies GET 200 text/plain fetch 18 
+cookies?again GET 200 text/plain fetch 18 
+moved GET 302 text/html fetch 0 
+one.json GET 200 application/json fetch 32 
+missing GET 404 text/plain fetch 19 
+binary GET 200 application/octet-stream fetch 9 
+page.html GET 200 text/html fetch 48 
+data.xml GET 200 application/xml fetch 24 
+broken.json GET 200 application/json fetch 5 
+jsonp.js GET 200 text/javascript fetch 30 
+latin GET 200 text/plain fetch 4 
+picture.svg GET 200 image/svg+xml fetch 69 
+picture.png GET 200 image/png image 72 
+picture.svg?image GET 200 image/svg+xml image 69 
+events GET 200 text/event-stream eventsource 70 
+frame GET 200 text/html document 79 
+in-frame.txt GET 200 text/plain fetch 18 
+== blocking
+pattern *://*:*/data/*: valid
+  /data/one.json TypeError: Failed to fetch
+  /data/one.json?a=1 TypeError: Failed to fetch
+  one.json?a=1  inspector true true fetch false
+pattern *://*:*/data/one.json: valid
+  /data/one.json TypeError: Failed to fetch
+  /data/one.json?a=1 TypeError: Failed to fetch
+  one.json?a=1  inspector true true fetch false
+pattern /data/*: failed-to-parse
+pattern *://*/data/*: valid
+  /data/one.json {"from":"server","list":[1,2,3]}
+  /data/one.json?a=1 {"from":"server","list":[1,2,3]}
+  one.json?a=1   true  fetch false
+pattern *://127.0.0.1:*/*: valid
+  /data/one.json TypeError: Failed to fetch
+  /data/one.json?a=1 TypeError: Failed to fetch
+  one.json?a=1  inspector true true fetch false
+pattern *://127.0.0.1/*: valid
+  /data/one.json {"from":"server","list":[1,2,3]}
+  /data/one.json?a=1 {"from":"server","list":[1,2,3]}
+  one.json?a=1   true  fetch false
+pattern *.json: failed-to-parse
+pattern *://*:*/DATA/*: valid
+  /data/one.json {"from":"server","list":[1,2,3]}
+  /data/one.json?a=1 {"from":"server","list":[1,2,3]}
+  one.json?a=1   true  fetch false
+pattern *://*:*/data/:name: valid
+  /data/one.json TypeError: Failed to fetch
+  /data/one.json?a=1 TypeError: Failed to fetch
+  one.json?a=1  inspector true true fetch false
+pattern *://*:*/data/{one,two}.json: valid
+  /data/one.json {"from":"server","list":[1,2,3]}
+  /data/one.json?a=1 {"from":"server","list":[1,2,3]}
+  one.json?a=1   true  fetch false
+pattern *://*:*/data/*?a=1: valid
+  /data/one.json {"from":"server","list":[1,2,3]}
+  /data/one.json?a=1 {"from":"server","list":[1,2,3]}
+  one.json?a=1   true  fetch false
+pattern *://*:*/data/*\?a=1: valid
+  /data/one.json {"from":"server","list":[1,2,3]}
+  /data/one.json?a=1 TypeError: Failed to fetch
+  one.json?a=1  inspector true true fetch false
+pattern https://*:*/*: valid
+  /data/one.json {"from":"server","list":[1,2,3]}
+  /data/one.json?a=1 {"from":"server","list":[1,2,3]}
+  one.json?a=1   true  fetch false
+pattern http{s}?://*:*/data/*: valid
+  /data/one.json TypeError: Failed to fetch
+  /data/one.json?a=1 TypeError: Failed to fetch
+  one.json?a=1  inspector true true fetch false
+pattern : failed-to-parse
+pattern (.*): failed-to-parse
+pattern *://*:*/data/one.json#x: valid
+  /data/one.json {"from":"server","list":[1,2,3]}
+  /data/one.json?a=1 {"from":"server","list":[1,2,3]}
+  one.json?a=1   true  fetch false
+picture error
+picture.png?n=1  inspector true true image false
+picture, no query error
+picture.png  inspector true true image false
+picture, cache off there
+  asked for again: 1
+script error
+site.js  inspector true true script false
+style sheet error
+site.css  inspector true true stylesheet false
+frame Frame
+in-frame.txt     fetch false
+XMLHttpRequest 0 4
+site.js  inspector true true xhr false
+rules off globalThis.said = 'original'
+all off globalThis.said = 'original'
+[{"enabled":true,"urlPattern":"*://*:*/picture.png","conditions":"BLOCKING"},{"enabled":true,"urlPattern":"*://*:*/site.*","conditions":"BLOCKING"},{"enabled":true,"urlPattern":"*://*:*/frame","conditions":"BLOCKING"}]
+== slower
+as it is about 0,32 true,4g,,false
+own profile about 400,32 about 1400,50000 true,3g,,false
+only late about 800,32 about 800,50000 true,3g,,false
+one address slower still about 1400,32 about 800,50000
+told of the rule: *://*:*/data/*
+only that address about 1400,32 about 0,50000
+offline about 0,9 false,4g,,false net::ERR_INTERNET_DISCONNECTED
+back about 0,32 true,4g,,false
+== file old.txt
+here before all
+
