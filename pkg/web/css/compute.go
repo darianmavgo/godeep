@@ -37,7 +37,7 @@ type Style struct {
 	HasBG                   bool
 	BG                      []BGLayer // the pictures over the color
 	Masks                   []BGLayer
-	MaskOp                  string      // how masks are put together: add, subtract, intersect or exclude
+	MaskOp                  string      // how masks are put together: add, subtract, intersect or exclude, or the older words
 	TextFill                color.NRGBA // what text is painted with, if HasFill
 	HasFill                 bool
 	KeepScroll              bool      // overscroll-behavior: the page doesn't scroll on when it is at its end
@@ -1911,15 +1911,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	st.Masks = layersOf(st.Masks, maskIDs, has, strVal, pictures(propMaskImage))
 	if has(propMaskComposite) {
 		op, _, _ := strings.Cut(strings.ToLower(strVal(propMaskComposite)), ",")
-		switch op = strings.TrimSpace(op); op {
-		case "xor":
-			op = "exclude"
-		case "source-in":
-			op = "intersect"
-		case "source-out":
-			op = "subtract"
-		}
-		st.MaskOp = op
+		st.MaskOp = strings.TrimSpace(op)
 	}
 	if has(propOverflowAnchor) {
 		st.NoAnchor = strings.EqualFold(strings.TrimSpace(strVal(propOverflowAnchor)), "none")

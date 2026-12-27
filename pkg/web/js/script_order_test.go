@@ -121,7 +121,7 @@ func TestDynamicAsyncFalseScriptsRunInInsertionOrder(t *testing.T) {
 		t.Fatalf("load/error events = %s, want %s", loads, want)
 	}
 	for _, c := range p.ConsoleSnapshot() {
-		if c.Level == "error" {
+		if c.Level == "error" && !strings.Contains(c.Text, "/missing.js") {
 			t.Errorf("console error: %s", c.Text)
 		}
 	}

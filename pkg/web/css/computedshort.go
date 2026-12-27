@@ -13,6 +13,7 @@ var (
 	pairShort = map[string][2]string{
 		"place-items": {"align-items", "justify-items"}, "place-content": {"align-content", "justify-content"}, "place-self": {"align-self", "justify-self"},
 		"overscroll-behavior": {"overscroll-behavior-x", "overscroll-behavior-y"},
+		"interest-delay":      {"interest-delay-start", "interest-delay-end"},
 		"border-block-color":  {"border-block-start-color", "border-block-end-color"}, "border-inline-color": {"border-inline-start-color", "border-inline-end-color"},
 		"border-block-width": {"border-block-start-width", "border-block-end-width"}, "border-inline-width": {"border-inline-start-width", "border-inline-end-width"},
 		"border-block-style": {"border-block-start-style", "border-block-end-style"}, "border-inline-style": {"border-inline-start-style", "border-inline-end-style"},
@@ -23,7 +24,7 @@ var (
 	// lineShort are a width, a style and a color; of these the style none
 	// isn't said in the second kind.
 	lineShort = map[string]bool{
-		"border-top": true, "border-right": true, "border-bottom": true, "border-left": true, "outline": true, "column-rule": false,
+		"border-top": true, "border-right": true, "border-bottom": true, "border-left": true, "outline": true, "column-rule": false, "row-rule": false,
 		"border-block-start": true, "border-block-end": true, "border-inline-start": true, "border-inline-end": true,
 	}
 )
@@ -54,6 +55,15 @@ func ComputedShorthand(prop string, get func(string) string) (string, bool) {
 			return v
 		}
 		return ""
+	}
+	if strings.HasPrefix(prop, "corner") {
+		return shortCorner(prop, get)
+	}
+	if strings.Contains(prop, "rule") {
+		return shortRule(prop, get)
+	}
+	if strings.HasPrefix(prop, "timeline-trigger") {
+		return shortTrigger(prop, get)
 	}
 	switch prop {
 	case "flex":
@@ -128,6 +138,11 @@ func ComputedShorthand(prop string, get func(string) string) (string, bool) {
 			return "none", true
 		}
 		return get("border-image-source") + " " + get("border-image-slice") + " / " + get("border-image-width") + " / " + get("border-image-outset") + " " + get("border-image-repeat"), true
+	case "marker":
+		if one := get("marker-start"); one == get("marker-mid") && one == get("marker-end") {
+			return one, true
+		}
+		return "", true
 	case "position-try":
 		return said(but("position-try-order", "normal"), or(get("position-try-fallbacks"), "none")), true
 	case "columns":
