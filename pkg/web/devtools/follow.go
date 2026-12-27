@@ -52,15 +52,21 @@ func (t *Nodes) Follow() {
 	if t.s.page == nil || !t.on {
 		return
 	}
-	top := t.doc[t.s.page.Doc]
-	if top == nil {
+	root := t.doc[t.s.page.Doc]
+	if root == nil {
 		return
 	}
 	t.inside = true
 	defer func() { t.inside = false }()
 	t.watch()
-	t.gone(top)
-	t.come(top)
+	t.layers(true)
+	t.gone(root)
+	t.come(root)
+	t.layers(false)
+	if len(t.restyled) > 0 {
+		t.s.Event("DOM.inlineStyleInvalidated", map[string]any{"nodeIds": t.restyled})
+		t.restyled = nil
+	}
 }
 
 // now are the children that the client should have of b.
@@ -82,6 +88,24 @@ func (b *bound) each(fn func(*bound)) {
 				fn(k)
 			}
 		}
+	}
+}
+
+// layers tells of the top layer: once for each element and each backdrop that has come to it,
+// if came, or else that has left it.
+func (t *Nodes) layers(came bool) {
+	now := t.topNow()
+	from, in := t.over, now
+	if came {
+		from, in = now, t.over
+	}
+	for _, n := range from {
+		if !slices.Contains(in, n) && !(came && n.Tag == "::backdrop") { // the backdrop is told of with the element that it is
+			t.s.Event("DOM.topLayerElementsUpdated", nil)
+		}
+	}
+	if !came {
+		t.over = now
 	}
 }
 
@@ -116,8 +140,12 @@ func (t *Nodes) gone(b *bound) {
 	b.each(t.gone)
 }
 
-// sameFrame reports whether b shows the document that the client knows of it.
+// sameFrame reports whether b shows the document that the client knows of it, or
+// is about to show another: Follow is called again then.
 func (t *Nodes) sameFrame(b *bound) bool {
+	if p := t.Page(b.n); b.frame != nil && p != nil && p.FrameArrives(b.n) {
+		return true
+	}
 	doc := t.frameDoc(b.n)
 	return b.frame == nil && doc == nil || b.frame != nil && b.frame.n == doc
 }
@@ -213,6 +241,9 @@ func (t *Nodes) come(b *bound) {
 				t.children(b, 1, false)
 				v := t.build(part, 0, false, b.in, nil)
 				b.parts = append(b.parts, b.in[part])
+				if part.Tag == "::backdrop" {
+					t.s.Event("DOM.topLayerElementsUpdated", nil)
+				}
 				t.s.Event("DOM.pseudoElementAdded", map[string]any{"parentId": b.id, "pseudoElement": v})
 			}
 		}
@@ -256,6 +287,9 @@ func (t *Nodes) attrs(b *bound) {
 		}
 	}
 	b.attrs = now
+	if was["style"] != b.n.Get("style") {
+		t.restyled = append(t.restyled, b.id)
+	}
 	for _, fn := range t.OnAttributes {
 		fn(b.n)
 	}

@@ -355,3 +355,71 @@ func tieOf(st *css.Style, one css.Try, w, h float64, find func(string) anchored)
 	}
 	return t, &cp
 }
+
+// AnchorFor is the element that n, which is placed out of the flow, goes by: that with this
+// name, or its default one if name is nil. styles are those it was laid out with.
+func AnchorFor(styles map[*dom.Node]*css.Style, n *dom.Node, name *string) *dom.Node {
+	st := styles[n]
+	if st == nil || !outOfFlow(st) {
+		return nil
+	}
+	want := ""
+	if name != nil {
+		want = *name
+	} else if want = st.Anchor.Default(); want == "none" {
+		if a := st.Anchor; a == nil || a.To != "" || !a.CenterX && !a.CenterY {
+			return nil
+		}
+		want = ""
+	}
+	in := n.Above() // the box that n is placed in
+	for ; in != nil; in = in.Above() {
+		if s := styles[in]; s != nil && (holdsFixed(s) || st.Position == "absolute" && holdsAbsolute(s)) {
+			break
+		}
+	}
+	e := &engine{styles: styles}
+	is := func(o *dom.Node) bool { return o == n.Opener }
+	if want != "" {
+		scope := e.anchorScope(n, want)
+		is = func(o *dom.Node) bool {
+			s := styles[o]
+			return s.Anchor != nil && slices.Contains(s.Anchor.Names, want) && e.anchorScope(o, want) == scope
+		}
+	}
+	top := in
+	if top == nil {
+		top = n.Root()
+		for top.ShadowHost != nil {
+			top = top.ShadowHost.Root()
+		}
+	}
+	var found *dom.Node
+	after := false // n has been passed: what is out of the flow is laid out later than n
+	var walk func(o *dom.Node)
+	walk = func(o *dom.Node) {
+		if o == n {
+			after = true
+			return
+		}
+		if o.Type == dom.TypeElement {
+			s := styles[o]
+			if s == nil || s.Display == "none" || o != in && after && outOfFlow(s) {
+				return
+			}
+			if o != in && s.Display != "contents" && is(o) {
+				found = o
+			}
+		}
+		if o.ShadowRoot != nil {
+			for _, c := range o.ShadowRoot.Children {
+				walk(c)
+			}
+		}
+		for _, c := range o.Children {
+			walk(c)
+		}
+	}
+	walk(top)
+	return found
+}

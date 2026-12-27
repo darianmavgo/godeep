@@ -23,6 +23,13 @@ func (p *Page) FramePage(n *dom.Node) *Page {
 	return f.live
 }
 
+// FrameArrives reports whether the page of the iframe n is only just being read. What it
+// showed before is gone already, which nobody has seen yet.
+func (p *Page) FrameArrives(n *dom.Node) bool {
+	f := p.frames[n]
+	return f != nil && f.asked && f.page == nil && f.live == nil
+}
+
 // Frames calls fn for the frames of p that show a page, in no order.
 func (p *Page) Frames(fn func(n *dom.Node, sub *Page)) {
 	for n := range p.frames {

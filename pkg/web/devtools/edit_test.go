@@ -1,6 +1,10 @@
 package devtools
 
-import "testing"
+import (
+	"regexp"
+	"strings"
+	"testing"
+)
 
 func TestBoxes(t *testing.T) {
 	like(t, "boxes", map[string]string{"/": `<!DOCTYPE html><style>
@@ -97,4 +101,92 @@ func TestSearch(t *testing.T) {
 		`FIND find`, `FIND  p `, `FIND .find`, `FIND <p`, `FIND <p>`, `FIND nder>`, `FIND "find"`, `FIND "find me"`, `FIND //p`, `FIND //@title`, `FIND //p[@id]/..`, `FIND //text()`, `FIND nothing at all`, `FIND p, a`, `FIND div#h`, `FIND `, `FIND count(//p)`,
 		`DOM.getSearchResults {"searchId": "none", "fromIndex": 0, "toIndex": 1}`,
 	)
+}
+
+func TestSmaller(t *testing.T) {
+	like(t, "smaller", map[string]string{"/": `<!DOCTYPE html><style>dialog,[popover]{overflow:visible}#c{container-type:inline-size;container-name:one}#s{container-type:size;height:50px;container-name:two one}#red{color:rgb(255, 0, 0)}</style><body><button id=b popovertarget=p>x</button><button id=cmd commandfor=d command=show-modal>y</button><div id=p popover>pop</div><dialog id=d>dia</dialog><div id=c><div id=in><div id=s><i id=red>r</i></div></div></div><p id=n>`},
+		`DOM.getDocument {"depth": -1, "pierce": true}`,
+		`DOM.getTopLayerElements`,
+		`DOM.getElementByRelation NODE #b {"relation": "PopoverTarget"}`,
+		`DOM.getElementByRelation NODE #cmd {"relation": "CommandFor"}`,
+		`DOM.getElementByRelation NODE #c {"relation": "PopoverTarget"}`,
+		`DOM.getElementByRelation {"nodeId": 1, "relation": "CommandFor"}`,
+		`run d.showModal()`,
+		`DOM.getTopLayerElements`,
+		`run d.close()`,
+		`DOM.getTopLayerElements`,
+		`DOM.forceShowPopover NODE #p {"enable": true}`,
+		`DOM.forceShowPopover NODE #c {"enable": true}`,
+		`run p.hidePopover()`,
+		`DOM.getTopLayerElements`,
+		`DOM.forceShowPopover NODE #p {"enable": false}`,
+		`run 0`,
+		`DOM.getTopLayerElements`,
+		`DOM.getContainerForNode NODE #red`,
+		`DOM.getContainerForNode NODE #red {"containerName": "one", "logicalAxes": "Inline"}`,
+		`DOM.getContainerForNode NODE #s {"physicalAxes": "Horizontal"}`,
+		`DOM.getContainerForNode NODE #s {"physicalAxes": "Vertical"}`,
+		`DOM.getContainerForNode NODE #c {"containerName": "none"}`,
+		`DOM.getNodesForSubtreeByStyle {"nodeId": 1, "computedStyles": [{"name": "color", "value": "rgb(255, 0, 0)"}, {"name": "container-type", "value": "size"}]}`,
+		`DOM.setInspectedNode NODE #red`,
+		`DOM.setFileInputFiles NODE #n {"files": []}`,
+	)
+}
+
+func TestQuerying(t *testing.T) {
+	page := `<!DOCTYPE html><style>#a{container:one/inline-size;width:300px}#b{container:two/size;height:80px}
+@container (width > 100px){.w{color:red}}
+@container (width > 900px){.no{color:red}}
+@container one (width > 100px){.one{color:red} @media print{.print{color:red}} @media screen{.screen{color:red}}}
+@container (height > 10px){.h{color:red}}
+@container one (width > 1px){@container two (width > 1px){.both{color:red}}}
+@container two (width > 900px), one (width > 1px){.list{color:red}}
+@container (width > 1px){.part::before{content:"x"}}
+.unit{width:10cqw}
+</style><body><div id=a class=w><p class=w>w</p><p class=no>no</p><p class=print>p</p><p class=screen>s</p><p class=part>p</p><p class=unit>u</p><p class=list>l</p><p class=w style="display:none">hidden<b class=w>in it</b></p>
+<div id=b><i class=w>w</i><i class=one>o</i><i class=h>h</i><i class=both>b</i><i class=list>l</i><i id=host class=w></i></div></div><p id=out class=w>out</p>
+<script>host.attachShadow({mode:'open'}).innerHTML='<style>@container (width > 1px){b{color:red} :host{top:0} ::slotted(u){color:red}}</style><b>s</b><slot></slot>'; host.innerHTML='<u>slotted</u>'</script>`
+	like(t, "querying", map[string]string{"/": page},
+		`DOM.getDocument {"depth": -1, "pierce": true}`,
+		`DOM.getQueryingDescendantsForContainer NODE #a`,
+		`DOM.getQueryingDescendantsForContainer NODE #b`,
+		`DOM.getQueryingDescendantsForContainer NODE #host`,
+		`DOM.getQueryingDescendantsForContainer NODE #out`,
+		`run a.setAttribute("style", "width:50px")`,
+		`DOM.getQueryingDescendantsForContainer NODE #a`,
+		`DOM.getQueryingDescendantsForContainer {"nodeId": 1}`,
+		`DOM.getQueryingDescendantsForContainer {"nodeId": 999}`,
+	)
+}
+
+func TestDetached(t *testing.T) {
+	page := `<!DOCTYPE html><body><p id=p>in</p><div id=d class=x><b>one</b><i>two</i></div><script>
+window.kept = d; d.remove(); window.made = document.createElement("section"); made.innerHTML = "<u>deep</u>"; window.deep = made.firstChild; made = null;
+(() => { const gone = document.createElement("aside"); gone.textContent = "x"; })();
+window.other = document.implementation.createHTMLDocument("t").body;</script>`
+	like(t, "detached", map[string]string{"/": page},
+		`DOM.enable`,
+		`DOM.getDocument {"depth": 0}`,
+		`DOM.getDetachedDomNodes`,
+	)
+}
+
+// What scripts let go of is not in the next list, although the client was told of it.
+func TestDetachedIsLetGo(t *testing.T) {
+	o := newOwn(t, site(t, map[string]string{"/": `<!DOCTYPE html><body><script>window.a = document.createElement("div"); window.b = document.createElement("p")</script>`})+"/")
+	o.settle(0)
+	o.do("DOM.getDocument", `{}`)
+	names := func() string {
+		return strings.Join(regexp.MustCompile(`"nodeName":"[A-Z]+"`).FindAllString(strings.Join(o.do("DOM.getDetachedDomNodes", `{}`), ""), -1), " ")
+	}
+	if got := names(); got != `"nodeName":"DIV" "nodeName":"P"` {
+		t.Errorf("first %s", got)
+	}
+	o.do("Runtime.evaluate", `{"expression":"a = null; 0"}`)
+	for range 5 {
+		if got := names(); got == `"nodeName":"P"` {
+			return
+		}
+	}
+	t.Errorf("then %s", names())
 }

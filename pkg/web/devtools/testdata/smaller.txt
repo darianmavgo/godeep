@@ -1,0 +1,580 @@
+=== DOM.getDocument {"depth": -1, "pierce": true}
+{
+ "result": {
+  "root": {
+   "backendNodeId": "B1",
+   "baseURL": "SITE/",
+   "childNodeCount": 2,
+   "children": [
+    {
+     "backendNodeId": "B2",
+     "localName": "",
+     "nodeId": 2,
+     "nodeName": "html",
+     "nodeType": 10,
+     "nodeValue": "",
+     "parentId": 1,
+     "publicId": "",
+     "systemId": ""
+    },
+    {
+     "attributes": [],
+     "backendNodeId": "B3",
+     "childNodeCount": 2,
+     "children": [
+      {
+       "attributes": [],
+       "backendNodeId": "B4",
+       "childNodeCount": 1,
+       "children": [
+        {
+         "attributes": [],
+         "backendNodeId": "B5",
+         "childNodeCount": 1,
+         "children": [
+          {
+           "backendNodeId": "B6",
+           "localName": "",
+           "nodeId": 6,
+           "nodeName": "#text",
+           "nodeType": 3,
+           "nodeValue": "dialog,[popover]{overflow:visible}#c{container-type:inline-size;container-name:one}#s{container-type:size;height:50px;container-name:two one}#red{color:rgb(255, 0, 0)}",
+           "parentId": 5
+          }
+         ],
+         "localName": "style",
+         "nodeId": 5,
+         "nodeName": "STYLE",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 4
+        }
+       ],
+       "localName": "head",
+       "nodeId": 4,
+       "nodeName": "HEAD",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 3
+      },
+      {
+       "attributes": [],
+       "backendNodeId": "B7",
+       "childNodeCount": 6,
+       "children": [
+        {
+         "attributes": [
+          "id",
+          "b",
+          "popovertarget",
+          "p"
+         ],
+         "backendNodeId": "B8",
+         "childNodeCount": 1,
+         "children": [
+          {
+           "backendNodeId": "B9",
+           "localName": "",
+           "nodeId": 9,
+           "nodeName": "#text",
+           "nodeType": 3,
+           "nodeValue": "x",
+           "parentId": 8
+          }
+         ],
+         "localName": "button",
+         "nodeId": 8,
+         "nodeName": "BUTTON",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 7
+        },
+        {
+         "attributes": [
+          "id",
+          "cmd",
+          "commandfor",
+          "d",
+          "command",
+          "show-modal"
+         ],
+         "backendNodeId": "B10",
+         "childNodeCount": 1,
+         "children": [
+          {
+           "backendNodeId": "B11",
+           "localName": "",
+           "nodeId": 11,
+           "nodeName": "#text",
+           "nodeType": 3,
+           "nodeValue": "y",
+           "parentId": 10
+          }
+         ],
+         "localName": "button",
+         "nodeId": 10,
+         "nodeName": "BUTTON",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 7
+        },
+        {
+         "attributes": [
+          "id",
+          "p",
+          "popover",
+          ""
+         ],
+         "backendNodeId": "B12",
+         "childNodeCount": 1,
+         "children": [
+          {
+           "backendNodeId": "B13",
+           "localName": "",
+           "nodeId": 13,
+           "nodeName": "#text",
+           "nodeType": 3,
+           "nodeValue": "pop",
+           "parentId": 12
+          }
+         ],
+         "localName": "div",
+         "nodeId": 12,
+         "nodeName": "DIV",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 7
+        },
+        {
+         "attributes": [
+          "id",
+          "d"
+         ],
+         "backendNodeId": "B14",
+         "childNodeCount": 1,
+         "children": [
+          {
+           "backendNodeId": "B15",
+           "localName": "",
+           "nodeId": 15,
+           "nodeName": "#text",
+           "nodeType": 3,
+           "nodeValue": "dia",
+           "parentId": 14
+          }
+         ],
+         "localName": "dialog",
+         "nodeId": 14,
+         "nodeName": "DIALOG",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 7
+        },
+        {
+         "attributes": [
+          "id",
+          "c"
+         ],
+         "backendNodeId": "B16",
+         "childNodeCount": 1,
+         "children": [
+          {
+           "attributes": [
+            "id",
+            "in"
+           ],
+           "backendNodeId": "B17",
+           "childNodeCount": 1,
+           "children": [
+            {
+             "attributes": [
+              "id",
+              "s"
+             ],
+             "backendNodeId": "B18",
+             "childNodeCount": 1,
+             "children": [
+              {
+               "attributes": [
+                "id",
+                "red"
+               ],
+               "backendNodeId": "B19",
+               "childNodeCount": 1,
+               "children": [
+                {
+                 "backendNodeId": "B20",
+                 "localName": "",
+                 "nodeId": 20,
+                 "nodeName": "#text",
+                 "nodeType": 3,
+                 "nodeValue": "r",
+                 "parentId": 19
+                }
+               ],
+               "localName": "i",
+               "nodeId": 19,
+               "nodeName": "I",
+               "nodeType": 1,
+               "nodeValue": "",
+               "parentId": 18
+              }
+             ],
+             "localName": "div",
+             "nodeId": 18,
+             "nodeName": "DIV",
+             "nodeType": 1,
+             "nodeValue": "",
+             "parentId": 17
+            }
+           ],
+           "localName": "div",
+           "nodeId": 17,
+           "nodeName": "DIV",
+           "nodeType": 1,
+           "nodeValue": "",
+           "parentId": 16
+          }
+         ],
+         "localName": "div",
+         "nodeId": 16,
+         "nodeName": "DIV",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 7
+        },
+        {
+         "attributes": [
+          "id",
+          "n"
+         ],
+         "backendNodeId": "B21",
+         "childNodeCount": 0,
+         "children": [],
+         "localName": "p",
+         "nodeId": 21,
+         "nodeName": "P",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 7
+        }
+       ],
+       "localName": "body",
+       "nodeId": 7,
+       "nodeName": "BODY",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 3
+      }
+     ],
+     "frameId": "F1",
+     "localName": "html",
+     "nodeId": 3,
+     "nodeName": "HTML",
+     "nodeType": 1,
+     "nodeValue": "",
+     "parentId": 1
+    }
+   ],
+   "compatibilityMode": "NoQuirksMode",
+   "documentURL": "SITE/",
+   "localName": "",
+   "nodeId": 1,
+   "nodeName": "#document",
+   "nodeType": 9,
+   "nodeValue": "",
+   "xmlVersion": ""
+  }
+ }
+}
+=== DOM.getTopLayerElements
+{
+ "result": {
+  "nodeIds": []
+ }
+}
+=== DOM.getElementByRelation NODE #b {"relation": "PopoverTarget"}
+{
+ "result": {
+  "nodeId": 8
+ }
+}
+{
+ "result": {
+  "nodeId": 12
+ }
+}
+=== DOM.getElementByRelation NODE #cmd {"relation": "CommandFor"}
+{
+ "result": {
+  "nodeId": 10
+ }
+}
+{
+ "result": {
+  "nodeId": 14
+ }
+}
+=== DOM.getElementByRelation NODE #c {"relation": "PopoverTarget"}
+{
+ "result": {
+  "nodeId": 16
+ }
+}
+{
+ "result": {
+  "nodeId": 0
+ }
+}
+=== DOM.getElementByRelation {"nodeId": 1, "relation": "CommandFor"}
+{
+ "result": {
+  "nodeId": 0
+ }
+}
+=== run d.showModal()
+{
+ "method": "DOM.topLayerElementsUpdated",
+ "params": {}
+}
+{
+ "method": "DOM.attributeModified",
+ "params": {
+  "name": "open",
+  "nodeId": 14,
+  "value": ""
+ }
+}
+{
+ "method": "DOM.topLayerElementsUpdated",
+ "params": {}
+}
+{
+ "method": "DOM.pseudoElementAdded",
+ "params": {
+  "parentId": 14,
+  "pseudoElement": {
+   "attributes": [],
+   "backendNodeId": "B22",
+   "childNodeCount": 0,
+   "localName": "::backdrop",
+   "nodeId": 22,
+   "nodeName": "::backdrop",
+   "nodeType": 1,
+   "nodeValue": "",
+   "pseudoType": "backdrop"
+  }
+ }
+}
+=== DOM.getTopLayerElements
+{
+ "result": {
+  "nodeIds": [
+   22,
+   14
+  ]
+ }
+}
+=== run d.close()
+{
+ "method": "DOM.attributeRemoved",
+ "params": {
+  "name": "open",
+  "nodeId": 14
+ }
+}
+{
+ "method": "DOM.pseudoElementRemoved",
+ "params": {
+  "parentId": 14,
+  "pseudoElementId": 22
+ }
+}
+{
+ "method": "DOM.topLayerElementsUpdated",
+ "params": {}
+}
+{
+ "method": "DOM.topLayerElementsUpdated",
+ "params": {}
+}
+=== DOM.getTopLayerElements
+{
+ "result": {
+  "nodeIds": []
+ }
+}
+=== DOM.forceShowPopover NODE #p {"enable": true}
+{
+ "result": {
+  "nodeId": 12
+ }
+}
+{
+ "method": "DOM.topLayerElementsUpdated",
+ "params": {}
+}
+{
+ "method": "DOM.topLayerElementsUpdated",
+ "params": {}
+}
+{
+ "method": "DOM.pseudoElementAdded",
+ "params": {
+  "parentId": 12,
+  "pseudoElement": {
+   "attributes": [],
+   "backendNodeId": "B23",
+   "childNodeCount": 0,
+   "localName": "::backdrop",
+   "nodeId": 23,
+   "nodeName": "::backdrop",
+   "nodeType": 1,
+   "nodeValue": "",
+   "pseudoType": "backdrop"
+  }
+ }
+}
+{
+ "result": {
+  "nodeIds": []
+ }
+}
+=== DOM.forceShowPopover NODE #c {"enable": true}
+{
+ "result": {
+  "nodeId": 16
+ }
+}
+{
+ "error": {
+  "code": -32000,
+  "message": "node is not a popover"
+ }
+}
+=== run p.hidePopover()
+=== DOM.getTopLayerElements
+{
+ "result": {
+  "nodeIds": [
+   23,
+   12
+  ]
+ }
+}
+=== DOM.forceShowPopover NODE #p {"enable": false}
+{
+ "result": {
+  "nodeId": 12
+ }
+}
+{
+ "method": "DOM.topLayerElementsUpdated",
+ "params": {}
+}
+{
+ "method": "DOM.topLayerElementsUpdated",
+ "params": {}
+}
+{
+ "result": {
+  "nodeIds": [
+   12
+  ]
+ }
+}
+=== run 0
+{
+ "method": "DOM.pseudoElementRemoved",
+ "params": {
+  "parentId": 12,
+  "pseudoElementId": 23
+ }
+}
+=== DOM.getTopLayerElements
+{
+ "result": {
+  "nodeIds": []
+ }
+}
+=== DOM.getContainerForNode NODE #red
+{
+ "result": {
+  "nodeId": 19
+ }
+}
+{
+ "result": {
+  "nodeId": 18
+ }
+}
+=== DOM.getContainerForNode NODE #red {"containerName": "one", "logicalAxes": "Inline"}
+{
+ "result": {
+  "nodeId": 19
+ }
+}
+{
+ "result": {
+  "nodeId": 18
+ }
+}
+=== DOM.getContainerForNode NODE #s {"physicalAxes": "Horizontal"}
+{
+ "result": {
+  "nodeId": 18
+ }
+}
+{
+ "result": {
+  "nodeId": 16
+ }
+}
+=== DOM.getContainerForNode NODE #s {"physicalAxes": "Vertical"}
+{
+ "result": {
+  "nodeId": 18
+ }
+}
+{
+ "result": {}
+}
+=== DOM.getContainerForNode NODE #c {"containerName": "none"}
+{
+ "result": {
+  "nodeId": 16
+ }
+}
+{
+ "result": {}
+}
+=== DOM.getNodesForSubtreeByStyle {"nodeId": 1, "computedStyles": [{"name": "color", "value": "rgb(255, 0, 0)"}, {"name": "container-type", "value": "size"}]}
+{
+ "result": {
+  "nodeIds": [
+   18,
+   19
+  ]
+ }
+}
+=== DOM.setInspectedNode NODE #red
+{
+ "result": {
+  "nodeId": 19
+ }
+}
+{
+ "result": {}
+}
+=== DOM.setFileInputFiles NODE #n {"files": []}
+{
+ "result": {
+  "nodeId": 21
+ }
+}
+{
+ "error": {
+  "code": -32000,
+  "message": "Node is not a file input element"
+ }
+}

@@ -499,10 +499,8 @@ func (in *Inspector) Asks(n, container *dom.Node) bool {
 	for _, m := range own {
 		for i := range m.Rule.sels {
 			for _, q := range m.Rule.sels[i].r.In {
-				for _, q := range append([]containerQuery{q}, q.or...) {
-					if of, _ := containerFor(n.Above(), &q); of == container {
-						return true
-					}
+				if of, _ := containerFor(n.Above(), &q); of == container { // of a list Chromium takes the first
+					return true
 				}
 			}
 		}
