@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"godeep/drivers/apple/sleep"
 	"godeep/drivers/apple/smc"
 	"godeep/kernel/proc"
 )
@@ -524,10 +525,11 @@ const batteryUsage = `usage: battery                              the battery an
        battery mode [battery|charger] low|auto|high
        battery screen [battery|charger] MINUTES|never
        battery lid sleep|nothing            what closing the lid does
-       battery sleep                        screen and keyboard light off now`
+       battery sleep                        screen and keyboard light off now
+       battery s2r probe|deep [--force]     inspect or attempt opt-in t6000 deep sleep`
 
 func init() {
-	builtins["battery"] = builtin{"battery [limit 80|100 | mode [battery|charger] low|auto|high | screen [battery|charger] MINUTES|never | lid sleep|nothing | sleep]: the battery, its charge limit, the power modes, and when the screen goes off", batteryCmd}
+	builtins["battery"] = builtin{"battery [limit 80|100 | mode [battery|charger] low|auto|high | screen [battery|charger] MINUTES|never | lid sleep|nothing | sleep | s2r probe|deep]: the battery, its charge limit, power modes, screen off, and opt-in S2R", batteryCmd}
 	builtins["caffeinate"] = builtin{"caffeinate [MINUTES]: keep the screen on until ^C, or for MINUTES", caffeinate}
 }
 
@@ -593,6 +595,40 @@ func (e *energyPref) set(args []string) error {
 }
 
 func batteryCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
+	if len(args) >= 1 && args[0] == "s2r" {
+		type s2rCtl interface {
+			Preflight() sleep.PreflightReport
+			EnterDeepSleep(ctx context.Context, force bool) error
+		}
+		sc, ok := find[s2rCtl](env)
+		if !ok {
+			return errors.New("battery s2r: no t6000 sleep controller on this machine")
+		}
+		sub := "probe"
+		if len(args) >= 2 {
+			sub = args[1]
+		}
+		switch sub {
+		case "probe", "status":
+			r := sc.Preflight()
+			fmt.Fprintf(env.out(), "t6000 S2R: enabled=%v ready=%v hooks=%v\n", r.Enabled, r.Ready, r.Hooks)
+			fmt.Fprintf(env.out(), "  pmgr=%#x pmgr-east=%#x pmgr-mini=%#x mcc=%#x wdt=%#x aic=%#x smc=%#x\n",
+				r.PMGR, r.PMGREast, r.PMGRMini, r.MCC, r.WDT, r.AIC, r.SMC)
+			if len(r.Missing) > 0 {
+				fmt.Fprintf(env.out(), "  missing: %s\n", strings.Join(r.Missing, ", "))
+			}
+			fmt.Fprintf(env.out(), "  note: %s\n", r.Warning)
+			return nil
+		case "deep":
+			force := len(args) == 3 && (args[2] == "--force" || args[2] == "-force")
+			if len(args) > 3 || (len(args) == 3 && !force) {
+				return errors.New(batteryUsage)
+			}
+			return sc.EnterDeepSleep(ctx, force)
+		default:
+			return errors.New(batteryUsage)
+		}
+	}
 	if len(args) == 1 && args[0] == "sleep" {
 		sleepAsked.Store(true)
 		return nil

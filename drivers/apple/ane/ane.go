@@ -22,6 +22,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"godeep/drivers/apple/dart"
@@ -69,21 +70,28 @@ func ConfigFromFDT(n *fdt.Node) (Config, error) {
 }
 
 // Engine is the Neural Engine after its task manager has been enabled.
-// Runs are not counted: this driver does not submit tasks.
 type Engine struct {
-	regs       mmio.Regs
-	regBase    uint64
-	dartAddr   uint64
-	dartStream int
-	dmaSize    uint64
-	powerNames []string
-	tqEnBefore uint32
-	tqEnAfter  uint32
-	status     uint32
-	err1       uint32
-	err2       uint32
-	err3       uint32
-	dartRegs   mmio.Regs
+	mu          sync.Mutex
+	regs        mmio.Regs
+	regBase     uint64
+	dartAddr    uint64
+	dartStream  int
+	dmaSize     uint64
+	alloc       *dma.Allocator
+	powerNames  []string
+	tqEnBefore  uint32
+	tqEnAfter   uint32
+	status      uint32
+	err1        uint32
+	err2        uint32
+	err3        uint32
+	dartRegs    mmio.Regs
+	submitted   uint64
+	completed   uint64
+	aborts      uint64
+	lastTMST    uint32
+	wedged      bool
+	wedgeReason string
 }
 
 // QueueSnap holds live register readbacks for one hardware ANE task queue.
@@ -180,8 +188,12 @@ func (e *Engine) SelfTest(ctx context.Context) (string, error) {
 	return checkTaskManager(tqEn, status, err1, err2, err3, e.dartRegs != nil, dartFault)
 }
 
-// Devices reports the registers the enable path actually read.
+// Devices reports the registers the enable path actually read and submission stats.
 func (e *Engine) Devices() []string {
+	e.mu.Lock()
+	sub, comp, aborts, tmst := e.submitted, e.completed, e.aborts, e.lastTMST
+	wedged, reason := e.wedged, e.wedgeReason
+	e.mu.Unlock()
 	bit := "bit 12 set"
 	if e.tqEnAfter&tqEnEnable == 0 {
 		bit = "bit 12 clear after the write"
@@ -190,9 +202,16 @@ func (e *Engine) Devices() []string {
 	if e.status&tmIdle != 0 {
 		idle = " idle"
 	}
+	state := fmt.Sprintf("submitted %d, completed %d, aborts %d", sub, comp, aborts)
+	if tmst != 0 {
+		state += fmt.Sprintf(", lastTMST %#x", tmst)
+	}
+	if wedged {
+		state += "; WEDGED: " + reason
+	}
 	out := []string{fmt.Sprintf(
-		"Apple Neural Engine: TM_TQ_EN %#x -> %#x (%s), TM_STATUS %#x%s, TM_ERROR %#x %#x %#x; no task submitted",
-		e.tqEnBefore, e.tqEnAfter, bit, e.status, idle, e.err1, e.err2, e.err3)}
+		"Apple Neural Engine: TM_TQ_EN %#x -> %#x (%s), TM_STATUS %#x%s, TM_ERROR %#x %#x %#x; %s",
+		e.tqEnBefore, e.tqEnAfter, bit, e.status, idle, e.err1, e.err2, e.err3, state)}
 	if e.dartRegs != nil {
 		if f := dart.Fault(e.dartRegs); f != "" {
 			out = append(out, "DART fault: "+f)
@@ -285,6 +304,7 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs) dev.Driver {
 		if cfg.DART != 0 && d.DMA != nil {
 			_, dmaSize := d.DMA.Region()
 			eng.dmaSize = uint64(dmaSize)
+			eng.alloc = d.DMA.Translated(IOVABase)
 			dartRegs, free, err := attachDART(d, regs, cfg, d.DMA)
 			if err != nil {
 				return err

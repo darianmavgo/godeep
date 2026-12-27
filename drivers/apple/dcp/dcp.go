@@ -101,6 +101,20 @@ func (s *Status) SetBrightness(ctx context.Context, nits int) (int, error) {
 // Brightness is the panel's brightness in nits (0: unknown).
 func (s *Status) Brightness() int { return s.disp.Brightness() }
 
+// SetVRR toggles ProMotion adaptive sync (VRR) on the display.
+func (s *Status) SetVRR(ctx context.Context, on bool) error { return s.disp.SetVRR(ctx, on) }
+
+// VRR reports adaptive sync state and its Hz range.
+func (s *Status) VRR() (enabled bool, lowHz, highHz float64) { return s.disp.VRR() }
+
+// SetEDR requests an EDR headroom x1000 (1000 = SDR white).
+func (s *Status) SetEDR(ctx context.Context, headroom uint32) error {
+	return s.disp.SetEDR(ctx, headroom)
+}
+
+// EDRCeiling reports the panel's EDR headroom ceiling x1000 (0: SDR only).
+func (s *Status) EDRCeiling() uint32 { return s.disp.EDRCeiling() }
+
 // SetPowerState powers the internal display panel off (false) or back on (true)
 // via IOMFB's set_power_state.
 func (s *Status) SetPowerState(ctx context.Context, on bool) error {

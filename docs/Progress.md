@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1259 capabilities of 175 drivers and subsystems: 281 confirmed native, 10 seen on Parallels.
+1264 capabilities of 176 drivers and subsystems: 281 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -463,6 +463,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | Neural Engine | 2026-11-29 22:52 | n/a |  | Added Engine.SelfTest (re-reads TM_TQ_EN, TM_STATUS, TM_ERROR1..3, and DART fault state via checkTaskManager), selftest TestANE, and check-native-link NPU subtest. Host TestCheckTaskManager/TestEnableWrites pass (-race x50). Task submission is not yet implemented; not tested on native Mac yet; needs deploy+reboot & godev check-native-link. |
 | TM_IS_FINE & live Snapshot | 2026-12-26 15:46 |  |  | Recognized t6000 TM_IS_FINE (0x22222222/0x22222222/0x2222) as healthy in SelfTest and added live Engine.Snapshot() reading Task Manager, all 8 Task Queues, and DART IOMMU state; 50x unit tests pass |
+| task submission, event drain, DART-safe polling, abort | 2026-12-26 20:22 | n/a |  | Added submit.go (Request/Result, enqueueWrites/pushWrites/abortCleanupWrites, AllocDMA, DART-latch-first polling, clean TM_ABORT + wedged guard) matching Aurora ane_tm.c; 50x host tests, nofakes, vet, and applem1 image build pass; not tested against real M1 Pro yet; needs native boot |
 
 ## `drivers/apple/ans`
 
@@ -513,6 +514,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | H.264 encoding | 2026-12-16 20:08 | n/a | 2026-12-16 20:20 | TestAVE passed: three videos (640x480 Main, 1920x1080 High, 704x496 Baseline) byte-identical to what the same encoder writes under Linux; 1080p at 211 a second with the PMP asked for memory speed while the encoder is on (106 without; Linux 188 with the same pictures). Constant quality, key and P pictures; no HEVC, B pictures or bit rates; widths are multiples of 64. Nothing uses it yet but the test. |
 | bit rate control | 2026-12-17 16:07 |  |  | The firmware's own rate control works natively (2026-12-17 17:10): mode 1 at 8 Mbit/s brought 1080p pictures from 44 to 14 KB in 2 s. rate.go (a QP for each picture) doesn't work: the firmware ignores it. Not used by the recorder yet. |
 | cheap P pictures | 2026-12-17 16:07 |  | 2026-12-17 17:20 | Thrifty (Start 0xffa4 = 0x100): the recorder's 5 s 1080p30 film came to 4.3 Mbit/s natively (31 before); on saved camera film 6.9 Mbit/s at 40.6 dB vs 33 at 40.9. TestAVE still matches Linux. Nobody has watched fast movement with it yet. |
+| firmware rate control and HEVC encode (6070.11.1) | 2026-12-26 20:22 | n/a |  | Enabled 6070.11.1 firmware RC (0xff50=1, 0xff30=bitrate, QP bounds), Video.ForceKeyFrame, full HEVC Main startHEVC/processHEVC (cmd 5/8, 0x32dc8/0x6838), and screenrecord -bitrate/-hevc flags; H.264 constant-QP remains byte-identical to TestCommandsMatchLinux; 50x host tests, nofakes, vet, and applem1 build pass; not tested against real M1 Pro yet |
 | restart after stuck firmware | 2026-12-17 16:55 |  | 2026-12-17 16:55 | TestEncoderWords: stuck or refused 17 times, restarted each time, 2260 videos in that boot. At most 3 times in a row. |
 
 ## `drivers/apple/cd321x`
@@ -542,6 +544,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| EDR/HDR policy, ProMotion VRR, cold-boot retry, USB-C DP (dcpext1) | 2026-12-26 20:22 | n/a |  | Added iomfb/edr.go (EDR ceiling/target/ramp, ProMotion VRRFloor, AdaptiveSyncReq), surface XferFunc/Colorspace & Mode HDR/VRR fields, Panel.EDRCeiling, afterTimeout=3s + 50ms PMP settle + single internal dcp0 no-HELLO retry (godeep.nodcpretry), and lazy USBCDP driver (dcpext1, dwc3 DP Alt-Mode hook, CD321x DPStatus); 50x host tests incl. j316s-linux.dtb, nofakes, vet, and applem1 build pass; not tested against real M1 Pro yet |
 | HDMI monitor as a display of its own | 2026-12-16 20:45 |  | 2026-12-17 17:38 | TestHDMI: 60 frames of its own, 60 shown, slowest present 150 us, on the 1920x1080 ViewSonic. TestHDMISound passed on it too. |
 | HDMI monitor that drops and comes back | 2026-12-16 14:05 | n/a | 2026-12-16 14:16 | TestHDMI passed on the 1920x1080 monitor that drops its link a few seconds after its first picture: on try 2, after the drop, 60 frames at 60.0 Hz and 61 of 120 panel frames mirrored. No picture for about 2 s while it comes back. Nobody has looked at the picture yet. |
 | HDMI port (external display) | 2026-12-16 10:45 | n/a | 2026-12-16 11:03 | Boot 23, TestHDMI: 2560x1440@59.95 set, link 4 lanes at 5400 MHz, 60 frames at 60.0 Hz. Nobody has looked at the picture yet. Left: the desktop on it, hotplug after boot, the converter's service pulses (HBR3 modes). |
@@ -674,6 +677,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | HDMI audio | 2026-12-16 14:05 | n/a | 2026-12-16 14:05 | TestHDMISound passed in 3 boots (14:05, 14:13, 2026-12-16 14:16): all bytes reported sent, 48273 Hz measured. Nobody has listened yet. In the player it is the output named HDMI (that path not run yet). |
 | SIO RTKit, shared buffer | 2026-11-29 22:01 | n/a | 2026-12-07 20:24 | SIO protocol v9. |
+
+## `drivers/apple/sleep`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| opt-in t6000 S2R deep sleep framework | 2026-12-26 20:22 | n/a |  | Added drivers/apple/sleep (t6000 constants from MIT sleep-t6000.h, ConfigFromFDT, Preflight, suspend/resume hooks, safety-gated EnterDeepSleep refusing without godeep.s2r or explicit sleep regs), wired into board/applem1 and battery s2r probe\|deep; 50x host tests incl. j316s-linux.dtb, nofakes, vet, and applem1 build pass; commit gated on upstream t6000 suspend-watchdog fix |
 
 ## `drivers/apple/smc`
 
@@ -820,6 +829,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | USB4 tunnels | 2026-12-03 08:38 | n/a |  |  |
+| connection manager, hop allocation, tunnels, hotplug | 2026-12-26 20:22 | n/a |  | Added usb4/cm.go (Enumerate, AllocHop/FreeHop, ActivateTunnel/DeactivateTunnel, AutoPair PCIe/USB3/DP, HandleHotplug, Summary) + PathEntry/Route helpers + CD321x DPStatus; wired into acio with optional NHI RX0 IRQ wakeup and added acio/pciec.go config parser verified against j316s-linux.dtb; 50x host tests, nofakes, vet, and applem1 build pass; not tested against real USB4/TB4 cable yet |
 
 ## `drivers/virtio/gpu`
 
