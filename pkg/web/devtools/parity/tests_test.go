@@ -121,6 +121,8 @@ func tests(t *testing.T) (root string, list []string) {
 	return root, list
 }
 
+var served = map[string]string{} // where the servers really are, by where they seem to be
+
 // serve gives out http/tests where the tests look for it. PHP doesn't run.
 func serve(t *testing.T, root string) {
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -141,18 +143,20 @@ func serve(t *testing.T, root string) {
 		http.ServeFile(w, r, name)
 	})
 	for _, at := range []string{"127.0.0.1:8000", "127.0.0.1:8443"} {
+		name := at
+		if os.Getenv("DEVTOOLS_RUN") == "" { // Gomium finds them at any port, so that several can run
+			at = "127.0.0.1:0"
+		}
 		l, err := net.Listen("tcp4", at)
 		if err != nil {
 			t.Fatal(err)
 		}
+		served[name] = l.Addr().String()
 		s := &httptest.Server{Listener: l, Config: &http.Server{Handler: h}}
-		if s.Start(); strings.HasSuffix(at, "8443") {
-			s.Close()
-			if l, err = net.Listen("tcp4", at); err != nil {
-				t.Fatal(err)
-			}
-			s = &httptest.Server{Listener: l, Config: &http.Server{Handler: h}}
+		if strings.HasSuffix(name, "8443") {
 			s.StartTLS()
+		} else {
+			s.Start()
 		}
 		t.Cleanup(s.Close)
 	}
@@ -166,8 +170,11 @@ func fetcher(t *testing.T) *fetch.Fetcher {
 	f := &fetch.Fetcher{Cookies: cookies.NewCookieJar(), TLS: &tls.Config{InsecureSkipVerify: true}}
 	f.Dial = func(ctx context.Context, network, at string) (net.Conn, error) {
 		var d net.Dialer
-		if host, port, _ := net.SplitHostPort(at); strings.HasSuffix(host, ".test") {
+		if host, port, _ := net.SplitHostPort(at); strings.HasSuffix(host, ".test") || host == "localhost" {
 			at = "127.0.0.1:" + port
+		}
+		if real := served[at]; real != "" {
+			at = real
 		}
 		return d.DialContext(ctx, network, at)
 	}
