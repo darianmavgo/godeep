@@ -373,8 +373,8 @@
       mayCache(this);
       if (!arguments.length) throw badArgs("CacheStorage", "match", 1, 0);
       const o = options ?? {}, req = requestOf(request);
-      for (const name of o.cacheName !== undefined ? [String(o.cacheName)] : JSON.parse(cacheOp("names"))) {
-        const id = cacheOp("find", name), l = id ? find(id, req, o) : [];
+      for (const name of o.cacheName !== undefined ? [String(o.cacheName)] : JSON.parse(cacheOpOf(this, "names"))) {
+        const id = cacheOpOf(this, "find", name), l = id ? find(id, req, o) : [];
         if (l.length) return stored(id, l[0]);
       }
       return undefined;
@@ -382,32 +382,35 @@
     async has(name) {
       mayCache(this);
       if (!arguments.length) throw badArgs("CacheStorage", "has", 1, 0);
-      return !!cacheOp("find", String(name));
+      return !!cacheOpOf(this, "find", String(name));
     }
     async open(name) {
       mayCache(this);
       if (!arguments.length) throw badArgs("CacheStorage", "open", 1, 0);
-      const id = cacheOp("open", String(name)), c = build(Cache);
+      const id = cacheOpOf(this, "open", String(name)), c = build(Cache);
       facts.set(c, { id });
       return c;
     }
     async delete(name) {
       mayCache(this);
       if (!arguments.length) throw badArgs("CacheStorage", "delete", 1, 0);
-      return !!cacheOp("drop", String(name));
+      return !!cacheOpOf(this, "drop", String(name));
     }
-    async keys() { mayCache(this); return JSON.parse(cacheOp("names")); }
+    async keys() { mayCache(this); return JSON.parse(cacheOpOf(this, "names")); }
   }
-  const caches = build(CacheStorage);
+  const caches = build(CacheStorage), bucketed = new WeakMap();
+  // cacheOpOf asks for the caches of the bucket that s is of, if it is of one.
+  const cacheOpOf = (s, op, ...a) => (bucketed.has(s) ? __host("inBucket", bucketed.get(s), "sw", "cache", op, ...a) : cacheOp(op, ...a));
+  _int.__bucketCaches = (bucket) => { const s = build(CacheStorage); bucketed.set(s, bucket); mayCache(s); return s; }; // for 50_buckets.js
   const mayCache = (o) => {
-    if (o !== caches) throw new TypeError("Illegal invocation");
+    if (o !== caches && !bucketed.has(o)) throw new TypeError("Illegal invocation");
     if (!cacheOp("may")) throw new DOMException("An attempt was made to break through the security policy of the user agent.", "SecurityError");
   };
   idl(Cache, "Cache");
   idl(CacheStorage, "CacheStorage");
   Object.defineProperty(g, "caches", { get() { return caches; }, enumerable: true, configurable: true });
 
-  _int.__tools = { b64ToBytes, bytesToB64, idl, badArgs }; // for 46_live.js
+  _int.__tools = { b64ToBytes, bytesToB64, idl, badArgs }; // for 46_live.js and 50_buckets.js
 
   // ---- Inside a service worker ----------------------------------------------------
   define(_int, "__serviceScope", () => {

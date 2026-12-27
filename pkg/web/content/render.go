@@ -560,6 +560,7 @@ type Page struct {
 	idb                                   *idb.Hub     // what indexedDB asks, see idbHub
 	charset                               string       // the document's encoding, "" for UTF-8
 	idbWaits                              map[int]bool // transactions that have not started
+	bucket                                string       // see EnterBucket
 	workers                               map[int]*worker
 	lastWorker                            int
 	self                                  *worker             // that this page is the inside of

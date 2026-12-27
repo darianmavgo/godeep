@@ -657,7 +657,7 @@
     "Lock LockManager MediaCapabilities MediaSource MediaSourceHandle MessageChannel MessageEvent MessagePort NetworkInformation Notification OffscreenCanvas OffscreenCanvasRenderingContext2D Path2D " +
     "Performance PerformanceEntry PerformanceMark PerformanceMeasure PerformanceObserver PerformanceObserverEntryList PerformanceResourceTiming PerformanceServerTiming Permissions PermissionStatus ProgressEvent PromiseRejectionEvent QuotaExceededError " +
     "ReadableByteStreamController ReadableStream ReadableStreamBYOBReader ReadableStreamBYOBRequest ReadableStreamDefaultController ReadableStreamDefaultReader ReportBody ReportingObserver Request Response " +
-    "Scheduler SecurityPolicyViolationEvent NavigationPreloadManager ServiceWorker ServiceWorkerContainer ServiceWorkerRegistration SourceBuffer SourceBufferList StorageManager SubtleCrypto TaskController TaskPriorityChangeEvent TaskSignal TextDecoder TextDecoderStream TextEncoder TextEncoderStream TextMetrics " +
+    "Scheduler SecurityPolicyViolationEvent NavigationPreloadManager ServiceWorker ServiceWorkerContainer ServiceWorkerRegistration SourceBuffer SourceBufferList StorageBucket StorageBucketManager StorageManager SubtleCrypto TaskController TaskPriorityChangeEvent TaskSignal TextDecoder TextDecoderStream TextEncoder TextEncoderStream TextMetrics " +
     "TransformStream TransformStreamDefaultController TrustedHTML TrustedScript TrustedScriptURL TrustedTypePolicy TrustedTypePolicyFactory URL URLPattern URLSearchParams UserActivation VideoColorSpace VideoDecoder VideoEncoder VideoFrame EncodedVideoChunk EncodedAudioChunk AudioData AudioDecoder AudioEncoder " +
     "WebAssembly WebGL2RenderingContext WebGLRenderingContext WebSocket WebTransport Worker WritableStream WritableStreamDefaultController WritableStreamDefaultWriter " +
     "XMLHttpRequest XMLHttpRequestEventTarget XMLHttpRequestUpload Intl").split(" "));
@@ -665,7 +665,7 @@
   const notInService = new Set("XMLHttpRequest XMLHttpRequestEventTarget XMLHttpRequestUpload Worker SharedWorker ServiceWorkerContainer FileSystemSyncAccessHandle MediaSource MediaSourceHandle SourceBuffer SourceBufferList Notification requestAnimationFrame cancelAnimationFrame".split(" "));
   // What is only in dedicated ones.
   const onlyDedicated = new Set(["MediaSource", "MediaSourceHandle", "SourceBuffer", "SourceBufferList"]);
-  const inNavigator = ["appCodeName", "appName", "appVersion", "platform", "product", "userAgent", "userAgentData", "language", "languages", "onLine", "hardwareConcurrency", "deviceMemory", "locks", "storage", "mediaCapabilities", "permissions", "connection", "gpu"];
+  const inNavigator = ["appCodeName", "appName", "appVersion", "platform", "product", "userAgent", "userAgentData", "language", "languages", "onLine", "hardwareConcurrency", "deviceMemory", "locks", "storage", "storageBuckets", "mediaCapabilities", "permissions", "connection", "gpu"];
   // What an AudioWorklet has besides the language.
   const inWorklets = new Set("ByteLengthQueuingStrategy CountQueuingStrategy Event EventTarget MessageEvent MessagePort QuotaExceededError ReadableByteStreamController ReadableStream ReadableStreamBYOBReader ReadableStreamBYOBRequest ReadableStreamDefaultController ReadableStreamDefaultReader TransformStream TransformStreamDefaultController UserActivation WebAssembly WritableStream WritableStreamDefaultController WritableStreamDefaultWriter console".split(" "));
   const illegalClass = (n, parent) => {
@@ -716,6 +716,7 @@
     }
     Reflect.deleteProperty(g, Symbol.toStringTag);
     for (const k of ["timing", "navigation", "memory", "eventCounts", "interactionCount"]) delete g.Performance.prototype[k];
+    for (const C of [g.StorageManager, g.StorageBucket]) if (C) delete C.prototype.persist; // which only windows have
     const WorkerGlobalScope = illegal("WorkerGlobalScope", EventTarget), Scope = illegal(Kind, WorkerGlobalScope);
     const WorkerLocation = illegal("WorkerLocation"), WorkerNavigator = illegal("WorkerNavigator");
     for (const [n, C] of Object.entries({ WorkerGlobalScope, [Kind]: Scope, WorkerLocation, WorkerNavigator })) define(g, n, C);

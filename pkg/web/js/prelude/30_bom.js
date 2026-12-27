@@ -5499,7 +5499,7 @@
       login: { setStatus() { return Promise.resolve(); } },
       managed: Object.assign(new EventTarget(), { getManagedConfiguration() { return Promise.resolve({}); } }),
       presentation: { defaultRequest: null, receiver: null },
-      storageBuckets: { open() { return Promise.reject(new DOMException("Not supported", "NotSupportedError")); }, keys() { return Promise.resolve([]); }, delete() { return Promise.resolve(); } },
+      storageBuckets: _int.__buckets = {}, // 50_buckets.js
       windowControlsOverlay: Object.assign(new EventTarget(), { visible: false, getTitlebarAreaRect() { return new DOMRect(); }, ongeometrychange: null }),
       webkitPersistentStorage: { queryUsageAndQuota(cb) { if (cb) cb(0, 0); }, requestQuota(_n, cb) { if (cb) cb(0); } },
       webkitTemporaryStorage: { queryUsageAndQuota(cb) { if (cb) cb(0, 0); }, requestQuota(_n, cb) { if (cb) cb(0); } },

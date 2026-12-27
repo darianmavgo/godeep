@@ -3013,6 +3013,10 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "idb":
 		return p.idbHost(a[1:]), nil
+	case "buckets":
+		return p.bucketHost(a[1:]), nil
+	case "inBucket":
+		return p.scriptInBucket(a[1:])
 	case "storageList":
 		b, _ := json.Marshal(p.LocalStorageSnapshot())
 		return string(b), nil

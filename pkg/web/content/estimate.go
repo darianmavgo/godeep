@@ -48,8 +48,22 @@ func (p *Page) storageUsage() string {
 // SiteUsage is what a site keeps in p's profile, by its storage key as Chromium writes it.
 func (p *Page) SiteUsage(key string) (u SiteUsage) {
 	key = OwnKey(key)
+	u = p.usageOf(key)
+	for _, b := range p.SiteBuckets(SerializedKey(key)) {
+		in := p.usageOf(inBucket(key, b.Name))
+		u.IDB += in.IDB
+		u.Caches += in.Caches
+	}
+	return u
+}
+
+// usageOf is what there is by a storage key of ours.
+func (p *Page) usageOf(key string) (u SiteUsage) {
 	h := p.swHub()
 	h.mu.Lock()
+	if _, name := cutBucket(key); name != "" {
+		h.open(p.ctxOrBG(), p.store, key) // else the site's pages have done it
+	}
 	for _, c := range h.caches {
 		if c.origin == key && !c.gone {
 			for _, e := range c.entries {

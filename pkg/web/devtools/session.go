@@ -264,20 +264,21 @@ func (e *Error) Error() string { return e.Message }
 
 // Session is one client's connection to a tab.
 type Session struct {
-	target  Target
-	send    func(message []byte)
-	page    *content.Page
-	parts   map[string]Part
-	run     *scripts  // the part for Runtime
-	debug   *debugger // and that for Debugger
-	shared  atomic.Pointer[shared]
-	sampler *js.Sampler // see profiler.go
-	device  *emulation
-	nodes   *Nodes
-	breaks  *breaker
-	over    bool
-	files   streams
-	direct  atomic.Pointer[Commands] // of all parts, by their whole names
+	target   Target
+	send     func(message []byte)
+	page     *content.Page
+	inBucket *content.Page // that enterBucket was called for
+	parts    map[string]Part
+	run      *scripts  // the part for Runtime
+	debug    *debugger // and that for Debugger
+	shared   atomic.Pointer[shared]
+	sampler  *js.Sampler // see profiler.go
+	device   *emulation
+	nodes    *Nodes
+	breaks   *breaker
+	over     bool
+	files    streams
+	direct   atomic.Pointer[Commands] // of all parts, by their whole names
 
 	queueMu sync.Mutex
 	queue   []order
