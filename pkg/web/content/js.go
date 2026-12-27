@@ -2340,7 +2340,7 @@ func (p *Page) layoutPage(w float64) {
 	p.showFrames()
 	p.useScreen()
 	done, _ := p.traceLayout()
-	p.lastBox = layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, w, p.lastFocused)
+	p.lastBox = layout.LayoutAfter(p.lastBox, p.Doc, p.Styles, p.Replaced, p.fonts, w, p.lastFocused)
 	done(nil)
 	p.logWork(debuglog.Layout, 1)
 	p.lastWidth = w

@@ -47,6 +47,7 @@ func holdsAbsolute(st *css.Style) bool {
 func (e *engine) hold(n *dom.Node, x, y float64) *absChild {
 	c := &absChild{node: n, box: &Box{Node: n, Style: e.style(n), X: x, Y: y}}
 	e.pending = append(e.pending, c)
+	e.waited++
 	return c
 }
 
@@ -286,7 +287,7 @@ func (e *engine) placeBy(c *absChild, st *css.Style, x, y, w, h float64, t *tie)
 		delete(e.styles, n)
 	}
 	if b == nil {
-		*c.box = Box{Anon: true}
+		*c.box = Box{Anon: true, rank: c.box.rank}
 		return
 	}
 	if b.Style == &cp {
@@ -339,6 +340,7 @@ func (e *engine) placeBy(c *absChild, st *css.Style, x, y, w, h float64, t *tie)
 		dx, dy = dx+tx, dy+ty
 	}
 	shiftBox(b, x+dx-b.X, y+dy-b.Y)
+	b.rank = c.box.rank
 	*c.box = *b
 }
 
