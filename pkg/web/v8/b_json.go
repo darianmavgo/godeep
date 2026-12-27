@@ -872,3 +872,9 @@ func (iso *Isolate) installJSON() {
 	})
 	iso.tag(j, "JSON")
 }
+
+// ParseJSON is what the text s, JSON, stands for.
+func (iso *Isolate) ParseJSON(ctx Ctx, s string) (V, error) {
+	v, _, err := iso.parseJSON(ctx, s, false)
+	return v, err
+}

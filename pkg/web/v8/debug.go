@@ -1033,6 +1033,9 @@ func (d *Debugger) catcher(p *value.JSPromise, rejection bool) (caught bool, kin
 	for x := d.iso.top; x != nil; x = x.Up {
 		ba := codeOf(x)
 		if ba != nil && ba.Internal() {
+			if x.Up == d.iso.jobBase && ba.Name == "microtask" { // of queueMicrotask, where no promise is
+				job = nil
+			}
 			continue
 		}
 		at := d.predict(x)
@@ -1160,8 +1163,11 @@ func (d *Debugger) exception(ctx Ctx, c *ignition.CallInfo, e *ignition.JSExcept
 	if !d.Caught && !d.Uncaught || d.quiet > 0 {
 		return nil
 	}
-	caught, kind, shown := d.catcher(of, rejection)
-	caught = caught || e.At != nil && e.At.Source != nil // V8 takes a script that can't be compiled for caught
+	caught, kind, shown := d.catcher(of, rejection || e.Promised)
+	if e.Promised {
+		kind = caughtByPromise
+	}
+	caught = caught || e.At != nil && e.At.Source != nil && d.typed() // V8 has that of eval for caught there
 	if !shown || caught && !d.Caught || !caught && !d.Uncaught {
 		return nil
 	}
@@ -1180,6 +1186,16 @@ func (d *Debugger) exception(ctx Ctx, c *ignition.CallInfo, e *ignition.JSExcept
 		d.next = next
 	}
 	return err
+}
+
+// typed reports whether what runs was typed at the console.
+func (d *Debugger) typed() bool {
+	c := d.iso.top
+	for c != nil && c.Up != nil {
+		c = c.Up
+	}
+	ba := codeOf(c)
+	return ba != nil && ba.Src() != nil && ba.Src().Name == ""
 }
 
 // pauseKeeping is pause for an exception, which doesn't end a step by itself.

@@ -72,6 +72,7 @@ type logEntry struct {
 	URL      string  `json:"url,omitempty"`
 	Category string  `json:"category,omitempty"`
 	Line     *int    `json:"lineNumber,omitempty"` // counts from 0
+	Stack    any     `json:"stackTrace,omitempty"`
 	// Request is the request that it is about, in the Network domain.
 	Request string `json:"networkRequestId,omitempty"`
 }
@@ -92,6 +93,9 @@ func (n *notes) begin() {
 		if e.Line > 0 {
 			at := e.Line - 1
 			entry.Line = &at
+		}
+		if len(e.Frames) > 0 {
+			entry.Stack = stackTrace(e.Frames)
 		}
 		n.s.Event("Log.entryAdded", map[string]any{"entry": entry})
 	}

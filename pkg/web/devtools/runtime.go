@@ -36,6 +36,7 @@ type scripts struct {
 	frames   []*world // of the pages in its frames
 	unframe  func()   // ends the watch for those
 	quiet    bool     // begin tells of them all together
+	formats  bool     // of setCustomObjectFormatterEnabled
 	stack    int      // of setMaxCallStackSizeToCapture; 0: as many as usual
 	others   []*world // isolated ones of the page shown
 	aparts   []*apart // scripts for those of new documents
@@ -72,7 +73,7 @@ func newRuntime(s *Session) Part {
 			"getExceptionDetails":             r.details,
 			"addBinding":                      r.addBinding,
 			"removeBinding":                   r.removeBinding,
-			"setCustomObjectFormatterEnabled": r.needsOn,
+			"setCustomObjectFormatterEnabled": r.customize,
 			"setMaxCallStackSizeToCapture":    r.setStackSize,
 			"setAsyncCallStackDepth":          func(c *Call) (any, error) { return s.debug.setDepth(c) },
 		},
@@ -122,13 +123,6 @@ func (r *scripts) setStackSize(c *Call) (any, error) {
 	}
 	if h := r.s.shared.Load(); h != nil {
 		h.chain()
-	}
-	return nil, nil
-}
-
-func (r *scripts) needsOn(*Call) (any, error) {
-	if !r.on {
-		return nil, errRuntimeOff
 	}
 	return nil, nil
 }
@@ -208,7 +202,7 @@ func (r *scripts) enable(*Call) (any, error) {
 
 func (r *scripts) disable(*Call) (any, error) {
 	if r.on {
-		r.on, r.bindings = false, nil
+		r.on, r.formats, r.bindings = false, false, nil
 		r.keep(false)
 		clear(r.compiled)
 		r.deaf()
@@ -1214,6 +1208,18 @@ func (r *scripts) asked(ctx context.Context, w *world, a []value.Value) value.Va
 			s = ""
 		}
 		return value.FromString(s)
+	case "listeners":
+		var l []js.Heard
+		w.in.Unchecked(func() { l, _ = w.page.Runtime.HeardAt(ctx, arg(1)) })
+		for _, h := range l {
+			of, f := r.home(w, h.Func)
+			if x := r.apartOf(of, f); x != nil {
+				of = x
+			}
+			if of == w && f.IsCallable() {
+				w.in.Call(ctx, arg(2), value.Undefined(), []value.Value{value.FromString(h.Type), h.Given, value.FromBool(h.Capture), value.FromBool(h.Passive), value.FromBool(h.Once)})
+			}
+		}
 	case "debug", "undebug", "monitor", "unmonitor":
 		if d := r.s.debug; d.on && d.h != nil && arg(1).Kind() == value.KindFunction {
 			d.command(w, what, arg(1).Fn(), arg(2))

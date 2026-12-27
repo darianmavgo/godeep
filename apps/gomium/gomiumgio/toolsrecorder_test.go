@@ -1,6 +1,8 @@
 package gomiumgio
 
 import (
+	"context"
+	"fmt"
 	"image"
 	"net/http"
 	"net/http/httptest"
@@ -143,6 +145,66 @@ func (r *recorderRig) ends() {
 	}
 }
 
+// exports compares the files that the recording is exported to with Chromium's own.
+func (r *recorderRig) exports() {
+	r.t.Helper()
+	var asked string
+	files := make(chan string, 1)
+	r.tab.opt.SaveAs = func(_ context.Context, path string) (string, error) {
+		if asked = filepath.Base(path); strings.HasSuffix(path, "no.json") {
+			files <- ""
+			return "", nil
+		}
+		return filepath.Join(r.t.TempDir(), asked), nil
+	}
+	r.tab.opt.WriteFile = func(_ context.Context, _ string, data []byte, _ bool) error {
+		files <- string(data)
+		return nil
+	}
+	export := func(what string) (data string) {
+		r.push("Export recording")
+		r.wait(what, func() bool {
+			return r.run1(`(() => { const find = (n) => { if (n.shadowRoot) { const r = find(n.shadowRoot); if (r) return r; }
+				if (n.tagName === "DEVTOOLS-MENU-ITEM" && n.textContent.trim() === `+strconv.Quote(what)+`) return n;
+				for (const c of n.children || []) { const r = find(c); if (r) return r; } return null; };
+				const n = find(document.body); if (!n) return ""; n.click(); return "clicked"; })()`) == "clicked"
+		})
+		r.wait("file", func() bool {
+			select {
+			case data = <-files:
+				return true
+			default:
+				return false
+			}
+		})
+		return data
+	}
+	for i, what := range []string{"JSON", "@puppeteer/replay", "Puppeteer", "Puppeteer (for Firefox)", "Puppeteer (including Lighthouse analysis)"} {
+		data := export(what)
+		if !strings.HasPrefix(asked, "Recording ") || !strings.HasSuffix(asked, map[bool]string{true: ".json", false: ".js"}[i == 0]) || strings.ContainsAny(asked, "/:") {
+			r.t.Errorf("%s is to be saved as %q", what, asked)
+		}
+		var lines []string
+		for l := range strings.Lines(strings.ReplaceAll(data, r.at, "http://local")) {
+			if !strings.Contains(l, "width") && !strings.Contains(l, "height") && !strings.Contains(l, "Recording 1") {
+				lines = append(lines, l)
+			}
+		}
+		want, err := os.ReadFile(filepath.Join(r.dir, "export"+strconv.Itoa(i+1)+".txt"))
+		if err != nil {
+			r.t.Fatal(err)
+		}
+		if got, want := strings.TrimSpace(strings.Join(lines, "")), strings.TrimSpace(strings.ReplaceAll(string(want), "\r\n", "\n")); got != want {
+			r.t.Errorf("%s:\n%s, not\n%s", what, got, want)
+		}
+	}
+	// Who changes their mind has no file, and no error.
+	r.run1(`globalThis.failed = ""; addEventListener("unhandledrejection", (e) => { failed = String(e.reason); });
+		showSaveFilePicker({ suggestedName: "no.json" }).then((h) => h.createWritable()).then(async (w) => { await w.write("a"); await w.close(); }).catch((e) => { globalThis.no = e.name; }); ""`)
+	r.wait("end of the dialog", func() bool { return r.run1(`String(globalThis.no)`) == "AbortError" })
+	<-files
+}
+
 // The Recorder panel records what is done on a page and does it again.
 func TestToolsRecorder(t *testing.T) {
 	r := recorder(t, "")
@@ -218,7 +280,9 @@ func TestToolsRecorderMore(t *testing.T) {
 	r.steps(13)
 	r.run1(`globalThis.with = 0; addEventListener("recorderAttachedToTarget", () => globalThis.with++); ""`)
 	r.mouse(60, top+285, pointer.ButtonPrimary) // the window
-	r.wait("window", func() bool { return r.win.tab() != r.tab && r.win.tab().web.page != nil && r.win.tab().web.page.Title == "Second" })
+	r.wait("window", func() bool {
+		return r.win.tab() != r.tab && r.win.tab().web.page != nil && r.win.tab().web.page.Title == "Second"
+	})
 	r.wait("session with the window", func() bool { return r.run1(`String(globalThis.with)`) == "1" })
 	r.mouse(60, float32(r.win.tab().viewY)+35, pointer.ButtonPrimary) // Done
 	r.pause(30)
@@ -230,6 +294,7 @@ func TestToolsRecorderMore(t *testing.T) {
 	}
 	r.ends()
 	shot(t, r.win, "tools-recorder-more", image.Pt(1264, 892))
+	r.exports()
 	r.do(`localStorage.did = ""`)
 	r.push("Replay")
 	r.wait("end of the replay", func() bool {
@@ -250,4 +315,64 @@ func TestToolsRecorderMore(t *testing.T) {
 	shot(t, r.win, "tools-opened", image.Pt(1264, 892))
 	r.win.closeTab(1)
 	r.wait("a closed one", func() bool { return strings.Count(opened(), "Second closed") == 1 })
+}
+
+// With "Force touch" of the Sensors panel it records taps (the device toolbar goes when a recording
+// begins, as in Chromium), and the slow replay waits between the steps.
+func TestToolsRecorderTouch(t *testing.T) {
+	r := recorder(t, "touch")
+	r.run1(`Promise.all([import("./core/common/common.js"), import("./core/sdk/sdk.js")]).then(([c, s]) => { c.Settings.Settings.instance().resolve(s.SDKSettings.touchSettingDescriptor).set("force"); }); ""`)
+	r.wait("touch screen", func() bool { return r.eval(`String(navigator.maxTouchPoints)`) == "1" })
+	tap := func(x, y float64) {
+		k := r.tab.web.cacheScale
+		r.mouse(float32(r.tab.viewX)+float32(x*k), float32(r.tab.viewY)+float32(y*k), pointer.ButtonPrimary)
+		r.pause(10)
+	}
+	tap(60, 40)
+	r.steps(3)
+	tap(60, 100)
+	r.steps(4)
+	tap(60, 160)
+	r.steps(5)
+	r.router.Queue(key.Event{Name: "A", State: key.Press}, key.EditEvent{Text: "a"}, key.Event{Name: "A", State: key.Release})
+	r.steps(6)
+	tap(60, 220)
+	r.steps(7)
+	const taps = "pointerdown one touch 0;touchstart one 1 0;touchend one 0 0;mousedown one 1;click one touch 1;" +
+		"pointerdown two touch 0;touchstart two 1 0;touchend two 0 0;mousedown two 1;click two touch 1;" +
+		"pointerdown name touch 0;touchstart name 1 0;touchend name 0 0;mousedown name 1;click name touch 1;up a;" +
+		"pointerdown last touch 0;touchstart last 1 0;touchend last 0 0;mousedown last 1;click last touch 1;done;"
+	if did := r.eval(`localStorage.did`); did != taps {
+		t.Errorf("the page has heard\n%s, not\n%s", did, taps)
+	}
+	r.ends()
+	shot(t, r.win, "tools-recorder-touch", image.Pt(1264, 892))
+	r.do(`localStorage.did = ""; localStorage.gaps = ""`)
+	r.wait("speed", func() bool {
+		return r.run1(`(() => { const find = (n) => { if (n.shadowRoot) { const r = find(n.shadowRoot); if (r) return r; }
+			if (n.tagName === "SELECT" && [...n.options].some((o) => o.value === "slow")) return n;
+			for (const c of n.children || []) { const r = find(c); if (r) return r; } return null; };
+			const n = find(document.body); if (!n) return ""; n.value = "slow"; n.dispatchEvent(new Event("change", { bubbles: true })); return "set"; })()`) == "set"
+	})
+	r.toolsSay("Slow speed")
+	r.run1(`Promise.all([import("./core/common/common.js"), import("./core/sdk/sdk.js")]).then(([c, s]) => { c.Settings.Settings.instance().resolve(s.SDKSettings.touchSettingDescriptor).set("none"); }); ""`)
+	r.wait("no touch screen", func() bool { return r.eval(`String(navigator.maxTouchPoints)`) == "0" })
+	r.push("Replay")
+	r.wait("end of the replay", func() bool {
+		return r.tab.web.page != nil && strings.Contains(r.eval(`String(localStorage.did)`), "done;")
+	})
+	// Chromium's replay has a mouse for what was tapped.
+	const again = "pointerdown one mouse 0;mousedown one 1;click one mouse 1;pointerdown two mouse 0;mousedown two 1;click two mouse 1;" +
+		"pointerdown name mouse 0;mousedown name 1;click name mouse 1;up a;pointerdown last mouse 0;mousedown last 1;click last mouse 1;done;"
+	if did := r.eval(`localStorage.did`); did != again {
+		t.Errorf("the replay did\n%s, not\n%s", did, again)
+	}
+	// Half a second for each step, in tenths. Chromium has 0 6 6 11.
+	var gaps [4]int
+	if _, err := fmt.Sscan(r.eval(`localStorage.gaps`), &gaps[0], &gaps[1], &gaps[2], &gaps[3]); err != nil {
+		t.Fatal(err)
+	}
+	if gaps[1] < 5 || gaps[2] < 5 || gaps[3] < 10 {
+		t.Errorf("between the steps there is %v", gaps)
+	}
 }

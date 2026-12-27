@@ -439,9 +439,11 @@ func (p *parser) usingDecls(kind int, head bool) *VarDeclList {
 		if id.Name == "let" {
 			p.fail(pos, "let is disallowed as a lexically bound name")
 		}
-		d := &VarDecl{Target: id}
+		d := &VarDecl{Target: id, Pos: pos}
 		if p.eat(TokAssign) {
+			d.Pos = p.cur.Pos
 			d.Init = p.assign()
+			d.End = p.prevEnd
 			p.checkCover()
 		} else if !head || len(l.Decls) > 0 || !(p.is(TokIn) || p.word("of")) {
 			p.fail(pos, "Missing initializer in using declaration")

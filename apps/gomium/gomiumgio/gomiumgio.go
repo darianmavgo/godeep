@@ -486,6 +486,7 @@ func (w *Tab) navigate(target string, push bool) {
 		case w.pages <- l:
 		case <-ctx.Done():
 			if l.webPage != nil && !l.webPage.Live() { // or the window has it
+				w.toolsLose(l.webPage)
 				_ = l.webPage.Close()
 			}
 			return
@@ -563,6 +564,7 @@ const focusWait = 250 * time.Millisecond
 func (w *Tab) showPage(l loaded) {
 	if l.seq != w.seq {
 		if l.webPage != nil && (l.live || !l.webPage.Live()) { // else it was shown once
+			w.toolsLose(l.webPage)
 			_ = l.webPage.Close()
 		}
 		return

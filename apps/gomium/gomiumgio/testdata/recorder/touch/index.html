@@ -1,0 +1,16 @@
+<!doctype html><title>Touch</title><meta name="viewport" content="width=device-width">
+<style>body{margin:0;font:16px sans-serif} body > *{position:absolute;left:20px;width:160px;height:40px}</style>
+<button id=one style="top:20px">One</button>
+<button id=two style="top:80px">Two</button>
+<input id=name aria-label="Name" style="top:140px">
+<button id=last style="top:200px">Last</button>
+<script>
+let at = 0;
+const did = (s) => { localStorage.did = (localStorage.did || "") + s + ";"; };
+for (const k of ["pointerdown", "touchstart", "touchend", "mousedown", "click"]) addEventListener(k, (e) => {
+  if (k === "pointerdown") { localStorage.gaps = (localStorage.gaps || "") + (at ? Math.round((e.timeStamp - at) / 100) : 0) + " "; at = e.timeStamp; }
+  did([k, e.target.id, e.pointerType, e.touches?.length, e.detail].filter((v) => v !== undefined).join(" "));
+}, true);
+onkeyup = (e) => did("up " + e.key);
+document.querySelector("#last").onclick = () => did("done");
+</script>

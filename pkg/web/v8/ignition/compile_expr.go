@@ -60,6 +60,7 @@ func anyAssigns(l []ast.Expr) bool {
 func (c *compiler) operand(e ast.Expr, later ...ast.Expr) int32 {
 	if id, ok := e.(*ast.Ident); ok && id.Var != nil && !id.Var.Captured && !id.Dynamic && !id.Check && !anyAssigns(later) {
 		c.consume()
+		c.loads(id, len(c.ba.Code))
 		return int32(id.Var.Index)
 	}
 	c.expr(e)

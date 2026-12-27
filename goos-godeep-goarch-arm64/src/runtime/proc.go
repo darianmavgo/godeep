@@ -3160,7 +3160,7 @@ func startm(pp *p, spinning, lockheld bool) {
 			return
 		}
 	}
-	nmp := mget()
+	nmp := mgetFor(godeepCurrentCorePref())
 	if nmp == nil {
 		// No M is available, we must drop sched.lock and call newm.
 		// However, we already own a P to assign to the M.
@@ -7352,7 +7352,36 @@ func mput(mp *m) {
 //
 //go:nowritebarrierrec
 func mget() *m {
+	return mgetFor(0)
+}
+
+// mgetFor pops an idle M from sched.midle. When godeepEfficientMask is
+// non-zero (heterogeneous CPUs like Apple Silicon Icestorm + Firestorm),
+// prefer==2 (CorePerformance) picks a performance core first, while 0/1
+// (CoreAuto/CoreEfficiency) picks an efficiency core first and overflows
+// to performance cores only when all efficiency cores are busy.
+//
+// sched.lock must be held.
+// May run during STW, so write barriers are not allowed.
+//
+//go:nowritebarrierrec
+func mgetFor(prefer uint8) *m {
 	assertLockHeld(&sched.lock)
+
+	if mask := godeepEfficientMask(); mask != 0 {
+		wantEff := prefer != 2
+		for p := sched.midle.head(); p != nil; {
+			mp := (*m)(p)
+			next := unsafe.Pointer(mp.idleNode.next)
+			isEff := mp.procid < 64 && (mask&(uint64(1)<<mp.procid)) != 0
+			if isEff == wantEff {
+				sched.midle.remove(p)
+				sched.nmidle--
+				return mp
+			}
+			p = next
+		}
+	}
 
 	mp := (*m)(sched.midle.pop())
 	if mp != nil {
