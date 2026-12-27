@@ -809,9 +809,19 @@ func (iso *Isolate) createFunction(async, gen bool, def *value.Object) value.Nat
 		}
 		prog, err := ast.ParseFunctionWith(strings.Join(parts, ","), body, async, gen, iso.parseOptions())
 		if err != nil {
+			iso.mistaken("(function anonymous("+strings.Join(parts, ",")+"\n) {\n"+body+"\n})", "", 0, 0, false)
 			return V{}, iso.syntaxError(err, "")
 		}
 		ba := ignition.CompileFunction(prog)
+		opts := iso.parseOptions()
+		ba.Src().Internal = iso.internal
+		ba.Src().Of = func() *ignition.BytecodeArray {
+			prog, err := ast.ParseFunctionWith(strings.Join(parts, ","), body, async, gen, opts)
+			if err != nil {
+				return nil
+			}
+			return ignition.CompileFunction(prog)
+		}
 		iso.adopt(ba)
 		ba.Source = dynamicFunctionSource(ba.Source)
 		f := ignition.NewClosure(ba, nil)

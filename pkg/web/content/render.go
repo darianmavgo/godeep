@@ -550,6 +550,7 @@ type Page struct {
 	onSocket                              func(SocketEvent) // see Options.onSocket
 	onIssue                               func(Issue)       // has the issues instead, those of a frame
 	socketWatch                           socketWatch
+	Tools                                 any   // of the developer tools that are open: what they share
 	Failure                               error // see Options.Failure
 	frameCount                            *atomic.Int32
 	trace                                 *trace.Page // what the Performance panel records; nil: nothing
