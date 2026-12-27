@@ -36,7 +36,7 @@ func TestKeptAfterLink(t *testing.T) {
 			}
 			time.Sleep(300 * time.Millisecond)
 			b.frame()
-			ended := k.ended.Load()
+			ended := k.ended.Load() != nil
 			w.goBack(-1)
 			if w.web.page != k.page {
 				t.Errorf("Back loads the page again; it was ended: %v", ended)

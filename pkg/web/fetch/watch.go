@@ -156,7 +156,7 @@ type Sent struct {
 	Document  string // the ID of the request that brought the page it is for; its own for a page
 	Page      string // the address of that page
 	Frame     string // see WithFrame
-	Kind      string // what for: a Dest, "document", "xhr", "preflight" or "" for a script's fetch
+	Kind      string // what for: a Dest, "icon", "document", "xhr", "preflight" or "" for a script's fetch
 	Method    string
 	URL       string
 	Header    http.Header // all of it if Wire, else what the page gave
@@ -331,6 +331,12 @@ func WithFrame(ctx context.Context, id, page string) context.Context {
 	return context.WithValue(ctx, frameKey{}, frame{id, page})
 }
 
+type iconKey struct{}
+
+// WithIcon says that the requests made with ctx are for the icon of a page: Kind is
+// "icon" for them. Chromium tells its developer tools that such a one is no picture of it.
+func WithIcon(ctx context.Context) context.Context { return context.WithValue(ctx, iconKey{}, true) }
+
 type frame struct{ id, page string }
 
 func frameOf(ctx context.Context) frame {
@@ -359,6 +365,7 @@ type watched struct {
 	asked     cookies.Asked
 	takes     []cookies.Considered
 	elsewhere bool
+	icon      bool // see WithIcon
 
 	mu     sync.Mutex
 	sent   bool
@@ -389,6 +396,7 @@ func (f *Fetcher) watch(ctx context.Context, r Request) *watched {
 	}
 	t := &watched{w: w, id: cmp.Or(r.Name, NewID()), r: r, begun: clock.Now()}
 	t.times.conns = &f.numbers
+	t.icon = ctx.Value(iconKey{}) != nil
 	t.document, _ = ctx.Value(documentKey{}).(string)
 	if page, cross, ok := TopLevel(ctx); ok && page != nil {
 		if t.page = page.String(); !cross {
@@ -420,6 +428,8 @@ func (t *watched) kind() string {
 		return "prefetch"
 	case t.r.XHR:
 		return "xhr"
+	case t.icon:
+		return "icon"
 	case dest == "" && (mode == "" || mode == "navigate"):
 		return "document"
 	case dest == "empty":

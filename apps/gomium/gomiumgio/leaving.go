@@ -145,7 +145,7 @@ func (w *Tab) takeStep(d *departure) {
 // tab may keep it and nothing else is against that.
 func (w *Tab) tellGone(mayKeep bool) {
 	ws := &w.web
-	w.keeps = false
+	w.keeps, w.whyNot = false, "Unknown"
 	if ws.away != nil {
 		ws.away.then = func() {} // too late for that
 	}
@@ -153,16 +153,25 @@ func (w *Tab) tellGone(mayKeep bool) {
 		return
 	}
 	if ws.page.Runtime == nil { // no script to tell
-		w.keeps = mayKeep && ws.page.WhyNotKept() == ""
+		w.whyNot = w.mayNotKeep(mayKeep, ws.page)
+		w.keeps = w.whyNot == ""
 		return
 	}
-	var keeps bool
+	var why string
 	w.runAway(0, func(p *content.Page, focused *dom.Node) (tickResult, *dom.Node) {
-		keeps = mayKeep && p.WhyNotKept() == ""
-		p.Leave(keeps)
+		why = w.mayNotKeep(mayKeep, p)
+		p.Leave(why == "")
 		return tickResult{}, focused
-	}, func() { w.keeps = keeps })
+	}, func() { w.keeps, w.whyNot = why == "", why })
 	w.takeBack(goneWait)
+}
+
+// mayNotKeep is why p isn't kept, or "".
+func (w *Tab) mayNotKeep(may bool, p *content.Page) string {
+	if !may {
+		return "BackForwardCacheDisabled"
+	}
+	return p.WhyNotKept()
 }
 
 // departures goes on with the steps that wait, and asks the user.

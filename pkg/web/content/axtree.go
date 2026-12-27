@@ -1413,3 +1413,25 @@ func (o *AXNode) usedAsName() bool {
 	}
 	return false
 }
+
+// Renders reports whether n has a box of its own in the page: Chromium's console tells
+// the names and roles of those elements only.
+func (p *Page) Renders(n *dom.Node) bool {
+	p.ensureBox()
+	if st := p.Styles[n]; st == nil || st.Display == "contents" {
+		return false
+	}
+	if n.NS == "" && (n.Tag == "option" || n.Tag == "optgroup") {
+		for s := n; s != nil; s = s.Parent {
+			if s.Tag == "select" && axDrops(s) {
+				return false
+			}
+		}
+	}
+	for at := n; at != nil && at.Type == dom.TypeElement; at = at.Up() {
+		if st := p.Styles[at]; st == nil || st.Display == "none" {
+			return false
+		}
+	}
+	return true
+}

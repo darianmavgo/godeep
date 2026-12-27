@@ -1,6 +1,7 @@
 package content
 
 import (
+	"cmp"
 	"maps"
 	"net/url"
 	"strings"
@@ -28,6 +29,7 @@ type Windows struct {
 	asks  []WindowAsk
 	wake  func()
 	ports *portHub
+	watch []*tabWatch // see tabs.go
 }
 
 // WindowAsk is something a script wants of the browser.
@@ -127,11 +129,14 @@ type Window struct {
 	name     string
 	scripted bool
 	page     *Page
+	target   string // see ID
+	openedBy openedFrom
 	mail     []windowMail
 	session  map[string]map[string]string
 
 	// Of the page in it, or of the opener until there is one.
 	url, origin, coop string
+	title             string
 	isolation         isolation
 	sandboxed         bool // a sandboxed page opened it, and its sandbox counts here too
 	secure            bool
@@ -164,7 +169,9 @@ func (ws *Windows) New() *Window {
 	ws.mu.Lock()
 	defer ws.mu.Unlock()
 	ws.group++
-	return ws.add(&Window{group: ws.group, session: map[string]map[string]string{}})
+	w := ws.add(&Window{group: ws.group, session: map[string]map[string]string{}})
+	w.tellCame()
+	return w
 }
 
 func (ws *Windows) add(w *Window) *Window {
@@ -233,6 +240,9 @@ func (w *Window) Linked() bool {
 func (w *Window) Closed() {
 	w.ws.mu.Lock()
 	defer w.ws.mu.Unlock()
+	if w.ws.all[w.id] == w {
+		w.tellWent()
+	}
 	w.gone()
 }
 
@@ -328,7 +338,8 @@ func (w *Window) enter(p *Page, coop string) {
 	if p.URL != "about:blank" {
 		w.written = ""
 	}
-	w.url, w.origin, w.base, w.secure, w.isolation = p.URL, p.origin, p.Base, p.secure, p.isolation
+	w.url, w.title, w.origin, w.base, w.secure, w.isolation = p.URL, p.Title, p.origin, p.Base, p.secure, p.isolation
+	w.tellChanged()
 }
 
 // leave takes the page p out of the window, if it's still there.
@@ -349,15 +360,27 @@ func (w *Window) back(p *Page) {
 	w.ws.mu.Lock()
 	defer w.ws.mu.Unlock()
 	w.page, w.mail, w.written = p, nil, ""
-	w.url, w.origin, w.base, w.coop, w.isolation, w.loaded = p.URL, p.origin, p.Base, p.coop, p.isolation, true
+	w.url, w.title, w.origin, w.base, w.coop, w.isolation, w.loaded = p.URL, p.Title, p.origin, p.Base, p.coop, p.isolation, true
+	w.tellChanged()
+}
+
+// titled notes the title of the page p.
+func (w *Window) titled(p *Page) {
+	w.ws.mu.Lock()
+	defer w.ws.mu.Unlock()
+	if w.page == p && w.title != p.Title {
+		w.title = p.Title
+		w.tellChanged()
+	}
 }
 
 // moved notes the address of the page p, which history.pushState changes.
 func (w *Window) moved(p *Page) {
 	w.ws.mu.Lock()
 	defer w.ws.mu.Unlock()
-	if w.page == p {
+	if w.page == p && w.url != p.URL {
 		w.url = p.URL
+		w.tellChanged()
 	}
 }
 
@@ -516,6 +539,7 @@ func (p *Page) openWindow(to, name string, apart bool, from Referral, post *Form
 		return noWindow
 	}
 	n := &Window{scripted: true, session: map[string]map[string]string{}}
+	frame := cmp.Or(p.FrameID(), w.ID())
 	w.ws.mu.Lock()
 	if apart {
 		w.ws.group++
@@ -533,7 +557,9 @@ func (p *Page) openWindow(to, name string, apart bool, from Referral, post *Form
 		sessionMu.Unlock()
 	}
 	n.sandboxed = p.boundPopups
+	n.openedBy = openedFrom{w.top(), frame}
 	w.ws.add(n)
+	n.tellCame()
 	id := n.id
 	w.ws.mu.Unlock()
 	if to == "" && post == nil {
@@ -545,6 +571,25 @@ func (p *Page) openWindow(to, name string, apart bool, from Referral, post *Form
 	}
 	return id
 }
+
+// ID names the tab that w is, or is in, as Chromium's developer tools name targets.
+func (w *Window) ID() string {
+	w = w.top()
+	w.ws.mu.Lock()
+	defer w.ws.mu.Unlock()
+	return w.named()
+}
+
+// Info describes the tab that w is, or is in.
+func (w *Window) Info() TabInfo {
+	w = w.top()
+	w.ws.mu.Lock()
+	defer w.ws.mu.Unlock()
+	return w.info()
+}
+
+// Show has the tab, and the window that it is in, brought to the front.
+func (w *Window) Show() { w.ws.ask(WindowAsk{Do: WindowShow, Window: w.top()}) }
 
 func (w *Window) top() *Window {
 	if w.tab != nil {
