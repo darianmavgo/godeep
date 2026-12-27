@@ -494,7 +494,7 @@
   // list.name is the element with that id or name, if the list has nothing of
   // its own by that name. Numbers up to 2^32 - 2 are places in it. The
   // prototypes have no _n, and to ask them for it comes here again.
-  const isPlace = (k) => k >= "0" && k < ":" && /^(?:0|[1-9]\d{0,9})$/.test(k) && Number(k) < 4294967295;
+  const isPlace = (k) => k >= "0" && k < ":" && (k.length === 1 || /^(?:0|[1-9]\d{0,9})$/.test(k) && Number(k) < 4294967295);
   const byName = (list, k) => (typeof k === "string" && k !== "_n" && typeof list._n === "number" && !(k in Object.prototype) && !isPlace(k) ? namedIn(list, k) : null);
   Object.setPrototypeOf(HTMLCollection.prototype, new Proxy(Object.create(Object.prototype), {
     get(t, k, list) { return byName(list, k) ?? Reflect.get(t, k, list); },
@@ -1798,8 +1798,15 @@
   };
   const tokensOf = (tag, attr) => (attr === "rel" && tag === "link" ? known.link : known[attr] ?? null);
   class DOMTokenList {
+    #text; #list;
     constructor(el, attr) { this._el = el; this._attr = attr; _int.__own(this, tokens); }
-    _get() { const v = this._el.getAttribute(this._attr); return v ? [...new Set(v.split(/[\t\n\f\r ]+/).filter(Boolean))] : []; }
+    // _get is the list, which nobody may change: it is kept while the text is the same.
+    _get() {
+      const v = this._el.getAttribute(this._attr);
+      if (!v) return [];
+      if (this.#text !== v) { this.#text = v; this.#list = [...new Set(v.split(/[\t\n\f\r ]+/).filter(Boolean))]; }
+      return this.#list;
+    }
     _check(ts) {
       for (let i = 0; i < ts.length; i++) if (ts[i] === "") throw new DOMException("The token provided must not be empty.", "SyntaxError"); else if (/[\t\n\f\r ]/.test(ts[i])) throw new DOMException("The token provided ('" + ts[i] + "') contains HTML space characters, which are not valid in tokens.", "InvalidCharacterError");
     }
@@ -1838,7 +1845,7 @@
       a = String(a); b = String(b);
       if (a === "" || b === "") throw new DOMException("The token provided must not be empty.", "SyntaxError");
       this._check([a, b]);
-      const l = this._get(), i = l.indexOf(a), j = l.indexOf(b);
+      const l = [...this._get()], i = l.indexOf(a), j = l.indexOf(b);
       if (i < 0) return false;
       if (j >= 0 && j < i) l.splice(i, 1);
       else { l[i] = b; if (j > i) l.splice(j, 1); }
@@ -2260,7 +2267,7 @@
   class NamedNodeMap {
     constructor() { throw new TypeError("Illegal constructor"); }
     get length() { return rawD("attrCount", this._el[ID]); }
-    item(i) { const id = this._el[ID]; i >>>= 0; return i < rawD("attrCount", id) ? attrNode(this._el, rawD("attrAt", id, i)) : null; }
+    item(i) { i >>>= 0; const n = i < 65536 ? rawD("attrAt", this._el[ID], i) : null; return n === null ? null : attrNode(this._el, n); }
     getNamedItem(n) { return attrNamed(this._el, n); }
     getNamedItemNS(ns, n) { return attrNamedNS(this._el, ns, n); }
     setNamedItem(a) { return attrPut(this._el, a, "setNamedItem"); }
@@ -2290,7 +2297,7 @@
     return a && [a, false];
   };
   const attrTraps = {
-    get(t, k) { const a = attrSeen(t, k); return a ? a[0] : Reflect.get(t, k, t); },
+    get(t, k) { if (k === "length" || k === "item") return Reflect.get(t, k, t); const a = attrSeen(t, k); return a ? a[0] : Reflect.get(t, k, t); },
     has(t, k) { return attrSeen(t, k) !== null || Reflect.has(t, k); },
     ownKeys(t) {
       const names = attrNamesOf(t._el), low = t._el[NS] === "" && t._el.ownerDocument?.[NS] !== "xml";
