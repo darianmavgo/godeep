@@ -29,6 +29,12 @@ const (
 	LastGoodImage  = "godeep/lastgood/Image.gz"
 	LastGoodCommit = "godeep/lastgood/commit"
 
+	// KnownGoodImage is the manually-blessed known-good kernel on GODEEPDATA.
+	KnownGoodImage = "godeep/known-good/Image.gz"
+
+	// LatestCommit stores the commit ID of GODEEPDATA:/godeep/latest/Image.gz.
+	LatestCommit = "godeep/latest/commit"
+
 	// StableImage is an optional explicit stable kernel Image.gz on GODEEPDATA.
 	StableImage = "godeep/stable/Image.gz"
 
@@ -341,4 +347,66 @@ func appendUniqueFold(list []string, item string) []string {
 		return list
 	}
 	return append(list, item)
+}
+
+// ParseCommitInfo extracts a short git commit hash (7–12 hex chars) from a
+// plain commit file or an info.txt file ("commit: <hash>" or "rev: <hash>").
+func ParseCommitInfo(b []byte) string {
+	for _, raw := range strings.Split(string(b), "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if k, v, ok := strings.Cut(line, ":"); ok {
+			k = strings.ToLower(strings.TrimSpace(k))
+			v = strings.TrimSpace(v)
+			if k == "commit" || k == "rev" {
+				if h := firstHexCommit(v); h != "" {
+					return h
+				}
+			}
+			continue
+		}
+		if h := firstHexCommit(line); h != "" {
+			return h
+		}
+	}
+	return ""
+}
+
+func firstHexCommit(s string) string {
+	for _, w := range strings.Fields(s) {
+		w = strings.Trim(w, ",();[]")
+		if len(w) < 7 || len(w) > 40 {
+			continue
+		}
+		hex := true
+		for i := 0; i < len(w); i++ {
+			c := w[i]
+			if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+				hex = false
+				break
+			}
+		}
+		if hex {
+			if len(w) > 8 {
+				w = w[:8]
+			}
+			return strings.ToLower(w)
+		}
+	}
+	return ""
+}
+
+// FormatMenuTitle annotates a GoBoot menu entry title with commit if not
+// already present: "GoDeep OS (latest)" + "75f59205" -> "GoDeep OS (latest, 75f59205)".
+func FormatMenuTitle(title, commit string) string {
+	commit = strings.TrimSpace(commit)
+	if commit == "" || strings.Contains(strings.ToLower(title), strings.ToLower(commit)) {
+		return title
+	}
+	if strings.HasSuffix(title, ")") {
+		return title[:len(title)-1] + ", " + commit + ")"
+	}
+	return title + " (" + commit + ")"
 }
