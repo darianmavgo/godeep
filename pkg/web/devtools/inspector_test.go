@@ -76,3 +76,24 @@ func TestWebMCP(t *testing.T) {
 		}
 	}
 }
+
+// The client hears of a new document when there is one, and not when the page has gone: it
+// would ask for that, and never again after the error.
+func TestNoDocumentAfterCrash(t *testing.T) {
+	o := newOwn(t, plainSite(t))
+	o.do("DOM.enable", "")
+	updates := func(when string, want int) {
+		t.Helper()
+		o.b.tick()
+		if n := strings.Count(strings.Join(o.take(), "\n"), `"DOM.documentUpdated"`); n != want {
+			t.Errorf("%s: %d updates, not %d", when, n, want)
+		}
+	}
+	page := o.b.page
+	o.b.page = nil
+	o.s.Shows()
+	updates("no page", 0)
+	o.b.page = page
+	o.s.Shows()
+	updates("a page again", 1)
+}
