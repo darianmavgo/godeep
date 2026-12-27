@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1343 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1344 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -2014,6 +2014,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | base64 read and locale variants | 2026-12-23 07:03 |  |  | Uint8Array base64 counts trailing whitespace in read, rejects a leftover character when the output buffer is full, and walks UTF-16. Intl.Locale rejects a variants string longer than 179. mjsunit base64-streaming-chunk-boundaries and regress-557076207 pass. Host tests 50x. Race detector not run: CGO unavailable. Not run on the Mac yet. |
 | calls between optimized functions | 2026-12-23 02:31 |  |  | Optimized code calls optimized code directly: a small call takes 93 ns, from 140. typeof tests, === and object literals are cheaper too. The saved BBC News page loads in about 3.05 s on the PC; before today's work it took about 4 s. mjsunit unchanged at 4342 of 4410. Host only. |
 | closed pages are freed | 2026-12-23 02:14 |  | 2026-12-23 02:13 | Confirmed on the Mac at 96987ba2 and dcb6b98c: BBC News opened and closed repeatedly, memory from the system stayed at 1.6 GB or less where 41455116 climbed to 4 GB and restarted the Mac; a closed YouTube page was freed too (323 MB live). A page that used FinalizationRegistry or drew on a canvas had been kept for good. |
+| compiled modules kept for later pages | 2026-12-27 09:36 | n/a |  | Modules are kept compiled as classic scripts are, so the 171 modules of the developer tools (7.5 MB) take 0.05 s instead of 1.06 s when they are opened again (busy PC). Left out while coverage runs, whose block counts are tested to be the same with and without the cache. Reviewed by the engine's thread. Not looked at in the window or on the Mac yet. |
 | d8 Realm | 2026-12-23 08:30 |  |  | d8 Realm.create, createAllowCrossRealmAccess, global, detachGlobal, navigate and dispose. Private fields on a foreign or detached global throw TypeError no access. Host TestD8RealmPrivateAccess passed 50x; mjsunit regress-crbug-1321899 and 1339722 pass 8 of 8. Not confirmed on a native boot of this change. |
 | d8 Worker | 2026-12-23 07:21 |  |  | d8 Worker runs each worker on a goroutine with its own isolate. postMessage, getMessage, terminate, SharedArrayBuffer and Atomics work across workers. Host tests 50x. mjsunit Worker tests in the default suites and mjsunit/d8 pass; wasm Worker tests stay skipped. Not confirmed on a native boot. |
 | d8 realms | 2026-12-23 14:20 |  |  | The conformance runner knows --allow-unsafe-function-constructor, which lets a script use the Function constructor of a realm it has no access to. V8's own mjsunit tests: 4,496 of 4,555 pass |
