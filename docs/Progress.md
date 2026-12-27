@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1394 capabilities of 176 drivers and subsystems: 288 confirmed native, 10 seen on Parallels.
+1394 capabilities of 176 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1019,7 +1019,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | extended desktop on a second monitor | 2026-12-16 20:45 |  | 2026-12-17 17:38 | TestDesktop on a 1920x1080 ViewSonic over HDMI: a workspace of its own, a terminal opened on it, the port extends the desktop. Nobody has used it by hand yet. |
 | floating windows: title buttons, resize by edges, halves | 2026-12-17 07:21 |  | 2026-12-17 07:27 | Title buttons and the live switch to tiling seen in pictures of the 07:27 boot. Left: resizing by edges and halves by hand |
 | fullscreen top-edge menu bar reveal and window switch | 2026-12-21 17:56 |  |  | Fixed kernel/wm barVisible() so top menu bar auto-reveals when moving pointer to top edge in fullscreen (macOS parity) and immediately reappears when switching focus to a non-fullscreen window like Doc; verified 3x with TestFullscreenBarRevealAndSwitch |
-| half-screen default terminal and side-by-side placement | 2026-12-27 11:37 |  |  | Added pickHalfSide, NewHalfWindowOn, and NewWindowBeside so default terminals open at 1/2 screen in floating mode leaving the other half open for a second terminal or Gomium/app window. Updated SetOwnBar to preserve full outer frame height when hiding the WM title bar, sized terminal vt grid from win.Bounds() on frame 0, and switched openGioSized to NewWindowBeside. Host nofakes, go vet, 50x TestDefaultHalfAndBesidePlacement, kernel/wm, and apps/sh tests passed; deploying to Mac to verify live. |
+| half-screen default terminal and side-by-side placement | 2026-12-27 11:37 |  | 2026-12-27 11:38 | Mac, 805d5dc9 (3456x2234, floating mode): term1 opened at [16,90]..[1716,2078] (left 1/2, 65x33 grid from frame 0) leaving the entire right 1/2 open; term2 opened in the right 1/2 with zero overlap; after closing term2, launching gomium placed it flush top-and-bottom in the right 1/2 beside term1 even with SetOwnBar hiding the WM title bar. |
 | house look: rounded windows, menus and notices as cards | 2026-12-17 06:13 |  | 2026-12-17 09:31 | Rounded windows, card menus and notices looked at in the 09:31 boot's pictures, in both modes. Left: what the corners cost when a full screen is drawn, not measured on the Mac. |
 | macOS Cmd+Tab app switcher & Cmd+grave app window cycling | 2026-12-26 19:41 |  |  | Built and booted in 6b04abee on M1 Pro (bar verified); Cmd+Tab HUD and Cmd+grave cycling need interactive keyboard test on Mac. |
 | macOS Dock (auto-hide, running dots, minimized chips, Trash drop) | 2026-12-26 19:50 |  | 2026-12-26 19:53 | Booted 517ebf31 on M1 Pro; visually verified bottom Dock pill (Fi/Te/Go/Ed/Ac/Se + separator + Tr) in bin/gooutside-shot.jpg and live dock status CLI. |
