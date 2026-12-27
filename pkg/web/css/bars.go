@@ -44,7 +44,7 @@ func (s *Styler) barsOf(n *dom.Node, st *Style, hits []*crule, rem float64) (b B
 	scrolls := st.Overflow == "hidden" && st.OverflowX != "clip" && st.OverflowY != "clip" ||
 		n.NS == "" && (n.Tag == "html" || n.Tag == "body") // whose bars may be the window's
 	root := n.NS == "" && n.Tag == "html"
-	if s.rs.bars.count == 0 || !scrolls || !root && !slices.ContainsFunc(hits, plain) {
+	if s.rs.bars.count == 0 || s.on.As != nil && s.on.As.Overlay || !scrolls || !root && !slices.ContainsFunc(hits, plain) {
 		return b
 	}
 	said := func(prop string) string {

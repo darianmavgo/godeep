@@ -60,3 +60,6 @@ func (r *Runtime) size() uint64 {
 	}
 	return n + r.v8iso.HeapSize(held...)
 }
+
+// Size is about how many bytes the page's scripts hold.
+func (r *Runtime) Size() uint64 { return r.size() }

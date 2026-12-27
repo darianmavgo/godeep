@@ -208,6 +208,7 @@ type Session struct {
 	page   *content.Page
 	parts  map[string]Part
 	run    *scripts // the part for Runtime
+	device *emulation
 	nodes  *Nodes
 	over   bool
 	files  streams
@@ -215,6 +216,8 @@ type Session struct {
 
 	crashed bool   // the tab has no page because that has crashed
 	onCrash func() // of the part for Inspector
+
+	overlay *Overlay
 
 	mu     sync.Mutex // for send: messages go one at a time, in order
 	closed bool

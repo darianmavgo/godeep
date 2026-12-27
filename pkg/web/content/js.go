@@ -518,6 +518,7 @@ func (p *Page) EnsureJS() error {
 		Console:     p.addConsole,
 		Insecure:    !p.secure,
 		Shares:      p.isolation.shares(p.origin),
+		Trace:       p.trace,
 	})
 	if err != nil {
 		return err
@@ -529,6 +530,9 @@ func (p *Page) EnsureJS() error {
 	rt.Notice = p.AddConsole
 	rt.Deprecated = func(name string) { p.deprecated(name, nil) }
 	p.Runtime = rt
+	if p.emu.Emulation != nil {
+		p.emu.puts(rt)
+	}
 	p.JSDOM = js.BindDOM(rt, p.Doc, p)
 	rt.Near = p.near
 	rt.MayGoTo = p.mayGiveScript
@@ -725,6 +729,11 @@ func (p *Page) DarkMode() bool {
 	if p == nil {
 		return false
 	}
+	if p.emu.media != nil {
+		if v := p.emu.media.Is["prefers-color-scheme"]; v != "" {
+			return v == "dark"
+		}
+	}
 	if p.darkModeSet {
 		return p.darkMode
 	}
@@ -790,6 +799,8 @@ func (p *Page) refreshStyles() {
 		p.loadSheets()
 	}
 	p.useScreen()
+	styled, elements := p.traceStyles(), 0
+	defer func() { styled(elements) }()
 	p.styler.SetDarkMode(p.DarkMode())
 	if p.styler.Uses(dom.Valid | dom.Invalid) {
 		forms.Mark(p.Doc)
@@ -798,6 +809,10 @@ func (p *Page) refreshStyles() {
 	p.logWork(debuglog.Style, res.Elements)
 	p.Styles = p.styler.Styles
 	p.stylesDirty = false
+	p.tellSheets()
+	if p.lights.any && res.Elements > 0 {
+		p.LightsChanged()
+	}
 	p.motions.follow.styled = p.motions.follow.styled || res.Elements > 0
 	turned := slices.ContainsFunc(res.Turned, func(mv css.Move) bool { // by a style, not by an animation
 		return p.motions.of[mover{mv.Node, ""}] == nil
@@ -816,6 +831,10 @@ func (p *Page) refreshStyles() {
 	}
 	if len(res.Moves) > 0 {
 		p.beginMotions()
+	}
+	if elements = res.Elements; p.trace.On() != nil { // the layout that may follow isn't a part of it
+		styled(elements)
+		styled = func(int) {}
 	}
 	restyled := res.Elements > 0
 	p.addTexts(&res)
@@ -2197,7 +2216,9 @@ func (p *Page) layoutPage(w float64) {
 	p.sortPictures()
 	p.showFrames()
 	p.useScreen()
+	done := p.traceLayout()
 	p.lastBox = layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, w, p.lastFocused)
+	done(nil)
 	p.logWork(debuglog.Layout, 1)
 	p.lastWidth = w
 	p.laidOut()
@@ -2212,6 +2233,7 @@ func (p *Page) layoutPage(w float64) {
 
 // laidOut does what the page needs after a layout.
 func (p *Page) laidOut() {
+	p.fitDevice(p.lastBox)
 	p.refit, p.underStale = true, true
 	p.scrollBoxes(p.lastBox)
 	p.fitFrames()
@@ -2220,6 +2242,7 @@ func (p *Page) laidOut() {
 	p.placeBubble()
 	p.boxDirty = false
 	p.sel.stale = p.sel.stale || p.sel.marked || p.sel.anchor != p.sel.focus || p.lastFocused != nil
+	p.lights.stale = p.lights.stale || p.lights.any
 	p.showFirst()
 	p.findSnapping()
 	p.loadWebFonts()
@@ -2237,11 +2260,13 @@ func (p *Page) layoutAround(res *css.Result, around *surroundings) bool {
 	}
 	p.useScreen()
 	at := p.lastBox.Anchor(layout.View{Top: p.scrollY, H: p.viewportH})
+	done := p.traceLayout()
 	parts, ok := layout.Again(p.lastBox, p.Styles, p.Replaced, p.fonts, p.lastFocused, res.Resized, func(b *layout.Box) { around.add(p, b.Node) })
 	p.boxes = nil
 	if !ok || p.boxDirty {
 		return false
 	}
+	done(parts)
 	res.Turned = slices.DeleteFunc(res.Turned, func(mv css.Move) bool {
 		return slices.ContainsFunc(parts, func(b *layout.Box) bool {
 			for n := mv.Node; n != nil; n = n.Up() {
@@ -2455,6 +2480,9 @@ func (p *Page) ComputedPart(n *dom.Node, pseudo, prop string) string {
 	if p.styler != nil {
 		st = p.styler.PartStyle(n, pseudo)
 	}
+	if st == nil && strings.HasPrefix(pseudo, "::highlight") {
+		return ""
+	}
 	if st == nil {
 		st = css.Initial()
 	}
@@ -2500,6 +2528,9 @@ func (p *Page) standsAlone(n *dom.Node, st *css.Style) bool {
 func (p *Page) Viewport() (w, h, scrollX, scrollY float64) {
 	p.lookAround()
 	w, h = p.viewportW, p.viewportH
+	if p.onDevice() {
+		w, h = math.Round(p.emu.fit.w/p.emu.fit.least), math.Round(p.emu.fit.h/p.emu.fit.least)
+	}
 	if w <= 0 {
 		w = DefaultViewport
 	}
@@ -2522,6 +2553,14 @@ func (p *Page) ScrollTo(x, y float64) {
 
 // Changed marks style and layout stale after a DOM mutation.
 func (p *Page) Changed() {
+	if p.trace.On() != nil {
+		if !p.stylesDirty {
+			p.traceStale("ScheduleStyleRecalculation", nil)
+		}
+		if !p.boxDirty {
+			p.traceStale("InvalidateLayout", nil)
+		}
+	}
 	p.noteDirty("changed")
 	p.stylesDirty = true
 	p.boxDirty = true
@@ -2543,6 +2582,9 @@ func (p *Page) TextChanged(n *dom.Node) {
 			p.Changed()
 			return
 		}
+	}
+	if p.trace.On() != nil {
+		p.traceStale("InvalidateLayout", n)
 	}
 	p.stylesDirty = true
 	switch {
@@ -2568,10 +2610,18 @@ func readsText(n *dom.Node) bool {
 
 // StyleChanged marks only styles stale (e.g. class/id/style attribute change);
 // RefreshStyles will skip relayout if only paint-only properties changed.
-func (p *Page) StyleChanged() { p.stylesDirty = true }
+func (p *Page) StyleChanged() {
+	if !p.stylesDirty {
+		p.traceStale("ScheduleStyleRecalculation", nil)
+	}
+	p.stylesDirty = true
+}
 
 // StyleChangedNode marks a single element's subtree for incremental style recalc.
 func (p *Page) StyleChangedNode(n *dom.Node) {
+	if !p.stylesDirty {
+		p.traceStale("ScheduleStyleRecalculation", n)
+	}
 	p.stylesDirty = true
 	p.frameDirty = true
 }
@@ -2598,12 +2648,20 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		return false, nil
 	case "userAgent":
-		if p.fetcher != nil {
+		if p.fetcher != nil { // what a device says instead comes with "device"
 			if ua := p.fetcher.GetUserAgent(); ua != "" {
 				return ua, nil
 			}
 		}
 		return fetch.ResolveUserAgent("chrome"), nil
+	case "device":
+		return p.deviceForScripts(), nil
+	case "pageScale":
+		if p.onDevice() {
+			s := float32(p.emu.fit.scale)
+			return []any{float64(s), float64(float32(p.emu.fit.w) / s), float64(float32(p.emu.fit.h) / s)}, nil
+		}
+		return nil, nil
 	case "mode":
 		return p.modeForScripts(), nil
 	case "network":
@@ -2634,7 +2692,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "opaque":
 		return p.opaque, nil
 	case "cookie":
-		if p.opaque || p.cookiesBlocked() {
+		if p.opaque || p.cookiesBlocked() || p.noCookies() {
 			return "", nil
 		}
 		if p.fetcher != nil && p.fetcher.Cookies != nil && p.Base != nil {
@@ -2668,7 +2726,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		p.watchCookies()
 		return nil, nil
 	case "setCookie":
-		if p.opaque || p.cookiesBlocked() {
+		if p.opaque || p.cookiesBlocked() || p.noCookies() {
 			return nil, nil
 		}
 		if len(a) > 1 {

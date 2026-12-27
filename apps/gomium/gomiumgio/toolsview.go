@@ -23,24 +23,25 @@ import (
 // tab of its own, which isn't in the strip. As in Chromium that page has all of the
 // room under the bars, and says what part of it is for the page that is inspected.
 type toolsView struct {
-	of     *Tab
-	tab    *Tab
-	front  *devtools.Frontend // nil: it is loading
-	opened chan openedTools
-	then   []func(*devtools.Frontend) // once there is one
-	seen   *content.Page              // of the tab, that the session knows
-	failed error                      // of the tab, that the session knows
-	docked bool
-	at     atomic.Value                // the address that they inspect
-	out    atomic.Pointer[ToolsWindow] // theirs, when they aren't docked
-	bounds devtools.Bounds
-	zoom   atomic.Value // how large they are, a float64
-	focus  bool         // the tools want the keyboard
-	deaf   bool         // the page doesn't hear the person
-	acts   []toolsAct   // that wait for the page
-	acting func()       // is told when the one that goes on is done
-	ended  bool
-	quiet  atomic.Bool // ended, and its session asks nothing more
+	of        *Tab
+	tab       *Tab
+	front     *devtools.Frontend // nil: it is loading
+	opened    chan openedTools
+	then      []func(*devtools.Frontend) // once there is one
+	seen      *content.Page              // of the tab, that the session knows
+	failed    error                      // of the tab, that the session knows
+	docked    bool
+	at        atomic.Value                // the address that they inspect
+	out       atomic.Pointer[ToolsWindow] // theirs, when they aren't docked
+	bounds    devtools.Bounds
+	zoom      atomic.Value // how large they are, a float64
+	focus     bool         // the tools want the keyboard
+	deaf      bool         // the page doesn't hear the person
+	acts      []toolsAct   // that wait for the page
+	acting    func()       // is told when the one that goes on is done
+	overStale atomic.Bool  // what they draw over the page is to be drawn again
+	ended     bool
+	quiet     atomic.Bool // ended, and its session asks nothing more
 
 	mu   sync.Mutex
 	asks []func(*content.Page)  // of Do
