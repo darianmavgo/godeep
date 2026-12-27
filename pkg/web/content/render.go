@@ -458,6 +458,7 @@ type Page struct {
 	emu                 emulated // see Emulate
 	shownAs             atomic.Pointer[shownAs]
 	tapping             bool            // see fingerUp
+	PointerType         string          // what scripts take the mouse for, if not for one
 	fingers             map[int]*finger // that are down, by their IDs
 	fingersIn           map[int]fingerIn
 	shownBy             shownBy
