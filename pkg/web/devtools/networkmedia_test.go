@@ -57,7 +57,14 @@ fetch("OTHER/plain", {mode: "no-cors"}).catch(() => {});</script>
 		case "/page.png", "/plain", "/data":
 			text = "<!doctype html><title>No picture</title>"
 		case "/beep.webm", "/beep.wav":
-			http.ServeFile(w, r, filepath.Join("..", "content", "testdata", r.URL.Path))
+			f, err := os.Open(filepath.Join("..", "content", "testdata", r.URL.Path))
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer f.Close()
+			// The time of the record: the file's own differs in every clone.
+			http.ServeContent(w, r, r.URL.Path, time.Date(2026, 12, 25, 14, 11, 11, 0, time.UTC), f)
 			return
 		default:
 			http.NotFound(w, r)
