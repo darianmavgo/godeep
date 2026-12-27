@@ -2294,6 +2294,7 @@
     const id = checkNode(el);
     if ((ns === null || plainSpace.test(ns)) && !(el[NS] === "" && /[A-Z]/.test(name)) && !rawD("hasAttr", id, name) && /^[^\t\n\f\r />=\x00]+$/.test(name)) return name;
     odd = true;
+    rawD("odd", id);
     return name + "\0" + (ns ?? "");
   };
   // firstKey is the key of the first attribute called n.
@@ -5969,6 +5970,36 @@
     const hidden = trees.map((l) => l[0] instanceof ShadowRoot);
     return { hidden, targets, related: all, path: (at) => path.filter((_, i) => seen(i, at)), clear: tree instanceof ShadowRoot || treeOf(last) instanceof ShadowRoot };
   };
+  // __eventPath is what __eventParent and __across give for the event x at the node t if
+  // there is no related target, or null if t is no node. Go lists the nodes, what is the
+  // target for each and the trees that they are in (DOM.eventPath).
+  _int.__eventPath = (t, x) => {
+    const id = t[ID];
+    if (id === undefined || !(t instanceof Node)) return null;
+    const l = rawD("eventPath", id, x.composed), k = l[0], path = [];
+    for (let i = 1; i <= k; i++) { const n = l[i]; path.push(typeof n === "number" ? wrap(n) : n); }
+    if (path[k - 1] === g.document && x.type !== "load") path.push(g);
+    const root = 3 * k + 1, n = (l.length - root) / 2;
+    if (n === 1 && l[root + 1] === -1) return { path, across: null };
+    for (let r = 0; r < n; r++) if (l[root + n + r] !== -1 && !wrap(l[root + r])._host) return null; // nobody has asked for it yet
+    const targets = [], hidden = [], related = [];
+    let last = 0;
+    for (let i = 0; i < path.length; i++) {
+      if (i < k) last = l[1 + 2 * k + i];
+      targets.push(path[last]); related.push(null); hidden.push(i < k && l[root + n + l[1 + k + i]] !== -1);
+    }
+    return { path, across: { hidden, targets, related, path: (at) => path.filter((_, i) => mayKnow(l, k, i, at)), clear: hidden[last] } };
+  };
+  // mayKnow is whether a listener at the place at on the way l may know of the place i.
+  const mayKnow = (l, k, i, at) => {
+    const root = 3 * k + 1, n = (l.length - root) / 2, tree = (i) => (i < k ? l[1 + k + i] : -1);
+    for (let r = tree(i); r >= 0; r = l[root + n + r]) {
+      for (let a = tree(at); a >= 0; a = l[root + n + a]) if (a === r) return true;
+      if (wrap(l[root + r])._mode === "closed") return false;
+    }
+    return true;
+  };
+  _int.__inShadow = (t) => treeOf(t) instanceof ShadowRoot;
   _int.__eventParent = (t, ev, first) => {
     if (t === g) return null;
     // The load of a picture or script doesn't reach the window. Pages wait there

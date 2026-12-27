@@ -74,6 +74,7 @@ type DOM struct {
 	doc        *dom.Node
 	bridges    []*Bridge      // to the frames that scripts use the documents of
 	molds      map[kind]*mold // of the wrappers
+	odd        bool           // see newKey in the prelude
 	above      *Bridge        // to the page around this one, likewise
 	nodes      nodeTable
 	selCache   map[string][]css.Selector

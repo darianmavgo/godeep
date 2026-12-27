@@ -237,6 +237,11 @@ func (d *DOM) fast(op string, n *dom.Node, a []value.Value) (value.Value, bool) 
 			c.Type = dom.TypeFragment
 		}
 		return d.wrapper(c), true
+	case "eventPath":
+		return value.FromArray(value.NewArray(d.eventPath(n, len(a) == 1 && a[0].Truthy()), nil)), true
+	case "odd": // there are attributes with namespaces in their keys (newKey)
+		d.odd = true
+		return value.Undefined(), true
 	case "slotOf":
 		if s := n.AssignedSlot(); s != nil {
 			return d.wrapper(s), true
@@ -267,6 +272,79 @@ func (d *DOM) fast(op string, n *dom.Node, a []value.Value) (value.Value, bool) 
 		}
 	}
 	return value.Value{}, false
+}
+
+// eventPath is where an event at n goes, for __eventPath in the prelude: the number of nodes,
+// the nodes, for each the number of the tree that it is in, for each the place of the node that
+// is the target there, the roots of the trees and for each the number of the tree that its host
+// is in, or -1.
+func (d *DOM) eventPath(n *dom.Node, composed bool) []value.Value {
+	var path, roots []*dom.Node
+	var in, up []int32
+	tree := func(n *dom.Node) int32 {
+		root := n.Root()
+		if i := slices.Index(roots, root); i >= 0 {
+			return int32(i)
+		}
+		first := len(roots)
+		for r := root; r != nil; r = r.ShadowHost.Root() {
+			if i := slices.Index(roots, r); i >= 0 {
+				up[len(up)-1] = int32(i)
+				break
+			}
+			if len(roots) > first {
+				up[len(up)-1] = int32(len(roots))
+			}
+			roots, up = append(roots, r), append(up, -1)
+			if r.ShadowHost == nil {
+				break
+			}
+		}
+		return int32(first)
+	}
+	first := n.Root()
+	for at := n; at != nil; {
+		path, in = append(path, at), append(in, tree(at))
+		switch {
+		case at.ShadowHost != nil && !composed && at == first:
+			at = nil
+		case at.ShadowHost != nil:
+			at = at.ShadowHost
+		default:
+			next := at.Parent
+			if next != nil && next.ShadowRoot != nil {
+				if s := at.AssignedSlot(); s != nil {
+					next = s
+				}
+			}
+			at = next
+		}
+	}
+	out := make([]value.Value, 0, 1+3*len(path)+2*len(roots))
+	out = append(out, value.Smi(int32(len(path))))
+	for _, n := range path {
+		out = append(out, d.wrapper(n))
+	}
+	for _, i := range in {
+		out = append(out, value.Smi(i))
+	}
+	last := 0
+	for i, t := range in {
+		for t >= 0 && t != in[last] {
+			t = up[t]
+		}
+		if t < 0 { // outside of the tree with the target so far
+			last = i
+		}
+		out = append(out, value.Smi(int32(last)))
+	}
+	for _, r := range roots {
+		out = append(out, d.wrapper(r))
+	}
+	for _, i := range up {
+		out = append(out, value.Smi(i))
+	}
+	return out
 }
 
 // Parsed has add put kids into parent, next to each other, which is what the parser of
