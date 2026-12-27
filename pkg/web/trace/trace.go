@@ -139,6 +139,7 @@ type Slot struct {
 	r        atomic.Pointer[Recorder]
 	measured atomic.Bool
 	meter    Meter
+	Audio    Audio
 }
 
 // Set begins a recording, or ends it with nil.

@@ -1,0 +1,30 @@
+<!doctype html><title>x</title><script>
+const early = new OfflineAudioContext(1, 1000, 8000), before = early.createGain();
+const processor = URL.createObjectURL(new Blob([`registerProcessor("p.q", class extends AudioWorkletProcessor { static get parameterDescriptors() { return [{ name: "way", defaultValue: 2, minValue: 1, maxValue: 3, automationRate: "k-rate" }] } process() { return false } })
+registerProcessor("plain", class extends AudioWorkletProcessor { static get parameterDescriptors() { return [{ name: "way" }] } process() { return false } })`], { type: "text/javascript" }));
+async function run() {
+  const c = window.c = new OfflineAudioContext(2, 4000, 8000), all = window.all = [];
+  const add = (n) => { all.push(n); return n; };
+  const gain = add(c.createGain()), osc = add(c.createOscillator()), split = add(c.createChannelSplitter(3)), merge = add(c.createChannelMerger(4));
+  add(new GainNode(c, { gain: 0.5, channelCount: 1, channelCountMode: "explicit" }));
+  add(c.createAnalyser()); add(c.createBiquadFilter()); add(c.createBufferSource()); add(c.createConstantSource()); add(c.createConvolver());
+  add(c.createDelay()); add(c.createDynamicsCompressor()); add(c.createIIRFilter([1], [1, 0.5])); add(c.createPanner());
+  add(c.createScriptProcessor(256, 1, 2)); add(c.createStereoPanner()); add(c.createWaveShaper());
+  osc.connect(gain).connect(c.destination); osc.connect(osc.frequency); split.connect(merge, 2, 3); before.connect(early.destination);
+  try { gain.connect(before); } catch {}
+  osc.connect(gain);
+  osc.connect(gain.gain);
+  split.disconnect(merge, 2, 3); osc.disconnect(gain.gain, 0); osc.disconnect(osc.frequency);
+  osc.disconnect(gain); osc.connect(gain); osc.disconnect(gain, 0); osc.connect(gain); osc.disconnect(0); osc.connect(gain); osc.disconnect();
+  try { osc.disconnect(gain); } catch {}
+  gain.gain.automationRate = "k-rate";
+  await c.audioWorklet.addModule(processor);
+  add(new AudioWorkletNode(c, "p.q")); add(new AudioWorkletNode(c, "plain", { numberOfOutputs: 2 }));
+  osc.connect(c.destination); osc.start();
+  await c.startRendering();
+  const live = window.live = new AudioContext({ sampleRate: 48000 });
+  add(live.createMediaStreamDestination()); add(live.createMediaElementSource(new Audio()));
+  await live.suspend(); await live.close();
+  return "over";
+}
+</script>
