@@ -10,6 +10,15 @@ import (
 	"time"
 )
 
+// once is s with each run of moves that are told in two ways told once.
+func once(s string) string {
+	const move = "pointermove v touch\ntouchmove v 1/1\n"
+	for strings.Contains(s, move+move) {
+		s = strings.ReplaceAll(s, move+move, move)
+	}
+	return s
+}
+
 // TestGestures has gestures that the browser makes itself, as Chromium 162 tells a page
 // of them. How many moves there are is a matter of time: each kind is told once in a row.
 func TestGestures(t *testing.T) {
@@ -38,11 +47,25 @@ const said = () => log.splice(0).join("\n") + "\nscroll " + Math.round(scrollX) 
 		{"synthesizePinchGesture", `{"x":10,"y":10,"scaleFactor":0}`}, {"synthesizePinchGesture", `{"x":10,"y":10,"scaleFactor":2,"relativeSpeed":0}`}, {"synthesizePinchGesture", `{"x":-1,"y":10,"scaleFactor":2}`},
 		{"emulateTouchFromMouseEvent", `{"type":"mouse","x":10,"y":10,"button":"left"}`}, {"emulateTouchFromMouseEvent", `{"type":"mousePressed","x":10,"y":10,"button":"x"}`}, {"emulateTouchFromMouseEvent", `{"type":"mouseWheel","x":10,"y":10,"button":"none"}`},
 	}
+	steps = append(steps, [][2]string{
+		{"dispatchMouseEvent", `{"type":"mousePressed","x":10,"y":10,"button":"left","buttons":1,"clickCount":1}`}, {"dispatchMouseEvent", `{"type":"mouseReleased","x":50,"y":300,"button":"left","clickCount":1}`},
+		{"dispatchMouseEvent", `{"type":"mouseMoved","x":50,"y":310}`},
+		{"Emulation.setTouchEmulationEnabled", `{"enabled":true}`},
+		{"synthesizeTapGesture", `{"x":10,"y":10,"gestureSourceType":"touch"}`}, {"synthesizeTapGesture", `{"x":10,"y":10,"duration":900}`},
+		{"synthesizeScrollGesture", `{"x":50,"y":400,"yDistance":-200,"preventFling":false,"gestureSourceType":"touch"}`}, {"synthesizeScrollGesture", `{"x":50,"y":400,"yDistance":-200}`},
+		{"Emulation.setDeviceMetricsOverride", `{"width":400,"height":700,"deviceScaleFactor":2,"mobile":true}`},
+		{"synthesizeTapGesture", `{"x":10,"y":10}`}, {"synthesizeScrollGesture", `{"x":50,"y":400,"yDistance":-200,"gestureSourceType":"touch"}`},
+		{"Runtime.evaluate", `{"expression":"addEventListener('touchstart', (e) => e.preventDefault(), {passive: false}); 0"}`},
+		{"synthesizeTapGesture", `{"x":10,"y":10}`}, {"synthesizeScrollGesture", `{"x":50,"y":400,"yDistance":-200,"gestureSourceType":"touch"}`},
+	}...)
 	say := func(c asker) string {
 		var b strings.Builder
 		for _, s := range steps {
 			b.WriteString("=== " + s[0] + " " + s[1] + "\n")
-			l := c.do("Input."+s[0], s[1])
+			if !strings.Contains(s[0], ".") {
+				s[0] = "Input." + s[0]
+			}
+			l := c.do(s[0], s[1])
 			if o, ok := c.(*own); ok {
 				o.calm(1500 * time.Millisecond)
 				l = append(l, o.take()...)
@@ -79,23 +102,11 @@ const said = () => log.splice(0).join("\n") + "\nscroll " + Math.round(scrollX) 
 	}
 	want := strings.Split(strings.ReplaceAll(string(b), "\r\n", "\n"), "=== ")
 	got := strings.Split(say(newOwn(t, srv.URL+"/")), "=== ")
-	// A Chromium without a window tells the page of these fingers, and makes no click
-	// and no scroll of them. What a page of Gomium does then isn't compared with one.
-	own := map[int][]string{
-		1: {"click b touch d1 10,10"}, 2: {"click b touch d1 10,10", "click b touch d2 10,10", "dblclick b"}, 4: {"click b touch d1 10,10"},
-		6: {"pointercancel v touch", "scroll 0,200 "}, 9: {"pointercancel v touch", "scroll 0,60 "},
-	}
 	if len(got) != len(want) {
 		t.Errorf("%d steps, not %d", len(got), len(want))
 	}
 	for i := range min(len(got), len(want)) {
-		if l := own[i]; l != nil {
-			for _, s := range l {
-				if !strings.Contains(got[i], s) {
-					t.Errorf("step %d has no %q:\n%s", i, s, got[i])
-				}
-			}
-		} else if got[i] != want[i] {
+		if got[i] = once(got[i]); got[i] != once(want[i]) {
 			t.Errorf("step %d\n--- got\n%s--- want\n%s", i, got[i], want[i])
 		}
 	}

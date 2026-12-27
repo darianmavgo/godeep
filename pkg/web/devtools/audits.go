@@ -226,7 +226,9 @@ func (a *audits) tell(i content.Issue) {
 			asked["requestId"] = id
 		}
 		by := i.Origin // as the address of its root
-		if by != "null" && by != "" {
+		if by == "null" { // of a sandbox, say
+			by = ""
+		} else if by != "" {
 			by += "/"
 		}
 		a.add("CorsIssue", "corsIssueDetails", fields{"corsErrorStatus": fields{"corsError": code, "failedParameter": parameter},

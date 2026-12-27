@@ -40,6 +40,9 @@ func (p painter) broken(b *layout.Box) {
 		if b.Node.State&dom.Broken == 0 || b.Image != nil || len(b.Children) > 0 || len(b.Lines) > 0 || b.ContentW < layout.BrokenIcon+inset || b.ContentH < layout.BrokenIcon+inset {
 			return
 		}
+		if b.Node.Tag == "img" && b.Node.HasAttr("alt") && b.Node.Get("alt") == "" {
+			return
+		}
 		x, y = b.X+b.BorderW[3]+b.Pad[3], b.Y+b.BorderW[0]+b.Pad[0]
 		silver := color.NRGBA{192, 192, 192, 255}
 		p.rect(x, y, b.ContentW, 1, silver)

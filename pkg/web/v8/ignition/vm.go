@@ -180,6 +180,8 @@ type FramePool struct {
 	scratch []*Scratch
 	caught  [4]caught // the last ones that scripts caught in this task
 	nCaught int
+	// Message is what the promise that is being rejected is rejected for, if that was thrown.
+	Message *JSException
 }
 
 // caught is an exception that a script caught. It does not keep the value,

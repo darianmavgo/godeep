@@ -29,7 +29,12 @@ func (iso *Isolate) CompileAt(src, name string, repl bool) (*Code, error) {
 		if errors.As(err, &se) {
 			se.File = name
 		}
-		return nil, iso.syntaxErrorIn(err, name, iso.mistaken(src, name, 0, 0, false))
+		s := iso.mistaken(src, name, 0, 0, false)
+		if s == nil {
+			s = ignition.NewSource(src, name)
+			iso.numbered(s)
+		}
+		return nil, iso.syntaxErrorIn(err, name, s)
 	}
 	ba := ignition.CompileScript(prog, name, ast.Options{Repl: repl})
 	ba.Src().Opts = opts

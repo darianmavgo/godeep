@@ -336,8 +336,17 @@ func finishSMP() {
 }
 
 // smpHooks gives the runtime the board's per-core functions, so a larger
-// GOMAXPROCS can start Ms on the released cores.
+// GOMAXPROCS can start Ms on the released cores, and publishes the Icestorm
+// E-core bitmask so the scheduler keeps light/idle work off Firestorm P-cores.
 func smpHooks() {
+	var effMask uint64
+	n := int(atomic.LoadUint32(&smpN))
+	for i := 0; i < n && i < maxCPUs; i++ {
+		if smpDead&(1<<i) == 0 && smpMPIDR[i]>>16&0xff == 0 {
+			effMask |= 1 << i
+		}
+	}
+	atomic.StoreUint64(&godeep.EfficientMask, effMask)
 	godeep.ProcID = procID
 	godeep.Task = task
 	godeep.Wake = wake

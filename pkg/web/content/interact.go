@@ -1261,7 +1261,7 @@ func (p *Page) mouseMove(docX, docY float64) (changed bool) {
 		}
 		_, _ = p.Runtime.Call("__interactHover", oldID, newID, p.mouseInitJSON(target, docX, docY, buttons, 0, pressure), gone) // which tells of no movement
 	}
-	if target != nil {
+	if target != nil && (!p.Held.Still || p.tapping) { // a tap tells of one
 		_, _ = p.Runtime.Call("__interactMove", p.JSDOM.ID(target), init)
 	}
 	return p.ConsumeDOMChanged() || changed

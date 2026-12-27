@@ -49,6 +49,7 @@ type Options struct {
 	Permissions    Permissions                                                       // how to ask the person; nothing: what would be asked is refused
 	asks           *asks                                                             // for a frame
 	Passwords      Passwords                                                         // the saved ones, to fill in forms with; nil: none are, and none are saved
+	Authenticators Authenticators                                                    // optional platform WebAuthn/passkey authenticator for the page and its frames
 	Store          *settings.Store                                                   // optional persistent profile store for origin localStorage
 	insecure       bool                                                              // in a page that is no secure context, or itself none
 	passkeys       *passkeys                                                         // of the page around it
@@ -497,10 +498,11 @@ type Page struct {
 	scrollY             float64
 	skipExternalScripts bool
 	wallClock           bool
-	opaque              bool // a sandbox whose origin is no other's
-	secure              bool // a secure context (isSecureContext)
-	noJS                bool // a sandbox without scripts
-	scriptsForbidden    bool // by the person (sitekinds.go)
+	opaque              bool   // a sandbox whose origin is no other's
+	secure              bool   // a secure context (isSecureContext)
+	space               string // the address space of where it came from: loopback, local or "" for public
+	noJS                bool   // a sandbox without scripts
+	scriptsForbidden    bool   // by the person (sitekinds.go)
 	scriptsRefused      bool
 	parsing             bool                 // the scripts of the document run
 	held                []heldPart           // what follows the script that the parser waits for
@@ -962,6 +964,11 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	if !f.ClearsStorage() {
 		opt.Broadcast.ClearsFor(f, opt.Store)
 	}
+	pks := cmp.Or(opt.passkeys, &passkeys{})
+	if opt.Authenticators != nil {
+		a := opt.Authenticators
+		pks.base.Store(&a)
+	}
 	out := &Page{
 		opened:              time.Now(),
 		URL:                 abs,
@@ -972,7 +979,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		fetcher:             f,
 		store:               opt.Store,
 		passwords:           opt.Passwords,
-		passkeys:            cmp.Or(opt.passkeys, &passkeys{}),
+		passkeys:            pks,
 		logins:              logins{look: true, after: opt.signed, tell: opt.onSigned},
 		sessionStorage:      opt.SessionStorage,
 		broadcast:           opt.Broadcast,
@@ -1053,6 +1060,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		came:                opt.came,
 		visit:               opt.Visit,
 		spawn:               spawner(opt.Spawn),
+	}
+	if u := out.clientURL(); u != nil {
+		out.space = fetch.HostSpace(u.Hostname())
 	}
 	if h := opt.History; h != nil && h.NotKept != "" {
 		out.SetBack(&CameBack{Why: h.NotKept})

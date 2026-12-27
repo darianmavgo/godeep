@@ -1332,7 +1332,7 @@ func (d *debugger) evaluate(c *Call) (result any, err error) {
 	var failed error
 	e := w.do(in.Silent || in.Pure, time.Duration(in.Timeout*float64(time.Millisecond)), func(ctx context.Context) {
 		if in.API {
-			defer d.s.run.lend(ctx, w, false)()
+			defer d.s.run.lend(ctx, w)()
 		}
 		if in.Pure {
 			v, failed = w.in.Purely(func() (value.Value, error) { return f.EvalIn(ctx, in.Expression, at, nil) })

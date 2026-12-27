@@ -1,0 +1,91 @@
+RootWebArea 144 "Custom elements"
+    . focusable booleanOrUndefined true
+    . focused booleanOrUndefined true
+    . url string "SITE/"
+    ? relatedElement aria-labelledby
+    ? attribute aria-label
+    ? attribute aria-label superseded
+    ? relatedElement title computedString "Custom elements" of -
+  none 0 ignored uninteresting(boolean true)
+    none 0 ignored uninteresting(boolean true)
+      generic 88 "A title"
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? attribute title computedString "A title" of string "A title"
+        StaticText 158 "c"
+            ? contents  computedString "c" of -
+          InlineTextBox 101 * "c"
+      generic 88 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? attribute title
+        StaticText 158 "h"
+            ? contents  computedString "h" of -
+          InlineTextBox 101 * "h"
+      generic 88 "A label"
+          ? relatedElement aria-labelledby
+          ? attribute aria-label computedString "A label" of string "A label"
+          ? attribute title superseded
+        StaticText 158 "j"
+            ? contents  computedString "j" of -
+          InlineTextBox 101 * "j"
+      StaticText 158 " "
+          ? contents  computedString " " of -
+        InlineTextBox 101 * " "
+      generic 88 "A label" described "A title"
+          ? relatedElement aria-labelledby
+          ? attribute aria-label computedString "A label" of string "A label"
+          ? attribute title computedString "A title" of string "A title" superseded
+        StaticText 158 "k"
+            ? contents  computedString "k" of -
+          InlineTextBox 101 * "k"
+      generic 88 "Of the host"
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? attribute title computedString "Of the host" of string "Of the host"
+        paragraph 133 "" described "Of a paragraph"
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+          StaticText 158 "in"
+              ? contents  computedString "in" of -
+            InlineTextBox 101 * "in"
+        none 0 ignored uninteresting(boolean true)
+          StaticText 158 "f"
+              ? contents  computedString "f" of -
+            InlineTextBox 101 * "f"
+      StaticText 158 " "
+          ? contents  computedString " " of -
+        InlineTextBox 101 * " "
+      button 9 "d"
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? contents  computedString "d" of -
+          ? attribute title superseded
+        StaticText 158 "d"
+            ? contents  computedString "d" of -
+          InlineTextBox 101 * "d"
+      generic 88 "" described "Of a div"
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+        StaticText 158 "v"
+            ? contents  computedString "v" of -
+          InlineTextBox 101 * "v"
+      generic 88 "Of a div"
+          ? relatedElement aria-labelledby
+          ? attribute aria-label computedString "Of a div" of string "Of a div"
+        StaticText 158 "w"
+            ? contents  computedString "w" of -
+          InlineTextBox 101 * "w"
+      paragraph 133 "" described "Of a paragraph"
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+        StaticText 158 "p"
+            ? contents  computedString "p" of -
+          InlineTextBox 101 * "p"
+      paragraph 133 "Of a paragraph"
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? attribute title computedString "Of a paragraph" of string "Of a paragraph"
+        StaticText 158 "g"
+            ? contents  computedString "g" of -
+          InlineTextBox 101 * "g"
