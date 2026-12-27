@@ -115,6 +115,7 @@ type Options struct {
 	NoWorkerPages       bool       // FetchPage doesn't ask service workers
 	control             *swVersion // the service worker of the page it inherits from
 	Hidden              bool       // the page opens in a tab behind another
+	Unfocused           bool       // the keyboard is with the developer tools, see SetFocused
 	quiet, away         bool       // see quietAway and frameAway
 	unshownFrame        bool       // see setUnshown
 	name                *frameName // nil: not in a frame
@@ -427,6 +428,9 @@ type Page struct {
 	lead                leading    // whether it may send the whole tab elsewhere
 	hidden              bool       // see SetHidden
 	behind              bool       // what SetHidden was last told
+	unfocused           bool       // nothing here has the focus, whatever is the active element
+	keysAway            bool       // the opposite of what SetFocused was last told
+	focusAt             *dom.Node  // what has the focus, or would have it
 	quiet, away         bool       // see quietAway and frameAway
 	unshownFrame        bool       // see setUnshown
 	frameName           *frameName // nil: not in a frame
@@ -518,6 +522,7 @@ type Page struct {
 	held                []heldPart           // what follows the script that the parser waits for
 	heldSheets          map[*dom.Node]*sheet // in there
 	arriving            *arriving            // the parser, until all of the document has come
+	end                 textEnd              // where the parser is with all that has come
 	scanned             scanned
 	turns               map[*dom.Node]*turn // see lineUp
 	icons               *Icons
@@ -546,7 +551,7 @@ type Page struct {
 	timingMu                              sync.Mutex
 	downloads                             []download // that the scripts have yet to be told of
 	seen                                  seen
-	flash               flashing
+	flash                                 flashing
 	shifts                                shifts
 	told                                  map[string]toldOf // the downloads that the scripts were told of
 	fontsComing                           int
@@ -1009,6 +1014,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		lead:                opt.lead,
 		hidden:              opt.Hidden,
 		behind:              opt.Hidden,
+		unfocused:           opt.Unfocused,
+		keysAway:            opt.Unfocused,
 		quiet:               opt.quiet,
 		away:                opt.away,
 		unshownFrame:        opt.unshownFrame,
@@ -1072,6 +1079,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		visit:               opt.Visit,
 		spawn:               spawner(opt.Spawn),
 	}
+	if a == nil {
+		out.end.add(markup)
+	}
 	if u := out.clientURL(); u != nil {
 		out.space = fetch.HostSpace(u.Hostname())
 	}
@@ -1119,7 +1129,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	if a != nil {
 		a.base = base
 		doc.Walk(func(n *dom.Node) { a.based = a.based || isBase(n) })
-		out.arriving = a
+		out.arriving, out.end = a, a.end
 	}
 	if opt.Window != nil {
 		if out.sessionStorage == nil && opt.Window.tab == nil && !out.opaque {
@@ -1538,13 +1548,15 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		out.take(func() { out.afterScripts(ctx, opt.AsyncImages) })
 	} else {
 		out.logLoad("parsed")
+		out.take(func() {
+			out.newFrames = true
+			out.framesBegin() // empty ones, or it would have a runtime
+		})
 		out.logLoad("DOMContentLoaded")
 		out.formsCome()
 		out.logLoad("load")
 		out.take(func() {
 			out.loaded, out.loadEnded = true, true // a runtime may come yet: from the console
-			out.newFrames = true
-			out.framesBegin() // empty ones, or it would have a runtime
 			out.lookForIcon()
 		})
 	}

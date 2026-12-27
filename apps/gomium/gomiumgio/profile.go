@@ -174,6 +174,7 @@ func (p *Profile) gone(w *Window) {
 
 // Active is for the window system: the person has turned to w.
 func (w *Window) Active() {
+	w.workIn(nil)
 	w.profile.winMu.Lock()
 	defer w.profile.winMu.Unlock()
 	if w.profile.windows[w] {

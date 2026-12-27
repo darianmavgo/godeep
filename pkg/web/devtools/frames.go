@@ -51,6 +51,9 @@ func (s *Session) frameOf(i content.FrameInfo) frame {
 	if u, err := url.Parse(address); err == nil && u.Host != "" {
 		f.Domain = domainAndRegistry(u)
 	}
+	if i.Barred {
+		f.CrossOrigin = "NotIsolatedFeatureDisabled"
+	}
 	if i.Isolated {
 		f.CrossOrigin, f.GatedAPIs = "Isolated", []any{"SharedArrayBuffers", "SharedArrayBuffersTransferAllowed"}
 	}
@@ -191,7 +194,7 @@ func (f *followed) step(step any) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		switch {
-		case !f.on:
+		case !f.on, t.Event == content.Parsed:
 		case t.Of == f.shown:
 			f.tell(t)
 		default:
@@ -242,6 +245,9 @@ func notKeptType(why string) string {
 }
 
 func (f *followed) tell(t *content.FrameStep) {
+	if t.Event == content.FrameLife { // lifecycle.go
+		return
+	}
 	m := map[string]any{"frameId": f.s.frameID(t.Frame)}
 	switch t.Event {
 	case "domContentEventFired", "loadEventFired":
@@ -250,6 +256,9 @@ func (f *followed) tell(t *content.FrameStep) {
 		m = map[string]any{}
 	case "frameAttached":
 		m["parentFrameId"] = f.s.frameID(t.Parent)
+		if len(t.Stack) > 0 {
+			m["stack"] = stackTrace(t.Stack)
+		}
 	case "frameDetached":
 		m["reason"] = t.Why
 	case "frameRequestedNavigation":

@@ -193,6 +193,31 @@ func (d *Debugger) stops() map[*ignition.BytecodeArray]bool {
 	return m
 }
 
+// Still ends the step that is on its way: another page's script has stopped.
+func (d *Debugger) Still() {
+	if d.step != StepNone || d.asked || d.nextCall || len(d.flooded) > 0 {
+		d.clearStepping()
+		d.Tune()
+	}
+}
+
+// stepsTo has a step into a call go on in home, whose function is called now, until that
+// returns.
+func (iso *Isolate) stepsTo(home *Isolate) func() {
+	d, to := iso.dbg, home.dbg
+	if d == nil || to == nil || d.step < StepInto || d.inside > 0 || to.step != StepNone {
+		return func() {}
+	}
+	to.step = StepInto
+	to.Tune()
+	return func() {
+		if d.step >= StepInto && to.step == StepInto {
+			to.clearStepping()
+			to.Tune()
+		}
+	}
+}
+
 // Tune has functions optimized or not, as is needed now.
 func (d *Debugger) Tune() {
 	on := d.Caught || d.Uncaught || d.step != StepNone || d.nextCall || d.awaitedRuns || d.asked || d.suspended != nil || d.at != nil
@@ -348,7 +373,10 @@ func innermost(i *ignition.DebugInfo, at int) *ignition.DebugInfo {
 	i.Prepare()
 	for _, k := range i.Kids() {
 		if k.To > k.Start && k.Start <= at && at < k.To {
-			return innermost(k, at)
+			if x := innermost(k, at); x != k || !k.Part() {
+				return x
+			}
+			break // V8 has one function for a static block and the class's other fields
 		}
 	}
 	return i
@@ -377,6 +405,9 @@ func breakable(i *ignition.DebugInfo, at int) int {
 			return b.At
 		}
 	}
+	if len(l) == 0 && i.Part() {
+		return -1
+	}
 	if len(l) == 0 {
 		return i.From
 	}
@@ -395,17 +426,22 @@ func within(i *ignition.DebugInfo, from, to int) (l []*ignition.DebugInfo) {
 	return l
 }
 
-// closest is FindClosestSharedFunctionInfoFromPosition.
-func closest(i *ignition.DebugInfo, at int) *ignition.DebugInfo {
-	best := breakable(i, at)
-	if best == at {
-		return i
-	}
+// closest is FindClosestSharedFunctionInfoFromPosition: any function of the script
+// (top) may have the place, also one around i.
+func closest(top, i *ignition.DebugInfo, at int) *ignition.DebugInfo {
+	best, found := breakable(i, at), i
 	if best < at {
-		best = i.To
+		best = i.To + 1
 	}
-	found := i
-	for _, k := range within(i, at, best)[1:] {
+	for _, k := range i.Kids() {
+		if b := breakable(k, at); k.Part() && b >= at && b < best {
+			best, found = b, k
+		}
+	}
+	if best == at {
+		return found
+	}
+	for _, k := range within(top, at, best) {
 		if b := breakable(k, at); b >= at && b < best {
 			best, found = b, k
 		}
@@ -424,7 +460,7 @@ func (d *Debugger) SetBreakpoint(s *Script, p Spot, condition string) *Breakpoin
 	if !ok || i == nil {
 		return nil
 	}
-	i = closest(innermost(i, at), at)
+	i = closest(i, innermost(i, at), at)
 	return d.set(s, i, breakable(i, at), condition)
 }
 
@@ -965,17 +1001,24 @@ func (d *Debugger) prepare(c *ignition.CallInfo, step Step) {
 				break
 			}
 		}
-		for x := c.Up; x != nil; x = x.Up {
-			y := codeOf(x)
-			if y == nil {
+		w := walk{d.iso, c, d.iso.came}
+		for w.up(); w.c != nil; w.up() {
+			y, of := codeOf(w.c), w.iso.dbg
+			if y == nil || of == nil {
 				continue
 			}
-			n--
-			if _, _, plain := x.Frame(); !plain || d.ignored(y) {
+			if _, _, plain := w.c.Frame(); !plain || of.ignored(y) {
 				continue
 			}
-			d.flood(y, false)
-			d.target = n
+			if of != d { // the step goes on in the page that has called this one's scripts
+				step := d.step
+				d.clearStepping()
+				of.clearStepping()
+				of.step = step
+			}
+			of.flood(y, false)
+			of.target = count(w.c)
+			of.Tune()
 			break
 		}
 	case StepOver:

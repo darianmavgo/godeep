@@ -314,12 +314,16 @@ func (d *debugger) parsed(s *v8.Script, failed bool) {
 	d.scripts[s.ID] = x
 	x.e.d.ForgetIgnored()
 	end := v8.PlaceOf(s, len(s.Text))
+	of, kind := d.s.run.madeIn(w, s.Realm), "default"
+	if of.own != nil {
+		kind = "isolated"
+	}
 	e := map[string]any{"scriptId": strconv.Itoa(s.ID), "url": x.url, "startLine": s.AtLine, "startColumn": s.AtCol,
-		"endLine": end.Line, "endColumn": end.Column, "executionContextId": w.id, "hash": x.hash, "buildId": s.Magic("debugId"),
+		"endLine": end.Line, "endColumn": end.Column, "executionContextId": of.id, "hash": x.hash, "buildId": s.Magic("debugId"),
 		"sourceMapURL": x.sourceMap, "length": value.UTF16Len(s.Text), "hasSourceURL": x.named, "isModule": s.Module, "scriptLanguage": "JavaScript", "embedderName": name}
 	if d.s.worker() == nil {
 		id, _ := d.s.run.frameOf(w)
-		e["executionContextAuxData"] = map[string]any{"isDefault": true, "type": "default", "frameId": id}
+		e["executionContextAuxData"] = map[string]any{"isDefault": of.own == nil, "type": kind, "frameId": id}
 	}
 	if t := trace(rt, w.in.PageFrames(1), w.in.LedHere()); t != nil {
 		e["stackTrace"] = t
@@ -1130,10 +1134,24 @@ type debugScope struct {
 	Empty  string        `json:"emptyReason,omitempty"`
 }
 
+// worldOf is where f runs: in the frame that has stopped, or in another one that has called it.
+func (d *debugger) worldOf(f *v8.DebugFrame) *world {
+	is := func(w *world) bool { return w.page.Runtime != nil && w.page.Runtime.V8() == f.Of }
+	if is(d.w) {
+		return d.s.run.madeIn(d.w, f.Realm())
+	}
+	for _, w := range d.s.run.frames {
+		if is(w) {
+			return d.s.run.madeIn(w, f.Realm())
+		}
+	}
+	return nil
+}
+
 func (d *debugger) scopes(f *v8.DebugFrame) ([]debugScope, error) {
-	l := []debugScope{}
-	for _, s := range f.Scopes(d.here().in) {
-		o, err := d.here().remote(s.Object, "backtrace", idOnly)
+	l, w := []debugScope{}, d.worldOf(f)
+	for _, s := range f.Scopes(w.in) {
+		o, err := w.remote(s.Object, "backtrace", idOnly)
 		if err != nil {
 			return nil, err
 		}
@@ -1154,17 +1172,21 @@ func (d *debugger) scopes(f *v8.DebugFrame) ([]debugScope, error) {
 func (d *debugger) frames() []debugFrame {
 	l := []debugFrame{}
 	for i, f := range d.h.d.Frames() {
-		x := debugFrame{ID: fmt.Sprintf("%d.%d.%d", 1, d.here().id, i), Function: f.Name(), At: locate(f.Script, v8.Spot{Line: f.Line, Column: f.Column}), CanRestart: f.CanRestart()}
+		w := d.worldOf(f)
+		if w == nil {
+			continue
+		}
+		x := debugFrame{ID: fmt.Sprintf("%d.%d.%d", 1, w.id, i), Function: f.Name(), At: locate(f.Script, v8.Spot{Line: f.Line, Column: f.Column}), CanRestart: f.CanRestart()}
 		x.Start = locate(f.Script, f.Start())
 		var err error
 		if x.Scopes, err = d.scopes(f); err != nil {
 			return []debugFrame{}
 		}
-		if x.This, err = d.here().remote(f.This(), "backtrace", idOnly); err != nil {
+		if x.This, err = w.remote(f.This(), "backtrace", idOnly); err != nil {
 			return []debugFrame{}
 		}
 		if v, ok := f.Returns(); ok {
-			x.Returns, _ = d.here().remote(v, "backtrace", idOnly)
+			x.Returns, _ = w.remote(v, "backtrace", idOnly)
 		}
 		l = append(l, x)
 	}
@@ -1277,12 +1299,19 @@ func (d *debugger) frame(id string) (*v8.DebugFrame, int, error) {
 			return nil, 0, errors.New("Invalid call frame id")
 		}
 	}
-	if n[0] != 1 || n[1] != d.here().id {
-		return nil, 0, errors.New("Cannot find context with specified id")
+	none := errors.New("Cannot find context with specified id")
+	if n[0] != 1 {
+		return nil, 0, none
 	}
 	f := d.h.d.Frames()
+	if n[1] != d.here().id && (n[2] < 0 || n[2] >= len(f)) {
+		return nil, 0, none
+	}
 	if n[2] < 0 || n[2] >= len(f) {
 		return nil, 0, errFrame
+	}
+	if w := d.worldOf(f[n[2]]); w == nil || w.id != n[1] {
+		return nil, 0, none
 	}
 	return f[n[2]], n[2], nil
 }
@@ -1320,9 +1349,10 @@ func (d *debugger) evaluate(c *Call) (result any, err error) {
 	if err != nil {
 		return nil, err
 	}
+	w := d.worldOf(f)
 	var at *v8.FrameScope
 	if in.Scope != nil {
-		l := f.Scopes(d.here().in)
+		l := f.Scopes(w.in)
 		if *in.Scope < 0 || *in.Scope >= len(l) {
 			return nil, errors.New("Could not find scope with given number")
 		}
@@ -1330,7 +1360,6 @@ func (d *debugger) evaluate(c *Call) (result any, err error) {
 			at = &l[*in.Scope]
 		}
 	}
-	w := d.here()
 	var v value.Value
 	var failed error
 	e := w.do(in.Silent || in.Pure, time.Duration(in.Timeout*float64(time.Millisecond)), func(ctx context.Context) {
@@ -1369,13 +1398,13 @@ func (d *debugger) setVariable(c *Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	done := false
-	d.here().page.Runtime.Do(false, 0, func(ctx context.Context) {
+	done, w := false, d.worldOf(f)
+	w.page.Runtime.Do(false, 0, func(ctx context.Context) {
 		var v value.Value
-		if v, err = d.s.run.argument(ctx, d.here(), in.Value); err != nil {
+		if v, err = d.s.run.argument(ctx, w, in.Value); err != nil {
 			return
 		}
-		l := f.Scopes(d.here().in)
+		l := f.Scopes(w.in)
 		if in.Scope < 0 || in.Scope >= len(l) {
 			err = errors.New("Could not find scope with given number")
 			return
