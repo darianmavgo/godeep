@@ -154,6 +154,27 @@ type filesApp struct {
 	peekSize  image.Point
 	peekFirst string // shown once the directory is listed
 
+	playB widget.Clickable
+
+	tabs        []fileTab
+	tabIdx      int
+	tabClicks   []widget.Clickable
+	tabAddB     widget.Clickable
+	tabCloseB   widget.Clickable
+	viewMode    int
+	viewB       [3]widget.Clickable
+	infoOn      bool
+	infoB       widget.Clickable
+	infoCloseB  widget.Clickable
+	gotoOn      bool
+	gotoFocus   bool
+	gotoEd      widget.Editor
+	crumbClicks []widget.Clickable
+	gridList    widget.List
+	gridClicks  []widget.Clickable
+	parentList  widget.List
+	parentClicks []widget.Clickable
+
 	pick *filePick // it is a dialog to choose files (choosefiles.go)
 }
 
@@ -163,6 +184,7 @@ func newFilesApp(env Env, at string, dk *desktop) func(*material.Theme, func()) 
 			wake: make(chan struct{}, 1), done: make(chan func(), 16), menu: make(chan string, 1), ctx: context.Background()}
 		a.list.Axis = layout.Vertical
 		a.nameEd.SingleLine, a.nameEd.Submit = true, true
+		a.gotoEd.SingleLine, a.gotoEd.Submit = true, true
 		return a
 	}
 }
@@ -666,6 +688,14 @@ func (a *filesApp) look(r fileRow) {
 		a.peekSize, a.peekImg = img.Bounds().Size(), paint.NewImageOp(img)
 		return
 	}
+	if isMediaFile(r.name) {
+		a.peekText = fmt.Sprintf("Media file: %s (%s)\nModified: %s\n\nClick Open in Player to play.", r.name, size(r.size), r.mod.In(deskZone()).Format("2 Jan 2006 15:04"))
+		return
+	}
+	if isSQLiteFile(r.name) {
+		a.peekText = fmt.Sprintf("SQLite database: %s (%s)\nModified: %s\n\nOpen with `sqliter %s` to browse tables.", r.name, size(r.size), r.mod.In(deskZone()).Format("2 Jan 2006 15:04"), a.full(r.name))
+		return
+	}
 	if bytes.IndexByte(data, 0) >= 0 {
 		a.peekText = fmt.Sprintf("Not text: %s bytes, changed %s", size(r.size), r.mod.In(deskZone()).Format("2 Jan 2006 15:04"))
 		return
@@ -680,7 +710,11 @@ func (a *filesApp) keys(gtx layout.Context) {
 		key.Filter{Name: key.NameDeleteBackward, Required: key.ModCommand}, key.Filter{Name: "[", Required: key.ModCommand},
 		key.Filter{Name: "O", Required: key.ModCommand}, key.Filter{Name: "A", Required: key.ModCommand},
 		key.Filter{Name: "C", Required: key.ModCommand}, key.Filter{Name: "V", Required: key.ModCommand},
-		key.Filter{Name: "N", Required: key.ModCommand | key.ModShift}}
+		key.Filter{Name: "N", Required: key.ModCommand | key.ModShift},
+		key.Filter{Name: "T", Required: key.ModCommand}, key.Filter{Name: "W", Required: key.ModCommand},
+		key.Filter{Name: "I", Required: key.ModCommand}, key.Filter{Name: "G", Required: key.ModCommand | key.ModShift},
+		key.Filter{Name: "1", Required: key.ModCommand}, key.Filter{Name: "2", Required: key.ModCommand},
+		key.Filter{Name: "3", Required: key.ModCommand}}
 	for {
 		ev, ok := gtx.Event(filters...)
 		if !ok {
@@ -750,6 +784,24 @@ func (a *filesApp) keys(gtx layout.Context) {
 			a.paste()
 		case "N":
 			a.makeFolder(gtx)
+		case "T":
+			a.newTab()
+		case "W":
+			if !a.closeTab() {
+				a.close()
+			}
+		case "I":
+			a.infoOn = !a.infoOn
+		case "G":
+			a.gotoOn = true
+			a.gotoFocus = true
+			a.gotoEd.SetText(a.at)
+		case "1":
+			a.viewMode = filesViewList
+		case "2":
+			a.viewMode = filesViewGrid
+		case "3":
+			a.viewMode = filesViewCols
 		}
 	}
 }
@@ -956,6 +1008,14 @@ func (a *filesApp) Frame(gtx layout.Context) {
 	if a.restoreB.Clicked(gtx) {
 		a.restore()
 	}
+	for i := range a.viewB {
+		if a.viewB[i].Clicked(gtx) {
+			a.viewMode = i
+		}
+	}
+	if a.infoB.Clicked(gtx) {
+		a.infoOn = !a.infoOn
+	}
 	for i := range a.headB {
 		if a.headB[i].Clicked(gtx) {
 			a.rev = a.sort == i && !a.rev
@@ -970,7 +1030,15 @@ func (a *filesApp) Frame(gtx layout.Context) {
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(a.bar),
-				layout.Flexed(1, a.card),
+				layout.Rigid(a.tabStrip),
+				layout.Rigid(a.gotoBar),
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Axis: layout.Horizontal}.Layout(gtx,
+						layout.Flexed(1, a.card),
+						layout.Rigid(a.infoPane),
+					)
+				}),
+				layout.Rigid(a.pathBar),
 				layout.Rigid(a.foot))
 		}))
 }
@@ -1118,6 +1186,19 @@ func (a *filesApp) bar(gtx layout.Context) layout.Dimensions {
 				}
 				kids = append(kids, gap, layout.Rigid(panel.Danger(a.th, &a.trashB, label)))
 			default:
+				vNames := [3]string{"List", "Grid", "Cols"}
+				for i, vn := range vNames {
+					btn := panel.Button(a.th, &a.viewB[i], vn)
+					if a.viewMode == i {
+						btn = panel.Primary(a.th, &a.viewB[i], vn)
+					}
+					kids = append(kids, gap, layout.Rigid(btn))
+				}
+				infoBtn := panel.Button(a.th, &a.infoB, "Info")
+				if a.infoOn {
+					infoBtn = panel.Primary(a.th, &a.infoB, "Info")
+				}
+				kids = append(kids, gap, layout.Rigid(infoBtn))
 				kids = append(kids, gap, layout.Rigid(panel.Button(a.th, &a.newB, "New Folder")))
 				if len(a.sel) > 0 {
 					kids = append(kids, gap, layout.Rigid(panel.Danger(a.th, &a.trashB, "Trash")))
@@ -1176,6 +1257,9 @@ func (a *filesApp) card(gtx layout.Context) layout.Dimensions {
 		sz := gtx.Constraints.Max
 		return panel.Frame(gtx, a.th, panel.Look(a.th).Edge, 0, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints = layout.Exact(sz)
+			if a.viewMode != filesViewList {
+				return a.body(gtx)
+			}
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, layout.Rigid(a.head), layout.Flexed(1, a.body))
 		})
 	})
@@ -1188,15 +1272,22 @@ func (a *filesApp) body(gtx layout.Context) layout.Dimensions {
 	gtx.Constraints = layout.Exact(sz)
 	defer gioclip.Rect{Max: sz}.Push(gtx.Ops).Pop()
 	event.Op(gtx.Ops, &a.listTag)
-	l := material.List(a.th, &a.list)
-	l.AnchorStrategy = material.Overlay // the columns stay under their titles
-	l.Layout(gtx, len(a.rows), a.row)
-	if len(a.rows) == 0 && a.note == "" {
-		text := "Empty folder"
-		if a.at == inTrash {
-			text = "The trash is empty"
+	switch a.viewMode {
+	case filesViewGrid:
+		a.gridBody(gtx)
+	case filesViewCols:
+		a.colsBody(gtx)
+	default:
+		l := material.List(a.th, &a.list)
+		l.AnchorStrategy = material.Overlay // the columns stay under their titles
+		l.Layout(gtx, len(a.rows), a.row)
+		if len(a.rows) == 0 && a.note == "" {
+			text := "Empty folder"
+			if a.at == inTrash {
+				text = "The trash is empty"
+			}
+			layout.Center.Layout(gtx, panel.Line(a.th, 14, text, panel.Muted(a.th)))
 		}
-		layout.Center.Layout(gtx, panel.Line(a.th, 14, text, panel.Muted(a.th)))
 	}
 	if a.peek != "" {
 		a.peekPane(gtx)
@@ -1264,9 +1355,17 @@ func (a *filesApp) peekPane(gtx layout.Context) layout.Dimensions {
 	event.Op(gtx.Ops, &a.peekTag)
 	paint.Fill(gtx.Ops, panel.Look(a.th).Card)
 	canWall := a.pick == nil && a.peekSize.X > 0 && a.at != inTrash && a.at != "/" && isWallpaperAsset(a.peek)
+	canPlay := a.pick == nil && a.at != inTrash && a.at != "/" && isMediaFile(a.peek)
 	if canWall {
 		for a.wallB.Clicked(gtx) {
 			a.setWallpaper(a.full(a.peek))
+		}
+	}
+	if canPlay {
+		for a.playB.Clicked(gtx) {
+			if a.dk != nil {
+				a.dk.openApp(a.ctx, 0, "player "+shQuote(a.full(a.peek)))
+			}
 		}
 	}
 	return layout.UniformInset(14).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -1275,10 +1374,13 @@ func (a *filesApp) peekPane(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 					layout.Flexed(1, panel.Line(a.th, 14, a.peek+"   (Space closes)", panel.Muted(a.th))),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						if !canWall {
-							return layout.Dimensions{}
+						if canWall {
+							return panel.Primary(a.th, &a.wallB, "Set as Wallpaper")(gtx)
 						}
-						return panel.Primary(a.th, &a.wallB, "Set as Wallpaper")(gtx)
+						if canPlay {
+							return panel.Primary(a.th, &a.playB, "Open in Player")(gtx)
+						}
+						return layout.Dimensions{}
 					}),
 				)
 			}),

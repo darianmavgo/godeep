@@ -176,6 +176,8 @@ type desktop struct {
 	swSel     int               // selected index in swItems; the main loop's
 	ccMu      sync.Mutex
 	ccClose   func() // closes open Control Center popover if non-nil
+	ncMu      sync.Mutex
+	ncClose   func() // closes open Notification Center slide-over if non-nil
 
 	ctx context.Context // the desktop's: windows opened for commands live as long as it
 
@@ -997,6 +999,9 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 			case "control_center":
 				shut()
 				dk.toggleControlCenter(ctx)
+			case "notif_center":
+				shut()
+				dk.toggleNotifCenter(ctx)
 			case "dock_click":
 				shut()
 				dk.handleDockClick(ctx, a.dockItem, a.flag)
@@ -1167,6 +1172,12 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 			case "esc":
 				shut()
 			case "pill":
+				if a.name == wm.PillClock && dk.mode.Load().Name == "macos" {
+					shut()
+					dk.notesSeen(ctx)
+					dk.toggleNotifCenter(ctx)
+					break
+				}
 				if overlayKind == "pill:"+a.name { // a second click closes it
 					shut()
 					break
@@ -1436,6 +1447,7 @@ var menuApps = []deskApp{
 	{"Grok", "AI in a terminal (grok)", inTerminal("grok")},
 	{"Antigravity", "AI in a terminal (agy)", inTerminal("agy")},
 	{"Control Center", "Wi-Fi, Bluetooth, Focus, brightness, sound and media (controlcenter)", func(ctx context.Context, dk *desktop) { dk.toggleControlCenter(ctx) }},
+	{"Notification Center", "Calendar, widgets, Focus and grouped notifications (notifcenter)", func(ctx context.Context, dk *desktop) { dk.toggleNotifCenter(ctx) }},
 	{"Activity", "Processes, CPU and memory (activity)", func(ctx context.Context, dk *desktop) { dk.openActivity(ctx) }},
 	{"Force Quit", "Force quit unresponsive apps (forcequit)", func(ctx context.Context, dk *desktop) { dk.openForceQuit(ctx) }},
 	{"About System", "The software, the hardware and the Mac's whole device tree (about)", func(ctx context.Context, dk *desktop) { dk.openAbout(groupOverview) }},

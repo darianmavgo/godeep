@@ -366,6 +366,7 @@ var plainActions = map[string]desktopAction{
 	"files":             {kind: "files"},
 	"settings":          {kind: "settings"},
 	"control_center":    {kind: "control_center"},
+	"notif_center":      {kind: "notif_center"},
 	"help":              {kind: "help"},
 	"mission":           {kind: "mission"},
 	"app_expose":        {kind: "app_expose"},

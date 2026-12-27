@@ -21,6 +21,7 @@ var hotCornerOptions = []hotCornerOption{
 	{"app_expose", "App Exposé"},
 	{"show_desktop", "Show Desktop"},
 	{"control_center", "Control Center"},
+	{"notif_center", "Notification Center"},
 	{"search", "Spotlight"},
 	{"sleep", "Put Display to Sleep"},
 	{"new_terminal", "New Terminal"},
