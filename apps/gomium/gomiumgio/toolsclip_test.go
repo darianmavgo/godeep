@@ -78,3 +78,57 @@ func TestToolsFocusPage(t *testing.T) {
 		r.frame(16*time.Millisecond, r.win.Frame)
 	}
 }
+
+// In a window of their own the tools have the keys for tabs, and Ctrl+W closes them only.
+func TestToolsWindowKeys(t *testing.T) {
+	r := openWith(t, settings.Open(memfs.New("GODEEPDATA")), "data:text/html,<title>A</title><body>x")
+	tab := r.win.tab()
+	var opened []*ToolsWindow
+	r.win.opt.OpenTools = func(w *ToolsWindow) { opened = append(opened, w) }
+	r.press(key.NameF12, 0)
+	r.toolsSay("Elements", "Styles")
+	r.press("T", key.ModCtrl)
+	r.win.selectTab(0)
+	press := func(on *rig, name key.Name, mods key.Modifiers) {
+		on.router.Queue(key.Event{Name: name, Modifiers: mods, State: key.Press}, key.Event{Name: name, Modifiers: mods, State: key.Release})
+	}
+	r.press("D", key.ModCtrl|key.ModShift) // to the bottom
+	var out *rig
+	settled := func() {
+		for range 60 {
+			r.frame(16*time.Millisecond, r.win.Frame)
+			if out != nil {
+				out.frame(16*time.Millisecond, opened[0].Frame)
+			}
+			time.Sleep(3 * time.Millisecond)
+		}
+	}
+	settled()
+	x, y := r.toolsButton("Customize and control DevTools")
+	r.click(x, y+float32(tab.tools.tab.viewY))
+	settled()
+	x, y = r.toolsButton("Undock into separate window")
+	r.click(x, y+float32(tab.tools.tab.viewY))
+	settled()
+	if len(opened) == 0 {
+		t.Fatal("the tools have no window")
+	}
+	out = newRig(image.Pt(640, 640))
+	settled()
+	page := tab.tools.tab.WebPage()
+	if _, _, err := page.Runtime.EvalText(`globalThis.__keys = []; addEventListener("keydown", (e) => __keys.push(e.key), true)`, "test"); err != nil {
+		t.Fatal(err)
+	}
+	out.router.Source().Execute(key.FocusCmd{Tag: &tab.tools.tab.web.viewTag})
+	settled()
+	press(out, key.NamePageDown, key.ModCtrl)
+	settled()
+	if got, _, _ := page.Runtime.EvalText(`__keys.join()`, "test"); got != "PageDown" || r.win.cur != 0 {
+		t.Errorf("the tools hear of %q, and tab %d is shown", got, r.win.cur)
+	}
+	press(out, "W", key.ModCtrl)
+	settled()
+	if !opened[0].Gone() || tab.tools != nil || len(r.win.tabs) != 2 {
+		t.Errorf("Ctrl+W: gone %v, %d tabs", opened[0].Gone(), len(r.win.tabs))
+	}
+}

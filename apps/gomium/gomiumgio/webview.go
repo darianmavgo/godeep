@@ -1650,7 +1650,7 @@ func (w *Tab) handleWebKey(gtx layout.Context, e key.Event, viewCSSH float64) {
 			return
 		}
 	}
-	if modifierNames[e.Name] != "" || isChord(e) || isFunctionKey(e.Name) {
+	if modifierNames[e.Name] != "" || w.isChord(e) || isFunctionKey(e.Name) {
 		w.tellKey(gtx, e)
 		return
 	}

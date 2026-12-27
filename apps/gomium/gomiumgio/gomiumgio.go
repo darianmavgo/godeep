@@ -118,6 +118,9 @@ type Options struct {
 	// CopiesPictures says that a clipboard.WriteCmd of the type image/png puts
 	// a picture in the clipboard. Not every system's window can do that.
 	CopiesPictures bool
+	// AltGr reports whether the key types a character with AltGr, for systems where that
+	// is Ctrl+Alt; nil: it is another key.
+	AltGr func(n key.Name, shift bool) bool
 	// OpenFloat opens the small window of a video, over all others; nil: pages have
 	// no picture in picture.
 	OpenFloat func(*Floating)
