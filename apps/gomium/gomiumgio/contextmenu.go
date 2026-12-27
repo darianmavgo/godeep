@@ -333,9 +333,9 @@ func (w *Tab) repost(gtx layout.Context, at image.Point, mods key.Modifiers) {
 		}
 		e.Position.X, e.Position.Y = float32(x), float32(y)
 		if w.web.away != nil {
-			w.holdEvent(gtx, e, w.web.scrollY)
+			w.holdEvent(gtx, e)
 		} else {
-			w.otherButton(e, float64(x)/k, float64(y)/k+w.web.scrollY)
+			w.otherButton(e, float64(x)/k+w.web.scrollX, float64(y)/k+w.web.scrollY)
 		}
 	}
 }

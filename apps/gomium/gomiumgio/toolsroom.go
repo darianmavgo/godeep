@@ -80,10 +80,10 @@ func (t *toolsView) around(gtx layout.Context, page func(layout.Context)) {
 		widget.Image{Src: r.op, Fit: widget.Fill}.Layout(in)
 	}
 	if ws.ring.shown && ws.ring.field[1] < 0 && gtx.Focused(&r.tag) {
-		was := ws.scrollY
-		ws.scrollY = devtools.RoomTop
+		wasX, was := ws.scrollX, ws.scrollY
+		ws.scrollX, ws.scrollY = 0, devtools.RoomTop
 		t.tab.paintRing(gtx, r.size, r.scale)
-		ws.scrollY = was
+		ws.scrollX, ws.scrollY = wasX, was
 	}
 	area.Pop()
 	px := func(v float64) int { return int(math.Round(v * dp)) }
@@ -165,7 +165,7 @@ func (t *toolsView) roomEvents(gtx layout.Context) {
 			ev = e
 		}
 		if len(ws.held) < maxHeld {
-			ws.held = append(ws.held, heldEvent{ev, ws.scrollY})
+			ws.held = append(ws.held, heldEvent{ev, ws.scrollX, ws.scrollY})
 		}
 		did = true
 	}
