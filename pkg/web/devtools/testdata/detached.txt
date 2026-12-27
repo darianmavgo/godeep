@@ -1,0 +1,135 @@
+=== DOM.enable
+{
+ "result": {}
+}
+=== DOM.getDocument {"depth": 0}
+{
+ "result": {
+  "root": {
+   "backendNodeId": "B1",
+   "baseURL": "SITE/",
+   "childNodeCount": 2,
+   "compatibilityMode": "NoQuirksMode",
+   "documentURL": "SITE/",
+   "localName": "",
+   "nodeId": 1,
+   "nodeName": "#document",
+   "nodeType": 9,
+   "nodeValue": "",
+   "xmlVersion": ""
+  }
+ }
+}
+=== DOM.getDetachedDomNodes
+{
+ "result": {
+  "detachedNodes": [
+   {
+    "retainedNodeIds": [
+     2
+    ],
+    "treeNode": {
+     "attributes": [
+      "id",
+      "d",
+      "class",
+      "x"
+     ],
+     "backendNodeId": "B2",
+     "childNodeCount": 2,
+     "children": [
+      {
+       "attributes": [],
+       "backendNodeId": "B3",
+       "childNodeCount": 1,
+       "children": [
+        {
+         "backendNodeId": "B4",
+         "localName": "",
+         "nodeId": 4,
+         "nodeName": "#text",
+         "nodeType": 3,
+         "nodeValue": "one",
+         "parentId": 3
+        }
+       ],
+       "localName": "b",
+       "nodeId": 3,
+       "nodeName": "B",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 2
+      },
+      {
+       "attributes": [],
+       "backendNodeId": "B5",
+       "childNodeCount": 1,
+       "children": [
+        {
+         "backendNodeId": "B6",
+         "localName": "",
+         "nodeId": 6,
+         "nodeName": "#text",
+         "nodeType": 3,
+         "nodeValue": "two",
+         "parentId": 5
+        }
+       ],
+       "localName": "i",
+       "nodeId": 5,
+       "nodeName": "I",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 2
+      }
+     ],
+     "localName": "div",
+     "nodeId": 2,
+     "nodeName": "DIV",
+     "nodeType": 1,
+     "nodeValue": ""
+    }
+   },
+   {
+    "retainedNodeIds": [
+     7,
+     8
+    ],
+    "treeNode": {
+     "attributes": [],
+     "backendNodeId": "B7",
+     "childNodeCount": 1,
+     "children": [
+      {
+       "attributes": [],
+       "backendNodeId": "B8",
+       "childNodeCount": 1,
+       "children": [
+        {
+         "backendNodeId": "B9",
+         "localName": "",
+         "nodeId": 9,
+         "nodeName": "#text",
+         "nodeType": 3,
+         "nodeValue": "deep",
+         "parentId": 8
+        }
+       ],
+       "localName": "u",
+       "nodeId": 8,
+       "nodeName": "U",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 7
+      }
+     ],
+     "localName": "section",
+     "nodeId": 7,
+     "nodeName": "SECTION",
+     "nodeType": 1,
+     "nodeValue": ""
+    }
+   }
+  ]
+ }
+}

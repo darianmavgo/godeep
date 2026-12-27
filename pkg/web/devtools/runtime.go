@@ -1021,6 +1021,9 @@ func (s *Session) NodeObject(n *dom.Node, group string) (o *RemoteObject, err er
 	if err != nil {
 		return nil, err
 	}
+	if w.page.Runtime == nil { // it has closed
+		return nil, errors.New("Cannot find default execution context")
+	}
 	w.page.Runtime.Do(false, 0, func(ctx context.Context) {
 		var v value.Value
 		if v, err = w.page.Runtime.NodeValue(ctx, n); err == nil {

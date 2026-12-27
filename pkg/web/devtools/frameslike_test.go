@@ -103,6 +103,7 @@ func TestFramesLike(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := newOwn(t, at+"/")
+	o.byTime = true // they go elsewhere by script
 	o.b.fetcher.SetCookieJar(cookies.NewCookieJar())
 	o.b.shown = o.s.Shows
 	want := strings.Split(strings.ReplaceAll(string(b), "\r\n", "\n"), "=== ")

@@ -13,6 +13,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
+	"gioui.org/op/paint"
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/devtools"
@@ -35,6 +36,9 @@ type toolsView struct {
 	at        atomic.Value                // the address that they inspect
 	out       atomic.Pointer[ToolsWindow] // theirs, when they aren't docked
 	bounds    devtools.Bounds
+	beside    toolsRoom  // when they aren't docked
+	list      [4]float64 // an open list of theirs, which may reach over the page
+	shutList  bool
 	zoom      atomic.Value // how large they are, a float64
 	focus     bool         // the tools want the keyboard
 	deaf      bool         // the page doesn't hear the person
@@ -235,7 +239,7 @@ func (w *Tab) openTools(panel string, then func(*devtools.Frontend)) {
 		},
 		OffRecord:    w.win.incognito(),
 		SetDocked:    func(on bool) { t.tell(func(layout.Context) { t.dock(on) }) },
-		SetBounds:    func(b devtools.Bounds) { t.tell(func(layout.Context) { t.bounds = b }) },
+		SetBounds:    func(b devtools.Bounds) { t.tell(func(layout.Context) { t.setBounds(b) }) },
 		Close:        func() { t.tell(func(layout.Context) { w.closeTools(true) }) },
 		BringToFront: func() { t.tell(func(layout.Context) { t.focus = true; t.raise() }) },
 		Open:         func(address string) { t.tell(func(layout.Context) { w.win.openTab(address, true) }) },
@@ -403,14 +407,18 @@ func stillParting(l []*toolsView) (out []*toolsView) {
 
 // toolsHaveKeys reports whether the keyboard is with the developer tools.
 func (w *Tab) toolsHaveKeys(gtx layout.Context) bool {
-	return w.tools != nil && gtx.Focused(&w.tools.tab.web.viewTag)
+	return w.tools != nil && (gtx.Focused(&w.tools.tab.web.viewTag) || gtx.Focused(&w.tools.beside.tag))
 }
 
 // withTools draws the developer tools, and page in the room that they leave for it.
 func (w *Tab) withTools(gtx layout.Context, page func(layout.Context)) {
 	t, size := w.tools, gtx.Constraints.Max
-	if t == nil || t.front == nil || w.web.full || t.out.Load() != nil {
+	if t == nil || t.front == nil || w.web.full {
 		page(gtx)
+		return
+	}
+	if t.out.Load() != nil {
+		t.around(gtx, page)
 		return
 	}
 	top := 0
@@ -426,12 +434,21 @@ func (w *Tab) withTools(gtx layout.Context, page func(layout.Context)) {
 	if r.Empty() {
 		return
 	}
-	defer op.Offset(r.Min).Push(gtx.Ops).Pop()
-	defer clip.Rect{Max: r.Size()}.Push(gtx.Ops).Pop()
-	gtx.Constraints = layout.Exact(r.Size())
+	offset := op.Offset(r.Min).Push(gtx.Ops)
+	clipped := clip.Rect{Max: r.Size()}.Push(gtx.Ops)
+	inner := gtx
+	inner.Constraints = layout.Exact(r.Size())
 	was := w.viewY
 	w.viewX, w.viewY = r.Min.X, was+r.Min.Y
-	page(gtx)
+	page(inner)
+	w.touchCursor(inner)
+	clipped.Pop()
+	offset.Pop()
+	if ws := &t.tab.web; ws.cacheValid {
+		at := op.Offset(image.Pt(0, top)).Push(gtx.Ops)
+		t.overPage(gtx, ws.scrollY, ws.cacheScale, &ws.viewTag, ws.cursor, func() { t.tab.lastOp().Add(gtx.Ops); paint.PaintOp{}.Add(gtx.Ops) })
+		at.Pop()
+	}
 }
 
 // room is where the page goes in size: all of it until the tools have said so.

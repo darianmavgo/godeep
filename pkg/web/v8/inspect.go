@@ -908,7 +908,7 @@ func (in *Inspector) locate(f *value.Function, pc int) *Location {
 	return &Location{b.Src().ID, line - 1, col - 1}
 }
 
-// LocationOf is where f begins, at its parameters, or nil if it is of no script.
+// LocationOf is where f begins, at its parameters or, for an event attribute, its code, or nil if it is of no script.
 func (in *Inspector) LocationOf(f *value.Function) *Location { return locationOf(f) }
 
 func locationOf(f *value.Function) *Location {
@@ -917,11 +917,16 @@ func locationOf(f *value.Function) *Location {
 		return nil
 	}
 	at := b.Start()
-	if !f.IsArrow && !f.IsClass {
-		if i := strings.IndexByte(f.Source(), '('); i >= 0 {
+	text := f.Source()
+	if f.IsClass { // that is all of the class; its constructor may be further in
+		text = b.Src().Text[min(at, len(b.Src().Text)):]
+	}
+	if !f.IsArrow && !(f.IsClass && strings.HasPrefix(text, "class")) {
+		if i := strings.IndexByte(text, '('); i >= 0 {
 			at += i
 		}
 	}
+	at = max(at, b.Src().Body)
 	line, col := b.Src().Line(min(at, len(b.Src().Text)))
 	return &Location{b.Src().ID, line - 1, col - 1}
 }
