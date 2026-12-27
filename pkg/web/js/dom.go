@@ -106,6 +106,8 @@ type DOM struct {
 	// it or change an "attr" of it; and of "data", its text, when that has changed. It is
 	// for breakpoints, and nil without one.
 	Before func(what string, n *dom.Node)
+	// Made is told of each node that a script has made, nil without one who asks.
+	Made func(*dom.Node)
 }
 
 // learn adds the ids and names of the elements below n to d.names.
@@ -465,6 +467,9 @@ func (d *DOM) call(a []any) (res any, err error) {
 	n := node(0)
 	if d.Before != nil && n != nil {
 		defer d.before(op, n, node(1), a)()
+	}
+	if d.Made != nil {
+		defer func() { d.made(op, n, res) }()
 	}
 	switch op {
 	case "doc":

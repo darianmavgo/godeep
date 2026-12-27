@@ -74,9 +74,12 @@ func (p *Page) markupHost(a []any) any {
 			}
 		}
 		sample := fmt.Sprint(a[2]) + "|" + fetch.Sample(text)
-		return p.violated(p.askedAt(nil))(p.csp.AllowUntrusted(fmt.Sprint(a[1]), sample)) == nil
+		blocked, seen := p.csp.AllowUntrusted(fmt.Sprint(a[1]), sample)
+		defer p.against("trustedtype-sink-violation", blocked, seen)
+		return p.violated(p.askedAt(nil))(blocked, seen) == nil
 	case "policy":
 		blocked, seen := p.csp.AllowPolicy(fmt.Sprint(a[1]), a[2] == true)
+		defer p.against("trustedtype-policy-violation", blocked, seen)
 		if p.violated(p.askedAt(nil))(blocked, seen) == nil {
 			return ""
 		} else if a[2] == true && strings.Contains(blocked.Message(), "already exists") {

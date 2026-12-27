@@ -72,7 +72,8 @@ func newTree(s *Session) Part {
 			"setInspectedNode":                d.inspected,
 			"setFileInputFiles":               d.putFiles,
 			"forceShowPopover":                d.holdPopover,
-			"setNodeStackTracesEnabled":       nothing,
+			"setNodeStackTracesEnabled":       d.keepStacks,
+			"getNodeStackTraces":              d.stackOf,
 
 			"getQueryingDescendantsForContainer": d.querying,
 			"getDetachedDomNodes":                d.detached,
