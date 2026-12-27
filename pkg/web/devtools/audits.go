@@ -213,6 +213,18 @@ func (a *audits) tell(i content.Issue) {
 		file, line, col := i.By.Place()
 		a.add("StylesheetLoadingIssue", "stylesheetLoadingIssueDetails", fields{"styleSheetLoadingIssueReason": "RequestFailed", "failedRequestInfo": failed,
 			"sourceCodeLocation": fields{"url": file, "lineNumber": line - 1, "columnNumber": col}})
+	case i.Rule != nil:
+		at := fields{"url": i.URL, "lineNumber": i.Line - 1, "columnNumber": i.Col}
+		if i.Rule.Import {
+			a.add("StylesheetLoadingIssue", "stylesheetLoadingIssueDetails", fields{"styleSheetLoadingIssueReason": "LateImportRule", "sourceCodeLocation": at})
+			return
+		}
+		d := fields{"sourceCodeLocation": at, "propertyRuleIssueReason": map[string]string{"name": "InvalidName", "syntax": "InvalidSyntax",
+			"inherits": "InvalidInherits", "initial-value": "InvalidInitialValue"}[i.Rule.Of]}
+		if i.Rule.Given {
+			d["propertyValue"] = i.Rule.Value
+		}
+		a.add("PropertyRuleIssue", "propertyRuleIssueDetails", d)
 	case i.CORS != nil:
 		code, parameter, at := "InvalidResponse", "", i.URL
 		if e := (*fetch.CORSError)(nil); errors.As(i.CORS, &e) {

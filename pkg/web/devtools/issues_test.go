@@ -95,6 +95,10 @@ func issuesLike(t *testing.T, file, address, script, next string, names *strings
 	ask := func(c asker) string {
 		got := c.do("Network.enable", "") // without it Chromium doesn't tell of CORS
 		got = append(got, c.do("Audits.enable", "")...)
+		if filepath.Base(file) == "sheetissues.txt" {
+			c.do("DOM.enable", "")
+			got = append(got, c.do("CSS.enable", "")...)
+		}
 		got = append(got, c.run("var asked = "+script)...)
 		if o, ok := c.(*own); ok {
 			got = append(got, o.over("asked")...)

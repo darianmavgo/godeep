@@ -23,6 +23,7 @@ type Source struct {
 	Rules  []*SourceRule
 	Origin Origin
 	Scope  *dom.Node // the shadow root that it is in, or nil
+	Wrong  []WrongRule
 	in     []Around
 }
 
@@ -293,6 +294,8 @@ type sourceReader struct {
 	s     string
 	i     int
 	sheet *Source
+
+	imported, begun bool // there was an @import; or a rule that none comes after
 }
 
 // comment is where the comment at i ends, or i if none starts there.
@@ -398,6 +401,7 @@ func (r *sourceReader) style(up *SourceRule, open, to int) {
 	r.i = min(end+1, to)
 	if good {
 		up.Rules = append(up.Rules, k)
+		r.begun = r.begun || up.Kind == ""
 	}
 }
 
@@ -457,6 +461,16 @@ func (r *sourceReader) at(up *SourceRule, to int) {
 		if name == "layer" {
 			k.Kind = "layer-order"
 		}
+		switch {
+		case name == "import" && (r.begun || up.Kind != ""):
+			r.wrong(WrongRule{Import: true, At: r.written(k.Head)})
+		case name == "import":
+			r.imported = true
+		case name == "property":
+			r.wrong(WrongRule{Of: "name", At: open})
+		case name == "namespace" || name == "layer" && r.imported:
+			r.begun = true
+		}
 		if name == "import" && k.Head.From < k.Head.To { // Chromium counts from behind the address
 			at := k.Head.From
 			switch r.s[at] {
@@ -495,6 +509,7 @@ func (r *sourceReader) at(up *SourceRule, to int) {
 		r.body(k)
 		if name == "property" {
 			_, _, known = parseProperty(stripComments(k.Head.Of(r.s)), stripComments(k.Body.Of(r.s)))
+			r.wrongProperty(k)
 		}
 	case "font-feature-values", "view-transition", "function", "namespace":
 	default:
@@ -502,6 +517,7 @@ func (r *sourceReader) at(up *SourceRule, to int) {
 	}
 	if known {
 		up.Rules = append(up.Rules, k)
+		r.begun = r.begun || up.Kind == ""
 	}
 	r.i = min(end+1, to)
 }
