@@ -45,7 +45,6 @@ type scripts struct {
 func newRuntime(s *Session) Part {
 	r := &scripts{s: s, compiled: map[int]*v8.Code{}}
 	s.run = r
-	none := func(*Call) (any, error) { return nil, nil }
 	return Part{
 		Commands: Commands{
 			"enable":                          r.enable,
@@ -68,7 +67,7 @@ func newRuntime(s *Session) Part {
 			"removeBinding":                   r.removeBinding,
 			"setCustomObjectFormatterEnabled": r.needsOn,
 			"setMaxCallStackSizeToCapture":    r.setStackSize,
-			"setAsyncCallStackDepth":          none,
+			"setAsyncCallStackDepth":          func(c *Call) (any, error) { return s.debug.setDepth(c) },
 		},
 		Page:  r.page,
 		Close: r.leave,
@@ -96,6 +95,9 @@ func (r *scripts) setStackSize(c *Call) (any, error) {
 	}
 	for _, w := range r.mains() {
 		w.page.Runtime.SetStackSize(r.stack)
+	}
+	if h := r.s.shared.Load(); h != nil {
+		h.chain()
 	}
 	return nil, nil
 }
@@ -216,7 +218,7 @@ func (r *scripts) said(w *world, m *js.Message, previewed bool) {
 	rt := w.page.Runtime
 	rt.Mute(func() {
 		if m.Type == "" {
-			d := &exceptionDetails{ID: m.ID, Text: m.Text, Line: max(m.Line, 0), Column: max(m.Column, 0), URL: m.URL, Stack: trace(rt, m.Frames), World: w.id}
+			d := &exceptionDetails{ID: m.ID, Text: m.Text, Line: max(m.Line, 0), Column: max(m.Column, 0), URL: m.URL, Stack: trace(rt, m.Frames, m.Led), World: w.id}
 			if m.Script != nil {
 				d.Script = strconv.Itoa(m.Script.ID)
 			}
@@ -259,7 +261,14 @@ func (r *scripts) said(w *world, m *js.Message, previewed bool) {
 			}
 		}
 		e := map[string]any{"type": m.Type, "args": args, "executionContextId": w.id, "timestamp": ms(m.Time)}
-		if t := trace(rt, m.Frames); t != nil {
+		if t := trace(rt, m.Frames, m.Led); t != nil {
+			switch m.Type {
+			case "assert", "error", "trace", "warning":
+			default: // the client can ask for the rest
+				if t = trace(rt, m.Frames, nil); m.Led != nil && rt.V8().ChainDepth() > 0 {
+					t = chained(rt, m.Frames, "", m.Led, 0)
+				}
+			}
 			e["stackTrace"] = t
 		}
 		if m.Console != "" {
