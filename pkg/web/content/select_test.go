@@ -28,6 +28,7 @@ func drag(t *testing.T, p *Page, a string, i int, b string, j int) string {
 	x0, y0 := p.charAt(t, a, i)
 	x1, y1 := p.charAt(t, b, j)
 	p.sel.clicks, p.sel.x = 0, -100
+	p.unselect() // which would be dragged itself
 	p.Press(x0, y0, nil)
 	p.MouseMove((x0+x1)/2, (y0+y1)/2)
 	p.MouseMove(x1, y1)

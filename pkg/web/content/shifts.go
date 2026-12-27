@@ -1,6 +1,7 @@
 package content
 
 import (
+	"image"
 	"math"
 	"slices"
 
@@ -77,14 +78,22 @@ func (p *Page) tellShifts() {
 		return
 	}
 	now := p.pageTime()
-	args := []any{now, value, s.input > 0 && now-s.input <= recentInput, s.input}
+	recent := s.input > 0 && now-s.input <= recentInput
+	if p.flash.Shifts != nil && !recent {
+		var l []image.Rectangle
+		for _, r := range rects {
+			l = append(l, image.Rect(int(r[0]), int(r[1]), int(r[2]), int(r[3])))
+		}
+		defer p.flash.Shifts(region(l))
+	}
+	args := []any{now, value, recent, s.input}
 	for _, m := range largest(moved) {
 		args = append(args, p.JSDOM.ID(m.n))
 		for _, r := range [][4]float64{m.old, m.now} {
 			args = append(args, r[0], r[1], r[2]-r[0], r[3]-r[1])
 		}
 	}
-	p.traceShift(moved, value, s.input > 0 && now-s.input <= recentInput)
+	p.traceShift(moved, value, recent)
 	_, _ = p.Runtime.Call("__timeShift", args...)
 }
 

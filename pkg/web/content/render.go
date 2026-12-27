@@ -146,8 +146,8 @@ type Options struct {
 	Prepare func(*Page) error
 	// Begins, if set, is told of the page before its first script runs, on the goroutine
 	// that has it, for the developer tools. What it returns, if not nil, is told when the
-	// load gives the page to its owner (OnLive), or with false that it won't. Frames don't
-	// have it.
+	// load gives the page to its owner (OnLive, or as its result), or with false that it won't.
+	// Frames don't have it.
 	Begins     func(*Page) (live func(bool))
 	targets    *targets      // of the page around a frame of its site, which shares them
 	outermost  *targets      // of the tab's page, for a frame of another site
@@ -252,6 +252,7 @@ type Page struct {
 	wheelHeard        byNode[WheelHeard]                // who listens for the wheel; nil is the window
 	Held              Held                              // the keys that are down while the mouse does something
 	Extend            bool                              // the next press takes the selection to where it is (Shift)
+	Clicks            int                               // which one the next press is in its place, if a client says so; 0 counts them
 	NewTab            bool                              // the press or release has the keys that open links in a new tab
 	broken            map[weak.Pointer[dom.Node]]string // the src of pictures that failed
 	chosen            map[weak.Pointer[dom.Node]]string // the file of each picture that has several
@@ -307,6 +308,8 @@ type Page struct {
 	onLoad func()                        // Options.onLoad
 	turned bool                          // a frame has just had its turn
 	liveTo atomic.Bool                   // it was
+
+	dragState
 
 	devtoolsMu          sync.Mutex
 	fetchMu             sync.Mutex
@@ -366,6 +369,7 @@ type Page struct {
 	canvasCaptures      []*canvasCapture
 	rtcSend             atomic.Pointer[webrtc.Manager] // rtc, for what is captured
 	nextConsoleID       int
+	waits               atomic.Pointer[waited] // the synchronous request that a script waits for
 	nextNetworkID       int
 	fonts               *skia.Fonts
 	urlImages           map[string]image.Image
@@ -419,6 +423,7 @@ type Page struct {
 	noDownloads         bool       // as well
 	frameAllow          string     // the allow attribute of the frame that it is in
 	asks                *asks      // see Permissions
+	dropper             func()     // ends the picking of a color; see openDropper
 	lead                leading    // whether it may send the whole tab elsewhere
 	hidden              bool       // see SetHidden
 	behind              bool       // what SetHidden was last told
@@ -536,6 +541,7 @@ type Page struct {
 	timingMu                              sync.Mutex
 	downloads                             []download // that the scripts have yet to be told of
 	seen                                  seen
+	flash               flashing
 	shifts                                shifts
 	told                                  map[string]toldOf // the downloads that the scripts were told of
 	fontsComing                           int

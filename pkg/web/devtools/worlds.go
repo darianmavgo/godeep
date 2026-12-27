@@ -61,7 +61,7 @@ func (r *scripts) newWorld(p *content.Page, in *v8.Inspector) *world {
 	if r.stack != 0 {
 		p.Runtime.SetStackSize(r.stack)
 	}
-	return &world{id: r.worlds, page: p, in: in, objects: map[int]object{}, groups: map[string][]int{}, next: &r.objects, on: &r.on, bound: map[string]func(string){}}
+	return &world{id: r.worlds, by: r, page: p, in: in, objects: map[int]object{}, groups: map[string][]int{}, next: &r.objects, on: &r.on, bound: map[string]func(string){}}
 }
 
 // other finds the isolated world of that name in p, or makes it.

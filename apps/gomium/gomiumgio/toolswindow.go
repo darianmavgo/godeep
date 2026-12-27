@@ -19,6 +19,7 @@ type ToolsWindow struct {
 	wake   chan struct{}
 	gone   atomic.Bool
 	ahead  atomic.Bool
+	drops  dropperView
 	placed placing
 
 	// Raise, if the host sets it before the first frame, brings the window to the
@@ -79,6 +80,11 @@ func (w *ToolsWindow) Frame(gtx layout.Context) {
 		return
 	}
 	t.show(gtx, 0)
+	if d := &win.dropper; d.shows() {
+		d.layout(gtx, &w.drops)
+	} else {
+		w.drops.pic = nil
+	}
 }
 
 // show draws the tools in all of gtx, which is top pixels down the window.

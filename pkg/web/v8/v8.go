@@ -887,6 +887,11 @@ func (iso *Isolate) callNative(ctx Ctx, fn *value.Function, this V, args []V, ta
 				err = &ignition.JSException{Val: e}
 			}
 		}
+		if iso.dbg != nil {
+			if e, ok := err.(*ignition.JSException); ok && !e.Told && iso.dbg.promising(fn) == caughtByPromise {
+				e.Promised = true
+			}
+		}
 	}
 	return v, err
 }

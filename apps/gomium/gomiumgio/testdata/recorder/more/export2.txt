@@ -1,0 +1,249 @@
+import url from 'url';
+import { createRunner } from '@puppeteer/replay';
+
+export async function run(extension) {
+    const runner = await createRunner(extension);
+
+    await runner.runBeforeAllSteps();
+
+    await runner.runStep({
+        type: 'setViewport',
+        deviceScaleFactor: 1,
+        isMobile: false,
+        hasTouch: false,
+        isLandscape: false
+    });
+    await runner.runStep({
+        type: 'navigate',
+        url: 'http://local/',
+        assertedEvents: [
+            {
+                type: 'navigation',
+                url: 'http://local/',
+                title: 'More'
+            }
+        ]
+    });
+    await runner.runStep({
+        type: 'doubleClick',
+        target: 'main',
+        selectors: [
+            [
+                'aria/Twice'
+            ],
+            [
+                '#twice'
+            ],
+            [
+                'xpath///*[@id="twice"]'
+            ],
+            [
+                'pierce/#twice'
+            ],
+            [
+                'text/Twice'
+            ]
+        ],
+        offsetY: 15,
+        offsetX: 40,
+    });
+    await runner.runStep({
+        type: 'click',
+        target: 'main',
+        selectors: [
+            [
+                'aria/Inner'
+            ],
+            [
+                '#host',
+                'button'
+            ],
+            [
+                'pierce/#host',
+                'pierce/button'
+            ],
+            [
+                'text/Inner'
+            ]
+        ],
+        offsetY: 10,
+        offsetX: 10,
+    });
+    await runner.runStep({
+        type: 'click',
+        target: 'main',
+        selectors: [
+            [
+                'aria/Search'
+            ],
+            [
+                "html > body > form > input[type='text']"
+            ],
+            [
+                'xpath//html/body/form/input[1]'
+            ],
+            [
+                "pierce/html > body > form > input[type='text']"
+            ]
+        ],
+        offsetY: 10,
+        offsetX: 40,
+    });
+    await runner.runStep({
+        type: 'change',
+        value: 'q',
+        selectors: [
+            [
+                'aria/Search'
+            ],
+            [
+                "html > body > form > input[type='text']"
+            ],
+            [
+                'xpath//html/body/form/input[1]'
+            ],
+            [
+                "pierce/html > body > form > input[type='text']"
+            ]
+        ],
+        target: 'main'
+    });
+    await runner.runStep({
+        type: 'keyDown',
+        target: 'main',
+        key: 'Enter'
+    });
+    await runner.runStep({
+        type: 'keyUp',
+        key: 'Enter',
+        target: 'main'
+    });
+    await runner.runStep({
+        type: 'click',
+        target: 'main',
+        selectors: [
+            [
+                "[data-testid='menu']"
+            ],
+            [
+                'xpath///*[@data-testid="menu"]'
+            ],
+            [
+                "pierce/[data-testid='menu']"
+            ],
+            [
+                'text/Right here'
+            ]
+        ],
+        offsetY: 15,
+        offsetX: 40,
+        button: 'secondary'
+    });
+    await runner.runStep({
+        type: 'click',
+        target: 'main',
+        selectors: [
+            [
+                'aria/Search'
+            ],
+            [
+                "html > body > form > input[type='text']"
+            ],
+            [
+                'xpath//html/body/form/input[1]'
+            ],
+            [
+                "pierce/html > body > form > input[type='text']"
+            ],
+            [
+                'text/q'
+            ]
+        ],
+        offsetY: 10,
+        offsetX: 40,
+    });
+    await runner.runStep({
+        type: 'keyDown',
+        target: 'main',
+        key: 'Tab'
+    });
+    await runner.runStep({
+        type: 'keyUp',
+        key: 'Tab',
+        target: 'main'
+    });
+    await runner.runStep({
+        type: 'change',
+        value: 'm',
+        selectors: [
+            [
+                'aria/Size'
+            ],
+            [
+                '#size'
+            ],
+            [
+                'xpath///*[@id="size"]'
+            ],
+            [
+                'pierce/#size'
+            ],
+            [
+                'text/s'
+            ]
+        ],
+        target: 'main'
+    });
+    await runner.runStep({
+        type: 'click',
+        target: 'main',
+        selectors: [
+            [
+                'aria/Open'
+            ],
+            [
+                '#open'
+            ],
+            [
+                'xpath///*[@id="open"]'
+            ],
+            [
+                'pierce/#open'
+            ],
+            [
+                'text/Open'
+            ]
+        ],
+        offsetY: 15,
+        offsetX: 40,
+    });
+    await runner.runStep({
+        type: 'click',
+        target: 'http://local/two',
+        selectors: [
+            [
+                'aria/Done'
+            ],
+            [
+                'button'
+            ],
+            [
+                'xpath//html/body/button'
+            ],
+            [
+                'pierce/button'
+            ],
+            [
+                'text/Done'
+            ]
+        ],
+        offsetY: 15,
+        offsetX: 40,
+    });
+
+    await runner.runAfterAllSteps();
+}
+
+if (process && import.meta.url === url.pathToFileURL(process.argv[1]).href) {
+    run()
+}

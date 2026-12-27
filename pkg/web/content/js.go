@@ -51,6 +51,8 @@ type ConsoleEntry struct {
 	Request string `json:"request,omitempty"`
 	// Category is a ConsoleMessageCategory of Chromium, "" for none.
 	Category string `json:"category,omitempty"`
+	// Frames are the functions that ran, the innermost first, if a script waited for it.
+	Frames []fetch.StackFrame `json:"-"`
 }
 
 // NetworkEntry records one HTTP/resource/fetch request performed for the page.
@@ -143,8 +145,8 @@ func (p *Page) showConsole(level, text, source string) {
 }
 
 func (p *Page) noteStatus(status int, address, request string) {
-	p.tells().showEntry(ConsoleEntry{Source: FromNetwork, Level: "error", URL: address, Request: request,
-		Text: fmt.Sprintf("Failed to load resource: the server responded with a status of %d (%s)", status, http.StatusText(status))})
+	p.tells().showEntry(p.placed(address, ConsoleEntry{Source: FromNetwork, Level: "error", URL: address, Request: request,
+		Text: fmt.Sprintf("Failed to load resource: the server responded with a status of %d (%s)", status, http.StatusText(status))}))
 }
 
 // AddNetwork appends a network request entry and bumps DevToolsRev.
@@ -757,6 +759,7 @@ func (p *Page) SetColorScheme(dark bool) {
 	if p.Runtime != nil {
 		_, _ = p.Runtime.Call("__notifyMediaChange")
 	}
+	p.mediaIsOther()
 }
 
 // DarkMode reports whether prefers-color-scheme: dark is active for this page.
@@ -1262,10 +1265,11 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 
 // svgState is what the picture made of an inline <svg> depends on.
 type svgState struct {
-	hash  uint64 // of the elements and attributes
-	color color.NRGBA
-	w, h  float64
-	slow  bool // it took too long to draw to be seen to move
+	spills bool   // it shows what is outside of its box
+	hash   uint64 // of the elements and attributes
+	color  color.NRGBA
+	w, h   float64
+	slow   bool // it took too long to draw to be seen to move
 }
 
 var svgSeed = maphash.MakeSeed()
@@ -1393,7 +1397,7 @@ func (p *Page) syncInlineSVGs(of ...*dom.Node) {
 // it has. With again it changes often. uses reports whether it has a <use>, whose targets are in defs.
 func (p *Page) drawSVG(n *dom.Node, again bool, defs func() map[string]*dom.Node) (drawn, uses bool) {
 	st := p.Styles[n]
-	if st != nil && st.Display == "none" || !svgHasDrawableShapes(n) {
+	if st != nil && st.Display == "none" || p.Replaced[n] == nil && !svgHasDrawableShapes(n) {
 		return false, false
 	}
 	curColor := color.NRGBA{R: 0, G: 0, B: 0, A: 255}
@@ -1420,7 +1424,7 @@ func (p *Page) drawSVG(n *dom.Node, again bool, defs func() map[string]*dom.Node
 		}
 	}
 	hash, uses := hashSVG(n, p.Styles, p.styler, p.svgPicture)
-	seen := svgState{hash: hash, color: curColor, w: targetW, h: targetH}
+	seen := svgState{hash: hash, color: curColor, w: targetW, h: targetH, spills: st != nil && st.OverflowX == "visible" && st.OverflowY == "visible"}
 	if seen.slow = p.svgCache[n].slow; p.svgCache[n] == seen && !uses {
 		return false, uses
 	}
@@ -1467,6 +1471,7 @@ func (p *Page) drawSVG(n *dom.Node, again bool, defs func() map[string]*dom.Node
 		return false, uses
 	}
 	seen.slow = time.Since(begun) > slowPicture
+	img.Spills = seen.spills
 	p.Replaced[n] = img
 	p.svgCache[n] = seen
 	p.noteDirty("svg")
@@ -1557,7 +1562,7 @@ func rebindBoxStyles(b *layout.Box, styles map[*dom.Node]*css.Style) {
 	}
 }
 
-func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(func()) bool, settle time.Duration, staticIframes ...[]*dom.Node) error {
+func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(func()) bool, settle time.Duration, staticIframes ...[]*dom.Node) (failed error) {
 	if p.Live() { // the first part of the document had no script
 		var err error
 		if !p.take(func() {
@@ -1579,7 +1584,7 @@ func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(fun
 		p.ctx, p.onLive = ctx, live
 		if p.onBegins != nil {
 			p.begun = p.onBegins(p)
-			defer p.toOwner(false)
+			defer func() { p.toOwner(failed == nil && ctx.Err() == nil) }() // it comes as the result of the load, as one with an error does
 		}
 	}
 	var scripts []*dom.Node
@@ -2698,6 +2703,7 @@ func (p *Page) Changed() {
 		}
 	}
 	p.noteDirty("changed")
+	p.svgsDirty = p.svgsDirty || len(p.svgCache) > 0 // a shape can change without a style
 	p.sheets.checked = false
 	p.stylesDirty = true
 	p.boxDirty = true
@@ -3787,6 +3793,13 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "mediaGetUserMedia":
 		if len(a) > 3 {
 			p.getUserMedia(toIntAny(a[1]), toBoolAny(a[2]), toBoolAny(a[3]))
+		}
+		return nil, nil
+	case "eyeDropper":
+		if len(a) > 2 && a[2] == "open" {
+			p.openDropper(toIntAny(a[1]))
+		} else {
+			p.shutDropper()
 		}
 		return nil, nil
 	case "clipboardRead":

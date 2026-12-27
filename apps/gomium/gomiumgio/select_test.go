@@ -62,6 +62,8 @@ func TestSelectAndCopy(t *testing.T) {
 		t.Errorf("Ctrl+A selects %q", got)
 	}
 
+	r.click(300, 100) // what is selected would be dragged itself
+	run(2)
 	// Held below the window, the page scrolls on.
 	r.pointer(pointer.Press, 1, 20, pointer.ButtonPrimary)
 	run(2)
