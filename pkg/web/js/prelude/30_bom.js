@@ -2624,6 +2624,7 @@
     get _asks() { return host("sheet", "container", 0, rulePrelude(this._text).replace(/^@container\s*/i, "")) || ["", "", ""]; }
     get _head() { return "@container " + this._asks[0]; }
   }
+  class CSSStartingStyleRule extends CSSGroupingRule {}
   class CSSLayerBlockRule extends CSSGroupingRule { get name() { return rulePrelude(this._text).replace(/^@layer\s*/i, ""); } }
   class CSSLayerStatementRule extends CSSRule {
     get nameList() { return Object.freeze(this._text.replace(/^@layer\s*|\s*;$/gi, "").split(/\s*,\s*/)); }
@@ -2718,7 +2719,7 @@
     _rebuild() { this._set(rulePrelude(this._text) + " { " + this._list.map((r) => r._text).join(" ") + " }"); }
   }
   const ruleKinds = {
-    media: CSSMediaRule, supports: CSSSupportsRule, container: CSSContainerRule, layer: CSSLayerBlockRule, import: CSSImportRule, property: CSSPropertyRule,
+    media: CSSMediaRule, supports: CSSSupportsRule, container: CSSContainerRule, layer: CSSLayerBlockRule, "starting-style": CSSStartingStyleRule, import: CSSImportRule, property: CSSPropertyRule,
     "font-face": CSSFontFaceRule, keyframes: CSSKeyframesRule, "-webkit-keyframes": CSSKeyframesRule,
   };
   function makeRule(text, sheet, parent) {
@@ -2816,7 +2817,7 @@
     }
   }
   for (const [n, C] of Object.entries({
-    CSSRuleList, MediaList, CSSRule, CSSStyleRule, CSSGroupingRule, CSSConditionRule, CSSMediaRule, CSSSupportsRule, CSSContainerRule, CSSLayerBlockRule, CSSLayerStatementRule,
+    CSSRuleList, MediaList, CSSRule, CSSStyleRule, CSSGroupingRule, CSSConditionRule, CSSMediaRule, CSSSupportsRule, CSSContainerRule, CSSLayerBlockRule, CSSStartingStyleRule, CSSLayerStatementRule,
     CSSImportRule, CSSPropertyRule, CSSFontFaceRule, CSSKeyframesRule, CSSKeyframeRule, StyleSheet, CSSStyleSheet,
   })) define(g, n, C);
   const sheetMap = new WeakMap();
@@ -5635,7 +5636,7 @@
     "CSSLayerStatementRule CSSMarginRule CSSMathClamp CSSMathInvert CSSMathMax CSSMathMin CSSMathNegate CSSMathProduct CSSMathSum CSSMathValue " +
     "CSSMatrixComponent CSSNamespaceRule CSSNestedDeclarations CSSNumericArray CSSNumericValue CSSPageRule CSSPerspective CSSPositionTryDescriptors " +
     "CSSPositionTryRule CSSPositionValue CSSPseudoElement CSSRotate CSSRuleList CSSScale CSSScopeRule CSSSkew CSSSkewX CSSSkewY " +
-    "CSSStartingStyleRule CSSStyleValue CSSTransformComponent CSSTransformValue CSSTransition CSSTranslate CSSUnitValue CSSUnparsedValue " +
+    "CSSStyleValue CSSTransformComponent CSSTransformValue CSSTransition CSSTranslate CSSUnitValue CSSUnparsedValue " +
     "CSSVariableReferenceValue CSSViewTransitionRule Cache CacheStorage CanvasPaintEvent CaptureController CaretPosition " +
     "ChapterInformation CharacterBoundsUpdateEvent ClipboardChangeEvent ClipboardItem CommandEvent " +
     "ContentVisibilityAutoStateChangeEvent CookieChangeEvent CookieStore CookieStoreManager CrashReportContext CreateMonitor CropTarget " +

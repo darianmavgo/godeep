@@ -1460,9 +1460,9 @@ func (p *Page) redraw(nodes []*dom.Node) (all bool) {
 }
 
 // rebindBoxStyles points a kept layout at the new styles.
-// styleIn is the style of n, which can stand for a ::before or ::after.
+// styleIn is the style of n, which can stand for a ::before, ::after or ::backdrop.
 func styleIn(styles map[*dom.Node]*css.Style, n *dom.Node) *css.Style {
-	if n.Tag == "::before" || n.Tag == "::after" {
+	if n.Tag == "::before" || n.Tag == "::after" || n.Tag == "::backdrop" {
 		return styles[n.Parent].Part(n.Tag)
 	}
 	return styles[n]

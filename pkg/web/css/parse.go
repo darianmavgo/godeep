@@ -22,7 +22,7 @@ const (
 // important, the tree around comes last, and first of what is.
 func (o Origin) rank(important bool) int {
 	if important {
-		return [...]int{OriginUA: 6, OriginOuter: 7, OriginAuthor: 8, OriginSlotted: 9, OriginInner: 10}[o]
+		return [...]int{OriginOuter: 7, OriginAuthor: 8, OriginSlotted: 9, OriginInner: 10, OriginUA: 11}[o]
 	}
 	return [...]int{OriginUA: 1, OriginInner: 2, OriginSlotted: 3, OriginAuthor: 4, OriginOuter: 5}[o]
 }
@@ -58,6 +58,7 @@ type Rule struct {
 	early  *Compound        // with scopes: what an element has to be whatever its root is
 	traced Selector         // stands for Sel in features then
 	moves  bool             // it declares some of the seldom
+	starts bool             // it is in @starting-style
 	near   uint16           // how close the root of the scope is, of a rule that matched
 }
 
@@ -102,7 +103,7 @@ func Parse(cssText string, origin Origin, order *int) []Rule {
 		}
 		sels := parseSelectorList(prelude)
 		if len(sels) > 0 {
-			decls, rest := parseRule(body, order)
+			decls, rest := parseRuleOf(body, order, origin == OriginUA)
 			for _, sel := range sels {
 				rules = append(rules, Rule{Sel: sel, Decls: decls, Rest: rest, Origin: origin, Spec: sel.Spec()})
 			}
@@ -196,6 +197,15 @@ func consumeAt(s string, i int, p *parents, origin Origin, order *int, rules *[]
 		}
 	case "scope":
 		*rules = append(*rules, parseScope(prelude, body, p, origin, order)...)
+	case "starting-style":
+		if strings.TrimSpace(prelude) != "" {
+			break
+		}
+		inner := parse(body)
+		for i := range inner {
+			inner[i].starts = true
+		}
+		*rules = append(*rules, inner...)
 	case "supports":
 		if Supports == nil || Supports(prelude) {
 			*rules = append(*rules, parse(body)...)
@@ -302,11 +312,12 @@ func stripComments(s string) string {
 	return b.String()
 }
 
-func parseDecls(s string, order *int) []Decl { return parseDeclsRest(s, order, nil) }
+func parseDecls(s string, order *int) []Decl { return parseDeclsRest(s, order, nil, false) }
 
 // parseDeclsRest is parseDecls, and puts what no Style has a place for in rest
-// unless that is nil.
-func parseDeclsRest(s string, order *int, rest *[]Decl) []Decl {
+// unless that is nil. own is for the sheet of the browser, which may use words
+// that pages may not.
+func parseDeclsRest(s string, order *int, rest *[]Decl, own bool) []Decl {
 	var out []Decl
 	for _, part := range splitSemi(s) {
 		part = strings.TrimSpace(part)
@@ -337,7 +348,7 @@ func parseDeclsRest(s string, order *int, rest *[]Decl) []Decl {
 			imp = true
 			val = strings.TrimSpace(val[:i])
 		}
-		if !mayDeclare(prop, val) {
+		if !own && !mayDeclare(prop, val) {
 			continue
 		}
 		first := len(out)

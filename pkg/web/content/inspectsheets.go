@@ -195,6 +195,36 @@ func (p *Page) ForceStates(n *dom.Node, states []string) {
 	p.RestyleAll()
 }
 
+// ForceStarting has the rules of @starting-style count for n ("") or for those of its
+// pseudo-elements, as "before", though they have been there for long.
+func (p *Page) ForceStarting(n *dom.Node, parts []string) {
+	n.StartIn(parts)
+	p.RestyleAll()
+}
+
+// ForcePlace has n, which goes by an anchor, at one of the places that it may try
+// (dom.Node.PlaceAt).
+func (p *Page) ForcePlace(n *dom.Node, i int) {
+	n.PlaceAt(i)
+	p.boxDirty = true
+	p.StyleChanged()
+}
+
+// PlaceOf is which of the places to try n is at, 1 for the first, or 0 for its own.
+func (p *Page) PlaceOf(n *dom.Node) int {
+	p.ensureBox()
+	if b := p.boxIndex().Box(n); b != nil {
+		return int(b.Place)
+	}
+	return 0
+}
+
+// StartsFor reports whether n, or its pseudo-element part, appeared with rules of
+// @starting-style.
+func (p *Page) StartsFor(n *dom.Node, part string) bool {
+	return p.styler != nil && p.styler.StartsFor(n, part)
+}
+
 // RestyleAll has all styles found again.
 func (p *Page) RestyleAll() {
 	if p.styler != nil {
