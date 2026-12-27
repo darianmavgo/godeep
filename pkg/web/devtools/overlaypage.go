@@ -96,14 +96,17 @@ globalThis.InspectorOverlayHost = {send(m) { say(JSON.stringify(m)); }}; })()`, 
 }
 
 // Shows reports whether there is something to draw over the page.
-func (o *Overlay) Shows() bool { return o.tool != nil }
+func (o *Overlay) Shows() bool { return o.tool != nil || o.hinge != nil || o.cutout != nil }
 
 // Paint draws all of the overlay on dst, the picture of the window, at scale pixels for each of its
 // own. zoom is how many of these the page has for one of its pixels. The page is laid out.
 func (o *Overlay) Paint(dst *image.NRGBA, scale, zoom float64) {
-	t := o.tool
-	if t == nil || dst.Bounds().Empty() {
+	if !o.Shows() || dst.Bounds().Empty() {
 		return
+	}
+	t := o.tool
+	if t == nil {
+		t = &tool{page: "highlight", draw: func() {}}
 	}
 	w, h := float64(dst.Bounds().Dx())/scale, float64(dst.Bounds().Dy())/scale
 	if o.draws == nil {
@@ -134,6 +137,9 @@ func (o *Overlay) Paint(dst *image.NRGBA, scale, zoom float64) {
 	t.draw()
 	if t.under && !o.stays.empty() {
 		o.drawStaying()
+	}
+	if t.page == "highlight" {
+		o.drawParts()
 	}
 	d.do("drawingFinished", "")
 	script := d.script.String()
