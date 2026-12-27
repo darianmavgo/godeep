@@ -29,6 +29,27 @@ func (s *Shared) Copy() *BytecodeArray {
 	return s.copy(s.ba, &src)
 }
 
+// SharedModule is a module whose code many isolates run, as Shared.
+type SharedModule struct {
+	s    Shared // of Body; Init is made of the same syntax trees
+	code *ModuleCode
+}
+
+// ShareModule takes code, which CompileModule has made and nothing has run.
+func ShareModule(code *ModuleCode) *SharedModule {
+	return &SharedModule{s: Shared{ba: code.Body}, code: code}
+}
+
+// Copy is the module for one more isolate.
+func (m *SharedModule) Copy() *ModuleCode {
+	m.s.mu.Lock()
+	defer m.s.mu.Unlock()
+	src := *m.code.Body.src
+	c := *m.code
+	c.Init, c.Body = m.s.copy(c.Init, &src), m.s.copy(c.Body, &src)
+	return &c
+}
+
 // copy is t for the isolate that src belongs to. s is locked.
 func (s *Shared) copy(t *BytecodeArray, src *Source) *BytecodeArray {
 	ba := *t

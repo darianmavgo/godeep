@@ -132,7 +132,7 @@ func (r *scripts) runApart(a apart, p *content.Page) error {
 	var failed error
 	err = w.do(false, 0, func(ctx context.Context) {
 		if a.api {
-			defer r.lend(ctx, w)()
+			defer r.lend(ctx, w, false)()
 		}
 		_, _, failed = w.run(ctx, a.source, false)
 	}, func() {

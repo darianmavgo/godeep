@@ -21,6 +21,7 @@ import (
 func (p *Page) Record(on bool) {
 	if p.Runtime != nil {
 		p.Runtime.Record(on)
+		p.traceMotions(on)
 	}
 	for _, f := range p.frames {
 		if f.page != nil {

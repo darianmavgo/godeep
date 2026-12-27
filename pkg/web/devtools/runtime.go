@@ -15,6 +15,7 @@ import (
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/js"
 	"godeep/pkg/web/v8"
+	"godeep/pkg/web/v8/ignition"
 	"godeep/pkg/web/v8/value"
 )
 
@@ -352,6 +353,40 @@ type answer struct {
 }
 
 // wrapped answers with v, or with err, which a script threw.
+// wrappedPure is wrapped for what may have no side effect: to show it may have one too.
+func (r *scripts) wrappedPure(w *world, v value.Value, err error, group string, as wrap) (any, error) {
+	check := func(show func() error) (thrown bool, err error) {
+		_, err = w.in.Purely(func() (value.Value, error) { return value.Undefined(), show() })
+		var je *ignition.JSException
+		return errors.As(err, &je), err
+	}
+	var a answer
+	thrown := err != nil
+	if !thrown {
+		if thrown, err = check(func() (err error) { a.Result, err = w.remote(v, group, as); return err }); err == nil {
+			if group == "console" {
+				w.last = v
+			}
+			return a, nil
+		}
+		if !thrown {
+			return nil, err
+		}
+	}
+	show := func() (e error) { a.Result, a.Exception, e = w.thrown(err, group); return e }
+	thrown, e := check(show)
+	if thrown {
+		err = e
+		if _, e = check(show); a.Result != nil {
+			e = nil
+		}
+	}
+	if e != nil {
+		return nil, e
+	}
+	return a, nil
+}
+
 func (r *scripts) wrapped(w *world, v value.Value, err error, group string, as wrap) (any, error) {
 	if err != nil {
 		o, d, e := w.thrown(err, group)
@@ -459,19 +494,31 @@ func (r *scripts) evaluate(c *Call) (result any, err error) {
 	later, as := false, wrapAs(in.ByValue, in.Preview)
 	e := w.do(in.Silent || in.Pure, time.Duration(in.Timeout*float64(time.Millisecond)), func(ctx context.Context) {
 		if in.API {
-			defer r.lend(ctx, w)()
+			defer r.lend(ctx, w, in.Pure && in.Repl)()
 		}
 		if in.Pure && w.own != nil {
 			failed = w.in.Changes() // what it says would be of the page
 			return
 		}
 		if in.Pure {
-			v, failed = w.in.Pure(ctx, in.Expression, "")
+			v, failed = w.in.Purely(func() (v value.Value, err error) {
+				v, later, err = w.run(ctx, in.Expression, in.Repl)
+				return v, err
+			})
+			if failed == nil && (later || in.Await && !in.Repl) {
+				if v, failed = w.in.Fulfilled(v); later && v.Kind() == value.KindArray {
+					v = first(v.Arr().Elements)
+				}
+			}
 			return
 		}
 		v, later, failed = w.run(ctx, in.Expression, in.Repl)
 	}, func() {
-		if failed == nil && (later || in.Await && !in.Pure) {
+		if in.Pure {
+			result, err = r.wrappedPure(w, v, failed, in.group(), as)
+			return
+		}
+		if failed == nil && (later || in.Await) {
 			r.settle(c, w, v, in.group(), as, later)
 			return
 		}
@@ -537,22 +584,27 @@ func (r *scripts) callFunctionOn(c *Call) (result any, err error) {
 			args = append(args, x)
 		}
 		var f value.Value
-		if in.Pure { // only a function: to say which one it is changes nothing
-			failed = w.in.Changes()
-			return
-		}
 		if f, _, failed = w.run(ctx, "("+in.Function+")", false); failed != nil {
 			as = idOnly
 			return
 		}
 		if notFunction = !f.IsCallable(); !notFunction {
-			v, failed = w.in.Call(ctx, f, this, args)
+			call := func() (value.Value, error) { return w.in.Call(ctx, f, this, args) }
+			if in.Pure {
+				if v, failed = w.in.Purely(call); failed == nil && in.Await {
+					v, failed = w.in.Fulfilled(v)
+				}
+			} else {
+				v, failed = call()
+			}
 		}
 	}, func() {
 		switch {
 		case err != nil:
 		case notFunction:
 			err = errors.New("Given expression does not evaluate to a function")
+		case in.Pure:
+			result, err = r.wrappedPure(w, v, failed, group, as)
 		case failed == nil && in.Await:
 			r.settle(c, w, v, group, as, false)
 		default:
@@ -843,7 +895,7 @@ func (r *scripts) runScript(c *Call) (result any, err error) {
 	as := wrapAs(in.ByValue, in.Preview)
 	e := w.do(in.Silent, 0, func(ctx context.Context) {
 		if in.API {
-			defer r.lend(ctx, w)()
+			defer r.lend(ctx, w, false)()
 		}
 		v, _, failed = w.in.RunCode(ctx, code)
 	}, func() {
@@ -986,7 +1038,7 @@ var consoleAPI string
 
 // lend gives scripts the functions of the console, such as $ and copy, but for the
 // names that the page has taken. The function it returns takes them back.
-func (r *scripts) lend(ctx context.Context, w *world) func() {
+func (r *scripts) lend(ctx context.Context, w *world, guarded bool) func() {
 	iso := w.in.Isolate
 	if !w.api.IsObject() {
 		make, err := iso.EvalInternal(ctx, consoleAPI, "devtools-console")
@@ -999,6 +1051,11 @@ func (r *scripts) lend(ctx context.Context, w *world) func() {
 		if w.api, err = iso.Call(ctx, make, value.Undefined(), []value.Value{host}); err != nil {
 			return func() {}
 		}
+		for _, name := range w.api.Obj().OwnKeys(true) {
+			if f, _ := w.api.Obj().Get(name); f.Kind() == value.KindFunction {
+				iso.MarkBuiltin(f.Fn(), name)
+			}
+		}
 	}
 	g := iso.Global()
 	has := func(name string) bool {
@@ -1009,7 +1066,7 @@ func (r *scripts) lend(ctx context.Context, w *world) func() {
 		g = w.own
 		has = func(name string) bool { return g.GetOwnDescriptor(name) != nil }
 	}
-	var lent []string
+	var lent, guards []string
 	api := w.api.Obj()
 	for _, name := range api.OwnKeys(true) {
 		if has(name) {
@@ -1021,11 +1078,23 @@ func (r *scripts) lend(ctx context.Context, w *world) func() {
 			d.Value = v
 		}
 		d.Enumerable, d.Configurable, d.Writable = false, true, true
+		if guarded && !harmless[name] {
+			// To read it counts as a side effect (IsUnsafeCommandLineAPIFn).
+			d = value.PropDesc{HasGet: true, Get: iso.NewFunction("", 0, func(context.Context, value.Value, []value.Value) (value.Value, error) {
+				return value.Undefined(), iso.SideEffect()
+			}), Configurable: true}
+			g.DefineProperty(name, d)
+			guards = append(guards, name)
+			continue
+		}
 		g.DefineProperty(name, d)
 		lent = append(lent, name)
 	}
 	g.Moved()
 	return func() {
+		for _, name := range guards {
+			g.Delete(name)
+		}
 		for _, name := range lent {
 			// One that the script has given a value since is the page's.
 			if d := g.GetOwnDescriptor(name); d != nil && !d.Enumerable && !d.IsAccessor() {
@@ -1037,6 +1106,10 @@ func (r *scripts) lend(ctx context.Context, w *world) func() {
 }
 
 // asked is what a function of the console wants of the browser.
+// harmless are the functions of the console that have no side effect.
+var harmless = map[string]bool{"keys": true, "values": true, "$": true, "$$": true, "$x": true, "getEventListeners": true,
+	"$_": true, "$0": true, "$1": true, "$2": true, "$3": true, "$4": true}
+
 func (r *scripts) asked(ctx context.Context, w *world, a []value.Value) value.Value {
 	if len(a) == 0 {
 		return value.Undefined()
@@ -1076,6 +1149,10 @@ func (r *scripts) asked(ctx context.Context, w *world, a []value.Value) value.Va
 			s = ""
 		}
 		return value.FromString(s)
+	case "debug", "undebug", "monitor", "unmonitor":
+		if d := r.s.debug; d.on && d.h != nil && arg(1).Kind() == value.KindFunction {
+			d.command(w, what, arg(1).Fn(), arg(2))
+		}
 	case "inspect", "copy", "queryObjects":
 		if !r.on {
 			break

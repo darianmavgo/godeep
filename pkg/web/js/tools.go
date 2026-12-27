@@ -105,13 +105,9 @@ func (r *Runtime) say(m *Message) {
 	if r.mute > 0 {
 		return
 	}
-	// The console orders messages by their times and ends its groups by them, and the
-	// clock of some systems stands still for longer than a script needs for two.
-	m.Time = time.Now()
-	if next := r.lastSaid.Add(time.Microsecond); m.Time.Before(next) {
-		m.Time = next
-	}
-	r.lastSaid = m.Time
+	// The console orders messages by their times, those of frames too, and ends its groups
+	// by them.
+	m.Time = r.v8iso.Now()
 	if m.Type == "clear" {
 		r.ForgetMessages()
 	}
@@ -134,6 +130,10 @@ func (r *Runtime) say(m *Message) {
 func (r *Runtime) Mute(fn func()) {
 	r.mute++
 	defer func() { r.mute-- }()
+	if d := r.v8iso.Debugging(); d != nil {
+		d.Quietly(fn)
+		return
+	}
 	fn()
 }
 
@@ -415,4 +415,15 @@ func (r *Runtime) NodeBehind(v value.Value) (n *dom.Node) {
 		r.Do(false, 0, func(ctx context.Context) { n = r.dom.behind(ctx, v) })
 	}
 	return n
+}
+
+// FilePath is where the file that v is was chosen, "" if that isn't known. A v that is no
+// File gives false.
+func (r *Runtime) FilePath(v value.Value) (path string, ok bool) {
+	r.Do(false, 0, func(ctx context.Context) {
+		if at, err := r.internal(ctx, "__filePath", v); err == nil && at.Kind() == value.KindString {
+			path, ok = at.Str(), true
+		}
+	})
+	return path, ok
 }

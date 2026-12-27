@@ -598,13 +598,13 @@ func TestToolsConsole(t *testing.T) {
 func TestToolsCrash(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
-		_, _ = w.Write([]byte("<!doctype html><title>x</title><h1>Heading"))
+		_, _ = w.Write([]byte("<!doctype html><title>x</title><h1>Page " + r.URL.Path))
 	}))
 	defer srv.Close()
 	r := openWith(t, settings.Open(memfs.New("GODEEPDATA")), srv.URL+"/one")
 	r.press(key.NameF12, 0)
 	r.toolsSay("Elements", "Styles")
-	r.toolsSay("Heading")
+	r.toolsSay("Page /one")
 	r.win.tab().navigate("chrome://crash", true)
 	for end := time.Now().Add(20 * time.Second); r.win.tab().err == nil; r.run() {
 		if time.Now().After(end) {
@@ -616,6 +616,7 @@ func TestToolsCrash(t *testing.T) {
 	}
 	r.win.tab().navigate(srv.URL+"/two", true)
 	r.toolsAt(srv.URL + "/two")
+	r.toolsSay("Page /two")
 }
 
 // A debugger statement stops the page while the tools are open. Resuming, closing the
@@ -781,7 +782,9 @@ func TestToolsDevice(t *testing.T) {
 	for i := range 6 {
 		r.pointer(pointer.Move, cx, cy-float32(10*(i+1)), pointer.ButtonPrimary)
 		r.frame(16*time.Millisecond, r.win.Frame)
+		time.Sleep(16 * time.Millisecond)
 	}
+	time.Sleep(60 * time.Millisecond) // it rests, and flings nothing
 	r.pointer(pointer.Release, cx, cy-60, 0)
 	settled()
 	if got, _ := strconv.ParseFloat(r.eval(`String(scrollY)`), 64); math.Abs(got-(60/k-8)) > 1 { // less what a finger may move and still tap

@@ -153,8 +153,7 @@ func (p *Page) snapAgain(n *dom.Node, sn *snapping) {
 func (p *Page) jump(n *dom.Node, to [2]float64) {
 	if n == p.Doc {
 		p.ScrollTo(to[0], to[1])
-		y := p.scrollY
-		p.scroll.asked = &y
+		p.scroll.asked = &[2]float64{p.scrollX, p.scrollY}
 	} else if p.scrollBox(n, to[0], to[1]) {
 		p.frameDirty = true
 	}
@@ -298,7 +297,10 @@ func (p *Page) ScrollRoom(n *dom.Node, in bool) (px [4]float64) {
 // maySnap reports whether a layout could move something to where it snaps.
 func (p *Page) maySnap() bool {
 	if !css.SnapSeen() {
-		if p.checkSheets(); p.styler == nil || p.sheets.dirty {
+		if !p.sheets.checked {
+			p.checkSheets()
+		}
+		if p.styler == nil || p.sheets.dirty {
 			p.loadSheets()
 		}
 	}

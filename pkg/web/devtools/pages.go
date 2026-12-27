@@ -71,7 +71,7 @@ func filesOf(page *content.Page) []any {
 				t, _, _ := mime.ParseMediaType(mime.TypeByExtension(path.Ext(u.Path)))
 				f["mimeType"] = cmp.Or(t, kind[1])
 			}
-			if e.Error != "" || e.Status >= 400 {
+			if e.Error != "" && e.Status == 0 {
 				f["failed"] = true
 			}
 			files = append(files, f)

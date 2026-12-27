@@ -23,6 +23,7 @@ type tree struct {
 
 	searches   map[string][]*dom.Node
 	lastSearch int
+	marked     []marked
 }
 
 func newTree(s *Session) Part {
@@ -78,18 +79,24 @@ func newTree(s *Session) Part {
 			"getQueryingDescendantsForContainer": d.querying,
 			"getDetachedDomNodes":                d.detached,
 			"getAnchorElement":                   d.anchor,
+			"getRelayoutBoundary":                d.boundary,
+			"getFileInfo":                        d.fileInfo,
+			"setTextMarker":                      d.setMark,
+			"clearTextMarkers":                   d.clearMarks,
 			"getImplicitAnchorCandidates":        d.openersOf,
 		},
 		Page:  d.page,
-		Close: func() { d.t.letGo(); d.t.unwatch() },
+		Close: func() { d.t.letGo(); d.unmark(); d.t.unwatch() },
 	}
 }
 
-func (d *tree) page(*content.Page) {
+func (d *tree) page(p *content.Page) {
 	d.searches = nil
 	d.t.past = history{}
 	d.t.forget()
-	if d.t.on {
+	// Not while there is no page: the frontend would ask for its document, and never again
+	// after the error.
+	if d.t.on && p != nil {
 		d.s.Event("DOM.documentUpdated", nil)
 	}
 }
@@ -114,6 +121,7 @@ func (d *tree) disable(*Call) (any, error) {
 		return nil, errOff
 	}
 	d.t.letGo()
+	d.unmark()
 	d.t.on, d.t.white = false, false
 	d.searches, d.t.past = nil, history{}
 	d.t.unwatch()

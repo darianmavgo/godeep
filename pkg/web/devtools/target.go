@@ -138,6 +138,9 @@ func (t *targets) describe(i *content.Inspected, on bool) map[string]any {
 		m["parentFrameId"] = cmp.Or(i.FrameID(), t.s.root.FrameID())
 	case "iframe":
 		m["parentFrameId"] = t.s.FrameID()
+		if parent := i.Within(); parent != "" {
+			m["parentFrameId"] = parent
+		}
 	}
 	return m
 }
@@ -239,6 +242,9 @@ func (t *targets) attachID(id string, auto bool) *Session {
 	t.pages = append(t.pages, paged{id, c, auto})
 	t.mu.Unlock()
 	c.begin()
+	if !tab {
+		t.s.target.Do(func(p *content.Page) { c.Overlay().takeOver(t.s, p) })
+	}
 	t.s.Event("Target.attachedToTarget", map[string]any{"sessionId": c.id, "targetInfo": t.shownAs(tab), "waitingForDebugger": false})
 	return c
 }

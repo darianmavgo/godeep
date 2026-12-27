@@ -27,6 +27,14 @@
     if (typeof o === "function" && isObject(o.prototype)) o = o.prototype;
     ask("queryObjects", o);
   });
+  const only = (f, g) => { if (typeof f === "function") g(f); };
+  add("debug", "function, condition", (f, c) => only(f, () => ask("debug", f, typeof c === "string" ? c : "")));
+  add("undebug", "function", (f) => only(f, () => ask("undebug", f)));
+  add("monitor", "function", (f) => only(f, () => {
+    const name = typeof f.name === "string" && f.name ? f.name : "(anonymous function)";
+    ask("monitor", f, "console.log(\"function " + name + " called\" + (typeof arguments !== \"undefined\" && arguments.length > 0 ? \" with arguments: \" + Array.prototype.join.call(arguments, \", \") : \"\")) && false");
+  }));
+  add("unmonitor", "function", (f) => only(f, () => ask("unmonitor", f)));
   add("$_", "", () => ask("last"));
   for (let i = 0; i < 5; i++) add("$" + i, "", () => ask("node", i));
   if (typeof document === "object") {

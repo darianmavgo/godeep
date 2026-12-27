@@ -63,6 +63,9 @@ func (iso *Isolate) allocRegExp(proto *value.Object) *value.Object {
 	o := iso.newObj(proto)
 	o.Shape = iso.re.shape
 	o.Slots = []V{value.Smi(0)}
+	if iso.checks != nil {
+		iso.checks.makes(value.FromObject(o))
+	}
 	return o
 }
 

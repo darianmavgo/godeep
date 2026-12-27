@@ -632,7 +632,10 @@ func (w *world) thrown(err error, group string) (*RemoteObject, *exceptionDetail
 		return nil, nil, e
 	}
 	src, line, col, frames, led := w.in.Fault(err)
-	d := &exceptionDetails{ID: w.page.Runtime.NextFault(), Text: "Uncaught", Line: max(line, 0), Column: max(col, 0)}
+	if src == nil {
+		line, col = max(line, 0), max(col, 0)
+	}
+	d := &exceptionDetails{ID: w.page.Runtime.NextFault(), Text: "Uncaught", Line: line, Column: col}
 	if *w.on { // else V8 doesn't keep them
 		d.Stack = trace(w.page.Runtime, frames, led)
 	}

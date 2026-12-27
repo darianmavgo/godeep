@@ -1158,7 +1158,7 @@ func (p *Page) do(ctx context.Context, req fetch.Request) (*fetch.Response, erro
 			}
 		}
 	}
-	res, err := p.fetcher.Do(p.withTop(ctx), req)
+	res, err := p.send(p.withTop(ctx), req)
 	p.blockedIssue(err, req.URL, nil)
 	p.takeHints(res)
 	return res, err

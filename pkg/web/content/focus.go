@@ -61,3 +61,12 @@ func (p *Page) tookFocus() bool {
 	up.tookFocus()
 	return true
 }
+
+// focusIsHere reports whether p, if it is in a frame, is what has the focus.
+func (p *Page) focusIsHere() bool {
+	if p.outer == nil {
+		return true
+	}
+	n := p.holder.FocusedByScript()
+	return n != nil && p.holder.FramePage(n) == p && p.holder.focusIsHere()
+}

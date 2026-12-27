@@ -721,7 +721,7 @@ func (w *Tab) keys(gtx layout.Context) {
 			switch {
 			case w.pausedEvent(gtx, e, 1):
 			case w.web.away != nil:
-				w.holdEvent(gtx, e, w.web.scrollY)
+				w.holdEvent(gtx, e)
 			case e.State == key.Press:
 				w.handleWebKey(gtx, e, w.web.viewH)
 			default:
@@ -788,7 +788,7 @@ func (w *Tab) keys(gtx layout.Context) {
 			} else if w.win.loads.open {
 				w.win.loads.shut()
 			} else if w.web.away != nil && !gtx.Focused(&w.bar) {
-				w.holdEvent(gtx, e, w.web.scrollY)
+				w.holdEvent(gtx, e)
 			} else if w.web.has() && !gtx.Focused(&w.bar) {
 				w.pageEscape()
 			}
