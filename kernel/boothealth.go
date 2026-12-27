@@ -1,6 +1,8 @@
 package kernel
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"io"
 	"strings"
@@ -92,8 +94,6 @@ func confirmBootHealth(ctx context.Context, fs *vfs.NS, label string, log *klog.
 	if !bootedLatest || !latestExists || commit == "" || commit == "dev" {
 		return
 	}
-	_ = w.Mkdir("godeep/latest")
-	_ = w.WriteFile(boothealth.LatestCommit, []byte(commit+"\n"))
 	if f, err := vol.Open(boothealth.LastGoodCommit); err == nil {
 		b, _ := io.ReadAll(io.LimitReader(f, 128))
 		f.Close()
@@ -110,6 +110,15 @@ func confirmBootHealth(ctx context.Context, fs *vfs.NS, label string, log *klog.
 	if rerr != nil || len(imgBytes) == 0 {
 		return
 	}
+	// A start by try_once leaves the record's target at latest, though another
+	// image runs: latest isn't known to be good then.
+	if !imageHas(ctx, bytes.NewReader(imgBytes), commit) {
+		if log != nil {
+			log.Printf("boothealth: latest isn't %s, which runs: no snapshot", commit)
+		}
+		return
+	}
+	_ = w.WriteFile(boothealth.LatestCommit, []byte(commit+"\n"))
 	_ = w.Mkdir("godeep")
 	_ = w.Mkdir("godeep/lastgood")
 	if err := w.WriteFile(boothealth.LastGoodImage, imgBytes); err != nil {
@@ -123,4 +132,28 @@ func confirmBootHealth(ctx context.Context, fs *vfs.NS, label string, log *klog.
 		log.Printf("boothealth: saved known-good snapshot %s:/%s (commit %s, %d KB)",
 			label, boothealth.LastGoodImage, commit, len(imgBytes)/1024)
 	}
+}
+
+// imageHas reports whether a gzipped kernel image names commit, as every image
+// names its own.
+func imageHas(ctx context.Context, r io.Reader, commit string) bool {
+	z, err := gzip.NewReader(r)
+	if err != nil || commit == "" {
+		return false
+	}
+	want := []byte(commit)
+	buf := make([]byte, 1<<20)
+	kept := 0 // of the piece before, for a name across two pieces
+	for ctx.Err() == nil {
+		n, err := io.ReadFull(z, buf[kept:])
+		all := buf[:kept+n]
+		if bytes.Contains(all, want) {
+			return true
+		}
+		if err != nil {
+			return false
+		}
+		kept = copy(buf, all[max(0, len(all)-len(want)+1):])
+	}
+	return false
 }
