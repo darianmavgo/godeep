@@ -189,6 +189,10 @@ func (p *Page) tellScrolled(now time.Time) time.Duration {
 			wait = minWait(wait, left)
 			return false
 		}
+		if f := p.press.finger; f != nil && f.scrolls { // it may go on
+			wait = minWait(wait, 16*time.Millisecond)
+			return false
+		}
 		over = append(over, e)
 		return true
 	})
@@ -347,12 +351,20 @@ func (p *Page) PaintPart(dst *image.NRGBA, scale float64, part image.Rectangle) 
 	if p.lastBox == nil || part.Empty() {
 		return painted
 	}
+	end, start := p.traceFrame(), time.Now()
+	if p.eyes() {
+		paint.PaintScaled(dst, p.lastBox, scale)
+		p.see(dst, scale)
+		end(dst, scale, start)
+		return dst.Rect
+	}
 	px := func(v int) int { return int(math.Round(float64(v) * scale)) }
 	painted = image.Rect(px(part.Min.X)-1, px(part.Min.Y)-1, px(part.Max.X)+1, px(part.Max.Y)+1).Intersect(dst.Rect)
 	if !painted.Empty() && p.oldIndex().Backdrops {
 		painted = paint.Blurred(p.lastBox, scale, dst.Rect, painted)
 	}
 	paint.PaintPart(dst, p.lastBox, scale, painted)
+	end(dst, scale, start)
 	return painted
 }
 
@@ -369,7 +381,7 @@ type ScrollBar struct {
 
 // ScrollBarOf is the scroll bar of n, if it scrolls down.
 func (p *Page) ScrollBarOf(n *dom.Node) (bar ScrollBar, ok bool) {
-	if p == nil || n == nil {
+	if p == nil || n == nil || p.emu.Emulation != nil && p.emu.NoBars {
 		return bar, false
 	}
 	b := p.boxIndex().Box(n)

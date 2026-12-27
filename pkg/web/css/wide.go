@@ -208,6 +208,8 @@ func inheritProp(st, from *Style, id propID) {
 		st.Emphasis.Color, st.Emphasis.HasColor = from.Emphasis.Color, from.Emphasis.HasColor
 	case propTextEmphasisPosition:
 		st.Emphasis.Under = from.Emphasis.Under
+	case propBaselineSource:
+		st.BaselineSource = from.BaselineSource
 	case propBoxDecorationBreak:
 		st.Cloned = from.Cloned
 	case propColumnRuleWidth, propColumnRuleStyle, propColumnRuleColor:

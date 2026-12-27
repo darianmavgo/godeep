@@ -24,9 +24,23 @@ func (p *Page) otherInit(target *dom.Node, docX, docY float64, button int, down 
 	return string(b)
 }
 
+// menuButton is the button that contextmenu tells of: none on an emulated device.
+func menuButton(none bool) int {
+	if none {
+		return -1
+	}
+	return RightButton
+}
+
 // PressOther handles the middle or the right button going down. It moves the
 // focus, but works no control.
 func (p *Page) PressOther(docX, docY float64, button int, currentFocus *dom.Node) (res ClickResult) {
+	if p.touches() {
+		if button != RightButton {
+			return res
+		}
+		defer p.mute(2)()
+	}
 	if p == nil || p.Doc == nil || p.press.held {
 		return res
 	}
@@ -98,6 +112,12 @@ func (p *Page) CancelOther() {
 // ClickResult.Navigate is then for a tab of its own. The right one opens the
 // browser's menu, unless a script prevents that.
 func (p *Page) ReleaseOther(docX, docY float64, button int, currentFocus *dom.Node) (res ClickResult) {
+	if p.touches() {
+		if button != RightButton {
+			return res
+		}
+		defer p.mute(2)()
+	}
 	if p == nil || p.Doc == nil || !p.other.held {
 		return res
 	}
@@ -133,7 +153,7 @@ func (p *Page) ReleaseOther(docX, docY float64, button int, currentFocus *dom.No
 			prevented = v == true
 		}
 		if button == RightButton && target != nil {
-			v, _ := p.Runtime.Call("__interactOther", p.JSDOM.ID(target), "contextmenu", p.otherInit(target, docX, docY, button, false, 0))
+			v, _ := p.Runtime.Call("__interactOther", p.JSDOM.ID(target), "contextmenu", p.otherInit(target, docX, docY, menuButton(p.touches()), false, 0))
 			menu = v != true
 		}
 	}
