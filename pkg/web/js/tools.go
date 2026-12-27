@@ -333,6 +333,18 @@ func (r *Runtime) NodeValue(ctx context.Context, n *dom.Node) (value.Value, erro
 	return r.internal(ctx, "__wrap", value.Smi(int32(r.dom.ID(n))))
 }
 
+// DatabaseRow is a record of indexedDB as scripts have it: key, primary key and value.
+func (r *Runtime) DatabaseRow(ctx context.Context, key, primary, val string) (row [3]value.Value, err error) {
+	l, err := r.internal(ctx, "__idbRow", goToV8Value(r.v8iso, key), goToV8Value(r.v8iso, primary), goToV8Value(r.v8iso, val))
+	if err != nil {
+		return row, err
+	}
+	for i, name := range []string{"key", "primary", "value"} {
+		row[i], _ = l.Obj().Get(name)
+	}
+	return row, nil
+}
+
 // NodeOf is the node that v is, or nil.
 func NodeOf(v value.Value) *dom.Node {
 	if v.Kind() != value.KindObject || v.Obj() == nil {
