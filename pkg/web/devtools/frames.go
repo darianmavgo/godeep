@@ -52,6 +52,9 @@ func (s *Session) frameOf(i content.FrameInfo) frame {
 	if u, err := url.Parse(address); err == nil && u.Host != "" {
 		f.Domain = domainAndRegistry(u)
 	}
+	if i.Barred {
+		f.CrossOrigin = "NotIsolatedFeatureDisabled"
+	}
 	if i.Isolated {
 		f.CrossOrigin, f.GatedAPIs = "Isolated", []any{"SharedArrayBuffers", "SharedArrayBuffersTransferAllowed"}
 	}
@@ -185,10 +188,15 @@ type followed struct {
 	mu    sync.Mutex
 	on    bool
 	shown *content.Page
-	early map[*content.Page][]*content.FrameStep
+	early map[*content.Page][]earlyStep
 	keeps bool // also those of the page shown, for a moment
 
 	scheduled atomic.Bool // the page is about to go somewhere
+}
+
+type earlyStep struct {
+	*content.FrameStep
+	nr int64 // see Session.arrivals
 }
 
 // listen has the client told from now on.
@@ -230,14 +238,14 @@ func (f *followed) step(step any) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		switch {
-		case !f.on:
+		case !f.on, t.Event == content.Parsed:
 		case t.Of == f.shown && !f.keeps:
 			f.tell(t)
 		default:
 			if f.early == nil {
-				f.early = map[*content.Page][]*content.FrameStep{}
+				f.early = map[*content.Page][]earlyStep{}
 			}
-			f.early[t.Of] = append(f.early[t.Of], t)
+			f.early[t.Of] = append(f.early[t.Of], earlyStep{t, f.s.arrivals.Add(1)})
 		}
 	}
 }
@@ -247,7 +255,7 @@ func (f *followed) page(p *content.Page) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.shown = p
-	if f.early = map[*content.Page][]*content.FrameStep{p: f.early[p]}; !f.on || p == nil {
+	if f.early = map[*content.Page][]earlyStep{p: f.early[p]}; !f.on || p == nil {
 		f.early, f.keeps = nil, false
 		return
 	}
@@ -258,7 +266,8 @@ func (f *followed) page(p *content.Page) {
 		early := f.early[p]
 		f.early, f.keeps = nil, false
 		for _, t := range early {
-			f.tell(t)
+			f.s.letGo(t.nr)
+			f.tell(t.FrameStep)
 		}
 	})
 	how, back := "Navigation", p.Back()

@@ -220,12 +220,20 @@ func (t *toolsView) Close() {
 func (t *toolsView) ID() string { return t.of.seat.ID() }
 
 // Front is devtools.Fronter's.
-func (t *toolsView) Front() {
-	t.tell(func(layout.Context) {
+func (t *toolsView) Front() { t.toFront(false) }
+
+// Focus is devtools.Focuser's.
+func (t *toolsView) Focus() { t.toFront(true) }
+
+func (t *toolsView) toFront(focus bool) {
+	t.tell(func(gtx layout.Context) {
 		w := t.of.win
 		w.selectTab(slices.Index(w.tabs, t.of))
 		if w.opt.Raise != nil {
 			w.opt.Raise()
+		}
+		if focus {
+			gtx.Execute(key.FocusCmd{Tag: &t.of.web.viewTag})
 		}
 	})
 }
@@ -388,6 +396,7 @@ func (w *Tab) openTools(panel string, then func(*devtools.Frontend)) {
 		Save:     t.files.save,
 		Append:   t.files.add,
 		SaveEnd:  t.files.end,
+		Folders:  t.folders(),
 	}
 	tab.opt.Go("gomium-devtools", func() {
 		w.win.readToolsPlace(ctx)
@@ -574,6 +583,31 @@ func stillParting(l []*toolsView) (out []*toolsView) {
 // toolsHaveKeys reports whether the keyboard is with the developer tools.
 func (w *Tab) toolsHaveKeys(gtx layout.Context) bool {
 	return w.tools != nil && (gtx.Focused(&w.tools.tab.web.viewTag) || gtx.Focused(&w.tools.beside.tag))
+}
+
+// toolsTook has the page lose the focus to the developer tools, and get it back, as in
+// Chromium: what is :focus there is gone while the person works in them.
+func (w *Tab) toolsTook(gtx layout.Context) {
+	t, took := w.tools, false
+	if t != nil && t.shows {
+		if out := t.out.Load(); out != nil {
+			took = w.win.toolsFront.Load() == out
+		} else {
+			took = w.toolsHaveKeys(gtx)
+		}
+	}
+	if w.toolsKeys.Swap(took) != took {
+		w.poke()
+	}
+}
+
+// workIn notes that the person works in the tools t now, or in the window itself.
+func (w *Window) workIn(t *toolsView) {
+	var out *ToolsWindow
+	if t != nil {
+		out = t.out.Load()
+	}
+	w.toolsFront.Store(out)
 }
 
 // withTools draws the developer tools, and page in the room that they leave for it.

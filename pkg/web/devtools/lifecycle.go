@@ -52,6 +52,18 @@ type quiet struct {
 	done  bool
 }
 
+// becomesPage reports whether e is for a page to show. Page.navigate is answered when it is
+// shown then, so that the commands that follow are for it, as Chromium has them wait for it.
+func becomesPage(e *fetch.Answered) bool {
+	kind, _, _ := strings.Cut(strings.ToLower(e.Header.Get("Content-Type")), ";")
+	how, _, _ := strings.Cut(strings.ToLower(e.Header.Get("Content-Disposition")), ";")
+	switch kind = strings.TrimSpace(kind); {
+	case e.Status == 204 || e.Status == 205 || strings.TrimSpace(how) == "attachment":
+		return false
+	}
+	return kind == "text/html" || kind == "application/xhtml+xml" || kind == "text/plain"
+}
+
 // quietFor is how long that has to last (IdlenessDetector).
 const quietFor = 500 * time.Millisecond
 
@@ -374,7 +386,7 @@ func (l *lifecycle) step(step any) {
 		}
 		d.look(e.At)
 	case *fetch.Answered:
-		if g != nil && g.id == e.ID && (e.Status < 300 || e.Status > 399 || e.Header.Get("Location") == "") {
+		if g != nil && g.id == e.ID && (e.Status < 300 || e.Status > 399 || e.Header.Get("Location") == "") && !becomesPage(e) {
 			l.going = nil
 			if e.Status != 204 && e.Status != 205 { // which leave the page as it is
 				l.s.holds()

@@ -1,0 +1,180 @@
+== list
+use GET 200 text/html document 1267 
+one.json?q=a%20b&q=2&empty GET 200 application/json fetch 32 
+post POST 200 application/json fetch 12 
+form POST 200 application/json fetch 12 
+put PUT 200 application/json fetch 12 
+cookies GET 200 text/plain fetch 18 
+cookies?again GET 200 text/plain fetch 18 
+moved GET 302 text/html fetch 0 
+one.json GET 200 application/json fetch 32 
+missing GET 404 text/plain fetch 19 
+binary GET 200 application/octet-stream fetch 9 
+page.html GET 200 text/html fetch 48 
+data.xml GET 200 application/xml fetch 24 
+broken.json GET 200 application/json fetch 5 
+jsonp.js GET 200 text/javascript fetch 30 
+latin GET 200 text/plain fetch 4 
+picture.svg GET 200 image/svg+xml fetch 69 
+picture.png GET 200 image/png image 72 
+picture.svg?image GET 200 image/svg+xml image 69 
+events GET 200 text/event-stream eventsource 70 
+frame GET 200 text/html document 79 
+in-frame.txt GET 200 text/plain fetch 18 
+== views
+--- use [Headers,Preview,Response,Initiator]
+preview: 
+response: 9912345678910111213141516<!doctype html><title>Use</title><link rel=icon href="data:,"><body><script>var bench = () => 0;var done = false;(async () => { const get = (u, o) => fetch(u, o).then((r) => r.arrayBuffer()).catch(() => 0); await get("/data/one.json?q=a%20b&q=2&empty#part", {headers: {"X-Mine": "it's \"quoted\" $HOME %PATH% !"}}); await get("/post", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({text: "it's \"quoted\" & <b> \\ caf\u00e9 $x %y% !z", n: [1, 2]})}); await get("/form", {method: "POST", body: new URLSearchParams({a: "1 2", b: "\u00e9&=", c: ""})}); await get("/put", {method: "PUT", body: "line one\nline two\r\n\ttab"}); for (const u 
+payload: nothing
+cookies: Request cookiesShow filtered-out request cookiesNo request cookies were sentNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePrioritymine1127.0.0.1/Session5MediumThis site has cookies in another partition, that weren’t sent with this request. Learn moreResponse cookiesMalformed response cookies
+eventSource: nothing
+== views
+--- one.json?q=a%20b&q=2&empty [Headers,Payload,Preview,Response]
+preview: {from: "server", list: [1, 2, 3]}from: "server"list: [1, 2, 3]0: 11: 22: 3ReplaceReplace all
+response: 91{"from":"server","list":[1,2,3]}ReplaceReplace all
+payload: Query string parameters (3)View sourceView URL-encodedqa bq2emptyForm data (0)View sourceView URL-encodedRequest payloadView sourceReplaceReplace all
+cookies: Request cookiesShow filtered-out request cookiesNo request cookies were sentNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePrioritymine1127.0.0.1/Session5MediumThis site has cookies in another partition, that weren’t sent with this request. Learn moreResponse cookiesMalformed response cookies
+eventSource: nothing
+== views
+--- post [Headers,Payload,Preview,Response]
+preview: {got: true}got: trueReplaceReplace all
+response: 91{"got":true}ReplaceReplace all
+payload: Query string parameters (0)View sourceView URL-encodedForm data (0)View sourceView decodedRequest payloadView source{text: "it's "quoted" & <b> \ café $x %y% !z", n: [1, 2]}n: [1, 2]0: 11: 2text: "it's \"quoted\" & <b> \\ café $x %y% !z"ReplaceReplace all
+cookies: Request cookiesShow filtered-out request cookiesNo request cookies were sentNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePrioritymine1127.0.0.1/Session5MediumThis site has cookies in another partition, that weren’t sent with this request. Learn moreResponse cookiesMalformed response cookies
+eventSource: nothing
+== views
+--- form [Headers,Payload,Preview,Response]
+preview: {got: true}got: trueReplaceReplace all
+response: 91{"got":true}ReplaceReplace all
+payload: Query string parameters (0)View sourceView URL-encodedForm data (3)View sourceView URL-encodeda1 2bé&=cRequest payloadView sourcea=1+2&b=%C3%A9%26%3D&c=ReplaceReplace all
+cookies: Request cookiesShow filtered-out request cookiesNo request cookies were sentNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePrioritymine1127.0.0.1/Session5MediumThis site has cookies in another partition, that weren’t sent with this request. Learn moreResponse cookiesMalformed response cookies
+eventSource: nothing
+== views
+--- put [Headers,Payload,Preview,Response]
+preview: {got: true}got: trueReplaceReplace all
+response: 91{"got":true}ReplaceReplace all
+payload: Query string parameters (0)View sourceView URL-encodedForm data (0)View sourceView decodedRequest payloadView sourceline one line two tabReplaceReplace all
+cookies: Request cookiesShow filtered-out request cookiesNo request cookies were sentNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePrioritymine1127.0.0.1/Session5MediumThis site has cookies in another partition, that weren’t sent with this request. Learn moreResponse cookiesMalformed response cookies
+eventSource: nothing
+== views
+--- cookies [Headers,Preview,Response,Initiator]
+preview: 
+response: 9123text onetext twoReplaceReplace all
+payload: nothing
+cookies: Request cookiesShow filtered-out request cookiesNo request cookies were sentNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePrioritymine1127.0.0.1/Session5MediumThis site has cookies in another partition, that weren’t sent with this request. Learn moreResponse cookiesNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePrioritybad3example.comSession33✓Mediumfirst1127.0.0.1/Session26✓Mediumsecond2127.0.0.116.7 min40StrictM
+eventSource: nothing
+== views
+--- cookies?again [Headers,Payload,Preview,Response]
+preview: 
+response: 9123text onetext twoReplaceReplace all
+payload: Query string parameters (1)View sourceView URL-encodedagainForm data (0)View sourceView URL-encodedRequest payloadView sourceReplaceReplace all
+cookies: Request cookiesShow filtered-out request cookiesNo request cookies were sentNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityfirst1127.0.0.1/Session6✓Mediummine1127.0.0.1/Session5Mediumsecond2127.0.0.1/TIME7StrictMediumThis site has cookies in another partition, that weren’t sent with this request. Learn moreResponse cookiesNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePrioritybad3example.comSession33✓Medium
+eventSource: nothing
+== views
+--- moved [Headers,Preview,Response,Initiator]
+preview: Failed to load response dataNo content available because this request was redirected
+response: Failed to load response dataNo content available because this request was redirected
+payload: nothing
+cookies: Request cookiesShow filtered-out request cookiesNo request cookies were sentNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityfirst1127.0.0.1/Session6✓Mediummine1127.0.0.1/Session5Mediumsecond2127.0.0.1/TIME7StrictMediumThis site has cookies in another partition, that weren’t sent with this request. Learn moreResponse cookiesMalformed response cookies
+eventSource: nothing
+== views
+--- one.json [Headers,Preview,Response,Initiator]
+preview: {from: "server", list: [1, 2, 3]}from: "server"list: [1, 2, 3]0: 11: 22: 3ReplaceReplace all
+response: 91{"from":"server","list":[1,2,3]}ReplaceReplace all
+payload: nothing
+cookies: Request cookiesShow filtered-out request cookiesNo request cookies were sentNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityfirst1127.0.0.1/Session6✓Mediummine1127.0.0.1/Session5Mediumsecond2127.0.0.1/TIME7StrictMediumThis site has cookies in another partition, that weren’t sent with this request. Learn moreResponse cookiesMalformed response cookies
+eventSource: nothing
+== views
+--- missing [Headers,Preview,Response,Initiator]
+preview: 
+response: 912404 page not foundReplaceReplace all
+payload: nothing
+cookies: Request cookiesShow filtered-out request cookiesNo request cookies were sentNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityfirst1127.0.0.1/Session6✓Mediummine1127.0.0.1/Session5Mediumsecond2127.0.0.1/TIME7StrictMediumThis site has cookies in another partition, that weren’t sent with this request. Learn moreResponse cookiesMalformed response cookies
+eventSource: nothing
+== views
+--- binary [Headers,Preview,Response,Initiator]
+preview: Preview not available
+response: 00000000000102FF....000000046162630Dabc.000000080A.Base64Hex viewerUTF-8
+payload: nothing
+cookies: Request cookiesShow filtered-out request cookiesNo request cookies were sentNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityfirst1127.0.0.1/Session6✓Mediummine1127.0.0.1/Session5Mediumsecond2127.0.0.1/TIME7StrictMediumThis site has cookies in another partition, that weren’t sent with this request. Learn moreResponse cookiesMalformed response cookies
+eventSource: nothing
+== views
+--- page.html [Headers,Preview,Response,Initiator]
+preview: 
+response: 91<!doctype html><title>A page</title><p>Some textReplaceReplace all
+payload: nothing
+cookies: Request cookiesShow filtered-out request cookiesNo request cookies were sentNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityfirst1127.0.0.1/Session6✓Mediummine1127.0.0.1/Session5Mediumsecond2127.0.0.1/TIME7StrictMediumThis site has cookies in another partition, that weren’t sent with this request. Learn moreResponse cookiesMalformed response cookies
+eventSource: nothing
+== views
+--- data.xml [Headers,Preview,Response,Initiator]
+preview: <a>…</a>ReplaceReplace all
+response: 91<a><b c="d">text</b></a>ReplaceReplace all
+payload: nothing
+cookies: Request cookiesShow filtered-out request cookiesNo request cookies were sentNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityfirst1127.0.0.1/Session6✓Mediummine1127.0.0.1/Session5Mediumsecond2127.0.0.1/TIME7StrictMediumThis site has cookies in another partition, that weren’t sent with this request. Learn moreResponse cookiesMalformed response cookies
+eventSource: nothing
+== views
+--- broken.json [Headers,Preview,Response,Initiator]
+preview: 91{"a":ReplaceReplace all
+response: 91{"a":ReplaceReplace all
+payload: nothing
+cookies: Request cookiesShow filtered-out request cookiesNo request cookies were sentNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityfirst1127.0.0.1/Session6✓Mediummine1127.0.0.1/Session5Mediumsecond2127.0.0.1/TIME7StrictMediumThis site has cookies in another partition, that weren’t sent with this request. Learn moreResponse cookiesMalformed response cookies
+eventSource: nothing
+== views
+--- jsonp.js [Headers,Preview,Response,Initiator]
+preview: callback({a: [1, {b: null}]})a: [1, {b: null}]0: 11: {b: null}b: nullReplaceReplace all
+response: 91callback({"a":[1,{"b":null}]})ReplaceReplace all
+payload: nothing
+cookies: Request cookiesShow filtered-out request cookiesNo request cookies were sentNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityfirst1127.0.0.1/Session6✓Mediummine1127.0.0.1/Session5Mediumsecond2127.0.0.1/TIME7StrictMediumThis site has cookies in another partition, that weren’t sent with this request. Learn moreResponse cookiesMalformed response cookies
+eventSource: nothing
+== views
+--- latin [Headers,Preview,Response,Initiator]
+preview: 
+response: 91caféReplaceReplace all
+payload: nothing
+cookies: Request cookiesShow filtered-out request cookiesNo request cookies were sentNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityfirst1127.0.0.1/Session6✓Mediummine1127.0.0.1/Session5Mediumsecond2127.0.0.1/TIME7StrictMediumThis site has cookies in another partition, that weren’t sent with this request. Learn moreResponse cookiesMalformed response cookies
+eventSource: nothing
+== views
+--- picture.svg [Headers,Preview,Response,Initiator]
+preview: This image is too big to display in DevTools. Click here to open it in a new tab.69 B30 × 403∶4image/svg+xml PICTURE 30x40
+response: 91<svg xmlns="http://www.w3.org/2000/svg" width="30" height="40"></svg>ReplaceReplace all
+payload: nothing
+cookies: Request cookiesShow filtered-out request cookiesNo request cookies were sentNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityfirst1127.0.0.1/Session6✓Mediummine1127.0.0.1/Session5Mediumsecond2127.0.0.1/TIME7StrictMediumThis site has cookies in another partition, that weren’t sent with this request. Learn moreResponse cookiesMalformed response cookies
+eventSource: nothing
+== views
+--- picture.png [Headers,Preview,Response,Initiator]
+preview: This image is too big to display in DevTools. Click here to open it in a new tab.72 B20 × 102∶1image/png PICTURE 20x10
+response: 0000000089504E47.PNG000000040D0A1A0A...000000080000000D....0000000C49484452IHDR0000001000000014...000000140000000A....0000001808000000....0000001C00913E21..>!000000203A000000:...000000240F494441.IDA0000002854789C62Tx.b0000002C62C00286b...00000030B4206000. `.0000003409D80015...0000003824605858$`XX0000003C00000000....0000004049454E44IEND00000044AE426082.B`.Base64Hex viewerUTF-8
+payload: nothing
+cookies: Request cookiesShow filtered-out request cookiesNo request cookies were sentNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityfirst1127.0.0.1/Session6✓Mediummine1127.0.0.1/Session5Mediumsecond2127.0.0.1/TIME7StrictMediumThis site has cookies in another partition, that weren’t sent with this request. Learn moreResponse cookiesMalformed response cookies
+eventSource: nothing
+== views
+--- picture.svg?image [Headers,Payload,Preview,Response]
+preview: This image is too big to display in DevTools. Click here to open it in a new tab.69 B30 × 403∶4image/svg+xml PICTURE 30x40
+response: 91<svg xmlns="http://www.w3.org/2000/svg" width="30" height="40"></svg>ReplaceReplace all
+payload: Query string parameters (1)View sourceView URL-encodedimageForm data (0)View sourceView URL-encodedRequest payloadView sourceReplaceReplace all
+cookies: Request cookiesShow filtered-out request cookiesNo request cookies were sentNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityfirst1127.0.0.1/Session6✓Mediummine1127.0.0.1/Session5Mediumsecond2127.0.0.1/TIME7StrictMediumThis site has cookies in another partition, that weren’t sent with this request. Learn moreResponse cookiesMalformed response cookies
+eventSource: nothing
+== views
+--- events [Headers,EventStream,Response,Initiator]
+preview: nothing
+response: 9912345678910retry: 100000id: 1data: oneevent: minedata: {"a":1}data: moreReplaceReplace all
+payload: nothing
+cookies: Request cookiesShow filtered-out request cookiesNo request cookies were sentNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityfirst1127.0.0.1/Session6✓Mediummine1127.0.0.1/Session5Mediumsecond2127.0.0.1/TIME7StrictMediumThis site has cookies in another partition, that weren’t sent with this request. Learn moreResponse cookiesMalformed response cookies
+eventSource: IDTypeDataTimeIDTypeDataTime1messageoneTIME1mine{"a":1} moreTIME
+== views
+--- frame [Headers,Preview,Response,Initiator]
+preview: 
+response: 91<!doctype html><title>Frame</title><script>fetch("/data/in-frame.txt")</script>ReplaceReplace all
+payload: nothing
+cookies: Request cookiesShow filtered-out request cookiesNo request cookies were sentNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityfirst1127.0.0.1/Session6✓Mediummine1127.0.0.1/Session5Mediumsecond2127.0.0.1/TIME7StrictMediumThis site has cookies in another partition, that weren’t sent with this request. Learn moreResponse cookiesMalformed response cookies
+eventSource: nothing
+== views
+--- in-frame.txt [Headers,Preview,Response,Initiator]
+preview: 
+response: 9123text onetext twoReplaceReplace all
+payload: nothing
+cookies: Request cookiesShow filtered-out request cookiesNo request cookies were sentNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityNameValueDomainPathExpires / Max-AgeSizeHttpOnlySecureSameSitePartition key siteCross SitePriorityfirst1127.0.0.1/Session6✓Mediummine1127.0.0.1/Session5Mediumsecond2127.0.0.1/TIME7StrictMediumThis site has cookies in another partition, that weren’t sent with this request. Learn moreResponse cookiesMalformed response cookies
+eventSource: nothing
+== file old.txt
+here before all
+

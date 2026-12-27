@@ -1,0 +1,21 @@
+=== /then/asis
+Network.requestWillBeSentExtraInfo {"siteHasCookieInOtherPartition":false}
+Network.responseReceivedExtraInfo {"blockedCookies":[],"cookiePartitionKey":{"hasCrossSiteAncestor":false,"topLevelSite":"http://127.0.0.1"},"cookiePartitionKeyOpaque":false,"exemptedCookies":[],"headers":{"Content-Length":"44","Content-Type":"text/plain","Set-Cookie":"a=1","X-From":"server"},"headersText":"HTTP/1.1 200 OK","resourceIPAddressSpace":"Loopback","statusCode":200}
+Network.responseReceived {"alternateProtocolUsage":"unspecifiedReason","charset":"","fromDiskCache":false,"fromPrefetchCache":false,"fromServiceWorker":false,"hasExtraInfo":true,"headers":{"Content-Length":"44","Content-Type":"text/plain","X-From":"server"},"mimeType":"text/plain","protocol":"http/1.1","remoteIPAddress":"127.0.0.1","securityState":"secure","status":200,"statusText":"OK","timing":"there"}
+Network.loadingFinished {"encodedBodyLength":44}
+=== /then/headers
+Network.requestWillBeSentExtraInfo {"siteHasCookieInOtherPartition":false}
+Network.responseReceivedExtraInfo {"blockedCookies":[],"cookiePartitionKey":{"hasCrossSiteAncestor":false,"topLevelSite":"http://127.0.0.1"},"cookiePartitionKeyOpaque":false,"exemptedCookies":[],"headers":{"Content-Length":"44","Content-Type":"text/plain","Set-Cookie":"a=1","X-From":"server"},"headersText":"HTTP/1.1 200 OK","resourceIPAddressSpace":"Loopback","statusCode":200}
+Network.responseReceived {"alternateProtocolUsage":"unspecifiedReason","charset":"","fromDiskCache":false,"fromPrefetchCache":false,"fromServiceWorker":false,"hasExtraInfo":true,"headers":{"Content-Type":"text/css","X-Mine":"1"},"mimeType":"text/plain","protocol":"http/1.1","remoteIPAddress":"127.0.0.1","securityState":"secure","status":201,"statusText":"Mine","timing":"there"}
+Network.loadingFinished {"encodedBodyLength":44}
+=== /then/body
+Network.requestWillBeSentExtraInfo {"siteHasCookieInOtherPartition":false}
+Network.responseReceivedExtraInfo {"blockedCookies":[],"cookiePartitionKey":{"hasCrossSiteAncestor":false,"topLevelSite":"http://127.0.0.1"},"cookiePartitionKeyOpaque":false,"exemptedCookies":[],"headers":{"Content-Length":"44","Content-Type":"text/plain","Set-Cookie":"a=1","X-From":"server"},"headersText":"HTTP/1.1 200 OK","resourceIPAddressSpace":"Loopback","statusCode":200}
+Network.responseReceived {"alternateProtocolUsage":"alternativeJobWonWithoutRace","charset":"","encodedDataLength":48,"fromDiskCache":false,"fromPrefetchCache":false,"fromServiceWorker":false,"hasExtraInfo":false,"headers":{"Content-Type":"text/css","X-Mine":"1"},"mimeType":"text/css","protocol":"http/1.1","securityState":"secure","status":200,"statusText":"OK","timing":"there"}
+Network.loadingFinished {"encodedBodyLength":2,"encodedDataLength":50}
+=== /first/body
+Network.responseReceived {"alternateProtocolUsage":"alternativeJobWonWithoutRace","charset":"","encodedDataLength":41,"fromDiskCache":false,"fromPrefetchCache":false,"fromServiceWorker":false,"hasExtraInfo":false,"headers":{"X-Mine":"1"},"mimeType":"","protocol":"http/1.1","securityState":"secure","status":200,"statusText":"OK","timing":"there"}
+Network.loadingFinished {"encodedBodyLength":2,"encodedDataLength":43}
+=== /first/none
+Network.responseReceived {"alternateProtocolUsage":"alternativeJobWonWithoutRace","charset":"","encodedDataLength":24,"fromDiskCache":false,"fromPrefetchCache":false,"fromServiceWorker":false,"hasExtraInfo":false,"headers":{},"mimeType":"","protocol":"http/1.1","securityState":"secure","status":404,"statusText":"Not Found","timing":"there"}
+Network.loadingFinished {"encodedBodyLength":0,"encodedDataLength":24}

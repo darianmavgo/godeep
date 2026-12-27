@@ -19,6 +19,7 @@ import (
 
 // download is one that has ended, for the page's Resource Timing.
 type download struct {
+	request    string // see fetch.Response
 	url        string
 	begun, end time.Time
 	facts      map[string]any
@@ -27,8 +28,10 @@ type download struct {
 
 // toldOf is what is kept of a download that the scripts were told of.
 type toldOf struct {
-	open bool // its times may be told
-	size int  // in bytes, as sent
+	open       bool   // its times may be told
+	size       int    // in bytes, as sent
+	request    string // see fetch.Response
+	begun, end time.Time
 }
 
 // timed notes a download for the page's scripts. by is what asked for it, res
@@ -39,6 +42,7 @@ func (p *Page) timed(address, by string, begun time.Time, res *fetch.Response, s
 	}
 	d := download{url: address, begun: begun, end: time.Now(), facts: map[string]any{"by": by}}
 	if res != nil {
+		d.request = res.Request
 		d.facts = p.timingOf(address, res)
 		d.facts["by"] = by
 		d.steps = s.of(d.facts["redirected"] == true)
@@ -142,7 +146,10 @@ func (p *Page) tellDownloads() {
 			p.told = map[string]toldOf{}
 		}
 		size, _ := d.facts["wire"].(int)
-		p.told[d.url] = toldOf{d.facts["open"] == true, size}
+		if was := p.told[d.url]; d.facts["by"] == "link" && was.request != "" {
+			d.request, d.begun, d.end = was.request, was.begun, was.end // a preload that what is shown had no use for
+		}
+		p.told[d.url] = toldOf{d.facts["open"] == true, size, d.request, d.begun, d.end}
 		d.facts["start"], d.facts["end"] = at(d.begun), at(d.end)
 		d.steps.tell(d.facts, at)
 		_, _ = p.Runtime.Call("__resource", d.url, jsonOf(d.facts))
@@ -246,16 +253,18 @@ type seen struct {
 	stale    bool        // something was painted since the last look
 	next     time.Time   // when to look again
 	painted  bool
-	content  bool // there was a contentful paint
-	closed   bool // the page was used: nothing is the largest any more
+	first    time.Time // when a page that had no scripts then was painted
+	content  bool      // there was a contentful paint
+	closed   bool      // the page was used: nothing is the largest any more
 	largest  float64
-	marked   bool // elements with elementtiming may be there
+	of       [2]float64 // the largest text and the largest picture, for recordings
+	marked   bool       // elements with elementtiming may be there
 	elements byNode[string]
 }
 
 // watching reports whether the next painting may be told of.
 func (p *Page) watching() bool {
-	return p.Runtime != nil && !p.hidden && (!p.seen.content || !p.seen.closed || p.seen.marked)
+	return (p.Runtime != nil || p.trace.On() != nil) && !p.hidden && (!p.seen.content || !p.seen.closed || p.seen.marked)
 }
 
 // tellPainted looks at what the window shows since the last time, once it is
@@ -273,12 +282,18 @@ func (p *Page) tellPainted() {
 	s.stale, s.box = false, p.lastBox
 	v := view{p: p}
 	v.w, v.h, _, _ = p.Viewport()
-	v.walk(p.lastBox)
-	now := p.pageTime()
+	v.walk(p.lastBox, nil)
+	now := 0.0
+	tell := func(string, ...any) (any, error) { return nil, nil } // a page without scripts is only recorded
+	if p.Runtime != nil {
+		now, tell = p.pageTime(), p.Runtime.Call
+	}
 	if (v.any || len(v.parts) > 0) && !s.painted {
-		s.painted = true
+		if s.painted = true; p.Runtime == nil {
+			s.first = time.Now()
+		}
 		p.tracePainted("firstPaint", nil)
-		_, _ = p.Runtime.Call("__timePaint", "first-paint", now)
+		_, _ = tell("__timePaint", "first-paint", now)
 	}
 	if len(v.parts) == 0 {
 		return
@@ -286,22 +301,63 @@ func (p *Page) tellPainted() {
 	if !s.content {
 		s.content = true
 		p.tracePainted("firstContentfulPaint", nil)
-		_, _ = p.Runtime.Call("__timePaint", "first-contentful-paint", now)
+		_, _ = tell("__timePaint", "first-contentful-paint", now)
 	}
 	var best *part
 	for i := range v.parts {
 		if q := &v.parts[i]; !s.closed && !q.plain && q.area > s.largest && (best == nil || q.area > best.area) && !(q.picture && q.area >= v.w*v.h) {
 			best = q
 		}
-		if q := &v.parts[i]; q.marked != nil {
+		if q := &v.parts[i]; q.marked != nil && p.Runtime != nil {
 			p.tellElement(q, now)
 		}
+	}
+	if p.trace.On() != nil {
+		p.traceLargest(v.parts)
 	}
 	if best != nil && best.n != nil {
 		s.largest = best.area
 		p.tracePainted("largestContentfulPaint::Candidate", best)
-		_, _ = p.Runtime.Call("__timeLargest", p.JSDOM.ID(best.n), best.url, best.open, now, best.area)
+		if p.Runtime != nil {
+			p.tellLargest(best, now)
+		}
 	}
+}
+
+// tellMissed tells the first scripts of a page that had none how it was painted: those of
+// the developer tools can come long after that.
+func (p *Page) tellMissed() {
+	if p.seen.first.IsZero() || p.lastBox == nil {
+		return
+	}
+	at := max(p.pageTime()-float64(time.Since(p.seen.first))/1e6, 0)
+	p.seen.first = time.Time{}
+	v := view{p: p}
+	v.w, v.h, _, _ = p.Viewport()
+	v.walk(p.lastBox, nil)
+	if v.any || len(v.parts) > 0 {
+		_, _ = p.Runtime.Call("__timePaint", "first-paint", at)
+	}
+	var best *part
+	for i := range v.parts {
+		if q := &v.parts[i]; !q.plain && (best == nil || q.area > best.area) && !(q.picture && q.area >= v.w*v.h) {
+			best = q
+		}
+	}
+	if len(v.parts) > 0 {
+		_, _ = p.Runtime.Call("__timePaint", "first-contentful-paint", at)
+	}
+	if best != nil && best.n != nil {
+		p.tellLargest(best, at)
+	}
+}
+
+func (p *Page) tellLargest(q *part, at float64) {
+	id := p.JSDOM.ID(q.n)
+	if q.inner != "" || strings.HasPrefix(q.n.Tag, "::") {
+		id = 0
+	}
+	_, _ = p.Runtime.Call("__timeLargest", id, q.url, q.open, at, q.area)
 }
 
 func (p *Page) tellElement(q *part, now float64) {
@@ -322,6 +378,7 @@ func (p *Page) tellElement(q *part, now float64) {
 // part is a text or a picture that the window shows.
 type part struct {
 	n          *dom.Node
+	inner      string    // what of n it is in Chromium: a node of its shadow tree, which scripts don't get
 	marked     *dom.Node // with the attribute elementtiming
 	picture    bool
 	url        string
@@ -437,7 +494,37 @@ func (v *view) image(n *dom.Node) {
 	v.add(q)
 }
 
-func (v *view) walk(b *layout.Box) {
+// textArea is where the texts of an element are, those in boxes without a node too.
+type textArea struct {
+	n              *dom.Node
+	inner          string
+	marked         *dom.Node
+	any            bool
+	x0, y0, x1, y1 float64
+}
+
+// innerNode is the node in the shadow tree of a control that Chromium has the text in.
+func innerNode(n *dom.Node) string {
+	switch n.Tag {
+	case "select":
+		return "DIV"
+	case "input":
+		switch strings.ToLower(n.Get("type")) {
+		case "submit", "reset", "button":
+			return ""
+		}
+	case "textarea":
+	default:
+		return ""
+	}
+	if s := n.Get("value"); n.Tag == "input" && s == "" || n.Tag == "textarea" && n.AreaText() == "" {
+		return "DIV id='placeholder'"
+	}
+	return "DIV"
+}
+
+// walk collects what b shows. in is the text of the element that it is in.
+func (v *view) walk(b *layout.Box, in *textArea) {
 	if b == nil || b.Style != nil && b.Style.Opacity == 0 {
 		return
 	}
@@ -451,14 +538,23 @@ func (v *view) walk(b *layout.Box) {
 			v.image(b.Node)
 		}
 	}
-	text, x0, y0, x1, y1 := false, 0.0, 0.0, 0.0, 0.0
-	var marked *dom.Node
+	if own := b.Node != nil && !b.Anon; own || in == nil {
+		in = &textArea{n: b.Node}
+		if own {
+			in.inner = innerNode(b.Node)
+		}
+		defer func() {
+			if in.any {
+				v.add(part{n: in.n, inner: in.inner, marked: in.marked, x: in.x0 - v.p.scrollX, y: in.y0 - v.p.scrollY, w: in.x1 - in.x0, h: in.y1 - in.y0, open: true})
+			}
+		}()
+	}
 	for i := range b.Lines {
 		l := &b.Lines[i]
 		for j := range l.Runs {
 			r := &l.Runs[j]
 			if r.Box != nil {
-				v.walk(r.Box)
+				v.walk(r.Box, in)
 				continue
 			}
 			if r.Style != nil && (r.Style.Opacity == 0 || r.Style.Visibility == "hidden") {
@@ -473,19 +569,16 @@ func (v *view) walk(b *layout.Box) {
 			if !shows || r.Color.A == 0 || strings.TrimSpace(r.Text) == "" {
 				continue
 			}
-			if !text {
-				text, x0, y0, x1, y1 = true, r.X, l.Y, r.X+r.W, l.Y+l.H
+			if !in.any {
+				in.any, in.x0, in.y0, in.x1, in.y1 = true, r.X, l.Y, r.X+r.W, l.Y+l.H
 			}
-			if marked == nil && r.Node != nil && r.Node.HasAttr("elementtiming") {
-				marked = r.Node
+			if in.marked == nil && r.Node != nil && r.Node.HasAttr("elementtiming") {
+				in.marked = r.Node
 			}
-			x0, y0, x1, y1 = min(x0, r.X), min(y0, l.Y), max(x1, r.X+r.W), max(y1, l.Y+l.H)
+			in.x0, in.y0, in.x1, in.y1 = min(in.x0, r.X), min(in.y0, l.Y), max(in.x1, r.X+r.W), max(in.y1, l.Y+l.H)
 		}
 	}
-	if text {
-		v.add(part{n: b.Node, marked: marked, x: x0 - v.p.scrollX, y: y0 - v.p.scrollY, w: x1 - x0, h: y1 - y0, open: true})
-	}
 	for _, c := range b.Children {
-		v.walk(c)
+		v.walk(c, in)
 	}
 }

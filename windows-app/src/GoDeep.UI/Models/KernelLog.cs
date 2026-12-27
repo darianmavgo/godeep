@@ -1,5 +1,10 @@
 namespace GoDeep.UI.Models;
 
+public sealed record KernelLogRow(int Seq, string TimeSeconds, string Subsystem, string Message)
+{
+    public string[] ToArray() => [Seq.ToString(), TimeSeconds, Subsystem, Message];
+}
+
 /// <summary>
 /// Parses godeep's kernel log (klog) lines into structured rows:
 /// <c>[    12.345] sshd: listening on :22</c> -> [seq, time_s, subsystem, message].
@@ -9,7 +14,7 @@ public static class KernelLog
 {
     public static readonly string[] Columns = ["seq", "time_s", "subsystem", "message"];
 
-    public static string[] ParseRow(string line, int seq)
+    public static KernelLogRow ParseStructured(string line, int seq)
     {
         string rest = TextTable.StripAnsi(line);
         string time = "";
@@ -38,6 +43,28 @@ public static class KernelLog
             }
         }
 
-        return [seq.ToString(), time, sub, body];
+        return new KernelLogRow(seq, time, sub, body);
+    }
+
+    public static string[] ParseRow(string line, int seq) =>
+        ParseStructured(line, seq).ToArray();
+
+    public static IReadOnlyList<KernelLogRow> ParseAll(string text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return [];
+        }
+        var rows = new List<KernelLogRow>();
+        int seq = 1;
+        foreach (string rawLine in text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n'))
+        {
+            if (string.IsNullOrWhiteSpace(rawLine))
+            {
+                continue;
+            }
+            rows.Add(ParseStructured(rawLine, seq++));
+        }
+        return rows;
     }
 }

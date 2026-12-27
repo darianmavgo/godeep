@@ -329,13 +329,13 @@ func (f *film) add(s *Session, img *image.NRGBA, at time.Time) {
 		f.w, f.h = max(2, img.Rect.Dx()&^1), max(2, img.Rect.Dy()&^1)
 	}
 	if img.Rect.Dx() != f.w || img.Rect.Dy() != f.h {
-		img = fitted(img, f.w, f.h)
+		img = centred(img, f.w, f.h)
 	}
 	s.files.add(f.stream, f.file.Add(img, at.Sub(f.began)))
 }
 
-// fitted is m in the middle of a black picture, smaller if it has to be.
-func fitted(m *image.NRGBA, w, h int) *image.NRGBA {
+// centred is m in the middle of a black picture, smaller if it has to be.
+func centred(m *image.NRGBA, w, h int) *image.NRGBA {
 	out := image.NewNRGBA(image.Rect(0, 0, w, h))
 	for i := 3; i < len(out.Pix); i += 4 {
 		out.Pix[i] = 255
@@ -368,7 +368,7 @@ func (v *screen) recorded(c *Call) (any, error) {
 		if f.w == 0 { // nothing was seen
 			f.w = f.width &^ 1
 			f.h = f.height &^ 1
-			f.file.Add(fitted(image.NewNRGBA(image.Rect(0, 0, 1, 1)), f.w, f.h), 0)
+			f.file.Add(centred(image.NewNRGBA(image.Rect(0, 0, 1, 1)), f.w, f.h), 0)
 		}
 		v.s.files.add(f.stream, f.file.End(time.Since(f.began)))
 		answer(map[string]any{"stream": f.stream}, nil)

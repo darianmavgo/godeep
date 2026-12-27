@@ -18,18 +18,22 @@ import (
 // FrameStep is something that becomes of a frame, or of the page of a tab. It is told to
 // the fetch.Watch of the page around the frame, on the goroutine of that page.
 type FrameStep struct {
-	Event  string // the protocol's name for it, without the domain
-	Of     *Page  // the page of the tab, or of the target, that the frame is in
-	Frame  string // see Page.FrameID
-	Parent string // of frameAttached
-	Why    string // the event's reason, or type
+	Event  string             // the protocol's name for it, without the domain
+	Of     *Page              // the page of the tab, or of the target, that the frame is in
+	Frame  string             // see Page.FrameID
+	Parent string             // of frameAttached
+	Stack  []fetch.StackFrame // of the script that made it, of frameAttached too
+	Why    string             // the event's reason, or type
 	URL    string
 	Loader string
 	Info   FrameInfo // of frameNavigated and documentOpened
 	At     time.Time
-	Delay  time.Duration      // of frameScheduledNavigation
-	Stack  []fetch.StackFrame // of frameAttached: the script that made it
+	Delay  time.Duration // of frameScheduledNavigation
 }
+
+// Parsed is the FrameStep's Event for the end of the document of a tab's page. The protocol has no
+// such event.
+const Parsed = "parsed"
 
 // FrameInfo is what a frame shows.
 type FrameInfo struct {
@@ -42,6 +46,7 @@ type FrameInfo struct {
 	Name       string
 	Secure     bool
 	Isolated   bool // see Page.Isolated
+	Barred     bool // it can not be, as its origin is another one than that of the page around it
 }
 
 // frameRecord is a frame of a page from when its element comes into the document until it
@@ -54,6 +59,8 @@ type frameRecord struct {
 	far    bool   // another target shows it
 	loader string // of the last load that began
 	src    string // the address that its page has got
+	first  string // names the empty document that it has until its own comes
+	ending string // the load whose event is on its way
 	info   FrameInfo
 }
 
@@ -243,6 +250,22 @@ func (p *Page) frameShows(n *dom.Node, src frameSource, failed bool) {
 	p.tellFrame(FrameStep{Event: "frameNavigated", Frame: r.id, Why: "Navigation", Info: p.frameInfo(n, r)})
 }
 
+// frameEnds notes that a load of the iframe n is over once its event has been told, and
+// frameEnded tells of that.
+func (p *Page) frameEnds(n *dom.Node, loader string) {
+	if r := p.framed[n]; r != nil {
+		r.ending = loader
+	}
+}
+
+func (p *Page) frameEnded(n *dom.Node) {
+	if r := p.framed[n]; r != nil && r.ending != "" {
+		loader := r.ending
+		r.ending = ""
+		p.frameStops(n, loader)
+	}
+}
+
 // frameStops tells that a load of the iframe n is over, unless another one has begun.
 func (p *Page) frameStops(n *dom.Node, loader string) {
 	if r := p.framed[n]; r != nil && r.loader == loader && !r.far && !p.dropped {
@@ -252,6 +275,15 @@ func (p *Page) frameStops(n *dom.Node, loader string) {
 
 func (p *Page) frameInfo(n *dom.Node, r *frameRecord) FrameInfo {
 	i := r.info
+	if i.Loader == "" { // its first load is on the way
+		if r.first == "" {
+			r.first = fetch.NewID()
+		}
+		i = FrameInfo{Loader: r.first, Mime: "text/html", Origin: p.origin, Secure: p.secure}
+		if p.opaque || sandboxed(n) || p.origin == "" || p.origin == "null" {
+			i.Origin, i.Barred = "://", true
+		}
+	}
 	i.ID, i.Parent, i.Name = r.id, p.FrameID(), r.name
 	if f := p.frames[n]; f != nil && f.name != nil {
 		i.Name = f.name.get()
@@ -385,11 +417,11 @@ func (p *Page) framesInOrder() []*dom.Node {
 }
 
 // FrameTree calls fn for each frame of p that belongs to the same target, in the order
-// that they came, with the page that it shows: nil if there is none, for an empty frame that
-// no script has looked at.
+// that they came, with the page that it shows: nil if there is none, for an empty frame, or
+// one that still loads, that no script has looked at.
 func (p *Page) FrameTree(fn func(i FrameInfo, sub *Page)) {
 	for _, n := range p.framesInOrder() {
-		if r := p.framed[n]; !r.far && r.info.Loader != "" {
+		if r := p.framed[n]; !r.far {
 			fn(p.frameInfo(n, r), p.FramePage(n))
 		}
 	}

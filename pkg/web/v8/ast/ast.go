@@ -174,6 +174,7 @@ type PropKey struct {
 	Computed Expr   // non-nil for [expr]
 	Private  *Ident // non-nil for #name
 	Pos      int
+	ExprAt   int // where Computed begins
 }
 
 // FuncKind says how a function was written.

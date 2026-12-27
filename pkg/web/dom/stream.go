@@ -2,6 +2,8 @@ package dom
 
 import (
 	"slices"
+	"strings"
+	"unicode/utf8"
 
 	"godeep/pkg/web/html"
 )
@@ -10,6 +12,7 @@ import (
 // it. It never changes what it has given out: whoever has the document does that
 // (Piece.Add), when they want it.
 type Stream struct {
+	line, column int // see Place
 	in  *html.Stream
 	doc *Node
 	out []Piece
@@ -47,14 +50,40 @@ func NewWriter(doc *Node) *Stream {
 	return s
 }
 
+// Place is how far the parser has come (html.Stream.Place).
+func (s *Stream) Place() (line, col int32) { return s.in.Place() }
+
 // Rest takes what Write has left because it stopped behind a script.
 func (s *Stream) Rest() string { return s.in.Rest() }
 
 // Doc is the document.
 func (s *Stream) Doc() *Node { return s.doc }
 
+// Reached is the line and column up to which the text is parsed, from 0. The end of the
+// document counts as a character, as in Chromium's recordings.
+func (s *Stream) Reached() (line, column int) { return s.line, s.column }
+
+// TextEnd is the place where a document ends that is parsed at once.
+func TextEnd(text string) [2]int {
+	var s Stream
+	s.pass(text, true)
+	return [2]int{s.line, s.column}
+}
+
+func (s *Stream) pass(text string, last bool) {
+	if n := strings.Count(text, "\n"); n > 0 {
+		s.line, s.column = s.line+n, 0
+		text = text[strings.LastIndexByte(text, '\n')+1:]
+	}
+	s.column += utf8.RuneCountInString(text)
+	if last {
+		s.column++
+	}
+}
+
 // Write parses the next part; last is that nothing follows it.
 func (s *Stream) Write(text string, last bool) ([]Piece, error) {
+	s.pass(text, last)
 	err := s.in.Write(text, last)
 	s.out = nil
 	if m := s.in.Doc().Mode; m != s.mode {

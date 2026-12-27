@@ -26,7 +26,6 @@ import (
 	"gioui.org/widget/material"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/dom"
 	weblayout "godeep/pkg/web/layout"
 )
 

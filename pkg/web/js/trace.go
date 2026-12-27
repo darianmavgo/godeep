@@ -2,8 +2,12 @@ package js
 
 import (
 	"context"
+	"hash/crc32"
+	"strconv"
+	"strings"
 	"time"
 
+	"godeep/board/clock"
 	"godeep/pkg/web/trace"
 	"godeep/pkg/web/v8"
 	"godeep/pkg/web/v8/value"
@@ -33,11 +37,17 @@ func (r *Runtime) initTrace() {
 		return func() { end(false) }
 	}
 	r.v8iso.Compiled = func(s *v8.Script, began time.Time) {
-		r.Trace.Compiled(time.Since(began))
+		r.Trace.Compiled(clock.Since(began))
 		if rec := r.Trace.On(); rec != nil {
 			address := r.scriptAddress(s.Name)
 			r.Trace.Since(rec, "v8.compile", "v8,"+trace.Timeline, began, trace.Args{"fileName": address, "worldId": 0,
 				"data": trace.Args{"url": address, "scriptId": s.ID, "lineNumber": s.AtLine + 1, "columnNumber": s.AtCol + 1, "streamed": false}})
+		}
+	}
+	r.v8iso.Adopted = func(s *v8.Script) {
+		if rec := r.Trace.On(); rec != nil {
+			r.rundown(rec, s)
+			r.scriptCompiled(rec, s)
 		}
 	}
 	r.v8iso.RegisterHostFunc("__trace", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
@@ -53,6 +63,11 @@ func (r *Runtime) Record(on bool) {
 	if r.Trace != nil && r.hasInternal && r.recorded != on {
 		r.recorded, r.marks = on, nil
 		r.callInternal("__record", value.FromBool(on))
+		if rec := r.Trace.On(); on && rec.Wants(trace.Profiler) && (rec.Wants(trace.Scripts) || rec.Wants(trace.Sources)) { // CpuProfiler::StartProfiling
+			for _, s := range r.v8iso.Scripts() {
+				r.rundown(rec, s)
+			}
+		}
 	}
 }
 
@@ -83,31 +98,40 @@ func (r *Runtime) traced(what string, a []value.Value) {
 	}
 	switch what {
 	case "call":
-		m := mark{start: time.Now()}
+		m := mark{start: clock.Now()}
 		if arg(0).Kind() == value.KindFunction {
 			if p, ok := r.v8iso.PlaceOf(arg(0).Fn()); ok {
 				m.name, m.frame = "FunctionCall", true
-				m.data = trace.Args{"functionName": p.Function, "url": r.scriptAddress(p.Script), "lineNumber": p.Line, "columnNumber": p.Col, "scriptId": "0"}
+				m.data = trace.Args{"functionName": p.Function, "url": r.scriptAddress(p.Script), "lineNumber": p.Line, "columnNumber": p.Col, "scriptId": strconv.Itoa(p.ID), "isolate": r.isolateName(), "sampleTraceId": trace.Sample()}
 			}
 		}
 		r.marks = append(r.marks, m)
 	case "event":
-		r.marks = append(r.marks, mark{name: "EventDispatch", start: time.Now(), data: trace.Args{"type": arg(0).ToString()}})
+		data := trace.Args{"type": arg(0).ToString()}
+		r.Trail(data)
+		r.marks = append(r.marks, mark{name: "EventDispatch", start: clock.Now(), data: data})
+	case "time", "timeEnd": // console.time
+		label, ph := arg(0).ToString(), "b"
+		if what == "timeEnd" {
+			ph = "e"
+		}
+		rec.Add(trace.Event{Name: label, Cat: trace.Console, Ph: ph, ID: "0x" + strconv.FormatUint(uint64(r.Trace.Process)<<32|uint64(crc32.ChecksumIEEE([]byte(label))), 16), At: clock.Now(),
+			Process: r.Trace.Process, Thread: trace.Main})
 	case "begin", "asked": // its name, and then the names and values of what it says
 		data := trace.Args{}
 		for i := 1; i+1 < len(a); i += 2 {
 			data[a[i].ToString()] = v8ValueToGo(a[i+1])
 		}
 		if name := arg(0).ToString(); name == "SchedulePostMessage" { // whose frame isn't said, nor that of its end
-			data["stackTrace"] = r.Stack()
+			r.Trail(data)
 			r.Trace.Now(rec, name, trace.Timeline, trace.Args{"data": data})
 		} else if what == "asked" {
 			r.asked(name, data)
 		} else {
-			if s := r.Stack(); s != nil && (name == "XHRReadyStateChange" || name == "AbortPostTaskCallback") {
-				data["stackTrace"] = s
+			if name == "XHRReadyStateChange" || name == "AbortPostTaskCallback" {
+				r.Trail(data)
 			}
-			r.marks = append(r.marks, mark{name, time.Now(), data, name != "HandlePostMessage"})
+			r.marks = append(r.marks, mark{name, clock.Now(), data, name != "HandlePostMessage"})
 		}
 	case "mark", "measure":
 		r.userTiming(rec, what, arg(0).ToString(), arg(1).ToNumber(), arg(2).ToNumber(), arg(3))
@@ -126,13 +150,19 @@ func (r *Runtime) traced(what string, a []value.Value) {
 		rec.Add(e)
 		e.Ph, e.At, e.Args = "e", r.wall(arg(2).ToNumber()), trace.Args{}
 		rec.Add(e)
-	case "stamp":
-		data := trace.Args{"name": arg(0).ToString(), "message": arg(0).ToString()}
-		for i, k := range []string{"start", "end", "track", "trackGroup", "color"} {
-			if v := arg(i + 1); v.Kind() == value.KindNumber || v.Kind() == value.KindSmi {
-				data[k] = v.ToNumber()
-			} else if v.Kind() == value.KindString {
+	case "stamp": // inspector_time_stamp_event::Data
+		data := trace.Args{"message": arg(0).ToString(), "sampleTraceId": trace.Sample()}
+		for i, k := range []string{"name", "start", "end", "track", "trackGroup", "color", "devtools"} {
+			switch v := arg(i); v.Kind() {
+			case value.KindUndefined, value.KindNull:
+			case value.KindNumber, value.KindSmi:
+				if data[k] = v.ToNumber(); i == 1 || i == 2 {
+					data[k] = trace.Micros(r.wall(v.ToNumber()))
+				}
+			case value.KindString:
 				data[k] = v.Str()
+			default:
+				data[k] = ""
 			}
 		}
 		r.Trace.Now(rec, "TimeStamp", trace.Timeline, r.Trace.Data(rec, data))
@@ -142,14 +172,17 @@ func (r *Runtime) traced(what string, a []value.Value) {
 // userTiming is performance.mark and measure; times are the page's.
 func (r *Runtime) userTiming(rec *trace.Recorder, what, name string, start, took float64, detail value.Value) {
 	at := r.wall(start)
-	data := trace.Args{"startTime": start, "callTime": trace.Micros(time.Now())}
-	args := trace.Args{"data": data}
+	called := clock.Now()
+	data := trace.Args{"startTime": start, "callTime": trace.Micros(called)}
 	if detail.Kind() == value.KindString {
-		if data["detail"] = detail.Str(); what == "measure" {
-			args = trace.Args{"detail": detail.Str(), "callTime": data["callTime"]}
+		data["detail"] = detail.Str()
+	}
+	args := data
+	if what == "mark" {
+		if data["sampleTraceId"] = trace.Sample(); r.Trace.Navigation != "" {
+			data["navigationId"] = r.Trace.Navigation
 		}
-	} else if what == "measure" {
-		args = trace.Args{"callTime": data["callTime"]}
+		args = trace.Args{"data": data}
 	}
 	e := trace.Event{Name: name, Cat: trace.UserTiming, Ph: "I", At: at, Args: args, Process: r.Trace.Process, Thread: trace.Main}
 	if what == "mark" {
@@ -157,6 +190,8 @@ func (r *Runtime) userTiming(rec *trace.Recorder, what, name string, start, took
 		return
 	}
 	r.measures++
+	args["traceId"] = r.measures
+	r.Trace.Since(rec, "UserTiming::Measure", trace.Timeline, called, trace.Args{"traceId": r.measures, "sampleTraceId": r.measures})
 	e.ID, e.Ph = "0x"+hex(r.measures), "b"
 	rec.Add(e)
 	e.Ph, e.At, e.Args = "e", r.wall(start+took), trace.Args{}
@@ -174,11 +209,11 @@ func hex(n int) string {
 
 // wall is the time of the page's ms.
 func (r *Runtime) wall(ms float64) time.Time {
-	return time.Now().Add(time.Duration((ms - r.NowMS()) * float64(time.Millisecond)))
+	return clock.Now().Add(time.Duration((ms - r.NowMS()) * float64(time.Millisecond)))
 }
 
 func (r *Runtime) scriptAddress(name string) string {
-	if name == "" {
+	if name == "" || strings.HasPrefix(name, "script#") {
 		return r.DocumentURL
 	}
 	return name
@@ -188,24 +223,32 @@ func (r *Runtime) scriptAddress(name string) string {
 func (r *Runtime) Stack() []trace.Args {
 	var l []trace.Args
 	for _, p := range r.v8iso.Places(8) {
-		l = append(l, trace.Args{"functionName": p.Function, "url": r.scriptAddress(p.Script), "lineNumber": p.Line, "columnNumber": p.Col, "scriptId": "0"})
+		l = append(l, trace.Args{"functionName": p.Function, "url": r.scriptAddress(p.Script), "lineNumber": p.Line, "columnNumber": p.Col, "scriptId": strconv.Itoa(p.ID)})
 	}
 	return l
+}
+
+// Trail adds to data what the page's scripts are at, if that is asked for.
+func (r *Runtime) Trail(data trace.Args) {
+	if r.Trace.On().Wants(trace.Stacks) {
+		data["sampleTraceId"] = trace.Sample()
+		if s := r.Stack(); s != nil {
+			data["stackTrace"] = s
+		}
+	}
 }
 
 // asked records that a script has asked for something, or given it up.
 func (r *Runtime) asked(name string, data trace.Args) {
 	if rec := r.Trace.On(); rec != nil {
-		if s := r.Stack(); s != nil {
-			data["stackTrace"] = s
-		}
+		r.Trail(data)
 		r.Trace.Now(rec, name, trace.Timeline, r.Trace.Data(rec, data))
 	}
 }
 
 // during records what fn does.
 func (r *Runtime) during(name string, data trace.Args, fn func()) {
-	rec, start := r.Trace.On(), time.Now()
+	rec, start := r.Trace.On(), clock.Now()
 	fn()
 	if rec != nil {
 		r.Trace.Since(rec, name, trace.Timeline, start, r.Trace.Data(rec, data))

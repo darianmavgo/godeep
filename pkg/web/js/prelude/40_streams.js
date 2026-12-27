@@ -273,15 +273,33 @@
   const { readAll, copies, lock } = _int.__streams;
   // Incoming is a body that is still coming in.
   class Incoming {
-    constructor(id) { this.id = id; this.parts = []; this.done = false; this.error = null; this.wait = null; }
+    // held: the developer tools are told once all of it is read. sated is called then too.
+    constructor(id, held) { this.id = id; this.parts = []; this.done = this.began = false; this.error = this.wait = this.sated = null; this.held = !!held; }
     _wake() { const w = this.wait; if (w) { this.wait = null; w.resolve(); } }
     push(part) { this.parts.push(part); this._wake(); }
-    end(error) { if (this.done || this.error) return; if (error) this.error = error; else this.done = true; this._wake(); }
+    end(error) { if (this.done || this.error) return; if (error) { this.error = error; this._let(true); } else { this.done = true; this._read(); } this._wake(); }
+    // fail takes back what hasn't been read, also once all of it has come.
+    fail(error) {
+      if (this.error || this.done && this.began && !this.parts.length) return;
+      this.parts = [];
+      this.error = error;
+      this._let(true);
+      this._wake();
+    }
+    _read() { if (this.began && this.done && !this.parts.length) this._let(false); }
+    _let(canceled) {
+      const f = this.sated;
+      this.sated = null;
+      if (f) f();
+      if (this.held) { this.held = false; host("fetchRead", this.id, canceled); }
+    }
     // next is the next part, {text, size} or {bytes, size}, or null at the end.
     async next() {
+      this.began = true;
       while (!this.parts.length && !this.done && !this.error) await (this.wait = deferred()).promise;
       if (this.error) throw this.error;
       const p = this.parts.shift();
+      this._read();
       if (!p) return null;
       if (!this.done) host("fetchTook", this.id, p.size);
       return p;
@@ -312,6 +330,7 @@
     }
     drop() {
       this.parts = [];
+      this._let(true);
       if (this.done || this.error) return;
       const f = fetches.get(this.id);
       fetches.delete(this.id);
@@ -649,7 +668,8 @@
   };
   const finished = (id, p) => {
     fetches.delete(id);
-    if (p.cleanup) p.cleanup();
+    if (p.cleanup && p.net) { p.net.sated = p.cleanup; p.later(p.net); } // giving up takes back what is unread
+    else if (p.cleanup) p.cleanup();
     addResourceTiming(p.url, p.timing);
   };
   define(_int, "__fetchDone", (id, ok, status, finalURL, headersJSON, bodyOrErr, bodyB64, type, statusText, protocol, timing) => {
@@ -658,13 +678,18 @@
     if (!ok) { finished(id, p); p.reject(new TypeError(String(bodyOrErr || "Failed to fetch"))); return; }
     const body = partOf(bodyOrErr || "", bodyB64, 0);
     p.timing.size = body.bytes ? body.bytes.length : body.text.length;
-    answered(p, { ...body, type: "" }, status, finalURL, headersJSON, type, statusText, protocol, timing);
+    if (p.cleanup) {
+      p.net = new Incoming(id);
+      if (p.timing.size) p.net.push(body);
+      p.net.end();
+    }
+    answered(p, p.net ? { net: p.net, type: "" } : { ...body, type: "" }, status, finalURL, headersJSON, type, statusText, protocol, timing);
     finished(id, p);
   });
-  define(_int, "__fetchHead", (id, status, finalURL, headersJSON, type, statusText, protocol, timing) => {
+  define(_int, "__fetchHead", (id, status, finalURL, headersJSON, type, statusText, protocol, timing, held) => {
     const p = fetches.get(id);
     if (!p) return;
-    p.net = new Incoming(id);
+    p.net = new Incoming(id, held);
     answered(p, { net: p.net, type: "" }, status, finalURL, headersJSON, type, statusText, protocol, timing);
   });
   define(_int, "__fetchChunk", (id, text, b64, size) => {
@@ -758,11 +783,15 @@
     if (sig && sig.aborted) throw abortReasonOf(sig);
     return new Promise((resolve, reject) => {
       const id = nextFetch++;
-      let cleanup = null;
+      let cleanup = null, late = null;
       if (sig) {
         const onAbort = () => {
           const p = fetches.get(id);
-          if (!fetches.delete(id)) return;
+          if (!fetches.delete(id)) {
+            const net = late && late.deref();
+            if (net) net.fail(abortReasonOf(sig));
+            return;
+          }
           host("fetchAbort", id);
           reject(abortReasonOf(sig));
           if (p.net) p.net.end(abortReasonOf(sig));
@@ -770,7 +799,7 @@
         sig.addEventListener("abort", onAbort, { once: true });
         cleanup = () => sig.removeEventListener("abort", onAbort);
       }
-      fetches.set(id, { resolve, reject, cleanup, url, net: null, timing: { by: by === "track" ? "fetch" : by, start: performance.now(), responseStart: 0, size: 0, status: 0, type: "" } });
+      fetches.set(id, { resolve, reject, cleanup, later: (net) => { late = new WeakRef(net); }, url, net: null, timing: { by: by === "track" ? "fetch" : by, start: performance.now(), responseStart: 0, size: 0, status: 0, type: "" } });
       const binary = !!(body && body.bytes);
       const res = host("fetch", id, req.method, url, sending(req._r.headers),
         binary ? bytesToB64(body.bytes) : body ? body.text : "", binary, req.credentials, req.mode, req.redirect, req.cache, req.referrer, req.referrerPolicy, by === "beacon" ? by : req._r.priority, by, req.keepalive);

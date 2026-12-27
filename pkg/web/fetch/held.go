@@ -114,7 +114,6 @@ type chain struct {
 	want    *bool
 	used    bool // old is the answer
 	altered bool // the answer isn't a server's
-	given   bool // nor is anything of its body
 	now     Held // of this hop
 }
 
@@ -224,8 +223,10 @@ func (c *chain) ask(r *http.Request, cookie func(*url.URL) string, from *url.URL
 		return r, nil, ch.Err
 	}
 	if ch.Answer != nil {
-		c.altered, c.given = true, true
-		return r, ch.Answer.response(r), nil
+		c.altered = true
+		out := ch.Answer.response(r)
+		watchedOf(r.Context()).changed(r, out, false)
+		return r, out, nil
 	}
 	if ch.URL == nil && ch.Method == "" && ch.Body == nil && !ch.Headers {
 		return r, nil, nil
@@ -348,6 +349,7 @@ func (c *chain) answered(asked, r *http.Request, resp *http.Response, raw http.H
 		}
 		h.Read, h.Drop = body.whole, func() { _ = body.from.Close() }
 	}
+	watchedOf(r.Context()).ahead(r)
 	ch := c.h.Hold(r.Context(), &h)
 	end := func() {
 		if resp != nil && resp.Body != nil {
@@ -370,13 +372,13 @@ func (c *chain) answered(asked, r *http.Request, resp *http.Response, raw http.H
 	}
 	c.altered = true
 	out := ch.Answer.response(asked)
+	watchedOf(r.Context()).changed(asked, out, ch.Answer.Own && body != nil)
 	if ch.Answer.Own && body != nil {
 		out.Body, out.ContentLength = body, -1
 		if out.TLS = resp.TLS; resp.StatusCode == http.StatusNotModified {
 			_ = resp.Body.Close()
 		}
 	} else {
-		c.given = true
 		end()
 	}
 	return out, nil

@@ -22,6 +22,7 @@ import (
 	"time"
 	"weak"
 
+	"godeep/board/clock"
 	"godeep/pkg/settings"
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
@@ -115,6 +116,7 @@ type Options struct {
 	NoWorkerPages       bool       // FetchPage doesn't ask service workers
 	control             *swVersion // the service worker of the page it inherits from
 	Hidden              bool       // the page opens in a tab behind another
+	Unfocused           bool       // the keyboard is with the developer tools, see SetFocused
 	quiet, away         bool       // see quietAway and frameAway
 	unshownFrame        bool       // see setUnshown
 	name                *frameName // nil: not in a frame
@@ -240,6 +242,10 @@ type Page struct {
 	hadImages         sync.Map            // by address (imageKey), the hashes of the pictures that the page has loaded
 	loadHolds         int                 // see holdLoad
 	loaded            bool
+	loadOver          atomic.Bool                                 // loaded, for the workers
+	parsedTo          [2]int32                                    // where the document ends (dom.Stream.Place)
+	settling          bool                                        // the browser settles a promise
+	pictures          map[weak.Pointer[dom.Node]]*fetch.Initiator // see pictureAsked
 	press             press
 	other             press // of the middle or right button
 	sel               selection
@@ -316,9 +322,10 @@ type Page struct {
 	devtoolsMu          sync.Mutex
 	fetchMu             sync.Mutex
 	fetchCancels        map[int]context.CancelFunc
-	squeezers           map[int]*squeezer // the compression streams that are open, by number
-	squeezed            int               // the last of the numbers
-	answers             map[int]*answer   // to scripts' requests under way; the page's goroutine only
+	readings            map[int]*fetch.Reading // answers that the page hasn't read to the end, for the developer tools
+	squeezers           map[int]*squeezer      // the compression streams that are open, by number
+	squeezed            int                    // the last of the numbers
+	answers             map[int]*answer        // to scripts' requests under way; the page's goroutine only
 	sockets             map[int]*socket
 	eventStops          map[int]context.CancelFunc // of each EventSource
 	hosts               *swHub                     // p is never shown, and only there for service workers of this hub
@@ -432,6 +439,9 @@ type Page struct {
 	frozen              bool       // see Freeze
 	finding             *finding   // see Find
 	behind              bool       // what SetHidden was last told
+	unfocused           bool       // nothing here has the focus, whatever is the active element
+	keysAway            bool       // the opposite of what SetFocused was last told
+	focusAt             *dom.Node  // what has the focus, or would have it
 	quiet, away         bool       // see quietAway and frameAway
 	unshownFrame        bool       // see setUnshown
 	frameName           *frameName // nil: not in a frame
@@ -496,6 +506,7 @@ type Page struct {
 	display             Display  // the last answer of where
 	emu                 emulated // see Emulate
 	shownAs             atomic.Pointer[shownAs]
+	noImages            atomic.Pointer[[]string] // Emulation.NoImages
 	tapping             bool            // see fingerUp
 	PointerType         string          // what scripts take the mouse for, if not for one
 	fingers             map[int]*finger // that are down, by their IDs
@@ -505,6 +516,10 @@ type Page struct {
 	resized             bool // its scripts are still to hear of a new size
 	viewportH           float64
 	scrollX             float64
+	spot                spot
+	ShownBy             float64 // the ShownScale(1) that the window's sizes are for: a pinch may have changed it since
+	pinch               pinch
+	Glass               *Glass // where the mouse is that a call is about, if the window says so
 	pinned              bool // what is fixed to the window has been moved by scrollX
 	scrollY             float64
 	skipExternalScripts bool
@@ -519,6 +534,7 @@ type Page struct {
 	held                []heldPart           // what follows the script that the parser waits for
 	heldSheets          map[*dom.Node]*sheet // in there
 	arriving            *arriving            // the parser, until all of the document has come
+	end                 textEnd              // where the parser is with all that has come
 	scanned             scanned
 	turns               map[*dom.Node]*turn // see lineUp
 	icons               *Icons
@@ -537,6 +553,7 @@ type Page struct {
 	}
 
 	written                               []*dom.Node // scripts that document.write has made meanwhile
+	byScript                              bool        // document.open made the document anew
 	darkMode                              bool
 	darkModeSet                           bool
 	modules                               moduleFiles
@@ -595,7 +612,9 @@ type Page struct {
 	Failure                               error // see Options.Failure
 	frameCount                            *atomic.Int32
 	life                                  life
-	trace                                 *trace.Page // what the Performance panel records; nil: nothing
+	trace                                 *trace.Page        // what the Performance panel records; nil: nothing
+	staleTold                             [2]*trace.Recorder // see traceStale
+	largestOf                             [2]int             // see traceLargest
 	drawn                                 framesDrawn
 	moments                               [2]time.Time // see Moments
 	largests                              int          // candidates that a recording was told of
@@ -914,7 +933,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	forbidden := jsRule == "denied" || jsRule == "" && opt.Fetcher != nil && opt.Fetcher.Mode().Get("site_permission.javascript") == "block"
 	opt.NoJS = opt.NoJS || forbidden
 	var a *arriving
-	parsed := time.Now()
+	parsed := clock.Now()
 	if opt.Incoming != nil {
 		a = &arriving{in: opt.Incoming, parse: dom.NewStream(!opt.NoJS), sheets: map[*dom.Node]*sheetFetch{}}
 		doc = a.firstPart()
@@ -1011,6 +1030,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		lead:                opt.lead,
 		hidden:              opt.Hidden,
 		behind:              opt.Hidden,
+		unfocused:           opt.Unfocused,
+		keysAway:            opt.Unfocused,
 		quiet:               opt.quiet,
 		away:                opt.away,
 		unshownFrame:        opt.unshownFrame,
@@ -1074,6 +1095,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		visit:               opt.Visit,
 		spawn:               spawner(opt.Spawn),
 	}
+	if a == nil {
+		out.end.add(markup)
+	}
 	if u := out.clientURL(); u != nil {
 		out.space = fetch.HostSpace(u.Hostname())
 	}
@@ -1087,7 +1111,11 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	if out.joint.page == nil {
 		out.joint.page = out
 	}
-	out.traceStart(ctx, parsed)
+	at := dom.TextEnd(markup)
+	if a != nil {
+		at[0], at[1] = a.parse.Reached()
+	}
+	out.traceStart(ctx, parsed, at)
 	out.startsAs(opt.Emulation)
 	out.srcdoc, out.blank = opt.srcdoc, opt.blank
 	out.asks, out.noJS, out.scriptsForbidden = ask, opt.NoJS, forbidden
@@ -1121,7 +1149,10 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	if a != nil {
 		a.base = base
 		doc.Walk(func(n *dom.Node) { a.based = a.based || isBase(n) })
-		out.arriving = a
+		out.arriving, out.end = a, a.end
+	} else {
+		at := strings.LastIndexByte(markup, '\n') + 1
+		out.parsedTo = [2]int32{int32(strings.Count(markup, "\n")), int32(units(markup[at:])) + 1}
 	}
 	if opt.Window != nil {
 		if out.sessionStorage == nil && opt.Window.tab == nil && !out.opaque {
@@ -1230,6 +1261,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			} else if href != "" && (hasWord(rel, "preconnect") || hasWord(rel, "dns-prefetch")) {
 				if resolved, err := out.Resolve(href); err == nil {
 					preconnectHrefs = append(preconnectHrefs, resolved)
+					if r := out.trace.On(); r != nil && hasWord(rel, "preconnect") {
+						out.trace.Now(r, "LinkPreconnect", trace.Details, trace.Args{"data": trace.Args{"frame": out.trace.Frame(r), "node_id": out.nodeID(n), "url": resolved}})
+					}
 				}
 			}
 		case "img", "input":
@@ -1336,7 +1370,15 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			}
 			activePreloads = append(activePreloads, pl)
 		case "image":
-			if imgByKey[resolved] != nil {
+			if j := imgByKey[resolved]; j != nil {
+				from := out.from(pl.node)
+				if j.from.cors != from.cors || j.from.crossorigin != from.crossorigin { // the picture has no use for this one
+					activePreloads = append(activePreloads, pl)
+				} else if by := j.from.by; by != nil && !by.Preload {
+					first := *by // it was the link that asked first
+					first.Preload = true
+					j.from.by = &first
+				}
 				continue
 			}
 			j := &imageJob{ref: pl.href, from: out.from(pl.node), preload: true}
@@ -1530,7 +1572,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			return out, ctx.Err()
 		}
 		if !needsJS {
-			out.take(func() { out.arriving = nil })
+			out.take(out.arrived)
 		}
 	}
 	if needsJS {
@@ -1691,14 +1733,17 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	if dest == "image" { // as in Chromium, before its policy has its say
 		abs, _ = p.secured(abs, dest)
 	}
-	if err := p.subresourceAllowed(from, dest, abs, nil); err != nil {
-		return nil, meta, err
+	rule, against := "csp", p.subresourceAllowed(from, dest, abs, nil)
+	if against == nil {
+		rule = "mixed-content"
+		if abs, against = p.secured(abs, dest); against == nil {
+			meta.URL = abs.String()
+		}
 	}
-	if abs, err = p.secured(abs, dest); err != nil {
-		return nil, meta, err
+	if against != nil && !fetch.Watching(ctx) {
+		return nil, meta, against
 	}
-	meta.URL = abs.String()
-	if at := from.doc.url; abs.User != nil && (at == nil || at.User == nil || *at.User != *abs.User || fetch.Origin(at) != fetch.Origin(abs)) {
+	if at := from.doc.url; against == nil && abs.User != nil && (at == nil || at.User == nil || *at.User != *abs.User || fetch.Origin(at) != fetch.Origin(abs)) {
 		p.addIssue(Issue{Deprecated: "RequestedSubresourceWithEmbeddedCredentials", In: p, URL: p.Address()})
 	}
 	mode, credentials := from.subresourceCORS()
@@ -1730,6 +1775,26 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	if mode == "cors" && p.origin != "" { // also to its own (FetchParameters::SetCrossOriginAccessControl)
 		hdr.Set("Origin", p.origin)
 		meta.Origin = p.origin
+	}
+	if against != nil {
+		hdr.Del("Accept")
+		if from.refusedBy != nil {
+			from.by = from.refusedBy
+		}
+		if from.priority == "script_late" || from.priority == "image_early" { // so are they ahead of the parser
+			from.priority = ""
+		}
+		r := fetch.Request{Method: http.MethodGet, URL: abs.String(), Header: hdr, Mode: mode, Dest: dest, Priority: from.priority, By: askedBy(from.by, dest, referrerOverride)}
+		r.Named = func(id string) { meta.Request = id }
+		p.fetcher.TellRefused(p.withTop(ctx), r, rule)
+		if dest == "style" && from.sheetAt.file != "" {
+			i := Issue{Sheet: against, In: p, By: from.sheetAt, URL: meta.URL}
+			if i.By.line == 0 {
+				i.Request = meta.Request
+			}
+			p.addIssue(i)
+		}
+		return nil, meta, against
 	}
 	begun, steps := time.Now(), &steps{}
 	ctx = steps.watch(from.turn.wait(ctx))

@@ -2,7 +2,6 @@ package content
 
 import (
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
@@ -34,16 +33,17 @@ type sheet struct {
 	own     string // and this is what its element had
 	ours    bool   // they made it
 
-	imports []*importedSheet // its @import rules
-	first   *css.Block       // the order of layers that stands before them
-	src     *sheetFetch      // how it came; nil if it's not known
-	failed  bool             // one of its imports did not come
-	up      *sheet           // the sheet that imports it,
-	rule    *importedSheet   // with this
-	at      *dom.Node        // the parent of owner, or the shadow root it is right in, when blocks were made
-	inner   bool             // it is in a shadow tree
-	open    int              // imports that scripts have put in, and that are to come
-	number  int              // that scripts have for an imported sheet
+	imports []*importedSheet  // its @import rules
+	first   *css.Block        // the order of layers that stands before them
+	src     *sheetFetch       // how it came; nil if it's not known
+	failed  bool              // one of its imports did not come
+	up      *sheet            // the sheet that imports it,
+	rule    *importedSheet    // with this
+	at      *dom.Node         // the parent of owner, or the shadow root it is right in, when blocks were made
+	inner   bool              // it is in a shadow tree
+	open    int               // imports that scripts have put in, and that are to come
+	number  int               // that scripts have for an imported sheet
+	env     map[string]string // what env() stands for on an emulated device
 }
 
 // sheets are the stylesheets of a page.
@@ -53,6 +53,7 @@ type sheets struct {
 	adopted  map[*dom.Node][]*sheet // by document or shadow root
 	ua       *css.Block
 	quirky   bool                // ua is for quirks mode
+	env      map[string]string   // what env() stands for, nil on a common window
 	fonts    map[*css.Block]bool // whose @font-face rules are declared
 	dirty    bool
 	gen      int
@@ -158,6 +159,7 @@ func holdSheet(kids []*dom.Node) bool {
 // text or media changed.
 func (p *Page) checkSheets() {
 	p.sheets.checked = true
+	p.checkEnv()
 	for n := range p.sheets.lost {
 		if !isConnected(n) || p.sheets.of[n] != nil {
 			delete(p.sheets.lost, n)
@@ -258,6 +260,7 @@ func (s *sheet) implicit() bool {
 }
 
 func (s *sheet) blockOf(text string) *css.Block {
+	text = withEnv(text, s.root().env)
 	if s.up != nil {
 		return css.NewBlockIn(text, css.OriginAuthor, s.around()).OwnedBy(s.root().owner)
 	}
@@ -315,6 +318,7 @@ func (p *Page) loadSheets() {
 	blocks := []*css.Block{s.ua}
 	add := func(sh *sheet) {
 		parsed := p.traceSheet(sh)
+		sh.env = s.env
 		l := sh.css()
 		parsed()
 		for _, b := range l {
@@ -377,17 +381,18 @@ func (p *Page) shadowCSS(root *dom.Node) (l []*css.Block) {
 		sh := p.sheets.of[n]
 		if n.Tag == "style" {
 			if text := p.styleText(n); sh == nil && importsIn(text) { // they aren't there yet
-				l = append(l, css.NewBlock(text, css.OriginAuthor).OwnedBy(n))
+				l = append(l, css.NewBlock(withEnv(text, p.sheets.env), css.OriginAuthor).OwnedBy(n))
 			} else if sh == nil || sh.given() != text {
 				sh = p.newSheet(n, text)
 			}
 		}
 		if sh != nil {
-			sh.inner = true
+			sh.inner, sh.env = true, p.sheets.env
 			l = append(l, sh.css()...)
 		}
 	})
 	for _, sh := range p.sheets.adopted[root] {
+		sh.env = p.sheets.env
 		l = append(l, sh.css()...)
 	}
 	return l
@@ -516,7 +521,7 @@ func (p *Page) handleSheet(a []any) any {
 			s.gen++
 			sh.text, sh.split, sh.rules, sh.blocks, sh.gen = fmt.Sprint(a[2]), false, nil, nil, s.gen
 			sh.touched, sh.raw = false, ""
-			if known := func(l []*sheet) bool { return slices.Contains(l, sh) }; len(s.watch) > 0 && slices.ContainsFunc(slices.Collect(maps.Values(s.adopted)), known) {
+			if len(s.watch) > 0 {
 				sh.raw = sh.text // the developer tools show it as it came
 			}
 			changed()
