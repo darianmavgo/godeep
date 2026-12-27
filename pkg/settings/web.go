@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"strconv"
 	"strings"
@@ -187,28 +188,14 @@ func NormalizeWebOrigin(raw string) (string, error) {
 
 // WebStorageGet returns a localStorage value for (origin, key).
 func (s *Store) WebStorageGet(ctx context.Context, origin, key string) (string, bool, error) {
-	var val string
-	var found bool
-	err := s.tx(ctx, false, func(db *sqlite3.Conn) error {
-		st, _, err := db.Prepare(`SELECT value FROM web_local_storage WHERE origin = ? AND key = ?`)
-		if err != nil {
-			return err
-		}
-		defer st.Close()
-		st.BindText(1, origin)
-		st.BindText(2, key)
-		if st.Step() {
-			found = true
-			val = st.ColumnText(0)
-		}
-		return st.Err()
-	})
+	items, err := s.webArea(ctx, origin)
+	val, found := items[key]
 	return val, found, err
 }
 
 // WebStorageSet stores a localStorage key/value for origin.
 func (s *Store) WebStorageSet(ctx context.Context, origin, key, value string) error {
-	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
+	return s.changeWebArea(ctx, origin, func(db *sqlite3.Conn) error {
 		st, _, err := db.Prepare(`
 			INSERT INTO web_local_storage(origin, key, value) VALUES(?, ?, ?)
 			ON CONFLICT(origin, key) DO UPDATE SET value = excluded.value`)
@@ -223,25 +210,13 @@ func (s *Store) WebStorageSet(ctx context.Context, origin, key, value string) er
 			return err
 		}
 		return siteChanged(db, origin)
-	})
+	}, func(items map[string]string) { items[key] = value })
 }
 
 // WebStorageList returns all localStorage key/value pairs for origin.
 func (s *Store) WebStorageList(ctx context.Context, origin string) (map[string]string, error) {
-	out := map[string]string{}
-	err := s.tx(ctx, false, func(db *sqlite3.Conn) error {
-		st, _, err := db.Prepare(`SELECT key, value FROM web_local_storage WHERE origin = ?`)
-		if err != nil {
-			return err
-		}
-		defer st.Close()
-		st.BindText(1, origin)
-		for st.Step() {
-			out[st.ColumnText(0)] = st.ColumnText(1)
-		}
-		return st.Err()
-	})
-	return out, err
+	items, err := s.webArea(ctx, origin)
+	return maps.Clone(items), err
 }
 
 // WebStorageDelete removes a localStorage key for origin.

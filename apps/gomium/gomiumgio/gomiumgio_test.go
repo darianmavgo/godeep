@@ -21,7 +21,7 @@ import (
 
 // shot lays out the window and draws it on the CPU, as pkg/gioapp does.
 // With GOMIUM_SHOTS=DIR it also writes DIR/name.png to look at.
-func shot(t *testing.T, w *Window, name string, size image.Point) *image.RGBA {
+func shot(t *testing.T, w interface{ Frame(layout.Context) }, name string, size image.Point) *image.RGBA {
 	t.Helper()
 	var (
 		router input.Router

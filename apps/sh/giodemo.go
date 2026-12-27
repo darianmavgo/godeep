@@ -107,7 +107,7 @@ func (dk *desktop) openGioSized(name string, size image.Point, mk func(th *mater
 	return dk.openGioIn(name, func(ctx context.Context, scale int) (*wm.Window, error) {
 		sz := dk.m.Size()
 		if size == (image.Point{}) {
-			return dk.m.NewWindow(ctx, name, max(200, sz.X*2/3), max(200, sz.Y*3/4))
+			return dk.m.NewWindowBeside(ctx, name, max(200, sz.X*2/3), max(200, sz.Y*3/4))
 		}
 		return dk.m.NewFloating(ctx, name, min(size.X*scale, sz.X*9/10), min(size.Y*scale, sz.Y*8/10))
 	}, mk)

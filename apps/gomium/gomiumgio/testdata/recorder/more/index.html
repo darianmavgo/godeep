@@ -1,0 +1,10 @@
+<!doctype html><title>More</title>
+<style>body{margin:0;font:16px sans-serif} body > *{position:absolute;left:20px;width:160px;height:30px}</style>
+<script>const did = (s) => { localStorage.did = (localStorage.did || "") + s + ";"; }</script>
+<button id=twice style="top:20px" onclick="did('click ' + event.detail)" ondblclick="did('double')">Twice</button>
+<div id=host style="top:70px"></div>
+<form style="top:120px" onsubmit="did('sent ' + this.q.value); return false"><input name=q placeholder="Search" onkeyup="did('up ' + event.key)"><input type=submit hidden></form>
+<div class="card" data-testid="menu" style="top:170px" oncontextmenu="did('menu'); return false" onauxclick="did('aux ' + event.button)">Right here</div>
+<select id=size aria-label="Size" style="top:220px" onchange="did('size ' + value)"><option value=s>Small<option value=m>Medium<option value=l>Large</select>
+<button id=open style="top:270px" onclick="did('open'); window.open('/two', '', 'width=500,height=400')">Open</button>
+<script>document.querySelector("#host").attachShadow({ mode: "open" }).innerHTML = "<button onclick=\"did('inner')\">Inner</button>"</script>

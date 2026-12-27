@@ -1,0 +1,9 @@
+<!doctype html><title>First</title>
+<style>body{margin:0;font:16px sans-serif} body > *{position:absolute;left:20px;width:160px;height:30px}</style>
+<script>const did = (s) => { sessionStorage.did = (sessionStorage.did || "") + s + ";"; }</script>
+<button id=plus style="top:20px" onclick="did('plus ' + event.detail + ' ' + event.isTrusted)">Add one</button>
+<input id=name aria-label="Your name" style="top:70px" onkeydown="did('down ' + event.key)" oninput="did('name ' + value)" onchange="did('changed ' + value)">
+<label style="top:120px"><input type=checkbox id=agree onchange="did('agree ' + checked)">I agree</label>
+<select id=size style="top:170px" onchange="did('size ' + value)"><option value=s>Small<option value=l>Large</select>
+<iframe src="/frame" style="top:220px;height:60px;border:0"></iframe>
+<a id=next href="/two" style="top:300px">Second page</a>

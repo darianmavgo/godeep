@@ -65,8 +65,10 @@ type webState struct {
 	viewH             float64
 	zoomURL, zoomHost string  // see Zoom
 	zoomRest          float64 // part of a notch, see wheelZoom
+	scrollX           float64
 	scrollY           float64
 	scrollMx          float64
+	across            across
 	goal              scrollGoal
 	focused           *dom.Node
 
@@ -87,6 +89,7 @@ type webState struct {
 	pictures     int      // how often cacheImg was painted
 	over         overPage // with what the developer tools draw on it
 	cacheValid   bool
+	cacheScrollX int
 	cacheScrollY int
 	cacheSize    image.Point
 	cacheScale   float64
@@ -157,6 +160,7 @@ func (ws *webState) reset() {
 	ws.docW, ws.docH = 0, 0
 	ws.layoutW = 0
 	ws.scrollY, ws.scrollMx = 0, 0
+	ws.scrollX, ws.across = 0, across{}
 	ws.goal = scrollGoal{}
 	ws.scrollTarget = 0
 	ws.scrollAnimating = false
@@ -522,7 +526,7 @@ func (w *Tab) EnsureWebLayout(viewCSSW, viewCSSH float64) *weblayout.Box {
 	w.syncDirty()
 	ws.page.SetViewport(viewCSSW, viewCSSH)
 	if ws.box == nil || ws.dirtyLayout || math.Abs(ws.layoutW-viewCSSW) > 0.5 || ws.cacheFocused != ws.focused {
-		ws.page.ScrollTo(0, ws.scrollY)
+		ws.page.ScrollTo(ws.scrollX, ws.scrollY)
 		at := ws.box.Anchor(weblayout.View{Top: ws.scrollY, H: viewCSSH})
 		ws.box = ws.page.LayoutBox(viewCSSW, ws.focused)
 		if ws.box != nil {
@@ -531,17 +535,18 @@ func (w *Tab) EnsureWebLayout(viewCSSW, viewCSSH float64) *weblayout.Box {
 		if by := at.Moved(ws.box) + ws.page.TakeShift(); by != 0 { // what is in the window stays there
 			ws.scrollY = max(0, min(ws.scrollY+by, ws.docH-viewCSSH))
 			ws.scrollTarget += by
-			ws.page.ScrollTo(0, ws.scrollY)
+			ws.page.ScrollTo(ws.scrollX, ws.scrollY)
 		}
 		ws.layoutW = viewCSSW
 		ws.dirtyLayout = false
 		ws.dirtyPaint = true
 	}
-	ws.scrollMx = math.Max(0, ws.docH-viewCSSH)
-	if y, ok := ws.page.ScrollAsked(); ok {
+	ws.limits(viewCSSH)
+	if x, y, ok := ws.page.ScrollAsked(); ok {
 		ws.goal = scrollGoal{}
+		ws.scrollX, ws.across.going = max(0, min(x, ws.across.most)), false
 		ws.scrollY, ws.scrollAnimating = min(y, ws.scrollMx), false
-		ws.page.ScrollTo(0, ws.scrollY)
+		ws.page.ScrollTo(ws.scrollX, ws.scrollY)
 	}
 	ws.followGoal()
 	if ws.scrollY < 0 {
@@ -569,11 +574,11 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 	if ws.box == nil || ws.dirtyLayout || math.Abs(ws.layoutW-viewCSSW) > 0.5 || ws.cacheFocused != ws.focused {
 		w.EnsureWebLayout(viewCSSW, viewCSSH)
 	}
-	scrollPx := int(math.Round(ws.scrollY * scale))
+	scrollPx, left := int(math.Round(ws.scrollY*scale)), int(math.Round(ws.scrollX*scale))
 	if ws.cacheValid && ws.inner.part.Empty() && len(ws.moved) == 0 && !ws.dirtyPaint &&
 		!ws.page.HasDirtyVideos() &&
 		ws.cacheSize == viewPx &&
-		ws.cacheScrollY == scrollPx &&
+		ws.cacheScrollY == scrollPx && ws.cacheScrollX == left &&
 		math.Abs(ws.cacheScale-scale) < 0.001 &&
 		ws.cacheFocused == ws.focused {
 		return ws.cacheImg
@@ -582,10 +587,10 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 	if ws.cacheImg == nil || ws.cacheImg.Bounds().Size() != viewPx {
 		ws.cacheImg = ws.cachePix.New(viewPx)
 	}
-	ws.cacheImg.Rect = image.Rect(0, scrollPx, viewPx.X, scrollPx+viewPx.Y)
+	ws.cacheImg.Rect = image.Rect(left, scrollPx, left+viewPx.X, scrollPx+viewPx.Y)
 	var parts []image.Rectangle // of cacheImg, if no more than those are painted
 	whole := false
-	if ws.cacheValid && !ws.dirtyPaint && ws.cacheSize == viewPx && math.Abs(ws.cacheScale-scale) < 0.001 && ws.cacheFocused == ws.focused {
+	if ws.cacheValid && !ws.dirtyPaint && ws.cacheScrollX == left && ws.cacheSize == viewPx && math.Abs(ws.cacheScale-scale) < 0.001 && ws.cacheFocused == ws.focused {
 		sameScroll := ws.cacheScrollY == scrollPx
 		ws.docW, ws.docH = ws.page.ScrollViewport(ws.cacheImg, &ws.cachePix, scale, ws.focused, ws.cacheScrollY)
 		if sameScroll {
@@ -635,7 +640,7 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 	}
 	ws.viewW, ws.viewH = viewCSSW, viewCSSH
 	ws.layoutW = viewCSSW
-	ws.scrollMx = math.Max(0, ws.docH-viewCSSH)
+	ws.limits(viewCSSH)
 	if ws.scrollY > ws.scrollMx {
 		ws.scrollY = ws.scrollMx
 	}
@@ -653,7 +658,7 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 	ws.moved = nil
 	ws.dirtyPaint = false
 	ws.cacheSize = viewPx
-	ws.cacheScrollY = scrollPx
+	ws.cacheScrollX, ws.cacheScrollY = left, scrollPx
 	ws.cacheScale = scale
 	ws.cacheFocused = ws.focused
 	return ws.cacheImg
@@ -681,7 +686,7 @@ func (w *Tab) webView(gtx layout.Context) {
 	viewCSSW := float64(size.X) / scale
 	viewCSSH := float64(size.Y) / scale
 
-	if w.advanceSmoothScroll(gtx.Now) {
+	if across := w.stepAcross(gtx.Now); w.advanceSmoothScroll(gtx.Now) || across {
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(16 * time.Millisecond)})
 	}
 	w.stepInner(gtx)
@@ -730,7 +735,7 @@ func (w *Tab) webView(gtx layout.Context) {
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(idle)})
 	}
 	for _, ev := range early {
-		ws.held = append(ws.held, heldEvent{ev, ws.scrollY})
+		ws.held = append(ws.held, heldEvent{ev, ws.scrollX, ws.scrollY})
 	}
 
 	pace.now[stageTasks] += time.Since(begun)
@@ -799,6 +804,7 @@ func (w *Tab) webView(gtx layout.Context) {
 
 	w.paintInnerBar(gtx, size, scale)
 	w.paintScrollbar(gtx, size, viewCSSH)
+	w.paintAcross(gtx, size, scale)
 	w.statusBubble(gtx, size)
 	// Top-center action toast (e.g. "Opening hardware video player…").
 	w.paintActionToast(gtx, size)
@@ -1052,7 +1058,7 @@ func (w *Tab) paintRing(gtx layout.Context, size image.Point, scale float64) {
 	if !ws.ring.shown {
 		return
 	}
-	r := docRectToViewport(ws.ring.field, ws.scrollY, scale, size)
+	r := docRectToViewport(ws.ring.field, ws.scrollX, ws.scrollY, scale, size)
 	if r.Empty() {
 		return
 	}
@@ -1061,7 +1067,7 @@ func (w *Tab) paintRing(gtx layout.Context, size image.Point, scale float64) {
 		elapsed = 0
 	}
 	if (elapsed/caretBlink)%2 == 0 {
-		caret := docRectToViewport(ws.ring.caret, ws.scrollY, scale, size)
+		caret := docRectToViewport(ws.ring.caret, ws.scrollX, ws.scrollY, scale, size)
 		caret.Max.X = caret.Min.X + max(1, int(math.Round(scale)))
 		if caret = caret.Intersect(r); !caret.Empty() {
 			paint.FillShape(gtx.Ops, ws.ring.ink, clip.Rect(caret).Op())
@@ -1252,7 +1258,7 @@ func (w *Tab) handleWebEvents(gtx layout.Context, size image.Point, scale, viewC
 			ws.held = append(ws.held, held[i:]...)
 			break
 		}
-		w.webEvent(gtx, h.ev, size, scale, viewCSSH, h.scrollY)
+		w.webEvent(gtx, h.ev, size, scale, viewCSSH, h.scrollX, h.scrollY)
 	}
 	for {
 		ev, ok := w.nextWebEvent(gtx)
@@ -1264,12 +1270,12 @@ func (w *Tab) handleWebEvents(gtx layout.Context, size image.Point, scale, viewC
 			w.awayEvent(gtx, ev, size, scale, viewCSSH)
 			continue
 		}
-		w.webEvent(gtx, ev, size, scale, viewCSSH, ws.scrollY)
+		w.webEvent(gtx, ev, size, scale, viewCSSH, ws.scrollX, ws.scrollY)
 	}
 }
 
-// webEvent gives the page an event that came when it was scrolled to scrollY.
-func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, scale, viewCSSH, scrollY float64) {
+// webEvent gives the page an event that came when it was scrolled to scrollX and scrollY.
+func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, scale, viewCSSH, scrollX, scrollY float64) {
 	ws := &w.web
 	tag := &ws.viewTag
 	switch e := ev.(type) {
@@ -1311,7 +1317,7 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 		}
 		w.handleWebKey(gtx, e, viewCSSH)
 	case pointer.Event:
-		if w.scrollbarEvent(gtx, e, size, viewCSSH) || w.innerBarEvent(gtx, e, scale) {
+		if w.scrollbarEvent(gtx, e, size, viewCSSH) || w.acrossEvent(gtx, e, size, scale) || w.innerBarEvent(gtx, e, scale) {
 			return
 		}
 		if w.overlayEvent(e, scale) {
@@ -1320,7 +1326,7 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 			}
 			return
 		}
-		if w.otherButton(e, float64(e.Position.X)/scale, float64(e.Position.Y)/scale+scrollY) {
+		if w.otherButton(e, float64(e.Position.X)/scale+scrollX, float64(e.Position.Y)/scale+scrollY) {
 			if e.Kind == pointer.Press {
 				gtx.Execute(key.FocusCmd{Tag: tag})
 			}
@@ -1330,13 +1336,13 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 		case pointer.Scroll:
 			deltaCSS := float64(e.Scroll.Y) / scale
 			if ws.page != nil && ws.page.MenuOpen() {
-				took := ws.page.ScrollMenu(float64(e.Position.X)/scale, float64(e.Position.Y)/scale+scrollY, deltaCSS)
+				took := ws.page.ScrollMenu(float64(e.Position.X)/scale+scrollX, float64(e.Position.Y)/scale+scrollY, deltaCSS)
 				ws.dirtyLayout, ws.dirtyPaint = true, true
 				if took {
 					return
 				}
 			}
-			t := turnOf(gtx, e, scale, scrollY)
+			t := turnOf(gtx, e, scale, scrollX, scrollY)
 			t.row = w.rowOf(gtx.Now, e)
 			switch ws.page.HearsWheel(t.x, t.y) {
 			case content.WheelAsked:
@@ -1356,7 +1362,7 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 		case pointer.Press:
 			if e.Buttons.Contain(pointer.ButtonPrimary) || e.Buttons == 0 {
 				gtx.Execute(key.FocusCmd{Tag: tag})
-				docX := float64(e.Position.X) / scale
+				docX := float64(e.Position.X)/scale + scrollX
 				docY := float64(e.Position.Y)/scale + scrollY
 				extend, newTab := e.Modifiers.Contain(key.ModShift), opensElsewhere(e.Modifiers)
 				w.click(docX, docY, e.Modifiers, nil, func(p *content.Page, x, y float64, focused *dom.Node) content.ClickResult {
@@ -1371,9 +1377,9 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 				return
 			}
 			ws.pressed, ws.mouse.moved = false, false
-			docX, docY := float64(e.Position.X)/scale, float64(e.Position.Y)/scale+scrollY
+			docX, docY := float64(e.Position.X)/scale+scrollX, float64(e.Position.Y)/scale+scrollY
 			if d := w.device.Load(); d != nil && d.Mouse {
-				docY += ws.scrollY - scrollY // a finger, which has scrolled the page itself
+				docX, docY = docX+ws.scrollX-scrollX, docY+ws.scrollY-scrollY // a finger, which has scrolled the page itself
 			}
 			w.script(func(p *content.Page, focused *dom.Node) content.ClickResult {
 				if e.Kind == pointer.Cancel {
@@ -1740,6 +1746,13 @@ func (w *Tab) runScrollKeys(gtx layout.Context, viewCSSH float64) {
 	for _, e := range keys {
 		far, dy := e.Modifiers.Contain(key.ModShortcut), 0.0
 		switch e.Name {
+		case key.NameLeftArrow, key.NameRightArrow:
+			if dx := 40.0; !far && e.Name == key.NameRightArrow {
+				w.scrollAcross(dx, true)
+			} else if !far {
+				w.scrollAcross(-dx, true)
+			}
+			continue
 		case key.NameDownArrow:
 			dy = 56
 		case key.NameUpArrow:
@@ -1792,6 +1805,7 @@ type mouseAt struct {
 	at        f32.Point
 	in, moved bool
 	held      content.Held
+	scrollX   float64
 	scrollY   float64 // of the page when it was last told or found moved
 	since     time.Time
 }
@@ -1804,8 +1818,8 @@ func (w *Tab) followMouse(gtx layout.Context, scale float64) {
 		return
 	}
 	due := ws.moveAt.Add(16 * time.Millisecond)
-	if m.in && m.scrollY != ws.scrollY {
-		m.scrollY, m.since = ws.scrollY, gtx.Now
+	if m.in && (m.scrollY != ws.scrollY || m.scrollX != ws.scrollX) {
+		m.scrollX, m.scrollY, m.since = ws.scrollX, ws.scrollY, gtx.Now
 	}
 	if !m.moved {
 		if m.since.IsZero() {
@@ -1845,8 +1859,8 @@ func (w *Tab) followMouse(gtx layout.Context, scale float64) {
 		w.clearWebHover()
 		return
 	}
-	ws.inner.bar, ws.inner.shown = ws.page.ScrollBarAt(float64(m.at.X)/scale, float64(m.at.Y)/scale+ws.scrollY)
-	w.updateWebHover(float64(m.at.X)/scale, float64(m.at.Y)/scale+ws.scrollY, moved)
+	ws.inner.bar, ws.inner.shown = ws.page.ScrollBarAt(float64(m.at.X)/scale+ws.scrollX, float64(m.at.Y)/scale+ws.scrollY)
+	w.updateWebHover(float64(m.at.X)/scale+ws.scrollX, float64(m.at.Y)/scale+ws.scrollY, moved)
 }
 
 // updateWebHover tells the page that the mouse is there: that it has moved, or
@@ -1944,10 +1958,10 @@ func (w *Tab) paintActionToast(gtx layout.Context, size image.Point) {
 	}
 }
 
-func docRectToViewport(box [4]float64, scrollY, scale float64, size image.Point) image.Rectangle {
-	x0 := int(math.Floor(box[0] * scale))
+func docRectToViewport(box [4]float64, scrollX, scrollY, scale float64, size image.Point) image.Rectangle {
+	x0 := int(math.Floor((box[0] - scrollX) * scale))
 	y0 := int(math.Floor((box[1] - scrollY) * scale))
-	x1 := int(math.Ceil((box[0] + box[2]) * scale))
+	x1 := int(math.Ceil((box[0] + box[2] - scrollX) * scale))
 	y1 := int(math.Ceil((box[1] + box[3] - scrollY) * scale))
 	return image.Rect(x0, y0, x1, y1).Intersect(image.Rectangle{Max: size})
 }

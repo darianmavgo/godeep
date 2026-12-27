@@ -236,8 +236,8 @@ func (r *scripts) apartOf(w *world, f value.Value) *world {
 		if e.With == nil || !e.With.IsObject() {
 			continue
 		}
-		for _, o := range r.others { // their scripts run with the world's global object as a scope
-			if o.page == w.page && value.StrictEqual(o.global, *e.With) {
+		for _, o := range r.others { // their scripts run with it around them
+			if o.page == w.page && value.StrictEqual(o.scope, *e.With) {
 				return o
 			}
 		}

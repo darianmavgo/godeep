@@ -1,6 +1,7 @@
 package devtools
 
 import (
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -20,7 +21,8 @@ type serviceWorker struct {
 	stop   func()
 
 	mu   sync.Mutex
-	page *content.Page // its tab's
+	page *content.Page   // its tab's
+	knew map[string]bool // the clients that there were when it began, nil until then
 }
 
 func newServiceWorker(s *Session) Part {
@@ -69,6 +71,9 @@ func (t *serviceWorker) watch(p *content.Page) {
 		t.stop = nil
 	}
 	if p != nil {
+		t.mu.Lock()
+		t.knew = nil
+		t.mu.Unlock()
 		t.stop = p.WatchWorkers(t.changed)
 	}
 }
@@ -81,8 +86,7 @@ func (t *serviceWorker) forget() {
 	t.renews = false
 }
 
-// shows is told of the tab's page. The workers go on, but which of them have the tab as a
-// client is told anew: they may have got it before it was the tab's.
+// shows is told of the tab's page. The workers go on.
 func (t *serviceWorker) shows(p *content.Page) {
 	t.mu.Lock()
 	t.page = p
@@ -92,17 +96,29 @@ func (t *serviceWorker) shows(p *content.Page) {
 	}
 	if t.stop == nil {
 		t.watch(p)
-		return
 	}
-	var has []content.WorkerVersion
-	for _, v := range p.ServiceWorkers().Versions {
-		if len(v.Clients) > 0 {
-			has = append(has, v)
+}
+
+// clients names the tabs that v controls something in. Chromium leaves out what has come
+// under control by its own load since the client listens, for that has no page yet when it
+// is told of (ServiceWorkerContextWatcher::OnControlleeAdded). So a page that is loaded
+// again goes from the list.
+func (t *serviceWorker) clients(v content.WorkerVersion) []string {
+	l := []string{}
+	for _, c := range v.Clients {
+		if !c.There && !t.knew[c.ID] {
+			continue
+		}
+		id := c.Tab.TabID()
+		if c.Tab == t.page {
+			id = t.s.FrameID()
+		}
+		if id != "" && !slices.Contains(l, id) {
+			l = append(l, id)
 		}
 	}
-	if len(has) > 0 {
-		t.changed(content.WorkerChange{Versions: has})
-	}
+	slices.Sort(l)
+	return l
 }
 
 // changed may come from any goroutine.
@@ -127,20 +143,21 @@ func (t *serviceWorker) changed(c content.WorkerChange) {
 		return
 	}
 	t.mu.Lock()
-	page := t.page
-	t.mu.Unlock()
-	l := []any{}
-	for _, v := range c.Versions {
-		clients := []string{}
-		for _, p := range v.Clients {
-			if p == page { // those of other tabs have no names here
-				clients = append(clients, t.s.FrameID())
+	defer t.mu.Unlock()
+	if t.knew == nil {
+		t.knew = map[string]bool{}
+		for _, v := range c.Versions {
+			for _, c := range v.Clients {
+				t.knew[c.ID] = true
 			}
 		}
+	}
+	l := []any{}
+	for _, v := range c.Versions {
 		m := map[string]any{
 			"versionId": strconv.Itoa(v.ID), "registrationId": strconv.Itoa(v.Registration), "scriptURL": v.URL,
 			"runningStatus": v.Running, "status": v.Status, "scriptLastModified": inSeconds(v.Modified), "scriptResponseTime": inSeconds(v.Received),
-			"controlledClients": clients,
+			"controlledClients": t.clients(v),
 		}
 		if v.Target != "" {
 			m["targetId"] = v.Target

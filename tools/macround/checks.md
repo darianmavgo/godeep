@@ -52,6 +52,18 @@ KEYS (quietly, and only while nobody listens to something)
   [ ] with nothing loaded, play/pause does nothing
   [ ] the Player gets the keys while it plays and the page is paused
 
+WHAT THE MAC HAD BEFORE (seen there up to 634fd95f): it must still be there
+  [ ] the version isn't older than the one that ran: compare with status before
+  [ ] dmesg: "boothealth: boot confirmed healthy"; after a one-time start also "latest
+      isn't ..., which runs: no snapshot", and godeep/lastgood/commit is as it was
+  [ ] the Dock shows, with a dot under what runs; hotcorners' settings are as they were
+  [ ] Control Center, Notification Center and the bar's menus open and close
+  [ ] the first terminal takes the left half; Gomium opens in the right half
+  [ ] Tailscale and Local Network: their state is as before (don't sign in or out, and
+      keep the sign-in link in the log private)
+  [ ] a video plays smoothly, and its controls don't flicker (a local page)
+  [ ] by the owner: a short lid close, then open
+
 BY THE OWNER'S HAND: watch, don't open these pages by program
   [ ] github.com: "Copy raw file" and a code block's button, then paste in a terminal
       (navigator.clipboard needs https, so SRV can't show it)

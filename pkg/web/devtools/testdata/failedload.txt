@@ -1,0 +1,482 @@
+=== Log.enable {}
+{
+ "result": {}
+}
+=== run { const e = document.createElement("img"); e.src = "/none.png"; document.body.append(e) }
+{
+ "method": "Log.entryAdded",
+ "params": {
+  "entry": {
+   "level": "error",
+   "networkRequestId": "R",
+   "source": "network",
+   "text": "Failed to load resource: the server responded with a status of 404 (Not Found)",
+   "timestamp": "T",
+   "url": "SITE/none.png"
+  }
+ }
+}
+=== run { const e = document.createElement("video"); e.src = "/none.webm"; document.body.append(e) }
+{
+ "method": "Log.entryAdded",
+ "params": {
+  "entry": {
+   "level": "error",
+   "networkRequestId": "R",
+   "source": "network",
+   "text": "Failed to load resource: the server responded with a status of 404 (Not Found)",
+   "timestamp": "T",
+   "url": "SITE/none.webm"
+  }
+ }
+}
+=== run { const e = document.createElement("audio"); e.src = "/none.wav"; document.body.append(e) }
+{
+ "method": "Log.entryAdded",
+ "params": {
+  "entry": {
+   "level": "error",
+   "networkRequestId": "R",
+   "source": "network",
+   "text": "Failed to load resource: the server responded with a status of 404 (Not Found)",
+   "timestamp": "T",
+   "url": "SITE/none.wav"
+  }
+ }
+}
+=== run fetch("/none.json")
+{
+ "method": "Log.entryAdded",
+ "params": {
+  "entry": {
+   "level": "error",
+   "networkRequestId": "R",
+   "source": "network",
+   "text": "Failed to load resource: the server responded with a status of 404 (Not Found)",
+   "timestamp": "T",
+   "url": "SITE/none.json"
+  }
+ }
+}
+=== run { const x = new XMLHttpRequest; x.open("GET", "/none.txt"); x.send() }
+{
+ "method": "Log.entryAdded",
+ "params": {
+  "entry": {
+   "level": "error",
+   "networkRequestId": "R",
+   "source": "network",
+   "text": "Failed to load resource: the server responded with a status of 404 (Not Found)",
+   "timestamp": "T",
+   "url": "SITE/none.txt"
+  }
+ }
+}
+=== run new FontFace("a", "url(/none.woff2)").load().catch(() => 0)
+{
+ "method": "Log.entryAdded",
+ "params": {
+  "entry": {
+   "level": "error",
+   "networkRequestId": "R",
+   "source": "network",
+   "text": "Failed to load resource: the server responded with a status of 404 (Not Found)",
+   "timestamp": "T",
+   "url": "SITE/none.woff2"
+  }
+ }
+}
+=== run new Worker("/worker.js")
+=== run { const e = document.createElement("script"); e.type = "module"; e.textContent = "import '/none.mjs'"; document.body.append(e) }
+{
+ "method": "Log.entryAdded",
+ "params": {
+  "entry": {
+   "level": "error",
+   "networkRequestId": "R",
+   "source": "network",
+   "text": "Failed to load resource: the server responded with a status of 404 (Not Found)",
+   "timestamp": "T",
+   "url": "SITE/none.mjs"
+  }
+ }
+}
+=== run { const e = document.createElement("iframe"); e.src = "/noframe"; document.body.append(e) }
+{
+ "method": "Log.entryAdded",
+ "params": {
+  "entry": {
+   "level": "error",
+   "networkRequestId": "R",
+   "source": "network",
+   "text": "Failed to load resource: the server responded with a status of 404 (Not Found)",
+   "timestamp": "T",
+   "url": "SITE/noframe"
+  }
+ }
+}
+=== run { const e = document.createElement("img"); e.src = "http://127.0.0.1:1/a.png"; document.body.append(e) }
+{
+ "method": "Log.entryAdded",
+ "params": {
+  "entry": {
+   "level": "error",
+   "networkRequestId": "R",
+   "source": "network",
+   "text": "Failed to load resource: net::ERR_UNSAFE_PORT",
+   "timestamp": "T",
+   "url": "http://127.0.0.1:1/a.png"
+  }
+ }
+}
+=== run { const e = document.createElement("script"); e.src = "http://127.0.0.1:1/a.js"; document.body.append(e) }
+{
+ "method": "Log.entryAdded",
+ "params": {
+  "entry": {
+   "level": "error",
+   "networkRequestId": "R",
+   "source": "network",
+   "text": "Failed to load resource: net::ERR_UNSAFE_PORT",
+   "timestamp": "T",
+   "url": "http://127.0.0.1:1/a.js"
+  }
+ }
+}
+=== run { const e = document.createElement("link"); e.rel = "stylesheet"; e.href = "http://127.0.0.1:1/a.css"; document.body.append(e) }
+{
+ "method": "Log.entryAdded",
+ "params": {
+  "entry": {
+   "level": "error",
+   "networkRequestId": "R",
+   "source": "network",
+   "text": "Failed to load resource: net::ERR_UNSAFE_PORT",
+   "timestamp": "T",
+   "url": "http://127.0.0.1:1/a.css"
+  }
+ }
+}
+=== run { const e = document.createElement("video"); e.src = "http://127.0.0.1:1/a.webm"; document.body.append(e) }
+{
+ "method": "Log.entryAdded",
+ "params": {
+  "entry": {
+   "level": "error",
+   "networkRequestId": "R",
+   "source": "network",
+   "text": "Failed to load resource: net::ERR_UNSAFE_PORT",
+   "timestamp": "T",
+   "url": "http://127.0.0.1:1/a.webm"
+  }
+ }
+}
+=== run { const e = document.createElement("iframe"); e.src = "http://127.0.0.1:1/frame"; document.body.append(e) }
+=== run fetch("http://127.0.0.1:1/a.json").catch(() => 0)
+{
+ "method": "Log.entryAdded",
+ "params": {
+  "entry": {
+   "level": "error",
+   "networkRequestId": "R",
+   "source": "network",
+   "text": "Failed to load resource: net::ERR_UNSAFE_PORT",
+   "timestamp": "T",
+   "url": "http://127.0.0.1:1/a.json"
+  }
+ }
+}
+=== run fetch("http://127.0.0.1:1/b.json", {mode: "no-cors"}).catch(() => 0)
+{
+ "method": "Log.entryAdded",
+ "params": {
+  "entry": {
+   "level": "error",
+   "networkRequestId": "R",
+   "source": "network",
+   "text": "Failed to load resource: net::ERR_UNSAFE_PORT",
+   "timestamp": "T",
+   "url": "http://127.0.0.1:1/b.json"
+  }
+ }
+}
+=== run { const x = new XMLHttpRequest; x.open("GET", "http://127.0.0.1:1/a.txt"); x.send() }
+{
+ "method": "Log.entryAdded",
+ "params": {
+  "entry": {
+   "level": "error",
+   "networkRequestId": "R",
+   "source": "network",
+   "text": "Failed to load resource: net::ERR_UNSAFE_PORT",
+   "timestamp": "T",
+   "url": "http://127.0.0.1:1/a.txt"
+  }
+ }
+}
+=== run { const c = new AbortController; fetch("/ok.css", {signal: c.signal}).catch(() => 0); c.abort() }
+=== run new EventSource("/none.events")
+{
+ "method": "Log.entryAdded",
+ "params": {
+  "entry": {
+   "level": "error",
+   "networkRequestId": "R",
+   "source": "network",
+   "text": "Failed to load resource: the server responded with a status of 404 (Not Found)",
+   "timestamp": "T",
+   "url": "SITE/none.events"
+  }
+ }
+}
+=== run new EventSource("/ok.css")
+{
+ "method": "Log.entryAdded",
+ "params": {
+  "entry": {
+   "level": "error",
+   "source": "javascript",
+   "text": "EventSource's response has a MIME type (\"text/css\") that is not \"text/event-stream\". Aborting the connection.",
+   "timestamp": "T",
+   "url": "SITE/"
+  }
+ }
+}
+=== run navigator.sendBeacon("http://127.0.0.1:1/beacon", "x")
+{
+ "method": "Log.entryAdded",
+ "params": {
+  "entry": {
+   "level": "error",
+   "networkRequestId": "R",
+   "source": "network",
+   "text": "Failed to load resource: net::ERR_UNSAFE_PORT",
+   "timestamp": "T",
+   "url": "http://127.0.0.1:1/beacon"
+  }
+ }
+}
+=== run new EventSource(O + "/ok.css")
+{
+ "method": "Log.entryAdded",
+ "params": {
+  "entry": {
+   "category": "cors",
+   "level": "error",
+   "source": "javascript",
+   "text": "Access to resource at 'OTHER/ok.css' from origin 'SITE' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.",
+   "timestamp": "T",
+   "url": "SITE/"
+  }
+ }
+}
+{
+ "method": "Log.entryAdded",
+ "params": {
+  "entry": {
+   "category": "cors",
+   "level": "error",
+   "networkRequestId": "R",
+   "source": "network",
+   "text": "Failed to load resource: net::ERR_FAILED",
+   "timestamp": "T",
+   "url": "OTHER/ok.css"
+  }
+ }
+}
+=== run fetch(O + "/ok.css").catch(() => 0)
+{
+ "method": "Log.entryAdded",
+ "params": {
+  "entry": {
+   "category": "cors",
+   "level": "error",
+   "source": "javascript",
+   "text": "Access to fetch at 'OTHER/ok.css' from origin 'SITE' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.",
+   "timestamp": "T",
+   "url": "SITE/"
+  }
+ }
+}
+{
+ "method": "Log.entryAdded",
+ "params": {
+  "entry": {
+   "category": "cors",
+   "level": "error",
+   "networkRequestId": "R",
+   "source": "network",
+   "text": "Failed to load resource: net::ERR_FAILED",
+   "timestamp": "T",
+   "url": "OTHER/ok.css"
+  }
+ }
+}
+=== run { const x = new XMLHttpRequest; x.open("GET", O + "/ok.css"); x.send() }
+{
+ "method": "Log.entryAdded",
+ "params": {
+  "entry": {
+   "category": "cors",
+   "level": "error",
+   "source": "javascript",
+   "text": "Access to XMLHttpRequest at 'OTHER/ok.css' from origin 'SITE' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.",
+   "timestamp": "T",
+   "url": "SITE/"
+  }
+ }
+}
+{
+ "method": "Log.entryAdded",
+ "params": {
+  "entry": {
+   "category": "cors",
+   "level": "error",
+   "networkRequestId": "R",
+   "source": "network",
+   "text": "Failed to load resource: net::ERR_FAILED",
+   "timestamp": "T",
+   "url": "OTHER/ok.css"
+  }
+ }
+}
+=== run { const e = document.createElement("img"); e.crossOrigin = ""; e.src = O + "/ok.png"; document.body.append(e) }
+{
+ "method": "Log.entryAdded",
+ "params": {
+  "entry": {
+   "category": "cors",
+   "level": "error",
+   "source": "javascript",
+   "text": "Access to image at 'OTHER/ok.png' from origin 'SITE' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.",
+   "timestamp": "T",
+   "url": "SITE/"
+  }
+ }
+}
+{
+ "method": "Log.entryAdded",
+ "params": {
+  "entry": {
+   "category": "cors",
+   "level": "error",
+   "networkRequestId": "R",
+   "source": "network",
+   "text": "Failed to load resource: net::ERR_FAILED",
+   "timestamp": "T",
+   "url": "OTHER/ok.png"
+  }
+ }
+}
+=== run { const e = document.createElement("script"); e.crossOrigin = ""; e.src = O + "/ok.js"; document.body.append(e) }
+{
+ "method": "Log.entryAdded",
+ "params": {
+  "entry": {
+   "category": "cors",
+   "level": "error",
+   "source": "javascript",
+   "text": "Access to script at 'OTHER/ok.js' from origin 'SITE' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.",
+   "timestamp": "T",
+   "url": "SITE/"
+  }
+ }
+}
+{
+ "method": "Log.entryAdded",
+ "params": {
+  "entry": {
+   "category": "cors",
+   "level": "error",
+   "networkRequestId": "R",
+   "source": "network",
+   "text": "Failed to load resource: net::ERR_FAILED",
+   "timestamp": "T",
+   "url": "OTHER/ok.js"
+  }
+ }
+}
+=== run { const e = document.createElement("link"); e.crossOrigin = ""; e.rel = "stylesheet"; e.href = O + "/ok.css"; document.body.append(e) }
+{
+ "method": "Log.entryAdded",
+ "params": {
+  "entry": {
+   "category": "cors",
+   "level": "error",
+   "source": "javascript",
+   "text": "Access to CSS stylesheet at 'OTHER/ok.css' from origin 'SITE' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.",
+   "timestamp": "T",
+   "url": "SITE/"
+  }
+ }
+}
+{
+ "method": "Log.entryAdded",
+ "params": {
+  "entry": {
+   "category": "cors",
+   "level": "error",
+   "networkRequestId": "R",
+   "source": "network",
+   "text": "Failed to load resource: net::ERR_FAILED",
+   "timestamp": "T",
+   "url": "OTHER/ok.css"
+  }
+ }
+}
+=== run { const e = document.createElement("video"); e.crossOrigin = ""; e.src = O + "/ok.webm"; document.body.append(e) }
+{
+ "method": "Log.entryAdded",
+ "params": {
+  "entry": {
+   "category": "cors",
+   "level": "error",
+   "source": "javascript",
+   "text": "Access to video at 'OTHER/ok.webm' from origin 'SITE' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.",
+   "timestamp": "T",
+   "url": "SITE/"
+  }
+ }
+}
+{
+ "method": "Log.entryAdded",
+ "params": {
+  "entry": {
+   "category": "cors",
+   "level": "error",
+   "networkRequestId": "R",
+   "source": "network",
+   "text": "Failed to load resource: net::ERR_FAILED",
+   "timestamp": "T",
+   "url": "OTHER/ok.webm"
+  }
+ }
+}
+=== run new FontFace("b", "url(" + O + "/ok.woff2)").load().catch(() => 0)
+{
+ "method": "Log.entryAdded",
+ "params": {
+  "entry": {
+   "category": "cors",
+   "level": "error",
+   "source": "javascript",
+   "text": "Access to font at 'OTHER/ok.woff2' from origin 'SITE' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.",
+   "timestamp": "T",
+   "url": "SITE/"
+  }
+ }
+}
+{
+ "method": "Log.entryAdded",
+ "params": {
+  "entry": {
+   "category": "cors",
+   "level": "error",
+   "networkRequestId": "R",
+   "source": "network",
+   "text": "Failed to load resource: net::ERR_FAILED",
+   "timestamp": "T",
+   "url": "OTHER/ok.woff2"
+  }
+ }
+}

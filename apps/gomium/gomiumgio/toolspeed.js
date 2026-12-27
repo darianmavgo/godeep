@@ -10,6 +10,9 @@ globalThis.speed = (() => {
   const show = async (name) => { DevToolsAPI.showPanel(name); for (let i = 0; i < 2000; i++) { await frame(); if (find(marks[name])) return true; } throw new Error("no " + name); };
   return {
     ready: () => !!globalThis.DevToolsAPI && !!find(marks.elements) && find(marks.elements).parentNode.textContent.includes("body"),
+    // until the tree of Elements has all rows and nothing has been added to it for ten frames
+    whole: async (rows) => { let n = 0, same = 0; for (let i = 0; i < 20000 && same < 10; i++) { await frame(); let m = 0; all((e) => { if (e.localName === "li") m++; }); same = m >= rows && m === n ? same + 1 : 0; n = m; }
+      if (same < 10) throw new Error("only " + n + " lines"); return n; },
     size: () => innerWidth + "x" + innerHeight + " " + (() => { let n = 0; all(() => n++); return n; })() + " elements",
     frames: async () => { const l = []; for (let i = 0; i < 60; i++) { const t = performance.now(); await frame(); l.push(performance.now() - t); } return stats(l); },
     // the first time each panel is shown

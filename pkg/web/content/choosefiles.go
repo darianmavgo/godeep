@@ -63,7 +63,7 @@ func (p *Page) chooseFiles(n *dom.Node) {
 			}
 			args := []any{id}
 			for _, f := range files {
-				args = append(args, f.Name, kindOfFile(f.Name), f.Modified, rt.V8().NewArrayBuffer(f.Data))
+				args = append(args, f.Name, kindOfFile(f.Name), f.Modified, rt.V8().NewArrayBuffer(f.Data), f.Path)
 			}
 			_, _ = rt.Call("__filesChosen", args...)
 			p.Changed()
@@ -220,7 +220,7 @@ func (p *Page) PutFiles(n *dom.Node, paths []string) error {
 			when = i.ModTime().UnixMilli()
 		}
 		name := filepath.Base(at)
-		args = append(args, name, kindOfFile(name), when, p.Runtime.V8().NewArrayBuffer(b))
+		args = append(args, name, kindOfFile(name), when, p.Runtime.V8().NewArrayBuffer(b), at)
 	}
 	_, err := p.Runtime.Call("__filesChosen", args...)
 	p.Changed()

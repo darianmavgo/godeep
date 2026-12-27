@@ -1119,10 +1119,18 @@ func (r *scripts) lend(ctx context.Context, w *world) func() {
 		}
 	}
 	g := iso.Global()
+	has := func(name string) bool {
+		_, has := g.Get(name)
+		return has || iso.Cells()[name] != nil
+	}
+	if w.own != nil {
+		g = w.own
+		has = func(name string) bool { return g.GetOwnDescriptor(name) != nil }
+	}
 	lent := map[string]*value.Function{}
 	api := w.api.Obj()
 	for _, name := range api.OwnKeys(true) {
-		if _, has := g.Get(name); has || iso.Cells()[name] != nil {
+		if has(name) {
 			continue
 		}
 		v, _ := api.Get(name)
@@ -1185,6 +1193,27 @@ func (r *scripts) asked(ctx context.Context, w *world, a []value.Value) value.Va
 			v := r.picked[i](ctx, w)
 			return v
 		}
+	case "name", "role":
+		if arg(2).Truthy() {
+			_, w.heard = w.page.Accessibility()
+		}
+		n := js.NodeOf(arg(1))
+		if n == nil || n.Type != dom.TypeElement || !w.page.Renders(n) {
+			break
+		}
+		o := w.heard(n)
+		switch {
+		case o == nil:
+			return value.FromString("")
+		case what == "name":
+			s, _, _ := o.Name()
+			return value.FromString(s)
+		}
+		s, own, _ := content.AXRole(o.Role)
+		if own {
+			s = ""
+		}
+		return value.FromString(s)
 	case "debug", "undebug", "monitor", "unmonitor":
 		if d := r.s.debug; d.on && d.h != nil && arg(1).Kind() == value.KindFunction {
 			d.command(w, what, arg(1).Fn(), arg(2))

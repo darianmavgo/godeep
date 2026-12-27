@@ -280,7 +280,7 @@ func (p *Page) LayoutBox(width float64, focused *dom.Node) *layout.Box {
 		if p.stylesDirty || p.Styles == nil {
 			p.RefreshStyles()
 		}
-		if p.lastBox == nil || p.boxDirty || math.Abs(p.lastWidth-width) > 0.5 || p.lastFocused != focused {
+		if p.lastBox == nil || p.boxDirty || math.Abs(p.lastWidth-width) > 0.5 || p.lastFocused != focused && !p.refocus(focused) {
 			p.lastFocused = focused
 			p.layoutPage(width)
 		}
@@ -885,8 +885,10 @@ drained:
 	wf := !p.hidden && p.Runtime.WantsFrame()
 	p.Runtime.Tick(wf)
 	p.loadWebFonts() // what scripts drew on canvases may need some
-	if title, _ := p.Doc.Title(); title != "" {
-		p.Title = title
+	if title, _ := p.Doc.Title(); title != "" && title != p.Title {
+		if p.Title = title; p.win != nil {
+			p.win.titled(p)
+		}
 	}
 	p.stepMotions()
 	framesDirty, framesWait, framesWant := p.tickFrames()

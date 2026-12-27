@@ -10,6 +10,7 @@ import (
 // View is the part of the page that is in the window.
 type View struct {
 	Top, H float64
+	Left   float64 // only what is painted behind the page asks for it: see PinAcross
 	Still  bool    // sticky boxes are where the layout has them
 	Scale  float64 // the pixels of a unit, if what is contained is to start at a whole one
 	All    bool    // HitTest finds what lets the mouse through too

@@ -214,9 +214,12 @@ func baseline(b *Box, st *css.Style) (float64, bool) {
 // lineBaseline is the baseline of the last, or first, line in b.
 func lineBaseline(b *Box, last bool) (y float64, ok bool) {
 	y, ok = lineBaselineIn(b, last)
-	l := &b.leans[0]
+	if b.from == nil || b.from.like1 == nil {
+		return y, ok
+	}
+	l := &b.from.like1.leans[0]
 	if last {
-		l = &b.leans[1]
+		l = &b.from.like1.leans[1]
 	}
 	if *l = (lean{asked: true, ok: ok}); ok {
 		l.at = y - b.Y

@@ -154,7 +154,7 @@ type Sent struct {
 	Document  string // the ID of the request that brought the page it is for; its own for a page
 	Page      string // the address of that page
 	Frame     string // see WithFrame
-	Kind      string // what for: a Dest, "document", "xhr", "preflight" or "" for a script's fetch
+	Kind      string // what for: a Dest, "icon", "document", "xhr", "preflight" or "" for a script's fetch
 	Method    string
 	URL       string
 	Header    http.Header // all of it if Wire, else what the page gave
@@ -245,6 +245,7 @@ type Answered struct {
 	Encoded    int       // the length of the head as it came, over HTTP/1 and HTTP/2
 	Text       string    // that head, if it is known
 	Led        bool      // here by another answer of a worker
+	Barred     bool      // the page gets nothing of it, only that the request failed
 	By         *ByWorker // the service worker's way to it, nil if there was none
 }
 
@@ -328,6 +329,12 @@ func WithFrame(ctx context.Context, id, page string) context.Context {
 	return context.WithValue(ctx, frameKey{}, frame{id, page})
 }
 
+type iconKey struct{}
+
+// WithIcon says that the requests made with ctx are for the icon of a page: Kind is
+// "icon" for them. Chromium tells its developer tools that such a one is no picture of it.
+func WithIcon(ctx context.Context) context.Context { return context.WithValue(ctx, iconKey{}, true) }
+
 type frame struct{ id, page string }
 
 func frameOf(ctx context.Context) frame {
@@ -356,6 +363,7 @@ type watched struct {
 	asked     cookies.Asked
 	takes     []cookies.Considered
 	elsewhere bool
+	icon      bool // see WithIcon
 
 	mu     sync.Mutex
 	sent   bool
@@ -386,6 +394,7 @@ func (f *Fetcher) watch(ctx context.Context, r Request) *watched {
 	}
 	t := &watched{w: w, id: cmp.Or(r.Name, NewID()), r: r, begun: clock.Now()}
 	t.times.conns = &f.numbers
+	t.icon = ctx.Value(iconKey{}) != nil
 	t.document, _ = ctx.Value(documentKey{}).(string)
 	if page, cross, ok := TopLevel(ctx); ok && page != nil {
 		if t.page = page.String(); !cross {
@@ -411,10 +420,14 @@ func watchedOf(ctx context.Context) *watched {
 func (t *watched) kind() string {
 	mode, dest := strings.ToLower(strings.TrimSpace(t.r.Mode)), strings.ToLower(strings.TrimSpace(t.r.Dest))
 	switch {
+	case t.r.Shown != "":
+		return t.r.Shown
 	case forRule(t.r.Priority):
 		return "prefetch"
 	case t.r.XHR:
 		return "xhr"
+	case t.icon:
+		return "icon"
 	case dest == "" && (mode == "" || mode == "navigate"):
 		return "document"
 	case dest == "empty":
@@ -488,6 +501,23 @@ func (t *watched) step(method, address string, h http.Header) *Sent {
 	}
 	return &Sent{ID: t.id, Document: t.document, Page: page, Frame: t.frame, Kind: t.kind(), Method: method, URL: address, Header: h, Body: t.r.Body,
 		From: t.r.Referrer, By: t.r.By, Priority: t.r.Priority, At: clock.Now(), Gesture: t.kind() == "document" && !t.r.Unasked, asked: t.r}
+}
+
+// before is told that the other site is asked for permission to send r, with the header h.
+func (t *watched) before(r *http.Request, h http.Header) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.over || t.told {
+		return
+	}
+	s := t.step(r.Method, r.URL.String(), h)
+	if s.Client = t.client(r.Context()); t.sent {
+		s.Redirect = t.last
+	} else {
+		s.At = t.begun
+	}
+	t.sent, t.head, t.last, t.at, t.told = true, false, nil, s.At, true
+	t.w.tell(s)
 }
 
 // answered is told of the answer to r, before anything is taken from it.
@@ -671,7 +701,10 @@ func (t *watched) ends(res *Response, err error) {
 	} else if !t.sent {
 		t.w.tell(t.step(t.r.Method, t.r.URL, t.r.Header.Clone()))
 	} else if t.last != nil && !t.head { // the answer is what is wrong
-		t.w.tell(t.last)
+		a := *t.last
+		blocked := (*BlockedError)(nil)
+		a.Barred = errors.Is(err, ErrCORS) || errors.As(err, &blocked) && t.kind() != "document" && !inFrame(t.kind())
+		t.w.tell(&a)
 	}
 	e := &Ended{ID: t.id, Err: err, At: clock.Now(), Unsent: t.unsent}
 	if !e.At.After(t.at) { // it took less than a tick of the clock, half a millisecond on Windows
@@ -695,6 +728,29 @@ func (t *watched) ends(res *Response, err error) {
 	}
 	t.body = nil
 	t.w.tell(e)
+}
+
+// TellData tells of a file that is in its own address, r.URL, which needs no request.
+func (f *Fetcher) TellData(ctx context.Context, r Request, kind string, body []byte) {
+	if !Watching(ctx) {
+		return
+	}
+	t := f.watch(ctx, r)
+	if t == nil {
+		return
+	}
+	h := r.Header.Clone()
+	if h == nil {
+		h = http.Header{}
+	}
+	h.Set("User-Agent", f.GetUserAgent())
+	t.w.tell(t.step(http.MethodGet, r.URL, h))
+	now := clock.Now()
+	t.w.tell(&Answered{ID: t.id, URL: r.URL, Status: 200, StatusText: "OK", Header: http.Header{"Content-Type": {kind}}, Protocol: "data", Kept: "memory", At: now})
+	if len(body) > 0 {
+		t.w.tell(&Came{ID: t.id, Bytes: len(body), At: now})
+	}
+	t.w.tell(&Ended{ID: t.id, Body: body, Whole: true, At: now.Add(time.Microsecond)})
 }
 
 // Do executes an HTTP(S) request with custom headers and body.
@@ -723,6 +779,13 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 		err = &askedError{err, t.id}
 	}
 	return res, err
+}
+
+// Watched reports whether the requests made with ctx are a page's, which the developer
+// tools show, and not of the browser's own.
+func Watched(ctx context.Context) bool {
+	w, _ := ctx.Value(watchKey{}).(*Watch)
+	return w != nil
 }
 
 // askedError is what is wrong with the answer to a request, with its ID.
