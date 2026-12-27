@@ -280,11 +280,9 @@ site_permission.request-desktop-site	none	no permission by site, and no question
 site_permission.webid-api	none	no permission by site, and no question to ask
 site_permission.webid-auto-reauthn	none	no permission by site, and no question to ask
 site_permission.anti-abuse	none	no permission by site, and no question to ask
-site_permission.auto-picture-in-picture	none	no permission by site, and no question to ask
 site_permission.captured-surface-control	none	no permission by site, and no question to ask
 site_permission.smart-card-guard	none	no permission by site, and no question to ask
 site_permission.web-printing	none	no permission by site, and no question to ask
-site_permission.automatic-fullscreen	none	no permission by site, and no question to ask
 site_permission.speaker-selection	none	no permission by site, and no question to ask
 site_permission.direct-sockets	none	no permission by site, and no question to ask
 site_permission.keyboard-lock	none	no permission by site, and no question to ask

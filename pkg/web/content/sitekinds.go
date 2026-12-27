@@ -9,12 +9,14 @@ import (
 // What the person can forbid or allow a site at chrome://settings/content that no
 // page asks for. The site is that in the address bar, for its frames too.
 const (
-	JavaScript  = "javascript"
-	Images      = "images"
-	Popups      = "popups" // windows without a click
-	MixedScript = "mixed-script"
-	Autoplay    = "autoplay"
-	Cookies     = "cookies"
+	JavaScript           = "javascript"
+	Images               = "images"
+	Popups               = "popups" // windows without a click
+	MixedScript          = "mixed-script"
+	Autoplay             = "autoplay"
+	Cookies              = "cookies"
+	AutomaticFullscreen  = "automatic-fullscreen"
+	AutoPictureInPicture = "auto-picture-in-picture"
 )
 
 // told is what the person has said of kind for the page's site: "granted",
@@ -46,3 +48,28 @@ func (p *Page) refuseScript() {
 	p.scriptsRefused = true
 	p.win.ws.ask(WindowAsk{Do: WindowScripts, Window: p.win.top()})
 }
+
+// automaticFullscreenAllowed reports whether site_permission.automatic-fullscreen
+// or a per-site rule permits requestFullscreen() without transient user activation.
+func (p *Page) automaticFullscreenAllowed() bool {
+	switch p.asks.told(AutomaticFullscreen) {
+	case "granted":
+		return true
+	case "denied":
+		return false
+	}
+	return p.fetcher != nil && p.fetcher.Mode().Get("site_permission.automatic-fullscreen") == "allow"
+}
+
+// autoPictureInPictureAllowed reports whether site_permission.auto-picture-in-picture
+// or a per-site rule permits entering Picture-in-Picture without transient user activation.
+func (p *Page) autoPictureInPictureAllowed() bool {
+	switch p.asks.told(AutoPictureInPicture) {
+	case "granted":
+		return true
+	case "denied":
+		return false
+	}
+	return p.fetcher != nil && p.fetcher.Mode().Get("site_permission.auto-picture-in-picture") == "allow"
+}
+

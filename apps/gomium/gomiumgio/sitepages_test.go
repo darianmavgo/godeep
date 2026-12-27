@@ -93,6 +93,24 @@ func TestSitePages(t *testing.T) {
 	r.do(`document.getElementById("default-open").click()`)
 	state(a, content.Cookies, "granted")
 
+	// Automatic fullscreen default behavior.
+	tab.navigate(sitesURL+"/automaticFullscreen", true)
+	r.run()
+	text("Automatic fullscreen", "Sites can enter fullscreen automatically")
+	r.do(`document.getElementById("default-open").click()`)
+	state(a, content.AutomaticFullscreen, "granted")
+	r.do(`document.getElementById("default-block").click()`)
+	state(a, content.AutomaticFullscreen, "denied")
+
+	// Automatic picture-in-picture default behavior.
+	tab.navigate(sitesURL+"/autoPictureInPicture", true)
+	r.run()
+	text("Automatic picture-in-picture", "Sites can ask to automatically enter picture-in-picture")
+	r.do(`document.getElementById("default-block").click()`)
+	state(a, content.AutoPictureInPicture, "denied")
+	r.do(`document.getElementById("default-open").click()`)
+	state(a, content.AutoPictureInPicture, "prompt")
+
 	// Sites with their own answer.
 	tab.navigate(sitesURL+"/clipboard", true)
 	r.run()

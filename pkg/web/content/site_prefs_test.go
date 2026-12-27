@@ -266,4 +266,101 @@ func TestSitePermissionCookies(t *testing.T) {
 	}
 }
 
+func TestSitePermissionAutomaticFullscreen(t *testing.T) {
+	run := func(defaultVal, siteAnswer string) string {
+		f := fetch.New()
+		f.SetMode(f.Mode().With("site_permission.automatic-fullscreen", defaultVal))
+		var perms Permissions
+		if siteAnswer != "" {
+			perms.Answer = func(_, kind string) string {
+				if kind == AutomaticFullscreen {
+					return siteAnswer
+				}
+				return ""
+			}
+		}
+		p, err := LoadHTMLWithOptions(t.Context(), "https://meet.example/", `<!doctype html><html><body><div id="stage"></div><script>
+			window.__fs = "pending";
+			document.getElementById("stage").requestFullscreen().then(
+				() => { window.__fs = "ok"; },
+				(e) => { window.__fs = e.name; }
+			);
+		</script></body></html>`, Options{
+			ViewportWidth:  400,
+			ViewportHeight: 300,
+			Fetcher:        f,
+			Permissions:    perms,
+			Fullscreen:     true,
+			Settle:         150 * time.Millisecond,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer p.Close()
+		got, err := p.EvalConsole("window.__fs")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	if got := run("block", ""); got != `"TypeError"` {
+		t.Fatalf("default block: got %q, want \"TypeError\"", got)
+	}
+	if got := run("allow", ""); got != `"ok"` {
+		t.Fatalf("default allow: got %q, want \"ok\"", got)
+	}
+	if got := run("block", "granted"); got != `"ok"` {
+		t.Fatalf("block+granted: got %q, want \"ok\"", got)
+	}
+	if got := run("allow", "denied"); got != `"TypeError"` {
+		t.Fatalf("allow+denied: got %q, want \"TypeError\"", got)
+	}
+}
+
+func TestSitePermissionAutoPictureInPicture(t *testing.T) {
+	check := func(defaultVal, siteAnswer string) bool {
+		f := fetch.New()
+		f.SetMode(f.Mode().With("site_permission.auto-picture-in-picture", defaultVal))
+		var perms Permissions
+		if siteAnswer != "" {
+			perms.Answer = func(_, kind string) string {
+				if kind == AutoPictureInPicture {
+					return siteAnswer
+				}
+				return ""
+			}
+		}
+		p, err := LoadHTMLWithOptions(t.Context(), "https://meet.example/", `<!doctype html><html><body></body></html>`, Options{
+			ViewportWidth:  400,
+			ViewportHeight: 300,
+			Fetcher:        f,
+			Permissions:    perms,
+			NoJS:           true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer p.Close()
+		return p.autoPictureInPictureAllowed()
+	}
+
+	if check("ask", "") {
+		t.Fatal("default ask: expected false without gesture")
+	}
+	if check("block", "") {
+		t.Fatal("default block: expected false")
+	}
+	if !check("ask", "granted") {
+		t.Fatal("ask+granted: expected true")
+	}
+	if !check("block", "granted") {
+		t.Fatal("block+granted: expected true")
+	}
+	if check("ask", "denied") {
+		t.Fatal("ask+denied: expected false")
+	}
+}
+
+
 

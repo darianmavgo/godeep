@@ -80,6 +80,12 @@ var sitePages = []sitePage{
 	{content.Cookies, "cookies", true, "Sites use cookies to remember your sign-in state and preferences",
 		"Sites can save and read cookie data", "Don't allow sites to save and read cookie data", "",
 		"Allowed to use cookies", "Not allowed to use cookies"},
+	{content.AutomaticFullscreen, "automaticFullscreen", true, "Sites might enter fullscreen without your interaction, such as during a video call presentation",
+		"Sites can enter fullscreen automatically", "Don't allow sites to enter fullscreen automatically", "",
+		"Allowed to enter fullscreen automatically", "Not allowed to enter fullscreen automatically"},
+	{content.AutoPictureInPicture, "autoPictureInPicture", false, "Sites might automatically open a picture-in-picture window when you switch tabs during a call or video",
+		"Sites can ask to automatically enter picture-in-picture", "Don't allow sites to automatically enter picture-in-picture", "",
+		"Allowed to automatically enter picture-in-picture", "Not allowed to automatically enter picture-in-picture"},
 }
 
 // isSitePage reports whether at, without its query, is one of these pages.

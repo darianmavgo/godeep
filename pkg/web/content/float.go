@@ -217,7 +217,7 @@ func (p *Page) floatCall(args []value.Value) value.Value {
 		return value.Smi(2)
 	case "use": // whether the user has just used the page. That counts once
 		if !p.active() {
-			return value.FromBool(false)
+			return value.FromBool(p.autoPictureInPictureAllowed())
 		}
 		p.usedAt.Store(0)
 		if p.onSpend != nil {

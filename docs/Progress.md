@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1238 capabilities of 175 drivers and subsystems: 272 confirmed native, 10 seen on Parallels.
+1239 capabilities of 175 drivers and subsystems: 272 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1788,6 +1788,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | A script's referrer and referrerPolicy | 2026-12-24 10:28 |  |  | fetch and Request obey them, and refuse what Chromium refuses; before, the page's address went out even with no-referrer. |
+| Automatic fullscreen and auto Picture-in-Picture site permissions | 2026-12-27 00:23 | n/a |  | Closed 2 Chromium 162 gaps: site_permission.automatic-fullscreen (content.AutomaticFullscreen enforced per-site and globally in js.go & 25_top.js requestFullscreen + chrome://settings/content/automaticFullscreen) and site_permission.auto-picture-in-picture (content.AutoPictureInPicture enforced in float.go PiP gesture gate + chrome://settings/content/autoPictureInPicture + rowicons). Updated modes.txt, gomium162.txt, apps/gomium/prefs.go, and tightened TestParityRatchet to 202/437 keys used (max 235/280). Host nofakes, go vet, 50x -race (mode/content), and gomiumgio TestSettingsPage/TestSitePages passed; not tested on native Mac yet. |
 | Autoplay and cookies site permissions | 2026-12-26 22:25 | n/a |  | Closed 2 Chromium 162 gaps: site_permission.autoplay (content.Autoplay enforced per-site and globally in Page.maySound + chrome://settings/content/autoplay + rowicons) and site_permission.cookies (content.Cookies enforced per-site in document.cookie & CookieStore and globally in CookieJar + chrome://settings/content/cookies). Updated modes.txt, gomium162.txt, and apps/gomium/prefs.go. Host nofakes, go vet, 50x -race (mode/cookies/content), and gomiumgio TestSettingsPage/TestSitePages passed; not tested on native Mac yet. |
 | Chromium 162 beside Gomium | 2026-12-24 12:29 |  |  | The view chromium162_vs_gomium162 in godeep.db shows what Chromium 162 does beside what Gomium does today, differences first, with the measured ones. Host tests only |
 | Chromium 162 parity ratchet and native telemetry check | 2026-12-26 22:27 | n/a |  | Added TestParityRatchet in pkg/web/mode/gomium162_test.go locking Chromium 162 parity at 200/437 keys used (max 237 not-used-yet, max 282 gomium162 notes) and added GomiumTelemetry subtest (proc:/meminfo + ps) to tests/gooutside/native_test.go for godev check-native-link. Host nofakes, go vet, 50x -race (mode), and gooutside test binary build passed; live GomiumTelemetry not tested on native Mac yet. |

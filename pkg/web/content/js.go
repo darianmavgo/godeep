@@ -2794,6 +2794,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		return nil, nil
 	case "fullscreen":
+		if len(a) > 1 && a[1] == "auto" {
+			return p.automaticFullscreenAllowed(), nil
+		}
 		if len(a) > 1 && a[1] == "size" {
 			return int(p.fullSize), nil
 		}
