@@ -41,11 +41,17 @@ func newInput(s *Session) Part {
 	in := &input{s: s}
 	return Part{
 		Commands: Commands{
-			"dispatchMouseEvent":   in.mouse,
-			"dispatchKeyEvent":     in.key,
-			"insertText":           in.insert,
-			"imeSetComposition":    in.compose,
-			"dispatchTouchEvent":   in.touch,
+			"dispatchMouseEvent": in.mouse,
+			"dispatchKeyEvent":   in.key,
+			"insertText":         in.insert,
+			"imeSetComposition":  in.compose,
+			"dispatchTouchEvent": in.touch,
+
+			"synthesizeTapGesture":       in.tap,
+			"synthesizeScrollGesture":    in.scroll,
+			"synthesizePinchGesture":     in.pinch,
+			"emulateTouchFromMouseEvent": in.fromMouse,
+
 			"setIgnoreInputEvents": in.ignore,
 		},
 		Page:  func(*content.Page) { in.focused, in.script, in.fingers = nil, nil, nil },
@@ -76,12 +82,21 @@ func (in *input) act(c *Call, held content.Held, fn func(p *content.Page, focuse
 	if c.Page == nil {
 		return nil, &Error{Code: -32603, Message: "Internal error"}
 	}
-	if h, ok := in.s.target.(Hands); ok {
+	if _, ok := in.s.target.(Hands); ok {
 		answer := c.Later()
-		h.Act(held, fn, func() { answer(nil, nil) })
+		in.send(c.Page, held, fn, func() { answer(nil, nil) })
 		return nil, nil
 	}
-	p := c.Page
+	in.send(c.Page, held, fn, func() {})
+	return nil, nil
+}
+
+// send has fn give p an event, and calls done once that is over.
+func (in *input) send(p *content.Page, held content.Held, fn func(p *content.Page, focused *dom.Node) content.ClickResult, done func()) {
+	if h, ok := in.s.target.(Hands); ok {
+		h.Act(held, fn, done)
+		return
+	}
 	in.follow(p)
 	res := fn(p, in.focused)
 	if res.Blur {
@@ -97,7 +112,7 @@ func (in *input) act(c *Call, held content.Held, fn func(p *content.Page, focuse
 	if res.Navigate != "" && p.Leads(res.Navigate) {
 		in.s.target.Navigate(res.Navigate)
 	}
-	return nil, nil
+	done()
 }
 
 // follow takes the focus to where a script has put it.
@@ -160,7 +175,10 @@ func need(c *Call, names ...string) error {
 	return nil
 }
 
-func (in *input) mouse(c *Call) (any, error) {
+func (in *input) mouse(c *Call) (any, error) { return in.mouseAs(c, "") }
+
+// mouseAs is the mouse, or what scripts take for a pointer of that type.
+func (in *input) mouseAs(c *Call, pointer string) (any, error) {
 	var a struct {
 		Type      string
 		X, Y      float64
@@ -204,11 +222,15 @@ func (in *input) mouse(c *Call) (any, error) {
 	return in.act(c, held, func(p *content.Page, focused *dom.Node) (res content.ClickResult) {
 		_, _, left, top := p.Viewport()
 		x, y := a.X+left, a.Y+top
-		p.Held = held
+		p.Held, p.PointerType = held, pointer
+		defer func() { p.PointerType = "" }()
 		switch a.Type {
 		case "mouseMoved":
 			res.Changed = p.MouseMove(x, y)
 		case "mouseWheel":
+			if pointer != "" { // Chromium takes these the other way round
+				return wheel(p, x, y, -*a.DeltaX, -*a.DeltaY)
+			}
 			return wheel(p, x, y, *a.DeltaX, *a.DeltaY)
 		case "mousePressed":
 			if a.Button == "left" {

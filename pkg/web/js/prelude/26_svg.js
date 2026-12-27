@@ -937,7 +937,8 @@
       const how = getComputedStyle(all[chunk].el).textAnchor || "start", by = how === "middle" ? (x - all[chunk].x) / 2 : how === "end" ? x - all[chunk].x : 0;
       for (; chunk < all.length; chunk++) all[chunk].x -= by;
     };
-    for (const { el, put, text } of runs) {
+    for (const run of runs) {
+      const { el, put, text } = run;
       if (put.x !== undefined || put.y !== undefined) anchored();
       x = (put.x ?? x) + (put.dx ?? 0); y = (put.y ?? y) + (put.dy ?? 0);
       const s = getComputedStyle(el), size = parseFloat(s.fontSize) || 0;
@@ -950,8 +951,13 @@
         done += c;
         more += gap + (c === " " ? word : 0);
         const to = paper.measureText(done).width / scale + more;
-        all.push({ el, c, x: x + from, y: y + drop, base: y, w: to - from, up, down });
-        for (let i = 1; i < c.length; i++) all.push({ el, c: "", x: x + to, y: y + drop, base: y, w: 0, up, down });
+        all.push({ el, c, x: x + from, y: y + drop, base: y, w: to - from, up, down, run });
+        for (let i = 1; i < c.length; i++) all.push({ el, c: "", x: x + to, y: y + drop, base: y, w: 0, up, down, run });
+        from = to;
+      }
+      if (from && all.length) { // a piece is laid out in 64ths of a pixel of the screen
+        const to = Math.ceil(single(from * scale) * 64 - 1e-3) / 64 / scale;
+        all[all.length - 1].more = to - from;
         from = to;
       }
       x += from;
@@ -973,7 +979,7 @@
     }
     if (el instanceof SVGTextContentElement) {
       const l = lettersIn(el);
-      return l.length ? [Math.min(...l.map((c) => c.x)), Math.min(...l.map((c) => c.y - c.up)), Math.max(...l.map((c) => c.x + c.w)), Math.max(...l.map((c) => c.y + c.down))] : [0, 0, 0, 0];
+      return l.length ? [Math.min(...l.map((c) => c.x)), Math.min(...l.map((c) => c.y - c.up)), Math.max(...l.map((c) => c.x + c.w + (c.more || 0))), Math.max(...l.map((c) => c.y + c.down))] : [0, 0, 0, 0];
     }
     return inside(el);
   };
@@ -994,6 +1000,13 @@
 
   // __drawn is where a part of a drawing is shown, as x, y, w and h, with the
   // lines around it if all: null if it isn't, and undefined for what has a box.
+  // __words are the boxes of the text that el is, or of the pieces of the tspan, as x, y, w and h in its units.
+  _int.__words = (el) => {
+    if (!(el instanceof SVGTextContentElement) || !el.closest("text")) return [];
+    const l = lettersIn(el), pieces = [];
+    for (const c of l) { const last = pieces.at(-1); if (last && (el.localName === "text" || last.run === c.run)) last.push(c); else { pieces.push([c]); pieces.at(-1).run = c.run; } }
+    return pieces.map((p) => { const x = Math.min(...p.map((c) => c.x)), y = Math.min(...p.map((c) => c.y - c.up)); return [x, y, Math.max(...p.map((c) => c.x + c.w + (c.more || 0))) - x, Math.max(...p.map((c) => c.y + c.down)) - y]; });
+  };
   _int.__bbox = (el) => (el instanceof SVGGraphicsElement ? boxOf(el, true) : null);
   _int.__drawn = (el, all) => {
     if (el.localName === "svg" && !outer(el)) return undefined;
@@ -1140,11 +1153,11 @@
   const letterAt = (el, i, f) => { const l = lettersIn(el); if (i >>> 0 >= l.length) throw tooFar(f, i, l.length); return l[i >>> 0]; };
   method(SVGTextContentElement, {
     getNumberOfChars() { return lettersIn(this).length; },
-    getComputedTextLength() { return single(lettersIn(this).reduce((n, l) => n + l.w, 0)); },
+    getComputedTextLength() { return single(lettersIn(this).reduce((n, l) => n + l.w + (l.more || 0), 0)); },
     getSubStringLength(i, n) {
       const l = lettersIn(this);
       if (i >>> 0 >= l.length) throw tooFar("getSubStringLength", i, l.length);
-      return single(l.slice(i >>> 0, (i >>> 0) + (n >>> 0)).reduce((n, l) => n + l.w, 0));
+      return single(l.slice(i >>> 0, (i >>> 0) + (n >>> 0)).reduce((n, l) => n + l.w + (l.more || 0), 0));
     },
     getStartPositionOfChar(i) { const l = letterAt(this, i, "getStartPositionOfChar"); return new SVGPoint(K, single(l.x), single(l.base)); },
     getEndPositionOfChar(i) { const l = letterAt(this, i, "getEndPositionOfChar"); return new SVGPoint(K, single(l.x + l.w), single(l.base)); },

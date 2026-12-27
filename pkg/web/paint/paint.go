@@ -388,7 +388,7 @@ func (p painter) box(b *layout.Box) {
 
 // straight paints b as it is before it is turned.
 func (p painter) straight(b *layout.Box) {
-	cuts := !b.Anon && b.Style != nil && b.Style.Overflow == "hidden" && (b.Node == nil || b.Node.Tag != "html" && b.Node.Tag != "body")
+	cuts := b.Style != nil && b.Style.Overflow == "hidden" && b.Clips()
 	if b.Caption != [2]float64{} { // the background and the border are those of the table without its captions
 		grid := *b
 		grid.Y += b.Caption[0]

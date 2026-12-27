@@ -392,6 +392,40 @@ func TestTargetRequests(t *testing.T) {
 	}
 }
 
+// So are their web sockets, and those of a worker without a session in the page's.
+func TestTargetSockets(t *testing.T) {
+	socket := newSocketSite(t)
+	open := fmt.Sprintf("s = new WebSocket(%q + location.search); s.onopen = () => s.send(location.search); s.onmessage = () => s.close()", "ws"+strings.TrimPrefix(socket.at, "http")+"/s")
+	far := strings.Replace(site(t, map[string]string{"/": "<script>" + open + "</script>"}), "127.0.0.1", "localhost", 1)
+	at := site(t, map[string]string{"/": "<title>One</title><div id=d></div><script>1</script>", "/w.js": open})
+	c := connectTargets(t, newTab(t, at+"/"))
+	c.call("", "Network.enable", "")
+	c.eval("v = new Worker('/w.js?alone'); 0")
+	created := func(name, session string) {
+		t.Helper()
+		m := c.take("socket of "+name, func(m targetMessage) bool {
+			return m.Method == "Network.webSocketCreated" && strings.Contains(string(m.Params), "?"+name)
+		})
+		if m.SessionID != session {
+			t.Errorf("the socket of %s is told in session %q, not %q", name, m.SessionID, session)
+		}
+	}
+	created("alone", "")
+	c.eval("v.terminate(); 0")
+	c.call("", "Target.setAutoAttach", attachAll)
+	c.eval(fmt.Sprintf("w = new Worker('/w.js?worker'); d.innerHTML = '<iframe width=200 height=100 src=\"%s/?frame\"></iframe>'; 0", far))
+	w, f := c.attached("", "worker"), c.attached("", "iframe")
+	for strings.HasSuffix(w.Info.URL, "?alone") { // it may not have ended yet
+		w = c.attached("", "worker")
+	}
+	for _, s := range []string{w.SessionID, f.SessionID} {
+		c.call(s, "Network.enable", "")
+		c.call(s, "Runtime.runIfWaitingForDebugger", "")
+	}
+	created("worker", w.SessionID)
+	created("frame", f.SessionID)
+}
+
 // What a worker says and what is evaluated there belong to the worker's session.
 func TestTargetConsole(t *testing.T) {
 	at := site(t, map[string]string{"/": `<title>One</title><script>1</script>`, "/w.js": `here = 41; console.log("in worker", {a: 1})`})

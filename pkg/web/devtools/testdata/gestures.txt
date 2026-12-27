@@ -1,0 +1,145 @@
+=== synthesizeTapGesture {"x":10,"y":10}
+pointerdown b touch d0 10,10
+touchstart b 1/1 d0 10,10
+pointerup b touch
+touchend b 0/1
+scroll 0,0 scale false
+=== synthesizeTapGesture {"x":10,"y":10,"tapCount":2,"duration":20}
+pointerdown b touch d0 10,10
+touchstart b 1/1 d0 10,10
+pointerup b touch
+touchend b 0/1
+pointerdown b touch d0 10,10
+touchstart b 1/1 d0 10,10
+pointerup b touch
+touchend b 0/1
+scroll 0,0 scale false
+=== synthesizeTapGesture {"x":10,"y":10,"gestureSourceType":"mouse"}
+pointerdown b mouse d0 10,10
+mousedown b  d1 10,10
+pointerup b mouse
+mouseup b 
+click b mouse d1 10,10
+scroll 0,0 scale false
+=== synthesizeTapGesture {"x":10,"y":10,"duration":0,"gestureSourceType":"touch"}
+pointerdown b touch d0 10,10
+touchstart b 1/1 d0 10,10
+pointerup b touch
+touchend b 0/1
+scroll 0,0 scale false
+=== synthesizeTapGesture {"x":10,"y":10,"tapCount":0}
+
+scroll 0,0 scale false
+=== synthesizeScrollGesture {"x":50,"y":400,"yDistance":-200,"gestureSourceType":"touch"}
+pointerdown v touch d0 50,400
+touchstart v 1/1 d0 50,400
+pointermove v touch
+pointerup v touch
+touchend v 0/1
+scroll 0,0 scale false
+=== synthesizeScrollGesture {"x":50,"y":400,"yDistance":-200,"gestureSourceType":"mouse"}
+wheel v 
+scroll 0,200 scale false
+=== synthesizeScrollGesture {"x":50,"y":400,"yDistance":-200}
+wheel v 
+scroll 0,200 scale false
+=== synthesizeScrollGesture {"x":50,"y":400,"yDistance":-100,"yOverscroll":-40,"gestureSourceType":"touch"}
+pointerdown v touch d0 50,400
+touchstart v 1/1 d0 50,400
+pointermove v touch
+pointerup v touch
+touchend v 0/1
+scroll 0,0 scale false
+=== synthesizeScrollGesture {"x":50,"y":400,"yDistance":-50,"repeatCount":2,"repeatDelayMs":10,"speed":2000,"gestureSourceType":"mouse"}
+wheel v 
+scroll 0,150 scale false
+=== synthesizeScrollGesture {"x":50,"y":400}
+
+scroll 0,0 scale false
+=== synthesizePinchGesture {"x":50,"y":300,"scaleFactor":1}
+
+scroll 0,0 scale false
+=== emulateTouchFromMouseEvent {"type":"mousePressed","x":10,"y":10,"button":"left","clickCount":1}
+pointerdown b touch d0 10,10
+mousedown b  d1 10,10
+scroll 0,0 scale false
+=== emulateTouchFromMouseEvent {"type":"mouseReleased","x":10,"y":10,"button":"left","clickCount":1}
+pointerup b touch
+mouseup b 
+click b touch d1 10,10
+scroll 0,0 scale false
+=== emulateTouchFromMouseEvent {"type":"mouseMoved","x":50,"y":200,"button":"none"}
+pointermove v touch
+mousemove v 
+scroll 0,0 scale false
+=== emulateTouchFromMouseEvent {"type":"mouseWheel","x":50,"y":200,"button":"none","deltaX":0,"deltaY":-50}
+wheel v 
+scroll 0,50 scale false
+=== synthesizeTapGesture {"x":10}
+error: Invalid parameters
+
+scroll 0,0 scale false
+=== synthesizeTapGesture {"x":10,"y":10,"duration":-1}
+error: Duration must be non-negative
+
+scroll 0,0 scale false
+=== synthesizeTapGesture {"x":10,"y":10,"tapCount":-1}
+error: Tap count must be non-negative
+
+scroll 0,0 scale false
+=== synthesizeTapGesture {"x":-10,"y":10}
+error: Position out of bounds
+
+scroll 0,0 scale false
+=== synthesizeTapGesture {"x":10,"y":10,"gestureSourceType":"pen"}
+error: Unknown gestureSourceType
+
+scroll 0,0 scale false
+=== synthesizeScrollGesture {"x":99999,"y":10}
+error: Position out of bounds
+
+scroll 0,0 scale false
+=== synthesizeScrollGesture {"x":10,"y":10,"speed":0}
+error: Speed must be positive
+
+scroll 0,0 scale false
+=== synthesizeScrollGesture {"x":10,"y":10,"repeatCount":-1}
+error: Repeat count must be non-negative
+
+scroll 0,0 scale false
+=== synthesizeScrollGesture {"x":10,"y":10,"repeatDelayMs":-1}
+error: Repeat delay must be non-negative
+
+scroll 0,0 scale false
+=== synthesizeScrollGesture {"x":10,"y":10,"yDistance":1e300}
+error: Invalid scroll distance
+
+scroll 0,0 scale false
+=== synthesizeScrollGesture {"x":10,"y":10,"gestureSourceType":"pen"}
+error: Unknown gestureSourceType
+
+scroll 0,0 scale false
+=== synthesizePinchGesture {"x":10,"y":10,"scaleFactor":0}
+error: scaleFactor must be between 0.001 and 1000
+
+scroll 0,0 scale false
+=== synthesizePinchGesture {"x":10,"y":10,"scaleFactor":2,"relativeSpeed":0}
+error: relativeSpeed must be between 1 and 1000000
+
+scroll 0,0 scale false
+=== synthesizePinchGesture {"x":-1,"y":10,"scaleFactor":2}
+error: Position out of bounds
+
+scroll 0,0 scale false
+=== emulateTouchFromMouseEvent {"type":"mouse","x":10,"y":10,"button":"left"}
+error: Unexpected event type 'mouse'
+
+scroll 0,0 scale false
+=== emulateTouchFromMouseEvent {"type":"mousePressed","x":10,"y":10,"button":"x"}
+error: Invalid mouse button
+
+scroll 0,0 scale false
+=== emulateTouchFromMouseEvent {"type":"mouseWheel","x":10,"y":10,"button":"none"}
+error: 'deltaX' and 'deltaY' are expected for mouseWheel event
+
+scroll 0,0 scale false

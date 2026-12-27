@@ -47,3 +47,16 @@ func TestFlexSVGShrinks(t *testing.T) {
 <div class=o style="flex-direction:column;height:20px"><s style="flex-basis:16px"></s><svg id=j viewBox="0 0 24 24" width=24 height=24></svg></div>`, `[..."abcdefghij"].map(i=>{const x=document.getElementById(i).getBoundingClientRect();return i+" "+[x.width,x.height].map(v=>Math.round(v*2)/2).join("x")}).join("; ")`,
 		"a 4x24; b 10x10; c 4x24; d 4x24; e 4x2; f 6x30; g 24x24; h 4x16; i 4x4; j 24x4")
 }
+
+// Only what could scroll gets smaller than what is in it, not what overflow: clip cuts
+// off, as it does pictures in Chromium's own style sheet. The sizes are Chromium 162's.
+func TestFlexItemsThatClip(t *testing.T) {
+	placesIn(t, `<!doctype html><style>body{margin:0;width:400px}.r{display:flex;width:12px}.c{display:flex;flex-direction:column;height:12px}.g{display:grid;width:12px;grid-template-columns:1fr}.h{display:grid;height:12px;grid-template-rows:1fr}i{display:block;width:24px;height:24px}.k{overflow:clip}.s{overflow:hidden}</style>
+<div class=r><canvas id=a width=24 height=24></canvas></div>
+<div class=r><div id=c class=k><i></i></div></div><div class=c><div id=d class=k><i></i></div></div>
+<div class=r><div id=e class=s><i></i></div></div><div class=c><div id=f class=s><i></i></div></div>
+<div class=g><div id=g class=k><i></i></div></div><div class=h><div id=h class=k><i></i></div></div>
+<div class=g><div id=j class=s><i></i></div></div><div class=h><div id=k class=s><i></i></div></div>`,
+		`[..."acdefghjk"].map(i=>{const r=document.getElementById(i).getBoundingClientRect();return i+" "+r.width+"x"+r.height}).join("; ")`,
+		"a 24x24; c 24x24; d 400x24; e 12x24; f 400x12; g 24x24; h 400x24; j 12x24; k 400x12")
+}
