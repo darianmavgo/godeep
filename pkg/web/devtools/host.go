@@ -45,6 +45,9 @@ type Window struct {
 	Menu     func(x, y float64, items []MenuItem)
 	Inspects func(address string) // the page inspected, for the title "DevTools - ADDRESS"
 	Loaded   func()               // the frontend can be shown
+	// Live, if not nil, gets the frontend while its page still loads, as
+	// content.Options.OnLive.
+	Live func(*Frontend) func(do func()) bool
 	// Save writes a file, for which the frontend has a name of its own or an address. ask
 	// has the person say where it goes though they have said it before. done is told its
 	// path, "" if they changed their mind. Append adds to one that was saved, and SaveEnd
@@ -171,6 +174,9 @@ func Open(ctx context.Context, opt content.Options, t Target, win Window, panel 
 	opt.Fetcher = own
 	opt.WallClock = true
 	opt.Prepare = f.prepare
+	if win.Live != nil {
+		opt.OnLive = func(*content.Page) func(func()) bool { return win.Live(f) }
+	}
 	f.Session = NewTabSession(t, func(m []byte) { f.protocol(m) })
 	q := url.Values{"targetType": {"tab"}, "can_dock": {fmt.Sprint(win.SetDocked != nil)}}
 	if panel != "" {
@@ -181,6 +187,8 @@ func Open(ctx context.Context, opt content.Options, t Target, win Window, panel 
 		f.Session.Close()
 		return nil, err
 	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.Page = p
 	return f, nil
 }
