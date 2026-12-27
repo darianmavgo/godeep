@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"gioui.org/io/key"
@@ -27,6 +28,7 @@ import (
 	"godeep/kernel/proc"
 	"godeep/kernel/style"
 	"godeep/kernel/vfs"
+	"godeep/kernel/wm"
 	"godeep/pkg/panel"
 	"godeep/pkg/settings"
 )
@@ -651,18 +653,69 @@ type searchHit struct {
 
 // searchApp is the Spotlight window.
 type searchApp struct {
-	dk    *desktop
-	ctx   context.Context
-	th    *material.Theme
-	close func()
-	field widget.Editor
-	asked string
-	hits  []searchHit
-	rows  []widget.Clickable
-	sel   int
-	list  widget.List
-	begun bool
-	note  string
+	dk        *desktop
+	ctx       context.Context
+	th        *material.Theme
+	close     func()
+	field     widget.Editor
+	asked     string
+	localHits []searchHit
+	hits      []searchHit
+	rows      []widget.Clickable
+	sel       int
+	list      widget.List
+	begun     bool
+	note      string
+
+	// Async background search state (enabled when opened on a live desktop so
+	// typing never blocks the Gio UI loop on SQLite, VFS, or WM locks).
+	async        bool
+	gen          uint64
+	req          chan struct{}
+	wake         chan struct{}
+	workerCancel context.CancelFunc
+
+	mu          sync.Mutex
+	wantGen     uint64
+	wantQ       string
+	cancelQuery context.CancelFunc
+	gotGen      uint64
+	gotSQL      bool
+	gotHits     []searchHit
+	gotReady    bool
+	cachedWins  []wm.WindowState
+}
+
+func newSearchApp(dk *desktop, th *material.Theme, closeFn func()) *searchApp {
+	ctx := dk.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	a := &searchApp{
+		dk:    dk,
+		ctx:   ctx,
+		th:    th,
+		close: closeFn,
+		req:   make(chan struct{}, 1),
+		wake:  make(chan struct{}, 1),
+	}
+	a.field.SingleLine = true
+	a.list.Axis = layout.Vertical
+	if dk != nil && dk.parent != nil {
+		wctx, cancel := context.WithCancel(ctx)
+		a.workerCancel = cancel
+		if dk.parent.Go(func(pctx context.Context) {
+			goCtx, stop := context.WithCancel(pctx)
+			defer stop()
+			context.AfterFunc(wctx, stop)
+			a.searchWorker(goCtx)
+		}) {
+			a.async = true
+		} else {
+			cancel()
+		}
+	}
+	return a
 }
 
 // openSearch opens the search field, or closes it if it is open.
@@ -672,21 +725,282 @@ func (dk *desktop) openSearch(ctx context.Context) {
 		return
 	}
 	_ = dk.openGioSized(searchTitle, image.Pt(640, 420), func(th *material.Theme, close func()) GioApp {
-		a := &searchApp{dk: dk, ctx: dk.ctx, th: th, close: close}
-		a.field.SingleLine = true
-		a.list.Axis = layout.Vertical
-		return a
+		return newSearchApp(dk, th, close)
 	})
 }
 
 const searchTitle = "Search"
 
-func (a *searchApp) Closed() {}
+func (a *searchApp) Wake() <-chan struct{} { return a.wake }
+
+func (a *searchApp) poke() {
+	if a.wake == nil {
+		return
+	}
+	select {
+	case a.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (a *searchApp) Closed() {
+	a.mu.Lock()
+	cancelQ := a.cancelQuery
+	a.cancelQuery = nil
+	a.mu.Unlock()
+	if cancelQ != nil {
+		cancelQ()
+	}
+	if a.workerCancel != nil {
+		a.workerCancel()
+	}
+}
 
 func (a *searchApp) find(q string) {
-	a.asked, a.sel, a.hits = q, 0, nil
+	a.asked, a.sel = q, 0
+	trimmed := strings.TrimSpace(q)
+	if !a.async {
+		a.findSync(trimmed)
+		return
+	}
+	a.gen++
+	gen := a.gen
+	if trimmed == "" {
+		a.localHits, a.hits, a.rows = nil, nil, nil
+		a.enqueueAsync(gen, "")
+		return
+	}
+	// Instant local hits (math, unit conversion, actions, apps, cached open
+	// windows) never touch SQLite, VFS, or the WM actor goroutine.
+	a.localHits = a.findLocal(trimmed)
+	a.hits = append([]searchHit(nil), a.localHits...)
+	a.rows = make([]widget.Clickable, len(a.hits))
+	a.enqueueAsync(gen, trimmed)
+}
+
+func (a *searchApp) enqueueAsync(gen uint64, q string) {
+	a.mu.Lock()
+	a.wantGen = gen
+	a.wantQ = q
+	a.gotReady = false
+	cancelPrev := a.cancelQuery
+	a.mu.Unlock()
+	if cancelPrev != nil {
+		cancelPrev()
+	}
+	select {
+	case a.req <- struct{}{}:
+	default:
+	}
+}
+
+func (a *searchApp) drainAsync() {
+	if !a.async {
+		return
+	}
+	a.mu.Lock()
+	if !a.gotReady {
+		a.mu.Unlock()
+		return
+	}
+	gen, isSQL, extra := a.gotGen, a.gotSQL, a.gotHits
+	a.gotReady = false
+	a.gotHits = nil
+	a.mu.Unlock()
+	if gen != a.gen {
+		return
+	}
+	if isSQL {
+		a.hits = extra
+	} else {
+		merged := make([]searchHit, 0, len(a.localHits)+len(extra))
+		merged = append(merged, a.localHits...)
+		merged = append(merged, extra...)
+		a.hits = merged
+	}
+	if a.sel >= len(a.hits) {
+		a.sel = max(0, len(a.hits)-1)
+	}
+	a.rows = make([]widget.Clickable, len(a.hits))
+}
+
+func (a *searchApp) findLocal(q string) []searchHit {
+	var hits []searchHit
+	if strings.HasPrefix(q, "=") {
+		low := strings.ToLower(strings.TrimSpace(q[1:]))
+		if strings.HasPrefix(low, "select ") || strings.HasPrefix(low, "select\t") {
+			return nil
+		}
+	}
+	if ans, det, ok := convertQuery(q, deskNow(a.dk.env)); ok {
+		hits = append(hits, searchHit{kind: "Convert", title: ans, detail: det, copyVal: ans, open: func() {
+			_ = copyClipboard(a.ctx, a.dk.env, "", []byte(ans))
+		}})
+	}
+	if v, ok := calc(q); ok {
+		s := strconv.FormatFloat(v, 'g', 12, 64)
+		hits = append(hits, searchHit{kind: "=", title: s, detail: "Return copies it", copyVal: s, open: func() {
+			_ = copyClipboard(a.ctx, a.dk.env, "", []byte(s))
+		}})
+	}
+	for _, act := range matchOmniActions(q) {
+		act := act
+		hits = append(hits, searchHit{kind: act.kind, title: act.title, detail: act.detail, open: func() { act.run(a.ctx, a.dk) }})
+	}
+	a.mu.Lock()
+	wins := a.cachedWins
+	a.mu.Unlock()
+	if len(wins) > 0 {
+		ql := strings.ToLower(q)
+		for i := len(wins) - 1; i >= 0; i-- {
+			w := wins[i]
+			if w.Title == "" || w.Title == searchTitle || w.Window == nil {
+				continue
+			}
+			if strings.Contains(strings.ToLower(w.Title), ql) {
+				win := w.Window
+				hits = append(hits, searchHit{kind: "Window", title: w.Title, detail: appName(w.Title) + " · switch to window", open: func() {
+					_ = win.Raise(a.ctx)
+				}})
+			}
+		}
+	}
+	for _, i := range matchApps(q) {
+		app := menuApps[i]
+		hits = append(hits, searchHit{kind: "App", title: app.name, detail: app.label, open: func() { app.open(a.ctx, a.dk) }})
+	}
+	return hits
+}
+
+func (a *searchApp) findDB(ctx context.Context, st *settings.Store, vols []string, q string) (hits []searchHit, isSQL bool) {
+	if title, detail, ok := evalSearchSQL(ctx, st, q); ok {
+		val := title
+		return []searchHit{{kind: "SQL", title: title, detail: detail, copyVal: val, open: func() {
+			if val != "" && val != "SQL error" && val != "(0 rows)" {
+				_ = copyClipboard(a.ctx, a.dk.env, "", []byte(val))
+			}
+		}}}, true
+	}
+	if st == nil || ctx.Err() != nil {
+		return nil, false
+	}
+	if allNotes, err := loadNotes(ctx, a.dk.env); err == nil {
+		for _, n := range searchNotes(allNotes, q) {
+			hits = append(hits, searchHit{kind: "Note", title: n.Title, detail: singleLinePreview(n.Body, 48), copyVal: n.Body, open: func() { a.dk.openNotes(a.ctx) }})
+		}
+	}
+	if ctx.Err() != nil {
+		return nil, false
+	}
+	for _, wh := range searchWebHits(ctx, st, q, 12) {
+		wh := wh
+		hits = append(hits, searchHit{kind: wh.Kind, title: wh.Title, detail: wh.URL, copyVal: wh.URL, open: func() { a.dk.openGomium(a.ctx, wh.URL) }})
+	}
+	if ctx.Err() != nil {
+		return nil, false
+	}
+	all, err := st.SearchFiles(ctx, q, 160)
+	if err != nil || ctx.Err() != nil {
+		return hits, false
+	}
+	count := 0
+	for _, f := range all {
+		if count >= 40 {
+			break
+		}
+		if !slices.Contains(vols, f.Volume) {
+			continue
+		}
+		count++
+		p := vfs.FormatPath(f.Volume, f.Path)
+		kind := "File"
+		if f.Dir {
+			kind = "Folder"
+		}
+		hits = append(hits, searchHit{kind: kind, title: path.Base(p), detail: path.Dir(p), copyVal: p, reveal: path.Dir(p), open: func() { a.dk.openPath(a.ctx, p, f.Dir) }})
+	}
+	return hits, false
+}
+
+func (a *searchApp) searchWorker(ctx context.Context) {
+	// Snapshot open windows and indexed volumes once off the UI goroutine.
+	if a.dk != nil && a.dk.m != nil {
+		wctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+		if ws, err := a.dk.m.Inspect(wctx); err == nil {
+			a.mu.Lock()
+			a.cachedWins = ws.Windows
+			a.mu.Unlock()
+			a.poke()
+		}
+		cancel()
+	}
+	vols := indexedVolumes(ctx, a.dk.env)
+	st, _ := godeepDB(ctx, a.dk.env)
+
+	const debounce = 35 * time.Millisecond
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-a.req:
+		}
+		// Coalesce rapid keystrokes so typing a word doesn't pile up SQLite scans.
+		timer := time.NewTimer(debounce)
+	coalesce:
+		for {
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-a.req:
+				if !timer.Stop() {
+					select {
+					case <-timer.C:
+					default:
+					}
+				}
+				timer.Reset(debounce)
+			case <-timer.C:
+				break coalesce
+			}
+		}
+		a.mu.Lock()
+		gen, q := a.wantGen, a.wantQ
+		a.mu.Unlock()
+		if q == "" {
+			continue
+		}
+		qctx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+		a.mu.Lock()
+		a.cancelQuery = cancel
+		a.mu.Unlock()
+
+		if st == nil {
+			st, _ = godeepDB(qctx, a.dk.env)
+		}
+		extra, isSQL := a.findDB(qctx, st, vols, q)
+
+		a.mu.Lock()
+		if a.wantGen == gen && qctx.Err() == nil {
+			a.gotGen = gen
+			a.gotSQL = isSQL
+			a.gotHits = extra
+			a.gotReady = true
+			a.cancelQuery = nil
+			a.mu.Unlock()
+			cancel()
+			a.poke()
+		} else {
+			a.cancelQuery = nil
+			a.mu.Unlock()
+			cancel()
+		}
+	}
+}
+
+func (a *searchApp) findSync(q string) {
+	a.hits = nil
 	defer func() { a.rows = make([]widget.Clickable, len(a.hits)) }()
-	q = strings.TrimSpace(q)
 	if q == "" {
 		return
 	}
@@ -700,66 +1014,19 @@ func (a *searchApp) find(q string) {
 		}})
 		return
 	}
-	if ans, det, ok := convertQuery(q, deskNow(a.dk.env)); ok {
-		a.hits = append(a.hits, searchHit{kind: "Convert", title: ans, detail: det, copyVal: ans, open: func() {
-			_ = copyClipboard(a.ctx, a.dk.env, "", []byte(ans))
-		}})
-	}
-	if v, ok := calc(q); ok {
-		s := strconv.FormatFloat(v, 'g', 12, 64)
-		a.hits = append(a.hits, searchHit{kind: "=", title: s, detail: "Return copies it", copyVal: s, open: func() {
-			_ = copyClipboard(a.ctx, a.dk.env, "", []byte(s))
-		}})
-	}
-	for _, act := range matchOmniActions(q) {
-		act := act
-		a.hits = append(a.hits, searchHit{kind: act.kind, title: act.title, detail: act.detail, open: func() { act.run(a.ctx, a.dk) }})
-	}
 	if a.dk != nil && a.dk.m != nil {
-		ql := strings.ToLower(q)
 		if ws, err := a.dk.m.Inspect(a.ctx); err == nil {
-			for i := len(ws.Windows) - 1; i >= 0; i-- {
-				w := ws.Windows[i]
-				if w.Title == "" || w.Title == searchTitle || w.Window == nil {
-					continue
-				}
-				if strings.Contains(strings.ToLower(w.Title), ql) {
-					win := w.Window
-					a.hits = append(a.hits, searchHit{kind: "Window", title: w.Title, detail: appName(w.Title) + " · switch to window", open: func() {
-						_ = win.Raise(a.ctx)
-					}})
-				}
-			}
+			a.mu.Lock()
+			a.cachedWins = ws.Windows
+			a.mu.Unlock()
 		}
 	}
-	for _, i := range matchApps(q) {
-		app := menuApps[i]
-		a.hits = append(a.hits, searchHit{kind: "App", title: app.name, detail: app.label, open: func() { app.open(a.ctx, a.dk) }})
-	}
+	a.hits = a.findLocal(q)
 	if dbErr != nil || st == nil {
 		return
 	}
-	if allNotes, err := loadNotes(a.ctx, a.dk.env); err == nil {
-		for _, n := range searchNotes(allNotes, q) {
-			a.hits = append(a.hits, searchHit{kind: "Note", title: n.Title, detail: singleLinePreview(n.Body, 48), copyVal: n.Body, open: func() { a.dk.openNotes(a.ctx) }})
-		}
-	}
-	for _, wh := range searchWebHits(a.ctx, st, q, 12) {
-		wh := wh
-		a.hits = append(a.hits, searchHit{kind: wh.Kind, title: wh.Title, detail: wh.URL, copyVal: wh.URL, open: func() { a.dk.openGomium(a.ctx, wh.URL) }})
-	}
-	found, err := findFiles(a.ctx, a.dk.env, st, q, 40)
-	if err != nil {
-		return
-	}
-	for _, f := range found {
-		p := vfs.FormatPath(f.Volume, f.Path)
-		kind := "File"
-		if f.Dir {
-			kind = "Folder"
-		}
-		a.hits = append(a.hits, searchHit{kind: kind, title: path.Base(p), detail: path.Dir(p), copyVal: p, reveal: path.Dir(p), open: func() { a.dk.openPath(a.ctx, p, f.Dir) }})
-	}
+	extra, _ := a.findDB(a.ctx, st, indexedVolumes(a.ctx, a.dk.env), q)
+	a.hits = append(a.hits, extra...)
 }
 
 // matchApps are the menu's apps whose name or line has every word of q,
@@ -792,6 +1059,7 @@ func (a *searchApp) run(i int) {
 }
 
 func (a *searchApp) Frame(gtx layout.Context) {
+	a.drainAsync()
 	if !a.begun {
 		a.begun = true
 		gtx.Execute(key.FocusCmd{Tag: &a.field})
@@ -829,7 +1097,10 @@ func (a *searchApp) Frame(gtx layout.Context) {
 				}
 			}
 		case key.NameReturn, key.NameEnter:
-			a.find(a.field.Text())
+			if q := a.field.Text(); q != a.asked {
+				a.find(q)
+			}
+			a.drainAsync()
 			if e.Modifiers.Contain(key.ModCommand) && a.sel >= 0 && a.sel < len(a.hits) && a.hits[a.sel].reveal != "" {
 				dir := a.hits[a.sel].reveal
 				a.close()

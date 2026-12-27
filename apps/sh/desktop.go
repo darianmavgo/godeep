@@ -834,6 +834,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 	for range n {
 		dk.open(ctx)
 	}
+	dk.showFirstBootCommitNotes(ctx)
 	if started != nil {
 		started(dk)
 	}

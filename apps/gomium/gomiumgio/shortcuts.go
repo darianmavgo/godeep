@@ -7,6 +7,7 @@ import (
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/layout"
+	"gioui.org/op"
 
 	"godeep/pkg/web/devtools"
 )
@@ -81,7 +82,7 @@ const (
 )
 
 var macShortcuts = []keyCommand{
-	{cmdAddress, []chord{{cmd, "L"}}},
+	{cmdAddress, []chord{{cmd, "L"}, {key.ModSuper, "L"}}},
 	{cmdBookmark, []chord{{cmd, "D"}}},
 	{cmdBookmarkAll, []chord{{cmd | shift, "D"}}},
 	{cmdBookmarks, []chord{{cmd | alt, "B"}}},
@@ -122,7 +123,7 @@ var macShortcuts = []keyCommand{
 }
 
 var otherShortcuts = []keyCommand{
-	{cmdAddress, []chord{{ctrl, "L"}, {alt, "D"}}},
+	{cmdAddress, []chord{{ctrl, "L"}, {cmd, "L"}, {key.ModSuper, "L"}, {alt, "D"}}},
 	{cmdBookmark, []chord{{ctrl, "D"}}},
 	{cmdBookmarkAll, []chord{{ctrl | shift, "D"}}},
 	{cmdBookmarks, []chord{{ctrl | shift, "O"}}},
@@ -261,8 +262,16 @@ func (w *Tab) command(gtx layout.Context, do command) {
 	}
 	switch do {
 	case cmdAddress:
+		w.omni.focused = true
+		w.omni.focusAsked = true
+		w.omni.settleAll = true
+		if !w.omni.told {
+			w.omni.told = true
+			w.focusedBar()
+		}
 		gtx.Execute(key.FocusCmd{Tag: &w.bar})
 		w.bar.SetCaret(w.bar.Len(), 0)
+		gtx.Execute(op.InvalidateCmd{})
 	case cmdBookmark:
 		w.star()
 	case cmdBookmarkAll:

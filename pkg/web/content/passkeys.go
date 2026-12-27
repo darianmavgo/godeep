@@ -31,6 +31,7 @@ type PasskeyRequest struct {
 	Verification string   // the same
 	Attachment   string   // "platform", "cross-platform" or ""
 	Attestation  string
+	Mediation    string // "optional", "required", "conditional"
 	Signal       string // "unknown", "accepted" or "details"
 	Extensions   struct {
 		CredProps, HMACCreateSecret bool
@@ -59,12 +60,17 @@ type PasskeyAnswer struct {
 	Extensions            map[string]any `json:",omitempty"`
 }
 
-// passkeys holds them for a page and its frames.
+// passkeys holds them for a page and its frames: base is the browser's
+// platform authenticator (from Options.Authenticators), while of is an
+// optional DevTools virtual authenticator override set via SetAuthenticators.
 type passkeys struct {
-	of atomic.Pointer[Authenticators]
+	base atomic.Pointer[Authenticators]
+	of   atomic.Pointer[Authenticators]
 }
 
-// SetAuthenticators has a answer the page and its frames, or with nil nobody.
+// SetAuthenticators overrides the authenticators for the page and its frames
+// (used by DevTools WebAuthn.enable); passing nil clears the override and
+// restores the page's default platform authenticator, if any.
 func (p *Page) SetAuthenticators(a Authenticators) {
 	if a == nil {
 		p.passkeys.of.Store(nil)
@@ -76,6 +82,9 @@ func (p *Page) SetAuthenticators(a Authenticators) {
 // passkeyHost serves the scripts.
 func (p *Page) passkeyHost(a []any) any {
 	who := p.passkeys.of.Load()
+	if who == nil {
+		who = p.passkeys.base.Load()
+	}
 	if who == nil || !p.secure || p.opaque || len(a) != 2 {
 		return "none"
 	}

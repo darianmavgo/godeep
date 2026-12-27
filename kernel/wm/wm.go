@@ -2051,31 +2051,37 @@ func (m *Manager) drawFrame(w *Window, clip image.Rectangle) {
 	f := w.frame()
 	rad := w.radius()
 	in, inRad := w.inside()
-	if th.ShadowOff > 0 {
+	if th.ShadowOff > 0 && w.fullscreen != 2 {
 		s := f.Add(image.Pt(th.ShadowOff, th.ShadowOff))
-		// only the part not under the window itself
-		for _, part := range []image.Rectangle{
-			image.Rect(f.Max.X, s.Min.Y, s.Max.X, s.Max.Y),
-			image.Rect(s.Min.X, f.Max.Y, f.Max.X, s.Max.Y),
-		} {
-			gpu.Fill(m.screen, part.Intersect(clip), th.Shadow)
+		if rad > 0 {
+			m.fillRounded(s, s, clip, rad, th.Shadow)
+		} else {
+			// only the part not under the window itself
+			for _, part := range []image.Rectangle{
+				image.Rect(f.Max.X, s.Min.Y, s.Max.X, s.Max.Y),
+				image.Rect(s.Min.X, f.Max.Y, f.Max.X, s.Max.Y),
+			} {
+				gpu.Fill(m.screen, part.Intersect(clip), th.Shadow)
+			}
 		}
 	}
-	if focused && th.BorderFocus2.A != 0 {
-		if rad > 0 {
-			m.fillGradientRounded(f, clip, th.BorderFocus, th.BorderFocus2, rad)
+	if th.BorderW > 0 && w.fullscreen != 2 {
+		if focused && th.BorderFocus2.A != 0 {
+			if rad > 0 {
+				m.fillGradientRounded(f, clip, th.BorderFocus, th.BorderFocus2, rad)
+			} else {
+				m.fillGradientBorder(f, clip, th.BorderFocus, th.BorderFocus2)
+			}
 		} else {
-			m.fillGradientBorder(f, clip, th.BorderFocus, th.BorderFocus2)
-		}
-	} else {
-		border := th.BorderIdle
-		if focused {
-			border = th.BorderFocus
-		}
-		if rad > 0 {
-			m.fillRounded(f, f, clip, rad, border)
-		} else {
-			gpu.Fill(m.screen, f.Intersect(clip), border)
+			border := th.BorderIdle
+			if focused {
+				border = th.BorderFocus
+			}
+			if rad > 0 {
+				m.fillRounded(f, f, clip, rad, border)
+			} else {
+				gpu.Fill(m.screen, f.Intersect(clip), border)
+			}
 		}
 	}
 	if w.titleH() > 0 && w.fullscreen != 2 {

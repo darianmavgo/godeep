@@ -129,11 +129,19 @@
       return { authenticatorAttachment: f.authenticatorAttachment, clientExtensionResults: results(f.results, text), id: f.id, rawId: f.id, response, type: f.type };
     });
   }
-  const { isUserVerifyingPlatformAuthenticatorAvailable: usual } = PKC;
+  const { isUserVerifyingPlatformAuthenticatorAvailable: usual, isConditionalMediationAvailable: usualCMA, getClientCapabilities: usualCaps } = PKC;
   Object.defineProperty(PKC, "isUserVerifyingPlatformAuthenticatorAvailable", { value: { isUserVerifyingPlatformAuthenticatorAvailable() {
     const a = ask("uvpaa", {});
     return a ? Promise.resolve(a.State === "ok") : usual.call(PKC);
   } }.isUserVerifyingPlatformAuthenticatorAvailable, writable: true, enumerable: true, configurable: true });
+  Object.defineProperty(PKC, "isConditionalMediationAvailable", { value: { isConditionalMediationAvailable() {
+    const a = ask("cma", {});
+    return a ? Promise.resolve(a.State === "ok") : usualCMA.call(PKC);
+  } }.isConditionalMediationAvailable, writable: true, enumerable: true, configurable: true });
+  Object.defineProperty(PKC, "getClientCapabilities", { value: { getClientCapabilities() {
+    const a = ask("caps", {});
+    return a && a.State === "ok" && a.Extensions ? Promise.resolve({ ...a.Extensions }) : usualCaps.call(PKC);
+  } }.getClientCapabilities, writable: true, enumerable: true, configurable: true });
   const said = (C, what) => new TypeError("Failed to construct '" + C + "': " + what);
   // members reads a dictionary's in the order that WebIDL does: sorted.
   const members = (C, dict, o, list, needed) => {
@@ -247,12 +255,12 @@
         if (["identity", "otp", "digital"].some((t) => options?.[t])) return null; // none is kept
         throw new DOMException("No credential type was specified in the request.", "NotSupportedError");
       }
-      if (mediation === "conditional") throw new TypeError("Conditional mediation is not supported for this credential type");
+      if (mediation === "conditional" && ask("cma", {})?.State !== "ok") throw new TypeError("Conditional mediation is not supported for this credential type");
       if (mediation === "silent") throw new DOMException("Silent mediation is not supported for this credential type", "NotSupportedError");
       const rp = k.rpId === undefined ? undefined : String(k.rpId);
       ofThisSite(rp);
       mayAsk("get");
-      return passkey("get", { RP: rp ?? g.location.hostname, Credentials: ids(k.allowCredentials), Verification: String(k.userVerification ?? "preferred") }, k, signal);
+      return passkey("get", { RP: rp ?? g.location.hostname, Credentials: ids(k.allowCredentials), Verification: String(k.userVerification ?? "preferred"), Mediation: String(mediation ?? "optional") }, k, signal);
     },
     async create(options = {}) {
       const { publicKey: k, signal, password, federated } = options ?? {};

@@ -216,6 +216,9 @@ func vault(db *sqlite3.Conn) ([]byte, error) {
 			return nil, err
 		}
 	}
+	if err := reencryptPasskeys(db, old, key); err != nil {
+		return nil, err
+	}
 	for _, k := range keys {
 		if k.id != 0 {
 			err = eachRow(db, `DELETE FROM web_vault_keys WHERE id = ?`, nil, k.id)

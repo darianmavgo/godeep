@@ -744,12 +744,14 @@ func (p *Page) loadPicture(n *dom.Node, arrived, quiet bool) {
 		}
 	}
 	if p.loadsLater(n, src) {
+		p.setBroken(n, false)
 		if p.picture(n) != nil {
 			p.dropPicture(n) // of the address before
 			p.boxDirty, p.frameDirty = true, true
 		}
 		return
 	}
+	p.setBroken(n, false)
 	hold := !p.loaded && !isLazy(n)
 	if hold {
 		p.holdPicture(1)
@@ -760,6 +762,7 @@ func (p *Page) loadPicture(n *dom.Node, arrived, quiet bool) {
 	if img := p.atHand(j); img != nil { // the script sees it at once; load comes later
 		delete(p.imageEvents.changing, key)
 		delete(p.broken, key)
+		p.setBroken(n, false)
 		p.restartPicture(img)
 		p.setPicture(n, img)
 		p.boxDirty, p.frameDirty = true, true

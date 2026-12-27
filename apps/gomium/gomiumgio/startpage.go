@@ -321,13 +321,17 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 	}
 	if isPasswords(pageURL) {
 		var (
-			all   []settings.WebLogin
-			never []string
-			err   error
+			all      []settings.WebLogin
+			passkeys []settings.WebPasskey
+			never    []string
+			err      error
 		)
 		if st != nil {
 			if all, err = st.WebLoginList(ctx); err == nil {
 				never, err = st.WebLoginNevers(ctx)
+			}
+			if err == nil {
+				passkeys, err = st.WebPasskeyList(ctx)
 			}
 			if err == nil && strings.HasPrefix(pageURL, passwordsOf) && !(f.Automated != nil && f.Automated(time.Now())) {
 				// Their notes show; their passwords don't leave this function.
@@ -343,7 +347,7 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 				return nil, 0, err
 			}
 		}
-		markup = passwordsPageHTML(pageURL, all, never, f.Mode(), light)
+		markup = passwordsPageHTML(pageURL, all, passkeys, never, f.Mode(), light)
 	}
 	if isSitePage(pageURL) {
 		told, err := sites(ctx)
