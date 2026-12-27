@@ -129,7 +129,7 @@ type Sent struct {
 // Again is the request as the page made it, to be made once more.
 func (s *Sent) Again() Request {
 	r := s.asked
-	r.Header, r.OnHead, r.OnBody, r.Begun = r.Header.Clone(), nil, nil, time.Time{}
+	r.Header, r.OnHead, r.OnBody, r.Named, r.Begun = r.Header.Clone(), nil, nil, nil, time.Time{}
 	return r
 }
 
@@ -204,6 +204,12 @@ func WithWatch(ctx context.Context, w *Watch) context.Context {
 	return trace.With(ctx, &w.Trace)
 }
 
+// WithWatchOf is ctx with the requests made with it told to who is told of those of from.
+func WithWatchOf(ctx, from context.Context) context.Context {
+	w, _ := from.Value(watchKey{}).(*Watch)
+	return WithWatch(ctx, w)
+}
+
 // Watching reports whether somebody listens to what is requested with ctx.
 func Watching(ctx context.Context) bool {
 	w, _ := ctx.Value(watchKey{}).(*Watch)
@@ -261,8 +267,11 @@ func (f *Fetcher) watch(ctx context.Context, r Request) *watched {
 	if page, _, ok := TopLevel(ctx); ok && page != nil {
 		t.page = page.String()
 	}
-	if t.kind() == "document" {
+	if t.kind() == "document" || forRule(r.Priority) {
 		t.document, t.page = t.id, r.URL
+	}
+	if r.Named != nil {
+		r.Named(t.id)
 	}
 	return t
 }
@@ -275,6 +284,8 @@ func watchedOf(ctx context.Context) *watched {
 func (t *watched) kind() string {
 	mode, dest := strings.ToLower(strings.TrimSpace(t.r.Mode)), strings.ToLower(strings.TrimSpace(t.r.Dest))
 	switch {
+	case forRule(t.r.Priority):
+		return "prefetch"
 	case t.r.XHR:
 		return "xhr"
 	case dest == "" && (mode == "" || mode == "navigate"):
@@ -331,7 +342,11 @@ func (t *watched) step(method, address string, h http.Header) *Sent {
 	if method == "" {
 		method = http.MethodGet
 	}
-	return &Sent{ID: t.id, Document: t.document, Page: t.page, Kind: t.kind(), Method: method, URL: address, Header: h, Body: t.r.Body,
+	page := t.page
+	if forRule(t.r.Priority) {
+		page = address
+	}
+	return &Sent{ID: t.id, Document: t.document, Page: page, Kind: t.kind(), Method: method, URL: address, Header: h, Body: t.r.Body,
 		From: t.r.Referrer, By: t.r.By, Priority: t.r.Priority, At: time.Now(), Gesture: t.kind() == "document" && !t.r.Unasked, asked: t.r}
 }
 
