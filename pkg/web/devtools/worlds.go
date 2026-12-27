@@ -26,7 +26,10 @@ import (
 var worldScript string
 
 // apart is a script that every new document runs in a world of its own.
-type apart struct{ source, world string }
+type apart struct {
+	source, world string
+	api           bool // with the functions of the console
+}
 
 // binding is a function that scripts have to tell the client something.
 type binding struct {
@@ -121,7 +124,12 @@ func (r *scripts) runApart(a apart) error {
 		return err
 	}
 	var failed error
-	err = w.do(false, 0, func(ctx context.Context) { _, _, failed = w.run(ctx, a.source, false) }, func() {
+	err = w.do(false, 0, func(ctx context.Context) {
+		if a.api {
+			defer r.lend(ctx, w)()
+		}
+		_, _, failed = w.run(ctx, a.source, false)
+	}, func() {
 		if failed != nil {
 			if _, d, err := w.thrown(failed, ""); err == nil && r.on {
 				r.s.Event("Runtime.exceptionThrown", map[string]any{"timestamp": ms(time.Now()), "exceptionDetails": d})
@@ -133,8 +141,8 @@ func (r *scripts) runApart(a apart) error {
 
 // addApart has new documents run a script in a world of its own, and with now the one
 // shown too. It returns what ends that.
-func (r *scripts) addApart(source, world string, now bool) (stop func(), err error) {
-	a := &apart{source, world}
+func (r *scripts) addApart(in apart, now bool) (stop func(), err error) {
+	a := &in
 	r.aparts = append(r.aparts, a)
 	if now && r.s.page != nil {
 		err = r.runApart(*a)

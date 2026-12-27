@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1314 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
+1315 capabilities of 176 drivers and subsystems: 287 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1591,6 +1591,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Panels beside Chromium's | 2026-12-27 06:05 | n/a | n/a | TestToolsBeside shows nine panels for four pages in Gomium's tools and in those of Chromium 162, and writes the text and a picture of each, to compare. What differs goes to the owners of the panels. |
 | Performance (Tracing) | 2026-12-27 05:37 |  |  | Recordings now have the functions that ran: Record and reload in Chromium's own panel draws the flame chart with their names, tested without the window. A recording has scripts, timers, events, input timing, style, layout, painting, frames, screenshots, network, user timing, paint timing, memory graph. Chromium 162's own trace model reads our recording of a page and finds the same requests, long task, interactions, marks and metrics as in its own. The live numbers (LCP with its element, CLS) show in the panel. Left: PrePaint and Layerize (Gomium has no such steps), garbage collections, recordings as a stream; not seen in the window yet |
 | Prefetches in Network | 2026-12-27 05:28 | n/a | n/a | Prefetches of links and of speculation rules are told as Chromium 162 tells them, event for event (TestNetworkLike). |
+| Recorder | 2026-12-27 07:22 | n/a |  | Records clicks, typing and page changes with Chromium 162's steps and selectors. The console has getAccessibleName and getAccessibleRole, its functions reach isolated worlds, and Page.bringToFront and Emulation.setAutomationOverride answer. Replay and clicks in frames need DOM.resolveNode and the worlds of frames. |
 | Security domain | 2026-12-25 09:51 |  |  | Security panel: the state of the page and its certificate are told as Chromium 162 told them for the same local pages, with TLS 1.3, TLS 1.2 and a certificate that nobody vouches for. No program can turn certificate checks off: such commands are refused. Left: mixed content that was only shown, and what the connection was when it ended at its certificate. |
 | Security of a frame | 2026-12-27 03:54 | n/a |  | Opener, embedder and content security policies, permissions policy, secure context and isolation of the page as in Chromium 162. Left: frames inside the page. |
 | Service workers | 2026-12-25 11:01 | n/a |  | The ServiceWorker domain: registrations, versions, running state, errors, start, stop, update, skip waiting, unregister, update on reload, push, sync and periodic sync, in the order in which a plain Chromium 162 tells of them on a local page (seen 2026-12-25). Small numbers for registrations and versions, kept in godeep.db. Left: the clients' lines need Target.getTargetInfo, Offline and Bypass for network are the Network domain's |

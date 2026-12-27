@@ -301,6 +301,11 @@ func TestEmulatedSwitches(t *testing.T) {
 	c.must("Emulation.setDocumentCookieDisabled", `{"disabled":true}`)
 	c.evals("(document.cookie = 'b=2', document.cookie) + navigator.cookieEnabled", "false")
 	c.must("Emulation.setDocumentCookieDisabled", `{"disabled":false}`)
+	c.evals("navigator.webdriver", "false")
+	c.must("Emulation.setAutomationOverride", `{"enabled":true}`)
+	c.evals("navigator.webdriver", "true")
+	c.must("Emulation.setAutomationOverride", `{"enabled":false}`)
+	c.evals("navigator.webdriver", "false")
 	c.evals("document.cookie + navigator.cookieEnabled", "a=1true")
 
 	b.page.SetHidden(true)

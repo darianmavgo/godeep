@@ -2691,7 +2691,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "network":
 		return p.networkForScripts(), nil
 	case "webdriver":
-		return p.fetcher != nil && p.fetcher.Automated != nil && p.fetcher.Automated(p.opened), nil
+		return p.driven() || p.fetcher != nil && p.fetcher.Automated != nil && p.fetcher.Automated(p.opened), nil
 	case "baseAllowed":
 		if len(a) > 1 {
 			u, err := url.Parse(fmt.Sprint(a[1]))

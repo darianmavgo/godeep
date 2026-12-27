@@ -61,9 +61,10 @@ type world struct {
 	in      *v8.Inspector
 	objects map[int]object
 	groups  map[string][]int
-	next    *int        // counts the objects of the session
-	last    value.Value // what the console's last expression gave, $_
-	api     value.Value // the functions of the console
+	next    *int                            // counts the objects of the session
+	last    value.Value                     // what the console's last expression gave, $_
+	api     value.Value                     // the functions of the console
+	heard   func(*dom.Node) *content.AXNode // what the page is for a screen reader, see asked
 	stop    func()
 	bound   map[string]func(payload string) // nil: taken back
 

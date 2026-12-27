@@ -85,4 +85,6 @@ func (p *Page) see(dst *image.NRGBA, scale float64) {
 }
 
 // noCookies reports whether document.cookie is switched off.
+func (p *Page) driven() bool { return p.emu.Emulation != nil && p.emu.Driven }
+
 func (p *Page) noCookies() bool { return p.emu.Emulation != nil && p.emu.NoCookies }

@@ -29,7 +29,7 @@ type Historian interface {
 
 func init() {
 	Join("Page", func(s *Session) Part {
-		return Part{Commands: Commands{"getNavigationHistory": s.history, "navigateToHistoryEntry": s.traverse}}
+		return Part{Commands: Commands{"getNavigationHistory": s.history, "navigateToHistoryEntry": s.traverse, "bringToFront": s.toFront}}
 	})
 	Join("Browser", func(s *Session) Part { return Part{Commands: Commands{"getVersion": s.version}} })
 	Join("Network", func(s *Session) Part { return Part{Commands: Commands{"clearBrowserCache": s.forgetCache}} })
@@ -49,6 +49,13 @@ func (s *Session) history(c *Call) (any, error) {
 	}
 	answer := c.Later()
 	h.History(func(at int, l []HistoryEntry) { answer(result(at, l)) })
+	return nil, nil
+}
+
+func (s *Session) toFront(*Call) (any, error) {
+	if f, ok := s.target.(Fronter); ok {
+		f.Front()
+	}
 	return nil, nil
 }
 

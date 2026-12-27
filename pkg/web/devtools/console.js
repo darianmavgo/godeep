@@ -45,6 +45,21 @@
       for (let x = r.iterateNext(); x; x = r.iterateNext()) l.push(x);
       return l;
     });
+    // The tree of names and roles is made anew once the document has changed, or in a later task.
+    const seen = new MutationObserver(() => {}), { observe, takeRecords, disconnect } = MutationObserver.prototype, soon = queueMicrotask;
+    let fresh = false;
+    const heard = (what) => (n) => {
+      if (!(n instanceof Node)) return undefined;
+      const anew = !fresh || takeRecords.call(seen).length > 0;
+      if (!fresh) {
+        fresh = true;
+        observe.call(seen, document, { subtree: true, childList: true, attributes: true, characterData: true });
+        soon(() => { fresh = false; disconnect.call(seen); });
+      }
+      return ask(what, n, anew);
+    };
+    add("getAccessibleName", "node", heard("name"));
+    add("getAccessibleRole", "node", heard("role"));
     const groups = {
       mouse: ["auxclick", "click", "dblclick", "mousedown", "mouseeenter", "mouseleave", "mousemove", "mouseout", "mouseover", "mouseup", "mouseleave", "mousewheel"],
       key: ["keydown", "keyup", "keypress", "textInput"],
