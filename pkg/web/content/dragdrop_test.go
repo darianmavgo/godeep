@@ -39,3 +39,11 @@ func TestDragGivenUp(t *testing.T) {
 	p.Click(10, 10, nil)
 	said("mousemove a,click a")
 }
+
+// What can be dragged says so: links and pictures by themselves, the rest if it is asked to.
+func TestDraggable(t *testing.T) {
+	p := pressPage(t, `<a id=a href=x></a><a id=b></a><img id=c><img id=d draggable=FALSE><p id=e></p><p id=f draggable=True></p><p id=g draggable=x></p><script></script>`)
+	if s, err := p.Runtime.EvalValue(`[a, b, c, d, e, f, g].map((e) => +e.draggable).join("")`, "test"); err != nil || s != `"1010010"` {
+		t.Errorf("%s %v", s, err)
+	}
+}

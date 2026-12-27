@@ -3061,7 +3061,7 @@
     get accessKey() { return attrOf(this, "accesskey") || ""; }
     get autofocus() { return rawD("hasAttr", checkNode(this), "autofocus"); }
     set autofocus(v) { this.toggleAttribute("autofocus", !!v); }
-    get draggable() { const v = attrOf(this, "draggable").toLowerCase(); return v === "true" || v !== "false" && (this.localName === "img" || this.localName === "a" && this.hasAttribute("href")); }
+    get draggable() { const v = (attrOf(this, "draggable") ?? "").toLowerCase(); return v === "true" || v !== "false" && (this.localName === "img" || this.localName === "a" && rawD("hasAttr", this, "href")); }
     get spellcheck() { return attrOf(this, "spellcheck") !== "false"; }
     set spellcheck(v) { setAttr(this, "spellcheck", String(!!v)); }
     get inert() { return rawD("hasAttr", checkNode(this), "inert"); }
