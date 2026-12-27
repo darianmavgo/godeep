@@ -105,7 +105,7 @@ func (d *DOM) registerFast() {
 	})
 }
 
-// wrapper is n's wrapper object, or its id if it has none yet, or 0.
+// wrapper is n's wrapper object, or its id if the prelude has to make that, or 0.
 func (d *DOM) wrapper(n *dom.Node) value.Value {
 	if n == nil {
 		return value.Smi(0)
@@ -113,6 +113,9 @@ func (d *DOM) wrapper(n *dom.Node) value.Value {
 	r := d.ref(n)
 	if r.w != nil {
 		return value.FromObject(r.w)
+	}
+	if w := d.cast(n, r); w != nil {
+		return value.FromObject(w)
 	}
 	return value.Smi(int32(r.id))
 }
@@ -217,6 +220,47 @@ func (d *DOM) fast(op string, n *dom.Node, a []value.Value) (value.Value, bool) 
 			}
 			return value.Null(), true
 		}
+	case "newElement": // of the document n, which isn't XML: with a tag in small letters
+		if len(a) == 1 && a[0].Kind() == value.KindString && d.Made == nil && a[0].Str() != "selectedcontent" {
+			return d.wrapper(dom.NewElement(d.owner(n), a[0].Str())), true
+		}
+		return value.Smi(0), true
+	case "newText", "newComment", "newFragment":
+		if len(a) != 1 || a[0].Kind() != value.KindString || d.Made != nil {
+			return value.Smi(0), true
+		}
+		c := &dom.Node{Type: dom.TypeText, Text: a[0].Str(), Owner: d.owner(n)}
+		switch op {
+		case "newComment":
+			c.Type = dom.TypeComment
+		case "newFragment":
+			c.Type = dom.TypeFragment
+		}
+		return d.wrapper(c), true
+	case "slotOf":
+		if s := n.AssignedSlot(); s != nil {
+			return d.wrapper(s), true
+		}
+		return value.Null(), true
+	case "classPlain": // what to do and the word: 1 for yes and 2 for a change, or null if the method has to
+		if len(a) != 2 || a[0].Kind() != value.KindString || a[1].Kind() != value.KindString || !d.quiet() || n.Type != dom.TypeElement || d.watcher(n, n, 2) != nil {
+			return value.Null(), true
+		}
+		tok := a[1].Str()
+		if tok == "" || strings.ContainsAny(tok, " \t\n\f\r") {
+			return value.Null(), true
+		}
+		yes, changed := d.classOp(n, a[0].Str(), tok)
+		out := int32(0)
+		if yes {
+			out = 1
+		}
+		if changed {
+			out |= 2
+		}
+		return value.Smi(out), true
+	case "putPlain", "takePlain", "setPlain":
+		return value.FromBool(d.short(op, n, a)), true
 	case "watched":
 		if len(a) == 1 && a[0].Kind() == value.KindSmi {
 			return value.FromBool(d.watcher(n, n, uint8(a[0].Int())) != nil), true
