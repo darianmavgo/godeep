@@ -5,8 +5,8 @@ import (
 	"runtime/debug"
 	"runtime/metrics"
 	"sync/atomic"
-	"time"
 
+	"godeep/board/clock"
 	recording "godeep/pkg/web/trace"
 )
 
@@ -65,6 +65,6 @@ func (c *collections) note() {
 	}
 	before := max(c.size+made-c.made, live)
 	c.seen, c.size, c.made = s.NumGC, live, made
-	c.r.Add(recording.Event{Name: "MajorGC", Cat: recording.Timeline + ",v8", Ph: "X", At: time.Now().Add(-time.Since(s.PauseEnd[0]) - s.Pause[0]), Dur: s.Pause[0],
+	c.r.Add(recording.Event{Name: "MajorGC", Cat: recording.Timeline + ",v8", Ph: "X", At: clock.Now().Add(-clock.Since(s.PauseEnd[0]) - s.Pause[0]), Dur: s.Pause[0],
 		Process: c.process, Thread: recording.Main, Args: recording.Args{"type": "allocation limit", "usedHeapSizeBefore": before, "usedHeapSizeAfter": live}})
 }
