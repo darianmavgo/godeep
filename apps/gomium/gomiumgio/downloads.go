@@ -4,6 +4,7 @@ import (
 	"mime"
 	"net/url"
 	pathpkg "path"
+	"runtime"
 	"strings"
 	"time"
 	"unicode"
@@ -84,6 +85,9 @@ func downloadFilename(contentDisposition, suggested, rawURL, contentType string)
 				seg = unesc
 			}
 			if clean := SanitizeDownloadFilename(seg); clean != "" && clean != "download" {
+				if pathpkg.Ext(clean) == "" {
+					clean += extForMIME(parseMediaType(contentType))
+				}
 				return clean
 			}
 		}
@@ -134,10 +138,33 @@ func SanitizeDownloadFilename(name string) string {
 	return out
 }
 
+// extForMIME is the ending of a file of that type that has none (net::GenerateSafeFileName),
+// which Chromium asks Windows for where it runs there.
 func extForMIME(mt string) string {
 	switch mt {
 	case "text/html":
+		if runtime.GOOS == "windows" {
+			return ".htm"
+		}
 		return ".html"
+	case "text/plain":
+		return ".txt"
+	case "text/csv":
+		return ".csv"
+	case "application/json":
+		return ".json"
+	case "application/msword":
+		return ".doc"
+	case "image/png":
+		return ".png"
+	case "image/jpeg":
+		return ".jpg"
+	case "image/gif":
+		return ".gif"
+	case "image/webp":
+		return ".webp"
+	case "image/svg+xml":
+		return ".svg"
 	case "application/zip", "application/x-zip-compressed":
 		return ".zip"
 	case "application/gzip", "application/x-gzip":
@@ -146,8 +173,6 @@ func extForMIME(mt string) string {
 		return ".tar"
 	case "application/pdf":
 		return ".pdf"
-	case "application/octet-stream":
-		return ".bin"
 	case "audio/mpeg":
 		return ".mp3"
 	case "audio/ogg":

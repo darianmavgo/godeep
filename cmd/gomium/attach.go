@@ -153,11 +153,12 @@ func (b *browser) headless(profile *gomiumgio.Profile, target string, made func(
 	var once sync.Once
 	var w *gomiumgio.Window
 	w = gomiumgio.New(th, gomiumgio.Options{
-		ReadFile:  func(_ context.Context, path string) ([]byte, error) { return os.ReadFile(path) },
-		NewWindow: b.open,
-		Profile:   profile,
-		Store:     b.st,
-		Unseen:    true,
+		ReadFile:   func(_ context.Context, path string) ([]byte, error) { return os.ReadFile(path) },
+		DownloadTo: downloadTo,
+		NewWindow:  b.open,
+		Profile:    profile,
+		Store:      b.st,
+		Unseen:     true,
 
 		Place:      at.Place,
 		Shape:      at.Shape(),
