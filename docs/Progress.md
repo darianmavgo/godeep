@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1514 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1515 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1781,6 +1781,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | scrolling performance issues | 2026-12-27 14:57 | n/a |  | Overlay.setShowScrollBottleneckRects marks where touch and wheel listeners or touch-action hold up scrolling; a picture of a test page looks like Chromium 162's. Left: areas inside frames, main thread scroll repaint and hit test, and a listener added without a new painting shows with the next one |
 | shape-outside in the box model and the highlight | 2026-12-27 08:49 | n/a |  | DOM.getBoxModel and the highlight of a float give the shape that text goes around, and its margin, with the same steps as Chromium 162 (recorded comparison, 13 elements). Left: path() and pictures as shapes, which lines don't go around either. Not tried on the Mac. |
 | shortcuts | 2026-12-27 14:22 |  |  | Ctrl+Alt+C copies an element's styles: Ctrl+Alt is AltGr only for keys that type something with it on the keyboard in use. In a window of their own the tools get Ctrl+Page Up and Down, and Ctrl+W closes only them. 458 presses in Elements, Console, Sources, Network and Performance run the same actions as Chromium 162 with the keyboard in the tools; with it in the page the forwarded ones follow Chromium's source, not a run. Keyboards with AltGr characters not tried |
+| start times of animations in frames | 2026-12-27 20:39 | n/a |  | The Animations panel gets the starts of animations in frames by the main page's clock, as in Chromium 162; its test animation-multiple-frames agrees. Not run natively. |
 | style sheets that several trees share | 2026-12-27 12:45 | n/a |  | Styles shows the rules of a constructed sheet for each web component that adopts it, in each one's own order, and is told the parent box of elements in shadow trees: Chromium 162's recorded answers. Tested on Windows, not run on the Mac |
 | the box that a positioned element goes by, in the highlight | 2026-12-27 09:16 | n/a |  | imcbInfo of Overlay.highlightNode: what the insets leave, the containing block, the anchor and the position-area grid. 11 cases compared by eye and by pixels with Chromium 162's pictures; only the label text differs, which is thinner here (TestHeldBy pins the numbers). Left: boxes that go by an inline element and scrolled ones are not compared. Not seen in the real window yet. |
 | the page loses the focus to the developer tools | 2026-12-27 16:36 | n/a |  | While the person works in the tools (docked or in their window) nothing in the page is :focus and it hears blur, as in Chromium 162; Emulate a focused page gives it back (TestPageFocus, TestToolsFocus). Left: :focus-within after a script moves the focus meanwhile; on godeep's own desktop the page has it back only with a click in it; other windows don't take the focus from the page yet |
