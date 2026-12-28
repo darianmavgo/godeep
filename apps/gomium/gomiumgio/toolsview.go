@@ -216,6 +216,15 @@ func (t *toolsView) Reload(anew bool) {
 	})
 }
 
+// StopLoading is devtools.Stopper's.
+func (t *toolsView) StopLoading() {
+	t.tell(func(layout.Context) {
+		if t.of.loading {
+			t.of.stopLoad()
+		}
+	})
+}
+
 // Close is devtools.Closer's: the page may still ask to stay.
 func (t *toolsView) Close() {
 	t.tell(func(layout.Context) { t.of.win.closeTab(t.of.win.tabOf(t.of.seat)) })

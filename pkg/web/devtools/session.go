@@ -65,12 +65,16 @@ type Referred interface {
 	NavigateFrom(address, referrer string)
 }
 
+// Stopper is a Target whose load can be ended, as the stop button of a browser does.
+type Stopper interface{ StopLoading() }
+
 // onlyTop are the commands of Page that a frame with a target of its own doesn't take
 // (PageHandler::AssureTopLevelActiveFrame).
 var onlyTop = map[string]bool{
 	"Page.bringToFront": true, "Page.captureScreenshot": true, "Page.captureSnapshot": true, "Page.close": true, "Page.getAppManifest": true,
 	"Page.getNavigationHistory": true, "Page.navigateToHistoryEntry": true, "Page.printToPDF": true, "Page.reload": true,
 	"Page.resetNavigationHistory": true, "Page.setDownloadBehavior": true, "Page.setPrerenderingAllowed": true, "Page.startScreencast": true,
+	"Page.stopLoading": true,
 }
 
 // kind is the type of the target if it is within a tab, such as "worker"; "" is the tab.

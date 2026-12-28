@@ -38,6 +38,7 @@ type Watch struct {
 	someWorkers atomic.Bool
 	ofWorker    atomic.Bool
 	scripted    atomic.Int32 // see Scripted
+	lax         atomic.Int32 // see Lax
 
 	networks atomic.Int32 // see Networks
 	styles   atomic.Int32 // see Styles
@@ -90,6 +91,22 @@ func (w *Watch) First(f FirstScript) (stop func()) {
 func (w *Watch) Scripted() (stop func()) {
 	w.scripted.Add(1)
 	return sync.OnceFunc(func() { w.scripted.Add(-1) })
+}
+
+// Lax has the documents do without their Content-Security-Policy from now on, until stop is
+// called.
+func (w *Watch) Lax() (stop func()) {
+	w.lax.Add(1)
+	return sync.OnceFunc(func() { w.lax.Add(-1) })
+}
+
+// WithoutCSP reports whether the document loaded with ctx is to do without policies.
+func WithoutCSP(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	w, _ := ctx.Value(watchKey{}).(*Watch)
+	return w != nil && w.lax.Load() > 0
 }
 
 // WantsScripts reports whether somebody runs scripts in each document loaded with ctx.
