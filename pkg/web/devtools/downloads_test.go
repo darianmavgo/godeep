@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"godeep/pkg/web/content"
+	"godeep/pkg/web/fetch"
 )
 
 // noTabs is a browser without tabs: what is asked of it waits in the channel.
@@ -23,7 +24,7 @@ func (h noTabs) Tab(*content.Window) Target                      { return nil }
 // what it said of where they go ends with it.
 func TestBrowserDownloads(t *testing.T) {
 	h, bus := noTabs{make(chan func(), 100)}, content.NewBroadcastBus()
-	b := NewBrowser(h, &Profile{Windows: content.NewWindows(func() {}), Bus: bus})
+	b := NewBrowser(h, &Profile{Windows: content.NewWindows(func() {}), Bus: bus, Fetcher: &fetch.Fetcher{}})
 	var got []string
 	s := b.NewSession(func(m []byte) { got = append(got, string(m)) })
 	run := func() {
