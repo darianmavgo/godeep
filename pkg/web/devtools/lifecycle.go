@@ -254,9 +254,10 @@ func (l *lifecycle) navigate(c *Call) (any, error) {
 	if err != nil || u.Scheme == "" {
 		return nil, &Error{Code: serverError, Message: "Cannot navigate to invalid URL"}
 	}
-	if (u.Scheme == "http" || u.Scheme == "https") && u.Path == "" {
-		u.Path = "/"
+	if u.Scheme == "http" || u.Scheme == "https" {
+		u = fetch.Resolve(u, u) // without ".."
 	}
+	to := u.String()
 	u.Fragment, u.RawFragment = "", ""
 	l.listen()
 	l.mu.Lock()
@@ -266,6 +267,6 @@ func (l *lifecycle) navigate(c *Call) (any, error) {
 	if before != nil {
 		before.answer(map[string]any{"frameId": l.s.FrameID(), "loaderId": before.id, "errorText": "net::ERR_ABORTED", "isDownload": false}, nil)
 	}
-	l.s.target.Navigate(in.URL)
+	l.s.target.Navigate(to)
 	return nil, nil
 }

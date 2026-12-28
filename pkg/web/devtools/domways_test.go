@@ -133,3 +133,13 @@ func TestRelatives(t *testing.T) {
 		`Runtime.evaluate {"expression": "f.files.length"}`,
 	)
 }
+
+// Page.navigate asks for the address that the page then has.
+func TestNavigateDots(t *testing.T) {
+	s := site(t, map[string]string{"/a/b": "here", "/": "home"})
+	o := newOwn(t, s+"/")
+	o.do("Page.navigate", `{"url":"`+s+`/a/x/../b#c"}`)
+	if l := o.do("Runtime.evaluate", `{"expression":"location.pathname+location.hash+' '+document.body.textContent"}`); !strings.Contains(strings.Join(l, ""), `"/a/b#c here"`) {
+		t.Error(l)
+	}
+}

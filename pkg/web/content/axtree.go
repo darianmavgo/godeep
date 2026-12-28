@@ -1187,10 +1187,7 @@ func (o *AXNode) ignore() bool {
 				return o.because("activeModalDialog", in)
 			}
 		}
-		if n != nil && n.HasAttr("inert") {
-			return o.because("inertElement", nil)
-		}
-		return o.because("inertSubtree", o.above(func(a *AXNode) bool { return a.element() != nil && a.Node.HasAttr("inert") }))
+		return o.because("inertElement", nil) // of what is in it too, as its style is handed down
 	}
 	switch o.Part {
 	case "wrap":
@@ -1255,7 +1252,7 @@ func (o *AXNode) ignore() bool {
 		if len(n.Children) > 0 {
 			return false
 		}
-		if b := o.tree.boxes[n]; b != nil && (b.ContentW <= 1 || b.ContentH <= 1) {
+		if w, h, _, _, _ := o.tree.p.BoxOf(n); o.boxed && min(w, h) < 10 { // with AccessibilityCanvas, which Chromium is trying out: too small for text
 			return o.because("probablyPresentational", nil)
 		}
 		return false
@@ -1334,7 +1331,7 @@ func (o *AXNode) means(n *dom.Node) (show, sure bool) {
 	if n.NS != "svg" && n.Root().Type == dom.TypeDocument && (n.Tag == "a" && n.Get("name") != "" || n.Get("id") != "" && n.Tag != "label" && n.Tag != "optgroup") {
 		return true, true // a link may lead to it
 	}
-	if n.NS == "" && o.boxed && n.Tag != "br" && strings.HasPrefix(o.st.Display, "inline-") && n.Parent != nil { // an atom on the line, among others
+	if n.NS == "" && o.boxed && n.Tag != "br" && n.Tag != "canvas" && strings.HasPrefix(o.st.Display, "inline-") && n.Parent != nil { // an atom on the line, among others
 		elements := 0
 		for _, c := range n.Parent.Children {
 			if c.Type == dom.TypeElement {
@@ -1401,7 +1398,7 @@ func (o *AXNode) includedAnyway() bool {
 		return true
 	}
 	if o.Node == nil {
-		return o.hidden == nil && !o.inert
+		return o.hidden == nil && !o.inert || strings.HasPrefix(o.Part, "::") && !strings.HasSuffix(o.Part, " text")
 	}
 	n := o.Node
 	if n.NS == "" && n.Tag == "label" {
@@ -1415,7 +1412,7 @@ func (o *AXNode) includedAnyway() bool {
 	if n.Parent == nil || o.up.Node != n.Parent { // it is in a slot, or right in a shadow tree
 		return true
 	}
-	if n.Type != dom.TypeElement || o.hidden != nil || o.inert {
+	if n.Type != dom.TypeElement {
 		return o.usedAsName() && (!o.seen() || o.hidden != nil)
 	}
 	for _, c := range o.kids {
@@ -1436,7 +1433,7 @@ func (o *AXNode) includedAnyway() bool {
 			return true
 		}
 	}
-	if o.Role != "None" && o.seen() && o.boxed && o.breaks() {
+	if o.Role != "None" && o.hidden == nil && !o.inert && o.seen() && o.boxed && o.breaks() {
 		return true
 	}
 	return n.HasAttr("lang")
