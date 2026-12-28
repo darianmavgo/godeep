@@ -720,6 +720,25 @@ func (t *watched) changed(r *http.Request, out *http.Response, own bool) {
 	}
 }
 
+// renewed is told that the server's last answer, a 304, makes res what the page gets.
+func (t *watched) renewed(res *Response) {
+	if !t.on() {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.last == nil || t.last.Status != http.StatusNotModified {
+		return
+	}
+	b := *t.last
+	b.Server = cmp.Or(b.Server, t.last)
+	b.Status, b.Header = res.StatusCode, res.Header.Clone()
+	if b.StatusText != "" {
+		b.StatusText = cmp.Or(res.StatusText, http.StatusText(res.StatusCode))
+	}
+	t.last = &b
+}
+
 func answerOf(id string, r *http.Request, resp *http.Response) *Answered {
 	_, text, _ := strings.Cut(resp.Status, " ")
 	if resp.ProtoMajor != 1 {

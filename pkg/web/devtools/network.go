@@ -523,7 +523,7 @@ func sentHeaders(a *fetch.Answered, method string, body int) map[string]string {
 
 func (n *network) response(a *fetch.Answered) map[string]any {
 	said := a.Header.Get("Content-Type")
-	if a.Server != nil { // the network found that out before
+	if a.Server != nil && a.Server.Status != http.StatusNotModified { // the network found that out before
 		said = a.Server.Header.Get("Content-Type")
 	}
 	kind, params, err := mime.ParseMediaType(said)
