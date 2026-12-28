@@ -342,6 +342,7 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 	} else {
 		w.evalErr = rt.Eval(src, w.url)
 	}
+	target.hasRun()
 	if w.sw != nil {
 		on, _ := rt.Call("__swRan")
 		kind := toIntAny(on)

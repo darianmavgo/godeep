@@ -288,6 +288,7 @@ type Session struct {
 	// is root of all; the messages of the others name theirs.
 	root    *Session
 	id      string
+	kids    atomic.Pointer[targets]
 	resume  func(*Session) // lets a target go on that waits for the client; may be nil
 	overlay *Overlay
 	// pausedFor is a string: what the page shows while the debugger holds it.
@@ -382,6 +383,24 @@ func (s *Session) attach(t Target, id string, resume func(*Session)) *Session {
 		})
 	}
 	return c
+}
+
+// hearsRun has the client told each time that the script of its worker has run. It comes
+// after the client has heard of s.
+func (s *Session) hearsRun() {
+	i := s.worker()
+	if i == nil {
+		return
+	}
+	stop, leave := i.Ran(func() { s.Event("Inspector.workerScriptLoaded", nil) }), s.detach
+	r := s.root
+	r.mu.Lock()
+	over := s.closed
+	s.detach = func() { stop(); leave() }
+	r.mu.Unlock()
+	if over {
+		stop()
+	}
 }
 
 func (s *Session) begin() {
@@ -485,12 +504,13 @@ func (s *Session) Close() {
 		}
 	}
 	delete(r.others, s.id)
+	detach := s.detach
 	r.mu.Unlock()
 	for _, c := range others {
 		c.Close()
 	}
-	if s.detach != nil {
-		s.detach()
+	if detach != nil {
+		detach()
 	}
 	s.Resume()
 	if v, ok := s.target.(Visited); ok {

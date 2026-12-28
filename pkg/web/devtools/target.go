@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"crypto/rand"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -76,6 +77,7 @@ func newTargets(s *Session) Part {
 		return newWholeTargets(s, b)
 	}
 	t := &targets{s: s, attached: map[*content.Inspected]*attached{}, told: map[*content.Inspected]bool{}}
+	s.kids.Store(t)
 	p := Part{
 		Commands: Commands{
 			"setAutoAttach":      t.setAutoAttach,
@@ -392,12 +394,11 @@ func (t *targets) watchTabs() {
 func (t *targets) attachWithin(id string) (any, error) {
 	var of *content.Inspected
 	if t.s.page != nil {
-		t.s.page.WatchTargets(&content.Watcher{Came: func(i *content.Inspected, _ bool) bool {
+		for _, i := range t.near() {
 			if i.ID() == id {
 				of = i
 			}
-			return false
-		}})()
+		}
 	}
 	if of == nil {
 		return nil, noTarget
@@ -411,6 +412,7 @@ func (t *targets) attachWithin(id string) (any, error) {
 	t.mu.Unlock()
 	c.begin()
 	t.s.Event("Target.attachedToTarget", map[string]any{"sessionId": c.id, "targetInfo": t.describe(of, true), "waitingForDebugger": false})
+	c.hearsRun()
 	return map[string]any{"sessionId": c.id}, nil
 }
 
@@ -495,6 +497,13 @@ func (t *targets) watch() {
 			},
 			Went: t.went,
 		})
+		if discover != nil { // the others can be told of, but only the page's own come by themselves
+			first := t.stop
+			second := t.s.page.WatchAllWorkers(&content.Watcher{
+				Came: func(i *content.Inspected, _ bool) bool { return t.came(i, false, turn, nil, discover) }, Changed: func(*content.Inspected) {}, Went: t.went,
+			})
+			t.stop = func() { first(); second() }
+		}
 	}
 	if was != nil {
 		was()
@@ -534,12 +543,7 @@ func (t *targets) came(i *content.Inspected, held bool, turn int, filter, discov
 		id = newSessionID()
 		var resume func(*Session)
 		if held {
-			resume = func(of *Session) {
-				if i.Kind() != "iframe" && i.Kind() != "worklet" {
-					of.Event("Inspector.workerScriptLoaded", nil)
-				}
-				i.Resume()
-			}
+			resume = func(*Session) { i.Resume() }
 		}
 		if of = t.s.attach(inspected{i}, id, resume); of != nil {
 			t.attached[i] = &attached{of, turn}
@@ -552,6 +556,7 @@ func (t *targets) came(i *content.Inspected, held bool, turn int, filter, discov
 	if of != nil {
 		of.begin()
 		t.s.Event("Target.attachedToTarget", map[string]any{"sessionId": id, "targetInfo": t.describe(i, true), "waitingForDebugger": held})
+		of.hearsRun()
 	} else if held { // it waits for no one here
 		i.Resume()
 	}
@@ -559,6 +564,12 @@ func (t *targets) came(i *content.Inspected, held bool, turn int, filter, discov
 }
 
 func (t *targets) went(i *content.Inspected) {
+	t.mu.Lock()
+	a := t.attached[i]
+	t.mu.Unlock()
+	if a != nil {
+		a.session.ends()
+	}
 	t.detach(i)
 	t.mu.Lock()
 	told := t.told[i]
@@ -566,6 +577,20 @@ func (t *targets) went(i *content.Inspected) {
 	t.mu.Unlock()
 	if told {
 		t.s.Event("Target.targetDestroyed", map[string]any{"targetId": i.ID()})
+	}
+}
+
+// ends tells the client that what s attached goes, as the target of s does.
+func (s *Session) ends() {
+	t := s.kids.Load()
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	l := slices.Collect(maps.Keys(t.attached))
+	t.mu.Unlock()
+	for _, i := range l {
+		t.went(i)
 	}
 }
 
@@ -634,6 +659,17 @@ func (t *targets) info(c *Call) (any, error) {
 			return map[string]any{"targetInfo": m}, nil
 		}
 	}
+	t.mu.Lock()
+	var rests *content.Inspected // a service worker that was stopped, and that the client is still with
+	for i := range t.attached {
+		if i.ID() == in.Target {
+			rests = i
+		}
+	}
+	t.mu.Unlock()
+	if rests != nil {
+		return map[string]any{"targetInfo": t.describe(rests, true)}, nil
+	}
 	if w := t.other(in.Target); w != nil {
 		return map[string]any{"targetInfo": t.s.inContext(tabInfo(w.Info(), t.with(in.Target)))}, nil
 	}
@@ -697,20 +733,31 @@ func (t *targets) all(c *Call) (any, error) {
 	return map[string]any{"targetInfos": l}, nil
 }
 
+// near are the workers and frames of the page, and the workers of its profile that are for
+// more than one.
+func (t *targets) near() (l []*content.Inspected) {
+	see := &content.Watcher{Came: func(i *content.Inspected, _ bool) bool {
+		if !slices.Contains(l, i) {
+			l = append(l, i)
+		}
+		return false
+	}}
+	t.s.page.WatchTargets(see)()
+	t.s.page.WatchAllWorkers(see)()
+	return l
+}
+
 // there describes what the page has now.
 func (t *targets) there() (l []map[string]any) {
 	if t.s.page == nil {
 		return nil
 	}
-	t.s.page.WatchTargets(&content.Watcher{
-		Came: func(i *content.Inspected, _ bool) bool {
-			t.mu.Lock()
-			on := t.attached[i] != nil
-			t.mu.Unlock()
-			l = append(l, t.describe(i, on))
-			return false
-		},
-	})()
+	for _, i := range t.near() {
+		t.mu.Lock()
+		on := t.attached[i] != nil
+		t.mu.Unlock()
+		l = append(l, t.describe(i, on))
+	}
 	if _, ok := t.s.target.(Tabs); ok {
 		for _, i := range t.s.page.Tabs() {
 			l = append(l, t.s.inContext(tabInfo(i, t.with(i.ID))))

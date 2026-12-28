@@ -52,6 +52,38 @@ type Inspected struct {
 	unnamed   bool // see Watcher.Named
 	asleep    bool // see rests
 	clients   []*func(stopped bool)
+	ran       bool // its script has, since it last began
+	afterRun  []*func()
+}
+
+// Ran has fn called on any goroutine once the script of t, a worker, has run, and each time
+// that it does again, until stop is called. If it has already, fn is called at once.
+func (t *Inspected) Ran(fn func()) (stop func()) {
+	t.mu.Lock()
+	t.afterRun = append(slices.Clone(t.afterRun), &fn)
+	ran := t.ran
+	t.mu.Unlock()
+	if ran {
+		fn()
+	}
+	return func() {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		t.afterRun = slices.DeleteFunc(slices.Clone(t.afterRun), func(o *func()) bool { return o == &fn })
+	}
+}
+
+func (t *Inspected) hasRun() {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	t.ran = true
+	l := t.afterRun
+	t.mu.Unlock()
+	for _, fn := range l {
+		(*fn)()
+	}
 }
 
 // Attach is for a client of t, which goes on with it while it does. changed is called on any
@@ -90,7 +122,7 @@ func (t *Inspected) rests() bool {
 		t.mu.Unlock()
 		return false
 	}
-	t.page, t.wake, t.asleep, t.holds = nil, nil, true, 0
+	t.page, t.wake, t.asleep, t.holds, t.ran = nil, nil, true, 0, false
 	t.mu.Unlock()
 	for _, fn := range l {
 		(*fn)(true)
@@ -197,6 +229,14 @@ func (t *Inspected) awaited() bool {
 	t.in.mu.Lock()
 	defer t.in.mu.Unlock()
 	return slices.ContainsFunc(t.in.by, func(w *watch) bool { return w.Wait })
+}
+
+// Go is Resume for all watchers: a client told t to run. One is enough for a worker.
+func (t *Inspected) Go() {
+	t.mu.Lock()
+	t.holds = 0
+	t.mu.Unlock()
+	t.nudge()
 }
 
 func (t *Inspected) nudge() {
@@ -610,6 +650,14 @@ func (b *BroadcastBus) WatchWorkers(w *Watcher) (stop func()) {
 		first()
 		second()
 	}
+}
+
+// WatchAllWorkers is WatchWorkers for the pages that p shares its profile with.
+func (p *Page) WatchAllWorkers(w *Watcher) (stop func()) {
+	if p.broadcast == nil {
+		return func() {}
+	}
+	return p.broadcast.WatchWorkers(w)
 }
 
 // ID names what the pages of b have together, as Chromium's developer tools name browser

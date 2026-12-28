@@ -384,12 +384,7 @@ func (t *wholeTargets) attach(id string, auto, waits bool, owes func()) *linked 
 func (t *wholeTargets) join(id string, of Target, tab, auto, waits bool, owes func()) *linked {
 	var resume func(*Session)
 	if owes != nil {
-		resume = func(s *Session) {
-			if i := s.worker(); i != nil {
-				s.Event("Inspector.workerScriptLoaded", nil)
-			}
-			owes()
-		}
+		resume = func(*Session) { owes() }
 	}
 	c := t.s.attach(of, newSessionID(), resume)
 	if c == nil {
@@ -409,6 +404,7 @@ func (t *wholeTargets) join(id string, of Target, tab, auto, waits bool, owes fu
 	}
 	t.b.tells(id)
 	t.s.Event("Target.attachedToTarget", map[string]any{"sessionId": c.id, "targetInfo": info, "waitingForDebugger": waits})
+	c.hearsRun()
 	return j
 }
 

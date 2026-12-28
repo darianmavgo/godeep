@@ -188,8 +188,9 @@ func (n *network) load(c *Call) (any, error) {
 		FrameID *string `json:"frameId"`
 		URL     string  `json:"url"`
 		Options struct {
-			DisableCache       bool `json:"disableCache"`
-			IncludeCredentials bool `json:"includeCredentials"`
+			DisableCache       bool    `json:"disableCache"`
+			IncludeCredentials bool    `json:"includeCredentials"`
+			LoaderID           *string `json:"loaderId"`
 		} `json:"options"`
 	}
 	if err := c.Bind(&in); err != nil {
@@ -201,12 +202,26 @@ func (n *network) load(c *Call) (any, error) {
 		return nil, invalid("The url must be valid")
 	case u.Scheme != "http" && u.Scheme != "https":
 		return nil, invalid("Unsupported URL scheme")
-	case in.FrameID == nil:
-		return nil, invalid("Parameter frameId must be provided for frame targets")
 	}
-	p := n.s.pageOf(*in.FrameID)
+	p := n.s.page
+	if w := n.s.worker(); w != nil {
+		if p == nil || w.Kind() != "service_worker" && w.Kind() != "shared_worker" {
+			return nil, &Error{Code: serverError, Message: "Target not supported"}
+		}
+	} else {
+		if in.FrameID == nil {
+			return nil, invalid("Parameter frameId must be provided for frame targets")
+		}
+		p = n.s.pageOf(*in.FrameID)
+		if p == nil && n.s.siteOf(*in.FrameID) != nil {
+			return nil, invalid("Frame not under control of agent host")
+		}
+	}
 	if p == nil {
 		return nil, invalid("Frame not found")
+	}
+	if in.FrameID != nil && in.Options.LoaderID != nil && n.s.worker() == nil && n.s.loaderOf(*in.FrameID) != *in.Options.LoaderID {
+		return nil, invalid("Document identified by loaderId is not current in the frame")
 	}
 	cache, credentials := "", "same-origin"
 	if in.Options.DisableCache {
