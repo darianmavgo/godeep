@@ -33,6 +33,7 @@ type Window struct {
 	SetDocked    func(docked bool)
 	SetBounds    func(Bounds) // of the inspected page
 	Close        func()
+	Restart      func() // the browser, with its windows and tabs as they are
 	BringToFront func()
 	OffRecord    bool                 // it is an incognito window
 	Open         func(address string) // in a new tab
@@ -75,6 +76,7 @@ type Frontend struct {
 	Session *Session
 
 	win   Window
+	jxl   bool            // the browser shows JPEG XL
 	store *settings.Store // nil: preferences last as long as the frontend
 
 	mu     sync.Mutex
@@ -210,7 +212,7 @@ func Open(ctx context.Context, opt content.Options, t Target, win Window, panel 
 
 // hosted makes opt that of a page of the frontend, which has win around it.
 func hosted(ctx context.Context, opt *content.Options, win Window) (*Frontend, error) {
-	f := &Frontend{win: win, store: opt.Store, prefs: map[string]string{}}
+	f := &Frontend{win: win, store: opt.Store, prefs: map[string]string{}, jxl: showsJXL(opt.Fetcher.Mode())}
 	if f.store != nil {
 		m, err := f.kept().Map(ctx)
 		if err != nil {
@@ -528,12 +530,16 @@ func (f *Frontend) message(method string, params []json.RawMessage) (answer any,
 		config := map[string]any{"isOffTheRecord": f.win.OffRecord, "userColorSource": "baseline-default",
 			"devToolsAdsPanel": map[string]any{"enabled": true}, "deviceBoundSessionsDebugging": map[string]any{"enabled": true},
 			"devToolsAnimationStylesInStylesTab": map[string]any{"enabled": true},
-			"devToolsFlexibleLayout":             map[string]any{"verticalDrawerEnabled": true}, "devToolsJpegXlImageFormat": map[string]any{"enabled": true},
+			"devToolsFlexibleLayout":             map[string]any{"verticalDrawerEnabled": true}, "devToolsJpegXlImageFormat": map[string]any{"enabled": f.jxl},
 			"devToolsComments": map[string]any{"enabled": true}, "caretBlinkInterval": 530}
 		f.putFlags(config)
 		return config, true
 	case "setChromeFlag":
 		f.setFlag(str(0), yes(1))
+	case "requestRestart":
+		if f.win.Restart != nil {
+			f.win.Restart()
+		}
 	case "requestFileSystems":
 		f.loadFolders()
 	case "addFileSystem":

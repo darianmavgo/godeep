@@ -1901,12 +1901,19 @@ func proxyPreventExtensions(ctx Ctx, h Host, o *value.Object) (bool, error) {
 }
 
 // ToDesc implements ToPropertyDescriptor.
-func ToDesc(ctx Ctx, h Host, v V) (Desc, error) {
+func ToDesc(ctx Ctx, h Host, v V) (Desc, error) { return ToDescOf(ctx, h, v, false) }
+
+// ToDescOf is ToDesc. With own set it leaves out what v inherits: host scripts write these
+// objects as literals, and mean nothing that a page adds to Object.prototype.
+func ToDescOf(ctx Ctx, h Host, v V, own bool) (Desc, error) {
 	var d Desc
 	if !v.IsObject() {
 		return d, Throw(h, "TypeError", "Property description must be an object: %s", Describe(v))
 	}
 	get := func(name string) (V, bool, error) {
+		if own && v.Kind() == value.KindObject && v.Obj().ProxyData() == nil && v.Obj().GetOwnDescriptor(name) == nil {
+			return V{}, false, nil
+		}
 		ok, err := Has(ctx, h, v, name)
 		if err != nil || !ok {
 			return V{}, false, err

@@ -550,7 +550,9 @@ func (h *shared) stopped(ctx context.Context, e *engine, p *v8.Pause) {
 			a.stopped(p)
 		}
 	}
+	h.still(ctx, true)
 	h.loop(ctx)
+	h.still(ctx, false)
 	h.paused, h.ctx = false, nil
 	h.waited()
 	if h.left.Load() {
@@ -559,6 +561,15 @@ func (h *shared) stopped(ctx context.Context, e *engine, p *v8.Pause) {
 	for _, a := range slices.Clone(h.agents) {
 		a.why = nil
 		a.s.Event("Debugger.resumed", nil)
+	}
+}
+
+// still has the page's listeners and callbacks wait, or not any more.
+func (h *shared) still(ctx context.Context, on bool) {
+	for _, e := range h.all() {
+		if e.d != nil && !e.gone {
+			e.d.Unbroken(func() { e.rt.Still(ctx, on) })
+		}
 	}
 }
 
@@ -578,7 +589,9 @@ func (h *shared) begins(ctx context.Context, e *engine, id int) v8.After {
 			a.begins(id)
 		}
 	}
+	h.still(ctx, true)
 	h.loop(ctx)
+	h.still(ctx, false)
 	h.paused, h.first, h.ctx = false, false, nil
 	h.waited()
 	if h.left.Load() {

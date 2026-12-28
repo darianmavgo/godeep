@@ -1367,7 +1367,7 @@ func (d *debugger) evaluate(c *Call) (result any, err error) {
 	var in struct {
 		how
 		Frame      string   `json:"callFrameId" need:""`
-		Expression string   `json:"expression" need:""`
+		Expression source   `json:"expression" need:""`
 		Timeout    *float64 `json:"timeout"`
 		Scope      *int     `json:"scopeNumber"`
 	}
@@ -1397,10 +1397,10 @@ func (d *debugger) evaluate(c *Call) (result any, err error) {
 			defer d.s.run.lend(ctx, w)()
 		}
 		if in.Pure {
-			v, failed = w.in.Purely(func() (value.Value, error) { return f.EvalIn(ctx, in.Expression, at, nil) })
+			v, failed = w.in.Purely(func() (value.Value, error) { return f.EvalIn(ctx, string(in.Expression), at, nil) })
 			return
 		}
-		v, failed = f.EvalIn(ctx, in.Expression, at, nil)
+		v, failed = f.EvalIn(ctx, string(in.Expression), at, nil)
 	}, func() {
 		show := d.s.run.wrapped
 		if in.Pure {

@@ -1,0 +1,87 @@
+=== fetch data
+Network.requestWillBeSent {"hasUserGesture":false,"redirectHasExtraInfo":false,"request":{"headers":{"Referer":"AT/","User-Agent":"there"},"initialPriority":"High","isSameSite":false,"method":"GET","mixedContentType":"none","referrerPolicy":"strict-origin-when-cross-origin","url":"data:text/plain,hello"},"type":"Other"}
+Network.responseReceived {"hasExtraInfo":false,"response":{"charset":"","connectionId":0,"connectionReused":false,"encodedDataLength":0,"fromDiskCache":false,"fromPrefetchCache":false,"fromServiceWorker":false,"headers":{"Content-Type":"text/plain"},"mimeType":"text/plain","protocol":"data","securityState":"unknown","status":200,"statusText":"OK","url":"data:text/plain,hello"},"type":"Other"}
+Network.dataReceived {"dataLength":5,"encodedDataLength":0}
+Network.loadingFinished {"encodedBodyLength":5,"encodedDataLength":5}
+body: "hello" false
+=== fetch data without a type
+Network.requestWillBeSent {"hasUserGesture":false,"redirectHasExtraInfo":false,"request":{"headers":{"Referer":"AT/","User-Agent":"there"},"initialPriority":"High","isSameSite":false,"method":"GET","mixedContentType":"none","referrerPolicy":"strict-origin-when-cross-origin","url":"data:,a%20b","urlFragment":"#c"},"type":"Other"}
+Network.responseReceived {"hasExtraInfo":false,"response":{"charset":"US-ASCII","connectionId":0,"connectionReused":false,"encodedDataLength":0,"fromDiskCache":false,"fromPrefetchCache":false,"fromServiceWorker":false,"headers":{"Content-Type":"text/plain;charset=US-ASCII"},"mimeType":"text/plain","protocol":"data","securityState":"unknown","status":200,"statusText":"OK","url":"data:,a%20b"},"type":"Other"}
+Network.dataReceived {"dataLength":3,"encodedDataLength":0}
+Network.loadingFinished {"encodedBodyLength":3,"encodedDataLength":3}
+body: "a b" false
+=== fetch data in base64
+Network.requestWillBeSent {"hasUserGesture":false,"redirectHasExtraInfo":false,"request":{"headers":{"Referer":"AT/","User-Agent":"there"},"initialPriority":"High","isSameSite":false,"method":"GET","mixedContentType":"none","referrerPolicy":"strict-origin-when-cross-origin","url":"data:image/png;base64,aGk="},"type":"Other"}
+Network.responseReceived {"hasExtraInfo":false,"response":{"charset":"","connectionId":0,"connectionReused":false,"encodedDataLength":0,"fromDiskCache":false,"fromPrefetchCache":false,"fromServiceWorker":false,"headers":{"Content-Type":"image/png"},"mimeType":"image/png","protocol":"data","securityState":"unknown","status":200,"statusText":"OK","url":"data:image/png;base64,aGk="},"type":"Other"}
+Network.dataReceived {"dataLength":2,"encodedDataLength":0}
+Network.loadingFinished {"encodedBodyLength":2,"encodedDataLength":2}
+body: "aGk=" true
+=== fetch bad data
+Network.requestWillBeSent {"hasUserGesture":false,"redirectHasExtraInfo":false,"request":{"headers":{"Referer":"AT/","User-Agent":"there"},"initialPriority":"High","isSameSite":false,"method":"GET","mixedContentType":"none","referrerPolicy":"strict-origin-when-cross-origin","url":"data:text/plain"},"type":"Other"}
+Network.loadingFailed {"canceled":false,"errorText":"net::ERR_INVALID_URL","type":"Other"}
+body: No data found for resource with given identifier
+=== XMLHttpRequest data
+Network.requestWillBeSent {"hasUserGesture":false,"redirectHasExtraInfo":false,"request":{"headers":{"Referer":"AT/","User-Agent":"there"},"initialPriority":"High","isSameSite":false,"method":"GET","mixedContentType":"none","referrerPolicy":"strict-origin-when-cross-origin","url":"data:text/html,hi"},"type":"XHR"}
+Network.responseReceived {"hasExtraInfo":false,"response":{"charset":"","connectionId":0,"connectionReused":false,"encodedDataLength":0,"fromDiskCache":false,"fromPrefetchCache":false,"fromServiceWorker":false,"headers":{"Content-Type":"text/html"},"mimeType":"text/html","protocol":"data","securityState":"unknown","status":200,"statusText":"OK","url":"data:text/html,hi"},"type":"XHR"}
+Network.dataReceived {"dataLength":2,"encodedDataLength":0}
+Network.loadingFinished {"encodedBodyLength":2,"encodedDataLength":2}
+body: "hi" false
+=== XMLHttpRequest data at once
+Network.requestWillBeSent {"hasUserGesture":false,"redirectHasExtraInfo":false,"request":{"headers":{"Referer":"AT/","User-Agent":"there"},"initialPriority":"VeryHigh","isSameSite":false,"method":"GET","mixedContentType":"none","referrerPolicy":"strict-origin-when-cross-origin","url":"data:text/html,hi"},"type":"XHR"}
+Network.responseReceived {"hasExtraInfo":false,"response":{"charset":"","connectionId":0,"connectionReused":false,"encodedDataLength":0,"fromDiskCache":false,"fromPrefetchCache":false,"fromServiceWorker":false,"headers":{"Content-Type":"text/html"},"mimeType":"text/html","protocol":"data","securityState":"unknown","status":200,"statusText":"OK","url":"data:text/html,hi"},"type":"XHR"}
+Network.dataReceived {"dataLength":2,"encodedDataLength":0}
+Network.loadingFinished {"encodedBodyLength":0,"encodedDataLength":-1}
+body: "hi" false
+=== fetch blob
+Network.requestWillBeSent {"hasUserGesture":false,"redirectHasExtraInfo":false,"request":{"headers":{"Referer":"AT/","User-Agent":"there"},"initialPriority":"High","isSameSite":true,"method":"GET","mixedContentType":"none","referrerPolicy":"strict-origin-when-cross-origin","url":"blob:AT/NAME"},"type":"Fetch"}
+Network.responseReceived {"hasExtraInfo":false,"response":{"alternateProtocolUsage":"alternativeJobWonWithoutRace","charset":"","connectionId":0,"connectionReused":false,"encodedDataLength":-1,"fromDiskCache":false,"fromPrefetchCache":false,"fromServiceWorker":false,"headers":{"Content-Length":"5","Content-Type":"text/plain"},"mimeType":"text/plain","protocol":"blob","securityState":"secure","status":200,"statusText":"OK","url":"blob:AT/NAME"},"type":"Fetch"}
+Network.dataReceived {"dataLength":5,"encodedDataLength":0}
+Network.loadingFinished {"encodedBodyLength":5,"encodedDataLength":0}
+body: "hello" false
+=== fetch blob without a type
+Network.requestWillBeSent {"hasUserGesture":false,"redirectHasExtraInfo":false,"request":{"headers":{"Referer":"AT/","User-Agent":"there"},"initialPriority":"High","isSameSite":true,"method":"GET","mixedContentType":"none","referrerPolicy":"strict-origin-when-cross-origin","url":"blob:AT/NAME"},"type":"Fetch"}
+Network.responseReceived {"hasExtraInfo":false,"response":{"alternateProtocolUsage":"alternativeJobWonWithoutRace","charset":"","connectionId":0,"connectionReused":false,"encodedDataLength":-1,"fromDiskCache":false,"fromPrefetchCache":false,"fromServiceWorker":false,"headers":{"Content-Length":"5","Content-Type":""},"mimeType":"text/plain","protocol":"blob","securityState":"secure","status":200,"statusText":"OK","url":"blob:AT/NAME"},"type":"Fetch"}
+Network.dataReceived {"dataLength":5,"encodedDataLength":0}
+Network.loadingFinished {"encodedBodyLength":5,"encodedDataLength":0}
+body: "hello" false
+=== fetch blob of bytes
+Network.requestWillBeSent {"hasUserGesture":false,"redirectHasExtraInfo":false,"request":{"headers":{"Referer":"AT/","User-Agent":"there"},"initialPriority":"High","isSameSite":true,"method":"GET","mixedContentType":"none","referrerPolicy":"strict-origin-when-cross-origin","url":"blob:AT/NAME"},"type":"Fetch"}
+Network.responseReceived {"hasExtraInfo":false,"response":{"alternateProtocolUsage":"alternativeJobWonWithoutRace","charset":"","connectionId":0,"connectionReused":false,"encodedDataLength":-1,"fromDiskCache":false,"fromPrefetchCache":false,"fromServiceWorker":false,"headers":{"Content-Length":"3","Content-Type":""},"mimeType":"text/plain","protocol":"blob","securityState":"secure","status":200,"statusText":"OK","url":"blob:AT/NAME"},"type":"Fetch"}
+Network.dataReceived {"dataLength":3,"encodedDataLength":0}
+Network.loadingFinished {"encodedBodyLength":3,"encodedDataLength":0}
+body: "\x00\x01ÿ" false
+=== fetch empty blob
+Network.requestWillBeSent {"hasUserGesture":false,"redirectHasExtraInfo":false,"request":{"headers":{"Referer":"AT/","User-Agent":"there"},"initialPriority":"High","isSameSite":true,"method":"GET","mixedContentType":"none","referrerPolicy":"strict-origin-when-cross-origin","url":"blob:AT/NAME"},"type":"Fetch"}
+Network.responseReceived {"hasExtraInfo":false,"response":{"alternateProtocolUsage":"alternativeJobWonWithoutRace","charset":"","connectionId":0,"connectionReused":false,"encodedDataLength":-1,"fromDiskCache":false,"fromPrefetchCache":false,"fromServiceWorker":false,"headers":{"Content-Length":"0","Content-Type":""},"mimeType":"text/plain","protocol":"blob","securityState":"secure","status":200,"statusText":"OK","url":"blob:AT/NAME"},"type":"Fetch"}
+Network.loadingFinished {"encodedBodyLength":0,"encodedDataLength":0}
+body: "" false
+=== fetch past the end of a blob
+Network.requestWillBeSent {"hasUserGesture":false,"redirectHasExtraInfo":false,"request":{"headers":{"Range":"bytes=9-","Referer":"AT/","User-Agent":"there"},"initialPriority":"High","isSameSite":true,"method":"GET","mixedContentType":"none","referrerPolicy":"strict-origin-when-cross-origin","url":"blob:AT/NAME"},"type":"Fetch"}
+Network.loadingFailed {"canceled":false,"errorText":"net::ERR_REQUEST_RANGE_NOT_SATISFIABLE","type":"Fetch"}
+body: No data found for resource with given identifier
+=== fetch part of a blob
+Network.requestWillBeSent {"hasUserGesture":false,"redirectHasExtraInfo":false,"request":{"headers":{"Range":"bytes=1-2","Referer":"AT/","User-Agent":"there"},"initialPriority":"High","isSameSite":true,"method":"GET","mixedContentType":"none","referrerPolicy":"strict-origin-when-cross-origin","url":"blob:AT/NAME"},"type":"Fetch"}
+Network.responseReceived {"hasExtraInfo":false,"response":{"alternateProtocolUsage":"alternativeJobWonWithoutRace","charset":"","connectionId":0,"connectionReused":false,"encodedDataLength":-1,"fromDiskCache":false,"fromPrefetchCache":false,"fromServiceWorker":false,"headers":{"Content-Length":"2","Content-Range":"bytes 1-2/5","Content-Type":""},"mimeType":"text/plain","protocol":"blob","securityState":"secure","status":206,"statusText":"Partial Content","url":"blob:AT/NAME"},"type":"Fetch"}
+Network.dataReceived {"dataLength":2,"encodedDataLength":0}
+Network.loadingFinished {"encodedBodyLength":2,"encodedDataLength":0}
+body: "el" false
+=== fetch no blob
+Network.requestWillBeSent {"hasUserGesture":false,"redirectHasExtraInfo":false,"request":{"headers":{"Referer":"AT/","User-Agent":"there"},"initialPriority":"High","isSameSite":true,"method":"GET","mixedContentType":"none","referrerPolicy":"strict-origin-when-cross-origin","url":"blob:AT/NAME"},"type":"Fetch"}
+Network.loadingFailed {"canceled":false,"errorText":"net::ERR_FILE_NOT_FOUND","type":"Fetch"}
+body: No data found for resource with given identifier
+=== post to a blob
+Network.requestWillBeSent {"hasUserGesture":false,"redirectHasExtraInfo":false,"request":{"headers":{"Referer":"AT/","User-Agent":"there"},"initialPriority":"High","isSameSite":true,"method":"POST","mixedContentType":"none","referrerPolicy":"strict-origin-when-cross-origin","url":"blob:AT/NAME"},"type":"Fetch"}
+Network.loadingFailed {"canceled":false,"errorText":"net::ERR_METHOD_NOT_SUPPORTED","type":"Fetch"}
+body: No data found for resource with given identifier
+=== XMLHttpRequest blob
+Network.requestWillBeSent {"hasUserGesture":false,"redirectHasExtraInfo":false,"request":{"headers":{"Referer":"AT/","User-Agent":"there"},"initialPriority":"High","isSameSite":true,"method":"GET","mixedContentType":"none","referrerPolicy":"strict-origin-when-cross-origin","url":"blob:AT/NAME"},"type":"XHR"}
+Network.responseReceived {"hasExtraInfo":false,"response":{"alternateProtocolUsage":"alternativeJobWonWithoutRace","charset":"","connectionId":0,"connectionReused":false,"encodedDataLength":-1,"fromDiskCache":false,"fromPrefetchCache":false,"fromServiceWorker":false,"headers":{"Content-Length":"5","Content-Type":""},"mimeType":"text/plain","protocol":"blob","securityState":"secure","status":200,"statusText":"OK","url":"blob:AT/NAME"},"type":"XHR"}
+Network.dataReceived {"dataLength":5,"encodedDataLength":0}
+Network.loadingFinished {"encodedBodyLength":5,"encodedDataLength":0}
+body: "hello" false
+=== XMLHttpRequest blob at once
+Network.requestWillBeSent {"hasUserGesture":false,"redirectHasExtraInfo":false,"request":{"headers":{"Referer":"AT/","User-Agent":"there"},"initialPriority":"VeryHigh","isSameSite":true,"method":"GET","mixedContentType":"none","referrerPolicy":"strict-origin-when-cross-origin","url":"blob:AT/NAME"},"type":"XHR"}
+Network.responseReceived {"hasExtraInfo":false,"response":{"alternateProtocolUsage":"alternativeJobWonWithoutRace","charset":"","connectionId":0,"connectionReused":false,"encodedDataLength":0,"fromDiskCache":false,"fromPrefetchCache":false,"fromServiceWorker":false,"headers":{"Content-Length":"5","Content-Type":""},"mimeType":"text/plain","protocol":"blob","securityState":"secure","status":200,"statusText":"OK","url":"blob:AT/NAME"},"type":"XHR"}
+Network.dataReceived {"dataLength":5,"encodedDataLength":0}
+Network.loadingFinished {"encodedBodyLength":5,"encodedDataLength":0}
+body: "hello" false

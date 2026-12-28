@@ -372,10 +372,11 @@ func hintsOf(n *dom.Node) (out [][2]string) {
 	return out
 }
 
-// FoldNames makes the names of classes and ids in s the same in small and capital
-// letters, as in quirks mode.
-func (s *Source) FoldNames() {
+// Quirks reads s as in quirks mode: the names of classes and ids are the same in small and
+// capital letters, and some values need no unit.
+func (s *Source) Quirks() {
 	s.Walk(func(r *SourceRule) {
+		Quirks(r.Props)
 		for i := range r.sels {
 			one := []Rule{r.sels[i].r.own()}
 			foldNames(one)
