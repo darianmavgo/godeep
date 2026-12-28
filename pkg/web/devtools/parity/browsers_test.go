@@ -266,10 +266,14 @@ func (g *gomium) send(b []byte) {
 	case "Parity.write":
 		b0.Do(func(p *content.Page) {
 			text, _ := json.Marshal(in.HTML)
+			if err := p.EnsureJS(); err != nil {
+				g.t.Logf("write: %v", err)
+				return
+			}
 			if err := p.Runtime.Eval("document.write("+string(text)+"); document.close()", "parity"); err != nil {
 				g.t.Logf("write: %v", err)
 			}
-			b0.whole = func() { answer("result", none) }
+			b0.whole, b0.wrote = func() { answer("result", none) }, strings.Contains(in.HTML, "src=")
 		})
 	default:
 		answer("error", &devtools.Error{Code: -32601, Message: "'" + m.Method + "' wasn't found"})
@@ -293,6 +297,7 @@ type tab struct {
 	// Of the goroutine of the page.
 	page  *content.Page
 	whole func() // to call when the page has loaded
+	wrote bool   // it is one that a test wrote, with files
 
 	loads    sync.WaitGroup
 	loading  atomic.Pointer[content.Page] // it has the sessions, and its load has it
@@ -428,6 +433,11 @@ func (b *tab) load(address string, then func(), load func(context.Context, conte
 			}
 			return
 		}
+		if had != p { // it came without begins, and a script of the page before may have stopped
+			for _, s := range b.all() {
+				s.Leaves(nil)
+			}
+		}
 		b.mu.Lock()
 		if b.last == last {
 			b.end = nil // the page is there, and its context goes on until the tab ends
@@ -471,7 +481,7 @@ func (b *tab) run() {
 				s.Shows()
 			}
 			if then != nil {
-				b.whole = then
+				b.whole, b.wrote = then, false
 			}
 		}
 		asked := b.answer(b.page)
@@ -488,7 +498,7 @@ func (b *tab) run() {
 			}
 			b.leads()
 			if b.whole != nil {
-				if s, err := b.page.EvalV8(b.ctx, "document.readyState"); err != nil || s == "complete" {
+				if b.complete() {
 					f := b.whole
 					b.whole = nil
 					f()
@@ -497,6 +507,16 @@ func (b *tab) run() {
 		}
 		time.Sleep(time.Millisecond)
 	}
+}
+
+// complete reports whether the page has loaded. The debugger would tell of a script that
+// asks, so one does only where nothing else knows.
+func (b *tab) complete() bool {
+	if b.page.Runtime == nil || !b.wrote {
+		return b.page.Runtime == nil || b.page.Loaded()
+	}
+	s, err := b.page.EvalV8(b.ctx, "document.readyState")
+	return err != nil || s == "complete"
 }
 
 // paint shows the page as a window does when it has changed: frames, paint entries and

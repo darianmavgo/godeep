@@ -142,7 +142,7 @@ func serve(t *testing.T, root string) {
 		}
 		http.ServeFile(w, r, name)
 	})
-	for _, at := range []string{"127.0.0.1:8000", "127.0.0.1:8443"} {
+	for _, at := range []string{"127.0.0.1:8000", "127.0.0.1:8080", "127.0.0.1:8443"} {
 		name := at
 		if os.Getenv("DEVTOOLS_RUN") == "" { // Gomium finds them at any port, so that several can run
 			at = "127.0.0.1:0"
