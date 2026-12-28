@@ -85,6 +85,13 @@ func (p *Page) SetAuthenticators(a Authenticators) {
 
 // passkeyHost serves the scripts.
 func (p *Page) passkeyHost(a []any) any {
+	if len(a) == 2 && a[0] == "warn" {
+		var text string
+		if json.Unmarshal([]byte(fmt.Sprint(a[1])), &text) == nil {
+			p.noteHere(FromJavaScript, "warn", text)
+		}
+		return "none"
+	}
 	who := p.passkeys.of.Load()
 	if who == nil {
 		who = p.passkeys.base.Load()

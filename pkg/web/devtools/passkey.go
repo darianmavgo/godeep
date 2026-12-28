@@ -2,6 +2,7 @@ package devtools
 
 import (
 	"bytes"
+	"cmp"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
@@ -20,6 +21,7 @@ import (
 	"math/big"
 	mrand "math/rand/v2"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -77,9 +79,10 @@ type cmtgKeys struct {
 
 // authenticators are those of a tab. The lock is not held while tell is called.
 type authenticators struct {
-	mu   sync.Mutex
-	list []*authenticator
-	tell func(event string, a *authenticator, details any)
+	choice bool // enabled with enableUI, as the panel does; the window doesn't ask, though
+	mu     sync.Mutex
+	list   []*authenticator
+	tell   func(event string, a *authenticator, details any)
 }
 
 // Transports as WebAuthn names them.
@@ -138,7 +141,14 @@ func (l *authenticators) Passkey(kind string, r content.PasskeyRequest) (answer 
 		answer.State = "ok"
 		return answer
 	}
-	for _, a := range l.list {
+	list := l.list
+	if l.choice { // the device itself is only one of the person's choices, the others wait for a touch
+		list = slices.Clone(list)
+		slices.SortStableFunc(list, func(a, b *authenticator) int {
+			return cmp.Compare(strings.Count(a.transport, "internal"), strings.Count(b.transport, "internal"))
+		})
+	}
+	for _, a := range list {
 		if kind == "create" && r.Attachment != "" && r.Attachment != a.attachment() || a.asked[r.ID] {
 			continue
 		}

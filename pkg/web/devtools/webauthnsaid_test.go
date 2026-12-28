@@ -178,3 +178,63 @@ func sorted(t *testing.T, s string) string {
 	b, _ := json.Marshal(map[string]any{"method": v["method"], "params": v["params"]})
 	return string(b)
 }
+
+// TestWebAuthnWarnings: what the console says about requests for passkeys, recorded from
+// Chromium 162.
+func TestWebAuthnWarnings(t *testing.T) {
+	address := strings.Replace(site(t, map[string]string{"/": passkeyPage}), "127.0.0.1", "localhost", 1) + "/"
+	random := regexp.MustCompile(`"(timestamp|scriptId)":("[^"]*"|[0-9.e+]+)`)
+	ask := func(c asker) string {
+		c.do("Log.enable", "")
+		c.do("WebAuthn.enable", "")
+		c.do("WebAuthn.addVirtualAuthenticator", `{"options":{"protocol":"ctap2","transport":"usb","hasResidentKey":true,"hasUserVerification":true,"isUserVerified":true}}`)
+		var l []string
+		for _, script := range []string{
+			`make({})`,
+			`(function outer() { make({}); })()`,
+			`Promise.resolve().then(function later() { make({}); })`,
+			`make({ pubKeyCredParams: [] })`,
+			`make({ pubKeyCredParams: [{ type: "public-key", alg: -257 }, { type: "public-key", alg: -7 }] })`,
+			`make({ pubKeyCredParams: [], attestation: "x", authenticatorSelection: { residentKey: "y", userVerification: "z", authenticatorAttachment: "w" } })`,
+			`make({ user: { id: bytes(65), name: "ann", displayName: "Ann" } })`,
+			`make({ rp: { name: "x", id: "example.com" } })`,
+			`ask({ userVerification: "x" })`,
+			`ask({ rpId: "example.com", userVerification: "" })`,
+		} {
+			l = append(l, script)
+			got := c.do("Runtime.evaluate", fmt.Sprintf(`{"expression":%q}`, script+"; 1"))
+			for range 10 {
+				if o, ok := c.(*own); ok {
+					o.settle(50 * time.Millisecond)
+					got = append(got, o.take()...)
+				} else {
+					time.Sleep(50 * time.Millisecond)
+				}
+			}
+			for _, m := range append(got, c.do("Runtime.evaluate", `{"expression":"1"}`)...) {
+				if _, after, ok := strings.Cut(m, `"method":"Log.entryAdded"`); ok && !strings.Contains(m, "favicon") {
+					l = append(l, "   "+strings.ReplaceAll(random.ReplaceAllString(sorted(t, `{"m":""`+after), `"$1":0`), address, "HOST/"))
+				}
+			}
+		}
+		return strings.Join(l, "\n") + "\n"
+	}
+	at := filepath.Join("testdata", "webauthnwarnings.txt")
+	if exe := os.Getenv("DEVTOOLS_CHROMIUM"); exe != "" {
+		if err := os.WriteFile(at, []byte(ask(newChromium(t, exe, address))), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ask(newOwn(t, address)); got != string(want) {
+		a, b := strings.Split(got, "\n"), strings.Split(string(want), "\n")
+		for i := range max(len(a), len(b)) {
+			if i >= len(a) || i >= len(b) || a[i] != b[i] {
+				t.Errorf("line %d\n%s\nwant\n%s", i+1, strings.Join(a[min(i, len(a)):min(i+1, len(a))], ""), strings.Join(b[min(i, len(b)):min(i+1, len(b))], ""))
+			}
+		}
+	}
+}

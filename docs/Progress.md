@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1515 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1516 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1760,6 +1760,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Web app manifest | 2026-12-27 03:14 | n/a |  | The Manifest view of the Application panel: the manifest read as Chromium 162 reads it, with its errors, installability, app id and icon; the answers for 98 local manifests are the same as Chromium's. Left: pictures in the view and the short name of the link need the Network and Sources parts. |
 | Web sockets of workers and frames of other sites | 2026-12-27 08:33 | n/a | n/a | Network tells them in the session of the worker or of the frame once tools are attached to it, as Chromium does, and else in the page's; tested with local pages in TestTargetSockets, not compared with a recording of Chromium |
 | WebAudio | 2026-12-27 15:19 |  |  | The WebAudio panel shows audio contexts with their state and timing, and the graph of nodes, parameters and connections. All 109 events of a page with every kind of node are the same as those of Chromium 162. Left: nodes and contexts go when Go collects them, which is at other times than in Chromium; not seen in the window yet |
+| WebAuthn and Autofill panels |  |  |  | Used step by step in Gomium's tools and in Chromium 162's (TestToolsBeside, passkeys and autofill): both panels say the same in all 19 steps, and the console gives Chromium's six warnings about requests for passkeys with their place in the script (testdata/webauthnwarnings.txt). As with Chromium's dialog, a security key answers before the device itself. Missing: that dialog, so a device of the kind internal answers at once where Chromium waits for the person. |
 | WebAuthn domain (virtual authenticators) | 2026-12-25 09:44 | n/a | n/a | Eleven kinds of virtual authenticators answer about 200 requests of pages as Chromium 162's do, recorded in testdata/webauthn.txt: credBlob, credProtect, minPinLength and hmac-secret-mc are new, U2F keys name nobody, and what CMTG keys need in the protocol is there. 29 of Chromium's 30 own WebAuthn tests print what they should; the last needs cmtgKeys in pages, which is experimental in 162. Missing: ES384 keys were not compared, two sessions of a tab don't share authenticators. |
 | WebMCP | 2026-12-27 03:52 |  |  | Answers as Chromium 162 does for a page without tools (TestWebMCP); Chromium gives document.modelContext only to pages in an origin trial, and Gomium takes part in none, so there are no tools to list |
 | attributes of drawings and shorthands with variables in Styles | 2026-12-27 14:29 | n/a |  | Styles shows the attributes of svg elements that are declarations (fill, x, d, transform) and lang, and what a shorthand with a variable sets as far as it can be read. Compared with Chromium 162 on a recorded page (testdata/drawings.txt) and 399 elements of a large page. Not run on the Mac |

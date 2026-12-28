@@ -85,6 +85,13 @@ func (w *webAuthn) enable(c *Call) (any, error) {
 			w.s.Event("WebAuthn."+event, fields{"authenticatorId": a.id, key: details})
 		}}
 	}
+	var in struct{ EnableUI bool }
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	w.on.mu.Lock()
+	w.on.choice = in.EnableUI
+	w.on.mu.Unlock()
 	c.Page.SetAuthenticators(w.on)
 	return nil, nil
 }

@@ -41,6 +41,7 @@
     const s = __host("credential", "passkey", kind, JSON.stringify(q));
     return !s || s === "none" ? null : JSON.parse(s);
   };
+  const unknown = (name, v, known) => { if (v !== undefined && !known.includes(String(v))) ask("warn", "Ignoring unknown publicKey." + name + " value"); };
   const url64 = (b) => toB64(b).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   const buffer = (s) => (s === null || s === undefined ? null : fromB64(s).buffer);
   let pending = false;
@@ -267,6 +268,7 @@
       }
       if (mediation === "conditional" && ask("cma", {})?.State !== "ok") throw new TypeError("Conditional mediation is not supported for this credential type");
       if (mediation === "silent") throw new DOMException("Silent mediation is not supported for this credential type", "NotSupportedError");
+      unknown("userVerification", k.userVerification, ["required", "preferred", "discouraged"]);
       const rp = k.rpId === undefined ? undefined : String(k.rpId);
       ofThisSite(rp);
       mayAsk("get");
@@ -287,6 +289,13 @@
       if (k === undefined && (password !== undefined) !== (federated !== undefined)) return password ? new PasswordCredential(password) : new FederatedCredential(federated);
       if (k === undefined) digital(options?.digital, ["openid4vci", "openid4vci-v1"]);
       if (k === undefined || password !== undefined || federated !== undefined) throw new DOMException(only, "NotSupportedError");
+      const choice = k.authenticatorSelection ?? {}, needs = ["required", "preferred", "discouraged"];
+      unknown("attestation", k.attestation, ["none", "indirect", "direct", "enterprise"]);
+      unknown("authenticatorSelection.authenticatorAttachment", choice.authenticatorAttachment, ["platform", "cross-platform"]);
+      unknown("authenticatorSelection.userVerification", choice.userVerification, needs);
+      unknown("authenticatorSelection.residentKey", choice.residentKey, needs);
+      const kinds = Array.from(k.pubKeyCredParams, (p) => Number(p.alg));
+      if (kinds.length && !(kinds.includes(-7) && kinds.includes(-257))) ask("warn", "publicKey.pubKeyCredParams is missing at least one of the default algorithm identifiers: ES256 and RS256. This can result in registration failures on incompatible authenticators. See https://chromium.googlesource.com/chromium/src/+/main/content/browser/webauth/pub_key_cred_params.md for details");
       if (k.user.id.byteLength < 1 || k.user.id.byteLength > 64) throw new TypeError("User handle exceeds 64 bytes.");
       const rp = k.rp.id === undefined ? undefined : String(k.rp.id);
       ofThisSite(rp);
