@@ -97,8 +97,8 @@ func (k *keyHandler) Reset() {
 }
 
 func (q *keyQueue) Reset() {
-	q.order = q.order[:0]
-	q.dirOrder = q.dirOrder[:0]
+	q.order = emptied(q.order)
+	q.dirOrder = emptied(q.dirOrder)
 }
 
 func (k *keyHandler) ResetEvent() (event.Event, bool) {

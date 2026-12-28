@@ -126,7 +126,7 @@ func ampersands(s string) (at []int) {
 
 func (p *parents) rules(decls, rest []Decl, origin Origin, rules *[]Rule) {
 	for i, sel := range p.sels {
-		*rules = append(*rules, Rule{Sel: sel, Decls: decls, Rest: rest, Origin: origin, Spec: p.spec[i]})
+		*rules = append(*rules, Rule{ruleText: &ruleText{Sel: sel, Decls: decls, Rest: rest, Spec: p.spec[i]}, Origin: origin})
 	}
 }
 
