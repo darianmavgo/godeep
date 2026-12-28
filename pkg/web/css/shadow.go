@@ -154,9 +154,7 @@ func (s *Styler) inner(n *dom.Node, rec *record) (sub *Styler, fresh bool) {
 		return rec.shadow, false
 	}
 	if rec.shadow != nil {
-		for k := range rec.shadow.Styles {
-			delete(s.Styles, k)
-		}
+		s.unstyleTree(rec.shadow, rec.shadow.Styles)
 	}
 	if s.ruleSets == nil {
 		s.ruleSets = map[string]*RuleSet{}

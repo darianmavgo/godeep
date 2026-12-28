@@ -174,7 +174,15 @@ func (g *gomiumTools) in(of func() *Tab, js string) string {
 	}
 	eval(`globalThis.__got = ""; Promise.resolve(` + js + `).then(v => { __got = "=" + JSON.stringify(v); }, e => { __got = "!" + e + e.stack; }); 0`)
 	got := ""
-	g.until(js, func() bool { got = eval("__got"); return got != `""` && got != "" })
+	next := time.Now()
+	g.until(js, func() bool { // asking is work for the page as well
+		if time.Now().Before(next) {
+			return false
+		}
+		next = time.Now().Add(15 * time.Millisecond)
+		got = eval("__got")
+		return got != `""` && got != ""
+	})
 	if s, err := unquoted(got); err == nil {
 		got = s
 	}
