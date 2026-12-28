@@ -58,6 +58,9 @@ func (s *Session) frameOf(i content.FrameInfo) frame {
 	if i.Isolated {
 		f.CrossOrigin, f.GatedAPIs = "Isolated", []any{"SharedArrayBuffers", "SharedArrayBuffersTransferAllowed"}
 	}
+	if !i.Secure && fetch.SecureContext(i.Origin) { // it would be, but for a page around it
+		f.SecureContext = "InsecureAncestor"
+	}
 	if i.Secure {
 		if f.SecureContext = "Secure"; local {
 			f.SecureContext = "SecureLocalhost"
@@ -83,7 +86,7 @@ func (s *Session) frame() frame {
 		i.Origin = ""
 	}
 	i.Mime = s.page.MimeType()
-	i.Secure = fetch.SecureContext(i.URL)
+	i.Secure = s.page.Secure() && fetch.SecureContext(i.URL)
 	f := s.frameOf(i)
 	if parent, name, ok := s.page.Seat(); ok {
 		f.Parent, f.Name = cmp.Or(parent, s.root.FrameID()), &name
@@ -235,6 +238,9 @@ func (f *followed) step(step any) {
 		if t.Kind == "document" && t.Redirect == nil && t.Frame == "" {
 			id := f.s.FrameID()
 			kind := map[string]string{"reload": "reload", "back_forward": "historyDifferentDocument"}[t.Visit]
+			if t.Visit == "reload" && t.Anew {
+				kind = "reloadBypassingCache"
+			}
 			f.s.Event("Page.frameStartedNavigating", map[string]any{"frameId": id, "url": t.URL, "loaderId": t.Document, "navigationType": cmp.Or(kind, "differentDocument")})
 			f.s.Event("Page.frameStartedLoading", map[string]any{"frameId": id})
 			if f.scheduled.Swap(false) {

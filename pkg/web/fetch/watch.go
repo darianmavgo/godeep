@@ -275,6 +275,7 @@ type Sent struct {
 	Refused   string               // the rule of the page that keeps it from being made, as in RefusedError
 	Told      bool                 // it has been told of already, before a service worker left it to the network
 	Visit     string               // Request.Visit
+	Anew      bool                 // past what is kept, as a reload with shift
 	Client    *Client              // the page that asks; nil: the browser does
 	asked     Request
 }
@@ -751,7 +752,7 @@ func (t *watched) step(method, address string, h http.Header) *Sent {
 	if t.r.Mixed != nil {
 		body = t.r.Mixed
 	}
-	return &Sent{ID: t.id, Visit: t.r.Visit, Refused: t.refused, Document: t.document, Page: page, Apart: apart, Frame: t.frame, Sealed: t.sealed, Kind: t.kind(), Method: method, URL: address, Header: h, Body: body, Mixed: t.r.Mixed != nil,
+	return &Sent{ID: t.id, Visit: t.r.Visit, Anew: t.r.Cache == "reload", Refused: t.refused, Document: t.document, Page: page, Apart: apart, Frame: t.frame, Sealed: t.sealed, Kind: t.kind(), Method: method, URL: address, Header: h, Body: body, Mixed: t.r.Mixed != nil,
 		From: t.r.Referrer, By: t.r.By, Priority: t.r.Priority, At: clock.Now(), Gesture: t.kind() == "document" && !t.r.Unasked, asked: t.r}
 }
 
