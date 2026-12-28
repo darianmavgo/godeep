@@ -296,18 +296,21 @@ func (e *Error) Error() string { return e.Message }
 
 // Session is one client's connection to a tab.
 type Session struct {
-	target  Target
-	send    func(message []byte)
-	page    *content.Page
-	parts   map[string]Part
-	run     *scripts  // the part for Runtime
-	debug   *debugger // and that for Debugger
-	shared  atomic.Pointer[shared]
-	sampler *js.Sampler // see profiler.go
-	device  *emulation
-	nodes   *Nodes
-	breaks  *breaker
-	over    bool
+	target   Target
+	send     func(message []byte)
+	page     *content.Page
+	inBucket *content.Page // that enterBucket was called for
+	parts    map[string]Part
+	run      *scripts  // the part for Runtime
+	debug    *debugger // and that for Debugger
+	shared   atomic.Pointer[shared]
+	sampler  *js.Sampler // see profiler.go
+	device   *emulation
+	follow   *followed                // the part for Page, that tells of frames
+	framed   func(*content.FrameStep) // is told once the client has been
+	nodes    *Nodes
+	breaks   *breaker
+	over     bool
 	// networkOn and stylesOn are whether the domains Network and CSS are on, on which some issues depend.
 	networkOn, stylesOn atomic.Bool
 	files               streams
@@ -319,9 +322,11 @@ type Session struct {
 	// is root of all; the messages of the others name theirs.
 	root    *Session
 	id      string
-	by      *Session       // that attached it
-	wired   atomic.Bool    // Network is enabled
-	resume  func(*Session) // lets a target go on that waits for the client; may be nil
+	kids    atomic.Pointer[targets]
+	from    *Session                // that attached it; nil for the root
+	lends   atomic.Pointer[network] // the part for Network
+	resumed func()                  // of that one: see networkhanded.go
+	resume  func(*Session)          // lets a target go on that waits for the client; may be nil
 	overlay *Overlay
 	// pausedFor is a string: what the page shows while the debugger holds it.
 	pausedFor atomic.Value
@@ -339,6 +344,7 @@ type Session struct {
 	crashed bool                     // the tab has no page because that has crashed
 	onCrash func()                   // of the part for Inspector
 	bodyOf  func(*Call) (any, error) // Network.getResponseBody
+	detach  func()                   // from a worker or frame; may be nil
 }
 
 // NewTabSession connects a client to the tab that t is in, as Chromium's own tools are:
@@ -372,8 +378,11 @@ var ofTab = []string{"IO", "Target", "Tracing"}
 
 // domains are those that s has.
 func (s *Session) domains() []string {
-	if s.tab {
+	switch {
+	case s.tab:
 		return ofTab
+	case s.whole() != nil:
+		return ofBrowser
 	}
 	return Domains()
 }
@@ -390,7 +399,7 @@ func NewSession(t Target, send func(message []byte)) *Session {
 // attach begins a session with t on the connection of s. It is nil if that is closed.
 func (s *Session) attach(t Target, id string, resume func(*Session)) *Session {
 	r := s.root
-	c := &Session{target: t, parts: map[string]Part{}, root: r, id: id, resume: resume, by: s}
+	c := &Session{target: t, parts: map[string]Part{}, root: r, id: id, resume: resume, from: s}
 	r.mu.Lock()
 	if r.closed {
 		r.mu.Unlock()
@@ -401,10 +410,44 @@ func (s *Session) attach(t Target, id string, resume func(*Session)) *Session {
 	}
 	r.others[id] = c
 	r.mu.Unlock()
+	if i, ok := t.(inspected); ok {
+		c.detach = i.Attach(func(stopped bool) {
+			i.Do(func(p *content.Page) {
+				if stopped && !c.over && !c.crashed {
+					c.crashed = true
+					if c.onCrash != nil {
+						c.onCrash()
+					}
+				}
+				c.show(p)
+			})
+		})
+	}
 	return c
 }
 
+// hearsRun has the client told each time that the script of its worker has run. It comes
+// after the client has heard of s.
+func (s *Session) hearsRun() {
+	i := s.worker()
+	if i == nil {
+		return
+	}
+	stop, leave := i.Ran(func() { s.Event("Inspector.workerScriptLoaded", nil) }), s.detach
+	r := s.root
+	r.mu.Lock()
+	over := s.closed
+	s.detach = func() { stop(); leave() }
+	r.mu.Unlock()
+	if over {
+		stop()
+	}
+}
+
 func (s *Session) begin() {
+	if b := s.browser(); b != nil { // the browser answers these also while a script holds the page
+		s.direct.Store(&Commands{"Target.createTarget": b.create(s), "Target.closeTarget": b.closes, "Target.loadTarget": b.loads})
+	}
 	s.target.Do(func(p *content.Page) {
 		s.page = p
 		s.join(p)
@@ -431,6 +474,9 @@ func (s *Session) Resume() {
 	r.mu.Unlock()
 	if resume != nil {
 		resume(s)
+		if s.resumed != nil {
+			s.resumed()
+		}
 	}
 }
 
@@ -448,16 +494,13 @@ func (s *Session) Shows() {
 	}
 }
 
-// same is s, and if that is the first on its connection the others that are with its tab.
+// same is s, and the others on its connection that are with its tab.
 func (s *Session) same() []*Session {
-	l := []*Session{s}
-	if s != s.root {
-		return l
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, c := range s.others {
-		if c.target == s.target {
+	l, r := []*Session{s}, s.root
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, c := range r.others {
+		if c != s && c.target == s.target {
 			l = append(l, c)
 		}
 	}
@@ -514,9 +557,13 @@ func (s *Session) Close() {
 		}
 	}
 	delete(r.others, s.id)
+	detach := s.detach
 	r.mu.Unlock()
 	for _, c := range others {
 		c.Close()
+	}
+	if detach != nil {
+		detach()
 	}
 	s.Resume()
 	if v, ok := s.target.(Visited); ok {
@@ -605,6 +652,10 @@ func (s *Session) do(command Command, c *Call) {
 	var err error
 	if c.Page != nil && c.Page.Meter().Measured() {
 		defer c.Page.Meter().Work(recording.Command)(false)
+	}
+	if err = checkParams(c.Method, c.Params); err != nil {
+		s.answer(c.id, nil, err)
+		return
 	}
 	if !s.guard(c.Method, func() { result, err = command(c) }) {
 		result, err = nil, &Error{Code: -32603, Message: "Internal error"}

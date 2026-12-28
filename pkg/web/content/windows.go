@@ -132,6 +132,10 @@ type Window struct {
 	target   string // see ID
 	openedBy openedFrom
 	mail     []windowMail
+	holds    int    // the watchers that it waits for
+	goes     func() // see WhenFree
+	going    string // see Goes
+	shown    bool   // it has or had a page
 	session  map[string]map[string]string
 
 	// Of the page in it, or of the opener until there is one.
@@ -243,6 +247,7 @@ func (w *Window) Closed() {
 	if w.ws.all[w.id] == w {
 		w.tellWent()
 	}
+	w.goes = nil
 	w.gone()
 }
 
@@ -335,6 +340,10 @@ func (w *Window) enter(p *Page, coop string) {
 	}
 	p.coop = coop
 	w.page, w.mail = p, nil
+	w.shown = true
+	if w.going != "" && (p.URL != "about:blank" || w.going == p.URL) {
+		w.going = ""
+	}
 	if p.URL != "about:blank" {
 		w.written = ""
 	}
@@ -359,7 +368,7 @@ func (w *Window) leave(p *Page) {
 func (w *Window) back(p *Page) {
 	w.ws.mu.Lock()
 	defer w.ws.mu.Unlock()
-	w.page, w.mail, w.written = p, nil, ""
+	w.page, w.mail, w.written, w.going, w.shown = p, nil, "", "", true
 	w.url, w.title, w.origin, w.base, w.coop, w.isolation, w.loaded = p.URL, p.Title, p.origin, p.Base, p.coop, p.isolation, true
 	w.tellChanged()
 }
@@ -559,13 +568,18 @@ func (p *Page) openWindow(to, name string, apart bool, from Referral, post *Form
 	n.sandboxed = p.boundPopups
 	n.openedBy = openedFrom{w.top(), frame}
 	w.ws.add(n)
-	n.tellCame()
-	id := n.id
-	w.ws.mu.Unlock()
 	if to == "" && post == nil {
 		to = "about:blank"
 	}
-	w.ws.ask(WindowAsk{Do: WindowOpen, Window: n, URL: to, Post: post, From: from})
+	// The browser has the ask before a watcher can want something of the tab.
+	w.ws.asks = append(w.ws.asks, WindowAsk{Do: WindowOpen, Window: n, URL: to, Post: post, From: from})
+	n.tellCame()
+	if to != "about:blank" && !isJavaScript(to) {
+		n.going = to
+	}
+	id := n.id
+	w.ws.mu.Unlock()
+	w.ws.woken()
 	if apart {
 		return noWindow
 	}
@@ -809,7 +823,13 @@ func (p *Page) closeWindow() {
 		if p.win.scripted {
 			p.win.Closed()
 		}
-		p.win.ws.ask(WindowAsk{Do: WindowClose, Window: p.win})
+		// The script that closes it comes to its end first, as in Chromium (Page::CloseSoon).
+		ask := func() { p.win.ws.ask(WindowAsk{Do: WindowClose, Window: p.win}) }
+		if p.Runtime == nil {
+			ask()
+			return
+		}
+		p.Runtime.Post(ask)
 	}
 }
 

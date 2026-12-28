@@ -51,6 +51,7 @@ type worker struct {
 
 	target *Inspected          // for developer tools, while it runs
 	script *fetch.WorkerScript // for them too: how it was loaded
+	failed bool                // its script came, and can't be run
 
 	// Of a service worker only.
 	sw        *swVersion
@@ -146,6 +147,8 @@ func (p *Page) startWorker(s workerSource) int {
 			req.Header.Set("Referer", ref)
 		}
 	}
+	target := w.comes(sub)
+	w.target = target
 	rt := p.Runtime
 	if !w.shared {
 		w.led = rt.V8().LeadAway("Worker Created")
@@ -163,6 +166,9 @@ func (p *Page) startWorker(s workerSource) int {
 		}
 		defer loaded()
 		defer w.end()
+		if target != nil {
+			defer target.leaves(true)
+		}
 		src := s.source
 		var err error
 		if !s.have {
@@ -172,16 +178,25 @@ func (p *Page) startWorker(s workerSource) int {
 				w.tellBlob(host, w.followed(host), req, s.mime, []byte(src))
 			}
 			if s.module {
-				err = moduleType("", s.mime)
+				err = refuses(moduleType("", s.mime))
 			}
 		}
-		if err == nil {
-			err = w.isolate(sub.secure)
+		var refused refusedWorker
+		if came := errors.As(err, &refused); err == nil || came {
+			if apart := w.isolate(sub.secure); apart != nil {
+				err = apart
+			} else {
+				w.failed = came
+			}
 		}
 		if err != nil {
 			w.script.Back()
 			if w.ctx.Err() == nil {
 				host.logWorker("not loaded", s.url, err.Error())
+			}
+			if w.failed && target != nil && target.in.watched() { // Chromium begins the worker, which finds out
+				_ = w.run(sub, "", loaded)
+				return
 			}
 			w.each(func(p *Page, id int) { p.post(func() { p.workerFailed(id) }) })
 			return
@@ -230,12 +245,22 @@ func (w *worker) tellBlob(p *Page, ctx context.Context, req fetch.Request, kind 
 	p.fetcher.TellOwn(ctx, req, &fetch.Own{Status: http.StatusOK, StatusText: "OK", Header: h, Body: body})
 }
 
+// refusedWorker is why a script that came can't be run.
+type refusedWorker struct{ error }
+
+func refuses(err error) error {
+	if err == nil {
+		return nil
+	}
+	return refusedWorker{err}
+}
+
 // fetch gets the script of w.
 func (w *worker) fetch(p *Page, req fetch.Request) (string, error) {
 	if strings.HasPrefix(req.URL, "data:") {
 		if w.module {
 			if err := moduleType("", dataType(req.URL)); err != nil {
-				return "", err
+				return "", refusedWorker{err}
 			}
 		}
 		b, err := decodeData(req.URL)
@@ -253,11 +278,9 @@ func (w *worker) fetch(p *Page, req fetch.Request) (string, error) {
 			w.tellBlob(p, ctx, req, res.Header.Get("Content-Type"), res.Body)
 		}
 	}
-	if err != nil {
+	var status *fetch.StatusError
+	if err != nil && (res == nil || !errors.As(err, &status)) {
 		return "", err
-	}
-	if (w.module || !strings.HasPrefix(req.URL, "blob:")) && !isScriptType(res.Header) {
-		return "", fmt.Errorf("its type is %q", fetch.ContentType(res.Header))
 	}
 	if res.URL != "" {
 		if a, err := url.Parse(res.URL); err == nil && p.origin != "" && fetch.Origin(a) != p.origin {
@@ -266,6 +289,12 @@ func (w *worker) fetch(p *Page, req fetch.Request) (string, error) {
 		w.url = withFragmentOf(res.URL, req.URL)
 	}
 	w.header = res.Header
+	if err != nil {
+		return "", refusedWorker{err}
+	}
+	if (w.module || !strings.HasPrefix(req.URL, "blob:")) && !isScriptType(res.Header) {
+		return "", refusedWorker{fmt.Errorf("its type is %q", fetch.ContentType(res.Header))}
+	}
 	return string(res.Body), nil
 }
 
@@ -290,8 +319,10 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 	}
 	sub.isolation = w.isolation
 	target := w.inspected(sub)
-	if target != nil {
-		if !w.shared && w.sw == nil {
+	if target != nil && w.shared {
+		sub.ctx = fetch.WithWatch(sub.ctx, &target.watch)
+	} else if target != nil {
+		if w.sw == nil {
 			target.watch.HeldBy(sub.ctx)
 		}
 		sub.ctx = fetch.WithInnerWatch(sub.ctx, &target.watch)
@@ -342,6 +373,12 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 		if err := w.audio.begin(sub, tools); err != nil {
 			return err
 		}
+		if t := target; t != nil {
+			defer w.leaves(t)
+			if !w.watched(t, sub) {
+				return nil
+			}
+		}
 		sub.ensureModuleLoader()
 		return w.loop(sub, loaded)
 	}
@@ -361,16 +398,14 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 	}
 	rt.HideSecure()
 	if t := target; t != nil {
-		defer t.leaves(true)
-		w.mu.Lock()
-		w.target = t
-		w.mu.Unlock()
-		t.begins(w.ctx, sub)
-		w.script.To(&t.watch)
-		t.runs(func() { sub.post(t.drain) })
-		if w.ctx.Err() != nil {
+		defer w.leaves(t)
+		if !w.watched(t, sub) {
 			return nil
 		}
+	}
+	if w.failed {
+		w.each(func(p *Page, id int) { p.post(func() { p.workerFailed(id) }) })
+		return nil
 	}
 	sub.logWorker("runs", w.url, "")
 	sub.ensureModuleLoader()
@@ -386,11 +421,16 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 		}
 	})
 	w.led = nil
+	target.hasRun()
 	if w.sw != nil {
-		on, _ := rt.Call("__swListens", "fetch")
+		on, _ := rt.Call("__swRan")
+		kind := toIntAny(on)
 		w.swHub.mu.Lock()
-		w.sw.fetches = on == true
+		w.sw.fetches = kind > 0
 		w.swHub.mu.Unlock()
+		if kind == 1 {
+			sub.showNote(FromJavaScript, "warn", "Fetch event handler is recognized as no-op. No-op fetch handler may bring overhead during navigation. Consider removing the handler if possible.", "", 0)
+		}
 	}
 	return w.loop(sub, loaded)
 }
@@ -651,4 +691,16 @@ func (p *Page) importScript(ref string) (any, error) {
 		p.Runtime.Muted[ref] = true
 	}
 	return strings.TrimPrefix(string(res.Body), "\uFEFF"), nil
+}
+
+// watched has the developer tools know of w as t, and waits for those that hold it. It
+// reports whether w goes on.
+func (w *worker) watched(t *Inspected, sub *Page) bool {
+	w.mu.Lock()
+	w.target = t
+	w.mu.Unlock()
+	t.begins(w.ctx, sub)
+	w.script.To(&t.watch, t.id)
+	t.runs(func() { sub.post(t.drain) })
+	return w.ctx.Err() == nil
 }

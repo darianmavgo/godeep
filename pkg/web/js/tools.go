@@ -147,6 +147,11 @@ func (r *Runtime) Mute(fn func()) {
 	fn()
 }
 
+// Here is what runs now and what led to it, for a message of the browser.
+func (r *Runtime) Here() ([]v8.Frame, *v8.Chain) {
+	return r.v8iso.PageFrames(r.StackLimit()), r.v8iso.LedHere()
+}
+
 // Calls are the functions of the page that run now, the innermost first.
 func (r *Runtime) Calls() []v8.Frame { return r.v8iso.PageFrames(StackSize) }
 

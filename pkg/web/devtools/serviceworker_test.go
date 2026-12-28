@@ -167,6 +167,11 @@ ver 0 0 /sw.js stopped activated true true 1 false`)
 	}
 	_, events := c.ask("ServiceWorker.stopWorker", `{"versionId":"0"}`)
 	stopped(events)
+	// What the tools themselves load starts no worker.
+	if _, events = c.ask("Network.loadNetworkResource", `{"frameId":"`+c.s.FrameID()+`","url":"`+at+`/some","options":{"disableCache":false,"includeCredentials":true}}`); len(workersIn(events, at)) > 0 {
+		t.Errorf("a load of the tools: %q", workersIn(events, at))
+	}
+	c.want("Storage.runBounceTrackingMitigations", `{}`, `{"deletedSites":[]}`)
 	c.want("ServiceWorker.stopWorker", `{"versionId":"x"}`, "Invalid version ID")
 	c.want("ServiceWorker.stopWorker", `{"versionId":"77"}`, `{}`)
 	c.want("ServiceWorker.startWorker", scope, `{}`)

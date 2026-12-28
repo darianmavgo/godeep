@@ -1286,3 +1286,19 @@ func (iso *Isolate) Context() Ctx {
 	}
 	return iso.curCtx()
 }
+
+// IsNop reports whether v is a function that does nothing, by its code
+// (Function::Experimental_IsNopFunction).
+func (iso *Isolate) IsNop(v V) bool {
+	if v.Kind() != value.KindFunction {
+		return false
+	}
+	ba, ok := v.Fn().Bytecode.(*ignition.BytecodeArray)
+	if !ok {
+		return false
+	}
+	if ba.Compiled == nil {
+		ba.Prepare()
+	}
+	return ba.Compiled != nil && len(ba.Code) > 1 && ba.Code[0].Op == ignition.OpLdaUndefined && ba.Code[1].Op == ignition.OpReturn
+}

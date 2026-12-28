@@ -3,8 +3,12 @@ package parity
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"image"
 	"log"
+	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -257,14 +261,25 @@ func (g *gomium) send(b []byte) {
 		b0.mu.Unlock()
 		answer("result", map[string]any{"sessionId": id})
 	case "Parity.navigate":
-		b0.open(in.URL, func() { answer("result", none) })
+		if u, err := url.Parse(in.URL); err == nil && u.Host+u.Path != "" { // without .. in it, as Chromium asks for it
+			in.URL = fetch.Resolve(u, u).String()
+		}
+		// The commands before it come first, unless a script has stopped the page they wait for.
+		var once sync.Once
+		open := func() { once.Do(func() { b0.open(in.URL, func() { answer("result", none) }) }) }
+		b0.Do(func(*content.Page) { open() })
+		time.AfterFunc(2*time.Second, open)
 	case "Parity.write":
 		b0.Do(func(p *content.Page) {
 			text, _ := json.Marshal(in.HTML)
+			if err := p.EnsureJS(); err != nil {
+				g.t.Logf("write: %v", err)
+				return
+			}
 			if err := p.Runtime.Eval("document.write("+string(text)+"); document.close()", "parity"); err != nil {
 				g.t.Logf("write: %v", err)
 			}
-			b0.whole = func() { answer("result", none) }
+			b0.whole, b0.wrote = func() { answer("result", none) }, strings.Contains(in.HTML, "src=")
 		})
 	default:
 		answer("error", &devtools.Error{Code: -32601, Message: "'" + m.Method + "' wasn't found"})
@@ -288,6 +303,7 @@ type tab struct {
 	// Of the goroutine of the page.
 	page  *content.Page
 	whole func() // to call when the page has loaded
+	wrote bool   // it is one that a test wrote, with files
 
 	loads    sync.WaitGroup
 	loading  atomic.Pointer[content.Page] // it has the sessions, and its load has it
@@ -297,14 +313,26 @@ type tab struct {
 	sessions []*devtools.Session
 	next     *content.Page // to show
 	then     func()
-	end      context.CancelFunc // of the last load
+	end      context.CancelFunc // of the last load, until its page is there
+	last     int                // counts the loads
 }
 
 func (b *tab) ID() string                   { return b.id }
 func (b *tab) Watch() *fetch.Watch          { return &b.watch }
 func (b *tab) Navigate(address string)      { b.open(address, nil) }
 func (b *tab) Emulate(e *content.Emulation) { b.device.Store(e) }
-func (b *tab) Reload(bool)                  { b.open(b.at.Load().(string), nil) }
+
+// Reload asks the server whether what is kept is still so, and anew for all of it.
+func (b *tab) Reload(anew bool) {
+	address, cache := b.at.Load().(string), "no-cache"
+	if anew {
+		cache = "reload"
+	}
+	b.load(address, nil, func(ctx context.Context, opt content.Options) (*content.Page, error) {
+		opt.Cache = cache
+		return content.LoadWithOptions(ctx, address, opt)
+	})
+}
 
 func (b *tab) Do(fn func(*content.Page)) {
 	b.mu.Lock()
@@ -315,17 +343,18 @@ func (b *tab) Do(fn func(*content.Page)) {
 	}
 }
 
-// answer does what waits, on the goroutine of p.
-func (b *tab) answer(p *content.Page) {
+// answer does what waits, on the goroutine of p, and reports whether there was something.
+func (b *tab) answer(p *content.Page) (did bool) {
 	for {
 		b.mu.Lock()
 		if len(b.queue) == 0 || b.with != nil && b.with != p {
 			b.mu.Unlock()
-			return
+			return did
 		}
 		fn := b.queue[0]
 		b.queue = b.queue[1:]
 		b.mu.Unlock()
+		did = true
 		fn(p)
 	}
 }
@@ -383,6 +412,12 @@ func (b *tab) begins(p *content.Page) func(bool) {
 }
 
 func (b *tab) open(address string, then func()) {
+	b.load(address, then, func(ctx context.Context, opt content.Options) (*content.Page, error) {
+		return content.LoadWithOptions(ctx, address, opt)
+	})
+}
+
+func (b *tab) load(address string, then func(), load func(context.Context, content.Options) (*content.Page, error)) {
 	b.loads.Add(1)
 	ctx, end := context.WithCancel(b.ctx)
 	b.mu.Lock()
@@ -390,10 +425,12 @@ func (b *tab) open(address string, then func()) {
 		b.end() // another page takes its place
 	}
 	b.end = end
+	b.last++
+	last := b.last
 	b.mu.Unlock()
 	go func() {
 		defer b.loads.Done()
-		p, err := content.LoadWithOptions(fetch.WithWatch(ctx, &b.watch), address, content.Options{Broadcast: b.g.bus, ViewportWidth: b.width, ViewportHeight: b.height,
+		p, err := load(fetch.WithWatch(ctx, &b.watch), content.Options{Broadcast: b.g.bus, ViewportWidth: b.width, ViewportHeight: b.height,
 			Fetcher: b.g.fetcher, WallClock: true, Emulation: b.device.Load(), Begins: b.begins})
 		had := b.loading.Swap(nil)
 		if err != nil {
@@ -413,7 +450,15 @@ func (b *tab) open(address string, then func()) {
 			}
 			return
 		}
+		if had != p { // it came without begins, and a script of the page before may have stopped
+			for _, s := range b.all() {
+				s.Leaves(nil)
+			}
+		}
 		b.mu.Lock()
+		if b.last == last {
+			b.end = nil // the page is there, and its context goes on until the tab ends
+		}
 		was := b.next
 		b.next = p
 		if then != nil {
@@ -453,18 +498,24 @@ func (b *tab) run() {
 				s.Shows()
 			}
 			if then != nil {
-				b.whole = then
+				b.whole, b.wrote = then, false
 			}
 		}
-		b.answer(b.page)
+		asked := b.answer(b.page)
 		if b.ctx.Err() != nil {
 			return
 		}
 		if b.page != nil {
-			b.page.Tick()
+			dirty, _, _ := b.page.Tick()
+			if asked {
+				dirty = b.page.ConsumeDOMChanged() || dirty
+			}
+			if dirty || next != nil {
+				b.paint()
+			}
 			b.leads()
 			if b.whole != nil {
-				if s, err := b.page.EvalV8(b.ctx, "document.readyState"); err != nil || s == "complete" {
+				if b.complete() {
 					f := b.whole
 					b.whole = nil
 					f()
@@ -475,17 +526,70 @@ func (b *tab) run() {
 	}
 }
 
+// complete reports whether the page has loaded. The debugger would tell of a script that
+// asks, so one does only where nothing else knows.
+func (b *tab) complete() bool {
+	if b.page.Runtime == nil || !b.wrote {
+		return b.page.Runtime == nil || b.page.Loaded()
+	}
+	s, err := b.page.EvalV8(b.ctx, "document.readyState")
+	return err != nil || s == "complete"
+}
+
+// paint shows the page as a window does when it has changed: frames, paint entries and
+// what waits for them come from that.
+func (b *tab) paint() {
+	p := b.page
+	w, h, x, y := p.Viewport()
+	if ew, eh, ok := p.ViewSize(); ok {
+		w, h = ew, eh
+	}
+	if w < 1 || h < 1 || w > 4096 || h > 4096 {
+		w, h = b.width, b.height
+	}
+	p.RenderViewport(image.NewNRGBA(image.Rect(int(x), int(y), int(x)+int(w), int(y)+int(h))), 1, nil)
+}
+
 // leads goes where a script of the page has said.
 func (b *tab) leads() {
 	p := b.page
 	if p.PendingReload {
 		p.PendingReload = false
-		b.open(p.URL, nil)
+		b.Reload(false)
+		return
+	}
+	if p.PendingPost != nil {
+		sub := *p.PendingPost
+		p.PendingPost = nil
+		b.load(sub.URL, nil, func(ctx context.Context, opt content.Options) (*content.Page, error) {
+			return content.LoadFormPost(ctx, sub, opt)
+		})
 		return
 	}
 	next := strings.TrimSpace(p.PendingNav)
 	p.PendingNav = ""
 	if next != "" && p.Leads(next) {
-		b.open(next, nil)
+		b.led(next, p.Referral(next, nil))
 	}
+}
+
+// led goes to address for the page that from is about (gomiumgio's loadTarget).
+func (b *tab) led(address string, from content.Referral) {
+	if s := fetch.SchemeOf(address); from.Origin == "" || s != "http" && s != "https" {
+		b.open(address, nil)
+		return
+	}
+	b.load(address, nil, func(ctx context.Context, opt content.Options) (*content.Page, error) {
+		res, err := opt.Fetcher.Do(opt.Emulation.Context(ctx, fetch.Screen{Width: b.width, Height: b.height, Ratio: 1}), fetch.Request{Method: http.MethodGet, URL: address, Mode: "navigate", Dest: "document",
+			InitiatorOrigin: from.Origin, Referrer: from.Referrer, Unasked: from.Alone, By: from.By})
+		var status *fetch.StatusError
+		if err != nil && !(errors.As(err, &status) && res != nil && len(res.Body) > 0) {
+			return nil, err // an error with a page shows that
+		}
+		if res.URL != "" {
+			address = res.URL
+		}
+		opt.Referrer, opt.Answer, opt.ReferrerPolicy = from.Referrer, res, res.Header.Get("Referrer-Policy")
+		return content.LoadHTMLWithOptions(ctx, address, opt.ShowAnswer(res.Header, address, res.Body), opt)
+	})
 }

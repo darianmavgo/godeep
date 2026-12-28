@@ -58,6 +58,7 @@ type swHub struct {
 	watch      []*func(WorkerChange)
 	numbers    swNumbers
 	background backgroundLog
+	reports    reportLog
 	renews     atomic.Bool // each document has its worker's script looked at first
 }
 
@@ -66,7 +67,8 @@ type swReg struct {
 	num                         int    // what the developer tools show, and 1
 	origin, scope, cache        string // origin: the storage key
 	installing, waiting, active *swVersion
-	gone                        bool // unregistered, but pages may still have its worker
+	comes                       *swVersion // its script runs for the first time
+	gone                        bool       // unregistered, but pages may still have its worker
 	preload                     bool
 	preloadHeader               string
 	cookies                     swCookies
@@ -89,6 +91,7 @@ type swVersion struct {
 	w       *worker
 	runs    string              // how w does: see inspectsw.go
 	target  string              // names w
+	seen    *Inspected          // w for the developer tools
 	got     time.Time           // when its script came
 	script  *fetch.WorkerScript // how, for the developer tools
 }
@@ -201,6 +204,7 @@ func (p *Page) leaveSW() {
 	}
 	h.locks.leave(p)
 	h.files.leave(p)
+	h.reports.leaves(p.reports)
 	h.mu.Lock()
 	c := h.clients[p]
 	delete(h.clients, p)
@@ -376,14 +380,24 @@ func (h *swHub) change(reg *swReg, found bool, fn func() []*swVersion) {
 	defer h.telling.Unlock()
 	h.mu.Lock()
 	var moved []*swView
-	for _, v := range fn() {
+	fresh := fn()
+	for _, v := range fresh {
 		moved = append(moved, v.view())
 		h.informOf(v)
 	}
 	h.keep(reg)
 	view, states := jsonOf(reg.view()), jsonOf(moved)
 	to := h.audience(reg.origin)
+	var over []*Inspected // those stopped that won't run again
+	for _, v := range fresh {
+		if v.state == "redundant" && v.seen != nil && v.seen.sleeps() {
+			over = append(over, v.seen)
+		}
+	}
 	h.mu.Unlock()
+	for _, t := range over {
+		t.leaves(false)
+	}
 	for _, p := range to {
 		p.post(func() { _, _ = p.Runtime.Call("__swSet", view, states, found) })
 	}
@@ -654,12 +668,14 @@ func (h *swHub) script(p *Page, address, scope string, past bool) (*swVersion, e
 	if past {
 		fresh = "no-cache"
 	}
-	var script *fetch.WorkerScript
+	var script *fetch.WorkerScript // Chromium shows this request in the tools of the worker, not in those of the page
 	if h.targets.watched() {
 		script = &fetch.WorkerScript{Apart: true}
 	}
-	res, err := p.fetcher.Do(fetch.WithWorkerScript(fetch.WithWatch(p.withTop(p.ctxOrBG()), nil), script), fetch.Request{Method: http.MethodGet, URL: address, Dest: "serviceworker", Mode: "same-origin", Redirect: "error", InitiatorOrigin: p.initiator(),
-		Header: http.Header{"Service-Worker": {"script"}, "Cache-Control": {fresh}, "Referer": {p.docSeen().referrerTo(address)}}})
+	ctx := fetch.WithDocument(fetch.WithFrame(fetch.WithWatch(p.withTop(p.ctxOrBG()), nil), "", p.Address()), "")
+	res, err := p.fetcher.Do(fetch.WithWorkerScript(ctx, script), fetch.Request{Method: http.MethodGet, URL: address, Dest: "serviceworker", Mode: "same-origin", Redirect: "error", InitiatorOrigin: p.initiator(),
+		Header: http.Header{"Service-Worker": {"script"}, "Cache-Control": {fresh}, "Referer": {p.docSeen().referrerTo(address)}},
+		By:     &fetch.Initiator{Type: "other", URL: p.Address()}})
 	var bad *fetch.StatusError
 	switch {
 	case errors.As(err, &bad):
@@ -684,6 +700,29 @@ func (h *swHub) script(p *Page, address, scope string, past bool) (*swVersion, e
 		return nil, &swError{"SecurityError", fmt.Sprintf("Failed to register a ServiceWorker for scope ('%s') with script ('%s'): The path of the provided scope ('%s') is not under the max scope allowed ('%s'). Adjust the scope, move the Service Worker script, or use the Service-Worker-Allowed HTTP header to allow the scope.", scope, address, s.EscapedPath(), most)}
 	}
 	return &swVersion{url: address, got: time.Now(), script: script, header: res.Header, source: strings.TrimPrefix(string(res.Body), "\uFEFF")}, nil
+}
+
+// named is a step of a request that goes by that name instead of its own.
+func named(step any, id string) any {
+	switch s := step.(type) {
+	case *fetch.Sent:
+		c := *s
+		c.ID = id
+		return &c
+	case *fetch.Answered:
+		c := *s
+		c.ID = id
+		return &c
+	case *fetch.Came:
+		c := *s
+		c.ID = id
+		return &c
+	case *fetch.Ended:
+		c := *s
+		c.ID = id
+		return &c
+	}
+	return step
 }
 
 func (d docInfo) referrerTo(address string) string {
@@ -786,6 +825,7 @@ func (h *swHub) install(p *Page, reg *swReg, v *swVersion, reply func(any, error
 	h.last++
 	v.id, v.reg, v.state, v.imports = h.last, reg, "parsed", map[string]string{}
 	made := reg.newest() == nil
+	reg.comes = v
 	h.numbered(reg, v)
 	if made {
 		h.informOfReg(reg)
@@ -805,7 +845,7 @@ func (h *swHub) install(p *Page, reg *swReg, v *swVersion, reply func(any, error
 		}
 		h.informOfError(v, fmt.Sprintf("Failed to %s a ServiceWorker for scope ('%s') with script ('%s'): ", what, reg.scope, v.url), "", -1, -1)
 		h.change(reg, false, func() []*swVersion {
-			v.state = "redundant"
+			v.state, reg.comes = "redundant", nil
 			if reg.installing == v {
 				reg.installing = nil
 			}
@@ -838,7 +878,7 @@ func (h *swHub) install(p *Page, reg *swReg, v *swVersion, reply func(any, error
 		return
 	}
 	h.change(reg, false, func() []*swVersion {
-		reg.installing, v.state = v, "installing"
+		reg.installing, reg.comes, v.state = v, nil, "installing"
 		return []*swVersion{v}
 	})
 	h.mu.Lock()
@@ -1329,6 +1369,10 @@ func (p *Page) swHost(a []any) (any, error) {
 			h.mu.Unlock()
 			to.post(func() { _, _ = to.Runtime.Call("__swMsg", view, m) })
 		}
+	case "late": // a listener after the first run of the script
+		e := ConsoleEntry{Source: FromJavaScript, Level: "warn", Text: "Event handler of '" + str(1) + "' event must be added on the initial evaluation of worker script."}
+		e.Here, e.Led = p.Runtime.Here()
+		p.showEntry(e)
 	case "cache":
 		return p.cacheHost(h, str(1), str, num, on), nil
 	case "ask":

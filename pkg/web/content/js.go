@@ -53,6 +53,9 @@ type ConsoleEntry struct {
 	Category string `json:"category,omitempty"`
 	// Frames are the functions that ran, the innermost first, if a script waited for it.
 	Frames []fetch.StackFrame `json:"-"`
+	// Here is what ran when a script had the browser say it, and Led what led to that.
+	Here []v8.Frame `json:"-"`
+	Led  *v8.Chain  `json:"-"`
 }
 
 // NetworkEntry records one HTTP/resource/fetch request performed for the page.
@@ -2976,11 +2979,6 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return strings.Join(parts, "; "), nil
 	case "storageUsage":
 		return p.storageUsage(), nil
-	case "storageQuota": // that the developer tools have set, if any
-		if n, set := p.swHub().files.disk.override(p.storageKey()); set {
-			return float64(n), nil
-		}
-		return nil, nil
 	case "cookies":
 		at := ""
 		if len(a) > 1 {
@@ -3057,6 +3055,10 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "idb":
 		return p.idbHost(a[1:]), nil
+	case "buckets":
+		return p.bucketHost(a[1:]), nil
+	case "inBucket":
+		return p.scriptInBucket(a[1:])
 	case "storageList":
 		b, _ := json.Marshal(p.LocalStorageSnapshot())
 		return string(b), nil
@@ -3953,6 +3955,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
+	case "permissionLent":
+		if len(a) < 2 {
+			return "", nil
+		}
+		return p.asks.borrowed(fmt.Sprint(a[1])), nil
 	case "permissionState":
 		if len(a) < 2 {
 			return "", nil

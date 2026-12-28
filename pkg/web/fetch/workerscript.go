@@ -86,8 +86,9 @@ func (t *watched) tell(step any) {
 	t.w.tell(step)
 }
 
-// To tells the worker, whose requests are told to w, of the answer.
-func (s *WorkerScript) To(w *Watch) {
+// To tells the worker named id, whose requests are told to w, of the answer. The request
+// for a service worker goes by that name.
+func (s *WorkerScript) To(w *Watch, id string) {
 	if s == nil {
 		return
 	}
@@ -99,10 +100,14 @@ func (s *WorkerScript) To(w *Watch) {
 		return
 	}
 	if s.Apart {
+		b := *sent
+		b.ID = id
+		sent = &b
 		w.tell(sent)
 	}
 	w.tell(&ScriptOf{sent, seen})
 	b := *a
+	b.ID = sent.ID
 	if b.Timing = nil; a.Timing != nil { // the renderer hears where it came from, but not when
 		b.Timing = &Timing{Remote: a.Timing.Remote}
 	}
@@ -111,6 +116,7 @@ func (s *WorkerScript) To(w *Watch) {
 		w.tell(&Came{ID: sent.ID, Bytes: came, Body: e.Body, At: a.At})
 	}
 	end := *e
+	end.ID = sent.ID
 	end.Own = &Sizes{All: max(0, a.Encoded)}
 	if e.Own != nil {
 		end.Own = &Sizes{All: a.Encoded, Body: e.Own.Body}

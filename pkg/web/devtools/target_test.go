@@ -3,8 +3,12 @@ package devtools
 import (
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -125,6 +129,15 @@ func (c *targetClient) attached(on, kind string) (e attachedEvent) {
 	return e
 }
 
+// named waits for the address of a frame, which comes after the frame itself.
+func (c *targetClient) named(target, address string) {
+	c.t.Helper()
+	c.take("the address of a frame", func(m targetMessage) bool {
+		var e attachedEvent
+		return m.Method == "Target.targetInfoChanged" && json.Unmarshal(m.Params, &e) == nil && e.Info.TargetID == target && e.Info.URL == address
+	})
+}
+
 func (c *targetClient) detached(on, session string) {
 	c.t.Helper()
 	c.take("detached", func(m targetMessage) bool {
@@ -223,7 +236,7 @@ func TestTargetWorkers(t *testing.T) {
 	c.attached("", "worker")
 }
 
-// A client that goes away leaves no worker held.
+// One client is enough to let a worker go, and those that go away leave none held.
 func TestTargetLeft(t *testing.T) {
 	at := site(t, map[string]string{"/": `<title>One</title><script>var said = []</script>`, "/w.js": `postMessage("ran")`})
 	b := newTab(t, at+"/")
@@ -231,14 +244,31 @@ func TestTargetLeft(t *testing.T) {
 	one.call("", "Target.setAutoAttach", attachAll)
 	two.call("", "Target.setAutoAttach", attachAll)
 	one.eval(`w = new Worker("/w.js"); w.onmessage = e => said.push(e.data); 0`)
-	a, _ := one.attached("", "worker"), two.attached("", "worker")
-	one.call(a.SessionID, "Runtime.runIfWaitingForDebugger", "")
+	a, b2 := one.attached("", "worker"), two.attached("", "worker")
 	one.still()
-	if v := one.eval("said.join()"); v != "" {
+	if one.has("Inspector.workerScriptLoaded") {
+		t.Error("a held worker has run")
+	}
+	one.call(a.SessionID, "Runtime.runIfWaitingForDebugger", "")
+	one.until("message", func() bool { return one.eval("said.join()") == "ran" })
+	one.take("workerScriptLoaded", func(m targetMessage) bool {
+		return m.SessionID == a.SessionID && m.Method == "Inspector.workerScriptLoaded"
+	})
+	two.take("workerScriptLoaded", func(m targetMessage) bool {
+		return m.SessionID == b2.SessionID && m.Method == "Inspector.workerScriptLoaded"
+	})
+
+	three := connectTargets(t, b)
+	three.eval(`w = new Worker("/w.js"); w.onmessage = e => said.push(e.data); 0`)
+	one.attached("", "worker")
+	two.attached("", "worker")
+	one.s.Close()
+	three.still()
+	if v := three.eval("said.join()"); v != "ran" {
 		t.Error("the worker doesn't wait for the second client")
 	}
 	two.s.Close()
-	one.until("message", func() bool { return one.eval("said.join()") == "ran" })
+	three.until("message", func() bool { return three.eval("said.join()") == "ran,ran" })
 }
 
 func TestTargetServiceWorker(t *testing.T) {
@@ -291,27 +321,36 @@ func TestTargetFrames(t *testing.T) {
 	} {
 		c.eval(fmt.Sprintf(`d.innerHTML = %q; 0`, "<iframe width=200 height=100 "+k.frame+"></iframe>"))
 		if k.url != "" {
-			if f := c.attached("", "iframe"); f.Info.URL != k.url {
+			f := c.attached("", "iframe")
+			if f.Info.URL != "" || f.Info.Title != "" {
 				t.Errorf("%s: %+v", k.frame, f)
-			} else {
-				c.call(f.SessionID, "Runtime.runIfWaitingForDebugger", "")
 			}
+			c.call(f.SessionID, "Runtime.runIfWaitingForDebugger", "")
+			c.named(f.Info.TargetID, k.url)
 		} else if c.still(); c.has("Target.attachedToTarget") {
 			t.Errorf("%s is a target", k.frame)
 		}
 	}
 	c.eval(fmt.Sprintf(`d.innerHTML = '<iframe id=far width=200 height=100 src="%s/"></iframe>'; 0`, far))
 	f := c.attached("", "iframe")
-	if !f.Waiting || f.Info.URL != far+"/" || f.Info.ParentID == "" {
+	if !f.Waiting || f.Info.URL != "" || f.Info.ParentID == "" {
 		t.Errorf("%+v", f)
 	}
 	c.still()
+	c.mu.Lock()
+	for _, m := range c.got {
+		if m.Method == "Target.targetInfoChanged" && strings.Contains(string(m.Params), f.Info.TargetID) {
+			t.Errorf("a held frame tells of itself: %s", m.Params)
+		}
+	}
+	c.mu.Unlock()
 	if v := c.eval("said.join()"); v != "" {
 		t.Errorf("a held frame runs: %v", v)
 	}
 	c.call(f.SessionID, "Page.enable", "")
 	c.call(f.SessionID, "Target.setAutoAttach", attachAll)
 	c.call(f.SessionID, "Runtime.runIfWaitingForDebugger", "")
+	c.named(f.Info.TargetID, far+"/")
 	c.until("message", func() bool { return c.eval("said.join()") == "far" })
 	w := c.attached(f.SessionID, "worker")
 	c.call(w.SessionID, "Runtime.runIfWaitingForDebugger", "")
@@ -538,4 +577,127 @@ func TestTargetScripts(t *testing.T) {
 	if m := string(c.call(w.SessionID, "Network.loadNetworkResource", `{"url":"`+at+`/w.js","options":{"disableCache":false,"includeCredentials":false}}`).Result); !strings.Contains(m, `"success":true`) {
 		t.Errorf("loaded for a service worker: %s", m)
 	}
+}
+
+// The issues of a frame that is a target come to the session with it, and not to the
+// page's.
+func TestTargetFrameIssues(t *testing.T) {
+	far := strings.Replace(site(t, map[string]string{"/far": `<title>Far</title><script>1</script>`}), "127.0.0.1", "localhost", 1)
+	at := site(t, map[string]string{"/": `<!doctype html><title>One</title><div id=d></div><script>1</script>`})
+	c := connectTargets(t, newTab(t, at+"/"))
+	c.call("", "Audits.enable", "")
+	c.call("", "Target.setAutoAttach", attachAll)
+	c.eval(fmt.Sprintf(`d.innerHTML = '<iframe width=200 height=100 src="%s/far"></iframe>'; 0`, far))
+	f := c.attached("", "iframe")
+	c.call(f.SessionID, "Audits.enable", "")
+	c.call(f.SessionID, "Runtime.runIfWaitingForDebugger", "")
+	c.take("the frame's issue", func(m targetMessage) bool {
+		return m.Method == "Audits.issueAdded" && m.SessionID == f.SessionID && strings.Contains(string(m.Params), "QuirksModeIssue")
+	})
+	if c.still(); c.has("Audits.issueAdded") {
+		t.Error("the page's session has it too")
+	}
+}
+
+// A frame of another site that waits for the debugger asks for nothing yet.
+func TestHeldFrameAsksForNothing(t *testing.T) {
+	var asked atomic.Int32
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			asked.Add(1)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = io.WriteString(w, `<!doctype html><title>Far</title><link rel=preload as=image href=c.png><link rel=stylesheet href=a.css><img src=a.png><script src=a.js></script><script>parent.postMessage("far", "*")</script>`)
+	}))
+	defer s.Close()
+	at := site(t, map[string]string{"/": `<!doctype html><title>One</title><script>var said = []; onmessage = (e) => said.push(e.data)</script><div id=d></div>`})
+	c := connectTargets(t, newTab(t, at+"/"))
+	c.call("", "Target.setAutoAttach", attachAll)
+	c.eval(fmt.Sprintf(`d.innerHTML = '<iframe width=200 height=100 src="%s/"></iframe>'; 0`, strings.Replace(s.URL, "127.0.0.1", "localhost", 1)))
+	f := c.attached("", "iframe")
+	c.call(f.SessionID, "Network.enable", "")
+	c.still()
+	if n := asked.Load(); n != 0 || !f.Waiting {
+		t.Errorf("a held frame asked for %d files, waiting: %v", n, f.Waiting)
+	}
+	c.call(f.SessionID, "Runtime.runIfWaitingForDebugger", "")
+	for end := time.Now().Add(20 * time.Second); (c.eval("said.join()") != "far" || asked.Load() < 4) && time.Now().Before(end); {
+		c.still()
+	}
+	if v := c.eval("said.join()"); v != "far" {
+		t.Errorf("it said %q", v)
+	}
+	if n := asked.Load(); n != 4 {
+		t.Errorf("then for %d", n)
+	}
+}
+
+// A shared worker is for more than one page: a page's client can find it, but it isn't
+// attached by itself. What the tools load for a worker names no frame.
+func TestTargetSharedWorker(t *testing.T) {
+	at := site(t, map[string]string{
+		"/":      `<title>One</title><script>const s = new SharedWorker("/s.js", "all"); s.port.onmessage = () => document.title = "heard"; const w = new Worker("/w.js")</script>`,
+		"/s.js":  `onconnect = (e) => e.ports[0].postMessage("here")`,
+		"/w.js":  `1`,
+		"/x.map": `{"version":3}`,
+	})
+	c := connectTargets(t, newTab(t, at+"/"))
+	for end := time.Now().Add(20 * time.Second); c.eval("document.title") != "heard" && time.Now().Before(end); {
+		c.still()
+	}
+	c.call("", "Target.setAutoAttach", attachAll)
+	w := c.attached("", "worker")
+	c.call(w.SessionID, "Runtime.runIfWaitingForDebugger", "")
+	c.still()
+	if c.has("Target.attachedToTarget") {
+		t.Error("the shared worker was attached by itself")
+	}
+	c.call("", "Target.setDiscoverTargets", `{"discover":true,"filter":[{"type":"shared_worker"}]}`)
+	if !c.has("Target.targetCreated") {
+		t.Error("it isn't discovered")
+	}
+	var l struct {
+		TargetInfos []struct{ TargetID, URL string }
+	}
+	if err := json.Unmarshal(c.call("", "Target.getTargets", `{"filter":[{"type":"shared_worker"}]}`).Result, &l); err != nil || len(l.TargetInfos) != 1 || l.TargetInfos[0].URL != at+"/s.js" {
+		t.Fatalf("%v %+v", err, l)
+	}
+	var on struct{ SessionID string }
+	if err := json.Unmarshal(c.call("", "Target.attachToTarget", `{"flatten":true,"targetId":"`+l.TargetInfos[0].TargetID+`"}`).Result, &on); err != nil || on.SessionID == "" {
+		t.Fatal(err, on)
+	}
+	load := `{"url":"` + at + `/x.map","options":{"disableCache":false,"includeCredentials":false}}`
+	if m := c.call(on.SessionID, "Network.loadNetworkResource", load); m.Error != nil || !strings.Contains(string(m.Result), `"httpStatusCode":200`) {
+		t.Errorf("%+v %s", m.Error, m.Result)
+	}
+	if m := c.call(w.SessionID, "Network.loadNetworkResource", load); m.Error == nil || m.Error.Message != "Target not supported" {
+		t.Errorf("%+v %s", m.Error, m.Result)
+	}
+	if m := c.call("", "Network.loadNetworkResource", load); m.Error == nil {
+		t.Error("a page needs a frame")
+	}
+	for loader, want := range map[string]string{c.s.LoaderID(): "", "other": "Document identified by loaderId is not current in the frame"} {
+		m := c.call("", "Network.loadNetworkResource", `{"frameId":"`+c.s.FrameID()+`","url":"`+at+`/x.map","options":{"disableCache":false,"includeCredentials":false,"loaderId":"`+loader+`"}}`)
+		if (m.Error == nil) != (want == "") || m.Error != nil && m.Error.Message != want {
+			t.Errorf("%s: %+v", loader, m.Error)
+		}
+	}
+}
+
+// A frame that goes takes those within it along, each told of in the session it was
+// attached in, the inner one first.
+func TestTargetNestedGoes(t *testing.T) {
+	inner := site(t, map[string]string{"/": `<p>in`})
+	outer := strings.Replace(site(t, map[string]string{"/": `<iframe src="` + inner + `/"></iframe>`}), "127.0.0.1", "localhost", 1)
+	at := site(t, map[string]string{"/": `<title>One</title><iframe src="` + outer + `/"></iframe>`})
+	c := connectTargets(t, newTab(t, at+"/"))
+	auto := `{"autoAttach":true,"waitForDebuggerOnStart":false,"flatten":true}`
+	c.call("", "Target.setAutoAttach", auto)
+	f := c.attached("", "iframe")
+	c.call(f.SessionID, "Target.setAutoAttach", auto)
+	in := c.attached(f.SessionID, "iframe")
+	c.eval(`document.querySelector("iframe").remove(); 0`)
+	c.detached(f.SessionID, in.SessionID)
+	c.detached("", f.SessionID)
 }

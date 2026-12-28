@@ -36,6 +36,7 @@ import (
 	"time"
 
 	"godeep/pkg/web/content"
+	"godeep/pkg/web/cookies"
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/mode"
 )
@@ -82,7 +83,10 @@ window.addEventListener("load", () => {
   TestRunner.prototype._start = async function (...a) { const r = await start.apply(this, a); __parity("started", ""); return r; };
   if (%[2]t) {
     Page.prototype._navigate = async function (at) { await DevToolsAPI._sendCommand("", "Parity.navigate", { targetId: this._targetId, url: at }); };
-    Page.prototype.loadHTML = async function (html) { await DevToolsAPI._sendCommand("", "Parity.write", { targetId: this._targetId, html }); };
+    Page.prototype.loadHTML = async function (html) {
+      html = (0, eval)("'" + html.replace(/'/g, "\\'").replace(/\n/g, "\\n") + "'"); // it is written from a script there, whose escapes count
+      await DevToolsAPI._sendCommand("", "Parity.write", { targetId: this._targetId, html });
+    };
   }
 }, { once: true });
 </script><script src="/inspector-protocol/resources/inspector-protocol-test.js"></script>`
@@ -117,6 +121,8 @@ func tests(t *testing.T) (root string, list []string) {
 	return root, list
 }
 
+var served = map[string]string{} // where the servers really are, by where they seem to be
+
 // serve gives out http/tests where the tests look for it. PHP doesn't run.
 func serve(t *testing.T, root string) {
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -136,36 +142,55 @@ func serve(t *testing.T, root string) {
 		}
 		http.ServeFile(w, r, name)
 	})
-	for _, at := range []string{"127.0.0.1:8000", "127.0.0.1:8443"} {
+	for _, at := range []string{"127.0.0.1:8000", "127.0.0.1:8080", "127.0.0.1:8443"} {
+		name := at
+		if os.Getenv("DEVTOOLS_RUN") == "" { // Gomium finds them at any port, so that several can run
+			at = "127.0.0.1:0"
+		}
 		l, err := net.Listen("tcp4", at)
 		if err != nil {
 			t.Fatal(err)
 		}
+		served[name] = l.Addr().String()
 		s := &httptest.Server{Listener: l, Config: &http.Server{Handler: h}}
-		if s.Start(); strings.HasSuffix(at, "8443") {
-			s.Close()
-			if l, err = net.Listen("tcp4", at); err != nil {
-				t.Fatal(err)
-			}
-			s = &httptest.Server{Listener: l, Config: &http.Server{Handler: h}}
+		if strings.HasSuffix(name, "8443") {
 			s.StartTLS()
+		} else {
+			s.Start()
 		}
 		t.Cleanup(s.Close)
 	}
 }
+
+// seeming is a connection to a server that seems to be elsewhere, as answers tell where they come from.
+type seeming struct {
+	net.Conn
+	at net.Addr
+}
+
+func (s seeming) RemoteAddr() net.Addr { return s.at }
 
 func fetcher(t *testing.T) *fetch.Fetcher {
 	m, err := mode.Builtin().Mode("chromium162", mode.Platform())
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fetch.Fetcher{TLS: &tls.Config{InsecureSkipVerify: true}}
+	f := &fetch.Fetcher{Cookies: cookies.NewCookieJar(), TLS: &tls.Config{InsecureSkipVerify: true}}
 	f.Dial = func(ctx context.Context, network, at string) (net.Conn, error) {
 		var d net.Dialer
-		if host, port, _ := net.SplitHostPort(at); strings.HasSuffix(host, ".test") {
+		if host, port, _ := net.SplitHostPort(at); strings.HasSuffix(host, ".test") || host == "localhost" {
 			at = "127.0.0.1:" + port
 		}
-		return d.DialContext(ctx, network, at)
+		real := served[at]
+		if real == "" {
+			return d.DialContext(ctx, network, at)
+		}
+		c, err := d.DialContext(ctx, network, real)
+		if err != nil {
+			return nil, err
+		}
+		to, err := net.ResolveTCPAddr("tcp", at)
+		return seeming{c, to}, err
 	}
 	f.SetMode(m)
 	return f
@@ -308,10 +333,11 @@ func outcomes(t *testing.T, name string) map[string]outcome {
 func TestParity(t *testing.T) {
 	root, list := tests(t)
 	run := os.Getenv("DEVTOOLS_RUN")
-	name, quiet := run, 6*time.Second
+	const quiet = 6 * time.Second
+	name := run
 	open := chromium
 	if run == "" {
-		name, quiet = "gomium", 2*time.Second
+		name = "gomium"
 		open = func(t *testing.T) func(func([]byte)) (inspected, error) {
 			return func(hear func([]byte)) (inspected, error) { return newGomium(t, hear), nil }
 		}

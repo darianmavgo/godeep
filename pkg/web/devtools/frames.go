@@ -134,7 +134,7 @@ func (s *Session) pageOf(id string) (found *content.Page) {
 	return found
 }
 
-// loaderOf names the document in the frame named id.
+// loaderOf is LoaderID for a frame of the page.
 func (s *Session) loaderOf(id string) (loader string) {
 	if s.page == nil || id == s.FrameID() {
 		return s.LoaderID()
@@ -191,6 +191,13 @@ type followed struct {
 type earlyStep struct {
 	*content.FrameStep
 	nr int64 // see Session.arrivals
+}
+
+// hears reports whether the client is told.
+func (f *followed) hears() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.on
 }
 
 // listen has the client told from now on.
@@ -301,4 +308,7 @@ func (f *followed) tell(t *content.FrameStep) {
 		m = map[string]any{"frame": f.s.frameOf(t.Info)}
 	}
 	f.s.Event("Page."+t.Event, m)
+	if f.s.framed != nil {
+		f.s.framed(t)
+	}
 }

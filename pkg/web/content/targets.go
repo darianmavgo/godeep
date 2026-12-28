@@ -25,6 +25,12 @@ type Watcher struct {
 	Came    func(t *Inspected, held bool) bool
 	Changed func(t *Inspected) // another page is in the frame t
 	Went    func(t *Inspected)
+	// Named, if set, is told that the address of the frame t is known, once after Came.
+	// Until then it has none: a client first hears of the frame, and then of its page.
+	Named func(t *Inspected)
+	// Comes, if set, is told of a worker whose script isn't there yet. Came follows when it is,
+	// also if the script is no good, or else Went.
+	Comes func(t *Inspected)
 }
 
 // Inspected is a worker, or a frame of another site.
@@ -46,6 +52,87 @@ type Inspected struct {
 	draining  bool // on some goroutine
 	shown     bool // page is on the goroutine of the page around it
 	gone      bool
+	unnamed   bool // see Watcher.Named
+	coming    bool // see Watcher.Comes
+	asleep    bool // see rests
+	clients   []*func(stopped bool)
+	ran       bool // its script has, since it last began
+	afterRun  []*func()
+}
+
+// Ran has fn called on any goroutine once the script of t, a worker, has run, and each time
+// that it does again, until stop is called. If it has already, fn is called at once.
+func (t *Inspected) Ran(fn func()) (stop func()) {
+	t.mu.Lock()
+	t.afterRun = append(slices.Clone(t.afterRun), &fn)
+	ran := t.ran
+	t.mu.Unlock()
+	if ran {
+		fn()
+	}
+	return func() {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		t.afterRun = slices.DeleteFunc(slices.Clone(t.afterRun), func(o *func()) bool { return o == &fn })
+	}
+}
+
+func (t *Inspected) hasRun() {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	t.ran = true
+	l := t.afterRun
+	t.mu.Unlock()
+	for _, fn := range l {
+		(*fn)()
+	}
+}
+
+// Attach is for a client of t, which goes on with it while it does. changed is called on any
+// goroutine when t, a service worker, has been stopped, and when it runs again: t.Do gives
+// its new page then. A service worker without clients is another target when it runs again.
+func (t *Inspected) Attach(changed func(stopped bool)) (detach func()) {
+	c := &changed
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.clients = append(slices.Clone(t.clients), c)
+	return func() {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		t.clients = slices.DeleteFunc(slices.Clone(t.clients), func(o *func(bool)) bool { return o == c })
+	}
+}
+
+func (t *Inspected) attached() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return len(t.clients) > 0
+}
+
+func (t *Inspected) sleeps() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.asleep && !t.gone
+}
+
+// rests is leaves for a service worker that may run again, if it has clients: else it does
+// nothing and reports false.
+func (t *Inspected) rests() bool {
+	t.mu.Lock()
+	l := t.clients
+	if len(l) == 0 || t.gone {
+		t.mu.Unlock()
+		return false
+	}
+	t.page, t.wake, t.asleep, t.holds, t.ran = nil, nil, true, 0, false
+	t.mu.Unlock()
+	for _, fn := range l {
+		(*fn)(true)
+	}
+	t.drain()
+	return true
 }
 
 func newInspected(id, kind string, in *targets) *Inspected {
@@ -94,6 +181,8 @@ func (t *Inspected) Describe() (address, title string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	switch {
+	case t.unnamed || t.coming:
+		return "", ""
 	case t.kind == "service_worker":
 		return t.url, "Service Worker " + t.url
 	case t.kind == "shared_worker" || t.name != "":
@@ -114,7 +203,7 @@ func (t *Inspected) Address() (address, name string) {
 func (t *Inspected) Do(fn func(*Page)) {
 	t.mu.Lock()
 	t.queue = append(t.queue, fn)
-	gone, wake := t.gone, t.wake
+	gone, wake := t.gone || t.asleep, t.wake
 	t.mu.Unlock()
 	if gone {
 		t.drain()
@@ -130,7 +219,26 @@ func (t *Inspected) Watch() *fetch.Watch { return &t.watch }
 // Resume lets t go on that was held for a watcher.
 func (t *Inspected) Resume() {
 	t.mu.Lock()
-	t.holds--
+	t.holds = max(0, t.holds-1)
+	t.mu.Unlock()
+	t.nudge()
+}
+
+// awaited reports whether a watcher wants to hold t before its first script: then its page
+// starts as one with scripts does.
+func (t *Inspected) awaited() bool {
+	if t == nil {
+		return false
+	}
+	t.in.mu.Lock()
+	defer t.in.mu.Unlock()
+	return slices.ContainsFunc(t.in.by, func(w *watch) bool { return w.Wait })
+}
+
+// Go is Resume for all watchers: a client told t to run. One is enough for a worker.
+func (t *Inspected) Go() {
+	t.mu.Lock()
+	t.holds = 0
 	t.mu.Unlock()
 	t.nudge()
 }
@@ -176,8 +284,16 @@ func (t *Inspected) begins(ctx context.Context, p *Page) {
 		t.mu.Unlock()
 		return
 	}
-	t.page, t.url, t.wake = p, p.Address(), t.nudge
+	t.page, t.url, t.wake, t.coming = p, p.Address(), t.nudge, false
+	was, l := t.asleep, t.clients
+	t.asleep = false
 	t.mu.Unlock()
+	if was {
+		for _, fn := range l {
+			(*fn)(false)
+		}
+	}
+	defer t.in.name(t)
 	t.in.add(t, !p.srcdoc) // Chromium attaches to that one when it is there
 	for {
 		t.drain()
@@ -218,6 +334,7 @@ func (t *Inspected) shows(around, p *Page) {
 	t.page, t.url, t.shown = p, p.Address(), true
 	t.mu.Unlock()
 	t.in.add(t, false)
+	t.in.name(t)
 	t.runs(func() { around.post(t.drain) })
 }
 
@@ -266,12 +383,23 @@ type targets struct {
 
 type watch struct {
 	*Watcher
-	fits func(*Inspected) bool
-	has  map[*Inspected]bool
+	fits  func(*Inspected) bool
+	has   map[*Inspected]bool
+	hears map[*Inspected]bool // that it knows by Comes
 }
 
 func (r *targets) offer(w *watch, t *Inspected, hold bool) {
-	if w.has[t] || w.fits != nil && !w.fits(t) {
+	if w.has[t] || w.fits != nil && !w.fits(t) || t.sleeps() {
+		return
+	}
+	t.mu.Lock()
+	coming := t.coming
+	t.mu.Unlock()
+	if coming {
+		if w.Comes != nil && !w.hears[t] {
+			w.hears[t] = true
+			w.Comes(t)
+		}
 		return
 	}
 	hold = hold && w.Wait
@@ -295,14 +423,19 @@ func (r *targets) add(t *Inspected, hold bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	t.mu.Lock()
-	gone := t.gone
+	gone, known := t.gone, slices.Contains(r.list, t)
+	if !known {
+		t.unnamed = t.kind == "iframe"
+	}
 	t.mu.Unlock()
 	if gone {
 		return
 	}
-	if slices.Contains(r.list, t) {
+	if known {
 		for _, w := range r.by {
-			if w.has[t] {
+			if t.kind == "service_worker" || t.kind == "worker" { // it runs, or runs again
+				r.offer(w, t, hold)
+			} else if w.has[t] {
 				w.Changed(t)
 			}
 		}
@@ -314,13 +447,33 @@ func (r *targets) add(t *Inspected, hold bool) {
 	}
 }
 
+// name says that the address of t is known, if that is new.
+func (r *targets) name(t *Inspected) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	t.mu.Lock()
+	was := t.unnamed
+	t.unnamed = false
+	gone := t.gone
+	t.mu.Unlock()
+	if !was || gone {
+		return
+	}
+	for _, w := range r.by {
+		if w.has[t] && w.Named != nil {
+			w.Named(t)
+		}
+	}
+}
+
 func (r *targets) remove(t *Inspected) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.list = slices.DeleteFunc(r.list, func(o *Inspected) bool { return o == t })
 	for _, w := range r.by {
-		if w.has[t] {
+		if w.has[t] || w.hears[t] {
 			delete(w.has, t)
+			delete(w.hears, t)
 			w.Went(t)
 		}
 	}
@@ -338,7 +491,7 @@ func (r *targets) watched() bool {
 
 // watch tells w of all there are, and of those to come until stop.
 func (r *targets) watch(to *Watcher, fits func(*Inspected) bool) (w *watch, stop func()) {
-	w = &watch{Watcher: to, fits: fits, has: map[*Inspected]bool{}}
+	w = &watch{Watcher: to, fits: fits, has: map[*Inspected]bool{}, hears: map[*Inspected]bool{}}
 	r.mu.Lock()
 	r.by = append(r.by, w)
 	r.mu.Unlock()
@@ -353,6 +506,7 @@ func (r *targets) watch(to *Watcher, fits func(*Inspected) bool) (w *watch, stop
 			t.mu.Unlock()
 		}
 		clear(w.has)
+		clear(w.hears)
 	}
 }
 
@@ -427,8 +581,23 @@ func (p *Page) WatchTargets(w *Watcher) (stop func()) {
 	}
 }
 
+// comes makes the target of w, a worker of a page, whose script is on its way.
+func (w *worker) comes(sub *Page) *Inspected {
+	in := sub.boss.targets
+	if w.shared || in == nil {
+		return nil
+	}
+	t := newInspected(newTargetID(), "worker", in)
+	t.name, t.frame, t.coming = w.name, sub.FrameID(), true
+	in.add(t, false)
+	return t
+}
+
 // inspected makes the target of w, which runs in sub.
 func (w *worker) inspected(sub *Page) *Inspected {
+	if w.target != nil {
+		return w.target
+	}
 	kind, in := "worker", sub.boss.targets
 	switch {
 	case w.audio != nil:
@@ -436,17 +605,56 @@ func (w *worker) inspected(sub *Page) *Inspected {
 	case w.sw != nil:
 		kind, in = "service_worker", w.swHub.targets
 	case w.shared: // Chromium doesn't attach it to the tools of a page
-		return nil
+		kind, in = "shared_worker", &sub.broadcast.workers
 	}
 	if in == nil {
 		return nil
 	}
+	if w.sw != nil {
+		return w.swHub.seen(w)
+	}
 	t := newInspected(newTargetID(), kind, in)
 	t.name, t.frame = w.name, sub.FrameID()
-	if w.sw != nil {
-		t.origin = siteOf(w.sw.reg.origin).Origin
-	}
 	return t
+}
+
+// seen is what the developer tools have for w, the worker of a service worker.
+func (h *swHub) seen(w *worker) *Inspected {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if w.sw.w != w {
+		return nil
+	}
+	return w.sw.seen
+}
+
+// target makes what the developer tools have for the next worker of v: the same as before if
+// they are still with it. It is called with mu held.
+func (h *swHub) target(v *swVersion) {
+	if t := v.seen; t != nil {
+		if t.sleeps() && t.attached() {
+			return
+		}
+		go t.leaves(false)
+	}
+	v.seen = newInspected(newTargetID(), "service_worker", h.targets)
+	v.seen.origin = siteOf(v.reg.origin).Origin
+}
+
+// leaves is for a worker that has ended, whose page is on this goroutine.
+func (w *worker) leaves(t *Inspected) {
+	if w.sw != nil {
+		h := w.swHub
+		again := func() bool {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			return w.sw.seen == t && w.sw.state != "redundant" && (h.home == nil || h.home.ctx.Err() == nil)
+		}
+		if again() && t.rests() && again() {
+			return
+		}
+	}
+	t.leaves(true)
 }
 
 // isApart reports whether src, in the iframe n of p, is of another site, or of an
@@ -474,3 +682,36 @@ func (t *Inspected) Within() string {
 	}
 	return t.page.seat.parent
 }
+
+// WatchWorkers tells w of the service workers and shared workers of all pages of b, before
+// it returns, and of what comes and goes until stop is called.
+func (b *BroadcastBus) WatchWorkers(w *Watcher) (stop func()) {
+	_, first := b.serviceWorkers().targets.watch(w, nil)
+	_, second := b.workers.watch(w, nil)
+	return func() {
+		first()
+		second()
+	}
+}
+
+// WatchAllWorkers is WatchWorkers for the pages that p shares its profile with.
+func (p *Page) WatchAllWorkers(w *Watcher) (stop func()) {
+	if p.broadcast == nil {
+		return func() {}
+	}
+	return p.broadcast.WatchWorkers(w)
+}
+
+// ID names what the pages of b have together, as Chromium's developer tools name browser
+// contexts.
+func (b *BroadcastBus) ID() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.name == "" {
+		b.name = newTargetID()
+	}
+	return b.name
+}
+
+// Shared is what p has together with the other pages of its profile, or nil.
+func (p *Page) Shared() *BroadcastBus { return p.broadcast }

@@ -29,6 +29,9 @@ func steady(v any) any {
 			} else {
 				m[k] = steady(x)
 			}
+			if l, ok := m[k].([]any); ok && k == "classNames" { // Chromium keeps them in a hash set
+				slices.SortFunc(l, func(a, b any) int { return strings.Compare(fmt.Sprint(a), fmt.Sprint(b)) })
+			}
 		}
 		return m
 	case []any:
@@ -124,6 +127,7 @@ func TestAlike(t *testing.T) {
 		{`{"l":[1]}`, `{"l":[1]}`, `{"l":[]}`, false, ".l[]"},
 		{`{"l":[1]}`, `{"l":[1,2]}`, `{"l":[]}`, true, ""},
 		{`{"x":1}`, `{"x":1}`, `{}`, false, ".x"},
+		{`{"classNames":["b","a"]}`, `{"classNames":["b","a"]}`, `{"classNames":["a","b"]}`, true, ""},
 	} {
 		if ok, where := alike(v(c.a), v(c.b), v(c.got), ""); ok != c.ok || !ok && where != c.where {
 			t.Errorf("%s, %s, %s: %t %q", c.a, c.b, c.got, ok, where)
