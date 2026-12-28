@@ -66,9 +66,11 @@ func (t *tab) Watch() *fetch.Watch {
 
 func (t *tab) Reload(bool) { t.Navigate(t.page.URL) }
 
-func (t *tab) Navigate(address string) {
+func (t *tab) Navigate(address string) { t.NavigateFrom(address, "") }
+
+func (t *tab) NavigateFrom(address, referrer string) {
 	was := t.page
-	opt := content.Options{ViewportWidth: 800, ViewportHeight: 600, Fetcher: t.fetcher, Broadcast: t.bus, Store: t.store, WallClock: true, Emulation: t.device, Icons: t.icons, Window: t.window}
+	opt := content.Options{ViewportWidth: 800, ViewportHeight: 600, Fetcher: t.fetcher, Broadcast: t.bus, Store: t.store, WallClock: true, Emulation: t.device, Icons: t.icons, Window: t.window, Referrer: referrer}
 	if t.early != nil {
 		opt.Begins = func(p *content.Page) func(bool) { t.early(p); return nil }
 	}

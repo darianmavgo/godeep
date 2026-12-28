@@ -638,11 +638,55 @@ func (t *watched) asks(jar *cookies.CookieJar, r cookies.Asked) {
 	t.takes, t.elsewhere = takes, elsewhere
 }
 
+// Order is when a Watch is told of a request that a script makes: after the one before it.
+type Order struct {
+	before <-chan struct{}
+	told   chan struct{}
+	once   sync.Once
+}
+
+// Next is the turn after t, which may be nil.
+func (t *Order) Next() *Order {
+	next := &Order{told: make(chan struct{})}
+	if t != nil {
+		next.before = t.told
+	}
+	return next
+}
+
+// turnWait is how long a request waits at most until the one before it has been told.
+const turnWait = 20 * time.Millisecond
+
+func (t *Order) wait() {
+	if t == nil || t.before == nil {
+		return
+	}
+	select {
+	case <-t.before:
+	default:
+		late := time.NewTimer(turnWait)
+		defer late.Stop()
+		select {
+		case <-t.before:
+		case <-late.C:
+		}
+	}
+}
+
+// Over lets the next one be told.
+func (t *Order) Over() {
+	if t != nil {
+		t.once.Do(func() { close(t.told) })
+	}
+}
+
 // goes is told before a request goes out, with everything that it has.
 func (t *watched) goes(r *http.Request) {
 	if !t.on() {
 		return
 	}
+	t.r.Order.wait()
+	defer t.r.Order.Over()
 	at := clock.Now()
 	out := clock.Now()
 	t.times.starts(out)
@@ -696,6 +740,8 @@ func (t *watched) step(method, address string, h http.Header) *Sent {
 
 // before is told that the other site is asked for permission to send r, with the header h.
 func (t *watched) before(r *http.Request, h http.Header) {
+	t.r.Order.wait()
+	defer t.r.Order.Over()
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.over || t.told {

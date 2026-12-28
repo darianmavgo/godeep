@@ -55,6 +55,20 @@ func (j *CookieJar) BlocksThirdParty() bool {
 	return j.refusesLocked(crossSite)
 }
 
+// Restrict has pages of the site of u get no cookies of other sites, whatever the settings
+// say, until who takes it back or says another one. A nil u: who takes it back.
+func (j *CookieJar) Restrict(who any, u *url.URL) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	delete(j.strict, who)
+	if of := site(u); of != "" {
+		if j.strict == nil {
+			j.strict = map[any]string{}
+		}
+		j.strict[who] = of
+	}
+}
+
 func (j *CookieJar) blocksAllLocked() bool {
 	return j.mode != nil && j.mode.Get(siteCookies) == "block"
 }
@@ -62,6 +76,11 @@ func (j *CookieJar) blocksAllLocked() bool {
 func (j *CookieJar) refusesLocked(partition string) bool {
 	if !fromOtherSite(partition) {
 		return false
+	}
+	for _, of := range j.strict {
+		if of+crossSite == partition {
+			return true
+		}
 	}
 	how := j.mode.Int(thirdParty)
 	return how == 1 || how == 2 && j.private

@@ -3795,7 +3795,13 @@ func (p *Page) hostCall(a []any) (any, error) {
 			return asked
 		})
 		early := p.takeReadied(resolvedURL, method, fetchMode, creds, reqHeader, keep)
+		var turn *fetch.Order
+		if fetch.Watching(fetchCtx) {
+			turn = p.lastTurn.Next()
+			p.lastTurn = turn
+		}
 		p.spawn(func(context.Context) {
+			defer turn.Over()
 			defer func() {
 				fetchCancel()
 				p.fetchMu.Lock()
@@ -3828,6 +3834,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				Shown:           shown,
 				XHR:             xhr,
 				Reading:         ans.reads,
+				Order:           turn,
 				Priority:        priority,
 				OnHead:          func(r *fetch.Response) { streamed = true; ans.head(r) },
 				OnBody:          func(b []byte) error { return ans.body(fetchCtx, b) },

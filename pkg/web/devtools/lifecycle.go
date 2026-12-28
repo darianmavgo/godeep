@@ -431,6 +431,7 @@ func (l *lifecycle) navigate(c *Call) (any, error) {
 		FrameID    string  `json:"frameId"`
 		Transition string  `json:"transitionType"`
 		Policy     *string `json:"referrerPolicy"`
+		Referrer   string  `json:"referrer"`
 	}
 	if err := cmp.Or(need(c, "url"), c.Bind(&in)); err != nil {
 		return nil, err
@@ -488,6 +489,30 @@ func (l *lifecycle) navigate(c *Call) (any, error) {
 	if d := l.s.device; d != nil && d.time.clock != nil {
 		d.time.clock.Soon()
 	}
+	if t, ok := l.s.target.(Referred); ok {
+		if from := referrerOf(in.Referrer, in.Policy, u); from != "" {
+			t.NavigateFrom(address, from)
+			return nil, nil
+		}
+	}
 	l.s.target.Navigate(address)
 	return nil, nil
+}
+
+// referrerOf is what a page at from sends along to the address to, by the policy.
+func referrerOf(from string, policy *string, to *url.URL) string {
+	u, err := url.Parse(from)
+	if from == "" || err != nil {
+		return ""
+	}
+	by := ""
+	if policy != nil {
+		for _, c := range *policy {
+			if c >= 'A' && c <= 'Z' {
+				by += "-"
+			}
+			by += strings.ToLower(string(c))
+		}
+	}
+	return fetch.ReferrerForPolicy(by, u, to)
 }

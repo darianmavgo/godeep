@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"godeep/pkg/web/content"
+	"godeep/pkg/web/cookies"
 	"godeep/pkg/web/fetch"
 )
 
@@ -175,6 +176,9 @@ func holdsInTurn(s, pattern string) bool {
 func (n *network) free() {
 	w := n.s.target.Watch()
 	w.Emulate(n, nil)
+	if r := n.restrict.Swap(nil); r != nil {
+		r.jar.Restrict(n, nil)
+	}
 	w.NoPeers(n, false)
 	w.Block(n, nil)
 	w.AddHeaders(n, nil)
@@ -186,6 +190,40 @@ func (n *network) free() {
 	}
 	n.direct = false
 }
+
+// controlCookies has the pages that come next get no cookies of other sites.
+func (n *network) controlCookies(c *Call) (any, error) {
+	var p struct {
+		Restrict *bool `json:"enableThirdPartyCookieRestriction"`
+	}
+	if err := c.Bind(&p); err != nil {
+		return nil, err
+	}
+	if p.Restrict == nil {
+		return nil, need(c, "enableThirdPartyCookieRestriction")
+	}
+	if n.s.page != nil && n.s.page.CookieJar() != nil {
+		n.restrict.Store(&restriction{n.s.page.CookieJar(), *p.Restrict})
+	}
+	return nil, nil
+}
+
+type restriction struct {
+	jar *cookies.CookieJar
+	on  bool
+}
+
+// restricts has what controlCookies said count for the page at address, which is asked for.
+func (n *network) restricts(address string) {
+	if r := n.restrict.Load(); r != nil {
+		var u *url.URL
+		if r.on {
+			u, _ = url.Parse(address)
+		}
+		r.jar.Restrict(n, u)
+	}
+}
+
 func (n *network) addHeaders(c *Call) (any, error) {
 	var p struct {
 		Headers map[string]any `json:"headers"`

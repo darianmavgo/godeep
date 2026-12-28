@@ -75,7 +75,7 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, from content.
 		return nil, nil, 0, norm, errScheme
 	case "http", "https", "data", "blob":
 		ask := fetch.Request{Method: http.MethodGet, URL: norm, Cache: view.cache}
-		if from.Origin != "" {
+		if from.Origin != "" || from.Referrer != "" { // without an origin a tool has given it
 			ask.Mode, ask.Dest, ask.InitiatorOrigin, ask.Referrer = "navigate", "document", from.Origin, from.Referrer
 			ask.Unasked, ask.By = from.Alone, from.By
 			if view.cache == "" && !source {
