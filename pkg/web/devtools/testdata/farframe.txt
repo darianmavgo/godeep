@@ -1,0 +1,28 @@
+Page.navigate {"url":"nothing"}
+  error: Cannot navigate to invalid URL
+Runtime.evaluate {"expression":"document.title + location.hash"}
+  /in
+Page.navigate {"url":"OTHER/next"}
+  loader: true 
+Runtime.evaluate {"expression":"document.title + location.hash"}
+  /next
+Page.navigate {"url":"OTHER/next#a"}
+  loader: false 
+Runtime.evaluate {"expression":"document.title + location.hash"}
+  /next#a
+Page.navigate {"url":"OTHER/next#b"}
+  loader: false 
+Runtime.evaluate {"expression":"document.title + location.hash"}
+  /next#b
+Page.navigate {"url":"OTHER/last"}
+  loader: true 
+Runtime.evaluate {"expression":"document.title + location.hash"}
+  /last
+Page.navigate {"url":"about:blank","frameId":"0123456789ABCDEF0123456789ABCDEF"}
+  error: No frame with given id found
+Page.reload {}
+  error: Command can only be executed on top-level targets
+Page.navigate {"url":"OTHER/none"}
+  loader: true net::ERR_ABORTED
+Page.navigate {"url":"OTHER/cut"}
+  loader: true net::ERR_EMPTY_RESPONSE

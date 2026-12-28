@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1667 capabilities of 179 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1669 capabilities of 179 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1882,6 +1882,8 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | experiments of the tools' settings |  | n/a |  | The switches under Settings, Experiments stay as the person sets them, and the tools' Reload DevTools button works (Restore defaults and reload uses the same step). With it the Protocol monitor can be switched on. Seen in a real window on Windows; TestToolsFlags. Not done: JPEG XL's switch, which needs a restart of the browser (requestRestart), has no effect. |
 | fold and camera cutout of emulated phones | 2026-12-27 14:46 | n/a |  | Overlay.setShowHinge and setShowDisplayCutout draw over the page as Chromium 162 does, with its answers to wrong shapes. Tested on painted pictures; the device toolbar's own use of them not tried |
 | frame rate meter | 2026-12-27 14:43 | n/a |  | Overlay.setShowFPSCounter draws Chromium 162's meter in the page's corner: the last 180 frames at 60 a second, missed ones in orange. Its picture was compared with Chromium's; not seen in a live window yet. GPU raster always says off, since pages are painted by the processor |
+| frames of another site: Page.navigate | 2026-12-28 06:15 | n/a |  | Page.navigate over the session of a frame from another site sends that frame there and is answered when its page has come, as in Chromium 162, also for errors and jumps within the page; Page.reload is refused there. The session still ends when the load fails, and a 204 empties the frame |
+| frames of another site: the DOM tree | 2026-12-28 06:15 | n/a |  | The page's DOM tree leaves out the document of a frame from another site, which its own session has, and says nothing of that frame's later pages, as Chromium 162, so the Elements panel keeps its place |
 | highlights in a client's screenshot | 2026-12-27 18:42 | n/a |  | Page.captureScreenshot has the highlight that the same client shows in it, as in Chromium 162; not in pictures beyond the window. lab colors in a highlight agree with Chromium to about six digits. Not run natively. |
 | how fast the tools feel | 2026-12-27 07:47 |  |  | TestToolSpeed measures the first lines of the Elements tree and the whole tree separately, at the first and second opening, the same in Gomium and Chromium 162. 480 rows on a busy PC, two runs: whole tree 10.7 and 30.7 s, Chromium 1.8 and 2.3 s. By processor time both openings cost Gomium about the same, 14 to 19 s. To be repeated on a quiet PC |
 | input on an enlarged page |  | n/a |  | On an enlarged page the wheel and scrollIntoView move the part that the device shows before the page, touches and clicks of a client land there, and screenX and screenY count enlarged pixels, as in Chromium 162 (compared side by side; TestEnlargedPageMoved). Known: a scripted finger goes a little further than Chromium's before it scrolls an enlarged page. |
