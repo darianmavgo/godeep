@@ -84,6 +84,7 @@ type wasmModule struct {
 	m        *wasmbin.Module
 	compiled wazero.CompiledModule
 	name     string
+	script   *Script
 	used     bool // the name is that of an instance
 }
 

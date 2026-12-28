@@ -10,6 +10,7 @@ import (
 
 	"godeep/pkg/web/v8/ast"
 	"godeep/pkg/web/v8/value"
+	"godeep/pkg/web/v8/wasmbin"
 )
 
 // Opcode identifies an Ignition bytecode instruction.
@@ -398,6 +399,8 @@ type Source struct {
 	Module bool
 	MetaOf *Source               // whose import.meta it has, if not its own
 	Of     func() *BytecodeArray // a function that is parsed in another way
+
+	Wasm *wasmbin.Module // instead of Text: places are in line 0, their column is the offset in the binary
 
 	// Caller is the function that made this code with a direct eval, at CallerPC.
 	Caller   *BytecodeArray

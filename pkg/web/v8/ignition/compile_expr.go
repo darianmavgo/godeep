@@ -1185,6 +1185,8 @@ func (c *compiler) class(e *ast.ClassExpr, name string) {
 	}
 	if e.Fields != nil || e.Statics != nil || e.NameVar == nil || !e.NameVar.Captured {
 		c.dbg.loads(len(c.ba.Code))
+	} else {
+		c.dbg.has(len(c.ba.Code))
 	}
 	c.ldar(ctor)
 	c.leave(e.PrivScope)

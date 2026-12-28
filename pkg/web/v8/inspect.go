@@ -1084,6 +1084,7 @@ func (iso *Isolate) hold(src *Script) {
 func (iso *Isolate) Scripts() (l []*Script) {
 	for _, p := range iso.sources {
 		if s := p.Value(); s != nil && !s.Internal {
+			nameWasm(s)
 			l = append(l, s)
 		}
 	}

@@ -48,6 +48,9 @@ type debugger struct {
 	depth       int               // of the chains of calls that this client wants
 	waits       bool              // at the beginning of a script
 	why         []because
+
+	texts map[string]*wat // of modules, that are read piece by piece
+	wats  int
 }
 
 // script is one that a client has been told of.
@@ -144,6 +147,9 @@ func newDebugger(s *Session) Part {
 			"getScopeChain":                on(paused(d.scopeChain)),
 			"getScriptSource":              on(d.source),
 			"searchInContent":              d.search,
+			"getWasmBytecode":              on(d.bytecode),
+			"disassembleWasmModule":        on(d.disassemble),
+			"nextWasmDisassemblyChunk":     on(d.disassembled),
 			"setScriptSource": on(func(*Call) (any, error) {
 				return nil, errors.New("setScriptSource functionality no longer available")
 			}),
@@ -166,7 +172,7 @@ func newDebugger(s *Session) Part {
 func (d *debugger) clear() {
 	d.scripts, d.byPlace, d.first = map[int]*script{}, map[string]*placed{}, map[string]bool{}
 	d.ids, d.names, d.ranges = map[string][]int{}, map[int]string{}, map[int][]v8.Spot{}
-	d.skip, d.enter, d.why = nil, nil, nil
+	d.skip, d.enter, d.why, d.texts = nil, nil, nil, nil
 	d.pauseOn, d.skipAll, d.pattern = "none", false, nil
 }
 
@@ -299,7 +305,7 @@ func locate(s *v8.Script, p v8.Spot) *location {
 // parsed tells of a new script (didParseSource).
 func (d *debugger) parsed(s *v8.Script, failed bool) {
 	w := d.here()
-	if d.scripts[s.ID] != nil || w == nil {
+	if w == nil || d.scripts[s.ID] != nil && s.Wasm == nil { // each module that is the same is told of
 		return
 	}
 	rt := w.page.Runtime
@@ -314,8 +320,12 @@ func (d *debugger) parsed(s *v8.Script, failed bool) {
 	x.hash = hex.EncodeToString(sum[:])
 	d.scripts[s.ID] = x
 	x.e.d.ForgetIgnored()
-	end := v8.PlaceOf(s, len(s.Text))
-	endLine, endColumn := s.Line(len(s.Text)) // in its document
+	var end v8.Spot
+	endLine, endColumn := 1, 1
+	if s.Wasm == nil {
+		end = v8.PlaceOf(s, len(s.Text))
+		endLine, endColumn = s.Line(len(s.Text)) // in its document
+	}
 	of, kind := d.s.run.madeIn(w, s.Realm), "default"
 	if of.own != nil {
 		kind = "isolated"
@@ -323,6 +333,9 @@ func (d *debugger) parsed(s *v8.Script, failed bool) {
 	e := map[string]any{"scriptId": strconv.Itoa(s.ID), "url": x.url, "startLine": s.AtLine, "startColumn": s.AtCol,
 		"endLine": endLine - 1, "endColumn": endColumn - 1, "executionContextId": of.id, "hash": x.hash, "buildId": s.Magic("debugId"),
 		"sourceMapURL": x.sourceMap, "length": value.UTF16Len(s.Text), "hasSourceURL": x.named, "isModule": s.Module, "scriptLanguage": "JavaScript", "embedderName": name}
+	if s.Wasm != nil {
+		x.tellWasm(e)
+	}
 	if d.s.worker() == nil {
 		id, _ := d.s.run.frameOf(w)
 		e["executionContextAuxData"] = map[string]any{"isDefault": of.own == nil, "type": kind, "frameId": id}
@@ -387,6 +400,10 @@ func (d *debugger) source(c *Call) (any, error) {
 	x := d.scripts[scriptNumber(in.Script)]
 	if x == nil {
 		return nil, errors.New("No script for id: " + in.Script)
+	}
+	if x.Wasm != nil {
+		b, err := x.bytecode()
+		return map[string]any{"scriptSource": "", "bytecode": b}, err
 	}
 	return map[string]any{"scriptSource": x.Text}, nil
 }

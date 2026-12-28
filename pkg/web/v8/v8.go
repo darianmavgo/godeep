@@ -76,6 +76,7 @@ type Isolate struct {
 	collected    *collected     // apart: a cleanup that points into the Isolate would keep it
 	tasks        uint64
 	wasm         *wasmStore
+	wasmURL      string // of the next module, if it is loaded
 	calls        uint64 // direct calls, to look at the context now and then
 	waiters      []waiter
 	re           regExpState

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"unicode/utf8"
 )
 
@@ -125,6 +126,8 @@ type Module struct {
 
 	sections []section
 	elems    bool
+	once     sync.Once
+	info     *Info
 }
 
 // Error is a fault at an offset of the binary, in V8's words.

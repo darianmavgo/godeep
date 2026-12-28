@@ -1,6 +1,7 @@
 package v8
 
 import (
+	"bytes"
 	"math"
 	"strconv"
 
@@ -34,7 +35,7 @@ func (iso *Isolate) installWasm() {
 
 	fn(wa, "compile", 1, func(ctx Ctx, _ V, a []V) (V, error) {
 		return iso.wasmPromise(ctx, func() (V, error) {
-			m, err := iso.moduleOf(ctx, "WebAssembly.compile()", arg(a, 0))
+			m, err := iso.moduleOf(ctx, "WebAssembly.compile()", arg(a, 0), true)
 			if err != nil {
 				return V{}, err
 			}
@@ -79,7 +80,7 @@ func (iso *Isolate) installWasm() {
 		case imports.Kind() != kindUndef && !imports.IsObject():
 			err = iso.typeError("%s: Argument 1 must be an object", who)
 		case m == nil:
-			m, err = iso.moduleOf(ctx, who, src)
+			m, err = iso.moduleOf(ctx, who, src, true)
 		}
 		if err != nil {
 			return value.FromObject(p), settle(ctx, V{}, err)
@@ -105,7 +106,7 @@ func (iso *Isolate) installWasm() {
 
 	// Module
 	class("Module", 1, func(ctx Ctx, who string, nt V, a []V) (V, error) {
-		m, err := iso.moduleOf(ctx, who, arg(a, 0))
+		m, err := iso.moduleOf(ctx, who, arg(a, 0), false)
 		if err != nil {
 			return V{}, err
 		}
@@ -268,12 +269,18 @@ func (iso *Isolate) wasmBytes(who string, v V) ([]byte, error) {
 	return b, nil
 }
 
-func (iso *Isolate) moduleOf(ctx Ctx, who string, v V) (*wasmModule, error) {
+func (iso *Isolate) moduleOf(ctx Ctx, who string, v V, later bool) (*wasmModule, error) {
+	url := iso.wasmURL
+	iso.wasmURL = ""
 	b, err := iso.wasmBytes(who, v)
 	if err != nil {
 		return nil, err
 	}
-	return iso.compileWasm(ctx, who, b)
+	m, err := iso.compileWasm(ctx, who, bytes.Clone(b)) // scripts can write to it
+	if err == nil {
+		iso.wasmScript(m, url, later)
+	}
+	return m, err
 }
 
 func (iso *Isolate) newModule(proto *value.Object, m *wasmModule) V {

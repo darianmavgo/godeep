@@ -250,6 +250,9 @@ func (d *Debugger) script(s *Script) *debugScript {
 }
 
 func (d *Debugger) tree(s *Script) *ignition.DebugInfo {
+	if s.Wasm != nil {
+		return nil
+	}
 	x := d.script(s)
 	if x.info == nil && !x.failed {
 		if x.info = ignition.DebugScript(s); x.info == nil {
@@ -548,6 +551,9 @@ func (d *Debugger) apply(x *debugScript, ba *ignition.BytecodeArray) {
 
 // Breakable are the places from one to another where breakpoints can be.
 func (d *Debugger) Breakable(s *Script, from Spot, to *Spot, one bool) (l []BreakAt, ok bool) {
+	if s.Wasm != nil {
+		return breakableWasm(s.Wasm, from, to)
+	}
 	i := d.tree(s)
 	if i == nil {
 		return nil, false
