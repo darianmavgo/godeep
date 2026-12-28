@@ -65,8 +65,9 @@ func File(name string) ([]byte, bool) {
 
 // Address is where the frontend is, as in Chromium.
 const (
-	Address = "devtools://devtools/bundled/"
-	app     = Address + "devtools_app.html"
+	Address   = "devtools://devtools/bundled/"
+	app       = Address + "devtools_app.html"
+	workerApp = Address + "worker_app.html"
 )
 
 // types are those of the files; a machine's own list may lack them or say otherwise.

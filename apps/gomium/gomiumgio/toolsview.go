@@ -398,9 +398,13 @@ func (w *Tab) openTools(panel string, then func(*devtools.Frontend)) {
 		SaveEnd:  t.files.end,
 		Folders:  t.folders(),
 	}
+	target := devtools.Target(t)
+	if w.worker != nil {
+		target, win.SetDocked, t.docked = devtools.OfWorker(w.worker), nil, false
+	}
 	tab.opt.Go("gomium-devtools", func() {
 		w.win.readToolsPlace(ctx)
-		f, err := devtools.Open(ctx, opt, t, win, panel)
+		f, err := devtools.Open(ctx, opt, target, win, panel)
 		t.opened <- openedTools{f, err}
 		w.poke()
 	})
@@ -517,6 +521,9 @@ func (w *Tab) serveTools(gtx layout.Context) {
 		}
 		t.shows = true
 		t.take(o.front)
+		if w.worker != nil {
+			t.dock(false)
+		}
 		t.loaded = true
 		t.hears()
 	default:
@@ -539,6 +546,9 @@ func (w *Tab) serveTools(gtx layout.Context) {
 
 // serve is what a frame does for the sessions with the tab.
 func (t *toolsView) serve() {
+	if t.of.worker != nil { // their session is with that
+		return
+	}
 	if t.front != nil || t == t.of.guests {
 		t.follows(t.of.web.shown())
 	}

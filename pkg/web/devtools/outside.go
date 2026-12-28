@@ -31,6 +31,7 @@ type Outer interface {
 // Known is what /json says of a target.
 type Known struct {
 	ID, Kind, Title, URL string
+	Below                []Known // see Inspectable
 	used                 time.Time
 }
 
@@ -138,8 +139,11 @@ func (b *Browser) Find(id string) (Known, bool) {
 	if w, _, itself := b.tab(id); w != nil {
 		m := tabInfo(w.Info(), false)
 		k := Known{ID: id, Kind: "page", Title: m["title"].(string), URL: m["url"].(string)}
-		if itself {
+		switch {
+		case itself:
 			k.Kind = "tab"
+		case strings.HasPrefix(k.URL, "devtools:"): // these are in no tab of the strip
+			k.Kind = "other"
 		}
 		if o, ok := b.host.(Outer); ok {
 			k.used = o.Used(w)
@@ -161,7 +165,7 @@ func knownWorker(w *content.Inspected) Known {
 
 func (b *Browser) workers() (l []*content.Inspected) {
 	for _, p := range b.profiles {
-		p.Bus.WatchWorkers(&content.Watcher{Came: func(i *content.Inspected, _ bool) bool { l = append(l, i); return false }, Changed: func(*content.Inspected) {}, Went: func(*content.Inspected) {}})()
+		l = append(l, workersOf(p.Bus)...)
 	}
 	return l
 }

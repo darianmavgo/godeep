@@ -130,6 +130,7 @@ type Window struct {
 	name     string
 	scripted bool
 	page     *Page
+	aside    bool   // see NewAside
 	target   string // see ID
 	openedBy openedFrom
 	mail     []windowMail

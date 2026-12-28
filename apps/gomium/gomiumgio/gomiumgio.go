@@ -252,38 +252,40 @@ type Tab struct {
 	whyNot              string            // or else why it can't
 	kept                map[int]*keptPage // by index in history
 
-	web       webState
-	signIn    signInWatch
-	find      findState
-	tools     *toolsView                   // its developer tools, if they are open
-	toolsOf   *Tab                         // this is the page of that one's developer tools,
-	toolsIn   *toolsView                   // these
-	parting   []*toolsView                 // closed, and the page may have something of theirs yet
-	apart     atomic.Pointer[content.Page] // its scripts run in a goroutine of their own now
-	inspects  atomic.Pointer[toolsView]    // tools, once they are there
-	guests    *toolsView                   // for the tools of other tabs, see guests; may be nil
-	guestsNow atomic.Pointer[toolsView]    // guests, for any goroutine
-	ac        autocompleteState
-	sug       suggesting
-	asked     questions
-	signs     signIns
-	pk        passkeyUI
-	autos     autoSigns
-	signedAs  string                 // who the bubble names
-	savedAs   atomic.Pointer[string] // what came of saving a password
-	dialogs   pageDialogs
-	servers   serverAsks
-	info      siteInfo  // what its site may use
-	stale     bool      // its page is to be loaded again if the load ends without one
-	goingAt   time.Time // when chrome://downloads shows again how far files are
-	downloads downloadLimits
-	blocked   blockedSigns
-	behind    atomic.Bool // another tab is shown
-	toolsKeys atomic.Bool // the person works in the developer tools, see toolsTook
-	heardOf   tabSound
-	pinned    bool
-	shownAt   time.Time // when it was last the one shown
-	unseenAt  time.Time // when its scripts last ran behind another tab
+	web        webState
+	signIn     signInWatch
+	find       findState
+	tools      *toolsView         // its developer tools, if they are open
+	worker     *content.Inspected // that its tools are for, see inspectWorker
+	inspecting inspecting
+	toolsOf    *Tab                         // this is the page of that one's developer tools,
+	toolsIn    *toolsView                   // these
+	parting    []*toolsView                 // closed, and the page may have something of theirs yet
+	apart      atomic.Pointer[content.Page] // its scripts run in a goroutine of their own now
+	inspects   atomic.Pointer[toolsView]    // tools, once they are there
+	guests     *toolsView                   // for the tools of other tabs, see guests; may be nil
+	guestsNow  atomic.Pointer[toolsView]    // guests, for any goroutine
+	ac         autocompleteState
+	sug        suggesting
+	asked      questions
+	signs      signIns
+	pk         passkeyUI
+	autos      autoSigns
+	signedAs   string                 // who the bubble names
+	savedAs    atomic.Pointer[string] // what came of saving a password
+	dialogs    pageDialogs
+	servers    serverAsks
+	info       siteInfo  // what its site may use
+	stale      bool      // its page is to be loaded again if the load ends without one
+	goingAt    time.Time // when chrome://downloads shows again how far files are
+	downloads  downloadLimits
+	blocked    blockedSigns
+	behind     atomic.Bool // another tab is shown
+	toolsKeys  atomic.Bool // the person works in the developer tools, see toolsTook
+	heardOf    tabSound
+	pinned     bool
+	shownAt    time.Time // when it was last the one shown
+	unseenAt   time.Time // when its scripts last ran behind another tab
 
 	err error
 
@@ -896,6 +898,7 @@ func (w *Tab) buttons(gtx layout.Context) {
 	w.loadsEvents(gtx)
 	w.accountEvents(gtx)
 	w.downloadsNow(gtx)
+	w.inspectNow(gtx)
 	w.blockedEvents(gtx)
 }
 

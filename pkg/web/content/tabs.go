@@ -69,7 +69,7 @@ type tabWatch struct {
 // tabs are those there are, the oldest first. The lock is held, as in what follows.
 func (ws *Windows) tabs() (l []*Window) {
 	for _, w := range ws.all {
-		if w.tab == nil {
+		if w.tab == nil && !w.aside {
 			l = append(l, w)
 		}
 	}
@@ -99,7 +99,7 @@ func (w *Window) info() TabInfo {
 
 // tell tells the developer tools of other tabs what has become of w.
 func (w *Window) tell(what func(*TabWatcher) func(TabInfo)) {
-	if w.tab != nil || w.ws.all[w.id] != w {
+	if w.tab != nil || w.aside || w.ws.all[w.id] != w {
 		return
 	}
 	for _, t := range w.ws.watch {
@@ -205,7 +205,7 @@ func (w *Window) tellChanged() {
 
 func (w *Window) tellWent() {
 	for _, t := range w.ws.watch {
-		if t.own != w && w.tab == nil {
+		if t.own != w && w.tab == nil && !w.aside {
 			t.Went(w.named())
 		}
 	}
@@ -226,4 +226,24 @@ func (p *Page) OtherTab(id string) *Window {
 func (p *Page) Tabs() (l []TabInfo) {
 	p.WatchTabs(&TabWatcher{Came: func(i TabInfo) { l = append(l, i) }})()
 	return l
+}
+
+// Below are the workers and the frames of other sites in the tab's page. Any goroutine may
+// call it.
+func (w *Window) Below() []*Inspected {
+	w.ws.mu.Lock()
+	p := w.page
+	w.ws.mu.Unlock()
+	if p == nil {
+		return nil
+	}
+	return p.targets.shows()
+}
+
+// NewAside is a tab that the person doesn't see as one, and that nobody hears of.
+func (ws *Windows) NewAside() *Window {
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	ws.group++
+	return ws.add(&Window{group: ws.group, aside: true, session: map[string]map[string]string{}})
 }
