@@ -1,0 +1,4 @@
+=== Page.getAdScriptAncestry {"frameId":"x"}
+{
+ "result": {}
+}

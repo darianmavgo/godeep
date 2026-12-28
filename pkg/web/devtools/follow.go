@@ -182,7 +182,7 @@ func (t *Nodes) sameFrame(b *bound) bool {
 		return true
 	}
 	doc := t.frameDoc(b.n)
-	return b.frame == nil && doc == nil || b.frame != nil && b.frame.n == doc
+	return b.apart == t.apart(b.n) && (b.frame == nil && doc == nil || b.frame != nil && b.frame.n == doc)
 }
 
 // inOrder is a longest part of l whose places grow. Those with the place 0 are not in it.

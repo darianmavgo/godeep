@@ -23,6 +23,13 @@ func (p *Page) FramePage(n *dom.Node) *Page {
 	return f.live
 }
 
+// FrameApart reports whether the iframe n shows a page of another site, which is a target of
+// its own.
+func (p *Page) FrameApart(n *dom.Node) bool {
+	r := p.framed[n]
+	return r != nil && r.far
+}
+
 // FrameArrives reports whether the page of the iframe n is only just being read. What it
 // showed before is gone already, which nobody has seen yet.
 func (p *Page) FrameArrives(n *dom.Node) bool {

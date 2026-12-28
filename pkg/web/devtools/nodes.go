@@ -95,6 +95,7 @@ type bound struct {
 	sheets []string // that scripts gave to this document or shadow root
 	moves  bool     // it can be scrolled
 	starts bool     // it appeared with rules of @starting-style
+	apart  bool     // it shows a page of another site
 }
 
 // Nodes is what the client of s knows of the document.
@@ -197,14 +198,21 @@ func (t *Nodes) Page(n *dom.Node) *content.Page {
 	return t.pages[doc]
 }
 
-// frameDoc is the document that the element n shows, if it is a frame.
+// frameDoc is the document that the element n shows, if it is a frame. One of another site
+// isn't in this tree: its own session has it.
 func (t *Nodes) frameDoc(n *dom.Node) *dom.Node {
-	if p := t.Page(n); p != nil {
+	if p := t.Page(n); p != nil && !p.FrameApart(n) {
 		if sub := p.FramePage(n); sub != nil {
 			return sub.Doc
 		}
 	}
 	return nil
+}
+
+// apart reports whether the element n shows a page of another site.
+func (t *Nodes) apart(n *dom.Node) bool {
+	p := t.Page(n)
+	return p != nil && p.FrameApart(n)
 }
 
 // owner is the element that shows the document doc in a frame, or nil.
@@ -517,6 +525,8 @@ func (t *Nodes) build(n *dom.Node, depth int, pierce bool, m map[*dom.Node]*boun
 		}
 		if doc := t.frameDoc(n); doc != nil {
 			v.FrameID, v.Content = t.FrameIn(n), also(&b.frame, doc, inside)
+		} else if b.apart = t.apart(n); b.apart {
+			v.FrameID = t.FrameIn(n)
 		}
 		if n.Parent != nil && n.Parent.Type == dom.TypeDocument && t.Page(n) != nil {
 			v.FrameID = t.FrameIDOf(n.Parent)

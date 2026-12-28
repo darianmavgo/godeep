@@ -183,6 +183,13 @@ const toolsSend = "tools"
 func (p *Page) GoFrame(id, to string) (loader string, ok bool) {
 	for n, r := range p.framed {
 		if r.id == id && p.EnsureJS() == nil {
+			if f := p.frames[n]; f != nil && f.page != nil {
+				if y, same := f.page.GoToFragment(to); same {
+					var res ClickResult
+					p.frameResult(n, f, ClickResult{ScrollTo: y}, &res)
+					return "", true
+				}
+			}
 			before := r.loader
 			p.frameWhy = toolsSend
 			p.goFrameFrom(n, to, Referral{})
