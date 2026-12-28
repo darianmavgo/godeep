@@ -21,6 +21,13 @@ func (n *Node) OuterHTML() string {
 	return b.String()
 }
 
+// StartTag is that of the element n alone.
+func (n *Node) StartTag() string {
+	var b strings.Builder
+	n.writeStart(&b)
+	return b.String()
+}
+
 func (n *Node) writeChildren(b *strings.Builder) {
 	if n == nil {
 		return
@@ -56,26 +63,7 @@ func (n *Node) write(b *strings.Builder) {
 	case TypeDoctype:
 		b.WriteString("<!DOCTYPE " + n.Tag + ">")
 	case TypeElement:
-		b.WriteString("<" + n.Tag)
-		if n.Is != nil && n.Is != NoIs && !n.HasAttr("is") {
-			b.WriteString(` is="` + attrEscaper.Replace(*n.Is) + `"`)
-		}
-		for _, k := range n.MarkedNames() {
-			v, _ := n.Marked(k)
-			if i := strings.IndexByte(k, ':'); i > 0 {
-				// The prefix is the usual one, whatever a script had given.
-				switch n.AttrSpace(k) {
-				case xmlNS:
-					k = "xml" + k[i:]
-				case xmlnsURI:
-					k = "xmlns" + k[i:]
-				case xlinkNS:
-					k = "xlink" + k[i:]
-				}
-			}
-			b.WriteString(" " + AttrName(k) + `="` + attrEscaper.Replace(v) + `"`)
-		}
-		b.WriteString(">")
+		n.writeStart(b)
 		if n.NS == "" && isVoid(n.Tag) {
 			return
 		}
@@ -84,6 +72,29 @@ func (n *Node) write(b *strings.Builder) {
 	default:
 		n.writeChildren(b)
 	}
+}
+
+func (n *Node) writeStart(b *strings.Builder) {
+	b.WriteString("<" + n.Tag)
+	if n.Is != nil && n.Is != NoIs && !n.HasAttr("is") {
+		b.WriteString(` is="` + attrEscaper.Replace(*n.Is) + `"`)
+	}
+	for _, k := range n.MarkedNames() {
+		v, _ := n.Marked(k)
+		if i := strings.IndexByte(k, ':'); i > 0 {
+			// The prefix is the usual one, whatever a script had given.
+			switch n.AttrSpace(k) {
+			case xmlNS:
+				k = "xml" + k[i:]
+			case xmlnsURI:
+				k = "xmlns" + k[i:]
+			case xlinkNS:
+				k = "xlink" + k[i:]
+			}
+		}
+		b.WriteString(" " + AttrName(k) + `="` + attrEscaper.Replace(v) + `"`)
+	}
+	b.WriteString(">")
 }
 
 func isRawText(tag string) bool {

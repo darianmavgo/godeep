@@ -19,6 +19,7 @@ const (
 	AskPause                    // stop at the next statement
 	AskSample                   // where is it? For a profile
 	AskSlow                     // wait, as on a slower processor
+	AskHeap                     // what has it allocated?
 )
 
 // OnAsk has fn called, on the script's goroutine, when the script looks and a has been

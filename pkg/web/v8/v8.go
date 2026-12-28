@@ -70,7 +70,8 @@ type Isolate struct {
 	collected    *collected     // apart: a cleanup that points into the Isolate would keep it
 	tasks        uint64
 	wasm         *wasmStore
-	calls        uint64 // direct calls, to look at the context now and then
+	calls        uint64       // direct calls, to look at the context now and then
+	given        *Allocations // while they are sampled
 	waiters      []waiter
 	re           regExpState
 	checks       *checks // while nothing may have a side effect, or nil
@@ -988,7 +989,7 @@ func (iso *Isolate) construct(ctx Ctx, callee V, args []V, newTarget V) (V, erro
 		// The constructor is on the stack while its instance fields run.
 		info := iso.newInfo()
 		info.Fn, info.This, info.Ctor, info.PC, info.Args, info.Promise = fn, this, true, -1, args, nil
-		info.Up = iso.top
+		info.Up, info.Depth = iso.top, iso.depth
 		iso.top = info
 		err := ignition.InitFields(ctx, iso, fn, this)
 		iso.top = info.Up
