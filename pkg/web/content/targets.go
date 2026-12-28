@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"slices"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
@@ -36,8 +38,10 @@ type Watcher struct {
 // Inspected is a worker, or a frame of another site.
 type Inspected struct {
 	id, kind string
-	origin   string // of a service worker's registration
-	frame    string // that a worker is of: Page.FrameID
+	origin   string       // of a service worker's registration
+	scope    string       // of that
+	version  atomic.Int64 // of it, 0 while nobody knows
+	frame    string       // that a worker is of: Page.FrameID
 	in       *targets
 	watch    fetch.Watch
 
@@ -61,7 +65,8 @@ type Inspected struct {
 	ran       bool // its script has, since it last began
 	afterRun  []*func()
 	ends      []func()
-	stop      func() // of a worker
+	stop      func()    // of a worker
+	since     time.Time // when the first page of a frame was asked for
 }
 
 // Ran has fn called on any goroutine once the script of t, a worker, has run, and each time
@@ -408,6 +413,7 @@ type watch struct {
 	fits  func(*Inspected) bool
 	has   map[*Inspected]bool
 	hears map[*Inspected]bool // that it knows by Comes
+	since time.Time
 }
 
 func (r *targets) offer(w *watch, t *Inspected, hold bool) {
@@ -416,7 +422,11 @@ func (r *targets) offer(w *watch, t *Inspected, hold bool) {
 	}
 	t.mu.Lock()
 	coming := t.coming
+	late := t.unnamed && t.in == r && t.users == 0 && !t.since.IsZero() && w.since.After(t.since)
 	t.mu.Unlock()
+	if late { // nothing in its load is there for w, who has it once the page is there: see name
+		return
+	}
 	if coming {
 		if w.Comes != nil && !w.hears[t] {
 			w.hears[t] = true
@@ -492,7 +502,9 @@ func (r *targets) name(t *Inspected) {
 		return
 	}
 	for _, w := range r.by {
-		if w.has[t] && w.Named != nil {
+		if !w.has[t] {
+			r.offer(w, t, false)
+		} else if w.Named != nil {
 			w.Named(t)
 		}
 	}
@@ -526,7 +538,7 @@ func (r *targets) watched() bool {
 
 // watch tells w of all there are, and of those to come until stop.
 func (r *targets) watch(to *Watcher, fits func(*Inspected) bool) (w *watch, stop func()) {
-	w = &watch{Watcher: to, fits: fits, has: map[*Inspected]bool{}, hears: map[*Inspected]bool{}}
+	w = &watch{Watcher: to, fits: fits, has: map[*Inspected]bool{}, hears: map[*Inspected]bool{}, since: time.Now()}
 	r.mu.Lock()
 	r.by = append(r.by, w)
 	r.mu.Unlock()
@@ -683,25 +695,39 @@ func (h *swHub) seen(w *worker) *Inspected {
 // they are still with it. It is called with mu held.
 func (h *swHub) target(v *swVersion) {
 	if t := v.seen; t != nil {
+		t.version.Store(int64(v.id))
 		if t.Early() || t.sleeps() && t.attached() {
 			return
 		}
 		go t.leaves(false)
 	}
 	v.seen = newInspected(newTargetID(), "service_worker", h.targets)
-	v.seen.origin = siteOf(v.reg.origin).Origin
+	v.seen.origin, v.seen.scope, v.seen.url = siteOf(v.reg.origin).Origin, v.reg.scope, v.url
+	v.seen.version.Store(int64(v.id))
+}
+
+// Updates reports whether t is a newer version of the service worker o: of its registration
+// and with the script of the same address.
+func (t *Inspected) Updates(o *Inspected) bool {
+	if t == o || t.kind != "service_worker" || o.kind != t.kind || t.origin != o.origin || t.scope != o.scope {
+		return false
+	}
+	a, _ := t.Address()
+	b, _ := o.Address()
+	v, was := t.version.Load(), o.version.Load()
+	return a == b && (v == 0 || was != 0 && v > was)
 }
 
 // comesEarly has the developer tools know of the worker for a new service worker before its
 // script is asked for, as Chromium has it, and waits for those that hold it, but not for a
 // client of the browser (ThrottleServiceWorkerMainScriptFetch). nil: nobody looks. begins
 // goes on with it once the script runs.
-func (h *swHub) comesEarly(ctx context.Context, p *Page, address string) *Inspected {
+func (h *swHub) comesEarly(ctx context.Context, p *Page, address, scope string) *Inspected {
 	if !h.targets.watched() {
 		return nil
 	}
 	t := newInspected(newTargetID(), "service_worker", h.targets)
-	t.origin, t.url, t.early = siteOf(p.storageKey()).Origin, address, true
+	t.origin, t.scope, t.url, t.early = siteOf(p.storageKey()).Origin, scope, address, true
 	t.in.add(t, true)
 	for {
 		t.mu.Lock()

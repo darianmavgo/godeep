@@ -61,8 +61,9 @@ type toolsView struct {
 	told   []func(layout.Context) // for the window
 	over   bool                   // ended, for Emulate
 	// The session is with this page although the window doesn't show it yet; see toolsBegin.
-	with  *content.Page
-	loads atomic.Pointer[content.Page] // that page, while its load has it
+	with   *content.Page
+	loads  atomic.Pointer[content.Page] // that page, while its load has it
+	missed *content.Page                // whose load didn't get the session in time
 }
 
 // handOver is how long the load of a page waits at most for the page before it to let go
@@ -121,8 +122,15 @@ func (t *toolsView) begins(p *content.Page) func(bool) {
 			t.mu.Unlock()
 			t.of.poke()
 		case <-late.C:
-			if !once.Swap(true) {
-				return nil // they come when the window shows it
+			if !once.Swap(true) { // they come when the window shows it
+				t.mu.Lock()
+				t.missed = p
+				t.mu.Unlock()
+				return func(live bool) {
+					if !live {
+						t.stays(p)
+					}
+				}
 			}
 			<-left
 			waits = false
@@ -144,6 +152,26 @@ func (t *toolsView) begins(p *content.Page) func(bool) {
 			}
 		}
 		t.of.poke()
+	}
+}
+
+// stays gives the page shown the session back, which has left it for missed, if that is p: it
+// won't be shown.
+func (t *toolsView) stays(p *content.Page) {
+	t.mu.Lock()
+	lost := t.missed == p
+	if lost {
+		t.missed = nil
+	}
+	t.mu.Unlock()
+	if !lost {
+		return
+	}
+	for _, s := range t.sessions() {
+		t.Do(func(p *content.Page) {
+			s.Goes(nil)
+			s.Goes(p)
+		})
 	}
 }
 

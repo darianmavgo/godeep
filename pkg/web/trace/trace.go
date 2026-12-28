@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"godeep/board/clock"
+	"godeep/pkg/web/dom"
 )
 
 var began = clock.Now()
@@ -142,6 +143,7 @@ func (r *Recorder) Take() []Event {
 
 // Slot is where a tab has its recorder while there is a recording.
 type Slot struct {
+	Nodes    dom.Numbers // of all pages of the tab
 	r        atomic.Pointer[Recorder]
 	measured atomic.Bool
 	meter    Meter
@@ -182,6 +184,7 @@ type Page struct {
 	slot       *Slot
 	in         *Page  // that a worker is of
 	frame      string // after the main one's; "" for that
+	id         string // of its frame in the protocol; "": not known
 	tasks      *tasks
 	working    *working
 
@@ -191,16 +194,17 @@ type Page struct {
 }
 
 // NewPage is for a page that is loaded with ctx, which is nil without a Slot. around is
-// that of the page whose frame it is in, or nil. An empty page (about:blank) has the
+// that of the page whose frame it is in, or nil; id is what the protocol calls that frame, if
+// it is known, and frame a number of it. An empty page (about:blank) has the
 // process of the one before it, and the next page that of an empty one: the tools go to
 // one before they record a load, and it is not to be a process beside that of the page.
-func NewPage(ctx context.Context, around *Page, frame string, empty bool) *Page {
+func NewPage(ctx context.Context, around *Page, frame, id string, empty bool) *Page {
 	s, _ := ctx.Value(slotKey{}).(*Slot)
 	if s == nil {
 		return nil
 	}
 	if around != nil {
-		return &Page{Process: around.Process, Thread: around.Thread, slot: s, frame: around.frame + "." + frame, tasks: around.tasks, working: around.working}
+		return &Page{Process: around.Process, Thread: around.Thread, slot: s, frame: around.frame + "." + frame, id: id, tasks: around.tasks, working: around.working}
 	}
 	n := s.last.Load()
 	if n == 0 || n > 0 && !empty {
@@ -222,7 +226,20 @@ func (p *Page) On() *Recorder {
 }
 
 // Frame is the id of the page's frame.
-func (p *Page) Frame(r *Recorder) string { return r.Frame + p.frame }
+func (p *Page) Frame(r *Recorder) string {
+	if p.id != "" {
+		return p.id
+	}
+	return r.Frame + p.frame
+}
+
+// Node is the number of n for the tools, 0 if n is nil.
+func (p *Page) Node(n *dom.Node) int {
+	if p == nil {
+		return 0
+	}
+	return p.slot.Nodes.Of(n)
+}
 
 // Outermost reports whether the page is in no other's frame.
 func (p *Page) Outermost() bool { return p.frame == "" }

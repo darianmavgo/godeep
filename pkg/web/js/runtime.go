@@ -100,6 +100,9 @@ type Runtime struct {
 
 	// Deprecated, if set, is told that a script uses something it should not any more.
 	Deprecated func(name string)
+	// Warned, if set, is told of what the developer tools warn of, once __warns has said
+	// what they want to know.
+	Warned     func(Warning)
 	afterFrame []func()
 	framing    bool // the callbacks of a frame run
 	// Happened is when what the user does now has happened, if a client says so.

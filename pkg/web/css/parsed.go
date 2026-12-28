@@ -16,6 +16,7 @@ import (
 type parsed struct {
 	rules []Rule
 	decls int
+	snaps bool // see Styler.Snaps
 }
 
 type parsedKey struct {
@@ -36,6 +37,7 @@ func (s parsedSheets) parse(b *Block, light bool) *parsed {
 	}
 	p := &parsed{}
 	p.rules = Parse(b.source, b.origin, &p.decls)
+	p.snaps = snapIn(p.rules)
 	if !light {
 		ownedBy(p.rules, b.owner)
 	}

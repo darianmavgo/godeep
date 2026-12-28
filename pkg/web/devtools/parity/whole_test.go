@@ -245,7 +245,7 @@ func TestHeldTabs(t *testing.T) {
 			a.ask("", "Target.setDiscoverTargets", `{"discover":true}`)
 			a.ask("", "Target.setAutoAttach", `{"autoAttach":true,"waitForDebuggerOnStart":true,"flatten":true}`)
 			a.event("Target.attachedToTarget", `"waitingForDebugger":false`) // the first tab waits for nobody
-			a.value(first, fmt.Sprintf(`void window.open(%q)`, at+"/popup"))
+			a.value(first, fmt.Sprintf(`void setTimeout(() => window.open(%q))`, at+"/popup")) // the script stands still there
 			came := a.event("Target.attachedToTarget", `"waitingForDebugger":true`)
 			if !strings.Contains(came, `"url":""`) || !strings.Contains(came, `"title":""`) {
 				t.Errorf("%s", came)

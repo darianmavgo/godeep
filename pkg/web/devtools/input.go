@@ -211,6 +211,7 @@ func (in *input) mouseAs(c *Call, pointer string) (any, error) {
 		X, Y       float64
 		Modifiers  int
 		Button     string
+		Buttons    int // that are down
 		DeltaX     *float64
 		DeltaY     *float64
 		ClickCount int
@@ -269,8 +270,10 @@ func (in *input) mouseAs(c *Call, pointer string) (any, error) {
 		x, y := pointOnPage(p, a.X, a.Y)
 		p.Held, p.PointerType = held, pointer
 		p.Held.Still = a.Type != "mouseMoved" && a.Type != "mouseWheel"
-		p.Held.Again = a.Type == "mouseMoved"
-		defer func() { p.PointerType, p.Held.Still, p.Held.Again = "", false, false }()
+		if p.Held.Again = a.Type == "mouseMoved"; p.Held.Again {
+			p.Held.Buttons = a.Buttons | map[string]int{"left": 1, "right": 2, "middle": 4, "back": 8, "forward": 16}[a.Button]
+		}
+		defer func() { p.PointerType, p.Held.Still, p.Held.Again, p.Held.Buttons = "", false, false, 0 }()
 		// What is shown over the page hears of the mouse first, as that of a person.
 		over := in.s.Overlay()
 		if a.Type == "mouseMoved" && over.MouseMove(a.X, a.Y, held) ||
@@ -367,6 +370,9 @@ var byCode = map[int]string{8: "Backspace", 9: "Tab", 13: "Enter", 16: "Shift", 
 // editing are the commands of the protocol and of Ctrl with a letter that a page
 // does by itself, by what KeyInputEvent.Key calls them. The clipboard is the window's.
 var editing = map[string]string{"selectall": "SelectAll", "undo": "Undo", "redo": "Redo", "ctrl+a": "SelectAll", "ctrl+z": "Undo", "ctrl+y": "Redo"}
+
+// chooses are the keys with a name that a drop-down or a slider takes.
+var chooses = []string{"ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "PageDown", "PageUp", "Home", "End", "Enter"}
 
 func (in *input) key(c *Call) (any, error) {
 	var a struct {
@@ -471,7 +477,7 @@ func (in *input) key(c *Call) (any, error) {
 		case text == "" || (held.Ctrl || held.Alt || held.Meta) && name != "Enter": // a key that types nothing
 			return p.Shortcut(focused, ev)
 		}
-		if typing {
+		if typing || p.TakesArrows(focused) && (ev.Text != "" || slices.Contains(chooses, name)) {
 			return p.KeyInput(focused, ev)
 		}
 		return p.KeyDown(focused, ev)

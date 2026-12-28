@@ -24,6 +24,7 @@
 package devtools
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -315,6 +316,7 @@ type Session struct {
 	parts    map[string]Part
 	run      *scripts  // the part for Runtime
 	debug    *debugger // and that for Debugger
+	born     int64     // one of turns
 	shared   atomic.Pointer[shared]
 	sampler  *js.Sampler // see profiler.go
 	device   *emulation
@@ -373,7 +375,7 @@ type Session struct {
 // that knows of targets and can record, and has the page as a target within it, which gets
 // a session of its own (Target.setAutoAttach).
 func NewTabSession(t Target, send func(message []byte)) *Session {
-	s := &Session{target: t, send: send, parts: map[string]Part{}, tab: true}
+	s := &Session{born: turns.Add(1), target: t, send: send, parts: map[string]Part{}, tab: true}
 	s.root = s
 	s.begin()
 	return s
@@ -412,7 +414,7 @@ func (s *Session) domains() []string {
 // NewSession connects a client to t. send is given the messages for it, one at a
 // time and from any goroutine; it must not wait for the client.
 func NewSession(t Target, send func(message []byte)) *Session {
-	s := &Session{target: t, send: send, parts: map[string]Part{}}
+	s := &Session{born: turns.Add(1), target: t, send: send, parts: map[string]Part{}}
 	s.root = s
 	s.begin()
 	return s
@@ -422,7 +424,7 @@ func NewSession(t Target, send func(message []byte)) *Session {
 // wraps see Session.
 func (s *Session) attach(t Target, id string, resume func(*Session), wraps string) *Session {
 	r := s.root
-	c := &Session{target: t, parts: map[string]Part{}, root: r, id: id, resume: resume, from: s, wraps: wraps}
+	c := &Session{born: turns.Add(1), target: t, parts: map[string]Part{}, root: r, id: id, resume: resume, from: s, wraps: wraps}
 	r.mu.Lock()
 	if r.closed {
 		r.mu.Unlock()
@@ -555,7 +557,7 @@ func (s *Session) Shows() {
 	}
 }
 
-// same is s, and the others on its connection that are with its tab.
+// same is s, and the others on its connection that are with its tab, the oldest first.
 func (s *Session) same() []*Session {
 	l, r := []*Session{s}, s.root
 	r.mu.Lock()
@@ -565,6 +567,7 @@ func (s *Session) same() []*Session {
 			l = append(l, c)
 		}
 	}
+	slices.SortFunc(l, func(a, b *Session) int { return cmp.Compare(a.born, b.born) })
 	return l
 }
 
@@ -649,6 +652,9 @@ func (s *Session) Close() {
 	}
 	if detach != nil {
 		detach()
+	}
+	if b := cmp.Or(s.whole(), s.browser()); b != nil {
+		b.closeHidden(s)
 	}
 	s.leaving.Load().close()
 	s.Resume()

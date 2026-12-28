@@ -225,12 +225,20 @@ func (m viewportMeta) resolve(w, h float64) (width, height, zoom, low, high floa
 	return math.Floor(width), math.Floor(height), zoom, low, high
 }
 
-// viewportMeta is what the document says of its viewport: the last such element counts.
+// viewportMeta is what the document says of its viewport.
 func (p *Page) viewportMeta() (m viewportMeta) {
+	if n := p.viewportNode(); n != nil {
+		m = parseViewportMeta(n.Get("content"))
+	}
+	return m
+}
+
+// viewportNode is the element that says it, the last such one, or nil.
+func (p *Page) viewportNode() (last *dom.Node) {
 	var walk func(n *dom.Node)
 	walk = func(n *dom.Node) {
 		if n.Tag == "meta" && n.NS == "" && strings.EqualFold(n.Get("name"), "viewport") && n.HasAttr("content") {
-			m = parseViewportMeta(n.Get("content"))
+			last = n
 		}
 		for _, c := range n.Children {
 			walk(c)
@@ -239,5 +247,5 @@ func (p *Page) viewportMeta() (m viewportMeta) {
 	if p.Doc != nil {
 		walk(p.Doc)
 	}
-	return m
+	return last
 }
