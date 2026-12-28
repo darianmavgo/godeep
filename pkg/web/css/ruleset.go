@@ -85,6 +85,7 @@ func eachClass(attr string, fn func(string)) {
 // RuleSet holds a page's rules, indexed for matching, and what a change to
 // the document can affect (see features).
 type RuleSet struct {
+	ua                                                                                     []Rule      // before rules, and shared with other RuleSets
 	at                                                                                     []*dom.Node // which its @scope rules without a root are for, see alike
 	rules                                                                                  []Rule
 	declared                                                                               map[string][]declared // see declIndex
@@ -107,22 +108,31 @@ type RuleSet struct {
 }
 
 // NewRuleSet builds an indexed RuleSet from rules.
-func NewRuleSet(rules []Rule) *RuleSet {
-	rs := indexRules(rules)
-	rs.feat.collect(rules)
+func NewRuleSet(rules []Rule) *RuleSet { return newRuleSet(nil, rules) }
+
+// newRuleSet is NewRuleSet with the rules of the browser before the others. It doesn't
+// change those.
+func newRuleSet(ua, rules []Rule) *RuleSet {
+	rs := indexRules(ua, rules)
+	rs.feat.collect(ua, rules)
 	rs.feat.anchors = newAnchors(rs.feat.has)
 	return rs
 }
 
 var ruleSets atomic.Uint32 // how many there have been
 
-func indexRules(rules []Rule) *RuleSet {
-	rs := &RuleSet{rules: rules, layers: placeLayers(rules, nil)}
+func indexRules(ua, rules []Rule) *RuleSet {
+	rs := &RuleSet{ua: ua, rules: rules, layers: placeLayers(rules, nil)}
 	mediaIdx := map[string]int32{}
-	compiled := make([]crule, len(rules))
+	compiled := make([]crule, len(ua)+len(rules))
 	set := ruleSets.Add(1)
-	for i := range rules {
-		r := &rules[i]
+	for i := range compiled {
+		var r *Rule
+		if i < len(ua) {
+			r = &ua[i]
+		} else {
+			r = &rules[i-len(ua)]
+		}
 		c := &compiled[i]
 		c.r, c.seq, c.set, c.media = r, uint32(i), set, -1
 		c.in = r.In
@@ -492,19 +502,21 @@ var pseudoAttrs = map[string][]string{
 	"in-range": {"min", "max", "value", "type", "readonly", "disabled"}, "out-of-range": {"min", "max", "value", "type", "readonly", "disabled"},
 }
 
-func (f *features) collect(rules []Rule) {
+func (f *features) collect(lists ...[]Rule) {
 	f.class, f.id, f.attr = map[string]featUse{}, map[string]featUse{}, map[string]featUse{}
 	for k, u := range alwaysAttrs {
 		f.attr[k] = u
 	}
-	for i := range rules {
-		sel := &rules[i].Sel
-		if rules[i].scopes != nil {
-			sel = &rules[i].traced
+	for _, rules := range lists {
+		for i := range rules {
+			sel := &rules[i].Sel
+			if rules[i].scopes != nil {
+				sel = &rules[i].traced
+			}
+			f.rule = newSubjectRule(sel)
+			f.rule.media = rules[i].Media
+			f.selector(sel, 0, false)
 		}
-		f.rule = newSubjectRule(sel)
-		f.rule.media = rules[i].Media
-		f.selector(sel, 0, false)
 	}
 }
 

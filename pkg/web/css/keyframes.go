@@ -276,7 +276,7 @@ func (s *Styler) frameStyle(st Step, decls []Decl) *Style {
 	for _, c := range s.hits {
 		rules = append(rules, c.r)
 	}
-	rules = append(rules, &Rule{Decls: decls, Origin: OriginOuter, Spec: [3]int{0xffff, 0xffff, 0xffff}, place: unlayered})
+	rules = append(rules, &Rule{ruleText: &ruleText{Decls: decls, Spec: [3]int{0xffff, 0xffff, 0xffff}}, Origin: OriginOuter, place: unlayered})
 	root := s.rootFont
 	if n.Parent != nil && n.Parent.Type == dom.TypeDocument {
 		root = s.on.medium()

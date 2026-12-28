@@ -666,12 +666,16 @@ func (p *Page) EnsureJS() error {
 		p.engineCame()
 	}
 	// Those of the developer tools, which have given the scripts their bindings by now.
-	p.firsts = fetch.FirstScripts(p.ctxOrBG())
+	p.firsts, p.readsFirsts = fetch.FirstScripts(p.ctxOrBG()), true
 	if p.inspected != nil || p.loaded || p.turn == nil && p.onBegins == nil {
 		p.runFirsts()
 	} // else runDocumentScripts does, once it has told of p
 	return nil
 }
+
+// AwaitsFirsts reports whether p has its engine but has yet to look for the scripts that
+// the developer tools want to run before its own, as while a client holds it at its start.
+func (p *Page) AwaitsFirsts() bool { return p.Runtime != nil && !p.readsFirsts }
 
 // runFirsts runs what the developer tools want to run before the document's scripts.
 func (p *Page) runFirsts() {
@@ -858,7 +862,11 @@ func (p *Page) fitContainers(root *layout.Box) bool {
 func (p *Page) refreshStyles() {
 	p.tellWatchers()
 	p.lookAround()
-	p.checkSheets()
+	if p.sheets.checked {
+		p.checkEnv() // no change of the document says so
+	} else {
+		p.checkSheets()
+	}
 	if p.styler == nil || p.sheets.dirty || p.sheets.quirky != quirky(p.Doc) {
 		p.loadSheets()
 	}
@@ -918,7 +926,7 @@ func (p *Page) refreshStyles() {
 	p.svgsDirty = p.svgsDirty || restyled
 	p.attachStyleImages(res.Changed)
 	p.loadStyleImages(res.Nodes)
-	if !p.boxDirty && p.lastBox != nil && (!res.Layout || p.layoutAround(&res, around)) {
+	if !p.boxDirty && p.lastBox != nil && !p.darkens() && (!res.Layout || p.layoutAround(&res, around)) {
 		// Only paint changed (a background, an opacity), or what is around it
 		// is laid out: keep the layout.
 		rebindBoxStyles(p.lastBox, p.Styles)
@@ -1642,7 +1650,8 @@ func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(fun
 		return p.settleInTurn(ctx, settle)
 	}
 	settle, wait := settleTimes(settle)
-	if p.wallClock {
+	if p.steered() { // its window lets time pass
+	} else if p.wallClock {
 		p.settleAlone(ctx, settle, wait)
 	} else {
 		_ = p.Runtime.Settle(ctx, settle, wait)
@@ -1676,7 +1685,7 @@ func (p *Page) settleInTurn(ctx context.Context, settle time.Duration) error {
 			done, sleep, err = s.Step(ctx, tickBudget)
 			// Whoever has the page around it runs its tasks from then on, and may be left
 			// and kept for Back.
-			done = done || p.wallClock && p.loadEnded && p.Live()
+			done = done || p.wallClock && p.loadEnded && p.Live() || p.steered()
 		}) || err != nil {
 			return ctx.Err()
 		}
@@ -2395,7 +2404,7 @@ func (p *Page) layoutPage(w float64) {
 	p.showFrames()
 	p.useScreen()
 	done, _ := p.traceLayout()
-	p.lastBox = layout.LayoutAfter(p.lastBox, p.Doc, p.Styles, p.Replaced, p.fonts, w, p.lastFocused)
+	p.lastBox = layout.LayoutAfter(p.lastBox, p.Doc, p.shownStyles(), p.Replaced, p.fonts, w, p.lastFocused)
 	done(nil)
 	p.logWork(debuglog.Layout, 1)
 	p.lastWidth = w
@@ -2456,7 +2465,7 @@ func (p *Page) refocus(focused *dom.Node) bool {
 // got other styles, by laying out only what is around them. It reports false
 // if that isn't enough. In res.Turned it leaves those that are still to do.
 func (p *Page) layoutAround(res *css.Result, around *surroundings) bool {
-	if p.boxDirty || p.lastBox == nil || p.MenuOpen() || p.bubble != nil {
+	if p.boxDirty || p.lastBox == nil || p.MenuOpen() || p.bubble != nil || p.darkens() {
 		return false
 	}
 	if p.svgsDirty {
@@ -2817,6 +2826,7 @@ func (p *Page) KidsChanged(n *dom.Node, kids []*dom.Node) {
 		p.changedAt(n, kids...)
 		return
 	}
+	p.sheets.checked = p.sheets.checked && !holdSheet(kids)
 	known := false
 	for up := n; up != nil; up = up.Up() {
 		if up.Type == dom.TypeElement && readsText(up) {
@@ -4195,6 +4205,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 				p.PendingNav, p.pendingBy = target, p.initiatedBy(nil)
 				p.PendingNavReplace = len(a) == 2 && p.inPlace() // with a third it is a link's
 				p.pendingNavPush = len(a) > 2
+				if len(a) == 2 || a[2] == "link" {
+					p.tellGoes("anchorClick", target)
+				} else {
+					p.tellGoes("scriptInitiated", target)
+				}
 			}
 		}
 		return nil, nil
@@ -4261,12 +4276,14 @@ func (p *Page) hostCall(a []any) (any, error) {
 				p.leadsAnew()
 				p.PendingNav, p.pendingBy = target, p.initiatedBy(nil)
 				p.PendingNavReplace = true
+				p.tellGoes("scriptInitiated", target)
 			}
 		}
 		return nil, nil
 	case "reload":
 		p.leadsAnew()
 		p.PendingReload = true
+		p.tellGoes("reload", p.URL)
 		return nil, nil
 	case "resetForm":
 		if len(a) > 1 && p.JSDOM != nil {
@@ -4463,6 +4480,8 @@ func (p *Page) takeDirty() bool {
 	}
 	if !changed {
 		p.dirtyWhy = ""
+	} else {
+		p.drawings++
 	}
 	return changed
 }
@@ -4569,7 +4588,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 	switch u.Scheme {
 	case "http", "https", "blob", "data":
 	case "file":
-		if fetch.SchemeOf(p.URL) == "file" { // only a file can show another
+		if p.files { // only a file, or what is written in one, can show another
 			break
 		}
 		p.AddNote(FromSecurity, "error", "Not allowed to load local resource: "+u.String())
@@ -4584,7 +4603,8 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 	}
 	turn := p.sent(n)
 	p.notLazy(n)
-	why := "scriptInitiated"
+	why := cmp.Or(p.frameWhy, "scriptInitiated")
+	p.frameWhy = ""
 	if post == nil {
 		p.dontSend(nil, n)
 	} else {

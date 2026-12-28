@@ -150,7 +150,7 @@ func (s *Styler) inner(n *dom.Node, rec *record) (sub *Styler, fresh bool) {
 	blocks = lastOfEach(blocks)
 	css, at := alike(blocks)
 	if same && rec.shadowCSS == css && slices.Equal(rec.shadowAt, at) {
-		rec.shadowSheets, rec.shadowIn = all, scopesOf(all)
+		rec.shadowSheets, rec.shadowIn = all, scopesOf(all, s.pool())
 		return rec.shadow, false
 	}
 	if rec.shadow != nil {
@@ -164,7 +164,7 @@ func (s *Styler) inner(n *dom.Node, rec *record) (sub *Styler, fresh bool) {
 	rs := s.ruleSets[css]
 	if rs == nil {
 		ua, order := uaRules()
-		rs = NewRuleSet(append(ua[:len(ua):len(ua)], joined(blocks, order)...))
+		rs = newRuleSet(ua, s.joined(blocks, order))
 		rs.at = at
 		if len(s.ruleSets) > 256 {
 			clear(s.ruleSets)
@@ -188,16 +188,16 @@ func (s *Styler) inner(n *dom.Node, rec *record) (sub *Styler, fresh bool) {
 		s.top().asks.merge(&rs.foreign.asks)
 	}
 	rec.shadow, rec.shadowRoot, rec.shadowSheets, rec.shadowCSS, rec.shadowAt = sub, n.ShadowRoot, all, css, at
-	rec.shadowIn = scopesOf(all)
+	rec.shadowIn = scopesOf(all, s.pool())
 	return sub, true
 }
 
 // scopesOf is what each of l is for, if all its rules are for what is in one element: they
 // are in a @scope without a root.
-func scopesOf(l []*Block) []*dom.Node {
+func scopesOf(l []*Block, p parsedSheets) []*dom.Node {
 	var in []*dom.Node
 	for i, b := range l {
-		if o := b.owner; o == nil || o.Parent == nil || o.Parent.ShadowHost != nil || !b.Implicit() || slices.ContainsFunc(b.all(), func(r Rule) bool {
+		if o := b.owner; o == nil || o.Parent == nil || o.Parent.ShadowHost != nil || !b.Implicit() || slices.ContainsFunc(b.all(p), func(r Rule) bool {
 			return len(r.scopes) == 0 || !r.scopes[0].implicit || r.Layer != "" || r.prop != "" || r.try != "" || r.count != nil || r.frames != nil
 		}) {
 			continue

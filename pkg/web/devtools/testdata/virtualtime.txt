@@ -1,0 +1,145 @@
+Runtime.enable 
+Emulation.setVirtualTimePolicy {}
+  error Invalid parameters
+Emulation.setVirtualTimePolicy {"policy":"advance","budget":-1}
+  error budget must be non-negative
+Emulation.setVirtualTimePolicy {"policy":"pause","budget":10}
+  error Can only specify budget for non-Pause policy
+Emulation.setVirtualTimePolicy {"policy":"pause","maxVirtualTimeTaskStarvationCount":10}
+  error Can only specify starvation count for non-Pause policy
+Emulation.setVirtualTimePolicy {"policy":"pause","initialVirtualTime":1000000000}
+  base +0
+Runtime.evaluate {"returnByValue":true,"expression":"say(\"now\"); const p0 = performance.now(); setTimeout(() =\u003e say(\"0\"), 0); setTimeout(() =\u003e say(\"5\"), 5); postMessage(\"message\", \"*\"); Promise.resolve().then(() =\u003e say(\"promise\")); queueMicrotask(() =\u003e say(\"micro\"))"}
+  says now 0
+  says promise 0
+  says micro 0
+Runtime.evaluate {"returnByValue":true,"expression":"String([Date.now() - 1e12, new Date() - 1e12, performance.now() - p0, new Date(0).getTime(), Temporal.Now.instant().epochMilliseconds - 1e12, new Intl.DateTimeFormat(\"en\", {timeZone: \"UTC\", dateStyle: \"short\"}).format()])"}
+  is 0,0,0,0,0,9/9/01
+Emulation.setVirtualTimePolicy {"policy":"nonsense","initialVirtualTime":2000000000}
+  base +0
+Runtime.evaluate {"returnByValue":true,"expression":"requestAnimationFrame(() =\u003e globalThis.frames1 = 1); 0"}
+  is 0
+Emulation.setVirtualTimePolicy {"policy":"pause"}
+  base +0
+Runtime.evaluate {"returnByValue":true,"expression":"frames1"}
+  is 1
+Runtime.evaluate {"returnByValue":true,"expression":"say(\"same\")"}
+  says same 0
+Emulation.setVirtualTimePolicy {"policy":"pauseIfNetworkFetchesPending","budget":1}
+  base +0
+  says 0 0
+  says message 0
+  Emulation.virtualTimeBudgetExpired
+Runtime.evaluate {"returnByValue":true,"expression":"say(\"after 1\"); String(Math.round(performance.now() - p0))"}
+  says after 1 1
+  is 1
+Emulation.setVirtualTimePolicy {"policy":"pauseIfNetworkFetchesPending","budget":10}
+  base +0
+  says 5 5
+  Emulation.virtualTimeBudgetExpired
+Runtime.evaluate {"returnByValue":true,"expression":"say(\"after 10\"); setTimeout(() =\u003e say(\"1000\"), 1000); setTimeout(() =\u003e say(\"1001\"), 1001); setTimeout(() =\u003e say(\"1000 too\"), 1000)"}
+  says after 10 11
+  is 5
+Emulation.setVirtualTimePolicy {"policy":"pauseIfNetworkFetchesPending","budget":1001}
+  base +0
+  says 1000 1011
+  says 1000 too 1011
+  Emulation.virtualTimeBudgetExpired
+  says 1001 1012
+Runtime.evaluate {"returnByValue":true,"expression":"say(\"after 1001\")"}
+  says after 1001 1012
+Emulation.setVirtualTimePolicy {"policy":"pauseIfNetworkFetchesPending","budget":1}
+  base +0
+  Emulation.virtualTimeBudgetExpired
+Runtime.evaluate {"returnByValue":true,"expression":"const run = []; for (const [n, v] of [[4, \"a\"], [2, \"b\"], [1, \"c\"]]) setTimeout(() =\u003e say(v), n * 60000)"}
+  is 8
+Emulation.setVirtualTimePolicy {"policy":"pauseIfNetworkFetchesPending","budget":240000}
+  base +0
+  says c 61013
+  says b 121013
+  Emulation.virtualTimeBudgetExpired
+  says a 241013
+Runtime.evaluate {"returnByValue":true,"expression":"say(\"4 minutes\"); let n = 0; const i = setInterval(() =\u003e { say(\"each \" + ++n); if (n === 5) clearInterval(i); }, 100)"}
+  says 4 minutes 241013
+Emulation.setVirtualTimePolicy {"policy":"pauseIfNetworkFetchesPending","budget":350}
+  base +0
+  says each 1 241113
+  says each 2 241213
+  says each 3 241313
+  Emulation.virtualTimeBudgetExpired
+Emulation.setVirtualTimePolicy {"policy":"pauseIfNetworkFetchesPending","budget":350}
+  base +0
+  says each 4 241413
+  says each 5 241513
+  Emulation.virtualTimeBudgetExpired
+Runtime.evaluate {"returnByValue":true,"expression":"(async () =\u003e { say(\"ask\"); const r = await fetch(\"/slow1\"); say(await r.text()); setTimeout(() =\u003e say(\"later\"), 20) })(); setTimeout(() =\u003e say(\"while\"), 50)"}
+  says ask 241713
+  is 10
+Emulation.setVirtualTimePolicy {"policy":"pauseIfNetworkFetchesPending","budget":200}
+  base +0
+  says slow 241723
+  says later 241743
+  says while 241763
+  Emulation.virtualTimeBudgetExpired
+Runtime.evaluate {"returnByValue":true,"expression":"(async () =\u003e { say(\"ask\"); const r = await fetch(\"/slow1\"); say(\"came\"); })(); setTimeout(() =\u003e say(\"while\"), 50)"}
+  says ask 241913
+  is 12
+Emulation.setVirtualTimePolicy {"policy":"advance","budget":200}
+  base +0
+  says while 241963
+  Emulation.virtualTimeBudgetExpired
+  says came 242113
+Emulation.setVirtualTimePolicy {"policy":"pauseIfNetworkFetchesPending","budget":0}
+  base +0
+Runtime.evaluate {"returnByValue":true,"expression":"say(\"no budget\"); setTimeout(() =\u003e say(\"a day\"), 864e5)"}
+  says no budget 242113
+  is 13
+Emulation.setVirtualTimePolicy {"policy":"pauseIfNetworkFetchesPending","budget":0}
+  base +0
+Runtime.evaluate {"returnByValue":true,"expression":"say(\"busy\"); { const c = new MessageChannel(); let n = 0; c.port1.onmessage = () =\u003e { n++; c.port2.postMessage(0) }; c.port2.postMessage(0); setTimeout(() =\u003e { say(\"in time \" + (n \u003e 0)); c.port1.close() }, 1000) }"}
+  says busy 242113
+  is 14
+Emulation.setVirtualTimePolicy {"policy":"pauseIfNetworkFetchesPending","budget":1500,"maxVirtualTimeTaskStarvationCount":100}
+  base +0
+  says in time true 243113
+  Emulation.virtualTimeBudgetExpired
+Emulation.setVirtualTimePolicy {"policy":"pause"}
+  base +0
+Page.navigate {"url":"/two"}
+Emulation.setVirtualTimePolicy {"policy":"pauseIfNetworkFetchesPending","budget":5000}
+  base +0
+  says parsed
+  says load
+  says frame 100
+  says 250
+  Emulation.virtualTimeBudgetExpired
+Runtime.evaluate {"returnByValue":true,"expression":"say(document.title)"}
+  says Two
+Page.navigate {"url":"/work"}
+Emulation.setVirtualTimePolicy {"policy":"pauseIfNetworkFetchesPending","budget":5000}
+  base +0
+  Emulation.virtualTimeBudgetExpired
+Runtime.evaluate {"returnByValue":true,"expression":"say(\"end\")"}
+  says end
+Emulation.setVirtualTimePolicy {"policy":"pauseIfNetworkFetchesPending","budget":5000}
+  base +0
+  says worker
+  Emulation.virtualTimeBudgetExpired
+Runtime.evaluate {"returnByValue":true,"expression":"for (const s of [\"/in2\", \"/in3\"]) document.body.append(Object.assign(document.createElement(\"iframe\"), {src: s})); 0"}
+  is 0
+Emulation.setVirtualTimePolicy {"policy":"pause"}
+  base +0
+Runtime.evaluate {"returnByValue":true,"expression":"globalThis.shown = () =\u003e [...document.querySelectorAll(\"iframe\")].map((f) =\u003e f.contentDocument.URL.slice(-4) + \" \" + f.contentDocument.title + \" \" + f.contentDocument.readyState).join(); shown()"}
+  is /in2  loading,/in3  loading
+Emulation.setVirtualTimePolicy {"policy":"advance","budget":100}
+  base +0
+  Emulation.virtualTimeBudgetExpired
+Runtime.evaluate {"returnByValue":true,"expression":"shown()"}
+  is /in2 script complete,/in3 three complete
+Runtime.evaluate {"returnByValue":true,"expression":"let failed = 0; { const i = new Image(); i.onerror = () =\u003e { failed++; i.src = \"/none\" + failed; }; i.src = \"/none\"; }"}
+  is /none
+Emulation.setVirtualTimePolicy {"policy":"pauseIfNetworkFetchesPending","budget":500}
+  base +0
+  Emulation.virtualTimeBudgetExpired
+Runtime.evaluate {"returnByValue":true,"expression":"failed \u003e 10"}
+  is true
