@@ -83,19 +83,19 @@ type Options struct {
 	// For a frame: its document asks for the full screen, or gives it back.
 	// It reports whether the page around it knows its size.
 	onFull              func(on bool) bool
-	MediaLog            func(string)                        // told the steps of playback, without names or addresses
-	NoJS                bool                                // disable JavaScript execution
-	ReferrerPolicy      string                              // the document response's Referrer-Policy header
-	Cache               string                              // how the document is asked for, as fetch.Request.Cache: "no-cache" to load it again, "force-cache" to go back to it
-	Referrer            string                              // the Referer that the document was asked for with, for document.referrer
-	Settle              time.Duration                       // virtual clock settle duration after load
-	SkipExternalScripts bool                                // run inline scripts without fetching external src
-	WallClock           bool                                // use real wall clock for performance.now() instead of virtual clock
-	DarkMode            bool                                // evaluate prefers-color-scheme: dark for CSS @media and window.matchMedia
-	ParentPostMessage   func(dataJSON, targetOrigin string) // optional cross-frame postMessage callback for iframe sub-realms
-	base                *url.URL                            // for a document without an address of its own
-	origin              string                              // likewise; "" for that of the address
-	files               bool                                // likewise: it is written in a page that is a file
+	MediaLog            func(string)                                      // told the steps of playback, without names or addresses
+	NoJS                bool                                              // disable JavaScript execution
+	ReferrerPolicy      string                                            // the document response's Referrer-Policy header
+	Cache               string                                            // how the document is asked for, as fetch.Request.Cache: "no-cache" to load it again, "force-cache" to go back to it
+	Referrer            string                                            // the Referer that the document was asked for with, for document.referrer
+	Settle              time.Duration                                     // virtual clock settle duration after load
+	SkipExternalScripts bool                                              // run inline scripts without fetching external src
+	WallClock           bool                                              // use real wall clock for performance.now() instead of virtual clock
+	DarkMode            bool                                              // evaluate prefers-color-scheme: dark for CSS @media and window.matchMedia
+	ParentPostMessage   func(dataJSON, targetOrigin string, led *v8.Sent) // optional cross-frame postMessage callback for iframe sub-realms
+	base                *url.URL                                          // for a document without an address of its own
+	origin              string                                            // likewise; "" for that of the address
+	files               bool                                              // likewise: it is written in a page that is a file
 	ports               *portHub
 	onSpend             func()
 	turn                func(*Page, func()) bool // see Page.turn
@@ -400,6 +400,7 @@ type Page struct {
 	policyHeaders       http.Header // see Security
 	respRefPolicy       string      // from the document response; <meta name=referrer> overrides it
 	referrer            string      // as scripts see it
+	reports             *reportsOf  // see reporting.go
 	ctx                 context.Context
 	asker               *fetch.Asker // what its requests tell of its screen
 	cookies             map[string]string
@@ -450,6 +451,7 @@ type Page struct {
 	violations          []*fetch.Violation // to tell the page of; guarded by devtoolsMu
 	issues              issues             // for the developer tools
 	cookiesTold         []string           // that a script read, in a frame of another site: see scriptReadsCookies
+	sharedMade          bool               // see sharingIssue
 	styleSeen           byNode[styleCheck]
 	attrs               givenTo
 	scroll              scrolling
@@ -507,7 +509,8 @@ type Page struct {
 	fingersIn           map[int]fingerIn
 	fling               *fling // of the last one
 	shownBy             shownBy
-	resized             bool // its scripts are still to hear of a new size
+	firsts              []fetch.FirstScript // see runFirsts
+	resized             bool                // its scripts are still to hear of a new size
 	viewportH           float64
 	scrollX             float64
 	spot                spot
@@ -546,8 +549,10 @@ type Page struct {
 		same bool // the person has put it back
 	}
 
-	written                               []*dom.Node // scripts that document.write has made meanwhile
-	byScript                              bool        // document.open made the document anew
+	written                               []*dom.Node        // scripts that document.write has made meanwhile
+	byScript                              bool               // document.open made the document anew
+	badSrcsets                            map[[2]string]bool // whose faults the console has
+	otherLocals                           bool               // the switch for local fonts was used since the font rules were declared
 	darkMode                              bool
 	darkModeSet                           bool
 	modules                               moduleFiles
@@ -558,6 +563,7 @@ type Page struct {
 	timingMu                              sync.Mutex
 	downloads                             []download // that the scripts have yet to be told of
 	seen                                  seen
+	looks                                 looks
 	flash                                 flashing
 	shifts                                shifts
 	told                                  map[string]toldOf // the downloads that the scripts were told of
@@ -569,6 +575,7 @@ type Page struct {
 	incoming                              *Incoming       // see Options.Incoming
 	baseFrom                              *url.URL        // the base address without an element base
 	watchers                              map[any]func()  // see Watch
+	pending                               tasks           // scripts that are to run
 	breaks                                Breaks
 	hearing                               []func() // what Breaks gave for the listeners that run
 	ports                                 *portHub // see hub
@@ -576,6 +583,7 @@ type Page struct {
 	idb                                   *idb.Hub     // what indexedDB asks, see idbHub
 	charset                               string       // the document's encoding, "" for UTF-8
 	idbWaits                              map[int]bool // transactions that have not started
+	bucket                                string       // see EnterBucket
 	workers                               map[int]*worker
 	lastWorker                            int
 	self                                  *worker             // that this page is the inside of
@@ -586,7 +594,7 @@ type Page struct {
 	atHead                                *dom.Node           // the links in the headers of the document
 	readied                               map[string]*readied // by address
 	aheadTurn                             *turn               // of the last link that prefetches
-	parentPostMessage                     func(dataJSON, targetOrigin string)
+	parentPostMessage                     func(dataJSON, targetOrigin string, led *v8.Sent)
 	iframeDepth                           int
 	frameIn                               *Page // the page around it, if it is in a frame
 	around                                []string
@@ -707,7 +715,7 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 	if err != nil {
 		return nil, err
 	}
-	if abs == "about:blank" {
+	if emptyPage(abs) {
 		return LoadHTMLWithOptions(ctx, abs, "", opt)
 	}
 	f := opt.Fetcher
@@ -919,7 +927,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	}
 	markup = strings.TrimPrefix(markup, "\uFEFF")
 	var doc *dom.Node
-	if opt.Window != nil && abs == "about:blank" && opt.origin == "" {
+	if opt.Window != nil && emptyPage(abs) && opt.origin == "" {
 		opt.base, opt.origin = opt.Window.blank()
 	}
 	policies := opt.documentPolicies(u)
@@ -974,7 +982,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			origin = ""
 		}
 	}
-	secure := !opt.insecure && (opt.IframeDepth > 0 || fetch.SecureContext(pageURL) || pageURL == "about:blank" && opt.Window != nil && opt.Window.openedBySecure())
+	secure := !opt.insecure && (opt.IframeDepth > 0 || fetch.SecureContext(pageURL) || emptyPage(pageURL) && opt.Window != nil && opt.Window.openedBySecure())
 	isolation, opener := opt.isolate(u, origin, secure)
 	if opt.IframeDepth == 0 && opt.Window != nil && u != nil && u.Scheme != "about" && opener != "" && opt.Window.refuses() {
 		return nil, &fetch.BlockedError{Reason: fetch.SandboxedOpener}
@@ -1137,8 +1145,6 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	out.noticeHeaders(opt.Header)
 	out.atHead = &dom.Node{Type: dom.TypeFragment, Children: headerLinks(opt.Header, out.documentURL())}
 	out.checkAttrs(doc)
-	out.noticeParsed(out.atHead)
-	out.noticeParsed(doc)
 	out.readBase(base)
 	if a != nil {
 		a.base = base
@@ -1161,13 +1167,24 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	}
 	out.bodyPolicy = metaPolicy(doc, doc.First("head"))
 	out.docNow()
+	out.noticeParsed(out.atHead)
+	out.noticeParsed(doc)
 	out.unseen.Store(opt.Hidden)
 	// Scripts see the values on their way from the start in a page that will show them.
 	out.moving.live, out.moving.stale = opt.OnLive != nil, true
 	out.onLoad = opt.onLoad
 	out.motions.shown = opt.OnLive != nil && !opt.Hidden && !css.ReducedMotion()
 	out.enterSW("window", opt.control)
+	out.beginReports(&opt, u)
 	out.Title, _ = doc.Title()
+	if !opt.NoJS && out.inspected.awaited() { // then nothing is asked for until it goes on
+		if err := out.EnsureJS(); err != nil {
+			return out, err
+		}
+		if ctx.Err() != nil {
+			return out, ctx.Err()
+		}
+	}
 	type sheetItem struct {
 		node   *dom.Node
 		inline string
@@ -1558,7 +1575,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 
 	// Frames need the engine too, also those of a page that may have no scripts,
 	// which then runs none (p.noJS).
-	needsJS := hasJS || len(staticIframes) > 0 || (!opt.NoJS && (namesRules(opt.Header, opt.IframeDepth) || autofocuses(doc) || autoplays(doc)))
+	needsJS := hasJS || len(staticIframes) > 0 || (!opt.NoJS && (fetch.WantsScripts(ctx) || namesRules(opt.Header, opt.IframeDepth) || autofocuses(doc) || autoplays(doc) || out.inspected.awaited()))
 	if a != nil && !needsJS {
 		out.onLive = opt.OnLive
 		var ok bool
@@ -1724,13 +1741,20 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	if abs.Scheme == "file" && p.origin != "" {
 		return nil, meta, fmt.Errorf("blocked file URL from %s", p.origin)
 	}
+	asked := ""
 	if dest == "image" { // as in Chromium, before its policy has its say
-		abs, _ = p.secured(abs, dest)
+		abs, _ = p.securedAs(abs, dest, func(error) string { asked = fetch.NewID(); return asked })
 	}
-	rule, against := "csp", p.subresourceAllowed(from, dest, abs, nil)
+	mode, credentials := from.subresourceCORS()
+	rule, against, id := "csp", p.subresourceAllowed(from, dest, abs, nil), ""
 	if against == nil {
 		rule = "mixed-content"
-		if abs, against = p.secured(abs, dest); against == nil {
+		if abs, against = p.securedAs(abs, dest, func(err error) string {
+			if id = fetch.NewID(); err != nil && from.parsed && (from.tag == "script" || from.tag == "link") && referrerOverride == "" { // the preload scanner has asked too
+				p.mixedIssue(p.securePage(), abs, dest, mixedBlocked, fetch.NewID())
+			}
+			return id
+		}); against == nil {
 			meta.URL = abs.String()
 		}
 	}
@@ -1740,7 +1764,6 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	if at := from.doc.url; against == nil && abs.User != nil && (at == nil || at.User == nil || *at.User != *abs.User || fetch.Origin(at) != fetch.Origin(abs)) {
 		p.addIssue(Issue{Deprecated: "RequestedSubresourceWithEmbeddedCredentials", In: p, URL: p.Address()})
 	}
-	mode, credentials := from.subresourceCORS()
 	if forceCORS && mode != "cors" {
 		mode, credentials = "cors", "same-origin"
 	}
@@ -1778,15 +1801,11 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		if from.priority == "script_late" || from.priority == "image_early" { // so are they ahead of the parser
 			from.priority = ""
 		}
-		r := fetch.Request{Method: http.MethodGet, URL: abs.String(), Header: hdr, Mode: mode, Dest: dest, Priority: from.priority, By: askedBy(from.by, dest, referrerOverride)}
+		r := fetch.Request{ID: cmp.Or(id, asked), Method: http.MethodGet, URL: abs.String(), Header: hdr, Mode: mode, Dest: dest, Priority: from.priority, By: askedBy(from.by, dest, referrerOverride)}
 		r.Named = func(id string) { meta.Request = id }
 		p.fetcher.TellRefused(p.withTop(ctx), r, rule)
 		if dest == "style" && from.sheetAt.file != "" {
-			i := Issue{Sheet: against, In: p, By: from.sheetAt, URL: meta.URL}
-			if i.By.line == 0 {
-				i.Request = meta.Request
-			}
-			p.addIssue(i)
+			p.addIssue(Issue{Sheet: against, In: p, By: from.sheetAt, URL: meta.URL, Request: meta.Request, SheetRule: from.sheetRule})
 		}
 		return nil, meta, against
 	}
@@ -1794,6 +1813,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	ctx = steps.watch(from.turn.wait(ctx))
 	defer from.turn.end()
 	res, err := p.do(ctx, fetch.Request{
+		ID:              cmp.Or(id, asked),
 		Method:          http.MethodGet,
 		URL:             abs.String(),
 		Header:          hdr,
@@ -1830,7 +1850,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		}
 		if dest == "style" && from.sheetAt.file != "" && ctx.Err() == nil {
 			i := Issue{Sheet: err, In: p, By: from.sheetAt, URL: meta.URL}
-			if i.By.line == 0 { // a script has made the element
+			if i.SheetRule = from.sheetRule; i.Request == "" {
 				if i.Request = fetch.RequestOf(err); res != nil {
 					i.Request = res.Request
 				}
@@ -1963,8 +1983,13 @@ func NormalizeURL(raw string) (string, error) {
 	case "":
 	case "data":
 		return fetch.DataAddress(raw), nil
-	default:
+	case "http", "https":
+		if u, err := url.Parse(raw); err == nil && strings.Contains(u.EscapedPath(), "/.") {
+			return fetch.Resolve(u, u).String(), nil
+		}
 		return raw, nil
+	default:
+		return withoutDots(raw), nil
 	}
 	if strings.Contains(raw, "://") {
 		return raw, nil
@@ -1981,4 +2006,25 @@ func NormalizeURL(raw string) (string, error) {
 		return "https://" + raw, nil
 	}
 	return "", fmt.Errorf("not a url or file: %s", raw)
+}
+
+// emptyPage reports whether address is that of the empty page, which may have a query and
+// a fragment.
+func emptyPage(address string) bool {
+	rest, ok := strings.CutPrefix(address, "about:blank")
+	return ok && (rest == "" || rest[0] == '?' || rest[0] == '#')
+}
+
+// withoutDots is an address without the steps . and .. in its path, as Chromium has all.
+func withoutDots(raw string) string {
+	path, _, _ := strings.Cut(raw, "?")
+	path, _, _ = strings.Cut(path, "#")
+	if !strings.Contains(path, "/.") {
+		return raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "file" {
+		return raw
+	}
+	return new(url.URL).ResolveReference(u).String()
 }

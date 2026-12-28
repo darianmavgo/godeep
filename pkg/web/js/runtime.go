@@ -74,7 +74,9 @@ type Console func(level, text, log string)
 type Runtime struct {
 	ctx       context.Context
 	cancel    context.CancelFunc
+	behind    *Runtime // see Behind
 	scripts   scripts
+	facts     []errorFacts  // see FactsOf
 	share     *share.Runner // it takes breaks for the tabs that are seen, and has a limit
 	dom       *DOM          // nil in a worker
 	clock     Clock
@@ -94,6 +96,13 @@ type Runtime struct {
 
 	// Deprecated, if set, is told that a script uses something it should not any more.
 	Deprecated func(name string)
+	afterFrame []func()
+	framing    bool // the callbacks of a frame run
+	// Happened is when what the user does now has happened, if a client says so.
+	Happened time.Time
+	// OnSharing, if set, is told that a script of a page that isn't isolated makes memory to be shared, or (sent)
+	// would send it to another place.
+	OnSharing func(sent bool)
 
 	// Trace is what the Performance panel records of the page; nil: nothing.
 	Trace       *trace.Page
@@ -579,11 +588,26 @@ func (r *Runtime) DrainMicrotasks(ctx context.Context) error {
 	return r.v8iso.DrainMicrotasks(ctx)
 }
 
+// Behind has the callbacks of r wait until the script of o that runs now has ended, as
+// what a tool does to r while o is paused isn't for them to see in the middle of it.
+func (r *Runtime) Behind(o *Runtime) {
+	if r != o && o.v8iso.Running() {
+		r.behind = o
+		o.After(0, func() { r.task(r.microtasks) })
+	}
+}
+
 // microtasks runs the callbacks that wait, unless a script is running: then
 // they have to wait until it has ended.
 func (r *Runtime) microtasks() {
 	if r.v8iso == nil || r.v8iso.Running() {
 		return
+	}
+	if r.behind != nil {
+		if r.behind.v8iso.Running() {
+			return
+		}
+		r.behind = nil
 	}
 	ctx, cancel := r.taskCtx()
 	defer cancel()
@@ -745,11 +769,17 @@ func (r *Runtime) registerCore() {
 		}
 		return nil, nil
 	})
-	r.Register("__now", func(a []any) (any, error) {
+	r.Register("__now", func(a []any) (any, error) { // with an argument: when what the user does has happened
+		if len(a) > 0 && !r.Happened.IsZero() {
+			if at, ok := r.At(r.Happened); ok {
+				return at, nil
+			}
+		}
 		return r.NowMS(), nil
 	})
 	r.initSaid()
 	r.initChains()
+	r.initFacts()
 }
 
 // Timers that deepTimer others led to wait at least deepDelay, as in Blink
@@ -820,6 +850,17 @@ func (r *Runtime) After(d time.Duration, fn func()) {
 // Frames is how many frames have come.
 func (r *Runtime) Frames() int { return r.frames }
 
+// AfterFrame calls fn, a task of the browser itself, after the next frame and what its
+// callbacks post without a delay, and reports whether scripts wait for one or are in one
+// that a debugger holds; if not, fn is not called. Owner goroutine only.
+func (r *Runtime) AfterFrame(fn func()) bool {
+	if len(r.rafs) == 0 && !r.framing {
+		return false
+	}
+	r.afterFrame = append(r.afterFrame, fn)
+	return true
+}
+
 // Frame runs pending animation-frame callbacks.
 func (r *Runtime) Frame() bool {
 	if len(r.rafs) == 0 {
@@ -828,6 +869,8 @@ func (r *Runtime) Frame() bool {
 	ids, now := r.rafs, r.NowMS()
 	r.rafs = nil
 	r.frames++
+	r.framing = true
+	defer func() { r.framing = false }()
 	r.task(func() {
 		r.call("__startFrames")
 		for _, f := range ids {
@@ -840,6 +883,11 @@ func (r *Runtime) Frame() bool {
 		}
 		r.call("__endFrames")
 	})
+	l := r.afterFrame
+	r.afterFrame = nil
+	for _, fn := range l {
+		r.After(2*time.Millisecond, fn)
+	}
 	return true
 }
 

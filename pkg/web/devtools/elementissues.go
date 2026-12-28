@@ -78,32 +78,88 @@ func (a *audits) lookAt(p *content.Page, at *seenElements) {
 			}
 		}
 		if n.NS == "" && n.Tag == "summary" {
-			a.lookIn(at, n)
+			a.lookIn(at, n, inSummary)
+		}
+		if n.NS == "" && (n.Tag == "menubar" || n.Tag == "menulist") {
+			a.lookIn(at, n, inMenu)
+		}
+		if n.NS == "" && n.Tag == "select" && p.Styles[n] != nil && p.Styles[n].Appearance == "base-select" {
+			a.lookIn(at, n, inSelect)
 		}
 	})
 }
 
-// lookIn tells of the elements in summary that are new there or have got other attributes.
-func (a *audits) lookIn(at *seenElements, summary *dom.Node) {
-	summary.Walk(func(n *dom.Node) {
-		if n == summary || n.Type != dom.TypeElement {
+// lookIn tells of what is new in top or has got other attributes there, and may not be
+// there. why says why n may not, as an ElementAccessibilityIssueReason.
+func (a *audits) lookIn(at *seenElements, top *dom.Node, why func(n, top *dom.Node) string) {
+	top.Walk(func(n *dom.Node) {
+		if n == top || n.Type != dom.TypeElement && (n.Type != dom.TypeText || strings.Trim(n.Text, " \t\n\r\f") == "") {
 			return
 		}
-		now := n.Get("tabindex") + "\n" + n.Get("contenteditable")
-		if n.HasAttr("tabindex") {
-			now = "set " + now
-		}
+		now := attrsOf(n)
 		was, there := at.within[n]
 		at.within[n] = now
 		if there && was == now {
 			return
 		}
-		attrs := n.HasAttr("tabindex") || n.NS == "" && editable(n)
-		if attrs || interactive(n) {
+		if reason := why(n, top); reason != "" {
 			a.add("ElementAccessibilityIssue", "elementAccessibilityIssueDetails", fields{"nodeId": a.s.Nodes().Backend(n),
-				"elementAccessibilityIssueReason": "InteractiveContentSummaryDescendant", "hasDisallowedAttributes": attrs})
+				"elementAccessibilityIssueReason": reason, "hasDisallowedAttributes": usable(n)})
 		}
 	})
+}
+
+// usable reports whether attributes of n alone let the user do something with it.
+func usable(n *dom.Node) bool {
+	return n.Type == dom.TypeElement && (n.HasAttr("tabindex") || n.NS == "" && editable(n))
+}
+
+func inSummary(n, _ *dom.Node) string {
+	if usable(n) || n.Type == dom.TypeElement && interactive(n) {
+		return "InteractiveContentSummaryDescendant"
+	}
+	return ""
+}
+
+// inMenu is for a menubar or menulist (blink's menu_mutation_observer.cc).
+func inMenu(n, menu *dom.Node) string {
+	switch {
+	case n.Type == dom.TypeText:
+		if textOf(n) == menu {
+			return "TextMenuDescendant"
+		}
+	case n.NS == "" && n.Tag == "a":
+		return "AnchorMenuDescendant"
+	case usable(n) || interactive(n):
+		return "InteractiveContentMenuDescendant"
+	}
+	return ""
+}
+
+// textOf is the menu that the text n stands in by itself, or nil if it is that of an item
+// or a legend.
+func textOf(n *dom.Node) *dom.Node {
+	for up := n.Parent; up != nil; up = up.Parent {
+		if up.NS != "" {
+			continue
+		}
+		switch up.Tag {
+		case "menuitem", "menuitemcheckbox", "menuitemradio", "legend":
+			return nil
+		case "menubar", "menulist":
+			return up
+		}
+	}
+	return nil
+}
+
+// attrsOf are the attributes of n on which it depends whether it may be in a summary or a menu.
+func attrsOf(n *dom.Node) string {
+	s := n.Get("tabindex") + "\n" + n.Get("contenteditable")
+	if n.HasAttr("tabindex") {
+		s = "set " + s
+	}
+	return s
 }
 
 func editable(n *dom.Node) bool {

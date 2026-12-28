@@ -1,0 +1,21 @@
+<!doctype html>
+<title>What stays in the tree though it is hidden</title>
+<style>.b::before { content: "before" } canvas { display: inline-block }</style>
+<main>
+<h2 aria-hidden="true" lang="en">language</h2>
+<h2 aria-hidden="true">no language</h2>
+<div aria-hidden="true"><p lang="en">deep <b lang="de">deeper</b></p><p>plain</p></div>
+<div aria-hidden="true"><table><tr><td>cell</td></tr></table></div>
+<div aria-hidden="true"><ul role="menu"><li role="menuitem">item</li></ul></div>
+<p aria-hidden="true" class="b">text</p>
+<ruby aria-hidden="true">base<rt>top</rt></ruby>
+<div inert><h2 lang="en">inert language</h2><h2>inert</h2><table><tr><td>inert cell</td></tr></table><ul role="menu"><li role="menuitem">inert item</li></ul><p class="b">inert text</p></div>
+<h2 hidden lang="en">not shown</h2>
+<h2 style="visibility: hidden" lang="en">invisible</h2>
+<h2 style="visibility: hidden">invisible too</h2>
+<canvas style="width: 1px; height: 1px"></canvas>
+<canvas style="width: 1px; height: 1px; border: 3px solid; padding: 2px"></canvas>
+<canvas style="width: 1px; height: 1px">instead</canvas>
+<canvas style="width: 2px; height: 2px"></canvas>
+<canvas style="width: 1px; height: 1px; display: block"></canvas>
+</main>

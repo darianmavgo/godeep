@@ -15,7 +15,7 @@ import (
 // script for importScripts: what the script throws comes out of it.
 func (r *Runtime) initWorkerHost() {
 	// __wasmModule is for clones: "copy" gives another object for a module,
-	// "bytes" what it was made of, and "fixed" tells whether a buffer is that of
+	// "bytes" what it was made of, "from" says where the next one comes from, and "fixed" tells whether a buffer is that of
 	// a memory, which can't go away.
 	r.v8iso.RegisterHostFunc("__wasmModule", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		if len(a) < 2 {
@@ -24,6 +24,9 @@ func (r *Runtime) initWorkerHost() {
 		switch a[0].ToString() {
 		case "copy":
 			return r.v8iso.CloneWasmModule(a[1]), nil
+		case "from":
+			r.v8iso.WasmFrom(a[1].ToString())
+			return value.Undefined(), nil
 		case "bytes":
 			return r.v8iso.NewArrayBuffer(v8.WasmModuleBytes(a[1])), nil
 		}
@@ -43,6 +46,9 @@ func (r *Runtime) initWorkerHost() {
 		}
 		s := r.v8iso.Share(a[0])
 		if s == nil || r.shares == nil {
+			if s != nil && r.OnSharing != nil && r.mute == 0 {
+				r.OnSharing(true)
+			}
 			return value.Smi(0), nil
 		}
 		return value.Smi(int32(r.shares.put(s, len(a) > 1 && a[1].Truthy()))), nil

@@ -1347,3 +1347,9 @@ func cssomIdent(s string) bool {
 	}
 	return true
 }
+
+// KnownProperty reports whether Chromium has a CSS property of that name, or it is one of
+// the author's own.
+func KnownProperty(name string) bool {
+	return strings.TrimSpace(name) == name && cssomCanon(name) != ""
+}

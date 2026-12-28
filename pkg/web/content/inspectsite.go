@@ -16,6 +16,7 @@ const (
 	SiteDatabaseStore                  // the entries of a store have changed
 	SiteCacheList                      // a cache is there or gone
 	SiteCacheEntries                   // the entries of a cache have changed
+	SiteBucketGone                     // a bucket has been deleted
 )
 
 // SiteChange says what has become of what a site keeps.
@@ -23,34 +24,48 @@ type SiteChange struct {
 	What            SiteEvent
 	Key             string // of the site, as Chromium writes it
 	Bucket          int
+	Info            BucketInfo // of SiteBucketMade
 	Database, Store string
 	Cache           string
 }
 
-// siteWatch has the numbers of the buckets, of which each site has one, and who wants to
-// know of changes.
+// siteWatch has the numbers of the buckets, of which each site has one without a name, and
+// who wants to know of changes.
 type siteWatch struct {
+	saving  sync.Mutex
 	mu      sync.Mutex
-	buckets map[string]int
+	buckets map[string]int           // those without a name
+	named   map[string][]*siteBucket // the others of a site, once it was looked for them
+	last    int
 	tell    []*func(SiteChange)
 }
 
 // use notes that a site keeps something, and gives the number of its bucket.
 func (w *siteWatch) use(key string) int {
 	w.mu.Lock()
+	if site, name := cutBucket(key); name != "" {
+		defer w.mu.Unlock()
+		for _, b := range w.named[site] {
+			if b.Name == name {
+				return b.id
+			}
+		}
+		return 0
+	}
 	id, tell := w.buckets[key], w.tell
 	made := id == 0
 	if made {
 		if w.buckets == nil {
 			w.buckets = map[string]int{}
 		}
-		id = len(w.buckets) + 1
+		w.last++
+		id = w.last
 		w.buckets[key] = id
 	}
 	w.mu.Unlock()
 	if made {
 		for _, t := range tell {
-			(*t)(SiteChange{What: SiteBucketMade, Key: SerializedKey(key), Bucket: id})
+			(*t)(SiteChange{What: SiteBucketMade, Key: SerializedKey(key), Bucket: id, Info: BucketInfo{ID: id}})
 		}
 	}
 	return id

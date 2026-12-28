@@ -32,7 +32,12 @@ type pageMore struct {
 
 func newPageMore(s *Session) Part {
 	p := &pageMore{s: s, first: map[string]func(){}}
-	return Part{Commands: Commands{
+	return Part{Close: func() {
+		for id, stop := range p.first {
+			stop()
+			delete(p.first, id)
+		}
+	}, Commands: Commands{
 		"getResourceTree":                     p.tree,
 		"getResourceContent":                  p.content,
 		"searchInResource":                    p.search,
@@ -226,7 +231,34 @@ func (p *pageMore) picture(c *Call) (any, error) {
 		return nil, invalid("Quality must be in range 0..100")
 	}
 	answer := c.Later()
-	c.Page.Picture(x, y, w, h, scale, func(img *image.NRGBA) { answer(encoded(img, in.Format, quality)) })
+	cut := image.Rectangle{}
+	over := p.s.Overlay()
+	if over != nil && (in.Beyond || !over.Shows()) {
+		over = nil // it covers what is in view
+	}
+	if over != nil && in.Clip != nil {
+		wide, high, left, top := c.Page.Viewport()
+		if wide*scale > pictureSide || high*scale > pictureSide || wide*high*scale*scale > pictureArea {
+			over = nil
+		} else {
+			at := func(v float64) int { return int(math.Round(v * scale)) }
+			cut = image.Rect(at(x-left), at(y-top), at(x-left)+at(w), at(y-top)+at(h))
+			if cut.In(image.Rect(0, 0, at(wide), at(high))) {
+				x, y, w, h = left, top, wide, high
+			} else {
+				over = nil
+			}
+		}
+	}
+	c.Page.Picture(x, y, w, h, scale, func(img *image.NRGBA) {
+		if over != nil {
+			over.paintStill(img, scale)
+			if !cut.Empty() {
+				img = img.SubImage(cut).(*image.NRGBA)
+			}
+		}
+		answer(encoded(img, in.Format, quality))
+	})
 	return nil, nil
 }
 
@@ -265,7 +297,15 @@ func (p *pageMore) add(c *Call) (any, error) {
 			return nil, err
 		}
 	} else {
-		p.first[id] = p.s.target.Watch().First(in.Source)
+		f := fetch.FirstScript{Source: in.Source}
+		if in.API {
+			f.Run = func(rt any) bool { return p.s.run.runMain(in.Source, rt) }
+		}
+		if p.first[id] = p.s.target.Watch().First(f); in.Now && p.s.page != nil {
+			if err := p.s.run.runNow(apart{in.Source, "", in.API}); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return map[string]any{"identifier": id}, nil
 }

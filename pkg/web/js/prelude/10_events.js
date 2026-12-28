@@ -502,7 +502,8 @@
       else if (kind === "touch" || wholeClicks[type] && init.pointerType === "touch") init.sourceCapabilities = aFinger;
       const ev = new C(type, init);
       ev[X].trusted = true;
-      if (type === "pointermove") { ev[X].coalesced = [new C(type, init)]; ev[X].coalesced[0][X].trusted = true; }
+      ev[X].timeStamp = __now(true);
+      if (type === "pointermove") { const c = new C(type, init); c[X].trusted = true; c[X].timeStamp = ev[X].timeStamp; ev[X].coalesced = [c]; }
       return ev;
     } finally { own = was; }
   };
@@ -622,6 +623,7 @@
       const map = self[L] || (Object.defineProperty(self, L, { value: new Map() }), self[L]);
       type = String(type);
       if (type === "unload" && noUnload()) return;
+      if (self === g) _int.__heard?.(type);
       let list = map.get(type);
       if (!list) {
         map.set(type, (list = []));
@@ -690,6 +692,8 @@
   });
   define(g, "EventTarget", EventTarget);
   _int.__listens = (t, type) => !!t[L]?.get(type)?.length;
+  // __idles says whether the listeners do nothing (ServiceWorkerGlobalScope::FetchHandlerType).
+  _int.__idles = (t, type) => t[L].get(type).every((l) => { const own = l.cb[F] !== undefined; return _int.__isNop(own ? handler(t, type) : l.cb); });
 
   function invoke(target, ev, phase, capture) {
     const old = ev[X].trusted && oldNames[ev[X].type];

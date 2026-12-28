@@ -20,7 +20,8 @@ type callSite struct {
 	stop        int // 1 + where it has stopped for the debugger, or 0
 	hidden      bool
 	method      string
-	of          *Isolate // of another page, or nil
+	of          *Isolate   // of another page, or nil
+	wasm        *wasmPlace // if fn has called WebAssembly, for each function of it
 }
 
 // trace is a captured stack. The text is made when somebody asks for it.
@@ -92,6 +93,24 @@ func (iso *Isolate) ScriptPlace() (file string, line, col int, ok bool) {
 	return "", 0, 0, false
 }
 
+// ScriptAt is ScriptPlace with the script itself, which has its number then.
+func (iso *Isolate) ScriptAt() (s *Script, line, col int) {
+	for c := iso.top; c != nil; c = c.Up {
+		if c.Fn == nil || c.Fn.Bytecode == nil || iso.hiddenFrame(c.Fn) {
+			continue
+		}
+		at := iso.site(c)
+		if b := at.ba(); b != nil && b.Src() != nil {
+			_, _, line, col = at.position()
+			iso.numbered(b.Src())
+			return b.Src(), line, col
+		}
+		break
+	}
+	return nil, 0, 0
+}
+
+// helps reports whether c is a function of the engine that one of the host's own scripts
 // helps reports whether w is at a function of the engine that one of the host's own scripts
 // has called: in a browser there is C++ in its place, which stacks don't show.
 func (w walk) helps() bool {
@@ -131,6 +150,15 @@ func (iso *Isolate) capture(limit, drop int, skip *value.Function) []callSite {
 		if of.hiddenFrame(c.Fn) || w.helps() {
 			continue
 		}
+		if in, ok := of.wasmSites(c); ok {
+			for i := range in {
+				if in[i].of = nil; of != iso {
+					in[i].of = of
+				}
+			}
+			l = append(l, in[:min(len(in), limit-len(l))]...)
+			continue
+		}
 		l = append(l, w.site(iso))
 
 		if c.Up == of.jobBase && c.Promise != nil {
@@ -164,7 +192,7 @@ func (iso *Isolate) capture(limit, drop int, skip *value.Function) []callSite {
 	poisoned := false
 	for i := range l {
 		s := &l[i]
-		if s.index >= 0 {
+		if s.index >= 0 || s.wasm != nil {
 			continue
 		}
 		if s.of != nil { // its objects are no good here
@@ -190,6 +218,9 @@ func (iso *Isolate) captureBoth(limit, drop int, skip *value.Function) (l, all [
 }
 
 func (iso *Isolate) toplevel(s *callSite) bool {
+	if s.wasm != nil {
+		return false
+	}
 	iso = iso.ours(s)
 	if b := s.ba(); b != nil && b.Src() != nil && b.Src().Typed && b.IsEval {
 		return true
@@ -312,6 +343,10 @@ func (iso *Isolate) inferredMethod(s *callSite) string {
 }
 
 func (s *callSite) name() string {
+	if s.wasm != nil {
+		n, _ := s.wasm.src.Wasm.Inspect().FuncName(s.wasm.fn)
+		return n
+	}
 	if s.fn.Name == "<script>" {
 		return ""
 	}
@@ -355,17 +390,23 @@ func (s *callSite) ba() *ignition.BytecodeArray {
 
 // position returns the script, line and column of the frame.
 func (s *callSite) position() (file string, offset, line, col int) {
+	if s.wasm != nil {
+		return s.wasm.src.Name, s.wasm.at, 1, s.wasm.at + 1
+	}
 	b := s.ba()
 	if b == nil || b.Src() == nil {
 		return "", 0, 0, 0
 	}
 	if s.stop > 0 {
-		line, col = b.Src().Line(s.stop - 1)
+		line, col = b.Src().Own(s.stop - 1)
 		return b.Src().Name, s.stop - 1, line, col
 	}
-	return position(b, s.pc)
+	file, offset, _, _ = position(b, s.pc)
+	line, col = b.Src().Own(min(offset, len(b.Src().Text)))
+	return file, offset, line, col
 }
 
+// position is the place in the document of the script, which messages have.
 func position(b *ignition.BytecodeArray, pc int) (file string, offset, line, col int) {
 	src := b.Src()
 	start := b.Where(pc)
@@ -396,7 +437,8 @@ func (iso *Isolate) Where(err error) (script string, line, col int) {
 		if t := traceOf(o); t != nil {
 			for i := range t.sites {
 				if s := &t.sites[i]; s.ba() != nil && !iso.hiddenFrame(s.fn) {
-					script, _, line, col = s.position()
+					script, at, _, _ := s.position()
+					line, col = s.ba().Src().Line(min(at, len(s.ba().Src().Text)))
 					return script, line, col
 				}
 			}
@@ -454,7 +496,7 @@ func (iso *Isolate) evalOrigin() string {
 	}
 	file, _, line, col := s.position()
 	if s.stop > 0 && s.pc == 0 {
-		line, col = s.ba().Src().Line(0) // V8 takes the offset 0 in the code for one in the source
+		line, col = s.ba().Src().Own(0) // V8 takes the offset 0 in the code for one in the source
 	}
 	loc := "<anonymous>"
 	if line > 0 {
@@ -467,6 +509,9 @@ func (iso *Isolate) evalOrigin() string {
 }
 
 func (iso *Isolate) siteString(s *callSite) string {
+	if s.wasm != nil {
+		return s.wasm.siteString()
+	}
 	file, _, line, col := s.position()
 	loc := file
 	if loc == "" {
@@ -925,6 +970,9 @@ func (iso *Isolate) installCallSite() {
 	def("getScriptNameOrSourceURL", file)
 	def("getScriptHash", func(*callSite) V { return str("") })
 	enclosing := func(s *callSite) (int, int) {
+		if s.wasm != nil {
+			return 1, s.wasm.start()
+		}
 		b := s.ba()
 		if b == nil || b.Src() == nil {
 			return 0, 0
@@ -933,7 +981,7 @@ func (iso *Isolate) installCallSite() {
 			_, _, l, c := s.position()
 			return l, c
 		}
-		return b.Src().Line(b.Start())
+		return b.Src().Own(b.Start())
 	}
 	def("getEnclosingLineNumber", func(s *callSite) V { l, _ := enclosing(s); return intv(l) })
 	def("getEnclosingColumnNumber", func(s *callSite) V { _, c := enclosing(s); return intv(c) })
@@ -944,6 +992,9 @@ func (iso *Isolate) installCallSite() {
 		return intv(s.index)
 	})
 	def("getFunction", func(s *callSite) V {
+		if s.wasm != nil {
+			return intv(int(s.wasm.fn))
+		}
 		if s.index >= 0 {
 			return value.FromFunc(s.fn)
 		}
@@ -956,6 +1007,9 @@ func (iso *Isolate) installCallSite() {
 		return value.FromFunc(s.fn)
 	})
 	def("getThis", func(s *callSite) V {
+		if s.wasm != nil {
+			return value.FromObject(s.wasm.in.self)
+		}
 		if s.fn.Strict || s.hidden {
 			return V{}
 		}
@@ -963,7 +1017,7 @@ func (iso *Isolate) installCallSite() {
 	})
 	def("getFunctionName", func(s *callSite) V { return orNull(s.name()) })
 	def("getMethodName", func(s *callSite) V {
-		if iso.toplevel(s) {
+		if s.wasm != nil || iso.toplevel(s) {
 			return value.Null()
 		}
 		n := s.fn.Name
@@ -975,7 +1029,7 @@ func (iso *Isolate) installCallSite() {
 		return orNull(n)
 	})
 	def("getTypeName", func(s *callSite) V {
-		if iso.toplevel(s) || s.ctor {
+		if s.wasm != nil || iso.toplevel(s) || s.ctor {
 			return value.Null()
 		}
 		if t := s.typeName(); t != "" {

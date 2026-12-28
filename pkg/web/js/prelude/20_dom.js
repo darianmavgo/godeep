@@ -366,7 +366,7 @@
         attributeNamespace: extra.attributeNamespace || null,
         oldValue: old && extra.oldValue !== undefined ? extra.oldValue : null,
       });
-      if (o._records.push(rec) === 1) pending.push(o);
+      if (o._records.push(rec) === 1) { pending.push(o); o._asked = _int.__asks(type); }
       any = true;
     }
     if (any) deliverSoon();
@@ -385,8 +385,9 @@
       if (passed.size) forget();
       for (const o of pending.splice(0).sort((a, b) => a._targets._no - b._targets._no)) {
         if (!o._records.length) continue;
-        const recs = o._records; o._records = [];
-        _int.__guard(o._cb, o, [recs, o]);
+        const recs = o._records, by = o._asked;
+        o._records = [];
+        if (by) { o._asked = null; _int.__comes(by, () => _int.__guard(o._cb, o, [recs, o])); } else _int.__guard(o._cb, o, [recs, o]);
       }
       if (slots) for (const s of wrapList(slots)) _int.__dispatchTo(s, new Event("slotchange", { bubbles: true }));
     });
@@ -1005,7 +1006,8 @@
       throw new DOMException("Failed to execute 'moveBefore' on '" + (at.nodeType === 1 ? "Element" : at.nodeType === 9 ? "Document" : "DocumentFragment") + "': State-preserving atomic move cannot be performed on nodes participating in an invalid hierarchy.", "HierarchyRequestError");
     const was = movesNow;
     movesNow = !!node && node.isConnected && at.isConnected;
-    try { return putIn(at, node, child || null); } finally { movesNow = was; }
+    rawD("moves", movesNow); // the tools don't stop here
+    try { return putIn(at, node, child || null); } finally { movesNow = was; rawD("moves", was); }
   };
   let nsNow = null; // the namespace of the attribute that setAttributeNS or removeAttributeNS changes
   const localNow = (name) => (nsNow === null ? name : name.slice(name.indexOf(":") + 1));
@@ -1102,9 +1104,11 @@
   let otherDocuments = false;
   const otherDocument = (id) => { otherDocuments = true; return wrap(id); };
   define(_int, "__markStarted", (id) => started.add(wrap(id)));
+  const madeBy = new WeakMap(); // what led to a script element (HTMLScriptElement), while that is wanted
   define(_int, "__loaded", (id, ok) => {
     const e = wrap(id);
-    _int.__dispatchTo(e, new Event(ok ? "load" : "error"));
+    const by = madeBy.get(e), tell = () => _int.__dispatchTo(e, new Event(ok ? "load" : "error"));
+    if (by) _int.__comes(by, tell); else tell();
   });
 
   // ---- Node ---------------------------------------------------------------
@@ -1770,6 +1774,7 @@
     }
     return s;
   }
+  _int.__rootOf = (el) => ex(el).shadow || declared(el);
   // slotOf is the slot that a child of a shadow host is in.
   function slotOf(n, open) {
     if (!rawD("slotOf", checkNode(n))) return null;
@@ -2459,12 +2464,17 @@
   // intoView scrolls all that el is in until it can be seen.
   // focus: what can be seen in part goes to the nearest edge, and only up or
   // down, as CreateScrollIntoViewParams and Element::UpdateSelectionOnFocus have it.
-  const intoView = (el, block, inline, ifNeeded, focus, how) => {
+  const intoView = _int.__intoView = (el, block, inline, ifNeeded, focus, how, where = () => el.getBoundingClientRect()) => {
     if ((inline === "start" || inline === "end") && g.getComputedStyle(el).direction === "rtl") inline = inline === "start" ? "end" : "start";
     // a, b: with scroll-margin, which counts only for what can be seen in full.
     const by = (how, a, b, before, after, lo, hi, across) => {
       const all = a >= lo && b <= hi || a <= lo && b >= hi;
       if (ifNeeded && all) return 0;
+      if (how === "needed") { // for the tools: only what can't be seen goes to the middle
+        const seen = Math.min(b, hi) - Math.max(a, lo);
+        if (seen >= b - a) return 0;
+        how = seen > 0 ? "nearest" : "center";
+      }
       if (focus && b - after > lo && a + before < hi) { if (across) return 0; how = "nearest"; }
       if (how === "start") return a - lo;
       if (how === "end") return b - hi;
@@ -2478,7 +2488,7 @@
     const none = [0, 0, 0, 0], margin = call("scrollRoom", el[ID], false) || none;
     const cut = [0, 0, 0, 0]; // what the boxes that scroll hide of it, from the top on
     const rect = () => {
-      const r = el.getBoundingClientRect();
+      const r = where();
       return { left: r.left - ax + cut[3] - margin[3], right: r.right - ax - cut[1] + margin[1], top: r.top - ay + cut[0] - margin[0], bottom: r.bottom - ay - cut[2] + margin[2] };
     };
     for (let p = el.parentNode; p; p = p.parentNode || p.host) {
@@ -2754,7 +2764,7 @@
         return own;
       }
       if (own) throw new DOMException("Shadow root cannot be created on a host which already hosts a shadow tree.", "NotSupportedError");
-      const s = wrap(D("attachShadow", checkNode(this), init.mode, !!init.clonable, init.slotAssignment === "manual", !!init.delegatesFocus));
+      const s = wrap(D("attachShadow", checkNode(this), init.mode, !!init.clonable, init.slotAssignment === "manual", !!init.delegatesFocus, !!init.serializable));
       Object.setPrototypeOf(s, ShadowRoot.prototype);
       s._host = this; s._mode = init.mode; s._clonable = !!init.clonable; s._serializable = !!init.serializable; s._delegates = !!init.delegatesFocus; s._slots = init.slotAssignment === "manual" ? "manual" : "named";
       e.shadow = s;
@@ -5609,7 +5619,11 @@
       const def = other || !registry.size ? undefined : registry.get(low);
       if (def !== undefined && def.extends === null) return construct(def);
       const el = wrap(rawD("newElement", checkNode(this), low)) || wrapKnown(other ? rawD("create", low, this[ID]) : rawD("create", low), 1, low, "");
-      if (low === "script") { forceAsync.add(el); scriptTexts.set(el, ""); }
+      if (low === "script") {
+        forceAsync.add(el); scriptTexts.set(el, "");
+        const by = _int.__asks("script");
+        if (by) madeBy.set(el, by);
+      }
       if (opts && typeof opts === "object" && opts.is !== undefined) {
         rawD("setIs", el[ID], String(opts.is));
         if (!other && registry.size) tryUpgrade(el);
@@ -6364,10 +6378,12 @@
   _int.__interactOther = (id, type, initJSON) => { const el = wrap(id); return !!el && !_int.__userInput(el, "pointer", type, { ...JSON.parse(initJSON), isPrimary: false }); };
   _int.__clickByKey = (id, shiftKey, ctrlKey) => { const el = wrap(id); return !!el && !simulate(el, null, true, { shiftKey: !!shiftKey, ctrlKey: !!ctrlKey }); };
   _int.__interactDouble = (id, initJSON) => { const el = wrap(id); if (el) _int.__userInput(el, "mouse", "dblclick", JSON.parse(initJSON)); };
-  _int.__interactKey = (id, typ, key, shiftKey, ctrlKey, repeat, altKey, metaKey) => {
+  // client is what a client says of the key, as JSON; else that is found out from key.
+  _int.__interactKey = (id, typ, key, shiftKey, ctrlKey, repeat, altKey, metaKey, client) => {
     const el = id ? wrap(id) : g.document.body || g.document.documentElement;
-    return !_int.__userInput(el, "key", typ, { key, shiftKey: !!shiftKey, ctrlKey: !!ctrlKey, altKey: !!altKey, metaKey: !!metaKey, repeat: !!repeat, location: /^(Shift|Control|Alt|Meta)$/.test(key) ? 1 : 0, bubbles: true, cancelable: true, composed: true });
+    return !_int.__userInput(el, "key", typ, { key, shiftKey: !!shiftKey, ctrlKey: !!ctrlKey, altKey: !!altKey, metaKey: !!metaKey, repeat: !!repeat, location: /^(Shift|Control|Alt|Meta)$/.test(key) ? 1 : 0, ...(client ? byClient(typ, JSON.parse(client)) : null), bubbles: true, cancelable: true, composed: true });
   };
+  const byClient = (typ, { key, code, keyCode, location, char }) => (typ === "keypress" ? { key, code, location, keyCode: char, charCode: char } : { key, code, location, keyCode, charCode: 0 });
   _int.__interactInput = (id, typ, inputType, hasData, data, cancelable, isComposing) => {
     const el = wrap(id);
     return !_int.__userInput(el, "input", typ, { inputType, data: hasData ? data : null, bubbles: true, cancelable: !!cancelable, composed: true, isComposing: !!isComposing });

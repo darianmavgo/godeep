@@ -24,6 +24,7 @@
   _int.__resting = g.__resting;
   _int.__near = g.__near;
   _int.__isFar = g.__isFar;
+  _int.__isNop = g.__isNop;
   _int.__packFar = g.__packFar;
   _int.__inModule = g.__inModule;
   _int.__fixProto = g.__fixProto;
@@ -224,6 +225,13 @@
   // places is what the developer tools want to know where a script does something that can be
   // stopped at (their Event Listener Breakpoints). It may give what is to be called after it.
   let places = null;
+  // __asks notes that the page asks for something of that name that comes later, for
+  // __comes, which does it: what led to it is known then. leads is set while anybody wants that.
+  let leads = false;
+  _int.__chains = (on) => { leads = on; };
+  _int.__asks = (name) => (leads ? __chain(name) : null);
+  _int.__sends = (name) => (leads ? __chain(name, true) : null); // for a message
+  _int.__comes = (task, fn) => (task ? __chained(task, fn) : fn());
   _int.__places = (f) => { places = f; };
   _int.__place = (name) => { if (places !== null) places(name); };
   const guard = (fn, thisArg, args, kind) => {
@@ -250,7 +258,10 @@
     ms = Math.max(ms | 0, 0);
     if (src !== undefined) {
       if (__host && __host("timerText") === false || !src) return 0;
-      fn = () => __evalScript(src, "");
+      fn = () => {
+        const after = places !== null ? places("scriptFirstStatement") : null;
+        try { return __evalScript(src, ""); } finally { if (after) after(); }
+      };
       args = [];
     }
     const id = nextTimer++;

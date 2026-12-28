@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"weak"
@@ -144,6 +146,11 @@ func (r *Runtime) Mute(fn func()) {
 	fn()
 }
 
+// Here is what runs now and what led to it, for a message of the browser.
+func (r *Runtime) Here() ([]v8.Frame, *v8.Chain) {
+	return r.v8iso.PageFrames(r.StackLimit()), r.v8iso.LedHere()
+}
+
 // Calls are the functions of the page that run now, the innermost first.
 func (r *Runtime) Calls() []v8.Frame { return r.v8iso.PageFrames(StackSize) }
 
@@ -159,18 +166,66 @@ func (r *Runtime) framesFor(kind string) []v8.Frame {
 	return r.v8iso.PageFrames(1)
 }
 
+// errorFacts is what the tools can say of an error besides its text (exceptionMetaData).
+type errorFacts struct {
+	of    weak.Pointer[value.Object]
+	facts map[string]string
+}
+
+// FactsOf returns what is known of the error v besides its text, by names of the
+// protocol: the request that it came of, say.
+func (r *Runtime) FactsOf(v value.Value) map[string]string {
+	if len(r.facts) == 0 || v.Kind() != value.KindObject {
+		return nil
+	}
+	for _, f := range r.facts {
+		if f.of.Value() == v.Obj() {
+			return f.facts
+		}
+	}
+	return nil
+}
+
+// initFacts registers __know(error, name, value), which notes such a thing.
+func (r *Runtime) initFacts() {
+	r.v8iso.RegisterHostFunc("__know", func(_ context.Context, _ value.Value, a []value.Value) (v value.Value, err error) {
+		if len(a) < 3 || a[0].Kind() != value.KindObject {
+			return v, nil
+		}
+		name, is := a[1].ToString(), a[2].ToString()
+		if known := r.FactsOf(a[0]); known != nil {
+			known[name] = is
+			return v, nil
+		}
+		r.facts = append(slices.DeleteFunc(r.facts, func(f errorFacts) bool { return f.of.Value() == nil }),
+			errorFacts{weak.Make(a[0].Obj()), map[string]string{name: is}})
+		return v, nil
+	})
+}
+
 // initChains registers what console.createTask is made of: __chain(name) gives a task,
 // and __chained(task, fn) runs fn as a part of it.
 func (r *Runtime) initChains() {
 	type task struct{ *v8.Task }
+	type sent struct{ *v8.Sent }
+	r.v8iso.OnChains = func(on bool) { _, _ = r.Call("__chains", on) }
 	r.v8iso.RegisterHostFunc("__chain", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		o := value.NewObject(r.v8iso.Shapes(), nil)
-		o.Data = task{r.v8iso.Schedule(a[0].ToString(), true)}
+		if len(a) > 1 { // for another part of the page
+			o.Data = sent{r.v8iso.LeadAway(a[0].ToString())}
+		} else {
+			o.Data = task{r.v8iso.Schedule(a[0].ToString(), true)}
+		}
 		return value.FromObject(o), nil
 	})
 	r.v8iso.RegisterHostFunc("__chained", func(ctx context.Context, _ value.Value, a []value.Value) (v value.Value, err error) {
+		fn := func() { v, err = r.v8iso.Call(ctx, a[1], value.Value{}, nil) }
+		if s, ok := a[0].Obj().Data.(sent); ok {
+			r.v8iso.LedBy(s.Sent, fn)
+			return v, err
+		}
 		t, _ := a[0].Obj().Data.(task)
-		r.v8iso.Run(t.Task, func() { v, err = r.v8iso.Call(ctx, a[1], value.Value{}, nil) })
+		r.v8iso.Run(t.Task, fn)
 		return v, err
 	})
 }
@@ -192,13 +247,18 @@ func (r *Runtime) initSaid() {
 		}
 	}
 	r.v8iso.OnBreakIterator = func() { deprecated("IntlV8BreakIterator") }
+	r.v8iso.OnSharedMemory = func() {
+		if r.OnSharing != nil && r.mute == 0 && r.shares == nil {
+			r.OnSharing(false)
+		}
+	}
 	r.v8iso.RegisterHostFunc("__deprecated", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		if len(a) > 0 {
 			deprecated(a[0].ToString())
 		}
 		return value.Value{}, nil
 	})
-	r.v8iso.RegisterHostFunc("__console", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+	r.v8iso.RegisterHostFunc("__console", func(ctx context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		if r.mute > 0 {
 			return value.Value{}, nil
 		}
@@ -241,7 +301,9 @@ func (r *Runtime) initSaid() {
 				if args[1].Kind() == value.KindObject {
 					p = args[1].Obj().PromiseData()
 				}
-				r.sayError(&ignition.JSException{Val: args[0]}, p)
+				e := *v8.Rejection(p)
+				e.Val = args[0]
+				r.sayError(&e, p)
 			}
 		default:
 			name, _ := text(5)
@@ -251,6 +313,9 @@ func (r *Runtime) initSaid() {
 			}
 		}
 		r.console(level, msg, log)
+		if kind == "assert" {
+			return value.Value{}, r.v8iso.Asserted(ctx)
+		}
 		return value.Value{}, nil
 	})
 }
@@ -362,6 +427,30 @@ func (r *Runtime) NodeValue(ctx context.Context, n *dom.Node) (value.Value, erro
 		return value.Null(), nil
 	}
 	return r.internal(ctx, "__wrap", value.Smi(int32(r.dom.ID(n))))
+}
+
+// PartValue is the pseudo-element of n with a tag such as ::before, as scripts have it.
+func (r *Runtime) PartValue(ctx context.Context, n *dom.Node, tag string) (value.Value, error) {
+	if n == nil || r.dom == nil {
+		return value.Null(), nil
+	}
+	return r.internal(ctx, "__part", value.Smi(int32(r.dom.ID(n))), value.FromString(tag))
+}
+
+// PartBehind is the element and the tag of v if that is a pseudo-element.
+func (r *Runtime) PartBehind(ctx context.Context, v value.Value) (n *dom.Node, tag string) {
+	if v.Kind() != value.KindObject || r.dom == nil {
+		return nil, ""
+	}
+	s, err := r.internal(ctx, "__partOf", v)
+	if err != nil || s.Kind() != value.KindString {
+		return nil, ""
+	}
+	id, tag, _ := strings.Cut(s.Str(), " ")
+	if nr, err := strconv.Atoi(id); err == nil {
+		return r.dom.Node(nr), tag
+	}
+	return nil, ""
 }
 
 // MotionValue is the Animation with an id of the host's, as scripts have it.

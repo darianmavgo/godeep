@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"godeep/pkg/web/js"
+	"godeep/pkg/web/v8"
 )
 
 // portHub has the message ports of a tab (MessagePort) whose two ends may be in
@@ -24,7 +25,12 @@ type portEnd struct {
 	other *portEnd // nil: closed
 	home  *Page    // where its MessagePort is, nil on the way
 	open  bool     // it has been started
-	queue []string
+	queue []portMessage
+}
+
+type portMessage struct {
+	data string
+	led  *v8.Sent
 }
 
 func newPortHub() *portHub { return &portHub{ports: map[int]*portEnd{}, shared: map[string]*worker{}} }
@@ -55,7 +61,7 @@ func (h *portHub) send(e *portEnd) {
 				return
 			}
 			h.mu.Unlock()
-			_, _ = p.Runtime.Call("__portMsg", e.id, m)
+			p.Runtime.V8().LedBy(m.led, func() { _, _ = p.Runtime.Call("__portMsg", e.id, m.data) })
 		})
 	}
 	e.queue = nil
@@ -140,12 +146,12 @@ func (p *Page) portHost(a []any) (any, error) {
 	switch fmt.Sprint(a[0]) {
 	case "post":
 		if e.other != nil && len(a) > 2 {
-			e.other.queue = append(e.other.queue, fmt.Sprint(a[2]))
+			e.other.queue = append(e.other.queue, portMessage{fmt.Sprint(a[2]), p.Runtime.V8().LeadAway("postMessage")})
 			h.send(e.other)
 		}
 	case "feed":
 		if len(a) > 2 {
-			e.queue = append(e.queue, fmt.Sprint(a[2]))
+			e.queue = append(e.queue, portMessage{data: fmt.Sprint(a[2])})
 		}
 	case "start":
 		e.open = true

@@ -4,6 +4,7 @@ DeprecationIssue deprecationIssueDetails {"affectedFrame":{"frameId":"main"},"so
 DeprecationIssue deprecationIssueDetails {"affectedFrame":{"frameId":"main"},"sourceCodeLocation":{"columnNumber":149,"lineNumber":1,"url":"SITE/"},"type":"DataUrlInSvgUse"}
 DeprecationIssue deprecationIssueDetails {"affectedFrame":{"frameId":"main"},"sourceCodeLocation":{"columnNumber":17,"lineNumber":8,"url":"SITE/"},"type":"DocumentCreateEventTransitionEvent"}
 DeprecationIssue deprecationIssueDetails {"affectedFrame":{"frameId":"main"},"sourceCodeLocation":{"columnNumber":24,"lineNumber":19,"url":"SITE/"},"type":"TextToSpeech_DisallowedByAutoplay"}
+DeprecationIssue deprecationIssueDetails {"affectedFrame":{"frameId":"main"},"sourceCodeLocation":{"columnNumber":30,"lineNumber":21,"url":"SITE/"},"type":"DigitalCredentialsUnknownProtocol"}
 DeprecationIssue deprecationIssueDetails {"affectedFrame":{"frameId":"main"},"sourceCodeLocation":{"columnNumber":31,"lineNumber":10,"url":"SITE/"},"type":"RangeExpand"}
 DeprecationIssue deprecationIssueDetails {"affectedFrame":{"frameId":"main"},"sourceCodeLocation":{"columnNumber":34,"lineNumber":13,"url":"SITE/"},"type":"ChromeLoadTimesFirstPaintAfterLoadTime"}
 DeprecationIssue deprecationIssueDetails {"affectedFrame":{"frameId":"main"},"sourceCodeLocation":{"columnNumber":35,"lineNumber":7,"url":"SITE/"},"type":"PrefixedRequestAnimationFrame"}

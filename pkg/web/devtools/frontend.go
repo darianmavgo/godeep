@@ -72,7 +72,7 @@ const (
 // types are those of the files; a machine's own list may lack them or say otherwise.
 var types = map[string]string{
 	".js": "text/javascript", ".mjs": "text/javascript", ".html": "text/html", ".css": "text/css", ".json": "application/json",
-	".svg": "image/svg+xml", ".png": "image/png", ".avif": "image/avif", ".md": "text/markdown", ".txt": "text/plain",
+	".svg": "image/svg+xml", ".png": "image/png", ".avif": "image/avif", ".md": "text/markdown", ".txt": "text/plain", ".wasm": "application/wasm",
 }
 
 // bundle is a fetch.Fetcher's Bundle: it answers for devtools: addresses.
