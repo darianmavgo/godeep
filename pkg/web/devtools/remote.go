@@ -31,6 +31,7 @@ type RemoteObject struct {
 	ObjectID       string          `json:"objectId,omitempty"`
 	Preview        *preview        `json:"preview,omitempty"`
 	Custom         *customPreview  `json:"customPreview,omitempty"`
+	Deep           *deepValue      `json:"deepSerializedValue,omitempty"`
 }
 
 type preview struct {
@@ -84,12 +85,15 @@ type object struct {
 }
 
 // How a value is told.
-type wrap int
+type wrap struct {
+	how  int
+	deep *deepOptions
+}
 
-const (
-	idOnly wrap = iota
-	withPreview
-	byValue
+var (
+	idOnly      = wrap{}
+	withPreview = wrap{how: 1}
+	byValue     = wrap{how: 2}
 )
 
 func wrapAs(byVal, previewed bool) wrap {
@@ -177,6 +181,15 @@ func (w *world) remote(v value.Value, group string, as wrap) (*RemoteObject, err
 
 // remoteIn is remote for v that is in what a formatter made, if in is set.
 func (w *world) remoteIn(v value.Value, group string, as wrap, in *nested) (*RemoteObject, error) {
+	if as.deep != nil {
+		r, err := w.remoteIn(v, group, idOnly, in)
+		if err != nil {
+			return nil, err
+		}
+		r.Value, r.Unserializable = nil, ""
+		r.Deep, err = w.deep(v, as.deep)
+		return r, err
+	}
 	r := &RemoteObject{Type: typeName(v)}
 	switch v.Kind() {
 	case value.KindUndefined:
@@ -640,12 +653,18 @@ type exceptionDetails struct {
 	Facts map[string]string `json:"exceptionMetaData,omitempty"`
 }
 
+// navigated is the answer to a script that a page has left behind (kTargetClosedMessage).
+const navigated = "Inspected target navigated or closed"
+
 // thrown tells of an exception as evaluate does: what was thrown, and its details.
 func (w *world) thrown(err error, group string) (*RemoteObject, *exceptionDetails, error) {
 	real, _ := w.in.Thrown(err)
 	var je *ignition.JSException
 	if !errors.As(real, &je) {
 		w.in.Isolate.Ended()
+		if h, _ := w.page.Tools.(*shared); h != nil && h.left.Load() {
+			return nil, nil, errors.New(navigated)
+		}
 		return nil, nil, errors.New("Execution was terminated")
 	}
 	as := withPreview

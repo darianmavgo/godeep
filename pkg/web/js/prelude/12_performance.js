@@ -337,7 +337,6 @@
     get jsHeapSizeLimit() { return 2172649472; }
   }
   Object.defineProperty(MemoryInfo.prototype, Symbol.toStringTag, { value: "MemoryInfo", configurable: true });
-  const memory = Object.create(MemoryInfo.prototype);
   class EventCounts {
     constructor() { throw illegal(); }
     get size() { return of(this).size; }
@@ -425,7 +424,7 @@
     setResourceTimingBufferSize(size) { need(1, arguments, "setResourceTimingBufferSize"); of(this); kinds.resource.max = size >>> 0; }
     get timing() { of(this); return timing; }
     get navigation() { of(this); return navigation; }
-    get memory() { of(this); return memory; }
+    get memory() { of(this); return Object.create(MemoryInfo.prototype); } // another each time, as in Chromium
     get eventCounts() { of(this); return eventCounts; }
     get interactionCount() { of(this); return interactions; }
     toJSON() {

@@ -671,8 +671,11 @@ func (p *Page) EnsureJS() error {
 func (p *Page) runFirsts() {
 	l := p.firsts
 	p.firsts = nil
-	for _, src := range l {
-		if err := p.Runtime.Eval(src, ""); err != nil {
+	for _, f := range l {
+		if f.Run != nil && f.Run(p.Runtime) {
+			continue
+		}
+		if err := p.Runtime.Eval(f.Source, ""); err != nil {
 			p.AddConsole("error", err.Error())
 		}
 	}

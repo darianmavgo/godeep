@@ -60,3 +60,18 @@ func TestErrorOfARequest(t *testing.T) {
 		t.Errorf("a page sees __know: %v", v)
 	}
 }
+
+// A first script can run in the page shown too, with the functions of the command line.
+func TestFirstScriptNow(t *testing.T) {
+	p := newProbe(t, "<p>")
+	p.call("Runtime.enable", "")
+	p.call("Debugger.enable", "")
+	p.call("Page.addScriptToEvaluateOnNewDocument", `{"source":"now = typeof $$","includeCommandLineAPI":true,"runImmediately":true}`)
+	if v := at(p.eval("now + typeof $$\n//# sourceURL=a.js", ""), "result.value"); v != "functionundefined" {
+		t.Errorf("it ran as %v", v)
+	}
+	l := p.events("Debugger.scriptParsed")
+	if d := l[len(l)-1]; at(d, "url") != "a.js" || at(d, "embedderName") != "" {
+		t.Errorf("a script that names itself: %v", d)
+	}
+}

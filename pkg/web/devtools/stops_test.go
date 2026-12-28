@@ -82,6 +82,8 @@ func TestBreakPlaces(t *testing.T) {
 		{`const f = x => ({ a: x }), g = (x) => (y) => x + y;`, `const f = #x => (#{ a: x })#, g = #(x) => #(y) => x #+ y#;#`},
 		{`import('x').then(m => m.a);`, `#import('x').#then(m => m.#a#);#`},
 		{`function f() { return function g() { return () => { h(); }; }; }`, `function f() { #return function g() { #return () => { #h(); #};# };# }#`},
+		{`function f(a) { var b = f(); return a + b; }`, `function f(a) { var b = #f(); #return a + b;# }#`},
+		{`function f(a) { var b = f(); return b - 1; }`, `function f(a) { var b = #f(); return b #- 1;# }#`},
 		{`function f(x) { (function () { g(); })(); (() => g())(); }`, `function f(x) { #(function () { #g(); #})#(); #(() => #g()#)#(); #}#`},
 	} {
 		p := newProbe(t, "<p>")

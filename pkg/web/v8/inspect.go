@@ -183,7 +183,7 @@ func (in *Inspector) Describe(ctx Ctx, v V) (subtype, text string) {
 			return "deferredmodule", in.ClassName(v)
 		}
 	case *value.JSRegExp:
-		return "regexp", "/" + d.Pattern + "/" + flagsInOrder(d.Flags)
+		return "regexp", "/" + d.Pattern + "/" + FlagsInOrder(d.Flags)
 	case *value.JSDate:
 		return "date", in.asText(ctx, "Date", v)
 	case *value.JSPromise:
@@ -259,7 +259,8 @@ func (in *Inspector) asText(ctx Ctx, class string, v V) string {
 	return class
 }
 
-func flagsInOrder(f string) string {
+// FlagsInOrder are those of an expression as V8 lists them.
+func FlagsInOrder(f string) string {
 	var b strings.Builder
 	for _, c := range "dgilmsuvy" {
 		if strings.ContainsRune(f, c) {

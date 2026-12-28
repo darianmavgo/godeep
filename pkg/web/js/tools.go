@@ -290,7 +290,9 @@ func (r *Runtime) initSaid() {
 				if args[1].Kind() == value.KindObject {
 					p = args[1].Obj().PromiseData()
 				}
-				r.sayError(&ignition.JSException{Val: args[0]}, p)
+				e := *v8.Rejection(p)
+				e.Val = args[0]
+				r.sayError(&e, p)
 			}
 		default:
 			name, _ := text(5)

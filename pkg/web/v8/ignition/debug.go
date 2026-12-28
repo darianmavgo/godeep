@@ -64,8 +64,8 @@ type DebugInfo struct {
 	born    map[*ast.Var]int
 	ret     int // where the return statement ends that is compiled now, or -1, or -2-i for the one of finals[i]
 	finals  []*final
-	context map[int]bool // where a variable is loaded that V8 has in a context: a catch block's, the script's
-	live    []bool       // what can be reached
+	context map[int]bool           // where a variable is loaded that V8 has in a context: a catch block's, the script's
+	live    []bool                 // what can be reached
 	used    map[*ast.ExprStmt]bool // whose value the script may come to
 	done    bool
 	// around has the scopes that the default constructors of classes are in.
@@ -210,6 +210,9 @@ func (d *DebugInfo) elide() {
 				break scan
 			case d.context[pc]:
 				break scan
+			case op == OpLdar && pc+1 < len(code) && isBinary(code[pc+1].Op) && code[pc+1].A != code[pc].A: // V8 has loaded the left side since
+				loads = true
+				break scan
 			case op == OpLdar && pc > 0 && code[pc-1].Op == OpStar && code[pc-1].A == code[pc].A && !(d.kept[pc-1] && pc > 1 && (code[pc-2].Op == OpLdar || d.late(pc-1))):
 			case op == OpStar && d.kept[pc]: // a copy between variables
 				copied = true
@@ -261,6 +264,12 @@ func (d *DebugInfo) elide() {
 			b.PC, b.At = pc, at
 		}
 	}
+}
+
+// isBinary reports whether op has its left side in a register and the right one in the
+// accumulator.
+func isBinary(op Opcode) bool {
+	return op >= OpAdd && op <= OpPow || op >= OpTestEqual && op <= OpTestInstanceOf
 }
 
 // jumpedTo has where jumps go.

@@ -542,6 +542,9 @@ func (h *shared) stopped(ctx context.Context, e *engine, p *v8.Pause) {
 	})
 	h.clearTo()
 	h.paused, h.ctx = true, ctx
+	for _, o := range h.all() {
+		o.rt.Behind(e.rt)
+	}
 	for _, a := range slices.Clone(h.agents) {
 		if !a.skipAll {
 			a.stopped(p)

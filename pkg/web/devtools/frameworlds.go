@@ -74,6 +74,7 @@ func (r *scripts) gone(p *content.Page) {
 			r.s.Event("Runtime.executionContextDestroyed", map[string]any{"executionContextId": w.id, "executionContextUniqueId": r.unique(w)})
 		}
 	}
+	r.givesUp(p, "Execution context was destroyed.")
 	if h := r.s.shared.Load(); h != nil {
 		h.goesAway(p)
 	}

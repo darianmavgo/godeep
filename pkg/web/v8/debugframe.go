@@ -30,8 +30,8 @@ func (d *Debugger) Frames() (l []*DebugFrame) {
 	for w.cross(); w.c != nil; w.up() {
 		c, of := w.c, d
 		if w.iso != d.iso { // of another frame, whose scripts have called this one's
-			if of = w.iso.dbg; of == nil {
-				continue
+			if of = w.iso.dbg; of == nil { // it has gone, and runs to its end
+				of = &Debugger{iso: w.iso, scripts: map[*Script]*debugScript{}}
 			}
 		}
 		if ba := codeOf(c); ba != nil && !ba.Internal() {

@@ -500,21 +500,21 @@ type Page struct {
 	emu                 emulated // see Emulate
 	shownAs             atomic.Pointer[shownAs]
 	noImages            atomic.Pointer[[]string] // Emulation.NoImages
-	tapping             bool            // see fingerUp
-	PointerType         string          // what scripts take the mouse for, if not for one
-	fingers             map[int]*finger // that are down, by their IDs
+	tapping             bool                     // see fingerUp
+	PointerType         string                   // what scripts take the mouse for, if not for one
+	fingers             map[int]*finger          // that are down, by their IDs
 	fingersIn           map[int]fingerIn
 	fling               *fling // of the last one
 	shownBy             shownBy
-	firsts              []string // see runFirsts
-	resized             bool     // its scripts are still to hear of a new size
+	firsts              []fetch.FirstScript // see runFirsts
+	resized             bool                // its scripts are still to hear of a new size
 	viewportH           float64
 	scrollX             float64
 	spot                spot
 	ShownBy             float64 // the ShownScale(1) that the window's sizes are for: a pinch may have changed it since
 	pinch               pinch
 	Glass               *Glass // where the mouse is that a call is about, if the window says so
-	pinned              bool // what is fixed to the window has been moved by scrollX
+	pinned              bool   // what is fixed to the window has been moved by scrollX
 	scrollY             float64
 	skipExternalScripts bool
 	wallClock           bool

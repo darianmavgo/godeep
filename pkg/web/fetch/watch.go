@@ -50,23 +50,29 @@ type Watch struct {
 	changed chan struct{} // closed when paces are others
 	extra   atomic.Pointer[http.Header]
 	direct  atomic.Bool
-	first   []*string    // see First
-	begins  []*func(any) // see Begin
+	first   []*FirstScript // see First
+	begins  []*func(any)   // see Begin
 
 	around atomic.Pointer[Watch] // see WithInnerWatch
 }
 
-// First has each document from now on run source before its own scripts, until stop
+// FirstScript is what a document runs before its own scripts.
+type FirstScript struct {
+	Source string
+	Run    func(runtime any) bool // if set it does that, unless it reports false
+}
+
+// First has each document from now on run f before its own scripts, until stop
 // is called.
-func (w *Watch) First(source string) (stop func()) {
+func (w *Watch) First(f FirstScript) (stop func()) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	s := &source
+	s := &f
 	w.first = append(w.first[:len(w.first):len(w.first)], s)
 	return func() {
 		w.mu.Lock()
 		defer w.mu.Unlock()
-		w.first = slices.DeleteFunc(slices.Clone(w.first), func(o *string) bool { return o == s })
+		w.first = slices.DeleteFunc(slices.Clone(w.first), func(o *FirstScript) bool { return o == s })
 	}
 }
 
@@ -111,14 +117,14 @@ func Begins(ctx context.Context, runtime any) {
 }
 
 // FirstScripts are those that a document that is loaded with ctx runs first.
-func FirstScripts(ctx context.Context) []string {
+func FirstScripts(ctx context.Context) []FirstScript {
 	w, _ := ctx.Value(watchKey{}).(*Watch)
 	if w == nil {
 		return nil
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	var l []string
+	var l []FirstScript
 	for _, s := range w.first {
 		l = append(l, *s)
 	}

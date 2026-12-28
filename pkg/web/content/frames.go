@@ -355,7 +355,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, load, done func()) {
 	}
 	opt.onLoad = func() { rt.Post(heard) } // it may go on for long after that
 	turn := func(sub *Page, do func()) bool { return p.turnOf(ctx, rt, n, f, sub, do) }
-	if p.ownFrame(n, src) {
+	if p.ownFrame(n, src) || name.target == nil && p.isWatched() { // the tools, too, are on this goroutine
 		opt.turn = turn
 		opt.onLoad = func() { rt.After(0, heard) } // this is the goroutine that empties Posted
 	}
