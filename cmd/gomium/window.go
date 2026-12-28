@@ -60,6 +60,23 @@ func beginDownload(_ context.Context, name string) (gomiumgio.DownloadFile, erro
 	return f, nil
 }
 
+// downloadTo begins one in a folder that a client of the developer tools has named.
+func downloadTo(_ context.Context, folder, name string) (gomiumgio.DownloadFile, error) {
+	folder, err := filepath.Abs(folder)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		return nil, err
+	}
+	f, err := beginIn(folder, name)
+	if err != nil {
+		return nil, err
+	}
+	f.over = true
+	return f, nil
+}
+
 func window(opts *gomium.CLIOptions) {
 	if opts.Headless { // there is no system to give the main goroutine to
 		if err := runWindow(context.Background(), opts, hostStore(false)); err != nil {
@@ -231,6 +248,7 @@ func (b *browser) window(profile *gomiumgio.Profile, target string, made func(*g
 		ReadFile:       func(_ context.Context, path string) ([]byte, error) { return os.ReadFile(path) },
 		SaveDownload:   saveAs(0o644),
 		CreateDownload: beginDownload,
+		DownloadTo:     downloadTo,
 		SaveAs:         func(ctx context.Context, path string) (string, error) { return askSavePath(ctx, handle.Load(), path) },
 		WriteFile:      writeFile,
 		ChooseFolder:   func(ctx context.Context) (string, error) { return folderPath(ctx, handle.Load()) },
@@ -259,6 +277,7 @@ func (b *browser) window(profile *gomiumgio.Profile, target string, made func(*g
 			p, ok := win.Place()
 			return gomiumgio.Place(p), ok
 		},
+		Shape:      frame.shape(),
 		Fullscreen: &gomiumgio.Fullscreen{Set: frame.setFull, On: frame.isFull},
 	}
 	if out := speakers.New(); out != nil && !b.opts.MuteAudio {
@@ -299,6 +318,7 @@ func (b *browser) window(profile *gomiumgio.Profile, target string, made func(*g
 				e.Frame(&ops) // as it was: what has the focus keeps it
 				continue
 			}
+			frame.dp = float64(e.Metric.PxPerDp)
 			w.Frame(app.NewContext(&ops, e))
 			e.Frame(&ops)
 		}

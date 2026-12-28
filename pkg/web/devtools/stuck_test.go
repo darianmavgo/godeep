@@ -168,3 +168,37 @@ func TestFrontendTargets(t *testing.T) {
 		}
 	}
 }
+
+// Each message to the tools is a task of its own: a frame can come between two of them.
+func TestFrontendMessagesApart(t *testing.T) {
+	a := newTab(t, site(t, map[string]string{"/": "<title>One</title>"})+"/")
+	f, _ := openFrontend(t, a)
+	defer f.Close()
+	for range 100 { // what it still asks for
+		a.tick()
+		f.Page.Tick()
+	}
+	if err := f.Page.Runtime.Eval(`globalThis.came = 0; __devtoolsTell = () => { came++; for (const t = performance.now(); performance.now() - t < 30;); }`, "slow"); err != nil {
+		t.Fatal(err)
+	}
+	came := func() string {
+		got, err := f.Page.EvalConsole("came")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	for range 5 {
+		f.tell("nothing")
+	}
+	f.Page.Tick()
+	if got := came(); got != "1" {
+		t.Errorf("%s messages before the first frame, want 1", got)
+	}
+	for range 20 {
+		f.Page.Tick()
+	}
+	if got := came(); got != "5" {
+		t.Errorf("%s messages in the end, want 5", got)
+	}
+}

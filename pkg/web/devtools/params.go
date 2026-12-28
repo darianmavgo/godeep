@@ -49,16 +49,16 @@ func checkParams(method string, params json.RawMessage) error {
 		return nil // Bind says what is wrong
 	}
 	bad := func(name, what string) error {
-		return &Error{Code: invalidParams, Message: "Invalid parameters", Data: undone(name, what, len(params))}
+		return &Error{Code: invalidParams, Message: "Invalid parameters", Data: undone(params, name, what, 0)}
 	}
 	for _, p := range want {
 		if v, ok := m[p.name]; ok && !hasKind(p.kind, bytes.TrimSpace(v)) {
-			return bad(p.name, expected[p.kind]+" value expected")
+			return bad(p.name, expects(expected[p.kind]))
 		}
 	}
 	for _, p := range want {
 		if _, ok := m[p.name]; !ok && !p.optional {
-			return bad(p.name, "mandatory field missing")
+			return bad(p.name, isMissing)
 		}
 	}
 	return nil

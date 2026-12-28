@@ -1,0 +1,18 @@
+=== Runtime.evaluate {"expression": "[...document.querySelectorAll('[id]')].map((e) => e.id + JSON.stringify(e.innerText)).join(' ')"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "a\"one\" b\"onetwo\" c\"onetwo\" d\"onetwo\" e\"onetwo\" f\"one\\nx\\ntwo\" g\"one\\nx\\ntwo\\ny\\nthree\" h\"one two\" i\"onetwo\" j\"onetwo\" k\"one\\ntwo\" l\"a\\none\\ntwo\\nc\" m\"one\\ntwo\\nthree\" n\"onextwothree\" o\"onetwothree\" q\"one\\n\\ny\\n\\ntwo\""
+  }
+ }
+}
+=== Runtime.evaluate {"expression": "[...document.querySelectorAll('[id]')].map((e) => { if (e.id === 'q') return ''; getSelection().selectAllChildren(e); return e.id + JSON.stringify(String(getSelection())); }).join(' ')"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "a\"one\" b\"onetwo\" c\"onetwo\" d\"one\\ntwo\" e\"onetwo\" f\"one\\nx\\ntwo\" g\"onextwoythree\" h\"one two\" i\"onetwo\" j\"onetwo\" k\"one\\ntwo\" l\"a\\none\\ntwo\\nc\" m\"one\\ntwo\\nthree\" n\"onextwo\\nthree\" o\"onetwothree\" "
+  }
+ }
+}

@@ -1,0 +1,86 @@
+=== held false /a.css
+Network.requestWillBeSent Stylesheet GET VeryHigh {"Referer":"","User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"}
+Network.responseReceived Stylesheet 200 "OK" text/css {"Content-Type":"text/css","Last-Modified":"TIME"} file secure -1 false
+Network.dataReceived dataLength=12 encodedDataLength=0
+Network.loadingFinished encodedDataLength=12 encodedBodyLength=12
+=== held false /a.js
+Network.requestWillBeSent Script GET High {"Referer":"","User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"}
+Network.responseReceived Script 200 "OK" text/javascript {"Content-Type":"text/javascript","Last-Modified":"TIME"} file secure -1 false
+Network.dataReceived dataLength=9 encodedDataLength=0
+Network.loadingFinished encodedDataLength=9 encodedBodyLength=9
+=== held false /a.svg
+Network.requestWillBeSent Image GET Medium {"Referer":"","User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"}
+Network.responseReceived Image 200 "OK" image/svg+xml {"Content-Type":"image/svg+xml","Last-Modified":"TIME"} file secure -1 false
+Network.dataReceived dataLength=62 encodedDataLength=0
+Network.loadingFinished encodedDataLength=62 encodedBodyLength=62
+=== held false /in.html
+Network.requestWillBeSent Document GET VeryHigh {"Upgrade-Insecure-Requests":"1","sec-ch-ua":"\"Not=A?Brand\";v=\"8\", \"Chromium\";v=\"162\"","sec-ch-ua-mobile":"?0","sec-ch-ua-platform":"\"Windows\""}
+Network.responseReceived Document 200 "OK" text/html {"Content-Type":"text/html","Last-Modified":"TIME"} file secure -1 false
+Network.dataReceived dataLength=20 encodedDataLength=0
+Network.loadingFinished encodedDataLength=20 encodedBodyLength=20
+=== held false /none.png
+Network.requestWillBeSent Image GET Medium {"Referer":"","User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"}
+Network.loadingFailed errorText=net::ERR_FILE_NOT_FOUND canceled=false
+=== held false /page.html
+Network.requestWillBeSent Document GET VeryHigh {"sec-ch-ua":"\"Not=A?Brand\";v=\"8\", \"Chromium\";v=\"162\"","sec-ch-ua-mobile":"?0","sec-ch-ua-platform":"\"Windows\""}
+Network.responseReceived Document 200 "OK" text/html {"Content-Type":"text/html","Last-Modified":"TIME"} file secure -1 false
+Network.dataReceived dataLength=180 encodedDataLength=0
+Network.loadingFinished encodedDataLength=180 encodedBodyLength=180
+=== held true /a.css
+Network.requestWillBeSent Stylesheet GET VeryHigh {"Referer":"","User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"}
+Network.responseReceived Stylesheet 200 "OK" text/css {"Content-Type":"text/css","Last-Modified":"TIME"} file secure -1 false
+Network.dataReceived dataLength=12 encodedDataLength=0
+Network.loadingFinished encodedDataLength=12 encodedBodyLength=12
+=== held true /a.css by Fetch
+paused GET Stylesheet <nil> <nil> {"Accept":"text/css,*/*;q=0.1","User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"}
+  answer null
+paused GET Stylesheet 200 <nil> {"Accept":"text/css,*/*;q=0.1","User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"}
+  answer [{"name":"Content-Type","value":"text/css"},{"name":"Last-Modified","value":"TIME"}]
+=== held true /a.js
+Network.requestWillBeSent Script GET High {"Referer":"","User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"}
+Network.responseReceived Script 200 "OK" text/javascript {"Content-Type":"text/javascript","Last-Modified":"TIME"} file secure -1 false
+Network.dataReceived dataLength=9 encodedDataLength=0
+Network.loadingFinished encodedDataLength=9 encodedBodyLength=9
+=== held true /a.js by Fetch
+paused GET Script <nil> <nil> {"Accept":"*/*","User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"}
+  answer null
+paused GET Script 200 <nil> {"Accept":"*/*","User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"}
+  answer [{"name":"Content-Type","value":"text/javascript"},{"name":"Last-Modified","value":"TIME"}]
+=== held true /a.svg
+Network.requestWillBeSent Image GET Medium {"Referer":"","User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"}
+Network.responseReceived Image 200 "OK" image/svg+xml {"Content-Type":"image/svg+xml","Last-Modified":"TIME"} file secure -1 false
+Network.dataReceived dataLength=62 encodedDataLength=0
+Network.loadingFinished encodedDataLength=62 encodedBodyLength=62
+=== held true /a.svg by Fetch
+paused GET Image <nil> <nil> {"Accept":"image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8","User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"}
+  answer null
+paused GET Image 200 <nil> {"Accept":"image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8","User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"}
+  answer [{"name":"Content-Type","value":"image/svg+xml"},{"name":"Last-Modified","value":"TIME"}]
+=== held true /in.html
+Network.requestWillBeSent Document GET VeryHigh {"Upgrade-Insecure-Requests":"1","sec-ch-ua":"\"Not=A?Brand\";v=\"8\", \"Chromium\";v=\"162\"","sec-ch-ua-mobile":"?0","sec-ch-ua-platform":"\"Windows\""}
+Network.responseReceived Document 200 "OK" text/html {"Content-Type":"text/html","Last-Modified":"TIME"} file secure -1 false
+Network.dataReceived dataLength=20 encodedDataLength=0
+Network.loadingFinished encodedDataLength=20 encodedBodyLength=20
+=== held true /in.html by Fetch
+paused GET Document <nil> <nil> {"Accept":"text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7","Upgrade-Insecure-Requests":"1","sec-ch-ua":"\"Not=A?Brand\";v=\"8\", \"Chromium\";v=\"162\"","sec-ch-ua-mobile":"?0","sec-ch-ua-platform":"\"Windows\""}
+  answer null
+paused GET Document 200 <nil> {"Accept":"text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7","Upgrade-Insecure-Requests":"1","sec-ch-ua":"\"Not=A?Brand\";v=\"8\", \"Chromium\";v=\"162\"","sec-ch-ua-mobile":"?0","sec-ch-ua-platform":"\"Windows\""}
+  answer [{"name":"Content-Type","value":"text/html"},{"name":"Last-Modified","value":"TIME"}]
+=== held true /none.png
+Network.requestWillBeSent Image GET Medium {"Referer":"","User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"}
+Network.loadingFailed errorText=net::ERR_FILE_NOT_FOUND canceled=false
+=== held true /none.png by Fetch
+paused GET Image <nil> <nil> {"Accept":"image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8","User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"}
+  answer null
+paused GET Image <nil> Failed {"Accept":"image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8","User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/162.0.0.0 Safari/537.36"}
+  answer null
+=== held true /page.html
+Network.requestWillBeSent Document GET VeryHigh {"Upgrade-Insecure-Requests":"1","sec-ch-ua":"\"Not=A?Brand\";v=\"8\", \"Chromium\";v=\"162\"","sec-ch-ua-mobile":"?0","sec-ch-ua-platform":"\"Windows\""}
+Network.responseReceived Document 200 "OK" text/html {"Content-Type":"text/html","Last-Modified":"TIME"} file secure -1 false
+Network.dataReceived dataLength=180 encodedDataLength=0
+Network.loadingFinished encodedDataLength=180 encodedBodyLength=180
+=== held true /page.html by Fetch
+paused GET Document <nil> <nil> {"Accept":"text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7","Upgrade-Insecure-Requests":"1","sec-ch-ua":"\"Not=A?Brand\";v=\"8\", \"Chromium\";v=\"162\"","sec-ch-ua-mobile":"?0","sec-ch-ua-platform":"\"Windows\""}
+  answer null
+paused GET Document 200 <nil> {"Accept":"text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7","Upgrade-Insecure-Requests":"1","sec-ch-ua":"\"Not=A?Brand\";v=\"8\", \"Chromium\";v=\"162\"","sec-ch-ua-mobile":"?0","sec-ch-ua-platform":"\"Windows\""}
+  answer [{"name":"Content-Type","value":"text/html"},{"name":"Last-Modified","value":"TIME"}]

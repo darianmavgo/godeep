@@ -243,6 +243,7 @@ func (b *Box) finish() {
 		b.unbar()
 		findSticky(b)
 		Stack(b)
+		b.known.stay(b)
 	}
 }
 

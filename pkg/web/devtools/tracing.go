@@ -467,6 +467,7 @@ func traceFile(l []recording.Event, agent string, zipped bool) []byte {
 func events(l []recording.Event, give func(json.RawMessage)) {
 	settle(l)
 	pauses(l)
+	nest(l)
 	add := func(m map[string]any) {
 		if b, err := json.Marshal(m); err == nil {
 			give(b)
@@ -515,6 +516,37 @@ func outerFirst(l []recording.Event) {
 			slices.Reverse(l[i:j])
 		}
 		i = j
+	}
+}
+
+// nest has no event of a thread end inside another one that began later. A frame is loaded
+// beside the scripts of its page, where Chromium has one after the other; the front end and
+// Lighthouse take that for granted. The first of two such ends where the other begins.
+func nest(l []recording.Event) {
+	order := make([]*recording.Event, 0, len(l))
+	for i := range l {
+		if l[i].Ph == "X" {
+			order = append(order, &l[i])
+		}
+	}
+	slices.SortStableFunc(order, func(a, b *recording.Event) int {
+		return cmp.Or(a.At.Compare(b.At), cmp.Compare(b.Dur, a.Dur))
+	})
+	open := map[[2]int][]*recording.Event{}
+	for _, e := range order {
+		id := [2]int{e.Process, e.Thread}
+		around := open[id]
+		for n := len(around); n > 0; n-- {
+			o := around[n-1]
+			if end := o.At.Add(o.Dur); end.After(e.At) {
+				if !end.Before(e.At.Add(e.Dur)) {
+					break
+				}
+				o.Dur = e.At.Sub(o.At)
+			}
+			around = around[:n-1]
+		}
+		open[id] = append(around, e)
 	}
 }
 
@@ -598,7 +630,7 @@ func (t *tracing) network(r *recording.Recorder, step any) {
 		case "XHR", "Fetch", "EventSource":
 			kind = "Other" // as in Chromium, unlike Network
 		}
-		data := recording.Args{"requestId": s.ID, "frame": r.Frame, "url": s.URL, "requestMethod": s.Method, "priority": priority(s), "resourceType": kind,
+		data := recording.Args{"requestId": s.ID, "frame": cmp.Or(s.Frame, r.Frame), "url": s.URL, "requestMethod": s.Method, "priority": priority(s), "resourceType": kind,
 			"fetchPriorityHint": "auto"}
 		if r.Wants(recording.Stacks) {
 			data["sampleTraceId"] = recording.Sample()
@@ -618,7 +650,7 @@ func (t *tracing) network(r *recording.Recorder, step any) {
 			add("ResourceMarkAsCached", s.At, recording.Args{"requestId": s.ID})
 		}
 		kind, _, _ := strings.Cut(s.Header.Get("Content-Type"), ";")
-		data := recording.Args{"requestId": s.ID, "frame": r.Frame, "statusCode": s.Status, "mimeType": strings.ToLower(strings.TrimSpace(kind)), "encodedDataLength": 0,
+		data := recording.Args{"requestId": s.ID, "frame": cmp.Or(q.Frame, r.Frame), "statusCode": s.Status, "mimeType": strings.ToLower(strings.TrimSpace(kind)), "encodedDataLength": 0,
 			"fromCache": s.Kept != "", "fromServiceWorker": false, "protocol": s.Protocol, "headers": pairs(s.Header, spelling(s.Protocol)),
 			"responseTime": float64(s.At.UnixMicro()) / 1000, "connectionId": 0, "connectionReused": false}
 		if s.Kept == "" {
@@ -629,8 +661,8 @@ func (t *tracing) network(r *recording.Recorder, step any) {
 		}
 		add("ResourceReceiveResponse", s.At, data)
 	case *fetch.Came:
-		if t.sent[s.ID] != nil {
-			add("ResourceReceivedData", s.At, recording.Args{"requestId": s.ID, "frame": r.Frame, "encodedDataLength": s.Bytes})
+		if q := t.sent[s.ID]; q != nil {
+			add("ResourceReceivedData", s.At, recording.Args{"requestId": s.ID, "frame": cmp.Or(q.Frame, r.Frame), "encodedDataLength": s.Bytes})
 		}
 	case *fetch.Ended:
 		if t.sent[s.ID] != nil {

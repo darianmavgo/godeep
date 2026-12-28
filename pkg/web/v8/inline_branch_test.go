@@ -56,6 +56,18 @@ func TestInlinedBranches(t *testing.T) {
 			for (let i = 0; i < 900; i++) s += f(l[i % 3], 1); out.push(s, f(l[0], 0), f(l[1], 0), f(l[2], 0))`, "9010500,1002,20021,9009"},
 		{"super of other methods", `const mk = k => { class A { v() { return k } } return new class extends A { v(x) { return x ? super.v() + x : super.v() } } }; const l = [mk(1), mk(20)];
 			const f = (o, x) => o.v(x); let s = 0; for (let i = 0; i < 800; i++) s += f(l[i & 1], 1); out.push(s, f(l[0], 0), f(l[1], 0))`, "9200,1,20"},
+		{"elements", `const at = (l, i) => l[i]; const f = (l, i) => at(l, i); const l = [1, , 3], t = new Uint16Array([7, 8]), m = { a: 'A', 1: 'one' }; Object.prototype[1] = 'hole';
+			out.push(run(f, l, 0), f(l, 1), f(l, 9), f(l, -1), f(l, '2'), f(l, 2.0), f(l, 0.5), f(l, 'length'), f(t, 1), f(t, 2), f(t, -1), f('xyz', 1), f('xyz', 7), f(m, 'a'), f(m, 1), say(() => f(null, 0)));
+			delete Object.prototype[1]; out.push(f(l, 1), f([,, 5], 2))`,
+			"1,hole,,,3,3,,3,8,,,y,,A,one,TypeError:Cannot read properties of null (reading '0'),,5"},
+		{"elements of a table", `class P { constructor() { this.s = new Uint32Array(60).map((_, i) => i * i); this.d = new Uint16Array([1, 2, 3, 4]) } slot(t, e) { return this.s[6 * t + e] } flag(t, e) { return (this.slot(t, 0) & e) > 0 } }
+			const two = (d, i) => d[i] | d[i + 1] << 16; const p = new P; const f = (t, e) => p.slot(t, e) + two(p.d, e) + (p.flag(t, 4) ? 0.5 : 0);
+			out.push(run(f, 1, 2), f(9, 1), f(9, 9), f(0, 3), f(0.5, 0)); p.s = [5]; out.push(f(0, 0), f(1, 1)); p.s = { 0: 'q' }; out.push(f(0, 0))`,
+			"262211.5,199635.5,NaN,13,131082,131078.5,NaN,q1310730"},
+		{"elements that run script", `let n = 0; const at = (l, i) => { n++; return l.v[i] }; const f = (l, i) => at(l, i); run(f, { v: [4] }, 0); n = 0;
+			const odd = { v: { get 0() { seen.push('get'); return n } } }, px = { v: new Proxy([], { get: (t, k) => { seen.push(typeof k + k); return n } }) };
+			out.push(f(odd, 0), f(px, 0), f({ v: [6] }, { toString() { seen.push('key'); return '0' } }), n, seen.join('+'))`, "1,2,6,3,get+string0+key"},
+		{"elements that change", `const at = (l, i) => l[i]; const f = l => { const a = at(l, 0); l[0] = a + 1; return at(l, 0) + a }; out.push(run(f, [0]), run(f, new Uint8Array([250])))`, "1199,163"},
 		{"private names of other classes", `const mk = () => class { #n = 1; static get(o) { return o.#n } }; const A = mk(), B = mk(); const f = (g, o) => g(o); let s = 0;
 			for (let i = 0; i < 800; i++) s += i & 1 ? f(A.get, new A) : f(B.get, new B); out.push(s, say(() => f(A.get, new B)).slice(0, 9), say(() => f(B.get, new A)).slice(0, 9))`, "800,TypeError,TypeError"},
 		{"stack", `const f = o => check(o); run(f, a); try { f(0) } catch (e) { out.push(/check/.test(e.stack)) }`, "true"},

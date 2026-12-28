@@ -74,8 +74,14 @@ func block(o *openSheet, props []css.SourceProp) obj {
 	from := map[string]string{} // longhand -> the shorthand that set it last
 	strong := map[string]bool{}
 	hidden := map[string]bool{}
+	called := false
 	for _, p := range props {
 		meant := cmp.Or(p.Meant, p.Value)
+		if !p.OK && js.KnownProperty(p.Name) {
+			if v := asVar(meant); v != meant && (p.Important || css.WellFormed(meant)) {
+				meant, p.OK, called = v, true, true
+			}
+		}
 		value := meant
 		if p.Important {
 			value = strings.TrimSpace(value[:strings.LastIndexByte(value, '!')])
@@ -126,6 +132,11 @@ func block(o *openSheet, props []css.SourceProp) obj {
 		}
 	}
 	set := js.Declarations(text.String())
+	if called {
+		for i := range set {
+			set[i].Value = asCall(set[i].Value)
+		}
+	}
 	slices.SortStableFunc(set, func(a, b js.Declared) int { // Chromium keeps them this way
 		switch {
 		case a.Important == b.Important:
@@ -158,6 +169,9 @@ func block(o *openSheet, props []css.SourceProp) obj {
 					}
 				}
 				v = strings.Join(parts, " ")
+			}
+			if called {
+				v = asCall(v)
 			}
 			e := obj{"name": s, "value": plain(v, d.Important)}
 			if d.Important {
@@ -501,6 +515,7 @@ func (a *styles) matched(c *Call) (any, error) {
 	p := a.p
 	in := a.inspector()
 	own, pseudo := in.For(n)
+	own = append(slices.Clip(own), throughHost(in, n)...)
 	out := obj{}
 	keep := func(name string) []css.Matched {
 		l := pseudo[name]
@@ -1023,32 +1038,38 @@ func (a *styles) inlineStyles(c *Call) (any, error) {
 	return out, nil
 }
 
+// computedValue is a property with its value. There are some 400 for each element.
+type computedValue struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
 // computedOf are the computed values of n or its pseudo-element.
-func computedOf(p *content.Page, n *dom.Node, part string) []obj {
+func computedOf(p *content.Page, n *dom.Node, part string) []computedValue {
 	value := func(name string) string { return p.ComputedStyle(n, name) }
 	if part != "" {
 		value = func(name string) string { return p.ComputedPart(n, part, name) }
 	}
-	out := []obj{}
+	out := make([]computedValue, 0, len(css.ComputedNames())+16)
 	for _, name := range css.ComputedNames() {
 		switch name { // shorthands that getComputedStyle has
 		case "-webkit-mask-box-image", "contain-intrinsic-size", "font-variant", "text-decoration":
 			continue
 		case "background-position":
-			out = append(out, obj{"name": name + "-x", "value": value(name + "-x")}, obj{"name": name + "-y", "value": value(name + "-y")})
+			out = append(out, computedValue{name + "-x", value(name + "-x")}, computedValue{name + "-y", value(name + "-y")})
 			continue
 		case "mask-position":
 			continue
 		}
-		out = append(out, obj{"name": name, "value": value(name)})
+		out = append(out, computedValue{name, value(name)})
 	}
 	// Chromium also lists what can't be computed.
 	for _, name := range strings.Fields("-webkit-perspective-origin-x -webkit-perspective-origin-y -webkit-transform-origin-x -webkit-transform-origin-y -webkit-transform-origin-z all page-margin-safety page-orientation size") {
-		out = append(out, obj{"name": name, "value": ""})
+		out = append(out, computedValue{name, ""})
 	}
-	out = append(out, obj{"name": "page", "value": cmp.Or(value("page"), "auto")})
+	out = append(out, computedValue{"page", cmp.Or(value("page"), "auto")})
 	for _, name := range strings.Fields(value("--*")) {
-		out = append(out, obj{"name": name, "value": value(name)})
+		out = append(out, computedValue{name, value(name)})
 	}
 	return out
 }
@@ -1177,6 +1198,16 @@ func (a *styles) longhands(c *Call) (any, error) {
 func (a *styles) environment(*Call) (any, error) {
 	return obj{"environmentVariables": a.s.Page().Env()}, nil
 }
+
+// asVar has a variable for each call of a function of the page in value, as both are known
+// only when a value is computed. asCall is the way back.
+func asVar(value string) string {
+	return dashedCall.ReplaceAllStringFunc(value, func(s string) string { return "var(--call" + strings.TrimSuffix(s, "(") + "," })
+}
+
+func asCall(value string) string { return varOfCall.ReplaceAllString(value, "${1}(") }
+
+var varOfCall = regexp.MustCompile(`var\(--call(--[-\w]+), ?`)
 
 func hasVar(value string) bool { return strings.Contains(strings.ToLower(value), "var(") }
 

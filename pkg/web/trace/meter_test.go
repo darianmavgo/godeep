@@ -10,7 +10,7 @@ import (
 
 func TestMeter(t *testing.T) {
 	var s Slot
-	p := NewPage(With(context.Background(), &s), nil, "", false)
+	p := NewPage(With(context.Background(), &s), nil, "", "", false)
 	p.Work(Script)(true)
 	m, stop := s.Measure()
 	if got := m.Totals(p); got != (Totals{}) {
@@ -57,12 +57,12 @@ func TestMeter(t *testing.T) {
 // A frame loads on a goroutine of its own while its page works.
 func TestMeterOfFrames(t *testing.T) {
 	s := new(Slot)
-	p := NewPage(With(context.Background(), s), nil, "", false)
+	p := NewPage(With(context.Background(), s), nil, "", "", false)
 	m, stop := s.Measure()
 	defer stop()
 	var all sync.WaitGroup
 	for i := range 8 {
-		f := NewPage(With(context.Background(), s), p, strconv.Itoa(i), false)
+		f := NewPage(With(context.Background(), s), p, strconv.Itoa(i), "", false)
 		all.Go(func() {
 			for range 2000 {
 				script := f.Work(Script)

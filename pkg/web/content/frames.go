@@ -340,7 +340,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, load, done func()) {
 	if name.target != nil {
 		ctx = fetch.WithFrame(fetch.WithInnerWatch(ctx, &name.target.watch), "", address)
 	} else {
-		ctx = fetch.WithFrame(ctx, name.frameID(), address)
+		ctx = p.asFrame(ctx, name.frameID(), address)
 	}
 	f := &frame{src: src, cancel: cancel, asked: true, before: before, name: name, load: load, kept: kept}
 	if p.frames == nil {
@@ -432,6 +432,7 @@ func (p *Page) showFrame(n *dom.Node, f *frame, sub *Page) {
 		_, _ = p.Runtime.Call("__restFrame", p.JSDOM.ID(n)) // connected once a script wants more
 	}
 	sub.SetHidden(p.hidden) // which may have changed since it began to load
+	sub.Emulate(p.emu.Emulation)
 	sub.SetFocused(!p.unfocused)
 	sub.setUnshown(p.isUnshown(n))
 	sub.engineCame()

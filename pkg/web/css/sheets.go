@@ -20,6 +20,7 @@ type Block struct {
 	read   bool
 	rules  []Rule
 	decls  int
+	snaps  bool    // see Styler.Snaps
 	parsed *parsed // what rules are of, if other sheets with the same text have them too
 }
 
@@ -50,13 +51,14 @@ func (b *Block) all(p parsedSheets) []Rule {
 		if !alone && len(b.alter) == 0 && b.shares() {
 			light := b.light()
 			b.parsed = p.parse(b, light)
-			b.rules, b.decls = b.parsed.rules, b.parsed.decls
+			b.rules, b.decls, b.snaps = b.parsed.rules, b.parsed.decls, b.parsed.snaps
 			if light {
 				b.rules = scopedTo(b.rules, b.owner.Parent)
 			}
 			return b.rules
 		}
 		b.rules = Parse(b.source, b.origin, &b.decls)
+		b.snaps = snapIn(b.rules)
 		ownedBy(b.rules, b.owner)
 		for _, fn := range b.alter {
 			fn(b)
@@ -142,9 +144,13 @@ func (s *Styler) pool() parsedSheets {
 
 // joined makes one list of the rules of blocks. base is added to the order of the first.
 func (s *Styler) joined(blocks []*Block, base int) []Rule {
-	p, total := s.pool(), 0
+	p, total, snaps := s.pool(), 0, false
 	for _, b := range blocks {
 		total += len(b.all(p))
+		snaps = snaps || b.snaps
+	}
+	if snaps {
+		s.top().snaps = true
 	}
 	rules := make([]Rule, 0, total)
 	for _, b := range blocks {

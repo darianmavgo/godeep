@@ -85,6 +85,7 @@ func (w *Tab) toolsLose(p *content.Page) {
 		if t == nil {
 			continue
 		}
+		t.stays(p)
 		t.mu.Lock()
 		lost := t.with == p
 		if lost {
