@@ -15,17 +15,21 @@ import (
 	"time"
 
 	"gioui.org/app"
+	"gioui.org/io/key"
 	"gioui.org/io/system"
 	"gioui.org/op"
 
 	"godeep/apps/gomium"
 	"godeep/apps/gomium/gomiumgio"
+	"godeep/board/keyboard"
 	"godeep/board/speakers"
+	"godeep/fs/hostdir"
 	"godeep/pkg/panel"
 	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/cookies"
 	"godeep/pkg/web/debuglog"
+	"godeep/pkg/web/devtools"
 	"godeep/pkg/web/fetch"
 )
 
@@ -182,6 +186,8 @@ func (b *browser) window(profile *gomiumgio.Profile, target string, made func(*g
 		CreateDownload: beginDownload,
 		SaveAs:         func(ctx context.Context, path string) (string, error) { return askSavePath(ctx, handle.Load(), path) },
 		WriteFile:      writeFile,
+		ChooseFolder:   func(ctx context.Context) (string, error) { return folderPath(ctx, handle.Load()) },
+		OpenFolder:     func(path string) (devtools.Folder, error) { return hostdir.OpenFolder(path) },
 		ChooseFiles: func(ctx context.Context, ask content.FileAsk) ([]content.ChosenFile, error) {
 			return chooseFiles(ctx, handle.Load(), ask)
 		},
@@ -189,6 +195,7 @@ func (b *browser) window(profile *gomiumgio.Profile, target string, made func(*g
 		NewWindow: b.open,
 
 		CopiesPictures: runtime.GOOS == "windows",
+		AltGr:          func(n key.Name, shift bool) bool { return keyboard.AltGr(string(n), shift) },
 
 		Profile:   profile,
 		Store:     b.st,

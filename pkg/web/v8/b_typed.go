@@ -554,6 +554,14 @@ func (iso *Isolate) installTypedArrays() {
 		return intv(ta.ByteOffset)
 	})
 	get("length", func(ta *value.JSTypedArray) V { return intv(ta.Len()) })
+	if _, a := p.Peek("length"); a != nil {
+		a.Get.Fn().Quick = func(this V, _ []V) (V, bool) {
+			if ta := typedOf(this); ta != nil {
+				return intv(ta.Len()), true
+			}
+			return V{}, false
+		}
+	}
 	iso.getter(p, value.SymToStringTag.Key, "[Symbol.toStringTag]", func(_ Ctx, this V, _ []V) (V, error) {
 		if ta := typedOf(this); ta != nil {
 			return str(ta.Kind), nil

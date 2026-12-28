@@ -8,6 +8,7 @@ import (
 
 // Player is what the media element n is at, for the developer tools' tree of its controls.
 type Player struct {
+	Dark                    bool // its colour scheme
 	Source, Ready           bool // it has something to play, and knows how long that is
 	Playing, Starved, Ended bool // Starved: it waits for more
 	Audio, Video            bool // what is in it
@@ -22,11 +23,13 @@ type Player struct {
 func (p *Page) PlayerOf(n *dom.Node) (s Player) {
 	s.Volume = 1
 	if b := p.boxIndex().Box(n); b != nil {
+		s.Dark = b.Style != nil && b.Style.UsedDarkScheme
 		s.W, s.H = b.ContentW, b.ContentH
 		if b.MediaFace != nil {
 			s.Text = func(t string) float64 { return b.MediaFace.Measure(t) }
 		}
 	}
+	s.Muted = n.HasAttr("muted")
 	if n.Media != nil {
 		s.Muted = n.Media.Muted
 	}

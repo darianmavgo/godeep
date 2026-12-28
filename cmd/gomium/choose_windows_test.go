@@ -146,3 +146,91 @@ func TestDialog(t *testing.T) {
 		}
 	}
 }
+
+// The dialog for a folder, on a desktop that nobody sees too.
+func TestFolderDialog(t *testing.T) {
+	user32 := syscall.NewLazyDLL("user32.dll")
+	call := func(name string, a ...uintptr) uintptr { r, _, _ := user32.NewProc(name).Call(a...); return r }
+	text := func(s string) uintptr { p, _ := syscall.UTF16PtrFromString(s); return uintptr(unsafe.Pointer(p)) }
+	desk := call("CreateDesktopW", text("gomium-test-folder"), 0, 0, 0, 0x10000000, 0)
+	if desk == 0 {
+		t.Skip("no desktop of its own to be had")
+	}
+	defer call("CloseDesktop", desk)
+	dir := filepath.Join(t.TempDir(), "mine ä")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		press uintptr
+		want  string
+	}{{1, dir}, {2, ""}} {
+		type answer struct {
+			path string
+			err  error
+		}
+		done, thread := make(chan answer, 1), make(chan uintptr, 1)
+		go func() {
+			runtime.LockOSThread()
+			if call("SetThreadDesktop", desk) == 0 {
+				done <- answer{"", errors.New("the thread stays on its desktop")}
+				return
+			}
+			thread <- uintptr(windows.GetCurrentThreadId())
+			path, err := folderPath(t.Context(), 0)
+			done <- answer{path, err}
+		}()
+		var a answer
+		var id, dialog, edit, button uintptr
+		select {
+		case id = <-thread:
+		case a = <-done:
+			t.Fatal(a.err)
+		}
+		found := syscall.NewCallback(func(w, _ uintptr) uintptr {
+			var class [32]uint16
+			call("GetClassNameW", w, uintptr(unsafe.Pointer(&class[0])), 32)
+			if syscall.UTF16ToString(class[:]) == "#32770" && call("IsWindowVisible", w) != 0 {
+				dialog = w
+			}
+			return 1
+		})
+		field := syscall.NewCallback(func(w, _ uintptr) uintptr {
+			var class [32]uint16
+			call("GetClassNameW", w, uintptr(unsafe.Pointer(&class[0])), 32)
+			if call("GetDlgCtrlID", w) == 1152 && syscall.UTF16ToString(class[:]) == "Edit" { // the field with the name
+				edit = w
+			}
+			if call("GetDlgCtrlID", w) == c.press && syscall.UTF16ToString(class[:]) == "Button" {
+				button = w
+			}
+			return 1
+		})
+		got := false
+		for end := time.Now().Add(30 * time.Second); !got && time.Now().Before(end); time.Sleep(300 * time.Millisecond) {
+			dialog, edit, button = 0, 0, 0
+			call("EnumThreadWindows", id, found, 0)
+			if dialog != 0 {
+				if call("EnumChildWindows", dialog, field, 0); edit == 0 || button == 0 {
+					continue
+				}
+				if c.want != "" {
+					call("SendMessageW", edit, 0xb1, 0, ^uintptr(0)) // as if typed
+					call("SendMessageW", edit, 0xc2, 0, text(c.want))
+				}
+				call("PostMessageW", button, 0xf5, 0, 0) // BM_CLICK
+			}
+			select {
+			case a = <-done:
+				got = true
+			case <-time.After(3 * time.Second):
+			}
+		}
+		if !got {
+			t.Fatalf("the dialog doesn't end: %d %d %d", dialog, edit, button)
+		}
+		if a.err != nil || a.path != c.want {
+			t.Errorf("%q, %v; want %q", a.path, a.err, c.want)
+		}
+	}
+}

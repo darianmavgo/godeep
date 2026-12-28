@@ -25,7 +25,10 @@ func TestDebuggerInFrames(t *testing.T) {
 		}
 		p.got = append(p.got, x)
 	})
-	(&own{t: t, b: b}).settle(0) // until the frame is there
+	for until := time.Now().Add(5 * time.Second); at(p.eval("typeof frames[0]?.ten", ""), "result.value") != "number" && time.Now().Before(until); {
+		b.tick()
+		time.Sleep(5 * time.Millisecond) // the frame loads
+	}
 	p.call("Runtime.enable", "")
 	p.call("Debugger.enable", "")
 	p.call("Debugger.setAsyncCallStackDepth", `{"maxDepth":4}`)

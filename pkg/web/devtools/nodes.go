@@ -47,6 +47,12 @@ type Nodes struct {
 	filled        []*bound // slots that have other nodes in them since this Follow
 	restyled      []int    // whose style attributes have changed in this Follow
 
+	painted struct { // paintedIn of a page, as long as its styles are the same
+		p  *content.Page
+		at int
+		l  []*dom.Node
+	}
+
 	lastBackend int
 	backend     map[weak.Pointer[dom.Node]]int
 	byBackend   map[int]weak.Pointer[dom.Node]

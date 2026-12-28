@@ -257,22 +257,35 @@ func TestEmulatedPlace(t *testing.T) {
 	c.evals("(1234.5).toLocaleString()", ownNumber)
 }
 
-func TestSlowProcessor(t *testing.T) {
-	b := newTab(t, site(t, map[string]string{"/": "<p>One<script></script>"})+"/")
+// TestSlowScripts has a script find that it is slower, also while the page loads.
+func TestSlowScripts(t *testing.T) {
+	const work = `(() => { const f = (n) => { let x = 0; for (let i = 0; i < n; i++) x = (x * 31 + i) % 1000003; return x; };
+		self.n ??= +location.search.slice(1) || (() => { let n = 1e4; for (;;) { const t = performance.now(); f(n); if (performance.now() - t > 40) return n; n *= 2; } })();
+		const t = performance.now(); f(n); return performance.now() - t; })()`
+	b := newTab(t, site(t, map[string]string{"/": "<script>var loading = " + work + "</script>"})+"/")
 	c := newTalker(t, b)
-	const work = `(setTimeout(() => { const end = performance.now() + 30; while (performance.now() < end); globalThis.done = true; }), 1)`
-	takes := func() time.Duration {
-		c.eval("globalThis.done = false, " + work)
-		time.Sleep(5 * time.Millisecond)
-		start := time.Now()
-		for c.eval("String(done)") != "true" && time.Since(start) < 20*time.Second {
-			b.tick()
+	ms := func(js string) float64 {
+		t.Helper()
+		_, got, _ := strings.Cut(c.asked(js), `"value":`)
+		f, err := strconv.ParseFloat(strings.FieldsFunc(got+"}", func(r rune) bool { return r == ',' || r == '}' })[0], 64)
+		if err != nil {
+			t.Fatal(err)
 		}
-		return time.Since(start)
+		return f
 	}
+	plain := min(ms(work), ms(work), ms(work))
 	c.must("Emulation.setCPUThrottlingRate", `{"rate":6}`)
-	if d := takes(); d < 150*time.Millisecond {
-		t.Errorf("30 ms of work take %v on a processor six times slower", d)
+	if d := min(ms(work), ms(work)); d < 4*plain || d > 12*plain {
+		t.Errorf("a script of %.0f ms takes %.0f ms when it's six times slower", plain, d)
+	}
+	b.Navigate(b.page.URL + "?" + strconv.Itoa(int(ms("n"))))
+	b.tick()
+	if d := ms("loading"); d < 4*plain {
+		t.Errorf("while the page loads it takes %.0f ms, not six times %.0f", d, plain)
+	}
+	c.must("Emulation.setCPUThrottlingRate", `{"rate":1}`)
+	if d := min(ms(work), ms(work)); d > 3*plain {
+		t.Errorf("a script of %.0f ms takes %.0f ms afterwards", plain, d)
 	}
 }
 
@@ -343,4 +356,27 @@ func TestEmulatedSwitches(t *testing.T) {
 			t.Errorf("%s %s: %s", a[0], a[1], got)
 		}
 	}
+}
+
+// A device without a size of its own takes all of the room, which has more of the page the
+// smaller the device is shown. What a client does at a point of the window is there too.
+// Measured with Chromium 162.
+func TestEmulatedScale(t *testing.T) {
+	b := newTab(t, site(t, map[string]string{"/": `<meta name=viewport content="width=device-width"><body style="margin:0;height:3000px"><script>var got = []; for (const n of ["mousedown", "touchstart"]) addEventListener(n, (e) => got.push(n + [(e.touches?.[0] ?? e).clientX, (e.touches?.[0] ?? e).clientY]))</script>`})+"/")
+	c := newTalker(t, b)
+	const size = `[innerWidth, innerHeight, devicePixelRatio]`
+	device := func(scale string) {
+		c.must("Emulation.setDeviceMetricsOverride", `{"width":0,"height":0,"deviceScaleFactor":1,"mobile":true,"scale":`+scale+`}`)
+	}
+	device("1")
+	c.evals(size, "800,600,1")
+	device("0.5")
+	c.evals(size, "1600,1200,1")
+	c.must("Input.dispatchMouseEvent", `{"type":"mousePressed","x":60,"y":100,"button":"left","clickCount":1}`)
+	c.must("Input.dispatchMouseEvent", `{"type":"mouseReleased","x":60,"y":100,"button":"left","clickCount":1}`)
+	c.must("Input.dispatchTouchEvent", `{"type":"touchStart","touchPoints":[{"x":50,"y":70}]}`)
+	c.must("Input.dispatchTouchEvent", `{"type":"touchCancel","touchPoints":[]}`)
+	c.evals("got.join(' ')", "mousedown120,200 touchstart100,140")
+	device("1")
+	c.evals(size, "800,600,1")
 }

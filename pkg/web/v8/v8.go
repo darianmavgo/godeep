@@ -39,6 +39,8 @@ type Isolate struct {
 
 	// OnBreakIterator, if set, is told of each Intl.v8BreakIterator that is made.
 	OnBreakIterator func()
+	// OnSharedMemory, if set, is told of each SharedArrayBuffer of a WebAssembly.Memory that is made.
+	OnSharedMemory func()
 
 	frames  ignition.FramePool
 	started []started // scripts whose unused syntax trees are still there
@@ -58,6 +60,9 @@ type Isolate struct {
 	Busy func() func()
 	// Compiled, if set, is told of each script of the page once it is compiled.
 	Compiled func(s *Script, began time.Time)
+	// Adopted, if set, is told of each script of the page before it runs, one that was
+	// compiled earlier too.
+	Adopted func(s *Script)
 
 	ctx          Ctx // of the latest call, for promises settled by the host
 	microtasks   []func(Ctx)
@@ -620,6 +625,9 @@ func (iso *Isolate) EvalAt(ctx context.Context, src, name string, line, col int)
 	ba := ignition.CompileScript(prog, name, ast.Options{})
 	s := ba.Src()
 	s.Internal, s.AtLine, s.AtCol, s.Opts = iso.internal, line, col, opts
+	if s.Name != name {
+		s.From = name
+	}
 	if useCache {
 		s := ignition.Share(ba)
 		cache.put(cacheKey, s, int64(len(src)))

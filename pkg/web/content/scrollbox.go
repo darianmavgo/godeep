@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"godeep/board/clock"
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/layout"
@@ -140,7 +141,7 @@ func (p *Page) ScrollAsked() (x, y float64, ok bool) {
 	}
 	at := *p.scroll.asked
 	p.scroll.asked = nil
-	return at[0], at[1], true
+	return at[0] + p.spot.x, at[1] + p.spot.y, true
 }
 
 // tellScrolled sends the "scroll" events that are due, and the "scrollend"
@@ -151,6 +152,9 @@ func (p *Page) tellScrolled(now time.Time) time.Duration {
 		p.ensureBox() // what it was snapped to may have moved
 	}
 	wait := p.stepGlides(now)
+	if w := p.tellLook(now); w > 0 {
+		wait = minWait(wait, w)
+	}
 	if w := p.stepFling(now); w > 0 {
 		wait = minWait(wait, w)
 	}
@@ -354,9 +358,9 @@ func (p *Page) PaintPart(dst *image.NRGBA, scale float64, part image.Rectangle) 
 	if p.lastBox == nil || part.Empty() {
 		return painted
 	}
-	end, start := p.traceFrame(), time.Now()
+	end, start := p.traceFrame(), clock.Now()
 	if p.eyes() {
-		paint.PaintScaled(dst, p.lastBox, scale)
+		paint.PaintView(dst, p.lastBox, scale, p.viewRect(dst.Rect, scale))
 		p.see(dst, scale)
 		end(dst, scale, start)
 		p.flashPaints()
@@ -365,9 +369,9 @@ func (p *Page) PaintPart(dst *image.NRGBA, scale float64, part image.Rectangle) 
 	px := func(v int) int { return int(math.Round(float64(v) * scale)) }
 	painted = image.Rect(px(part.Min.X)-1, px(part.Min.Y)-1, px(part.Max.X)+1, px(part.Max.Y)+1).Intersect(dst.Rect)
 	if !painted.Empty() && p.oldIndex().Backdrops {
-		painted = paint.Blurred(p.lastBox, scale, dst.Rect, painted)
+		painted = paint.Blurred(p.lastBox, scale, p.viewRect(dst.Rect, scale), painted)
 	}
-	paint.PaintPart(dst, p.lastBox, scale, painted)
+	paint.PaintPartOf(dst, p.lastBox, scale, painted, p.viewRect(dst.Rect, scale))
 	end(dst, scale, start)
 	p.flashPaints()
 	return painted

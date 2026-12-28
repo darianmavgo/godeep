@@ -42,7 +42,10 @@ type fetchFrom struct {
 	answered    func(*fetch.Response, error) // gets the answer as it came, if set
 	at          place                        // who asked, for reports of its policy
 	by          *fetch.Initiator             // and for the developer tools, if they listen
+	refusedBy   *fetch.Initiator             // by for a request that a rule of the page stops: what is ahead of the parser isn't then
 	sheetAt     place                        // who asked for a style sheet, for issues of it
+	sheetRule   [2]int                       // the line and column of the @import in a file that asked, from 1
+	parsed      bool                         // the parser made the element
 }
 
 // docInfo is what a request says of the document it comes from.
@@ -61,12 +64,24 @@ func (p *Page) from(el *dom.Node) fetchFrom {
 	f.policy = f.doc.policy
 	f.csp = p.policiesFor(el)
 	f.by = p.initiatedBy(el)
+	p.byParser(f.by)
 	if el == nil {
 		return f
 	}
 	if f.by != nil && el.Tag == "img" && strings.HasPrefix(strings.TrimSpace(el.Get("src")), "data:") {
-		f.by = p.startedBy(el)
+		f.by = p.startedBy(el, true)
 	}
+	if f.by != nil && f.by.Type == "parser" && (len(f.csp) > 0 || p.securePage() != nil) {
+		switch el.Tag {
+		case "script":
+			by := *f.by
+			by.Line, by.Col = endOf(el)
+			f.refusedBy = &by
+		case "img":
+			f.refusedBy = p.startedBy(el, true)
+		}
+	}
+	f.parsed = p.fromParser(el)
 	if f.tag = el.Tag; el.Tag == "link" || el.Tag == "style" {
 		f.sheetAt = p.sheetPlace(el)
 	}
@@ -77,11 +92,13 @@ func (p *Page) from(el *dom.Node) fetchFrom {
 		delete(p.turns, el)
 		f.blocking = blocksPainting(el)
 	}
-	if f.by != nil && (el.Tag == "script" || el.Tag == "link") {
-		if f.by.Blocks = "NonBlocking"; f.blocking {
-			f.by.Blocks = "Blocking"
-		} else if el.Tag == "script" && p.fromParser(el) && stopsParser(el) {
-			f.by.Blocks = "InBodyParserBlocking"
+	if first := p.preloadBefore(el); f.by != nil && f.by.Type == "parser" && first != nil {
+		f.by.Line, f.by.Col, f.by.Preload = int(first.Line)+1, int(first.Col)+1, true
+	}
+	if f.by != nil {
+		f.by.Blocks = p.blocksAs(el)
+		if el.Tag == "link" {
+			f.by.Preload = f.by.Preload || hasWord(el.Get("rel"), "preload") || hasWord(el.Get("rel"), "modulepreload")
 		}
 	}
 	if !el.IsPicture() {
@@ -141,6 +158,12 @@ func (p *Page) mixedAllowed() bool {
 // secured is u as p may ask for it, once its policy has had its say: a page over
 // https gets pictures and media over https, and may not ask for the rest over http.
 func (p *Page) secured(u *url.URL, dest string) (*url.URL, error) {
+	return p.securedAs(u, dest, func(error) string { return "" })
+}
+
+// securedAs is secured for a request that the developer tools show: name gives its ID,
+// also if err is why it isn't made.
+func (p *Page) securedAs(u *url.URL, dest string, name func(err error) string) (*url.URL, error) {
 	if u.Scheme != "http" && u.Scheme != "ws" {
 		return u, nil
 	}
@@ -148,7 +171,13 @@ func (p *Page) secured(u *url.URL, dest string) (*url.URL, error) {
 	if page == nil {
 		return u, nil
 	}
+	warn := func() {
+		if fetch.Mixed(page, u) {
+			p.mixedIssue(page, u, dest, mixedWarning, name(nil))
+		}
+	}
 	if p.mixedAllowed() {
+		warn()
 		return u, nil
 	}
 	switch dest {
@@ -156,16 +185,22 @@ func (p *Page) secured(u *url.URL, dest string) (*url.URL, error) {
 		if net.ParseIP(strings.Trim(u.Hostname(), "[]")) == nil {
 			up := fetch.Upgraded(u)
 			if up.Scheme != u.Scheme {
-				p.mixedIssue(page, u, dest, true)
+				p.mixedIssue(page, u, dest, mixedUpgraded, name(nil))
 			}
 			return up, nil
 		}
 	case "":
 		dest = "empty"
 	}
-	err := fetch.CheckMixedContent(page, u, dest)
+	what := dest
+	if dest == "xhr" {
+		what = "empty"
+	}
+	err := fetch.CheckMixedContent(page, u, what)
 	if err != nil {
-		p.mixedIssue(page, u, dest, false)
+		p.mixedIssue(page, u, dest, mixedBlocked, name(err))
+	} else {
+		warn()
 	}
 	return u, err
 }
@@ -242,6 +277,35 @@ func (p *Page) chosenReferrer(u *url.URL, a []any) string {
 // stopsParser reports whether the parser waits for the script el.
 func stopsParser(el *dom.Node) bool {
 	return !el.HasAttr("async") && !el.HasAttr("defer") && !strings.EqualFold(strings.TrimSpace(el.Get("type")), "module")
+}
+
+// blocksAs is what Chromium calls the hold that el, which has a file, has on painting:
+// ComputePendingSheetTypeAndRenderBlockingBehavior, the preload scanner and ScriptLoader.
+func (p *Page) blocksAs(el *dom.Node) string {
+	sheet := el.Tag == "style" || el.Tag == "link" && hasWord(el.Get("rel"), "stylesheet")
+	parsed, asked := p.fromParser(el), hasWord(el.Get("blocking"), "render")
+	switch {
+	case !sheet && el.Tag == "link":
+		return "NonBlocking"
+	case !sheet && el.Tag != "script":
+		return ""
+	case sheet && (!p.matches(el) || hasWord(el.Get("rel"), "alternate")):
+		return "NonBlocking"
+	case parsed && (sheet || stopsParser(el)):
+		for n := el.Parent; n != nil; n = n.Parent {
+			if n.Tag == "body" {
+				return "InBodyParserBlocking"
+			}
+		}
+		return "Blocking"
+	case asked:
+		return "Blocking"
+	case sheet:
+		return "NonBlockingDynamic"
+	case parsed && el.HasAttr("async"):
+		return "PotentiallyBlocking"
+	}
+	return "NonBlocking"
 }
 
 // blocksPainting reports whether el, which the parser made, is a style sheet or a

@@ -533,7 +533,37 @@ public sealed class UITargetResult
     /// <summary>This process's column: windows_amd64 or windows_arm64.</summary>
     public static string Current =>
         "windows_" + (System.Runtime.InteropServices.RuntimeInformation.OSArchitecture == System.Runtime.InteropServices.Architecture.Arm64 ? "arm64" : "amd64");
+
+    /// <summary>Parses banquet_bar (or falls back to pages) into structured BanquetBarItem entries.</summary>
+    public IReadOnlyList<BanquetBarItem> BanquetItems()
+    {
+        var raw = List("banquet_bar");
+        if (raw.Count == 0)
+        {
+            raw = List("pages");
+        }
+        var items = new List<BanquetBarItem>(raw.Count);
+        foreach (string entry in raw)
+        {
+            int sep = entry.IndexOf(':');
+            if (sep > 0 && sep + 1 < entry.Length)
+            {
+                items.Add(new BanquetBarItem(entry[..sep].Trim(), entry[(sep + 1)..].Trim()));
+            }
+            else
+            {
+                string id = entry.Trim();
+                if (!string.IsNullOrEmpty(id))
+                {
+                    items.Add(new BanquetBarItem(id, id));
+                }
+            }
+        }
+        return items;
+    }
 }
+
+public sealed record BanquetBarItem(string Id, string Label);
 
 public sealed class FocusActionParams
 {

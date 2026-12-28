@@ -57,6 +57,7 @@
   const painted = ["paintTime", "presentationTime"], notShown = new Set(["element", "target", "node", "window"]);
   // navigationId is the number of the visit, which every entry has.
   const navigationId = 100 + Math.floor(Math.random() * 9901);
+  _int.__navigationId = () => navigationId;
   let rec = null; // of the Performance panel, see trace.go
   _int.__recorder?.((f) => { rec = f; });
   const recorded = (e) => {
@@ -599,8 +600,8 @@
   _int.__timePaint = (name, at) => add(PerformancePaintTiming, { name, entryType: "paint", startTime: presented(at), duration: 0, paintTime: at, presentationTime: presented(at) });
   // An entry has its element for as long as that is in the document.
   const about = (id, url, open, at) => {
-    const e = _int.__wrap(id), loadTime = url ? loaded(url, at) : 0, shows = presented(at);
-    return { id: e.id, url: url.startsWith("data:") ? url.slice(0, 100) : url, get element() { return e.isConnected && e.ownerDocument === g.document && g.document.defaultView ? e : null; },
+    const e = id ? _int.__wrap(id) : null, loadTime = url ? loaded(url, at) : 0, shows = presented(at);
+    return { id: e ? e.id : "", url: url.startsWith("data:") ? url.slice(0, 100) : url, get element() { return e && e.isConnected && e.ownerDocument === g.document && g.document.defaultView ? e : null; },
       loadTime, renderTime: open || !url ? shows : 0, startTime: open || !url ? shows : loadTime, duration: 0, paintTime: open || !url ? at : 0, presentationTime: open || !url ? shows : null };
   };
   const loaded = (url, at) => {

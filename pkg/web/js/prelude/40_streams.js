@@ -273,15 +273,33 @@
   const { readAll, copies, lock } = _int.__streams;
   // Incoming is a body that is still coming in.
   class Incoming {
-    constructor(id) { this.id = id; this.parts = []; this.done = false; this.error = null; this.wait = null; }
+    // held: the developer tools are told once all of it is read. sated is called then too.
+    constructor(id, held) { this.id = id; this.parts = []; this.done = this.began = false; this.error = this.wait = this.sated = null; this.held = !!held; }
     _wake() { const w = this.wait; if (w) { this.wait = null; w.resolve(); } }
     push(part) { this.parts.push(part); this._wake(); }
-    end(error) { if (this.done || this.error) return; if (error) this.error = error; else this.done = true; this._wake(); }
+    end(error) { if (this.done || this.error) return; if (error) { this.error = error; this._let(true); } else { this.done = true; this._read(); } this._wake(); }
+    // fail takes back what hasn't been read, also once all of it has come.
+    fail(error) {
+      if (this.error || this.done && this.began && !this.parts.length) return;
+      this.parts = [];
+      this.error = error;
+      this._let(true);
+      this._wake();
+    }
+    _read() { if (this.began && this.done && !this.parts.length) this._let(false); }
+    _let(canceled) {
+      const f = this.sated;
+      this.sated = null;
+      if (f) f();
+      if (this.held) { this.held = false; host("fetchRead", this.id, canceled); }
+    }
     // next is the next part, {text, size} or {bytes, size}, or null at the end.
     async next() {
+      this.began = true;
       while (!this.parts.length && !this.done && !this.error) await (this.wait = deferred()).promise;
       if (this.error) throw this.error;
       const p = this.parts.shift();
+      this._read();
       if (!p) return null;
       if (!this.done) host("fetchTook", this.id, p.size);
       return p;
@@ -312,6 +330,7 @@
     }
     drop() {
       this.parts = [];
+      this._let(true);
       if (this.done || this.error) return;
       const f = fetches.get(this.id);
       fetches.delete(this.id);
@@ -649,7 +668,8 @@
   };
   const finished = (id, p) => {
     fetches.delete(id);
-    if (p.cleanup) p.cleanup();
+    if (p.cleanup && p.net) { p.net.sated = p.cleanup; p.later(p.net); } // giving up takes back what is unread
+    else if (p.cleanup) p.cleanup();
     addResourceTiming(p.url, p.timing);
   };
   define(_int, "__fetchDone", (id, ok, status, finalURL, headersJSON, bodyOrErr, bodyB64, type, statusText, protocol, timing) => {
@@ -658,13 +678,18 @@
     if (!ok) { finished(id, p); p.reject(new TypeError(String(bodyOrErr || "Failed to fetch"))); return; }
     const body = partOf(bodyOrErr || "", bodyB64, 0);
     p.timing.size = body.bytes ? body.bytes.length : body.text.length;
-    answered(p, { ...body, type: "" }, status, finalURL, headersJSON, type, statusText, protocol, timing);
+    if (p.cleanup) {
+      p.net = new Incoming(id);
+      if (p.timing.size) p.net.push(body);
+      p.net.end();
+    }
+    answered(p, p.net ? { net: p.net, type: "" } : { ...body, type: "" }, status, finalURL, headersJSON, type, statusText, protocol, timing);
     finished(id, p);
   });
-  define(_int, "__fetchHead", (id, status, finalURL, headersJSON, type, statusText, protocol, timing) => {
+  define(_int, "__fetchHead", (id, status, finalURL, headersJSON, type, statusText, protocol, timing, held) => {
     const p = fetches.get(id);
     if (!p) return;
-    p.net = new Incoming(id);
+    p.net = new Incoming(id, held);
     answered(p, { net: p.net, type: "" }, status, finalURL, headersJSON, type, statusText, protocol, timing);
   });
   define(_int, "__fetchChunk", (id, text, b64, size) => {
@@ -757,11 +782,15 @@
     if (sig && sig.aborted) throw abortReasonOf(sig);
     return new Promise((resolve, reject) => {
       const id = nextFetch++;
-      let cleanup = null;
+      let cleanup = null, late = null;
       if (sig) {
         const onAbort = () => {
           const p = fetches.get(id);
-          if (!fetches.delete(id)) return;
+          if (!fetches.delete(id)) {
+            const net = late && late.deref();
+            if (net) net.fail(abortReasonOf(sig));
+            return;
+          }
           host("fetchAbort", id);
           reject(abortReasonOf(sig));
           if (p.net) p.net.end(abortReasonOf(sig));
@@ -769,7 +798,7 @@
         sig.addEventListener("abort", onAbort, { once: true });
         cleanup = () => sig.removeEventListener("abort", onAbort);
       }
-      fetches.set(id, { resolve, reject, cleanup, url, net: null, timing: { by: by === "track" ? "fetch" : by, start: performance.now(), responseStart: 0, size: 0, status: 0, type: "" } });
+      fetches.set(id, { resolve, reject, cleanup, later: (net) => { late = new WeakRef(net); }, url, net: null, timing: { by: by === "track" ? "fetch" : by, start: performance.now(), responseStart: 0, size: 0, status: 0, type: "" } });
       const binary = !!(body && body.bytes);
       const res = host("fetch", id, req.method, url, sending(req._r.headers),
         binary ? bytesToB64(body.bytes) : body ? body.text : "", binary, req.credentials, req.mode, req.redirect, req.cache, req.referrer, req.referrerPolicy, by === "beacon" ? by : req._r.priority, by, req.keepalive);
@@ -828,19 +857,52 @@
       define(this, "_sync", false);
       define(this, "_up", -1); // how long the body is that is on its way
       define(this, "_clock", null);
+      define(this, "_pace", null); // not null for the 50 ms after a progress event
+      define(this, "_late", null); // what that says
+      define(this, "_shown", false); // whether there was one in this state
     }
-    _state(n) { this._v.readyState = n; during("XHRReadyStateChange", this, () => _int.__dispatchTo(this, new Event("readystatechange"))); }
+    _state(n, late = null) {
+      this._v.readyState = n;
+      during("XHRReadyStateChange", this, () => {
+        if (n === 4) {
+          this._pace = this._late = null;
+          if (late) this._show(late);
+        }
+        this._shown = false;
+        if (this._v.readyState === n) _int.__dispatchTo(this, new Event("readystatechange"));
+      });
+    }
+    // _progress tells of p, but no more than once in 50 ms: the last one within that time
+    // comes at its end, or right before the end of the request (XMLHttpRequestProgressEventThrottle).
+    _progress(p) {
+      if (this._pace) { this._late = p; return; }
+      this._show(p);
+      this._rest();
+    }
+    _rest() {
+      if (this._v.readyState !== 3) return;
+      const pace = this._pace = {};
+      _int.__later(() => {
+        if (this._pace !== pace) return;
+        const p = this._late;
+        this._pace = this._late = null;
+        if (p) { this._show(p); if (!this._pace) this._rest(); }
+      }, 50);
+    }
+    _show(p) {
+      const n = this._v.readyState;
+      if (n === 3 && this._shown) during("XHRReadyStateChange", this, () => _int.__dispatchTo(this, new Event("readystatechange")));
+      if (this._v.readyState !== n) return;
+      this._shown = true;
+      _int.__dispatchTo(this, new ProgressEvent("progress", p));
+    }
     _reset() { this._v.status = 0; this._v.statusText = ""; this._v.responseURL = ""; this._res = null; this._respHeaders = new Headers(); this._exposed = null; }
     _end(type, p) {
-      const run = this._run;
-      if (type === "load" && p.loaded) {
-        _int.__dispatchTo(this, new ProgressEvent("progress", p));
-        if (this._run !== run) return;
-      }
       this._run = null;
       const up = this._up;
       this._up = -1;
-      this._state(4);
+      this._state(4, type === "load" ? this._late : null);
+      if (type === "load" && (this._v.readyState !== 4 || this._run)) return;
       if (up >= 0) for (const t of [type, "loadend"]) _int.__dispatchTo(this._v.upload, new ProgressEvent(t, none));
       if (type === "load") during("XHRLoad", this, () => _int.__dispatchTo(this, new ProgressEvent(type, p))); else _int.__dispatchTo(this, new ProgressEvent(type, p));
       _int.__dispatchTo(this, new ProgressEvent("loadend", p));
@@ -871,6 +933,7 @@
       this._req = { method: /^(delete|get|head|options|post|put)$/i.test(m) ? m.toUpperCase() : m, url: u.href, headers: new Headers(), blob: blobOf(u.href) }; // it may be revoked before send
       this._sync = !async;
       this._up = -1;
+      this._pace = this._late = null;
       this._reset();
       if (this._v.readyState !== 1) this._state(1);
     }
@@ -1005,7 +1068,7 @@
       };
       this._clock();
       // Only who listens before the start hears of the upload.
-      if (req._body && _int.__hears(this._v.upload)) this._up = bodyBytes(req._body).length;
+      if (req._body && _int.__listened(this._v.upload)) this._up = bodyBytes(req._body).length;
       _int.__dispatchTo(this, new ProgressEvent("loadstart", none));
       if (!mine()) return;
       if (this._up >= 0) {
@@ -1024,9 +1087,9 @@
           const charset = this._charset(resp);
           const length = resp.headers.has("content-encoding") ? 0 : Number(resp.headers.get("content-length")) || 0;
           const progress = () => ({ lengthComputable: length > 0 && loaded <= length, loaded, total: loaded <= length ? length : 0 });
-          let loaded = 0, dec = null, told = 0;
+          let loaded = 0, dec = null;
           const each = (part) => {
-            if (!mine()) return;
+            if (!mine() || !part.size) return;
             loaded += part.size;
             if (kind === "" || kind === "text") {
               // As strings for as long as they are; a decoder keeps the start of a split character.
@@ -1034,14 +1097,14 @@
               const text = dec ? dec.decode(bodyBytes(part), { stream: true }) : part.text;
               this._res = { text: this._res ? this._res.text + text : text.replace(/^\uFEFF/, "") };
             }
-            this._state(3);
-            if (mine() && performance.now() - told >= 50) { told = performance.now(); _int.__dispatchTo(this, new ProgressEvent("progress", progress())); }
+            if (this._v.readyState !== 3) this._state(3);
+            if (mine()) this._progress(progress());
           };
           const got = await take(resp, each);
           if (!mine()) return;
           const { res, size } = this._result(resp, got);
           this._res = res;
-          if (!loaded && size) { loaded = size; this._state(3); }
+          if (!loaded && size) { loaded = size; this._state(3); if (mine()) this._progress(progress()); }
           if (mine()) this._end("load", progress());
         } catch (_) {
           if (mine()) { this._reset(); this._end("error", none); }

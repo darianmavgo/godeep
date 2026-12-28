@@ -56,6 +56,7 @@ type Window struct {
 	Save    func(address string, data []byte, ask bool, done func(path string))
 	Append  func(address string, data []byte, done func())
 	SaveEnd func(address string)
+	Folders *Folders // nil: there are none for local overrides and the workspace
 }
 
 // MenuItem is an entry of a menu: an item, a checkbox, a separator or a subMenu.
@@ -81,6 +82,11 @@ type Frontend struct {
 	posted bool
 	prefs  map[string]string
 	wanted map[int]bool // of Key: a key's code and what is held with it
+
+	folders     map[string]*openFolder // by the name of their file system
+	lastFolder  int
+	watching    bool
+	foldersShut bool
 }
 
 // told is a call to the frontend: a method of its DevToolsAPI and the arguments, as JSON.
@@ -96,7 +102,7 @@ const hostScript = `(() => {
     zoomFactor: () => host("zoomFactor", ""),
     copyText: (t) => { host("copy", String(t)); },
     isHostedMode: () => false,
-    isolatedFileSystem: () => null,
+    isolatedFileSystem: (%s)(host),
     upgradeDraggedFileSystemPermissions() {},
     showContextMenuAtPoint: (x, y, items) => { host("menu", JSON.stringify({x, y, items})); },
   };
@@ -179,21 +185,10 @@ func platform() string {
 // not used: the frontend has one of its own, which knows only the frontend's files.
 // panel, such as "network", is the one to show; "": the last one.
 func Open(ctx context.Context, opt content.Options, t Target, win Window, panel string) (*Frontend, error) {
-	f := &Frontend{win: win, store: opt.Store, prefs: map[string]string{}}
-	if f.store != nil {
-		m, err := f.kept().Map(ctx)
-		if err != nil {
-			return nil, err
-		}
-		f.prefs = m
+	f, err := hosted(ctx, &opt, win)
+	if err != nil {
+		return nil, err
 	}
-	own := &fetch.Fetcher{Bundle: bundle, DisableCache: true}
-	if opt.Fetcher != nil {
-		own.SetMode(opt.Fetcher.Mode())
-	}
-	opt.Fetcher = own
-	opt.WallClock = true
-	opt.Prepare = f.prepare
 	if win.Live != nil {
 		opt.OnLive = func(*content.Page) func(func()) bool { return win.Live(f) }
 	}
@@ -213,9 +208,45 @@ func Open(ctx context.Context, opt content.Options, t Target, win Window, panel 
 	return f, nil
 }
 
+// hosted makes opt that of a page of the frontend, which has win around it.
+func hosted(ctx context.Context, opt *content.Options, win Window) (*Frontend, error) {
+	f := &Frontend{win: win, store: opt.Store, prefs: map[string]string{}}
+	if f.store != nil {
+		m, err := f.kept().Map(ctx)
+		if err != nil {
+			return nil, err
+		}
+		f.prefs = m
+	}
+	own := &fetch.Fetcher{Bundle: bundle, DisableCache: true}
+	if opt.Fetcher != nil {
+		own.SetMode(opt.Fetcher.Mode())
+	}
+	opt.Fetcher = own
+	opt.WallClock = true
+	opt.Prepare = f.prepare
+	return f, nil
+}
+
+// TraceApp is the page in which the Performance panel shows a recording that was saved with
+// its scripts. The panel opens a window for it (content.WindowOpen), and gives it the
+// recording by postMessage.
+const TraceApp = Address + "trace_app.html"
+
+// HostTrace makes opt that of a window that the tools have opened for TraceApp: it has the
+// files of the frontend, and is connected to no page. The content.Referral of the window
+// must have the origin of Address: no other page may open one.
+func HostTrace(ctx context.Context, opt *content.Options, win Window) (*Frontend, error) {
+	return hosted(ctx, opt, win)
+}
+
 // Close ends the session and the page. Call it where the page may be used.
 func (f *Frontend) Close() error {
+	if f.Session == nil {
+		return f.Page.Close()
+	}
 	f.Session.Close()
+	f.closeFolders()
 	return f.Page.Close()
 }
 
@@ -266,7 +297,7 @@ func (f *Frontend) prepare(p *content.Page) error {
 	if err := p.Runtime.Register("__devtoolsHost", f.called); err != nil {
 		return err
 	}
-	if err := p.Runtime.Eval(fmt.Sprintf(hostScript, platform(), RoomTop), "devtools-host"); err != nil {
+	if err := p.Runtime.Eval(fmt.Sprintf(hostScript, platform(), fileScript, RoomTop), "devtools-host"); err != nil {
 		return err
 	}
 	src, ok := File("devtools_compatibility.js")
@@ -334,6 +365,8 @@ func (f *Frontend) called(a []any) (any, error) {
 		if f.win.Copy != nil {
 			f.win.Copy(text)
 		}
+	case "file":
+		return f.fileCall(text), nil
 	case "zoomFactor":
 		if f.win.ZoomFactor == nil {
 			return 1.0, nil
@@ -401,6 +434,12 @@ func (f *Frontend) message(method string, params []json.RawMessage) (answer any,
 		}
 		return b
 	}
+	num := func(i int) (n int) {
+		if i < len(params) {
+			_ = json.Unmarshal(params[i], &n)
+		}
+		return n
+	}
 	call := func(fn func()) {
 		if fn != nil {
 			fn()
@@ -408,7 +447,9 @@ func (f *Frontend) message(method string, params []json.RawMessage) (answer any,
 	}
 	switch method {
 	case "dispatchProtocolMessage":
-		f.Session.Receive([]byte(str(0)))
+		if f.Session != nil {
+			f.Session.Receive([]byte(str(0)))
+		}
 	case "loadCompleted":
 		call(f.win.Loaded)
 	case "bringToFront":
@@ -474,14 +515,22 @@ func (f *Frontend) message(method string, params []json.RawMessage) (answer any,
 		return map[string]any{"isSyncActive": false, "arePreferencesSynced": false}, true
 	case "getHostConfig":
 		// Of Chromium's themes Gomium has the default one, and that for incognito windows.
-		return map[string]any{"channel": "stable", "isOffTheRecord": f.win.OffRecord, "userColorSource": "baseline-default",
+		return map[string]any{"isOffTheRecord": f.win.OffRecord, "userColorSource": "baseline-default",
 			"devToolsAdsPanel": map[string]any{"enabled": true}, "deviceBoundSessionsDebugging": map[string]any{"enabled": true},
 			"devToolsEnableDurableMessages":      map[string]any{"enabled": true},
 			"devToolsAnimationStylesInStylesTab": map[string]any{"enabled": true}, "devToolsSourceMapScopesInSourcesPanel": map[string]any{"enabled": true},
 			"devToolsFlexibleLayout": map[string]any{"verticalDrawerEnabled": true}, "devToolsJpegXlImageFormat": map[string]any{"enabled": true},
 			"devToolsComments": map[string]any{"enabled": true}, "caretBlinkInterval": 530}, true
 	case "requestFileSystems":
-		f.tell("fileSystemsLoaded", []any{})
+		f.loadFolders()
+	case "addFileSystem":
+		f.addFolder(str(0))
+	case "removeFileSystem":
+		f.removeFolder(str(0))
+	case "indexPath":
+		f.index(num(0), str(1), str(2))
+	case "searchInPath":
+		f.search(num(0), str(1), str(2))
 	case "loadNetworkResource":
 		return f.resource(str(0)), true
 	case "save":

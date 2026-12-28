@@ -373,7 +373,10 @@ func innermost(i *ignition.DebugInfo, at int) *ignition.DebugInfo {
 	i.Prepare()
 	for _, k := range i.Kids() {
 		if k.To > k.Start && k.Start <= at && at < k.To {
-			return innermost(k, at)
+			if x := innermost(k, at); x != k || !k.Part() {
+				return x
+			}
+			break // V8 has one function for a static block and the class's other fields
 		}
 	}
 	return i
@@ -402,6 +405,9 @@ func breakable(i *ignition.DebugInfo, at int) int {
 			return b.At
 		}
 	}
+	if len(l) == 0 && i.Part() {
+		return -1
+	}
 	if len(l) == 0 {
 		return i.From
 	}
@@ -420,17 +426,22 @@ func within(i *ignition.DebugInfo, from, to int) (l []*ignition.DebugInfo) {
 	return l
 }
 
-// closest is FindClosestSharedFunctionInfoFromPosition.
-func closest(i *ignition.DebugInfo, at int) *ignition.DebugInfo {
-	best := breakable(i, at)
-	if best == at {
-		return i
-	}
+// closest is FindClosestSharedFunctionInfoFromPosition: any function of the script
+// (top) may have the place, also one around i.
+func closest(top, i *ignition.DebugInfo, at int) *ignition.DebugInfo {
+	best, found := breakable(i, at), i
 	if best < at {
-		best = i.To
+		best = i.To + 1
 	}
-	found := i
-	for _, k := range within(i, at, best)[1:] {
+	for _, k := range i.Kids() {
+		if b := breakable(k, at); k.Part() && b >= at && b < best {
+			best, found = b, k
+		}
+	}
+	if best == at {
+		return found
+	}
+	for _, k := range within(top, at, best) {
 		if b := breakable(k, at); b >= at && b < best {
 			best, found = b, k
 		}
@@ -449,7 +460,7 @@ func (d *Debugger) SetBreakpoint(s *Script, p Spot, condition string) *Breakpoin
 	if !ok || i == nil {
 		return nil
 	}
-	i = closest(innermost(i, at), at)
+	i = closest(i, innermost(i, at), at)
 	return d.set(s, i, breakable(i, at), condition)
 }
 

@@ -8,6 +8,7 @@ import (
 
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
+	"godeep/pkg/web/layout"
 )
 
 // ComputedStyle is what getComputedStyle says of a property of n: "" if n is
@@ -53,6 +54,9 @@ func (p *Page) computedStyle(n *dom.Node, prop string, laid bool) string {
 	if v, ok := css.ComputedShorthand(name, func(one string) string { return p.computedStyle(n, one, laid) }); ok {
 		return v
 	}
+	if strings.HasPrefix(name, "border-") && strings.HasSuffix(name, "-radius") && n.Tag == "input" && st.Appearance != "none" && layout.FieldType(n) == "radio" {
+		return "50%" // whatever its style says (LayoutTheme::AdjustRadioStyle)
+	}
 	if !laid {
 		name = css.PhysicalName(name, st.RTL)
 		return p.wholeURLs(p.styler.Unlaid(n, st, name))
@@ -64,6 +68,11 @@ func (p *Page) computedStyle(n *dom.Node, prop string, laid bool) string {
 		strings.HasPrefix(name, "margin") || strings.HasPrefix(name, "padding") {
 		if b := p.boxIndex().Box(n); b != nil {
 			used = &css.Used{W: b.W, H: b.H, Pad: b.Pad, Border: b.BorderW, Margin: b.Margin}
+			if up := p.boxIndex().Box(n.Parent); up != nil && up.Legend == b { // the layout has raised it by them
+				for _, i := range []int{0, 2} {
+					used.Margin[i], _ = css.Resolve(st.Margin[i], st.FontSize, up.ContentW)
+				}
+			}
 		}
 	}
 	if used == nil && (name == "width" || name == "height" || strings.HasSuffix(name, "e-size") || strings.HasSuffix(name, "k-size") || strings.HasSuffix(name, "-origin")) &&

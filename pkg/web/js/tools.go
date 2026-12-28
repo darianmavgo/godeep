@@ -1,6 +1,7 @@
 package js
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"strconv"
@@ -192,6 +193,11 @@ func (r *Runtime) initSaid() {
 		}
 	}
 	r.v8iso.OnBreakIterator = func() { deprecated("IntlV8BreakIterator") }
+	r.v8iso.OnSharedMemory = func() {
+		if r.OnSharing != nil && r.mute == 0 && r.shares == nil {
+			r.OnSharing(false)
+		}
+	}
 	r.v8iso.RegisterHostFunc("__deprecated", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		if len(a) > 0 {
 			deprecated(a[0].ToString())
@@ -328,13 +334,14 @@ func (r *Runtime) URLOf(s *v8.Script) string {
 
 // AddressOf is where s came from, whatever a comment in it says.
 func (r *Runtime) AddressOf(s *v8.Script) string {
-	if strings.HasPrefix(s.Name, "inline-") {
+	name := cmp.Or(s.From, s.Name)
+	if strings.HasPrefix(name, "inline-") || strings.HasPrefix(name, "script#") {
 		return r.DocumentURL
 	}
-	if strings.HasPrefix(s.Name, "data:") {
+	if strings.HasPrefix(name, "data:") {
 		return ""
 	}
-	return s.Name
+	return name
 }
 
 // Do runs fn as a task of the page, with a context for the scripts in it, and what

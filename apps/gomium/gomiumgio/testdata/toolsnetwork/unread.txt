@@ -1,0 +1,137 @@
+== list
+use GET 200 text/html document 1267 
+one.json?q=a%20b&q=2&empty GET 200 application/json fetch 32 
+post POST 200 application/json fetch 12 
+form POST 200 application/json fetch 12 
+put PUT 200 application/json fetch 12 
+cookies GET 200 text/plain fetch 18 
+cookies?again GET 200 text/plain fetch 18 
+moved GET 302 text/html fetch 0 
+one.json GET 200 application/json fetch 32 
+missing GET 404 text/plain fetch 19 
+binary GET 200 application/octet-stream fetch 9 
+page.html GET 200 text/html fetch 48 
+data.xml GET 200 application/xml fetch 24 
+broken.json GET 200 application/json fetch 5 
+jsonp.js GET 200 text/javascript fetch 30 
+latin GET 200 text/plain fetch 4 
+picture.svg GET 200 image/svg+xml fetch 69 
+picture.png GET 200 image/png image 72 
+picture.svg?image GET 200 image/svg+xml image 69 
+events GET 200 text/event-stream eventsource 70 
+frame GET 200 text/html document 79 
+in-frame.txt GET 200 text/plain fetch 18 
+== unread
+1: never read
+2: never read, nothing in it
+3: never read, 204
+4: never read, 404
+5: HEAD
+6: read
+7: all of it is read, but not the end
+8: canceled
+9: a copy is read
+10: no-cors
+11: XMLHttpRequest
+12: given up after the head
+13: body looked at
+14: much, never read
+15: keepalive
+16: never read, may be kept
+17: never read, 404, may be kept
+18: never read, 404, much
+19: never read, 500
+20: never read, 299
+21: never read, may be kept, much
+22: not held
+23: given up later, then read: AbortError
+24: given up later, then read, may be kept: AbortError
+25: read, given up later: abc
+26: given up later, a copy is read: AbortError
+27: given up later, body used: false,false,AbortError signal is aborted without reason,true
+1     200 3
+2 true    200 0
+3 true    204 0
+4     404 3
+5 true    200 0
+6 true    200 3
+7 true    200 3
+8 true true true net::ERR_ABORTED 200 3
+9 true    200 3
+10     200 3
+11 true    200 3
+12 true true true net::ERR_ABORTED 200 3
+13     200 3
+14     200 1000000
+15     200 3
+16 true    200 3
+17 true    404 3
+18     404 1000000
+19     500 3
+20     299 3
+21 true    200 1000000
+22     200 3
+23 true true true net::ERR_ABORTED 200 3
+24 true    200 3
+25 true    200 3
+26 true    200 3
+27 true true true net::ERR_ABORTED 200 3
+--- read after all: keep1, keep8, keep14
+1 true    200 3
+2 true    200 0
+3 true    204 0
+4     404 3
+5 true    200 0
+6 true    200 3
+7 true    200 3
+8 true true true net::ERR_ABORTED 200 3
+9 true    200 3
+10     200 3
+11 true    200 3
+12 true true true net::ERR_ABORTED 200 3
+13 true    200 3
+14     200 1000000
+15     200 3
+16 true    200 3
+17 true    404 3
+18     404 1000000
+19     500 3
+20     299 3
+21 true    200 1000000
+22     200 3
+23 true true true net::ERR_ABORTED 200 3
+24 true    200 3
+25 true    200 3
+26 true    200 3
+27 true true true net::ERR_ABORTED 200 3
+--- after a garbage collection
+1 true    200 3
+2 true    200 0
+3 true    204 0
+4     404 3
+5 true    200 0
+6 true    200 3
+7 true    200 3
+8 true true true net::ERR_ABORTED 200 3
+9 true    200 3
+10     200 3
+11 true    200 3
+12 true true true net::ERR_ABORTED 200 3
+13 true    200 3
+14     200 1000000
+15     200 3
+16 true    200 3
+17 true    404 3
+18     404 1000000
+19     500 3
+20     299 3
+21 true    200 1000000
+22     200 3
+23 true true true net::ERR_ABORTED 200 3
+24 true    200 3
+25 true    200 3
+26 true    200 3
+27 true true true net::ERR_ABORTED 200 3
+== file old.txt
+here before all
+

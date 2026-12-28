@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
@@ -88,6 +89,9 @@ func (s *sheetFetch) importFetch(im css.Import) *sheetFetch {
 	}
 	if s.from.by != nil { // Chromium doesn't look for the rule's place either
 		f.by = &fetch.Initiator{Type: "parser", URL: s.from.by.URL, Line: 1, Col: 1, Blocks: s.from.by.Blocks}
+		if isNonScreenMedia(im.Media) {
+			f.by.Blocks = "NonBlocking"
+		}
 	}
 	if f.sheetAt = s.from.sheetAt; !s.inline {
 		f.sheetAt = place{file: base.String(), line: 1, col: 1}
@@ -110,9 +114,16 @@ func (s *sheetFetch) importFetch(im css.Import) *sheetFetch {
 // fetchSheetImports downloads what s, whose text is there, imports. It runs on any goroutine.
 func (p *Page) fetchSheetImports(ctx context.Context, s *sheetFetch) {
 	head, _ := css.ImportHead(s.text)
+	places := css.ImportPlaces(s.text)
 	for _, r := range head {
 		if im, ok := css.ParseImport(r); ok {
-			s.imports = append(s.imports, s.importFetch(im))
+			c := s.importFetch(im)
+			if n := len(s.imports); c != nil && !s.inline && n < len(places) {
+				before := s.text[:places[n]]
+				line := before[strings.LastIndexByte(before, '\n')+1:]
+				c.from.sheetRule = [2]int{strings.Count(before, "\n") + 1, len(utf16.Encode([]rune(line))) + 1}
+			}
+			s.imports = append(s.imports, c)
 		}
 	}
 	var get []*sheetFetch

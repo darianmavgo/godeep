@@ -318,6 +318,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, load, done func()) {
 		}
 		if !p.ownFrame(n, src) {
 			p.shutFrame(n)
+			p.tellLife(n, "DOMContentLoaded", "load")
 		}
 		load()
 		done()
@@ -396,6 +397,9 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, load, done func()) {
 func (p *Page) showFrame(n *dom.Node, f *frame, sub *Page) {
 	f.page, f.live = sub, sub
 	sub.shownBy = shownBy{p, n}
+	for _, s := range sub.Life() { // until now it was on its own
+		p.tellLife(n, s.Name)
+	}
 	if sub.inspected != nil {
 		sub.inspected.shows(p, sub)
 	}
@@ -418,6 +422,7 @@ func (p *Page) showFrame(n *dom.Node, f *frame, sub *Page) {
 		_, _ = p.Runtime.Call("__restFrame", p.JSDOM.ID(n)) // connected once a script wants more
 	}
 	sub.SetHidden(p.hidden) // which may have changed since it began to load
+	sub.SetFocused(!p.unfocused)
 	sub.setUnshown(p.isUnshown(n))
 	sub.engineCame()
 	sub.setAway(p.frameAway(n))
@@ -431,9 +436,6 @@ func (p *Page) showFrame(n *dom.Node, f *frame, sub *Page) {
 		}
 	}
 	f.early = nil
-	if sub.Doc != nil && sub.URL != aboutBlank && sub.Doc.LineQuirks() {
-		sub.addIssue(Issue{Quirks: sub.Doc})
-	}
 	if f.heard {
 		p.Runtime.After(0, f.tellLoad)
 	}
@@ -559,6 +561,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		insecure:       !p.secure || !src.secure(),
 		Window:         win,
 		Hidden:         p.hidden,
+		Unfocused:      p.unfocused,
 		quiet:          p.quietAway(n, f),
 		away:           p.frameAway(n),
 		unshownFrame:   p.isUnshown(n),

@@ -24,6 +24,7 @@ type Source struct {
 	Rules  []*SourceRule
 	Origin Origin
 	Scope  *dom.Node // the shadow root that it is in, or nil
+	Wrong  []WrongRule
 	in     []Around
 }
 
@@ -308,6 +309,8 @@ type sourceReader struct {
 	s     string
 	i     int
 	sheet *Source
+
+	imported, begun bool // there was an @import; or a rule that none comes after
 }
 
 // comment is where the comment at i ends, or i if none starts there.
@@ -380,8 +383,6 @@ func (r *sourceReader) rules(up *SourceRule, to int) {
 		switch {
 		case r.s[r.i] == '@':
 			r.at(up, to)
-		case r.s[r.i] == '}' || r.s[r.i] == ';':
-			r.i++
 		case strings.HasPrefix(r.s[r.i:], "<!--"):
 			r.i += 4
 		case strings.HasPrefix(r.s[r.i:], "-->"):
@@ -413,6 +414,7 @@ func (r *sourceReader) style(up *SourceRule, open, to int) {
 	r.i = min(end+1, to)
 	if good {
 		up.Rules = append(up.Rules, k)
+		r.begun = r.begun || up.Kind == ""
 	}
 }
 
@@ -472,6 +474,16 @@ func (r *sourceReader) at(up *SourceRule, to int) {
 		if name == "layer" {
 			k.Kind = "layer-order"
 		}
+		switch {
+		case name == "import" && (r.begun || up.Kind != ""):
+			r.wrong(WrongRule{Import: true, At: r.written(k.Head)})
+		case name == "import":
+			r.imported = true
+		case name == "property":
+			r.wrong(WrongRule{Of: "name", At: open})
+		case name == "namespace" || name == "layer" && r.imported:
+			r.begun = true
+		}
 		if name == "import" && k.Head.From < k.Head.To { // Chromium counts from behind the address
 			at := k.Head.From
 			switch r.s[at] {
@@ -494,7 +506,7 @@ func (r *sourceReader) at(up *SourceRule, to int) {
 	r.i = open + 1
 	inStyle := name == "scope"
 	for u := up; u != nil; u = u.Up {
-		inStyle = inStyle || u.Kind == "style" || u.Kind == "scope"
+		inStyle = inStyle || u.Kind == "style" || u.Kind == "scope" || u.Kind == "function"
 	}
 	known := true
 	switch name {
@@ -510,15 +522,52 @@ func (r *sourceReader) at(up *SourceRule, to int) {
 		r.body(k)
 		if name == "property" {
 			_, _, known = parseProperty(stripComments(k.Head.Of(r.s)), stripComments(k.Body.Of(r.s)))
+			r.wrongProperty(k)
 		}
-	case "font-feature-values", "view-transition", "function", "namespace":
+	case "function":
+		r.body(k)
+	case "font-feature-values":
+		r.features(k)
+	case "view-transition", "namespace":
 	default:
 		known = false
 	}
 	if known {
 		up.Rules = append(up.Rules, k)
+		r.begun = r.begun || up.Kind == ""
 	}
 	r.i = min(end+1, to)
+}
+
+// features reads the parts of a @font-feature-values rule: rules of the kind
+// "font-feature" with the name of the feature as the Head.
+func (r *sourceReader) features(k *SourceRule) {
+	for to := k.Body.To; r.i < to; {
+		if r.blank(to); r.i >= to {
+			return
+		}
+		open := r.find(r.i, to, "{;")
+		if r.s[r.i] != '@' || open == to || r.s[open] == ';' {
+			r.i = min(open+1, to)
+			continue
+		}
+		_, n := ident(r.s[r.i+1:])
+		part := &SourceRule{Kind: "font-feature", Up: k, Sheet: r.sheet, Head: Span{r.i + 1, r.i + 1 + n}}
+		part.Body = Span{open + 1, r.find(open+1, to, "}")}
+		r.i = open + 1
+		r.body(part)
+		k.Rules = append(k.Rules, part)
+		r.i = min(part.Body.To+1, to)
+	}
+}
+
+func (r *SourceRule) inFunction() bool {
+	for ; r != nil; r = r.Up {
+		if r.Kind == "function" {
+			return true
+		}
+	}
+	return false
 }
 
 // body reads declarations, with rules among them, up to the end of k.Body.
@@ -527,11 +576,14 @@ func (r *sourceReader) body(k *SourceRule) {
 	r.i = max(r.i, k.Body.From)
 	k.Decls = k.Body
 	var props []SourceProp // since the last rule
-	group := k.Kind != "style" && slices.Contains([]string{"media", "supports", "container", "layer", "scope", "starting-style"}, k.Kind)
+	group := slices.Contains([]string{"media", "supports", "container", "layer", "scope", "starting-style", "function"}, k.Kind)
+	inFunction := k.inFunction()
+	// Chromium's tools show bare declarations also where none of them counts.
+	all := !inFunction && (k.Kind == "style" || k.Up != nil && k.Up.Kind == "style")
 	flush := func() {
 		if len(k.Rules) == 0 && !group {
 			k.Props = props
-		} else if slices.ContainsFunc(props, func(p SourceProp) bool { return p.OK && !p.Off }) {
+		} else if all && len(props) > 0 || slices.ContainsFunc(props, func(p SourceProp) bool { return p.OK && !p.Off }) {
 			at := Span{props[0].At.From, props[len(props)-1].At.To}
 			k.Rules = append(k.Rules, &SourceRule{Kind: "style", Up: k, Sheet: k.Sheet, Head: Span{at.From, at.From}, Body: at, Decls: at, Props: props})
 		}
@@ -569,7 +621,7 @@ func (r *sourceReader) body(k *SourceRule) {
 		}
 		end := r.find(r.i, to, ";")
 		if p, ok := r.declaration(r.i, end); ok {
-			p.OK = p.OK || k.Kind != "style" && k.Kind != "keyframe" && !group && k.Kind != "position-try"
+			p.OK = p.OK || inFunction && strings.EqualFold(p.Name, "result") || k.Kind != "style" && k.Kind != "keyframe" && !group && k.Kind != "position-try"
 			if p.At.To = end; end < to {
 				p.At.To++
 			}
@@ -589,8 +641,10 @@ func (r *sourceReader) declaration(from, to int) (p SourceProp, ok bool) {
 		return p, false
 	}
 	p = SourceProp{Name: strings.TrimSpace(r.s[from:colon]), Value: strings.TrimSpace(r.s[colon+1 : to]), At: Span{from, to}}
-	name, n := ident(strings.TrimSpace(stripComments(p.Name)))
-	if n == 0 || name == "" {
+	p.Value = strings.TrimSuffix(p.Value, ";") // in a comment without an end
+	bare := strings.TrimSpace(stripComments(p.Name))
+	name, n := ident(bare)
+	if n != len(bare) || name == "" {
 		return p, false
 	}
 	val := strings.TrimSpace(stripComments(p.Value))
