@@ -150,10 +150,11 @@ func (g *gomium) Do(fn func()) {
 }
 
 func (g *gomium) NewProfile() (*devtools.Profile, error) {
-	p := &devtools.Profile{Windows: content.NewWindows(nil), Bus: content.NewBroadcastBus(), Fetcher: fetcher(g.t)}
+	windows := content.NewWindows(nil)
+	p := &devtools.Profile{Windows: windows, Bus: content.NewBroadcastBus(), Fetcher: fetcher(g.t)}
 	p.Bus.Outlive(g.t.Context(), func(fn func(context.Context)) { g.workers.Go(func() { fn(g.t.Context()) }) })
-	p.Windows.AllowPopups = true
-	p.Windows.Shares(p.Bus)
+	windows.AllowPopups = true
+	windows.Shares(p.Bus)
 	g.profiles = append(g.profiles, p)
 	return p, nil
 }
@@ -169,7 +170,7 @@ func (g *gomium) EndProfile(p *devtools.Profile) {
 }
 
 func (g *gomium) Open(p *devtools.Profile, wish devtools.TabWish) (*content.Window, error) {
-	b := g.tab(p, p.Windows.New())
+	b := g.tab(p, p.Windows.(*content.Windows).New())
 	if wish.Width > 0 && wish.Height > 0 {
 		b.width, b.height = float64(wish.Width), float64(wish.Height)
 	}
@@ -207,7 +208,7 @@ func (g *gomium) shut(w *content.Window) {
 // asked does what the scripts and the clients want of the tabs.
 func (g *gomium) asked() {
 	for _, p := range g.profiles {
-		for _, a := range p.Windows.Take() {
+		for _, a := range p.Windows.(*content.Windows).Take() {
 			b := g.tabs[a.Window]
 			switch {
 			case a.Do == content.WindowOpen:
