@@ -257,6 +257,13 @@ func (in *input) mouseAs(c *Call, pointer string) (any, error) {
 		p.Held.Still = a.Type != "mouseMoved" && a.Type != "mouseWheel"
 		p.Held.Again = a.Type == "mouseMoved"
 		defer func() { p.PointerType, p.Held.Still, p.Held.Again = "", false, false }()
+		// What is shown over the page hears of the mouse first, as that of a person.
+		over := in.s.Overlay()
+		if a.Type == "mouseMoved" && over.MouseMove(a.X, a.Y, held) ||
+			a.Type == "mousePressed" && over.MouseDown(a.X, a.Y, held) ||
+			a.Type == "mouseReleased" && over.MouseUp(a.X, a.Y) {
+			return res
+		}
 		switch a.Type {
 		case "mouseMoved":
 			res.Changed = p.MouseMove(x, y)
@@ -420,6 +427,9 @@ func (in *input) key(c *Call) (any, error) {
 	return in.act(c, held, func(p *content.Page, focused *dom.Node) content.ClickResult {
 		if p.Dragging() {
 			return content.ClickResult{} // the page hears of no input then, and only the person gives up a drag this way
+		}
+		if name == "Escape" && a.Type != "keyUp" {
+			in.s.Overlay().Escape()
 		}
 		p.Happens(timeOf(a.Timestamp))
 		defer p.Happens(time.Time{})

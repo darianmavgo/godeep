@@ -8,6 +8,7 @@ import (
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/forms"
+	"godeep/pkg/web/js"
 )
 
 // The smaller commands of DOM.
@@ -29,6 +30,10 @@ func top(doc *dom.Node) (l []*dom.Node) {
 func (t *Nodes) topNow() (l []*dom.Node) {
 	for _, doc := range t.documents() {
 		for _, n := range top(doc) {
+			if n.Parent != nil && n.Parent.ShadowRoot != nil && n.AssignedSlot() == nil {
+				l = append(l, n) // it isn't shown, and so has no backdrop
+				continue
+			}
 			for _, part := range t.pseudos(n) {
 				if part.Tag == "::backdrop" {
 					l = append(l, part)
@@ -118,6 +123,11 @@ func (d *tree) byStyle(c *Call) (any, error) {
 	if n == nil {
 		return nil, errNoNode
 	}
+	for _, s := range in.Styles {
+		if !js.KnownProperty(s.Name) {
+			return nil, invalid("Invalid CSS property name")
+		}
+	}
 	ids := []int{}
 	var walk func(n *dom.Node)
 	walk = func(n *dom.Node) {
@@ -156,7 +166,7 @@ func (d *tree) related(c *Call) (any, error) {
 	}
 	id := 0
 	if n.Type == dom.TypeElement {
-		v, err := d.t.do(n, "related", in.Relation)
+		v, err := d.t.do(n, "related", append([]any{in.Relation}, hostsOf(n)...)...)
 		if err != nil {
 			return nil, err
 		}

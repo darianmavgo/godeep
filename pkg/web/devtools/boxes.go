@@ -68,6 +68,11 @@ func (d *tree) boxModel(c *Call) (any, error) {
 		q := l[0]
 		return map[string]any{"model": map[string]any{"content": q, "padding": q, "border": q, "margin": q, "width": math.Round(w), "height": math.Round(h)}}, nil
 	}
+	if q, ok := d.t.drawn(n); ok {
+		x0, y0, x1, y1 := boundsOf([]quad{q})
+		w, h := math.Ceil(x1)-math.Floor(x0), math.Ceil(y1)-math.Floor(y0)
+		return map[string]any{"model": map[string]any{"content": q, "padding": q, "border": q, "margin": q, "width": w, "height": h}}, nil
+	}
 	q, ok := d.t.Quads(n)
 	if !ok {
 		return nil, errors.New("Could not compute box model.")
@@ -102,6 +107,9 @@ func (d *tree) contentQuads(c *Call) (any, error) {
 	if l, _, _, _, _ := d.t.wordQuads(n); l != nil {
 		return map[string]any{"quads": l}, nil
 	}
+	if q, ok := d.t.drawn(n); ok {
+		return map[string]any{"quads": []quad{q}}, nil
+	}
 	l := []quad{}
 	if p := d.t.Page(n); p != nil {
 		l = append(l, p.ContentQuads(n)...)
@@ -114,16 +122,43 @@ func (d *tree) contentQuads(c *Call) (any, error) {
 	return map[string]any{"quads": l}, nil
 }
 
+// drawn is where the part n of a drawing is shown in the tab's window. ok is false if n
+// is something else.
+func (t *Nodes) drawn(n *dom.Node) (q quad, ok bool) {
+	p := t.Page(n)
+	if p == nil || n.NS != "svg" {
+		return q, false
+	}
+	if _, q, ok = p.DrawnQuad(n); ok {
+		t.out(p, &q)
+	}
+	return q, ok
+}
+
+// boundsOf is the rectangle around l.
+func boundsOf(l []quad) (x0, y0, x1, y1 float64) {
+	x0, y0, x1, y1 = math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
+	for _, q := range l {
+		for i := 0; i < len(q); i += 2 {
+			x0, y0, x1, y1 = min(x0, q[i]), min(y0, q[i+1]), max(x1, q[i]), max(y1, q[i+1])
+		}
+	}
+	return
+}
+
 func (d *tree) atPoint(c *Call) (any, error) {
 	var in struct {
 		X, Y int
+		All  bool `json:"ignorePointerEventsNone"`
 	}
 	if err := c.Bind(&in); err != nil {
 		return nil, err
 	}
 	var n *dom.Node
 	if c.Page != nil && c.Page.InView(float64(in.X), float64(in.Y)) {
-		n = c.Page.NodeAt(float64(in.X), float64(in.Y))
+		if n = c.Page.NodeAt(float64(in.X), float64(in.Y)); in.All {
+			n = c.Page.AnyNodeAt(float64(in.X), float64(in.Y))
+		}
 	}
 	for n != nil && n.Type == dom.TypeText {
 		n = n.Up()
@@ -139,24 +174,56 @@ func (d *tree) atPoint(c *Call) (any, error) {
 }
 
 func (d *tree) scrollTo(c *Call) (any, error) {
-	n, err := d.named(c)
+	var in struct {
+		NodeRef
+		Rect *struct{ X, Y, Width, Height float64 } `json:"rect"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	n, err := d.t.Find(in.NodeRef)
 	if err != nil {
 		return nil, err
 	}
 	p := d.t.Page(n)
-	if p == nil {
+	if p == nil || n.ShadowRootNode().Type != dom.TypeDocument {
 		return nil, errors.New("Node is detached from document")
 	}
-	if _, ok := p.QuadsOf(n); !ok {
-		return nil, errors.New("Node does not have a layout object")
+	laid := func(n *dom.Node) bool {
+		if _, ok := p.QuadsOf(n); ok {
+			return true
+		}
+		_, ok := d.t.drawn(n)
+		return ok
 	}
-	for n != nil && n.Type != dom.TypeElement {
-		n = n.Up()
+	if !laid(n) {
+		// What is shown in its place, if anything is.
+		var first func(n *dom.Node) *dom.Node
+		first = func(n *dom.Node) *dom.Node {
+			for _, c := range n.ShownChildren() {
+				if laid(c) {
+					return c
+				}
+				if st := p.Styles[c]; st != nil && st.Display == "contents" {
+					if in := first(c); in != nil {
+						return in
+					}
+				}
+			}
+			return nil
+		}
+		if n = first(n); n == nil {
+			return nil, errors.New("Node does not have a layout object")
+		}
 	}
-	if n == nil {
+	if n.Type != dom.TypeElement && n.Type != dom.TypeText {
 		return nil, nil
 	}
-	_, err = d.t.do(n, "show")
+	if in.Rect == nil {
+		_, err = d.t.do(n, "show")
+	} else {
+		_, err = d.t.do(n, "show", in.Rect.X, in.Rect.Y, in.Rect.Width, in.Rect.Height)
+	}
 	return nil, err
 }
 

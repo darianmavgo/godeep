@@ -1,0 +1,639 @@
+=== DOM.getDocument {"depth": -1}
+{
+ "result": {
+  "root": {
+   "backendNodeId": "B1",
+   "baseURL": "SITE/",
+   "childNodeCount": 2,
+   "children": [
+    {
+     "backendNodeId": "B2",
+     "localName": "",
+     "nodeId": 2,
+     "nodeName": "html",
+     "nodeType": 10,
+     "nodeValue": "",
+     "parentId": 1,
+     "publicId": "",
+     "systemId": ""
+    },
+    {
+     "attributes": [],
+     "backendNodeId": "B3",
+     "childNodeCount": 2,
+     "children": [
+      {
+       "attributes": [],
+       "backendNodeId": "B4",
+       "childNodeCount": 1,
+       "children": [
+        {
+         "attributes": [],
+         "backendNodeId": "B5",
+         "childNodeCount": 1,
+         "children": [
+          {
+           "backendNodeId": "B6",
+           "localName": "",
+           "nodeId": 6,
+           "nodeName": "#text",
+           "nodeType": 3,
+           "nodeValue": "body { margin: 0; font: 16px/20px Ahem, monospace } #turned { transform: rotate(90deg); transform-origin: 0 0; width: 100px; height: 40px; margin-left: 60px }\n#scroll { width: 200px; height: 200px; overflow: auto; scroll-behavior: smooth } #scroll::-webkit-scrollbar { width: 0; height: 0 } #far { width: 500px; height: 500px; margin: 680px 0 0 300px }",
+           "parentId": 5
+          }
+         ],
+         "localName": "style",
+         "nodeId": 5,
+         "nodeName": "STYLE",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 4
+        }
+       ],
+       "localName": "head",
+       "nodeId": 4,
+       "nodeName": "HEAD",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 3
+      },
+      {
+       "attributes": [],
+       "backendNodeId": "B7",
+       "childNodeCount": 6,
+       "children": [
+        {
+         "attributes": [
+          "id",
+          "svg",
+          "width",
+          "200",
+          "height",
+          "100"
+         ],
+         "backendNodeId": "B8",
+         "childNodeCount": 2,
+         "children": [
+          {
+           "attributes": [
+            "id",
+            "rect",
+            "x",
+            "30",
+            "y",
+            "50",
+            "width",
+            "100",
+            "height",
+            "20"
+           ],
+           "backendNodeId": "B9",
+           "childNodeCount": 0,
+           "children": [],
+           "isSVG": true,
+           "localName": "rect",
+           "nodeId": 9,
+           "nodeName": "rect",
+           "nodeType": 1,
+           "nodeValue": "",
+           "parentId": 8
+          },
+          {
+           "attributes": [
+            "id",
+            "circle",
+            "cx",
+            "20",
+            "cy",
+            "20",
+            "r",
+            "10",
+            "stroke",
+            "red",
+            "stroke-width",
+            "4"
+           ],
+           "backendNodeId": "B10",
+           "childNodeCount": 0,
+           "children": [],
+           "isSVG": true,
+           "localName": "circle",
+           "nodeId": 10,
+           "nodeName": "circle",
+           "nodeType": 1,
+           "nodeValue": "",
+           "parentId": 8
+          }
+         ],
+         "isSVG": true,
+         "localName": "svg",
+         "nodeId": 8,
+         "nodeName": "svg",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 7
+        },
+        {
+         "attributes": [
+          "id",
+          "turned"
+         ],
+         "backendNodeId": "B11",
+         "childNodeCount": 1,
+         "children": [
+          {
+           "attributes": [
+            "id",
+            "words"
+           ],
+           "backendNodeId": "B12",
+           "childNodeCount": 1,
+           "children": [
+            {
+             "attributes": [
+              "id",
+              "block",
+              "style",
+              "display:inline-block;width:20px;height:20px"
+             ],
+             "backendNodeId": "B13",
+             "childNodeCount": 0,
+             "children": [],
+             "localName": "b",
+             "nodeId": 13,
+             "nodeName": "B",
+             "nodeType": 1,
+             "nodeValue": "",
+             "parentId": 12
+            }
+           ],
+           "localName": "span",
+           "nodeId": 12,
+           "nodeName": "SPAN",
+           "nodeType": 1,
+           "nodeValue": "",
+           "parentId": 11
+          }
+         ],
+         "localName": "div",
+         "nodeId": 11,
+         "nodeName": "DIV",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 7
+        },
+        {
+         "attributes": [
+          "id",
+          "scroll"
+         ],
+         "backendNodeId": "B14",
+         "childNodeCount": 2,
+         "children": [
+          {
+           "attributes": [
+            "style",
+            "height:20px"
+           ],
+           "backendNodeId": "B15",
+           "childNodeCount": 1,
+           "children": [
+            {
+             "attributes": [
+              "id",
+              "all",
+              "style",
+              "display:contents"
+             ],
+             "backendNodeId": "B16",
+             "childNodeCount": 1,
+             "children": [
+              {
+               "attributes": [
+                "id",
+                "i",
+                "style",
+                "display:block;height:10px"
+               ],
+               "backendNodeId": "B17",
+               "childNodeCount": 0,
+               "children": [],
+               "localName": "i",
+               "nodeId": 17,
+               "nodeName": "I",
+               "nodeType": 1,
+               "nodeValue": "",
+               "parentId": 16
+              }
+             ],
+             "localName": "button",
+             "nodeId": 16,
+             "nodeName": "BUTTON",
+             "nodeType": 1,
+             "nodeValue": "",
+             "parentId": 15
+            }
+           ],
+           "localName": "div",
+           "nodeId": 15,
+           "nodeName": "DIV",
+           "nodeType": 1,
+           "nodeValue": "",
+           "parentId": 14
+          },
+          {
+           "attributes": [
+            "id",
+            "far"
+           ],
+           "backendNodeId": "B18",
+           "childNodeCount": 0,
+           "children": [],
+           "localName": "div",
+           "nodeId": 18,
+           "nodeName": "DIV",
+           "nodeType": 1,
+           "nodeValue": "",
+           "parentId": 14
+          }
+         ],
+         "isScrollable": true,
+         "localName": "div",
+         "nodeId": 14,
+         "nodeName": "DIV",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 7
+        },
+        {
+         "attributes": [
+          "id",
+          "no",
+          "type",
+          "hidden"
+         ],
+         "backendNodeId": "B19",
+         "childNodeCount": 0,
+         "children": [],
+         "localName": "input",
+         "nodeId": 19,
+         "nodeName": "INPUT",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 7
+        },
+        {
+         "attributes": [
+          "id",
+          "front",
+          "style",
+          "position:absolute;left:300px;top:0;width:50px;height:50px"
+         ],
+         "backendNodeId": "B20",
+         "childNodeCount": 0,
+         "children": [],
+         "localName": "div",
+         "nodeId": 20,
+         "nodeName": "DIV",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 7
+        },
+        {
+         "attributes": [
+          "id",
+          "through",
+          "style",
+          "position:absolute;left:300px;top:0;width:80px;height:80px;pointer-events:none"
+         ],
+         "backendNodeId": "B21",
+         "childNodeCount": 0,
+         "children": [],
+         "localName": "div",
+         "nodeId": 21,
+         "nodeName": "DIV",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 7
+        }
+       ],
+       "localName": "body",
+       "nodeId": 7,
+       "nodeName": "BODY",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 3
+      }
+     ],
+     "frameId": "F1",
+     "localName": "html",
+     "nodeId": 3,
+     "nodeName": "HTML",
+     "nodeType": 1,
+     "nodeValue": "",
+     "parentId": 1
+    }
+   ],
+   "compatibilityMode": "NoQuirksMode",
+   "documentURL": "SITE/",
+   "localName": "",
+   "nodeId": 1,
+   "nodeName": "#document",
+   "nodeType": 9,
+   "nodeValue": "",
+   "xmlVersion": ""
+  }
+ }
+}
+=== DOM.getBoxModel NODE #rect
+{
+ "result": {
+  "nodeId": 9
+ }
+}
+{
+ "result": {
+  "model": {
+   "border": [
+    30,
+    50,
+    130,
+    50,
+    130,
+    70,
+    30,
+    70
+   ],
+   "content": [
+    30,
+    50,
+    130,
+    50,
+    130,
+    70,
+    30,
+    70
+   ],
+   "height": 20,
+   "margin": [
+    30,
+    50,
+    130,
+    50,
+    130,
+    70,
+    30,
+    70
+   ],
+   "padding": [
+    30,
+    50,
+    130,
+    50,
+    130,
+    70,
+    30,
+    70
+   ],
+   "width": 100
+  }
+ }
+}
+=== DOM.getContentQuads NODE #rect
+{
+ "result": {
+  "nodeId": 9
+ }
+}
+{
+ "result": {
+  "quads": [
+   [
+    30,
+    50,
+    130,
+    50,
+    130,
+    70,
+    30,
+    70
+   ]
+  ]
+ }
+}
+=== DOM.getBoxModel NODE #circle
+{
+ "result": {
+  "nodeId": 10
+ }
+}
+{
+ "result": {
+  "model": {
+   "border": [
+    8,
+    8,
+    32,
+    8,
+    32,
+    32,
+    8,
+    32
+   ],
+   "content": [
+    8,
+    8,
+    32,
+    8,
+    32,
+    32,
+    8,
+    32
+   ],
+   "height": 24,
+   "margin": [
+    8,
+    8,
+    32,
+    8,
+    32,
+    32,
+    8,
+    32
+   ],
+   "padding": [
+    8,
+    8,
+    32,
+    8,
+    32,
+    32,
+    8,
+    32
+   ],
+   "width": 24
+  }
+ }
+}
+=== DOM.getContentQuads NODE #circle
+{
+ "result": {
+  "nodeId": 10
+ }
+}
+{
+ "result": {
+  "quads": [
+   [
+    8,
+    8,
+    32,
+    8,
+    32,
+    32,
+    8,
+    32
+   ]
+  ]
+ }
+}
+=== DOM.getContentQuads NODE #words
+{
+ "result": {
+  "nodeId": 12
+ }
+}
+{
+ "result": {
+  "quads": [
+   [
+    60,
+    105,
+    60,
+    125,
+    40,
+    125,
+    40,
+    105
+   ]
+  ]
+ }
+}
+=== DOM.getNodeForLocation {"x": 310, "y": 10}
+{
+ "result": {
+  "backendNodeId": "B20",
+  "frameId": "F1",
+  "nodeId": 20
+ }
+}
+=== DOM.getNodeForLocation {"x": 310, "y": 10, "ignorePointerEventsNone": true}
+{
+ "result": {
+  "backendNodeId": "B21",
+  "frameId": "F1",
+  "nodeId": 21
+ }
+}
+=== DOM.scrollIntoViewIfNeeded NODE #far
+{
+ "result": {
+  "nodeId": 18
+ }
+}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression": "scroll.scrollLeft + ' ' + scroll.scrollTop"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "undefined undefined"
+  }
+ }
+}
+=== DOM.scrollIntoViewIfNeeded NODE #far {"rect": {"x": 1, "y": 1, "width": 0, "height": 0}}
+{
+ "result": {
+  "nodeId": 18
+ }
+}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression": "scroll.scrollLeft + ' ' + scroll.scrollTop"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "undefined undefined"
+  }
+ }
+}
+=== DOM.scrollIntoViewIfNeeded NODE #far {"rect": {"x": 490, "y": 480, "width": 5, "height": 7}}
+{
+ "result": {
+  "nodeId": 18
+ }
+}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression": "scroll.scrollLeft + ' ' + scroll.scrollTop"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "undefined undefined"
+  }
+ }
+}
+=== DOM.scrollIntoViewIfNeeded NODE #far {"rect": {"x": 123, "y": 234, "width": 200, "height": 200}}
+{
+ "result": {
+  "nodeId": 18
+ }
+}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression": "scroll.scrollLeft + ' ' + scroll.scrollTop"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "undefined undefined"
+  }
+ }
+}
+=== DOM.scrollIntoViewIfNeeded NODE #all
+{
+ "result": {
+  "nodeId": 16
+ }
+}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression": "scroll.scrollLeft + ' ' + scroll.scrollTop"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "undefined undefined"
+  }
+ }
+}
+=== DOM.scrollIntoViewIfNeeded NODE #no
+{
+ "result": {
+  "nodeId": 19
+ }
+}
+{
+ "error": {
+  "code": -32000,
+  "message": "Node does not have a layout object"
+ }
+}

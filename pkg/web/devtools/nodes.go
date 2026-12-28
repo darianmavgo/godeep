@@ -42,8 +42,10 @@ type Nodes struct {
 	editing bool
 	moved   *dom.Node // by the step that was just done: it is that one that is told to have moved
 
-	waits, inside bool  // Follow is to run, or runs
-	restyled      []int // whose style attributes have changed in this Follow
+	inserts       bool     // childNodeInserted is being written
+	waits, inside bool     // Follow is to run, or runs
+	filled        []*bound // slots that have other nodes in them since this Follow
+	restyled      []int    // whose style attributes have changed in this Follow
 
 	painted struct { // paintedIn of a page, as long as its styles are the same
 		p  *content.Page
@@ -57,6 +59,17 @@ type Nodes struct {
 	// OnAttributes are told of an element that the client knows whose attributes have
 	// changed: CSS tells of its style attribute then.
 	OnAttributes []func(*dom.Node)
+}
+
+// adopted are the styleSheetIds of the sheets that scripts gave to root.
+func (t *Nodes) adopted(root *dom.Node) []string {
+	l := []string{}
+	if p := t.Page(root); p != nil {
+		for _, nr := range p.Adopted(root) {
+			l = append(l, sheetID(nr))
+		}
+	}
+	return l
 }
 
 // partOf is a pseudo-element, tag (::before), of an element.
@@ -80,8 +93,9 @@ type bound struct {
 	attrs  []string
 	text   string
 	slots  []backendNode
-	moves  bool // it can be scrolled
-	starts bool // it appeared with rules of @starting-style
+	sheets []string // that scripts gave to this document or shadow root
+	moves  bool     // it can be scrolled
+	starts bool     // it appeared with rules of @starting-style
 }
 
 // Nodes is what the client of s knows of the document.
@@ -391,6 +405,7 @@ type node struct {
 	Slot          *backendNode   `json:"assignedSlot,omitempty"`
 	Scrolls       bool           `json:"isScrollable,omitempty"`
 	Starts        bool           `json:"affectedByStartingStyles,omitempty"`
+	Sheets        *[]string      `json:"adoptedStyleSheets,omitempty"`
 }
 
 // backendNode is DOM.BackendNode.
@@ -483,7 +498,7 @@ func shadowType(n *dom.Node) string {
 	if n.Attr["mode"] == uaMode {
 		return uaMode
 	}
-	if n.Attr["mode"] == "closed" || n.Attr["made"] == "closed" {
+	if n.Attr["mode"] == "closed" || n.Attr["is"] == "closed" {
 		return "closed"
 	}
 	return "open"
@@ -550,7 +565,9 @@ func (t *Nodes) build(n *dom.Node, depth int, pierce bool, m map[*dom.Node]*boun
 			b.parts = append(b.parts, is)
 		}
 		if n.NS == "" && n.Tag == "slot" && n.Root().ShadowHost != nil {
-			b.slots = t.distributed(n)
+			if b.slots = t.distributed(n); t.inserts {
+				b.slots = []backendNode{} // what is in it is told of after that
+			}
 			v.Distributed, push = &b.slots, true
 		}
 	case dom.TypeDocument:
@@ -571,6 +588,11 @@ func (t *Nodes) build(n *dom.Node, depth int, pierce bool, m map[*dom.Node]*boun
 	case dom.TypeFragment:
 		if n.ShadowHost != nil {
 			v.ShadowType = shadowType(n)
+		}
+	}
+	if n.Type == dom.TypeDocument || n.ShadowHost != nil {
+		if b.sheets = t.adopted(n); len(b.sheets) > 0 {
+			v.Sheets = &b.sheets
 		}
 	}
 	if holds(n) {
@@ -663,6 +685,9 @@ func (t *Nodes) pseudos(n *dom.Node) []*dom.Node {
 		}
 	}
 	for _, tag := range tags {
+		if n.Parent != nil && n.Parent.ShadowRoot != nil && n.AssignedSlot() == nil {
+			continue // it isn't shown
+		}
 		key := partOf{n, tag}
 		if t.parts[key] == nil {
 			t.parts[key] = &dom.Node{Type: dom.TypeElement, Tag: tag, Parent: n, Owner: n.Owner}

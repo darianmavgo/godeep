@@ -175,12 +175,24 @@ func (o *AXNode) naming(s *axNaming, inner bool, root *AXNode) (string, string) 
 			s.look(AXSource{Type: "attribute", Attribute: "title"})
 		}
 	}
+	if s.sources != nil && o.Part == "picture" {
+		s.look(AXSource{Type: "relatedElement", Attribute: "aria-labelledby"})
+		s.look(AXSource{Type: "attribute", Attribute: "aria-label"})
+		s.look(AXSource{Type: "attribute", Attribute: "alt"})
+		s.look(AXSource{Type: "attribute", Attribute: "title"})
+	}
 	text, from := o.nativeName(s)
 	if text != "" && s.sources == nil {
 		return text, from
 	}
 	empty := from == "explicitlyEmpty"
-	if o.contentsCount(inner, root) && !(from == "contents" && o.is("input") && forms.Type(n) != "file") {
+	if alt, broken := axInstead(n); s.sources != nil && broken {
+		src := AXSource{Type: "contents"}
+		if alt != "" {
+			src.Text = &alt
+		}
+		s.look(src)
+	} else if o.contentsCount(inner, root) && !(from == "contents" && o.is("input") && forms.Type(n) != "file") {
 		text := o.inside(s, root)
 		src := AXSource{Type: "contents"}
 		if text != "" {
@@ -202,6 +214,19 @@ func (o *AXNode) naming(s *axNaming, inner bool, root *AXNode) (string, string) 
 		return "", from
 	}
 	return "", ""
+}
+
+// axInstead is what shows in the place of the picture of a button that has none.
+func axInstead(n *dom.Node) (string, bool) {
+	if n == nil || n.Tag != "input" || !n.IsPicture() || n.State&dom.Broken == 0 {
+		return "", false
+	}
+	for _, a := range [...]string{"alt", "title", "value"} {
+		if n.HasAttr(a) {
+			return n.Get(a), true
+		}
+	}
+	return "Submit", true
 }
 
 func (s *axNaming) title(n *dom.Node) bool {
@@ -285,12 +310,15 @@ func (o *AXNode) inside(s *axNaming, root *AXNode) string {
 	var b strings.Builder
 	var last *AXNode
 	lastFrom := ""
+	between := false // there is a block that isn't read
 	var each func(in *AXNode)
 	each = func(in *AXNode) {
 		for _, c := range in.kids {
 			if !c.included {
 				if !c.unread(root) {
 					each(c)
+				} else if c.element() != nil && o.tree.block(c) == c {
+					between = true
 				}
 				continue
 			}
@@ -298,6 +326,7 @@ func (o *AXNode) inside(s *axNaming, root *AXNode) string {
 				return
 			}
 			if s.seen[c] || c.unread(root) {
+				between = between || c.element() != nil && o.tree.block(c) == c
 				continue
 			}
 			text, from := "", ""
@@ -309,11 +338,11 @@ func (o *AXNode) inside(s *axNaming, root *AXNode) string {
 			} else {
 				text, from = c.naming(quiet, true, root)
 			}
-			if text != "" && last != nil && b.Len() > 0 && !axSpace(rune(b.String()[b.Len()-1])) && !axSpace(rune(text[0])) && o.tree.apart(last, c, lastFrom, from) {
+			if text != "" && last != nil && b.Len() > 0 && !axSpace(rune(b.String()[b.Len()-1])) && !axSpace(rune(text[0])) && (between || o.tree.apart(last, c, lastFrom, from)) {
 				b.WriteByte(' ')
 			}
 			b.WriteString(text)
-			last = c
+			last, between = c, false
 			if text != "" {
 				lastFrom = from
 			}
@@ -396,11 +425,17 @@ func (o *AXNode) nativeName(s *axNaming) (string, string) {
 		if s.sources != nil && src.Text == nil {
 			(*s.sources)[len(*s.sources)-1].Superseded = true // so says Chromium
 		}
-		title := ""
-		if t := o.tree.p.Doc.First("title"); t != nil {
-			title = strings.Join(strings.FieldsFunc(t.TextContent(), axSpace), " ")
+		t := o.tree.p.Doc.First("title")
+		if t == nil {
+			s.look(AXSource{Type: "relatedElement", Native: "title"})
+			return "", "relatedElement"
 		}
-		s.look(AXSource{Type: "relatedElement", Native: "title", Text: &title})
+		title := strings.Join(strings.FieldsFunc(t.TextContent(), axSpace), " ")
+		src = AXSource{Type: "relatedElement", Native: "title", Text: &title}
+		if title == "" {
+			src.Type, src.Text = "attribute", nil // so says Chromium of a title that is empty
+		}
+		s.look(src)
 		return title, "relatedElement"
 	}
 	n := o.element()

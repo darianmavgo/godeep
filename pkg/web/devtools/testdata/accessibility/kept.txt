@@ -1,0 +1,53 @@
+RootWebArea 144 "What stays in the tree though it is hidden"
+    . focusable booleanOrUndefined true
+    . focused booleanOrUndefined true
+    . url string "SITE/"
+    ? relatedElement aria-labelledby
+    ? attribute aria-label
+    ? attribute aria-label superseded
+    ? relatedElement title computedString "What stays in the tree though it is hidden" of -
+  none 0 ignored uninteresting(boolean true)
+    none 0 ignored uninteresting(boolean true)
+      main 118 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? attribute title
+        none 0 ignored ariaHiddenElement(boolean true)
+        none 0 ignored ariaHiddenSubtree(idref → "")
+          none 0 ignored ariaHiddenSubtree(idref → "")
+        none 0 ignored ariaHiddenSubtree(idref → "")
+          none 0 ignored ariaHiddenSubtree(idref → "")
+            none 0 ignored ariaHiddenSubtree(idref → "")
+              none 0 ignored ariaHiddenSubtree(idref → "")
+        none 0 ignored ariaHiddenSubtree(idref → "")
+          none 0 ignored ariaHiddenSubtree(idref → "")
+            none 0 ignored ariaHiddenSubtree(idref → "")
+        none 0 ignored ariaHiddenElement(boolean true)
+          none 0 ignored ariaHiddenSubtree(idref → "")
+        none 0 ignored ariaHiddenSubtree(idref → "")
+          none 0 ignored ariaHiddenSubtree(idref → "")
+        none 0 ignored inertElement(boolean true)
+        none 0 ignored inertElement(boolean true)
+          none 0 ignored inertElement(boolean true)
+            none 0 ignored inertElement(boolean true)
+              none 0 ignored inertElement(boolean true)
+        none 0 ignored inertElement(boolean true)
+          none 0 ignored inertElement(boolean true)
+            none 0 ignored inertElement(boolean true)
+        none 0 ignored inertElement(boolean true)
+          none 0 ignored inertElement(boolean true)
+        none 0 ignored notRendered(boolean true)
+        none 0 ignored notVisible(boolean true)
+        Canvas 10 ""
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? attribute title
+        Canvas 10 ""
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? attribute title
+          StaticText 158 "instead"
+              ? relatedElement aria-labelledby
+              ? attribute aria-label
+              ? contents  computedString "instead" of -
+        none 0 ignored probablyPresentational(boolean true)

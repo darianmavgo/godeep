@@ -66,7 +66,7 @@ func (d *tree) setMark(c *Call) (any, error) {
 	}
 	p := d.t.Page(n)
 	switch {
-	case p == nil:
+	case p == nil || n.ShadowRootNode().Type != dom.TypeDocument:
 		return nil, errors.New("Node is detached from document")
 	case n.Type != dom.TypeElement:
 		return nil, invalid("Node is not an element")
