@@ -46,7 +46,7 @@ func (s *Session) goesOn(how func(*debugger, *Call) (any, error)) {
 		if d := s.debug; d != nil && d.h != nil && d.h.paused {
 			_, _ = how(d, &Call{})
 		}
-	}, true, false)
+	}, true)
 }
 
 // Picture is what it shows, for a view of size at scale pixels for each of its own.

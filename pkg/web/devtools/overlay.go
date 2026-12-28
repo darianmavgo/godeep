@@ -445,7 +445,7 @@ func (o *Overlay) setSize(c *Call) (any, error) {
 					if p == t.Of {
 						o.showSize()
 					}
-				}, false, false)
+				}, false)
 			}
 		})
 	}
@@ -468,7 +468,7 @@ func (o *Overlay) showSize() {
 				o.sized = nil
 				o.pick()
 			}
-		}, false, false)
+		}, false)
 	})
 	o.sized = mine
 }

@@ -321,9 +321,7 @@ type Session struct {
 	queue   []order
 	then    []func()    // for the end of show: what the page did before that, once its worlds are told
 	arrives func()      // of Page.navigate: answers it, before anything is told of the page
-	listens func()      // has the start of navigations heard
-	waits   bool        // what is of the page is for the one that comes; see awaits
-	limit   *time.Timer // ends that
+	waits   *time.Timer // while the queue is for the page that comes; see holds
 	// One connection has the sessions of several targets (see target.go). The first
 	// is root of all; the messages of the others name theirs.
 	root    *Session
@@ -611,7 +609,7 @@ func (s *Session) Close() {
 				s.guard(name, p.Close)
 			}
 		}
-	}, true, false)
+	}, true)
 }
 
 // guard keeps a mistake in a part from ending the page that is inspected.
@@ -661,14 +659,11 @@ func (s *Session) Receive(message []byte) {
 		s.do((*all)[m.Method], &Call{Session: s, Method: m.Method, Params: m.Params, id: id})
 		return
 	}
-	domain, name, _ := strings.Cut(m.Method, ".")
 	s.give(func(p *content.Page) {
 		if s.over {
 			return
 		}
-		if rendered[domain] && s.listens != nil {
-			s.listens()
-		}
+		domain, name, _ := strings.Cut(m.Method, ".")
 		do := s.parts[domain].Commands[name]
 		if do == nil {
 			do = s.parts[domain].Direct[name]
@@ -678,7 +673,7 @@ func (s *Session) Receive(message []byte) {
 			return
 		}
 		s.do(do, &Call{Session: s, Page: p, Method: m.Method, Params: m.Params, id: id})
-	}, hurried[m.Method], rendered[domain])
+	}, hurried[m.Method])
 }
 
 func (s *Session) do(command Command, c *Call) {
