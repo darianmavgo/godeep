@@ -1,6 +1,7 @@
 package js
 
 import (
+	"slices"
 	"strings"
 
 	"godeep/pkg/web/dom"
@@ -41,6 +42,44 @@ func still(n *dom.Node, custom bool) bool {
 	return true
 }
 
+// apart reports whether nothing happens when c comes into n, which is in no document, though
+// it may when n comes into one. Nothing runs, loads or connects there. But a custom element
+// may get a form or be disabled, or move to another document, and a list may choose anew.
+func (d *DOM) apart(n, c *dom.Node, custom bool) bool {
+	if n.ShadowRootNode().Type == dom.TypeDocument {
+		return false
+	}
+	if custom {
+		if d.owner(n.Document()) != d.owner(c.Document()) {
+			return false
+		}
+		for up := n; up != nil; up = up.Parent {
+			if up.Tag == "form" || up.Tag == "fieldset" {
+				return false
+			}
+		}
+	}
+	var free func(n *dom.Node) bool
+	free = func(n *dom.Node) bool {
+		switch n.Type {
+		case dom.TypeText, dom.TypeComment:
+			return true
+		case dom.TypeElement:
+			switch n.Tag {
+			case "script", "source", "track", "option", "selectedcontent", "fieldset", "legend":
+				return false
+			}
+		default:
+			return false
+		}
+		return !slices.ContainsFunc(n.Children, func(c *dom.Node) bool { return !free(c) })
+	}
+	if c.Type == dom.TypeFragment {
+		return !slices.ContainsFunc(c.Children, func(c *dom.Node) bool { return !free(c) })
+	}
+	return free(c)
+}
+
 // plainParent reports whether n does nothing about what comes into it or leaves it.
 func plainParent(n *dom.Node) bool {
 	switch n.Type {
@@ -77,17 +116,18 @@ func (d *DOM) short(op string, n *dom.Node, a []value.Value) bool {
 		if d.watcher(n, n, 1) != nil || d.watcher(c, c, 7) != nil {
 			return false
 		}
-		if c.Type != dom.TypeFragment {
-			if !still(c, custom) {
+		if c.Type == dom.TypeFragment && c.ShadowHost != nil {
+			return false
+		}
+		if !d.apart(n, c, custom) {
+			if c.Type != dom.TypeFragment && !still(c, custom) {
 				return false
 			}
-		} else {
-			if c.ShadowHost != nil {
-				return false
-			}
-			for _, k := range c.Children {
-				if !still(k, custom) {
-					return false
+			if c.Type == dom.TypeFragment {
+				for _, k := range c.Children {
+					if !still(k, custom) {
+						return false
+					}
 				}
 			}
 		}
