@@ -154,6 +154,11 @@ func (l *lifecycle) enable(c *Call) (any, error) {
 		l.known(l.page)
 	}
 	l.told = true
+	if c.Page != nil {
+		if i, ok := c.Page.Tab(); ok && i.Goes {
+			return nil, nil // the page only stands in for the one that a new tab goes to
+		}
+	}
 	for _, d := range append([]*stages{l.main}, l.frames...) {
 		for _, s := range d.steps {
 			if s.Name != "init" {
@@ -392,7 +397,7 @@ func (l *lifecycle) step(step any) {
 		if g != nil && g.id == e.ID && (e.Status < 300 || e.Status > 399 || e.Header.Get("Location") == "") && !becomesPage(e) {
 			l.going = nil
 			if e.Status != 204 && e.Status != 205 { // which leave the page as it is
-				l.s.holds()
+				l.s.keepsFor()
 				l.holds = e.ID
 			}
 			g.answer(l.gone(e.ID))
@@ -429,6 +434,9 @@ func (l *lifecycle) navigate(c *Call) (any, error) {
 	}
 	if err := cmp.Or(need(c, "url"), c.Bind(&in)); err != nil {
 		return nil, err
+	}
+	if at, err := content.NormalizeURL(in.URL); err == nil && fetch.SchemeOf(in.URL) != "" {
+		in.URL = at
 	}
 	u, err := url.Parse(in.URL)
 	if err != nil || u.Scheme == "" {

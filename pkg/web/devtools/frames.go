@@ -199,6 +199,13 @@ type earlyStep struct {
 	nr int64 // see Session.arrivals
 }
 
+// hears reports whether the client is told.
+func (f *followed) hears() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.on
+}
+
 // listen has the client told from now on.
 func (f *followed) listen() (stop func()) {
 	f.mu.Lock()
@@ -335,4 +342,7 @@ func (f *followed) tell(t *content.FrameStep) {
 		m = map[string]any{"frame": f.s.frameOf(t.Info)}
 	}
 	f.s.Event("Page."+t.Event, m)
+	if f.s.framed != nil {
+		f.s.framed(t)
+	}
 }

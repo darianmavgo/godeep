@@ -74,6 +74,14 @@ func MetaCSP(content string, self *url.URL) CSPs {
 	return out
 }
 
+// reportsTo is the group of endpoints for reports, or "". Only the first one counts.
+func (c *CSP) reportsTo() string {
+	if to := c.directives["report-to"]; len(to) > 0 {
+		return to[0]
+	}
+	return ""
+}
+
 // Violation is what a policy forbids.
 type Violation struct {
 	Directive  string // the one that was asked for
@@ -89,6 +97,7 @@ type Violation struct {
 	Line, Col int
 
 	Sample string // of a text that is no trusted type
+	To     string // the group of endpoints that the policy wants reports sent to, or ""
 
 	sources       []string // of the directive Effective
 	address, hash string   // what was blocked: where it is, or what the text has for a hash
@@ -172,7 +181,7 @@ func (cs CSPs) ask(directive, what string, ok func(*CSP, []string) bool) (blocke
 		if !has || ok(c, list) {
 			continue
 		}
-		v := &Violation{Directive: directive, Effective: name, Blocked: what, Policy: c.text, ReportOnly: c.ReportOnly, sources: list}
+		v := &Violation{Directive: directive, Effective: name, Blocked: what, Policy: c.text, To: c.reportsTo(), ReportOnly: c.ReportOnly, sources: list}
 		if c.ReportOnly {
 			seen = append(seen, v)
 		} else if blocked == nil {
@@ -461,7 +470,7 @@ func (cs CSPs) AllowUntrusted(why, sample string) (blocked *Violation, seen []*V
 			continue
 		}
 		v := &Violation{Directive: "require-trusted-types-for", Effective: "require-trusted-types-for", Blocked: "trusted-types-sink",
-			Policy: c.text, ReportOnly: c.ReportOnly, Sample: sample, why: why, Quiet: !c.ReportOnly}
+			Policy: c.text, To: c.reportsTo(), ReportOnly: c.ReportOnly, Sample: sample, why: why, Quiet: !c.ReportOnly}
 		if c.ReportOnly {
 			seen = append(seen, v)
 		} else if blocked == nil {
@@ -497,7 +506,7 @@ func (cs CSPs) AllowPolicy(name string, again bool) (blocked *Violation, seen []
 		} else if policyName(name) && (slices.Contains(list, "*") || slices.Contains(list, name)) {
 			continue
 		}
-		v := &Violation{Directive: "trusted-types", Effective: "trusted-types", Blocked: "trusted-types-policy", Policy: c.text, ReportOnly: c.ReportOnly, Sample: Sample(name), why: why, Quiet: !c.ReportOnly}
+		v := &Violation{Directive: "trusted-types", Effective: "trusted-types", Blocked: "trusted-types-policy", Policy: c.text, To: c.reportsTo(), ReportOnly: c.ReportOnly, Sample: Sample(name), why: why, Quiet: !c.ReportOnly}
 		if c.ReportOnly {
 			seen = append(seen, v)
 		} else if blocked == nil {

@@ -129,8 +129,6 @@ fetch("OTHER/plain", {mode: "no-cors"}).catch(() => {});</script>
 		case name == "/none.webm": // Chromium may give it up before its end has come
 			end := regexp.MustCompile(`(?s)(data: [^\n]*\n)?Network\.loading(Finished|Failed) \{.*?\n\}\n`)
 			got[name], want = end.ReplaceAllString(got[name], ""), end.ReplaceAllString(want, "")
-		case name == "/boxed": // Chromium tells of the end to the frame's own target
-			got[name] = got[name][:strings.Index(got[name], "data: ")] + got[name][strings.Index(got[name], "Network.requestWillBeSentExtraInfo"):]
 		case strings.HasPrefix(name, "data:") && strings.Contains(name, "width"): // Chromium says how far the parser is, which has gone on
 			want = regexp.MustCompile(` +"(line|column)Number": \d+,\n`).ReplaceAllString(want, "")
 		}

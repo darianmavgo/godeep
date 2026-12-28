@@ -152,9 +152,9 @@ func (st *Style) Outlined() (Outline, bool) {
 	return o, o.Style != "" && o.Style != "none" && o.Width > 0 && o.Color.A > 0
 }
 
-// stacks reports whether v, of will-change, names a property that makes a
+// Stacks reports whether v, of will-change, names a property that makes a
 // stacking context.
-func stacks(v string) bool {
+func Stacks(v string) bool {
 	for _, p := range strings.Split(strings.ToLower(v), ",") {
 		switch strings.TrimSpace(p) {
 		case "opacity", "transform", "translate", "rotate", "scale", "filter", "backdrop-filter", "isolation",

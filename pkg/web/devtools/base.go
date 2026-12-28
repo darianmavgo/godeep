@@ -60,13 +60,13 @@ func (o *oneLoad) page(p *content.Page) {
 	if o.stop == nil || p == nil {
 		return
 	}
-	if o.came || siteOf(p.URL) != o.origin {
+	if o.came || originAt(p.URL) != o.origin {
 		o.end()
 	}
 	o.came = true
 }
 
-func siteOf(address string) string {
+func originAt(address string) string {
 	u, err := url.Parse(address)
 	if err != nil || u.Host == "" {
 		return address
@@ -76,6 +76,7 @@ func siteOf(address string) string {
 
 func newPages(s *Session) Part {
 	p := &pages{s: s, frames: &followed{s: s, shown: s.page}}
+	s.follow = p.frames
 	return Part{
 		Commands: Commands{
 			"enable": func(*Call) (any, error) {
@@ -122,7 +123,7 @@ func (p *pages) reload(c *Call) (any, error) {
 	}
 	p.once.end()
 	if in.Script != "" && p.s.page != nil {
-		p.once = oneLoad{stop: p.s.target.Watch().First(fetch.FirstScript{Source: in.Script}), origin: siteOf(p.s.page.URL)}
+		p.once = oneLoad{stop: p.s.target.Watch().First(fetch.FirstScript{Source: in.Script}), origin: originAt(p.s.page.URL)}
 	}
 	if in.IgnoreCache {
 		p.s.page.AskIconAgain()

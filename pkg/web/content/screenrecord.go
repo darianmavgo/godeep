@@ -10,7 +10,7 @@ import (
 // Drawn counts the times that p looked different. waits says that it does again, which the
 // window hasn't shown yet. Only the page's goroutine may ask.
 func (p *Page) Drawn() (n int, waits bool) {
-	return p.looks, p.stylesDirty || p.boxDirty || p.frameDirty || len(p.motions.parts) > 0
+	return p.drawings, p.stylesDirty || p.boxDirty || p.frameDirty || len(p.motions.parts) > 0
 }
 
 // ScreenFile makes a film of pictures for the developer tools: AV1 in an MP4 file, without

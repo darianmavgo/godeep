@@ -79,7 +79,7 @@ func (p *Page) CacheNames() []string {
 	defer h.mu.Unlock()
 	var ids []int
 	for id, c := range h.caches {
-		if !c.gone && c.origin == p.storageKey() {
+		if !c.gone && c.origin == p.placeKey() {
 			ids = append(ids, id)
 		}
 	}
@@ -96,7 +96,7 @@ func (p *Page) CacheEntries(name string) (l []CachedEntry, ok bool) {
 	h := p.swHub()
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	_, c := h.cacheNamed(p.storageKey(), name)
+	_, c := h.cacheNamed(p.placeKey(), name)
 	if c == nil {
 		return nil, false
 	}
@@ -111,7 +111,7 @@ func (p *Page) CachedBody(name, url string, headers [][2]string) (body []byte, o
 	h := p.swHub()
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	_, c := h.cacheNamed(p.storageKey(), name)
+	_, c := h.cacheNamed(p.placeKey(), name)
 	if c == nil {
 		return nil, false
 	}
@@ -128,7 +128,7 @@ func (p *Page) CachedBody(name, url string, headers [][2]string) (body []byte, o
 func (p *Page) DropCache(name string) bool {
 	h := p.swHub()
 	h.mu.Lock()
-	id, _ := h.cacheNamed(p.storageKey(), name)
+	id, _ := h.cacheNamed(p.placeKey(), name)
 	h.mu.Unlock()
 	if id == 0 {
 		return false
@@ -143,7 +143,7 @@ func (p *Page) DropCached(name, url string) bool {
 	h := p.swHub()
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	_, c := h.cacheNamed(p.storageKey(), name)
+	_, c := h.cacheNamed(p.placeKey(), name)
 	if c == nil {
 		return false
 	}

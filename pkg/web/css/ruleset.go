@@ -85,6 +85,7 @@ func eachClass(attr string, fn func(string)) {
 // RuleSet holds a page's rules, indexed for matching, and what a change to
 // the document can affect (see features).
 type RuleSet struct {
+	at                                                                                     []*dom.Node // which its @scope rules without a root are for, see alike
 	rules                                                                                  []Rule
 	declared                                                                               map[string][]declared // see declIndex
 	main, before, after, placeholder, marker, backdrop, selection, parts, lines, bars, lit ruleIndex
@@ -502,6 +503,7 @@ func (f *features) collect(rules []Rule) {
 			sel = &rules[i].traced
 		}
 		f.rule = newSubjectRule(sel)
+		f.rule.media = rules[i].Media
 		f.selector(sel, 0, false)
 	}
 }

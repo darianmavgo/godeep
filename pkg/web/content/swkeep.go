@@ -206,7 +206,7 @@ func (h *swHub) room(p *Page, n int) bool {
 	}
 	its := n
 	for _, c := range h.caches {
-		if c.origin == p.storageKey() {
+		if siteOnly(c.origin) == p.storageKey() { // with its buckets
 			for _, e := range c.entries {
 				its += e.size
 			}
@@ -232,7 +232,7 @@ func (h *swHub) room(p *Page, n int) bool {
 			return true
 		}
 		key := s.Key()
-		if s.Bytes == 0 || len(h.audience(key)) > 0 {
+		if s.Bytes == 0 || len(h.audience(siteOnly(key))) > 0 {
 			continue
 		}
 		of := s.WebWorkerSite

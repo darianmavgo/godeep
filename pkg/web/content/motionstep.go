@@ -34,7 +34,7 @@ func (p *Page) TakeMoved() []image.Rectangle {
 	}
 	out := p.motions.parts
 	if p.motions.parts = nil; len(out) > 0 {
-		p.looks++
+		p.drawings++
 	}
 	return out
 }

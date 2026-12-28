@@ -258,7 +258,10 @@ type Fetcher struct {
 	blobs       blobs
 	hosts       hosts
 	sessions    webtls.Sessions
-	signIns     signIns
+	// PrivacyControl is what Global Privacy Control is instead of the mode's, for clients
+	// of the developer tools; nil: nothing.
+	PrivacyControl atomic.Pointer[bool]
+	signIns        signIns
 }
 
 func (f *Fetcher) hsts() *HSTSStore {
@@ -276,6 +279,14 @@ type wrappedTransport struct {
 }
 
 func (w *wrappedTransport) RoundTrip(r *http.Request) (*http.Response, error) { return w.fn(r) }
+
+// SaysPrivacyControl reports whether sites are told of Global Privacy Control.
+func (f *Fetcher) SaysPrivacyControl() bool {
+	if p := f.PrivacyControl.Load(); p != nil {
+		return *p
+	}
+	return f.Mode().Bool("preference.universal_optout.enabled")
+}
 
 // New returns a Fetcher configured with Go's standard library net/http,
 // high-concurrency connection pooling, and an in-memory
@@ -516,7 +527,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		if m.Bool("preference.enable_do_not_track") {
 			setDefault(r2.Header, "DNT", "1")
 		}
-		if m.Bool("preference.universal_optout.enabled") {
+		if f.SaysPrivacyControl() {
 			setDefault(r2.Header, "Sec-GPC", "1")
 		}
 

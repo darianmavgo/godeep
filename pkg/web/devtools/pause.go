@@ -341,10 +341,10 @@ func (s *Session) serve(p *content.Page) {
 // waitsAtMost is how long commands wait for the page that a client has asked for.
 const waitsAtMost = 3 * time.Second
 
-// holds keeps what the client asks for now for the page that comes instead of the one
+// keepsFor keeps what the client asks for now for the page that comes instead of the one
 // shown, as Chromium does from the answer to Page.navigate until the page is there
 // (DevToolsSession::SuspendSendingMessagesToAgent). resumes ends that, as does the page.
-func (s *Session) holds() {
+func (s *Session) keepsFor() {
 	s.queueMu.Lock()
 	defer s.queueMu.Unlock()
 	if s.waits != nil {
