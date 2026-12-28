@@ -34,6 +34,7 @@ type asker interface {
 
 // names gives what is different in each run the same name in all.
 type names struct {
+	sheets   map[string]string
 	scripts  map[string]string
 	site     string
 	backend  map[string]string // to B1
@@ -65,12 +66,21 @@ func (l *names) back(params string) string {
 // otherHost is the same server by its other name, OTHER in the steps: another origin.
 func otherHost(site string) string { return strings.Replace(site, "127.0.0.1", "localhost", 1) }
 
-// plain is a message with the names of l, its keys in order.
-var processOfSheet = regexp.MustCompile(`style-sheet-\d+-`)
+// sheetId is a style sheet's number, which has the process in it and counts through all of the process's pages.
+var sheetId = regexp.MustCompile(`style-sheet-\d+-\d+`)
 
+// plain is a message with the names of l, its keys in order.
 func (l *names) plain(t *testing.T, m string) string {
 	var v any
-	m = processOfSheet.ReplaceAllString(m, "style-sheet-PID-")
+	m = sheetId.ReplaceAllStringFunc(m, func(id string) string {
+		if l.sheets == nil {
+			l.sheets = map[string]string{}
+		}
+		if l.sheets[id] == "" {
+			l.sheets[id] = fmt.Sprintf("style-sheet-PID-%d", len(l.sheets)+1)
+		}
+		return l.sheets[id]
+	})
 	d := json.NewDecoder(strings.NewReader(strings.ReplaceAll(strings.ReplaceAll(m, l.site, "SITE"), otherHost(l.site), "OTHER")))
 	d.UseNumber()
 	if err := d.Decode(&v); err != nil {
