@@ -69,7 +69,10 @@ func TestHeldCommands(t *testing.T) {
 	title := `{"expression":"document.title"}`
 	promised := send("Runtime.evaluate", `{"expression":"new Promise(() => {})","awaitPromise":true}`)
 
-	send("Page.navigate", `{"url":"`+at+`/two"}`)
+	both := []int{n + 1, n + 2} // the second comes before the tab has begun to go
+	s.Receive([]byte(fmt.Sprintf(`{"id":%d,"method":"Page.navigate","params":{"url":%q}}`, both[0], at+"/two")))
+	s.Receive([]byte(fmt.Sprintf(`{"id":%d,"method":"Runtime.evaluate","params":%s}`, both[1], title)))
+	n += 2
 	held, free := send("Runtime.evaluate", title), send("Page.getNavigationHistory", `{}`)
 	if answer(free, wait) == "" {
 		t.Error("a command for the browser waits for the page")
@@ -78,8 +81,10 @@ func TestHeldCommands(t *testing.T) {
 		t.Error("answered in the old page:", got)
 	}
 	b.arrive()
-	if got := answer(held, wait); !strings.Contains(got, `"Two"`) {
-		t.Errorf("in the new page: %q", got)
+	for _, id := range []int{both[1], held} {
+		if got := answer(id, wait); !strings.Contains(got, `"Two"`) {
+			t.Errorf("in the new page: %q", got)
+		}
 	}
 	if got := answer(promised, wait); !strings.Contains(got, "Inspected target navigated or closed") {
 		t.Errorf("a promise of the old page: %q", got)

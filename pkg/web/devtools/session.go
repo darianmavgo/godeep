@@ -684,8 +684,9 @@ func (s *Session) Receive(message []byte) {
 		s.do((*all)[m.Method], &Call{Session: s, Method: m.Method, Params: m.Params, id: id})
 		return
 	}
+	var give func()
 	order := func(p *content.Page) {
-		if s.over {
+		if s.over || s.leaving.Load().keep(m.Method, give) { // one before it may have had the tab go
 			return
 		}
 		domain, name, _ := strings.Cut(m.Method, ".")
@@ -699,7 +700,7 @@ func (s *Session) Receive(message []byte) {
 		}
 		s.do(do, &Call{Session: s, Page: p, Method: m.Method, Params: m.Params, id: id})
 	}
-	give := func() { s.give(order, hurried[m.Method]) }
+	give = func() { s.give(order, hurried[m.Method]) }
 	if s.leaving.Load().keep(m.Method, give) {
 		s.give(func(*content.Page) {}, false) // which finds out if the page is there already
 	} else {
