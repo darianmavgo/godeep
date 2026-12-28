@@ -19,6 +19,7 @@ type Screen struct {
 	Width, Height float64 // in CSS pixels
 	Ratio         float64
 	Dark, Calm    bool // Calm: the user wants less motion
+	Saves         bool // the user wants little to be loaded (Emulation.setDataSaverOverride)
 }
 
 // Asker is who makes requests, as far as their client hints tell: a document,
@@ -313,7 +314,7 @@ func (f *Fetcher) hintsWith(ctx context.Context, u *url.URL, meta reqMeta) (func
 		}, a.top.screen.Load()
 	}
 	return func(token, feature string) bool {
-		return (lowEntropy(token) || has(a.wanted, token)) && a.policy.gives(feature, to)
+		return (lowEntropy(token) || token == "save-data" || has(a.wanted, token)) && a.policy.gives(feature, to)
 	}, a.screen.Load()
 }
 
@@ -371,7 +372,7 @@ func either(b bool, yes, no string) string {
 }
 
 // allHints are those of services/network/public/cpp/client_hints.cc, without
-// save-data, which nobody can turn on here, and width, the size that an image
+// save-data, which a page may set itself (applyClientHints), and width, the size that an image
 // with a sizes attribute will have.
 var allHints = []hint{
 	{"Sec-Ch-Ua", "ch-ua", ofBrowser(func(c ClientHints) string { return c.UA })},

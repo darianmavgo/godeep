@@ -204,7 +204,7 @@ func heard(o *content.AXNode) (l []*content.AXNode) {
 func (a *accessibility) under(o *content.AXNode) (l []fields) {
 	for _, c := range o.Children {
 		l = append(l, a.say(c, false))
-		if c.Ignored || c.Node == nil {
+		if c.Ignored || c.Node == nil && c.Part != "popup" { // that has a node in Chromium
 			l = append(l, a.under(c)...)
 		}
 	}

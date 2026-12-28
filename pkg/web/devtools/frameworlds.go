@@ -85,7 +85,8 @@ func (r *scripts) gone(p *content.Page) {
 // listen has the client told of what the scripts of w say, and returns what they have said.
 func (r *scripts) listen(w *world) []*js.Message {
 	before, stop := w.page.Runtime.Watch(&js.Watcher{
-		Said: func(m *js.Message) { r.said(w, m, true) },
+		Said:    func(m *js.Message) { r.said(w, m, true) },
+		Cleared: r.forget,
 		Revoked: func(m *js.Message) {
 			r.s.Event("Runtime.exceptionRevoked", map[string]any{"reason": "Handler added to rejected promise", "exceptionId": m.ID})
 		},
@@ -247,6 +248,15 @@ func (r *scripts) apartOf(w *world, f value.Value) *world {
 	return nil
 }
 
+// foreign reports whether function f, taken for one of w, is of an isolated world that
+// another client has made.
+func (r *scripts) foreign(w *world, f value.Value) bool {
+	for f.Kind() == value.KindFunction && f.Fn().Bound != nil {
+		f = f.Fn().Bound.Target
+	}
+	return f.Kind() == value.KindFunction && f.Fn().Realm != nil && f.Fn().Realm != w.realm && r.madeIn(w, f.Fn().Realm) == w
+}
+
 // madeIn is the isolated world of w's page whose scripts are of that realm, or else w.
 func (r *scripts) madeIn(w *world, realm *value.Intrinsics) *world {
 	if realm != nil {
@@ -257,4 +267,24 @@ func (r *scripts) madeIn(w *world, realm *value.Intrinsics) *world {
 		}
 	}
 	return w
+}
+
+// worldAt is the world of page that the scripts of w belong to there: its own, or the
+// isolated one of that name. A script can add listeners in another page of its origin.
+func (r *scripts) worldAt(page *content.Page, w *world) *world {
+	if w.page == page {
+		return w
+	}
+	if w.own == nil {
+		if o, err := r.of(page); err == nil {
+			return o
+		}
+		return nil
+	}
+	for _, o := range r.others {
+		if o.page == page && o.name == w.name {
+			return o
+		}
+	}
+	return nil
 }

@@ -74,7 +74,7 @@ func newAnimation(s *Session) Part {
 			a.pages = nil
 			a.setPace(a.rate)
 			if a.on {
-				a.watch()
+				a.watch(false)
 			}
 		},
 		Close: a.disable,
@@ -109,12 +109,12 @@ func (a *animation) enable() {
 			a.s.target.Do(func(p *content.Page) {
 				if a.on && p == a.s.page && !a.s.over { // the page in the frame is a new one
 					a.pages = slices.DeleteFunc(a.pages, func(p *content.Page) bool { return p.Doc == nil })
-					a.watch()
+					a.watch(false)
 				}
 			})
 		}
 	})
-	a.watch()
+	a.watch(true)
 }
 
 func (a *animation) disable() {
@@ -130,20 +130,29 @@ func (a *animation) disable() {
 	a.forget()
 }
 
-// watch begins to hear of the animations, and tells of those that go on already.
-func (a *animation) watch() {
-	first := len(a.pages) == 0
+// watch begins to hear of the animations, and tells of those that go on already. When the
+// client enables the domain, those of the page itself count as started even if they are still
+// pending. In a page that came later they start with their start time, as in Chromium, which
+// hears of them from their first moment.
+func (a *animation) watch(enables bool) {
 	for i, p := range a.all() {
 		if slices.Contains(a.pages, p) {
 			continue
 		}
 		a.pages = append(a.pages, p)
 		there := p.SpyMotions(func(m *content.MotionInfo, made bool) { a.see(p, m, made) })
-		if first && i > 0 {
+		if enables && i > 0 {
 			continue
 		}
 		for _, m := range there {
 			id := a.id(p, m.ID)
+			if !enables {
+				if a.was[id] == nil {
+					a.see(p, m, true)
+					a.see(p, m, false)
+				}
+				continue
+			}
 			if m.State != "running" && m.State != "finished" {
 				p.Runtime.After(20*time.Millisecond, func() { // with the next frame
 					if a.on && a.was[id] == nil {

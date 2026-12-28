@@ -1,0 +1,566 @@
+=== DOM.enable {}
+{
+ "result": {}
+}
+=== DOM.getDocument {"depth": 1}
+{
+ "result": {
+  "root": {
+   "backendNodeId": "B1",
+   "baseURL": "SITE/",
+   "childNodeCount": 2,
+   "children": [
+    {
+     "backendNodeId": "B2",
+     "localName": "",
+     "nodeId": 2,
+     "nodeName": "html",
+     "nodeType": 10,
+     "nodeValue": "",
+     "parentId": 1,
+     "publicId": "",
+     "systemId": ""
+    },
+    {
+     "attributes": [],
+     "backendNodeId": "B3",
+     "childNodeCount": 2,
+     "frameId": "F1",
+     "localName": "html",
+     "nodeId": 3,
+     "nodeName": "HTML",
+     "nodeType": 1,
+     "nodeValue": "",
+     "parentId": 1
+    }
+   ],
+   "compatibilityMode": "NoQuirksMode",
+   "documentURL": "SITE/",
+   "localName": "",
+   "nodeId": 1,
+   "nodeName": "#document",
+   "nodeType": 9,
+   "nodeValue": "",
+   "xmlVersion": ""
+  }
+ }
+}
+=== DOM.pushNodeByPathToFrontend {"path":"1,HTML,1,BODY,1,INPUT,u,#document-fragment"}
+{
+ "method": "DOM.setChildNodes",
+ "params": {
+  "nodes": [
+   {
+    "attributes": [],
+    "backendNodeId": "B4",
+    "childNodeCount": 0,
+    "localName": "head",
+    "nodeId": 4,
+    "nodeName": "HEAD",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 3
+   },
+   {
+    "attributes": [],
+    "backendNodeId": "B5",
+    "childNodeCount": 6,
+    "localName": "body",
+    "nodeId": 5,
+    "nodeName": "BODY",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 3
+   }
+  ],
+  "parentId": 3
+ }
+}
+{
+ "method": "DOM.setChildNodes",
+ "params": {
+  "nodes": [
+   {
+    "attributes": [
+     "id",
+     "h"
+    ],
+    "backendNodeId": "B6",
+    "childNodeCount": 0,
+    "children": [],
+    "localName": "span",
+    "nodeId": 6,
+    "nodeName": "SPAN",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 5,
+    "shadowRoots": [
+     {
+      "backendNodeId": "B7",
+      "childNodeCount": 1,
+      "localName": "",
+      "nodeId": 7,
+      "nodeName": "#document-fragment",
+      "nodeType": 11,
+      "nodeValue": "",
+      "shadowRootType": "open"
+     }
+    ]
+   },
+   {
+    "attributes": [
+     "type",
+     "text"
+    ],
+    "backendNodeId": "B8",
+    "childNodeCount": 0,
+    "children": [],
+    "localName": "input",
+    "nodeId": 8,
+    "nodeName": "INPUT",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 5,
+    "shadowRoots": [
+     {
+      "backendNodeId": "B9",
+      "childNodeCount": 1,
+      "localName": "",
+      "nodeId": 9,
+      "nodeName": "#document-fragment",
+      "nodeType": 11,
+      "nodeValue": "",
+      "shadowRootType": "user-agent"
+     }
+    ]
+   },
+   {
+    "attributes": [],
+    "backendNodeId": "B10",
+    "childNodeCount": 2,
+    "children": [
+     {
+      "assignedSlot": {
+       "backendNodeId": "B12",
+       "nodeName": "SLOT",
+       "nodeType": 1
+      },
+      "attributes": [],
+      "backendNodeId": "B11",
+      "childNodeCount": 1,
+      "children": [
+       {
+        "backendNodeId": "B13",
+        "localName": "",
+        "nodeId": 14,
+        "nodeName": "#text",
+        "nodeType": 3,
+        "nodeValue": "s",
+        "parentId": 12
+       }
+      ],
+      "localName": "summary",
+      "nodeId": 12,
+      "nodeName": "SUMMARY",
+      "nodeType": 1,
+      "nodeValue": "",
+      "parentId": 10,
+      "pseudoElements": [
+       {
+        "attributes": [],
+        "backendNodeId": "B14",
+        "childNodeCount": 0,
+        "localName": "::marker",
+        "nodeId": 13,
+        "nodeName": "::marker",
+        "nodeType": 1,
+        "nodeValue": "",
+        "pseudoType": "marker"
+       }
+      ]
+     },
+     {
+      "backendNodeId": "B15",
+      "localName": "",
+      "nodeId": 15,
+      "nodeName": "#text",
+      "nodeType": 3,
+      "nodeValue": "c",
+      "parentId": 10
+     }
+    ],
+    "localName": "details",
+    "nodeId": 10,
+    "nodeName": "DETAILS",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 5,
+    "shadowRoots": [
+     {
+      "backendNodeId": "B16",
+      "childNodeCount": 3,
+      "localName": "",
+      "nodeId": 11,
+      "nodeName": "#document-fragment",
+      "nodeType": 11,
+      "nodeValue": "",
+      "shadowRootType": "user-agent"
+     }
+    ]
+   },
+   {
+    "attributes": [
+     "value",
+     "1"
+    ],
+    "backendNodeId": "B17",
+    "childNodeCount": 0,
+    "children": [],
+    "localName": "meter",
+    "nodeId": 16,
+    "nodeName": "METER",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 5,
+    "shadowRoots": [
+     {
+      "backendNodeId": "B18",
+      "childNodeCount": 1,
+      "localName": "",
+      "nodeId": 17,
+      "nodeName": "#document-fragment",
+      "nodeType": 11,
+      "nodeValue": "",
+      "shadowRootType": "user-agent"
+     }
+    ]
+   },
+   {
+    "attributes": [
+     "type",
+     "date"
+    ],
+    "backendNodeId": "B19",
+    "childNodeCount": 0,
+    "children": [],
+    "localName": "input",
+    "nodeId": 18,
+    "nodeName": "INPUT",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 5,
+    "shadowRoots": [
+     {
+      "backendNodeId": "B20",
+      "childNodeCount": 1,
+      "localName": "",
+      "nodeId": 19,
+      "nodeName": "#document-fragment",
+      "nodeType": 11,
+      "nodeValue": "",
+      "shadowRootType": "user-agent"
+     }
+    ]
+   },
+   {
+    "attributes": [],
+    "backendNodeId": "B21",
+    "childNodeCount": 1,
+    "children": [
+     {
+      "backendNodeId": "B22",
+      "localName": "",
+      "nodeId": 21,
+      "nodeName": "#text",
+      "nodeType": 3,
+      "nodeValue": "h.attachShadow({mode:\"open\"}).innerHTML = \"<input type='text'>\"",
+      "parentId": 20
+     }
+    ],
+    "localName": "script",
+    "nodeId": 20,
+    "nodeName": "SCRIPT",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 5
+   }
+  ],
+  "parentId": 5
+ }
+}
+{
+ "result": {
+  "nodeId": 9
+ }
+}
+=== DOM.pushNodeByPathToFrontend {"path":"1,HTML,1,BODY,1,INPUT,a,#document-fragment"}
+{
+ "error": {
+  "code": -32000,
+  "message": "No node with given path found"
+ }
+}
+=== DOM.pushNodeByPathToFrontend {"path":"1,HTML,1,BODY,1,INPUT,u,#document-fragment,0,DIV"}
+{
+ "method": "DOM.setChildNodes",
+ "params": {
+  "nodes": [
+   {
+    "attributes": [],
+    "backendNodeId": "B23",
+    "childNodeCount": 0,
+    "localName": "div",
+    "nodeId": 22,
+    "nodeName": "DIV",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 9
+   }
+  ],
+  "parentId": 9
+ }
+}
+{
+ "result": {
+  "nodeId": 22
+ }
+}
+=== DOM.pushNodeByPathToFrontend {"path":"1,HTML,1,BODY,0,SPAN,u,#document-fragment"}
+{
+ "result": {
+  "nodeId": 7
+ }
+}
+=== DOM.pushNodeByPathToFrontend {"path":"1,HTML,1,BODY,0,SPAN,a,#document-fragment,0,INPUT,u,#document-fragment,0,DIV"}
+{
+ "method": "DOM.setChildNodes",
+ "params": {
+  "nodes": [
+   {
+    "attributes": [
+     "type",
+     "text"
+    ],
+    "backendNodeId": "B24",
+    "childNodeCount": 0,
+    "children": [],
+    "localName": "input",
+    "nodeId": 23,
+    "nodeName": "INPUT",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 7,
+    "shadowRoots": [
+     {
+      "backendNodeId": "B25",
+      "childNodeCount": 1,
+      "localName": "",
+      "nodeId": 24,
+      "nodeName": "#document-fragment",
+      "nodeType": 11,
+      "nodeValue": "",
+      "shadowRootType": "user-agent"
+     }
+    ]
+   }
+  ],
+  "parentId": 7
+ }
+}
+{
+ "method": "DOM.setChildNodes",
+ "params": {
+  "nodes": [
+   {
+    "attributes": [],
+    "backendNodeId": "B26",
+    "childNodeCount": 0,
+    "localName": "div",
+    "nodeId": 25,
+    "nodeName": "DIV",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 24
+   }
+  ],
+  "parentId": 24
+ }
+}
+{
+ "result": {
+  "nodeId": 25
+ }
+}
+=== DOM.pushNodeByPathToFrontend {"path":"1,HTML,1,BODY,2,DETAILS,u,#document-fragment,0,SLOT"}
+{
+ "method": "DOM.setChildNodes",
+ "params": {
+  "nodes": [
+   {
+    "attributes": [
+     "id",
+     "details-summary"
+    ],
+    "backendNodeId": "B12",
+    "childNodeCount": 1,
+    "children": [
+     {
+      "attributes": [],
+      "backendNodeId": "B27",
+      "childNodeCount": 1,
+      "children": [
+       {
+        "backendNodeId": "B28",
+        "localName": "",
+        "nodeId": 28,
+        "nodeName": "#text",
+        "nodeType": 3,
+        "nodeValue": "Details",
+        "parentId": 27
+       }
+      ],
+      "localName": "summary",
+      "nodeId": 27,
+      "nodeName": "SUMMARY",
+      "nodeType": 1,
+      "nodeValue": "",
+      "parentId": 26
+     }
+    ],
+    "distributedNodes": [
+     {
+      "backendNodeId": "B11",
+      "nodeName": "SUMMARY",
+      "nodeType": 1
+     }
+    ],
+    "localName": "slot",
+    "nodeId": 26,
+    "nodeName": "SLOT",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 11
+   },
+   {
+    "attributes": [
+     "id",
+     "details-content",
+     "pseudo",
+     "details-content",
+     "style",
+     "content-visibility: hidden; display: block;"
+    ],
+    "backendNodeId": "B29",
+    "childNodeCount": 0,
+    "children": [],
+    "distributedNodes": [
+     {
+      "backendNodeId": "B15",
+      "nodeName": "#text",
+      "nodeType": 3
+     }
+    ],
+    "localName": "slot",
+    "nodeId": 29,
+    "nodeName": "SLOT",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 11
+   },
+   {
+    "attributes": [],
+    "backendNodeId": "B30",
+    "childNodeCount": 1,
+    "children": [
+     {
+      "backendNodeId": "B31",
+      "localName": "",
+      "nodeId": 31,
+      "nodeName": "#text",
+      "nodeType": 3,
+      "nodeValue": "\n:host summary {\n  display: list-item;\n  counter-increment: list-item 0;\n  list-style: disclosure-closed inside;\n}\n:host([open]) summary {\n  list-style-type: disclosure-open;\n}\n",
+      "parentId": 30
+     }
+    ],
+    "localName": "style",
+    "nodeId": 30,
+    "nodeName": "STYLE",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 11
+   }
+  ],
+  "parentId": 11
+ }
+}
+{
+ "result": {
+  "nodeId": 26
+ }
+}
+=== DOM.pushNodeByPathToFrontend {"path":"1,HTML,1,BODY,4,INPUT,u,#document-fragment,0,DIV"}
+{
+ "method": "DOM.setChildNodes",
+ "params": {
+  "nodes": [
+   {
+    "attributes": [
+     "pseudo",
+     "-internal-datetime-container",
+     "style",
+     "unicode-bidi: normal;"
+    ],
+    "backendNodeId": "B32",
+    "childNodeCount": 2,
+    "localName": "div",
+    "nodeId": 32,
+    "nodeName": "DIV",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 19
+   }
+  ],
+  "parentId": 19
+ }
+}
+{
+ "result": {
+  "nodeId": 32
+ }
+}
+=== DOM.getNodesForSubtreeByStyle {"nodeId": 1, "computedStyles": [{"name": "display", "value": "grid"}]}
+{
+ "result": {
+  "nodeIds": []
+ }
+}
+=== DOM.getNodesForSubtreeByStyle {"nodeId": 1, "pierce": true, "computedStyles": [{"name": "display", "value": "grid"}, {"name": "display", "value": "inline-grid"}]}
+{
+ "method": "DOM.setChildNodes",
+ "params": {
+  "nodes": [
+   {
+    "attributes": [
+     "pseudo",
+     "-webkit-meter-inner-element"
+    ],
+    "backendNodeId": "B33",
+    "childNodeCount": 1,
+    "localName": "div",
+    "nodeId": 33,
+    "nodeName": "DIV",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 17
+   }
+  ],
+  "parentId": 17
+ }
+}
+{
+ "result": {
+  "nodeIds": [
+   33
+  ]
+ }
+}

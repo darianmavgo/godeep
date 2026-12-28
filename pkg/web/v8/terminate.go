@@ -16,7 +16,7 @@ func (iso *Isolate) Terminate(ended func()) bool {
 }
 
 // listen has Enter call hears while somebody wants to know of calls.
-func (iso *Isolate) listen() { iso.entered = iso.dbg != nil || iso.ending != nil }
+func (iso *Isolate) listen() { iso.entered = iso.dbg != nil || iso.ending != nil || iso.given != nil }
 
 func (iso *Isolate) hears(c *ignition.CallInfo) error {
 	if iso.ending != nil {
@@ -27,6 +27,9 @@ func (iso *Isolate) hears(c *ignition.CallInfo) error {
 	}
 	if iso.dbg != nil {
 		iso.dbg.enter(c)
+	}
+	if iso.given != nil {
+		iso.given.look(true)
 	}
 	return nil
 }

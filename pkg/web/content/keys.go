@@ -32,6 +32,35 @@ func (p *Page) Typing(n *dom.Node) bool {
 	return TakesText(n)
 }
 
+// typesAt is what scripts see as focused before they hear of a key that types; nil if ev isn't one.
+func (p *Page) typesAt(ev KeyInputEvent) **dom.Node {
+	if !keyMakesPress(ev) || ev.Told || ev.Typed {
+		return nil
+	}
+	n := p.FocusedByScript()
+	return &n
+}
+
+// typeElsewhere types the key ev in what has the focus now, if scripts that heard of the key moved
+// that from was. It reports whether they did.
+func (p *Page) typeElsewhere(was *dom.Node, ev KeyInputEvent, res *ClickResult) bool {
+	now := p.FocusedByScript()
+	if now == was {
+		return false
+	}
+	changed := res.Changed
+	if ev.Typed = true; p.Typing(now) {
+		*res = p.KeyInput(now, ev)
+	} else {
+		*res = p.KeyDown(now, ev)
+	}
+	res.Changed = res.Changed || changed
+	if now == nil {
+		res.Blur = true
+	}
+	return true
+}
+
 // KeyDown is a key going down when no text field has the focus. Scripts hear
 // of it first. Then it works what has the focus, or else ClickResult.Default
 // leaves it to the window, to scroll by. KeyUp follows.
@@ -60,14 +89,20 @@ func (p *Page) KeyDown(focused *dom.Node, ev KeyInputEvent) (res ClickResult) {
 	}
 	defer p.keyOf(ev)()
 	target := p.keyTarget(focused)
+	by := p.typesAt(ev)
 	stopped := p.dispatchKeyEvent(target, "keydown", ev.Key, ev.Text)
+	if by != nil && !stopped && p.PendingPost == nil && p.PendingNav == "" {
+		if res.Changed = p.ConsumeDOMChanged(); p.typeElsewhere(*by, ev, &res) {
+			return res
+		}
+	}
 	pressStopped := stopped
 	link := focused != nil && (focused.Tag == "a" || focused.Tag == "area") && focused.HasAttr("href")
 	if !stopped && keyMakesPress(ev) && !(link && ev.Key == "Enter") { // which a link takes at once
 		pressStopped = p.dispatchKeyEvent(target, "keypress", ev.Key, ev.Text)
 	}
 	res.Handled, res.Focus = true, focused
-	res.Changed = p.ConsumeDOMChanged()
+	res.Changed = p.ConsumeDOMChanged() || res.Changed
 	if p.consumePending(&res) || stopped {
 		return res
 	}

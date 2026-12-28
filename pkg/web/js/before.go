@@ -15,11 +15,14 @@ func (d *DOM) before(op string, n, child *dom.Node, a []any) func() {
 	case "insert":
 		if child != nil && child.Parent != nil && child.Type != dom.TypeFragment {
 			tell("remove", child)
+			tell("insert", n)
+			return func() { tell("removed", child) }
 		}
 		tell("insert", n)
 	case "remove":
 		if n.Parent != nil {
 			tell("remove", n)
+			return func() { tell("removed", n) }
 		}
 	case "setText", "setInnerHTML":
 		to := n
@@ -32,6 +35,7 @@ func (d *DOM) before(op string, n, child *dom.Node, a []any) func() {
 		if str(2) != "" {
 			tell("insert", to)
 		}
+		return func() { tell("removed", nil) }
 	case "setAttr":
 		tell("attr", n)
 	case "removeAttr":

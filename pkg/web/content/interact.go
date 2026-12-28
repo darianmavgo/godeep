@@ -344,7 +344,7 @@ func (p *Page) RenderViewport(dst *image.NRGBA, scale float64, focused *dom.Node
 	vh := float64(dst.Bounds().Dy()) / scale
 	painted := p.traceFrame()
 	p.SetPixelRatio(scale)
-	p.SetViewport(vw, vh)
+	p.drawnIn(vw, vh)
 	box, start := p.LayoutBox(vw, focused), clock.Now()
 	if box == nil {
 		painted(nil, scale, start)
@@ -364,7 +364,7 @@ func (p *Page) ScrollViewport(dst *image.NRGBA, in *paint.Sliding, scale float64
 	was := p.lastBox
 	vw := float64(dst.Bounds().Dx()) / scale
 	p.SetPixelRatio(scale)
-	p.SetViewport(vw, float64(dst.Bounds().Dy())/scale)
+	p.drawnIn(vw, float64(dst.Bounds().Dy())/scale)
 	box := p.LayoutBox(vw, focused)
 	if box == nil || box != was || p.eyes() || p.viewRect(dst.Rect, scale) != dst.Rect {
 		return p.RenderViewport(dst, scale, focused)
@@ -769,6 +769,7 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 		return res
 	}
 	p.endComposing()
+	by := p.typesAt(ev)
 	prevented := !ev.Paste && p.dispatchKeyEvent(focused, "keydown", ev.Key, ev.Text)
 	if p.ConsumeDOMChanged() {
 		res.Changed = true
@@ -778,6 +779,9 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 	}
 	if prevented {
 		up()
+		return res
+	}
+	if by != nil && p.typeElsewhere(*by, ev, &res) {
 		return res
 	}
 

@@ -2,6 +2,7 @@ package content
 
 import (
 	"context"
+	"net/http"
 	"net/url"
 
 	"godeep/pkg/web/cookies"
@@ -65,6 +66,7 @@ func (p *Page) screenNow() fetch.Screen {
 	if d := p.emu.media; d != nil && d.Is["prefers-reduced-motion"] != "" {
 		s.Calm = d.Is["prefers-reduced-motion"] == "reduce"
 	}
+	s.Saves = p.emu.Emulation != nil && p.emu.SaveData
 	return s
 }
 
@@ -74,12 +76,24 @@ func (opt *Options) screen() fetch.Screen {
 }
 
 // Request is the name that the request for the page, or for the one around a frame,
-// has for the developer tools (fetch.Watch); "" if there was none.
+// has for the developer tools (fetch.Watch). One that nobody asked for has a name too.
 func (p *Page) Request() string { return p.request }
 
-func (o *Options) requested() string {
-	if o.request == "" && o.Answer != nil {
+// requested is Request for the page at address that o is for. A file that was read before is
+// told of only now: Chromium asks for it like for any other.
+func (o *Options) requested(ctx context.Context, f *fetch.Fetcher, address string) string {
+	switch {
+	case o.request != "":
+		return o.request
+	case o.Answer != nil && o.Answer.Request != "":
 		return o.Answer.Request
+	case o.IframeDepth > 0:
+		return ""
 	}
-	return o.request
+	if o.Answer == nil && f != nil && fetch.SchemeOf(address) == "file" && fetch.Watching(ctx) {
+		if res, err := f.Do(ctx, fetch.Request{Method: http.MethodGet, URL: address}); err == nil && res.Request != "" {
+			return res.Request
+		}
+	}
+	return fetch.NewID()
 }

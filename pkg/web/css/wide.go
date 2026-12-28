@@ -271,7 +271,7 @@ func inheritProp(st, from *Style, id propID) {
 	case propContainHeight:
 		st.ContainSize[1], st.ContainAuto[1] = from.ContainSize[1], from.ContainAuto[1]
 	case propContainerType:
-		st.ContainerType = from.ContainerType
+		st.ContainerType, st.ContainerKinds = from.ContainerType, from.ContainerKinds
 	case propContainerName:
 		st.ContainerName = from.ContainerName
 	case propObjectPosition:

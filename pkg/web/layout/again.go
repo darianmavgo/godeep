@@ -191,6 +191,7 @@ func Again(root *Box, styles map[*dom.Node]*css.Style, replaced map[*dom.Node]im
 	if m.times > 1000 {
 		return nil, false // it holds on to pseudo-elements that are gone
 	}
+	m.sweep()
 	// from is the innermost element whose box may still be right around c.
 	from := func(c css.Move) *dom.Node {
 		if c.Old == c.New {

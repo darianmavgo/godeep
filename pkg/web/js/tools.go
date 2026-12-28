@@ -44,6 +44,7 @@ type Message struct {
 type Watcher struct {
 	Said    func(*Message)
 	Revoked func(*Message) // an error that got a handler after all
+	Cleared func()         // the console was; nil: it needn't know
 }
 
 const (
@@ -108,8 +109,16 @@ func (r *Runtime) Watch(w *Watcher) (before []*Message, stop func()) {
 	}
 }
 
-// ForgetMessages is for a console that was cleared.
-func (r *Runtime) ForgetMessages() { r.said, r.saidSize = nil, 0 }
+// ForgetMessages is for a console that was cleared. Its counters begin again.
+func (r *Runtime) ForgetMessages() {
+	r.said, r.saidSize = nil, 0
+	_, _ = r.Call("__consoleCleared")
+	for _, w := range r.watchers {
+		if w != nil && w.Cleared != nil {
+			w.Cleared()
+		}
+	}
+}
 
 func (r *Runtime) say(m *Message) {
 	if r.mute > 0 {

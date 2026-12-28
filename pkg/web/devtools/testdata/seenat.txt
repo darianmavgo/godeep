@@ -1,0 +1,275 @@
+=== DOM.enable {}
+{
+ "result": {}
+}
+=== DOM.getDocument {"depth": -1}
+{
+ "result": {
+  "root": {
+   "backendNodeId": "B1",
+   "baseURL": "SITE/",
+   "childNodeCount": 2,
+   "children": [
+    {
+     "backendNodeId": "B2",
+     "localName": "",
+     "nodeId": 2,
+     "nodeName": "html",
+     "nodeType": 10,
+     "nodeValue": "",
+     "parentId": 1,
+     "publicId": "",
+     "systemId": ""
+    },
+    {
+     "attributes": [],
+     "backendNodeId": "B3",
+     "childNodeCount": 2,
+     "children": [
+      {
+       "attributes": [],
+       "backendNodeId": "B4",
+       "childNodeCount": 1,
+       "children": [
+        {
+         "attributes": [],
+         "backendNodeId": "B5",
+         "childNodeCount": 1,
+         "children": [
+          {
+           "backendNodeId": "B6",
+           "localName": "",
+           "nodeId": 6,
+           "nodeName": "#text",
+           "nodeType": 3,
+           "nodeValue": "body { margin: 0 } div { width: 100px; height: 50px } #a::before, #d::before { content: \"BEFORE\"; display: block; width: 100px; height: 20px } #b::after { content: \"after after\" } li { margin-left: 50px } #d::before { pointer-events: none }",
+           "parentId": 5
+          }
+         ],
+         "localName": "style",
+         "nodeId": 5,
+         "nodeName": "STYLE",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 4
+        }
+       ],
+       "localName": "head",
+       "nodeId": 4,
+       "nodeName": "HEAD",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 3
+      },
+      {
+       "attributes": [],
+       "backendNodeId": "B7",
+       "childNodeCount": 4,
+       "children": [
+        {
+         "attributes": [
+          "id",
+          "a"
+         ],
+         "backendNodeId": "B8",
+         "childNodeCount": 0,
+         "children": [],
+         "localName": "div",
+         "nodeId": 8,
+         "nodeName": "DIV",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 7,
+         "pseudoElements": [
+          {
+           "attributes": [],
+           "backendNodeId": "B9",
+           "childNodeCount": 0,
+           "localName": "::before",
+           "nodeId": 9,
+           "nodeName": "::before",
+           "nodeType": 1,
+           "nodeValue": "",
+           "pseudoType": "before"
+          }
+         ]
+        },
+        {
+         "attributes": [
+          "id",
+          "b"
+         ],
+         "backendNodeId": "B10",
+         "childNodeCount": 0,
+         "children": [],
+         "localName": "div",
+         "nodeId": 10,
+         "nodeName": "DIV",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 7,
+         "pseudoElements": [
+          {
+           "attributes": [],
+           "backendNodeId": "B11",
+           "childNodeCount": 0,
+           "localName": "::after",
+           "nodeId": 11,
+           "nodeName": "::after",
+           "nodeType": 1,
+           "nodeValue": "",
+           "pseudoType": "after"
+          }
+         ]
+        },
+        {
+         "attributes": [
+          "id",
+          "c"
+         ],
+         "backendNodeId": "B12",
+         "childNodeCount": 1,
+         "children": [
+          {
+           "backendNodeId": "B13",
+           "localName": "",
+           "nodeId": 14,
+           "nodeName": "#text",
+           "nodeType": 3,
+           "nodeValue": "item",
+           "parentId": 12
+          }
+         ],
+         "localName": "li",
+         "nodeId": 12,
+         "nodeName": "LI",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 7,
+         "pseudoElements": [
+          {
+           "attributes": [],
+           "backendNodeId": "B14",
+           "childNodeCount": 0,
+           "localName": "::marker",
+           "nodeId": 13,
+           "nodeName": "::marker",
+           "nodeType": 1,
+           "nodeValue": "",
+           "pseudoType": "marker"
+          }
+         ]
+        },
+        {
+         "attributes": [
+          "id",
+          "d"
+         ],
+         "backendNodeId": "B15",
+         "childNodeCount": 0,
+         "children": [],
+         "localName": "div",
+         "nodeId": 15,
+         "nodeName": "DIV",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 7,
+         "pseudoElements": [
+          {
+           "attributes": [],
+           "backendNodeId": "B16",
+           "childNodeCount": 0,
+           "localName": "::before",
+           "nodeId": 16,
+           "nodeName": "::before",
+           "nodeType": 1,
+           "nodeValue": "",
+           "pseudoType": "before"
+          }
+         ]
+        }
+       ],
+       "localName": "body",
+       "nodeId": 7,
+       "nodeName": "BODY",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 3
+      }
+     ],
+     "frameId": "F1",
+     "localName": "html",
+     "nodeId": 3,
+     "nodeName": "HTML",
+     "nodeType": 1,
+     "nodeValue": "",
+     "parentId": 1
+    }
+   ],
+   "compatibilityMode": "NoQuirksMode",
+   "documentURL": "SITE/",
+   "localName": "",
+   "nodeId": 1,
+   "nodeName": "#document",
+   "nodeType": 9,
+   "nodeValue": "",
+   "xmlVersion": ""
+  }
+ }
+}
+=== DOM.getNodeForLocation {"x": 20, "y": 8}
+{
+ "result": {
+  "backendNodeId": "B9",
+  "frameId": "F1",
+  "nodeId": 9
+ }
+}
+=== DOM.getNodeForLocation {"x": 20, "y": 40}
+{
+ "result": {
+  "backendNodeId": "B8",
+  "frameId": "F1",
+  "nodeId": 8
+ }
+}
+=== DOM.getNodeForLocation {"x": 10, "y": 58}
+{
+ "result": {
+  "backendNodeId": "B11",
+  "frameId": "F1",
+  "nodeId": 11
+ }
+}
+=== DOM.getNodeForLocation {"x": 90, "y": 95}
+{
+ "result": {
+  "backendNodeId": "B10",
+  "frameId": "F1",
+  "nodeId": 10
+ }
+}
+=== DOM.getNodeForLocation {"x": 60, "y": 108}
+{
+ "result": {
+  "backendNodeId": "B12",
+  "frameId": "F1",
+  "nodeId": 12
+ }
+}
+=== DOM.getNodeForLocation {"x": 10, "y": 126}
+{
+ "result": {
+  "backendNodeId": "B15",
+  "frameId": "F1",
+  "nodeId": 15
+ }
+}
+=== DOM.getNodeForLocation {"x": 10, "y": 126, "ignorePointerEventsNone": true}
+{
+ "result": {
+  "backendNodeId": "B16",
+  "frameId": "F1",
+  "nodeId": 16
+ }
+}
