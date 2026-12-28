@@ -533,6 +533,25 @@ func (p *Page) traceFrame() (painted func(dst *image.NRGBA, scale float64, from 
 	}
 }
 
+// TraceFirst has r get a picture of p as it is, for a recording that begins while nothing
+// changes (TracingHandler starts to capture, which gives the frame that is there). It reports
+// whether there will be one.
+func (p *Page) TraceFirst(r *trace.Recorder) bool {
+	if !r.Wants(trace.Screenshot) || p.Process() == 0 || p.Hidden() {
+		return false
+	}
+	w, h, x, y := p.Viewport()
+	scale, at := p.PixelRatio(), clock.Now()
+	if most := max(w, h) * scale; most > float64(r.Shots.Size) {
+		scale *= float64(r.Shots.Size) / most
+	}
+	p.Picture(x, y, w, h, scale, func(img *image.NRGBA) {
+		r.Add(trace.Event{Name: "Screenshot", Cat: trace.Screenshot, Ph: "I", At: at, Process: trace.Browser, Thread: trace.Main,
+			Args: trace.Args{"snapshot": small(img, r.Shots.Size), "expected_display_time": trace.Micros(at), "frame_sequence": 0, "source_id": 1}})
+	})
+	return true
+}
+
 // small is a copy of img that is no longer than size.
 func small(img *image.NRGBA, size int) *image.YCbCr {
 	b := img.Bounds()

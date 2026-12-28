@@ -794,7 +794,8 @@ const heapHead = `{"snapshot":{"meta":{"node_fields":["type","name","id","self_s
 	`"node_types":[["hidden","array","string","object","code","closure","regexp","number","native","synthetic","concatenated string","sliced string","symbol","bigint","object shape"],"string","number","number","number","number"],` +
 	`"edge_fields":["type","name_or_index","to_node"],"edge_types":[["context","element","property","internal","hidden","shortcut","weak"],"string_or_number","node"],` +
 	`"trace_function_info_fields":["function_id","name","script_name","script_id","line","column"],"trace_node_fields":["id","function_info_index","count","size","children"],` +
-	`"sample_fields":["timestamp_us","last_assigned_id"],"location_fields":["object_index","script_id","line","column"]},`
+	`"sample_fields":["timestamp_us","last_assigned_id"],"location_fields":["object_index","script_id","line","column"],` +
+	`"scope_fields":["script_node_index","scope_id","depth","scope_context_vars_count","scope_uses_count"],"scope_context_var_fields":["name"],"scope_use_fields":["declaring_scope_id","slot_index"]},`
 
 // Write writes the picture, as JSON.
 func (h *Heap) Write(out io.Writer) error {
@@ -842,7 +843,9 @@ func (h *Heap) Write(out io.Writer) error {
 	for i, p := range h.places {
 		num(i == 0, p[:]...)
 	}
-	_, _ = w.WriteString("],\n\"strings\":[")
+	// The scopes of the sources stay out: they would need each script to be parsed again, and
+	// nodes for the scripts. No panel reads them.
+	_, _ = w.WriteString("],\n\"scopes\":[],\n\"scope_context_vars\":[],\n\"scope_uses\":[],\n\"strings\":[")
 	for i, s := range h.list {
 		if i > 0 {
 			_ = w.WriteByte(',')
