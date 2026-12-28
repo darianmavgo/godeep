@@ -116,7 +116,7 @@ func (r *Runtime) traced(what string, a []value.Value) {
 			ph = "e"
 		}
 		rec.Add(trace.Event{Name: label, Cat: trace.Console, Ph: ph, ID: "0x" + strconv.FormatUint(uint64(r.Trace.Process)<<32|uint64(crc32.ChecksumIEEE([]byte(label))), 16), At: clock.Now(),
-			Process: r.Trace.Process, Thread: trace.Main})
+			Process: r.Trace.Process, Thread: r.Trace.Thread})
 	case "begin", "asked": // its name, and then the names and values of what it says
 		data := trace.Args{}
 		for i := 1; i+1 < len(a); i += 2 {
@@ -144,7 +144,7 @@ func (r *Runtime) traced(what string, a []value.Value) {
 			n = 1 + int(id-r.interaction)/7 // they are 7 apart
 		}
 		r.measures++
-		e := trace.Event{Name: "EventTiming", Cat: trace.Timeline, Ph: "b", ID: "0x" + hex(r.measures), At: r.wall(arg(1).ToNumber()), Process: r.Trace.Process, Thread: trace.Main,
+		e := trace.Event{Name: "EventTiming", Cat: trace.Timeline, Ph: "b", ID: "0x" + hex(r.measures), At: r.wall(arg(1).ToNumber()), Process: r.Trace.Process, Thread: r.Trace.Thread,
 			Args: r.Trace.Data(rec, trace.Args{"type": arg(0).ToString(), "timeStamp": arg(1).ToNumber(), "enqueuedToMainThreadTime": arg(1).ToNumber(), "duration": arg(2).ToNumber() - arg(1).ToNumber(),
 				"processingStart": arg(3).ToNumber(), "processingEnd": arg(4).ToNumber(), "cancelable": arg(5).ToString() == "true", "interactionId": id, "interactionOffset": n, "nodeId": arg(7).ToNumber()})}
 		rec.Add(e)
@@ -184,7 +184,7 @@ func (r *Runtime) userTiming(rec *trace.Recorder, what, name string, start, took
 		}
 		args = trace.Args{"data": data}
 	}
-	e := trace.Event{Name: name, Cat: trace.UserTiming, Ph: "I", At: at, Args: args, Process: r.Trace.Process, Thread: trace.Main}
+	e := trace.Event{Name: name, Cat: trace.UserTiming, Ph: "I", At: at, Args: args, Process: r.Trace.Process, Thread: r.Trace.Thread}
 	if what == "mark" {
 		rec.Add(e)
 		return

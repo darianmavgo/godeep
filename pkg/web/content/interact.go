@@ -843,6 +843,7 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 		defer p.slowly()()
 	}
 	imgs := p.ApplyAsyncImages()
+	p.drawn.pictures.stale = p.drawn.pictures.stale || imgs
 	had := p.bubble != nil
 	left := minWait(p.bubbleTime(), p.goOnByItself())
 	imgs = imgs || had && p.bubble == nil

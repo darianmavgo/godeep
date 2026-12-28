@@ -94,8 +94,8 @@ func (w *working) turn(m *Meter) {
 	w.since = now
 }
 
-// Measured reports whether the work of the page is counted now.
-func (p *Page) Measured() bool { return p != nil && p.slot.measured.Load() }
+// Measured reports whether the work of the page is counted now. That of workers isn't.
+func (p *Page) Measured() bool { return p != nil && p.in == nil && p.slot.measured.Load() }
 
 // Work is the begin of some; the function that it returns ends it, and with it what
 // has begun since. done says that it is one more layout, or of the styles.
