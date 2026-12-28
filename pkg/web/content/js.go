@@ -19,7 +19,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf16"
 	"weak"
 
@@ -2560,7 +2559,7 @@ func (p *Page) Rects(n *dom.Node) []float64 {
 	ix := p.boxIndex()
 	dx, dy := -p.scrollX, ix.ShownAt(n, p.view())-p.scrollY
 	var out []float64
-	for _, r := range ix.Pieces(n) {
+	for _, r := range p.piecesOf(ix, n) {
 		x, y, w, h := ix.Turned(n, r[0], r[1], r[2], r[3])
 		out = append(out, x+dx, y+dy, w, h)
 	}
@@ -2620,13 +2619,23 @@ func (p *Page) ElementAt(x, y float64) *dom.Node {
 
 // TextRects returns where the UTF-16 units from to to of the text n are, as
 // x, y, w and h of each line, relative to the viewport.
-func (p *Page) TextRects(n *dom.Node, from, to int) []float64 {
+func (p *Page) TextRects(n *dom.Node, from, to int) (out []float64) {
 	if n.Type != dom.TypeText || n.Parent == nil {
 		return nil
 	}
 	if from == to {
 		return p.caretRects(n, from)
 	}
+	ix := p.boxIndex()
+	dx, dy := -p.scrollX, ix.ShownAt(n.Parent, p.view())-p.scrollY
+	for _, r := range p.textRects(ix, n, from, to) {
+		out = append(out, r.X+dx, r.Y+dy, r.W, r.H)
+	}
+	return out
+}
+
+// textRects is TextRects in the document, as if nothing had scrolled.
+func (p *Page) textRects(ix *layout.Index, n *dom.Node, from, to int) []layout.TextRect {
 	// Layout knows the text of an element, not of its nodes, and drops white
 	// space: count the other characters.
 	a, b, all := 0, 0, 0
@@ -2639,7 +2648,7 @@ func (p *Page) TextRects(n *dom.Node, from, to int) []float64 {
 		}
 		at := 0
 		for _, r := range c.Text {
-			if !unicode.IsSpace(r) {
+			if !layout.Unseen(r) {
 				if c == n && at < from {
 					a++
 				}
@@ -2654,13 +2663,7 @@ func (p *Page) TextRects(n *dom.Node, from, to int) []float64 {
 	if a == b && from != to {
 		return nil // only white space
 	}
-	ix := p.boxIndex()
-	dx, dy := -p.scrollX, ix.ShownAt(n.Parent, p.view())-p.scrollY
-	var out []float64
-	for _, r := range ix.TextRects(n.Parent, a, b, all) {
-		out = append(out, r.X+dx, r.Y+dy, r.W, r.H)
-	}
-	return out
+	return ix.TextRects(n.Parent, a, b, all)
 }
 
 // BarRoom is the room that the scroll bars of n take on each side.
