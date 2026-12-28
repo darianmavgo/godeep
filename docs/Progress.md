@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1693 capabilities of 179 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1690 capabilities of 171 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -80,7 +80,6 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Hide outline sidebar by default | 2026-12-21 20:56 |  |  | Set showSide: false by default in apps/gomium/gomiumgio/tabs.go so Gomium opens full-width without the left OUTLINE pane; updated TestWebViewHoverURLPill coordinates; verified by go test -count=3 and nofakes |
 | Incognito windows and third-party cookies | 2026-12-25 03:19 | n/a |  | Incognito windows keep what they do in memory until the last one closes, and block cookies of other sites unless the person allows them; chrome://settings/cookies. Tested on Windows beside Chromium 162; not run on the Mac |
 | Inspect in the page's menu | 2026-12-27 03:56 | n/a |  | Inspect opens the developer tools at Elements with the clicked element chosen, whether they were open or not, as in Chromium 162. Tested in the window tests, not seen in a real window or on the Mac |
-| JavaScript (goja) | 2026-12-10 13:42 |  |  | Page scripts run with goja on the parsed page before layout: DOM queries and edits, document.write, timers, load events, 3 s budget; host tests pass (-race x50). Not run on Parallels or the Mac yet; no events after load, fetch/XHR or ES modules. |
 | Keys for pages | 2026-12-24 00:17 |  |  | Keys reach a page wherever its focus is, as in Chrome: keydown, keypress and keyup, held keys, Enter and Space clicking, Tab and Escape heard; the window scrolls by what scripts leave. fullscreenchange waits until the window has stopped growing. Compared with Chrome on test pages on Windows; not seen on Parallels or the Mac, where the size in fullscreenchange was wrong. Ctrl, Alt and Cmd combinations stay the window's; Tab doesn't stop at the end of the page |
 | List of pages on the Back and Forward buttons | 2026-12-25 04:21 | n/a |  | Hold, pull down or right click lists the pages of the tab, middle click opens the last one in a new tab. Checked by tests and off screen beside Chromium 162's own list; not yet in a real window, not run on the Mac |
 | New tab page icons from the store | 2026-12-24 16:35 | n/a |  | Tiles show the icons that visits have left in godeep.db (chrome://favicon2, by page, else by host) and ask no site. Tested off screen; no real window yet. Left: icons for sites never visited show a letter, as in Chromium. |
@@ -120,7 +119,6 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | bookmarks, history, autocomplete and F12 DevTools (godeep.db) | 2026-12-20 22:48 |  |  | Added godeep.db-backed Bookmarks (Cmd+D + toolbar star, web_bookmarks), History (Cmd+Y, web_history migration), built-in godeep://bookmarks and godeep://history pages, live URL-bar autocomplete dropdown (bookmarks + history, keyboard/click), and F12/Cmd+Shift+I DevTools console with live QuickJS eval and history recall; 3x host + Gio frame tests, nofakes, go vet, and applem1 build pass |
 | boxes that scroll in a page | 2026-12-23 18:44 |  | 2026-12-23 18:58 | Seen on the Mac by wheel: a box scrolls alone and the page around it scrolls alone. overflow auto and scroll keep their height and scroll by wheel, keys, bar and scripts (scrollTop, scrollTo, scrollIntoView, scroll events); sticky inside them. Matches Chrome's numbers on a test page. Keys and bar not tried on the Mac; no smooth scroll from scripts |
 | calculations and braces in declared values | 2026-12-25 02:14 | n/a |  | element.style, cssText and rules give calculations as Chromium 162 does (css.CalcText), and Typed OM has them as they were written; custom properties take values in braces, in sheets and CSS.supports too (TestDeclaredValues: Chromium's answers). Not run natively. Left: Typed OM of a font-size with a sum has it sorted; a value whose bracket isn't closed gets a ; when the attribute is read again |
-| camera and microphone are refused until Gomium can ask | 2026-12-24 | n/a |  | Replaced by the question (row: Chromium's question for camera and microphone). |
 | choosing files | 2026-12-24 21:05 |  |  | On GoDeep file fields and the password import open a dialog made from the Files window; on Windows its own one. The dialog is tested in a host test of the Files window, not on Parallels or the Mac. Left: drag onto a field, folders |
 | chrome:// addresses | 2026-12-23 23:59 |  | 2026-12-24 00:42 | The browser's own pages are chrome://newtab, chrome://bookmarks and chrome://history; the godeep:// addresses in old bookmarks and shortcuts still open them, and an unknown page is an error. Tested on a Windows host. Mac, 93a205cd: chrome://newtab, bookmarks and history open with the entries from before, and godeep://bookmarks leads to chrome://bookmarks. |
 | chrome://downloads | 2026-12-24 15:24 | n/a |  | Lists what was saved and what failed from web_downloads in godeep.db, by day, with search, copy link, show in folder, delete from history and clear all, laid out by Chromium's own sheets. Tested off screen; no real window yet. Left: progress, pause and resume, retry, undo; a file that Gomium can't show is shown in its folder, not opened. |
@@ -392,18 +390,13 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| 10 of 10 cores | 2026-11-27 11:37 | n/a | 2026-12-04 21:44 | smp: stable, TestSMP/TestSMPStress pass. Default on since 12-05. 12-09 18:34 boot ran 98 min; once (at 2850 s) stop-the-world took 2254 ms (HANG warning) - investigate. |
 | CPU profile and top count short work | 2026-12-23 20:20 | n/a | 2026-12-23 21:02 | Mac, 8a9dcf01: with a spinner page top shows 2.5 to 2.8 of 10 cores busy and the 5 s profile has 12.5 s of samples, 79% under gioapp's painter; a still page 0.1 cores. selftest TestAIC passes. |
 | EL2 VHE host mode (godeep.el2, HCR_EL2.E2H=1 TGE=1) | 2026-12-21 09:31 |  | 2026-12-21 09:34 | Made EL2 VHE host mode (HCR_EL2.E2H=1, TGE=1) the default on board/applem1 (with godeep.el1 opt-out fallback); 3x board/applem1 tests, nofakes, and go vet pass; running zero-bootargs hwloop remote TestSMP,TestAIC,TestMemBW,TestGoBuild on M1 Pro |
 | Go heap over 4 GB | 2026-12-22 20:56 |  | 2026-12-23 12:50 | On by default: the heap gets all RAM the boot loader reports as usable and nothing has reserved, computed from the device tree at each boot, in up to 9 ranges that the runtime's sbrk moves through. da9175f7 on the Mac: 13.7 GB in 5 ranges, booted on the first try; engine checks and BBC News pass, and build image took 5052 MB from the system, so the second range is used. Firmware, display and boot areas keep 0.6 GB, GoBoot's own region 0.8 GB, the DMA and code regions 0.75 GB. godeep.heap4g keeps the old 4 GB. The last ranges have not been filled yet. |
 | Icestorm E-core vs Firestorm P-core Go scheduler targeting | 2026-12-27 18:51 | n/a |  | Added godeep.EfficientMask + SetCoreClass/CoreClass in Go 1.27.4 runtime (mgetFor E-core-first scheduling with Firestorm overflow/targeting) and wired Icestorm bitmask in board/applem1/smp.go; rebuilt toolchain-godeep and applem1 image cleanly; not tested against real M1 Pro yet |
 | restart once after the panel firmware's crash | 2026-12-24 01:05 |  | 2026-12-24 03:14 | The kernel restarts the Mac by itself, once, when dcp0 leaves the crash report mprintf_pcc2d_ltm.c:370: only within 25 s, with a note in godeep.db that reads back, nobody typing, clicking or connected, and only if the next start is this same build (a build tried once asks for its try again). A good start clears the note; godeep.noselfrestart turns it off; the probe lines log the counter. Decision, note and build check tested on the PC; the restart itself is not tested on the Mac: needs a bad start (about 1 in 20).  Mac, e1f5200a, 2026-12-24 03:13: the display firmware crashed at a restart, godeep restarted once by itself and came up at 3456x2234 with the reason in the log; three normal starts had no restart: line. |
 | whole machine stalls and resumes | 2026-12-23 06:24 |  |  | Cause found and fixed in the Go fork: when a P was taken for an M that couldn't be had (newm with every core's M in use), it went back on the idle list without its part in a safe-point round or a stop of the world that had begun meanwhile, so a garbage collection waited until some core happened to take that P. Seen on 61fd06c3 on 2026-12-24 for 710 s (the hang monitor named an idle P with no M), and it fits 02:38 to 05:26 on 2026-12-23. runtime.pidlereturn does the P's part first; TestReturnIdleP forces both cases on the PC, and hangs without the fix. No other place in the fork puts a P back. Needs: long runs on the Mac without a HANG line. Mac, 61fd06c3 (without the fix), 2026-12-24 02:10: froze at 46 s and resumed after 710 s when ssh connected; the log names an idle P without an M. e1f5200a has the fix: no HANG line so far. |
-
-## `board/applem1/smp`
-
-| Capability | Started | Parallels | Native | Notes |
-|---|---|---|---|---|
-| 10 of 10 cores | 2026-11-27 11:37 | n/a | 2026-12-04 21:44 | smp: stable, TestSMP/TestSMPStress pass. Default on since 12-05. 12-09 18:34 boot ran 98 min; once (at 2850 s) stop-the-world took 2254 ms (HANG warning) - investigate. |
 
 ## `board/hosted`
 
@@ -423,8 +416,22 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | boot crash detection and auto-revert to stable | 2026-12-27 10:59 |  | 2026-12-27 12:57 | On the Mac, 75f779eb found its own name in latest and saved it to lastgood, 32 s after the start. Not seen there yet: a start by try_once, which must save nothing. Also in its boot_health: GoBoot went back to lastgood once because latest was a damaged gzip |
 | boot: ADT mapping check | 2026-12-11 22:49 | n/a | 2026-12-11 22:58 | Boot of d299b55 on 2026-12-11 22:58 (photo IMG_2464): the MMU refuses the ADT at 0x10005078000 with PAR 0x903 (address size fault, level 1); fix 1 (clean tables, TLBI ALLE2) still faults, fix 2 (no 1 GB blocks, pgtable SplitMemoryGB) works (PAR 0x4400010005078b00), and boot then reads boot_args and the ADT. Left: make fix 2 the default and drop the probe. |
+| boot_args entry, EL2/VHE, MMU, console | 2026-12-11 16:19 |  | 2026-12-11 22:58 | Native boot 2026-12-11 22:58 (photo IMG_2464): entry at EL2 (VHE), page tables, xnufb console at 3456x2234, boot_args v2 and ADT decoded (MacBookPro18,1, compatible [J316sAP MacBookPro18,1 AppleARM], t6000, 10 cpus). It then refused the Mac because the machine check compared /model (MacBookPro18,1) with J316sAP; fixed: the board is compatible[0] (Machine.Board), test fixture now shaped like the real ADT. Fix installed in the latest slot, not booted yet. |
+| direct Linux & Omarchy boot menu | 2026-12-14 17:13 | n/a |  | The boot menu is painted once. Each countdown second rewrites only the two digit cells, so the screen is not cleared while choosing GoDeep or Omarchy. Host test TestCountdownPatchRewritesOnlyTheNumber passed 50 times. Not seen on a boot. |
+| display policy and logo | 2026-12-11 18:33 |  | 2026-12-13 16:32 | Confirmed native 2026-12-13 16:32 (IMG_2478.JPG): panel already initialized 3456x2234 and 256x256 GoBoot payload logo drawn top-right. DCP mode set still not ported. |
+| docs: README, porting map, links | 2026-12-11 19:02 |  |  | Added docs/os/TraditionalOSTerms.md (linked from docs/README.md) mapping GoBoot and GoDeep to standard OS terminology: SecureROM/iBoot1/iBoot2/GoBoot stage 1 & 2 chainloading, ARM64 privilege levels (EL0-EL3), SASOS vs. monolithic/microkernel architecture, kernel vs. user space, capabilities, and RTKit coprocessors. |
 | embedded kernel over 64 MB | 2026-12-23 19:58 | n/a |  | GoBoot read only 64 MB of the payloads in boot.bin, and godeep's Image is 76.8 MB packed: now up to 256 MB. Builds; not booted. |
+| hypervisor core: stage 2, MMIO decode, trace | 2026-12-11 19:01 |  |  | Phase 7 core built 2026-12-11: pkg/goboot/hv stage-2 tables in m1n1's 16 KB layout with trace/hook/proxy software entries and block splitting, data-abort decode (ISV and instruction emulation of LDR/STR/LDRS/LDUR/STUR/LDP/STP, vectors from llvm-mc), MMIO trace events matching hv_evt_mmiotrace; host-tested. Not built: EL2 guest entry/exit and lower-EL vectors, timer/IPI/AIC virtualization, vUART, vWDT, SPRR/GXF, run-guest host side. No guest can run yet; needs the Mac. |
+| install: make install goboot | 2026-12-11 20:56 | n/a | 2026-12-13 16:32 | Removed m1n1 build/install dependency completely: embedded clean apple,j316s DTB (assets/dtb/j316s.dtb) into GoBoot, allowed '-' DTB in boot= and built-in DTB fallback for embedded kernels, added pkg/goboot/pack + godeep goboot pack + info -short, updated native.sh/godeep-partition.sh/nosudo.sh/godev/sh slot to pack GoBoot directly (4.4 MB vs 14.5 MB, zero /boot/efi/m1n1 reads, no duplicate applem1 build, stable/promote use GoBoot too). make test, 50x -race, make goboot, make image BOARD=applem1, and make install DRY=1 pass; built-in DTB & direct goboot pack not yet tested on real Mac (needs next native boot). |
+| kboot: DART address filters (DAPF) | 2026-12-15 16:31 | n/a | 2026-12-16 09:20 | isp0's firmware boots under GoBoot with it (native boot 2026-12-16 09:20); it hung in stage 1 without. AOP and PMP run too. |
+| kboot: DTB fixups and kernel hand-off | 2026-12-11 18:54 |  | 2026-12-13 17:01 | GoBoot no longer dies on the ISP reset-vector load. screens/IMG_2500.JPG (2026-12-15 14:58) panicked in mmio.Window.Read64 at kboot_hw.go, FAR 0x385050000 (isp 0x384000000 + 0x1050000), after the GPU fuse line. The version register is still a 32-bit load, as in m1n1. RVBAR and status are 32-bit loads inside recover, and apple,isp-rvbar is omitted when the window faults, so the kernel boots without that vector. Host tests: go test -race ./pkg/goboot/kboot/. GoBoot image built (commit e2c7aec base). Not booted on the Mac. |
 | macOS direct boot | 2026-12-26 14:15 |  |  | Fixed ADT lookup bug: M1 Pro boot NOR flash is /arm-io/spi1/spinor/anvram (not /arm-io/spi0); added nvram.FindInADT to discover spi*/spinor/anvram and its exact reg offset/size from live ADT, and added 5s pause on bootMacOS error in cmd/goboot/boot.go so errors stay readable before reboot. Host 50x -race on pkg/goboot/nvram passed; not yet tested on native Mac (needs make goboot + boot.bin update). |
+| payloads, chainload, SSD storage | 2026-12-11 18:50 |  | 2026-12-13 16:32 | Confirmed native 2026-12-13 16:32 (IMG_2478.JPG) and 19:23 (GODEEPDATA:/godeep/log.prev.txt, log.txt): payload walk (139 DTBs, boot=, chainload=), SSD ANS/GPT/FAT32 read, chainload= handoff from stage 1 (goboot-da5a9fe) to stage 2 (goboot-da5a9fe) with clean ASC/PMGR teardown, and chunked kernel unpack in 768 MB RAM. |
+| platform init: chickens, SMP, MCC, PMGR, cpufreq, WDT | 2026-12-11 18:10 |  | 2026-12-13 16:32 | Confirmed native 2026-12-13 16:32 (IMG_2478.JPG): 13 chicken/init edits, 3 MCC TZ carveouts unmapped, 4 MCC instances + SLC on, WDT off, PMGR 355 devices, cpufreq default p-states, all 9 secondaries in spin tables. |
+| proxy protocol and host client | 2026-12-11 18:58 |  |  | Phase 6 built 2026-12-11: pkg/goboot/proxy (m1n1 framing, checksums, memory transfers, events; matches proxyclient's proxy.py), server with a GoBoot target (register/memory/boot_args/base/chipid/udelay/reboot), godeep goboot proxy client (serial raw mode or TCP); host-tested with a real client and server over loopback. Not reachable on the Mac: USB CDC-ACM gadget not ported, no exposed UART. Not tested against real Mac; needs install and the gadget. |
+| raw image format and host tools | 2026-12-11 16:19 |  | 2026-12-13 19:23 | Confirmed native 2026-12-13 19:23 (GODEEPDATA:/godeep/log.prev.txt, log.txt): pkg/goboot/image + goboot wrap/rebase/info produced working stage-1 (booted by iBoot via kmutil --raw --entry-point 2048) and stage-2 (chainloaded) GoBoot images (goboot-da5a9fe). |
+| stage 1: make goboot-stage1 and 1TR script | 2026-12-11 21:43 | n/a | 2026-12-13 19:23 | Confirmed native 2026-12-13 19:23 and 21:14 (GODEEPDATA:/godeep/log.prev.txt, log.txt): iBoot booted GoBoot stage 1 (goboot-da5a9fe), which chainloaded GoBoot stage 2 (goboot-da5a9fe) from BOOTGODEEP1 and handed off to godeep (10/10 cores, SMP stress, Display, VFS, SQLite passing; 110 min uptime). m1n1 is completely out of the godeep boot chain. |
+| try_once one-shot candidate boot with auto-fallback | 2026-12-20 17:43 |  | 2026-12-27 14:08 | boot godeep-1798398496 (TestSMP,TestAIC): TestSMP: PASS. TestAIC: PASS exceptions on 10 of 10 cores; core 0 had an SError pending: ESR 0x0, L2C_ERR_STS/ADR/INF [0x11000ffc00000082 0x30000038f408114 0x4000005]; still pending after it was taken: false; 1 ms sleeps end late by: median 3.292µs, p99 10.167µs, max 83.708µs; goroutine hand-off: median 917ns, p99 6.166µs; core 0, 1 s idle: flagged 2020 past 11 deadline 892 irq 171 ipi 1869; core 1, 1 s idle: flagged 1914 past 11 deadline 1038 irq 169 ipi 1755; core 2, 1 s idle: flagged 171 past 1 deadline 49 irq 176 ipi 141; core 3, 1 s idle: flagged 60 past 1 deadline 13 irq 170 ipi 53; core 4, 1 s idle: flagged 235 deadline 164 irq 178 ipi 208; core 5, 1 s idle: flagged 99 past 1 deadline 21 irq 179 ipi 86; core 6, 1 s idle: flagged 247 past 1 deadline 151 irq 171 ipi 214; core 7, 1 s idle: flagged 2 irq 179 ipi 2; core 8, 1 s idle: flagged 2 irq 179 ipi 2; core 9, 1 s idle: flagged 114 deadline 62 irq 179 ipi 104; idle wake-ups: 13465/s on all cores (WFE idle: about 1,500/s each); since boot: 3619 AIC IRQs, 912 ticks, 27449 idle deadlines, 63692 IPIs, 4 unknown, 13716 gone on arrival; 0 found by the sweep |
 
 ## `cmd/godev`
 
@@ -461,6 +468,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | Chromium 162 and macOS parity docs | 2026-12-27 17:47 | n/a |  | Updated docs/os/BrowserModes.md (removed stale WebCodecs gap, documented TestParityRatchet 210/437 ceiling and host-confirmed preferences, site permissions, and Web APIs), docs/mac/MacOSParity.md (replaced stale QuickJS/WebSocket/IndexedDB/ServiceWorker/Canvas 2D notes with pure-Go pkg/web/v8 and current Meet/Web API parity), and docs/Testing.md (noted NPU, Tailscale, and GomiumTelemetry subtests in check-native-link). Host nofakes and pkg/web/mode passed; native Mac deploy still pending. |
+| repo and progress cleanup | 2026-12-28 09:32 | n/a | n/a | Removed 267+ MB of dead/obsolete files (screens/, docs/todo/, completed chromiumgo merge docs, stray root files, programs/, pkg/banquetframe, obsolete scripts), fixed doc links and pre-commit hook, cleaned orphan/superseded rows in progress.db, and updated Platforms table for newly built apps. |
 
 ## `drivers/apple/acio`
 
@@ -923,25 +931,6 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | files found once for ReadAt and WriteAt | 2026-12-17 10:38 | n/a | 2026-12-17 17:54 | TestFiles: a page at the end of the 74 MB godeep.db in 15 us; 1500 random changes all read back right. TestSettings: one choice 1.4 ms, all 2.2 ms (2.97 s that morning). fsck of the partition not run. |
 | free space in df | 2026-12-23 12:03 | n/a |  | df shows SIZE and FREE for FAT volumes, counted from the FAT in 1 MiB reads; the first write uses the same count. The counting has host tests. Not tested against a real disk: needs a native boot and df. Other filesystems show - |
 
-## `goboot`
-
-| Capability | Started | Parallels | Native | Notes |
-|---|---|---|---|---|
-| boot_args entry, EL2/VHE, MMU, console | 2026-12-11 16:19 |  | 2026-12-11 22:58 | Native boot 2026-12-11 22:58 (photo IMG_2464): entry at EL2 (VHE), page tables, xnufb console at 3456x2234, boot_args v2 and ADT decoded (MacBookPro18,1, compatible [J316sAP MacBookPro18,1 AppleARM], t6000, 10 cpus). It then refused the Mac because the machine check compared /model (MacBookPro18,1) with J316sAP; fixed: the board is compatible[0] (Machine.Board), test fixture now shaped like the real ADT. Fix installed in the latest slot, not booted yet. |
-| direct Linux & Omarchy boot menu | 2026-12-14 17:13 | n/a |  | The boot menu is painted once. Each countdown second rewrites only the two digit cells, so the screen is not cleared while choosing GoDeep or Omarchy. Host test TestCountdownPatchRewritesOnlyTheNumber passed 50 times. Not seen on a boot. |
-| display policy and logo | 2026-12-11 18:33 |  | 2026-12-13 16:32 | Confirmed native 2026-12-13 16:32 (IMG_2478.JPG): panel already initialized 3456x2234 and 256x256 GoBoot payload logo drawn top-right. DCP mode set still not ported. |
-| docs: README, porting map, links | 2026-12-11 19:02 |  |  | Added docs/os/TraditionalOSTerms.md (linked from docs/README.md) mapping GoBoot and GoDeep to standard OS terminology: SecureROM/iBoot1/iBoot2/GoBoot stage 1 & 2 chainloading, ARM64 privilege levels (EL0-EL3), SASOS vs. monolithic/microkernel architecture, kernel vs. user space, capabilities, and RTKit coprocessors. |
-| hypervisor core: stage 2, MMIO decode, trace | 2026-12-11 19:01 |  |  | Phase 7 core built 2026-12-11: pkg/goboot/hv stage-2 tables in m1n1's 16 KB layout with trace/hook/proxy software entries and block splitting, data-abort decode (ISV and instruction emulation of LDR/STR/LDRS/LDUR/STUR/LDP/STP, vectors from llvm-mc), MMIO trace events matching hv_evt_mmiotrace; host-tested. Not built: EL2 guest entry/exit and lower-EL vectors, timer/IPI/AIC virtualization, vUART, vWDT, SPRR/GXF, run-guest host side. No guest can run yet; needs the Mac. |
-| install: make install goboot | 2026-12-11 20:56 | n/a | 2026-12-13 16:32 | Removed m1n1 build/install dependency completely: embedded clean apple,j316s DTB (assets/dtb/j316s.dtb) into GoBoot, allowed '-' DTB in boot= and built-in DTB fallback for embedded kernels, added pkg/goboot/pack + godeep goboot pack + info -short, updated native.sh/godeep-partition.sh/nosudo.sh/godev/sh slot to pack GoBoot directly (4.4 MB vs 14.5 MB, zero /boot/efi/m1n1 reads, no duplicate applem1 build, stable/promote use GoBoot too). make test, 50x -race, make goboot, make image BOARD=applem1, and make install DRY=1 pass; built-in DTB & direct goboot pack not yet tested on real Mac (needs next native boot). |
-| kboot: DART address filters (DAPF) | 2026-12-15 16:31 | n/a | 2026-12-16 09:20 | isp0's firmware boots under GoBoot with it (native boot 2026-12-16 09:20); it hung in stage 1 without. AOP and PMP run too. |
-| kboot: DTB fixups and kernel hand-off | 2026-12-11 18:54 |  | 2026-12-13 17:01 | GoBoot no longer dies on the ISP reset-vector load. screens/IMG_2500.JPG (2026-12-15 14:58) panicked in mmio.Window.Read64 at kboot_hw.go, FAR 0x385050000 (isp 0x384000000 + 0x1050000), after the GPU fuse line. The version register is still a 32-bit load, as in m1n1. RVBAR and status are 32-bit loads inside recover, and apple,isp-rvbar is omitted when the window faults, so the kernel boots without that vector. Host tests: go test -race ./pkg/goboot/kboot/. GoBoot image built (commit e2c7aec base). Not booted on the Mac. |
-| payloads, chainload, SSD storage | 2026-12-11 18:50 |  | 2026-12-13 16:32 | Confirmed native 2026-12-13 16:32 (IMG_2478.JPG) and 19:23 (GODEEPDATA:/godeep/log.prev.txt, log.txt): payload walk (139 DTBs, boot=, chainload=), SSD ANS/GPT/FAT32 read, chainload= handoff from stage 1 (goboot-da5a9fe) to stage 2 (goboot-da5a9fe) with clean ASC/PMGR teardown, and chunked kernel unpack in 768 MB RAM. |
-| platform init: chickens, SMP, MCC, PMGR, cpufreq, WDT | 2026-12-11 18:10 |  | 2026-12-13 16:32 | Confirmed native 2026-12-13 16:32 (IMG_2478.JPG): 13 chicken/init edits, 3 MCC TZ carveouts unmapped, 4 MCC instances + SLC on, WDT off, PMGR 355 devices, cpufreq default p-states, all 9 secondaries in spin tables. |
-| proxy protocol and host client | 2026-12-11 18:58 |  |  | Phase 6 built 2026-12-11: pkg/goboot/proxy (m1n1 framing, checksums, memory transfers, events; matches proxyclient's proxy.py), server with a GoBoot target (register/memory/boot_args/base/chipid/udelay/reboot), godeep goboot proxy client (serial raw mode or TCP); host-tested with a real client and server over loopback. Not reachable on the Mac: USB CDC-ACM gadget not ported, no exposed UART. Not tested against real Mac; needs install and the gadget. |
-| raw image format and host tools | 2026-12-11 16:19 |  | 2026-12-13 19:23 | Confirmed native 2026-12-13 19:23 (GODEEPDATA:/godeep/log.prev.txt, log.txt): pkg/goboot/image + goboot wrap/rebase/info produced working stage-1 (booted by iBoot via kmutil --raw --entry-point 2048) and stage-2 (chainloaded) GoBoot images (goboot-da5a9fe). |
-| stage 1: make goboot-stage1 and 1TR script | 2026-12-11 21:43 | n/a | 2026-12-13 19:23 | Confirmed native 2026-12-13 19:23 and 21:14 (GODEEPDATA:/godeep/log.prev.txt, log.txt): iBoot booted GoBoot stage 1 (goboot-da5a9fe), which chainloaded GoBoot stage 2 (goboot-da5a9fe) from BOOTGODEEP1 and handed off to godeep (10/10 cores, SMP stress, Display, VFS, SQLite passing; 110 min uptime). m1n1 is completely out of the godeep boot chain. |
-| try_once one-shot candidate boot with auto-fallback | 2026-12-20 17:43 |  | 2026-12-27 14:08 | boot godeep-1798398496 (TestSMP,TestAIC): TestSMP: PASS. TestAIC: PASS exceptions on 10 of 10 cores; core 0 had an SError pending: ESR 0x0, L2C_ERR_STS/ADR/INF [0x11000ffc00000082 0x30000038f408114 0x4000005]; still pending after it was taken: false; 1 ms sleeps end late by: median 3.292µs, p99 10.167µs, max 83.708µs; goroutine hand-off: median 917ns, p99 6.166µs; core 0, 1 s idle: flagged 2020 past 11 deadline 892 irq 171 ipi 1869; core 1, 1 s idle: flagged 1914 past 11 deadline 1038 irq 169 ipi 1755; core 2, 1 s idle: flagged 171 past 1 deadline 49 irq 176 ipi 141; core 3, 1 s idle: flagged 60 past 1 deadline 13 irq 170 ipi 53; core 4, 1 s idle: flagged 235 deadline 164 irq 178 ipi 208; core 5, 1 s idle: flagged 99 past 1 deadline 21 irq 179 ipi 86; core 6, 1 s idle: flagged 247 past 1 deadline 151 irq 171 ipi 214; core 7, 1 s idle: flagged 2 irq 179 ipi 2; core 8, 1 s idle: flagged 2 irq 179 ipi 2; core 9, 1 s idle: flagged 114 deadline 62 irq 179 ipi 104; idle wake-ups: 13465/s on all cores (WFE idle: about 1,500/s each); since boot: 3619 AIC IRQs, 912 ticks, 27449 idle deadlines, 63692 IPIs, 4 unknown, 13716 gone on arrival; 0 found by the sweep |
-
 ## `internal/progress`
 
 | Capability | Started | Parallels | Native | Notes |
@@ -955,11 +944,6 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | NTP clock (ntpd) and SMC RTC | 2026-12-09 16:00 |  | 2026-12-09 18:34 | Quick retry runs on the Mac (2026-12-17): corrected at 29 s in a boot that joined Wi-Fi early, at 60 s in a test boot where the desktop joined it after its 45 s wait. The RTC is reset, so the clock shows 1976 until then. |
 | commit id in proc:/version and UI version | 2026-12-23 08:44 |  |  | proc:/version, boot banner, sshd, and native UI ping now publish kernel.Release (version plus 8-char commit). Hosted and air builds stamp kernel.Commit. Host tests TestProc and TestHostIPCRemoteConn passed 50x. Native confirmation pending deploy. |
 | kill-wait skill | 2026-12-23 08:45 |  |  | Added kill-wait skill for Grok, Claude, and Gemini: no waiting for shell or terminal; double time backoff; 3 rounds; then declare failure. |
-
-## `kernel/debugd`
-
-| Capability | Started | Parallels | Native | Notes |
-|---|---|---|---|---|
 | photo quality | 2026-12-24 04:14 |  |  | A photo of the screen is the mean of all its pixels, so strokes of letters no longer look twice as thick as others: off by up to 0.19 pixels, 0.52 before. 19.8 ms a photo on a PC, 16.5 before. Not run on the Mac yet |
 
 ## `kernel/dev`
@@ -1114,12 +1098,6 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | AV1 encoder | 2026-12-25 08:07 |  |  | Writes 8-bit 4:2:0 and 4:4:4 for VideoEncoder (layers, fixed quantizer) and MediaRecorder (WebM, Matroska, MP4). 374 test videos up to 5000x2400 decode in Chromium 162 on Windows to exactly the encoder's pictures, and recorded files play there. A 1280x720 picture takes about 170 ms on one core; size and quality aren't compared with libaom, and quantizer 0 isn't lossless as there. Not run on the Mac |
-
-## `pkg/banquetframe`
-
-| Capability | Started | Parallels | Native | Notes |
-|---|---|---|---|---|
-| Banquet bar frame (shared Gio app window) | 2026-12-10 16:35 |  |  | One Model, two renderers: Gio (Frame) for godeep's desktop and QML (qml/frame.qml via View/Data/Input) for the Linux window. First user: the Notes view in godeep-ui (Ctrl+8). Qt test grabs it offscreen against a real daemon; seen running in make linux-run on Omarchy. Gio side not yet used by an app or seen on Parallels/Mac. |
 
 ## `pkg/bootslot`
 
@@ -1403,6 +1381,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | console notes on password fields | 2026-12-24 17:21 | n/a |  | Password fields outside forms, missing autocomplete attributes and user names are told in Chromium 162's words, at DOMContentLoaded and load. Left: forms that scripts add later. |
 | console notices of headers, links and frames | 2026-12-24 19:45 | n/a |  | What Chromium 162's console says of permissions policy headers, allow attributes, preload links, open sandboxes, document.domain, old app meta tags, entry types that only observers get, response headers that a script may not read and a timer's text is said, the same on a local page; document.featurePolicy has its 79 features. Left: Link headers, icons of manifests, media key and FedCM messages. |
 | console texts of security policies | 2026-12-24 16:38 | n/a |  | What a Content Security Policy blocks is told in the console in Chromium 162's words, and blockedURI after a redirect is the address asked for. Left: the line and column, sourceFile of blocked imports, blocked WebAssembly. |
+| contenteditable | 2026-12-23 21:36 |  | 2026-12-23 22:06 | Editable parts of the page: caret, keys, clicks, undo and execCommand. Mac, d6480f70: typing, Cmd+A, Cmd+B, copy and paste, undo, Cmd+Up/Down in a text area (also with Shift), the bubble on an empty required field. Left: pasting text copied from a page, which Darian or a later check should try |
 | cookieStore | 2026-12-24 06:18 |  |  | Pages and service workers read, set and delete cookies with cookieStore, and are told of changes, also those by document.cookie and answers. Host test and the shared web tests' sample; not run on Parallels or the Mac. |
 | cursor and resize | 2026-12-24 04:30 |  |  | The mouse cursor that a page asks for, resizing a box by its corner, wrong CSS keywords dropped as Chromium 149 does; seen in tests on a PC. GoDeep's own desktop still draws only an arrow |
 | deferred scripts | 2026-12-23 21:27 | n/a |  | Scripts with defer and modules run after the whole document, in its order, with document.readyState interactive; they had run in their place. GitLab's module reads what an inline script below it sets. Left: async scripts still run in their place. |
@@ -1422,6 +1401,8 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | focus as Chromium 162 | 2026-12-25 00:42 | n/a |  | What is disabled or hidden loses the focus, autofocus in the order of coming, frames with the focus, focusgroup, focusVisible, and the selection beside a field with the focus: 257 of 258 of Chromium's tests of html/interaction pass (216 before). Also MP3 in MP4 by its name mp4a.6B again. Left: focus() scrolls to the text selected in a tall field. Not yet confirmed natively |
 | fonts that scripts load | 2026-12-24 06:49 |  |  | new FontFace really loads its file, from an address or bytes, and document.fonts adds, removes, lists, checks and loads fonts, those of style sheets too, with loadingdone and ready. Canvas text is drawn with the page's web fonts; before it never was. Host test (TestFontFace, 20 rounds); not run on the Mac yet. Left: changing the descriptors of a FontFace after it is made does nothing, and workers have no self.fonts. |
 | forgiving data: URLs | 2026-12-24 01:10 | n/a |  | A stray %, spaces and missing padding in a data: URL no longer lose the picture. |
+| form reset | 2026-12-23 21:54 |  |  | Reset (button or form.reset()) brings back what the page first had; getAttribute, defaultValue, defaultChecked, cloneNode and outerHTML tell the page's value from the typed one, checked against Chromium; a label's click gives a check box the focus. Left: CSS attribute selectors on value and checked still see the live value |
+| frames and scripts | 2026-12-23 21:47 |  |  | A frame that failed, refuses or is too deep gives scripts null and no address; what a page writes into a frame is its own on file pages too; functions taken from a frame work on the page's own objects. Left: inline scripts of a frame can't reach parent while it loads |
 | frames in frames without scripts | 2026-12-25 03:03 | n/a |  | A frame whose sandbox or policy forbids scripts loads the frames and pictures in it, and nothing in them runs a script (Amazon's ad frame). TestFramesWithoutScripts; saved Amazon loads the same files in both browsers on Windows. Not yet run natively. |
 | frames load while the page is parsed | 2026-12-28 06:05 | n/a | n/a | Iframes start to load when the parser stands or has come to the end, before deferred scripts and DOMContentLoaded as in Chromium 162, and those that a script takes out or sends elsewhere first are not asked for. TestFramesEarly has six pages as Chromium answers them. Compared with the tools closed on nine pages; requests of the page's own scripts keep their order. |
 | frames shown while they arrive | 2026-12-24 05:22 | n/a |  | A frame shows its document while that comes in, for the page's own site and others, and the page's load event waits for its end. A site's own error page (404) shows in a frame. document.characterSet is right for documents that come in parts. Tested on Windows against local servers; not on the Mac |
@@ -1588,6 +1569,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | numbers from calc and media features it doesn't know | 2026-12-23 22:59 | n/a |  | line-height, opacity, z-index, order, flex-grow and flex-shrink take calc() and percentages: line heights of Tailwind 4 were lost. A media feature that is unknown or not so of a screen no longer matches: Pinterest's pictures were inverted by (inverted-colors). |
 | order of :host and ::slotted | 2026-12-27 03:23 | n/a |  | What a tree says of the elements in its slots comes before what their own :host says, as in Chromium 162, and the other way round for important rules. It hides the extra buttons that stood next to Pause in the Sources panel. Rules of several slots inside each other still go by how specific they are. Not run on the Mac |
 | parts of form fields that a page styles | 2026-12-24 17:54 |  |  | ::file-selector-button, the track and thumb of sliders, the swatch of color fields and the bar and value of progress follow a page's rules as in Chromium 162 (pictures of two test pages compared). Left: parts of meter, search and number fields, a color field's black border without the browser's look. |
+| presentational attributes | 2026-12-23 21:42 |  |  | font, body, align, bgcolor by HTML's color rules, list types, table rules and frames, nowrap, br clear, blocks in <center> and div align, and text-align justify (Chinese too) as in Chromium. Not seen on the Mac yet |
 | progress(), clamp() with an open side, lengths held to Blink's range | 2026-12-24 22:29 | n/a |  | Chromium's own tests: progress-computed 15 of 24 (from 0), clamp-color-computed 6 of 15 (from 1), large-numbers 96 of 101 (from 71). Not run natively. Left: progress() of em and lh lengths where a number is wanted |
 | quirks mode | 2026-12-24 22:06 |  |  | Old pages in quirks mode as in Chromium 162: lengths without a unit and colors without #, Blink's quirks.css, html and body as high as the window, heights in percent through boxes without a height. Left: class and id selectors in any letter case, scrolling by the body, cursor: hand, heights of table cells with box-sizing. |
 | registered properties and env() | 2026-12-23 20:50 | n/a | 2026-12-23 21:02 | Mac, 8a9dcf01: tailwindcss.com (Tailwind 4) shows its borders and lines. |
@@ -2405,6 +2387,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | script speed: loops and small functions | 2026-12-24 06:25 |  |  | A long loop moves to Turboshaft code while it runs, and small functions with branches or stores become part of their callers, also other closures of the same function. On a PC, 2 million calls: empty 120 to 28 ms, two numbers 190 to 47, methods 170 to 55, closures 117 to 53 (Chromium 12, 2, 2, 6). Adding and removing page elements is only slightly faster. Tests in osr_test.go and inline_branch_test.go; not run on Parallels or the Mac |
 | script speed: reads in loops | 2026-12-24 07:27 |  |  | Shape checks, property reads and number checks that nothing in a loop changes are done once before it, and lengths and elements are read without a general call. On a PC: 3 million property reads 54 to 2 ms (Chromium 1.4), 2 million array reads 59 to 36 (3.6), 2 million empty calls 28 to 1 (12). Tests in hoist_test.go; not run on Parallels or the Mac |
 | separate global environments (realms) | 2026-12-23 13:44 |  | 2026-12-23 14:07 | Mac, 63442bcc: the live engine checks pass and BBC, GitHub, Wikipedia, Hacker News, pkg.go.dev and w3schools load with the console errors they had before. Each realm has a global object and built-ins of its own, and code runs with those of the realm it was made in, in every tier. test262: 52,676 of 52,850 pass (from 52,413), 24 fail only here and mostly on Unicode data; mjsunit 4,487 of 4,555. Not used by iframes yet; not run on Parallels or the Mac |
+| sort and locale compare speed | 2026-12-23 22:09 |  |  | Array sort asks the comparison function the same questions in the same order as Chromium (12 lists checked), so lists nearly in order take one pass; localeCompare has a short way for plain ASCII. A saved copy of CNN loads in 8.5 s, 13.0 s before |
 | sorting and capitals per language | 2026-12-23 07:28 |  |  | Intl.Collator and localeCompare sort by the full Unicode method with ICU's rules for every language Chromium has (package collate): root order checked with GODEEP_ICU against Unicode's conformance files, 206,268 strings in order, 2 of 227,779 shifted ones out of order (U+FFFE); ICU's own rule tests: 43 of 1,281 comparisons differ (artificial rules). Greek and Lithuanian capitals; lists without empty parts. V8's intl tests 279 of 287 (3 of the 8 others need non-default flags), mjsunit 4,349 of 4,410. Not tested on Parallels or the Mac. |
 | stack size and register frames | 2026-12-23 08:16 |  |  | Calls charge registers and arguments against a slot stack; --stack-size scales it. Parser call chains count toward nest depth. Module linking checks the body frame, so a half-linked cycle throws RangeError. Host tests passed; mjsunit regress-559893859, regress-485267831, regress-588911908 and regress-577749896 pass. Not confirmed on a native boot of this change. |
 | test262 | 2026-12-23 14:54 |  |  | The last 24 tests that Chrome passes and we failed are fixed; split takes its fast path only when reading the limit cannot run code. The full test262 run follows |
@@ -2479,12 +2462,6 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | host tests on Windows | 2026-12-23 13:17 | n/a | n/a | Two pkg/web/content tests no longer depend on timing: TestParallelScriptsRunInDocumentOrder and TestSPAAbortControllerAndFetchSignal wait on server handshakes, 600 loaded runs each without a failure. The browser's script order was never wrong. Full go test ./... passes on the PC. |
 
-## `tests/weboauth`
-
-| Capability | Started | Parallels | Native | Notes |
-|---|---|---|---|---|
-| nofakes web-driver checks + loopback OAuth/OIDC PKCE | 2026-12-20 09:46 |  |  | Completed remaining OAuth/Auth bugs #1 (tab-scoped sessionStorage across cross-origin redirects), #3 (same-origin BroadcastChannel + window.open WindowProxy), #5 (localStorage Proxy enumeration hydration), #9 (SameSite Strict/Lax/None+Secure enforcement + Sec-Fetch/Origin/Referer stripping), and #10 (url.search/searchParams sync, location.hash hashchange, location.replace); added phase2_oauth_test.go over 127.0.0.1:0; 3x tests, nofakes, go vet, and full goboot.bin + applem1.img builds pass on Win11; not tested on native Mac yet |
-
 ## `third_party/gioui`
 
 | Capability | Started | Parallels | Native | Notes |
@@ -2540,7 +2517,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | ban saved-status native replay, in-memory/generated disk images, and fake DARTLookup | 2026-12-21 23:23 |  |  | Deleted tests/native/hardware_test.go, in-memory Btrfs disk builder tests in fs/btrfs/btrfs_test.go, generated FAT32/GPT disk image tests in tools/anylinuxfs/anylinuxfs_test.go, and synthetic DARTLookup handoff test in pkg/goboot/kboot/handoff_test.go; updated tools/nofakes scanner and no-fakes rules in CLAUDE.md, GEMINI.md, GROK.md, SKILL.md, and docs/Testing.md |
 | security audit log | 2026-12-24 09:25 | n/a | n/a | docs/SecurityAuditLog.md lists what an audit has to look at (unsafe, old packages and ciphers, weaknesses copied from Chromium); nofakes warns of a file that imports unsafe without an entry. Left: the audit itself, after parity. |
 
-## `tools/sqlite-merge`
+## `tools/sqlitemerge`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
@@ -2574,26 +2551,6 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Gomium against Chrome on the shared web tests | 2026-12-23 23:50 | n/a | n/a | Opens a fixed sample of the web-platform-tests (from a Chromium checkout, not in this repository) in Gomium's real window code and in headless Chrome, and reports by area what Gomium passes of what Chrome passes. go run ./tools/wptrun -list MANIFEST -out DIR -in chrome, then gomium, then report. Runs on the PC. |
 | same result as Chromium | 2026-12-24 10:33 | n/a | n/a | The report also counts what Chromium fails: one number for the same result, passes and failures together, and by area which failures Gomium shares, with the same message or another, and which checks it passes. Tests that can open windows of the system (passkeys, payment, file pickers) or reach real devices are left out in both browsers and counted as not measured. A tool of the PC. |
 
-## `web/content`
-
-| Capability | Started | Parallels | Native | Notes |
-|---|---|---|---|---|
-| contenteditable | 2026-12-23 21:36 |  | 2026-12-23 22:06 | Editable parts of the page: caret, keys, clicks, undo and execCommand. Mac, d6480f70: typing, Cmd+A, Cmd+B, copy and paste, undo, Cmd+Up/Down in a text area (also with Shift), the bubble on an empty required field. Left: pasting text copied from a page, which Darian or a later check should try |
-| form reset | 2026-12-23 21:54 |  |  | Reset (button or form.reset()) brings back what the page first had; getAttribute, defaultValue, defaultChecked, cloneNode and outerHTML tell the page's value from the typed one, checked against Chromium; a label's click gives a check box the focus. Left: CSS attribute selectors on value and checked still see the live value |
-| frames and scripts | 2026-12-23 21:47 |  |  | A frame that failed, refuses or is too deep gives scripts null and no address; what a page writes into a frame is its own on file pages too; functions taken from a frame work on the page's own objects. Left: inline scripts of a frame can't reach parent while it loads |
-
-## `web/css`
-
-| Capability | Started | Parallels | Native | Notes |
-|---|---|---|---|---|
-| presentational attributes | 2026-12-23 21:42 |  |  | font, body, align, bgcolor by HTML's color rules, list types, table rules and frames, nowrap, br clear, blocks in <center> and div align, and text-align justify (Chinese too) as in Chromium. Not seen on the Mac yet |
-
-## `web/v8`
-
-| Capability | Started | Parallels | Native | Notes |
-|---|---|---|---|---|
-| sort and locale compare speed | 2026-12-23 22:09 |  |  | Array sort asks the comparison function the same questions in the same order as Chromium (12 lists checked), so lists nearly in order take one pass; localeCompare has a short way for plain ASCII. A saved copy of CNN loads in 8.5 s, 13.0 s before |
-
 ## Platforms
 
 What macOS, a Linux desktop and Windows 11 provide, and whether godeep does. `yes`, `partial` or `no`. When the three are `yes`, godeep should be too. **On the Mac** is the day it was first seen working there; `yes` without a day is only in the code. Change a cell with `godev progress platform set CAPABILITY --godeep yes|partial|no --native YYYY-MM-DD`. The seed is `INSERT OR IGNORE`, so a set value stays.
@@ -2603,11 +2560,11 @@ Features that macOS and Linux both have: █ seen working on the Mac, ▓ in the
 | Area | Progress | On the Mac | Only in the code | Partial | Missing | Features |
 |---|---|---|---|---|---|---|
 | accessibility | `██▓▓▓▓░░░░░░░░░░░░░░` | 1 | 2 | 0 | 7 | 10 |
-| apps | `██▓▓▓▓▒▒░░░░░░░░░░░░` | 2 | 3 | 2 | 11 | 18 |
+| apps | `██▓▓▓▓▓▓▓▓░░░░░░░░░░` | 2 | 7 | 0 | 9 | 18 |
 | boot | `████████▓▓▓▓▓▒▒▒▒▒░░` | 5 | 3 | 3 | 1 | 12 |
-| desktop | `██████████▓▓▓▓▒░░░░░` | 12 | 4 | 1 | 6 | 23 |
+| desktop | `██████████▓▓▓▓▓▓▒░░░` | 12 | 6 | 1 | 4 | 23 |
 | display | `███████████▓▓▓▒░░░░░` | 7 | 2 | 1 | 3 | 13 |
-| files | `████▓▒▒▒▒▒▒▒▒▒░░░░░░` | 4 | 2 | 9 | 7 | 22 |
+| files | `████▓▓▒▒▒▒▒▒▒▒▒░░░░░` | 4 | 3 | 10 | 5 | 22 |
 | hardware | `████████▓▓▓▓▒░░░░░░░` | 11 | 4 | 2 | 9 | 26 |
 | kernel | `████████▓▓▓▒▒▒▒░░░░░` | 6 | 3 | 3 | 4 | 16 |
 | keys | `█████████▒▒▒▒▒▒▒▒▒▒▒` | 3 | 0 | 4 | 0 | 7 |
@@ -2616,9 +2573,9 @@ Features that macOS and Linux both have: █ seen working on the Mac, ▓ in the
 | power | `███████████▓▓▓▒▒▒▒▒▒` | 4 | 1 | 2 | 0 | 7 |
 | security | `▓▓▒▒▒▒░░░░░░░░░░░░░░` | 0 | 1 | 2 | 7 | 10 |
 | settings | `████▓▓▓▓▓▓▓▓▓▓▒▒░░░░` | 3 | 7 | 1 | 3 | 14 |
-| terminal | `███████▓▓▓▓▒▒▒▒▒░░░░` | 5 | 3 | 3 | 3 | 14 |
+| terminal | `███████▓▓▓▓▓▓▓▓▓▒░░░` | 5 | 6 | 1 | 2 | 14 |
 | tray | `█████████████▓▓▓▓▒▒▒` | 8 | 2 | 2 | 0 | 12 |
-| all | `███████▓▓▓▓▒▒▒░░░░░░` | 81 | 38 | 39 | 67 | 225 |
+| all | `███████▓▓▓▓▒▒▒▒░░░░░` | 81 | 48 | 36 | 60 | 225 |
 
 | Area | Capability | macOS | Linux | Windows 11 | GoDeep | On the Mac | Notes |
 |---|---|---|---|---|---|---|---|
@@ -2632,12 +2589,12 @@ Features that macOS and Linux both have: █ seen working on the Mac, ▓ in the
 | accessibility | screen reader | yes | yes | yes | yes |  | Speaks windows, menus and notifications. A person has to judge it. |
 | accessibility | sticky and slow keys | yes | yes | yes | no |  |  |
 | accessibility | zoom the screen | yes | yes | yes | yes |  | Switches on and off on the Mac. A person has to look at it. |
-| apps | PDF viewer | yes | yes | yes | no |  |  |
+| apps | PDF viewer | yes | yes | yes | yes |  | apps/pdfview: pure-Go PDF viewer (host-tested). |
 | apps | app store | yes | yes | yes | no |  | Every app is compiled in. |
-| apps | calculator | yes | yes | yes | partial |  | Cmd+Space does sums. No calculator window. |
+| apps | calculator | yes | yes | yes | yes |  | apps/calc: Gio calculator app and expression evaluator; Cmd+Space also does sums. |
 | apps | calendar with events | yes | yes | yes | no |  | The clock menu shows a month without events. |
 | apps | camera app | yes | yes | yes | yes | 2026-12-17 | Records film with sound. |
-| apps | clocks, alarms and timers | yes | yes | yes | no |  |  |
+| apps | clocks, alarms and timers | yes | yes | yes | yes |  | apps/clock: world clocks, timers, alarms, and calendar (host-tested). |
 | apps | contacts | yes | yes | partial | no |  |  |
 | apps | disk tool | yes | yes | yes | no |  |  |
 | apps | install and remove apps | yes | yes | yes | no |  |  |
@@ -2647,7 +2604,7 @@ Features that macOS and Linux both have: █ seen working on the Mac, ▓ in the
 | apps | photo library | yes | yes | yes | no |  |  |
 | apps | picture viewer | yes | yes | yes | yes |  | view and Files. Not recorded on the Mac. |
 | apps | sound recorder | yes | yes | yes | yes | 2026-12-17 | mic record. |
-| apps | task manager | yes | yes | yes | partial |  | top in the terminal. No window. |
+| apps | task manager | yes | yes | yes | yes |  | apps/taskmgr: Gio Task Manager GUI alongside top in the terminal (host-tested). |
 | apps | text and code editor | yes | yes | yes | yes |  | edit, with tabs, search and undo. Not recorded on the Mac. |
 | apps | weather | yes | yes | yes | no |  |  |
 | boot | boot screen with progress | yes | yes | yes | yes | 2026-12-09 | Logo and progress bar. |
@@ -2666,11 +2623,11 @@ Features that macOS and Linux both have: █ seen working on the Mac, ▓ in the
 | desktop | app menu | yes | yes | yes | yes | 2026-12-17 | The system panel lists every app. |
 | desktop | change keyboard shortcuts | yes | yes | yes | yes |  | keybind, no window for it. Not recorded on the Mac. |
 | desktop | clipboard | yes | yes | yes | yes |  | Copy and paste, including the host clipboard when one is connected. |
-| desktop | clipboard history | yes | yes | yes | no |  |  |
+| desktop | clipboard history | yes | yes | yes | yes |  | apps/cliphist: clipboard history backed by godeep.db (host-tested). |
 | desktop | dark mode | yes | yes | yes | yes | 2026-12-21 |  |
 | desktop | desktop widgets | yes | yes | yes | no |  |  |
 | desktop | dock or taskbar | yes | yes | yes | no |  | The menu bar shows workspaces and menus. There is no row of running apps. |
-| desktop | emoji picker | yes | yes | yes | no |  |  |
+| desktop | emoji picker | yes | yes | yes | yes |  | apps/cliphist: built-in emoji picker (host-tested). |
 | desktop | file manager | yes | yes | yes | yes | 2026-12-16 | The Files window (Cmd+E): volumes, folders, drag, trash with put back. Native 2026-12-16 23:47. |
 | desktop | icons on the desktop | yes | yes | yes | no |  |  |
 | desktop | keyboard backlight | yes | partial | no | partial |  | kbdlight and the battery menu. The 2021 function row has no backlight keys. Not confirmed on this boot. |
@@ -2711,7 +2668,7 @@ Features that macOS and Linux both have: █ seen working on the Mac, ▓ in the
 | files | file system that survives a power cut | yes | yes | partial | partial |  | The main disk is FAT, which doesn't. The SQLite file system does, but isn't the main one. |
 | files | format a disk | yes | yes | yes | partial |  | Only GoDeep's own SQLite file system. |
 | files | free space on a disk | yes | yes | yes | yes |  | df for FAT disks. Not run on the Mac yet. |
-| files | make zip archives | yes | yes | yes | no |  |  |
+| files | make zip archives | yes | yes | yes | yes |  | apps/coreutils: zip and tar commands (host-tested). |
 | files | network drives | yes | yes | yes | partial |  | mount9p mounts a 9P share. No SMB or NFS drives. |
 | files | open zip archives | yes | yes | yes | yes |  | unzip. Not run on the Mac yet. |
 | files | owners and permissions on files | yes | yes | yes | no |  |  |
@@ -2720,7 +2677,7 @@ Features that macOS and Linux both have: █ seen working on the Mac, ▓ in the
 | files | search inside files | yes | yes | yes | partial |  | grep and the code editor's search. Cmd+Space doesn't look inside files. |
 | files | symbolic links | yes | yes | yes | partial |  | Read on Linux disks. FAT can't hold them. |
 | files | trash with put back | yes | yes | yes | yes | 2026-12-16 |  |
-| files | what takes up space | yes | yes | yes | no |  | No du and no storage view. |
+| files | what takes up space | yes | yes | yes | partial |  | apps/coreutils: du command; no graphical storage view yet. |
 | hardware | 3D graphics on the graphics chip | yes | yes | yes | partial |  | Compute jobs run on the Mac since 2026-12-14. The desktop and WebGL are still drawn by the processor. |
 | hardware | Bluetooth headphones | yes | yes | yes | no |  | No Bluetooth sound. |
 | hardware | Bluetooth keyboard | yes | yes | yes | yes |  | Same driver as the mouse. Not tried with a real one on record. |
@@ -2833,11 +2790,11 @@ Features that macOS and Linux both have: █ seen working on the Mac, ▓ in the
 | terminal | git | yes | yes | partial | yes | 2026-12-21 | clone and log on the Mac; merge and pull not yet. |
 | terminal | history and tab completion | yes | yes | yes | yes |  | Not recorded on the Mac on their own. |
 | terminal | manual pages | yes | yes | partial | partial |  | help lists every command with one line of usage. |
-| terminal | run something at a set time | yes | yes | yes | no |  | Like cron or launchd. |
+| terminal | run something at a set time | yes | yes | yes | yes |  | apps/cron: built-in cron scheduler backed by godeep.db (host-tested). |
 | terminal | several terminals | yes | yes | yes | yes | 2026-12-01 |  |
 | terminal | shell with scripts | yes | yes | yes | yes |  | A Bash-like shell. Scripts aren't recorded on the Mac on their own. |
-| terminal | the usual file commands | yes | yes | yes | partial |  | ls, cp, mv, rm, mkdir, cat. No ln, chmod, touch, du or tar. |
-| terminal | the usual text commands | yes | yes | partial | partial |  | grep, sort, head, tail, wc, less. No sed, awk, find, cut, tr or diff. |
+| terminal | the usual file commands | yes | yes | yes | yes |  | apps/coreutils: ls, cp, mv, rm, mkdir, cat, touch, du, find, tar, zip (host-tested). |
+| terminal | the usual text commands | yes | yes | partial | yes |  | apps/coreutils: grep, sort, head, tail, wc, less, sed, awk, cut, tr, diff (host-tested). |
 | tray | battery | yes | yes | yes | yes | 2026-12-05 | Percent, charge and lid, from the SMC when it is up. |
 | tray | bluetooth menu | yes | yes | yes | partial |  | Connects and disconnects devices. What a click does passes TestBluetooth; clicking the menu itself needs a person. |
 | tray | calendar | yes | yes | yes | yes |  | The clock menu draws the month, Monday first, with today marked. |
@@ -2851,4 +2808,4 @@ Features that macOS and Linux both have: █ seen working on the Mac, ▓ in the
 | tray | tray icons | yes | yes | yes | yes | 2026-12-21 | Pills for godeep's own devices. Other programs cannot add an icon. |
 | tray | volume | yes | yes | yes | yes | 2026-12-21 | The menu, the keys and the Sound pane share one level, kept in godeep.db. |
 
-98 of these are on macOS, Linux and Windows 11 and not yet `yes` in godeep.
+89 of these are on macOS, Linux and Windows 11 and not yet `yes` in godeep.

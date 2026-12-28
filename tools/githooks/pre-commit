@@ -15,4 +15,4 @@ if git diff --cached --name-only | grep -q '^docs/\(progress\.db\|Progress\.md\)
 fi
 
 # Refuse commits that edit the frozen progress log, or delete one of its parts.
-exec "$top/tools/progress-log.sh" --check HEAD --staged
+cd "$top" && exec go run ./cmd/godeep godev progress --check HEAD --staged

@@ -618,8 +618,6 @@ The repo root also holds `go.mod`, the `Makefile` (it only forwards to `cmd/gode
 | [`kernel/`](#kernel) | Portable OS core. Board code stays in `board/` |
 | [`net/`](#net) | TCP/IP, Bluetooth, Tailscale, and the hosted network |
 | [`pkg/`](#pkg) | Libraries shared by the kernel, the programs, and the host tools |
-| [`programs/`](#programs) | Small generators that are not programs in the image |
-| `screens/` | Photographs of this Mac's screen from native boots |
 | [`testdata/`](#testdata) | Linux driver traces imported from Omarchy, for comparison |
 | [`tests/`](#tests) | Real-machine checks. One directory and build tag per target |
 | [`third_party/`](#third_party) | Vendored libraries changed for godeep (Gio) |
@@ -788,12 +786,6 @@ Boot and the long-running services live in this package itself: autorun, configu
 | `sqlraw/` | SQLite laid out on a raw partition |
 | `sqlvfs/` | SQLite VFS over any writable volume |
 
-### `programs/`
-
-| Directory | Purpose |
-|---|---|
-| `gomium/` | Generator for an HTML page that exercises Gomium's image decoders |
-
 ### `testdata/`
 
 | Directory | Purpose |
@@ -847,7 +839,7 @@ Host-side programs and scripts. Platform-specific scripts are listed in each pla
 | `uictl/` | Drives the native UIs from the command line |
 | `wifinet/` | Saves a NetworkManager Wi-Fi network into `godeep.db` |
 
-Scripts beside those directories: `godeep-partition.sh` and `godeep-esp.sh` (this Mac's partitions and ESP), `air-parallels.sh` (`make parallels-hot`), `progress-log.sh` (the hook's check that the frozen log is unedited), `mktestfs.sh`, `wififw.sh`, and `lan-ssh.sh`.
+Scripts beside those directories: `godeep-partition.sh` and `godeep-esp.sh` (this Mac's partitions and ESP), `mktestfs.sh`, `wififw.sh`, and `lan-ssh.sh`.
 
 ### Repo metadata
 
