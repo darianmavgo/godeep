@@ -27,7 +27,43 @@ func ImportHead(text string) (head []string, rest string) {
 	if !hasImport(text) {
 		return nil, text
 	}
-	s, last, imports := stripComments(text), 0, 0
+	s := stripComments(text)
+	head, _, last := importHead(s)
+	if head == nil {
+		return nil, text
+	}
+	return head, s[last:]
+}
+
+// ImportPlaces are where the @import rules of ImportHead(text) are in text.
+func ImportPlaces(text string) []int {
+	if !hasImport(text) {
+		return nil
+	}
+	_, at, _ := importHead(stripComments(text))
+	// A comment has become one space.
+	for n, i, gone := 0, 0, 0; n < len(at) && i < len(text); {
+		if i-gone == at[n] {
+			at[n] = i
+			n++
+		}
+		if strings.HasPrefix(text[i:], "/*") {
+			long := strings.Index(text[i+2:], "*/") + 4
+			if long < 4 {
+				break
+			}
+			i, gone = i+long, gone+long-1
+			continue
+		}
+		i++
+	}
+	return at
+}
+
+// importHead is ImportHead for a sheet without comments: also where the imports are, and
+// where the last one ends.
+func importHead(s string) (head []string, places []int, last int) {
+	imports := 0
 	for i := 0; i < len(s); {
 		if isSpace(s[i]) {
 			i++
@@ -55,6 +91,7 @@ func ImportHead(text string) (head []string, rest string) {
 			if _, ok := ParseImport(rule); ok {
 				head = append(head, rule)
 				last, imports = end, len(head)
+				places = append(places, i)
 			}
 		} else if name == "layer" && !block && imports == 0 {
 			head = append(head, rule)
@@ -64,9 +101,9 @@ func ImportHead(text string) (head []string, rest string) {
 		i = end
 	}
 	if imports == 0 {
-		return nil, text
+		return nil, nil, 0
 	}
-	return head[:imports], s[last:]
+	return head[:imports], places, last
 }
 
 // atRules are those that end the head of a sheet.

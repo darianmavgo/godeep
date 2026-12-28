@@ -146,6 +146,7 @@ func (a *styles) commands() Commands {
 func (a *styles) enable(c *Call) (any, error) {
 	if !a.on {
 		a.on = true
+		a.s.stylesOn.Store(true)
 		a.watch()
 	}
 	return nil, nil
@@ -159,6 +160,7 @@ func (a *styles) disable(*Call) (any, error) {
 	a.restore()
 	a.leave()
 	a.on = false
+	a.s.stylesOn.Store(false)
 	return nil, nil
 }
 
