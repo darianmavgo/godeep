@@ -170,8 +170,9 @@ func typeName(v value.Value) string {
 }
 
 // remote tells of v, which goes in the group.
-func (w *world) remote(v value.Value, group string, as wrap) (*RemoteObject, error) {
-	return w.remoteIn(v, group, as, nil)
+func (w *world) remote(v value.Value, group string, as wrap) (r *RemoteObject, err error) {
+	w.in.AsPage(func() { r, err = w.remoteIn(v, group, as, nil) })
+	return r, err
 }
 
 // remoteIn is remote for v that is in what a formatter made, if in is set.

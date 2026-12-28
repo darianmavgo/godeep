@@ -5,7 +5,7 @@
 (function () {
   const g = globalThis;
   const __timer = g.__timer;
-  const __raf = g.__raf, __chain = g.__chain, __chained = g.__chained;
+  const __raf = g.__raf, __chain = g.__chain, __chained = g.__chained, __stills = g.__stills;
   const __now = g.__now;
   const { __console, __clockMS, __host } = g;
   const { __caught, __preview, __plain, __evalScript, __farReport, __checkpoint } = g;
@@ -246,7 +246,12 @@
   _int.__comes = (task, fn) => (task ? __chained(task, fn) : fn());
   _int.__places = (f) => { places = f; };
   _int.__place = (name) => { if (places !== null) places(name); };
+  // Nothing of the page's is called while it is paused, by what the developer tools have it
+  // do then (blink's IsCallbackFunctionRunnable).
+  let still = false;
+  __stills((on) => { still = on; });
   const guard = (fn, thisArg, args, kind) => {
+    if (still) return undefined;
     const after = places !== null && kind ? places(kind + ".callback") : null;
     if (rec !== null) rec("call", fn);
     try { return fn.apply(thisArg, args); } catch (e) { _int.__reportErrorOf(fn, e); } finally { if (after) after(); if (rec !== null) rec("end"); __checkpoint(); }

@@ -197,11 +197,22 @@ func (r *Runtime) initFacts() {
 	})
 }
 
+// Still has nothing of the page be called while its scripts are paused, but by a debugger.
+func (r *Runtime) Still(ctx context.Context, on bool) {
+	if r.stills.IsCallable() {
+		_, _ = r.v8iso.Call(ctx, r.stills, value.Undefined(), []value.Value{value.FromBool(on)})
+	}
+}
+
 // initChains registers what console.createTask is made of: __chain(name) gives a task,
 // and __chained(task, fn) runs fn as a part of it.
 func (r *Runtime) initChains() {
 	type task struct{ *v8.Task }
 	type sent struct{ *v8.Sent }
+	r.v8iso.RegisterHostFunc("__stills", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		r.stills = a[0]
+		return value.Undefined(), nil
+	})
 	r.v8iso.OnChains = func(on bool) { _, _ = r.Call("__chains", on) }
 	r.v8iso.RegisterHostFunc("__chain", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		o := value.NewObject(r.v8iso.Shapes(), nil)

@@ -66,8 +66,9 @@ type wasmStore struct {
 	blocks   map[*value.Block]*SharedMemory
 	runs     []wasmRun
 	lives    map[string]*wasmLive // by the names that Relink gives
-	depth    int                  // calls of modules that are going on
-	pending  error                // what a script threw, on its way through a module
+	debug    *wasmDebug
+	depth    int   // calls of modules that are going on
+	pending  error // what a script threw, on its way through a module
 	panicked any
 }
 
@@ -88,6 +89,7 @@ type wasmModule struct {
 	name     string
 	script   *Script
 	used     bool // the name is that of an instance
+	stops    *wasmbin.Stops
 }
 
 type wasmInstance struct {
@@ -97,8 +99,11 @@ type wasmInstance struct {
 
 type wasmFunc struct {
 	wasmAt
+	id   wasmFuncID
 	t    wasmbin.FuncType
 	fn   *value.Function
+	user *wasmLive // the instance that a function of a script was made for, and which it is there
+	nth  uint32
 	ref  uint64
 	call api.Function
 	busy bool
@@ -453,7 +458,7 @@ func (w *wasmStore) at(ctx Ctx, f *wasmFunc) error {
 // newWasmFunc makes the JavaScript function of one of a module.
 func (iso *Isolate) newWasmFunc(at wasmAt, t wasmbin.FuncType, id wasmFuncID) *wasmFunc {
 	w := iso.wasm
-	f := &wasmFunc{wasmAt: at, t: t, buf: make([]uint64, max(len(t.Params), len(t.Results)))}
+	f := &wasmFunc{wasmAt: at, id: id, t: t, buf: make([]uint64, max(len(t.Params), len(t.Results)))}
 	for _, l := range [][]wasmbin.ValType{t.Params, t.Results} {
 		for _, t := range l {
 			f.v128 = f.v128 || t == wasmbin.V128 || t == wasmbin.ExnRef
@@ -504,11 +509,17 @@ func (iso *Isolate) callWasm(ctx Ctx, f *wasmFunc, a []V) (V, error) {
 		clear(w.runs[run:])
 		w.runs = w.runs[:run]
 	}()
+	if w.debug != nil && iso.dbg != nil && iso.dbg.at != nil {
+		defer w.aside()()
+	}
 	if err := iso.enterWasm(ctx, func(ctx Ctx) error {
 		err := call.CallWithStack(ctx, stack)
 		w.runs[run].over = true
 		return err
 	}); err != nil {
+		if w.debug != nil {
+			w.settle(w.runs[:run])
+		}
 		return V{}, err
 	}
 	switch len(f.t.Results) {
@@ -548,7 +559,7 @@ func (iso *Isolate) enterWasm(ctx Ctx, f func(Ctx) error) error {
 		w.pending = nil
 		return err
 	}
-	return iso.wasmTrap(ctx, err)
+	return iso.trapped(ctx, iso.wasmTrap(ctx, err))
 }
 
 // wasmTrap is the error that a trap is for scripts.
@@ -647,6 +658,11 @@ func (iso *Isolate) hostFunc(fn V, t wasmbin.FuncType) api.GoModuleFunc {
 		v, err := iso.Call(ctx, fn, V{}, args)
 		if err != nil {
 			fail(err)
+		}
+		if w.debug != nil && iso.dbg != nil && iso.asks.Load()&uint32(AskPause) != 0 { // as at V8's next stack check
+			iso.Unask(AskPause)
+			iso.dbg.guarded = true
+			iso.dbg.PauseNext(true)
 		}
 		switch len(t.Results) {
 		case 0:
@@ -929,11 +945,16 @@ func (iso *Isolate) compileWasm(ctx Ctx, api string, raw []byte) (*wasmModule, e
 	}
 	m, err := wasmbin.Parse(raw)
 	bin, name := raw, w.name()
+	var stops *wasmbin.Stops
 	switch e := (*wasmbin.Error)(nil); {
 	case errors.As(err, &e):
 		return fail(e.Error())
 	case err == nil:
-		bin = m.Relink("L", name)
+		if bin = nil; iso.dbg != nil {
+			bin, stops = m.RelinkStops("L", name)
+		} else {
+			bin = m.Relink("L", name)
+		}
 	}
 	c, cerr := w.compile(ctx, bin)
 	if cerr != nil {
@@ -945,7 +966,7 @@ func (iso *Isolate) compileWasm(ctx Ctx, api string, raw []byte) (*wasmModule, e
 		return fail(err.Error())
 	}
 	w.learn(m.Types)
-	return &wasmModule{m: m, compiled: c, name: name}, nil
+	return &wasmModule{m: m, compiled: c, name: name, stops: stops}, nil
 }
 
 func (w *wasmStore) compile(ctx Ctx, bin []byte) (c wazero.CompiledModule, err error) {
@@ -1198,20 +1219,52 @@ func (iso *Isolate) instantiate(ctx Ctx, name string, inst *value.Object, m *was
 	}
 
 	// Functions are known by their module's name, so each instance needs one.
-	compiled, self := m.compiled, m.name
-	if m.used {
+	compiled, self, stops := m.compiled, m.name, m.stops
+	if m.used || stops == nil && iso.dbg != nil {
 		self = w.name()
+		var bin []byte
+		if stops = nil; iso.dbg != nil {
+			bin, stops = m.m.RelinkStops("L", self)
+		} else {
+			bin = m.m.Relink("L", self)
+		}
 		var err error
-		if compiled, err = w.compile(ctx, m.m.Relink("L", self)); err != nil {
+		if compiled, err = w.compile(ctx, bin); err != nil {
 			return broken(err)
 		}
 	}
 	m.used = true
 	live := &wasmLive{src: m.script, name: self, self: inst, module: m, objs: &objs}
 	w.lives[self], inst.Data = live, &wasmInstance{live: live}
+	for i, f := range objs[wasmbin.Func] {
+		if f := f.(*wasmFunc); lm != nil && f.id.module == linker && f.user == nil {
+			f.user, f.nth = live, uint32(i)
+		}
+	}
 	mod, err := w.boot(ctx, compiled, map[string]api.Module{"L": lm})
 	if err != nil {
 		return broken(err)
+	}
+	if stops != nil {
+		if iso.stoppable(ctx, live, mod, stops); stops.Start >= 0 {
+			w.depth++
+			call := mod.ExportedFunction(wasmbin.HiddenName(stops.Start))
+			run := len(w.runs)
+			w.runs = append(w.runs, wasmRun{c: iso.top, call: call})
+			_, err := call.Call(ctx)
+			if w.runs[run].over = true; err != nil && w.pending == nil && w.panicked == nil {
+				err = iso.trapped(ctx, iso.wasmTrap(ctx, err))
+			}
+			clear(w.runs[run:])
+			w.runs = w.runs[:run]
+			if w.depth--; err != nil {
+				w.settle(w.runs)
+				if e, ok := err.(*ignition.JSException); ok {
+					return V{}, e
+				}
+				return broken(err)
+			}
+		}
 	}
 	w.fresh()
 

@@ -114,6 +114,7 @@ type Isolate struct {
 	bufferLimit        int
 	bufCharges         []bufCharge
 	top                *ignition.CallInfo
+	asPage             *ignition.CallInfo // see AsPage
 	freeInfo           *ignition.CallInfo
 	depth              int
 	slots              int // registers and arguments of the frames now running

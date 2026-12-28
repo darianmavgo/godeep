@@ -6,13 +6,13 @@
   const c = console, clear = c.clear, dir = c.dir, dirxml = c.dirxml, table = c.table, log = c.log, profile = c.profile, profileEnd = c.profileEnd;
   const api = { __proto__: null };
   const add = (name, args, f) => {
-    defineProperty(f, "name", { value: name, configurable: true });
+    defineProperty(f, "name", { __proto__: null, value: name, configurable: true });
     if (args === null) {
       api[name] = f; // one of V8's
       return;
     }
     f.toString = { toString() { return "function " + name + "(" + args + ") { [Command Line API] }"; } }.toString;
-    defineProperty(f, "toString", { enumerable: false });
+    defineProperty(f, "toString", { __proto__: null, enumerable: false });
     api[name] = f;
   };
   add("dir", null, (...a) => dir(...a));
@@ -43,7 +43,7 @@
   for (let i = 0; i < 5; i++) add("$" + i, null, () => ask("node", i));
   add("getEventListeners", "node", (...a) => {
     if (!a.length) return undefined;
-    const all = {}, put = (o, k, value) => defineProperty(o, k, { value, writable: true, enumerable: true, configurable: true });
+    const all = {}, put = (o, k, value) => defineProperty(o, k, { __proto__: null, value, writable: true, enumerable: true, configurable: true });
     let last, l;
     ask("listeners", a[0], (type, listener, useCapture, passive, once) => {
       if (type !== last || !l) put(all, last = type, l = []);

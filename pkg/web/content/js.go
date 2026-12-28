@@ -2133,7 +2133,7 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, dynamic bool, complete f
 				code := string(b)
 				if module != nil {
 					_, _ = p.Runtime.Call("__setCurrentScript", p.JSDOM.ID(n))
-					if eerr := p.executeESModule(code, resolved); eerr != nil {
+					if eerr := p.executeESModule(code, resolved, 0, 0); eerr != nil {
 						p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", srcAttr, eerr))
 					}
 					_, _ = p.Runtime.Call("__setCurrentScript", 0)
@@ -2170,6 +2170,7 @@ func (p *Page) loadInlineModule(n *dom.Node, name string, complete func(func()))
 		complete(func() {})
 		return
 	}
+	line, col := inlineAt(n, name)
 	come := p.fetchImports(code, name, nonceOf(n), n)
 	rt := p.Runtime
 	rt.Begin()
@@ -2185,12 +2186,21 @@ func (p *Page) loadInlineModule(n *dom.Node, name string, complete func(func()))
 					_, _ = p.Runtime.Call("__loaded", p.JSDOM.ID(n), false)
 					return
 				}
-				if err := p.executeESModule(code, name); err != nil {
+				if err := p.executeESModule(code, name, line, col); err != nil {
 					p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", name, err))
 				}
 			})
 		})
 	})
+}
+
+// inlineAt is where the text of the inline script n begins in the document, or 0 for one that
+// a script made.
+func inlineAt(n *dom.Node, name string) (line, col int) {
+	if name == madeByScript || name == writtenScript {
+		return 0, 0
+	}
+	return int(n.Line), int(n.Col)
 }
 
 // executeScriptNode runs the script s, which has come (scriptToCome).
@@ -2297,12 +2307,16 @@ func (p *Page) executeScript(s *dom.Node, fallbackName string) {
 			return
 		}
 		modURL := name
+		line, col := 0, 0
+		if srcAttr == "" {
+			line, col = inlineAt(s, fallbackName)
+		}
 		if srcAttr != "" && p.Base != nil {
 			if u, perr := url.Parse(srcAttr); perr == nil {
 				modURL = fetch.Resolve(p.Base, u).String()
 			}
 		}
-		if err := p.executeESModule(code, modURL); err != nil {
+		if err := p.executeESModule(code, modURL, line, col); err != nil {
 			p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", name, err))
 		}
 		if srcAttr != "" {
@@ -2313,13 +2327,12 @@ func (p *Page) executeScript(s *dom.Node, fallbackName string) {
 	_, _ = p.Runtime.Call("__setCurrentScript", p.JSDOM.ID(s))
 	p.ScriptsRun++
 	p.logScript(name)
-	line, col, from := int(s.Line), int(s.Col), name
-	if srcAttr != "" {
-		line, col = 0, 0
-	} else if from = ""; fallbackName == writtenScript || fallbackName == madeByScript {
-		line, col = 0, 0
-	} else {
-		from = p.Address()
+	line, col, from := 0, 0, name
+	if srcAttr == "" {
+		line, col = inlineAt(s, fallbackName)
+		if from = ""; fallbackName != writtenScript && fallbackName != madeByScript {
+			from = p.Address()
+		}
 	}
 	after := p.stopsAt("scriptFirstStatement", "")
 	err := p.Runtime.EvalAt(code, from, line, col)
