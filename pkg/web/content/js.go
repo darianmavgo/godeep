@@ -837,7 +837,9 @@ func (p *Page) fitContainers(root *layout.Box) bool {
 func (p *Page) refreshStyles() {
 	p.tellWatchers()
 	p.lookAround()
-	p.checkSheets()
+	if !p.sheets.checked {
+		p.checkSheets()
+	}
 	if p.styler == nil || p.sheets.dirty || p.sheets.quirky != quirky(p.Doc) {
 		p.loadSheets()
 	}
@@ -2768,6 +2770,7 @@ func (p *Page) KidsChanged(n *dom.Node, kids []*dom.Node) {
 		p.changedAt(n, kids...)
 		return
 	}
+	p.sheets.checked = p.sheets.checked && !holdSheet(kids)
 	known := false
 	for up := n; up != nil; up = up.Up() {
 		if up.Type == dom.TypeElement && readsText(up) {
