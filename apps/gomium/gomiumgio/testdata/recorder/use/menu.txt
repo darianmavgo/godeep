@@ -1,0 +1,1892 @@
+== steps
+setViewport {"deviceScaleFactor":1,"isMobile":false,"hasTouch":false,"isLandscape":false}
+navigate {"url":"http://HOST/menu"}
+    then {"type":"navigation","url":"http://HOST/menu","title":"Menu"}
+click {"offsetY":15,"offsetX":100}
+    aria/File
+    #nav > button
+    xpath///*[@id="nav"]/button
+    pierce/#nav > button
+    text/File
+click {"offsetY":15,"offsetX":100}
+    aria/New
+    [data-qa='new']
+    xpath///*[@data-qa="new"]
+    pierce/[data-qa='new']
+    text/New
+click {"offsetY":15,"offsetX":100}
+    aria/File
+    #nav > button
+    xpath///*[@id="nav"]/button
+    pierce/#nav > button
+    text/File
+click {"offsetY":8,"offsetX":17}
+    span
+    xpath///*[@id="nav"]/ul/li[2]/span
+    pierce/span
+click {"offsetY":15,"offsetX":100}
+    aria/File
+    #nav > button
+    xpath///*[@id="nav"]/button
+    pierce/#nav > button
+    text/File
+click {"offsetY":15,"offsetX":100}
+    aria/Open
+    li.last
+    xpath///*[@id="nav"]/ul/li[3]
+    pierce/li.last
+click {"offsetY":15,"offsetX":100}
+    aria/More
+    summary
+    xpath//html/body/details/summary
+    pierce/summary
+    text/More
+doubleClick {"offsetY":15,"offsetX":100}
+    aria/Within
+    details > button
+    xpath//html/body/details/button
+    pierce/details > button
+    text/Within
+click {"offsetY":15,"offsetX":100}
+    aria/Popover
+    body > button:nth-of-type(1)
+    xpath//html/body/button[1]
+    pierce/body > button:nth-of-type(1)
+    text/Popover
+click {"offsetY":15,"offsetX":100}
+    aria/In the popover
+    #pop > button
+    xpath///*[@id="pop"]/button
+    pierce/#pop > button
+    text/In the popover
+keyDown {"key":"Escape"}
+keyUp {"key":"Escape"}
+click {"offsetY":15,"offsetX":100}
+    aria/Ask
+    #ask
+    xpath///*[@id="ask"]
+    pierce/#ask
+    text/Ask
+click {"offsetY":15,"offsetX":100}
+    aria/No
+    #dialog button:nth-of-type(2)
+    xpath///*[@id="dialog"]/form/button[2]
+    pierce/#dialog button:nth-of-type(2)
+    text/No
+click {"offsetY":7,"offsetX":16.6}
+    aria/Deep inside >>> aria/[role="generic"]
+    x-box >>> i
+    pierce/i
+    text/inside
+click {"offsetY":20,"offsetX":50}
+    aria/Picture >>> aria/[role="graphics-symbol"]
+    rect
+    xpath//html/body/svg/rect
+    pierce/rect
+click {"offsetY":15,"offsetX":100,"button":"secondary"}
+    aria/Ask
+    #ask
+    xpath///*[@id="ask"]
+    pierce/#ask
+    text/Ask
+click {"offsetY":15,"offsetX":100,"button":"auxiliary"}
+    aria/Ask
+    #ask
+    xpath///*[@id="ask"]
+    pierce/#ask
+    text/Ask
+== did
+focusin File
+click File
+focusin New
+click New
+focusin File
+click File
+focusin Open Ctrl O
+click Open
+focusin File
+click File
+focusin Open
+click Open
+focusin More
+click More
+focusin Within
+click Within
+click Within
+dblclick Within
+focusin Popover
+click Popover
+focusin In the popover
+click In the popover
+keydown In the popover Escape
+focusin Popover
+keyup Popover Escape
+focusin ask
+click ask
+focusin Yes
+focusin No
+click No
+submit YesNo
+focusin ask
+answer no
+focusin Deep inside
+click inside
+click rect
+focusin ask
+auxclick ask
+contextmenu ask
+auxclick ask
+
+== exports
+-- JSON Recording.json [1,3,9,12,11,23,23,46,23,69,23,92,17,109,23,132,20,152,23,175,23,198,23,221,23,244,5,249,5,254,23,277,23,300,22,322,21,343,24,367,24]
+{
+  "title": "Recording",
+  "steps": [
+    {
+      "type": "setViewport",
+      "deviceScaleFactor": 1,
+      "isMobile": false,
+      "hasTouch": false,
+      "isLandscape": false
+    },
+    {
+      "type": "navigate",
+      "url": "http://HOST/menu",
+      "assertedEvents": [
+        {
+          "type": "navigation",
+          "url": "http://HOST/menu",
+          "title": "Menu"
+        }
+      ]
+    },
+    {
+      "type": "click",
+      "target": "main",
+      "selectors": [
+        [
+          "aria/File"
+        ],
+        [
+          "#nav > button"
+        ],
+        [
+          "xpath///*[@id=\"nav\"]/button"
+        ],
+        [
+          "pierce/#nav > button"
+        ],
+        [
+          "text/File"
+        ]
+      ],
+      "offsetY": 15,
+      "offsetX": 100
+    },
+    {
+      "type": "click",
+      "target": "main",
+      "selectors": [
+        [
+          "aria/New"
+        ],
+        [
+          "[data-qa='new']"
+        ],
+        [
+          "xpath///*[@data-qa=\"new\"]"
+        ],
+        [
+          "pierce/[data-qa='new']"
+        ],
+        [
+          "text/New"
+        ]
+      ],
+      "offsetY": 15,
+      "offsetX": 100
+    },
+    {
+      "type": "click",
+      "target": "main",
+      "selectors": [
+        [
+          "aria/File"
+        ],
+        [
+          "#nav > button"
+        ],
+        [
+          "xpath///*[@id=\"nav\"]/button"
+        ],
+        [
+          "pierce/#nav > button"
+        ],
+        [
+          "text/File"
+        ]
+      ],
+      "offsetY": 15,
+      "offsetX": 100
+    },
+    {
+      "type": "click",
+      "target": "main",
+      "selectors": [
+        [
+          "span"
+        ],
+        [
+          "xpath///*[@id=\"nav\"]/ul/li[2]/span"
+        ],
+        [
+          "pierce/span"
+        ]
+      ],
+      "offsetY": 8,
+      "offsetX": 17
+    },
+    {
+      "type": "click",
+      "target": "main",
+      "selectors": [
+        [
+          "aria/File"
+        ],
+        [
+          "#nav > button"
+        ],
+        [
+          "xpath///*[@id=\"nav\"]/button"
+        ],
+        [
+          "pierce/#nav > button"
+        ],
+        [
+          "text/File"
+        ]
+      ],
+      "offsetY": 15,
+      "offsetX": 100
+    },
+    {
+      "type": "click",
+      "target": "main",
+      "selectors": [
+        [
+          "aria/Open"
+        ],
+        [
+          "li.last"
+        ],
+        [
+          "xpath///*[@id=\"nav\"]/ul/li[3]"
+        ],
+        [
+          "pierce/li.last"
+        ]
+      ],
+      "offsetY": 15,
+      "offsetX": 100
+    },
+    {
+      "type": "click",
+      "target": "main",
+      "selectors": [
+        [
+          "aria/More"
+        ],
+        [
+          "summary"
+        ],
+        [
+          "xpath//html/body/details/summary"
+        ],
+        [
+          "pierce/summary"
+        ],
+        [
+          "text/More"
+        ]
+      ],
+      "offsetY": 15,
+      "offsetX": 100
+    },
+    {
+      "type": "doubleClick",
+      "target": "main",
+      "selectors": [
+        [
+          "aria/Within"
+        ],
+        [
+          "details > button"
+        ],
+        [
+          "xpath//html/body/details/button"
+        ],
+        [
+          "pierce/details > button"
+        ],
+        [
+          "text/Within"
+        ]
+      ],
+      "offsetY": 15,
+      "offsetX": 100
+    },
+    {
+      "type": "click",
+      "target": "main",
+      "selectors": [
+        [
+          "aria/Popover"
+        ],
+        [
+          "body > button:nth-of-type(1)"
+        ],
+        [
+          "xpath//html/body/button[1]"
+        ],
+        [
+          "pierce/body > button:nth-of-type(1)"
+        ],
+        [
+          "text/Popover"
+        ]
+      ],
+      "offsetY": 15,
+      "offsetX": 100
+    },
+    {
+      "type": "click",
+      "target": "main",
+      "selectors": [
+        [
+          "aria/In the popover"
+        ],
+        [
+          "#pop > button"
+        ],
+        [
+          "xpath///*[@id=\"pop\"]/button"
+        ],
+        [
+          "pierce/#pop > button"
+        ],
+        [
+          "text/In the popover"
+        ]
+      ],
+      "offsetY": 15,
+      "offsetX": 100
+    },
+    {
+      "type": "keyDown",
+      "target": "main",
+      "key": "Escape"
+    },
+    {
+      "type": "keyUp",
+      "key": "Escape",
+      "target": "main"
+    },
+    {
+      "type": "click",
+      "target": "main",
+      "selectors": [
+        [
+          "aria/Ask"
+        ],
+        [
+          "#ask"
+        ],
+        [
+          "xpath///*[@id=\"ask\"]"
+        ],
+        [
+          "pierce/#ask"
+        ],
+        [
+          "text/Ask"
+        ]
+      ],
+      "offsetY": 15,
+      "offsetX": 100
+    },
+    {
+      "type": "click",
+      "target": "main",
+      "selectors": [
+        [
+          "aria/No"
+        ],
+        [
+          "#dialog button:nth-of-type(2)"
+        ],
+        [
+          "xpath///*[@id=\"dialog\"]/form/button[2]"
+        ],
+        [
+          "pierce/#dialog button:nth-of-type(2)"
+        ],
+        [
+          "text/No"
+        ]
+      ],
+      "offsetY": 15,
+      "offsetX": 100
+    },
+    {
+      "type": "click",
+      "target": "main",
+      "selectors": [
+        [
+          "aria/Deep inside",
+          "aria/[role=\"generic\"]"
+        ],
+        [
+          "x-box",
+          "i"
+        ],
+        [
+          "pierce/i"
+        ],
+        [
+          "text/inside"
+        ]
+      ],
+      "offsetY": 7,
+      "offsetX": 16.6
+    },
+    {
+      "type": "click",
+      "target": "main",
+      "selectors": [
+        [
+          "aria/Picture",
+          "aria/[role=\"graphics-symbol\"]"
+        ],
+        [
+          "rect"
+        ],
+        [
+          "xpath//html/body/svg/rect"
+        ],
+        [
+          "pierce/rect"
+        ]
+      ],
+      "offsetY": 20,
+      "offsetX": 50
+    },
+    {
+      "type": "click",
+      "target": "main",
+      "selectors": [
+        [
+          "aria/Ask"
+        ],
+        [
+          "#ask"
+        ],
+        [
+          "xpath///*[@id=\"ask\"]"
+        ],
+        [
+          "pierce/#ask"
+        ],
+        [
+          "text/Ask"
+        ]
+      ],
+      "offsetY": 15,
+      "offsetX": 100,
+      "button": "secondary"
+    },
+    {
+      "type": "click",
+      "target": "main",
+      "selectors": [
+        [
+          "aria/Ask"
+        ],
+        [
+          "#ask"
+        ],
+        [
+          "xpath///*[@id=\"ask\"]"
+        ],
+        [
+          "pierce/#ask"
+        ],
+        [
+          "text/Ask"
+        ]
+      ],
+      "offsetY": 15,
+      "offsetX": 100,
+      "button": "auxiliary"
+    }
+  ]
+}
+
+-- @puppeteer/replay Recording.js [1,8,9,17,11,28,23,51,23,74,23,97,17,114,23,137,20,157,23,180,23,203,23,226,23,249,5,254,5,259,23,282,23,305,22,327,21,348,24,372,24]
+import url from 'url';
+import { createRunner } from '@puppeteer/replay';
+
+export async function run(extension) {
+  const runner = await createRunner(extension);
+
+  await runner.runBeforeAllSteps();
+
+  await runner.runStep({
+    type: 'setViewport',
+    deviceScaleFactor: 1,
+    isMobile: false,
+    hasTouch: false,
+    isLandscape: false
+  });
+  await runner.runStep({
+    type: 'navigate',
+    url: 'http://HOST/menu',
+    assertedEvents: [
+      {
+        type: 'navigation',
+        url: 'http://HOST/menu',
+        title: 'Menu'
+      }
+    ]
+  });
+  await runner.runStep({
+    type: 'click',
+    target: 'main',
+    selectors: [
+      [
+        'aria/File'
+      ],
+      [
+        '#nav > button'
+      ],
+      [
+        'xpath///*[@id="nav"]/button'
+      ],
+      [
+        'pierce/#nav > button'
+      ],
+      [
+        'text/File'
+      ]
+    ],
+    offsetY: 15,
+    offsetX: 100,
+  });
+  await runner.runStep({
+    type: 'click',
+    target: 'main',
+    selectors: [
+      [
+        'aria/New'
+      ],
+      [
+        "[data-qa='new']"
+      ],
+      [
+        'xpath///*[@data-qa="new"]'
+      ],
+      [
+        "pierce/[data-qa='new']"
+      ],
+      [
+        'text/New'
+      ]
+    ],
+    offsetY: 15,
+    offsetX: 100,
+  });
+  await runner.runStep({
+    type: 'click',
+    target: 'main',
+    selectors: [
+      [
+        'aria/File'
+      ],
+      [
+        '#nav > button'
+      ],
+      [
+        'xpath///*[@id="nav"]/button'
+      ],
+      [
+        'pierce/#nav > button'
+      ],
+      [
+        'text/File'
+      ]
+    ],
+    offsetY: 15,
+    offsetX: 100,
+  });
+  await runner.runStep({
+    type: 'click',
+    target: 'main',
+    selectors: [
+      [
+        'span'
+      ],
+      [
+        'xpath///*[@id="nav"]/ul/li[2]/span'
+      ],
+      [
+        'pierce/span'
+      ]
+    ],
+    offsetY: 8,
+    offsetX: 17,
+  });
+  await runner.runStep({
+    type: 'click',
+    target: 'main',
+    selectors: [
+      [
+        'aria/File'
+      ],
+      [
+        '#nav > button'
+      ],
+      [
+        'xpath///*[@id="nav"]/button'
+      ],
+      [
+        'pierce/#nav > button'
+      ],
+      [
+        'text/File'
+      ]
+    ],
+    offsetY: 15,
+    offsetX: 100,
+  });
+  await runner.runStep({
+    type: 'click',
+    target: 'main',
+    selectors: [
+      [
+        'aria/Open'
+      ],
+      [
+        'li.last'
+      ],
+      [
+        'xpath///*[@id="nav"]/ul/li[3]'
+      ],
+      [
+        'pierce/li.last'
+      ]
+    ],
+    offsetY: 15,
+    offsetX: 100,
+  });
+  await runner.runStep({
+    type: 'click',
+    target: 'main',
+    selectors: [
+      [
+        'aria/More'
+      ],
+      [
+        'summary'
+      ],
+      [
+        'xpath//html/body/details/summary'
+      ],
+      [
+        'pierce/summary'
+      ],
+      [
+        'text/More'
+      ]
+    ],
+    offsetY: 15,
+    offsetX: 100,
+  });
+  await runner.runStep({
+    type: 'doubleClick',
+    target: 'main',
+    selectors: [
+      [
+        'aria/Within'
+      ],
+      [
+        'details > button'
+      ],
+      [
+        'xpath//html/body/details/button'
+      ],
+      [
+        'pierce/details > button'
+      ],
+      [
+        'text/Within'
+      ]
+    ],
+    offsetY: 15,
+    offsetX: 100,
+  });
+  await runner.runStep({
+    type: 'click',
+    target: 'main',
+    selectors: [
+      [
+        'aria/Popover'
+      ],
+      [
+        'body > button:nth-of-type(1)'
+      ],
+      [
+        'xpath//html/body/button[1]'
+      ],
+      [
+        'pierce/body > button:nth-of-type(1)'
+      ],
+      [
+        'text/Popover'
+      ]
+    ],
+    offsetY: 15,
+    offsetX: 100,
+  });
+  await runner.runStep({
+    type: 'click',
+    target: 'main',
+    selectors: [
+      [
+        'aria/In the popover'
+      ],
+      [
+        '#pop > button'
+      ],
+      [
+        'xpath///*[@id="pop"]/button'
+      ],
+      [
+        'pierce/#pop > button'
+      ],
+      [
+        'text/In the popover'
+      ]
+    ],
+    offsetY: 15,
+    offsetX: 100,
+  });
+  await runner.runStep({
+    type: 'keyDown',
+    target: 'main',
+    key: 'Escape'
+  });
+  await runner.runStep({
+    type: 'keyUp',
+    key: 'Escape',
+    target: 'main'
+  });
+  await runner.runStep({
+    type: 'click',
+    target: 'main',
+    selectors: [
+      [
+        'aria/Ask'
+      ],
+      [
+        '#ask'
+      ],
+      [
+        'xpath///*[@id="ask"]'
+      ],
+      [
+        'pierce/#ask'
+      ],
+      [
+        'text/Ask'
+      ]
+    ],
+    offsetY: 15,
+    offsetX: 100,
+  });
+  await runner.runStep({
+    type: 'click',
+    target: 'main',
+    selectors: [
+      [
+        'aria/No'
+      ],
+      [
+        '#dialog button:nth-of-type(2)'
+      ],
+      [
+        'xpath///*[@id="dialog"]/form/button[2]'
+      ],
+      [
+        'pierce/#dialog button:nth-of-type(2)'
+      ],
+      [
+        'text/No'
+      ]
+    ],
+    offsetY: 15,
+    offsetX: 100,
+  });
+  await runner.runStep({
+    type: 'click',
+    target: 'main',
+    selectors: [
+      [
+        'aria/Deep inside',
+        'aria/[role="generic"]'
+      ],
+      [
+        'x-box',
+        'i'
+      ],
+      [
+        'pierce/i'
+      ],
+      [
+        'text/inside'
+      ]
+    ],
+    offsetY: 7,
+    offsetX: 16.6,
+  });
+  await runner.runStep({
+    type: 'click',
+    target: 'main',
+    selectors: [
+      [
+        'aria/Picture',
+        'aria/[role="graphics-symbol"]'
+      ],
+      [
+        'rect'
+      ],
+      [
+        'xpath//html/body/svg/rect'
+      ],
+      [
+        'pierce/rect'
+      ]
+    ],
+    offsetY: 20,
+    offsetX: 50,
+  });
+  await runner.runStep({
+    type: 'click',
+    target: 'main',
+    selectors: [
+      [
+        'aria/Ask'
+      ],
+      [
+        '#ask'
+      ],
+      [
+        'xpath///*[@id="ask"]'
+      ],
+      [
+        'pierce/#ask'
+      ],
+      [
+        'text/Ask'
+      ]
+    ],
+    offsetY: 15,
+    offsetX: 100,
+    button: 'secondary'
+  });
+  await runner.runStep({
+    type: 'click',
+    target: 'main',
+    selectors: [
+      [
+        'aria/Ask'
+      ],
+      [
+        '#ask'
+      ],
+      [
+        'xpath///*[@id="ask"]'
+      ],
+      [
+        'pierce/#ask'
+      ],
+      [
+        'text/Ask'
+      ]
+    ],
+    offsetY: 15,
+    offsetX: 100,
+    button: 'auxiliary'
+  });
+
+  await runner.runAfterAllSteps();
+}
+
+if (process && import.meta.url === url.pathToFileURL(process.argv[1]).href) {
+  run()
+}
+
+-- Puppeteer Recording.js [1,7,7,14,4,18,17,35,17,52,17,69,15,84,17,101,16,117,17,134,18,152,17,169,17,186,4,190,4,194,17,211,17,228,16,244,16,260,18,278,18]
+import { Locator, launch } from 'puppeteer'; // v25.0.0 or later
+
+const browser = await launch();
+const page = await browser.newPage();
+const timeout = 5000;
+page.setDefaultTimeout(timeout);
+
+{
+  const targetPage = page;
+  await targetPage.setViewport({
+  })
+}
+{
+  const targetPage = page;
+  await targetPage.goto('http://HOST/menu');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(File)'),
+    targetPage.locator('#nav > button'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"nav\\"]/button)'),
+    targetPage.locator(':scope >>> #nav > button'),
+    targetPage.locator('::-p-text(File)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(New)'),
+    targetPage.locator("[data-qa='new']"),
+    targetPage.locator('::-p-xpath(//*[@data-qa=\\"new\\"])'),
+    targetPage.locator(":scope >>> [data-qa='new']"),
+    targetPage.locator('::-p-text(New)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(File)'),
+    targetPage.locator('#nav > button'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"nav\\"]/button)'),
+    targetPage.locator(':scope >>> #nav > button'),
+    targetPage.locator('::-p-text(File)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('span'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"nav\\"]/ul/li[2]/span)'),
+    targetPage.locator(':scope >>> span')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 17,
+        y: 8,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(File)'),
+    targetPage.locator('#nav > button'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"nav\\"]/button)'),
+    targetPage.locator(':scope >>> #nav > button'),
+    targetPage.locator('::-p-text(File)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Open)'),
+    targetPage.locator('li.last'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"nav\\"]/ul/li[3])'),
+    targetPage.locator(':scope >>> li.last')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(More)'),
+    targetPage.locator('summary'),
+    targetPage.locator('::-p-xpath(/html/body/details/summary)'),
+    targetPage.locator(':scope >>> summary'),
+    targetPage.locator('::-p-text(More)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Within)'),
+    targetPage.locator('details > button'),
+    targetPage.locator('::-p-xpath(/html/body/details/button)'),
+    targetPage.locator(':scope >>> details > button'),
+    targetPage.locator('::-p-text(Within)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      count: 2,
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Popover)'),
+    targetPage.locator('body > button:nth-of-type(1)'),
+    targetPage.locator('::-p-xpath(/html/body/button[1])'),
+    targetPage.locator(':scope >>> body > button:nth-of-type(1)'),
+    targetPage.locator('::-p-text(Popover)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(In the popover)'),
+    targetPage.locator('#pop > button'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"pop\\"]/button)'),
+    targetPage.locator(':scope >>> #pop > button'),
+    targetPage.locator('::-p-text(In the popover)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('Escape');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('Escape');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Ask)'),
+    targetPage.locator('#ask'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"ask\\"])'),
+    targetPage.locator(':scope >>> #ask'),
+    targetPage.locator('::-p-text(Ask)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(No)'),
+    targetPage.locator('#dialog button:nth-of-type(2)'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"dialog\\"]/form/button[2])'),
+    targetPage.locator(':scope >>> #dialog button:nth-of-type(2)'),
+    targetPage.locator('::-p-text(No)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Deep inside) >>>> ::-p-aria([role=\\"generic\\"])'),
+    targetPage.locator('x-box >>>> i'),
+    targetPage.locator(':scope >>> i'),
+    targetPage.locator('::-p-text(inside)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 16.6,
+        y: 7,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Picture) >>>> ::-p-aria([role=\\"graphics-symbol\\"])'),
+    targetPage.locator('rect'),
+    targetPage.locator('::-p-xpath(/html/body/svg/rect)'),
+    targetPage.locator(':scope >>> rect')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 50,
+        y: 20,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Ask)'),
+    targetPage.locator('#ask'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"ask\\"])'),
+    targetPage.locator(':scope >>> #ask'),
+    targetPage.locator('::-p-text(Ask)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      button: 'right',
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Ask)'),
+    targetPage.locator('#ask'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"ask\\"])'),
+    targetPage.locator(':scope >>> #ask'),
+    targetPage.locator('::-p-text(Ask)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      button: 'middle',
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+
+await browser.close();
+
+
+-- Puppeteer (for Firefox) Recording.js [1,7,7,14,4,18,17,35,17,52,17,69,15,84,17,101,16,117,17,134,18,152,17,169,17,186,4,190,4,194,17,211,17,228,16,244,16,260,18,278,18]
+import { Locator, launch } from 'puppeteer'; // v25.0.0 or later
+
+const browser = await launch({browser: 'firefox'});
+const page = await browser.newPage();
+const timeout = 5000;
+page.setDefaultTimeout(timeout);
+
+{
+  const targetPage = page;
+  await targetPage.setViewport({
+  })
+}
+{
+  const targetPage = page;
+  await targetPage.goto('http://HOST/menu');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(File)'),
+    targetPage.locator('#nav > button'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"nav\\"]/button)'),
+    targetPage.locator(':scope >>> #nav > button'),
+    targetPage.locator('::-p-text(File)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(New)'),
+    targetPage.locator("[data-qa='new']"),
+    targetPage.locator('::-p-xpath(//*[@data-qa=\\"new\\"])'),
+    targetPage.locator(":scope >>> [data-qa='new']"),
+    targetPage.locator('::-p-text(New)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(File)'),
+    targetPage.locator('#nav > button'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"nav\\"]/button)'),
+    targetPage.locator(':scope >>> #nav > button'),
+    targetPage.locator('::-p-text(File)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('span'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"nav\\"]/ul/li[2]/span)'),
+    targetPage.locator(':scope >>> span')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 17,
+        y: 8,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(File)'),
+    targetPage.locator('#nav > button'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"nav\\"]/button)'),
+    targetPage.locator(':scope >>> #nav > button'),
+    targetPage.locator('::-p-text(File)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Open)'),
+    targetPage.locator('li.last'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"nav\\"]/ul/li[3])'),
+    targetPage.locator(':scope >>> li.last')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(More)'),
+    targetPage.locator('summary'),
+    targetPage.locator('::-p-xpath(/html/body/details/summary)'),
+    targetPage.locator(':scope >>> summary'),
+    targetPage.locator('::-p-text(More)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Within)'),
+    targetPage.locator('details > button'),
+    targetPage.locator('::-p-xpath(/html/body/details/button)'),
+    targetPage.locator(':scope >>> details > button'),
+    targetPage.locator('::-p-text(Within)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      count: 2,
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Popover)'),
+    targetPage.locator('body > button:nth-of-type(1)'),
+    targetPage.locator('::-p-xpath(/html/body/button[1])'),
+    targetPage.locator(':scope >>> body > button:nth-of-type(1)'),
+    targetPage.locator('::-p-text(Popover)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(In the popover)'),
+    targetPage.locator('#pop > button'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"pop\\"]/button)'),
+    targetPage.locator(':scope >>> #pop > button'),
+    targetPage.locator('::-p-text(In the popover)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('Escape');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('Escape');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Ask)'),
+    targetPage.locator('#ask'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"ask\\"])'),
+    targetPage.locator(':scope >>> #ask'),
+    targetPage.locator('::-p-text(Ask)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(No)'),
+    targetPage.locator('#dialog button:nth-of-type(2)'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"dialog\\"]/form/button[2])'),
+    targetPage.locator(':scope >>> #dialog button:nth-of-type(2)'),
+    targetPage.locator('::-p-text(No)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Deep inside) >>>> ::-p-aria([role=\\"generic\\"])'),
+    targetPage.locator('x-box >>>> i'),
+    targetPage.locator(':scope >>> i'),
+    targetPage.locator('::-p-text(inside)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 16.6,
+        y: 7,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Picture) >>>> ::-p-aria([role=\\"graphics-symbol\\"])'),
+    targetPage.locator('rect'),
+    targetPage.locator('::-p-xpath(/html/body/svg/rect)'),
+    targetPage.locator(':scope >>> rect')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 50,
+        y: 20,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Ask)'),
+    targetPage.locator('#ask'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"ask\\"])'),
+    targetPage.locator(':scope >>> #ask'),
+    targetPage.locator('::-p-text(Ask)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      button: 'right',
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Ask)'),
+    targetPage.locator('#ask'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"ask\\"])'),
+    targetPage.locator(':scope >>> #ask'),
+    targetPage.locator('::-p-text(Ask)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      button: 'middle',
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+
+await browser.close();
+
+
+-- Puppeteer (including Lighthouse analysis) Recording.js [1,16,7,23,6,29,18,47,17,64,17,81,15,96,17,113,16,129,17,146,18,164,17,181,17,198,4,202,4,206,17,223,17,240,16,256,16,272,18,290,18]
+import fs from 'fs';
+import { Locator, launch } from 'puppeteer'; // v25.0.0 or later
+
+const browser = await launch();
+const page = await browser.newPage();
+const timeout = 5000;
+page.setDefaultTimeout(timeout);
+
+const lhApi = await import('lighthouse'); // v10.0.0 or later
+const flags = {
+  screenEmulation: {
+    disabled: true
+  }
+}
+const config = lhApi.desktopConfig;
+const lhFlow = await lhApi.startFlow(page, {name: 'Recording', config, flags});
+{
+  const targetPage = page;
+  await targetPage.setViewport({
+  })
+}
+await lhFlow.startNavigation();
+{
+  const targetPage = page;
+  await targetPage.goto('http://HOST/menu');
+}
+await lhFlow.endNavigation();
+await lhFlow.startTimespan();
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(File)'),
+    targetPage.locator('#nav > button'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"nav\\"]/button)'),
+    targetPage.locator(':scope >>> #nav > button'),
+    targetPage.locator('::-p-text(File)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(New)'),
+    targetPage.locator("[data-qa='new']"),
+    targetPage.locator('::-p-xpath(//*[@data-qa=\\"new\\"])'),
+    targetPage.locator(":scope >>> [data-qa='new']"),
+    targetPage.locator('::-p-text(New)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(File)'),
+    targetPage.locator('#nav > button'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"nav\\"]/button)'),
+    targetPage.locator(':scope >>> #nav > button'),
+    targetPage.locator('::-p-text(File)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('span'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"nav\\"]/ul/li[2]/span)'),
+    targetPage.locator(':scope >>> span')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 17,
+        y: 8,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(File)'),
+    targetPage.locator('#nav > button'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"nav\\"]/button)'),
+    targetPage.locator(':scope >>> #nav > button'),
+    targetPage.locator('::-p-text(File)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Open)'),
+    targetPage.locator('li.last'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"nav\\"]/ul/li[3])'),
+    targetPage.locator(':scope >>> li.last')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(More)'),
+    targetPage.locator('summary'),
+    targetPage.locator('::-p-xpath(/html/body/details/summary)'),
+    targetPage.locator(':scope >>> summary'),
+    targetPage.locator('::-p-text(More)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Within)'),
+    targetPage.locator('details > button'),
+    targetPage.locator('::-p-xpath(/html/body/details/button)'),
+    targetPage.locator(':scope >>> details > button'),
+    targetPage.locator('::-p-text(Within)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      count: 2,
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Popover)'),
+    targetPage.locator('body > button:nth-of-type(1)'),
+    targetPage.locator('::-p-xpath(/html/body/button[1])'),
+    targetPage.locator(':scope >>> body > button:nth-of-type(1)'),
+    targetPage.locator('::-p-text(Popover)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(In the popover)'),
+    targetPage.locator('#pop > button'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"pop\\"]/button)'),
+    targetPage.locator(':scope >>> #pop > button'),
+    targetPage.locator('::-p-text(In the popover)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('Escape');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('Escape');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Ask)'),
+    targetPage.locator('#ask'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"ask\\"])'),
+    targetPage.locator(':scope >>> #ask'),
+    targetPage.locator('::-p-text(Ask)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(No)'),
+    targetPage.locator('#dialog button:nth-of-type(2)'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"dialog\\"]/form/button[2])'),
+    targetPage.locator(':scope >>> #dialog button:nth-of-type(2)'),
+    targetPage.locator('::-p-text(No)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Deep inside) >>>> ::-p-aria([role=\\"generic\\"])'),
+    targetPage.locator('x-box >>>> i'),
+    targetPage.locator(':scope >>> i'),
+    targetPage.locator('::-p-text(inside)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 16.6,
+        y: 7,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Picture) >>>> ::-p-aria([role=\\"graphics-symbol\\"])'),
+    targetPage.locator('rect'),
+    targetPage.locator('::-p-xpath(/html/body/svg/rect)'),
+    targetPage.locator(':scope >>> rect')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 50,
+        y: 20,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Ask)'),
+    targetPage.locator('#ask'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"ask\\"])'),
+    targetPage.locator(':scope >>> #ask'),
+    targetPage.locator('::-p-text(Ask)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      button: 'right',
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Ask)'),
+    targetPage.locator('#ask'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"ask\\"])'),
+    targetPage.locator(':scope >>> #ask'),
+    targetPage.locator('::-p-text(Ask)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      button: 'middle',
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+await lhFlow.endTimespan();
+const lhFlowReport = await lhFlow.generateReport();
+fs.writeFileSync(import.meta.dirname + '/flow.report.html', lhFlowReport)
+
+await browser.close();
+
+
+== replay
+page Menu
+focusin File
+click File
+focusin New
+click New
+focusin File
+click File
+focusin Open Ctrl O
+click Open
+focusin File
+click File
+focusin Open
+click Open
+focusin More
+click More
+focusin Within
+click Within
+click Within
+dblclick Within
+focusin Popover
+click Popover
+focusin In the popover
+click In the popover
+keydown In the popover Escape
+focusin Popover
+keyup Popover Escape
+focusin ask
+click ask
+focusin Yes
+focusin No
+click No
+submit YesNo
+focusin ask
+answer no
+focusin Deep inside
+click inside
+click rect
+focusin ask
+auxclick ask
+contextmenu ask
+auxclick ask
+-- failed steps: 0
+
