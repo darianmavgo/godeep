@@ -69,7 +69,7 @@ func newEmulation(s *Session) Part {
 			"setEmulatedOSTextScale":         e.textScale,
 			"setSafeAreaInsetsOverride":      e.insets,
 			"setCPUPerformanceOverride":      e.tier,
-			"setAutoDarkModeOverride":        e.only("enabled", "", "false"),
+			"setAutoDarkModeOverride":        e.darken,
 			"setDataSaverOverride":           e.saver,
 			"setFocusEmulationEnabled":       e.flag("enabled", func(n *content.Emulation) *bool { return &n.Focus }),
 			"setScrollbarsHidden":            e.flag("hidden", func(n *content.Emulation) *bool { return &n.NoBars }),
@@ -120,20 +120,6 @@ func (e *emulation) ownScale(c *Call) (any, error) {
 	return nil, nil
 }
 
-// only is a command that can be asked for one of these values so far, which change nothing.
-func (e *emulation) only(name string, can ...string) Command {
-	return func(c *Call) (any, error) {
-		m := map[string]rawValue{}
-		if err := c.Bind(&m); err != nil {
-			return nil, err
-		}
-		if slices.Contains(can, string(m[name])) {
-			return nil, nil
-		}
-		return nil, &Error{Code: serverError, Message: c.Method + ": Gomium can't do this yet"}
-	}
-}
-
 // flag is a command that switches the setting at with its parameter name.
 func (e *emulation) flag(name string, at func(*content.Emulation) *bool) Command {
 	return func(c *Call) (any, error) {
@@ -154,6 +140,21 @@ func (e *emulation) flag(name string, at func(*content.Emulation) *bool) Command
 		}
 		return nil, nil
 	}
+}
+
+// darken switches automatic dark mode, which without the tools is off.
+func (e *emulation) darken(c *Call) (any, error) {
+	var a struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := c.Bind(&a); err != nil {
+		return nil, err
+	}
+	if e.now.Darken != a.Enabled {
+		e.now.Darken = a.Enabled
+		e.apply()
+	}
+	return nil, nil
 }
 
 func (e *emulation) vision(c *Call) (any, error) {
@@ -198,7 +199,7 @@ func (e *emulation) made() *content.Emulation {
 // apply tells the page and the window what e is now.
 func (e *emulation) apply() {
 	n := &e.now
-	e.on = n.NoLocalFonts || n.Metrics || n.Touch > 0 || n.Mouse || n.Media != "" || len(n.Is) > 0 || n.CPUs > 0 || n.NoJS ||
+	e.on = n.NoLocalFonts || n.Darken || n.Metrics || n.Touch > 0 || n.Mouse || n.Media != "" || len(n.Is) > 0 || n.CPUs > 0 || n.NoJS ||
 		n.Zone != "" || n.Locale != "" || n.Slow > 1 || n.Place != nil ||
 		n.Vision != "" || n.Focus || n.NoBars || n.NoCookies || n.Driven || len(n.Insets) > 0 || n.TextScale > 0 || len(n.NoImages) > 0 || n.SaveData || n.Crease != nil || n.Posture != "" || len(n.Sensors) > 0 || n.Tilts > 0 || n.Tier != "" ||
 		e.platform != "" || e.id != (fetch.Identity{})

@@ -16,6 +16,7 @@ type Screen struct {
 	WholeW, WholeH float64
 	Ratio          float64 // pixels of the screen for a CSS pixel
 	Dark           bool
+	ForceDark      bool    // automatic dark mode: what has no dark colors of its own gets some
 	Within         bool    // it is what is inside a container, not a screen
 	roomless       bool    // it has no size
 	within         *styled // that container, for style()

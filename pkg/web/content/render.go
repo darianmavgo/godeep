@@ -483,9 +483,10 @@ type Page struct {
 	boxDirty            bool
 	frameDirty          bool
 	dirtyWhy            string
-	retexted            []*dom.Node // what TextChanged was told of since the last styles
-	rekidded            []*dom.Node // what KidsChanged was told of since then
-	shifted             float64     // TakeShift
+	retexted            []*dom.Node               // what TextChanged was told of since the last styles
+	rekidded            []*dom.Node               // what KidsChanged was told of since then
+	shifted             float64                   // TakeShift
+	darkened            map[*css.Style]*css.Style // what shownStyles has made of Styles
 	svgCache            map[*dom.Node]svgState
 	svgHits             svgHits // see svgPart
 	lastBox             *layout.Box
@@ -679,7 +680,7 @@ func (p *Page) LayoutFocused(width float64, focused *dom.Node) *layout.Box {
 	var box *layout.Box
 	for range roomTries {
 		p.useScreen()
-		box = layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, width, focused)
+		box = layout.LayoutWithFocus(p.Doc, p.shownStyles(), p.Replaced, p.fonts, width, focused)
 		if !p.fitContainers(box) {
 			break
 		}

@@ -62,6 +62,7 @@ type Emulation struct {
 	Sensors      map[string]Sensor // by their names in the Emulation domain, such as "gyroscope"
 	Tilts        int               // counts how often the events for the orientation are to begin anew
 	NoLocalFonts bool              // a font rule finds no installed font: for fonts asked for from now on
+	Darken       bool              // automatic dark mode: pages without dark colors get some
 }
 
 // Crease is the fold or the hinge of a device, from At to End in CSS pixels of its view:
