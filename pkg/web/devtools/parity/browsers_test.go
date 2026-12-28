@@ -3,9 +3,11 @@ package parity
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"log"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -315,7 +317,18 @@ func (b *tab) ID() string                   { return b.id }
 func (b *tab) Watch() *fetch.Watch          { return &b.watch }
 func (b *tab) Navigate(address string)      { b.open(address, nil) }
 func (b *tab) Emulate(e *content.Emulation) { b.device.Store(e) }
-func (b *tab) Reload(bool)                  { b.open(b.at.Load().(string), nil) }
+
+// Reload asks the server whether what is kept is still so, and anew for all of it.
+func (b *tab) Reload(anew bool) {
+	address, cache := b.at.Load().(string), "no-cache"
+	if anew {
+		cache = "reload"
+	}
+	b.load(address, nil, func(ctx context.Context, opt content.Options) (*content.Page, error) {
+		opt.Cache = cache
+		return content.LoadWithOptions(ctx, address, opt)
+	})
+}
 
 func (b *tab) Do(fn func(*content.Page)) {
 	b.mu.Lock()
@@ -538,7 +551,7 @@ func (b *tab) leads() {
 	p := b.page
 	if p.PendingReload {
 		p.PendingReload = false
-		b.open(p.URL, nil)
+		b.Reload(false)
 		return
 	}
 	if p.PendingPost != nil {
@@ -552,6 +565,27 @@ func (b *tab) leads() {
 	next := strings.TrimSpace(p.PendingNav)
 	p.PendingNav = ""
 	if next != "" && p.Leads(next) {
-		b.open(next, nil)
+		b.led(next, p.Referral(next, nil))
 	}
+}
+
+// led goes to address for the page that from is about (gomiumgio's loadTarget).
+func (b *tab) led(address string, from content.Referral) {
+	if s := fetch.SchemeOf(address); from.Origin == "" || s != "http" && s != "https" {
+		b.open(address, nil)
+		return
+	}
+	b.load(address, nil, func(ctx context.Context, opt content.Options) (*content.Page, error) {
+		res, err := opt.Fetcher.Do(opt.Emulation.Context(ctx, fetch.Screen{Width: b.width, Height: b.height, Ratio: 1}), fetch.Request{Method: http.MethodGet, URL: address, Mode: "navigate", Dest: "document",
+			InitiatorOrigin: from.Origin, Referrer: from.Referrer, Unasked: from.Alone, By: from.By})
+		var status *fetch.StatusError
+		if err != nil && !(errors.As(err, &status) && res != nil && len(res.Body) > 0) {
+			return nil, err // an error with a page shows that
+		}
+		if res.URL != "" {
+			address = res.URL
+		}
+		opt.Referrer, opt.Answer, opt.ReferrerPolicy = from.Referrer, res, res.Header.Get("Referrer-Policy")
+		return content.LoadHTMLWithOptions(ctx, address, opt.ShowAnswer(res.Header, address, res.Body), opt)
+	})
 }

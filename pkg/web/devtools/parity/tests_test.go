@@ -162,6 +162,14 @@ func serve(t *testing.T, root string) {
 	}
 }
 
+// seeming is a connection to a server that seems to be elsewhere, as answers tell where they come from.
+type seeming struct {
+	net.Conn
+	at net.Addr
+}
+
+func (s seeming) RemoteAddr() net.Addr { return s.at }
+
 func fetcher(t *testing.T) *fetch.Fetcher {
 	m, err := mode.Builtin().Mode("chromium162", mode.Platform())
 	if err != nil {
@@ -173,10 +181,16 @@ func fetcher(t *testing.T) *fetch.Fetcher {
 		if host, port, _ := net.SplitHostPort(at); strings.HasSuffix(host, ".test") || host == "localhost" {
 			at = "127.0.0.1:" + port
 		}
-		if real := served[at]; real != "" {
-			at = real
+		real := served[at]
+		if real == "" {
+			return d.DialContext(ctx, network, at)
 		}
-		return d.DialContext(ctx, network, at)
+		c, err := d.DialContext(ctx, network, real)
+		if err != nil {
+			return nil, err
+		}
+		to, err := net.ResolveTCPAddr("tcp", at)
+		return seeming{c, to}, err
 	}
 	f.SetMode(m)
 	return f
