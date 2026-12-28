@@ -25,7 +25,7 @@
     RTCErrorEvent: { error: null }, RTCPeerConnectionIceEvent: { candidate: null },
     RTCPeerConnectionIceErrorEvent: { address: null, port: null, url: "", errorCode: 0, errorText: "" },
     RTCTrackEvent: { receiver: null, track: null, streams: [], transceiver: null },
-    SpeechSynthesisEvent: { utterance: null, charIndex: 0, charLength: 0, elapsedTime: 0, name: "" },
+    SensorErrorEvent: { error: null }, SpeechSynthesisEvent: { utterance: null, charIndex: 0, charLength: 0, elapsedTime: 0, name: "" },
     TaskPriorityChangeEvent: { previousPriority: "user-visible" }, TrackEvent: { track: null },
   };
   const eventClass = _int.__eventClass;

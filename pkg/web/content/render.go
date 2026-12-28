@@ -502,9 +502,9 @@ type Page struct {
 	emu                 emulated // see Emulate
 	shownAs             atomic.Pointer[shownAs]
 	noImages            atomic.Pointer[[]string] // Emulation.NoImages
-	tapping             bool            // see fingerUp
-	PointerType         string          // what scripts take the mouse for, if not for one
-	fingers             map[int]*finger // that are down, by their IDs
+	tapping             bool                     // see fingerUp
+	PointerType         string                   // what scripts take the mouse for, if not for one
+	fingers             map[int]*finger          // that are down, by their IDs
 	fingersIn           map[int]fingerIn
 	fling               *fling // of the last one
 	shownBy             shownBy
@@ -515,7 +515,7 @@ type Page struct {
 	ShownBy             float64 // the ShownScale(1) that the window's sizes are for: a pinch may have changed it since
 	pinch               pinch
 	Glass               *Glass // where the mouse is that a call is about, if the window says so
-	pinned              bool // what is fixed to the window has been moved by scrollX
+	pinned              bool   // what is fixed to the window has been moved by scrollX
 	scrollY             float64
 	skipExternalScripts bool
 	wallClock           bool
@@ -583,6 +583,7 @@ type Page struct {
 	boss                                  *Page               // that hears of what happens in it, for a worker
 	spec                                  *speculation        // nil without speculation rules
 	prefetched                            map[*dom.Node]bool  // links that prefetchAlone started
+	slows                                 *js.Slower          // see slower
 	atHead                                *dom.Node           // the links in the headers of the document
 	readied                               map[string]*readied // by address
 	aheadTurn                             *turn               // of the last link that prefetches

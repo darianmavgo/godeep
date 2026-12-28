@@ -655,6 +655,9 @@ func (on *Screen) feature(c *mediaCond) bool {
 		is = 8
 	case "-webkit-transform-3d", "horizontal-viewport-segments", "vertical-viewport-segments":
 		is = 1
+		if on != nil && on.As != nil && on.As.Is[base] == "2" {
+			is = 2
+		}
 	}
 	if is == NoRoom {
 		is = 0
