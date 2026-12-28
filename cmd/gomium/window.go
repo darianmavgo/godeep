@@ -31,6 +31,7 @@ import (
 	"godeep/pkg/web/debuglog"
 	"godeep/pkg/web/devtools"
 	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/mode"
 )
 
 // window is Gomium's window without godeep's desktop around it.
@@ -95,12 +96,10 @@ func (l *logFile) close() error {
 }
 
 func runWindow(ctx context.Context, opts *gomium.CLIOptions, st *settings.Store) (err error) {
-	f := &fetch.Fetcher{Cookies: cookies.NewCookieJar()}
 	m, err := gomium.ModeHere(ctx, st, opts.Mode)
 	if err != nil {
 		return err
 	}
-	f.SetMode(m)
 	var l *debuglog.Log
 	if opts.DebugLog != "" {
 		file, ferr := os.Create(opts.DebugLog)
@@ -113,23 +112,34 @@ func runWindow(ctx context.Context, opts *gomium.CLIOptions, st *settings.Store)
 		if opts.DebugSecrets {
 			l.WithSecrets()
 		}
-		f.SetDebug(l)
 	}
 	target := opts.Target
 	if target == "" {
 		target = gomiumgio.HomeURL
 	}
-	var all gomiumgio.Profiles
+	var f *fetch.Fetcher // of the normal windows, from the first one on
+	fresh := func(m *mode.Mode) *fetch.Fetcher {
+		f := &fetch.Fetcher{Cookies: cookies.NewCookieJar()}
+		f.SetMode(m)
+		f.SetDebug(l)
+		return f
+	}
+	all := gomiumgio.Profiles{Restarted: func() { f = nil }}
 	b := &browser{ctx: ctx, opts: opts, st: st, profile: func(incognito bool) *gomiumgio.Profile {
 		if incognito {
 			return all.UseIncognito(m.WithoutPreferences(), func() *fetch.Fetcher {
-				own := &fetch.Fetcher{Cookies: cookies.NewCookieJar()}
-				own.SetMode(f.Mode())
-				own.SetDebug(l)
-				return own
+				if f != nil {
+					return fresh(f.Mode())
+				}
+				return fresh(devtools.Flagged(ctx, st, m))
 			})
 		}
-		return all.Use(m.WithoutPreferences(), func() *fetch.Fetcher { return f })
+		return all.Use(m.WithoutPreferences(), func() *fetch.Fetcher {
+			if f == nil {
+				f = fresh(devtools.Flagged(ctx, st, m))
+			}
+			return f
+		})
 	}}
 	b.open(target, opts.Incognito, nil)
 	return b.wait()

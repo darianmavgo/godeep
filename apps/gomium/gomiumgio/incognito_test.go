@@ -14,6 +14,7 @@ import (
 	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/cookies"
+	"godeep/pkg/web/devtools"
 	"godeep/pkg/web/fetch"
 )
 
@@ -39,7 +40,7 @@ func (b *browserRig) open(target string, incognito bool, made func(*Window)) {
 	}
 	first := func() *fetch.Fetcher {
 		f := &fetch.Fetcher{Cookies: cookies.NewCookieJar()}
-		f.SetMode(m)
+		f.SetMode(devtools.Flagged(b.t.Context(), b.st, m))
 		return f
 	}
 	if opt.Profile = b.all.Use("", first); incognito {
