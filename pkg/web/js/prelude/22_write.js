@@ -242,10 +242,11 @@
     if (d === g.document && !w && _int.__currentScript && _int.__readyState === "loading") return;
     open(d);
   };
+  const avoid = () => _int.__discouraged("Avoid using document.write(). https://developers.google.com/web/updates/2016/08/removing-document-write");
   _int.__documentWrite = (d, text) => {
     if (/[/+]xml$/.test(d.contentType)) throw new g.DOMException("Failed to execute 'write' on 'Document': Only HTML documents support write().", "InvalidStateError");
     let w = opened.get(d);
-    if (w && w.busy || d !== g.document) { (w || open(d)).feed(text); return; }
+    if (w && w.busy || d !== g.document) { avoid(); (w || open(d)).feed(text); return; }
     const s = _int.__currentScript;
     if (!w && _int.__inModule()) {
       warnLate();
@@ -259,10 +260,12 @@
       if (written.has(s) || _int.__readyState === "loading") {
         let st = streams.get(s);
         if (!st) streams.set(s, st = new Stream(s));
+        avoid();
         st.write(text);
         return;
       }
     }
+    avoid();
     if (!page) {
       if (_int.__readyState === "loading" && !parsed) { // a timer while the page loads
         if (!g.document.body) __host("openBody");

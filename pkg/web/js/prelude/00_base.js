@@ -250,6 +250,32 @@
   _int.__comes = (task, fn) => (task ? __chained(task, fn) : fn());
   _int.__places = (f) => { places = f; };
   _int.__place = (name) => { if (places !== null) places(name); };
+  // warns is what the developer tools want to be warned of, or null: for each kind the
+  // milliseconds that are too long, 0 if nobody asks (blink's PerformanceMonitor).
+  const { __warning } = g;
+  let warns = null, timed = false;
+  _int.__warns = (api, blocked, handler, recurring) => { warns = api || blocked || handler || recurring ? { api, blocked, handler, recurring } : null; };
+  // __unasked is for what should follow something that the user does.
+  _int.__unasked = (text) => { if (warns !== null && warns.api && !__host("windowActive")?.now) _int.__discouraged(text); };
+  _int.__discouraged = (text) => { if (warns !== null && warns.api) __warning("discouragedAPIUse", text, 0); };
+  // __timed is for a call of the page's function fn. It gives what is to be called after that, or null.
+  const timing = _int.__timed = (name, recurring, fn) => {
+    if (warns === null || timed || !(recurring ? warns.recurring : warns.handler)) return null;
+    const from = __clockMS();
+    timed = true;
+    return () => {
+      timed = false;
+      const took = __clockMS() - from;
+      __warning(recurring ? "recurringHandler" : "handler", "'" + name + "' handler took " + Math.trunc(took) + "ms", took, fn);
+    };
+  };
+  // __late gives the milliseconds that an event waited, if somebody wants to know.
+  _int.__late = (type, at) => {
+    if (warns === null || !warns.blocked) return 0;
+    const late = __now() - at;
+    return late > warns.blocked ? late : 0;
+  };
+  _int.__blocked = (type, late, fn) => __warning("blockedEvent", "Handling of '" + type + "' input event was delayed for " + Math.trunc(late) + " ms due to main thread being busy. Consider marking event handler as 'passive' to make the page more responsive.", late, fn);
   // Nothing of the page's is called while it is paused, by what the developer tools have it
   // do then (blink's IsCallbackFunctionRunnable).
   let still = false;
@@ -257,8 +283,9 @@
   const guard = (fn, thisArg, args, kind) => {
     if (still) return undefined;
     const after = places !== null && kind ? places(kind + ".callback") : null;
+    const slow = warns !== null && kind ? timing(kind, true, fn) : null;
     if (rec !== null) rec("call", fn);
-    try { return fn.apply(thisArg, args); } catch (e) { _int.__reportErrorOf(fn, e); } finally { if (after) after(); if (rec !== null) rec("end"); __checkpoint(); }
+    try { return fn.apply(thisArg, args); } catch (e) { _int.__reportErrorOf(fn, e); } finally { if (slow) slow(); if (after) after(); if (rec !== null) rec("end"); __checkpoint(); }
   };
   const { __trace } = g, recorders = [(f) => { rec = f; }];
   _int.__recorder = (f) => { recorders.push(f); };
@@ -286,7 +313,7 @@
       args = [];
     }
     const id = nextTimer++;
-    timers.set(id, { fn, args, repeat });
+    timers.set(id, { fn, args, repeat, own });
     __timer(id, ms, repeat, own); // own: for something else than setTimeout
     if (places !== null) places(repeat ? "setInterval" : "setTimeout");
     return id;
@@ -316,7 +343,7 @@
     const t = timers.get(id);
     if (!t) return;
     if (!t.repeat) timers.delete(id);
-    guard(t.fn, g, t.args, t.repeat ? "setInterval" : "setTimeout");
+    guard(t.fn, g, t.args, t.own ? "" : t.repeat ? "setInterval" : "setTimeout");
   };
 
   // animation frames
@@ -346,7 +373,8 @@
   define(g, "requestIdleCallback", (fn, options) => {
     const id = setTimer(() => {
       if (rec !== null) rec("begin", "FireIdleCallback", "id", id, "allottedMilliseconds", 50, "timedOut", false);
-      try { fn(as("IdleDeadline", { didTimeout: false, timeRemaining: () => 50 })); } finally { if (rec !== null) rec("end"); }
+      const slow = timing("requestIdleCallback", true, fn);
+      try { fn(as("IdleDeadline", { didTimeout: false, timeRemaining: () => 50 })); } finally { if (slow) slow(); if (rec !== null) rec("end"); }
     }, 1, [], false, true);
     if (rec !== null) rec("asked", "RequestIdleCallback", "id", id, "timeout", Number(options?.timeout) || 0);
     return id;

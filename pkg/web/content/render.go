@@ -589,8 +589,9 @@ type Page struct {
 	watchers                              map[any]func()  // see Watch
 	pending                               tasks           // scripts that are to run
 	breaks                                Breaks
-	hearing                               []func() // what Breaks gave for the listeners that run
-	ports                                 *portHub // see hub
+	warns                                 map[any]warned // see WarnOf
+	hearing                               []func()       // what Breaks gave for the listeners that run
+	ports                                 *portHub       // see hub
 	inbox                                 inbox
 	idb                                   *idb.Hub     // what indexedDB asks, see idbHub
 	charset                               string       // the document's encoding, "" for UTF-8

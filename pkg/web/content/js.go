@@ -552,6 +552,7 @@ func (p *Page) EnsureJS() error {
 	}
 	rt.Notice = p.AddConsole
 	rt.Deprecated = func(name string) { p.deprecated(name, nil) }
+	rt.Warned = p.warn
 	rt.OnSharing = p.sharingIssue
 	p.Runtime = rt
 	root := p // whose developer tools show the scripts of all frames
@@ -630,6 +631,9 @@ func (p *Page) EnsureJS() error {
 		_, _ = rt.Call("__pageFocus", false, false)
 	}
 	p.setBreaks(Breaks{})
+	if len(p.warns) > 0 {
+		p.setWarns()
+	}
 	p.tellArrival(p.arrival)
 	p.tellMissed()
 	rt.OnLong = func(begun, took float64) {

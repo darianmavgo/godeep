@@ -1511,6 +1511,7 @@
   };
   if (device) setDevice(device);
   // Where the device is, for navigator.geolocation: a place, or false for an unknown one.
+  const aloud = () => _int.__unasked("Only request geolocation information in response to a user gesture.");
   const watches = new Map();
   let watched = 0;
   const tellPlace = (ok, err) => {
@@ -5561,7 +5562,7 @@
       ...(mode.gpc ? { globalPrivacyControl: !!mode.gpcOn } : {}),
       userActivation: { get hasBeenActive() { return !!host("windowActive").ever; }, get isActive() { return !!host("windowActive").now; } },
       wakeLock: new WakeLock(wakeLockSecret),
-      geolocation: { getCurrentPosition(ok, err) { _int.__place("Geolocation.getCurrentPosition"); if (device?.place && !_int.__insecure && host("permissionLent", "geolocation") !== "denied") tellPlace(ok, err); else if (err) err({ code: 1, message: _int.__insecure ? "Only secure origins are allowed (see: https://goo.gl/Y0ZkNV)." : "User denied Geolocation", PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 }); }, watchPosition(ok, err) { _int.__place("Geolocation.watchPosition"); if (!device?.place || _int.__insecure) return 0; watches.set(++watched, [ok, err]); tellPlace(ok, err); return watched; }, clearWatch(id) { watches.delete(id); } },
+      geolocation: { getCurrentPosition(ok, err) { _int.__place("Geolocation.getCurrentPosition"); aloud(); if (device?.place && !_int.__insecure && host("permissionLent", "geolocation") !== "denied") tellPlace(ok, err); else if (err) err({ code: 1, message: _int.__insecure ? "Only secure origins are allowed (see: https://goo.gl/Y0ZkNV)." : "User denied Geolocation", PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 }); }, watchPosition(ok, err) { _int.__place("Geolocation.watchPosition"); aloud(); if (!device?.place || _int.__insecure) return 0; watches.set(++watched, [ok, err]); tellPlace(ok, err); return watched; }, clearWatch(id) { watches.delete(id); } },
       mediaCapabilities: { decodingInfo() { return Promise.resolve({ supported: true, smooth: true, powerEfficient: true }); }, encodingInfo() { return Promise.resolve({ supported: true, smooth: true, powerEfficient: true }); } },
       mediaSession: { metadata: null, playbackState: "none", setActionHandler() {}, setPositionState() {} },
       scheduling: { isInputPending() { return false; } },
