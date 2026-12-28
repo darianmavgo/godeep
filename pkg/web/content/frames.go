@@ -105,6 +105,15 @@ type frameSource struct {
 	loader                      string          // names the load; see frameRecord
 }
 
+// within is the origin that the page of src itself has. A local file has none that has a
+// name, and no other page may see into it.
+func (s frameSource) within() string {
+	if !s.inherits && fetch.SchemeOf(s.url) == "file" {
+		return ""
+	}
+	return s.origin
+}
+
 // What a page in a tab has of frames, those in frames too, is limits.frames of the
 // browser's mode, and no more than fit in a quarter of the memory: each has a
 // runtime of about 10 MB. leastFrames are always allowed.
@@ -606,7 +615,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		base:        f.src.base,
 		policies:    inherited,
 		isolation:   p.isolationIn(n, f.src.origin),
-		origin:      f.src.origin,
+		origin:      f.src.within(),
 		AsyncImages: p.onUpdate != nil,
 		Motion:      p.motions.shown,
 		OnUpdate:    p.onUpdate,
@@ -979,7 +988,11 @@ func (p *Page) frameResult(n *dom.Node, f *frame, in ClickResult, res *ClickResu
 				res.Navigate, res.From = in.Navigate, in.From
 			}
 		} else {
+			if f.page != nil {
+				p.frameWhy = f.page.pendingWhy
+			}
 			p.goFrameFrom(n, in.Navigate, in.From)
+			p.frameWhy = ""
 			return
 		}
 	}

@@ -66,6 +66,7 @@ type Request struct {
 	// Priority is which of the mode's values request.priority.* goes, where Dest
 	// doesn't tell: "script_late", say.
 	Priority   string
+	Visit      string // how the tab came to its document, for its Watch: content.Options.Visit
 	FrameAllow string // the allow attribute of the frame that this loads
 	// Allow, if set, is asked before a redirect of a page's request is followed.
 	Allow func(to *url.URL) error

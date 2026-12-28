@@ -21,9 +21,9 @@ type SocketEvent struct {
 	Script    string // created: the place in it that made the socket, from 1; "" for unknown
 	Line, Col int
 	By        *fetch.Initiator // created: all calls that led there; nil if nobody listened
-	Text      string // request and answer: as it went over the wire; error: the reason
-	Binary    bool   // sent and received
-	Data      []byte // of the message; not to be changed
+	Text      string           // request and answer: as it went over the wire; error: the reason
+	Binary    bool             // sent and received
+	Data      []byte           // of the message; not to be changed
 }
 
 // The most that a page keeps for tools that see it only once it is shown.

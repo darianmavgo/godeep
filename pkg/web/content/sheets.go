@@ -296,6 +296,7 @@ func (s *sheet) list() []string {
 func (p *Page) fontsAgain() {
 	if len(p.webFonts) > 0 {
 		p.webFonts, p.fonts = nil, skia.NewFonts()
+		p.genericFonts()
 		p.addScriptFonts()
 	}
 	p.sheets.fonts = map[*css.Block]bool{}

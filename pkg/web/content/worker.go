@@ -335,10 +335,10 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 	target := w.inspected(sub)
 	if target != nil && w.shared {
 		sub.ctx = fetch.WithWatch(sub.ctx, &target.watch)
+	} else if target != nil && w.sw == nil {
+		target.watch.HeldBy(sub.ctx)
+		sub.ctx = fetch.WithWorkerWatch(sub.ctx, &target.watch)
 	} else if target != nil {
-		if w.sw == nil {
-			target.watch.HeldBy(sub.ctx)
-		}
 		sub.ctx = fetch.WithInnerWatch(sub.ctx, &target.watch)
 	} else if w.shared || w.sw != nil {
 		sub.ctx = fetch.WithWatch(sub.ctx, nil) // not that of the page that began it
