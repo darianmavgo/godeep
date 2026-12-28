@@ -67,6 +67,25 @@ func (w *Watch) Emulate(who any, rules []Conditions) {
 	}
 }
 
+// NoPeers has the WebRTC connections of the tab reach nobody, for the client who, or no longer.
+func (w *Watch) NoPeers(who any, none bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if delete(w.apart, who); none {
+		if w.apart == nil {
+			w.apart = map[any]bool{}
+		}
+		w.apart[who] = true
+	}
+	w.peerless.Store(len(w.apart) > 0)
+}
+
+// Peerless reports whether the WebRTC connections made with ctx reach nobody.
+func Peerless(ctx context.Context) bool {
+	w, _ := ctx.Value(watchKey{}).(*Watch)
+	return w != nil && w.peerless.Load()
+}
+
 type slowedBy struct {
 	who   any
 	paces []*pace

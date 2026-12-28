@@ -44,16 +44,18 @@ type Watch struct {
 	holder atomic.Pointer[[]heldBy] // held.go, never empty
 	holds  atomic.Int64
 
-	paces   []*pace // slow.go: those of the first of slows
-	slows   []slowedBy
-	blocks  map[any]func(*url.URL) bool
-	block   func(u *url.URL) bool // the same
-	network atomic.Pointer[Network]
-	changed chan struct{} // closed when paces are others
-	extra   atomic.Pointer[http.Header]
-	direct  atomic.Bool
-	first   []*string    // see First
-	begins  []*func(any) // see Begin
+	paces    []*pace // slow.go: those of the first of slows
+	slows    []slowedBy
+	blocks   map[any]func(*url.URL) bool
+	block    func(u *url.URL) bool // the same
+	network  atomic.Pointer[Network]
+	changed  chan struct{} // closed when paces are others
+	apart    map[any]bool  // see NoPeers
+	peerless atomic.Bool   // any of apart
+	extra    atomic.Pointer[http.Header]
+	direct   atomic.Bool
+	first    []*string    // see First
+	begins   []*func(any) // see Begin
 
 	around atomic.Pointer[Watch] // see WithInnerWatch
 	lends  atomic.Pointer[Watch] // see HeldBy

@@ -4937,6 +4937,8 @@ func (p *Page) ensureRTC() *webrtc.Manager {
 				}
 			},
 		})
+		ctx := p.ctxOrBG()
+		p.rtc.SetOffline(func() bool { return fetch.Peerless(ctx) })
 		p.rtcSend.Store(p.rtc)
 	}
 	return p.rtc

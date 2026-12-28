@@ -48,6 +48,7 @@ func (n *network) emulate(c *Call) (any, error) {
 		rules = append(rules, p.of(""))
 	}
 	n.s.target.Watch().Emulate(n, rules)
+	n.s.target.Watch().NoPeers(n, p.Offline)
 	return n.state(c)
 }
 
@@ -55,6 +56,7 @@ func (n *network) emulateByRule(c *Call) (any, error) {
 	var p struct {
 		Offline *bool        `json:"offline"`
 		Rules   []conditions `json:"matchedNetworkConditions"`
+		Peers   *bool        `json:"blockP2P"`
 	}
 	if err := c.Bind(&p); err != nil {
 		return nil, err
@@ -76,6 +78,7 @@ func (n *network) emulateByRule(c *Call) (any, error) {
 		ids, rules = append(ids, rule.ID), append(rules, rule)
 	}
 	n.s.target.Watch().Emulate(n, rules)
+	n.s.target.Watch().NoPeers(n, p.Peers != nil && *p.Peers || p.Peers == nil && p.Offline != nil && *p.Offline)
 	return map[string]any{"ruleIds": ids}, nil
 }
 
@@ -168,6 +171,7 @@ func holdsInTurn(s, pattern string) bool {
 func (n *network) free() {
 	w := n.s.target.Watch()
 	w.Emulate(n, nil)
+	w.NoPeers(n, false)
 	w.Block(n, nil)
 	if n.adds {
 		w.AddHeaders(nil)
