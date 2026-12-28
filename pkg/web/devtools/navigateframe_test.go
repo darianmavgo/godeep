@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// TestNavigateFrame has Page.navigate send frames somewhere, and not the page around them.
-func TestNavigateFrame(t *testing.T) {
+// TestNavigateFrames has Page.navigate send frames somewhere, and not the page around them.
+func TestNavigateFrames(t *testing.T) {
 	pages := map[string]string{
 		"/":      `<title>One</title><iframe id=a src="/outer"></iframe>`,
 		"/outer": `<p>outer</p><iframe id=b src="/inner"></iframe>`,
