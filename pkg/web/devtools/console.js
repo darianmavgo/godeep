@@ -21,7 +21,7 @@
   add("profileEnd", null, (...a) => profileEnd(...a));
   add("clear", null, () => clear());
   add("table", null, (...a) => table(...a));
-  add("keys", null, (o) => (isObject(o) ? Object.keys(o) : []));
+  add("keys", null, (o) => (isObject(o) ? Object.keys(o).map((k) => (/^(?:0|[1-9]\d{0,9})$/.test(k) && +k < 4294967295 ? +k : k)) : []));
   add("values", null, (o) => (isObject(o) ? Object.keys(o).map((k) => o[k]) : []));
   add("inspect", null, (...a) => { if (a.length) ask("inspect", a[0], isObject(a[1]) && a[1].focus === false); return a[0]; });
   add("copy", null, (...a) => { if (a.length) ask("copy", a[0]); });

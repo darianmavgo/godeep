@@ -183,10 +183,14 @@
   Object.defineProperty(theConsole, Symbol.toStringTag, { writable: false });
   define(g, "console", theConsole);
 
+  // __warn is for what the browser itself says about a script. The page's console has no part in it.
+  _int.__warn = (text) => { if (typeof __host === "function") __host("warn", text); else __console("warn", text, text); };
+
   // Uncaught errors go to "error" listeners, then to the console. info is
   // [message, filename, lineno, colno], or null for a script whose errors this
   // page may not see. The result is true if a listener has handled the error.
   let reporting = false; // no events for errors in those listeners
+  let nested = []; // those errors: the console has them after the one that the listeners heard of
   _int.__dispatchError = (info, e) => {
     if (reporting || !_int.__ErrorEvent) return false;
     reporting = true;
@@ -201,16 +205,25 @@
   };
   _int.__thrown = 0; // errors that nothing has caught
   // uncaught is what V8 says of e, for the log.
+  // To tell of one can run the page's Error.prepareStackTrace; what goes wrong in there isn't told.
+  let telling = false;
   const uncaught = (info, e, before, promise) => {
-    __console("error", before + fmt([e]), before + (info ? info[0].replace(/^Uncaught /, "") : logged([e])), promise ? "rejection" : "exception", [e, promise]);
+    if (telling) return;
+    telling = true;
+    try {
+      __console("error", before + fmt([e]), before + (info ? info[0].replace(/^Uncaught /, "") : logged([e])), promise ? "rejection" : "exception", [e, promise]);
+    } finally { telling = false; }
   };
   _int.__reportError = (e, from) => {
     _int.__thrown++;
     const info = __caught(e);
     if (from && info && !info[2]) { const at = __caught(from, true); if (at) info.splice(1, 3, at[1], at[2], at[3]); }
     if (from && info) info[0] = "Uncaught " + (g.DOMException && e instanceof g.DOMException ? "" : __plain(e));
+    if (reporting) { nested.push([info, e]); return; }
     if (!_int.__dispatchError(info, e)) uncaught(info, e, "Uncaught ");
+    _int.__reportNested();
   };
+  _int.__reportNested = () => { while (nested.length && !telling) uncaught(...nested.shift(), "Uncaught "); };
   // __reportErrorOf reports what the function or listener f has thrown, which may
   // be one of another page.
   _int.__reportErrorOf = (f, e) => { if (!__farReport(f, e)) _int.__reportError(e); };
