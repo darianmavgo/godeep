@@ -237,6 +237,21 @@ func (p *Page) frameInfo(n *dom.Node, r *frameRecord) FrameInfo {
 	return i
 }
 
+// GoFrame has the frame with an id, in p or in one of its frames, go to an address as if the
+// user had it do that. It reports whether there is such a frame.
+func (p *Page) GoFrame(id, to string) bool {
+	for n, r := range p.framed {
+		if r.id == id {
+			p.goFrameFrom(n, to, Referral{})
+			return true
+		}
+		if sub := p.FramePage(n); sub != nil && !r.far && sub.GoFrame(id, to) {
+			return true
+		}
+	}
+	return false
+}
+
 // FramesTold tells of the frames that are not in the document any more.
 func (p *Page) FramesTold() {
 	for n, r := range p.framed {

@@ -484,6 +484,24 @@ func (b *tab) begins(p *content.Page) func(bool) {
 }
 
 func (b *tab) open(address string, then func()) {
+	if strings.Contains(address, "#") {
+		b.Do(func(p *content.Page) {
+			if p != nil {
+				if _, ok := p.GoToFragment(address); ok {
+					if then != nil {
+						then()
+					}
+					return
+				}
+			}
+			b.sent(address, then)
+		})
+		return
+	}
+	b.sent(address, then)
+}
+
+func (b *tab) sent(address string, then func()) {
 	b.load(address, then, func(ctx context.Context, opt content.Options) (*content.Page, error) {
 		return b.show(ctx, address, content.Referral{}, opt)
 	})

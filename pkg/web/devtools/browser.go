@@ -135,6 +135,7 @@ type wholeTargets struct {
 	discover []filterEntry // nil: off
 	holds    atomic.Bool   // new pages or tabs wait
 	waits    bool
+	nested   bool            // the session that begins now has its messages inside of others
 	told     map[string]bool // by targetCreated
 	with     []*linked
 	workers  []*staff
@@ -164,13 +165,20 @@ func newWholeTargets(s *Session, b *Browser) Part {
 		t.watch(p)
 	}
 	return Part{Close: t.close, Commands: Commands{
-		"setAutoAttach":          t.setAutoAttach,
-		"setDiscoverTargets":     t.setDiscover,
-		"getTargets":             t.all,
-		"getTargetInfo":          t.info,
-		"attachToTarget":         t.attachTo,
-		"attachToBrowserTarget":  t.attachToBrowser,
-		"detachFromTarget":       t.detachFrom,
+		"setAutoAttach":         t.setAutoAttach,
+		"setDiscoverTargets":    t.setDiscover,
+		"getTargets":            t.all,
+		"getTargetInfo":         t.info,
+		"attachToTarget":        t.attachTo,
+		"attachToBrowserTarget": t.attachToBrowser,
+		"detachFromTarget":      t.detachFrom,
+		"sendMessageToTarget": func(c *Call) (any, error) {
+			return passOn(c, func(yield func(string, *Session)) {
+				for _, j := range t.with {
+					yield(j.target, j.Session)
+				}
+			})
+		},
 		"activateTarget":         t.activate,
 		"createTarget":           b.create(s),
 		"closeTarget":            b.closes,
@@ -386,7 +394,7 @@ func (t *wholeTargets) join(id string, of Target, tab, auto, waits bool, owes fu
 	if owes != nil {
 		resume = func(*Session) { owes() }
 	}
-	c := t.s.attach(of, newSessionID(), resume)
+	c := t.s.attach(of, newSessionID(), resume, insideOf(id, t.nested))
 	if c == nil {
 		return nil
 	}
@@ -549,10 +557,9 @@ func (t *wholeTargets) attachTo(c *Call) (any, error) {
 	if err := c.Bind(&in); err != nil {
 		return nil, err
 	}
-	if !in.Flatten { // Chromium's older way, without session ids
-		return nil, invalid("Only flatten protocol is supported")
-	}
+	t.nested = !in.Flatten
 	j := t.attach(in.Target, false, false, nil)
+	t.nested = false
 	if j == nil {
 		return nil, noTarget
 	}

@@ -314,6 +314,7 @@ type Session struct {
 	id      string
 	kids    atomic.Pointer[targets]
 	from    *Session                // that attached it; nil for the root
+	wraps   string                  // not "": its messages go inside of those of from, about this target
 	lends   atomic.Pointer[network] // the part for Network
 	resumed func()                  // of that one: see networkhanded.go
 	leaving atomic.Pointer[leaving] // see navhold.go; nil: nothing waits
@@ -387,10 +388,11 @@ func NewSession(t Target, send func(message []byte)) *Session {
 	return s
 }
 
-// attach begins a session with t on the connection of s. It is nil if that is closed.
-func (s *Session) attach(t Target, id string, resume func(*Session)) *Session {
+// attach begins a session with t on the connection of s. It is nil if that is closed. For
+// wraps see Session.
+func (s *Session) attach(t Target, id string, resume func(*Session), wraps string) *Session {
 	r := s.root
-	c := &Session{target: t, parts: map[string]Part{}, root: r, id: id, resume: resume, from: s}
+	c := &Session{target: t, parts: map[string]Part{}, root: r, id: id, resume: resume, from: s, wraps: wraps}
 	r.mu.Lock()
 	if r.closed {
 		r.mu.Unlock()
@@ -599,6 +601,10 @@ func (s *Session) Receive(message []byte) {
 		To     string          `json:"sessionId"`
 	}
 	if err := json.Unmarshal(message, &m); err != nil {
+		if json.Valid(message) {
+			s.write(map[string]any{"error": &Error{Code: invalidRequest, Message: "Message must be an object"}})
+			return
+		}
 		s.write(map[string]any{"error": &Error{Code: parseError, Message: "JSON: " + err.Error()}})
 		return
 	}
@@ -608,9 +614,7 @@ func (s *Session) Receive(message []byte) {
 	}
 	id := *m.ID
 	if m.To != "" && m.To != s.id {
-		s.mu.Lock()
-		to := s.others[m.To]
-		s.mu.Unlock()
+		to := s.reach(m.To)
 		if to == nil {
 			s.answer(id, nil, &Error{Code: noSession, Message: "Session with given id not found."})
 			return
@@ -692,7 +696,7 @@ func (s *Session) Event(method string, params any) {
 }
 
 func (s *Session) write(m map[string]any) {
-	if s.id != "" {
+	if s.id != "" && s.wraps == "" {
 		m["sessionId"] = s.id
 	}
 	b, err := json.Marshal(m)
@@ -702,15 +706,49 @@ func (s *Session) write(m map[string]any) {
 			return
 		}
 		m = map[string]any{"id": m["id"], "error": &Error{Code: internalError, Message: "Internal error"}}
-		if s.id != "" {
+		if s.id != "" && s.wraps == "" {
 			m["sessionId"] = s.id
 		}
 		b, _ = json.Marshal(m)
 	}
 	r := s.root
+	if w := s.wrapped(); w != nil {
+		r.mu.Lock()
+		over := s.closed || w.closed || r.closed
+		r.mu.Unlock()
+		if !over {
+			w.from.Event("Target.receivedMessageFromTarget", map[string]any{"sessionId": w.id, "message": string(b), "targetId": w.wraps})
+		}
+		return
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if !s.closed && !r.closed {
 		r.send(b)
 	}
+}
+
+// wrapped is s, or the nearest of those that led to it, whose messages go inside of others';
+// nil if there is none.
+func (s *Session) wrapped() *Session {
+	for ; s != nil; s = s.from {
+		if s.wraps != "" {
+			return s
+		}
+	}
+	return nil
+}
+
+// reach is the session with an id that a message to s may name, or nil.
+func (s *Session) reach(id string) *Session {
+	if s != s.root && s.wraps == "" {
+		return nil
+	}
+	s.root.mu.Lock()
+	to := s.root.others[id]
+	s.root.mu.Unlock()
+	if to == nil || to.wrapped() != s.wrapped() {
+		return nil
+	}
+	return to
 }

@@ -2,6 +2,7 @@ package devtools
 
 import (
 	"cmp"
+	"errors"
 	"net/url"
 	"slices"
 	"strings"
@@ -29,6 +30,7 @@ type lifecycle struct {
 	frames []*stages                              // as they came
 	early  map[*content.Page][]*content.FrameStep // of pages that the tab doesn't show yet
 	going  *going
+	inside map[string]*going // the same for its frames, by their ids
 }
 
 // stages is how far a document is, that of the page or of a frame.
@@ -68,6 +70,66 @@ const quietFor = 500 * time.Millisecond
 type going struct {
 	address, id string
 	answer      func(any, error)
+}
+
+// frameGoes is told of what becomes of a frame that Page.navigate sent somewhere, with mu.
+func (l *lifecycle) frameGoes(t *content.FrameStep) {
+	g := l.inside[t.Frame]
+	if g == nil {
+		return
+	}
+	switch t.Event {
+	case "frameStartedNavigating":
+		g.id = t.Loader
+	case "frameNavigated", "frameDetached": // the latter if it is another target's from now on
+		delete(l.inside, t.Frame)
+		failed := ""
+		if t.Event == "frameNavigated" {
+			g.id = t.Info.Loader
+		} else if t.Why == "remove" {
+			failed = "net::ERR_ABORTED"
+		}
+		l.s.give(func(*content.Page) { g.answer(l.went(t.Frame, g.id, failed)) }, false) // once the client has been told
+	}
+}
+
+// taken is for an answer that no page comes of: there is none, or it is to be kept as a file.
+func (l *lifecycle) taken(frame string, e *fetch.Answered) (any, error) {
+	return map[string]any{"frameId": frame, "loaderId": e.ID, "errorText": "net::ERR_ABORTED", "isDownload": e.Status != 204 && e.Status != 205}, nil
+}
+
+func (l *lifecycle) went(frame, loader, failed string) (any, error) {
+	m := map[string]any{"frameId": frame, "isDownload": false}
+	if loader != "" { // it is while another one comes before it has begun
+		m["loaderId"] = loader
+	}
+	if failed != "" {
+		m["errorText"] = failed
+	}
+	return m, nil
+}
+
+// navigateFrame is navigate for a frame in the page.
+func (l *lifecycle) navigateFrame(c *Call, frame, address string) (any, error) {
+	l.listen()
+	l.mu.Lock()
+	before := l.inside[frame]
+	if l.inside == nil {
+		l.inside = map[string]*going{}
+	}
+	g := &going{address: address, answer: c.Later()}
+	l.inside[frame] = g
+	l.mu.Unlock()
+	if before != nil {
+		before.answer(l.went(frame, before.id, "net::ERR_ABORTED"))
+	}
+	if c.Page == nil || !c.Page.GoFrame(frame, address) {
+		l.mu.Lock()
+		delete(l.inside, frame)
+		l.mu.Unlock()
+		g.answer(nil, errors.New("No frame with given id found"))
+	}
+	return nil, nil
 }
 
 func newLifecycle(s *Session) Part {
@@ -243,6 +305,13 @@ func (l *lifecycle) of(p *content.Page) {
 func (l *lifecycle) shows(p *content.Page) {
 	l.of(p)
 	l.commits(p)
+	l.mu.Lock()
+	left := l.inside
+	l.inside = nil
+	l.mu.Unlock()
+	for frame, g := range left {
+		g.answer(l.went(frame, g.id, "net::ERR_ABORTED"))
+	}
 }
 
 // commits answers Page.navigate once the client knows of the page, before it hears how that
@@ -360,6 +429,7 @@ func (l *lifecycle) step(step any) {
 	g := l.going
 	switch e := step.(type) {
 	case *content.FrameStep:
+		l.frameGoes(e)
 		switch {
 		case e.Of == l.page:
 			l.inFrame(e)
@@ -384,9 +454,23 @@ func (l *lifecycle) step(step any) {
 	case *fetch.Answered:
 		if g != nil && g.id == e.ID && (e.Status < 300 || e.Status > 399 || e.Header.Get("Location") == "") && !becomesPage(e) {
 			l.going = nil
-			g.answer(l.gone(e.ID))
+			g.answer(l.taken(l.s.FrameID(), e))
+		}
+		if e.Status < 300 && !becomesPage(e) {
+			for frame, g := range l.inside {
+				if g.id == e.ID {
+					delete(l.inside, frame)
+					g.answer(l.taken(frame, e))
+				}
+			}
 		}
 	case *fetch.Ended:
+		for frame, g := range l.inside {
+			if g.id == e.ID && e.Err != nil {
+				delete(l.inside, frame)
+				g.answer(l.went(frame, e.ID, errorText(e.Err)))
+			}
+		}
 		if g != nil && g.id == e.ID && e.Err != nil {
 			l.going = nil
 			g.answer(map[string]any{"frameId": l.s.FrameID(), "loaderId": e.ID, "errorText": errorText(e.Err), "isDownload": false}, nil)
@@ -415,7 +499,8 @@ func (l *lifecycle) gone(loader string) (any, error) {
 
 func (l *lifecycle) navigate(c *Call) (any, error) {
 	var in struct {
-		URL string `json:"url"`
+		URL   string  `json:"url"`
+		Frame *string `json:"frameId"`
 	}
 	if err := cmp.Or(need(c, "url"), c.Bind(&in)); err != nil {
 		return nil, err
@@ -432,14 +517,22 @@ func (l *lifecycle) navigate(c *Call) (any, error) {
 		u = fetch.Resolve(u, u)
 		address = u.String()
 	}
+	if in.Frame != nil && *in.Frame != l.s.FrameID() {
+		return l.navigateFrame(c, *in.Frame, address)
+	}
+	inside := strings.Contains(address, "#")
 	u.Fragment, u.RawFragment = "", ""
+	if inside && samePage(c.Page, u) { // it stays in the document
+		l.s.target.Navigate(address)
+		return map[string]any{"frameId": l.s.FrameID(), "isDownload": false}, nil
+	}
 	l.listen()
 	l.mu.Lock()
 	before := l.going
 	l.going = &going{address: u.String(), answer: c.Later()}
 	l.mu.Unlock()
 	if before != nil {
-		before.answer(map[string]any{"frameId": l.s.FrameID(), "loaderId": before.id, "errorText": "net::ERR_ABORTED", "isDownload": false}, nil)
+		before.answer(l.went(l.s.FrameID(), before.id, "net::ERR_ABORTED"))
 	}
 	if !samePage(c.Page, u) {
 		l.s.leaving.Load().begins(address)
