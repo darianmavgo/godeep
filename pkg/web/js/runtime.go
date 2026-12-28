@@ -138,7 +138,8 @@ type Runtime struct {
 	canvases *canvasHost
 	zone     *time.Location // see SetPlace
 	v8iso    *v8.Isolate
-	trust    bool // NeedTrust
+	Slower   *Slower // may be nil
+	trust    bool    // NeedTrust
 	first    firstFunctions
 	builtins int // properties of the global object that are not the page's
 
@@ -667,7 +668,7 @@ type timer struct {
 	interval time.Duration
 	repeat   bool
 	own      bool // it is for something else than setTimeout
-	depth    int // how many timers led to it, each set by the one before
+	depth    int  // how many timers led to it, each set by the one before
 	index    int
 	task     *v8.Task
 	fn       func() // of the browser itself (After), else the script's with id
