@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"image/color"
 	"math"
 	"slices"
 	"strings"
@@ -61,6 +62,8 @@ type Emulation struct {
 	Posture      string            // "folded" or "continuous"; "": as it is
 	Sensors      map[string]Sensor // by their names in the Emulation domain, such as "gyroscope"
 	Tilts        int               // counts how often the events for the orientation are to begin anew
+	Idle         []string          // the states of the person and of the screen for IdleDetector; nil: as they are
+	Backdrop     *color.NRGBA      // what is behind a page without a background; nil: as it is
 	NoLocalFonts bool              // a font rule finds no installed font: for fonts asked for from now on
 }
 
@@ -525,6 +528,9 @@ func (p *Page) deviceForScripts() string {
 	}
 	if e.SaveData {
 		out["saveData"] = true
+	}
+	if e.Idle != nil {
+		out["idle"] = e.Idle
 	}
 	if e.Posture != "" {
 		out["posture"] = e.Posture

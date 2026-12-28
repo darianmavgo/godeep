@@ -233,6 +233,14 @@ func (t *toolsView) Front() { t.toFront(false) }
 // Focus is devtools.Focuser's.
 func (t *toolsView) Focus() { t.toFront(true) }
 
+// Leave is devtools.Leaver's.
+func (t *toolsView) Leave() {
+	t.tell(func(layout.Context) {
+		w := t.of.win
+		w.closeTab(slices.Index(w.tabs, t.of))
+	})
+}
+
 func (t *toolsView) toFront(focus bool) {
 	t.tell(func(gtx layout.Context) {
 		w := t.of.win

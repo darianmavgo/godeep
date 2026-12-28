@@ -3,6 +3,7 @@ package content
 import (
 	"context"
 	"image"
+	"image/draw"
 	"math"
 	"net/http"
 	"net/url"
@@ -67,7 +68,12 @@ func (p *Page) Picture(x, y, w, h, scale float64, done func(*image.NRGBA)) {
 	at := func(v float64) int { return int(math.Round(v * scale)) }
 	img := image.NewNRGBA(image.Rect(at(x), at(y), at(x)+max(1, at(w)), at(y)+max(1, at(h))))
 	if box := p.LayoutBox(vw, p.lastFocused); box != nil {
-		paint.PaintScaled(img, box, scale)
+		if e := p.emu.Emulation; e != nil && e.Backdrop != nil {
+			draw.Draw(img, img.Bounds(), image.NewUniform(*e.Backdrop), image.Point{}, draw.Src)
+			paint.PaintOnto(img, box, scale)
+		} else {
+			paint.PaintScaled(img, box, scale)
+		}
 		p.see(img, scale)
 	}
 	p.spawn(func(context.Context) { done(img) })

@@ -32,7 +32,7 @@ type ChooseFilesFunc func(ctx context.Context, ask FileAsk) ([]ChosenFile, error
 
 // chooseFiles opens the dialog of the file field n.
 func (p *Page) chooseFiles(n *dom.Node) {
-	if p.filePicker == nil || p.choosing || css.Disabled(n) || n.HasAttr("webkitdirectory") { // no folders yet
+	if p.filePicker == nil && len(p.FileWatches()) == 0 || p.choosing || css.Disabled(n) || n.HasAttr("webkitdirectory") { // no folders yet
 		return
 	}
 	if !p.active() {
@@ -41,6 +41,9 @@ func (p *Page) chooseFiles(n *dom.Node) {
 	}
 	p.usedAt.Store(0)
 	if p.EnsureJS() != nil || p.JSDOM == nil {
+		return
+	}
+	if p.filesTaken(n) {
 		return
 	}
 	ask := askFor(n.Get("accept"))

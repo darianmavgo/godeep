@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/deepteams/webp"
+
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
 )
@@ -46,6 +48,7 @@ func newPageMore(s *Session) Part {
 		"addScriptToEvaluateOnNewDocument":    p.add,
 		"removeScriptToEvaluateOnNewDocument": p.remove,
 		"bringToFront":                        p.front,
+		"close":                               p.close,
 		"createIsolatedWorld":                 func(c *Call) (any, error) { return p.s.run.isolated(c) },
 	}}
 }
@@ -61,6 +64,21 @@ func (p *pageMore) front(*Call) (any, error) {
 	if f, ok := p.s.target.(Focuser); ok {
 		f.Focus()
 	}
+	return nil, nil
+}
+
+// Leaver is a Target that is a tab.
+type Leaver interface {
+	// Leave closes it as the person does: the page is asked first.
+	Leave()
+}
+
+func (p *pageMore) close(*Call) (any, error) {
+	l, ok := p.s.target.(Leaver)
+	if !ok {
+		return nil, errors.New("Command can only be executed on top-level targets")
+	}
+	l.Leave()
 	return nil, nil
 }
 
@@ -270,6 +288,10 @@ func encoded(img *image.NRGBA, format string, quality int) (any, error) {
 		err = png.Encode(&b, img)
 	case "jpeg":
 		err = jpeg.Encode(&b, img, &jpeg.Options{Quality: max(1, quality)})
+	case "webp": // Quality 100 is without a loss.
+		o := webp.DefaultOptions()
+		o.Lossless, o.Quality, o.Method = quality == 100, float32(quality), 3
+		err = webp.Encode(&b, img, o)
 	default:
 		return nil, invalid("Invalid image format")
 	}

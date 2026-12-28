@@ -343,7 +343,9 @@ type Page struct {
 	soundClock          func() time.Duration
 	videoDecoder        VideoDecoderFunc
 	filePicker          ChooseFilesFunc
-	choosing            bool // the dialog is open
+	choosing            bool         // the dialog is open
+	fileWatches         []*FileWatch // of the page of the tab, as is taken
+	fileAsked           *takenFiles
 	noVP9               bool
 	tabbedOut           bool               // Tab went past the end of this page, which is in a frame
 	canFull, full       bool               // whether the page can have the full screen, and asks for it
