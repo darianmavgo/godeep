@@ -142,7 +142,7 @@ func (p *Page) showConsole(level, text, source string) {
 		Source: source,
 	})
 	if len(p.Console) > maxConsoleEntries {
-		p.Console = append([]ConsoleEntry(nil), p.Console[len(p.Console)-maxConsoleEntries:]...)
+		p.Console = p.Console[len(p.Console)-maxConsoleEntries:] // append copies what is left once in a while
 	}
 	p.DevToolsRev++
 }
@@ -2495,7 +2495,7 @@ func findBoxForNode(b *layout.Box, target *dom.Node) *layout.Box {
 func (p *Page) boxIndex() *layout.Index {
 	root := p.ensureBox()
 	if p.boxes == nil || p.boxesOf != root || p.boxesMoved {
-		p.boxes, p.boxesOf, p.boxesMoved = layout.NewIndex(root), root, false
+		p.boxes, p.boxesOf, p.boxesMoved = p.boxes.Next(root), root, false
 	}
 	return p.boxes
 }
