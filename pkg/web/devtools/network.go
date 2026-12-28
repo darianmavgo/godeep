@@ -175,7 +175,7 @@ func (n *network) enable(c *Call) (any, error) {
 	}
 	n.mu.Lock()
 	n.all, n.each = networkKeeps, networkKeepsOne
-	if in.Most != nil && (in.Keep == nil || !*in.Keep) {
+	if in.Most != nil {
 		n.all = *in.Most
 	}
 	if in.Each != nil {
@@ -220,7 +220,7 @@ func (n *network) close() {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.open, n.kept, n.size, n.held = map[string]*request{}, nil, 0, nil
-	n.lasting.on = false
+	n.lasting.on, n.lasting.only = false, false
 }
 
 func (n *network) fresh(yes bool) {
@@ -699,7 +699,7 @@ func (n *network) tell(step any) {
 			if r.stream && 0 < t.Bytes && t.Bytes <= len(t.Body) {
 				e["data"] = base64.StdEncoding.EncodeToString(t.Body[len(t.Body)-t.Bytes:])
 			}
-			if t.Bytes > 0 && !r.gone && !n.lasting.on {
+			if t.Bytes > 0 && !r.gone && !n.lasting.only {
 				r.came = t.Body
 			}
 			n.s.Event("Network.dataReceived", e)
@@ -1055,17 +1055,22 @@ func (n *network) ended(r *request, t *fetch.Ended) {
 	r.body, r.whole, r.came = t.Body, t.Whole, nil
 	if n.lasting.on {
 		n.lasting.add(r)
-		switch typeOfSent(r.sent) {
-		case "Stylesheet", "Script", "Image", "Font": // the page has them itself
-		default:
-			r.body, r.left = nil, true
-		}
+	}
+	itself := false // the page has it
+	switch typeOfSent(r.sent) {
+	case "Stylesheet", "Script", "Image", "Font":
+		itself = true
+	}
+	if n.lasting.only && !itself {
+		r.body, r.left = nil, true
 	}
 	if r.gone {
 		r.body = nil
 	}
 	if b := r.body; len(b) > 0 {
-		if r.body = nil; r.evicted || !n.keep(r, len(b)) {
+		if r.body = nil; !itself && !r.evicted && len(b) > n.all && len(b) <= n.each {
+			// Blink has no room for the parts then, but for the end, which is empty: that is the body
+		} else if r.evicted || !n.keep(r, len(b)) {
 			r.whole = false
 		} else if r.evicted { // to make room for itself
 			r.whole = false

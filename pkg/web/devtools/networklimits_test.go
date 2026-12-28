@@ -62,4 +62,8 @@ func TestNetworkLimits(t *testing.T) {
 	is("the first is gone", post, first, none)
 	is("the first is gone", body, first, gone)
 	is("the second is not", body, long, `{"body":"aaa`)
+	c.do("Network.enable", `{"maxTotalBufferSize":10,"enableDurableMessages":true}`)
+	is("too long for all together", body, send("5"), `{"body":""`)
+	c.do("Network.enable", `{"maxTotalBufferSize":100,"enableDurableMessages":true}`)
+	is("there is room again", body, send("5"), `{"body":"aaa`)
 }
