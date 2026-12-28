@@ -55,15 +55,20 @@ func TestUnusedPreloads(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if p.Runtime != nil {
-			_ = p.Runtime.Settle(t.Context(), 500*time.Millisecond, 5*time.Second)
-		}
-		time.Sleep(unusedAfter + 200*time.Millisecond)
 		var got []string
-		for _, l := range p.Console {
-			if rest, ok := strings.CutPrefix(l.Text, "The resource "+srv.URL+"/"); ok && strings.Contains(rest, " was preloaded using link preload but not used within a few seconds from the window's load event.") {
-				name, _, _ := strings.Cut(rest, " ")
-				got = append(got, name)
+		for end := time.Now().Add(unusedAfter + 10*time.Second); len(got) < len(want) && time.Now().Before(end); {
+			if p.Runtime != nil {
+				_ = p.Runtime.Settle(t.Context(), 100*time.Millisecond, 5*time.Second)
+			}
+			time.Sleep(100 * time.Millisecond)
+			notes, _, stop := p.WatchNotes(func(ConsoleEntry) {})
+			stop()
+			got = nil
+			for _, l := range notes {
+				if rest, ok := strings.CutPrefix(l.Text, "The resource "+srv.URL+"/"); ok && strings.Contains(rest, " was preloaded using link preload but not used within a few seconds from the window's load event.") {
+					name, _, _ := strings.Cut(rest, " ")
+					got = append(got, name)
+				}
 			}
 		}
 		slices.Sort(got)

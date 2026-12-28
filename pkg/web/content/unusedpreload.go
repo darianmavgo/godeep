@@ -3,6 +3,7 @@ package content
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"godeep/board/clock"
@@ -20,6 +21,7 @@ type wantedFile struct{ url, dest, mode, credentials string }
 // preloadUse is which files the links with rel=preload of a page have asked for, and
 // which anything else has. Requests tell of it from any goroutine.
 type preloadUse struct {
+	any   atomic.Bool // there is such a link, whose request may only be about to begin
 	mu    sync.Mutex
 	asked map[wantedFile]bool
 	links []*preloadedFile
@@ -71,7 +73,7 @@ func (u *preloadUse) unused() (files []preloadedFile) {
 // warnUnused has the console say, some time after the load, what the page preloaded for
 // nothing (ResourceFetcher::WarnUnusedPreloads).
 func (p *Page) warnUnused() {
-	if len(p.preloadUse.unused()) == 0 {
+	if !p.preloadUse.any.Load() {
 		return
 	}
 	p.spawn(func(ctx context.Context) {

@@ -110,6 +110,9 @@ func (p *Page) from(el *dom.Node) fetchFrom {
 	}
 	f.dynamic = el.Tag == "link" // as a preload counts, whoever put it there
 	f.preload = el.Tag == "link" && hasWord(el.Get("rel"), "preload") && !hasWord(el.Get("rel"), "stylesheet")
+	if f.preload {
+		p.preloadUse.any.Store(true)
+	}
 	f.nonce = strings.TrimSpace(el.Get("nonce"))
 	f.module = el.Tag == "script" && strings.EqualFold(strings.TrimSpace(el.Get("type")), "module")
 	_, f.cors = el.Attr["crossorigin"]
