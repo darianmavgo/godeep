@@ -790,30 +790,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		d.setAttr(n, attrKey(n, toStr(arg(1))), toStr(arg(2)), arg(3) == true)
 		return nil, nil
 	case "removeAttr":
-		k := attrKey(n, toStr(arg(1)))
-		if k == "is" {
-			n.FixIs()
-		}
-		if together(n, k) {
-			d.give(n, k, "", false)
-			return nil, nil
-		}
-		if n.SetMarked(k, "", false) {
-			return nil, nil
-		}
-		renamed := d.renames(n, k)
-		n.RemoveAttr(k)
-		if renamed != nil {
-			renamed()
-		}
-		if k == "style" {
-			d.inlineStyle(n) // what was refused before is forgotten
-		}
-		if k == "id" || k == "class" {
-			d.invalidateIdx()
-		}
-		d.also(n, k)
-		d.attrChanged(n, k)
+		d.dropAttr(n, attrKey(n, toStr(arg(1))))
 		return nil, nil
 	case "classOp": // id, op("add"|"remove"|"toggle"|"contains"), token
 		if n == nil || n.Type != dom.TypeElement {
@@ -2450,6 +2427,33 @@ func (d *DOM) setAttr(n *dom.Node, k, v string, own bool) {
 		d.names[v] = struct{}{}
 		d.nameDoc(n)
 		d.tellNames()
+	}
+	if k == "id" || k == "class" {
+		d.invalidateIdx()
+	}
+	d.also(n, k)
+	d.attrChanged(n, k)
+}
+
+// dropAttr takes attribute k away from n.
+func (d *DOM) dropAttr(n *dom.Node, k string) {
+	if k == "is" {
+		n.FixIs()
+	}
+	if together(n, k) {
+		d.give(n, k, "", false)
+		return
+	}
+	if n.SetMarked(k, "", false) {
+		return
+	}
+	renamed := d.renames(n, k)
+	n.RemoveAttr(k)
+	if renamed != nil {
+		renamed()
+	}
+	if k == "style" {
+		d.inlineStyle(n) // what was refused before is forgotten
 	}
 	if k == "id" || k == "class" {
 		d.invalidateIdx()

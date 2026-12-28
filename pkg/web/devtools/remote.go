@@ -133,8 +133,8 @@ func hostText(in *v8.Inspector, v value.Value) (subtype, text string) {
 	case "Blob", "File":
 		return "blob", "" // this only makes a plain object of it
 	case "TrustedHTML", "TrustedScript", "TrustedScriptURL":
-		if s, err := ignition.ToStr(in.Context(), in.Isolate, v); err == nil {
-			return "trustedtype", s
+		if s := in.HostField(v, "#text"); s.Kind() == value.KindString { // not what a toString of the page says
+			return "trustedtype", s.Str()
 		}
 	}
 	return "", ""
@@ -156,11 +156,6 @@ func nodeText(n *dom.Node) string {
 		}
 		return s
 	}
-}
-
-func text(s string) json.RawMessage {
-	b, _ := json.Marshal(s)
-	return b
 }
 
 func typeName(v value.Value) string {
@@ -238,6 +233,10 @@ func (w *world) remoteIn(v value.Value, group string, as wrap, in *nested) (*Rem
 			r.Description = w.in.FunctionText(v.Fn())
 		} else if r.Subtype, r.Description = w.in.Describe(w.in.Context(), v); r.Subtype == "array" {
 			r.Type = "object" // document.all
+			if as == withPreview {
+				names, indices := 5, 100
+				r.Preview = w.preview(v, r.Subtype, r.Description, false, false, &names, &indices)
+			}
 		} else {
 			r.Subtype = ""
 		}

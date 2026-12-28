@@ -4117,6 +4117,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "animate", "timelineNow", "timelineAt", "animateDrop", "animateCSS", "animations", "easing", "eased", "motion", "motionTold", "motionFrames", "motionDrawn", "motionCommit", "motionReplaced", "motionFrame", "motionSpied", "motionPace":
 		return p.animateHost(op, a[1:]), nil
+	case "warn":
+		p.warnOfScript(fmt.Sprint(a[1:]...))
+		return nil, nil
 	case "dialog":
 		if len(a) < 4 {
 			return nil, nil

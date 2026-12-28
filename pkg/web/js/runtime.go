@@ -637,6 +637,7 @@ func (r *Runtime) report(err error) {
 		return
 	}
 	r.thrown("error", err)
+	defer r.callInternal("__reportNested")
 	if r.dispatchUncaught(err) {
 		return
 	}

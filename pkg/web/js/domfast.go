@@ -248,14 +248,18 @@ func (d *DOM) fast(op string, n *dom.Node, a []value.Value) (value.Value, bool) 
 		}
 		return value.Null(), true
 	case "classPlain": // what to do and the word: 1 for yes and 2 for a change, or null if the method has to
-		if len(a) != 2 || a[0].Kind() != value.KindString || a[1].Kind() != value.KindString || !d.quiet() || n.Type != dom.TypeElement || d.watcher(n, n, 2) != nil {
+		if len(a) != 2 || a[0].Kind() != value.KindString || a[1].Kind() != value.KindString || !d.quiet() || n.Type != dom.TypeElement {
 			return value.Null(), true
 		}
 		tok := a[1].Str()
 		if tok == "" || strings.ContainsAny(tok, " \t\n\f\r") {
 			return value.Null(), true
 		}
-		yes, changed := d.classOp(n, a[0].Str(), tok)
+		l, cop := d.heard(n, "class"), a[0].Str()
+		if has := l != nil && dom.HasClassWord(n.Get("class"), tok); has && cop == "on" || !has && cop == "off" || cop == "remove" && !n.HasAttr("class") {
+			l = nil // the attribute stays as it is
+		}
+		yes, changed := d.classOp(n, cop, tok)
 		out := int32(0)
 		if yes {
 			out = 1
@@ -263,8 +267,14 @@ func (d *DOM) fast(op string, n *dom.Node, a []value.Value) (value.Value, bool) 
 		if changed {
 			out |= 2
 		}
+		if l != nil {
+			l[1] = value.Smi(out) // in place of the name
+			return value.FromArray(value.NewArray(l, nil)), true
+		}
 		return value.Smi(out), true
-	case "putPlain", "takePlain", "setPlain":
+	case "setPlain", "dropPlain":
+		return d.shortAttr(op, n, a), true
+	case "putPlain", "takePlain":
 		return value.FromBool(d.short(op, n, a)), true
 	case "watched":
 		if len(a) == 1 && a[0].Kind() == value.KindSmi {
