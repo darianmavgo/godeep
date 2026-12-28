@@ -448,7 +448,7 @@ func (j *CookieJar) storeLocked(u *url.URL, c *http.Cookie, fromJS bool, partiti
 		if partition == "" {
 			return "INVALID_PARTITIONED" // no partition to keep it in
 		}
-		partKey = partition
+		partKey = unlimited(partition)
 	}
 	key := cookieKey{domain: domain, path: path, name: c.Name, partitionKey: partKey, hostOnly: hostOnly}
 	prev := j.cookies[key]
@@ -578,7 +578,7 @@ func (c *storedCookie) goesTo(u *url.URL, partition string) bool {
 		return false
 	}
 	host := canonicalHost(u.Hostname())
-	if host == "" || c.PartitionKey != "" && c.PartitionKey != partition || c.Secure && !Trusted(u) || c.HostOnly && host != c.Domain || !domainMatches(host, c.Domain) {
+	if host == "" || c.PartitionKey != "" && c.PartitionKey != unlimited(partition) || c.Secure && !Trusted(u) || c.HostOnly && host != c.Domain || !domainMatches(host, c.Domain) {
 		return false
 	}
 	return pathMatches(cmp.Or(u.Path, "/"), c.Path)

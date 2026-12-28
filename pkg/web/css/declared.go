@@ -423,7 +423,11 @@ func (s *Styler) declaredValue(n *dom.Node, part, prop string) (val, whole strin
 	}
 	if of := s.of(n); of != nil {
 		index := of.rs.declIndex()
-		for _, at := range slices.Concat(index[prop], index["all"]) {
+		at, all := index[prop], index["all"]
+		if len(all) > 0 {
+			at = slices.Concat(at, all)
+		}
+		for _, at := range at {
 			r := at.r
 			if r.Sel.PseudoElem != part && !(r.Sel.PseudoElem == litAny && strings.HasPrefix(part, litAny)) || len(r.Sel.Parts) == 0 || r.Media != "" && !s.on.Matches(r.Media) || len(r.In) > 0 && !matchContained(&crule{r: r, in: r.In}, n) || r.starts && !s.starting(n, part) {
 				continue
@@ -1190,6 +1194,9 @@ func positionIn(v string, w, h float64) (x, y float64) {
 // physical is the property, or the two of them, that a logical one stands for
 // in horizontal text.
 func physical(prop string, rtl bool) (one, two string, ok bool) {
+	if !strings.Contains(prop, "inline") && !strings.Contains(prop, "block") && !strings.Contains(prop, "start") && !strings.Contains(prop, "end") {
+		return "", "", false // as most, and all are asked for at once
+	}
 	start, end := "left", "right"
 	if rtl {
 		start, end = end, start

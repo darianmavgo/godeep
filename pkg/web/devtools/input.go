@@ -196,7 +196,7 @@ func need(c *Call, names ...string) error {
 	_ = json.Unmarshal(c.Params, &m)
 	for _, name := range names {
 		if _, ok := m[name]; !ok {
-			return &Error{Code: invalidParams, Message: "Invalid parameters", Data: "Failed to deserialize params." + name + " - BINDINGS: mandatory field missing"}
+			return &Error{Code: invalidParams, Message: "Invalid parameters", Data: undone(c.Params, name, isMissing, 0)}
 		}
 	}
 	return nil
@@ -252,6 +252,13 @@ func (in *input) mouseAs(c *Call, pointer string) (any, error) {
 	opens := held // where a link opens
 	if a.Type == "mouseReleased" && a.Button == "middle" {
 		opens.Ctrl, opens.Meta = true, true
+	}
+	if a.Type == "mouseReleased" && (a.Button == "back" || a.Button == "forward") {
+		if h, ok := in.s.target.(Historian); ok {
+			answer := c.Later()
+			steps(h, map[string]int{"back": -1, "forward": 1}[a.Button], func() { answer(nil, nil) })
+			return nil, nil
+		}
 	}
 	return in.act(c, opens, func(p *content.Page, focused *dom.Node) (res content.ClickResult) {
 		p.Happens(happened)
@@ -361,6 +368,9 @@ var byCode = map[int]string{8: "Backspace", 9: "Tab", 13: "Enter", 16: "Shift", 
 // does by itself, by what KeyInputEvent.Key calls them. The clipboard is the window's.
 var editing = map[string]string{"selectall": "SelectAll", "undo": "Undo", "redo": "Redo", "ctrl+a": "SelectAll", "ctrl+z": "Undo", "ctrl+y": "Redo"}
 
+// chooses are the keys with a name that a drop-down or a slider takes.
+var chooses = []string{"ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "PageDown", "PageUp", "Home", "End", "Enter"}
+
 func (in *input) key(c *Call) (any, error) {
 	var a struct {
 		Type           string
@@ -464,7 +474,7 @@ func (in *input) key(c *Call) (any, error) {
 		case text == "" || (held.Ctrl || held.Alt || held.Meta) && name != "Enter": // a key that types nothing
 			return p.Shortcut(focused, ev)
 		}
-		if typing {
+		if typing || p.TakesArrows(focused) && (ev.Text != "" || slices.Contains(chooses, name)) {
 			return p.KeyInput(focused, ev)
 		}
 		return p.KeyDown(focused, ev)

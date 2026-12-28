@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"image/color"
 	"math"
 	"slices"
 	"strings"
@@ -65,6 +66,8 @@ type Emulation struct {
 	Posture      string            // "folded" or "continuous"; "": as it is
 	Sensors      map[string]Sensor // by their names in the Emulation domain, such as "gyroscope"
 	Tilts        int               // counts how often the events for the orientation are to begin anew
+	Idle         []string          // the states of the person and of the screen for IdleDetector; nil: as they are
+	Backdrop     *color.NRGBA      // what is behind a page without a background; nil: as it is
 	NoLocalFonts bool              // a font rule finds no installed font: for fonts asked for from now on
 	Darken       bool              // automatic dark mode: pages without dark colors get some
 }
@@ -402,6 +405,9 @@ func (p *Page) onDevice() bool { return p.emu.metrics() && p.iframeDepth == 0 }
 // the window's, which shows the page at the device's scale.
 func (p *Page) deviceView() (w, h float64) {
 	e := &p.emu
+	if e.Emulation == nil { // it has just ended, and a frame hasn't heard yet
+		return e.givenW, e.givenH
+	}
 	if e.Scale > 0 && e.Scale != 1 {
 		return cmp.Or(e.Width, math.Round(e.givenW/e.Scale)), cmp.Or(e.Height, math.Round(e.givenH/e.Scale))
 	}
@@ -563,6 +569,9 @@ func (p *Page) deviceForScripts() string {
 	if e.SaveData {
 		out["saveData"] = true
 	}
+	if e.Idle != nil {
+		out["idle"] = e.Idle
+	}
 	if e.Posture != "" {
 		out["posture"] = e.Posture
 	}
@@ -614,4 +623,24 @@ func (p *Page) BrowserHints() (h fetch.ClientHints) {
 	}
 	h, _ = fetch.ClientHintsFor(p.fetcher.GetUserAgent())
 	return h
+}
+
+// mobileOptimized is cc's IsMobileOptimized: the page asks for the width of the device
+// (WebFrameWidgetImpl::UpdateViewportDescription), fits it, or can't be zoomed.
+func (p *Page) mobileOptimized() bool {
+	if !p.onDevice() || !p.emu.Meta {
+		return true
+	}
+	if m := p.viewportMeta(); m.said {
+		large := m.zoom >= 1 || m.least >= 1
+		if m.maxW == viewWidth && (large || m.zoom == viewAuto) || m.maxW == viewAuto && large {
+			return true
+		}
+	}
+	wide := p.viewportW
+	if p.lastBox != nil {
+		w, _ := p.lastBox.Extent()
+		wide = max(wide, w)
+	}
+	return p.emu.fit.least == p.emu.fit.most || wide <= p.emu.fit.w+0.15
 }

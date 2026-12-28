@@ -95,8 +95,24 @@ func (f *fragment) add(x0, y0, x1, y1 float64) {
 }
 
 // NewIndex indexes the boxes and line runs below root.
-func NewIndex(root *Box) *Index {
-	ix := &Index{boxes: map[*dom.Node]*Box{}, runs: map[*dom.Node]fragment{}, parts: map[*dom.Node]fragment{}, pieces: map[*dom.Node][][4]float64{}, holder: map[*dom.Node]*Box{}, movers: map[*dom.Node]*mover{}, turned: map[*dom.Node]*turning{}, pseudo: map[pseudoOf]*dom.Node{}}
+func NewIndex(root *Box) *Index { return (*Index)(nil).Next(root) }
+
+// Next is NewIndex for the layout after that of was, which is about as large: the maps
+// need not grow to it step by step.
+func (was *Index) Next(root *Box) *Index {
+	if was == nil {
+		was = new(Index)
+	}
+	ix := &Index{
+		boxes:  make(map[*dom.Node]*Box, len(was.boxes)),
+		runs:   make(map[*dom.Node]fragment, len(was.runs)),
+		parts:  make(map[*dom.Node]fragment, len(was.parts)),
+		pieces: make(map[*dom.Node][][4]float64, len(was.pieces)),
+		holder: make(map[*dom.Node]*Box, len(was.holder)),
+		movers: make(map[*dom.Node]*mover, len(was.movers)),
+		turned: make(map[*dom.Node]*turning, len(was.turned)),
+		pseudo: make(map[pseudoOf]*dom.Node, len(was.pseudo)),
+	}
 	var walk func(*Box, *mover, Span)
 	var turn *turning
 	walk = func(b *Box, in *mover, span Span) {

@@ -277,6 +277,7 @@ func (b *browser) window(profile *gomiumgio.Profile, target string, made func(*g
 			p, ok := win.Place()
 			return gomiumgio.Place(p), ok
 		},
+		Shape:      frame.shape(),
 		Fullscreen: &gomiumgio.Fullscreen{Set: frame.setFull, On: frame.isFull},
 	}
 	if out := speakers.New(); out != nil && !b.opts.MuteAudio {
@@ -317,6 +318,7 @@ func (b *browser) window(profile *gomiumgio.Profile, target string, made func(*g
 				e.Frame(&ops) // as it was: what has the focus keeps it
 				continue
 			}
+			frame.dp = float64(e.Metric.PxPerDp)
 			w.Frame(app.NewContext(&ops, e))
 			e.Frame(&ops)
 		}

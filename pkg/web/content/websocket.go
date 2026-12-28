@@ -143,12 +143,12 @@ func (p *Page) openSocket(id int, address string, protocols []string) {
 		if p.fetcher.Cookies != nil {
 			h := *u
 			h.Scheme = strings.Replace(h.Scheme, "ws", "http", 1)
-			site, jar := p.partition(&h), p.fetcher.Cookies
+			site, jar := p.cookiesOf(&h), p.fetcher.Cookies
 			store = func(answer http.Header) {
 				jar.SetCookiesInPartition(&h, site, cookies.FromHeader(answer))
 			}
 			var parts []string
-			for _, c := range p.fetcher.Cookies.CookiesInPartition(&h, p.partition(&h), p.sameSite(&h), false, http.MethodGet) {
+			for _, c := range p.fetcher.Cookies.CookiesInPartition(&h, p.cookiesOf(&h), p.sameSite(&h), false, http.MethodGet) {
 				parts = append(parts, cookies.Pair(c))
 			}
 			if len(parts) > 0 {

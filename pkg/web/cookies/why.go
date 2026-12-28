@@ -37,7 +37,7 @@ type Refused struct {
 // TopSite is the site in the address bar that a PartitionKey has, and whether another
 // one comes between.
 func TopSite(partition string) (site string, cross bool) {
-	return strings.TrimSuffix(partition, crossSite), fromOtherSite(partition)
+	return strings.TrimSuffix(unlimited(partition), crossSite), fromOtherSite(partition)
 }
 
 // Consider tells for the developer tools which cookies a request takes along and why it
@@ -60,7 +60,7 @@ func (j *CookieJar) Consider(r Asked) (all []Considered, elsewhere bool) {
 		if c.Persistent && !c.Expires.After(now) || RegistrableDomain(c.Domain) != of || !r.Before.IsZero() && c.Created.After(r.Before) {
 			continue
 		}
-		if c.PartitionKey != "" && c.PartitionKey != r.Partition {
+		if c.PartitionKey != "" && c.PartitionKey != unlimited(r.Partition) {
 			elsewhere = true
 			continue
 		}
@@ -178,6 +178,9 @@ func (j *CookieJar) refusesLine(r Asked, h http.Header, line string) (*Kept, []s
 		k.Expires = last
 	}
 
+	if !c.Partitioned && j.refusesLocked(r.Partition) {
+		return k, []string{"UserPreferences"}
+	}
 	if c.Secure && !Trusted(r.URL) {
 		why = append(why, "SecureOnly")
 	}
@@ -194,9 +197,6 @@ func (j *CookieJar) refusesLine(r Asked, h http.Header, line string) (*Kept, []s
 	}
 	if !c.Secure && c.SameSite == http.SameSiteNoneMode {
 		why = append(why, "SameSiteNoneInsecure")
-	}
-	if !c.Partitioned && j.refusesLocked(r.Partition) {
-		why = append(why, "UserPreferences")
 	}
 	if !Trusted(r.URL) {
 		domain := strings.TrimPrefix(k.Domain, ".")

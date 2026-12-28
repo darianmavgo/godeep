@@ -165,7 +165,7 @@ func (p *Page) scriptSetsCookie(u *url.URL, line string) {
 	if c := cookies.Parse(line); c == nil || c.HttpOnly {
 		return
 	}
-	r := cookies.Asked{URL: u, Partition: p.partition(u), SameSite: true}
+	r := cookies.Asked{URL: u, Partition: p.cookiesOf(u), SameSite: true}
 	p.cookieIssues(u, true, p.fetcher.Cookies.NotesOnSet(r, http.Header{"Set-Cookie": {line}}))
 }
 
@@ -224,7 +224,7 @@ func (p *Page) earlyIssue(u *url.URL, mode, redirect, origin string) (id, why st
 
 // scriptReadsCookies is told which cookies a script has asked for.
 func (p *Page) scriptReadsCookies(u *url.URL) {
-	r := cookies.Asked{URL: u, Partition: p.partition(u), SameSite: true}
+	r := cookies.Asked{URL: u, Partition: p.cookiesOf(u), SameSite: true}
 	if _, cross := cookies.TopSite(r.Partition); !cross {
 		return // nothing can be wrong with those
 	}

@@ -11,7 +11,7 @@ func TestCheckParams(t *testing.T) {
 		{"DOMStorage.setDOMStorageItem", `{"storageId":{},"key":"made"}`, "params.value - BINDINGS: mandatory field missing"},
 		{"DOMStorage.setDOMStorageItem", `{"storageId":{},"key":"made","value":null}`, "params.value - BINDINGS: string value expected"},
 		{"DOMStorage.setDOMStorageItem", `{"storageId":{},"key":"made","value":""}`, ""},
-		{"DOMStorage.setDOMStorageItem", ``, "params.storageId - BINDINGS: mandatory field missing"},
+		{"DOMStorage.setDOMStorageItem", ``, "params - CBOR: map start expected at position 0"},
 		{"Page.reload", ``, ""},
 		{"Page.reload", `{"ignoreCache":1}`, "params.ignoreCache - BINDINGS: bool value expected"},
 		{"DOM.getBoxModel", `{"nodeId":1.5}`, "params.nodeId - BINDINGS: int32 value expected"},

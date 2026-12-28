@@ -34,8 +34,8 @@ func TestTasks(t *testing.T) {
 	none.Task()()
 	var s Slot
 	ctx := With(context.Background(), &s)
-	p := NewPage(ctx, nil, "", false)
-	in := NewPage(ctx, p, "1", false)
+	p := NewPage(ctx, nil, "", "", false)
+	in := NewPage(ctx, p, "1", "", false)
 	p.Task()()
 	r := NewRecorder("F", Details)
 	s.Set(r)
@@ -54,7 +54,7 @@ func TestEmptyPages(t *testing.T) {
 	ctx := With(context.Background(), &s)
 	var got []int
 	for _, empty := range []bool{false, false, true, true, false, false} {
-		got = append(got, NewPage(ctx, nil, "", empty).Process)
+		got = append(got, NewPage(ctx, nil, "", "", empty).Process)
 	}
 	if got[1] != got[0]+1 || got[2] != got[1] || got[3] != got[1] || got[4] != got[1] || got[5] != got[1]+1 {
 		t.Errorf("%v", got)
@@ -66,11 +66,11 @@ func TestEmptyPages(t *testing.T) {
 func TestTasksOfFrames(t *testing.T) {
 	var s Slot
 	ctx := With(context.Background(), &s)
-	p := NewPage(ctx, nil, "", false)
+	p := NewPage(ctx, nil, "", "", false)
 	r := NewRecorder("F", Details)
 	s.Set(r)
 	var all sync.WaitGroup
-	for _, of := range []*Page{p, NewPage(ctx, p, "one", false), NewPage(ctx, p, "two", false)} {
+	for _, of := range []*Page{p, NewPage(ctx, p, "one", "", false), NewPage(ctx, p, "two", "", false)} {
 		all.Go(func() {
 			for range 20000 {
 				task := of.Task()
@@ -93,7 +93,7 @@ func TestTasksOfFrames(t *testing.T) {
 	if n != 1 {
 		t.Errorf("%d tasks afterwards, want 1", n)
 	}
-	one, two := p.Task(), NewPage(ctx, p, "three", false).Task()
+	one, two := p.Task(), NewPage(ctx, p, "three", "", false).Task()
 	p.Now(r, "inside", Details, nil)
 	one()
 	two()

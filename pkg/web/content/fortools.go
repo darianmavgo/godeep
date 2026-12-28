@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/draw"
 	"math"
 	"net/http"
 	"net/url"
@@ -74,7 +75,12 @@ func (p *Page) Picture(x, y, w, h, scale float64, done func(*image.NRGBA)) {
 	at := func(v float64) int { return int(math.Round(v * scale)) }
 	img := image.NewNRGBA(image.Rect(at(x), at(y), at(x)+max(1, at(w)), at(y)+max(1, at(h))))
 	if box := p.LayoutBox(vw, p.lastFocused); box != nil {
-		paint.PaintScaled(img, box, scale)
+		if e := p.emu.Emulation; e != nil && e.Backdrop != nil {
+			draw.Draw(img, img.Bounds(), image.NewUniform(*e.Backdrop), image.Point{}, draw.Src)
+			paint.PaintOnto(img, box, scale)
+		} else {
+			paint.PaintScaled(img, box, scale)
+		}
 		p.see(img, scale)
 	}
 	p.spawn(func(context.Context) { done(img) })
@@ -333,13 +339,14 @@ func (p *Page) tellHere(a []any) error {
 }
 
 // TellIcon tells the developer tools of a picture that the controls of n show, as
-// Chromium's style sheet for them has it: ref is its own address, and b what it is.
+// Chromium's style sheet for them has it: ref is its own address, and b what it is. All
+// clients that look at the page hear of it, so what one has told isn't told again for another.
 func (p *Page) TellIcon(ref string, b []byte, n *dom.Node) {
 	by := &fetch.Initiator{Type: "other"}
 	if !p.loaded {
 		by = p.startedBy(n, false)
 	}
-	if by == nil || p.fetcher == nil {
+	if by == nil || p.fetcher == nil || !p.tellsOnce(ref) {
 		return
 	}
 	by.Stack = nil
