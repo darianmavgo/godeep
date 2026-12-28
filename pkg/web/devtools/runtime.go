@@ -556,6 +556,7 @@ func (r *scripts) evaluate(c *Call) (result any, err error) {
 			result, err = r.wrappedPure(w, v, failed, in.group(), as)
 			return
 		}
+		r.s.Nodes().Ran()
 		if failed == nil && (later || in.Await) {
 			r.settle(c, w, v, in.group(), as, later)
 			return
@@ -637,6 +638,9 @@ func (r *scripts) callFunctionOn(c *Call) (result any, err error) {
 			}
 		}
 	}, func() {
+		if !in.Pure {
+			r.s.Nodes().Ran()
+		}
 		switch {
 		case err != nil:
 		case notFunction:
@@ -1269,7 +1273,7 @@ func (r *scripts) asked(ctx context.Context, w *world, a []value.Value) value.Va
 // InspectNode makes n what $0 is in the console.
 func (s *Session) InspectNode(n *dom.Node) {
 	s.inspect(func(ctx context.Context, w *world) value.Value {
-		v, _ := w.page.NodeValue(ctx, n, s.Nodes().Page(n))
+		v, _ := valueOf(ctx, w, n, s.Nodes().Page(n))
 		return v
 	})
 }
@@ -1332,6 +1336,15 @@ func (s *Session) ObjectNode(id string) (*dom.Node, error) {
 	}
 	n := w.page.Runtime.NodeBehind(o.v)
 	if n == nil {
+		var tag string
+		w.page.Runtime.Do(false, 0, func(ctx context.Context) { n, tag = w.page.Runtime.PartBehind(ctx, o.v) })
+		if n != nil {
+			for _, p := range s.Nodes().pseudos(n) {
+				if p.Tag == tag {
+					return p, nil
+				}
+			}
+		}
 		return nil, errors.New("Object id doesn't reference a Node")
 	}
 	return n, nil
