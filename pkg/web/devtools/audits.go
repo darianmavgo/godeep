@@ -2,6 +2,7 @@ package devtools
 
 import (
 	"cmp"
+	"crypto/md5"
 	"errors"
 	"fmt"
 	"strings"
@@ -64,7 +65,12 @@ func (a *audits) enable() {
 type fields = map[string]any
 
 func (a *audits) add(code, kind string, details fields) {
-	a.s.Event("Audits.issueAdded", fields{"issue": fields{"code": code, "details": fields{kind: details}}})
+	issue := fields{"code": code, "details": fields{kind: details}}
+	if asked, ok := details["request"].(fields); ok && code == "CorsIssue" { // it has a number, the same for every client
+		sum := md5.Sum(fmt.Append(nil, asked["requestId"], asked["url"], details["corsErrorStatus"]))
+		issue["issueId"] = fmt.Sprintf("%X", sum)
+	}
+	a.s.Event("Audits.issueAdded", fields{"issue": issue})
 }
 
 func (a *audits) watch() {
@@ -225,7 +231,7 @@ func (a *audits) tell(i content.Issue) {
 		if id := fetch.RequestOf(i.CORS); id != "" {
 			asked["requestId"] = id
 		}
-		by := i.Origin // as the address of its root
+		by := i.Origin    // as the address of its root
 		if by == "null" { // of a sandbox, say
 			by = ""
 		} else if by != "" {

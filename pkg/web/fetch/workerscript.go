@@ -103,7 +103,9 @@ func (s *WorkerScript) To(w *Watch) {
 	}
 	w.tell(&ScriptOf{sent, seen})
 	b := *a
-	b.Timing = nil
+	if b.Timing = nil; a.Timing != nil { // the renderer hears where it came from, but not when
+		b.Timing = &Timing{Remote: a.Timing.Remote}
+	}
 	w.tell(&b)
 	if came > 0 {
 		w.tell(&Came{ID: sent.ID, Bytes: came, Body: e.Body, At: a.At})

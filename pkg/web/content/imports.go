@@ -59,8 +59,8 @@ func (p *Page) styleFetch(n *dom.Node, text string) *sheetFetch {
 }
 
 // importFetch is the sheet that s imports with im, or nil if that is s itself or one
-// that s is there for. It runs on any goroutine.
-func (s *sheetFetch) importFetch(im css.Import) *sheetFetch {
+// that s is there for. at is the line and column of the rule. It runs on any goroutine.
+func (s *sheetFetch) importFetch(im css.Import, at [2]int) *sheetFetch {
 	base := s.url
 	if s.inline {
 		base = s.from.doc.base
@@ -86,8 +86,8 @@ func (s *sheetFetch) importFetch(im css.Import) *sheetFetch {
 	if s.up == nil {
 		f.at = s.from.at
 	}
-	if s.from.by != nil { // Chromium doesn't look for the rule's place either
-		f.by = &fetch.Initiator{Type: "parser", URL: s.from.by.URL, Line: 1, Col: 1, Blocks: s.from.by.Blocks}
+	if f.by = s.from.by; f.by != nil && !s.inline {
+		f.by = &fetch.Initiator{Type: "parser", URL: s.from.by.URL, Line: at[0], Col: at[1], Blocks: s.from.by.Blocks}
 	}
 	if f.sheetAt = s.from.sheetAt; !s.inline {
 		f.sheetAt = place{file: base.String(), line: 1, col: 1}
@@ -110,9 +110,17 @@ func (s *sheetFetch) importFetch(im css.Import) *sheetFetch {
 // fetchSheetImports downloads what s, whose text is there, imports. It runs on any goroutine.
 func (p *Page) fetchSheetImports(ctx context.Context, s *sheetFetch) {
 	head, _ := css.ImportHead(s.text)
-	for _, r := range head {
+	var places [][2]int
+	if len(head) > 0 && !s.inline && fetch.Styled(ctx) {
+		places = css.ImportPlaces(s.text, head)
+	}
+	for i, r := range head {
 		if im, ok := css.ParseImport(r); ok {
-			s.imports = append(s.imports, s.importFetch(im))
+			at := [2]int{1, 1}
+			if places != nil {
+				at = places[i]
+			}
+			s.imports = append(s.imports, s.importFetch(im, at))
 		}
 	}
 	var get []*sheetFetch
@@ -271,7 +279,7 @@ func (p *Page) insertImport(sh *sheet, i *importedSheet) {
 		src = p.styleFetch(root.owner, "")
 		sh.src = src
 	}
-	c := src.importFetch(i.Import)
+	c := src.importFetch(i.Import, [2]int{1, 1})
 	if c == nil {
 		return
 	}

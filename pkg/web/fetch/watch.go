@@ -33,6 +33,8 @@ type Watch struct {
 	past atomic.Int32 // see PastCache
 
 	networks atomic.Int32 // see Networks
+	styles   atomic.Int32 // see Styles
+	scripts  atomic.Int32 // see Scripts
 
 	met     []*CookieStep // the last ones, for tools that are opened later
 	meeting map[int]func(*CookieStep)
@@ -461,7 +463,8 @@ type watched struct {
 	worker WorkerTimes
 	by     *ByWorker
 
-	script *WorkerScript // that this gets
+	script  *WorkerScript      // that this gets
+	dressed func() http.Header // with what the browser adds
 }
 
 // watch begins to follow r; nil if nobody may ask for it. The ID is given also when
@@ -477,6 +480,7 @@ func (f *Fetcher) watch(ctx context.Context, r Request) *watched {
 	}
 	t := &watched{w: w, id: cmp.Or(r.Name, NewID()), r: r, begun: clock.Now()}
 	t.times.conns = &f.numbers
+	t.dressed = func() http.Header { return f.shownHeaders(ctx, t.r) }
 	t.icon = ctx.Value(iconKey{}) != nil
 	t.script, _ = ctx.Value(scriptKey{}).(*WorkerScript)
 	t.document, _ = ctx.Value(documentKey{}).(string)
@@ -769,7 +773,7 @@ func (t *watched) heads(res *Response) {
 	}
 	if !t.sent {
 		t.sent = true
-		s := t.step(t.r.Method, res.URL, t.r.Header.Clone())
+		s := t.step(t.r.Method, res.URL, t.asIfSent())
 		t.at = s.At
 		t.tell(s)
 	}
@@ -785,6 +789,30 @@ func (t *watched) heads(res *Response) {
 	a.Space = res.local
 	t.head = true
 	t.tell(a)
+}
+
+// asIfSent are the headers of the request as they are shown though it never went out. Blink adds
+// few to one that it answers itself; it has no cache of its own for pages and what scripts fetch.
+func (t *watched) asIfSent() http.Header {
+	h := t.r.Header.Clone()
+	if h == nil {
+		h = http.Header{}
+	}
+	kind := t.kind()
+	if t.refused != "" {
+		return h
+	}
+	full := t.dressed()
+	if t.kept == "memory" && (kind == "style" || kind == "script" || kind == "image" || kind == "font") {
+		if kind == "image" {
+			h.Set("User-Agent", full.Get("User-Agent"))
+		}
+		return h
+	}
+	if by := h.Get("Referer"); by != "" {
+		full.Set("Referer", by)
+	}
+	return full
 }
 
 // follow has r's answer told of as the page gets it.
@@ -885,7 +913,7 @@ func (t *watched) ends(res *Response, err error) {
 	if res != nil {
 		t.heads(res)
 	} else if !t.sent {
-		t.tell(t.step(t.r.Method, t.r.URL, t.r.Header.Clone()))
+		t.tell(t.step(t.r.Method, t.r.URL, t.asIfSent()))
 	} else if t.last != nil && !t.head { // the answer is what is wrong
 		a := *t.last
 		blocked := (*BlockedError)(nil)
@@ -1106,6 +1134,29 @@ func (w *Watch) Networks() (stop func()) {
 	w.networks.Add(1)
 	return sync.OnceFunc(func() { w.networks.Add(-1) })
 }
+
+// Styles has the rules that ask for style sheets say where they are, until stop is called:
+// Chromium looks for that only for the CSS of the tools.
+func (w *Watch) Styles() (stop func()) {
+	w.styles.Add(1)
+	return sync.OnceFunc(func() { w.styles.Add(-1) })
+}
+
+// Styled reports whether someone looks at the styles of what ctx belongs to.
+func Styled(ctx context.Context) bool {
+	w, _ := ctx.Value(watchKey{}).(*Watch)
+	return w != nil && w.styles.Load() > 0
+}
+
+// Scripts has whole call stacks told, until stop is called.
+func (w *Watch) Scripts() (stop func()) {
+	w.scripts.Add(1)
+	return sync.OnceFunc(func() { w.scripts.Add(-1) })
+}
+
+// WholeStacks reports whether a client looks at the scripts. Without one V8 looks only for
+// the innermost call (V8Debugger::captureStackTrace).
+func (w *Watch) WholeStacks() bool { return w.scripts.Load() > 0 }
 
 // Networked reports whether someone looks at the requests of ctx.
 func Networked(ctx context.Context) bool {

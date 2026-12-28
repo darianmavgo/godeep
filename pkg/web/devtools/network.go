@@ -273,11 +273,11 @@ func (n *network) load(c *Call) (any, error) {
 	case in.FrameID == nil && !alone:
 		return nil, invalid("Parameter frameId must be provided for frame targets")
 	}
-	id := ""
+	id := n.s.FrameID()
 	if !alone {
 		id = *in.FrameID
 	}
-	p := n.s.pageOf(id)
+	p := n.s.siteOf(id)
 	switch {
 	case p == nil:
 		return nil, invalid("Frame not found")
@@ -427,6 +427,11 @@ func pageHeaders(t *fetch.Sent) http.Header {
 	}
 	if script {
 		delete(h, "Origin")
+	}
+	for _, name := range []string{"Cache-Control", "Pragma"} { // the network adds what goes past the caches
+		if asked.Get(name) == "" || kind == "EventSource" {
+			delete(h, name)
+		}
 	}
 	if t.Redirect != nil {
 		for _, name := range []string{"Sec-Ch-Ua", "Sec-Ch-Ua-Mobile", "Sec-Ch-Ua-Platform"} {
@@ -791,6 +796,15 @@ func (n *network) goes(t *fetch.Sent) {
 			stack := t.By.Stack
 			if typeOfSent(t) == "Document" { // of a page only what led there directly is told (FrameScheduledNavigation)
 				stack = slices.DeleteFunc(slices.Clone(stack), func(s fetch.StackFrame) bool { return s.Led > 1 })
+			}
+			if !n.s.target.Watch().WholeStacks() {
+				inner := 0
+				for inner < len(stack) && !stack[inner].Async {
+					inner++
+				}
+				if inner > 1 {
+					stack = append(slices.Clone(stack[:1]), stack[inner:]...)
+				}
 			}
 			by["stack"] = stackTrace(stack)
 		}

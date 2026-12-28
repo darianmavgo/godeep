@@ -509,6 +509,9 @@ func TestTargetScripts(t *testing.T) {
 			is("requestWillBeSentExtraInfo", "", id, "")
 			is("responseReceivedExtraInfo", "", id, "")
 		}
+		if m := string(c.call(w.SessionID, "Network.getSecurityIsolationStatus", `{"frameId":""}`).Result); m != `{"status":{"coep":{"value":"None","reportOnlyValue":"None"}}}` {
+			t.Errorf("the isolation of %s: %s", path, m)
+		}
 		is("responseReceived", path, "", w.SessionID)
 		is("dataReceived", "", id, w.SessionID)
 		is("loadingFinished", "", id, w.SessionID)
@@ -532,4 +535,7 @@ func TestTargetScripts(t *testing.T) {
 	id = is("requestWillBeSent", "/sw.js", "", w.SessionID)
 	is("responseReceived", "/sw.js", "", w.SessionID)
 	is("loadingFinished", "", id, w.SessionID)
+	if m := string(c.call(w.SessionID, "Network.loadNetworkResource", `{"url":"`+at+`/w.js","options":{"disableCache":false,"includeCredentials":false}}`).Result); !strings.Contains(m, `"success":true`) {
+		t.Errorf("loaded for a service worker: %s", m)
+	}
 }

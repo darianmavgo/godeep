@@ -29,7 +29,7 @@ func (p *Page) connectFrame(n *dom.Node, f *frame) {
 		return
 	}
 	if sub := f.page; sub.Runtime == nil { // it has no scripts of its own
-		sub.ctx = p.ctxOrBG()
+		sub.ctx = p.frameCtx(n, f)
 		if err := sub.EnsureJS(); err != nil {
 			p.Warnings = append(p.Warnings, "iframe: "+err.Error())
 			return

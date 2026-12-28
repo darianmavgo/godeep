@@ -202,7 +202,7 @@ func endOf(s *dom.Node) (line, col int) {
 			col += units(c.Text)
 		}
 	}
-	return line, col + len("</script>")
+	return line, col + len("</>") + len(s.Tag)
 }
 
 // tellData tells the developer tools of a picture that is in its own address.
@@ -318,8 +318,8 @@ func askedBy(by *fetch.Initiator, dest, sheet string) *fetch.Initiator {
 		return by
 	}
 	to := &fetch.Initiator{Type: "parser", URL: sheet, Blocks: by.Blocks}
-	if dest == "style" { // an @import, whose place Chromium doesn't look for either
-		to.Line, to.Col = 1, 1
+	if dest == "style" { // an @import, whose place Chromium looks for only for the CSS of the tools: see fetch.Styled
+		to.Line, to.Col = by.Line, by.Col
 	}
 	return to
 }

@@ -45,6 +45,7 @@ type scripts struct {
 	count    time.Time
 
 	early func()   // ends keep's
+	whole func()   // ends that whole call stacks are told
 	kept  sync.Map // of each *js.Runtime that isn't shown yet what ends its keeping
 }
 
@@ -87,10 +88,12 @@ func newRuntime(s *Session) Part {
 func (r *scripts) keep(yes bool) {
 	if r.early != nil {
 		r.early()
+		r.whole()
 		r.early = nil
 		r.kept.Clear()
 	}
 	if yes {
+		r.whole = r.s.target.Watch().Scripts()
 		none := func(*js.Message) {}
 		r.early = r.s.target.Watch().Begin(func(rt any) {
 			_, stop := rt.(*js.Runtime).Watch(&js.Watcher{Said: none, Revoked: none})
