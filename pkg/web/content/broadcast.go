@@ -23,6 +23,8 @@ type BroadcastBus struct {
 	workers targets            // the shared workers, for WatchWorkers
 	name    string             // see ID
 
+	downloads Downloads
+
 	// Allowed says whether the person has allowed a site one of Permissions'
 	// kinds. It is for workers that no page has, which can't ask; nil allows
 	// nothing. It is set before the first page.

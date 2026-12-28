@@ -54,13 +54,14 @@ type Referral struct {
 	Used     int64            // when the last click or key in the page was, in Unix nanoseconds; 0: never
 	Ahead    *fetch.Ahead     // pages that the page has asked for already
 	By       *fetch.Initiator // for the developer tools, nil if they don't listen
+	Frame    string           // that of the page, by its name for them
 }
 
 // Referral is what the page says of itself when it leads to the address to: by
 // the link, form or iframe that does, if that is not nil.
 func (p *Page) Referral(to string, by *dom.Node) Referral {
 	did := p.use()
-	from := Referral{Origin: p.initiator(), by: &did, Alone: !p.active(), Used: p.lastUsed.Load()}
+	from := Referral{Origin: p.initiator(), by: &did, Alone: !p.active(), Used: p.lastUsed.Load(), Frame: p.FrameID()}
 	if p.spec != nil {
 		from.Ahead = &p.spec.pages
 	}

@@ -54,6 +54,9 @@ type Options struct {
 	// CreateDownload begins to save a file with nearly that name, for one that
 	// comes in parts. nil: it is kept in memory until SaveDownload has it.
 	CreateDownload func(ctx context.Context, filename string) (DownloadFile, error)
+	// DownloadTo does so in a folder that a client of the developer tools has named. The
+	// file takes the place of one with that name.
+	DownloadTo func(ctx context.Context, folder, filename string) (DownloadFile, error)
 	// SaveAs has the person say where a file goes and under which name, beginning with
 	// path, which may be only a name. It is "" if they changed their mind. nil: the files
 	// go where SaveDownload has them. WriteFile, which belongs to it, writes a new file,
@@ -240,12 +243,12 @@ type Tab struct {
 	before              *trail                      // the history as it was before the load that goes on
 	noted               struct{ url, title string } // the last one put in the browser's history
 	visit               visiting
-	departs             *departure // waits for what the page says to it
-	agreed              bool       // the page has let the tab go
-	parted              bool       // and the window too, which waits for other tabs
-	keeps               bool       // and the page it leaves can be kept
-	whyNot              string     // or else why it can't
-	kept map[int]*keptPage // by index in history
+	departs             *departure        // waits for what the page says to it
+	agreed              bool              // the page has let the tab go
+	parted              bool              // and the window too, which waits for other tabs
+	keeps               bool              // and the page it leaves can be kept
+	whyNot              string            // or else why it can't
+	kept                map[int]*keptPage // by index in history
 
 	web       webState
 	signIn    signInWatch
