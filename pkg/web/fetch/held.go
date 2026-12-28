@@ -77,6 +77,7 @@ type Held struct {
 	Frame      bool   // of a frame
 	In         string // the frame that asks, or that it is the document of; see WithFrame
 	Ping       bool   // of sendBeacon, or a report
+	Policy     string // Request.Policy
 	Urgency    int    // of its Priority: 0 is the first
 	Method     string
 	Header     http.Header // as the page gives it to the network
@@ -218,6 +219,7 @@ func (c *chain) begin(r *http.Request, meta reqMeta, urgency int) {
 		Frame:    inFrame(meta.dest),
 		In:       frameOf(r.Context()).id,
 		Ping:     meta.priority == "beacon",
+		Policy:   meta.policy,
 		Document: meta.isTopLevelNav || inFrame(meta.dest) && meta.mode == "navigate",
 	}
 	if c.hop > 0 {

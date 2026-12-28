@@ -277,6 +277,16 @@ func (p *Page) chosenReferrer(u *url.URL, a []any) string {
 	return d.referrerFor(u)
 }
 
+// chosenPolicy is the referrer policy of what a script asks for with a.
+func (p *Page) chosenPolicy(a []any) string {
+	if len(a) > 12 && a[12] != nil {
+		if policy := fmt.Sprint(a[12]); policy != "" {
+			return policy
+		}
+	}
+	return p.docNow().policy
+}
+
 // stopsParser reports whether the parser waits for the script el.
 func stopsParser(el *dom.Node) bool {
 	return !el.HasAttr("async") && !el.HasAttr("defer") && !strings.EqualFold(strings.TrimSpace(el.Get("type")), "module")

@@ -26,6 +26,17 @@ func (p *Page) WatchEngines(fn func(sub *Page, came bool)) (stop func()) {
 	p.engineWatch = append(p.engineWatch, w)
 	var look func(at *Page)
 	look = func(at *Page) {
+		if len(at.framed) > 0 {
+			var l []*dom.Node
+			at.wholeDoc(func(n *dom.Node) {
+				if at.framed[n] != nil {
+					l = append(l, n)
+				}
+			})
+			for _, n := range l {
+				at.showBlank(n)
+			}
+		}
 		for _, n := range at.shownFrames() {
 			f := at.frames[n]
 			if f.engine != nil {

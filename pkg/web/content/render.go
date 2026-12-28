@@ -1786,6 +1786,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		hdr.Set("Accept", accept)
 	}
 	policy := from.policy
+	used := policy
 	var refHdr string
 	if referrerOverride != "" {
 		// External stylesheet url(...) uses the stylesheet's own Referrer-Policy
@@ -1793,6 +1794,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		// <meta name="referrer">.
 		if ru, rerr := url.Parse(referrerOverride); rerr == nil && ru.Scheme != "" {
 			refHdr = fetch.ReferrerForPolicy(referrerPolicyOverride, ru, abs)
+			used = referrerPolicyOverride
 		} else {
 			refHdr = fetch.ReferrerForPolicy(policy, from.doc.url, abs)
 		}
@@ -1815,7 +1817,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		if from.priority == "script_late" || from.priority == "image_early" { // so are they ahead of the parser
 			from.priority = ""
 		}
-		r := fetch.Request{ID: cmp.Or(id, asked), Method: http.MethodGet, URL: abs.String(), Header: hdr, Mode: mode, Dest: dest, Priority: from.priority, By: askedBy(from.by, dest, referrerOverride)}
+		r := fetch.Request{ID: cmp.Or(id, asked), Method: http.MethodGet, URL: abs.String(), Header: hdr, Mode: mode, Dest: dest, Policy: used, Priority: from.priority, By: askedBy(from.by, dest, referrerOverride)}
 		r.Named = func(id string) { meta.Request = id }
 		p.fetcher.TellRefused(p.withTop(ctx), r, rule)
 		if dest == "style" && from.sheetAt.file != "" {
@@ -1835,6 +1837,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		InitiatorOrigin: p.initiator(),
 		Mode:            mode,
 		Dest:            dest,
+		Policy:          used,
 		Priority:        from.priority,
 		Begun:           from.begun,
 		By:              askedBy(from.by, dest, referrerOverride),

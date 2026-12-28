@@ -1,0 +1,203 @@
+== levels
+- info  (index):6 plain 1 null undefined true
+- info  (index):7 an info
+- warning  (index):9 careful {name: 'Corner', open: true, items: Array(2), close: ƒ} talk @ (index):9 (anonymous) @ VM:1
+- error  (index):10 broken: 3 of seven talk @ (index):10 (anonymous) @ VM:1
+- info  (index):11 styled not
+--- verbose,info,warning,error
+- info  (index):6 plain 1 null undefined true
+- info  (index):7 an info
+- verbose  (index):8 a detail
+- warning  (index):9 careful {name: 'Corner', open: true, items: Array(2), close: ƒ} talk @ (index):9 (anonymous) @ VM:1
+- error  (index):10 broken: 3 of seven talk @ (index):10 (anonymous) @ VM:1
+- info  (index):11 styled not
+topAll levelsNo issues0 hidden |  | 
+--- error
+- error  (index):10 broken: 3 of seven talk @ (index):10 (anonymous) @ VM:1
+topErrors onlyNo issues5 hidden |  | 
+--- warning,verbose
+- verbose  (index):8 a detail
+- warning  (index):9 careful {name: 'Corner', open: true, items: Array(2), close: ƒ} talk @ (index):9 (anonymous) @ VM:1
+topCustom levelsNo issues4 hidden |  | 
+--- 
+topHide allNo issues6 hidden |  | 
+== filters
+--- needle
+- info  VM:1 needle in <hay> {needle: 1}
+- info  VM:1 Needle group
+- info . VM:1 inside
+7 hidden
+--- -needle
+- info  (index):6 plain 1 null undefined true
+- info  (index):7 an info
+- warning  (index):9 careful {name: 'Corner', open: true, items: Array(2), close: ƒ} talk @ (index):9 (anonymous) @ VM:1
+- error  (index):10 broken: 3 of seven talk @ (index):10 (anonymous) @ VM:1
+- info  (index):11 styled not
+- info  lib.js:6 from the library
+- info  VM:1 Needle group
+- info . VM:1 inside
+3 hidden
+--- /ca.e/
+- warning  (index):9 careful {name: 'Corner', open: true, items: Array(2), close: ƒ} talk @ (index):9 (anonymous) @ VM:1
+9 hidden
+--- url:lib.js
+- info  lib.js:6 from the library
+9 hidden
+--- -url:lib.js
+- info  (index):6 plain 1 null undefined true
+- info  (index):7 an info
+- warning  (index):9 careful {name: 'Corner', open: true, items: Array(2), close: ƒ} talk @ (index):9 (anonymous) @ VM:1
+- error  (index):10 broken: 3 of seven talk @ (index):10 (anonymous) @ VM:1
+- info  (index):11 styled not
+- info  VM:1 needle in <hay> {needle: 1}
+- info  VM:1 Needle group
+- info . VM:1 inside
+2 hidden
+--- source:network
+10 hidden
+--- needle hay
+- info  VM:1 needle in <hay> {needle: 1}
+9 hidden
+--- "in <hay>"
+10 hidden
+--- context:top
+10 hidden
+--- seven
+- error  (index):10 broken: 3 of seven talk @ (index):10 (anonymous) @ VM:1
+9 hidden
+--- nothing at all
+10 hidden
+--- 
+- info  (index):6 plain 1 null undefined true
+- info  (index):7 an info
+- warning  (index):9 careful {name: 'Corner', open: true, items: Array(2), close: ƒ} talk @ (index):9 (anonymous) @ VM:1
+- error  (index):10 broken: 3 of seven talk @ (index):10 (anonymous) @ VM:1
+- info  (index):11 styled not
+- info  lib.js:6 from the library
+- info  VM:1 needle in <hay> {needle: 1}
+- info  VM:1 Needle group
+- info . VM:1 inside
+1 hidden
+== groups
+- info 3 3(index):4 again
+- info  VM:1 one
+- info . VM:1 in one
+- info . VM:1 two
+- info . VM:1 one again
+- info  VM:1 out
+- info  VM:1 default: 1
+- info  VM:1 k: 1
+- info  VM:1 default: 2
+- info  VM:1 default: 1
+- error  VM:1 Assertion failed: math 5 (anonymous) @ VM:1
+- info  VM:1 t: N ms
+- info  VM:1 t: N ms
+- warning  VM:1 Timer 't' does not exist (anonymous) @ VM:1
+- info  lib.js:5 here trace @ lib.js:5 (anonymous) @ VM:1
+- info  VM:1 p#p.a.b
+- info  VM:1 <p id=​"p" class=​"a b">​Text​</p>​
+- info  VM:1 (index)abc(index)abc01'x'12nullArray(2)
+- info  VM:1 (index)0(index)0r1Object
+- info  VM:1 [1] and Object and 4 1.5 % more
+--- after a click on two
+- info 3 3(index):4 again
+- info  VM:1 one
+- info . VM:1 in one
+- info . VM:1 two
+- info . VM:1 one again
+- info  VM:1 out
+- info  VM:1 default: 1
+- info  VM:1 k: 1
+- info  VM:1 default: 2
+--- not grouped
+- info  (index):4 again
+- info  (index):4 again
+- info  (index):4 again
+- info  VM:1 one
+- info . VM:1 in one
+== objects
+--- shop
+{name: 'Corner', open: true, items: Array(2), close: ƒ}
+close: ƒ close()
+length: 0
+name: "close"
+arguments: (...)
+caller: (...)
+[[FunctionLocation]]: (index):3
+[[Scopes]]: Scopes[1]
+items: Array(2)
+0: {id: 1, tags: Array(2)}
+1: {id: 2}
+length: 2
+[[Prototype]]: Array(0)
+name: "Corner"
+open: true
+total: (...)
+get total: ƒ total()
+[[Prototype]]: Object
+--- [[1, 2], {k: 'v'}]
+(2) [Array(2), {…}]
+0: Array(2)
+0: 1
+1: 2
+length: 2
+[[Prototype]]: Array(0)
+1:
+k: "v"
+[[Prototype]]: Object
+length: 2
+[[Prototype]]: Array(0)
+--- new Map([['a', 1]])
+Map(1) {'a' => 1}
+[[Entries]]
+0: {"a" => 1}
+key: "a"
+value: 1
+size: 1
+[[Prototype]]: Map
+--- document.querySelector('p').classList
+DOMTokenList(2) ['a', 'b', value: 'a b']
+0: "a"
+1: "b"
+length: 2
+value: "a b"
+[[Prototype]]: DOMTokenList
+--- new Proxy({a: 1}, {})
+Proxy(Object) {a: 1}
+[[Handler]]: Object
+[[Prototype]]: Object
+[[Target]]: Object
+a: 1
+[[Prototype]]: Object
+[[IsRevoked]]: false
+--- (function named(a, b) {})
+--- [1n, NaN]
+(2) [1n, NaN]
+0: 1n
+1: NaN
+length: 2
+[[Prototype]]: Array(0)
+== errors
+- error  lib.js:3 Uncaught RangeError: too deep at deep (lib.js:3:9) at deep (lib.js:2:17) at deep (lib.js:2:17) at <anonymous>:1:18 deep @ lib.js:3 deep @ lib.js:2 deep @ lib.js:2 (anonymous) @ VM:1 setTimeout (anonymous) @ VM:1
+- error  VM:1 Uncaught a text (anonymous) @ VM:1 setTimeout (anonymous) @ VM:1
+- error  VM:1 Error: outer at <anonymous>:1:166Caused by: Error: inner at <anonymous>:1:193 (anonymous) @ VM:1 setTimeout (anonymous) @ VM:1
+- info  VM:1 with Error: outer at <anonymous>:1:166Caused by: Error: inner at <anonymous>:1:193
+- error  VM:1 Uncaught (in promise) TypeError: later at <anonymous>:1:65 (anonymous) @ VM:1 setTimeout (anonymous) @ VM:1
+--- open
+- error  lib.js:3 Uncaught RangeError: too deep at deep (lib.js:3:9) at deep (lib.js:2:17) at deep (lib.js:2:17) at <anonymous>:1:18 deep @ lib.js:3 deep @ lib.js:2 deep @ lib.js:2 (anonymous) @ VM:1 setTimeout (anonymous) @ VM:1
+- error  VM:1 Uncaught a text (anonymous) @ VM:1 setTimeout (anonymous) @ VM:1
+- error  VM:1 Error: outer at <anonymous>:1:166Caused by: Error: inner at <anonymous>:1:193 (anonymous) @ VM:1 setTimeout (anonymous) @ VM:1
+- info  VM:1 with Error: outer at <anonymous>:1:166Caused by: Error: inner at <anonymous>:1:193
+- error  VM:1 Uncaught (in promise) TypeError: later at <anonymous>:1:65 (anonymous) @ VM:1 setTimeout (anonymous) @ VM:1
+lib.js:3
+lib.js:3:9
+lib.js:2:17
+lib.js:2:17
+<anonymous>:1:18
+lib.js:3
+lib.js:2
+lib.js:2
+VM:1
+VM:1
+VM:1
+VM:1
