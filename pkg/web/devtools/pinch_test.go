@@ -29,7 +29,7 @@ function said() { const w = l.splice(0); return w.length > 1 && [w[0].slice(1), 
 	is := func(factor, want string) {
 		t.Helper()
 		c.do("Input.synthesizePinchGesture", `{"x":70,"y":150,"scaleFactor":`+factor+`}`)
-		c.calm(1500 * time.Millisecond)
+		c.calm(2500 * time.Millisecond) // those by 0.1 and 9 take more than 2 s
 		if got := strings.Join(c.do("Runtime.evaluate", `{"expression":"visualViewport.scale.toFixed(2)"}`), ""); !strings.Contains(got, `"value":"`+want+`"`) {
 			t.Errorf("by %s the scale is not %s but %s", factor, want, got)
 		}
