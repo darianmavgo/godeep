@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1564 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1565 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1794,6 +1794,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | WebMCP | 2026-12-27 03:52 |  |  | Answers as Chromium 162 does for a page without tools (TestWebMCP); Chromium gives document.modelContext only to pages in an origin trial, and Gomium takes part in none, so there are no tools to list |
 | Workers as targets: shared ones, and how they are let go | 2026-12-27 19:53 | n/a | n/a | A page's tools find and attach the profile's shared workers, which aren't attached by themselves; one client is enough to let a waiting worker go; workerScriptLoaded comes once the script has run, and again when a service worker does; a stopped service worker still answers getTargetInfo; loadNetworkResource works in shared and service workers and minds loaderId; a frame that goes tells of the targets within it first. Tests on local pages on Windows; left: autoAttachRelated, Fetch in a session with the browser, the protocol without session ids. |
 | Workers whose script is on its way, or no good | 2026-12-27 20:44 | n/a | n/a | A dedicated worker is among the targets, without address and title, from the moment that a page makes it; it is attached when an answer for its script comes, also one that can't be run (404, another type), and the page's error event comes once it is let go, as in Chromium 162. Tests on local pages on Windows; full suites not run yet; left: a session with the browser doesn't tell of dedicated workers |
+| address of imported style sheets | 2026-12-28 01:19 | n/a |  | a sheet that a script imports tells its address and its own text; a click goes to text, then floats, then blocks, as painted, so links that float over a later line work, on pages too. Compared with Chromium; its four panel tests of adopted sheets pass. Not on the Mac |
 | animations of a frame that came later start with their start time | 2026-12-28 00:02 | n/a |  | The tools told of a frame's animation as started while it was still pending, with start time 0, if they reached the frame before its first moment; then an update followed. As in Chromium it is now told once, with its start time. This also ends the chance failures of TestAnimationNews. Not run on the Mac yet. |
 | attributes of drawings and shorthands with variables in Styles | 2026-12-27 14:29 | n/a |  | Styles shows the attributes of svg elements that are declarations (fill, x, d, transform) and lang, and what a shorthand with a variable sets as far as it can be read. Compared with Chromium 162 on a recorded page (testdata/drawings.txt) and 399 elements of a large page. Not run on the Mac |
 | console warnings about a wrong srcset | 2026-12-27 18:45 | n/a |  | The console says what is wrong with a srcset and which candidate is dropped, in Chromium 162's words, once for each text. Not run natively. |

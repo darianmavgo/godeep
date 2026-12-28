@@ -460,7 +460,7 @@ func (a *styles) header(o *openSheet) map[string]any {
 	if o.Constructed || o.Importer() != nil {
 		h["loadingFailed"] = false
 	}
-	if o.Constructed || o.Ours || o.Inline && o.Line == 0 && o.Col == 0 {
+	if o.Constructed && !o.Module || o.Ours || o.Inline && o.Line == 0 && o.Col == 0 {
 		h["sourceURL"] = ""
 	}
 	if o.Owner != nil {

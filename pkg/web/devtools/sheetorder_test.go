@@ -51,3 +51,13 @@ func TestSheetsAfterScripts(t *testing.T) {
 		}
 	}
 }
+
+// A style sheet that a script imports says where it is from, and one that it makes doesn't.
+func TestImportedSheet(t *testing.T) {
+	like(t, "importedsheet", map[string]string{
+		"/": `<!DOCTYPE html><div id=a>text</div><script type=module>import s from "./s.css" with { type: "css" };
+const made = new CSSStyleSheet(); made.replaceSync("div { color: red }");
+document.adoptedStyleSheets = [s, made]; document.title = "ready"</script>`,
+		"/s.css": "div { background: url(pic.png) }\n",
+	}, `DOM.enable {}`, `CSS.enable {}`)
+}

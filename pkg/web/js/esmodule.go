@@ -32,8 +32,8 @@ func (h moduleHost) LoadModule(_ context.Context, url, kind string) (string, err
 }
 
 // MakeSheet implements v8.SheetMaker.
-func (h moduleHost) MakeSheet(ctx context.Context, text string) (value.Value, error) {
-	return h.r.internal(ctx, "__cssModule", value.FromString(text))
+func (h moduleHost) MakeSheet(ctx context.Context, text, url string) (value.Value, error) {
+	return h.r.internal(ctx, "__cssModule", value.FromString(text), value.FromString(url))
 }
 
 func (h moduleHost) InitImportMeta(url string, meta *value.Object) {
