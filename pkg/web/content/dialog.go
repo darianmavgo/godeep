@@ -54,7 +54,7 @@ type tabDialogs struct {
 func (p *Page) dialogsOf(opt *Options, u *url.URL) dialogs {
 	d := opt.dialogs // from is of the document around it
 	for _, o := range []string{opt.origin, fetch.Origin(u)} {
-		if strings.HasPrefix(o, "http:") || strings.HasPrefix(o, "https:") {
+		if strings.HasPrefix(o, "http:") || strings.HasPrefix(o, "https:") || strings.HasPrefix(o, "devtools:") {
 			d.from = o
 			break
 		}

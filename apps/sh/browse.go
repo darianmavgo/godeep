@@ -28,6 +28,7 @@ import (
 	"godeep/kernel/vfs"
 	"godeep/kernel/wm"
 	webcookies "godeep/pkg/web/cookies"
+	"godeep/pkg/web/devtools"
 	webfetch "godeep/pkg/web/fetch"
 	"godeep/pkg/web/webrtc"
 )
@@ -147,7 +148,7 @@ func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.
 			OpenLocal: openLocal(env),
 			Automated: env.Driven.since,
 		}
-		f.SetMode(m)
+		f.SetMode(devtools.Flagged(context.Background(), st, m))
 		return f
 	}
 	// All windows of a mode are one browser. One with a log is apart from them,
