@@ -78,7 +78,7 @@ func (iso *Isolate) defineProperties(ctx Ctx, o, props V) error {
 		if err != nil {
 			return err
 		}
-		d, err := ignition.ToDesc(ctx, iso, v)
+		d, err := ignition.ToDescOf(ctx, iso, v, iso.FromHost())
 		if err != nil {
 			return err
 		}
@@ -453,7 +453,7 @@ func (iso *Isolate) installObject() {
 		if err != nil {
 			return V{}, err
 		}
-		d, err := ignition.ToDesc(ctx, iso, arg(a, 2))
+		d, err := ignition.ToDescOf(ctx, iso, arg(a, 2), iso.FromHost())
 		if err != nil {
 			return V{}, err
 		}

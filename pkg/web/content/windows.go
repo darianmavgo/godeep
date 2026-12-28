@@ -496,9 +496,9 @@ const (
 )
 
 // openWindow loads to, or post, in the window with the name, a new one if there
-// is none, and returns its id.
-func (p *Page) openWindow(to, name string, apart bool, from Referral, post *FormSubmission) int {
-	w := p.win
+// is none, and returns its id. features are for the developer tools.
+func (p *Page) openWindow(to, name string, apart bool, features []string, from Referral, post *FormSubmission) int {
+	w, asked := p.win, cmp.Or(name, "_blank")
 	if w == nil || !p.Leads(to) {
 		return noWindow
 	}
@@ -513,9 +513,11 @@ func (p *Page) openWindow(to, name string, apart bool, from Referral, post *Form
 			post.InPlace = p.inPlace()
 			p.leadsAnew()
 			p.PendingPost = post
+			p.tellGoes("formSubmissionPost", post.URL)
 		} else if to != "" {
 			p.leadsAnew()
 			p.PendingNav, p.PendingNavReplace, p.pendingBy = to, p.inPlace(), p.initiatedBy(nil)
+			p.tellGoes("scriptInitiated", to)
 		}
 		return thisWindow
 	case "", "_blank", "_new":
@@ -544,6 +546,7 @@ func (p *Page) openWindow(to, name string, apart bool, from Referral, post *Form
 		}
 	}
 	w.ws.mu.Unlock()
+	p.tellOpens(to, asked, features)
 	if p.noPopups || !p.spend() && !w.ws.AllowPopups && !p.popupsAllowed() {
 		w.ws.ask(WindowAsk{Do: WindowBlocked, Window: w.top(), URL: to, Post: post})
 		p.Console = append(p.Console, ConsoleEntry{Level: "warn", Text: "Blocked a pop-up: " + to})
@@ -647,7 +650,7 @@ func (p *Page) elsewhere(n *dom.Node, target, to string, post *FormSubmission) b
 		if n.Tag != "form" || isJavaScript(to) || p.win == nil || p.win.tab == nil {
 			return false
 		}
-		p.openWindow(to, target, false, p.Referral(to, n), post)
+		p.openWindow(to, target, false, nil, p.Referral(to, n), post)
 		return true
 	}
 	var in *dom.Node
@@ -662,7 +665,11 @@ func (p *Page) elsewhere(n *dom.Node, target, to string, post *FormSubmission) b
 			if post != nil {
 				p.postFrame(in, post)
 			} else {
+				if p.frameWhy = "anchorClick"; n.Tag == "form" {
+					p.frameWhy = "formSubmissionGet"
+				}
 				p.goFrameFrom(in, to, from)
+				p.frameWhy = ""
 			}
 		}
 		if n.Tag == "form" && p.Runtime != nil {
@@ -677,7 +684,11 @@ func (p *Page) elsewhere(n *dom.Node, target, to string, post *FormSubmission) b
 	}
 	rel := strings.ToLower(n.Get("rel"))
 	alone := hasWord(rel, "noopener") || hasWord(rel, "noreferrer") || strings.EqualFold(target, "_blank") && !hasWord(rel, "opener")
-	p.openWindow(to, target, alone, p.Referral(to, n), post)
+	features := windowFeatures("")
+	if alone {
+		features = append(features, "noopener")
+	}
+	p.openWindow(to, target, alone, features, p.Referral(to, n), post)
 	return true
 }
 
@@ -740,7 +751,7 @@ func (p *Page) windowHost(op string, a []any) any {
 		if strings.Contains(strings.ToLower(str(2)), "noreferrer") {
 			from.Referrer = ""
 		}
-		return p.openWindow(str(0), str(1), apart(str(2)), from, nil)
+		return p.openWindow(str(0), str(1), apart(str(2)), windowFeatures(str(2)), from, nil)
 	}
 	if op == "windowLead" {
 		if w.tab == nil || !p.Leads(str(0)) || !p.mayLead(str(0)) {

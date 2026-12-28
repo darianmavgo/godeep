@@ -71,6 +71,9 @@ func (p *Page) from(el *dom.Node) fetchFrom {
 	if f.by != nil && el.Tag == "img" && strings.HasPrefix(strings.TrimSpace(el.Get("src")), "data:") {
 		f.by = p.startedBy(el, true)
 	}
+	if f.by != nil && f.by.Type == "parser" && el.Tag == "style" { // what it imports is asked for once the parser is through with it
+		f.by.Line, f.by.Col = endOf(el)
+	}
 	if f.by != nil && f.by.Type == "parser" && (len(f.csp) > 0 || p.securePage() != nil) {
 		switch el.Tag {
 		case "script":
@@ -272,6 +275,16 @@ func (p *Page) chosenReferrer(u *url.URL, a []any) string {
 		d.url = at
 	}
 	return d.referrerFor(u)
+}
+
+// chosenPolicy is the referrer policy of what a script asks for with a.
+func (p *Page) chosenPolicy(a []any) string {
+	if len(a) > 12 && a[12] != nil {
+		if policy := fmt.Sprint(a[12]); policy != "" {
+			return policy
+		}
+	}
+	return p.docNow().policy
 }
 
 // stopsParser reports whether the parser waits for the script el.

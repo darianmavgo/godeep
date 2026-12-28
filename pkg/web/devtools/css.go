@@ -22,6 +22,7 @@ func init() { Register("CSS", newStyles) }
 
 // styles is the domain CSS of a session.
 type styles struct {
+	unplace  func() // see placeless
 	s        *Session
 	on       bool
 	wanted   bool          // enable was asked for
@@ -82,10 +83,10 @@ func newStyles(s *Session) Part {
 		Page: func(*content.Page) {
 			a.leave()
 			if a.on {
-				a.watch()
+				a.soon()
 			}
 		},
-		Close: func() { a.restore(); a.leave() },
+		Close: func() { a.restore(); a.leave(); a.placeless() },
 	}
 }
 
@@ -158,6 +159,7 @@ func (a *styles) enable(c *Call) (any, error) {
 	on := func() {
 		if !a.on {
 			a.on = true
+			a.unplace = a.s.target.Watch().Styles()
 			a.s.stylesOn.Store(true)
 			a.watch()
 		}
@@ -180,6 +182,14 @@ func (a *styles) enable(c *Call) (any, error) {
 	return nil, nil
 }
 
+// placeless ends that @import rules are looked for (fetch.Watch.Styles).
+func (a *styles) placeless() {
+	if a.unplace != nil {
+		a.unplace()
+		a.unplace = nil
+	}
+}
+
 func (a *styles) disable(*Call) (any, error) {
 	if e := a.s.device; e != nil && e.now.NoLocalFonts {
 		e.now.NoLocalFonts = false
@@ -187,6 +197,7 @@ func (a *styles) disable(*Call) (any, error) {
 	}
 	a.restore()
 	a.leave()
+	a.placeless()
 	a.on, a.wanted = false, false
 	a.s.stylesOn.Store(false)
 	return nil, nil
@@ -241,16 +252,25 @@ func (a *styles) hear(p *content.Page) {
 	}))
 	a.stops = append(a.stops, p.WatchStyled(func() { a.restyled(p) }))
 	a.stops = append(a.stops, p.WatchSheets(func() { // in the middle of finding the styles
-		if a.due {
-			return
+		if a.s.page == tab {
+			a.soon()
 		}
-		a.due = true
-		a.s.target.Do(func(now *content.Page) {
-			if a.due && a.on && now == tab && a.s.page == tab && !a.s.over {
-				a.sync()
-			}
-		})
 	}))
+}
+
+// soon tells of the sheets once what the page does now is done. Chromium too collects the
+// news of sheets until the task ends, so scripts that run in it are told of first.
+func (a *styles) soon() {
+	tab := a.s.page
+	if a.due || tab == nil {
+		return
+	}
+	a.due = true
+	a.s.target.Do(func(now *content.Page) {
+		if a.due && a.on && now == tab && a.s.page == tab && !a.s.over {
+			a.sync()
+		}
+	})
 }
 
 // tellFont tells of a font that has come, or with nil that there are others now.
@@ -451,7 +471,7 @@ func (a *styles) header(o *openSheet) map[string]any {
 	if o.Constructed || o.Importer() != nil {
 		h["loadingFailed"] = false
 	}
-	if o.Constructed || o.Ours || o.Inline && o.Line == 0 && o.Col == 0 {
+	if o.Constructed && !o.Module || o.Ours || o.Inline && o.Line == 0 && o.Col == 0 {
 		h["sourceURL"] = ""
 	}
 	if o.Owner != nil {

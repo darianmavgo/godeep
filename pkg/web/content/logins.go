@@ -573,6 +573,9 @@ func (p *Page) keyLogins(ev KeyInputEvent, res *ClickResult) bool {
 	case "ArrowDown", "ArrowUp", "PageDown", "PageUp":
 		if m.hot == nil {
 			m.hot = layout.Options(m.sel)[0]
+			if layout.Disabled(m.hot) { // a title
+				m.hot = layout.Options(m.sel)[1]
+			}
 			p.boxDirty, p.frameDirty = true, true
 			res.Changed = true
 			return true

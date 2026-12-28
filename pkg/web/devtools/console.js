@@ -6,13 +6,13 @@
   const c = console, clear = c.clear, dir = c.dir, dirxml = c.dirxml, table = c.table, log = c.log, profile = c.profile, profileEnd = c.profileEnd;
   const api = { __proto__: null };
   const add = (name, args, f) => {
-    defineProperty(f, "name", { value: name, configurable: true });
+    defineProperty(f, "name", { __proto__: null, value: name, configurable: true });
     if (args === null) {
       api[name] = f; // one of V8's
       return;
     }
     f.toString = { toString() { return "function " + name + "(" + args + ") { [Command Line API] }"; } }.toString;
-    defineProperty(f, "toString", { enumerable: false });
+    defineProperty(f, "toString", { __proto__: null, enumerable: false });
     api[name] = f;
   };
   add("dir", null, (...a) => dir(...a));
@@ -21,7 +21,7 @@
   add("profileEnd", null, (...a) => profileEnd(...a));
   add("clear", null, () => clear());
   add("table", null, (...a) => table(...a));
-  add("keys", null, (o) => (isObject(o) ? Object.keys(o) : []));
+  add("keys", null, (o) => (isObject(o) ? Object.keys(o).map((k) => (/^(?:0|[1-9]\d{0,9})$/.test(k) && +k < 4294967295 ? +k : k)) : []));
   add("values", null, (o) => (isObject(o) ? Object.keys(o).map((k) => o[k]) : []));
   add("inspect", null, (...a) => { if (a.length) ask("inspect", a[0], isObject(a[1]) && a[1].focus === false); return a[0]; });
   add("copy", null, (...a) => { if (a.length) ask("copy", a[0]); });
@@ -43,7 +43,7 @@
   for (let i = 0; i < 5; i++) add("$" + i, null, () => ask("node", i));
   add("getEventListeners", "node", (...a) => {
     if (!a.length) return undefined;
-    const all = {}, put = (o, k, value) => defineProperty(o, k, { value, writable: true, enumerable: true, configurable: true });
+    const all = {}, put = (o, k, value) => defineProperty(o, k, { __proto__: null, value, writable: true, enumerable: true, configurable: true });
     let last, l;
     ask("listeners", a[0], (type, listener, useCapture, passive, once) => {
       if (type !== last || !l) put(all, last = type, l = []);

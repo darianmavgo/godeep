@@ -1,6 +1,7 @@
 package content
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -111,6 +112,17 @@ func (p *Page) Accessibility() (*AXNode, func(*dom.Node) *AXNode) {
 
 func axString(v any) string { s, _ := v.(string); return s }
 
+// Plain reports whether there is only text, pictures and what holds them in o
+// (AXObject::IsPlainContent).
+func (o *AXNode) Plain() bool {
+	switch cmp.Or(o.aria, o.native) {
+	case "StaticText", "LineBreak", "InlineTextBox", "Canvas", "DocCover", "GraphicsSymbol", "image", "Image", "SvgRoot", "GenericContainer", "None", "none", "group", "Group", "paragraph", "Paragraph", "tooltip", "Tooltip":
+	default:
+		return false
+	}
+	return !slices.ContainsFunc(o.kids, func(k *AXNode) bool { return !k.Plain() })
+}
+
 func (t *axTree) place(b *layout.Box, in *layout.Line) {
 	if b == nil {
 		return
@@ -211,7 +223,7 @@ func (t *axTree) grow(n *dom.Node, up *AXNode) *AXNode {
 			return nil
 		}
 	case dom.TypeText:
-		if up == nil || strings.TrimSpace(n.Text) == "" && !up.shown {
+		if up == nil || strings.TrimSpace(n.Text) == "" && (!up.shown || up.Part != "" && (up.Host.Tag == "select" || up.Host.Tag == "optgroup")) {
 			return nil
 		}
 	default:

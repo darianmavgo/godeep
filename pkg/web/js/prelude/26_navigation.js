@@ -135,7 +135,7 @@
       if (s.state === NONE) s.focused = g.document.activeElement;
       for (const [k, v] of [["focusReset", focusReset], ["scroll", scroll]]) {
         if (v === undefined) continue;
-        if (s[k] !== undefined && s[k] !== v) g.console.warn("The \"" + v + "\" value for intercept()'s " + k + " option will override the previously-passed value of \"" + s[k] + "\".");
+        if (s[k] !== undefined && s[k] !== v) _int.__warn("The \"" + v + "\" value for intercept()'s " + k + " option will override the previously-passed value of \"" + s[k] + "\".");
         s[k] = v;
       }
       s.state = TAKEN;

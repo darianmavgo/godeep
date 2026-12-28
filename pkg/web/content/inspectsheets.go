@@ -24,7 +24,8 @@ type InspectedSheet struct {
 	Gone        []css.Span // the rules in Text that scripts took out
 	Address     string     // where it was loaded from, or the page it is in
 	Inline      bool       // it stands in the document
-	Constructed bool       // a script made it
+	Constructed bool       // a script made it,
+	Module      bool       // by importing it from Address
 	Ours        bool       // AddInspectorSheet did
 	Changed     bool       // scripts work on its rules
 	Disabled    bool
@@ -88,6 +89,9 @@ func (p *Page) InspectSheets() []InspectedSheet {
 				s.Line, s.Col = int(sh.owner.Line), int(sh.owner.Col)
 			}
 		}
+		if sh.module != "" {
+			s.Address, s.Module = sh.module, true
+		}
 		if sh.src != nil && !sh.src.inline {
 			s.Address = sh.src.href
 			if u := cmp.Or(sh.src.url, sh.src.asked); u != nil && !strings.HasPrefix(s.Address, "data:") {
@@ -136,9 +140,13 @@ func (p *Page) sourceOf(sh *sheet) (text string, gone []css.Span) {
 		return sh.source(), nil
 	}
 	if made {
-		p.writeRules(sh.list())
+		rules := sh.list()
+		if sh.came != "" && !sh.touched {
+			rules = (&sheet{text: sh.came}).list()
+		}
+		p.writeRules(rules)
 		var b strings.Builder
-		for _, r := range sh.rules {
+		for _, r := range rules {
 			b.WriteString(p.sheets.wrote[r] + "\n")
 		}
 		return b.String(), nil

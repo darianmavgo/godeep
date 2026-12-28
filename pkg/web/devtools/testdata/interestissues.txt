@@ -1,0 +1,13 @@
+== document.body.append("x")
+InterestForOnPopoverInvoker popovertarget ["id","a" a]
+InterestForOnPopoverInvoker commandfor ["id","b" b]
+== d.setAttribute("popovertarget", "menu")
+InterestForOnPopoverInvoker popovertarget ["id","d" d]
+== p.innerHTML = "<button id=h interestfor=rich popovertarget=menu>h</button>"
+InterestForOnPopoverInvoker popovertarget ["id","h" h]
+== f.setAttribute("command", "show-popover")
+InterestForOnPopoverInvoker commandfor ["id","f" f]
+== plain.innerHTML = "<button>now rich</button>"
+== a.title = "again"
+== e.disabled = false
+InterestForOnPopoverInvoker popovertarget ["id","e" e]

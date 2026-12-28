@@ -38,6 +38,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
@@ -57,6 +58,14 @@ type Target interface {
 	// Watch is what the tab's requests are told to, those for its documents too: the
 	// contexts of all are made with fetch.WithWatch. It is the same one always.
 	Watch() *fetch.Watch
+}
+
+// kind is the type of the target if it is within a tab, such as "worker"; "" is the tab.
+func (s *Session) kind() string {
+	if t, ok := s.target.(interface{ Kind() string }); ok {
+		return t.Kind()
+	}
+	return ""
 }
 
 // Command answers one command. It returns what the protocol calls its result, which
@@ -239,6 +248,9 @@ func undone(field, what string, at int) string {
 }
 
 func kindOf(t reflect.Type) string {
+	if t == reflect.TypeFor[[]byte]() {
+		return "binary"
+	}
 	switch t.Kind() {
 	case reflect.Bool:
 		return "bool"
@@ -307,6 +319,9 @@ type Session struct {
 
 	queueMu sync.Mutex
 	queue   []order
+	then    []func()    // for the end of show: what the page did before that, once its worlds are told
+	arrives func()      // of Page.navigate: answers it, before anything is told of the page
+	waits   *time.Timer // while the queue is for the page that comes; see holds
 	// One connection has the sessions of several targets (see target.go). The first
 	// is root of all; the messages of the others name theirs.
 	root    *Session
@@ -464,6 +479,13 @@ func (s *Session) begin() {
 	})
 }
 
+// held reports whether the target waits for Resume.
+func (s *Session) held() bool {
+	s.root.mu.Lock()
+	defer s.root.mu.Unlock()
+	return s.resume != nil
+}
+
 // Resume lets the target go on, if it was held for the client.
 func (s *Session) Resume() {
 	r := s.root
@@ -525,6 +547,9 @@ func (s *Session) show(p *content.Page) {
 	}
 	s.page = p
 	s.join(p)
+	if s.arrives != nil && p != nil { // without one the page is still to come
+		s.arrives()
+	}
 	// The client forgets the sheets it has at Page.frameNavigated, so that comes first.
 	// Others use the world that Runtime has for the page.
 	l := slices.DeleteFunc(s.domains(), func(n string) bool { return n == "Page" || n == "Runtime" })
@@ -533,8 +558,14 @@ func (s *Session) show(p *content.Page) {
 			s.guard(name, func() { f(p) })
 		}
 	}
+	then := s.then
+	s.then = nil
+	for _, f := range then {
+		f()
+	}
 	if p != nil {
 		s.letGo(math.MaxInt64)
+		s.resumes()
 	}
 }
 

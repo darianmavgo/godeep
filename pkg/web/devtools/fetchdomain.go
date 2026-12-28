@@ -1,6 +1,7 @@
 package devtools
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"golang.org/x/net/http/httpguts"
@@ -29,7 +31,8 @@ import (
 func init() { Register("Fetch", newHolds) }
 
 type paused struct {
-	s *Session
+	s  *Session
+	nr int64 // among the holders
 
 	mu       sync.Mutex
 	on       bool
@@ -65,8 +68,11 @@ type heldAnswer struct {
 	ok, ask        bool
 }
 
+// clients counts those that may hold requests: the last to come is the nearest to the page.
+var clients atomic.Int64
+
 func newHolds(s *Session) Part {
-	h := &paused{s: s, waiting: map[string]*waiting{}}
+	h := &paused{s: s, nr: clients.Add(1), waiting: map[string]*waiting{}}
 	return Part{
 		Direct: Commands{
 			"enable":           h.enable,
@@ -130,9 +136,9 @@ func (h *paused) enable(c *Call) (any, error) {
 	defer h.mu.Unlock()
 	h.on, h.auth, h.patterns = true, in.Auth, list
 	if len(list) == 0 {
-		h.s.target.Watch().Hold(nil)
+		h.s.target.Watch().Hold(h.nr, nil)
 	} else {
-		h.s.target.Watch().Hold(h)
+		h.s.target.Watch().Hold(h.nr, h)
 	}
 	return nil, nil
 }
@@ -142,7 +148,7 @@ func (h *paused) stop() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.on {
-		h.s.target.Watch().Hold(nil)
+		h.s.target.Watch().Hold(h.nr, nil)
 	}
 	h.on, h.patterns = false, nil
 	for id, w := range h.waiting {
@@ -503,7 +509,8 @@ func reasonOf(err error) string {
 // netError is an error by Chromium's name.
 type netError string
 
-func (e netError) Error() string { return "net::" + string(e) }
+func (e netError) Error() string    { return "net::" + string(e) }
+func (e netError) NetError() string { return string(e) }
 
 func (h *paused) fail(c *Call) (any, error) {
 	var in struct {
@@ -628,7 +635,7 @@ func (h *paused) told(r *fetch.Held) map[string]any {
 	}
 	request := map[string]any{
 		"url": addressOf(r.URL), "method": r.Method, "headers": header,
-		"initialPriority": priorityName(r.Urgency), "referrerPolicy": "strict-origin-when-cross-origin",
+		"initialPriority": priorityName(r.Urgency), "referrerPolicy": cmp.Or(r.Policy, "strict-origin-when-cross-origin"),
 	}
 	if f := r.URL.EscapedFragment(); f != "" {
 		request["urlFragment"] = "#" + f

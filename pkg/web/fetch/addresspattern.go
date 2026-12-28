@@ -38,9 +38,25 @@ func NewAddressPattern(s string) (*AddressPattern, error) {
 	if given[inScheme] == nil {
 		return nil, errPattern
 	}
-	p := &AddressPattern{}
-	if p.of[inScheme], err = patternRegexp(*given[inScheme], strings.ToLower, "", ""); err != nil {
+	if tokens, err := patternTokens([]rune(*given[inScheme]), false); err != nil {
 		return nil, err
+	} else {
+		for i, t := range tokens {
+			letter := len(t.is) == 1 && (t.is[0]|32 >= 'a' && t.is[0]|32 <= 'z')
+			if (t.kind == "char" || t.kind == "escaped") && !letter && (i == 0 || len(t.is) != 1 || strings.Trim(t.is, "0123456789+-.") != "") {
+				return nil, errPattern // no address has such a scheme
+			}
+		}
+	}
+	p := &AddressPattern{}
+	wrong := false
+	if p.of[inScheme], err = patternRegexp(*given[inScheme], func(s string) string {
+		wrong = wrong || !schemeText.MatchString(s)
+		return strings.ToLower(s)
+	}, "", ""); err != nil {
+		return nil, err
+	} else if wrong {
+		return nil, errPattern
 	}
 	special := matchesSpecial(p.of[inScheme])
 	for i := inUser; i < parts; i++ {
@@ -88,6 +104,8 @@ func NewAddressPattern(s string) (*AddressPattern, error) {
 	}
 	return p, nil
 }
+
+var schemeText = regexp.MustCompile("^[A-Za-z][A-Za-z0-9+.-]*$")
 
 // escaped is s with what may not be in a part of an address as %XX.
 func escaped(s, not string) string {

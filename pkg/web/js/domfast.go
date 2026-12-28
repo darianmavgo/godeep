@@ -142,6 +142,29 @@ func (d *DOM) sibling(n *dom.Node, by int, element bool) *dom.Node {
 	return nil
 }
 
+// nextOf is the first node after n in tree order whose type is in what, as in the
+// whatToShow of a TreeWalker. It doesn't leave root, if n is in it.
+func (d *DOM) nextOf(n, root *dom.Node, what int) *dom.Node {
+	for {
+		if len(n.Children) > 0 {
+			n = n.Children[0]
+		} else {
+			var next *dom.Node
+			for ; n != nil && n != root; n = n.Parent {
+				if next = d.sibling(n, 1, false); next != nil {
+					break
+				}
+			}
+			if n = next; n == nil {
+				return nil
+			}
+		}
+		if t := nodeType(n); t > 0 && what>>(t-1)&1 != 0 {
+			return n
+		}
+	}
+}
+
 // fast does op on n if it is one of the common ones that only read.
 func (d *DOM) fast(op string, n *dom.Node, a []value.Value) (value.Value, bool) {
 	switch op {
@@ -179,6 +202,10 @@ func (d *DOM) fast(op string, n *dom.Node, a []value.Value) (value.Value, bool) 
 			}
 		}
 		return value.Smi(0), true
+	case "walk": // the next one of some types after n, up to the end of a root
+		if len(a) == 2 && a[0].Kind() == value.KindSmi && a[1].Kind() == value.KindSmi {
+			return d.wrapper(d.nextOf(n, d.Node(int(a[0].Int())), int(a[1].Int()))), true
+		}
 	case "top": // of the tree that n is in
 		for n.Parent != nil {
 			n = n.Parent
@@ -248,14 +275,18 @@ func (d *DOM) fast(op string, n *dom.Node, a []value.Value) (value.Value, bool) 
 		}
 		return value.Null(), true
 	case "classPlain": // what to do and the word: 1 for yes and 2 for a change, or null if the method has to
-		if len(a) != 2 || a[0].Kind() != value.KindString || a[1].Kind() != value.KindString || !d.quiet() || n.Type != dom.TypeElement || d.watcher(n, n, 2) != nil {
+		if len(a) != 2 || a[0].Kind() != value.KindString || a[1].Kind() != value.KindString || !d.quiet() || n.Type != dom.TypeElement {
 			return value.Null(), true
 		}
 		tok := a[1].Str()
 		if tok == "" || strings.ContainsAny(tok, " \t\n\f\r") {
 			return value.Null(), true
 		}
-		yes, changed := d.classOp(n, a[0].Str(), tok)
+		l, cop := d.heard(n, "class"), a[0].Str()
+		if has := l != nil && dom.HasClassWord(n.Get("class"), tok); has && cop == "on" || !has && cop == "off" || cop == "remove" && !n.HasAttr("class") {
+			l = nil // the attribute stays as it is
+		}
+		yes, changed := d.classOp(n, cop, tok)
 		out := int32(0)
 		if yes {
 			out = 1
@@ -263,8 +294,14 @@ func (d *DOM) fast(op string, n *dom.Node, a []value.Value) (value.Value, bool) 
 		if changed {
 			out |= 2
 		}
+		if l != nil {
+			l[1] = value.Smi(out) // in place of the name
+			return value.FromArray(value.NewArray(l, nil)), true
+		}
 		return value.Smi(out), true
-	case "putPlain", "takePlain", "setPlain":
+	case "setPlain", "dropPlain":
+		return d.shortAttr(op, n, a), true
+	case "putPlain", "takePlain":
 		return value.FromBool(d.short(op, n, a)), true
 	case "watched":
 		if len(a) == 1 && a[0].Kind() == value.KindSmi {
