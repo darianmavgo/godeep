@@ -124,6 +124,9 @@ func (p *Page) traceLoad(step string) {
 	if step == "DOMContentLoaded" {
 		p.moments[1] = now
 	}
+	if step == "load" {
+		p.warnUnused()
+	}
 	if p.outer == nil {
 		switch step {
 		case "DOMContentLoaded":

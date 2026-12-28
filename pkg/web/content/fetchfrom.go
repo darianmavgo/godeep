@@ -34,6 +34,7 @@ type fetchFrom struct {
 	csp         fetch.CSPs
 	nonce       string
 	dynamic     bool                         // a script made it, not the parser
+	preload     bool                         // it is a link with rel=preload
 	charset     string                       // the attribute of that name
 	priority    string                       // fetch.Request.Priority
 	begun       time.Time                    // but for pictures, which start a moment later
@@ -102,6 +103,7 @@ func (p *Page) from(el *dom.Node) fetchFrom {
 		f.begun = time.Now()
 	}
 	f.dynamic = el.Tag == "link" // as a preload counts, whoever put it there
+	f.preload = el.Tag == "link" && hasWord(el.Get("rel"), "preload") && !hasWord(el.Get("rel"), "stylesheet")
 	f.nonce = strings.TrimSpace(el.Get("nonce"))
 	f.module = el.Tag == "script" && strings.EqualFold(strings.TrimSpace(el.Get("type")), "module")
 	_, f.cors = el.Attr["crossorigin"]

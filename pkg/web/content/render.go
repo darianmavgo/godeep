@@ -585,6 +585,7 @@ type Page struct {
 	slows                                 *js.Slower          // see slower
 	atHead                                *dom.Node           // the links in the headers of the document
 	readied                               map[string]*readied // by address
+	preloadUse                            preloadUse
 	aheadTurn                             *turn               // of the last link that prefetches
 	parentPostMessage                     func(dataJSON, targetOrigin string)
 	iframeDepth                           int
@@ -1790,10 +1791,12 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		}
 		return nil, meta, against
 	}
+	named := p.preloadUse.ask(wantedFile{abs.String(), dest, mode, credentials}, from.preload)
 	begun, steps := time.Now(), &steps{}
 	ctx = steps.watch(from.turn.wait(ctx))
 	defer from.turn.end()
 	res, err := p.do(ctx, fetch.Request{
+		Named:           named,
 		Method:          http.MethodGet,
 		URL:             abs.String(),
 		Header:          hdr,

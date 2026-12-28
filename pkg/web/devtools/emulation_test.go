@@ -380,3 +380,19 @@ func TestEmulatedScale(t *testing.T) {
 	device("1")
 	c.evals(size, "800,600,1")
 }
+
+// A script that asks for the width gets that of the <meta name="viewport"> that is there
+// by then, though nothing has been laid out since.
+func TestEmulatedMetaNow(t *testing.T) {
+	b := newTab(t, site(t, map[string]string{"/": "<!doctype html><title>t</title><p>text<script></script>"}))
+	c := newTalker(t, b)
+	c.must("Emulation.setDeviceMetricsOverride", `{"width":0,"height":0,"deviceScaleFactor":0,"mobile":true}`)
+	const widths = `[document.documentElement.clientWidth, document.documentElement.offsetWidth, innerWidth].join()`
+	c.evals(widths, "980,980,980")
+	c.asked(`var m = document.createElement("meta"); m.name = "viewport"; m.content = "width=320"; document.head.append(m)`)
+	c.evals(widths, "320,320,320")
+	c.asked(`m.content = "width=500"`)
+	c.evals(widths, "500,500,500")
+	c.asked(`m.remove()`)
+	c.evals(widths, "980,980,980")
+}

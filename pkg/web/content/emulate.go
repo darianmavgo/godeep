@@ -421,6 +421,7 @@ func (p *Page) givenRoom(w, h float64) {
 
 // LayoutWindow is the window that the page is laid out in, if it is an emulated telephone's.
 func (p *Page) LayoutWindow() (w, h float64, ok bool) {
+	p.sizeNow()
 	return p.viewportW, p.viewportH, p.onDevice() && p.emu.Meta
 }
 
