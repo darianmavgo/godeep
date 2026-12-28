@@ -191,7 +191,7 @@ func (st *Style) zoomedText(prop string, used *Used) string {
 	case "mix-blend-mode":
 		return or(st.Blend, "normal")
 	case "isolation":
-		if st.Isolated {
+		if st.Isolate {
 			return "isolate"
 		}
 		return "auto"

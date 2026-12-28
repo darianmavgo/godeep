@@ -13,8 +13,10 @@
   const S = _int.__secret("idb");
   const fail = (name, message) => new DOMException(message, name);
   // op asks Go. Its errors begin with the name of a DOMException.
-  const op = (...a) => {
-    const r = typeof __host === "function" ? __host("idb", ...a) : null;
+  const op = (...a) => answered(typeof __host === "function" ? __host("idb", ...a) : null);
+  // opOf asks for the databases of the bucket that a factory is of, if it is of one.
+  const opOf = (f, ...a) => (f.bucket ? answered(__host("inBucket", f.bucket, "idb", ...a)) : op(...a));
+  const answered = (r) => {
     if (r && typeof r === "object" && !Array.isArray(r) || typeof r === "string" && r[0] === "!") {
       const m = /^!(\w+):([\s\S]*)$/.exec(r);
       throw m ? fail(m[1], m[2]) : fail("UnknownError", String(r).slice(1));
@@ -239,7 +241,7 @@
   // fire reports [not cancelled, no listener has thrown].
   const fire = (target, ev) => {
     const thrown = _int.__thrown;
-    const ok = _int.__dispatchTo(target, ev);
+    const by = target[S]?.by, ok = by ? _int.__comes(by, () => _int.__dispatchTo(target, ev)) : _int.__dispatchTo(target, ev);
     return [ok, _int.__thrown === thrown];
   };
 
@@ -263,7 +265,7 @@
   handlers(IDBRequest.prototype, ["onsuccess", "onerror"]);
   class IDBOpenDBRequest extends IDBRequest {}
   handlers(IDBOpenDBRequest.prototype, ["onblocked", "onupgradeneeded"]);
-  const request = (C, source, tx) => build(C, { source, tx, done: false, result: undefined, error: null });
+  const request = (C, source, tx) => build(C, { source, tx, done: false, result: undefined, error: null, by: _int.__asks("IndexedDB") });
 
   // ---- Transactions ----------------------------------------------------------------
   // state is active, inactive, committing (no more requests) or finished. queue
@@ -574,7 +576,7 @@
     constructor() { illegal(); }
     open(name, version) {
       needs(1, arguments, "'open' on 'IDBFactory'");
-      st(this, IDBFactory);
+      const f = st(this, IDBFactory);
       name = String(name);
       let v = 0;
       if (version !== undefined) {
@@ -582,18 +584,17 @@
         if (!Number.isFinite(v) || v < 0 || v > Number.MAX_SAFE_INTEGER) throw new TypeError("Failed to execute 'open' on 'IDBFactory': Value is outside the 'unsigned long long' value range.");
         if (v === 0) throw new TypeError("Failed to execute 'open' on 'IDBFactory': The version provided must not be 0.");
       }
-      return opening(name, () => op("open", name, v));
+      return opening(name, () => opOf(f, "open", name, v));
     }
     deleteDatabase(name) {
       needs(1, arguments, "'deleteDatabase' on 'IDBFactory'");
-      st(this, IDBFactory);
+      const f = st(this, IDBFactory);
       name = String(name);
-      return opening(name, () => op("delete", name));
+      return opening(name, () => opOf(f, "delete", name));
     }
     databases() {
       try {
-        st(this, IDBFactory);
-        const list = JSON.parse(op("list"));
+        const list = JSON.parse(opOf(st(this, IDBFactory), "list"));
         return new Promise((resolve) => task(() => resolve(list.map(([name, version]) => ({ name, version })))));
       } catch (e) { return Promise.reject(e); }
     }
@@ -963,6 +964,7 @@
     define(g, name, C);
   }
   const factory = build(IDBFactory, {});
+  _int.__bucketDatabases = (bucket) => build(IDBFactory, { bucket }); // for 50_buckets.js
   const get = function indexedDB() { if (this !== undefined && this !== null && this !== g) throw new TypeError("Illegal invocation"); return factory; };
   Object.defineProperty(get, "name", { value: "get indexedDB", configurable: true });
   Object.defineProperty(g, "indexedDB", { get, enumerable: true, configurable: true });

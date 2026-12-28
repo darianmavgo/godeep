@@ -65,18 +65,36 @@ func (p *Page) displayForScripts() any {
 	return []any{d.Screen.W, d.Screen.H, d.Free.X, d.Free.Y, d.Free.W, d.Free.H, d.Window.X, d.Window.Y, d.Window.W, d.Window.H, d.More}
 }
 
-// onScreen is where the point (x, y) of the page's window is on the screen.
+// Place is where the window of p is on the screen, and how large.
+func (p *Page) Place() Area {
+	p.findDisplay()
+	if d := p.display; d.Screen.W > 0 {
+		return d.Window
+	}
+	return Area{W: p.viewportW, H: p.viewportH}
+}
+
+// onScreen is where the mouse at the point (x, y) of the page's window is on the screen.
 func (p *Page) onScreen(x, y float64) (sx, sy float64) {
+	sx, sy = p.fingerOnScreen(x, y)
+	return math.Floor(sx), math.Floor(sy)
+}
+
+// fingerOnScreen is that for a finger, which can be between pixels.
+func (p *Page) fingerOnScreen(x, y float64) (sx, sy float64) {
 	if out := p.shownBy.page; out != nil {
 		if fx, fy, _, _ := out.frameRect(p.shownBy.at); true {
-			return out.onScreen(fx-out.scrollX+x, fy-out.scrollY+y)
+			return out.fingerOnScreen(fx-out.scrollX+x, fy-out.scrollY+y)
 		}
+	}
+	if p.onDevice() && p.emu.fit.scale > 0 { // Chromium counts from what the device shows
+		x, y = (x-p.spot.x)*p.emu.fit.scale, (y-p.spot.y)*p.emu.fit.scale
 	}
 	zoom := 1.0
 	if p.display.Ratio > 0 {
 		zoom = p.PixelRatio() / p.display.Ratio
 	}
-	return p.display.X + math.Floor(x*zoom), p.display.Y + math.Floor(y*zoom)
+	return p.display.X + x*zoom, p.display.Y + y*zoom
 }
 
 // whereFrame is Options.Where for a frame in p. Without a window, p is the whole screen.

@@ -38,7 +38,7 @@
       facts.set(this, { path, dir });
     }
     get kind() { return of(this).dir ? "directory" : "file"; }
-    get name() { return of(this).path.split("/").pop(); }
+    get name() { const { path } = of(this); return /^\/[^/]*$/.test(path) ? "" : path.split("/").pop(); } // a bucket's root has none
     async isSameEntry(other) {
       need(arguments, 1, "isSameEntry' on 'FileSystemHandle");
       const a = of(this), b = facts.get(other);
@@ -125,7 +125,7 @@
       const { path } = of(this), o = facts.get(other);
       if (!o) throw new TypeError("Failed to execute 'resolve' on 'FileSystemDirectoryHandle': parameter 1 is not of type 'FileSystemHandle'.");
       if (o.path === path) return o.dir ? [] : null;
-      if (path && !o.path.startsWith(path + "/")) return null;
+      if (path ? !o.path.startsWith(path + "/") : o.path[0] === "/") return null;
       return o.path.slice(path ? path.length + 1 : 0).split("/");
     }
   }
@@ -291,6 +291,7 @@
     if (origin !== new URL(g.location.href).origin) throw new DOMException("A file handle of another site can't be read.", "DataCloneError");
     return handle(path, dir);
   });
+  _int.__bucketFiles = (name) => { ask("get", "/bucket:" + name, true, true); return handle("/bucket:" + name, true); }; // for 50_buckets.js
   const storage = g.navigator && g.navigator.storage;
   if (storage) {
     const { getDirectory } = { async getDirectory() {

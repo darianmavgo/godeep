@@ -18,6 +18,7 @@ type DebugFrame struct {
 	Call *ignition.CallInfo
 	d    *Debugger
 	info *ignition.DebugInfo
+	wasm *wasmPlace // for a function of a module
 
 	fixed bool // it can't begin again
 }
@@ -30,8 +31,13 @@ func (d *Debugger) Frames() (l []*DebugFrame) {
 	for w.cross(); w.c != nil; w.up() {
 		c, of := w.c, d
 		if w.iso != d.iso { // of another frame, whose scripts have called this one's
-			if of = w.iso.dbg; of == nil {
-				continue
+			if of = w.iso.dbg; of == nil { // it has gone, and runs to its end
+				of = &Debugger{iso: w.iso, scripts: map[*Script]*debugScript{}}
+			}
+		}
+		if in, ok := w.iso.wasmSites(c); ok {
+			for i, x := range w.iso.framesOf(in) {
+				l = append(l, &DebugFrame{Frame: x, Call: c, d: of, wasm: in[i].wasm, fixed: true})
 			}
 		}
 		if ba := codeOf(c); ba != nil && !ba.Internal() {
@@ -56,7 +62,7 @@ func (d *Debugger) frame(c *ignition.CallInfo) *DebugFrame {
 	switch ba := codeOf(c); {
 	case ba.Part:
 		f.Function = "<static_initializer>"
-	case ba.Name == "anonymous" && ba.Src() != nil && ba.Src().Of != nil && f.info != nil && f.info.To == len(ba.Src().Text):
+	case ba.Name == "anonymous" && ba.Src() != nil && ba.Src().Of != nil && ba.Start() <= 1:
 		f.Function = "" // what new Function made
 	}
 	if f.info != nil {
@@ -74,6 +80,9 @@ func (f *DebugFrame) Name() string { return f.Function }
 
 // Start is where the function begins, at its parameters.
 func (f *DebugFrame) Start() Spot {
+	if f.wasm != nil {
+		return Spot{Column: f.wasm.start()}
+	}
 	if f.info == nil {
 		return Spot{f.Line, f.Column}
 	}
@@ -86,6 +95,9 @@ func (f *DebugFrame) Realm() *value.Intrinsics { return f.Script.Realm }
 // This is what the function was called on. It is undefined for an arrow function that
 // doesn't use it.
 func (f *DebugFrame) This() V {
+	if f.wasm != nil {
+		return value.Undefined()
+	}
 	if ba := codeOf(f.Call); ba.IsArrow {
 		if f.info != nil && f.info.Bindless() {
 			return value.Undefined()
@@ -163,7 +175,7 @@ func (f *DebugFrame) SetReturn(v V) bool {
 // CanRestart reports whether the function can begin again.
 func (f *DebugFrame) CanRestart() bool {
 	_, _, ok := f.Call.Frame()
-	return ok && !f.fixed && f.info != nil
+	return ok && !f.fixed && f.wasm == nil && f.info != nil
 }
 
 // FrameScope is a scope that the function sees.
@@ -194,6 +206,9 @@ func (f *DebugFrame) levels() ([]ignition.Level, *value.Env, []V) {
 
 // Scopes are those that the function sees, the innermost first (ScopeIterator).
 func (f *DebugFrame) Scopes(in *Inspector) (l []FrameScope) {
+	if f.wasm != nil {
+		return []FrameScope{{Scope: in.wasmScope(f.wasm.in), f: f}}
+	}
 	regs, env, ok := f.Call.Frame()
 	if !ok || f.info == nil {
 		env = f.Call.Fn.ClosureEnv
@@ -203,9 +218,9 @@ func (f *DebugFrame) Scopes(in *Inspector) (l []FrameScope) {
 	for own := true; i != nil && ok; own = false {
 		var levels []ignition.Level
 		levels, env = i.Levels(pc, env, false)
-		if own && f.AtReturn() {
-			for len(levels) > 1 && !levels[0].Body {
-				levels = levels[1:]
+		if own {
+			if levels = f.left(levels); codeOf(f.Call).Part {
+				levels = inPart(levels)
 			}
 		}
 		for n := range levels {
@@ -224,6 +239,32 @@ func (f *DebugFrame) Scopes(in *Inspector) (l []FrameScope) {
 		l = append(l, FrameScope{Scope: s, f: f})
 	}
 	return l
+}
+
+// inPart are the levels that a static block sees: its own variables are those of a block in
+// the function that makes the static fields.
+func inPart(levels []ignition.Level) []ignition.Level {
+	i := slices.IndexFunc(levels, func(x ignition.Level) bool { return x.Body })
+	if i < 0 {
+		return levels
+	}
+	if j := slices.IndexFunc(levels[i+1:], func(x ignition.Level) bool { return x.Body }); j >= 0 {
+		levels[i+1+j].Local = true
+	}
+	if levels[i].Leaks = true; !slices.ContainsFunc(levels[i].Slots, func(s ignition.Slot) bool { return visible(s.Name) }) {
+		levels = slices.Delete(levels, i, i+1)
+	}
+	return levels
+}
+
+// left are the levels without the blocks that a function has left which returns.
+func (f *DebugFrame) left(levels []ignition.Level) []ignition.Level {
+	if f.AtReturn() {
+		for len(levels) > 1 && !levels[0].Body {
+			levels = levels[1:]
+		}
+	}
+	return levels
 }
 
 // privateNames are the names that begin with # in the classes that the function is in, or
@@ -255,7 +296,7 @@ func (f *DebugFrame) privateNames() (names []string) {
 func (f *DebugFrame) scopeOf(in *Inspector, src *Script, x *ignition.Level, regs []V) (s FrameScope, ok bool) {
 	s = FrameScope{level: x, f: f, Script: src, Placed: true}
 	s.From, s.To = placeAt(src, x.From), placeAt(src, x.To)
-	if !x.Outer {
+	if !x.Outer || x.Local {
 		s.Name = f.Name()
 	} else if x.Named {
 		s.Name = x.Of
@@ -277,6 +318,10 @@ func (f *DebugFrame) scopeOf(in *Inspector, src *Script, x *ignition.Level, regs
 		} else if s.Type = "eval"; x.Outer {
 			s.Type = "closure"
 		}
+	case x.Leaks:
+		s.Type = "block"
+	case x.Local:
+		s.Type = "local"
 	case x.Body && x.Outer:
 		s.Type = "closure"
 	case x.Body:
@@ -384,23 +429,30 @@ var typedThis = &value.ScopeInfo{Names: []string{".this"}, Consts: []uint8{1}, H
 // scope makes the Envs that code sees which runs in place of the function's next
 // instruction, or in one of its scopes, and what writes changed variables back.
 func (f *DebugFrame) scope(in *FrameScope) (env *value.Env, back func()) {
+	if f.wasm != nil {
+		return f.wasm.scope(&Inspector{Isolate: f.d.iso}), func() {}
+	}
 	levels, env, regs := f.levels()
 	switch {
-	case in != nil && in.level == nil:
+	case in == nil:
+		levels = f.left(levels)
+		if f.info != nil && regs != nil {
+			env = f.info.Around(f.Call.PC, env, nil)
+		}
+	case in.level == nil:
 		levels, env = nil, in.env
-	case in != nil && in.level.Outer:
-		if levels = nil; in.f.info == f.info && f.info != nil {
+	case in.level.Outer:
+		if levels = nil; in.Script == f.Script && f.info != nil && !in.level.Top {
 			env = f.info.Around(f.Call.PC, env, in.level)
-		} else if env = in.level.Env; env == nil {
-			env = in.env
+		} else {
+			env = in.level.Rest
 		}
 	case f.info != nil && regs != nil:
-		if env = f.info.Around(f.Call.PC, env, nil); in != nil {
-			if i := slices.IndexFunc(levels, func(x ignition.Level) bool {
-				return x.Kind == in.level.Kind && x.From == in.level.From && x.To == in.level.To
-			}); i > 0 {
-				levels = levels[i:]
-			}
+		env = f.info.Around(f.Call.PC, env, nil)
+		if i := slices.IndexFunc(levels, func(x ignition.Level) bool {
+			return x.Kind == in.level.Kind && x.From == in.level.From && x.To == in.level.To
+		}); i > 0 {
+			levels = levels[i:]
 		}
 	}
 	type shadow struct {

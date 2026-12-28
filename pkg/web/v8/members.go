@@ -63,6 +63,21 @@ func (in *Inspector) interfaceOf(ctx Ctx, at V) string {
 	return d.Value.Str()
 }
 
+// Interface is the one of the host that v is an object of, or "".
+func (in *Inspector) Interface(ctx Ctx, v V) string {
+	for v.Kind() == value.KindObject && !ofPage(v.Obj()) {
+		up, err := ignition.GetProto(ctx, in.Isolate, v)
+		if err != nil || !up.IsObject() {
+			break
+		}
+		if name := in.interfaceOf(ctx, up); in.Members(name) != nil {
+			return name
+		}
+		v = up
+	}
+	return ""
+}
+
 // inherited reports whether an interface that at's inherits from has a member k, and
 // lists it.
 func (in *Inspector) inherited(ctx Ctx, at V, k string) bool {

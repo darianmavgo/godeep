@@ -126,7 +126,10 @@ func (r *scripts) announce(w *world) {
 
 // runApart runs a client's script in the world of that name in p.
 func (r *scripts) runApart(a apart, p *content.Page) error {
-	w, err := r.other(p, a.world)
+	w, err := r.of(p)
+	if a.world != "" {
+		w, err = r.other(p, a.world)
+	}
 	if err != nil {
 		return err
 	}
@@ -146,18 +149,45 @@ func (r *scripts) runApart(a apart, p *content.Page) error {
 	return err
 }
 
+// runNow runs a in the page and its frames.
+func (r *scripts) runNow(a apart) error {
+	err := r.runApart(a, r.s.page)
+	for _, w := range slices.Clone(r.frames) {
+		err = errors.Join(err, r.runApart(a, w.page))
+	}
+	return err
+}
+
+// runMain runs a script of a client in the document whose engine is rt, with the
+// functions of the command line. It reports false if that isn't one of this session's.
+func (r *scripts) runMain(source string, rt any) bool {
+	if r.s.page == nil {
+		return false
+	}
+	if _, err := r.world(); err != nil {
+		return false
+	}
+	for _, w := range r.mains() {
+		if w.page.Runtime == rt {
+			return r.runApart(apart{source, "", true}, w.page) == nil
+		}
+	}
+	return false
+}
+
 // addApart has new documents run a script in a world of its own, and with now the one
 // shown too. It returns what ends that.
 func (r *scripts) addApart(in apart, now bool) (stop func(), err error) {
 	a := &in
 	r.aparts = append(r.aparts, a)
 	if now && r.s.page != nil {
-		err = r.runApart(*a, r.s.page)
-		for _, w := range r.frames {
-			err = errors.Join(err, r.runApart(*a, w.page))
-		}
+		err = r.runNow(*a)
 	}
-	return func() { r.aparts = slices.DeleteFunc(r.aparts, func(b *apart) bool { return a == b }) }, err
+	done := r.s.target.Watch().Scripted()
+	return func() {
+		done()
+		r.aparts = slices.DeleteFunc(r.aparts, func(b *apart) bool { return a == b })
+	}, err
 }
 
 // run runs a script in w. later says that v is a promise of the value.

@@ -1570,6 +1570,7 @@
 
   const credentialsContainer = {};
 
+  const statuses = new Set();
   class PermissionStatus extends EventTarget {
     constructor() { throw new TypeError("Illegal constructor"); }
     get name() { return this._name; }
@@ -1592,15 +1593,28 @@
       if (off) return Promise.reject(new TypeError("Failed to execute 'query' on 'Permissions': " + off + " is not enabled."));
       const st = Object.create(PermissionStatus.prototype);
       define(st, "_name", String(desc.name));
-      define(st, "_state", _int.__insecure ? (String(desc.name) === "storage-access" ? "prompt" : "denied") : String(desc.name) === "storage-access" ? ((host("permissionState", "storage-access") === "denied") ? "denied" : g.self === g.top ? "granted" : host("permissionState", "storage-access") || "prompt") : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone|notifications|clipboard-read|persistent-storage|window-management|local-fonts|idle-detection|keyboard-lock|pointer-lock)$|network/.test(String(desc.name)) ? host("permissionState", String(desc.name)) || "prompt" : "prompt"));
+      define(st, "_state", permissionNow(String(desc.name)));
+      statuses.add(new WeakRef(st));
       return Promise.resolve(st);
     }
   }
+  const permissionNow = (name) => _int.__insecure ? (name === "storage-access" ? "prompt" : "denied") : host("permissionLent", name) || (name === "storage-access" ? ((host("permissionState", "storage-access") === "denied") ? "denied" : g.self === g.top ? "granted" : host("permissionState", "storage-access") || "prompt") : (mode.allowed || {})[name] || (/^(camera|microphone|notifications|clipboard-read|persistent-storage|window-management|local-fonts|idle-detection|keyboard-lock|pointer-lock)$|network/.test(name) ? host("permissionState", name) || "prompt" : "prompt"));
   // What the network is like: whether there is one, its type, round trip and speed. The
   // developer tools may have pages told something else.
   const networkNow = () => host("network") || [true, mode.network.effective_type, +mode.network.rtt, +mode.network.downlink];
   let permAskID = 0;
   const permAsks = new Map();
+  // What clients of the developer tools lend has changed.
+  define(_int, "__permissionsChanged", () => {
+    for (const r of statuses) {
+      const st = r.deref();
+      if (!st) { statuses.delete(r); continue; }
+      const now = permissionNow(st._name);
+      if (now === st._state) continue;
+      define(st, "_state", now);
+      _int.__dispatchTo(st, new Event("change"));
+    }
+  });
   define(_int, "__permissionAsked", (id, state) => {
     const resolve = permAsks.get(id);
     if (!resolve) return;
@@ -1689,7 +1703,7 @@
       const d = usage("estimate");
       let n = 0;
       for (const k in d) n += d[k];
-      return { quota: host("storageQuota") ?? (mode.quota || 0) + n, usage: n, usageDetails: d };
+      return { quota: (mode.quota || 0) + n, usage: n, usageDetails: d };
     }
     async persisted() { usage("persisted"); return host("permissionState", "persistent-storage") === "granted"; }
     async persist() { usage("persist"); return (await askPermission("persistent-storage")) === "granted"; }
@@ -4495,12 +4509,27 @@
       __dirtyCanvases.delete(this);
       if (!this._fb || !this._gid) return;
       const w = this._fbW, h = this._fbH, row = w * 4;
+      if (g.location?.protocol === "devtools:") { this._say(w, h); return; }
       const topDown = new Uint8Array(this._fb.length);
       for (let y = 0; y < h; y++) {
         topDown.set(this._fb.subarray((h - 1 - y) * row, (h - y) * row), y * row);
       }
       c2d("put", this._gid, 0, 0, w, h, bytesToB64Chunked(topDown), 0, 0, w, h);
       if (this._id) host("canvasSync", this._id, this._gid);
+    }
+    // _say has the 3D view of the Layers panel say that it isn't there: the shaders that
+    // draw it don't run (docs/ideas/WebGL.md).
+    _say(w, h) {
+      const c = document.createElement("canvas"), k = g.devicePixelRatio || 1;
+      c.width = w; c.height = h;
+      const t = new CanvasRenderingContext2D(c);
+      t.fillStyle = g.getComputedStyle(this._canvas).color;
+      t.font = 12 * k + "px system-ui, sans-serif";
+      t.textAlign = "center";
+      t.fillText("The 3D view isn't available in Gomium yet.", w / 2, h / 2);
+      t._flush();
+      this._note = t; // its bitmap is what the canvas shows
+      if (this._id) host("canvasSync", this._id, t._gid);
     }
     _encode(type, quality) {
       this._ensureFB();
@@ -4628,6 +4657,7 @@
     }
     _rasterize(mode, indices) {
       if (!indices || indices.length === 0) return;
+      if (g.location?.protocol === "devtools:") { this._ensureFB(); this._markDirty(); return; } // see _say
       const [posA, colA] = this._resolveDrawAttribs();
       if (!posA) return;
       const [w, h] = this._ensureFB();
@@ -5311,8 +5341,11 @@
     if (!r.ok) throw fail("HTTP status code is not ok");
     if ((r.headers.get("content-type") || "").toLowerCase() !== "application/wasm") throw fail("Incorrect response MIME type. Expected 'application/wasm'.");
     if (r.bodyUsed || r.body && r.body.locked) throw fail("Cannot compile WebAssembly.Module from an already read Response");
-    return r.arrayBuffer();
+    const b = await r.arrayBuffer();
+    wasmModule("from", r.url);
+    return b;
   };
+  const wasmModule = g.__wasmModule;
   const { compile, instantiate } = g.WebAssembly;
   Object.assign(g.WebAssembly, {
     compileStreaming(source) { return streamed("compile", source).then((b) => compile(b)); },
@@ -5493,7 +5526,7 @@
       ...(mode.gpc ? { globalPrivacyControl: !!mode.gpcOn } : {}),
       userActivation: { get hasBeenActive() { return !!host("windowActive").ever; }, get isActive() { return !!host("windowActive").now; } },
       wakeLock: new WakeLock(wakeLockSecret),
-      geolocation: { getCurrentPosition(ok, err) { _int.__place("Geolocation.getCurrentPosition"); if (device?.place && !_int.__insecure) tellPlace(ok, err); else if (err) err({ code: 1, message: _int.__insecure ? "Only secure origins are allowed (see: https://goo.gl/Y0ZkNV)." : "User denied Geolocation", PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 }); }, watchPosition(ok, err) { _int.__place("Geolocation.watchPosition"); if (!device?.place || _int.__insecure) return 0; watches.set(++watched, [ok, err]); tellPlace(ok, err); return watched; }, clearWatch(id) { watches.delete(id); } },
+      geolocation: { getCurrentPosition(ok, err) { _int.__place("Geolocation.getCurrentPosition"); if (device?.place && !_int.__insecure && host("permissionLent", "geolocation") !== "denied") tellPlace(ok, err); else if (err) err({ code: 1, message: _int.__insecure ? "Only secure origins are allowed (see: https://goo.gl/Y0ZkNV)." : "User denied Geolocation", PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 }); }, watchPosition(ok, err) { _int.__place("Geolocation.watchPosition"); if (!device?.place || _int.__insecure) return 0; watches.set(++watched, [ok, err]); tellPlace(ok, err); return watched; }, clearWatch(id) { watches.delete(id); } },
       mediaCapabilities: { decodingInfo() { return Promise.resolve({ supported: true, smooth: true, powerEfficient: true }); }, encodingInfo() { return Promise.resolve({ supported: true, smooth: true, powerEfficient: true }); } },
       mediaSession: { metadata: null, playbackState: "none", setActionHandler() {}, setPositionState() {} },
       scheduling: { isInputPending() { return false; } },
@@ -5517,7 +5550,7 @@
       login: { setStatus() { return Promise.resolve(); } },
       managed: Object.assign(new EventTarget(), { getManagedConfiguration() { return Promise.resolve({}); } }),
       presentation: { defaultRequest: null, receiver: null },
-      storageBuckets: { open() { return Promise.reject(new DOMException("Not supported", "NotSupportedError")); }, keys() { return Promise.resolve([]); }, delete() { return Promise.resolve(); } },
+      storageBuckets: _int.__buckets = {}, // 50_buckets.js
       windowControlsOverlay: Object.assign(new EventTarget(), { visible: false, getTitlebarAreaRect() { return new DOMRect(); }, ongeometrychange: null }),
       webkitPersistentStorage: { queryUsageAndQuota(cb) { if (cb) cb(0, 0); }, requestQuota(_n, cb) { if (cb) cb(0); } },
       webkitTemporaryStorage: { queryUsageAndQuota(cb) { if (cb) cb(0, 0); }, requestQuota(_n, cb) { if (cb) cb(0); } },

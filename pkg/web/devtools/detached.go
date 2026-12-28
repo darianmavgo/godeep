@@ -23,6 +23,9 @@ func (d *tree) detached(*Call) (any, error) {
 	}
 	t.loose, t.listed = without(t.loose), nil
 	runtime.GC()
+	if t.s.page != nil {
+		t.Page(t.s.page.Doc) // for t.pages
+	}
 	of := map[*dom.Node]*info{}
 	for _, doc := range t.documents() {
 		p := t.pages[doc]

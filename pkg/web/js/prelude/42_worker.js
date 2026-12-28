@@ -123,7 +123,7 @@
       if (Array.isArray(x)) {
         if (only && seen.size === 1) return undefined;
         const keys = Object.keys(x);
-        if (keys.length !== x.length) return ["a", x.length, names(x, keys)];
+        if (keys.length !== x.length || x.length && keys[x.length - 1] !== String(x.length - 1)) return ["a", x.length, names(x, keys)];
         const out = new Array(x.length);
         for (let i = 0; i < out.length; i++) out[i] = walk(x[i]);
         return ["A", out];
@@ -451,7 +451,7 @@
       const m = sent(what, message, transfer, s.id > 0, this);
       if (s.gone) return;
       if (s.id) host("port", "post", s.id, m);
-      else if (s.peer) enqueue(s.peer, m);
+      else if (s.peer) enqueue(s.peer, m, _int.__sends("postMessage"));
     }
     start() {
       const s = state(this);
@@ -476,10 +476,12 @@
     return s;
   };
   const newPort = () => { building = true; try { return new MessagePort(); } finally { building = false; } };
-  const enqueue = (s, m) => { s.q.push(m); if (s.open) task(() => flush(s)); };
+  const askers = new WeakMap(); // what led to a message, while that is wanted
+  const enqueue = (s, m, by) => { s.q.push(m); if (by && typeof m === "object") askers.set(m, by); if (s.open) task(() => flush(s)); };
   const flush = (s) => {
     if (s.gone || !s.open || !s.q.length) return;
-    _int.__dispatchTo(s.port, eventOf(s.q.shift(), { origin: "" }));
+    const m = s.q.shift(), by = typeof m === "object" ? askers.get(m) : null;
+    _int.__comes(by, () => _int.__dispatchTo(s.port, eventOf(m, { origin: "" })));
   };
   // leave sends a port away from this runtime and gives its id.
   const leave = (p) => {
@@ -675,7 +677,7 @@
     "Lock LockManager MediaCapabilities MediaSource MediaSourceHandle MessageChannel MessageEvent MessagePort NetworkInformation Notification OffscreenCanvas OffscreenCanvasRenderingContext2D Path2D " +
     "Performance PerformanceEntry PerformanceMark PerformanceMeasure PerformanceObserver PerformanceObserverEntryList PerformanceResourceTiming PerformanceServerTiming Permissions PermissionStatus ProgressEvent PromiseRejectionEvent QuotaExceededError " +
     "ReadableByteStreamController ReadableStream ReadableStreamBYOBReader ReadableStreamBYOBRequest ReadableStreamDefaultController ReadableStreamDefaultReader ReportBody ReportingObserver Request Response " +
-    "Scheduler SecurityPolicyViolationEvent NavigationPreloadManager ServiceWorker ServiceWorkerContainer ServiceWorkerRegistration SourceBuffer SourceBufferList StorageManager SubtleCrypto TaskController TaskPriorityChangeEvent TaskSignal TextDecoder TextDecoderStream TextEncoder TextEncoderStream TextMetrics " +
+    "Scheduler SecurityPolicyViolationEvent NavigationPreloadManager ServiceWorker ServiceWorkerContainer ServiceWorkerRegistration SourceBuffer SourceBufferList StorageBucket StorageBucketManager StorageManager SubtleCrypto TaskController TaskPriorityChangeEvent TaskSignal TextDecoder TextDecoderStream TextEncoder TextEncoderStream TextMetrics " +
     "TransformStream TransformStreamDefaultController TrustedHTML TrustedScript TrustedScriptURL TrustedTypePolicy TrustedTypePolicyFactory URL URLPattern URLSearchParams UserActivation VideoColorSpace VideoDecoder VideoEncoder VideoFrame EncodedVideoChunk EncodedAudioChunk AudioData AudioDecoder AudioEncoder " +
     "WebAssembly WebGL2RenderingContext WebGLRenderingContext WebSocket WebTransport Worker WritableStream WritableStreamDefaultController WritableStreamDefaultWriter " +
     "XMLHttpRequest XMLHttpRequestEventTarget XMLHttpRequestUpload Intl").split(" "));
@@ -683,7 +685,7 @@
   const notInService = new Set("XMLHttpRequest XMLHttpRequestEventTarget XMLHttpRequestUpload Worker SharedWorker ServiceWorkerContainer FileSystemSyncAccessHandle MediaSource MediaSourceHandle SourceBuffer SourceBufferList Notification requestAnimationFrame cancelAnimationFrame".split(" "));
   // What is only in dedicated ones.
   const onlyDedicated = new Set(["MediaSource", "MediaSourceHandle", "SourceBuffer", "SourceBufferList"]);
-  const inNavigator = ["appCodeName", "appName", "appVersion", "platform", "product", "userAgent", "userAgentData", "language", "languages", "onLine", "hardwareConcurrency", "deviceMemory", "locks", "storage", "mediaCapabilities", "permissions", "connection", "gpu"];
+  const inNavigator = ["appCodeName", "appName", "appVersion", "platform", "product", "userAgent", "userAgentData", "language", "languages", "onLine", "hardwareConcurrency", "deviceMemory", "locks", "storage", "storageBuckets", "mediaCapabilities", "permissions", "connection", "gpu"];
   // What an AudioWorklet has besides the language.
   const inWorklets = new Set("ByteLengthQueuingStrategy CountQueuingStrategy Event EventTarget MessageEvent MessagePort QuotaExceededError ReadableByteStreamController ReadableStream ReadableStreamBYOBReader ReadableStreamBYOBRequest ReadableStreamDefaultController ReadableStreamDefaultReader TransformStream TransformStreamDefaultController UserActivation WebAssembly WritableStream WritableStreamDefaultController WritableStreamDefaultWriter console".split(" "));
   const illegalClass = (n, parent) => {
@@ -734,6 +736,7 @@
     }
     Reflect.deleteProperty(g, Symbol.toStringTag);
     for (const k of ["timing", "navigation", "memory", "eventCounts", "interactionCount"]) delete g.Performance.prototype[k];
+    for (const C of [g.StorageManager, g.StorageBucket]) if (C) delete C.prototype.persist; // which only windows have
     const WorkerGlobalScope = illegal("WorkerGlobalScope", EventTarget), Scope = illegal(Kind, WorkerGlobalScope);
     const WorkerLocation = illegal("WorkerLocation"), WorkerNavigator = illegal("WorkerNavigator");
     for (const [n, C] of Object.entries({ WorkerGlobalScope, [Kind]: Scope, WorkerLocation, WorkerNavigator })) define(g, n, C);
