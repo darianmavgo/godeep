@@ -59,9 +59,23 @@ type sourceSel struct {
 type SourceProp struct {
 	Name, Value string // as written; Value has the !important
 	Important   bool
-	Off         bool // it is commented out
-	OK          bool // the property exists and takes the value
-	At          Span // with the semicolon, or the comment's marks
+	Off         bool   // it is commented out
+	OK          bool   // the property exists and takes the value
+	At          Span   // with the semicolon, or the comment's marks
+	Meant       string // the value in quirks mode, if that is another
+}
+
+// Quirks reads the declarations of l as in quirks mode.
+func Quirks(l []SourceProp) {
+	for i, p := range l {
+		if v := QuirkyValue(strings.ToLower(p.Name), p.Value); !p.Off && v != p.Value {
+			val := v
+			if p.Important {
+				val = strings.TrimSpace(v[:strings.LastIndexByte(v, '!')])
+			}
+			l[i].Meant, l[i].OK = v, Supports == nil || Supports("("+p.Name+": "+val+")")
+		}
+	}
 }
 
 // NewSource reads a sheet that is in others, as in NewBlockIn. scope is the shadow
@@ -75,7 +89,7 @@ func NewSource(text string, origin Origin, in []Around, scope *dom.Node) *Source
 		k.Up = nil
 	}
 	s.Rules = top.Rules
-	var base Rule
+	base := Rule{ruleText: &ruleText{}}
 	for i := len(in) - 1; i >= 0; i-- {
 		base = base.within(in[i].Media, in[i].Layer)
 	}
@@ -105,6 +119,10 @@ func walkRules(l []*SourceRule, fn func(*SourceRule)) {
 
 // within is r in a media query and a layer, where they aren't "".
 func (r Rule) within(media, layer string) Rule {
+	if media == "" && layer == "" {
+		return r
+	}
+	r = r.own()
 	if layer != "" {
 		if r.Layer != "" {
 			layer += "." + r.Layer
@@ -124,6 +142,7 @@ func (r Rule) within(media, layer string) Rule {
 // it and p the rule.
 func (r *SourceRule) settle(in Rule, p *parents) {
 	head := strings.TrimSpace(stripComments(r.Head.Of(r.Sheet.Text)))
+	in = in.own()
 	in.Origin = r.Sheet.Origin
 	switch r.Kind {
 	case "style":
@@ -210,6 +229,7 @@ func (r *SourceRule) settle(in Rule, p *parents) {
 
 func (r *SourceRule) take(in Rule, p *parents, of int) {
 	for i, sel := range p.sels {
+		in = in.own()
 		in.Sel, in.Spec = sel, p.spec[i]
 		r.sels = append(r.sels, sourceSel{in, of})
 	}

@@ -353,7 +353,7 @@ func NewBlockIn(text string, origin Origin, in []Around) *Block {
 						r.Layer = a.Layer
 					}
 				}
-				b.rules = append([]Rule{{Origin: origin, Layer: a.Layer}}, b.rules...)
+				b.rules = append([]Rule{{ruleText: &ruleText{Layer: a.Layer}, Origin: origin}}, b.rules...)
 			})
 			b.Text = "@layer " + a.Layer + " {" + b.Text + "\n}"
 		}

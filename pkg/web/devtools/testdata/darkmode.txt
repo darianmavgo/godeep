@@ -1,0 +1,501 @@
+before, page: 255 255 255
+before, white background: 255 255 255
+before, grey background: 204 204 204
+before, light grey: 216 216 216
+before, dark background: 51 51 51
+before, yellow: 255 255 0
+before, pale blue: 204 221 238
+before, blue: 0 0 255
+before, beige: 245 245 220
+before, half white: 255 255 255
+before, almost white: 248 248 248
+before, black text: 0 0 0
+before, grey text: 102 102 102
+before, light text: 170 170 170
+before, blue text: 0 0 238
+before, red text: 204 0 0
+before, green text: 0 102 0
+before, plain text: 0 0 0
+before, filled text: 17 34 51
+before, text on white: 34 34 34
+before, text on black: 255 255 255
+before, black border: 0 0 0
+before, grey border: 204 204 204
+before, white border: 255 255 255
+before, blue border: 0 0 192
+before, red border: 170 0 0
+before, border on white: 221 221 221
+before, border on grey: 17 17 17
+before, pale border: 255 224 176
+before, outline: 238 238 238
+before, dark outline: 34 34 34
+before, shadow: 255 255 255
+before, dark shadow: 17 17 17
+before, gradient: 255 255 255
+before, dark gradient: 16 16 16
+before, two colors: 51 102 204
+before, light only: 255 255 255
+before, text of light only: 0 0 0
+before, light: 255 255 255
+before, dark scheme: 255 255 255
+before, both: 255 255 255
+before, both, text: 0 0 0
+before, light-dark(): 255 255 255
+before, canvas color: 255 255 255
+before, list: 0 0 128
+before, svg: 34 34 34
+before, svg current: 68 0 0
+before, light svg: 238 238 238
+before, large svg: 34 34 34
+before, black icon: 0 0 0
+before, grey icon: 60 60 60
+before, white icon: 255 255 255
+before, red icon: 200 0 0
+before, navy icon: 30 34 48
+before, paper: 250 250 250
+before, photo: 128 128 0
+before, greys: 128 128 128
+before, few colors: 148 148 110
+before, large picture: 0 0 0
+before, line: 40 40 40
+before, large icon: 255 255 255
+before, icon behind: 0 0 0
+before, icons behind: 0 0 0
+before, svg picture: 17 17 17
+before, button: 255 255 255
+before, own button: 239 239 239
+before, field: 255 255 255
+before, check box: 255 255 255
+before, table: 0 0 0
+before, rule: 255 255 255
+before, line below: 255 255 255
+{"enabled":true} {}
+on, page: 18 18 18
+on, white background: 18 18 18
+on, grey background: 204 204 204
+on, light grey: 56 56 56
+on, dark background: 51 51 51
+on, yellow: 45 36 0
+on, pale blue: 41 56 70
+on, blue: 0 0 255
+on, beige: 36 37 18
+on, half white: 18 18 18
+on, almost white: 32 32 32
+on, black text: 255 255 255
+on, grey text: 162 162 162
+on, light text: 170 170 170
+on, blue text: 229 161 255
+on, red text: 255 96 53
+on, green text: 117 198 96
+on, plain text: 255 255 255
+on, filled text: 232 250 255
+on, text on white: 246 246 246
+on, text on black: 255 255 255
+on, black border: 87 87 87
+on, grey border: 120 120 120
+on, white border: 87 87 87
+on, blue border: 85 63 87
+on, red border: 171 87 59
+on, border on white: 53 53 53
+on, border on grey: 255 255 255
+on, pale border: 87 76 60
+on, outline: 40 40 40
+on, dark outline: 34 34 34
+on, shadow: 18 18 18
+on, dark shadow: 17 17 17
+on, gradient: 17 17 17
+on, dark gradient: 16 16 16
+on, two colors: 51 102 204
+on, light only: 255 255 255
+on, text of light only: 0 0 0
+on, light: 18 18 18
+on, dark scheme: 18 18 18
+on, both: 18 18 18
+on, both, text: 255 255 255
+on, light-dark(): 51 68 85
+on, canvas color: 18 18 18
+on, list: 255 225 255
+on, svg: 246 246 246
+on, svg current: 255 228 219
+on, light svg: 238 238 238
+on, large svg: 34 34 34
+on, black icon: 255 255 255
+on, grey icon: 250 250 250
+on, white icon: 255 255 255
+on, red icon: 200 0 0
+on, navy icon: 252 252 254
+on, paper: 59 59 59
+on, photo: 128 128 0
+on, greys: 128 128 128
+on, few colors: 148 148 110
+on, large picture: 0 0 0
+on, line: 253 253 253
+on, large icon: 18 18 18
+on, icon behind: 255 255 255
+on, icons behind: 255 255 255
+on, svg picture: 255 255 255
+on, button: 18 18 18
+on, own button: 107 107 107
+on, field: 59 59 59
+on, check box: 59 59 59
+on, table: 87 87 87
+on, rule: 18 18 18
+on, line below: 18 18 18
+prefers dark, page: 18 18 18
+prefers dark, white background: 18 18 18
+prefers dark, grey background: 204 204 204
+prefers dark, light grey: 56 56 56
+prefers dark, dark background: 51 51 51
+prefers dark, yellow: 45 36 0
+prefers dark, pale blue: 41 56 70
+prefers dark, blue: 0 0 255
+prefers dark, beige: 36 37 18
+prefers dark, half white: 18 18 18
+prefers dark, almost white: 32 32 32
+prefers dark, black text: 255 255 255
+prefers dark, grey text: 162 162 162
+prefers dark, light text: 170 170 170
+prefers dark, blue text: 229 161 255
+prefers dark, red text: 255 96 53
+prefers dark, green text: 117 198 96
+prefers dark, plain text: 255 255 255
+prefers dark, filled text: 232 250 255
+prefers dark, text on white: 246 246 246
+prefers dark, text on black: 255 255 255
+prefers dark, black border: 87 87 87
+prefers dark, grey border: 120 120 120
+prefers dark, white border: 87 87 87
+prefers dark, blue border: 85 63 87
+prefers dark, red border: 171 87 59
+prefers dark, border on white: 53 53 53
+prefers dark, border on grey: 255 255 255
+prefers dark, pale border: 87 76 60
+prefers dark, outline: 40 40 40
+prefers dark, dark outline: 34 34 34
+prefers dark, shadow: 18 18 18
+prefers dark, dark shadow: 17 17 17
+prefers dark, gradient: 17 17 17
+prefers dark, dark gradient: 16 16 16
+prefers dark, two colors: 51 102 204
+prefers dark, light only: 255 255 255
+prefers dark, text of light only: 0 0 0
+prefers dark, light: 18 18 18
+prefers dark, dark scheme: 255 255 255
+prefers dark, both: 255 255 255
+prefers dark, both, text: 0 0 0
+prefers dark, light-dark(): 51 68 85
+prefers dark, canvas color: 18 18 18
+prefers dark, list: 255 225 255
+prefers dark, svg: 246 246 246
+prefers dark, svg current: 255 228 219
+prefers dark, light svg: 238 238 238
+prefers dark, large svg: 34 34 34
+prefers dark, black icon: 255 255 255
+prefers dark, grey icon: 250 250 250
+prefers dark, white icon: 255 255 255
+prefers dark, red icon: 200 0 0
+prefers dark, navy icon: 252 252 254
+prefers dark, paper: 59 59 59
+prefers dark, photo: 128 128 0
+prefers dark, greys: 128 128 128
+prefers dark, few colors: 148 148 110
+prefers dark, large picture: 0 0 0
+prefers dark, line: 253 253 253
+prefers dark, large icon: 18 18 18
+prefers dark, icon behind: 255 255 255
+prefers dark, icons behind: 255 255 255
+prefers dark, svg picture: 255 255 255
+prefers dark, button: 18 18 18
+prefers dark, own button: 107 107 107
+prefers dark, field: 59 59 59
+prefers dark, check box: 59 59 59
+prefers dark, table: 87 87 87
+prefers dark, rule: 18 18 18
+prefers dark, line below: 18 18 18
+changed, page: 18 18 18
+changed, white background: 40 40 40
+changed, grey background: 204 204 204
+changed, light grey: 56 56 56
+changed, dark background: 51 51 51
+changed, yellow: 45 36 0
+changed, pale blue: 41 56 70
+changed, blue: 0 0 255
+changed, beige: 36 37 18
+changed, half white: 18 18 18
+changed, almost white: 32 32 32
+changed, black text: 255 255 255
+changed, grey text: 162 162 162
+changed, light text: 170 170 170
+changed, blue text: 229 161 255
+changed, red text: 255 96 53
+changed, green text: 117 198 96
+changed, plain text: 255 255 255
+changed, filled text: 232 250 255
+changed, text on white: 246 246 246
+changed, text on black: 255 255 255
+changed, black border: 87 87 87
+changed, grey border: 120 120 120
+changed, white border: 87 87 87
+changed, blue border: 85 63 87
+changed, red border: 171 87 59
+changed, border on white: 53 53 53
+changed, border on grey: 255 255 255
+changed, pale border: 87 76 60
+changed, outline: 40 40 40
+changed, dark outline: 34 34 34
+changed, shadow: 18 18 18
+changed, dark shadow: 17 17 17
+changed, gradient: 17 17 17
+changed, dark gradient: 16 16 16
+changed, two colors: 51 102 204
+changed, light only: 255 255 255
+changed, text of light only: 0 0 0
+changed, light: 18 18 18
+changed, dark scheme: 18 18 18
+changed, both: 18 18 18
+changed, both, text: 255 255 255
+changed, light-dark(): 51 68 85
+changed, canvas color: 18 18 18
+changed, list: 255 225 255
+changed, svg: 246 246 246
+changed, svg current: 255 228 219
+changed, light svg: 238 238 238
+changed, large svg: 34 34 34
+changed, black icon: 255 255 255
+changed, grey icon: 250 250 250
+changed, white icon: 255 255 255
+changed, red icon: 200 0 0
+changed, navy icon: 252 252 254
+changed, paper: 59 59 59
+changed, photo: 128 128 0
+changed, greys: 128 128 128
+changed, few colors: 148 148 110
+changed, large picture: 0 0 0
+changed, line: 253 253 253
+changed, large icon: 18 18 18
+changed, icon behind: 255 255 255
+changed, icons behind: 255 255 255
+changed, svg picture: 255 255 255
+changed, button: 18 18 18
+changed, own button: 107 107 107
+changed, field: 59 59 59
+changed, check box: 59 59 59
+changed, table: 87 87 87
+changed, rule: 18 18 18
+changed, line below: 18 18 18
+only light, page: 255 255 255
+only light, white background: 238 238 238
+only light, grey background: 204 204 204
+only light, light grey: 216 216 216
+only light, dark background: 51 51 51
+only light, yellow: 255 255 0
+only light, pale blue: 204 221 238
+only light, blue: 0 0 255
+only light, beige: 245 245 220
+only light, half white: 255 255 255
+only light, almost white: 248 248 248
+only light, black text: 0 0 0
+only light, grey text: 102 102 102
+only light, light text: 170 170 170
+only light, blue text: 0 0 238
+only light, red text: 204 0 0
+only light, green text: 0 102 0
+only light, plain text: 0 0 0
+only light, filled text: 17 34 51
+only light, text on white: 34 34 34
+only light, text on black: 255 255 255
+only light, black border: 0 0 0
+only light, grey border: 204 204 204
+only light, white border: 255 255 255
+only light, blue border: 0 0 192
+only light, red border: 170 0 0
+only light, border on white: 221 221 221
+only light, border on grey: 17 17 17
+only light, pale border: 255 224 176
+only light, outline: 238 238 238
+only light, dark outline: 34 34 34
+only light, shadow: 255 255 255
+only light, dark shadow: 17 17 17
+only light, gradient: 255 255 255
+only light, dark gradient: 16 16 16
+only light, two colors: 51 102 204
+only light, light only: 255 255 255
+only light, text of light only: 0 0 0
+only light, light: 18 18 18
+only light, dark scheme: 18 18 18
+only light, both: 18 18 18
+only light, both, text: 255 255 255
+only light, light-dark(): 255 255 255
+only light, canvas color: 255 255 255
+only light, list: 0 0 128
+only light, svg: 34 34 34
+only light, svg current: 68 0 0
+only light, light svg: 238 238 238
+only light, large svg: 34 34 34
+only light, black icon: 0 0 0
+only light, grey icon: 60 60 60
+only light, white icon: 255 255 255
+only light, red icon: 200 0 0
+only light, navy icon: 30 34 48
+only light, paper: 250 250 250
+only light, photo: 128 128 0
+only light, greys: 128 128 128
+only light, few colors: 148 148 110
+only light, large picture: 0 0 0
+only light, line: 40 40 40
+only light, large icon: 255 255 255
+only light, icon behind: 0 0 0
+only light, icons behind: 0 0 0
+only light, svg picture: 17 17 17
+only light, button: 255 255 255
+only light, own button: 239 239 239
+only light, field: 255 255 255
+only light, check box: 255 255 255
+only light, table: 0 0 0
+only light, rule: 255 255 255
+only light, line below: 255 255 255
+{"enabled":false} {}
+off, page: 255 255 255
+off, white background: 238 238 238
+off, grey background: 204 204 204
+off, light grey: 216 216 216
+off, dark background: 51 51 51
+off, yellow: 255 255 0
+off, pale blue: 204 221 238
+off, blue: 0 0 255
+off, beige: 245 245 220
+off, half white: 255 255 255
+off, almost white: 248 248 248
+off, black text: 0 0 0
+off, grey text: 102 102 102
+off, light text: 170 170 170
+off, blue text: 0 0 238
+off, red text: 204 0 0
+off, green text: 0 102 0
+off, plain text: 0 0 0
+off, filled text: 17 34 51
+off, text on white: 34 34 34
+off, text on black: 255 255 255
+off, black border: 0 0 0
+off, grey border: 204 204 204
+off, white border: 255 255 255
+off, blue border: 0 0 192
+off, red border: 170 0 0
+off, border on white: 221 221 221
+off, border on grey: 17 17 17
+off, pale border: 255 224 176
+off, outline: 238 238 238
+off, dark outline: 34 34 34
+off, shadow: 255 255 255
+off, dark shadow: 17 17 17
+off, gradient: 255 255 255
+off, dark gradient: 16 16 16
+off, two colors: 51 102 204
+off, light only: 255 255 255
+off, text of light only: 0 0 0
+off, light: 255 255 255
+off, dark scheme: 255 255 255
+off, both: 255 255 255
+off, both, text: 0 0 0
+off, light-dark(): 255 255 255
+off, canvas color: 255 255 255
+off, list: 0 0 128
+off, svg: 34 34 34
+off, svg current: 68 0 0
+off, light svg: 238 238 238
+off, large svg: 34 34 34
+off, black icon: 0 0 0
+off, grey icon: 60 60 60
+off, white icon: 255 255 255
+off, red icon: 200 0 0
+off, navy icon: 30 34 48
+off, paper: 250 250 250
+off, photo: 128 128 0
+off, greys: 128 128 128
+off, few colors: 148 148 110
+off, large picture: 0 0 0
+off, line: 40 40 40
+off, large icon: 255 255 255
+off, icon behind: 0 0 0
+off, icons behind: 0 0 0
+off, svg picture: 17 17 17
+off, button: 255 255 255
+off, own button: 239 239 239
+off, field: 255 255 255
+off, check box: 255 255 255
+off, table: 0 0 0
+off, rule: 255 255 255
+off, line below: 255 255 255
+{"enabled":true} {}
+{} {}
+not said, page: 255 255 255
+not said, white background: 238 238 238
+not said, grey background: 204 204 204
+not said, light grey: 216 216 216
+not said, dark background: 51 51 51
+not said, yellow: 255 255 0
+not said, pale blue: 204 221 238
+not said, blue: 0 0 255
+not said, beige: 245 245 220
+not said, half white: 255 255 255
+not said, almost white: 248 248 248
+not said, black text: 0 0 0
+not said, grey text: 102 102 102
+not said, light text: 170 170 170
+not said, blue text: 0 0 238
+not said, red text: 204 0 0
+not said, green text: 0 102 0
+not said, plain text: 0 0 0
+not said, filled text: 17 34 51
+not said, text on white: 34 34 34
+not said, text on black: 255 255 255
+not said, black border: 0 0 0
+not said, grey border: 204 204 204
+not said, white border: 255 255 255
+not said, blue border: 0 0 192
+not said, red border: 170 0 0
+not said, border on white: 221 221 221
+not said, border on grey: 17 17 17
+not said, pale border: 255 224 176
+not said, outline: 238 238 238
+not said, dark outline: 34 34 34
+not said, shadow: 255 255 255
+not said, dark shadow: 17 17 17
+not said, gradient: 255 255 255
+not said, dark gradient: 16 16 16
+not said, two colors: 51 102 204
+not said, light only: 255 255 255
+not said, text of light only: 0 0 0
+not said, light: 255 255 255
+not said, dark scheme: 255 255 255
+not said, both: 255 255 255
+not said, both, text: 0 0 0
+not said, light-dark(): 255 255 255
+not said, canvas color: 255 255 255
+not said, list: 0 0 128
+not said, svg: 34 34 34
+not said, svg current: 68 0 0
+not said, light svg: 238 238 238
+not said, large svg: 34 34 34
+not said, black icon: 0 0 0
+not said, grey icon: 60 60 60
+not said, white icon: 255 255 255
+not said, red icon: 200 0 0
+not said, navy icon: 30 34 48
+not said, paper: 250 250 250
+not said, photo: 128 128 0
+not said, greys: 128 128 128
+not said, few colors: 148 148 110
+not said, large picture: 0 0 0
+not said, line: 40 40 40
+not said, large icon: 255 255 255
+not said, icon behind: 0 0 0
+not said, icons behind: 0 0 0
+not said, svg picture: 17 17 17
+not said, button: 255 255 255
+not said, own button: 239 239 239
+not said, field: 255 255 255
+not said, check box: 255 255 255
+not said, table: 0 0 0
+not said, rule: 255 255 255
+not said, line below: 255 255 255

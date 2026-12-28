@@ -40,11 +40,15 @@ func (n *network) emulate(c *Call) (any, error) {
 	if err := c.Bind(&p); err != nil {
 		return nil, err
 	}
+	if n.s.kind() == "worker" { // it would be of all that the page has
+		return nil, &Error{Code: serverError, Message: "Not supported"}
+	}
 	var rules []fetch.Conditions
 	if p.Offline || p.Latency > 0 || p.Down > 0 || p.Up > 0 {
 		rules = append(rules, p.of(""))
 	}
-	n.s.target.Watch().Emulate(rules)
+	n.s.target.Watch().Emulate(n, rules)
+	n.s.target.Watch().NoPeers(n, p.Offline)
 	return n.state(c)
 }
 
@@ -52,6 +56,7 @@ func (n *network) emulateByRule(c *Call) (any, error) {
 	var p struct {
 		Offline *bool        `json:"offline"`
 		Rules   []conditions `json:"matchedNetworkConditions"`
+		Peers   *bool        `json:"blockP2P"`
 	}
 	if err := c.Bind(&p); err != nil {
 		return nil, err
@@ -72,7 +77,8 @@ func (n *network) emulateByRule(c *Call) (any, error) {
 		}
 		ids, rules = append(ids, rule.ID), append(rules, rule)
 	}
-	n.s.target.Watch().Emulate(rules)
+	n.s.target.Watch().Emulate(n, rules)
+	n.s.target.Watch().NoPeers(n, p.Peers != nil && *p.Peers || p.Peers == nil && p.Offline != nil && *p.Offline)
 	return map[string]any{"ruleIds": ids}, nil
 }
 
@@ -99,6 +105,7 @@ func (n *network) state(c *Call) (any, error) {
 }
 
 func (n *network) show(now *fetch.Network) {
+	n.shown = now != nil
 	n.s.target.Watch().ShowNetwork(now)
 	n.s.target.Do(func(p *content.Page) {
 		if p != nil {
@@ -126,10 +133,10 @@ func (n *network) blockURLs(c *Call) (any, error) {
 		}
 	}
 	if len(rules)+len(p.URLs) == 0 {
-		n.s.target.Watch().Block(nil)
+		n.s.target.Watch().Block(n, nil)
 		return nil, nil
 	}
-	n.s.target.Watch().Block(func(u *url.URL) bool {
+	n.s.target.Watch().Block(n, func(u *url.URL) bool {
 		for i, r := range rules {
 			if r.Matches(u) {
 				return p.Patterns[i].Block
@@ -160,16 +167,22 @@ func holdsInTurn(s, pattern string) bool {
 	return true
 }
 
-// free has all go as without the developer tools.
+// free has all go as without this client.
 func (n *network) free() {
 	w := n.s.target.Watch()
-	w.Emulate(nil)
-	w.Block(nil)
-	w.AddHeaders(nil)
-	w.BypassWorkers(false)
-	if w.ShowsNetwork() {
+	w.Emulate(n, nil)
+	w.NoPeers(n, false)
+	w.Block(n, nil)
+	if n.adds {
+		w.AddHeaders(nil)
+	}
+	if n.direct {
+		w.BypassWorkers(false)
+	}
+	if n.shown && w.ShowsNetwork() {
 		n.show(nil)
 	}
+	n.adds, n.direct = false, false
 }
 func (n *network) addHeaders(c *Call) (any, error) {
 	var p struct {
@@ -185,6 +198,7 @@ func (n *network) addHeaders(c *Call) (any, error) {
 		}
 	}
 	n.s.target.Watch().AddHeaders(h)
+	n.adds = len(h) > 0
 	return nil, nil
 }
 
@@ -196,5 +210,6 @@ func (n *network) bypassWorkers(c *Call) (any, error) {
 		return nil, err
 	}
 	n.s.target.Watch().BypassWorkers(p.Bypass)
+	n.direct = p.Bypass
 	return nil, nil
 }

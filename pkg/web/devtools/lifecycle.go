@@ -422,6 +422,9 @@ func (l *lifecycle) navigate(c *Call) (any, error) {
 	if before != nil {
 		before.answer(map[string]any{"frameId": l.s.FrameID(), "loaderId": before.id, "errorText": "net::ERR_ABORTED", "isDownload": false}, nil)
 	}
+	if d := l.s.device; d != nil && d.time.clock != nil {
+		d.time.clock.Soon()
+	}
 	l.s.target.Navigate(address)
 	return nil, nil
 }

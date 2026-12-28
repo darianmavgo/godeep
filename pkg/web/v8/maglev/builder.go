@@ -81,6 +81,9 @@ type builder struct {
 	try      int   // how many handlers are active
 }
 
+// GetterGuess is the reason of a DeoptInfo that is only for a getter that gets inlined.
+const GetterGuess = "another getter"
+
 // call emits a call, with its target if it has always been the same.
 func (b *builder) call(op Op, pc int, slot int32, inputs []int) int {
 	call := b.emit(op, RepTagged, inputs...)
@@ -1086,6 +1089,16 @@ func (b *builder) lowerGetNamed(pc int, ins ignition.Instruction) {
 	ld := b.emit(OpGenericLoadNamed, RepTagged, objNode)
 	ld.Cold = b.ran() && ic.State == value.ICUninitialized && ic.Chain == nil
 	ld.Name, ld.IC = b.ba.Names[ins.B], ic
+	if c := ic.Known(); c.N > 0 && int(c.N) <= len(c.Protos) && c.Kind == value.KindObject {
+		if x := c.Protos[c.N-1]; int(c.Slot) < len(x.Slots) && x.Slots[c.Slot].Kind() == value.KindAccessor {
+			// One with Quick is fast already, and its code may never have been needed.
+			if f := x.Slots[c.Slot].Acc().Get.Fn(); f != nil && f.Quick == nil && f.Feedback != nil {
+				if ld.Getter = f; ld.Deopt == nil {
+					ld.Deopt = b.snapshotDeopt(pc, GetterGuess)
+				}
+			}
+		}
+	}
 	b.accNode = ld.ID
 }
 

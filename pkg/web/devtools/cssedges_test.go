@@ -87,3 +87,52 @@ func TestCSSEdges(t *testing.T) {
 	has(`"isInline":false`, last, true)
 	has(`"startLine":0`, last, true)
 }
+
+// TestCSSQuirks: in quirks mode some values need no unit, and are told as they are meant.
+// What a client asks for with CSS.enable is answered before it hears of the sheets.
+func TestCSSQuirks(t *testing.T) {
+	const page = `<style>p { height: 5; color: 00ff00 !important; zoom: 1q }</style><p style="top: 7">x`
+	at := site(t, map[string]string{"/": page, "/strict": "<!doctype html>" + page})
+	for path, want := range map[string]bool{"/": true, "/strict": false} {
+		c := newTalker(t, newTab(t, at+path))
+		if got := c.ask("CSS.enable", "{}"); !strings.Contains(got, "DOM agent needs to be enabled first.") {
+			t.Error(got)
+		}
+		c.must("DOM.enable", "{}")
+		c.s.Receive([]byte(`{"id":7001,"method":"CSS.enable"}`))
+		c.s.Receive([]byte(`{"id":7002,"method":"Page.enable"}`))
+		if s := strings.Join(c.said(), "\n"); strings.Contains(s, "styleSheetAdded") {
+			t.Errorf("told at once: %s", s)
+		}
+		c.b.tick()
+		if s := strings.Join(c.said(), "\n"); !strings.Contains(s, "styleSheetAdded") {
+			t.Errorf("not told: %s", s)
+		}
+		c.ask("DOM.getDocument", "{}")
+		var r struct{ NodeID int }
+		_ = json.Unmarshal([]byte(c.ask("DOM.querySelector", `{"nodeId":1,"selector":"p"}`)), &r)
+		l := c.ask("CSS.getMatchedStylesForNode", fmt.Sprintf(`{"nodeId":%d}`, r.NodeID))
+		for _, v := range []string{`"height","value":"5px"`, `"color","value":"rgb(0, 255, 0) !important"`, `"top","value":"7px"`} {
+			if strings.Contains(l, v) != want {
+				t.Errorf("%s: %s: %v, in %.2500s", path, v, !want, l)
+			}
+		}
+	}
+}
+
+// TestNoScriptsMedia: without JavaScript, by the tools, a page's (scripting: none) counts at once.
+func TestNoScriptsMedia(t *testing.T) {
+	c := newTalker(t, newTab(t, site(t, map[string]string{"/": `<style>@media (scripting: none) { p { color: rgb(0, 128, 0) } }</style><p>x`})+"/"))
+	c.must("DOM.enable", "{}")
+	c.must("CSS.enable", "{}")
+	c.ask("DOM.getDocument", "{}")
+	var r struct{ NodeID int }
+	_ = json.Unmarshal([]byte(c.ask("DOM.querySelector", `{"nodeId":1,"selector":"p"}`)), &r)
+	for _, off := range []bool{true, false} {
+		c.must("Emulation.setScriptExecutionDisabled", fmt.Sprintf(`{"value":%v}`, off))
+		got := c.ask("CSS.getComputedStyleForNode", fmt.Sprintf(`{"nodeId":%d}`, r.NodeID))
+		if strings.Contains(got, `{"name":"color","value":"rgb(0, 128, 0)"}`) != off {
+			t.Errorf("without scripts %v: %.300s", off, got)
+		}
+	}
+}

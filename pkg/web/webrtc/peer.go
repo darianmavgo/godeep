@@ -43,6 +43,8 @@ type Manager struct {
 	dcs    map[int]*pion.DataChannel
 	sounds map[string]*sentSound // by track
 	mdns   ice.MulticastDNSMode
+
+	offline func() bool // see SetOffline
 }
 
 // NewManager creates an initialized WebRTC manager.
@@ -106,6 +108,9 @@ func parseConfig(cfgJSON string) pion.Configuration {
 func (m *Manager) NewPeer(cfgJSON string) (int, error) {
 	var set pion.SettingEngine
 	set.SetICEMulticastDNSMode(m.mdns)
+	if n := m.network(); n != nil {
+		set.SetNet(n)
+	}
 	ent := &peerEntry{}
 	set.SetMulticastDNSHostName(ent.nameFor(netip.Addr{}))
 	api := pion.NewAPI(pion.WithSettingEngine(set))

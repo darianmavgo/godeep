@@ -60,8 +60,9 @@ func (p *Page) styleFetch(n *dom.Node, text string) *sheetFetch {
 }
 
 // importFetch is the sheet that s imports with im, or nil if that is s itself or one
-// that s is there for. It runs on any goroutine.
-func (s *sheetFetch) importFetch(im css.Import) *sheetFetch {
+// that s is there for. at is the line and column of the rule in a file, which who asked is
+// said to be at only if shown. It runs on any goroutine.
+func (s *sheetFetch) importFetch(im css.Import, at [2]int, shown bool) *sheetFetch {
 	base := s.url
 	if s.inline {
 		base = s.from.doc.base
@@ -82,15 +83,22 @@ func (s *sheetFetch) importFetch(im css.Import) *sheetFetch {
 		}
 	}
 	f := fetchFrom{doc: s.from.doc, csp: s.from.csp, begun: time.Now(), charset: s.from.charset,
-		cors: im.CrossOrigin != "", crossorigin: im.CrossOrigin, integrity: im.Integrity}
+		sheetRule: at,
+		cors:      im.CrossOrigin != "", crossorigin: im.CrossOrigin, integrity: im.Integrity}
 	f.doc.base = base
 	if s.up == nil {
 		f.at = s.from.at
 	}
-	if s.from.by != nil { // Chromium doesn't look for the rule's place either
-		f.by = &fetch.Initiator{Type: "parser", URL: s.from.by.URL, Line: 1, Col: 1, Blocks: s.from.by.Blocks}
-		if isNonScreenMedia(im.Media) {
-			f.by.Blocks = "NonBlocking"
+	if f.by = s.from.by; f.by != nil {
+		by := *f.by
+		if !s.inline {
+			by = fetch.Initiator{Type: "parser", URL: by.URL, Line: 1, Col: 1, Blocks: by.Blocks}
+			if shown && at[0] != 0 {
+				by.Line, by.Col = at[0], at[1]
+			}
+		}
+		if f.by = &by; isNonScreenMedia(im.Media) {
+			by.Blocks = "NonBlocking"
 		}
 	}
 	if f.sheetAt = s.from.sheetAt; !s.inline {
@@ -117,13 +125,13 @@ func (p *Page) fetchSheetImports(ctx context.Context, s *sheetFetch) {
 	places := css.ImportPlaces(s.text)
 	for _, r := range head {
 		if im, ok := css.ParseImport(r); ok {
-			c := s.importFetch(im)
-			if n := len(s.imports); c != nil && !s.inline && n < len(places) {
+			var at [2]int
+			if n := len(s.imports); !s.inline && n < len(places) {
 				before := s.text[:places[n]]
 				line := before[strings.LastIndexByte(before, '\n')+1:]
-				c.from.sheetRule = [2]int{strings.Count(before, "\n") + 1, len(utf16.Encode([]rune(line))) + 1}
+				at = [2]int{strings.Count(before, "\n") + 1, len(utf16.Encode([]rune(line))) + 1}
 			}
-			s.imports = append(s.imports, c)
+			s.imports = append(s.imports, s.importFetch(im, at, fetch.Styled(ctx)))
 		}
 	}
 	var get []*sheetFetch
@@ -282,7 +290,7 @@ func (p *Page) insertImport(sh *sheet, i *importedSheet) {
 		src = p.styleFetch(root.owner, "")
 		sh.src = src
 	}
-	c := src.importFetch(i.Import)
+	c := src.importFetch(i.Import, [2]int{}, false)
 	if c == nil {
 		return
 	}

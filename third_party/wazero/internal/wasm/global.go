@@ -22,6 +22,9 @@ func (g constantGlobal) Get() uint64 {
 	return ret
 }
 
+// Get128 is Get for a v128 as well (godeep).
+func (g constantGlobal) Get128() (lo, hi uint64) { return g.g.Value() }
+
 // String implements api.Global.
 func (g constantGlobal) String() string {
 	return g.g.String()
@@ -43,6 +46,9 @@ func (g mutableGlobal) Get() uint64 {
 	ret, _ := g.g.Value()
 	return ret
 }
+
+// Get128 is Get for a v128 as well (godeep).
+func (g mutableGlobal) Get128() (lo, hi uint64) { return g.g.Value() }
 
 // String implements api.Global.
 func (g mutableGlobal) String() string {

@@ -118,6 +118,7 @@ type Isolate struct {
 	bufferLimit        int
 	bufCharges         []bufCharge
 	top                *ignition.CallInfo
+	asPage             *ignition.CallInfo // see AsPage
 	freeInfo           *ignition.CallInfo
 	depth              int
 	slots              int // registers and arguments of the frames now running
@@ -151,6 +152,8 @@ type Isolate struct {
 	ReadFile func(name string) (string, error)
 	// PrepareWorker, if set, runs on each new worker isolate before its script.
 	PrepareWorker func(*Isolate)
+	// Clock, if set, is what the date is instead of the computer's.
+	Clock func() time.Time
 	// Round, if set, changes when scripts are to look at their context at the
 	// next call of a built-in: one can take much memory.
 	Round    *atomic.Uint32
