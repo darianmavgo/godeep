@@ -412,8 +412,9 @@ func (w *world) json(v value.Value, deep int, left *budget) (json.RawMessage, er
 			return nil, err
 		}
 		b := []byte{'{'}
+		named := isProxy(v) // no name in it is a real one (HasRealNamedProperty), nor in a dataset
 		for _, k := range keys {
-			if value.IsSymbolKey(k) {
+			if value.IsSymbolKey(k) || named && !isIndex(k) {
 				continue
 			}
 			d, err := ignition.GetOwn(ctx, w.in.Isolate, v, k)
@@ -801,4 +802,10 @@ func (w *world) refused(p, v value.Value, group string, as wrap, typed bool) (an
 	}
 	d.Exception, err = w.exception(v, group)
 	return answer{o, d}, err
+}
+
+// isIndex reports whether k is that of an element of an array.
+func isIndex(k string) bool {
+	n, err := strconv.ParseUint(k, 10, 32)
+	return err == nil && n < 1<<32-1 && strconv.FormatUint(n, 10) == k
 }
