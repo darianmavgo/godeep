@@ -352,6 +352,9 @@ func (p *Page) startsAs(e *Emulation) {
 	p.unfocused = p.keysAway && !e.Focus
 	p.emu.givenW, p.emu.givenH, p.emu.givenRatio = p.viewportW, p.viewportH, p.PixelRatio()
 	if p.iframeDepth > 0 {
+		if e.SaveData {
+			p.tellScreen()
+		}
 		return
 	}
 	p.asker.SetIdentity(e.Identity)

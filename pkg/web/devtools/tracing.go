@@ -389,6 +389,31 @@ func settle(l []recording.Event) {
 	}
 }
 
+// pauses has each garbage collection end before it would cross the begin or end of what the
+// thread does. Go knows only to a step of the system's clock when it was, up to 2 ms, and
+// the front end leaves out what lies half in another event.
+func pauses(l []recording.Event) {
+	for i := range l {
+		g := &l[i]
+		if g.Name != "MajorGC" || g.Ph != "X" {
+			continue
+		}
+		for j := range l {
+			o := &l[j]
+			if j == i || o.Ph != "X" || o.Thread != g.Thread || o.Process != g.Process {
+				continue
+			}
+			end, ends := g.At.Add(g.Dur), o.At.Add(o.Dur)
+			switch {
+			case !o.At.After(g.At) && ends.After(g.At) && ends.Before(end):
+				g.Dur = ends.Sub(g.At)
+			case o.At.After(g.At) && o.At.Before(end) && ends.After(end):
+				g.Dur = o.At.Sub(g.At)
+			}
+		}
+	}
+}
+
 // piece is about how many bytes of events one message has.
 const piece = 256 << 10
 
@@ -438,6 +463,7 @@ func traceFile(l []recording.Event, agent string, zipped bool) []byte {
 // events gives add those of a recording, with the names of its processes first.
 func events(l []recording.Event, give func(json.RawMessage)) {
 	settle(l)
+	pauses(l)
 	add := func(m map[string]any) {
 		if b, err := json.Marshal(m); err == nil {
 			give(b)
