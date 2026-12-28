@@ -27,6 +27,7 @@ type Generator struct {
 	f     *frame
 	state genState
 	async bool
+	waits bool // at an await
 	queue []genRequest
 	fn    *value.Function
 	this  V
@@ -269,11 +270,13 @@ func (g *Generator) pump(ctx Ctx, h Host) error {
 func (g *Generator) drive(ctx Ctx, h Host, v V, s signal, err error) error {
 	for s == sigAwait && err == nil {
 		g.f.info.PC = g.f.pc - 1
+		g.waits = true
 		err = h.Await(ctx, v, &g.f.info, func(ctx Ctx, v V, rejected bool) {
 			mode := ModeNext
 			if rejected {
 				mode = ModeThrow
 			}
+			g.waits = false
 			r, s, err := g.f.resume(ctx, h, mode, v)
 			if g.drive(ctx, h, r, s, err) == nil {
 				_ = g.pump(ctx, h)
@@ -286,6 +289,7 @@ func (g *Generator) drive(ctx Ctx, h Host, v V, s signal, err error) error {
 		if !ok {
 			return err
 		}
+		g.waits = false
 		v, s, err = g.f.resume(ctx, h, ModeThrow, e)
 	}
 	if s == sigYield && err == nil {
@@ -468,10 +472,10 @@ func (g *Generator) This() V { return g.this }
 
 // State is what V8 calls the generator's state.
 func (g *Generator) State() string {
-	switch g.state {
-	case genDone:
+	switch {
+	case g.state == genDone:
 		return "closed"
-	case genRunning:
+	case g.state == genRunning && !g.waits:
 		return "running"
 	}
 	return "suspended"

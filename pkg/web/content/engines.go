@@ -67,6 +67,12 @@ func (p *Page) watchedBy() *Page {
 	return p
 }
 
+// isWatched reports whether somebody is told of the engines in the frames of p.
+func (p *Page) isWatched() bool {
+	top := p.watchedBy()
+	return top != nil && len(top.engineWatch) > 0
+}
+
 // engineCame tells of the engine of p, a page in a frame, once, and of those in it.
 func (p *Page) engineCame() {
 	f := p.forFrame

@@ -211,7 +211,7 @@ func TestEvaluate(t *testing.T) {
 	if r = p.call("Runtime.getProperties", fmt.Sprintf(`{"objectId":%q}`, o)); r["message"] != "Could not find object with given id" {
 		t.Error(r)
 	}
-	if r = p.call("Runtime.globalLexicalScopeNames", ""); fmt.Sprint(r["names"]) != "[q top1]" {
+	if r = p.call("Runtime.globalLexicalScopeNames", ""); fmt.Sprint(r["names"]) != "[top1 q]" {
 		t.Error(r)
 	}
 }

@@ -38,7 +38,7 @@ func (iso *Isolate) PlaceOf(fn *value.Function) (p Place, ok bool) {
 	}
 	s := callSite{fn: fn, index: -1}
 	p.Function, p.Script, p.ID = s.name(), src.Name, src.ID
-	p.Line, p.Col = src.Line(min(at, len(src.Text)))
+	p.Line, p.Col = src.Own(min(at, len(src.Text)))
 	return p, true
 }
 

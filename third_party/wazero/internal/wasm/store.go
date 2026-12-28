@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -290,12 +292,42 @@ func (m *ModuleInstance) applyData(data []DataSegment) error {
 func (m *ModuleInstance) getExport(name string, et ExternType) (*Export, error) {
 	exp, ok := m.Exports[name]
 	if !ok {
+		if exp := m.hidden(name, et); exp != nil { // (godeep)
+			return exp, nil
+		}
 		return nil, fmt.Errorf("%q is not exported in module %q", name, m.ModuleName)
 	}
 	if exp.Type != et {
 		return nil, fmt.Errorf("export %q in module %q is a %s, not a %s", name, m.ModuleName, ExternTypeName(exp.Type), ExternTypeName(et))
 	}
 	return exp, nil
+}
+
+// hidden finds what isn't exported (godeep): "\x00#3" is the function, table, memory or global
+// with index 3. The developer tools show it.
+func (m *ModuleInstance) hidden(name string, et ExternType) *Export {
+	s, ok := strings.CutPrefix(name, "\x00#")
+	if !ok || m.Source == nil {
+		return nil
+	}
+	i, err := strconv.ParseUint(s, 10, 32)
+	n := 0
+	switch et {
+	case ExternTypeFunc:
+		n = int(m.Source.ImportFunctionCount) + len(m.Source.FunctionSection)
+	case ExternTypeTable:
+		n = len(m.Tables)
+	case ExternTypeMemory:
+		if m.MemoryInstance != nil {
+			n = 1
+		}
+	case ExternTypeGlobal:
+		n = len(m.Globals)
+	}
+	if err != nil || i >= uint64(n) {
+		return nil
+	}
+	return &Export{Type: et, Name: name, Index: Index(i)}
 }
 
 func NewStore(enabledFeatures api.CoreFeatures, engine Engine) *Store {

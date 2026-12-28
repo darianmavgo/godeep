@@ -368,11 +368,12 @@ func (p *Page) moduleLoaded(moduleName string, f *moduleFile) (string, error) {
 // executeESModule evaluates a module script. modURL is its URL, or a name
 // for an inline module, which has the page's URL as import.meta.url.
 func (p *Page) executeESModule(code, modURL string) error {
-	if p == nil || p.Runtime == nil || strings.TrimSpace(code) == "" {
+	if p == nil || p.Runtime == nil {
 		return nil
 	}
 	p.ScriptsRun++
 	p.logScript(modURL)
+	defer p.stopsAt("scriptFirstStatement", "")()
 	return p.Runtime.EvalModule(code, modURL)
 }
 

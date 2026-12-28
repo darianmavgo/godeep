@@ -5318,8 +5318,11 @@
     if (!r.ok) throw fail("HTTP status code is not ok");
     if ((r.headers.get("content-type") || "").toLowerCase() !== "application/wasm") throw fail("Incorrect response MIME type. Expected 'application/wasm'.");
     if (r.bodyUsed || r.body && r.body.locked) throw fail("Cannot compile WebAssembly.Module from an already read Response");
-    return r.arrayBuffer();
+    const b = await r.arrayBuffer();
+    wasmModule("from", r.url);
+    return b;
   };
+  const wasmModule = g.__wasmModule;
   const { compile, instantiate } = g.WebAssembly;
   Object.assign(g.WebAssembly, {
     compileStreaming(source) { return streamed("compile", source).then((b) => compile(b)); },
