@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1608 capabilities of 178 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1609 capabilities of 178 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -2003,6 +2003,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | files and blobs in pages | 2026-12-24 10:59 |  |  | Blob, File and FileReader follow Chromium 162's core/fileapi: every way of reading, the events and their order, abort, and what may be a part of a blob. Of the suite's 408 checks 406 pass on the PC, and Chromium fails the other 2 as well. Not run on Parallels or the Mac. |
 | focus() and what can have the focus | 2026-12-24 21:11 |  |  | focus() from scripts follows Chromium 162's source: only what can have the focus gets it (rendered, not inert or disabled, with a tabindex, editable, a scroller and so on), it scrolls there unless preventScroll, a shadow tree with delegatesFocus passes it on, activeElement names the host, and :disabled follows fieldsets, optgroups and lists. TestFocus has 98 answers of the Chromium 162 build on the PC, all the same. Left: an element that stops being able to have the focus keeps it. Not run on Parallels or the Mac. |
 | form fields by name and handler scopes | 2026-12-24 15:14 |  |  | Handlers in attributes see their element, form and document, and errors name page and line; form.name, form[0], select[0], select.options that can be written, input form=, labels, location.ancestorOrigins: 40 of 43 and 38 of 42 answers equal Chromium 162's. Not seen on the Mac yet |
+| form fields of a page's own that leave their form | 2026-12-28 03:49 | n/a |  | They hear it when a part of the page is replaced; before, the page got an error instead (a call to another function of the same name). 206 web-platform-tests: five files that ended in an error now run, the rest is the same. When one replaces another, Chromium tells the new one first, Gomium the old one. Not on the Mac |
 | form.elements by name | 2026-12-23 20:50 | n/a |  | form.elements is an HTMLFormControlsCollection: namedItem(), fields as properties by id and name, RadioNodeList with its value, no image buttons. Fields outside of the form that name it with form= are not in it yet. Not tried on the Mac yet. |
 | frames of a page by number | 2026-12-23 20:33 | n/a |  | window[0], window.frames[0] and window.length: the same windows as iframe.contentWindow, and as in Chrome a script may put something else there. Left: a frame's own frames, seen from the page around it, count as none; what an iframe's document holds. Not tried on the Mac yet. |
 | function lengths | 2026-12-25 05:18 |  |  | Methods and constructors say the number of arguments that Chromium 162's interface files give: 13 of 11,561 compared members differ in kind, 136 before. Left: forEach of FontFaceSet and StylePropertyMap, NodeFilter as a function, console.assert, instantiateStreaming, SnapEvent. Not seen on the Mac. |
