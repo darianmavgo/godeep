@@ -101,6 +101,25 @@ func (w *Watch) blocker() func(*url.URL) bool {
 	}
 }
 
+// NoPeers has the WebRTC connections of the tab reach nobody, for the client who, or no longer.
+func (w *Watch) NoPeers(who any, none bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if delete(w.apart, who); none {
+		if w.apart == nil {
+			w.apart = map[any]bool{}
+		}
+		w.apart[who] = true
+	}
+	w.peerless.Store(len(w.apart) > 0)
+}
+
+// Peerless reports whether the WebRTC connections made with ctx reach nobody.
+func Peerless(ctx context.Context) bool {
+	w, _ := ctx.Value(watchKey{}).(*Watch)
+	return w != nil && w.peerless.Load()
+}
+
 func (w *Watch) paceFor(u *url.URL) *pace {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -144,7 +163,7 @@ func (t *watched) blocked() {
 	t.mu.Unlock()
 	t.ends(nil, ErrInspector)
 	if led && t.on() {
-		t.w.tell(&Ended{ID: t.id, Err: context.Canceled, At: clock.Now()})
+		t.tell(&Ended{ID: t.id, Err: context.Canceled, At: clock.Now()})
 	}
 }
 
@@ -166,7 +185,7 @@ func (t *watched) passes(allow func(*url.URL) error) func(*url.URL) error {
 		t.mu.Lock()
 		s := t.step(t.r.Method, to.String(), t.r.Header.Clone())
 		s.Redirect, t.last, t.led = t.last, nil, true
-		t.w.tell(s)
+		t.tell(s)
 		t.mu.Unlock()
 		return ErrInspector
 	}
@@ -652,6 +671,16 @@ func (w *Watch) AddHeaders(by any, h http.Header) {
 type extraHeaders struct {
 	by any
 	h  http.Header
+}
+
+// addedHeader is what AddHeaders gave under name for the tab of ctx.
+func addedHeader(ctx context.Context, name string) string {
+	if w, _ := ctx.Value(watchKey{}).(*Watch); w != nil {
+		if h := w.extra.Load(); h != nil {
+			return h.Get(name)
+		}
+	}
+	return ""
 }
 
 // WithAddedHeaders is h with those of AddHeaders for a request with ctx for dest: h

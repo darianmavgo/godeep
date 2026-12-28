@@ -221,7 +221,7 @@
       if (mode === "many") {
         const types = Array.from(entryTypes, String).filter((t) => {
           if (can.includes(t)) return true;
-          console.warn("The entry type '" + t + "' does not exist or isn't supported.");
+          _int.__warn("The entry type '" + t + "' does not exist or isn't supported.");
           return false;
         });
         if (!types.length) return;
@@ -231,7 +231,7 @@
         return;
       }
       const t = String(type);
-      if (!can.includes(t)) { console.warn("The entry type '" + t + "' does not exist or isn't supported."); return; }
+      if (!can.includes(t)) { _int.__warn("The entry type '" + t + "' does not exist or isn't supported."); return; }
       if (t === "resource") pull();
       s.types.add(t);
       if (t === "event" && durationThreshold !== undefined) s.least = Math.max(16, Number(durationThreshold));

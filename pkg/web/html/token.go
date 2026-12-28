@@ -173,6 +173,7 @@ type Tokenizer struct {
 
 	// line and col are the place of buf[seen] in the document: see place.
 	line, col int32
+	written   bool // by a script: its line ends count as columns (SegmentedString::SetExcludeLineNumbers)
 	seen      int
 }
 
@@ -189,7 +190,7 @@ func (z *Tokenizer) advance(to int) {
 	}
 	b := z.buf[z.seen:to]
 	z.seen = to
-	if i := bytes.LastIndexByte(b, '\n'); i >= 0 {
+	if i := bytes.LastIndexByte(b, '\n'); i >= 0 && !z.written {
 		z.line += int32(bytes.Count(b, []byte{'\n'}))
 		z.col, b = 0, b[i+1:]
 	}

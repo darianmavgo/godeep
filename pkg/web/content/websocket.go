@@ -160,10 +160,11 @@ func (p *Page) openSocket(id int, address string, protocols []string) {
 	pace := fetch.SlowSocket(p.ctxOrBG(), u)
 	ctx, cancel := context.WithCancel(p.ctxOrBG())
 	s := &socket{number: lastSocket.Add(1), address: address, cancel: cancel, wake: make(chan struct{}, 1)}
-	made := SocketEvent{Kind: "created", Socket: s.number, URL: address, By: p.initiatedBy(nil)}
+	made := SocketEvent{Kind: "created", Socket: s.number, URL: address}
 	if file, line, col, ok := p.Runtime.Where(); ok {
 		made.Script, made.Line, made.Col = file, line, col
 	}
+	made.By = p.initiatedBy(nil)
 	p.tellSocket(made)
 	opts.Asked = func(text string) { p.tellSocket(SocketEvent{Kind: "request", Socket: s.number, Text: text}) }
 	opts.Answered = func(status int, _ http.Header, text string) {

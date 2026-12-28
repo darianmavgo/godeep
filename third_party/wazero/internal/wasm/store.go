@@ -303,8 +303,8 @@ func (m *ModuleInstance) getExport(name string, et ExternType) (*Export, error) 
 	return exp, nil
 }
 
-// hidden finds what isn't exported (godeep): "\x00#3" is the function, table, memory or global
-// with index 3. The developer tools show it.
+// hidden finds what isn't exported (godeep): "\x00#3" is the function, table, memory, global
+// or tag with index 3. The developer tools show it.
 func (m *ModuleInstance) hidden(name string, et ExternType) *Export {
 	s, ok := strings.CutPrefix(name, "\x00#")
 	if !ok || m.Source == nil {
@@ -323,6 +323,8 @@ func (m *ModuleInstance) hidden(name string, et ExternType) *Export {
 		}
 	case ExternTypeGlobal:
 		n = len(m.Globals)
+	case ExternTypeTag:
+		n = len(m.Tags)
 	}
 	if err != nil || i >= uint64(n) {
 		return nil
@@ -521,7 +523,7 @@ func (m *ModuleInstance) resolveImports(ctx context.Context, module *Module) (er
 				m.Tables[i.IndexPerType] = importedTable
 				importedTable.involvingModuleInstancesMutex.Lock()
 				if len(importedTable.involvingModuleInstances) == 0 {
-					panic("BUG: involvingModuleInstances must not be nil when it's imported")
+					importedTable.involvingModuleInstances = append(importedTable.involvingModuleInstances, importedModule) // it is hidden (godeep)
 				}
 				importedTable.involvingModuleInstances = append(importedTable.involvingModuleInstances, m)
 				importedTable.involvingModuleInstancesMutex.Unlock()

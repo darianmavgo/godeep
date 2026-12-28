@@ -125,8 +125,6 @@ func (t *tab) untilDone() {
 	}
 }
 
-var socketScript = regexp.MustCompile("\"scriptId\":\"\\d+\"")
-
 // socketEvents is what Chromium 162.0.8227 told of the same page and answers, as
 // kind and what follows its times and the socket's number.
 // The calls that led to the socket are written by hand, as V8 numbers them.
@@ -160,6 +158,8 @@ var socketEvents = []string{
 	`FrameError {"errorMessage":"WebSocket is closed before the connection is established."}`,
 	`Closed {}`,
 }
+
+var anyScript = regexp.MustCompile(`"scriptId":"\d+"`)
 
 type message struct {
 	Method string
@@ -218,7 +218,7 @@ func TestWebSockets(t *testing.T) {
 			delete(p, "requestId")
 			delete(p, "timestamp")
 			text, _ := json.Marshal(p)
-			text = socketScript.ReplaceAll(text, []byte("\"scriptId\":\"N\""))
+			text = anyScript.ReplaceAll(text, []byte(`"scriptId":"N"`))
 			line := kind + " " + strings.NewReplacer(site.at, "AT", "ws"+strings.TrimPrefix(site.at, "http"), "WS").Replace(string(text))
 			if i := len(got); i < len(socketEvents) && !strings.Contains(socketEvents[i], " ") {
 				line = kind

@@ -165,6 +165,11 @@ func (p *Page) stepMotions() {
 		p.stylesDirty = true
 	}
 	p.attachStyleImages(res.Changed)
+	if p.darkens() {
+		p.noteDirty("motion:dark")
+		p.frameDirty, p.boxDirty = true, true
+		return
+	}
 	if res.Layout {
 		around := p.look(&res)
 		if !p.layoutAround(&res, around) {

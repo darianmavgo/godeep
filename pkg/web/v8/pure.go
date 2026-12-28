@@ -142,7 +142,7 @@ func (k *checks) run(ctx Ctx, fn *value.Function, this V, args []V, target V) (V
 	inside := k.host
 	defer func() { k.host = inside }()
 	if ba.Internal() {
-		if !inside && !k.pureHost(fn) {
+		if !inside && (target.Kind() != value.KindUndefined || !k.pureHost(fn, this)) { // the constructors of the host all count
 			return V{}, k.refuse()
 		}
 		k.host = true
@@ -307,7 +307,7 @@ func wordSet(s string) map[string]bool {
 }
 
 // The functions of V8's list that have no side effect (BuiltinGetSideEffectState).
-var pureBuiltins = wordSet(`Object create entries getOwnPropertyDescriptor getOwnPropertyDescriptors getOwnPropertyNames getOwnPropertySymbols
+var pureBuiltins = wordSet(`getClientRect Object create entries getOwnPropertyDescriptor getOwnPropertyDescriptors getOwnPropertyNames getOwnPropertySymbols
 getPrototypeOf groupBy hasOwn is isExtensible isFrozen isSealed keys valueOf values hasOwnProperty isPrototypeOf propertyIsEnumerable toString
 toLocaleString isArray Array from indexOf of includes at concat find findIndex findLast findLastIndex flat flatMap join lastIndexOf slice toReversed
 toSorted toSpliced with forEach every some filter map reduce reduceRight
@@ -358,10 +358,15 @@ func isCollection(o *value.Object) bool {
 
 // pureHost reports whether fn, one of the host's, has no side effect: what Blink's
 // interfaces have as an attribute, or as [Affects=Nothing].
-func (k *checks) pureHost(fn *value.Function) bool {
+func (k *checks) pureHost(fn *value.Function, this V) bool {
 	of := ""
 	if fn.HomeObj != nil {
 		of = k.in.ClassName(value.FromObject(fn.HomeObj))
+	}
+	if of == "Function" { // one of the interface itself
+		if d := fn.HomeObj.GetOwnDescriptor("prototype"); d != nil && d.Value.IsObject() {
+			of = k.in.ClassName(d.Value)
+		}
 	}
 	name := fn.Name
 	if name == "" {
@@ -376,7 +381,7 @@ func (k *checks) pureHost(fn *value.Function) bool {
 		return true
 	}
 	if l, ok := pureIn[name]; ok {
-		return slices.Contains(l, of)
+		return slices.Contains(l, of) || this.IsObject() && slices.Contains(l, k.in.Interface(k.in.curCtx(), this)) // a method may be of an object literal of ours
 	}
 	return pureHostFunctions[name]
 }

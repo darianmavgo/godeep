@@ -20,7 +20,7 @@ type SocketEvent struct {
 	URL       string // created
 	Script    string // created: the place in it that made the socket, from 1; "" for unknown
 	Line, Col int
-	By        *fetch.Initiator // created: the same with all calls, if the tools listened
+	By        *fetch.Initiator // created: all calls that led there; nil if nobody listened
 	Text      string           // request and answer: as it went over the wire; error: the reason
 	Binary    bool             // sent and received
 	Data      []byte           // of the message; not to be changed

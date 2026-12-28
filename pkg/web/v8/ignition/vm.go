@@ -2054,6 +2054,28 @@ func LoadNamed(ctx Ctx, h Host, v V, key string, ic *value.PropertyIC) (V, error
 	return Get(ctx, h, v, key, v)
 }
 
+// GetterOf returns the getter that v.key calls, as LoadNamed finds it with ic, or
+// undefined.
+func GetterOf(v *V, key string, ic *value.PropertyIC) V {
+	if v.Kind() != value.KindObject {
+		return V{}
+	}
+	o := v.Obj()
+	if o.Exotic {
+		return V{}
+	}
+	if c := ic.Known(); c.Recv == o.Shape.ID && c.Kind == value.KindObject && c.N > 0 && c.Match(o.Proto) {
+		if r := c.Protos[c.N-1].Slots[c.Slot]; r.Kind() == value.KindAccessor {
+			return r.Acc().Get
+		}
+		return V{}
+	}
+	if p, i, ok := o.Find(key); ok && p != nil && p.Slots[i].Kind() == value.KindAccessor {
+		return p.Slots[i].Acc().Get
+	}
+	return V{}
+}
+
 // StoreNamed writes v.key = x.
 func StoreNamed(ctx Ctx, h Host, v V, key string, x V, strict bool, ic *value.PropertyIC) error {
 	if v.Kind() != value.KindObject || v.Obj().Exotic {

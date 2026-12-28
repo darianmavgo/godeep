@@ -169,6 +169,9 @@ func (p *Page) touched() {
 	p.Use()
 }
 
+// UsedByTools is touched for a script that the developer tools run in the user's name.
+func (p *Page) UsedByTools() { p.touched() }
+
 func (p *Page) pass(origin string) {
 	if p.onUsed != nil {
 		p.onUsed(origin)
