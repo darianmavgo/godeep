@@ -332,7 +332,11 @@ func (c *chain) askOf(by *heldBy, r *http.Request, cookie func(*url.URL) string,
 	}
 	h := by.named(c, c.now)
 	if t := watchedOf(r.Context()); t.on() && !t.asksFirst(r) {
-		t.before(r, r.Header.Clone()) // the page tells of it before the browser holds it
+		shown := r.Header.Clone()
+		if r.URL.Scheme == "file" && c.now.Dest != "" && !navigates(c.now.Dest) && shown["Referer"] == nil {
+			shown["Referer"] = []string{""} // see fileRequest
+		}
+		t.before(r, shown) // the page tells of it before the browser holds it
 	}
 	ch := by.h.Hold(r.Context(), &h)
 	by.want = ch.WantAnswer

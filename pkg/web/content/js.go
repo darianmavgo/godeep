@@ -304,7 +304,7 @@ func (p *Page) CookiesSnapshot() map[string]string {
 		return out
 	}
 	if p.fetcher != nil && p.fetcher.Cookies != nil && p.Base != nil {
-		raw := p.fetcher.Cookies.DocumentCookie(p.cookieURL(), p.partition(p.cookieURL()))
+		raw := p.fetcher.Cookies.DocumentCookie(p.cookieURL(), p.cookiesOf(p.cookieURL()))
 		for _, part := range strings.Split(raw, ";") {
 			part = strings.TrimSpace(part)
 			if k, v, ok := strings.Cut(part, "="); ok {
@@ -2534,7 +2534,7 @@ func findBoxForNode(b *layout.Box, target *dom.Node) *layout.Box {
 func (p *Page) boxIndex() *layout.Index {
 	root := p.ensureBox()
 	if p.boxes == nil || p.boxesOf != root || p.boxesMoved {
-		p.boxes, p.boxesOf, p.boxesMoved = layout.NewIndex(root), root, false
+		p.boxes, p.boxesOf, p.boxesMoved = p.boxes.Next(root), root, false
 	}
 	return p.boxes
 }
@@ -3017,7 +3017,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		if p.fetcher != nil && p.fetcher.Cookies != nil && p.Base != nil {
 			p.scriptReadsCookies(p.cookieURL())
-			return p.fetcher.Cookies.DocumentCookie(p.cookieURL(), p.partition(p.cookieURL())), nil
+			return p.fetcher.Cookies.DocumentCookie(p.cookieURL(), p.cookiesOf(p.cookieURL())), nil
 		}
 		var parts []string
 		for k, v := range p.cookies {
@@ -3048,7 +3048,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			raw := fmt.Sprint(a[1])
 			if p.fetcher != nil && p.fetcher.Cookies != nil && p.Base != nil {
 				p.scriptSetsCookie(p.cookieURL(), raw)
-				p.fetcher.Cookies.SetDocumentCookie(p.cookieURL(), p.partition(p.cookieURL()), raw)
+				p.fetcher.Cookies.SetDocumentCookie(p.cookieURL(), p.cookiesOf(p.cookieURL()), raw)
 				return nil, nil
 			}
 			if semi := strings.IndexByte(raw, ';'); semi >= 0 {

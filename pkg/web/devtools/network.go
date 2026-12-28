@@ -54,6 +54,7 @@ type network struct {
 	given   map[string]*handed // by the frame
 	listens atomic.Bool        // it is enabled
 
+	limits           bool // see limitCookies
 	lasts, lastsOnly bool // bodies go to root.lasting, and the page's own process keeps none: configureDurableMessages said so, not enable
 }
 
@@ -160,6 +161,7 @@ func newNetwork(s *Session) Part {
 			"overrideNetworkState":           n.state,
 			"setBlockedURLs":                 n.blockURLs,
 			"setExtraHTTPHeaders":            n.addHeaders,
+			"setCookieControls":              n.limitCookies,
 			"setBypassServiceWorker":         n.bypassWorkers,
 			"setCacheDisabled":               n.noCache,
 			"setAttachDebugStack":            n.debugStack,
@@ -218,6 +220,9 @@ func (n *network) enable(c *Call) (any, error) {
 		n.icons.start()
 	}
 	n.listens.Store(true)
+	if n.limits {
+		n.s.target.Watch().LimitCookies(n, &n.limits)
+	}
 	n.takes()
 	return nil, nil
 }
@@ -246,6 +251,8 @@ func (n *network) close() {
 	}
 	n.free()
 	n.fresh(false)
+	n.limits = false
+	n.s.target.Watch().LimitCookies(n, nil)
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.open, n.away, n.kept, n.size, n.held, n.ends = map[string]*request{}, nil, nil, 0, nil, nil
@@ -536,6 +543,9 @@ func refusedCookies(l []cookies.Refused) []any {
 
 // spelling is how names of headers are written over a protocol.
 func spelling(protocol string) func(string) string {
+	if protocol == "file" {
+		return func(name string) string { return name }
+	}
 	if strings.HasPrefix(protocol, "http/1") || protocol == "data" || protocol == "blob" {
 		return wire.Spelled
 	}
@@ -580,13 +590,13 @@ func (n *network) response(a *fetch.Answered) map[string]any {
 		kind = "text/plain"
 	}
 	safe := "insecure"
-	if u, err := url.Parse(a.URL); err == nil && fetch.Trustworthy(u) {
+	if u, err := url.Parse(a.URL); err == nil && (u.Scheme == "file" || fetch.Trustworthy(u)) {
 		safe = "secure"
 		if u.Scheme == "https" && a.Kept == "" && a.TLS != nil && len(a.TLS.VerifiedChains) == 0 {
 			safe = "insecure" // taken in spite of its certificate
 		}
 	}
-	if a.Given && strings.HasPrefix(a.URL, "https:") { // there is no certificate
+	if strings.HasPrefix(a.URL, "https:") && (a.Given || a.TLS == nil && a.Kept == "") { // there is no certificate, as when Fetch.continueRequest has it from http
 		safe = "unknown"
 	}
 	shown := joined(a.Header, spelling(a.Protocol))
@@ -1196,7 +1206,7 @@ func (n *network) ended(r *request, t *fetch.Ended) {
 	if r.head != nil {
 		body = max(0, body-max(0, r.head.Encoded))
 	}
-	if body > 0 && typeOfSent(r.sent) != "Document" && !ahead(r.sent) { // known only now, for all parts together
+	if body > 0 && (r.head == nil || r.head.Protocol != "file") && typeOfSent(r.sent) != "Document" && !ahead(r.sent) { // known only now, for all parts together
 		n.s.Event("Network.dataReceived", map[string]any{"requestId": r.id, "timestamp": Timestamp(t.At), "dataLength": 0, "encodedDataLength": body})
 	}
 	all := t.WireBytes

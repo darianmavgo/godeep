@@ -68,6 +68,9 @@ func (f *Fetcher) shownHeaders(ctx context.Context, r Request) http.Header {
 	if err != nil {
 		return r.Header.Clone()
 	}
+	if u.Scheme == "file" {
+		return f.fileRequest(ctx, r, u)
+	}
 	if strings.EqualFold(r.Dest, "document") || inFrame(r.Dest) {
 		return f.NavigationHeaders(ctx, r, u)
 	}

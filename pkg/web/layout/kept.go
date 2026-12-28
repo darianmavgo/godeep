@@ -24,9 +24,8 @@ const keptWays = 6
 // kept is how an item was laid out, and its box if that was so twice.
 type kept struct {
 	call
-	definite, inner bool
-	used            int  // the layout of the page since which it was last asked for
-	box             *Box // as it was before what is around it moved it
+	used int  // the layout of the page since which it was last asked for
+	box  *Box // as it was before what is around it moved it
 }
 
 // ofItem is what the layout of the item n goes by, but for its place. ok is
@@ -36,7 +35,7 @@ func (e *engine) ofItem(c *call) (k kept, ok bool) {
 	if !keepsLayouts || !c.item || c.mixed || e.tied || e.subs != nil || e.inside != nil {
 		return k, false
 	}
-	k = kept{call: *c, definite: e.definite, inner: e.inner}
+	k = kept{call: *c}
 	if !e.old && !byRoomHeight(c.as) {
 		k.cbH = -1 // nothing in it can tell
 	}

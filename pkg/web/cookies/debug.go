@@ -83,7 +83,7 @@ func (j *CookieJar) logSent(u *url.URL, partition, method string, out []*http.Co
 			why = "USER_PREFERENCES"
 		case c.Secure && !Trusted(u):
 			why = "SECURE_ONLY"
-		case c.PartitionKey != "" && c.PartitionKey != partition:
+		case c.PartitionKey != "" && c.PartitionKey != unlimited(partition):
 			continue // of another page
 		case c.SameSite == http.SameSiteNoneMode:
 			why = "SAMESITE_NONE_INSECURE"

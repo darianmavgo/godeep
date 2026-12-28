@@ -1,0 +1,1961 @@
+== steps
+setViewport {"deviceScaleFactor":1,"isMobile":false,"hasTouch":false,"isLandscape":false}
+navigate {"url":"http://HOST/form"}
+    then {"type":"navigation","url":"http://HOST/form","title":"Form"}
+click {"offsetY":15,"offsetX":100}
+    #named
+    xpath///*[@id="named"]
+    pierce/#named
+    text/Full name
+change {"value":"Ada Lovelace"}
+    aria/Full name
+    #name
+    xpath///*[@id="name"]
+    pierce/#name
+click {"offsetY":15,"offsetX":100}
+    aria/E-mail
+    input[type='email']
+    xpath//html/body/form/input[2]
+    pierce/input[type='email']
+change {"value":"a@b.c"}
+    aria/E-mail
+    input[type='email']
+    xpath//html/body/form/input[2]
+    pierce/input[type='email']
+click {"offsetY":15,"offsetX":100}
+    aria/Password
+    input[type='password']
+    xpath//html/body/form/input[3]
+    pierce/input[type='password']
+change {"value":"s3cret"}
+    aria/Password
+    input[type='password']
+    xpath//html/body/form/input[3]
+    pierce/input[type='password']
+click {"offsetY":10,"offsetX":10}
+    aria/Send me news
+    label:nth-of-type(2) > input
+    xpath//html/body/form/label[2]/input
+    pierce/label:nth-of-type(2) > input
+click {"offsetY":15,"offsetX":140}
+    label:nth-of-type(3)
+    xpath//html/body/form/label[3]
+    pierce/label:nth-of-type(3)
+    text/By post
+click {"offsetY":15,"offsetX":140}
+    aria/By post
+    label:nth-of-type(3) > input
+    xpath//html/body/form/label[3]/input
+    pierce/label:nth-of-type(3) > input
+click {"offsetY":15,"offsetX":100}
+    aria/Remarks
+    textarea
+    xpath//html/body/form/textarea
+    pierce/textarea
+change {"value":"one\ntwo"}
+    aria/Remarks
+    textarea
+    xpath//html/body/form/textarea
+    pierce/textarea
+keyDown {"key":"Tab"}
+keyUp {"key":"Tab"}
+change {"value":"4"}
+    aria/How many
+    input[type='number']
+    xpath//html/body/form/input[4]
+    pierce/input[type='number']
+keyDown {"key":"Tab"}
+keyUp {"key":"Tab"}
+change {"value":"6"}
+    aria/Loudness
+    input[type='range']
+    xpath//html/body/form/input[5]
+    pierce/input[type='range']
+    text/5
+change {"value":"l"}
+    aria/[role="form"] >>> aria/[role="combobox"]
+    [data-testid='size']
+    xpath///*[@data-testid="size"]
+    pierce/[data-testid='size']
+click {"offsetY":7.5,"offsetX":15.5}
+    aria/Send it >>> aria/[role="generic"]
+    b
+    xpath//html/body/form/button[2]/b
+    pierce/b
+    then {"type":"navigation","url":"http://HOST/sent?name=Ada+Lovelace&mail=a%40b.c&secret=s3cret&size=l&news=yes&way=post&text=one%0D%0Atwo&many=4&loud=6&go=1","title":""}
+click {"offsetY":14.1,"offsetX":100}
+    aria/OK
+    #ok
+    xpath///*[@id="ok"]
+    pierce/#ok
+    text/OK
+== did
+click named
+focusin name
+click name
+keydown name A
+input name A
+keyup name A
+keydown name d
+input name Ad
+keyup name d
+keydown name a
+input name Ada
+keyup name a
+keydown name
+input name Ada
+keyup name
+keydown name L
+input name Ada L
+keyup name L
+keydown name o
+input name Ada Lo
+keyup name o
+keydown name v
+input name Ada Lov
+keyup name v
+keydown name e
+input name Ada Love
+keyup name e
+keydown name l
+input name Ada Lovel
+keyup name l
+keydown name a
+input name Ada Lovela
+keyup name a
+keydown name c
+input name Ada Lovelac
+keyup name c
+keydown name e
+input name Ada Lovelace
+keyup name e
+change name Ada Lovelace
+focusin input
+click input
+keydown input a
+input input a
+keyup input a
+keydown input @
+input input a@
+keyup input @
+keydown input b
+input input a@b
+keyup input b
+keydown input .
+input input a@b.
+keyup input .
+keydown input c
+input input a@b.c
+keyup input c
+change input a@b.c
+focusin input
+click input
+keydown input s
+input input s
+keyup input s
+keydown input 3
+input input s3
+keyup input 3
+keydown input c
+input input s3c
+keyup input c
+keydown input r
+input input s3cr
+keyup input r
+keydown input e
+input input s3cre
+keyup input e
+keydown input t
+input input s3cret
+keyup input t
+change input s3cret
+focusin input
+click input
+input input true
+change input true
+click By post
+focusin input
+click input
+input input true
+change input true
+focusin textarea
+click textarea
+keydown textarea o
+input textarea o
+keyup textarea o
+keydown textarea n
+input textarea on
+keyup textarea n
+keydown textarea e
+input textarea one
+keyup textarea e
+keydown textarea Enter
+input textarea one
+keyup textarea Enter
+keydown textarea t
+input textarea one
+t
+keyup textarea t
+keydown textarea w
+input textarea one
+tw
+keyup textarea w
+keydown textarea o
+input textarea one
+two
+keyup textarea o
+keydown textarea Tab
+change textarea one
+two
+focusin input
+keyup input Tab
+keydown input ArrowUp
+input input 4
+change input 4
+keyup input ArrowUp
+keydown input Tab
+focusin input
+keyup input Tab
+keydown input ArrowRight
+input input 6
+change input 6
+keyup input ArrowRight
+focusin SmallMediumLarge
+keydown SmallMediumLarge ArrowDown
+input SmallMediumLarge m
+change SmallMediumLarge m
+keyup SmallMediumLarge ArrowDown
+keydown SmallMediumLarge ArrowDown
+input SmallMediumLarge l
+change SmallMediumLarge l
+keyup SmallMediumLarge ArrowDown
+focusin Send it
+click Send
+submit Full name
+
+
+SmallMed
+page Sent
+focusin ok
+click ok
+
+== exports
+-- JSON Recording.json [1,3,9,12,11,23,20,43,19,62,20,82,19,101,20,121,19,140,20,160,20,180,20,200,20,220,19,239,5,244,5,249,19,268,5,273,5,278,22,300,20,320,28,348,23]
+{
+  "title": "Recording",
+  "steps": [
+    {
+      "type": "setViewport",
+      "deviceScaleFactor": 1,
+      "isMobile": false,
+      "hasTouch": false,
+      "isLandscape": false
+    },
+    {
+      "type": "navigate",
+      "url": "http://HOST/form",
+      "assertedEvents": [
+        {
+          "type": "navigation",
+          "url": "http://HOST/form",
+          "title": "Form"
+        }
+      ]
+    },
+    {
+      "type": "click",
+      "target": "main",
+      "selectors": [
+        [
+          "#named"
+        ],
+        [
+          "xpath///*[@id=\"named\"]"
+        ],
+        [
+          "pierce/#named"
+        ],
+        [
+          "text/Full name"
+        ]
+      ],
+      "offsetY": 15,
+      "offsetX": 100
+    },
+    {
+      "type": "change",
+      "value": "Ada Lovelace",
+      "selectors": [
+        [
+          "aria/Full name"
+        ],
+        [
+          "#name"
+        ],
+        [
+          "xpath///*[@id=\"name\"]"
+        ],
+        [
+          "pierce/#name"
+        ]
+      ],
+      "target": "main"
+    },
+    {
+      "type": "click",
+      "target": "main",
+      "selectors": [
+        [
+          "aria/E-mail"
+        ],
+        [
+          "input[type='email']"
+        ],
+        [
+          "xpath//html/body/form/input[2]"
+        ],
+        [
+          "pierce/input[type='email']"
+        ]
+      ],
+      "offsetY": 15,
+      "offsetX": 100
+    },
+    {
+      "type": "change",
+      "value": "a@b.c",
+      "selectors": [
+        [
+          "aria/E-mail"
+        ],
+        [
+          "input[type='email']"
+        ],
+        [
+          "xpath//html/body/form/input[2]"
+        ],
+        [
+          "pierce/input[type='email']"
+        ]
+      ],
+      "target": "main"
+    },
+    {
+      "type": "click",
+      "target": "main",
+      "selectors": [
+        [
+          "aria/Password"
+        ],
+        [
+          "input[type='password']"
+        ],
+        [
+          "xpath//html/body/form/input[3]"
+        ],
+        [
+          "pierce/input[type='password']"
+        ]
+      ],
+      "offsetY": 15,
+      "offsetX": 100
+    },
+    {
+      "type": "change",
+      "value": "s3cret",
+      "selectors": [
+        [
+          "aria/Password"
+        ],
+        [
+          "input[type='password']"
+        ],
+        [
+          "xpath//html/body/form/input[3]"
+        ],
+        [
+          "pierce/input[type='password']"
+        ]
+      ],
+      "target": "main"
+    },
+    {
+      "type": "click",
+      "target": "main",
+      "selectors": [
+        [
+          "aria/Send me news"
+        ],
+        [
+          "label:nth-of-type(2) > input"
+        ],
+        [
+          "xpath//html/body/form/label[2]/input"
+        ],
+        [
+          "pierce/label:nth-of-type(2) > input"
+        ]
+      ],
+      "offsetY": 10,
+      "offsetX": 10
+    },
+    {
+      "type": "click",
+      "target": "main",
+      "selectors": [
+        [
+          "label:nth-of-type(3)"
+        ],
+        [
+          "xpath//html/body/form/label[3]"
+        ],
+        [
+          "pierce/label:nth-of-type(3)"
+        ],
+        [
+          "text/By post"
+        ]
+      ],
+      "offsetY": 15,
+      "offsetX": 140
+    },
+    {
+      "type": "click",
+      "target": "main",
+      "selectors": [
+        [
+          "aria/By post"
+        ],
+        [
+          "label:nth-of-type(3) > input"
+        ],
+        [
+          "xpath//html/body/form/label[3]/input"
+        ],
+        [
+          "pierce/label:nth-of-type(3) > input"
+        ]
+      ],
+      "offsetY": 15,
+      "offsetX": 140
+    },
+    {
+      "type": "click",
+      "target": "main",
+      "selectors": [
+        [
+          "aria/Remarks"
+        ],
+        [
+          "textarea"
+        ],
+        [
+          "xpath//html/body/form/textarea"
+        ],
+        [
+          "pierce/textarea"
+        ]
+      ],
+      "offsetY": 15,
+      "offsetX": 100
+    },
+    {
+      "type": "change",
+      "value": "one\ntwo",
+      "selectors": [
+        [
+          "aria/Remarks"
+        ],
+        [
+          "textarea"
+        ],
+        [
+          "xpath//html/body/form/textarea"
+        ],
+        [
+          "pierce/textarea"
+        ]
+      ],
+      "target": "main"
+    },
+    {
+      "type": "keyDown",
+      "target": "main",
+      "key": "Tab"
+    },
+    {
+      "type": "keyUp",
+      "key": "Tab",
+      "target": "main"
+    },
+    {
+      "type": "change",
+      "value": "4",
+      "selectors": [
+        [
+          "aria/How many"
+        ],
+        [
+          "input[type='number']"
+        ],
+        [
+          "xpath//html/body/form/input[4]"
+        ],
+        [
+          "pierce/input[type='number']"
+        ]
+      ],
+      "target": "main"
+    },
+    {
+      "type": "keyDown",
+      "target": "main",
+      "key": "Tab"
+    },
+    {
+      "type": "keyUp",
+      "key": "Tab",
+      "target": "main"
+    },
+    {
+      "type": "change",
+      "value": "6",
+      "selectors": [
+        [
+          "aria/Loudness"
+        ],
+        [
+          "input[type='range']"
+        ],
+        [
+          "xpath//html/body/form/input[5]"
+        ],
+        [
+          "pierce/input[type='range']"
+        ],
+        [
+          "text/5"
+        ]
+      ],
+      "target": "main"
+    },
+    {
+      "type": "change",
+      "value": "l",
+      "selectors": [
+        [
+          "aria/[role=\"form\"]",
+          "aria/[role=\"combobox\"]"
+        ],
+        [
+          "[data-testid='size']"
+        ],
+        [
+          "xpath///*[@data-testid=\"size\"]"
+        ],
+        [
+          "pierce/[data-testid='size']"
+        ]
+      ],
+      "target": "main"
+    },
+    {
+      "type": "click",
+      "target": "main",
+      "selectors": [
+        [
+          "aria/Send it",
+          "aria/[role=\"generic\"]"
+        ],
+        [
+          "b"
+        ],
+        [
+          "xpath//html/body/form/button[2]/b"
+        ],
+        [
+          "pierce/b"
+        ]
+      ],
+      "offsetY": 7.5,
+      "offsetX": 15.5,
+      "assertedEvents": [
+        {
+          "type": "navigation",
+          "url": "http://HOST/sent?name=Ada+Lovelace&mail=a%40b.c&secret=s3cret&size=l&news=yes&way=post&text=one%0D%0Atwo&many=4&loud=6&go=1",
+          "title": ""
+        }
+      ]
+    },
+    {
+      "type": "click",
+      "target": "main",
+      "selectors": [
+        [
+          "aria/OK"
+        ],
+        [
+          "#ok"
+        ],
+        [
+          "xpath///*[@id=\"ok\"]"
+        ],
+        [
+          "pierce/#ok"
+        ],
+        [
+          "text/OK"
+        ]
+      ],
+      "offsetY": 14.1,
+      "offsetX": 100
+    }
+  ]
+}
+
+-- @puppeteer/replay Recording.js [1,8,9,17,11,28,20,48,19,67,20,87,19,106,20,126,19,145,20,165,20,185,20,205,20,225,19,244,5,249,5,254,19,273,5,278,5,283,22,305,20,325,28,353,23]
+import url from 'url';
+import { createRunner } from '@puppeteer/replay';
+
+export async function run(extension) {
+  const runner = await createRunner(extension);
+
+  await runner.runBeforeAllSteps();
+
+  await runner.runStep({
+    type: 'setViewport',
+    deviceScaleFactor: 1,
+    isMobile: false,
+    hasTouch: false,
+    isLandscape: false
+  });
+  await runner.runStep({
+    type: 'navigate',
+    url: 'http://HOST/form',
+    assertedEvents: [
+      {
+        type: 'navigation',
+        url: 'http://HOST/form',
+        title: 'Form'
+      }
+    ]
+  });
+  await runner.runStep({
+    type: 'click',
+    target: 'main',
+    selectors: [
+      [
+        '#named'
+      ],
+      [
+        'xpath///*[@id="named"]'
+      ],
+      [
+        'pierce/#named'
+      ],
+      [
+        'text/Full name'
+      ]
+    ],
+    offsetY: 15,
+    offsetX: 100,
+  });
+  await runner.runStep({
+    type: 'change',
+    value: 'Ada Lovelace',
+    selectors: [
+      [
+        'aria/Full name'
+      ],
+      [
+        '#name'
+      ],
+      [
+        'xpath///*[@id="name"]'
+      ],
+      [
+        'pierce/#name'
+      ]
+    ],
+    target: 'main'
+  });
+  await runner.runStep({
+    type: 'click',
+    target: 'main',
+    selectors: [
+      [
+        'aria/E-mail'
+      ],
+      [
+        "input[type='email']"
+      ],
+      [
+        'xpath//html/body/form/input[2]'
+      ],
+      [
+        "pierce/input[type='email']"
+      ]
+    ],
+    offsetY: 15,
+    offsetX: 100,
+  });
+  await runner.runStep({
+    type: 'change',
+    value: 'a@b.c',
+    selectors: [
+      [
+        'aria/E-mail'
+      ],
+      [
+        "input[type='email']"
+      ],
+      [
+        'xpath//html/body/form/input[2]'
+      ],
+      [
+        "pierce/input[type='email']"
+      ]
+    ],
+    target: 'main'
+  });
+  await runner.runStep({
+    type: 'click',
+    target: 'main',
+    selectors: [
+      [
+        'aria/Password'
+      ],
+      [
+        "input[type='password']"
+      ],
+      [
+        'xpath//html/body/form/input[3]'
+      ],
+      [
+        "pierce/input[type='password']"
+      ]
+    ],
+    offsetY: 15,
+    offsetX: 100,
+  });
+  await runner.runStep({
+    type: 'change',
+    value: 's3cret',
+    selectors: [
+      [
+        'aria/Password'
+      ],
+      [
+        "input[type='password']"
+      ],
+      [
+        'xpath//html/body/form/input[3]'
+      ],
+      [
+        "pierce/input[type='password']"
+      ]
+    ],
+    target: 'main'
+  });
+  await runner.runStep({
+    type: 'click',
+    target: 'main',
+    selectors: [
+      [
+        'aria/Send me news'
+      ],
+      [
+        'label:nth-of-type(2) > input'
+      ],
+      [
+        'xpath//html/body/form/label[2]/input'
+      ],
+      [
+        'pierce/label:nth-of-type(2) > input'
+      ]
+    ],
+    offsetY: 10,
+    offsetX: 10,
+  });
+  await runner.runStep({
+    type: 'click',
+    target: 'main',
+    selectors: [
+      [
+        'label:nth-of-type(3)'
+      ],
+      [
+        'xpath//html/body/form/label[3]'
+      ],
+      [
+        'pierce/label:nth-of-type(3)'
+      ],
+      [
+        'text/By post'
+      ]
+    ],
+    offsetY: 15,
+    offsetX: 140,
+  });
+  await runner.runStep({
+    type: 'click',
+    target: 'main',
+    selectors: [
+      [
+        'aria/By post'
+      ],
+      [
+        'label:nth-of-type(3) > input'
+      ],
+      [
+        'xpath//html/body/form/label[3]/input'
+      ],
+      [
+        'pierce/label:nth-of-type(3) > input'
+      ]
+    ],
+    offsetY: 15,
+    offsetX: 140,
+  });
+  await runner.runStep({
+    type: 'click',
+    target: 'main',
+    selectors: [
+      [
+        'aria/Remarks'
+      ],
+      [
+        'textarea'
+      ],
+      [
+        'xpath//html/body/form/textarea'
+      ],
+      [
+        'pierce/textarea'
+      ]
+    ],
+    offsetY: 15,
+    offsetX: 100,
+  });
+  await runner.runStep({
+    type: 'change',
+    value: 'one\ntwo',
+    selectors: [
+      [
+        'aria/Remarks'
+      ],
+      [
+        'textarea'
+      ],
+      [
+        'xpath//html/body/form/textarea'
+      ],
+      [
+        'pierce/textarea'
+      ]
+    ],
+    target: 'main'
+  });
+  await runner.runStep({
+    type: 'keyDown',
+    target: 'main',
+    key: 'Tab'
+  });
+  await runner.runStep({
+    type: 'keyUp',
+    key: 'Tab',
+    target: 'main'
+  });
+  await runner.runStep({
+    type: 'change',
+    value: '4',
+    selectors: [
+      [
+        'aria/How many'
+      ],
+      [
+        "input[type='number']"
+      ],
+      [
+        'xpath//html/body/form/input[4]'
+      ],
+      [
+        "pierce/input[type='number']"
+      ]
+    ],
+    target: 'main'
+  });
+  await runner.runStep({
+    type: 'keyDown',
+    target: 'main',
+    key: 'Tab'
+  });
+  await runner.runStep({
+    type: 'keyUp',
+    key: 'Tab',
+    target: 'main'
+  });
+  await runner.runStep({
+    type: 'change',
+    value: '6',
+    selectors: [
+      [
+        'aria/Loudness'
+      ],
+      [
+        "input[type='range']"
+      ],
+      [
+        'xpath//html/body/form/input[5]'
+      ],
+      [
+        "pierce/input[type='range']"
+      ],
+      [
+        'text/5'
+      ]
+    ],
+    target: 'main'
+  });
+  await runner.runStep({
+    type: 'change',
+    value: 'l',
+    selectors: [
+      [
+        'aria/[role="form"]',
+        'aria/[role="combobox"]'
+      ],
+      [
+        "[data-testid='size']"
+      ],
+      [
+        'xpath///*[@data-testid="size"]'
+      ],
+      [
+        "pierce/[data-testid='size']"
+      ]
+    ],
+    target: 'main'
+  });
+  await runner.runStep({
+    type: 'click',
+    target: 'main',
+    selectors: [
+      [
+        'aria/Send it',
+        'aria/[role="generic"]'
+      ],
+      [
+        'b'
+      ],
+      [
+        'xpath//html/body/form/button[2]/b'
+      ],
+      [
+        'pierce/b'
+      ]
+    ],
+    offsetY: 7.5,
+    offsetX: 15.5,
+    assertedEvents: [
+      {
+        type: 'navigation',
+        url: 'http://HOST/sent?name=Ada+Lovelace&mail=a%40b.c&secret=s3cret&size=l&news=yes&way=post&text=one%0D%0Atwo&many=4&loud=6&go=1',
+        title: ''
+      }
+    ]
+  });
+  await runner.runStep({
+    type: 'click',
+    target: 'main',
+    selectors: [
+      [
+        'aria/OK'
+      ],
+      [
+        '#ok'
+      ],
+      [
+        'xpath///*[@id="ok"]'
+      ],
+      [
+        'pierce/#ok'
+      ],
+      [
+        'text/OK'
+      ]
+    ],
+    offsetY: 14.1,
+    offsetX: 100,
+  });
+
+  await runner.runAfterAllSteps();
+}
+
+if (process && import.meta.url === url.pathToFileURL(process.argv[1]).href) {
+  run()
+}
+
+-- Puppeteer Recording.js [1,7,7,14,4,18,16,34,11,45,16,61,11,72,16,88,11,99,16,115,16,131,16,147,16,163,11,174,4,178,4,182,11,193,4,197,4,201,12,213,11,224,22,246,17]
+import { Locator, launch } from 'puppeteer'; // v25.0.0 or later
+
+const browser = await launch();
+const page = await browser.newPage();
+const timeout = 5000;
+page.setDefaultTimeout(timeout);
+
+{
+  const targetPage = page;
+  await targetPage.setViewport({
+  })
+}
+{
+  const targetPage = page;
+  await targetPage.goto('http://HOST/form');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('#named'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"named\\"])'),
+    targetPage.locator(':scope >>> #named'),
+    targetPage.locator('::-p-text(Full name)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Full name)'),
+    targetPage.locator('#name'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"name\\"])'),
+    targetPage.locator(':scope >>> #name')
+  ])
+    .setTimeout(timeout)
+    .fill('Ada Lovelace');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(E-mail)'),
+    targetPage.locator("input[type='email']"),
+    targetPage.locator('::-p-xpath(/html/body/form/input[2])'),
+    targetPage.locator(":scope >>> input[type='email']")
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(E-mail)'),
+    targetPage.locator("input[type='email']"),
+    targetPage.locator('::-p-xpath(/html/body/form/input[2])'),
+    targetPage.locator(":scope >>> input[type='email']")
+  ])
+    .setTimeout(timeout)
+    .fill('a@b.c');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Password)'),
+    targetPage.locator("input[type='password']"),
+    targetPage.locator('::-p-xpath(/html/body/form/input[3])'),
+    targetPage.locator(":scope >>> input[type='password']")
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Password)'),
+    targetPage.locator("input[type='password']"),
+    targetPage.locator('::-p-xpath(/html/body/form/input[3])'),
+    targetPage.locator(":scope >>> input[type='password']")
+  ])
+    .setTimeout(timeout)
+    .fill('s3cret');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Send me news)'),
+    targetPage.locator('label:nth-of-type(2) > input'),
+    targetPage.locator('::-p-xpath(/html/body/form/label[2]/input)'),
+    targetPage.locator(':scope >>> label:nth-of-type(2) > input')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 10,
+        y: 10,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('label:nth-of-type(3)'),
+    targetPage.locator('::-p-xpath(/html/body/form/label[3])'),
+    targetPage.locator(':scope >>> label:nth-of-type(3)'),
+    targetPage.locator('::-p-text(By post)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 140,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(By post)'),
+    targetPage.locator('label:nth-of-type(3) > input'),
+    targetPage.locator('::-p-xpath(/html/body/form/label[3]/input)'),
+    targetPage.locator(':scope >>> label:nth-of-type(3) > input')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 140,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Remarks)'),
+    targetPage.locator('textarea'),
+    targetPage.locator('::-p-xpath(/html/body/form/textarea)'),
+    targetPage.locator(':scope >>> textarea')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Remarks)'),
+    targetPage.locator('textarea'),
+    targetPage.locator('::-p-xpath(/html/body/form/textarea)'),
+    targetPage.locator(':scope >>> textarea')
+  ])
+    .setTimeout(timeout)
+    .fill('one\ntwo');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('Tab');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('Tab');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(How many)'),
+    targetPage.locator("input[type='number']"),
+    targetPage.locator('::-p-xpath(/html/body/form/input[4])'),
+    targetPage.locator(":scope >>> input[type='number']")
+  ])
+    .setTimeout(timeout)
+    .fill('4');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('Tab');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('Tab');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Loudness)'),
+    targetPage.locator("input[type='range']"),
+    targetPage.locator('::-p-xpath(/html/body/form/input[5])'),
+    targetPage.locator(":scope >>> input[type='range']"),
+    targetPage.locator('::-p-text(5)')
+  ])
+    .setTimeout(timeout)
+    .fill('6');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria([role=\\"form\\"]) >>>> ::-p-aria([role=\\"combobox\\"])'),
+    targetPage.locator("[data-testid='size']"),
+    targetPage.locator('::-p-xpath(//*[@data-testid=\\"size\\"])'),
+    targetPage.locator(":scope >>> [data-testid='size']")
+  ])
+    .setTimeout(timeout)
+    .fill('l');
+}
+{
+  const targetPage = page;
+  const promises = [];
+  const startWaitingForEvents = () => {
+    promises.push(targetPage.waitForNavigation());
+  }
+  await Locator.race([
+    targetPage.locator('::-p-aria(Send it) >>>> ::-p-aria([role=\\"generic\\"])'),
+    targetPage.locator('b'),
+    targetPage.locator('::-p-xpath(/html/body/form/button[2]/b)'),
+    targetPage.locator(':scope >>> b')
+  ])
+    .setTimeout(timeout)
+    .on('action', () => startWaitingForEvents())
+    .click({
+      offset: {
+        x: 15.5,
+        y: 7.5,
+      },
+    });
+  await Promise.all(promises);
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(OK)'),
+    targetPage.locator('#ok'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"ok\\"])'),
+    targetPage.locator(':scope >>> #ok'),
+    targetPage.locator('::-p-text(OK)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 14.1,
+      },
+    });
+}
+
+await browser.close();
+
+
+-- Puppeteer (for Firefox) Recording.js [1,7,7,14,4,18,16,34,11,45,16,61,11,72,16,88,11,99,16,115,16,131,16,147,16,163,11,174,4,178,4,182,11,193,4,197,4,201,12,213,11,224,22,246,17]
+import { Locator, launch } from 'puppeteer'; // v25.0.0 or later
+
+const browser = await launch({browser: 'firefox'});
+const page = await browser.newPage();
+const timeout = 5000;
+page.setDefaultTimeout(timeout);
+
+{
+  const targetPage = page;
+  await targetPage.setViewport({
+  })
+}
+{
+  const targetPage = page;
+  await targetPage.goto('http://HOST/form');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('#named'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"named\\"])'),
+    targetPage.locator(':scope >>> #named'),
+    targetPage.locator('::-p-text(Full name)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Full name)'),
+    targetPage.locator('#name'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"name\\"])'),
+    targetPage.locator(':scope >>> #name')
+  ])
+    .setTimeout(timeout)
+    .fill('Ada Lovelace');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(E-mail)'),
+    targetPage.locator("input[type='email']"),
+    targetPage.locator('::-p-xpath(/html/body/form/input[2])'),
+    targetPage.locator(":scope >>> input[type='email']")
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(E-mail)'),
+    targetPage.locator("input[type='email']"),
+    targetPage.locator('::-p-xpath(/html/body/form/input[2])'),
+    targetPage.locator(":scope >>> input[type='email']")
+  ])
+    .setTimeout(timeout)
+    .fill('a@b.c');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Password)'),
+    targetPage.locator("input[type='password']"),
+    targetPage.locator('::-p-xpath(/html/body/form/input[3])'),
+    targetPage.locator(":scope >>> input[type='password']")
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Password)'),
+    targetPage.locator("input[type='password']"),
+    targetPage.locator('::-p-xpath(/html/body/form/input[3])'),
+    targetPage.locator(":scope >>> input[type='password']")
+  ])
+    .setTimeout(timeout)
+    .fill('s3cret');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Send me news)'),
+    targetPage.locator('label:nth-of-type(2) > input'),
+    targetPage.locator('::-p-xpath(/html/body/form/label[2]/input)'),
+    targetPage.locator(':scope >>> label:nth-of-type(2) > input')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 10,
+        y: 10,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('label:nth-of-type(3)'),
+    targetPage.locator('::-p-xpath(/html/body/form/label[3])'),
+    targetPage.locator(':scope >>> label:nth-of-type(3)'),
+    targetPage.locator('::-p-text(By post)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 140,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(By post)'),
+    targetPage.locator('label:nth-of-type(3) > input'),
+    targetPage.locator('::-p-xpath(/html/body/form/label[3]/input)'),
+    targetPage.locator(':scope >>> label:nth-of-type(3) > input')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 140,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Remarks)'),
+    targetPage.locator('textarea'),
+    targetPage.locator('::-p-xpath(/html/body/form/textarea)'),
+    targetPage.locator(':scope >>> textarea')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Remarks)'),
+    targetPage.locator('textarea'),
+    targetPage.locator('::-p-xpath(/html/body/form/textarea)'),
+    targetPage.locator(':scope >>> textarea')
+  ])
+    .setTimeout(timeout)
+    .fill('one\ntwo');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('Tab');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('Tab');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(How many)'),
+    targetPage.locator("input[type='number']"),
+    targetPage.locator('::-p-xpath(/html/body/form/input[4])'),
+    targetPage.locator(":scope >>> input[type='number']")
+  ])
+    .setTimeout(timeout)
+    .fill('4');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('Tab');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('Tab');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Loudness)'),
+    targetPage.locator("input[type='range']"),
+    targetPage.locator('::-p-xpath(/html/body/form/input[5])'),
+    targetPage.locator(":scope >>> input[type='range']"),
+    targetPage.locator('::-p-text(5)')
+  ])
+    .setTimeout(timeout)
+    .fill('6');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria([role=\\"form\\"]) >>>> ::-p-aria([role=\\"combobox\\"])'),
+    targetPage.locator("[data-testid='size']"),
+    targetPage.locator('::-p-xpath(//*[@data-testid=\\"size\\"])'),
+    targetPage.locator(":scope >>> [data-testid='size']")
+  ])
+    .setTimeout(timeout)
+    .fill('l');
+}
+{
+  const targetPage = page;
+  const promises = [];
+  const startWaitingForEvents = () => {
+    promises.push(targetPage.waitForNavigation());
+  }
+  await Locator.race([
+    targetPage.locator('::-p-aria(Send it) >>>> ::-p-aria([role=\\"generic\\"])'),
+    targetPage.locator('b'),
+    targetPage.locator('::-p-xpath(/html/body/form/button[2]/b)'),
+    targetPage.locator(':scope >>> b')
+  ])
+    .setTimeout(timeout)
+    .on('action', () => startWaitingForEvents())
+    .click({
+      offset: {
+        x: 15.5,
+        y: 7.5,
+      },
+    });
+  await Promise.all(promises);
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(OK)'),
+    targetPage.locator('#ok'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"ok\\"])'),
+    targetPage.locator(':scope >>> #ok'),
+    targetPage.locator('::-p-text(OK)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 14.1,
+      },
+    });
+}
+
+await browser.close();
+
+
+-- Puppeteer (including Lighthouse analysis) Recording.js [1,16,7,23,6,29,17,46,11,57,16,73,11,84,16,100,11,111,16,127,16,143,16,159,16,175,11,186,4,190,4,194,11,205,4,209,4,213,12,225,11,236,25,261,18]
+import fs from 'fs';
+import { Locator, launch } from 'puppeteer'; // v25.0.0 or later
+
+const browser = await launch();
+const page = await browser.newPage();
+const timeout = 5000;
+page.setDefaultTimeout(timeout);
+
+const lhApi = await import('lighthouse'); // v10.0.0 or later
+const flags = {
+  screenEmulation: {
+    disabled: true
+  }
+}
+const config = lhApi.desktopConfig;
+const lhFlow = await lhApi.startFlow(page, {name: 'Recording', config, flags});
+{
+  const targetPage = page;
+  await targetPage.setViewport({
+  })
+}
+await lhFlow.startNavigation();
+{
+  const targetPage = page;
+  await targetPage.goto('http://HOST/form');
+}
+await lhFlow.endNavigation();
+await lhFlow.startTimespan();
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('#named'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"named\\"])'),
+    targetPage.locator(':scope >>> #named'),
+    targetPage.locator('::-p-text(Full name)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Full name)'),
+    targetPage.locator('#name'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"name\\"])'),
+    targetPage.locator(':scope >>> #name')
+  ])
+    .setTimeout(timeout)
+    .fill('Ada Lovelace');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(E-mail)'),
+    targetPage.locator("input[type='email']"),
+    targetPage.locator('::-p-xpath(/html/body/form/input[2])'),
+    targetPage.locator(":scope >>> input[type='email']")
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(E-mail)'),
+    targetPage.locator("input[type='email']"),
+    targetPage.locator('::-p-xpath(/html/body/form/input[2])'),
+    targetPage.locator(":scope >>> input[type='email']")
+  ])
+    .setTimeout(timeout)
+    .fill('a@b.c');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Password)'),
+    targetPage.locator("input[type='password']"),
+    targetPage.locator('::-p-xpath(/html/body/form/input[3])'),
+    targetPage.locator(":scope >>> input[type='password']")
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Password)'),
+    targetPage.locator("input[type='password']"),
+    targetPage.locator('::-p-xpath(/html/body/form/input[3])'),
+    targetPage.locator(":scope >>> input[type='password']")
+  ])
+    .setTimeout(timeout)
+    .fill('s3cret');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Send me news)'),
+    targetPage.locator('label:nth-of-type(2) > input'),
+    targetPage.locator('::-p-xpath(/html/body/form/label[2]/input)'),
+    targetPage.locator(':scope >>> label:nth-of-type(2) > input')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 10,
+        y: 10,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('label:nth-of-type(3)'),
+    targetPage.locator('::-p-xpath(/html/body/form/label[3])'),
+    targetPage.locator(':scope >>> label:nth-of-type(3)'),
+    targetPage.locator('::-p-text(By post)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 140,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(By post)'),
+    targetPage.locator('label:nth-of-type(3) > input'),
+    targetPage.locator('::-p-xpath(/html/body/form/label[3]/input)'),
+    targetPage.locator(':scope >>> label:nth-of-type(3) > input')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 140,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Remarks)'),
+    targetPage.locator('textarea'),
+    targetPage.locator('::-p-xpath(/html/body/form/textarea)'),
+    targetPage.locator(':scope >>> textarea')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Remarks)'),
+    targetPage.locator('textarea'),
+    targetPage.locator('::-p-xpath(/html/body/form/textarea)'),
+    targetPage.locator(':scope >>> textarea')
+  ])
+    .setTimeout(timeout)
+    .fill('one\ntwo');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('Tab');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('Tab');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(How many)'),
+    targetPage.locator("input[type='number']"),
+    targetPage.locator('::-p-xpath(/html/body/form/input[4])'),
+    targetPage.locator(":scope >>> input[type='number']")
+  ])
+    .setTimeout(timeout)
+    .fill('4');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('Tab');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('Tab');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Loudness)'),
+    targetPage.locator("input[type='range']"),
+    targetPage.locator('::-p-xpath(/html/body/form/input[5])'),
+    targetPage.locator(":scope >>> input[type='range']"),
+    targetPage.locator('::-p-text(5)')
+  ])
+    .setTimeout(timeout)
+    .fill('6');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria([role=\\"form\\"]) >>>> ::-p-aria([role=\\"combobox\\"])'),
+    targetPage.locator("[data-testid='size']"),
+    targetPage.locator('::-p-xpath(//*[@data-testid=\\"size\\"])'),
+    targetPage.locator(":scope >>> [data-testid='size']")
+  ])
+    .setTimeout(timeout)
+    .fill('l');
+}
+await lhFlow.endTimespan();
+await lhFlow.startNavigation();
+{
+  const targetPage = page;
+  const promises = [];
+  const startWaitingForEvents = () => {
+    promises.push(targetPage.waitForNavigation());
+  }
+  await Locator.race([
+    targetPage.locator('::-p-aria(Send it) >>>> ::-p-aria([role=\\"generic\\"])'),
+    targetPage.locator('b'),
+    targetPage.locator('::-p-xpath(/html/body/form/button[2]/b)'),
+    targetPage.locator(':scope >>> b')
+  ])
+    .setTimeout(timeout)
+    .on('action', () => startWaitingForEvents())
+    .click({
+      offset: {
+        x: 15.5,
+        y: 7.5,
+      },
+    });
+  await Promise.all(promises);
+}
+await lhFlow.endNavigation();
+await lhFlow.startTimespan();
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(OK)'),
+    targetPage.locator('#ok'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"ok\\"])'),
+    targetPage.locator(':scope >>> #ok'),
+    targetPage.locator('::-p-text(OK)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 14.1,
+      },
+    });
+}
+await lhFlow.endTimespan();
+const lhFlowReport = await lhFlow.generateReport();
+fs.writeFileSync(import.meta.dirname + '/flow.report.html', lhFlowReport)
+
+await browser.close();
+
+
+== replay
+page Form
+click named
+focusin name
+click name
+keydown name A
+input name A
+keyup name A
+keydown name d
+input name Ad
+keyup name d
+keydown name a
+input name Ada
+keyup name a
+keydown name
+input name Ada
+keyup name
+keydown name L
+input name Ada L
+keyup name L
+keydown name o
+input name Ada Lo
+keyup name o
+keydown name v
+input name Ada Lov
+keyup name v
+keydown name e
+input name Ada Love
+keyup name e
+keydown name l
+input name Ada Lovel
+keyup name l
+keydown name a
+input name Ada Lovela
+keyup name a
+keydown name c
+input name Ada Lovelac
+keyup name c
+keydown name e
+input name Ada Lovelace
+keyup name e
+change name Ada Lovelace
+focusin input
+click input
+keydown input a
+input input a
+keyup input a
+keydown input @
+input input a@
+keyup input @
+keydown input b
+input input a@b
+keyup input b
+keydown input .
+input input a@b.
+keyup input .
+keydown input c
+input input a@b.c
+keyup input c
+change input a@b.c
+focusin input
+click input
+keydown input s
+input input s
+keyup input s
+keydown input 3
+input input s3
+keyup input 3
+keydown input c
+input input s3c
+keyup input c
+keydown input r
+input input s3cr
+keyup input r
+keydown input e
+input input s3cre
+keyup input e
+keydown input t
+input input s3cret
+keyup input t
+change input s3cret
+focusin input
+click input
+input input true
+change input true
+click By post
+focusin input
+click input
+input input true
+change input true
+click By post
+focusin input
+click input
+focusin textarea
+click textarea
+keydown textarea o
+input textarea o
+keyup textarea o
+keydown textarea n
+input textarea on
+keyup textarea n
+keydown textarea e
+input textarea one
+keyup textarea e
+keydown textarea Enter
+input textarea one
+keyup textarea Enter
+keydown textarea t
+input textarea one
+t
+keyup textarea t
+keydown textarea w
+input textarea one
+tw
+keyup textarea w
+keydown textarea o
+input textarea one
+two
+keyup textarea o
+keydown textarea Tab
+change textarea one
+two
+focusin input
+keyup input Tab
+keydown input 4
+input input 4
+keyup input 4
+keydown input Tab
+change input 4
+focusin input
+keyup input Tab
+input input 6 untrusted
+change input 6 untrusted
+input SmallMediumLarge l untrusted
+change SmallMediumLarge l untrusted
+focusin Send it
+click Send
+submit Full name
+
+
+SmallMed
+page Sent
+focusin ok
+click ok
+-- failed steps: 0
+
