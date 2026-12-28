@@ -31,7 +31,7 @@ type lifecycle struct {
 	early  map[*content.Page][]*content.FrameStep // of pages that the tab doesn't show yet
 	keeps  bool                                   // those of page too, until the client knows its worlds
 	going  *going
-	holds  string // the open request whose page the commands wait for
+	holds  string // the request whose page the commands wait for
 }
 
 // stages is how far a document is, that of the page or of a frame.
@@ -79,7 +79,7 @@ func newLifecycle(s *Session) Part {
 	if s.page != nil {
 		l.of(s.page, false)
 	}
-	s.arrives, s.listens = l.arrived, l.listen
+	s.arrives = l.arrived
 	return Part{
 		Commands: Commands{
 			"disable":                   func(*Call) (any, error) { l.quietly(); return nil, nil },
@@ -96,12 +96,7 @@ func newLifecycle(s *Session) Part {
 			}
 			l.mu.Lock()
 			l.forget()
-			held := l.holds != ""
-			l.holds = ""
 			l.mu.Unlock()
-			if held { // nobody else may hear how that ends
-				s.lets()
-			}
 		},
 	}
 }
@@ -394,38 +389,26 @@ func (l *lifecycle) step(step any) {
 			}
 		}
 		d.pending[e.ID] = true
-		if e.Frame == "" && e.Kind == "document" && !l.s.inFrame() {
-			l.holds = e.ID
-			l.s.awaits(true)
-		}
 		if g != nil && g.id == "" && e.Frame == "" && e.Kind == "document" && e.URL == g.address {
 			g.id = e.ID
 		}
 		d.look(e.At)
 	case *fetch.Answered:
-		leads := e.Status >= 300 && e.Status <= 399 && e.Header.Get("Location") != ""
-		if g != nil && g.id == e.ID && !leads && !becomesPage(e) {
+		if g != nil && g.id == e.ID && (e.Status < 300 || e.Status > 399 || e.Header.Get("Location") == "") && !becomesPage(e) {
 			l.going = nil
+			if e.Status != 204 && e.Status != 205 { // which leave the page as it is
+				l.s.keepsFor()
+				l.holds = e.ID
+			}
 			g.answer(l.gone(e.ID))
 		}
-		if e.ID == l.holds && !leads {
-			how, _, _ := strings.Cut(strings.ToLower(e.Header.Get("Content-Disposition")), ";")
-			if e.Status == 204 || e.Status == 205 || strings.TrimSpace(how) == "attachment" { // which leave the page as it is
-				l.holds = ""
-				l.s.lets()
-			} else {
-				l.s.awaits(false)
-			}
-		}
 	case *fetch.Ended:
+		if e.Err != nil && e.ID == l.holds {
+			l.s.resumes()
+		}
 		if g != nil && g.id == e.ID && e.Err != nil {
 			l.going = nil
 			g.answer(map[string]any{"frameId": l.s.FrameID(), "loaderId": e.ID, "errorText": errorText(e.Err), "isDownload": false}, nil)
-		}
-		if e.ID == l.holds {
-			if l.holds = ""; e.Err != nil {
-				l.s.lets()
-			}
 		}
 		for _, d := range append([]*stages{l.main}, l.frames...) {
 			if d.pending[e.ID] {
@@ -505,17 +488,6 @@ func (l *lifecycle) navigate(c *Call) (any, error) {
 	if d := l.s.device; d != nil && d.time.clock != nil {
 		d.time.clock.Soon()
 	}
-	switch u.Scheme { // others go to other programs, or nowhere
-	case "http", "https", "file", "about", "data", "blob":
-		l.s.awaits(false)
-	}
 	l.s.target.Navigate(address)
 	return nil, nil
-}
-
-// inFrame reports whether the target is a frame, whose page may go on while another comes
-// around it.
-func (s *Session) inFrame() bool {
-	i, ok := s.target.(inspected)
-	return ok && i.Kind() == "iframe"
 }

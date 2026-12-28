@@ -213,7 +213,7 @@ func (x *v8Tester) utils(ctx context.Context, root string) {
 			fn(p2.Runtime)
 		}
 		for _, id := range slices.Sorted(maps.Keys(x.sessions)) {
-			x.sessions[id].give(run, false, false) // in line with the commands
+			x.sessions[id].give(run, false) // in line with the commands
 			return
 		}
 		x.b.Do(run)
