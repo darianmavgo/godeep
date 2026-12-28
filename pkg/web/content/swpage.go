@@ -89,6 +89,7 @@ func asAgain(r fetch.Request, visit string) fetch.Request {
 	if r.Cache == "" && (visit == "reload" || r.Method == http.MethodPost) {
 		r.Cache = "no-cache"
 	}
+	r.Visit = visit
 	return r
 }
 

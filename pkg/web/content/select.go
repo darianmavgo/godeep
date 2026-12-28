@@ -496,6 +496,11 @@ func (p *Page) markSelected() {
 func (p *Page) selectedColors(n *dom.Node) (s layout.Selected) {
 	s.Ink, s.Back = selectedInk, selectedBack
 	st := p.Styles[n]
+	if st != nil && st.Darkened {
+		defer func() {
+			s.Ink, s.Back = css.Darken(s.Ink, css.RoleInk, st.Background), css.Darken(s.Back, css.RoleChosen, st.Background)
+		}()
+	}
 	if st == nil || st.Selected == nil {
 		return s
 	}

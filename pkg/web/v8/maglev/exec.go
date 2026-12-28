@@ -120,6 +120,12 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 				}
 				return bail(ctx, host, info, g, n.Node, env, vals, i32, f64, bools, args, scr.Tries)
 			}
+		case OpLoadGetter:
+			f := ignition.GetterOf(&vals[n.R0], n.Name, n.IC)
+			if f.Kind() != value.KindFunction {
+				return bail(ctx, host, info, g, n.Node, env, vals, i32, f64, bools, args, scr.Tries)
+			}
+			vals[n.Reg] = f
 		case OpLoadElement:
 			o, i := &vals[n.R0], int(i32[n.R1])
 			if o.Kind() == value.KindArray {

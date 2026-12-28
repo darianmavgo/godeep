@@ -151,7 +151,10 @@ func (r *scripts) runApart(a apart, p *content.Page) error {
 
 // runNow runs a in the page and its frames.
 func (r *scripts) runNow(a apart) error {
-	err := r.runApart(a, r.s.page)
+	var err error
+	if a.world != "" || !r.s.page.AwaitsFirsts() { // else it runs it in its turn
+		err = r.runApart(a, r.s.page)
+	}
 	for _, w := range slices.Clone(r.frames) {
 		err = errors.Join(err, r.runApart(a, w.page))
 	}

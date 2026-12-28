@@ -34,6 +34,7 @@ type Style struct {
 	bodyColor               *color.NRGBA      // of the body around, in quirks mode, for tables
 	ColorScheme             string            // CSS color-scheme (e.g. "normal", "light", "dark", "light dark")
 	UsedDarkScheme          bool              // resolved used color-scheme: true when dark
+	Darkened                bool              // by automatic dark mode, which paints it as Painted says
 	Background              color.NRGBA
 	HasBG                   bool
 	BG                      []BGLayer // the pictures over the color
@@ -86,6 +87,7 @@ type Style struct {
 	LetterSpacing  float64
 	WordSpacing    float64
 	ContainerType  string // "", inline-size or size
+	ContainerKinds string // all that container-type says, also what no query here asks
 	ContainerName  string
 	Contain        Containment
 	ContainSize    [2]Length // contain-intrinsic-width and -height, without auto
@@ -383,6 +385,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		bodyColor:       parent.bodyColor,
 		ColorScheme:     parent.ColorScheme,
 		UsedDarkScheme:  parent.UsedDarkScheme,
+		Darkened:        parent.Darkened,
 		Opacity:         1,
 		zoomed:          parent.zoomed,
 		FontSize:        parent.FontSize,
@@ -699,7 +702,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 				inline = Quirky(inline, true)
 			}
 			decls, rest := parseRule(inline, &ord)
-			if own := (&Rule{Decls: decls, Rest: rest, Origin: OriginAuthor, Spec: [3]int{0xffff, 0, 0}, place: unlayered}); own.hasSeldom() {
+			if own := (&Rule{ruleText: &ruleText{Decls: decls, Rest: rest, Spec: [3]int{0xffff, 0, 0}}, Origin: OriginAuthor, place: unlayered}); own.hasSeldom() {
 				st.seldom = append(st.seldom, own)
 			}
 			for i := range decls {
@@ -919,6 +922,9 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		st.ColorScheme = strings.ToLower(strings.TrimSpace(strVal(propColorScheme)))
 	}
 	st.UsedDarkScheme = resolveUsedDarkScheme(st.ColorScheme, dark)
+	if st.Darkened = false; on.ForceDark {
+		st.UsedDarkScheme, st.Darkened = darkened(st.ColorScheme, dark)
+	}
 	// Only the page's own scheme changes the colour that text starts with: below
 	// the root it is inherited, as in Chromium.
 	if !st.on.forces() && st.UsedDarkScheme != parent.UsedDarkScheme && (n.Tag == "html" || n.Parent == nil) {
@@ -1150,9 +1156,11 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		}
 	}
 	if has(propContainerType) {
-		if v := strings.ToLower(strings.TrimSpace(strVal(propContainerType))); v == "inline-size" || v == "size" {
+		v := strings.ToLower(strings.TrimSpace(strVal(propContainerType)))
+		if v == "inline-size" || v == "size" {
 			st.ContainerType = v
 		}
+		st.ContainerKinds = v
 	}
 	st.computeContain(has, strVal)
 	if has(propContainerName) {
@@ -2346,9 +2354,9 @@ func Anonymous(parent *Style, display string) *Style {
 	if parent.on != nil {
 		on = *parent.on
 	}
-	on.Dark = parent.UsedDarkScheme
+	on.Dark, on.ForceDark = parent.UsedDarkScheme, false
 	st := computeStyle(&dom.Node{Type: dom.TypeElement}, parent, nil, "anonymous", &on, RootFontSize, nil, nil)
-	st.on = parent.on
+	st.on, st.Darkened = parent.on, parent.Darkened
 	st.Display = display
 	return st
 }

@@ -60,8 +60,14 @@ func (n *sockets) tell(e content.SocketEvent) {
 	switch e.Kind {
 	case "created":
 		about["url"] = e.URL
-		if e.Script != "" {
-			// The engine tells only the place, and not the calls that led there.
+		if e.By != nil {
+			by := map[string]any{"type": e.By.Type}
+			if len(e.By.Stack) > 0 {
+				by["stack"] = stackTrace(e.By.Stack)
+			}
+			about["initiator"] = by
+		} else if e.Script != "" {
+			// The tools were opened later: only the place is known, and not the calls that led there.
 			about["initiator"] = map[string]any{"type": "script", "stack": map[string]any{"callFrames": []any{map[string]any{
 				"functionName": "", "scriptId": "0", "url": e.Script, "lineNumber": e.Line - 1, "columnNumber": e.Col - 1}}}}
 		}

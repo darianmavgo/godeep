@@ -5,7 +5,7 @@
 (function () {
   const g = globalThis;
   const __timer = g.__timer;
-  const __raf = g.__raf, __chain = g.__chain, __chained = g.__chained;
+  const __raf = g.__raf, __chain = g.__chain, __chained = g.__chained, __stills = g.__stills;
   const __now = g.__now;
   const { __console, __clockMS, __host } = g;
   const { __caught, __preview, __plain, __evalScript, __farReport, __checkpoint } = g;
@@ -184,10 +184,14 @@
   Object.defineProperty(theConsole, Symbol.toStringTag, { writable: false });
   define(g, "console", theConsole);
 
+  // __warn is for what the browser itself says about a script. The page's console has no part in it.
+  _int.__warn = (text) => { if (typeof __host === "function") __host("warn", text); else __console("warn", text, text); };
+
   // Uncaught errors go to "error" listeners, then to the console. info is
   // [message, filename, lineno, colno], or null for a script whose errors this
   // page may not see. The result is true if a listener has handled the error.
   let reporting = false; // no events for errors in those listeners
+  let nested = []; // those errors: the console has them after the one that the listeners heard of
   _int.__dispatchError = (info, e) => {
     if (reporting || !_int.__ErrorEvent) return false;
     reporting = true;
@@ -202,16 +206,25 @@
   };
   _int.__thrown = 0; // errors that nothing has caught
   // uncaught is what V8 says of e, for the log.
+  // To tell of one can run the page's Error.prepareStackTrace; what goes wrong in there isn't told.
+  let telling = false;
   const uncaught = (info, e, before, promise) => {
-    __console("error", before + fmt([e]), before + (info ? info[0].replace(/^Uncaught /, "") : logged([e])), promise ? "rejection" : "exception", [e, promise]);
+    if (telling) return;
+    telling = true;
+    try {
+      __console("error", before + fmt([e]), before + (info ? info[0].replace(/^Uncaught /, "") : logged([e])), promise ? "rejection" : "exception", [e, promise]);
+    } finally { telling = false; }
   };
   _int.__reportError = (e, from) => {
     _int.__thrown++;
     const info = __caught(e);
     if (from && info && !info[2]) { const at = __caught(from, true); if (at) info.splice(1, 3, at[1], at[2], at[3]); }
     if (from && info) info[0] = "Uncaught " + (g.DOMException && e instanceof g.DOMException ? "" : __plain(e));
+    if (reporting) { nested.push([info, e]); return; }
     if (!_int.__dispatchError(info, e)) uncaught(info, e, "Uncaught ");
+    _int.__reportNested();
   };
+  _int.__reportNested = () => { while (nested.length && !telling) uncaught(...nested.shift(), "Uncaught "); };
   // __reportErrorOf reports what the function or listener f has thrown, which may
   // be one of another page.
   _int.__reportErrorOf = (f, e) => { if (!__farReport(f, e)) _int.__reportError(e); };
@@ -234,7 +247,12 @@
   _int.__comes = (task, fn) => (task ? __chained(task, fn) : fn());
   _int.__places = (f) => { places = f; };
   _int.__place = (name) => { if (places !== null) places(name); };
+  // Nothing of the page's is called while it is paused, by what the developer tools have it
+  // do then (blink's IsCallbackFunctionRunnable).
+  let still = false;
+  __stills((on) => { still = on; });
   const guard = (fn, thisArg, args, kind) => {
+    if (still) return undefined;
     const after = places !== null && kind ? places(kind + ".callback") : null;
     if (rec !== null) rec("call", fn);
     try { return fn.apply(thisArg, args); } catch (e) { _int.__reportErrorOf(fn, e); } finally { if (after) after(); if (rec !== null) rec("end"); __checkpoint(); }

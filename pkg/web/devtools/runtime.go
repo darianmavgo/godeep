@@ -46,6 +46,7 @@ type scripts struct {
 	waits    []*wait // in the order they were asked for
 
 	early func()   // ends keep's
+	whole func()   // ends that whole call stacks are told
 	kept  sync.Map // of each *js.Runtime that isn't shown yet what ends its keeping
 }
 
@@ -94,10 +95,12 @@ func newRuntime(s *Session) Part {
 func (r *scripts) keep(yes bool) {
 	if r.early != nil {
 		r.early()
+		r.whole()
 		r.early = nil
 		r.kept.Clear()
 	}
 	if yes {
+		r.whole = r.s.target.Watch().Scripts()
 		none := func(*js.Message) {}
 		r.early = r.s.target.Watch().Begin(func(rt any) {
 			_, stop := rt.(*js.Runtime).Watch(&js.Watcher{Said: none, Revoked: none})
@@ -354,6 +357,9 @@ func (r *scripts) object(id string) (*world, object, error) {
 	if err != nil {
 		return nil, object{}, err
 	}
+	if _, err := r.world(); err != nil { // the first command may be about something of another client
+		return nil, object{}, err
+	}
 	w := r.at(of)
 	if w == nil {
 		return nil, object{}, errors.New("Cannot find context with specified id")
@@ -446,6 +452,9 @@ func (r *scripts) settle(c *Call, w *world, v value.Value, group string, as wrap
 	x := &wait{w, c.Later()}
 	r.waits = append(r.waits, x)
 	iso := w.in.Isolate
+	if v.IsObject() && (v.Kind() != value.KindObject || v.Obj().PromiseData() == nil) { // one of a frame's, or anything with a then
+		v = iso.NewResolvedPromise(v)
+	}
 	tell := func(result any, err error) (value.Value, error) {
 		r.waits = slices.DeleteFunc(r.waits, func(y *wait) bool { return x == y })
 		x.done(result, err)
@@ -501,8 +510,15 @@ type how struct {
 	Await   bool    `json:"awaitPromise"`
 	Pure    bool    `json:"throwOnSideEffect"`
 	API     bool    `json:"includeCommandLineAPI"`
-	Gesture bool    `json:"userGesture"`
+	User    bool    `json:"userGesture"`
 	Unique  *string `json:"uniqueContextId"`
+}
+
+// begin makes the page believe that the user has just used it, if the call asks for that.
+func (h *how) begin(w *world) {
+	if h.User && w.page != nil {
+		w.page.UsedByTools()
+	}
 }
 
 func (h *how) group() string {
@@ -537,7 +553,7 @@ func (r *scripts) terminate(c *Call) (any, error) {
 func (r *scripts) evaluate(c *Call) (result any, err error) {
 	var in struct {
 		how
-		Expression string       `json:"expression" need:""`
+		Expression source       `json:"expression" need:""`
 		World      *int         `json:"contextId"`
 		Timeout    *float64     `json:"timeout"`
 		Unbroken   bool         `json:"disableBreaks"`
@@ -560,9 +576,7 @@ func (r *scripts) evaluate(c *Call) (result any, err error) {
 	var failed error
 	later := false
 	e := w.do(in.Silent || in.Pure, limitOf(in.Timeout), func(ctx context.Context) {
-		if in.Gesture {
-			w.page.Touched()
-		}
+		in.begin(w)
 		if in.Unsafe != nil && !*in.Unsafe {
 			w.page.EvalAsPage()
 		}
@@ -571,7 +585,7 @@ func (r *scripts) evaluate(c *Call) (result any, err error) {
 		}
 		if in.Pure {
 			v, failed = w.in.Purely(func() (v value.Value, err error) {
-				v, later, err = w.run(ctx, in.Expression, in.Repl)
+				v, later, err = w.run(ctx, string(in.Expression), in.Repl)
 				return v, err
 			})
 			if failed == nil && (later || in.Await && !in.Repl) {
@@ -581,7 +595,7 @@ func (r *scripts) evaluate(c *Call) (result any, err error) {
 			}
 			return
 		}
-		run := func() { v, later, failed = w.run(ctx, in.Expression, in.Repl) }
+		run := func() { v, later, failed = w.run(ctx, string(in.Expression), in.Repl) }
 		if d := w.in.Debugging(); d != nil && in.Unbroken {
 			d.Unbroken(run)
 		} else {
@@ -654,9 +668,7 @@ func (r *scripts) callFunctionOn(c *Call) (result any, err error) {
 		return nil, err
 	}
 	e := w.do(in.Silent || in.Pure, 0, func(ctx context.Context) {
-		if in.Gesture {
-			w.page.Touched()
-		}
+		in.begin(w)
 		var args []value.Value
 		for _, a := range in.Args {
 			var x value.Value
@@ -956,7 +968,7 @@ func (r *scripts) lexicalNames(c *Call) (any, error) {
 
 func (r *scripts) compile(c *Call) (result any, err error) {
 	var in struct {
-		Expression string `json:"expression"`
+		Expression source `json:"expression"`
 		URL        string `json:"sourceURL"`
 		Persist    bool   `json:"persistScript"`
 		World      *int   `json:"executionContextId"`
@@ -972,7 +984,7 @@ func (r *scripts) compile(c *Call) (result any, err error) {
 		return nil, err
 	}
 	back := w.within()
-	code, failed := w.in.CompileAt(in.Expression, in.URL, false)
+	code, failed := w.in.CompileAt(string(in.Expression), in.URL, false)
 	back()
 	if failed != nil {
 		_, d, err := w.thrown(failed, "")

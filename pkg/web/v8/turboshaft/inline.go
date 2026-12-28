@@ -27,6 +27,24 @@ func inlineCalls(g *Graph, depth int) {
 		// What follows an inlined body with branches is a new block after it.
 		for ni := 0; ni < len(g.Blocks[bi].Nodes); ni++ {
 			n := g.Blocks[bi].Nodes[ni]
+			if n.Op == maglev.OpGenericLoadNamed && n.Getter != nil {
+				body := getterBody(g, n, depth)
+				if body != nil {
+					budget -= size(body)
+				}
+				if body == nil || budget < 0 {
+					if n.Getter = nil; n.Deopt.Reason == maglev.GetterGuess {
+						n.Deopt = nil
+					}
+					continue
+				}
+				blk := g.Blocks[bi]
+				blk.Nodes = slices.Insert(blk.Nodes, ni, g.AllNodes[n.Inputs[1]])
+				splice(g, bi, ni+1, n, body)
+				g.Stats.InlinedCalls++
+				ni-- // what is there now
+				continue
+			}
 			if n.Op != maglev.OpCall && n.Op != maglev.OpCallMethod || n.CalleeTarget == nil || n.Deopt == nil || len(n.Inputs) == 0 {
 				continue
 			}
@@ -42,6 +60,22 @@ func inlineCalls(g *Graph, depth int) {
 			ni-- // what is there now
 		}
 	}
+}
+
+// getterBody makes n, which reads a property with a getter, the call of that, and
+// returns the graph of it. If it can't be part of g, n stays as it is.
+func getterBody(g *Graph, n *maglev.Node, depth int) *Graph {
+	call := *n
+	call.Op, call.CalleeTarget = maglev.OpCallMethod, n.Getter
+	body := inlineBody(g, &call, depth)
+	if body == nil {
+		return nil
+	}
+	get := newGraphNode(g, maglev.OpLoadGetter, maglev.RepTagged, n.Inputs[0])
+	get.Name, get.IC, get.CalleeTarget, get.PC = n.Name, n.IC, n.Getter, n.PC
+	get.Deopt = cloneDeopt(n.Deopt, "")
+	n.Op, n.CalleeTarget, n.Inputs = maglev.OpCallMethod, n.Getter, []int{n.Inputs[0], get.ID}
+	return body
 }
 
 func size(g *Graph) (n int) {
@@ -123,7 +157,7 @@ func undoable(g *Graph) bool {
 					return false
 				}
 				continue
-			case maglev.OpLoadBySymbol, maglev.OpLoadLength, maglev.OpCheckFunction, maglev.OpBail:
+			case maglev.OpLoadBySymbol, maglev.OpLoadLength, maglev.OpLoadGetter, maglev.OpCheckFunction, maglev.OpBail:
 				if done[bi] {
 					return false
 				}
@@ -298,7 +332,7 @@ func splice(g *Graph, bi, ni int, n *maglev.Node, body *Graph) {
 			d.Deopt = nil
 		}
 		switch c.Op {
-		case maglev.OpLoadSlot, maglev.OpStoreSlot, maglev.OpLoadBySymbol, maglev.OpLoadLength, maglev.OpBail:
+		case maglev.OpLoadSlot, maglev.OpStoreSlot, maglev.OpLoadBySymbol, maglev.OpLoadLength, maglev.OpLoadGetter, maglev.OpBail:
 			d.Deopt = cloneDeopt(n.Deopt, "")
 			if d.CalleeTarget == nil {
 				d.CalleeTarget = n.CalleeTarget
@@ -470,7 +504,7 @@ func isInlinableCalleeOp(op maglev.Op) bool {
 		maglev.OpLoadTaggedField, maglev.OpLoadPolymorphicField, maglev.OpLogicalNot, maglev.OpTypeOf, maglev.OpTypeOfIs,
 		maglev.OpBranchIfTrue, maglev.OpBranchIfNullish, maglev.OpBranchIfUndefined, maglev.OpJump, maglev.OpConstBool,
 		maglev.OpStoreTaggedField, maglev.OpStorePolymorphicField, maglev.OpStoreSlot,
-		maglev.OpCheckFunction, maglev.OpLoadSlot, maglev.OpLoadBySymbol, maglev.OpLoadLength, maglev.OpBail:
+		maglev.OpCheckFunction, maglev.OpLoadSlot, maglev.OpLoadBySymbol, maglev.OpLoadLength, maglev.OpLoadGetter, maglev.OpBail:
 		return true
 	default:
 		return false

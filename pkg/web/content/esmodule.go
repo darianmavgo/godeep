@@ -63,7 +63,9 @@ type moduleWalk struct {
 	names *moduleNames
 	base  *url.URL
 
-	watched bool // by the developer tools
+	watched   bool   // by the developer tools
+	page      string // the address of the page, whose inline scripts have none
+	line, col int    // where the text of the inline script starts in it, from 0
 
 	mu   sync.Mutex
 	seen map[string]bool
@@ -88,8 +90,12 @@ func (p *Page) walkModules(nonce string, el *dom.Node) *moduleWalk {
 		e := p.from(el)
 		from.cors, from.crossorigin, from.policy = e.cors, e.crossorigin, e.policy
 	}
-	return &moduleWalk{p: p, ctx: p.loading(), names: &p.names, base: p.Base, seen: map[string]bool{}, left: 1, done: make(chan struct{}),
-		from: from, watched: fetch.Watching(p.ctxOrBG())}
+	w := &moduleWalk{p: p, ctx: p.loading(), names: &p.names, base: p.Base, seen: map[string]bool{}, left: 1, done: make(chan struct{}),
+		from: from, watched: fetch.Watching(p.ctxOrBG()), page: p.Address()}
+	if el != nil && p.fromParser(el) {
+		w.line, w.col = int(el.Line), int(el.Col)
+	}
+	return w
 }
 
 // fetchImports downloads what the module src at modURL needs. The walk is
@@ -179,6 +185,12 @@ func (w *moduleWalk) follow(address string, f *moduleFile) {
 				before := f.src[:min(max(0, r.Pos), len(f.src))]
 				by = &fetch.Initiator{Type: "script", URL: address, Line: strings.Count(before, "\n") + 1,
 					Col: len(utf16.Encode([]rune(before[strings.LastIndexByte(before, '\n')+1:]))) + 1, Blocks: "NonBlocking"}
+				if !strings.Contains(address, ":") {
+					if by.URL = w.page; by.Line == 1 {
+						by.Col += w.col
+					}
+					by.Line += w.line
+				}
 			}
 			w.want(u, r.Type, address, f.policy, by)
 		}
@@ -292,6 +304,10 @@ func (p *Page) ensureModuleLoader() {
 					if p.cssReferrers == nil {
 						p.cssReferrers = map[string]cssReferrer{}
 					}
+					if p.sheets.modules == nil {
+						p.sheets.modules = map[string]string{}
+					}
+					p.sheets.modules[address] = src
 					src = rewriteStylesheetURLs(strings.ReplaceAll(src, "\x00", "\ufffd"), u, f.policy, p.cssReferrers)
 				}
 				return src, err
@@ -355,14 +371,14 @@ func (p *Page) moduleLoaded(moduleName string, f *moduleFile) (string, error) {
 
 // executeESModule evaluates a module script. modURL is its URL, or a name
 // for an inline module, which has the page's URL as import.meta.url.
-func (p *Page) executeESModule(code, modURL string) error {
+func (p *Page) executeESModule(code, modURL string, line, col int) error {
 	if p == nil || p.Runtime == nil {
 		return nil
 	}
 	p.ScriptsRun++
 	p.logScript(modURL)
 	defer p.stopsAt("scriptFirstStatement", "")()
-	return p.Runtime.EvalModule(code, modURL)
+	return p.Runtime.EvalModuleAt(code, modURL, line, col)
 }
 
 func resolveModuleURL(baseURL, spec string) string {

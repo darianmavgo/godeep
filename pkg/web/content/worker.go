@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -48,8 +49,9 @@ type worker struct {
 
 	audio *audioWorklet // of an AudioWorklet only
 
-	target *Inspected // for developer tools, while it runs
-	failed bool       // its script came, and can't be run
+	target *Inspected          // for developer tools, while it runs
+	script *fetch.WorkerScript // for them too: how it was loaded
+	failed bool                // its script came, and can't be run
 
 	// Of a service worker only.
 	sw        *swVersion
@@ -171,8 +173,13 @@ func (p *Page) startWorker(s workerSource) int {
 		var err error
 		if !s.have {
 			src, err = w.fetch(host, req)
-		} else if s.module {
-			err = refuses(moduleType("", s.mime))
+		} else {
+			if strings.HasPrefix(req.URL, "blob:") && host.fetcher != nil {
+				w.tellBlob(host, w.followed(host), req, s.mime, []byte(src))
+			}
+			if s.module {
+				err = refuses(moduleType("", s.mime))
+			}
 		}
 		var refused refusedWorker
 		if came := errors.As(err, &refused); err == nil || came {
@@ -183,6 +190,7 @@ func (p *Page) startWorker(s workerSource) int {
 			}
 		}
 		if err != nil {
+			w.script.Back()
 			if w.ctx.Err() == nil {
 				host.logWorker("not loaded", s.url, err.Error())
 			}
@@ -210,7 +218,7 @@ func (p *Page) workerPage(w *worker) *Page {
 		targets: new(targets), top: p.top, crossSiteFrame: p.crossSiteFrame, respRefPolicy: p.respRefPolicy, ports: w.hub, boss: p, self: w,
 		videoDecoder: p.videoDecoder, noVP9: p.noVP9, mediaLog: p.mediaLog,
 	}
-	sub.emu = emulated{Emulation: p.emu.Emulation, media: p.emu.media}
+	sub.emu = emulated{Emulation: p.emu.Emulation, media: p.emu.media, away: true}
 	if strings.HasPrefix(w.url, "data:") {
 		sub.origin, sub.opaque = "", true
 	}
@@ -218,6 +226,23 @@ func (p *Page) workerPage(w *worker) *Page {
 		sub.trace = p.trace.Worker()
 	}
 	return sub
+}
+
+// followed is the context to get the script of w with, for the developer tools.
+func (w *worker) followed(p *Page) context.Context {
+	if !w.shared && p.targets.watched() {
+		w.script = new(fetch.WorkerScript)
+	}
+	return fetch.WithWorkerScript(p.withTop(w.ctx), w.script)
+}
+
+// tellBlob tells the developer tools of a script from a blob: address.
+func (w *worker) tellBlob(p *Page, ctx context.Context, req fetch.Request, kind string, body []byte) {
+	h := http.Header{"Content-Length": {strconv.Itoa(len(body))}}
+	if kind != "" {
+		h.Set("Content-Type", kind)
+	}
+	p.fetcher.TellOwn(ctx, req, &fetch.Own{Status: http.StatusOK, StatusText: "OK", Header: h, Body: body})
 }
 
 // refusedWorker is why a script that came can't be run.
@@ -244,7 +269,15 @@ func (w *worker) fetch(p *Page, req fetch.Request) (string, error) {
 	if p.fetcher == nil {
 		return "", errors.New("there is nothing at this address")
 	}
-	res, err := p.fetcher.Do(p.withTop(w.ctx), req)
+	ctx := w.followed(p)
+	res, err := p.fetcher.Do(ctx, req)
+	if strings.HasPrefix(req.URL, "blob:") {
+		if err != nil {
+			p.fetcher.TellOwn(ctx, req, &fetch.Own{Err: err})
+		} else {
+			w.tellBlob(p, ctx, req, res.Header.Get("Content-Type"), res.Body)
+		}
+	}
 	var status *fetch.StatusError
 	if err != nil && (res == nil || !errors.As(err, &status)) {
 		return "", err
@@ -289,6 +322,9 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 	target.stopsBy(w.end)
 	if target != nil && w.shared {
 		sub.ctx = fetch.WithWatch(sub.ctx, &target.watch)
+	} else if target != nil && w.sw == nil {
+		target.watch.HeldBy(sub.ctx)
+		sub.ctx = fetch.WithWorkerWatch(sub.ctx, &target.watch)
 	} else if target != nil {
 		sub.ctx = fetch.WithInnerWatch(sub.ctx, &target.watch)
 	} else if w.shared || w.sw != nil {
@@ -371,17 +407,6 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 	if w.failed {
 		w.each(func(p *Page, id int) { p.post(func() { p.workerFailed(id) }) })
 		return nil
-	}
-	if w.sw != nil {
-		w.swHub.mu.Lock()
-		steps := w.sw.steps
-		w.sw.steps = nil
-		w.swHub.mu.Unlock()
-		if target != nil {
-			for _, s := range steps {
-				fetch.Tell(sub.ctx, named(s, target.id))
-			}
-		}
 	}
 	sub.logWorker("runs", w.url, "")
 	sub.ensureModuleLoader()
@@ -591,7 +616,7 @@ func (p *Page) workerHost(a []any) (any, error) {
 		if w := p.self; w != nil {
 			m, led := str(1), p.Runtime.V8().LeadAway("postMessage")
 			w.each(func(p *Page, id int) {
-				p.post(func() { p.Runtime.V8().LedBy(led, func() { _, _ = p.Runtime.Call("__workerMsg", id, m) }) })
+				p.post(func() { p.inTime(func() { p.Runtime.V8().LedBy(led, func() { _, _ = p.Runtime.Call("__workerMsg", id, m) }) }) })
 			})
 		}
 	case "error":
@@ -676,6 +701,7 @@ func (w *worker) watched(t *Inspected, sub *Page) bool {
 	w.target = t
 	w.mu.Unlock()
 	t.begins(w.ctx, sub)
+	w.script.To(&t.watch, t.id)
 	t.runs(func() { sub.post(t.drain) })
 	return w.ctx.Err() == nil
 }

@@ -1,6 +1,7 @@
 package trace
 
 import (
+	"slices"
 	"sync"
 	"time"
 
@@ -78,17 +79,23 @@ func (p *Page) Compiled(took time.Duration) {
 }
 
 // working is what a page and its frames are at: each is a part of the one before it. The
-// Meter's lock is for it too, for a frame that loads has a goroutine of its own.
+// Meter's mu guards it, as a frame that loads works beside the page.
 type working struct {
-	of    []Work
+	of    []begun
 	since time.Time
+	last  int
+}
+
+type begun struct {
+	what Work
+	nr   int
 }
 
 // turn counts the time since the last one for the innermost work. m is locked.
 func (w *working) turn(m *Meter) {
 	now := clock.Now()
 	if n := len(w.of); n > 0 {
-		m.all.Took[w.of[n-1]] += now.Sub(w.since)
+		m.all.Took[w.of[n-1].what] += now.Sub(w.since)
 	}
 	w.since = now
 }
@@ -106,15 +113,17 @@ func (p *Page) Work(what Work) (end func(done bool)) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	w.turn(m)
-	n := len(w.of)
-	if n > 0 && (what == Other || what == Script && w.of[n-1] == Command) {
-		what = w.of[n-1]
+	if n := len(w.of); n > 0 && (what == Other || what == Script && w.of[n-1].what == Command) {
+		what = w.of[n-1].what
 	}
-	w.of = append(w.of, what)
+	w.last++
+	nr := w.last
+	w.of = append(w.of, begun{what, nr})
 	return func(done bool) {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		if len(w.of) <= n {
+		n := slices.IndexFunc(w.of, func(b begun) bool { return b.nr == nr })
+		if n < 0 {
 			return
 		}
 		w.turn(m)

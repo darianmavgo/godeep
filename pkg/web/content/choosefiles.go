@@ -32,20 +32,24 @@ type ChooseFilesFunc func(ctx context.Context, ask FileAsk) ([]ChosenFile, error
 
 // chooseFiles opens the dialog of the file field n.
 func (p *Page) chooseFiles(n *dom.Node) {
-	if p.filePicker == nil && len(p.FileWatches()) == 0 || p.choosing || css.Disabled(n) || n.HasAttr("webkitdirectory") { // no folders yet
+	if p.choosing || css.Disabled(n) {
 		return
 	}
 	if !p.active() {
 		p.AddConsole("warning", "File chooser dialog can only be shown with a user activation.")
 		return
 	}
-	p.usedAt.Store(0)
 	if p.EnsureJS() != nil || p.JSDOM == nil {
 		return
 	}
-	if p.filesTaken(n) {
+	if p.takesFiles(n) {
+		p.usedAt.Store(0)
 		return
 	}
+	if p.filePicker == nil || n.HasAttr("webkitdirectory") { // no folders yet
+		return
+	}
+	p.usedAt.Store(0)
 	ask := askFor(n.Get("accept"))
 	ask.Several = n.HasAttr("multiple")
 	rt, id, choose := p.Runtime, p.JSDOM.ID(n), p.filePicker

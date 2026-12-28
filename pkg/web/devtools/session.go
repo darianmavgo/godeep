@@ -38,6 +38,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
@@ -59,16 +60,13 @@ type Target interface {
 	Watch() *fetch.Watch
 }
 
-// Trip is where Page.navigate sends a tab.
-type Trip struct {
-	Address, Referrer string
-	// None is called if no page comes of it: the address is within the one that is shown, or
-	// the tab doesn't go there.
-	None func(within bool)
+// kind is the type of the target if it is within a tab, such as "worker"; "" is the tab.
+func (s *Session) kind() string {
+	if t, ok := s.target.(interface{ Kind() string }); ok {
+		return t.Kind()
+	}
+	return ""
 }
-
-// Traveler is a Target that says more of where it goes than Navigate does.
-type Traveler interface{ Travel(Trip) }
 
 // Command answers one command. It returns what the protocol calls its result, which
 // nil is without properties, or an error, which may be an *Error.
@@ -250,6 +248,9 @@ func undone(field, what string, at int) string {
 }
 
 func kindOf(t reflect.Type) string {
+	if t == reflect.TypeFor[[]byte]() {
+		return "binary"
+	}
 	switch t.Kind() {
 	case reflect.Bool:
 		return "bool"
@@ -296,7 +297,6 @@ func (e *Error) Error() string { return e.Message }
 
 // Session is one client's connection to a tab.
 type Session struct {
-	then     []func() // see afterShown
 	target   Target
 	send     func(message []byte)
 	page     *content.Page
@@ -319,6 +319,9 @@ type Session struct {
 
 	queueMu sync.Mutex
 	queue   []order
+	then    []func()    // for the end of show: what the page did before that, once its worlds are told
+	arrives func()      // of Page.navigate: answers it, before anything is told of the page
+	waits   *time.Timer // while the queue is for the page that comes; see holds
 	// One connection has the sessions of several targets (see target.go). The first
 	// is root of all; the messages of the others name theirs.
 	root    *Session
@@ -476,6 +479,13 @@ func (s *Session) begin() {
 	})
 }
 
+// held reports whether the target waits for Resume.
+func (s *Session) held() bool {
+	s.root.mu.Lock()
+	defer s.root.mu.Unlock()
+	return s.resume != nil
+}
+
 // Resume lets the target go on, if it was held for the client.
 func (s *Session) Resume() {
 	r := s.root
@@ -537,40 +547,27 @@ func (s *Session) show(p *content.Page) {
 	}
 	s.page = p
 	s.join(p)
+	if s.arrives != nil && p != nil { // without one the page is still to come
+		s.arrives()
+	}
 	// The client forgets the sheets it has at Page.frameNavigated, so that comes first.
 	// Others use the world that Runtime has for the page.
 	l := slices.DeleteFunc(s.domains(), func(n string) bool { return n == "Page" || n == "Runtime" })
-	first := []string{"Page", "Runtime"}
-	if kept(p) { // its worlds are there already, and it has loaded once it is told of
-		first = []string{"Runtime", "Page"}
-	}
-	for _, name := range append(first, l...) {
+	for _, name := range append([]string{"Page", "Runtime"}, l...) {
 		if f := s.parts[name].Page; f != nil {
 			s.guard(name, func() { f(p) })
 		}
 	}
 	then := s.then
 	s.then = nil
-	for _, fn := range then {
-		s.guard("Page", fn)
+	for _, f := range then {
+		f()
 	}
 	if p != nil {
 		s.letGo(math.MaxInt64)
+		s.resumes()
 	}
 }
-
-// kept reports whether p has come back as it was left.
-func kept(p *content.Page) bool {
-	if p == nil {
-		return false
-	}
-	b := p.Back()
-	return b != nil && b.Kept
-}
-
-// afterShown has fn run once all parts have been told of the page: a client that hears that
-// it has loaded goes on, and must not do so in the worlds of the page before.
-func (s *Session) afterShown(fn func()) { s.then = append(s.then, fn) }
 
 func (s *Session) letGo(till int64) {
 	if s.release != nil {

@@ -68,15 +68,6 @@ func (opt *Options) screen() fetch.Screen {
 // has for the developer tools (fetch.Watch); "" if there was none.
 func (p *Page) Request() string { return p.request }
 
-// DocumentID is Request, or a name of its own for a page without one.
-func (p *Page) DocumentID() string {
-	if p.request != "" {
-		return p.request
-	}
-	p.ownID.Do(func() { p.ownName = newTargetID() })
-	return p.ownName
-}
-
 func (o *Options) requested() string {
 	if o.request == "" && o.Answer != nil {
 		return o.Answer.Request

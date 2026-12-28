@@ -129,3 +129,23 @@ func TestClippedAreaIsNotHit(t *testing.T) {
 		t.Error("not hit where it shows")
 	}
 }
+
+// What is painted last is hit: text, then floats, then blocks, whatever their order.
+func TestHitInOrderOfPainting(t *testing.T) {
+	root := pageOf(t, `<style>body{margin:0;font:20px/20px serif}div{height:20px}#f{float:right;width:100px}</style>
+<div id=a style="width:300px"><div id=f></div><div id=b>text</div></div>
+<div id=c><span id=s>some text</span></div><div id=d style="margin-top:-20px"></div>
+<div id=e><i id=g style="float:left;width:50px;height:20px"></i><div id=h style="display:flex"><div id=i style="width:50px;margin-left:-50px"></div></div></div>`)
+	for _, c := range []struct {
+		x, y float64
+		want string
+	}{{250, 10, "f"}, {150, 10, "b"}, {10, 30, "s"}, {290, 30, "d"}, {10, 50, "i"}, {20, 50, "i"}, {290, 50, "h"}} {
+		if n := root.HitTest(c.x, c.y, View{H: 500}); n == nil || n.Get("id") != c.want {
+			got := "nothing"
+			if n != nil {
+				got = n.Tag + "#" + n.Get("id")
+			}
+			t.Errorf("at %v, %v: %s, not %s", c.x, c.y, got, c.want)
+		}
+	}
+}

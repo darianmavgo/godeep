@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image"
 	"image/draw"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -210,10 +211,43 @@ func (fs *Fonts) resetLocked() {
 	fs.lists = map[string]string{}
 }
 
+// SetGeneric has words such as "serif" stand for other fonts in this document, and ""
+// for the one of text whose own fonts aren't there.
+func (fs *Fonts) SetGeneric(is map[string]string) {
+	if fs == nil {
+		return
+	}
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	if maps.Equal(is, fs.other) {
+		return
+	}
+	fs.other = is
+	clear(fs.lists)
+}
+
+// instead is list with the fonts of SetGeneric.
+func (fs *Fonts) instead(list string) string {
+	var out []string
+	for _, name := range familyNames(list) {
+		if is, ok := fs.other[name]; ok {
+			name = is
+		}
+		out = append(out, name)
+	}
+	if is := fs.other[""]; is != "" {
+		out = append(out, is)
+	}
+	return strings.Join(out, ",")
+}
+
 // resolve is resolveFontFamily for a document with web fonts.
 func (fs *Fonts) resolve(list string) string {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
+	if len(fs.other) > 0 {
+		list = fs.instead(list)
+	}
 	if len(fs.web) == 0 {
 		return resolveFontFamily(list)
 	}

@@ -12,11 +12,11 @@ import (
 	"mime"
 	"net/url"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/deepteams/webp"
-
+	"godeep/pkg/pic"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
 )
@@ -48,7 +48,6 @@ func newPageMore(s *Session) Part {
 		"addScriptToEvaluateOnNewDocument":    p.add,
 		"removeScriptToEvaluateOnNewDocument": p.remove,
 		"bringToFront":                        p.front,
-		"close":                               p.close,
 		"createIsolatedWorld":                 func(c *Call) (any, error) { return p.s.run.isolated(c) },
 	}}
 }
@@ -64,21 +63,6 @@ func (p *pageMore) front(*Call) (any, error) {
 	if f, ok := p.s.target.(Focuser); ok {
 		f.Focus()
 	}
-	return nil, nil
-}
-
-// Leaver is a Target that is a tab.
-type Leaver interface {
-	// Leave closes it as the person does: the page is asked first.
-	Leave()
-}
-
-func (p *pageMore) close(*Call) (any, error) {
-	l, ok := p.s.target.(Leaver)
-	if !ok {
-		return nil, errors.New("Command can only be executed on top-level targets")
-	}
-	l.Leave()
 	return nil, nil
 }
 
@@ -117,6 +101,9 @@ func (p *pageMore) load(c *Call, frame, address string, done func(text string, p
 	if page == nil {
 		return nil, &Error{Code: serverError, Message: "No frame for given id found"}
 	}
+	if u, err := url.Parse(address); err == nil && u.Opaque == "" && u.Host != "" { // without dots, as files are asked for
+		address = fetch.Resolve(u, u).String()
+	}
 	resource := "Other"
 	switch u, _, _ := strings.Cut(page.URL, "#"); {
 	case u == address:
@@ -133,7 +120,7 @@ func (p *pageMore) load(c *Call, frame, address string, done func(text string, p
 		return nil, &Error{Code: serverError, Message: "No resource with given URL found"}
 	}
 	answer := c.Later()
-	if err := page.LoadForTools(u, "force-cache", "include", func(res *fetch.Response, err error) {
+	if err := page.LoadForTools(u, "force-cache", "include", true, func(res *fetch.Response, err error) {
 		if res == nil {
 			answer(nil, errors.New("Content unavailable. Resource was not cached"))
 			return
@@ -202,8 +189,8 @@ var errNoPage = &Error{Code: -32603, Message: "Internal error"}
 
 // The longest side of a picture and how many pixels it may have.
 const (
-	pictureSide = 16384
-	pictureArea = 100 << 20
+	pictureSide = 128<<10 - 1
+	pictureArea = 16384 * 16384
 )
 
 func (p *pageMore) picture(c *Call) (any, error) {
@@ -211,6 +198,7 @@ func (p *pageMore) picture(c *Call) (any, error) {
 		Format  string                                        `json:"format"`
 		Quality *int                                          `json:"quality"`
 		Clip    *struct{ X, Y, Width, Height, Scale float64 } `json:"clip"`
+		Fast    bool                                          `json:"optimizeForSpeed"`
 		Beyond  bool                                          `json:"captureBeyondViewport"`
 	}{Format: "png"}
 	if err := c.Bind(&in); err != nil {
@@ -221,13 +209,18 @@ func (p *pageMore) picture(c *Call) (any, error) {
 	}
 	w, h, x, y := c.Page.Viewport()
 	scale, tooLarge := c.Page.PixelRatio(), error(invalid("Screenshot clip dimensions are too large"))
+	finite := func(v ...float64) bool {
+		return !slices.ContainsFunc(v, func(v float64) bool { f := float64(float32(v)); return math.IsInf(f, 0) || math.IsNaN(f) })
+	}
 	switch {
+	case in.Clip != nil && !finite(in.Clip.X, in.Clip.Y, in.Clip.Scale):
+		return nil, invalid("Clip parameters must be finite")
 	case in.Clip != nil && in.Clip.Width == 0:
 		return nil, errors.New("Cannot take screenshot with 0 width.")
 	case in.Clip != nil && in.Clip.Height == 0:
 		return nil, errors.New("Cannot take screenshot with 0 height.")
-	case in.Clip != nil && in.Clip.Scale == 0:
-		return nil, errors.New("Cannot take screenshot with 0 scale.")
+	case in.Clip != nil && (in.Clip.Width < 0 || in.Clip.Height < 0 || in.Clip.Scale <= 0):
+		return nil, invalid("Clip width, height, and scale must be positive")
 	case in.Clip != nil:
 		if !in.Beyond { // the clip is of what is in view
 			in.Clip.X, in.Clip.Y = in.Clip.X+x, in.Clip.Y+y
@@ -275,28 +268,32 @@ func (p *pageMore) picture(c *Call) (any, error) {
 				img = img.SubImage(cut).(*image.NRGBA)
 			}
 		}
-		answer(encoded(img, in.Format, quality))
+		answer(encoded(img, in.Format, quality, in.Fast))
 	})
 	return nil, nil
 }
 
-func encoded(img *image.NRGBA, format string, quality int) (any, error) {
+func encoded(img *image.NRGBA, format string, quality int, fast bool) (any, error) {
 	var b bytes.Buffer
 	var err error
 	switch format {
 	case "png":
-		err = png.Encode(&b, img)
+		e := png.Encoder{}
+		if fast {
+			e.CompressionLevel = png.BestSpeed
+		} else if img.Rect.Dx()*img.Rect.Dy() <= 4<<20 { // of larger ones it takes too long
+			e.CompressionLevel = png.BestCompression
+		}
+		err = e.Encode(&b, img)
 	case "jpeg":
 		err = jpeg.Encode(&b, img, &jpeg.Options{Quality: max(1, quality)})
-	case "webp": // Quality 100 is without a loss.
-		o := webp.DefaultOptions()
-		o.Lossless, o.Quality, o.Method = quality == 100, float32(quality), 3
-		err = webp.Encode(&b, img, o)
+	case "webp": // without a loss, whatever the quality
+		err = pic.EncodeWebP(&b, img, fast)
 	default:
 		return nil, invalid("Invalid image format")
 	}
 	if err != nil {
-		return nil, errors.New("Unable to capture screenshot")
+		return nil, errors.New("Unable to encode screenshot")
 	}
 	return map[string]any{"data": base64.StdEncoding.EncodeToString(b.Bytes())}, nil
 }

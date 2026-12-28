@@ -258,7 +258,6 @@ type Tab struct {
 	tools      *toolsView         // its developer tools, if they are open
 	worker     *content.Inspected // that its tools are for, see inspectWorker
 	inspecting inspecting
-	trip       *devtools.Trip // what the next navigate is for, if a client of the tools asks for it
 	toolsOf    *Tab                         // this is the page of that one's developer tools,
 	toolsIn    *toolsView                   // these
 	parting    []*toolsView                 // closed, and the page may have something of theirs yet
@@ -424,15 +423,8 @@ func (w *Tab) referral(push bool) (from content.Referral) {
 // navigate loads target; push adds it to the history.
 func (w *Tab) navigate(target string, push bool) {
 	target = builtInURL(strings.TrimSpace(target))
-	trip := w.trip
-	w.trip = nil
-	none := func(within bool) {
-		if trip != nil {
-			trip.None(within)
-		}
-	}
 	if from, byPage := w.from, w.byPage; target != "" && w.heldBack(func() {
-		w.from, w.byPage, w.trip = from, byPage, trip
+		w.from, w.byPage = from, byPage
 		w.navigate(target, push)
 		w.from, w.byPage = nil, false
 	}) {
@@ -442,34 +434,20 @@ func (w *Tab) navigate(target string, push bool) {
 	}
 	w.owes = false
 	if target == "" || !w.byPage && w.from == nil && w.debugAddress(target) {
-		none(false)
 		return
 	}
 	if (!w.byPage || !onlyInNormal(target)) && w.win.elsewhere(target) || w.handed(target) {
 		w.typed = false
 		w.setAddress(w.address)
-		none(false)
 		return
 	}
-	if w.noPage(target) {
-		none(false)
-		return
-	}
-	if push && w.toFragment(target) {
-		none(true)
-		return
-	}
-	if !w.mayGo(w.comes == "reload", func() {
-		w.trip = trip
-		w.navigate(target, push)
-	}) {
+	if w.noPage(target) || push && w.toFragment(target) || !w.mayGo(w.comes == "reload", func() { w.navigate(target, push) }) {
 		return
 	}
 	by, engine := w.searchFrom(target), w.win.engine()
 	w.mark()
 	w.sentOn()
 	if to, done := w.startPageAction(target); done {
-		none(false)
 		return
 	} else if to != target {
 		target, push = to, push && to != HomeURL
@@ -496,10 +474,6 @@ func (w *Tab) navigate(target string, push bool) {
 	}
 	past, visit := w.past(), w.comes
 	sentBy := w.referral(push)
-	if trip != nil && trip.Referrer != "" {
-		sentBy.Referrer = trip.Referrer
-		w.froms[w.at] = sentBy
-	}
 	ctx, load := w.begin()
 	w.seq++
 	seq := w.seq
@@ -524,7 +498,7 @@ func (w *Tab) navigate(target string, push bool) {
 			pushedHistory: push,
 			prevBar:       prevBar,
 			rawSize:       rawSize,
-			stopped:       page == nil && dl == nil && (load.Err() != nil || err == errStays),
+			stopped:       page == nil && dl == nil && (load.Err() != nil || err == errStays || aborted(err)),
 			err:           err,
 		}
 		if page == nil && dl == nil && !l.stopped {
@@ -607,6 +581,10 @@ func (w *Tab) stay(l loaded) {
 
 // focusWait is how long what is typed waits for a new page to focus a field.
 const focusWait = 250 * time.Millisecond
+
+// aborted reports whether the developer tools had the request fail like one that is
+// stopped: the page stays then.
+func aborted(err error) bool { return err != nil && fetch.ErrorCode(err) == "ERR_ABORTED" }
 
 // showPage shows a loaded page.
 func (w *Tab) showPage(l loaded) {

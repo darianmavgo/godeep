@@ -218,12 +218,15 @@ func (x *v8Tester) utils(ctx context.Context, root string) {
 		}
 		x.b.Do(run)
 	}
-	set("print", func(a []value.Value) (value.Value, error) {
+	u.Set("print", iso.NewFunction("print", 0, func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		if !x.over {
-			x.out.WriteString(a[0].ToString() + "\n")
+			for _, v := range a[:min(1, len(a))] {
+				x.out.WriteString(v.ToString())
+			}
+			x.out.WriteString("\n")
 		}
 		return value.Undefined(), nil
-	})
+	}))
 	set("quit", func([]value.Value) (value.Value, error) { x.over = true; return value.Undefined(), nil })
 	for _, name := range []string{"setlocale", "setMemoryInfoForTest", "setLogConsoleApiMessageCalls", "setAdditionalConsoleApi", "setLogMaxAsyncCallStackDepthChanged",
 		"interruptForMessages", "setCurrentTimeMSForTest", "createContext"} {

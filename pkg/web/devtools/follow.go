@@ -77,7 +77,7 @@ func (t *Nodes) Follow() {
 func (t *Nodes) now(b *bound) []*dom.Node {
 	l := make([]*dom.Node, 0, len(b.n.Children))
 	for _, c := range b.n.Children {
-		if k := b.in[c]; !t.blank(c) || k != nil && k.text == c.Text { // the only one is told of even so
+		if k := b.in[c]; !t.leaving[c] && (!t.blank(c) || k != nil && k.text == c.Text) { // the only one is told of even so
 			l = append(l, c)
 		}
 	}
@@ -142,6 +142,19 @@ func (t *Nodes) gone(b *bound) {
 		b.shadow = nil
 	}
 	b.each(t.gone)
+}
+
+// leave tells the client that b is gone, before it is.
+func (t *Nodes) leave(b *bound) {
+	t.Follow() // the script may have changed more before
+	if t.byID[b.id] != b {
+		return
+	}
+	if t.leaving == nil {
+		t.leaving = map[*dom.Node]bool{}
+	}
+	t.leaving[b.n] = true
+	t.Follow()
 }
 
 // sameFrame reports whether b shows the document that the client knows of it, or
@@ -317,6 +330,9 @@ func (t *Nodes) attrs(b *bound) {
 // Ran tells the client of what a script has changed that it had run, before it gets the
 // outcome.
 func (t *Nodes) Ran() {
+	for _, fn := range t.OnRan {
+		fn()
+	}
 	if !t.on || t.editing || t.inside {
 		return
 	}

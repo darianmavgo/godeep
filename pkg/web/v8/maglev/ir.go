@@ -166,6 +166,7 @@ const (
 	OpStoreSlot    // OpStoreContext in the function that is the second input
 	OpLoadBySymbol // a property without a getter
 	OpLoadLength   // of an array or a string
+	OpLoadGetter   // the getter of a property on the prototype chain
 	OpLoadElement  // of an array, a string or a typed array, by an Int32
 	OpBail         // make the call in Ignition: it does what the body can't
 )
@@ -231,9 +232,10 @@ type Node struct {
 	TrueBlock    int
 	FalseBlock   int
 	IC           *value.PropertyIC
-	Env          *value.Env // of an OpLoadSlot in the first function that was called
-	Cold         bool       // has not run in Ignition
-	PC           int        // bytecode the node comes from
+	Getter       *value.Function // what an OpGenericLoadNamed has called so far, if it is one
+	Env          *value.Env      // of an OpLoadSlot in the first function that was called
+	Cold         bool            // has not run in Ignition
+	PC           int             // bytecode the node comes from
 	Deopt        *DeoptInfo
 
 	// Set by Finalize.

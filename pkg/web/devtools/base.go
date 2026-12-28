@@ -2,8 +2,11 @@ package devtools
 
 import (
 	"fmt"
+	"net/url"
 	"time"
 
+	"godeep/pkg/web/content"
+	"godeep/pkg/web/fetch"
 	recording "godeep/pkg/web/trace"
 )
 
@@ -25,16 +28,50 @@ func (s *Session) FrameID() string {
 // LoaderID names the page shown: another document has another one. Requests of a
 // page have it in Network's events, and the document's own request has it as its id.
 func (s *Session) LoaderID() string {
-	if s.page == nil {
-		return ""
+	if s.page != nil && s.page.Request() != "" {
+		return s.page.Request()
 	}
-	return s.page.DocumentID()
+	return fmt.Sprintf("%p", s.page)
 }
 
 type pages struct {
 	s      *Session
 	frames *followed
 	stop   func() // while it is enabled
+	once   oneLoad
+}
+
+// oneLoad is a script for the document that a reload brings, of that origin.
+type oneLoad struct {
+	stop   func()
+	origin string
+	came   bool
+}
+
+func (o *oneLoad) end() {
+	if o.stop != nil {
+		o.stop()
+	}
+	*o = oneLoad{}
+}
+
+// page is told that the tab has p.
+func (o *oneLoad) page(p *content.Page) {
+	if o.stop == nil || p == nil {
+		return
+	}
+	if o.came || originAt(p.URL) != o.origin {
+		o.end()
+	}
+	o.came = true
+}
+
+func originAt(address string) string {
+	u, err := url.Parse(address)
+	if err != nil || u.Host == "" {
+		return address
+	}
+	return fetch.Origin(u)
 }
 
 func newPages(s *Session) Part {
@@ -52,12 +89,16 @@ func newPages(s *Session) Part {
 			"getFrameTree": p.tree,
 			"reload":       p.reload,
 		},
-		Page:  p.frames.page,
+		Page: func(now *content.Page) {
+			p.once.page(now)
+			p.frames.page(now)
+		},
 		Close: p.close,
 	}
 }
 
 func (p *pages) close() {
+	p.once.end()
 	if p.stop != nil {
 		p.stop()
 		p.stop = nil
@@ -70,10 +111,19 @@ func (p *pages) tree(*Call) (any, error) {
 
 func (p *pages) reload(c *Call) (any, error) {
 	var in struct {
-		IgnoreCache bool `json:"ignoreCache"`
+		IgnoreCache bool    `json:"ignoreCache"`
+		Script      string  `json:"scriptToEvaluateOnLoad"`
+		Loader      *string `json:"loaderId"`
 	}
 	if err := c.Bind(&in); err != nil {
 		return nil, err
+	}
+	if in.Loader != nil && *in.Loader != p.s.LoaderID() {
+		return nil, invalid("Reload was discarded because the page already navigated")
+	}
+	p.once.end()
+	if in.Script != "" && p.s.page != nil {
+		p.once = oneLoad{stop: p.s.target.Watch().First(fetch.FirstScript{Source: in.Script}), origin: originAt(p.s.page.URL)}
 	}
 	if in.IgnoreCache {
 		p.s.page.AskIconAgain()

@@ -20,6 +20,7 @@ type Block struct {
 	read   bool
 	rules  []Rule
 	decls  int
+	parsed *parsed // what rules are of, if other sheets with the same text have them too
 }
 
 // NewBlock is a block of CSS text.
@@ -42,10 +43,19 @@ func (b *Block) Implicit() bool {
 var implicitScope = regexp.MustCompile(`(?i)@scope\s*(to\b|\{|/\*)`)
 
 // all are the rules of b. It is parsed when they are first asked for: of the sheets in
-// shadow trees that are alike only one has to be.
-func (b *Block) all() []Rule {
+// shadow trees that are alike only one has to be, and p has what others of the page are.
+func (b *Block) all(p parsedSheets) []Rule {
 	if !b.read {
 		b.read = true
+		if !alone && len(b.alter) == 0 && b.shares() {
+			light := b.light()
+			b.parsed = p.parse(b, light)
+			b.rules, b.decls = b.parsed.rules, b.parsed.decls
+			if light {
+				b.rules = scopedTo(b.rules, b.owner.Parent)
+			}
+			return b.rules
+		}
 		b.rules = Parse(b.source, b.origin, &b.decls)
 		ownedBy(b.rules, b.owner)
 		for _, fn := range b.alter {
@@ -58,6 +68,11 @@ func (b *Block) all() []Rule {
 // then has fn change the rules once they are there.
 func (b *Block) then(fn func(*Block)) {
 	if b.read {
+		if b.parsed != nil { // it needs rules of its own
+			b.parsed, b.decls = nil, 0
+			b.rules = Parse(b.source, b.origin, &b.decls)
+			ownedBy(b.rules, b.owner)
+		}
 		fn(b)
 		return
 	}
@@ -116,11 +131,20 @@ func skipString(s string, i int) int {
 // they are its style elements.
 type ShadowSheets func(root *dom.Node) []*Block
 
+// pool is what the sheets of the page share.
+func (s *Styler) pool() parsedSheets {
+	t := s.top()
+	if t.parsed == nil {
+		t.parsed = parsedSheets{}
+	}
+	return t.parsed
+}
+
 // joined makes one list of the rules of blocks. base is added to the order of the first.
-func joined(blocks []*Block, base int) []Rule {
-	total := 0
+func (s *Styler) joined(blocks []*Block, base int) []Rule {
+	p, total := s.pool(), 0
 	for _, b := range blocks {
-		total += len(b.all())
+		total += len(b.all(p))
 	}
 	rules := make([]Rule, 0, total)
 	for _, b := range blocks {
@@ -138,7 +162,7 @@ func joined(blocks []*Block, base int) []Rule {
 // elements their rules match.
 func (s *Styler) SetSheets(doc *dom.Node, blocks []*Block) {
 	s.sheets++
-	rules := joined(blocks, 0)
+	rules := s.joined(blocks, 0)
 	total := len(rules)
 	was := s.blocks
 	s.blocks = append([]*Block(nil), blocks...)
@@ -172,7 +196,7 @@ func (s *Styler) swap(doc *dom.Node, rules, changed []Rule, more *features) bool
 			return false
 		}
 	}
-	rs := indexRules(rules)
+	rs := indexRules(nil, rules)
 	rs.placeOn(s.on)
 	if len(rs.registers) > 0 {
 		on := make([]bool, len(rs.media))
@@ -201,7 +225,7 @@ func (s *Styler) swap(doc *dom.Node, rules, changed []Rule, more *features) bool
 		}
 		return on
 	}
-	idx := indexRules(changed)
+	idx := indexRules(nil, changed)
 	s.mediaOn = eval(idx.media)
 	defer func() { s.mediaOn = eval(rs.media) }()
 	var walk func(n *dom.Node)
@@ -270,12 +294,12 @@ func diffBlocks(old, now []*Block) (added, removed []Rule, ok bool) {
 			kept = append(kept, b)
 			delete(in, b)
 		} else {
-			removed = append(removed, b.all()...)
+			removed = append(removed, b.rules...)
 		}
 	}
 	for _, b := range now {
 		if in[b] {
-			added = append(added, b.all()...)
+			added = append(added, b.rules...)
 			continue
 		}
 		if len(kept) == 0 || kept[0] != b {

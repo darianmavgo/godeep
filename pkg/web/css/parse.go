@@ -39,27 +39,40 @@ type Decl struct {
 
 // Rule is one selector plus its longhands.
 type Rule struct {
+	*ruleText
+	Origin Origin
+	base   int        // added to the Order of its declarations
+	place  uint16     // of its layer, from the weakest on
+	moves  bool       // it declares some of the seldom
+	near   uint16     // how close the root of the scope is, of a rule that matched
+	scopes []*scoping // the @scope rules around it, outermost first
+}
+
+// ruleText is what a rule says. It is the same in all sheets with the same text, and in each
+// list that has the rule: who changes something in it takes own first.
+type ruleText struct {
 	Sel    Selector
 	Decls  []Decl
 	Rest   []Decl // of properties that no Style has a place for
-	Origin Origin
 	Spec   [3]int
 	Media  string           // optional @media query evaluated dynamically against viewport/theme
 	In     []containerQuery // the @container rules around it
 	Layer  string           // the  it is in, a.b if that is in another one
-	base   int              // added to the Order of its declarations
-	place  uint16           // of its layer, from the weakest on
 	frames *keyframes       // of a @keyframes rule, which has no selector
 	prop   string           // that a @property rule is about
 	reg    Property         // what it says
 	count  *numeral         // of a @counter-style rule
 	try    string           // that a @position-try rule is about, with its Decls
-	scopes []*scoping       // the @scope rules around it, outermost first
 	early  *Compound        // with scopes: what an element has to be whatever its root is
 	traced Selector         // stands for Sel in features then
-	moves  bool             // it declares some of the seldom
 	starts bool             // it is in @starting-style
-	near   uint16           // how close the root of the scope is, of a rule that matched
+}
+
+// own is r with what it says for itself.
+func (r Rule) own() Rule {
+	c := *r.ruleText
+	r.ruleText = &c
+	return r
 }
 
 // Parse parses a stylesheet. Unknown at-rules and selectors outside the
@@ -105,7 +118,7 @@ func Parse(cssText string, origin Origin, order *int) []Rule {
 		if len(sels) > 0 {
 			decls, rest := parseRuleOf(body, order, origin == OriginUA)
 			for _, sel := range sels {
-				rules = append(rules, Rule{Sel: sel, Decls: decls, Rest: rest, Origin: origin, Spec: sel.Spec()})
+				rules = append(rules, Rule{ruleText: &ruleText{Sel: sel, Decls: decls, Rest: rest, Spec: sel.Spec()}, Origin: origin})
 			}
 		}
 		i = after
@@ -134,7 +147,7 @@ func consumeAt(s string, i int, p *parents, origin Origin, order *int, rules *[]
 	if s[k] == ';' {
 		if strings.EqualFold(name, "layer") { // only their order
 			for _, l := range layerNames(prelude) {
-				*rules = append(*rules, Rule{Origin: origin, Layer: l})
+				*rules = append(*rules, Rule{ruleText: &ruleText{Layer: l}, Origin: origin})
 			}
 		}
 		return k + 1
@@ -142,7 +155,7 @@ func consumeAt(s string, i int, p *parents, origin Origin, order *int, rules *[]
 	body, after := readBlock(s, k)
 	switch strings.ToLower(name) {
 	case "keyframes", "-webkit-keyframes":
-		*rules = append(*rules, Rule{Origin: origin, frames: parseKeyframes(prelude, body, order)})
+		*rules = append(*rules, Rule{ruleText: &ruleText{frames: parseKeyframes(prelude, body, order)}, Origin: origin})
 	case "media":
 		mq := strings.TrimSpace(prelude)
 		inner := parse(body)
@@ -179,20 +192,20 @@ func consumeAt(s string, i int, p *parents, origin Origin, order *int, rules *[]
 				inner[i].Layer = in
 			}
 		}
-		*rules = append(append(*rules, Rule{Origin: origin, Layer: in}), inner...)
+		*rules = append(append(*rules, Rule{ruleText: &ruleText{Layer: in}, Origin: origin}), inner...)
 	case "property":
 		if name, p, ok := parseProperty(prelude, body); ok {
-			*rules = append(*rules, Rule{Origin: origin, prop: name, reg: p})
+			*rules = append(*rules, Rule{ruleText: &ruleText{prop: name, reg: p}, Origin: origin})
 		}
 	case "position-try":
 		if name, set := parseTry(prelude, body); name != "" {
-			*rules = append(*rules, Rule{Origin: origin, try: name, Decls: set})
+			*rules = append(*rules, Rule{ruleText: &ruleText{try: name, Decls: set}, Origin: origin})
 		}
 	case "counter-style":
 		if name := numeralName(strings.TrimSpace(prelude)); name != "" && !fixedNumerals[name] && !strings.ContainsAny(name, " \t\"'") {
 			if n := parseNumeral(body, numeralName); n != nil {
 				n.name = name
-				*rules = append(*rules, Rule{Origin: origin, count: n})
+				*rules = append(*rules, Rule{ruleText: &ruleText{count: n}, Origin: origin})
 			}
 		}
 	case "scope":

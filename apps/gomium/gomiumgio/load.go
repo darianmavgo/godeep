@@ -82,7 +82,7 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, from content.
 				bare, _, _ := strings.Cut(norm, "#")
 				ask.Ahead = from.Ahead.Take(bare)
 			}
-		} else if ask.Referrer = from.Referrer; view.cache == "" && !source {
+		} else if view.cache == "" && !source {
 			ask.Ahead = w.win.early.Take(engine.Same(norm))
 		}
 		load = w.device.Load().Context(load, fetch.Screen{Width: view.w, Height: view.h, Ratio: view.scale, Dark: true, Calm: css.ReducedMotion()}) // as pageOptions
