@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"godeep/board/clock"
+	"godeep/pkg/web/cookies"
 )
 
 // ErrOffline is what a request ends with while the developer tools have the tab offline.
@@ -755,6 +756,69 @@ func WithAddedHeaders(ctx context.Context, dest string, h http.Header) http.Head
 		h[k] = v
 	}
 	return h
+}
+
+// LimitCookies has the documents that come from now on get no cookies of other sites, if on.
+// by is one who can ask for it, for as long as LimitCookies(by, nil) has not come: then
+// scripts of those documents read and set such cookies again.
+func (w *Watch) LimitCookies(by any, on *bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	all := maps.Clone(w.limits)
+	if all == nil {
+		all = map[any]bool{}
+	}
+	if delete(all, by); on != nil {
+		all[by] = *on
+	}
+	w.limits = all
+	w.controls.Store(len(all) > 0)
+	w.limited.Store(slices.Contains(slices.Collect(maps.Values(all)), true))
+}
+
+// LimitsCookies reports whether a document that comes with ctx is to get no cookies of
+// other sites, and ControlsCookies whether that holds for its scripts.
+func LimitsCookies(ctx context.Context) bool {
+	return anyAround(ctx, func(w *Watch) bool { return w.limited.Load() })
+}
+
+func ControlsCookies(ctx context.Context) bool {
+	return anyAround(ctx, func(w *Watch) bool { return w.controls.Load() })
+}
+
+// anyAround reports whether is holds for the Watch of ctx, or for one around it: what a
+// client asks of a page holds for its frames that are targets of their own too.
+func anyAround(ctx context.Context, is func(w *Watch) bool) bool {
+	w, _ := ctx.Value(watchKey{}).(*Watch)
+	for ; w != nil; w = w.around.Load() {
+		if is(w) {
+			return true
+		}
+	}
+	return false
+}
+
+type limitsKey struct{}
+
+// WithLimits is ctx for what a document asks for that LimitsCookies was, or was not, true for.
+func WithLimits(ctx context.Context, limited bool) context.Context {
+	if had, ok := ctx.Value(limitsKey{}).(bool); had == limited && (ok || !Watching(ctx)) {
+		return ctx
+	}
+	return context.WithValue(ctx, limitsKey{}, limited)
+}
+
+// limitedIn is partition as a request for dest has it: a document as it is wanted now, the
+// rest as its document had it.
+func limitedIn(ctx context.Context, dest, partition string) string {
+	is, ok := ctx.Value(limitsKey{}).(bool)
+	if !ok || navigates(dest) {
+		is = LimitsCookies(ctx)
+	}
+	if is {
+		return cookies.Limited(partition)
+	}
+	return partition
 }
 
 // BypassWorkers has no service worker answer the requests of the tab.

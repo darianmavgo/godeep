@@ -147,3 +147,6 @@ func leadingInt(s string) int {
 	}
 	return int(n)
 }
+
+// Popup reports whether Chromium would have w as a small window beside the one that opened it.
+func (w *Window) Popup() bool { return w.popup }

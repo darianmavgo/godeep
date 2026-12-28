@@ -297,7 +297,7 @@ func (p *Page) retransform(moves []css.Move) {
 // line can be those from before a transform moved them.
 func (p *Page) oldIndex() *layout.Index {
 	if p.boxes == nil || p.boxesOf != p.lastBox {
-		p.boxes, p.boxesOf, p.boxesMoved = layout.NewIndex(p.lastBox), p.lastBox, false
+		p.boxes, p.boxesOf, p.boxesMoved = p.boxes.Next(p.lastBox), p.lastBox, false
 	}
 	return p.boxes
 }

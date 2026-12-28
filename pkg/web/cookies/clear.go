@@ -18,7 +18,7 @@ func (j *CookieJar) ClearSite(u *url.URL, partition string) {
 	defer j.mu.Unlock()
 	now := j.now()
 	for k, c := range j.cookies {
-		if RegistrableDomain(c.Domain) != site || c.PartitionKey != "" && c.PartitionKey != partition {
+		if RegistrableDomain(c.Domain) != site || c.PartitionKey != "" && c.PartitionKey != unlimited(partition) {
 			continue
 		}
 		delete(j.cookies, k)

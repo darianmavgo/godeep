@@ -46,6 +46,15 @@ func (s *Session) window(c *Call) (any, error) {
 	if c.Page == nil {
 		return nil, errors.New("No web contents in the target")
 	}
+	if w, ok := s.target.(Whole); ok && s.seat != nil && w.Browser() != nil {
+		return s.placer(c, func(h Placer) (any, error) {
+			p, ok := h.WindowOf(0, s.seat)
+			if !ok {
+				return nil, ErrNoWindow
+			}
+			return map[string]any{"windowId": p.ID, "bounds": p.bounds()}, nil
+		})
+	}
 	a := c.Page.Place()
 	return map[string]any{"windowId": 1, "bounds": map[string]any{"left": int(a.X), "top": int(a.Y), "width": int(a.W), "height": int(a.H), "windowState": "normal"}}, nil
 }
@@ -64,6 +73,18 @@ func (s *Session) history(c *Call) (any, error) {
 	answer := c.Later()
 	h.History(func(at int, l []HistoryEntry) { answer(result(at, l)) })
 	return nil, nil
+}
+
+// steps goes that far in the tab's history, if it goes on there, as the buttons at the side
+// of a mouse do.
+func steps(h Historian, by int, done func()) {
+	h.History(func(at int, l []HistoryEntry) {
+		if at += by; at >= 0 && at < len(l) {
+			h.Traverse(l[at].ID, func(bool) { done() })
+			return
+		}
+		done()
+	})
 }
 
 func (s *Session) forgetHistory(c *Call) (any, error) {

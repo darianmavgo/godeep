@@ -145,6 +145,11 @@ func (b *browser) headless(profile *gomiumgio.Profile, target string, made func(
 	rgb := func(r, g, b uint8) color.NRGBA { return color.NRGBA{R: r, G: g, B: b, A: 0xff} }
 	th := panel.Theme(rgb(0x2b, 0x2d, 0x31), rgb(0xe8, 0xea, 0xed), rgb(0x00, 0xbc, 0xd7), nil, nil)
 	closed := make(chan struct{})
+	size := image.Point{}
+	if b.opts.Sized {
+		size = image.Pt(b.opts.Width, b.opts.Height)
+	}
+	at := gomiumgio.NewUnshown(size, float32(b.opts.Scale))
 	var once sync.Once
 	var w *gomiumgio.Window
 	w = gomiumgio.New(th, gomiumgio.Options{
@@ -153,6 +158,10 @@ func (b *browser) headless(profile *gomiumgio.Profile, target string, made func(
 		Profile:   profile,
 		Store:     b.st,
 		Unseen:    true,
+
+		Place:      at.Place,
+		Shape:      at.Shape(),
+		Fullscreen: at.Fullscreen(),
 
 		AllowPopups: b.opts.AllPopups,
 		NoVP9:       !gomium.VP9(b.ctx, b.st, false),
@@ -166,7 +175,7 @@ func (b *browser) headless(profile *gomiumgio.Profile, target string, made func(
 	if made != nil {
 		made(w)
 	}
-	w.Headless(b.ctx, image.Pt(b.opts.Width, b.opts.Height), float32(b.opts.Scale), closed)
+	w.Headless(b.ctx, at, closed)
 	w.Closed()
 	return nil
 }

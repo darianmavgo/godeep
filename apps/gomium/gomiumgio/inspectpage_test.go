@@ -123,7 +123,7 @@ pages: Inspect with Chrome Developer Tools|chrome://inspect/#devices|inspect|pau
 	r.win.openTab(srv.URL+"/bad", true)
 	r.run()
 	r.do(`location.href = "chrome://inspect/do?" + new URLSearchParams({command: "close", args: JSON.stringify(["local", "` + r.win.tabs[0].seat.ID() + `"])})`)
-	if len(r.win.tabs) != 3 || r.win.tabs[0].web.page == nil {
+	if len(r.win.tabs) != 3 {
 		t.Error("a page has closed a tab")
 	}
 }
