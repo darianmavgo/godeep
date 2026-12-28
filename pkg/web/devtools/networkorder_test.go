@@ -1,6 +1,8 @@
 package devtools
 
 import (
+	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -43,4 +45,69 @@ func TestEndsComeAfterThePage(t *testing.T) {
 			}
 		}
 	}
+}
+
+// The request for a frame of another site begins in the page's session, and goes on in the
+// frame's own, which has the body then.
+func TestFrameDocumentEndsInItsSession(t *testing.T) {
+	far := strings.Replace(site(t, map[string]string{"/": `<p>far`}), "127.0.0.1", "localhost", 1)
+	at := site(t, map[string]string{"/": `<title>One</title><script>1</script><p>near`, "/near": `<p>in`})
+	for _, waits := range []bool{true, false} {
+		c := connectTargets(t, newTab(t, at+"/"))
+		c.call("", "Network.enable", "")
+		c.call("", "Target.setAutoAttach", fmt.Sprintf(`{"autoAttach":true,"waitForDebuggerOnStart":%v,"flatten":true}`, waits))
+		c.eval(fmt.Sprintf(`document.body.innerHTML = '<iframe src="%s/"></iframe><iframe src="/near"></iframe>'; 0`, far))
+		f := c.attached("", "iframe")
+		id := ""
+		for _, address := range []string{far + "/", at + "/near"} {
+			var e struct{ RequestID string }
+			_ = json.Unmarshal(c.take(address, func(m targetMessage) bool {
+				return m.SessionID == "" && m.Method == "Network.responseReceived" && strings.Contains(string(m.Params), `"url":"`+address+`"`)
+			}).Params, &e)
+			if address == far+"/" {
+				id = e.RequestID
+				continue
+			}
+			c.take("the end of the near frame", func(m targetMessage) bool {
+				return m.SessionID == "" && m.Method == "Network.loadingFinished" && strings.Contains(string(m.Params), `"`+e.RequestID+`"`)
+			})
+		}
+		of := func(method string) func(m targetMessage) bool {
+			return func(m targetMessage) bool {
+				return m.Method == method && strings.Contains(string(m.Params), `"`+id+`"`)
+			}
+		}
+		c.call(f.SessionID, "Network.enable", "")
+		if c.still(); waits {
+			c.mu.Lock()
+			early := slices.ContainsFunc(c.got, of("Network.loadingFinished"))
+			c.mu.Unlock()
+			if early {
+				t.Error("the end is told while the frame waits")
+			}
+			c.call(f.SessionID, "Runtime.runIfWaitingForDebugger", "")
+		}
+		for _, method := range []string{"Network.dataReceived", "Network.loadingFinished"} {
+			if m := c.take(method, of(method)); m.SessionID != f.SessionID {
+				t.Errorf("%s comes to %q", method, m.SessionID)
+			}
+		}
+		if m := c.call(f.SessionID, "Network.getResponseBody", `{"requestId":"`+id+`"}`); !strings.Contains(string(m.Result), "far") {
+			t.Errorf("%+v %s", m.Error, m.Result)
+		}
+	}
+}
+
+func TestReloadWithFarFrames(t *testing.T) {
+	far := strings.Replace(site(t, map[string]string{"/": `<p>far`}), "127.0.0.1", "localhost", 1)
+	at := site(t, map[string]string{"/": `<title>One</title><script>1</script>`, "/two": `<title>Two</title><iframe src="` + far + `/?1"></iframe><iframe src="` + far + `/?2"></iframe>`})
+	c := connectTargets(t, newTab(t, at+"/"))
+	c.call("", "Target.setAutoAttach", `{"autoAttach":true,"waitForDebuggerOnStart":false,"flatten":true}`)
+	c.call("", "Network.enable", "")
+	c.call("", "Page.navigate", `{"url":"`+at+`/two"}`)
+	f := c.attached("", "iframe")
+	c.tab.Navigate(at + "/two")
+	c.detached("", f.SessionID)
+	c.attached("", "iframe")
+	c.attached("", "iframe")
 }

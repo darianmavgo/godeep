@@ -289,7 +289,10 @@ type Session struct {
 	root    *Session
 	id      string
 	kids    atomic.Pointer[targets]
-	resume  func(*Session) // lets a target go on that waits for the client; may be nil
+	from    *Session                // that attached it; nil for the root
+	lends   atomic.Pointer[network] // the part for Network
+	resumed func()                  // of that one: see networkhanded.go
+	resume  func(*Session)          // lets a target go on that waits for the client; may be nil
 	overlay *Overlay
 	// pausedFor is a string: what the page shows while the debugger holds it.
 	pausedFor atomic.Value
@@ -358,7 +361,7 @@ func NewSession(t Target, send func(message []byte)) *Session {
 // attach begins a session with t on the connection of s. It is nil if that is closed.
 func (s *Session) attach(t Target, id string, resume func(*Session)) *Session {
 	r := s.root
-	c := &Session{target: t, parts: map[string]Part{}, root: r, id: id, resume: resume}
+	c := &Session{target: t, parts: map[string]Part{}, root: r, id: id, resume: resume, from: s}
 	r.mu.Lock()
 	if r.closed {
 		r.mu.Unlock()
@@ -433,6 +436,9 @@ func (s *Session) Resume() {
 	r.mu.Unlock()
 	if resume != nil {
 		resume(s)
+		if s.resumed != nil {
+			s.resumed()
+		}
 	}
 }
 

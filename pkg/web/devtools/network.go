@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"godeep/pkg/web/content"
@@ -37,6 +38,9 @@ type network struct {
 	page string            // the loader of the page shown
 	held []heldEnd         // the oldest first
 	seen map[string]string // the loader of what a frame shows, by the frame
+
+	given   map[string]*handed // by the frame
+	listens atomic.Bool        // it is enabled
 
 	lasting lastingBodies
 }
@@ -63,11 +67,17 @@ type request struct {
 	denied bool // as a style sheet, by its type
 	gone   bool // with its page: the client can ask for nothing of it
 	left   bool // the body is with network.lasting, or nowhere
+
+	// See networkhanded.go, for the document of a frame.
+	steps  []any
+	handed *handed
 }
 
 func newNetwork(s *Session) Part {
 	n := &network{s: s, open: map[string]*request{}, page: s.LoaderID(), seen: map[string]string{}}
 	s.framed = n.framed
+	s.lends.Store(n)
+	s.resumed = n.takes
 	return Part{
 		Commands: Commands{
 			"enable":                   n.enable,
@@ -117,6 +127,8 @@ func (n *network) enable(c *Call) (any, error) {
 		listens, looks := w.Listen(n.step), w.Networks()
 		n.stop = func() { listens(); looks() }
 	}
+	n.listens.Store(true)
+	n.takes()
 	return nil, nil
 }
 
@@ -139,6 +151,7 @@ func (n *network) close() {
 	if n.stop != nil {
 		n.stop()
 		n.stop = nil
+		n.listens.Store(false)
 	}
 	n.free()
 	n.fresh(false)
@@ -146,6 +159,7 @@ func (n *network) close() {
 	defer n.mu.Unlock()
 	n.open, n.kept, n.size, n.held = map[string]*request{}, nil, 0, nil
 	n.lasting.on = false
+	n.given = nil
 }
 
 func (n *network) fresh(yes bool) {
@@ -507,17 +521,24 @@ func (n *network) step(step any) {
 			n.answered(r, t)
 		}
 	case *fetch.Came:
-		if r := n.open[t.ID]; r != nil && r.head != nil && r.sent.Kind != "prefetch" && !r.refused() { // no renderer gets that body
-			n.s.Event("Network.dataReceived", map[string]any{"requestId": t.ID, "timestamp": Timestamp(t.At), "dataLength": t.Bytes, "encodedDataLength": 0})
-		}
+		n.loads(t.ID, t)
 	case *fetch.Ended:
-		if r := n.open[t.ID]; r != nil {
-			n.ended(r, t)
-		}
+		n.loads(t.ID, t)
 	case *content.FrameStep:
 		if t.Event == "frameAttached" || t.Event == "frameNavigated" { // a frame begins with an empty document
 			n.s.Event("Network.policyUpdated", map[string]any{})
 		}
+	}
+}
+
+func (n *network) loaded(r *request, step any) {
+	switch t := step.(type) {
+	case *fetch.Came:
+		if r.head != nil && r.sent.Kind != "prefetch" && !r.refused() { // no renderer gets that body
+			n.s.Event("Network.dataReceived", map[string]any{"requestId": t.ID, "timestamp": Timestamp(t.At), "dataLength": t.Bytes, "encodedDataLength": 0})
+		}
+	case *fetch.Ended:
+		n.ended(r, t)
 	}
 }
 
@@ -803,9 +824,12 @@ func (n *network) framed(t *content.FrameStep) {
 	switch t.Event {
 	case "frameNavigated":
 		n.seen[t.Frame] = t.Info.Loader
+		n.settles(t.Frame, false)
 	case "frameDetached":
+		n.settles(t.Frame, t.Why == "swap")
 		delete(n.seen, t.Frame)
 	case "frameStoppedLoading": // it may show nothing of that
+		n.settles(t.Frame, false)
 	default:
 		return
 	}
