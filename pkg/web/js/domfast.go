@@ -165,6 +165,18 @@ func (d *DOM) nextOf(n, root *dom.Node, what int) *dom.Node {
 	}
 }
 
+// copy is a new copy of n, deep if what is in n is copied as well.
+func (d *DOM) copy(n *dom.Node, deep bool) *dom.Node {
+	c := n.Clone(deep)
+	if g, ok := d.host.(givenAttrs); ok {
+		g.StylesCopied(n, c)
+	}
+	if !d.shadows {
+		c.Walk(func(e *dom.Node) { d.shadows = d.shadows || e.ShadowRoot != nil })
+	}
+	return c
+}
+
 // fast does op on n if it is one of the common ones that only read.
 func (d *DOM) fast(op string, n *dom.Node, a []value.Value) (value.Value, bool) {
 	switch op {
@@ -252,6 +264,30 @@ func (d *DOM) fast(op string, n *dom.Node, a []value.Value) (value.Value, bool) 
 			return d.wrapper(dom.NewElement(d.owner(n), a[0].Str())), true
 		}
 		return value.Smi(0), true
+	case "copyFor": // a copy of n for a document, or that and what "customs" gives of it
+		if len(a) != 3 || a[0].Kind() != value.KindSmi {
+			break
+		}
+		c := d.copy(n, a[1].Truthy())
+		c.Adopt(d.owner(d.Node(int(a[0].Int()))))
+		var customs []any
+		if a[2].Truthy() {
+			customs = d.arrivals(nil, c, false, true)
+		}
+		w := d.wrapper(c)
+		if len(customs) == 0 {
+			return w, true
+		}
+		l := make([]value.Value, 1, len(customs)+1)
+		l[0] = w
+		for _, x := range customs {
+			if s, ok := x.(string); ok {
+				l = append(l, value.FromString(s))
+			} else {
+				l = append(l, value.Smi(int32(x.(int))))
+			}
+		}
+		return value.FromArray(value.NewArray(l, nil)), true
 	case "newText", "newComment", "newFragment":
 		if len(a) != 1 || a[0].Kind() != value.KindString || d.Made != nil {
 			return value.Smi(0), true
@@ -301,7 +337,7 @@ func (d *DOM) fast(op string, n *dom.Node, a []value.Value) (value.Value, bool) 
 		return value.Smi(out), true
 	case "setPlain", "dropPlain":
 		return d.shortAttr(op, n, a), true
-	case "putPlain", "takePlain":
+	case "putPlain", "takePlain", "textPlain":
 		return value.FromBool(d.short(op, n, a)), true
 	case "watched":
 		if len(a) == 1 && a[0].Kind() == value.KindSmi {

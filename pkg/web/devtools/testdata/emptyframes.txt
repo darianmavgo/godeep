@@ -1,0 +1,78 @@
+=== Runtime.enable {}
+{
+ "method": "Runtime.executionContextCreated",
+ "params": {
+  "context": {
+   "auxData": {
+    "frameId": "F1",
+    "isDefault": true,
+    "type": "default"
+   },
+   "id": 3,
+   "name": "",
+   "origin": "SITE",
+   "uniqueId": "U1"
+  }
+ }
+}
+{
+ "method": "Runtime.executionContextCreated",
+ "params": {
+  "context": {
+   "auxData": {
+    "frameId": "F2",
+    "isDefault": true,
+    "type": "default"
+   },
+   "id": 2,
+   "name": "",
+   "origin": "SITE",
+   "uniqueId": "U2"
+  }
+ }
+}
+{
+ "method": "Runtime.executionContextCreated",
+ "params": {
+  "context": {
+   "auxData": {
+    "frameId": "F3",
+    "isDefault": true,
+    "type": "default"
+   },
+   "id": 1,
+   "name": "",
+   "origin": "SITE",
+   "uniqueId": "U3"
+  }
+ }
+}
+{
+ "result": {}
+}
+=== run document.querySelector("iframe").remove()
+{
+ "method": "Runtime.executionContextDestroyed",
+ "params": {
+  "executionContextId": 2,
+  "executionContextUniqueId": "U2"
+ }
+}
+=== run document.body.append(document.createElement("iframe")); 0
+{
+ "method": "Runtime.executionContextCreated",
+ "params": {
+  "context": {
+   "auxData": {
+    "frameId": "F4",
+    "isDefault": true,
+    "type": "default"
+   },
+   "id": 4,
+   "name": "",
+   "origin": "SITE",
+   "uniqueId": "U4"
+  }
+ }
+}
+=== run frames.length

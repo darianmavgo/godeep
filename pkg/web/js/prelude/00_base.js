@@ -106,7 +106,8 @@
   };
   // labelOf is the label of a counter or a timer. It throws what its toString does.
   const labelOf = (a) => a.length === 0 || a[0] === undefined ? "default" : `${a[0]}`;
-  let contexts = 0;
+  let contexts = 0, cleared = 0;
+  _int.__consoleCleared = () => { cleared++; };
   let profiled = null; // see sampler.go
   _int.__onProfile = (f) => { profiled = f; };
   let stamped = null; // likewise
@@ -120,7 +121,9 @@
     };
     const line = (type, level, text, more) => say(type, level, [text, ...more]);
     const missing = (what, l) => line("warning", "warn", what + " '" + l + "' does not exist", []);
-    const counts = new Map(), timers = new Map();
+    const counted = new Map(), timers = new Map();
+    let since0 = cleared;
+    const counts = () => { if (since0 !== cleared) { since0 = cleared; counted.clear(); } return counted; };
     const since = (from) => text0(__clockMS() - from) + " ms";
     return {
       debug: (...a) => say("debug", "debug", format(a, 0)),
@@ -136,8 +139,8 @@
       groupCollapsed: (...a) => say("startGroupCollapsed", "log", format(a, 0), "console.groupCollapsed"),
       groupEnd: (...a) => { if (!a.length) a = ["console.groupEnd"]; __console("log", null, logged(a), "endGroup", a, context); },
       clear: (...a) => { if (!a.length) a = ["console.clear"]; __console("log", null, null, "clear", a, context); },
-      count: (...a) => { const l = labelOf(a), n = (counts.get(l) || 0) + 1; counts.set(l, n); line("count", "debug", l + ": " + n, []); },
-      countReset: (...a) => { const l = labelOf(a); if (!counts.delete(l)) missing("Count for", l); },
+      count: (...a) => { const l = labelOf(a), m = counts(), n = (m.get(l) || 0) + 1; m.set(l, n); line("count", "debug", l + ": " + n, []); },
+      countReset: (...a) => { const l = labelOf(a); if (!counts().delete(l)) missing("Count for", l); },
       assert: (c, ...a) => {
         if (c) return;
         format(a, 0);

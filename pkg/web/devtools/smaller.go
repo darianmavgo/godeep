@@ -4,8 +4,8 @@ import (
 	"cmp"
 	"errors"
 	"slices"
+	"strings"
 
-	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/forms"
 	"godeep/pkg/web/js"
@@ -65,6 +65,8 @@ func (d *tree) containerOf(c *Call) (any, error) {
 		Name     string `json:"containerName"`
 		Physical string `json:"physicalAxes"`
 		Logical  string `json:"logicalAxes"`
+		Scroll   bool   `json:"queriesScrollState"`
+		Anchored bool   `json:"queriesAnchored"`
 	}
 	if err := c.Bind(&in); err != nil {
 		return nil, err
@@ -77,14 +79,27 @@ func (d *tree) containerOf(c *Call) (any, error) {
 	if p == nil {
 		return nil, nil
 	}
-	p.ComputedStyle(n, "display") // the styles are up to date then
-	of := css.ContainerOf(n.Above(), in.Name,
-		in.Physical == "Horizontal" || in.Physical == "Both" || in.Logical == "Inline" || in.Logical == "Both",
-		in.Physical == "Vertical" || in.Physical == "Both" || in.Logical == "Block" || in.Logical == "Both")
-	if of == nil {
-		return nil, nil
+	for up := n.Above(); up != nil; up = up.Above() { // ContainerSelector
+		if p.Styles[up] == nil {
+			continue
+		}
+		kinds := strings.Fields(p.Styles[up].ContainerKinds)
+		if in.Name != "" && (in.Name == "none" || !slices.Contains(strings.Fields(p.ComputedStyle(up, "container-name")), in.Name)) ||
+			in.Scroll && !slices.Contains(kinds, "scroll-state") || in.Anchored && !slices.Contains(kinds, "anchored") {
+			continue
+		}
+		across, down := "Horizontal", "Vertical"
+		if mode := p.ComputedStyle(up, "writing-mode"); mode != "" && mode != "horizontal-tb" {
+			across, down = down, across
+		}
+		inline := in.Logical == "Inline" || in.Logical == "Both" || in.Physical == across || in.Physical == "Both"
+		block := in.Logical == "Block" || in.Logical == "Both" || in.Physical == down || in.Physical == "Both"
+		if !slices.Contains(kinds, "size") && (block || inline && !slices.Contains(kinds, "inline-size")) {
+			continue
+		}
+		return map[string]int{"nodeId": d.t.Push(up)}, nil
 	}
-	return map[string]int{"nodeId": d.t.Push(of)}, nil
+	return nil, nil
 }
 
 func (d *tree) querying(c *Call) (any, error) {

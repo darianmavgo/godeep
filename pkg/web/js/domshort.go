@@ -93,6 +93,17 @@ func (d *DOM) short(op string, n *dom.Node, a []value.Value) bool {
 		}
 		_, _, err := d.insert(n, c, ref)
 		return err == nil
+	case op == "textPlain" && len(a) == 2: // the text that is to be all in n
+		if a[0].Kind() != value.KindString || !plainParent(n) || d.watcher(n, n, 7) != nil {
+			return false
+		}
+		for _, c := range n.Children {
+			if !still(c, custom) {
+				return false
+			}
+		}
+		d.setText(n, a[0].Str())
+		return true
 	case op == "takePlain" && len(a) == 2: // c
 		c := node(0)
 		if c == nil || c.Parent != n || !plainParent(n) || !still(c, custom) || d.watcher(n, n, 7) != nil {
