@@ -1,6 +1,7 @@
 package css
 
 import (
+	"fmt"
 	"math/rand"
 	"testing"
 
@@ -100,4 +101,37 @@ func inside(in, n *dom.Node) bool {
 		}
 	}
 	return false
+}
+
+// Styles that are shared go when no element has them any more.
+func TestSharedStylesGo(t *testing.T) {
+	order := 0
+	doc, err := dom.ParseString(`<html><body><div id=top></div></body></html>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := NewStyler(NewRuleSet(Parse(`p { margin: 1px }`, OriginAuthor, &order)))
+	top := doc.First("div")
+	n := dom.NewElement(doc, "x-a")
+	n.ShadowRoot = &dom.Node{Type: dom.TypeFragment, Owner: doc, ShadowHost: n}
+	in := dom.NewElement(doc, "p")
+	_ = n.ShadowRoot.InsertBefore(in, nil)
+	_ = in.InsertBefore(dom.NewElement(doc, "b"), nil)
+	_ = top.InsertBefore(n, nil)
+	most := 0
+	for i := range 9000 {
+		n.SetAttr("style", fmt.Sprintf("font-size: %dpx", i+1))
+		s.Update(doc)
+		here := len(s.shared)
+		for _, l := range s.pools {
+			here += len(l)
+		}
+		most = max(most, here)
+	}
+	if most > 5000 {
+		t.Fatalf("%d styles are kept for %d elements", most, len(s.Styles))
+	}
+	if got := s.Styles[in.Children[0]].FontSize; got != 9000 {
+		t.Fatalf("font size %v", got)
+	}
 }

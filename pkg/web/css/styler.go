@@ -45,6 +45,8 @@ type Styler struct {
 	remCache map[*declParsed]*remDecl
 	shared   map[shareKey]*Style // styles by the rules that made them
 	pools    pools               // that of the shadow trees, in the Styler of the document
+	pooled   int                 // how many styles are shared, there
+	swept    int                 // and how many were left when those of no use were dropped last
 
 	filter     ancestorFilter
 	inShadow   dom.State // that rules in shadow trees ask for
@@ -217,6 +219,27 @@ func (s *Styler) share() {
 	s.shared = t.pools[s.rs]
 }
 
+// sweep drops the shared styles that no element has any more, or that are below such a style and
+// which nothing asks for again. s is the Styler of the document. It is done once there may be as
+// many of them as others.
+func (s *Styler) sweep() {
+	if s.pooled < 2*s.swept+2048 {
+		return
+	}
+	live := make(map[*Style]bool, len(s.Styles))
+	for _, st := range s.Styles {
+		live[st] = true
+	}
+	gone := func(k shareKey, st *Style) bool { return !live[k.parent] || !live[st] }
+	maps.DeleteFunc(s.shared, gone)
+	s.pooled = len(s.shared)
+	for _, l := range s.pools {
+		maps.DeleteFunc(l, gone)
+		s.pooled += len(l)
+	}
+	s.swept = s.pooled
+}
+
 // NewStyler returns a Styler that has computed nothing yet.
 func NewStyler(rs *RuleSet) *Styler {
 	return &Styler{rs: rs, Styles: map[*dom.Node]*Style{}, rootFont: RootFontSize, units: &fontUnits{}, on: &Screen{}}
@@ -269,6 +292,9 @@ func (s *Styler) update(root *dom.Node, inherit *Style, all bool) Result {
 	}
 	s.mutated = s.mutated[:0]
 	s.kids = root.Children
+	if s.outer == nil {
+		s.sweep()
+	}
 	return s.res
 }
 
@@ -1285,6 +1311,7 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 			s.shared = map[shareKey]*Style{}
 		}
 		s.shared[key] = st
+		s.top().pooled++
 	}
 	return st
 }
