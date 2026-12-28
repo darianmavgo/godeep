@@ -56,7 +56,7 @@ func (j *CookieJar) All() []Kept { return j.keptThose(func(*storedCookie) bool {
 func (j *CookieJar) AllFor(u *url.URL, partition string) []Kept {
 	host := canonicalHost(u.Hostname())
 	return j.keptThose(func(c *storedCookie) bool {
-		return host != "" && (c.PartitionKey == "" || c.PartitionKey == partition) && (!c.Secure || Trusted(u)) &&
+		return host != "" && (c.PartitionKey == "" || c.PartitionKey == unlimited(partition)) && (!c.Secure || Trusted(u)) &&
 			(host == c.Domain || !c.HostOnly && domainMatches(host, c.Domain)) && pathMatches(cmp.Or(u.Path, "/"), c.Path)
 	})
 }

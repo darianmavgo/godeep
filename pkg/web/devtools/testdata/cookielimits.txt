@@ -1,0 +1,65 @@
+=== without
+/set: 
+/get: part=1; plain=1
+/frame: part=1; plain=1
+/own: 
+/end: 
+  responseReceivedExtraInfo lax=1; SameSite=Lax [SchemefulSameSiteLax]
+  requestWillBeSentExtraInfo part []
+  requestWillBeSentExtraInfo plain []
+  requestWillBeSentExtraInfo part []
+  requestWillBeSentExtraInfo plain []
+=== asked for, the same page
+/set: part=1; plain=1
+/get: part=1; plain=1
+/frame: part=1
+/own: 
+/end: 
+  requestWillBeSentExtraInfo part []
+  requestWillBeSentExtraInfo plain []
+  responseReceivedExtraInfo lax=1; SameSite=Lax [SchemefulSameSiteLax]
+  requestWillBeSentExtraInfo part []
+  requestWillBeSentExtraInfo plain []
+  requestWillBeSentExtraInfo part []
+  requestWillBeSentExtraInfo plain [UserPreferences]
+=== the next page
+/set: part=1
+/get: part=1
+/frame: part=1
+/own: 
+/end: 
+  requestWillBeSentExtraInfo part []
+  requestWillBeSentExtraInfo plain [UserPreferences]
+  responseReceivedExtraInfo lax=1; SameSite=Lax [UserPreferences]
+  responseReceivedExtraInfo plain=1; SameSite=None; Secure [UserPreferences]
+  requestWillBeSentExtraInfo part []
+  requestWillBeSentExtraInfo plain [UserPreferences]
+  requestWillBeSentExtraInfo part []
+  requestWillBeSentExtraInfo plain [UserPreferences]
+=== no longer, the same page
+/set: part=1
+/get: part=1
+/frame: part=1; plain=1
+/own: 
+/end: 
+  requestWillBeSentExtraInfo part []
+  requestWillBeSentExtraInfo plain [UserPreferences]
+  responseReceivedExtraInfo lax=1; SameSite=Lax [UserPreferences]
+  responseReceivedExtraInfo plain=1; SameSite=None; Secure [UserPreferences]
+  requestWillBeSentExtraInfo part []
+  requestWillBeSentExtraInfo plain [UserPreferences]
+  requestWillBeSentExtraInfo part []
+  requestWillBeSentExtraInfo plain []
+=== the page after
+/set: part=1; plain=1
+/get: part=1; plain=1
+/frame: part=1; plain=1
+/own: 
+/end: 
+  requestWillBeSentExtraInfo part []
+  requestWillBeSentExtraInfo plain []
+  responseReceivedExtraInfo lax=1; SameSite=Lax [SchemefulSameSiteLax]
+  requestWillBeSentExtraInfo part []
+  requestWillBeSentExtraInfo plain []
+  requestWillBeSentExtraInfo part []
+  requestWillBeSentExtraInfo plain []

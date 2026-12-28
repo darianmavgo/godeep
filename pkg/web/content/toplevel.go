@@ -17,7 +17,7 @@ func (p *Page) withTop(ctx context.Context) context.Context {
 		ctx = fetch.WithUpgrades(ctx)
 	}
 	ctx = p.isolation.embedding(ctx, p.initiator())
-	return fetch.WithDocument(fetch.WithTopLevel(p.withClient(ctx), p.top, p.crossSiteFrame), p.request)
+	return fetch.WithDocument(fetch.WithTopLevel(fetch.WithLimits(p.withClient(ctx), p.limited), p.top, p.crossSiteFrame), p.request)
 }
 
 // withClient is ctx for a request made by p, which may not get at local
@@ -48,6 +48,15 @@ func (p *Page) clientURL() *url.URL {
 // partition is the partition of the Partitioned cookies for u in p.
 func (p *Page) partition(u *url.URL) string {
 	return cookies.PartitionKey(p.top, u, p.crossSiteFrame)
+}
+
+// cookiesOf is partition for the cookies that scripts of p read and set.
+func (p *Page) cookiesOf(u *url.URL) string {
+	if k := p.partition(u); !p.limited || !fetch.ControlsCookies(p.ctxOrBG()) {
+		return k
+	} else {
+		return cookies.Limited(k)
+	}
 }
 
 // tellScreen has p's requests tell of the screen that it has now.

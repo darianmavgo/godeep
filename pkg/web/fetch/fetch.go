@@ -190,6 +190,7 @@ type Response struct {
 	Leads      string               // where an "opaqueredirect" goes, which the page may not read
 	TLS        *tls.ConnectionState // of the connection it came over; nil for none, and for what was kept from an earlier run
 	Request    string               // the name of the request for the developer tools; "" if it isn't watched
+	onFile     http.Header          // of a file of this computer: what the developer tools show as its headers
 }
 
 // StatusError is returned for HTTP status codes >= 400. Body is still set.
@@ -773,7 +774,7 @@ func (m reqMeta) thirdParty(ctx context.Context, u, initiator *url.URL) bool {
 // to u, one hop of it.
 func (m reqMeta) partition(ctx context.Context, u, initiator *url.URL) string {
 	if page, crossSiteFrame, ok := TopLevel(ctx); ok {
-		return cookies.PartitionKey(page, u, crossSiteFrame)
+		return limitedIn(ctx, m.dest, cookies.PartitionKey(page, u, crossSiteFrame))
 	}
 	top := u
 	if !m.isTopLevelNav && initiator != nil {
@@ -781,7 +782,7 @@ func (m reqMeta) partition(ctx context.Context, u, initiator *url.URL) string {
 	} else if m.mode == "" && m.referrer != "" { // GetFrom
 		top, _ = url.Parse(m.referrer)
 	}
-	return cookies.PartitionKey(top, u, false)
+	return limitedIn(ctx, m.dest, cookies.PartitionKey(top, u, false))
 }
 
 func (f *Fetcher) client() *http.Client {
@@ -908,19 +909,7 @@ func (f *Fetcher) do(ctx context.Context, r Request) (*Response, error) {
 		if method != http.MethodGet {
 			return nil, fmt.Errorf("fetch: method %s not supported for file://", method)
 		}
-		if f.ReadLocal == nil {
-			return f.local(ctx, u, r.Header.Get("Range"))
-		}
-		b, err := f.ReadLocal(ctx, u.Path)
-		if err != nil {
-			return nil, fmt.Errorf("fetch: %w", err)
-		}
-		return &Response{
-			URL:        u.String(),
-			StatusCode: http.StatusOK,
-			Header:     http.Header{"Content-Type": []string{http.DetectContentType(b)}},
-			Body:       b,
-		}, nil
+		return f.heldFile(ctx, r, method, u)
 	}
 	if f.Bundle != nil {
 		if res := f.Bundle(u); res != nil {
