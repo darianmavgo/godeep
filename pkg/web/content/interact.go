@@ -758,6 +758,7 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 		return res
 	}
 	p.endComposing()
+	by := p.typesAt(ev)
 	prevented := !ev.Paste && p.dispatchKeyEvent(focused, "keydown", ev.Key, ev.Text)
 	if p.ConsumeDOMChanged() {
 		res.Changed = true
@@ -767,6 +768,9 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 	}
 	if prevented {
 		up()
+		return res
+	}
+	if by != nil && p.typeElsewhere(*by, ev, &res) {
 		return res
 	}
 
