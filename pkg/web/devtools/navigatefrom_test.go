@@ -19,10 +19,10 @@ func TestNavigateFrom(t *testing.T) {
 	b := newTab(t, s.URL)
 	c := connect(t, b)
 	b.shown = c.s.Shows
-	c.ask("Page.enable", "")
+	c.ask("Page.enable", `{}`)
 	for _, one := range []struct{ params, want string }{
 		{`"referrer":"http://a.test/b?c#d"`, "http://a.test/"},
-		{`"referrer":"http://a.test/b?c#d","referrerPolicy":"unsafeUrl"`, "http://a.test/b?c"},
+		{`"referrer":"http://a.test/b?c#d","referrerPolicy":"origin"`, "http://a.test/"},
 		{`"referrer":"http://a.test/b","referrerPolicy":"noReferrer"`, ""},
 		{`"referrer":"https://a.test/b"`, ""},
 		{`"referrer":"no address"`, ""},
