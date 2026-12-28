@@ -238,6 +238,11 @@
       throw new DOMException("The 'publickey-credentials-" + what + "' feature is not enabled in this document. Permissions Policy may be used to delegate Web Authentication capabilities to cross-origin child frames.", "NotAllowedError");
     }
   };
+  // digital: protocols of digital credentials that Chromium doesn't know are deprecated.
+  const digital = (asked, known) => {
+    if (asked === null || typeof asked !== "object" || typeof asked.requests?.[Symbol.iterator] !== "function") return;
+    for (const r of asked.requests) if (!known.includes(String(r?.protocol))) _int.__deprecated("DigitalCredentialsUnknownProtocol");
+  };
   const only = "Only exactly one of 'password', 'federated', and 'publicKey' credential types are currently supported.";
   const methods = {
     async get(options = {}) {
@@ -252,6 +257,7 @@
           const id = ++asked;
           return host(password ? "get" : "look", id, mediation ?? "optional") && password ? new Promise((ok) => { waits = { id, ok }; }) : null; // no federated ones are kept
         }
+        digital(options?.digital, ["openid4vp-v1-unsigned", "openid4vp-v1-signed", "openid4vp-v1-multisigned", "org-iso-mdoc"]);
         if (["identity", "otp", "digital"].some((t) => options?.[t])) return null; // none is kept
         throw new DOMException("No credential type was specified in the request.", "NotSupportedError");
       }
@@ -275,6 +281,7 @@
       if (federated !== undefined && (federated === null || typeof federated !== "object")) throw bad("federated", "FederatedCredentialInit");
       if (signal?.aborted) throw signal.reason;
       if (k === undefined && (password !== undefined) !== (federated !== undefined)) return password ? new PasswordCredential(password) : new FederatedCredential(federated);
+      if (k === undefined) digital(options?.digital, ["openid4vci", "openid4vci-v1"]);
       if (k === undefined || password !== undefined || federated !== undefined) throw new DOMException(only, "NotSupportedError");
       if (k.user.id.byteLength < 1 || k.user.id.byteLength > 64) throw new TypeError("User handle exceeds 64 bytes.");
       const rp = k.rp.id === undefined ? undefined : String(k.rp.id);
