@@ -29,7 +29,9 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, from content.
 		trimmed = HomeURL
 	}
 	if bare, _, _ := strings.Cut(trimmed, "#"); strings.EqualFold(strings.SplitN(bare, "?", 2)[0], "about:blank") {
-		p, err := content.LoadHTMLWithOptions(ctx, trimmed, "<!doctype html>"+w.seat.Written(), w.pageOptions(ctx, load, view, f, w.onLive(ctx, seq, "", push)))
+		opt := w.pageOptions(ctx, load, view, f, w.onLive(ctx, seq, "", push))
+		opt.ByBrowser = !from.ByPage() && !w.seat.Scripted()
+		p, err := content.LoadHTMLWithOptions(ctx, trimmed, "<!doctype html>"+w.seat.Written(), opt)
 		return p, nil, 0, trimmed, err
 	}
 	if trimmed == devtools.TraceApp && fromTools(from) {

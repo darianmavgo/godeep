@@ -58,6 +58,9 @@ type Referral struct {
 	By       *fetch.Initiator // for the developer tools, nil if they don't listen
 }
 
+// ByPage reports whether a page leads there, not the user or the browser.
+func (r Referral) ByPage() bool { return r.by != nil || r.Origin != "" }
+
 // Referral is what the page says of itself when it leads to the address to: by
 // the link, form or iframe that does, if that is not nil.
 func (p *Page) Referral(to string, by *dom.Node) Referral {
@@ -279,6 +282,16 @@ func (w *Window) blank() (base *url.URL, origin string) {
 	w.ws.mu.Lock()
 	defer w.ws.mu.Unlock()
 	return w.base, w.origin
+}
+
+// HasLoaded reports whether the window has shown a page.
+func (w *Window) HasLoaded() bool {
+	if w == nil {
+		return false
+	}
+	w.ws.mu.Lock()
+	defer w.ws.mu.Unlock()
+	return w.loaded
 }
 
 // openedBySecure reports whether the page of whom the window has its empty

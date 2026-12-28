@@ -137,6 +137,7 @@ type Options struct {
 	around              []string                         // their addresses
 	ancestors           []string                         // their origins, the nearest first
 	maker               *url.URL                         // see clientURL
+	ByBrowser           bool                             // no page has led to this one or opened its window
 	place               *tabWindow                       // that the page is in, nil for one of its own
 	onConsole           func(level, text, source string) // is told of each line of the console
 	onNote              func(ConsoleEntry)               // is told of each of the browser's own
@@ -612,6 +613,7 @@ type Page struct {
 	around                                []string
 	ancestors                             []string // the origins of the pages around it, the nearest first
 	maker                                 *url.URL // where the page around it came from
+	first                                 bool     // see Options.ByBrowser; the first page of its window
 	place                                 *tabWindow
 	onConsole                             func(level, text, source string) // is told of each line of the console
 	onNote                                func(ConsoleEntry)               // is told of each of the browser's own
@@ -941,7 +943,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	markup = strings.TrimPrefix(markup, "\uFEFF")
 	came := opt.inTime(ctx, u, markup) // see steers
 	var doc *dom.Node
-	if opt.Window != nil && emptyPage(abs) && opt.origin == "" {
+	if opt.Window != nil && emptyPage(abs) && opt.origin == "" && !opt.ByBrowser {
 		opt.base, opt.origin = opt.Window.blank()
 	}
 	policies := opt.documentPolicies(u)
@@ -1092,6 +1094,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		around:              opt.around,
 		ancestors:           opt.ancestors,
 		maker:               opt.maker,
+		first:               opt.ByBrowser && !opt.Window.HasLoaded(),
 		place:               opt.place,
 		onConsole:           opt.onConsole,
 		onNote:              opt.onNote,

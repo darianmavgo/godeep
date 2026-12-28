@@ -281,8 +281,11 @@ func (t *watched) client(ctx context.Context) *Client {
 	if !known {
 		return nil
 	}
-	if asks == nil {
+	switch asks {
+	case nil:
 		return &Client{}
+	case Browser:
+		return &Client{Space: "loopback"}
 	}
 	c := &Client{Space: t.spaceOf(asks.Hostname()), Secure: Trustworthy(asks), Free: t.kind() == "document"}
 	if u, err := url.Parse(top); err == nil && top != "" && !Trustworthy(u) {
