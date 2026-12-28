@@ -82,6 +82,9 @@ func newPages(s *Session) Part {
 			"enable": func(*Call) (any, error) {
 				if p.stop == nil {
 					p.stop = p.frames.listen()
+					if p.s.listens != nil {
+						p.s.listens()
+					}
 				}
 				return nil, nil
 			},
@@ -128,6 +131,10 @@ func (p *pages) reload(c *Call) (any, error) {
 	if in.IgnoreCache {
 		p.s.page.AskIconAgain()
 	}
+	if p.s.listens != nil {
+		p.s.listens()
+	}
+	p.s.awaits(false)
 	p.s.target.Reload(in.IgnoreCache)
 	return nil, nil
 }

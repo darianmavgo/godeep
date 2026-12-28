@@ -298,6 +298,7 @@ func (h *shared) removeBreakpoint(id int) {
 type order struct {
 	fn      func(*content.Page)
 	hurries bool // a running script doesn't keep it from being done
+	ofPage  bool // a navigation does, see awaits
 }
 
 // hurried are the commands that interrupt a script (blink's ShouldInterruptForMethod).
@@ -308,10 +309,19 @@ var hurried = map[string]bool{
 	"Performance.getMetrics": true, "Runtime.terminateExecution": true,
 }
 
-// give has the page's goroutine run fn after what it was given before.
-func (s *Session) give(fn func(*content.Page), hurries bool) {
+// rendered are the domains that Chromium's renderer answers for, so not between the begin
+// of a navigation and the new page.
+var rendered = map[string]bool{
+	"Accessibility": true, "Animation": true, "CSS": true, "Console": true, "DOM": true, "DOMDebugger": true, "DOMSnapshot": true, "Debugger": true,
+	"EventBreakpoints": true, "HeapProfiler": true, "LayerTree": true, "Log": true, "Media": true, "Performance": true, "PerformanceTimeline": true,
+	"Profiler": true, "Runtime": true, "WebAudio": true,
+}
+
+// give has the page's goroutine run fn after what it was given before. ofPage: not during
+// a navigation.
+func (s *Session) give(fn func(*content.Page), hurries, ofPage bool) {
 	s.queueMu.Lock()
-	s.queue = append(s.queue, order{fn, hurries})
+	s.queue = append(s.queue, order{fn, hurries, ofPage})
 	s.queueMu.Unlock()
 	if h := s.shared.Load(); h != nil {
 		select {
@@ -338,27 +348,42 @@ func (s *Session) serve(p *content.Page) {
 	}
 }
 
-// waitsAtMost is how long commands wait for the page that a client has asked for.
+// waitsAtMost is how long commands wait while no request for the page that comes is open:
+// before there is one, and after its answer.
 const waitsAtMost = 3 * time.Second
 
-// keepsFor keeps what the client asks for now for the page that comes instead of the one
-// shown, as Chromium does from the answer to Page.navigate until the page is there
-// (DevToolsSession::SuspendSendingMessagesToAgent). resumes ends that, as does the page.
-func (s *Session) keepsFor() {
-	s.queueMu.Lock()
-	defer s.queueMu.Unlock()
-	if s.waits != nil {
-		s.waits.Stop()
+// awaits keeps what the clients of the tab ask of the page for the one that comes, as
+// Chromium does from the start of a navigation to its end
+// (DevToolsSession::SuspendSendingMessagesToAgent). open is whether its request is on the
+// way, which ends by itself. lets ends that, as does the page.
+func (s *Session) awaits(open bool) {
+	for _, c := range s.same() {
+		c.queueMu.Lock()
+		c.waits = true
+		if c.limit != nil {
+			c.limit.Stop()
+			c.limit = nil
+		}
+		if !open {
+			c.limit = time.AfterFunc(waitsAtMost, c.resumes)
+		}
+		c.queueMu.Unlock()
 	}
-	s.waits = time.AfterFunc(waitsAtMost, s.resumes)
+}
+
+func (s *Session) lets() {
+	for _, c := range s.same() {
+		c.resumes()
+	}
 }
 
 func (s *Session) resumes() {
 	s.queueMu.Lock()
-	if s.waits != nil {
-		s.waits.Stop()
-		s.waits = nil
+	if s.limit != nil {
+		s.limit.Stop()
+		s.limit = nil
 	}
+	s.waits = false
 	waits := len(s.queue) > 0 // also since the page before was left with it
 	s.queueMu.Unlock()
 	if waits {
@@ -369,7 +394,7 @@ func (s *Session) resumes() {
 // one does the first thing that waits, of those that hurry if that is set.
 func (s *Session) one(p *content.Page, hurry bool) bool {
 	s.queueMu.Lock()
-	i := slices.IndexFunc(s.queue, func(o order) bool { return o.hurries || !hurry && s.waits == nil })
+	i := slices.IndexFunc(s.queue, func(o order) bool { return o.hurries || !hurry && !(o.ofPage && s.waits) })
 	if i < 0 {
 		s.queueMu.Unlock()
 		return false
