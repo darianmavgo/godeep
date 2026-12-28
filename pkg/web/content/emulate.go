@@ -52,6 +52,9 @@ type Emulation struct {
 	NoCookies bool   // document.cookie knows none
 	Driven    bool   // navigator.webdriver tells that a program works the page
 
+	TextSize, FixedSize int               // of text without a size, and of monospace; 0: as the person has it
+	Families            map[string]string // the fonts that words such as "serif" stand for; "": that of text without any
+
 	Insets       map[string]string // the edges that something covers, by their names for env()
 	TextScale    float64           // how much larger the person has text in all programs; 0: as it is
 	NoImages     []string          // types of pictures that it can't show, such as "image/avif"
@@ -332,6 +335,7 @@ func (p *Page) emulates(e *Emulation) {
 		p.otherLocals = true
 	}
 	p.emu = emulated{Emulation: e, media: e.media(), own: own}
+	p.genericFonts()
 	if plain {
 		p.emu.plainly()
 	}
@@ -344,6 +348,15 @@ func (p *Page) emulates(e *Emulation) {
 	if p.pinch = (pinch{}); own == 0 {
 		p.spot = spot{}
 	}
+}
+
+// genericFonts has the page's fonts stand for the words that a client says.
+func (p *Page) genericFonts() {
+	var is map[string]string
+	if p.emu.Emulation != nil {
+		is = p.emu.Families
+	}
+	p.fonts.SetGeneric(is)
 }
 
 // plainly takes the window for the device that isn't there.
@@ -366,6 +379,9 @@ func (p *Page) startsAs(e *Emulation) {
 	p.unfocused = p.keysAway && !e.Focus
 	p.emu.givenW, p.emu.givenH, p.emu.givenRatio = p.viewportW, p.viewportH, p.PixelRatio()
 	if p.iframeDepth > 0 {
+		if e.SaveData {
+			p.tellScreen()
+		}
 		return
 	}
 	p.asker.SetIdentity(e.Identity)
@@ -433,8 +449,21 @@ func (p *Page) givenRoom(w, h float64) {
 	}
 }
 
+// drawnIn is SetViewport for a picture of w by h. One that is as large as what the emulated
+// device shows says nothing of the window, which the page has back when the device ends.
+func (p *Page) drawnIn(w, h float64) {
+	if s := p.shownAs.Load(); s != nil && p.onDevice() && p.emu.givenW > 0 && p.emu.givenH > 0 &&
+		math.Abs(w-s.w) <= 1 && math.Abs(h-s.h) <= 1 {
+		p.setSize(p.sizeFor(p.emu.givenW, p.emu.givenH))
+		p.tellResized()
+		return
+	}
+	p.SetViewport(w, h)
+}
+
 // LayoutWindow is the window that the page is laid out in, if it is an emulated telephone's.
 func (p *Page) LayoutWindow() (w, h float64, ok bool) {
+	p.sizeNow()
 	return p.viewportW, p.viewportH, p.onDevice() && p.emu.Meta
 }
 

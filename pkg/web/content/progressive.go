@@ -264,7 +264,7 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 			by = askedBy(by, "image", cmp.Or(j.referrer, j.from.doc.url.String()))
 		}
 		if !j.told {
-			p.tellData(ctx, j.ref, b, by, j.from.doc.url)
+			p.tellData(ctx, j.ref, b, by, j.from.doc.url, "image", false)
 		}
 		if err := p.refuses(b); err != nil {
 			return nil, err
@@ -372,6 +372,13 @@ func (p *Page) cachedImage(j *imageJob) (image.Image, error) {
 		u, _ = p.secured(u, "image")
 		if err := p.subresourceAllowed(j.from, "image", u, nil); err != nil {
 			return nil, err
+		}
+		if !j.from.preload {
+			mode, credentials := j.from.subresourceCORS()
+			if j.mask && mode != "cors" {
+				mode, credentials = "cors", "same-origin"
+			}
+			p.preloadUse.ask(wantedFile{u.String(), "image", mode, credentials}, false)
 		}
 	}
 	img = p.ofPage(img)
@@ -607,7 +614,7 @@ func (p *Page) attachStyleImages(changed []*css.Style) {
 				var b []byte
 				if b, err = decodeData(ref); err == nil {
 					if by := p.initiatedBy(nil); by != nil && p.tellsOnce(ref) {
-						p.tellData(p.ctxOrBG(), ref, b, askedBy(by, "image", cmp.Or(p.cssReferrers[ref].url, p.Address())), p.Base)
+						p.tellData(p.ctxOrBG(), ref, b, askedBy(by, "image", cmp.Or(p.cssReferrers[ref].url, p.Address())), p.Base, "image", false)
 					}
 					img, _, err = decodeImage(p.trace, ref, b, true)
 				}

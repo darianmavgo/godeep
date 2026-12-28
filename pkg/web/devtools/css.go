@@ -83,7 +83,7 @@ func newStyles(s *Session) Part {
 		Page: func(*content.Page) {
 			a.leave()
 			if a.on {
-				a.watch()
+				a.soon()
 			}
 		},
 		Close: func() { a.restore(); a.leave(); a.placeless() },
@@ -252,16 +252,25 @@ func (a *styles) hear(p *content.Page) {
 	}))
 	a.stops = append(a.stops, p.WatchStyled(func() { a.restyled(p) }))
 	a.stops = append(a.stops, p.WatchSheets(func() { // in the middle of finding the styles
-		if a.due {
-			return
+		if a.s.page == tab {
+			a.soon()
 		}
-		a.due = true
-		a.s.target.Do(func(now *content.Page) {
-			if a.due && a.on && now == tab && a.s.page == tab && !a.s.over {
-				a.sync()
-			}
-		})
 	}))
+}
+
+// soon tells of the sheets once what the page does now is done. Chromium too collects the
+// news of sheets until the task ends, so scripts that run in it are told of first.
+func (a *styles) soon() {
+	tab := a.s.page
+	if a.due || tab == nil {
+		return
+	}
+	a.due = true
+	a.s.target.Do(func(now *content.Page) {
+		if a.due && a.on && now == tab && a.s.page == tab && !a.s.over {
+			a.sync()
+		}
+	})
 }
 
 // tellFont tells of a font that has come, or with nil that there are others now.
@@ -462,7 +471,7 @@ func (a *styles) header(o *openSheet) map[string]any {
 	if o.Constructed || o.Importer() != nil {
 		h["loadingFailed"] = false
 	}
-	if o.Constructed || o.Ours || o.Inline && o.Line == 0 && o.Col == 0 {
+	if o.Constructed && !o.Module || o.Ours || o.Inline && o.Line == 0 && o.Col == 0 {
 		h["sourceURL"] = ""
 	}
 	if o.Owner != nil {

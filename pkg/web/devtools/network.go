@@ -34,20 +34,21 @@ type network struct {
 	s     *Session
 	stop  func() // nil: it isn't enabled
 
-	mu                  sync.Mutex // requests end on goroutines of their own
-	open                map[string]*request
-	kept                []*request        // with a body, the oldest first
-	past                func()            // ends "Disable cache"; nil: it's off
-	size                int               // of these
-	adds, direct, shown bool              // extra headers, past service workers, and what pages see of the network
-	all, each           int               // bytes that are kept of all bodies, and of one
-	most                atomic.Int64      // the longest body of a request that is told with it; 0: any
-	page                string            // the loader of the page shown
-	next                string            // that of the one on its way
-	held                []heldStep        // of its files, until the client knows of the page
-	from                time.Time         // when held began
-	ends                []heldEnd         // of files of frames, the oldest first
-	seen                map[string]string // the loader of what a frame shows, by the frame
+	mu            sync.Mutex // requests end on goroutines of their own
+	open          map[string]*request
+	away          map[string]*request // of workers, see ofWorker
+	kept          []*request          // with a body, the oldest first
+	past          func()              // ends "Disable cache"; nil: it's off
+	size          int                 // of these
+	direct, shown bool                // past service workers, and what pages see of the network
+	all, each     int                 // bytes that are kept of all bodies, and of one
+	most          atomic.Int64        // the longest body of a request that is told with it; 0: any
+	page          string              // the loader of the page shown
+	next          string              // that of the one on its way
+	held          []heldStep          // of its files, until the client knows of the page
+	from          time.Time           // when held began
+	ends          []heldEnd           // of files of frames, the oldest first
+	seen          map[string]string   // the loader of what a frame shows, by the frame
 
 	given   map[string]*handed // by the frame
 	listens atomic.Bool        // it is enabled
@@ -206,8 +207,8 @@ func (n *network) enable(c *Call) (any, error) {
 	n.most.Store(int64(in.Post))
 	if n.stop == nil {
 		w := n.s.target.Watch()
-		listens, looks := w.Listen(n.step), w.Networks()
-		n.stop = func() { listens(); looks() }
+		listens, workers, looks := w.Listen(n.step), w.ListenWorkers(n.ofWorker), w.Networks()
+		n.stop = func() { listens(); workers(); looks() }
 		n.icons.start()
 	}
 	n.listens.Store(true)
@@ -241,7 +242,7 @@ func (n *network) close() {
 	n.fresh(false)
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	n.open, n.kept, n.size, n.held, n.ends = map[string]*request{}, nil, 0, nil, nil
+	n.open, n.away, n.kept, n.size, n.held, n.ends = map[string]*request{}, nil, nil, 0, nil, nil
 	n.lasting.on, n.lasting.only = false, false
 	n.given = nil
 	n.s.networkOn.Store(false)
@@ -314,16 +315,12 @@ func (n *network) load(c *Call) (any, error) {
 		if in.FrameID == nil {
 			return nil, invalid("Parameter frameId must be provided for frame targets")
 		}
-		p = n.s.pageOf(*in.FrameID)
-		if p == nil && n.s.siteOf(*in.FrameID) != nil {
-			return nil, invalid("Frame not under control of agent host")
+		if p = n.s.siteOf(*in.FrameID); p == nil {
+			return nil, invalid("Frame not found")
 		}
-	}
-	if p == nil {
-		return nil, invalid("Frame not found")
-	}
-	if in.FrameID != nil && in.Options.LoaderID != nil && n.s.worker() == nil && n.s.loaderOf(*in.FrameID) != *in.Options.LoaderID {
-		return nil, invalid("Document identified by loaderId is not current in the frame")
+		if id := in.Options.LoaderID; id != nil && *id != n.s.loaderOf(*in.FrameID) {
+			return nil, invalid("Document identified by loaderId is not current in the frame")
+		}
 	}
 	cache, credentials := "", "same-origin"
 	if in.Options.DisableCache {
@@ -336,14 +333,14 @@ func (n *network) load(c *Call) (any, error) {
 	if err := p.LoadForTools(u, cache, credentials, !alone, func(res *fetch.Response, err error) {
 		out := map[string]any{"success": err == nil}
 		if err != nil {
-			out["netErrorName"] = errorText(err)
-			out["netError"] = errorNumber(errorText(err))
+			name := errorText(err)
+			if bad := (*fetch.StatusError)(nil); errors.As(err, &bad) || res != nil && res.StatusCode >= 400 {
+				name = "net::ERR_HTTP_RESPONSE_CODE_FAILURE"
+			}
+			out["netErrorName"], out["netError"] = name, errorNumber(name)
 		}
 		if res != nil {
 			out["httpStatusCode"], out["headers"] = res.StatusCode, joined(res.Header, spelling(res.Protocol))
-			if err != nil && res.StatusCode >= 400 {
-				out["netErrorName"], out["netError"] = "net::ERR_HTTP_RESPONSE_CODE_FAILURE", errorNumber("net::ERR_HTTP_RESPONSE_CODE_FAILURE")
-			}
 		}
 		if err == nil {
 			out["stream"] = n.s.stream(res.Body)
@@ -396,6 +393,9 @@ func typeOfSent(t *fetch.Sent) string {
 	if t.Kind == "prefetch" && !ahead(t) {
 		return "Other" // of a link
 	}
+	if t.Kind == "" && t.Priority == "beacon" {
+		return "Ping"
+	}
 	return resourceType(t.Kind)
 }
 
@@ -407,6 +407,9 @@ func stackTrace(l []fetch.StackFrame) map[string]any {
 	m := map[string]any{"callFrames": []any{}}
 	in, led := m, 0
 	for _, s := range l {
+		if strings.HasPrefix(s.URL, "data:") { // as V8's StackFrame::buildInspectorObject
+			s.URL = ""
+		}
 		f := map[string]any{"functionName": s.Function, "scriptId": strconv.Itoa(s.Script), "url": s.URL, "lineNumber": s.Line - 1, "columnNumber": s.Column - 1}
 		if s.Led > led || s.Async && in["description"] == nil {
 			led = s.Led
@@ -438,7 +441,9 @@ func priority(s *fetch.Sent) string {
 	case "style_unused":
 		return "VeryLow"
 	}
-	switch resourceType(s.Kind) {
+	switch typeOfSent(s) {
+	case "Ping":
+		return "VeryLow"
 	case "Document", "Stylesheet":
 		return "VeryHigh"
 	case "Font":
@@ -570,11 +575,13 @@ func (n *network) response(a *fetch.Answered) map[string]any {
 	}
 	safe := "insecure"
 	if u, err := url.Parse(a.URL); err == nil && fetch.Trustworthy(u) {
-		if safe = "secure"; u.Scheme == "https" && a.TLS == nil { // a client gave the answer
-			safe = "unknown"
-		} else if u.Scheme == "https" && len(a.TLS.VerifiedChains) == 0 { // nobody vouches for the certificate
-			safe = "insecure"
+		safe = "secure"
+		if u.Scheme == "https" && a.Kept == "" && a.TLS != nil && len(a.TLS.VerifiedChains) == 0 {
+			safe = "insecure" // taken in spite of its certificate
 		}
+	}
+	if a.Given && strings.HasPrefix(a.URL, "https:") { // there is no certificate
+		safe = "unknown"
 	}
 	shown := joined(a.Header, spelling(a.Protocol))
 	if a.Sent != nil || a.Given { // it's in the event with the extra information
@@ -600,13 +607,15 @@ func (n *network) response(a *fetch.Answered) map[string]any {
 			m["mimeType"] = "text/plain"
 		}
 	}
-	if d := securityDetails(a.TLS, a.Protocol); d != nil {
+	if d := securityDetails(a.TLS, a.Protocol); d != nil && !a.Given {
 		m["securityDetails"] = d
 	}
 	if !strings.HasPrefix(a.URL, "file:") {
 		timing(a.Timing, m)
 	}
 	if a.Given {
+		delete(m, "remoteIPAddress")
+		delete(m, "remotePort")
 		m["alternateProtocolUsage"] = "alternativeJobWonWithoutRace"
 	}
 	if a.By != nil {
@@ -772,6 +781,39 @@ func (n *network) loaded(r *request, step any) {
 	}
 }
 
+// ofWorker is step for what a worker of the page requests that is a target of its own. Its
+// session hears all but the headers as they went over the wire, which the page's does.
+func (n *network) ofWorker(step any) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	switch t := step.(type) {
+	case *fetch.Sent:
+		if r := n.away[t.ID]; r != nil && t.Redirect != nil {
+			n.extra(r, t.Redirect)
+		}
+		if n.away == nil {
+			n.away = map[string]*request{}
+		}
+		n.away[t.ID] = &request{id: t.ID, sent: t}
+	case *fetch.Answered:
+		if r := n.away[t.ID]; r != nil {
+			n.extra(r, t)
+		}
+	case *fetch.Ended:
+		if r := n.away[t.ID]; r != nil && t.Err != nil && !r.told && r.sent.Wire && !t.Unsent {
+			n.sentExtra(r, joined(r.sent.Header, wire.Spelled))
+		}
+		delete(n.away, t.ID)
+	}
+}
+
+// extraEvent sends an event with extra information, unless the page's session does.
+func (n *network) extraEvent(name string, e map[string]any) {
+	if w := n.s.worker(); w == nil || w.Kind() != "worker" {
+		n.s.Event(name, e)
+	}
+}
+
 // scriptBack tells of the answer to r, which no worker takes.
 func (n *network) scriptBack(r *request) {
 	steps := r.passed
@@ -816,7 +858,7 @@ func (n *network) goes(t *fetch.Sent) {
 	address, fragment, _ := strings.Cut(t.URL, "#")
 	asked := map[string]any{
 		"url": address, "method": t.Method, "headers": shown, "initialPriority": priority(t),
-		"referrerPolicy": "strict-origin-when-cross-origin", "mixedContentType": "none", "isSameSite": sameSite(t),
+		"referrerPolicy": cmp.Or(t.Policy, "strict-origin-when-cross-origin"), "mixedContentType": "none", "isSameSite": sameSite(t),
 	}
 	if t.Refused == "mixed-content" {
 		asked["mixedContentType"] = "blockable"
@@ -940,19 +982,7 @@ func (n *network) sentExtra(r *request, headers any) {
 		}
 		e["clientSecurityState"] = map[string]any{"initiatorIsSecureContext": c.Secure, "initiatorIPAddressSpace": spaceName(c.Space), "localNetworkAccessRequestPolicy": policy}
 	}
-	n.wire("Network.requestWillBeSentExtraInfo", e)
-}
-
-// wire tells of what went over the wire: for a worker in the session of the page, where
-// the process of the network knows it from (NetworkServiceDevToolsObserver).
-func (n *network) wire(event string, e map[string]any) {
-	s := n.s
-	for s.kind() == "worker" && s.from != nil {
-		s = s.from
-	}
-	if s == n.s || s.networkOn.Load() {
-		s.Event(event, e)
-	}
+	n.extraEvent("Network.requestWillBeSentExtraInfo", e)
 }
 
 func spaceName(space string) string {
@@ -991,7 +1021,7 @@ func (n *network) extra(r *request, a *fetch.Answered) {
 	if site, cross := cookies.TopSite(a.Partition); site != "" {
 		e["cookiePartitionKey"], e["cookiePartitionKeyOpaque"] = partitionKey{site, cross}, false
 	}
-	n.wire("Network.responseReceivedExtraInfo", e)
+	n.extraEvent("Network.responseReceivedExtraInfo", e)
 }
 
 func (n *network) answered(r *request, a *fetch.Answered) {

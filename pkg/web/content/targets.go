@@ -58,6 +58,8 @@ type Inspected struct {
 	clients   []*func(stopped bool)
 	ran       bool // its script has, since it last began
 	afterRun  []*func()
+	ends      []func()
+	stop      func() // of a worker
 }
 
 // Ran has fn called on any goroutine once the script of t, a worker, has run, and each time
@@ -358,7 +360,12 @@ func (t *Inspected) leaves(here bool) {
 		t.page = nil
 	}
 	t.gone = true
+	ends := t.ends
+	t.ends = nil
 	t.mu.Unlock()
+	for _, fn := range ends {
+		fn()
+	}
 	t.nudge()
 	t.in.remove(t)
 	t.drain()
@@ -516,6 +523,14 @@ func (r *targets) look(w *watch) {
 	for _, t := range r.list {
 		r.offer(w, t, false)
 	}
+}
+
+// waits reports whether a watcher wants to have what comes before its first script. A
+// document without one gets its engine for that.
+func (r *targets) waits() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.ContainsFunc(r.by, func(w *watch) bool { return w.Wait })
 }
 
 // visits notes that a page of origin is in the tab.
@@ -715,3 +730,61 @@ func (b *BroadcastBus) ID() string {
 
 // Shared is what p has together with the other pages of its profile, or nil.
 func (p *Page) Shared() *BroadcastBus { return p.broadcast }
+
+// Ends has fn called on any goroutine when t is gone, at once if it is.
+func (t *Inspected) Ends(fn func()) {
+	t.mu.Lock()
+	gone := t.gone
+	if !gone {
+		t.ends = append(t.ends, fn)
+	}
+	t.mu.Unlock()
+	if gone {
+		fn()
+	}
+}
+
+func (t *Inspected) stopsBy(end func()) {
+	if t != nil {
+		t.mu.Lock()
+		t.stop = end
+		t.mu.Unlock()
+	}
+}
+
+// Stop ends a worker, whatever its script is doing. A service worker may run again.
+func (t *Inspected) Stop() {
+	t.mu.Lock()
+	end := t.stop
+	t.mu.Unlock()
+	if end != nil {
+		end()
+	}
+}
+
+// Below are the workers and the frames of other sites that are in t itself.
+func (t *Inspected) Below() []*Inspected {
+	t.mu.Lock()
+	p := t.page
+	t.mu.Unlock()
+	if p == nil || p.targets == t.in {
+		return nil
+	}
+	return p.targets.shows()
+}
+
+func (r *targets) shows() (l []*Inspected) {
+	if r == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, t := range r.list {
+		t.mu.Lock()
+		if !t.gone && !t.coming && !t.asleep && t.kind != "worklet" {
+			l = append(l, t)
+		}
+		t.mu.Unlock()
+	}
+	return l
+}

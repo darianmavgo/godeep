@@ -3,6 +3,7 @@ package css
 import (
 	"fmt"
 	"hash/maphash"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -45,6 +46,8 @@ type Styler struct {
 	shared   map[shareKey]*Style // styles by the rules that made them
 	parsed   parsedSheets        // in the Styler of the document
 	pools    pools               // that of the shadow trees, in the Styler of the document
+	pooled   int                 // how many styles are shared, there
+	swept    int                 // and how many were left when those of no use were dropped last
 
 	filter     ancestorFilter
 	inShadow   dom.State // that rules in shadow trees ask for
@@ -66,11 +69,13 @@ type Styler struct {
 	has      *hasIndex   // nil until a :has() needs it
 	root     *dom.Node
 	res      Result
-	gone     int       // how many of the elements around have display: none
-	sheets   uint32    // counts the calls of SetSheets
-	startsIn bool      // a shadow tree has @starting-style
-	startHit uint8     // which parts of the element styled last have such rules (startBit)
-	startAt  *dom.Node // that @starting-style is for now, in the Styler of the document
+	gone     int         // how many of the elements around have display: none
+	sheets   uint32      // counts the calls of SetSheets
+	startsIn bool        // a shadow tree has @starting-style
+	startHit uint8       // which parts of the element styled last have such rules (startBit)
+	startAt  *dom.Node   // that @starting-style is for now, in the Styler of the document
+	rebuilds int         // how often Styles was made anew
+	kids     []*dom.Node // of the root, which has no record, as of the last update
 }
 
 // Result says what an Update did.
@@ -215,6 +220,27 @@ func (s *Styler) share() {
 	s.shared = t.pools[s.rs]
 }
 
+// sweep drops the shared styles that no element has any more, or that are below such a style and
+// which nothing asks for again. s is the Styler of the document. It is done once there may be as
+// many of them as others.
+func (s *Styler) sweep() {
+	if s.pooled < 2*s.swept+2048 {
+		return
+	}
+	live := make(map[*Style]bool, len(s.Styles))
+	for _, st := range s.Styles {
+		live[st] = true
+	}
+	gone := func(k shareKey, st *Style) bool { return !live[k.parent] || !live[st] }
+	maps.DeleteFunc(s.shared, gone)
+	s.pooled = len(s.shared)
+	for _, l := range s.pools {
+		maps.DeleteFunc(l, gone)
+		s.pooled += len(l)
+	}
+	s.swept = s.pooled
+}
+
 // NewStyler returns a Styler that has computed nothing yet.
 func NewStyler(rs *RuleSet) *Styler {
 	return &Styler{rs: rs, Styles: map[*dom.Node]*Style{}, rootFont: RootFontSize, units: &fontUnits{}, on: &Screen{}}
@@ -266,6 +292,10 @@ func (s *Styler) update(root *dom.Node, inherit *Style, all bool) Result {
 		root.StyleMarks = 0
 	}
 	s.mutated = s.mutated[:0]
+	s.kids = root.Children
+	if s.outer == nil {
+		s.sweep()
+	}
 	return s.res
 }
 
@@ -283,6 +313,7 @@ func (s *Styler) evalMedia() {
 
 func (s *Styler) rebuild(root *dom.Node, inherit *Style) {
 	s.Styles = make(map[*dom.Node]*Style, len(s.Styles))
+	s.rebuilds++
 	s.share()
 	s.empties = s.empties[:0]
 	s.built = true
@@ -314,6 +345,13 @@ func (s *Styler) trace(root *dom.Node) {
 	}
 	if root.StyleMarks == 0 {
 		return
+	}
+	if root.StyleMarks&dom.StyleKids != 0 {
+		for _, k := range s.kids {
+			if k.Parent != root {
+				s.forget(k)
+			}
+		}
 	}
 	s.traceNode(root)
 	if len(f.has) == 0 {
@@ -523,16 +561,14 @@ func (s *Styler) forget(n *dom.Node) {
 	if rec == nil {
 		return
 	}
-	delete(s.Styles, n)
+	s.unstyle(n)
 	if s.has != nil {
 		s.has.remove(n)
 	}
 	rec.watched = false
 	n.StyleRec = nil
 	if rec.shadow != nil {
-		for k := range rec.shadow.Styles {
-			delete(s.Styles, k)
-		}
+		s.unstyleTree(rec.shadow, rec.shadow.Styles)
 	}
 	for _, k := range rec.kids {
 		s.forget(k)
@@ -540,6 +576,34 @@ func (s *Styler) forget(n *dom.Node) {
 	for _, k := range n.Children {
 		s.forget(k)
 	}
+}
+
+// unstyle takes the style of n out of Styles, and out of those of the trees around, which
+// have it as well.
+func (s *Styler) unstyle(n *dom.Node) {
+	for ; s != nil; s = s.outer {
+		delete(s.Styles, n)
+	}
+}
+
+// unstyleTree does that for those of had, the styles that sub gave to what is in a shadow
+// tree, that another tree has not styled since.
+func (s *Styler) unstyleTree(sub *Styler, had map[*dom.Node]*Style) {
+	for k := range had {
+		if rec, _ := k.StyleRec.(*record); rec == nil || rec.s.within(sub) {
+			s.unstyle(k)
+		}
+	}
+}
+
+// within reports whether s is of, or for a tree in that of of.
+func (s *Styler) within(of *Styler) bool {
+	for ; s != nil; s = s.outer {
+		if s == of {
+			return true
+		}
+	}
+	return false
 }
 
 var nameSeed = maphash.MakeSeed()
@@ -617,6 +681,9 @@ func (s *Styler) children(n *dom.Node, st *Style, all, inherited bool) {
 func (s *Styler) element(n *dom.Node, parent *Style, all, inherited bool) {
 	rec := s.rec(n)
 	if rec == nil || n.StyleMarks&dom.StyleNew != 0 {
+		if was, _ := n.StyleRec.(*record); was != nil {
+			was.s.forget(n) // it comes from another place, and may have left something behind
+		}
 		rec = &record{s: s}
 		rec.tick = s.Moving != nil && s.Moving(n)
 		n.StyleRec = rec
@@ -791,16 +858,18 @@ func (s *Styler) shadowTree(n *dom.Node, rec *record, st *Style, all bool) bool 
 		sub.remCache = map[*declParsed]*remDecl{}
 		all = true
 	}
-	before := sub.Styles
+	before, rebuilds := sub.Styles, sub.rebuilds
 	res := sub.update(n.ShadowRoot, st, all)
-	if res.Elements > 0 || len(before) != len(sub.Styles) {
-		for k := range before {
-			if sub.Styles[k] == nil {
-				delete(s.Styles, k)
-			}
-		}
-		for k, v := range sub.Styles {
-			s.Styles[k] = v
+	if sub.rebuilds != rebuilds { // else forget has seen to what is gone, and Nodes has what is new
+		maps.DeleteFunc(before, func(k *dom.Node, _ *Style) bool { return sub.Styles[k] != nil })
+		s.unstyleTree(sub, before)
+		maps.Copy(s.Styles, sub.Styles)
+	} else if all {
+		maps.Copy(s.Styles, sub.Styles)
+	}
+	for _, k := range res.Nodes {
+		if st := sub.Styles[k]; st != nil {
+			s.Styles[k] = st
 		}
 	}
 	s.res.Changed = append(s.res.Changed, res.Changed...)
@@ -1248,6 +1317,7 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 			s.shared = map[shareKey]*Style{}
 		}
 		s.shared[key] = st
+		s.top().pooled++
 	}
 	return st
 }

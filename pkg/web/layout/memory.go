@@ -35,6 +35,7 @@ type memory struct {
 	tied     bool // something goes by the place of an anchor
 	times    int  // how many layouts have used it
 	round    int  // and how many of those were of the whole page
+	clean    int  // how many seen had when what is gone was dropped last
 }
 
 func newMemory(doc *dom.Node, fonts *skia.Fonts, viewport, w, h float64) *memory {
@@ -236,8 +237,28 @@ func (e *engine) compare(root *dom.Node) {
 			delete(m.seen, n)
 		}
 	}
-	// What a layout has made up, such as what stands for ::before, is made anew.
-	gone := func(n *dom.Node) bool { return m.seen[n].round != m.round }
+	m.unseen()
+}
+
+// sweep drops what has left the page since the last time, once that may be as much as what
+// is there: layouts of parts of the page don't come across it, and it would be kept.
+func (m *memory) sweep() {
+	if len(m.seen) < 2*m.clean+16 {
+		return
+	}
+	for n := range m.seen {
+		if n.ShadowRootNode().Type != dom.TypeDocument {
+			m.drop(n)
+			delete(m.seen, n)
+		}
+	}
+	m.unseen()
+}
+
+// unseen drops what a layout has made up, such as what stands for ::before: that is made anew.
+func (m *memory) unseen() {
+	m.clean = len(m.seen)
+	gone := func(n *dom.Node) bool { _, ok := m.seen[n]; return !ok }
 	maps.DeleteFunc(m.kept, func(n *dom.Node, _ []*kept) bool { return gone(n) })
 	maps.DeleteFunc(m.stayed, func(n *dom.Node, _ *Box) bool { return gone(n) })
 	maps.DeleteFunc(m.laid, func(n *dom.Node, _ *ways) bool { return gone(n) })

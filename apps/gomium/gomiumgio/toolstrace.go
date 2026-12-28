@@ -54,6 +54,17 @@ func (w *Tab) soon(ctx context.Context, fn func()) {
 	w.poke()
 }
 
+// later is soon for the window itself.
+func (w *Window) later(fn func()) {
+	w.soonMu.Lock()
+	w.soon = append(w.soon, fn)
+	w.soonMu.Unlock()
+	select {
+	case w.wake <- struct{}{}:
+	default:
+	}
+}
+
 func (w *Window) serveSoon() {
 	w.soonMu.Lock()
 	l := w.soon

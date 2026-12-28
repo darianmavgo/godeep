@@ -62,7 +62,7 @@ func (w *Window) serveScripts() {
 				w.opt.Raise()
 			}
 		case content.WindowClose:
-			if a.Window.Scripted() || len(t.history) <= 1 {
+			if a.Surely || a.Window.Scripted() || len(t.history) <= 1 {
 				w.closeTab(i)
 			}
 		case content.WindowBlocked:
@@ -77,6 +77,9 @@ func (w *Window) serveScripts() {
 
 // follow loads what a script wants in the tab.
 func (w *Tab) follow(a content.WindowAsk) {
+	if w.heldBack(func() { w.follow(a) }) {
+		return
+	}
 	w.byPage, w.from = true, &a.From
 	defer func() { w.byPage, w.from = false, nil }()
 	blank := w.at < len(w.history) && w.history[w.at] == "about:blank"

@@ -369,6 +369,10 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 	// Beside floats a line needs some room. The first one is known to need no
 	// more than its first word.
 	least := 24.0
+	wraps := block.WhiteSpace != "nowrap" && block.WhiteSpace != "pre"
+	if !wraps { // what is too wide stays beside them (InlineLayoutAlgorithm::Layout, ShouldWrapLine)
+		least = 0
+	}
 	for i := range atoms {
 		if k := atoms[i].kind; k != atomSpace && k != atomFloat && k != atomGap {
 			if k == atomBreak {
@@ -563,7 +567,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			}
 			flush(false)
 		}
-		if empty && !breakAll && limit < maxW && (a.kind == atomWord || a.kind == atomImage || a.kind == atomBox) {
+		if empty && !breakAll && limit < maxW && wraps && (a.kind == atomWord || a.kind == atomImage || a.kind == atomBox) {
 			// What doesn't fit beside the floats goes below them.
 			for w := cur.width + clusterWidth(atoms, i); w > limit+slack && limit < maxW; {
 				y, ok := e.stepY(penY, strutH, true)

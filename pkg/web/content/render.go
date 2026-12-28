@@ -282,6 +282,8 @@ type Page struct {
 	PendingReload     bool
 	holdScroll        bool             // see HoldsScroll
 	pendingNavPush    bool             // PendingNav makes a new entry in any case
+	pendingWhy        string           // the protocol's reason for it
+	frameWhy          string           // that for the frame that is sent somewhere next
 	pendingBy         *fetch.Initiator // who has asked for PendingNav, until Referral says it
 	refresh           refresh
 	loadEnded         bool                     // the load event is over
@@ -292,6 +294,7 @@ type Page struct {
 	cameWell          bool        // the document is the answer 200 to a GET
 	live              atomic.Bool // it has had what a page with no-store isn't kept with
 	left              bool        // the page has been told of pagehide
+	askedLeave        bool        // and before that of beforeunload
 	URLDirty          bool
 	history           *History // of the tab
 	steps             []HistoryStep
@@ -344,6 +347,7 @@ type Page struct {
 	soundClock          func() time.Duration
 	videoDecoder        VideoDecoderFunc
 	filePicker          ChooseFilesFunc
+	fileTakers          fileTakers
 	choosing            bool // the dialog is open
 	noVP9               bool
 	tabbedOut           bool               // Tab went past the end of this page, which is in a frame
@@ -435,6 +439,8 @@ type Page struct {
 	dropper             func()     // ends the picking of a color; see openDropper
 	lead                leading    // whether it may send the whole tab elsewhere
 	hidden              bool       // see SetHidden
+	frozen              bool       // see Freeze
+	finding             *finding   // see Find
 	behind              bool       // what SetHidden was last told
 	unfocused           bool       // nothing here has the focus, whatever is the active element
 	keysAway            bool       // the opposite of what SetFocused was last told
@@ -484,6 +490,7 @@ type Page struct {
 	typed               typeahead
 	boxDirty            bool
 	frameDirty          bool
+	drawings            int // see Drawn
 	dirtyWhy            string
 	retexted            []*dom.Node               // what TextChanged was told of since the last styles
 	rekidded            []*dom.Node               // what KidsChanged was told of since then
@@ -513,6 +520,7 @@ type Page struct {
 	fling               *fling // of the last one
 	shownBy             shownBy
 	firsts              []fetch.FirstScript // see runFirsts
+	readsFirsts         bool                // see AwaitsFirsts
 	resized             bool                // its scripts are still to hear of a new size
 	viewportH           float64
 	scrollX             float64
@@ -596,7 +604,8 @@ type Page struct {
 	slows                                 *js.Slower          // see slower
 	atHead                                *dom.Node           // the links in the headers of the document
 	readied                               map[string]*readied // by address
-	aheadTurn                             *turn               // of the last link that prefetches
+	preloadUse                            preloadUse
+	aheadTurn                             *turn // of the last link that prefetches
 	parentPostMessage                     func(dataJSON, targetOrigin string, led *v8.Sent)
 	iframeDepth                           int
 	frameIn                               *Page // the page around it, if it is in a frame
@@ -764,9 +773,10 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 				InitiatorOrigin: navOrigin,
 				Unasked:         alone,
 				Cache:           again,
+				Visit:           opt.Visit,
 			})
 		} else {
-			res, err = f.Do(ask, fetch.Request{Method: http.MethodGet, URL: abs, Cache: opt.Cache})
+			res, err = f.Do(ask, fetch.Request{Method: http.MethodGet, URL: abs, Cache: opt.Cache, Visit: opt.Visit})
 		}
 		came.in.end(res, err)
 		dur := time.Since(start)
@@ -811,7 +821,7 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 			page.PrependNetwork(docEntry)
 		}
 		nextURL := ""
-		if page != nil && loadErr == nil && ctx.Err() == nil && hop < maxClientRedirects {
+		if page != nil && loadErr == nil && ctx.Err() == nil && hop < maxClientRedirects && opt.Begins == nil { // else who shows it does that
 			nextURL = page.initialClientRedirect()
 		}
 		if nextURL == "" {
@@ -1092,7 +1102,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		onBegins:            opt.Begins,
 		targets:             opt.targets,
 		inspected:           opt.inspected,
-		request:             opt.requested(),
+		request:             opt.requested(ctx, f, abs),
 		frameCount:          cmp.Or(opt.frameCount, new(atomic.Int32)),
 		opaque:              opt.Opaque,
 		secure:              secure,
@@ -1778,6 +1788,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		hdr.Set("Accept", accept)
 	}
 	policy := from.policy
+	used := policy
 	var refHdr string
 	if referrerOverride != "" {
 		// External stylesheet url(...) uses the stylesheet's own Referrer-Policy
@@ -1785,6 +1796,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		// <meta name="referrer">.
 		if ru, rerr := url.Parse(referrerOverride); rerr == nil && ru.Scheme != "" {
 			refHdr = fetch.ReferrerForPolicy(referrerPolicyOverride, ru, abs)
+			used = referrerPolicyOverride
 		} else {
 			refHdr = fetch.ReferrerForPolicy(policy, from.doc.url, abs)
 		}
@@ -1807,7 +1819,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		if from.priority == "script_late" || from.priority == "image_early" { // so are they ahead of the parser
 			from.priority = ""
 		}
-		r := fetch.Request{ID: cmp.Or(id, asked), Method: http.MethodGet, URL: abs.String(), Header: hdr, Mode: mode, Dest: dest, Priority: from.priority, By: askedBy(from.by, dest, referrerOverride)}
+		r := fetch.Request{ID: cmp.Or(id, asked), Method: http.MethodGet, URL: abs.String(), Header: hdr, Mode: mode, Dest: dest, Policy: used, Priority: from.priority, By: askedBy(from.by, dest, referrerOverride)}
 		r.Named = func(id string) { meta.Request = id }
 		p.fetcher.TellRefused(p.withTop(ctx), r, rule)
 		if dest == "style" && from.sheetAt.file != "" {
@@ -1815,10 +1827,12 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		}
 		return nil, meta, against
 	}
+	named := p.preloadUse.ask(wantedFile{abs.String(), dest, mode, credentials}, from.preload)
 	begun, steps := time.Now(), &steps{}
 	ctx = steps.watch(from.turn.wait(ctx))
 	defer from.turn.end()
 	res, err := p.do(ctx, fetch.Request{
+		Named:           named,
 		ID:              cmp.Or(id, asked),
 		Method:          http.MethodGet,
 		URL:             abs.String(),
@@ -1827,6 +1841,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		InitiatorOrigin: p.initiator(),
 		Mode:            mode,
 		Dest:            dest,
+		Policy:          used,
 		Priority:        from.priority,
 		Begun:           from.begun,
 		By:              askedBy(from.by, dest, referrerOverride),

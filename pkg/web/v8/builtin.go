@@ -18,7 +18,7 @@ func (iso *Isolate) MarkBuiltin(f *value.Function, key string) {
 	name := iso.ownName(f)
 	if (strings.HasPrefix(key, "get ") || strings.HasPrefix(key, "set ")) && (name == "" || name == "get" || name == "set") {
 		f.Own(iso.shapes).Define("name", str(key), value.Configurable)
-	} else if name == "" {
+	} else if name == "" && key != "prototype" { // Function.prototype has none
 		if iso.shown == nil {
 			iso.shown = map[*value.Function]string{}
 		}

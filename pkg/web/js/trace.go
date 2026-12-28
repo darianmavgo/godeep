@@ -3,6 +3,7 @@ package js
 import (
 	"context"
 	"hash/crc32"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -70,6 +71,14 @@ func (r *Runtime) Record(on bool) {
 				r.rundown(rec, s)
 			}
 		}
+	}
+}
+
+// Unheard says in a recording that the page got an event which no script hears.
+func (r *Runtime) Unheard(typ string) {
+	if r != nil && !r.closed && r.Trace != nil && r.Trace.On() != nil {
+		r.traced("event", []value.Value{value.FromString(typ)})
+		r.traced("end", nil)
 	}
 }
 
@@ -173,6 +182,9 @@ func (r *Runtime) traced(what string, a []value.Value) {
 				data[k] = ""
 			}
 		}
+		if r.Trace.Thread >= trace.FirstWorker {
+			data["worker"] = "0x" + hex(r.Trace.Thread)
+		}
 		r.Trace.Now(rec, "TimeStamp", trace.Timeline, r.Trace.Data(rec, data))
 	}
 }
@@ -217,6 +229,10 @@ func hex(n int) string {
 
 // wall is the time of the page's ms.
 func (r *Runtime) wall(ms float64) time.Time {
+	if c, ok := r.clock.(wallClock); ok {
+		// The same ms is the same time, whenever it is asked.
+		return c.start.Add(time.Duration(math.Round(ms*1000)) * time.Microsecond)
+	}
 	return clock.Now().Add(time.Duration((ms - r.NowMS()) * float64(time.Millisecond)))
 }
 

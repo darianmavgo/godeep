@@ -1,0 +1,113 @@
+== pins
+shop.items.length = 2
+error nope.x = Uncaught ReferenceError: nope is not defined at <anonymous>:1:1
+shop = {name: 'Corner', open: false, items: Array(2), close: ƒ}
+shop.close() = undefined
+document.querySelector('p') = p#p.a.b
+error 1 + = Uncaught SyntaxError: Unexpected end of input
+--- later
+shop.items.length = 3
+nope.x = 'now'
+shop = {name: 'Corner', open: false, items: Array(3), close: ƒ}
+shop.close() = undefined
+document.querySelector('p') = p#p.a.b
+error 1 + = Uncaught SyntaxError: Unexpected end of input
+--- one gone
+shop.items.length = 3
+shop = {name: 'Corner', open: false, items: Array(3), close: ƒ}
+shop.close() = undefined
+document.querySelector('p') = p#p.a.b
+error 1 + = Uncaught SyntaxError: Unexpected end of input
+--- while typing
+6 * 7 = 42
+--- entered
+6 * 7 = 42
+["shop.items.length","shop","shop.close()","document.querySelector('p')","1 +","6 * 7"]
+--- after a reload
+shop.items.length = 2
+shop = {name: 'Corner', open: false, items: Array(2), close: ƒ}
+shop.close() = undefined
+document.querySelector('p') = p#p.a.b
+error 1 + = Uncaught SyntaxError: Unexpected end of input
+6 * 7 = 42
+== contexts
+ SITE true
+DevTools Performance Metrics SITE false
+ SITE true
+DevTools Performance Metrics SITE false
+-  >  where
+- info <  'inside'
+-  >  shop
+- error <  VM:1 Uncaught ReferenceError: shop is not defined at <anonymous>:1:1 (anonymous) @ VM:1
+inner (in)Default levelsNo issues0 hidden
+--- only this one
+-  >  where
+- info <  'inside'
+-  >  shop
+- error <  VM:1 Uncaught ReferenceError: shop is not defined at <anonymous>:1:1 (anonymous) @ VM:1
+--- only the page
+- info  VM:1 of the page
+== kept
+- info  VM:1 before
+- info  Navigated to SITE/
+- info  in:1 from the frame
+- info  VM:1 after
+--- not kept
+- info  in:1 from the frame
+--- requests
+- info  in:1 from the frame
+- info  VM:1 Fetch finished loading: GET "SITE/in" (anonymous) @ VM:1
+- info  TIME VM:1 at a time
+--- cleared by the page
+- info  VM:1 Console was cleared
+== sidebar
+> 7 messages
+- 127.0.0.1/ 6
+- lib.js 1
+- 7 user messages
+- 127.0.0.1/ 6
+- lib.js 1
+- 1 error
+- 127.0.0.1/ 1
+- 1 warning
+- 127.0.0.1/ 1
+- 4 info
+- 127.0.0.1/ 3
+- lib.js 1
+- 1 verbose
+- 127.0.0.1/ 1
+- {name: 'Corner', open: true, items: Array(2), close: ƒ}
+--- lib.js 1
+- info  lib.js:6 from the library
+--- 127.0.0.1/ 6
+- info  (index):6 plain 1 null undefined true
+- info  (index):7 an info
+- verbose  (index):8 a detail
+- warning  (index):9 careful {name: 'Corner', open: true, items: Array(2), close: ƒ} talk @ (index):9 (anonymous) @ VM:1
+- error  (index):10 broken: 3 of seven talk @ (index):10 (anonymous) @ VM:1
+- info  (index):11 styled not
+- info  lib.js:6 from the library
+== menu
+--- (index):10 broken: 3 of seven talk @ (index):10 (anonymous) @ VM:1
+Hide messages from 127.0.0.1/
+-
+Copy message
+-
+Clear console
+Clear console history
+-
+Copy all messages
+Save as…
+--- (index):11 styled not
+Hide messages from 127.0.0.1/
+-
+Copy message
+-
+Clear console
+Clear console history
+-
+Copy all messages
+Save as…
+an an,an,an | an
+SEVEN seven | seven
+zzz  | 

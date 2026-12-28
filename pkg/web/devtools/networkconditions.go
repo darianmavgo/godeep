@@ -3,6 +3,7 @@ package devtools
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -36,6 +37,9 @@ func addressPattern(s string) (*fetch.AddressPattern, error) {
 }
 
 func (n *network) emulate(c *Call) (any, error) {
+	if w := n.s.worker(); w != nil && w.Kind() == "worker" {
+		return nil, errors.New("Not supported")
+	}
 	var p conditions
 	if err := c.Bind(&p); err != nil {
 		return nil, err
@@ -173,16 +177,14 @@ func (n *network) free() {
 	w.Emulate(n, nil)
 	w.NoPeers(n, false)
 	w.Block(n, nil)
-	if n.adds {
-		w.AddHeaders(nil)
-	}
+	w.AddHeaders(n, nil)
 	if n.direct {
 		w.BypassWorkers(false)
 	}
 	if n.shown && w.ShowsNetwork() {
 		n.show(nil)
 	}
-	n.adds, n.direct = false, false
+	n.direct = false
 }
 func (n *network) addHeaders(c *Call) (any, error) {
 	var p struct {
@@ -193,12 +195,19 @@ func (n *network) addHeaders(c *Call) (any, error) {
 	}
 	h := http.Header{}
 	for k, v := range p.Headers {
-		if s, ok := v.(string); ok {
+		s, ok := v.(string)
+		if ok && strings.EqualFold(k, "Referer") {
+			var u *url.URL
+			if u, _ = url.Parse(s); u == nil || u.Scheme == "" {
+				continue
+			}
+			s = fetch.Resolve(u, u).String()
+		}
+		if ok {
 			h.Set(k, s)
 		}
 	}
-	n.s.target.Watch().AddHeaders(h)
-	n.adds = len(h) > 0
+	n.s.target.Watch().AddHeaders(n, h)
 	return nil, nil
 }
 

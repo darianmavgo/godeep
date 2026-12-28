@@ -280,8 +280,12 @@ func (p *Page) PixelRatio() float64 {
 // screen is what the page's media queries ask about.
 func (p *Page) screen() css.Screen {
 	m := p.fetcher.Mode()
+	text, fixed := m.Int("preference.webkit.webprefs.default_font_size"), m.Int("preference.webkit.webprefs.default_fixed_font_size")
+	if e := p.emu.Emulation; e != nil {
+		text, fixed = cmp.Or(e.TextSize, text), cmp.Or(e.FixedSize, fixed)
+	}
 	return css.Screen{W: p.viewportW, H: p.viewportH, WholeW: p.display.Screen.W, WholeH: p.display.Screen.H, Ratio: p.PixelRatio(), Dark: p.DarkMode(), ForceDark: p.darkens(), Inline: p, As: p.emu.media,
-		Text: p.textSize(m.Int("preference.webkit.webprefs.default_font_size")), Fixed: p.textSize(m.Int("preference.webkit.webprefs.default_fixed_font_size")), MinText: m.Int("preference.webkit.webprefs.minimum_font_size")}
+		Text: p.textSize(text), Fixed: p.textSize(fixed), MinText: m.Int("preference.webkit.webprefs.minimum_font_size")}
 }
 
 // LayoutBox returns the cached layout tree for width and focused, recomputing
@@ -340,7 +344,7 @@ func (p *Page) RenderViewport(dst *image.NRGBA, scale float64, focused *dom.Node
 	vh := float64(dst.Bounds().Dy()) / scale
 	painted := p.traceFrame()
 	p.SetPixelRatio(scale)
-	p.SetViewport(vw, vh)
+	p.drawnIn(vw, vh)
 	box, start := p.LayoutBox(vw, focused), clock.Now()
 	if box == nil {
 		painted(nil, scale, start)
@@ -360,7 +364,7 @@ func (p *Page) ScrollViewport(dst *image.NRGBA, in *paint.Sliding, scale float64
 	was := p.lastBox
 	vw := float64(dst.Bounds().Dx()) / scale
 	p.SetPixelRatio(scale)
-	p.SetViewport(vw, float64(dst.Bounds().Dy())/scale)
+	p.drawnIn(vw, float64(dst.Bounds().Dy())/scale)
 	box := p.LayoutBox(vw, focused)
 	if box == nil || box != was || p.eyes() || p.viewRect(dst.Rect, scale) != dst.Rect {
 		return p.RenderViewport(dst, scale, focused)
@@ -598,6 +602,11 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 					p.consumePending(&res)
 					return res
 				}
+				if p.NewTab {
+					p.tellElsewhere(abs, false)
+				} else {
+					p.tellGoes("anchorClick", abs)
+				}
 				res.Navigate, res.From = abs, p.Referral(abs, cur)
 				return res
 			}
@@ -760,6 +769,7 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 		return res
 	}
 	p.endComposing()
+	by := p.typesAt(ev)
 	prevented := !ev.Paste && p.dispatchKeyEvent(focused, "keydown", ev.Key, ev.Text)
 	if p.ConsumeDOMChanged() {
 		res.Changed = true
@@ -769,6 +779,9 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 	}
 	if prevented {
 		up()
+		return res
+	}
+	if by != nil && p.typeElsewhere(*by, ev, &res) {
 		return res
 	}
 
@@ -931,7 +944,9 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 drained:
 	p.lookUnder()
 	wf := !p.hidden && p.Runtime.WantsFrame()
-	p.Runtime.Tick(wf)
+	if !p.frozen {
+		p.Runtime.Tick(wf)
+	}
 	p.loadWebFonts() // what scripts drew on canvases may need some
 	if title, _ := p.Doc.Title(); title != "" && title != p.Title {
 		if p.Title = title; p.win != nil {
@@ -966,7 +981,7 @@ drained:
 	if (dirty || p.underStale) && !p.hidden && p.pointer.known && !p.pointer.out { // or under the mouse
 		nextWait = 16 * time.Millisecond
 	}
-	if d, ok := p.Runtime.NextTimer(); ok {
+	if d, ok := p.Runtime.NextTimer(); ok && !p.frozen {
 		nextWait = minWait(nextWait, d)
 		more = more || d == 0 // due already: the timers ran out of budget
 	}
@@ -1500,9 +1515,11 @@ func (p *Page) queueFormSubmit(form, submitter *dom.Node) {
 		post.InPlace = p.inPlace()
 		p.leadsAnew()
 		p.PendingPost = post
+		p.tellGoes("formSubmissionPost", post.URL)
 	default:
 		p.leadsAnew()
 		p.PendingNav, p.PendingNavReplace, p.pendingBy = to, p.inPlace(), p.initiatedBy(nil)
+		p.tellGoes("formSubmissionGet", to)
 	}
 }
 

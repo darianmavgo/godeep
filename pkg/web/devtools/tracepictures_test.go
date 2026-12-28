@@ -14,12 +14,14 @@ import (
 // Pictures are in a recording as they are decoded and painted, by which the panel tells
 // which are larger than they are shown.
 func TestTracedPictures(t *testing.T) {
+	run := time.Now().UnixNano() // decoded pictures are kept, so each run of the test needs its own
 	file := func(shade uint8) string {
 		m := image.NewNRGBA(image.Rect(0, 0, 400, 200))
 		for i := range m.Pix {
 			m.Pix[i] = uint8(i*i>>7) ^ shade
 		}
 		m.SetNRGBA(0, 0, color.NRGBA{A: 255})
+		m.SetNRGBA(1, 0, color.NRGBA{uint8(run >> 24), uint8(run >> 16), uint8(run >> 32), 255})
 		var b bytes.Buffer
 		if err := png.Encode(&b, m); err != nil {
 			t.Fatal(err)

@@ -127,6 +127,7 @@ func (t *tab) untilDone() {
 
 // socketEvents is what Chromium 162.0.8227 told of the same page and answers, as
 // kind and what follows its times and the socket's number.
+// The calls that led to the socket are written by hand, as V8 numbers them.
 var socketEvents = []string{
 	`Created {"initiator":{"stack":{"callFrames":[{"columnNumber":41,"functionName":"","lineNumber":2,"scriptId":"N","url":"AT/?go"},{"columnNumber":9,"functionName":"run","lineNumber":2,"scriptId":"N","url":"AT/?go"},{"columnNumber":8,"functionName":"all","lineNumber":6,"scriptId":"N","url":"AT/?go"},{"columnNumber":21,"functionName":"","lineNumber":13,"scriptId":"N","url":"AT/?go"}]},"type":"script"},"url":"WS/s"}`,
 	`WillSendHandshakeRequest`,
