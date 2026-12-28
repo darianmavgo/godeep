@@ -49,6 +49,7 @@ type network struct {
 	held          []heldStep                  // of its files, until the client knows of the page
 	from          time.Time                   // when held began
 	ends          []heldEnd                   // of files of frames, the oldest first
+	certs         map[string][]string         // the certificates of the sites of the page, by origin
 	seen          map[string]string           // the loader of what a frame shows, by the frame
 
 	given   map[string]*handed // by the frame
@@ -165,6 +166,10 @@ func newNetwork(s *Session) Part {
 			"setAttachDebugStack":            n.debugStack,
 			"replayXHR":                      n.replay,
 			"loadNetworkResource":            n.load,
+			"getCertificate":                 n.certificate,
+			"canClearBrowserCache":           can,
+			"canClearBrowserCookies":         can,
+			"canEmulateNetworkConditions":    can,
 		},
 		Page: func(p *content.Page) {
 			n.shows(p)
@@ -1043,6 +1048,7 @@ func (n *network) answered(r *request, a *fetch.Answered) {
 		return
 	}
 	r.head = a
+	n.keepCertificate(r, a)
 	if a.Kept == "memory" {
 		n.s.Event("Network.requestServedFromCache", map[string]any{"requestId": r.id})
 	}

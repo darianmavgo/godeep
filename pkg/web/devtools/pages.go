@@ -50,6 +50,9 @@ func newPageMore(s *Session) Part {
 		"captureSnapshot":                     p.archive,
 		"addScriptToEvaluateOnNewDocument":    p.add,
 		"removeScriptToEvaluateOnNewDocument": p.remove,
+		"addScriptToEvaluateOnLoad":           p.add, // both are the old names, and take only source
+		"removeScriptToEvaluateOnLoad":        p.remove,
+		"getAdScriptAncestry":                 func(*Call) (any, error) { return map[string]any{}, nil }, // no script is known as an ad's
 		"bringToFront":                        p.front,
 		"disable":                             func(*Call) (any, error) { p.strict(); return nil, nil },
 		"setBypassCSP":                        p.bypassCSP,
