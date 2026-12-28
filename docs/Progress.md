@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1630 capabilities of 179 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1631 capabilities of 179 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1887,6 +1887,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | the page's size shown while it is resized | 2026-12-27 08:53 | n/a |  | Overlay.setShowViewportSizeOnResize: the size stands in the page's corner until a second after the last change, drawn by Chromium's overlay script (TestSizeWhileResizing). Not yet seen in the window, nor tried on the Mac. |
 | undo of style changes | 2026-12-27 12:34 | n/a |  | Undo and redo of edited declarations, rules, sheets and inline styles give Chromium 162's recorded answers, and were used side by side in Styles on Windows. Not run on the Mac |
 | variables and links in Styles | 2026-12-27 13:44 | n/a |  | The tooltip with a variable's value opens in the window: popovers and fixed boxes in a positioned inline element go by the window. A font-palette rule is told only if it is for the element's first font family. Links, jumps and tooltips seen next to Chromium 162; not run on the Mac |
+| which forms are filled in | 2026-12-28 03:59 | n/a |  | Autofill.trigger answers "Field not found", and the test addresses aren't offered, for forms that Chromium doesn't fill in: on pages that aren't from http or https, for a search with one field, and with only lists to choose from. 20 forms on three pages compared with Chromium 162. Not on the Mac |
 
 ## `pkg/web/dom`
 
