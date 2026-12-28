@@ -73,6 +73,16 @@ func (r *Runtime) OnEvalRefused(told func()) { r.v8iso.CodegenRefused = told }
 // none does. Only the page's goroutine may ask.
 func (r *Runtime) Where() (file string, line, col int, ok bool) { return r.v8iso.ScriptPlace() }
 
+// ScriptAt is Where as the developer tools say it: with the script's address, empty for
+// one without any, and its number. script is 0 if none runs.
+func (r *Runtime) ScriptAt() (address string, script, line, col int) {
+	s, line, col := r.v8iso.ScriptAt()
+	if s == nil {
+		return "", 0, 0, 0
+	}
+	return r.URLOf(s), s.ID, line, col
+}
+
 func (r *Runtime) initV8Host(cfg v8.TierConfig) {
 	r.v8iso = v8.NewIsolate(cfg)
 	r.v8iso.SetCanBlock(false)

@@ -392,7 +392,7 @@ func (h highlighter) styles(p *content.Page, n, of *dom.Node, tag string, c *hig
 		style[prop], style[prop+"-unclamped-rgba"] = hexText(at), colorParts(at)
 		if !strings.HasPrefix(v, "rgb") {
 			if l, ok := css.ColorParts(v); ok {
-				style[prop+"-unclamped-rgba"] = [4]float32{float32(l[0]), float32(l[1]), float32(l[2]), float32(l[3])}
+				style[prop+"-unclamped-rgba"] = [4]float64{float64(float32(l[0])), float64(float32(l[1])), float64(float32(l[2])), float64(float32(l[3]))}
 			}
 			style[prop+"-css-text"] = v
 		}

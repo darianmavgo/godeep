@@ -3,10 +3,12 @@ package devtools
 import (
 	"encoding/json"
 	"math"
+	"net/url"
 	"strings"
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/dom"
+	"godeep/pkg/web/fetch"
 )
 
 // Dragging by a client (Chromium's content/browser/devtools/protocol/input_handler.cc).
@@ -77,6 +79,29 @@ func (in *input) giveUp(c *Call) (any, error) {
 	})
 }
 
+// addresses are those of a text/uri-list that are any, as Chromium passes them to a page:
+// what only the browser may open is about:blank#blocked (ChildProcessSecurityPolicyImpl).
+func addresses(list string) string {
+	var l []string
+	for _, at := range strings.FieldsFunc(list, func(r rune) bool { return r == '\r' || r == '\n' }) {
+		u, err := url.Parse(strings.TrimSpace(at))
+		if strings.HasPrefix(at, "#") || err != nil || u.Scheme == "" {
+			continue
+		}
+		switch u.Scheme {
+		case "file", "chrome", "chrome-untrusted", "chrome-error", "devtools", "view-source", "javascript":
+			l = append(l, "about:blank#blocked")
+		case "http", "https":
+			if u.Host != "" {
+				l = append(l, fetch.Resolve(u, u).String())
+			}
+		default:
+			l = append(l, u.String())
+		}
+	}
+	return strings.Join(l, "\r\n")
+}
+
 func (in *input) drag(c *Call) (any, error) {
 	var a struct {
 		Type      string
@@ -122,6 +147,9 @@ func (in *input) drag(c *Call) (any, error) {
 	}
 	d := content.DragData{Mask: a.Data.Mask, Files: a.Data.Files}
 	for _, it := range a.Data.Items {
+		if strings.EqualFold(it.MimeType, "text/uri-list") {
+			it.Data = addresses(it.Data)
+		}
 		d.Items = append(d.Items, content.DragItem{Type: strings.ToLower(it.MimeType), Data: it.Data, Title: it.Title, Base: it.BaseURL})
 	}
 	held := heldOf(a.Modifiers)

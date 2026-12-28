@@ -5350,7 +5350,46 @@
   if (!("GPUMapMode" in g)) define(g, "GPUMapMode", { READ: 1, WRITE: 2 });
   if (!("GPUShaderStage" in g)) define(g, "GPUShaderStage", { VERTEX: 1, FRAGMENT: 2, COMPUTE: 4 });
   if (!("GPUTextureUsage" in g)) define(g, "GPUTextureUsage", { COPY_SRC: 1, COPY_DST: 2, TEXTURE_BINDING: 4, STORAGE_BINDING: 8, RENDER_ATTACHMENT: 16 });
-  if (!("crashReport" in g)) define(g, "crashReport", { initialize() { return Promise.resolve(); }, set() {}, delete() {} });
+  if (!("crashReport" in g)) {
+    // What a page would have a report of its crash say (crash_report_context.cc). Gomium
+    // sends no such reports: only the developer tools show it.
+    const kept = new Map(), on = " on 'CrashReportContext': ";
+    let asked = false, room = -1;
+    const all = () => JSON.stringify([...kept]);
+    const fits = () => {
+      const size = new TextEncoder().encode(JSON.stringify(Object.fromEntries(kept))).length + 4;
+      if (size > room) throw new DOMException("The crash report data is too large to be stored in the requested buffer.", "NotAllowedError");
+    };
+    const args = (what, l, n) => { if (l.length < n) throw new TypeError("Failed to execute '" + what + "'" + on + n + " argument" + (n > 1 ? "s" : "") + " required, but only " + l.length + " present."); };
+    const change = (what, fn) => {
+      const said = "Failed to execute '" + what + "'" + on;
+      if (room < 0) throw new DOMException(said + "CrashReportContext is not initialized. Call initialize() and wait for it to resolve.", "InvalidStateError");
+      try { fn(); } catch (e) { throw new DOMException(said + e.message, e.name); }
+    };
+    define(g, "crashReport", {
+      async initialize(length) {
+        args("initialize", arguments, 1);
+        const n = Number(length), size = Number.isFinite(n) ? Number(BigInt.asUintN(64, BigInt(Math.trunc(n)))) : 0;
+        const said = "Failed to execute 'initialize'" + on;
+        if (asked) throw new DOMException(said + "The initialize() method has already been called.", "InvalidStateError");
+        asked = true;
+        if (size > 65536) throw new DOMException("The requested size is too large.", "NotAllowedError");
+        await new Promise((res) => _int.__task(res));
+        room = size;
+      },
+      set(key, value) {
+        args("set", arguments, 2);
+        key = String(key).toWellFormed(); value = String(value).toWellFormed();
+        change("set", () => { kept.set(key, value); try { fits(); } catch (e) { kept.delete(key); throw e; } });
+      },
+      delete(key) {
+        args("delete", arguments, 1);
+        key = String(key);
+        change("delete", () => { kept.delete(key); fits(); });
+      },
+    });
+    _int.__crashEntries = all;
+  }
   if (!("documentPictureInPicture" in g)) define(g, "documentPictureInPicture", Object.assign(new EventTarget(), { window: null, requestWindow() { return Promise.reject(new DOMException("Not supported", "NotSupportedError")); } }));
   if (!("launchQueue" in g)) define(g, "launchQueue", { setConsumer() {} });
   if (!("viewport" in g)) define(g, "viewport", {});

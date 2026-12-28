@@ -2,6 +2,7 @@ package content
 
 import (
 	"math"
+	"strconv"
 
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
@@ -19,9 +20,11 @@ func (p *Page) PictureAddress(n *dom.Node) string { return p.imageSrc(n) }
 // picture has come, or is nothing (blink's HTMLImageElement::DidFinishLifecycleUpdate).
 func (p *Page) WithoutSize(n *dom.Node) bool {
 	st := p.Styles[n]
+	number := func(name string) bool { f, err := strconv.ParseFloat(n.Get(name), 64); return err == nil && f > 0 }
+	ratio := st.AspectRatio > 0 || number("width") && number("height") // which they are by themselves
 	fixed := func(l css.Length) bool { return l.Unit != css.UnitAuto && !l.ByContent() }
 	w, h := fixed(st.Width), fixed(st.Height)
-	if !(w && h || st.AspectRatio > 0 && (w || h)) {
+	if !(w && h || ratio && (w || h)) {
 		return true
 	}
 	q, ok := p.QuadsOf(n)
