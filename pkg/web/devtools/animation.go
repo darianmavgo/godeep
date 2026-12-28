@@ -268,11 +268,30 @@ func begun(m *content.MotionInfo) float64 {
 	return math.Round(m.Start*1000) / 1000
 }
 
+// later is how many milliseconds after the clock of the page that of p, a page in a frame,
+// began. The client gets all times by the page's.
+func (a *animation) later(p *content.Page) float64 {
+	top := a.s.page
+	if p == nil || p == top || p.Runtime == nil || top.Runtime == nil {
+		return 0
+	}
+	now := time.Now()
+	here, ok := top.Runtime.At(now)
+	there, too := p.Runtime.At(now)
+	if !ok || !too {
+		return 0
+	}
+	return here - there
+}
+
 func (a *animation) say(id string, m *content.MotionInfo) fields {
 	kind := []string{"WebAnimation", "CSSAnimation", "CSSTransition"}[m.Kind]
 	out := fields{
 		"id": id, "name": m.Name, "pausedState": m.State == "paused", "playState": m.State, "playbackRate": m.Rate,
 		"startTime": begun(m), "currentTime": orNull(m.Current), "type": kind,
+	}
+	if p := a.of[id].page; !m.Lined && !math.IsNaN(m.Start) {
+		out["startTime"] = math.Round((m.Start+a.later(p))*1000) / 1000
 	}
 	if m.Kind != 0 {
 		if a.css[id] == "" {
