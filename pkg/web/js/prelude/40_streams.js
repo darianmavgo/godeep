@@ -1068,7 +1068,7 @@
       };
       this._clock();
       // Only who listens before the start hears of the upload.
-      if (req._body && _int.__hears(this._v.upload)) this._up = bodyBytes(req._body).length;
+      if (req._body && _int.__listened(this._v.upload)) this._up = bodyBytes(req._body).length;
       _int.__dispatchTo(this, new ProgressEvent("loadstart", none));
       if (!mine()) return;
       if (this._up >= 0) {

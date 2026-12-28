@@ -571,7 +571,7 @@
       for (const l of list) there.addEventListener(type, l.cb, { capture: l.capture, once: l.once, passive: l.passive });
     }
   });
-  define(_int, "__hears", (o) => { for (const list of o[L] ? o[L].values() : []) if (list.length) return true; return false; });
+  define(_int, "__listened", (o) => { for (const list of o[L] ? o[L].values() : []) if (list.length) return true; return false; });
   // __ownHeard says that what is heard so far is for the browser itself.
   define(_int, "__ownHeard", () => { for (const o of [g, g.document]) for (const list of o?.[L]?.values() ?? []) for (const l of list) l.own = true; });
   // __heardAt gives [type, capture, once, passive, the function, what was given for it] for each
