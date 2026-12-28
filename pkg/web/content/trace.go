@@ -132,6 +132,7 @@ func (p *Page) traceLoad(step string) {
 			p.tellSelf("domContentEventFired", "", "")
 		case "load":
 			p.tellSelf("loadEventFired", "", "")
+			p.schedulesRefresh()
 			p.tellSelf("frameStoppedLoading", "", "")
 		}
 	}

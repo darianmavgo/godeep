@@ -25,6 +25,7 @@ import (
 	"gioui.org/widget/material"
 
 	"godeep/pkg/settings"
+	"godeep/pkg/web/content"
 )
 
 // The panel that finds a tab among those that are open or were closed, at the
@@ -151,12 +152,12 @@ func ago(d time.Duration) string {
 	return fmt.Sprintf("%d %s ago", n, unit)
 }
 
-// foldedIn is where q, which foldAll has made, is in s: pairs of bytes.
+// foldedIn is where q, which content.Fold has made, is in s: pairs of bytes.
 func foldedIn(s string, q []rune) (out [][2]int) {
 	var text []rune
 	var from []int
 	for i, r := range s {
-		if r = foldFind(r); r != 0 {
+		if r = content.FoldRune(r); r != 0 {
 			text, from = append(text, r), append(from, i)
 		}
 	}
@@ -174,7 +175,7 @@ func foldedIn(s string, q []rune) (out [][2]int) {
 // at the beginning, then at that of a word, then elsewhere, and in each of these
 // by how near the beginning it is and how often (tab_group_shared/search.ts).
 func foundTabs(q string, all []foundItem) []foundItem {
-	folded := foldAll(q)
+	folded := content.Fold(q)
 	if len(folded) == 0 {
 		return all
 	}

@@ -38,6 +38,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
@@ -318,6 +319,11 @@ type Session struct {
 
 	queueMu sync.Mutex
 	queue   []order
+	then    []func()    // for the end of show: what the page did before that, once its worlds are told
+	arrives func()      // of Page.navigate: answers it, before anything is told of the page
+	listens func()      // has the start of navigations heard
+	waits   bool        // what is of the page is for the one that comes; see awaits
+	limit   *time.Timer // ends that
 	// One connection has the sessions of several targets (see target.go). The first
 	// is root of all; the messages of the others name theirs.
 	root    *Session
@@ -465,6 +471,13 @@ func (s *Session) begin() {
 	})
 }
 
+// held reports whether the target waits for Resume.
+func (s *Session) held() bool {
+	s.root.mu.Lock()
+	defer s.root.mu.Unlock()
+	return s.resume != nil
+}
+
 // Resume lets the target go on, if it was held for the client.
 func (s *Session) Resume() {
 	r := s.root
@@ -535,6 +548,9 @@ func (s *Session) show(p *content.Page) {
 	}
 	s.page = p
 	s.join(p)
+	if s.arrives != nil && p != nil { // without one the page is still to come
+		s.arrives()
+	}
 	// The client forgets the sheets it has at Page.frameNavigated, so that comes first.
 	// Others use the world that Runtime has for the page.
 	l := slices.DeleteFunc(s.domains(), func(n string) bool { return n == "Page" || n == "Runtime" })
@@ -543,8 +559,14 @@ func (s *Session) show(p *content.Page) {
 			s.guard(name, func() { f(p) })
 		}
 	}
+	then := s.then
+	s.then = nil
+	for _, f := range then {
+		f()
+	}
 	if p != nil {
 		s.letGo(math.MaxInt64)
+		s.resumes()
 	}
 }
 
@@ -589,7 +611,7 @@ func (s *Session) Close() {
 				s.guard(name, p.Close)
 			}
 		}
-	}, true)
+	}, true, false)
 }
 
 // guard keeps a mistake in a part from ending the page that is inspected.
@@ -639,11 +661,14 @@ func (s *Session) Receive(message []byte) {
 		s.do((*all)[m.Method], &Call{Session: s, Method: m.Method, Params: m.Params, id: id})
 		return
 	}
+	domain, name, _ := strings.Cut(m.Method, ".")
 	s.give(func(p *content.Page) {
 		if s.over {
 			return
 		}
-		domain, name, _ := strings.Cut(m.Method, ".")
+		if rendered[domain] && s.listens != nil {
+			s.listens()
+		}
 		do := s.parts[domain].Commands[name]
 		if do == nil {
 			do = s.parts[domain].Direct[name]
@@ -653,7 +678,7 @@ func (s *Session) Receive(message []byte) {
 			return
 		}
 		s.do(do, &Call{Session: s, Page: p, Method: m.Method, Params: m.Params, id: id})
-	}, hurried[m.Method])
+	}, hurried[m.Method], rendered[domain])
 }
 
 func (s *Session) do(command Command, c *Call) {

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/js"
@@ -297,6 +298,7 @@ func (h *shared) removeBreakpoint(id int) {
 type order struct {
 	fn      func(*content.Page)
 	hurries bool // a running script doesn't keep it from being done
+	ofPage  bool // a navigation does, see awaits
 }
 
 // hurried are the commands that interrupt a script (blink's ShouldInterruptForMethod).
@@ -307,10 +309,19 @@ var hurried = map[string]bool{
 	"Performance.getMetrics": true, "Runtime.terminateExecution": true,
 }
 
-// give has the page's goroutine run fn after what it was given before.
-func (s *Session) give(fn func(*content.Page), hurries bool) {
+// rendered are the domains that Chromium's renderer answers for, so not between the begin
+// of a navigation and the new page.
+var rendered = map[string]bool{
+	"Accessibility": true, "Animation": true, "CSS": true, "Console": true, "DOM": true, "DOMDebugger": true, "DOMSnapshot": true, "Debugger": true,
+	"EventBreakpoints": true, "HeapProfiler": true, "LayerTree": true, "Log": true, "Media": true, "Performance": true, "PerformanceTimeline": true,
+	"Profiler": true, "Runtime": true, "WebAudio": true,
+}
+
+// give has the page's goroutine run fn after what it was given before. ofPage: not during
+// a navigation.
+func (s *Session) give(fn func(*content.Page), hurries, ofPage bool) {
 	s.queueMu.Lock()
-	s.queue = append(s.queue, order{fn, hurries})
+	s.queue = append(s.queue, order{fn, hurries, ofPage})
 	s.queueMu.Unlock()
 	if h := s.shared.Load(); h != nil {
 		select {
@@ -321,23 +332,69 @@ func (s *Session) give(fn func(*content.Page), hurries bool) {
 			h.ask(v8.AskCommands)
 		}
 	}
-	s.target.Do(func(p *content.Page) {
-		s.show(p)
-		if h := s.shared.Load(); h != nil {
-			if !h.enter() {
-				return
-			}
-			defer h.exit()
+	s.target.Do(s.serve)
+}
+
+// serve does what waits, for the page that the tab has.
+func (s *Session) serve(p *content.Page) {
+	s.show(p)
+	if h := s.shared.Load(); h != nil {
+		if !h.enter() {
+			return
 		}
-		for s.one(p, false) {
+		defer h.exit()
+	}
+	for s.one(p, false) {
+	}
+}
+
+// waitsAtMost is how long commands wait while no request for the page that comes is open:
+// before there is one, and after its answer.
+const waitsAtMost = 3 * time.Second
+
+// awaits keeps what the clients of the tab ask of the page for the one that comes, as
+// Chromium does from the start of a navigation to its end
+// (DevToolsSession::SuspendSendingMessagesToAgent). open is whether its request is on the
+// way, which ends by itself. lets ends that, as does the page.
+func (s *Session) awaits(open bool) {
+	for _, c := range s.same() {
+		c.queueMu.Lock()
+		c.waits = true
+		if c.limit != nil {
+			c.limit.Stop()
+			c.limit = nil
 		}
-	})
+		if !open {
+			c.limit = time.AfterFunc(waitsAtMost, c.resumes)
+		}
+		c.queueMu.Unlock()
+	}
+}
+
+func (s *Session) lets() {
+	for _, c := range s.same() {
+		c.resumes()
+	}
+}
+
+func (s *Session) resumes() {
+	s.queueMu.Lock()
+	if s.limit != nil {
+		s.limit.Stop()
+		s.limit = nil
+	}
+	s.waits = false
+	waits := len(s.queue) > 0 // also since the page before was left with it
+	s.queueMu.Unlock()
+	if waits {
+		s.target.Do(s.serve)
+	}
 }
 
 // one does the first thing that waits, of those that hurry if that is set.
 func (s *Session) one(p *content.Page, hurry bool) bool {
 	s.queueMu.Lock()
-	i := slices.IndexFunc(s.queue, func(o order) bool { return o.hurries || !hurry })
+	i := slices.IndexFunc(s.queue, func(o order) bool { return o.hurries || !hurry && !(o.ofPage && s.waits) })
 	if i < 0 {
 		s.queueMu.Unlock()
 		return false
@@ -550,9 +607,9 @@ func (h *shared) stopped(ctx context.Context, e *engine, p *v8.Pause) {
 			a.stopped(p)
 		}
 	}
-	h.still(ctx, true)
+	goOn := h.still(ctx)
 	h.loop(ctx)
-	h.still(ctx, false)
+	goOn()
 	h.paused, h.ctx = false, nil
 	h.waited()
 	if h.left.Load() {
@@ -564,11 +621,26 @@ func (h *shared) stopped(ctx context.Context, e *engine, p *v8.Pause) {
 	}
 }
 
-// still has the page's listeners and callbacks wait, or not any more.
-func (h *shared) still(ctx context.Context, on bool) {
+// still has the page's listeners and callbacks wait until goOn is called, which is also for
+// those that the tools have left meanwhile: they close while a script is paused.
+func (h *shared) still(ctx context.Context) (goOn func()) {
+	var all []*engine
+	tell := func(e *engine, on bool) {
+		if e.d == nil {
+			e.rt.Still(ctx, on)
+			return
+		}
+		e.d.Unbroken(func() { e.rt.Still(ctx, on) })
+	}
 	for _, e := range h.all() {
 		if e.d != nil && !e.gone {
-			e.d.Unbroken(func() { e.rt.Still(ctx, on) })
+			all = append(all, e)
+			tell(e, true)
+		}
+	}
+	return func() {
+		for _, e := range all {
+			tell(e, false)
 		}
 	}
 }
@@ -589,9 +661,9 @@ func (h *shared) begins(ctx context.Context, e *engine, id int) v8.After {
 			a.begins(id)
 		}
 	}
-	h.still(ctx, true)
+	goOn := h.still(ctx)
 	h.loop(ctx)
-	h.still(ctx, false)
+	goOn()
 	h.paused, h.first, h.ctx = false, false, nil
 	h.waited()
 	if h.left.Load() {
