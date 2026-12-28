@@ -42,10 +42,11 @@ type Nodes struct {
 	editing bool
 	moved   *dom.Node // by the step that was just done: it is that one that is told to have moved
 
-	inserts       bool     // childNodeInserted is being written
-	waits, inside bool     // Follow is to run, or runs
-	filled        []*bound // slots that have other nodes in them since this Follow
-	restyled      []int    // whose style attributes have changed in this Follow
+	inserts       bool               // childNodeInserted is being written
+	waits, inside bool               // Follow is to run, or runs
+	leaving       map[*dom.Node]bool // is about to be taken away, as the client has been told
+	filled        []*bound           // slots that have other nodes in them since this Follow
+	restyled      []int              // whose style attributes have changed in this Follow
 
 	painted struct { // paintedIn of a page, as long as its styles are the same
 		p  *content.Page
