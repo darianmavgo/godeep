@@ -274,6 +274,8 @@ type Session struct {
 	shared   atomic.Pointer[shared]
 	sampler  *js.Sampler // see profiler.go
 	device   *emulation
+	follow   *followed                // the part for Page, that tells of frames
+	framed   func(*content.FrameStep) // is told once the client has been
 	nodes    *Nodes
 	breaks   *breaker
 	over     bool

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -30,12 +31,22 @@ type network struct {
 
 	mu   sync.Mutex // requests end on goroutines of their own
 	open map[string]*request
-	kept []*request // with a body, the oldest first
-	past func()     // ends "Disable cache"; nil: it's off
-	size int        // of these
-	page string     // the loader of the page shown
+	kept []*request        // with a body, the oldest first
+	past func()            // ends "Disable cache"; nil: it's off
+	size int               // of these
+	page string            // the loader of the page shown
+	held []heldEnd         // the oldest first
+	seen map[string]string // the loader of what a frame shows, by the frame
 
 	lasting lastingBodies
+}
+
+// heldEnd is the end of a request of a document that the client doesn't know yet. We load
+// style sheets and scripts before that; Chromium shows the document first, and the client
+// forgets what has ended when it hears of one.
+type heldEnd struct {
+	of   *request
+	tell func()
 }
 
 // networkKeeps is how much of all bodies is kept, as in Chromium.
@@ -55,7 +66,8 @@ type request struct {
 }
 
 func newNetwork(s *Session) Part {
-	n := &network{s: s, open: map[string]*request{}, page: s.LoaderID()}
+	n := &network{s: s, open: map[string]*request{}, page: s.LoaderID(), seen: map[string]string{}}
+	s.framed = n.framed
 	return Part{
 		Commands: Commands{
 			"enable":                   n.enable,
@@ -132,7 +144,7 @@ func (n *network) close() {
 	n.fresh(false)
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	n.open, n.kept, n.size = map[string]*request{}, nil, 0
+	n.open, n.kept, n.size, n.held = map[string]*request{}, nil, 0, nil
 	n.lasting.on = false
 }
 
@@ -467,6 +479,9 @@ func memoryCached(resource string) bool {
 
 // step is told by the fetcher (fetch.Watch).
 func (n *network) step(step any) {
+	if t, ok := step.(*content.FrameStep); ok && (n.s.follow == nil || !n.s.follow.hears()) {
+		n.framed(t) // else Page calls it once the client knows
+	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	switch t := step.(type) {
@@ -743,7 +758,54 @@ func (n *network) ended(r *request, t *fetch.Ended) {
 	if body > 0 && typeOfSent(r.sent) != "Document" && !ahead(r.sent) { // known only now, for all parts together
 		n.s.Event("Network.dataReceived", map[string]any{"requestId": r.id, "timestamp": Timestamp(t.At), "dataLength": 0, "encodedDataLength": body})
 	}
-	n.s.Event("Network.loadingFinished", map[string]any{"requestId": r.id, "timestamp": Timestamp(t.At), "encodedDataLength": t.WireBytes, "encodedBodyLength": body})
+	done := func() {
+		n.s.Event("Network.loadingFinished", map[string]any{"requestId": r.id, "timestamp": Timestamp(t.At), "encodedDataLength": t.WireBytes, "encodedBodyLength": body})
+	}
+	if n.early(r) {
+		n.held = append(n.held, heldEnd{r, done})
+		return
+	}
+	done()
+}
+
+// early reports whether the client doesn't know the document of r yet.
+func (n *network) early(r *request) bool {
+	of, frame := r.sent.Document, r.sent.Frame
+	doc := n.open[of]
+	if of == r.id || doc == nil || doc.gone || doc.sent.Frame != frame {
+		return false
+	}
+	if frame == "" || frame == n.s.FrameID() {
+		return of != n.page
+	}
+	return of != n.seen[frame]
+}
+
+// framed comes after the client has been told of a step of a frame.
+func (n *network) framed(t *content.FrameStep) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	switch t.Event {
+	case "frameNavigated":
+		n.seen[t.Frame] = t.Info.Loader
+	case "frameDetached":
+		delete(n.seen, t.Frame)
+	case "frameStoppedLoading": // it may show nothing of that
+	default:
+		return
+	}
+	n.release(func(r *request) bool { return r.sent.Frame == t.Frame })
+}
+
+// release tells of the held ends that are ready.
+func (n *network) release(ready func(*request) bool) {
+	n.held = slices.DeleteFunc(n.held, func(h heldEnd) bool {
+		if !ready(h.of) {
+			return false
+		}
+		h.tell()
+		return true
+	})
 }
 
 // errorText is Chromium's name of err.
