@@ -85,12 +85,12 @@ func (h *heapProfiler) take(c *Call) (any, error) {
 
 // picture is one of the page as it is now.
 func (h *heapProfiler) picture(numbers bool, progress func(done, total int)) (*value.Heap, error) {
-	p := h.s.page
-	if p == nil || p.Runtime == nil {
+	rt := h.s.scripts()
+	if rt == nil {
 		return nil, &Error{Code: serverError, Message: "Failed to take heap snapshot"}
 	}
 	var heap *value.Heap
-	heap, h.ids = p.Runtime.TakeHeap(h.ids, numbers, progress)
+	heap, h.ids = rt.TakeHeap(h.ids, numbers, progress)
 	return heap, nil
 }
 
