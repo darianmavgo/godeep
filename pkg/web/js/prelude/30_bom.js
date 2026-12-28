@@ -5371,7 +5371,23 @@
   if (!("GPUMapMode" in g)) define(g, "GPUMapMode", { READ: 1, WRITE: 2 });
   if (!("GPUShaderStage" in g)) define(g, "GPUShaderStage", { VERTEX: 1, FRAGMENT: 2, COMPUTE: 4 });
   if (!("GPUTextureUsage" in g)) define(g, "GPUTextureUsage", { COPY_SRC: 1, COPY_DST: 2, TEXTURE_BINDING: 4, STORAGE_BINDING: 8, RENDER_ATTACHMENT: 16 });
-  if (!("crashReport" in g)) define(g, "crashReport", { initialize() { return Promise.resolve(); }, set() {}, delete() {} });
+  if (!("crashReport" in g)) {
+    // What the page sets is kept for the developer tools, as far as Chromium 162 keeps it
+    // (crash_report_context.cc). There, set throws before initialize is through; the page
+    // hears nothing of that here.
+    let room = 0;
+    const kept = new Map(), size = () => new TextEncoder().encode(JSON.stringify(Object.fromEntries(kept))).length + 4;
+    define(g, "crashReport", {
+      initialize(length) { if (length <= 65536) room ||= Math.trunc(length); return Promise.resolve(); },
+      set(key, value) {
+        if (!room || typeof key === "symbol" || typeof value === "symbol") return;
+        kept.set(key = String(key), String(value));
+        if (size() > room) kept.delete(key);
+      },
+      delete(key) { if (typeof key !== "symbol") kept.delete(String(key)); },
+    });
+    _int.__crashReport = () => JSON.stringify([...kept]);
+  }
   if (!("documentPictureInPicture" in g)) define(g, "documentPictureInPicture", Object.assign(new EventTarget(), { window: null, requestWindow() { return Promise.reject(new DOMException("Not supported", "NotSupportedError")); } }));
   if (!("launchQueue" in g)) define(g, "launchQueue", { setConsumer() {} });
   if (!("viewport" in g)) define(g, "viewport", { segments: null });
