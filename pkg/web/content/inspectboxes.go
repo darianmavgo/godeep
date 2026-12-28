@@ -227,6 +227,25 @@ func (p *Page) AnyNodeAt(docX, docY float64) *dom.Node {
 	return p.Doc.First("html")
 }
 
+// SeenAt is AnyNodeAt, or NodeAt if through isn't set, for the tools: with part, such as
+// "::before", it is that pseudo-element of n.
+func (p *Page) SeenAt(docX, docY float64, through bool) (n *dom.Node, part string) {
+	if _, f, x, y := p.frameAt(docX, docY); f != nil {
+		return f.page.SeenAt(x, y, through)
+	}
+	if n = p.NodeAt(docX, docY); through {
+		n = p.AnyNodeAt(docX, docY)
+	}
+	if box := p.ensureBox(); box != nil {
+		v := p.view()
+		v.All, v.Generated = through, true
+		if g := box.HitTest(docX, docY, v); g != nil && g.Parent == n && strings.HasPrefix(g.Tag, "::") {
+			return n, g.Tag
+		}
+	}
+	return n, ""
+}
+
 // RenderOver paints the window of p over the picture dst, which is opaque, without the
 // background that every page has.
 func (p *Page) RenderOver(dst *image.NRGBA, scale float64) {

@@ -96,8 +96,28 @@ func (t *cookieTable) jar() (*cookies.CookieJar, error) {
 	return t.s.page.CookieJar(), nil
 }
 
-func (t *cookieTable) all(*Call) (any, error) {
-	j, err := t.jar()
+// jarOf is that of the browser context which the client names. A session with the browser has no
+// page, and takes the first one's else.
+func (t *cookieTable) jarOf(c *Call) (*cookies.CookieJar, error) {
+	b := t.s.whole()
+	if b == nil {
+		return t.jar()
+	}
+	var in struct {
+		Context string `json:"browserContextId"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	p := b.profile(in.Context)
+	if p == nil {
+		return nil, invalid("Failed to find browser context for id %s", in.Context)
+	}
+	return p.Fetcher.Cookies, nil
+}
+
+func (t *cookieTable) all(c *Call) (any, error) {
+	j, err := t.jarOf(c)
 	if err != nil {
 		return nil, err
 	}
@@ -267,7 +287,7 @@ func (t *cookieTable) setAll(c *Call) (any, error) {
 	if err := c.Bind(&in); err != nil {
 		return nil, err
 	}
-	j, err := t.jar()
+	j, err := t.jarOf(c)
 	if err != nil {
 		return nil, err
 	}
@@ -324,8 +344,8 @@ func (t *cookieTable) delete(c *Call) (any, error) {
 	return nil, j.Drop(context.Background(), in.Name, domain, in.Path, of.TopLevelSite, of.CrossSite)
 }
 
-func (t *cookieTable) clear(*Call) (any, error) {
-	j, err := t.jar()
+func (t *cookieTable) clear(c *Call) (any, error) {
+	j, err := t.jarOf(c)
 	if err != nil {
 		return nil, err
 	}

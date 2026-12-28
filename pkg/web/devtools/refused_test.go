@@ -3,6 +3,9 @@ package devtools
 import (
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -62,4 +65,20 @@ func TestListenersOfWorlds(t *testing.T) {
 		`LISTENERS document {"depth": -1}`,
 		`LISTENERS document {"depth": -1, "pierce": true}`,
 	)
+}
+
+// The scripts that another client has in a world of its own aren't the page's either.
+func TestListenersOfOthers(t *testing.T) {
+	b := newTab(t, site(t, map[string]string{"/": `<!DOCTYPE html><script>addEventListener("click", () => {}); addEventListener("focus", Date); addEventListener("blur", (() => {}).bind(1))</script>`}))
+	other, c := newTalker(t, b), newTalker(t, b)
+	other.ask("Page.enable", "{}")
+	other.ask("Page.addScriptToEvaluateOnNewDocument", `{"source": "addEventListener('pageshow', () => {})", "worldName": "tools", "runImmediately": true}`)
+	var o struct{ Result struct{ ObjectID string } }
+	if err := json.Unmarshal([]byte(c.ask("Runtime.evaluate", `{"expression": "window"}`)), &o); err != nil {
+		t.Fatal(err)
+	}
+	got := c.ask("DOMDebugger.getEventListeners", fmt.Sprintf(`{"objectId": %q}`, o.Result.ObjectID))
+	if strings.Contains(got, "pageshow") || strings.Count(got, `"type"`) != 3 {
+		t.Error(got)
+	}
 }

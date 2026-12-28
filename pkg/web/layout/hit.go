@@ -16,6 +16,12 @@ func (b *Box) HitTest(x, y float64, v View) *dom.Node {
 		return nil
 	}
 	n := b.hit(x, y, b.Shift(0, Endless, v), v)
+	if v.Generated && n != nil && n.Tag == "" && n.Parent != nil && strings.HasPrefix(n.Parent.Tag, "::") {
+		n = n.Parent // the text in it
+	}
+	if v.Generated && n != nil && strings.HasPrefix(n.Tag, "::") {
+		return n
+	}
 	for n != nil && n.Parent != nil && (n.Type == dom.TypeElement && (n.Tag == "" || strings.HasPrefix(n.Tag, "::"))) {
 		n = n.Parent // what CSS makes isn't an element
 	}
@@ -54,8 +60,15 @@ func (b *Box) hit(x, pageY, off float64, v View) *dom.Node {
 	inside := b.contains(x, y)
 	visible := b.Style == nil || v.takes(b.Style)
 	if inside || !b.Clips() {
-		if n := b.hitFlow(x, pageY, off, visible, v); n != nil {
+		var u under
+		if n := b.hitFlow(x, pageY, off, visible, v, &u); n != nil {
 			return n
+		}
+		if u.float != nil {
+			return u.float
+		}
+		if u.back != nil {
+			return u.back
 		}
 	}
 	for ; i >= 0; i-- {
@@ -88,15 +101,60 @@ func (v *View) part(n *dom.Node, x, y, w, h float64) *dom.Node {
 	return v.Part(n, x, y, w, h)
 }
 
-func (b *Box) hitFlow(x, pageY, off float64, visible bool, v View) *dom.Node {
+// under is what is at a point of a box below its text: the float and the block that were
+// painted last.
+type under struct{ float, back *dom.Node }
+
+// atomic reports whether b, which is in the flow of up, is painted in one go, and not its
+// blocks, floats and text each with those of up.
+func (b *Box) atomic(up *Box) bool {
+	if b.Turn != nil || b.Image != nil || len(b.Layers) > 0 || b.Style != nil && !b.Anon && (b.Style.Clip != nil || b.Style.Space != nil) {
+		return true
+	}
+	if b.Node != nil {
+		switch b.Node.Tag {
+		case "::marker", "svg", "img", "video", "canvas", "iframe", "object", "embed":
+			return true
+		}
+	}
+	if up.Style == nil || up.Anon {
+		return false
+	}
+	switch up.Style.Display {
+	case "flex", "inline-flex", "grid", "inline-grid":
+		return true
+	}
+	return false
+}
+
+// hitFlow is the text, or what is painted with it, at a point of b. What else is there goes
+// to u.
+func (b *Box) hitFlow(x, pageY, off float64, visible bool, v View, u *under) *dom.Node {
+	y := pageY - off
 	for i := len(b.Children) - 1; i >= 0; i-- {
-		if c := b.Children[i]; c != nil && !c.Layer {
+		c := b.Children[i]
+		switch {
+		case c == nil || c.Layer:
+		case c.Style != nil && !c.Anon && (c.Style.Float == "left" || c.Style.Float == "right"):
+			if u.float == nil {
+				u.float = c.hit(x, pageY, off, v)
+			}
+		case c.atomic(b):
 			if n := c.hit(x, pageY, off, v); n != nil {
 				return n
 			}
+		default:
+			inside, visible := c.contains(x, y), c.Style == nil || v.takes(c.Style)
+			if inside || !c.Clips() {
+				if n := c.hitFlow(x, pageY, off, visible, v, u); n != nil {
+					return n
+				}
+			}
+			if inside && visible && u.back == nil {
+				u.back = c.Node
+			}
 		}
 	}
-	y := pageY - off
 	for _, ln := range b.Lines {
 		for i := range ln.Runs { // a picture has its own style, and may be higher than the line
 			r := &ln.Runs[i]

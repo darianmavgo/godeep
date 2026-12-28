@@ -92,7 +92,7 @@ func (b *breaker) listeners(c *Call) (any, error) {
 			if x := b.s.run.apartOf(of, f); x != nil {
 				of = x
 			}
-			if of != w && !in.Pierce {
+			if !in.Pierce && (of != w || b.s.run.foreign(w, f)) {
 				continue // of the scripts of another page or world
 			}
 			if from != at {
