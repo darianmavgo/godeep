@@ -103,7 +103,7 @@ func (s *Stream) Write(text string, last bool) (err error) {
 		return nil
 	}
 	p, z := s.p, s.p.tokenizer
-	s.in.text, s.in.last = s.in.text+text, last
+	s.in.text, s.in.last, z.written = s.in.text+text, last, s.Scripts
 	for {
 		n := p.oe.top()
 		in := n

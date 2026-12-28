@@ -22,6 +22,7 @@ func init() { Register("CSS", newStyles) }
 
 // styles is the domain CSS of a session.
 type styles struct {
+	unplace  func() // see placeless
 	s        *Session
 	on       bool
 	wanted   bool          // enable was asked for
@@ -85,7 +86,7 @@ func newStyles(s *Session) Part {
 				a.soon()
 			}
 		},
-		Close: func() { a.restore(); a.leave() },
+		Close: func() { a.restore(); a.leave(); a.placeless() },
 	}
 }
 
@@ -158,6 +159,7 @@ func (a *styles) enable(c *Call) (any, error) {
 	on := func() {
 		if !a.on {
 			a.on = true
+			a.unplace = a.s.target.Watch().Styles()
 			a.s.stylesOn.Store(true)
 			a.watch()
 		}
@@ -180,6 +182,14 @@ func (a *styles) enable(c *Call) (any, error) {
 	return nil, nil
 }
 
+// placeless ends that @import rules are looked for (fetch.Watch.Styles).
+func (a *styles) placeless() {
+	if a.unplace != nil {
+		a.unplace()
+		a.unplace = nil
+	}
+}
+
 func (a *styles) disable(*Call) (any, error) {
 	if e := a.s.device; e != nil && e.now.NoLocalFonts {
 		e.now.NoLocalFonts = false
@@ -187,6 +197,7 @@ func (a *styles) disable(*Call) (any, error) {
 	}
 	a.restore()
 	a.leave()
+	a.placeless()
 	a.on, a.wanted = false, false
 	a.s.stylesOn.Store(false)
 	return nil, nil

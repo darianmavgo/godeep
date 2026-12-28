@@ -107,8 +107,9 @@ type painter struct {
 	mark       *layout.Mark // of the selected part of a line that it is for
 	lits       []lit        // the highlights there, of litRun
 	litRun     *layout.Run
-	group      *passes // if it paints apart
-	apart      bool    // for a box whose mix-blend-mode is seen to
+	group      *passes                       // if it paints apart
+	apart      bool                          // for a box whose mix-blend-mode is seen to
+	dim        func(image.Image) image.Image // changes the colors of the picture that it paints, if not nil
 }
 
 // into is p for what is in b: clipped, if b clips it. The painter is false if
@@ -221,6 +222,7 @@ type framed interface {
 
 // object paints a picture in its box as object-fit and object-position say.
 func (p painter) object(st *css.Style, n *dom.Node, x0, y0, x1, y1 float64, img image.Image, rad skia.Radii) {
+	p.dim = darkens(st, n, img, x1-x0, y1-y0)
 	if st == nil || st.ObjectFit == "" || st.ObjectFit == "fill" || st.ObjectFit == "cover" && st.ObjectPosition == "" {
 		p.imageStyled(x0, y0, x1, y1, img, rad, st != nil && st.ObjectFit == "cover")
 		return
@@ -260,11 +262,18 @@ func (p painter) imageStyled(x0, y0, x1, y1 float64, img image.Image, rad skia.R
 	if s, ok := img.(*skia.SVG); ok {
 		if s.Spills {
 			if all := s.Spilt(r.Size(), p.s); all != nil {
-				draw.Draw(p.dst, all.Rect.Add(r.Min), all, all.Rect.Min, draw.Over)
+				from := image.Image(all)
+				if p.dim != nil {
+					from = p.dim(from)
+				}
+				draw.Draw(p.dst, all.Rect.Add(r.Min), from, all.Rect.Min, draw.Over)
 				return
 			}
 		}
 		img = s.Unboxed(r.Size(), p.s)
+	}
+	if p.dim != nil {
+		img = p.dim(img)
 	}
 	skia.DrawImageStyled(p.dst, r, img, rad.Scale(p.s), cover)
 }

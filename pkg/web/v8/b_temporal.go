@@ -2417,7 +2417,7 @@ func (iso *Isolate) installNow(t *temporalClasses, ns *value.Object) {
 	now := iso.newObj(iso.objProto)
 	ns.Define("Now", value.FromObject(now), value.HiddenFlags)
 	iso.tag(now, "Temporal.Now")
-	clock := func() *big.Int { return msToNs(float64(time.Now().UnixMilli())) }
+	clock := func() *big.Int { return msToNs(iso.nowMS()) }
 	iso.method(now, "timeZoneId", 0, func(Ctx, V, []V) (V, error) { return str(iso.zoneName()), nil })
 	iso.method(now, "instant", 0, func(Ctx, V, []V) (V, error) { return t.instant.make(&tInstant{clock()}), nil })
 	local := func(name string, mk func(z *tZoned) V) {

@@ -65,9 +65,15 @@ func (h moduleHost) InitImportMeta(url string, meta *value.Object) {
 // evalModule runs a module and all it imports. A module with a top-level
 // await may still be running when it returns; its error is reported when it
 // comes.
-func (r *Runtime) evalModule(ctx context.Context, src, name string) error {
+func (r *Runtime) evalModule(ctx context.Context, src, name string, line, col int) error {
 	r.modules++ // a module may not write into the document
-	p, err := r.v8iso.EvalModule(ctx, src, name)
+	file := name
+	if !strings.Contains(name, ":") { // it is in an element
+		if file = r.DocumentURL; !strings.HasPrefix(name, "inline-") && !strings.HasPrefix(name, "script#") {
+			file = "" // which a script made
+		}
+	}
+	p, err := r.v8iso.EvalModuleAt(ctx, src, name, file, line, col)
 	r.modules--
 	if err != nil {
 		return err

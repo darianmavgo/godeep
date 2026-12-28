@@ -96,6 +96,7 @@ type Window struct {
 	bookmarks      []settings.WebBookmark
 	markRoot       *settings.WebBookmarkNode // nil without a store
 	quits          int                       // of the profile, that it has heeded
+	born           int                       // its number among the browser's windows
 	marksSeen      int64                     // of profile.marks.changes
 	bookmarkSet    map[string]bool
 	historyEntries []settings.WebHistoryEntry
@@ -189,7 +190,9 @@ func (w *Window) Closed() {
 	ctx, cancel := context.WithTimeout(context.Background(), closeWait)
 	defer cancel()
 	w.closeTabs(ctx)
-	w.closingAll()
+	if !w.sit() {
+		w.closingAll()
+	}
 	w.frames.Lock()
 	for _, t := range w.tabs {
 		t.do(t.close)
@@ -204,6 +207,7 @@ func (w *Window) Closed() {
 	if w.opt.OnClosed != nil {
 		w.opt.OnClosed(ctx)
 	}
+	w.startAgain()
 }
 
 func (w *Window) tab() *Tab { return w.tabs[w.cur] }

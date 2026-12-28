@@ -1,6 +1,7 @@
 package content
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -88,8 +89,12 @@ func withEnv(text string, env map[string]string) string {
 // canShow reports whether the page has pictures of a type.
 func (p *Page) canShow(typ string) bool {
 	no := p.noImages.Load()
-	return imageTypes[typ] && (no == nil || !slices.Contains(*no, typ))
+	return imageTypes[typ] && (no == nil || !slices.Contains(*no, typ)) && (typ != "image/jxl" || p.hasJXL())
 }
+
+// hasJXL reports whether the browser has JPEG XL (blink::features::kJXLImageFormat), which
+// its requests for pictures say. Any goroutine may ask.
+func (p *Page) hasJXL() bool { return strings.Contains(p.fetcher.AcceptImage(), "image/jxl") }
 
 // acceptImage is the Accept header of the page's requests for pictures. Any goroutine may ask.
 func (p *Page) acceptImage() string {
@@ -104,6 +109,9 @@ func (p *Page) acceptImage() string {
 
 // refuses is an error if the device can't show the picture in b. Any goroutine may ask.
 func (p *Page) refuses(b []byte) error {
+	if looksLike("jxl", b) && !p.hasJXL() {
+		return errors.New("JPEG XL is switched off")
+	}
 	if no := p.noImages.Load(); no != nil {
 		for _, typ := range *no {
 			if looksLike(pictureKind(typ), b) {

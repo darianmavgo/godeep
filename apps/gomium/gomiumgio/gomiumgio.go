@@ -480,7 +480,7 @@ func (w *Tab) navigate(target string, push bool) {
 			pushedHistory: push,
 			prevBar:       prevBar,
 			rawSize:       rawSize,
-			stopped:       page == nil && dl == nil && load.Err() != nil,
+			stopped:       page == nil && dl == nil && (load.Err() != nil || aborted(err)),
 			err:           err,
 		}
 		if page == nil && dl == nil {
@@ -563,6 +563,10 @@ func (w *Tab) stay(l loaded) {
 
 // focusWait is how long what is typed waits for a new page to focus a field.
 const focusWait = 250 * time.Millisecond
+
+// aborted reports whether the developer tools had the request fail like one that is
+// stopped: the page stays then.
+func aborted(err error) bool { return err != nil && fetch.ErrorCode(err) == "ERR_ABORTED" }
 
 // showPage shows a loaded page.
 func (w *Tab) showPage(l loaded) {
@@ -694,6 +698,9 @@ func (w *Tab) frame(gtx layout.Context) {
 	w.signInOverlay(gtx)
 	w.passkeyOverlay(gtx)
 	w.dialogOverlay(gtx)
+	if t := w.tools; t != nil && t.out.Load() == nil { // those of the tools are the window's too
+		t.tab.dialogOverlay(gtx)
+	}
 	w.autocompleteOverlay(gtx)
 }
 

@@ -343,7 +343,6 @@
   }
   function record(type, target, extra) {
     if (type === "childList" && gathered.size && gathered.has(target)) { join(target, extra); return; }
-    let any = false;
     const interested = new Map(); // observer to whether it wants the old value
     for (const id of rawD("watchers", target[ID], KINDS[type])) {
       const node = wrap(id);
@@ -355,22 +354,47 @@
       }
     }
     for (const [o, old] of interested) {
-      const rec = Object.assign(new MutationRecord(), {
-        type,
-        target,
-        addedNodes: new NodeList(extra.addedNodes || []),
-        removedNodes: new NodeList(extra.removedNodes || []),
-        previousSibling: extra.previousSibling || null,
-        nextSibling: extra.nextSibling || null,
-        attributeName: extra.attributeName || null,
-        attributeNamespace: extra.attributeNamespace || null,
-        oldValue: old && extra.oldValue !== undefined ? extra.oldValue : null,
-      });
-      if (o._records.push(rec) === 1) { pending.push(o); o._asked = _int.__asks(type); }
-      any = true;
+      noteRecord(o, type, target, extra.addedNodes || none, extra.removedNodes || none, extra.previousSibling || null, extra.nextSibling || null,
+        extra.attributeName || null, extra.attributeNamespace || null, old && extra.oldValue !== undefined ? extra.oldValue : null);
     }
-    if (any) deliverSoon();
+    if (interested.size) deliverSoon();
   }
+  const none = [];
+  const noteRecord = (o, type, target, added, removed, previous, next, name, ns, old) => {
+    const r = new MutationRecord();
+    r.type = type;
+    r.target = target;
+    r.addedNodes = new NodeList(added);
+    r.removedNodes = new NodeList(removed);
+    r.previousSibling = previous;
+    r.nextSibling = next;
+    r.attributeName = name;
+    r.attributeNamespace = ns;
+    r.oldValue = old;
+    if (o._records.push(r) === 1) { pending.push(o); o._asked = _int.__asks(type); }
+  };
+  // heard is record for an attribute that has been changed in the short way: l is its old
+  // value, its name and the nodes whose observers want to hear of it (heard in domshort.go).
+  const heard = (target, l) => {
+    const old = l[0], name = l[1];
+    let one = null, keeps = false, more = null; // most often there is one observer
+    for (let i = 2; i < l.length; i++) {
+      const n = wrap(l[i]);
+      if (passed.size !== 0 && passed.has(n)) { record("attributes", target, { attributeName: name, oldValue: old }); return; }
+      if (!n[OBS]) continue;
+      for (const o of n[OBS]) {
+        if (!(o instanceof MutationObserver)) continue;
+        const opt = o._targets.get(n);
+        if (!opt.attributes || n !== target && !opt.subtree || opt.attributeFilter && !opt.attributeFilter.includes(name)) continue;
+        if (one === null || one === o) { one = o; keeps ||= opt.attributeOldValue; }
+        else (more ??= new Map()).set(o, opt.attributeOldValue || more.get(o) === true);
+      }
+    }
+    if (one === null) return;
+    noteRecord(one, "attributes", target, none, none, null, null, name, null, keeps ? old : null);
+    if (more !== null) for (const [o, keeps] of more) noteRecord(o, "attributes", target, none, none, null, null, name, null, keeps ? old : null);
+    deliverSoon();
+  };
   // deliverSoon has the observers told, and after them the slots whose content has
   // changed, as long as a script listens for that (tellSlots).
   const soon = g.queueMicrotask;
@@ -435,10 +459,11 @@
 
   // ---- collections --------------------------------------------------------
   class NodeList {
-    constructor(items) { items.forEach((n, i) => { this[i] = n; }); define(this, "_n", items.length); }
+    constructor(items) { const n = items.length; if (n === 0) return; for (let i = 0; i < n; i++) this[i] = items[i]; define(this, "_n", n); }
     get length() { return this._n; }
     item(i) { i >>>= 0; return i < this._n ? this[i] : null; }
   }
+  define(NodeList.prototype, "_n", 0);
   // Lists by number walk as arrays do.
   for (const k of ["entries", "keys", "values", "forEach", Symbol.iterator]) Object.defineProperty(NodeList.prototype, k, { value: Array.prototype[k], writable: true, enumerable: typeof k === "string", configurable: true });
   // __walks makes the function that starts a walk of its own kind; listOf gives an
@@ -1184,7 +1209,7 @@
     if (!calm() || p == null || c == null || named.size !== 0) return false;
     const id = p[ID], kid = c[ID], before = ref == null ? 0 : ref[ID];
     if (id === undefined || kid === undefined || before === undefined || movesNow) return false;
-    if (rangeEnds.size !== 0 && (before !== 0 || c[NT] === 11)) return false;
+    if (rangeEnds.size !== 0 && (before !== 0 || c[NT] === 11) && (rangeEnds.has(id) || rangeEnds.has(kid))) return false;
     if (_int.__movedTo(p) || _int.__movedTo(c)) return false;
     if (!rawD("putPlain", id, kid, before, registry.size > 0)) return false;
     if (listed) {
@@ -1196,9 +1221,9 @@
     return true;
   };
   const takePlain = (p, c) => {
-    if (!calm() || p == null || c == null || named.size !== 0 || rangeEnds.size !== 0 || movesNow) return false;
+    if (!calm() || p == null || c == null || named.size !== 0 || movesNow) return false;
     const id = p[ID], kid = c[ID];
-    if (id === undefined || kid === undefined || _int.__movedTo(p) || _int.__movedTo(c)) return false;
+    if (id === undefined || kid === undefined || rangeEnds.size !== 0 && endsAt(id, kid) || _int.__movedTo(p) || _int.__movedTo(c)) return false;
     if (walks.size && rawD("parentNode", kid) === p) iterateAway(c);
     if (!rawD("takePlain", id, kid, registry.size > 0)) return false;
     if (listed) {
@@ -1875,11 +1900,14 @@
     const el = l._el;
     if (l._attr !== "class" || versions !== null || el[DEF] !== undefined || el[ID] === undefined) return null;
     const r = rawD("classPlain", el[ID], op, t);
-    if (r !== null && (r & 2) !== 0) {
+    if (r === null) return null;
+    const told = typeof r === "number" ? null : r, did = told === null ? r : told[1];
+    if ((did & 2) !== 0) {
       if (classLists.length) allStale(classLists);
       changedPlainly();
     }
-    return r;
+    if (told !== null) { told[1] = "class"; heard(el, told); }
+    return did;
   };
   class DOMTokenList {
     #text; #list;
@@ -2327,7 +2355,20 @@
       attrTold(el, key, old, v, ns);
     } finally { nsNow = was; }
   };
+  // dropShort takes away the attribute low of el, if it has one, unless that needs the whole
+  // way: then it gives false.
+  const dropShort = (el, low) => {
+    const l = rawD("dropPlain", checkNode(el), low, attrNodes);
+    if (l === null) return true;
+    if (l === false) return false;
+    if (listed) moved("removeAttr", 0, low);
+    changedPlainly();
+    if (attrNodes) attrGone(el, low, l[0]);
+    if (l !== true) heard(el, l);
+    return true;
+  };
   const dropAttr = (el, key, ns) => {
+    if (ns === null && nsNow === null && !odd && explicit === null && el[DEF] === undefined && calm() && dropShort(el, key)) return;
     const was = nsNow;
     nsNow = ns;
     try {
@@ -2367,15 +2408,15 @@
   class NamedNodeMap {
     constructor() { throw new TypeError("Illegal constructor"); }
     get length() { return rawD("attrCount", this._el[ID]); }
-    item(i) { i >>>= 0; const n = i < 65536 ? rawD("attrAt", this._el[ID], i) : null; return n === null ? null : attrNode(this._el, n); }
+    item(i) { i >>>= 0; const el = this._el, n = i < 65536 ? rawD("attrAt", el[ID], i) : null; return n === null ? null : attrNode(el, n); }
     getNamedItem(n) { return attrNamed(this._el, n); }
     getNamedItemNS(ns, n) { return attrNamedNS(this._el, ns, n); }
     setNamedItem(a) { return attrPut(this._el, a, "setNamedItem"); }
     setNamedItemNS(a) { return attrPut(this._el, a, "setNamedItemNS"); }
     removeNamedItem(n) {
-      const a = attrNamed(this._el, n);
+      const el = this._el, a = attrNamed(el, n);
       if (!a) throw new DOMException("Failed to execute 'removeNamedItem' on 'NamedNodeMap': No item with name '" + n + "' was found.", "NotFoundError");
-      dropAttr(this._el, a._key(), a.namespaceURI);
+      dropAttr(el, a._key(), a.namespaceURI);
       return a;
     }
     removeNamedItemNS(ns, n) {
@@ -2397,7 +2438,7 @@
     return a && [a, false];
   };
   const attrTraps = {
-    get(t, k) { if (k === "length" || k === "item") return Reflect.get(t, k, t); const a = attrSeen(t, k); return a ? a[0] : Reflect.get(t, k, t); },
+    get(t, k) { if (k in t && (typeof k === "symbol" || k.charCodeAt(0) > 57)) return t[k]; const a = attrSeen(t, k); return a ? a[0] : Reflect.get(t, k, t); },
     has(t, k) { return attrSeen(t, k) !== null || Reflect.has(t, k); },
     ownKeys(t) {
       const names = attrNamesOf(t._el), low = t._el[NS] === "" && t._el.ownerDocument?.[NS] !== "xml";
@@ -2421,7 +2462,7 @@
   };
 
   const extra = new WeakMap(); // per-element JS state: classList, style, dataset, shadow, values
-  const ex = (el) => { checkNode(el); let e = extra.get(el); if (!e) extra.set(el, (e = {})); return e; };
+  const ex = (el) => { let e = extra.get(el); if (e === undefined) { checkNode(el); extra.set(el, (e = {})); } return e; };
 
   // Scrolling. The root element stands for the window, in quirks mode the body.
   const num = (v) => { v = Number(v); return Number.isFinite(v) ? v : 0; };
@@ -2539,11 +2580,15 @@
   // plainSet sets an attribute without asking whether what it gets is trusted. The
   // check may have run a script, and so comes before all this.
   const plainSet = function setAttribute(n, v) {
-    if (!odd && nsNow === null && explicit === null && calm() && this[DEF] === undefined && rawD("setPlain", checkNode(this), n, v, owning)) {
-      exact = owning = false;
-      if (listed) moved("setAttr", 0, n);
-      changedPlainly();
-      return;
+    if (!odd && nsNow === null && explicit === null && calm() && this[DEF] === undefined) {
+      const l = rawD("setPlain", checkNode(this), n, v, owning);
+      if (l !== false) {
+        exact = owning = false;
+        if (listed) moved("setAttr", 0, n);
+        changedPlainly();
+        if (l !== true) heard(this, l);
+        return;
+      }
     }
     const low = this[NS] === "" ? asciiLower(n) : n, tag = this[LN], def = this[DEF];
     if (exact) exact = false;
@@ -2638,6 +2683,9 @@
       const low = this[NS] === "" ? asciiLower(n) : n, def = this[DEF];
       if (exact) exact = false;
       else if (odd) { const k = firstKey(this, low); if (k !== low) { dropAttr(this, k, rawD("attrSpace", this[ID], k)); return; } }
+      if (nsNow === null && explicit === null && def === undefined && calm()) {
+        if (dropShort(this, low)) return;
+      }
       const old = rawD("getAttr", checkNode(this), n);
       if (old === null) return;
       const who = watched(this, "attributes");
@@ -4280,7 +4328,7 @@
   const cutOptions = (s, n) => {
     const all = Array.from(optionsOf(s));
     for (const o of all.slice(n)) drop(o);
-    if (n > 100000) g.console.warn("Unable to expand the option list to length " + n + ". The maximum allowed list length is 100000.");
+    if (n > 100000) _int.__warn("Unable to expand the option list to length " + n + ". The maximum allowed list length is 100000.");
     else for (let i = all.length; i < n; i++) putIn(s, g.document.createElement("option"), null);
   };
   const setOption = (s, i, v) => {
@@ -4288,7 +4336,7 @@
     if (v == null) { drop(all[i]); return; }
     if (v[LN] !== "option") throw new TypeError("Failed to set an indexed property [" + i + "] on '" + (s ? "HTMLSelectElement" : "") + "': parameter 2 is not of type 'HTMLOptionElement'.");
     const old = all[i];
-    if (i >= 100000) { g.console.warn("Unable to expand the option list and set an option at index=" + i + ". The maximum allowed list length is 100000."); return; }
+    if (i >= 100000) { _int.__warn("Unable to expand the option list and set an option at index=" + i + ". The maximum allowed list length is 100000."); return; }
     if (old) { putFor(old.parentNode, v, old); return; }
     if (i > all.length) cutOptions(s, i);
     putIn(s, v, null);
@@ -4391,7 +4439,7 @@
     requestSubmit(submitter = null) {
       checkNode(this);
       if (submitter !== null) needSubmit(this, submitter, "execute 'requestSubmit' on 'HTMLFormElement'");
-      if (!this.isConnected) { g.console.warn("Form submission canceled because the form is not connected"); return; }
+      if (!this.isConnected) { _int.__warn("Form submission canceled because the form is not connected"); return; }
       if (ex(this).asking) return;
       if (!this.noValidate && !(submitter && submitter.hasAttribute("formnovalidate"))) {
         __host("touch", this[ID]);
@@ -4794,6 +4842,10 @@
     }
     nextNode() {
       let n = this.#at, r = 1;
+      if (!this.#filter && n[ID] && this.#root[ID]) { // as lit does for each template
+        const next = wrap(rawD("walk", n[ID], this.#root[ID], this.#what & 0xfff));
+        return next && (this.#at = next);
+      }
       for (;;) {
         while (r !== 2 && n.firstChild) {
           n = n.firstChild;
@@ -5033,17 +5085,25 @@
     const p = n.parentNode, i = nodeIndexInParent(n);
     shift([n[ID], idOf(p)], (c, k) => (c === n ? [into, at + k] : c === p && k === i ? [into, at] : undefined));
   }
+  // endsAt is whether a range may have an end in the node p or somewhere in the node kid,
+  // both given as ids.
+  const endsAt = (p, kid) => {
+    if (rangeEnds.has(p) || rangeEnds.size > 16) return true;
+    for (const id of rangeEnds.keys()) if (id === kid || rawD("contains", kid, id)) return true;
+    return false;
+  };
   const leaves = (n, p) => {
     if (!p) return;
     if (walks.size) iterateAway(n);
-    if (!rangeEnds.size) return;
+    if (!rangeEnds.size || !endsAt(idOf(p), n[ID])) return;
     const i = nodeIndexInParent(n);
     const inside = endsIn(n);
     shift([idOf(p), ...inside], (c, k) => (c === p ? (k > i ? [p, k - 1] : undefined) : inside.has(idOf(c)) ? [p, i] : undefined));
   };
   const comes = (n, p, before) => {
+    if (!before || !rangeEnds.has(idOf(p))) return;
     const count = n[NT] === 11 ? rawD("count", n[ID]) : 1;
-    if (!before || !count) return;
+    if (!count) return;
     const i = nodeIndexInParent(before);
     shift([idOf(p)], (c, k) => (c === p && k > i ? [p, k + count] : undefined));
   };
@@ -5074,6 +5134,7 @@
     // The places are counted as if kid had left already.
     const from = kid[NT] === 11 ? null : kid.parentNode;
     leaves(kid, from);
+    if (op === "insert" && !rangeEnds.has(id)) return;
     const early = ref && from === n && nodeIndexInParent(kid) < nodeIndexInParent(ref) ? 1 : 0;
     if (op === "replace") {
       if (walks.size) iterateAway(ref);
@@ -5415,7 +5476,7 @@
     addRange(r) {
       if (!(r instanceof Range)) throw new TypeError("Failed to execute 'addRange' on 'Selection': parameter 1 is not of type 'Range'.");
       if (rangeOf(this) || (r.startContainer.ownerDocument || r.startContainer) !== g.document) return;
-      if (!r.startContainer.isConnected) { console.warn("addRange(): The given range isn't in document."); return; }
+      if (!r.startContainer.isConnected) { _int.__warn("addRange(): The given range isn't in document."); return; }
       directed = false;
       pick(r, false);
     }

@@ -11,6 +11,16 @@ type StackFrame struct {
 	Why          string // how, such as "await" or "setTimeout"
 }
 
+// Outermost is the Isolate in which what runs now began: iso, or one whose script has called
+// something of it.
+func (iso *Isolate) Outermost() *Isolate {
+	at := iso
+	for e := iso.came; e != nil; e = e.up {
+		at = e.from
+	}
+	return at
+}
+
 // StackFrames are the functions of the page that run now, at most limit, the
 // innermost first. What awaits them is there unless chains are kept, which LedHere has.
 func (iso *Isolate) StackFrames(limit int) []StackFrame {
@@ -23,6 +33,9 @@ func (iso *Isolate) StackFrames(limit int) []StackFrame {
 		name := s.name()
 		if name == "" {
 			name = s.inferred()
+		}
+		if name == "" && s.inEval() {
+			name = "eval"
 		}
 		l = append(l, StackFrame{Function: name, URL: url, Line: line, Column: col, Async: s.async, Script: s.ba().Src().ID})
 	}

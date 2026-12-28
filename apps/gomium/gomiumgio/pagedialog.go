@@ -215,6 +215,9 @@ func (w *Tab) dialogOverlay(gtx layout.Context) {
 		return
 	}
 	top := gtx.Dp(barH)
+	if w.toolsIn != nil && w.toolsIn.out.Load() != nil { // a window without bars
+		top = 0
+	}
 	under := clip.Rect(image.Rect(0, top, gtx.Constraints.Max.X, gtx.Constraints.Max.Y)).Push(gtx.Ops)
 	event.Op(gtx.Ops, &d.scrim)
 	pointer.CursorDefault.Add(gtx.Ops)
