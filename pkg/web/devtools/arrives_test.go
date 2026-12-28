@@ -40,7 +40,7 @@ func TestNavigateArrives(t *testing.T) {
 	}
 	c.s.arrives = arrives
 	c.ask("Runtime.evaluate", `{"expression":"1"}`) // what was told of the page meanwhile
-	for _, to := range []string{"about:blank", addr + "/next"} {
+	for _, to := range []string{"about:blank", "data:text/html,<html>hello</html>", addr + "/next"} {
 		m, _ := json.Marshal(map[string]any{"id": 9000, "method": "Page.navigate", "params": map[string]any{"url": to}})
 		c.s.Receive(m)
 		answered, over := false, false
