@@ -2896,6 +2896,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 			return []any{float64(s), float64(float32(p.emu.fit.w) / s), float64(float32(p.emu.fit.h) / s), p.spot.x, p.spot.y}, nil
 		}
 		return nil, nil
+	case "panBy":
+		if len(a) > 2 {
+			p.PanWindow(toFloatAny(a[1]), toFloatAny(a[2]))
+		}
+		return nil, nil
 	case "mode":
 		return p.modeForScripts(), nil
 	case "network":

@@ -180,9 +180,10 @@ func onPage(p *content.Page, l []content.Finger) []content.Finger {
 }
 
 // pointOnPage is the point of the document at x, y of the window, which a device that is
-// shown smaller has more of the page in.
+// shown smaller has more of the page in, and an enlarged page less.
 func pointOnPage(p *content.Page, x, y float64) (docX, docY float64) {
 	_, _, left, top := p.Viewport()
 	s := p.DeviceScale()
-	return x/s + left, y/s + top
+	atX, atY, _, _, _ := p.Visual()
+	return x/s + left + atX, y/s + top + atY
 }

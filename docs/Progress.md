@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1514 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1515 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1767,6 +1767,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | fold and camera cutout of emulated phones | 2026-12-27 14:46 | n/a |  | Overlay.setShowHinge and setShowDisplayCutout draw over the page as Chromium 162 does, with its answers to wrong shapes. Tested on painted pictures; the device toolbar's own use of them not tried |
 | frame rate meter | 2026-12-27 14:43 | n/a |  | Overlay.setShowFPSCounter draws Chromium 162's meter in the page's corner: the last 180 frames at 60 a second, missed ones in orange. Its picture was compared with Chromium's; not seen in a live window yet. GPU raster always says off, since pages are painted by the processor |
 | how fast the tools feel | 2026-12-27 07:47 |  |  | TestToolSpeed measures the first lines of the Elements tree and the whole tree separately, at the first and second opening, the same in Gomium and Chromium 162. 480 rows on a busy PC, two runs: whole tree 10.7 and 30.7 s, Chromium 1.8 and 2.3 s. By processor time both openings cost Gomium about the same, 14 to 19 s. To be repeated on a quiet PC |
+| input on an enlarged page |  | n/a |  | On an enlarged page the wheel and scrollIntoView move the part that the device shows before the page, touches and clicks of a client land there, and screenX and screenY count enlarged pixels, as in Chromium 162 (compared side by side; TestEnlargedPageMoved). Known: a scripted finger goes a little further than Chromium's before it scrolls an enlarged page. |
 | layer borders | 2026-12-27 14:57 | n/a |  | Overlay.setShowDebugBorders draws the borders of the layers Chromium would make: the page, scrollers, fixed, sticky, 3D, animated, will-change, canvas. Gomium paints one picture, so tiles aren't drawn; layers made only by overlap are missing |
 | licenses of the libraries in the developer tools page | 2026-12-25 09:37 | n/a | n/a | LICENSES.txt in frontend.zip has the notices of all 21 libraries, and now of those packed inside lighthouse, puppeteer and codemirror (axe-core 4.14.1, jpeg-js, rxjs and others). All allow shipping: MIT, BSD, Apache-2.0, and MPL-2.0 for axe-core, with the address of its source. TestLicenses |
 | opening with many rows | 2026-12-27 11:04 | n/a |  | nextElementSibling and getRootNode are one step in Go: what the Elements panel does for 480 rows takes about 50 ms instead of 300, and finding the root of a tree 20 deep 20 to 30 times less. Left: measure opening the tools again on an idle PC |

@@ -299,6 +299,10 @@ func wheel(p *content.Page, x, y, dx, dy float64) content.ClickResult {
 	if _, took := p.Wheel(x, y, dx, dy, false, time.Now()); took {
 		return res
 	}
+	if _, _, pinched := p.Pinched(); pinched {
+		p.PanWindow(dx, dy)
+		return res
+	}
 	w, h, left, top := p.Viewport()
 	if box := p.LayoutBox(w, nil); box != nil {
 		wide, high := box.Extent()

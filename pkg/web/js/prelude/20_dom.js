@@ -2500,9 +2500,14 @@
         cut[2] += Math.max(0, d - h); cut[3] += Math.max(0, x - a);
       }
     }
-    const r = rect(), v = call("viewport");
+    const r = rect(), v = call("viewport"), big = typeof __host === "function" ? __host("pageScale") : null;
     const pad = root && call("scrollRoom", root[ID], true) || none;
     const dx = by(inline, r.left, r.right, margin[3], margin[1], pad[3], v[0] - pad[1], true), dy = by(block, r.top, r.bottom, margin[0], margin[2], pad[0], v[1] - pad[2]);
+    if (big && (big[1] < v[0] || big[2] < v[1])) { // enlarged: what the device shows moves first, and then the page
+      const x = by(inline, r.left, r.right, margin[3], margin[1], big[3] + pad[3], big[3] + big[1] - pad[1], true), y = by(block, r.top, r.bottom, margin[0], margin[2], big[4] + pad[0], big[4] + big[2] - pad[2]);
+      if (x || y) __host("panBy", x, y);
+      return scrollOver(...ids);
+    }
     if (dx || dy || call("snaps", g.document[ID])) ids.push(_int.__scrollWindow(v[2] + dx, v[3] + dy, how, "xy"));
     return scrollOver(...ids);
   };
