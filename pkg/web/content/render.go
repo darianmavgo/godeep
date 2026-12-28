@@ -547,8 +547,8 @@ type Page struct {
 		same bool // the person has put it back
 	}
 
-	written                               []*dom.Node // scripts that document.write has made meanwhile
-	byScript                              bool        // document.open made the document anew
+	written                               []*dom.Node        // scripts that document.write has made meanwhile
+	byScript                              bool               // document.open made the document anew
 	badSrcsets                            map[[2]string]bool // whose faults the console has
 	darkMode                              bool
 	darkModeSet                           bool
@@ -588,7 +588,7 @@ type Page struct {
 	atHead                                *dom.Node           // the links in the headers of the document
 	readied                               map[string]*readied // by address
 	preloadUse                            preloadUse
-	aheadTurn                             *turn               // of the last link that prefetches
+	aheadTurn                             *turn // of the last link that prefetches
 	parentPostMessage                     func(dataJSON, targetOrigin string)
 	iframeDepth                           int
 	frameIn                               *Page // the page around it, if it is in a frame
