@@ -1,6 +1,7 @@
 package ast
 
 import (
+	"math"
 	"math/big"
 	"slices"
 	"strconv"
@@ -50,8 +51,10 @@ type Var struct {
 	Exported bool // by a module; V8 lets writing such a const fail before it checks for initialization
 	initSeq  int
 	pos      int32 // of a lexical declaration, for errors
+	At       int32 // where a declaration names it, for tools
 	twice    bool  // a plain function in a block, which sloppy code may declare again
 	Used     bool  // something besides its declaration names it, for tools
+	Shared   bool  // other functions use it, or other modules, for tools: Captured says so of all in a module
 	exprs    bool  // parameter with an initializer or computed key near it, so it can be used too early
 }
 
@@ -93,6 +96,7 @@ type Scope struct {
 
 	From, To int32 // where it is, for tools
 	Hidden   bool  // of the parser's own making, for tools
+	Later    int32 // where it begins for what is after the declarations of a loop, or 0
 }
 
 // NeedsEnv reports whether entering the scope creates an Env.
@@ -204,6 +208,10 @@ func resolve(prog *Program, opt Options, p *parser) {
 		r.checkExports(prog.Module)
 	} else if !opt.Eval {
 		prog.LexVars = prog.Scope.Vars
+	} else {
+		for _, v := range prog.Scope.Vars { // V8 keeps those of an eval too
+			v.Captured = v.Captured || v.Lexical()
+		}
 	}
 	r.finish()
 }
@@ -290,7 +298,7 @@ func (r *resolver) varIn(s *Scope, id *Ident, kind VarKind) {
 		}
 		return
 	}
-	v := s.add(&Var{Name: id.Name, Kind: kind})
+	v := s.add(&Var{Name: id.Name, Kind: kind, At: int32(id.Pos)})
 	if f := s.Fn; f.BodyScope == s && f.Scope.Lookup(id.Name) != nil && f.Scope.Lookup(id.Name).Kind != VarFunc {
 		v.Param = true
 	}
@@ -327,7 +335,7 @@ func (r *resolver) declLex(id *Ident, kind VarKind) *Var {
 			r.dup(id)
 		}
 	}
-	return s.add(&Var{Name: id.Name, Kind: kind, initSeq: 1 << 60, pos: int32(id.Pos)})
+	return s.add(&Var{Name: id.Name, Kind: kind, initSeq: 1 << 60, pos: int32(id.Pos), At: int32(id.Pos)})
 }
 
 // declareAll declares what the statements of one block declare. fnTop says
@@ -484,7 +492,8 @@ func (r *resolver) stmt(s Stmt) {
 		r.expr(s.Cond)
 	case *ForStmt:
 		if l, ok := s.Init.(*VarDeclList); ok && l.Kind != TokVar {
-			s.Scope = r.pushAt(ScopeBlock, s.From, s.To)
+			s.Scope = r.pushAt(ScopeBlock, s.From+1, s.To)
+			s.Scope.Later = int32(s.Semi)
 			r.declareAll([]Stmt{l}, false)
 			defer r.pop()
 		}
@@ -856,7 +865,7 @@ func (r *resolver) useArguments() {
 		}
 		return
 	}
-	f.Arguments = f.Scope.add(&Var{Name: "arguments", Kind: VarImplicit})
+	f.Arguments = f.Scope.add(&Var{Name: "arguments", Kind: VarImplicit, At: math.MaxInt32})
 }
 
 func (r *resolver) directEval(e *CallExpr) {
@@ -884,6 +893,13 @@ func (r *resolver) function(f *Func) {
 		s.add(f.SelfName)
 		f.SelfScope = s
 		r.s = s
+	}
+	for s := up; s != nil && s.Fn == upFn; s = s.Parent {
+		if s.Kind == ScopeCatch { // V8 always keeps what was caught, and tools show it
+			for _, v := range s.Vars {
+				v.Captured = true
+			}
+		}
 	}
 	r.fn = f
 	f.Scope = r.pushAt(ScopeFunc, max(f.at-1, f.Pos), f.End)
@@ -1065,7 +1081,7 @@ func (r *resolver) finish() {
 	eachScope := func(s *Scope) {
 		if s.HasEval {
 			for _, v := range s.Vars {
-				v.Captured = true
+				v.Captured, v.Shared = true, true
 				if v.Lexical() || v.exprs {
 					v.Hole = true
 				}
@@ -1099,7 +1115,7 @@ func (r *resolver) resolveRef(f *ref) {
 			id.Var = v
 			v.Used = v.Used || !f.bare
 			if v.Scope.Fn != fn || dyn {
-				v.Captured = true
+				v.Captured, v.Shared = true, true
 			}
 			id.Dynamic = dyn
 			if f.decl {

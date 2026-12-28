@@ -10,6 +10,7 @@ import (
 
 	"godeep/pkg/web/v8/ast"
 	"godeep/pkg/web/v8/value"
+	"godeep/pkg/web/v8/wasmbin"
 )
 
 // Opcode identifies an Ignition bytecode instruction.
@@ -389,6 +390,7 @@ type Source struct {
 	// AtLine and AtCol are where Text begins in the document that it is part
 	// of, from 0.
 	AtLine, AtCol int
+	named         int8 // 1 if it has a sourceURL, -1 if not, 0 if nobody has looked
 	// Body is where the code of an event attribute begins in Text, after what was put before it.
 	Body int
 
@@ -397,6 +399,8 @@ type Source struct {
 	Module bool
 	MetaOf *Source               // whose import.meta it has, if not its own
 	Of     func() *BytecodeArray // a function that is parsed in another way
+
+	Wasm *wasmbin.Module // instead of Text: places are in line 0, their column is the offset in the binary
 
 	// Caller is the function that made this code with a direct eval, at CallerPC.
 	Caller   *BytecodeArray
@@ -416,6 +420,34 @@ func (s *Source) Line(pos int) (line, col int) {
 		col += s.AtCol
 	}
 	return i + s.AtLine, col
+}
+
+// Start is what the places in s are counted from, for stacks and breakpoints: where Text
+// begins in its document, or 0 if it has a name of its own (Script::GetSourceLocation).
+func (s *Source) Start() (line, col int) {
+	if s.AtLine == 0 && s.AtCol == 0 {
+		return 0, 0
+	}
+	if s.named == 0 {
+		if s.named = -1; s.Magic("sourceURL") != "" {
+			s.named = 1
+		}
+	}
+	if s.named > 0 {
+		return 0, 0
+	}
+	return s.AtLine, s.AtCol
+}
+
+// Own is Line counted from Start.
+func (s *Source) Own(pos int) (line, col int) {
+	line, col = s.Line(pos)
+	if l, c := s.Start(); l != s.AtLine || c != s.AtCol {
+		if line -= s.AtLine; line == 1 {
+			col -= s.AtCol
+		}
+	}
+	return line, col
 }
 
 // Src returns the script the function comes from.

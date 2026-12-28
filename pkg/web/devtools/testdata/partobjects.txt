@@ -1,0 +1,158 @@
+=== DOM.enable
+{
+ "result": {}
+}
+=== DOM.getDocument {"depth": -1}
+{
+ "result": {
+  "root": {
+   "backendNodeId": "B1",
+   "baseURL": "SITE/",
+   "childNodeCount": 2,
+   "children": [
+    {
+     "backendNodeId": "B2",
+     "localName": "",
+     "nodeId": 2,
+     "nodeName": "html",
+     "nodeType": 10,
+     "nodeValue": "",
+     "parentId": 1,
+     "publicId": "",
+     "systemId": ""
+    },
+    {
+     "attributes": [],
+     "backendNodeId": "B3",
+     "childNodeCount": 2,
+     "children": [
+      {
+       "attributes": [],
+       "backendNodeId": "B4",
+       "childNodeCount": 1,
+       "children": [
+        {
+         "attributes": [],
+         "backendNodeId": "B5",
+         "childNodeCount": 1,
+         "children": [
+          {
+           "backendNodeId": "B6",
+           "localName": "",
+           "nodeId": 6,
+           "nodeName": "#text",
+           "nodeType": 3,
+           "nodeValue": "#a::before { content: \"x\" }",
+           "parentId": 5
+          }
+         ],
+         "localName": "style",
+         "nodeId": 5,
+         "nodeName": "STYLE",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 4
+        }
+       ],
+       "localName": "head",
+       "nodeId": 4,
+       "nodeName": "HEAD",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 3
+      },
+      {
+       "attributes": [],
+       "backendNodeId": "B7",
+       "childNodeCount": 1,
+       "children": [
+        {
+         "attributes": [
+          "id",
+          "a"
+         ],
+         "backendNodeId": "B8",
+         "childNodeCount": 0,
+         "children": [],
+         "localName": "div",
+         "nodeId": 8,
+         "nodeName": "DIV",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 7,
+         "pseudoElements": [
+          {
+           "attributes": [],
+           "backendNodeId": "B9",
+           "childNodeCount": 0,
+           "localName": "::before",
+           "nodeId": 9,
+           "nodeName": "::before",
+           "nodeType": 1,
+           "nodeValue": "",
+           "pseudoType": "before"
+          }
+         ]
+        }
+       ],
+       "localName": "body",
+       "nodeId": 7,
+       "nodeName": "BODY",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 3
+      }
+     ],
+     "frameId": "F1",
+     "localName": "html",
+     "nodeId": 3,
+     "nodeName": "HTML",
+     "nodeType": 1,
+     "nodeValue": "",
+     "parentId": 1
+    }
+   ],
+   "compatibilityMode": "NoQuirksMode",
+   "documentURL": "SITE/",
+   "localName": "",
+   "nodeId": 1,
+   "nodeName": "#document",
+   "nodeType": 9,
+   "nodeValue": "",
+   "xmlVersion": ""
+  }
+ }
+}
+=== FIND before
+1 found
+{
+ "result": {
+  "nodeIds": [
+   6
+  ]
+ }
+}
+=== DOM.setInspectedNode {"nodeId": 9}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression": "[$0 instanceof CSSPseudoElement, $0.type, $0.element.id, $0.parent === $0.element, $0.selectorText, $0 === $0].join()", "includeCommandLineAPI": true}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "true,::before,a,true,::before,true"
+  }
+ }
+}
+=== DOM.resolveNode {"nodeId": 9}
+{
+ "result": {
+  "object": {
+   "className": "CSSPseudoElement",
+   "description": "CSSPseudoElement",
+   "objectId": "O",
+   "type": "object"
+  }
+ }
+}

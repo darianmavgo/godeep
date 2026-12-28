@@ -201,7 +201,17 @@ func (x *v8Tester) utils(ctx context.Context, root string) {
 	none := func([]value.Value) (value.Value, error) { return value.Undefined(), nil }
 	modules := map[string]string{}
 	page := func(fn func(r *js.Runtime)) {
-		run := func(p2 *content.Page) { _ = p2.EnsureJS(); fn(p2.Runtime) }
+		var run func(p2 *content.Page)
+		run = func(p2 *content.Page) {
+			for _, s := range x.sessions {
+				if h := s.shared.Load(); h != nil && h.paused { // only commands are done then
+					x.b.Do(run)
+					return
+				}
+			}
+			_ = p2.EnsureJS()
+			fn(p2.Runtime)
+		}
 		for _, id := range slices.Sorted(maps.Keys(x.sessions)) {
 			x.sessions[id].give(run, false) // in line with the commands
 			return

@@ -239,7 +239,7 @@
   // fire reports [not cancelled, no listener has thrown].
   const fire = (target, ev) => {
     const thrown = _int.__thrown;
-    const ok = _int.__dispatchTo(target, ev);
+    const by = target[S]?.by, ok = by ? _int.__comes(by, () => _int.__dispatchTo(target, ev)) : _int.__dispatchTo(target, ev);
     return [ok, _int.__thrown === thrown];
   };
 
@@ -263,7 +263,7 @@
   handlers(IDBRequest.prototype, ["onsuccess", "onerror"]);
   class IDBOpenDBRequest extends IDBRequest {}
   handlers(IDBOpenDBRequest.prototype, ["onblocked", "onupgradeneeded"]);
-  const request = (C, source, tx) => build(C, { source, tx, done: false, result: undefined, error: null });
+  const request = (C, source, tx) => build(C, { source, tx, done: false, result: undefined, error: null, by: _int.__asks("IndexedDB") });
 
   // ---- Transactions ----------------------------------------------------------------
   // state is active, inactive, committing (no more requests) or finished. queue

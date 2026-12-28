@@ -333,16 +333,22 @@ func (d *tree) attributes(c *Call) (any, error) {
 }
 
 func (d *tree) outerHTML(c *Call) (any, error) {
-	var in NodeRef
+	var in struct {
+		NodeRef
+		Shadows bool `json:"includeShadowDOM"`
+	}
 	if err := c.Bind(&in); err != nil {
 		return nil, err
 	}
-	n, err := d.t.Find(in)
+	n, err := d.t.Find(in.NodeRef)
 	if err != nil {
 		return nil, err
 	}
 	if n.IsXML() {
 		return map[string]string{"outerHTML": n.XML()}, nil
+	}
+	if in.Shadows {
+		return map[string]string{"outerHTML": n.ShadowHTML()}, nil
 	}
 	return map[string]string{"outerHTML": n.OuterHTML()}, nil
 }

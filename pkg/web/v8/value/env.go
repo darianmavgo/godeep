@@ -101,6 +101,7 @@ type Cell struct {
 	V     Value // KindHole before initialization
 	Const bool
 	Repl  bool // of a script typed at a console: the next one may declare it again
+	Order int32
 }
 
 // Ref returns the value that stands for the variable at p of another module.

@@ -225,6 +225,10 @@ func (p *Page) connectAllowed(policies fetch.CSPs, u, first *url.URL, at place) 
 // madeByScript is the name of the scripts in elements that a script made.
 const madeByScript = "dynamic-script"
 
+// writtenScript is the name of those that document.write has made. Their places are not
+// those of the page (ScriptLoader::PrepareScript).
+const writtenScript = "written-script"
+
 // inlineAllowed reports whether text in the document may be used: that of the
 // element el, or if it is nil an event attribute or a javascript: address.
 // dynamic: a script made el, not the parser.
@@ -237,7 +241,12 @@ func (p *Page) inlineAllowed(el *dom.Node, directive, text string, dynamic bool)
 	if el != nil {
 		nonce = strings.TrimSpace(el.Get("nonce"))
 	}
-	return p.violated(p.askedAt(el).of(el))(policies.AllowInline(directive, nonce, text, dynamic)) == nil
+	blocked, seen := policies.AllowInline(directive, nonce, text, dynamic)
+	ok := p.violated(p.askedAt(el).of(el))(blocked, seen) == nil
+	if blocked != nil && strings.HasPrefix(directive, "script-src") {
+		p.stopsAt("scriptBlockedByCSP", blocked.Rule())()
+	}
+	return ok
 }
 
 // mayRun is inlineAllowed for the text of a script, without noting a violation.
@@ -269,6 +278,12 @@ func (p *Page) styleText(n *dom.Node) string {
 // restrictEval makes eval throw if the policies say so.
 func (p *Page) restrictEval() {
 	p.Runtime.AllowEval(p.evalAllowed)
+	if !p.evalAllowed {
+		if v, _ := p.csp.AllowEval(); v != nil {
+			// As in CheckEvalAndReportViolation, with the lone quotation mark.
+			p.Runtime.EvalError("Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: " + v.Rule() + "\".\n")
+		}
+	}
 	p.Runtime.OnEvalRefused(func() { p.evalMay(true) })
 	p.Runtime.NeedTrust(p.csp.TrustedTypes(), false)
 }

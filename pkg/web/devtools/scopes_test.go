@@ -36,7 +36,7 @@ func TestModuleScope(t *testing.T) {
 	for until := time.Now().Add(5 * time.Second); len(all) < 2 && time.Now().Before(until); {
 		p.b.tick()
 	}
-	const module = "module f=<nil> c=3 a=1 b=2 script global "
+	const module = "module a=1 b=2 c=3 f=<nil> script global "
 	if len(all) != 2 || all[0] != "local "+module || all[1] != "local closure "+module {
 		t.Errorf("%q", all)
 	}
