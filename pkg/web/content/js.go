@@ -558,6 +558,7 @@ func (p *Page) EnsureJS() error {
 	if p.emu.Emulation != nil {
 		p.emu.puts(rt)
 	}
+	p.slowsDown()
 	p.JSDOM = js.BindDOM(rt, p.Doc, p)
 	rt.Near = p.near
 	rt.MayGoTo = p.mayGiveScript

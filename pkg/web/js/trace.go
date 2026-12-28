@@ -27,15 +27,16 @@ type mark struct {
 }
 
 func (r *Runtime) initTrace() {
-	if r.Trace == nil {
-		return
-	}
 	r.v8iso.Busy = func() func() {
-		if !r.Trace.Measured() {
-			return func() {}
+		slow := r.Slower.Begin(r.v8iso)
+		if r.Trace == nil || !r.Trace.Measured() {
+			return slow
 		}
 		end := r.Trace.Work(trace.Script)
-		return func() { end(false) }
+		return func() { slow(); end(false) }
+	}
+	if r.Trace == nil {
+		return
 	}
 	r.v8iso.Compiled = func(s *v8.Script, began time.Time) {
 		r.Trace.Compiled(clock.Since(began))
