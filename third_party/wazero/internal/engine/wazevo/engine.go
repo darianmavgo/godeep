@@ -248,7 +248,7 @@ func (e *engine) compileModule(ctx context.Context, module *wasm.Module, listene
 		return nil, err
 	}
 
-	needSourceInfo := module.DWARFLines != nil
+	needSourceInfo := module.DWARFLines != nil || module.Places
 
 	ssaBuilder := ssa.NewBuilder()
 	be := backend.NewCompiler(ctx, machine, ssaBuilder)
@@ -453,7 +453,7 @@ func (r *engineRelocator) appendFunction(
 	r.totalSize = (r.totalSize + 15) &^ 15
 	cm.functionOffsets[fnum] = r.totalSize
 
-	needSourceInfo := module.DWARFLines != nil
+	needSourceInfo := module.DWARFLines != nil || module.Places
 	if needSourceInfo {
 		// At the beginning of the function, we add the offset of the function body so that
 		// we can resolve the source location of the call site of before listener call.

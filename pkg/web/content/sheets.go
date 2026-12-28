@@ -13,6 +13,7 @@ import (
 // sheet is a stylesheet of the page: of a style or link element, or made by
 // a script.
 type sheet struct {
+	nr       int64     // see serial
 	owner    *dom.Node // nil if a script made it
 	text     string    // as it came; stale once split
 	media    string    // of the owner
@@ -440,7 +441,16 @@ func (p *Page) handleSheet(a []any) any {
 		}
 		var list []*sheet
 		for _, v := range ids {
-			if sh := s.made[toIntAny(v)]; sh != nil {
+			nr := toIntAny(v)
+			sh := s.made[nr]
+			if sh == nil && nr < 0 { // nothing was put in it yet
+				if s.made == nil {
+					s.made = map[int]*sheet{}
+				}
+				sh = &sheet{quirks: quirky(p.Doc)}
+				s.made[nr] = sh
+			}
+			if sh != nil {
 				list = append(list, sh)
 			}
 		}
@@ -450,6 +460,7 @@ func (p *Page) handleSheet(a []any) any {
 		if s.adopted[root] = list; list == nil {
 			delete(s.adopted, root)
 		}
+		p.tellWatchers()
 		p.sheetsChanged(root)
 		return nil
 	}

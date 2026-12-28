@@ -83,19 +83,19 @@ type Options struct {
 	// For a frame: its document asks for the full screen, or gives it back.
 	// It reports whether the page around it knows its size.
 	onFull              func(on bool) bool
-	MediaLog            func(string)                        // told the steps of playback, without names or addresses
-	NoJS                bool                                // disable JavaScript execution
-	ReferrerPolicy      string                              // the document response's Referrer-Policy header
-	Cache               string                              // how the document is asked for, as fetch.Request.Cache: "no-cache" to load it again, "force-cache" to go back to it
-	Referrer            string                              // the Referer that the document was asked for with, for document.referrer
-	Settle              time.Duration                       // virtual clock settle duration after load
-	SkipExternalScripts bool                                // run inline scripts without fetching external src
-	WallClock           bool                                // use real wall clock for performance.now() instead of virtual clock
-	DarkMode            bool                                // evaluate prefers-color-scheme: dark for CSS @media and window.matchMedia
-	ParentPostMessage   func(dataJSON, targetOrigin string) // optional cross-frame postMessage callback for iframe sub-realms
-	base                *url.URL                            // for a document without an address of its own
-	origin              string                              // likewise; "" for that of the address
-	files               bool                                // likewise: it is written in a page that is a file
+	MediaLog            func(string)                                      // told the steps of playback, without names or addresses
+	NoJS                bool                                              // disable JavaScript execution
+	ReferrerPolicy      string                                            // the document response's Referrer-Policy header
+	Cache               string                                            // how the document is asked for, as fetch.Request.Cache: "no-cache" to load it again, "force-cache" to go back to it
+	Referrer            string                                            // the Referer that the document was asked for with, for document.referrer
+	Settle              time.Duration                                     // virtual clock settle duration after load
+	SkipExternalScripts bool                                              // run inline scripts without fetching external src
+	WallClock           bool                                              // use real wall clock for performance.now() instead of virtual clock
+	DarkMode            bool                                              // evaluate prefers-color-scheme: dark for CSS @media and window.matchMedia
+	ParentPostMessage   func(dataJSON, targetOrigin string, led *v8.Sent) // optional cross-frame postMessage callback for iframe sub-realms
+	base                *url.URL                                          // for a document without an address of its own
+	origin              string                                            // likewise; "" for that of the address
+	files               bool                                              // likewise: it is written in a page that is a file
 	ports               *portHub
 	onSpend             func()
 	turn                func(*Page, func()) bool // see Page.turn
@@ -514,7 +514,8 @@ type Page struct {
 	fingersIn           map[int]fingerIn
 	fling               *fling // of the last one
 	shownBy             shownBy
-	resized             bool // its scripts are still to hear of a new size
+	firsts              []fetch.FirstScript // see runFirsts
+	resized             bool                // its scripts are still to hear of a new size
 	viewportH           float64
 	scrollX             float64
 	spot                spot
@@ -577,6 +578,7 @@ type Page struct {
 	incoming                              *Incoming       // see Options.Incoming
 	baseFrom                              *url.URL        // the base address without an element base
 	watchers                              map[any]func()  // see Watch
+	pending                               tasks           // scripts that are to run
 	breaks                                Breaks
 	hearing                               []func() // what Breaks gave for the listeners that run
 	ports                                 *portHub // see hub
@@ -594,7 +596,7 @@ type Page struct {
 	atHead                                *dom.Node           // the links in the headers of the document
 	readied                               map[string]*readied // by address
 	aheadTurn                             *turn               // of the last link that prefetches
-	parentPostMessage                     func(dataJSON, targetOrigin string)
+	parentPostMessage                     func(dataJSON, targetOrigin string, led *v8.Sent)
 	iframeDepth                           int
 	frameIn                               *Page // the page around it, if it is in a frame
 	around                                []string
@@ -1567,7 +1569,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 
 	// Frames need the engine too, also those of a page that may have no scripts,
 	// which then runs none (p.noJS).
-	needsJS := hasJS || !opt.NoJS && out.inspected != nil && out.inspected.in.waits() || len(staticIframes) > 0 || (!opt.NoJS && (namesRules(opt.Header, opt.IframeDepth) || autofocuses(doc) || autoplays(doc)))
+	needsJS := hasJS || !opt.NoJS && out.inspected != nil && out.inspected.in.waits() || len(staticIframes) > 0 || (!opt.NoJS && (fetch.WantsScripts(ctx) || namesRules(opt.Header, opt.IframeDepth) || autofocuses(doc) || autoplays(doc)))
 	if a != nil && !needsJS {
 		out.onLive = opt.OnLive
 		var ok bool
@@ -1975,6 +1977,11 @@ func NormalizeURL(raw string) (string, error) {
 	case "":
 	case "data":
 		return fetch.DataAddress(raw), nil
+	case "http", "https":
+		if u, err := url.Parse(raw); err == nil && strings.Contains(u.EscapedPath(), "/.") {
+			return fetch.Resolve(u, u).String(), nil
+		}
+		return raw, nil
 	default:
 		return raw, nil
 	}

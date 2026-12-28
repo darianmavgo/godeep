@@ -74,7 +74,9 @@ type Console func(level, text, log string)
 type Runtime struct {
 	ctx       context.Context
 	cancel    context.CancelFunc
+	behind    *Runtime // see Behind
 	scripts   scripts
+	facts     []errorFacts  // see FactsOf
 	share     *share.Runner // it takes breaks for the tabs that are seen, and has a limit
 	dom       *DOM          // nil in a worker
 	clock     Clock
@@ -586,11 +588,26 @@ func (r *Runtime) DrainMicrotasks(ctx context.Context) error {
 	return r.v8iso.DrainMicrotasks(ctx)
 }
 
+// Behind has the callbacks of r wait until the script of o that runs now has ended, as
+// what a tool does to r while o is paused isn't for them to see in the middle of it.
+func (r *Runtime) Behind(o *Runtime) {
+	if r != o && o.v8iso.Running() {
+		r.behind = o
+		o.After(0, func() { r.task(r.microtasks) })
+	}
+}
+
 // microtasks runs the callbacks that wait, unless a script is running: then
 // they have to wait until it has ended.
 func (r *Runtime) microtasks() {
 	if r.v8iso == nil || r.v8iso.Running() {
 		return
+	}
+	if r.behind != nil {
+		if r.behind.v8iso.Running() {
+			return
+		}
+		r.behind = nil
 	}
 	ctx, cancel := r.taskCtx()
 	defer cancel()
@@ -762,6 +779,7 @@ func (r *Runtime) registerCore() {
 	})
 	r.initSaid()
 	r.initChains()
+	r.initFacts()
 }
 
 // Timers that deepTimer others led to wait at least deepDelay, as in Blink

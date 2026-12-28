@@ -122,7 +122,7 @@ func (p *pages) reload(c *Call) (any, error) {
 	}
 	p.once.end()
 	if in.Script != "" && p.s.page != nil {
-		p.once = oneLoad{stop: p.s.target.Watch().First(in.Script), origin: siteOf(p.s.page.URL)}
+		p.once = oneLoad{stop: p.s.target.Watch().First(fetch.FirstScript{Source: in.Script}), origin: siteOf(p.s.page.URL)}
 	}
 	if in.IgnoreCache {
 		p.s.page.AskIconAgain()

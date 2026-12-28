@@ -409,7 +409,8 @@ func (h *shared) interrupt(context.Context) error {
 	return nil
 }
 
-// loop does what the clients ask for until the script is to go on.
+// loop does what the clients ask for until the script is to go on. Before a script begins
+// it does only what hurries (InspectorTaskRunner::ProcessInterruptingTasks).
 func (h *shared) loop(ctx context.Context) {
 	var idle Idler
 	for _, s := range h.sessions {
@@ -418,7 +419,7 @@ func (h *shared) loop(ctx context.Context) {
 		}
 	}
 	for h.goes = false; !h.goes && ctx.Err() == nil && !h.left.Load(); {
-		if h.each(false) {
+		if h.each(h.first) {
 			continue
 		}
 		if idle != nil {
@@ -477,13 +478,14 @@ func (h *shared) chain() {
 	if h.left.Load() {
 		return
 	}
-	n := 0
+	n, id := 0, ""
 	for _, s := range h.sessions {
 		if s.debug != nil {
-			n = max(n, s.debug.depth)
+			n, id = max(n, s.debug.depth), s.debug.id()
 		}
 	}
 	for _, e := range h.all() {
+		e.iso.Debugger = id
 		e.iso.KeepChains(n)
 		if n > 0 {
 			e.iso.LimitChains(-1, e.rt.StackLimit())
@@ -572,6 +574,9 @@ func (h *shared) stopped(ctx context.Context, e *engine, p *v8.Pause) {
 	})
 	h.clearTo()
 	h.paused, h.ctx = true, ctx
+	for _, o := range h.all() {
+		o.rt.Behind(e.rt)
+	}
 	for _, a := range slices.Clone(h.agents) {
 		if !a.skipAll {
 			a.stopped(p)

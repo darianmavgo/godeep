@@ -34,7 +34,12 @@ type pageMore struct {
 
 func newPageMore(s *Session) Part {
 	p := &pageMore{s: s, first: map[string]func(){}}
-	return Part{Commands: Commands{
+	return Part{Close: func() {
+		for id, stop := range p.first {
+			stop()
+			delete(p.first, id)
+		}
+	}, Commands: Commands{
 		"getResourceTree":                     p.tree,
 		"getResourceContent":                  p.content,
 		"searchInResource":                    p.search,
@@ -305,9 +310,21 @@ func (p *pageMore) add(c *Call) (any, error) {
 	}
 	p.next++
 	id := strconv.Itoa(p.next)
-	stop, err := p.s.run.addApart(apart{in.Source, in.World, in.API}, in.Now)
-	if p.first[id] = stop; err != nil {
-		return nil, err
+	if in.World != "" {
+		stop, err := p.s.run.addApart(apart{in.Source, in.World, in.API}, in.Now)
+		if p.first[id] = stop; err != nil {
+			return nil, err
+		}
+	} else {
+		f := fetch.FirstScript{Source: in.Source}
+		if in.API {
+			f.Run = func(rt any) bool { return p.s.run.runMain(in.Source, rt) }
+		}
+		if p.first[id] = p.s.target.Watch().First(f); in.Now && p.s.page != nil {
+			if err := p.s.run.runNow(apart{in.Source, "", in.API}); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return map[string]any{"identifier": id}, nil
 }

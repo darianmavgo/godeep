@@ -4,7 +4,7 @@
 (function () {
   const g = globalThis;
   const _int = g.__internal;
-  const { __host, __console } = g;
+  const { __host, __console } = g, know = g.__know;
   const define = _int.__define;
   const host = (...a) => (typeof __host === "function" ? __host(...a) : null);
   const { bufToBytes, bytesToB64, b64ToBytes, objectURLs } = _int.__bytes;
@@ -675,7 +675,13 @@
   define(_int, "__fetchDone", (id, ok, status, finalURL, headersJSON, bodyOrErr, bodyB64, type, statusText, protocol, timing) => {
     const p = fetches.get(id);
     if (!p) return;
-    if (!ok) { finished(id, p); p.reject(new TypeError(String(bodyOrErr || "Failed to fetch"))); return; }
+    if (!ok) {
+      const e = new TypeError(String(bodyOrErr || "Failed to fetch"));
+      for (const k in bodyB64 || null) if (bodyB64[k]) know(e, k, bodyB64[k]); // for the developer tools
+      finished(id, p);
+      p.reject(e);
+      return;
+    }
     const body = partOf(bodyOrErr || "", bodyB64, 0);
     p.timing.size = body.bytes ? body.bytes.length : body.text.length;
     if (p.cleanup) {
@@ -860,19 +866,22 @@
       define(this, "_clock", null);
       define(this, "_pace", null); // not null for the 50 ms after a progress event
       define(this, "_late", null); // what that says
+      define(this, "_by", null); // for _tell
       define(this, "_shown", false); // whether there was one in this state
     }
     _state(n, late = null) {
       this._v.readyState = n;
-      during("XHRReadyStateChange", this, () => {
+      this._tell(() => during("XHRReadyStateChange", this, () => {
         if (n === 4) {
           this._pace = this._late = null;
           if (late) this._show(late);
         }
         this._shown = false;
         if (this._v.readyState === n) _int.__dispatchTo(this, new Event("readystatechange"));
-      });
+      }));
     }
+    // _tell does fn, which tells of something that send has led to.
+    _tell(fn) { _int.__comes(this._by, fn); }
     // _progress tells of p, but no more than once in 50 ms: the last one within that time
     // comes at its end, or right before the end of the request (XMLHttpRequestProgressEventThrottle).
     _progress(p) {
@@ -890,7 +899,8 @@
         if (p) { this._show(p); if (!this._pace) this._rest(); }
       }, 50);
     }
-    _show(p) {
+    _show(p) { this._tell(() => this._shows(p)); }
+    _shows(p) {
       const n = this._v.readyState;
       if (n === 3 && this._shown) during("XHRReadyStateChange", this, () => _int.__dispatchTo(this, new Event("readystatechange")));
       if (this._v.readyState !== n) return;
@@ -898,7 +908,8 @@
       _int.__dispatchTo(this, new ProgressEvent("progress", p));
     }
     _reset() { this._v.status = 0; this._v.statusText = ""; this._v.responseURL = ""; this._res = null; this._respHeaders = new Headers(); this._exposed = null; }
-    _end(type, p) {
+    _end(type, p) { this._tell(() => this._over(type, p)); }
+    _over(type, p) {
       this._run = null;
       const up = this._up;
       this._up = -1;
@@ -913,7 +924,7 @@
       const n = this._up;
       if (n < 0) return;
       this._up = -1;
-      for (const t of ["progress", "load", "loadend"]) _int.__dispatchTo(this._v.upload, new ProgressEvent(t, { lengthComputable: true, loaded: n, total: n }));
+      this._tell(() => { for (const t of ["progress", "load", "loadend"]) _int.__dispatchTo(this._v.upload, new ProgressEvent(t, { lengthComputable: true, loaded: n, total: n })); });
     }
     open(m, url, async = true, user = null, password = null) {
       const what = "Failed to execute 'open' on 'XMLHttpRequest': ";
@@ -1055,7 +1066,9 @@
         else if (typeof body === "string" && headers.has("content-type")) headers.set("content-type", headers.get("content-type").replace(/(;\s*charset\s*=\s*)("[^"]*"|[^;]*)/ig, (all, k, v) => (/^"?utf-8"?$/i.test(v.trim()) ? all : k + "UTF-8")));
       }
       const init = { method: m, headers, body, credentials: this._v.withCredentials ? "include" : "same-origin" };
+      this._by = null;
       if (this._sync) { this._wait(init); return; }
+      this._by = _int.__asks("XMLHttpRequest.send");
       const run = new AbortController();
       const req = new Request(url, { ...init, signal: run.signal });
       if (this._req.blob) req._r.blob = this._req.blob;

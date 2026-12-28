@@ -18,6 +18,7 @@ type Chain struct {
 	parent      *Chain
 	id          int // once somebody was told of it
 	uses        int // nobody can use it any more at 0
+	away        string
 }
 
 // Frames are the functions that ran.
@@ -27,6 +28,9 @@ func (c *Chain) Frames() []Frame {
 	}
 	return c.frames
 }
+
+// Away is the debugger that knows more of c by its ID, if that is another one.
+func (c *Chain) Away() string { return c.away }
 
 // Parent is the chain that led to this one, or nil.
 func (c *Chain) Parent() *Chain { return c.parent.alive() }
@@ -47,11 +51,11 @@ func (c *Chain) drop() {
 	}
 }
 
-func (c *Chain) empty() bool { return len(c.sites) == 0 && len(c.frames) == 0 }
+func (c *Chain) empty() bool { return c.away == "" && len(c.sites) == 0 && len(c.frames) == 0 }
 
 // ID is a number by which Chain finds it again.
 func (c *Chain) ID() int {
-	if x := c.iso.chains; c.id == 0 && x != nil {
+	if c.id == 0 && c.iso.chains != nil {
 		c.iso.numbers.chain++
 		c.id = c.iso.numbers.chain
 	}
@@ -83,6 +87,7 @@ type Task struct {
 
 // KeepChains has stacks remember up to depth calls that led to them; 0 is none.
 func (iso *Isolate) KeepChains(depth int) {
+	defer iso.tellChains()
 	switch {
 	case depth <= 0:
 		iso.chains = nil
@@ -136,12 +141,12 @@ func (iso *Isolate) LedHere() *Chain {
 func (iso *Isolate) Chain(id int) *Chain {
 	if x := iso.chains; x != nil && id > 0 {
 		for _, c := range x.all {
-			if c.id == id {
+			if c.id == id && c.away == "" {
 				return c
 			}
 		}
 		for _, r := range x.now {
-			if r.at != nil && r.at.id == id {
+			if r.at != nil && r.at.id == id && r.at.away == "" {
 				return r.at
 			}
 		}
@@ -318,3 +323,94 @@ func (d *Debugger) candidate(t *Task) {
 // StepIntoTask has the step that comes next stop in the first thing that a script asks to
 // be run later, if that comes before a call.
 func (d *Debugger) StepIntoTask(on bool) { d.intoTask = on }
+
+// Sent is what led to a message, for whoever gets it: it stays as it is, so another
+// Isolate can have it.
+type Sent struct {
+	at     *Chain
+	pauses bool // where it is received
+}
+
+// Lead is Schedule for a message to another Isolate.
+func (iso *Isolate) Lead(name string) *Sent {
+	if iso.chains == nil {
+		return nil
+	}
+	c := iso.capChain(name)
+	if c == nil {
+		return nil
+	}
+	return iso.sent(c.fixed(iso.chains.depth))
+}
+
+// sent has a step into a function stop where the message is received, if that is wanted.
+func (iso *Isolate) sent(at *Chain) *Sent {
+	s := &Sent{at: at}
+	if d := iso.dbg; d != nil && d.intoTask {
+		s.pauses, d.intoTask = true, false
+		d.clearStepping()
+		d.Tune()
+	}
+	return s
+}
+
+// LeadAway is Lead where Chromium only tells the receiver which debugger to ask
+// (V8Debugger::storeCurrentStackTrace).
+func (iso *Isolate) LeadAway(name string) *Sent {
+	if iso.chains == nil || iso.Debugger == "" {
+		return iso.Lead(name)
+	}
+	c := iso.capChain(name)
+	if c == nil {
+		return nil
+	}
+	if c.away == "" {
+		c = &Chain{id: c.ID(), away: iso.Debugger, uses: 1}
+	}
+	return iso.sent(c)
+}
+
+// fixed copies c with up to depth that led to it.
+func (c *Chain) fixed(depth int) *Chain {
+	if c = c.alive(); c == nil || depth < 0 {
+		return nil
+	}
+	if c.away != "" {
+		return c
+	}
+	return &Chain{Description: c.Description, frames: c.Frames(), parent: c.parent.fixed(depth - 1), uses: 1}
+}
+
+// LedBy does fn, which s has led to.
+func (iso *Isolate) LedBy(s *Sent, fn func()) {
+	x := iso.chains
+	if s == nil || x == nil {
+		fn()
+		return
+	}
+	var mine func(c *Chain) *Chain
+	mine = func(c *Chain) *Chain {
+		if c == nil {
+			return nil
+		}
+		n := &Chain{Description: c.Description, frames: c.frames, iso: iso, parent: mine(c.parent), uses: 1, id: c.id, away: c.away}
+		x.all = append(x.all, n)
+		return n
+	}
+	t := &Task{at: mine(s.at)}
+	x.collect()
+	if d := iso.dbg; d != nil && s.pauses {
+		d.awaited = t
+	}
+	iso.Run(t, fn)
+}
+
+// tellChains tells of the first who wants to know what led to a function, and of the last.
+func (iso *Isolate) tellChains() {
+	if on := iso.chains != nil || iso.dbg != nil; on != iso.chained {
+		iso.chained = on
+		if iso.OnChains != nil {
+			iso.OnChains(on)
+		}
+	}
+}
