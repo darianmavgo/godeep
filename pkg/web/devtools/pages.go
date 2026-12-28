@@ -47,6 +47,7 @@ func newPageMore(s *Session) Part {
 		"searchInResource":                    p.search,
 		"getLayoutMetrics":                    p.metrics,
 		"captureScreenshot":                   p.picture,
+		"captureSnapshot":                     p.archive,
 		"addScriptToEvaluateOnNewDocument":    p.add,
 		"removeScriptToEvaluateOnNewDocument": p.remove,
 		"bringToFront":                        p.front,
@@ -87,6 +88,22 @@ func (p *pageMore) stopLoad(*Call) (any, error) {
 	if t, ok := p.s.target.(Stopper); ok {
 		t.StopLoading()
 	}
+	return nil, nil
+}
+
+func (p *pageMore) archive(c *Call) (any, error) {
+	var in struct{ Format *string }
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	if in.Format != nil && *in.Format != "mhtml" {
+		return nil, errors.New("Unsupported snapshot format")
+	}
+	if c.Page == nil {
+		return nil, errNoPage
+	}
+	answer := c.Later()
+	c.Page.Archive(p.s.FrameID(), func(file []byte) { answer(map[string]any{"data": string(file)}, nil) })
 	return nil, nil
 }
 

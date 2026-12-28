@@ -10,27 +10,54 @@ var (
 // InnerHTML serializes n's children with the HTML fragment algorithm.
 func (n *Node) InnerHTML() string {
 	var b strings.Builder
-	n.writeChildren(&b, false)
+	n.writeChildren(&b, plain)
 	return b.String()
 }
 
 // OuterHTML serializes n itself.
 func (n *Node) OuterHTML() string {
 	var b strings.Builder
-	n.write(&b, false)
+	n.write(&b, plain)
 	return b.String()
 }
 
 // ShadowHTML is OuterHTML with the shadow roots in it, as the templates that would make them.
 func (n *Node) ShadowHTML() string {
 	var b strings.Builder
-	n.write(&b, true)
+	n.write(&b, &Marking{Shadows: true})
+	return b.String()
+}
+
+// Marking is how HTML is written if not as innerHTML has it. Any of its functions may be nil.
+type Marking struct {
+	Shadows bool                                                          // with the shadow roots
+	Full    bool                                                          // doctypes with the names that they have
+	Skip    func(n *Node) bool                                            // leaves out n and all in it
+	Attr    func(n *Node, name, value string) (as, is string, write bool) // of each attribute as it is in the document
+	More    func(n *Node) string                                          // comes right after the start tag
+	Shadow  func(root *Node) string                                       // the start tag of the template of a shadow root
+}
+
+var plain = &Marking{}
+
+// MarkedHTML is n and all in it as m has it.
+func (n *Node) MarkedHTML(m *Marking) string {
+	var b strings.Builder
+	n.write(&b, m)
 	return b.String()
 }
 
 // writeShadow writes the shadow root of n.
-func (n *Node) writeShadow(b *strings.Builder) {
+func (n *Node) writeShadow(b *strings.Builder, m *Marking) {
 	r := n.ShadowRoot
+	if m.Shadow != nil {
+		if start := m.Shadow(r); start != "" {
+			b.WriteString(start)
+			r.writeChildren(b, m)
+			b.WriteString("</template>")
+		}
+		return
+	}
 	mode := r.Attr["is"]
 	if mode == "" {
 		mode = r.Attr["mode"]
@@ -46,11 +73,11 @@ func (n *Node) writeShadow(b *strings.Builder) {
 		b.WriteString(` shadowrootclonable=""`)
 	}
 	b.WriteString(">")
-	r.writeChildren(b, true)
+	r.writeChildren(b, m)
 	b.WriteString("</template>")
 }
 
-func (n *Node) writeChildren(b *strings.Builder, shadows bool) {
+func (n *Node) writeChildren(b *strings.Builder, m *Marking) {
 	if n == nil {
 		return
 	}
@@ -61,12 +88,12 @@ func (n *Node) writeChildren(b *strings.Builder, shadows bool) {
 		return
 	}
 	for _, c := range n.Children {
-		c.write(b, shadows)
+		c.write(b, m)
 	}
 }
 
-func (n *Node) write(b *strings.Builder, shadows bool) {
-	if n == nil {
+func (n *Node) write(b *strings.Builder, m *Marking) {
+	if n == nil || m.Skip != nil && m.Skip(n) {
 		return
 	}
 	switch n.Type {
@@ -83,6 +110,10 @@ func (n *Node) write(b *strings.Builder, shadows bool) {
 		}
 		b.WriteString("<!--" + n.Text + "-->")
 	case TypeDoctype:
+		if m.Full {
+			b.WriteString(n.markup())
+			return
+		}
 		b.WriteString("<!DOCTYPE " + n.Tag + ">")
 	case TypeElement:
 		b.WriteString("<" + n.Tag)
@@ -91,6 +122,12 @@ func (n *Node) write(b *strings.Builder, shadows bool) {
 		}
 		for _, k := range n.MarkedNames() {
 			v, _ := n.Marked(k)
+			if m.Attr != nil {
+				write := false
+				if k, v, write = m.Attr(n, k, v); !write {
+					continue
+				}
+			}
 			if i := strings.IndexByte(k, ':'); i > 0 {
 				// The prefix is the usual one, whatever a script had given.
 				switch n.AttrSpace(k) {
@@ -105,16 +142,19 @@ func (n *Node) write(b *strings.Builder, shadows bool) {
 			b.WriteString(" " + AttrName(k) + `="` + attrEscaper.Replace(v) + `"`)
 		}
 		b.WriteString(">")
+		if m.More != nil {
+			b.WriteString(m.More(n))
+		}
 		if n.NS == "" && isVoid(n.Tag) {
 			return
 		}
-		if shadows && n.ShadowRoot != nil {
-			n.writeShadow(b)
+		if m.Shadows && n.ShadowRoot != nil {
+			n.writeShadow(b, m)
 		}
-		n.writeChildren(b, shadows)
+		n.writeChildren(b, m)
 		b.WriteString("</" + n.Tag + ">")
 	default:
-		n.writeChildren(b, shadows)
+		n.writeChildren(b, m)
 	}
 }
 
