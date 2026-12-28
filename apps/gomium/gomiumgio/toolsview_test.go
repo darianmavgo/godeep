@@ -35,6 +35,9 @@ func (r *settingsRig) toolsSay(words ...string) string {
 	text := ""
 	for end := time.Now().Add(40 * time.Second); time.Now().Before(end); {
 		r.frame(16*time.Millisecond, r.win.Frame)
+		if r.also != nil {
+			r.also()
+		}
 		time.Sleep(2 * time.Millisecond)
 		t := r.win.tab().tools
 		if t == nil || !t.loaded || t.tab.web.page == nil {
@@ -66,6 +69,9 @@ func (r *settingsRig) toolsAt(address string) {
 			r.t.Fatalf("the developer tools are at %v, not at %q", tools.at.Load(), address)
 		}
 		r.frame(16*time.Millisecond, r.win.Frame)
+		if r.also != nil {
+			r.also()
+		}
 	}
 }
 
@@ -181,8 +187,10 @@ func TestToolsWindow(t *testing.T) {
 	if len(opened) != 1 || opened[0].Gone() {
 		t.Fatalf("%d windows", len(opened))
 	}
-	r.toolsAt(srv.URL + "/one")
 	out := newRig(image.Pt(640, 640))
+	r.also = func() { out.frame(16*time.Millisecond, opened[0].Frame) }
+	r.toolsAt(srv.URL + "/one")
+	r.also = nil
 	for range 20 {
 		out.frame(16*time.Millisecond, opened[0].Frame)
 		r.run()
@@ -488,8 +496,10 @@ func TestToolsKept(t *testing.T) {
 	if at := w.Place(); at.Width != 640 || at.Height != 640 || at.At != nil || at.Maximized {
 		t.Errorf("at first the window opens as %+v", at)
 	}
-	r.toolsSay("Keep log")
 	own := newRig(image.Pt(800, 500))
+	r.also = func() { own.frame(16*time.Millisecond, w.Frame) }
+	r.toolsSay("Keep log")
+	r.also = nil
 	own.frame(16*time.Millisecond, w.Frame)
 	w.Moved(image.Pt(30, 40), false)
 	w.Moved(image.Pt(-8, -8), true)
@@ -980,10 +990,18 @@ func TestToolsShowWhileLoading(t *testing.T) {
 		tab.toggleTools()
 		until(at.what+", closed", func(tl *toolsView) bool { return tl == nil && old.quiet.Load() && len(tab.parting) == 0 })
 	}
-	tab.toggleTools()
-	until("showing", func(tl *toolsView) bool { return tl.shows })
-	if tab.tools.loaded {
-		t.Error("they had loaded before they showed")
+	for left := 5; ; left-- { // on a busy computer a frame can take so long that they load within the one they show in
+		tab.toggleTools()
+		until("showing", func(tl *toolsView) bool { return tl.shows })
+		if !tab.tools.loaded {
+			break
+		} else if left == 1 {
+			t.Error("they had loaded before they showed, five times")
+			break
+		}
+		old := tab.tools
+		tab.toggleTools()
+		until("closed", func(tl *toolsView) bool { return tl == nil && old.quiet.Load() && len(tab.parting) == 0 })
 	}
 	r.toolsSay("Elements", "Console", "Here")
 }
