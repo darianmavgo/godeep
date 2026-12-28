@@ -441,7 +441,7 @@ func (p *Page) await(stopped, wait <-chan struct{}, blank time.Time) {
 	}
 	for {
 		left := time.Until(blank)
-		if p.onLive != nil && (left <= 0 || p.goesOn() || p.Doc.First("body") != nil) {
+		if p.onLive != nil && (left <= 0 || p.goesOn() || p.Doc.First("body") != nil || p.arriving != nil && p.arriving.in.hold.Halted()) {
 			p.goLive()
 			idle = nil
 		}

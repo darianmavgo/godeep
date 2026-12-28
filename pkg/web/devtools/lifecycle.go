@@ -537,6 +537,9 @@ func (l *lifecycle) navigate(c *Call) (any, error) {
 	if !samePage(c.Page, u) {
 		l.s.leaving.Load().begins(address)
 	}
+	if d := l.s.device; d != nil && d.time.clock != nil {
+		d.time.clock.Soon()
+	}
 	l.s.target.Navigate(address)
 	return nil, nil
 }

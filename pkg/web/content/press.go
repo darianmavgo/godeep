@@ -190,7 +190,9 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 			if !p.press.picked {
 				p.pressField(cur, docX, docY, extend)
 			}
-			p.offerLogins(cur, cur.State&dom.Autofilled == 0)
+			if !p.offerLogins(cur, cur.State&dom.Autofilled == 0) {
+				p.offerTests(cur)
+			}
 			if layout.IsDate(cur) {
 				p.pressDate(cur, docX)
 			}

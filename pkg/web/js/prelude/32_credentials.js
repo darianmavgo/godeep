@@ -41,6 +41,7 @@
     const s = __host("credential", "passkey", kind, JSON.stringify(q));
     return !s || s === "none" ? null : JSON.parse(s);
   };
+  const unknown = (name, v, known) => { if (v !== undefined && !known.includes(String(v))) ask("warn", "Ignoring unknown publicKey." + name + " value"); };
   const url64 = (b) => toB64(b).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   const buffer = (s) => (s === null || s === undefined ? null : fromB64(s).buffer);
   let pending = false;
@@ -57,6 +58,8 @@
       CredProps: x.credProps === true, HMACCreateSecret: x.hmacCreateSecret === true,
       PRF: x.prf && (prf(x.prf.eval) ?? {}), PRFs: x.prf?.evalByCredential && Object.fromEntries(Object.entries(x.prf.evalByCredential).map(([id, v]) => [id, prf(v)])),
       LargeBlob: kind === "create" && x.largeBlob ? String(blob.support ?? "preferred") : "", ReadBlob: blob.read === true, WriteBlob: blob.write === undefined ? undefined : toB64(blob.write),
+      CredBlob: kind === "create" && x.credBlob !== undefined ? toB64(x.credBlob) : undefined, GetCredBlob: kind === "get" && !!x.getCredBlob, MinPinLength: !!x.minPinLength,
+      Protection: String(x.credentialProtectionPolicy ?? ""), EnforceProtection: !!x.enforceCredentialProtectionPolicy,
     };
     let a = ask(kind, q);
     if (!a) return nobody(signal);
@@ -73,6 +76,7 @@
       } finally { pending = false; }
     }
     if (a?.State === "excluded") throw new DOMException("The user attempted to register an authenticator that contains one of the credentials already registered with the relying party.", "InvalidStateError");
+    if (a?.State === "policy") throw new DOMException("Requested protection policy is inconsistent or incongruent with other requested parameters.", "NotSupportedError");
     if (a?.State !== "ok") throw new DOMException(refused, "NotAllowedError");
     const made = (C, f) => { const o = Object.create(C.prototype); facts.set(o, f); return o; };
     const raw = fromB64(a.ID);
@@ -85,6 +89,7 @@
   const results = (r, as) => {
     const out = { ...r };
     if (r.prf?.results) out.prf = { ...r.prf, results: Object.fromEntries(Object.entries(r.prf.results).map(([n, v]) => [n, as(v)])) };
+    if (r.getCredBlob !== undefined) out.getCredBlob = as(r.getCredBlob);
     if (r.largeBlob?.blob !== undefined) out.largeBlob = { blob: as(r.largeBlob.blob) };
     return out;
   };
@@ -263,6 +268,7 @@
       }
       if (mediation === "conditional" && ask("cma", {})?.State !== "ok") throw new TypeError("Conditional mediation is not supported for this credential type");
       if (mediation === "silent") throw new DOMException("Silent mediation is not supported for this credential type", "NotSupportedError");
+      unknown("userVerification", k.userVerification, ["required", "preferred", "discouraged"]);
       const rp = k.rpId === undefined ? undefined : String(k.rpId);
       ofThisSite(rp);
       mayAsk("get");
@@ -283,6 +289,13 @@
       if (k === undefined && (password !== undefined) !== (federated !== undefined)) return password ? new PasswordCredential(password) : new FederatedCredential(federated);
       if (k === undefined) digital(options?.digital, ["openid4vci", "openid4vci-v1"]);
       if (k === undefined || password !== undefined || federated !== undefined) throw new DOMException(only, "NotSupportedError");
+      const choice = k.authenticatorSelection ?? {}, needs = ["required", "preferred", "discouraged"];
+      unknown("attestation", k.attestation, ["none", "indirect", "direct", "enterprise"]);
+      unknown("authenticatorSelection.authenticatorAttachment", choice.authenticatorAttachment, ["platform", "cross-platform"]);
+      unknown("authenticatorSelection.userVerification", choice.userVerification, needs);
+      unknown("authenticatorSelection.residentKey", choice.residentKey, needs);
+      const kinds = Array.from(k.pubKeyCredParams, (p) => Number(p.alg));
+      if (kinds.length && !(kinds.includes(-7) && kinds.includes(-257))) ask("warn", "publicKey.pubKeyCredParams is missing at least one of the default algorithm identifiers: ES256 and RS256. This can result in registration failures on incompatible authenticators. See https://chromium.googlesource.com/chromium/src/+/main/content/browser/webauth/pub_key_cred_params.md for details");
       if (k.user.id.byteLength < 1 || k.user.id.byteLength > 64) throw new TypeError("User handle exceeds 64 bytes.");
       const rp = k.rp.id === undefined ? undefined : String(k.rp.id);
       ofThisSite(rp);

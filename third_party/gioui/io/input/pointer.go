@@ -599,8 +599,8 @@ func (q *pointerQueue) hit(areaIdx int, p f32.Point) (bool, pointer.Cursor) {
 }
 
 func (q *pointerQueue) reset() {
-	q.hitTree = q.hitTree[:0]
-	q.areas = q.areas[:0]
+	q.hitTree = emptied(q.hitTree)
+	q.areas = emptied(q.areas)
 	q.semantic.idsAssigned = false
 	for k, ids := range q.semantic.contentIDs {
 		for i := len(ids) - 1; i >= 0; i-- {

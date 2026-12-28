@@ -858,7 +858,11 @@ func (p *Page) fitContainers(root *layout.Box) bool {
 func (p *Page) refreshStyles() {
 	p.tellWatchers()
 	p.lookAround()
-	p.checkSheets()
+	if p.sheets.checked {
+		p.checkEnv() // no change of the document says so
+	} else {
+		p.checkSheets()
+	}
 	if p.styler == nil || p.sheets.dirty || p.sheets.quirky != quirky(p.Doc) {
 		p.loadSheets()
 	}
@@ -918,7 +922,7 @@ func (p *Page) refreshStyles() {
 	p.svgsDirty = p.svgsDirty || restyled
 	p.attachStyleImages(res.Changed)
 	p.loadStyleImages(res.Nodes)
-	if !p.boxDirty && p.lastBox != nil && (!res.Layout || p.layoutAround(&res, around)) {
+	if !p.boxDirty && p.lastBox != nil && !p.darkens() && (!res.Layout || p.layoutAround(&res, around)) {
 		// Only paint changed (a background, an opacity), or what is around it
 		// is laid out: keep the layout.
 		rebindBoxStyles(p.lastBox, p.Styles)
@@ -1642,7 +1646,8 @@ func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(fun
 		return p.settleInTurn(ctx, settle)
 	}
 	settle, wait := settleTimes(settle)
-	if p.wallClock {
+	if p.steered() { // its window lets time pass
+	} else if p.wallClock {
 		p.settleAlone(ctx, settle, wait)
 	} else {
 		_ = p.Runtime.Settle(ctx, settle, wait)
@@ -1676,7 +1681,7 @@ func (p *Page) settleInTurn(ctx context.Context, settle time.Duration) error {
 			done, sleep, err = s.Step(ctx, tickBudget)
 			// Whoever has the page around it runs its tasks from then on, and may be left
 			// and kept for Back.
-			done = done || p.wallClock && p.loadEnded && p.Live()
+			done = done || p.wallClock && p.loadEnded && p.Live() || p.steered()
 		}) || err != nil {
 			return ctx.Err()
 		}
@@ -2395,7 +2400,7 @@ func (p *Page) layoutPage(w float64) {
 	p.showFrames()
 	p.useScreen()
 	done, _ := p.traceLayout()
-	p.lastBox = layout.LayoutAfter(p.lastBox, p.Doc, p.Styles, p.Replaced, p.fonts, w, p.lastFocused)
+	p.lastBox = layout.LayoutAfter(p.lastBox, p.Doc, p.shownStyles(), p.Replaced, p.fonts, w, p.lastFocused)
 	done(nil)
 	p.logWork(debuglog.Layout, 1)
 	p.lastWidth = w
@@ -2456,7 +2461,7 @@ func (p *Page) refocus(focused *dom.Node) bool {
 // got other styles, by laying out only what is around them. It reports false
 // if that isn't enough. In res.Turned it leaves those that are still to do.
 func (p *Page) layoutAround(res *css.Result, around *surroundings) bool {
-	if p.boxDirty || p.lastBox == nil || p.MenuOpen() || p.bubble != nil {
+	if p.boxDirty || p.lastBox == nil || p.MenuOpen() || p.bubble != nil || p.darkens() {
 		return false
 	}
 	if p.svgsDirty {
@@ -2814,6 +2819,7 @@ func (p *Page) KidsChanged(n *dom.Node, kids []*dom.Node) {
 		p.changedAt(n, kids...)
 		return
 	}
+	p.sheets.checked = p.sheets.checked && !holdSheet(kids)
 	known := false
 	for up := n; up != nil; up = up.Up() {
 		if up.Type == dom.TypeElement && readsText(up) {

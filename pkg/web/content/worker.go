@@ -225,7 +225,7 @@ func (p *Page) workerPage(w *worker) *Page {
 	if p.targets != nil && !w.shared && w.sw == nil {
 		sub.targets.tab = p.targets.tab
 	}
-	sub.emu = emulated{Emulation: p.emu.Emulation, media: p.emu.media}
+	sub.emu = emulated{Emulation: p.emu.Emulation, media: p.emu.media, away: true}
 	if strings.HasPrefix(w.url, "data:") {
 		sub.origin, sub.opaque = "", true
 	}
@@ -629,7 +629,7 @@ func (p *Page) workerHost(a []any) (any, error) {
 		if w := p.self; w != nil {
 			m, led := str(1), p.Runtime.V8().LeadAway("postMessage")
 			w.each(func(p *Page, id int) {
-				p.post(func() { p.Runtime.V8().LedBy(led, func() { _, _ = p.Runtime.Call("__workerMsg", id, m) }) })
+				p.post(func() { p.inTime(func() { p.Runtime.V8().LedBy(led, func() { _, _ = p.Runtime.Call("__workerMsg", id, m) }) }) })
 			})
 		}
 	case "error":

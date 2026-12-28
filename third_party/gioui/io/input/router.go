@@ -332,7 +332,23 @@ func (q *Router) collapseState(idx int) {
 	for _, ch := range q.changes[1 : idx+1] {
 		first.events = append(first.events, ch.events...)
 	}
-	q.changes = append(q.changes[:1], q.changes[idx+1:]...)
+	q.changes = slices.Delete(q.changes, 1, idx+1)
+}
+
+// emptied is s without what was in it, and with its room. What is behind the end of a slice
+// stays in memory: a tag there can be a window's whole content, long closed.
+func emptied[E any](s []E) []E {
+	clear(s)
+	return s[:0]
+}
+
+// forget lets go of the tags of the last frame that the scratch space of Event has yet.
+func (q *Router) forget() {
+	clear(q.key.scratchFilter[:cap(q.key.scratchFilter)])
+	l := q.scratchFilters[:cap(q.scratchFilters)]
+	for i := range l {
+		l[i].tag = nil // its filter is used again
+	}
 }
 
 // Frame completes the current frame and starts a new with the
@@ -346,11 +362,12 @@ func (q *Router) Frame(frame *op.Ops) {
 			for _, ch := range q.changes[1:] {
 				remaining = append(remaining, ch.event)
 			}
-			q.changes = append(q.changes[:0], stateChange{state: q.changes[0].state})
+			state := q.changes[0].state
+			q.changes = append(emptied(q.changes), stateChange{state: state})
 		} else {
 			// Collapse state.
 			state := q.changes[n-1].state
-			q.changes = append(q.changes[:0], stateChange{state: state})
+			q.changes = append(emptied(q.changes), stateChange{state: state})
 		}
 	}
 	for _, rc := range q.transfers {
@@ -368,7 +385,8 @@ func (q *Router) Frame(frame *op.Ops) {
 		h.key.Reset()
 	}
 	q.key.filter, q.key.nextFilter = q.key.nextFilter, q.key.filter
-	q.key.nextFilter = q.key.nextFilter[:0]
+	q.key.nextFilter = emptied(q.key.nextFilter)
+	q.forget()
 	var ops *ops.Ops
 	if frame != nil {
 		ops = &frame.Internal

@@ -852,7 +852,7 @@ func (p *Page) tickFrames() (dirty bool, wait time.Duration, wantsFrame bool) {
 		}
 		x, y, _, h, ok := p.Rect(n)
 		seen := ok && y+h > -100 && y < p.viewportH+100
-		if !seen && now.Sub(f.ticked) < awayFrame && (f.page == nil || !f.page.hasPosted()) {
+		if !seen && now.Sub(f.ticked) < awayFrame && (f.page == nil || !f.page.hasPosted()) && !p.steered() {
 			wait = minWait(wait, awayFrame)
 			continue
 		}

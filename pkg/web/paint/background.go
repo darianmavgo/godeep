@@ -152,8 +152,22 @@ func (p painter) pictureIn(b *layout.Box, l *css.BGLayer, in [4]float64, origin 
 	if s, ok := l.Img.(interface{ Sized() bool }); ok {
 		shape = !s.Sized()
 	}
+	img := l.Img
+	if b.Style.Darkened {
+		in := p.room(b, l, origin)
+		w, h := in.w, in.h
+		if tw, th := bgSize(place, b.Style.FontSize, float64(size.X)/density, float64(size.Y)/density, w, h, shape); place.Once && place.OnceX {
+			w, h = min(w, tw), min(h, th)
+		}
+		if dim := darkens(b.Style, nil, img, w, h); dim != nil {
+			if s, ok := img.(*skia.SVG); ok {
+				img = s.NRGBA
+			}
+			img = dim(img)
+		}
+	}
 	p.tiled(b, place, p.room(b, l, origin), in, rad, float64(size.X)/density, float64(size.Y)/density, shape, func(dst *image.NRGBA, r image.Rectangle, _ float64) {
-		skia.DrawImageStyled(dst, r, l.Img, skia.Radii{}, false)
+		skia.DrawImageStyled(dst, r, img, skia.Radii{}, false)
 	})
 }
 
@@ -176,6 +190,9 @@ func (p painter) gradient(dst *image.NRGBA, g *css.Gradient, st *css.Style, r im
 		out := make([]skia.Stop, len(cs))
 		for i, c := range cs {
 			out[i] = skia.Stop{At: c.At, Color: c.Color}
+			if st.Darkened {
+				out[i].Color = css.Darken(c.Color, css.RoleBack, color.NRGBA{})
+			}
 		}
 		return out
 	}
