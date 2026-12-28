@@ -25,6 +25,7 @@ import (
 // and answered. The requests made with a context of WithWatch belong to it.
 type Watch struct {
 	Trace trace.Slot // the recording of the Performance panel
+	Of    string     // the id of the tab or worker, for who holds the requests of all
 
 	mu   sync.Mutex
 	next int
@@ -504,6 +505,14 @@ func WithDocument(ctx context.Context, id string) context.Context {
 // tab, or of the target that the Watch is of. page is the address of the document there.
 func WithFrame(ctx context.Context, id, page string) context.Context {
 	return context.WithValue(ctx, frameKey{}, frame{id: id, page: page})
+}
+
+type heldAsKey struct{}
+
+// WithHeldAs says that who holds the requests made with ctx finds them in id, not in the frame. It
+// is as in WithFrame.
+func WithHeldAs(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, heldAsKey{}, id)
 }
 
 type iconKey struct{}

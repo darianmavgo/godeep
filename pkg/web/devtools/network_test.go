@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -272,7 +273,7 @@ func TestNetworkPanel(t *testing.T) {
 		}
 	}
 	until("recording", func() bool {
-		return b.watched && strings.Contains(run(deepText), "Currently recording network activity")
+		return slices.ContainsFunc(f.Session.same(), func(s *Session) bool { n := s.lends.Load(); return n != nil && n.listens.Load() }) && strings.Contains(run(deepText), "Currently recording network activity")
 	})
 	b.Navigate(at + "/")
 	until("requests", func() bool {

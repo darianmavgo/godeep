@@ -1499,3 +1499,15 @@ func (in searchFor) in(text string) (any, error) {
 	}
 	return map[string]any{"result": found}, nil
 }
+
+// has is the last answer from address of which there is all, or nil.
+func (n *network) has(address string) *fetch.Response {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for _, r := range slices.Backward(n.kept) {
+		if at, _, _ := strings.Cut(r.sent.URL, "#"); at == address && r.whole && !r.gone && r.head != nil && r.head.Status < 300 {
+			return &fetch.Response{Header: r.head.Header, Body: r.body}
+		}
+	}
+	return nil
+}

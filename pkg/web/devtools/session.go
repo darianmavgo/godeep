@@ -329,8 +329,10 @@ type Session struct {
 	id      string
 	kids    atomic.Pointer[targets]
 	from    *Session                // that attached it; nil for the root
+	wraps   string                  // not "": its messages go inside of those of from, about this target
 	lends   atomic.Pointer[network] // the part for Network
 	resumed func()                  // of that one: see networkhanded.go
+	leaving atomic.Pointer[leaving] // see navhold.go; nil: nothing waits
 	resume  func(*Session)          // lets a target go on that waits for the client; may be nil
 	overlay *Overlay
 	// pausedFor is a string: what the page shows while the debugger holds it.
@@ -405,10 +407,11 @@ func NewSession(t Target, send func(message []byte)) *Session {
 	return s
 }
 
-// attach begins a session with t on the connection of s. It is nil if that is closed.
-func (s *Session) attach(t Target, id string, resume func(*Session)) *Session {
+// attach begins a session with t on the connection of s. It is nil if that is closed. For
+// wraps see Session.
+func (s *Session) attach(t Target, id string, resume func(*Session), wraps string) *Session {
 	r := s.root
-	c := &Session{target: t, parts: map[string]Part{}, root: r, id: id, resume: resume, from: s}
+	c := &Session{target: t, parts: map[string]Part{}, root: r, id: id, resume: resume, from: s, wraps: wraps}
 	r.mu.Lock()
 	if r.closed {
 		r.mu.Unlock()
@@ -435,6 +438,17 @@ func (s *Session) attach(t Target, id string, resume func(*Session)) *Session {
 	return c
 }
 
+// outer is the frame of the page that s is with, or is attached to a part of; empty if it is with
+// the browser.
+func (s *Session) outer() string {
+	for ; s != nil; s = s.from {
+		if _, sub := s.target.(inspected); !sub && s.whole() == nil {
+			return s.FrameID()
+		}
+	}
+	return ""
+}
+
 // hearsRun has the client told each time that the script of its worker has run. It comes
 // after the client has heard of s.
 func (s *Session) hearsRun() {
@@ -456,6 +470,11 @@ func (s *Session) hearsRun() {
 func (s *Session) begin() {
 	if b := s.browser(); b != nil { // the browser answers these also while a script holds the page
 		s.direct.Store(&Commands{"Target.createTarget": b.create(s), "Target.closeTarget": b.closes, "Target.loadTarget": b.loads})
+	}
+	if i, sub := s.target.(inspected); !sub && !s.tab && s.whole() == nil {
+		s.leaving.Store(newLeaving(s))
+	} else if sub && i.Early() {
+		s.leaving.Store(&leaving{s: s, stop: func() {}, on: true, worker: true})
 	}
 	s.target.Do(func(p *content.Page) {
 		s.page = p
@@ -577,6 +596,7 @@ func (s *Session) show(p *content.Page) {
 		s.letGo(math.MaxInt64)
 		s.resumes()
 	}
+	s.leaving.Load().shows(p)
 }
 
 func (s *Session) letGo(till int64) {
@@ -606,6 +626,7 @@ func (s *Session) Close() {
 	if detach != nil {
 		detach()
 	}
+	s.leaving.Load().close()
 	s.Resume()
 	if v, ok := s.target.(Visited); ok {
 		defer v.Left(s)
@@ -644,6 +665,10 @@ func (s *Session) Receive(message []byte) {
 		To     string          `json:"sessionId"`
 	}
 	if err := json.Unmarshal(message, &m); err != nil {
+		if json.Valid(message) {
+			s.write(map[string]any{"error": &Error{Code: invalidRequest, Message: "Message must be an object"}})
+			return
+		}
 		s.write(map[string]any{"error": &Error{Code: parseError, Message: "JSON: " + err.Error()}})
 		return
 	}
@@ -653,9 +678,7 @@ func (s *Session) Receive(message []byte) {
 	}
 	id := *m.ID
 	if m.To != "" && m.To != s.id {
-		s.mu.Lock()
-		to := s.others[m.To]
-		s.mu.Unlock()
+		to := s.reach(m.To)
 		if to == nil {
 			s.answer(id, nil, &Error{Code: noSession, Message: "Session with given id not found."})
 			return
@@ -671,8 +694,9 @@ func (s *Session) Receive(message []byte) {
 		s.do((*all)[m.Method], &Call{Session: s, Method: m.Method, Params: m.Params, id: id})
 		return
 	}
-	s.give(func(p *content.Page) {
-		if s.over {
+	var give func()
+	order := func(p *content.Page) {
+		if s.over || s.leaving.Load().keep(m.Method, give) { // one before it may have had the tab go
 			return
 		}
 		domain, name, _ := strings.Cut(m.Method, ".")
@@ -685,7 +709,13 @@ func (s *Session) Receive(message []byte) {
 			return
 		}
 		s.do(do, &Call{Session: s, Page: p, Method: m.Method, Params: m.Params, id: id})
-	}, hurried[m.Method])
+	}
+	give = func() { s.give(order, hurried[m.Method]) }
+	if s.leaving.Load().keep(m.Method, give) {
+		s.give(func(*content.Page) {}, false) // which finds out if the page is there already
+	} else {
+		give()
+	}
 }
 
 func (s *Session) do(command Command, c *Call) {
@@ -731,7 +761,7 @@ func (s *Session) Event(method string, params any) {
 }
 
 func (s *Session) write(m map[string]any) {
-	if s.id != "" {
+	if s.id != "" && s.wraps == "" {
 		m["sessionId"] = s.id
 	}
 	b, err := json.Marshal(m)
@@ -741,15 +771,49 @@ func (s *Session) write(m map[string]any) {
 			return
 		}
 		m = map[string]any{"id": m["id"], "error": &Error{Code: internalError, Message: "Internal error"}}
-		if s.id != "" {
+		if s.id != "" && s.wraps == "" {
 			m["sessionId"] = s.id
 		}
 		b, _ = json.Marshal(m)
 	}
 	r := s.root
+	if w := s.wrapped(); w != nil {
+		r.mu.Lock()
+		over := s.closed || w.closed || r.closed
+		r.mu.Unlock()
+		if !over {
+			w.from.Event("Target.receivedMessageFromTarget", map[string]any{"sessionId": w.id, "message": string(b), "targetId": w.wraps})
+		}
+		return
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if !s.closed && !r.closed {
 		r.send(b)
 	}
+}
+
+// wrapped is s, or the nearest of those that led to it, whose messages go inside of others';
+// nil if there is none.
+func (s *Session) wrapped() *Session {
+	for ; s != nil; s = s.from {
+		if s.wraps != "" {
+			return s
+		}
+	}
+	return nil
+}
+
+// reach is the session with an id that a message to s may name, or nil.
+func (s *Session) reach(id string) *Session {
+	if s != s.root && s.wraps == "" {
+		return nil
+	}
+	s.root.mu.Lock()
+	to := s.root.others[id]
+	s.root.mu.Unlock()
+	if to == nil || to.wrapped() != s.wrapped() {
+		return nil
+	}
+	return to
 }

@@ -86,7 +86,10 @@ func (s *Session) frame() frame {
 	i.Secure = fetch.SecureContext(i.URL)
 	f := s.frameOf(i)
 	if parent, name, ok := s.page.Seat(); ok {
-		f.Parent, f.Name = cmp.Or(parent, s.root.FrameID()), &name
+		if i, sub := s.target.(inspected); sub {
+			parent = cmp.Or(parent, i.Tab())
+		}
+		f.Parent, f.Name = cmp.Or(parent, s.outer()), &name
 		f.AdStatus["explanations"] = []any{}
 	}
 	if !s.page.Isolable() {
