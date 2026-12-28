@@ -802,3 +802,6 @@ func (iso *Isolate) installDate() {
 		return V{}, iso.typeError("Cannot convert object to primitive value")
 	}), value.Configurable)
 }
+
+// ISOString is what toISOString gives for v, a date that is valid.
+func ISOString(v V) string { return isoString(v.Obj().Data.(*value.JSDate).Ms) }

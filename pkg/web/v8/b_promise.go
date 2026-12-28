@@ -120,6 +120,10 @@ func (iso *Isolate) settle(p *value.JSPromise, state value.PromiseState, v V) {
 	}
 	if iso.trackRejects && state == value.PromiseRejected && !p.Handled {
 		iso.rejected = append(iso.rejected, p)
+		if e, ok := p.Waiter.(*ignition.JSException); iso.thrownFrom > 0 && !ok && !(v.Kind() == value.KindObject && traceOf(v.Obj()) != nil) {
+			e = &ignition.JSException{Val: v, Stack: &trace{sites: iso.capture(iso.thrownFrom, 0, nil), led: iso.LedHere()}}
+			p.Waiter = rejection{e}
+		}
 	}
 	l := p.Reactions
 	p.Reactions = nil
@@ -300,6 +304,24 @@ func (iso *Isolate) AttachPromiseHandlers(p V, onFulfilled, onRejected value.Nat
 	if iso.dbg != nil && onRejected != nil {
 		iso.waits(p.Obj().PromiseData(), promiseLink{caught: true})
 	}
+}
+
+// rejection is the Waiter of a promise that was rejected with a value that doesn't know
+// where it is from.
+type rejection struct{ at *ignition.JSException }
+
+// Rejection is what p was rejected with, and where if that is known.
+func Rejection(p *value.JSPromise) *ignition.JSException {
+	if p == nil {
+		return &ignition.JSException{}
+	}
+	switch w := p.Waiter.(type) {
+	case rejection:
+		return w.at
+	case *ignition.JSException:
+		return w
+	}
+	return &ignition.JSException{Val: p.Result}
 }
 
 // MessageOf is what p has been rejected for, if a script has thrown that while somebody

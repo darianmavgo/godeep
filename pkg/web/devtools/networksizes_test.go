@@ -139,6 +139,7 @@ func TestNetworkSizes(t *testing.T) {
 	o.s = NewSession(o.b, func(m []byte) { o.got = append(o.got, string(m)) })
 	o.b.shown = o.s.Shows
 	defer o.s.Close()
+	o.b.shown = o.s.Shows
 	got := ask(o, func() { o.do("Page.navigate", `{"url":"`+s.URL+`/"}`) })
 	if want := strings.ReplaceAll(string(b), "\r", ""); got != want {
 		t.Errorf("--- got\n%s--- in Chromium\n%s", got, want)

@@ -1,0 +1,35 @@
+{"drawsContent":true,"height":0,"layerId":"3","offsetX":0,"offsetY":0,"paintCount":0,"width":0}
+   why {"compositingReasons":[],"compositingReasonIds":[]}
+   snapshot {"code":-32000,"message":"Layer does not draw content"}
+{"backendNodeId":1,"drawsContent":false,"height":484,"layerId":"4","offsetX":0,"offsetY":0,"paintCount":0,"parentLayerId":"3","width":762}
+   node #document []
+   why {"compositingReasons":["Is a scrollable overflow element using accelerated scrolling."],"compositingReasonIds":["OverflowScrolling"]}
+   snapshot {"code":-32000,"message":"Layer does not draw content"}
+{"backendNodeId":1,"drawsContent":true,"height":484,"layerId":"5","offsetX":0,"offsetY":0,"paintCount":1,"parentLayerId":"3","width":762}
+   node #document []
+   why {"compositingReasons":["Is the document.rootScroller.","Is a scrollable overflow element using accelerated scrolling."],"compositingReasonIds":["RootScroller","OverflowScrolling"]}
+      {"method":"drawPaint","params":{"paint":{"blendMode":"Src","color":"#00000000","flags":"none","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"}}}
+      {"method":"drawRect","params":{"paint":{"blendMode":"Src","color":"#FFFFFFFF","flags":"AntiAlias","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"},"rect":{"bottom":484,"left":0,"right":762,"top":0}}}
+      {"method":"drawTextBlob","params":{"paint":{"color":"#FF000000","flags":"AntiAlias","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"},"x":8,"y":30}}
+      {"method":"drawRect","params":{"paint":{"color":"#FF9A9A9A","flags":"AntiAlias","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"},"rect":{"bottom":52,"left":58,"right":162,"top":50}}}
+      {"method":"drawRect","params":{"paint":{"color":"#FFEEEEEE","flags":"AntiAlias","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"},"rect":{"bottom":114,"left":58,"right":162,"top":112}}}
+      {"method":"drawPath","params":{"paint":{"color":"#FFEEEEEE","flags":"AntiAlias","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"},"path":{"bounds":{"bottom":114,"left":160,"right":162,"top":50},"convex":true,"fillType":"Winding","isRect":false,"pathPoints":[{"points":[{"x":160,"y":52}],"verb":"Move"},{"points":[{"x":160,"y":114}],"verb":"Line"},{"points":[{"x":162,"y":114}],"verb":"Line"},{"points":[{"x":162,"y":50}],"verb":"Line"}]}}}
+      {"method":"drawPath","params":{"paint":{"color":"#FF9A9A9A","flags":"AntiAlias","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"},"path":{"bounds":{"bottom":114,"left":58,"right":60,"top":50},"convex":true,"fillType":"Winding","isRect":false,"pathPoints":[{"points":[{"x":58,"y":50}],"verb":"Move"},{"points":[{"x":58,"y":114}],"verb":"Line"},{"points":[{"x":60,"y":112}],"verb":"Line"},{"points":[{"x":60,"y":50}],"verb":"Line"}]}}}
+      {"method":"save"}
+      {"method":"translate","params":{"dx":60,"dy":52}}
+      {"method":"clipRect","params":{"SkRegion::Op":"kIntersect_Op","rect":{"bottom":60,"left":0,"right":100,"top":0},"softClipEdgeStyle":true}}
+      {"method":"drawTextBlob","params":{"paint":{"color":"#FF000000","flags":"AntiAlias","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"},"x":8,"y":22}}
+      {"method":"drawTextBlob","params":{"paint":{"color":"#FF000000","flags":"AntiAlias","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"},"x":8,"y":56}}
+      {"method":"restore"}
+      {"method":"drawTextBlob","params":{"paint":{"color":"#FF000000","flags":"AntiAlias","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"},"x":162,"y":114}}
+      {"method":"drawTextBlob","params":{"paint":{"color":"#FF000000","flags":"AntiAlias","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"},"x":166.453125,"y":114}}
+{"anchorX":0,"anchorY":0,"anchorZ":0,"backendNodeId":12,"drawsContent":true,"height":40,"layerId":"2","offsetX":0,"offsetY":0,"paintCount":0,"parentLayerId":"3","transform":[1,0,0,0,0,1,0,0,0,0,1,0,8,74,0,1],"width":50}
+   node CANVAS [id c width 50 height 40]
+   why {"compositingReasons":["Is an accelerated canvas, or is a display list backed canvas that was promoted to a layer based on a performance heuristic."],"compositingReasonIds":["Canvas"]}
+   snapshot {"code":-32000,"message":"Layer does not produce picture"}
+{"anchorX":0,"anchorY":0,"anchorZ":0,"drawsContent":true,"height":60,"layerId":"6","offsetX":0,"offsetY":0,"paintCount":0,"parentLayerId":"3","transform":[1,0,0,0,0,1,0,0,0,0,1,0,145,52,0,1],"width":15}
+   why {"compositingReasons":["Is an accelerated scrollbar."],"compositingReasonIds":["Scrollbar"]}
+   snapshot {"code":-32000,"message":"Layer does not produce picture"}
+{"drawsContent":false,"height":484,"layerId":"1","offsetX":0,"offsetY":0,"paintCount":0,"parentLayerId":"3","width":762}
+   why {"compositingReasons":["Is for the visual viewport."],"compositingReasonIds":["Viewport"]}
+   snapshot {"code":-32000,"message":"Layer does not draw content"}

@@ -88,7 +88,7 @@ func (p *Page) idbCall(a []any) (any, error) {
 			return nil, fmt.Errorf("SecurityError:access to the Indexed Database API is denied in this context.")
 		}
 		if p.broadcast != nil && p.storageKey() != "" {
-			p.broadcast.sites.use(p.storageKey())
+			p.broadcast.sites.use(p.placeKey())
 		}
 	}
 	// A page that is only being loaded waits for the answers.
@@ -124,11 +124,11 @@ func (p *Page) idbCall(a []any) (any, error) {
 	case "open":
 		waits = true
 		rt.Begin()
-		return h.Open(p.storageKey(), str(1), uint64(max(0, toFloatAny(a[2]))), p, tell), nil
+		return h.Open(p.placeKey(), str(1), uint64(max(0, toFloatAny(a[2]))), p, tell), nil
 	case "delete":
 		waits = true
 		rt.Begin()
-		return h.Delete(p.storageKey(), str(1), p, tell), nil
+		return h.Delete(p.placeKey(), str(1), p, tell), nil
 	case "opened":
 		h.Opened(num(1))
 	case "heard":
@@ -136,7 +136,7 @@ func (p *Page) idbCall(a []any) (any, error) {
 	case "close":
 		h.Close(num(1))
 	case "list":
-		m, err := h.List(p.storageKey())
+		m, err := h.List(p.placeKey())
 		if err != nil {
 			return nil, fmt.Errorf("UnknownError:%w", err)
 		}

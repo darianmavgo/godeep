@@ -232,8 +232,9 @@ func early(c *Compound) *Compound {
 
 // eachRoot gives try the elements from n up that are roots of the innermost of
 // scopes and have n in their scope, with the way to them, until it takes one. scope is what
-// a rule in no @scope is matched in, and so is one for all of a shadow tree.
-func eachRoot(scopes []*scoping, n, scope *dom.Node, try func(root *dom.Node, far int) bool) bool {
+// a rule in no @scope is matched in, and so is one for all of a shadow tree. in is where
+// the rules are used.
+func eachRoot(scopes []*scoping, in places, n, scope *dom.Node, try func(root *dom.Node, far int) bool) bool {
 	if len(scopes) == 0 {
 		return try(scope, 0)
 	}
@@ -243,11 +244,11 @@ func eachRoot(scopes []*scoping, n, scope *dom.Node, try func(root *dom.Node, fa
 	}
 	far := 0
 	for r := n; r != nil && r.Type == dom.TypeElement; r = r.Parent {
-		if sc.implicit && r != sc.root {
+		if sc.implicit && in.of(r) != sc.root {
 			far++
 			continue
 		}
-		if eachRoot(scopes[:len(scopes)-1], r, scope, func(out *dom.Node, _ int) bool {
+		if eachRoot(scopes[:len(scopes)-1], in, r, scope, func(out *dom.Node, _ int) bool {
 			if !sc.implicit && !MatchAnyScope(sc.roots, r, out) {
 				return false
 			}
@@ -302,7 +303,7 @@ func (r *Rule) Matches(n *dom.Node) bool {
 // matches is Matches in scope. near says how close the root of its @scope is:
 // of rules that are as specific the one with the closest wins.
 func (r *Rule) matches(n, scope *dom.Node) (near uint16, ok bool) {
-	return r.matchesIn(nil, n, scope)
+	return r.matchesIn(nil, nil, n, scope)
 }
 
 // scopeRoots are the roots that one element has in each @scope, found when the
@@ -314,8 +315,30 @@ type scopeRoot struct {
 	far int
 }
 
-// matchesIn is matches with what is known of the roots of n, or nil.
-func (r *Rule) matchesIn(known scopeRoots, n, scope *dom.Node) (near uint16, ok bool) {
+// places are the elements of a tree that stand for those of another, which the @scope rules
+// without a root were made for.
+type places map[*dom.Node]*dom.Node
+
+func placesOf(here, there []*dom.Node) places {
+	if slices.Equal(here, there) {
+		return nil
+	}
+	m := places{}
+	for i, n := range here {
+		m[n] = there[i]
+	}
+	return m
+}
+
+func (p places) of(n *dom.Node) *dom.Node {
+	if at := p[n]; at != nil {
+		return at
+	}
+	return n
+}
+
+// matchesIn is matches in a tree with what is known of the roots of n, or nil.
+func (r *Rule) matchesIn(known scopeRoots, in places, n, scope *dom.Node) (near uint16, ok bool) {
 	last := len(r.Sel.Parts) - 1
 	if last < 0 {
 		return 0, false
@@ -331,17 +354,17 @@ func (r *Rule) matchesIn(known scopeRoots, n, scope *dom.Node) (near uint16, ok 
 		return matchFrom(&r.Sel, last, n, root)
 	}
 	if known == nil {
-		ok = eachRoot(r.scopes, n, scope, try)
+		ok = eachRoot(r.scopes, in, n, scope, try)
 		return near, ok
 	}
-	in := r.scopes[len(r.scopes)-1] // which is in the same others for each rule
-	roots, ok := known[in]
+	inner := r.scopes[len(r.scopes)-1] // which is in the same others for each rule
+	roots, ok := known[inner]
 	if !ok {
-		eachRoot(r.scopes, n, scope, func(root *dom.Node, far int) bool {
+		eachRoot(r.scopes, in, n, scope, func(root *dom.Node, far int) bool {
 			roots = append(roots, scopeRoot{root, far})
 			return false
 		})
-		known[in] = roots
+		known[inner] = roots
 	}
 	for _, root := range roots {
 		if try(root.at, root.far) {

@@ -957,6 +957,8 @@ func (d *DOM) call(a []any) (res any, err error) {
 		frag := &dom.Node{Type: dom.TypeFragment, Owner: d.owner(n.Document()), ShadowHost: n}
 		if arg(2) == true {
 			frag.Attr = map[string]string{"made": toStr(arg(1)), "clonable": ""}
+		} else if arg(1) == "closed" { // only the tools ask for this
+			frag.SetAttr("made", "closed")
 		}
 		frag.SetAttr("is", toStr(arg(1)))
 		if arg(4) == true {

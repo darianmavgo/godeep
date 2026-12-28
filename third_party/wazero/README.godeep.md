@@ -18,6 +18,8 @@ of a loop go through Go, and starts a goroutine for each call. godeep's way:
 | `call_engine.go` | Go then asks the context itself (`ctx.Err()`), on the goroutine of the call. A module that was stopped stays open, as in V8 |
 | `wazevoapi/offsetdata.go`, `module_engine.go` | The place of that number and its first value |
 | `experimental/memory.go` `WithSharedMemory`, `Waits`, `SharedMemory`; `internal/wasm/memory.go`, `store.go` | Workers of a page have a runtime each and share one memory. Scripts change its bytes and wait at its addresses too (`pkg/web/v8/wasmshare.go`), and a wait ends with its call's context |
+| `experimental/frames.go`, `internal/expctxkeys/places.go`, `frames.go` of both engines, `internal/wasm` `Module.Places`, `runtime.go`, `interpreter/compiler.go`, `interpreter.go`, `wazevo/engine.go`, `call_engine.go` | A module compiled with `experimental.WithPlaces` keeps the place in the file of each instruction that calls or traps, and `experimental.Walker` tells which functions of modules are running in a call, or were when it trapped. The stacks of errors and the developer tools show them (`pkg/web/v8/wasmscript.go`) |
+| `internal/wasm/store.go` `hidden` | What a module doesn't export has a name too (`\0#3`), for the developer tools (`wasmbin.HiddenName`) |
 | `internal/platform/time.go`, `crypto.go`, `internal/sys/sys.go` | Programs that are given no clock or source of random numbers have the real ones, not made-up values |
 
 Cost in eight WebAssembly programs of JetStream 3: between 4% less and 6% more time on an Intel or AMD

@@ -187,6 +187,8 @@ type callEngine struct {
 
 	// fuel is how many turns of loops and calls go by before the context is asked (godeep).
 	fuel int64
+
+	trapped []experimental.Frame // of the last call (godeep)
 }
 
 // matchCatchClause checks whether a single catch clause matches the given exception.
@@ -810,6 +812,7 @@ func (ce *callEngine) recoverOnCall(ctx context.Context, m *wasm.ModuleInstance,
 		v = wasmruntime.ErrRuntimeUncaughtException
 	}
 
+	ce.trapped = ce.Frames()
 	builder := wasmdebug.NewErrorBuilder()
 	frameCount := len(ce.frames)
 	functionListeners := make([]functionListenerInvocation, 0, 16)

@@ -53,14 +53,16 @@ func newBreaks(s *Session) Part {
 	b := s.breaker()
 	return Part{
 		Commands: Commands{
-			"setDOMBreakpoint":              b.node(true),
-			"removeDOMBreakpoint":           b.node(false),
-			"setEventListenerBreakpoint":    b.event(true),
-			"removeEventListenerBreakpoint": b.event(false),
-			"setXHRBreakpoint":              b.request(true),
-			"removeXHRBreakpoint":           b.request(false),
-			"setBreakOnCSPViolation":        b.violation,
-			"getEventListeners":             b.listeners,
+			"setDOMBreakpoint":                b.node(true),
+			"removeDOMBreakpoint":             b.node(false),
+			"setEventListenerBreakpoint":      b.event(true),
+			"removeEventListenerBreakpoint":   b.event(false),
+			"setXHRBreakpoint":                b.request(true),
+			"removeXHRBreakpoint":             b.request(false),
+			"setBreakOnCSPViolation":          b.violation,
+			"getEventListeners":               b.listeners,
+			"setInstrumentationBreakpoint":    b.place(true),
+			"removeInstrumentationBreakpoint": b.place(false),
 		},
 		Page: func(*content.Page) {
 			clear(b.nodes)
