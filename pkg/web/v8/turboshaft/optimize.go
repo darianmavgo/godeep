@@ -224,7 +224,7 @@ func clobbers(op maglev.Op) bool {
 		maglev.OpEnterTry, maglev.OpLeaveTry,
 		maglev.OpPushEnv, maglev.OpPopEnv, maglev.OpCopyEnv,
 		maglev.OpBranchIfTrue, maglev.OpBranchIfNullish, maglev.OpBranchIfUndefined, maglev.OpJump, maglev.OpJumpLoop,
-		maglev.OpReturn, maglev.OpThrow, maglev.OpExit, maglev.OpBail, maglev.OpLoadSlot, maglev.OpStoreSlot, maglev.OpLoadBySymbol, maglev.OpLoadLength, maglev.OpLoadElement:
+		maglev.OpReturn, maglev.OpThrow, maglev.OpExit, maglev.OpBail, maglev.OpLoadSlot, maglev.OpStoreSlot, maglev.OpLoadBySymbol, maglev.OpLoadLength, maglev.OpLoadGetter, maglev.OpLoadElement:
 		return false
 	}
 	return true
@@ -948,7 +948,7 @@ func runLICM(g *Graph) {
 				continue
 			}
 			switch n.Op {
-			case maglev.OpCheckMaps, maglev.OpCheckFunction, maglev.OpLoadSlot, maglev.OpLoadBySymbol, maglev.OpLoadLength:
+			case maglev.OpCheckMaps, maglev.OpCheckFunction, maglev.OpLoadSlot, maglev.OpLoadBySymbol, maglev.OpLoadLength, maglev.OpLoadGetter:
 			default:
 				effects = effects || !isPureOp(n.Op) && !isGVNEligible(n.Op)
 			}

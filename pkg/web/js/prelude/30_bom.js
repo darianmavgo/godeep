@@ -923,7 +923,7 @@
     if (t - leadsSince > 10000) { leadsSince = t; leads = 1; leadsTold = false; return true; }
     if (!leadsTold) {
       leadsTold = true;
-      g.console.warn("Throttling navigation to prevent the browser from hanging. See https://crbug.com/1038223. Command line switch --disable-ipc-flooding-protection can be used to bypass the protection");
+      _int.__warn("Throttling navigation to prevent the browser from hanging. See https://crbug.com/1038223. Command line switch --disable-ipc-flooding-protection can be used to bypass the protection");
     }
     return false;
   }

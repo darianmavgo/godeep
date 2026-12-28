@@ -150,14 +150,16 @@ func (iso *Isolate) capture(limit, drop int, skip *value.Function) []callSite {
 		if of.hiddenFrame(c.Fn) || w.helps() {
 			continue
 		}
-		if in, ok := of.wasmSites(c); ok {
+		if in, ok := of.wasmSites(c); ok || len(in) > 0 {
 			for i := range in {
 				if in[i].of = nil; of != iso {
 					in[i].of = of
 				}
 			}
 			l = append(l, in[:min(len(in), limit-len(l))]...)
-			continue
+			if ok || len(l) == limit {
+				continue
+			}
 		}
 		l = append(l, w.site(iso))
 

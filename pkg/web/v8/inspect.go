@@ -102,6 +102,9 @@ func (in *Inspector) ClassName(v V) string {
 		}
 		return "Object"
 	}
+	if s, ok := o.Data.(wasmNames); ok {
+		return string(s)
+	}
 	if h, ok := o.Data.(*Hidden); ok && (h.Kind == "scopeList" || h.Kind == "privateMethodList") {
 		return "Array"
 	}
@@ -450,6 +453,11 @@ func (in *Inspector) Text(ctx Ctx, v V) string {
 
 // FunctionText is what toString says of f.
 func (in *Inspector) FunctionText(f *value.Function) string {
+	if in.wasm != nil && in.wasm.byFn[f] != nil {
+		if x, i := in.wasm.owner(in.wasm.byFn[f]); x != nil {
+			return "function " + x.src.Wasm.Inspect().Func(i) + "() { [native code] }"
+		}
+	}
 	if f.Builtin {
 		return in.builtinSource(f)
 	}
@@ -519,7 +527,7 @@ func (in *Inspector) Properties(ctx Ctx, v V, of PropertiesOf) ([]Property, erro
 				continue
 			}
 			_, index := value.ParseIndex(k)
-			if index && of.NotIndexed {
+			if _, named := o.Data.(wasmNames); index && (of.NotIndexed || named) {
 				continue
 			}
 			seen[k] = true
@@ -813,6 +821,10 @@ func (in *Inspector) Inside(ctx Ctx, v V) (l []Inner) {
 	case *wasmInstance:
 		if d.live != nil {
 			in.wasmParts(d.live, func(name string, v V) { add(strings.ToUpper(name[:1])+name[1:], v) })
+		}
+	case *wasmTable:
+		if a, ok := in.wasmEntries(d); ok {
+			add("Entries", a)
 		}
 	case *wasmModule:
 		add("Exports", d.exportList(in.Isolate))
@@ -1203,14 +1215,16 @@ func (iso *Isolate) captureRunning(most int) (l []callSite) {
 		if w.c.Fn == nil {
 			continue
 		}
-		if in, ok := w.iso.wasmSites(w.c); ok {
+		if in, ok := w.iso.wasmSites(w.c); ok || len(in) > 0 {
 			for i := range in {
 				if w.iso != iso {
 					in[i].of = w.iso
 				}
 			}
 			l = append(l, in[:min(len(in), most-len(l))]...)
-			continue
+			if ok || len(l) == most {
+				continue
+			}
 		}
 		if w.c.Fn.Bytecode == nil || w.iso.hiddenFrame(w.c.Fn) {
 			continue

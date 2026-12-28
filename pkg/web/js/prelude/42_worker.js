@@ -657,11 +657,11 @@
     const m = sent(what, message, given, false);
     if (to !== "*" && to !== "/" && to !== g.location.origin) return;
     const origin = g.location.origin;
-    const id = numberOf();
+    const id = numberOf(), led = _int.__sends("postMessage");
     if (rec !== null) rec("asked", "SchedulePostMessage", "traceId", id);
     task(() => {
       if (rec !== null) rec("begin", "HandlePostMessage", "traceId", id);
-      try { _int.__dispatchTo(g, eventOf(m, { origin, source: g })); } finally { if (rec !== null) rec("end"); }
+      try { _int.__comes(led, () => _int.__dispatchTo(g, eventOf(m, { origin, source: g }))); } finally { if (rec !== null) rec("end"); }
     });
   });
 

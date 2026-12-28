@@ -47,6 +47,9 @@ func DefaultTierConfig() TierConfig {
 // Maglev -> Turboshaft, by the number of calls and loop iterations.
 func (iso *Isolate) callJS(ctx context.Context, fn *value.Function, this V, args []V, newTarget V) (V, error) {
 	if ba := fn.Bytecode.(*ignition.BytecodeArray); ba.Guarded {
+		if k := iso.checks; k != nil && !k.host && newTarget.Kind() != value.KindUndefined {
+			return V{}, k.refuse() // before its arguments are looked at
+		}
 		if s := iso.signature(fn, this); s != nil {
 			return iso.callGuarded(ctx, s, fn, this, args, newTarget)
 		}

@@ -8,6 +8,7 @@ import (
 	"godeep/pkg/web/v8/ast"
 	"godeep/pkg/web/v8/ignition"
 	"godeep/pkg/web/v8/value"
+	"godeep/pkg/web/v8/wasmbin"
 )
 
 // The debugger's part of the engine, after V8's src/debug/debug.cc: the names of its
@@ -120,6 +121,7 @@ type Debugger struct {
 	iso     *Isolate
 	cfg     TierConfig
 	careful bool
+	guarded bool // asked is for the next stack check of a module's function
 	scripts map[*Script]*debugScript
 	natives map[*value.Function]*stopped
 	inside  int // the debugger runs something itself
@@ -137,6 +139,9 @@ type Debugger struct {
 	lastPC       int
 	toReturn     bool
 	muted        *ignition.DebugInfo
+	mutedWasm    *wasmPlace
+	stepWasm     *wasmStop // the call that a step goes on in
+	floodedWasm  []*wasmCopy
 	mutedAt      int
 	ignoreInto   *value.Function
 	nextCall     bool
@@ -176,10 +181,17 @@ func (d *Debugger) Close() {
 	for ba := range d.stops() {
 		ba.Restore()
 	}
+	l := d.scripts
 	d.scripts = nil
 	d.offNative(0)
 	if d.iso.dbg == d {
 		d.iso.dbg, d.iso.cfg = nil, d.cfg
+		for s := range l {
+			if s.Wasm != nil {
+				d.resetWasm(s)
+			}
+		}
+		d.tuneWasm()
 		d.iso.listen()
 		d.iso.tellChains()
 	}
@@ -222,6 +234,7 @@ func (iso *Isolate) stepsTo(home *Isolate) func() {
 
 // Tune has functions optimized or not, as is needed now.
 func (d *Debugger) Tune() {
+	defer d.tuneWasm()
 	on := d.Caught || d.Uncaught || d.step != StepNone || d.nextCall || d.awaitedRuns || d.asked || d.suspended != nil || d.at != nil
 	if !on && !d.Off {
 		for _, s := range d.scripts {
@@ -290,10 +303,13 @@ func codeOf(c *ignition.CallInfo) *ignition.BytecodeArray {
 }
 
 // count is how many functions of scripts run (CurrentFrameCount).
-func count(c *ignition.CallInfo) (n int) {
+func (d *Debugger) count(c *ignition.CallInfo) (n int) {
 	for ; c != nil; c = c.Up {
 		if codeOf(c) != nil {
 			n++
+		} else if d.iso.wasm != nil {
+			l, _ := d.iso.wasmSites(c)
+			n += len(l)
 		}
 	}
 	return n
@@ -325,6 +341,9 @@ func (d *Debugger) ForgetIgnored() {
 }
 
 func placeAt(s *Script, at int) Spot {
+	if s.Wasm != nil {
+		return Spot{Column: at}
+	}
 	line, col := s.Own(max(0, min(at, len(s.Text))))
 	return Spot{line - 1, col - 1}
 }
@@ -460,6 +479,9 @@ func closest(top, i *ignition.DebugInfo, at int) *ignition.DebugInfo {
 // SetBreakpoint sets one at p, or at the next place that can have one. It is nil if
 // there is none.
 func (d *Debugger) SetBreakpoint(s *Script, p Spot, condition string) *Breakpoint {
+	if s.Wasm != nil {
+		return d.setWasm(s, p.Column, condition)
+	}
 	at, ok := offsetOf(s, p, false)
 	i := d.tree(s)
 	if !ok || i == nil {
@@ -471,6 +493,11 @@ func (d *Debugger) SetBreakpoint(s *Script, p Spot, condition string) *Breakpoin
 
 // SetFunctionBreakpoint sets one where fn begins.
 func (d *Debugger) SetFunctionBreakpoint(fn *value.Function, condition string) *Breakpoint {
+	if w := d.iso.wasm; w != nil && w.byFn[fn] != nil {
+		if x, i := w.lives[w.byFn[fn].id.module], int(w.byFn[fn].id.index); x != nil && i >= x.src.Wasm.Imported(wasmbin.Func) {
+			return d.setWasm(x.src, x.src.Wasm.Inspect().Bodies[i-x.src.Wasm.Imported(wasmbin.Func)].From, condition)
+		}
+	}
 	if foreign(fn) {
 		return d.onNative(fn, condition)
 	}
@@ -503,6 +530,9 @@ func (d *Debugger) set(s *Script, i *ignition.DebugInfo, at int, condition strin
 
 // SetFirst sets one that On.Begins is told of, before the script s does anything.
 func (d *Debugger) SetFirst(s *Script) *Breakpoint {
+	if s.Wasm != nil {
+		return d.addWasm(s, &Breakpoint{first: true})
+	}
 	i := d.tree(s)
 	if i == nil || len(settable(i)) == 0 {
 		return nil
@@ -525,6 +555,10 @@ func (d *Debugger) RemoveBreakpoint(id int) {
 		}
 		b := x.breaks[n]
 		x.breaks = slices.Delete(x.breaks, n, n+1)
+		if b.Script.Wasm != nil {
+			d.resetWasm(b.Script)
+			continue
+		}
 		for ba, f := range x.found {
 			if f == b.in && ba.Stops && !slices.Contains(d.flooded, ba) {
 				for _, pc := range b.pcs {
@@ -636,6 +670,7 @@ func (d *Debugger) enter1(ba *ignition.BytecodeArray) bool {
 func (d *Debugger) resumed(c *ignition.CallInfo) {
 	if d.suspended == c && d.inside == 0 {
 		d.step, d.suspended = StepInto, nil
+		d.tuneWasm()
 	}
 }
 
@@ -660,6 +695,7 @@ func (d *Debugger) flood(ba *ignition.BytecodeArray, returns bool) {
 }
 
 func (d *Debugger) clearFlood() {
+	d.clearWasm()
 	l := d.flooded
 	d.flooded = nil
 	for _, ba := range l {
@@ -674,8 +710,9 @@ func (d *Debugger) clearFlood() {
 
 func (d *Debugger) clearStepping() {
 	d.clearFlood()
-	d.muted, d.enters = nil, false
+	d.muted, d.mutedWasm, d.enters = nil, nil, false
 	d.step, d.lastStmt, d.lastPC, d.ignoreInto = StepNone, -1, -1, nil
+	d.guarded = false
 	d.toReturn, d.lastCount, d.target, d.nextCall, d.asked = false, -1, -1, false, false
 }
 
@@ -744,7 +781,7 @@ func (iso *Isolate) Stopped(ctx Ctx, c *ignition.CallInfo, statement bool) error
 	if b == nil {
 		return nil
 	}
-	d.muted = nil
+	d.muted, d.mutedWasm = nil, nil
 	var hit []int
 	has, pause := false, false
 	if !d.Off {
@@ -756,7 +793,11 @@ func (iso *Isolate) Stopped(ctx Ctx, c *ignition.CallInfo, statement bool) error
 				if d.On.Begins == nil {
 					continue
 				}
-				switch d.halt(c, func() After { return d.On.Begins(ctx, x.ID) }) {
+				after := d.halt(c, func() After { return d.On.Begins(ctx, x.ID) })
+				if d.restart != nil && iso.dbg == d {
+					return d.restarts()
+				}
+				switch after {
 				case AfterNone:
 					return iso.Check(ctx)
 				case AfterPause:
@@ -800,7 +841,7 @@ func (iso *Isolate) Stopped(ctx Ctx, c *ignition.CallInfo, statement bool) error
 		d.prepare(c, s)
 		return nil
 	}
-	step, enters, n := d.step, d.enters, count(c)
+	step, enters, n := d.step, d.enters, d.count(c)
 	if d.toReturn {
 		if n > d.target {
 			return nil
@@ -866,7 +907,15 @@ func (d *Debugger) holds(ctx Ctx, c *ignition.CallInfo, condition string) bool {
 	d.at = c // for the place that an error gets
 	d.inside++
 	defer func() { d.at = was; d.inside-- }()
-	v, err := d.frame(c).Eval(ctx, condition, nil)
+	var f *DebugFrame
+	if codeOf(c) != nil {
+		f = d.frame(c)
+	} else if l := d.Frames(); len(l) > 0 { // of a module
+		f = l[0]
+	} else {
+		return false
+	}
+	v, err := f.Eval(ctx, condition, nil)
 	if err != nil && d.On.Refused != nil && d.iso.Check(ctx) == nil {
 		d.On.Refused(err)
 	}
@@ -963,24 +1012,32 @@ func (d *Debugger) pause(ctx Ctx, c *ignition.CallInfo, p *Pause, last Step) err
 	if d.next = StepNone; next != StepNone {
 		d.prepare(c, next)
 	}
-	if r := d.restart; r != nil {
-		d.restart = nil
-		d.clearStepping()
-		if next == StepInto || next == StepNone {
-			d.step = StepInto
-			d.flood(codeOf(r), false)
-		}
-		d.Tune()
-		return &ignition.Restart{Call: r}
+	if d.restart != nil {
+		return d.restarts()
 	}
 	d.Tune()
 	return d.iso.Check(ctx)
 }
 
+// restarts has the function run again that Again has named, and stop where it begins.
+func (d *Debugger) restarts() error {
+	r := d.restart
+	d.restart, d.next = nil, StepNone
+	d.clearStepping()
+	d.step = StepInto
+	d.flood(codeOf(r), false)
+	d.Tune()
+	return &ignition.Restart{Call: r}
+}
+
 // prepare is PrepareStep for the function that has stopped.
 func (d *Debugger) prepare(c *ignition.CallInfo, step Step) {
+	if codeOf(c) == nil {
+		d.prepareWasm(c, step)
+		return
+	}
 	d.step = step
-	n := count(c)
+	n := d.count(c)
 	ba := codeOf(c)
 	i := d.info(ba)
 	b := i.At(c.PC)
@@ -1020,26 +1077,7 @@ func (d *Debugger) prepare(c *ignition.CallInfo, step Step) {
 				break
 			}
 		}
-		w := walk{d.iso, c, d.iso.came}
-		for w.up(); w.c != nil; w.up() {
-			y, of := codeOf(w.c), w.iso.dbg
-			if y == nil || of == nil {
-				continue
-			}
-			if _, _, plain := w.c.Frame(); !plain || of.ignored(y) {
-				continue
-			}
-			if of != d { // the step goes on in the page that has called this one's scripts
-				step := d.step
-				d.clearStepping()
-				of.clearStepping()
-				of.step = step
-			}
-			of.flood(y, false)
-			of.target = count(w.c)
-			of.Tune()
-			break
-		}
+		d.stepOut(c)
 	case StepOver:
 		d.target = n
 		d.flood(ba, false)
@@ -1047,6 +1085,37 @@ func (d *Debugger) prepare(c *ignition.CallInfo, step Step) {
 		d.flood(ba, false)
 	}
 	d.Tune()
+}
+
+// stepOut has a step stop in what has called c.
+func (d *Debugger) stepOut(c *ignition.CallInfo) {
+	w := walk{d.iso, c, d.iso.came}
+	for w.up(); w.c != nil; w.up() {
+		y, of := codeOf(w.c), w.iso.dbg
+		if of == nil {
+			continue
+		}
+		if y == nil {
+			if of == d && d.outTo(d.wasmStops(w.c)) {
+				d.target = d.count(w.c)
+				return
+			}
+			continue
+		}
+		if _, _, plain := w.c.Frame(); !plain || of.ignored(y) {
+			continue
+		}
+		if of != d { // the step goes on in the page that has called this one's scripts
+			step := d.step
+			d.clearStepping()
+			of.clearStepping()
+			of.step = step
+		}
+		of.flood(y, false)
+		of.target = of.count(w.c)
+		of.Tune()
+		return
+	}
 }
 
 // The kinds of Isolate::CatchType.
@@ -1281,10 +1350,11 @@ func (d *Debugger) onThrow(c *ignition.CallInfo) {
 		d.toReturn = false
 		d.target--
 	}
-	n, found := count(c), false
+	n, found := d.count(c), false
 	for x := c; x != nil; x = x.Up {
 		ba := codeOf(x)
 		if ba == nil {
+			n -= d.count(x) - d.count(x.Up)
 			continue
 		}
 		if found = found || x.Handled(); found && d.isTarget(n, ba) && !d.ignored(ba) {
