@@ -9,6 +9,7 @@ import (
 	"os"
 	"runtime/metrics"
 	"slices"
+	"sync"
 	"sync/atomic"
 
 	"godeep/pkg/web/content"
@@ -18,8 +19,8 @@ import (
 // The browser as a whole as a target: a client with a session for it finds all tabs and
 // workers, opens and closes tabs, attaches to them, on its own or by itself as they come, and
 // lends permissions (content/browser/devtools/browser_devtools_agent_host.cc and
-// protocol/target_handler.cc and browser_handler.cc in Chromium). Nothing listens for such
-// clients: only a program with the browser in it can begin a session.
+// protocol/target_handler.cc and browser_handler.cc in Chromium). Package attach has
+// what listens for such clients, if the browser is started so.
 
 // Host is what has the tabs.
 type Host interface {
@@ -37,9 +38,10 @@ type Host interface {
 
 // Profile is what Chromium calls a browser context.
 type Profile struct {
-	Windows *content.Windows
+	Windows WindowList
 	Bus     *content.BroadcastBus
 	Fetcher *fetch.Fetcher
+	persons bool // see AddProfile
 }
 
 // TabWish is what a client wants of a new tab.
@@ -47,6 +49,7 @@ type TabWish struct {
 	URL           string
 	Width, Height int  // of the page; 0: as always
 	Background    bool // not to the front
+	NewWindow     bool // in a window of its own
 	Hidden        bool // not shown anywhere, and its page takes itself for visible
 }
 
@@ -59,6 +62,9 @@ type Browser struct {
 	hidden   map[string]bool // tabs that nobody sees
 	exposed  map[string]bool // tabs whose page has a client: see expose
 	gpc      *bool           // Global Privacy Control as a client wants it, or nil
+
+	holdMu  sync.Mutex
+	holding []*paused // who holds the requests of all tabs
 }
 
 // Whole is a Target whose client may ask what the browser is asked for: its Browser may be nil.
@@ -97,7 +103,7 @@ func (s *Session) whole() *Browser {
 }
 
 // ofBrowser are the domains that a session with the browser has.
-var ofBrowser = []string{"Browser", "IO", "Security", "SystemInfo", "Target"}
+var ofBrowser = []string{"Browser", "Fetch", "IO", "Security", "SystemInfo", "Target"}
 
 func (b *Browser) profile(id string) *Profile {
 	if id == "" {
@@ -135,6 +141,7 @@ type wholeTargets struct {
 	discover []filterEntry // nil: off
 	holds    atomic.Bool   // new pages or tabs wait
 	waits    bool
+	nested   bool            // the session that begins now has its messages inside of others
 	told     map[string]bool // by targetCreated
 	with     []*linked
 	workers  []*staff
@@ -164,13 +171,20 @@ func newWholeTargets(s *Session, b *Browser) Part {
 		t.watch(p)
 	}
 	return Part{Close: t.close, Commands: Commands{
-		"setAutoAttach":          t.setAutoAttach,
-		"setDiscoverTargets":     t.setDiscover,
-		"getTargets":             t.all,
-		"getTargetInfo":          t.info,
-		"attachToTarget":         t.attachTo,
-		"attachToBrowserTarget":  t.attachToBrowser,
-		"detachFromTarget":       t.detachFrom,
+		"setAutoAttach":         t.setAutoAttach,
+		"setDiscoverTargets":    t.setDiscover,
+		"getTargets":            t.all,
+		"getTargetInfo":         t.info,
+		"attachToTarget":        t.attachTo,
+		"attachToBrowserTarget": t.attachToBrowser,
+		"detachFromTarget":      t.detachFrom,
+		"sendMessageToTarget": func(c *Call) (any, error) {
+			return passOn(c, func(yield func(string, *Session)) {
+				for _, j := range t.with {
+					yield(j.target, j.Session)
+				}
+			})
+		},
 		"activateTarget":         t.activate,
 		"createTarget":           b.create(s),
 		"closeTarget":            b.closes,
@@ -222,13 +236,17 @@ func (t *wholeTargets) watch(p *Profile) {
 		},
 		Changed: func(i *content.Inspected) { do(func() { t.tell("targetInfoChanged", i.ID()) }) },
 		Went: func(i *content.Inspected) {
-			do(func() {
-				t.workers = slices.DeleteFunc(t.workers, func(w *staff) bool { return w.Inspected == i })
-				t.went(i.ID())
-			})
+			do(func() { t.left(i) })
 		},
 	})
-	t.stops[p] = func() { first(); second() }
+	part := func(i *content.Inspected) { t.b.host.Do(func() { t.parts(&staff{i, p}) }) }
+	third := p.Bus.WatchParts(&content.Watcher{
+		Came:    func(i *content.Inspected, _ bool) bool { part(i); return true },
+		Comes:   part,
+		Changed: part,
+		Went:    func(i *content.Inspected) { do(func() { t.left(i) }) },
+	})
+	t.stops[p] = func() { first(); second(); third() }
 }
 
 // describe says what a target is, nil if it is gone.
@@ -248,7 +266,16 @@ func (t *wholeTargets) describe(id string) map[string]any {
 	for _, w := range t.workers {
 		if w.ID() == id {
 			address, title := w.Describe()
-			return map[string]any{"targetId": id, "type": w.Kind(), "title": title, "url": address, "attached": t.b.on[id] > 0, "canAccessOpener": false, "browserContextId": w.in.Bus.ID()}
+			m := map[string]any{"targetId": id, "type": w.Kind(), "title": title, "url": address, "attached": t.b.on[id] > 0, "canAccessOpener": false, "browserContextId": w.in.Bus.ID()}
+			if parent := w.Parent(); parent != "" {
+				m["parentId"] = parent
+				if w.Kind() == "iframe" {
+					m["parentFrameId"] = cmp.Or(w.Within(), parent)
+				} else if frame := cmp.Or(w.FrameID(), w.Tab()); frame != "" {
+					m["parentFrameId"] = frame
+				}
+			}
+			return m
 		}
 	}
 	if id == t.s.FrameID() {
@@ -341,6 +368,25 @@ func (t *wholeTargets) hired(w *staff, held bool) {
 	}
 }
 
+// parts is for a frame or a dedicated worker, which this session attaches to only when its
+// client says so (BrowserAutoAttacher). It is new, or has changed.
+func (t *wholeTargets) parts(w *staff) {
+	if t.over {
+		return
+	}
+	if slices.ContainsFunc(t.workers, func(o *staff) bool { return o.Inspected == w.Inspected }) {
+		t.tell("targetInfoChanged", w.ID())
+		return
+	}
+	t.workers = append(t.workers, w)
+	t.find(w.ID())
+}
+
+func (t *wholeTargets) left(i *content.Inspected) {
+	t.workers = slices.DeleteFunc(t.workers, func(w *staff) bool { return w.Inspected == i })
+	t.went(i.ID())
+}
+
 // freed forgets that the client owes a target something.
 func (t *wholeTargets) freed(id string) {
 	for _, j := range t.with {
@@ -386,11 +432,14 @@ func (t *wholeTargets) join(id string, of Target, tab, auto, waits bool, owes fu
 	if owes != nil {
 		resume = func(*Session) { owes() }
 	}
-	c := t.s.attach(of, newSessionID(), resume)
+	c := t.s.attach(of, newSessionID(), resume, insideOf(id, t.nested))
 	if c == nil {
 		return nil
 	}
 	c.tab = tab
+	if w, p, _ := t.b.tab(id); w != nil {
+		c.seat, c.context = w, p.Bus.ID()
+	}
 	j := &linked{Session: c, target: id, auto: auto, owes: owes}
 	t.with = append(t.with, j)
 	t.b.on[id]++
@@ -425,6 +474,9 @@ func (t *wholeTargets) detach(j *linked) {
 	}
 	t.with = slices.Delete(t.with, i, i+1)
 	t.leaves(j)
+	if end := j.endPages.Load(); end != nil {
+		(*end)()
+	}
 	t.s.Event("Target.detachedFromTarget", map[string]any{"sessionId": j.id, "targetId": j.target})
 	j.Close()
 	if w, _, _ := t.b.tab(j.target); w != nil {
@@ -549,10 +601,9 @@ func (t *wholeTargets) attachTo(c *Call) (any, error) {
 	if err := c.Bind(&in); err != nil {
 		return nil, err
 	}
-	if !in.Flatten { // Chromium's older way, without session ids
-		return nil, invalid("Only flatten protocol is supported")
-	}
+	t.nested = !in.Flatten
 	j := t.attach(in.Target, false, false, nil)
+	t.nested = false
 	if j == nil {
 		return nil, noTarget
 	}
@@ -678,7 +729,7 @@ func (b *Browser) create(s *Session) Command {
 			if at, err := content.NormalizeURL(address); err == nil {
 				address = at
 			}
-			w, err := b.host.Open(p, TabWish{URL: address, Width: in.Width, Height: in.Height, Background: in.Background != nil && *in.Background, Hidden: in.Hidden})
+			w, err := b.host.Open(p, TabWish{URL: address, Width: in.Width, Height: in.Height, NewWindow: in.NewWindow, Background: in.Background != nil && *in.Background, Hidden: in.Hidden})
 			if err != nil {
 				answer(nil, err)
 				return
@@ -760,13 +811,25 @@ func (t *wholeTargets) newProfile(*Call) (any, error) {
 	for _, o := range t.b.sessions {
 		o.watch(p)
 	}
+	t.b.holdMu.Lock()
+	holding := slices.Clone(t.b.holding)
+	t.b.holdMu.Unlock()
+	for _, h := range holding {
+		h.mu.Lock()
+		if h.lets != nil {
+			h.holdAll(p)
+		}
+		h.mu.Unlock()
+	}
 	return map[string]any{"browserContextId": p.Bus.ID()}, nil
 }
 
 func (t *wholeTargets) getProfiles(*Call) (any, error) {
 	l := []string{}
 	for _, p := range t.b.profiles[1:] {
-		l = append(l, p.Bus.ID())
+		if !p.persons {
+			l = append(l, p.Bus.ID())
+		}
 	}
 	return map[string]any{"browserContextIds": l, "defaultBrowserContextId": t.b.profiles[0].Bus.ID()}, nil
 }
@@ -780,7 +843,7 @@ func (t *wholeTargets) endProfile(c *Call) (any, error) {
 	}
 	p := t.b.profile(in.Context)
 	switch {
-	case p == nil || in.Context == "":
+	case p == nil || in.Context == "" || p.persons:
 		return nil, errors.New("Failed to find context with id " + in.Context)
 	case p == t.b.profiles[0]:
 		return nil, errors.New("Cannot dispose default browser context.")
@@ -788,22 +851,26 @@ func (t *wholeTargets) endProfile(c *Call) (any, error) {
 	t.b.host.EndProfile(p)
 	answer := c.Later()
 	t.b.host.Do(func() { // the clients know by now that its tabs are gone
-		for _, o := range t.b.sessions {
-			if stop := o.stops[p]; stop != nil {
-				stop()
-				delete(o.stops, p)
-			}
-			for _, w := range slices.Clone(o.workers) {
-				if w.in == p {
-					o.went(w.ID())
-				}
-			}
-			o.workers = slices.DeleteFunc(o.workers, func(w *staff) bool { return w.in == p })
-		}
-		t.b.profiles = slices.DeleteFunc(t.b.profiles, func(o *Profile) bool { return o == p })
+		t.b.forget(p)
 		answer(nil, nil)
 	})
 	return nil, nil
+}
+
+func (b *Browser) forget(p *Profile) {
+	for _, o := range b.sessions {
+		if stop := o.stops[p]; stop != nil {
+			stop()
+			delete(o.stops, p)
+		}
+		for _, w := range slices.Clone(o.workers) {
+			if w.in == p {
+				o.went(w.ID())
+			}
+		}
+		o.workers = slices.DeleteFunc(o.workers, func(w *staff) bool { return w.in == p })
+	}
+	b.profiles = slices.DeleteFunc(b.profiles, func(o *Profile) bool { return o == p })
 }
 
 // expose is exposeDevToolsProtocol: the page of a tab is a client of the browser itself, by

@@ -34,7 +34,6 @@ type tab struct {
 	queue   []func(*content.Page)
 	shown   func()
 	watch   fetch.Watch
-	watched bool // the client asked for it
 	ctx     context.Context
 	idle    func()              // while a script has stopped
 	early   func(*content.Page) // before the first script of a page
@@ -60,7 +59,6 @@ func (t *tab) Do(fn func(*content.Page)) {
 }
 
 func (t *tab) Watch() *fetch.Watch {
-	t.watched = true
 	return &t.watch
 }
 

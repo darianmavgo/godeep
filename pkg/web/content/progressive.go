@@ -373,6 +373,13 @@ func (p *Page) cachedImage(j *imageJob) (image.Image, error) {
 		if err := p.subresourceAllowed(j.from, "image", u, nil); err != nil {
 			return nil, err
 		}
+		if !j.from.preload {
+			mode, credentials := j.from.subresourceCORS()
+			if j.mask && mode != "cors" {
+				mode, credentials = "cors", "same-origin"
+			}
+			p.preloadUse.ask(wantedFile{u.String(), "image", mode, credentials}, false)
+		}
 	}
 	img = p.ofPage(img)
 	if own || cors {

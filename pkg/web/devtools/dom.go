@@ -399,8 +399,8 @@ func (d *tree) ofPath(path string) *dom.Node {
 			}
 		} else if words[i] == "d" {
 			c = d.t.frameDoc(n)
-		} else if words[i] == "a" {
-			c = d.t.shadowOf(n)
+		} else if root := d.t.shadowOf(n); root != nil && (words[i] == "u" || words[i] == "a" && shadowType(root) != uaMode) {
+			c = root
 		}
 		if c == nil || c.NodeName() != words[i+1] {
 			return nil

@@ -10,7 +10,9 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 
 	"godeep/apps/focus"
 	"godeep/apps/keybind"
@@ -89,6 +91,13 @@ func main() {
 			fn()
 			return
 		}
+	}
+
+	// A copy or link named gomium is the browser alone: programs that start one, such as Puppeteer,
+	// give it Chromium's switches and nothing before them.
+	if name := strings.ToLower(filepath.Base(os.Args[0])); strings.TrimSuffix(name, ".exe") == "gomium" {
+		gomium.Main()
+		return
 	}
 
 	headless := flag.Bool("headless", false, "run without opening a GUI window")

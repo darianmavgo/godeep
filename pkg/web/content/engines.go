@@ -26,6 +26,17 @@ func (p *Page) WatchEngines(fn func(sub *Page, came bool)) (stop func()) {
 	p.engineWatch = append(p.engineWatch, w)
 	var look func(at *Page)
 	look = func(at *Page) {
+		if len(at.framed) > 0 {
+			var l []*dom.Node
+			at.wholeDoc(func(n *dom.Node) {
+				if at.framed[n] != nil {
+					l = append(l, n)
+				}
+			})
+			for _, n := range l {
+				at.showBlank(n)
+			}
+		}
 		for _, n := range at.shownFrames() {
 			f := at.frames[n]
 			if f.engine != nil {
@@ -144,7 +155,16 @@ func (p *Page) frameCtx(n *dom.Node, f *frame) context.Context {
 	if f.name != nil && f.name.target != nil {
 		return fetch.WithFrame(fetch.WithInnerWatch(ctx, &f.name.target.watch), "", address)
 	}
-	return fetch.WithFrame(ctx, p.framedIn(n).id, address)
+	return p.asFrame(ctx, p.framedIn(n).id, address)
+}
+
+// asFrame is ctx for what the frame id of p asks for. Who holds that finds it in p if there is
+// no document of a server in the frame: it asks through what p has, as in Chromium.
+func (p *Page) asFrame(ctx context.Context, id, address string) context.Context {
+	if ctx = fetch.WithFrame(ctx, id, address); address == aboutBlank {
+		return fetch.WithHeldAs(ctx, p.FrameID())
+	}
+	return ctx
 }
 
 var errFrameEmpty = errors.New("the frame shows no page")

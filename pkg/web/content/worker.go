@@ -52,6 +52,7 @@ type worker struct {
 	target *Inspected          // for developer tools, while it runs
 	script *fetch.WorkerScript // for them too: how it was loaded
 	failed bool                // its script came, and can't be run
+	frame  string              // of a shared worker: the frame that asked for it first
 
 	// Of a service worker only.
 	sw        *swVersion
@@ -99,7 +100,7 @@ func (p *Page) startWorker(s workerSource) int {
 	p.logWorker("asked for", s.url, "")
 	w := &worker{shared: s.kind == "shared", name: s.name, module: s.module, url: s.url, hub: hub, users: map[*Page]int{p: id}, isolation: p.isolation}
 	if w.shared {
-		w.key = p.storageKey() + "\n" + s.url + "\n" + s.name
+		w.key, w.frame = p.storageKey()+"\n"+s.url+"\n"+s.name, p.FrameID()
 		hub.mu.Lock()
 		if old := hub.shared[w.key]; old != nil {
 			old.mu.Lock()
@@ -218,6 +219,12 @@ func (p *Page) workerPage(w *worker) *Page {
 		targets: new(targets), top: p.top, crossSiteFrame: p.crossSiteFrame, respRefPolicy: p.respRefPolicy, ports: w.hub, boss: p, self: w,
 		videoDecoder: p.videoDecoder, noVP9: p.noVP9, mediaLog: p.mediaLog,
 	}
+	if p.broadcast != nil {
+		sub.targets.all = &p.broadcast.parts
+	}
+	if p.targets != nil && !w.shared && w.sw == nil {
+		sub.targets.tab = p.targets.tab
+	}
 	sub.emu = emulated{Emulation: p.emu.Emulation, media: p.emu.media, away: true}
 	if strings.HasPrefix(w.url, "data:") {
 		sub.origin, sub.opaque = "", true
@@ -233,7 +240,14 @@ func (w *worker) followed(p *Page) context.Context {
 	if !w.shared && p.targets.watched() {
 		w.script = new(fetch.WorkerScript)
 	}
-	return fetch.WithWorkerScript(p.withTop(w.ctx), w.script)
+	ctx := fetch.WithWorkerScript(p.withTop(w.ctx), w.script)
+	if w.shared {
+		return fetch.WithHeldAs(ctx, w.frame)
+	}
+	if t := w.target; t != nil && (p.self != nil || p.frameName != nil && p.frameName.target == nil) {
+		return fetch.WithHeldAs(ctx, t.id) // as Chromium has it, but for the main frame of a target
+	}
+	return ctx
 }
 
 // tellBlob tells the developer tools of a script from a blob: address.
@@ -319,6 +333,7 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 	}
 	sub.isolation = w.isolation
 	target := w.inspected(sub)
+	target.stopsBy(w.end)
 	if target != nil && w.shared {
 		sub.ctx = fetch.WithWatch(sub.ctx, &target.watch)
 	} else if target != nil && w.sw == nil {

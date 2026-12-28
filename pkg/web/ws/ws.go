@@ -66,8 +66,15 @@ type DialOptions struct {
 	Answered func(status int, header http.Header, text string)
 }
 
-// Conn is an active RFC 6455 WebSocket client connection.
+// Accept is the server's end of a connection whose handshake is done. br has what the client
+// sent since.
+func Accept(raw net.Conn, br *bufio.Reader, most int64) *Conn {
+	return &Conn{raw: raw, br: br, maxMsgSize: most, server: true}
+}
+
+// Conn is an active RFC 6455 WebSocket connection, the client's end but for Accept.
 type Conn struct {
+	server     bool
 	raw        net.Conn
 	br         *bufio.Reader
 	wmu        sync.Mutex
@@ -355,6 +362,11 @@ func (c *Conn) writeFrameLocked(op Opcode, payload []byte) error {
 		binary.BigEndian.PutUint64(hdr[2:10], uint64(n))
 		hdrLen = 10
 	}
+	if c.server { // which masks nothing
+		hdr[1] &= 0x7f
+		_, err := c.raw.Write(append(hdr[:hdrLen:hdrLen], payload...))
+		return err
+	}
 	var mask [4]byte
 	if _, err := rand.Read(mask[:]); err != nil {
 		return err
@@ -447,7 +459,9 @@ func (c *Conn) readFrame() (fin bool, op Opcode, payload []byte, err error) {
 	switch {
 	case h[0]&0x70 != 0:
 		return false, 0, nil, c.broken(fmt.Sprintf("One or more reserved bits are on: reserved1 = %d, reserved2 = %d, reserved3 = %d", h[0]>>6&1, h[0]>>5&1, h[0]>>4&1))
-	case masked:
+	case !masked && c.server:
+		return false, 0, nil, c.broken("A client must mask all frames that it sends to the server.")
+	case masked && !c.server:
 		return false, 0, nil, c.broken("A server must not mask any frames that it sends to the client.")
 	case op >= OpClose && (!fin || length > 125):
 		return false, 0, nil, c.broken("Invalid frame header")

@@ -71,6 +71,21 @@
       }
       return l.join(" ");
     },
+    // Which attribute of n shows a popover at a click, where interestfor shows one too, and
+    // the number of that one (GetConflictingPopoverInvokerAttributeForInterestFor).
+    conflict: (n, ...hosts) => {
+      for (const id of hosts) _int.__rootOf(el(id));
+      const pops = (e) => e instanceof g.HTMLElement && typeof e.popover === "string";
+      const to = n.disabled === true ? null : interest(n);
+      if (!pops(to) || !(n instanceof g.HTMLElement)) return "";
+      const said = getAttribute.call(n, "aria-expanded");
+      if (said && said.toLowerCase() !== "undefined" && getAttribute.call(n, "aria-details") !== null) return "";
+      const apart = (e) => { for (let up = n; up; up = up.parentNode || up.host) if (up === e) return false; return true; };
+      const at = (name) => name + " " + _int.__idOf(to);
+      const by = n.commandForElement;
+      if (pops(by) && ["toggle-popover", "show-popover", "hide-popover"].includes(n.command) && apart(by)) return at("commandfor");
+      return pops(n.popoverTargetElement) && apart(n.popoverTargetElement) ? at("popovertarget") : "";
+    },
     about: (n) => [n.title, n.characterSet, ""],
     // For each of the elements what it holds, where it is and whether it hears the mouse, as
     // name=value with zeros between them.

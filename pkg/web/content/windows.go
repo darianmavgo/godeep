@@ -38,6 +38,7 @@ type WindowAsk struct {
 	Window  *Window
 	URL     string
 	Replace bool // the page it leaves is not to go back to
+	Surely  bool // WindowClose is from the browser itself, and no page has a say in it
 	Post    *FormSubmission
 	From    Referral // of URL
 
@@ -129,6 +130,7 @@ type Window struct {
 	name     string
 	scripted bool
 	page     *Page
+	aside    bool   // see NewAside
 	target   string // see ID
 	openedBy openedFrom
 	mail     []windowMail
@@ -910,4 +912,4 @@ func (p *Page) SetHidden(hidden bool) {
 func (p *Page) Hidden() bool { return p.hidden }
 
 // Close asks the browser to close the window.
-func (w *Window) Close() { w.ws.ask(WindowAsk{Do: WindowClose, Window: w}) }
+func (w *Window) Close() { w.ws.ask(WindowAsk{Do: WindowClose, Window: w, Surely: true}) }

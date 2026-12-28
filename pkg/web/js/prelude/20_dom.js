@@ -52,7 +52,7 @@
     if (T.on) scriptsTouched(op, id, a);
     const res = rawD(op, id, a, b, c);
     if (repick) { repick = false; showPicked(); }
-    if (shadowed) { slotsDue = true; deliverSoon(); }
+    if (shadowed && !slotsDue) { slotsDue = true; deliverSoon(); }
     if (shows && op !== "setData" && op !== "classOp" && op !== "adopt") noteChoices(op === "setAttr" || op === "removeAttr");
     if (_int.__scheduleObserverCheck) _int.__scheduleObserverCheck();
     return res;
@@ -1005,9 +1005,11 @@
   const registry = new Map(), definitions = new Map(); // by name, by class
   // moving and hasMoved call what custom elements want to know of a node that
   // comes from a document other than that of the page, or goes to one: moving
-  // looks before the change and gives null if there are none.
-  function moving(c) {
+  // looks before the change and gives null if there are none. to is where it goes, if known:
+  // what comes from nowhere and is the page's already has nothing to hear.
+  function moving(c, to) {
     if (!otherDocuments || !registry.size || c[NT] !== 1 && c[NT] !== 11) return null;
+    if (to !== undefined && !rawD("isConnected", c[ID]) && rawD("owner", c[ID]) === g.document && rawD("owner", to[ID]) === g.document) return null;
     const l = rawD("customs", c[ID]), els = [];
     for (let i = 0; i < l.length; i += 3) {
       const e = wrapKnown(l[i], 1, tagOf(l[i + 1]), l[i + 2]);
@@ -1235,6 +1237,20 @@
     if (c[NT] === 1 && focused !== null && registry.size && rawD("contains", kid, focused[ID])) losesFocus(c);
     return true;
   };
+  const textPlain = (n, s) => {
+    if (!calm() || named.size !== 0 || movesNow) return false;
+    const id = n[ID];
+    if (rangeEnds.size !== 0 && endsAt(id, id) || _int.__movedTo(n) || focused !== null && rawD("contains", id, focused[ID])) return false;
+    if (walks.size) for (let c = n.firstChild; c; c = c.nextSibling) iterateAway(c);
+    if (!rawD("textPlain", id, s, registry.size > 0)) return false;
+    if (listed) {
+      if (ownListed) ownStale(n);
+      if (deepLists.length) allStale(deepLists);
+      if (classLists.length) allStale(classLists);
+    }
+    changedPlainly();
+    return true;
+  };
   class Node extends EventTarget {
     get nodeType() { checkNode(this); return this[NT]; }
     get nodeName() {
@@ -1287,10 +1303,12 @@
       const t = this.nodeType;
       if (hasData(t)) { this.data = v; return; }
       if (t === 9 || t === 10) return;
+      v = v == null ? "" : String(v);
+      if (textPlain(this, v)) return;
       const who = watched(this, "childList");
       const removed = observing && kidsOf(this);
       const gone = registry.size && rawD("isConnected", checkNode(this)) ? rawD("customs", checkNode(this)) : null;
-      D("setText", checkNode(this), v == null ? "" : String(v));
+      D("setText", checkNode(this), v);
       if (removed) passOn(this, removed);
       if (gone) left(this, gone);
       if (who) {
@@ -1325,7 +1343,7 @@
       const media = onMedia !== null && (c[LN] === "source" || c[LN] === "track") && c[NS] === "", from = media ? c.parentNode : null;
       if (from && plays(from)) onMedia(from, "-child", c);
       const choice = c[LN] === "img" || c[LN] === "source" ? c.parentNode : null;
-      const m = moving(c), came = formClasses ? rawD("fieldsIn", c[ID]) : null;
+      const m = moving(c, this), came = formClasses ? rawD("fieldsIn", c[ID]) : null;
       const res = call("insert", checkNode(this), c[ID], idOf(ref), registry.size > 0);
       if (choice !== null && choice !== this && choice[LN] === "picture") inPicture(choice, c);
       if (this[LN] === "picture") inPicture(this, c);
@@ -1874,7 +1892,7 @@
     for (let i = 0; i < els.length; i += 3) {
       const e = wrapKnown(els[i], 1, tagOf(els[i + 1]), els[i + 2]), def = e[DEF];
       if (e !== n && def && def.disconnected && !rawD("isConnected", e[ID])) react(e, def.disconnected, []);
-      if (e !== n && def?.form && !rawD("contains", n[ID], e[ID])) settle(e, null);
+      if (e !== n && def?.form && !rawD("contains", n[ID], e[ID])) settleField(e, null);
     }
     finish(begun);
   }
@@ -5110,6 +5128,7 @@
   // follow is called before op changes the tree.
   function follow(op, id, a, b) {
     if (op !== "insert" && op !== "replace" && op !== "remove" && op !== "adopt" && op !== "setText" && op !== "setInnerHTML") return;
+    if (op === "insert" && !rangeEnds.has(id) && !rawD("parentNode", a)) return; // it comes from nowhere
     const n = wrap(id);
     if (!n) return;
     if (op === "remove" || op === "adopt") { leaves(n, n.parentNode); return; }
@@ -5753,10 +5772,15 @@
       need(n, "importNode");
       if (n[NT] === 9) throw new DOMException("Failed to execute 'importNode' on 'Document': The node provided is a document, which may not be imported.", "NotSupportedError");
       if (n instanceof ShadowRoot) throw new DOMException("Failed to execute 'importNode' on 'Document': The node provided is a shadow root, which may not be imported.", "NotSupportedError");
-      const clone = wrap(rawD("clone", n[ID], !!deep));
+      // The copy is new: no range, iterator or list knows it yet, so it needs no "adopt".
+      const got = rawD("copyFor", n[ID], this[ID], !!deep, registry.size > 0 && (n[NT] === 1 || n[NT] === 11)), some = Array.isArray(got);
+      const clone = wrap(some ? got[0] : got);
       if (T.on) untrustedCopies(clone);
-      if (otherDocuments) D("adopt", clone[ID], this[ID]);
-      upgradeCopy(clone);
+      if (some && this === g.document) {
+        const begun = begin();
+        for (let i = 1; i < got.length; i += 3) tryUpgrade(wrapKnown(got[i], 1, tagOf(got[i + 1]), got[i + 2]));
+        finish(begun);
+      }
       return clone;
     }
     get all() {

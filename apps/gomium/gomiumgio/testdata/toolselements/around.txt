@@ -1,0 +1,180 @@
+== hide
+--- hidden: li#b
+<div id="work" class="one two"><p id="a" title="The title" data-x="1">First <b>bold</b> text</p><!-- a comment --><ul id="l"><li id="b" class="__web-inspector-hide-shortcut__">One</li><li id="c">Two</li><li id="d">Three</li></ul><img id="i" alt="none"><span id="s">short</span></div>
+- <!DOCTYPE html>
+- <html lang=​"en">​view-source
+- <head>​…​</head>​
+- <body>​
+  - <div id=​"work" class=​"one two">​
+    - <p id=​"a" title=​"The title" data-x=​"1">​…​</p>​
+    - <!-- a comment -->
+    - <ul id=​"l">​
+      > <li id=​"b" class=​"__web-inspector-hide-shortcut__">​…​</li>​
+      - <li id=​"c">​…​</li>​
+      - <li id=​"d">​…​</li>​
+      - </ul>​
+    - <img id=​"i" alt=​"none">​
+    - <span id=​"s">​short​</span>​
+    - </div>​
+  - <div id=​"host">​…​</div>​
+  - <svg id=​"v" width=​"20" height=​"20">​…​</svg>​
+  - <p id=​"long">​…​</p>​
+  - <script>​…​</script>​
+  - </body>​
+- </html>​
+hidden
+marked true
+--- shown: li#b
+<div id="work" class="one two"><p id="a" title="The title" data-x="1">First <b>bold</b> text</p><!-- a comment --><ul id="l"><li id="b" class="">One</li><li id="c">Two</li><li id="d">Three</li></ul><img id="i" alt="none"><span id="s">short</span></div>
+- <!DOCTYPE html>
+- <html lang=​"en">​view-source
+- <head>​…​</head>​
+- <body>​
+  - <div id=​"work" class=​"one two">​
+    - <p id=​"a" title=​"The title" data-x=​"1">​…​</p>​
+    - <!-- a comment -->
+    - <ul id=​"l">​
+      > <li id=​"b" class>​…​</li>​
+      - <li id=​"c">​…​</li>​
+      - <li id=​"d">​…​</li>​
+      - </ul>​
+    - <img id=​"i" alt=​"none">​
+    - <span id=​"s">​short​</span>​
+    - </div>​
+  - <div id=​"host">​…​</div>​
+  - <svg id=​"v" width=​"20" height=​"20">​…​</svg>​
+  - <p id=​"long">​…​</p>​
+  - <script>​…​</script>​
+  - </body>​
+- </html>​
+visible
+== keyboard
+ArrowRight -> li#b
+ArrowRight -> ::marker
+ArrowDown -> #text
+ArrowDown -> li#b (its end)
+ArrowDown -> li#c
+ArrowUp -> li#b (its end)
+ArrowLeft -> li#b
+ArrowLeft -> li#b
+ArrowLeft -> ul#l
+ArrowRight -> li#b
+ArrowDown -> li#c
+ArrowDown -> li#d
+ArrowDown -> ul#l (its end)
+Home -> html
+End -> html (its end)
+PageUp -> html (its end)
+--- after the keys: html
+<div id="work" class="one two"><p id="a" title="The title" data-x="1">First <b>bold</b> text</p><!-- a comment --><ul id="l"><li id="b">One</li><li id="c">Two</li><li id="d">Three</li></ul><img id="i" alt="none"><span id="s">short</span></div>
+- <!DOCTYPE html>
+- <html lang=​"en">​view-source
+- <head>​…​</head>​
+- <body>​
+  - <div id=​"work" class=​"one two">​
+    - <p id=​"a" title=​"The title" data-x=​"1">​…​</p>​
+    - <!-- a comment -->
+    - <ul id=​"l">​
+      - <li id=​"b">​…​</li>​
+      - <li id=​"c">​…​</li>​
+      - <li id=​"d">​…​</li>​
+      - </ul>​
+    - <img id=​"i" alt=​"none">​
+    - <span id=​"s">​short​</span>​
+    - </div>​
+  - <div id=​"host">​…​</div>​
+  - <svg id=​"v" width=​"20" height=​"20">​…​</svg>​
+  - <p id=​"long">​…​</p>​
+  - <script>​…​</script>​
+  - </body>​
+> </html>​
+== expand
+--- all open: html
+<div id="work" class="one two"><p id="a" title="The title" data-x="1">First <b>bold</b> text</p><!-- a comment --><ul id="l"><li id="b">One</li><li id="c">Two</li><li id="d">Three</li></ul><img id="i" alt="none"><span id="s">short</span></div>
+- <!DOCTYPE html>
+> <html lang=​"en">​view-source
+- <head>​…​</head>​
+- <body>​
+  - <div id=​"work" class=​"one two">​
+    - <p id=​"a" title=​"The title" data-x=​"1">​
+      - "First "
+      - <b>​bold​</b>​
+      - " text"
+      - </p>​
+    - <!-- a comment -->
+    - <ul id=​"l">​
+      - <li id=​"b">​
+        - ::marker​
+        - "One"
+        - </li>​
+      - <li id=​"c">​
+        - ::marker​
+        - "Two"
+        - </li>​
+      - <li id=​"d">​
+        - ::marker​
+        - "Three"
+        - </li>​
+      - </ul>​
+    - <img id=​"i" alt=​"none">​
+    - <span id=​"s">​short​</span>​
+    - </div>​
+  - <div id=​"host">​
+    - #shadow-root (open)
+      - <i id=​"in">​inside​</i>​
+      - <slot>​
+        - </slot>​
+    - </div>​
+  - <svg id=​"v" width=​"20" height=​"20">​
+    - <circle id=​"o" r=​"8" cx=​"10" cy=​"10">​</circle>​
+    - </svg>​
+  - <p id=​"long">​
+    - "Long text that goes on. Long text that goes on. Long text that goes on. Long text that goes on. Long text that goes on."
+    - </p>​
+  - <script>​
+    - document.querySelector("#host").attachShadow({mode: "open"}).innerHTML = "<i id=in>inside</i><slot></slot>"; var bench = () => 0, clicks = 0
+    - </script>​
+  - </body>​
+- </html>​
+--- closed again: html
+<div id="work" class="one two"><p id="a" title="The title" data-x="1">First <b>bold</b> text</p><!-- a comment --><ul id="l"><li id="b">One</li><li id="c">Two</li><li id="d">Three</li></ul><img id="i" alt="none"><span id="s">short</span></div>
+- <!DOCTYPE html>
+> <html lang=​"en">​view-source
+- <head>​…​</head>​
+- <body>​
+  - <div id=​"work" class=​"one two">​…​</div>​
+  - <div id=​"host">​…​</div>​
+  - <svg id=​"v" width=​"20" height=​"20">​…​</svg>​
+  - <p id=​"long">​…​</p>​
+  - <script>​…​</script>​
+  - </body>​
+- </html>​
+== menu
+--- menu of #b
+--- menu of body
+--- menu of the comment
+--- menu of a text
+--- menu of the shadow root
+--- menu of the document
+--- menu of #i
+== search
+bold ->  #text #text #text #text | 
+#b ->  li#b #text #text li#b | 
+li ->  li#b li#c li#d #text | 
+//li[2] ->  li#c li#c li#c li#c | 
+LI ->  li#b li#c li#d #text | 
+text ->  #text #text #text #text | 
+title= ->  - - - - | 
+inside ->  #text #text #text #text | 
+comment ->  #comment #comment #comment #comment | 
+nowhere ->  - - - - | 
+li:nth-child(3) ->  li#d li#d li#d li#d | 
+Fir ->  #text #text #text #text | 
+<li ->  li#b li#c li#d li#b | 
+id="c" ->  - - - - | 
+== crumbs
+#a b: html / body / div#work.one.two / p#a / >b
+#c: html / body / div#work.one.two / ul#l / >li#c
+circle: html / body / svg#v / >circle#o
+html: >html
+inside: html / body / div#host / #shadow-root / >i#in

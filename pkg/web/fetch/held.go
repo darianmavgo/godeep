@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 )
 
 // Requests can be held on their way, for the developer tools to change, answer or
@@ -49,6 +50,43 @@ type heldBy struct {
 	h    Holder
 	want *bool // Change.WantAnswer
 	now  Held  // the request as it left it
+
+	count *atomic.Int64 // of a holder for a whole Fetcher, which has numbers of its own
+	n     int64
+}
+
+// Hold gives all requests that begin from now on to h too, until stop is called. It is
+// nearer to the network than those that a Watch gives them to. count is for the numbers of
+// what it holds: more than one Fetcher may have the same.
+func (f *Fetcher) Hold(h Holder, count *atomic.Int64) (stop func()) {
+	set := func(more ...heldBy) {
+		for {
+			was, l := f.holder.Load(), []heldBy(nil)
+			if was != nil {
+				l = slices.DeleteFunc(slices.Clone(*was), func(b heldBy) bool { return b.count == count })
+			}
+			l = append(l, more...)
+			if f.holder.CompareAndSwap(was, &l) {
+				return
+			}
+		}
+	}
+	set(heldBy{h: h, count: count})
+	return func() { set() }
+}
+
+// named gives h, the request of c as b gets it, the name that it has for b.
+func (b *heldBy) named(c *chain, h Held) Held {
+	if b.count == nil {
+		return h
+	}
+	if b.n == 0 {
+		b.n = b.count.Add(1)
+	}
+	if h.ID = jobID(b.n, c.hop); c.hop > 0 {
+		h.Before = jobID(b.n, c.hop-1)
+	}
+	return h
 }
 
 // Holder decides about requests. Its methods are called on the goroutines of the
@@ -76,7 +114,9 @@ type Held struct {
 	Document   bool   // of a tab or a frame
 	Frame      bool   // of a frame
 	In         string // the frame that asks, or that it is the document of; see WithFrame
+	Of         string // Watch.Of
 	Ping       bool   // of sendBeacon, or a report
+	Policy     string // Request.Policy
 	Urgency    int    // of its Priority: 0 is the first
 	Method     string
 	Header     http.Header // as the page gives it to the network
@@ -122,7 +162,7 @@ type Answer struct {
 
 // chain is a request with all it is redirected to. A nil one isn't held.
 type chain struct {
-	w       *Watch
+	count   *atomic.Int64
 	name    string // for the developer tools, if they watch
 	by      []heldBy
 	n       int64
@@ -159,22 +199,29 @@ func holding(ctx context.Context, dest string) *Watch {
 	return w
 }
 
-func holdersOf(ctx context.Context, dest string) []heldBy {
+func (f *Fetcher) holdersOf(ctx context.Context, dest string) []heldBy {
+	var l []heldBy
 	if w := holding(ctx, dest); w != nil {
 		if h := w.holder.Load(); h != nil {
-			return *h
+			l = *h
 		}
 	}
-	return nil
+	if all := f.holder.Load(); all != nil && len(*all) > 0 {
+		l = append(slices.Clone(l), *all...)
+	}
+	return l
 }
 
 // newChain is for r, or nil if nobody holds the requests of ctx.
-func newChain(ctx context.Context, r Request) *chain {
-	by := slices.Clone(holdersOf(ctx, r.Dest))
+func (f *Fetcher) newChain(ctx context.Context, r Request) *chain {
+	by := slices.Clone(f.holdersOf(ctx, r.Dest))
 	if by == nil || r.Own {
 		return nil
 	}
-	c := &chain{w: holding(ctx, r.Dest), by: by, asks: r.asks, old: r.old, enough: r.enough}
+	c := &chain{by: by, asks: r.asks, old: r.old, enough: r.enough}
+	if c.count = &f.holds; holding(ctx, r.Dest) != nil {
+		c.count = &holding(ctx, r.Dest).holds
+	}
 	if t := watchedOf(ctx); t.on() {
 		c.name = t.id
 	}
@@ -190,8 +237,8 @@ func newChain(ctx context.Context, r Request) *chain {
 // are held, that is held too, but for what the page has in its own memory.
 func (f *Fetcher) useKept(ctx context.Context, old *cacheEntry, r Request, method string, u *url.URL) (*Response, error) {
 	page := pageOf(ctx)
-	own := page != nil && page == old.page && r.Dest != "" && !strings.EqualFold(r.Dest, "empty") && !isWorker(r.Dest)
-	if own || holdersOf(ctx, r.Dest) == nil {
+	own := page != nil && page == old.page && r.Dest != "" && !strings.EqualFold(r.Dest, "empty") && !isWorker(r.Dest) && !inFrame(r.Dest)
+	if own || f.holdersOf(ctx, r.Dest) == nil {
 		return old.answer()
 	}
 	r.old, r.enough = old, true
@@ -202,12 +249,14 @@ func (f *Fetcher) useKept(ctx context.Context, old *cacheEntry, r Request, metho
 	return res, err
 }
 
-func (c *chain) id(hop int) string { return fmt.Sprintf("interception-job-%d.%d", c.n, hop) }
+func (c *chain) id(hop int) string { return jobID(c.n, hop) }
+
+func jobID(n int64, hop int) string { return fmt.Sprintf("interception-job-%d.%d", n, hop) }
 
 // begin starts the next hop, r.
 func (c *chain) begin(r *http.Request, meta reqMeta, urgency int) {
 	if c.n == 0 {
-		c.n = c.w.holds.Add(1)
+		c.n = c.count.Add(1)
 	} else {
 		c.hop++
 	}
@@ -218,7 +267,14 @@ func (c *chain) begin(r *http.Request, meta reqMeta, urgency int) {
 		Frame:    inFrame(meta.dest),
 		In:       frameOf(r.Context()).id,
 		Ping:     meta.priority == "beacon",
+		Policy:   meta.policy,
 		Document: meta.isTopLevelNav || inFrame(meta.dest) && meta.mode == "navigate",
+	}
+	if w, _ := r.Context().Value(watchKey{}).(*Watch); w != nil {
+		c.now.Of = w.Of
+	}
+	if id, set := r.Context().Value(heldAsKey{}).(string); set {
+		c.now.In = id
 	}
 	if c.hop > 0 {
 		c.now.Before = c.id(c.hop - 1)
@@ -258,7 +314,7 @@ func (c *chain) ask(r *http.Request, cookie func(*url.URL) string, from *url.URL
 		b.want = nil
 		asked := r
 		sent, resp, err := c.askOf(b, r, cookie, from)
-		b.now, r = c.now, sent
+		b.now, r = b.named(c, c.now), sent
 		if resp == nil && err == nil {
 			continue
 		}
@@ -274,7 +330,7 @@ func (c *chain) askOf(by *heldBy, r *http.Request, cookie func(*url.URL) string,
 	if !by.h.Wants(&c.now) {
 		return r, nil, nil
 	}
-	h := c.now
+	h := by.named(c, c.now)
 	if t := watchedOf(r.Context()); t.on() && !t.asksFirst(r) {
 		t.before(r, r.Header.Clone()) // the page tells of it before the browser holds it
 	}
@@ -530,7 +586,10 @@ func (c *chain) preflights(rt http.RoundTripper, most int64) http.RoundTripper {
 }
 
 func (p heldPreflight) RoundTrip(asked *http.Request) (*http.Response, error) {
-	c := &chain{w: p.c.w, by: slices.Clone(p.c.by)}
+	c := &chain{count: p.c.count, by: slices.Clone(p.c.by)}
+	for i := range c.by {
+		c.by[i].n = 0
+	}
 	if c.name = p.c.name; c.name != "" {
 		c.name += ".preflight"
 	}

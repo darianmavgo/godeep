@@ -106,7 +106,7 @@ func (h *heapFile) global(t *testing.T, name string) int {
 	return 0
 }
 
-const heapPage = `<!DOCTYPE html><meta charset=utf-8><title>h</title><body><p id=a>x</p><script>
+const heapPage = `<!DOCTYPE html><meta charset=utf-8><title>h</title><body><p id=a title="b">x</p><svg><path d="M0 0h9"/></svg><script>
 class Shop { #till = {coins: 1}; constructor() { this.name = "Käse 𝒳"; this.items = [1.5, "three", {}]; this[Symbol("s")] = 12n } }
 class Branch extends Shop {}
 var shop = new Shop(), branch = new Branch();
@@ -156,7 +156,7 @@ func TestHeapSnapshot(t *testing.T) {
 		{"closure", "object Object", []string{"internal context", "context kept"}},
 		{"out", "native <section>", nil},
 		{"out", "native <b>", []string{"element 1"}},
-		{"here", `native <p id="a">`, nil},
+		{"here", `native <p id="a" title="b">`, nil},
 		{"bytes", "native system / JSArrayBufferData", []string{"internal buffer", "internal backing_store"}},
 		{"re", "regexp a+", nil},
 		{"bound", "closure ", []string{"internal bound_function"}},
@@ -184,6 +184,18 @@ func TestHeapSnapshot(t *testing.T) {
 	c.eval("globalThis.later = new Shop, 1")
 	was := h
 	h = c.heap(`{"reportProgress":true,"captureNumericValue":true}`)
+	texts := func(h *heapFile) string { // the page's scripts know none of these
+		s := ""
+		for i := 0; i < len(h.Nodes); i += 6 {
+			if say := h.say(i); say == "native Text" || say == "native SVGPathElement" {
+				s += fmt.Sprintln(say, h.id(i))
+			}
+		}
+		return s
+	}
+	if a, b := texts(was), texts(h); a != b || !strings.Contains(a, "Text") || !strings.Contains(a, "Path") {
+		t.Errorf("nodes were\n%sand are\n%s", a, b)
+	}
 	last := 0
 	for i := 0; i < len(was.Nodes); i += 6 {
 		last = max(last, was.id(i))
@@ -223,10 +235,17 @@ func TestHeapTimeline(t *testing.T) {
 		}
 		return n
 	}
-	c.eval("globalThis.many = Array.from({length: 1000}, () => new Shop), 1")
-	for start := time.Now(); count("HeapProfiler.lastSeenObjectId") < 3 && time.Since(start) < 20*time.Second; {
-		b.tick()
+	if n := count("HeapProfiler."); n > 0 {
+		t.Errorf("%d events before the answer", n)
 	}
+	wait := func(n int) {
+		for start := time.Now(); count("HeapProfiler.lastSeenObjectId") < n && time.Since(start) < 20*time.Second; {
+			b.tick()
+		}
+	}
+	wait(1)
+	c.eval("globalThis.many = Array.from({length: 1000}, () => new Shop), 1")
+	wait(3)
 	n := len(c.said())
 	c.must("HeapProfiler.stopTrackingHeapObjects", `{"reportProgress":false}`)
 	h := heapIn(t, c.said()[n:])
