@@ -1530,7 +1530,7 @@
     setDevice(json ? JSON.parse(json) : null);
     if (device?.place && JSON.stringify(device.place) !== was) for (const [ok, err] of watches.values()) tellPlace(ok, err);
     _int.__sensors?.(device?.sensors, device?.tilts);
-    if (String(device?.idle) !== idle) _int.__task(_int.__idles);
+    if (String(device?.idle) !== idle) _int.__task(_int.__tellIdle);
     if (device?.posture !== folded) _int.__task(() => _int.__dispatchTo(g.navigator.devicePosture, new Event("change")));
     if (type === screenOrientation.type && angle === screenOrientation.angle) return;
     if (device?.mobile) _int.__dispatchTo(g, new Event("orientationchange"));
@@ -5687,7 +5687,7 @@
   // The person counts as active and the screen as unlocked, unless the developer tools say otherwise.
   const idleNow = () => device?.idle ?? ["active", "unlocked"];
   const idleDetectors = new Set();
-  _int.__idles = () => { for (const tell of [...idleDetectors]) tell(); };
+  _int.__tellIdle = () => { for (const tell of [...idleDetectors]) tell(); };
   class IdleDetector extends EventTarget {
     #user = null;
     #screen = null;

@@ -59,6 +59,7 @@ type CLIOptions struct {
 	DumpDOM       bool
 	Screenshot    string // where to; "": none
 	Width, Height int
+	Sized         bool // --window-size gave them
 	Scale         float64
 	Timeout       time.Duration
 	Help          bool
@@ -150,6 +151,7 @@ func ParseCLIArgs(args []string) (*CLIOptions, error) {
 			v := nextVal()
 			w, h, _ := strings.Cut(v, ",")
 			var err1, err2 error
+			o.Sized = true
 			o.Width, err1 = strconv.Atoi(w)
 			o.Height, err2 = strconv.Atoi(h)
 			if err1 != nil || err2 != nil || o.Width < 1 || o.Height < 1 || o.Width > 16384 || o.Height > 16384 {

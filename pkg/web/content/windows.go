@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"maps"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -129,6 +130,7 @@ type Window struct {
 	tab      *Window // that a frame is in; nil for a tab
 	name     string
 	scripted bool
+	popup    bool // opened as a small window of its own, which Gomium has as a tab
 	page     *Page
 	aside    bool   // see NewAside
 	target   string // see ID
@@ -552,7 +554,7 @@ func (p *Page) openWindow(to, name string, apart bool, features []string, from R
 		p.Console = append(p.Console, ConsoleEntry{Level: "warn", Text: "Blocked a pop-up: " + to})
 		return noWindow
 	}
-	n := &Window{scripted: true, session: map[string]map[string]string{}}
+	n := &Window{scripted: true, popup: !slices.Contains(features, "menubar"), session: map[string]map[string]string{}}
 	frame := cmp.Or(p.FrameID(), w.ID())
 	w.ws.mu.Lock()
 	if apart {

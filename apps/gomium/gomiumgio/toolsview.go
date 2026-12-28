@@ -224,12 +224,15 @@ func (t *toolsView) Close() {
 func (t *toolsView) ID() string { return t.of.seat.ID() }
 
 // Front is devtools.Fronter's.
-func (t *toolsView) Front() { t.toFront(false) }
+func (t *toolsView) Front() { t.toFront(false, nil) }
 
 // Focus is devtools.Focuser's.
-func (t *toolsView) Focus() { t.toFront(true) }
+func (t *toolsView) Focus() { t.toFront(true, nil) }
 
-func (t *toolsView) toFront(focus bool) {
+// FocusThen is devtools.ShownFocuser's.
+func (t *toolsView) FocusThen(done func()) { t.toFront(true, done) }
+
+func (t *toolsView) toFront(focus bool, done func()) {
 	t.tell(func(gtx layout.Context) {
 		w := t.of.win
 		w.selectTab(slices.Index(w.tabs, t.of))
@@ -238,6 +241,16 @@ func (t *toolsView) toFront(focus bool) {
 		}
 		if focus {
 			gtx.Execute(key.FocusCmd{Tag: &t.of.web.viewTag})
+		}
+		if done != nil {
+			seen := !w.minimized && w.tab() == t.of
+			t.of.behind.Store(!seen)
+			t.Do(func(p *content.Page) {
+				if p != nil && seen {
+					p.SetHidden(false)
+				}
+				done()
+			})
 		}
 	})
 }

@@ -59,7 +59,12 @@ var kinds = map[string][2]string{
 	"image": {"Image", "image/png"}, "font": {"Font", "font/woff2"},
 }
 
-func (p *pageMore) front(*Call) (any, error) {
+func (p *pageMore) front(c *Call) (any, error) {
+	if f, ok := p.s.target.(ShownFocuser); ok {
+		answer := c.Later()
+		f.FocusThen(func() { answer(nil, nil) })
+		return nil, nil
+	}
 	if f, ok := p.s.target.(Focuser); ok {
 		f.Focus()
 	}

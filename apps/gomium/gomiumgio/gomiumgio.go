@@ -102,6 +102,8 @@ type Options struct {
 	// Place tells pages where the window is on which screen; it reports false if it
 	// can't. Any goroutine may ask. Nil: the screen is as large as the page.
 	Place func() (Place, bool)
+	// Shape is for clients from outside that move the window; nil: they can't.
+	Shape *Shape
 	// Frame makes the tab strip the window's title bar; nil when it has another.
 	Frame *Frame
 	// MediaLog is told the steps of the pages' playback: no names or addresses.
