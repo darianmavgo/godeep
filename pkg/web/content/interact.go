@@ -1333,6 +1333,11 @@ func (p *Page) mouseMove(docX, docY float64) (changed bool) {
 	if p.press.held {
 		buttons, pressure = 1, 0.5
 	}
+	if p.Held.Again {
+		if buttons, pressure = p.Held.Buttons, 0; buttons != 0 {
+			pressure = 0.5
+		}
+	}
 	init := p.mouseInitJSON(target, docX, docY, buttons, 0, pressure)
 	oldHover, gone := p.pointer.hover, p.pointer.gone
 	p.mouseIs(docX, docY, target)

@@ -211,6 +211,7 @@ func (in *input) mouseAs(c *Call, pointer string) (any, error) {
 		X, Y       float64
 		Modifiers  int
 		Button     string
+		Buttons    int // that are down
 		DeltaX     *float64
 		DeltaY     *float64
 		ClickCount int
@@ -262,8 +263,10 @@ func (in *input) mouseAs(c *Call, pointer string) (any, error) {
 		x, y := pointOnPage(p, a.X, a.Y)
 		p.Held, p.PointerType = held, pointer
 		p.Held.Still = a.Type != "mouseMoved" && a.Type != "mouseWheel"
-		p.Held.Again = a.Type == "mouseMoved"
-		defer func() { p.PointerType, p.Held.Still, p.Held.Again = "", false, false }()
+		if p.Held.Again = a.Type == "mouseMoved"; p.Held.Again {
+			p.Held.Buttons = a.Buttons | map[string]int{"left": 1, "right": 2, "middle": 4, "back": 8, "forward": 16}[a.Button]
+		}
+		defer func() { p.PointerType, p.Held.Still, p.Held.Again, p.Held.Buttons = "", false, false, 0 }()
 		// What is shown over the page hears of the mouse first, as that of a person.
 		over := in.s.Overlay()
 		if a.Type == "mouseMoved" && over.MouseMove(a.X, a.Y, held) ||

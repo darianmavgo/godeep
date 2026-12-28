@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1658 capabilities of 179 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1659 capabilities of 179 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1806,6 +1806,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Service worker's script held by its own session | 2026-12-28 01:43 | n/a | n/a | A new service worker is a target before its script is asked for, which its client can answer or refuse; updates are targets only once they run. The registration isn't in ServiceWorker's list while that waits |
 | Service workers | 2026-12-25 11:01 | n/a |  | The ServiceWorker domain: registrations, versions, running state, errors, start, stop, update, skip waiting, unregister, update on reload, push, sync and periodic sync, in the order in which a plain Chromium 162 tells of them on a local page (seen 2026-12-25). Small numbers for registrations and versions, kept in godeep.db. Left: the clients' lines need Target.getTargetInfo, Offline and Bypass for network are the Network domain's |
 | Sessions without flatten | 2026-12-28 00:16 | n/a | n/a | Target.attachToTarget and setAutoAttach without flatten, sendMessageToTarget and receivedMessageFromTarget as in Chromium 162. Of its tests for target and browser 40 of 75 print the same; many of the others need PHP on the test server, downloads or mock cameras. |
+| Several clients of one page | 2026-12-28 05:46 | n/a | n/a | Their commands are done in the order in which they come, each hears at once what another one changes in the tree, and scripts see the buttons that a client holds. Of Chromium's own tests for sessions, input, debugger, runtime, dom, page, console and log 384 of 497 print the same, 381 before, none worse |
 | Simulated storage quota | 2026-12-27 20:47 | n/a | n/a | navigator.storage.estimate() still tells a page 10 GiB above what it uses when the client simulates a quota, as Chromium 162 does in a window; it told the simulated one. Writes are still held to that. Tests on a local page on Windows |
 | Sources panel: used as a web developer does | 2026-12-28 00:04 |  |  | Files, quick open, search in all files, find and replace, pretty print, editing and saving, snippets, breakpoints, conditions, logpoints, stepping, watch, scopes, call stack, ignored files and exceptions give the same as Chromium 162's tools (host test TestSourcesUse). Style sheets are told of before scripts after a reload, Chromium does it after them. Not run on Parallels or the Mac. |
 | Sources: WebAssembly breakpoints and stepping | 2026-12-27 23:57 |  |  | Breakpoints with conditions, stepping into, over and out across scripts and modules, local variables and the stack, pauses at traps and in start functions, ending a script from a pause; 60 of V8's 84 wasm and restart-frame inspector tests print the same. Modules loaded before the tools opened stop only after a reload; no wasm GC, JSPI or several memories; frames of modules can't restart |

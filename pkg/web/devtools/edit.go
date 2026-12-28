@@ -166,9 +166,7 @@ func (e editor) act(n *dom.Node, op string, args ...any) error {
 			b.count--
 			e.t.s.Event("DOM.childNodeCountUpdated", map[string]int{"nodeId": b.id, "childNodeCount": b.count})
 		}
-		e.t.moved = moved
-		e.t.Follow()
-		e.t.moved = nil
+		e.t.tell(moved)
 	}
 	return err
 }
@@ -279,7 +277,7 @@ func (d *tree) edits(fn func(in edit) (any, error)) Command {
 			d.t.changed() // for what was left out
 		}()
 		out, err := fn(in)
-		d.t.Follow()
+		d.t.tell(nil)
 		if id, ok := out.(pushed); ok && err == nil {
 			out = map[string]int{"nodeId": d.t.Push(id.n)}
 		}

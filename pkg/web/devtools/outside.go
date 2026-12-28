@@ -228,7 +228,7 @@ func (b *Browser) Connect(id string, send func([]byte), gone func()) (s *Session
 	if of == nil {
 		return nil, nil
 	}
-	s = &Session{target: of, send: send, parts: map[string]Part{}, tab: itself}
+	s = &Session{born: turns.Add(1), target: of, send: send, parts: map[string]Part{}, tab: itself}
 	s.root = s
 	if w != nil {
 		s.seat, s.context = w, p.Bus.ID()
