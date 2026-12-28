@@ -20,7 +20,7 @@ type Issue struct {
 	Violation *fetch.Violation // of a content security policy, by the text of Node or an attribute of it
 	Node      *dom.Node
 	CORS      error        // why another site's answer at URL may not be read
-	Quirks    *dom.Node    // the document of a frame that is shown as old pages were
+	Quirks    *dom.Node    // a document that is shown as old pages were
 	Cookie    *CookieIssue // of a script, at URL
 	Mixed     string       // what an https page asked for at URL over http, as a destination of Fetch
 
@@ -33,11 +33,22 @@ type Issue struct {
 	In         *Page
 	Rule       *css.WrongRule // of the sheet at URL, at Line and Col
 
-	Request  string // the ID of the request, or ""
-	URL      string
+	Request string // the ID of the request, or ""
+	URL     string
+	Shares  string // what a script did with shared memory in a page that isn't isolated: a SharedArrayBufferIssueType
+	Skipped bool   // the user has done nothing at URL, which a script leaves for another entry of the history
+
+	Early  string // the CorsError of a fetch() of URL that fails before it is sent; Scheme is one it can't have
+	Scheme string
+	ID     string // of the issue
+	File   string // where the script is that asked
+
+	SheetRule [2]int // where the @import rule is that asked for Sheet, for tools that read style sheets
+
+	Script   int // the number of the script at URL, if that is one
 	Line     int // from 1
 	Col      int
-	Upgraded bool // Mixed is loaded over https instead; else it is blocked
+	Resolved string // what became of Mixed: a MixedContentResolutionStatus
 	Page     string
 	Forms    bool // the document of In is all there, and may have forms with mistakes
 	Origin   string
@@ -57,6 +68,9 @@ func (p *Page) SheetIssue(r css.WrongRule, address string, line, col int) {
 
 func (p *Page) formsCome() {
 	p.formsThere = true
+	if at := p.Address(); p.Doc != nil && at != "" && at != aboutBlank && p.Doc.LineQuirks() {
+		p.addIssue(Issue{Quirks: p.Doc, In: p})
+	}
 	p.addIssue(Issue{Forms: true, In: p})
 }
 
@@ -92,11 +106,15 @@ func (p *Page) WatchIssues(fn func(Issue)) (before []Issue, stop func()) {
 // corsIssue is that an answer from address may not be read by origin.
 // Chromium has the network service say so, which only does while the tools look at the
 // requests: it isn't told later either (NetworkServiceDevToolsObserver::OnCorsError).
-func (p *Page) corsIssue(err error, address, origin string) {
+//
+// It returns the issue's ID, or "" for none.
+func (p *Page) corsIssue(err error, address, origin string) string {
 	if !fetch.Networked(p.ctxOrBG()) {
-		return
+		return ""
 	}
-	p.addIssue(Issue{CORS: err, URL: address, Origin: origin, Secure: p.secure, Space: p.space})
+	id := fetch.NewID()
+	p.addIssue(Issue{CORS: err, URL: address, Origin: origin, Secure: p.secure, Space: p.space, ID: id})
+	return id
 }
 
 func (p *Page) addIssue(i Issue) {
@@ -149,14 +167,61 @@ func (p *Page) scriptSetsCookie(u *url.URL, line string) {
 	p.cookieIssues(u, true, p.fetcher.Cookies.NotesOnSet(r, http.Header{"Set-Cookie": {line}}))
 }
 
-// scriptReadsCookies is told that a script asks for document.cookie, which it waits for.
-func (p *Page) scriptReadsCookies(u *url.URL) {
-	if file, line, col, ok := p.Runtime.Where(); ok {
-		if at, err := url.Parse(file); err != nil || at.Scheme == "" {
-			file = p.URL
-		}
-		p.addIssue(Issue{Waits: true, URL: file, Line: line, Col: col})
+// scriptWaitsForCookies is told that a script asks for document.cookie.
+func (p *Page) scriptWaitsForCookies() {
+	if file, script, line, col := p.Runtime.ScriptAt(); script != 0 {
+		p.addIssue(Issue{Waits: true, URL: file, Script: script, Line: line, Col: col})
 	}
+}
+
+// sharingIssue is told that a script of a page that isn't isolated has made memory that
+// threads can share, or (sent) would have another thread have it.
+func (p *Page) sharingIssue(sent bool) {
+	i := Issue{Shares: "CreationIssue", In: p}
+	if i.URL, i.Script, i.Line, i.Col = p.Runtime.ScriptAt(); i.Script == 0 {
+		return
+	}
+	if sent {
+		i.Shares = "TransferIssue"
+	} else if p.sharedMade {
+		return
+	}
+	p.addIssue(i)
+	if !sent {
+		p.sharedMade = true
+		p.deprecated("SharedArrayBufferConstructedWithoutIsolation", nil)
+	}
+}
+
+// earlyIssue notes why a fetch() of u fails before anything is sent, if it does
+// (blink's FetchLoaderBase::Start), and returns the issue's ID, or "" for none.
+func (p *Page) earlyIssue(u *url.URL, mode, redirect, origin string) string {
+	if u.Scheme == "data" || u.Scheme == "blob" || origin != "" && fetch.Origin(u) == origin {
+		return ""
+	}
+	i := Issue{In: p, Origin: origin, URL: u.String(), ID: fetch.NewID()}
+	switch http := u.Scheme == "http" || u.Scheme == "https"; {
+	case mode == "same-origin":
+		i.Early = "DisallowedByMode"
+	case mode == "no-cors" && redirect != "follow":
+		i.Early = "NoCorsRedirectModeNotFollow"
+	case !http:
+		i.Early, i.Scheme = "CorsDisabledScheme", u.Scheme
+	default:
+		return ""
+	}
+	if u.Path == "" && u.Host != "" {
+		at := *u
+		at.Path = "/"
+		i.URL = at.String()
+	}
+	i.File, i.Script, i.Line, i.Col = p.Runtime.ScriptAt()
+	p.addIssue(i)
+	return i.ID
+}
+
+// scriptReadsCookies is told which cookies a script has asked for.
+func (p *Page) scriptReadsCookies(u *url.URL) {
 	r := cookies.Asked{URL: u, Partition: p.partition(u), SameSite: true}
 	if _, cross := cookies.TopSite(r.Partition); !cross {
 		return // nothing can be wrong with those
@@ -194,10 +259,8 @@ func (p *Page) deprecated(name string, el *dom.Node) {
 	if el != nil && p.fromParser(el) {
 		i.Line, i.Col = int(el.Line)+1, int(el.Col)+1
 	} else if p.Runtime == nil {
-	} else if file, line, col, ok := p.Runtime.Where(); ok {
-		if i.Line, i.Col = line, col; !strings.HasPrefix(file, "about:") && fetch.SchemeOf(file) != "" {
-			i.URL = file
-		}
+	} else if file, script, line, col := p.Runtime.ScriptAt(); script != 0 {
+		i.URL, i.Script, i.Line, i.Col = file, script, line, col
 	}
 	p.addIssue(i)
 }
@@ -222,6 +285,38 @@ func (p *Page) sheetPlace(el *dom.Node) place {
 	return at
 }
 
-func (p *Page) mixedIssue(page, at *url.URL, dest string, upgraded bool) {
-	p.addIssue(Issue{Mixed: dest, URL: at.String(), Page: page.String(), Upgraded: upgraded})
+// What becomes of something that an https page asks for over http (MixedContentResolutionStatus).
+const (
+	mixedBlocked  = "MixedContentBlocked"
+	mixedUpgraded = "MixedContentAutomaticallyUpgraded"
+	mixedWarning  = "MixedContentWarning"
+)
+
+// mixedIssue notes that p asks for at over http with the request of that ID, "" for none.
+// page is p's own address, or that of the page around it if p is over http.
+func (p *Page) mixedIssue(page, at *url.URL, dest, resolved, request string) {
+	in := p
+	for in.boss != nil {
+		in = in.boss
+	}
+	by := page.String()
+	if top := in.top; top != nil && top.Scheme == "https" && in.FrameID() != "" {
+		if by = top.String(); !fetch.SameSite(top, page) { // of a page in another process only the origin is known
+			by = fetch.Origin(top) + "/"
+		}
+	}
+	p.addIssue(Issue{Mixed: dest, In: in, URL: at.String(), Page: by, Resolved: resolved, Request: request})
+}
+
+// noticeForm tells of a form's action over http.
+func (p *Page) noticeForm(n *dom.Node, action string) {
+	page := p.securePage()
+	if page == nil || p.Base == nil || p.csp.Upgrades() {
+		return
+	}
+	if u, err := url.Parse(strings.TrimSpace(action)); err == nil {
+		if u = fetch.Resolve(p.Base, u); action != "" && fetch.Mixed(page, u) {
+			p.mixedIssue(page, u, "form", mixedWarning, "")
+		}
+	}
 }

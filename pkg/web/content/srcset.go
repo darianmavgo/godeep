@@ -1,6 +1,7 @@
 package content
 
 import (
+	"encoding/json"
 	"math"
 	"strconv"
 	"strings"
@@ -24,7 +25,10 @@ const htmlSpace = " \t\r\n\f"
 
 // parseSrcset reads a srcset. A candidate with a descriptor that makes no
 // sense is left out.
-func parseSrcset(s string) []candidate {
+func parseSrcset(s string) []candidate { return srcsetOf(s, func(string) {}) }
+
+// srcsetOf is parseSrcset, and says what is wrong as Chromium's console does.
+func srcsetOf(s string, say func(string)) []candidate {
 	var out []candidate
 	for {
 		s = strings.TrimLeft(s, htmlSpace+",")
@@ -44,8 +48,11 @@ func parseSrcset(s string) []candidate {
 		}
 		var words []string
 		words, s = descriptors(s)
-		if c.describe(words) {
+		if wrong := c.describe(words); wrong == "" {
 			out = append(out, c)
+		} else {
+			say("Failed parsing 'srcset' attribute value since " + wrong)
+			say("Dropped srcset candidate " + quoted(c.src))
 		}
 	}
 }
@@ -81,16 +88,19 @@ func descriptors(s string) (words []string, rest string) {
 	return words, ""
 }
 
-// describe reads the descriptors of c, and reports whether they make sense.
-func (c *candidate) describe(words []string) bool {
+// describe reads the descriptors of c, and says what is wrong with them, "" if they make sense.
+func (c *candidate) describe(words []string) (wrong string) {
 	var high, wide, dense bool
 	for _, w := range words {
 		text, unit := w[:len(w)-1], w[len(w)-1]
 		switch unit {
 		case 'w', 'h':
+			if dense || unit == 'w' && wide || unit == 'h' && high {
+				return "it has multiple '" + string(unit) + "' descriptors or a mix of 'x' and '" + string(unit) + "' descriptors."
+			}
 			v, err := strconv.ParseInt(text, 10, 32)
-			if err != nil || v <= 0 || text[0] == '+' || dense || unit == 'w' && wide || unit == 'h' && high {
-				return false
+			if err != nil || v <= 0 || text[0] == '+' {
+				return "its '" + string(unit) + "' descriptor is invalid."
 			}
 			if unit == 'h' {
 				high = true
@@ -98,16 +108,42 @@ func (c *candidate) describe(words []string) bool {
 				c.width, wide = float64(v), true
 			}
 		case 'x':
+			if dense || wide || high {
+				return "it has multiple 'x' descriptors or a mix of 'x' and 'w'/'h' descriptors."
+			}
 			v, ok := validFloat(text)
-			if !ok || v < 0 || dense || wide || high {
-				return false
+			if !ok || v < 0 {
+				return "its 'x' descriptor is invalid."
 			}
 			c.density, dense = v, true
 		default:
-			return false
+			return "it has an unknown descriptor."
 		}
 	}
-	return !high || wide
+	if high && !wide {
+		return "it has an 'h' descriptor and no 'w' descriptor."
+	}
+	return ""
+}
+
+// quoted is s as Blink writes JSON.
+func quoted(s string) string {
+	b, _ := json.Marshal(s)
+	return strings.NewReplacer(`\u0026`, "&", `\u003c`, `\u003C`, `\u003e`, `\u003E`).Replace(string(b))
+}
+
+// srcsetFor is the srcset of n, and the console hears of what is wrong with each once.
+func (p *Page) srcsetFor(n *dom.Node, set string) []candidate {
+	q := p.tells()
+	return srcsetOf(set, func(text string) {
+		if key := [2]string{set, text}; q != nil && !p.badSrcsets[key] {
+			if p.badSrcsets == nil {
+				p.badSrcsets = map[[2]string]bool{}
+			}
+			p.badSrcsets[key] = true
+			q.showEntry(ConsoleEntry{Source: FromOther, Level: "warn", URL: p.address(), Text: text})
+		}
+	})
 }
 
 // validFloat reads a floating-point number as HTML writes it.
@@ -212,7 +248,7 @@ func (p *Page) choosePicture(n *dom.Node) string {
 		return screen.Sizes(sizes)
 	}
 	from := func(set, sizes string) candidate {
-		all := parseSrcset(set)
+		all := p.srcsetFor(n, set)
 		if src != "" {
 			usual := true // src is for one pixel in a pixel, if no width is given
 			for _, c := range all {
@@ -243,7 +279,7 @@ func (p *Page) choosePicture(n *dom.Node) string {
 			if typ = strings.TrimSpace(typ); typ != "" && !p.canShow(typ) {
 				continue
 			}
-			if all := parseSrcset(s.Get("srcset")); len(all) > 0 {
+			if all := p.srcsetFor(s, s.Get("srcset")); len(all) > 0 {
 				c = pick(all, slot(s.Get("sizes")), p.PixelRatio(), p.loadedPicture(n))
 				break
 			}

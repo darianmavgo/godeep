@@ -39,6 +39,8 @@ type Isolate struct {
 
 	// OnBreakIterator, if set, is told of each Intl.v8BreakIterator that is made.
 	OnBreakIterator func()
+	// OnSharedMemory, if set, is told of each SharedArrayBuffer of a WebAssembly.Memory that is made.
+	OnSharedMemory func()
 
 	frames  ignition.FramePool
 	started []started // scripts whose unused syntax trees are still there

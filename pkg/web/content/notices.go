@@ -34,12 +34,19 @@ func (p *Page) noticeParsed(k *dom.Node) {
 			p.noticePreload(n)
 		case "iframe":
 			p.noticeAllow(n, n.Get("allow"))
+		case "form":
+			p.noticeForm(n, n.Get("action"))
 		case "use":
-			if ref := cmp.Or(n.Get("href"), n.Get("xlink:href")); len(ref) > 5 && strings.EqualFold(ref[:5], "data:") {
-				p.deprecated("DataUrlInSvgUse", n)
-			}
+			p.noticeUse(cmp.Or(n.Get("href"), n.Get("xlink:href")), n)
 		}
 	})
+}
+
+// noticeUse tells of ref, what an SVG use element shows; n is the element if the parser made it.
+func (p *Page) noticeUse(ref string, n *dom.Node) {
+	if len(ref) > 5 && strings.EqualFold(ref[:5], "data:") {
+		p.deprecated("DataUrlInSvgUse", n)
+	}
 }
 
 // noticeAllow tells of allow, what a frame's attribute of that name is.
