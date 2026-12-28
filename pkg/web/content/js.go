@@ -1844,11 +1844,19 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 			p.linkDone(n, p.styleOK(n) && (n.Tag == "style" || p.sheets.of[n] != nil))
 		}
 	}
-	startFrames := func() {
+	// startFrames has those load that the parser has brought, and forgets the others at the end
+	// of the document: scripts have taken them out before they went anywhere.
+	startFrames := func(end bool) {
 		in := frames
 		frames = nil
 		p.framesBegin()
 		for _, n := range in {
+			if !isConnected(n) {
+				if !end {
+					frames = append(frames, n)
+				}
+				continue
+			}
 			if f := p.frames[n]; p.bound[n] > 0 || f != nil && f.led {
 				continue // a script has sent it somewhere already
 			}
@@ -1874,7 +1882,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 				stops, wait := p.nextPart()
 				if wait != nil {
 					tellLinks()
-					startFrames()
+					startFrames(false)
 					p.startImageEvents()
 					return wait
 				}
@@ -1888,6 +1896,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 			p.bring(it.n, came)
 			if it.n.Tag != "script" {
 				if wait := p.sheetToCome(it.n); wait != nil {
+					startFrames(false)
 					return wait
 				}
 				*list = (*list)[1:]
@@ -1900,6 +1909,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 				continue
 			}
 			if wait := p.scriptToCome(load, it.n, it.name); wait != nil {
+				startFrames(false) // they go on their way while the parser stands
 				return wait
 			}
 			if p.writesHead(it.n) {
@@ -1956,6 +1966,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 	return all(&early, func() {
 		if load.Err() == nil { // else the parser has stopped where it was
 			p.bring(nil, came)
+			startFrames(true)
 		}
 		p.logLoad("parsed")
 		p.markTarget()
@@ -1974,7 +1985,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 		_, _ = p.Runtime.Call("__domReady")
 		p.passwordNotes()
 		p.formsCome()
-		startFrames()
+		startFrames(true)
 
 		p.holdLoad(-1)
 		p.startImageEvents()
@@ -4699,6 +4710,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 			reqHeader.Set("Referer", ref)
 		}
 		in := NewIncoming()
+		in.Files = true
 		came := newArrived(in, start)
 		in.most = p.fetcher.MaxBody()
 		req := fetch.Request{
@@ -4724,7 +4736,10 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 			in.fetch(came.steps.watch(ctx), req, func(ctx context.Context, r fetch.Request) (*fetch.Response, error) { return p.open(ctx, r, came) })
 		})
 		in.url = targetURL
-		res, whole, err := in.Begin(ctx, func(head *fetch.Response, _ []byte) bool {
+		res, whole, err := in.Begin(ctx, func(head *fetch.Response, first []byte) bool {
+			if isFile(head, first) {
+				return false
+			}
 			// By now the encoding is asked for, which may be that of the page around it.
 			if u, uerr := url.Parse(cmp.Or(head.URL, targetURL)); uerr == nil && fetch.Origin(u) == parentOrigin {
 				in.parentCharset = cmp.Or(charset, "UTF-8")
@@ -4755,17 +4770,14 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 				if outdated() {
 					return
 				}
-				if err != nil && fetch.ErrorCode(err) == "ERR_ABORTED" { // only the tools do that: the frame stays as it was
-					p.dropped = true
-					loaded()
-					p.dropped = false
-					p.frameStops(n, loader)
+				if err == nil {
+					err = errors.New(errMsg)
+				}
+				if fetch.ErrorCode(err) == "ERR_ABORTED" { // only the tools do that
+					p.frameStays(n, loader, loaded)
 					return
 				}
-				p.frameShows(n, frameSource{loader: loader, url: targetURL}, true)
-				p.closeFrame(n)
-				p.shutFrame(n)
-				fireLoad()
+				p.openFrame(n, frameSource{loader: loader, began: start, url: targetURL, origin: "null", markup: "<!doctype html><html></html>", noScripts: true, failed: err}, fireLoad, func() {})
 			})
 			return
 		}
@@ -4786,6 +4798,20 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 		}
 		if whole {
 			rt.Post(func() { tell(dur, len(res.Body), nil) })
+		}
+		if file := in.IsFile() || whole && isFile(res, res.Body) && res.StatusCode < 400; file || res.StatusCode == http.StatusNoContent || res.StatusCode == http.StatusResetContent {
+			rt.Post(func() {
+				defer rt.Done()
+				if outdated() {
+					in.Stop()
+					return
+				}
+				if file {
+					p.frameSaves(n, finalURL, req.Method, from, res, in, whole, start)
+				}
+				p.frameStays(n, loader, loaded)
+			})
+			return
 		}
 		source := frameSource{loader: loader, began: start, came: came, answer: res, referrer: referrer, url: finalURL, origin: iframeOrigin}
 		xml := XMLType(res.Header, nil) != "" // of any kind: only a tab shows the source of one

@@ -107,6 +107,8 @@ func (p *Page) blankFrame(n *dom.Node) bool {
 // FillFrames has scripts' worlds made for the iframes in p that go nowhere, which else get
 // theirs when a script asks: the console lists them.
 func (p *Page) FillFrames() {
+	p.newFrames = true
+	p.framesBegin() // or they would be told of before others that the parser brought
 	var l []*dom.Node
 	p.wholeDoc(func(n *dom.Node) {
 		if n.Tag == "iframe" {

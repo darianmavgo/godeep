@@ -113,6 +113,7 @@ type request struct {
 	ahead  bool // the answer's extra information is told of, before it was held
 	told   bool // its headers as sent
 	head   *fetch.Answered
+	toFile bool // its end is told already: it is for no page
 	ended  bool
 	body   []byte
 	whole  bool
@@ -1120,6 +1121,10 @@ func (n *network) answered(r *request, a *fetch.Answered) {
 		delete(e, "frameId")
 	}
 	n.s.Event("Network.responseReceived", e)
+	if typeOfSent(r.sent) == "Document" && r.refused() { // no page comes of it, however long the file goes on
+		r.toFile = true
+		n.s.Event("Network.loadingFailed", map[string]any{"requestId": r.id, "timestamp": Timestamp(a.At), "type": "Document", "errorText": "net::ERR_ABORTED", "canceled": true})
+	}
 }
 
 // refused says whether the page takes nothing of an answer because of its status: pictures,
@@ -1128,7 +1133,13 @@ func (r *request) refused() bool {
 	if r.denied {
 		return true
 	}
-	if r.head == nil || r.head.Status < 400 || ahead(r.sent) {
+	if r.head == nil || ahead(r.sent) {
+		return false
+	}
+	if typeOfSent(r.sent) == "Document" {
+		return r.head.Status == 204 || r.head.Status == 205 || r.head.Status < 400 && saves(r.head)
+	}
+	if r.head.Status < 400 {
 		return false
 	}
 	switch typeOfSent(r.sent) {
@@ -1142,6 +1153,10 @@ func (n *network) ended(r *request, t *fetch.Ended) {
 	r.ended, r.stream, r.here = true, false, false
 	if r.gone {
 		defer delete(n.open, r.id)
+	}
+	if r.toFile {
+		r.failed = true
+		return
 	}
 	if t.Err != nil {
 		r.failed = true

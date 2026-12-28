@@ -425,10 +425,10 @@ func named(a content.WindowAsk, address string, head *fetch.Response, start time
 }
 
 // transferred saves the rest of in, a page's answer that is a file, beside what
-// the tab does. from led to it by req.
-func (w *Tab) transferred(ctx context.Context, in *content.Incoming, head *fetch.Response, req fetch.Request, from content.Referral, address string, start time.Time) *downloadResult {
+// the tab does. from led to it by req. frame is the one that it was for, "" the tab.
+func (w *Tab) transferred(ctx context.Context, in *content.Incoming, head *fetch.Response, req fetch.Request, from content.Referral, address, frame string, start time.Time) *downloadResult {
 	a := content.WindowAsk{URL: address, From: from}
-	a.From.Frame = "" // it was for the tab
+	a.From.Frame = frame
 	if cmp.Or(req.Method, http.MethodGet) != http.MethodGet {
 		a.URL = "" // to ask again would send the form again
 	}

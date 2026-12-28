@@ -761,9 +761,10 @@ func (w *worker) leaves(t *Inspected) {
 }
 
 // isApart reports whether src, in the iframe n of p, is of another site, or of an
-// origin of its own by its sandbox. Chromium has another process for it then.
+// origin of its own by its sandbox, or tells that nothing came. Chromium has another
+// process for it then.
 func (p *Page) isApart(n *dom.Node, src frameSource) bool {
-	if sandboxed(n) && !p.opaque {
+	if src.failed != nil || sandboxed(n) && !p.opaque {
 		return true
 	}
 	if src.inherits {

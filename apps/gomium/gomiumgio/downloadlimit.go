@@ -204,6 +204,12 @@ func (w *Tab) save(a content.WindowAsk) {
 func (w *Tab) getFile(a content.WindowAsk, r fetch.Request, asks bool) {
 	f, start := w.win.ensureFetcher(), time.Now()
 	w.opt.Go("gomium-download", func() {
+		if of := a.Rest; of != nil {
+			if dl := w.transferred(w.ctx, of.In, of.Head, fetch.Request{Method: of.Method}, a.From, a.URL, a.From.Frame, of.Begun); dl.on == nil {
+				w.tell(dl)
+			}
+			return
+		}
 		ctx, end := context.WithCancel(w.win.profile.arrivals.context())
 		defer end()
 		res := a.Blob

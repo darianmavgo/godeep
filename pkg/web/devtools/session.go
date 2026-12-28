@@ -332,9 +332,12 @@ type Session struct {
 
 	queueMu sync.Mutex
 	queue   []order
-	then    []func()    // for the end of show: what the page did before that, once its worlds are told
-	arrives func()      // of Page.navigate: answers it, before anything is told of the page
-	waits   *time.Timer // while the queue is for the page that comes; see holds
+	then    []func()                   // for the end of show: what the page did before that, once its worlds are told
+	arrives func()                     // of Page.navigate: answers it, before anything is told of the page
+	begins  func(frame, loader string) // of the lifecycle: see there
+	upTo    func(*content.FrameStep)
+	waits   *time.Timer           // while the queue is for the page that comes; see holds
+	coming  map[string]*frameWait // the frames that it waits for; see awaitsFrame
 	// One connection has the sessions of several targets (see target.go). The first
 	// is root of all; the messages of the others name theirs.
 	root    *Session

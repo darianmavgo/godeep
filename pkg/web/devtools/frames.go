@@ -87,6 +87,9 @@ func (s *Session) frame() frame {
 	}
 	i.Mime = s.page.MimeType()
 	i.Secure = s.page.Secure() && fetch.SecureContext(i.URL)
+	if s.page.Failure != nil { // the browser's own page has no address of a site
+		i.Failed, i.URL, i.Origin, i.Secure = i.URL, "chrome-error://chromewebdata/", "", false
+	}
 	f := s.frameOf(i)
 	if parent, name, ok := s.page.Seat(); ok {
 		if i, sub := s.target.(inspected); sub {
@@ -217,7 +220,7 @@ func (f *followed) listen() (stop func()) {
 	f.mu.Lock()
 	f.on = true
 	f.mu.Unlock()
-	end := f.s.target.Watch().Listen(f.step)
+	end := f.s.target.Watch().ListenFirst(f.step)                                  // Page.frameStartedNavigating comes before the request
 	if i, ok := f.s.target.(inspected); ok && i.Kind() == "iframe" && f.s.held() { // in Chromium that waits before its document comes
 		f.s.target.Do(func(p *content.Page) {
 			f.mu.Lock()
@@ -284,11 +287,17 @@ func (f *followed) page(p *content.Page) {
 		for _, t := range early {
 			f.s.letGo(t.nr)
 			f.tell(t.FrameStep)
+			if f.s.upTo != nil {
+				f.s.upTo(t.FrameStep)
+			}
 		}
 	})
 	how, back := "Navigation", p.Back()
 	if back != nil && back.Kept {
 		how = "BackForwardCacheRestore"
+	}
+	if how == "Navigation" && f.s.begins != nil {
+		f.s.begins(f.s.FrameID(), f.s.LoaderID())
 	}
 	f.s.Event("Page.frameNavigated", map[string]any{"frame": f.s.frame(), "type": how})
 	if back != nil && !back.Kept {
@@ -312,7 +321,11 @@ func notKeptType(why string) string {
 }
 
 func (f *followed) tell(t *content.FrameStep) {
-	if t.Event == content.FrameLife { // lifecycle.go
+	switch t.Event {
+	case content.FrameLife: // lifecycle.go
+		return
+	case content.FrameHere:
+		f.s.frameHere(t.Frame)
 		return
 	}
 	m := map[string]any{"frameId": f.s.frameID(t.Frame)}
@@ -346,6 +359,12 @@ func (f *followed) tell(t *content.FrameStep) {
 	case "navigatedWithinDocument":
 		m["url"], m["navigationType"] = t.URL, t.Why
 	case "frameNavigated":
+		if t.Comes {
+			f.s.awaitsFrame(t.Frame)
+		}
+		if f.s.begins != nil {
+			f.s.begins(t.Frame, t.Info.Loader)
+		}
 		m = map[string]any{"frame": f.s.frameOf(t.Info), "type": t.Why}
 	case "documentOpened":
 		m = map[string]any{"frame": f.s.frameOf(t.Info)}

@@ -64,6 +64,14 @@ func TestDownloadFilenameAndSanitization(t *testing.T) {
 	if got := downloadFilename("", "", "https://example.com/files/my%20report.pdf?dl=1", "application/pdf"); got != "my report.pdf" {
 		t.Errorf("URL fallback filename = %q, want %q", got, "my report.pdf")
 	}
+	for _, c := range []struct{ address, name, kind, want string }{ // as Chromium 162 names them
+		{"/report", "", "text/csv; charset=utf-8", "report.csv"}, {"/a", "", "application/zip", "a.zip"}, {"/a.dat", "", "application/zip", "a.dat"},
+		{"/a", "", "application/octet-stream", "a"}, {"/a", "mine", "application/octet-stream", "mine"}, {"/a", "mine", "application/zip", "mine.zip"},
+	} {
+		if got := downloadFilename("", c.name, "https://example.com"+c.address, c.kind); got != c.want {
+			t.Errorf("%s %q of type %s is saved as %s, want %s", c.address, c.name, c.kind, got, c.want)
+		}
+	}
 	if got := downloadFilename("", "", "https://example.com/", "application/gzip"); got != "download.gz" {
 		t.Errorf("MIME fallback filename = %q, want %q", got, "download.gz")
 	}
@@ -302,7 +310,7 @@ func TestDownloadLinks(t *testing.T) {
 	for end := time.Now().Add(5 * time.Second); len(files()) < 3 && time.Now().Before(end); {
 		frame()
 	}
-	if f := files(); len(f) != 3 || f["table.csv"] != "a,b" || f["elm.html"]+f["elm"] != "<p>/elm" || f["x.txt"] != "x" {
+	if f := files(); len(f) != 3 || f["table.csv"] != "a,b" || f["elm"+extForMIME("text/html")] != "<p>/elm" || f["x.txt"] != "x" {
 		t.Errorf("saved %v", f)
 	}
 	if tab.title() != "Plants" {
@@ -314,7 +322,7 @@ func TestDownloadLinks(t *testing.T) {
 	for end := time.Now().Add(5 * time.Second); len(files()) < 4 && time.Now().Before(end); {
 		frame()
 	}
-	if f := files(); f["my_oak.html"] != "<p>/oak" {
+	if f := files(); f["my_oak"+extForMIME("text/html")] != "<p>/oak" {
 		t.Errorf("saved %v", f)
 	}
 }

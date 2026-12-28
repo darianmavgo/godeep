@@ -44,7 +44,16 @@ type WindowAsk struct {
 	From    Referral // of URL
 
 	Name string          // of the file, for WindowDownload
-	Blob *fetch.Response // what a blob: address had, which may be gone soon
+	Blob *fetch.Response // what a blob: address had, which may be gone soon, or what a frame got
+	Rest *Rest           // of a frame's answer that goes on coming, in place of Blob
+}
+
+// Rest is an answer that a frame got and doesn't show.
+type Rest struct {
+	In     *Incoming
+	Head   *fetch.Response
+	Method string
+	Begun  time.Time
 }
 
 // Referral is what the page that sends a window on says of itself.
@@ -745,6 +754,35 @@ func (p *Page) elsewhere(n *dom.Node, target, to string, post *FormSubmission) b
 	return true
 }
 
+const noDownloadText = "Download is disallowed. The frame initiating or instantiating the download is sandboxed, but the flag ‘allow-downloads’ is not set. See https://www.chromestatus.com/feature/5706745674465280 for more details."
+
+// isFile reports whether an answer, which begins with start, is to be saved and not shown.
+func isFile(head *fetch.Response, start []byte) bool {
+	how, _, _ := strings.Cut(head.Header.Get("Content-Disposition"), ";")
+	return strings.EqualFold(strings.TrimSpace(how), "attachment") || !Shown(fetch.ContentType(head.Header), start)
+}
+
+// frameSaves has a file saved that came for the iframe n from an address, instead of a page.
+// The answer goes on in in, unless it is whole.
+func (p *Page) frameSaves(n *dom.Node, address, method string, from Referral, res *fetch.Response, in *Incoming, whole bool, begun time.Time) {
+	switch {
+	case p.noDownloads || n.HasAttr("sandbox") && !hasWord(strings.ToLower(n.Get("sandbox")), "allow-downloads"):
+		p.AddConsole("warn", noDownloadText)
+	case p.win == nil:
+	default:
+		from.Frame = p.FrameIn(n)
+		ask := WindowAsk{Do: WindowDownload, Window: p.win.top(), URL: address, From: from}
+		if whole {
+			ask.Blob = res
+		} else {
+			ask.Rest = &Rest{In: in, Head: res, Method: method, Begun: begun}
+		}
+		p.win.ws.ask(ask)
+		return
+	}
+	in.Stop()
+}
+
 // saves has what the link n leads to saved instead of opened, if its attribute
 // download asks for that. It counts only for what the page itself may read, as in
 // Chromium (html_anchor_element.cc). It reports whether that was all.
@@ -757,7 +795,7 @@ func (p *Page) saves(n *dom.Node, to string) bool {
 		return false
 	}
 	if p.noDownloads {
-		p.Console = append(p.Console, ConsoleEntry{Level: "error", Text: "Download is disallowed. The frame initiating or instantiating the download is sandboxed, but the flag 'allow-downloads' is not set. See https://www.chromestatus.com/feature/5706745674465280 for more details."})
+		p.Console = append(p.Console, ConsoleEntry{Level: "warn", Text: noDownloadText})
 		return true
 	}
 	if name := n.Get("download"); p.leads(to, n, nil, nil, &name) {
