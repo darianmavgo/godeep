@@ -27,6 +27,7 @@ type rig struct {
 	now    time.Time
 	size   image.Point
 	scale  float32
+	also   func() // draws the tools' own window too while toolsSay and toolsAt wait
 }
 
 func newRig(size image.Point) *rig { return &rig{now: time.Now(), size: size, scale: 1} }

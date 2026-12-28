@@ -1,0 +1,10 @@
+=== run setTimeout(() => {}, 50)
+=== Runtime.evaluate {"expression":"said.join(', ')"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "a form f, a off true, b form f, c form f, |, a left, a form null, a off false, |, b left, b form null, |, c left, c form null, |, c form f, c left, c form null"
+  }
+ }
+}

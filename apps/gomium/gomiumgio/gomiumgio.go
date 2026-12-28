@@ -54,6 +54,9 @@ type Options struct {
 	// CreateDownload begins to save a file with nearly that name, for one that
 	// comes in parts. nil: it is kept in memory until SaveDownload has it.
 	CreateDownload func(ctx context.Context, filename string) (DownloadFile, error)
+	// DownloadTo does so in a folder that a client of the developer tools has named. The
+	// file takes the place of one with that name.
+	DownloadTo func(ctx context.Context, folder, filename string) (DownloadFile, error)
 	// SaveAs has the person say where a file goes and under which name, beginning with
 	// path, which may be only a name. It is "" if they changed their mind. nil: the files
 	// go where SaveDownload has them. WriteFile, which belongs to it, writes a new file,
@@ -320,6 +323,7 @@ func newTab(win *Window, seat *content.Window) *Tab {
 		pages: make(chan loaded, 4),
 		turns: make(chan *turn, 4),
 	}
+	w.watch.Of = seat.ID()
 	w.renderer.Store(win.newRenderer())
 	w.opt.Go = w.starts(win.opt.Go)
 	w.bar.SingleLine, w.bar.Submit = true, true

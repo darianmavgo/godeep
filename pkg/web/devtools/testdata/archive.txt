@@ -1,0 +1,80 @@
+From: <Saved by Blink>
+Snapshot-Content-Location: http://site/
+Subject: =?utf-8?Q?Gr=C3=B6=C3=9Fe=20=3D=20a=20very=20long=20title=20that=20has=20?=
+ =?utf-8?Q?to=20be=20broken=20as=20it=20is=20much=20longer=20than=20a=20li?=
+ =?utf-8?Q?ne=20may=20be?=
+Subject Größe = a very long title that has to be broken as it is much longer than a line may be
+1.0 multipart/related text/html
+=== text/html | <frame-1@mhtml.blink> | quoted-printable | http://site/
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01//EN" "http://www.w3.org/TR/html4/strict.dtd"><html><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"><link rel="stylesheet" type="text/css" href="cid:css-2@mhtml.blink" /><title>Größe = a very long title that has to be broken as it is much longer than a line may be</title>
+<meta name="b" content="c">
+
+<link rel="stylesheet" href="http://site/s/one.css"><link rel="stylesheet" href="http://site/none.css"><link rel="icon" href="data:,">
+</head>
+<body background="http://site/back.png"><!-- a comment -->
+<p style="background: url(style.png)">Text &amp; “more”&nbsp;<i>i</i>   
+</p><a href="http://site/there?a=1&amp;b=2#c" target="_blank">A</a><a>B</a>
+<img src="http://site/pic.png" alt="a &lt; b"><img src="http://site/pic.png"><img src="http://site/gone.png"><picture><source srcset="two.png"><img src="http://site/pic.png"></picture>
+<input value="v"><textarea> T</textarea><video poster="http://site/p.png"></video>
+<div id="host"><template shadowmode="open" shadowdelegatesfocus=""><u>Shadow</u><slot></slot></template></div><template><b>T</b></template><form action="http://site/send"><button formaction="http://site/other">Go</button></form>
+<iframe src="cid:frame-3@mhtml.blink"></iframe><iframe src="cid:frame-4@mhtml.blink"></iframe><iframe></iframe>
+<svg><a href="http://site/svg"><text>S</text></a></svg><blockquote cite="http://site/q">Q</blockquote>
+</body></html>
+=== image/png |  | base64 | http://site/two.png
+iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9
+HQAAAABJRU5ErkJggg==
+
+=== image/png |  | base64 | http://site/pic.png
+iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9
+HQAAAABJRU5ErkJggg==
+
+=== image/png |  | base64 | http://site/style.png
+iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9
+HQAAAABJRU5ErkJggg==
+
+=== image/png |  | base64 | http://site/back.png
+iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9
+HQAAAABJRU5ErkJggg==
+
+=== text/css |  | quoted-printable | http://site/none.css
+@charset "utf-8";
+
+
+=== text/css |  | quoted-printable | http://site/s/two.css
+@charset "utf-8";
+
+h2 { color: rgb(18, 52, 86); }
+=== text/css |  | quoted-printable | http://site/s/one.css
+@charset "utf-8";
+
+@import url("two.css");
+
+h1 { background: url("css.png"); content: "ü"; }
+=== image/png |  | base64 | http://site/media.png
+iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9
+HQAAAABJRU5ErkJggg==
+
+=== text/css |  | quoted-printable | cid:css-2@mhtml.blink
+@charset "utf-8";
+
+b { color: blue; }
+
+p { color: red; background: url("in.png"); }
+
+@media screen {
+  i { background-image: url("/media.png"); }
+}
+
+@keyframes k { 
+  0% { top: 0px; }
+}
+=== text/html | <frame-3@mhtml.blink> | quoted-printable | http://site/frame
+<html><head><meta http-equiv="Content-Type" content="text/html; charset=windows-1252"><title>Frame</title></head><body><img src="http://site/pic.png"><img src="http://site/own.png"><p>? &#9731;</p></body></html>
+=== image/png |  | base64 | http://site/own.png
+iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9
+HQAAAABJRU5ErkJggg==
+
+=== text/html | <frame-4@mhtml.blink> | quoted-printable | 
+<html><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"></head><body><p>Doc</p></body></html>
+=== text/html | <frame-5@mhtml.blink> | quoted-printable | 
+<html><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"></head><body></body></html>

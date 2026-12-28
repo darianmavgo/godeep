@@ -112,6 +112,8 @@ type Request struct {
 	// Reading, if set, is how the page gets on with the body: the developer tools take a
 	// request for running until all of a body with no-store is read.
 	Reading *Reading
+	// Order, if set, is for the developer tools too: they are told of it in its turn.
+	Order *Order
 }
 
 // ErrTooLong is that a body is longer than Request.MaxLength or Fetcher.MaxBody.
@@ -243,6 +245,8 @@ type Fetcher struct {
 	Observe func(req *http.Request, resp *http.Response, err error)
 	debug   *debuglog.Log // SetDebug
 
+	holder      atomic.Pointer[[]heldBy] // held.go
+	holds       atomic.Int64
 	cacheOnce   sync.Once
 	respCache   *lruCache
 	flight      flightGroup
@@ -373,6 +377,12 @@ func (f *Fetcher) buildClient() *http.Client {
 			if most := f.Mode().Int("request.max_redirects"); len(via) > most {
 				return fmt.Errorf("%w: more than %d", ErrRedirects, most)
 			}
+			req.URL = Canonical(req.URL)
+			if strings.ContainsFunc(req.URL.RawQuery, func(r rune) bool { return r > 0x7e || r <= 0x20 }) {
+				u := *req.URL
+				u.RawQuery = escapeQuery(u.RawQuery)
+				req.URL = &u
+			}
 			if Upgrades(req.Context()) {
 				req.URL = Upgraded(req.URL)
 			} else if req.Context().Value(noMixedKey{}) != nil {
@@ -433,7 +443,12 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 
 		// Apply strict-origin-when-cross-origin Referer stripping on every hop
 		// so OAuth ?code=...&state=... query strings never leak cross-origin.
-		if rawRef := r2.Header.Get("Referer"); rawRef != "" && rawRef != addedHeader(r2.Context(), "Referer") {
+		if rawRef := r2.Header.Get("Referer"); rawRef == "" {
+		} else if goes, ok := addedReferer(r2.Context(), rawRef); ok {
+			if r2.Header.Set("Referer", goes); goes == "" {
+				r2.Header.Del("Referer")
+			}
+		} else {
 			if refU, err := url.Parse(rawRef); err == nil {
 				if stripped := StrictOriginWhenCrossOrigin(refU, r2.URL); stripped != "" {
 					r2.Header.Set("Referer", stripped)
@@ -1000,7 +1015,7 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 		allow:             r.Allow,
 		passed:            r.Passed,
 		hops:              r.hops,
-		held:              newChain(ctx, r),
+		held:              f.newChain(ctx, r),
 	}
 	if meta.crossing != nil {
 		meta.omitCredentials = false // it says so for each hop

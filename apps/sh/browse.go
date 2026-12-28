@@ -218,6 +218,9 @@ func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.
 			CreateDownload: func(dctx context.Context, filename string) (gomiumgio.DownloadFile, error) {
 				return createGomiumDownload(dctx, env, filename)
 			},
+			DownloadTo: func(dctx context.Context, folder, filename string) (gomiumgio.DownloadFile, error) {
+				return gomiumDownloadTo(dctx, env, folder, filename)
+			},
 			ChooseFiles:    fileChooser(env),
 			Fetcher:        webFetcher,
 			Profile:        profile,
@@ -455,6 +458,7 @@ type gomiumDownload struct {
 	name      string // that it is to have
 	file      io.WriteCloser
 	buf       *bufio.Writer
+	over      bool // it takes the place of a file with that name
 }
 
 // downloadNames is held from looking for a free name until a file has it.
@@ -470,14 +474,29 @@ func createGomiumDownload(ctx context.Context, env Env, filename string) (*gomiu
 		}
 	}
 	_ = d.vol.Mkdir(d.dir)
+	return d, d.begin()
+}
+
+// gomiumDownloadTo begins one in a folder that a client of the developer tools has named.
+func gomiumDownloadTo(ctx context.Context, env Env, folder, filename string) (*gomiumDownload, error) {
+	d := &gomiumDownload{base: strings.TrimSuffix(folder, "/"), name: gomiumgio.SanitizeDownloadFilename(filename), over: true}
+	var err error
+	if d.vol, d.dir, err = writable(ctx, env, d.base); err != nil {
+		return nil, err
+	}
+	_ = d.vol.Mkdir(d.dir)
+	return d, d.begin()
+}
+
+func (d *gomiumDownload) begin() (err error) {
 	downloadNames.Lock()
 	defer downloadNames.Unlock()
 	d.part = dedupeDownloadName(d.vol, d.dir, fmt.Sprintf("Unconfirmed %d.crdownload", rand.IntN(1e6)))
 	if d.file, err = d.vol.Create(path.Join(d.dir, d.part)); err != nil {
-		return nil, err
+		return err
 	}
 	d.buf = bufio.NewWriterSize(d.file, 1<<20) // a volume may write each part for itself
-	return d, nil
+	return nil
 }
 
 func (d *gomiumDownload) Write(p []byte) (int, error) { return d.buf.Write(p) }
@@ -490,7 +509,12 @@ func (d *gomiumDownload) Keep() (string, error) {
 	}
 	downloadNames.Lock()
 	defer downloadNames.Unlock()
-	name := dedupeDownloadName(d.vol, d.dir, d.name)
+	name := d.name
+	if d.over {
+		_ = d.vol.Remove(path.Join(d.dir, name))
+	} else {
+		name = dedupeDownloadName(d.vol, d.dir, name)
+	}
 	if err := d.vol.Rename(path.Join(d.dir, d.part), path.Join(d.dir, name)); err != nil {
 		_ = d.vol.Remove(path.Join(d.dir, d.part))
 		return "", err

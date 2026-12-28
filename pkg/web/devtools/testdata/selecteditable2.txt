@@ -1,0 +1,58 @@
+=== Input.dispatchMouseEvent {"type": "mousePressed", "x": 60, "y": 10, "button": "left", "buttons": 1, "clickCount": 1}
+{
+ "result": {}
+}
+=== Input.dispatchMouseEvent {"type": "mouseReleased", "x": 60, "y": 10, "button": "left", "buttons": 1, "clickCount": 1}
+{
+ "result": {}
+}
+=== Input.dispatchMouseEvent {"type": "mousePressed", "x": 60, "y": 10, "button": "left", "buttons": 1, "clickCount": 2}
+{
+ "result": {}
+}
+=== Input.dispatchMouseEvent {"type": "mouseReleased", "x": 60, "y": 10, "button": "left", "buttons": 1, "clickCount": 2}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression": "tell()"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "[\"second\",\"second\",\"Range\",\"selectstart,selectstart\"]"
+  }
+ }
+}
+=== Input.dispatchMouseEvent {"type": "mousePressed", "x": 200, "y": 10, "button": "left", "buttons": 1, "clickCount": 1}
+{
+ "result": {}
+}
+=== Input.dispatchMouseEvent {"type": "mouseReleased", "x": 200, "y": 10, "button": "left", "buttons": 1, "clickCount": 1}
+{
+ "result": {}
+}
+=== Input.dispatchMouseEvent {"type": "mousePressed", "x": 45, "y": 10, "button": "left", "buttons": 1, "clickCount": 1}
+{
+ "result": {}
+}
+=== Input.dispatchMouseEvent {"type": "mouseMoved", "x": 80, "y": 10, "button": "left", "buttons": 1, "clickCount": 1}
+{
+ "result": {}
+}
+=== Input.dispatchMouseEvent {"type": "mouseMoved", "x": 109, "y": 10, "button": "left", "buttons": 1, "clickCount": 1}
+{
+ "result": {}
+}
+=== Input.dispatchMouseEvent {"type": "mouseReleased", "x": 109, "y": 10, "button": "left", "buttons": 1, "clickCount": 1}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression": "tell()"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "[\"second\",\"second\",\"Range\",\"selectstart,selectstart,selectstart,selectstart\"]"
+  }
+ }
+}
