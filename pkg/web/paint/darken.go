@@ -187,7 +187,7 @@ func drawing(img image.Image) bool {
 
 // The numbers of the small network that Chromium asks about the pictures between.
 var (
-	hidden = [4][10]float64{
+	hiddenLayer = [4][10]float64{
 		{-0.5395925, 1.0959077, -0.17597094, -0.4285072, -0.21712089, 1.4012986, -0.5855553, -0.70614654, -0.062064886, -0.5437839},
 		{-0.649716, 1.0601912, -0.7262911, -0.48824197, -0.52639145, 1.0102226, -1.0411589, 0.06166887, -0.36747804, 0.52063537},
 		{-0.07893902, -0.19111331, 1.1349767, 0.027764082, 0.97498804, -0.55395865, 0.41212553, -1.2679249, -0.08333665, 0.24011981},
@@ -205,7 +205,7 @@ func guess(of [4]float64) bool {
 	for j := range hiddenBias {
 		v := hiddenBias[j]
 		for i := range of {
-			v += of[i] * hidden[i][j]
+			v += of[i] * hiddenLayer[i][j]
 		}
 		sum += max(v, 0) * last[j]
 	}

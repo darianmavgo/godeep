@@ -14,6 +14,8 @@ import (
 type about struct {
 	c    *Compound // without pseudo-classes, whose answers may have changed too
 	wide bool      // it may be anything
+	// media is when the rule counts, "" for always.
+	media string
 }
 
 // subjectRule is what features.collect knows of the rule that it is at.
@@ -54,16 +56,23 @@ func newSubjectRule(sel *Selector) subjectRule {
 // that is about an ancestor too, as in :is(.a .b:first-child), it changes with
 // the ancestor, so all is looked at again.
 func (r *subjectRule) of() about {
-	return about{r.c, r.wide || r.around && r.depends}
+	return about{r.c, r.wide || r.around && r.depends, r.media}
 }
 
 // subjects are those of several rules.
 type subjects struct {
 	list []about
 	wide bool
+	in   []string // the media queries that others are wide in
 }
 
 func (l *subjects) add(of about) {
+	if of.wide && of.media != "" && !l.wide {
+		if !slices.Contains(l.in, of.media) {
+			l.in = append(l.in, of.media)
+		}
+		return
+	}
 	if l.wide = l.wide || of.wide; l.wide {
 		l.list = nil
 		return
@@ -99,6 +108,9 @@ func (f *features) mergeUnder(o *features) {
 		}
 		if from.wide {
 			to.add(about{wide: true})
+		}
+		for _, m := range from.in {
+			to.add(about{wide: true, media: m})
 		}
 		for _, of := range from.list {
 			to.add(of)
@@ -148,13 +160,14 @@ func (s *Styler) note(n *dom.Node, rec *record) {
 func (s *Styler) renamed(n *dom.Node, w *was) bool {
 	f := &s.rs.feat
 	var of []*about
-	ok := true
+	ok, idle := true, false
 	add := func(name string) {
 		l := f.under[name]
-		if l == nil || l.wide {
+		if l == nil || l.wide || slices.ContainsFunc(l.in, s.mediaHolds) {
 			ok = false
 			return
 		}
+		idle = idle || len(l.in) > 0
 		for i := range l.list {
 			of = append(of, &l.list[i])
 		}
@@ -201,7 +214,17 @@ func (s *Styler) renamed(n *dom.Node, w *was) bool {
 			of = append(of, &sc.of)
 		}
 	})
+	if ok && idle && len(of) == 0 {
+		return true // only rules in media queries that don't hold ask for it
+	}
 	return ok && s.restyleSubjects(n, of)
+}
+
+// mediaHolds reports whether the rules of the media query m count now. Another answer has
+// everything restyled.
+func (s *Styler) mediaHolds(m string) bool {
+	i := slices.Index(s.rs.media, m)
+	return i < 0 || i >= len(s.mediaOn) || s.mediaOn[i]
 }
 
 // moved marks what is below n for the conditions about its siblings.

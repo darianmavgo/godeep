@@ -951,6 +951,9 @@ drained:
 		_, _ = p.Runtime.Call("__scheduleObserverCheck")
 	}
 	p.moving.stale = p.moving.stale || dirty
+	if dirty {
+		p.looks.n++
+	}
 	p.seen.stale = p.seen.stale || dirty || p.lastBox != p.seen.box
 	if p.seen.stale && p.watching() { // it is painted now, and looked at then
 		nextWait = 16 * time.Millisecond

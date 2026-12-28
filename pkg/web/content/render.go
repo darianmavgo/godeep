@@ -401,6 +401,7 @@ type Page struct {
 	policyHeaders       http.Header // see Security
 	respRefPolicy       string      // from the document response; <meta name=referrer> overrides it
 	referrer            string      // as scripts see it
+	reports             *reportsOf  // see reporting.go
 	ctx                 context.Context
 	asker               *fetch.Asker // what its requests tell of its screen
 	cookies             map[string]string
@@ -551,8 +552,8 @@ type Page struct {
 		same bool // the person has put it back
 	}
 
-	written                               []*dom.Node // scripts that document.write has made meanwhile
-	byScript                              bool        // document.open made the document anew
+	written                               []*dom.Node        // scripts that document.write has made meanwhile
+	byScript                              bool               // document.open made the document anew
 	badSrcsets                            map[[2]string]bool // whose faults the console has
 	darkMode                              bool
 	darkModeSet                           bool
@@ -564,6 +565,7 @@ type Page struct {
 	timingMu                              sync.Mutex
 	downloads                             []download // that the scripts have yet to be told of
 	seen                                  seen
+	looks                                 looks
 	flash                                 flashing
 	shifts                                shifts
 	told                                  map[string]toldOf // the downloads that the scripts were told of
@@ -583,6 +585,7 @@ type Page struct {
 	idb                                   *idb.Hub     // what indexedDB asks, see idbHub
 	charset                               string       // the document's encoding, "" for UTF-8
 	idbWaits                              map[int]bool // transactions that have not started
+	bucket                                string       // see EnterBucket
 	workers                               map[int]*worker
 	lastWorker                            int
 	self                                  *worker             // that this page is the inside of
@@ -714,7 +717,7 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 	if err != nil {
 		return nil, err
 	}
-	if abs == "about:blank" {
+	if emptyPage(abs) {
 		return LoadHTMLWithOptions(ctx, abs, "", opt)
 	}
 	f := opt.Fetcher
@@ -927,7 +930,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	markup = strings.TrimPrefix(markup, "\uFEFF")
 	came := opt.inTime(ctx, u, markup) // see steers
 	var doc *dom.Node
-	if opt.Window != nil && abs == "about:blank" && opt.origin == "" {
+	if opt.Window != nil && emptyPage(abs) && opt.origin == "" {
 		opt.base, opt.origin = opt.Window.blank()
 	}
 	policies := opt.documentPolicies(u)
@@ -982,7 +985,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			origin = ""
 		}
 	}
-	secure := !opt.insecure && (opt.IframeDepth > 0 || fetch.SecureContext(pageURL) || pageURL == "about:blank" && opt.Window != nil && opt.Window.openedBySecure())
+	secure := !opt.insecure && (opt.IframeDepth > 0 || fetch.SecureContext(pageURL) || emptyPage(pageURL) && opt.Window != nil && opt.Window.openedBySecure())
 	isolation, opener := opt.isolate(u, origin, secure)
 	if opt.IframeDepth == 0 && opt.Window != nil && u != nil && u.Scheme != "about" && opener != "" && opt.Window.refuses() {
 		return nil, &fetch.BlockedError{Reason: fetch.SandboxedOpener}
@@ -1176,7 +1179,16 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	out.onLoad = opt.onLoad
 	out.motions.shown = opt.OnLive != nil && !opt.Hidden && !css.ReducedMotion()
 	out.enterSW("window", opt.control)
+	out.beginReports(&opt, u)
 	out.Title, _ = doc.Title()
+	if !opt.NoJS && out.inspected.awaited() { // then nothing is asked for until it goes on
+		if err := out.EnsureJS(); err != nil {
+			return out, err
+		}
+		if ctx.Err() != nil {
+			return out, ctx.Err()
+		}
+	}
 	type sheetItem struct {
 		node   *dom.Node
 		inline string
@@ -1568,7 +1580,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	// Frames need the engine too, also those of a page that may have no scripts,
 	// which then runs none (p.noJS).
 	needsJS := hasJS || len(staticIframes) > 0 || a != nil && a.in.hold != nil && !opt.NoJS || // the tools may want it before the rest comes
-		(!opt.NoJS && (fetch.WantsScripts(ctx) || namesRules(opt.Header, opt.IframeDepth) || autofocuses(doc) || autoplays(doc)))
+		(!opt.NoJS && (fetch.WantsScripts(ctx) || namesRules(opt.Header, opt.IframeDepth) || autofocuses(doc) || autoplays(doc) || out.inspected.awaited()))
 	if a != nil && !needsJS {
 		out.onLive = opt.OnLive
 		var ok bool
@@ -1982,7 +1994,7 @@ func NormalizeURL(raw string) (string, error) {
 		}
 		return raw, nil
 	default:
-		return raw, nil
+		return withoutDots(raw), nil
 	}
 	if strings.Contains(raw, "://") {
 		return raw, nil
@@ -1999,4 +2011,25 @@ func NormalizeURL(raw string) (string, error) {
 		return "https://" + raw, nil
 	}
 	return "", fmt.Errorf("not a url or file: %s", raw)
+}
+
+// emptyPage reports whether address is that of the empty page, which may have a query and
+// a fragment.
+func emptyPage(address string) bool {
+	rest, ok := strings.CutPrefix(address, "about:blank")
+	return ok && (rest == "" || rest[0] == '?' || rest[0] == '#')
+}
+
+// withoutDots is an address without the steps . and .. in its path, as Chromium has all.
+func withoutDots(raw string) string {
+	path, _, _ := strings.Cut(raw, "?")
+	path, _, _ = strings.Cut(path, "#")
+	if !strings.Contains(path, "/.") {
+		return raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "file" {
+		return raw
+	}
+	return new(url.URL).ResolveReference(u).String()
 }
