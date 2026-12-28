@@ -458,6 +458,7 @@ type Page struct {
 	frames              map[*dom.Node]*frame       // what the iframes show
 	framed              map[*dom.Node]*frameRecord // the frames as the developer tools know them
 	outer               *Page                      // see outermost; nil for p itself
+	TestAddresses       TestAddresses              // of the outermost page, nil unless the developer tools have some
 	framesMade          int
 	newFrames           bool   // the parser has brought iframes since framesBegin
 	mimeType            string // of the answer that brought it

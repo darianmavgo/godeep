@@ -1,0 +1,2697 @@
+== every value of autocomplete, US
+"result":{}}
+   name="Jon Stewart Doe"
+   given-name="Jon"
+   additional-name="Stewart"
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"name","name":"","value":"Jon Stewart Doe"}
+field {"autofillType":"Honorific prefix","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"honorific-prefix","name":"","value":""}
+field {"autofillType":"First name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"given-name","name":"","value":"Jon"}
+field {"autofillType":"Middle name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"additional-name","name":"","value":"Stewart"}
+field {"autofillType":"","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"additional-name-initial","name":"","value":""}
+field {"autofillType":"Last name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"family-name","name":"","value":""}
+field {"autofillType":"","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"honorific-suffix","name":"","value":""}
+field {"autofillType":"","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"nickname","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"username","name":"","value":""}
+field {"autofillType":"Company name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"organization-title","name":"","value":""}
+field {"autofillType":"Company name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"organization","name":"","value":""}
+field {"autofillType":"Street address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"street-address","name":"","value":""}
+field {"autofillType":"Address line 1","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"address-line1","name":"","value":""}
+field {"autofillType":"Address line 2","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"address-line2","name":"","value":""}
+field {"autofillType":"Address line 3","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"address-line3","name":"","value":""}
+field {"autofillType":"","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"address-level4","name":"","value":""}
+field {"autofillType":"Dependent locality","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"address-level3","name":"","value":""}
+field {"autofillType":"City","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"address-level2","name":"","value":""}
+field {"autofillType":"State","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"address-level1","name":"","value":""}
+field {"autofillType":"Country","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"country","name":"","value":""}
+field {"autofillType":"Country","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"country-name","name":"","value":""}
+field {"autofillType":"ZIP code","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"postal-code","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"email","name":"","value":""}
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"tel","name":"","value":""}
+field {"autofillType":"Phone number country code","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"tel-country-code","name":"","value":""}
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"tel-national","name":"","value":""}
+field {"autofillType":"Phone number city code","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"tel-area-code","name":"","value":""}
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"tel-local","name":"","value":""}
+field {"autofillType":"Phone number prefix","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"tel-local-prefix","name":"","value":""}
+field {"autofillType":"Phone number suffix","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"tel-local-suffix","name":"","value":""}
+field {"autofillType":"Phone number extension","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"tel-extension","name":"","value":""}
+field {"autofillType":"","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"bday","name":"","value":""}
+field {"autofillType":"","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"sex","name":"","value":""}
+field {"autofillType":"","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"url","name":"","value":""}
+field {"autofillType":"One time code","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"one-time-code","name":"","value":""}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus name, keydown name, input name, change name, keyup name, blur name, focus given-name, keydown given-name, input given-name, change given-name, keyup given-name, blur given-name, focus additional-name, keydown additional-name, input additional-name, change additional-name, keyup additional-name, blur additional-name
+
+== every value of autocomplete, DE
+"result":{}}
+   name="Gottfried Wilhelm Leibniz"
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"name","name":"","value":"Gottfried Wilhelm Leibniz"}
+field {"autofillType":"Honorific prefix","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"honorific-prefix","name":"","value":""}
+field {"autofillType":"First name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"given-name","name":"","value":""}
+field {"autofillType":"Middle name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"additional-name","name":"","value":""}
+field {"autofillType":"","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"additional-name-initial","name":"","value":""}
+field {"autofillType":"Last name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"family-name","name":"","value":""}
+field {"autofillType":"","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"honorific-suffix","name":"","value":""}
+field {"autofillType":"","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"nickname","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"username","name":"","value":""}
+field {"autofillType":"Company name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"organization-title","name":"","value":""}
+field {"autofillType":"Company name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"organization","name":"","value":""}
+field {"autofillType":"Street address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"street-address","name":"","value":""}
+field {"autofillType":"Address line 1","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"address-line1","name":"","value":""}
+field {"autofillType":"Address line 2","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"address-line2","name":"","value":""}
+field {"autofillType":"Address line 3","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"address-line3","name":"","value":""}
+field {"autofillType":"","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"address-level4","name":"","value":""}
+field {"autofillType":"Dependent locality","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"address-level3","name":"","value":""}
+field {"autofillType":"City","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"address-level2","name":"","value":""}
+field {"autofillType":"State","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"address-level1","name":"","value":""}
+field {"autofillType":"Country","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"country","name":"","value":""}
+field {"autofillType":"Country","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"country-name","name":"","value":""}
+field {"autofillType":"ZIP code","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"postal-code","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"email","name":"","value":""}
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"tel","name":"","value":""}
+field {"autofillType":"Phone number country code","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"tel-country-code","name":"","value":""}
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"tel-national","name":"","value":""}
+field {"autofillType":"Phone number city code","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"tel-area-code","name":"","value":""}
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"tel-local","name":"","value":""}
+field {"autofillType":"Phone number prefix","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"tel-local-prefix","name":"","value":""}
+field {"autofillType":"Phone number suffix","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"tel-local-suffix","name":"","value":""}
+field {"autofillType":"Phone number extension","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"tel-extension","name":"","value":""}
+field {"autofillType":"","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"bday","name":"","value":""}
+field {"autofillType":"","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"sex","name":"","value":""}
+field {"autofillType":"","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"url","name":"","value":""}
+field {"autofillType":"One time code","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"one-time-code","name":"","value":""}
+line [{NAME_FULL Gottfried Wilhelm Leibniz}]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS Erfundene Straße 33
+Wohnung 1}]
+line [{ADDRESS_HOME_ZIP 80732} {ADDRESS_HOME_CITY München} {ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY Germany}]
+line [{PHONE_HOME_WHOLE_NUMBER +4930303986300} {EMAIL_ADDRESS test@beispiel.de}]
+heard focus name, keydown name, input name, change name, keyup name, blur name
+
+== every value of autocomplete, BR
+"result":{}}
+   name="João Souza Silva"
+   given-name="João"
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"name","name":"","value":"João Souza Silva"}
+field {"autofillType":"Honorific prefix","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"honorific-prefix","name":"","value":""}
+field {"autofillType":"First name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"given-name","name":"","value":"João"}
+field {"autofillType":"Middle name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"additional-name","name":"","value":""}
+field {"autofillType":"","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"additional-name-initial","name":"","value":""}
+field {"autofillType":"Last name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"family-name","name":"","value":""}
+field {"autofillType":"","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"honorific-suffix","name":"","value":""}
+field {"autofillType":"","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"nickname","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"username","name":"","value":""}
+field {"autofillType":"Company name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"organization-title","name":"","value":""}
+field {"autofillType":"Company name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"organization","name":"","value":""}
+field {"autofillType":"Street address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"street-address","name":"","value":""}
+field {"autofillType":"Address line 1","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"address-line1","name":"","value":""}
+field {"autofillType":"Address line 2","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"address-line2","name":"","value":""}
+field {"autofillType":"Address line 3","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"address-line3","name":"","value":""}
+field {"autofillType":"","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"address-level4","name":"","value":""}
+field {"autofillType":"Dependent locality","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"address-level3","name":"","value":""}
+field {"autofillType":"City","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"address-level2","name":"","value":""}
+field {"autofillType":"State","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"address-level1","name":"","value":""}
+field {"autofillType":"Country","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"country","name":"","value":""}
+field {"autofillType":"Country","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"country-name","name":"","value":""}
+field {"autofillType":"ZIP code","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"postal-code","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"email","name":"","value":""}
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"tel","name":"","value":""}
+field {"autofillType":"Phone number country code","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"tel-country-code","name":"","value":""}
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"tel-national","name":"","value":""}
+field {"autofillType":"Phone number city code","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"tel-area-code","name":"","value":""}
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"tel-local","name":"","value":""}
+field {"autofillType":"Phone number prefix","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"tel-local-prefix","name":"","value":""}
+field {"autofillType":"Phone number suffix","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"tel-local-suffix","name":"","value":""}
+field {"autofillType":"Phone number extension","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"tel-extension","name":"","value":""}
+field {"autofillType":"","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"bday","name":"","value":""}
+field {"autofillType":"","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"sex","name":"","value":""}
+field {"autofillType":"","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"url","name":"","value":""}
+field {"autofillType":"One time code","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"one-time-code","name":"","value":""}
+line [{COMPANY_NAME Empresa Falsa}]
+line [{NAME_FULL João Souza Silva}]
+line [{ADDRESS_HOME_STREET_ADDRESS Rua Inexistente, 2000
+Andar 2, Apartamento 1}]
+line [{ADDRESS_HOME_DEPENDENT_LOCALITY Santa Efigênia}]
+line [{ADDRESS_HOME_CITY Belo Horizonte} {ADDRESS_HOME_STATE MG}]
+line [{ADDRESS_HOME_ZIP 30260-080}]
+line [{ADDRESS_HOME_COUNTRY Brazil}]
+line [{PHONE_HOME_WHOLE_NUMBER +553121286800} {EMAIL_ADDRESS teste@exemplo.us}]
+heard focus name, keydown name, input name, change name, keyup name, blur name, focus given-name, keydown given-name, input given-name, change given-name, keyup given-name, blur given-name
+
+== every value of autocomplete, GB
+"result":{}}
+   given-name="Ann"
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"name","name":"","value":""}
+field {"autofillType":"Honorific prefix","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"honorific-prefix","name":"","value":""}
+field {"autofillType":"First name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"given-name","name":"","value":"Ann"}
+field {"autofillType":"Middle name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"additional-name","name":"","value":""}
+field {"autofillType":"","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"additional-name-initial","name":"","value":""}
+field {"autofillType":"Last name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"family-name","name":"","value":""}
+field {"autofillType":"","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"honorific-suffix","name":"","value":""}
+field {"autofillType":"","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"nickname","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"username","name":"","value":""}
+field {"autofillType":"Company name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"organization-title","name":"","value":""}
+field {"autofillType":"Company name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"organization","name":"","value":""}
+field {"autofillType":"Street address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"street-address","name":"","value":""}
+field {"autofillType":"Address line 1","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"address-line1","name":"","value":""}
+field {"autofillType":"Address line 2","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"address-line2","name":"","value":""}
+field {"autofillType":"Address line 3","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"address-line3","name":"","value":""}
+field {"autofillType":"","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"address-level4","name":"","value":""}
+field {"autofillType":"Dependent locality","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"address-level3","name":"","value":""}
+field {"autofillType":"City","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"address-level2","name":"","value":""}
+field {"autofillType":"State","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"address-level1","name":"","value":""}
+field {"autofillType":"Country","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"country","name":"","value":""}
+field {"autofillType":"Country","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"country-name","name":"","value":""}
+field {"autofillType":"ZIP code","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"postal-code","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"email","name":"","value":""}
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"tel","name":"","value":""}
+field {"autofillType":"Phone number country code","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"tel-country-code","name":"","value":""}
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"tel-national","name":"","value":""}
+field {"autofillType":"Phone number city code","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"tel-area-code","name":"","value":""}
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"tel-local","name":"","value":""}
+field {"autofillType":"Phone number prefix","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"tel-local-prefix","name":"","value":""}
+field {"autofillType":"Phone number suffix","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"tel-local-suffix","name":"","value":""}
+field {"autofillType":"Phone number extension","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"tel-extension","name":"","value":""}
+field {"autofillType":"","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"bday","name":"","value":""}
+field {"autofillType":"","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"sex","name":"","value":""}
+field {"autofillType":"","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"url","name":"","value":""}
+field {"autofillType":"One time code","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"one-time-code","name":"","value":""}
+line [{NAME_FULL }]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS 1 Low Road}]
+line [{ADDRESS_HOME_CITY Leeds}]
+line [{ADDRESS_HOME_ZIP LS1 1AA}]
+line [{ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY United Kingdom}]
+line [{PHONE_HOME_WHOLE_NUMBER +441132220000} {EMAIL_ADDRESS }]
+heard focus given-name, keydown given-name, input given-name, change given-name, keyup given-name, blur given-name
+
+== names of an American shop, US
+"result":{}}
+   firstname="Jon"
+   lastname="Doe"
+   company="Fake Company"
+   address1="1600 Fake Street"
+   address2="Apartment 1"
+   city="Mountain View"
+   state="CA"
+   zip="94043"
+   country="United States"
+   phone="6019521325"
+   email="test@example.us"
+field {"autofillType":"First name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"firstname","name":"firstname","value":"Jon"}
+field {"autofillType":"Last name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"lastname","name":"lastname","value":"Doe"}
+field {"autofillType":"Company name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"company","name":"company","value":"Fake Company"}
+field {"autofillType":"Address line 1","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"address1","name":"address1","value":"1600 Fake Street"}
+field {"autofillType":"Address line 2","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"address2","name":"address2","value":"Apartment 1"}
+field {"autofillType":"City","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"city","name":"city","value":"Mountain View"}
+field {"autofillType":"State","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"select-one","id":"state","name":"state","value":"CA"}
+field {"autofillType":"ZIP code","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"zip","name":"zip","value":"94043"}
+field {"autofillType":"Country","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"select-one","id":"country","name":"country","value":"United States"}
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"tel","id":"phone","name":"phone","value":"6019521325"}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"email","id":"email","name":"email","value":"test@example.us"}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus firstname, keydown firstname, input firstname, change firstname, keyup firstname, blur firstname, focus lastname, keydown lastname, input lastname, change lastname, keyup lastname, blur lastname, focus company, keydown company, input company, change company, keyup company, blur company, focus address1, keydown address1, input address1, change address1, keyup address1, blur address1, focus address2, keydown address2, input address2, change address2, keyup address2, blur address2, focus city, keydown city, input city, change city, keyup city, blur city, focus state, input state, change state, blur state, focus zip, keydown zip, input zip, change zip, keyup zip, blur zip, focus country, input country, change country, blur country, focus phone, keydown phone, input phone, change phone, keyup phone, blur phone, focus email, keydown email, input email, change email, keyup email, blur email
+
+== names of an American shop, DE
+"result":{}}
+   address1="Erfundene Straße 33"
+   address2="Wohnung 1"
+   city="München"
+   zip="80732"
+   country="Germany"
+   phone="030303986300"
+   email="test@beispiel.de"
+field {"autofillType":"First name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"firstname","name":"firstname","value":""}
+field {"autofillType":"Last name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"lastname","name":"lastname","value":""}
+field {"autofillType":"Company name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"company","name":"company","value":""}
+field {"autofillType":"Address line 1","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"address1","name":"address1","value":"Erfundene Straße 33"}
+field {"autofillType":"Address line 2","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"address2","name":"address2","value":"Wohnung 1"}
+field {"autofillType":"City","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"city","name":"city","value":"München"}
+field {"autofillType":"State","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"select-one","id":"state","name":"state","value":""}
+field {"autofillType":"ZIP code","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"zip","name":"zip","value":"80732"}
+field {"autofillType":"Country","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"select-one","id":"country","name":"country","value":"Germany"}
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"tel","id":"phone","name":"phone","value":"030303986300"}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"email","id":"email","name":"email","value":"test@beispiel.de"}
+line [{NAME_FULL Gottfried Wilhelm Leibniz}]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS Erfundene Straße 33
+Wohnung 1}]
+line [{ADDRESS_HOME_ZIP 80732} {ADDRESS_HOME_CITY München} {ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY Germany}]
+line [{PHONE_HOME_WHOLE_NUMBER +4930303986300} {EMAIL_ADDRESS test@beispiel.de}]
+heard focus address1, keydown address1, input address1, change address1, keyup address1, blur address1, focus address2, keydown address2, input address2, change address2, keyup address2, blur address2, focus city, keydown city, input city, change city, keyup city, blur city, focus zip, keydown zip, input zip, change zip, keyup zip, blur zip, focus country, input country, change country, blur country, focus phone, keydown phone, input phone, change phone, keyup phone, blur phone, focus email, keydown email, input email, change email, keyup email, blur email
+
+== names of an American shop, GB
+"result":{}}
+   firstname="Ann"
+   lastname="Lee"
+   address1="1 Low Road"
+   city="Leeds"
+   zip="LS1 1AA"
+   country="Canada" not :autofill
+   phone="01132220000"
+field {"autofillType":"First name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"firstname","name":"firstname","value":"Ann"}
+field {"autofillType":"Last name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"lastname","name":"lastname","value":"Lee"}
+field {"autofillType":"Company name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"company","name":"company","value":""}
+field {"autofillType":"Address line 1","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"address1","name":"address1","value":"1 Low Road"}
+field {"autofillType":"Address line 2","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"address2","name":"address2","value":""}
+field {"autofillType":"City","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"city","name":"city","value":"Leeds"}
+field {"autofillType":"State","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"select-one","id":"state","name":"state","value":""}
+field {"autofillType":"ZIP code","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"zip","name":"zip","value":"LS1 1AA"}
+field {"autofillType":"Country","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"select-one","id":"country","name":"country","value":""}
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"tel","id":"phone","name":"phone","value":"01132220000"}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"email","id":"email","name":"email","value":""}
+line [{NAME_FULL }]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS 1 Low Road}]
+line [{ADDRESS_HOME_CITY Leeds}]
+line [{ADDRESS_HOME_ZIP LS1 1AA}]
+line [{ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY United Kingdom}]
+line [{PHONE_HOME_WHOLE_NUMBER +441132220000} {EMAIL_ADDRESS }]
+heard focus firstname, keydown firstname, input firstname, change firstname, keyup firstname, blur firstname, focus lastname, keydown lastname, input lastname, change lastname, keyup lastname, blur lastname, focus address1, keydown address1, input address1, change address1, keyup address1, blur address1, focus city, keydown city, input city, change city, keyup city, blur city, focus zip, keydown zip, input zip, change zip, keyup zip, blur zip, focus phone, keydown phone, input phone, change phone, keyup phone, blur phone
+
+== labels, US
+"result":{}}
+   f0="Jon Stewart Doe"
+   b="1600 Fake Street"
+   f2="Apartment 1"
+   f3="Mountain View"
+   f4="CA"
+   f5="94043"
+   f6="United States"
+   f7="6019521325"
+   f8="test@example.us"
+   f9="Fake Company"
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"f0","name":"","value":"Jon Stewart Doe"}
+field {"autofillType":"Address line 1","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"b","name":"","value":"1600 Fake Street"}
+field {"autofillType":"Address line 2","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"f2","name":"","value":"Apartment 1"}
+field {"autofillType":"City","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"f3","name":"","value":"Mountain View"}
+field {"autofillType":"State","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"f4","name":"","value":"CA"}
+field {"autofillType":"ZIP code","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"f5","name":"","value":"94043"}
+field {"autofillType":"Country","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"f6","name":"","value":"United States"}
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"f7","name":"","value":"6019521325"}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"f8","name":"","value":"test@example.us"}
+field {"autofillType":"Company name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"f9","name":"","value":"Fake Company"}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0, focus b, keydown b, input b, change b, keyup b, blur b, focus f2, keydown f2, input f2, change f2, keyup f2, blur f2, focus f3, keydown f3, input f3, change f3, keyup f3, blur f3, focus f4, keydown f4, input f4, change f4, keyup f4, blur f4, focus f5, keydown f5, input f5, change f5, keyup f5, blur f5, focus f6, keydown f6, input f6, change f6, keyup f6, blur f6, focus f7, keydown f7, input f7, change f7, keyup f7, blur f7, focus f8, keydown f8, input f8, change f8, keyup f8, blur f8, focus f9, keydown f9, input f9, change f9, keyup f9, blur f9
+
+== labels, BR
+"result":{}}
+   f0="João Souza Silva"
+   b="Rua Inexistente, 2000"
+   f2="Andar 2, Apartamento 1"
+   f3="Belo Horizonte"
+   f4="MG"
+   f5="30260-080"
+   f6="Brazil"
+   f7="3121286800"
+   f8="teste@exemplo.us"
+   f9="Empresa Falsa"
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"f0","name":"","value":"João Souza Silva"}
+field {"autofillType":"Address line 1","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"b","name":"","value":"Rua Inexistente, 2000"}
+field {"autofillType":"Address line 2","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"f2","name":"","value":"Andar 2, Apartamento 1"}
+field {"autofillType":"City","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"f3","name":"","value":"Belo Horizonte"}
+field {"autofillType":"State","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"f4","name":"","value":"MG"}
+field {"autofillType":"ZIP code","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"f5","name":"","value":"30260-080"}
+field {"autofillType":"Country","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"f6","name":"","value":"Brazil"}
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"f7","name":"","value":"3121286800"}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"f8","name":"","value":"teste@exemplo.us"}
+field {"autofillType":"Company name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"f9","name":"","value":"Empresa Falsa"}
+line [{COMPANY_NAME Empresa Falsa}]
+line [{NAME_FULL João Souza Silva}]
+line [{ADDRESS_HOME_STREET_ADDRESS Rua Inexistente, 2000
+Andar 2, Apartamento 1}]
+line [{ADDRESS_HOME_DEPENDENT_LOCALITY Santa Efigênia}]
+line [{ADDRESS_HOME_CITY Belo Horizonte} {ADDRESS_HOME_STATE MG}]
+line [{ADDRESS_HOME_ZIP 30260-080}]
+line [{ADDRESS_HOME_COUNTRY Brazil}]
+line [{PHONE_HOME_WHOLE_NUMBER +553121286800} {EMAIL_ADDRESS teste@exemplo.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0, focus b, keydown b, input b, change b, keyup b, blur b, focus f2, keydown f2, input f2, change f2, keyup f2, blur f2, focus f3, keydown f3, input f3, change f3, keyup f3, blur f3, focus f4, keydown f4, input f4, change f4, keyup f4, blur f4, focus f5, keydown f5, input f5, change f5, keyup f5, blur f5, focus f6, keydown f6, input f6, change f6, keyup f6, blur f6, focus f7, keydown f7, input f7, change f7, keyup f7, blur f7, focus f8, keydown f8, input f8, change f8, keyup f8, blur f8, focus f9, keydown f9, input f9, change f9, keyup f9, blur f9
+
+== parts of names and numbers, US
+"result":{}}
+   first_name="Jon"
+   middle_initial="S"
+   last_name="Doe"
+   phone1="601"
+   phone2="952"
+   phone3="1325"
+field {"autofillType":"First name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"first_name","name":"first_name","value":"Jon"}
+field {"autofillType":"Middle name initial","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"middle_initial","name":"middle_initial","value":"S"}
+field {"autofillType":"Last name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"last_name","name":"last_name","value":"Doe"}
+field {"autofillType":"Phone number city code","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"phone1","name":"phone1","value":"601"}
+field {"autofillType":"Phone number prefix","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"phone2","name":"phone2","value":"952"}
+field {"autofillType":"Phone number suffix","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"phone3","name":"phone3","value":"1325"}
+field {"autofillType":"Phone number extension","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"ext","name":"ext","value":""}
+field {"autofillType":"House number","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"house_number","name":"house_number","value":""}
+field {"autofillType":"Street name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"street","name":"street","value":""}
+field {"autofillType":"ZIP code prefix","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"zip5","name":"zip5","value":""}
+field {"autofillType":"ZIP code suffix","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"zip4","name":"zip4","value":""}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus first_name, keydown first_name, input first_name, change first_name, keyup first_name, blur first_name, focus middle_initial, keydown middle_initial, input middle_initial, change middle_initial, keyup middle_initial, blur middle_initial, focus last_name, keydown last_name, input last_name, change last_name, keyup last_name, blur last_name, focus phone1, keydown phone1, input phone1, change phone1, keyup phone1, blur phone1, focus phone2, keydown phone2, input phone2, change phone2, keyup phone2, blur phone2, focus phone3, keydown phone3, input phone3, change phone3, keyup phone3, blur phone3
+
+== parts of names and numbers, BR
+"result":{}}
+   first_name="João"
+   last_name="Souza Silva"
+   phone1="31"
+   phone2="128"
+   phone3="6800"
+   house_number="2000"
+   street="Rua Inexistente"
+field {"autofillType":"First name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"first_name","name":"first_name","value":"João"}
+field {"autofillType":"Middle name initial","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"middle_initial","name":"middle_initial","value":""}
+field {"autofillType":"Last name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"last_name","name":"last_name","value":"Souza Silva"}
+field {"autofillType":"Phone number city code","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"phone1","name":"phone1","value":"31"}
+field {"autofillType":"Phone number prefix","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"phone2","name":"phone2","value":"128"}
+field {"autofillType":"Phone number suffix","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"phone3","name":"phone3","value":"6800"}
+field {"autofillType":"Phone number extension","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"ext","name":"ext","value":""}
+field {"autofillType":"House number","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"house_number","name":"house_number","value":"2000"}
+field {"autofillType":"Street name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"street","name":"street","value":"Rua Inexistente"}
+field {"autofillType":"ZIP code prefix","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"zip5","name":"zip5","value":""}
+field {"autofillType":"ZIP code suffix","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"zip4","name":"zip4","value":""}
+line [{COMPANY_NAME Empresa Falsa}]
+line [{NAME_FULL João Souza Silva}]
+line [{ADDRESS_HOME_STREET_ADDRESS Rua Inexistente, 2000
+Andar 2, Apartamento 1}]
+line [{ADDRESS_HOME_DEPENDENT_LOCALITY Santa Efigênia}]
+line [{ADDRESS_HOME_CITY Belo Horizonte} {ADDRESS_HOME_STATE MG}]
+line [{ADDRESS_HOME_ZIP 30260-080}]
+line [{ADDRESS_HOME_COUNTRY Brazil}]
+line [{PHONE_HOME_WHOLE_NUMBER +553121286800} {EMAIL_ADDRESS teste@exemplo.us}]
+heard focus first_name, keydown first_name, input first_name, change first_name, keyup first_name, blur first_name, focus last_name, keydown last_name, input last_name, change last_name, keyup last_name, blur last_name, focus phone1, keydown phone1, input phone1, change phone1, keyup phone1, blur phone1, focus phone2, keydown phone2, input phone2, change phone2, keyup phone2, blur phone2, focus phone3, keydown phone3, input phone3, change phone3, keyup phone3, blur phone3, focus house_number, keydown house_number, input house_number, change house_number, keyup house_number, blur house_number, focus street, keydown street, input street, change street, keyup street, blur street
+
+== two fields, US
+"result":{}}
+   email="test@example.us"
+   zip="94043"
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"email","name":"email","value":"test@example.us"}
+field {"autofillType":"ZIP code","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"zip","name":"zip","value":"94043"}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus email, keydown email, input email, change email, keyup email, blur email, focus zip, keydown zip, input zip, change zip, keyup zip, blur zip
+
+== one field of mail, US
+"result":{}}
+   email="test@example.us"
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"email","id":"email","name":"email","value":"test@example.us"}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus email, keydown email, input email, change email, keyup email, blur email
+
+== two fields that say what they are, US
+"result":{}}
+   f0="94043"
+   f1="United States"
+field {"autofillType":"ZIP code","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"94043"}
+field {"autofillType":"Country","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":"United States"}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0, focus f1, keydown f1, input f1, change f1, keyup f1, blur f1
+
+== two fields that say what they are, DE
+"result":{}}
+   f0="80732"
+   f1="Germany"
+field {"autofillType":"ZIP code","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"80732"}
+field {"autofillType":"Country","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":"Germany"}
+line [{NAME_FULL Gottfried Wilhelm Leibniz}]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS Erfundene Straße 33
+Wohnung 1}]
+line [{ADDRESS_HOME_ZIP 80732} {ADDRESS_HOME_CITY München} {ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY Germany}]
+line [{PHONE_HOME_WHOLE_NUMBER +4930303986300} {EMAIL_ADDRESS test@beispiel.de}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0, focus f1, keydown f1, input f1, change f1, keyup f1, blur f1
+
+== fields in no form, US
+"result":{}}
+   firstname="Jon"
+   lastname="Doe"
+   address="1600 Fake Street"
+   city="Mountain View"
+   zipcode="94043"
+field {"autofillType":"First name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"firstname","name":"firstname","value":"Jon"}
+field {"autofillType":"Last name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"lastname","name":"lastname","value":"Doe"}
+field {"autofillType":"Address line 1","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"address","name":"address","value":"1600 Fake Street"}
+field {"autofillType":"City","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"city","name":"city","value":"Mountain View"}
+field {"autofillType":"ZIP code","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"zipcode","name":"zipcode","value":"94043"}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus firstname, keydown firstname, input firstname, change firstname, keyup firstname, blur firstname, focus lastname, keydown lastname, input lastname, change lastname, keyup lastname, blur lastname, focus address, keydown address, input address, change address, keyup address, blur address, focus city, keydown city, input city, change city, keyup city, blur city, focus zipcode, keydown zipcode, input zipcode, change zipcode, keyup zipcode, blur zipcode
+
+== what may not be filled, US
+"result":{}}
+   firstname="Jon"
+   email="test@example.us"
+   phone="6019521325"
+   country="United States"
+field {"autofillType":"First name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"firstname","name":"firstname","value":"Jon"}
+field {"autofillType":"Last name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"lastname","name":"lastname","value":""}
+field {"autofillType":"Address line 1","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"address1","name":"address1","value":""}
+field {"autofillType":"Address line 2","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"address2","name":"address2","value":""}
+field {"autofillType":"City","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"city","name":"city","value":"Mountain View"}
+field {"autofillType":"ZIP code","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"zip","name":"zip","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"email","name":"email","value":"test@example.us"}
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"phone","name":"phone","value":"6019521325"}
+field {"autofillType":"Company name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"company","name":"company","value":""}
+field {"autofillType":"Country","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"select-one","id":"country","name":"country","value":"United States"}
+field {"autofillType":"","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"password","id":"state","name":"state","value":""}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus firstname, keydown firstname, input firstname, change firstname, keyup firstname, blur firstname, focus email, keydown email, input email, change email, keyup email, blur email, focus phone, keydown phone, input phone, change phone, keyup phone, blur phone, focus country, input country, change country, blur country
+
+== off, US
+"result":{}}
+   firstname="Jon"
+   lastname="Doe"
+   city="Mountain View"
+field {"autofillType":"First name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"firstname","name":"firstname","value":"Jon"}
+field {"autofillType":"Last name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"lastname","name":"lastname","value":"Doe"}
+field {"autofillType":"Address line 1","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"address1","name":"address1","value":""}
+field {"autofillType":"City","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"city","name":"city","value":"Mountain View"}
+field {"autofillType":"ZIP code","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"zip","name":"zip","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"email","name":"email","value":""}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus firstname, keydown firstname, input firstname, change firstname, keyup firstname, blur firstname, focus lastname, keydown lastname, input lastname, change lastname, keyup lastname, blur lastname, focus city, keydown city, input city, change city, keyup city, blur city
+
+== lists to choose from, US
+"result":{}}
+   f0="Jon Stewart Doe"
+   codes="us"
+   names="1"
+   states="1"
+   short="CA"
+   f5="1" not :autofill
+   towns="Mountain View"
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"Jon Stewart Doe"}
+field {"autofillType":"Country","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"select-one","id":"codes","name":"","value":"us"}
+field {"autofillType":"Country","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"select-one","id":"names","name":"","value":"1"}
+field {"autofillType":"State","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"select-one","id":"states","name":"","value":"1"}
+field {"autofillType":"State","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"select-one","id":"short","name":"","value":"CA"}
+field {"autofillType":"","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"select-one","id":"f5","name":"","value":""}
+field {"autofillType":"City","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"select-one","id":"towns","name":"","value":"Mountain View"}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0, focus codes, input codes, change codes, blur codes, focus names, blur names, focus states, blur states, focus short, input short, change short, blur short, focus towns, input towns, change towns, blur towns
+
+== lists to choose from, DE
+"result":{}}
+   f0="Gottfried Wilhelm Leibniz"
+   codes="de"
+   names="2"
+   states="1" not :autofill
+   short="AK" not :autofill
+   f5="1" not :autofill
+   towns="Leeds" not :autofill
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"Gottfried Wilhelm Leibniz"}
+field {"autofillType":"Country","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"select-one","id":"codes","name":"","value":"de"}
+field {"autofillType":"Country","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"select-one","id":"names","name":"","value":"2"}
+field {"autofillType":"State","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"select-one","id":"states","name":"","value":""}
+field {"autofillType":"State","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"select-one","id":"short","name":"","value":""}
+field {"autofillType":"","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"select-one","id":"f5","name":"","value":""}
+field {"autofillType":"City","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"select-one","id":"towns","name":"","value":""}
+line [{NAME_FULL Gottfried Wilhelm Leibniz}]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS Erfundene Straße 33
+Wohnung 1}]
+line [{ADDRESS_HOME_ZIP 80732} {ADDRESS_HOME_CITY München} {ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY Germany}]
+line [{PHONE_HOME_WHOLE_NUMBER +4930303986300} {EMAIL_ADDRESS test@beispiel.de}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0, focus codes, input codes, change codes, blur codes, focus names, input names, change names, blur names
+
+== lists to choose from, BR
+"result":{}}
+   f0="João Souza Silva"
+   codes="br"
+   names="3"
+   states="1" not :autofill
+   short="MG"
+   f5="1" not :autofill
+   towns="Leeds" not :autofill
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"João Souza Silva"}
+field {"autofillType":"Country","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"select-one","id":"codes","name":"","value":"br"}
+field {"autofillType":"Country","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"select-one","id":"names","name":"","value":"3"}
+field {"autofillType":"State","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"select-one","id":"states","name":"","value":""}
+field {"autofillType":"State","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"select-one","id":"short","name":"","value":"MG"}
+field {"autofillType":"","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"select-one","id":"f5","name":"","value":""}
+field {"autofillType":"City","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"select-one","id":"towns","name":"","value":""}
+line [{COMPANY_NAME Empresa Falsa}]
+line [{NAME_FULL João Souza Silva}]
+line [{ADDRESS_HOME_STREET_ADDRESS Rua Inexistente, 2000
+Andar 2, Apartamento 1}]
+line [{ADDRESS_HOME_DEPENDENT_LOCALITY Santa Efigênia}]
+line [{ADDRESS_HOME_CITY Belo Horizonte} {ADDRESS_HOME_STATE MG}]
+line [{ADDRESS_HOME_ZIP 30260-080}]
+line [{ADDRESS_HOME_COUNTRY Brazil}]
+line [{PHONE_HOME_WHOLE_NUMBER +553121286800} {EMAIL_ADDRESS teste@exemplo.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0, focus codes, input codes, change codes, blur codes, focus names, input names, change names, blur names, focus short, input short, change short, blur short
+
+== short fields, US
+"result":{}}
+   f0="Jon S"
+   f1="6019521325"
+   s="CA"
+   f4="Un"
+   f5="940"
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"Jon Stewart Doe"}
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":"6019521325"}
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"n","name":"","value":""}
+field {"autofillType":"State","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"s","name":"","value":"CA"}
+field {"autofillType":"Country","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f4","name":"","value":"United States"}
+field {"autofillType":"ZIP code","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f5","name":"","value":"94043"}
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"p","name":"","value":""}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0, focus f1, keydown f1, input f1, change f1, keyup f1, blur f1, focus s, keydown s, input s, change s, keyup s, blur s, focus f4, keydown f4, input f4, change f4, keyup f4, blur f4, focus f5, keydown f5, input f5, change f5, keyup f5, blur f5
+
+== short fields, DE
+"result":{}}
+   f0="Gottf"
+   f1="0303986300"
+   f4="Ge"
+   f5="807"
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"Gottfried Wilhelm Leibniz"}
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":"0303986300"}
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"n","name":"","value":""}
+field {"autofillType":"State","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"s","name":"","value":""}
+field {"autofillType":"Country","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f4","name":"","value":"Germany"}
+field {"autofillType":"ZIP code","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f5","name":"","value":"80732"}
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"p","name":"","value":""}
+line [{NAME_FULL Gottfried Wilhelm Leibniz}]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS Erfundene Straße 33
+Wohnung 1}]
+line [{ADDRESS_HOME_ZIP 80732} {ADDRESS_HOME_CITY München} {ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY Germany}]
+line [{PHONE_HOME_WHOLE_NUMBER +4930303986300} {EMAIL_ADDRESS test@beispiel.de}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0, focus f1, keydown f1, input f1, change f1, keyup f1, blur f1, focus f4, keydown f4, input f4, change f4, keyup f4, blur f4, focus f5, keydown f5, input f5, change f5, keyup f5, blur f5
+
+== to and from, US
+"result":{}}
+   sn="Jon Stewart Doe"
+   ss="1600 Fake Street, Apartment 1"
+   sz="94043"
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"sn","name":"","value":"Jon Stewart Doe"}
+field {"autofillType":"Street address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"ss","name":"","value":"1600 Fake Street, Apartment 1"}
+field {"autofillType":"ZIP code","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"sz","name":"","value":"94043"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"bn","name":"","value":""}
+field {"autofillType":"Street address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"bs","name":"","value":""}
+field {"autofillType":"ZIP code","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"bz","name":"","value":""}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus sn, keydown sn, input sn, change sn, keyup sn, blur sn, focus ss, keydown ss, input ss, change ss, keyup ss, blur ss, focus sz, keydown sz, input sz, change sz, keyup sz, blur sz
+
+== twice the same, US
+"result":{}}
+   a="Jon"
+   b="Doe"
+   c="1600 Fake Street"
+   d="Mountain View"
+   e="94043"
+field {"autofillType":"First name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"a","name":"firstname","value":"Jon"}
+field {"autofillType":"Last name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"b","name":"lastname","value":"Doe"}
+field {"autofillType":"Address line 1","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"c","name":"address1","value":"1600 Fake Street"}
+field {"autofillType":"City","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"d","name":"city","value":"Mountain View"}
+field {"autofillType":"ZIP code","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"e","name":"zip","value":"94043"}
+field {"autofillType":"First name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"f","name":"firstname","value":""}
+field {"autofillType":"Last name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"g","name":"lastname","value":""}
+field {"autofillType":"Address line 1","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"h","name":"address1","value":""}
+field {"autofillType":"City","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"i","name":"city","value":""}
+field {"autofillType":"ZIP code","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"j","name":"zip","value":""}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus a, keydown a, input a, change a, keyup a, blur a, focus b, keydown b, input b, change b, keyup b, blur b, focus c, keydown c, input c, change c, keyup c, blur c, focus d, keydown d, input d, change d, keyup d, blur d, focus e, keydown e, input e, change e, keyup e, blur e
+
+== German names, DE
+"result":{}}
+   f2="Erfundene Straße 33"
+   f3="80732"
+   f4="München"
+   f5="Germany"
+   f6="030303986300"
+field {"autofillType":"First name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"f0","name":"","value":""}
+field {"autofillType":"Last name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Address line 1","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"f2","name":"","value":"Erfundene Straße 33"}
+field {"autofillType":"ZIP code","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"f3","name":"","value":"80732"}
+field {"autofillType":"City","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"f4","name":"","value":"München"}
+field {"autofillType":"Country","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"f5","name":"","value":"Germany"}
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"f6","name":"","value":"030303986300"}
+line [{NAME_FULL Gottfried Wilhelm Leibniz}]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS Erfundene Straße 33
+Wohnung 1}]
+line [{ADDRESS_HOME_ZIP 80732} {ADDRESS_HOME_CITY München} {ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY Germany}]
+line [{PHONE_HOME_WHOLE_NUMBER +4930303986300} {EMAIL_ADDRESS test@beispiel.de}]
+heard focus f2, keydown f2, input f2, change f2, keyup f2, blur f2, focus f3, keydown f3, input f3, change f3, keyup f3, blur f3, focus f4, keydown f4, input f4, change f4, keyup f4, blur f4, focus f5, keydown f5, input f5, change f5, keyup f5, blur f5, focus f6, keydown f6, input f6, change f6, keyup f6, blur f6
+
+== a sign-in, US
+"result":{}}
+   
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard 
+
+== a sign-up, US
+"result":{}}
+   name="Jon"
+   email="test@example.us"
+   password="Doe"
+field {"autofillType":"","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"username","name":"username","value":""}
+field {"autofillType":"First name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"name","name":"name","value":"Jon"}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"email","name":"email","value":"test@example.us"}
+field {"autofillType":"Last name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"password","id":"password","name":"password","value":"Doe"}
+field {"autofillType":"","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"password","id":"confirm","name":"confirm","value":""}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus name, keydown name, input name, change name, keyup name, blur name, focus email, keydown email, input email, change email, keyup email, blur email, focus password, keydown password, input password, change password, keyup password, blur password
+
+== text in many lines, US
+"result":{}}
+   address="1600 Fake Street\nApartment 1"
+   name="Jon"
+   city="Mountain View"
+   zip="94043"
+field {"autofillType":"Street address","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"textarea","id":"address","name":"address","value":"1600 Fake Street\nApartment 1"}
+field {"autofillType":"First name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"name","name":"name","value":"Jon"}
+field {"autofillType":"City","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"city","name":"city","value":"Mountain View"}
+field {"autofillType":"ZIP code","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"zip","name":"zip","value":"94043"}
+field {"autofillType":"","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"textarea","id":"message","name":"message","value":""}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus address, keydown address, input address, change address, keyup address, blur address, focus name, keydown name, input name, change name, keyup name, blur name, focus city, keydown city, input city, change city, keyup city, blur city, focus zip, keydown zip, input zip, change zip, keyup zip, blur zip
+
+== text in many lines, DE
+"result":{}}
+   address="Erfundene Straße 33\nWohnung 1"
+   city="München"
+   zip="80732"
+field {"autofillType":"Street address","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"textarea","id":"address","name":"address","value":"Erfundene Straße 33\nWohnung 1"}
+field {"autofillType":"First name","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"name","name":"name","value":""}
+field {"autofillType":"City","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"city","name":"city","value":"München"}
+field {"autofillType":"ZIP code","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"zip","name":"zip","value":"80732"}
+field {"autofillType":"","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"textarea","id":"message","name":"message","value":""}
+line [{NAME_FULL Gottfried Wilhelm Leibniz}]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS Erfundene Straße 33
+Wohnung 1}]
+line [{ADDRESS_HOME_ZIP 80732} {ADDRESS_HOME_CITY München} {ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY Germany}]
+line [{PHONE_HOME_WHOLE_NUMBER +4930303986300} {EMAIL_ADDRESS test@beispiel.de}]
+heard focus address, keydown address, input address, change address, keyup address, blur address, focus city, keydown city, input city, change city, keyup city, blur city, focus zip, keydown zip, input zip, change zip, keyup zip, blur zip
+
+== a card that says all, 4111
+"result":{}}
+   f0="Jon Stewart Doe"
+   f1="Jon"
+   f2="Doe"
+   f3="4111111111111111"
+   f4="07/2030"
+   f5="07"
+   f6="2030"
+   f7="123"
+   f8="Visa"
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0, focus f1, keydown f1, input f1, change f1, keyup f1, blur f1, focus f2, keydown f2, input f2, change f2, keyup f2, blur f2, focus f3, keydown f3, input f3, change f3, keyup f3, blur f3, focus f4, keydown f4, input f4, change f4, keyup f4, blur f4, focus f5, keydown f5, input f5, change f5, keyup f5, blur f5, focus f6, keydown f6, input f6, change f6, keyup f6, blur f6, focus f7, keydown f7, input f7, change f7, keyup f7, blur f7, focus f8, keydown f8, input f8, change f8, keyup f8, blur f8
+
+== a card that says all, 3782
+"result":{}}
+   f0="Ann Lee"
+   f1="Ann"
+   f2="Lee"
+   f3="378282246310005"
+   f4="07/2031"
+   f5="07"
+   f6="2031"
+   f7="1234"
+   f8="American Express"
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0, focus f1, keydown f1, input f1, change f1, keyup f1, blur f1, focus f2, keydown f2, input f2, change f2, keyup f2, blur f2, focus f3, keydown f3, input f3, change f3, keyup f3, blur f3, focus f4, keydown f4, input f4, change f4, keyup f4, blur f4, focus f5, keydown f5, input f5, change f5, keyup f5, blur f5, focus f6, keydown f6, input f6, change f6, keyup f6, blur f6, focus f7, keydown f7, input f7, change f7, keyup f7, blur f7, focus f8, keydown f8, input f8, change f8, keyup f8, blur f8
+
+== a card by names, 4111
+"result":{}}
+   cardname="Jon Stewart Doe"
+   cardnumber="4111111111111111"
+   expdate="07/30"
+   cvv="123"
+heard focus cardname, keydown cardname, input cardname, change cardname, keyup cardname, blur cardname, focus cardnumber, keydown cardnumber, input cardnumber, change cardnumber, keyup cardnumber, blur cardnumber, focus expdate, keydown expdate, input expdate, change expdate, keyup expdate, blur expdate, focus cvv, keydown cvv, input cvv, change cvv, keyup cvv, blur cvv
+
+== a card by names, 3782
+"result":{}}
+   cardname="Ann Lee"
+   cardnumber="378282246310005"
+   expdate="07/31"
+   cvv="1234"
+heard focus cardname, keydown cardname, input cardname, change cardname, keyup cardname, blur cardname, focus cardnumber, keydown cardnumber, input cardnumber, change cardnumber, keyup cardnumber, blur cardnumber, focus expdate, keydown expdate, input expdate, change expdate, keyup expdate, blur expdate, focus cvv, keydown cvv, input cvv, change cvv, keyup cvv, blur cvv
+
+== a card by labels, 4111
+"result":{}}
+   f0="Jon Stewart Doe"
+   f1="4111111111111111"
+   f2="7"
+   f3="30"
+   f4="123"
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0, focus f1, keydown f1, input f1, change f1, keyup f1, blur f1, focus f2, input f2, change f2, blur f2, focus f3, input f3, change f3, blur f3, focus f4, keydown f4, input f4, change f4, keyup f4, blur f4
+
+== a card by labels, 3782
+"result":{}}
+   f0="Ann Lee"
+   f1="378282246310005"
+   f2="7"
+   f3="31"
+   f4="1234"
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0, focus f1, keydown f1, input f1, change f1, keyup f1, blur f1, focus f2, input f2, change f2, blur f2, focus f3, input f3, change f3, blur f3, focus f4, keydown f4, input f4, change f4, keyup f4, blur f4
+
+== dates of cards, 4111
+"result":{}}
+   f0="4111111111111111"
+   four="0730"
+   five="07/30"
+   six="072030"
+   seven="07/2030"
+   long="07 / 2030"
+   dash="07-30"
+   m="2030-07"
+   y2="30"
+   yy="2030"
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0, focus four, keydown four, input four, change four, keyup four, blur four, focus five, keydown five, input five, change five, keyup five, blur five, focus six, keydown six, input six, change six, keyup six, blur six, focus seven, keydown seven, input seven, change seven, keyup seven, blur seven, focus long, keydown long, input long, change long, keyup long, blur long, focus dash, keydown dash, input dash, change dash, keyup dash, blur dash, focus m, keydown m, input m, change m, keyup m, blur m, focus y2, keydown y2, input y2, change y2, keyup y2, blur y2, focus yy, keydown yy, input yy, change yy, keyup yy, blur yy
+
+== dates of cards, 3782
+"result":{}}
+   f0="378282246310005"
+   four="0731"
+   five="07/31"
+   six="072031"
+   seven="07/2031"
+   long="07 / 2031"
+   dash="07-31"
+   m="2031-07"
+   y2="31"
+   yy="2031"
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0, focus four, keydown four, input four, change four, keyup four, blur four, focus five, keydown five, input five, change five, keyup five, blur five, focus six, keydown six, input six, change six, keyup six, blur six, focus seven, keydown seven, input seven, change seven, keyup seven, blur seven, focus long, keydown long, input long, change long, keyup long, blur long, focus dash, keydown dash, input dash, change dash, keyup dash, blur dash, focus m, keydown m, input m, change m, keyup m, blur m, focus y2, keydown y2, input y2, change y2, keyup y2, blur y2, focus yy, keydown yy, input yy, change yy, keyup yy, blur yy
+
+== a month without its year, 4111
+"result":{}}
+   f0="4111111111111111"
+   f1="07/2030"
+   f2="1" not :autofill
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0, focus f1, keydown f1, input f1, change f1, keyup f1, blur f1
+
+== a month and its year apart, 4111
+"result":{}}
+   f0="4111111111111111"
+   f1="7"
+   f2="123"
+   f3="2030"
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0, focus f1, input f1, change f1, blur f1, focus f2, keydown f2, input f2, change f2, keyup f2, blur f2, focus f3, keydown f3, input f3, change f3, keyup f3, blur f3
+
+== a month after its year, 4111
+"result":{}}
+   cvc="123"
+heard focus cvc, keydown cvc, input cvc, change cvc, keyup cvc, blur cvc
+
+== a number in four parts, 4111
+"result":{}}
+   cc1="4111"
+   exp="07/30"
+   cvc="123"
+heard focus cc1, keydown cc1, input cc1, change cc1, keyup cc1, blur cc1, focus exp, keydown exp, input exp, change exp, keyup exp, blur exp, focus cvc, keydown cvc, input cvc, change cvc, keyup cvc, blur cvc
+
+== a card with an address, 4111
+"result":{}}
+   cardnumber="4111111111111111"
+   cardname="Jon Stewart Doe"
+   expiry="07/2030"
+   cvc="123"
+heard focus cardnumber, keydown cardnumber, input cardnumber, change cardnumber, keyup cardnumber, blur cardnumber, focus cardname, keydown cardname, input cardname, change cardname, keyup cardname, blur cardname, focus expiry, keydown expiry, input expiry, change expiry, keyup expiry, blur expiry, focus cvc, keydown cvc, input cvc, change cvc, keyup cvc, blur cvc
+
+== a card with an address, US
+"result":{}}
+   
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard 
+
+== only name, US
+"result":{}}
+   f0="Jon Stewart Doe"
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"Jon Stewart Doe"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only name, DE
+"result":{}}
+   f0="Gottfried Wilhelm Leibniz"
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"Gottfried Wilhelm Leibniz"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Gottfried Wilhelm Leibniz}]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS Erfundene Straße 33
+Wohnung 1}]
+line [{ADDRESS_HOME_ZIP 80732} {ADDRESS_HOME_CITY München} {ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY Germany}]
+line [{PHONE_HOME_WHOLE_NUMBER +4930303986300} {EMAIL_ADDRESS test@beispiel.de}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only name, BR
+"result":{}}
+   f0="João Souza Silva"
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"João Souza Silva"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{COMPANY_NAME Empresa Falsa}]
+line [{NAME_FULL João Souza Silva}]
+line [{ADDRESS_HOME_STREET_ADDRESS Rua Inexistente, 2000
+Andar 2, Apartamento 1}]
+line [{ADDRESS_HOME_DEPENDENT_LOCALITY Santa Efigênia}]
+line [{ADDRESS_HOME_CITY Belo Horizonte} {ADDRESS_HOME_STATE MG}]
+line [{ADDRESS_HOME_ZIP 30260-080}]
+line [{ADDRESS_HOME_COUNTRY Brazil}]
+line [{PHONE_HOME_WHOLE_NUMBER +553121286800} {EMAIL_ADDRESS teste@exemplo.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only name, GB
+"result":{}}
+   
+line [{NAME_FULL }]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS 1 Low Road}]
+line [{ADDRESS_HOME_CITY Leeds}]
+line [{ADDRESS_HOME_ZIP LS1 1AA}]
+line [{ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY United Kingdom}]
+line [{PHONE_HOME_WHOLE_NUMBER +441132220000} {EMAIL_ADDRESS }]
+heard 
+
+== only honorific-prefix, US
+"result":{}}
+   
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard 
+
+== only honorific-prefix, DE
+"result":{}}
+   
+line [{NAME_FULL Gottfried Wilhelm Leibniz}]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS Erfundene Straße 33
+Wohnung 1}]
+line [{ADDRESS_HOME_ZIP 80732} {ADDRESS_HOME_CITY München} {ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY Germany}]
+line [{PHONE_HOME_WHOLE_NUMBER +4930303986300} {EMAIL_ADDRESS test@beispiel.de}]
+heard 
+
+== only honorific-prefix, BR
+"result":{}}
+   
+line [{COMPANY_NAME Empresa Falsa}]
+line [{NAME_FULL João Souza Silva}]
+line [{ADDRESS_HOME_STREET_ADDRESS Rua Inexistente, 2000
+Andar 2, Apartamento 1}]
+line [{ADDRESS_HOME_DEPENDENT_LOCALITY Santa Efigênia}]
+line [{ADDRESS_HOME_CITY Belo Horizonte} {ADDRESS_HOME_STATE MG}]
+line [{ADDRESS_HOME_ZIP 30260-080}]
+line [{ADDRESS_HOME_COUNTRY Brazil}]
+line [{PHONE_HOME_WHOLE_NUMBER +553121286800} {EMAIL_ADDRESS teste@exemplo.us}]
+heard 
+
+== only honorific-prefix, GB
+"result":{}}
+   
+line [{NAME_FULL }]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS 1 Low Road}]
+line [{ADDRESS_HOME_CITY Leeds}]
+line [{ADDRESS_HOME_ZIP LS1 1AA}]
+line [{ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY United Kingdom}]
+line [{PHONE_HOME_WHOLE_NUMBER +441132220000} {EMAIL_ADDRESS }]
+heard 
+
+== only given-name, US
+"result":{}}
+   f0="Jon"
+field {"autofillType":"First name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"Jon"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only given-name, DE
+"result":{}}
+   
+line [{NAME_FULL Gottfried Wilhelm Leibniz}]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS Erfundene Straße 33
+Wohnung 1}]
+line [{ADDRESS_HOME_ZIP 80732} {ADDRESS_HOME_CITY München} {ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY Germany}]
+line [{PHONE_HOME_WHOLE_NUMBER +4930303986300} {EMAIL_ADDRESS test@beispiel.de}]
+heard 
+
+== only given-name, BR
+"result":{}}
+   f0="João"
+field {"autofillType":"First name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"João"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{COMPANY_NAME Empresa Falsa}]
+line [{NAME_FULL João Souza Silva}]
+line [{ADDRESS_HOME_STREET_ADDRESS Rua Inexistente, 2000
+Andar 2, Apartamento 1}]
+line [{ADDRESS_HOME_DEPENDENT_LOCALITY Santa Efigênia}]
+line [{ADDRESS_HOME_CITY Belo Horizonte} {ADDRESS_HOME_STATE MG}]
+line [{ADDRESS_HOME_ZIP 30260-080}]
+line [{ADDRESS_HOME_COUNTRY Brazil}]
+line [{PHONE_HOME_WHOLE_NUMBER +553121286800} {EMAIL_ADDRESS teste@exemplo.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only given-name, GB
+"result":{}}
+   f0="Ann"
+field {"autofillType":"First name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"Ann"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL }]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS 1 Low Road}]
+line [{ADDRESS_HOME_CITY Leeds}]
+line [{ADDRESS_HOME_ZIP LS1 1AA}]
+line [{ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY United Kingdom}]
+line [{PHONE_HOME_WHOLE_NUMBER +441132220000} {EMAIL_ADDRESS }]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only additional-name, US
+"result":{}}
+   f0="Stewart"
+field {"autofillType":"Middle name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"Stewart"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only additional-name, DE
+"result":{}}
+   
+line [{NAME_FULL Gottfried Wilhelm Leibniz}]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS Erfundene Straße 33
+Wohnung 1}]
+line [{ADDRESS_HOME_ZIP 80732} {ADDRESS_HOME_CITY München} {ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY Germany}]
+line [{PHONE_HOME_WHOLE_NUMBER +4930303986300} {EMAIL_ADDRESS test@beispiel.de}]
+heard 
+
+== only additional-name, BR
+"result":{}}
+   
+line [{COMPANY_NAME Empresa Falsa}]
+line [{NAME_FULL João Souza Silva}]
+line [{ADDRESS_HOME_STREET_ADDRESS Rua Inexistente, 2000
+Andar 2, Apartamento 1}]
+line [{ADDRESS_HOME_DEPENDENT_LOCALITY Santa Efigênia}]
+line [{ADDRESS_HOME_CITY Belo Horizonte} {ADDRESS_HOME_STATE MG}]
+line [{ADDRESS_HOME_ZIP 30260-080}]
+line [{ADDRESS_HOME_COUNTRY Brazil}]
+line [{PHONE_HOME_WHOLE_NUMBER +553121286800} {EMAIL_ADDRESS teste@exemplo.us}]
+heard 
+
+== only additional-name, GB
+"result":{}}
+   
+line [{NAME_FULL }]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS 1 Low Road}]
+line [{ADDRESS_HOME_CITY Leeds}]
+line [{ADDRESS_HOME_ZIP LS1 1AA}]
+line [{ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY United Kingdom}]
+line [{PHONE_HOME_WHOLE_NUMBER +441132220000} {EMAIL_ADDRESS }]
+heard 
+
+== only family-name, US
+"result":{}}
+   f0="Doe"
+field {"autofillType":"Last name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"Doe"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only family-name, DE
+"result":{}}
+   
+line [{NAME_FULL Gottfried Wilhelm Leibniz}]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS Erfundene Straße 33
+Wohnung 1}]
+line [{ADDRESS_HOME_ZIP 80732} {ADDRESS_HOME_CITY München} {ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY Germany}]
+line [{PHONE_HOME_WHOLE_NUMBER +4930303986300} {EMAIL_ADDRESS test@beispiel.de}]
+heard 
+
+== only family-name, BR
+"result":{}}
+   f0="Souza Silva"
+field {"autofillType":"Last name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"Souza Silva"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{COMPANY_NAME Empresa Falsa}]
+line [{NAME_FULL João Souza Silva}]
+line [{ADDRESS_HOME_STREET_ADDRESS Rua Inexistente, 2000
+Andar 2, Apartamento 1}]
+line [{ADDRESS_HOME_DEPENDENT_LOCALITY Santa Efigênia}]
+line [{ADDRESS_HOME_CITY Belo Horizonte} {ADDRESS_HOME_STATE MG}]
+line [{ADDRESS_HOME_ZIP 30260-080}]
+line [{ADDRESS_HOME_COUNTRY Brazil}]
+line [{PHONE_HOME_WHOLE_NUMBER +553121286800} {EMAIL_ADDRESS teste@exemplo.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only family-name, GB
+"result":{}}
+   f0="Lee"
+field {"autofillType":"Last name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"Lee"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL }]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS 1 Low Road}]
+line [{ADDRESS_HOME_CITY Leeds}]
+line [{ADDRESS_HOME_ZIP LS1 1AA}]
+line [{ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY United Kingdom}]
+line [{PHONE_HOME_WHOLE_NUMBER +441132220000} {EMAIL_ADDRESS }]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only nickname, US
+"result":{}}
+   
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard 
+
+== only nickname, DE
+"result":{}}
+   
+line [{NAME_FULL Gottfried Wilhelm Leibniz}]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS Erfundene Straße 33
+Wohnung 1}]
+line [{ADDRESS_HOME_ZIP 80732} {ADDRESS_HOME_CITY München} {ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY Germany}]
+line [{PHONE_HOME_WHOLE_NUMBER +4930303986300} {EMAIL_ADDRESS test@beispiel.de}]
+heard 
+
+== only nickname, BR
+"result":{}}
+   
+line [{COMPANY_NAME Empresa Falsa}]
+line [{NAME_FULL João Souza Silva}]
+line [{ADDRESS_HOME_STREET_ADDRESS Rua Inexistente, 2000
+Andar 2, Apartamento 1}]
+line [{ADDRESS_HOME_DEPENDENT_LOCALITY Santa Efigênia}]
+line [{ADDRESS_HOME_CITY Belo Horizonte} {ADDRESS_HOME_STATE MG}]
+line [{ADDRESS_HOME_ZIP 30260-080}]
+line [{ADDRESS_HOME_COUNTRY Brazil}]
+line [{PHONE_HOME_WHOLE_NUMBER +553121286800} {EMAIL_ADDRESS teste@exemplo.us}]
+heard 
+
+== only nickname, GB
+"result":{}}
+   
+line [{NAME_FULL }]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS 1 Low Road}]
+line [{ADDRESS_HOME_CITY Leeds}]
+line [{ADDRESS_HOME_ZIP LS1 1AA}]
+line [{ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY United Kingdom}]
+line [{PHONE_HOME_WHOLE_NUMBER +441132220000} {EMAIL_ADDRESS }]
+heard 
+
+== only username, US
+"result":{}}
+   f0="test@example.us"
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"test@example.us"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only username, DE
+"result":{}}
+   f0="test@beispiel.de"
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"test@beispiel.de"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Gottfried Wilhelm Leibniz}]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS Erfundene Straße 33
+Wohnung 1}]
+line [{ADDRESS_HOME_ZIP 80732} {ADDRESS_HOME_CITY München} {ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY Germany}]
+line [{PHONE_HOME_WHOLE_NUMBER +4930303986300} {EMAIL_ADDRESS test@beispiel.de}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only username, BR
+"result":{}}
+   f0="teste@exemplo.us"
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"teste@exemplo.us"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{COMPANY_NAME Empresa Falsa}]
+line [{NAME_FULL João Souza Silva}]
+line [{ADDRESS_HOME_STREET_ADDRESS Rua Inexistente, 2000
+Andar 2, Apartamento 1}]
+line [{ADDRESS_HOME_DEPENDENT_LOCALITY Santa Efigênia}]
+line [{ADDRESS_HOME_CITY Belo Horizonte} {ADDRESS_HOME_STATE MG}]
+line [{ADDRESS_HOME_ZIP 30260-080}]
+line [{ADDRESS_HOME_COUNTRY Brazil}]
+line [{PHONE_HOME_WHOLE_NUMBER +553121286800} {EMAIL_ADDRESS teste@exemplo.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only username, GB
+"result":{}}
+   
+line [{NAME_FULL }]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS 1 Low Road}]
+line [{ADDRESS_HOME_CITY Leeds}]
+line [{ADDRESS_HOME_ZIP LS1 1AA}]
+line [{ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY United Kingdom}]
+line [{PHONE_HOME_WHOLE_NUMBER +441132220000} {EMAIL_ADDRESS }]
+heard 
+
+== only organization-title, US
+"result":{}}
+   
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard 
+
+== only organization-title, DE
+"result":{}}
+   
+line [{NAME_FULL Gottfried Wilhelm Leibniz}]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS Erfundene Straße 33
+Wohnung 1}]
+line [{ADDRESS_HOME_ZIP 80732} {ADDRESS_HOME_CITY München} {ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY Germany}]
+line [{PHONE_HOME_WHOLE_NUMBER +4930303986300} {EMAIL_ADDRESS test@beispiel.de}]
+heard 
+
+== only organization-title, BR
+"result":{}}
+   
+line [{COMPANY_NAME Empresa Falsa}]
+line [{NAME_FULL João Souza Silva}]
+line [{ADDRESS_HOME_STREET_ADDRESS Rua Inexistente, 2000
+Andar 2, Apartamento 1}]
+line [{ADDRESS_HOME_DEPENDENT_LOCALITY Santa Efigênia}]
+line [{ADDRESS_HOME_CITY Belo Horizonte} {ADDRESS_HOME_STATE MG}]
+line [{ADDRESS_HOME_ZIP 30260-080}]
+line [{ADDRESS_HOME_COUNTRY Brazil}]
+line [{PHONE_HOME_WHOLE_NUMBER +553121286800} {EMAIL_ADDRESS teste@exemplo.us}]
+heard 
+
+== only organization-title, GB
+"result":{}}
+   
+line [{NAME_FULL }]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS 1 Low Road}]
+line [{ADDRESS_HOME_CITY Leeds}]
+line [{ADDRESS_HOME_ZIP LS1 1AA}]
+line [{ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY United Kingdom}]
+line [{PHONE_HOME_WHOLE_NUMBER +441132220000} {EMAIL_ADDRESS }]
+heard 
+
+== only organization, US
+"result":{}}
+   f0="Fake Company"
+field {"autofillType":"Company name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"Fake Company"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only organization, DE
+"result":{}}
+   
+line [{NAME_FULL Gottfried Wilhelm Leibniz}]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS Erfundene Straße 33
+Wohnung 1}]
+line [{ADDRESS_HOME_ZIP 80732} {ADDRESS_HOME_CITY München} {ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY Germany}]
+line [{PHONE_HOME_WHOLE_NUMBER +4930303986300} {EMAIL_ADDRESS test@beispiel.de}]
+heard 
+
+== only organization, BR
+"result":{}}
+   f0="Empresa Falsa"
+field {"autofillType":"Company name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"Empresa Falsa"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{COMPANY_NAME Empresa Falsa}]
+line [{NAME_FULL João Souza Silva}]
+line [{ADDRESS_HOME_STREET_ADDRESS Rua Inexistente, 2000
+Andar 2, Apartamento 1}]
+line [{ADDRESS_HOME_DEPENDENT_LOCALITY Santa Efigênia}]
+line [{ADDRESS_HOME_CITY Belo Horizonte} {ADDRESS_HOME_STATE MG}]
+line [{ADDRESS_HOME_ZIP 30260-080}]
+line [{ADDRESS_HOME_COUNTRY Brazil}]
+line [{PHONE_HOME_WHOLE_NUMBER +553121286800} {EMAIL_ADDRESS teste@exemplo.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only organization, GB
+"result":{}}
+   
+line [{NAME_FULL }]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS 1 Low Road}]
+line [{ADDRESS_HOME_CITY Leeds}]
+line [{ADDRESS_HOME_ZIP LS1 1AA}]
+line [{ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY United Kingdom}]
+line [{PHONE_HOME_WHOLE_NUMBER +441132220000} {EMAIL_ADDRESS }]
+heard 
+
+== only street-address, US
+"result":{}}
+   f0="1600 Fake Street, Apartment 1"
+field {"autofillType":"Street address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"1600 Fake Street, Apartment 1"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only street-address, DE
+"result":{}}
+   f0="Erfundene Straße 33, Wohnung 1"
+field {"autofillType":"Street address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"Erfundene Straße 33, Wohnung 1"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Gottfried Wilhelm Leibniz}]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS Erfundene Straße 33
+Wohnung 1}]
+line [{ADDRESS_HOME_ZIP 80732} {ADDRESS_HOME_CITY München} {ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY Germany}]
+line [{PHONE_HOME_WHOLE_NUMBER +4930303986300} {EMAIL_ADDRESS test@beispiel.de}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only street-address, BR
+"result":{}}
+   f0="Rua Inexistente, 2000, Andar 2, Apartamento 1"
+field {"autofillType":"Street address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"Rua Inexistente, 2000, Andar 2, Apartamento 1"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{COMPANY_NAME Empresa Falsa}]
+line [{NAME_FULL João Souza Silva}]
+line [{ADDRESS_HOME_STREET_ADDRESS Rua Inexistente, 2000
+Andar 2, Apartamento 1}]
+line [{ADDRESS_HOME_DEPENDENT_LOCALITY Santa Efigênia}]
+line [{ADDRESS_HOME_CITY Belo Horizonte} {ADDRESS_HOME_STATE MG}]
+line [{ADDRESS_HOME_ZIP 30260-080}]
+line [{ADDRESS_HOME_COUNTRY Brazil}]
+line [{PHONE_HOME_WHOLE_NUMBER +553121286800} {EMAIL_ADDRESS teste@exemplo.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only street-address, GB
+"result":{}}
+   f0="1 Low Road"
+field {"autofillType":"Street address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"1 Low Road"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL }]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS 1 Low Road}]
+line [{ADDRESS_HOME_CITY Leeds}]
+line [{ADDRESS_HOME_ZIP LS1 1AA}]
+line [{ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY United Kingdom}]
+line [{PHONE_HOME_WHOLE_NUMBER +441132220000} {EMAIL_ADDRESS }]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only address-line1, US
+"result":{}}
+   f0="1600 Fake Street"
+field {"autofillType":"Address line 1","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"1600 Fake Street"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only address-line1, DE
+"result":{}}
+   f0="Erfundene Straße 33"
+field {"autofillType":"Address line 1","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"Erfundene Straße 33"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Gottfried Wilhelm Leibniz}]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS Erfundene Straße 33
+Wohnung 1}]
+line [{ADDRESS_HOME_ZIP 80732} {ADDRESS_HOME_CITY München} {ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY Germany}]
+line [{PHONE_HOME_WHOLE_NUMBER +4930303986300} {EMAIL_ADDRESS test@beispiel.de}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only address-line1, BR
+"result":{}}
+   f0="Rua Inexistente, 2000"
+field {"autofillType":"Address line 1","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"Rua Inexistente, 2000"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{COMPANY_NAME Empresa Falsa}]
+line [{NAME_FULL João Souza Silva}]
+line [{ADDRESS_HOME_STREET_ADDRESS Rua Inexistente, 2000
+Andar 2, Apartamento 1}]
+line [{ADDRESS_HOME_DEPENDENT_LOCALITY Santa Efigênia}]
+line [{ADDRESS_HOME_CITY Belo Horizonte} {ADDRESS_HOME_STATE MG}]
+line [{ADDRESS_HOME_ZIP 30260-080}]
+line [{ADDRESS_HOME_COUNTRY Brazil}]
+line [{PHONE_HOME_WHOLE_NUMBER +553121286800} {EMAIL_ADDRESS teste@exemplo.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only address-line1, GB
+"result":{}}
+   f0="1 Low Road"
+field {"autofillType":"Address line 1","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"1 Low Road"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL }]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS 1 Low Road}]
+line [{ADDRESS_HOME_CITY Leeds}]
+line [{ADDRESS_HOME_ZIP LS1 1AA}]
+line [{ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY United Kingdom}]
+line [{PHONE_HOME_WHOLE_NUMBER +441132220000} {EMAIL_ADDRESS }]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only address-line2, US
+"result":{}}
+   f0="Apartment 1"
+field {"autofillType":"Address line 2","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"Apartment 1"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only address-line2, DE
+"result":{}}
+   f0="Wohnung 1"
+field {"autofillType":"Address line 2","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"Wohnung 1"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Gottfried Wilhelm Leibniz}]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS Erfundene Straße 33
+Wohnung 1}]
+line [{ADDRESS_HOME_ZIP 80732} {ADDRESS_HOME_CITY München} {ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY Germany}]
+line [{PHONE_HOME_WHOLE_NUMBER +4930303986300} {EMAIL_ADDRESS test@beispiel.de}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only address-line2, BR
+"result":{}}
+   f0="Andar 2, Apartamento 1"
+field {"autofillType":"Address line 2","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"Andar 2, Apartamento 1"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{COMPANY_NAME Empresa Falsa}]
+line [{NAME_FULL João Souza Silva}]
+line [{ADDRESS_HOME_STREET_ADDRESS Rua Inexistente, 2000
+Andar 2, Apartamento 1}]
+line [{ADDRESS_HOME_DEPENDENT_LOCALITY Santa Efigênia}]
+line [{ADDRESS_HOME_CITY Belo Horizonte} {ADDRESS_HOME_STATE MG}]
+line [{ADDRESS_HOME_ZIP 30260-080}]
+line [{ADDRESS_HOME_COUNTRY Brazil}]
+line [{PHONE_HOME_WHOLE_NUMBER +553121286800} {EMAIL_ADDRESS teste@exemplo.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only address-line2, GB
+"result":{}}
+   
+line [{NAME_FULL }]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS 1 Low Road}]
+line [{ADDRESS_HOME_CITY Leeds}]
+line [{ADDRESS_HOME_ZIP LS1 1AA}]
+line [{ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY United Kingdom}]
+line [{PHONE_HOME_WHOLE_NUMBER +441132220000} {EMAIL_ADDRESS }]
+heard 
+
+== only address-line3, US
+"result":{}}
+   
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard 
+
+== only address-line3, DE
+"result":{}}
+   
+line [{NAME_FULL Gottfried Wilhelm Leibniz}]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS Erfundene Straße 33
+Wohnung 1}]
+line [{ADDRESS_HOME_ZIP 80732} {ADDRESS_HOME_CITY München} {ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY Germany}]
+line [{PHONE_HOME_WHOLE_NUMBER +4930303986300} {EMAIL_ADDRESS test@beispiel.de}]
+heard 
+
+== only address-line3, BR
+"result":{}}
+   
+line [{COMPANY_NAME Empresa Falsa}]
+line [{NAME_FULL João Souza Silva}]
+line [{ADDRESS_HOME_STREET_ADDRESS Rua Inexistente, 2000
+Andar 2, Apartamento 1}]
+line [{ADDRESS_HOME_DEPENDENT_LOCALITY Santa Efigênia}]
+line [{ADDRESS_HOME_CITY Belo Horizonte} {ADDRESS_HOME_STATE MG}]
+line [{ADDRESS_HOME_ZIP 30260-080}]
+line [{ADDRESS_HOME_COUNTRY Brazil}]
+line [{PHONE_HOME_WHOLE_NUMBER +553121286800} {EMAIL_ADDRESS teste@exemplo.us}]
+heard 
+
+== only address-line3, GB
+"result":{}}
+   
+line [{NAME_FULL }]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS 1 Low Road}]
+line [{ADDRESS_HOME_CITY Leeds}]
+line [{ADDRESS_HOME_ZIP LS1 1AA}]
+line [{ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY United Kingdom}]
+line [{PHONE_HOME_WHOLE_NUMBER +441132220000} {EMAIL_ADDRESS }]
+heard 
+
+== only address-level3, US
+"result":{}}
+   
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard 
+
+== only address-level3, DE
+"result":{}}
+   
+line [{NAME_FULL Gottfried Wilhelm Leibniz}]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS Erfundene Straße 33
+Wohnung 1}]
+line [{ADDRESS_HOME_ZIP 80732} {ADDRESS_HOME_CITY München} {ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY Germany}]
+line [{PHONE_HOME_WHOLE_NUMBER +4930303986300} {EMAIL_ADDRESS test@beispiel.de}]
+heard 
+
+== only address-level3, BR
+"result":{}}
+   f0="Santa Efigênia"
+field {"autofillType":"Dependent locality","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"Santa Efigênia"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{COMPANY_NAME Empresa Falsa}]
+line [{NAME_FULL João Souza Silva}]
+line [{ADDRESS_HOME_STREET_ADDRESS Rua Inexistente, 2000
+Andar 2, Apartamento 1}]
+line [{ADDRESS_HOME_DEPENDENT_LOCALITY Santa Efigênia}]
+line [{ADDRESS_HOME_CITY Belo Horizonte} {ADDRESS_HOME_STATE MG}]
+line [{ADDRESS_HOME_ZIP 30260-080}]
+line [{ADDRESS_HOME_COUNTRY Brazil}]
+line [{PHONE_HOME_WHOLE_NUMBER +553121286800} {EMAIL_ADDRESS teste@exemplo.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only address-level3, GB
+"result":{}}
+   
+line [{NAME_FULL }]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS 1 Low Road}]
+line [{ADDRESS_HOME_CITY Leeds}]
+line [{ADDRESS_HOME_ZIP LS1 1AA}]
+line [{ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY United Kingdom}]
+line [{PHONE_HOME_WHOLE_NUMBER +441132220000} {EMAIL_ADDRESS }]
+heard 
+
+== only address-level2, US
+"result":{}}
+   f0="Mountain View"
+field {"autofillType":"City","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"Mountain View"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only address-level2, DE
+"result":{}}
+   f0="München"
+field {"autofillType":"City","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"München"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Gottfried Wilhelm Leibniz}]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS Erfundene Straße 33
+Wohnung 1}]
+line [{ADDRESS_HOME_ZIP 80732} {ADDRESS_HOME_CITY München} {ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY Germany}]
+line [{PHONE_HOME_WHOLE_NUMBER +4930303986300} {EMAIL_ADDRESS test@beispiel.de}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only address-level2, BR
+"result":{}}
+   f0="Belo Horizonte"
+field {"autofillType":"City","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"Belo Horizonte"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{COMPANY_NAME Empresa Falsa}]
+line [{NAME_FULL João Souza Silva}]
+line [{ADDRESS_HOME_STREET_ADDRESS Rua Inexistente, 2000
+Andar 2, Apartamento 1}]
+line [{ADDRESS_HOME_DEPENDENT_LOCALITY Santa Efigênia}]
+line [{ADDRESS_HOME_CITY Belo Horizonte} {ADDRESS_HOME_STATE MG}]
+line [{ADDRESS_HOME_ZIP 30260-080}]
+line [{ADDRESS_HOME_COUNTRY Brazil}]
+line [{PHONE_HOME_WHOLE_NUMBER +553121286800} {EMAIL_ADDRESS teste@exemplo.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only address-level2, GB
+"result":{}}
+   f0="Leeds"
+field {"autofillType":"City","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"Leeds"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL }]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS 1 Low Road}]
+line [{ADDRESS_HOME_CITY Leeds}]
+line [{ADDRESS_HOME_ZIP LS1 1AA}]
+line [{ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY United Kingdom}]
+line [{PHONE_HOME_WHOLE_NUMBER +441132220000} {EMAIL_ADDRESS }]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only address-level1, US
+"result":{}}
+   f0="CA"
+field {"autofillType":"State","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"CA"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only address-level1, DE
+"result":{}}
+   
+line [{NAME_FULL Gottfried Wilhelm Leibniz}]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS Erfundene Straße 33
+Wohnung 1}]
+line [{ADDRESS_HOME_ZIP 80732} {ADDRESS_HOME_CITY München} {ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY Germany}]
+line [{PHONE_HOME_WHOLE_NUMBER +4930303986300} {EMAIL_ADDRESS test@beispiel.de}]
+heard 
+
+== only address-level1, BR
+"result":{}}
+   f0="MG"
+field {"autofillType":"State","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"MG"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{COMPANY_NAME Empresa Falsa}]
+line [{NAME_FULL João Souza Silva}]
+line [{ADDRESS_HOME_STREET_ADDRESS Rua Inexistente, 2000
+Andar 2, Apartamento 1}]
+line [{ADDRESS_HOME_DEPENDENT_LOCALITY Santa Efigênia}]
+line [{ADDRESS_HOME_CITY Belo Horizonte} {ADDRESS_HOME_STATE MG}]
+line [{ADDRESS_HOME_ZIP 30260-080}]
+line [{ADDRESS_HOME_COUNTRY Brazil}]
+line [{PHONE_HOME_WHOLE_NUMBER +553121286800} {EMAIL_ADDRESS teste@exemplo.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only address-level1, GB
+"result":{}}
+   
+line [{NAME_FULL }]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS 1 Low Road}]
+line [{ADDRESS_HOME_CITY Leeds}]
+line [{ADDRESS_HOME_ZIP LS1 1AA}]
+line [{ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY United Kingdom}]
+line [{PHONE_HOME_WHOLE_NUMBER +441132220000} {EMAIL_ADDRESS }]
+heard 
+
+== only country, US
+"result":{}}
+   f0="United States"
+field {"autofillType":"Country","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"United States"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only country, DE
+"result":{}}
+   f0="Germany"
+field {"autofillType":"Country","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"Germany"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Gottfried Wilhelm Leibniz}]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS Erfundene Straße 33
+Wohnung 1}]
+line [{ADDRESS_HOME_ZIP 80732} {ADDRESS_HOME_CITY München} {ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY Germany}]
+line [{PHONE_HOME_WHOLE_NUMBER +4930303986300} {EMAIL_ADDRESS test@beispiel.de}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only country, BR
+"result":{}}
+   f0="Brazil"
+field {"autofillType":"Country","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"Brazil"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{COMPANY_NAME Empresa Falsa}]
+line [{NAME_FULL João Souza Silva}]
+line [{ADDRESS_HOME_STREET_ADDRESS Rua Inexistente, 2000
+Andar 2, Apartamento 1}]
+line [{ADDRESS_HOME_DEPENDENT_LOCALITY Santa Efigênia}]
+line [{ADDRESS_HOME_CITY Belo Horizonte} {ADDRESS_HOME_STATE MG}]
+line [{ADDRESS_HOME_ZIP 30260-080}]
+line [{ADDRESS_HOME_COUNTRY Brazil}]
+line [{PHONE_HOME_WHOLE_NUMBER +553121286800} {EMAIL_ADDRESS teste@exemplo.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only country, GB
+"result":{}}
+   f0="United Kingdom"
+field {"autofillType":"Country","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"United Kingdom"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL }]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS 1 Low Road}]
+line [{ADDRESS_HOME_CITY Leeds}]
+line [{ADDRESS_HOME_ZIP LS1 1AA}]
+line [{ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY United Kingdom}]
+line [{PHONE_HOME_WHOLE_NUMBER +441132220000} {EMAIL_ADDRESS }]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only country-name, US
+"result":{}}
+   f0="United States"
+field {"autofillType":"Country","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"United States"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only country-name, DE
+"result":{}}
+   f0="Germany"
+field {"autofillType":"Country","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"Germany"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Gottfried Wilhelm Leibniz}]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS Erfundene Straße 33
+Wohnung 1}]
+line [{ADDRESS_HOME_ZIP 80732} {ADDRESS_HOME_CITY München} {ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY Germany}]
+line [{PHONE_HOME_WHOLE_NUMBER +4930303986300} {EMAIL_ADDRESS test@beispiel.de}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only country-name, BR
+"result":{}}
+   f0="Brazil"
+field {"autofillType":"Country","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"Brazil"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{COMPANY_NAME Empresa Falsa}]
+line [{NAME_FULL João Souza Silva}]
+line [{ADDRESS_HOME_STREET_ADDRESS Rua Inexistente, 2000
+Andar 2, Apartamento 1}]
+line [{ADDRESS_HOME_DEPENDENT_LOCALITY Santa Efigênia}]
+line [{ADDRESS_HOME_CITY Belo Horizonte} {ADDRESS_HOME_STATE MG}]
+line [{ADDRESS_HOME_ZIP 30260-080}]
+line [{ADDRESS_HOME_COUNTRY Brazil}]
+line [{PHONE_HOME_WHOLE_NUMBER +553121286800} {EMAIL_ADDRESS teste@exemplo.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only country-name, GB
+"result":{}}
+   f0="United Kingdom"
+field {"autofillType":"Country","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"United Kingdom"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL }]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS 1 Low Road}]
+line [{ADDRESS_HOME_CITY Leeds}]
+line [{ADDRESS_HOME_ZIP LS1 1AA}]
+line [{ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY United Kingdom}]
+line [{PHONE_HOME_WHOLE_NUMBER +441132220000} {EMAIL_ADDRESS }]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only postal-code, US
+"result":{}}
+   f0="94043"
+field {"autofillType":"ZIP code","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"94043"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only postal-code, DE
+"result":{}}
+   f0="80732"
+field {"autofillType":"ZIP code","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"80732"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Gottfried Wilhelm Leibniz}]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS Erfundene Straße 33
+Wohnung 1}]
+line [{ADDRESS_HOME_ZIP 80732} {ADDRESS_HOME_CITY München} {ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY Germany}]
+line [{PHONE_HOME_WHOLE_NUMBER +4930303986300} {EMAIL_ADDRESS test@beispiel.de}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only postal-code, BR
+"result":{}}
+   f0="30260-080"
+field {"autofillType":"ZIP code","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"30260-080"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{COMPANY_NAME Empresa Falsa}]
+line [{NAME_FULL João Souza Silva}]
+line [{ADDRESS_HOME_STREET_ADDRESS Rua Inexistente, 2000
+Andar 2, Apartamento 1}]
+line [{ADDRESS_HOME_DEPENDENT_LOCALITY Santa Efigênia}]
+line [{ADDRESS_HOME_CITY Belo Horizonte} {ADDRESS_HOME_STATE MG}]
+line [{ADDRESS_HOME_ZIP 30260-080}]
+line [{ADDRESS_HOME_COUNTRY Brazil}]
+line [{PHONE_HOME_WHOLE_NUMBER +553121286800} {EMAIL_ADDRESS teste@exemplo.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only postal-code, GB
+"result":{}}
+   f0="LS1 1AA"
+field {"autofillType":"ZIP code","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"LS1 1AA"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL }]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS 1 Low Road}]
+line [{ADDRESS_HOME_CITY Leeds}]
+line [{ADDRESS_HOME_ZIP LS1 1AA}]
+line [{ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY United Kingdom}]
+line [{PHONE_HOME_WHOLE_NUMBER +441132220000} {EMAIL_ADDRESS }]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only email, US
+"result":{}}
+   f0="test@example.us"
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"test@example.us"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only email, DE
+"result":{}}
+   f0="test@beispiel.de"
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"test@beispiel.de"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Gottfried Wilhelm Leibniz}]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS Erfundene Straße 33
+Wohnung 1}]
+line [{ADDRESS_HOME_ZIP 80732} {ADDRESS_HOME_CITY München} {ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY Germany}]
+line [{PHONE_HOME_WHOLE_NUMBER +4930303986300} {EMAIL_ADDRESS test@beispiel.de}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only email, BR
+"result":{}}
+   f0="teste@exemplo.us"
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"teste@exemplo.us"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{COMPANY_NAME Empresa Falsa}]
+line [{NAME_FULL João Souza Silva}]
+line [{ADDRESS_HOME_STREET_ADDRESS Rua Inexistente, 2000
+Andar 2, Apartamento 1}]
+line [{ADDRESS_HOME_DEPENDENT_LOCALITY Santa Efigênia}]
+line [{ADDRESS_HOME_CITY Belo Horizonte} {ADDRESS_HOME_STATE MG}]
+line [{ADDRESS_HOME_ZIP 30260-080}]
+line [{ADDRESS_HOME_COUNTRY Brazil}]
+line [{PHONE_HOME_WHOLE_NUMBER +553121286800} {EMAIL_ADDRESS teste@exemplo.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only email, GB
+"result":{}}
+   
+line [{NAME_FULL }]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS 1 Low Road}]
+line [{ADDRESS_HOME_CITY Leeds}]
+line [{ADDRESS_HOME_ZIP LS1 1AA}]
+line [{ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY United Kingdom}]
+line [{PHONE_HOME_WHOLE_NUMBER +441132220000} {EMAIL_ADDRESS }]
+heard 
+
+== only tel, US
+"result":{}}
+   f0="16019521325"
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"16019521325"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only tel, DE
+"result":{}}
+   f0="+4930303986300"
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"+4930303986300"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Gottfried Wilhelm Leibniz}]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS Erfundene Straße 33
+Wohnung 1}]
+line [{ADDRESS_HOME_ZIP 80732} {ADDRESS_HOME_CITY München} {ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY Germany}]
+line [{PHONE_HOME_WHOLE_NUMBER +4930303986300} {EMAIL_ADDRESS test@beispiel.de}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only tel, BR
+"result":{}}
+   f0="+553121286800"
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"+553121286800"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{COMPANY_NAME Empresa Falsa}]
+line [{NAME_FULL João Souza Silva}]
+line [{ADDRESS_HOME_STREET_ADDRESS Rua Inexistente, 2000
+Andar 2, Apartamento 1}]
+line [{ADDRESS_HOME_DEPENDENT_LOCALITY Santa Efigênia}]
+line [{ADDRESS_HOME_CITY Belo Horizonte} {ADDRESS_HOME_STATE MG}]
+line [{ADDRESS_HOME_ZIP 30260-080}]
+line [{ADDRESS_HOME_COUNTRY Brazil}]
+line [{PHONE_HOME_WHOLE_NUMBER +553121286800} {EMAIL_ADDRESS teste@exemplo.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only tel, GB
+"result":{}}
+   f0="+441132220000"
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"+441132220000"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL }]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS 1 Low Road}]
+line [{ADDRESS_HOME_CITY Leeds}]
+line [{ADDRESS_HOME_ZIP LS1 1AA}]
+line [{ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY United Kingdom}]
+line [{PHONE_HOME_WHOLE_NUMBER +441132220000} {EMAIL_ADDRESS }]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only tel-country-code, US
+"result":{}}
+   
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard 
+
+== only tel-country-code, DE
+"result":{}}
+   
+line [{NAME_FULL Gottfried Wilhelm Leibniz}]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS Erfundene Straße 33
+Wohnung 1}]
+line [{ADDRESS_HOME_ZIP 80732} {ADDRESS_HOME_CITY München} {ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY Germany}]
+line [{PHONE_HOME_WHOLE_NUMBER +4930303986300} {EMAIL_ADDRESS test@beispiel.de}]
+heard 
+
+== only tel-country-code, BR
+"result":{}}
+   
+line [{COMPANY_NAME Empresa Falsa}]
+line [{NAME_FULL João Souza Silva}]
+line [{ADDRESS_HOME_STREET_ADDRESS Rua Inexistente, 2000
+Andar 2, Apartamento 1}]
+line [{ADDRESS_HOME_DEPENDENT_LOCALITY Santa Efigênia}]
+line [{ADDRESS_HOME_CITY Belo Horizonte} {ADDRESS_HOME_STATE MG}]
+line [{ADDRESS_HOME_ZIP 30260-080}]
+line [{ADDRESS_HOME_COUNTRY Brazil}]
+line [{PHONE_HOME_WHOLE_NUMBER +553121286800} {EMAIL_ADDRESS teste@exemplo.us}]
+heard 
+
+== only tel-country-code, GB
+"result":{}}
+   
+line [{NAME_FULL }]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS 1 Low Road}]
+line [{ADDRESS_HOME_CITY Leeds}]
+line [{ADDRESS_HOME_ZIP LS1 1AA}]
+line [{ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY United Kingdom}]
+line [{PHONE_HOME_WHOLE_NUMBER +441132220000} {EMAIL_ADDRESS }]
+heard 
+
+== only tel-national, US
+"result":{}}
+   f0="6019521325"
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"6019521325"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only tel-national, DE
+"result":{}}
+   f0="030303986300"
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"030303986300"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Gottfried Wilhelm Leibniz}]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS Erfundene Straße 33
+Wohnung 1}]
+line [{ADDRESS_HOME_ZIP 80732} {ADDRESS_HOME_CITY München} {ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY Germany}]
+line [{PHONE_HOME_WHOLE_NUMBER +4930303986300} {EMAIL_ADDRESS test@beispiel.de}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only tel-national, BR
+"result":{}}
+   f0="3121286800"
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"3121286800"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{COMPANY_NAME Empresa Falsa}]
+line [{NAME_FULL João Souza Silva}]
+line [{ADDRESS_HOME_STREET_ADDRESS Rua Inexistente, 2000
+Andar 2, Apartamento 1}]
+line [{ADDRESS_HOME_DEPENDENT_LOCALITY Santa Efigênia}]
+line [{ADDRESS_HOME_CITY Belo Horizonte} {ADDRESS_HOME_STATE MG}]
+line [{ADDRESS_HOME_ZIP 30260-080}]
+line [{ADDRESS_HOME_COUNTRY Brazil}]
+line [{PHONE_HOME_WHOLE_NUMBER +553121286800} {EMAIL_ADDRESS teste@exemplo.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only tel-national, GB
+"result":{}}
+   f0="01132220000"
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"01132220000"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL }]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS 1 Low Road}]
+line [{ADDRESS_HOME_CITY Leeds}]
+line [{ADDRESS_HOME_ZIP LS1 1AA}]
+line [{ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY United Kingdom}]
+line [{PHONE_HOME_WHOLE_NUMBER +441132220000} {EMAIL_ADDRESS }]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only tel-area-code, US
+"result":{}}
+   f0="601"
+field {"autofillType":"Phone number city code","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"f0","name":"","value":"601"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only tel-area-code, DE
+"result":{}}
+   f0="030"
+field {"autofillType":"Phone number city code","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"f0","name":"","value":"030"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Gottfried Wilhelm Leibniz}]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS Erfundene Straße 33
+Wohnung 1}]
+line [{ADDRESS_HOME_ZIP 80732} {ADDRESS_HOME_CITY München} {ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY Germany}]
+line [{PHONE_HOME_WHOLE_NUMBER +4930303986300} {EMAIL_ADDRESS test@beispiel.de}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only tel-area-code, BR
+"result":{}}
+   f0="31"
+field {"autofillType":"Phone number city code","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"f0","name":"","value":"31"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{COMPANY_NAME Empresa Falsa}]
+line [{NAME_FULL João Souza Silva}]
+line [{ADDRESS_HOME_STREET_ADDRESS Rua Inexistente, 2000
+Andar 2, Apartamento 1}]
+line [{ADDRESS_HOME_DEPENDENT_LOCALITY Santa Efigênia}]
+line [{ADDRESS_HOME_CITY Belo Horizonte} {ADDRESS_HOME_STATE MG}]
+line [{ADDRESS_HOME_ZIP 30260-080}]
+line [{ADDRESS_HOME_COUNTRY Brazil}]
+line [{PHONE_HOME_WHOLE_NUMBER +553121286800} {EMAIL_ADDRESS teste@exemplo.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only tel-area-code, GB
+"result":{}}
+   f0="0113"
+field {"autofillType":"Phone number city code","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"f0","name":"","value":"0113"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL }]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS 1 Low Road}]
+line [{ADDRESS_HOME_CITY Leeds}]
+line [{ADDRESS_HOME_ZIP LS1 1AA}]
+line [{ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY United Kingdom}]
+line [{PHONE_HOME_WHOLE_NUMBER +441132220000} {EMAIL_ADDRESS }]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only tel-local, US
+"result":{}}
+   f0="9521325"
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"9521325"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only tel-local, DE
+"result":{}}
+   f0="303986300"
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"303986300"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Gottfried Wilhelm Leibniz}]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS Erfundene Straße 33
+Wohnung 1}]
+line [{ADDRESS_HOME_ZIP 80732} {ADDRESS_HOME_CITY München} {ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY Germany}]
+line [{PHONE_HOME_WHOLE_NUMBER +4930303986300} {EMAIL_ADDRESS test@beispiel.de}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only tel-local, BR
+"result":{}}
+   f0="21286800"
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"21286800"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{COMPANY_NAME Empresa Falsa}]
+line [{NAME_FULL João Souza Silva}]
+line [{ADDRESS_HOME_STREET_ADDRESS Rua Inexistente, 2000
+Andar 2, Apartamento 1}]
+line [{ADDRESS_HOME_DEPENDENT_LOCALITY Santa Efigênia}]
+line [{ADDRESS_HOME_CITY Belo Horizonte} {ADDRESS_HOME_STATE MG}]
+line [{ADDRESS_HOME_ZIP 30260-080}]
+line [{ADDRESS_HOME_COUNTRY Brazil}]
+line [{PHONE_HOME_WHOLE_NUMBER +553121286800} {EMAIL_ADDRESS teste@exemplo.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only tel-local, GB
+"result":{}}
+   f0="2220000"
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"2220000"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL }]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS 1 Low Road}]
+line [{ADDRESS_HOME_CITY Leeds}]
+line [{ADDRESS_HOME_ZIP LS1 1AA}]
+line [{ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY United Kingdom}]
+line [{PHONE_HOME_WHOLE_NUMBER +441132220000} {EMAIL_ADDRESS }]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only tel-local-prefix, US
+"result":{}}
+   f0="952"
+field {"autofillType":"Phone number prefix","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"952"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only tel-local-prefix, DE
+"result":{}}
+   f0="30398"
+field {"autofillType":"Phone number prefix","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"30398"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Gottfried Wilhelm Leibniz}]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS Erfundene Straße 33
+Wohnung 1}]
+line [{ADDRESS_HOME_ZIP 80732} {ADDRESS_HOME_CITY München} {ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY Germany}]
+line [{PHONE_HOME_WHOLE_NUMBER +4930303986300} {EMAIL_ADDRESS test@beispiel.de}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only tel-local-prefix, BR
+"result":{}}
+   f0="2128"
+field {"autofillType":"Phone number prefix","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"2128"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{COMPANY_NAME Empresa Falsa}]
+line [{NAME_FULL João Souza Silva}]
+line [{ADDRESS_HOME_STREET_ADDRESS Rua Inexistente, 2000
+Andar 2, Apartamento 1}]
+line [{ADDRESS_HOME_DEPENDENT_LOCALITY Santa Efigênia}]
+line [{ADDRESS_HOME_CITY Belo Horizonte} {ADDRESS_HOME_STATE MG}]
+line [{ADDRESS_HOME_ZIP 30260-080}]
+line [{ADDRESS_HOME_COUNTRY Brazil}]
+line [{PHONE_HOME_WHOLE_NUMBER +553121286800} {EMAIL_ADDRESS teste@exemplo.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only tel-local-prefix, GB
+"result":{}}
+   f0="222"
+field {"autofillType":"Phone number prefix","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"222"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL }]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS 1 Low Road}]
+line [{ADDRESS_HOME_CITY Leeds}]
+line [{ADDRESS_HOME_ZIP LS1 1AA}]
+line [{ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY United Kingdom}]
+line [{PHONE_HOME_WHOLE_NUMBER +441132220000} {EMAIL_ADDRESS }]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only tel-local-suffix, US
+"result":{}}
+   f0="1325"
+field {"autofillType":"Phone number suffix","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"1325"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only tel-local-suffix, DE
+"result":{}}
+   f0="6300"
+field {"autofillType":"Phone number suffix","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"6300"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Gottfried Wilhelm Leibniz}]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS Erfundene Straße 33
+Wohnung 1}]
+line [{ADDRESS_HOME_ZIP 80732} {ADDRESS_HOME_CITY München} {ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY Germany}]
+line [{PHONE_HOME_WHOLE_NUMBER +4930303986300} {EMAIL_ADDRESS test@beispiel.de}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only tel-local-suffix, BR
+"result":{}}
+   f0="6800"
+field {"autofillType":"Phone number suffix","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"6800"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{COMPANY_NAME Empresa Falsa}]
+line [{NAME_FULL João Souza Silva}]
+line [{ADDRESS_HOME_STREET_ADDRESS Rua Inexistente, 2000
+Andar 2, Apartamento 1}]
+line [{ADDRESS_HOME_DEPENDENT_LOCALITY Santa Efigênia}]
+line [{ADDRESS_HOME_CITY Belo Horizonte} {ADDRESS_HOME_STATE MG}]
+line [{ADDRESS_HOME_ZIP 30260-080}]
+line [{ADDRESS_HOME_COUNTRY Brazil}]
+line [{PHONE_HOME_WHOLE_NUMBER +553121286800} {EMAIL_ADDRESS teste@exemplo.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== only tel-local-suffix, GB
+"result":{}}
+   f0="0000"
+field {"autofillType":"Phone number suffix","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"0000"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL }]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS 1 Low Road}]
+line [{ADDRESS_HOME_CITY Leeds}]
+line [{ADDRESS_HOME_ZIP LS1 1AA}]
+line [{ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY United Kingdom}]
+line [{PHONE_HOME_WHOLE_NUMBER +441132220000} {EMAIL_ADDRESS }]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== a street in many lines, US
+"result":{}}
+   f0="1600 Fake Street\nApartment 1"
+field {"autofillType":"Street address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"textarea","id":"f0","name":"","value":"1600 Fake Street\nApartment 1"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== a street in many lines, BR
+"result":{}}
+   f0="Rua Inexistente, 2000\nAndar 2, Apartamento 1"
+field {"autofillType":"Street address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"textarea","id":"f0","name":"","value":"Rua Inexistente, 2000\nAndar 2, Apartamento 1"}
+field {"autofillType":"Full name","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":""}
+field {"autofillType":"Email address","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":""}
+line [{COMPANY_NAME Empresa Falsa}]
+line [{NAME_FULL João Souza Silva}]
+line [{ADDRESS_HOME_STREET_ADDRESS Rua Inexistente, 2000
+Andar 2, Apartamento 1}]
+line [{ADDRESS_HOME_DEPENDENT_LOCALITY Santa Efigênia}]
+line [{ADDRESS_HOME_CITY Belo Horizonte} {ADDRESS_HOME_STATE MG}]
+line [{ADDRESS_HOME_ZIP 30260-080}]
+line [{ADDRESS_HOME_COUNTRY Brazil}]
+line [{PHONE_HOME_WHOLE_NUMBER +553121286800} {EMAIL_ADDRESS teste@exemplo.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0
+
+== a telephone number in parts, US
+"result":{}}
+   f0="1"
+   f1="601"
+   f2="952"
+   f3="1325"
+field {"autofillType":"Phone number country code","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"1"}
+field {"autofillType":"Phone number city code","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":"601"}
+field {"autofillType":"Phone number prefix","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":"952"}
+field {"autofillType":"Phone number suffix","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f3","name":"","value":"1325"}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0, focus f1, keydown f1, input f1, change f1, keyup f1, blur f1, focus f2, keydown f2, input f2, change f2, keyup f2, blur f2, focus f3, keydown f3, input f3, change f3, keyup f3, blur f3
+
+== a telephone number in parts, DE
+"result":{}}
+   f0="49"
+   f1="30"
+   f2="30398"
+   f3="6300"
+field {"autofillType":"Phone number country code","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"49"}
+field {"autofillType":"Phone number city code","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":"30"}
+field {"autofillType":"Phone number prefix","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":"30398"}
+field {"autofillType":"Phone number suffix","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f3","name":"","value":"6300"}
+line [{NAME_FULL Gottfried Wilhelm Leibniz}]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS Erfundene Straße 33
+Wohnung 1}]
+line [{ADDRESS_HOME_ZIP 80732} {ADDRESS_HOME_CITY München} {ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY Germany}]
+line [{PHONE_HOME_WHOLE_NUMBER +4930303986300} {EMAIL_ADDRESS test@beispiel.de}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0, focus f1, keydown f1, input f1, change f1, keyup f1, blur f1, focus f2, keydown f2, input f2, change f2, keyup f2, blur f2, focus f3, keydown f3, input f3, change f3, keyup f3, blur f3
+
+== a telephone number in parts, BR
+"result":{}}
+   f0="55"
+   f1="31"
+   f2="2128"
+   f3="6800"
+field {"autofillType":"Phone number country code","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"55"}
+field {"autofillType":"Phone number city code","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":"31"}
+field {"autofillType":"Phone number prefix","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":"2128"}
+field {"autofillType":"Phone number suffix","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f3","name":"","value":"6800"}
+line [{COMPANY_NAME Empresa Falsa}]
+line [{NAME_FULL João Souza Silva}]
+line [{ADDRESS_HOME_STREET_ADDRESS Rua Inexistente, 2000
+Andar 2, Apartamento 1}]
+line [{ADDRESS_HOME_DEPENDENT_LOCALITY Santa Efigênia}]
+line [{ADDRESS_HOME_CITY Belo Horizonte} {ADDRESS_HOME_STATE MG}]
+line [{ADDRESS_HOME_ZIP 30260-080}]
+line [{ADDRESS_HOME_COUNTRY Brazil}]
+line [{PHONE_HOME_WHOLE_NUMBER +553121286800} {EMAIL_ADDRESS teste@exemplo.us}]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0, focus f1, keydown f1, input f1, change f1, keyup f1, blur f1, focus f2, keydown f2, input f2, change f2, keyup f2, blur f2, focus f3, keydown f3, input f3, change f3, keyup f3, blur f3
+
+== a telephone number in parts, GB
+"result":{}}
+   f0="44"
+   f1="113"
+   f2="222"
+   f3="0000"
+field {"autofillType":"Phone number country code","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f0","name":"","value":"44"}
+field {"autofillType":"Phone number city code","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f1","name":"","value":"113"}
+field {"autofillType":"Phone number prefix","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f2","name":"","value":"222"}
+field {"autofillType":"Phone number suffix","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"text","id":"f3","name":"","value":"0000"}
+line [{NAME_FULL }]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS 1 Low Road}]
+line [{ADDRESS_HOME_CITY Leeds}]
+line [{ADDRESS_HOME_ZIP LS1 1AA}]
+line [{ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY United Kingdom}]
+line [{PHONE_HOME_WHOLE_NUMBER +441132220000} {EMAIL_ADDRESS }]
+heard focus f0, keydown f0, input f0, change f0, keyup f0, blur f0, focus f1, keydown f1, input f1, change f1, keyup f1, blur f1, focus f2, keydown f2, input f2, change f2, keyup f2, blur f2, focus f3, keydown f3, input f3, change f3, keyup f3, blur f3
+
+== a country code to choose, US
+"result":{}}
+   f0="1"
+   f1="6019521325"
+field {"autofillType":"Phone number country code","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"select-one","id":"f0","name":"","value":"1"}
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"f1","name":"","value":"6019521325"}
+line [{NAME_FULL Jon Stewart Doe}]
+line [{COMPANY_NAME Fake Company}]
+line [{ADDRESS_HOME_STREET_ADDRESS 1600 Fake Street
+Apartment 1}]
+line [{ADDRESS_HOME_CITY Mountain View} {ADDRESS_HOME_STATE CA} {ADDRESS_HOME_ZIP 94043}]
+line [{ADDRESS_HOME_COUNTRY United States}]
+line [{PHONE_HOME_WHOLE_NUMBER 16019521325} {EMAIL_ADDRESS test@example.us}]
+heard focus f0, input f0, change f0, blur f0, focus f1, keydown f1, input f1, change f1, keyup f1, blur f1
+
+== a country code to choose, DE
+"result":{}}
+   f0="49"
+   f1="30303986300"
+field {"autofillType":"Phone number country code","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"select-one","id":"f0","name":"","value":"49"}
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"f1","name":"","value":"30303986300"}
+line [{NAME_FULL Gottfried Wilhelm Leibniz}]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS Erfundene Straße 33
+Wohnung 1}]
+line [{ADDRESS_HOME_ZIP 80732} {ADDRESS_HOME_CITY München} {ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY Germany}]
+line [{PHONE_HOME_WHOLE_NUMBER +4930303986300} {EMAIL_ADDRESS test@beispiel.de}]
+heard focus f0, input f0, change f0, blur f0, focus f1, keydown f1, input f1, change f1, keyup f1, blur f1
+
+== a country code to choose, BR
+"result":{}}
+   f0="55"
+   f1="3121286800"
+field {"autofillType":"Phone number country code","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"select-one","id":"f0","name":"","value":"55"}
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"f1","name":"","value":"3121286800"}
+line [{COMPANY_NAME Empresa Falsa}]
+line [{NAME_FULL João Souza Silva}]
+line [{ADDRESS_HOME_STREET_ADDRESS Rua Inexistente, 2000
+Andar 2, Apartamento 1}]
+line [{ADDRESS_HOME_DEPENDENT_LOCALITY Santa Efigênia}]
+line [{ADDRESS_HOME_CITY Belo Horizonte} {ADDRESS_HOME_STATE MG}]
+line [{ADDRESS_HOME_ZIP 30260-080}]
+line [{ADDRESS_HOME_COUNTRY Brazil}]
+line [{PHONE_HOME_WHOLE_NUMBER +553121286800} {EMAIL_ADDRESS teste@exemplo.us}]
+heard focus f0, input f0, change f0, blur f0, focus f1, keydown f1, input f1, change f1, keyup f1, blur f1
+
+== a country code to choose, GB
+"result":{}}
+   f0="+44"
+   f1="1132220000"
+field {"autofillType":"Phone number country code","fieldId":"some","fillingStrategy":"autocompleteAttribute","frameId":"some","htmlType":"select-one","id":"f0","name":"","value":"+44"}
+field {"autofillType":"Phone number","fieldId":"some","fillingStrategy":"autofillInferred","frameId":"some","htmlType":"text","id":"f1","name":"","value":"1132220000"}
+line [{NAME_FULL }]
+line [{COMPANY_NAME }]
+line [{ADDRESS_HOME_STREET_ADDRESS 1 Low Road}]
+line [{ADDRESS_HOME_CITY Leeds}]
+line [{ADDRESS_HOME_ZIP LS1 1AA}]
+line [{ADDRESS_HOME_STATE }]
+line [{ADDRESS_HOME_COUNTRY United Kingdom}]
+line [{PHONE_HOME_WHOLE_NUMBER +441132220000} {EMAIL_ADDRESS }]
+heard focus f0, input f0, change f0, blur f0, focus f1, keydown f1, input f1, change f1, keyup f1, blur f1
+
