@@ -227,7 +227,7 @@ func (b *Box) nearText(best *Spot, x, pageY, off float64, v View, skip func(*dom
 }
 
 func (a *Spot) closer(b *Spot) bool {
-	return a.run != nil && (b.run == nil || a.dy < b.dy || a.dy == b.dy && a.dx < b.dx)
+	return a.run != nil && (b.run == nil || a.dy < b.dy || a.dy == b.dy && (a.dx < b.dx || a.dx == b.dx && a.On && !b.On))
 }
 
 // at returns the places in the text of r nearest to x and at the start of the

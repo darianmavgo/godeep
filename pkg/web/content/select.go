@@ -75,19 +75,19 @@ func (p *Page) selectable(n *dom.Node) bool {
 				return false
 			}
 		}
-		if cur.Get("draggable") == "true" {
+		if cur.Get("draggable") == "true" && EditHost(n) == nil { // text being edited is selected instead
 			return false
 		}
 	}
 	return !p.keepsOut(n)
 }
 
-// keepsOut reports whether what is in n can't be selected.
+// keepsOut reports whether what is in n can't be selected. What is edited always can.
 func (p *Page) keepsOut(n *dom.Node) bool {
 	for ; n != nil && n.Type != dom.TypeElement; n = n.Parent {
 	}
 	st := p.Styles[n]
-	return st != nil && st.UserSelect == "none"
+	return st != nil && st.UserSelect == "none" && EditHost(n) == nil
 }
 
 // textUnder is the text nearest to a point: the place between two characters,
@@ -867,7 +867,7 @@ func (p *Page) shownText(from, to point, picked bool) string {
 
 // pickable reports whether what is in n can be selected.
 func (p *Page) pickable(n *dom.Node) bool {
-	if st := p.Styles[n]; st != nil && st.UserSelect == "none" {
+	if p.keepsOut(n) {
 		return false
 	}
 	for ; n != nil; n = n.Up() {

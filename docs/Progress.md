@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1604 capabilities of 178 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1605 capabilities of 178 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1484,6 +1484,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | scrolling in quirks mode | 2026-12-24 22:56 | n/a |  | Without a doctype the body stands for the window: document.scrollingElement, scrollTop, scrollWidth, clientHeight and scroll(). What a body with overflow: hidden has counts for the size of the page. Four public tests give the same as Chromium 162, which fails two cases with tables |
 | security policies: attributes, eval and places | 2026-12-24 19:18 | n/a |  | A style attribute that style-src forbids no longer applies, while element.style and copies still do; violations of style and event attributes and of eval are reported, with the script or page, line and column as Chromium 162 gives them on a local page. Left: the places of fonts and background pictures, which in Chromium go by how far its parser is; the order of the reports. |
 | selecting from a box over text | 2026-12-27 11:03 | n/a |  | A drag that begins or ends in a box without text that lies over other text no longer selects what is behind it, as in Chromium 162 (TestSelectOverText). Left: Chromium adds an empty line after a last paragraph to the selected text. |
+| selecting text that is edited | 2026-12-28 02:15 | n/a |  | text in something editable is selected with the mouse and read back also inside something draggable or with user-select none, and a press where two parts of a line meet is on the second. Compared with Chromium in five trees; needed by the attribute editor of the Elements panel. The text a refused drag leaves selected still differs. Not on the Mac |
 | selection as Chromium 162 | 2026-12-25 01:55 | n/a |  | Selections that reach into shadow trees (getComposedRanges), Chromium's order of checks and its errors, one selectionchange for one change, left and right in text written from right to left, and toString without what can't be selected: 34,211 of 34,252 of Chromium's selection tests pass (33,829 of 34,274 with those of focusgroup before). Left: vertical writing, nodes of frames in ranges, words cut at trimmed spaces. Not yet confirmed natively |
 | site icons | 2026-12-24 12:06 |  |  | A page's policy keeps favicon.ico from being asked for without a message, several icons are tried from the last to the first, and other sites' icons pass the page's service worker by, as Document::IconURLs and MultiResolutionImageResourceFetcher of Chromium 162. HSTS and secure connections as for pictures. Host tests only. |
 | size of inline canvases | 2026-12-27 11:29 | n/a |  | getComputedStyle gives a canvas or a frame in a line of text its width and height in pixels, not auto (TestSweptStyles). |
