@@ -26,6 +26,7 @@ import (
 // and answered. The requests made with a context of WithWatch belong to it.
 type Watch struct {
 	Trace trace.Slot // the recording of the Performance panel
+	Of    string     // the id of the tab or worker, for who holds the requests of all
 
 	mu   sync.Mutex
 	next int
@@ -359,11 +360,31 @@ type Came struct {
 	Handed bool // as Answered.Handed
 }
 
+// Here says that all of a body is there, of a request that ends when its page has taken it.
+type Here struct {
+	ID   string
+	Body []byte // to be read only
+}
+
+// bufferDelay is when a page begins to take a body by itself that nobody reads
+// (buffering_bytes_consumer.cc).
+const bufferDelay = 50 * time.Millisecond
+
 // Reading is how far a page has read an answer.
 type Reading struct {
 	mu             sync.Mutex
 	over, canceled bool
 	then           func(canceled bool)
+}
+
+// Begins notes that the page has the head h of the answer, or none. Unless h has no-store,
+// it soon takes the body, whether a script reads it or not.
+func (r *Reading) Begins(h http.Header) {
+	if h == nil {
+		r.Over(false)
+	} else if !NoStore(h) {
+		time.AfterFunc(bufferDelay, func() { r.Over(false) })
+	}
 }
 
 // Over notes that all of it is read, or that the page doesn't want the rest.
@@ -490,6 +511,14 @@ func WithFrame(ctx context.Context, id, page string) context.Context {
 	return context.WithValue(ctx, frameKey{}, frame{id: id, page: page})
 }
 
+type heldAsKey struct{}
+
+// WithHeldAs says that who holds the requests made with ctx finds them in id, not in the frame. It
+// is as in WithFrame.
+func WithHeldAs(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, heldAsKey{}, id)
+}
+
 type iconKey struct{}
 
 // WithIcon says that the requests made with ctx are for the icon of a page: Kind is
@@ -532,6 +561,8 @@ type watched struct {
 	sealed    bool
 	r         Request
 	spaceOf   func(host string) string
+	referer   *string     // what AddHeaders has instead of the page's, as it was given
+	added     http.Header // of the request, with those of AddHeaders; nil: none
 	times     timed
 	begun     time.Time
 	jar       *cookies.CookieJar // nil if no cookies go with it, nor are kept
@@ -690,6 +721,12 @@ func (t *watched) step(method, address string, h http.Header) *Sent {
 	if t.top != nil && inFrame(t.r.Dest) {
 		u, err := url.Parse(address)
 		apart = err != nil || !SameSite(t.top, u)
+	}
+	if t.referer != nil { // the page takes it for its own, whatever the server gets
+		if h = h.Clone(); h == nil {
+			h = http.Header{}
+		}
+		h.Set("Referer", *t.referer)
 	}
 	body := t.r.Body
 	if t.r.Mixed != nil {
@@ -957,6 +994,9 @@ func (t *watched) heads(res *Response) {
 // few to one that it answers itself; it has no cache of its own for pages and what scripts fetch.
 func (t *watched) asIfSent() http.Header {
 	h := t.r.Header.Clone()
+	if t.added != nil && (t.kept != "memory" || !blinkKeeps[t.kind()]) {
+		h = t.added.Clone()
+	}
 	if h == nil {
 		h = http.Header{}
 	}
@@ -1112,18 +1152,22 @@ func (t *watched) ends(res *Response, err error) {
 		size = max(size, len(res.Body))
 	}
 	t.body = nil
-	if t.r.Reading == nil || e.Err != nil || size == 0 || !NoStore(res.Header) {
+	if t.r.Reading == nil || e.Err != nil || size == 0 {
 		t.tell(e)
 		return
 	}
-	if n := e.WireBytes; n > 0 {
+	late := NoStore(res.Header)
+	if n := e.WireBytes; late && n > 0 {
 		if t.last != nil {
 			n -= t.last.Encoded
 		}
 		t.tell(&Came{ID: t.id, Wire: max(n, 0), At: e.At})
 	}
+	if !late && e.Whole {
+		t.tell(&Here{t.id, e.Body})
+	}
 	t.r.Reading.after(func(canceled bool) { // the loader of Blink has a pipe that is full (ResourceLoader::DidFinishLoading)
-		if now := clock.Now(); now.After(e.At) {
+		if now := clock.Now(); (late || canceled) && now.After(e.At) {
 			e.At = now
 		}
 		if canceled {
@@ -1252,7 +1296,13 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 	}
 	r.Allow = t.passes(r.Allow)
 	t.spaceOf = f.hosts.spaceOf
-	r.Header = WithAddedHeaders(ctx, r.Dest, r.Header)
+	if extra := addedHeaders(ctx, r.Dest); extra != nil {
+		r.Header = WithAddedHeaders(ctx, r.Dest, r.Header)
+		t.added = r.Header
+	}
+	if by := t.added["Referer"]; by != nil && !navigates(r.Dest) {
+		t.referer = &by[0]
+	}
 	if t.w.past.Load() > 0 && !strings.EqualFold(r.Cache, "only-if-cached") { // InspectorNetworkAgent::PrepareRequest
 		r.Cache = "reload"
 	}

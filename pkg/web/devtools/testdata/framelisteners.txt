@@ -1,0 +1,575 @@
+=== run 0
+=== LISTENERS document.getElementById('p')
+{
+ "result": {
+  "listeners": [
+   {
+    "backendNodeId": "B1",
+    "columnNumber": 134,
+    "handler": {
+     "className": "Function",
+     "description": "() => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 0,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "() => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S1",
+    "type": "keydown",
+    "useCapture": false
+   },
+   {
+    "backendNodeId": "B1",
+    "columnNumber": 56,
+    "handler": {
+     "className": "Function",
+     "description": "() => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 7,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "() => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S2",
+    "type": "click",
+    "useCapture": false
+   }
+  ]
+ }
+}
+=== LISTENERS f.contentDocument.getElementById('b')
+{
+ "result": {
+  "listeners": []
+ }
+}
+=== LISTENERS f.contentDocument.getElementById('b') {"pierce":true}
+{
+ "result": {
+  "listeners": [
+   {
+    "backendNodeId": "B2",
+    "columnNumber": 29,
+    "handler": {
+     "className": "Function",
+     "description": "() => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 3,
+    "once": true,
+    "originalHandler": {
+     "className": "Function",
+     "description": "() => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S2",
+    "type": "hover",
+    "useCapture": true
+   },
+   {
+    "backendNodeId": "B2",
+    "columnNumber": 74,
+    "handler": {
+     "className": "Function",
+     "description": "() => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 0,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "() => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S1",
+    "type": "click",
+    "useCapture": false
+   }
+  ]
+ }
+}
+=== LISTENERS f.contentWindow
+{
+ "result": {
+  "listeners": []
+ }
+}
+=== DOM.enable {}
+{
+ "result": {}
+}
+=== DOM.getDocument {"depth": -1, "pierce": true}
+{
+ "result": {
+  "root": {
+   "backendNodeId": "B3",
+   "baseURL": "SITE/",
+   "childNodeCount": 2,
+   "children": [
+    {
+     "backendNodeId": "B4",
+     "localName": "",
+     "nodeId": 2,
+     "nodeName": "html",
+     "nodeType": 10,
+     "nodeValue": "",
+     "parentId": 1,
+     "publicId": "",
+     "systemId": ""
+    },
+    {
+     "attributes": [],
+     "backendNodeId": "B5",
+     "childNodeCount": 2,
+     "children": [
+      {
+       "attributes": [],
+       "backendNodeId": "B6",
+       "childNodeCount": 0,
+       "children": [],
+       "localName": "head",
+       "nodeId": 4,
+       "nodeName": "HEAD",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 3
+      },
+      {
+       "attributes": [],
+       "backendNodeId": "B7",
+       "childNodeCount": 3,
+       "children": [
+        {
+         "attributes": [
+          "id",
+          "f",
+          "src",
+          "/in"
+         ],
+         "backendNodeId": "B8",
+         "childNodeCount": 0,
+         "children": [],
+         "contentDocument": {
+          "backendNodeId": "B9",
+          "baseURL": "SITE/in",
+          "childNodeCount": 2,
+          "children": [
+           {
+            "backendNodeId": "B10",
+            "localName": "",
+            "nodeId": 8,
+            "nodeName": "html",
+            "nodeType": 10,
+            "nodeValue": "",
+            "parentId": 7,
+            "publicId": "",
+            "systemId": ""
+           },
+           {
+            "attributes": [],
+            "backendNodeId": "B11",
+            "childNodeCount": 2,
+            "children": [
+             {
+              "attributes": [],
+              "backendNodeId": "B12",
+              "childNodeCount": 0,
+              "children": [],
+              "localName": "head",
+              "nodeId": 10,
+              "nodeName": "HEAD",
+              "nodeType": 1,
+              "nodeValue": "",
+              "parentId": 9
+             },
+             {
+              "attributes": [],
+              "backendNodeId": "B13",
+              "childNodeCount": 2,
+              "children": [
+               {
+                "attributes": [
+                 "id",
+                 "b"
+                ],
+                "backendNodeId": "B2",
+                "childNodeCount": 1,
+                "children": [
+                 {
+                  "backendNodeId": "B14",
+                  "localName": "",
+                  "nodeId": 13,
+                  "nodeName": "#text",
+                  "nodeType": 3,
+                  "nodeValue": "b",
+                  "parentId": 12
+                 }
+                ],
+                "localName": "button",
+                "nodeId": 12,
+                "nodeName": "BUTTON",
+                "nodeType": 1,
+                "nodeValue": "",
+                "parentId": 11
+               },
+               {
+                "attributes": [],
+                "backendNodeId": "B15",
+                "childNodeCount": 1,
+                "children": [
+                 {
+                  "backendNodeId": "B16",
+                  "localName": "",
+                  "nodeId": 15,
+                  "nodeName": "#text",
+                  "nodeType": 3,
+                  "nodeValue": "b.addEventListener(\"click\", () => {}); function hear(p) { p.addEventListener(\"keydown\", () => {}) }",
+                  "parentId": 14
+                 }
+                ],
+                "localName": "script",
+                "nodeId": 14,
+                "nodeName": "SCRIPT",
+                "nodeType": 1,
+                "nodeValue": "",
+                "parentId": 11
+               }
+              ],
+              "localName": "body",
+              "nodeId": 11,
+              "nodeName": "BODY",
+              "nodeType": 1,
+              "nodeValue": "",
+              "parentId": 9
+             }
+            ],
+            "frameId": "F1",
+            "localName": "html",
+            "nodeId": 9,
+            "nodeName": "HTML",
+            "nodeType": 1,
+            "nodeValue": "",
+            "parentId": 7
+           }
+          ],
+          "compatibilityMode": "NoQuirksMode",
+          "documentURL": "SITE/in",
+          "localName": "",
+          "nodeId": 7,
+          "nodeName": "#document",
+          "nodeType": 9,
+          "nodeValue": "",
+          "xmlVersion": ""
+         },
+         "frameId": "F1",
+         "localName": "iframe",
+         "nodeId": 6,
+         "nodeName": "IFRAME",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 5
+        },
+        {
+         "attributes": [
+          "id",
+          "p"
+         ],
+         "backendNodeId": "B1",
+         "childNodeCount": 1,
+         "children": [
+          {
+           "backendNodeId": "B17",
+           "localName": "",
+           "nodeId": 17,
+           "nodeName": "#text",
+           "nodeType": 3,
+           "nodeValue": "p",
+           "parentId": 16
+          }
+         ],
+         "localName": "p",
+         "nodeId": 16,
+         "nodeName": "P",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 5
+        },
+        {
+         "attributes": [],
+         "backendNodeId": "B18",
+         "childNodeCount": 1,
+         "children": [
+          {
+           "backendNodeId": "B19",
+           "localName": "",
+           "nodeId": 19,
+           "nodeName": "#text",
+           "nodeType": 3,
+           "nodeValue": "\nonload = () => {\n\tconst d = f.contentDocument, b = d.getElementById(\"b\")\n\tb.addEventListener(\"hover\", () => {}, {capture: true, once: true})\n\td.body.addEventListener(\"wheel\", () => {}, {passive: true})\n\tf.contentWindow.addEventListener(\"message\", () => {})\n\tf.contentWindow.hear(document.getElementById(\"p\"))\n\tdocument.getElementById(\"p\").addEventListener(\"click\", () => {})\n}",
+           "parentId": 18
+          }
+         ],
+         "localName": "script",
+         "nodeId": 18,
+         "nodeName": "SCRIPT",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 5
+        }
+       ],
+       "localName": "body",
+       "nodeId": 5,
+       "nodeName": "BODY",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 3
+      }
+     ],
+     "frameId": "F2",
+     "localName": "html",
+     "nodeId": 3,
+     "nodeName": "HTML",
+     "nodeType": 1,
+     "nodeValue": "",
+     "parentId": 1
+    }
+   ],
+   "compatibilityMode": "NoQuirksMode",
+   "documentURL": "SITE/",
+   "localName": "",
+   "nodeId": 1,
+   "nodeName": "#document",
+   "nodeType": 9,
+   "nodeValue": "",
+   "xmlVersion": ""
+  }
+ }
+}
+=== HEARD 5
+{
+ "result": {
+  "listeners": [
+   {
+    "backendNodeId": "B1",
+    "columnNumber": 134,
+    "handler": {
+     "className": "Function",
+     "description": "() => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 0,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "() => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S1",
+    "type": "keydown",
+    "useCapture": false
+   },
+   {
+    "backendNodeId": "B1",
+    "columnNumber": 56,
+    "handler": {
+     "className": "Function",
+     "description": "() => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 7,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "() => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S2",
+    "type": "click",
+    "useCapture": false
+   }
+  ]
+ }
+}
+=== HEARD 6
+{
+ "result": {
+  "listeners": []
+ }
+}
+=== HEARD 7
+{
+ "result": {
+  "listeners": [
+   {
+    "backendNodeId": "B2",
+    "columnNumber": 29,
+    "handler": {
+     "className": "Function",
+     "description": "() => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 3,
+    "once": true,
+    "originalHandler": {
+     "className": "Function",
+     "description": "() => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S2",
+    "type": "hover",
+    "useCapture": true
+   },
+   {
+    "backendNodeId": "B13",
+    "columnNumber": 34,
+    "handler": {
+     "className": "Function",
+     "description": "() => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 4,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "() => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": true,
+    "scriptId": "S2",
+    "type": "wheel",
+    "useCapture": false
+   },
+   {
+    "backendNodeId": "B2",
+    "columnNumber": 74,
+    "handler": {
+     "className": "Function",
+     "description": "() => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 0,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "() => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S1",
+    "type": "click",
+    "useCapture": false
+   }
+  ]
+ }
+}
+=== HEARD 10
+{
+ "result": {
+  "listeners": []
+ }
+}
+=== HEARD 11
+{
+ "result": {
+  "listeners": [
+   {
+    "backendNodeId": "B2",
+    "columnNumber": 29,
+    "handler": {
+     "className": "Function",
+     "description": "() => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 3,
+    "once": true,
+    "originalHandler": {
+     "className": "Function",
+     "description": "() => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S2",
+    "type": "hover",
+    "useCapture": true
+   },
+   {
+    "backendNodeId": "B13",
+    "columnNumber": 34,
+    "handler": {
+     "className": "Function",
+     "description": "() => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 4,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "() => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": true,
+    "scriptId": "S2",
+    "type": "wheel",
+    "useCapture": false
+   },
+   {
+    "backendNodeId": "B2",
+    "columnNumber": 74,
+    "handler": {
+     "className": "Function",
+     "description": "() => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "lineNumber": 0,
+    "once": false,
+    "originalHandler": {
+     "className": "Function",
+     "description": "() => {}",
+     "objectId": "O",
+     "type": "function"
+    },
+    "passive": false,
+    "scriptId": "S1",
+    "type": "click",
+    "useCapture": false
+   }
+  ]
+ }
+}

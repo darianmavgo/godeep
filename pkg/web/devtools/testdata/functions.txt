@@ -1,0 +1,162 @@
+=== CSS.enable {}
+{
+ method: "CSS.styleSheetAdded"
+ params: {
+  header: {
+   disabled: false
+   endColumn: 278
+   endLine: 0
+   isConstructed: false
+   isInline: true
+   isMutable: false
+   length: 244
+   origin: "regular"
+   sourceURL: "SITE/"
+   startColumn: 34
+   startLine: 0
+   styleSheetId: "S0:34"
+   title: ""
+  }
+ }
+}
+{"result":{}}
+=== CSS.getInlineStylesForNode {"nodeId":7}
+{"result":{"inlineStyle":{"cssText":"","range":"0:0-0:0","styleSheetId":"inline 0"}}}
+=== CSS.getInlineStylesForNode {"nodeId":8}
+{"result":{"inlineStyle":{"cssText":"","range":"0:0-0:0","styleSheetId":"inline 1"}}}
+=== CSS.getMatchedStylesForNode {"nodeId":7}
+{
+ result: {
+  inherited: [{}]
+  inheritedPseudoElements: [{}]
+  inlineStyle: {"cssText":"","range":"0:0-0:0","styleSheetId":"inline 0"}
+  parentLayoutNodeId: 3
+ }
+}
+=== CSS.getMatchedStylesForNode {"nodeId":8}
+{
+ result: {
+  cssFunctionRules: [
+   {
+    children: [
+     {
+      style: {
+       cssProperties: [
+        {
+         disabled: false
+         implicit: false
+         name: "result"
+         range: "0:19-0:34"
+         text: "result:var(--x)"
+         value: "var(--x)"
+        }
+        {"name":"result","value":"var(--x)"}
+       ]
+       cssText: "result:var(--x)"
+       range: "0:19-0:34"
+       styleSheetId: "S0:34"
+      }
+     }
+    ]
+    name: {"range":"0:10-0:18","text":"--f"}
+    origin: "regular"
+    parameters: [{"name":"--x","type":"*"}]
+    styleSheetId: "S0:34"
+   }
+  ]
+  inherited: [{},{}]
+  inheritedPseudoElements: [{},{}]
+  inlineStyle: {"cssText":"","range":"0:0-0:0","styleSheetId":"inline 1"}
+  matchedCSSRules: [
+   {
+    matchingSelectors: [0]
+    rule: {
+     origin: "regular"
+     selectorList: {
+      selectors: [
+       {
+        range: "0:36-0:38"
+        specificity: {"a":1,"b":0,"c":0,"components":[{"a":1,"b":0,"c":0,"text":"#a"}]}
+        text: "#a"
+       }
+      ]
+      text: "#a"
+     }
+     style: {
+      cssProperties: [
+       {
+        disabled: false
+        implicit: false
+        name: "color"
+        range: "0:39-0:55"
+        text: "color:--f(blue);"
+        value: "--f(blue)"
+       }
+       {
+        disabled: false
+        implicit: false
+        longhandProperties: [
+         {"name":"margin-top","value":"0px"}
+         {"name":"margin-right","value":"0px"}
+         {"name":"margin-bottom","value":"0px"}
+         {"name":"margin-left","value":"0px"}
+        ]
+        name: "margin"
+        range: "0:55-0:73"
+        text: "margin:0 --f(1px);"
+        value: "0 --f(1px)"
+       }
+       {
+        disabled: false
+        implicit: false
+        name: "color"
+        parsedOk: false
+        range: "0:73-0:86"
+        text: "color:foo(1);"
+        value: "foo(1)"
+       }
+       {
+        disabled: false
+        implicit: false
+        name: "color"
+        range: "0:86-0:103"
+        text: "color:rgb(1 2 3);"
+        value: "rgb(1 2 3)"
+       }
+       {
+        disabled: false
+        implicit: false
+        name: "nothing"
+        parsedOk: false
+        range: "0:103-0:118"
+        text: "nothing:--f(1);"
+        value: "--f(1)"
+       }
+       {
+        disabled: false
+        implicit: false
+        important: true
+        name: "width"
+        range: "0:118-0:143"
+        text: "width:--f(1px) !important"
+        value: "--f(1px) !important"
+       }
+       {"name":"margin-top","value":""}
+       {"name":"margin-right","value":""}
+       {"name":"margin-bottom","value":""}
+       {"name":"margin-left","value":""}
+       {"name":"color","value":"rgb(1, 2, 3)"}
+       {"important":true,"name":"width","value":"--f(1px) !important"}
+      ]
+      cssText: "color:--f(blue);margin:0 --f(1px);color:foo(1);color:rgb(1 2 3);nothing:--f(1);width:--f(1px) !important"
+      range: "0:39-0:143"
+      shorthandEntries: [{"name":"margin","value":"0 --f(1px)"}]
+      styleSheetId: "S0:34"
+     }
+     styleSheetId: "S0:34"
+    }
+   }
+  ]
+  parentLayoutNodeId: 7
+ }
+}

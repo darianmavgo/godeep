@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"godeep/pkg/web/dom"
 	"godeep/pkg/web/raster"
 )
 
@@ -146,6 +147,38 @@ func TestHitInOrderOfPainting(t *testing.T) {
 				got = n.Tag + "#" + n.Get("id")
 			}
 			t.Errorf("at %v, %v: %s, not %s", c.x, c.y, got, c.want)
+		}
+	}
+}
+
+// Where two parts of a text meet, a point is in the second one.
+func TestTextAtWhereRunsMeet(t *testing.T) {
+	root := pageOf(t, `<style>body{margin:0;font:12px/20px serif}</style><div id=a>align <b>color</b> second</div>`)
+	var ix Index
+	line := func() (runs []*Run) {
+		var walk func(b *Box)
+		walk = func(b *Box) {
+			for i := range b.Lines {
+				for j := range b.Lines[i].Runs {
+					if r := &b.Lines[i].Runs[j]; r.Text != "" {
+						runs = append(runs, r)
+					}
+				}
+			}
+			for _, c := range b.Children {
+				walk(c)
+			}
+		}
+		walk(root)
+		return runs
+	}()
+	if len(line) < 3 {
+		t.Fatalf("%d runs", len(line))
+	}
+	for _, r := range line {
+		s, ok := ix.TextAt(root, r.X, 10, View{H: 500}, func(*dom.Node) bool { return false })
+		if !ok || !s.On || s.Node != r.Node {
+			t.Errorf("at the start of %q: %v, %v", r.Text, ok, s.On)
 		}
 	}
 }

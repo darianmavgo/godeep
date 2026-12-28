@@ -53,7 +53,7 @@ type network struct {
 	given   map[string]*handed // by the frame
 	listens atomic.Bool        // it is enabled
 
-	lasting lastingBodies
+	lasts, lastsOnly bool // bodies go to root.lasting, and the page's own process keeps none: configureDurableMessages said so, not enable
 }
 
 // networkKeeps and networkKeepsOne are how much of all bodies is kept and of one, if the
@@ -116,7 +116,7 @@ type request struct {
 	whole  bool
 	denied bool // as a style sheet, by its type
 	gone   bool // with its page: the client can ask for nothing of it
-	left   bool // the body is with network.lasting, or nowhere
+	left   bool // the body is with root.lasting, or nowhere
 
 	unposted bool // what was sent isn't kept
 	evicted  bool // nothing of it is kept any more
@@ -131,6 +131,7 @@ type request struct {
 	script *fetch.ScriptOf // of the worker of this session
 
 	came   []byte // the body until now, of one that has no end or a bad one
+	here   bool   // came is all of it, though its page has not taken it yet
 	stream bool   // the client is told what comes
 }
 
@@ -243,7 +244,7 @@ func (n *network) close() {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.open, n.away, n.kept, n.size, n.held, n.ends = map[string]*request{}, nil, nil, 0, nil, nil
-	n.lasting.on, n.lasting.only = false, false
+	n.lasts, n.lastsOnly = false, false
 	n.given = nil
 	n.s.networkOn.Store(false)
 }
@@ -671,6 +672,8 @@ func (n *network) early(step any) bool {
 		id = t.ID
 	case *fetch.Came:
 		id = t.ID
+	case *fetch.Here:
+		id = t.ID
 	case *fetch.Event:
 		id = t.ID
 	case *fetch.Ended:
@@ -743,6 +746,8 @@ func (n *network) tell(step any) {
 		} else {
 			n.loads(t.ID, t)
 		}
+	case *fetch.Here:
+		n.loads(t.ID, t)
 	case *fetch.Event:
 		if n.open[t.ID] != nil {
 			n.s.Event("Network.eventSourceMessageReceived", map[string]any{"requestId": t.ID, "timestamp": Timestamp(t.At), "eventName": t.Name, "eventId": t.Last, "data": t.Data})
@@ -771,13 +776,31 @@ func (n *network) loaded(r *request, step any) {
 			if r.stream && 0 < t.Bytes && t.Bytes <= len(t.Body) {
 				e["data"] = base64.StdEncoding.EncodeToString(t.Body[len(t.Body)-t.Bytes:])
 			}
-			if t.Bytes > 0 && !r.gone && !n.lasting.only {
+			if t.Bytes > 0 && !r.gone && !n.lastsOnly {
 				r.came = t.Body
 			}
 			n.s.Event("Network.dataReceived", e)
+			if size := r.head.Header.Get("Content-Length"); t.Bytes > 0 && r.head.Header.Get("Content-Encoding") == "" && size == strconv.Itoa(len(t.Body)) {
+				n.isHere(r, t.Body)
+			}
 		}
+	case *fetch.Here:
+		n.isHere(r, t.Body)
 	case *fetch.Ended:
 		n.ended(r, t)
+	}
+}
+
+// isHere notes that b is all of r's body, though r has not ended yet. A client may ask for it.
+func (n *network) isHere(r *request, b []byte) {
+	if r.here || r.head == nil || r.refused() {
+		return
+	}
+	if n.lasts {
+		n.s.root.lasting.add(&request{id: r.id, body: b, whole: true})
+	}
+	if !r.gone && !n.lastsOnly && len(b) <= min(n.all, n.each) {
+		r.came, r.here = b, true
 	}
 }
 
@@ -1100,7 +1123,7 @@ func (r *request) refused() bool {
 }
 
 func (n *network) ended(r *request, t *fetch.Ended) {
-	r.ended, r.stream = true, false
+	r.ended, r.stream, r.here = true, false, false
 	if r.gone {
 		defer delete(n.open, r.id)
 	}
@@ -1137,15 +1160,15 @@ func (n *network) ended(r *request, t *fetch.Ended) {
 		return
 	}
 	r.body, r.whole, r.came = t.Body, t.Whole, nil
-	if n.lasting.on {
-		n.lasting.add(r)
+	if n.lasts {
+		n.s.root.lasting.add(r)
 	}
 	itself := false // the page has it
 	switch typeOfSent(r.sent) {
 	case "Stylesheet", "Script", "Image", "Font":
 		itself = true
 	}
-	if n.lasting.only && !itself {
+	if n.lastsOnly && !itself {
 		r.body, r.left = nil, true
 	}
 	if r.gone {
@@ -1269,26 +1292,30 @@ func (n *network) text(p *content.Page, r *request) (text string, plain bool, er
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	switch {
-	case !r.ended || r.head == nil || r.left || r.failed:
+	case !r.ended && !r.here || r.head == nil || r.left || r.failed:
 		return "", false, errors.New("No data found for resource with given identifier")
-	case !r.whole:
+	case !r.whole && !r.here:
 		return "", false, errors.New("Request content was evicted from inspector cache")
+	}
+	body := r.body
+	if r.here {
+		body = r.came
 	}
 	kind := r.head.Header.Get("Content-Type")
 	if r.head.Protocol == "blob" {
 		kind = cmp.Or(kind, "text/plain")
 	}
-	if len(r.body) == 0 {
+	if len(body) == 0 {
 		return "", true, nil
 	}
 	if t := typeOfSent(r.sent); p != nil && (t == "Script" || t == "Stylesheet") { // they may have the encoding of the page
-		return p.Decoded(kind, r.body), true, nil
+		return p.Decoded(kind, body), true, nil
 	}
 	if typeOfSent(r.sent) == "Document" {
-		return content.Decoded(kind, r.body), true, nil
+		return content.Decoded(kind, body), true, nil
 	}
-	if text, plain = rawText(kind, r.body); !plain {
-		text = base64.StdEncoding.EncodeToString(r.body)
+	if text, plain = rawText(kind, body); !plain {
+		text = base64.StdEncoding.EncodeToString(body)
 	}
 	return text, plain, nil
 }
@@ -1471,4 +1498,16 @@ func (in searchFor) in(text string) (any, error) {
 		}
 	}
 	return map[string]any{"result": found}, nil
+}
+
+// has is the last answer from address of which there is all, or nil.
+func (n *network) has(address string) *fetch.Response {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for _, r := range slices.Backward(n.kept) {
+		if at, _, _ := strings.Cut(r.sent.URL, "#"); at == address && r.whole && !r.gone && r.head != nil && r.head.Status < 300 {
+			return &fetch.Response{Header: r.head.Header, Body: r.body}
+		}
+	}
+	return nil
 }

@@ -322,6 +322,7 @@ func newTab(win *Window, seat *content.Window) *Tab {
 		pages: make(chan loaded, 4),
 		turns: make(chan *turn, 4),
 	}
+	w.watch.Of = seat.ID()
 	w.renderer.Store(win.newRenderer())
 	w.opt.Go = w.starts(win.opt.Go)
 	w.bar.SingleLine, w.bar.Submit = true, true

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/forms"
 	"godeep/pkg/web/layout"
@@ -477,4 +478,33 @@ func datePart(kind rune, v int, typ string) string {
 		return [2]string{"AM", "PM"}[min(v, 1)]
 	}
 	return fmt.Sprintf("%02d", v)
+}
+
+// throughHost are the rules for n, which is inside a control, that the control's rules
+// have for it, as input::-webkit-datetime-edit. The strongest are last.
+func throughHost(in *css.Inspector, n *dom.Node) []css.Matched {
+	host, name := inUA(n), n.Get("pseudo")
+	if host == nil || name == "" {
+		return nil
+	}
+	_, parts := in.For(host)
+	return parts[name]
+}
+
+// displayInside is the display of n, which is inside a control, if Chromium's sheets for
+// controls (html.css, mediaControls.css) make it a grid.
+func displayInside(n *dom.Node) string {
+	const item = "-internal-media-controls-overflow-menu-list-item"
+	if n.Tag != "div" {
+		return ""
+	}
+	if n.Get("pseudo") == "-webkit-meter-inner-element" {
+		return "grid"
+	}
+	for up := n.Parent; up != nil; up = up.Parent {
+		if up.Tag == "label" && up.Get("pseudo") == item {
+			return "inline-grid"
+		}
+	}
+	return ""
 }

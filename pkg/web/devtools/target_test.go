@@ -574,8 +574,8 @@ func TestTargetScripts(t *testing.T) {
 	id = is("requestWillBeSent", "/sw.js", "", w.SessionID)
 	is("responseReceived", "/sw.js", "", w.SessionID)
 	is("loadingFinished", "", id, w.SessionID)
-	if m := string(c.call(w.SessionID, "Network.loadNetworkResource", `{"url":"`+at+`/w.js","options":{"disableCache":false,"includeCredentials":false}}`).Result); !strings.Contains(m, `"success":true`) {
-		t.Errorf("loaded for a service worker: %s", m)
+	if a := c.call(w.SessionID, "Network.loadNetworkResource", `{"url":"`+at+`/w.js","options":{"disableCache":false,"includeCredentials":false}}`); !strings.Contains(string(a.Result), `"success":true`) {
+		t.Errorf("loaded for a service worker: %s %+v", a.Result, a.Error)
 	}
 }
 

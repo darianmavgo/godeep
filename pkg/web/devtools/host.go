@@ -307,6 +307,11 @@ func (f *Frontend) prepare(p *content.Page) error {
 	if err := p.Runtime.Eval(fmt.Sprintf(hostScript, platform(), fileScript, RoomTop), "devtools-host"); err != nil {
 		return err
 	}
+	if f.Session != nil {
+		if err := p.Runtime.Eval(cssKept, "devtools-host"); err != nil {
+			return err
+		}
+	}
 	src, ok := File("devtools_compatibility.js")
 	if !ok {
 		return fmt.Errorf("devtools: the frontend lacks devtools_compatibility.js")

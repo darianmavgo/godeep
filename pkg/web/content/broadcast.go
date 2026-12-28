@@ -21,6 +21,7 @@ type BroadcastBus struct {
 	sites   siteWatch          // see WatchSites
 	lent    lent               // see Lend
 	workers targets            // the shared workers, for WatchWorkers
+	parts   targets            // the targets of the pages and of the workers, for WatchParts
 	name    string             // see ID
 
 	// Allowed says whether the person has allowed a site one of Permissions'

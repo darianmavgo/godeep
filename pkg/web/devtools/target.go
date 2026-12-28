@@ -3,6 +3,7 @@ package devtools
 import (
 	"cmp"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -26,6 +27,7 @@ type targets struct {
 	stop     func() // ends the watch
 	wait     bool
 	filter   []filterEntry
+	nested   bool          // Chromium's older way for what comes by itself: messages inside of messages
 	discover []filterEntry // nil: off
 	turn     int           // counts the watches; of the page's goroutine
 
@@ -80,14 +82,15 @@ func newTargets(s *Session) Part {
 	s.kids.Store(t)
 	p := Part{
 		Commands: Commands{
-			"setAutoAttach":      t.setAutoAttach,
-			"setDiscoverTargets": t.setDiscover,
-			"getTargetInfo":      t.info,
-			"activateTarget":     t.activate,
-			"getTargets":         t.all,
-			"detachFromTarget":   t.detachFrom,
-			"attachToTarget":     t.attachTo,
-			"setRemoteLocations": func(*Call) (any, error) { return nil, nil },
+			"setAutoAttach":       t.setAutoAttach,
+			"setDiscoverTargets":  t.setDiscover,
+			"getTargetInfo":       t.info,
+			"activateTarget":      t.activate,
+			"getTargets":          t.all,
+			"detachFromTarget":    t.detachFrom,
+			"attachToTarget":      t.attachTo,
+			"sendMessageToTarget": t.passOn,
+			"setRemoteLocations":  func(*Call) (any, error) { return nil, nil },
 		},
 		Page:  t.page,
 		Close: t.close,
@@ -161,7 +164,7 @@ func (t *targets) describe(i *content.Inspected, on bool) map[string]any {
 	m["parentId"] = t.s.FrameID()
 	switch i.Kind() {
 	case "worker":
-		m["parentFrameId"] = cmp.Or(i.FrameID(), t.s.root.FrameID())
+		m["parentFrameId"] = cmp.Or(i.FrameID(), i.Tab(), t.s.outer())
 	case "iframe":
 		m["parentFrameId"] = t.s.FrameID()
 		if parent := i.Within(); parent != "" {
@@ -248,10 +251,7 @@ func (t *targets) setAutoAttach(c *Call) (any, error) {
 	if !in.AutoAttach && len(in.Filter) > 0 {
 		return nil, &Error{Code: invalidParams, Message: "Target filter should be empty when disabling auto-attach"}
 	}
-	if in.AutoAttach && !in.Flatten { // Chromium's older way, without session ids
-		return nil, &Error{Code: invalidParams, Message: "Only flatten protocol is supported"}
-	}
-	t.wait, t.filter = in.Wait, nil
+	t.wait, t.nested, t.filter = in.Wait, !in.Flatten, nil
 	if in.AutoAttach {
 		t.filter = filterOr(in.Filter)
 	}
@@ -276,14 +276,14 @@ func (t *targets) attachPage() {
 	}
 	t.mu.Unlock()
 	if want && has == nil {
-		t.attachID(t.s.FrameID(), true)
+		t.attachID(t.s.FrameID(), true, t.nested)
 	} else if !want && has != nil {
 		t.end(has.id)
 	}
 }
 
 // attachID begins another session with the tab or the page in it. It is nil if that is closed.
-func (t *targets) attachID(id string, auto bool) *Session {
+func (t *targets) attachID(id string, auto, nested bool) *Session {
 	tab := id == t.s.tabID()
 	var resume func(*Session)
 	seat := t.s.seat
@@ -291,7 +291,7 @@ func (t *targets) attachID(id string, auto bool) *Session {
 	if waits {
 		resume = func(*Session) { seat.Resume() }
 	}
-	c := t.s.attach(t.s.target, newSessionID(), resume)
+	c := t.s.attach(t.s.target, newSessionID(), resume, insideOf(id, nested))
 	if c == nil {
 		if waits {
 			seat.Resume()
@@ -337,18 +337,15 @@ func (t *targets) attachTo(c *Call) (any, error) {
 	if _, ok := t.s.target.(inspected); ok {
 		return nil, notAllowed
 	}
-	if !in.Flatten { // Chromium's older way, without session ids
-		return nil, &Error{Code: invalidParams, Message: "Only flatten protocol is supported"}
-	}
 	if tabs, ok := t.s.target.(Tabs); ok && t.other(in.Target) != nil {
 		answer := c.Later()
-		tabs.Beside(in.Target, func(of Target) { answer(t.attachTab(in.Target, of)) })
+		tabs.Beside(in.Target, func(of Target) { answer(t.attachTab(in.Target, of, !in.Flatten)) })
 		return nil, nil
 	}
 	if in.Target != t.s.FrameID() && in.Target != t.s.tabID() {
-		return t.attachWithin(in.Target)
+		return t.attachWithin(in.Target, !in.Flatten)
 	}
-	of := t.attachID(in.Target, false)
+	of := t.attachID(in.Target, false, !in.Flatten)
 	if of == nil {
 		return nil, notAllowed
 	}
@@ -356,7 +353,7 @@ func (t *targets) attachTo(c *Call) (any, error) {
 }
 
 // attachTab is attachTo for another tab.
-func (t *targets) attachTab(id string, of Target) (any, error) {
+func (t *targets) attachTab(id string, of Target, nested bool) (any, error) {
 	if of == nil {
 		return nil, noTarget
 	}
@@ -365,7 +362,7 @@ func (t *targets) attachTab(id string, of Target) (any, error) {
 		t.mu.Unlock()
 		return nil, notAllowed
 	}
-	c := t.s.attach(of, newSessionID(), nil)
+	c := t.s.attach(of, newSessionID(), nil, insideOf(id, nested))
 	if c == nil {
 		t.mu.Unlock()
 		return nil, notAllowed
@@ -435,7 +432,7 @@ func (t *targets) watchTabs() {
 }
 
 // attachWithin is attachTo for a worker or frame of the page.
-func (t *targets) attachWithin(id string) (any, error) {
+func (t *targets) attachWithin(id string, nested bool) (any, error) {
 	var of *content.Inspected
 	if t.s.page != nil {
 		for _, i := range t.near() {
@@ -447,7 +444,7 @@ func (t *targets) attachWithin(id string) (any, error) {
 	if of == nil {
 		return nil, noTarget
 	}
-	c := t.s.attach(inspected{of}, newSessionID(), nil)
+	c := t.s.attach(inspected{of}, newSessionID(), nil, insideOf(id, nested))
 	if c == nil {
 		return nil, notAllowed
 	}
@@ -516,10 +513,10 @@ func (t *targets) watch() {
 	t.stop = nil
 	t.turn++
 	if t.s.page != nil && (t.filter != nil || t.discover != nil) {
-		turn, filter, discover := t.turn, t.filter, t.discover
+		turn, filter, discover, nested := t.turn, t.filter, t.discover, t.nested
 		t.stop = t.s.page.WatchTargets(&content.Watcher{
 			Wait: t.wait && filter != nil,
-			Came: func(i *content.Inspected, held bool) bool { return t.came(i, held, turn, filter, discover) },
+			Came: func(i *content.Inspected, held bool) bool { return t.came(i, held, turn, filter, discover, nested) },
 			Changed: func(i *content.Inspected) {
 				t.mu.Lock()
 				a, told := t.attached[i], t.told[i]
@@ -545,7 +542,7 @@ func (t *targets) watch() {
 		if discover != nil { // the others can be told of, but only the page's own come by themselves
 			first := t.stop
 			second := t.s.page.WatchAllWorkers(&content.Watcher{
-				Came: func(i *content.Inspected, _ bool) bool { return t.came(i, false, turn, nil, discover) }, Changed: func(*content.Inspected) {}, Went: t.went,
+				Came: func(i *content.Inspected, _ bool) bool { return t.came(i, false, turn, nil, discover, false) }, Changed: func(*content.Inspected) {}, Went: t.went,
 			})
 			t.stop = func() { first(); second() }
 		}
@@ -580,7 +577,7 @@ func (t *targets) comes(i *content.Inspected, discover []filterEntry) {
 }
 
 // came reports whether i was attached just now: else it doesn't wait for this.
-func (t *targets) came(i *content.Inspected, held bool, turn int, filter, discover []filterEntry) bool {
+func (t *targets) came(i *content.Inspected, held bool, turn int, filter, discover []filterEntry, nested bool) bool {
 	attach := !t.s.tab && filter != nil && fits(filter, i.Kind())
 	t.mu.Lock()
 	if t.over {
@@ -603,7 +600,7 @@ func (t *targets) came(i *content.Inspected, held bool, turn int, filter, discov
 		if held {
 			resume = func(*Session) { i.Resume() }
 		}
-		if of = t.s.attach(inspected{i}, id, resume); of != nil {
+		if of = t.s.attach(inspected{i}, id, resume, insideOf(i.ID(), nested)); of != nil {
 			t.attached[i] = &attached{of, turn}
 		}
 	}
@@ -712,6 +709,60 @@ func (t *targets) detachFrom(c *Call) (any, error) {
 	}
 	t.detach(of)
 	return nil, nil
+}
+
+// passOn is sendMessageToTarget, for a session that was attached without flatten.
+func (t *targets) passOn(c *Call) (any, error) {
+	return passOn(c, func(yield func(string, *Session)) {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		for _, p := range t.pages {
+			yield(p.target, p.session)
+		}
+		for i, a := range t.attached {
+			yield(i.ID(), a.session)
+		}
+	})
+}
+
+// passOn gives the message in c to the session it names, one of all.
+func passOn(c *Call, all func(func(target string, s *Session))) (any, error) {
+	var in struct {
+		Message string  `json:"message"`
+		Session *string `json:"sessionId"`
+		Target  *string `json:"targetId"`
+	}
+	if err := cmp.Or(need(c, "message"), c.Bind(&in)); err != nil {
+		return nil, err
+	}
+	var l []*Session
+	all(func(target string, s *Session) {
+		if in.Session != nil && s.id == *in.Session || in.Session == nil && in.Target != nil && target == *in.Target {
+			l = append(l, s)
+		}
+	})
+	switch {
+	case in.Session == nil && in.Target == nil:
+		return nil, &Error{Code: invalidParams, Message: "Session id must be specified"}
+	case len(l) == 0 && in.Session != nil:
+		return nil, &Error{Code: invalidParams, Message: "No session with given id"}
+	case len(l) == 0:
+		return nil, &Error{Code: invalidParams, Message: "No session for given target id"}
+	case len(l) > 1:
+		return nil, errors.New("Multiple sessions attached, specify id.")
+	case l[0].wraps == "":
+		return nil, errors.New("When using flat protocol, messages are routed to the target via the sessionId attribute.")
+	}
+	l[0].Receive([]byte(in.Message))
+	return nil, nil
+}
+
+// insideOf is the target that a session's messages are marked with when they go inside of others.
+func insideOf(target string, nested bool) string {
+	if nested {
+		return target
+	}
+	return ""
 }
 
 func (t *targets) info(c *Call) (any, error) {
