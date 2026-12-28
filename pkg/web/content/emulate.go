@@ -120,6 +120,7 @@ type emulated struct {
 	givenRatio     float64
 	fit            deviceFit
 	own            float64 // the scale that the person has given the page, 0 for none
+	plain          bool    // there is no device, only that scale: the window is taken for one
 }
 
 // deviceFit is how much of a page its device shows.
@@ -255,11 +256,14 @@ const slowest = 5 * time.Second
 
 // emulates makes e that of p, without telling its scripts.
 func (p *Page) emulates(e *Emulation) {
-	own := 0.0
-	if p.emu.metrics() && e.metrics() {
+	own, plain := 0.0, p.emu.plain && !e.metrics()
+	if plain || p.emu.metrics() && !p.emu.plain && e.metrics() {
 		own = p.emu.own // until the tools ask for the page's own (ResetScale)
 	}
 	p.emu = emulated{Emulation: e, media: e.media(), own: own}
+	if plain {
+		p.emu.plainly()
+	}
 	p.display = Display{}
 	p.noImages.Store(nil)
 	if e != nil && len(e.NoImages) > 0 {
@@ -269,6 +273,16 @@ func (p *Page) emulates(e *Emulation) {
 	if p.pinch = (pinch{}); own == 0 {
 		p.spot = spot{}
 	}
+}
+
+// plainly takes the window for the device that isn't there.
+func (e *emulated) plainly() {
+	as := Emulation{}
+	if e.Emulation != nil {
+		as = *e.Emulation
+	}
+	as.Metrics = true
+	e.Emulation, e.plain = &as, true
 }
 
 // startsAs is emulates for a page that is being made: opt says what the window is like.

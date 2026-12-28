@@ -28,6 +28,7 @@ func newPerformance(s *Session) Part {
 	p := &performance{s: s}
 	return Part{
 		Commands: Commands{"enable": p.enable, "disable": p.disable, "setTimeDomain": p.setDomain, "getMetrics": p.metrics},
+		Page:     func(*content.Page) { p.hear() },
 		Close:    func() { _, _ = p.disable(nil) },
 	}
 }
@@ -60,13 +61,31 @@ func (p *performance) enable(c *Call) (any, error) {
 		return nil, err
 	}
 	p.meter, p.stop = p.s.target.Watch().Trace.Measure()
+	p.hear()
 	return nil, nil
+}
+
+// hear has console.timeStamp send the numbers, while they are on.
+func (p *performance) hear() {
+	if p.s.page == nil || p.s.page.Runtime == nil {
+		return
+	}
+	if p.meter == nil {
+		p.s.page.Runtime.OnStamp(nil)
+		return
+	}
+	p.s.page.Runtime.OnStamp(func(title string) {
+		if l, err := p.metrics(nil); err == nil && p.meter != nil {
+			p.s.Event("Performance.metrics", map[string]any{"metrics": l.(map[string]any)["metrics"], "title": title})
+		}
+	})
 }
 
 func (p *performance) disable(*Call) (any, error) {
 	if p.meter != nil {
 		p.stop()
 		p.meter, p.stop, p.of = nil, nil, nil
+		p.hear()
 	}
 	return nil, nil
 }

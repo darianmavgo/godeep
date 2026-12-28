@@ -220,11 +220,20 @@ func (p *Page) preloadBefore(el *dom.Node) (first *dom.Node) {
 	if err != nil {
 		return nil
 	}
+	mode := func(n *dom.Node) string { // one that asks in another way is of no use to el
+		if !n.HasAttr("crossorigin") {
+			return ""
+		}
+		if strings.EqualFold(strings.TrimSpace(n.Get("crossorigin")), "use-credentials") {
+			return "use-credentials"
+		}
+		return "anonymous"
+	}
 	p.Doc.Walk(func(n *dom.Node) {
 		if first != nil || n.Tag != "link" || !hasWord(n.Get("rel"), "preload") || n.Line > el.Line || n.Line == el.Line && n.Col >= el.Col || !p.fromParser(n) {
 			return
 		}
-		if at, err := p.Resolve(strings.TrimSpace(n.Get("href"))); err == nil && at == want {
+		if at, err := p.Resolve(strings.TrimSpace(n.Get("href"))); err == nil && at == want && mode(n) == mode(el) {
 			first = n
 		}
 	})

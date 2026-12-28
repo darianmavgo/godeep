@@ -43,7 +43,7 @@ func newAudits(s *Session) Part {
 		Page: func(*content.Page) {
 			if a.on {
 				a.leave()
-				a.watch()
+				a.watch(false)
 			}
 		},
 		Close: a.leave,
@@ -65,7 +65,7 @@ func (a *audits) leave() {
 func (a *audits) enable() {
 	if !a.on {
 		a.on = true
-		a.watch()
+		a.watch(true)
 	}
 }
 
@@ -75,7 +75,9 @@ func (a *audits) add(code, kind string, details fields) {
 	a.s.Event("Audits.issueAdded", fields{"issue": fields{"code": code, "details": fields{kind: details}}})
 }
 
-func (a *audits) watch() {
+// watch tells of the page's issues, those from before too. late says that the page was
+// there before anyone looked at its issues.
+func (a *audits) watch(late bool) {
 	p := a.s.page
 	if p == nil {
 		return
@@ -104,7 +106,7 @@ func (a *audits) watch() {
 			a.quirks(i, true)
 			continue
 		}
-		if i.Sheet != nil { // Network and CSS note more of a request only if they were on by then
+		if i.Sheet != nil && late { // Network and CSS note more of a request only if they were on by then
 			i.Request, i.SheetRule = "", [2]int{}
 		}
 		a.tell(i)

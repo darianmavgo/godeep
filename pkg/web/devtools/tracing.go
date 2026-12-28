@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"godeep/board/clock"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/js"
@@ -131,7 +132,7 @@ func (t *tracing) start(c *Call) (any, error) {
 	if p := t.s.page; p != nil && p.Process() != 0 {
 		frames = append(frames, p.TraceFrame(r))
 	}
-	r.Add(recording.Event{Name: "TracingStartedInBrowser", Cat: recording.Details, Ph: "I", At: time.Now(), Process: recording.Browser, Thread: recording.Main,
+	r.Add(recording.Event{Name: "TracingStartedInBrowser", Cat: recording.Details, Ph: "I", At: clock.Now(), Process: recording.Browser, Thread: recording.Main,
 		Args: recording.Args{"data": recording.Args{"frameTreeNodeId": 1, "frames": frames, "persistentIds": true}}})
 	watch := t.s.target.Watch()
 	watch.Trace.Set(r)
@@ -274,7 +275,7 @@ func (t *tracing) profiled(r *recording.Recorder) {
 			r.Add(recording.Event{Name: name, Cat: profilerCategory, Ph: "P", At: at, ID: id, Process: one.process, Thread: recording.Main, Args: recording.Args{"data": data}})
 		}
 		add("Profile", one.p.Begun(), recording.Args{"startTime": recording.Micros(one.p.Begun()), "source": "Internal"})
-		add("ProfileChunk", time.Now(), recording.Args{"source": "Internal", "cpuProfile": map[string]any{"nodes": nodes, "samples": samples}, "timeDeltas": deltas})
+		add("ProfileChunk", clock.Now(), recording.Args{"source": "Internal", "cpuProfile": map[string]any{"nodes": nodes, "samples": samples}, "timeDeltas": deltas})
 	}
 }
 
@@ -293,7 +294,7 @@ func (t *tracing) sync(c *Call) (any, error) {
 	if t.rec == nil {
 		return nil, &Error{Code: serverError, Message: "Tracing is not started"}
 	}
-	t.rec.Add(recording.Event{Name: "clock_sync", Cat: "__metadata", Ph: "c", At: time.Now(), Process: recording.Browser, Thread: recording.Main, Args: recording.Args{"sync_id": in.ID}})
+	t.rec.Add(recording.Event{Name: "clock_sync", Cat: "__metadata", Ph: "c", At: clock.Now(), Process: recording.Browser, Thread: recording.Main, Args: recording.Args{"sync_id": in.ID}})
 	return nil, nil
 }
 
@@ -472,7 +473,10 @@ func eventJSON(e *recording.Event) map[string]any {
 		m["s"] = "t"
 	}
 	if e.ID != "" {
-		m["id"] = e.ID
+		if m["id"] = e.ID; e.Name != "EventTiming" && (e.Ph == "b" || e.Ph == "n" || e.Ph == "e") { // a track of the process
+			delete(m, "id")
+			m["id2"] = map[string]any{"local": e.ID}
+		}
 	}
 	return m
 }
@@ -521,11 +525,14 @@ func (t *tracing) network(r *recording.Recorder, step any) {
 			kind = "Other" // as in Chromium, unlike Network
 		}
 		data := recording.Args{"requestId": s.ID, "frame": r.Frame, "url": s.URL, "requestMethod": s.Method, "priority": priority(s), "resourceType": kind,
-			"fetchPriorityHint": "auto", "isLinkPreload": false, "renderBlocking": blocking(s.Kind)}
+			"fetchPriorityHint": "auto"}
+		if r.Wants(recording.Stacks) {
+			data["sampleTraceId"] = recording.Sample()
+		}
 		if s.Kind == "document" {
 			add("ResourceWillSendRequest", s.At, recording.Args{"requestId": s.ID})
 		} else {
-			data["initiator"] = askedFor(s)
+			data["initiator"], data["isLinkPreload"], data["renderBlocking"] = askedFor(s), s.By != nil && s.By.Preload, blocking(s)
 		}
 		add("ResourceSendRequest", s.At, data)
 	case *fetch.Answered:
@@ -559,12 +566,21 @@ func (t *tracing) network(r *recording.Recorder, step any) {
 	}
 }
 
-func blocking(kind string) string {
-	switch kind {
-	case "style":
+// blocking is GetRenderBlockingStringFromBehavior.
+func blocking(s *fetch.Sent) string {
+	how := ""
+	if s.By != nil {
+		how = s.By.Blocks
+	}
+	switch how {
+	case "Blocking":
 		return "blocking"
-	case "script":
+	case "NonBlockingDynamic":
+		return "dynamically_injected_non_blocking"
+	case "InBodyParserBlocking":
 		return "in_body_parser_blocking"
+	case "PotentiallyBlocking":
+		return "potentially_blocking"
 	}
 	return "non_blocking"
 }

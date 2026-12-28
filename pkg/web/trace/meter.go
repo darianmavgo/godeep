@@ -3,6 +3,8 @@ package trace
 import (
 	"sync"
 	"time"
+
+	"godeep/board/clock"
 )
 
 // Work is what a page's time goes to, for the Performance monitor.
@@ -83,7 +85,7 @@ type working struct {
 
 // turn counts the time since the last one for the innermost work.
 func (w *working) turn(m *Meter) {
-	now := time.Now()
+	now := clock.Now()
 	if n := len(w.of); n > 0 {
 		m.mu.Lock()
 		m.all.Took[w.of[n-1]] += now.Sub(w.since)

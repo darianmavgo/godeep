@@ -224,6 +224,7 @@ type Initiator struct {
 	Line, Col int          // there, from 1; 0: not known
 	Stack     []StackFrame // of the script that ran, the innermost first
 	Blocks    string       // "Blocking" or "NonBlocking", for scripts and style sheets
+	Preload   bool         // a link with rel=preload or modulepreload asks
 }
 
 // StackFrame is a function of a script that runs.
