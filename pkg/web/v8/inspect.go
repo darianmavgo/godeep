@@ -129,6 +129,19 @@ func (in *Inspector) ClassName(v V) string {
 		at := d.Value.Object(in.shapes).GetOwnDescriptor("prototype")
 		proto = at != nil && at.Value.IsObject() && at.Value.Object(in.shapes) == o
 	}
+	if proto && v.Kind() == value.KindArray {
+		return "Array" // that of all arrays is one
+	}
+	if d, ok := o.Data.(*V); ok && proto {
+		switch d.Kind() {
+		case value.KindString:
+			return "String"
+		case value.KindBool:
+			return "Boolean"
+		case value.KindSmi, value.KindNumber:
+			return "Number"
+		}
+	}
 	for p := o; p != nil && p.ProxyData() == nil; p = p.Proto {
 		if t := tag(p); proto && t != "" {
 			return t
@@ -788,6 +801,10 @@ func (in *Inspector) Inside(ctx Ctx, v V) (l []Inner) {
 	h, _ := o.Data.(*Hidden)
 	if p := o.ProxyData(); p == nil && o.Proto != nil && h == nil {
 		add("Prototype", o.Proto.Self())
+	} else if p != nil && p.Far != nil { // it is another page's
+		if at, err := ignition.GetProto(ctx, in.Isolate, v); err == nil && at.IsObject() {
+			add("Prototype", at)
+		}
 	}
 	switch d := o.Data.(type) {
 	case *value.JSProxy:
