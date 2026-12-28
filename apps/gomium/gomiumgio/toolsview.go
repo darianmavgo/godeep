@@ -207,11 +207,25 @@ func (t *toolsView) Navigate(address string) {
 	t.tell(func(layout.Context) { t.of.navigate(address, true) })
 }
 
+// NavigateFrom is devtools.Referred's.
+func (t *toolsView) NavigateFrom(address, referrer string) {
+	t.tell(func(layout.Context) { t.of.navigateFrom(content.Referral{Referrer: referrer}, address, true) })
+}
+
 func (t *toolsView) Reload(anew bool) {
 	t.tell(func(layout.Context) {
 		t.of.anew = anew
 		t.of.reload()
 		t.of.anew = false
+	})
+}
+
+// StopLoading is devtools.Stopper's.
+func (t *toolsView) StopLoading() {
+	t.tell(func(layout.Context) {
+		if t.of.loading {
+			t.of.stopLoad()
+		}
 	})
 }
 

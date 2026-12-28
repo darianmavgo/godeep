@@ -325,6 +325,7 @@ type Page struct {
 	devtoolsMu          sync.Mutex
 	fetchMu             sync.Mutex
 	fetchCancels        map[int]context.CancelFunc
+	lastTurn            *fetch.Order           // of the last request of a script, if the tools listen
 	readings            map[int]*fetch.Reading // answers that the page hasn't read to the end, for the developer tools
 	squeezers           map[int]*squeezer      // the compression streams that are open, by number
 	squeezed            int                    // the last of the numbers
@@ -778,7 +779,11 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 				Visit:           opt.Visit,
 			})
 		} else {
-			res, err = f.Do(ask, fetch.Request{Method: http.MethodGet, URL: abs, Cache: opt.Cache, Visit: opt.Visit})
+			first := fetch.Request{Method: http.MethodGet, URL: abs, Cache: opt.Cache, Visit: opt.Visit}
+			if hop == 0 && opt.Referrer != "" {
+				first.Mode, first.Dest, first.Referrer = "navigate", "document", opt.Referrer
+			}
+			res, err = f.Do(ask, first)
 		}
 		came.in.end(res, err)
 		dur := time.Since(start)
@@ -946,7 +951,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	if opt.Window != nil && emptyPage(abs) && opt.origin == "" && !opt.ByBrowser {
 		opt.base, opt.origin = opt.Window.blank()
 	}
-	policies := opt.documentPolicies(u)
+	policies := opt.documentPolicies(ctx, u)
 	jsRule := opt.siteAsks(u, false).told(JavaScript)
 	forbidden := jsRule == "denied" || jsRule == "" && opt.Fetcher != nil && opt.Fetcher.Mode().Get("site_permission.javascript") == "block"
 	opt.NoJS = opt.NoJS || forbidden

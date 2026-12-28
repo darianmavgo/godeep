@@ -79,7 +79,7 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, from content.
 		return nil, nil, 0, norm, errScheme
 	case "http", "https", "data", "blob":
 		ask := fetch.Request{Method: http.MethodGet, URL: norm, Cache: view.cache}
-		if from.Origin != "" {
+		if from.Origin != "" || from.Referrer != "" { // without an origin a tool has given it
 			ask.Mode, ask.Dest, ask.InitiatorOrigin, ask.Referrer = "navigate", "document", from.Origin, from.Referrer
 			ask.Unasked, ask.By = from.Alone, from.By
 			if view.cache == "" && !source {
@@ -180,7 +180,9 @@ func (w *Tab) loadWeb(ctx, load context.Context, req fetch.Request, from content
 		return nil, w.transferred(ctx, in, res, req, from, finalURL, start), 0, finalURL, nil
 	}
 	if whole && isDownloadResponse(ct, cd, res.Body) {
-		return nil, w.saved(ctx, from, "", finalURL, res), len(res.Body), finalURL, nil
+		a := content.WindowAsk{URL: finalURL, From: from}
+		a.From.Frame = ""
+		return nil, w.saved(ctx, a, finalURL, res, start), len(res.Body), finalURL, nil
 	}
 	if res.StatusCode == http.StatusNoContent || res.StatusCode == http.StatusResetContent {
 		return nil, nil, 0, finalURL, errStays

@@ -160,13 +160,21 @@ func (w *Tab) maySave(ctx context.Context, from content.Referral, address string
 	return may
 }
 
-// saved saves the answer res from address, which from led to.
-func (w *Tab) saved(ctx context.Context, from content.Referral, name, address string, res *fetch.Response) *downloadResult {
-	if w.opt.SaveDownload != nil && !w.maySave(ctx, from, address) {
-		return &downloadResult{filename: downloadFilename(res.Header.Get("Content-Disposition"), name, address, fetch.ContentType(res.Header)), size: len(res.Body), err: errDownloads}
+// saved saves the whole answer res from address, which a led to. That goes on beside what
+// the tab does, and the window is told of it, unless the result has an error.
+func (w *Tab) saved(ctx context.Context, a content.WindowAsk, address string, res *fetch.Response, start time.Time) *downloadResult {
+	head := *res
+	head.WireBytes = len(res.Body)
+	dl := named(a, address, &head, start)
+	dl.size = len(res.Body)
+	if (w.opt.CreateDownload != nil || w.opt.SaveDownload != nil) && !w.maySave(ctx, a.From, address) {
+		dl.err = errDownloads
+		return dl
 	}
-	dl := w.store(ctx, name, address, res)
-	dl.from = ledBy(from)
+	its, end := context.WithCancel(w.win.profile.arrivals.context())
+	if t := w.begins(its, end, dl, &head); t != nil {
+		w.opt.Go("gomium-download", func() { w.ends(t, t.take(res.Body)) })
+	}
 	return dl
 }
 
@@ -253,7 +261,12 @@ func (w *Tab) getFile(a content.WindowAsk, r fetch.Request, asks bool) {
 		}
 		var dl *downloadResult
 		if asks {
-			dl = w.saved(w.ctx, a.From, a.Name, at, res)
+			if a.Blob != nil {
+				a.URL = "" // it may be gone when it is asked for again
+			}
+			if dl = w.saved(w.ctx, a, at, res, start); dl.on != nil {
+				return
+			}
 		} else {
 			dl = w.store(ctx, a.Name, at, res)
 		}
