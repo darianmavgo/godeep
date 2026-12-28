@@ -304,6 +304,10 @@ func (p *Page) ensureModuleLoader() {
 					if p.cssReferrers == nil {
 						p.cssReferrers = map[string]cssReferrer{}
 					}
+					if p.sheets.modules == nil {
+						p.sheets.modules = map[string]string{}
+					}
+					p.sheets.modules[address] = src
 					src = rewriteStylesheetURLs(strings.ReplaceAll(src, "\x00", "\ufffd"), u, f.policy, p.cssReferrers)
 				}
 				return src, err

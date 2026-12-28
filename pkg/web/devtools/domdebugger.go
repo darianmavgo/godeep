@@ -283,11 +283,30 @@ func (b *breaker) change(what string, n *dom.Node) {
 		inside(b.under(n), n, true)
 	case "data":
 		inside(b.under(b.t.up(n)), n, false)
+	case "removed":
+		clear(b.t.leaving)
 	case "remove":
-		if b.nodes[n][removal] {
-			pause(map[string]any{"type": removal, "nodeId": b.t.Known(n)})
-		} else {
-			inside(b.under(b.t.up(n)), n, false)
+		// Chromium takes it from the tree that the client has first. The parts of it that have a
+		// parent, as those, count on their own.
+		at := b.under(b.t.up(n))
+		if k := b.t.doc[n]; k != nil && (at != nil || b.nodes[n][removal]) && len(b.nodes) > 0 {
+			var l []map[string]any
+			for _, in := range append([]*bound{k.frame, k.shadow}, k.parts...) {
+				if on := b.under(n); in != nil && on != nil {
+					l = append(l, map[string]any{"type": subtree, "nodeId": b.t.Known(on), "targetNodeId": in.id, "insertion": false})
+				}
+			}
+			if b.nodes[n][removal] {
+				l = append(l, map[string]any{"type": removal, "nodeId": k.id})
+			} else {
+				l = append(l, map[string]any{"type": subtree, "nodeId": b.t.Known(at), "targetNodeId": k.id, "insertion": false})
+			}
+			if p := b.t.Page(n); p == nil || p.JSDOM == nil || !p.JSDOM.Moves {
+				b.t.leave(k)
+			}
+			for _, params := range l {
+				pause(params)
+			}
 		}
 		// Its breakpoints go with it.
 		for k := range b.nodes {

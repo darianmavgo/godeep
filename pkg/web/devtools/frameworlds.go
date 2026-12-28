@@ -85,7 +85,8 @@ func (r *scripts) gone(p *content.Page) {
 // listen has the client told of what the scripts of w say, and returns what they have said.
 func (r *scripts) listen(w *world) []*js.Message {
 	before, stop := w.page.Runtime.Watch(&js.Watcher{
-		Said: func(m *js.Message) { r.said(w, m, true) },
+		Said:    func(m *js.Message) { r.said(w, m, true) },
+		Cleared: r.forget,
 		Revoked: func(m *js.Message) {
 			r.s.Event("Runtime.exceptionRevoked", map[string]any{"reason": "Handler added to rejected promise", "exceptionId": m.ID})
 		},
@@ -245,6 +246,15 @@ func (r *scripts) apartOf(w *world, f value.Value) *world {
 		return o
 	}
 	return nil
+}
+
+// foreign reports whether function f, taken for one of w, is of an isolated world that
+// another client has made.
+func (r *scripts) foreign(w *world, f value.Value) bool {
+	for f.Kind() == value.KindFunction && f.Fn().Bound != nil {
+		f = f.Fn().Bound.Target
+	}
+	return f.Kind() == value.KindFunction && f.Fn().Realm != nil && f.Fn().Realm != w.realm && r.madeIn(w, f.Fn().Realm) == w
 }
 
 // madeIn is the isolated world of w's page whose scripts are of that realm, or else w.

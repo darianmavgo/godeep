@@ -73,6 +73,7 @@ func (p *Page) takeReadied(address, method, mode, credentials string, h http.Hea
 		return nil
 	}
 	delete(p.readied, address)
+	p.preloadUse.ask(wantedFile{address, "empty", mode, credentials}, false)
 	return r
 }
 

@@ -1,0 +1,58 @@
+== #w subtree-modified
+== c.remove()
+DOM.childNodeRemoved {"nodeId":13,"parentNodeId":9}
+stopped: DOM {"insertion":false,"nodeId":8,"targetNodeId":14,"type":"subtree-modified"}
+stopped: DOM {"insertion":false,"nodeId":8,"targetNodeId":13,"type":"subtree-modified"}
+== s.remove()
+DOM.childNodeRemoved {"nodeId":19,"parentNodeId":8}
+stopped: DOM {"insertion":false,"nodeId":8,"targetNodeId":19,"type":"subtree-modified"}
+== q.remove()
+DOM.childNodeRemoved {"nodeId":21,"parentNodeId":8}
+stopped: DOM {"insertion":false,"nodeId":8,"targetNodeId":22,"type":"subtree-modified"}
+stopped: DOM {"insertion":false,"nodeId":8,"targetNodeId":21,"type":"subtree-modified"}
+== h.remove()
+DOM.childNodeRemoved {"nodeId":26,"parentNodeId":8}
+stopped: DOM {"insertion":false,"nodeId":8,"targetNodeId":26,"type":"subtree-modified"}
+== i.remove()
+DOM.childNodeRemoved {"nodeId":27,"parentNodeId":8}
+stopped: DOM {"insertion":false,"nodeId":8,"targetNodeId":28,"type":"subtree-modified"}
+stopped: DOM {"insertion":false,"nodeId":8,"targetNodeId":27,"type":"subtree-modified"}
+== f.remove()
+DOM.childNodeRemoved {"nodeId":30,"parentNodeId":8}
+stopped: DOM {"insertion":false,"nodeId":8,"targetNodeId":31,"type":"subtree-modified"}
+stopped: DOM {"insertion":false,"nodeId":8,"targetNodeId":30,"type":"subtree-modified"}
+== w.prepend(a)
+DOM.childNodeRemoved {"nodeId":24,"parentNodeId":8}
+stopped: DOM {"insertion":false,"nodeId":8,"targetNodeId":24,"type":"subtree-modified"}
+stopped: DOM {"insertion":true,"nodeId":8,"targetNodeId":8,"type":"subtree-modified"}
+DOM.childNodeInserted {"node":{"attributes":["id","a"],"backendNodeId":0,"childNodeCount":1,"children":[{"backendNodeId":0,"localName":"","nodeId":41,"nodeName":"#text","nodeType":3,"nodeValue":"1","parentId":40}],"localName":"p","nodeId":40,"nodeName":"P","nodeType":1,"nodeValue":""},"parentNodeId":8,"previousNodeId":0}
+== b.textContent = 'new'
+DOM.childNodeRemoved {"nodeId":12,"parentNodeId":10}
+stopped: DOM {"insertion":false,"nodeId":8,"targetNodeId":12,"type":"subtree-modified"}
+stopped: DOM {"insertion":true,"nodeId":8,"targetNodeId":10,"type":"subtree-modified"}
+DOM.childNodeInserted {"node":{"backendNodeId":0,"localName":"","nodeId":42,"nodeName":"#text","nodeType":3,"nodeValue":"new"},"parentNodeId":10,"previousNodeId":0}
+== d.innerHTML = '<b>1</b><b>2</b>'
+DOM.childNodeRemoved {"nodeId":18,"parentNodeId":16}
+stopped: DOM {"insertion":false,"nodeId":8,"targetNodeId":18,"type":"subtree-modified"}
+stopped: DOM {"insertion":true,"nodeId":8,"targetNodeId":16,"type":"subtree-modified"}
+DOM.childNodeInserted {"node":{"attributes":[],"backendNodeId":0,"childNodeCount":1,"children":[{"backendNodeId":0,"localName":"","nodeId":44,"nodeName":"#text","nodeType":3,"nodeValue":"1","parentId":43}],"localName":"b","nodeId":43,"nodeName":"B","nodeType":1,"nodeValue":""},"parentNodeId":16,"previousNodeId":0}
+DOM.childNodeInserted {"node":{"attributes":[],"backendNodeId":0,"childNodeCount":1,"children":[{"backendNodeId":0,"localName":"","nodeId":46,"nodeName":"#text","nodeType":3,"nodeValue":"2","parentId":45}],"localName":"b","nodeId":45,"nodeName":"B","nodeType":1,"nodeValue":""},"parentNodeId":16,"previousNodeId":43}
+== d.id = 'e'; e.remove()
+DOM.childNodeRemoved {"nodeId":16,"parentNodeId":9}
+stopped: DOM {"insertion":false,"nodeId":8,"targetNodeId":17,"type":"subtree-modified"}
+stopped: DOM {"insertion":false,"nodeId":8,"targetNodeId":16,"type":"subtree-modified"}
+== w.after(l)
+DOM.childNodeRemoved {"nodeId":9,"parentNodeId":8}
+stopped: DOM {"insertion":false,"nodeId":8,"targetNodeId":9,"type":"subtree-modified"}
+DOM.childNodeInserted {"node":{"attributes":["id","l"],"backendNodeId":0,"childNodeCount":1,"localName":"ul","nodeId":47,"nodeName":"UL","nodeType":1,"nodeValue":""},"parentNodeId":7,"previousNodeId":8}
+== #a node-removed
+== a.remove()
+DOM.childNodeRemoved {"nodeId":40,"parentNodeId":8}
+stopped: DOM {"nodeId":40,"type":"node-removed"}
+== #m node-removed
+== #n subtree-modified
+== m.remove()
+DOM.childNodeRemoved {"nodeId":36,"parentNodeId":35}
+stopped: DOM {"nodeId":36,"type":"node-removed"}
+== n.append(m)
+== m.remove()

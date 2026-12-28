@@ -50,7 +50,16 @@ func toolspeedSite(t *testing.T) string {
 	for i := range rows {
 		fmt.Fprintf(&list, "<div class=\"row r%d\" data-n=\"%d\"><b>row</b> %d</div>\n", i%7, i, i)
 	}
-	html("/page", list.String())
+	if dir := os.Getenv("TOOLSPEED_DIR"); dir != "" { // a folder with the page to measure instead, index.html
+		b, err := os.ReadFile(filepath.Join(dir, "index.html"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		html("/page", string(b))
+		mux.Handle("/", http.FileServer(http.Dir(dir)))
+	} else {
+		html("/page", list.String())
+	}
 	html("/many", `<p>many<script>(async () => { for (let i = 0; i < 500; i += 10) await Promise.all(Array.from({length: 10}, (_, k) => fetch("/small?" + (i + k)).then(r => r.text()))); document.title = "all"; })()</script>`)
 	mux.HandleFunc("/small", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -165,7 +174,15 @@ func (g *gomiumTools) in(of func() *Tab, js string) string {
 	}
 	eval(`globalThis.__got = ""; Promise.resolve(` + js + `).then(v => { __got = "=" + JSON.stringify(v); }, e => { __got = "!" + e + e.stack; }); 0`)
 	got := ""
-	g.until(js, func() bool { got = eval("__got"); return got != `""` && got != "" })
+	next := time.Now()
+	g.until(js, func() bool { // asking is work for the page as well
+		if time.Now().Before(next) {
+			return false
+		}
+		next = time.Now().Add(15 * time.Millisecond)
+		got = eval("__got")
+		return got != `""` && got != ""
+	})
 	if s, err := unquoted(got); err == nil {
 		got = s
 	}

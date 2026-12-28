@@ -40,6 +40,15 @@ const CLIUsage = `usage: gomium [SWITCHES] [MODE] [URL|PATH]
                           whole addresses too: keep such a log private
   --signin-log            print what happened at the last sign-ins, without
                           anything private: addresses, statuses, errors
+  --user-data-dir=PATH    keep everything there instead of with the person's own data
+  --remote-debugging-port=N
+                          let programs on this computer drive the browser, as
+                          Puppeteer does; 0: any free port, which is then in the
+                          file DevToolsActivePort. Needs a --user-data-dir
+  --remote-debugging-pipe the same for the program that starts the browser, over
+                          the files 3 and 4
+  --remote-allow-origins=A,B
+                          pages that may connect to that port; *: all
   --help                  this text
 Other switches are ignored, as Chromium does. webterm has a page's console.`
 
@@ -63,7 +72,23 @@ type CLIOptions struct {
 	Compare       bool
 	ChooseMode    string
 	CompareModes  [2]string // with Compare; "": as CLIUsage says
+	UserData      string    // "": the person's own
+	DebugPort     int       // -1: none
+	DebugPipe     bool
+	AllPopups     bool   // also those that nobody clicked for
+	Automation    bool   // see Driven
+	DebugPipes    string // the numbers of the pipe's handles on Windows, "": files 3 and 4
+	DebugOrigins  string // with commas
 }
+
+// Driven reports whether pages are told that a program drives the browser: navigator.webdriver
+// (content/child/runtime_features.cc). A port with a number is for tools to look, and not for that.
+func (o *CLIOptions) Driven() bool {
+	return o.Automation || o.Headless || o.DebugPipe || o.DebugPort == 0
+}
+
+// Attaches reports whether clients from outside are to drive the browser.
+func (o *CLIOptions) Attaches() bool { return o.DebugPort >= 0 || o.DebugPipe }
 
 // builtinModeName reports whether s names a built-in browser mode
 // (case-insensitively, including legacy aliases like "chromium") and returns
@@ -80,7 +105,7 @@ func builtinModeName(s string) (string, bool) {
 
 // ParseCLIArgs reads Chromium's switches.
 func ParseCLIArgs(args []string) (*CLIOptions, error) {
-	o := &CLIOptions{Width: 800, Height: 600, Scale: 1, Timeout: time.Second}
+	o := &CLIOptions{Width: 800, Height: 600, Scale: 1, Timeout: time.Second, DebugPort: -1}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if a == "--" {
@@ -177,6 +202,27 @@ func ParseCLIArgs(args []string) (*CLIOptions, error) {
 			o.DebugLog = v
 		case "debug-log-secrets":
 			o.DebugSecrets = true
+		case "user-data-dir":
+			if o.UserData = nextVal(); o.UserData == "" {
+				return nil, bad("")
+			}
+		case "remote-debugging-port":
+			if port, err := strconv.Atoi(nextVal()); err == nil && port >= 0 && port <= 65535 { // else none, as Chromium
+				o.DebugPort = port
+			}
+		case "remote-debugging-pipe":
+			o.DebugPipe = true
+			if strings.EqualFold(val, "cbor") {
+				return nil, errors.New("--remote-debugging-pipe=cbor: only JSON")
+			}
+		case "disable-popup-blocking":
+			o.AllPopups = true
+		case "enable-automation":
+			o.Automation = true
+		case "remote-debugging-io-pipes":
+			o.DebugPipes = val
+		case "remote-allow-origins":
+			o.DebugOrigins = val
 		case "incognito":
 			o.Incognito = true
 		case "mute-audio":

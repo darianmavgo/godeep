@@ -87,6 +87,7 @@ type Style struct {
 	LetterSpacing  float64
 	WordSpacing    float64
 	ContainerType  string // "", inline-size or size
+	ContainerKinds string // all that container-type says, also what no query here asks
 	ContainerName  string
 	Contain        Containment
 	ContainSize    [2]Length // contain-intrinsic-width and -height, without auto
@@ -1155,9 +1156,11 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		}
 	}
 	if has(propContainerType) {
-		if v := strings.ToLower(strings.TrimSpace(strVal(propContainerType))); v == "inline-size" || v == "size" {
+		v := strings.ToLower(strings.TrimSpace(strVal(propContainerType)))
+		if v == "inline-size" || v == "size" {
 			st.ContainerType = v
 		}
+		st.ContainerKinds = v
 	}
 	st.computeContain(has, strVal)
 	if has(propContainerName) {

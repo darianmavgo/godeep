@@ -121,6 +121,12 @@ func (w *Tab) depart() {
 		if w.departs != d { // it took too long
 			return
 		}
+		if ask {
+			w.dialogs.mu.Lock()
+			w.dialogs.leaves = true
+			w.dialogs.mu.Unlock()
+			ask = w.asks("beforeunload", "", "") || !w.opt.Unseen
+		}
 		if d.asks = ask; !ask {
 			w.takeStep(d)
 			return
@@ -207,18 +213,9 @@ func (w *Window) departures(gtx layout.Context) {
 		}
 		switch {
 		case stay:
-			if d.closes {
-				w.profile.in.stay()
-			}
-			t.departs = nil
-			for _, o := range w.tabs {
-				o.parted = false
-			}
-			t.typed = false
-			t.setAddress(t.address)
-			t.poke()
+			t.leaves(d, false)
 		case leave:
-			t.takeStep(d)
+			t.leaves(d, true)
 		}
 	}
 }
