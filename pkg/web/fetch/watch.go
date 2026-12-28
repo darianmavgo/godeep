@@ -25,6 +25,7 @@ import (
 // and answered. The requests made with a context of WithWatch belong to it.
 type Watch struct {
 	Trace trace.Slot // the recording of the Performance panel
+	Of    string     // the id of the tab or worker, for who holds the requests of all
 
 	mu   sync.Mutex
 	next int

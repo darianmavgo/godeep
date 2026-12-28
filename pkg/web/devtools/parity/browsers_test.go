@@ -188,6 +188,7 @@ func (g *gomium) Tab(w *content.Window) devtools.Target {
 func (g *gomium) tab(p *devtools.Profile, w *content.Window) *tab {
 	ctx, stop := context.WithCancel(g.t.Context())
 	b := &tab{g: g, of: p, win: w, ctx: ctx, stop: stop, width: 800, height: 600, done: make(chan struct{})}
+	b.watch.Of = w.ID()
 	g.tabs[w] = b
 	go b.run()
 	return b

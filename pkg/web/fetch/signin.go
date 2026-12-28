@@ -375,7 +375,7 @@ func (f *Fetcher) askSignIn(r *http.Request, meta reqMeta, from *url.URL, c chal
 	if meta.held != nil {
 		u := *r.URL
 		u.User = nil
-		user, password, ok, ask := meta.held.h.SignIn(r.Context(), &meta.held.now, SignIn{URL: &u, Origin: Origin(&u), Realm: c.realm, Scheme: c.scheme, Page: meta.isTopLevelNav})
+		user, password, ok, ask := meta.held.signIn(r.Context(), SignIn{URL: &u, Origin: Origin(&u), Realm: c.realm, Scheme: c.scheme, Page: meta.isTopLevelNav})
 		if !ask {
 			return user, password, ok
 		}

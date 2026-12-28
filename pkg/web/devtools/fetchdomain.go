@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"golang.org/x/net/http/httpguts"
@@ -36,6 +37,10 @@ type paused struct {
 	auth     bool
 	patterns []pattern
 	waiting  map[string]*waiting
+
+	// With the browser:
+	lets  []func() // what ends it, while it holds
+	count atomic.Int64
 }
 
 // pattern is a RequestPattern. No types: all.
@@ -67,7 +72,7 @@ type heldAnswer struct {
 
 func newHolds(s *Session) Part {
 	h := &paused{s: s, waiting: map[string]*waiting{}}
-	return Part{
+	part := Part{
 		Direct: Commands{
 			"enable":           h.enable,
 			"disable":          func(*Call) (any, error) { h.stop(); return nil, nil },
@@ -82,6 +87,47 @@ func newHolds(s *Session) Part {
 		},
 		Close: h.stop,
 	}
+	if s.whole() != nil { // the profiles are the host's
+		part.Commands = Commands{"enable": h.enable}
+		delete(part.Direct, "enable")
+	}
+	return part
+}
+
+// hold has h get the requests, those of all tabs and workers if it is with the browser.
+func (h *paused) hold() {
+	b := h.s.whole()
+	if b == nil {
+		h.s.target.Watch().Hold(h)
+		return
+	}
+	if h.lets != nil {
+		return
+	}
+	h.lets = []func(){}
+	for _, p := range b.profiles {
+		h.holdAll(p)
+	}
+	b.holdMu.Lock()
+	b.holding = append(b.holding, h)
+	b.holdMu.Unlock()
+}
+
+func (h *paused) holdAll(p *Profile) { h.lets = append(h.lets, p.Fetcher.Hold(h, &h.count)) }
+
+func (h *paused) let() {
+	b := h.s.whole()
+	if b == nil {
+		h.s.target.Watch().Hold(nil)
+		return
+	}
+	b.holdMu.Lock()
+	b.holding = slices.DeleteFunc(b.holding, func(o *paused) bool { return o == h })
+	b.holdMu.Unlock()
+	for _, end := range h.lets {
+		end()
+	}
+	h.lets = nil
 }
 
 func (h *paused) enable(c *Call) (any, error) {
@@ -130,9 +176,9 @@ func (h *paused) enable(c *Call) (any, error) {
 	defer h.mu.Unlock()
 	h.on, h.auth, h.patterns = true, in.Auth, list
 	if len(list) == 0 {
-		h.s.target.Watch().Hold(nil)
+		h.let()
 	} else {
-		h.s.target.Watch().Hold(h)
+		h.hold()
 	}
 	return nil, nil
 }
@@ -142,7 +188,7 @@ func (h *paused) stop() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.on {
-		h.s.target.Watch().Hold(nil)
+		h.let()
 	}
 	h.on, h.patterns = false, nil
 	for id, w := range h.waiting {
@@ -640,7 +686,13 @@ func (h *paused) told(r *fetch.Held) map[string]any {
 			request["postData"] = string(r.Body)
 		}
 	}
-	told := map[string]any{"requestId": r.ID, "request": request, "frameId": h.s.frameID(r.In), "resourceType": typeOf(r)}
+	frame := r.In
+	if h.s.whole() == nil {
+		frame = h.s.frameID(frame)
+	} else if frame == "" {
+		frame = r.Of
+	}
+	told := map[string]any{"requestId": r.ID, "request": request, "frameId": frame, "resourceType": typeOf(r)}
 	if r.Name != "" {
 		told["networkId"] = r.Name
 	}

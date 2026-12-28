@@ -237,6 +237,7 @@ type Fetcher struct {
 	Observe func(req *http.Request, resp *http.Response, err error)
 	debug   *debuglog.Log // SetDebug
 
+	wides       atomic.Pointer[[]*wide] // held.go
 	cacheOnce   sync.Once
 	respCache   *lruCache
 	flight      flightGroup
@@ -593,7 +594,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		var unsafe error
 		if meta.held != nil {
 			meta.held.begin(r2, meta, urgency(cmp.Or(meta.priority, meta.dest), m))
-			sent, resp, err := meta.held.ask(r2, cookiesOf, initU)
+			sent, resp, err := meta.held.ask(r2, cookiesOf, initU, int64(f.MaxBody()))
 			if err != nil {
 				return nil, err
 			}
@@ -993,7 +994,7 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 		allow:             r.Allow,
 		passed:            r.Passed,
 		hops:              r.hops,
-		held:              newChain(ctx, r),
+		held:              f.newChain(ctx, r),
 	}
 	if meta.crossing != nil {
 		meta.omitCredentials = false // it says so for each hop

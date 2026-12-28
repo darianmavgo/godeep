@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 )
 
 // Requests can be held on their way, for the developer tools to change, answer or
@@ -27,6 +28,35 @@ func (w *Watch) Hold(h Holder) {
 		return
 	}
 	w.holder.Store(&h)
+}
+
+// wide is one that holds the requests of a whole Fetcher.
+type wide struct {
+	Holder
+	n *atomic.Int64
+}
+
+// Hold gives all requests that begin from now on to h too, until stop is called: those
+// that a Watch gives to somebody when that one has let them go, and their answers before.
+// n counts them, for more than one Fetcher if they have the same.
+func (f *Fetcher) Hold(h Holder, n *atomic.Int64) (stop func()) {
+	one := &wide{h, n}
+	set := func(change func([]*wide) []*wide) {
+		for {
+			old := f.wides.Load()
+			var l []*wide
+			if old != nil {
+				l = slices.Clone(*old)
+			}
+			if l = change(l); f.wides.CompareAndSwap(old, &l) {
+				return
+			}
+		}
+	}
+	set(func(l []*wide) []*wide { return append(l, one) })
+	return func() {
+		set(func(l []*wide) []*wide { return slices.DeleteFunc(l, func(o *wide) bool { return o == one }) })
+	}
 }
 
 // Holder decides about requests. Its methods are called on the goroutines of the
@@ -54,6 +84,7 @@ type Held struct {
 	Document   bool   // of a tab or a frame
 	Frame      bool   // of a frame
 	In         string // the frame that asks, or that it is the document of; see WithFrame
+	Of         string // Watch.Of
 	Ping       bool   // of sendBeacon, or a report
 	Urgency    int    // of its Priority: 0 is the first
 	Method     string
@@ -100,9 +131,10 @@ type Answer struct {
 
 // chain is a request with all it is redirected to. A nil one isn't held.
 type chain struct {
-	w       *Watch
+	count   *atomic.Int64
 	name    string // for the developer tools, if they watch
 	h       Holder
+	next    *chain // who holds it after h, and its answer before
 	n       int64
 	hop     int
 	led     bool        // by a server
@@ -117,22 +149,36 @@ type chain struct {
 	now     Held // of this hop
 }
 
-func holderOf(ctx context.Context) Holder {
+// holders are those of the requests of ctx, the one closest to the page first.
+func (f *Fetcher) holders(ctx context.Context) []*wide {
+	var l []*wide
 	if w, _ := ctx.Value(watchKey{}).(*Watch); w != nil {
 		if h := w.holder.Load(); h != nil {
-			return *h
+			l = append(l, &wide{*h, &w.holds})
 		}
 	}
-	return nil
+	if all := f.wides.Load(); all != nil {
+		l = append(l, *all...)
+	}
+	return l
 }
 
 // newChain is for r, or nil if nobody holds the requests of ctx.
-func newChain(ctx context.Context, r Request) *chain {
-	h := holderOf(ctx)
-	if h == nil || r.Own {
+func (f *Fetcher) newChain(ctx context.Context, r Request) *chain {
+	if r.Own {
 		return nil
 	}
-	c := &chain{w: ctx.Value(watchKey{}).(*Watch), h: h, asks: r.asks, old: r.old, enough: r.enough}
+	var c *chain
+	for _, h := range slices.Backward(f.holders(ctx)) {
+		o := chainOf(ctx, r)
+		o.count, o.h, o.next = h.n, h.Holder, c
+		c = o
+	}
+	return c
+}
+
+func chainOf(ctx context.Context, r Request) *chain {
+	c := &chain{asks: r.asks, old: r.old, enough: r.enough}
 	if t := watchedOf(ctx); t.on() {
 		c.name = t.id
 	}
@@ -149,7 +195,7 @@ func newChain(ctx context.Context, r Request) *chain {
 func (f *Fetcher) useKept(ctx context.Context, old *cacheEntry, r Request, method string, u *url.URL) (*Response, error) {
 	page := pageOf(ctx)
 	own := page != nil && page == old.page && r.Dest != "" && !strings.EqualFold(r.Dest, "empty")
-	if own || holderOf(ctx) == nil {
+	if own || f.holders(ctx) == nil {
 		return old.answer()
 	}
 	r.old, r.enough = old, true
@@ -164,8 +210,11 @@ func (c *chain) id(hop int) string { return fmt.Sprintf("interception-job-%d.%d"
 
 // begin starts the next hop, r.
 func (c *chain) begin(r *http.Request, meta reqMeta, urgency int) {
+	if c.next != nil {
+		c.next.begin(r, meta, urgency)
+	}
 	if c.n == 0 {
-		c.n = c.w.holds.Add(1)
+		c.n = c.count.Add(1)
 	} else {
 		c.hop++
 	}
@@ -176,6 +225,9 @@ func (c *chain) begin(r *http.Request, meta reqMeta, urgency int) {
 		In:       frameOf(r.Context()).id,
 		Ping:     meta.priority == "beacon",
 		Document: meta.isTopLevelNav || inFrame(meta.dest) && meta.mode == "navigate",
+	}
+	if w, _ := r.Context().Value(watchKey{}).(*Watch); w != nil {
+		c.now.Of = w.Of
 	}
 	if c.hop > 0 {
 		c.now.Before = c.id(c.hop - 1)
@@ -209,7 +261,26 @@ func (c *chain) tell(r *http.Request) {
 
 // ask holds r before it is sent, and gives what is sent instead: r if nothing is
 // changed. With an answer nothing is sent.
-func (c *chain) ask(r *http.Request, cookie func(*url.URL) string, from *url.URL) (*http.Request, *http.Response, error) {
+func (c *chain) ask(r *http.Request, cookie func(*url.URL) string, from *url.URL, most int64) (*http.Request, *http.Response, error) {
+	sent, resp, err := c.askOne(r, cookie, from)
+	if c.next == nil || resp != nil || err != nil {
+		return sent, resp, err
+	}
+	if sent != r {
+		c.next.tell(sent)
+	}
+	last, resp, err := c.next.ask(sent, cookie, from, most)
+	if last != sent {
+		c.enough = false
+	}
+	if resp != nil || err != nil {
+		c.altered = true
+		resp, err = c.answeredOne(r, sent, resp, headerOf(resp), err, most)
+	}
+	return last, resp, err
+}
+
+func (c *chain) askOne(r *http.Request, cookie func(*url.URL) string, from *url.URL) (*http.Request, *http.Response, error) {
 	if !c.h.Wants(&c.now) {
 		return r, nil, nil
 	}
@@ -308,6 +379,17 @@ func (c *chain) answered(asked, r *http.Request, resp *http.Response, raw http.H
 	if c == nil {
 		return resp, err
 	}
+	if c.next != nil {
+		was := resp
+		if resp, err = c.next.answered(asked, r, resp, raw, err, most); resp != was {
+			raw = headerOf(resp)
+		}
+		c.altered = c.altered || c.next.altered
+	}
+	return c.answeredOne(asked, r, resp, raw, err, most)
+}
+
+func (c *chain) answeredOne(asked, r *http.Request, resp *http.Response, raw http.Header, err error, most int64) (*http.Response, error) {
 	if resp != nil {
 		resp.Request = asked
 		if r.URL != asked.URL && redirects(resp.StatusCode) {
@@ -445,17 +527,14 @@ func (c *chain) preflights(rt http.RoundTripper, most int64) http.RoundTripper {
 }
 
 func (p heldPreflight) RoundTrip(asked *http.Request) (*http.Response, error) {
-	c := &chain{w: p.c.w, h: p.c.h}
-	if c.name = p.c.name; c.name != "" {
-		c.name += ".preflight"
-	}
+	c := p.c.forPreflight()
 	c.begin(asked, reqMeta{mode: "cors"}, 1)
 	for k := range c.now.Header {
 		if k == "Sec-Fetch-Site" || k == "Sec-Fetch-Dest" {
 			c.now.Header.Del(k)
 		}
 	}
-	r, resp, err := c.ask(asked, func(*url.URL) string { return "" }, nil)
+	r, resp, err := c.ask(asked, func(*url.URL) string { return "" }, nil, p.most)
 	if err != nil || resp != nil {
 		return resp, err
 	}
@@ -463,6 +542,25 @@ func (p heldPreflight) RoundTrip(asked *http.Request) (*http.Response, error) {
 		resp, err = p.RoundTripper.RoundTrip(r)
 	}
 	return c.answered(asked, r, resp, headerOf(resp), err, p.most)
+}
+
+func (c *chain) forPreflight() *chain {
+	if c == nil {
+		return nil
+	}
+	o := &chain{count: c.count, h: c.h, next: c.next.forPreflight()}
+	if o.name = c.name; o.name != "" {
+		o.name += ".preflight"
+	}
+	return o
+}
+
+// signIn asks those that hold a request for a name and a password.
+func (c *chain) signIn(ctx context.Context, s SignIn) (user, password string, ok, ask bool) {
+	for ask = true; c != nil && ask; c = c.next {
+		user, password, ok, ask = c.h.SignIn(ctx, &c.now, s)
+	}
+	return
 }
 
 func headerOf(resp *http.Response) http.Header {

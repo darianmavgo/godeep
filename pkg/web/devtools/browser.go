@@ -9,6 +9,7 @@ import (
 	"os"
 	"runtime/metrics"
 	"slices"
+	"sync"
 	"sync/atomic"
 
 	"godeep/pkg/web/content"
@@ -59,6 +60,9 @@ type Browser struct {
 	hidden   map[string]bool // tabs that nobody sees
 	exposed  map[string]bool // tabs whose page has a client: see expose
 	gpc      *bool           // Global Privacy Control as a client wants it, or nil
+
+	holdMu  sync.Mutex
+	holding []*paused // who holds the requests of all tabs
 }
 
 // Whole is a Target whose client may ask what the browser is asked for: its Browser may be nil.
@@ -97,7 +101,7 @@ func (s *Session) whole() *Browser {
 }
 
 // ofBrowser are the domains that a session with the browser has.
-var ofBrowser = []string{"Browser", "IO", "Security", "SystemInfo", "Target"}
+var ofBrowser = []string{"Browser", "Fetch", "IO", "Security", "SystemInfo", "Target"}
 
 func (b *Browser) profile(id string) *Profile {
 	if id == "" {
@@ -766,6 +770,16 @@ func (t *wholeTargets) newProfile(*Call) (any, error) {
 	p.Fetcher.PrivacyControl.Store(t.b.gpc)
 	for _, o := range t.b.sessions {
 		o.watch(p)
+	}
+	t.b.holdMu.Lock()
+	holding := slices.Clone(t.b.holding)
+	t.b.holdMu.Unlock()
+	for _, h := range holding {
+		h.mu.Lock()
+		if h.lets != nil {
+			h.holdAll(p)
+		}
+		h.mu.Unlock()
 	}
 	return map[string]any{"browserContextId": p.Bus.ID()}, nil
 }
