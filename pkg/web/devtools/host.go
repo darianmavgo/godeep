@@ -44,9 +44,11 @@ type Window struct {
 	ZoomFactor func() float64
 	// Menu opens a menu at a point of the frontend's page, and answers with
 	// Frontend.MenuChose and then MenuShut, or only the latter.
-	Menu     func(x, y float64, items []MenuItem)
-	Inspects func(address string) // the page inspected, for the title "DevTools - ADDRESS"
-	Loaded   func()               // the frontend can be shown
+	Menu func(x, y float64, items []MenuItem)
+	// Certificates shows those of a site, its own first, as they are written (DER).
+	Certificates func(chain [][]byte)
+	Inspects     func(address string) // the page inspected, for the title "DevTools - ADDRESS"
+	Loaded       func()               // the frontend can be shown
 	// Live, if not nil, gets the frontend while its page still loads, as
 	// content.Options.OnLive.
 	Live func(*Frontend) func(do func()) bool
@@ -571,6 +573,11 @@ func (f *Frontend) message(method string, params []json.RawMessage) (answer any,
 	case "close":
 		if f.win.SaveEnd != nil {
 			f.win.SaveEnd(str(0))
+		}
+	case "showCertificateViewer":
+		var chain [][]byte
+		if json.Unmarshal([]byte(str(0)), &chain) == nil && len(chain) > 0 && f.win.Certificates != nil {
+			f.win.Certificates(chain)
 		}
 	case "canShowSurvey":
 		return map[string]any{"canShowSurvey": false}, true

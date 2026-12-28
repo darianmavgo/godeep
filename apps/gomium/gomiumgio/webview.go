@@ -1337,7 +1337,7 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 		w.handleWebKey(gtx, e, viewCSSH)
 	case pointer.Event:
 		if e.Kind == pointer.Press {
-			w.win.workIn(w.toolsIn)
+			w.win.workIn(w.toolsHere())
 		}
 		if w.scrollbarEvent(gtx, e, size, viewCSSH) || w.acrossEvent(gtx, e, size, scale) || w.innerBarEvent(gtx, e, scale) {
 			return
