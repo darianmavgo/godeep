@@ -33,14 +33,16 @@ type scripts struct {
 	picked   []pick // $0 to $4
 	compiled map[int]*v8.Code
 	bindings []binding
-	frames   []*world // of the pages in its frames
-	unframe  func()   // ends the watch for those
-	quiet    bool     // begin tells of them all together
-	formats  bool     // of setCustomObjectFormatterEnabled
-	stack    int      // of setMaxCallStackSizeToCapture; 0: as many as usual
-	others   []*world // isolated ones of the page shown
-	aparts   []*apart // scripts for those of new documents
-	size     uint64   // what heap said last, of counted, which it asks again after count
+	frames   []*world                 // of the pages in its frames
+	unframe  func()                   // ends the watch for those
+	quiet    bool                     // begin tells of them all together
+	formats  bool                     // of setCustomObjectFormatterEnabled
+	stack    int                      // of setMaxCallStackSizeToCapture; 0: as many as usual
+	others   []*world                 // isolated ones of the page shown
+	promised map[int]func(any, error) // the commands that wait for a promise of the page
+	promises int                      // counts them
+	aparts   []*apart                 // scripts for those of new documents
+	size     uint64                   // what heap said last, of counted, which it asks again after count
 	counted  *js.Runtime
 	count    time.Time
 
@@ -173,6 +175,10 @@ func (r *scripts) deaf() {
 }
 
 func (r *scripts) page(*content.Page) {
+	for _, answer := range r.promised {
+		answer(nil, &Error{Code: serverError, Message: "Inspected target navigated or closed"})
+	}
+	clear(r.promised)
 	r.leave()
 	clear(r.compiled)
 	r.picked = nil
@@ -421,11 +427,21 @@ func (r *scripts) wrapped(w *world, v value.Value, err error, group string, as w
 // settle answers c once v, a promise, has settled. pick says which value it is.
 func (r *scripts) settle(c *Call, w *world, v value.Value, group string, as wrap, typed bool) {
 	done := c.Later()
+	if r.promised == nil {
+		r.promised = map[int]func(any, error){}
+	}
+	r.promises++
+	n := r.promises
+	r.promised[n] = done
 	iso := w.in.Isolate
 	if v.IsObject() && (v.Kind() != value.KindObject || v.Obj().PromiseData() == nil) { // one of a frame's, or anything with a then
 		v = iso.NewResolvedPromise(v)
 	}
-	tell := func(result any, err error) (value.Value, error) { done(result, err); return value.Undefined(), nil }
+	tell := func(result any, err error) (value.Value, error) {
+		delete(r.promised, n)
+		done(result, err)
+		return value.Undefined(), nil
+	}
 	iso.AttachPromiseHandlers(v, func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		x := first(a)
 		if typed && x.Kind() == value.KindArray {

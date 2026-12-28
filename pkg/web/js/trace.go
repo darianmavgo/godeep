@@ -23,6 +23,7 @@ type mark struct {
 	start time.Time
 	data  trace.Args
 	frame bool // the frame is among the data
+	plain bool // without data, and of the category for details
 }
 
 func (r *Runtime) initTrace() {
@@ -83,7 +84,11 @@ func (r *Runtime) traced(what string, a []value.Value) {
 		if n := len(r.marks); n > 0 {
 			m := r.marks[n-1]
 			r.marks = r.marks[:n-1]
-			if rec != nil && m.name != "" {
+			switch {
+			case rec == nil || m.name == "":
+			case m.plain:
+				r.Trace.Since(rec, m.name, "disabled-by-default-"+trace.Timeline, m.start, trace.Args{})
+			default:
 				args := trace.Args{"data": m.data}
 				if m.frame {
 					args = r.Trace.Data(rec, m.data)
@@ -110,6 +115,8 @@ func (r *Runtime) traced(what string, a []value.Value) {
 		data := trace.Args{"type": arg(0).ToString()}
 		r.Trail(data)
 		r.marks = append(r.marks, mark{name: "EventDispatch", start: clock.Now(), data: data})
+	case "plain":
+		r.marks = append(r.marks, mark{name: arg(0).ToString(), start: clock.Now(), plain: true})
 	case "time", "timeEnd": // console.time
 		label, ph := arg(0).ToString(), "b"
 		if what == "timeEnd" {
@@ -131,7 +138,7 @@ func (r *Runtime) traced(what string, a []value.Value) {
 			if name == "XHRReadyStateChange" || name == "AbortPostTaskCallback" {
 				r.Trail(data)
 			}
-			r.marks = append(r.marks, mark{name, clock.Now(), data, name != "HandlePostMessage"})
+			r.marks = append(r.marks, mark{name: name, start: clock.Now(), data: data, frame: name != "HandlePostMessage"})
 		}
 	case "mark", "measure":
 		r.userTiming(rec, what, arg(0).ToString(), arg(1).ToNumber(), arg(2).ToNumber(), arg(3))
