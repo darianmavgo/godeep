@@ -58,10 +58,11 @@ type Browser struct {
 	host     Host
 	profiles []*Profile // the first is that of the person
 	sessions []*wholeTargets
-	on       map[string]int  // how many of the sessions' own there are with a target
-	hidden   map[string]bool // tabs that nobody sees
-	exposed  map[string]bool // tabs whose page has a client: see expose
-	gpc      *bool           // Global Privacy Control as a client wants it, or nil
+	on       map[string]int        // how many of the sessions' own there are with a target
+	hidden   map[string]bool       // tabs that nobody sees
+	made     map[*Session][]string // the hidden tabs of clients: they end with the session
+	exposed  map[string]bool       // tabs whose page has a client: see expose
+	gpc      *bool                 // Global Privacy Control as a client wants it, or nil
 
 	holdMu  sync.Mutex
 	holding []*paused // who holds the requests of all tabs
@@ -72,7 +73,7 @@ type Whole interface{ Browser() *Browser }
 
 // NewBrowser is the browser of h, whose tabs are in p.
 func NewBrowser(h Host, p *Profile) *Browser {
-	return &Browser{host: h, profiles: []*Profile{p}, on: map[string]int{}, hidden: map[string]bool{}, exposed: map[string]bool{}}
+	return &Browser{host: h, profiles: []*Profile{p}, on: map[string]int{}, hidden: map[string]bool{}, made: map[*Session][]string{}, exposed: map[string]bool{}}
 }
 
 // NewSession connects a client to the browser, as devtools.NewSession does to a tab.
@@ -145,9 +146,11 @@ type wholeTargets struct {
 	told     map[string]bool // by targetCreated
 	with     []*linked
 	workers  []*staff
-	hidden   []string // the tabs that end with the session
 	over     bool
 	comes    *content.TabInfo // a tab that they are told of now, as it was when it came
+	comesAs  *[2]string       // the same for a frame or worker: its address and title
+	near     []filterEntry    // of autoAttachRelated; nil: off
+	related  map[string]*related
 }
 
 // linked is a session that this one began.
@@ -161,17 +164,19 @@ type linked struct {
 // staff is a worker that there is.
 type staff struct {
 	*content.Inspected
-	in *Profile
+	in    *Profile
+	ahead bool // see knows
 }
 
 func newWholeTargets(s *Session, b *Browser) Part {
-	t := &wholeTargets{s: s, b: b, stops: map[*Profile]func(){}, told: map[string]bool{}}
+	t := &wholeTargets{s: s, b: b, stops: map[*Profile]func(){}, told: map[string]bool{}, related: map[string]*related{}}
 	b.sessions = append(b.sessions, t)
 	for _, p := range b.profiles {
 		t.watch(p)
 	}
 	return Part{Close: t.close, Commands: Commands{
 		"setAutoAttach":         t.setAutoAttach,
+		"autoAttachRelated":     t.autoAttachRelated,
 		"setDiscoverTargets":    t.setDiscover,
 		"getTargets":            t.all,
 		"getTargetInfo":         t.info,
@@ -231,7 +236,7 @@ func (t *wholeTargets) watch(p *Profile) {
 	second := p.Bus.WatchWorkers(&content.Watcher{
 		Wait: true, // Came says whether it does
 		Came: func(i *content.Inspected, held bool) bool {
-			t.b.host.Do(func() { t.hired(&staff{i, p}, held) })
+			t.b.host.Do(func() { t.hired(&staff{Inspected: i, in: p}, held) })
 			return true
 		},
 		Changed: func(i *content.Inspected) { do(func() { t.tell("targetInfoChanged", i.ID()) }) },
@@ -239,7 +244,7 @@ func (t *wholeTargets) watch(p *Profile) {
 			do(func() { t.left(i) })
 		},
 	})
-	part := func(i *content.Inspected) { t.b.host.Do(func() { t.parts(&staff{i, p}) }) }
+	part := func(i *content.Inspected) { t.b.host.Do(func() { t.parts(&staff{Inspected: i, in: p}) }) }
 	third := p.Bus.WatchParts(&content.Watcher{
 		Came:    func(i *content.Inspected, _ bool) bool { part(i); return true },
 		Comes:   part,
@@ -266,6 +271,9 @@ func (t *wholeTargets) describe(id string) map[string]any {
 	for _, w := range t.workers {
 		if w.ID() == id {
 			address, title := w.Describe()
+			if t.comesAs != nil {
+				address, title = t.comesAs[0], t.comesAs[1]
+			}
 			m := map[string]any{"targetId": id, "type": w.Kind(), "title": title, "url": address, "attached": t.b.on[id] > 0, "canAccessOpener": false, "browserContextId": w.in.Bus.ID()}
 			if parent := w.Parent(); parent != "" {
 				m["parentId"] = parent
@@ -354,8 +362,13 @@ func (t *wholeTargets) hired(w *staff, held bool) {
 		}
 		return
 	}
-	t.workers = append(t.workers, w)
-	t.find(w.ID())
+	if is, _ := t.listed(w); !is {
+		t.workers = append(t.workers, w)
+		t.find(w.ID())
+	}
+	if t.updated(w, held) {
+		return
+	}
 	var owes func()
 	if held {
 		owes = w.Resume
@@ -374,8 +387,10 @@ func (t *wholeTargets) parts(w *staff) {
 	if t.over {
 		return
 	}
-	if slices.ContainsFunc(t.workers, func(o *staff) bool { return o.Inspected == w.Inspected }) {
-		t.tell("targetInfoChanged", w.ID())
+	if is, ahead := t.listed(w); is {
+		if !ahead {
+			t.tell("targetInfoChanged", w.ID())
+		}
 		return
 	}
 	t.workers = append(t.workers, w)
@@ -398,6 +413,7 @@ func (t *wholeTargets) freed(id string) {
 
 // went is for a target that is gone.
 func (t *wholeTargets) went(id string) {
+	t.forgets(id)
 	for _, j := range slices.Clone(t.with) {
 		if j.target == id {
 			t.detach(j)
@@ -513,6 +529,7 @@ func (t *wholeTargets) setAutoAttach(c *Call) (any, error) {
 	if fits(filter, "tab") && fits(filter, "page") {
 		return nil, invalid(`Filter should not simultaneously allow "tab" and "page", page targets are attached via tab targets`)
 	}
+	t.unrelate()
 	t.filter, t.waits = filter, in.Wait
 	t.holds.Store(in.Wait && (fits(filter, "tab") || fits(filter, "page")))
 	for _, j := range slices.Clone(t.with) {
@@ -664,6 +681,7 @@ func (t *wholeTargets) activate(c *Call) (any, error) {
 func (t *wholeTargets) close() {
 	t.over = true
 	t.holds.Store(false)
+	t.unrelate()
 	t.b.sessions = slices.DeleteFunc(t.b.sessions, func(o *wholeTargets) bool { return o == t })
 	for _, stop := range t.stops {
 		stop()
@@ -677,11 +695,26 @@ func (t *wholeTargets) close() {
 	for _, j := range l {
 		t.b.tells(j.target)
 	}
-	for _, id := range t.hidden {
-		if w, _, _ := t.b.tab(id); w != nil {
-			w.Close()
-		}
+}
+
+// tabNow is the id of the tab that the target of s is in.
+func (s *Session) tabNow() string {
+	if i, ok := s.target.(inspected); ok {
+		return cmp.Or(s.outer(), i.Tab())
 	}
+	return s.FrameID()
+}
+
+// closeHidden ends the hidden tabs that the client of s has made.
+func (b *Browser) closeHidden(s *Session) {
+	b.host.Do(func() {
+		for _, id := range b.made[s] {
+			if w, _, _ := b.tab(id); w != nil {
+				w.Close()
+			}
+		}
+		delete(b.made, s)
+	})
 }
 
 // create is createTarget for the client of s.
@@ -717,7 +750,7 @@ func (b *Browser) create(s *Session) Command {
 		b.host.Do(func() {
 			p := b.profile(in.Context)
 			if s.whole() == nil {
-				if _, own, _ := b.tab(s.FrameID()); own != nil {
+				if _, own, _ := b.tab(s.tabNow()); own != nil {
 					p = own
 				}
 			}
@@ -737,10 +770,12 @@ func (b *Browser) create(s *Session) Command {
 			id := w.ID()
 			if in.Hidden {
 				b.hidden[id] = true
-				for _, t := range b.sessions {
-					if t.s == s {
-						t.hidden = append(t.hidden, id)
-					}
+				b.made[s] = append(b.made[s], id)
+				s.root.mu.Lock()
+				over := s.closed
+				s.root.mu.Unlock()
+				if over {
+					b.closeHidden(s)
 				}
 			}
 			if in.ForTab {

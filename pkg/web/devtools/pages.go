@@ -320,6 +320,8 @@ func (p *pageMore) add(c *Call) (any, error) {
 	if err := c.Bind(&in); err != nil {
 		return nil, err
 	}
+	// The empty document of a new window is there already (IsPausedForNewWindow).
+	in.Now = in.Now || p.s.seat != nil && p.s.seat.Awaited()
 	p.next++
 	id := strconv.Itoa(p.next)
 	if in.World != "" {

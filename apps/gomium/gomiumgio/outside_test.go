@@ -318,12 +318,19 @@ func TestOutsideAsPuppeteer(t *testing.T) {
 		t.Errorf("without one: %+v", m.Error)
 	}
 
-	a.value(s, "Runtime.evaluate", `{"expression":"void open('`+srv.URL+`/popup')","userGesture":true}`)
+	// The script that opens it stands still until the popup may go on.
+	a.id++
+	opens := a.id
+	b, _ = json.Marshal(map[string]any{"id": opens, "method": "Runtime.evaluate", "sessionId": s, "params": map[string]any{"expression": "void open('" + srv.URL + "/popup')", "userGesture": true}})
+	if err := a.conn.WriteMessage(ws.OpText, b); err != nil {
+		t.Fatal(err)
+	}
 	opened := a.next("the popup", func(m message) bool {
 		return m.Method == "Target.targetCreated" && part(m.Params, "targetInfo", "openerId") == id && part(m.Params, "targetInfo", "type") == "page"
 	})
 	popup := part(opened.Params, "targetInfo", "targetId")
 	p := a.attachPage("tab-" + popup)
+	a.next("the script that opened it", func(m message) bool { return m.ID == opens })
 	a.becomes(p, "document.title", "at /popup")
 	a.value("", "Target.closeTarget", `{"targetId":"`+popup+`"}`)
 	a.next("the end of its page's session", func(m message) bool {

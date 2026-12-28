@@ -63,6 +63,9 @@ func (s *Session) browser() *Browser {
 	if w, ok := s.target.(Whole); ok {
 		return w.Browser()
 	}
+	if i, ok := s.target.(inspected); ok && i.Kind() == "iframe" && s.from != nil {
+		return cmp.Or(s.from.whole(), s.from.browser())
+	}
 	return nil
 }
 

@@ -24,6 +24,7 @@
 package devtools
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -625,6 +626,9 @@ func (s *Session) Close() {
 	}
 	if detach != nil {
 		detach()
+	}
+	if b := cmp.Or(s.whole(), s.browser()); b != nil {
+		b.closeHidden(s)
 	}
 	s.leaving.Load().close()
 	s.Resume()

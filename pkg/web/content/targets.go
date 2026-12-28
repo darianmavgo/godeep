@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
@@ -36,8 +37,10 @@ type Watcher struct {
 // Inspected is a worker, or a frame of another site.
 type Inspected struct {
 	id, kind string
-	origin   string // of a service worker's registration
-	frame    string // that a worker is of: Page.FrameID
+	origin   string       // of a service worker's registration
+	scope    string       // of that
+	version  atomic.Int64 // of it, 0 while nobody knows
+	frame    string       // that a worker is of: Page.FrameID
 	in       *targets
 	watch    fetch.Watch
 
@@ -683,25 +686,39 @@ func (h *swHub) seen(w *worker) *Inspected {
 // they are still with it. It is called with mu held.
 func (h *swHub) target(v *swVersion) {
 	if t := v.seen; t != nil {
+		t.version.Store(int64(v.id))
 		if t.Early() || t.sleeps() && t.attached() {
 			return
 		}
 		go t.leaves(false)
 	}
 	v.seen = newInspected(newTargetID(), "service_worker", h.targets)
-	v.seen.origin = siteOf(v.reg.origin).Origin
+	v.seen.origin, v.seen.scope, v.seen.url = siteOf(v.reg.origin).Origin, v.reg.scope, v.url
+	v.seen.version.Store(int64(v.id))
+}
+
+// Updates reports whether t is a newer version of the service worker o: of its registration
+// and with the script of the same address.
+func (t *Inspected) Updates(o *Inspected) bool {
+	if t == o || t.kind != "service_worker" || o.kind != t.kind || t.origin != o.origin || t.scope != o.scope {
+		return false
+	}
+	a, _ := t.Address()
+	b, _ := o.Address()
+	v, was := t.version.Load(), o.version.Load()
+	return a == b && (v == 0 || was != 0 && v > was)
 }
 
 // comesEarly has the developer tools know of the worker for a new service worker before its
 // script is asked for, as Chromium has it, and waits for those that hold it, but not for a
 // client of the browser (ThrottleServiceWorkerMainScriptFetch). nil: nobody looks. begins
 // goes on with it once the script runs.
-func (h *swHub) comesEarly(ctx context.Context, p *Page, address string) *Inspected {
+func (h *swHub) comesEarly(ctx context.Context, p *Page, address, scope string) *Inspected {
 	if !h.targets.watched() {
 		return nil
 	}
 	t := newInspected(newTargetID(), "service_worker", h.targets)
-	t.origin, t.url, t.early = siteOf(p.storageKey()).Origin, address, true
+	t.origin, t.scope, t.url, t.early = siteOf(p.storageKey()).Origin, scope, address, true
 	t.in.add(t, true)
 	for {
 		t.mu.Lock()

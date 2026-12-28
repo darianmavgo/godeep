@@ -755,7 +755,7 @@ func (h *swHub) register(p *Page, address, scope, cache string, module bool, rep
 		reply(h.viewOf(reg), nil)
 		return
 	}
-	seen := h.comesEarly(p.ctxOrBG(), p, address)
+	seen := h.comesEarly(p.ctxOrBG(), p, address, scope)
 	next, err := h.script(p, address, scope, false, seen)
 	if err != nil {
 		seen.leaves(false)

@@ -37,6 +37,7 @@ type targets struct {
 	told     map[*content.Inspected]bool // by targetCreated
 	tabs     func()                      // ends the watch of other tabs, for discover
 	over     bool
+	to       func(i *content.Inspected, held bool) // has what comes instead of the client; may be nil
 }
 
 // paged is a session with a target by its id. auto says that it came by itself.
@@ -83,6 +84,7 @@ func newTargets(s *Session) Part {
 	p := Part{
 		Commands: Commands{
 			"setAutoAttach":       t.setAutoAttach,
+			"autoAttachRelated":   func(*Call) (any, error) { return nil, onlyBrowser },
 			"setDiscoverTargets":  t.setDiscover,
 			"getTargetInfo":       t.info,
 			"activateTarget":      t.activate,
@@ -580,6 +582,11 @@ func (t *targets) came(i *content.Inspected, held bool, turn int, filter, discov
 	if t.over {
 		t.mu.Unlock()
 		return false
+	}
+	if t.to != nil {
+		t.mu.Unlock()
+		t.to(i, held)
+		return true
 	}
 	tell := fits(discover, i.Kind()) && !t.told[i]
 	if tell {
