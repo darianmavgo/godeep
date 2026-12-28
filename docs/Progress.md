@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1688 capabilities of 179 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1689 capabilities of 179 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1778,6 +1778,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Page.frameStartedNavigating and secureContextType | 2026-12-28 02:55 | n/a | n/a | A reload past the cache is reloadBypassingCache, and a secure frame in an insecure page is InsecureAncestor. Chromium 162's frame-navigated-secure-origin prints the same. The tests with window.open and with history don't run in the test setup, which has neither. |
 | Page.getAdScriptAncestry | 2026-12-28 06:52 | n/a |  | Page.getAdScriptAncestry answers as Chromium's does for a frame that no ad script made, so the panel's link from an iframe to its frame details works. Checked against Chromium 162. No script is known as an ad in Gomium |
 | Page.navigate and Page.reload | 2026-12-28 00:16 | n/a | n/a | Page.navigate with a frameId loads that frame, not the whole page; one to a place in the page shown is answered; one that brings no page says net::ERR_ABORTED. Page.reload runs scriptToEvaluateOnLoad once in the document that comes, and refuses for a loaderId that is gone. Left: referrer, referrerPolicy and transitionType. |
+| Page.navigate to local files | 2026-12-28 07:28 | n/a | n/a | file: addresses are written as url_parse_file.cc and url_canon_fileurl.cc do (fetch.FileAddress), so file://C:\dir\a.html, which Chromium's own panel tests ask for on Windows, opens. Tests: the file cases of url_canon_unittest.cc, fuzzed; TestToolsLocalFile stops at breakpoints in 'with space.js' and 'with%20space.js'. Left: only Page.navigate uses it, not the address bar or links; the query of a local page is dropped from its address |
 | Page.navigate: addresses with dots | 2026-12-27 18:33 | n/a | n/a | Page.navigate goes to the address as Chromium writes it, without . and .. in its path. Tested on Windows with a local page (TestNavigateDots); not run natively |
 | Page.navigate: referrer and commands of the top page | 2026-12-28 02:00 | n/a | n/a | The referrer and its policy reach the server and document.referrer, and a frame with a target of its own refuses the commands that only a tab takes. Chromium 162's override-referrer and main-target-commands print what their files expect. With unsafeUrl another site still gets only the origin, as Gomium's requests never say more across sites. Page.captureSnapshot and Page.setDownloadBehavior aren't there for a tab yet. |
 | Page.setBypassCSP | 2026-12-28 02:22 | n/a | n/a | Pages do without the Content-Security-Policy of headers and elements meta until it is taken back, Page.disable or the client goes. Chromium 162's page-set-bypass-csp prints the same; page-set-bypass-csp-frame-src differs only in the console's lines about answers with 404, from the test server without PHP. |

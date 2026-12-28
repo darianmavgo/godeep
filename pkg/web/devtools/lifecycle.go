@@ -596,6 +596,7 @@ func (l *lifecycle) navigate(c *Call) (any, error) {
 	if err := cmp.Or(need(c, "url"), c.Bind(&in)); err != nil {
 		return nil, err
 	}
+	in.URL = fetch.FileAddress(in.URL)
 	if at, err := content.NormalizeURL(in.URL); err == nil && fetch.SchemeOf(in.URL) != "" {
 		in.URL = at
 	}
