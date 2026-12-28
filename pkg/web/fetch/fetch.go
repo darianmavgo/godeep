@@ -433,7 +433,12 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 
 		// Apply strict-origin-when-cross-origin Referer stripping on every hop
 		// so OAuth ?code=...&state=... query strings never leak cross-origin.
-		if rawRef := r2.Header.Get("Referer"); rawRef != "" && rawRef != addedHeader(r2.Context(), "Referer") {
+		if rawRef := r2.Header.Get("Referer"); rawRef == "" {
+		} else if goes, ok := addedReferer(r2.Context(), rawRef); ok {
+			if r2.Header.Set("Referer", goes); goes == "" {
+				r2.Header.Del("Referer")
+			}
+		} else {
 			if refU, err := url.Parse(rawRef); err == nil {
 				if stripped := StrictOriginWhenCrossOrigin(refU, r2.URL); stripped != "" {
 					r2.Header.Set("Referer", stripped)

@@ -3911,6 +3911,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "fetchAbort":
 		if len(a) > 1 {
 			id := toIntAny(a[1])
+			if ans := p.answers[id]; ans != nil && ans.reads != nil {
+				ans.reads.Over(true)
+			}
 			p.fetchMu.Lock()
 			cancel := p.fetchCancels[id]
 			delete(p.fetchCancels, id)

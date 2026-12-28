@@ -1892,7 +1892,7 @@
     for (let i = 0; i < els.length; i += 3) {
       const e = wrapKnown(els[i], 1, tagOf(els[i + 1]), els[i + 2]), def = e[DEF];
       if (e !== n && def && def.disconnected && !rawD("isConnected", e[ID])) react(e, def.disconnected, []);
-      if (e !== n && def?.form && !rawD("contains", n[ID], e[ID])) settle(e, null);
+      if (e !== n && def?.form && !rawD("contains", n[ID], e[ID])) settleField(e, null);
     }
     finish(begun);
   }
