@@ -60,7 +60,20 @@ type Emulation struct {
 	TextScale    float64           // how much larger the person has text in all programs; 0: as it is
 	NoImages     []string          // types of pictures that it can't show, such as "image/avif"
 	Tier         string            // how fast it is: navigator.cpuPerformance
+	SaveData     bool              // navigator.connection.saveData
+	Crease       *Crease           // what parts its screen in two
+	Posture      string            // "folded" or "continuous"; "": as it is
+	Sensors      map[string]Sensor // by their names in the Emulation domain, such as "gyroscope"
+	Tilts        int               // counts how often the events for the orientation are to begin anew
 	NoLocalFonts bool              // a font rule finds no installed font: for fonts asked for from now on
+}
+
+// Crease is the fold or the hinge of a device, from At to End in CSS pixels of its view:
+// from the left if it is Upright, else from the top.
+type Crease struct {
+	Upright bool `json:"upright"`
+	At      int  `json:"at"`
+	End     int  `json:"end"`
 }
 
 // Place is somewhere on Earth, or with Unknown nowhere. What isn't said is nil.
@@ -79,12 +92,20 @@ func (e *Emulation) metrics() bool { return e != nil && e.Metrics }
 
 // media is what e says that media queries are to hear.
 func (e *Emulation) media() *css.Device {
-	if e == nil || e.Touch == 0 && e.Media == "" && len(e.Is) == 0 && !e.NoBars && !e.metrics() {
+	if e == nil || e.Touch == 0 && e.Media == "" && len(e.Is) == 0 && e.Posture == "" && e.Crease == nil && !e.NoBars && !e.metrics() {
 		return nil
 	}
 	d := &css.Device{Type: e.Media, Is: map[string]string{}, Overlay: e.Metrics && e.Overlay || e.NoBars}
 	if e.Touch > 0 {
 		d.Is["hover"], d.Is["any-hover"], d.Is["pointer"], d.Is["any-pointer"] = "none", "none", "coarse", "coarse"
+	}
+	if c := e.Crease; c != nil && c.Upright {
+		d.Is["horizontal-viewport-segments"] = "2"
+	} else if c != nil {
+		d.Is["vertical-viewport-segments"] = "2"
+	}
+	if e.Posture != "" {
+		d.Is["device-posture"] = e.Posture
 	}
 	for name, v := range e.Is {
 		if v != "" {
@@ -123,6 +144,7 @@ type emulated struct {
 	givenRatio     float64
 	fit            deviceFit
 	own            float64 // the scale that the person has given the page, 0 for none
+	plain          bool    // there is no device, only that scale: the window is taken for one
 }
 
 // deviceFit is how much of a page its device shows.
@@ -225,8 +247,20 @@ func (p *Page) Emulate(e *Emulation) {
 		}
 	}
 	p.tellResized()
+	for _, w := range p.workers {
+		w.tell(func(sub *Page) { sub.emulatesWorker(e) })
+	}
 	if p.update != nil {
 		p.update()
+	}
+}
+
+// emulatesWorker is Emulate for the page of a worker, which has nothing to show.
+func (p *Page) emulatesWorker(e *Emulation) {
+	p.emu = emulated{Emulation: e, media: e.media()}
+	if p.Runtime != nil {
+		p.emu.puts(p.Runtime)
+		_, _ = p.Runtime.Call("__emulated", p.deviceForScripts())
 	}
 }
 
@@ -258,12 +292,15 @@ const slowest = 5 * time.Second
 
 // emulates makes e that of p, without telling its scripts.
 func (p *Page) emulates(e *Emulation) {
-	own := 0.0
-	if p.emu.metrics() && e.metrics() {
+	own, plain := 0.0, p.emu.plain && !e.metrics()
+	if plain || p.emu.metrics() && !p.emu.plain && e.metrics() {
 		own = p.emu.own // until the tools ask for the page's own (ResetScale)
 	}
 	p.emu = emulated{Emulation: e, media: e.media(), own: own}
 	p.genericFonts()
+	if plain {
+		p.emu.plainly()
+	}
 	p.display = Display{}
 	p.noImages.Store(nil)
 	if e != nil && len(e.NoImages) > 0 {
@@ -282,6 +319,16 @@ func (p *Page) genericFonts() {
 		is = p.emu.Families
 	}
 	p.fonts.SetGeneric(is)
+}
+
+// plainly takes the window for the device that isn't there.
+func (e *emulated) plainly() {
+	as := Emulation{}
+	if e.Emulation != nil {
+		as = *e.Emulation
+	}
+	as.Metrics = true
+	e.Emulation, e.plain = &as, true
 }
 
 // startsAs is emulates for a page that is being made: opt says what the window is like.
@@ -331,6 +378,17 @@ func (p *Page) sizeFor(w, h float64) (float64, float64) {
 	}
 	lw, lh, _, _, _ := p.viewportMeta().resolve(vw, vh)
 	return max(1, lw), max(1, lh)
+}
+
+// sizeNow is for a script that asks for sizes: the page may have got another
+// <meta name="viewport"> since it was laid out.
+func (p *Page) sizeNow() {
+	if !p.onDevice() || !p.emu.Meta || !p.boxDirty && !p.stylesDirty && p.lastBox != nil {
+		return
+	}
+	if p.setSize(p.sizeFor(p.viewportW, p.viewportH)) {
+		p.fitDevice(nil)
+	}
 }
 
 // givenRoom is told that the window has w by h px of the page's at the scale that it is
@@ -444,6 +502,18 @@ func (p *Page) deviceForScripts() string {
 	}
 	if e.Metrics && e.Orientation != "" {
 		out["orientation"], out["angle"] = e.Orientation, e.Angle
+	}
+	if e.Crease != nil {
+		out["crease"] = e.Crease
+	}
+	if e.SaveData {
+		out["saveData"] = true
+	}
+	if e.Posture != "" {
+		out["posture"] = e.Posture
+	}
+	if len(e.Sensors) > 0 || e.Tilts > 0 {
+		out["sensors"], out["tilts"] = e.Sensors, e.Tilts
 	}
 	if e.Place != nil {
 		out["place"] = e.Place

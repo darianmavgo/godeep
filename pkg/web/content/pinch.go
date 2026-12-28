@@ -220,9 +220,18 @@ func (p *Page) ZoomBy(by float64, g Glass) {
 
 // SetScale has the page shown at scale, within its limits.
 func (p *Page) SetScale(scale float64) {
-	if p != nil && p.onDevice() && scale > 0 {
-		p.zoomAround(scale, 0, 0)
+	if p == nil || p.iframeDepth > 0 || scale <= 0 {
+		return
 	}
+	if !p.onDevice() {
+		if scale <= 1 {
+			return
+		}
+		p.emu.givenW, p.emu.givenH, p.emu.givenRatio = p.viewportW, p.viewportH, p.PixelRatio()
+		p.emu.plainly()
+		p.fitDevice(p.lastBox)
+	}
+	p.zoomAround(scale, 0, 0)
 }
 
 // tellLook has scripts hear of another visual viewport, and returns how long until there
