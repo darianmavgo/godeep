@@ -77,6 +77,7 @@ type Runtime struct {
 	behind    *Runtime // see Behind
 	scripts   scripts
 	facts     []errorFacts  // see FactsOf
+	stills    value.Value   // see Still
 	share     *share.Runner // it takes breaks for the tabs that are seen, and has a limit
 	dom       *DOM          // nil in a worker
 	clock     Clock
@@ -437,12 +438,15 @@ func (r *Runtime) SetModuleLoader(loader func(url, kind string) (string, error),
 }
 
 // EvalModule runs an ES module in the runtime's pure-Go V8 Isolate.
-func (r *Runtime) EvalModule(src, name string) error {
+func (r *Runtime) EvalModule(src, name string) error { return r.EvalModuleAt(src, name, 0, 0) }
+
+// EvalModuleAt is EvalModule for a module in the document: see EvalAt.
+func (r *Runtime) EvalModuleAt(src, name string, line, col int) error {
 	ctx, cancel := r.taskCtx()
 	defer cancel()
 	var err error
 	r.task(func() {
-		if err = r.evalModule(ctx, src, name); err != nil {
+		if err = r.evalModule(ctx, src, name, line, col); err != nil {
 			r.report(err)
 		}
 		r.microtasks()
@@ -652,6 +656,7 @@ func (r *Runtime) report(err error) {
 		return
 	}
 	r.thrown("error", err)
+	defer r.callInternal("__reportNested")
 	if r.dispatchUncaught(err) {
 		return
 	}

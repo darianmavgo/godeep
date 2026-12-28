@@ -35,7 +35,7 @@ func (d *Debugger) Frames() (l []*DebugFrame) {
 				of = &Debugger{iso: w.iso, scripts: map[*Script]*debugScript{}}
 			}
 		}
-		if in, ok := w.iso.wasmSites(c); ok {
+		if in, _ := w.iso.wasmSites(c); len(in) > 0 {
 			for i, x := range w.iso.framesOf(in) {
 				l = append(l, &DebugFrame{Frame: x, Call: c, d: of, wasm: in[i].wasm, fixed: true})
 			}
@@ -207,7 +207,13 @@ func (f *DebugFrame) levels() ([]ignition.Level, *value.Env, []V) {
 // Scopes are those that the function sees, the innermost first (ScopeIterator).
 func (f *DebugFrame) Scopes(in *Inspector) (l []FrameScope) {
 	if f.wasm != nil {
-		return []FrameScope{{Scope: in.wasmScope(f.wasm.in), f: f}}
+		l = []FrameScope{{Scope: in.wasmScope(f.wasm.in), f: f}}
+		if locals, stack, ok := f.wasm.own(in); ok {
+			o := value.NewObject(in.shapes, nil)
+			o.Define("stack", stack, value.Enumerable)
+			l = append([]FrameScope{{Scope: Scope{Type: "wasm-expression-stack", Object: value.FromObject(o)}, f: f}, {Scope: Scope{Type: "local", Object: locals}, f: f}}, l...)
+		}
+		return l
 	}
 	regs, env, ok := f.Call.Frame()
 	if !ok || f.info == nil {

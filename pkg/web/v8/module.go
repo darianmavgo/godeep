@@ -83,9 +83,15 @@ type binding struct {
 // EvalModule runs src as the module at url, with all it imports. The promise
 // it returns settles when the module, which may await at its top level, is done.
 func (iso *Isolate) EvalModule(ctx Ctx, src, url string) (p V, err error) {
+	return iso.EvalModuleAt(ctx, src, url, url, 0, 0)
+}
+
+// EvalModuleAt is EvalModule for a module that begins in its document after line lines and,
+// in the line it begins in, col UTF-16 units. file is what its places are said to be in.
+func (iso *Isolate) EvalModuleAt(ctx Ctx, src, url, file string, line, col int) (p V, err error) {
 	defer iso.contain(iso.depth, &err)
 	defer iso.use(ctx)()
-	m, err := iso.parseModule(src, url)
+	m, err := iso.parseModule(src, url, file, line, col)
 	if err != nil {
 		return V{}, err
 	}
@@ -112,8 +118,8 @@ func (iso *Isolate) runModule(ctx Ctx, m *module) (V, error) {
 	return m.evaluate(ctx), nil
 }
 
-func (iso *Isolate) parseModule(src, url string) (*module, error) {
-	prog, code, err := iso.compileModule(src, url)
+func (iso *Isolate) parseModule(src, url, file string, line, col int) (*module, error) {
+	prog, code, err := iso.compileModule(src, file, line, col)
 	if err != nil {
 		return nil, err
 	}
@@ -127,11 +133,11 @@ func (iso *Isolate) parseModule(src, url string) (*module, error) {
 
 // compileModule compiles src, unless iso.ScriptCache has it. While coverage runs, that is
 // left out: only what is compiled for it counts its blocks.
-func (iso *Isolate) compileModule(src, url string) (*ast.Program, *ignition.ModuleCode, error) {
+func (iso *Isolate) compileModule(src, url string, line, col int) (*ast.Program, *ignition.ModuleCode, error) {
 	var key scriptCacheKey
 	cached := iso.ScriptCache.eligible(len(src)) && !iso.internal && iso.cfg.cover == nil
 	if cached {
-		key = makeScriptCacheKey(src, url, 0, 0, iso.experimentalRegexp, false)
+		key = makeScriptCacheKey(src, url, line, col, iso.experimentalRegexp, false)
 		key.module = true
 		if e, ok := iso.ScriptCache.find(key); ok {
 			return e.module.prog, e.module.code.Copy(), nil
@@ -139,10 +145,16 @@ func (iso *Isolate) compileModule(src, url string) (*ast.Program, *ignition.Modu
 	}
 	prog, err := ast.ParseModuleWith(src, iso.parseOptions())
 	if err != nil {
-		return nil, nil, iso.syntaxErrorIn(err, url, iso.mistaken(src, url, 0, 0, true))
+		if se, ok := err.(*ast.SyntaxError); ok {
+			if se.Line == 1 {
+				se.Col += col
+			}
+			se.Line += line
+		}
+		return nil, nil, iso.syntaxErrorIn(err, url, iso.mistaken(src, url, line, col, true))
 	}
 	code := ignition.CompileModule(prog, url)
-	code.Body.Src().Opts = iso.parseOptions()
+	code.Body.Src().AtLine, code.Body.Src().AtCol, code.Body.Src().Opts = line, col, iso.parseOptions()
 	prog.Body, prog.Fn.Funcs = nil, nil
 	if cached {
 		m := &sharedModule{prog, ignition.ShareModule(code)}
@@ -202,7 +214,7 @@ func (iso *Isolate) load(ctx Ctx, referrer, specifier, kind string) (*module, er
 	case "text":
 		m = iso.synthetic(url, str(src))
 	default:
-		if m, err = iso.parseModule(src, url); err != nil {
+		if m, err = iso.parseModule(src, url, url, 0, 0); err != nil {
 			return nil, err
 		}
 	}

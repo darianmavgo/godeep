@@ -27,7 +27,7 @@ func TestShortWay(t *testing.T) {
 			p.JSDOM.Before = func(string, *dom.Node) {}
 		}
 	}
-	for seed := range 60 {
+	for seed := range 120 {
 		for step := range 40 {
 			var got [2]string
 			for i, p := range pages {
@@ -45,7 +45,7 @@ func TestShortWay(t *testing.T) {
 }
 
 const shortWay = `
-	var top0 = document.getElementById("top"), loose, seed = 0, log = [], range, walk, lists, no = 0;
+	var top0 = document.getElementById("top"), loose, seed = 0, log = [], range, walk, lists, eyes = [], no = 0;
 	var rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % n; };
 	customElements.define("x-c", class extends HTMLElement {
 		static observedAttributes = ["class", "k"];
@@ -77,13 +77,22 @@ const shortWay = `
 		top0.replaceChildren(); loose = document.createElement("div");
 		top0.append(make(3), make(3)); loose.append(make(3));
 		range = walk = null;
+		for (const o of eyes) o.disconnect();
+		eyes = [];
+		if (s % 5 < 3) {
+			const o = new MutationObserver(() => {});
+			o.observe(top0, { attributes: true, attributeOldValue: true, subtree: true }); o.observe(some(true), { attributes: true });
+			eyes.push(o);
+		}
+		if (s % 5 === 1) { const o = new MutationObserver(() => {}); o.observe(some(true), { attributeFilter: ["class", "title"], subtree: true }); o.observe(some(true), { attributeFilter: ["k"], attributeOldValue: true }); eyes.push(o); }
+		if (s % 5 === 2) { const o = new MutationObserver(() => {}); o.observe(loose, { childList: true, attributes: true, subtree: true }); eyes.push(o); }
 		if (s % 3 === 0) { range = document.createRange(); range.setStart(top0, 1); range.setEnd(top0, 2); }
 		if (s % 4 === 0) { walk = document.createNodeIterator(top0); walk.nextNode(); walk.nextNode(); walk.nextNode(); }
 		lists = s % 2 ? [top0.childNodes, top0.children, document.getElementsByClassName("a"), top0.getElementsByTagName("li"), loose.childNodes] : [];
 	};
 	var act = () => {
 		const at = place(), e = some(), el = some(true), before = at.childNodes[rnd(at.childNodes.length + 1)] || null;
-		switch (rnd(16)) {
+		switch (rnd(20)) {
 		case 0: at.appendChild(make(2)); break;
 		case 1: case 2: at.insertBefore(make(1), before); break;
 		case 3: { const f = document.createDocumentFragment(); for (let n = rnd(4); n > 0; n--) f.appendChild(make(1)); at.insertBefore(f, before); break; }
@@ -99,6 +108,10 @@ const shortWay = `
 		case 13: el.style.height = rnd(20) + "px"; break;
 		case 14: if (rnd(2)) document.getElementById("in").focus(); else { const i = top0.querySelector("input"); i && i.focus(); } break;
 		case 15: at.insertBefore(make(1), loose); break;
+		case 16: el.removeAttribute(["class", "id", "k", "slot", "style", "TITLE", "hidden"][rnd(7)]); break;
+		case 17: { const l = el.attributes, a = l[rnd(4)]; if (a) { const was = a.value; return [l.removeNamedItem(a.name) === a, a.ownerElement, a.value === was, l.length]; } break; }
+		case 18: { const a = el.getAttributeNode("title") || el.getAttributeNode("class"); if (a) { a.value += "b"; return [a.value, el.attributes.getNamedItem(a.name) === a]; } break; }
+		case 19: el.toggleAttribute("title"); break;
 		}
 	};
 	var nm = (n) => (n ? n.no ?? n.nodeName + "/" + (n.parentNode ? [...n.parentNode.childNodes].indexOf(n) + "in" + n.parentNode.no : "") : null);
@@ -106,7 +119,7 @@ const shortWay = `
 		let was;
 		try { was = act(); } catch (e) { was = e.name + e.message; }
 		const at = document.activeElement;
-		return JSON.stringify([String(was), log.splice(0), all().map((n) => (n.nodeType === 1 ? n.no + n.cloneNode(false).outerHTML + n.isConnected + nm(n.assignedSlot) : n.nodeType + n.data) + nm(n.nextSibling)),
+		return JSON.stringify([String(was), log.splice(0), eyes.map((o) => o.takeRecords().map((r) => [r.type, nm(r.target), r.attributeName, r.attributeNamespace, r.oldValue, r.addedNodes.length, r.removedNodes.length])), all().map((n) => (n.nodeType === 1 ? n.no + n.cloneNode(false).outerHTML + n.isConnected + nm(n.assignedSlot) : n.nodeType + n.data) + nm(n.nextSibling)),
 			lists.map((l) => [l.length, nm(l[0]), nm(l[l.length - 1])]), [...document.querySelectorAll(".a, li, #i1")].map(nm), nm(document.getElementById("i0")), nm(document.querySelector(".b")),
 			range && [nm(range.startContainer), range.startOffset, nm(range.endContainer), range.endOffset], walk && nm(walk.referenceNode), at && (at.id || at.no), top0.offsetHeight, top0.textContent,
 			[...top0.querySelectorAll("*")].map((e) => e.offsetHeight + e.offsetTop)]);

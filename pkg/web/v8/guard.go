@@ -84,9 +84,21 @@ func (iso *Isolate) Guard(f *value.Function, s *Signature, check V) bool {
 	return true
 }
 
+// AsPage has f see objects as the page's scripts do, though a host script asks for it: the
+// developer tools show what console.log() is given while that runs.
+func (iso *Isolate) AsPage(f func()) {
+	was := iso.asPage
+	iso.asPage = iso.top
+	defer func() { iso.asPage = was }()
+	f()
+}
+
 // FromHost reports whether what runs now was called by a host script.
 func (iso *Isolate) FromHost() bool {
 	c := iso.top
+	if c == iso.asPage {
+		return false
+	}
 	for c != nil && c.Fn.Bytecode == nil { // such as call and apply
 		c = c.Up
 	}

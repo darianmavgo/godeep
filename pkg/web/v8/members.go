@@ -11,7 +11,20 @@ import (
 // that its interface doesn't have, but one that it inherits from, go to moved and are
 // listed there.
 func (in *Inspector) inOrder(ctx Ctx, at V, keys []string, moved map[string]*ignition.Desc, own bool) []string {
-	if in.Members == nil || own || at.Kind() != value.KindObject {
+	if in.Members == nil || at.Kind() != value.KindObject {
+		return keys
+	}
+	if own { // of the global object, whose members are its own
+		if at.Obj() != in.Isolate.global {
+			return keys
+		}
+		l := in.Members("=" + in.ClassName(at))
+		rank := make(map[string]int, len(l))
+		for i, k := range l {
+			rank[k] = i - len(l)
+		}
+		keys = slices.Clone(keys)
+		slices.SortStableFunc(keys, func(a, b string) int { return rank[a] - rank[b] })
 		return keys
 	}
 	name := in.interfaceOf(ctx, at)

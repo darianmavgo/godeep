@@ -109,6 +109,24 @@ func (p *Page) placed(address string, e ConsoleEntry) ConsoleEntry {
 	return e
 }
 
+// warnOfScript is a warning about what the script that runs now does.
+func (p *Page) warnOfScript(text string) {
+	p.logConsole("warn", text)
+	e := ConsoleEntry{Source: FromJavaScript, Level: "warn", Text: text, URL: p.address()}
+	for _, s := range p.Runtime.StackFrames(200) {
+		e.Frames = append(e.Frames, fetch.StackFrame(s))
+	}
+	if len(e.Frames) > 0 {
+		e.URL, e.Line = e.Frames[0].URL, e.Frames[0].Line
+	}
+	q := p.tells()
+	if q == nil {
+		return
+	}
+	q.showEntry(e)
+	q.showConsole("warn", text, FromJavaScript)
+}
+
 // address is the one of the document or worker, as the console names it.
 func (p *Page) address() string {
 	if u := p.docSeen().url; u != nil && !p.srcdoc && !p.blank {
