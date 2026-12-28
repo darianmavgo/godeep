@@ -304,6 +304,7 @@ type Session struct {
 	queueMu sync.Mutex
 	queue   []order
 	then    []func()    // for the end of show: what the page did before that, once its worlds are told
+	arrives func()      // of Page.navigate: answers it, before anything is told of the page
 	waits   *time.Timer // while the queue is for the page that comes; see holds
 	// One connection has the sessions of several targets (see target.go). The first
 	// is root of all; the messages of the others name theirs.
@@ -478,6 +479,9 @@ func (s *Session) show(p *content.Page) {
 	}
 	s.page = p
 	s.join(p)
+	if s.arrives != nil {
+		s.arrives()
+	}
 	// The client forgets the sheets it has at Page.frameNavigated, so that comes first.
 	// Others use the world that Runtime has for the page.
 	l := slices.DeleteFunc(s.domains(), func(n string) bool { return n == "Page" || n == "Runtime" })

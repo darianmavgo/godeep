@@ -79,6 +79,7 @@ func newLifecycle(s *Session) Part {
 	if s.page != nil {
 		l.of(s.page, false)
 	}
+	s.arrives = l.arrived
 	return Part{
 		Commands: Commands{
 			"disable":                   func(*Call) (any, error) { l.quietly(); return nil, nil },
@@ -253,8 +254,10 @@ func (l *lifecycle) catchUp(p *content.Page, d *stages) {
 	}
 }
 
-func (l *lifecycle) shows(p *content.Page) {
-	l.of(p, true)
+func (l *lifecycle) shows(p *content.Page) { l.of(p, true) }
+
+// arrived answers Page.navigate, which Chromium does before it tells of anything in the page.
+func (l *lifecycle) arrived() {
 	l.mu.Lock()
 	g := l.going
 	l.going = nil
