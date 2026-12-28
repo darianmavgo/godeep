@@ -586,7 +586,8 @@
     const map = o[L] || new Map();
     for (const [type, n] of was) { const list = map.get(type); if (list.length === n) { map.delete(type); map.set(type, list); } }
     for (const [type, list] of [...map]) for (const l of [...list]) {
-      if (l.own || l.removed || _int.__isFar(l.cb)) continue;
+      if (l.own || l.removed) continue;
+      if (_int.__isFar(l.cb)) { if (typeof l.cb === "function") out.push([type, l.capture, l.once, l.passive, l.cb, l.cb]); continue; }
       const own = l.cb[F] !== undefined, was = own ? handler(o, type) : l.cb, f = own || typeof was === "function" ? was : was.handleEvent;
       if (typeof f === "function") out.push([type, l.capture, l.once, l.passive, f, was]);
     }

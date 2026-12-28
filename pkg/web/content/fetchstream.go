@@ -252,7 +252,7 @@ func (s *answer) deliver() {
 	s.posted = false
 	res, buf, ended, failed := s.res, s.buf, s.ended, s.failed
 	s.buf = nil
-	held := s.reads != nil && res != nil && noStore(res.Header)
+	held := s.reads != nil && res != nil
 	whole := ended && !failed && !s.begun && !held
 	if !ended && !opaque(res) {
 		if n := asText(buf); n > 0 && n < len(buf) {
@@ -273,6 +273,9 @@ func (s *answer) deliver() {
 	}
 	if res == nil {
 		if ended {
+			if s.reads != nil {
+				s.reads.Begins(nil)
+			}
 			_, _ = s.rt.Call("__fetchDone", s.id, false, 0, "", "", "Failed to fetch", s.about)
 		}
 		return
@@ -292,6 +295,7 @@ func (s *answer) deliver() {
 			return
 		}
 		if held {
+			s.reads.Begins(res.Header)
 			if s.page.readings == nil {
 				s.page.readings = map[int]*fetch.Reading{}
 			}

@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"godeep/pkg/web/dom"
-	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/js"
 	"godeep/pkg/web/v8/value"
 )
@@ -104,6 +103,26 @@ func (p *Page) blankFrame(n *dom.Node) bool {
 	return (blankOf(n) != "" || isJavaScript(strings.TrimSpace(n.Get("src")))) && n.Get("srcdoc") == "" && p.emptyFrame(n, p.nameOf(n))
 }
 
+
+// FillFrames has scripts' worlds made for the iframes in p that go nowhere, which else get
+// theirs when a script asks: the console lists them.
+func (p *Page) FillFrames() {
+	var l []*dom.Node
+	p.wholeDoc(func(n *dom.Node) {
+		if n.Tag == "iframe" {
+			l = append(l, n)
+		}
+	})
+	for _, n := range l {
+		if blankOf(n) != "" {
+			p.blankFrame(n)
+		}
+		if f := p.frames[n]; f != nil && f.bridge != nil && f.page != nil {
+			f.page.FillFrames()
+		}
+	}
+}
+
 // waitingFrame gives the iframe n, whose page is still being fetched, the empty
 // page that a frame begins with. It reports whether scripts can use what n has.
 func (p *Page) waitingFrame(n *dom.Node) bool {
@@ -140,7 +159,7 @@ func (p *Page) emptyFrame(n *dom.Node, name *frameName) bool {
 	}
 	opt := p.frameOptions(n, f, 300, 150)
 	opt.Settle, opt.blank = 0, true
-	sub, err := LoadHTMLWithOptions(fetch.WithFrame(p.withTop(p.ctxOrBG()), p.framed[n].id, aboutBlank), f.src.url, f.src.markup, opt)
+	sub, err := LoadHTMLWithOptions(p.asFrame(p.withTop(p.ctxOrBG()), p.framed[n].id, aboutBlank), f.src.url, f.src.markup, opt)
 	if err != nil || sub == nil {
 		return false
 	}

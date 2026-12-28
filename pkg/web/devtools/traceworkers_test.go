@@ -95,20 +95,20 @@ func TestTracedFrameMessages(t *testing.T) {
 	b := newTab(t, at+"/")
 	c := newTalker(t, b)
 	img := image.NewNRGBA(image.Rect(0, 0, 200, 100))
-	turn := func(want string) {
+	turn := func(what, want string) {
 		t.Helper()
-		for end := time.Now().Add(5 * time.Second); c.eval(`String(got)`) != want; time.Sleep(5 * time.Millisecond) {
+		for end := time.Now().Add(5 * time.Second); c.eval(`String(`+what+`)`) != want; time.Sleep(5 * time.Millisecond) {
 			if time.Now().After(end) {
-				t.Fatalf("%s messages, want %s", c.eval(`String(got)`), want)
+				t.Fatalf("%s: %s, want %s", what, c.eval(`String(`+what+`)`), want)
 			}
 			b.page.RenderViewport(img, 1, nil)
 			b.tick()
 		}
 	}
-	turn("0")
+	turn(`frames[0].location.pathname + frames[0].document.readyState`, "/incomplete")
 	c.must("Tracing.start", recordAll)
 	c.asked(`frames[0].postMessage("ping", "*"); frames[1].onmessage = () => { window.postMessage("pong", "*"); }; frames[1].postMessage("ping", "*")`)
-	turn("2")
+	turn(`got`, "2")
 	m := c.recording()
 	ids := map[any]int{}
 	for _, e := range append(m["SchedulePostMessage"], m["HandlePostMessage"]...) {
@@ -122,4 +122,43 @@ func TestTracedFrameMessages(t *testing.T) {
 	if len(ids) != 4 {
 		t.Errorf("messages: %+v and %+v", m["SchedulePostMessage"], m["HandlePostMessage"])
 	}
+}
+
+// A page that is left has the events for that in a recording, though no script
+// hears of them, also a page in a frame.
+func TestTracedLeaving(t *testing.T) {
+	at := site(t, map[string]string{"/one": `<script>1</script>one`, "/two": `<script>1</script>two`,
+		"/": `<iframe src="/one"></iframe><script>1</script>`})
+	b := newTab(t, at+"/")
+	c := newTalker(t, b)
+	turn := func(path string) {
+		t.Helper()
+		for end := time.Now().Add(5 * time.Second); c.eval(`frames[0].location.pathname + frames[0].document.readyState`) != path+"complete"; time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal("no " + path)
+			}
+			b.page.RenderViewport(image.NewNRGBA(image.Rect(0, 0, 200, 100)), 1, nil)
+			b.tick()
+		}
+	}
+	count := func(what string, want int) {
+		t.Helper()
+		n := map[any]int{}
+		for _, e := range c.recording()["EventDispatch"] {
+			n[e.data("type")]++
+		}
+		for _, typ := range []string{"beforeunload", "pagehide", "unload"} {
+			if n[typ] != want {
+				t.Errorf("%s: %d of %s, want %d", what, n[typ], typ, want)
+			}
+		}
+	}
+	turn("/one")
+	c.must("Tracing.start", recordAll)
+	c.asked(`document.querySelector("iframe").src = "/two"`)
+	turn("/two")
+	count("the frame", 1)
+	c.must("Tracing.start", recordAll)
+	b.page.Leave(false) // as the window does before it shows the next page
+	count("the page and its frame", 2)
 }

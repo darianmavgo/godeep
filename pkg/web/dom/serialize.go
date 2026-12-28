@@ -21,6 +21,13 @@ func (n *Node) OuterHTML() string {
 	return b.String()
 }
 
+// StartTag is that of the element n alone.
+func (n *Node) StartTag() string {
+	var b strings.Builder
+	n.writeStart(&b, plain)
+	return b.String()
+}
+
 // ShadowHTML is OuterHTML with the shadow roots in it, as the templates that would make them.
 func (n *Node) ShadowHTML() string {
 	var b strings.Builder
@@ -116,32 +123,7 @@ func (n *Node) write(b *strings.Builder, m *Marking) {
 		}
 		b.WriteString("<!DOCTYPE " + n.Tag + ">")
 	case TypeElement:
-		b.WriteString("<" + n.Tag)
-		if n.Is != nil && n.Is != NoIs && !n.HasAttr("is") {
-			b.WriteString(` is="` + attrEscaper.Replace(*n.Is) + `"`)
-		}
-		for _, k := range n.MarkedNames() {
-			v, _ := n.Marked(k)
-			if m.Attr != nil {
-				write := false
-				if k, v, write = m.Attr(n, k, v); !write {
-					continue
-				}
-			}
-			if i := strings.IndexByte(k, ':'); i > 0 {
-				// The prefix is the usual one, whatever a script had given.
-				switch n.AttrSpace(k) {
-				case xmlNS:
-					k = "xml" + k[i:]
-				case xmlnsURI:
-					k = "xmlns" + k[i:]
-				case xlinkNS:
-					k = "xlink" + k[i:]
-				}
-			}
-			b.WriteString(" " + AttrName(k) + `="` + attrEscaper.Replace(v) + `"`)
-		}
-		b.WriteString(">")
+		n.writeStart(b, m)
 		if m.More != nil {
 			b.WriteString(m.More(n))
 		}
@@ -156,6 +138,35 @@ func (n *Node) write(b *strings.Builder, m *Marking) {
 	default:
 		n.writeChildren(b, m)
 	}
+}
+
+func (n *Node) writeStart(b *strings.Builder, m *Marking) {
+	b.WriteString("<" + n.Tag)
+	if n.Is != nil && n.Is != NoIs && !n.HasAttr("is") {
+		b.WriteString(` is="` + attrEscaper.Replace(*n.Is) + `"`)
+	}
+	for _, k := range n.MarkedNames() {
+		v, _ := n.Marked(k)
+		if m.Attr != nil {
+			write := false
+			if k, v, write = m.Attr(n, k, v); !write {
+				continue
+			}
+		}
+		if i := strings.IndexByte(k, ':'); i > 0 {
+			// The prefix is the usual one, whatever a script had given.
+			switch n.AttrSpace(k) {
+			case xmlNS:
+				k = "xml" + k[i:]
+			case xmlnsURI:
+				k = "xmlns" + k[i:]
+			case xlinkNS:
+				k = "xlink" + k[i:]
+			}
+		}
+		b.WriteString(" " + AttrName(k) + `="` + attrEscaper.Replace(v) + `"`)
+	}
+	b.WriteString(">")
 }
 
 func isRawText(tag string) bool {

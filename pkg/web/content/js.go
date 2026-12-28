@@ -141,8 +141,8 @@ func (p *Page) showConsole(level, text, source string) {
 		Text:   text,
 		Source: source,
 	})
-	if len(p.Console) > maxConsoleEntries {
-		p.Console = append([]ConsoleEntry(nil), p.Console[len(p.Console)-maxConsoleEntries:]...)
+	if len(p.Console) > maxConsoleEntries { // append moves the rest when the room is used up
+		p.Console = p.Console[len(p.Console)-maxConsoleEntries:]
 	}
 	p.DevToolsRev++
 }
@@ -183,7 +183,7 @@ func (p *Page) AddNetwork(e NetworkEntry) {
 	}
 	p.Network = append(p.Network, e)
 	if len(p.Network) > maxNetworkEntries {
-		p.Network = append([]NetworkEntry(nil), p.Network[len(p.Network)-maxNetworkEntries:]...)
+		p.Network = p.Network[len(p.Network)-maxNetworkEntries:]
 	}
 	p.DevToolsRev++
 }
@@ -3918,6 +3918,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "fetchAbort":
 		if len(a) > 1 {
 			id := toIntAny(a[1])
+			if ans := p.answers[id]; ans != nil && ans.reads != nil {
+				ans.reads.Over(true)
+			}
 			p.fetchMu.Lock()
 			cancel := p.fetchCancels[id]
 			delete(p.fetchCancels, id)

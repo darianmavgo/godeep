@@ -81,14 +81,12 @@ func (p *Page) traceStart(ctx context.Context, parsed time.Time, end [2]int) {
 	}
 	main := p.trace.Outermost()
 	r.Add(trace.Event{Name: "FrameCommittedInBrowser", Cat: trace.Details, Ph: "I", At: parsed, Process: trace.Browser, Thread: trace.Main, Args: trace.Args{"data": p.TraceFrame(r)}})
-	if p.request != "" || !main {
-		at := parsed
-		if p.came != nil {
-			at = p.came.begun
-		}
-		p.trace.Mark(r, "navigationStart", trace.UserTiming, at, trace.Args{"data": trace.Args{
-			"documentLoaderURL": p.URL, "isLoadingMainFrame": main, "isOutermostMainFrame": main, "navigationId": p.request}})
+	at := parsed
+	if p.came != nil {
+		at = p.came.begun
 	}
+	p.trace.Mark(r, "navigationStart", trace.UserTiming, at, trace.Args{"data": trace.Args{
+		"documentLoaderURL": p.URL, "isLoadingMainFrame": main, "isOutermostMainFrame": main, "navigationId": p.request}})
 	p.trace.Now(r, "FrameStartedLoading", trace.Timeline, trace.Args{"frame": p.trace.Frame(r)})
 	data := p.traceMain(r)
 	data["data"].(trace.Args)["url"], data["data"].(trace.Args)["name"] = p.URL, p.traceName()
@@ -123,6 +121,9 @@ func (p *Page) traceLoad(step string) {
 	}
 	if step == "DOMContentLoaded" {
 		p.moments[1] = now
+	}
+	if step == "load" {
+		p.warnUnused()
 	}
 	if p.outer == nil {
 		switch step {

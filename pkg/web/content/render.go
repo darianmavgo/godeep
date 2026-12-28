@@ -294,6 +294,7 @@ type Page struct {
 	cameWell          bool        // the document is the answer 200 to a GET
 	live              atomic.Bool // it has had what a page with no-store isn't kept with
 	left              bool        // the page has been told of pagehide
+	askedLeave        bool        // and before that of beforeunload
 	URLDirty          bool
 	history           *History // of the tab
 	steps             []HistoryStep
@@ -604,7 +605,8 @@ type Page struct {
 	slows                                 *js.Slower          // see slower
 	atHead                                *dom.Node           // the links in the headers of the document
 	readied                               map[string]*readied // by address
-	aheadTurn                             *turn               // of the last link that prefetches
+	preloadUse                            preloadUse
+	aheadTurn                             *turn // of the last link that prefetches
 	parentPostMessage                     func(dataJSON, targetOrigin string, led *v8.Sent)
 	iframeDepth                           int
 	frameIn                               *Page // the page around it, if it is in a frame
@@ -1105,7 +1107,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		onBegins:            opt.Begins,
 		targets:             opt.targets,
 		inspected:           opt.inspected,
-		request:             opt.requested(),
+		request:             opt.requested(ctx, f, abs),
 		frameCount:          cmp.Or(opt.frameCount, new(atomic.Int32)),
 		opaque:              opt.Opaque,
 		secure:              secure,
@@ -1125,6 +1127,17 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	}
 	if out.targets == nil {
 		out.targets = &targets{top: opt.outermost}
+		if t, w := opt.inspected, opt.Window; t != nil {
+			out.targets.of = t.ID
+			if opt.outermost != nil {
+				out.targets.tab = opt.outermost.tab
+			}
+		} else if w != nil {
+			out.targets.of, out.targets.tab = w.ID, w.ID
+		}
+		if out.broadcast != nil {
+			out.targets.all = &out.broadcast.parts
+		}
 	}
 	out.targets.visits(origin)
 	if out.joint.page == nil {
@@ -1830,10 +1843,12 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		}
 		return nil, meta, against
 	}
+	named := p.preloadUse.ask(wantedFile{abs.String(), dest, mode, credentials}, from.preload)
 	begun, steps := time.Now(), &steps{}
 	ctx = steps.watch(from.turn.wait(ctx))
 	defer from.turn.end()
 	res, err := p.do(ctx, fetch.Request{
+		Named:           named,
 		ID:              cmp.Or(id, asked),
 		Method:          http.MethodGet,
 		URL:             abs.String(),

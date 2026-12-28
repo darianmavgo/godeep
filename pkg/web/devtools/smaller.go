@@ -146,7 +146,11 @@ func (d *tree) byStyle(c *Call) (any, error) {
 	ids := []int{}
 	var walk func(n *dom.Node)
 	walk = func(n *dom.Node) {
+		ua := inUA(n) != nil
 		if p := d.t.Page(n); p != nil && n.Type == dom.TypeElement && slices.ContainsFunc(in.Styles, func(s struct{ Name, Value string }) bool {
+			if ua {
+				return s.Name == "display" && s.Value != "" && displayInside(n) == s.Value
+			}
 			return s.Value != "" && p.ComputedStyle(n, s.Name) == s.Value
 		}) {
 			ids = append(ids, d.t.Push(n))
@@ -155,8 +159,8 @@ func (d *tree) byStyle(c *Call) (any, error) {
 			if doc := d.t.frameDoc(n); doc != nil {
 				walk(doc)
 			}
-			if n.ShadowRoot != nil {
-				walk(n.ShadowRoot)
+			if root := d.t.shadowOf(n); root != nil {
+				walk(root)
 			}
 		}
 		for _, k := range n.Children {

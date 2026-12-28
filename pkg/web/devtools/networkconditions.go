@@ -196,15 +196,7 @@ func (n *network) addHeaders(c *Call) (any, error) {
 	}
 	h := http.Header{}
 	for k, v := range p.Headers {
-		s, ok := v.(string)
-		if ok && strings.EqualFold(k, "Referer") {
-			var u *url.URL
-			if u, _ = url.Parse(s); u == nil || u.Scheme == "" {
-				continue
-			}
-			s = fetch.Resolve(u, u).String()
-		}
-		if ok {
+		if s, ok := v.(string); ok {
 			h.Set(k, s)
 		}
 	}
