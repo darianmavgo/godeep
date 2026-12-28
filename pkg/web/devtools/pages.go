@@ -96,6 +96,9 @@ func (p *pageMore) load(c *Call, frame, address string, done func(text string, p
 	if page == nil {
 		return nil, &Error{Code: serverError, Message: "No frame for given id found"}
 	}
+	if u, err := url.Parse(address); err == nil && u.Opaque == "" && u.Host != "" { // without dots, as files are asked for
+		address = fetch.Resolve(u, u).String()
+	}
 	resource := "Other"
 	switch u, _, _ := strings.Cut(page.URL, "#"); {
 	case u == address:
