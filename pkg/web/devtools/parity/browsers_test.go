@@ -264,7 +264,11 @@ func (g *gomium) send(b []byte) {
 		if u, err := url.Parse(in.URL); err == nil && u.Host+u.Path != "" { // without .. in it, as Chromium asks for it
 			in.URL = fetch.Resolve(u, u).String()
 		}
-		b0.open(in.URL, func() { answer("result", none) })
+		// The commands before it come first, unless a script has stopped the page they wait for.
+		var once sync.Once
+		open := func() { once.Do(func() { b0.open(in.URL, func() { answer("result", none) }) }) }
+		b0.Do(func(*content.Page) { open() })
+		time.AfterFunc(2*time.Second, open)
 	case "Parity.write":
 		b0.Do(func(p *content.Page) {
 			text, _ := json.Marshal(in.HTML)
