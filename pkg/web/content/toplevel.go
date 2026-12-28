@@ -57,6 +57,7 @@ func (p *Page) screenNow() fetch.Screen {
 	if d := p.emu.media; d != nil && d.Is["prefers-reduced-motion"] != "" {
 		s.Calm = d.Is["prefers-reduced-motion"] == "reduce"
 	}
+	s.Saves = p.emu.Emulation != nil && p.emu.SaveData
 	return s
 }
 
