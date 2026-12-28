@@ -2981,12 +2981,14 @@
     outside = !on;
     if (!on) _int.__dispatchTo(g, new FocusEvent("blur")); // of a frame also while the focus is elsewhere
     else hears(g, new FocusEvent("focus"));
+    if (on) _int.__sensorsSeen?.();
   };
   // __pageFocus: the person goes to another window, or to the tools beside the page,
   // or comes back. The element stays the active one (FocusController::FocusHasChanged).
   let elsewhere = false;
   _int.__pageFocus = (on, tell) => {
     elsewhere = !on;
+    if (on) _int.__sensorsSeen?.();
     if (!tell || isFrame(focused) || (outside ?? g.parent !== g)) return; // the frame that has it hears of it
     const el = focused, still = () => focused === el && elsewhere === !on;
     if (!on && el) {
@@ -3364,6 +3366,7 @@
   // attribute has the text of one: it is read before the next script and before
   // an event of the window.
   const ofWindow = new Set(["onblur", "onfocus", "onload", "onresize", "onscroll", "onhashchange", "onpopstate", "onunload", "onbeforeunload", "onmessage", "onmessageerror", "onstorage", "onpageshow", "onpagehide", "ononline", "onoffline", "onafterprint", "onbeforeprint", "ongamepadconnected", "ongamepaddisconnected", "onlanguagechange", "onrejectionhandled", "onerror", "onunhandledrejection"]);
+  if (JSON.parse(g.__host?.("device") || "null")?.mobile) ofWindow.add("onorientationchange");
   _int.__ofWindow = (el, name) => ofWindow.has(name) && (el.localName === "body" || el.localName === "frameset");
   const bodyTexts = new WeakMap(); // body → the attributes read
   const bodyRead = (b, name, take) => {
