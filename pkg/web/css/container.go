@@ -419,10 +419,3 @@ func matchContained(c *crule, n *dom.Node) bool {
 	}
 	return contained(c.in, n)
 }
-
-// ContainerOf is the element that a container query with this name about something in n
-// asks: wide and tall say that it is about sizes that way. It is nil if there is none.
-func ContainerOf(n *dom.Node, name string, wide, tall bool) *dom.Node {
-	of, _ := containerFor(n, &containerQuery{name: name, sized: wide || tall, tall: tall})
-	return of
-}

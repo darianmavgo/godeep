@@ -353,7 +353,7 @@
       }
     }
     parts.push(enc.encode("--" + boundary + "--\r\n"));
-    return { bytes: join(parts), type: "multipart/form-data; boundary=" + boundary };
+    return { bytes: join(parts), type: "multipart/form-data; boundary=" + boundary, mixed: form._entries.some(([, v]) => v instanceof Blob) };
   };
   const toBody = (v, what) => {
     if (v === null || v === undefined) return null;
@@ -363,7 +363,7 @@
     }
     if (v instanceof URLSearchParams) return { text: v.toString(), type: "application/x-www-form-urlencoded;charset=UTF-8" };
     if (v instanceof FormData) return formBytes(v);
-    if (v instanceof Blob) return { bytes: v._bytes, type: v.type };
+    if (v instanceof Blob) return { bytes: v._bytes, type: v.type, mixed: true };
     if (v instanceof ArrayBuffer || ArrayBuffer.isView(v)) return { bytes: bufToBytes(v).slice(), type: "" };
     return { text: String(v).toWellFormed(), type: "text/plain;charset=UTF-8" };
   };
@@ -389,7 +389,8 @@
   const copyBody = (o) => {
     if (bodyUsed(o) || locked(o)) throw new TypeError("Failed to execute 'clone' on '" + kindOf(o) + "': " + kindOf(o) + " body is already used");
     if (o._body && o._body.net) o.body; // makes the stream
-    if (!o._body || !o._body.stream) return o._body;
+    if (!o._body) return o._body;
+    if (!o._body.stream) return (o._body = { ...o._body, mixed: true }); // mixed: Chromium keeps it as a blob or a stream
     const [a, b] = copies(o._body.stream);
     o._body = { stream: a, type: o._body.type };
     return { stream: b, type: o._body.type };
@@ -737,16 +738,24 @@
     return { bytes, type: m[1] || "text/plain;charset=US-ASCII" };
   };
   const blobOf = (url) => (url.startsWith("blob:") ? objectURLs.get(url.split("#")[0]) : undefined);
-  const blobAnswer = (req, by) => {
+  // tellHere tells the developer tools, if they are open, of a request that needs no server.
+  const tellHere = (req, by, now, a) => {
+    if (!host("hears")) return;
+    host("fetchedHere", by === "track" ? "fetch" : by, req.method, req.url, sending(req._r.headers), now,
+      ...!a ? [] : a.why ? [0, "", "", "", a.why] : [a.status, a.statusText, JSON.stringify(a.headers), bytesToB64(a.bytes), ""]);
+  };
+  const blobAnswer = (req, by, now = false) => {
     const obj = req._r.blob;
-    if (!(obj instanceof Blob) || req.method !== "GET") throw new TypeError("Failed to fetch");
+    const fail = (why) => { tellHere(req, by, now, { why }); throw new TypeError("Failed to fetch"); };
+    if (!(obj instanceof Blob)) fail("net::ERR_FILE_NOT_FOUND");
+    if (req.method !== "GET") fail("net::ERR_METHOD_NOT_SUPPORTED");
     let bytes = obj._bytes, status = 200, statusText = "OK";
     const headers = {}, size = bytes.length, span = req.headers.get("range");
     if (span !== null) {
       const m = /^bytes=(\d*)-(\d*)$/.exec(span);
-      if (!m || !m[1] && !m[2]) throw new TypeError("Failed to fetch");
+      if (!m || !m[1] && !m[2]) fail("net::ERR_REQUEST_RANGE_NOT_SATISFIABLE");
       const from = m[1] ? +m[1] : Math.max(0, size - m[2]), to = m[1] && m[2] ? Math.min(+m[2], size - 1) : size - 1;
-      if (from > to) throw new TypeError("Failed to fetch");
+      if (from > to) fail("net::ERR_REQUEST_RANGE_NOT_SATISFIABLE");
       bytes = bytes.subarray(from, to + 1);
       status = 206;
       if (by !== "fetch") statusText = "Partial Content"; // as Chrome has it
@@ -754,6 +763,7 @@
     }
     headers["content-length"] = String(bytes.length);
     headers["content-type"] = obj.type;
+    tellHere(req, by, now, { status, statusText: status === 206 ? "Partial Content" : statusText, headers, bytes });
     return received({ bytes, type: obj.type }, { status, statusText, headers, url: req.url.split("#")[0] });
   };
   // checked is the answer to req if it is what its integrity says. The page gets
@@ -779,11 +789,12 @@
       let b;
       if (req._r.blob) return blobAnswer(req, by);
       b = dataURL(url);
+      tellHere(req, by, false);
       if (!b) throw new TypeError("Failed to fetch");
       return received(b, { status: 200, statusText: "OK", headers: b.type ? { "content-type": b.type } : {}, url });
     }
     // The request goes out before the script goes on, unless its body is a stream.
-    const has = req._body, body = !has ? null : has.stream || has.net ? await take(req) : { __proto__: null, ...has };
+    const has = req._body, body = !has ? null : has.stream || has.net ? { ...await take(req), mixed: true } : { __proto__: null, ...has };
     if (has) req._used = true;
     if (sig && sig.aborted) throw abortReasonOf(sig);
     return new Promise((resolve, reject) => {
@@ -807,7 +818,7 @@
       fetches.set(id, { resolve, reject, cleanup, later: (net) => { late = new WeakRef(net); }, url, net: null, timing: { by: by === "track" ? "fetch" : by, start: performance.now(), responseStart: 0, size: 0, status: 0, type: "" } });
       const binary = !!(body && body.bytes);
       const res = host("fetch", id, req.method, url, sending(req._r.headers),
-        binary ? bytesToB64(body.bytes) : body ? body.text : "", binary, req.credentials, req.mode, req.redirect, req.cache, req.referrer, req.referrerPolicy, by === "beacon" ? by : req._r.priority, by, req.keepalive);
+        binary ? bytesToB64(body.bytes) : body ? body.text : "", binary, req.credentials, req.mode, req.redirect, req.cache, req.referrer, req.referrerPolicy, by === "beacon" ? by : req._r.priority, by, req.keepalive, !!(body && body.mixed));
       if (res === false || res === null) {
         fetches.delete(id);
         if (cleanup) cleanup();
@@ -1025,9 +1036,10 @@
       let resp = null;
       try {
         const req = new Request(url, init);
-        if (req._r.blob) resp = blobAnswer(req, "xmlhttprequest");
+        if (req._r.blob) resp = blobAnswer(req, "xmlhttprequest", true);
         else if (url.startsWith("data:")) {
           const b = dataURL(url);
+          tellHere(req, "xmlhttprequest", true);
           resp = b && received(b, { status: 200, statusText: "OK", headers: b.type ? { "content-type": b.type } : {}, url });
         } else {
           const b = req._body, start = performance.now();

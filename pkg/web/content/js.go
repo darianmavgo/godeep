@@ -666,12 +666,16 @@ func (p *Page) EnsureJS() error {
 		p.engineCame()
 	}
 	// Those of the developer tools, which have given the scripts their bindings by now.
-	p.firsts = fetch.FirstScripts(p.ctxOrBG())
+	p.firsts, p.readsFirsts = fetch.FirstScripts(p.ctxOrBG()), true
 	if p.inspected != nil || p.loaded || p.turn == nil && p.onBegins == nil {
 		p.runFirsts()
 	} // else runDocumentScripts does, once it has told of p
 	return nil
 }
+
+// AwaitsFirsts reports whether p has its engine but has yet to look for the scripts that
+// the developer tools want to run before its own, as while a client holds it at its start.
+func (p *Page) AwaitsFirsts() bool { return p.Runtime != nil && !p.readsFirsts }
 
 // runFirsts runs what the developer tools want to run before the document's scripts.
 func (p *Page) runFirsts() {
@@ -858,7 +862,11 @@ func (p *Page) fitContainers(root *layout.Box) bool {
 func (p *Page) refreshStyles() {
 	p.tellWatchers()
 	p.lookAround()
-	p.checkSheets()
+	if p.sheets.checked {
+		p.checkEnv() // no change of the document says so
+	} else {
+		p.checkSheets()
+	}
 	if p.styler == nil || p.sheets.dirty || p.sheets.quirky != quirky(p.Doc) {
 		p.loadSheets()
 	}
@@ -918,7 +926,7 @@ func (p *Page) refreshStyles() {
 	p.svgsDirty = p.svgsDirty || restyled
 	p.attachStyleImages(res.Changed)
 	p.loadStyleImages(res.Nodes)
-	if !p.boxDirty && p.lastBox != nil && (!res.Layout || p.layoutAround(&res, around)) {
+	if !p.boxDirty && p.lastBox != nil && !p.darkens() && (!res.Layout || p.layoutAround(&res, around)) {
 		// Only paint changed (a background, an opacity), or what is around it
 		// is laid out: keep the layout.
 		rebindBoxStyles(p.lastBox, p.Styles)
@@ -1642,7 +1650,8 @@ func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(fun
 		return p.settleInTurn(ctx, settle)
 	}
 	settle, wait := settleTimes(settle)
-	if p.wallClock {
+	if p.steered() { // its window lets time pass
+	} else if p.wallClock {
 		p.settleAlone(ctx, settle, wait)
 	} else {
 		_ = p.Runtime.Settle(ctx, settle, wait)
@@ -1676,7 +1685,7 @@ func (p *Page) settleInTurn(ctx context.Context, settle time.Duration) error {
 			done, sleep, err = s.Step(ctx, tickBudget)
 			// Whoever has the page around it runs its tasks from then on, and may be left
 			// and kept for Back.
-			done = done || p.wallClock && p.loadEnded && p.Live()
+			done = done || p.wallClock && p.loadEnded && p.Live() || p.steered()
 		}) || err != nil {
 			return ctx.Err()
 		}
@@ -2395,7 +2404,7 @@ func (p *Page) layoutPage(w float64) {
 	p.showFrames()
 	p.useScreen()
 	done, _ := p.traceLayout()
-	p.lastBox = layout.LayoutAfter(p.lastBox, p.Doc, p.Styles, p.Replaced, p.fonts, w, p.lastFocused)
+	p.lastBox = layout.LayoutAfter(p.lastBox, p.Doc, p.shownStyles(), p.Replaced, p.fonts, w, p.lastFocused)
 	done(nil)
 	p.logWork(debuglog.Layout, 1)
 	p.lastWidth = w
@@ -2456,7 +2465,7 @@ func (p *Page) refocus(focused *dom.Node) bool {
 // got other styles, by laying out only what is around them. It reports false
 // if that isn't enough. In res.Turned it leaves those that are still to do.
 func (p *Page) layoutAround(res *css.Result, around *surroundings) bool {
-	if p.boxDirty || p.lastBox == nil || p.MenuOpen() || p.bubble != nil {
+	if p.boxDirty || p.lastBox == nil || p.MenuOpen() || p.bubble != nil || p.darkens() {
 		return false
 	}
 	if p.svgsDirty {
@@ -2604,6 +2613,9 @@ func (p *Page) ElementAt(x, y float64) *dom.Node {
 func (p *Page) TextRects(n *dom.Node, from, to int) []float64 {
 	if n.Type != dom.TypeText || n.Parent == nil {
 		return nil
+	}
+	if from == to {
+		return p.caretRects(n, from)
 	}
 	// Layout knows the text of an element, not of its nodes, and drops white
 	// space: count the other characters.
@@ -2814,6 +2826,7 @@ func (p *Page) KidsChanged(n *dom.Node, kids []*dom.Node) {
 		p.changedAt(n, kids...)
 		return
 	}
+	p.sheets.checked = p.sheets.checked && !holdSheet(kids)
 	known := false
 	for up := n; up != nil; up = up.Up() {
 		if up.Type == dom.TypeElement && readsText(up) {
@@ -3579,6 +3592,10 @@ func (p *Page) hostCall(a []any) (any, error) {
 			p.AddNote(FromSecurity, "error", "Failed to find a valid digest in the 'integrity' attribute for resource '"+fmt.Sprint(a[3])+"' with computed SHA-256 integrity '"+base64.StdEncoding.EncodeToString(sum[:])+"'. The resource has been blocked.")
 		}
 		return err == nil, nil
+	case "hears": // whether the developer tools want to know of a request that nobody sends
+		return p.fetcher != nil && fetch.Watching(p.ctxOrBG()), nil
+	case "fetchedHere":
+		return nil, p.tellHere(a)
 	case "fetch", "fetchNow":
 		if len(a) < 5 {
 			return false, nil
@@ -3657,6 +3674,18 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if ref := p.chosenReferrer(u, a); ref != "" {
 			reqHeader.Set("Referer", ref)
 		}
+		policy := p.chosenPolicy(a)
+		if a[0] == "fetch" && u.Scheme == "blob" && !p.fetcher.HasBlob(u.String()) {
+			how := "fetch"
+			if len(a) > 14 && a[14] == "xmlhttprequest" {
+				how = "xmlhttprequest"
+			}
+			err := p.tellHere([]any{"", how, method, u.String(), hdrJSON, false, 0, "", "", "", "net::ERR_FILE_NOT_FOUND"})
+			p.Runtime.Post(func() {
+				_, _ = p.Runtime.Call("__fetchDone", id, false, 0, "", "", "Failed to fetch")
+			})
+			return true, err
+		}
 		creds := "same-origin"
 		if len(a) > 7 && a[7] != nil {
 			creds = strings.ToLower(strings.TrimSpace(fmt.Sprint(a[7])))
@@ -3687,6 +3716,10 @@ func (p *Page) hostCall(a []any) (any, error) {
 					reqHeader.Del(k)
 				}
 			}
+		}
+		var mixed []byte
+		if len(a) > 16 && a[16] == true {
+			mixed = bodyBytes
 		}
 		by, shown := p.initiatedBy(nil), ""
 		if by != nil && len(a) > 14 && a[14] == "track" { // of a <track>, for its video
@@ -3754,14 +3787,14 @@ func (p *Page) hostCall(a []any) (any, error) {
 			delete(p.answers, id)
 			rt.Done()
 		}
-		asked, dest, xhr := "", "empty", len(a) > 14 && a[14] == "xmlhttprequest"
+		asked, dest := "", "empty"
 		if xhr {
 			dest = "xmlhttprequest"
 		}
-		_, mixed := p.securedAs(u, dest, func(err error) string {
+		_, refused := p.securedAs(u, dest, func(err error) string {
 			if asked = fetch.NewID(); err != nil {
 				p.fetcher.TellRefused(p.withTop(p.ctxOrBG()), fetch.Request{ID: asked, By: by, Method: method, URL: resolvedURL, Header: reqHeader, Body: bodyBytes,
-					Credentials: creds, InitiatorOrigin: initiatorOrigin, Mode: fetchMode, Dest: "empty", Shown: shown, XHR: xhr, Priority: priority}, "mixed-content")
+					Credentials: creds, InitiatorOrigin: initiatorOrigin, Mode: fetchMode, Dest: "empty", Shown: shown, XHR: xhr, Policy: policy, Priority: priority}, "mixed-content")
 			}
 			return asked
 		})
@@ -3778,8 +3811,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 			if early != nil {
 				do = func(ctx context.Context, _ fetch.Request) (*fetch.Response, error) { return early.wait(ctx) }
 			}
-			if mixed != nil {
-				do = func(context.Context, fetch.Request) (*fetch.Response, error) { return nil, mixed }
+			if refused != nil {
+				do = func(context.Context, fetch.Request) (*fetch.Response, error) { return nil, refused }
 			}
 			res, err := do(steps.watch(fetchCtx), fetch.Request{
 				ID:              asked,
@@ -3788,6 +3821,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				URL:             resolvedURL,
 				Header:          reqHeader,
 				Body:            bodyBytes,
+				Mixed:           mixed,
 				Credentials:     creds,
 				Redirect:        redirect,
 				Cache:           cache,
@@ -3798,6 +3832,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				Shown:           shown,
 				XHR:             xhr,
 				Reading:         ans.reads,
+				Policy:          policy,
 				Priority:        priority,
 				OnHead:          func(r *fetch.Response) { streamed = true; ans.head(r) },
 				OnBody:          func(b []byte) error { return ans.body(fetchCtx, b) },
@@ -4170,6 +4205,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 				p.PendingNav, p.pendingBy = target, p.initiatedBy(nil)
 				p.PendingNavReplace = len(a) == 2 && p.inPlace() // with a third it is a link's
 				p.pendingNavPush = len(a) > 2
+				if len(a) == 2 || a[2] == "link" {
+					p.tellGoes("anchorClick", target)
+				} else {
+					p.tellGoes("scriptInitiated", target)
+				}
 			}
 		}
 		return nil, nil
@@ -4236,12 +4276,14 @@ func (p *Page) hostCall(a []any) (any, error) {
 				p.leadsAnew()
 				p.PendingNav, p.pendingBy = target, p.initiatedBy(nil)
 				p.PendingNavReplace = true
+				p.tellGoes("scriptInitiated", target)
 			}
 		}
 		return nil, nil
 	case "reload":
 		p.leadsAnew()
 		p.PendingReload = true
+		p.tellGoes("reload", p.URL)
 		return nil, nil
 	case "resetForm":
 		if len(a) > 1 && p.JSDOM != nil {
@@ -4438,6 +4480,8 @@ func (p *Page) takeDirty() bool {
 	}
 	if !changed {
 		p.dirtyWhy = ""
+	} else {
+		p.drawings++
 	}
 	return changed
 }
@@ -4544,7 +4588,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 	switch u.Scheme {
 	case "http", "https", "blob", "data":
 	case "file":
-		if fetch.SchemeOf(p.URL) == "file" { // only a file can show another
+		if p.files { // only a file, or what is written in one, can show another
 			break
 		}
 		p.AddNote(FromSecurity, "error", "Not allowed to load local resource: "+u.String())
@@ -4559,7 +4603,8 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 	}
 	turn := p.sent(n)
 	p.notLazy(n)
-	why := "scriptInitiated"
+	why := cmp.Or(p.frameWhy, "scriptInitiated")
+	p.frameWhy = ""
 	if post == nil {
 		p.dontSend(nil, n)
 	} else {
@@ -4637,7 +4682,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 		}
 		if post != nil {
 			sent := post.Request()
-			req.Method, req.Body = sent.Method, sent.Body
+			req.Method, req.Body, req.Mixed = sent.Method, sent.Body, sent.Mixed
 			for k, v := range sent.Header {
 				req.Header[k] = v
 			}
@@ -4675,6 +4720,13 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 					Error:      errMsg,
 				})
 				if outdated() {
+					return
+				}
+				if err != nil && fetch.ErrorCode(err) == "ERR_ABORTED" { // only the tools do that: the frame stays as it was
+					p.dropped = true
+					loaded()
+					p.dropped = false
+					p.frameStops(n, loader)
 					return
 				}
 				p.frameShows(n, frameSource{loader: loader, url: targetURL}, true)
@@ -5017,6 +5069,8 @@ func (p *Page) ensureRTC() *webrtc.Manager {
 				}
 			},
 		})
+		ctx := p.ctxOrBG()
+		p.rtc.SetOffline(func() bool { return fetch.Peerless(ctx) })
 		p.rtcSend.Store(p.rtc)
 	}
 	return p.rtc

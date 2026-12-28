@@ -282,6 +282,8 @@ type Page struct {
 	PendingReload     bool
 	holdScroll        bool             // see HoldsScroll
 	pendingNavPush    bool             // PendingNav makes a new entry in any case
+	pendingWhy        string           // the protocol's reason for it
+	frameWhy          string           // that for the frame that is sent somewhere next
 	pendingBy         *fetch.Initiator // who has asked for PendingNav, until Referral says it
 	refresh           refresh
 	loadEnded         bool                     // the load event is over
@@ -316,6 +318,7 @@ type Page struct {
 	liveTo atomic.Bool                   // it was
 
 	dragState
+	steers steers
 
 	devtoolsMu          sync.Mutex
 	fetchMu             sync.Mutex
@@ -343,6 +346,7 @@ type Page struct {
 	soundClock          func() time.Duration
 	videoDecoder        VideoDecoderFunc
 	filePicker          ChooseFilesFunc
+	fileTakers          fileTakers
 	choosing            bool // the dialog is open
 	noVP9               bool
 	tabbedOut           bool               // Tab went past the end of this page, which is in a frame
@@ -434,6 +438,8 @@ type Page struct {
 	dropper             func()     // ends the picking of a color; see openDropper
 	lead                leading    // whether it may send the whole tab elsewhere
 	hidden              bool       // see SetHidden
+	frozen              bool       // see Freeze
+	finding             *finding   // see Find
 	behind              bool       // what SetHidden was last told
 	unfocused           bool       // nothing here has the focus, whatever is the active element
 	keysAway            bool       // the opposite of what SetFocused was last told
@@ -459,6 +465,7 @@ type Page struct {
 	frames              map[*dom.Node]*frame       // what the iframes show
 	framed              map[*dom.Node]*frameRecord // the frames as the developer tools know them
 	outer               *Page                      // see outermost; nil for p itself
+	TestAddresses       TestAddresses              // of the outermost page, nil unless the developer tools have some
 	framesMade          int
 	newFrames           bool   // the parser has brought iframes since framesBegin
 	mimeType            string // of the answer that brought it
@@ -482,10 +489,12 @@ type Page struct {
 	typed               typeahead
 	boxDirty            bool
 	frameDirty          bool
+	drawings            int // see Drawn
 	dirtyWhy            string
-	retexted            []*dom.Node // what TextChanged was told of since the last styles
-	rekidded            []*dom.Node // what KidsChanged was told of since then
-	shifted             float64     // TakeShift
+	retexted            []*dom.Node               // what TextChanged was told of since the last styles
+	rekidded            []*dom.Node               // what KidsChanged was told of since then
+	shifted             float64                   // TakeShift
+	darkened            map[*css.Style]*css.Style // what shownStyles has made of Styles
 	svgCache            map[*dom.Node]svgState
 	svgHits             svgHits // see svgPart
 	lastBox             *layout.Box
@@ -510,6 +519,7 @@ type Page struct {
 	fling               *fling // of the last one
 	shownBy             shownBy
 	firsts              []fetch.FirstScript // see runFirsts
+	readsFirsts         bool                // see AwaitsFirsts
 	resized             bool                // its scripts are still to hear of a new size
 	viewportH           float64
 	scrollX             float64
@@ -685,7 +695,7 @@ func (p *Page) LayoutFocused(width float64, focused *dom.Node) *layout.Box {
 	var box *layout.Box
 	for range roomTries {
 		p.useScreen()
-		box = layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, width, focused)
+		box = layout.LayoutWithFocus(p.Doc, p.shownStyles(), p.Replaced, p.fonts, width, focused)
 		if !p.fitContainers(box) {
 			break
 		}
@@ -761,9 +771,10 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 				InitiatorOrigin: navOrigin,
 				Unasked:         alone,
 				Cache:           again,
+				Visit:           opt.Visit,
 			})
 		} else {
-			res, err = f.Do(ask, fetch.Request{Method: http.MethodGet, URL: abs, Cache: opt.Cache})
+			res, err = f.Do(ask, fetch.Request{Method: http.MethodGet, URL: abs, Cache: opt.Cache, Visit: opt.Visit})
 		}
 		came.in.end(res, err)
 		dur := time.Since(start)
@@ -808,7 +819,7 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 			page.PrependNetwork(docEntry)
 		}
 		nextURL := ""
-		if page != nil && loadErr == nil && ctx.Err() == nil && hop < maxClientRedirects {
+		if page != nil && loadErr == nil && ctx.Err() == nil && hop < maxClientRedirects && opt.Begins == nil { // else who shows it does that
 			nextURL = page.initialClientRedirect()
 		}
 		if nextURL == "" {
@@ -926,6 +937,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		return nil, err
 	}
 	markup = strings.TrimPrefix(markup, "\uFEFF")
+	came := opt.inTime(ctx, u, markup) // see steers
 	var doc *dom.Node
 	if opt.Window != nil && emptyPage(abs) && opt.origin == "" {
 		opt.base, opt.origin = opt.Window.blank()
@@ -1119,6 +1131,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	}
 	out.traceStart(ctx, parsed, at)
 	out.startsAs(opt.Emulation)
+	out.steers.came = came
 	out.srcdoc, out.blank = opt.srcdoc, opt.blank
 	out.asks, out.noJS, out.scriptsForbidden = ask, opt.NoJS, forbidden
 	out.dialogs = out.dialogsOf(&opt, u)
@@ -1575,7 +1588,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 
 	// Frames need the engine too, also those of a page that may have no scripts,
 	// which then runs none (p.noJS).
-	needsJS := hasJS || len(staticIframes) > 0 || (!opt.NoJS && (fetch.WantsScripts(ctx) || namesRules(opt.Header, opt.IframeDepth) || autofocuses(doc) || autoplays(doc) || out.inspected.awaited()))
+	needsJS := hasJS || len(staticIframes) > 0 || a != nil && a.in.hold != nil && !opt.NoJS || // the tools may want it before the rest comes
+		(!opt.NoJS && (fetch.WantsScripts(ctx) || namesRules(opt.Header, opt.IframeDepth) || autofocuses(doc) || autoplays(doc) || out.inspected.awaited()))
 	if a != nil && !needsJS {
 		out.onLive = opt.OnLive
 		var ok bool
@@ -1772,6 +1786,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		hdr.Set("Accept", accept)
 	}
 	policy := from.policy
+	used := policy
 	var refHdr string
 	if referrerOverride != "" {
 		// External stylesheet url(...) uses the stylesheet's own Referrer-Policy
@@ -1779,6 +1794,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		// <meta name="referrer">.
 		if ru, rerr := url.Parse(referrerOverride); rerr == nil && ru.Scheme != "" {
 			refHdr = fetch.ReferrerForPolicy(referrerPolicyOverride, ru, abs)
+			used = referrerPolicyOverride
 		} else {
 			refHdr = fetch.ReferrerForPolicy(policy, from.doc.url, abs)
 		}
@@ -1801,7 +1817,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		if from.priority == "script_late" || from.priority == "image_early" { // so are they ahead of the parser
 			from.priority = ""
 		}
-		r := fetch.Request{ID: cmp.Or(id, asked), Method: http.MethodGet, URL: abs.String(), Header: hdr, Mode: mode, Dest: dest, Priority: from.priority, By: askedBy(from.by, dest, referrerOverride)}
+		r := fetch.Request{ID: cmp.Or(id, asked), Method: http.MethodGet, URL: abs.String(), Header: hdr, Mode: mode, Dest: dest, Policy: used, Priority: from.priority, By: askedBy(from.by, dest, referrerOverride)}
 		r.Named = func(id string) { meta.Request = id }
 		p.fetcher.TellRefused(p.withTop(ctx), r, rule)
 		if dest == "style" && from.sheetAt.file != "" {
@@ -1821,6 +1837,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		InitiatorOrigin: p.initiator(),
 		Mode:            mode,
 		Dest:            dest,
+		Policy:          used,
 		Priority:        from.priority,
 		Begun:           from.begun,
 		By:              askedBy(from.by, dest, referrerOverride),

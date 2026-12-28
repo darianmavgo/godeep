@@ -38,6 +38,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
@@ -57,6 +58,14 @@ type Target interface {
 	// Watch is what the tab's requests are told to, those for its documents too: the
 	// contexts of all are made with fetch.WithWatch. It is the same one always.
 	Watch() *fetch.Watch
+}
+
+// kind is the type of the target if it is within a tab, such as "worker"; "" is the tab.
+func (s *Session) kind() string {
+	if t, ok := s.target.(interface{ Kind() string }); ok {
+		return t.Kind()
+	}
+	return ""
 }
 
 // Command answers one command. It returns what the protocol calls its result, which
@@ -239,6 +248,9 @@ func undone(field, what string, at int) string {
 }
 
 func kindOf(t reflect.Type) string {
+	if t == reflect.TypeFor[[]byte]() {
+		return "binary"
+	}
 	switch t.Kind() {
 	case reflect.Bool:
 		return "bool"
@@ -307,6 +319,9 @@ type Session struct {
 
 	queueMu sync.Mutex
 	queue   []order
+	then    []func()    // for the end of show: what the page did before that, once its worlds are told
+	arrives func()      // of Page.navigate: answers it, before anything is told of the page
+	waits   *time.Timer // while the queue is for the page that comes; see holds
 	// One connection has the sessions of several targets (see target.go). The first
 	// is root of all; the messages of the others name theirs.
 	root    *Session
@@ -320,11 +335,15 @@ type Session struct {
 	// pausedFor is a string: what the page shows while the debugger holds it.
 	pausedFor atomic.Value
 
-	mu     sync.Mutex // for send: messages go one at a time, in order
-	closed bool
-	others map[string]*Session // of the root: by id
-	tab    bool                // it is with the tab, and not the page in it
-	shown  *Session            // of a root with the tab: the first one with its page
+	mu       sync.Mutex // for send: messages go one at a time, in order
+	closed   bool
+	others   map[string]*Session    // of the root: by id
+	hears    atomic.Bool            // of the page's message boxes: Page is enabled
+	tab      bool                   // it is with the tab, and not the page in it
+	seat     *content.Window        // of the tab, for a session that the browser began; may be nil
+	endPages atomic.Pointer[func()] // of one with a tab: ends those that it began with its page
+	context  string                 // its browser context; "": not known without a page
+	shown    *Session               // of a root with the tab: the first one with its page
 
 	// See inspector.go.
 	arrivals atomic.Int64     // counts what is told of a page before the tab shows it
@@ -448,10 +467,23 @@ func (s *Session) begin() {
 			}
 		}
 		if s.tab {
-			s.parts["Runtime"] = Part{Commands: Commands{"runIfWaitingForDebugger": func(*Call) (any, error) { return nil, nil }}}
+			s.parts["Runtime"] = Part{Commands: Commands{"runIfWaitingForDebugger": func(*Call) (any, error) {
+				s.Resume()
+				return nil, nil
+			}}}
+		} else if s.whole() != nil {
+			c := &cookieTable{s}
+			s.parts["Storage"] = Part{Commands: Commands{"getCookies": c.all, "setCookies": c.setAll, "clearCookies": c.clear}}
 		}
 		s.direct.Store(&direct)
 	})
+}
+
+// held reports whether the target waits for Resume.
+func (s *Session) held() bool {
+	s.root.mu.Lock()
+	defer s.root.mu.Unlock()
+	return s.resume != nil
 }
 
 // Resume lets the target go on, if it was held for the client.
@@ -515,6 +547,9 @@ func (s *Session) show(p *content.Page) {
 	}
 	s.page = p
 	s.join(p)
+	if s.arrives != nil && p != nil { // without one the page is still to come
+		s.arrives()
+	}
 	// The client forgets the sheets it has at Page.frameNavigated, so that comes first.
 	// Others use the world that Runtime has for the page.
 	l := slices.DeleteFunc(s.domains(), func(n string) bool { return n == "Page" || n == "Runtime" })
@@ -523,8 +558,14 @@ func (s *Session) show(p *content.Page) {
 			s.guard(name, func() { f(p) })
 		}
 	}
+	then := s.then
+	s.then = nil
+	for _, f := range then {
+		f()
+	}
 	if p != nil {
 		s.letGo(math.MaxInt64)
+		s.resumes()
 	}
 }
 
@@ -536,6 +577,7 @@ func (s *Session) letGo(till int64) {
 
 // Close ends s.
 func (s *Session) Close() {
+	s.unhear()
 	r := s.root
 	r.mu.Lock()
 	s.closed = true

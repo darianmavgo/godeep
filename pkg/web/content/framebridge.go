@@ -29,7 +29,7 @@ func (p *Page) connectFrame(n *dom.Node, f *frame) {
 		return
 	}
 	if sub := f.page; sub.Runtime == nil { // it has no scripts of its own
-		sub.ctx = p.ctxOrBG()
+		sub.ctx = p.frameCtx(n, f)
 		if err := sub.EnsureJS(); err != nil {
 			p.Warnings = append(p.Warnings, "iframe: "+err.Error())
 			return
@@ -103,6 +103,7 @@ func (p *Page) blankFrame(n *dom.Node) bool {
 	}
 	return (blankOf(n) != "" || isJavaScript(strings.TrimSpace(n.Get("src")))) && n.Get("srcdoc") == "" && p.emptyFrame(n, p.nameOf(n))
 }
+
 
 // FillFrames has scripts' worlds made for the iframes in p that go nowhere, which else get
 // theirs when a script asks: the console lists them.

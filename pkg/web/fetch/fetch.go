@@ -50,6 +50,7 @@ type Request struct {
 	URL             string
 	Header          http.Header
 	Body            []byte
+	Mixed           []byte    // Body as the developer tools can read it, if files, blobs or a stream are in it; nil if not
 	Begun           time.Time // when the page asked for it: a blob: address may have been revoked since
 	OmitCredentials bool
 	Credentials     string // "omit", "same-origin" (cookies only until another origin comes in) or "include", which "" is
@@ -65,6 +66,7 @@ type Request struct {
 	// Priority is which of the mode's values request.priority.* goes, where Dest
 	// doesn't tell: "script_late", say.
 	Priority   string
+	Visit      string // how the tab came to its document, for its Watch: content.Options.Visit
 	FrameAllow string // the allow attribute of the frame that this loads
 	// Allow, if set, is asked before a redirect of a page's request is followed.
 	Allow func(to *url.URL) error
@@ -79,6 +81,9 @@ type Request struct {
 	// strict-origin-when-cross-origin (ReferrerHeader), unless Header already
 	// has a Referer.
 	Referrer string
+	// Policy is the referrer policy that the page has given it, "" for the default one: only
+	// for who watches. Header has what comes of it.
+	Policy string
 	// MaxLength, if not 0, refuses a whole body that is longer, with
 	// ErrTooLong, before it is read. It needs a request that isn't cached.
 	MaxLength int64
@@ -152,6 +157,7 @@ type reqMeta struct {
 	own        bool
 	frameAllow string
 	priority   string
+	policy     string
 	referrer   string
 	asks       bool      // a 304 is for the cache
 	crossing   *crossing // nil for navigations and what no page asked for
@@ -427,7 +433,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 
 		// Apply strict-origin-when-cross-origin Referer stripping on every hop
 		// so OAuth ?code=...&state=... query strings never leak cross-origin.
-		if rawRef := r2.Header.Get("Referer"); rawRef != "" {
+		if rawRef := r2.Header.Get("Referer"); rawRef != "" && rawRef != addedHeader(r2.Context(), "Referer") {
 			if refU, err := url.Parse(rawRef); err == nil {
 				if stripped := StrictOriginWhenCrossOrigin(refU, r2.URL); stripped != "" {
 					r2.Header.Set("Referer", stripped)
@@ -593,7 +599,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		var unsafe error
 		if meta.held != nil {
 			meta.held.begin(r2, meta, urgency(cmp.Or(meta.priority, meta.dest), m))
-			sent, resp, err := meta.held.ask(r2, cookiesOf, initU)
+			sent, resp, err := meta.held.ask(r2, cookiesOf, initU, int64(f.MaxBody()))
 			if err != nil {
 				return nil, err
 			}
@@ -986,6 +992,7 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 		own:               r.Own,
 		frameAllow:        r.FrameAllow,
 		priority:          r.Priority,
+		policy:            r.Policy,
 		referrer:          r.Referrer,
 		crossing:          newCrossing(ctx, r, mode),
 		asks:              r.asks != nil,

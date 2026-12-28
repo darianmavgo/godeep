@@ -2,6 +2,7 @@ package devtools
 
 import (
 	"cmp"
+	"crypto/md5"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -28,10 +29,13 @@ type audits struct {
 
 	looked   map[*content.Page]*lookedAt
 	elements map[*content.Page]*seenElements
+	interest map[*dom.Node]string // what lookAtInterest has seen: "told", or the attributes it went by
+	late     bool                 // what there is now is told of at the next change
 }
 
 func newAudits(s *Session) Part {
 	a := &audits{s: s}
+	s.Nodes().OnRan = append(s.Nodes().OnRan, a.lookAgain)
 	return Part{
 		Commands: Commands{
 			"enable":           func(*Call) (any, error) { a.enable(); return nil, nil },
@@ -64,15 +68,21 @@ func (a *audits) leave() {
 
 func (a *audits) enable() {
 	if !a.on {
-		a.on = true
+		a.on, a.late = true, true
 		a.watch(true)
+		a.late = false
 	}
 }
 
 type fields = map[string]any
 
 func (a *audits) add(code, kind string, details fields) {
-	a.s.Event("Audits.issueAdded", fields{"issue": fields{"code": code, "details": fields{kind: details}}})
+	issue := fields{"code": code, "details": fields{kind: details}}
+	if asked, ok := details["request"].(fields); ok && code == "CorsIssue" { // it has a number, the same for every client
+		sum := md5.Sum(fmt.Append(nil, asked["requestId"], asked["url"], details["corsErrorStatus"]))
+		issue["issueId"] = fmt.Sprintf("%X", sum)
+	}
+	a.s.Event("Audits.issueAdded", fields{"issue": issue})
 }
 
 // watch tells of the page's issues, those from before too. late says that the page was
@@ -323,8 +333,8 @@ func (a *audits) encoded(c *Call) (any, error) {
 		return nil, err
 	}
 	var file []byte
-	if m, _ := got.(map[string]any); m["base64Encoded"] == true {
-		file, _ = base64.StdEncoding.DecodeString(m["body"].(string))
+	if b, _ := got.(bodyAnswer); b.Coded {
+		file, _ = base64.StdEncoding.DecodeString(b.Body)
 	}
 	if len(file) == 0 {
 		return nil, errors.New("Failed to decode original image")

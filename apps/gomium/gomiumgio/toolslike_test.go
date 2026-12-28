@@ -62,17 +62,57 @@ Promise.reject(new Error("refused"));
 `
 
 // besidePages are the pages to compare with, and which element to select there.
-var besidePages = []struct {
+type besideCase struct {
 	name, pick string
 	files      map[string]string
-}{
-	{"plain", "#card", map[string]string{"/": besidePage, "/site.css": besideCSS, "/site.js": besideJS}},
-	{"frames", "iframe", map[string]string{
+	steps      []besideStep // others than besideSteps
+}
+
+type besideStep struct{ name, script string }
+
+var besidePages = []besideCase{
+	{name: "passkeys", files: map[string]string{"/": `<!doctype html><title>Passkeys</title><p>Keys<script>
+const bytes = (n) => new Uint8Array(n).fill(7); let last;
+const make = (name, o) => navigator.credentials.create({ publicKey: { challenge: bytes(16), rp: { name: "x" }, user: { id: bytes(5), name, displayName: name },
+	pubKeyCredParams: [{ type: "public-key", alg: -7 }], timeout: 1000, ...o } }).then((c) => { last = c.rawId; return "made"; }, String);
+const ask = () => navigator.credentials.get({ publicKey: { challenge: bytes(16), timeout: 1000, allowCredentials: [{ type: "public-key", id: last }] } }).then((c) => "signed", String);
+</script>`}, steps: []besideStep{
+		{"start", `await views.showView("webauthn-pane");`},
+		{"enabled", `press("Enable virtual authenticator environment");`},
+		{"options", `const p = find((e) => e.id === "protocol"); p.value = "u2f"; p.dispatchEvent(new Event("change")); await rest();`},
+		{"added", `const p = find((e) => e.id === "protocol"); p.value = "ctap2"; p.dispatchEvent(new Event("change")); await rest();
+
+press("Supports resident keys"); await rest(); press("Supports user verification"); await rest(); press("Supports large blob"); await rest(); press("Add"); await rest();`},
+		{"second", `press("Add"); await rest();`},
+		{"no-key", `say(await inPage("make('ann')"));`},
+		{"active", `find((e) => e.type === "radio").click(); await rest(); say(await inPage("make('ann', { authenticatorSelection: { residentKey: 'required' } })")); say(await inPage("make('bob')")); await rest();`},
+		{"signed", `say(await inPage("ask()")); say(await inPage("ask()")); await rest();`},
+		{"removed", `find((e) => e.localName === "devtools-button" && e.textContent.trim() === "Remove").click(); await rest();`},
+		{"renamed", `find((e) => e.title === "Edit name").click(); await rest(); const f = find((e) => e.className === "authenticator-name-field"); f.value = "My key"; f.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await rest();`},
+		{"one-less", `find((e) => e.localName === "button" && e.className === "text-button").click(); await rest(); say(await inPage("make('cid')")); await rest();`},
+		{"reloaded", `SDK.TargetManager.TargetManager.instance().primaryPageTarget().model(SDK.ResourceTreeModel.ResourceTreeModel).reloadPage(); await new Promise((r) => setTimeout(r, 1500)); say(await inPage("make('dan')")); await rest();`},
+		{"disabled", `press("Enable virtual authenticator environment"); await rest();`},
+	}},
+	{name: "autofill", files: map[string]string{"/": `<!doctype html><title>Autofill</title><form><p><label>Name <input name=name autocomplete=name></label><p><label>Street <input name=street autocomplete=street-address></label>
+<p><label>City <input name=city></label><p><label>Zip code <input name=zip></label><p><label>Country <select name=country><option>Germany<option>United States</select></label><p><label>E-mail <input id=mail></label></form>`, "/other": "<p>Other"}, steps: []besideStep{
+		{"start", `await views.showView("autofill-view");`},
+		{"tests", `press("Show test addresses in autofill menu"); await rest();`},
+		{"filled", `const n = await node("input"); await views.showView("console");
+for (let i = 0; i < 30; i++) { const a = await n.domModel().target().model(SDK.AutofillModel.AutofillModel).agent.invoke_trigger({ fieldId: n.backendNodeId(), address: { fields: [["ADDRESS_HOME_COUNTRY", "US"], ["NAME_FULL", "Jon Stewart Doe"],
+	["ADDRESS_HOME_LINE1", "1600 Fake Street"], ["ADDRESS_HOME_LINE2", "Apartment 1"], ["ADDRESS_HOME_ZIP", "94043"], ["ADDRESS_HOME_CITY", "Mountain View"], ["ADDRESS_HOME_STATE", "CA"], ["EMAIL_ADDRESS", "test@example.us"]].map(([name, value]) => ({ name, value })) } });
+	if (!a.getError()) break; await rest(); }
+await rest();`},
+		{"marked", `find((e) => e.className.includes?.("matches-filled-field")).dispatchEvent(new MouseEvent("mouseenter")); await rest();`},
+		{"unmarked", `find((e) => e.className.includes?.("matches-filled-field")).dispatchEvent(new MouseEvent("mouseleave")); await rest();`},
+		{"away", `await inPage("location = '/other'"); await new Promise((r) => setTimeout(r, 1500));`},
+	}},
+	{name: "plain", pick: "#card", files: map[string]string{"/": besidePage, "/site.css": besideCSS, "/site.js": besideJS}},
+	{name: "frames", pick: "iframe", files: map[string]string{
 		"/":     `<!doctype html><title>Frames</title><script src=/site.js></script><iframe id=one name=first src=/in></iframe><iframe srcdoc="<b>Text</b><script>console.log('in srcdoc')</script>"></iframe><iframe></iframe><p>Below`,
 		"/in":   `<!doctype html><title>Inside</title><link rel=stylesheet href=/in.css><h2 class=t>Inside</h2><script>console.log("inside", location.pathname, top === parent); setTimeout(() => nothing.here, 0)</script><iframe src=/deep></iframe>`,
 		"/deep": "<p>Deep", "/in.css": ".t { color: green }", "/site.js": "console.log('top')",
 	}},
-	{"form", "form", map[string]string{
+	{name: "form", pick: "form", files: map[string]string{
 		"/": `<!doctype html><title>Form</title><style>form { display: grid; grid-template-columns: 8em 1fr; gap: 6px } input:invalid { outline: 1px solid red } @layer base { label { font-weight: bold } }</style>
 <form action=/send method=post><label for=a>Name</label><input id=a name=a required placeholder="Your name"><label for=b>Mail</label><input id=b type=email value=wrong><label>Pick</label><select name=c><option>One<option selected>Two</select><label for=nobody>Off</label><input type=checkbox checked disabled><textarea rows=2>Text</textarea><button>Send</button></form><script src=/site.js></script>`,
 		"/site.js": `const f = document.forms[0];
@@ -83,13 +123,13 @@ console.log(f, f.elements, new FormData(f), f.checkValidity());
 fetch("/api").then(r => r.json()).catch(e => console.error(e));
 document.querySelector("..");`,
 	}},
-	{"led", "p", map[string]string{ // a reload leads elsewhere, in the page and in a frame
+	{name: "led", pick: "p", files: map[string]string{ // a reload leads elsewhere, in the page and in a frame
 		"/":     "<!doctype html><title>Led</title><p>First<script>function lead() { location = '/two'; }\nif (performance.getEntriesByType('navigation')[0].type === 'reload') setTimeout(lead, 100)</script>",
 		"/two":  "<!doctype html><title>Two</title><p>Second<iframe src=/in></iframe>",
 		"/in":   "<!doctype html><script>function go() { fetch('/data'); location = '/end'; }\nsetTimeout(go, 100)</script>",
 		"/data": "{}", "/end": "<p>End",
 	}},
-	{"long", "#r150", map[string]string{
+	{name: "long", pick: "#r150", files: map[string]string{
 		"/": "<!doctype html><title>Long</title><style>table { border-collapse: collapse } td { border: 1px solid #ccc; padding: 2px 6px } tr:nth-child(odd) { background: #eee }</style><table>" + besideRows() + "</table><script>for (let i = 0; i < 300; i++) console.log('line ' + i, i)</script>",
 	}},
 }
@@ -103,7 +143,7 @@ func besideRows() string {
 }
 
 // besideSteps are run in the tools themselves, Gomium's and Chromium's.
-var besideSteps = []struct{ name, script string }{
+var besideSteps = []besideStep{
 	{"elements", `const n = await node(PICK); await Common.Revealer.reveal(n);`},
 	{"computed", `await views.showView("computed");`},
 	{"layout", `await views.showView("elements.layout");`},
@@ -127,9 +167,14 @@ await Common.Revealer.reveal(Forward.UIRequestLocation.UIRequestLocation.tab(l.a
 }
 
 func besideScript(step string) string {
-	return `(async () => { const say = (t) => { (globalThis.besideSaid ??= []).push(t); }; try {
+	return `(async () => { globalThis.besideErrors ??= (addEventListener("error", (e) => besideErrors.push(e.error?.stack)), []); const say = (t) => { (globalThis.besideSaid ??= []).push(t); }; try {
 const Common = await import("devtools://devtools/bundled/core/common/common.js"), SDK = await import("devtools://devtools/bundled/core/sdk/sdk.js"), UI = await import("devtools://devtools/bundled/ui/legacy/legacy.js");
 const views = UI.ViewManager.ViewManager.instance();
+const every = function* (at) { for (const e of at.querySelectorAll("*")) { yield e; if (e.shadowRoot) yield* every(e.shadowRoot); } };
+const find = (is) => { for (const e of every(document)) if (is(e)) return e; throw new Error("nothing like " + is); };
+const press = (text) => find((e) => (e.localName === "devtools-checkbox" || e.localName === "devtools-button") && e.textContent.trim() === text).click();
+const rest = () => new Promise((r) => setTimeout(r, 400));
+const inPage = async (expression) => { await SDK.TargetManager.TargetManager.instance().primaryPageTarget().emulationAgent().invoke_setFocusEmulationEnabled({ enabled: true }); await SDK.TargetManager.TargetManager.instance().primaryPageTarget().pageAgent().invoke_bringToFront(); const a = await SDK.TargetManager.TargetManager.instance().primaryPageTarget().runtimeAgent().invoke_evaluate({ expression, awaitPromise: true, userGesture: true }); return a.result.value ?? a.result.description; };
 const node = async (q) => { const m = SDK.TargetManager.TargetManager.instance().primaryPageTarget().model(SDK.DOMModel.DOMModel); const d = await m.requestDocument(); return m.nodeForId(await m.querySelector(d.id, q)); };
 ` + strings.ReplaceAll(step, `import("./`, `import("devtools://devtools/bundled/`) + `
 say("done"); } catch (e) { say("FAILED " + e + e.stack) } })(); 0`
@@ -161,15 +206,27 @@ func TestToolsBeside(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			beside(t, filepath.Join(dir, "saved-"), chromium, cmp.Or(os.Getenv("GOMIUM_SAVED_PICK"), "body"), files)
+			beside(t, filepath.Join(dir, "saved-"), chromium, besideCase{pick: cmp.Or(os.Getenv("GOMIUM_SAVED_PICK"), "body"), files: files})
 		})
 	}
 	for _, p := range besidePages {
-		t.Run(p.name, func(t *testing.T) { beside(t, filepath.Join(dir, p.name+"-"), chromium, p.pick, p.files) })
+		t.Run(p.name, func(t *testing.T) { beside(t, filepath.Join(dir, p.name+"-"), chromium, p) })
 	}
 }
 
-func beside(t *testing.T, to, chromium, pick string, files map[string]string) {
+// host is a name for the page's server: passkeys are only for named ones.
+func (p besideCase) host() string {
+	if p.name == "passkeys" {
+		return "localhost"
+	}
+	return "127.0.0.1"
+}
+
+func beside(t *testing.T, to, chromium string, page besideCase) {
+	pick, files, steps := page.pick, page.files, page.steps
+	if steps == nil {
+		steps = besideSteps
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		text, ok := files[r.URL.Path]
 		if !ok {
@@ -180,6 +237,7 @@ func beside(t *testing.T, to, chromium, pick string, files map[string]string) {
 		_, _ = io.WriteString(w, text)
 	}))
 	defer srv.Close()
+	srv.URL = strings.Replace(srv.URL, "127.0.0.1", page.host(), 1)
 	write := func(name string, b []byte) {
 		if err := os.WriteFile(to+name, b, 0o644); err != nil {
 			t.Fatal(err)
@@ -201,7 +259,7 @@ func beside(t *testing.T, to, chromium, pick string, files map[string]string) {
 		}
 		return own.WebPage()
 	}
-	for i, s := range besideSteps {
+	for i, s := range steps {
 		if _, _, err := theirs().Runtime.EvalText(besideScript(strings.Replace(s.script, "PICK", strconv.Quote(pick), 1)), "beside"); err != nil {
 			t.Fatal(err)
 		}
@@ -214,6 +272,9 @@ func beside(t *testing.T, to, chromium, pick string, files map[string]string) {
 			if strings.Count(said, "done")+strings.Count(said, "FAILED") > i { // what it shows comes a little later
 				more++
 			}
+		}
+		if page.steps != nil {
+			t.Logf("%s: %s", s.name, said)
 		}
 		if strings.Contains(said, "FAILED") || strings.Count(said, "done") != i+1 {
 			t.Errorf("%s: %s", s.name, said)
@@ -234,6 +295,9 @@ func beside(t *testing.T, to, chromium, pick string, files map[string]string) {
 		}
 		write(s.name+"-gomium.png", b.Bytes())
 	}
+	if at, _ := theirs().EvalConsole("besideErrors[0]"); at != "undefined" {
+		t.Log(at)
+	}
 	var size image.Point
 	at, _ := theirs().EvalConsole("innerWidth + ' ' + innerHeight")
 	if n, _ := fmt.Sscan(strings.Trim(at, "\"'"), &size.X, &size.Y); n != 2 {
@@ -246,7 +310,7 @@ func beside(t *testing.T, to, chromium, pick string, files map[string]string) {
 		}
 	}
 
-	cmd := exec.Command(chromium, "--headless=new", "--mute-audio", "--no-first-run", "--window-size=1264,892", "--remote-debugging-port=0", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "--remote-allow-origins=*", "--user-data-dir="+t.TempDir(), srv.URL+"/")
+	cmd := exec.Command(chromium, "--headless=new", "--mute-audio", "--no-first-run", "--window-size=1264,892", "--remote-debugging-port=0", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost", "--remote-allow-origins=*", "--user-data-dir="+t.TempDir(), srv.URL+"/")
 	user := strings.TrimPrefix(cmd.Args[len(cmd.Args)-2], "--user-data-dir=")
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -332,8 +396,19 @@ func beside(t *testing.T, to, chromium, pick string, files map[string]string) {
 	c.SetReadLimit(1 << 28)
 	do("Emulation.setDeviceMetricsOverride", map[string]any{"width": size.X, "height": size.Y, "deviceScaleFactor": 1, "mobile": false})
 	time.Sleep(6 * time.Second)
-	for _, s := range besideSteps {
+	for i, s := range steps {
 		do("Runtime.evaluate", map[string]any{"expression": besideScript(strings.Replace(s.script, "PICK", strconv.Quote(pick), 1))})
+		for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
+			var said struct{ Result struct{ Value string } }
+			_ = json.Unmarshal(do("Runtime.evaluate", map[string]any{"expression": "String(globalThis.besideSaid)"}), &said)
+			if v := said.Result.Value; strings.Count(v, "done")+strings.Count(v, "FAILED") > i {
+				if strings.Contains(v, "FAILED") || page.steps != nil {
+					t.Logf("Chromium, %s: %s", s.name, v)
+				}
+				break
+			}
+		}
+		do("Page.bringToFront", map[string]any{}) // a step may have shown the page, and a hidden one has no picture
 		time.Sleep(2 * time.Second)
 		if s.name == "requests" {
 			time.Sleep(4 * time.Second)

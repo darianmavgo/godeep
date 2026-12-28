@@ -39,12 +39,12 @@ func (s *Styler) Inspect(from []*Source) *Inspector {
 					around += "."
 				}
 				around += a.Layer
-				l = append(l, Rule{Layer: around})
+				l = append(l, Rule{ruleText: &ruleText{Layer: around}})
 			}
 		}
 		src.Walk(func(r *SourceRule) {
 			for _, name := range r.layers {
-				l = append(l, Rule{Layer: name, Media: r.media})
+				l = append(l, Rule{ruleText: &ruleText{Layer: name, Media: r.media}})
 			}
 		})
 		trees[src.Scope] = append(trees[src.Scope], l...)
@@ -378,7 +378,7 @@ func (s *Source) Quirks() {
 	s.Walk(func(r *SourceRule) {
 		Quirks(r.Props)
 		for i := range r.sels {
-			one := []Rule{r.sels[i].r}
+			one := []Rule{r.sels[i].r.own()}
 			foldNames(one)
 			r.sels[i].r = one[0]
 		}

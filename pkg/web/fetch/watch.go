@@ -34,26 +34,35 @@ type Watch struct {
 	had  map[string]bool       // see has
 	by   map[string]*Initiator // who asked first for each file that Blink keeps
 
-	scripted atomic.Int32 // see Scripted
+	workers     []*func(any) // see ListenWorkers
+	someWorkers atomic.Bool
+	ofWorker    atomic.Bool
+	scripted    atomic.Int32 // see Scripted
 
 	networks atomic.Int32 // see Networks
+	styles   atomic.Int32 // see Styles
+	scripts  atomic.Int32 // see Scripts
 
 	met     []*CookieStep // the last ones, for tools that are opened later
 	meeting map[int]func(*CookieStep)
 
-	holder atomic.Pointer[Holder] // held.go
+	holder atomic.Pointer[[]heldBy] // held.go, never empty
 	holds  atomic.Int64
 
-	paces   []*pace               // slow.go
-	block   func(u *url.URL) bool // the same
-	network atomic.Pointer[Network]
-	changed chan struct{} // closed when paces are others
-	extra   atomic.Pointer[http.Header]
-	direct  atomic.Bool
-	first   []*FirstScript // see First
-	begins  []*func(any)   // see Begin
+	paces    []*pace                       // slow.go
+	blocks   map[any]func(u *url.URL) bool // the same; not to be changed
+	network  atomic.Pointer[Network]
+	changed  chan struct{} // closed when paces are others
+	apart    map[any]bool  // see NoPeers
+	peerless atomic.Bool   // any of apart
+	extra    atomic.Pointer[http.Header]
+	extras   []extraHeaders // what it is made of
+	direct   atomic.Bool
+	first    []*FirstScript // see First
+	begins   []*func(any)   // see Begin
 
 	around atomic.Pointer[Watch] // see WithInnerWatch
+	lends  atomic.Pointer[Watch] // see HeldBy
 }
 
 // FirstScript is what a document runs before its own scripts.
@@ -174,10 +183,50 @@ func Tell(ctx context.Context, step any) {
 
 func (w *Watch) tell(step any) {
 	w.mu.Lock()
-	defer w.mu.Unlock()
 	for _, fn := range w.to {
 		fn(step)
 	}
+	w.mu.Unlock()
+	if w.ofWorker.Load() {
+		if o := w.around.Load(); o != nil {
+			o.mu.Lock()
+			defer o.mu.Unlock()
+			for _, fn := range o.workers {
+				(*fn)(step)
+			}
+		}
+	}
+}
+
+// heard reports whether anyone is told of steps.
+func (w *Watch) heard() bool {
+	if w.some.Load() {
+		return true
+	}
+	o := w.around.Load()
+	return o != nil && w.ofWorker.Load() && o.someWorkers.Load()
+}
+
+// ListenWorkers is Listen for what the workers of the pages request that have a Watch of
+// their own.
+func (w *Watch) ListenWorkers(fn func(step any)) (stop func()) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	at := &fn
+	w.workers = append(w.workers, at)
+	w.someWorkers.Store(true)
+	return func() {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		w.workers = slices.DeleteFunc(w.workers, func(l *func(any)) bool { return l == at })
+		w.someWorkers.Store(len(w.workers) > 0)
+	}
+}
+
+// WithWorkerWatch is WithInnerWatch for a worker of a page.
+func WithWorkerWatch(ctx context.Context, w *Watch) context.Context {
+	w.ofWorker.Store(true)
+	return WithInnerWatch(ctx, w)
 }
 
 // Sent is a request on its way, or one that needs none since the answer is kept.
@@ -188,13 +237,16 @@ type Sent struct {
 	Page      string // the address of that page
 	Apart     bool   // that page, or one around it, is of another site than the one in the address bar
 	Frame     string // see WithFrame
+	Sealed    bool   // see WithSealed
 	Kind      string // what for: a Dest, "icon", "document", "xhr", "preflight" or "" for a script's fetch
 	Method    string
 	URL       string
 	Header    http.Header // all of it if Wire, else what the page gave
 	Wire      bool
 	Body      []byte
+	Mixed     bool       // files, blobs or a stream are in Body
 	From      string     // who asked, a Referrer
+	Policy    string     // Request.Policy
 	By        *Initiator // nil: it isn't known
 	Priority  string     // Request.Priority
 	At        time.Time  // when it was asked for
@@ -206,6 +258,7 @@ type Sent struct {
 	Rule      string               // the ID of the Conditions that it goes under
 	Refused   string               // the rule of the page that keeps it from being made, as in RefusedError
 	Told      bool                 // it has been told of already, before a service worker left it to the network
+	Visit     string               // Request.Visit
 	Client    *Client              // the page that asks; nil: the browser does
 	asked     Request
 }
@@ -286,6 +339,7 @@ type Answered struct {
 	Encoded    int       // the length of the head as it came, over HTTP/1 and HTTP/2
 	Text       string    // that head, if it is known
 	Led        bool      // here by another answer of a worker
+	Handed     bool      // it belongs to the worker whose script it is: see WorkerScript
 	Barred     bool      // the page gets nothing of it, only that the request failed
 	By         *ByWorker // the service worker's way to it, nil if there was none
 }
@@ -297,6 +351,8 @@ type Came struct {
 	Wire  int    // as they came, only for a request that doesn't end yet
 	Body  []byte // all until now, to be read only; nil if it is longer than what is kept
 	At    time.Time
+
+	Handed bool // as Answered.Handed
 }
 
 // Reading is how far a page has read an answer.
@@ -360,8 +416,13 @@ type Ended struct {
 	Whole     bool   // Body is all
 	WireBytes int    // with the head, and the marks of chunks or frames, over HTTP/1 and HTTP/2
 	Unsent    bool   // it was offline
+	Own       *Sizes // of an answer that no server gave, and of the script of a worker
+	Handed    bool   // as Answered.Handed
 	At        time.Time
 }
+
+// Sizes are how long an answer is said to be: with its head, and its body alone.
+type Sizes struct{ All, Body int }
 
 // watchKeeps is how much of one body the developer tools can show, as in Chromium.
 const watchKeeps = 20 << 20
@@ -422,7 +483,7 @@ func WithDocument(ctx context.Context, id string) context.Context {
 // WithFrame says from which frame the requests made with ctx are; "" is the page of the
 // tab, or of the target that the Watch is of. page is the address of the document there.
 func WithFrame(ctx context.Context, id, page string) context.Context {
-	return context.WithValue(ctx, frameKey{}, frame{id, page})
+	return context.WithValue(ctx, frameKey{}, frame{id: id, page: page})
 }
 
 type iconKey struct{}
@@ -431,7 +492,18 @@ type iconKey struct{}
 // "icon" for them. Chromium tells its developer tools that such a one is no picture of it.
 func WithIcon(ctx context.Context) context.Context { return context.WithValue(ctx, iconKey{}, true) }
 
-type frame struct{ id, page string }
+type frame struct {
+	id, page string
+	sealed   bool
+}
+
+// WithSealed says of a ctx from WithFrame that what is loaded there gets an origin of its
+// own, by the sandbox of the frame. Only the Watch is told.
+func WithSealed(ctx context.Context) context.Context {
+	f := frameOf(ctx)
+	f.sealed = true
+	return context.WithValue(ctx, frameKey{}, f)
+}
 
 func frameOf(ctx context.Context) frame {
 	f, _ := ctx.Value(frameKey{}).(frame)
@@ -453,6 +525,7 @@ type watched struct {
 	apart     bool     // one does
 	refused   string
 	frame     string
+	sealed    bool
 	r         Request
 	spaceOf   func(host string) string
 	times     timed
@@ -473,10 +546,14 @@ type watched struct {
 	at     time.Time // of the last Sent
 	body   []byte
 	size   int
-	told   bool // see Sent.Told
-	led    bool // see Answered.Led
+	told   bool   // see Sent.Told
+	shown  string // the address that the page asked for, if who holds it had another one asked
+	led    bool   // see Answered.Led
 	worker WorkerTimes
 	by     *ByWorker
+
+	script  *WorkerScript      // that this gets
+	dressed func() http.Header // with what the browser adds
 }
 
 // watch begins to follow r; nil if nobody may ask for it. The ID is given also when
@@ -496,7 +573,9 @@ func (f *Fetcher) watch(ctx context.Context, r Request) *watched {
 	}
 	t := &watched{w: w, id: id, r: r, begun: clock.Now()}
 	t.times.conns = &f.numbers
+	t.dressed = func() http.Header { return f.shownHeaders(ctx, t.r) }
 	t.icon = ctx.Value(iconKey{}) != nil
+	t.script, _ = ctx.Value(scriptKey{}).(*WorkerScript)
 	t.document, _ = ctx.Value(documentKey{}).(string)
 	if page, cross, ok := TopLevel(ctx); ok && page != nil {
 		if t.page, t.apart = page.String(), cross; !cross {
@@ -504,7 +583,7 @@ func (f *Fetcher) watch(ctx context.Context, r Request) *watched {
 		}
 	}
 	in := frameOf(ctx)
-	t.frame, t.page = in.id, cmp.Or(in.page, t.page)
+	t.frame, t.sealed, t.page = in.id, in.sealed, cmp.Or(in.page, t.page)
 	if t.kind() == "document" || r.Name != "" || forRule(r.Priority) {
 		t.document, t.page = t.id, r.URL
 	}
@@ -538,7 +617,7 @@ func (t *watched) kind() string {
 	return dest
 }
 
-func (t *watched) on() bool { return t != nil && t.w.some.Load() }
+func (t *watched) on() bool { return t != nil && (t.script != nil || t.w.heard()) }
 
 // asks is told which cookies are looked for, before goes.
 func (t *watched) asks(jar *cookies.CookieJar, r cookies.Asked) {
@@ -592,7 +671,7 @@ func (t *watched) goes(r *http.Request) {
 	}
 	t.sent, t.head, t.last, t.at = true, false, nil, s.At
 	t.w.has(s, t.kept)
-	t.w.tell(s)
+	t.tell(s)
 }
 
 func (t *watched) step(method, address string, h http.Header) *Sent {
@@ -608,8 +687,12 @@ func (t *watched) step(method, address string, h http.Header) *Sent {
 		u, err := url.Parse(address)
 		apart = err != nil || !SameSite(t.top, u)
 	}
-	return &Sent{ID: t.id, Refused: t.refused, Document: t.document, Page: page, Apart: apart, Frame: t.frame, Kind: t.kind(), Method: method, URL: address, Header: h, Body: t.r.Body,
-		From: t.r.Referrer, By: t.r.By, Priority: t.r.Priority, At: clock.Now(), Gesture: t.kind() == "document" && !t.r.Unasked, asked: t.r}
+	body := t.r.Body
+	if t.r.Mixed != nil {
+		body = t.r.Mixed
+	}
+	return &Sent{ID: t.id, Visit: t.r.Visit, Refused: t.refused, Document: t.document, Page: page, Apart: apart, Frame: t.frame, Sealed: t.sealed, Kind: t.kind(), Method: method, URL: address, Header: h, Body: body, Mixed: t.r.Mixed != nil,
+		From: t.r.Referrer, Policy: t.r.Policy, By: t.r.By, Priority: t.r.Priority, At: clock.Now(), Gesture: t.kind() == "document" && !t.r.Unasked, asked: t.r}
 }
 
 // before is told that the other site is asked for permission to send r, with the header h.
@@ -626,7 +709,7 @@ func (t *watched) before(r *http.Request, h http.Header) {
 		s.At = t.begun
 	}
 	t.sent, t.head, t.last, t.at, t.told = true, false, nil, s.At, true
-	t.w.tell(s)
+	t.tell(s)
 }
 
 // answered is told of the answer to r, before anything is taken from it.
@@ -657,12 +740,25 @@ func (t *watched) answered(r *http.Request, resp *http.Response, kept string) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	a.URL = cmp.Or(t.shown, a.URL)
 	a.Partition = t.asked.Partition
 	if kept == "" {
 		a.Refused = t.jar.Refuses(t.asked, resp.Header)
 	}
 	if !t.over {
 		t.last = a
+	}
+}
+
+// instead is told that the page has asked for address, unlike what is sent; "": no longer.
+func (t *watched) instead(address string) {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if address == "" || t.shown == "" {
+		t.shown = address
 	}
 }
 
@@ -681,7 +777,7 @@ func (t *watched) ahead(r *http.Request) {
 	if a := t.last; a != nil && a.Kept == "" && !t.over {
 		b := *a
 		b.Ahead = true
-		t.w.tell(&b)
+		t.tell(&b)
 	}
 }
 
@@ -699,7 +795,7 @@ func (t *watched) changed(r *http.Request, out *http.Response, own bool) {
 	b := Answered{ID: t.id, URL: r.URL.String(), Protocol: "http/1.1", Timing: keptTiming(t.begun), At: clock.Now(), Given: !own}
 	if own && t.last != nil {
 		b = *t.last
-		b.Server = t.last
+		b.Server = cmp.Or(t.last.Server, t.last)
 	} else if own {
 		b.TLS, b.Kept = out.TLS, t.kept
 	}
@@ -708,6 +804,27 @@ func (t *watched) changed(r *http.Request, out *http.Response, own bool) {
 		for _, l := range out.Header {
 			b.Encoded -= 2 * len(l)
 		}
+	}
+	if t.last = &b; b.Given {
+		t.told = false // where that leads is told of again
+	}
+}
+
+// renewed is told that the server's last answer, a 304, makes res what the page gets.
+func (t *watched) renewed(res *Response) {
+	if !t.on() {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.last == nil || t.last.Status != http.StatusNotModified {
+		return
+	}
+	b := *t.last
+	b.Server = cmp.Or(b.Server, t.last)
+	b.Status, b.Header = res.StatusCode, res.Header.Clone()
+	if b.StatusText != "" {
+		b.StatusText = cmp.Or(res.StatusText, http.StatusText(res.StatusCode))
 	}
 	t.last = &b
 }
@@ -744,9 +861,9 @@ func (t *watched) preflight(r *http.Request, a *Answered) {
 	s := t.step(r.Method, a.URL, a.Sent)
 	s.ID, s.Kind, s.Body, s.Wire, s.Gesture, s.Client = t.id+".preflight", "preflight", nil, true, false, t.client(r.Context())
 	a.ID = s.ID
-	t.w.tell(s)
-	t.w.tell(a)
-	t.w.tell(&Ended{ID: s.ID, Whole: true, At: clock.Now()})
+	t.tell(s)
+	t.tell(a)
+	t.tell(&Ended{ID: s.ID, Whole: true, At: clock.Now()})
 }
 
 // keeps is told that the answer needs no request.
@@ -810,14 +927,14 @@ func (t *watched) heads(res *Response) {
 	}
 	if !t.sent {
 		t.sent = true
-		s := t.step(t.r.Method, res.URL, t.r.Header.Clone())
+		s := t.step(t.r.Method, res.URL, t.asIfSent())
 		t.at = s.At
 		t.w.has(s, t.kept)
-		t.w.tell(s)
+		t.tell(s)
 	}
 	if t.by != nil {
 		t.head = true
-		t.w.tell(t.workerAnswer(res))
+		t.tell(t.workerAnswer(res))
 		return
 	}
 	a := t.last
@@ -826,7 +943,31 @@ func (t *watched) heads(res *Response) {
 	}
 	a.Space = res.local
 	t.head = true
-	t.w.tell(a)
+	t.tell(a)
+}
+
+// asIfSent are the headers of the request as they are shown though it never went out. Blink adds
+// few to one that it answers itself; it has no cache of its own for pages and what scripts fetch.
+func (t *watched) asIfSent() http.Header {
+	h := t.r.Header.Clone()
+	if h == nil {
+		h = http.Header{}
+	}
+	kind := t.kind()
+	if t.refused != "" {
+		return h
+	}
+	full := t.dressed()
+	if t.kept == "memory" && (kind == "style" || kind == "script" || kind == "image" || kind == "font") {
+		if kind == "image" {
+			h.Set("User-Agent", full.Get("User-Agent"))
+		}
+		return h
+	}
+	if by := h.Get("Referer"); by != "" {
+		full.Set("Referer", by)
+	}
+	return full
 }
 
 // follow has r's answer told of as the page gets it.
@@ -896,7 +1037,7 @@ func (t *watched) came(b []byte) {
 	}
 	all := t.body[:len(t.body):len(t.body)]
 	t.mu.Unlock()
-	t.w.tell(&Came{ID: t.id, Bytes: len(b), Body: all, At: clock.Now()})
+	t.tell(&Came{ID: t.id, Bytes: len(b), Body: all, At: clock.Now()})
 }
 
 // ends is told how r ended.
@@ -917,7 +1058,7 @@ func (t *watched) ends(res *Response, err error) {
 		return
 	}
 	t.over = true
-	if !t.w.some.Load() {
+	if !t.on() {
 		return
 	}
 	var status *StatusError
@@ -930,12 +1071,12 @@ func (t *watched) ends(res *Response, err error) {
 	if res != nil {
 		t.heads(res)
 	} else if !t.sent {
-		t.w.tell(t.step(t.r.Method, t.r.URL, t.r.Header.Clone()))
+		t.tell(t.step(t.r.Method, t.r.URL, t.asIfSent()))
 	} else if t.last != nil && !t.head { // the answer is what is wrong
 		a := *t.last
 		blocked := (*BlockedError)(nil)
 		a.Barred = errors.Is(err, ErrCORS) || errors.As(err, &blocked) && t.kind() != "document" && !inFrame(t.kind())
-		t.w.tell(&a)
+		t.tell(&a)
 	}
 	e := &Ended{ID: t.id, Err: err, At: clock.Now(), Unsent: t.unsent}
 	if !e.At.After(t.at) { // it took less than a tick of the clock, half a millisecond on Windows
@@ -948,7 +1089,7 @@ func (t *watched) ends(res *Response, err error) {
 			e.Body, e.Whole = t.body, t.size <= watchKeeps
 		case len(res.Body) <= watchKeeps && !res.partial:
 			if e.Body, e.Whole = res.Body, true; len(res.Body) > 0 {
-				t.w.tell(&Came{ID: t.id, Bytes: len(res.Body), Body: res.Body, At: e.At})
+				t.tell(&Came{ID: t.id, Bytes: len(res.Body), Body: res.Body, At: e.At})
 			}
 		}
 		if a := t.last; a != nil && a.Given {
@@ -965,14 +1106,14 @@ func (t *watched) ends(res *Response, err error) {
 	}
 	t.body = nil
 	if t.r.Reading == nil || e.Err != nil || size == 0 || !NoStore(res.Header) {
-		t.w.tell(e)
+		t.tell(e)
 		return
 	}
 	if n := e.WireBytes; n > 0 {
 		if t.last != nil {
 			n -= t.last.Encoded
 		}
-		t.w.tell(&Came{ID: t.id, Wire: max(n, 0), At: e.At})
+		t.tell(&Came{ID: t.id, Wire: max(n, 0), At: e.At})
 	}
 	t.r.Reading.after(func(canceled bool) { // the loader of Blink has a pipe that is full (ResourceLoader::DidFinishLoading)
 		if now := clock.Now(); now.After(e.At) {
@@ -981,7 +1122,7 @@ func (t *watched) ends(res *Response, err error) {
 		if canceled {
 			e.Err, e.Body, e.Whole = context.Canceled, nil, false
 		}
-		t.w.tell(e)
+		t.tell(e)
 	})
 }
 
@@ -999,13 +1140,70 @@ func (f *Fetcher) TellData(ctx context.Context, r Request, kind string, body []b
 		h = http.Header{}
 	}
 	h.Set("User-Agent", f.GetUserAgent())
-	t.w.tell(t.step(http.MethodGet, r.URL, h))
+	t.tell(t.step(http.MethodGet, r.URL, h))
 	now := clock.Now()
-	t.w.tell(&Answered{ID: t.id, URL: r.URL, Status: 200, StatusText: "OK", Header: http.Header{"Content-Type": {kind}}, Protocol: "data", Kept: "memory", At: now})
+	t.tell(&Answered{ID: t.id, URL: r.URL, Status: 200, StatusText: "OK", Header: http.Header{"Content-Type": {kind}}, Protocol: "data", Kept: "memory", At: now})
 	if len(body) > 0 {
-		t.w.tell(&Came{ID: t.id, Bytes: len(body), At: now})
+		t.tell(&Came{ID: t.id, Bytes: len(body), At: now})
 	}
-	t.w.tell(&Ended{ID: t.id, Body: body, Whole: true, At: now.Add(time.Microsecond)})
+	t.tell(&Ended{ID: t.id, Body: body, Whole: true, At: now.Add(time.Microsecond)})
+}
+
+// Own is what a page itself has for a request.
+type Own struct {
+	Status     int
+	StatusText string
+	Header     http.Header
+	Body       []byte
+	Err        error
+}
+
+// TellOwn tells of a script's request that needs no server: a is the answer that a blob:
+// address leads to, nil for a data: address. Chromium counts the bytes of both differently.
+func (f *Fetcher) TellOwn(ctx context.Context, r Request, a *Own) {
+	if script, _ := ctx.Value(scriptKey{}).(*WorkerScript); script == nil && !Watching(ctx) {
+		return
+	}
+	kind, sizes, head := "blob", Sizes{}, -1
+	if a == nil {
+		kind, head, a = "data", 0, &Own{}
+		if !r.XHR {
+			r.Shown = "other"
+		}
+		if got, err := data(http.MethodGet, r.URL); err != nil {
+			a.Err = errors.New("net::ERR_INVALID_URL")
+		} else {
+			a.Status, a.StatusText, a.Header, a.Body = got.StatusCode, got.StatusText, got.Header, got.Body
+			sizes = Sizes{len(got.Body), len(got.Body)}
+		}
+	} else {
+		sizes.Body = len(a.Body)
+	}
+	if r.Priority == "at_once" {
+		if head = 0; kind == "data" {
+			sizes = Sizes{-1, 0}
+		}
+	}
+	t := f.watch(ctx, r)
+	if t == nil {
+		return
+	}
+	h := r.Header.Clone()
+	if h == nil {
+		h = http.Header{}
+	}
+	h.Set("User-Agent", f.GetUserAgent())
+	t.tell(t.step(r.Method, r.URL, h))
+	now := clock.Now()
+	if a.Err != nil {
+		t.tell(&Ended{ID: t.id, Err: a.Err, At: now})
+		return
+	}
+	t.tell(&Answered{ID: t.id, URL: r.URL, Status: a.Status, StatusText: a.StatusText, Header: a.Header, Protocol: kind, Encoded: head, At: now})
+	if len(a.Body) > 0 {
+		t.tell(&Came{ID: t.id, Bytes: len(a.Body), At: now})
+	}
+	t.tell(&Ended{ID: t.id, Body: a.Body, Whole: true, Own: &sizes, At: now.Add(time.Microsecond)})
 }
 
 // RefusedError is that a rule of the page has kept a request from being made: "csp" or
@@ -1094,6 +1292,29 @@ func (w *Watch) Networks() (stop func()) {
 	w.networks.Add(1)
 	return sync.OnceFunc(func() { w.networks.Add(-1) })
 }
+
+// Styles has the rules that ask for style sheets say where they are, until stop is called:
+// Chromium looks for that only for the CSS of the tools.
+func (w *Watch) Styles() (stop func()) {
+	w.styles.Add(1)
+	return sync.OnceFunc(func() { w.styles.Add(-1) })
+}
+
+// Styled reports whether someone looks at the styles of what ctx belongs to.
+func Styled(ctx context.Context) bool {
+	w, _ := ctx.Value(watchKey{}).(*Watch)
+	return w != nil && w.styles.Load() > 0
+}
+
+// Scripts has whole call stacks told, until stop is called.
+func (w *Watch) Scripts() (stop func()) {
+	w.scripts.Add(1)
+	return sync.OnceFunc(func() { w.scripts.Add(-1) })
+}
+
+// WholeStacks reports whether a client looks at the scripts. Without one V8 looks only for
+// the innermost call (V8Debugger::captureStackTrace).
+func (w *Watch) WholeStacks() bool { return w.scripts.Load() > 0 }
 
 // Networked reports whether someone looks at the requests of ctx.
 func Networked(ctx context.Context) bool {

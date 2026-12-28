@@ -1214,6 +1214,9 @@ func (iso *Isolate) framesOf(sites []callSite) (l []Frame) {
 		if name == "" {
 			name = s.inferred()
 		}
+		if name == "" && s.inEval() {
+			name = "eval" // CallSiteInfo::GetFunctionName
+		}
 		_, _, line, col := s.position()
 		l = append(l, Frame{name, b.Src(), line - 1, col - 1, iso.ours(s)})
 	}

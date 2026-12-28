@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"godeep/pkg/web/dom"
+	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/js"
 	"godeep/pkg/web/v8/value"
 )
@@ -25,6 +26,17 @@ func (p *Page) WatchEngines(fn func(sub *Page, came bool)) (stop func()) {
 	p.engineWatch = append(p.engineWatch, w)
 	var look func(at *Page)
 	look = func(at *Page) {
+		if len(at.framed) > 0 {
+			var l []*dom.Node
+			at.wholeDoc(func(n *dom.Node) {
+				if at.framed[n] != nil {
+					l = append(l, n)
+				}
+			})
+			for _, n := range l {
+				at.showBlank(n)
+			}
+		}
 		for _, n := range at.shownFrames() {
 			f := at.frames[n]
 			if f.engine != nil {
@@ -127,13 +139,23 @@ func (p *Page) readyFrame(n *dom.Node) error {
 		return errFrameEmpty
 	}
 	if p.connectFrame(n, f); f.page.Runtime == nil {
-		f.page.ctx = p.ctxOrBG()
+		f.page.ctx = p.frameCtx(n, f)
 		if err := f.page.EnsureJS(); err != nil {
 			return err
 		}
 	}
 	f.page.engineCame()
 	return nil
+}
+
+// frameCtx is what the page of f, in the iframe n, asks with if its scripts begin only once
+// it has loaded: that of the load may have ended.
+func (p *Page) frameCtx(n *dom.Node, f *frame) context.Context {
+	ctx, address := p.ctxOrBG(), f.page.Address()
+	if f.name != nil && f.name.target != nil {
+		return fetch.WithFrame(fetch.WithInnerWatch(ctx, &f.name.target.watch), "", address)
+	}
+	return fetch.WithFrame(ctx, p.framedIn(n).id, address)
 }
 
 var errFrameEmpty = errors.New("the frame shows no page")

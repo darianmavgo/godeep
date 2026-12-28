@@ -1,0 +1,124 @@
+== open
+>app.js
+3:8
+lines 28
+
+app.js | look.css | >helper.js
+1:0
+app.js | >look.css | helper.js
+app.js | look.css | >helper.js
+>app.js | look.css | helper.js
+3:8
+look.css | >helper.js
+[]
+== tree
+- folder-tree-itemframe-tree-item top
+- folder-tree-itemdomain-tree-item HOST
+- folder-tree-itemnw-folder-tree-item lib
+- file-tree-item helper.js
+- file-tree-item (index)
+> file-tree-item app.js
+- file-tree-item small.min.js
+- file-tree-item look.css
+== quick open
+--- app
+> app.jsHOST/
+>app.js
+0:0
+--- hlp
+> helper.jsHOST/lib/
+--- sma
+> small.min.jsHOST/
+--- app.js:12:5
+> app.js:12:5HOST/
+>app.js
+11:4
+--- :9
+> Go to line 9
+>app.js
+8:0
+--- @
+> add(a, b):3
+- loop(n):8
+- class Shape:16
+- constructor(name):18
+- get area():19
+- grow(by):20
+- async later():23
+--- @gro
+> grow(by):20
+>app.js
+19:2
+--- nothing like it
+--- @
+> p:1
+- #p.big:3
+== search in all files
+--- needle i
+Search finished
+Found 4 matching lines in 2 files
+- app.js—HOST/app.js2
+- 1// The needle is here once.
+- 22const shape = new Shape("Needle square");
+- helper.js—HOST/lib/helper.js2
+- 2const kept = 'needle';
+- 6throw new TypeError('needle failed');
+--- needle
+Search finished
+Found 3 matching lines in 2 files
+- app.js—HOST/app.js1
+- 1// The needle is here once.
+- helper.js—HOST/lib/helper.js2
+- 2const kept = 'needle';
+- 6throw new TypeError('needle failed');
+--- function \w+\(a i regex
+Search finished
+Found 2 matching lines in 2 files
+- app.js—HOST/app.js1
+- 3function add(a, b) {
+- (index)—HOST/(index)1
+- 4function inline(a) {
+--- nowhere to be found i
+Search finished
+--- color: red i
+Search finished
+Found 1 matching line in 1 file
+- look.css—HOST/look.css1
+- 1p { color: red; margin: 0 }
+--- needle file:helper i
+Search finished
+Found 2 matching lines in 1 file
+- helper.js—HOST/lib/helper.js2
+- 2const kept = 'needle';
+- 6throw new TypeError('needle failed');
+--- needle -file:helper i
+Search finished
+Found 2 matching lines in 1 file
+- app.js—HOST/app.js2
+- 1// The needle is here once.
+- 22const shape = new Shape("Needle square");
+== find in the file
+add: 3 2:12 selected "add", 11:20 selected "add", 24:17 selected "add", 2:12 selected "add", back 24:17 selected "add"
+needle: 1 0:13 selected "needle", 0:13 selected "needle", 0:13 selected "needle", 0:13 selected "needle", back 0:13 selected "needle"
+\bi\b: 5 9:12 selected "i", 9:19 selected "i", 9:26 selected "i", 10:22 selected "i", back 9:26 selected "i"
+zzz: 0 9:26 selected "i", 9:26 selected "i", 9:26 selected "i", 9:26 selected "i", back 9:26 selected "i"
+) {
+  const all_ = a + b;
+  total += sum;
+  return sum;
+}
+function loop(n) {
+  let last = "";
+  for (let i = 0
+// The needle is here once.
+var count = 0;
+function add(a, b) {
+  const all_ = a + b;
+  count += sum;
+  return sum;
+}
+function loop(n) {
+  let last = "";
+  for (let i = 0
+dirty true
+dirty false

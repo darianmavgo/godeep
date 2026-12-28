@@ -112,6 +112,9 @@ type Options struct {
 	OnCustomize func()
 	// AllowPopups lets scripts open windows without a click, for tests.
 	AllowPopups bool
+	// Unseen is for a window that isn't on the screen (Headless): nobody can answer there but
+	// the clients of the developer tools.
+	Unseen bool
 	// Go starts fn on a goroutine accounted to the window's process.
 	Go func(name string, fn func())
 	// Close closes the window.
@@ -197,6 +200,8 @@ type Tab struct {
 	wake chan struct{}
 
 	ctx      context.Context // ends when the tab closes
+	owes     bool            // it goes to an empty page once the clients let it: blankComes
+	blank    atomic.Bool     // that page, its first, is on its way
 	renderer atomic.Pointer[renderer]
 	ops      op.Ops // of its last frame
 	stop     context.CancelFunc
@@ -240,45 +245,47 @@ type Tab struct {
 	before              *trail                      // the history as it was before the load that goes on
 	noted               struct{ url, title string } // the last one put in the browser's history
 	visit               visiting
-	departs             *departure // waits for what the page says to it
-	agreed              bool       // the page has let the tab go
-	parted              bool       // and the window too, which waits for other tabs
-	keeps               bool       // and the page it leaves can be kept
-	whyNot              string     // or else why it can't
-	kept map[int]*keptPage // by index in history
+	departs             *departure        // waits for what the page says to it
+	agreed              bool              // the page has let the tab go
+	parted              bool              // and the window too, which waits for other tabs
+	keeps               bool              // and the page it leaves can be kept
+	whyNot              string            // or else why it can't
+	kept                map[int]*keptPage // by index in history
 
-	web       webState
-	signIn    signInWatch
-	find      findState
-	tools     *toolsView                   // its developer tools, if they are open
-	toolsOf   *Tab                         // this is the page of that one's developer tools,
-	toolsIn   *toolsView                   // these
-	parting   []*toolsView                 // closed, and the page may have something of theirs yet
-	apart     atomic.Pointer[content.Page] // its scripts run in a goroutine of their own now
-	inspects  atomic.Pointer[toolsView]    // tools, once they are there
-	guests    *toolsView                   // for the tools of other tabs, see guests; may be nil
-	guestsNow atomic.Pointer[toolsView]    // guests, for any goroutine
-	ac        autocompleteState
-	sug       suggesting
-	asked     questions
-	signs     signIns
-	pk        passkeyUI
-	autos     autoSigns
-	signedAs  string                 // who the bubble names
-	savedAs   atomic.Pointer[string] // what came of saving a password
-	dialogs   pageDialogs
-	servers   serverAsks
-	info      siteInfo  // what its site may use
-	stale     bool      // its page is to be loaded again if the load ends without one
-	goingAt   time.Time // when chrome://downloads shows again how far files are
-	downloads downloadLimits
-	blocked   blockedSigns
-	behind    atomic.Bool // another tab is shown
-	toolsKeys atomic.Bool // the person works in the developer tools, see toolsTook
-	heardOf   tabSound
-	pinned    bool
-	shownAt   time.Time // when it was last the one shown
-	unseenAt  time.Time // when its scripts last ran behind another tab
+	web        webState
+	signIn     signInWatch
+	find       findState
+	tools      *toolsView         // its developer tools, if they are open
+	worker     *content.Inspected // that its tools are for, see inspectWorker
+	inspecting inspecting
+	toolsOf    *Tab                         // this is the page of that one's developer tools,
+	toolsIn    *toolsView                   // these
+	parting    []*toolsView                 // closed, and the page may have something of theirs yet
+	apart      atomic.Pointer[content.Page] // its scripts run in a goroutine of their own now
+	inspects   atomic.Pointer[toolsView]    // tools, once they are there
+	guests     *toolsView                   // for the tools of other tabs, see guests; may be nil
+	guestsNow  atomic.Pointer[toolsView]    // guests, for any goroutine
+	ac         autocompleteState
+	sug        suggesting
+	asked      questions
+	signs      signIns
+	pk         passkeyUI
+	autos      autoSigns
+	signedAs   string                 // who the bubble names
+	savedAs    atomic.Pointer[string] // what came of saving a password
+	dialogs    pageDialogs
+	servers    serverAsks
+	info       siteInfo  // what its site may use
+	stale      bool      // its page is to be loaded again if the load ends without one
+	goingAt    time.Time // when chrome://downloads shows again how far files are
+	downloads  downloadLimits
+	blocked    blockedSigns
+	behind     atomic.Bool // another tab is shown
+	toolsKeys  atomic.Bool // the person works in the developer tools, see toolsTook
+	heardOf    tabSound
+	pinned     bool
+	shownAt    time.Time // when it was last the one shown
+	unseenAt   time.Time // when its scripts last ran behind another tab
 
 	err error
 
@@ -416,6 +423,16 @@ func (w *Tab) referral(push bool) (from content.Referral) {
 // navigate loads target; push adds it to the history.
 func (w *Tab) navigate(target string, push bool) {
 	target = builtInURL(strings.TrimSpace(target))
+	if from, byPage := w.from, w.byPage; target != "" && w.heldBack(func() {
+		w.from, w.byPage = from, byPage
+		w.navigate(target, push)
+		w.from, w.byPage = nil, false
+	}) {
+		w.seat.Goes(target)
+		w.owes = target == "about:blank"
+		return
+	}
+	w.owes = false
 	if target == "" || !w.byPage && w.from == nil && w.debugAddress(target) {
 		return
 	}
@@ -465,6 +482,7 @@ func (w *Tab) navigate(target string, push bool) {
 	w.sug.rows, w.sug.before = nil, false
 	w.ac.dismiss()
 	w.loading, w.started = true, time.Now()
+	w.blank.Store(target == "about:blank" && !w.web.has())
 	w.answered.Store(false)
 	w.setAddress(addressText(target))
 	bms, hist := w.win.snapshotBrowserData()
@@ -480,7 +498,7 @@ func (w *Tab) navigate(target string, push bool) {
 			pushedHistory: push,
 			prevBar:       prevBar,
 			rawSize:       rawSize,
-			stopped:       page == nil && dl == nil && load.Err() != nil,
+			stopped:       page == nil && dl == nil && (load.Err() != nil || aborted(err)),
 			err:           err,
 		}
 		if page == nil && dl == nil {
@@ -563,6 +581,10 @@ func (w *Tab) stay(l loaded) {
 
 // focusWait is how long what is typed waits for a new page to focus a field.
 const focusWait = 250 * time.Millisecond
+
+// aborted reports whether the developer tools had the request fail like one that is
+// stopped: the page stays then.
+func aborted(err error) bool { return err != nil && fetch.ErrorCode(err) == "ERR_ABORTED" }
 
 // showPage shows a loaded page.
 func (w *Tab) showPage(l loaded) {
@@ -880,6 +902,7 @@ func (w *Tab) buttons(gtx layout.Context) {
 	w.loadsEvents(gtx)
 	w.accountEvents(gtx)
 	w.downloadsNow(gtx)
+	w.inspectNow(gtx)
 	w.blockedEvents(gtx)
 }
 

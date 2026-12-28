@@ -2220,6 +2220,13 @@
   // Streams, Headers, Request, Response, fetch and XMLHttpRequest are in
   // 40_streams.js, which takes these with it.
   _int.__bytes = { bufToBytes, bytesToB64, b64ToBytes, objectURLs };
+  const blobNames = new WeakMap();
+  // for the tools: the name of the Blob v, which is the given one if it has none yet, its type and what is in it
+  _int.__blobOf = (v, name) => {
+    if (!(v instanceof Blob)) return null;
+    if (!blobNames.has(v)) blobNames.set(v, name);
+    return blobNames.get(v) + "\n" + v.type + "\n" + bytesToB64(v._bytes);
+  };
 
   // ---- CSS, getComputedStyle, matchMedia, getSelection, Fonts, Sheets -----
   define(g, "CSS", {
@@ -3149,7 +3156,35 @@
       return r;
     }
   }
-  class ReportingObserver { constructor(cb) { this._cb = cb; } observe() {} disconnect() {} takeRecords() { return []; } }
+  // Only the developer tools make reports so far (Page.generateTestReport).
+  const reporters = new Set();
+  class ReportingObserver {
+    #cb; #types; #reports = [];
+    constructor(callback, options) {
+      if (typeof callback !== "function") throw new TypeError("Failed to construct 'ReportingObserver': parameter 1 is not of type 'Function'.");
+      this.#cb = callback;
+      if (options && options.types != null) this.#types = Array.from(options.types, String);
+    }
+    observe() { reporters.add(this); }
+    disconnect() { reporters.delete(this); }
+    takeRecords() { return this.#reports.splice(0); }
+    static _give(o, report) {
+      if (o.#types?.length && !o.#types.includes(report.type)) return;
+      if (o.#reports.push(report) === 1) setTimeout(() => { const l = o.#reports.splice(0); if (l.length) o.#cb.call(o, l, o); }, 0);
+    }
+  }
+  const giveReport = ReportingObserver._give;
+  delete ReportingObserver._give;
+  _int.__report = (type, url, kind, says) => {
+    const shape = (tag, of) => {
+      const proto = Object.create(Object.prototype, { [Symbol.toStringTag]: { value: tag, configurable: true } });
+      for (const k of Object.keys(of)) Object.defineProperty(proto, k, { get: () => of[k], enumerable: true, configurable: true });
+      proto.toJSON = () => ({ ...of });
+      return Object.create(proto);
+    };
+    const report = shape("Report", { type, url, body: shape(kind, says) });
+    for (const o of reporters) giveReport(o, report);
+  };
   define(g, "ResizeObserver", ResizeObserver);
   define(g, "IntersectionObserver", IntersectionObserver);
   define(g, "ReportingObserver", ReportingObserver);

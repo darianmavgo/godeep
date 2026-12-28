@@ -29,6 +29,7 @@ type FormSubmission struct {
 	Method      string
 	ContentType string
 	Body        []byte
+	Mixed       []byte // see fetch.Request
 	Referrer    string
 	Origin      string
 	From        Referral
@@ -138,6 +139,7 @@ func (sub FormSubmission) Request() fetch.Request {
 		URL:             sub.URL,
 		Header:          hdr,
 		Body:            sub.Body,
+		Mixed:           sub.Mixed,
 		Referrer:        sub.Referrer,
 		InitiatorOrigin: origin,
 		Mode:            "navigate",
@@ -278,8 +280,12 @@ func (p *Page) PixelRatio() float64 {
 // screen is what the page's media queries ask about.
 func (p *Page) screen() css.Screen {
 	m := p.fetcher.Mode()
-	return css.Screen{W: p.viewportW, H: p.viewportH, WholeW: p.display.Screen.W, WholeH: p.display.Screen.H, Ratio: p.PixelRatio(), Dark: p.DarkMode(), Inline: p, As: p.emu.media,
-		Text: p.textSize(m.Int("preference.webkit.webprefs.default_font_size")), Fixed: p.textSize(m.Int("preference.webkit.webprefs.default_fixed_font_size")), MinText: m.Int("preference.webkit.webprefs.minimum_font_size")}
+	text, fixed := m.Int("preference.webkit.webprefs.default_font_size"), m.Int("preference.webkit.webprefs.default_fixed_font_size")
+	if e := p.emu.Emulation; e != nil {
+		text, fixed = cmp.Or(e.TextSize, text), cmp.Or(e.FixedSize, fixed)
+	}
+	return css.Screen{W: p.viewportW, H: p.viewportH, WholeW: p.display.Screen.W, WholeH: p.display.Screen.H, Ratio: p.PixelRatio(), Dark: p.DarkMode(), ForceDark: p.darkens(), Inline: p, As: p.emu.media,
+		Text: p.textSize(text), Fixed: p.textSize(fixed), MinText: m.Int("preference.webkit.webprefs.minimum_font_size")}
 }
 
 // LayoutBox returns the cached layout tree for width and focused, recomputing
@@ -596,6 +602,11 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 					p.consumePending(&res)
 					return res
 				}
+				if p.NewTab {
+					p.tellElsewhere(abs, false)
+				} else {
+					p.tellGoes("anchorClick", abs)
+				}
 				res.Navigate, res.From = abs, p.Referral(abs, cur)
 				return res
 			}
@@ -758,6 +769,7 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 		return res
 	}
 	p.endComposing()
+	by := p.typesAt(ev)
 	prevented := !ev.Paste && p.dispatchKeyEvent(focused, "keydown", ev.Key, ev.Text)
 	if p.ConsumeDOMChanged() {
 		res.Changed = true
@@ -767,6 +779,9 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 	}
 	if prevented {
 		up()
+		return res
+	}
+	if by != nil && p.typeElsewhere(*by, ev, &res) {
 		return res
 	}
 
@@ -882,6 +897,10 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 			}
 			s.painted, s.content, s.closed = true, true, true
 		}
+		if p.frameOf == nil && p.steered() {
+			p.steer()
+			left = minWait(left, p.steerWait())
+		}
 		return imgs || !p.motions.shown && p.moving.moved, left, false
 	}
 	p.tellResized()
@@ -925,7 +944,9 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 drained:
 	p.lookUnder()
 	wf := !p.hidden && p.Runtime.WantsFrame()
-	p.Runtime.Tick(wf)
+	if !p.frozen {
+		p.Runtime.Tick(wf)
+	}
 	p.loadWebFonts() // what scripts drew on canvases may need some
 	if title, _ := p.Doc.Title(); title != "" && title != p.Title {
 		if p.Title = title; p.win != nil {
@@ -960,7 +981,7 @@ drained:
 	if (dirty || p.underStale) && !p.hidden && p.pointer.known && !p.pointer.out { // or under the mouse
 		nextWait = 16 * time.Millisecond
 	}
-	if d, ok := p.Runtime.NextTimer(); ok {
+	if d, ok := p.Runtime.NextTimer(); ok && !p.frozen {
 		nextWait = minWait(nextWait, d)
 		more = more || d == 0 // due already: the timers ran out of budget
 	}
@@ -975,6 +996,10 @@ drained:
 	}
 	if _, d := p.inMotion(); d > 0 && !more {
 		nextWait = minWait(nextWait, d)
+	}
+	if p.frameOf == nil && p.steered() {
+		more = p.steer() || more
+		nextWait = minWait(nextWait, p.steerWait())
 	}
 	return dirty, nextWait, more || playing || framesWant || p.Runtime.WantsFrame()
 }
@@ -1490,9 +1515,11 @@ func (p *Page) queueFormSubmit(form, submitter *dom.Node) {
 		post.InPlace = p.inPlace()
 		p.leadsAnew()
 		p.PendingPost = post
+		p.tellGoes("formSubmissionPost", post.URL)
 	default:
 		p.leadsAnew()
 		p.PendingNav, p.PendingNavReplace, p.pendingBy = to, p.inPlace(), p.initiatedBy(nil)
+		p.tellGoes("formSubmissionGet", to)
 	}
 }
 

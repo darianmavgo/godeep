@@ -38,6 +38,8 @@ type sheet struct {
 	imports []*importedSheet  // its @import rules
 	first   *css.Block        // the order of layers that stands before them
 	src     *sheetFetch       // how it came; nil if it's not known
+	module  string            // the address of the module that it is
+	came    string            // and its text, before the addresses in it were made absolute
 	failed  bool              // one of its imports did not come
 	up      *sheet            // the sheet that imports it,
 	rule    *importedSheet    // with this
@@ -68,6 +70,7 @@ type sheets struct {
 	checked  bool                 // checkSheets has seen the document as it is
 	ours     []*sheet             // of the developer tools
 	wrote    map[string]string    // rules as cssText has them
+	modules  map[string]string    // the texts of the style sheets that scripts import, by address
 }
 
 func (p *Page) setSheet(owner *dom.Node, text string) *sheet {
@@ -296,6 +299,7 @@ func (s *sheet) list() []string {
 func (p *Page) fontsAgain() {
 	if len(p.webFonts) > 0 {
 		p.webFonts, p.fonts = nil, skia.NewFonts()
+		p.genericFonts()
 		p.addScriptFonts()
 	}
 	p.sheets.fonts = map[*css.Block]bool{}
@@ -601,6 +605,13 @@ func (p *Page) handleSheet(a []any) any {
 		return ""
 	case "media":
 		return sh.media
+	case "module": // [module, sheet, address]
+		if len(a) > 2 {
+			sh.module = fmt.Sprint(a[2])
+			if sh.came = s.modules[sh.module]; sh.raw != "" {
+				sh.raw = sh.came
+			}
+		}
 	case "setMedia": // [setMedia, sheet, text]
 		if len(a) > 2 && sh.media != fmt.Sprint(a[2]) {
 			sh.media = fmt.Sprint(a[2])
