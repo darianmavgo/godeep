@@ -58,7 +58,7 @@ type DebugInfo struct {
 	kept    map[int]bool      // where a variable is stored
 	passed  map[int]bool      // where a variable is used that needs no instruction
 	arrays  map[int]bool      // where V8 makes an array, which is before its elements
-	classes map[int]bool      // where a finished class is loaded, which V8 doesn't have in the accumulator
+	classes map[int]bool      // where a finished class or array is loaded, and whether V8 doesn't have it in the accumulator
 	caught  map[ast.Expr]bool // calls whose result gets a handler for rejections at once
 	calls   map[int]bool      // where those are
 	awaits  map[int]int       // where await is whose operand begins there
@@ -95,7 +95,7 @@ func (d *DebugInfo) keep(pc int) {
 	d.kept[pc] = true
 }
 
-// loads says that the load at pc is the one of a finished class.
+// loads says that the load at pc is the one of a finished class or array.
 func (d *DebugInfo) loads(pc int) {
 	if d == nil {
 		return
@@ -104,6 +104,14 @@ func (d *DebugInfo) loads(pc int) {
 		d.classes = map[int]bool{}
 	}
 	d.classes[pc] = true
+}
+
+// has says that V8 has the value in the accumulator that is loaded at pc.
+func (d *DebugInfo) has(pc int) {
+	if d != nil {
+		d.loads(pc)
+		d.classes[pc] = false
+	}
 }
 
 func (d *DebugInfo) pass(pc int) {
@@ -126,11 +134,17 @@ func (d *DebugInfo) array(pc int) {
 	d.arrays[pc] = true
 }
 
-// late reports whether the variable stored at pc is a class that has to be loaded for that.
+// late reports whether the variable stored at pc is something that has to be loaded for that.
 func (d *DebugInfo) late(pc int) bool {
 	for pc--; pc > 0 && d.ba.Code[pc].Op == OpPopEnv; pc-- {
 	}
-	return pc >= 0 && d.classes[pc]
+	if pc < 0 {
+		return false
+	}
+	if late, ok := d.classes[pc]; ok {
+		return late
+	}
+	return d.ba.Code[pc].Op == OpLdar
 }
 
 func (d *DebugInfo) end() int {
@@ -161,7 +175,7 @@ func isCall(op Opcode) bool {
 
 // own is the place that the instruction at pc has itself.
 func (d *DebugInfo) own(pc int) (int, bool) {
-	if at, ok := d.awaits[pc]; ok {
+	if at, ok := d.awaits[pc]; ok && !reads(d.ba.Code[pc].Op) {
 		if op := d.ba.Code[pc].Op; op <= OpLdaSelf || op == OpLdaContext && d.ba.Code[pc].C == 0 {
 			return 0, false // these can't fail, so V8 gives them no place (IsWithoutExternalSideEffects)
 		}
@@ -182,6 +196,10 @@ func (d *DebugInfo) own(pc int) (int, bool) {
 	}
 	return 0, false
 }
+
+// reads reports whether op is the read of a property, or a call. If a statement or the
+// operand of await begins with that, V8 has loaded a variable before.
+func reads(op Opcode) bool { return op == OpGetNamedProperty || op == OpGetKeyedProperty || isCall(op) && op != OpConstruct && op != OpConstructSpread }
 
 // elide moves the statements that begin with the load of a register, for which V8 has no
 // code if an instruction takes it from there, or if the accumulator has it anyway: such a
@@ -215,7 +233,7 @@ func (d *DebugInfo) elide() {
 			case op == OpLdar && pc+1 < len(code) && isBinary(code[pc+1].Op) && code[pc+1].A != code[pc].A: // V8 has loaded the left side since
 				loads = true
 				break scan
-			case op == OpLdar && pc > 0 && code[pc-1].Op == OpStar && code[pc-1].A == code[pc].A && !(d.kept[pc-1] && pc > 1 && (code[pc-2].Op == OpLdar || d.late(pc-1))):
+			case op == OpLdar && pc > 0 && code[pc-1].Op == OpStar && code[pc-1].A == code[pc].A && !(d.kept[pc-1] && pc > 1 && d.late(pc-1)):
 			case op == OpStar && d.kept[pc]: // a copy between variables
 				copied = true
 				break scan
@@ -259,7 +277,7 @@ func (d *DebugInfo) elide() {
 			}
 			continue
 		}
-		if _, ok := d.awaits[pc]; ok && pc == b.PC && strings.HasPrefix(d.ba.src.Text[b.At:], "return") {
+		if _, ok := d.awaits[pc]; ok && pc == b.PC && !reads(code[pc].Op) && strings.HasPrefix(d.ba.src.Text[b.At:], "return") {
 			continue
 		}
 		if at, ok := d.own(pc); ok && (pc > b.PC || d.passed[pc] || code[pc].Op != OpLdaGlobal && code[pc].Op != OpLdaLookup && code[pc].Op != OpLdaLookupCall) {
@@ -374,26 +392,33 @@ func (d *DebugInfo) dead() {
 	d.Breaks = slices.DeleteFunc(d.Breaks, func(b Break) bool { return b.PC < len(live) && !live[b.PC] })
 	for i := range d.Breaks {
 		if b := &d.Breaks[i]; b.At < 0 {
-			if b.At = d.finals[-2-b.At].last(d, live); b.At < 0 {
+			switch b.At = d.finals[-2-b.At].last(d, live); {
+			case b.At == nowhere: // only for a generator that is told to return
+				b.PC = len(code)
+			case b.At < 0:
 				b.At = d.end()
 			}
 		}
 	}
+	d.Breaks = slices.DeleteFunc(d.Breaks, func(b Break) bool { return b.PC >= len(code) })
 }
 
 // last is the place of the return that stands for all that wait: the last that can be
-// reached.
+// reached. It is nowhere if none of those has a place.
 func (f *final) last(d *DebugInfo, live []bool) int {
+	at := -1
 	for _, r := range slices.Backward(f.returns) {
 		switch {
-		case !live[r.pc], r.at == nowhere:
+		case !live[r.pc]:
+		case r.at == nowhere:
+			at = nowhere
 		case r.at < -1:
 			return d.finals[-2-r.at].last(d, live)
 		default:
 			return r.at
 		}
 	}
-	return -1
+	return at
 }
 
 // truth is what a condition is that needs no code.

@@ -1192,9 +1192,12 @@ func (c *compiler) exit(kind exitKind, target *ctl) {
 			c.ldar(val)
 		}
 		if c.fn.Kind == ast.FuncDerivedCtor {
-			if val < 0 {
-				val = c.star()
+			if d := c.dbg; d != nil && d.ret != -1 && d.ret != nowhere {
+				d.statement(len(c.ba.Code), d.ret)
+				defer func(at int) { d.ret = at }(d.ret)
+				d.ret = -1
 			}
+			val = c.star()
 			if c.fn.This != nil {
 				c.loadVar(c.fn.This)
 			} else {
