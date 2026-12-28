@@ -206,12 +206,20 @@ func (r *scripts) framed(id string) *content.Page {
 // nodeObject is n, a node of the page of, as a value in w.
 func (r *scripts) nodeObject(w *world, n *dom.Node, of *content.Page, group string) (o *RemoteObject, err error) {
 	w.page.Runtime.Do(false, 0, func(ctx context.Context) {
-		v, e := w.page.NodeValue(ctx, n, of)
+		v, e := valueOf(ctx, w, n, of)
 		if err = e; err == nil {
 			o, err = w.remote(v, group, idOnly)
 		}
 	})
 	return o, err
+}
+
+// valueOf is n, a node or a pseudo-element, as the scripts of w have it.
+func valueOf(ctx context.Context, w *world, n *dom.Node, of *content.Page) (value.Value, error) {
+	if host, tag := PseudoOf(n); host != nil {
+		return w.page.PartValue(ctx, host, tag, of)
+	}
+	return w.page.NodeValue(ctx, n, of)
 }
 
 // home is the world of the page that v, a value in w, is of, and v as that one has it.

@@ -3,6 +3,7 @@ package content
 import (
 	"context"
 	"image"
+	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -84,4 +85,48 @@ func TestSelectMenu(t *testing.T) {
 		t.Error("Escape closes the list and nothing else")
 	}
 	shown("Four")
+}
+
+// The open list of a select has the select's scheme, and options with colours of their own
+// keep them, as in the zoom list of the developer tools' phone view.
+func TestSelectMenuColors(t *testing.T) {
+	p, err := LoadHTML(context.Background(), "https://example.com/", `<!doctype html><style>body{margin:0} select{display:block;height:20px;background:transparent}
+#d{color-scheme:dark;color:#e3e3e3} #d option{background:#282828;color:#e3e3e3}</style>
+<select id=d><option>One<option>Two</select><select id=l><option>One<option disabled>Two<option style="color:red">Three</select>`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.SetViewport(400, 300)
+	open := func(id string, y float64) *layout.Box {
+		t.Helper()
+		sel := p.Doc.ByID(id)
+		p.LayoutBox(400, nil)
+		p.Click(5, y, nil)
+		p.LayoutBox(400, sel)
+		if !p.MenuOpen() {
+			t.Fatalf("the list of %s isn't open", id)
+		}
+		return p.menu.Box
+	}
+	row := func(b *layout.Box, i int, bg, ink color.NRGBA) {
+		t.Helper()
+		r := b.Children[i]
+		if got := r.Lines[0].Runs[0].Color; r.Style.Background != bg || got != ink {
+			t.Errorf("row %d: %v on %v, want %v on %v", i, got, r.Style.Background, ink, bg)
+		}
+	}
+	b := open("d", 5)
+	if want := (color.NRGBA{133, 133, 133, 255}); b.Style.BorderColor != want {
+		t.Errorf("the edge is %v, want %v", b.Style.BorderColor, want)
+	}
+	row(b, 0, color.NRGBA{153, 200, 255, 255}, color.NRGBA{59, 59, 59, 255})
+	row(b, 1, color.NRGBA{40, 40, 40, 255}, color.NRGBA{227, 227, 227, 255})
+	p.CloseMenu()
+	b = open("l", 25)
+	if want := (color.NRGBA{118, 118, 118, 255}); b.Style.BorderColor != want {
+		t.Errorf("the edge is %v, want %v", b.Style.BorderColor, want)
+	}
+	row(b, 0, color.NRGBA{25, 103, 210, 255}, color.NRGBA{255, 255, 255, 255})
+	row(b, 1, color.NRGBA{}, color.NRGBA{109, 109, 109, 255})
+	row(b, 2, color.NRGBA{}, color.NRGBA{255, 0, 0, 255})
 }

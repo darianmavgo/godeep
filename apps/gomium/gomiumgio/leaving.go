@@ -207,6 +207,9 @@ func (w *Window) departures(gtx layout.Context) {
 		}
 		switch {
 		case stay:
+			if d.closes {
+				w.profile.in.stay()
+			}
 			t.departs = nil
 			for _, o := range w.tabs {
 				o.parted = false

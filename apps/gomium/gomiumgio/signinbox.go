@@ -88,7 +88,9 @@ func (w *Tab) serverAsk() *serverAsk {
 }
 
 // modal reports whether the tab waits for an answer of the person.
-func (w *Tab) modal() bool { return w.dialog() != nil || w.serverAsk() != nil || w.passkeyPrompt() != nil }
+func (w *Tab) modal() bool {
+	return w.dialog() != nil || w.serverAsk() != nil || w.passkeyPrompt() != nil || w.tools != nil && w.tools.out.Load() == nil && w.tools.tab.dialog() != nil
+}
 
 // signsIn answers a question, in all tabs that have the same one.
 func (w *Tab) signsIn(q fetch.SignIn, user, password string, ok bool) {

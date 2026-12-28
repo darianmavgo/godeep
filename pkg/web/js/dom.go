@@ -109,6 +109,8 @@ type DOM struct {
 	// it or change an "attr" of it; and of "data", its text, when that has changed. It is
 	// for breakpoints, and nil without one.
 	Before func(what string, n *dom.Node)
+	// Moves is whether moveBefore is at work.
+	Moves bool
 	// Made is told of each node that a script has made, nil without one who asks.
 	Made func(*dom.Node)
 }
@@ -824,6 +826,9 @@ func (d *DOM) call(a []any) (res any, err error) {
 	case "shows":
 		d.filled.asked = true
 		return d.filled.any, nil
+	case "moves":
+		d.Moves = arg(0) == true
+		return nil, nil
 	case "choices": // whether an attribute has changed, whether moveBefore is at work
 		now, later := d.choices(arg(0) == true, arg(1) == true)
 		return []any{d.idList(now), d.idList(later)}, nil
@@ -925,15 +930,19 @@ func (d *DOM) call(a []any) (res any, err error) {
 			d.changedIn(n)
 		}
 		return nil, nil
-	case "attachShadow": // mode, clonable, manual, delegates the focus
+	case "attachShadow": // mode, clonable, manual, delegates the focus, serializable
 		frag := &dom.Node{Type: dom.TypeFragment, Owner: d.owner(n.Document()), ShadowHost: n}
 		if arg(2) == true {
 			frag.Attr = map[string]string{"made": toStr(arg(1)), "clonable": ""}
 		} else if arg(1) == "closed" { // only the tools ask for this
 			frag.SetAttr("made", "closed")
 		}
+		frag.SetAttr("is", toStr(arg(1)))
 		if arg(4) == true {
 			frag.SetAttr("delegates", "")
+		}
+		if arg(5) == true {
+			frag.SetAttr("serializable", "")
 		}
 		if arg(3) == true { // its slots are filled by scripts
 			frag.Manual = &dom.Manual{}
@@ -2402,7 +2411,7 @@ func (d *DOM) setAttr(n *dom.Node, k, v string, own bool) {
 		return
 	}
 	again := false // the same text counts now, or no longer
-	if g, ok := d.host.(givenAttrs); ok && strings.IndexByte(k, 0) < 0 && (k == "style" || k == "allow" && n.Tag == "iframe" || strings.HasPrefix(k, "on")) {
+	if g, ok := d.host.(givenAttrs); ok && strings.IndexByte(k, 0) < 0 && (k == "style" || k == "allow" && n.Tag == "iframe" || k == "action" && n.Tag == "form" || n.Tag == "use" && (k == "href" || k == "xlink:href") || strings.HasPrefix(k, "on")) {
 		again = g.AttrGiven(n, k, v, own)
 	}
 	old, had := n.Attr[k]

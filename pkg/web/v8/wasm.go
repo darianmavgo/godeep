@@ -813,6 +813,9 @@ func (iso *Isolate) wasmBuffer(m *wasmMemory, resizable bool) *value.Object {
 	b.Resize = func(n int) error { return iso.resizeWasm(m, n) }
 	o.Data = b
 	if b.Shared {
+		if iso.OnSharedMemory != nil {
+			iso.OnSharedMemory()
+		}
 		b.Block = &m.shared.block
 		o.Proto = iso.sabProto
 		o.NoExt = !resizable

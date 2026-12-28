@@ -24,6 +24,7 @@
   _int.__resting = g.__resting;
   _int.__near = g.__near;
   _int.__isFar = g.__isFar;
+  _int.__isNop = g.__isNop;
   _int.__packFar = g.__packFar;
   _int.__inModule = g.__inModule;
   _int.__fixProto = g.__fixProto;

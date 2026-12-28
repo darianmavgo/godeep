@@ -159,6 +159,12 @@ func (w *Watch) Listen(fn func(step any)) (stop func()) {
 	}
 }
 
+// Heard reports whether someone listens to the Watch of ctx.
+func Heard(ctx context.Context) bool {
+	w, _ := ctx.Value(watchKey{}).(*Watch)
+	return w != nil && w.some.Load()
+}
+
 // Tell tells the Watch of ctx, if it has listeners, of a step that isn't of a request.
 func Tell(ctx context.Context, step any) {
 	if w, _ := ctx.Value(watchKey{}).(*Watch); w != nil && w.some.Load() {
@@ -484,7 +490,11 @@ func (f *Fetcher) watch(ctx context.Context, r Request) *watched {
 		h.t.r = r
 		return h.t
 	}
-	t := &watched{w: w, id: cmp.Or(r.Name, NewID()), r: r, begun: clock.Now()}
+	id := cmp.Or(r.Name, r.ID)
+	if id == "" {
+		id = NewID()
+	}
+	t := &watched{w: w, id: id, r: r, begun: clock.Now()}
 	t.times.conns = &f.numbers
 	t.icon = ctx.Value(iconKey{}) != nil
 	t.document, _ = ctx.Value(documentKey{}).(string)

@@ -7,6 +7,8 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/dom"
@@ -156,6 +158,63 @@ func nodeText(n *dom.Node) string {
 		}
 		return s
 	}
+}
+
+// text is s in JSON. Strings of a page have half a pair of surrogates in three bytes.
+func text(s string) json.RawMessage {
+	var out []byte
+	from := 0
+	for i := 0; i+2 < len(s); i++ {
+		if s[i] != 0xed || s[i+1] < 0xa0 {
+			continue
+		}
+		b, _ := json.Marshal(s[from:i])
+		out = append(append(out, b[1:len(b)-1]...), fmt.Sprintf(`\u%04x`, 0xd000|int(s[i+1]&0x3f)<<6|int(s[i+2]&0x3f))...)
+		i += 2
+		from = i + 1
+	}
+	b, _ := json.Marshal(s[from:])
+	if from == 0 {
+		return b
+	}
+	return append(append([]byte{'"'}, out...), b[1:]...)
+}
+
+// oneByOne is s with a character for half a pair, where a client only shows it.
+func oneByOne(s string) string {
+	for i := 0; i+2 < len(s); i++ {
+		if s[i] == 0xed && s[i+1] >= 0xa0 {
+			s = s[:i] + "\ufffd" + s[i+3:]
+		}
+	}
+	return s
+}
+
+// pageText is a string of a page.
+type pageText string
+
+func (t pageText) MarshalJSON() ([]byte, error) { return text(string(t)), nil }
+
+func (t *pageText) UnmarshalJSON(b []byte) error {
+	units, ok := unitsOf(b)
+	if !ok {
+		var s string
+		return json.Unmarshal(b, &s) // which says what is wrong
+	}
+	var out []byte
+	for i := 0; i < len(units); i++ {
+		u := rune(units[i])
+		if i+1 < len(units) && utf16.DecodeRune(u, rune(units[i+1])) != utf8.RuneError {
+			u = utf16.DecodeRune(u, rune(units[i+1]))
+			i++
+		} else if utf16.IsSurrogate(u) {
+			out = append(out, 0xed, byte(0x80|u>>6&0x3f), byte(0x80|u&0x3f))
+			continue
+		}
+		out = utf8.AppendRune(out, u)
+	}
+	*t = pageText(out)
+	return nil
 }
 
 func typeName(v value.Value) string {
@@ -392,7 +451,7 @@ func (w *world) propertyPreview(name string, v value.Value) propertyPreview {
 	case value.KindNull:
 		p.Subtype, s = "null", "null"
 	case value.KindString:
-		s = v8.Short(v.Str(), true)
+		s = oneByOne(v8.Short(v.Str(), true))
 	case value.KindArray, value.KindObject, value.KindFunction:
 		if p.Type == "function" {
 			break

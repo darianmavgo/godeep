@@ -8,10 +8,12 @@ import (
 // TabInfo is what the developer tools of one tab know of another.
 type TabInfo struct {
 	ID          string
-	URL, Title  string
+	URL, Title  string // empty for a tab that has had no page yet
+	Goes        bool   // URL is where it goes first: no page is there yet
 	Opener      string // the tab whose page opened it, also if its scripts aren't to know that; "": none, or gone
 	OpenerFrame string // the frame there that did
 	KnowsOpener bool   // its scripts do
+	Held        bool   // it waits with its first page: see TabWatcher.Holds
 }
 
 // TabWatcher is told of the other tabs of a window, those that there are first. Its
@@ -19,6 +21,9 @@ type TabInfo struct {
 type TabWatcher struct {
 	Came, Changed func(TabInfo)
 	Went          func(id string)
+	// Holds, if set, is asked of a tab that is new, before Came is told of it. If it says
+	// yes, the tab waits with its first page until Window.Resume, which the watcher owes it.
+	Holds func(TabInfo) bool
 }
 
 // openedFrom is who has opened a window.
@@ -33,7 +38,13 @@ func (p *Page) WatchTabs(t *TabWatcher) (stop func()) {
 		return func() {}
 	}
 	own := p.win.top()
-	ws := own.ws
+	return own.ws.watchBy(own, t)
+}
+
+// Watch tells t of all tabs until stop is called.
+func (ws *Windows) Watch(t *TabWatcher) (stop func()) { return ws.watchBy(nil, t) }
+
+func (ws *Windows) watchBy(own *Window, t *TabWatcher) (stop func()) {
 	w := &tabWatch{own, t}
 	ws.mu.Lock()
 	defer ws.mu.Unlock()
@@ -74,7 +85,12 @@ func (w *Window) named() string {
 }
 
 func (w *Window) info() TabInfo {
-	i := TabInfo{ID: w.named(), URL: w.url, Title: cmp.Or(w.title, w.url), OpenerFrame: w.openedBy.frame, KnowsOpener: w.ws.all[w.opener] != nil}
+	i := TabInfo{ID: w.named(), OpenerFrame: w.openedBy.frame, KnowsOpener: w.ws.all[w.opener] != nil, Held: w.holds > 0}
+	if w.going != "" {
+		i.URL, i.Goes = w.going, true
+	} else if w.shown && w.holds <= 0 {
+		i.URL, i.Title = w.url, w.title
+	}
 	if o := w.openedBy.tab; o != nil && w.ws.all[o.id] == o {
 		i.Opener = o.named()
 	}
@@ -93,8 +109,88 @@ func (w *Window) tell(what func(*TabWatcher) func(TabInfo)) {
 	}
 }
 
-func (w *Window) tellCame()    { w.tell(func(t *TabWatcher) func(TabInfo) { return t.Came }) }
-func (w *Window) tellChanged() { w.tell(func(t *TabWatcher) func(TabInfo) { return t.Changed }) }
+// tellCame tells of a new tab, once it is known who wants to hold it.
+func (w *Window) tellCame() {
+	for _, t := range w.ws.watch {
+		if t.own != w && t.Holds != nil && t.Holds(w.info()) {
+			w.holds++
+		}
+	}
+	w.tell(func(t *TabWatcher) func(TabInfo) { return t.Came })
+}
+
+// Resume lets the tab go on that was held for a watcher.
+func (w *Window) Resume() {
+	w.ws.mu.Lock()
+	w.holds--
+	var goes func()
+	if w.holds <= 0 {
+		if goes, w.goes = w.goes, nil; goes == nil && w.shown {
+			w.tellChanged()
+		}
+	}
+	w.ws.mu.Unlock()
+	if goes != nil {
+		goes()
+	}
+}
+
+// WhenFree has load run once nobody holds the tab, at once if that is so. It is for what
+// the browser loads in a new tab; load runs on any goroutine, and not at all if the tab is
+// closed first.
+func (w *Window) WhenFree(load func()) {
+	w.ws.mu.Lock()
+	if w.holds > 0 {
+		w.goes, load = load, nil
+	}
+	w.ws.mu.Unlock()
+	if load != nil {
+		load()
+	}
+}
+
+// Goes says where the tab, which is new, goes first: watchers have that as its address
+// until a page is there.
+func (w *Window) Goes(address string) {
+	w.ws.mu.Lock()
+	defer w.ws.mu.Unlock()
+	w.going = address
+}
+
+// Held reports whether somebody holds the tab.
+func (w *Window) Held() bool {
+	w.ws.mu.Lock()
+	defer w.ws.mu.Unlock()
+	return w.holds > 0
+}
+
+// Tab describes the tab that p is in. ok is false for a page that is in none.
+func (p *Page) Tab() (i TabInfo, ok bool) {
+	if p.win == nil {
+		return i, false
+	}
+	return p.win.Info(), true
+}
+
+// Tab is the tab with an ID, or nil.
+func (ws *Windows) Tab(id string) *Window {
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	for _, w := range ws.tabs() {
+		if w.named() == id {
+			return w
+		}
+	}
+	return nil
+}
+
+// tellChanged tells of another page, address or title, but not while the tab is held or
+// on its way to its first page.
+func (w *Window) tellChanged() {
+	if w.holds <= 0 && w.going == "" {
+		w.tell(func(t *TabWatcher) func(TabInfo) { return t.Changed })
+	}
+}
 
 func (w *Window) tellWent() {
 	for _, t := range w.ws.watch {
@@ -108,15 +204,9 @@ func (w *Window) tellWent() {
 // profile controls something in it. Else it is nil.
 func (p *Page) OtherTab(id string) *Window {
 	if p.win != nil {
-		ws := p.win.ws
-		ws.mu.Lock()
-		for _, w := range ws.tabs() {
-			if w.named() == id {
-				ws.mu.Unlock()
-				return w
-			}
+		if w := p.win.ws.Tab(id); w != nil {
+			return w
 		}
-		ws.mu.Unlock()
 	}
 	return p.clientTab(id)
 }

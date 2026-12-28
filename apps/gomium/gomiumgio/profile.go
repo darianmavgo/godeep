@@ -65,6 +65,14 @@ type Profiles struct {
 	mu    sync.Mutex
 	open  map[string]*Profile
 	marks marking
+
+	sitting *sitting              // nil: no restart is going on
+	kept    map[string]satProfile // from before the restart, until the profile is used again
+	born    int                   // how many windows there have been
+
+	// Restarted, if set, is told that all windows have closed for a restart and will open
+	// again. No profile is open, and none can be used before it returns.
+	Restarted func()
 }
 
 // Use gives the profile name to one more window, which has it in Options.Profile
@@ -106,6 +114,9 @@ func (ps *Profiles) use(name string, incognito bool, first func() *fetch.Fetcher
 			ps.open = map[string]*Profile{}
 		}
 		ps.open[name], p.marks = p, &ps.marks
+		if !incognito {
+			ps.begun(p)
+		}
 	}
 	return p
 }
@@ -154,6 +165,12 @@ func (p *Profile) start(opt Options) {
 
 // add notes a window, and gone that it is closed.
 func (p *Profile) add(w *Window) {
+	if ps := p.in; ps != nil {
+		ps.mu.Lock()
+		ps.born++
+		w.born = ps.born
+		ps.mu.Unlock()
+	}
 	p.winMu.Lock()
 	defer p.winMu.Unlock()
 	if p.windows == nil {
@@ -296,6 +313,7 @@ func (p *Profile) leave(ctx context.Context) {
 		last := p.users == 0
 		if last {
 			delete(ps.open, p.name)
+			ps.ended(p)
 		}
 		ps.mu.Unlock()
 		if !last {

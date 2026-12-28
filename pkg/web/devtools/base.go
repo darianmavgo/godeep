@@ -39,6 +39,7 @@ type pages struct {
 
 func newPages(s *Session) Part {
 	p := &pages{s: s, frames: &followed{s: s, shown: s.page}}
+	s.follow = p.frames
 	return Part{
 		Commands: Commands{
 			"enable": func(*Call) (any, error) {

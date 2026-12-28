@@ -34,7 +34,7 @@ func (p *Page) modeForScripts() string {
 		"memory":   m.Int("navigator.device_memory"),
 		"dnt":      m.Bool("preference.enable_do_not_track"),
 		"gpc":      m.Bool("navigator.global_privacy_control"),
-		"gpcOn":    m.Bool("preference.universal_optout.enabled"),
+		"gpcOn":    p.fetcher != nil && p.fetcher.SaysPrivacyControl(),
 		"quota":    m.Int("storage.quota_bytes"),
 		"local":    m.Int("storage.local_megabytes"),
 		"allowed":  m.Under("permission_answer."),

@@ -2,7 +2,6 @@ package devtools
 
 import (
 	"encoding/json"
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -44,32 +43,4 @@ func (s *source) UnmarshalJSON(b []byte) error {
 	}
 	*s = source(out)
 	return nil
-}
-
-// text is s in JSON.
-func text(s string) json.RawMessage {
-	var out []byte
-	for from, i := 0, 0; ; {
-		at := strings.IndexByte(s[i:], 0xed)
-		if at < 0 {
-			b, _ := json.Marshal(s[from:])
-			if out == nil {
-				return b
-			}
-			return append(out[:len(out)-1], b[1:]...)
-		}
-		i += at
-		r, n := value.DecodeRune(s[i:])
-		if r < 0xd800 || r > 0xdfff {
-			i += n
-			continue
-		}
-		b, _ := json.Marshal(s[from:i])
-		if out != nil {
-			b = append(out[:len(out)-1], b[1:]...)
-		}
-		out = fmt.Appendf(b[:len(b)-1], `\u%x"`, r)
-		i += n
-		from = i
-	}
 }

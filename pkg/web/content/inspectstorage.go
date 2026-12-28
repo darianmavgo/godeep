@@ -42,6 +42,7 @@ func (p *Page) StorageKey() string {
 
 // SerializedKey is a storage key of ours as Chromium writes it, and OwnKey the reverse.
 func SerializedKey(key string) string {
+	key, _ = cutBucket(key)
 	origin, top, other := strings.Cut(key, "^")
 	switch {
 	case !other:

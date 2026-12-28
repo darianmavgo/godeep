@@ -33,8 +33,19 @@ func init() {
 	Join("Page", func(s *Session) Part {
 		return Part{Commands: Commands{"getNavigationHistory": s.history, "navigateToHistoryEntry": s.traverse, "resetNavigationHistory": s.forgetHistory, "bringToFront": s.toFront}}
 	})
-	Join("Browser", func(s *Session) Part { return Part{Commands: Commands{"getVersion": s.version}} })
+	Join("Browser", func(s *Session) Part {
+		return Part{Commands: Commands{"getVersion": s.version, "getWindowForTarget": s.window}}
+	})
 	Join("Network", func(s *Session) Part { return Part{Commands: Commands{"clearBrowserCache": s.forgetCache}} })
+}
+
+// window is getWindowForTarget. Gomium's windows have no numbers.
+func (s *Session) window(c *Call) (any, error) {
+	if c.Page == nil {
+		return nil, errors.New("No web contents in the target")
+	}
+	a := c.Page.Place()
+	return map[string]any{"windowId": 1, "bounds": map[string]any{"left": int(a.X), "top": int(a.Y), "width": int(a.W), "height": int(a.H), "windowState": "normal"}}, nil
 }
 
 func (s *Session) history(c *Call) (any, error) {

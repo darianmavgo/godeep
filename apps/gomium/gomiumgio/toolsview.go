@@ -369,6 +369,7 @@ func (w *Tab) openTools(panel string, then func(*devtools.Frontend)) {
 			})
 		},
 		OffRecord:    w.win.incognito(),
+		Restart:      func() { t.tell(func(layout.Context) { w.win.restart() }) },
 		SetDocked:    func(on bool) { t.tell(func(layout.Context) { t.dock(on) }) },
 		SetBounds:    func(b devtools.Bounds) { t.tell(func(layout.Context) { t.setBounds(b) }) },
 		Close:        func() { t.tell(func(layout.Context) { w.closeTools(true) }) },
@@ -455,6 +456,17 @@ func (w *Tab) closeTools(focus bool) {
 			w.poke()
 		})
 	}
+}
+
+// again loads the tools anew, as their own page has asked for: they do so after a change of
+// some settings.
+func (t *toolsView) again() {
+	t.tell(func(layout.Context) {
+		if w := t.of; w.tools == t {
+			w.closeTools(true)
+			w.openTools("", nil)
+		}
+	})
 }
 
 // toolsError is how long the window says that the tools don't open.

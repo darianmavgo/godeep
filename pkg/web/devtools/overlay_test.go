@@ -348,3 +348,46 @@ func TestSizeWhileResizing(t *testing.T) {
 		t.Error("the size stays when the overlay is off")
 	}
 }
+
+// TestScreenshotHighlight: a client's picture of the page has the highlight in it, as in Chromium.
+func TestScreenshotHighlight(t *testing.T) {
+	c := newTalker(t, newTab(t, site(t, map[string]string{"/": `<body style="margin: 0"><div id=d style="width: 100px; height: 100px; background: red">`})+"/"))
+	c.ask("DOM.enable", "{}")
+	c.ask("Overlay.enable", "{}")
+	c.ask("DOM.getDocument", `{"depth":-1}`)
+	at := func(params string, x, y int) color.NRGBA {
+		t.Helper()
+		c.id++
+		c.answer = ""
+		c.s.Receive([]byte(fmt.Sprintf(`{"id":%d,"method":"Page.captureScreenshot","params":%s}`, c.id, params)))
+		for i := 0; i < 200 && c.answer == ""; i++ { // it comes with the next frame
+			c.b.tick()
+			time.Sleep(5 * time.Millisecond)
+		}
+		var r struct{ Result struct{ Data []byte } }
+		if err := json.Unmarshal([]byte(c.answer), &r); err != nil {
+			t.Fatal(err)
+		}
+		img, err := png.Decode(bytes.NewReader(r.Result.Data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return color.NRGBAModel.Convert(img.At(x, y)).(color.NRGBA)
+	}
+	red, brown := color.NRGBA{255, 0, 0, 255}, color.NRGBA{127, 64, 0, 255}
+	clip := `{"clip":{"x":40,"y":40,"width":20,"height":20,"scale":2}}`
+	if got := at("{}", 50, 80); got != red {
+		t.Errorf("without a highlight: %v", got)
+	}
+	n := c.b.page.Doc.ByID("d")
+	c.ask("Overlay.highlightNode", fmt.Sprintf(`{"backendNodeId":%d,"highlightConfig":{"contentColor":{"r":0,"g":128,"b":0,"a":0.5}}}`, c.s.Nodes().Backend(n)))
+	for _, params := range []string{"{}", clip} {
+		if got := at(params, 30, 30); !close3(got, brown) {
+			t.Errorf("%s: %v, want %v", params, got, brown)
+		}
+	}
+	c.ask("Overlay.hideHighlight", "{}")
+	if got := at("{}", 50, 80); got != red {
+		t.Errorf("after the highlight: %v", got)
+	}
+}

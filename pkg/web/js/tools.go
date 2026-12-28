@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"weak"
@@ -145,6 +146,11 @@ func (r *Runtime) Mute(fn func()) {
 	fn()
 }
 
+// Here is what runs now and what led to it, for a message of the browser.
+func (r *Runtime) Here() ([]v8.Frame, *v8.Chain) {
+	return r.v8iso.PageFrames(r.StackLimit()), r.v8iso.LedHere()
+}
+
 // Calls are the functions of the page that run now, the innermost first.
 func (r *Runtime) Calls() []v8.Frame { return r.v8iso.PageFrames(StackSize) }
 
@@ -252,6 +258,11 @@ func (r *Runtime) initSaid() {
 		}
 	}
 	r.v8iso.OnBreakIterator = func() { deprecated("IntlV8BreakIterator") }
+	r.v8iso.OnSharedMemory = func() {
+		if r.OnSharing != nil && r.mute == 0 && r.shares == nil {
+			r.OnSharing(false)
+		}
+	}
 	r.v8iso.RegisterHostFunc("__deprecated", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		if len(a) > 0 {
 			deprecated(a[0].ToString())
@@ -427,6 +438,30 @@ func (r *Runtime) NodeValue(ctx context.Context, n *dom.Node) (value.Value, erro
 		return value.Null(), nil
 	}
 	return r.internal(ctx, "__wrap", value.Smi(int32(r.dom.ID(n))))
+}
+
+// PartValue is the pseudo-element of n with a tag such as ::before, as scripts have it.
+func (r *Runtime) PartValue(ctx context.Context, n *dom.Node, tag string) (value.Value, error) {
+	if n == nil || r.dom == nil {
+		return value.Null(), nil
+	}
+	return r.internal(ctx, "__part", value.Smi(int32(r.dom.ID(n))), value.FromString(tag))
+}
+
+// PartBehind is the element and the tag of v if that is a pseudo-element.
+func (r *Runtime) PartBehind(ctx context.Context, v value.Value) (n *dom.Node, tag string) {
+	if v.Kind() != value.KindObject || r.dom == nil {
+		return nil, ""
+	}
+	s, err := r.internal(ctx, "__partOf", v)
+	if err != nil || s.Kind() != value.KindString {
+		return nil, ""
+	}
+	id, tag, _ := strings.Cut(s.Str(), " ")
+	if nr, err := strconv.Atoi(id); err == nil {
+		return r.dom.Node(nr), tag
+	}
+	return nil, ""
 }
 
 // MotionValue is the Animation with an id of the host's, as scripts have it.
