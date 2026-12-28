@@ -34,6 +34,8 @@ type outside struct {
 	browser *devtools.Browser
 	mine    map[*devtools.Profile]*Profile // that clients made; of the goroutine
 	names   int
+	windows int             // how many have had a number
+	numbers map[*Window]int // of the goroutine, as is windows
 
 	mu      sync.Mutex
 	queue   []func()

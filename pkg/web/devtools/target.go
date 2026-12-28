@@ -117,6 +117,9 @@ type Fronter interface{ Front() }
 // goroutine may call it.
 type Focuser interface{ Focus() }
 
+// ShownFocuser is a Focuser that says when the page knows that it is seen.
+type ShownFocuser interface{ FocusThen(done func()) }
+
 var notAllowed = &Error{Code: serverError, Message: "Not allowed"}
 
 // Tabs is a Target that has other tabs beside it.
@@ -608,11 +611,25 @@ func (t *targets) came(i *content.Inspected, held bool, turn int, filter, discov
 	}
 	if of != nil {
 		of.begin()
-		if knows {
-			t.s.Event("Target.targetInfoChanged", map[string]any{"targetInfo": t.describe(i, true)})
+		say := func() {
+			if knows {
+				t.s.Event("Target.targetInfoChanged", map[string]any{"targetInfo": t.describe(i, true)})
+			}
+			t.s.Event("Target.attachedToTarget", map[string]any{"sessionId": id, "targetInfo": t.describe(i, true), "waitingForDebugger": held})
+			of.hearsRun()
 		}
-		t.s.Event("Target.attachedToTarget", map[string]any{"sessionId": id, "targetInfo": t.describe(i, true), "waitingForDebugger": held})
-		of.hearsRun()
+		if b := t.s.root.whole(); b != nil && i.Kind() == "service_worker" {
+			b.afterBrowser(i.ID(), 100, func() {
+				t.mu.Lock()
+				on := t.attached[i] != nil
+				t.mu.Unlock()
+				if on {
+					say()
+				}
+			})
+		} else {
+			say()
+		}
 	} else if held { // it waits for no one here
 		i.Resume()
 	}

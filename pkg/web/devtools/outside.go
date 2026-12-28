@@ -302,6 +302,13 @@ func (b *Browser) window(c *Call) (any, error) {
 	if w == nil {
 		return nil, noTarget
 	}
+	if h, ok := b.host.(Placer); ok {
+		p, ok := h.WindowOf(0, w)
+		if !ok {
+			return nil, ErrNoWindow
+		}
+		return map[string]any{"windowId": p.ID, "bounds": p.bounds()}, nil
+	}
 	of := b.host.Tab(w)
 	if of == nil {
 		return nil, noTarget

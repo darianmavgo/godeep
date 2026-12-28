@@ -71,6 +71,7 @@ const quietFor = 500 * time.Millisecond
 // going is a Page.navigate without an answer yet.
 type going struct {
 	address, id string
+	why         string // it failed: the page that says so is still to come
 	answer      func(any, error)
 }
 
@@ -283,7 +284,7 @@ func (l *lifecycle) of(p *content.Page, then bool) {
 		return
 	}
 	d := l.main
-	if l.told {
+	if l.told && !kept(p) {
 		d.event(content.LifeStep{Name: "init", At: time.Now()})
 	}
 	if l.keeps = then; then {
@@ -311,6 +312,13 @@ func (l *lifecycle) catchUp(p *content.Page, d *stages) {
 		}
 	})
 	l.stop = stop
+	if told := l.told; kept(p) { // the client has heard all this
+		l.told = false
+		defer func() { l.told = told }()
+		for i := range d.quiet {
+			d.quiet[i].done = true
+		}
+	}
 	for _, t := range early { // among the page's own, in the order that they came
 		upTo := map[string]string{"domContentEventFired": "DOMContentLoaded", "loadEventFired": "load"}[t.Event]
 		for len(steps) > 0 && (steps[0].At.Before(t.At) || steps[0].Name == upTo) {
@@ -341,7 +349,13 @@ func (l *lifecycle) arrived() {
 	g := l.going
 	l.going = nil
 	l.mu.Unlock()
-	if g != nil {
+	switch {
+	case g == nil:
+	case g.why != "":
+		g.answer(l.stays(g.id, g.why, false))
+	case l.s.page != nil && l.s.page.Failure != nil && l.s.root.whole() != nil: // of an address that nobody was asked for
+		g.answer(l.stays(l.s.LoaderID(), errorText(l.s.page.Failure), false))
+	default:
 		g.answer(l.gone(l.s.LoaderID()))
 	}
 }
@@ -379,7 +393,7 @@ func (l *lifecycle) inFrame(t *content.FrameStep) {
 		if d == nil || d.loader != t.Loader {
 			return
 		}
-		if _, ok := d.at(t.Why); !ok {
+		if _, ok := d.at(t.Why); !ok || t.Why == "init" {
 			d.step(content.LifeStep{Name: t.Why, At: t.At})
 		}
 	}
@@ -387,6 +401,12 @@ func (l *lifecycle) inFrame(t *content.FrameStep) {
 
 // step is told of a step, in order, with mu.
 func (d *stages) step(s content.LifeStep) {
+	if s.Name == "init" { // a script writes the document anew
+		d.steps = nil
+		for i := range d.quiet {
+			d.quiet[i].since, d.quiet[i].done = time.Time{}, false
+		}
+	}
 	if s.Name == "firstContentfulPaint" {
 		d.add(content.LifeStep{Name: "firstMeaningfulPaintCandidate", At: s.At}, true)
 	}
@@ -471,10 +491,12 @@ func (l *lifecycle) step(step any) {
 	case *fetch.Answered:
 		if g != nil && g.id == e.ID && (e.Status < 300 || e.Status > 399 || e.Header.Get("Location") == "") && !becomesPage(e) {
 			l.going = nil
-			if e.Status != 204 && e.Status != 205 { // which leave the page as it is
-				l.s.keepsFor()
-				l.holds = e.ID
+			if saved := saves(e); saved || e.Status == 204 || e.Status == 205 { // which leave the page as it is
+				g.answer(l.stays(e.ID, "net::ERR_ABORTED", saved))
+				break
 			}
+			l.s.keepsFor()
+			l.holds = e.ID
 			g.answer(l.gone(e.ID))
 		}
 		if e.Status < 300 && !becomesPage(e) {
@@ -496,8 +518,13 @@ func (l *lifecycle) step(step any) {
 			l.s.resumes()
 		}
 		if g != nil && g.id == e.ID && e.Err != nil {
+			why := errorText(e.Err)
+			if why != "net::ERR_ABORTED" && l.s.root.whole() != nil {
+				g.why = why
+				break
+			}
 			l.going = nil
-			g.answer(map[string]any{"frameId": l.s.FrameID(), "loaderId": e.ID, "errorText": errorText(e.Err), "isDownload": false}, nil)
+			l.s.target.Do(func(*content.Page) { g.answer(l.stays(e.ID, why, false)) }) // after what others say of the request
 		}
 		for _, d := range append([]*stages{l.main}, l.frames...) {
 			if d.pending[e.ID] {
@@ -506,6 +533,18 @@ func (l *lifecycle) step(step any) {
 			}
 		}
 	}
+}
+
+// saves reports whether e is for a file and not for the tab.
+func saves(e *fetch.Answered) bool {
+	kind, _, _ := strings.Cut(strings.ToLower(e.Header.Get("Content-Type")), ";")
+	how, _, _ := strings.Cut(strings.ToLower(e.Header.Get("Content-Disposition")), ";")
+	return strings.TrimSpace(how) == "attachment" || strings.TrimSpace(kind) == "application/octet-stream"
+}
+
+// stays is the answer when no page comes of it.
+func (l *lifecycle) stays(loader, why string, saved bool) (any, error) {
+	return map[string]any{"frameId": l.s.FrameID(), "loaderId": loader, "errorText": why, "isDownload": saved}, nil
 }
 
 func (l *lifecycle) gone(loader string) (any, error) {
@@ -554,6 +593,12 @@ func (l *lifecycle) navigate(c *Call) (any, error) {
 			l.s.target.Navigate(address)
 			return map[string]any{"frameId": l.s.FrameID(), "isDownload": false}, nil
 		}
+	}
+	switch strings.TrimSuffix(address, "/") {
+	case "chrome://crash", "chrome://kill": // which do that to the page there is: no other one comes
+		l.s.Event("Page.frameStartedLoading", map[string]any{"frameId": l.s.FrameID()})
+		l.s.target.Navigate(address)
+		return map[string]any{"frameId": l.s.FrameID(), "errorText": "net::ERR_ABORTED"}, nil
 	}
 	l.listen()
 	l.mu.Lock()

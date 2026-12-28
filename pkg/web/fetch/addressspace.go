@@ -93,6 +93,11 @@ func (e localNetworkError) Error() string {
 func (e localNetworkError) Unwrap() error        { return ErrCORS } // as which Chromium reports it
 func (e localNetworkError) Is(target error) bool { return target == ErrLocalNetwork }
 
+// Browser stands for the document of an empty page that the browser itself has opened. No
+// page can run anything there, only the developer tools: like Chromium, it counts as one
+// of this machine.
+var Browser = &url.URL{Scheme: "about", Opaque: "blank"}
+
 type clientKey struct{}
 
 // WithClient says which document the requests made with ctx are for: its
@@ -219,8 +224,11 @@ func (f *Fetcher) heldBack(ctx context.Context, u *url.URL) bool {
 	if !known {
 		return false // no page asks
 	}
-	if client == nil {
+	switch client {
+	case nil:
 		return true
+	case Browser:
+		return false
 	}
 	switch client.Scheme {
 	case "file", "godeep", "chrome": // a file of the person's, or a page of the browser's own

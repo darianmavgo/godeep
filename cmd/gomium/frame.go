@@ -1,6 +1,9 @@
 package gomium
 
 import (
+	"errors"
+	"image"
+	"math"
 	"runtime"
 
 	"gioui.org/app"
@@ -17,6 +20,8 @@ type hostFrame struct {
 	mode    app.WindowMode
 	before  app.WindowMode // the full screen
 	focused bool
+	size    image.Point // without the system's borders
+	dp      float64     // pixels for each
 	strip   *gomiumgio.Frame
 }
 
@@ -64,7 +69,37 @@ func (f *hostFrame) configured(c app.Config) {
 	if f.mode != c.Mode || f.focused != c.Focused {
 		f.win.Invalidate()
 	}
-	f.mode, f.focused = c.Mode, c.Focused
+	f.mode, f.focused, f.size = c.Mode, c.Focused, c.Size
+}
+
+// shape has clients from outside see and change how large the window is.
+func (f *hostFrame) shape() *gomiumgio.Shape {
+	names := map[app.WindowMode]string{app.Maximized: "maximized", app.Minimized: "minimized", app.Fullscreen: "fullscreen"}
+	return &gomiumgio.Shape{
+		Mode: func() string { return names[f.mode] },
+		SetMode: func(mode string) {
+			for m, name := range names {
+				if name == mode {
+					f.win.Option(m.Option())
+					return
+				}
+			}
+			f.win.Option(app.Windowed.Option())
+		},
+		Put: func(at image.Rectangle) error {
+			p, ok := f.win.Place()
+			if !ok || f.dp <= 0 || f.size == (image.Point{}) {
+				return errors.New("The window has no place yet")
+			}
+			px := func(v int) int { return int(math.Round(float64(v) * f.dp)) }
+			if x, y := px(at.Min.X)-p.Window.Min.X, px(at.Min.Y)-p.Window.Min.Y; max(x, -x, y, -y) > int(f.dp)+1 {
+				return errors.New("Gomium can't move a window on the screen yet")
+			}
+			w, h := float64(px(at.Dx())-p.Window.Dx()+f.size.X), float64(px(at.Dy())-p.Window.Dy()+f.size.Y)
+			f.win.Option(app.Size(unit.Dp(max(w/f.dp, 1)), unit.Dp(max(h/f.dp, 1))))
+			return nil
+		},
+	}
 }
 
 func (f *hostFrame) isFull() bool { return f.mode == app.Fullscreen }
