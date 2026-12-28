@@ -1,0 +1,509 @@
+Accessibility.getAXNodeAndAncestors nodeId:integer? backendNodeId:integer? objectId:string?
+Accessibility.getChildAXNodes id:string frameId:string?
+Accessibility.getFullAXTree depth:integer? frameId:string?
+Accessibility.getPartialAXTree nodeId:integer? backendNodeId:integer? objectId:string? fetchRelatives:boolean?
+Accessibility.getRootAXNode frameId:string?
+Accessibility.queryAXTree nodeId:integer? backendNodeId:integer? objectId:string? accessibleName:string? role:string?
+Animation.getCurrentTime id:string
+Animation.releaseAnimations animations:array
+Animation.resolveAnimation animationId:string
+Animation.seekAnimations animations:array currentTime:number? currentTimes:array?
+Animation.setPaused animations:array paused:boolean
+Animation.setPlaybackRate playbackRate:number
+Animation.setTiming animationId:string duration:number delay:number
+Audits.getEncodedResponse requestId:string encoding:string quality:number? sizeOnly:boolean?
+Autofill.setAddresses addresses:array
+Autofill.trigger fieldId:integer frameId:string? card:object? address:object?
+BackgroundService.clearEvents service:string
+BackgroundService.setRecording shouldRecord:boolean service:string
+BackgroundService.startObserving service:string
+BackgroundService.stopObserving service:string
+BluetoothEmulation.addCharacteristic serviceId:string characteristicUuid:string properties:object
+BluetoothEmulation.addDescriptor characteristicId:string descriptorUuid:string
+BluetoothEmulation.addService address:string serviceUuid:string
+BluetoothEmulation.enable state:string leSupported:boolean
+BluetoothEmulation.removeCharacteristic characteristicId:string
+BluetoothEmulation.removeDescriptor descriptorId:string
+BluetoothEmulation.removeService serviceId:string
+BluetoothEmulation.setSimulatedCentralState state:string
+BluetoothEmulation.simulateAdvertisement entry:object
+BluetoothEmulation.simulateCharacteristicOperationResponse characteristicId:string type:string code:integer data:binary?
+BluetoothEmulation.simulateDescriptorOperationResponse descriptorId:string type:string code:integer data:binary?
+BluetoothEmulation.simulateGATTDisconnection address:string
+BluetoothEmulation.simulateGATTMtuChange address:string mtu:integer
+BluetoothEmulation.simulateGATTOperationResponse address:string type:string code:integer
+BluetoothEmulation.simulatePreconnectedPeripheral address:string name:string manufacturerData:array knownServiceUuids:array
+Browser.addMockCamera deviceId:string
+Browser.cancelDownload guid:string browserContextId:string?
+Browser.executeBrowserCommand commandId:string
+Browser.getHistogram name:string delta:boolean?
+Browser.getHistograms query:string? delta:boolean?
+Browser.getWindowBounds windowId:integer
+Browser.getWindowForTarget targetId:string?
+Browser.grantPermissions permissions:array origin:string? browserContextId:string?
+Browser.resetPermissions browserContextId:string?
+Browser.setContentsSize windowId:integer width:integer? height:integer?
+Browser.setDockTile badgeLabel:string? image:binary?
+Browser.setDownloadBehavior behavior:string browserContextId:string? downloadPath:string? eventsEnabled:boolean?
+Browser.setGlobalPrivacyControl gpc:boolean
+Browser.setPermission permission:object setting:string origin:string? embeddedOrigin:string? browserContextId:string?
+Browser.setWindowBounds windowId:integer bounds:object
+CSS.addRule styleSheetId:string ruleText:string location:object nodeForPropertySyntaxValidation:integer?
+CSS.collectClassNames styleSheetId:string
+CSS.createStyleSheet frameId:string force:boolean?
+CSS.forcePositionTryOption nodeId:integer index:integer?
+CSS.forcePseudoState nodeId:integer forcedPseudoClasses:array
+CSS.forceStartingStyle nodeId:integer forced:boolean
+CSS.getAnimatedStylesForNode nodeId:integer
+CSS.getBackgroundColors nodeId:integer
+CSS.getComputedStyleForNode nodeId:integer
+CSS.getInlineStylesForNode nodeId:integer
+CSS.getLayersForNode nodeId:integer
+CSS.getLocationForSelector styleSheetId:string selectorText:string
+CSS.getLonghandProperties shorthandName:string value:string
+CSS.getMatchedStylesForNode nodeId:integer
+CSS.getPlatformFontsForNode nodeId:integer
+CSS.getStyleSheetText styleSheetId:string
+CSS.resolveValues values:array nodeId:integer propertyName:string? pseudoType:string? pseudoIdentifier:string?
+CSS.setContainerQueryConditionText styleSheetId:string range:object text:string
+CSS.setContainerQueryText styleSheetId:string range:object text:string
+CSS.setEffectivePropertyValueForNode nodeId:integer propertyName:string value:string
+CSS.setKeyframeKey styleSheetId:string range:object keyText:string
+CSS.setLocalFontsEnabled enabled:boolean
+CSS.setMediaText styleSheetId:string range:object text:string
+CSS.setNavigationText styleSheetId:string range:object text:string
+CSS.setPropertyRulePropertyName styleSheetId:string range:object propertyName:string
+CSS.setRuleSelector styleSheetId:string range:object selector:string
+CSS.setScopeText styleSheetId:string range:object text:string
+CSS.setStyleSheetText styleSheetId:string text:string
+CSS.setStyleTexts edits:array nodeForPropertySyntaxValidation:integer?
+CSS.setSupportsText styleSheetId:string range:object text:string
+CSS.trackComputedStyleUpdates propertiesToTrack:array
+CSS.trackComputedStyleUpdatesForNode nodeId:integer?
+CacheStorage.deleteCache cacheId:string
+CacheStorage.deleteEntry cacheId:string request:string
+CacheStorage.requestCacheNames securityOrigin:string? storageKey:string? storageBucket:object?
+CacheStorage.requestCachedResponse cacheId:string requestURL:string requestHeaders:array
+CacheStorage.requestEntries cacheId:string skipCount:integer? pageSize:integer? pathFilter:string?
+Cast.enable presentationUrl:string?
+Cast.setSinkToUse sinkName:string
+Cast.startDesktopMirroring sinkName:string
+Cast.startTabMirroring sinkName:string
+Cast.stopCasting sinkName:string
+DOM.collectClassNamesFromSubtree nodeId:integer
+DOM.copyTo nodeId:integer targetNodeId:integer insertBeforeNodeId:integer?
+DOM.describeNode nodeId:integer? backendNodeId:integer? objectId:string? depth:integer? pierce:boolean?
+DOM.discardSearchResults searchId:string
+DOM.enable includeWhitespace:string?
+DOM.focus nodeId:integer? backendNodeId:integer? objectId:string?
+DOM.forceShowInterest nodeId:integer enable:boolean
+DOM.forceShowPopover nodeId:integer enable:boolean invokerNodeId:integer?
+DOM.getAnchorElement nodeId:integer anchorSpecifier:string?
+DOM.getAttributes nodeId:integer
+DOM.getBoxModel nodeId:integer? backendNodeId:integer? objectId:string?
+DOM.getContainerForNode nodeId:integer containerName:string? physicalAxes:string? logicalAxes:string? queriesScrollState:boolean? queriesAnchored:boolean?
+DOM.getContentQuads nodeId:integer? backendNodeId:integer? objectId:string?
+DOM.getDocument depth:integer? pierce:boolean?
+DOM.getElementByRelation nodeId:integer relation:string
+DOM.getFileInfo objectId:string
+DOM.getFlattenedDocument depth:integer? pierce:boolean?
+DOM.getFrameOwner frameId:string
+DOM.getImplicitAnchorCandidates nodeId:integer
+DOM.getNodeForLocation x:integer y:integer includeUserAgentShadowDOM:boolean? ignorePointerEventsNone:boolean?
+DOM.getNodeStackTraces nodeId:integer
+DOM.getNodesForSubtreeByStyle nodeId:integer computedStyles:array pierce:boolean?
+DOM.getOuterHTML nodeId:integer? backendNodeId:integer? objectId:string? includeShadowDOM:boolean?
+DOM.getQueryingDescendantsForContainer nodeId:integer
+DOM.getRelayoutBoundary nodeId:integer
+DOM.getSearchResults searchId:string fromIndex:integer toIndex:integer
+DOM.moveTo nodeId:integer targetNodeId:integer insertBeforeNodeId:integer?
+DOM.performSearch query:string includeUserAgentShadowDOM:boolean?
+DOM.pushNodeByPathToFrontend path:string
+DOM.pushNodesByBackendIdsToFrontend backendNodeIds:array
+DOM.querySelector nodeId:integer selector:string
+DOM.querySelectorAll nodeId:integer selector:string
+DOM.removeAttribute nodeId:integer name:string
+DOM.removeNode nodeId:integer
+DOM.requestChildNodes nodeId:integer depth:integer? pierce:boolean?
+DOM.requestNode objectId:string
+DOM.resolveNode nodeId:integer? backendNodeId:integer? objectGroup:string? executionContextId:integer?
+DOM.scrollIntoViewIfNeeded nodeId:integer? backendNodeId:integer? objectId:string? rect:object?
+DOM.setAttributeValue nodeId:integer name:string value:string
+DOM.setAttributesAsText nodeId:integer text:string name:string?
+DOM.setFileInputFiles files:array nodeId:integer? backendNodeId:integer? objectId:string?
+DOM.setInspectedNode nodeId:integer
+DOM.setNodeName nodeId:integer name:string
+DOM.setNodeStackTracesEnabled enable:boolean
+DOM.setNodeValue nodeId:integer value:string
+DOM.setOuterHTML nodeId:integer outerHTML:string
+DOM.setTextMarker nodeId:integer? backendNodeId:integer? objectId:string? type:string start:integer end:integer
+DOMDebugger.getEventListeners objectId:string depth:integer? pierce:boolean?
+DOMDebugger.removeDOMBreakpoint nodeId:integer type:string
+DOMDebugger.removeEventListenerBreakpoint eventName:string targetName:string?
+DOMDebugger.removeInstrumentationBreakpoint eventName:string
+DOMDebugger.removeXHRBreakpoint url:string
+DOMDebugger.setBreakOnCSPViolation violationTypes:array
+DOMDebugger.setDOMBreakpoint nodeId:integer type:string
+DOMDebugger.setEventListenerBreakpoint eventName:string targetName:string?
+DOMDebugger.setInstrumentationBreakpoint eventName:string
+DOMDebugger.setXHRBreakpoint url:string
+DOMSnapshot.captureSnapshot computedStyles:array includePaintOrder:boolean? includeDOMRects:boolean? includeBlendedBackgroundColors:boolean? includeTextColorOpacities:boolean?
+DOMSnapshot.getSnapshot computedStyleWhitelist:array includeEventListeners:boolean? includePaintOrder:boolean? includeUserAgentShadowTree:boolean?
+DOMStorage.clear storageId:object
+DOMStorage.getDOMStorageItems storageId:object
+DOMStorage.removeDOMStorageItem storageId:object key:string
+DOMStorage.setDOMStorageItem storageId:object key:string value:string
+Debugger.continueToLocation location:object targetCallFrames:string?
+Debugger.disassembleWasmModule scriptId:string
+Debugger.enable maxScriptsCacheSize:number?
+Debugger.evaluateOnCallFrame callFrameId:string expression:string objectGroup:string? includeCommandLineAPI:boolean? silent:boolean? returnByValue:boolean? generatePreview:boolean? throwOnSideEffect:boolean? timeout:number? scopeNumber:integer?
+Debugger.getPossibleBreakpoints start:object end:object? restrictToFunction:boolean?
+Debugger.getScopeChain callFrameId:string
+Debugger.getScriptSource scriptId:string
+Debugger.getStackTrace stackTraceId:object
+Debugger.getWasmBytecode scriptId:string
+Debugger.nextWasmDisassemblyChunk streamId:string
+Debugger.pauseOnAsyncCall parentStackTraceId:object
+Debugger.removeBreakpoint breakpointId:string
+Debugger.restartFrame callFrameId:string mode:string?
+Debugger.resume terminateOnResume:boolean?
+Debugger.searchInContent scriptId:string query:string caseSensitive:boolean? isRegex:boolean?
+Debugger.setAsyncCallStackDepth maxDepth:integer
+Debugger.setBlackboxExecutionContexts uniqueIds:array
+Debugger.setBlackboxPatterns patterns:array skipAnonymous:boolean?
+Debugger.setBlackboxedRanges scriptId:string positions:array
+Debugger.setBreakpoint location:object condition:string?
+Debugger.setBreakpointByUrl lineNumber:integer url:string? urlRegex:string? scriptHash:string? columnNumber:integer? condition:string?
+Debugger.setBreakpointOnFunctionCall objectId:string condition:string?
+Debugger.setBreakpointsActive active:boolean
+Debugger.setInstrumentationBreakpoint instrumentation:string
+Debugger.setPauseOnExceptions state:string
+Debugger.setReturnValue newValue:object
+Debugger.setScriptSource scriptId:string scriptSource:string dryRun:boolean? allowTopFrameEditing:boolean?
+Debugger.setSkipAllPauses skip:boolean
+Debugger.setVariableValue scopeNumber:integer variableName:string newValue:object callFrameId:string
+Debugger.stepInto breakOnAsyncCall:boolean? skipList:array?
+Debugger.stepOver skipList:array? enterRanges:array?
+DeviceAccess.cancelPrompt id:string
+DeviceAccess.selectPrompt id:string deviceId:string
+DeviceOrientation.setDeviceOrientationOverride alpha:number beta:number gamma:number
+DigitalCredentials.setVirtualWalletBehavior action:string protocol:string? response:object? frameId:string?
+Emulation.addScreen left:integer top:integer width:integer height:integer workAreaInsets:object? devicePixelRatio:number? rotation:integer? colorDepth:integer? label:string? isInternal:boolean?
+Emulation.getOverriddenSensorInformation type:string
+Emulation.removeScreen screenId:string
+Emulation.setAutoDarkModeOverride enabled:boolean?
+Emulation.setAutomationOverride enabled:boolean
+Emulation.setCPUPerformanceOverride performanceTier:string?
+Emulation.setCPUThrottlingRate rate:number
+Emulation.setDataSaverOverride dataSaverEnabled:boolean?
+Emulation.setDefaultBackgroundColorOverride color:object?
+Emulation.setDeviceMetricsOverride width:integer height:integer deviceScaleFactor:number mobile:boolean scale:number? screenWidth:integer? screenHeight:integer? positionX:integer? positionY:integer? dontSetVisibleSize:boolean? screenOrientation:object? viewport:object? displayFeature:object? devicePosture:object? scrollbarType:string? screenOrientationLockEmulation:boolean? viewportMeta:string? textLayoutMode:string?
+Emulation.setDevicePostureOverride posture:object
+Emulation.setDisabledImageTypes imageTypes:array
+Emulation.setDisplayFeaturesOverride features:array
+Emulation.setDocumentCookieDisabled disabled:boolean
+Emulation.setEmitTouchEventsForMouse enabled:boolean configuration:string?
+Emulation.setEmulatedMedia media:string? features:array?
+Emulation.setEmulatedOSTextScale scale:number?
+Emulation.setEmulatedVisionDeficiency type:string
+Emulation.setFocusEmulationEnabled enabled:boolean
+Emulation.setGeolocationOverride latitude:number? longitude:number? accuracy:number? altitude:number? altitudeAccuracy:number? heading:number? speed:number?
+Emulation.setHardwareConcurrencyOverride hardwareConcurrency:integer
+Emulation.setIdleOverride isUserActive:boolean isScreenUnlocked:boolean
+Emulation.setLocaleOverride locale:string?
+Emulation.setNavigatorOverrides platform:string
+Emulation.setPageScaleFactor pageScaleFactor:number
+Emulation.setPressureSourceOverrideEnabled enabled:boolean source:string metadata:object?
+Emulation.setPressureStateOverride source:string state:string
+Emulation.setPrimaryScreen screenId:string
+Emulation.setSafeAreaInsetsOverride insets:object
+Emulation.setScriptExecutionDisabled value:boolean
+Emulation.setScrollbarsHidden hidden:boolean
+Emulation.setSensorOverrideEnabled enabled:boolean type:string metadata:object?
+Emulation.setSensorOverrideReadings type:string reading:object
+Emulation.setSmallViewportHeightDifferenceOverride difference:integer
+Emulation.setTimezoneOverride timezoneId:string
+Emulation.setTouchEmulationEnabled enabled:boolean maxTouchPoints:integer?
+Emulation.setUserAgentOverride userAgent:string acceptLanguage:string? platform:string? userAgentMetadata:object?
+Emulation.setVirtualTimePolicy policy:string budget:number? maxVirtualTimeTaskStarvationCount:integer? initialVirtualTime:number?
+Emulation.setVisibleSize width:integer height:integer
+Emulation.updateScreen screenId:string left:integer? top:integer? width:integer? height:integer? workAreaInsets:object? devicePixelRatio:number? rotation:integer? colorDepth:integer? label:string? isInternal:boolean?
+EventBreakpoints.removeInstrumentationBreakpoint eventName:string
+EventBreakpoints.setInstrumentationBreakpoint eventName:string
+Extensions.clearStorageItems id:string storageArea:string
+Extensions.getStorageItems id:string storageArea:string keys:array?
+Extensions.loadUnpacked path:string enableInIncognito:boolean?
+Extensions.removeStorageItems id:string storageArea:string keys:array
+Extensions.setStorageItems id:string storageArea:string values:object
+Extensions.triggerAction id:string targetId:string
+Extensions.uninstall id:string
+FedCm.clickDialogButton dialogId:string dialogButton:string
+FedCm.dismissDialog dialogId:string triggerCooldown:boolean?
+FedCm.enable disableRejectionDelay:boolean?
+FedCm.openUrl dialogId:string accountIndex:integer accountUrlType:string
+FedCm.selectAccount dialogId:string accountIndex:integer
+Fetch.continueRequest requestId:string url:string? method:string? postData:binary? headers:array? interceptResponse:boolean?
+Fetch.continueResponse requestId:string responseCode:integer? responsePhrase:string? responseHeaders:array? binaryResponseHeaders:binary?
+Fetch.continueWithAuth requestId:string authChallengeResponse:object
+Fetch.enable patterns:array? handleAuthRequests:boolean?
+Fetch.failRequest requestId:string errorReason:string
+Fetch.fulfillRequest requestId:string responseCode:integer responseHeaders:array? binaryResponseHeaders:binary? body:binary? responsePhrase:string?
+Fetch.getResponseBody requestId:string
+Fetch.takeResponseBodyAsStream requestId:string
+FileSystem.getDirectory bucketFileSystemLocator:object
+FindInPage.findFirst query:string
+HeadlessExperimental.beginFrame frameTimeTicks:number? interval:number? noDisplayUpdates:boolean? screenshot:object?
+HeapProfiler.addInspectedHeapObject heapObjectId:string
+HeapProfiler.getHeapObjectId objectId:string
+HeapProfiler.getObjectByHeapObjectId objectId:string objectGroup:string?
+HeapProfiler.startSampling samplingInterval:number? stackDepth:number? includeObjectsCollectedByMajorGC:boolean? includeObjectsCollectedByMinorGC:boolean?
+HeapProfiler.startTrackingHeapObjects trackAllocations:boolean?
+HeapProfiler.stopTrackingHeapObjects reportProgress:boolean? treatGlobalObjectsAsRoots:boolean? captureNumericValue:boolean? exposeInternals:boolean?
+HeapProfiler.takeHeapSnapshot reportProgress:boolean? treatGlobalObjectsAsRoots:boolean? captureNumericValue:boolean? exposeInternals:boolean?
+IO.close handle:string
+IO.read handle:string offset:integer? size:integer?
+IO.resolveBlob objectId:string
+IndexedDB.clearObjectStore securityOrigin:string? storageKey:string? storageBucket:object? databaseName:string objectStoreName:string
+IndexedDB.deleteDatabase securityOrigin:string? storageKey:string? storageBucket:object? databaseName:string
+IndexedDB.deleteObjectStoreEntries securityOrigin:string? storageKey:string? storageBucket:object? databaseName:string objectStoreName:string keyRange:object
+IndexedDB.getMetadata securityOrigin:string? storageKey:string? storageBucket:object? databaseName:string objectStoreName:string
+IndexedDB.requestData securityOrigin:string? storageKey:string? storageBucket:object? databaseName:string objectStoreName:string indexName:string? skipCount:integer pageSize:integer keyRange:object?
+IndexedDB.requestDatabase securityOrigin:string? storageKey:string? storageBucket:object? databaseName:string
+IndexedDB.requestDatabaseNames securityOrigin:string? storageKey:string? storageBucket:object?
+Input.dispatchDragEvent type:string x:number y:number data:object modifiers:integer?
+Input.dispatchKeyEvent type:string modifiers:integer? timestamp:number? text:string? unmodifiedText:string? keyIdentifier:string? code:string? key:string? windowsVirtualKeyCode:integer? nativeVirtualKeyCode:integer? autoRepeat:boolean? isKeypad:boolean? isSystemKey:boolean? location:integer? commands:array?
+Input.dispatchMouseEvent type:string x:number y:number modifiers:integer? timestamp:number? button:string? buttons:integer? clickCount:integer? force:number? tangentialPressure:number? tiltX:number? tiltY:number? twist:integer? deltaX:number? deltaY:number? pointerType:string?
+Input.dispatchTouchEvent type:string touchPoints:array modifiers:integer? timestamp:number?
+Input.emulateTouchFromMouseEvent type:string x:integer y:integer button:string timestamp:number? deltaX:number? deltaY:number? modifiers:integer? clickCount:integer?
+Input.imeSetComposition text:string selectionStart:integer selectionEnd:integer replacementStart:integer? replacementEnd:integer?
+Input.insertText text:string
+Input.setIgnoreInputEvents ignore:boolean
+Input.setInterceptDrags enabled:boolean
+Input.synthesizePinchGesture x:number y:number scaleFactor:number relativeSpeed:integer? gestureSourceType:string?
+Input.synthesizeScrollGesture x:number y:number xDistance:number? yDistance:number? xOverscroll:number? yOverscroll:number? preventFling:boolean? speed:integer? gestureSourceType:string? repeatCount:integer? repeatDelayMs:integer? interactionMarkerName:string?
+Input.synthesizeTapGesture x:number y:number duration:integer? tapCount:integer? gestureSourceType:string?
+LayerTree.compositingReasons layerId:string
+LayerTree.loadSnapshot tiles:array
+LayerTree.makeSnapshot layerId:string
+LayerTree.profileSnapshot snapshotId:string minRepeatCount:integer? minDuration:number? clipRect:object?
+LayerTree.releaseSnapshot snapshotId:string
+LayerTree.replaySnapshot snapshotId:string fromStep:integer? toStep:integer? scale:number?
+LayerTree.snapshotCommandLog snapshotId:string
+Log.startViolationsReport config:array
+Memory.setPressureNotificationsSuppressed suppressed:boolean
+Memory.simulatePressureNotification level:string
+Memory.startSampling samplingInterval:integer? suppressRandomness:boolean?
+Network.configureDurableMessages maxTotalBufferSize:integer? maxResourceBufferSize:integer?
+Network.deleteCookies name:string url:string? domain:string? path:string? partitionKey:object?
+Network.deleteDeviceBoundSession key:object
+Network.emulateNetworkConditions offline:boolean latency:number downloadThroughput:number uploadThroughput:number connectionType:string? packetLoss:number? packetQueueLength:integer? packetReordering:boolean?
+Network.emulateNetworkConditionsByRule offline:boolean? emulateOfflineServiceWorker:boolean? matchedNetworkConditions:array blockP2P:boolean?
+Network.enable maxTotalBufferSize:integer? maxResourceBufferSize:integer? maxPostDataSize:integer? reportDirectSocketTraffic:boolean? enableDurableMessages:boolean?
+Network.enableDeviceBoundSessions enable:boolean
+Network.enableReportingApi enable:boolean
+Network.fetchSchemefulSite origin:string
+Network.getCertificate origin:string
+Network.getCookies urls:array?
+Network.getRequestPostData requestId:string
+Network.getResponseBody requestId:string
+Network.getSecurityIsolationStatus frameId:string?
+Network.loadNetworkResource frameId:string? url:string options:object
+Network.overrideNetworkState offline:boolean latency:number downloadThroughput:number uploadThroughput:number connectionType:string?
+Network.replayXHR requestId:string
+Network.searchInResponseBody requestId:string query:string caseSensitive:boolean? isRegex:boolean?
+Network.setAttachDebugStack enabled:boolean
+Network.setBlockedURLs urlPatterns:array? urls:array?
+Network.setBypassServiceWorker bypass:boolean
+Network.setCacheDisabled cacheDisabled:boolean
+Network.setCookie name:string value:string url:string? domain:string? path:string? secure:boolean? httpOnly:boolean? sameSite:string? expires:number? priority:string? sourceScheme:string? sourcePort:integer? partitionKey:object?
+Network.setCookieControls enableThirdPartyCookieRestriction:boolean
+Network.setCookies cookies:array
+Network.setExtraHTTPHeaders headers:object
+Network.setUserAgentOverride userAgent:string acceptLanguage:string? platform:string? userAgentMetadata:object?
+Network.streamResourceContent requestId:string
+Overlay.getGridHighlightObjectsForTest nodeIds:array
+Overlay.getHighlightObjectForTest nodeId:integer includeDistance:boolean? includeStyle:boolean? colorFormat:string? showAccessibilityInfo:boolean?
+Overlay.getSourceOrderHighlightObjectForTest nodeId:integer
+Overlay.highlightFrame frameId:string contentColor:object? contentOutlineColor:object?
+Overlay.highlightNode highlightConfig:object nodeId:integer? backendNodeId:integer? objectId:string? selector:string?
+Overlay.highlightQuad quad:array color:object? outlineColor:object?
+Overlay.highlightRect x:integer y:integer width:integer height:integer color:object? outlineColor:object?
+Overlay.highlightSourceOrder sourceOrderConfig:object nodeId:integer? backendNodeId:integer? objectId:string?
+Overlay.setInspectMode mode:string highlightConfig:object?
+Overlay.setPausedInDebuggerMessage message:string?
+Overlay.setShowAdHighlights show:boolean
+Overlay.setShowContainerQueryOverlays containerQueryHighlightConfigs:array
+Overlay.setShowDebugBorders show:boolean
+Overlay.setShowDisplayCutout displayCutoutConfig:object?
+Overlay.setShowFPSCounter show:boolean
+Overlay.setShowFlexOverlays flexNodeHighlightConfigs:array
+Overlay.setShowGridOverlays gridNodeHighlightConfigs:array
+Overlay.setShowHinge hingeConfig:object?
+Overlay.setShowHitTestBorders show:boolean
+Overlay.setShowInspectedElementAnchor inspectedElementAnchorConfig:object
+Overlay.setShowIsolatedElements isolatedElementHighlightConfigs:array
+Overlay.setShowLayoutShiftRegions result:boolean
+Overlay.setShowPaintRects result:boolean
+Overlay.setShowScrollBottleneckRects show:boolean
+Overlay.setShowScrollSnapOverlays scrollSnapHighlightConfigs:array
+Overlay.setShowViewportSizeOnResize show:boolean
+Overlay.setShowWebVitals show:boolean
+Overlay.setShowWindowControlsOverlay windowControlsOverlayConfig:object?
+PWA.changeAppUserSettings manifestId:string linkCapturing:boolean? displayMode:string?
+PWA.getOsAppState manifestId:string
+PWA.install manifestId:string installUrlOrBundleUrl:string?
+PWA.launch manifestId:string url:string?
+PWA.launchFilesInApp manifestId:string files:array
+PWA.openCurrentPageInApp manifestId:string
+PWA.uninstall manifestId:string
+Page.addCompilationCache url:string data:binary
+Page.addScriptToEvaluateOnLoad scriptSource:string
+Page.addScriptToEvaluateOnNewDocument source:string worldName:string? includeCommandLineAPI:boolean? runImmediately:boolean?
+Page.captureScreenshot format:string? quality:integer? clip:object? fromSurface:boolean? captureBeyondViewport:boolean? optimizeForSpeed:boolean?
+Page.captureSnapshot format:string?
+Page.createIsolatedWorld frameId:string worldName:string? grantUniveralAccess:boolean? contentSecurityPolicy:string? sandboxWorld:boolean?
+Page.deleteCookie cookieName:string url:string
+Page.enable enableFileChooserOpenedEvent:boolean?
+Page.generateTestReport message:string group:string?
+Page.getAdScriptAncestry frameId:string
+Page.getAnnotatedPageContent includeActionableInformation:boolean?
+Page.getAppManifest manifestId:string?
+Page.getOriginTrials frameId:string
+Page.getPermissionsPolicyState frameId:string
+Page.getResourceContent frameId:string url:string
+Page.getSpellCheckCustomDictionary frameId:string
+Page.handleFileChooser requestId:string action:string paths:array?
+Page.handleJavaScriptDialog accept:boolean promptText:string?
+Page.navigate url:string referrer:string? transitionType:string? frameId:string? referrerPolicy:string?
+Page.navigateToHistoryEntry entryId:integer
+Page.printToPDF landscape:boolean? displayHeaderFooter:boolean? printBackground:boolean? scale:number? paperWidth:number? paperHeight:number? marginTop:number? marginBottom:number? marginLeft:number? marginRight:number? pageRanges:string? headerTemplate:string? footerTemplate:string? preferCSSPageSize:boolean? transferMode:string? generateTaggedPDF:boolean? generateDocumentOutline:boolean?
+Page.produceCompilationCache scripts:array
+Page.reload ignoreCache:boolean? scriptToEvaluateOnLoad:string? loaderId:string? checkForRepost:boolean?
+Page.removeScriptToEvaluateOnLoad identifier:string
+Page.removeScriptToEvaluateOnNewDocument identifier:string
+Page.screencastFrameAck sessionId:integer
+Page.searchInResource frameId:string url:string query:string caseSensitive:boolean? isRegex:boolean?
+Page.setAdBlockingEnabled enabled:boolean
+Page.setBypassCSP enabled:boolean
+Page.setDeviceMetricsOverride width:integer height:integer deviceScaleFactor:number mobile:boolean scale:number? screenWidth:integer? screenHeight:integer? positionX:integer? positionY:integer? dontSetVisibleSize:boolean? screenOrientation:object? viewport:object?
+Page.setDeviceOrientationOverride alpha:number beta:number gamma:number
+Page.setDocumentContent frameId:string html:string
+Page.setDownloadBehavior behavior:string downloadPath:string?
+Page.setFontFamilies fontFamilies:object forScripts:array?
+Page.setFontSizes fontSizes:object
+Page.setGeolocationOverride latitude:number? longitude:number? accuracy:number?
+Page.setInputVisualization clicks:boolean?
+Page.setInterceptFileChooserDialog enabled:boolean cancel:boolean? mode:string?
+Page.setLifecycleEventsEnabled enabled:boolean
+Page.setPrerenderingAllowed isAllowed:boolean
+Page.setRPHRegistrationMode mode:string
+Page.setSPCTransactionMode mode:string
+Page.setTouchEmulationEnabled enabled:boolean configuration:string?
+Page.setWebLifecycleState state:string
+Page.startScreenRecording audio:boolean? maxWidth:integer? maxHeight:integer? frameRate:integer? captureArea:string?
+Page.startScreencast format:string? quality:integer? maxWidth:integer? maxHeight:integer? everyNthFrame:integer? maxFramesInFlight:integer? sendLastFrame:boolean?
+Performance.enable timeDomain:string?
+Performance.setTimeDomain timeDomain:string
+PerformanceTimeline.enable eventTypes:array
+Profiler.setSamplingInterval interval:integer
+Profiler.startPreciseCoverage callCount:boolean? detailed:boolean? allowTriggeredUpdates:boolean?
+Runtime.addBinding name:string executionContextId:integer? executionContextName:string?
+Runtime.awaitPromise promiseObjectId:string returnByValue:boolean? generatePreview:boolean?
+Runtime.callFunctionOn functionDeclaration:string objectId:string? arguments:array? silent:boolean? returnByValue:boolean? generatePreview:boolean? userGesture:boolean? awaitPromise:boolean? executionContextId:integer? objectGroup:string? throwOnSideEffect:boolean? uniqueContextId:string? serializationOptions:object?
+Runtime.compileScript expression:string sourceURL:string persistScript:boolean executionContextId:integer?
+Runtime.evaluate expression:string objectGroup:string? includeCommandLineAPI:boolean? silent:boolean? contextId:integer? returnByValue:boolean? generatePreview:boolean? userGesture:boolean? awaitPromise:boolean? throwOnSideEffect:boolean? timeout:number? disableBreaks:boolean? replMode:boolean? allowUnsafeEvalBlockedByCSP:boolean? uniqueContextId:string? serializationOptions:object?
+Runtime.getExceptionDetails errorObjectId:string
+Runtime.getProperties objectId:string ownProperties:boolean? accessorPropertiesOnly:boolean? generatePreview:boolean? nonIndexedPropertiesOnly:boolean?
+Runtime.globalLexicalScopeNames executionContextId:integer?
+Runtime.queryObjects prototypeObjectId:string objectGroup:string?
+Runtime.releaseObject objectId:string
+Runtime.releaseObjectGroup objectGroup:string
+Runtime.removeBinding name:string
+Runtime.runScript scriptId:string executionContextId:integer? objectGroup:string? silent:boolean? includeCommandLineAPI:boolean? returnByValue:boolean? generatePreview:boolean? awaitPromise:boolean?
+Runtime.setAsyncCallStackDepth maxDepth:integer
+Runtime.setCustomObjectFormatterEnabled enabled:boolean
+Runtime.setMaxCallStackSizeToCapture size:integer
+Security.handleCertificateError eventId:integer action:string
+Security.setIgnoreCertificateErrors ignore:boolean
+Security.setOverrideCertificateErrors override:boolean
+ServiceWorker.deliverPushMessage origin:string registrationId:string data:string
+ServiceWorker.dispatchPeriodicSyncEvent origin:string registrationId:string tag:string
+ServiceWorker.dispatchSyncEvent origin:string registrationId:string tag:string lastChance:boolean
+ServiceWorker.setForceUpdateOnPageLoad forceUpdateOnPageLoad:boolean
+ServiceWorker.skipWaiting scopeURL:string
+ServiceWorker.startWorker scopeURL:string
+ServiceWorker.stopWorker versionId:string
+ServiceWorker.unregister scopeURL:string
+ServiceWorker.updateRegistration scopeURL:string
+SmartCardEmulation.reportBeginTransactionResult requestId:string handle:integer
+SmartCardEmulation.reportConnectResult requestId:string handle:integer activeProtocol:string?
+SmartCardEmulation.reportDataResult requestId:string data:binary
+SmartCardEmulation.reportError requestId:string resultCode:string
+SmartCardEmulation.reportEstablishContextResult requestId:string contextId:integer
+SmartCardEmulation.reportGetStatusChangeResult requestId:string readerStates:array
+SmartCardEmulation.reportListReadersResult requestId:string readers:array
+SmartCardEmulation.reportPlainResult requestId:string
+SmartCardEmulation.reportReleaseContextResult requestId:string
+SmartCardEmulation.reportStatusResult requestId:string readerName:string state:string atr:binary protocol:string?
+Storage.clearCookies browserContextId:string?
+Storage.clearDataForOrigin origin:string storageTypes:string
+Storage.clearDataForStorageKey storageKey:string storageTypes:string
+Storage.clearPrivateVerificationTokens issuerOrigin:string
+Storage.clearTrustTokens issuerOrigin:string
+Storage.deletePrivateVerificationToken tokenId:string
+Storage.deleteStorageBucket bucket:object
+Storage.getCookies browserContextId:string?
+Storage.getStorageKey frameId:string?
+Storage.getStorageKeyForFrame frameId:string
+Storage.getUsageAndQuota origin:string
+Storage.overrideQuotaForOrigin origin:string quotaSize:number?
+Storage.setCookies cookies:array browserContextId:string?
+Storage.setPrivateVerificationTokensTracking enable:boolean
+Storage.setStorageBucketTracking storageKey:string enable:boolean
+Storage.trackCacheStorageForOrigin origin:string
+Storage.trackCacheStorageForStorageKey storageKey:string
+Storage.trackIndexedDBForOrigin origin:string
+Storage.trackIndexedDBForStorageKey storageKey:string
+Storage.untrackCacheStorageForOrigin origin:string
+Storage.untrackCacheStorageForStorageKey storageKey:string
+Storage.untrackIndexedDBForOrigin origin:string
+Storage.untrackIndexedDBForStorageKey storageKey:string
+SystemInfo.getFeatureState featureState:string
+Target.activateTarget targetId:string
+Target.attachToTarget targetId:string flatten:boolean?
+Target.autoAttachRelated targetId:string waitForDebuggerOnStart:boolean filter:array?
+Target.closeTarget targetId:string
+Target.createBrowserContext disposeOnDetach:boolean? proxyServer:string? proxyBypassList:string? originsWithUniversalNetworkAccess:array?
+Target.createTarget url:string left:integer? top:integer? width:integer? height:integer? windowState:string? browserContextId:string? enableBeginFrameControl:boolean? newWindow:boolean? background:boolean? forTab:boolean? hidden:boolean? focus:boolean?
+Target.detachFromTarget sessionId:string? targetId:string?
+Target.disposeBrowserContext browserContextId:string
+Target.exposeDevToolsProtocol targetId:string bindingName:string? inheritPermissions:boolean?
+Target.getDevToolsTarget targetId:string
+Target.getTargetInfo targetId:string?
+Target.getTargets filter:array?
+Target.loadTarget targetId:string
+Target.openDevTools targetId:string panelId:string?
+Target.sendMessageToTarget message:string sessionId:string? targetId:string?
+Target.setAutoAttach autoAttach:boolean waitForDebuggerOnStart:boolean flatten:boolean? filter:array?
+Target.setDiscoverTargets discover:boolean filter:array?
+Target.setRemoteLocations locations:array
+Tethering.bind port:integer
+Tethering.unbind port:integer
+Tracing.recordClockSyncMarker syncId:string
+Tracing.requestMemoryDump deterministic:boolean? levelOfDetail:string?
+Tracing.start categories:string? options:string? bufferUsageReportingInterval:number? transferMode:string? streamFormat:string? streamCompression:string? traceConfig:object? perfettoConfig:binary? tracingBackend:string? screenshotMaxSize:integer? screenshotMaxCount:integer?
+WebAudio.getRealtimeData contextId:string
+WebAuthn.addCredential authenticatorId:string credential:object
+WebAuthn.addVirtualAuthenticator options:object
+WebAuthn.clearCredentials authenticatorId:string
+WebAuthn.enable enableUI:boolean?
+WebAuthn.getCredential authenticatorId:string credentialId:binary
+WebAuthn.getCredentials authenticatorId:string
+WebAuthn.removeCredential authenticatorId:string credentialId:binary
+WebAuthn.removeVirtualAuthenticator authenticatorId:string
+WebAuthn.setAutomaticPresenceSimulation authenticatorId:string enabled:boolean
+WebAuthn.setCredentialProperties authenticatorId:string credentialId:binary backupEligibility:boolean? backupState:boolean? activeCmtgKeyIndex:integer? generateCmtgKeyOnNextOperation:boolean? signCount:number?
+WebAuthn.setResponseOverrideBits authenticatorId:string isBogusSignature:boolean? isBadUV:boolean? isBadUP:boolean?
+WebAuthn.setUserVerified authenticatorId:string isUserVerified:boolean
+WebMCP.cancelInvocation invocationId:string
+WebMCP.invokeTool frameId:string toolId:string? toolName:string? input:object

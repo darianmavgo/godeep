@@ -50,11 +50,13 @@ type Styler struct {
 	inShadow   dom.State // that rules in shadow trees ask for
 	restyling  bool
 	context    bool        // a rule in a shadow tree asks what is around its host
+	asks       hostContext // for what, in the Styler of the document
 	containers []*dom.Node // also of shadow trees
 	settling   int         // how many of the elements around got their room only now
 	outer      *Styler     // of the tree around, if this is for a shadow tree
 	host       *dom.Node
 	ruleSets   map[string]*RuleSet // of shadow trees, by their CSS
+	places     places              // of this tree, if its rules were made for another that is alike
 	hits       []*crule
 	rules      []*Rule
 
@@ -164,8 +166,12 @@ type record struct {
 	shadow              *Styler
 	shadowSheets        []*Block
 	shadowCSS           string // alike(shadowSheets)
+	shadowAt            []*dom.Node
+	shadowIn            []*dom.Node // what each of shadowSheets is for alone, nil if for more
 	shadowRoot          *dom.Node
 	foreign             uint64 // foreignNames
+	around              uint64 // hostContext.names, as of the hostContext.version in aroundAt
+	aroundAt            int
 	from                *Style // what it inherits from, if it is in a slot
 }
 
@@ -430,7 +436,9 @@ func (s *Styler) traceNode(n *dom.Node) (emptied bool) {
 				rec.foreign, rec.need = h, restyleTree
 			}
 			if s.context {
-				rec.need = restyleTree
+				if asks := &s.top().asks; asks.changed(c, rec) {
+					rec.need = restyleTree
+				}
 			}
 			self, below, next := s.names(c)
 			if self != rec.self || below != rec.below || next != rec.next {
@@ -745,16 +753,22 @@ func (s *Styler) shadowSheets(root *dom.Node) []*Block {
 }
 
 // alike is the same for lists of blocks whose rules do the same.
-func alike(l []*Block) string {
+// at are the elements that their @scope rules without a root are for: what does the same in
+// several trees has each its own.
+func alike(l []*Block) (text string, at []*dom.Node) {
 	var b strings.Builder
 	for _, bl := range l {
 		if bl.owner != nil && bl.owner.Parent != nil && bl.owner.Parent.ShadowHost == nil && bl.Implicit() {
-			fmt.Fprintf(&b, "%p", bl.owner.Parent)
+			i := slices.Index(at, bl.owner.Parent)
+			if i < 0 {
+				i, at = len(at), append(at, bl.owner.Parent)
+			}
+			fmt.Fprintf(&b, "%d", i)
 		}
 		b.WriteString(bl.Text)
 		b.WriteByte(0)
 	}
-	return b.String()
+	return b.String(), at
 }
 
 // SetDarkMode overrides prefers-color-scheme.
@@ -845,7 +859,7 @@ func (s *Styler) match(idx *ruleIndex, n, scope *dom.Node) {
 				if c.nanc > 0 && !s.filter.mayMatch(c) {
 					continue
 				}
-				near, ok := c.r.matchesIn(s.roots, n, scope)
+				near, ok := c.r.matchesIn(s.roots, s.places, n, scope)
 				if !ok {
 					continue
 				}

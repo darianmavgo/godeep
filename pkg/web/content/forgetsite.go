@@ -2,6 +2,7 @@ package content
 
 import (
 	"context"
+	"maps"
 	"time"
 
 	"godeep/pkg/settings"
@@ -48,6 +49,7 @@ func (b *BroadcastBus) forgetThese(ctx context.Context, st *settings.Store, key 
 	if what == AllSiteData {
 		b.endKept(key)
 	}
+	b.forgetBuckets(ctx, st, key, what)
 	if st != nil && has(SiteLocalStorage) {
 		_ = st.WebStorageClear(ctx, key)
 	}
@@ -174,8 +176,11 @@ func (h *fileHub) forgetSite(ctx context.Context, st *settings.Store, origin str
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.locks = nil
-		for _, root := range []string{"", "/temporary", "/persistent"} {
-			_ = s.remove(root, true)
+		_ = s.remove("", true)
+		for at := range maps.Clone(s.files) { // what is apart, and the buckets
+			if parentOf(at) == "/" {
+				_ = s.remove(at, true)
+			}
 		}
 		return
 	}
@@ -230,6 +235,12 @@ func (b *BroadcastBus) Forget(ctx context.Context, st *settings.Store, t time.Ti
 		list, err = st.WebOrigins(ctx, t)
 		for _, o := range list {
 			sites[o] = true
+		}
+		if t.IsZero() { // those with empty buckets
+			kept, _ := bucketsIn(st).Map(ctx)
+			for o := range kept {
+				sites[o] = true
+			}
 		}
 	}
 	b.mu.RLock()

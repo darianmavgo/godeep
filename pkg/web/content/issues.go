@@ -121,7 +121,9 @@ func (p *Page) addIssue(i Issue) {
 	if p = p.tells(); p == nil {
 		return
 	}
-	if p.onIssue != nil {
+	// A target of its own has issues of its own. Those of cookies, which the browser's process
+	// finds, come to the page around it while no client is with it (cookieissues.txt).
+	if p.onIssue != nil && (p.inspected == nil || i.Cookie != nil && !p.inspected.attached()) {
 		p.onIssue(i)
 		return
 	}

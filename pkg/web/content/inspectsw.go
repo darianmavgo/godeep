@@ -2,8 +2,6 @@ package content
 
 import (
 	"context"
-	"crypto/rand"
-	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -30,7 +28,7 @@ type WorkerVersion struct {
 	Status             string    // new, installing, installed, activating, activated or redundant
 	Modified, Received time.Time // its script; zero if that isn't known
 	Clients            []WorkerClient
-	Target             string    // names the worker while there is one
+	Target             string // names the worker while there is one
 }
 
 // WorkerError is what went wrong in a service worker. Line and Column are -1 if there are none.
@@ -221,9 +219,8 @@ func (h *swHub) starts(v *swVersion, w *worker) {
 	h.goes(v, v.w, swStopped)
 	v.w = w
 	h.goes(v, w, swStarting)
-	b := make([]byte, 16)
-	_, _ = rand.Read(b)
-	v.target = fmt.Sprintf("%X", b)
+	h.target(v)
+	v.target = v.seen.id
 	h.informOf(v)
 }
 
@@ -253,11 +250,11 @@ func (p *Page) WatchWorkers(tell func(WorkerChange)) (stop func()) {
 
 func (h *swHub) all() (c WorkerChange) {
 	for _, r := range h.regs {
-		if r.newest() == nil {
-			continue // it comes, or has gone
+		if r.newest() == nil && r.comes == nil {
+			continue
 		}
 		c.Registrations = append(c.Registrations, r.shown())
-		for _, v := range []*swVersion{r.active, r.waiting, r.installing} {
+		for _, v := range []*swVersion{r.active, r.waiting, r.installing, r.comes} {
 			if v != nil {
 				c.Versions = append(c.Versions, h.shown(v))
 			}
@@ -344,7 +341,7 @@ func (p *Page) stopWorkers(which func(*swVersion) bool) {
 	var end []*worker
 	h.mu.Lock()
 	for _, r := range h.regs {
-		for _, v := range []*swVersion{r.active, r.waiting, r.installing} {
+		for _, v := range []*swVersion{r.active, r.waiting, r.installing, r.comes} {
 			if v != nil && v.w != nil && which(v) {
 				end = append(end, v.w)
 			}

@@ -1,0 +1,99 @@
+{"drawsContent":true,"height":0,"layerId":"6","offsetX":0,"offsetY":0,"paintCount":0,"width":0}
+   why {"compositingReasons":[],"compositingReasonIds":[]}
+   snapshot {"code":-32000,"message":"Layer does not draw content"}
+{"backendNodeId":2,"drawsContent":false,"height":484,"layerId":"7","offsetX":0,"offsetY":0,"paintCount":0,"parentLayerId":"6","width":762}
+   node #document []
+   why {"compositingReasons":["Is a scrollable overflow element using accelerated scrolling."],"compositingReasonIds":["OverflowScrolling"]}
+   snapshot {"code":-32000,"message":"Layer does not draw content"}
+{"backendNodeId":2,"drawsContent":true,"height":568,"layerId":"8","offsetX":0,"offsetY":0,"paintCount":1,"parentLayerId":"6","width":762}
+   node #document []
+   why {"compositingReasons":["Is the document.rootScroller.","Is a scrollable overflow element using accelerated scrolling."],"compositingReasonIds":["RootScroller","OverflowScrolling"]}
+      {"method":"drawPaint","params":{"paint":{"blendMode":"Src","color":"#00000000","flags":"none","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"}}}
+      {"method":"drawRect","params":{"paint":{"blendMode":"Src","color":"#FFFFFFFF","flags":"AntiAlias","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"},"rect":{"bottom":568,"left":0,"right":762,"top":0}}}
+      {"method":"drawRect","params":{"paint":{"color":"#FFAABBCC","flags":"AntiAlias","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"},"rect":{"bottom":250,"left":0,"right":100,"top":200}}}
+      {"method":"save"}
+      {"method":"clipRect","params":{"SkRegion::Op":"kIntersect_Op","rect":{"bottom":500,"left":0,"right":100,"top":450},"softClipEdgeStyle":true}}
+      {"method":"drawRect","params":{"paint":{"color":"#FFAABBCC","flags":"AntiAlias","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"},"rect":{"bottom":650,"left":0,"right":100,"top":450}}}
+      {"method":"restore"}
+      {"method":"drawTextBlob","params":{"paint":{"color":"#FF000000","flags":"AntiAlias","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"},"x":0,"y":214}}
+      {"method":"save"}
+      {"method":"clipRect","params":{"SkRegion::Op":"kIntersect_Op","rect":{"bottom":500,"left":0,"right":100,"top":450},"softClipEdgeStyle":true}}
+      {"method":"drawTextBlob","params":{"paint":{"color":"#FF000000","flags":"AntiAlias","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"},"x":0,"y":464}}
+      {"method":"restore"}
+      {"method":"drawTextBlob","params":{"paint":{"color":"#FF000000","flags":"AntiAlias","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"},"x":0,"y":564}}
+{"anchorX":0,"anchorY":0,"anchorZ":0,"backendNodeId":24,"drawsContent":true,"height":50,"layerId":"9","offsetX":0,"offsetY":0,"paintCount":1,"parentLayerId":"6","transform":[1,0,0,0,0,1,0,0,0,0,1,0,0,300,0,1],"width":100}
+   node DIV [id back style backface-visibility:hidden]
+   why {"compositingReasons":["Has backface-visibility: hidden."],"compositingReasonIds":["BackfaceVisibilityHidden"]}
+      {"method":"drawPaint","params":{"paint":{"blendMode":"Src","color":"#00000000","flags":"none","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"}}}
+      {"method":"drawRect","params":{"paint":{"color":"#FFAABBCC","flags":"AntiAlias","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"},"rect":{"bottom":50,"left":0,"right":100,"top":0}}}
+      {"method":"drawTextBlob","params":{"paint":{"color":"#FF000000","flags":"AntiAlias","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"},"x":0,"y":14}}
+{"anchorX":0,"anchorY":0,"anchorZ":0,"backendNodeId":11,"drawsContent":true,"height":50,"layerId":"10","offsetX":0,"offsetY":0,"paintCount":1,"parentLayerId":"6","transform":[0.8660254037844387,0,-0.49999999999999994,0,0,1,0,0,0.49999999999999994,0,0.8660254037844387,0,6.698729810778062,0,24.999999999999996,1],"width":100}
+   node DIV [id r3 style transform:rotateY(30deg)]
+   why {"compositingReasons":["Has a 3d transform."],"compositingReasonIds":["3DTransform"]}
+      {"method":"drawPaint","params":{"paint":{"blendMode":"Src","color":"#00000000","flags":"none","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"}}}
+      {"method":"drawRect","params":{"paint":{"color":"#FFAABBCC","flags":"AntiAlias","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"},"rect":{"bottom":50,"left":0,"right":100,"top":0}}}
+      {"method":"drawTextBlob","params":{"paint":{"color":"#FF000000","flags":"AntiAlias","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"},"x":0,"y":14}}
+{"anchorX":0,"anchorY":0,"anchorZ":0,"backendNodeId":13,"drawsContent":true,"height":50,"layerId":"11","offsetX":0,"offsetY":0,"paintCount":0,"parentLayerId":"6","transform":[1,0,0,0,0,1,0,0,0,0,1,0,0,50,0,1],"width":100}
+   node DIV [id persp style perspective:200px]
+   why {"compositingReasons":["Has a perspective transform that needs to be known by compositor because of 3d descendants."],"compositingReasonIds":["PerspectiveWith3DDescendants"]}
+      {"method":"drawPaint","params":{"paint":{"color":"#FFAABBCC","flags":"none","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"}}}
+{"anchorX":0,"anchorY":0,"anchorZ":0,"backendNodeId":14,"drawsContent":true,"height":50,"layerId":"12","offsetX":0,"offsetY":0,"paintCount":1,"parentLayerId":"6","transform":[1,0,0,0,-0.08550503583141718,0.8114350670387827,0.3420201433256687,-0.0017101007166283437,-0.2349231551964771,-0.6944048761203844,0.9396926207859084,-0.004698463103929542,2.1376258957854293,54.71412332403043,-8.550503583141717,1.0427525179157087],"width":100}
+   node DIV [id in style transform:rotateX(20deg);background:red]
+   why {"compositingReasons":["Has a 3d transform."],"compositingReasonIds":["3DTransform"]}
+      {"method":"drawPaint","params":{"paint":{"blendMode":"Src","color":"#00000000","flags":"none","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"}}}
+      {"method":"drawRect","params":{"paint":{"color":"#FFFF0000","flags":"AntiAlias","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"},"rect":{"bottom":50,"left":0,"right":100,"top":0}}}
+      {"method":"drawTextBlob","params":{"paint":{"color":"#FF000000","flags":"AntiAlias","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"},"x":0,"y":14}}
+{"anchorX":0,"anchorY":0,"anchorZ":0,"backendNodeId":16,"drawsContent":true,"height":50,"layerId":"13","offsetX":0,"offsetY":0,"paintCount":1,"parentLayerId":"6","transform":[1,0,0,0,0,1,0,0,0,0,1,0,-1,100,0,1],"width":101}
+   node DIV [id anim style animation:a 100s paused]
+   why {"compositingReasons":["Has an active accelerated transform animation or transition."],"compositingReasonIds":["ActiveTransformAnimation"]}
+      {"method":"drawPaint","params":{"paint":{"blendMode":"Src","color":"#00000000","flags":"none","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"}}}
+      {"method":"save"}
+      {"method":"translate","params":{"dx":1,"dy":0}}
+      {"method":"drawRect","params":{"paint":{"color":"#FFAABBCC","flags":"AntiAlias","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"},"rect":{"bottom":50,"left":0,"right":100,"top":0}}}
+      {"method":"drawTextBlob","params":{"paint":{"color":"#FF000000","flags":"AntiAlias","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"},"x":0,"y":14}}
+      {"method":"restore"}
+{"anchorX":0,"anchorY":0,"anchorZ":0,"backendNodeId":18,"drawsContent":true,"height":50,"layerId":"14","offsetX":0,"offsetY":0,"paintCount":1,"parentLayerId":"6","transform":[1,0,0,0,0,1,0,0,0,0,1,0,0,150,0,1],"width":100}
+   node DIV [id op style animation:o 100s paused]
+   why {"compositingReasons":["Has an active accelerated opacity animation or transition.","Is the document.rootScroller.","Is a scrollable overflow element using accelerated scrolling."],"compositingReasonIds":["ActiveOpacityAnimation","RootScroller","OverflowScrolling"]}
+      {"method":"drawPaint","params":{"paint":{"blendMode":"Src","color":"#00000000","flags":"none","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"}}}
+      {"method":"drawRect","params":{"paint":{"color":"#FFAABBCC","flags":"AntiAlias","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"},"rect":{"bottom":50,"left":0,"right":100,"top":0}}}
+      {"method":"drawTextBlob","params":{"paint":{"color":"#FF000000","flags":"AntiAlias","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"},"x":0,"y":14}}
+{"anchorX":0,"anchorY":0,"anchorZ":0,"backendNodeId":22,"drawsContent":true,"height":50,"layerId":"15","offsetX":0,"offsetY":0,"paintCount":1,"parentLayerId":"6","transform":[1,0,0,0,0,1,0,0,0,0,1,0,0,250,0,1],"width":100}
+   node DIV [id bd style backdrop-filter:blur(2px);background:none]
+   why {"compositingReasons":["Has a backdrop filter."],"compositingReasonIds":["BackdropFilter"]}
+      {"method":"drawPaint","params":{"paint":{"blendMode":"Src","color":"#00000000","flags":"none","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"}}}
+      {"method":"drawTextBlob","params":{"paint":{"color":"#FF000000","flags":"AntiAlias","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"},"x":0,"y":14}}
+{"anchorX":0,"anchorY":0,"anchorZ":0,"backendNodeId":26,"drawsContent":true,"height":50,"layerId":"16","offsetX":0,"offsetY":0,"paintCount":0,"parentLayerId":"6","transform":[1,0,0,0,0,1,0,0,0,0,1,0,0,350,0,1],"width":100}
+   node DIV [id p3 style transform-style:preserve-3d]
+   why {"compositingReasons":["Has a preserves-3d property that needs to be known by compositor because of 3d descendants."],"compositingReasonIds":["Preserve3DWith3DDescendants"]}
+      {"method":"drawPaint","params":{"paint":{"color":"#FFAABBCC","flags":"none","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"}}}
+{"anchorX":0,"anchorY":0,"anchorZ":0,"backendNodeId":27,"drawsContent":true,"height":50,"layerId":"17","offsetX":0,"offsetY":0,"paintCount":1,"parentLayerId":"6","transform":[1,0,0,0,0,1,0,0,0,0,1,0,0,350,10,1],"width":100}
+   node DIV [style transform:translateZ(10px)]
+   why {"compositingReasons":["Has a 3d transform.","Leaf of a 3D scene, for flattening its descendants into that scene."],"compositingReasonIds":["3DTransform","Transform3DSceneLeaf"]}
+      {"method":"drawPaint","params":{"paint":{"blendMode":"Src","color":"#00000000","flags":"none","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"}}}
+      {"method":"drawRect","params":{"paint":{"color":"#FFAABBCC","flags":"AntiAlias","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"},"rect":{"bottom":50,"left":0,"right":100,"top":0}}}
+      {"method":"drawTextBlob","params":{"paint":{"color":"#FF000000","flags":"AntiAlias","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"},"x":0,"y":14}}
+{"anchorX":0,"anchorY":0,"anchorZ":0,"backendNodeId":29,"drawsContent":true,"height":50,"layerId":"18","offsetX":0,"offsetY":0,"paintCount":1,"parentLayerId":"6","transform":[1,0,0,0,0,1,0,0,0,0,1,0,0,400,0,1],"width":100}
+   node DIV [id wo style will-change:left;position:relative]
+   why {"compositingReasons":["Has a will-change compositing hint other than transform, opacity, filter and backdrop-filter."],"compositingReasonIds":["WillChangeOther"]}
+      {"method":"drawPaint","params":{"paint":{"blendMode":"Src","color":"#00000000","flags":"none","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"}}}
+      {"method":"drawRect","params":{"paint":{"color":"#FFAABBCC","flags":"AntiAlias","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"},"rect":{"bottom":50,"left":0,"right":100,"top":0}}}
+      {"method":"drawTextBlob","params":{"paint":{"color":"#FF000000","flags":"AntiAlias","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"},"x":0,"y":14}}
+{"anchorX":0,"anchorY":0,"anchorZ":0,"backendNodeId":34,"drawsContent":true,"height":50,"layerId":"19","offsetX":0,"offsetY":0,"paintCount":1,"parentLayerId":"6","transform":[1,0,0,0,0,1,0,0,0,0,1,0,5,506,0,1],"width":100}
+   node DIV [id t2 style transform:translate(5px,6px)]
+   why {"compositingReasons":["Overlaps other composited content."],"compositingReasonIds":["Overlap"]}
+      {"method":"drawPaint","params":{"paint":{"blendMode":"Src","color":"#00000000","flags":"none","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"}}}
+      {"method":"save"}
+      {"method":"translate","params":{"dx":-5,"dy":-506}}
+      {"method":"save"}
+      {"method":"translate","params":{"dx":5,"dy":506}}
+      {"method":"drawRect","params":{"paint":{"color":"#FFAABBCC","flags":"AntiAlias","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"},"rect":{"bottom":50,"left":0,"right":100,"top":0}}}
+      {"method":"drawTextBlob","params":{"paint":{"color":"#FF000000","flags":"AntiAlias","strokeCap":"Butt","strokeJoin":"Miter","strokeMiter":4,"strokeWidth":0,"styleName":"Fill"},"x":0,"y":14}}
+      {"method":"restore"}
+      {"method":"restore"}
+{"anchorX":0,"anchorY":0,"anchorZ":0,"drawsContent":true,"height":484,"layerId":"20","offsetX":0,"offsetY":0,"paintCount":0,"parentLayerId":"6","transform":[1,0,0,0,0,1,0,0,0,0,1,0,747,0,0,1],"width":15}
+   why {"compositingReasons":["Is an accelerated scrollbar."],"compositingReasonIds":["Scrollbar"]}
+   snapshot {"code":-32000,"message":"Layer does not produce picture"}
+{"drawsContent":false,"height":484,"layerId":"5","offsetX":0,"offsetY":0,"paintCount":0,"parentLayerId":"6","width":762}
+   why {"compositingReasons":["Is for the visual viewport."],"compositingReasonIds":["Viewport"]}
+   snapshot {"code":-32000,"message":"Layer does not draw content"}

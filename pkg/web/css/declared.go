@@ -428,7 +428,7 @@ func (s *Styler) declaredValue(n *dom.Node, part, prop string) (val, whole strin
 			if r.Sel.PseudoElem != part && !(r.Sel.PseudoElem == litAny && strings.HasPrefix(part, litAny)) || len(r.Sel.Parts) == 0 || r.Media != "" && !s.on.Matches(r.Media) || len(r.In) > 0 && !matchContained(&crule{r: r, in: r.In}, n) || r.starts && !s.starting(n, part) {
 				continue
 			}
-			near, ok := r.matches(n, nil)
+			near, ok := r.matchesIn(nil, of.places, n, nil)
 			if !ok {
 				continue
 			}

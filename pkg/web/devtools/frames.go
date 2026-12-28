@@ -134,6 +134,26 @@ func (s *Session) pageOf(id string) (found *content.Page) {
 	return found
 }
 
+// loaderOf is LoaderID for a frame of the page.
+func (s *Session) loaderOf(id string) (loader string) {
+	if s.page == nil || id == s.FrameID() {
+		return s.LoaderID()
+	}
+	var in func(p *content.Page)
+	in = func(p *content.Page) {
+		p.FrameTree(func(i content.FrameInfo, sub *content.Page) {
+			if i.ID == id {
+				loader = i.Loader
+			}
+			if sub != nil && loader == "" {
+				in(sub)
+			}
+		})
+	}
+	in(s.page)
+	return loader
+}
+
 // siteOf is the page that has the site of the frame named id: its own, or the one around
 // it for an empty frame that shows none.
 func (s *Session) siteOf(id string) (found *content.Page) {
@@ -171,6 +191,13 @@ type followed struct {
 type earlyStep struct {
 	*content.FrameStep
 	nr int64 // see Session.arrivals
+}
+
+// hears reports whether the client is told.
+func (f *followed) hears() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.on
 }
 
 // listen has the client told from now on.
@@ -281,4 +308,7 @@ func (f *followed) tell(t *content.FrameStep) {
 		m = map[string]any{"frame": f.s.frameOf(t.Info)}
 	}
 	f.s.Event("Page."+t.Event, m)
+	if f.s.framed != nil {
+		f.s.framed(t)
+	}
 }

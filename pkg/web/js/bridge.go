@@ -61,6 +61,9 @@ func (r *Runtime) initBridge() {
 	r.v8iso.RegisterHostFunc("__isFar", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		return value.FromBool(v8.IsFar(arg(a, 0))), nil
 	})
+	r.v8iso.RegisterHostFunc("__isNop", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		return value.FromBool(r.v8iso.IsNop(a[0])), nil
+	})
 	r.v8iso.RegisterHostFunc("__inModule", func(context.Context, value.Value, []value.Value) (value.Value, error) {
 		return value.FromBool(r.modules > 0), nil
 	})

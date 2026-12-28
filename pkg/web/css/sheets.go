@@ -131,15 +131,20 @@ func skipString(s string, i int) int {
 // they are its style elements.
 type ShadowSheets func(root *dom.Node) []*Block
 
-// joined makes one list of the rules of blocks. base is added to the order of the first.
-func (s *Styler) joined(blocks []*Block, base int) []Rule {
+// pool is what the sheets of the page share.
+func (s *Styler) pool() parsedSheets {
 	t := s.top()
 	if t.parsed == nil {
 		t.parsed = parsedSheets{}
 	}
-	total := 0
+	return t.parsed
+}
+
+// joined makes one list of the rules of blocks. base is added to the order of the first.
+func (s *Styler) joined(blocks []*Block, base int) []Rule {
+	p, total := s.pool(), 0
 	for _, b := range blocks {
-		total += len(b.all(t.parsed))
+		total += len(b.all(p))
 	}
 	rules := make([]Rule, 0, total)
 	for _, b := range blocks {
