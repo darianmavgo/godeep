@@ -462,6 +462,17 @@ func (w *Tab) closeTools(focus bool) {
 	}
 }
 
+// again loads the tools anew, as their own page has asked for: they do so after a change of
+// some settings.
+func (t *toolsView) again() {
+	t.tell(func(layout.Context) {
+		if w := t.of; w.tools == t {
+			w.closeTools(true)
+			w.openTools("", nil)
+		}
+	})
+}
+
 // toolsError is how long the window says that the tools don't open.
 const toolsError = 6 * time.Second
 
