@@ -16,7 +16,8 @@ import (
 func TestNetworkInitiator(t *testing.T) {
 	s := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		files := map[string]string{"/a.css": "/* a */\n\n  @import 'b.css';", "/b.css": "p {}",
-			"/quiet": "<p>no scripts", "/frame": "<!doctype html>\n<style>\n@import 'a.css';</style>"}
+			"/quiet": "<p>no scripts", "/frame": "<!doctype html>\n<style>\n@import 'a.css';</style>",
+			"/c.css": "/* c */\n\n  @import 'd.css';", "/d.css": "p {}", "/other": "<!doctype html>\n<style>\n@import 'c.css';</style>"}
 		kind := "text/html"
 		if strings.HasSuffix(r.URL.Path, ".css") {
 			kind = "text/css"
@@ -79,5 +80,6 @@ func TestNetworkInitiator(t *testing.T) {
 	c.do("DOM.enable", "")
 	c.do("CSS.enable", "")
 	is("an import of the document", by(frame, "/a.css"), "parser 2:24 []")
-	is("one of a file", by(frame, "/b.css"), "parser 2:2 []")
+	is("one of a file that is kept", by(frame, "/b.css"), "parser 0:0 []") // who asked first
+	is("one of a file", by(strings.Replace(frame, "/frame", "/other", 1), "/d.css"), "parser 2:2 []")
 }

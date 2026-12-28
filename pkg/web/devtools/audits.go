@@ -301,8 +301,8 @@ func (a *audits) encoded(c *Call) (any, error) {
 		return nil, err
 	}
 	var file []byte
-	if m, _ := got.(map[string]any); m["base64Encoded"] == true {
-		file, _ = base64.StdEncoding.DecodeString(m["body"].(string))
+	if b, _ := got.(bodyAnswer); b.Coded {
+		file, _ = base64.StdEncoding.DecodeString(b.Body)
 	}
 	if len(file) == 0 {
 		return nil, errors.New("Failed to decode original image")
