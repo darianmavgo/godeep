@@ -235,10 +235,17 @@ func TestHeapTimeline(t *testing.T) {
 		}
 		return n
 	}
-	c.eval("globalThis.many = Array.from({length: 1000}, () => new Shop), 1")
-	for start := time.Now(); count("HeapProfiler.lastSeenObjectId") < 3 && time.Since(start) < 20*time.Second; {
-		b.tick()
+	if n := count("HeapProfiler."); n > 0 {
+		t.Errorf("%d events before the answer", n)
 	}
+	wait := func(n int) {
+		for start := time.Now(); count("HeapProfiler.lastSeenObjectId") < n && time.Since(start) < 20*time.Second; {
+			b.tick()
+		}
+	}
+	wait(1)
+	c.eval("globalThis.many = Array.from({length: 1000}, () => new Shop), 1")
+	wait(3)
 	n := len(c.said())
 	c.must("HeapProfiler.stopTrackingHeapObjects", `{"reportProgress":false}`)
 	h := heapIn(t, c.said()[n:])

@@ -170,7 +170,8 @@ func (h *heapProfiler) track(*Call) (any, error) {
 	}
 	l := &heapLine{begun: time.Now()}
 	h.line = l
-	h.update(l)
+	_, _ = h.picture(false, nil) // what there is has its ids before what is new
+	h.later(l, leastHeapWait)
 	return nil, nil
 }
 
@@ -184,13 +185,17 @@ func (h *heapProfiler) update(l *heapLine) {
 	if heap, err := h.picture(false, nil); err == nil { // else there is no page just now
 		h.tell(l, heap)
 	}
-	time.AfterFunc(max(leastHeapWait, 9*time.Since(start)), func() {
+	h.later(l, max(leastHeapWait, 9*time.Since(start)))
+}
+
+func (h *heapProfiler) later(l *heapLine, wait time.Duration) {
+	time.AfterFunc(wait, func() {
 		h.s.target.Do(func(*content.Page) { h.s.guard("HeapProfiler", func() { h.update(l) }) })
 	})
 }
 
 func (h *heapProfiler) tell(l *heapLine, heap *value.Heap) {
-	l.at, l.last = append(l.at, uint64(time.Since(l.begun).Microseconds())), append(l.last, h.ids.Last()+1)
+	l.at, l.last = append(l.at, uint64(time.Since(l.begun).Microseconds())), append(l.last, h.ids.Last())
 	l.counts, l.bytes = append(l.counts, 0), append(l.bytes, 0)
 	counts, bytes := heap.Since(l.last)
 	news := []uint64{}
