@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"godeep/pkg/web/content"
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/content"
+	"github.com/darianmavgo/gomium/web/fetch"
 )
 
 // The page shown instead of one that could not be loaded, as Chromium's

@@ -19,7 +19,7 @@ import (
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 )
 
 // How the menu under ⋮ looks (ActionAppMenu, Chromium's kAppMenuGlowUp): a field

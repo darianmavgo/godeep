@@ -16,7 +16,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/unit"
 
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/fetch"
 )
 
 func TestIsDownloadResponse(t *testing.T) {

@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"godeep/kernel/proc"
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 )
 
 // A picture that turns white and a 1 kHz tone, both at 0.5 s, 1.5 s... for

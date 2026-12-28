@@ -15,8 +15,8 @@ import (
 
 	"godeep/apps/gomium"
 	"godeep/pkg/settings"
-	"godeep/pkg/web/content"
-	"godeep/pkg/web/cookies"
+	"github.com/darianmavgo/gomium/web/content"
+	"github.com/darianmavgo/gomium/web/cookies"
 	"github.com/darianmavgo/gomium/web/dom"
 	"github.com/darianmavgo/gomium/web/mode"
 	"github.com/darianmavgo/gomium/web/search"

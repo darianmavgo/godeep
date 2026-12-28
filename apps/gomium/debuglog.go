@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/darianmavgo/gomium/web/debuglog"
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/fetch"
 )
 
 // mostDebug is how long a debug log may get.

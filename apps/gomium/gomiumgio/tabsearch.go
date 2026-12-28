@@ -25,7 +25,7 @@ import (
 	"gioui.org/widget/material"
 
 	"godeep/pkg/settings"
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 )
 
 // The panel that finds a tab among those that are open or were closed, at the

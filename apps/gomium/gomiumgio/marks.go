@@ -18,8 +18,8 @@ import (
 	"time"
 
 	"godeep/pkg/settings"
-	"godeep/pkg/web/content"
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/content"
+	"github.com/darianmavgo/gomium/web/fetch"
 )
 
 // The folders of bookmarks, and chrome://bookmarks, as Chromium 162 draws it.

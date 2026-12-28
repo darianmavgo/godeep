@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"godeep/kernel/proc"
-	"godeep/pkg/web/content"
-	webfetch "godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/content"
+	webfetch "github.com/darianmavgo/gomium/web/fetch"
 )
 
 //go:embed testdata/beep.mp3

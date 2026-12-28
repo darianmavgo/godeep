@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"godeep/pkg/settings"
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/fetch"
 )
 
 const (

@@ -13,10 +13,10 @@ import (
 	"time"
 
 	"godeep/pkg/settings"
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 	"github.com/darianmavgo/gomium/web/css"
-	"godeep/pkg/web/devtools"
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/devtools"
+	"github.com/darianmavgo/gomium/web/fetch"
 	"github.com/darianmavgo/gomium/web/search"
 )
 

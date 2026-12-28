@@ -192,7 +192,7 @@ CREATE VIEW chromium162_vs_gomium162 AS
 
 // ModePackage is the namespace of the mode that was chosen, under "mode", and
 // of which build's defaults are in browser_settings, under "defaults".
-const ModePackage = "godeep/pkg/web/mode"
+const ModePackage = "github.com/darianmavgo/gomium/web/mode"
 
 // settingsSum tells the builds' settings apart.
 var settingsSum = sync.OnceValue(func() string {

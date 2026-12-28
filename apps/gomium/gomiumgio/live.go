@@ -4,7 +4,7 @@ import (
 	"context"
 	"sync/atomic"
 
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 	"github.com/darianmavgo/gomium/web/dom"
 )
 

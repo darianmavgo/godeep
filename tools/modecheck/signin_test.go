@@ -24,7 +24,7 @@ import (
 	"time"
 
 	"godeep/apps/gomium"
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 	"github.com/darianmavgo/gomium/web/debuglog"
 	"github.com/darianmavgo/gomium/web/mode"
 	"godeep/tools/webref"

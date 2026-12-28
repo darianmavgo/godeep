@@ -11,7 +11,7 @@ import (
 	"time"
 	"unicode/utf16"
 
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/fetch"
 	"github.com/darianmavgo/gomium/web/search"
 )
 

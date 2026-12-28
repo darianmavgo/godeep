@@ -6,7 +6,7 @@ import (
 	"context"
 	"os/exec"
 
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 )
 
 func explorer(path string) *exec.Cmd { return exec.Command("explorer.exe", path) }

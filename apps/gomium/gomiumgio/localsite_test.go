@@ -28,7 +28,7 @@ import (
 
 	"godeep/fs/hostdir"
 	"godeep/pkg/settings"
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/fetch"
 )
 
 // The sign-in and security tests (docs/Testing.md, `godev check-signin`) run

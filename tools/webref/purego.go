@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 	"github.com/darianmavgo/gomium/web/css"
 	"github.com/darianmavgo/gomium/web/dom"
 	"github.com/darianmavgo/gomium/web/layout"

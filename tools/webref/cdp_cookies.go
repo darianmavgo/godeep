@@ -19,7 +19,7 @@ import (
 	"time"
 
 	"godeep/pkg/settings"
-	"godeep/pkg/web/cookies"
+	"github.com/darianmavgo/gomium/web/cookies"
 )
 
 // DefaultCookieSyncURL is the default sign-in page opened by `godev sync-cookies`.

@@ -6,8 +6,8 @@ import (
 	"sync"
 	"time"
 
-	"godeep/pkg/web/content"
-	"godeep/pkg/web/engagement"
+	"github.com/darianmavgo/gomium/web/content"
+	"github.com/darianmavgo/gomium/web/engagement"
 )
 
 // visiting is the site that a tab is on, for the score of how often the user

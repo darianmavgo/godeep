@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 	"godeep/tools/webref"
 )
 

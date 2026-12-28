@@ -8,7 +8,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 )
 
 // The loudspeaker on a tab whose page is heard, and "Mute site"

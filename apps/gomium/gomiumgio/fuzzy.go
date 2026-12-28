@@ -6,7 +6,7 @@ import (
 	"strings"
 	"unicode"
 
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 )
 
 // How the menu's search finds things, with the numbers of Chromium 162's

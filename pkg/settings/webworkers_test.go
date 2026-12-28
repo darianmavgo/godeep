@@ -9,7 +9,7 @@ import (
 
 func TestWebWorkers(t *testing.T) {
 	ctx, st := context.Background(), Open(memfs.New("GODEEPDATA"))
-	a, b := WebWorkerSite{"", "https://a.test"}, WebWorkerSite{"https://top.test", "https://a.test"}
+	a, b := WebWorkerSite{Top: "", Origin: "https://a.test"}, WebWorkerSite{Top: "https://top.test", Origin: "https://a.test"}
 	if w, c, err := st.WebWorkers(ctx, a); err != nil || w != nil || c != nil {
 		t.Fatal("without a database:", w, c, err)
 	}
@@ -22,7 +22,7 @@ func TestWebWorkers(t *testing.T) {
 		for i, of := range []WebWorkerSite{a, b, a} {
 			id := int64(10 * (i + 1))
 			tx.PutCache(of, id, "c")
-			tx.PutEntry(id, WebCacheEntry{id + 1, "https://a.test/f", "{}", 5}, []byte("hello"))
+			tx.PutEntry(id, WebCacheEntry{ID: id + 1, URL: "https://a.test/f", Meta: "{}", Size: 5}, []byte("hello"))
 		}
 		tx.HideCache(30)
 	}); err != nil {

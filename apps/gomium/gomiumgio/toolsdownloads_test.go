@@ -16,7 +16,7 @@ import (
 
 	"godeep/fs/memfs"
 	"godeep/pkg/settings"
-	"godeep/pkg/web/devtools"
+	"github.com/darianmavgo/gomium/web/devtools"
 )
 
 // A client of the developer tools hears of the files that a tab saves, says where they go,

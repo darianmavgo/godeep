@@ -8,7 +8,7 @@ import (
 
 	"godeep/pkg/settings"
 	"github.com/darianmavgo/gomium/web/css"
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/fetch"
 )
 
 const (

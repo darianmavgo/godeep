@@ -23,8 +23,8 @@ import (
 	"gioui.org/widget"
 
 	"github.com/darianmavgo/gomium/web/certview"
-	"godeep/pkg/web/content"
-	"godeep/pkg/web/cookies"
+	"github.com/darianmavgo/gomium/web/content"
+	"github.com/darianmavgo/gomium/web/cookies"
 )
 
 // The certificate viewer is Chromium's own page (chrome://view-cert) in a box over the page

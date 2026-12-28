@@ -6,7 +6,7 @@ import (
 
 	"gioui.org/layout"
 
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 )
 
 // Developer tools for a worker, which has no tab: they have a window of their own, as in

@@ -5,8 +5,8 @@ import (
 	"image"
 	"strings"
 
-	"godeep/pkg/web/content"
-	"godeep/pkg/web/devtools"
+	"github.com/darianmavgo/gomium/web/content"
+	"github.com/darianmavgo/gomium/web/devtools"
 )
 
 // fromTools reports whether from is the page of the developer tools.

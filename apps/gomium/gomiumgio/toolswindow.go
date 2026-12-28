@@ -9,7 +9,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op/paint"
 
-	"godeep/pkg/web/devtools"
+	"github.com/darianmavgo/gomium/web/devtools"
 )
 
 // ToolsWindow is a window with the developer tools of a tab, when they aren't docked

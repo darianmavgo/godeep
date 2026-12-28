@@ -19,9 +19,9 @@ import (
 	"gioui.org/widget/material"
 
 	"godeep/pkg/settings"
-	"godeep/pkg/web/content"
-	"godeep/pkg/web/engagement"
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/content"
+	"github.com/darianmavgo/gomium/web/engagement"
+	"github.com/darianmavgo/gomium/web/fetch"
 	"github.com/darianmavgo/gomium/web/mode"
 	"github.com/darianmavgo/gomium/web/share"
 )

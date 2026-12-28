@@ -13,7 +13,7 @@ import (
 
 	"godeep/fs/hostdir"
 	"godeep/pkg/settings"
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/fetch"
 )
 
 // What one run fetches, the next has: whole, or to be asked for with its version.

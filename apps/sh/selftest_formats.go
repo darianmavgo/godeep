@@ -1,8 +1,8 @@
 package sh
 
 import (
-	"godeep/pkg/web/content"
-	webfetch "godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/content"
+	webfetch "github.com/darianmavgo/gomium/web/fetch"
 	"github.com/darianmavgo/gomium/web/mode"
 )
 

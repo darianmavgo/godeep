@@ -24,7 +24,7 @@ import (
 
 	"godeep/fs/memfs"
 	"godeep/pkg/settings"
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 	"image"
 )
 

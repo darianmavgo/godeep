@@ -8,8 +8,8 @@ import (
 	"time"
 	"weak"
 
-	"godeep/pkg/web/content"
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/content"
+	"github.com/darianmavgo/gomium/web/fetch"
 )
 
 // A closed window gives its page back, though what it had started or joined

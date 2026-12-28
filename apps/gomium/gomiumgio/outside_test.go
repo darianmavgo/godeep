@@ -15,9 +15,9 @@ import (
 	"godeep/apps/gomium"
 	"godeep/fs/memfs"
 	"godeep/pkg/settings"
-	"godeep/pkg/web/cookies"
-	"godeep/pkg/web/devtools/attach"
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/cookies"
+	"github.com/darianmavgo/gomium/web/devtools/attach"
+	"github.com/darianmavgo/gomium/web/fetch"
 	"github.com/darianmavgo/gomium/web/ws"
 )
 

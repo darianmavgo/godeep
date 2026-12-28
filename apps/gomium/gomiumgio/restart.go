@@ -4,7 +4,7 @@ import (
 	"cmp"
 	"slices"
 
-	"godeep/pkg/web/cookies"
+	"github.com/darianmavgo/gomium/web/cookies"
 )
 
 // The developer tools can restart the browser (chrome::AttemptRestart): what is read only

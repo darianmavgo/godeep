@@ -20,7 +20,7 @@ import (
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 )
 
 // Floating is the small window with a video of a page, picture in picture. It

@@ -20,12 +20,12 @@ import (
 	"time"
 
 	"godeep/pkg/settings"
-	"godeep/pkg/web/content"
-	"godeep/pkg/web/cookies"
+	"github.com/darianmavgo/gomium/web/content"
+	"github.com/darianmavgo/gomium/web/cookies"
 	"github.com/darianmavgo/gomium/web/css"
 	"github.com/darianmavgo/gomium/web/debuglog"
 	webdom "github.com/darianmavgo/gomium/web/dom"
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/fetch"
 	"github.com/darianmavgo/gomium/web/v8"
 )
 

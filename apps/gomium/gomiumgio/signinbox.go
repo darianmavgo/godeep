@@ -17,7 +17,7 @@ import (
 	"gioui.org/op/paint"
 	"gioui.org/widget"
 
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/fetch"
 )
 
 // The box for the name and the password that a server asks for (login_view.cc,

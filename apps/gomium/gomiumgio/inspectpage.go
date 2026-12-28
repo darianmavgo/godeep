@@ -12,8 +12,8 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 
-	"godeep/pkg/web/content"
-	"godeep/pkg/web/devtools"
+	"github.com/darianmavgo/gomium/web/content"
+	"github.com/darianmavgo/gomium/web/devtools"
 )
 
 // chrome://inspect is Chromium's own page, with what the browser tells it: the tabs of the

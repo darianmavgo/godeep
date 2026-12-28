@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/ncruces/go-sqlite3"
+
+	webstore "github.com/darianmavgo/gomium/web/store"
 )
 
 // webPasskeysSchema stores WebAuthn / passkey credentials in godeep.db.
@@ -42,23 +44,7 @@ CREATE INDEX IF NOT EXISTS web_passkeys_user ON web_passkeys(rp_id, user_handle)
 `
 
 // WebPasskey is a stored WebAuthn passkey credential.
-type WebPasskey struct {
-	CredentialID   []byte
-	RPID           string
-	UserHandle     []byte
-	UserName       string
-	UserDisplay    string
-	Algorithm      int    // COSE algorithm identifier (-7, -8, -35, -257, etc.)
-	PrivateKey     []byte // PKCS#8 DER private key (nil from WebPasskeyList)
-	PRFSecret      []byte // optional 64-byte PRF secret (32B unverified + 32B verified)
-	LargeBlob      []byte // optional largeBlob payload
-	SignCount      uint32
-	Resident       bool
-	BackupEligible bool
-	BackedUp       bool
-	CreatedAt      int64 // Unix seconds
-	LastUsed       int64 // Unix milliseconds
-}
+type WebPasskey = webstore.WebPasskey
 
 func passkeySeal(key []byte, rpID string, credID []byte, kind string, plain []byte) (nonce, ct []byte, err error) {
 	if len(plain) == 0 {

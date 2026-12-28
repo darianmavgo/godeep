@@ -21,7 +21,7 @@ import (
 
 	"godeep/kernel/wm"
 	"godeep/pkg/settings"
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 )
 
 // appDriver runs a Gio app through Gio's own event router, without a

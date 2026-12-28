@@ -9,7 +9,7 @@ import (
 	"godeep/drivers/apple/dcp/iomfb"
 	"godeep/drivers/apple/macaudio"
 	"godeep/kernel/wm"
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 )
 
 // The answer to the volume, mute and brightness keys: what they have set shows

@@ -8,7 +8,7 @@ import (
 
 	"godeep/fs/memfs"
 	"godeep/pkg/settings"
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 )
 
 // Site settings: the defaults, the sites with an answer of their own, and the

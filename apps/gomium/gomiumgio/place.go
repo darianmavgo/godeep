@@ -4,7 +4,7 @@ import (
 	"image"
 	"math"
 
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 )
 
 // Place is where the window is, in pixels.

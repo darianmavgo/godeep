@@ -15,7 +15,7 @@ import (
 
 	"godeep/fs/memfs"
 	"godeep/pkg/settings"
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/fetch"
 )
 
 func (r *settingsRig) press(name key.Name, mods key.Modifiers) {

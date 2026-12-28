@@ -12,8 +12,8 @@ import (
 
 	"godeep/apps/gomium"
 	"godeep/pkg/settings"
-	"godeep/pkg/web/content"
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/content"
+	"github.com/darianmavgo/gomium/web/fetch"
 	"github.com/darianmavgo/gomium/web/v8"
 )
 

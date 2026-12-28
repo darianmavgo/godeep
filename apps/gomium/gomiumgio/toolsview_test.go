@@ -18,7 +18,7 @@ import (
 
 	"godeep/fs/memfs"
 	"godeep/pkg/settings"
-	"godeep/pkg/web/devtools"
+	"github.com/darianmavgo/gomium/web/devtools"
 )
 
 // toolsText is the text that the developer tools show, that in shadow trees too.

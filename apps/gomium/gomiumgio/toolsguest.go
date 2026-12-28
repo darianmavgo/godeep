@@ -5,8 +5,8 @@ import (
 
 	"gioui.org/layout"
 
-	"godeep/pkg/web/content"
-	"godeep/pkg/web/devtools"
+	"github.com/darianmavgo/gomium/web/content"
+	"github.com/darianmavgo/gomium/web/devtools"
 )
 
 // guests is a tab as the developer tools of other tabs have it: the Recorder follows a page

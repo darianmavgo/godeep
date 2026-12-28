@@ -11,7 +11,7 @@ import (
 
 	"godeep/fs/hostdir"
 	"godeep/pkg/settings"
-	"godeep/pkg/web/cookies"
+	"github.com/darianmavgo/gomium/web/cookies"
 )
 
 func TestDomainMatchesAny(t *testing.T) {

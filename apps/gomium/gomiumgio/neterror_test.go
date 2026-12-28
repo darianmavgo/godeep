@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/fetch"
 )
 
 func (b *browser) text(want string) {

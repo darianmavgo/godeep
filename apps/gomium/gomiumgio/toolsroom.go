@@ -14,7 +14,7 @@ import (
 	"gioui.org/op/paint"
 	"gioui.org/widget"
 
-	"godeep/pkg/web/devtools"
+	"github.com/darianmavgo/gomium/web/devtools"
 )
 
 // toolsRoom is the part of the developer tools' page that is around the inspected page

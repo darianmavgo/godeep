@@ -15,7 +15,7 @@ import (
 	"gioui.org/widget/material"
 
 	"godeep/pkg/panel"
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 )
 
 // The dialog to choose files for a page: the Files window with Open and Cancel.

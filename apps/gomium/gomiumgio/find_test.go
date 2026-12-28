@@ -6,7 +6,7 @@ import (
 
 	"gioui.org/io/key"
 
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 )
 
 const findPage = `<!doctype html><title>Find</title><body style="margin:0;font:16px/30px sans-serif">

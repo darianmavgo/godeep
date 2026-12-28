@@ -27,9 +27,9 @@ import (
 	"godeep/kernel/proc"
 	"godeep/kernel/vfs"
 	"godeep/kernel/wm"
-	webcookies "godeep/pkg/web/cookies"
-	"godeep/pkg/web/devtools"
-	webfetch "godeep/pkg/web/fetch"
+	webcookies "github.com/darianmavgo/gomium/web/cookies"
+	"github.com/darianmavgo/gomium/web/devtools"
+	webfetch "github.com/darianmavgo/gomium/web/fetch"
 	"github.com/darianmavgo/gomium/web/webrtc"
 )
 

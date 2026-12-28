@@ -10,7 +10,7 @@ import (
 	"gioui.org/layout"
 
 	"godeep/pkg/gioapp"
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 	"github.com/darianmavgo/gomium/web/dom"
 )
 

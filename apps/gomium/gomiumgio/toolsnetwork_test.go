@@ -24,7 +24,7 @@ import (
 	"godeep/fs/hostdir"
 	"godeep/fs/memfs"
 	"godeep/pkg/settings"
-	"godeep/pkg/web/devtools"
+	"github.com/darianmavgo/gomium/web/devtools"
 )
 
 // networkUse is what a web developer does in the Network panel: functions of the panels'

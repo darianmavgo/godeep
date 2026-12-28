@@ -20,8 +20,8 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 
-	"godeep/pkg/web/content"
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/content"
+	"github.com/darianmavgo/gomium/web/fetch"
 )
 
 // Incognito windows have a profile of their own (Profiles.UseIncognito), whose

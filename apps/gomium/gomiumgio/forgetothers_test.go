@@ -5,7 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/fetch"
 )
 
 // The history of a tab whose first page is still to come has nothing to forget. A replay asks

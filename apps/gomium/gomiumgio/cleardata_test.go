@@ -9,7 +9,7 @@ import (
 
 	"godeep/fs/memfs"
 	"godeep/pkg/settings"
-	"godeep/pkg/web/cookies"
+	"github.com/darianmavgo/gomium/web/cookies"
 )
 
 // The dialog deletes the kinds that are ticked, of the time chosen, and keeps

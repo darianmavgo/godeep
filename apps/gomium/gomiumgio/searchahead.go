@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/fetch"
 	"github.com/darianmavgo/gomium/web/search"
 )
 

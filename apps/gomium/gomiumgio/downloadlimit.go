@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"godeep/pkg/web/content"
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/content"
+	"github.com/darianmavgo/gomium/web/fetch"
 )
 
 // A site may have one file saved for each time the user does something in its

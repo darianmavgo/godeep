@@ -5,6 +5,8 @@ import (
 	"errors"
 
 	"github.com/ncruces/go-sqlite3"
+
+	webstore "github.com/darianmavgo/gomium/web/store"
 )
 
 // webJarSchema is the browser's cookies with all that Chromium keeps of them
@@ -39,16 +41,16 @@ CREATE TABLE IF NOT EXISTS web_cookie_jar (
 `
 
 // CookiePriority is what a site says of a cookie's worth, with Priority=.
-type CookiePriority int
+type CookiePriority = webstore.CookiePriority
 
 const (
-	CookieMedium CookiePriority = iota // if it says nothing
-	CookieLow
-	CookieHigh
+	CookieMedium = webstore.CookieMedium // if it says nothing
+	CookieLow    = webstore.CookieLow
+	CookieHigh   = webstore.CookieHigh
 )
 
-// column is what Chromium writes for p.
-func (p CookiePriority) column() int {
+// cookiePriorityColumn is what Chromium writes for p.
+func cookiePriorityColumn(p CookiePriority) int {
 	return [...]int{CookieLow: 0, CookieMedium: 1, CookieHigh: 2}[p]
 }
 
@@ -63,27 +65,7 @@ func priorityOf(column int) CookiePriority {
 }
 
 // WebCookie is one persisted cookie.
-type WebCookie struct {
-	Domain    string // without a dot before it
-	Path      string
-	Name      string
-	Value     string
-	HostOnly  bool
-	Secure    bool
-	HttpOnly  bool
-	SameSite  int
-	ExpiresMS int64
-	CreatedMS int64
-
-	PartitionKey string // of a Partitioned cookie: pkg/web/cookies PartitionKey
-
-	Priority     CookiePriority
-	LastAccessMS int64 // 0: when it was made
-	LastUpdateMS int64 // 0: when it was made
-	SourceScheme int   // as in web_cookie_jar
-	SourcePort   int   // 0: not known
-	SourceType   int
-}
+type WebCookie = webstore.WebCookie
 
 // crossSiteSuffix ends the PartitionKey of a cookie with another site between
 // it and the page in the address bar (pkg/web/cookies/partition.go).
@@ -194,8 +176,8 @@ func (s *Store) WebCookiesLoad(ctx context.Context, nowMS int64) ([]WebCookie, e
 	return out, err
 }
 
-// place is where c is in web_cookie_jar, but for its source.
-func (c *WebCookie) place() (host, top string, crossed bool) {
+// cookiePlace is where c is in web_cookie_jar, but for its source.
+func cookiePlace(c *WebCookie) (host, top string, crossed bool) {
 	host, top = c.Domain, c.PartitionKey
 	if !c.HostOnly {
 		host = "." + host
@@ -212,7 +194,7 @@ func (s *Store) WebCookiePut(ctx context.Context, c WebCookie) error {
 		if err := deleteFromJar(db, &c); err != nil {
 			return err
 		}
-		host, top, crossed := c.place()
+		host, top, crossed := cookiePlace(&c)
 		access, update, port := c.LastAccessMS, c.LastUpdateMS, c.SourcePort
 		if access == 0 {
 			access = c.CreatedMS
@@ -228,7 +210,7 @@ func (s *Store) WebCookiePut(ctx context.Context, c WebCookie) error {
 				created_ms, expires_ms, last_access_ms, last_update_ms, is_secure, is_httponly, samesite, priority, source_type)
 			VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			host, top, crossed, c.Name, c.Path, c.SourceScheme, port, c.Value, c.CreatedMS, c.ExpiresMS, access, update,
-			c.Secure, c.HttpOnly, c.SameSite, c.Priority.column(), c.SourceType), putOlder(db, &c))
+			c.Secure, c.HttpOnly, c.SameSite, cookiePriorityColumn(c.Priority), c.SourceType), putOlder(db, &c))
 	})
 }
 
@@ -245,7 +227,7 @@ func putOlder(db *sqlite3.Conn, c *WebCookie) error {
 }
 
 func deleteFromJar(db *sqlite3.Conn, c *WebCookie) error {
-	host, top, crossed := c.place()
+	host, top, crossed := cookiePlace(c)
 	return execWith(db, `DELETE FROM web_cookie_jar WHERE host_key = ? AND top_frame_site_key = ? AND has_cross_site_ancestor = ? AND name = ? AND path = ?`,
 		host, top, crossed, c.Name, c.Path)
 }
@@ -283,7 +265,7 @@ func deleteCookie(db *sqlite3.Conn, c WebCookie) error {
 	}
 	other := c
 	other.HostOnly = !c.HostOnly
-	host, top, crossed := other.place()
+	host, top, crossed := cookiePlace(&other)
 	st, _, err := db.Prepare(`SELECT value, is_secure, is_httponly, samesite, expires_ms, created_ms FROM web_cookie_jar
 		WHERE host_key = ? AND top_frame_site_key = ? AND has_cross_site_ancestor = ? AND name = ? AND path = ?`)
 	if err != nil {
@@ -303,7 +285,7 @@ func deleteCookie(db *sqlite3.Conn, c WebCookie) error {
 func (s *Store) WebCookiesUsed(ctx context.Context, used []WebCookie) error {
 	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
 		for i := range used {
-			host, top, crossed := used[i].place()
+			host, top, crossed := cookiePlace(&used[i])
 			if err := execWith(db, `UPDATE web_cookie_jar SET last_access_ms = ? WHERE host_key = ? AND top_frame_site_key = ? AND has_cross_site_ancestor = ? AND name = ? AND path = ?`,
 				used[i].LastAccessMS, host, top, crossed, used[i].Name, used[i].Path); err != nil {
 				return err

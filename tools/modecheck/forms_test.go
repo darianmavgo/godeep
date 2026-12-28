@@ -22,7 +22,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 	"github.com/darianmavgo/gomium/web/mode"
 	"godeep/tools/wiretap"
 )

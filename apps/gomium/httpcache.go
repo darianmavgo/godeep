@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"godeep/pkg/settings"
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/fetch"
 )
 
 // The HTTP cache on disk: the files that pages are made of are kept in

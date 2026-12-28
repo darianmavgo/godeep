@@ -14,9 +14,9 @@ import (
 	"sync"
 	"time"
 
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 	"github.com/darianmavgo/gomium/web/dom"
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/fetch"
 )
 
 // gomiumDriver drives one Gomium tab the way apps/gomium/gomiumgio does: load,

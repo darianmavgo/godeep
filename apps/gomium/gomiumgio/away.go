@@ -17,7 +17,7 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 	"github.com/darianmavgo/gomium/web/dom"
 	weblayout "github.com/darianmavgo/gomium/web/layout"
 	webpaint "github.com/darianmavgo/gomium/web/paint"

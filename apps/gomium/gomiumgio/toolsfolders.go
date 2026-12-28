@@ -9,7 +9,7 @@ import (
 
 	"gioui.org/layout"
 
-	"godeep/pkg/web/devtools"
+	"github.com/darianmavgo/gomium/web/devtools"
 )
 
 // folders are how the developer tools come to folders of the computer, for local overrides

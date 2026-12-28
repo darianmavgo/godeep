@@ -9,7 +9,7 @@ import (
 
 	"godeep/fs/memfs"
 	"godeep/pkg/settings"
-	"godeep/pkg/web/cookies"
+	"github.com/darianmavgo/gomium/web/cookies"
 )
 
 // A Partitioned cookie copied from Chromium stays in its partition, by either

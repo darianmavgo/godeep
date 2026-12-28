@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"godeep/pkg/settings"
-	"godeep/pkg/web/content"
-	"godeep/pkg/web/cookies"
+	"github.com/darianmavgo/gomium/web/content"
+	"github.com/darianmavgo/gomium/web/cookies"
 	"github.com/darianmavgo/gomium/web/mode"
 )
 

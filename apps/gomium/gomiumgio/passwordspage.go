@@ -15,7 +15,7 @@ import (
 	"golang.org/x/net/publicsuffix"
 
 	"godeep/pkg/settings"
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 	"github.com/darianmavgo/gomium/web/dom"
 	"github.com/darianmavgo/gomium/web/mode"
 )

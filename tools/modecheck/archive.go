@@ -25,7 +25,7 @@ import (
 	"sync"
 	"time"
 
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/fetch"
 )
 
 // A saved site is a folder with what its servers sent once, those of other

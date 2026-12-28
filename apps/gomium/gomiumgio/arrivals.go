@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"godeep/pkg/web/content"
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/content"
+	"github.com/darianmavgo/gomium/web/fetch"
 )
 
 // Files on their way (components/download). They are the profile's: they go on

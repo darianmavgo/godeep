@@ -14,7 +14,7 @@ import (
 	"godeep/apps/gomium"
 	"godeep/fs/memfs"
 	"godeep/pkg/settings"
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/fetch"
 )
 
 // settingsRig is a window on chrome://settings with a store.

@@ -4,6 +4,8 @@ import (
 	"context"
 
 	"github.com/ncruces/go-sqlite3"
+
+	webstore "github.com/darianmavgo/gomium/web/store"
 )
 
 // webFilesSchema is the migration for the private files of sites
@@ -24,13 +26,7 @@ CREATE VIEW web_files_list AS
 `
 
 // WebFile is a file or directory that a site keeps.
-type WebFile struct {
-	Path     string
-	Dir      bool
-	Modified int64 // milliseconds since 1970
-	Size     int64
-	Data     []byte
-}
+type WebFile = webstore.WebFile
 
 // WebFiles lists what origin keeps, without the data.
 func (s *Store) WebFiles(ctx context.Context, origin string) ([]WebFile, error) {

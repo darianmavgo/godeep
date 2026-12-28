@@ -55,7 +55,7 @@ func (f *toolsFiles) do(fn func(context.Context)) {
 
 // kept is where files went, by the MD5 of their addresses (devtools.edited_files).
 func (f *toolsFiles) kept() settings.Table[string] {
-	return settings.ForPackage[string](f.of.opt.Store, "godeep/pkg/web/devtools/files")
+	return settings.ForPackage[string](f.of.opt.Store, "github.com/darianmavgo/gomium/web/devtools/files")
 }
 
 func addressKey(address string) string {

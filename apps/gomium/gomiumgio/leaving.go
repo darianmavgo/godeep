@@ -13,7 +13,7 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/widget"
 
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 	"github.com/darianmavgo/gomium/web/dom"
 )
 

@@ -17,8 +17,8 @@ import (
 	"gioui.org/widget"
 
 	"godeep/pkg/settings"
-	"godeep/pkg/web/content"
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/content"
+	"github.com/darianmavgo/gomium/web/fetch"
 )
 
 // What a site may use, under the icon before the address, where an answer is

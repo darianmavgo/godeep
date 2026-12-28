@@ -8,7 +8,7 @@ import (
 	"godeep/apps/gomium"
 	"godeep/drivers/apple/macaudio"
 	"github.com/darianmavgo/puremedia/mp4"
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 	"github.com/darianmavgo/puremedia/yuv"
 )
 

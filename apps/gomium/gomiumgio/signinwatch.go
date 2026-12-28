@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"godeep/apps/gomium"
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 	"github.com/darianmavgo/gomium/web/dom"
 )
 

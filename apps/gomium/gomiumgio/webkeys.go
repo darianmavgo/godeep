@@ -11,7 +11,7 @@ import (
 	"gioui.org/io/key"
 	"gioui.org/layout"
 
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 	"github.com/darianmavgo/gomium/web/dom"
 )
 

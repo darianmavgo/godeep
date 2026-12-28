@@ -7,7 +7,7 @@ import (
 	"godeep/drivers/apple/macaudio"
 	"godeep/kernel/input"
 	"godeep/kernel/wm"
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 )
 
 func TestLevels(t *testing.T) {

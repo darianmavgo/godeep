@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"godeep/pkg/settings"
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/fetch"
 	"github.com/darianmavgo/gomium/web/mode"
 )
 

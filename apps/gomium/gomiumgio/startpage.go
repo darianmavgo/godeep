@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"godeep/pkg/settings"
-	"godeep/pkg/web/content"
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/content"
+	"github.com/darianmavgo/gomium/web/fetch"
 )
 
 // HomeURL is Gomium's built-in start page: Chromium's new tab page.

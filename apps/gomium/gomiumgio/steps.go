@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 	"github.com/darianmavgo/gomium/web/dom"
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/fetch"
 )
 
 // step is what is known of an entry of Tab.history besides its address.

@@ -12,10 +12,10 @@ import (
 	"godeep/apps/gomium"
 	"godeep/fs/memfs"
 	"godeep/pkg/settings"
-	"godeep/pkg/web/content"
-	"godeep/pkg/web/cookies"
-	"godeep/pkg/web/devtools"
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/content"
+	"github.com/darianmavgo/gomium/web/cookies"
+	"github.com/darianmavgo/gomium/web/devtools"
+	"github.com/darianmavgo/gomium/web/fetch"
 )
 
 // browserRig is a browser whose windows open others.

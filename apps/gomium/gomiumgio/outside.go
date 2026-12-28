@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"godeep/pkg/web/content"
-	"godeep/pkg/web/devtools"
+	"github.com/darianmavgo/gomium/web/content"
+	"github.com/darianmavgo/gomium/web/devtools"
 )
 
 // Clients from outside (package attach) have the windows and tabs of the browser as the person

@@ -9,7 +9,7 @@ import (
 	"time"
 	"unicode"
 
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 )
 
 type downloadResult struct {

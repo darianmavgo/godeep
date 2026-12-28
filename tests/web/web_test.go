@@ -38,7 +38,7 @@ import (
 	"godeep/apps/gomium/gomiumgio"
 	"godeep/fs/hostdir"
 	"godeep/pkg/settings"
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/fetch"
 )
 
 // sites are the pages every run visits.

@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"godeep/pkg/settings"
-	"godeep/pkg/web/engagement"
+	"github.com/darianmavgo/gomium/web/engagement"
 )
 
 // Which pages may play sound before a click: those of a site where people play

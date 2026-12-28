@@ -16,7 +16,7 @@ import (
 	"godeep/board/inherited"
 	"godeep/fs/hostdir"
 	"godeep/pkg/panel"
-	"godeep/pkg/web/devtools/attach"
+	"github.com/darianmavgo/gomium/web/devtools/attach"
 
 	"image/color"
 )

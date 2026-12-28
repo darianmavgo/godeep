@@ -29,8 +29,8 @@ import (
 	"godeep/apps/gomium"
 	"godeep/apps/gomium/gomiumgio"
 	"godeep/pkg/panel"
-	"godeep/pkg/web/cookies"
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/cookies"
+	"github.com/darianmavgo/gomium/web/fetch"
 )
 
 // How long saved sites take to load in both browsers, by what each tells its

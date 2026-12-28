@@ -14,7 +14,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 )
 
 func TestChosenPaths(t *testing.T) {

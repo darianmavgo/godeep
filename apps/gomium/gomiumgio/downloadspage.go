@@ -17,8 +17,8 @@ import (
 	"gioui.org/op"
 
 	"godeep/pkg/settings"
-	"godeep/pkg/web/content"
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/content"
+	"github.com/darianmavgo/gomium/web/fetch"
 )
 
 // chrome://downloads, as Chromium 162 draws it: the files that the browser saved

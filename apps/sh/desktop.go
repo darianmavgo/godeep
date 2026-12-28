@@ -29,7 +29,7 @@ import (
 	"godeep/kernel/vt"
 	"godeep/kernel/wm"
 	"godeep/pkg/settings"
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 	"github.com/darianmavgo/puremedia/yuv"
 )
 

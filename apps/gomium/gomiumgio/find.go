@@ -25,7 +25,7 @@ import (
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 	weblayout "github.com/darianmavgo/gomium/web/layout"
 )
 

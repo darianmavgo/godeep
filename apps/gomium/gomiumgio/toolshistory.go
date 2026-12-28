@@ -5,7 +5,7 @@ import (
 
 	"gioui.org/layout"
 
-	"godeep/pkg/web/devtools"
+	"github.com/darianmavgo/gomium/web/devtools"
 )
 
 // toolsSteps are the numbers that the developer tools know the entries of a tab's

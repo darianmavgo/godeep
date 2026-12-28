@@ -11,7 +11,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op/paint"
 
-	"godeep/pkg/web/devtools"
+	"github.com/darianmavgo/gomium/web/devtools"
 )
 
 // keyCodes are the keyCode of keys that aren't letters, digits or F1 to F12, on a

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/fetch"
 )
 
 // Two windows of a browser have cookies, workers and channels together, as in

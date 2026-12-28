@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/web/cookies"
+	"github.com/darianmavgo/gomium/web/cookies"
 	"godeep/tools/webref"
 )
 

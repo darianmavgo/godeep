@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/fetch"
 )
 
 // tabs waits until the window has n of them.

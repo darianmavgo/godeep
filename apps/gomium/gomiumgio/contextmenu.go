@@ -17,10 +17,10 @@ import (
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 
-	"godeep/pkg/web/content"
-	"godeep/pkg/web/devtools"
+	"github.com/darianmavgo/gomium/web/content"
+	"github.com/darianmavgo/gomium/web/devtools"
 	"github.com/darianmavgo/gomium/web/dom"
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/fetch"
 	"github.com/darianmavgo/gomium/web/search"
 )
 

@@ -12,8 +12,8 @@ import (
 	"godeep/apps/gomium"
 	"godeep/fs/memfs"
 	"godeep/pkg/settings"
-	"godeep/pkg/web/content"
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/content"
+	"github.com/darianmavgo/gomium/web/fetch"
 )
 
 // TestNothingUnasked opens a site that nobody has answered for, in each mode: what

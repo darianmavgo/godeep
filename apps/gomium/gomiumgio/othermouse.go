@@ -4,7 +4,7 @@ import (
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 	"github.com/darianmavgo/gomium/web/dom"
 )
 

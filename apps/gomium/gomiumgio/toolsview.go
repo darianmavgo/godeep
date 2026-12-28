@@ -15,10 +15,10 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 
-	"godeep/pkg/web/content"
-	"godeep/pkg/web/devtools"
+	"github.com/darianmavgo/gomium/web/content"
+	"github.com/darianmavgo/gomium/web/devtools"
 	"github.com/darianmavgo/gomium/web/dom"
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/fetch"
 )
 
 // toolsView is a tab's developer tools (package devtools): their page is that of a

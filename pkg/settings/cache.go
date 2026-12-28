@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/ncruces/go-sqlite3"
+
+	webstore "github.com/darianmavgo/gomium/web/store"
 )
 
 // Cache is one namespace of the cache table: blobs an app fetched or made
@@ -27,11 +29,7 @@ type Cache struct {
 func (s *Store) Cache(ns string) Cache { return Cache{s, ns} }
 
 // CacheEntry is one cached blob.
-type CacheEntry struct {
-	Value   []byte
-	Meta    json.RawMessage
-	Updated time.Time // when it was Put
-}
+type CacheEntry = webstore.CacheEntry
 
 // useStamp is the LRU clock: unix nanoseconds, never repeating within a
 // process, so the order of two uses is the order they happened in.

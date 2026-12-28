@@ -7,7 +7,7 @@ import (
 
 	"godeep/drivers/apple/aop"
 	"godeep/drivers/apple/isp"
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 	"github.com/darianmavgo/puremedia/yuv"
 )
 

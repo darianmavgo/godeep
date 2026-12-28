@@ -10,7 +10,7 @@ import (
 	"runtime"
 	"strings"
 
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 )
 
 // chosenMost is how much of files a page can have at once: they are in memory.

@@ -22,7 +22,7 @@ import (
 	"gioui.org/widget/material"
 
 	"godeep/pkg/settings"
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 )
 
 // Chromium's question whether a site may have something, under the address

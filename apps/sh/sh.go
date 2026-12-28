@@ -35,7 +35,7 @@ import (
 	"godeep/kernel/vfs"
 	"godeep/net/tailscale"
 	"godeep/pkg/gooutside"
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 )
 
 // Env is what the shell is given. (Phase 2 replaces this with capabilities.)

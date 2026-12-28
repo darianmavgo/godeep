@@ -2,9 +2,10 @@ package settings
 
 import (
 	"context"
-	"strings"
 
 	"github.com/ncruces/go-sqlite3"
+
+	webstore "github.com/darianmavgo/gomium/web/store"
 )
 
 // webWorkersSchema is the migration for the service workers and caches of
@@ -49,45 +50,22 @@ CREATE VIEW web_caches_list AS
 `
 
 // WebWorkerSite is whose service workers and caches they are.
-type WebWorkerSite struct{ Top, Origin string }
-
-// Key is how the other tables name it: the origin, with the site around it
-// after a "^", which neither can have.
-func (s WebWorkerSite) Key() string {
-	if s.Top == "" {
-		return s.Origin
-	}
-	return s.Origin + "^" + s.Top
-}
+type WebWorkerSite = webstore.WebWorkerSite
 
 // WebWorkerSiteOf is the site with that key.
-func WebWorkerSiteOf(key string) WebWorkerSite {
-	origin, top, _ := strings.Cut(key, "^")
-	return WebWorkerSite{Origin: origin, Top: top}
-}
+func WebWorkerSiteOf(key string) WebWorkerSite { return webstore.WebWorkerSiteOf(key) }
 
 // WebWorkerUse is how much a site has in its caches, and when it was last used.
-type WebWorkerUse struct {
-	WebWorkerSite
-	Bytes, Used int64 // Used: milliseconds since 1970
-}
+type WebWorkerUse = webstore.WebWorkerUse
 
 // WebServiceWorker is a registration; Data is for the browser to read.
-type WebServiceWorker struct{ Scope, Data string }
+type WebServiceWorker = webstore.WebServiceWorker
 
 // WebCache is a cache of a site, by the name its scripts gave it.
-type WebCache struct {
-	ID      int64
-	Name    string
-	Entries []WebCacheEntry // in the order they were put
-}
+type WebCache = webstore.WebCache
 
 // WebCacheEntry is a request and its answer. Its body is read by itself.
-type WebCacheEntry struct {
-	ID        int64
-	URL, Meta string
-	Size      int64
-}
+type WebCacheEntry = webstore.WebCacheEntry
 
 // webWorkers reads, if there are tables to read.
 func (s *Store) webWorkers(ctx context.Context, fn func(*sqlite3.Conn) error) error {
@@ -115,7 +93,7 @@ func (s *Store) WebWorkerSites(ctx context.Context) (all []WebWorkerUse, last in
 		return eachRow(db, `SELECT u.top, u.origin, u.used,
 				coalesce((SELECT sum(e.size) FROM web_caches c JOIN web_cache_entries e ON e.cache = c.id WHERE c.origin = u.origin AND c.top = u.top), 0)
 			FROM web_worker_sites u ORDER BY u.used`, func(st *sqlite3.Stmt) {
-			all = append(all, WebWorkerUse{WebWorkerSite{st.ColumnText(0), st.ColumnText(1)}, st.ColumnInt64(3), st.ColumnInt64(2)})
+			all = append(all, WebWorkerUse{WebWorkerSite: WebWorkerSite{Top: st.ColumnText(0), Origin: st.ColumnText(1)}, Bytes: st.ColumnInt64(3), Used: st.ColumnInt64(2)})
 		})
 	})
 	return all, last, err
@@ -125,7 +103,7 @@ func (s *Store) WebWorkerSites(ctx context.Context) (all []WebWorkerUse, last in
 func (s *Store) WebWorkers(ctx context.Context, of WebWorkerSite) (workers []WebServiceWorker, caches []WebCache, err error) {
 	err = s.webWorkers(ctx, func(db *sqlite3.Conn) error {
 		err := eachRow(db, `SELECT scope, data FROM web_service_workers WHERE origin = ? AND top = ? ORDER BY rowid`, func(st *sqlite3.Stmt) {
-			workers = append(workers, WebServiceWorker{st.ColumnText(0), st.ColumnText(1)})
+			workers = append(workers, WebServiceWorker{Scope: st.ColumnText(0), Data: st.ColumnText(1)})
 		}, of.Origin, of.Top)
 		if err != nil {
 			return err
@@ -141,7 +119,7 @@ func (s *Store) WebWorkers(ctx context.Context, of WebWorkerSite) (workers []Web
 		return eachRow(db, `SELECT e.id, e.cache, e.url, e.meta, e.size FROM web_caches c JOIN web_cache_entries e ON e.cache = c.id
 			WHERE c.origin = ? AND c.top = ? AND c.name IS NOT NULL ORDER BY e.id`, func(st *sqlite3.Stmt) {
 			c := &caches[at[st.ColumnInt64(1)]]
-			c.Entries = append(c.Entries, WebCacheEntry{st.ColumnInt64(0), st.ColumnText(2), st.ColumnText(3), st.ColumnInt64(4)})
+			c.Entries = append(c.Entries, WebCacheEntry{ID: st.ColumnInt64(0), URL: st.ColumnText(2), Meta: st.ColumnText(3), Size: st.ColumnInt64(4)})
 		}, of.Origin, of.Top)
 	})
 	return workers, caches, err

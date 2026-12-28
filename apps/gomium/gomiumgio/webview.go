@@ -28,10 +28,10 @@ import (
 	"gioui.org/widget"
 	"golang.org/x/net/publicsuffix"
 
-	"godeep/pkg/web/content"
-	"godeep/pkg/web/cookies"
+	"github.com/darianmavgo/gomium/web/content"
+	"github.com/darianmavgo/gomium/web/cookies"
 	"github.com/darianmavgo/gomium/web/dom"
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/fetch"
 	weblayout "github.com/darianmavgo/gomium/web/layout"
 	webpaint "github.com/darianmavgo/gomium/web/paint"
 )

@@ -28,7 +28,7 @@ Inside the hosted GoDeep shell (`godeep$`), launch any app by name (`edit`, `pdf
 
 | App | Package | What it does |
 |---|---|---|
-| **Gomium** | [`apps/gomium`](../apps/gomium) / [`cmd/gomium`](../cmd/gomium) | Pure-Go Chromium-parity web browser with multi-tier JS engine (`pkg/web/v8`), Blink-parity CSS/layout/paint, WebAuthn passkeys, WebRTC, and Chromium 162 DevTools Protocol (being extracted to [`darianmavgo/gomium`](https://github.com/darianmavgo/gomium)) |
+| **Gomium** | [`apps/gomium`](../apps/gomium) / [`cmd/gomium`](../cmd/gomium) | Pure-Go Chromium-parity web browser powered by [`darianmavgo/gomium`](https://github.com/darianmavgo/gomium) (multi-tier JS/Wasm engine, Blink-parity CSS/layout/paint/raster, WebAuthn passkeys, WebRTC, DevTools Protocol) |
 | **Edit** | [`apps/edit`](../apps/edit) | Daily-driver Gio code & text editor with tabs, undo/redo, project-wide Search in Files (`Cmd+Shift+F`), Git branch indicator, Go syntax diagnostics (`Cmd+Shift+B`), Go code intelligence, and `gofmt` |
 | **Sqliter** | [`apps/sqliter`](../apps/sqliter) / [`cmd/sqliter`](../cmd/sqliter) | SQLite table browser with Banquet URLs, filtering, sorting, and live editing |
 | **PDF Viewer** | [`apps/pdfview`](../apps/pdfview) | Pure-Go PDF viewer (CLI + Gio window) |

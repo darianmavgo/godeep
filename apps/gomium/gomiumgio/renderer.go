@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/fetch"
 	"log"
 	"runtime"
 	"runtime/debug"

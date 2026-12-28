@@ -7,7 +7,7 @@ import (
 
 	"gioui.org/io/key"
 
-	"godeep/pkg/web/content"
+	"github.com/darianmavgo/gomium/web/content"
 )
 
 // asks waits for a dialog of the tab shown, and until it takes an answer.

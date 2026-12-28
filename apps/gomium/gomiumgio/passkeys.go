@@ -17,8 +17,8 @@ import (
 	"gioui.org/op/paint"
 	"gioui.org/widget"
 
-	"godeep/pkg/web/content"
-	"godeep/pkg/web/passkey"
+	"github.com/darianmavgo/gomium/web/content"
+	"github.com/darianmavgo/gomium/web/passkey"
 )
 
 // passkeyUI holds the tab's built-in platform passkey authenticator and any

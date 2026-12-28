@@ -3,7 +3,7 @@ package gomiumgio
 import (
 	"gioui.org/layout"
 
-	"godeep/pkg/web/devtools"
+	"github.com/darianmavgo/gomium/web/devtools"
 )
 
 // The message boxes of a tab for clients of the developer tools: devtools.Asker.

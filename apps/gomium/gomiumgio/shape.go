@@ -4,8 +4,8 @@ import (
 	"image"
 	"math"
 
-	"godeep/pkg/web/content"
-	"godeep/pkg/web/devtools"
+	"github.com/darianmavgo/gomium/web/content"
+	"github.com/darianmavgo/gomium/web/devtools"
 )
 
 // Shape is how others than the person change the window's place and size: clients from outside.

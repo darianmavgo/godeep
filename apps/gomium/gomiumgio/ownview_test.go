@@ -12,7 +12,7 @@ import (
 
 	"gioui.org/layout"
 
-	"godeep/pkg/web/fetch"
+	"github.com/darianmavgo/gomium/web/fetch"
 	"github.com/darianmavgo/gomium/web/mode"
 )
 
