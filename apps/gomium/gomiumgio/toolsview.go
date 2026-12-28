@@ -111,7 +111,7 @@ func (t *toolsView) begins(p *content.Page) func(bool) {
 		case <-again.C:
 			// That may be the page of a load that was given up, which nobody has any more.
 			t.mu.Lock()
-			if t.loads.Load() == nil {
+			if t.loads.Load() == nil && t.with != p { // p itself may just have come
 				t.with = nil
 			}
 			t.mu.Unlock()
