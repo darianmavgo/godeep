@@ -502,7 +502,8 @@
       else if (kind === "touch" || wholeClicks[type] && init.pointerType === "touch") init.sourceCapabilities = aFinger;
       const ev = new C(type, init);
       ev[X].trusted = true;
-      if (type === "pointermove") { ev[X].coalesced = [new C(type, init)]; ev[X].coalesced[0][X].trusted = true; }
+      ev[X].timeStamp = __now(true);
+      if (type === "pointermove") { const c = new C(type, init); c[X].trusted = true; c[X].timeStamp = ev[X].timeStamp; ev[X].coalesced = [c]; }
       return ev;
     } finally { own = was; }
   };

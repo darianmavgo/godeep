@@ -58,16 +58,36 @@ type KeyInputEvent struct {
 	Paste bool // Text comes from the clipboard
 	Again bool // the key is held down
 
-	Held Held   // the keys that are down with it, if the window knows
-	Name string // what events call the key, if not what Key or Text says
-	Down bool   // KeyUp follows
-	Told bool   // the page has heard of the key: only do what it does
+	Held   Held       // the keys that are down with it, if the window knows
+	Name   string     // what events call the key, if not what Key or Text says
+	Down   bool       // KeyUp follows
+	Told   bool       // the page has heard of the key: only do what it does
+	Typed  bool       // the page has heard of the key, but not of what it types
+	Client *ClientKey // of one that isn't from a keyboard
+}
+
+// ClientKey is what the events of a key say if a client of the developer tools sends it.
+type ClientKey struct {
+	Key      string `json:"key"`
+	Code     string `json:"code"`
+	KeyCode  int    `json:"keyCode"`
+	Location int    `json:"location"`
+	Char     int    `json:"char"` // the first character it types, or 0
+}
+
+// Happens has the events of what the user does from now on in p and its frames say that
+// it was at that time; the zero time ends that.
+func (p *Page) Happens(at time.Time) {
+	if p.Runtime != nil {
+		p.Runtime.Happened = at
+	}
+	p.Frames(func(_ *dom.Node, sub *Page) { sub.Happens(at) })
 }
 
 // keyOf sets what the events of ev tell, until the func it gives is called.
 func (p *Page) keyOf(ev KeyInputEvent) func() {
 	was := p.key
-	p.key = keyNow{held: ev.Held, name: ev.Name, again: ev.Again, told: ev.Told}
+	p.key = keyNow{held: ev.Held, name: ev.Name, again: ev.Again, told: ev.Told, typed: ev.Typed, client: ev.Client}
 	if ev.Held == (Held{}) {
 		p.key.held = Held{Shift: ev.Shift, Ctrl: ev.Word || ev.Paste || commandKeys[ev.Key] != ""}
 	}
@@ -75,9 +95,10 @@ func (p *Page) keyOf(ev KeyInputEvent) func() {
 }
 
 type keyNow struct {
-	held        Held
-	name        string
-	again, told bool
+	held               Held
+	name               string
+	again, told, typed bool
+	client             *ClientKey
 }
 
 // OutlineItem is a heading or link extracted from a Page for a browser sidebar.
@@ -1352,7 +1373,7 @@ func (p *Page) dispatchSimpleEvent(target *dom.Node, typ string, bubbles bool) {
 }
 
 func (p *Page) dispatchKeyEvent(target *dom.Node, typ, keyName, text string) (prevented bool) {
-	if p.Runtime == nil || p.JSDOM == nil || target == nil || p.key.told {
+	if p.Runtime == nil || p.JSDOM == nil || target == nil || p.key.told || p.key.typed && typ == "keydown" {
 		return false
 	}
 	k := keyName
@@ -1368,7 +1389,12 @@ func (p *Page) dispatchKeyEvent(target *dom.Node, typ, keyName, text string) (pr
 	h := p.key.held
 	// keyCode, which and code come from the key name (KeyboardEvent in the
 	// events prelude).
-	v, err := p.Runtime.Call("__interactKey", p.JSDOM.ID(target), typ, k, h.Shift, h.Ctrl, p.key.again && typ != "keyup", h.Alt, h.Meta)
+	client := ""
+	if p.key.client != nil {
+		b, _ := json.Marshal(p.key.client)
+		client = string(b)
+	}
+	v, err := p.Runtime.Call("__interactKey", p.JSDOM.ID(target), typ, k, h.Shift, h.Ctrl, p.key.again && typ != "keyup", h.Alt, h.Meta, client)
 	if err != nil {
 		return false
 	}

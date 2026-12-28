@@ -122,6 +122,7 @@ func (n *network) enable(c *Call) (any, error) {
 	if err := c.Bind(&in); err != nil {
 		return nil, err
 	}
+	n.s.networkOn.Store(true)
 	if in.Keep != nil {
 		most := 0
 		if *in.Keep {
@@ -168,6 +169,7 @@ func (n *network) close() {
 	defer n.mu.Unlock()
 	n.open, n.away, n.kept, n.size, n.held = map[string]*request{}, nil, nil, 0, nil
 	n.lasting.on = false
+	n.s.networkOn.Store(false)
 }
 
 func (n *network) fresh(yes bool) {

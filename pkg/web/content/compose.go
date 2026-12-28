@@ -114,6 +114,11 @@ func (p *Page) composeField(n *dom.Node, text string, from, to int, over *[2]int
 		p.composeEvent(n, "compositionstart", c.text)
 	}
 	last = last || text == ""
+	if !begins { // what is composed is chosen until it changes
+		before := []rune(e.text)
+		start := len16(string(before[:c.from]))
+		p.SetFieldSelection(n, start, start+len16(c.text), false)
+	}
 	p.composeEvent(n, "compositionupdate", text)
 	p.inputEvent(n, "beforeinput", "insertCompositionText", &text, true)
 	if !p.composes(n) { // a script has changed the text, or taken the focus away

@@ -2423,7 +2423,7 @@ func (d *DOM) setAttr(n *dom.Node, k, v string, own bool) {
 		return
 	}
 	again := false // the same text counts now, or no longer
-	if g, ok := d.host.(givenAttrs); ok && strings.IndexByte(k, 0) < 0 && (k == "style" || k == "allow" && n.Tag == "iframe" || strings.HasPrefix(k, "on")) {
+	if g, ok := d.host.(givenAttrs); ok && strings.IndexByte(k, 0) < 0 && (k == "style" || k == "allow" && n.Tag == "iframe" || k == "action" && n.Tag == "form" || n.Tag == "use" && (k == "href" || k == "xlink:href") || strings.HasPrefix(k, "on")) {
 		again = g.AttrGiven(n, k, v, own)
 	}
 	old, had := n.Attr[k]

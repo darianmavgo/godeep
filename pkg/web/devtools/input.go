@@ -35,6 +35,7 @@ type input struct {
 	script   *dom.Node // what FocusedByScript last said
 	ignoring bool
 	fingers  map[int]content.Finger // that are down, where they are in the window
+	touches  []waitingTouch         // that wait for a frame
 
 	intercepts, took bool // drags; and the page knows
 }
@@ -61,9 +62,11 @@ func newInput(s *Session) Part {
 		},
 		Page: func(p *content.Page) {
 			in.focused, in.script, in.fingers, in.took = nil, nil, nil, false
+			in.leaveTouches()
 			in.taker(p)
 		},
 		Close: func() {
+			in.leaveTouches()
 			in.drop(false)
 			if in.intercepts = false; in.took {
 				in.taker(in.s.page)
@@ -137,6 +140,14 @@ func (in *input) follow(p *content.Page) {
 	}
 }
 
+// timeOf is what a client gives as the seconds since 1970, or the zero time for none.
+func timeOf(seconds *float64) time.Time {
+	if seconds == nil {
+		return time.Time{}
+	}
+	return time.UnixMicro(int64(*seconds * 1e6))
+}
+
 func heldOf(modifiers int) content.Held {
 	return content.Held{Alt: modifiers&1 != 0, Ctrl: modifiers&2 != 0, Meta: modifiers&4 != 0, Shift: modifiers&8 != 0}
 }
@@ -202,6 +213,7 @@ func (in *input) mouseAs(c *Call, pointer string) (any, error) {
 		DeltaX     *float64
 		DeltaY     *float64
 		ClickCount int
+		Timestamp  *float64
 		pointerProps
 	}
 	if err := c.Bind(&a); err != nil {
@@ -223,6 +235,7 @@ func (in *input) mouseAs(c *Call, pointer string) (any, error) {
 	if !float32s(a.X, a.Y) {
 		return nil, invalid("Invalid coordinates")
 	}
+	happened := timeOf(a.Timestamp)
 	if a.Type == "mouseWheel" {
 		if a.DeltaX == nil || a.DeltaY == nil {
 			return nil, invalid("'deltaX' and 'deltaY' are expected for mouseWheel event")
@@ -240,6 +253,8 @@ func (in *input) mouseAs(c *Call, pointer string) (any, error) {
 		opens.Ctrl, opens.Meta = true, true
 	}
 	return in.act(c, opens, func(p *content.Page, focused *dom.Node) (res content.ClickResult) {
+		p.Happens(happened)
+		defer p.Happens(time.Time{})
 		if s := p.DeviceScale(); in.overlay(a.Type, a.Button, a.X/s, a.Y/s, held) {
 			return res
 		}
@@ -330,8 +345,12 @@ func (in *input) key(c *Call) (any, error) {
 		Text           string
 		UnmodifiedText string
 		Key            string
-		Code           *int `json:"windowsVirtualKeyCode"`
-		Native         *int `json:"nativeVirtualKeyCode"`
+		Place          string `json:"code"`
+		Code           *int   `json:"windowsVirtualKeyCode"`
+		Native         *int   `json:"nativeVirtualKeyCode"`
+		Timestamp      *float64
+		IsKeypad       bool
+		Location       int
 		AutoRepeat     bool
 		Commands       []string
 	}
@@ -362,6 +381,18 @@ func (in *input) key(c *Call) (any, error) {
 		name = byCode[*a.Code]
 	}
 	text := a.Text
+	client := &content.ClientKey{Key: a.Key, Code: a.Place, Location: a.Location}
+	if a.Code != nil {
+		client.KeyCode = *a.Code
+	}
+	if units := utf16.Encode([]rune(text)); len(units) > 0 {
+		client.Char = int(units[0])
+	}
+	if a.IsKeypad {
+		client.Location = 3
+	} else if a.Location != 1 && a.Location != 2 {
+		client.Location = 0
+	}
 	if text == "\r" || text == "\n" {
 		name, text = "Enter", "\r"
 	}
@@ -369,7 +400,7 @@ func (in *input) key(c *Call) (any, error) {
 		o.Escape()
 	}
 	held := heldOf(a.Modifiers)
-	ev := content.KeyInputEvent{Shift: held.Shift, Word: held.Ctrl, Again: a.AutoRepeat, Held: held, Down: true}
+	ev := content.KeyInputEvent{Shift: held.Shift, Word: held.Ctrl, Again: a.AutoRepeat, Held: held, Down: true, Client: client}
 	named := len([]rune(name)) > 1
 	if named {
 		ev.Key = name
@@ -392,13 +423,15 @@ func (in *input) key(c *Call) (any, error) {
 		if p.Dragging() {
 			return content.ClickResult{} // the page hears of no input then, and only the person gives up a drag this way
 		}
+		p.Happens(timeOf(a.Timestamp))
+		defer p.Happens(time.Time{})
 		p.Held = held
 		typing := p.Typing(focused)
 		switch {
 		case a.Type == "keyUp":
 			return p.KeyUp(focused, ev)
 		case a.Type == "char": // the page has heard of the key: this is what it types
-			if ev.Told = true; text == "" || !typing && name != "Enter" {
+			if ev.Typed = true; text == "" {
 				return content.ClickResult{}
 			}
 		case command != "" && typing:

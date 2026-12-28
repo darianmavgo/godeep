@@ -509,7 +509,11 @@ func (f *Fetcher) watch(ctx context.Context, r Request) *watched {
 		h.t.r = r
 		return h.t
 	}
-	t := &watched{w: w, id: cmp.Or(r.Name, NewID()), r: r, begun: clock.Now()}
+	id := cmp.Or(r.Name, r.ID)
+	if id == "" {
+		id = NewID()
+	}
+	t := &watched{w: w, id: id, r: r, begun: clock.Now()}
 	t.times.conns = &f.numbers
 	t.icon = ctx.Value(iconKey{}) != nil
 	t.document, _ = ctx.Value(documentKey{}).(string)
