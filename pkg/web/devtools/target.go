@@ -495,7 +495,8 @@ func (t *targets) watch() {
 					t.s.Event("Target.targetInfoChanged", map[string]any{"targetInfo": t.describe(i, on)})
 				}
 			},
-			Went: t.went,
+			Went:  t.went,
+			Comes: func(i *content.Inspected) { t.comes(i, discover) },
 		})
 		if discover != nil { // the others can be told of, but only the page's own come by themselves
 			first := t.stop
@@ -518,6 +519,19 @@ func (t *targets) watch() {
 	t.mu.Unlock()
 	for _, i := range gone {
 		t.detach(i)
+	}
+}
+
+// comes tells of a worker whose script isn't there yet.
+func (t *targets) comes(i *content.Inspected, discover []filterEntry) {
+	t.mu.Lock()
+	tell := !t.over && fits(discover, i.Kind()) && !t.told[i]
+	if tell {
+		t.told[i] = true
+	}
+	t.mu.Unlock()
+	if tell {
+		t.s.Event("Target.targetCreated", map[string]any{"targetInfo": t.describe(i, false)})
 	}
 }
 
@@ -549,12 +563,16 @@ func (t *targets) came(i *content.Inspected, held bool, turn int, filter, discov
 			t.attached[i] = &attached{of, turn}
 		}
 	}
+	knows := t.told[i]
 	t.mu.Unlock()
 	if tell {
 		t.s.Event("Target.targetCreated", map[string]any{"targetInfo": t.describe(i, a != nil)})
 	}
 	if of != nil {
 		of.begin()
+		if knows {
+			t.s.Event("Target.targetInfoChanged", map[string]any{"targetInfo": t.describe(i, true)})
+		}
 		t.s.Event("Target.attachedToTarget", map[string]any{"sessionId": id, "targetInfo": t.describe(i, true), "waitingForDebugger": held})
 		of.hearsRun()
 	} else if held { // it waits for no one here
@@ -736,12 +754,12 @@ func (t *targets) all(c *Call) (any, error) {
 // near are the workers and frames of the page, and the workers of its profile that are for
 // more than one.
 func (t *targets) near() (l []*content.Inspected) {
-	see := &content.Watcher{Came: func(i *content.Inspected, _ bool) bool {
+	add := func(i *content.Inspected) {
 		if !slices.Contains(l, i) {
 			l = append(l, i)
 		}
-		return false
-	}}
+	}
+	see := &content.Watcher{Came: func(i *content.Inspected, _ bool) bool { add(i); return false }, Comes: add}
 	t.s.page.WatchTargets(see)()
 	t.s.page.WatchAllWorkers(see)()
 	return l

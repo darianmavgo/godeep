@@ -46,6 +46,7 @@ type worker struct {
 	audio *audioWorklet // of an AudioWorklet only
 
 	target *Inspected // for developer tools, while it runs
+	failed bool       // its script came, and can't be run
 
 	// Of a service worker only.
 	sw        *swVersion
@@ -141,6 +142,8 @@ func (p *Page) startWorker(s workerSource) int {
 			req.Header.Set("Referer", ref)
 		}
 	}
+	target := w.comes(sub)
+	w.target = target
 	rt := p.Runtime
 	rt.Begin()
 	// A shared worker outlives p, so its goroutine lets go of p as soon as it is
@@ -155,19 +158,31 @@ func (p *Page) startWorker(s workerSource) int {
 		}
 		defer loaded()
 		defer w.end()
+		if target != nil {
+			defer target.leaves(true)
+		}
 		src := s.source
 		var err error
 		if !s.have {
 			src, err = w.fetch(host, req)
 		} else if s.module {
-			err = moduleType("", s.mime)
+			err = refuses(moduleType("", s.mime))
 		}
-		if err == nil {
-			err = w.isolate(sub.secure)
+		var refused refusedWorker
+		if came := errors.As(err, &refused); err == nil || came {
+			if apart := w.isolate(sub.secure); apart != nil {
+				err = apart
+			} else {
+				w.failed = came
+			}
 		}
 		if err != nil {
 			if w.ctx.Err() == nil {
 				host.logWorker("not loaded", s.url, err.Error())
+			}
+			if w.failed && target != nil && target.in.watched() { // Chromium begins the worker, which finds out
+				_ = w.run(sub, "", loaded)
+				return
 			}
 			w.each(func(p *Page, id int) { p.post(func() { p.workerFailed(id) }) })
 			return
@@ -196,12 +211,22 @@ func (p *Page) workerPage(w *worker) *Page {
 	return sub
 }
 
+// refusedWorker is why a script that came can't be run.
+type refusedWorker struct{ error }
+
+func refuses(err error) error {
+	if err == nil {
+		return nil
+	}
+	return refusedWorker{err}
+}
+
 // fetch gets the script of w.
 func (w *worker) fetch(p *Page, req fetch.Request) (string, error) {
 	if strings.HasPrefix(req.URL, "data:") {
 		if w.module {
 			if err := moduleType("", dataType(req.URL)); err != nil {
-				return "", err
+				return "", refusedWorker{err}
 			}
 		}
 		b, err := decodeData(req.URL)
@@ -211,11 +236,9 @@ func (w *worker) fetch(p *Page, req fetch.Request) (string, error) {
 		return "", errors.New("there is nothing at this address")
 	}
 	res, err := p.fetcher.Do(p.withTop(w.ctx), req)
-	if err != nil {
+	var status *fetch.StatusError
+	if err != nil && (res == nil || !errors.As(err, &status)) {
 		return "", err
-	}
-	if (w.module || !strings.HasPrefix(req.URL, "blob:")) && !isScriptType(res.Header) {
-		return "", fmt.Errorf("its type is %q", fetch.ContentType(res.Header))
 	}
 	if res.URL != "" {
 		if a, err := url.Parse(res.URL); err == nil && p.origin != "" && fetch.Origin(a) != p.origin {
@@ -224,6 +247,12 @@ func (w *worker) fetch(p *Page, req fetch.Request) (string, error) {
 		w.url = withFragmentOf(res.URL, req.URL)
 	}
 	w.header = res.Header
+	if err != nil {
+		return "", refusedWorker{err}
+	}
+	if (w.module || !strings.HasPrefix(req.URL, "blob:")) && !isScriptType(res.Header) {
+		return "", refusedWorker{fmt.Errorf("its type is %q", fetch.ContentType(res.Header))}
+	}
 	return string(res.Body), nil
 }
 
@@ -321,6 +350,10 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 		if !w.watched(t, sub) {
 			return nil
 		}
+	}
+	if w.failed {
+		w.each(func(p *Page, id int) { p.post(func() { p.workerFailed(id) }) })
+		return nil
 	}
 	if w.sw != nil {
 		w.swHub.mu.Lock()

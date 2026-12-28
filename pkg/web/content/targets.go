@@ -28,6 +28,9 @@ type Watcher struct {
 	// Named, if set, is told that the address of the frame t is known, once after Came.
 	// Until then it has none: a client first hears of the frame, and then of its page.
 	Named func(t *Inspected)
+	// Comes, if set, is told of a worker whose script isn't there yet. Came follows when it is,
+	// also if the script is no good, or else Went.
+	Comes func(t *Inspected)
 }
 
 // Inspected is a worker, or a frame of another site.
@@ -50,6 +53,7 @@ type Inspected struct {
 	shown     bool // page is on the goroutine of the page around it
 	gone      bool
 	unnamed   bool // see Watcher.Named
+	coming    bool // see Watcher.Comes
 	asleep    bool // see rests
 	clients   []*func(stopped bool)
 	ran       bool // its script has, since it last began
@@ -177,7 +181,7 @@ func (t *Inspected) Describe() (address, title string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	switch {
-	case t.unnamed:
+	case t.unnamed || t.coming:
 		return "", ""
 	case t.kind == "service_worker":
 		return t.url, "Service Worker " + t.url
@@ -280,7 +284,7 @@ func (t *Inspected) begins(ctx context.Context, p *Page) {
 		t.mu.Unlock()
 		return
 	}
-	t.page, t.url, t.wake = p, p.Address(), t.nudge
+	t.page, t.url, t.wake, t.coming = p, p.Address(), t.nudge, false
 	was, l := t.asleep, t.clients
 	t.asleep = false
 	t.mu.Unlock()
@@ -379,12 +383,23 @@ type targets struct {
 
 type watch struct {
 	*Watcher
-	fits func(*Inspected) bool
-	has  map[*Inspected]bool
+	fits  func(*Inspected) bool
+	has   map[*Inspected]bool
+	hears map[*Inspected]bool // that it knows by Comes
 }
 
 func (r *targets) offer(w *watch, t *Inspected, hold bool) {
 	if w.has[t] || w.fits != nil && !w.fits(t) || t.sleeps() {
+		return
+	}
+	t.mu.Lock()
+	coming := t.coming
+	t.mu.Unlock()
+	if coming {
+		if w.Comes != nil && !w.hears[t] {
+			w.hears[t] = true
+			w.Comes(t)
+		}
 		return
 	}
 	hold = hold && w.Wait
@@ -418,7 +433,7 @@ func (r *targets) add(t *Inspected, hold bool) {
 	}
 	if known {
 		for _, w := range r.by {
-			if t.kind == "service_worker" { // it runs again
+			if t.kind == "service_worker" || t.kind == "worker" { // it runs, or runs again
 				r.offer(w, t, hold)
 			} else if w.has[t] {
 				w.Changed(t)
@@ -456,8 +471,9 @@ func (r *targets) remove(t *Inspected) {
 	defer r.mu.Unlock()
 	r.list = slices.DeleteFunc(r.list, func(o *Inspected) bool { return o == t })
 	for _, w := range r.by {
-		if w.has[t] {
+		if w.has[t] || w.hears[t] {
 			delete(w.has, t)
+			delete(w.hears, t)
 			w.Went(t)
 		}
 	}
@@ -465,7 +481,7 @@ func (r *targets) remove(t *Inspected) {
 
 // watch tells w of all there are, and of those to come until stop.
 func (r *targets) watch(to *Watcher, fits func(*Inspected) bool) (w *watch, stop func()) {
-	w = &watch{Watcher: to, fits: fits, has: map[*Inspected]bool{}}
+	w = &watch{Watcher: to, fits: fits, has: map[*Inspected]bool{}, hears: map[*Inspected]bool{}}
 	r.mu.Lock()
 	r.by = append(r.by, w)
 	r.mu.Unlock()
@@ -480,6 +496,7 @@ func (r *targets) watch(to *Watcher, fits func(*Inspected) bool) (w *watch, stop
 			t.mu.Unlock()
 		}
 		clear(w.has)
+		clear(w.hears)
 	}
 }
 
@@ -554,8 +571,30 @@ func (p *Page) WatchTargets(w *Watcher) (stop func()) {
 	}
 }
 
+// comes makes the target of w, a worker of a page, whose script is on its way.
+func (w *worker) comes(sub *Page) *Inspected {
+	in := sub.boss.targets
+	if w.shared || in == nil {
+		return nil
+	}
+	t := newInspected(newTargetID(), "worker", in)
+	t.name, t.frame, t.coming = w.name, sub.FrameID(), true
+	in.add(t, false)
+	return t
+}
+
+// watched reports whether any developer tools want to know what comes.
+func (r *targets) watched() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.by) > 0
+}
+
 // inspected makes the target of w, which runs in sub.
 func (w *worker) inspected(sub *Page) *Inspected {
+	if w.target != nil {
+		return w.target
+	}
 	kind, in := "worker", sub.boss.targets
 	switch {
 	case w.audio != nil:
