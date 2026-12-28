@@ -3644,6 +3644,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if ref := p.chosenReferrer(u, a); ref != "" {
 			reqHeader.Set("Referer", ref)
 		}
+		policy := p.chosenPolicy(a)
 		creds := "same-origin"
 		if len(a) > 7 && a[7] != nil {
 			creds = strings.ToLower(strings.TrimSpace(fmt.Sprint(a[7])))
@@ -3747,7 +3748,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		_, mixed := p.securedAs(u, dest, func(err error) string {
 			if asked = fetch.NewID(); err != nil {
 				p.fetcher.TellRefused(p.withTop(p.ctxOrBG()), fetch.Request{ID: asked, By: by, Method: method, URL: resolvedURL, Header: reqHeader, Body: bodyBytes,
-					Credentials: creds, InitiatorOrigin: initiatorOrigin, Mode: fetchMode, Dest: "empty", Shown: shown, XHR: xhr, Priority: priority}, "mixed-content")
+					Credentials: creds, InitiatorOrigin: initiatorOrigin, Mode: fetchMode, Dest: "empty", Shown: shown, XHR: xhr, Policy: policy, Priority: priority}, "mixed-content")
 			}
 			return asked
 		})
@@ -3784,6 +3785,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				Shown:           shown,
 				XHR:             xhr,
 				Reading:         ans.reads,
+				Policy:          policy,
 				Priority:        priority,
 				OnHead:          func(r *fetch.Response) { streamed = true; ans.head(r) },
 				OnBody:          func(b []byte) error { return ans.body(fetchCtx, b) },

@@ -1,0 +1,91 @@
+== pretty print
+pretty true
+var small = function(a, b) {
+    if (a) {
+        return b ? {
+            x: a,
+            y: [1, 2, 3]
+        } : null
+    }
+    for (var i = 0; i < 3; i++)
+        a += i;
+    return a
+}
+  , deep = {
+    one: {
+        two: function() {
+            return small(1, 2)
+        }
+    }
+};
+function mini(q) {
+    var r = small(q, 1);
+    return r
+}
+
+pretty true
+var small = function(a, b) {
+    if (a) {
+        return b ? {
+            x: a,
+            y: [1, 2, 3]
+        } : null
+    }
+    for (var i = 0; i < 3; i++)
+        a += i;
+    return a
+}
+  , deep = {
+    one: {
+        two: function() {
+            return small(1, 2)
+        }
+    }
+};
+function mini(q) {
+    var r = small(q, 1);
+    return r
+}
+
+{"lineNumber":0,"columnNumber":44}
+{"lineNumber":7,"columnNumber":4}
+99 1 - - - - - -
+pretty false 185
+p {
+    color: red;
+    margin: 0
+}
+
+#p.big {
+    font-size: 20px
+}
+
+== edit and save
+dirty true
+>app.js*
+7
+dirty false
+>app.jsChanges weren’t saved to file system. To save, set up your Workspace.
+7
+function add(a, b) {
+  const sum = a + b;
+  total += sum;
+  return sum;
+}
+dirty false
+7
+rgb(1, 2, 3)
+dirty true
+dirty false
+rgb(1, 2, 3)
+page can be edited true true
+== snippets
+Script snippet #1
+>Script snippet #1
+info log from a snippet @Script%20snippet%20%231:1:8
+info result  @Script%20snippet%20%231:0:0
+Named one snippet:///Named%20one
+>Named one
+info result  @Script%20snippet%20%231:0:0
+error log Uncaught TypeError: needle failed @Named%20one:5:2
+left undefined 

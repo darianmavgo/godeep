@@ -60,6 +60,8 @@ type Nodes struct {
 	// OnAttributes are told of an element that the client knows whose attributes have
 	// changed: CSS tells of its style attribute then.
 	OnAttributes []func(*dom.Node)
+	// OnRan are called when a script that the client had run has ended, before it hears so.
+	OnRan []func()
 }
 
 // adopted are the styleSheetIds of the sheets that scripts gave to root.

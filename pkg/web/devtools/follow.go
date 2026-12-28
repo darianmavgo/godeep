@@ -330,6 +330,9 @@ func (t *Nodes) attrs(b *bound) {
 // Ran tells the client of what a script has changed that it had run, before it gets the
 // outcome.
 func (t *Nodes) Ran() {
+	for _, fn := range t.OnRan {
+		fn()
+	}
 	if !t.on || t.editing || t.inside {
 		return
 	}

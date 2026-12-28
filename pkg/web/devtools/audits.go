@@ -28,10 +28,13 @@ type audits struct {
 
 	looked   map[*content.Page]*lookedAt
 	elements map[*content.Page]*seenElements
+	interest map[*dom.Node]string // what lookAtInterest has seen: "told", or the attributes it went by
+	late     bool                 // what there is now is told of at the next change
 }
 
 func newAudits(s *Session) Part {
 	a := &audits{s: s}
+	s.Nodes().OnRan = append(s.Nodes().OnRan, a.lookAgain)
 	return Part{
 		Commands: Commands{
 			"enable":           func(*Call) (any, error) { a.enable(); return nil, nil },
@@ -64,8 +67,9 @@ func (a *audits) leave() {
 
 func (a *audits) enable() {
 	if !a.on {
-		a.on = true
+		a.on, a.late = true, true
 		a.watch(true)
+		a.late = false
 	}
 }
 

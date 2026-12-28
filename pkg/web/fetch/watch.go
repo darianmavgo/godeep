@@ -195,6 +195,7 @@ type Sent struct {
 	Wire      bool
 	Body      []byte
 	From      string     // who asked, a Referrer
+	Policy    string     // Request.Policy
 	By        *Initiator // nil: it isn't known
 	Priority  string     // Request.Priority
 	At        time.Time  // when it was asked for
@@ -609,7 +610,7 @@ func (t *watched) step(method, address string, h http.Header) *Sent {
 		apart = err != nil || !SameSite(t.top, u)
 	}
 	return &Sent{ID: t.id, Refused: t.refused, Document: t.document, Page: page, Apart: apart, Frame: t.frame, Kind: t.kind(), Method: method, URL: address, Header: h, Body: t.r.Body,
-		From: t.r.Referrer, By: t.r.By, Priority: t.r.Priority, At: clock.Now(), Gesture: t.kind() == "document" && !t.r.Unasked, asked: t.r}
+		From: t.r.Referrer, Policy: t.r.Policy, By: t.r.By, Priority: t.r.Priority, At: clock.Now(), Gesture: t.kind() == "document" && !t.r.Unasked, asked: t.r}
 }
 
 // before is told that the other site is asked for permission to send r, with the header h.

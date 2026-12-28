@@ -1,6 +1,7 @@
 package devtools
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"io"
@@ -628,7 +629,7 @@ func (h *paused) told(r *fetch.Held) map[string]any {
 	}
 	request := map[string]any{
 		"url": addressOf(r.URL), "method": r.Method, "headers": header,
-		"initialPriority": priorityName(r.Urgency), "referrerPolicy": "strict-origin-when-cross-origin",
+		"initialPriority": priorityName(r.Urgency), "referrerPolicy": cmp.Or(r.Policy, "strict-origin-when-cross-origin"),
 	}
 	if f := r.URL.EscapedFragment(); f != "" {
 		request["urlFragment"] = "#" + f

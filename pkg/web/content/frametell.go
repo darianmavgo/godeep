@@ -272,6 +272,7 @@ func (p *Page) framesBegin() {
 	for _, n := range l {
 		if p.framedIn(n); !isFrame(n) {
 			p.tellBlank(n)
+			p.showBlank(n)
 		}
 	}
 }
@@ -288,6 +289,14 @@ func (p *Page) tellBlank(n *dom.Node) {
 	}
 	p.tellLife(n, "DOMContentLoaded", "load")
 	p.frameStops(n, loader)
+}
+
+// showBlank gives the iframe n, which goes nowhere, its page while the developer tools look at
+// the engines of the frames. Otherwise a script that needs it does (blankFrame).
+func (p *Page) showBlank(n *dom.Node) {
+	if p.frames[n] == nil && p.isWatched() && !isFrame(n) && p.framed[n] != nil && p.blankFrame(n) {
+		p.frames[n].page.engineCame()
+	}
 }
 
 // tellWithin tells that p has another address without another document. asked is the
