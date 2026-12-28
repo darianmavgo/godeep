@@ -639,6 +639,7 @@
       if (type === "wheel" || type === "mousewheel") _int.__wheelHeard?.(self);
       if (type === "click" || type === "mousedown" || type === "mouseup") _int.__mouseHeard?.(self);
       if (type === "beforeunload" && self === g) _int.__leaveHeard?.();
+      if (self === g && type.startsWith("device")) _int.__tiltHeard?.(type);
       if (type === "slotchange") _int.__wantSlots();
       if (o.signal) o.signal.addEventListener("abort", () => self.removeEventListener(type, cb, { capture }));
     }
@@ -652,7 +653,7 @@
       const list = map.get(String(type));
       if (!list) return;
       const i = list.findIndex((l) => l.cb === cb && l.capture === capture);
-      if (i >= 0) { list[i].removed = true; list.splice(i, 1); if (type === "wheel" || type === "mousewheel") _int.__wheelHeard?.(self); }
+      if (i >= 0) { list[i].removed = true; list.splice(i, 1); if (self === g && String(type).startsWith("device")) _int.__tiltUnheard?.(String(type)); if (type === "wheel" || type === "mousewheel") _int.__wheelHeard?.(self); }
     }
     dispatchEvent(ev) {
       const self = this ?? g;
