@@ -21,13 +21,13 @@ type cacheStorage struct{ s *Session }
 
 func newCacheStorage(s *Session) Part {
 	t := &cacheStorage{s}
-	return Part{Commands: Commands{
+	return Part{Commands: s.inBuckets(Commands{
 		"requestCacheNames":     t.names,
 		"requestEntries":        t.entries,
 		"requestCachedResponse": t.body,
 		"deleteCache":           t.deleteCache,
 		"deleteEntry":           t.deleteEntry,
-	}}
+	})}
 }
 
 type cacheHeader struct {
@@ -64,12 +64,9 @@ func (t *cacheStorage) pageOfKey(key string) (*content.Page, error) {
 
 func (t *cacheStorage) names(c *Call) (any, error) {
 	var in struct {
-		SecurityOrigin *string `json:"securityOrigin"`
-		StorageKey     *string `json:"storageKey"`
-		StorageBucket  *struct {
-			StorageKey string  `json:"storageKey"`
-			Name       *string `json:"name,omitempty"`
-		} `json:"storageBucket"`
+		SecurityOrigin *string   `json:"securityOrigin"`
+		StorageKey     *string   `json:"storageKey"`
+		StorageBucket  *bucketOf `json:"storageBucket"`
 	}
 	if err := c.Bind(&in); err != nil {
 		return nil, err
@@ -105,11 +102,15 @@ func (t *cacheStorage) names(c *Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	of := key + "|"
 	if in.StorageBucket != nil && in.StorageBucket.Name != nil {
-		return nil, errors.New("Couldn't retrieve bucket") // there are none with a name
+		if err := t.s.enterBucket(p, *in.StorageBucket.Name); err != nil {
+			return nil, err
+		}
+		of += *in.StorageBucket.Name + "|"
 	}
 	for _, name := range p.CacheNames() {
-		m := map[string]any{"cacheId": key + "|" + name, "securityOrigin": origin, "storageKey": key, "cacheName": name}
+		m := map[string]any{"cacheId": of + name, "securityOrigin": origin, "storageKey": key, "cacheName": name}
 		if in.StorageBucket != nil {
 			m["storageBucket"] = in.StorageBucket
 		}
@@ -132,7 +133,7 @@ func (t *cacheStorage) cache(id string) (*content.Page, string, error) {
 	}
 	p, err := t.pageOfKey(l[0])
 	if err == nil && len(l) == 3 {
-		err = errors.New("Couldn't retrieve bucket")
+		err = t.s.enterBucket(p, l[1])
 	}
 	return p, l[len(l)-1], err
 }

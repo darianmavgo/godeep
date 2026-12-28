@@ -333,6 +333,9 @@ func (w *Tab) toFragment(target string) bool {
 // forgetOthers leaves only the entry that is shown in the history, and reports whether
 // that can be done.
 func (w *Tab) forgetOthers() bool {
+	if len(w.history) == 1 && w.before != nil && len(w.before.history) == 0 {
+		return true // the first page of a tab is still to come, and there are no others
+	}
 	if w.before != nil || !w.showsAt() || w.web.page == nil {
 		return false
 	}

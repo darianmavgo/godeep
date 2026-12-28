@@ -42,8 +42,10 @@ func newStorage(s *Session) Part {
 		"clearDataForOrigin":     t.clear,
 		"clearDataForStorageKey": t.clear,
 
-		"setStorageBucketTracking":         t.buckets,
-		"deleteStorageBucket":              t.deleteBucket,
+		"setStorageBucketTracking": t.buckets,
+		"deleteStorageBucket":      t.deleteBucket,
+		// Gomium deletes no data of sites that only lead elsewhere, so there are none.
+		"runBounceTrackingMitigations":     func(*Call) (any, error) { return fields{"deletedSites": []string{}}, nil },
 		"trackIndexedDBForOrigin":          t.track(trackDatabases, true),
 		"trackIndexedDBForStorageKey":      t.track(trackDatabases, true),
 		"untrackIndexedDBForOrigin":        t.track(trackDatabases, false),
@@ -53,7 +55,7 @@ func newStorage(s *Session) Part {
 		"untrackCacheStorageForOrigin":     t.track(trackCaches, false),
 		"untrackCacheStorageForStorageKey": t.track(trackCaches, false),
 	}, Page: func(p *content.Page) {
-		if t.stop != nil { // else nothing is wanted yet
+		if t.stop != nil && p != nil { // else nothing is wanted yet, or the next page is on its way
 			t.watch(p)
 		}
 	}, Close: func() {
@@ -198,13 +200,25 @@ func (t *storage) key(c *Call) (any, error) {
 		return nil, err
 	}
 	if in.FrameID == nil {
-		return nil, invalid("Target is not a supported worker type for storage inspection.")
+		if w := t.s.worker(); w == nil || t.s.page == nil || w.Kind() == "worklet" {
+			return nil, invalid("Target is not a supported worker type for storage inspection.")
+		}
+		key := t.s.page.StorageKey()
+		if key == "" {
+			return nil, &Error{Code: serverError, Message: "Target corresponds to an opaque origin and its storage key cannot be serialized"}
+		}
+		return map[string]any{"storageKey": key}, nil
 	}
-	p := t.s.siteOf(*in.FrameID)
-	if p == nil {
+	if t.s.page == nil || t.s.worker() != nil {
+		return nil, invalid("Frame host not found")
+	}
+	key, ok := t.s.page.FrameSite(*in.FrameID)
+	if !ok && *in.FrameID == t.s.FrameID() {
+		key, ok = t.s.page.StorageKey(), true
+	}
+	if !ok {
 		return nil, invalid("Frame tree node for given frame not found")
 	}
-	key := p.StorageKey()
 	if key == "" {
 		return nil, &Error{Code: serverError, Message: "Frame corresponds to an opaque origin and its storage key cannot be serialized"}
 	}
@@ -261,16 +275,25 @@ func (t *storage) buckets(c *Call) (any, error) {
 		t.watch(t.s.page)
 	}
 	id := t.s.page.SiteBucket(key)
-	if t.want(trackBuckets, key, in.Enable) && id != 0 {
-		t.made(key, id)
+	if t.want(trackBuckets, key, in.Enable) {
+		if id != 0 {
+			t.made(key, content.BucketInfo{ID: id})
+		}
+		for _, b := range t.s.page.SiteBuckets(key) {
+			t.made(key, b)
+		}
 	}
 	return nil, nil
 }
 
-// made tells of a bucket. Each site has the default one only, which has no name.
-func (t *storage) made(key string, id int) {
+// made tells of a bucket. The one that each site has is without a name.
+func (t *storage) made(key string, b content.BucketInfo) {
+	of := map[string]any{"storageKey": key}
+	if b.Name != "" {
+		of["name"] = b.Name
+	}
 	t.s.Event("Storage.storageBucketCreatedOrUpdated", map[string]any{"bucketInfo": map[string]any{
-		"bucket": map[string]any{"storageKey": key}, "id": strconv.Itoa(id), "expiration": 0, "quota": 0, "persistent": false, "durability": "relaxed",
+		"bucket": of, "id": strconv.Itoa(b.ID), "expiration": b.Expires / 1000, "quota": b.Quota, "persistent": b.Persisted, "durability": "relaxed",
 	}})
 }
 
@@ -284,17 +307,24 @@ func (t *storage) deleteBucket(c *Call) (any, error) {
 	if err := c.Bind(&in); err != nil {
 		return nil, err
 	}
+	if t.s.page == nil {
+		return nil, &Error{Code: internalError, Message: "Internal error"}
+	}
+	if !isKey(in.Bucket.StorageKey) {
+		return nil, invalid("Unable to deserialize storage key")
+	}
 	if in.Bucket.Name == nil {
 		return nil, invalid("Can't delete the default bucket.")
 	}
-	return nil, nil // there are no others
+	t.s.page.DropBucket(in.Bucket.StorageKey, *in.Bucket.Name)
+	return nil, nil
 }
 
 // changed comes from any goroutine.
 func (t *storage) changed(c content.SiteChange) {
 	kind := trackDatabases
 	switch c.What {
-	case content.SiteBucketMade:
+	case content.SiteBucketMade, content.SiteBucketGone:
 		kind = trackBuckets
 	case content.SiteCacheList, content.SiteCacheEntries:
 		kind = trackCaches
@@ -308,7 +338,9 @@ func (t *storage) changed(c content.SiteChange) {
 	of := map[string]any{"origin": content.OriginOf(c.Key), "storageKey": c.Key, "bucketId": strconv.Itoa(c.Bucket)}
 	switch c.What {
 	case content.SiteBucketMade:
-		t.made(c.Key, c.Bucket)
+		t.made(c.Key, c.Info)
+	case content.SiteBucketGone:
+		t.s.Event("Storage.storageBucketDeleted", map[string]any{"bucketId": strconv.Itoa(c.Bucket)})
 	case content.SiteDatabaseList:
 		t.s.Event("Storage.indexedDBListUpdated", of)
 	case content.SiteDatabaseStore:

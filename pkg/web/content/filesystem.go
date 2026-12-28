@@ -19,7 +19,7 @@ import (
 //
 // A path is the names from the root on, with "/" between them; the root is "".
 // What webkitRequestFileSystem gives (49_filesystem.js) is apart from that, in
-// "/temporary" and "/persistent".
+// "/temporary" and "/persistent", and the files of a bucket in "/bucket:name".
 
 const (
 	maxSiteFiles = 1 << 30   // of a site, where the size of the disk isn't known
@@ -452,7 +452,7 @@ func (p *Page) filesCall(a []any) (any, error) {
 				out = append(out, []any{path.Base(p), f.dir})
 			}
 		}
-		slices.SortFunc(out, func(a, b []any) int { return strings.Compare(a[0].(string), b[0].(string)) })
+		slices.SortFunc(out, func(a, b []any) int { return strings.Compare(b[0].(string), a[0].(string)) }) // the last first, as Chromium has it (display_stack_ in obfuscated_file_util.cc)
 		return jsonOf(out), nil
 	case "id": // path, directory
 		f, err := s.at(at, yes(2))

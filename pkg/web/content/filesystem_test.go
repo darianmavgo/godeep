@@ -28,7 +28,7 @@ func TestSiteFiles(t *testing.T) {
 		const same = structuredClone(file);
 		out.push(await same.isSameEntry(file), typeof FileSystemSyncAccessHandle);
 		return out.join(" ");`, http.NotFound)
-	if want := "NoModificationAllowedError hello Xor text/plain notes,a.txt b.txt:file notes:directory NotFoundError TypeError true undefined"; got != want {
+	if want := "NoModificationAllowedError hello Xor text/plain notes,a.txt notes:directory b.txt:file NotFoundError TypeError true undefined"; got != want {
 		t.Errorf("the page got %q, want %q", got, want)
 	}
 }

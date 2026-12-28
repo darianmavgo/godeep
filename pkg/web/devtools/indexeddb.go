@@ -30,7 +30,7 @@ func newIndexedDB(s *Session) Part {
 		}
 		return nil, nil
 	}
-	return Part{Commands: Commands{
+	return Part{Commands: s.inBuckets(Commands{
 		"enable":                   nothing,
 		"disable":                  forget,
 		"requestDatabaseNames":     d.names,
@@ -40,19 +40,47 @@ func newIndexedDB(s *Session) Part {
 		"deleteDatabase":           d.delete,
 		"clearObjectStore":         d.clear,
 		"deleteObjectStoreEntries": d.deleteEntries,
-	}}
+	})}
 }
 
 // shownEntries is the group that the objects of entries are in.
 const shownEntries = "indexeddb"
 
+// bucketOf is Storage.StorageBucket.
+type bucketOf struct {
+	StorageKey string  `json:"storageKey"`
+	Name       *string `json:"name,omitempty"`
+}
+
+// inBuckets has the commands end what enterBucket has begun.
+func (s *Session) inBuckets(l Commands) Commands {
+	for name, do := range l {
+		l[name] = func(c *Call) (any, error) {
+			defer func() {
+				if s.inBucket != nil {
+					s.inBucket.LeaveBucket()
+					s.inBucket = nil
+				}
+			}()
+			return do(c)
+		}
+	}
+	return l
+}
+
+// enterBucket has the rest of the command work with a bucket of p's site.
+func (s *Session) enterBucket(p *content.Page, name string) error {
+	if !p.EnterBucket(name) {
+		return errors.New("Couldn't retrieve bucket")
+	}
+	s.inBucket = p
+	return nil
+}
+
 type databaseCall struct {
-	SecurityOrigin *string `json:"securityOrigin"`
-	StorageKey     *string `json:"storageKey"`
-	StorageBucket  *struct {
-		StorageKey string  `json:"storageKey"`
-		Name       *string `json:"name"`
-	} `json:"storageBucket"`
+	SecurityOrigin  *string        `json:"securityOrigin"`
+	StorageKey      *string        `json:"storageKey"`
+	StorageBucket   *bucketOf      `json:"storageBucket"`
 	DatabaseName    string         `json:"databaseName"`
 	ObjectStoreName string         `json:"objectStoreName"`
 	KeyRange        *shownKeyRange `json:"keyRange"`
@@ -64,15 +92,15 @@ func (d *indexedDB) at(c *Call) (*databaseCall, *content.Page, error) {
 	if err := c.Bind(in); err != nil {
 		return nil, nil, err
 	}
-	p, err := d.s.pageWith(in.SecurityOrigin, in.StorageKey, in.StorageBucket != nil, func() (string, bool) { return in.StorageBucket.StorageKey, in.StorageBucket.Name != nil })
+	p, err := d.s.pageWith(in.SecurityOrigin, in.StorageKey, in.StorageBucket)
 	return in, p, err
 }
 
 // pageWith finds the page with an origin, a storage key or a bucket, of which there must
 // be exactly one.
-func (s *Session) pageWith(origin, key *string, inBucket bool, bucket func() (key string, named bool)) (*content.Page, error) {
+func (s *Session) pageWith(origin, key *string, bucket *bucketOf) (*content.Page, error) {
 	n := 0
-	for _, has := range []bool{origin != nil, key != nil, inBucket} {
+	for _, has := range []bool{origin != nil, key != nil, bucket != nil} {
 		if has {
 			n++
 		}
@@ -80,19 +108,16 @@ func (s *Session) pageWith(origin, key *string, inBucket bool, bucket func() (ke
 	if n != 1 {
 		return nil, invalid("At least and at most one of security_origin, storage_key, and storage_bucket must be specified.")
 	}
-	named := false
-	if inBucket {
-		var k string
-		k, named = bucket()
-		key = &k
+	if bucket != nil {
+		key = &bucket.StorageKey
 	}
 	if s.page != nil {
 		for _, p := range s.page.Tree() {
 			if p.StorageKey() == "" || key != nil && p.StorageKey() != *key || key == nil && content.OriginOf(p.StorageKey()) != *origin {
 				continue
 			}
-			if named {
-				return nil, errors.New("Couldn't retrieve bucket") // there are none with a name
+			if bucket != nil && bucket.Name != nil {
+				return p, s.enterBucket(p, *bucket.Name)
 			}
 			return p, nil
 		}

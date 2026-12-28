@@ -282,6 +282,50 @@ type preload struct {
 	ready chan struct{} // closed with to
 	to    *answer
 	once  sync.Once
+
+	watch fetch.Watch // of the request, if the document's own is listened to
+	mu    sync.Mutex
+	steps []any
+	tell  func(step any) // tells the tools with the worker, once that runs
+}
+
+// heard passes a step of the request on to the tools that are with the worker.
+func (l *preload) heard(step any) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.tell == nil {
+		l.steps = append(l.steps, step)
+		return
+	}
+	l.tell(step)
+}
+
+// isOf says which event of w the preload is for.
+func (l *preload) isOf(w *worker, id int) {
+	w.mu.Lock()
+	t := w.target
+	w.mu.Unlock()
+	if t == nil {
+		return
+	}
+	ctx, name := fetch.WithWatch(context.Background(), &t.watch), fmt.Sprintf("preload-%d", id)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.tell = func(step any) {
+		if _, ok := step.(*fetch.Came); ok {
+			return // Chromium doesn't tell of these
+		}
+		if s, ok := step.(*fetch.Sent); ok {
+			c := *s
+			c.Kind, c.By, c.Document, c.Frame, c.Page = "navigationpreload", &fetch.Initiator{Type: "preload"}, "", "", c.URL
+			step = &c
+		}
+		fetch.Tell(ctx, named(step, name))
+	}
+	for _, s := range l.steps {
+		l.tell(s)
+	}
+	l.steps = nil
 }
 
 func (l *preload) cancel() {
@@ -293,7 +337,12 @@ func (l *preload) cancel() {
 // preload makes the request req, with header. It goes on until it is cancelled.
 func (p *Page) preload(ctx context.Context, h *swHub, req fetch.Request, header string) *preload {
 	l := &preload{ready: make(chan struct{})}
-	ctx, l.stop = context.WithCancel(fetch.WithWatch(context.WithoutCancel(p.withTop(ctx)), nil)) // the page's request is the one that the worker gets
+	var watch *fetch.Watch // the page's request is the one that the worker gets
+	if fetch.Heard(ctx) {
+		watch = &l.watch
+		watch.Listen(l.heard)
+	}
+	ctx, l.stop = context.WithCancel(fetch.WithWatch(context.WithoutCancel(p.withTop(ctx)), watch))
 	waits := func() *answer {
 		select {
 		case <-l.ready:
@@ -351,6 +400,7 @@ func (w *worker) preloads(id int, l *preload) {
 	if l == nil || id == 0 {
 		return
 	}
+	l.isOf(w, id)
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.ended {
