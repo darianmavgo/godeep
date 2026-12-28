@@ -75,7 +75,7 @@ func NewSource(text string, origin Origin, in []Around, scope *dom.Node) *Source
 		k.Up = nil
 	}
 	s.Rules = top.Rules
-	var base Rule
+	base := Rule{ruleText: &ruleText{}}
 	for i := len(in) - 1; i >= 0; i-- {
 		base = base.within(in[i].Media, in[i].Layer)
 	}
@@ -105,6 +105,10 @@ func walkRules(l []*SourceRule, fn func(*SourceRule)) {
 
 // within is r in a media query and a layer, where they aren't "".
 func (r Rule) within(media, layer string) Rule {
+	if media == "" && layer == "" {
+		return r
+	}
+	r = r.own()
 	if layer != "" {
 		if r.Layer != "" {
 			layer += "." + r.Layer
@@ -124,6 +128,7 @@ func (r Rule) within(media, layer string) Rule {
 // it and p the rule.
 func (r *SourceRule) settle(in Rule, p *parents) {
 	head := strings.TrimSpace(stripComments(r.Head.Of(r.Sheet.Text)))
+	in = in.own()
 	in.Origin = r.Sheet.Origin
 	switch r.Kind {
 	case "style":
@@ -210,6 +215,7 @@ func (r *SourceRule) settle(in Rule, p *parents) {
 
 func (r *SourceRule) take(in Rule, p *parents, of int) {
 	for i, sel := range p.sels {
+		in = in.own()
 		in.Sel, in.Spec = sel, p.spec[i]
 		r.sels = append(r.sels, sourceSel{in, of})
 	}

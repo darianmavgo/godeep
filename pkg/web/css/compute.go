@@ -697,7 +697,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 				inline = Quirky(inline, true)
 			}
 			decls, rest := parseRule(inline, &ord)
-			if own := (&Rule{Decls: decls, Rest: rest, Origin: OriginAuthor, Spec: [3]int{0xffff, 0, 0}, place: unlayered}); own.hasSeldom() {
+			if own := (&Rule{ruleText: &ruleText{Decls: decls, Rest: rest, Spec: [3]int{0xffff, 0, 0}}, Origin: OriginAuthor, place: unlayered}); own.hasSeldom() {
 				st.seldom = append(st.seldom, own)
 			}
 			for i := range decls {

@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1522 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1523 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1554,6 +1554,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | counter styles | 2026-12-24 03:52 |  |  | All 62 counter styles of Chromium and @counter-style: Hebrew, Georgian, Chinese and so on; 27 styles with 21 numbers each confirmed against Chromium 149 on a PC. CSSCounterStyleRule for scripts is left |
 | cssRules leaves out unknown selectors | 2026-12-24 12:31 |  |  | rules whose pseudo-classes or pseudo-elements Chromium 162 doesn't know aren't in cssRules and can't be inserted, and :before is listed as ::before (KnownRule). The names come from Chromium's css_selector.cc; they weren't compared with a running Chromium 162 yet, which gave no answer while the PC was busy |
 | custom properties that need others | 2026-12-23 07:09 |  |  | var() in a custom property is resolved where it is declared, and one that needs itself is dropped so the fallback applies: Wikipedia's icons have their full size. Compared with Chrome on Windows; not seen on the Mac yet |
+| each list of rules points to what they say | 2026-12-27 21:28 | n/a |  | Every component's list copied each rule whole, 408 bytes; now 56, with the rest shared by all lists of the sheet. With all panels of the developer tools opened, the lists hold about 26 MB; before this and the shared @scope sheets it was 236, one run each. |
 | each page has a styling state of its own | 2026-12-24 16:52 | n/a |  | Styling no longer has one viewport and one lock for all pages (css.Screen is the page's). Beside a tab whose layout never rests, the shown tab's counter goes on 52 times a second as alone, before 4 to 5 (TestLayoutBesideAnotherTab, Windows). Not tried natively or with the race detector. |
 | fill and stroke of svg shapes | 2026-12-23 07:09 |  |  | Rules, attributes and inheritance decide the paint of svg shapes, so YouTube's verified badge is grey and its heart red. Compared with Chrome on Windows; not seen on the Mac yet |
 | font units | 2026-12-24 03:25 | n/a |  | ch, ex, cap, ic, lh and rlh are measured from the page's font, and styles follow when a web font arrives. Same widths as Chrome to half a pixel in a test. Not tested on Parallels or the Mac. |
