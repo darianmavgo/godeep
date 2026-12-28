@@ -16,6 +16,12 @@ func (b *Box) HitTest(x, y float64, v View) *dom.Node {
 		return nil
 	}
 	n := b.hit(x, y, b.Shift(0, Endless, v), v)
+	if v.Generated && n != nil && n.Tag == "" && n.Parent != nil && strings.HasPrefix(n.Parent.Tag, "::") {
+		n = n.Parent // the text in it
+	}
+	if v.Generated && n != nil && strings.HasPrefix(n.Tag, "::") {
+		return n
+	}
 	for n != nil && n.Parent != nil && (n.Type == dom.TypeElement && (n.Tag == "" || strings.HasPrefix(n.Tag, "::"))) {
 		n = n.Parent // what CSS makes isn't an element
 	}

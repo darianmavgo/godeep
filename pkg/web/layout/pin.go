@@ -15,6 +15,10 @@ type View struct {
 	Scale  float64 // the pixels of a unit, if what is contained is to start at a whole one
 	All    bool    // HitTest finds what lets the mouse through too
 
+	// Generated has HitTest give the node of a pseudo-element, whose Tag is as "::before",
+	// and not the element that has it.
+	Generated bool
+
 	// Part finds what of the drawing n, which is w by h, is at a point of it, nil
 	// if there is nothing. HitTest asks it.
 	Part func(n *dom.Node, x, y, w, h float64) *dom.Node

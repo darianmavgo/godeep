@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf16"
@@ -249,7 +250,7 @@ func (in *input) mouseAs(c *Call, pointer string) (any, error) {
 	return in.act(c, held, func(p *content.Page, focused *dom.Node) (res content.ClickResult) {
 		p.Happens(happened)
 		defer p.Happens(time.Time{})
-		if s := p.DeviceScale(); in.overlay(a.Type, a.Button, a.X/s, a.Y/s, held) {
+		if s := p.DeviceScale(); in.others(func(o *Overlay) bool { return o.takes(a.Type, a.Button, a.X/s, a.Y/s, held) }) {
 			return res
 		}
 		x, y := pointOnPage(p, a.X, a.Y)
@@ -292,13 +293,24 @@ func (in *input) mouseAs(c *Call, pointer string) (any, error) {
 	})
 }
 
-// overlay gives what is drawn over the page the mouse before the page, and reports whether
-// it took it.
-func (in *input) overlay(typ, button string, x, y float64, held content.Held) bool {
-	o := in.s.Overlay()
-	if o == nil || !o.Shows() {
-		return false
+// others gives what the clients draw over the page to fn, until it returns true. All of them
+// hear of the input of any, as of a person's: one that has the person choose an element may
+// not be the one that moves the mouse.
+func (in *input) others(fn func(*Overlay) bool) bool {
+	l := []*Session{in.s.Shown()}
+	if h := in.s.shared.Load(); h != nil {
+		l = append(l, h.sessions...)
 	}
+	for i, s := range l {
+		if o := s.overlay; o != nil && o.Shows() && !slices.Contains(l[:i], s) && fn(o) {
+			return true
+		}
+	}
+	return false
+}
+
+// takes gives o the mouse before the page, and reports whether o took it.
+func (o *Overlay) takes(typ, button string, x, y float64, held content.Held) bool {
 	switch {
 	case typ == "mouseMoved":
 		return o.MouseMove(x, y, held)
@@ -401,8 +413,8 @@ func (in *input) key(c *Call) (any, error) {
 	if text == "\r" || text == "\n" {
 		name, text = "Enter", "\r"
 	}
-	if o := in.s.Overlay(); name == "Escape" && (a.Type == "keyDown" || a.Type == "rawKeyDown") && o != nil && o.Shows() {
-		o.Escape()
+	if name == "Escape" && (a.Type == "keyDown" || a.Type == "rawKeyDown") {
+		in.others(func(o *Overlay) bool { o.Escape(); return false })
 	}
 	held := heldOf(a.Modifiers)
 	ev := content.KeyInputEvent{Shift: held.Shift, Word: held.Ctrl, Again: a.AutoRepeat, Held: held, Down: true, Client: client}
@@ -427,9 +439,6 @@ func (in *input) key(c *Call) (any, error) {
 	return in.act(c, held, func(p *content.Page, focused *dom.Node) content.ClickResult {
 		if p.Dragging() {
 			return content.ClickResult{} // the page hears of no input then, and only the person gives up a drag this way
-		}
-		if name == "Escape" && a.Type != "keyUp" {
-			in.s.Overlay().Escape()
 		}
 		p.Happens(timeOf(a.Timestamp))
 		defer p.Happens(time.Time{})
