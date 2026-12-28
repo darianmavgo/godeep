@@ -292,6 +292,7 @@ type Page struct {
 	cameWell          bool        // the document is the answer 200 to a GET
 	live              atomic.Bool // it has had what a page with no-store isn't kept with
 	left              bool        // the page has been told of pagehide
+	askedLeave        bool        // and before that of beforeunload
 	URLDirty          bool
 	history           *History // of the tab
 	steps             []HistoryStep
