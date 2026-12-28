@@ -1,0 +1,466 @@
+=== Runtime.evaluate {"expression":"document.activeElement.blur(); document.querySelector('#menu').focus(); log.length = 0"}
+{
+ "result": {
+  "result": {
+   "description": "0",
+   "type": "number",
+   "value": 0
+  }
+ }
+}
+=== Input.dispatchKeyEvent {"type":"rawKeyDown","key":"ArrowDown","code":"ArrowDown","windowsVirtualKeyCode":40,"text":""}
+{
+ "result": {}
+}
+=== Input.dispatchKeyEvent {"type":"keyUp","key":"ArrowDown","code":"ArrowDown","windowsVirtualKeyCode":40}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression":"log.splice(0).join(', ')"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "keydown ArrowDown, input Two, change Two, keyup ArrowDown"
+  }
+ }
+}
+=== Input.dispatchKeyEvent {"type":"rawKeyDown","key":"End","code":"End","windowsVirtualKeyCode":35,"text":""}
+{
+ "result": {}
+}
+=== Input.dispatchKeyEvent {"type":"keyUp","key":"End","code":"End","windowsVirtualKeyCode":35}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression":"log.splice(0).join(', ')"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "keydown End, input Three, change Three, keyup End"
+  }
+ }
+}
+=== Input.dispatchKeyEvent {"type":"rawKeyDown","key":"ArrowUp","code":"ArrowUp","windowsVirtualKeyCode":38,"text":""}
+{
+ "result": {}
+}
+=== Input.dispatchKeyEvent {"type":"keyUp","key":"ArrowUp","code":"ArrowUp","windowsVirtualKeyCode":38}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression":"log.splice(0).join(', ')"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "keydown ArrowUp, input Two, change Two, keyup ArrowUp"
+  }
+ }
+}
+=== Input.dispatchKeyEvent {"type":"rawKeyDown","key":"Home","code":"Home","windowsVirtualKeyCode":36,"text":""}
+{
+ "result": {}
+}
+=== Input.dispatchKeyEvent {"type":"keyUp","key":"Home","code":"Home","windowsVirtualKeyCode":36}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression":"log.splice(0).join(', ')"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "keydown Home, input One, change One, keyup Home"
+  }
+ }
+}
+=== Input.dispatchKeyEvent {"type":"rawKeyDown","key":"Backspace","code":"Backspace","windowsVirtualKeyCode":8,"text":""}
+{
+ "result": {}
+}
+=== Input.dispatchKeyEvent {"type":"keyUp","key":"Backspace","code":"Backspace","windowsVirtualKeyCode":8}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression":"log.splice(0).join(', ')"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "keydown Backspace, keyup Backspace"
+  }
+ }
+}
+=== Runtime.evaluate {"expression":"document.activeElement.blur(); document.querySelector('#list').focus(); log.length = 0"}
+{
+ "result": {
+  "result": {
+   "description": "0",
+   "type": "number",
+   "value": 0
+  }
+ }
+}
+=== Input.dispatchKeyEvent {"type":"rawKeyDown","key":"ArrowDown","code":"ArrowDown","windowsVirtualKeyCode":40,"text":""}
+{
+ "result": {}
+}
+=== Input.dispatchKeyEvent {"type":"keyUp","key":"ArrowDown","code":"ArrowDown","windowsVirtualKeyCode":40}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression":"log.splice(0).join(', ')"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "keydown ArrowDown, input One, change One, keyup ArrowDown"
+  }
+ }
+}
+=== Input.dispatchKeyEvent {"type":"rawKeyDown","key":"End","code":"End","windowsVirtualKeyCode":35,"text":""}
+{
+ "result": {}
+}
+=== Input.dispatchKeyEvent {"type":"keyUp","key":"End","code":"End","windowsVirtualKeyCode":35}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression":"log.splice(0).join(', ')"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "keydown End, input Three, change Three, keyup End"
+  }
+ }
+}
+=== Input.dispatchKeyEvent {"type":"rawKeyDown","key":"ArrowUp","code":"ArrowUp","windowsVirtualKeyCode":38,"text":""}
+{
+ "result": {}
+}
+=== Input.dispatchKeyEvent {"type":"keyUp","key":"ArrowUp","code":"ArrowUp","windowsVirtualKeyCode":38}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression":"log.splice(0).join(', ')"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "keydown ArrowUp, input Two, change Two, keyup ArrowUp"
+  }
+ }
+}
+=== Input.dispatchKeyEvent {"type":"rawKeyDown","key":"Home","code":"Home","windowsVirtualKeyCode":36,"text":""}
+{
+ "result": {}
+}
+=== Input.dispatchKeyEvent {"type":"keyUp","key":"Home","code":"Home","windowsVirtualKeyCode":36}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression":"log.splice(0).join(', ')"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "keydown Home, input One, change One, keyup Home"
+  }
+ }
+}
+=== Input.dispatchKeyEvent {"type":"rawKeyDown","key":"Backspace","code":"Backspace","windowsVirtualKeyCode":8,"text":""}
+{
+ "result": {}
+}
+=== Input.dispatchKeyEvent {"type":"keyUp","key":"Backspace","code":"Backspace","windowsVirtualKeyCode":8}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression":"log.splice(0).join(', ')"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "keydown Backspace, keyup Backspace"
+  }
+ }
+}
+=== Runtime.evaluate {"expression":"document.activeElement.blur(); document.querySelector('#slide').focus(); log.length = 0"}
+{
+ "result": {
+  "result": {
+   "description": "0",
+   "type": "number",
+   "value": 0
+  }
+ }
+}
+=== Input.dispatchKeyEvent {"type":"rawKeyDown","key":"ArrowDown","code":"ArrowDown","windowsVirtualKeyCode":40,"text":""}
+{
+ "result": {}
+}
+=== Input.dispatchKeyEvent {"type":"keyUp","key":"ArrowDown","code":"ArrowDown","windowsVirtualKeyCode":40}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression":"log.splice(0).join(', ')"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "keydown ArrowDown, input 4, change 4, keyup ArrowDown"
+  }
+ }
+}
+=== Input.dispatchKeyEvent {"type":"rawKeyDown","key":"End","code":"End","windowsVirtualKeyCode":35,"text":""}
+{
+ "result": {}
+}
+=== Input.dispatchKeyEvent {"type":"keyUp","key":"End","code":"End","windowsVirtualKeyCode":35}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression":"log.splice(0).join(', ')"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "keydown End, input 10, change 10, keyup End"
+  }
+ }
+}
+=== Input.dispatchKeyEvent {"type":"rawKeyDown","key":"ArrowUp","code":"ArrowUp","windowsVirtualKeyCode":38,"text":""}
+{
+ "result": {}
+}
+=== Input.dispatchKeyEvent {"type":"keyUp","key":"ArrowUp","code":"ArrowUp","windowsVirtualKeyCode":38}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression":"log.splice(0).join(', ')"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "keydown ArrowUp, keyup ArrowUp"
+  }
+ }
+}
+=== Input.dispatchKeyEvent {"type":"rawKeyDown","key":"Home","code":"Home","windowsVirtualKeyCode":36,"text":""}
+{
+ "result": {}
+}
+=== Input.dispatchKeyEvent {"type":"keyUp","key":"Home","code":"Home","windowsVirtualKeyCode":36}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression":"log.splice(0).join(', ')"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "keydown Home, input 0, change 0, keyup Home"
+  }
+ }
+}
+=== Input.dispatchKeyEvent {"type":"rawKeyDown","key":"Backspace","code":"Backspace","windowsVirtualKeyCode":8,"text":""}
+{
+ "result": {}
+}
+=== Input.dispatchKeyEvent {"type":"keyUp","key":"Backspace","code":"Backspace","windowsVirtualKeyCode":8}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression":"log.splice(0).join(', ')"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "keydown Backspace, keyup Backspace"
+  }
+ }
+}
+=== Runtime.evaluate {"expression":"document.activeElement.blur(); document.querySelector('#off').focus(); log.length = 0"}
+{
+ "result": {
+  "result": {
+   "description": "0",
+   "type": "number",
+   "value": 0
+  }
+ }
+}
+=== Input.dispatchKeyEvent {"type":"rawKeyDown","key":"ArrowDown","code":"ArrowDown","windowsVirtualKeyCode":40,"text":""}
+{
+ "result": {}
+}
+=== Input.dispatchKeyEvent {"type":"keyUp","key":"ArrowDown","code":"ArrowDown","windowsVirtualKeyCode":40}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression":"log.splice(0).join(', ')"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "keydown ArrowDown, keyup ArrowDown"
+  }
+ }
+}
+=== Input.dispatchKeyEvent {"type":"rawKeyDown","key":"End","code":"End","windowsVirtualKeyCode":35,"text":""}
+{
+ "result": {}
+}
+=== Input.dispatchKeyEvent {"type":"keyUp","key":"End","code":"End","windowsVirtualKeyCode":35}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression":"log.splice(0).join(', ')"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "keydown End, keyup End"
+  }
+ }
+}
+=== Input.dispatchKeyEvent {"type":"rawKeyDown","key":"ArrowUp","code":"ArrowUp","windowsVirtualKeyCode":38,"text":""}
+{
+ "result": {}
+}
+=== Input.dispatchKeyEvent {"type":"keyUp","key":"ArrowUp","code":"ArrowUp","windowsVirtualKeyCode":38}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression":"log.splice(0).join(', ')"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "keydown ArrowUp, keyup ArrowUp"
+  }
+ }
+}
+=== Input.dispatchKeyEvent {"type":"rawKeyDown","key":"Home","code":"Home","windowsVirtualKeyCode":36,"text":""}
+{
+ "result": {}
+}
+=== Input.dispatchKeyEvent {"type":"keyUp","key":"Home","code":"Home","windowsVirtualKeyCode":36}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression":"log.splice(0).join(', ')"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "keydown Home, keyup Home"
+  }
+ }
+}
+=== Input.dispatchKeyEvent {"type":"rawKeyDown","key":"Backspace","code":"Backspace","windowsVirtualKeyCode":8,"text":""}
+{
+ "result": {}
+}
+=== Input.dispatchKeyEvent {"type":"keyUp","key":"Backspace","code":"Backspace","windowsVirtualKeyCode":8}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression":"log.splice(0).join(', ')"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "keydown Backspace, keyup Backspace"
+  }
+ }
+}
+=== Input.dispatchMouseEvent {"type":"mousePressed","x":60,"y":215,"button":"left","buttons":1,"clickCount":1}
+{
+ "result": {}
+}
+=== Input.dispatchMouseEvent {"type":"mouseReleased","x":60,"y":215,"button":"left","clickCount":1}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression":"log.length = 0"}
+{
+ "result": {
+  "result": {
+   "description": "0",
+   "type": "number",
+   "value": 0
+  }
+ }
+}
+=== Input.dispatchKeyEvent {"type":"rawKeyDown","key":"Home","code":"Home","windowsVirtualKeyCode":36,"text":""}
+{
+ "result": {}
+}
+=== Input.dispatchKeyEvent {"type":"keyUp","key":"Home","code":"Home","windowsVirtualKeyCode":36}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression":"log.splice(0).join(', ')"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "keydown Home, input 0, change 0, keyup Home"
+  }
+ }
+}
+=== Input.dispatchKeyEvent {"type":"rawKeyDown","key":"ArrowRight","code":"ArrowRight","windowsVirtualKeyCode":39,"text":""}
+{
+ "result": {}
+}
+=== Input.dispatchKeyEvent {"type":"keyUp","key":"ArrowRight","code":"ArrowRight","windowsVirtualKeyCode":39}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression":"log.splice(0).join(', ')"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "keydown ArrowRight, input 1, change 1, keyup ArrowRight"
+  }
+ }
+}
+=== Input.dispatchKeyEvent {"type":"keyDown","key":"t","code":"t","windowsVirtualKeyCode":84,"text":"t"}
+{
+ "result": {}
+}
+=== Input.dispatchKeyEvent {"type":"keyUp","key":"t","code":"t","windowsVirtualKeyCode":84}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression":"log.splice(0).join(', ')"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "keydown t, keypress t, keyup t"
+  }
+ }
+}
+=== Input.dispatchKeyEvent {"type":"rawKeyDown","key":"PageUp","code":"PageUp","windowsVirtualKeyCode":33,"text":""}
+{
+ "result": {}
+}
+=== Input.dispatchKeyEvent {"type":"keyUp","key":"PageUp","code":"PageUp","windowsVirtualKeyCode":33}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression":"log.splice(0).join(', ')"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "keydown PageUp, input 2, change 2, keyup PageUp"
+  }
+ }
+}

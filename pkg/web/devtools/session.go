@@ -536,6 +536,12 @@ func (s *Session) show(p *content.Page) {
 	}
 	if p != nil {
 		s.letGo(math.MaxInt64)
+		s.queueMu.Lock()
+		waits := len(s.queue) > 0
+		s.queueMu.Unlock()
+		if waits { // it came too late for the page before
+			s.serve()
+		}
 	}
 }
 

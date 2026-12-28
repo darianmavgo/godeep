@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf16"
@@ -343,6 +344,9 @@ var byCode = map[int]string{8: "Backspace", 9: "Tab", 13: "Enter", 16: "Shift", 
 // does by itself, by what KeyInputEvent.Key calls them. The clipboard is the window's.
 var editing = map[string]string{"selectall": "SelectAll", "undo": "Undo", "redo": "Redo", "ctrl+a": "SelectAll", "ctrl+z": "Undo", "ctrl+y": "Redo"}
 
+// chooses are the keys with a name that a drop-down or a slider takes.
+var chooses = []string{"ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "PageDown", "PageUp", "Home", "End", "Enter"}
+
 func (in *input) key(c *Call) (any, error) {
 	var a struct {
 		Type           string
@@ -449,7 +453,7 @@ func (in *input) key(c *Call) (any, error) {
 		case text == "" || (held.Ctrl || held.Alt || held.Meta) && name != "Enter": // a key that types nothing
 			return p.Shortcut(focused, ev)
 		}
-		if typing {
+		if typing || p.TakesArrows(focused) && (ev.Text != "" || slices.Contains(chooses, name)) {
 			return p.KeyInput(focused, ev)
 		}
 		return p.KeyDown(focused, ev)

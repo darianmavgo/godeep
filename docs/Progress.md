@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1582 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1583 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1742,6 +1742,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Protocol: open points of Chromium's tests | 2026-12-28 00:04 |  |  | DOM.getContainerForNode with scroll state, anchors and writing modes, issues for interestfor with popovers, requests of type Ping with their referrer policy, objects of a closed client, contexts of empty frames, the parts of closed menus in the accessibility tree: the same as Chromium 162. Left, as they change pages with the tools closed: shadow roots in document.write, shadowrootreferencetarget, frames blocked as mixed content, focus in nested dialogs. |
 | Recorder | 2026-12-27 07:22 | n/a |  | Records and replays a local page (clicks, typing, a checkbox, a click in a frame, a second page) with exactly the steps, selectors and page events of Chromium 162. All sessions of a tab go to a loading page together, Page.resetNavigationHistory works. Not compared yet: double clicks, select boxes, windows that a page opens, touch, throttled and slow replays, exports. |
 | Recorder: export recording | 2026-12-27 13:59 | n/a | n/a | Export recording asks for a place and writes the file; before, nothing was written. All five formats are the same line by line as Chromium 162's (but for the window's size and the time in the title). Serves Save image as too, which isn't tested by itself; not run natively |
+| Recorder: forms, menus, links and keys | 2026-12-28 03:46 | n/a | n/a | Four flows recorded, exported in five formats and replayed are the same as in Chromium 162 (TestRecorderUse). Keys of a client move sliders and drop-downs. A command that comes while the tab changes its page is answered by the next one, and the tools don't lose the page when its load comes at the wrong moment (180 replays on a busy PC, no test of its own). Not run on Parallels or the Mac. |
 | Recorder: replay while a page is still to be shown | 2026-12-27 13:52 | n/a | n/a | Page.resetNavigationHistory answers at once for a window whose first page is still loading, as in Chromium 162; a replay stopped there now and then. With a committed page and a new one on its way it waits instead of pruning at once |
 | Recorder: taps and slow replay | 2026-12-27 14:12 | n/a | n/a | Taps with Force touch are recorded line by line as in Chromium 162, and the replay gives the page the same events; slow replay waits half a second for each step, as there. Not compared: a real touch screen, the two slowest speeds; not run natively |
 | Recorder: windows that a page opens | 2026-12-27 09:10 | n/a |  | The tools hear of the other tabs and connect to them. Double clicks, right clicks, keys, select boxes, shadow trees and clicks in opened windows are recorded and replayed with the steps and page events of Chromium 162. Tabs of other Gomium windows aren't told of. |

@@ -1,0 +1,1144 @@
+== steps
+setViewport {"deviceScaleFactor":1,"isMobile":false,"hasTouch":false,"isLandscape":false}
+navigate {"url":"http://HOST/keys"}
+    then {"type":"navigation","url":"http://HOST/keys","title":"Keys"}
+keyDown {"key":"k"}
+keyUp {"key":"k"}
+change {"value":"abc"}
+    aria/Find
+    #search
+    xpath///*[@id="search"]
+    pierce/#search
+keyDown {"key":"a"}
+keyUp {"key":"a"}
+change {"value":"New"}
+    aria/Find
+    #search
+    xpath///*[@id="search"]
+    pierce/#search
+keyDown {"key":"Tab"}
+keyUp {"key":"Tab"}
+keyDown {"key":"End"}
+keyUp {"key":"End"}
+change {"value":"before"}
+    #other
+    xpath///*[@id="other"]
+    pierce/#other
+    text/before
+keyDown {"key":"Tab"}
+keyUp {"key":"Tab"}
+change {"value":"Text"}
+    aria/Text
+    #edit
+    xpath///*[@id="edit"]
+    pierce/#edit
+keyDown {"key":"Tab"}
+keyUp {"key":"Tab"}
+keyDown {"key":" "}
+keyUp {"key":" "}
+keyDown {"key":"Enter"}
+keyUp {"key":"Enter"}
+keyDown {"key":"Tab"}
+keyUp {"key":"Tab"}
+keyDown {"key":"ArrowDown"}
+keyUp {"key":"ArrowDown"}
+keyDown {"key":"Tab"}
+keyUp {"key":"Tab"}
+keyDown {"key":"Escape"}
+keyUp {"key":"Escape"}
+== did
+keydown Press
+OneTwoAfter
+li k ctrl
+focusin search
+keyup search k ctrl
+keydown search a
+input search a
+keyup search a
+keydown search b
+input search ab
+keyup search b
+keydown search c
+input search abc
+keyup search c
+keydown search a ctrl
+keyup search a ctrl
+keydown search N
+input search N
+keyup search N
+keydown search e
+input search Ne
+keyup search e
+keydown search w
+input search New
+keyup search w
+keydown search Tab
+change search New
+focusin other
+keyup other Tab
+keydown other End
+keyup other End
+keydown other 1
+input other before1
+keyup other 1
+keydown other Backspace
+input other before
+keyup other Backspace
+keydown other Tab
+focusin edit
+keyup edit Tab
+keydown edit T
+input edit T
+keyup edit T
+keydown edit e
+input edit Te
+keyup edit e
+keydown edit x
+input edit Tex
+keyup edit x
+keydown edit t
+input edit Text
+keyup edit t
+keydown edit Tab
+focusin press
+keyup press Tab
+keydown press
+keyup press
+click press
+keydown press Enter
+click press
+keyup press Enter
+keydown press Tab
+focusin list
+keyup list Tab
+keydown list ArrowDown
+keyup list ArrowDown
+keydown list Tab shift
+focusin press
+keyup press Tab shift
+keydown press Escape
+keyup press Escape
+
+== exports
+-- JSON Recording.json [1,3,9,12,11,23,5,28,5,33,19,52,5,57,5,62,19,81,5,86,5,91,5,96,5,101,19,120,5,125,5,130,19,149,5,154,5,159,5,164,5,169,5,174,5,179,5,184,5,189,5,194,5,199,5,204,5,209,5,214,5]
+{
+  "title": "Recording",
+  "steps": [
+    {
+      "type": "setViewport",
+      "deviceScaleFactor": 1,
+      "isMobile": false,
+      "hasTouch": false,
+      "isLandscape": false
+    },
+    {
+      "type": "navigate",
+      "url": "http://HOST/keys",
+      "assertedEvents": [
+        {
+          "type": "navigation",
+          "url": "http://HOST/keys",
+          "title": "Keys"
+        }
+      ]
+    },
+    {
+      "type": "keyDown",
+      "target": "main",
+      "key": "k"
+    },
+    {
+      "type": "keyUp",
+      "key": "k",
+      "target": "main"
+    },
+    {
+      "type": "change",
+      "value": "abc",
+      "selectors": [
+        [
+          "aria/Find"
+        ],
+        [
+          "#search"
+        ],
+        [
+          "xpath///*[@id=\"search\"]"
+        ],
+        [
+          "pierce/#search"
+        ]
+      ],
+      "target": "main"
+    },
+    {
+      "type": "keyDown",
+      "target": "main",
+      "key": "a"
+    },
+    {
+      "type": "keyUp",
+      "key": "a",
+      "target": "main"
+    },
+    {
+      "type": "change",
+      "value": "New",
+      "selectors": [
+        [
+          "aria/Find"
+        ],
+        [
+          "#search"
+        ],
+        [
+          "xpath///*[@id=\"search\"]"
+        ],
+        [
+          "pierce/#search"
+        ]
+      ],
+      "target": "main"
+    },
+    {
+      "type": "keyDown",
+      "target": "main",
+      "key": "Tab"
+    },
+    {
+      "type": "keyUp",
+      "key": "Tab",
+      "target": "main"
+    },
+    {
+      "type": "keyDown",
+      "target": "main",
+      "key": "End"
+    },
+    {
+      "type": "keyUp",
+      "key": "End",
+      "target": "main"
+    },
+    {
+      "type": "change",
+      "value": "before",
+      "selectors": [
+        [
+          "#other"
+        ],
+        [
+          "xpath///*[@id=\"other\"]"
+        ],
+        [
+          "pierce/#other"
+        ],
+        [
+          "text/before"
+        ]
+      ],
+      "target": "main"
+    },
+    {
+      "type": "keyDown",
+      "target": "main",
+      "key": "Tab"
+    },
+    {
+      "type": "keyUp",
+      "key": "Tab",
+      "target": "main"
+    },
+    {
+      "type": "change",
+      "value": "Text",
+      "selectors": [
+        [
+          "aria/Text"
+        ],
+        [
+          "#edit"
+        ],
+        [
+          "xpath///*[@id=\"edit\"]"
+        ],
+        [
+          "pierce/#edit"
+        ]
+      ],
+      "target": "main"
+    },
+    {
+      "type": "keyDown",
+      "target": "main",
+      "key": "Tab"
+    },
+    {
+      "type": "keyUp",
+      "key": "Tab",
+      "target": "main"
+    },
+    {
+      "type": "keyDown",
+      "target": "main",
+      "key": " "
+    },
+    {
+      "type": "keyUp",
+      "key": " ",
+      "target": "main"
+    },
+    {
+      "type": "keyDown",
+      "target": "main",
+      "key": "Enter"
+    },
+    {
+      "type": "keyUp",
+      "key": "Enter",
+      "target": "main"
+    },
+    {
+      "type": "keyDown",
+      "target": "main",
+      "key": "Tab"
+    },
+    {
+      "type": "keyUp",
+      "key": "Tab",
+      "target": "main"
+    },
+    {
+      "type": "keyDown",
+      "target": "main",
+      "key": "ArrowDown"
+    },
+    {
+      "type": "keyUp",
+      "key": "ArrowDown",
+      "target": "main"
+    },
+    {
+      "type": "keyDown",
+      "target": "main",
+      "key": "Tab"
+    },
+    {
+      "type": "keyUp",
+      "key": "Tab",
+      "target": "main"
+    },
+    {
+      "type": "keyDown",
+      "target": "main",
+      "key": "Escape"
+    },
+    {
+      "type": "keyUp",
+      "key": "Escape",
+      "target": "main"
+    }
+  ]
+}
+
+-- @puppeteer/replay Recording.js [1,8,9,17,11,28,5,33,5,38,19,57,5,62,5,67,19,86,5,91,5,96,5,101,5,106,19,125,5,130,5,135,19,154,5,159,5,164,5,169,5,174,5,179,5,184,5,189,5,194,5,199,5,204,5,209,5,214,5,219,5]
+import url from 'url';
+import { createRunner } from '@puppeteer/replay';
+
+export async function run(extension) {
+  const runner = await createRunner(extension);
+
+  await runner.runBeforeAllSteps();
+
+  await runner.runStep({
+    type: 'setViewport',
+    deviceScaleFactor: 1,
+    isMobile: false,
+    hasTouch: false,
+    isLandscape: false
+  });
+  await runner.runStep({
+    type: 'navigate',
+    url: 'http://HOST/keys',
+    assertedEvents: [
+      {
+        type: 'navigation',
+        url: 'http://HOST/keys',
+        title: 'Keys'
+      }
+    ]
+  });
+  await runner.runStep({
+    type: 'keyDown',
+    target: 'main',
+    key: 'k'
+  });
+  await runner.runStep({
+    type: 'keyUp',
+    key: 'k',
+    target: 'main'
+  });
+  await runner.runStep({
+    type: 'change',
+    value: 'abc',
+    selectors: [
+      [
+        'aria/Find'
+      ],
+      [
+        '#search'
+      ],
+      [
+        'xpath///*[@id="search"]'
+      ],
+      [
+        'pierce/#search'
+      ]
+    ],
+    target: 'main'
+  });
+  await runner.runStep({
+    type: 'keyDown',
+    target: 'main',
+    key: 'a'
+  });
+  await runner.runStep({
+    type: 'keyUp',
+    key: 'a',
+    target: 'main'
+  });
+  await runner.runStep({
+    type: 'change',
+    value: 'New',
+    selectors: [
+      [
+        'aria/Find'
+      ],
+      [
+        '#search'
+      ],
+      [
+        'xpath///*[@id="search"]'
+      ],
+      [
+        'pierce/#search'
+      ]
+    ],
+    target: 'main'
+  });
+  await runner.runStep({
+    type: 'keyDown',
+    target: 'main',
+    key: 'Tab'
+  });
+  await runner.runStep({
+    type: 'keyUp',
+    key: 'Tab',
+    target: 'main'
+  });
+  await runner.runStep({
+    type: 'keyDown',
+    target: 'main',
+    key: 'End'
+  });
+  await runner.runStep({
+    type: 'keyUp',
+    key: 'End',
+    target: 'main'
+  });
+  await runner.runStep({
+    type: 'change',
+    value: 'before',
+    selectors: [
+      [
+        '#other'
+      ],
+      [
+        'xpath///*[@id="other"]'
+      ],
+      [
+        'pierce/#other'
+      ],
+      [
+        'text/before'
+      ]
+    ],
+    target: 'main'
+  });
+  await runner.runStep({
+    type: 'keyDown',
+    target: 'main',
+    key: 'Tab'
+  });
+  await runner.runStep({
+    type: 'keyUp',
+    key: 'Tab',
+    target: 'main'
+  });
+  await runner.runStep({
+    type: 'change',
+    value: 'Text',
+    selectors: [
+      [
+        'aria/Text'
+      ],
+      [
+        '#edit'
+      ],
+      [
+        'xpath///*[@id="edit"]'
+      ],
+      [
+        'pierce/#edit'
+      ]
+    ],
+    target: 'main'
+  });
+  await runner.runStep({
+    type: 'keyDown',
+    target: 'main',
+    key: 'Tab'
+  });
+  await runner.runStep({
+    type: 'keyUp',
+    key: 'Tab',
+    target: 'main'
+  });
+  await runner.runStep({
+    type: 'keyDown',
+    target: 'main',
+    key: ' '
+  });
+  await runner.runStep({
+    type: 'keyUp',
+    key: ' ',
+    target: 'main'
+  });
+  await runner.runStep({
+    type: 'keyDown',
+    target: 'main',
+    key: 'Enter'
+  });
+  await runner.runStep({
+    type: 'keyUp',
+    key: 'Enter',
+    target: 'main'
+  });
+  await runner.runStep({
+    type: 'keyDown',
+    target: 'main',
+    key: 'Tab'
+  });
+  await runner.runStep({
+    type: 'keyUp',
+    key: 'Tab',
+    target: 'main'
+  });
+  await runner.runStep({
+    type: 'keyDown',
+    target: 'main',
+    key: 'ArrowDown'
+  });
+  await runner.runStep({
+    type: 'keyUp',
+    key: 'ArrowDown',
+    target: 'main'
+  });
+  await runner.runStep({
+    type: 'keyDown',
+    target: 'main',
+    key: 'Tab'
+  });
+  await runner.runStep({
+    type: 'keyUp',
+    key: 'Tab',
+    target: 'main'
+  });
+  await runner.runStep({
+    type: 'keyDown',
+    target: 'main',
+    key: 'Escape'
+  });
+  await runner.runStep({
+    type: 'keyUp',
+    key: 'Escape',
+    target: 'main'
+  });
+
+  await runner.runAfterAllSteps();
+}
+
+if (process && import.meta.url === url.pathToFileURL(process.argv[1]).href) {
+  run()
+}
+
+-- Puppeteer Recording.js [1,7,7,14,4,18,4,22,4,26,11,37,4,41,4,45,11,56,4,60,4,64,4,68,4,72,11,83,4,87,4,91,11,102,4,106,4,110,4,114,4,118,4,122,4,126,4,130,4,134,4,138,4,142,4,146,4,150,4,154,4]
+import { Locator, launch } from 'puppeteer'; // v25.0.0 or later
+
+const browser = await launch();
+const page = await browser.newPage();
+const timeout = 5000;
+page.setDefaultTimeout(timeout);
+
+{
+  const targetPage = page;
+  await targetPage.setViewport({
+  })
+}
+{
+  const targetPage = page;
+  await targetPage.goto('http://HOST/keys');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('k');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('k');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Find)'),
+    targetPage.locator('#search'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"search\\"])'),
+    targetPage.locator(':scope >>> #search')
+  ])
+    .setTimeout(timeout)
+    .fill('abc');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('a');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('a');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Find)'),
+    targetPage.locator('#search'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"search\\"])'),
+    targetPage.locator(':scope >>> #search')
+  ])
+    .setTimeout(timeout)
+    .fill('New');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('Tab');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('Tab');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('End');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('End');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('#other'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"other\\"])'),
+    targetPage.locator(':scope >>> #other'),
+    targetPage.locator('::-p-text(before)')
+  ])
+    .setTimeout(timeout)
+    .fill('before');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('Tab');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('Tab');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Text)'),
+    targetPage.locator('#edit'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"edit\\"])'),
+    targetPage.locator(':scope >>> #edit')
+  ])
+    .setTimeout(timeout)
+    .fill('Text');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('Tab');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('Tab');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down(' ');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up(' ');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('Enter');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('Enter');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('Tab');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('Tab');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('ArrowDown');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('ArrowDown');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('Tab');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('Tab');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('Escape');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('Escape');
+}
+
+await browser.close();
+
+
+-- Puppeteer (for Firefox) Recording.js [1,7,7,14,4,18,4,22,4,26,11,37,4,41,4,45,11,56,4,60,4,64,4,68,4,72,11,83,4,87,4,91,11,102,4,106,4,110,4,114,4,118,4,122,4,126,4,130,4,134,4,138,4,142,4,146,4,150,4,154,4]
+import { Locator, launch } from 'puppeteer'; // v25.0.0 or later
+
+const browser = await launch({browser: 'firefox'});
+const page = await browser.newPage();
+const timeout = 5000;
+page.setDefaultTimeout(timeout);
+
+{
+  const targetPage = page;
+  await targetPage.setViewport({
+  })
+}
+{
+  const targetPage = page;
+  await targetPage.goto('http://HOST/keys');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('k');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('k');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Find)'),
+    targetPage.locator('#search'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"search\\"])'),
+    targetPage.locator(':scope >>> #search')
+  ])
+    .setTimeout(timeout)
+    .fill('abc');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('a');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('a');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Find)'),
+    targetPage.locator('#search'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"search\\"])'),
+    targetPage.locator(':scope >>> #search')
+  ])
+    .setTimeout(timeout)
+    .fill('New');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('Tab');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('Tab');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('End');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('End');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('#other'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"other\\"])'),
+    targetPage.locator(':scope >>> #other'),
+    targetPage.locator('::-p-text(before)')
+  ])
+    .setTimeout(timeout)
+    .fill('before');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('Tab');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('Tab');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Text)'),
+    targetPage.locator('#edit'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"edit\\"])'),
+    targetPage.locator(':scope >>> #edit')
+  ])
+    .setTimeout(timeout)
+    .fill('Text');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('Tab');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('Tab');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down(' ');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up(' ');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('Enter');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('Enter');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('Tab');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('Tab');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('ArrowDown');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('ArrowDown');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('Tab');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('Tab');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('Escape');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('Escape');
+}
+
+await browser.close();
+
+
+-- Puppeteer (including Lighthouse analysis) Recording.js [1,16,7,23,6,29,5,34,4,38,11,49,4,53,4,57,11,68,4,72,4,76,4,80,4,84,11,95,4,99,4,103,11,114,4,118,4,122,4,126,4,130,4,134,4,138,4,142,4,146,4,150,4,154,4,158,4,162,4,166,4]
+import fs from 'fs';
+import { Locator, launch } from 'puppeteer'; // v25.0.0 or later
+
+const browser = await launch();
+const page = await browser.newPage();
+const timeout = 5000;
+page.setDefaultTimeout(timeout);
+
+const lhApi = await import('lighthouse'); // v10.0.0 or later
+const flags = {
+  screenEmulation: {
+    disabled: true
+  }
+}
+const config = lhApi.desktopConfig;
+const lhFlow = await lhApi.startFlow(page, {name: 'Recording', config, flags});
+{
+  const targetPage = page;
+  await targetPage.setViewport({
+  })
+}
+await lhFlow.startNavigation();
+{
+  const targetPage = page;
+  await targetPage.goto('http://HOST/keys');
+}
+await lhFlow.endNavigation();
+await lhFlow.startTimespan();
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('k');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('k');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Find)'),
+    targetPage.locator('#search'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"search\\"])'),
+    targetPage.locator(':scope >>> #search')
+  ])
+    .setTimeout(timeout)
+    .fill('abc');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('a');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('a');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Find)'),
+    targetPage.locator('#search'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"search\\"])'),
+    targetPage.locator(':scope >>> #search')
+  ])
+    .setTimeout(timeout)
+    .fill('New');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('Tab');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('Tab');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('End');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('End');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('#other'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"other\\"])'),
+    targetPage.locator(':scope >>> #other'),
+    targetPage.locator('::-p-text(before)')
+  ])
+    .setTimeout(timeout)
+    .fill('before');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('Tab');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('Tab');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Text)'),
+    targetPage.locator('#edit'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"edit\\"])'),
+    targetPage.locator(':scope >>> #edit')
+  ])
+    .setTimeout(timeout)
+    .fill('Text');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('Tab');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('Tab');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down(' ');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up(' ');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('Enter');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('Enter');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('Tab');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('Tab');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('ArrowDown');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('ArrowDown');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('Tab');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('Tab');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.down('Escape');
+}
+{
+  const targetPage = page;
+  await targetPage.keyboard.up('Escape');
+}
+await lhFlow.endTimespan();
+const lhFlowReport = await lhFlow.generateReport();
+fs.writeFileSync(import.meta.dirname + '/flow.report.html', lhFlowReport)
+
+await browser.close();
+
+
+== replay
+page Keys
+keydown Press
+OneTwoAfter
+li k
+keyup Press
+OneTwoAfter
+li k
+focusin search
+keydown search a
+input search a
+keyup search a
+keydown search b
+input search ab
+keyup search b
+keydown search c
+input search abc
+keyup search c
+keydown search a
+input search abca
+keyup search a
+keydown search N
+input search N
+keyup search N
+keydown search e
+input search Ne
+keyup search e
+keydown search w
+input search New
+keyup search w
+keydown search Tab
+change search New
+focusin other
+keyup other Tab
+keydown other End
+keyup other End
+keydown other Tab
+focusin edit
+keyup edit Tab
+keydown edit T
+input edit T
+keyup edit T
+keydown edit e
+input edit Te
+keyup edit e
+keydown edit x
+input edit Tex
+keyup edit x
+keydown edit t
+input edit Text
+keyup edit t
+keydown edit Tab
+focusin press
+keyup press Tab
+keydown press
+keyup press
+click press
+keydown press Enter
+click press
+keyup press Enter
+keydown press Tab
+focusin list
+keyup list Tab
+keydown list ArrowDown
+keyup list ArrowDown
+keydown list Tab
+focusin after
+keyup after Tab
+keydown after Escape
+keyup after Escape
+-- failed steps: 0
+

@@ -321,10 +321,15 @@ func (s *Session) give(fn func(*content.Page), hurries bool) {
 			h.ask(v8.AskCommands)
 		}
 	}
+	s.serve()
+}
+
+// serve has the page's goroutine do what waits.
+func (s *Session) serve() {
 	s.target.Do(func(p *content.Page) {
 		s.show(p)
 		if h := s.shared.Load(); h != nil {
-			if !h.enter() {
+			if !h.enter() { // the next page does it: show
 				return
 			}
 			defer h.exit()
