@@ -171,7 +171,11 @@ func (p *Page) showBroken() (changed bool) {
 	e.mu.Unlock()
 	for _, j := range failed {
 		for _, n := range j.nodes {
-			if n.IsPicture() && p.imageSrc(n) == j.ref && p.setBroken(n, true) {
+			if !n.IsPicture() || p.imageSrc(n) != j.ref {
+				continue
+			}
+			p.noteBroken(n) // also for scripts of the Console, on a page without any
+			if p.setBroken(n, true) {
 				changed = true
 			}
 		}
@@ -186,6 +190,14 @@ func (p *Page) setBroken(n *dom.Node, to bool) (changed bool) {
 	n.State ^= dom.Broken
 	p.boxDirty, p.frameDirty = true, true
 	return true
+}
+
+// noteBroken has scripts told that what n shows has failed.
+func (p *Page) noteBroken(n *dom.Node) {
+	if p.broken == nil {
+		p.broken = map[weak.Pointer[dom.Node]]string{}
+	}
+	p.broken[weak.Make(n)] = p.imageSrc(n)
 }
 
 // startImageEvents fires the events so far, and the others as they come.
@@ -244,10 +256,7 @@ func (p *Page) fireImageEvent(n *dom.Node, ok bool) {
 		delete(p.broken, weak.Make(n))
 	} else {
 		event = "error"
-		if p.broken == nil {
-			p.broken = map[weak.Pointer[dom.Node]]string{}
-		}
-		p.broken[weak.Make(n)] = p.imageSrc(n)
+		p.noteBroken(n)
 	}
 	_, _ = p.Runtime.Call("__dispatchEventByID", p.JSDOM.ID(n), event, false)
 }
