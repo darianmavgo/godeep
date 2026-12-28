@@ -94,6 +94,13 @@ func (n *notes) begin() {
 			at := e.Line - 1
 			entry.Line = &at
 		}
+		if t := trace(p.Runtime, e.Here, e.Led); t != nil {
+			entry.Stack = t
+			if len(t.Frames) > 0 {
+				at := t.Frames[0].Line
+				entry.URL, entry.Line = t.Frames[0].URL, &at
+			}
+		}
 		if len(e.Frames) > 0 {
 			entry.Stack = stackTrace(e.Frames)
 		}

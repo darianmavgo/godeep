@@ -1,6 +1,7 @@
 package v8
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -183,7 +184,7 @@ func (in *Inspector) Describe(ctx Ctx, v V) (subtype, text string) {
 			return "deferredmodule", in.ClassName(v)
 		}
 	case *value.JSRegExp:
-		return "regexp", "/" + d.Pattern + "/" + flagsInOrder(d.Flags)
+		return "regexp", "/" + d.Pattern + "/" + FlagsInOrder(d.Flags)
 	case *value.JSDate:
 		return "date", in.asText(ctx, "Date", v)
 	case *value.JSPromise:
@@ -220,6 +221,8 @@ func (in *Inspector) Describe(ctx Ctx, v V) (subtype, text string) {
 			return "internal#" + d.Kind, d.Text + "[" + n.ToString() + "]"
 		case "entry":
 			return "internal#entry", in.entryText(ctx, o)
+		case "wasmvalue":
+			return d.Kind, d.Text
 		}
 		return "internal#" + d.Kind, d.Text
 	}
@@ -259,7 +262,8 @@ func (in *Inspector) asText(ctx Ctx, class string, v V) string {
 	return class
 }
 
-func flagsInOrder(f string) string {
+// FlagsInOrder are those of an expression as V8 lists them.
+func FlagsInOrder(f string) string {
 	var b strings.Builder
 	for _, c := range "dgilmsuvy" {
 		if strings.ContainsRune(f, c) {
@@ -551,7 +555,7 @@ func (in *Inspector) Properties(ctx Ctx, v V, of PropertiesOf) ([]Property, erro
 					accessor, p.Writable, p.Unavailable = false, true, true
 				} else if accessor {
 					p.HasGet, p.Get, p.HasSet, p.Set = true, d.Get, true, d.Set
-					if in.OfHost(d.Get) && x.key != "__proto__" && !in.observable(o, x.key) {
+					if in.OfHost(d.Get) && !in.ofWasm(d.Get) && x.key != "__proto__" && !in.observable(o, x.key) {
 						if got, err := in.Call(ctx, d.Get, from, nil); err == nil {
 							if pr := promiseOf(got); pr != nil && pr.State == value.PromiseRejected {
 								pr.Handled = true
@@ -806,6 +810,13 @@ func (in *Inspector) Inside(ctx Ctx, v V) (l []Inner) {
 		view("Int32Array", 4)
 		add("ArrayBufferByteLength", value.FromInt64(int64(len(d.Data))))
 		text("ArrayBufferData", fmt.Sprintf("%p", d))
+	case *wasmInstance:
+		if d.live != nil {
+			in.wasmParts(d.live, func(name string, v V) { add(strings.ToUpper(name[:1])+name[1:], v) })
+		}
+	case *wasmModule:
+		add("Exports", d.exportList(in.Isolate))
+		add("Imports", d.importList(in.Isolate))
 	case *collIter:
 		add("IteratorHasMore", value.FromBool(in.hasMore(d)))
 		add("IteratorIndex", value.FromInt64(int64(in.passed(d))))
@@ -1002,13 +1013,13 @@ func (in *Inspector) scopes(all []Scope) V {
 }
 
 // LexicalNames are those of the let, const and class of scripts, which are no
-// properties of the global object, in order.
+// properties of the global object, in the order of their declarations.
 func (in *Inspector) LexicalNames() []string {
 	var l []string
 	for name := range in.cells {
 		l = append(l, name)
 	}
-	slices.Sort(l)
+	slices.SortFunc(l, func(a, b string) int { return cmp.Compare(in.cells[a].Order, in.cells[b].Order) })
 	return l
 }
 
@@ -1082,6 +1093,7 @@ func (iso *Isolate) hold(src *Script) {
 func (iso *Isolate) Scripts() (l []*Script) {
 	for _, p := range iso.sources {
 		if s := p.Value(); s != nil && !s.Internal {
+			nameWasm(s)
 			l = append(l, s)
 		}
 	}
@@ -1149,7 +1161,7 @@ func locationOf(f *value.Function) *Location {
 		at += paramsAt(text)
 	}
 	at = max(at, b.Src().Body)
-	line, col := b.Src().Line(min(at, len(b.Src().Text)))
+	line, col := b.Src().Own(min(at, len(b.Src().Text)))
 	return &Location{b.Src().ID, line - 1, col - 1}
 }
 
@@ -1164,6 +1176,10 @@ type Frame struct {
 func (iso *Isolate) framesOf(sites []callSite) (l []Frame) {
 	for i := range sites {
 		s := &sites[i]
+		if s.wasm != nil {
+			l = append(l, Frame{s.wasm.src.Wasm.Inspect().Func(s.wasm.fn), s.wasm.src, 0, s.wasm.at, iso.ours(s)})
+			continue
+		}
 		b := s.ba()
 		if b == nil || b.Src() == nil {
 			continue
@@ -1184,7 +1200,19 @@ func (iso *Isolate) PageFrames(most int) []Frame { return iso.framesOf(iso.captu
 // captureRunning is capture without the functions that wait for this job.
 func (iso *Isolate) captureRunning(most int) (l []callSite) {
 	for w := iso.walk(); w.c != nil && len(l) < most; w.up() {
-		if w.c.Fn == nil || w.c.Fn.Bytecode == nil || w.iso.hiddenFrame(w.c.Fn) {
+		if w.c.Fn == nil {
+			continue
+		}
+		if in, ok := w.iso.wasmSites(w.c); ok {
+			for i := range in {
+				if w.iso != iso {
+					in[i].of = w.iso
+				}
+			}
+			l = append(l, in[:min(len(in), most-len(l))]...)
+			continue
+		}
+		if w.c.Fn.Bytecode == nil || w.iso.hiddenFrame(w.c.Fn) {
 			continue
 		}
 		l = append(l, w.site(iso))
@@ -1215,7 +1243,7 @@ func (iso *Isolate) Fault(err error) (src *Script, line, col int, frames []Frame
 			all = t.all
 		}
 		for _, s := range all {
-			if s.fn != nil && s.fn.Bytecode != nil && !s.async && !iso.hiddenFrame(s.fn) {
+			if s.wasm != nil || s.fn != nil && s.fn.Bytecode != nil && !s.async && !iso.hiddenFrame(s.fn) {
 				sites = append(sites, s)
 			}
 		}
@@ -1254,4 +1282,20 @@ func (iso *Isolate) Context() Ctx {
 		return context.Background()
 	}
 	return iso.curCtx()
+}
+
+// IsNop reports whether v is a function that does nothing, by its code
+// (Function::Experimental_IsNopFunction).
+func (iso *Isolate) IsNop(v V) bool {
+	if v.Kind() != value.KindFunction {
+		return false
+	}
+	ba, ok := v.Fn().Bytecode.(*ignition.BytecodeArray)
+	if !ok {
+		return false
+	}
+	if ba.Compiled == nil {
+		ba.Prepare()
+	}
+	return ba.Compiled != nil && len(ba.Code) > 1 && ba.Code[0].Op == ignition.OpLdaUndefined && ba.Code[1].Op == ignition.OpReturn
 }

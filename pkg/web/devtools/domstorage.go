@@ -25,8 +25,8 @@ type storageID struct {
 
 type storageCall struct {
 	StorageID storageID `json:"storageId"`
-	Key       string    `json:"key"`
-	Value     string    `json:"value"`
+	Key       pageText  `json:"key"`
+	Value     pageText  `json:"value"`
 }
 
 func newDOMStorage(s *Session) Part {
@@ -45,8 +45,8 @@ func newDOMStorage(s *Session) Part {
 			"enable":               func(*Call) (any, error) { d.on = true; d.watch(s.page); return nil, nil },
 			"disable":              func(*Call) (any, error) { d.on = false; d.watch(nil); return nil, nil },
 			"getDOMStorageItems":   d.items,
-			"setDOMStorageItem":    change("setItem", func(in *storageCall) []string { return []string{in.Key, in.Value} }),
-			"removeDOMStorageItem": change("removeItem", func(in *storageCall) []string { return []string{in.Key} }),
+			"setDOMStorageItem":    change("setItem", func(in *storageCall) []string { return []string{string(in.Key), string(in.Value)} }),
+			"removeDOMStorageItem": change("removeItem", func(in *storageCall) []string { return []string{string(in.Key)} }),
 			"clear":                change("clear", func(*storageCall) []string { return nil }),
 		},
 		Page: func(p *content.Page) {
@@ -96,7 +96,11 @@ func (d *domStorage) items(c *Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"entries": p.Stored(in.StorageID.IsLocalStorage)}, nil
+	entries := [][2]pageText{}
+	for _, e := range p.Stored(in.StorageID.IsLocalStorage) {
+		entries = append(entries, [2]pageText{pageText(e[0]), pageText(e[1])})
+	}
+	return map[string]any{"entries": entries}, nil
 }
 
 // changed comes from any goroutine.
@@ -112,12 +116,12 @@ func (d *domStorage) changed(c content.StorageChange) {
 		event = "domStorageItemAdded"
 	}
 	if c.Name != nil {
-		of["key"] = *c.Name
+		of["key"] = pageText(*c.Name)
 	}
 	if c.New != nil {
-		of["newValue"] = *c.New
+		of["newValue"] = pageText(*c.New)
 		if c.Old != nil {
-			of["oldValue"] = *c.Old
+			of["oldValue"] = pageText(*c.Old)
 		}
 	}
 	d.s.Event("DOMStorage."+event, of)

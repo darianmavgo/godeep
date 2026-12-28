@@ -56,6 +56,24 @@ func TestPlaces(t *testing.T) {
 	is(`setTimeout(() => {}, 1)`)
 }
 
+// The three ways of a script to give a page text that its policy refuses.
+func TestPlacesOfRefusedTexts(t *testing.T) {
+	for _, s := range []string{
+		`b.setAttribute("onclick", "x = 1")`,
+		`{ const s = document.createElement("script"); s.innerText = "x = 1"; document.body.append(s) }`,
+		`{ const a = document.createElement("a"); a.href = "javascript:x = 1"; document.body.append(a); a.click() }`,
+	} {
+		o := newOwn(t, site(t, map[string]string{"/": `<!DOCTYPE html><meta http-equiv=Content-Security-Policy content="script-src 'self'"><button id=b>x</button>`})+"/")
+		got := stops(t, o)
+		o.do("DOMDebugger.setInstrumentationBreakpoint", `{"eventName":"scriptBlockedByCSP"}`)
+		o.run(s)
+		o.settle(0)
+		if want := `EventListener {"directiveText":"script-src 'self'","eventName":"instrumentation:scriptBlockedByCSP"}`; !slices.Equal(*got, []string{want}) {
+			t.Errorf("%s: %q", s, *got)
+		}
+	}
+}
+
 // A policy that forbids a text to run.
 func TestPlaceOfPolicy(t *testing.T) {
 	o := newOwn(t, site(t, map[string]string{"/": `<!DOCTYPE html><meta http-equiv=Content-Security-Policy content="script-src 'self' 'unsafe-inline'"><body><script>function f() { try { eval("1") } catch {} }</script>`})+"/")

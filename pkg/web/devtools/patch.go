@@ -141,8 +141,13 @@ func (p *patch) node(n *dom.Node, s string) (*dom.Node, error) {
 	for _, c := range in.Children[at+1:] {
 		by = append(by, p.sum(c, false))
 	}
-	if err := p.children(in, old, by); err != nil {
-		return nil, err
+	if err := p.children(in, old, by); err != nil && n.Parent == in {
+		// Then all of it is replaced, as far as that works.
+		next := after(n)
+		p.e.remove(n)
+		for _, c := range slices.Clone(frag.Children) {
+			p.e.insert(in, c, next)
+		}
 	}
 	if prev != nil {
 		return after(prev), nil

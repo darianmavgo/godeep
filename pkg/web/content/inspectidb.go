@@ -22,7 +22,7 @@ type Database struct {
 
 // DatabaseNames are those of p's site.
 func (p *Page) DatabaseNames() ([]string, error) {
-	m, err := p.idbHub().List(p.storageKey())
+	m, err := p.idbHub().List(p.placeKey())
 	if err != nil {
 		return nil, errors.New("Could not obtain database names.")
 	}
@@ -34,7 +34,7 @@ func (p *Page) DatabaseNames() ([]string, error) {
 func (p *Page) OpenDatabase(name string, then func(*Database, error)) {
 	h := p.idbHub()
 	d := &Database{p: p, started: map[int]func(){}}
-	h.Open(p.storageKey(), name, 0, p, func(event string, a ...any) {
+	h.Open(p.placeKey(), name, 0, p, func(event string, a ...any) {
 		p.post(func() { // the hub has its lock now
 			switch event {
 			case "success":
@@ -102,7 +102,7 @@ func (p *Page) Databases() *idb.Hub { return p.idbHub() }
 
 // DropDatabase deletes a database of p's site and closes it for those who have it open.
 func (p *Page) DropDatabase(name string) error {
-	if p.idbHub().ForgetOne(p.storageKey(), name) != nil {
+	if p.idbHub().ForgetOne(p.placeKey(), name) != nil {
 		return errors.New("Failed to delete database.")
 	}
 	return nil

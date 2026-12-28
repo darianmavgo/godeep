@@ -330,7 +330,7 @@ func newCompiler(enabledFeatures api.CoreFeatures, callFrameStackSizeInUint64 in
 			callRefCalls:  make([]*signature, len(types)),
 			wasmTypes:     types,
 		},
-		needSourceOffset: module.DWARFLines != nil,
+		needSourceOffset: module.DWARFLines != nil || module.Places,
 	}
 	return c, nil
 }

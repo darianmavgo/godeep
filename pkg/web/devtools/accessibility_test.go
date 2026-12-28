@@ -321,3 +321,22 @@ func difference(got, want []string) string {
 	}
 	return b.String()
 }
+
+// TestAccessibilityOfClosed asks for a node of a document that was loaded anew.
+func TestAccessibilityOfClosed(t *testing.T) {
+	o := newOwn(t, site(t, map[string]string{"/": "<!DOCTYPE html><input type=submit value=Go>"})+"/")
+	o.do("DOM.getDocument", `{"depth": 0}`)
+	ask := func() string {
+		return strings.Join(o.do("Accessibility.queryAXTree", `{"backendNodeId": 1, "accessibleName": "Go"}`), "")
+	}
+	if s := ask(); strings.Count(s, `"backendDOMNodeId"`) != 2 { // the button, and the text in it
+		t.Error(s)
+	}
+	o.do("Page.reload", "")
+	for i := 0; i < 20 && !strings.Contains(ask(), "Document is not active."); i++ {
+		o.run("0")
+	}
+	if s := ask(); !strings.Contains(s, "Document is not active.") {
+		t.Error(s)
+	}
+}

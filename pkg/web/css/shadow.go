@@ -20,6 +20,7 @@ const (
 // foreign are the rules of a tree for elements of another, and own those that
 // go through the host to a part of the tree itself (":host::part(x)").
 type foreign struct {
+	asks                     hostContext  // with context
 	host, slotted, part, own [3]ruleIndex // for the element, its ::before and ::after
 	context                  bool         // some rule asks what is around the host
 }
@@ -66,7 +67,13 @@ func (f *foreign) add(c *crule) bool {
 		return false
 	}
 	for i := range sel.Parts {
-		f.context = f.context || anyPseudo(sel.Parts[i], func(p *Pseudo) bool { return p.Name == "host-context" })
+		anyPseudo(sel.Parts[i], func(p *Pseudo) bool {
+			if p.Name == "host-context" {
+				f.context = true
+				f.asks.add(p.Args)
+			}
+			return false
+		})
 	}
 	var idx *[3]ruleIndex
 	origin := OriginInner
@@ -95,6 +102,40 @@ func (f *foreign) add(c *crule) bool {
 	return true
 }
 
+// lastOfEach is l without the blocks that come again later: all that they say is said there
+// too, and counts for more. Only the order of layers comes from the first. The tools' grids
+// have the sheets of each of their rows.
+func lastOfEach(l []*Block) []*Block {
+	type key struct {
+		text   string
+		origin Origin
+		at     *dom.Node
+	}
+	seen := make(map[key]bool, len(l))
+	keep := make([]bool, len(l))
+	left := 0
+	for i := len(l) - 1; i >= 0; i-- {
+		k := key{l[i].Text, l[i].origin, nil}
+		if o := l[i].owner; o != nil && o.Parent != nil && o.Parent.ShadowHost == nil && l[i].Implicit() {
+			k.at = o.Parent
+		}
+		if keep[i] = !seen[k] || strings.Contains(k.text, "@layer"); keep[i] {
+			left++
+		}
+		seen[k] = true
+	}
+	if left == len(l) {
+		return l
+	}
+	out := make([]*Block, 0, left)
+	for i, b := range l {
+		if keep[i] {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
 // inner returns the Styler of the shadow tree of n, and whether it is new.
 func (s *Styler) inner(n *dom.Node, rec *record) (sub *Styler, fresh bool) {
 	blocks := s.shadowSheets(n.ShadowRoot)
@@ -102,9 +143,14 @@ func (s *Styler) inner(n *dom.Node, rec *record) (sub *Styler, fresh bool) {
 	if same && slices.Equal(rec.shadowSheets, blocks) {
 		return rec.shadow, false
 	}
-	css := alike(blocks)
-	if same && rec.shadowCSS == css {
-		rec.shadowSheets = blocks
+	if same && onlyLeft(rec, blocks, n.ShadowRoot) {
+		return rec.shadow, false
+	}
+	all := blocks
+	blocks = lastOfEach(blocks)
+	css, at := alike(blocks)
+	if same && rec.shadowCSS == css && slices.Equal(rec.shadowAt, at) {
+		rec.shadowSheets, rec.shadowIn = all, scopesOf(all)
 		return rec.shadow, false
 	}
 	if rec.shadow != nil {
@@ -119,6 +165,7 @@ func (s *Styler) inner(n *dom.Node, rec *record) (sub *Styler, fresh bool) {
 	if rs == nil {
 		ua, order := uaRules()
 		rs = NewRuleSet(append(ua[:len(ua):len(ua)], joined(blocks, order)...))
+		rs.at = at
 		if len(s.ruleSets) > 256 {
 			clear(s.ruleSets)
 		}
@@ -131,14 +178,55 @@ func (s *Styler) inner(n *dom.Node, rec *record) (sub *Styler, fresh bool) {
 	sub.ruleSets, sub.Shadow, sub.outer, sub.host = s.ruleSets, s.Shadow, s, n
 	sub.rootFont, sub.remCache = s.rootFont, map[*declParsed]*remDecl{}
 	sub.units, sub.on = s.units, s.on
+	sub.places = placesOf(at, rs.at)
 	sub.evalMedia()
 	if rs.starts {
 		s.top().startsIn = true
 	}
 	s.inShadow |= rs.feat.stateUsed
-	s.context = s.context || rs.foreign.context
-	rec.shadow, rec.shadowRoot, rec.shadowSheets, rec.shadowCSS = sub, n.ShadowRoot, blocks, css
+	if s.context = s.context || rs.foreign.context; rs.foreign.context {
+		s.top().asks.merge(&rs.foreign.asks)
+	}
+	rec.shadow, rec.shadowRoot, rec.shadowSheets, rec.shadowCSS, rec.shadowAt = sub, n.ShadowRoot, all, css, at
+	rec.shadowIn = scopesOf(all)
 	return sub, true
+}
+
+// scopesOf is what each of l is for, if all its rules are for what is in one element: they
+// are in a @scope without a root.
+func scopesOf(l []*Block) []*dom.Node {
+	var in []*dom.Node
+	for i, b := range l {
+		if o := b.owner; o == nil || o.Parent == nil || o.Parent.ShadowHost != nil || !b.Implicit() || slices.ContainsFunc(b.all(), func(r Rule) bool {
+			return len(r.scopes) == 0 || !r.scopes[0].implicit || r.Layer != "" || r.prop != "" || r.try != "" || r.count != nil || r.frames != nil
+		}) {
+			continue
+		}
+		if in == nil {
+			in = make([]*dom.Node, len(l))
+		}
+		in[i] = b.owner.Parent
+	}
+	return in
+}
+
+// onlyLeft reports whether now has all the sheets of the tree under root but some that are
+// for elements that are no longer in it. So nothing there changes, and the rules may stay: a
+// grid of the tools has a sheet in each of its rows, which go one by one.
+func onlyLeft(rec *record, now []*Block, root *dom.Node) bool {
+	if rec.shadowIn == nil || len(now) >= len(rec.shadowSheets) {
+		return false
+	}
+	for i, b := range rec.shadowSheets {
+		if len(now) > 0 && now[0] == b {
+			now = now[1:]
+			continue
+		}
+		if at := rec.shadowIn[i]; at == nil || at.Root() == root {
+			return false
+		}
+	}
+	return len(now) == 0
 }
 
 // around calls fn with the Stylers of other trees that may have rules for n,
