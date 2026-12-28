@@ -103,6 +103,7 @@ type frameSource struct {
 	view                        *ownView        // of a file that Gomium shows
 	mime                        string          // of such a file
 	loader                      string          // names the load; see frameRecord
+	failed                      error           // why nothing came: what is shown is the browser's own page
 }
 
 // within is the origin that the page of src itself has. A local file has none that has a
@@ -313,6 +314,10 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, load, done func()) {
 		p.joint.push(jointStep{p, n, was, was + 1})
 	}
 	shut := p.Runtime == nil || p.frameRoom() <= 0 || !src.inherits && p.inItself(src.url) || strings.TrimSpace(src.markup) == "" && src.incoming == nil && XMLType(src.header, nil) == ""
+	if r := p.framed[n]; r != nil {
+		p.frameHere(n)
+		r.comes = !shut && !stays
+	}
 	if !stays {
 		p.frameShows(n, src, shut && !p.ownFrame(n, src))
 	}
@@ -393,6 +398,9 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, load, done func()) {
 				p.showFrame(n, f, sub)
 			} else if f.page == nil {
 				p.tellWatchers() // it shows nothing
+			}
+			if p.frames[n] == f {
+				p.frameHere(n)
 			}
 			f.early = nil
 			if f.page == nil || f.page.Runtime == nil || f.page.loaded || f.page.halted {
@@ -481,6 +489,7 @@ func (p *Page) turnOf(ctx context.Context, rt *js.Runtime, n *dom.Node, f *frame
 		}
 		do()
 		ran, p.turned = true, true
+		p.frameHere(n)
 	})
 	select {
 	case <-done:
@@ -569,7 +578,8 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		onSocket:       p.tellSocket,
 		request:        cmp.Or(src.loader, p.request),
 		frameCount:     p.frameCount,
-		Opaque:         p.opaque || sandboxed(n),
+		Opaque:         p.opaque || sandboxed(n) || src.failed != nil,
+		Failure:        src.failed,
 		files:          p.files && src.inherits,
 		insecure:       !p.secure || !src.secure(),
 		Window:         win,

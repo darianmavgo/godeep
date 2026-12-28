@@ -177,7 +177,7 @@ func (w *Tab) loadWeb(ctx, load context.Context, req fetch.Request, from content
 	}
 	ct, cd := fetch.ContentType(res.Header), res.Header.Get("Content-Disposition")
 	if in.IsFile() {
-		return nil, w.transferred(ctx, in, res, req, from, finalURL, start), 0, finalURL, nil
+		return nil, w.transferred(ctx, in, res, req, from, finalURL, "", start), 0, finalURL, nil
 	}
 	if whole && isDownloadResponse(ct, cd, res.Body) {
 		a := content.WindowAsk{URL: finalURL, From: from}

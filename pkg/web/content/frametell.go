@@ -27,6 +27,7 @@ type FrameStep struct {
 	URL    string
 	Loader string
 	Info   FrameInfo // of frameNavigated and documentOpened
+	Comes  bool      // of frameNavigated: see FrameHere
 	At     time.Time
 	Where  string // of frameRequestedNavigation: "newTab" or "newWindow", "" for the frame itself
 	Opens  *Opening
@@ -36,6 +37,10 @@ type FrameStep struct {
 // Parsed is the FrameStep's Event for the end of the document of a tab's page. The protocol has no
 // such event.
 const Parsed = "parsed"
+
+// FrameHere is another such: the scripts of the page around it can use what the frame shows
+// now, of which frameNavigated said that it comes.
+const FrameHere = "frameHere"
 
 // FrameInfo is what a frame shows.
 type FrameInfo struct {
@@ -64,6 +69,7 @@ type frameRecord struct {
 	src    string // the address that its page has got
 	first  string // names the empty document that it has until its own comes
 	ending string // the load whose event is on its way
+	comes  bool   // FrameHere is still to be told
 	info   FrameInfo
 }
 
@@ -240,7 +246,7 @@ func (p *Page) frameShows(n *dom.Node, src frameSource, failed bool) {
 	if src.inherits || blank {
 		r.info.Secure = p.secure
 	}
-	if failed {
+	if failed || src.failed != nil {
 		r.info.Failed, r.info.URL, r.info.Origin, r.info.Secure = src.url, "chrome-error://chromewebdata/", "://", false
 	}
 	far := !failed && p.isApart(n, src)
@@ -254,7 +260,15 @@ func (p *Page) frameShows(n *dom.Node, src frameSource, failed bool) {
 		r.far = false
 		p.tellFrame(FrameStep{Event: "frameAttached", Frame: r.id, Parent: p.FrameID()})
 	}
-	p.tellFrame(FrameStep{Event: "frameNavigated", Frame: r.id, Why: "Navigation", Info: p.frameInfo(n, r)})
+	p.tellFrame(FrameStep{Event: "frameNavigated", Frame: r.id, Why: "Navigation", Info: p.frameInfo(n, r), Comes: r.comes})
+}
+
+// frameHere tells that the page of the iframe n is there, or that none comes.
+func (p *Page) frameHere(n *dom.Node) {
+	if r := p.framed[n]; r != nil && r.comes {
+		r.comes = false
+		p.tellFrame(FrameStep{Event: FrameHere, Frame: r.id})
+	}
 }
 
 // frameEnds notes that a load of the iframe n is over once its event has been told, and
@@ -271,6 +285,20 @@ func (p *Page) frameEnded(n *dom.Node) {
 		r.ending = ""
 		p.frameStops(n, loader)
 	}
+}
+
+// frameStays ends a load of the iframe n that brought nothing to show: the frame stays as it
+// was. loaded lets go of what waits for the load, which has no event.
+func (p *Page) frameStays(n *dom.Node, loader string, loaded func()) {
+	p.dropped = true
+	loaded()
+	p.dropped = false
+	if r := p.framed[n]; r != nil && r.far && r.loader == loader {
+		if sub := p.FramePage(n); sub != nil {
+			sub.tellSelf("frameStoppedLoading", "", "")
+		}
+	}
+	p.frameStops(n, loader)
 }
 
 // frameStops tells that a load of the iframe n is over, unless another one has begun.
@@ -319,6 +347,7 @@ func (p *Page) FramesTold() {
 }
 
 func (p *Page) frameLeft(n *dom.Node, r *frameRecord) {
+	p.frameHere(n)
 	p.tellFrame(FrameStep{Event: "frameSubtreeWillBeDetached", Frame: r.id})
 	if sub := p.FramePage(n); sub != nil && r.far {
 		sub.apartGone(sub)

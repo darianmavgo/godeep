@@ -353,6 +353,43 @@ func (s *Session) keepsFor() {
 	s.waits = time.AfterFunc(waitsAtMost, s.resumes)
 }
 
+// awaitsFrame keeps what the client asks for now until the document of a frame is there that
+// it is about to hear of: in Chromium the one before is there until then. frameHere ends that.
+func (s *Session) awaitsFrame(frame string) {
+	s.queueMu.Lock()
+	defer s.queueMu.Unlock()
+	if w := s.coming[frame]; w != nil {
+		w.over.Stop()
+	}
+	if s.coming == nil {
+		s.coming = map[string]*frameWait{}
+	}
+	w := &frameWait{}
+	w.over = time.AfterFunc(waitsAtMost, func() { s.frameCame(frame, w) })
+	s.coming[frame] = w
+}
+
+type frameWait struct{ over *time.Timer }
+
+func (s *Session) frameHere(frame string) { s.frameCame(frame, nil) }
+
+// frameCame is frameHere, for one wait if of is not nil.
+func (s *Session) frameCame(frame string, of *frameWait) {
+	s.queueMu.Lock()
+	w := s.coming[frame]
+	if w == nil || of != nil && of != w {
+		s.queueMu.Unlock()
+		return
+	}
+	w.over.Stop()
+	delete(s.coming, frame)
+	waits := len(s.queue) > 0
+	s.queueMu.Unlock()
+	if waits {
+		s.target.Do(s.serve)
+	}
+}
+
 func (s *Session) resumes() {
 	s.queueMu.Lock()
 	if s.waits != nil {
@@ -369,7 +406,7 @@ func (s *Session) resumes() {
 // one does the first thing that waits, of those that hurry if that is set.
 func (s *Session) one(p *content.Page, hurry bool) bool {
 	s.queueMu.Lock()
-	i := slices.IndexFunc(s.queue, func(o order) bool { return o.hurries || !hurry && s.waits == nil })
+	i := slices.IndexFunc(s.queue, func(o order) bool { return o.hurries || !hurry && s.waits == nil && len(s.coming) == 0 })
 	if i < 0 {
 		s.queueMu.Unlock()
 		return false

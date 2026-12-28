@@ -87,6 +87,9 @@ func (s *Session) frame() frame {
 	}
 	i.Mime = s.page.MimeType()
 	i.Secure = s.page.Secure() && fetch.SecureContext(i.URL)
+	if s.page.Failure != nil { // the browser's own page has no address of a site
+		i.Failed, i.URL, i.Origin, i.Secure = i.URL, "chrome-error://chromewebdata/", "", false
+	}
 	f := s.frameOf(i)
 	if parent, name, ok := s.page.Seat(); ok {
 		if i, sub := s.target.(inspected); sub {
@@ -318,7 +321,11 @@ func notKeptType(why string) string {
 }
 
 func (f *followed) tell(t *content.FrameStep) {
-	if t.Event == content.FrameLife { // lifecycle.go
+	switch t.Event {
+	case content.FrameLife: // lifecycle.go
+		return
+	case content.FrameHere:
+		f.s.frameHere(t.Frame)
 		return
 	}
 	m := map[string]any{"frameId": f.s.frameID(t.Frame)}
@@ -352,6 +359,9 @@ func (f *followed) tell(t *content.FrameStep) {
 	case "navigatedWithinDocument":
 		m["url"], m["navigationType"] = t.URL, t.Why
 	case "frameNavigated":
+		if t.Comes {
+			f.s.awaitsFrame(t.Frame)
+		}
 		if f.s.begins != nil {
 			f.s.begins(t.Frame, t.Info.Loader)
 		}
