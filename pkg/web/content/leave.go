@@ -24,6 +24,7 @@ func (p *Page) AskLeave() (ask bool) {
 		return false
 	}
 	if p.Runtime != nil {
+		p.askedLeave = true
 		over := p.dialogs.during("beforeunload")
 		v, err := p.Runtime.Call("__askLeave")
 		over()
@@ -48,6 +49,9 @@ func (p *Page) Leave(kept bool) {
 		return
 	}
 	p.left = true
+	if !p.askedLeave {
+		p.Runtime.Unheard("beforeunload")
+	}
 	if p.Runtime != nil {
 		over := p.dialogs.during("pagehide")
 		_, _ = p.Runtime.Call("__pageTurns", "pagehide", kept)
@@ -61,6 +65,9 @@ func (p *Page) Leave(kept bool) {
 			_, _ = p.Runtime.Call("__setHidden", true, true)
 			over()
 		}
+	}
+	if !kept {
+		p.Runtime.Unheard("unload") // Chromium's recordings still have it
 	}
 	p.eachFrame(func(_ *dom.Node, f *Page) { f.Leave(kept) })
 }

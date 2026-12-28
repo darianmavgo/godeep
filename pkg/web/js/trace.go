@@ -74,6 +74,14 @@ func (r *Runtime) Record(on bool) {
 	}
 }
 
+// Unheard says in a recording that the page got an event which no script hears.
+func (r *Runtime) Unheard(typ string) {
+	if r != nil && !r.closed && r.Trace != nil && r.Trace.On() != nil {
+		r.traced("event", []value.Value{value.FromString(typ)})
+		r.traced("end", nil)
+	}
+}
+
 func (r *Runtime) traced(what string, a []value.Value) {
 	rec := r.Trace.On()
 	arg := func(i int) value.Value {
