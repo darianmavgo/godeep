@@ -988,7 +988,12 @@ func ColorParts(s string) (parts [4]float64, ok bool) {
 	case rgb255:
 	case labSpace, lchSpace, rgbSpaces["xyz-d50"], rgbSpaces["prophoto-rgb"]:
 		// These go to sRGB by way of Skia, whose sRGB is a little different.
-		v = each(skiaSRGB.mul(d65D50.mul(srgbXYZ.mul(sp.to(v)))), func(x float64) float64 { return srgbBent(x) * 255 })
+		xyz := d65D50.mul(srgbXYZ.mul(sp.to(v)))
+		if sp == labSpace || sp == lchSpace { // for them Blink has another white
+			xyz[0] *= .9642 / (.3457 / .3585)
+			xyz[2] *= .8251 / ((1 - .3457 - .3585) / .3585)
+		}
+		v = each(skiaSRGB.mul(xyz), func(x float64) float64 { return srgbBent(x) * 255 })
 	default:
 		v = rgb255.from(sp.to(v))
 	}
