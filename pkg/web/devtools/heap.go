@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"godeep/pkg/web/content"
+	"godeep/pkg/web/js"
+	"godeep/pkg/web/v8"
 	"godeep/pkg/web/v8/value"
 )
 
@@ -24,6 +26,7 @@ type heapProfiler struct {
 	ids  *value.HeapIDs // they go on from page to page
 	line *heapLine      // allocations on the timeline, while they are recorded
 	on   bool
+	made *v8.Allocations // while they are sampled
 }
 
 type heapLine struct {
@@ -39,7 +42,7 @@ func newHeapProfiler(s *Session) Part {
 	return Part{
 		Commands: Commands{
 			"enable":                   func(*Call) (any, error) { h.on = true; return nil, nil },
-			"disable":                  func(*Call) (any, error) { h.line, h.ids, h.on = nil, nil, false; return nil, nil },
+			"disable":                  func(*Call) (any, error) { h.line, h.ids, h.on = nil, nil, false; h.unsample(); return nil, nil },
 			"collectGarbage":           func(*Call) (any, error) { runtime.GC(); return nil, nil },
 			"takeHeapSnapshot":         h.take,
 			"startTrackingHeapObjects": h.track,
@@ -47,19 +50,23 @@ func newHeapProfiler(s *Session) Part {
 			"addInspectedHeapObject":   h.inspect,
 			"getObjectByHeapObjectId":  h.object,
 			"getHeapObjectId":          h.id,
-			"startSampling": func(*Call) (any, error) {
-				return nil, &Error{Code: serverError, Message: "Gomium can't sample allocations yet"}
-			},
-			"stopSampling": func(*Call) (any, error) {
-				return nil, &Error{Code: serverError, Message: "V8 sampling heap profiler was not started."}
+			"startSampling":            h.sample,
+			"getSamplingProfile":       h.sampled,
+			"stopSampling": func(c *Call) (any, error) {
+				p, err := h.sampled(c)
+				h.unsample()
+				return p, err
 			},
 		},
-		Page: func(*content.Page) {
+		Page: func(p *content.Page) {
+			if h.made != nil && p != nil {
+				js.Sampled(h.made, p.Runtime)
+			}
 			if h.on {
 				s.Event("HeapProfiler.resetProfiles", struct{}{})
 			}
 		},
-		Close: func() { h.line, h.ids = nil, nil },
+		Close: func() { h.line, h.ids = nil, nil; h.unsample() },
 	}
 }
 
@@ -78,12 +85,12 @@ func (h *heapProfiler) take(c *Call) (any, error) {
 
 // picture is one of the page as it is now.
 func (h *heapProfiler) picture(numbers bool, progress func(done, total int)) (*value.Heap, error) {
-	p := h.s.page
-	if p == nil || p.Runtime == nil {
+	rt := h.s.scripts()
+	if rt == nil {
 		return nil, &Error{Code: serverError, Message: "Failed to take heap snapshot"}
 	}
 	var heap *value.Heap
-	heap, h.ids = p.Runtime.TakeHeap(h.ids, numbers, progress)
+	heap, h.ids = rt.TakeHeap(h.ids, numbers, progress)
 	return heap, nil
 }
 
@@ -163,7 +170,8 @@ func (h *heapProfiler) track(*Call) (any, error) {
 	}
 	l := &heapLine{begun: time.Now()}
 	h.line = l
-	h.update(l)
+	_, _ = h.picture(false, nil) // what there is has its ids before what is new
+	h.later(l, leastHeapWait)
 	return nil, nil
 }
 
@@ -177,13 +185,17 @@ func (h *heapProfiler) update(l *heapLine) {
 	if heap, err := h.picture(false, nil); err == nil { // else there is no page just now
 		h.tell(l, heap)
 	}
-	time.AfterFunc(max(leastHeapWait, 9*time.Since(start)), func() {
+	h.later(l, max(leastHeapWait, 9*time.Since(start)))
+}
+
+func (h *heapProfiler) later(l *heapLine, wait time.Duration) {
+	time.AfterFunc(wait, func() {
 		h.s.target.Do(func(*content.Page) { h.s.guard("HeapProfiler", func() { h.update(l) }) })
 	})
 }
 
 func (h *heapProfiler) tell(l *heapLine, heap *value.Heap) {
-	l.at, l.last = append(l.at, uint64(time.Since(l.begun).Microseconds())), append(l.last, h.ids.Last()+1)
+	l.at, l.last = append(l.at, uint64(time.Since(l.begun).Microseconds())), append(l.last, h.ids.Last())
 	l.counts, l.bytes = append(l.counts, 0), append(l.bytes, 0)
 	counts, bytes := heap.Since(l.last)
 	news := []uint64{}

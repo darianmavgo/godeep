@@ -2,6 +2,7 @@ package trace
 
 import (
 	"context"
+	"sync"
 	"testing"
 )
 
@@ -57,5 +58,52 @@ func TestEmptyPages(t *testing.T) {
 	}
 	if got[1] != got[0]+1 || got[2] != got[1] || got[3] != got[1] || got[4] != got[1] || got[5] != got[1]+1 {
 		t.Errorf("%v", got)
+	}
+}
+
+// A frame that loads has tasks on a goroutine of its own, beside the page's. A recording
+// goes on having tasks afterwards, and no two of them overlap.
+func TestTasksOfFrames(t *testing.T) {
+	var s Slot
+	ctx := With(context.Background(), &s)
+	p := NewPage(ctx, nil, "", false)
+	r := NewRecorder("F", Details)
+	s.Set(r)
+	var all sync.WaitGroup
+	for _, of := range []*Page{p, NewPage(ctx, p, "one", false), NewPage(ctx, p, "two", false)} {
+		all.Go(func() {
+			for range 20000 {
+				task := of.Task()
+				of.Task()()
+				task()
+			}
+		})
+	}
+	all.Wait()
+	r.Take()
+	end := p.Task()
+	p.Now(r, "inside", Details, nil)
+	end()
+	n := 0
+	for _, e := range r.Take() {
+		if e.Name == "RunTask" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("%d tasks afterwards, want 1", n)
+	}
+	one, two := p.Task(), NewPage(ctx, p, "three", false).Task()
+	p.Now(r, "inside", Details, nil)
+	one()
+	two()
+	n = 0
+	for _, e := range r.Take() {
+		if e.Name == "RunTask" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("%d tasks that overlap, want one for both", n)
 	}
 }

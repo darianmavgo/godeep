@@ -73,6 +73,31 @@ func NewProfile() *Profile {
 
 // Take adds what runs in iso now.
 func (p *Profile) Take(iso *Isolate) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	at, pc := p.where(iso)
+	if at != profileProgram {
+		node := p.nodes[at]
+		if node.ticks == nil {
+			node.ticks = map[int]int{}
+		}
+		node.ticks[pc]++
+	}
+	p.add(at, time.Since(p.begun)+afterTask)
+}
+
+// stack is the node of a stack, the outermost function first.
+func (p *Profile) stack(l []*value.Function) int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	at := profileRoot
+	for _, fn := range l {
+		at = p.child(at, fn)
+	}
+	return at
+}
+
+func (p *Profile) where(iso *Isolate) (at, pc int) {
 	var stack [profileDepth]*ignition.CallInfo
 	n := 0
 	for c := iso.top; c != nil && n < len(stack); c = c.Up {
@@ -82,22 +107,14 @@ func (p *Profile) Take(iso *Isolate) {
 		stack[n] = c
 		n++
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	at := profileRoot
+	if n == 0 {
+		return profileProgram, 0 // a script of the browser's own
+	}
+	at = profileRoot
 	for _, c := range slices.Backward(stack[:n]) {
 		at = p.child(at, c.Fn)
 	}
-	if n == 0 {
-		at = profileProgram // a script of the browser's own
-	} else {
-		node := p.nodes[at]
-		if node.ticks == nil {
-			node.ticks = map[int]int{}
-		}
-		node.ticks[stack[0].PC]++
-	}
-	p.add(at, time.Since(p.begun)+afterTask)
+	return at, stack[0].PC
 }
 
 // Rest adds that no script ran at a time. busy: the page did something else.
@@ -112,10 +129,23 @@ func (p *Profile) Rest(at time.Time, busy bool) {
 }
 
 func (p *Profile) add(node int, at time.Duration) {
+	p.nodes[node].hits++
+	p.sees(node, at)
+}
+
+// Note adds what runs in iso as a profile begins, which isn't one of the regular looks and
+// so no hit (V8's ProfilerEventsProcessor::AddCurrentStack).
+func (p *Profile) Note(iso *Isolate) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	at, _ := p.where(iso)
+	p.sees(at, time.Since(p.begun)+afterTask)
+}
+
+func (p *Profile) sees(node int, at time.Duration) {
 	if n := len(p.seen); n > 0 {
 		at = max(at, p.seen[n-1].at)
 	}
-	p.nodes[node].hits++
 	p.seen = append(p.seen, profileSample{at, node})
 }
 

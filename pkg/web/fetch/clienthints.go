@@ -220,6 +220,10 @@ func applyClientHints(ctx context.Context, h http.Header, told bool, m *mode.Mod
 			h.Del(one.name)
 		}
 	}
+	// Only what a document loads has it: the tools' switch isn't known to who navigates.
+	if ok && told && s != nil && s.Saves && wants("save-data", "ch-save-data") {
+		h.Set("Save-Data", "on")
+	}
 }
 
 // parseClientHintTokens reads Accept-CH or Critical-CH: the hints in it that
