@@ -221,4 +221,22 @@ func TestAnimationNews(t *testing.T) {
 	heard("animationCanceled", "", 1)
 	c.eval(`document.body.append(Object.assign(document.createElement("iframe"), {src: "/in"}))`)
 	heard("animationStarted", `"name":"in"`, 1)
+	starts := map[string]float64{} // by the page's clock, also in a frame that came later
+	heard("animationUpdated", `"name":"in"`, 1)
+	for _, e := range c.said() {
+		var m struct {
+			Params struct {
+				Animation struct {
+					Name      string
+					StartTime float64
+				}
+			}
+		}
+		if json.Unmarshal([]byte(e), &m) == nil && m.Params.Animation.StartTime > 0 {
+			starts[m.Params.Animation.Name] = m.Params.Animation.StartTime
+		}
+	}
+	if starts["in"] <= starts["glow"] {
+		t.Errorf("in a frame that came later: %v", starts)
+	}
 }
