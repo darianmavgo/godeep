@@ -369,6 +369,22 @@ type visitor struct {
 	text         func(n *dom.Node, from, to int) // UTF-16 units
 }
 
+// document tells v of what is in n in the document itself, without the shadow trees in it.
+func (v visitor) document(n *dom.Node) {
+	for _, c := range n.Children {
+		if n.ShadowRoot != nil && c.AssignedSlot() == nil || n.Tag == "details" && !n.HasAttr("open") && c.Tag != "summary" {
+			continue // it isn't shown
+		}
+		if c.Type == dom.TypeText {
+			v.text(c, 0, len16(c.Text))
+			continue
+		}
+		v.enter(c)
+		v.document(c)
+		v.leave(c)
+	}
+}
+
 // between goes from one place to a later one.
 func (p *Page) between(from, to point, v visitor) {
 	in := false
@@ -765,7 +781,15 @@ func (p *Page) shownText(from, to point, picked bool) string {
 	style := func(n *dom.Node) *css.Style { return p.Styles[n] }
 	edge := func(n *dom.Node, end bool) {
 		st := style(n)
-		if n.Type != dom.TypeElement || st == nil || st.Display == "none" {
+		if n.Type != dom.TypeElement || st == nil || st.Display == "none" || !p.displayed(n) {
+			return
+		}
+		// A selection has a line for what can't be seen, and none for what is out of the flow.
+		if !picked && (st.Visibility == "hidden" || st.Visibility == "collapse") {
+			return
+		}
+		if n.Tag != "br" && strings.HasPrefix(st.Display, "inline") && (!picked && outOfFlow(st) || p.item(n)) {
+			breaks, tab, space = max(breaks, 1), false, false
 			return
 		}
 		switch d := st.Display; {
@@ -791,7 +815,7 @@ func (p *Page) shownText(from, to point, picked bool) string {
 			breaks, tab, space = max(breaks, 1), false, false
 		}
 	}
-	p.between(from, to, visitor{
+	v := visitor{
 		enter: func(n *dom.Node) { edge(n, false) },
 		leave: func(n *dom.Node) { edge(n, true) },
 		text: func(n *dom.Node, a, b int) {
@@ -829,7 +853,12 @@ func (p *Page) shownText(from, to point, picked bool) string {
 				}
 			}
 		},
-	})
+	}
+	if picked {
+		p.between(from, to, v)
+	} else {
+		v.document(from.n)
+	}
 	if picked && space && begun && (to.n.Type == dom.TypeText || to.off < len(to.n.Children)) {
 		out.WriteByte(' ')
 	}
@@ -875,4 +904,20 @@ func (p *Page) SelectBetween(x0, y0, x1, y1 float64) bool {
 	a, _, _, ok := p.textUnder(x0+0.01, y0)
 	b, _, _, ok2 := p.textUnder(x1-0.01, y1)
 	return ok && ok2 && p.Select(a.n, a.off, b.n, b.off)
+}
+
+// outOfFlow reports whether st takes a box out of the lines around it.
+func outOfFlow(st *css.Style) bool {
+	return st.Float == "left" || st.Float == "right" || st.Position == "absolute" || st.Position == "fixed"
+}
+
+// item reports whether n is in a flexible box or a grid, whose items are blocks.
+func (p *Page) item(n *dom.Node) bool {
+	for n = n.Up(); n != nil; n = n.Up() {
+		st := p.Styles[n]
+		if st == nil || st.Display != "contents" {
+			return st != nil && (strings.HasSuffix(st.Display, "flex") || strings.HasSuffix(st.Display, "grid"))
+		}
+	}
+	return false
 }

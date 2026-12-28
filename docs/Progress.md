@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1603 capabilities of 178 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1604 capabilities of 178 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1428,6 +1428,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | icons from a shared sheet | 2026-12-24 05:36 | n/a |  | What an svg <use> shows takes its colors, variables and size from where it is shown, not from the sheet: Tumblr's logo and icons were black. An svg in an svg is placed by its own size and viewBox. Same colors as Chrome at 64 places in a test. Not tested on Parallels or the Mac. |
 | image load events | 2026-12-23 01:59 |  |  | Pictures in a page's own HTML fire load and error, so pages that wait for them go on (BBC's grey placeholders). Tested on Windows; the window's load event still doesn't wait for pictures. Not seen natively |
 | import maps | 2026-12-24 04:31 |  |  | Import maps follow the HTML standard: they count from where they are among the scripts (a script before one made it ignored), with scopes, addresses as names, integrity, several maps in a page and Chromium's errors. A module whose download fails tells its script element. A base element that a script adds or changes counts at once. Host tests, and all import map tests of the shared web tests' sample; not run on Parallels or the Mac. |
+| innerText around what isn't shown | 2026-12-28 02:14 | n/a |  | innerText leaves out hidden blocks, shadow trees and what a closed details hides, and has lines of their own for floats, absolute boxes and items of flex boxes and grids, as Chromium has them. About 25 cases compared; 275 web-platform-tests of innerText and selection and the content suite give the same results as before. Not on the Mac |
 | javascript addresses in frames | 2026-12-25 03:38 |  |  | Frames, links and forms with a javascript address show the text the script gives in the frame they name, as in Chromium 162: 32 answers equal. A form with such an action runs it unchanged again. Left: object and embed, form data in such addresses |
 | javascript: addresses for another frame | 2026-12-25 05:28 | n/a |  | The rules of the page that gives the address count too, and only its Trusted Types, as in Chromium 162; an address that the default policy makes invalid is refused. TestAddressForFrame. Not seen on Parallels or the Mac |
 | jumps in WebM files | 2026-12-25 06:47 |  |  | After a jump, sound that begins up to 0.1 s after the picture counts as there, so nothing is read twice; TestLoadStream passed 300 of 300 runs. Not run on the Mac |
