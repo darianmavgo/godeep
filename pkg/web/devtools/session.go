@@ -325,6 +325,7 @@ type Session struct {
 	// One connection has the sessions of several targets (see target.go). The first
 	// is root of all; the messages of the others name theirs.
 	root    *Session
+	lasting lastingBodies // of a root
 	id      string
 	kids    atomic.Pointer[targets]
 	from    *Session                // that attached it; nil for the root

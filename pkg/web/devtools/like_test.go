@@ -211,6 +211,12 @@ func byName(c asker, root int, step string, plain func([]string) string) (string
 		q, _ := json.Marshal(map[string]string{"expression": src, "objectGroup": "g"})
 		l := c.do("Runtime.evaluate", string(q))
 		say(c.do("DOMDebugger.getEventListeners", `{"objectId":`+strconv.Quote(last(l).Result.Result.ObjectID)+strings.TrimSuffix(", "+more, ", ")+strings.Repeat("}", 1-strings.Count(more, "}"))))
+	case what == "HEARD": // LISTENERS of a node by its id, in the page that it is in
+		l := c.do("DOM.resolveNode", `{"nodeId":`+rest+`,"objectGroup":"g"}`)
+		if m := regexp.MustCompile(`"objectId":("[^"]*")`).FindStringSubmatch(l[len(l)-1]); m != nil {
+			l = c.do("DOMDebugger.getEventListeners", `{"objectId":`+m[1]+`,"depth":-1}`)
+		}
+		say(l)
 	case what == "PROPS": // a line for each property of what a script gives: whether it is its own, writable, enumerable and configurable, and its value
 		q, _ := json.Marshal(map[string]string{"expression": rest, "objectGroup": "g"})
 		l := c.do("Runtime.evaluate", string(q))

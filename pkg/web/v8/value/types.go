@@ -8,6 +8,7 @@ import (
 	"math/big"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 // SymbolKeyPrefix marks internal property keys representing ECMAScript Symbols.
@@ -98,7 +99,18 @@ type JSArrayBuffer struct {
 	MaxByteLength int
 	Resize        func(n int) error // of one that a WebAssembly memory has, which can't be detached
 	Block         *Block            // the memory of a shared one that others are a view of too
+	number        int64
 	mu            sync.Mutex        // held while a shared buffer's bytes are read or written
+}
+
+// Number tells the buffer apart from others for the console. last is the last one given.
+func (b *JSArrayBuffer) Number(last *atomic.Int64) int64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.number == 0 {
+		b.number = last.Add(1)
+	}
+	return b.number
 }
 
 // Block is a shared WebAssembly memory, which each thread has buffers of its own for.
