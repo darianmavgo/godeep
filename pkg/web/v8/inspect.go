@@ -118,6 +118,15 @@ func (in *Inspector) ClassName(v V) string {
 	if o.IsArguments {
 		return "Arguments"
 	}
+	if g, ok := o.Data.(*ignition.Generator); ok && g.Function() != nil { // its function made it
+		n := g.Function().Name
+		if d := value.FromFunc(g.Function()).Object(in.shapes).GetOwnDescriptor("name"); d != nil && d.Value.Kind() == value.KindString {
+			n = d.Value.Str()
+		}
+		if n != "" {
+			return n
+		}
+	}
 	// The constructor that made it, though scripts may have changed the property since. One
 	// of its own tells nothing: that of a prototype is what makes others.
 	tag := func(p *value.Object) string {
