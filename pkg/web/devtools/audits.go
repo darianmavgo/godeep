@@ -3,18 +3,21 @@ package devtools
 import (
 	"cmp"
 	"crypto/md5"
+	"encoding/base64"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
+	"godeep/pkg/pic"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/cookies"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/js"
 )
 
-// Audits: the issues of the Issues panel (blink's inspector_audits_issue.cc). Not
-// there yet: getEncodedResponse.
+// Audits: the issues of the Issues panel (blink's inspector_audits_issue.cc).
 
 func init() { Register("Audits", newAudits) }
 
@@ -23,7 +26,8 @@ type audits struct {
 	on   bool
 	stop func() // of the page's issues
 
-	looked map[*content.Page]*lookedAt
+	looked   map[*content.Page]*lookedAt
+	elements map[*content.Page]*seenElements
 }
 
 func newAudits(s *Session) Part {
@@ -33,6 +37,8 @@ func newAudits(s *Session) Part {
 			"enable":           func(*Call) (any, error) { a.enable(); return nil, nil },
 			"disable":          func(*Call) (any, error) { a.on = false; a.leave(); return nil, nil },
 			"checkFormsIssues": a.forms,
+
+			"getEncodedResponse": a.encoded,
 		},
 		Page: func(*content.Page) {
 			if a.on {
@@ -53,6 +59,7 @@ func (a *audits) leave() {
 		p.Watch(a, nil)
 	}
 	a.looked = nil
+	a.leaveElements()
 }
 
 func (a *audits) enable() {
@@ -101,6 +108,7 @@ func (a *audits) watch() {
 		a.tell(i)
 	}
 	a.watchForms(p)
+	a.watchElements(p)
 	if p.Doc != nil && p.URL != "" && p.URL != "about:blank" && p.Doc.LineQuirks() {
 		a.quirks(p.Doc)
 	}
@@ -211,6 +219,18 @@ func (a *audits) tell(i content.Issue) {
 		file, line, col := i.By.Place()
 		a.add("StylesheetLoadingIssue", "stylesheetLoadingIssueDetails", fields{"styleSheetLoadingIssueReason": "RequestFailed", "failedRequestInfo": failed,
 			"sourceCodeLocation": fields{"url": file, "lineNumber": line - 1, "columnNumber": col}})
+	case i.Rule != nil:
+		at := fields{"url": i.URL, "lineNumber": i.Line - 1, "columnNumber": i.Col}
+		if i.Rule.Import {
+			a.add("StylesheetLoadingIssue", "stylesheetLoadingIssueDetails", fields{"styleSheetLoadingIssueReason": "LateImportRule", "sourceCodeLocation": at})
+			return
+		}
+		d := fields{"sourceCodeLocation": at, "propertyRuleIssueReason": map[string]string{"name": "InvalidName", "syntax": "InvalidSyntax",
+			"inherits": "InvalidInherits", "initial-value": "InvalidInitialValue"}[i.Rule.Of]}
+		if i.Rule.Given {
+			d["propertyValue"] = i.Rule.Value
+		}
+		a.add("PropertyRuleIssue", "propertyRuleIssueDetails", d)
 	case i.CORS != nil:
 		code, parameter, at := "InvalidResponse", "", i.URL
 		if e := (*fetch.CORSError)(nil); errors.As(i.CORS, &e) {
@@ -244,6 +264,7 @@ func (a *audits) tell(i content.Issue) {
 		a.s.target.Do(func(*content.Page) {
 			if a.on && a.looked[i.In] == nil {
 				a.formsOf(i.In)
+				a.watchElements(i.In)
 			}
 		})
 	case i.Mixed != "":
@@ -256,6 +277,51 @@ func (a *audits) tell(i content.Issue) {
 		}
 		a.add("MixedContentIssue", "mixedContentIssueDetails", d)
 	}
+}
+
+// encoded says how large a picture that has come would be as a file of another type.
+func (a *audits) encoded(c *Call) (any, error) {
+	var in struct {
+		RequestID *string  `json:"requestId"`
+		Encoding  *string  `json:"encoding"`
+		Quality   *float64 `json:"quality"`
+		SizeOnly  bool     `json:"sizeOnly"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	if in.RequestID == nil || in.Encoding == nil {
+		return nil, invalid("Invalid parameters")
+	}
+	if !slices.Contains([]string{"webp", "jpeg", "png"}, *in.Encoding) {
+		return nil, invalid("Invalid encoding")
+	}
+	got, err := a.s.bodyOf(c)
+	if err != nil {
+		return nil, err
+	}
+	var file []byte
+	if m, _ := got.(map[string]any); m["base64Encoded"] == true {
+		file, _ = base64.StdEncoding.DecodeString(m["body"].(string))
+	}
+	if len(file) == 0 {
+		return nil, errors.New("Failed to decode original image")
+	}
+	quality := 1.0
+	if in.Quality != nil {
+		quality = *in.Quality
+	}
+	var out []byte
+	if img, _, err := pic.Decode(file); err != nil {
+		return nil, errors.New("Could not encode image with given settings")
+	} else if out, err = js.EncodePicture(img, "image/"+*in.Encoding, quality); err != nil {
+		return nil, errors.New("Could not encode image with given settings")
+	}
+	r := fields{"originalSize": len(file), "encodedSize": len(out)}
+	if !in.SizeOnly {
+		r["body"] = base64.StdEncoding.EncodeToString(out)
+	}
+	return r, nil
 }
 
 func (a *audits) forms(c *Call) (any, error) {

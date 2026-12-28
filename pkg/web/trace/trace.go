@@ -9,9 +9,11 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"godeep/board/clock"
 )
 
-var began = time.Now()
+var began = clock.Now()
 
 // Seconds is t as the developer tools' protocol has it, and Micros as events do.
 func Seconds(t time.Time) float64 { return t.Sub(began).Seconds() + 1 }
@@ -38,7 +40,11 @@ type Event struct {
 const (
 	Main = iota + 1
 	Compositor
+	Rasterizer // the first of those that Aside gives
 )
+
+// Rasterizers is how many of them there are at most.
+const Rasterizers = 8
 
 // Browser is the process of what isn't a page's.
 const Browser = 1
@@ -140,6 +146,10 @@ type Slot struct {
 	measured atomic.Bool
 	meter    Meter
 	Audio    Audio
+	asides   atomic.Uint32 // which rasterizers are at work
+	last     atomic.Int64  // the process of the last page, less than 0 if that is empty
+	threads  atomic.Int32  // how many workers there were
+	running  threads
 }
 
 // Set begins a recording, or ends it with nil.
@@ -158,16 +168,22 @@ type slotKey struct{}
 // With has the pages that are loaded with ctx recorded by s.
 func With(ctx context.Context, s *Slot) context.Context { return context.WithValue(ctx, slotKey{}, s) }
 
-var processes atomic.Int64
+var processes, samples atomic.Int64
+
+// Sample is a new number for what a script did, by which a profile may tell where it was.
+func Sample() int64 { return samples.Add(1) }
 
 // Page is what a page, and its scripts, record with. One goroutine at a time has it.
 // Nil records nothing.
 type Page struct {
-	Process int
-	slot    *Slot
-	frame   string // after the main one's; "" for that
-	tasks   *int   // how deep it is in tasks
-	working *working
+	Process    int
+	Thread     int    // Main, or that of a worker
+	Navigation string // the request of its document
+	slot       *Slot
+	in         *Page  // that a worker is of
+	frame      string // after the main one's; "" for that
+	tasks      *int   // how deep it is in tasks
+	working    *working
 
 	// Count, if set, is asked now and then for what UpdateCounters has.
 	Count   func() Args
@@ -175,16 +191,26 @@ type Page struct {
 }
 
 // NewPage is for a page that is loaded with ctx, which is nil without a Slot. around is
-// that of the page whose frame it is in, or nil.
-func NewPage(ctx context.Context, around *Page, frame string) *Page {
+// that of the page whose frame it is in, or nil. An empty page (about:blank) has the
+// process of the one before it, and the next page that of an empty one: the tools go to
+// one before they record a load, and it is not to be a process beside that of the page.
+func NewPage(ctx context.Context, around *Page, frame string, empty bool) *Page {
 	s, _ := ctx.Value(slotKey{}).(*Slot)
 	if s == nil {
 		return nil
 	}
 	if around != nil {
-		return &Page{Process: around.Process, slot: s, frame: around.frame + "." + frame, tasks: around.tasks, working: around.working}
+		return &Page{Process: around.Process, Thread: around.Thread, slot: s, frame: around.frame + "." + frame, tasks: around.tasks, working: around.working}
 	}
-	return &Page{Process: int(processes.Add(1)) + Browser, slot: s, tasks: new(int), working: new(working)}
+	n := s.last.Load()
+	if n == 0 || n > 0 && !empty {
+		n = processes.Add(1) + Browser
+	}
+	n = max(n, -n)
+	if s.last.Store(n); empty {
+		s.last.Store(-n)
+	}
+	return &Page{Process: int(n), Thread: Main, slot: s, tasks: new(int), working: new(working)}
 }
 
 // On is the recorder of the recording that is on now, or nil.
@@ -208,17 +234,22 @@ const (
 	Frames     = byDefault + "devtools.timeline.frame"
 	Screenshot = byDefault + "devtools.screenshot"
 	UserTiming = "blink.user_timing"
+	Console    = "blink.console"
+	Stacks     = byDefault + "devtools.timeline.stack"
 	Profiler   = byDefault + "v8.cpu_profiler"
+	Scripts    = byDefault + "devtools.v8-source-rundown"
+	Sources    = byDefault + "devtools.v8-source-rundown-sources"
+	Targets    = byDefault + "devtools.target-rundown"
 )
 
 // Since records what has gone on from start until now.
 func (p *Page) Since(r *Recorder, name, cat string, start time.Time, args Args) {
-	r.Add(Event{Name: name, Cat: cat, Ph: "X", At: start, Dur: time.Since(start), Args: args, Process: p.Process, Thread: Main})
+	r.Add(Event{Name: name, Cat: cat, Ph: "X", At: start, Dur: clock.Since(start), Args: args, Process: p.Process, Thread: p.Thread})
 }
 
 // Now records a moment.
 func (p *Page) Now(r *Recorder, name, cat string, args Args) {
-	r.Add(Event{Name: name, Cat: cat, Ph: "I", At: time.Now(), Args: args, Process: p.Process, Thread: Main})
+	r.Add(Event{Name: name, Cat: cat, Ph: "I", At: clock.Now(), Args: args, Process: p.Process, Thread: p.Thread})
 }
 
 // Mark records a point of the page's life, such as firstPaint.
@@ -227,20 +258,36 @@ func (p *Page) Mark(r *Recorder, name, cat string, at time.Time, args Args) {
 		args = Args{}
 	}
 	args["frame"] = p.Frame(r)
-	r.Add(Event{Name: name, Cat: cat, Ph: "R", At: at, Args: args, Process: p.Process, Thread: Main})
+	r.Add(Event{Name: name, Cat: cat, Ph: "R", At: at, Args: args, Process: p.Process, Thread: p.Thread})
 }
 
-// Data are Args for an event with the frame among its data.
+// Data are Args for an event with the frame among its data. A worker is in none.
 func (p *Page) Data(r *Recorder, more Args) Args {
 	if more == nil {
 		more = Args{}
 	}
-	more["frame"] = p.Frame(r)
+	if p.in == nil {
+		more["frame"] = p.Frame(r)
+	}
 	return Args{"data": more}
 }
 
 // idle is how long a look for something to do may take that isn't recorded.
 const idle = 100 * time.Microsecond
+
+// Aside is a thread for work that isn't done on the main one, one that has nothing else to
+// do until done is called: what overlaps can't be on the same. If all have, it is the last.
+func (p *Page) Aside() (thread int, done func()) {
+	for i := 0; i < Rasterizers-1; {
+		was := p.slot.asides.Load()
+		if was&(1<<i) != 0 {
+			i++
+		} else if p.slot.asides.CompareAndSwap(was, was|1<<i) {
+			return Rasterizer + i, func() { p.slot.asides.And(^uint32(1 << i)) }
+		}
+	}
+	return Rasterizer + Rasterizers - 1, nothing
+}
 
 // Task is the begin of a task; the function that it returns ends it. A task in another
 // is a part of that.
@@ -255,12 +302,12 @@ func (p *Page) Task() (end func()) {
 	}
 	work := p.Work(Other)
 	*p.tasks++
-	start := time.Now()
+	start := clock.Now()
 	was, _ := r.Len()
 	return func() {
 		work(false)
 		if *p.tasks--; *p.tasks == 0 {
-			if n, _ := r.Len(); n == was && time.Since(start) < idle {
+			if n, _ := r.Len(); n == was && clock.Since(start) < idle {
 				return
 			}
 			p.Since(r, "RunTask", Details, start, Args{})
@@ -273,10 +320,10 @@ func nothing() {}
 
 // count records the counters, which may take a 20th of the time.
 func (p *Page) count(r *Recorder) {
-	start := time.Now()
+	start := clock.Now()
 	if p.Count == nil || start.Before(p.counted) || !r.Wants(Details) {
 		return
 	}
 	p.Now(r, "UpdateCounters", Details, Args{"data": p.Count()})
-	p.counted = time.Now().Add(max(100*time.Millisecond, 20*time.Since(start)))
+	p.counted = clock.Now().Add(max(100*time.Millisecond, 20*clock.Since(start)))
 }

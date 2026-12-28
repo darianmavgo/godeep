@@ -972,3 +972,25 @@ func mixShades(a, b shade, k float64) shade {
 	}
 	return oklabSpace.mix("", a, b, k)
 }
+
+// skiaSRGB is the inverse of SkNamedGamut::kSRGB, from XYZ with the white D50.
+var skiaSRGB = (&matrix{{0.436065674, 0.385147095, 0.143066406}, {0.222488403, 0.716873169, 0.060607910}, {0.013916016, 0.097076416, 0.714096069}}).inverse()
+
+// ColorParts are the red, green, blue and alpha of a computed color, from 0 to 1 in
+// sRGB; what sRGB doesn't have is below or above that.
+func ColorParts(s string) (parts [4]float64, ok bool) {
+	t := readColor(s)
+	if t == nil || t.kind != 's' {
+		return parts, false
+	}
+	v, sp := t.shade.v, t.shade.sp
+	switch sp {
+	case rgb255:
+	case labSpace, lchSpace, rgbSpaces["xyz-d50"], rgbSpaces["prophoto-rgb"]:
+		// These go to sRGB by way of Skia, whose sRGB is a little different.
+		v = each(skiaSRGB.mul(d65D50.mul(srgbXYZ.mul(sp.to(v)))), func(x float64) float64 { return srgbBent(x) * 255 })
+	default:
+		v = rgb255.from(sp.to(v))
+	}
+	return [4]float64{v[0] / 255, v[1] / 255, v[2] / 255, t.shade.a}, true
+}

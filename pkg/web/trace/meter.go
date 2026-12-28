@@ -3,6 +3,8 @@ package trace
 import (
 	"sync"
 	"time"
+
+	"godeep/board/clock"
 )
 
 // Work is what a page's time goes to, for the Performance monitor.
@@ -83,7 +85,7 @@ type working struct {
 
 // turn counts the time since the last one for the innermost work.
 func (w *working) turn(m *Meter) {
-	now := time.Now()
+	now := clock.Now()
 	if n := len(w.of); n > 0 {
 		m.mu.Lock()
 		m.all.Took[w.of[n-1]] += now.Sub(w.since)
@@ -92,8 +94,8 @@ func (w *working) turn(m *Meter) {
 	w.since = now
 }
 
-// Measured reports whether the work of the page is counted now.
-func (p *Page) Measured() bool { return p != nil && p.slot.measured.Load() }
+// Measured reports whether the work of the page is counted now. That of workers isn't.
+func (p *Page) Measured() bool { return p != nil && p.in == nil && p.slot.measured.Load() }
 
 // Work is the begin of some; the function that it returns ends it, and with it what
 // has begun since. done says that it is one more layout, or of the styles.

@@ -1,6 +1,7 @@
 package js
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -328,13 +329,14 @@ func (r *Runtime) URLOf(s *v8.Script) string {
 
 // AddressOf is where s came from, whatever a comment in it says.
 func (r *Runtime) AddressOf(s *v8.Script) string {
-	if strings.HasPrefix(s.Name, "inline-") {
+	name := cmp.Or(s.From, s.Name)
+	if strings.HasPrefix(name, "inline-") || strings.HasPrefix(name, "script#") {
 		return r.DocumentURL
 	}
-	if strings.HasPrefix(s.Name, "data:") {
+	if strings.HasPrefix(name, "data:") {
 		return ""
 	}
-	return s.Name
+	return name
 }
 
 // Do runs fn as a task of the page, with a context for the scripts in it, and what

@@ -11,21 +11,6 @@ type StackFrame struct {
 	Why          string // how, such as "await" or "setTimeout"
 }
 
-// across are the functions that run now, those of the other Isolates through which it came
-// to this among them (Bridge), without what they await.
-func (iso *Isolate) across(limit int) (l []callSite) {
-	for at, c, e := iso, iso.top, iso.came; ; at, c, e = e.from, e.at, e.up {
-		for ; c != nil && (e == nil || c != e.base) && len(l) < limit; c = c.Up {
-			if !at.hiddenFrame(c.Fn) && !at.helps(c) {
-				l = append(l, at.site(c))
-			}
-		}
-		if e == nil {
-			return l
-		}
-	}
-}
-
 // Outermost is the Isolate in which what runs now began: iso, or one whose script has called
 // something of it.
 func (iso *Isolate) Outermost() *Isolate {
@@ -40,11 +25,7 @@ func (iso *Isolate) Outermost() *Isolate {
 // innermost first. What awaits them is there unless chains are kept, which LedHere has.
 func (iso *Isolate) StackFrames(limit int) []StackFrame {
 	var l []StackFrame
-	calls := iso.capture(limit, 0, nil)
-	if iso.came != nil {
-		calls = iso.across(limit)
-	}
-	for _, s := range calls {
+	for _, s := range iso.capture(limit, 0, nil) {
 		url, _, line, col := s.position()
 		if line <= 0 || s.async && iso.ChainDepth() > 0 {
 			continue // it's no function of a script, or the chain below has it

@@ -32,6 +32,7 @@ import (
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
 	skia "godeep/pkg/web/raster"
+	"godeep/pkg/web/trace"
 )
 
 const (
@@ -209,15 +210,15 @@ func resolveImageCacheKey(base *url.URL, ref string) string {
 var defaultImageCache = newDecodedImageCache(imgCacheMaxEntries, imgCacheMaxBytes)
 
 // decodeImage decodes the file b, which is known as ref, unless that has been done before.
-// The same file is two pictures if a page may read the one (setReadable) and not the other.
-func decodeImage(ref string, b []byte, readable bool) (img image.Image, key [sha256.Size]byte, err error) {
+// t records it. The same file is two pictures if a page may read the one (setReadable) and not the other.
+func decodeImage(t *trace.Page, ref string, b []byte, readable bool) (img image.Image, key [sha256.Size]byte, err error) {
 	if key = sha256.Sum256(b); readable {
 		key[0]++
 	}
 	if img, ok := defaultImageCache.get(key); ok {
 		return img, key, nil
 	}
-	if img, err = skia.DecodePicture(b); err != nil {
+	if img, err = decodePicture(t, ref, b); err != nil {
 		return nil, key, fmt.Errorf("image %s: %v", ref, err)
 	}
 	if img == nil {
@@ -265,7 +266,10 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 		if !j.told {
 			p.tellData(ctx, j.ref, b, by, j.from.doc.url)
 		}
-		img, err := skia.DecodePicture(b)
+		if err := p.refuses(b); err != nil {
+			return nil, err
+		}
+		img, err := decodePicture(p.trace, j.ref, b)
 		if err != nil {
 			return nil, fmt.Errorf("image %s: %v", j.ref, err)
 		}
@@ -284,7 +288,7 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 		return img, err
 	}
 	start := time.Now()
-	b, meta, err := p.fetchSubresourceWithMeta(ctx, j.ref, "image", j.from, p.fetcher.AcceptImage(), j.referrer, j.referrerPolicy, j.mask)
+	b, meta, err := p.fetchSubresourceWithMeta(ctx, j.ref, "image", j.from, p.acceptImage(), j.referrer, j.referrerPolicy, j.mask)
 	dur := time.Since(start)
 	if meta.URL != "" && (strings.HasPrefix(meta.URL, "http://") || strings.HasPrefix(meta.URL, "https://")) {
 		entry := NetworkEntry{
@@ -310,7 +314,10 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 	if err != nil {
 		return nil, err
 	}
-	img, sum, err := decodeImage(j.ref, b, meta.Readable)
+	if err := p.refuses(b); err != nil {
+		return nil, err
+	}
+	img, sum, err := decodeImage(p.trace, cmp.Or(resolveImageCacheKey(j.from.doc.base, j.ref), j.ref), b, meta.Readable)
 	if err != nil {
 		return nil, err
 	}
@@ -602,7 +609,7 @@ func (p *Page) attachStyleImages(changed []*css.Style) {
 					if by := p.initiatedBy(nil); by != nil && p.tellsOnce(ref) {
 						p.tellData(p.ctxOrBG(), ref, b, askedBy(by, "image", cmp.Or(p.cssReferrers[ref].url, p.Address())), p.Base)
 					}
-					img, _, err = decodeImage(ref, b, true)
+					img, _, err = decodeImage(p.trace, ref, b, true)
 				}
 			}
 			if p.urlImages == nil {

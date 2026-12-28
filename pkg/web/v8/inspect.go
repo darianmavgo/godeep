@@ -1157,7 +1157,8 @@ func locationOf(f *value.Function) *Location {
 type Frame struct {
 	Function     string
 	Script       *Script
-	Line, Column int // from 0
+	Line, Column int      // from 0
+	Of           *Isolate // whose function it is
 }
 
 func (iso *Isolate) framesOf(sites []callSite) (l []Frame) {
@@ -1175,7 +1176,7 @@ func (iso *Isolate) framesOf(sites []callSite) (l []Frame) {
 			name = "eval" // CallSiteInfo::GetFunctionName
 		}
 		_, _, line, col := s.position()
-		l = append(l, Frame{name, b.Src(), line - 1, col - 1})
+		l = append(l, Frame{name, b.Src(), line - 1, col - 1, iso.ours(s)})
 	}
 	return l
 }
@@ -1185,11 +1186,11 @@ func (iso *Isolate) PageFrames(most int) []Frame { return iso.framesOf(iso.captu
 
 // captureRunning is capture without the functions that wait for this job.
 func (iso *Isolate) captureRunning(most int) (l []callSite) {
-	for c := iso.top; c != nil && len(l) < most; c = c.Up {
-		if c.Fn == nil || c.Fn.Bytecode == nil || iso.hiddenFrame(c.Fn) {
+	for w := iso.walk(); w.c != nil && len(l) < most; w.up() {
+		if w.c.Fn == nil || w.c.Fn.Bytecode == nil || w.iso.hiddenFrame(w.c.Fn) {
 			continue
 		}
-		l = append(l, iso.site(c))
+		l = append(l, w.site(iso))
 	}
 	return l
 }

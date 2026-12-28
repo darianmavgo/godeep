@@ -86,8 +86,14 @@ func (s *sheetFetch) importFetch(im css.Import, at [2]int) *sheetFetch {
 	if s.up == nil {
 		f.at = s.from.at
 	}
-	if f.by = s.from.by; f.by != nil && !s.inline {
-		f.by = &fetch.Initiator{Type: "parser", URL: s.from.by.URL, Line: at[0], Col: at[1], Blocks: s.from.by.Blocks}
+	if f.by = s.from.by; f.by != nil {
+		by := *f.by
+		if !s.inline {
+			by = fetch.Initiator{Type: "parser", URL: by.URL, Line: at[0], Col: at[1], Blocks: by.Blocks}
+		}
+		if f.by = &by; isNonScreenMedia(im.Media) {
+			by.Blocks = "NonBlocking"
+		}
 	}
 	if f.sheetAt = s.from.sheetAt; !s.inline {
 		f.sheetAt = place{file: base.String(), line: 1, col: 1}

@@ -123,6 +123,9 @@ type Options struct {
 	// CopiesPictures says that a clipboard.WriteCmd of the type image/png puts
 	// a picture in the clipboard. Not every system's window can do that.
 	CopiesPictures bool
+	// AltGr reports whether the key types a character with AltGr, for systems where that
+	// is Ctrl+Alt; nil: it is another key.
+	AltGr func(n key.Name, shift bool) bool
 	// OpenFloat opens the small window of a video, over all others; nil: pages have
 	// no picture in picture.
 	OpenFloat func(*Floating)
@@ -271,6 +274,7 @@ type Tab struct {
 	downloads downloadLimits
 	blocked   blockedSigns
 	behind    atomic.Bool // another tab is shown
+	toolsKeys atomic.Bool // the person works in the developer tools, see toolsTook
 	heardOf   tabSound
 	pinned    bool
 	shownAt   time.Time // when it was last the one shown
@@ -699,6 +703,7 @@ func (w *Tab) frame(gtx layout.Context) {
 
 func (w *Tab) keys(gtx layout.Context) {
 	event.Op(gtx.Ops, w)
+	w.toolsTook(gtx)
 	inField := gtx.Focused(&w.web.viewTag) && w.web.typing()
 	var filters []event.Filter
 	if !w.toolsHaveKeys(gtx) { // what they have no use for comes back, see command

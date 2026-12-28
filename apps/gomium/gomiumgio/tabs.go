@@ -33,6 +33,8 @@ const maxTabs = 64
 // keeps its own page, history and loads; one in the back goes on loading.
 // One goroutine, the window's, owns them all.
 type Window struct {
+	toolsFront atomic.Pointer[ToolsWindow] // of the developer tools that the person was in last, nil after this window
+
 	th         *material.Theme
 	opt        Options
 	pal        palette
@@ -59,32 +61,34 @@ type Window struct {
 	// drawing and showing that took, all together: for Options.MediaLog.
 	ScreenTimes func() (frames int, drawing, showing time.Duration)
 
-	newBtn    widget.Clickable
-	searchBtn widget.Clickable // lists the open tabs
-	frameBtns frameButtons
-	menu      menuState
-	started   bool                       // the first frame is done
-	toolsAt   atomic.Pointer[ToolsPlace] // where a window of developer tools opens; nil: it isn't read yet
-	frames    sync.Mutex                 // one window draws at a time: this one, or that of a tab's developer tools
-	kept      tabKeeper
-	marks     markBar
-	card      tabCard
-	tips      tooltips
-	finder    tabFinder
-	account   accountCard
-	searchAt  image.Rectangle // the button's place
-	loads     loadList
-	toldMu    sync.Mutex
-	told      []*downloadResult // for the list of downloads
-	starred   starBubble
-	zoomed    zoomBubble
-	dropper   eyeDropper
-	shows     int // how often a tab was shown, see Tab.shown
-	full      fullState
-	view      atomic.Pointer[viewSize]
-	wanted    atomic.Pointer[Tab] // askShow
-	plusRect   image.Rectangle // the + button in the strip, from the last frame
+	newBtn     widget.Clickable
+	searchBtn  widget.Clickable // lists the open tabs
+	frameBtns  frameButtons
+	menu       menuState
+	started    bool                       // the first frame is done
+	toolsAt    atomic.Pointer[ToolsPlace] // where a window of developer tools opens; nil: it isn't read yet
+	frames     sync.Mutex                 // one window draws at a time: this one, or that of a tab's developer tools
+	kept       tabKeeper
+	marks      markBar
+	card       tabCard
+	tips       tooltips
+	finder     tabFinder
+	account    accountCard
+	searchAt   image.Rectangle // the button's place
+	loads      loadList
+	toldMu     sync.Mutex
+	told       []*downloadResult // for the list of downloads
+	starred    starBubble
+	zoomed     zoomBubble
+	shows      int // how often a tab was shown, see Tab.shown
+	full       fullState
+	view       atomic.Pointer[viewSize]
+	wanted     atomic.Pointer[Tab] // askShow
+	plusRect   image.Rectangle     // the + button in the strip, from the last frame
+	dropper    eyeDropper
 	stripOther stripOther
+	soonMu     sync.Mutex
+	soon       []func() // see Tab.soon
 	picks      map[*Tab]*widget.Clickable
 	closes     map[*Tab]*widget.Clickable
 
@@ -371,6 +375,7 @@ func (w *Window) Frame(gtx layout.Context) {
 	w.syncMarks()
 	w.renderers()
 	w.sweep(gtx.Now)
+	w.serveSoon()
 	w.serveScripts()
 	w.showWanted()
 	w.tidyKept()
@@ -440,40 +445,45 @@ func (w *Window) keys(gtx layout.Context) {
 		}
 		w.card.close()
 		w.tips.close()
-		n := len(w.tabs)
-		do := commandIn(shortcuts(), e)
-		switch {
-		case do == cmdNewTab:
-			w.newTab(gtx)
-		case do == cmdNewWindow:
-			w.newWindow()
-		case do == cmdNewIncognito:
-			w.newIncognito()
-		case do == cmdReopen:
-			w.reopen()
-		case do == cmdFullScreen:
-			w.toggleFull()
-		case do == cmdCloseTab:
-			w.closeTab(w.cur)
-		case do == cmdCloseWindow:
-			if w.opt.Close != nil {
-				w.opt.Close()
-			}
-		case e.Name == key.NameTab && w.ensureFetcher().Mode().Bool(ctrlTabMRU): // with Shift too, as Chromium
-			w.setCur(w.lastTab())
-		case do == cmdNextTab:
-			w.setCur((w.cur + 1) % n)
-		case do == cmdPreviousTab:
-			w.setCur((w.cur + n - 1) % n)
-		case do == cmdMoveTabNext:
-			w.moveTab(w.cur, 1)
-		case do == cmdMoveTabPrevious:
-			w.moveTab(w.cur, -1)
-		case e.Name == "9": // the last tab, as Chromium
-			w.setCur(n - 1)
-		default:
-			w.selectTab(int(e.Name[0] - '1'))
+		w.tabKey(gtx, e)
+	}
+}
+
+// tabKey does what a key says of windows and tabs.
+func (w *Window) tabKey(gtx layout.Context, e key.Event) {
+	n := len(w.tabs)
+	do := commandIn(shortcuts(), e)
+	switch {
+	case do == cmdNewTab:
+		w.newTab(gtx)
+	case do == cmdNewWindow:
+		w.newWindow()
+	case do == cmdNewIncognito:
+		w.newIncognito()
+	case do == cmdReopen:
+		w.reopen()
+	case do == cmdFullScreen:
+		w.toggleFull()
+	case do == cmdCloseTab:
+		w.closeTab(w.cur)
+	case do == cmdCloseWindow:
+		if w.opt.Close != nil {
+			w.opt.Close()
 		}
+	case e.Name == key.NameTab && w.ensureFetcher().Mode().Bool(ctrlTabMRU): // with Shift too, as Chromium
+		w.setCur(w.lastTab())
+	case do == cmdNextTab:
+		w.setCur((w.cur + 1) % n)
+	case do == cmdPreviousTab:
+		w.setCur((w.cur + n - 1) % n)
+	case do == cmdMoveTabNext:
+		w.moveTab(w.cur, 1)
+	case do == cmdMoveTabPrevious:
+		w.moveTab(w.cur, -1)
+	case e.Name == "9": // the last tab, as Chromium
+		w.setCur(n - 1)
+	default:
+		w.selectTab(int(e.Name[0] - '1'))
 	}
 }
 

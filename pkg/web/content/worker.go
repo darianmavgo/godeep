@@ -17,6 +17,7 @@ import (
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/js"
 	"godeep/pkg/web/raster"
+	"godeep/pkg/web/trace"
 	"godeep/pkg/web/v8/value"
 )
 
@@ -201,6 +202,9 @@ func (p *Page) workerPage(w *worker) *Page {
 	if strings.HasPrefix(w.url, "data:") {
 		sub.origin, sub.opaque = "", true
 	}
+	if !w.shared && w.sw == nil && w.audio == nil { // the others aren't of the page alone
+		sub.trace = p.trace.Worker()
+	}
 	return sub
 }
 
@@ -316,6 +320,13 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 	w.mu.Unlock()
 	if gone {
 		return nil
+	}
+	if sub.trace != nil {
+		id := newTargetID()
+		if target != nil {
+			id = target.id
+		}
+		defer sub.trace.Enter(&trace.Thread{Page: sub.trace, Runtime: rt, URL: w.url, ID: id, Post: sub.post})()
 	}
 	if w.audio != nil {
 		rt.Unlock()

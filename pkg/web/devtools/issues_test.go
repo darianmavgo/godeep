@@ -95,9 +95,15 @@ func issuesLike(t *testing.T, file, address, script, next string, names *strings
 	ask := func(c asker) string {
 		got := c.do("Network.enable", "") // without it Chromium doesn't tell of CORS
 		got = append(got, c.do("Audits.enable", "")...)
+		if filepath.Base(file) == "sheetissues.txt" {
+			c.do("DOM.enable", "")
+			got = append(got, c.do("CSS.enable", "")...)
+		}
 		got = append(got, c.run("var asked = "+script)...)
 		if o, ok := c.(*own); ok {
 			got = append(got, o.over("asked")...)
+		} else {
+			got = append(got, c.do("Runtime.evaluate", `{"expression":"asked","awaitPromise":true}`)...)
 		}
 		got = append(got, c.do("Audits.checkFormsIssues", "")...)
 		if next != "" {
@@ -141,6 +147,10 @@ func issuesLike(t *testing.T, file, address, script, next string, names *strings
 					switch k {
 					case "frameId", "loaderId", "documentNodeId", "violatingNodeId":
 						d[k] = "some"
+					case "nodeId":
+						l := c.do("DOM.describeNode", fmt.Sprintf(`{"backendNodeId":%.0f}`, v))
+						_, id, _ := strings.Cut(l[len(l)-1], `"id","`)
+						d[k], _, _ = strings.Cut(id, `"`)
 					case "affectedFrame", "parentFrame", "blockedFrame":
 						v := v.(map[string]any)
 						frameUses[fmt.Sprint(v["frameId"])]++

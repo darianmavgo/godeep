@@ -22,6 +22,7 @@ type traced struct {
 	TS, Dur           float64
 	PID, TID          int
 	Args              map[string]any
+	ID2               struct{ Local string }
 }
 
 // data is the value at the path in the event's data.
@@ -65,7 +66,7 @@ func (c *talker) recording() map[string][]traced {
 	return m
 }
 
-const recordAll = `{"transferMode":"ReportEvents","traceConfig":{"includedCategories":["-*","blink.user_timing","devtools.timeline","disabled-by-default-devtools.timeline","disabled-by-default-devtools.timeline.frame","loading","v8.execute","disabled-by-default-devtools.screenshot"]}}`
+const recordAll = `{"transferMode":"ReportEvents","traceConfig":{"includedCategories":["-*","blink.user_timing","devtools.timeline","disabled-by-default-devtools.timeline","disabled-by-default-devtools.timeline.frame","disabled-by-default-devtools.timeline.stack","blink.console","loading","v8.execute","disabled-by-default-devtools.screenshot"]}}`
 
 func TestTracing(t *testing.T) {
 	at := site(t, map[string]string{
@@ -127,7 +128,7 @@ func TestTracing(t *testing.T) {
 		"firstContentfulPaint":              func(e *traced) bool { return e.data("navigationId") != "" },
 		"largestContentfulPaint::Candidate": func(e *traced) bool { return e.data("nodeName") == "H1 id='h'" },
 		"here":                              func(e *traced) bool { return e.Ph == "I" && e.data("detail") == "5" },
-		"all":                               func(e *traced) bool { return e.Ph == "e" && e.ID != "" },
+		"all":                               func(e *traced) bool { return e.Ph == "e" && e.ID2.Local != "" },
 		"DrawFrame":                         func(e *traced) bool { return e.Args["frameSeqId"] != nil },
 		"RunTask":                           func(e *traced) bool { return e.Dur > 0 },
 	} {
@@ -245,7 +246,7 @@ func TestTracedCallbacks(t *testing.T) {
 		if !strings.Contains(x.want, `"id"`) {
 			delete(data, "id")
 		}
-		for _, k := range []string{"stackTrace", "scriptId", "nodeId", "traceId", "allottedMilliseconds"} {
+		for _, k := range []string{"stackTrace", "sampleTraceId", "scriptId", "nodeId", "traceId", "allottedMilliseconds"} {
 			delete(data, k)
 		}
 		got, _ := json.Marshal(data)
@@ -253,7 +254,7 @@ func TestTracedCallbacks(t *testing.T) {
 			t.Errorf("%s: %s %s, a stack %v; want %s %s, %v", x.name, e.Ph, s, stack, x.ph, x.want, x.stack)
 		}
 	}
-	if a := m["Animation"]; len(a) != 3 || a[2].Ph != "e" || a[0].ID == "" || a[0].ID != a[2].ID {
+	if a := m["Animation"]; len(a) != 3 || a[2].Ph != "e" || a[0].ID2.Local == "" || a[0].ID2 != a[2].ID2 {
 		t.Errorf("the animation: %+v", a)
 	}
 	if a, b := m["SchedulePostMessage"], m["HandlePostMessage"]; len(a) != 1 || len(b) != 1 || a[0].data("traceId") != b[0].data("traceId") {
