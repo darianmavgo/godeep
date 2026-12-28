@@ -130,3 +130,21 @@ func (p *Page) noteLine(source, level, text, at string, line int) {
 	q.showNote(source, level, text, at, line)
 	q.showConsole(level, text, source)
 }
+
+// noteHere is a note about what a script does now, with its place in it.
+func (p *Page) noteHere(source, level, text string) {
+	p.logConsole(level, text)
+	q := p.tells()
+	if q == nil {
+		return
+	}
+	e := ConsoleEntry{Source: source, Level: level, Text: text}
+	for _, s := range p.Runtime.StackFrames(1) { // SourceLocation::Capture has one
+		e.Frames = append(e.Frames, fetch.StackFrame(s))
+	}
+	if len(e.Frames) > 0 {
+		e.URL, e.Line = e.Frames[0].URL, e.Frames[0].Line
+	}
+	q.showEntry(e)
+	q.showConsole(level, text, source)
+}

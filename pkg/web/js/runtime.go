@@ -81,6 +81,8 @@ type Runtime struct {
 	dom       *DOM          // nil in a worker
 	clock     Clock
 	virtual   *VirtualClock
+	steer     *Steering // whose time it is, if the tools steer that
+	lastSeq   int       // see RunDue
 	console   Console
 	said      []*Message // see Watch
 	saidSize  int
@@ -344,8 +346,11 @@ func (r *Runtime) TaskMS() float64 { return r.ms(r.TaskNow()) }
 func (r *Runtime) NowMS() float64 { return r.ms(r.clock.Now()) }
 
 func (r *Runtime) ms(d time.Duration) float64 {
-	if c, ok := r.clock.(wallClock); ok {
+	switch c := r.clock.(type) {
+	case wallClock:
 		return c.shownMS(d)
+	case steered:
+		return wallClock{c.start}.shownMS(d)
 	}
 	return float64(d) / float64(time.Millisecond)
 }
@@ -354,6 +359,9 @@ func (r *Runtime) ms(d time.Duration) float64 {
 // page has no clock of the wall.
 func (r *Runtime) At(t time.Time) (ms float64, ok bool) {
 	c, ok := r.clock.(wallClock)
+	if v, steers := r.clock.(steered); steers { // which has nothing to do with t
+		return wallClock{v.start}.shownMS(v.Now()), true
+	}
 	if !ok {
 		return 0, false
 	}
@@ -797,9 +805,15 @@ const timerBudget = 12 * time.Millisecond
 // due (NextTimer is then 0). It reports whether any ran.
 func (r *Runtime) runDue() bool {
 	ran := false
+	if r.lastSeq == 0 && r.steer.Halted() {
+		return false
+	}
 	now := r.clock.Now()
 	start := time.Now()
-	for len(r.timers) > 0 && r.timers[0].due <= now && (!ran || time.Since(start) < timerBudget) {
+	for len(r.timers) > 0 && r.timers[0].due <= now && (!ran || time.Since(start) < timerBudget || r.lastSeq > 0) {
+		if r.lastSeq > 0 && r.timers[0].seq > r.lastSeq || r.steer.ran() {
+			break
+		}
 		t := heap.Pop(&r.timers).(*timer)
 		depth := t.depth
 		if t.repeat {
@@ -1042,8 +1056,11 @@ func (r *Runtime) Tick(frame bool) {
 
 // NextTimer is how long until the next timer is due (ok false if none).
 func (r *Runtime) NextTimer() (time.Duration, bool) {
-	if len(r.timers) == 0 {
+	if len(r.timers) == 0 || r.steer.Halted() {
 		return 0, false
+	}
+	if r.steer.Steers() && r.timers[0].due > r.clock.Now() {
+		return 2 * time.Millisecond, true // time may pass at any moment
 	}
 	return max(r.timers[0].due-r.clock.Now(), 0), true
 }

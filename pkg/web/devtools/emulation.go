@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
@@ -36,6 +37,7 @@ type emulation struct {
 	id       fetch.Identity // of now
 	platform string
 	on       bool // now has something
+	time     virtualTime
 	sensors  int  // how many there have been
 	tilts    bool // the relative orientation is that of the DeviceOrientation domain
 }
@@ -68,12 +70,13 @@ func newEmulation(s *Session) Part {
 			"setEmulatedOSTextScale":         e.textScale,
 			"setSafeAreaInsetsOverride":      e.insets,
 			"setCPUPerformanceOverride":      e.tier,
-			"setAutoDarkModeOverride":        e.only("enabled", "", "false"),
+			"setAutoDarkModeOverride":        e.darken,
 			"setDataSaverOverride":           e.saver,
 			"setFocusEmulationEnabled":       e.flag("enabled", func(n *content.Emulation) *bool { return &n.Focus }),
 			"setScrollbarsHidden":            e.flag("hidden", func(n *content.Emulation) *bool { return &n.NoBars }),
 			"setDocumentCookieDisabled":      e.flag("disabled", func(n *content.Emulation) *bool { return &n.NoCookies }),
 			"setDisabledImageTypes":          e.images,
+			"setVirtualTimePolicy":           e.virtualTime,
 			"setAutomationOverride":          e.flag("enabled", func(n *content.Emulation) *bool { return &n.Driven }),
 		},
 		Page: func(p *content.Page) {
@@ -82,6 +85,8 @@ func newEmulation(s *Session) Part {
 			}
 		},
 		Close: func() {
+			e.leave()
+			e.time.leave()
 			if e.on {
 				e.tell(nil)
 			}
@@ -118,20 +123,6 @@ func (e *emulation) ownScale(c *Call) (any, error) {
 	return nil, nil
 }
 
-// only is a command that can be asked for one of these values so far, which change nothing.
-func (e *emulation) only(name string, can ...string) Command {
-	return func(c *Call) (any, error) {
-		m := map[string]rawValue{}
-		if err := c.Bind(&m); err != nil {
-			return nil, err
-		}
-		if slices.Contains(can, string(m[name])) {
-			return nil, nil
-		}
-		return nil, &Error{Code: serverError, Message: c.Method + ": Gomium can't do this yet"}
-	}
-}
-
 // flag is a command that switches the setting at with its parameter name.
 func (e *emulation) flag(name string, at func(*content.Emulation) *bool) Command {
 	return func(c *Call) (any, error) {
@@ -152,6 +143,21 @@ func (e *emulation) flag(name string, at func(*content.Emulation) *bool) Command
 		}
 		return nil, nil
 	}
+}
+
+// darken switches automatic dark mode, which without the tools is off.
+func (e *emulation) darken(c *Call) (any, error) {
+	var a struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := c.Bind(&a); err != nil {
+		return nil, err
+	}
+	if e.now.Darken != a.Enabled {
+		e.now.Darken = a.Enabled
+		e.apply()
+	}
+	return nil, nil
 }
 
 func (e *emulation) vision(c *Call) (any, error) {
@@ -196,7 +202,7 @@ func (e *emulation) made() *content.Emulation {
 // apply tells the page and the window what e is now.
 func (e *emulation) apply() {
 	n := &e.now
-	e.on = n.NoLocalFonts || n.Metrics || n.Touch > 0 || n.Mouse || n.Media != "" || len(n.Is) > 0 || n.CPUs > 0 || n.NoJS ||
+	e.on = n.Time != nil || n.NoLocalFonts || n.Darken || n.Metrics || n.Touch > 0 || n.Mouse || n.Media != "" || len(n.Is) > 0 || n.CPUs > 0 || n.NoJS ||
 		n.Zone != "" || n.Locale != "" || n.Slow > 1 || n.Place != nil ||
 		n.Vision != "" || n.Focus || n.NoBars || n.NoCookies || n.Driven || len(n.Insets) > 0 || n.TextScale > 0 || len(n.NoImages) > 0 || n.SaveData || n.Crease != nil || n.Posture != "" || len(n.Sensors) > 0 || n.Tilts > 0 || n.Tier != "" ||
 		e.platform != "" || e.id != (fetch.Identity{})
@@ -662,12 +668,46 @@ func (e *emulation) zone(c *Call) (any, error) {
 	if err := need(c, "timezoneId"); err != nil {
 		return nil, err
 	}
-	if ok, _ := v8.KnowsPlace(a.ID, ""); !ok {
+	known, _ := v8.KnowsPlace(a.ID, "")
+	inPlace.Lock()
+	by := inPlace.zone[e.s.target]
+	switch {
+	case a.ID == "" && by == e:
+		delete(inPlace.zone, e.s.target)
+	case by != nil && (a.ID == "" || a.ID == by.now.Zone), by == e && !known: // as Chromium: it stays, without an error
+		inPlace.Unlock()
+		return nil, nil
+	case by != nil && by != e:
+		inPlace.Unlock()
+		return nil, &Error{Code: serverError, Message: "Timezone override is already in effect"}
+	case !known:
+		inPlace.Unlock()
 		return nil, invalid("Invalid timezone id")
+	case a.ID != "":
+		inPlace.zone[e.s.target] = e
 	}
 	e.now.Zone = a.ID
+	inPlace.Unlock()
 	e.apply()
 	return nil, nil
+}
+
+// inPlace says which session of a tab has given it a timezone or a language: another one
+// can't then. (Chromium has that for all tabs of a process.)
+var inPlace = struct {
+	sync.Mutex
+	zone, locale map[Target]*emulation
+}{zone: map[Target]*emulation{}, locale: map[Target]*emulation{}}
+
+// leave gives up what e has in inPlace.
+func (e *emulation) leave() {
+	inPlace.Lock()
+	defer inPlace.Unlock()
+	for _, m := range []map[Target]*emulation{inPlace.zone, inPlace.locale} {
+		if m[e.s.target] == e {
+			delete(m, e.s.target)
+		}
+	}
 }
 
 func (e *emulation) locale(c *Call) (any, error) {
@@ -678,10 +718,23 @@ func (e *emulation) locale(c *Call) (any, error) {
 		return nil, err
 	}
 	a.Locale = strings.ReplaceAll(a.Locale, "_", "-") // ICU's way of writing it
-	if _, ok := v8.KnowsPlace("", a.Locale); !ok {
+	_, known := v8.KnowsPlace("", a.Locale)
+	inPlace.Lock()
+	by := inPlace.locale[e.s.target]
+	switch {
+	case by != nil && by != e:
+		inPlace.Unlock()
+		return nil, &Error{Code: serverError, Message: "Another locale override is already in effect"}
+	case !known:
+		inPlace.Unlock()
 		return nil, &Error{Code: serverError, Message: "Invalid locale name"}
+	case a.Locale == "":
+		delete(inPlace.locale, e.s.target)
+	default:
+		inPlace.locale[e.s.target] = e
 	}
 	e.now.Locale = a.Locale
+	inPlace.Unlock()
 	e.apply()
 	return nil, nil
 }

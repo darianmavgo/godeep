@@ -91,7 +91,18 @@ func (t *tab) Navigate(address string) {
 		}
 		return content.LoadWithOptions(fetch.WithWatch(t.ctx, &t.watch), address, opt)
 	}
+	if t.device != nil && t.device.Time.Steers() { // it may have to wait for that
+		go func() {
+			p, err := load()
+			t.Do(func(*content.Page) { t.shows(was, p, err) })
+		}()
+		return
+	}
 	p, err := load()
+	t.shows(was, p, err)
+}
+
+func (t *tab) shows(was, p *content.Page, err error) {
 	if err != nil {
 		t.t.Error(err)
 		return

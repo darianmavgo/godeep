@@ -12,6 +12,7 @@ import (
 	"golang.org/x/text/transform"
 
 	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/js"
 )
 
 // wholeFor is how long the rest of a document may take, once it begins to come,
@@ -37,6 +38,8 @@ type Incoming struct {
 	took   time.Duration
 
 	more chan struct{} // something is new
+	hold *js.Steering  // the page gets nothing while this has halted
+	held func()        // has more told once it goes on
 
 	// The document's address, and the encoding of the page around it if that is of
 	// the same origin, for a frame. Set before Begin.
@@ -290,6 +293,11 @@ func (in *Incoming) Ended() (took time.Duration, size int, err error) {
 // last.
 func (in *Incoming) take() (text string, last bool) {
 	in.mu.Lock()
+	if in.hold.Halted() {
+		in.mu.Unlock()
+		in.held()
+		return "", false
+	}
 	b, last := in.body, in.ended
 	in.body, in.taken = nil, in.size
 	in.mu.Unlock()
