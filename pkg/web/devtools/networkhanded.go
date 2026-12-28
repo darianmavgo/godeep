@@ -41,9 +41,9 @@ func (h *handed) give(to *network) {
 }
 
 // waits reports whether it is open yet if the frame of r, whose document r brings, becomes
-// another target.
+// another target. One of the same site never does.
 func (n *network) waits(r *request) bool {
-	return r.id == r.sent.Document && r.sent.Frame != "" && r.sent.Frame != n.s.FrameID() && typeOfSent(r.sent) == "Document" && n.seen[r.sent.Frame] != r.id
+	return r.id == r.sent.Document && r.sent.Frame != "" && r.sent.Frame != n.s.FrameID() && !sameSite(r.sent) && typeOfSent(r.sent) == "Document" && n.seen[r.sent.Frame] != r.id
 }
 
 // loads is step for what comes after the answer.
