@@ -315,7 +315,9 @@ func (n *network) load(c *Call) (any, error) {
 			return nil, invalid("Parameter frameId must be provided for frame targets")
 		}
 		p = n.s.pageOf(*in.FrameID)
-		if p == nil && n.s.siteOf(*in.FrameID) != nil {
+		if around, empty := n.s.around(*in.FrameID); empty {
+			p = around
+		} else if p == nil && around != nil {
 			return nil, invalid("Frame not under control of agent host")
 		}
 	}

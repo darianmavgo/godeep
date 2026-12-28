@@ -156,15 +156,22 @@ func (s *Session) loaderOf(id string) (loader string) {
 
 // siteOf is the page that has the site of the frame named id: its own, or the one around
 // it for an empty frame that shows none.
-func (s *Session) siteOf(id string) (found *content.Page) {
+func (s *Session) siteOf(id string) *content.Page {
+	p, _ := s.around(id)
+	return p
+}
+
+// around is siteOf, and whether the frame is empty.
+func (s *Session) around(id string) (found *content.Page, empty bool) {
 	if p := s.pageOf(id); p != nil || s.page == nil {
-		return p
+		return p, false
 	}
 	var in func(p *content.Page)
 	in = func(p *content.Page) {
 		p.FrameTree(func(i content.FrameInfo, sub *content.Page) {
 			if i.ID == id {
 				found = p
+				empty = i.URL == "" || i.URL == "about:blank"
 			}
 			if sub != nil && found == nil {
 				in(sub)
@@ -172,7 +179,7 @@ func (s *Session) siteOf(id string) (found *content.Page) {
 		})
 	}
 	in(s.page)
-	return found
+	return found, empty
 }
 
 // frameID is the protocol's name for a frame that content or fetch names id.

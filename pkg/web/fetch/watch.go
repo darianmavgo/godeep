@@ -485,7 +485,8 @@ type watched struct {
 	frame     string
 	r         Request
 	spaceOf   func(host string) string
-	referer   *string // what AddHeaders has instead of the page's, as it was given
+	referer   *string     // what AddHeaders has instead of the page's, as it was given
+	added     http.Header // of the request, with those of AddHeaders; nil: none
 	times     timed
 	begun     time.Time
 	jar       *cookies.CookieJar // nil if no cookies go with it, nor are kept
@@ -914,6 +915,9 @@ func (t *watched) heads(res *Response) {
 // few to one that it answers itself; it has no cache of its own for pages and what scripts fetch.
 func (t *watched) asIfSent() http.Header {
 	h := t.r.Header.Clone()
+	if t.added != nil && (t.kept != "memory" || !blinkKeeps[t.kind()]) {
+		h = t.added.Clone()
+	}
 	if h == nil {
 		h = http.Header{}
 	}
@@ -1210,8 +1214,11 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 	}
 	r.Allow = t.passes(r.Allow)
 	t.spaceOf = f.hosts.spaceOf
-	r.Header = WithAddedHeaders(ctx, r.Dest, r.Header)
-	if by := addedHeaders(ctx, r.Dest)["Referer"]; by != nil && !navigates(r.Dest) {
+	if extra := addedHeaders(ctx, r.Dest); extra != nil {
+		r.Header = WithAddedHeaders(ctx, r.Dest, r.Header)
+		t.added = r.Header
+	}
+	if by := t.added["Referer"]; by != nil && !navigates(r.Dest) {
 		t.referer = &by[0]
 	}
 	if t.w.past.Load() > 0 && !strings.EqualFold(r.Cache, "only-if-cached") { // InspectorNetworkAgent::PrepareRequest
