@@ -138,6 +138,9 @@ func (p *Page) sitePermissionState(kind, modeKey string) string {
 // popupsAllowed reports whether site_permission.popups or a per-site rule
 // permits pop-ups without transient user activation.
 func (p *Page) popupsAllowed() bool {
+	if p.origin == "devtools://devtools" { // allowlisted_primary_schemes: a recording that is loaded has a window
+		return true
+	}
 	switch p.asks.told(Popups) {
 	case "granted":
 		return true

@@ -1085,7 +1085,7 @@
     if (how === "end" || how === "there" || how === "back") { due.add(a); wantFrame(); } else if (how === "line") { waiting.add(a); wantFrame(); } else if (how === "cancel") {
       known.delete(id);
       a._took(rows);
-    } else if (how === "style") a._sync(false);
+    } else if (how === "style") { a._sync(false); if (spy) spied(a); }
     else if (how === "gone") a._forget();
   };
 

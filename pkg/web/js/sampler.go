@@ -145,3 +145,20 @@ func (r *Runtime) OnProfile(f func(begin bool, title string, at []v8.Frame)) {
 		return value.Undefined(), nil
 	}))
 }
+
+// OnStamp has f told of console.timeStamp; f may be nil.
+func (r *Runtime) OnStamp(f func(title string)) {
+	if !r.hasInternal {
+		return
+	}
+	if f == nil {
+		r.callInternal("__onStamp", value.Null())
+		return
+	}
+	r.callInternal("__onStamp", value.FromNative(func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		if len(a) > 0 {
+			f(a[0].ToString())
+		}
+		return value.Undefined(), nil
+	}))
+}

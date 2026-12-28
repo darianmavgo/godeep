@@ -109,6 +109,8 @@
   let contexts = 0;
   let profiled = null; // see sampler.go
   _int.__onProfile = (f) => { profiled = f; };
+  let stamped = null; // likewise
+  _int.__onStamp = (f) => { stamped = f; };
   // consoleOf makes the functions of a console; those of console.context(name) have
   // counters and timers of their own.
   const consoleOf = (context) => {
@@ -144,7 +146,7 @@
       // These are for recordings of the developer tools; without one they do nothing.
       profile: (...a) => { const l = labelOf(a); if (profiled !== null) profiled(true, a[0] === undefined ? "" : l); },
       profileEnd: (...a) => { const l = labelOf(a); if (profiled !== null) profiled(false, a[0] === undefined ? "" : l); },
-      time: (...a) => { const l = labelOf(a); if (timers.has(l)) line("warning", "warn", "Timer '" + l + "' already exists", []); else timers.set(l, __clockMS()); },
+      time: (...a) => { const l = labelOf(a); if (timers.has(l)) line("warning", "warn", "Timer '" + l + "' already exists", []); else { timers.set(l, __clockMS()); if (rec !== null) rec("time", l); } },
       timeLog: (...a) => {
         const l = labelOf(a), from = timers.get(l);
         if (from === undefined) return missing("Timer", l);
@@ -154,9 +156,10 @@
         const l = labelOf(a), from = timers.get(l);
         if (from === undefined) return missing("Timer", l);
         timers.delete(l);
+        if (rec !== null) rec("timeEnd", l);
         line("timeEnd", "debug", l + ": " + since(from), []);
       },
-      timeStamp: (...a) => { labelOf(a); if (rec !== null && a.length) rec("stamp", ...a); },
+      timeStamp: (...a) => { const l = labelOf(a); if (stamped !== null) stamped(l); if (rec !== null && a.length) { if (a[6] !== null && typeof a[6] === "object") a[6] = JSON.stringify(a[6]); rec("stamp", ...a); } },
     };
   };
   const theConsole = Object.assign(Object.create({}), consoleOf(""), {
@@ -222,6 +225,13 @@
   // places is what the developer tools want to know where a script does something that can be
   // stopped at (their Event Listener Breakpoints). It may give what is to be called after it.
   let places = null;
+  // __asks notes that the page asks for something of that name that comes later, for
+  // __comes, which does it: what led to it is known then. leads is set while anybody wants that.
+  let leads = false;
+  _int.__chains = (on) => { leads = on; };
+  _int.__asks = (name) => (leads ? __chain(name) : null);
+  _int.__sends = (name) => (leads ? __chain(name, true) : null); // for a message
+  _int.__comes = (task, fn) => (task ? __chained(task, fn) : fn());
   _int.__places = (f) => { places = f; };
   _int.__place = (name) => { if (places !== null) places(name); };
   const guard = (fn, thisArg, args, kind) => {
@@ -248,7 +258,10 @@
     ms = Math.max(ms | 0, 0);
     if (src !== undefined) {
       if (__host && __host("timerText") === false || !src) return 0;
-      fn = () => __evalScript(src, "");
+      fn = () => {
+        const after = places !== null ? places("scriptFirstStatement") : null;
+        try { return __evalScript(src, ""); } finally { if (after) after(); }
+      };
       args = [];
     }
     const id = nextTimer++;

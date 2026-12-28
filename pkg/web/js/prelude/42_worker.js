@@ -404,6 +404,26 @@
     } catch (e) { return "!" + (e instanceof DOMException ? e.message : what + String(e)); }
   });
   define(_int, "__unpack", (m, more) => eventOf(m, more));
+  // What goes to another window or to or from a worker has, while there is a recording, a
+  // number last, by which the end of its way is known. said adds it, and hears calls fn, by
+  // which m arrives.
+  let rec = null; // see trace.go
+  _int.__recorder((f) => { rec = f; });
+  const { random } = Math, numberOf = () => String(Math.floor(random() * 2 ** 52));
+  const said = (m) => {
+    if (rec === null) return m;
+    const id = numberOf();
+    rec("asked", "SchedulePostMessage", "traceId", id);
+    return m.slice(0, -1) + ',"' + id + '"]';
+  };
+  const hears = (m, fn) => {
+    const id = rec !== null && typeof m === "string" && m[0] === "\u0001" ? JSON.parse(m.slice(1))[3] : undefined;
+    if (id === undefined) return fn();
+    rec("begin", "HandlePostMessage", "traceId", id);
+    try { return fn(); } finally { if (rec !== null) rec("end"); }
+  };
+  define(_int, "__packTo", (m, value) => said(sent(m.what, value, m.transfer, true)));
+  define(_int, "__hears", hears);
   define(_int, "__unpackValue", (m) => got(m)[0]);
 
   define(g, "structuredClone", function structuredClone(value, options) {
@@ -431,7 +451,7 @@
       const m = sent(what, message, transfer, s.id > 0, this);
       if (s.gone) return;
       if (s.id) host("port", "post", s.id, m);
-      else if (s.peer) enqueue(s.peer, m);
+      else if (s.peer) enqueue(s.peer, m, _int.__sends("postMessage"));
     }
     start() {
       const s = state(this);
@@ -456,10 +476,12 @@
     return s;
   };
   const newPort = () => { building = true; try { return new MessagePort(); } finally { building = false; } };
-  const enqueue = (s, m) => { s.q.push(m); if (s.open) task(() => flush(s)); };
+  const askers = new WeakMap(); // what led to a message, while that is wanted
+  const enqueue = (s, m, by) => { s.q.push(m); if (by && typeof m === "object") askers.set(m, by); if (s.open) task(() => flush(s)); };
   const flush = (s) => {
     if (s.gone || !s.open || !s.q.length) return;
-    _int.__dispatchTo(s.port, eventOf(s.q.shift(), { origin: "" }));
+    const m = s.q.shift(), by = typeof m === "object" ? askers.get(m) : null;
+    _int.__comes(by, () => _int.__dispatchTo(s.port, eventOf(m, { origin: "" })));
   };
   // leave sends a port away from this runtime and gives its id.
   const leave = (p) => {
@@ -587,7 +609,7 @@
     postMessage(message, transfer) {
       const what = "Failed to execute 'postMessage' on 'Worker': ";
       if (!arguments.length) throw new TypeError(what + "1 argument required, but only 0 present.");
-      host("worker", "post", this.#id, sent(what, message, transfer, true));
+      host("worker", "post", this.#id, said(sent(what, message, transfer, true)));
     }
     terminate() { workers.delete(this.#id); host("worker", "end", this.#id); }
   }
@@ -609,7 +631,7 @@
   handlers(SharedWorker.prototype, ["onerror"]);
   define(_int, "__workerMsg", (id, m) => {
     const w = workers.get(id);
-    if (w) _int.__dispatchTo(w, eventOf(m, { origin: "" }));
+    if (w) hears(m, () => _int.__dispatchTo(w, eventOf(m, { origin: "" })));
   });
   // __workerErr says that a worker did not load (no message) or has an error
   // that it did not handle.
@@ -630,14 +652,12 @@
   define(g, "SharedWorker", SharedWorker);
 
   // ---- Messages to the window itself ------------------------------------------
-  let rec = null, posted = 0; // see trace.go
-  _int.__recorder((f) => { rec = f; });
   define(g, "postMessage", function postMessage(message, targetOrigin, transfer) {
     const { what, to, transfer: given } = _int.__toWindow(arguments);
     const m = sent(what, message, given, false);
     if (to !== "*" && to !== "/" && to !== g.location.origin) return;
     const origin = g.location.origin;
-    const id = String(++posted);
+    const id = numberOf();
     if (rec !== null) rec("asked", "SchedulePostMessage", "traceId", id);
     task(() => {
       if (rec !== null) rec("begin", "HandlePostMessage", "traceId", id);
@@ -763,7 +783,7 @@
     if (!shared) methods.postMessage = function postMessage(message, transfer) {
       const what = "Failed to execute 'postMessage' on 'DedicatedWorkerGlobalScope': ";
       if (!arguments.length) throw new TypeError(what + "1 argument required, but only 0 present.");
-      host("worker", "tell", sent(what, message, transfer, true));
+      host("worker", "tell", said(sent(what, message, transfer, true)));
     };
     if (!service) methods.close = function close() { host("worker", "close"); };
     for (const [k, f] of Object.entries(methods)) Object.defineProperty(g, k, { value: native(f, k), writable: true, enumerable: true, configurable: true });
@@ -786,7 +806,7 @@
     }
     Object.defineProperty(FileReaderSync.prototype, Symbol.toStringTag, { value: "FileReaderSync", configurable: true });
     define(g, "FileReaderSync", FileReaderSync);
-    define(_int, "__toWorker", (m) => { _int.__dispatchTo(g, eventOf(m, { origin: "" })); });
+    define(_int, "__toWorker", (m) => { hears(m, () => _int.__dispatchTo(g, eventOf(m, { origin: "" }))); });
     define(_int, "__connect", (id) => {
       const port = arrive(id);
       _int.__dispatchTo(g, new MessageEvent("connect", { data: "", ports: Object.freeze([port]), source: port }));

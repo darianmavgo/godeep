@@ -92,6 +92,7 @@ type (
 		To    int
 
 		CondPos, PostPos int
+		Semi             int // after the declarations, if functions in the loop may keep those of each turn, or 0
 	}
 	ForInOfStmt struct {
 		IsOf, IsAwait bool
@@ -174,6 +175,7 @@ type PropKey struct {
 	Computed Expr   // non-nil for [expr]
 	Private  *Ident // non-nil for #name
 	Pos      int
+	ExprAt   int // where Computed begins
 }
 
 // FuncKind says how a function was written.

@@ -578,7 +578,7 @@ func (p *Page) animate(who mover, was []string) (changed bool) {
 			if !run.own && run.script == nil {
 				p.pause(run, a.Paused)
 			}
-			if run.id != 0 && (run.own || run.script != nil) {
+			if run.id != 0 && (run.own || run.script != nil || m.spy != nil) {
 				m.tell(p, run.id, "style")
 			}
 			continue

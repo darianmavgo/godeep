@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -28,7 +29,6 @@ type styles struct {
 	p        *content.Page // of the command's node, or the tab's
 	stops    []func()
 	heard    map[*content.Page]bool
-	count    int
 	sheets   []*openSheet  // the strongest last
 	inTrees  []placedSheet // those sheets, once for each tree
 	by       map[any]*openSheet
@@ -62,6 +62,9 @@ type openSheet struct {
 	src    *css.Source
 	lines  []int // where each line starts
 }
+
+// sheetID is the styleSheetId of the sheet with a number.
+func sheetID(nr int64) string { return fmt.Sprintf("style-sheet-%d-%d", os.Getpid(), nr) }
 
 // placedSheet is a sheet in one of the trees that it is for.
 type placedSheet struct {
@@ -145,6 +148,7 @@ func (a *styles) commands() Commands {
 func (a *styles) enable(c *Call) (any, error) {
 	if !a.on {
 		a.on = true
+		a.s.stylesOn.Store(true)
 		a.watch()
 	}
 	return nil, nil
@@ -158,6 +162,7 @@ func (a *styles) disable(*Call) (any, error) {
 	a.restore()
 	a.leave()
 	a.on = false
+	a.s.stylesOn.Store(false)
 	return nil, nil
 }
 
@@ -282,8 +287,7 @@ func (a *styles) know(p *content.Page, list []*openSheet, there map[any]bool) []
 		there[in.Key()] = true
 		o := a.by[in.Key()]
 		if o == nil {
-			a.count++
-			o = &openSheet{InspectedSheet: in, p: p, id: fmt.Sprintf("style-sheet-%d-%d", os.Getpid(), a.count), origin: "regular"}
+			o = &openSheet{InspectedSheet: in, p: p, id: sheetID(in.Number()), origin: "regular"}
 			if in.Ours {
 				o.origin = "inspector"
 			}
@@ -297,7 +301,10 @@ func (a *styles) know(p *content.Page, list []*openSheet, there map[any]bool) []
 				a.s.Event("CSS.styleSheetChanged", map[string]any{"styleSheetId": o.id})
 			}
 		} else if !seen {
-			o.InspectedSheet = in
+			other := !slices.Equal(o.Gone, in.Gone)
+			if o.InspectedSheet = in; other {
+				o.read(p)
+			}
 		}
 		a.inTrees = append(a.inTrees, placedSheet{o, in.Root})
 		if !seen {
@@ -315,6 +322,13 @@ func (o *openSheet) read(p *content.Page) {
 		o.src.FoldNames()
 	}
 	o.lines = lineStarts(o.Text)
+	for _, r := range o.src.Wrong {
+		line, col := place(o.Text, o.lines, r.At)
+		if line == 0 {
+			col += o.Col
+		}
+		p.SheetIssue(r, o.Address, o.Line+line+1, col+1)
+	}
 }
 
 func lineStarts(text string) []int {
@@ -367,10 +381,10 @@ func offset(text string, lines []int, line, col int) int {
 }
 
 type sourceRange struct {
-	StartLine   int `json:"startLine"`
-	StartColumn int `json:"startColumn"`
-	EndLine     int `json:"endLine"`
-	EndColumn   int `json:"endColumn"`
+	StartLine   int `json:"startLine" need:""`
+	StartColumn int `json:"startColumn" need:""`
+	EndLine     int `json:"endLine" need:""`
+	EndColumn   int `json:"endColumn" need:""`
 }
 
 func (o *openSheet) at(s css.Span) *sourceRange {
@@ -382,10 +396,18 @@ func (o *openSheet) at(s css.Span) *sourceRange {
 
 // span is r in bytes.
 func (r sourceRange) span(text string) (css.Span, error) {
+	for i, n := range []int{r.StartLine, r.StartColumn, r.EndLine, r.EndColumn} {
+		if n < 0 {
+			return css.Span{}, errors.New("range." + []string{"startLine", "startColumn", "endLine", "endColumn"}[i] + " must be a non-negative integer")
+		}
+	}
 	lines := lineStarts(text)
 	s := css.Span{From: offset(text, lines, r.StartLine, r.StartColumn), To: offset(text, lines, r.EndLine, r.EndColumn)}
-	if s.From < 0 || s.To < s.From {
+	if s.From < 0 || s.To < 0 {
 		return s, errors.New("Specified range is out of bounds")
+	}
+	if s.To < s.From {
+		return s, errors.New("Range start must not succeed its end")
 	}
 	return s, nil
 }

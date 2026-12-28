@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/css"
@@ -24,6 +25,11 @@ type tree struct {
 	searches   map[string][]*dom.Node
 	lastSearch int
 	marked     []marked
+
+	deaf func() // ends hearing of the ends of documents
+	mu   sync.Mutex
+	now  *content.Page // what the tab shows, while listening
+	done *content.Page // one that was parsed before the tab has shown it
 }
 
 func newTree(s *Session) Part {
@@ -86,7 +92,7 @@ func newTree(s *Session) Part {
 			"getImplicitAnchorCandidates":        d.openersOf,
 		},
 		Page:  d.page,
-		Close: func() { d.t.letGo(); d.unmark(); d.t.unwatch() },
+		Close: func() { d.listen(false); d.t.letGo(); d.unmark(); d.t.unwatch() },
 	}
 }
 
@@ -96,9 +102,50 @@ func (d *tree) page(p *content.Page) {
 	d.t.forget()
 	// Not while there is no page: the frontend would ask for its document, and never again
 	// after the error.
+	d.mu.Lock()
+	done := p != nil && d.done == p
+	d.done, d.now = nil, p
+	d.mu.Unlock()
 	if d.t.on && p != nil {
 		d.s.Event("DOM.documentUpdated", nil)
+		if done {
+			d.s.Event("DOM.documentUpdated", nil)
+		}
 	}
+}
+
+// listen has the client told once more of a document that has been parsed: it asks for the
+// tree again then (DomContentLoadedEventFired of inspector_dom_agent.cc).
+func (d *tree) listen(on bool) {
+	if on == (d.deaf != nil) {
+		return
+	}
+	if !on {
+		d.deaf()
+		d.deaf = nil
+		return
+	}
+	d.mu.Lock()
+	d.now, d.done = d.s.page, nil
+	d.mu.Unlock()
+	d.deaf = d.s.target.Watch().Listen(func(step any) {
+		t, ok := step.(*content.FrameStep)
+		if !ok || t.Event != content.Parsed {
+			return
+		}
+		d.mu.Lock()
+		shown := t.Of == d.now
+		if !shown {
+			d.done = t.Of
+		}
+		d.mu.Unlock()
+		if !shown {
+			return
+		}
+		d.searches = nil
+		d.t.forget()
+		d.s.Event("DOM.documentUpdated", nil)
+	})
 }
 
 func (d *tree) enable(c *Call) (any, error) {
@@ -110,6 +157,7 @@ func (d *tree) enable(c *Call) (any, error) {
 	}
 	if !d.t.on {
 		d.t.on, d.t.white = true, in.White == "all"
+		d.listen(true)
 	}
 	return nil, nil
 }
@@ -123,6 +171,7 @@ func (d *tree) disable(*Call) (any, error) {
 	d.t.letGo()
 	d.unmark()
 	d.t.on, d.t.white = false, false
+	d.listen(false)
 	d.searches, d.t.past = nil, history{}
 	d.t.unwatch()
 	d.t.forget()
@@ -152,6 +201,7 @@ func (d *tree) document(c *Call) (any, error) {
 	if err := c.Bind(&in); err != nil {
 		return nil, err
 	}
+	d.listen(true)
 	d.t.on = true
 	if c.Page == nil {
 		return nil, errNoDocument
@@ -283,16 +333,22 @@ func (d *tree) attributes(c *Call) (any, error) {
 }
 
 func (d *tree) outerHTML(c *Call) (any, error) {
-	var in NodeRef
+	var in struct {
+		NodeRef
+		Shadows bool `json:"includeShadowDOM"`
+	}
 	if err := c.Bind(&in); err != nil {
 		return nil, err
 	}
-	n, err := d.t.Find(in)
+	n, err := d.t.Find(in.NodeRef)
 	if err != nil {
 		return nil, err
 	}
 	if n.IsXML() {
 		return map[string]string{"outerHTML": n.XML()}, nil
+	}
+	if in.Shadows {
+		return map[string]string{"outerHTML": n.ShadowHTML()}, nil
 	}
 	return map[string]string{"outerHTML": n.OuterHTML()}, nil
 }

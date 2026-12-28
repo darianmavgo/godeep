@@ -72,8 +72,10 @@ type DOM struct {
 	r          *Runtime
 	host       Host
 	doc        *dom.Node
-	bridges    []*Bridge // to the frames that scripts use the documents of
-	above      *Bridge   // to the page around this one, likewise
+	bridges    []*Bridge      // to the frames that scripts use the documents of
+	molds      map[kind]*mold // of the wrappers
+	odd        bool           // see newKey in the prelude
+	above      *Bridge        // to the page around this one, likewise
 	nodes      nodeTable
 	selCache   map[string][]css.Selector
 	xpaths     map[string]*xpath.Expr
@@ -107,6 +109,8 @@ type DOM struct {
 	// it or change an "attr" of it; and of "data", its text, when that has changed. It is
 	// for breakpoints, and nil without one.
 	Before func(what string, n *dom.Node)
+	// Moves is whether moveBefore is at work.
+	Moves bool
 	// Made is told of each node that a script has made, nil without one who asks.
 	Made func(*dom.Node)
 }
@@ -785,50 +789,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		_, ok := n.Marked(attrKey(n, toStr(arg(1))))
 		return ok, nil
 	case "setAttr":
-		k := attrKey(n, toStr(arg(1)))
-		v := toStr(arg(2))
-		if k == "is" {
-			n.FixIs()
-		}
-		if together(n, k) {
-			d.give(n, k, v, true)
-			return nil, nil
-		}
-		if n.SetMarked(k, v, true) {
-			return nil, nil
-		}
-		again := false // the same text counts now, or no longer
-		if g, ok := d.host.(givenAttrs); ok && strings.IndexByte(k, 0) < 0 && (k == "style" || k == "allow" && n.Tag == "iframe" || strings.HasPrefix(k, "on")) {
-			again = g.AttrGiven(n, k, v, arg(3) == true)
-		}
-		old, had := n.Attr[k]
-		if had && old == v && !again {
-			return nil, nil
-		}
-		if !had && strings.IndexByte(k, 0) < 0 && (strings.IndexByte(k, ':') > 0 || k == "xmlns") {
-			defer n.SetAttrSpace(k, "") // setAttributeNS says otherwise after it
-		}
-		renamed := d.renames(n, k)
-		n.SetAttr(k, v)
-		if renamed != nil {
-			renamed()
-		}
-		if again {
-			n.MarkStyle(dom.StyleAttr)
-		}
-		if k == "value" {
-			n.State &^= dom.Typed
-		}
-		if k == "id" || k == "name" {
-			d.names[toStr(arg(2))] = struct{}{}
-			d.nameDoc(n)
-			d.tellNames()
-		}
-		if k == "id" || k == "class" {
-			d.invalidateIdx()
-		}
-		d.also(n, k)
-		d.attrChanged(n, k)
+		d.setAttr(n, attrKey(n, toStr(arg(1))), toStr(arg(2)), arg(3) == true)
 		return nil, nil
 	case "removeAttr":
 		k := attrKey(n, toStr(arg(1)))
@@ -862,29 +823,8 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		cop := toStr(arg(1))
 		tok := toStr(arg(2))
-		// The class is written anew from its set of words, also if tok changes nothing
-		// in that (DOMTokenList::UpdateWithTokenSet).
-		cur := n.Get("class")
-		if cop == "contains" {
-			return dom.HasClassWord(cur, tok), nil
-		}
-		words := classWords(cur)
-		at := slices.Index(words, tok)
-		if cop == "remove" && !n.HasAttr("class") {
-			return false, nil
-		}
-		switch {
-		case at < 0 && cop != "remove":
-			words = append(words, tok)
-		case at >= 0 && cop != "add":
-			words = slices.Delete(words, at, at+1)
-		}
-		if next := strings.Join(words, " "); next != cur || !n.HasAttr("class") {
-			n.SetAttr("class", next)
-			d.invalidateIdx()
-			d.attrChanged(n, "class")
-		}
-		return cop == "add" || cop == "toggle" && at < 0, nil
+		yes, _ := d.classOp(n, cop, tok)
+		return yes, nil
 
 	case "attrs": // [name, value, name, value, ...]
 		var out []any
@@ -909,6 +849,9 @@ func (d *DOM) call(a []any) (res any, err error) {
 	case "shows":
 		d.filled.asked = true
 		return d.filled.any, nil
+	case "moves":
+		d.Moves = arg(0) == true
+		return nil, nil
 	case "choices": // whether an attribute has changed, whether moveBefore is at work
 		now, later := d.choices(arg(0) == true, arg(1) == true)
 		return []any{d.idList(now), d.idList(later)}, nil
@@ -929,6 +872,8 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return d.idList(shownIn(n)), nil
 	case "choiceCopy":
 		return d.idList(d.choiceCopy(n)), nil
+	case "newElement", "newText", "newComment", "newFragment": // fast makes these, if it can
+		return 0, nil
 	case "createText":
 		return d.ID(&dom.Node{Type: dom.TypeText, Tag: toStr(arg(2)), Text: toStr(arg(0)), Owner: d.owner(node(1))}), nil
 	case "createComment":
@@ -1008,13 +953,19 @@ func (d *DOM) call(a []any) (res any, err error) {
 			d.changedIn(n)
 		}
 		return nil, nil
-	case "attachShadow": // mode, clonable, manual, delegates the focus
+	case "attachShadow": // mode, clonable, manual, delegates the focus, serializable
 		frag := &dom.Node{Type: dom.TypeFragment, Owner: d.owner(n.Document()), ShadowHost: n}
 		if arg(2) == true {
 			frag.Attr = map[string]string{"made": toStr(arg(1)), "clonable": ""}
+		} else if arg(1) == "closed" { // only the tools ask for this
+			frag.SetAttr("made", "closed")
 		}
+		frag.SetAttr("is", toStr(arg(1)))
 		if arg(4) == true {
 			frag.SetAttr("delegates", "")
+		}
+		if arg(5) == true {
+			frag.SetAttr("serializable", "")
 		}
 		if arg(3) == true { // its slots are filled by scripts
 			frag.Manual = &dom.Manual{}
@@ -1029,41 +980,9 @@ func (d *DOM) call(a []any) (res any, err error) {
 		// Returns what insertBefore needs to know: a sum of insertedFrom and
 		// insertedInto or, if elements have work to do now, a list of that
 		// and then what "arrivals" gives.
-		c, res := node(1), 0
-		if d.shown(c) {
-			if written(c) {
-				d.textChanged(c.Up())
-			} else {
-				d.kidsChanged(c.Up(), c)
-			}
-			res |= insertedFrom
-		} else {
-			d.elsewhere(c)
-		}
-		var added []*dom.Node
-		if c != nil {
-			if added = []*dom.Node{c}; c.Type == dom.TypeFragment {
-				added = append([]*dom.Node(nil), c.Children...)
-			}
-		}
-		left := d.leaves(c)
-		if err := n.InsertBefore(c, node(2)); err != nil {
+		res, added, err := d.insert(n, node(1), node(2))
+		if err != nil {
 			return nil, asDOMError(err)
-		}
-		left()
-		d.came(added)
-		if d.shown(n) {
-			res |= insertedInto
-			if written(c) {
-				d.textChanged(n)
-			} else {
-				d.kidsChanged(n, added...)
-			}
-		} else {
-			d.elsewhere(n)
-		}
-		if res != 0 {
-			d.invalidateIdx()
 		}
 		if res&insertedInto == 0 {
 			return res, nil
@@ -1099,18 +1018,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		d.removed()
 		return nil, nil
 	case "remove":
-		if n.Parent != nil {
-			if written(n) {
-				d.textChanged(n.Parent)
-			} else {
-				d.kidsChanged(n.Parent, n)
-			}
-			left := d.leaves(n)
-			n.Remove()
-			left()
-			d.invalidateIdx()
-			d.removed()
-		}
+		d.remove(n)
 		return nil, nil
 	case "clone":
 		c := n.Clone(arg(1) == true)
@@ -2454,4 +2362,139 @@ func (d *DOM) removed() {
 	if h, ok := d.host.(interface{ NodeRemoved() }); ok {
 		h.NodeRemoved()
 	}
+}
+
+// insert puts c into n before ref. It says what insertBefore needs to know, a sum of
+// insertedFrom and insertedInto, and which nodes have come into n.
+func (d *DOM) insert(n, c, ref *dom.Node) (res int, added []*dom.Node, err error) {
+	if d.shown(c) {
+		if written(c) {
+			d.textChanged(c.Up())
+		} else {
+			d.kidsChanged(c.Up(), c)
+		}
+		res |= insertedFrom
+	} else {
+		d.elsewhere(c)
+	}
+	if c != nil {
+		if added = []*dom.Node{c}; c.Type == dom.TypeFragment {
+			added = append([]*dom.Node(nil), c.Children...)
+		}
+	}
+	left := d.leaves(c)
+	if err := n.InsertBefore(c, ref); err != nil {
+		return 0, nil, err
+	}
+	left()
+	d.came(added)
+	if d.shown(n) {
+		res |= insertedInto
+		if written(c) {
+			d.textChanged(n)
+		} else {
+			d.kidsChanged(n, added...)
+		}
+	} else {
+		d.elsewhere(n)
+	}
+	if res != 0 {
+		d.invalidateIdx()
+	}
+	return res, added, nil
+}
+
+// remove takes n out of its parent.
+func (d *DOM) remove(n *dom.Node) {
+	if n.Parent != nil {
+		if written(n) {
+			d.textChanged(n.Parent)
+		} else {
+			d.kidsChanged(n.Parent, n)
+		}
+		left := d.leaves(n)
+		n.Remove()
+		left()
+		d.invalidateIdx()
+		d.removed()
+	}
+}
+
+// setAttr sets the attribute with the key k. own is that the page itself does it, for a
+// property such as style.
+func (d *DOM) setAttr(n *dom.Node, k, v string, own bool) {
+	if k == "is" {
+		n.FixIs()
+	}
+	if together(n, k) {
+		d.give(n, k, v, true)
+		return
+	}
+	if n.SetMarked(k, v, true) {
+		return
+	}
+	again := false // the same text counts now, or no longer
+	if g, ok := d.host.(givenAttrs); ok && strings.IndexByte(k, 0) < 0 && (k == "style" || k == "allow" && n.Tag == "iframe" || k == "action" && n.Tag == "form" || n.Tag == "use" && (k == "href" || k == "xlink:href") || strings.HasPrefix(k, "on")) {
+		again = g.AttrGiven(n, k, v, own)
+	}
+	old, had := n.Attr[k]
+	if had && old == v && !again {
+		return
+	}
+	if !had && strings.IndexByte(k, 0) < 0 && (strings.IndexByte(k, ':') > 0 || k == "xmlns") {
+		defer n.SetAttrSpace(k, "") // setAttributeNS says otherwise after it
+	}
+	renamed := d.renames(n, k)
+	n.SetAttr(k, v)
+	if renamed != nil {
+		renamed()
+	}
+	if again {
+		n.MarkStyle(dom.StyleAttr)
+	}
+	if k == "value" {
+		n.State &^= dom.Typed
+	}
+	if k == "id" || k == "name" {
+		d.names[v] = struct{}{}
+		d.nameDoc(n)
+		d.tellNames()
+	}
+	if k == "id" || k == "class" {
+		d.invalidateIdx()
+	}
+	d.also(n, k)
+	d.attrChanged(n, k)
+}
+
+// classOp does to n's classes what op says: add, remove, toggle, contains, or on and off,
+// which are toggle with a second argument. yes is what the method gives.
+func (d *DOM) classOp(n *dom.Node, cop, tok string) (yes, changed bool) {
+	// The class is written anew from its set of words, also if tok changes nothing
+	// in that (DOMTokenList::UpdateWithTokenSet).
+	cur := n.Get("class")
+	if cop == "contains" {
+		return dom.HasClassWord(cur, tok), false
+	}
+	if has := dom.HasClassWord(cur, tok); has && cop == "on" || !has && cop == "off" {
+		return has, false
+	}
+	words := classWords(cur)
+	at := slices.Index(words, tok)
+	if cop == "remove" && !n.HasAttr("class") {
+		return false, false
+	}
+	switch {
+	case at < 0 && cop != "remove" && cop != "off":
+		words = append(words, tok)
+	case at >= 0 && cop != "add" && cop != "on":
+		words = slices.Delete(words, at, at+1)
+	}
+	if next := strings.Join(words, " "); next != cur || !n.HasAttr("class") {
+		n.SetAttr("class", next)
+		d.invalidateIdx()
+		d.attrChanged(n, "class")
+		changed = true
+	}
+	return cop == "add" || cop == "on" || cop == "toggle" && at < 0, changed
 }

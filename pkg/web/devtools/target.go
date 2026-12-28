@@ -101,6 +101,10 @@ func newTargets(s *Session) Part {
 // Fronter is a Target that can be brought to the front. Any goroutine may call it.
 type Fronter interface{ Front() }
 
+// Focuser is a Target that can be brought to the front with the keyboard for its page. Any
+// goroutine may call it.
+type Focuser interface{ Focus() }
+
 var notAllowed = &Error{Code: serverError, Message: "Not allowed"}
 
 // Tabs is a Target that has other tabs beside it.

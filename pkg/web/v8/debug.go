@@ -161,6 +161,7 @@ func (iso *Isolate) Debug() *Debugger {
 		d.clearStepping()
 		iso.dbg = d
 		iso.listen()
+		iso.tellChains()
 		iso.cfg.SparkplugThreshold = 0 // every function gets a copy of its code
 	}
 	return iso.dbg
@@ -180,6 +181,7 @@ func (d *Debugger) Close() {
 	if d.iso.dbg == d {
 		d.iso.dbg, d.iso.cfg = nil, d.cfg
 		d.iso.listen()
+		d.iso.tellChains()
 	}
 }
 
@@ -191,6 +193,31 @@ func (d *Debugger) stops() map[*ignition.BytecodeArray]bool {
 		}
 	}
 	return m
+}
+
+// Still ends the step that is on its way: another page's script has stopped.
+func (d *Debugger) Still() {
+	if d.step != StepNone || d.asked || d.nextCall || len(d.flooded) > 0 {
+		d.clearStepping()
+		d.Tune()
+	}
+}
+
+// stepsTo has a step into a call go on in home, whose function is called now, until that
+// returns.
+func (iso *Isolate) stepsTo(home *Isolate) func() {
+	d, to := iso.dbg, home.dbg
+	if d == nil || to == nil || d.step < StepInto || d.inside > 0 || to.step != StepNone {
+		return func() {}
+	}
+	to.step = StepInto
+	to.Tune()
+	return func() {
+		if d.step >= StepInto && to.step == StepInto {
+			to.clearStepping()
+			to.Tune()
+		}
+	}
 }
 
 // Tune has functions optimized or not, as is needed now.
@@ -223,6 +250,9 @@ func (d *Debugger) script(s *Script) *debugScript {
 }
 
 func (d *Debugger) tree(s *Script) *ignition.DebugInfo {
+	if s.Wasm != nil {
+		return nil
+	}
 	x := d.script(s)
 	if x.info == nil && !x.failed {
 		if x.info = ignition.DebugScript(s); x.info == nil {
@@ -295,7 +325,7 @@ func (d *Debugger) ForgetIgnored() {
 }
 
 func placeAt(s *Script, at int) Spot {
-	line, col := s.Line(max(0, min(at, len(s.Text))))
+	line, col := s.Own(max(0, min(at, len(s.Text))))
 	return Spot{line - 1, col - 1}
 }
 
@@ -304,12 +334,12 @@ func PlaceOf(s *Script, at int) Spot { return placeAt(s, at) }
 
 // offsetOf is Script::GetSourceOffset. If clamp isn't set, places outside have none.
 func offsetOf(s *Script, p Spot, clamp bool) (int, bool) {
-	line, col := p.Line-s.AtLine, p.Column
-	if line == 0 {
-		col -= s.AtCol
+	line, col := s.Start()
+	if line, col = p.Line-line, p.Column-col; line != 0 {
+		col = p.Column
 	}
 	if line < 0 {
-		return 0, true
+		return 0, clamp
 	}
 	from := 0
 	for i := 0; i < line; i++ {
@@ -348,7 +378,10 @@ func innermost(i *ignition.DebugInfo, at int) *ignition.DebugInfo {
 	i.Prepare()
 	for _, k := range i.Kids() {
 		if k.To > k.Start && k.Start <= at && at < k.To {
-			return innermost(k, at)
+			if x := innermost(k, at); x != k || !k.Part() {
+				return x
+			}
+			break // V8 has one function for a static block and the class's other fields
 		}
 	}
 	return i
@@ -377,6 +410,9 @@ func breakable(i *ignition.DebugInfo, at int) int {
 			return b.At
 		}
 	}
+	if len(l) == 0 && i.Part() {
+		return -1
+	}
 	if len(l) == 0 {
 		return i.From
 	}
@@ -395,17 +431,22 @@ func within(i *ignition.DebugInfo, from, to int) (l []*ignition.DebugInfo) {
 	return l
 }
 
-// closest is FindClosestSharedFunctionInfoFromPosition.
-func closest(i *ignition.DebugInfo, at int) *ignition.DebugInfo {
-	best := breakable(i, at)
-	if best == at {
-		return i
-	}
+// closest is FindClosestSharedFunctionInfoFromPosition: any function of the script
+// (top) may have the place, also one around i.
+func closest(top, i *ignition.DebugInfo, at int) *ignition.DebugInfo {
+	best, found := breakable(i, at), i
 	if best < at {
-		best = i.To
+		best = i.To + 1
 	}
-	found := i
-	for _, k := range within(i, at, best)[1:] {
+	for _, k := range i.Kids() {
+		if b := breakable(k, at); k.Part() && b >= at && b < best {
+			best, found = b, k
+		}
+	}
+	if best == at {
+		return found
+	}
+	for _, k := range within(top, at, best) {
 		if b := breakable(k, at); b >= at && b < best {
 			best, found = b, k
 		}
@@ -424,7 +465,7 @@ func (d *Debugger) SetBreakpoint(s *Script, p Spot, condition string) *Breakpoin
 	if !ok || i == nil {
 		return nil
 	}
-	i = closest(innermost(i, at), at)
+	i = closest(i, innermost(i, at), at)
 	return d.set(s, i, breakable(i, at), condition)
 }
 
@@ -510,11 +551,14 @@ func (d *Debugger) apply(x *debugScript, ba *ignition.BytecodeArray) {
 
 // Breakable are the places from one to another where breakpoints can be.
 func (d *Debugger) Breakable(s *Script, from Spot, to *Spot, one bool) (l []BreakAt, ok bool) {
+	if s.Wasm != nil {
+		return breakableWasm(s.Wasm, from, to)
+	}
 	i := d.tree(s)
 	if i == nil {
 		return nil, false
 	}
-	a, ok := offsetOf(s, from, false)
+	a, ok := offsetOf(s, from, true)
 	if !ok {
 		return nil, true
 	}
@@ -829,10 +873,21 @@ func (d *Debugger) holds(ctx Ctx, c *ignition.CallInfo, condition string) bool {
 	return err == nil && v.Truthy()
 }
 
+// allIgnored reports whether all that runs is of scripts that the client skips
+// (Debug::AllFramesOnStackAreBlackboxed).
+func (d *Debugger) allIgnored(c *ignition.CallInfo) bool {
+	for ; c != nil; c = c.Up {
+		if ba := codeOf(c); ba != nil && !ba.Internal() && !d.ignored(ba) {
+			return false
+		}
+	}
+	return true
+}
+
 // PauseNow stops the script that runs, if any (Debug::HandleDebugBreak).
 func (d *Debugger) PauseNow(ctx Ctx, why Reasons) error {
 	c := d.top()
-	if c == nil || d.inside > 0 || d.ignored(codeOf(c)) {
+	if c == nil || d.inside > 0 || d.allIgnored(c) {
 		return nil
 	}
 	last := d.step
@@ -965,17 +1020,24 @@ func (d *Debugger) prepare(c *ignition.CallInfo, step Step) {
 				break
 			}
 		}
-		for x := c.Up; x != nil; x = x.Up {
-			y := codeOf(x)
-			if y == nil {
+		w := walk{d.iso, c, d.iso.came}
+		for w.up(); w.c != nil; w.up() {
+			y, of := codeOf(w.c), w.iso.dbg
+			if y == nil || of == nil {
 				continue
 			}
-			n--
-			if _, _, plain := x.Frame(); !plain || d.ignored(y) {
+			if _, _, plain := w.c.Frame(); !plain || of.ignored(y) {
 				continue
 			}
-			d.flood(y, false)
-			d.target = n
+			if of != d { // the step goes on in the page that has called this one's scripts
+				step := d.step
+				d.clearStepping()
+				of.clearStepping()
+				of.step = step
+			}
+			of.flood(y, false)
+			of.target = count(w.c)
+			of.Tune()
 			break
 		}
 	case StepOver:
@@ -1231,4 +1293,13 @@ func (d *Debugger) onThrow(c *ignition.CallInfo) {
 		}
 		n--
 	}
+}
+
+// Asserted is for a console.assert that has failed: it stops the script if exceptions do
+// (V8Debugger::breakProgramOnAssert).
+func (iso *Isolate) Asserted(ctx Ctx) error {
+	if d := iso.dbg; d != nil && (d.Caught || d.Uncaught) {
+		return d.PauseNow(ctx, ForAssert)
+	}
+	return nil
 }

@@ -1531,6 +1531,14 @@ func StoreGlobal(ctx Ctx, h Host, name string, v V, strict bool, ic *value.Prope
 			if _, named := p.Data.(*value.Named); named && d == nil {
 				continue // the elements and frames that a window has by name don't count
 			}
+			if d == nil && p.ProxyData() != nil { // it can tell
+				has, err := Has(ctx, h, p.Self(), name)
+				if err != nil {
+					return err
+				}
+				plain = !has
+				break
+			}
 			if d != nil || p.Exotic {
 				plain = d != nil && d.Get.Kind() == value.KindUndefined && d.Set.Kind() == value.KindUndefined && d.Writable
 				break
@@ -1801,7 +1809,7 @@ func declareVars(ctx Ctx, h Host, f *frame) error {
 		if x := cells[l.Name]; x != nil { // functions of the earlier script use the new one
 			continue // and see its value until it is declared again
 		}
-		cells[l.Name] = &value.Cell{V: value.Hole(), Const: l.Const, Repl: ba.opts.Repl}
+		cells[l.Name] = &value.Cell{V: value.Hole(), Const: l.Const, Repl: ba.opts.Repl, Order: int32(len(cells))}
 	}
 	if len(ba.Lex) > 0 {
 		g.Touch() // the new names hide global properties that code may have cached
@@ -1961,7 +1969,8 @@ func LoadNamed(ctx Ctx, h Host, v V, key string, ic *value.PropertyIC) (V, error
 	}
 	c := ic.Known()
 	if o != nil {
-		if o.Exotic {
+		// A typed array has rules only for the names that are numbers.
+		if o.Exotic && (key == "" || key[0] < 'a' || key[0] > 'z' || o.TypedArrayData() == nil) {
 			return Get(ctx, h, v, key, v)
 		}
 		if v.Kind() == value.KindObject {

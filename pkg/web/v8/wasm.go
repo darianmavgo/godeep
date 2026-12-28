@@ -62,10 +62,12 @@ type wasmStore struct {
 	refOf map[V]uint64
 	limit int
 
-	threads  bool  // there is a shared memory
+	threads  bool // there is a shared memory
 	blocks   map[*value.Block]*SharedMemory
-	depth    int   // calls of modules that are going on
-	pending  error // what a script threw, on its way through a module
+	runs     []wasmRun
+	lives    map[string]*wasmLive // by the names that Relink gives
+	depth    int                  // calls of modules that are going on
+	pending  error                // what a script threw, on its way through a module
 	panicked any
 }
 
@@ -84,11 +86,13 @@ type wasmModule struct {
 	m        *wasmbin.Module
 	compiled wazero.CompiledModule
 	name     string
+	script   *Script
 	used     bool // the name is that of an instance
 }
 
 type wasmInstance struct {
 	exports V
+	live    *wasmLive
 }
 
 type wasmFunc struct {
@@ -159,6 +163,7 @@ func (iso *Isolate) wasmStore() *wasmStore {
 			byRef:  map[uint64]*wasmFunc{},
 			byName: map[wasmFuncID]*wasmFunc{},
 			byFn:   map[*value.Function]*wasmFunc{},
+			lives:  map[string]*wasmLive{},
 			refs:   make([]V, 1),
 			refOf:  map[V]uint64{},
 			limit:  1 << 12,
@@ -493,7 +498,17 @@ func (iso *Isolate) callWasm(ctx Ctx, f *wasmFunc, a []V) (V, error) {
 		}
 		stack[i] = x
 	}
-	if err := iso.enterWasm(ctx, func(ctx Ctx) error { return call.CallWithStack(ctx, stack) }); err != nil {
+	run := len(w.runs)
+	w.runs = append(w.runs, wasmRun{c: iso.top, call: call})
+	defer func() {
+		clear(w.runs[run:])
+		w.runs = w.runs[:run]
+	}()
+	if err := iso.enterWasm(ctx, func(ctx Ctx) error {
+		err := call.CallWithStack(ctx, stack)
+		w.runs[run].over = true
+		return err
+	}); err != nil {
 		return V{}, err
 	}
 	switch len(f.t.Results) {
@@ -782,6 +797,9 @@ func (iso *Isolate) wasmBuffer(m *wasmMemory, resizable bool) *value.Object {
 	b.Resize = func(n int) error { return iso.resizeWasm(m, n) }
 	o.Data = b
 	if b.Shared {
+		if iso.OnSharedMemory != nil {
+			iso.OnSharedMemory()
+		}
 		b.Block = &m.shared.block
 		o.Proto = iso.sabProto
 		o.NoExt = !resizable
@@ -942,11 +960,11 @@ func (w *wasmStore) compile(ctx Ctx, bin []byte) (c wazero.CompiledModule, err e
 	if len(bin) > 1<<17 {
 		ctx = experimental.WithCompilationWorkers(ctx, min(4, runtime.GOMAXPROCS(0)))
 	}
-	return w.rt.CompileModule(ctx, bin)
+	return w.rt.CompileModule(experimental.WithPlaces(ctx), bin)
 }
 
 // instantiate starts m with what imports has.
-func (iso *Isolate) instantiate(ctx Ctx, name string, m *wasmModule, imports V) (V, error) {
+func (iso *Isolate) instantiate(ctx Ctx, name string, inst *value.Object, m *wasmModule, imports V) (V, error) {
 	w := iso.wasmStore()
 	link := func(i int, format string, a ...any) error {
 		im := m.m.Imports[i]
@@ -1192,6 +1210,8 @@ func (iso *Isolate) instantiate(ctx Ctx, name string, m *wasmModule, imports V) 
 		}
 	}
 	m.used = true
+	live := &wasmLive{src: m.script, name: self, self: inst, module: m, objs: &objs}
+	w.lives[self], inst.Data = live, &wasmInstance{live: live}
 	mod, err := w.boot(ctx, compiled, map[string]api.Module{"L": lm})
 	if err != nil {
 		return broken(err)
@@ -1227,50 +1247,53 @@ func (iso *Isolate) instantiate(ctx Ctx, name string, m *wasmModule, imports V) 
 			objs[wasmbin.Table][i] = t
 		}
 	}
+	live.mod = mod
 	ex := iso.newObj(nil)
 	for _, e := range m.m.Exports {
-		at := wasmAt{mod, e.Name}
-		p := &objs[e.Kind][e.Index]
-		d := m.m.Of(e.Kind, e.Index)
-		var v V
-		switch e.Kind {
-		case wasmbin.Func:
-			if *p == nil {
-				id := wasmFuncID{self, e.Index}
-				f := w.byName[id] // the start function may have shown it already
-				if f == nil {
-					f = iso.newWasmFunc(at, m.m.Types[d.Type], id)
-				} else if f.mod == nil {
-					f.wasmAt = at
-				}
-				*p = f
-			}
-			v = value.FromFunc((*p).(*wasmFunc).fn)
-		case wasmbin.Table:
-			if *p == nil {
-				*p = &wasmTable{wasmAt: at, elem: d.Elem, limits: d.Limits}
-			}
-			v = iso.wasmObject("Table", &(*p).(*wasmTable).self, *p)
-		case wasmbin.Memory:
-			if *p == nil {
-				*p = iso.wasm.memory(at, d.Limits)
-			}
-			v = iso.wasmObject("Memory", &(*p).(*wasmMemory).self, *p)
-		case wasmbin.Global:
-			if *p == nil {
-				*p = &wasmGlobal{wasmAt: at, g: mod.ExportedGlobal(e.Name), t: d.Elem, mutable: d.Mutable}
-			}
-			v = iso.wasmObject("Global", &(*p).(*wasmGlobal).self, *p)
-		case wasmbin.Tag:
-			if *p == nil {
-				*p = &wasmTag{wasmAt: at, t: m.m.Types[d.Type]}
-			}
-			v = iso.wasmObject("Tag", &(*p).(*wasmTag).self, *p)
-		}
-		ex.Define(e.Name, v, value.Enumerable)
+		ex.Define(e.Name, iso.wasmPart(live, e.Kind, e.Index, e.Name), value.Enumerable)
 	}
 	ex.NoExt = true
 	return value.FromObject(ex), nil
+}
+
+// wasmPart is what an instance has at index, for scripts; wazero finds it by name.
+func (iso *Isolate) wasmPart(x *wasmLive, kind wasmbin.Kind, index uint32, name string) V {
+	at := wasmAt{x.mod, name}
+	p := &x.objs[kind][index]
+	d := x.module.m.Of(kind, index)
+	switch kind {
+	case wasmbin.Func:
+		if *p == nil {
+			id := wasmFuncID{x.name, index}
+			f := iso.wasm.byName[id] // the start function may have shown it already
+			if f == nil {
+				f = iso.newWasmFunc(at, x.module.m.Types[d.Type], id)
+			} else if f.mod == nil {
+				f.wasmAt = at
+			}
+			*p = f
+		}
+		return value.FromFunc((*p).(*wasmFunc).fn)
+	case wasmbin.Table:
+		if *p == nil {
+			*p = &wasmTable{wasmAt: at, elem: d.Elem, limits: d.Limits}
+		}
+		return iso.wasmObject("Table", &(*p).(*wasmTable).self, *p)
+	case wasmbin.Memory:
+		if *p == nil {
+			*p = iso.wasm.memory(at, d.Limits)
+		}
+		return iso.wasmObject("Memory", &(*p).(*wasmMemory).self, *p)
+	case wasmbin.Global:
+		if *p == nil {
+			*p = &wasmGlobal{wasmAt: at, g: x.mod.ExportedGlobal(name), t: d.Elem, mutable: d.Mutable}
+		}
+		return iso.wasmObject("Global", &(*p).(*wasmGlobal).self, *p)
+	}
+	if *p == nil {
+		*p = &wasmTag{wasmAt: at, t: x.module.m.Types[d.Type]}
+	}
+	return iso.wasmObject("Tag", &(*p).(*wasmTag).self, *p)
 }
 
 // boot starts a module of a page, which may call scripts from its start

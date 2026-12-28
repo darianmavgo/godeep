@@ -63,6 +63,10 @@ func (t *Nodes) Follow() {
 	t.gone(root)
 	t.come(root)
 	t.layers(false)
+	for _, b := range t.filled { // Chromium finds this out last
+		t.s.Event("DOM.distributedNodesUpdated", map[string]any{"insertionPointId": b.id, "distributedNodes": b.slots})
+	}
+	t.filled = nil
 	if len(t.restyled) > 0 {
 		t.s.Event("DOM.inlineStyleInvalidated", map[string]any{"nodeIds": t.restyled})
 		t.restyled = nil
@@ -205,6 +209,12 @@ func (t *Nodes) come(b *bound) {
 	if !holds(b.n) {
 		return
 	}
+	if b.n.Type == dom.TypeDocument || b.n.ShadowHost != nil {
+		if now := t.adopted(b.n); !slices.Equal(now, b.sheets) {
+			b.sheets = now
+			t.s.Event("DOM.adoptedStyleSheetsModified", map[string]any{"nodeId": b.id, "adoptedStyleSheets": now})
+		}
+	}
 	if !b.asked {
 		if count := len(t.inner(b.n)); count != b.count {
 			b.count = count
@@ -216,7 +226,9 @@ func (t *Nodes) come(b *bound) {
 		for _, c := range t.now(b) {
 			k := b.in[c]
 			if k == nil {
+				t.inserts = true
 				v := t.build(c, 0, false, b.in, nil)
+				t.inserts = false
 				k = b.in[c]
 				t.s.Event("DOM.childNodeInserted", map[string]any{"parentNodeId": b.id, "previousNodeId": last, "node": v})
 			}
@@ -254,7 +266,7 @@ func (t *Nodes) come(b *bound) {
 		if b.slots != nil {
 			if now := t.distributed(b.n); !slices.Equal(now, b.slots) {
 				b.slots = now
-				t.s.Event("DOM.distributedNodesUpdated", map[string]any{"insertionPointId": b.id, "distributedNodes": now})
+				t.filled = append(t.filled, b)
 			}
 		}
 	}
@@ -300,4 +312,18 @@ func (t *Nodes) attrs(b *bound) {
 	for _, fn := range t.OnAttributes {
 		fn(b.n)
 	}
+}
+
+// Ran tells the client of what a script has changed that it had run, before it gets the
+// outcome.
+func (t *Nodes) Ran() {
+	if !t.on || t.editing || t.inside {
+		return
+	}
+	t.editing = true
+	defer func() {
+		t.editing = false
+		t.changed() // for what was left out
+	}()
+	t.Follow()
 }

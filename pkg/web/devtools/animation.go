@@ -16,13 +16,14 @@ import (
 )
 
 // Animation: the Animations panel (blink's inspector_animation_agent.cc). Not there
-// yet: the animations of frames that come later than enable, and those of CSS that follow scrolling.
+// yet: those of CSS that follow scrolling, which scripts don't see either.
 
 func init() { Register("Animation", newAnimation) }
 
 type animation struct {
 	s     *Session
 	on    bool
+	stop  func()
 	rate  float64
 	pages []*content.Page // whose animations are told of
 	ids   map[motionID]string
@@ -103,12 +104,25 @@ func (a *animation) enable() {
 		return
 	}
 	a.on = true
+	a.stop = a.s.target.Watch().Listen(func(step any) {
+		if t, ok := step.(*content.FrameStep); ok && (t.Event == "frameNavigated" || t.Event == "frameStoppedLoading") {
+			a.s.target.Do(func(p *content.Page) {
+				if a.on && p == a.s.page && !a.s.over { // the page in the frame is a new one
+					a.pages = slices.DeleteFunc(a.pages, func(p *content.Page) bool { return p.Doc == nil })
+					a.watch()
+				}
+			})
+		}
+	})
 	a.watch()
 }
 
 func (a *animation) disable() {
 	a.setPace(1)
-	a.on = false
+	if a.on = false; a.stop != nil {
+		a.stop()
+		a.stop = nil
+	}
 	for _, p := range a.pages {
 		p.SpyMotions(nil)
 	}
@@ -118,10 +132,14 @@ func (a *animation) disable() {
 
 // watch begins to hear of the animations, and tells of those that go on already.
 func (a *animation) watch() {
+	first := len(a.pages) == 0
 	for i, p := range a.all() {
+		if slices.Contains(a.pages, p) {
+			continue
+		}
 		a.pages = append(a.pages, p)
 		there := p.SpyMotions(func(m *content.MotionInfo, made bool) { a.see(p, m, made) })
-		if i > 0 {
+		if first && i > 0 {
 			continue
 		}
 		for _, m := range there {
@@ -163,6 +181,9 @@ func (a *animation) id(p *content.Page, id int) string {
 func (a *animation) see(p *content.Page, m *content.MotionInfo, made bool) {
 	id := a.id(p, m.ID)
 	if made {
+		if m.Pending { // else its first change says that it is
+			a.was[id] = &motionSeen{state: "pending", current: m}
+		}
 		a.s.Event("Animation.animationCreated", fields{"id": id})
 		return
 	}
@@ -247,11 +268,30 @@ func begun(m *content.MotionInfo) float64 {
 	return math.Round(m.Start*1000) / 1000
 }
 
+// later is how many milliseconds after the clock of the page that of p, a page in a frame,
+// began. The client gets all times by the page's.
+func (a *animation) later(p *content.Page) float64 {
+	top := a.s.page
+	if p == nil || p == top || p.Runtime == nil || top.Runtime == nil {
+		return 0
+	}
+	now := time.Now()
+	here, ok := top.Runtime.At(now)
+	there, too := p.Runtime.At(now)
+	if !ok || !too {
+		return 0
+	}
+	return here - there
+}
+
 func (a *animation) say(id string, m *content.MotionInfo) fields {
 	kind := []string{"WebAnimation", "CSSAnimation", "CSSTransition"}[m.Kind]
 	out := fields{
 		"id": id, "name": m.Name, "pausedState": m.State == "paused", "playState": m.State, "playbackRate": m.Rate,
 		"startTime": begun(m), "currentTime": orNull(m.Current), "type": kind,
+	}
+	if p := a.of[id].page; !m.Lined && !math.IsNaN(m.Start) {
+		out["startTime"] = math.Round((m.Start+a.later(p))*1000) / 1000
 	}
 	if m.Kind != 0 {
 		if a.css[id] == "" {

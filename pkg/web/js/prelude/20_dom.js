@@ -366,7 +366,7 @@
         attributeNamespace: extra.attributeNamespace || null,
         oldValue: old && extra.oldValue !== undefined ? extra.oldValue : null,
       });
-      if (o._records.push(rec) === 1) pending.push(o);
+      if (o._records.push(rec) === 1) { pending.push(o); o._asked = _int.__asks(type); }
       any = true;
     }
     if (any) deliverSoon();
@@ -385,8 +385,9 @@
       if (passed.size) forget();
       for (const o of pending.splice(0).sort((a, b) => a._targets._no - b._targets._no)) {
         if (!o._records.length) continue;
-        const recs = o._records; o._records = [];
-        _int.__guard(o._cb, o, [recs, o]);
+        const recs = o._records, by = o._asked;
+        o._records = [];
+        if (by) { o._asked = null; _int.__comes(by, () => _int.__guard(o._cb, o, [recs, o])); } else _int.__guard(o._cb, o, [recs, o]);
       }
       if (slots) for (const s of wrapList(slots)) _int.__dispatchTo(s, new Event("slotchange", { bubbles: true }));
     });
@@ -1005,7 +1006,8 @@
       throw new DOMException("Failed to execute 'moveBefore' on '" + (at.nodeType === 1 ? "Element" : at.nodeType === 9 ? "Document" : "DocumentFragment") + "': State-preserving atomic move cannot be performed on nodes participating in an invalid hierarchy.", "HierarchyRequestError");
     const was = movesNow;
     movesNow = !!node && node.isConnected && at.isConnected;
-    try { return putIn(at, node, child || null); } finally { movesNow = was; }
+    rawD("moves", movesNow); // the tools don't stop here
+    try { return putIn(at, node, child || null); } finally { movesNow = was; rawD("moves", was); }
   };
   let nsNow = null; // the namespace of the attribute that setAttributeNS or removeAttributeNS changes
   const localNow = (name) => (nsNow === null ? name : name.slice(name.indexOf(":") + 1));
@@ -1102,9 +1104,11 @@
   let otherDocuments = false;
   const otherDocument = (id) => { otherDocuments = true; return wrap(id); };
   define(_int, "__markStarted", (id) => started.add(wrap(id)));
+  const madeBy = new WeakMap(); // what led to a script element (HTMLScriptElement), while that is wanted
   define(_int, "__loaded", (id, ok) => {
     const e = wrap(id);
-    _int.__dispatchTo(e, new Event(ok ? "load" : "error"));
+    const by = madeBy.get(e), tell = () => _int.__dispatchTo(e, new Event(ok ? "load" : "error"));
+    if (by) _int.__comes(by, tell); else tell();
   });
 
   // ---- Node ---------------------------------------------------------------
@@ -1167,6 +1171,45 @@
   const asciiUpper = (s) => s.replace(/[a-z]+/g, (c) => c.toUpperCase());
   // isXMLName is Document::IsValidName.
   const isXMLName = (s) => /^[A-Za-z_:][-A-Za-z0-9_:.]*$/.test(s) || !/[\uf900-\ufffd\u0132\u0133\u013f\u0140\u0149\u017f\u01c4-\u01cc\u01f1-\u01f3\u0e33\u0eb3\u0edc\u0edd\u1e9a\u2102-\u2115\u2119-\u211d\u2124\u2128\u212c\u212d\u212f-\u2139\u213c-\u213f\u2145-\u2149\u2160-\u217f\u3131-\u318e\u{1d400}-\u{1d7ff}\u{1ee00}-\u{1eeff}]/u.test(s) && /^[\p{Ll}\p{Lu}\p{Lt}\p{Lo}\p{Nl}_:\u02bb-\u02c1\u0559\u06e5\u06e6][\p{L}\p{Nl}\p{M}\p{Nd}_:.\xb7\u0387-]*$/u.test(s);
+  // The short way of the usual changes (domshort.go). calm is whether the prelude itself
+  // has nothing to do for a change; the rest of the reasons to go the whole way are in Go.
+  // Each gives false if it has not done anything.
+  const calm = () => versions === null && !T.on && !shows && choicesDue === null;
+  const changedPlainly = () => {
+    domGen++;
+    if (shadowed && !slotsDue) { slotsDue = true; deliverSoon(); }
+    _int.__scheduleObserverCheck?.();
+  };
+  const putPlain = (p, c, ref) => {
+    if (!calm() || p == null || c == null || named.size !== 0) return false;
+    const id = p[ID], kid = c[ID], before = ref == null ? 0 : ref[ID];
+    if (id === undefined || kid === undefined || before === undefined || movesNow) return false;
+    if (rangeEnds.size !== 0 && (before !== 0 || c[NT] === 11)) return false;
+    if (_int.__movedTo(p) || _int.__movedTo(c)) return false;
+    if (!rawD("putPlain", id, kid, before, registry.size > 0)) return false;
+    if (listed) {
+      if (ownListed) { ownStale(p); if (c[NT] === 11) ownStale(c); }
+      if (deepLists.length) allStale(deepLists);
+      if (classLists.length) allStale(classLists);
+    }
+    changedPlainly();
+    return true;
+  };
+  const takePlain = (p, c) => {
+    if (!calm() || p == null || c == null || named.size !== 0 || rangeEnds.size !== 0 || movesNow) return false;
+    const id = p[ID], kid = c[ID];
+    if (id === undefined || kid === undefined || _int.__movedTo(p) || _int.__movedTo(c)) return false;
+    if (walks.size && rawD("parentNode", kid) === p) iterateAway(c);
+    if (!rawD("takePlain", id, kid, registry.size > 0)) return false;
+    if (listed) {
+      if (ownListed) ownStale(p);
+      if (deepLists.length) allStale(deepLists);
+      if (classLists.length) allStale(classLists);
+    }
+    changedPlainly();
+    if (c[NT] === 1 && focused !== null && registry.size && rawD("contains", kid, focused[ID])) losesFocus(c);
+    return true;
+  };
   class Node extends EventTarget {
     get nodeType() { checkNode(this); return this[NT]; }
     get nodeName() {
@@ -1233,6 +1276,7 @@
     }
     appendChild(c) { return putIn(this, c, null); }
     insertBefore(c, ref) {
+      if (putPlain(this, c, ref)) return c;
       if (farThis(this)) return this.insertBefore(c, ref);
       checkNode(this);
       const there = _int.__movedTo(this);
@@ -1279,6 +1323,7 @@
       return c;
     }
     removeChild(c) {
+      if (takePlain(this, c)) return c;
       if (farThis(this)) return this.removeChild(c);
       checkNode(this);
       if (farThis(c)) { const there = _int.__movedTo(this); if (there) return there.removeChild(c); }
@@ -1729,9 +1774,10 @@
     }
     return s;
   }
+  _int.__rootOf = (el) => ex(el).shadow || declared(el);
   // slotOf is the slot that a child of a shadow host is in.
   function slotOf(n, open) {
-    checkNode(n);
+    if (!rawD("slotOf", checkNode(n))) return null;
     const p = n.parentNode, s = p && p[NT] === 1 && (ex(p).shadow || declared(p));
     if (!s || open && s._mode !== "open") return null;
     return wrap(rawD("slotOf", n[ID]));
@@ -1824,6 +1870,17 @@
     controlslist: ["nodownload", "nofullscreen", "noplaybackrate", "noremoteplayback"],
   };
   const tokensOf = (tag, attr) => (attr === "rel" && tag === "link" ? known.link : known[attr] ?? null);
+  // classPlain is the short way of what a list of classes does to one word, or null.
+  const classPlain = (l, op, t) => {
+    const el = l._el;
+    if (l._attr !== "class" || versions !== null || el[DEF] !== undefined || el[ID] === undefined) return null;
+    const r = rawD("classPlain", el[ID], op, t);
+    if (r !== null && (r & 2) !== 0) {
+      if (classLists.length) allStale(classLists);
+      changedPlainly();
+    }
+    return r;
+  };
   class DOMTokenList {
     #text; #list;
     constructor(el, attr) { this._el = el; this._attr = attr; _int.__own(this, tokens); }
@@ -1844,12 +1901,14 @@
     item(i) { return this._get()[i >>> 0] ?? null; }
     contains(t) { return this._attr === "class" ? D("classOp", this._el[ID], "contains", String(t)) : this._get().includes(String(t)); }
     add(...ts) {
+      if (ts.length === 1 && classPlain(this, "add", ts[0] = String(ts[0])) !== null) return;
       ts = ts.map(String);
       this._check(ts);
       if (ts.length === 1 && this._attr === "class" && !classWatched(this._el)) { D("classOp", this._el[ID], "add", ts[0]); return; }
       this._set([...new Set([...this._get(), ...ts])]);
     }
     remove(...ts) {
+      if (ts.length === 1 && classPlain(this, "remove", ts[0] = String(ts[0])) !== null) return;
       ts = ts.map(String);
       this._check(ts);
       if (ts.length === 1 && this._attr === "class" && !classWatched(this._el)) { D("classOp", this._el[ID], "remove", ts[0]); return; }
@@ -1857,6 +1916,8 @@
     }
     toggle(t, force) {
       t = String(t);
+      const r = classPlain(this, force === undefined ? "toggle" : force ? "on" : "off", t);
+      if (r !== null) return (r & 1) !== 0;
       this._check([t]);
       if (force === undefined && this._attr === "class" && !classWatched(this._el)) return !!D("classOp", this._el[ID], "toggle", t);
       const l = this._get(), has = l.includes(t);
@@ -2248,6 +2309,7 @@
     const id = checkNode(el);
     if ((ns === null || plainSpace.test(ns)) && !(el[NS] === "" && /[A-Z]/.test(name)) && !rawD("hasAttr", id, name) && /^[^\t\n\f\r />=\x00]+$/.test(name)) return name;
     odd = true;
+    rawD("odd", id);
     return name + "\0" + (ns ?? "");
   };
   // firstKey is the key of the first attribute called n.
@@ -2402,12 +2464,17 @@
   // intoView scrolls all that el is in until it can be seen.
   // focus: what can be seen in part goes to the nearest edge, and only up or
   // down, as CreateScrollIntoViewParams and Element::UpdateSelectionOnFocus have it.
-  const intoView = (el, block, inline, ifNeeded, focus, how) => {
+  const intoView = _int.__intoView = (el, block, inline, ifNeeded, focus, how, where = () => el.getBoundingClientRect()) => {
     if ((inline === "start" || inline === "end") && g.getComputedStyle(el).direction === "rtl") inline = inline === "start" ? "end" : "start";
     // a, b: with scroll-margin, which counts only for what can be seen in full.
     const by = (how, a, b, before, after, lo, hi, across) => {
       const all = a >= lo && b <= hi || a <= lo && b >= hi;
       if (ifNeeded && all) return 0;
+      if (how === "needed") { // for the tools: only what can't be seen goes to the middle
+        const seen = Math.min(b, hi) - Math.max(a, lo);
+        if (seen >= b - a) return 0;
+        how = seen > 0 ? "nearest" : "center";
+      }
       if (focus && b - after > lo && a + before < hi) { if (across) return 0; how = "nearest"; }
       if (how === "start") return a - lo;
       if (how === "end") return b - hi;
@@ -2421,7 +2488,7 @@
     const none = [0, 0, 0, 0], margin = call("scrollRoom", el[ID], false) || none;
     const cut = [0, 0, 0, 0]; // what the boxes that scroll hide of it, from the top on
     const rect = () => {
-      const r = el.getBoundingClientRect();
+      const r = where();
       return { left: r.left - ax + cut[3] - margin[3], right: r.right - ax - cut[1] + margin[1], top: r.top - ay + cut[0] - margin[0], bottom: r.bottom - ay - cut[2] + margin[2] };
     };
     for (let p = el.parentNode; p; p = p.parentNode || p.host) {
@@ -2443,9 +2510,14 @@
         cut[2] += Math.max(0, d - h); cut[3] += Math.max(0, x - a);
       }
     }
-    const r = rect(), v = call("viewport");
+    const r = rect(), v = call("viewport"), big = typeof __host === "function" ? __host("pageScale") : null;
     const pad = root && call("scrollRoom", root[ID], true) || none;
     const dx = by(inline, r.left, r.right, margin[3], margin[1], pad[3], v[0] - pad[1], true), dy = by(block, r.top, r.bottom, margin[0], margin[2], pad[0], v[1] - pad[2]);
+    if (big && (big[1] < v[0] || big[2] < v[1])) { // enlarged: what the device shows moves first, and then the page
+      const x = by(inline, r.left, r.right, margin[3], margin[1], big[3] + pad[3], big[3] + big[1] - pad[1], true), y = by(block, r.top, r.bottom, margin[0], margin[2], big[4] + pad[0], big[4] + big[2] - pad[2]);
+      if (x || y) __host("panBy", x, y);
+      return scrollOver(...ids);
+    }
     if (dx || dy || call("snaps", g.document[ID])) ids.push(_int.__scrollWindow(v[2] + dx, v[3] + dy, how, "xy"));
     return scrollOver(...ids);
   };
@@ -2467,6 +2539,12 @@
   // plainSet sets an attribute without asking whether what it gets is trusted. The
   // check may have run a script, and so comes before all this.
   const plainSet = function setAttribute(n, v) {
+    if (!odd && nsNow === null && explicit === null && calm() && this[DEF] === undefined && rawD("setPlain", checkNode(this), n, v, owning)) {
+      exact = owning = false;
+      if (listed) moved("setAttr", 0, n);
+      changedPlainly();
+      return;
+    }
     const low = this[NS] === "" ? asciiLower(n) : n, tag = this[LN], def = this[DEF];
     if (exact) exact = false;
     else if (odd) { const k = firstKey(this, low); if (k !== low) { putAttr(this, k, v, rawD("attrSpace", this[ID], k)); return; } }
@@ -2686,7 +2764,7 @@
         return own;
       }
       if (own) throw new DOMException("Shadow root cannot be created on a host which already hosts a shadow tree.", "NotSupportedError");
-      const s = wrap(D("attachShadow", checkNode(this), init.mode, !!init.clonable, init.slotAssignment === "manual", !!init.delegatesFocus));
+      const s = wrap(D("attachShadow", checkNode(this), init.mode, !!init.clonable, init.slotAssignment === "manual", !!init.delegatesFocus, !!init.serializable));
       Object.setPrototypeOf(s, ShadowRoot.prototype);
       s._host = this; s._mode = init.mode; s._clonable = !!init.clonable; s._serializable = !!init.serializable; s._delegates = !!init.delegatesFocus; s._slots = init.slotAssignment === "manual" ? "manual" : "named";
       e.shadow = s;
@@ -2910,14 +2988,37 @@
   const isFrame = (el) => !!el && el.localName === "iframe";
   const leaveFrame = (el, on) => {
     if (!byUser) __host("frameFocus", idOf(el), false);
-    if (!on) _int.__dispatchTo(g, new FocusEvent("focus"));
+    if (!on) hears(g, new FocusEvent("focus"));
   };
   // __windowFocus: the focus comes into this frame, or leaves it.
   _int.__windowFocus = (on) => {
     if (!on && focused) focused.blur();
     outside = !on;
-    _int.__dispatchTo(g, new FocusEvent(on ? "focus" : "blur"));
+    if (!on) _int.__dispatchTo(g, new FocusEvent("blur")); // of a frame also while the focus is elsewhere
+    else hears(g, new FocusEvent("focus"));
+    if (on) _int.__sensorsSeen?.();
   };
+  // __pageFocus: the person goes to another window, or to the tools beside the page,
+  // or comes back. The element stays the active one (FocusController::FocusHasChanged).
+  let elsewhere = false;
+  _int.__pageFocus = (on, tell) => {
+    elsewhere = !on;
+    if (on) _int.__sensorsSeen?.();
+    if (!tell || isFrame(focused) || (outside ?? g.parent !== g)) return; // the frame that has it hears of it
+    const el = focused, still = () => focused === el && elsewhere === !on;
+    if (!on && el) {
+      commit(el);
+      _int.__dispatchTo(el, focusEvent("blur"));
+      if (focused === el) _int.__dispatchTo(el, focusEvent("focusout", { bubbles: true }));
+    }
+    _int.__dispatchTo(g, new FocusEvent(on ? "focus" : "blur"));
+    if (on && el && still()) {
+      _int.__dispatchTo(el, focusEvent("focus"));
+      if (still()) _int.__dispatchTo(el, focusEvent("focusin", { bubbles: true }));
+    }
+  };
+  // hears gives to an event of the focus, which nobody hears of while it is elsewhere.
+  const hears = (to, e) => { if (!elsewhere) _int.__dispatchTo(to, e); };
   // shown is what a script says of the ring of the focus, if anything.
   // It reports whether the page around this one had the focus until now.
   let stays = false; // focused could have the focus when it got it
@@ -2931,7 +3032,7 @@
     try { moveFocus(el); } finally { byUser = user; }
     if (g.parent === g || outside === false) return;
     outside = false;
-    _int.__dispatchTo(g, new FocusEvent("focus"));
+    hears(g, new FocusEvent("focus"));
   };
   // __fixFocus takes the focus from what can't have it any more, as it is
   // disabled or hidden (Document::ClearFocusedElementIfNeeded).
@@ -3042,11 +3143,11 @@
     if (focused) { const frame = focused; focused = null; if (was) leaveFrame(frame, into); } // null until old has heard of it
     if (old && !byUser) commit(old);
     if (focused) return;
-    if (old) { __host("focus", 0); _int.__dispatchTo(old, focusEvent("blur", { relatedTarget: to })); _int.__dispatchTo(old, focusEvent("focusout", { bubbles: true, relatedTarget: focused ? null : to })); }
+    if (old) { __host("focus", 0); hears(old, focusEvent("blur", { relatedTarget: to })); hears(old, focusEvent("focusout", { bubbles: true, relatedTarget: focused ? null : to })); }
     if (focused) return; // a listener gave it to another
     if (setFocused(el, shown) && outside !== false) {
       outside = false;
-      _int.__dispatchTo(g, new FocusEvent("focus"));
+      hears(g, new FocusEvent("focus"));
       if (focused !== el) return;
     }
     _int.__focusedArea(el);
@@ -3055,8 +3156,8 @@
       if (inside) return;
       __host("frameFocus", idOf(el), true);
     }
-    _int.__dispatchTo(el, focusEvent("focus", { relatedTarget: old }));
-    _int.__dispatchTo(el, focusEvent("focusin", { bubbles: true, relatedTarget: old }));
+    hears(el, focusEvent("focus", { relatedTarget: old }));
+    hears(el, focusEvent("focusin", { bubbles: true, relatedTarget: old }));
   };
   const blurIt = (el) => {
     if (focused !== el) { // the host of the shadow tree that has it, too
@@ -3069,8 +3170,8 @@
     if (quiet) return;
     commit(el);
     if (focused) return;
-    _int.__dispatchTo(el, focusEvent("blur"));
-    _int.__dispatchTo(el, focusEvent("focusout", { bubbles: true }));
+    hears(el, focusEvent("blur"));
+    hears(el, focusEvent("focusout", { bubbles: true }));
   };
   class HTMLElement extends Element {
     // Only custom elements are constructed: by an upgrade, or by `new`.
@@ -3280,6 +3381,7 @@
   // attribute has the text of one: it is read before the next script and before
   // an event of the window.
   const ofWindow = new Set(["onblur", "onfocus", "onload", "onresize", "onscroll", "onhashchange", "onpopstate", "onunload", "onbeforeunload", "onmessage", "onmessageerror", "onstorage", "onpageshow", "onpagehide", "ononline", "onoffline", "onafterprint", "onbeforeprint", "ongamepadconnected", "ongamepaddisconnected", "onlanguagechange", "onrejectionhandled", "onerror", "onunhandledrejection"]);
+  if (JSON.parse(g.__host?.("device") || "null")?.mobile) ofWindow.add("onorientationchange");
   _int.__ofWindow = (el, name) => ofWindow.has(name) && (el.localName === "body" || el.localName === "frameset");
   const bodyTexts = new WeakMap(); // body → the attributes read
   const bodyRead = (b, name, take) => {
@@ -3440,13 +3542,15 @@
   function iframePostMessage(message, targetOrigin, transfer) { postTo(this, this.frameElement, arguments); }
   function postTo(targetWin, el, args) {
     const [message] = args, m = _int.__toWindow(args);
+    let packed;
     if (typeof __host === "function" && el) {
-      if (__host("framePost", idOf(el), _int.__pack(m.what, message, m.transfer), m.to) === true) return;
+      packed = _int.__packTo(m, message);
+      if (__host("framePost", idOf(el), packed, m.to) === true) return;
     }
     targetWin = iframeBlanks.get(el) || targetWin;
     if (_int.__resting(targetWin)) return; // nothing in that empty page can listen
     const ev = new MessageEvent("message", { data: message, origin: g.location ? g.location.origin : "", source: g });
-    g.queueMicrotask(() => _int.__dispatchTo(iframeETs.get(targetWin) || targetWin, ev));
+    g.queueMicrotask(() => _int.__hears(packed, () => _int.__dispatchTo(iframeETs.get(targetWin) || targetWin, ev)));
   }
   Object.defineProperty(iframeDocOpen, "name", { value: "open", configurable: true });
   Object.defineProperty(iframeDocWrite, "name", { value: "write", configurable: true });
@@ -3647,7 +3751,7 @@
     return _int.__farWindow({
       id: __host("farChild", idOf(el)), self: () => ensureIframeWin(el), parent: () => g, top: () => g.top,
       go: (url) => setAttr(el, "src", url), focus: () => el.focus(),
-      post: (m, message) => { __host("framePost", idOf(el), _int.__pack(m.what, message, m.transfer), m.to); },
+      post: (m, message) => { __host("framePost", idOf(el), _int.__packTo(m, message), m.to); },
     });
   }
   _int.__farFrame = (id) => {
@@ -5514,8 +5618,12 @@
       const other = this !== g.document;
       const def = other || !registry.size ? undefined : registry.get(low);
       if (def !== undefined && def.extends === null) return construct(def);
-      const el = wrapKnown(other ? rawD("create", low, this[ID]) : rawD("create", low), 1, low, "");
-      if (low === "script") { forceAsync.add(el); scriptTexts.set(el, ""); }
+      const el = wrap(rawD("newElement", checkNode(this), low)) || wrapKnown(other ? rawD("create", low, this[ID]) : rawD("create", low), 1, low, "");
+      if (low === "script") {
+        forceAsync.add(el); scriptTexts.set(el, "");
+        const by = _int.__asks("script");
+        if (by) madeBy.set(el, by);
+      }
       if (opts && typeof opts === "object" && opts.is !== undefined) {
         rawD("setIs", el[ID], String(opts.is));
         if (!other && registry.size) tryUpgrade(el);
@@ -5533,8 +5641,8 @@
       if (short && prefix !== null) prefixed(el, prefix);
       return el;
     }
-    createTextNode(s) { return wrapKnown(rawD("createText", String(s), this[ID]), 3, "", ""); }
-    createComment(s) { return wrapKnown(rawD("createComment", String(s), this[ID]), 8, "", ""); }
+    createTextNode(s) { return wrap(rawD("newText", this[ID], s = String(s))) || wrapKnown(rawD("createText", String(s), this[ID]), 3, "", ""); }
+    createComment(s) { return wrap(rawD("newComment", this[ID], s = String(s))) || wrapKnown(rawD("createComment", String(s), this[ID]), 8, "", ""); }
     createCDATASection(s) {
       s = String(s);
       if (this[NS] !== "xml") throw new DOMException("Failed to execute 'createCDATASection' on 'Document': This operation is not supported for HTML documents.", "NotSupportedError");
@@ -5547,7 +5655,7 @@
       if (s.includes("?>")) throw badName("createProcessingInstruction", "The data provided ('" + s + "') contains '?>'.");
       return wrap(rawD("createPI", s, this[ID], t));
     }
-    createDocumentFragment() { return wrapKnown(rawD("createFragment", checkNode(this)), 11, "", ""); }
+    createDocumentFragment() { return wrap(rawD("newFragment", checkNode(this), "")) || wrapKnown(rawD("createFragment", checkNode(this)), 11, "", ""); }
     createAttribute(n) {
       n = String(n);
       if (!/^[^\t\n\f\r \/>=\x00]+$/.test(n)) throw new DOMException("Failed to execute 'createAttribute' on 'Document': The localName provided ('" + n + "') contains an invalid character.", "InvalidCharacterError");
@@ -5612,7 +5720,7 @@
       for (let host; e && (host = e.getRootNode().host);) e = host;
       return e;
     }
-    hasFocus() { return this === g.document && !unseen && !(outside ?? g.parent !== g); }
+    hasFocus() { return this === g.document && !unseen && !elsewhere && !(outside ?? g.parent !== g); }
     get readyState() { return _int.__readyState || "complete"; }
     get visibilityState() { return unseen || this !== g.document ? "hidden" : "visible"; }
     get hidden() { return unseen || this !== g.document; }
@@ -5918,6 +6026,36 @@
     const hidden = trees.map((l) => l[0] instanceof ShadowRoot);
     return { hidden, targets, related: all, path: (at) => path.filter((_, i) => seen(i, at)), clear: tree instanceof ShadowRoot || treeOf(last) instanceof ShadowRoot };
   };
+  // __eventPath is what __eventParent and __across give for the event x at the node t if
+  // there is no related target, or null if t is no node. Go lists the nodes, what is the
+  // target for each and the trees that they are in (DOM.eventPath).
+  _int.__eventPath = (t, x) => {
+    const id = t[ID];
+    if (id === undefined || !(t instanceof Node)) return null;
+    const l = rawD("eventPath", id, x.composed), k = l[0], path = [];
+    for (let i = 1; i <= k; i++) { const n = l[i]; path.push(typeof n === "number" ? wrap(n) : n); }
+    if (path[k - 1] === g.document && x.type !== "load") path.push(g);
+    const root = 3 * k + 1, n = (l.length - root) / 2;
+    if (n === 1 && l[root + 1] === -1) return { path, across: null };
+    for (let r = 0; r < n; r++) if (l[root + n + r] !== -1 && !wrap(l[root + r])._host) return null; // nobody has asked for it yet
+    const targets = [], hidden = [], related = [];
+    let last = 0;
+    for (let i = 0; i < path.length; i++) {
+      if (i < k) last = l[1 + 2 * k + i];
+      targets.push(path[last]); related.push(null); hidden.push(i < k && l[root + n + l[1 + k + i]] !== -1);
+    }
+    return { path, across: { hidden, targets, related, path: (at) => path.filter((_, i) => mayKnow(l, k, i, at)), clear: hidden[last] } };
+  };
+  // mayKnow is whether a listener at the place at on the way l may know of the place i.
+  const mayKnow = (l, k, i, at) => {
+    const root = 3 * k + 1, n = (l.length - root) / 2, tree = (i) => (i < k ? l[1 + k + i] : -1);
+    for (let r = tree(i); r >= 0; r = l[root + n + r]) {
+      for (let a = tree(at); a >= 0; a = l[root + n + a]) if (a === r) return true;
+      if (wrap(l[root + r])._mode === "closed") return false;
+    }
+    return true;
+  };
+  _int.__inShadow = (t) => treeOf(t) instanceof ShadowRoot;
   _int.__eventParent = (t, ev, first) => {
     if (t === g) return null;
     // The load of a picture or script doesn't reach the window. Pages wait there
@@ -6073,7 +6211,7 @@
   };
   _int.__deliverIframeMessage = (id, dataJSON, origin) => {
     const el = wrap(id);
-    _int.__dispatchTo(g, _int.__unpack(dataJSON, { origin, source: el ? _int.__windowIn(el) : null }));
+    _int.__hears(dataJSON, () => _int.__dispatchTo(g, _int.__unpack(dataJSON, { origin, source: el ? _int.__windowIn(el) : null })));
   };
   _int.__interactHover = (oldId, newId, initJSON, gone) => {
     const init = JSON.parse(initJSON);
@@ -6240,10 +6378,12 @@
   _int.__interactOther = (id, type, initJSON) => { const el = wrap(id); return !!el && !_int.__userInput(el, "pointer", type, { ...JSON.parse(initJSON), isPrimary: false }); };
   _int.__clickByKey = (id, shiftKey, ctrlKey) => { const el = wrap(id); return !!el && !simulate(el, null, true, { shiftKey: !!shiftKey, ctrlKey: !!ctrlKey }); };
   _int.__interactDouble = (id, initJSON) => { const el = wrap(id); if (el) _int.__userInput(el, "mouse", "dblclick", JSON.parse(initJSON)); };
-  _int.__interactKey = (id, typ, key, shiftKey, ctrlKey, repeat, altKey, metaKey) => {
+  // client is what a client says of the key, as JSON; else that is found out from key.
+  _int.__interactKey = (id, typ, key, shiftKey, ctrlKey, repeat, altKey, metaKey, client) => {
     const el = id ? wrap(id) : g.document.body || g.document.documentElement;
-    return !_int.__userInput(el, "key", typ, { key, shiftKey: !!shiftKey, ctrlKey: !!ctrlKey, altKey: !!altKey, metaKey: !!metaKey, repeat: !!repeat, location: /^(Shift|Control|Alt|Meta)$/.test(key) ? 1 : 0, bubbles: true, cancelable: true, composed: true });
+    return !_int.__userInput(el, "key", typ, { key, shiftKey: !!shiftKey, ctrlKey: !!ctrlKey, altKey: !!altKey, metaKey: !!metaKey, repeat: !!repeat, location: /^(Shift|Control|Alt|Meta)$/.test(key) ? 1 : 0, ...(client ? byClient(typ, JSON.parse(client)) : null), bubbles: true, cancelable: true, composed: true });
   };
+  const byClient = (typ, { key, code, keyCode, location, char }) => (typ === "keypress" ? { key, code, location, keyCode: char, charCode: char } : { key, code, location, keyCode, charCode: 0 });
   _int.__interactInput = (id, typ, inputType, hasData, data, cancelable, isComposing) => {
     const el = wrap(id);
     return !_int.__userInput(el, "input", typ, { inputType, data: hasData ? data : null, bubbles: true, cancelable: !!cancelable, composed: true, isComposing: !!isComposing });

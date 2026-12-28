@@ -15,7 +15,7 @@ import (
 // Fingers: the page hears pointer and touch events of them, a drag scrolls, and a tap
 // clicks. They come from a client of the developer tools (FingerDown and so on), and
 // from the mouse on an emulated device (Chromium's TouchEmulator and its gesture
-// detector). Two of them don't pinch yet.
+// detector). Two of them pinch (pinch.go).
 
 const (
 	fingerSlop = 15                     // CSS pixels that a finger may move and still tap
@@ -59,8 +59,9 @@ type finger struct {
 	fromX, fromY float64 // in the window
 	atX, atY     float64
 	since        time.Time
-	far          bool // it has moved more than a tap may
-	many         bool // there has been another one with it: it doesn't tap
+	glass        Glass // where it came down
+	far          bool  // it has moved more than a tap may
+	many         bool  // there has been another one with it: it doesn't tap
 	scrolls      bool
 	still        bool // touch-action keeps it from scrolling
 	refused      bool // a script has, for the tap too
@@ -109,6 +110,7 @@ func (p *Page) fingerCall(fn string, args ...any) bool {
 func (p *Page) fingerInit(target *dom.Node, f Finger, buttons int) string {
 	m := p.mouseInit(target, f.X, f.Y, buttons, 0, 1)
 	m["finger"] = map[string]any{"key": f.ID, "rx": f.RadiusX, "ry": f.RadiusY, "angle": f.Angle, "force": f.Force}
+	m["screenX"], m["screenY"] = p.fingerOnScreen(f.X-p.scrollX, f.Y-p.scrollY)
 	b, _ := json.Marshal(m)
 	return string(b)
 }
@@ -257,7 +259,7 @@ func (p *Page) fingerDown(at Finger) (res ClickResult, took bool) {
 		return res, false // these follow the mouse
 	}
 	x, y := at.X-p.scrollX, at.Y-p.scrollY
-	f := &finger{Finger: at, target: target, fromX: x, fromY: y, atX: x, atY: y, since: orNow(at.When), sure: true, many: len(p.fingers) > 0}
+	f := &finger{Finger: at, glass: p.onGlass(at.X, at.Y), target: target, fromX: x, fromY: y, atX: x, atY: y, since: orNow(at.When), sure: true, many: len(p.fingers) > 0}
 	if f.many {
 		for _, one := range p.fingers {
 			one.many = true
@@ -269,6 +271,7 @@ func (p *Page) fingerDown(at Finger) (res ClickResult, took bool) {
 	}
 	f.note(f.since)
 	p.fingers[at.ID] = f
+	p.spread()
 	if p.JSDOM != nil {
 		f.refused = p.fingerCall("__touchDown", p.JSDOM.ID(target), p.fingerInit(target, at, 1))
 	}
@@ -325,6 +328,8 @@ func (p *Page) fingersMove(l []Finger) bool {
 	}
 	if len(p.fingers) == 1 && p.press.finger == f {
 		p.fingerScrolls(f, byX, byY, first, stopped, init)
+	} else if len(p.fingers) > 1 {
+		p.fingersPinch(stopped)
 	}
 	p.ConsumeDOMChanged()
 	return true
@@ -341,7 +346,9 @@ func (p *Page) fingerScrolls(f *finger, byX, byY float64, first, stopped bool, i
 		}
 		f.sure = false
 	}
-	if f.scrolls && (first || byX != 0 || byY != 0) {
+	g := p.onGlass(f.atX+p.scrollX, f.atY+p.scrollY)
+	if f.scrolls && !p.fingerPinches(f, g, first) && (first || byX != 0 || byY != 0) {
+		defer f.stays(p, g)
 		if far := math.Hypot(byX, byY); first && far > 0 {
 			byX, byY = byX*(far-f.slop())/far, byY*(far-f.slop())/far
 		}
@@ -379,22 +386,35 @@ func (p *Page) pan(f *finger, dx, dy float64) {
 	if _, took := p.Wheel(f.fromX+p.scrollX, f.fromY+p.scrollY, dx, dy, false, time.Now()); took {
 		return
 	}
+	p.PanWindow(dx, dy)
+}
+
+// PanWindow scrolls the window as a finger does: on an enlarged page that moves what the
+// device shows, and then the page.
+func (p *Page) PanWindow(dx, dy float64) {
 	box := p.LayoutBox(p.viewportW, nil)
 	if box == nil {
 		return
 	}
 	w, h, left, top := p.Viewport()
+	least := [2]float64{w, h}
+	left, top = left+p.spot.x, top+p.spot.y
 	if vw, vh, ok := p.ViewSize(); ok { // which may show less than scripts are told
 		w, h = vw, vh
 	}
 	wide, high := box.Extent()
+	wide, high = max(wide, least[0]), max(high, least[1])
 	x, y := max(0, min(left+dx, wide-w)), max(0, min(top+dy, high-h))
 	if x != left || y != top {
-		p.ScrollWindow(x, y)
+		p.moveView(x, y)
 	}
 }
 
 func (p *Page) fingerUp(docX, docY float64, currentFocus *dom.Node) (res ClickResult) {
+	if p.Glass != nil {
+		docX, docY = p.underGlass(*p.Glass)
+	}
+	defer func() { p.pinch = pinch{} }()
 	f := p.press.finger
 	at := f.Finger
 	at.X, at.Y, at.Force = docX, docY, 1
@@ -408,6 +428,7 @@ func (p *Page) fingerUp(docX, docY float64, currentFocus *dom.Node) (res ClickRe
 func (p *Page) liftFinger(f *finger, when time.Time, currentFocus *dom.Node) (res ClickResult) {
 	long := f.mouse && orNow(when).Sub(f.since) > fingerLong
 	delete(p.fingers, f.ID)
+	p.spread()
 	if p.press.finger == f {
 		p.press = press{}
 		p.setActive(nil)

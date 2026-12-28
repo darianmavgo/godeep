@@ -3,7 +3,6 @@ package devtools
 import (
 	"bytes"
 	"cmp"
-	"context"
 	"encoding/base64"
 	"errors"
 	"image"
@@ -33,7 +32,12 @@ type pageMore struct {
 
 func newPageMore(s *Session) Part {
 	p := &pageMore{s: s, first: map[string]func(){}}
-	return Part{Commands: Commands{
+	return Part{Close: func() {
+		for id, stop := range p.first {
+			stop()
+			delete(p.first, id)
+		}
+	}, Commands: Commands{
 		"getResourceTree":                     p.tree,
 		"getResourceContent":                  p.content,
 		"searchInResource":                    p.search,
@@ -41,6 +45,7 @@ func newPageMore(s *Session) Part {
 		"captureScreenshot":                   p.picture,
 		"addScriptToEvaluateOnNewDocument":    p.add,
 		"removeScriptToEvaluateOnNewDocument": p.remove,
+		"bringToFront":                        p.front,
 		"createIsolatedWorld":                 func(c *Call) (any, error) { return p.s.run.isolated(c) },
 	}}
 }
@@ -50,6 +55,13 @@ func newPageMore(s *Session) Part {
 var kinds = map[string][2]string{
 	"document": {"Document", "text/html"}, "script": {"Script", "text/javascript"}, "stylesheet": {"Stylesheet", "text/css"},
 	"image": {"Image", "image/png"}, "font": {"Font", "font/woff2"},
+}
+
+func (p *pageMore) front(*Call) (any, error) {
+	if f, ok := p.s.target.(Focuser); ok {
+		f.Focus()
+	}
+	return nil, nil
 }
 
 func (p *pageMore) tree(*Call) (any, error) {
@@ -155,8 +167,9 @@ func (p *pageMore) metrics(c *Call) (any, error) {
 	layout := func(k float64) map[string]any {
 		return map[string]any{"pageX": math.Floor(x * k), "pageY": math.Floor(y * k), "clientWidth": math.Ceil(w * k), "clientHeight": math.Ceil(h * k)}
 	}
+	vx, vy, vw, vh, scale := c.Page.Visual()
 	visual := func(k float64) map[string]any {
-		return map[string]any{"offsetX": 0, "offsetY": 0, "pageX": x, "pageY": y, "clientWidth": w * k, "clientHeight": h * k, "scale": 1, "zoom": 1}
+		return map[string]any{"offsetX": vx, "offsetY": vy, "pageX": x + vx, "pageY": y + vy, "clientWidth": vw * k, "clientHeight": vh * k, "scale": scale, "zoom": 1}
 	}
 	size := func(k float64) map[string]any {
 		return map[string]any{"x": 0, "y": 0, "width": math.Floor(all * k), "height": math.Floor(tall * k)}
@@ -218,7 +231,34 @@ func (p *pageMore) picture(c *Call) (any, error) {
 		return nil, invalid("Quality must be in range 0..100")
 	}
 	answer := c.Later()
-	c.Page.Picture(x, y, w, h, scale, func(img *image.NRGBA) { answer(encoded(img, in.Format, quality)) })
+	cut := image.Rectangle{}
+	over := p.s.Overlay()
+	if over != nil && (in.Beyond || !over.Shows()) {
+		over = nil // it covers what is in view
+	}
+	if over != nil && in.Clip != nil {
+		wide, high, left, top := c.Page.Viewport()
+		if wide*scale > pictureSide || high*scale > pictureSide || wide*high*scale*scale > pictureArea {
+			over = nil
+		} else {
+			at := func(v float64) int { return int(math.Round(v * scale)) }
+			cut = image.Rect(at(x-left), at(y-top), at(x-left)+at(w), at(y-top)+at(h))
+			if cut.In(image.Rect(0, 0, at(wide), at(high))) {
+				x, y, w, h = left, top, wide, high
+			} else {
+				over = nil
+			}
+		}
+	}
+	c.Page.Picture(x, y, w, h, scale, func(img *image.NRGBA) {
+		if over != nil {
+			over.paintStill(img, scale)
+			if !cut.Empty() {
+				img = img.SubImage(cut).(*image.NRGBA)
+			}
+		}
+		answer(encoded(img, in.Format, quality))
+	})
 	return nil, nil
 }
 
@@ -257,14 +297,13 @@ func (p *pageMore) add(c *Call) (any, error) {
 			return nil, err
 		}
 	} else {
-		p.first[id] = p.s.target.Watch().First(in.Source)
-		if in.Now && c.Page != nil {
-			if _, err := p.s.run.world(); err == nil {
-				for _, w := range p.s.run.all() {
-					if w.name == "" {
-						_, _, _ = w.run(context.Background(), in.Source, false) // what it throws is its own matter
-					}
-				}
+		f := fetch.FirstScript{Source: in.Source}
+		if in.API {
+			f.Run = func(rt any) bool { return p.s.run.runMain(in.Source, rt) }
+		}
+		if p.first[id] = p.s.target.Watch().First(f); in.Now && p.s.page != nil {
+			if err := p.s.run.runNow(apart{in.Source, "", in.API}); err != nil {
+				return nil, err
 			}
 		}
 	}

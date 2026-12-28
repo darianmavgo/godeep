@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"godeep/pkg/web/share"
+	"godeep/pkg/web/v8"
 	"maps"
 	"net/http"
 	"net/url"
@@ -16,6 +17,7 @@ import (
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/js"
 	"godeep/pkg/web/raster"
+	"godeep/pkg/web/trace"
 	"godeep/pkg/web/v8/value"
 )
 
@@ -27,6 +29,7 @@ type worker struct {
 	shared    bool
 	name      string
 	module    bool
+	led       *v8.Sent    // to it, until its script has run
 	url       string      // after redirects
 	header    http.Header // its script came with
 	isolation isolation
@@ -145,6 +148,9 @@ func (p *Page) startWorker(s workerSource) int {
 	target := w.comes(sub)
 	w.target = target
 	rt := p.Runtime
+	if !w.shared {
+		w.led = rt.V8().LeadAway("Worker Created")
+	}
 	rt.Begin()
 	// A shared worker outlives p, so its goroutine lets go of p as soon as it is
 	// loaded: p would stay in memory with its window.
@@ -207,6 +213,9 @@ func (p *Page) workerPage(w *worker) *Page {
 	sub.emu = emulated{Emulation: p.emu.Emulation, media: p.emu.media}
 	if strings.HasPrefix(w.url, "data:") {
 		sub.origin, sub.opaque = "", true
+	}
+	if !w.shared && w.sw == nil && w.audio == nil { // the others aren't of the page alone
+		sub.trace = p.trace.Worker()
 	}
 	return sub
 }
@@ -312,6 +321,13 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 	if gone {
 		return nil
 	}
+	if sub.trace != nil {
+		id := newTargetID()
+		if target != nil {
+			id = target.id
+		}
+		defer sub.trace.Enter(&trace.Thread{Page: sub.trace, Runtime: rt, URL: w.url, ID: id, Post: sub.post})()
+	}
 	if w.audio != nil {
 		rt.Unlock()
 		tools := value.FromObject(value.NewObject(rt.V8().Shapes(), nil))
@@ -371,10 +387,15 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 	src = strings.TrimPrefix(src, "\uFEFF")
 	if w.module {
 		<-sub.fetchImports(src, w.url, "", nil).done
-		w.evalErr = rt.EvalModule(src, w.url) // the runtime reports what goes wrong
-	} else {
-		w.evalErr = rt.Eval(src, w.url)
 	}
+	rt.V8().LedBy(w.led, func() {
+		if w.module {
+			w.evalErr = rt.EvalModule(src, w.url) // the runtime reports what goes wrong
+		} else {
+			w.evalErr = rt.Eval(src, w.url)
+		}
+	})
+	w.led = nil
 	target.hasRun()
 	if w.sw != nil {
 		on, _ := rt.Call("__swRan")
@@ -540,9 +561,10 @@ func (p *Page) workerHost(a []any) (any, error) {
 	case "post":
 		if w := p.workers[num(1)]; w != nil {
 			m, rt := str(2), p.Runtime
+			led := rt.V8().LeadAway("Worker.postMessage")
 			rt.Begin()
 			w.tell(func(sub *Page) {
-				_, _ = sub.Runtime.Call("__toWorker", m)
+				sub.Runtime.V8().LedBy(led, func() { _, _ = sub.Runtime.Call("__toWorker", m) })
 				p.post(rt.Done)
 			})
 		}
@@ -566,9 +588,9 @@ func (p *Page) workerHost(a []any) (any, error) {
 		}
 	case "tell":
 		if w := p.self; w != nil {
-			m := str(1)
+			m, led := str(1), p.Runtime.V8().LeadAway("postMessage")
 			w.each(func(p *Page, id int) {
-				p.post(func() { _, _ = p.Runtime.Call("__workerMsg", id, m) })
+				p.post(func() { p.Runtime.V8().LedBy(led, func() { _, _ = p.Runtime.Call("__workerMsg", id, m) }) })
 			})
 		}
 	case "error":

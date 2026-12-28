@@ -70,6 +70,16 @@ func (s *Stream) Open(n *Node) bool {
 	return false
 }
 
+// Place is how far the parser has come: how many line ends are before that, and how many
+// UTF-16 units in its line. The end of the document counts as one.
+func (s *Stream) Place() (line, col int32) {
+	line, col = s.p.tokenizer.place()
+	if s.done {
+		col++
+	}
+	return line, col
+}
+
 // Rest takes what Write has left because it stopped behind a script.
 func (s *Stream) Rest() string {
 	r := s.rest

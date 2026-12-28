@@ -7,16 +7,18 @@ type StackFrame struct {
 	Line, Column int    // from 1
 	Async        bool   // it awaits what the ones before it do
 	Script       int    // the script's number in this engine, as the debugger names it
+	Led          int    // of the stacks that led there one by one, the number; 0: it awaits, or runs now
+	Why          string // how, such as "await" or "setTimeout"
 }
 
 // StackFrames are the functions of the page that run now, at most limit, the
-// innermost first.
+// innermost first. What awaits them is there unless chains are kept, which LedHere has.
 func (iso *Isolate) StackFrames(limit int) []StackFrame {
 	var l []StackFrame
 	for _, s := range iso.capture(limit, 0, nil) {
 		url, _, line, col := s.position()
-		if line <= 0 {
-			continue // it's no function of a script
+		if line <= 0 || s.async && iso.ChainDepth() > 0 {
+			continue // it's no function of a script, or the chain below has it
 		}
 		name := s.name()
 		if name == "" {

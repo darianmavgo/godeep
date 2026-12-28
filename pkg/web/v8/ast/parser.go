@@ -90,16 +90,11 @@ func ParseFunctionWith(params, body string, async, generator bool, opt Options) 
 	}
 	// The parts must be valid on their own, so that "*/" or ")" tricks fail.
 	parse := func(params, body string) (*Program, error) {
-		// An unnamed function expression: the constructor's "anonymous" name
-		// is not a binding inside the body (Function("return typeof anonymous")).
-		src := "(" + head + " (" + params + "\n"
+		src := "(" + head + " anonymous(" + params + "\n"
 		end := len(src)
 		src += ") {\n" + body + "\n})"
 		prog, err := ParseWith(src, Options{ExperimentalRegexp: opt.ExperimentalRegexp, NestLimit: opt.NestLimit, paramsEnd: end})
 		if err != nil {
-			if se, ok := err.(*SyntaxError); ok && se.Line == 1 {
-				se.Col += len("anonymous")
-			}
 			return nil, err
 		}
 		if len(prog.Body) == 1 {
@@ -1024,6 +1019,7 @@ func (p *parser) forStmt() Stmt {
 	if await {
 		p.unexpected(p.cur)
 	}
+	semi := p.cur.Pos
 	p.expect(TokSemicolon)
 	f := &ForStmt{Init: init, From: from}
 	if !p.is(TokSemicolon) {
@@ -1039,6 +1035,7 @@ func (p *parser) forStmt() Stmt {
 	f.Body = p.loopBody(f)
 	f.To = p.prevEnd
 	if l, ok := init.(*VarDeclList); ok && l.Kind == TokLet && p.inner > inner {
+		f.Semi = semi
 		p.each(f)
 	}
 	return f
@@ -1154,6 +1151,9 @@ func (p *parser) funcExpr() Expr {
 	}
 	p.expect(TokFunction)
 	gen := p.eat(TokStar)
+	// The name "anonymous" of what the Function constructor makes is no binding
+	// inside the body (Function("return typeof anonymous")).
+	made := p.paramsEnd > 0 && pos == 1
 	name := ""
 	namePos := p.cur.Pos
 	if p.is(TokIdent) {
@@ -1161,6 +1161,9 @@ func (p *parser) funcExpr() Expr {
 		p.fn = &fnState{up: up, strict: up.strict, async: async, generator: gen, isFn: true}
 		name = p.bindingIdent().Name
 		p.fn = up
+	}
+	if made {
+		name = ""
 	}
 	f := p.function(FuncNormal, async, gen, pos)
 	f.Name = name
@@ -1813,6 +1816,7 @@ func (p *parser) propKey(class bool) PropKey {
 	switch {
 	case t.Kind == TokLBracket:
 		p.next()
+		k.ExprAt = p.cur.Pos
 		k.Computed = p.assignIn()
 		p.expect(TokRBracket)
 		return k

@@ -27,7 +27,7 @@ type styleGiven struct{ text, counts string }
 // InlineStyle is what the attribute style of n says, as far as the policies let
 // it (css.Inliner).
 func (p *Page) InlineStyle(n *dom.Node) string {
-	return p.inlineStyle(n, n, n.Get("style"), p.policiesFor(n))
+	return withEnv(p.inlineStyle(n, n, n.Get("style"), p.policiesFor(n)), p.sheets.env)
 }
 
 // inlineStyle has text for the attribute, which by asks for: n itself if it came with
@@ -58,6 +58,14 @@ func (p *Page) inlineStyle(n, by *dom.Node, text string, policies fetch.CSPs) st
 // event, of n to; own: through element.style, which no policy is against. It
 // reports whether other declarations count now though the text may be the same.
 func (p *Page) AttrGiven(n *dom.Node, k, v string, own bool) bool {
+	if n.Tag == "use" && (k == "href" || k == "xlink:href") {
+		p.noticeUse(v, nil)
+		return false
+	}
+	if k == "action" {
+		p.noticeForm(n, v)
+		return false
+	}
 	if k == "allow" {
 		if n.Get(k) != v {
 			p.noticeAllow(n, v)
@@ -159,6 +167,9 @@ func (p *Page) handlerGiven(n *dom.Node, name, text string, policies fetch.CSPs)
 	}
 	at.node = n
 	_ = p.violated(at)(blocked, seen)
+	if blocked != nil && !p.fromParser(n) {
+		p.stopsAt("scriptBlockedByCSP", blocked.Rule())()
+	}
 }
 
 // textAllowed reports whether the text of an event attribute or a javascript:

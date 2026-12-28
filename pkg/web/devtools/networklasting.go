@@ -90,7 +90,7 @@ func (n *network) shows(p *content.Page) {
 	if n.stop != nil {
 		n.s.Event("Network.policyUpdated", map[string]any{})
 	}
-	n.release(func(r *request) bool { return !n.early(r) })
+	n.release(func(r *request) bool { return !n.soon(r) })
 	first := n.open[is]
 	for id, r := range n.open {
 		if first == nil && r.sent.Document == is || first != nil && !r.sent.At.Before(first.sent.At) {

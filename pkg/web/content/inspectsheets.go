@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
@@ -37,6 +38,28 @@ type InspectedSheet struct {
 // Key is the same for the same sheet at any time.
 func (s InspectedSheet) Key() any { return s.sh }
 
+// Number tells s from all other sheets that there have been.
+func (s InspectedSheet) Number() int64 { return s.sh.serial() }
+
+var lastNumber atomic.Int64
+
+func (sh *sheet) serial() int64 {
+	if sh.nr == 0 {
+		sh.nr = lastNumber.Add(1)
+	}
+	return sh.nr
+}
+
+// Adopted are the Numbers of the sheets that a script gave to root, a document or a shadow root,
+// in their order.
+func (p *Page) Adopted(root *dom.Node) []int64 {
+	var l []int64
+	for _, sh := range p.sheets.adopted[root] {
+		l = append(l, sh.serial())
+	}
+	return l
+}
+
 // Importer is the Key of the sheet that imports s, nil if none does.
 func (s InspectedSheet) Importer() any {
 	if s.up == nil {
@@ -59,13 +82,15 @@ func (p *Page) InspectSheets() []InspectedSheet {
 		}
 		text, gone := p.sourceOf(sh)
 		s := InspectedSheet{sh: sh, Owner: sh.owner, Root: root, Text: text, Gone: gone, Address: p.URL, Constructed: sh.owner == nil && sh.up == nil && !sh.ours, Ours: sh.ours,
-			Changed: sh.touched, Disabled: sh.disabled || sh.off, Failed: sh.failed, In: sh.around(), up: sh.up, Nth: nth}
+			Changed: sh.touched || sh.edited, Disabled: sh.disabled || sh.off, Failed: sh.failed, In: sh.around(), up: sh.up, Nth: nth}
 		if sh.owner != nil && sh.owner.Tag == "style" {
-			s.Inline, s.Line, s.Col = true, int(sh.owner.Line), int(sh.owner.Col)
+			if s.Inline = true; !p.byScript { // else it has no place in the file of the page
+				s.Line, s.Col = int(sh.owner.Line), int(sh.owner.Col)
+			}
 		}
 		if sh.src != nil && !sh.src.inline {
 			s.Address = sh.src.href
-			if u := cmp.Or(sh.src.url, sh.src.asked); u != nil {
+			if u := cmp.Or(sh.src.url, sh.src.asked); u != nil && !strings.HasPrefix(s.Address, "data:") {
 				s.Address = u.String()
 			}
 		}
@@ -120,6 +145,7 @@ func (p *Page) sourceOf(sh *sheet) (text string, gone []css.Span) {
 	}
 	p.writeRules(sh.rules)
 	was := &sheet{owner: sh.owner, text: sh.text, imports: sh.imports}
+	p.writeRules(was.list())
 	return css.WithRules(sh.source(), was.list(), sh.rules, func(r string) string { return p.sheets.wrote[r] })
 }
 
@@ -370,10 +396,13 @@ func (p *Page) HasPart(n *dom.Node, name string) bool {
 	}
 }
 
-// AddInspectorSheet makes an empty sheet that is the last of the document's, for the
-// rules that the developer tools add.
+// AddInspectorSheet makes a sheet that is the last of the document's, for the rules that
+// the developer tools add. As in Chromium it starts with what the one before it says.
 func (p *Page) AddInspectorSheet() (key any) {
 	sh := &sheet{quirks: quirky(p.Doc), ours: true}
+	if l := p.sheets.ours; len(l) > 0 {
+		sh.raw, sh.text = l[len(l)-1].raw, l[len(l)-1].text
+	}
 	p.sheets.gen++
 	sh.gen = p.sheets.gen
 	p.sheets.ours = append(p.sheets.ours, sh)

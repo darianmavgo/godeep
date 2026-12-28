@@ -80,13 +80,14 @@ func (r *scripts) other(p *content.Page, name string) (*world, error) {
 	var failed error
 	err = w.do(true, 0, func(ctx context.Context) {
 		iso := w.in.Isolate
-		var pair value.Value
+		var own value.Value
 		names, _ := json.Marshal(iso.Natives())
-		if pair, failed = iso.EvalInternal(ctx, strings.TrimSpace(worldScript)+"("+string(names)+")", "devtools-world"); failed != nil {
+		if own, failed = iso.EvalInternal(ctx, strings.TrimSpace(worldScript)+"("+string(names)+")", "devtools-world"); failed != nil {
 			return
 		}
-		if l := pair; l.Kind() == value.KindArray && len(l.Arr().Elements) == 3 {
-			w.global, w.own, w.scope = l.Arr().Elements[0], l.Arr().Elements[1].Obj(), l.Arr().Elements[2]
+		if own.IsObject() {
+			w.global, w.own = own, own.Obj()
+			w.realm = iso.Beside(w.own)
 		} else {
 			failed = errors.New("Could not create isolated world")
 		}
@@ -125,7 +126,10 @@ func (r *scripts) announce(w *world) {
 
 // runApart runs a client's script in the world of that name in p.
 func (r *scripts) runApart(a apart, p *content.Page) error {
-	w, err := r.other(p, a.world)
+	w, err := r.of(p)
+	if a.world != "" {
+		w, err = r.other(p, a.world)
+	}
 	if err != nil {
 		return err
 	}
@@ -145,46 +149,61 @@ func (r *scripts) runApart(a apart, p *content.Page) error {
 	return err
 }
 
+// runNow runs a in the page and its frames.
+func (r *scripts) runNow(a apart) error {
+	err := r.runApart(a, r.s.page)
+	for _, w := range slices.Clone(r.frames) {
+		err = errors.Join(err, r.runApart(a, w.page))
+	}
+	return err
+}
+
+// runMain runs a script of a client in the document whose engine is rt, with the
+// functions of the command line. It reports false if that isn't one of this session's.
+func (r *scripts) runMain(source string, rt any) bool {
+	if r.s.page == nil {
+		return false
+	}
+	if _, err := r.world(); err != nil {
+		return false
+	}
+	for _, w := range r.mains() {
+		if w.page.Runtime == rt {
+			return r.runApart(apart{source, "", true}, w.page) == nil
+		}
+	}
+	return false
+}
+
 // addApart has new documents run a script in a world of its own, and with now the one
 // shown too. It returns what ends that.
 func (r *scripts) addApart(in apart, now bool) (stop func(), err error) {
 	a := &in
 	r.aparts = append(r.aparts, a)
 	if now && r.s.page != nil {
-		err = r.runApart(*a, r.s.page)
-		for _, w := range r.frames {
-			err = errors.Join(err, r.runApart(*a, w.page))
-		}
+		err = r.runNow(*a)
 	}
-	return func() { r.aparts = slices.DeleteFunc(r.aparts, func(b *apart) bool { return a == b }) }, err
+	done := r.s.target.Watch().Scripted()
+	return func() {
+		done()
+		r.aparts = slices.DeleteFunc(r.aparts, func(b *apart) bool { return a == b })
+	}, err
 }
 
 // run runs a script in w. later says that v is a promise of the value.
 func (w *world) run(ctx context.Context, src string, repl bool) (v value.Value, later bool, err error) {
-	if w.own == nil {
-		code, err := w.in.CompileAt(src, "", repl)
-		if err != nil {
-			return v, false, err
-		}
-		return w.in.RunCode(ctx, code)
-	}
-	// A script is an expression, whose value is wanted, or else statements.
-	code, err := w.in.CompileUntold("(function(__scope) { with (__scope) { return (() => (\n" + src + "\n))(); } })")
-	if err != nil {
-		if code, err = w.in.CompileUntold("(function(__scope) { with (__scope) { (() => { " + src + "\n})(); } })"); err != nil {
-			_, err = w.in.CompileAt(src, "", repl) // for an error that doesn't tell of the function around it
-			if err == nil {
-				err = errors.New("Gomium can't run this script in an isolated world")
-			}
-			return v, false, err
-		}
-	}
-	f, _, err := w.in.RunCode(ctx, code)
+	defer w.within()()
+	code, err := w.in.CompileAt(src, "", repl)
 	if err != nil {
 		return v, false, err
 	}
-	v, err = w.in.Call(ctx, f, value.Undefined(), []value.Value{w.scope})
-	return v, false, err
+	return w.in.RunCode(ctx, code)
+}
+
+// within has scripts be w's until what it returns is called.
+func (w *world) within() func() {
+	was := w.in.EnterRealm(w.realm)
+	return func() { w.in.EnterRealm(was) }
 }
 
 // self is what this is for functions that a client calls in w.

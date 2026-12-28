@@ -43,6 +43,7 @@ type scripts struct {
 	size     uint64   // what heap said last, of counted, which it asks again after count
 	counted  *js.Runtime
 	count    time.Time
+	waits    []*wait // in the order they were asked for
 
 	early func()   // ends keep's
 	kept  sync.Map // of each *js.Runtime that isn't shown yet what ends its keeping
@@ -84,7 +85,7 @@ func newRuntime(s *Session) Part {
 			"setAsyncCallStackDepth":          func(c *Call) (any, error) { return s.debug.setDepth(c) },
 		},
 		Page:  r.page,
-		Close: func() { r.leave(); r.keep(false) },
+		Close: func() { r.waits = nil; r.leave(); r.keep(false) },
 	}
 }
 
@@ -176,6 +177,7 @@ func (r *scripts) deaf() {
 }
 
 func (r *scripts) page(*content.Page) {
+	r.givesUp(nil, navigated)
 	r.leave()
 	clear(r.compiled)
 	r.picked = nil
@@ -248,6 +250,11 @@ func ms(t time.Time) float64 { return float64(t.UnixMicro()) / 1000 }
 
 // said tells of what a script has said, or of an error.
 func (r *scripts) said(w *world, m *js.Message, previewed bool) {
+	if len(m.Frames) > 0 {
+		w = r.madeIn(w, m.Frames[0].Script.Realm)
+	} else if m.Script != nil {
+		w = r.madeIn(w, m.Script.Realm)
+	}
 	rt := w.page.Runtime
 	rt.Mute(func() {
 		if m.Type == "" {
@@ -263,6 +270,7 @@ func (r *scripts) said(w *world, m *js.Message, previewed bool) {
 			}
 			if len(m.Args) > 0 {
 				d.Exception, _ = w.remote(m.Args[0], "console", wrapAs(false, previewed))
+				d.Facts = rt.FactsOf(m.Args[0])
 			} else {
 				d.Text = m.Whole
 			}
@@ -416,11 +424,33 @@ func (r *scripts) wrapped(w *world, v value.Value, err error, group string, as w
 	return answer{Result: o}, nil
 }
 
+// wait is a command that waits for a promise of w.
+type wait struct {
+	w    *world
+	done func(result any, err error)
+}
+
+// givesUp answers the commands that wait for a promise of p, which has gone; all of them, for nil.
+func (r *scripts) givesUp(p *content.Page, why string) {
+	r.waits = slices.DeleteFunc(r.waits, func(x *wait) bool {
+		if p != nil && x.w.page != p {
+			return false
+		}
+		x.done(nil, errors.New(why))
+		return true
+	})
+}
+
 // settle answers c once v, a promise, has settled. pick says which value it is.
 func (r *scripts) settle(c *Call, w *world, v value.Value, group string, as wrap, typed bool) {
-	done := c.Later()
+	x := &wait{w, c.Later()}
+	r.waits = append(r.waits, x)
 	iso := w.in.Isolate
-	tell := func(result any, err error) (value.Value, error) { done(result, err); return value.Undefined(), nil }
+	tell := func(result any, err error) (value.Value, error) {
+		r.waits = slices.DeleteFunc(r.waits, func(y *wait) bool { return x == y })
+		x.done(result, err)
+		return value.Undefined(), nil
+	}
 	iso.AttachPromiseHandlers(v, func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		x := first(a)
 		if typed && x.Kind() == value.KindArray {
@@ -437,6 +467,14 @@ func first(a []value.Value) value.Value {
 		return value.Undefined()
 	}
 	return a[0]
+}
+
+// limitOf is the time that ms gives a script; 0, for nil, is no limit.
+func limitOf(ms *float64) time.Duration {
+	if ms == nil {
+		return 0
+	}
+	return max(1, time.Duration(*ms*float64(time.Millisecond)))
 }
 
 // do runs a script for the person at the tools, then the callbacks that wait, and
@@ -498,11 +536,13 @@ func (r *scripts) terminate(c *Call) (any, error) {
 func (r *scripts) evaluate(c *Call) (result any, err error) {
 	var in struct {
 		how
-		Expression string  `json:"expression" need:""`
-		World      *int    `json:"contextId"`
-		Timeout    float64 `json:"timeout"`
-		Unbroken   bool    `json:"disableBreaks"`
-		Repl       bool    `json:"replMode"`
+		Expression string       `json:"expression" need:""`
+		World      *int         `json:"contextId"`
+		Timeout    *float64     `json:"timeout"`
+		Unbroken   bool         `json:"disableBreaks"`
+		Repl       bool         `json:"replMode"`
+		Unsafe     *bool        `json:"allowUnsafeEvalBlockedByCSP"`
+		Deep       *deepOptions `json:"serializationOptions"`
 	}
 	if err := c.Bind(&in); err != nil {
 		return nil, err
@@ -511,16 +551,19 @@ func (r *scripts) evaluate(c *Call) (result any, err error) {
 	if err != nil {
 		return nil, err
 	}
+	as, err := wrapFor(in.Deep, in.ByValue, in.Preview)
+	if err != nil {
+		return nil, err
+	}
 	var v value.Value
 	var failed error
-	later, as := false, wrapAs(in.ByValue, in.Preview)
-	e := w.do(in.Silent || in.Pure, time.Duration(in.Timeout*float64(time.Millisecond)), func(ctx context.Context) {
+	later := false
+	e := w.do(in.Silent || in.Pure, limitOf(in.Timeout), func(ctx context.Context) {
+		if in.Unsafe != nil && !*in.Unsafe {
+			w.page.EvalAsPage()
+		}
 		if in.API {
 			defer r.lend(ctx, w)()
-		}
-		if in.Pure && w.own != nil {
-			failed = w.in.Changes() // what it says would be of the page
-			return
 		}
 		if in.Pure {
 			v, failed = w.in.Purely(func() (v value.Value, err error) {
@@ -545,6 +588,7 @@ func (r *scripts) evaluate(c *Call) (result any, err error) {
 			result, err = r.wrappedPure(w, v, failed, in.group(), as)
 			return
 		}
+		r.s.Nodes().Ran()
 		if failed == nil && (later || in.Await) {
 			r.settle(c, w, v, in.group(), as, later)
 			return
@@ -564,6 +608,7 @@ func (r *scripts) callFunctionOn(c *Call) (result any, err error) {
 		Object   *string        `json:"objectId"`
 		World    *int           `json:"executionContextId"`
 		Args     []callArgument `json:"arguments"`
+		Deep     *deepOptions   `json:"serializationOptions"`
 	}
 	if err := c.Bind(&in); err != nil {
 		return nil, err
@@ -600,7 +645,10 @@ func (r *scripts) callFunctionOn(c *Call) (result any, err error) {
 	var v value.Value
 	var failed error
 	notFunction := false
-	as := wrapAs(in.ByValue, in.Preview)
+	as, err := wrapFor(in.Deep, in.ByValue, in.Preview)
+	if err != nil {
+		return nil, err
+	}
 	e := w.do(in.Silent || in.Pure, 0, func(ctx context.Context) {
 		var args []value.Value
 		for _, a := range in.Args {
@@ -626,6 +674,9 @@ func (r *scripts) callFunctionOn(c *Call) (result any, err error) {
 			}
 		}
 	}, func() {
+		if !in.Pure {
+			r.s.Nodes().Ran()
+		}
 		switch {
 		case err != nil:
 		case notFunction:
@@ -913,7 +964,9 @@ func (r *scripts) compile(c *Call) (result any, err error) {
 	if err != nil {
 		return nil, err
 	}
+	back := w.within()
 	code, failed := w.in.CompileAt(in.Expression, in.URL, false)
+	back()
 	if failed != nil {
 		_, d, err := w.thrown(failed, "")
 		if err != nil {
@@ -958,6 +1011,7 @@ func (r *scripts) runScript(c *Call) (result any, err error) {
 		if in.API {
 			defer r.lend(ctx, w)()
 		}
+		defer w.within()()
 		v, _, failed = w.in.RunCode(ctx, code)
 	}, func() {
 		if failed == nil && in.Await {
@@ -1018,6 +1072,7 @@ func (r *scripts) details(c *Call) (any, error) {
 	}
 	s, _, _ := strings.Cut(x.Description, "\n    at ")
 	d.Text = "Uncaught " + s
+	d.Facts = w.page.Runtime.FactsOf(o.v)
 	return map[string]any{"exceptionDetails": d}, nil
 }
 
@@ -1255,7 +1310,7 @@ func (r *scripts) asked(ctx context.Context, w *world, a []value.Value) value.Va
 // InspectNode makes n what $0 is in the console.
 func (s *Session) InspectNode(n *dom.Node) {
 	s.inspect(func(ctx context.Context, w *world) value.Value {
-		v, _ := w.page.NodeValue(ctx, n, s.Nodes().Page(n))
+		v, _ := valueOf(ctx, w, n, s.Nodes().Page(n))
 		return v
 	})
 }
@@ -1318,6 +1373,15 @@ func (s *Session) ObjectNode(id string) (*dom.Node, error) {
 	}
 	n := w.page.Runtime.NodeBehind(o.v)
 	if n == nil {
+		var tag string
+		w.page.Runtime.Do(false, 0, func(ctx context.Context) { n, tag = w.page.Runtime.PartBehind(ctx, o.v) })
+		if n != nil {
+			for _, p := range s.Nodes().pseudos(n) {
+				if p.Tag == tag {
+					return p, nil
+				}
+			}
+		}
 		return nil, errors.New("Object id doesn't reference a Node")
 	}
 	return n, nil

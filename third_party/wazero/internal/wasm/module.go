@@ -196,6 +196,9 @@ type Module struct {
 	// as described in https://yurydelendik.github.io/webassembly-dwarf/, though it is not specified in the Wasm
 	// specification: https://github.com/WebAssembly/debugging/issues/1
 	DWARFLines *wasmdebug.DWARFLines
+
+	// Places says that the places of calls and traps in the binary are kept, as with DWARFLines (godeep).
+	Places bool
 }
 
 // ModuleID represents sha256 hash value uniquely assigned to Module.

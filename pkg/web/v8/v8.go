@@ -10,6 +10,7 @@
 package v8
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -39,6 +40,15 @@ type Isolate struct {
 
 	// OnBreakIterator, if set, is told of each Intl.v8BreakIterator that is made.
 	OnBreakIterator func()
+	// OnSharedMemory, if set, is told of each SharedArrayBuffer of a WebAssembly.Memory that is made.
+	OnSharedMemory func()
+
+	// OnChains, if set, is told when somebody wants to know what led to a function that the
+	// browser calls (Schedule), and when nobody does any more.
+	// Debugger is the id of the tools' debugger, while there is one.
+	Debugger string
+	OnChains func(on bool)
+	chained  bool
 
 	frames  ignition.FramePool
 	started []started // scripts whose unused syntax trees are still there
@@ -58,6 +68,9 @@ type Isolate struct {
 	Busy func() func()
 	// Compiled, if set, is told of each script of the page once it is compiled.
 	Compiled func(s *Script, began time.Time)
+	// Adopted, if set, is told of each script of the page before it runs, one that was
+	// compiled earlier too.
+	Adopted func(s *Script)
 
 	ctx          Ctx // of the latest call, for promises settled by the host
 	microtasks   []func(Ctx)
@@ -65,6 +78,7 @@ type Isolate struct {
 	collected    *collected     // apart: a cleanup that points into the Isolate would keep it
 	tasks        uint64
 	wasm         *wasmStore
+	wasmURL      string // of the next module, if it is loaded
 	calls        uint64 // direct calls, to look at the context now and then
 	waiters      []waiter
 	re           regExpState
@@ -86,6 +100,7 @@ type Isolate struct {
 	// shipped on: a private member cannot be added to a non-extensible object.
 	privateOnNonExtensible bool
 	disallowCodegen        bool
+	codegenError           string
 	CodegenRefused         func() // if set, is told when that has made something throw
 	// CodeFilter, if it is a function, says what eval runs of a value that is no
 	// string: a text, or undefined to give the value back. With FilterCode it is
@@ -277,6 +292,9 @@ func (iso *Isolate) SetCanBlock(on bool) { iso.noBlock = !on }
 // SetDisallowCodegenFromStrings makes eval and the Function constructors throw.
 func (iso *Isolate) SetDisallowCodegenFromStrings(on bool) { iso.disallowCodegen = on }
 
+// SetCodegenError is what those throw then, "" for V8's own message.
+func (iso *Isolate) SetCodegenError(message string) { iso.codegenError = cmp.Or(message, noCodegen) }
+
 // SetAllowUnsafeFunctionConstructor lets a script call the Function constructor
 // of a realm whose global object it has no access to, as V8's flag of that name.
 func (iso *Isolate) SetAllowUnsafeFunctionConstructor(on bool) { iso.unsafeFunctionCtor = on }
@@ -286,7 +304,7 @@ func (iso *Isolate) codegenAllowed() error {
 		if iso.CodegenRefused != nil {
 			iso.CodegenRefused()
 		}
-		return iso.throw("EvalError", noCodegen)
+		return iso.throw("EvalError", "%s", cmp.Or(iso.codegenError, noCodegen))
 	}
 	return nil
 }
@@ -620,6 +638,9 @@ func (iso *Isolate) EvalAt(ctx context.Context, src, name string, line, col int)
 	ba := ignition.CompileScript(prog, name, ast.Options{})
 	s := ba.Src()
 	s.Internal, s.AtLine, s.AtCol, s.Opts = iso.internal, line, col, opts
+	if s.Name != name {
+		s.From = name
+	}
 	if useCache {
 		s := ignition.Share(ba)
 		cache.put(cacheKey, s, int64(len(src)))

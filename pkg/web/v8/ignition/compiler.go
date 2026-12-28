@@ -757,6 +757,9 @@ func (c *compiler) loadIdent(id *ast.Ident, typeof int32) {
 			c.emit(OpLdaUndefined, 0, 0, 0)
 			return
 		}
+		if c.dbg != nil && c.ofScript(id.Name) {
+			c.dbg.inContext(len(c.ba.Code))
+		}
 		c.emitFB(OpLdaGlobal, c.name(id.Name), typeof, 0, &c.ba.NumPropFB)
 		c.at(id.Pos, id.Pos+len(id.Name))
 	case id.Var.Captured:
@@ -1080,7 +1083,8 @@ func (c *compiler) stmt(s ast.Stmt) {
 		c.fieldDef(s)
 	case *ast.StaticBlock:
 		c.closure(s.Fn, "")
-		c.ba.SubFuncs[len(c.ba.SubFuncs)-1].Part = true
+		b := c.ba.SubFuncs[len(c.ba.SubFuncs)-1]
+		b.Part, b.Name = true, "<static_initializer>"
 		c.emit(OpStaticBlock, 0, 0, 0)
 	}
 	c.count(p.next)
@@ -1188,9 +1192,12 @@ func (c *compiler) exit(kind exitKind, target *ctl) {
 			c.ldar(val)
 		}
 		if c.fn.Kind == ast.FuncDerivedCtor {
-			if val < 0 {
-				val = c.star()
+			if d := c.dbg; d != nil && d.ret != -1 && d.ret != nowhere {
+				d.statement(len(c.ba.Code), d.ret)
+				defer func(at int) { d.ret = at }(d.ret)
+				d.ret = -1
 			}
+			val = c.star()
 			if c.fn.This != nil {
 				c.loadVar(c.fn.This)
 			} else {
@@ -1264,6 +1271,12 @@ func (c *compiler) forLoop(s *ast.ForStmt, labels []string, p parts) {
 		c.effect(e.Expr)
 	} else {
 		c.stmt(s.Init)
+	}
+	if c.dbg != nil && s.Scope != nil {
+		if c.dbg.loops == nil {
+			c.dbg.loops = map[*ast.Scope]int{}
+		}
+		c.dbg.loops[s.Scope] = len(c.ba.Code)
 	}
 	fresh := s.Scope != nil && s.Scope.NeedsEnv()
 	if fresh {

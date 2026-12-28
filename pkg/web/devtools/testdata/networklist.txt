@@ -1,0 +1,119 @@
+=== "<video controls src=beep.webm></video>"
+/beep.webm Media by parser /p:0:53
+/p Document by other :0:0
+ic_fullscreen_white.svg Image from memory
+ic_menu_white.svg Image from memory
+ic_play_arrow_white.svg Image from memory
+ic_volume_up_white.svg Image from memory
+loading_mask_1.svg Image from memory
+loading_mask_2.svg Image from memory
+=== "<video controls muted src=beep.webm><track default src=subs.vtt></video>"
+/beep.webm Media by parser /p:0:87
+/p Document by other :0:0
+/subs.vtt TextTrack by parser /p:0:87
+ic_fullscreen_white.svg Image from memory
+ic_menu_white.svg Image from memory
+ic_play_arrow_white.svg Image from memory
+ic_volume_off_white.svg Image from memory
+loading_mask_1.svg Image from memory
+loading_mask_2.svg Image from memory
+=== "<video controls></video>"
+/p Document by other :0:0
+ic_fullscreen_white.svg Image from memory
+ic_menu_white.svg Image from memory
+ic_play_arrow_white.svg Image from memory
+ic_volume_up_white.svg Image from memory
+=== "<video controls src=none.webm></video>"
+/none.webm Media by parser /p:0:53
+/p Document by other :0:0
+ic_fullscreen_white.svg Image from memory
+ic_menu_white.svg Image from memory
+ic_play_arrow_white.svg Image from memory
+ic_volume_up_white.svg Image from memory
+loading_mask_1.svg Image from memory
+loading_mask_2.svg Image from memory
+=== "<video controls autoplay muted loop src=beep.webm></video>"
+/beep.webm Media by parser /p:0:73
+/p Document by other :0:0
+ic_fullscreen_white.svg Image from memory
+ic_menu_white.svg Image from memory
+ic_pause_white.svg Image from memory
+ic_play_arrow_white.svg Image from memory
+ic_volume_off_white.svg Image from memory
+loading_mask_1.svg Image from memory
+loading_mask_2.svg Image from memory
+=== "<video controls width=100 src=beep.webm></video>"
+/beep.webm Media by parser /p:0:63
+/p Document by other :0:0
+ic_menu_white.svg Image from memory
+loading_mask_1.svg Image from memory
+loading_mask_2.svg Image from memory
+=== "<video controls preload=none src=beep.webm></video>"
+/p Document by other :0:0
+ic_fullscreen_white.svg Image from memory
+ic_menu_white.svg Image from memory
+ic_play_arrow_white.svg Image from memory
+ic_volume_up_white.svg Image from memory
+loading_mask_1.svg Image from memory
+loading_mask_2.svg Image from memory
+=== "<video src=beep.webm></video>"
+/beep.webm Media by parser /p:0:44
+/p Document by other :0:0
+=== "<video hidden controls src=beep.webm></video>"
+/beep.webm Media by parser /p:0:60
+/p Document by other :0:0
+=== "<audio controls src=beep.wav></audio>"
+/beep.wav Media by parser /p:0:52
+/p Document by other :0:0
+ic_menu.svg Image from memory
+ic_play_arrow.svg Image from memory
+ic_volume_up.svg Image from memory
+=== "<audio controls muted src=beep.wav></audio>"
+/beep.wav Media by parser /p:0:58
+/p Document by other :0:0
+ic_menu.svg Image from memory
+ic_play_arrow.svg Image from memory
+ic_volume_off.svg Image from memory
+=== "<audio controls src=none.wav></audio>"
+/none.wav Media by parser /p:0:52
+/p Document by other :0:0
+ic_menu.svg Image from memory
+ic_play_arrow.svg Image from memory
+ic_volume_up.svg Image from memory
+=== "<style>:root{color-scheme:dark}</style><audio controls src=beep.wav></audio>"
+/beep.wav Media by parser /p:0:91
+/p Document by other :0:0
+ic_menu_white.svg Image from memory
+ic_play_arrow_white.svg Image from memory
+ic_volume_up_white.svg Image from memory
+=== "<video controls src=beep.webm></video><video controls src=beep.webm></video>\n<p>\n"
+/beep.webm Media by parser /p:2:0
+/beep.webm Media by parser /p:2:0
+/p Document by other :0:0
+ic_fullscreen_white.svg Image from memory
+ic_menu_white.svg Image from memory
+ic_play_arrow_white.svg Image from memory
+ic_volume_up_white.svg Image from memory
+loading_mask_1.svg Image from memory
+loading_mask_2.svg Image from memory
+=== "<video src=beep.webm></video>\n<script>1</script>\n<p>later"
+/beep.webm Media by parser /p:2:8
+/p Document by other :0:0
+=== "<video src=beep.webm></video>\n<script src=slow.js></script>\n<p>later"
+/beep.webm Media by parser /p:1:29
+/p Document by other :0:0
+/slow.js Script by parser /p:1:20
+=== "<link rel=preload as=style href=site.css>\n<link rel=stylesheet href=site.css>\n<link rel=preload as=script href=site.js>\n<script src=site.js></script>"
+/p Document by other :0:0
+/site.css Stylesheet by parser /p:0:56
+/site.js Script by parser /p:2:41
+=== "<img src=pic.svg>\n<img src=pic.svg><img src=pic.svg><script>onload = () => { for (let i = 0; i < 3; i++) document.body.append(Object.assign(new Image, {src: 'pic.svg'})) }</script>"
+/p Document by other :0:0
+/pic.svg Image by parser /p:0:32
+=== "<title>a</title>\n<link rel=stylesheet href=site.css><img src=pic.svg><iframe src=inner></iframe>"
+/inner Document by parser /p:1:70
+/p Document by other :0:0
+/pic.svg Image by parser /inner:0:32 from memory
+/pic.svg Image by parser /p:0:32 from memory
+/site.css Stylesheet by parser /inner:0:56 from memory
+/site.css Stylesheet by parser /p:0:56 from memory

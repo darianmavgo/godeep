@@ -3,24 +3,32 @@ package devtools
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
-// As in Chromium's inspector-protocol/crash-report/get-entries.js.
-func TestCrashReportContext(t *testing.T) {
-	at := site(t, map[string]string{"/": `<!doctype html><title>One</title><iframe srcdoc="<p>in"></iframe>`})
-	b := newTab(t, at+"/")
-	c := connect(t, b)
-	b.tick()
-	c.want("CrashReportContext.getEntries", `{}`, `{"entries":[]}`)
-	c.run(`crashReport.set("early", "1"); crashReport.initialize(64); crashReport.set("test-key", "value"); crashReport.set("n", 5); crashReport.set("gone", ""); crashReport.delete("gone"); crashReport.set("long", "x".repeat(50));
-		const r = frames[0].crashReport; r.initialize(1e6); r.set("too much", ""); r.initialize(1024); r.set("in", "side"); "done"`)
-	got, _ := c.ask("CrashReportContext.getEntries", `{}`)
-	inner := ""
-	if i := strings.LastIndex(got, `"frameId":"`); i >= 0 {
-		inner, _, _ = strings.Cut(got[i+len(`"frameId":"`):], `"`)
+func TestCrashReport(t *testing.T) {
+	at := site(t, map[string]string{"/": `<!doctype html><iframe src="/in"></iframe><script>
+let said = [];
+const tried = async (fn) => { try { await fn(); said.push("ok"); } catch (e) { said.push(e.name); } };
+(async () => {
+  await tried(() => crashReport.set("early", "1"));
+  await tried(() => crashReport.initialize(64));
+  await tried(() => crashReport.initialize(64));
+  await tried(() => crashReport.set("a", "1"));
+  await tried(() => crashReport.set("gone", "2"));
+  await tried(() => crashReport.set("long", "x".repeat(64)));
+  await tried(() => crashReport.delete("gone"));
+})();</script>`, "/in": `<script>crashReport.initialize(70000).catch((e) => { window.why = e.name; });</script>`})
+	o := newOwn(t, at+"/")
+	o.settle(100 * time.Millisecond)
+	if got, want := o.value("said.join()"), "InvalidStateError,ok,InvalidStateError,ok,ok,NotAllowedError,ok"; got != want {
+		t.Errorf("got %s, want %s", got, want)
 	}
-	id := c.s.FrameID()
-	if want := `{"entries":[{"frameId":"` + id + `","key":"test-key","value":"value"},{"frameId":"` + id + `","key":"n","value":"5"},{"frameId":"` + inner + `","key":"in","value":"side"}]}`; got != want || inner == id {
-		t.Errorf("%s\nwant\n%s", got, want)
+	if got := o.value("frames[0].why"); got != "NotAllowedError" {
+		t.Errorf("too much room: %s", got)
+	}
+	got := strings.Join(o.do("CrashReportContext.getEntries", ""), "\n")
+	if !strings.Contains(got, `"entries":[{"key":"a","value":"1","frameId":"`) || strings.Count(got, `"key"`) != 1 {
+		t.Errorf("entries: %s", got)
 	}
 }

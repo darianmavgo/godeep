@@ -376,13 +376,16 @@ func (p *Page) sessionBucket() map[string]string {
 
 // DeliverMessage dispatches a MessageEvent on window with JSON-decoded data
 // and origin (used for cross-window popup/opener postMessage delivery).
-func (p *Page) DeliverMessage(dataJSON, origin string) {
+func (p *Page) DeliverMessage(dataJSON, origin string) { p.deliverMessage(dataJSON, origin, nil) }
+
+// deliverMessage is DeliverMessage of one that led knows the sender of.
+func (p *Page) deliverMessage(dataJSON, origin string, led *v8.Sent) {
 	if p == nil || p.Runtime == nil {
 		return
 	}
 	rt := p.Runtime
 	rt.PostAll(func() {
-		_, _ = rt.Call("__deliverWindowMessage", dataJSON, origin)
+		rt.V8().LedBy(led, func() { _, _ = rt.Call("__deliverWindowMessage", dataJSON, origin) })
 	})
 }
 
@@ -549,6 +552,7 @@ func (p *Page) EnsureJS() error {
 	}
 	rt.Notice = p.AddConsole
 	rt.Deprecated = func(name string) { p.deprecated(name, nil) }
+	rt.OnSharing = p.sharingIssue
 	p.Runtime = rt
 	root := p // whose developer tools show the scripts of all frames
 	for root.frameOf != nil {
@@ -561,6 +565,7 @@ func (p *Page) EnsureJS() error {
 	if p.emu.Emulation != nil {
 		p.emu.puts(rt)
 	}
+	p.slowsDown()
 	p.JSDOM = js.BindDOM(rt, p.Doc, p)
 	rt.Near = p.near
 	rt.MayGoTo = p.mayGiveScript
@@ -621,8 +626,12 @@ func (p *Page) EnsureJS() error {
 	} else {
 		_, _ = rt.Call("__timeVisible", "visible", 0)
 	}
+	if p.unfocused {
+		_, _ = rt.Call("__pageFocus", false, false)
+	}
 	p.setBreaks(Breaks{})
 	p.tellArrival(p.arrival)
+	p.tellMissed()
 	rt.OnLong = func(begun, took float64) {
 		_, _ = rt.Call("__longTask", begun, took)
 	}
@@ -642,13 +651,8 @@ func (p *Page) EnsureJS() error {
 		}
 	}
 	rt.EndNatives()
-	if p.trace == nil || p.trace.Outermost() {
+	if p.trace == nil || p.self != nil || p.trace.Outermost() {
 		fetch.Begins(p.ctxOrBG(), rt)
-	}
-	for _, src := range fetch.FirstScripts(p.ctxOrBG()) { // of the developer tools
-		if err := rt.Eval(src, ""); err != nil {
-			p.AddConsole("error", err.Error())
-		}
 	}
 	// From here on: the engine's own start is not to be cut off, and a load that
 	// was stopped before has no script to end.
@@ -661,7 +665,26 @@ func (p *Page) EnsureJS() error {
 	if p.shownBy.page != nil {
 		p.engineCame()
 	}
+	// Those of the developer tools, which have given the scripts their bindings by now.
+	p.firsts = fetch.FirstScripts(p.ctxOrBG())
+	if p.inspected != nil || p.loaded || p.turn == nil && p.onBegins == nil {
+		p.runFirsts()
+	} // else runDocumentScripts does, once it has told of p
 	return nil
+}
+
+// runFirsts runs what the developer tools want to run before the document's scripts.
+func (p *Page) runFirsts() {
+	l := p.firsts
+	p.firsts = nil
+	for _, f := range l {
+		if f.Run != nil && f.Run(p.Runtime) {
+			continue
+		}
+		if err := p.Runtime.Eval(f.Source, ""); err != nil {
+			p.AddConsole("error", err.Error())
+		}
+	}
 }
 
 // Eval runs src in the page's JavaScript runtime and refreshes styles if the DOM changed.
@@ -1572,6 +1595,9 @@ func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(fun
 			if err = p.EnsureJS(); err == nil && p.onBegins != nil {
 				p.onBegins(p)
 			}
+			if err == nil {
+				p.runFirsts()
+			}
 		}) {
 			return ctx.Err()
 		} else if err != nil {
@@ -1588,6 +1614,9 @@ func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(fun
 		if p.onBegins != nil {
 			p.begun = p.onBegins(p)
 			defer func() { p.toOwner(failed == nil && ctx.Err() == nil) }() // it comes as the result of the load, as one with an error does
+		}
+		if !p.take(p.runFirsts) {
+			return ctx.Err()
 		}
 	}
 	var scripts []*dom.Node
@@ -1862,8 +1891,8 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 			p.executeScriptNode(it.n, it.name)
 			// What it wrote runs next.
 			var written, deferred []item
-			for k, n := range p.written {
-				w := item{n, fmt.Sprintf("%s written %d", it.name, k)}
+			for _, n := range p.written {
+				w := item{n, writtenScript}
 				if list == &early && afterParsing(n) {
 					deferred = append(deferred, w)
 				} else {
@@ -1912,7 +1941,8 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 	}) && all(&late, func() {
 		p.parsing = false
 		if a != nil {
-			p.arriving, p.scriptPrefetch = nil, nil
+			p.arrived()
+			p.scriptPrefetch = nil
 		}
 		tellLinks()
 		p.framesBegin() // the empty ones are there before that
@@ -2018,6 +2048,7 @@ func (p *Page) holdLoad(n int) {
 	}
 	if p.loadHolds += n; p.loadHolds < 0 && p.picturesCame() {
 		p.loaded = true
+		p.loadOver.Store(true)
 		p.endPictureWait()
 		p.tellDownloads()
 		p.logLoad("load")
@@ -2110,19 +2141,22 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, dynamic bool, complete f
 						p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", srcAttr, eerr))
 					}
 					_, _ = p.Runtime.Call("__setCurrentScript", 0)
-				} else if strings.TrimSpace(code) != "" {
+				} else {
 					_, _ = p.Runtime.Call("__setCurrentScript", p.JSDOM.ID(n))
 					p.ScriptsRun++
 					p.muteErrors(resolved, from)
 					p.logScript(resolved)
-					if eerr := p.Runtime.Eval(code, resolved); eerr != nil {
+					after := p.stopsAt("scriptFirstStatement", "")
+					eerr := p.Runtime.Eval(code, resolved)
+					after()
+					if eerr != nil {
 						p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", srcAttr, eerr))
 					}
 					_, _ = p.Runtime.Call("__setCurrentScript", 0)
 				}
 				_, _ = p.Runtime.Call("__loaded", p.JSDOM.ID(n), true)
 			}
-			if complete != nil {
+			if run := func() { p.pending.run(p, n, run) }; complete != nil {
 				complete(run)
 			} else {
 				run()
@@ -2165,6 +2199,10 @@ func (p *Page) loadInlineModule(n *dom.Node, name string, complete func(func()))
 
 // executeScriptNode runs the script s, which has come (scriptToCome).
 func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
+	p.pending.run(p, s, func() { p.executeScript(s, fallbackName) })
+}
+
+func (p *Page) executeScript(s *dom.Node, fallbackName string) {
 	if p.Runtime == nil || s == nil {
 		return
 	}
@@ -2251,10 +2289,7 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 			return
 		}
 	}
-	if strings.TrimSpace(code) == "" {
-		if srcAttr != "" {
-			_, _ = p.Runtime.Call("__loaded", p.JSDOM.ID(s), true)
-		}
+	if code == "" && srcAttr == "" {
 		return
 	}
 	if isModule(s) {
@@ -2285,7 +2320,9 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 	line, col, from := int(s.Line), int(s.Col), name
 	if srcAttr != "" {
 		line, col = 0, 0
-	} else if from = ""; fallbackName != madeByScript {
+	} else if from = ""; fallbackName == writtenScript || fallbackName == madeByScript {
+		line, col = 0, 0
+	} else {
 		from = p.Address()
 	}
 	after := p.stopsAt("scriptFirstStatement", "")
@@ -2320,6 +2357,7 @@ func (p *Page) muteErrors(address string, from fetchFrom) {
 func (p *Page) ensureBox() *layout.Box {
 	p.lookAround()
 	p.ApplyAsyncImages()
+	p.sizeNow()
 	if p.stylesDirty || p.Styles == nil {
 		p.RefreshStyles()
 	}
@@ -2671,9 +2709,12 @@ func (p *Page) standsAlone(n *dom.Node, st *css.Style) bool {
 // Viewport returns the viewport size and scroll offset.
 func (p *Page) Viewport() (w, h, scrollX, scrollY float64) {
 	p.lookAround()
+	p.sizeNow()
 	w, h = p.viewportW, p.viewportH
 	if p.onDevice() {
-		w, h = math.Round(p.emu.fit.w/p.emu.fit.least), math.Round(p.emu.fit.h/p.emu.fit.least)
+		// VisualViewport's MainFrameSize: gfx::ScaleToCeiledSize, in floats.
+		by := 1 / float32(p.emu.fit.least)
+		w, h = math.Ceil(float64(float32(p.emu.fit.w)*by)), math.Ceil(float64(float32(p.emu.fit.h)*by))
 	}
 	if w <= 0 {
 		w = DefaultViewport
@@ -2699,12 +2740,8 @@ func (p *Page) ScrollTo(x, y float64) {
 // Changed marks style and layout stale after a DOM mutation.
 func (p *Page) Changed() {
 	if p.trace.On() != nil {
-		if !p.stylesDirty {
-			p.traceStale("ScheduleStyleRecalculation", nil)
-		}
-		if !p.boxDirty {
-			p.traceStale("InvalidateLayout", nil)
-		}
+		p.traceStale("ScheduleStyleRecalculation", nil)
+		p.traceStale("InvalidateLayout", nil)
 	}
 	p.noteDirty("changed")
 	p.svgsDirty = p.svgsDirty || len(p.svgCache) > 0 // a shape can change without a style
@@ -2872,6 +2909,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "matchMedia":
 		if len(a) > 1 {
 			p.lookAround()
+			p.sizeNow()
 			p.findDisplay()
 			return p.screen().Matches(fmt.Sprint(a[1])), nil
 		}
@@ -2888,7 +2926,12 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "pageScale":
 		if p.onDevice() {
 			s := float32(p.emu.fit.scale)
-			return []any{float64(s), float64(float32(p.emu.fit.w) / s), float64(float32(p.emu.fit.h) / s)}, nil
+			return []any{float64(s), float64(float32(p.emu.fit.w) / s), float64(float32(p.emu.fit.h) / s), p.spot.x, p.spot.y}, nil
+		}
+		return nil, nil
+	case "panBy":
+		if len(a) > 2 {
+			p.PanWindow(toFloatAny(a[1]), toFloatAny(a[2]))
 		}
 		return nil, nil
 	case "mode":
@@ -2921,6 +2964,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "opaque":
 		return p.opaque, nil
 	case "cookie":
+		p.scriptWaitsForCookies()
 		if p.opaque || p.cookiesBlocked() || p.noCookies() {
 			return "", nil
 		}
@@ -3005,7 +3049,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			if len(a) > 2 && a[2] != nil {
 				targetOrigin = fmt.Sprint(a[2])
 			}
-			p.parentPostMessage(fmt.Sprint(a[1]), targetOrigin)
+			p.parentPostMessage(fmt.Sprint(a[1]), targetOrigin, p.Runtime.V8().Lead("postMessage"))
 			p.logMessage("to the page around it", fmt.Sprint(a[1]), p.origin, targetOrigin, "")
 		}
 		return nil, nil
@@ -3220,7 +3264,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if n == nil {
 			return nil, nil
 		}
+		p.pictureAsked(n)
 		there := p.pictureNow(n)
+		if there {
+			delete(p.pictures, weak.Make(n))
+		}
 		if p.imageSrc(n) == "" {
 			return "", nil
 		}
@@ -3273,6 +3321,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				}
 				srcAttr := strings.TrimSpace(n.Get("src"))
 				written := len(a) > 3 && toBoolAny(a[3])
+				p.pending.note(p, n, "PendingScript")
 				if isData(n) && !written {
 					p.executeScriptNode(n, "")
 				} else if written && p.parsing && (srcAttr != "" || len(p.written) > 0) {
@@ -3284,7 +3333,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 					}
 					p.loadInlineModule(n, madeByScript, complete)
 				} else if written && srcAttr == "" {
-					p.Runtime.ReserveInOrder()(func() { p.executeScriptNode(n, "written-script") })
+					p.Runtime.ReserveInOrder()(func() { p.executeScriptNode(n, writtenScript) })
 				} else if srcAttr == "" {
 					p.executeScriptNode(n, madeByScript)
 				} else if !p.skipExternalScripts {
@@ -3308,6 +3357,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		return nil, nil
 	case "opened": // document.open: an empty frame has the address of the page that opened it from now on
+		p.byScript = true
 		if at, _, _ := strings.Cut(p.URL, "#"); at == aboutBlank && p.holder != nil && !p.atAddress {
 			to, _, _ := strings.Cut(p.holder.URL, "#")
 			p.URL = to
@@ -3386,10 +3436,16 @@ func (p *Page) hostCall(a []any) (any, error) {
 				case "img", "input":
 					if n.IsPicture() {
 						p.loadScriptImage(n, len(a) > 2)
+						if len(a) == 2 {
+							delete(p.pictures, weak.Make(n))
+						}
 					}
 				case "image":
 					if isSVGPicture(n) {
 						p.loadScriptImage(n, len(a) > 2)
+						if len(a) == 2 {
+							delete(p.pictures, weak.Make(n))
+						}
 					}
 				case "meta":
 					p.addPolicy(n)
@@ -3621,7 +3677,10 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		by, shown := p.initiatedBy(nil), ""
 		if by != nil && len(a) > 14 && a[14] == "track" { // of a <track>, for its video
-			by, shown = p.startedBy(p.trackOf(u)), "track"
+			by, shown = p.startedBy(p.trackOf(u), false), "track"
+		}
+		if xhr := len(a) > 14 && a[14] == "xmlhttprequest"; !xhr && a[0] != "fetchNow" {
+			p.earlyIssue(u, fetchMode, redirect, initiatorOrigin)
 		}
 		if a[0] == "fetchNow" {
 			return p.fetchNow(fetch.Request{
@@ -3660,6 +3719,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 			p.answers = map[int]*answer{}
 		}
 		p.answers[id] = ans
+		xhr := len(a) > 14 && a[14] == "xmlhttprequest"
+		ans.promised = !xhr
+		if !xhr && fetch.Watching(fetchCtx) {
+			ans.reads = &fetch.Reading{}
+		}
 		entry := NetworkEntry{Kind: "fetch", Method: method, URL: resolvedURL, ReqBody: reqPreview}
 		var failure error
 		blocked := ""
@@ -3676,6 +3740,17 @@ func (p *Page) hostCall(a []any) (any, error) {
 			delete(p.answers, id)
 			rt.Done()
 		}
+		asked, dest, xhr := "", "empty", len(a) > 14 && a[14] == "xmlhttprequest"
+		if xhr {
+			dest = "xmlhttprequest"
+		}
+		_, mixed := p.securedAs(u, dest, func(err error) string {
+			if asked = fetch.NewID(); err != nil {
+				p.fetcher.TellRefused(p.withTop(p.ctxOrBG()), fetch.Request{ID: asked, By: by, Method: method, URL: resolvedURL, Header: reqHeader, Body: bodyBytes,
+					Credentials: creds, InitiatorOrigin: initiatorOrigin, Mode: fetchMode, Dest: "empty", Shown: shown, XHR: xhr, Priority: priority}, "mixed-content")
+			}
+			return asked
+		})
 		early := p.takeReadied(resolvedURL, method, fetchMode, creds, reqHeader, keep)
 		p.spawn(func(context.Context) {
 			defer func() {
@@ -3689,7 +3764,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 			if early != nil {
 				do = func(ctx context.Context, _ fetch.Request) (*fetch.Response, error) { return early.wait(ctx) }
 			}
+			if mixed != nil {
+				do = func(context.Context, fetch.Request) (*fetch.Response, error) { return nil, mixed }
+			}
 			res, err := do(steps.watch(fetchCtx), fetch.Request{
+				ID:              asked,
 				By:              by,
 				Method:          method,
 				URL:             resolvedURL,
@@ -3703,7 +3782,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 				Passed:          passed,
 				Dest:            "empty",
 				Shown:           shown,
-				XHR:             len(a) > 14 && a[14] == "xmlhttprequest",
+				XHR:             xhr,
+				Reading:         ans.reads,
 				Priority:        priority,
 				OnHead:          func(r *fetch.Response) { streamed = true; ans.head(r) },
 				OnBody:          func(b []byte) error { return ans.body(fetchCtx, b) },
@@ -3731,15 +3811,26 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 			if errors.Is(err, fetch.ErrCORS) && early == nil { // the link has told of it
 				by := "fetch"
-				if len(a) > 14 && a[14] == "xmlhttprequest" {
+				if xhr {
 					by = "xmlhttprequest"
 				}
 				blocked = by
 				p.corsIssue(err, resolvedURL, initiatorOrigin)
 			}
+			if id := fetch.RequestOf(err); id != "" {
+				ans.about = map[string]any{"requestId": id}
+			}
 			ans.end(failed)
 		})
 		return true, nil
+	case "fetchRead":
+		if len(a) > 2 {
+			if r := p.readings[toIntAny(a[1])]; r != nil {
+				delete(p.readings, toIntAny(a[1]))
+				r.Over(a[2] == true)
+			}
+		}
+		return nil, nil
 	case "fetchTook":
 		if len(a) > 2 {
 			if ans := p.answers[toIntAny(a[1])]; ans != nil {
@@ -4046,6 +4137,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				if len(a) > 2 { // else it is that of a link
 					by = by.Asks()
 				}
+				p.addressPlace(target)
 				p.Runtime.Post(func() { p.runAddress(by, target, false) })
 			} else if target != "" {
 				p.leadsAnew()
@@ -4254,6 +4346,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 			if u, err := url.Parse(next); err != nil || at != here && p.origin != "" && !p.sameOrigin(u) {
 				return nil, nil // the script was told
 			}
+			if op == "pushState" && !p.everUsed.Load() && !p.outermost().everUsed.Load() { // Back will pass it by
+				p.addIssue(Issue{Skipped: true, In: p, URL: p.Address()})
+			}
 			p.moveTo(next)
 			if len(a) > 6 && a[6] != "" {
 				p.tellWithin("fragment", fmt.Sprint(a[6]))
@@ -4342,7 +4437,9 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 		p.holdLoad(1)
 		fireLoad = func() {
 			telling := p.telling
-			if fire(); telling && p.Runtime != nil {
+			fire()
+			p.frameEnded(n) // before the end of the page around it, which this may be
+			if telling && p.Runtime != nil {
 				p.Runtime.After(0, func() { p.holdLoad(-1) })
 			} else {
 				p.holdLoad(-1)
@@ -4366,8 +4463,9 @@ func (p *Page) showSrcdoc(n *dom.Node, fireLoad func()) {
 	loader := p.frameBegins(n, aboutSrcdoc, "scriptInitiated")
 	loaded := fireLoad
 	fireLoad = func() {
+		p.frameEnds(n, loader)
 		loaded()
-		p.frameStops(n, loader)
+		p.frameEnded(n)
 	}
 	p.openFrame(n, frameSource{loader: loader, url: p.URL, base: p.Base, markup: n.Get("srcdoc"), referrer: p.referrerFor(p.documentURL()), origin: p.origin, inherits: true, noScripts: noFrameScripts(n)}, fireLoad, rt.Done)
 }
@@ -4414,7 +4512,15 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 	if p.Base != nil {
 		u = fetch.Resolve(p.Base, u)
 	}
-	if u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "blob" && u.Scheme != "data" {
+	switch u.Scheme {
+	case "http", "https", "blob", "data":
+	case "file":
+		if fetch.SchemeOf(p.URL) == "file" { // only a file can show another
+			break
+		}
+		p.AddNote(FromSecurity, "error", "Not allowed to load local resource: "+u.String())
+		fallthrough
+	default:
 		p.Runtime.Post(fireLoad)
 		return
 	}
@@ -4433,8 +4539,9 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 	loader := p.frameBegins(n, u.String(), why)
 	loaded := fireLoad
 	fireLoad = func() {
+		p.frameEnds(n, loader)
 		loaded()
-		p.frameStops(n, loader)
+		p.frameEnded(n)
 	}
 	// outdated reports whether n is on its way to somewhere else by now, and lets
 	// go of what waits for this load, which has no event then.

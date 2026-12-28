@@ -1,23 +1,41 @@
 package devtools
 
-import "godeep/pkg/web/content"
+import (
+	"encoding/json"
 
-// CrashReportContext is what the scripts of the page and its frames want to have in a
-// report of a crash. The Application panel has it below the Reporting API.
+	"godeep/pkg/web/content"
+)
 
-func init() {
-	Register("CrashReportContext", func(s *Session) Part {
-		return Part{Commands: Commands{"getEntries": func(*Call) (any, error) {
-			entries := []any{}
+// CrashReportContext is what pages would have a report of their crash say, with
+// window.crashReport (core/inspector/inspector_crash_report_context_agent.cc).
+
+func init() { Register("CrashReportContext", newCrashReport) }
+
+type crashEntry struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+	Frame string `json:"frameId"`
+}
+
+func newCrashReport(s *Session) Part {
+	return Part{Commands: Commands{
+		"getEntries": func(*Call) (any, error) {
+			l := []crashEntry{}
 			s.frameTree(func(p *content.Page, of map[string]any) {
-				if p == nil {
+				if p == nil || p.Runtime == nil {
 					return
 				}
-				for _, e := range p.CrashReport() {
-					entries = append(entries, map[string]any{"key": e[0], "value": e[1], "frameId": of["frame"].(frame).ID})
+				v, err := p.Runtime.Call("__crashEntries")
+				text, _ := v.(string)
+				var kept [][2]string
+				if err != nil || json.Unmarshal([]byte(text), &kept) != nil {
+					return
+				}
+				for _, e := range kept {
+					l = append(l, crashEntry{e[0], e[1], of["frame"].(frame).ID})
 				}
 			})
-			return map[string]any{"entries": entries}, nil
-		}}}
-	})
+			return map[string]any{"entries": l}, nil
+		},
+	}}
 }

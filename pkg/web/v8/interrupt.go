@@ -18,6 +18,7 @@ const (
 	AskCommands                 // developer tools have something that can't wait
 	AskPause                    // stop at the next statement
 	AskSample                   // where is it? For a profile
+	AskSlow                     // wait, as on a slower processor
 )
 
 // OnAsk has fn called, on the script's goroutine, when the script looks and a has been

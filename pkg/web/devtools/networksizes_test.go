@@ -137,6 +137,7 @@ func TestNetworkSizes(t *testing.T) {
 	o.b.fetcher.TLS = &tls.Config{RootCAs: roots}
 	o.b.Navigate(first + "/")
 	o.s = NewSession(o.b, func(m []byte) { o.got = append(o.got, string(m)) })
+	o.b.shown = o.s.Shows
 	defer o.s.Close()
 	o.b.shown = o.s.Shows
 	got := ask(o, func() { o.do("Page.navigate", `{"url":"`+s.URL+`/"}`) })

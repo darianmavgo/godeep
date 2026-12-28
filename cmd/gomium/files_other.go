@@ -18,3 +18,5 @@ func savePath(ctx context.Context, _ uintptr, path string) (string, error) {
 func choosePaths(ctx context.Context, _ uintptr, ask content.FileAsk) ([]string, error) {
 	return askTool(ctx, ask)
 }
+
+func folderPath(ctx context.Context, _ uintptr) (string, error) { return askFolderTool(ctx) }

@@ -10,18 +10,47 @@ var (
 // InnerHTML serializes n's children with the HTML fragment algorithm.
 func (n *Node) InnerHTML() string {
 	var b strings.Builder
-	n.writeChildren(&b)
+	n.writeChildren(&b, false)
 	return b.String()
 }
 
 // OuterHTML serializes n itself.
 func (n *Node) OuterHTML() string {
 	var b strings.Builder
-	n.write(&b)
+	n.write(&b, false)
 	return b.String()
 }
 
-func (n *Node) writeChildren(b *strings.Builder) {
+// ShadowHTML is OuterHTML with the shadow roots in it, as the templates that would make them.
+func (n *Node) ShadowHTML() string {
+	var b strings.Builder
+	n.write(&b, true)
+	return b.String()
+}
+
+// writeShadow writes the shadow root of n.
+func (n *Node) writeShadow(b *strings.Builder) {
+	r := n.ShadowRoot
+	mode := r.Attr["is"]
+	if mode == "" {
+		mode = r.Attr["mode"]
+	}
+	b.WriteString(`<template shadowrootmode="` + mode + `"`)
+	if r.HasAttr("delegates") {
+		b.WriteString(` shadowrootdelegatesfocus=""`)
+	}
+	if r.HasAttr("serializable") {
+		b.WriteString(` shadowrootserializable=""`)
+	}
+	if r.HasAttr("clonable") {
+		b.WriteString(` shadowrootclonable=""`)
+	}
+	b.WriteString(">")
+	r.writeChildren(b, true)
+	b.WriteString("</template>")
+}
+
+func (n *Node) writeChildren(b *strings.Builder, shadows bool) {
 	if n == nil {
 		return
 	}
@@ -32,11 +61,11 @@ func (n *Node) writeChildren(b *strings.Builder) {
 		return
 	}
 	for _, c := range n.Children {
-		c.write(b)
+		c.write(b, shadows)
 	}
 }
 
-func (n *Node) write(b *strings.Builder) {
+func (n *Node) write(b *strings.Builder, shadows bool) {
 	if n == nil {
 		return
 	}
@@ -79,10 +108,13 @@ func (n *Node) write(b *strings.Builder) {
 		if n.NS == "" && isVoid(n.Tag) {
 			return
 		}
-		n.writeChildren(b)
+		if shadows && n.ShadowRoot != nil {
+			n.writeShadow(b)
+		}
+		n.writeChildren(b, shadows)
 		b.WriteString("</" + n.Tag + ">")
 	default:
-		n.writeChildren(b)
+		n.writeChildren(b, shadows)
 	}
 }
 

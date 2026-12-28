@@ -74,6 +74,7 @@ func (r *scripts) gone(p *content.Page) {
 			r.s.Event("Runtime.executionContextDestroyed", map[string]any{"executionContextId": w.id, "executionContextUniqueId": r.unique(w)})
 		}
 	}
+	r.givesUp(p, "Execution context was destroyed.")
 	if h := r.s.shared.Load(); h != nil {
 		h.goesAway(p)
 	}
@@ -205,12 +206,20 @@ func (r *scripts) framed(id string) *content.Page {
 // nodeObject is n, a node of the page of, as a value in w.
 func (r *scripts) nodeObject(w *world, n *dom.Node, of *content.Page, group string) (o *RemoteObject, err error) {
 	w.page.Runtime.Do(false, 0, func(ctx context.Context) {
-		v, e := w.page.NodeValue(ctx, n, of)
+		v, e := valueOf(ctx, w, n, of)
 		if err = e; err == nil {
 			o, err = w.remote(v, group, idOnly)
 		}
 	})
 	return o, err
+}
+
+// valueOf is n, a node or a pseudo-element, as the scripts of w have it.
+func valueOf(ctx context.Context, w *world, n *dom.Node, of *content.Page) (value.Value, error) {
+	if host, tag := PseudoOf(n); host != nil {
+		return w.page.PartValue(ctx, host, tag, of)
+	}
+	return w.page.NodeValue(ctx, n, of)
 }
 
 // home is the world of the page that v, a value in w, is of, and v as that one has it.
@@ -232,15 +241,20 @@ func (r *scripts) apartOf(w *world, f value.Value) *world {
 	if f.Kind() != value.KindFunction || len(r.others) == 0 {
 		return nil
 	}
-	for e := f.Fn().ClosureEnv; e != nil; e = e.Parent {
-		if e.With == nil || !e.With.IsObject() {
-			continue
-		}
-		for _, o := range r.others { // their scripts run with it around them
-			if o.page == w.page && value.StrictEqual(o.scope, *e.With) {
+	if o := r.madeIn(w, f.Fn().Realm); o != w {
+		return o
+	}
+	return nil
+}
+
+// madeIn is the isolated world of w's page whose scripts are of that realm, or else w.
+func (r *scripts) madeIn(w *world, realm *value.Intrinsics) *world {
+	if realm != nil {
+		for _, o := range r.others {
+			if o.page == w.page && o.realm == realm {
 				return o
 			}
 		}
 	}
-	return nil
+	return w
 }

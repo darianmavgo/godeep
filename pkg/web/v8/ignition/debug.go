@@ -1,6 +1,7 @@
 package ignition
 
 import (
+	"cmp"
 	"errors"
 	"math"
 	"slices"
@@ -55,14 +56,18 @@ type DebugInfo struct {
 	last    *ast.Scope
 	catches map[int]bool      // where catch blocks begin
 	kept    map[int]bool      // where a variable is stored
+	passed  map[int]bool      // where a variable is used that needs no instruction
+	arrays  map[int]bool      // where V8 makes an array, which is before its elements
+	classes map[int]bool      // where a finished class or array is loaded, and whether V8 doesn't have it in the accumulator
 	caught  map[ast.Expr]bool // calls whose result gets a handler for rejections at once
 	calls   map[int]bool      // where those are
 	awaits  map[int]int       // where await is whose operand begins there
 	born    map[*ast.Var]int
-	ret     int // where the return statement ends that is compiled now, or -1, or -2-i for the one of finals[i]
+	loops   map[*ast.Scope]int // where what is after their declarations begins
+	ret     int                // where the return statement ends that is compiled now, or -1, or -2-i for the one of finals[i]
 	finals  []*final
-	context map[int]bool // where a catch block loads its variable, which V8 has in a context
-	live    []bool       // what can be reached
+	context map[int]bool           // where a variable is loaded that V8 has in a context: a catch block's, the script's
+	live    []bool                 // what can be reached
 	used    map[*ast.ExprStmt]bool // whose value the script may come to
 	done    bool
 	// around has the scopes that the default constructors of classes are in.
@@ -88,6 +93,58 @@ func (d *DebugInfo) keep(pc int) {
 		d.kept = map[int]bool{}
 	}
 	d.kept[pc] = true
+}
+
+// loads says that the load at pc is the one of a finished class or array.
+func (d *DebugInfo) loads(pc int) {
+	if d == nil {
+		return
+	}
+	if d.classes == nil {
+		d.classes = map[int]bool{}
+	}
+	d.classes[pc] = true
+}
+
+// has says that V8 has the value in the accumulator that is loaded at pc.
+func (d *DebugInfo) has(pc int) {
+	if d != nil {
+		d.loads(pc)
+		d.classes[pc] = false
+	}
+}
+
+func (d *DebugInfo) pass(pc int) {
+	if d == nil {
+		return
+	}
+	if d.passed == nil {
+		d.passed = map[int]bool{}
+	}
+	d.passed[pc] = true
+}
+
+func (d *DebugInfo) array(pc int) {
+	if d == nil {
+		return
+	}
+	if d.arrays == nil {
+		d.arrays = map[int]bool{}
+	}
+	d.arrays[pc] = true
+}
+
+// late reports whether the variable stored at pc is something that has to be loaded for that.
+func (d *DebugInfo) late(pc int) bool {
+	for pc--; pc > 0 && d.ba.Code[pc].Op == OpPopEnv; pc-- {
+	}
+	if pc < 0 {
+		return false
+	}
+	if late, ok := d.classes[pc]; ok {
+		return late
+	}
+	return d.ba.Code[pc].Op == OpLdar
 }
 
 func (d *DebugInfo) end() int {
@@ -118,7 +175,7 @@ func isCall(op Opcode) bool {
 
 // own is the place that the instruction at pc has itself.
 func (d *DebugInfo) own(pc int) (int, bool) {
-	if at, ok := d.awaits[pc]; ok {
+	if at, ok := d.awaits[pc]; ok && !reads(d.ba.Code[pc].Op) {
 		if op := d.ba.Code[pc].Op; op <= OpLdaSelf || op == OpLdaContext && d.ba.Code[pc].C == 0 {
 			return 0, false // these can't fail, so V8 gives them no place (IsWithoutExternalSideEffects)
 		}
@@ -128,7 +185,7 @@ func (d *DebugInfo) own(pc int) (int, bool) {
 		return 0, false
 	}
 	switch d.ba.Code[pc].Op {
-	case OpLdaGlobal, OpLdaLookup, OpLdaLookupCall, OpLdaContext, OpThrowIfHole:
+	case OpLdaContext, OpThrowIfHole:
 		return 0, false
 	}
 	if at, ok := d.ba.Place(pc); ok {
@@ -139,6 +196,10 @@ func (d *DebugInfo) own(pc int) (int, bool) {
 	}
 	return 0, false
 }
+
+// reads reports whether op is the read of a property, or a call. If a statement or the
+// operand of await begins with that, V8 has loaded a variable before.
+func reads(op Opcode) bool { return op == OpGetNamedProperty || op == OpGetKeyedProperty || isCall(op) && op != OpConstruct && op != OpConstructSpread }
 
 // elide moves the statements that begin with the load of a register, for which V8 has no
 // code if an instruction takes it from there, or if the accumulator has it anyway: such a
@@ -165,9 +226,14 @@ func (d *DebugInfo) elide() {
 				break
 			}
 			switch op := code[pc].Op; {
+			case d.arrays[pc]:
+				break scan
 			case d.context[pc]:
 				break scan
-			case op == OpLdar && pc > 0 && code[pc-1].Op == OpStar && code[pc-1].A == code[pc].A && !(d.kept[pc-1] && pc > 1 && code[pc-2].Op == OpLdar):
+			case op == OpLdar && pc+1 < len(code) && isBinary(code[pc+1].Op) && code[pc+1].A != code[pc].A: // V8 has loaded the left side since
+				loads = true
+				break scan
+			case op == OpLdar && pc > 0 && code[pc-1].Op == OpStar && code[pc-1].A == code[pc].A && !(d.kept[pc-1] && pc > 1 && d.late(pc-1)):
 			case op == OpStar && d.kept[pc]: // a copy between variables
 				copied = true
 				break scan
@@ -187,7 +253,7 @@ func (d *DebugInfo) elide() {
 				break scan
 			}
 		}
-		if copied {
+		if copied || pc < len(code) && !over && d.arrays[pc] {
 			continue
 		}
 		if next := pc + int(b32(loads)); (over || loads) && begins[next] { // a variable alone: the next statement takes its place
@@ -211,13 +277,19 @@ func (d *DebugInfo) elide() {
 			}
 			continue
 		}
-		if _, ok := d.awaits[pc]; ok && pc == b.PC && strings.HasPrefix(d.ba.src.Text[b.At:], "return") {
+		if _, ok := d.awaits[pc]; ok && pc == b.PC && !reads(code[pc].Op) && strings.HasPrefix(d.ba.src.Text[b.At:], "return") {
 			continue
 		}
-		if at, ok := d.own(pc); ok {
+		if at, ok := d.own(pc); ok && (pc > b.PC || d.passed[pc] || code[pc].Op != OpLdaGlobal && code[pc].Op != OpLdaLookup && code[pc].Op != OpLdaLookupCall) {
 			b.PC, b.At = pc, at
 		}
 	}
+}
+
+// isBinary reports whether op has its left side in a register and the right one in the
+// accumulator.
+func isBinary(op Opcode) bool {
+	return op >= OpAdd && op <= OpPow || op >= OpTestEqual && op <= OpTestInstanceOf
 }
 
 // jumpedTo has where jumps go.
@@ -231,7 +303,7 @@ func jumpedTo(code []Instruction) []bool {
 	return to
 }
 
-// nowhere is the place of the return that yield* has for generators that are told to return.
+// nowhere is the place of the return that yield has for generators that are told to return.
 const nowhere = math.MinInt
 
 // A final is the end of a try statement with a finally block: the ways out of that, and
@@ -320,26 +392,33 @@ func (d *DebugInfo) dead() {
 	d.Breaks = slices.DeleteFunc(d.Breaks, func(b Break) bool { return b.PC < len(live) && !live[b.PC] })
 	for i := range d.Breaks {
 		if b := &d.Breaks[i]; b.At < 0 {
-			if b.At = d.finals[-2-b.At].last(d, live); b.At < 0 {
+			switch b.At = d.finals[-2-b.At].last(d, live); {
+			case b.At == nowhere: // only for a generator that is told to return
+				b.PC = len(code)
+			case b.At < 0:
 				b.At = d.end()
 			}
 		}
 	}
+	d.Breaks = slices.DeleteFunc(d.Breaks, func(b Break) bool { return b.PC >= len(code) })
 }
 
 // last is the place of the return that stands for all that wait: the last that can be
-// reached.
+// reached. It is nowhere if none of those has a place.
 func (f *final) last(d *DebugInfo, live []bool) int {
+	at := -1
 	for _, r := range slices.Backward(f.returns) {
 		switch {
-		case !live[r.pc], r.at == nowhere:
+		case !live[r.pc]:
+		case r.at == nowhere:
+			at = nowhere
 		case r.at < -1:
 			return d.finals[-2-r.at].last(d, live)
 		default:
 			return r.at
 		}
 	}
-	return -1
+	return at
 }
 
 // truth is what a condition is that needs no code.
@@ -535,6 +614,15 @@ func (d *DebugInfo) At(pc int) *Break {
 	return b
 }
 
+// begins is where s does in the source, for code at pc.
+func (d *DebugInfo) begins(s *ast.Scope, pc int) int {
+	at, mine := d.loops[s]
+	if s.Later > 0 && (mine && pc >= at || !mine && d.Start >= int(s.Later)) {
+		return int(s.Later)
+	}
+	return int(s.From)
+}
+
 // scopeAt is the innermost scope at pc.
 func (d *DebugInfo) scopeAt(pc int) *ast.Scope {
 	var s *ast.Scope
@@ -555,6 +643,7 @@ type Slot struct {
 	Index int
 	Const bool
 	Gone  bool // it has no value that can be had
+	at    int32
 }
 
 // Get is its value, a hole if there is none.
@@ -572,11 +661,11 @@ func (s *Slot) Get(regs []V) V {
 // Set changes it.
 func (s *Slot) Set(regs []V, v V) bool {
 	if s.Env != nil {
-		if p := &s.Env.Slots[s.Index]; p.Kind() == value.KindRef {
-			*p.Obj().Data.(*V) = v
-		} else {
-			*p = v
+		p := &s.Env.Slots[s.Index]
+		if p.Kind() == value.KindRef { // of another module
+			return false
 		}
+		*p = v
 	} else if s.Reg >= 0 && s.Reg < len(regs) {
 		regs[s.Reg] = v
 	} else {
@@ -590,9 +679,12 @@ type Level struct {
 	Kind     ast.ScopeKind
 	Slots    []Slot
 	Env      *value.Env // if it has one
+	Rest     *value.Env // that, or else the next one further out
 	From, To int
 	Body     bool // a function's own, or a program's
+	Leaks    bool // the body's of a function with other than plain parameters, where eval adds variables
 	Top      bool // a program's
+	Local    bool // the body's of the function that a static block is a part of
 	Outer    bool // not of the function that has stopped
 	Named    bool // the function around it can say its name
 	Of       string
@@ -617,14 +709,14 @@ func (d *DebugInfo) Around(pc int, env *value.Env, from *Level) *value.Env {
 			x.env, env = env, env.Parent
 		}
 		if from != nil {
-			if from.Kind != s.Kind || from.From != int(s.From) || from.To != int(s.To) {
+			if from.Kind != s.Kind || from.From != d.begins(s, pc) || from.To != int(s.To) {
 				continue
 			}
 			from = nil
 		}
 		if s.Kind != ast.ScopeFunc || s.Parent != nil {
 			for _, v := range s.Vars {
-				if !v.Captured && v.Name != "" && v.Name[0] != '.' {
+				if (!v.Captured || d.apart(s, v)) && v.Name != "" && v.Name[0] != '.' {
 					if x.gone == nil {
 						x.gone = &value.ScopeInfo{Typed: true, Gone: true}
 					}
@@ -656,6 +748,12 @@ func (d *DebugInfo) Around(pc int, env *value.Env, from *Level) *value.Env {
 		}
 	}
 	return env
+}
+
+// apart reports whether v, of the scope s, is one that only the code of a module itself
+// uses. V8 keeps no such variable for its functions.
+func (d *DebugInfo) apart(s *ast.Scope, v *ast.Var) bool {
+	return d.ba.src.Module && !v.Shared && !v.Import && (s.Parent == nil || s.Parent.Parent == nil)
 }
 
 // Bindless reports whether the function is an arrow function that has no use for this:
@@ -700,7 +798,16 @@ func (d *DebugInfo) Levels(pc int, env *value.Env, own bool) (l []Level, outer *
 		if own && !mine {
 			break
 		}
-		x := Level{Kind: s.Kind, From: int(s.From), To: int(s.To), Body: s.Kind == ast.ScopeFunc, Top: s.Parent == nil, Outer: !mine}
+		x := Level{Kind: s.Kind, From: d.begins(s, pc), To: int(s.To), Body: s.Kind == ast.ScopeFunc, Top: s.Parent == nil, Outer: !mine}
+		x.Leaks = x.Body && s.VarEval && s.Fn != nil && s.Fn.BodyScope == s && s.Fn.Scope != s
+		if mine && !own && child == nil && s.Kind == ast.ScopeClass && !slices.ContainsFunc(s.Vars, func(v *ast.Var) bool {
+			return v.Name != "" && v.Name[0] != '.' && v.Name[0] != '#' && (v.Used || v.Captured || s.HasEval)
+		}) {
+			if s.NeedsEnv() && matches(s, env) {
+				env = env.Parent
+			}
+			continue // V8 has none while it makes such a class
+		}
 		if s.Fn != nil {
 			x.Of = s.Fn.Name
 			for f := s; f != nil && f.Fn == s.Fn; f = f.Parent {
@@ -715,11 +822,14 @@ func (d *DebugInfo) Levels(pc int, env *value.Env, own bool) (l []Level, outer *
 				x.Env, env = env, env.Parent
 			}
 		}
-		for _, v := range s.Vars {
+		if x.Rest = x.Env; x.Rest == nil {
+			x.Rest = env
+		}
+		for _, v := range inOrder(s.Vars) {
 			if own && v.Kind == ast.VarFnName && !v.Used && !s.HasEval {
 				continue // V8 gives it no place
 			}
-			y := Slot{Name: v.Name, Reg: -1, Const: v.Kind == ast.VarConst}
+			y := Slot{Name: v.Name, Reg: -1, Const: v.Kind == ast.VarConst, at: v.At}
 			switch v.Kind {
 			case ast.VarVar, ast.VarFunc, ast.VarFnName, ast.VarConst, ast.VarClass:
 				if !own && !v.Used && !s.HasEval && !x.Top && !(x.Kind == ast.ScopeBlock && s.Parent != nil && s.Parent.Parent == nil) {
@@ -727,7 +837,7 @@ func (d *DebugInfo) Levels(pc int, env *value.Env, own bool) (l []Level, outer *
 				}
 			}
 			if v.Captured {
-				if x.Env == nil || v.Index >= len(x.Env.Slots) {
+				if x.Env == nil || v.Index >= len(x.Env.Slots) || !mine && d.apart(s, v) {
 					y.Gone = true
 				} else {
 					y.Env, y.Index = x.Env, v.Index
@@ -767,9 +877,13 @@ func (d *DebugInfo) Levels(pc int, env *value.Env, own bool) (l []Level, outer *
 		case n > 0 && child != nil:
 			y := &l[n-1]
 			x.Slots = append(x.Slots, y.Slots...)
+			if x.Top {
+				slices.SortStableFunc(x.Slots, func(a, b Slot) int { return cmp.Compare(a.at, b.at) })
+			}
 			if x.Env == nil || len(x.Env.Dyn) == 0 {
 				x.Env = y.Env
 			}
+			x.Rest = y.Rest
 			*y = x
 		case s.Kind == ast.ScopeBlock && len(s.Vars) == 0 && !x.Top && !(s.Parent != nil && s.Parent.Parent == nil):
 		default:
@@ -827,7 +941,12 @@ func (c *CallInfo) Frame() (regs []V, env *value.Env, ok bool) {
 }
 
 // Handled reports whether the call is in a try whose handler gets exceptions.
-func (c *CallInfo) Handled() bool { return c.frame != nil && len(c.frame.handlers) > 0 }
+func (c *CallInfo) Handled() bool {
+	if c.frame != nil {
+		return len(c.frame.handlers) > 0
+	}
+	return len(c.Handlers()) > 0
+}
 
 // Handlers are where those begin, the innermost last.
 func (c *CallInfo) Handlers() (l []int) {
@@ -835,8 +954,53 @@ func (c *CallInfo) Handlers() (l []int) {
 		for _, h := range c.frame.handlers {
 			l = append(l, int(h.PC))
 		}
+	} else if c.Fn != nil { // optimized code
+		if ba, ok := c.Fn.Bytecode.(*BytecodeArray); ok && ba.HasExceptions {
+			l = ba.handlersAt(c.PC)
+		}
 	}
 	return l
+}
+
+// handlersAt are the handlers that are active at pc, the innermost last.
+func (ba *BytecodeArray) handlersAt(pc int) []int {
+	type state struct {
+		pc int
+		l  []int
+	}
+	seen := make([]bool, len(ba.Code))
+	todo := []state{{}}
+	for len(todo) > 0 {
+		s := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		for s.pc >= 0 && s.pc < len(ba.Code) && !seen[s.pc] {
+			if s.pc == pc {
+				return s.l
+			}
+			seen[s.pc] = true
+			in := &ba.Code[s.pc]
+			to, jumps := in.IsJump()
+			s.pc++
+			switch in.Op {
+			case OpEnterTry:
+				todo = append(todo, state{int(in.A), s.l})
+				s.l = append(slices.Clip(s.l), int(in.A))
+				continue
+			case OpLeaveTry:
+				s.l = s.l[:max(len(s.l)-1, 0)]
+				continue
+			case OpReturn, OpThrow:
+				s.pc = -1
+			}
+			if jumps {
+				todo = append(todo, state{int(to), s.l})
+				if in.Op == OpJump || in.Op == OpJumpLoop {
+					break
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // Result is what a function returns that has stopped at its end, and SetResult changes it.
@@ -1024,12 +1188,38 @@ func (d *DebugInfo) Catches(handlers []int) bool {
 // loads notes for the debugger that id is read at pc, if a catch block has it.
 func (c *compiler) loads(id *ast.Ident, pc int) {
 	if d := c.dbg; d != nil && id.Var.Scope != nil && id.Var.Scope.Kind == ast.ScopeCatch {
-		if d.context == nil {
-			d.context = map[int]bool{}
-		}
-		d.context[pc] = true
+		d.inContext(pc)
 	}
+}
+
+func (d *DebugInfo) inContext(pc int) {
+	if d.context == nil {
+		d.context = map[int]bool{}
+	}
+	d.context[pc] = true
+}
+
+// ofScript reports whether name is a let, const or class of the script itself.
+func (c *compiler) ofScript(name string) bool {
+	for s := c.scope; s != nil; s = s.Parent {
+		if s.Kind == ast.ScopeScript {
+			return slices.ContainsFunc(s.Vars, func(v *ast.Var) bool { return v.Name == name && v.Lexical() })
+		}
+	}
+	return false
 }
 
 // Part reports whether it is a static block, which returns to the rest of its class.
 func (d *DebugInfo) Part() bool { return d.ba.Part }
+
+// inOrder are variables in the order of their declarations: parameters and what has none
+// are first.
+func inOrder(l []*ast.Var) []*ast.Var {
+	by := func(a, b *ast.Var) int { return cmp.Compare(a.At, b.At) }
+	if slices.IsSortedFunc(l, by) {
+		return l
+	}
+	l = slices.Clone(l)
+	slices.SortStableFunc(l, by)
+	return l
+}

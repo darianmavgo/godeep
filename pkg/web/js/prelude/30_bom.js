@@ -1189,15 +1189,15 @@
   define(g, "Screen", Screen);
   define(g, "screen", Object.create(Screen.prototype));
 
-  // VisualViewport (CSSOM View Â§7): no pinch zoom, so the visual viewport
-  // is the layout viewport at scale 1, offset (0, 0), scrolled with it.
+  // VisualViewport (CSSOM View Â§7): it is the layout viewport, except on a
+  // device of the developer tools: host("pageScale") is scale, size and place there.
   const hostDom = typeof __dom === "function" ? __dom : undefined, seen = () => hostDom && hostDom("viewport", 1) || vp(); // without scroll bars
   class VisualViewport extends EventTarget {
     constructor() { throw new TypeError("Illegal constructor"); }
-    get offsetLeft() { return 0; }
-    get offsetTop() { return 0; }
-    get pageLeft() { return vp()[2]; }
-    get pageTop() { return vp()[3]; }
+    get offsetLeft() { return host("pageScale")?.[3] ?? 0; }
+    get offsetTop() { return host("pageScale")?.[4] ?? 0; }
+    get pageLeft() { return vp()[2] + this.offsetLeft; }
+    get pageTop() { return vp()[3] + this.offsetTop; }
     get width() { return host("pageScale")?.[1] ?? seen()[0]; }
     get height() { return host("pageScale")?.[2] ?? seen()[1]; }
     get scale() { return host("pageScale")?.[0] ?? 1; }
@@ -1205,6 +1205,7 @@
   _int.__defineHandlers(VisualViewport.prototype, ["onresize", "onscroll", "onscrollend"]);
   define(g, "VisualViewport", VisualViewport);
   define(g, "visualViewport", Object.create(VisualViewport.prototype));
+  _int.__looks = (sized, moved, ended) => { for (const [is, type] of [[sized, "resize"], [moved, "scroll"], [ended, "scrollend"]]) if (is) _int.__dispatchTo(g.visualViewport, new Event(type)); };
 
   // ---- crypto (backed by Go crypto/rand + crypto/* via __crypto) ----------
   const cryptoHost = (...a) => (typeof __crypto === "function" ? __crypto(...a) : null);
@@ -1496,6 +1497,12 @@
     Object.assign(d._hi, { model: text(h.Model), wow64: h.WoW64 === "?1", formFactors: (h.FormFactors || "").split(", ").filter(Boolean).map((v) => JSON.parse(v)) });
     return d;
   };
+  define(_int, "__segments", () => {
+    if (g.parent !== g) return null;
+    const w = g.innerWidth, h = g.innerHeight, c = device?.crease, r = (...a) => new g.DOMRect(...a);
+    return !c ? [r(0, 0, w, h)] : c.upright ? [r(0, 0, c.at, h), r(c.end, 0, w - c.end, h)] : [r(0, 0, w, c.at), r(0, c.end, w, h - c.end)];
+  });
+  define(_int, "__posture", () => device?.posture || "continuous");
   let deviceData, deviceLanguages;
   const setDevice = (d) => {
     device = d;
@@ -1519,9 +1526,11 @@
   let type, angle;
   _int.__emulating = () => { type = screenOrientation.type; angle = screenOrientation.angle; };
   _int.__emulated = (json) => {
-    const was = JSON.stringify(device?.place);
+    const was = JSON.stringify(device?.place), folded = device?.posture;
     setDevice(json ? JSON.parse(json) : null);
     if (device?.place && JSON.stringify(device.place) !== was) for (const [ok, err] of watches.values()) tellPlace(ok, err);
+    _int.__sensors?.(device?.sensors, device?.tilts);
+    if (device?.posture !== folded) _int.__task(() => _int.__dispatchTo(g.navigator.devicePosture, new Event("change")));
     if (type === screenOrientation.type && angle === screenOrientation.angle) return;
     if (device?.mobile) _int.__dispatchTo(g, new Event("orientationchange"));
     _int.__dispatchTo(screenOrientation, new Event("change"));
@@ -1627,7 +1636,7 @@
     get effectiveType() { return networkNow()[1]; }
     get downlink() { return networkNow()[3]; }
     get rtt() { return networkNow()[2]; }
-    get saveData() { return false; }
+    get saveData() { return !!device?.saveData; }
   }
   _int.__defineHandlers(NetworkInformation.prototype, ["onchange"]);
   // What a script puts on the clipboard: types and, for each, a Blob, a text or a
@@ -3020,8 +3029,8 @@
     _int.__guard(obs._cb, obs, [recs, obs]);
   }
   function scheduleObserverCheck() {
-    if (activeResizeObservers.size === 0 && activeIntersectionObservers.size === 0 && !farWatch && !_int.__hasFocus()) return;
     if (observerCheckQueued) return;
+    if (activeResizeObservers.size === 0 && activeIntersectionObservers.size === 0 && !farWatch && !_int.__hasFocus()) return;
     observerCheckQueued = true;
     __raf(0); // ask for a frame; measuring after every task forces a layout each time
   }
@@ -3149,7 +3158,7 @@
   // MessagePort, MessageChannel, BroadcastChannel, workers and postMessage are in
   // 42_worker.js.
   define(_int, "__deliverWindowMessage", (dataJSON, origin, from) => {
-    _int.__dispatchTo(g, _int.__unpack(dataJSON, { origin: String(origin || ""), source: from > 0 ? windowOf(from) : host("hasParent") ? g.parent : null }));
+    _int.__hears(dataJSON, () => _int.__dispatchTo(g, _int.__unpack(dataJSON, { origin: String(origin || ""), source: from > 0 ? windowOf(from) : host("hasParent") ? g.parent : null })));
   });
   // ---- Other windows: what window.open, opener and MessageEvent.source give.
   // Their pages run elsewhere, so what is on the page's own site there can be
@@ -3209,7 +3218,7 @@
       __proto__: null,
       postMessage(message, targetOrigin, transfer) {
         const m = _int.__toWindow(arguments);
-        host("windowPost", id, _int.__pack(m.what, message, m.transfer), m.to === "/" ? g.location.origin : m.to);
+        host("windowPost", id, _int.__packTo(m, message), m.to === "/" ? g.location.origin : m.to);
       },
       close() { host("windowClose", id); },
       focus() { host("windowShow", id); },
@@ -3285,8 +3294,8 @@
     };
     const [, upId, topId] = host("farMe") || [];
     const barred = (url) => { throw mayNot(url); };
-    const toParent = (m, message) => host("parentPostMessage", _int.__pack(m.what, message, m.transfer), m.to);
-    const toTop = (m, message) => host("farPost", topId, _int.__pack(m.what, message, m.transfer), m.to);
+    const toParent = (m, message) => host("parentPostMessage", _int.__packTo(m, message), m.to);
+    const toTop = (m, message) => host("farPost", topId, _int.__packTo(m, message), m.to);
     const front = (o) => _int.__front(_int.__farWindow(o), { __proto__: null, postMessage: _int.__nativeAs({ postMessage(message) { o.post(_int.__toWindow(arguments), message); } }.postMessage, "postMessage") }, o.id);
     const parent = front({ id: upId, post: toParent, go: host("nested") ? barred : lead, self: () => parent, parent: () => _int.__windowNo(host("farParent", upId)), top: () => g.top });
     const top = host("nested") ? front({ id: topId, post: toTop, go: lead, self: () => top }) : parent;
@@ -5332,8 +5341,11 @@
     if (!r.ok) throw fail("HTTP status code is not ok");
     if ((r.headers.get("content-type") || "").toLowerCase() !== "application/wasm") throw fail("Incorrect response MIME type. Expected 'application/wasm'.");
     if (r.bodyUsed || r.body && r.body.locked) throw fail("Cannot compile WebAssembly.Module from an already read Response");
-    return r.arrayBuffer();
+    const b = await r.arrayBuffer();
+    wasmModule("from", r.url);
+    return b;
   };
+  const wasmModule = g.__wasmModule;
   const { compile, instantiate } = g.WebAssembly;
   Object.assign(g.WebAssembly, {
     compileStreaming(source) { return streamed("compile", source).then((b) => compile(b)); },
@@ -5372,25 +5384,48 @@
   if (!("GPUShaderStage" in g)) define(g, "GPUShaderStage", { VERTEX: 1, FRAGMENT: 2, COMPUTE: 4 });
   if (!("GPUTextureUsage" in g)) define(g, "GPUTextureUsage", { COPY_SRC: 1, COPY_DST: 2, TEXTURE_BINDING: 4, STORAGE_BINDING: 8, RENDER_ATTACHMENT: 16 });
   if (!("crashReport" in g)) {
-    // What the page sets is kept for the developer tools, as far as Chromium 162 keeps it
-    // (crash_report_context.cc). There, set throws before initialize is through; the page
-    // hears nothing of that here.
-    let room = 0;
-    const kept = new Map(), size = () => new TextEncoder().encode(JSON.stringify(Object.fromEntries(kept))).length + 4;
+    // What a page would have a report of its crash say (crash_report_context.cc). Gomium
+    // sends no such reports: only the developer tools show it.
+    const kept = new Map(), on = " on 'CrashReportContext': ";
+    let asked = false, room = -1;
+    const all = () => JSON.stringify([...kept]);
+    const fits = () => {
+      const size = new TextEncoder().encode(JSON.stringify(Object.fromEntries(kept))).length + 4;
+      if (size > room) throw new DOMException("The crash report data is too large to be stored in the requested buffer.", "NotAllowedError");
+    };
+    const args = (what, l, n) => { if (l.length < n) throw new TypeError("Failed to execute '" + what + "'" + on + n + " argument" + (n > 1 ? "s" : "") + " required, but only " + l.length + " present."); };
+    const change = (what, fn) => {
+      const said = "Failed to execute '" + what + "'" + on;
+      if (room < 0) throw new DOMException(said + "CrashReportContext is not initialized. Call initialize() and wait for it to resolve.", "InvalidStateError");
+      try { fn(); } catch (e) { throw new DOMException(said + e.message, e.name); }
+    };
     define(g, "crashReport", {
-      initialize(length) { if (length <= 65536) room ||= Math.trunc(length); return Promise.resolve(); },
-      set(key, value) {
-        if (!room || typeof key === "symbol" || typeof value === "symbol") return;
-        kept.set(key = String(key), String(value));
-        if (size() > room) kept.delete(key);
+      async initialize(length) {
+        args("initialize", arguments, 1);
+        const n = Number(length), size = Number.isFinite(n) ? Number(BigInt.asUintN(64, BigInt(Math.trunc(n)))) : 0;
+        const said = "Failed to execute 'initialize'" + on;
+        if (asked) throw new DOMException(said + "The initialize() method has already been called.", "InvalidStateError");
+        asked = true;
+        if (size > 65536) throw new DOMException("The requested size is too large.", "NotAllowedError");
+        await new Promise((res) => _int.__task(res));
+        room = size;
       },
-      delete(key) { if (typeof key !== "symbol") kept.delete(String(key)); },
+      set(key, value) {
+        args("set", arguments, 2);
+        key = String(key).toWellFormed(); value = String(value).toWellFormed();
+        change("set", () => { kept.set(key, value); try { fits(); } catch (e) { kept.delete(key); throw e; } });
+      },
+      delete(key) {
+        args("delete", arguments, 1);
+        key = String(key);
+        change("delete", () => { kept.delete(key); fits(); });
+      },
     });
-    _int.__crashReport = () => JSON.stringify([...kept]);
+    _int.__crashEntries = all;
   }
   if (!("documentPictureInPicture" in g)) define(g, "documentPictureInPicture", Object.assign(new EventTarget(), { window: null, requestWindow() { return Promise.reject(new DOMException("Not supported", "NotSupportedError")); } }));
   if (!("launchQueue" in g)) define(g, "launchQueue", { setConsumer() {} });
-  if (!("viewport" in g)) define(g, "viewport", { segments: null });
+  if (!("viewport" in g)) define(g, "viewport", {});
   if (!("Temporal" in g)) define(g, "Temporal", { Now: { instant() { return { epochMilliseconds: Date.now() }; }, timeZoneId() { return "UTC"; } } });
   _int.__defineHandlers(g, [
     "onafterprint", "onappinstalled", "onbeforeinstallprompt", "onbeforeprint", "onbeforexrselect",
@@ -5511,7 +5546,7 @@
         unlock() {},
       },
       virtualKeyboard: Object.assign(new EventTarget(), { boundingRect: new DOMRect(), overlaysContent: false, show() {}, hide() {} }),
-      devicePosture: Object.assign(new EventTarget(), { type: "continuous", onchange: null }),
+      devicePosture: new EventTarget(),
       login: { setStatus() { return Promise.resolve(); } },
       managed: Object.assign(new EventTarget(), { getManagedConfiguration() { return Promise.resolve({}); } }),
       presentation: { defaultRequest: null, receiver: null },
@@ -5522,7 +5557,7 @@
     };
     _int.__quotas = [navObjs.webkitPersistentStorage, navObjs.webkitTemporaryStorage];
     for (const [k, val] of Object.entries(navObjs)) {
-      const get = k === "webkitPersistentStorage" ? { get() { _int.__deprecated("PersistentQuotaType"); return val; } }.get : { get() { return val; } }.get;
+      const get = k === "webkitPersistentStorage" ? { get() { _int.__deprecated("PersistentQuotaType"); return val; } }.get : k === "cpuPerformance" ? { get() { return device?.tier ?? val; } }.get : { get() { return val; } }.get;
       if (!(k in navProto)) Object.defineProperty(navProto, k, { get, enumerable: true, configurable: true });
     }
     if (g.navigator.mediaDevices && !("ondevicechange" in g.navigator.mediaDevices)) {
