@@ -310,11 +310,25 @@ type Came struct {
 	Handed bool // as Answered.Handed
 }
 
+// bufferDelay is when a page begins to take a body by itself that nobody reads
+// (buffering_bytes_consumer.cc).
+const bufferDelay = 50 * time.Millisecond
+
 // Reading is how far a page has read an answer.
 type Reading struct {
 	mu             sync.Mutex
 	over, canceled bool
 	then           func(canceled bool)
+}
+
+// Begins notes that the page has the head h of the answer, or none. Unless h has no-store,
+// it soon takes the body, whether a script reads it or not.
+func (r *Reading) Begins(h http.Header) {
+	if h == nil {
+		r.Over(false)
+	} else if !NoStore(h) {
+		time.AfterFunc(bufferDelay, func() { r.Over(false) })
+	}
 }
 
 // Over notes that all of it is read, or that the page doesn't want the rest.
@@ -1055,18 +1069,19 @@ func (t *watched) ends(res *Response, err error) {
 		size = max(size, len(res.Body))
 	}
 	t.body = nil
-	if t.r.Reading == nil || e.Err != nil || size == 0 || !NoStore(res.Header) {
+	if t.r.Reading == nil || e.Err != nil || size == 0 {
 		t.tell(e)
 		return
 	}
-	if n := e.WireBytes; n > 0 {
+	late := NoStore(res.Header)
+	if n := e.WireBytes; late && n > 0 {
 		if t.last != nil {
 			n -= t.last.Encoded
 		}
 		t.tell(&Came{ID: t.id, Wire: max(n, 0), At: e.At})
 	}
 	t.r.Reading.after(func(canceled bool) { // the loader of Blink has a pipe that is full (ResourceLoader::DidFinishLoading)
-		if now := clock.Now(); now.After(e.At) {
+		if now := clock.Now(); (late || canceled) && now.After(e.At) {
 			e.At = now
 		}
 		if canceled {
