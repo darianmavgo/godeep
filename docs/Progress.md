@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1458 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1459 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1726,6 +1726,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | WebAudio | 2026-12-27 15:19 |  |  | The WebAudio panel shows audio contexts with their state and timing, and the graph of nodes, parameters and connections. All 109 events of a page with every kind of node are the same as those of Chromium 162. Left: nodes and contexts go when Go collects them, which is at other times than in Chromium; not seen in the window yet |
 | WebAuthn domain (virtual authenticators) | 2026-12-25 09:44 | n/a | n/a | Virtual authenticators for the WebAuthn panel, and passkeys in navigator.credentials while they are on: CTAP 2 and U2F, seven kinds of keys, attestation, prf, largeBlob, credProps, the signal methods; signatures checked on a local page (TestWebAuthn). Left: credBlob, credProtect, minPinLength, cmtgKey, conditional mediation, a session shared by two clients, a look at the panel itself, a comparison with Chromium 162 |
 | WebMCP | 2026-12-27 03:52 |  |  | Answers as Chromium 162 does for a page without tools (TestWebMCP); Chromium gives document.modelContext only to pages in an origin trial, and Gomium takes part in none, so there are no tools to list |
+| Workers' scripts: told in the worker's session | 2026-12-27 19:02 | n/a |  | The answer to the script of a worker or service worker is told in its own session and what went over the wire in the page's, as Chromium's extra-info-worker-main-request.js and lifecycle-events-worker-main-script.js have it. Bodies are kept within maxTotalBufferSize and maxResourceBufferSize, first come first gone. Tested on Windows with local pages; what is sent over HTTP/1 is byte for byte the same. Left: shared workers have no session within a page. |
 | device toolbar beside undocked tools | 2026-12-27 12:44 | n/a |  | The undocked tools keep their own styles: the page's window holds the device toolbar in a second body of their document, whose copy of the common styles came last and won over them, so that the drawer's console left half of its list empty (TestToolsDrawerMoves; seen in a real window). Left: position fixed in that body is the tools' window's. |
 | ended pages and workers | 2026-12-27 09:19 | n/a |  | No crash when a page or worker ends just as a session of the developer tools lets go of it; TestTargetStuck failed in 13 of 40 runs before, 0 of 40 now. Not run in a native boot. |
 | how fast the tools feel | 2026-12-27 07:47 |  |  | TestToolSpeed measures the first lines of the Elements tree and the whole tree separately, at the first and second opening, the same in Gomium and Chromium 162. 480 rows on a busy PC, two runs: whole tree 10.7 and 30.7 s, Chromium 1.8 and 2.3 s. By processor time both openings cost Gomium about the same, 14 to 19 s. To be repeated on a quiet PC |

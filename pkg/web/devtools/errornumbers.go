@@ -26,6 +26,7 @@ var errorNumbers = map[string]int{
 	"ERR_EMPTY_RESPONSE":                         -324,
 	"ERR_FAILED":                                 -2,
 	"ERR_FILE_NOT_FOUND":                         -6,
+	"ERR_HTTP_RESPONSE_CODE_FAILURE":             -379,
 	"ERR_INTERNET_DISCONNECTED":                  -106,
 	"ERR_INVALID_HTTP_RESPONSE":                  -370,
 	"ERR_INVALID_URL":                            -300,

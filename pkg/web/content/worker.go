@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -45,7 +46,8 @@ type worker struct {
 
 	audio *audioWorklet // of an AudioWorklet only
 
-	target *Inspected // for developer tools, while it runs
+	target *Inspected          // for developer tools, while it runs
+	script *fetch.WorkerScript // for them too: how it was loaded
 
 	// Of a service worker only.
 	sw        *swVersion
@@ -159,13 +161,19 @@ func (p *Page) startWorker(s workerSource) int {
 		var err error
 		if !s.have {
 			src, err = w.fetch(host, req)
-		} else if s.module {
-			err = moduleType("", s.mime)
+		} else {
+			if strings.HasPrefix(req.URL, "blob:") && host.fetcher != nil {
+				w.tellBlob(host, w.followed(host), req, s.mime, []byte(src))
+			}
+			if s.module {
+				err = moduleType("", s.mime)
+			}
 		}
 		if err == nil {
 			err = w.isolate(sub.secure)
 		}
 		if err != nil {
+			w.script.Back()
 			if w.ctx.Err() == nil {
 				host.logWorker("not loaded", s.url, err.Error())
 			}
@@ -196,6 +204,23 @@ func (p *Page) workerPage(w *worker) *Page {
 	return sub
 }
 
+// followed is the context to get the script of w with, for the developer tools.
+func (w *worker) followed(p *Page) context.Context {
+	if !w.shared && p.targets.watched() {
+		w.script = new(fetch.WorkerScript)
+	}
+	return fetch.WithWorkerScript(p.withTop(w.ctx), w.script)
+}
+
+// tellBlob tells the developer tools of a script from a blob: address.
+func (w *worker) tellBlob(p *Page, ctx context.Context, req fetch.Request, kind string, body []byte) {
+	h := http.Header{"Content-Length": {strconv.Itoa(len(body))}}
+	if kind != "" {
+		h.Set("Content-Type", kind)
+	}
+	p.fetcher.TellOwn(ctx, req, &fetch.Own{Status: http.StatusOK, StatusText: "OK", Header: h, Body: body})
+}
+
 // fetch gets the script of w.
 func (w *worker) fetch(p *Page, req fetch.Request) (string, error) {
 	if strings.HasPrefix(req.URL, "data:") {
@@ -210,7 +235,15 @@ func (w *worker) fetch(p *Page, req fetch.Request) (string, error) {
 	if p.fetcher == nil {
 		return "", errors.New("there is nothing at this address")
 	}
-	res, err := p.fetcher.Do(p.withTop(w.ctx), req)
+	ctx := w.followed(p)
+	res, err := p.fetcher.Do(ctx, req)
+	if strings.HasPrefix(req.URL, "blob:") {
+		if err != nil {
+			p.fetcher.TellOwn(ctx, req, &fetch.Own{Err: err})
+		} else {
+			w.tellBlob(p, ctx, req, res.Header.Get("Content-Type"), res.Body)
+		}
+	}
 	if err != nil {
 		return "", err
 	}
@@ -317,6 +350,7 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 		w.target = t
 		w.mu.Unlock()
 		t.begins(w.ctx, sub)
+		w.script.To(&t.watch)
 		t.runs(func() { sub.post(t.drain) })
 		if w.ctx.Err() != nil {
 			return nil

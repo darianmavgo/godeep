@@ -87,9 +87,10 @@ type swVersion struct {
 	skip    bool // skipWaiting
 	fetches bool // it listens for fetches
 	w       *worker
-	runs    string    // how w does: see inspectsw.go
-	target  string    // names w
-	got     time.Time // when its script came
+	runs    string              // how w does: see inspectsw.go
+	target  string              // names w
+	got     time.Time           // when its script came
+	script  *fetch.WorkerScript // how, for the developer tools
 }
 
 type swClient struct {
@@ -445,8 +446,8 @@ func (h *swHub) running(p *Page, v *swVersion) *worker {
 	if q := h.host(p); q != p {
 		p, q.origin, q.crossSiteFrame = q, of.Origin, of.Top != ""
 	}
-	w := &worker{module: v.module, url: v.url, header: v.header, hub: p.ports, users: map[*Page]int{}, sw: v, swHub: h, boss: p, ran: make(chan struct{}), isolation: p.isolation}
-	_ = w.isolate(p.secure)                                                                   // a service worker has its own
+	w := &worker{module: v.module, url: v.url, header: v.header, hub: p.ports, users: map[*Page]int{}, sw: v, swHub: h, boss: p, ran: make(chan struct{}), isolation: p.isolation, script: v.script}
+	_ = w.isolate(p.secure) // a service worker has its own
 	w.ctx, w.cancel = context.WithCancel(fetch.WithWorker(p.ctxOrBG()))
 	h.starts(v, w)
 	sub := p.workerPage(w)
@@ -653,7 +654,11 @@ func (h *swHub) script(p *Page, address, scope string, past bool) (*swVersion, e
 	if past {
 		fresh = "no-cache"
 	}
-	res, err := p.fetcher.Do(fetch.WithWatch(p.withTop(p.ctxOrBG()), nil), fetch.Request{Method: http.MethodGet, URL: address, Dest: "serviceworker", Mode: "same-origin", Redirect: "error", InitiatorOrigin: p.initiator(),
+	var script *fetch.WorkerScript
+	if h.targets.watched() {
+		script = &fetch.WorkerScript{Apart: true}
+	}
+	res, err := p.fetcher.Do(fetch.WithWorkerScript(fetch.WithWatch(p.withTop(p.ctxOrBG()), nil), script), fetch.Request{Method: http.MethodGet, URL: address, Dest: "serviceworker", Mode: "same-origin", Redirect: "error", InitiatorOrigin: p.initiator(),
 		Header: http.Header{"Service-Worker": {"script"}, "Cache-Control": {fresh}, "Referer": {p.docSeen().referrerTo(address)}}})
 	var bad *fetch.StatusError
 	switch {
@@ -678,7 +683,7 @@ func (h *swHub) script(p *Page, address, scope string, past bool) (*swVersion, e
 	if !strings.HasPrefix(s.EscapedPath(), most) {
 		return nil, &swError{"SecurityError", fmt.Sprintf("Failed to register a ServiceWorker for scope ('%s') with script ('%s'): The path of the provided scope ('%s') is not under the max scope allowed ('%s'). Adjust the scope, move the Service Worker script, or use the Service-Worker-Allowed HTTP header to allow the scope.", scope, address, s.EscapedPath(), most)}
 	}
-	return &swVersion{url: address, got: time.Now(), header: res.Header, source: strings.TrimPrefix(string(res.Body), "\uFEFF")}, nil
+	return &swVersion{url: address, got: time.Now(), script: script, header: res.Header, source: strings.TrimPrefix(string(res.Body), "\uFEFF")}, nil
 }
 
 func (d docInfo) referrerTo(address string) string {

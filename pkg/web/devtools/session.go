@@ -297,6 +297,8 @@ type Session struct {
 	// is root of all; the messages of the others name theirs.
 	root    *Session
 	id      string
+	by      *Session       // that attached it
+	wired   atomic.Bool    // Network is enabled
 	resume  func(*Session) // lets a target go on that waits for the client; may be nil
 	overlay *Overlay
 	// pausedFor is a string: what the page shows while the debugger holds it.
@@ -365,7 +367,7 @@ func NewSession(t Target, send func(message []byte)) *Session {
 // attach begins a session with t on the connection of s. It is nil if that is closed.
 func (s *Session) attach(t Target, id string, resume func(*Session)) *Session {
 	r := s.root
-	c := &Session{target: t, parts: map[string]Part{}, root: r, id: id, resume: resume}
+	c := &Session{target: t, parts: map[string]Part{}, root: r, id: id, resume: resume, by: s}
 	r.mu.Lock()
 	if r.closed {
 		r.mu.Unlock()

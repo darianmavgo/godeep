@@ -260,6 +260,7 @@ type Answered struct {
 	Encoded    int       // the length of the head as it came, over HTTP/1 and HTTP/2
 	Text       string    // that head, if it is known
 	Led        bool      // here by another answer of a worker
+	Handed     bool      // it belongs to the worker whose script it is: see WorkerScript
 	Barred     bool      // the page gets nothing of it, only that the request failed
 	By         *ByWorker // the service worker's way to it, nil if there was none
 }
@@ -271,6 +272,8 @@ type Came struct {
 	Wire  int    // as they came, only for a request that doesn't end yet
 	Body  []byte // all until now, to be read only; nil if it is longer than what is kept
 	At    time.Time
+
+	Handed bool // as Answered.Handed
 }
 
 // Reading is how far a page has read an answer.
@@ -334,7 +337,8 @@ type Ended struct {
 	Whole     bool   // Body is all
 	WireBytes int    // with the head, and the marks of chunks or frames, over HTTP/1 and HTTP/2
 	Unsent    bool   // it was offline
-	Own       *Sizes // of an answer that no server gave
+	Own       *Sizes // of an answer that no server gave, and of the script of a worker
+	Handed    bool   // as Answered.Handed
 	At        time.Time
 }
 
@@ -456,6 +460,8 @@ type watched struct {
 	led    bool   // see Answered.Led
 	worker WorkerTimes
 	by     *ByWorker
+
+	script *WorkerScript // that this gets
 }
 
 // watch begins to follow r; nil if nobody may ask for it. The ID is given also when
@@ -472,6 +478,7 @@ func (f *Fetcher) watch(ctx context.Context, r Request) *watched {
 	t := &watched{w: w, id: cmp.Or(r.Name, NewID()), r: r, begun: clock.Now()}
 	t.times.conns = &f.numbers
 	t.icon = ctx.Value(iconKey{}) != nil
+	t.script, _ = ctx.Value(scriptKey{}).(*WorkerScript)
 	t.document, _ = ctx.Value(documentKey{}).(string)
 	if page, cross, ok := TopLevel(ctx); ok && page != nil {
 		if t.page, t.apart = page.String(), cross; !cross {
@@ -513,7 +520,7 @@ func (t *watched) kind() string {
 	return dest
 }
 
-func (t *watched) on() bool { return t != nil && t.w.some.Load() }
+func (t *watched) on() bool { return t != nil && (t.script != nil || t.w.some.Load()) }
 
 // asks is told which cookies are looked for, before goes.
 func (t *watched) asks(jar *cookies.CookieJar, r cookies.Asked) {
@@ -566,7 +573,7 @@ func (t *watched) goes(r *http.Request) {
 		s.Body = nil // a redirect made a GET of it
 	}
 	t.sent, t.head, t.last, t.at = true, false, nil, s.At
-	t.w.tell(s)
+	t.tell(s)
 }
 
 func (t *watched) step(method, address string, h http.Header) *Sent {
@@ -604,7 +611,7 @@ func (t *watched) before(r *http.Request, h http.Header) {
 		s.At = t.begun
 	}
 	t.sent, t.head, t.last, t.at, t.told = true, false, nil, s.At, true
-	t.w.tell(s)
+	t.tell(s)
 }
 
 // answered is told of the answer to r, before anything is taken from it.
@@ -672,7 +679,7 @@ func (t *watched) ahead(r *http.Request) {
 	if a := t.last; a != nil && a.Kept == "" && !t.over {
 		b := *a
 		b.Ahead = true
-		t.w.tell(&b)
+		t.tell(&b)
 	}
 }
 
@@ -737,9 +744,9 @@ func (t *watched) preflight(r *http.Request, a *Answered) {
 	s := t.step(r.Method, a.URL, a.Sent)
 	s.ID, s.Kind, s.Body, s.Wire, s.Gesture, s.Client = t.id+".preflight", "preflight", nil, true, false, t.client(r.Context())
 	a.ID = s.ID
-	t.w.tell(s)
-	t.w.tell(a)
-	t.w.tell(&Ended{ID: s.ID, Whole: true, At: clock.Now()})
+	t.tell(s)
+	t.tell(a)
+	t.tell(&Ended{ID: s.ID, Whole: true, At: clock.Now()})
 }
 
 // keeps is told that the answer needs no request.
@@ -764,11 +771,11 @@ func (t *watched) heads(res *Response) {
 		t.sent = true
 		s := t.step(t.r.Method, res.URL, t.r.Header.Clone())
 		t.at = s.At
-		t.w.tell(s)
+		t.tell(s)
 	}
 	if t.by != nil {
 		t.head = true
-		t.w.tell(t.workerAnswer(res))
+		t.tell(t.workerAnswer(res))
 		return
 	}
 	a := t.last
@@ -777,7 +784,7 @@ func (t *watched) heads(res *Response) {
 	}
 	a.Space = res.local
 	t.head = true
-	t.w.tell(a)
+	t.tell(a)
 }
 
 // follow has r's answer told of as the page gets it.
@@ -847,7 +854,7 @@ func (t *watched) came(b []byte) {
 	}
 	all := t.body[:len(t.body):len(t.body)]
 	t.mu.Unlock()
-	t.w.tell(&Came{ID: t.id, Bytes: len(b), Body: all, At: clock.Now()})
+	t.tell(&Came{ID: t.id, Bytes: len(b), Body: all, At: clock.Now()})
 }
 
 // ends is told how r ended.
@@ -868,7 +875,7 @@ func (t *watched) ends(res *Response, err error) {
 		return
 	}
 	t.over = true
-	if !t.w.some.Load() {
+	if !t.on() {
 		return
 	}
 	var status *StatusError
@@ -878,12 +885,12 @@ func (t *watched) ends(res *Response, err error) {
 	if res != nil {
 		t.heads(res)
 	} else if !t.sent {
-		t.w.tell(t.step(t.r.Method, t.r.URL, t.r.Header.Clone()))
+		t.tell(t.step(t.r.Method, t.r.URL, t.r.Header.Clone()))
 	} else if t.last != nil && !t.head { // the answer is what is wrong
 		a := *t.last
 		blocked := (*BlockedError)(nil)
 		a.Barred = errors.Is(err, ErrCORS) || errors.As(err, &blocked) && t.kind() != "document" && !inFrame(t.kind())
-		t.w.tell(&a)
+		t.tell(&a)
 	}
 	e := &Ended{ID: t.id, Err: err, At: clock.Now(), Unsent: t.unsent}
 	if !e.At.After(t.at) { // it took less than a tick of the clock, half a millisecond on Windows
@@ -896,7 +903,7 @@ func (t *watched) ends(res *Response, err error) {
 			e.Body, e.Whole = t.body, t.size <= watchKeeps
 		case len(res.Body) <= watchKeeps && !res.partial:
 			if e.Body, e.Whole = res.Body, true; len(res.Body) > 0 {
-				t.w.tell(&Came{ID: t.id, Bytes: len(res.Body), Body: res.Body, At: e.At})
+				t.tell(&Came{ID: t.id, Bytes: len(res.Body), Body: res.Body, At: e.At})
 			}
 		}
 		if a := t.last; a != nil && a.Given {
@@ -913,14 +920,14 @@ func (t *watched) ends(res *Response, err error) {
 	}
 	t.body = nil
 	if t.r.Reading == nil || e.Err != nil || size == 0 || !NoStore(res.Header) {
-		t.w.tell(e)
+		t.tell(e)
 		return
 	}
 	if n := e.WireBytes; n > 0 {
 		if t.last != nil {
 			n -= t.last.Encoded
 		}
-		t.w.tell(&Came{ID: t.id, Wire: max(n, 0), At: e.At})
+		t.tell(&Came{ID: t.id, Wire: max(n, 0), At: e.At})
 	}
 	t.r.Reading.after(func(canceled bool) { // the loader of Blink has a pipe that is full (ResourceLoader::DidFinishLoading)
 		if now := clock.Now(); now.After(e.At) {
@@ -929,7 +936,7 @@ func (t *watched) ends(res *Response, err error) {
 		if canceled {
 			e.Err, e.Body, e.Whole = context.Canceled, nil, false
 		}
-		t.w.tell(e)
+		t.tell(e)
 	})
 }
 
@@ -947,13 +954,13 @@ func (f *Fetcher) TellData(ctx context.Context, r Request, kind string, body []b
 		h = http.Header{}
 	}
 	h.Set("User-Agent", f.GetUserAgent())
-	t.w.tell(t.step(http.MethodGet, r.URL, h))
+	t.tell(t.step(http.MethodGet, r.URL, h))
 	now := clock.Now()
-	t.w.tell(&Answered{ID: t.id, URL: r.URL, Status: 200, StatusText: "OK", Header: http.Header{"Content-Type": {kind}}, Protocol: "data", Kept: "memory", At: now})
+	t.tell(&Answered{ID: t.id, URL: r.URL, Status: 200, StatusText: "OK", Header: http.Header{"Content-Type": {kind}}, Protocol: "data", Kept: "memory", At: now})
 	if len(body) > 0 {
-		t.w.tell(&Came{ID: t.id, Bytes: len(body), At: now})
+		t.tell(&Came{ID: t.id, Bytes: len(body), At: now})
 	}
-	t.w.tell(&Ended{ID: t.id, Body: body, Whole: true, At: now.Add(time.Microsecond)})
+	t.tell(&Ended{ID: t.id, Body: body, Whole: true, At: now.Add(time.Microsecond)})
 }
 
 // Own is what a page itself has for a request.
@@ -968,7 +975,7 @@ type Own struct {
 // TellOwn tells of a script's request that needs no server: a is the answer that a blob:
 // address leads to, nil for a data: address. Chromium counts the bytes of both differently.
 func (f *Fetcher) TellOwn(ctx context.Context, r Request, a *Own) {
-	if !Watching(ctx) {
+	if script, _ := ctx.Value(scriptKey{}).(*WorkerScript); script == nil && !Watching(ctx) {
 		return
 	}
 	kind, sizes, head := "blob", Sizes{}, -1
@@ -1000,17 +1007,17 @@ func (f *Fetcher) TellOwn(ctx context.Context, r Request, a *Own) {
 		h = http.Header{}
 	}
 	h.Set("User-Agent", f.GetUserAgent())
-	t.w.tell(t.step(r.Method, r.URL, h))
+	t.tell(t.step(r.Method, r.URL, h))
 	now := clock.Now()
 	if a.Err != nil {
-		t.w.tell(&Ended{ID: t.id, Err: a.Err, At: now})
+		t.tell(&Ended{ID: t.id, Err: a.Err, At: now})
 		return
 	}
-	t.w.tell(&Answered{ID: t.id, URL: r.URL, Status: a.Status, StatusText: a.StatusText, Header: a.Header, Protocol: kind, Encoded: head, At: now})
+	t.tell(&Answered{ID: t.id, URL: r.URL, Status: a.Status, StatusText: a.StatusText, Header: a.Header, Protocol: kind, Encoded: head, At: now})
 	if len(a.Body) > 0 {
-		t.w.tell(&Came{ID: t.id, Bytes: len(a.Body), At: now})
+		t.tell(&Came{ID: t.id, Bytes: len(a.Body), At: now})
 	}
-	t.w.tell(&Ended{ID: t.id, Body: a.Body, Whole: true, Own: &sizes, At: now.Add(time.Microsecond)})
+	t.tell(&Ended{ID: t.id, Body: a.Body, Whole: true, Own: &sizes, At: now.Add(time.Microsecond)})
 }
 
 // RefusedError is that a rule of the page has kept a request from being made: "csp" or

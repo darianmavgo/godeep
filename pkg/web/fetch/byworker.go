@@ -44,7 +44,7 @@ func (f *Fetcher) ToWorker(ctx context.Context, r Request) (context.Context, Req
 		s := t.step(r.Method, r.URL, f.shownHeaders(ctx, r))
 		s.Redirect, t.last = t.last, nil
 		t.sent, t.told, t.at = true, true, s.At
-		t.w.tell(s)
+		t.tell(s)
 	}
 	t.worker.Start = clock.Now()
 	t.begun = t.worker.Start

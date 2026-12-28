@@ -326,6 +326,16 @@ func (r *targets) remove(t *Inspected) {
 	}
 }
 
+// watched reports whether somebody wants to know of those that come.
+func (r *targets) watched() bool {
+	if r == nil {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.by) > 0
+}
+
 // watch tells w of all there are, and of those to come until stop.
 func (r *targets) watch(to *Watcher, fits func(*Inspected) bool) (w *watch, stop func()) {
 	w = &watch{Watcher: to, fits: fits, has: map[*Inspected]bool{}}

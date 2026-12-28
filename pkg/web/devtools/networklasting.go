@@ -99,10 +99,11 @@ func (n *network) shows(p *content.Page) {
 			delete(n.open, id)
 		}
 	}
-	n.kept = slices.DeleteFunc(n.kept, func(r *request) bool {
-		if r.gone {
-			n.size -= len(r.body)
+	n.kept = slices.DeleteFunc(n.kept, func(r *request) bool { return r.gone })
+	n.size = 0
+	for i, r := range n.kept {
+		if !slices.Contains(n.kept[:i], r) {
+			n.size += r.held()
 		}
-		return r.gone
-	})
+	}
 }

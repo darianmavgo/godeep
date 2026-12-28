@@ -142,7 +142,7 @@ func (t *watched) blocked() {
 	t.mu.Unlock()
 	t.ends(nil, ErrInspector)
 	if led && t.on() {
-		t.w.tell(&Ended{ID: t.id, Err: context.Canceled, At: clock.Now()})
+		t.tell(&Ended{ID: t.id, Err: context.Canceled, At: clock.Now()})
 	}
 }
 
@@ -166,7 +166,7 @@ func (t *watched) passes(allow func(*url.URL) error) func(*url.URL) error {
 		t.mu.Lock()
 		s := t.step(t.r.Method, to.String(), t.r.Header.Clone())
 		s.Redirect, t.last, t.led = t.last, nil, true
-		t.w.tell(s)
+		t.tell(s)
 		t.mu.Unlock()
 		return ErrInspector
 	}
