@@ -1,0 +1,33 @@
+=== text
+has true, entries 1, "hé"
+asked for: "hé" false
+=== no text
+has true, entries 1, "héÿ"
+asked for: "aOn/" true
+=== longer than asked for
+has true, entries 0, nothing
+asked for: "12345" false
+=== as long as asked for
+has true, entries 1, "1234"
+asked for: "1234" false
+=== long
+has true, entries 1, "aaaaaaaaaa... 70000"
+asked for: "aaaaaaaaaa... 70000" false
+=== blob
+has true, entries 0, nothing
+asked for: "onetwo" false
+=== fields
+has true, entries 1, "------BOUNDARY\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nb\r\n------BOUNDARY--\r\n"
+asked for: "------BOUNDARY\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nb\r\n------BOUNDARY--\r\n" false
+=== file among fields
+has true, entries 0, nothing
+asked for: "------BOUNDARY\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nb\r\n------BOUNDARY\r\nContent-Disposition: form-data; name=\"c\"; filename=\"d.txt\"\r\nContent-Type: application/octet-stream\r\n\r\nin it\r\n------BOUNDARY--\r\n" false
+=== cloned
+has true, entries 0, nothing
+asked for: "twice" false
+=== XMLHttpRequest
+has true, entries 0, nothing
+asked for: "blob" false
+=== form
+has true, entries 0, nothing
+asked for: "------BOUNDARY\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n------BOUNDARY\r\nContent-Disposition: form-data; name=\"f\"; filename=\"d.txt\"\r\nContent-Type: text/plain\r\n\r\n\r\n------BOUNDARY--\r\n" false

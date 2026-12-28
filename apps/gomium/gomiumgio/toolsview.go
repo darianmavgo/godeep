@@ -369,6 +369,7 @@ func (w *Tab) openTools(panel string, then func(*devtools.Frontend)) {
 			})
 		},
 		OffRecord:    w.win.incognito(),
+		Restart:      func() { t.tell(func(layout.Context) { w.win.restart() }) },
 		SetDocked:    func(on bool) { t.tell(func(layout.Context) { t.dock(on) }) },
 		SetBounds:    func(b devtools.Bounds) { t.tell(func(layout.Context) { t.setBounds(b) }) },
 		Close:        func() { t.tell(func(layout.Context) { w.closeTools(true) }) },

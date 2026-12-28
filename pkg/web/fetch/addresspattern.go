@@ -38,6 +38,16 @@ func NewAddressPattern(s string) (*AddressPattern, error) {
 	if given[inScheme] == nil {
 		return nil, errPattern
 	}
+	if tokens, err := patternTokens([]rune(*given[inScheme]), false); err != nil {
+		return nil, err
+	} else {
+		for i, t := range tokens {
+			letter := len(t.is) == 1 && (t.is[0]|32 >= 'a' && t.is[0]|32 <= 'z')
+			if (t.kind == "char" || t.kind == "escaped") && !letter && (i == 0 || len(t.is) != 1 || strings.Trim(t.is, "0123456789+-.") != "") {
+				return nil, errPattern // no address has such a scheme
+			}
+		}
+	}
 	p := &AddressPattern{}
 	if p.of[inScheme], err = patternRegexp(*given[inScheme], strings.ToLower, "", ""); err != nil {
 		return nil, err

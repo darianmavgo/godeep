@@ -923,7 +923,7 @@
     if (t - leadsSince > 10000) { leadsSince = t; leads = 1; leadsTold = false; return true; }
     if (!leadsTold) {
       leadsTold = true;
-      g.console.warn("Throttling navigation to prevent the browser from hanging. See https://crbug.com/1038223. Command line switch --disable-ipc-flooding-protection can be used to bypass the protection");
+      _int.__warn("Throttling navigation to prevent the browser from hanging. See https://crbug.com/1038223. Command line switch --disable-ipc-flooding-protection can be used to bypass the protection");
     }
     return false;
   }
@@ -2220,6 +2220,13 @@
   // Streams, Headers, Request, Response, fetch and XMLHttpRequest are in
   // 40_streams.js, which takes these with it.
   _int.__bytes = { bufToBytes, bytesToB64, b64ToBytes, objectURLs };
+  const blobNames = new WeakMap();
+  // for the tools: the name of the Blob v, which is the given one if it has none yet, its type and what is in it
+  _int.__blobOf = (v, name) => {
+    if (!(v instanceof Blob)) return null;
+    if (!blobNames.has(v)) blobNames.set(v, name);
+    return blobNames.get(v) + "\n" + v.type + "\n" + bytesToB64(v._bytes);
+  };
 
   // ---- CSS, getComputedStyle, matchMedia, getSelection, Fonts, Sheets -----
   define(g, "CSS", {

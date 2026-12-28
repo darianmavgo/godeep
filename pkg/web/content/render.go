@@ -316,6 +316,7 @@ type Page struct {
 	liveTo atomic.Bool                   // it was
 
 	dragState
+	steers steers
 
 	devtoolsMu          sync.Mutex
 	fetchMu             sync.Mutex
@@ -459,6 +460,7 @@ type Page struct {
 	frames              map[*dom.Node]*frame       // what the iframes show
 	framed              map[*dom.Node]*frameRecord // the frames as the developer tools know them
 	outer               *Page                      // see outermost; nil for p itself
+	TestAddresses       TestAddresses              // of the outermost page, nil unless the developer tools have some
 	framesMade          int
 	newFrames           bool   // the parser has brought iframes since framesBegin
 	mimeType            string // of the answer that brought it
@@ -483,9 +485,10 @@ type Page struct {
 	boxDirty            bool
 	frameDirty          bool
 	dirtyWhy            string
-	retexted            []*dom.Node // what TextChanged was told of since the last styles
-	rekidded            []*dom.Node // what KidsChanged was told of since then
-	shifted             float64     // TakeShift
+	retexted            []*dom.Node               // what TextChanged was told of since the last styles
+	rekidded            []*dom.Node               // what KidsChanged was told of since then
+	shifted             float64                   // TakeShift
+	darkened            map[*css.Style]*css.Style // what shownStyles has made of Styles
 	svgCache            map[*dom.Node]svgState
 	svgHits             svgHits // see svgPart
 	lastBox             *layout.Box
@@ -686,7 +689,7 @@ func (p *Page) LayoutFocused(width float64, focused *dom.Node) *layout.Box {
 	var box *layout.Box
 	for range roomTries {
 		p.useScreen()
-		box = layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, width, focused)
+		box = layout.LayoutWithFocus(p.Doc, p.shownStyles(), p.Replaced, p.fonts, width, focused)
 		if !p.fitContainers(box) {
 			break
 		}
@@ -927,6 +930,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		return nil, err
 	}
 	markup = strings.TrimPrefix(markup, "\uFEFF")
+	came := opt.inTime(ctx, u, markup) // see steers
 	var doc *dom.Node
 	if opt.Window != nil && emptyPage(abs) && opt.origin == "" {
 		opt.base, opt.origin = opt.Window.blank()
@@ -1120,6 +1124,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	}
 	out.traceStart(ctx, parsed, at)
 	out.startsAs(opt.Emulation)
+	out.steers.came = came
 	out.srcdoc, out.blank = opt.srcdoc, opt.blank
 	out.asks, out.noJS, out.scriptsForbidden = ask, opt.NoJS, forbidden
 	out.dialogs = out.dialogsOf(&opt, u)
@@ -1576,7 +1581,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 
 	// Frames need the engine too, also those of a page that may have no scripts,
 	// which then runs none (p.noJS).
-	needsJS := hasJS || len(staticIframes) > 0 || (!opt.NoJS && (fetch.WantsScripts(ctx) || namesRules(opt.Header, opt.IframeDepth) || autofocuses(doc) || autoplays(doc) || out.inspected.awaited()))
+	needsJS := hasJS || len(staticIframes) > 0 || a != nil && a.in.hold != nil && !opt.NoJS || // the tools may want it before the rest comes
+		(!opt.NoJS && (fetch.WantsScripts(ctx) || namesRules(opt.Header, opt.IframeDepth) || autofocuses(doc) || autoplays(doc) || out.inspected.awaited()))
 	if a != nil && !needsJS {
 		out.onLive = opt.OnLive
 		var ok bool
