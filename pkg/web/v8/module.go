@@ -27,7 +27,7 @@ type ModuleHost interface {
 // SheetMaker is a ModuleHost with modules of the type "css", whose default export
 // is the style sheet that MakeSheet makes of the text.
 type SheetMaker interface {
-	MakeSheet(ctx Ctx, text string) (V, error)
+	MakeSheet(ctx Ctx, text, url string) (V, error)
 }
 
 // Preparer is a ModuleHost that can get a module and all it imports while other
@@ -206,7 +206,7 @@ func (iso *Isolate) load(ctx Ctx, referrer, specifier, kind string) (*module, er
 		if !ok {
 			return nil, iso.typeError("\"css\" is not a valid module type.")
 		}
-		v, err := maker.MakeSheet(ctx, src)
+		v, err := maker.MakeSheet(ctx, src, url)
 		if err != nil {
 			return nil, err
 		}

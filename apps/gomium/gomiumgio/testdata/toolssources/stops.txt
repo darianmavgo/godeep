@@ -1,0 +1,82 @@
+== breakpoints
+ 2,  4,  10,  12,  18
+app.js:3:14 "", app.js:9:15 "", app.js:11:4 "", app.js:1:12 "", app.js:17:22 ""
+other at loop:9:15 < (anonymous):0:19
+ 2,  4,  10,  12,  18
+step at loop:9:20 < (anonymous):0:19
+app.js:9:15 "", app.js:11:4 "", app.js:1:12 "", app.js:17:22 "", app.js:3:0 off ""
+ 2, cm-breakpoint-disabled cm-breakpoint-unbound 4,  10,  12,  18
+app.js:11:4 "", app.js:1:12 "", app.js:17:22 "", app.js:3:0 off ""
+[] []
+== conditions
+Line 11:BreakpointConditional breakpointLogpointExpression to check before pausing, e.g. x > 5Learn more: Breakpoint typ
+app.js:10:4 "i === 2"
+cm-breakpoint-conditional 11i === 2
+other at loop:10:4 < (anonymous):0:19
+2
+Line 5:BreakpointConditional breakpointLogpointLog message, e.g. 'x is', xLearn more: Breakpoint types
+app.js:4:2 "'sum', sum, {total}" log
+cm-breakpoint-logpoint 5'sum', sum, {total}
+not paused
+info log sum @logpoint:0:33
+info log sum @logpoint:0:33
+info log sum @logpoint:0:33
+Line 5:BreakpointConditional breakpointLogpoint'sum', sum, {total}Learn more: Breakpoint types
+app.js:4:2 "'sum', sum, {total}" log
+Line 4:BreakpointConditional breakpointLogpointExpression to check before pausing, e.g. x > 5Learn more: Breakpoint type
+not paused
+error log  ReferenceError: nothing is not defined @breakpoint:0:0
+== steps
+other at loop:11:4 < (anonymous):0:19
+step-into step at helper:1:15 < loop:11:4 < (anonymous):0:19 app.js | >helper.js 1:15
+step-over step at helper:2:9 < loop:11:4 < (anonymous):0:19 app.js | >helper.js 2:9
+step-into step at (anonymous):11:17 < helper:2:9 < loop:11:4 < (anonymous):0:19 >app.js | helper.js 11:17
+step-over step at (anonymous):11:26 < helper:2:9 < loop:11:4 < (anonymous):0:19 >app.js | helper.js 11:26
+step-over step at helper:2:18 < loop:11:4 < (anonymous):0:19 app.js | >helper.js 2:18
+step-out step at loop:9:26 < (anonymous):0:19 >app.js | helper.js 9:26
+step-out step at (anonymous):0:27 app.js | helper.js | >VM 0:27
+other at later:24:14
+step-over step at later:25:2
+step-over step at later:25:13
+== side
+other at add:4:2 < (anonymous):0:0
+--- sources.scope-chain
+- Local
+- this: Window
+- a: 3
+- b: 4
+- sum: 7
+- Script
+- GlobalWindow
+--- sources.callstack
+- addapp.js:5
+- (anonymous)VM:1
+--- sources.js-breakpoints
+- app.js
+- total += sum;5
+--- sources.watch
+- a + b: 7
+- a + b: 7
+- sum: 7
+- sum: 7
+- last: <not available>
+- last: <not available>
+>app.js
+4:2
+add
+add
+a = 3, b = 4 | sum = 7
+== ignored
+ignored true
+other at loop:11:4 < (anonymous):0:19
+step at (anonymous):11:17 < helper:2:9 < loop:11:4 < (anonymous):0:19
+- Show ignore-listed frames
+- (anonymous)app.js:12
+- loopapp.js:12
+- (anonymous)VM:1
+- setTimeout
+- (anonymous)VM:1
+This script is on the debugger’s ignore listConfigureRemove from ignore listThe debugger will skip stepping through this script, and won’t stop on exceptions
+ignored false
+== exceptions
+FAILED to begin Error: too long: no tabs

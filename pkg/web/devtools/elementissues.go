@@ -1,6 +1,7 @@
 package devtools
 
 import (
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,6 +23,7 @@ type seenElements struct {
 	others   map[*dom.Node]bool
 	within   map[*dom.Node]string // what was looked at in summaries, with its attributes
 	waits    bool
+	last     time.Time // when it was looked at after a change
 }
 
 // watchElements looks at p and at what is in its frames.
@@ -41,8 +43,8 @@ func (a *audits) watchElements(p *content.Page) {
 				return
 			}
 			at.waits = true
-			p.Runtime.After(elementsThrottle, func() {
-				at.waits = false
+			p.Runtime.After(max(0, elementsThrottle-time.Since(at.last)), func() {
+				at.waits, at.last = false, time.Now()
 				if a.elements[p] == at && p.Doc != nil {
 					a.lookAt(p, at)
 					p.Frames(func(_ *dom.Node, sub *content.Page) { a.watchElements(sub) })
@@ -53,6 +55,16 @@ func (a *audits) watchElements(p *content.Page) {
 	p.Frames(func(_ *dom.Node, sub *content.Page) { a.watchElements(sub) })
 }
 
+// lookAgain looks at the pages that have changed and wait for that.
+func (a *audits) lookAgain() {
+	for p, at := range a.elements {
+		if p.Doc != nil {
+			p.ComputedStyle(p.Doc, "display") // the styles are up to date then
+			a.lookAt(p, at)
+		}
+	}
+}
+
 func (a *audits) leaveElements() {
 	for p, at := range a.elements {
 		p.Watch(at, nil)
@@ -61,9 +73,14 @@ func (a *audits) leaveElements() {
 }
 
 func (a *audits) lookAt(p *content.Page, at *seenElements) {
+	var asks []*dom.Node // that may show a popover
 	p.Doc.WalkShadow(func(n *dom.Node) {
 		if n.Type != dom.TypeElement {
 			return
+		}
+		if (n.HasAttr("interestfor") || n.HasAttr("popovertarget") || n.HasAttr("commandfor")) && a.interest[n] != "told" {
+
+			asks = append(asks, n)
 		}
 		if n.Tag == "img" && !at.pictures[n] {
 			if !p.LazyPicture(n) {
@@ -87,6 +104,42 @@ func (a *audits) lookAt(p *content.Page, at *seenElements) {
 			a.lookIn(at, n, inSelect)
 		}
 	})
+	if !a.late {
+		a.lookAtInterest(p, asks)
+	}
+}
+
+// lookAtInterest tells of what shows one popover for the interest of the user and another at
+// a click, if the first has more in it than text and pictures: both would say aria-expanded
+// and aria-details (Document::FlushAccessibilityIssueChecks). Each is told of once.
+func (a *audits) lookAtInterest(p *content.Page, asks []*dom.Node) {
+	var ax func(*dom.Node) *content.AXNode
+	for _, n := range asks {
+		by := "" // what is in the popover may change without a word
+		for _, k := range []string{"interestfor", "popovertarget", "commandfor", "command", "disabled", "aria-expanded", "aria-details"} {
+			by += strconv.FormatBool(n.HasAttr(k)) + n.Get(k) + "\n"
+		}
+		if a.interest[n] == by {
+			continue
+		}
+		if a.interest == nil {
+			a.interest = map[*dom.Node]string{}
+		}
+		a.interest[n] = by
+		v, _ := a.s.Nodes().do(n, "conflict", hostsOf(n)...)
+		said, _ := v.(string)
+		attr, id, ok := strings.Cut(said, " ")
+		if nr, err := strconv.Atoi(id); ok && err == nil {
+			if ax == nil {
+				_, ax = p.Accessibility()
+			}
+			if o := ax(p.JSDOM.Node(nr)); o == nil || o.Plain() {
+				continue
+			}
+			a.interest[n] = "told"
+			a.add("GenericIssue", "genericIssueDetails", fields{"errorType": "InterestForOnPopoverInvoker", "violatingNodeId": a.s.Nodes().Backend(n), "violatingNodeAttribute": attr})
+		}
+	}
 }
 
 // lookIn tells of what is new in top or has got other attributes there, and may not be

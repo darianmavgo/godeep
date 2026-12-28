@@ -220,9 +220,8 @@ func TestAnimationNews(t *testing.T) {
 	c.eval(`a.style.transition = "opacity 1s"; a.offsetTop; a.style.opacity = ".5"; a.offsetTop; a.style.transition = "none"; a.offsetTop`)
 	heard("animationCanceled", "", 1)
 	c.eval(`document.body.append(Object.assign(document.createElement("iframe"), {src: "/in"}))`)
-	heard("animationStarted", `"name":"in"`, 1)
+	heard("animationStarted", `"name":"in"`, 1) // with its start time: nothing new follows
 	starts := map[string]float64{} // by the page's clock, also in a frame that came later
-	heard("animationUpdated", `"name":"in"`, 1)
 	for _, e := range c.said() {
 		var m struct {
 			Params struct {

@@ -1,0 +1,162 @@
+=== Page.bringToFront {}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression": "box.focus(); go = () => a.focus(); said = []; 0"}
+{
+ "result": {
+  "result": {
+   "description": "0",
+   "type": "number",
+   "value": 0
+  }
+ }
+}
+=== Input.dispatchKeyEvent {"type": "keyDown", "key": "c", "code": "KeyC", "text": "c", "windowsVirtualKeyCode": 67}
+{
+ "result": {}
+}
+=== Input.dispatchKeyEvent {"type": "keyUp", "key": "c", "code": "KeyC", "windowsVirtualKeyCode": 67}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression": "var s = said.join(' '); said = []; s"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "keydown:box=box keypress:a= beforeinput:a= input:a=c keyup:a=c"
+  }
+ }
+}
+=== Runtime.evaluate {"expression": "a.focus(); go = () => b.focus(); said = []; 0"}
+{
+ "result": {
+  "result": {
+   "description": "0",
+   "type": "number",
+   "value": 0
+  }
+ }
+}
+=== Input.dispatchKeyEvent {"type": "keyDown", "key": "c", "code": "KeyC", "text": "c", "windowsVirtualKeyCode": 67}
+{
+ "result": {}
+}
+=== Input.dispatchKeyEvent {"type": "keyUp", "key": "c", "code": "KeyC", "windowsVirtualKeyCode": 67}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression": "var s = said.join(' '); said = []; s"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "keydown:a=c keypress:b= beforeinput:b= input:b=c keyup:b=c"
+  }
+ }
+}
+=== Runtime.evaluate {"expression": "b.focus(); go = () => e.focus(); said = []; 0"}
+{
+ "result": {
+  "result": {
+   "description": "0",
+   "type": "number",
+   "value": 0
+  }
+ }
+}
+=== Input.dispatchKeyEvent {"type": "keyDown", "key": "c", "code": "KeyC", "text": "c", "windowsVirtualKeyCode": 67}
+{
+ "result": {}
+}
+=== Input.dispatchKeyEvent {"type": "keyUp", "key": "c", "code": "KeyC", "windowsVirtualKeyCode": 67}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression": "var s = said.join(' '); said = []; s"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "keydown:b=c keypress:e= beforeinput:e= input:e=c keyup:e=c"
+  }
+ }
+}
+=== Runtime.evaluate {"expression": "e.focus(); go = () => box.focus(); said = []; 0"}
+{
+ "result": {
+  "result": {
+   "description": "0",
+   "type": "number",
+   "value": 0
+  }
+ }
+}
+=== Input.dispatchKeyEvent {"type": "keyDown", "key": "c", "code": "KeyC", "text": "c", "windowsVirtualKeyCode": 67}
+{
+ "result": {}
+}
+=== Input.dispatchKeyEvent {"type": "keyUp", "key": "c", "code": "KeyC", "windowsVirtualKeyCode": 67}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression": "var s = said.join(' '); said = []; s"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "keydown:e=c keypress:box=box keyup:box=box"
+  }
+ }
+}
+=== Runtime.evaluate {"expression": "a.focus(); go = () => a.blur(); said = []; 0"}
+{
+ "result": {
+  "result": {
+   "description": "0",
+   "type": "number",
+   "value": 0
+  }
+ }
+}
+=== Input.dispatchKeyEvent {"type": "keyDown", "key": "c", "code": "KeyC", "text": "c", "windowsVirtualKeyCode": 67}
+{
+ "result": {}
+}
+=== Input.dispatchKeyEvent {"type": "keyUp", "key": "c", "code": "KeyC", "windowsVirtualKeyCode": 67}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression": "var s = said.join(' '); said = []; s"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "keydown:a=c keypress:=undefined keyup:=undefined"
+  }
+ }
+}
+=== Runtime.evaluate {"expression": "box.focus(); go = () => k.focus(); said = []; 0"}
+{
+ "result": {
+  "result": {
+   "description": "0",
+   "type": "number",
+   "value": 0
+  }
+ }
+}
+=== Input.dispatchKeyEvent {"type": "keyDown", "key": "Enter", "code": "Enter", "text": "\r", "windowsVirtualKeyCode": 13}
+{
+ "result": {}
+}
+=== Runtime.evaluate {"expression": "var s = said.join(' '); said = []; s"}
+{
+ "result": {
+  "result": {
+   "type": "string",
+   "value": "keydown:box=box keypress:k=k click:k=k"
+  }
+ }
+}

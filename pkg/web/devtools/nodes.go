@@ -42,10 +42,11 @@ type Nodes struct {
 	editing bool
 	moved   *dom.Node // by the step that was just done: it is that one that is told to have moved
 
-	inserts       bool     // childNodeInserted is being written
-	waits, inside bool     // Follow is to run, or runs
-	filled        []*bound // slots that have other nodes in them since this Follow
-	restyled      []int    // whose style attributes have changed in this Follow
+	inserts       bool               // childNodeInserted is being written
+	waits, inside bool               // Follow is to run, or runs
+	leaving       map[*dom.Node]bool // is about to be taken away, as the client has been told
+	filled        []*bound           // slots that have other nodes in them since this Follow
+	restyled      []int              // whose style attributes have changed in this Follow
 
 	painted struct { // paintedIn of a page, as long as its styles are the same
 		p  *content.Page
@@ -59,6 +60,8 @@ type Nodes struct {
 	// OnAttributes are told of an element that the client knows whose attributes have
 	// changed: CSS tells of its style attribute then.
 	OnAttributes []func(*dom.Node)
+	// OnRan are called when a script that the client had run has ended, before it hears so.
+	OnRan []func()
 }
 
 // adopted are the styleSheetIds of the sheets that scripts gave to root.
@@ -708,3 +711,20 @@ func PseudoOf(n *dom.Node) (of *dom.Node, tag string) {
 
 // whole is the depth of an entire tree.
 const whole = math.MaxInt
+
+// seenAt is the element or the pseudo-element at a point of the document of p, also one that
+// lets the mouse through if through is set.
+func (t *Nodes) seenAt(p *content.Page, x, y float64, through bool) *dom.Node {
+	n, part := p.SeenAt(x, y, through)
+	if part != "" {
+		for _, s := range t.pseudos(n) {
+			if s.Tag == part {
+				return s
+			}
+		}
+	}
+	for n != nil && n.Type == dom.TypeText {
+		n = n.Up()
+	}
+	return n
+}

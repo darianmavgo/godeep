@@ -1,0 +1,202 @@
+== meanwhile
+--- document.querySelector('#b').remove(): li#c
+<div id="work" class="one two"><p id="a" title="The title" data-x="1">First <b>bold</b> text</p><!-- a comment --><ul id="l"><li id="c">Two</li><li id="d">Three</li></ul><img id="i" alt="none"><span id="s">short</span></div>
+- <!DOCTYPE html>
+- <html lang=​"en">​view-source
+- <head>​…​</head>​
+- <body>​
+  - <div id=​"work" class=​"one two">​
+    - <p id=​"a" title=​"The title" data-x=​"1">​…​</p>​
+    - <!-- a comment -->
+    - <ul id=​"l">​
+      > <li id=​"c">​…​</li>​
+      - <li id=​"d">​…​</li>​
+      - </ul>​
+    - <img id=​"i" alt=​"none">​
+    - <span id=​"s">​short​</span>​
+    - </div>​
+  - <div id=​"host">​…​</div>​
+  - <svg id=​"v" width=​"20" height=​"20">​…​</svg>​
+  - <p id=​"long">​…​</p>​
+  - <script>​…​</script>​
+  - </body>​
+- </html>​
+--- document.querySelector('#c').className = 'k': li#c
+<div id="work" class="one two"><p id="a" title="The title" data-x="1">First <b>bold</b> text</p><!-- a comment --><ul id="l"><li id="c" class="k">Two</li><li id="d">Three</li></ul><img id="i" alt="none"><span id="s">short</span></div>
+- <!DOCTYPE html>
+- <html lang=​"en">​view-source
+- <head>​…​</head>​
+- <body>​
+  - <div id=​"work" class=​"one two">​
+    - <p id=​"a" title=​"The title" data-x=​"1">​…​</p>​
+    - <!-- a comment -->
+    - <ul id=​"l">​
+      > <li id=​"c" class=​"k">​…​</li>​
+      - <li id=​"d">​…​</li>​
+      - </ul>​
+    - <img id=​"i" alt=​"none">​
+    - <span id=​"s">​short​</span>​
+    - </div>​
+  - <div id=​"host">​…​</div>​
+  - <svg id=​"v" width=​"20" height=​"20">​…​</svg>​
+  - <p id=​"long">​…​</p>​
+  - <script>​…​</script>​
+  - </body>​
+- </html>​
+--- document.querySelector('#c').remove(): li#d
+<div id="work" class="one two"><p id="a" title="The title" data-x="1">First <b>bold</b> text</p><!-- a comment --><ul id="l"><li id="d">Three</li></ul><img id="i" alt="none"><span id="s">short</span></div>
+- <!DOCTYPE html>
+- <html lang=​"en">​view-source
+- <head>​…​</head>​
+- <body>​
+  - <div id=​"work" class=​"one two">​
+    - <p id=​"a" title=​"The title" data-x=​"1">​…​</p>​
+    - <!-- a comment -->
+    - <ul id=​"l">​
+      > <li id=​"d">​…​</li>​
+      - </ul>​
+    - <img id=​"i" alt=​"none">​
+    - <span id=​"s">​short​</span>​
+    - </div>​
+  - <div id=​"host">​…​</div>​
+  - <svg id=​"v" width=​"20" height=​"20">​…​</svg>​
+  - <p id=​"long">​…​</p>​
+  - <script>​…​</script>​
+  - </body>​
+- </html>​
+--- document.querySelector('#l').append(document.querySelector('#a')): li#d
+<div id="work" class="one two"><!-- a comment --><ul id="l"><li id="d">Three</li><p id="a" title="The title" data-x="1">First <b>bold</b> text</p></ul><img id="i" alt="none"><span id="s">short</span></div>
+- <!DOCTYPE html>
+- <html lang=​"en">​view-source
+- <head>​…​</head>​
+- <body>​
+  - <div id=​"work" class=​"one two">​
+    - <!-- a comment -->
+    - <ul id=​"l">​
+      > <li id=​"d">​…​</li>​
+      - <p id=​"a" title=​"The title" data-x=​"1">​…​</p>​
+      - </ul>​
+    - <img id=​"i" alt=​"none">​
+    - <span id=​"s">​short​</span>​
+    - </div>​
+  - <div id=​"host">​…​</div>​
+  - <svg id=​"v" width=​"20" height=​"20">​…​</svg>​
+  - <p id=​"long">​…​</p>​
+  - <script>​…​</script>​
+  - </body>​
+- </html>​
+--- document.querySelector('#d').firstChild.data = 'Other': li#d
+<div id="work" class="one two"><!-- a comment --><ul id="l"><li id="d">Other</li><p id="a" title="The title" data-x="1">First <b>bold</b> text</p></ul><img id="i" alt="none"><span id="s">short</span></div>
+- <!DOCTYPE html>
+- <html lang=​"en">​view-source
+- <head>​…​</head>​
+- <body>​
+  - <div id=​"work" class=​"one two">​
+    - <!-- a comment -->
+    - <ul id=​"l">​
+      > <li id=​"d">​…​</li>​
+      - <p id=​"a" title=​"The title" data-x=​"1">​…​</p>​
+      - </ul>​
+    - <img id=​"i" alt=​"none">​
+    - <span id=​"s">​short​</span>​
+    - </div>​
+  - <div id=​"host">​…​</div>​
+  - <svg id=​"v" width=​"20" height=​"20">​…​</svg>​
+  - <p id=​"long">​…​</p>​
+  - <script>​…​</script>​
+  - </body>​
+- </html>​
+--- document.querySelector('#s').innerHTML = '<u>1</u><u>2</u>': li#d
+<div id="work" class="one two"><!-- a comment --><ul id="l"><li id="d">Other</li><p id="a" title="The title" data-x="1">First <b>bold</b> text</p></ul><img id="i" alt="none"><span id="s"><u>1</u><u>2</u></span></div>
+- <!DOCTYPE html>
+- <html lang=​"en">​view-source
+- <head>​…​</head>​
+- <body>​
+  - <div id=​"work" class=​"one two">​
+    - <!-- a comment -->
+    - <ul id=​"l">​
+      > <li id=​"d">​…​</li>​
+      - <p id=​"a" title=​"The title" data-x=​"1">​…​</p>​
+      - </ul>​
+    - <img id=​"i" alt=​"none">​
+    - <span id=​"s">​…​</span>​
+    - </div>​
+  - <div id=​"host">​…​</div>​
+  - <svg id=​"v" width=​"20" height=​"20">​…​</svg>​
+  - <p id=​"long">​…​</p>​
+  - <script>​…​</script>​
+  - </body>​
+- </html>​
+--- document.querySelector('#l').replaceChildren(): ul#l
+<div id="work" class="one two"><!-- a comment --><ul id="l"></ul><img id="i" alt="none"><span id="s"><u>1</u><u>2</u></span></div>
+- <!DOCTYPE html>
+- <html lang=​"en">​view-source
+- <head>​…​</head>​
+- <body>​
+  - <div id=​"work" class=​"one two">​
+    - <!-- a comment -->
+    > <ul id=​"l">​</ul>​
+    - <img id=​"i" alt=​"none">​
+    - <span id=​"s">​…​</span>​
+    - </div>​
+  - <div id=​"host">​…​</div>​
+  - <svg id=​"v" width=​"20" height=​"20">​…​</svg>​
+  - <p id=​"long">​…​</p>​
+  - <script>​…​</script>​
+  - </body>​
+- </html>​
+--- document.querySelector('#work').innerHTML = '<p id=z>All new</p>': div#work
+<div id="work" class="one two"><p id="z">All new</p></div>
+- <!DOCTYPE html>
+- <html lang=​"en">​view-source
+- <head>​…​</head>​
+- <body>​
+  > <div id=​"work" class=​"one two">​…​</div>​
+  - <div id=​"host">​…​</div>​
+  - <svg id=​"v" width=​"20" height=​"20">​…​</svg>​
+  - <p id=​"long">​…​</p>​
+  - <script>​…​</script>​
+  - </body>​
+- </html>​
+--- document.querySelector('#work').remove(): div#host
+<body>
+<div id="host"></div><svg id="v" width="20" height="20"><circle id="o" r="8" cx="10" cy="10"></circle></svg><p id="long">Long text that goes on. Long text that goes on. Long text that goes on. Long text that goes on. Long text that goes on.</p>
+<script>document.querySelector("#host").attachShadow({mode: "open"}).innerHTML = "<i id=in>inside</i><slot></slot>";
+var bench = () => 0, clicks = 0; document.querySelector("#b").addEventListener("click", function clicked() { clicks++; });</script></body>
+- <!DOCTYPE html>
+- <html lang=​"en">​view-source
+- <head>​…​</head>​
+- <body>​
+  > <div id=​"host">​…​</div>​
+  - <svg id=​"v" width=​"20" height=​"20">​…​</svg>​
+  - <p id=​"long">​…​</p>​
+  - <script>​…​</script>​
+  - </body>​
+- </html>​
+== many
+rows 0
+Show all nodes (120 more)
+li#m600 rows 0
+rows 0 li#m600
+rows 0
+== breakpoints
+attribute-modified on #b document.querySelector('#b').title = 'x': DOM {"type":"attribute-modified","target":""} 0
+  Paused on attribute modifications / li#b
+  0 marks, attribute-modified true li#b
+attribute-modified on #b document.querySelector('#c').title = 'x': not paused
+  0 marks, attribute-modified true li#b
+subtree-modified on #l document.querySelector('#d').append('more'): DOM {"type":"subtree-modified","insertion":true,"target":"li#d in ul#l"} 0
+  Paused on subtree modifications / ul#lDescendant li#d added
+  1 marks, attribute-modified true li#b, subtree-modified true ul#l
+subtree-modified on #l document.querySelector('#c').remove(): DOM {"type":"subtree-modified","insertion":false,"target":"unknown"} 0
+  Paused on subtree modifications / ul#l
+  1 marks, attribute-modified true li#b, subtree-modified true ul#l
+  again DOM {"type":"subtree-modified","insertion":false,"target":"unknown"} 0:48 Paused on subtree modifications / ul#l
+node-removed on #a document.querySelector('#a').remove(): DOM {"type":"node-removed","target":""} 0
+  
+  1 marks, attribute-modified true li#b, subtree-modified true ul#l
+attribute-modified li#b, subtree-modified ul#l
+subtree-modified on #work document.querySelector('#s').textContent = 'n': DOM {"type":"subtree-modified","insertion":false,"target":"unknown"} 0
+  Paused on subtree modifications / div#work.one.two
+  1 marks, subtree-modified true div#work
+  again DOM {"type":"subtree-modified","insertion":true,"target":"span#s in div#work"} 0:60 Paused on subtree modifications / div#work.one.twoDescendant span#s added
