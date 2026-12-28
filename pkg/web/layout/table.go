@@ -873,25 +873,49 @@ func (e *engine) layoutTable(b *Box, t *table, contentX, contentY, contentW, spe
 	return top + gridH + bottom
 }
 
-// layoutCell lays out a cell as wide as its columns are.
-func (e *engine) layoutCell(c *tableCell, merged bool, x, y, w float64) *Box {
-	st := *c.st
+// cellKey says which cells are laid out with the same style: most of a table.
+type cellKey struct {
+	of     *css.Style
+	merged bool
+	border [4]float64
+}
+
+// style is that of a cell whose table says how wide it is.
+func (k cellKey) style() *css.Style {
+	st := *k.of
 	auto := css.Length{Unit: css.UnitAuto}
 	st.MinWidth, st.MaxWidth = auto, auto
 	st.Margin = [4]css.Length{}
-	if merged {
-		st.BorderWidth = c.border
+	if k.merged {
+		st.BorderWidth = k.border
 	}
 	if st.Height.Unit == css.UnitPercent {
 		st.Height = auto
 	}
 	st.Width = auto
+	return &st
+}
+
+// layoutCell lays out a cell as wide as its columns are.
+func (e *engine) layoutCell(c *tableCell, merged bool, x, y, w float64) *Box {
+	key := cellKey{of: c.st, merged: merged}
+	if merged {
+		key.border = c.border
+	}
+	st := e.cellStyles[key]
+	if st == nil {
+		st = key.style()
+		if e.cellStyles == nil {
+			e.cellStyles = map[cellKey]*css.Style{}
+		}
+		e.cellStyles[key] = st
+	}
 	own, had := e.styles[c.node]
 	was := c.node.Made
 	if had {
-		e.styles[c.node] = &st
+		e.styles[c.node] = st
 	} else {
-		c.node.Made = &made{style: &st}
+		c.node.Made = &made{style: st}
 	}
 	e.item = c.node
 	box := e.layoutBlock(c.node, x, y, w, -1)
@@ -901,7 +925,7 @@ func (e *engine) layoutCell(c *tableCell, merged bool, x, y, w float64) *Box {
 		c.node.Made = was
 	}
 	if box != nil {
-		if box.Style == &st {
+		if box.Style == st {
 			box.Style = c.st
 		}
 		box.open()
