@@ -49,6 +49,12 @@ p { font: 20px serif } #a { font-family: A } #b { font-family: B, serif } #c { f
 		t.Errorf("fonts %s, not %s", got, want)
 	}
 	o.do("CSS.setLocalFontsEnabled", `{"enabled":false}`)
+	o.do("Runtime.evaluate", `{"expression":"{ const s = document.querySelector('style'), t = s.textContent; s.textContent = ''; s.textContent = t }"}`)
+	if got, want := fonts(), "TimesNewRomanPSMT TimesNewRomanPSMT TimesNewRomanPSMT ArialMT"; got != want {
+		t.Errorf("without local fonts, once the sheet is another, %s, not %s", got, want)
+	}
+	o.do("CSS.setLocalFontsEnabled", `{"enabled":true}`)
+	o.do("CSS.setLocalFontsEnabled", `{"enabled":false}`)
 	o.do("Page.navigate", `{"url":"`+at+`/?2"}`)
 	o.settle(100 * time.Millisecond)
 	if got, want := fonts(), "TimesNewRomanPSMT TimesNewRomanPSMT TimesNewRomanPSMT ArialMT"; got != want {

@@ -547,9 +547,10 @@ type Page struct {
 		same bool // the person has put it back
 	}
 
-	written                               []*dom.Node // scripts that document.write has made meanwhile
-	byScript                              bool        // document.open made the document anew
+	written                               []*dom.Node        // scripts that document.write has made meanwhile
+	byScript                              bool               // document.open made the document anew
 	badSrcsets                            map[[2]string]bool // whose faults the console has
+	otherLocals                           bool               // the switch for local fonts was used since the font rules were declared
 	darkMode                              bool
 	darkModeSet                           bool
 	modules                               moduleFiles

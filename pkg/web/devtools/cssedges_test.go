@@ -119,3 +119,20 @@ func TestCSSQuirks(t *testing.T) {
 		}
 	}
 }
+
+// TestNoScriptsMedia: without JavaScript, by the tools, a page's (scripting: none) counts at once.
+func TestNoScriptsMedia(t *testing.T) {
+	c := newTalker(t, newTab(t, site(t, map[string]string{"/": `<style>@media (scripting: none) { p { color: rgb(0, 128, 0) } }</style><p>x`})+"/"))
+	c.must("DOM.enable", "{}")
+	c.must("CSS.enable", "{}")
+	c.ask("DOM.getDocument", "{}")
+	var r struct{ NodeID int }
+	_ = json.Unmarshal([]byte(c.ask("DOM.querySelector", `{"nodeId":1,"selector":"p"}`)), &r)
+	for _, off := range []bool{true, false} {
+		c.must("Emulation.setScriptExecutionDisabled", fmt.Sprintf(`{"value":%v}`, off))
+		got := c.ask("CSS.getComputedStyleForNode", fmt.Sprintf(`{"nodeId":%d}`, r.NodeID))
+		if strings.Contains(got, `{"name":"color","value":"rgb(0, 128, 0)"}`) != off {
+			t.Errorf("without scripts %v: %.300s", off, got)
+		}
+	}
+}

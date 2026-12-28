@@ -14,6 +14,7 @@ import (
 // a script.
 type sheet struct {
 	owner    *dom.Node // nil if a script made it
+	written  *dom.Node // what a style element has its text in
 	text     string    // as it came; stale once split
 	media    string    // of the owner
 	disabled bool
@@ -179,6 +180,10 @@ func (p *Page) checkSheets() {
 				p.changeStyle(n, t)
 				continue
 			}
+			if len(n.Children) > 0 && n.Children[0] != s.written { // put in again, as it was
+				s.written = n.Children[0]
+				p.sheets.dirty = p.sheets.dirty || p.otherLocals
+			}
 		}
 		if s.at != nil && s.at != n.Parent && s.implicit() { // it is for what is around it
 			p.sheetsChanged(s.at)
@@ -286,6 +291,15 @@ func (s *sheet) list() []string {
 	return s.rules
 }
 
+// fontsAgain has all font rules declared anew.
+func (p *Page) fontsAgain() {
+	if len(p.webFonts) > 0 {
+		p.webFonts, p.fonts = nil, skia.NewFonts()
+		p.addScriptFonts()
+	}
+	p.sheets.fonts = map[*css.Block]bool{}
+}
+
 // loadSheets gives the styler the rules of all stylesheets.
 func (p *Page) loadSheets() {
 	s := &p.sheets
@@ -303,16 +317,16 @@ func (p *Page) loadSheets() {
 		for _, sh := range s.made {
 			sh.forget()
 		}
-		if len(p.webFonts) > 0 {
-			p.webFonts, p.fonts = nil, skia.NewFonts() // declared again below
-			p.addScriptFonts()
-		}
-		s.fonts = map[*css.Block]bool{}
+		p.fontsAgain()
 		p.styler = css.NewStyler(css.NewRuleSet(nil))
 		p.styler.Shadow = p.shadowCSS
 		p.styler.Animate, p.styler.Moving = p.animated, p.hasMotion
 		p.styler.Measure(p.fontMetrics)
 		p.styler.Register(p.registered)
+	}
+	if p.otherLocals { // a rule of a sheet that changes finds other fonts now
+		p.otherLocals = false
+		p.fontsAgain()
 	}
 	blocks := []*css.Block{s.ua}
 	add := func(sh *sheet) {
