@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -70,6 +71,7 @@ type Property struct {
 
 // PropertiesOf is which properties are wanted.
 type PropertiesOf struct {
+	Most       int  // of the elements of an array, 0 for all
 	Own        bool // not those of prototypes
 	Accessors  bool // no others
 	NotIndexed bool
@@ -538,7 +540,13 @@ func (in *Inspector) Properties(ctx Ctx, v V, of PropertiesOf) ([]Property, erro
 		if ofPage(o) {
 			break
 		}
-		keys, err := ignition.OwnKeys(ctx, in.Isolate, at)
+		most := math.MaxInt
+		if of.NotIndexed {
+			most = 0
+		} else if own && of.Most > 0 {
+			most = of.Most
+		}
+		keys, err := ignition.FirstKeys(ctx, in.Isolate, at, most)
 		if err != nil {
 			return out, err
 		}

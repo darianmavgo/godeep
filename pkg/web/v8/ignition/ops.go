@@ -1306,7 +1306,11 @@ func Delete(ctx Ctx, h Host, v V, key string) (bool, error) {
 }
 
 // OwnKeys implements [[OwnPropertyKeys]]: indices, strings, then symbols.
-func OwnKeys(ctx Ctx, h Host, v V) ([]string, error) {
+func OwnKeys(ctx Ctx, h Host, v V) ([]string, error) { return FirstKeys(ctx, h, v, math.MaxInt) }
+
+// FirstKeys is OwnKeys with only the first most elements of an array or a typed array:
+// the names of all can take many times the memory that it has.
+func FirstKeys(ctx Ctx, h Host, v V, most int) ([]string, error) {
 	o := v.Object(h.Shapes())
 	var pre []string
 	if o.Exotic {
@@ -1317,6 +1321,9 @@ func OwnKeys(ctx Ctx, h Host, v V) ([]string, error) {
 		case o.ArrOwner != nil:
 			a := o.ArrOwner
 			for i := range a.Elements {
+				if len(pre) >= most {
+					break
+				}
 				if a.Elements[i].Kind() != value.KindHole {
 					pre = append(pre, strconv.Itoa(i))
 				}
@@ -1337,7 +1344,7 @@ func OwnKeys(ctx Ctx, h Host, v V) ([]string, error) {
 			}
 			return pre, nil
 		case o.TypedArrayData() != nil:
-			n = o.TypedArrayData().Len()
+			n = min(o.TypedArrayData().Len(), most)
 		case o.Boxed() != nil && o.Boxed().Kind() == value.KindString:
 			n = o.Boxed().StrLen()
 		default:

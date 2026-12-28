@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1631 capabilities of 179 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1632 capabilities of 179 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1658,6 +1658,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Console: failed pictures on pages without scripts | 2026-12-27 22:35 |  |  | On a page without scripts, document.images[i].complete is true for a picture that failed, as in Chromium; it was false, since the failure was noted only once scripts ran. Host test over a real HTTP server; not seen on Parallels or the Mac |
 | Console: failed synchronous requests | 2026-12-27 13:10 | n/a |  | A synchronous XMLHttpRequest that fails is told with the line and the call stack that wait for it, as in Chromium 162 (same page compared in both); others only with their address |
 | Console: getEventListeners() | 2026-12-27 13:52 | n/a |  | The console's getEventListeners(node) was missing: the listeners of a node, window or other target by type, as real Chromium 162 answers on the same page; TestListenersOf. Listeners of attributes nobody needed yet come first. Not seen on the Mac yet |
+| Console: large arrays | 2026-12-28 04:10 |  |  | A preview, and the properties without the indexed ones, list only as many elements as are shown: one preview of a 30 MB typed array allocated 31.7 GB, now under 20 MB. One of 400 MB ended Gomium. |
 | Console: names of prototypes | 2026-12-28 03:05 |  |  | Descriptions of 20 prototypes are the same as in Chromium 162, asked by Runtime.evaluate in both; arrays of another frame have their [[Prototype]] line. |
 | Console: preview while typing (throwOnSideEffect) | 2026-12-27 22:18 | n/a |  | Host methods made by object literals, static methods and mixins count by their interface, and constructors of the host such as Worker as a change; Chromium's 29 side-effect and exception tests: 27 print the same |
 | Console: promises of a page that is left | 2026-12-27 19:32 |  |  | Runtime.evaluate, callFunctionOn and awaitPromise answer 'Inspected target navigated or closed' when the page goes, as in Chromium; before, they waited for good. Tested with TestLeftPromise. Commands sent during a navigation still run in the page before |
