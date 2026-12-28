@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1658 capabilities of 179 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1659 capabilities of 179 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -2041,6 +2041,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | element offsets and scroll sizes | 2026-12-23 07:23 |  |  | offsetParent, offsetLeft and Top, client and scroll sizes give Chrome's numbers, so YouTube's "more" is in its place; scroll bars take no room. Compared with Chrome on Windows; not run on the Mac yet |
 | element.style in quirks mode documents | 2026-12-24 23:01 | n/a |  | el.style.width = "100" is 100px and color = "ff0000" a color in documents without a doctype, as in Blink, with css.QuirkyValue. Not run natively |
 | elements as window properties | 2026-12-23 01:29 |  | 2026-12-23 01:39 | An element's id, and the name of a form, image, frame, embed or object, is a global and a window property, as in Chrome. Own globals and assignments win. On the M1 Pro with bb67ff82 a page draws on a canvas through its id and finds a form by its name |
+| elements put into parts outside the page | 2026-12-28 05:48 |  |  | Insertions of custom elements, styles and inputs into parts that are in no document take the short way in Go: 1.1 instead of 4.5 microseconds each. 40,000 random changes end the same both ways |
 | event classes as Chromium 162 | 2026-12-24 13:31 |  |  | All 111 kinds of events have Chromium's fields, values and old init functions (TestEventsAsChromium; 51 differed). A mouse event of a script works out pageX, offsetX and layerX itself, a pen's lean and angles go together, el.click() makes a PointerEvent, touches are a TouchList. The browser's own key events keep keyCode; a script's have only what it says. Not run on Parallels or the Mac yet; an animation's events don't name the animation |
 | event handlers in attributes and properties | 2026-12-25 00:38 |  |  | Compiled at the first need, keep or lose their place as Chromium 162, null in documents without a window, only the window's ErrorEvent is cancelled by true, unscopable names. 329 of 352 of Chromium's html/webappapis/scripting before the last two fixes; left: promise-job-incumbent, listeners of two frames, opaque origins |
 | event timing | 2026-12-24 12:17 | n/a |  | PerformanceObserver tells of event and first-input entries with interaction ids, performance.eventCounts and interactionCount count, as Chromium 162; TestEventTiming. Left: layout-shift, long-animation-frame, soft-navigation, interaction-contentful-paint; composition events have no interaction |
