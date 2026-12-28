@@ -1524,7 +1524,7 @@ func (iso *Isolate) installIntl() {
 		return iso.newDateFormat(ctx, arg(a, 0), arg(a, 1), "any", "date")
 	})
 	when := func(ctx Ctx, v V) (float64, error) {
-		t := float64(time.Now().UnixMilli())
+		t := iso.nowMS()
 		if v.Kind() != kindUndef {
 			var err error
 			if t, err = ignition.ToNumber(ctx, iso, v); err != nil {

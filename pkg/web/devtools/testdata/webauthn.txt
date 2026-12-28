@@ -1,0 +1,594 @@
+
+== "protocol":"u2f","transport":"usb"
+make {}
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","signCount":1}}}
+   {"flags":"1000001","count":0,"said":"","results":{},"attachment":"cross-platform","transports":["usb"],"user":"","prf":""}
+ask { allowCredentials: of(last.id) }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","signCount":2}}}
+   {"flags":"1","count":2,"said":"","results":{},"attachment":"cross-platform","transports":"","user":"","prf":""}
+make { authenticatorSelection: { residentKey: "required" } }
+   NotAllowedError: The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.
+make { authenticatorSelection: { residentKey: "preferred", userVerification: "discouraged" }, extensions: { credProps: true } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","signCount":1}}}
+   {"flags":"1000001","count":0,"said":"","results":{"credProps":{"rk":false}},"attachment":"cross-platform","transports":["usb"],"user":"","prf":""}
+ask { userVerification: "discouraged" }
+   NotAllowedError: The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.
+make { authenticatorSelection: { residentKey: "required", userVerification: "required" }, extensions: { credBlob: bytes(9), minPinLength: true, largeBlob: { support: "preferred" }, credentialProtectionPolicy: "userVerificationRequired", enforceCredentialProtectionPolicy: true } }
+   NotAllowedError: The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.
+make { extensions: { credBlob: bytes(33), credentialProtectionPolicy: "userVerificationOptionalWithCredentialIDList" } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","signCount":1}}}
+   {"flags":"1000001","count":0,"said":"","results":{"credBlob":false},"attachment":"cross-platform","transports":["usb"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), userVerification: "discouraged", extensions: { getCredBlob: true } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","signCount":2}}}
+   {"flags":"1","count":2,"said":"","results":{"getCredBlob":"bytes 0"},"attachment":"cross-platform","transports":"","user":"","prf":""}
+make { extensions: { credentialProtectionPolicy: "userVerificationOptional" } }
+   NotSupportedError: Requested protection policy is inconsistent or incongruent with other requested parameters.
+make { extensions: { enforceCredentialProtectionPolicy: true } }
+   NotSupportedError: Requested protection policy is inconsistent or incongruent with other requested parameters.
+make { extensions: { credentialProtectionPolicy: "userVerificationRequired" } }
+   NotSupportedError: Requested protection policy is inconsistent or incongruent with other requested parameters.
+make { extensions: { prf: {}, hmacCreateSecret: true } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","signCount":1}}}
+   {"flags":"1000001","count":0,"said":"","results":{"hmacCreateSecret":false,"prf":{"enabled":false}},"attachment":"cross-platform","transports":["usb"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), extensions: { prf: { eval: { first: bytes(3) } } } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","signCount":2}}}
+   {"flags":"1","count":2,"said":"","results":{"prf":{}},"attachment":"cross-platform","transports":"","user":"","prf":""}
+make { extensions: { prf: { eval: { first: bytes(3) } } } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","signCount":1}}}
+   {"flags":"1000001","count":0,"said":"","results":{"prf":{"enabled":false}},"attachment":"cross-platform","transports":["usb"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), extensions: { prf: { eval: { first: bytes(3), second: bytes(4) } } } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","signCount":2}}}
+   {"flags":"1","count":2,"said":"","results":{"prf":{}},"attachment":"cross-platform","transports":"","user":"","prf":""}
+make { extensions: { prf: { eval: { first: bytes(3), second: bytes(4) } } } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","signCount":1}}}
+   {"flags":"1000001","count":0,"said":"","results":{"prf":{"enabled":false}},"attachment":"cross-platform","transports":["usb"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), userVerification: "discouraged", extensions: { prf: { eval: { first: bytes(3) } } } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","signCount":2}}}
+   {"flags":"1","count":2,"said":"","results":{"prf":{}},"attachment":"cross-platform","transports":"","user":"","prf":""}
+make { extensions: { cmtgKeys: true } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","signCount":1}}}
+   {"flags":"1000001","count":0,"said":"","results":{},"attachment":"cross-platform","transports":["usb"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), extensions: { cmtgKeys: true } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","signCount":2}}}
+   {"flags":"1","count":2,"said":"","results":{},"attachment":"cross-platform","transports":"","user":"","prf":""}
+
+== "protocol":"ctap2","transport":"usb"
+make {}
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000001","count":1,"said":"","results":{},"attachment":"cross-platform","transports":["usb"],"user":"","prf":""}
+ask { allowCredentials: of(last.id) }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1","count":2,"said":"","results":{},"attachment":"cross-platform","transports":"","user":"","prf":""}
+make { authenticatorSelection: { residentKey: "required" } }
+   NotAllowedError: The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.
+make { authenticatorSelection: { residentKey: "preferred", userVerification: "discouraged" }, extensions: { credProps: true } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000001","count":1,"said":"","results":{"credProps":{"rk":false}},"attachment":"cross-platform","transports":["usb"],"user":"","prf":""}
+ask { userVerification: "discouraged" }
+   NotAllowedError: The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.
+make { authenticatorSelection: { residentKey: "required", userVerification: "required" }, extensions: { credBlob: bytes(9), minPinLength: true, largeBlob: { support: "preferred" }, credentialProtectionPolicy: "userVerificationRequired", enforceCredentialProtectionPolicy: true } }
+   NotAllowedError: The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.
+make { extensions: { credBlob: bytes(33), credentialProtectionPolicy: "userVerificationOptionalWithCredentialIDList" } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000001","count":1,"said":"","results":{"credBlob":false},"attachment":"cross-platform","transports":["usb"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), userVerification: "discouraged", extensions: { getCredBlob: true } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1","count":2,"said":"","results":{"getCredBlob":"bytes 0"},"attachment":"cross-platform","transports":"","user":"","prf":""}
+make { extensions: { credentialProtectionPolicy: "userVerificationOptional" } }
+   NotSupportedError: Requested protection policy is inconsistent or incongruent with other requested parameters.
+make { extensions: { enforceCredentialProtectionPolicy: true } }
+   NotSupportedError: Requested protection policy is inconsistent or incongruent with other requested parameters.
+make { extensions: { credentialProtectionPolicy: "userVerificationRequired" } }
+   NotSupportedError: Requested protection policy is inconsistent or incongruent with other requested parameters.
+make { extensions: { prf: {}, hmacCreateSecret: true } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000001","count":1,"said":"","results":{"hmacCreateSecret":false,"prf":{"enabled":false}},"attachment":"cross-platform","transports":["usb"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), extensions: { prf: { eval: { first: bytes(3) } } } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1","count":2,"said":"","results":{"prf":{}},"attachment":"cross-platform","transports":"","user":"","prf":""}
+make { extensions: { prf: { eval: { first: bytes(3) } } } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000001","count":1,"said":"","results":{"prf":{"enabled":false}},"attachment":"cross-platform","transports":["usb"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), extensions: { prf: { eval: { first: bytes(3), second: bytes(4) } } } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1","count":2,"said":"","results":{"prf":{}},"attachment":"cross-platform","transports":"","user":"","prf":""}
+make { extensions: { prf: { eval: { first: bytes(3), second: bytes(4) } } } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000001","count":1,"said":"","results":{"prf":{"enabled":false}},"attachment":"cross-platform","transports":["usb"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), userVerification: "discouraged", extensions: { prf: { eval: { first: bytes(3) } } } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1","count":2,"said":"","results":{"prf":{}},"attachment":"cross-platform","transports":"","user":"","prf":""}
+make { extensions: { cmtgKeys: true } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000001","count":1,"said":"","results":{},"attachment":"cross-platform","transports":["usb"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), extensions: { cmtgKeys: true } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1","count":2,"said":"","results":{},"attachment":"cross-platform","transports":"","user":"","prf":""}
+
+== "protocol":"ctap2","transport":"internal","hasResidentKey":true
+make {}
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000001","count":1,"said":"","results":{},"attachment":"platform","transports":["internal"],"user":"","prf":""}
+ask { allowCredentials: of(last.id) }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1","count":2,"said":"","results":{},"attachment":"platform","transports":"","user":"","prf":""}
+make { authenticatorSelection: { residentKey: "required" } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":true,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000001","count":1,"said":"","results":{},"attachment":"platform","transports":["internal"],"user":"","prf":""}
+ask {}
+   NotAllowedError: The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.
+make { authenticatorSelection: { residentKey: "preferred", userVerification: "discouraged" }, extensions: { credProps: true } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":true,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000001","count":1,"said":"","results":{"credProps":{"rk":true}},"attachment":"platform","transports":["internal"],"user":"","prf":""}
+ask { userVerification: "discouraged" }
+   NotAllowedError: The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.
+make { authenticatorSelection: { residentKey: "required", userVerification: "required" }, extensions: { credBlob: bytes(9), minPinLength: true, largeBlob: { support: "preferred" }, credentialProtectionPolicy: "userVerificationRequired", enforceCredentialProtectionPolicy: true } }
+   NotAllowedError: The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.
+make { extensions: { credBlob: bytes(33), credentialProtectionPolicy: "userVerificationOptionalWithCredentialIDList" } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000001","count":1,"said":"","results":{"credBlob":false},"attachment":"platform","transports":["internal"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), userVerification: "discouraged", extensions: { getCredBlob: true } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1","count":2,"said":"","results":{"getCredBlob":"bytes 0"},"attachment":"platform","transports":"","user":"","prf":""}
+make { extensions: { credentialProtectionPolicy: "userVerificationOptional" } }
+   NotSupportedError: Requested protection policy is inconsistent or incongruent with other requested parameters.
+make { extensions: { enforceCredentialProtectionPolicy: true } }
+   NotSupportedError: Requested protection policy is inconsistent or incongruent with other requested parameters.
+make { extensions: { credentialProtectionPolicy: "userVerificationRequired" } }
+   NotSupportedError: Requested protection policy is inconsistent or incongruent with other requested parameters.
+make { extensions: { prf: {}, hmacCreateSecret: true } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000001","count":1,"said":"","results":{"hmacCreateSecret":false,"prf":{"enabled":false}},"attachment":"platform","transports":["internal"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), extensions: { prf: { eval: { first: bytes(3) } } } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1","count":2,"said":"","results":{"prf":{}},"attachment":"platform","transports":"","user":"","prf":""}
+make { extensions: { prf: { eval: { first: bytes(3) } } } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000001","count":1,"said":"","results":{"prf":{"enabled":false}},"attachment":"platform","transports":["internal"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), extensions: { prf: { eval: { first: bytes(3), second: bytes(4) } } } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1","count":2,"said":"","results":{"prf":{}},"attachment":"platform","transports":"","user":"","prf":""}
+make { extensions: { prf: { eval: { first: bytes(3), second: bytes(4) } } } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000001","count":1,"said":"","results":{"prf":{"enabled":false}},"attachment":"platform","transports":["internal"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), userVerification: "discouraged", extensions: { prf: { eval: { first: bytes(3) } } } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1","count":2,"said":"","results":{"prf":{}},"attachment":"platform","transports":"","user":"","prf":""}
+make { extensions: { cmtgKeys: true } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000001","count":1,"said":"","results":{},"attachment":"platform","transports":["internal"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), extensions: { cmtgKeys: true } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1","count":2,"said":"","results":{},"attachment":"platform","transports":"","user":"","prf":""}
+
+== "protocol":"ctap2","ctap2Version":"ctap2_1","transport":"internal","hasCredBlob":true,"hasMinPinLength":true,"hasResidentKey":true,"hasUserVerification":true,"isUserVerified":true
+make {}
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000101","count":1,"said":"","results":{},"attachment":"platform","transports":["internal"],"user":"","prf":""}
+ask { allowCredentials: of(last.id) }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"101","count":2,"said":"","results":{},"attachment":"platform","transports":"","user":"","prf":""}
+make { authenticatorSelection: { residentKey: "required" } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":true,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"11000101","count":1,"said":["credProtect",3],"results":{},"attachment":"platform","transports":["internal"],"user":"","prf":""}
+ask {}
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":true,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"101","count":2,"said":"","results":{},"attachment":"platform","transports":"","user":5,"prf":""}
+make { authenticatorSelection: { residentKey: "preferred", userVerification: "discouraged" }, extensions: { credProps: true } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":true,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000101","count":1,"said":"","results":{"credProps":{"rk":true}},"attachment":"platform","transports":["internal"],"user":"","prf":""}
+ask { userVerification: "discouraged" }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":true,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1","count":2,"said":"","results":{},"attachment":"platform","transports":"","user":5,"prf":""}
+make { authenticatorSelection: { residentKey: "required", userVerification: "required" }, extensions: { credBlob: bytes(9), minPinLength: true, largeBlob: { support: "preferred" }, credentialProtectionPolicy: "userVerificationRequired", enforceCredentialProtectionPolicy: true } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":true,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"11000101","count":1,"said":["credBlob",true,"credProtect",3,"minPinLength",4],"results":{"credBlob":true,"largeBlob":{"supported":false}},"attachment":"platform","transports":["internal"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), extensions: { getCredBlob: true, largeBlob: { read: true } } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":true,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"10000101","count":2,"said":["credBlob","bytes 9"],"results":{"getCredBlob":"bytes 9","largeBlob":{}},"attachment":"platform","transports":"","user":5,"prf":""}
+make { extensions: { credBlob: bytes(33), credentialProtectionPolicy: "userVerificationOptionalWithCredentialIDList" } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"11000101","count":1,"said":["credProtect",2],"results":{"credBlob":false},"attachment":"platform","transports":["internal"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), userVerification: "discouraged", extensions: { getCredBlob: true } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"10000001","count":2,"said":["credBlob","bytes 0"],"results":{"getCredBlob":"bytes 0"},"attachment":"platform","transports":"","user":"","prf":""}
+make { extensions: { credentialProtectionPolicy: "userVerificationOptional" } }
+   NotSupportedError: Requested protection policy is inconsistent or incongruent with other requested parameters.
+make { extensions: { enforceCredentialProtectionPolicy: true } }
+   NotSupportedError: Requested protection policy is inconsistent or incongruent with other requested parameters.
+make { extensions: { credentialProtectionPolicy: "userVerificationRequired" } }
+   NotSupportedError: Requested protection policy is inconsistent or incongruent with other requested parameters.
+make { extensions: { prf: {}, hmacCreateSecret: true } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000101","count":1,"said":"","results":{"hmacCreateSecret":false,"prf":{"enabled":false}},"attachment":"platform","transports":["internal"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), extensions: { prf: { eval: { first: bytes(3) } } } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"101","count":2,"said":"","results":{"prf":{}},"attachment":"platform","transports":"","user":"","prf":""}
+make { extensions: { prf: { eval: { first: bytes(3) } } } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000101","count":1,"said":"","results":{"prf":{"enabled":false}},"attachment":"platform","transports":["internal"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), extensions: { prf: { eval: { first: bytes(3), second: bytes(4) } } } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"101","count":2,"said":"","results":{"prf":{}},"attachment":"platform","transports":"","user":"","prf":""}
+make { extensions: { prf: { eval: { first: bytes(3), second: bytes(4) } } } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000101","count":1,"said":"","results":{"prf":{"enabled":false}},"attachment":"platform","transports":["internal"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), userVerification: "discouraged", extensions: { prf: { eval: { first: bytes(3) } } } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"101","count":2,"said":"","results":{"prf":{}},"attachment":"platform","transports":"","user":"","prf":""}
+make { extensions: { cmtgKeys: true } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000101","count":1,"said":"","results":{},"attachment":"platform","transports":["internal"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), extensions: { cmtgKeys: true } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"101","count":2,"said":"","results":{},"attachment":"platform","transports":"","user":"","prf":""}
+
+== "protocol":"ctap2","ctap2Version":"ctap2_1","transport":"usb","hasCredBlob":true,"hasHmacSecret":true,"hasLargeBlob":true,"hasResidentKey":true,"hasUserVerification":true,"isUserVerified":true
+make {}
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000101","count":1,"said":"","results":{},"attachment":"cross-platform","transports":["usb"],"user":"","prf":""}
+ask { allowCredentials: of(last.id) }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"101","count":2,"said":"","results":{},"attachment":"cross-platform","transports":"","user":"","prf":""}
+make { authenticatorSelection: { residentKey: "required" } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":true,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"11000101","count":1,"said":["credProtect",3],"results":{},"attachment":"cross-platform","transports":["usb"],"user":"","prf":""}
+ask {}
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":true,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"101","count":2,"said":"","results":{},"attachment":"cross-platform","transports":"","user":5,"prf":""}
+make { authenticatorSelection: { residentKey: "preferred", userVerification: "discouraged" }, extensions: { credProps: true } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":true,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000101","count":1,"said":"","results":{"credProps":{"rk":true}},"attachment":"cross-platform","transports":["usb"],"user":"","prf":""}
+ask { userVerification: "discouraged" }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":true,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"101","count":2,"said":"","results":{},"attachment":"cross-platform","transports":"","user":5,"prf":""}
+make { authenticatorSelection: { residentKey: "required", userVerification: "required" }, extensions: { credBlob: bytes(9), minPinLength: true, largeBlob: { support: "preferred" }, credentialProtectionPolicy: "userVerificationRequired", enforceCredentialProtectionPolicy: true } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":true,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"11000101","count":1,"said":["credBlob",true,"credProtect",3],"results":{"credBlob":true,"largeBlob":{"supported":true}},"attachment":"cross-platform","transports":["usb"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), extensions: { getCredBlob: true, largeBlob: { read: true } } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":true,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"10000101","count":2,"said":["credBlob","bytes 9"],"results":{"getCredBlob":"bytes 9","largeBlob":{}},"attachment":"cross-platform","transports":"","user":5,"prf":""}
+make { extensions: { credBlob: bytes(33), credentialProtectionPolicy: "userVerificationOptionalWithCredentialIDList" } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"11000101","count":1,"said":["credProtect",2],"results":{"credBlob":false},"attachment":"cross-platform","transports":["usb"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), userVerification: "discouraged", extensions: { getCredBlob: true } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"10000001","count":2,"said":["credBlob","bytes 0"],"results":{"getCredBlob":"bytes 0"},"attachment":"cross-platform","transports":"","user":"","prf":""}
+make { extensions: { credentialProtectionPolicy: "userVerificationOptional" } }
+   NotSupportedError: Requested protection policy is inconsistent or incongruent with other requested parameters.
+make { extensions: { enforceCredentialProtectionPolicy: true } }
+   NotSupportedError: Requested protection policy is inconsistent or incongruent with other requested parameters.
+make { extensions: { credentialProtectionPolicy: "userVerificationRequired" } }
+   NotSupportedError: Requested protection policy is inconsistent or incongruent with other requested parameters.
+make { extensions: { prf: {}, hmacCreateSecret: true } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"11000101","count":1,"said":["hmac-secret",true],"results":{"hmacCreateSecret":true,"prf":{"enabled":true}},"attachment":"cross-platform","transports":["usb"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), extensions: { prf: { eval: { first: bytes(3) } } } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"10000101","count":2,"said":["hmac-secret","bytes 32"],"results":{"prf":{"results":{"first":"bytes 32"}}},"attachment":"cross-platform","transports":"","user":"","prf":""}
+make { extensions: { prf: { eval: { first: bytes(3) } } } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"11000101","count":1,"said":["hmac-secret",true],"results":{"prf":{"enabled":true}},"attachment":"cross-platform","transports":["usb"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), extensions: { prf: { eval: { first: bytes(3), second: bytes(4) } } } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"10000101","count":2,"said":["hmac-secret","bytes 64"],"results":{"prf":{"results":{"first":"bytes 32","second":"bytes 32"}}},"attachment":"cross-platform","transports":"","user":"","prf":""}
+make { extensions: { prf: { eval: { first: bytes(3), second: bytes(4) } } } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"11000101","count":1,"said":["hmac-secret",true],"results":{"prf":{"enabled":true}},"attachment":"cross-platform","transports":["usb"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), userVerification: "discouraged", extensions: { prf: { eval: { first: bytes(3) } } } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"10000101","count":2,"said":["hmac-secret","bytes 32"],"results":{"prf":{"results":{"first":"bytes 32"}}},"attachment":"cross-platform","transports":"","user":"","prf":""}
+make { extensions: { cmtgKeys: true } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000101","count":1,"said":"","results":{},"attachment":"cross-platform","transports":["usb"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), extensions: { cmtgKeys: true } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"101","count":2,"said":"","results":{},"attachment":"cross-platform","transports":"","user":"","prf":""}
+
+== "protocol":"ctap2","ctap2Version":"ctap2_2","transport":"nfc","hasHmacSecretMc":true,"hasMinPinLength":true,"defaultBackupEligibility":true,"defaultBackupState":true,"hasResidentKey":true,"hasUserVerification":true,"isUserVerified":true
+make {}
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":true,"backupState":true,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1011101","count":1,"said":"","results":{},"attachment":"cross-platform","transports":["nfc"],"user":"","prf":""}
+ask { allowCredentials: of(last.id) }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":true,"backupState":true,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"11101","count":2,"said":"","results":{},"attachment":"cross-platform","transports":"","user":"","prf":""}
+make { authenticatorSelection: { residentKey: "required" } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":true,"backupState":true,"credentialId":"some","isResidentCredential":true,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1011101","count":1,"said":"","results":{},"attachment":"cross-platform","transports":["nfc"],"user":"","prf":""}
+ask {}
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":true,"backupState":true,"credentialId":"some","isResidentCredential":true,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"11101","count":2,"said":"","results":{},"attachment":"cross-platform","transports":"","user":5,"prf":""}
+make { authenticatorSelection: { residentKey: "preferred", userVerification: "discouraged" }, extensions: { credProps: true } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":true,"backupState":true,"credentialId":"some","isResidentCredential":true,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1011101","count":1,"said":"","results":{"credProps":{"rk":true}},"attachment":"cross-platform","transports":["nfc"],"user":"","prf":""}
+ask { userVerification: "discouraged" }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":true,"backupState":true,"credentialId":"some","isResidentCredential":true,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"11101","count":2,"said":"","results":{},"attachment":"cross-platform","transports":"","user":5,"prf":""}
+make { authenticatorSelection: { residentKey: "required", userVerification: "required" }, extensions: { credBlob: bytes(9), minPinLength: true, largeBlob: { support: "preferred" }, credentialProtectionPolicy: "userVerificationRequired", enforceCredentialProtectionPolicy: true } }
+   NotAllowedError: The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.
+make { extensions: { credBlob: bytes(33), credentialProtectionPolicy: "userVerificationOptionalWithCredentialIDList" } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":true,"backupState":true,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1011101","count":1,"said":"","results":{"credBlob":false},"attachment":"cross-platform","transports":["nfc"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), userVerification: "discouraged", extensions: { getCredBlob: true } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":true,"backupState":true,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"11001","count":2,"said":"","results":{"getCredBlob":"bytes 0"},"attachment":"cross-platform","transports":"","user":"","prf":""}
+make { extensions: { credentialProtectionPolicy: "userVerificationOptional" } }
+   NotSupportedError: Requested protection policy is inconsistent or incongruent with other requested parameters.
+make { extensions: { enforceCredentialProtectionPolicy: true } }
+   NotSupportedError: Requested protection policy is inconsistent or incongruent with other requested parameters.
+make { extensions: { credentialProtectionPolicy: "userVerificationRequired" } }
+   NotSupportedError: Requested protection policy is inconsistent or incongruent with other requested parameters.
+make { extensions: { prf: {}, hmacCreateSecret: true } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":true,"backupState":true,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"11011101","count":1,"said":["hmac-secret",true],"results":{"hmacCreateSecret":true,"prf":{"enabled":true}},"attachment":"cross-platform","transports":["nfc"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), extensions: { prf: { eval: { first: bytes(3) } } } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":true,"backupState":true,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"10011101","count":2,"said":["hmac-secret","bytes 32"],"results":{"prf":{"results":{"first":"bytes 32"}}},"attachment":"cross-platform","transports":"","user":"","prf":""}
+make { extensions: { prf: { eval: { first: bytes(3) } } } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":true,"backupState":true,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"11011101","count":1,"said":["hmac-secret",true,"hmac-secret-mc","bytes 32"],"results":{"prf":{"enabled":true,"results":{"first":"bytes 32"}}},"attachment":"cross-platform","transports":["nfc"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), extensions: { prf: { eval: { first: bytes(3), second: bytes(4) } } } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":true,"backupState":true,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"10011101","count":2,"said":["hmac-secret","bytes 64"],"results":{"prf":{"results":{"first":"bytes 32","second":"bytes 32"}}},"attachment":"cross-platform","transports":"","user":"","prf":true}
+make { extensions: { prf: { eval: { first: bytes(3), second: bytes(4) } } } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":true,"backupState":true,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"11011101","count":1,"said":["hmac-secret",true,"hmac-secret-mc","bytes 64"],"results":{"prf":{"enabled":true,"results":{"first":"bytes 32","second":"bytes 32"}}},"attachment":"cross-platform","transports":["nfc"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), userVerification: "discouraged", extensions: { prf: { eval: { first: bytes(3) } } } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":true,"backupState":true,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"10011101","count":2,"said":["hmac-secret","bytes 32"],"results":{"prf":{"results":{"first":"bytes 32"}}},"attachment":"cross-platform","transports":"","user":"","prf":true}
+make { extensions: { cmtgKeys: true } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":true,"backupState":true,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1011101","count":1,"said":"","results":{},"attachment":"cross-platform","transports":["nfc"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), extensions: { cmtgKeys: true } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":true,"backupState":true,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"11101","count":2,"said":"","results":{},"attachment":"cross-platform","transports":"","user":"","prf":""}
+
+== "protocol":"ctap2","transport":"hybrid","hasPrf":true,"hasResidentKey":true,"hasUserVerification":true,"isUserVerified":true
+make {}
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000101","count":1,"said":"","results":{},"attachment":"cross-platform","transports":["ble","hybrid"],"user":"","prf":""}
+ask { allowCredentials: of(last.id) }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"101","count":2,"said":"","results":{},"attachment":"cross-platform","transports":"","user":"","prf":""}
+make { authenticatorSelection: { residentKey: "required" } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":true,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000101","count":1,"said":"","results":{},"attachment":"cross-platform","transports":["ble","hybrid"],"user":"","prf":""}
+ask {}
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":true,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"101","count":2,"said":"","results":{},"attachment":"cross-platform","transports":"","user":5,"prf":""}
+make { authenticatorSelection: { residentKey: "preferred", userVerification: "discouraged" }, extensions: { credProps: true } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":true,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000101","count":1,"said":"","results":{"credProps":{"rk":true}},"attachment":"cross-platform","transports":["ble","hybrid"],"user":"","prf":""}
+ask { userVerification: "discouraged" }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":true,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"101","count":2,"said":"","results":{},"attachment":"cross-platform","transports":"","user":5,"prf":""}
+make { authenticatorSelection: { residentKey: "required", userVerification: "required" }, extensions: { credBlob: bytes(9), minPinLength: true, largeBlob: { support: "preferred" }, credentialProtectionPolicy: "userVerificationRequired", enforceCredentialProtectionPolicy: true } }
+   NotAllowedError: The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.
+make { extensions: { credBlob: bytes(33), credentialProtectionPolicy: "userVerificationOptionalWithCredentialIDList" } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000101","count":1,"said":"","results":{"credBlob":false},"attachment":"cross-platform","transports":["ble","hybrid"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), userVerification: "discouraged", extensions: { getCredBlob: true } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1","count":2,"said":"","results":{"getCredBlob":"bytes 0"},"attachment":"cross-platform","transports":"","user":"","prf":""}
+make { extensions: { credentialProtectionPolicy: "userVerificationOptional" } }
+   NotSupportedError: Requested protection policy is inconsistent or incongruent with other requested parameters.
+make { extensions: { enforceCredentialProtectionPolicy: true } }
+   NotSupportedError: Requested protection policy is inconsistent or incongruent with other requested parameters.
+make { extensions: { credentialProtectionPolicy: "userVerificationRequired" } }
+   NotSupportedError: Requested protection policy is inconsistent or incongruent with other requested parameters.
+make { extensions: { prf: {}, hmacCreateSecret: true } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000101","count":1,"said":"","results":{"hmacCreateSecret":true,"prf":{"enabled":true}},"attachment":"cross-platform","transports":["ble","hybrid"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), extensions: { prf: { eval: { first: bytes(3) } } } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"101","count":2,"said":"","results":{"prf":{"results":{"first":"bytes 32"}}},"attachment":"cross-platform","transports":"","user":"","prf":""}
+make { extensions: { prf: { eval: { first: bytes(3) } } } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000101","count":1,"said":"","results":{"prf":{"enabled":true,"results":{"first":"bytes 32"}}},"attachment":"cross-platform","transports":["ble","hybrid"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), extensions: { prf: { eval: { first: bytes(3), second: bytes(4) } } } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"101","count":2,"said":"","results":{"prf":{"results":{"first":"bytes 32","second":"bytes 32"}}},"attachment":"cross-platform","transports":"","user":"","prf":true}
+make { extensions: { prf: { eval: { first: bytes(3), second: bytes(4) } } } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000101","count":1,"said":"","results":{"prf":{"enabled":true,"results":{"first":"bytes 32","second":"bytes 32"}}},"attachment":"cross-platform","transports":["ble","hybrid"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), userVerification: "discouraged", extensions: { prf: { eval: { first: bytes(3) } } } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"101","count":2,"said":"","results":{"prf":{"results":{"first":"bytes 32"}}},"attachment":"cross-platform","transports":"","user":"","prf":true}
+make { extensions: { cmtgKeys: true } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000101","count":1,"said":"","results":{},"attachment":"cross-platform","transports":["ble","hybrid"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), extensions: { cmtgKeys: true } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"101","count":2,"said":"","results":{},"attachment":"cross-platform","transports":"","user":"","prf":""}
+
+== "protocol":"ctap2","ctap2Version":"ctap2_1","transport":"ble","hasCredBlob":true,"hasHmacSecret":true,"hasResidentKey":true
+make {}
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000001","count":1,"said":"","results":{},"attachment":"cross-platform","transports":["ble"],"user":"","prf":""}
+ask { allowCredentials: of(last.id) }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1","count":2,"said":"","results":{},"attachment":"cross-platform","transports":"","user":"","prf":""}
+make { authenticatorSelection: { residentKey: "required" } }
+   NotAllowedError: The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.
+make { authenticatorSelection: { residentKey: "preferred", userVerification: "discouraged" }, extensions: { credProps: true } }
+   NotAllowedError: The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.
+make { authenticatorSelection: { residentKey: "required", userVerification: "required" }, extensions: { credBlob: bytes(9), minPinLength: true, largeBlob: { support: "preferred" }, credentialProtectionPolicy: "userVerificationRequired", enforceCredentialProtectionPolicy: true } }
+   NotAllowedError: The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.
+make { extensions: { credBlob: bytes(33), credentialProtectionPolicy: "userVerificationOptionalWithCredentialIDList" } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"11000001","count":1,"said":["credProtect",2],"results":{"credBlob":false},"attachment":"cross-platform","transports":["ble"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), userVerification: "discouraged", extensions: { getCredBlob: true } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"10000001","count":2,"said":["credBlob","bytes 0"],"results":{"getCredBlob":"bytes 0"},"attachment":"cross-platform","transports":"","user":"","prf":""}
+make { extensions: { credentialProtectionPolicy: "userVerificationOptional" } }
+   NotSupportedError: Requested protection policy is inconsistent or incongruent with other requested parameters.
+make { extensions: { enforceCredentialProtectionPolicy: true } }
+   NotSupportedError: Requested protection policy is inconsistent or incongruent with other requested parameters.
+make { extensions: { credentialProtectionPolicy: "userVerificationRequired" } }
+   NotSupportedError: Requested protection policy is inconsistent or incongruent with other requested parameters.
+make { extensions: { prf: {}, hmacCreateSecret: true } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"11000001","count":1,"said":["hmac-secret",true],"results":{"hmacCreateSecret":true,"prf":{"enabled":true}},"attachment":"cross-platform","transports":["ble"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), extensions: { prf: { eval: { first: bytes(3) } } } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"10000001","count":2,"said":["hmac-secret","bytes 32"],"results":{"prf":{"results":{"first":"bytes 32"}}},"attachment":"cross-platform","transports":"","user":"","prf":""}
+make { extensions: { prf: { eval: { first: bytes(3) } } } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"11000001","count":1,"said":["hmac-secret",true],"results":{"prf":{"enabled":true}},"attachment":"cross-platform","transports":["ble"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), extensions: { prf: { eval: { first: bytes(3), second: bytes(4) } } } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"10000001","count":2,"said":["hmac-secret","bytes 64"],"results":{"prf":{"results":{"first":"bytes 32","second":"bytes 32"}}},"attachment":"cross-platform","transports":"","user":"","prf":""}
+make { extensions: { prf: { eval: { first: bytes(3), second: bytes(4) } } } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"11000001","count":1,"said":["hmac-secret",true],"results":{"prf":{"enabled":true}},"attachment":"cross-platform","transports":["ble"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), userVerification: "discouraged", extensions: { prf: { eval: { first: bytes(3) } } } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"10000001","count":2,"said":["hmac-secret","bytes 32"],"results":{"prf":{"results":{"first":"bytes 32"}}},"attachment":"cross-platform","transports":"","user":"","prf":""}
+make { extensions: { cmtgKeys: true } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000001","count":1,"said":"","results":{},"attachment":"cross-platform","transports":["ble"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), extensions: { cmtgKeys: true } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1","count":2,"said":"","results":{},"attachment":"cross-platform","transports":"","user":"","prf":""}
+
+== "protocol":"ctap2","transport":"usb","hasCmtgKey":true,"hasResidentKey":true,"hasUserVerification":true,"isUserVerified":true
+make {}
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"activeCmtgKeyIndex":0,"backupEligibility":false,"backupState":false,"cmtgKeys":[],"credentialId":"some","generateCmtgKeyOnNextOperation":false,"isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000101","count":1,"said":"","results":{},"attachment":"cross-platform","transports":["usb"],"user":"","prf":""}
+ask { allowCredentials: of(last.id) }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"activeCmtgKeyIndex":0,"backupEligibility":false,"backupState":false,"cmtgKeys":[],"credentialId":"some","generateCmtgKeyOnNextOperation":false,"isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"101","count":2,"said":"","results":{},"attachment":"cross-platform","transports":"","user":"","prf":""}
+make { authenticatorSelection: { residentKey: "required" } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"activeCmtgKeyIndex":0,"backupEligibility":false,"backupState":false,"cmtgKeys":[],"credentialId":"some","generateCmtgKeyOnNextOperation":false,"isResidentCredential":true,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000101","count":1,"said":"","results":{},"attachment":"cross-platform","transports":["usb"],"user":"","prf":""}
+ask {}
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"activeCmtgKeyIndex":0,"backupEligibility":false,"backupState":false,"cmtgKeys":[],"credentialId":"some","generateCmtgKeyOnNextOperation":false,"isResidentCredential":true,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"101","count":2,"said":"","results":{},"attachment":"cross-platform","transports":"","user":5,"prf":""}
+make { authenticatorSelection: { residentKey: "preferred", userVerification: "discouraged" }, extensions: { credProps: true } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"activeCmtgKeyIndex":0,"backupEligibility":false,"backupState":false,"cmtgKeys":[],"credentialId":"some","generateCmtgKeyOnNextOperation":false,"isResidentCredential":true,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000101","count":1,"said":"","results":{"credProps":{"rk":true}},"attachment":"cross-platform","transports":["usb"],"user":"","prf":""}
+ask { userVerification: "discouraged" }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"activeCmtgKeyIndex":0,"backupEligibility":false,"backupState":false,"cmtgKeys":[],"credentialId":"some","generateCmtgKeyOnNextOperation":false,"isResidentCredential":true,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"101","count":2,"said":"","results":{},"attachment":"cross-platform","transports":"","user":5,"prf":""}
+make { authenticatorSelection: { residentKey: "required", userVerification: "required" }, extensions: { credBlob: bytes(9), minPinLength: true, largeBlob: { support: "preferred" }, credentialProtectionPolicy: "userVerificationRequired", enforceCredentialProtectionPolicy: true } }
+   NotAllowedError: The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.
+make { extensions: { credBlob: bytes(33), credentialProtectionPolicy: "userVerificationOptionalWithCredentialIDList" } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"activeCmtgKeyIndex":0,"backupEligibility":false,"backupState":false,"cmtgKeys":[],"credentialId":"some","generateCmtgKeyOnNextOperation":false,"isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000101","count":1,"said":"","results":{"credBlob":false},"attachment":"cross-platform","transports":["usb"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), userVerification: "discouraged", extensions: { getCredBlob: true } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"activeCmtgKeyIndex":0,"backupEligibility":false,"backupState":false,"cmtgKeys":[],"credentialId":"some","generateCmtgKeyOnNextOperation":false,"isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1","count":2,"said":"","results":{"getCredBlob":"bytes 0"},"attachment":"cross-platform","transports":"","user":"","prf":""}
+make { extensions: { credentialProtectionPolicy: "userVerificationOptional" } }
+   NotSupportedError: Requested protection policy is inconsistent or incongruent with other requested parameters.
+make { extensions: { enforceCredentialProtectionPolicy: true } }
+   NotSupportedError: Requested protection policy is inconsistent or incongruent with other requested parameters.
+make { extensions: { credentialProtectionPolicy: "userVerificationRequired" } }
+   NotSupportedError: Requested protection policy is inconsistent or incongruent with other requested parameters.
+make { extensions: { prf: {}, hmacCreateSecret: true } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"activeCmtgKeyIndex":0,"backupEligibility":false,"backupState":false,"cmtgKeys":[],"credentialId":"some","generateCmtgKeyOnNextOperation":false,"isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000101","count":1,"said":"","results":{"hmacCreateSecret":false,"prf":{"enabled":false}},"attachment":"cross-platform","transports":["usb"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), extensions: { prf: { eval: { first: bytes(3) } } } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"activeCmtgKeyIndex":0,"backupEligibility":false,"backupState":false,"cmtgKeys":[],"credentialId":"some","generateCmtgKeyOnNextOperation":false,"isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"101","count":2,"said":"","results":{"prf":{}},"attachment":"cross-platform","transports":"","user":"","prf":""}
+make { extensions: { prf: { eval: { first: bytes(3) } } } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"activeCmtgKeyIndex":0,"backupEligibility":false,"backupState":false,"cmtgKeys":[],"credentialId":"some","generateCmtgKeyOnNextOperation":false,"isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000101","count":1,"said":"","results":{"prf":{"enabled":false}},"attachment":"cross-platform","transports":["usb"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), extensions: { prf: { eval: { first: bytes(3), second: bytes(4) } } } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"activeCmtgKeyIndex":0,"backupEligibility":false,"backupState":false,"cmtgKeys":[],"credentialId":"some","generateCmtgKeyOnNextOperation":false,"isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"101","count":2,"said":"","results":{"prf":{}},"attachment":"cross-platform","transports":"","user":"","prf":""}
+make { extensions: { prf: { eval: { first: bytes(3), second: bytes(4) } } } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"activeCmtgKeyIndex":0,"backupEligibility":false,"backupState":false,"cmtgKeys":[],"credentialId":"some","generateCmtgKeyOnNextOperation":false,"isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000101","count":1,"said":"","results":{"prf":{"enabled":false}},"attachment":"cross-platform","transports":["usb"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), userVerification: "discouraged", extensions: { prf: { eval: { first: bytes(3) } } } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"activeCmtgKeyIndex":0,"backupEligibility":false,"backupState":false,"cmtgKeys":[],"credentialId":"some","generateCmtgKeyOnNextOperation":false,"isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"101","count":2,"said":"","results":{"prf":{}},"attachment":"cross-platform","transports":"","user":"","prf":""}
+make { extensions: { cmtgKeys: true } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"activeCmtgKeyIndex":0,"backupEligibility":false,"backupState":false,"cmtgKeys":[],"credentialId":"some","generateCmtgKeyOnNextOperation":false,"isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000101","count":1,"said":"","results":{},"attachment":"cross-platform","transports":["usb"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), extensions: { cmtgKeys: true } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"activeCmtgKeyIndex":0,"backupEligibility":false,"backupState":false,"cmtgKeys":[],"credentialId":"some","generateCmtgKeyOnNextOperation":false,"isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"101","count":2,"said":"","results":{},"attachment":"cross-platform","transports":"","user":"","prf":""}
+
+== "protocol":"ctap2","transport":"cable","hasLargeBlob":true,"ctap2Version":"ctap2_1","automaticPresenceSimulation":true,"hasResidentKey":true,"hasUserVerification":true,"isUserVerified":true
+make {}
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000101","count":1,"said":"","results":{},"attachment":"cross-platform","transports":["ble","hybrid"],"user":"","prf":""}
+ask { allowCredentials: of(last.id) }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"101","count":2,"said":"","results":{},"attachment":"cross-platform","transports":"","user":"","prf":""}
+make { authenticatorSelection: { residentKey: "required" } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":true,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000101","count":1,"said":"","results":{},"attachment":"cross-platform","transports":["ble","hybrid"],"user":"","prf":""}
+ask {}
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":true,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"101","count":2,"said":"","results":{},"attachment":"cross-platform","transports":"","user":5,"prf":""}
+make { authenticatorSelection: { residentKey: "preferred", userVerification: "discouraged" }, extensions: { credProps: true } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":true,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000101","count":1,"said":"","results":{"credProps":{"rk":true}},"attachment":"cross-platform","transports":["ble","hybrid"],"user":"","prf":""}
+ask { userVerification: "discouraged" }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":true,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"101","count":2,"said":"","results":{},"attachment":"cross-platform","transports":"","user":5,"prf":""}
+make { authenticatorSelection: { residentKey: "required", userVerification: "required" }, extensions: { credBlob: bytes(9), minPinLength: true, largeBlob: { support: "preferred" }, credentialProtectionPolicy: "userVerificationRequired", enforceCredentialProtectionPolicy: true } }
+   NotAllowedError: The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.
+make { extensions: { credBlob: bytes(33), credentialProtectionPolicy: "userVerificationOptionalWithCredentialIDList" } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000101","count":1,"said":"","results":{"credBlob":false},"attachment":"cross-platform","transports":["ble","hybrid"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), userVerification: "discouraged", extensions: { getCredBlob: true } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1","count":2,"said":"","results":{"getCredBlob":"bytes 0"},"attachment":"cross-platform","transports":"","user":"","prf":""}
+make { extensions: { credentialProtectionPolicy: "userVerificationOptional" } }
+   NotSupportedError: Requested protection policy is inconsistent or incongruent with other requested parameters.
+make { extensions: { enforceCredentialProtectionPolicy: true } }
+   NotSupportedError: Requested protection policy is inconsistent or incongruent with other requested parameters.
+make { extensions: { credentialProtectionPolicy: "userVerificationRequired" } }
+   NotSupportedError: Requested protection policy is inconsistent or incongruent with other requested parameters.
+make { extensions: { prf: {}, hmacCreateSecret: true } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000101","count":1,"said":"","results":{"hmacCreateSecret":false,"prf":{"enabled":false}},"attachment":"cross-platform","transports":["ble","hybrid"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), extensions: { prf: { eval: { first: bytes(3) } } } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"101","count":2,"said":"","results":{"prf":{}},"attachment":"cross-platform","transports":"","user":"","prf":""}
+make { extensions: { prf: { eval: { first: bytes(3) } } } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000101","count":1,"said":"","results":{"prf":{"enabled":false}},"attachment":"cross-platform","transports":["ble","hybrid"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), extensions: { prf: { eval: { first: bytes(3), second: bytes(4) } } } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"101","count":2,"said":"","results":{"prf":{}},"attachment":"cross-platform","transports":"","user":"","prf":""}
+make { extensions: { prf: { eval: { first: bytes(3), second: bytes(4) } } } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000101","count":1,"said":"","results":{"prf":{"enabled":false}},"attachment":"cross-platform","transports":["ble","hybrid"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), userVerification: "discouraged", extensions: { prf: { eval: { first: bytes(3) } } } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"101","count":2,"said":"","results":{"prf":{}},"attachment":"cross-platform","transports":"","user":"","prf":""}
+make { extensions: { cmtgKeys: true } }
+   event {"method":"credentialAdded","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":1,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"1000101","count":1,"said":"","results":{},"attachment":"cross-platform","transports":["ble","hybrid"],"user":"","prf":""}
+ask { allowCredentials: of(last.id), extensions: { cmtgKeys: true } }
+   event {"method":"credentialAsserted","params":{"authenticatorId":"some","credential":{"backupEligibility":false,"backupState":false,"credentialId":"some","isResidentCredential":false,"privateKey":"some","rpId":"localhost","signCount":2,"userDisplayName":"Ann","userHandle":"BwcHBwc=","userName":"ann"}}}
+   {"flags":"101","count":2,"said":"","results":{},"attachment":"cross-platform","transports":"","user":"","prf":""}
+
+== "protocol":"ctap2","transport":"smart-card","hasResidentKey":true,"hasUserVerification":true
+make {}
+   NotAllowedError: The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.
+make { authenticatorSelection: { residentKey: "required" } }
+   NotAllowedError: The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.
+make { authenticatorSelection: { residentKey: "preferred", userVerification: "discouraged" }, extensions: { credProps: true } }
+   NotAllowedError: The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.
+make { authenticatorSelection: { residentKey: "required", userVerification: "required" }, extensions: { credBlob: bytes(9), minPinLength: true, largeBlob: { support: "preferred" }, credentialProtectionPolicy: "userVerificationRequired", enforceCredentialProtectionPolicy: true } }
+   NotAllowedError: The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.
+make { extensions: { credBlob: bytes(33), credentialProtectionPolicy: "userVerificationOptionalWithCredentialIDList" } }
+   NotAllowedError: The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.
+make { extensions: { credentialProtectionPolicy: "userVerificationOptional" } }
+   NotSupportedError: Requested protection policy is inconsistent or incongruent with other requested parameters.
+make { extensions: { enforceCredentialProtectionPolicy: true } }
+   NotSupportedError: Requested protection policy is inconsistent or incongruent with other requested parameters.
+make { extensions: { credentialProtectionPolicy: "userVerificationRequired" } }
+   NotSupportedError: Requested protection policy is inconsistent or incongruent with other requested parameters.
+make { extensions: { prf: {}, hmacCreateSecret: true } }
+   NotAllowedError: The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.
+make { extensions: { prf: { eval: { first: bytes(3) } } } }
+   NotAllowedError: The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.
+make { extensions: { prf: { eval: { first: bytes(3), second: bytes(4) } } } }
+   NotAllowedError: The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.
+make { extensions: { cmtgKeys: true } }
+   NotAllowedError: The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.

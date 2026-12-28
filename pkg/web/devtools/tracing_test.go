@@ -183,6 +183,23 @@ func TestOuterFirst(t *testing.T) {
 	}
 }
 
+func TestPauses(t *testing.T) {
+	at := time.Now()
+	e := func(name string, thread, from, dur int) recording.Event {
+		return recording.Event{Name: name, Ph: "X", Thread: thread, At: at.Add(time.Duration(from)), Dur: time.Duration(dur)}
+	}
+	for _, c := range []struct{ from, dur, want int }{{12, 5, 5}, {12, 50, 18}, {15, 9, 5}, {0, 20, 10}, {40, 9, 9}, {0, 50, 50}} {
+		l := []recording.Event{e("task", 1, 10, 20), e("call", 1, 11, 9), e("MajorGC", 1, c.from, c.dur), e("other", 2, 0, 14)}
+		if c.from == 12 && c.dur == 50 {
+			l[1].Dur = 1
+		}
+		pauses(l)
+		if got := int(l[2].Dur); got != c.want {
+			t.Errorf("a pause of %d from %d is %d long, not %d", c.dur, c.from, got, c.want)
+		}
+	}
+}
+
 // What a recording has of the callbacks that aren't timers or events, of requests, of
 // compiling and of animations, against what Chromium 162 recorded of the same page.
 func TestTracedCallbacks(t *testing.T) {

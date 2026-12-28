@@ -33,7 +33,9 @@ func (p *Page) TakeMoved() []image.Rectangle {
 		return nil
 	}
 	out := p.motions.parts
-	p.motions.parts = nil
+	if p.motions.parts = nil; len(out) > 0 {
+		p.drawings++
+	}
 	return out
 }
 
@@ -163,6 +165,11 @@ func (p *Page) stepMotions() {
 		p.stylesDirty = true
 	}
 	p.attachStyleImages(res.Changed)
+	if p.darkens() {
+		p.noteDirty("motion:dark")
+		p.frameDirty, p.boxDirty = true, true
+		return
+	}
 	if res.Layout {
 		around := p.look(&res)
 		if !p.layoutAround(&res, around) {

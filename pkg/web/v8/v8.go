@@ -56,6 +56,7 @@ type Isolate struct {
 	shapes  *value.ShapeTree
 	guarded guarded
 	shown   map[*value.Function]string // names that MarkBuiltin gave to functions without one
+	buffers atomic.Int64               // the last value.JSArrayBuffer.Number
 
 	collation *collate.Order // of localeCompare without a language
 	place     *place         // nil: this computer's
@@ -79,8 +80,9 @@ type Isolate struct {
 	collected    *collected     // apart: a cleanup that points into the Isolate would keep it
 	tasks        uint64
 	wasm         *wasmStore
-	wasmURL      string // of the next module, if it is loaded
-	calls        uint64 // direct calls, to look at the context now and then
+	wasmURL      string       // of the next module, if it is loaded
+	calls        uint64       // direct calls, to look at the context now and then
+	given        *Allocations // while they are sampled
 	waiters      []waiter
 	re           regExpState
 	checks       *checks // while nothing may have a side effect, or nil
@@ -151,6 +153,8 @@ type Isolate struct {
 	ReadFile func(name string) (string, error)
 	// PrepareWorker, if set, runs on each new worker isolate before its script.
 	PrepareWorker func(*Isolate)
+	// Clock, if set, is what the date is instead of the computer's.
+	Clock func() time.Time
 	// Round, if set, changes when scripts are to look at their context at the
 	// next call of a built-in: one can take much memory.
 	Round    *atomic.Uint32
@@ -1003,7 +1007,7 @@ func (iso *Isolate) construct(ctx Ctx, callee V, args []V, newTarget V) (V, erro
 		// The constructor is on the stack while its instance fields run.
 		info := iso.newInfo()
 		info.Fn, info.This, info.Ctor, info.PC, info.Args, info.Promise = fn, this, true, -1, args, nil
-		info.Up = iso.top
+		info.Up, info.Depth = iso.top, iso.depth
 		iso.top = info
 		err := ignition.InitFields(ctx, iso, fn, this)
 		iso.top = info.Up

@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"weak"
 
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/v8/value"
@@ -45,6 +46,13 @@ func (h *heapNodes) Of(o *value.Object) any {
 	return nil
 }
 
+func (h *heapNodes) Key(thing any) any {
+	if n, ok := thing.(*dom.Node); ok {
+		return weak.Make(n)
+	}
+	return nil
+}
+
 func (h *heapNodes) Describe(thing any) (name string, size uint64, detached uint8, o *value.Object, links func(func(any))) {
 	n, ok := thing.(*dom.Node)
 	if !ok {
@@ -79,7 +87,8 @@ func (h *heapNodes) Describe(thing any) (name string, size uint64, detached uint
 	}
 }
 
-// heapNodeName is as Blink's Node::NameInHeapSnapshot.
+// heapNodeName is as in Blink: the start tag of an HTML element, with its attributes
+// (HTMLElement::GetHumanReadableName), and the interface of anything else.
 func heapNodeName(n *dom.Node) string {
 	switch n.Type {
 	case dom.TypeText:
@@ -96,14 +105,35 @@ func heapNodeName(n *dom.Node) string {
 		}
 		return "DocumentFragment"
 	}
-	var b strings.Builder
-	b.WriteString("<" + n.Tag)
-	for _, k := range []string{"id", "class"} {
-		if v := n.Get(k); v != "" {
-			b.WriteString(" " + k + "=\"" + v + "\"")
-		}
+	switch n.NS {
+	case "":
+		return n.StartTag()
+	case "svg":
+		return svgInterface(n.Tag)
+	case "math":
+		return "MathMLElement"
 	}
-	return b.String() + ">"
+	return "Element"
+}
+
+// svgInterface is the class of the element in the prelude (svgClasses).
+func svgInterface(tag string) string {
+	switch tag {
+	case "svg":
+		return "SVGSVGElement"
+	case "tspan":
+		return "SVGTSpanElement"
+	case "mpath":
+		return "SVGMPathElement"
+	case "a", "switch", "title", "desc", "metadata", "style", "script", "stop", "mask", "clipPath", "pattern", "marker", "filter", "view",
+		"linearGradient", "radialGradient", "path", "g", "rect", "circle", "use", "text", "polygon", "line", "ellipse", "polyline", "defs",
+		"image", "foreignObject", "symbol", "textPath", "animate", "animateMotion", "animateTransform", "set":
+		return "SVG" + strings.ToUpper(tag[:1]) + tag[1:] + "Element"
+	}
+	if rest, ok := strings.CutPrefix(tag, "fe"); ok && rest != "" && rest[0] >= 'A' && rest[0] <= 'Z' {
+		return "SVGFE" + rest + "Element"
+	}
+	return "SVGElement"
 }
 
 func originOf(address string) string {

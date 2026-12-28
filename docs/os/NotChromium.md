@@ -41,6 +41,13 @@ Not Chromium's way yet, found while deleting:
 - On a device that the developer tools emulate, Shift with a drag enlarges the page as in Chromium, and so do two
   fingers of the protocol (`Input.dispatchTouchEvent`), but `Page.captureScreenshot` takes the page as if it weren't
   enlarged, and without such a device nothing pinches.
+- A program that drives the browser (`--remote-debugging-port`, `--remote-debugging-pipe`) can't print to PDF
+  (`Page.printToPDF`), reach targets that Chromium hides, or speak CBOR over the pipe. A tab's own target is
+  named `tab-` and the page's id. A dialog's frame is always the page's. The browser on GoDeep's own desktop doesn't
+  offer it: only `gomium` on a host.
+- chrome://inspect lists what this browser has. Devices and other browsers, tools for Node.js and the server that
+  Chromium starts from that page are off: nothing listens in Gomium without `--remote-debugging-port`. The tools of
+  a worker close with the browser window that they were opened from.
 - The mouse goes by what it is over, not by the page's `cursor`. Over a picture
   that a click zooms it is a hand: Gio has no magnifying glass.
 - A video in a page without a script shows no first picture until it is played,

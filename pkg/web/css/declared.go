@@ -343,8 +343,13 @@ func (rs *RuleSet) declIndex() map[string][]declared {
 		return rs.declared
 	}
 	m := map[string][]declared{}
-	for i := range rs.rules {
-		r := &rs.rules[i]
+	for i := range len(rs.ua) + len(rs.rules) {
+		var r *Rule
+		if i < len(rs.ua) {
+			r = &rs.ua[i]
+		} else {
+			r = &rs.rules[i-len(rs.ua)]
+		}
 		if r.prop != "" || r.frames != nil || r.count != nil || r.try != "" {
 			continue
 		}

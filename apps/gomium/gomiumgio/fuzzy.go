@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+
+	"godeep/pkg/web/content"
 )
 
 // How the menu's search finds things, with the numbers of Chromium 162's
@@ -174,14 +176,14 @@ next:
 
 // boldIn is the first place of q in title, or else those of its words.
 func boldIn(title, q string, words []string) (out [][2]int) {
-	if all := foldedIn(title, foldAll(q)); len(all) > 0 {
+	if all := foldedIn(title, content.Fold(q)); len(all) > 0 {
 		return all[:1]
 	}
 	if len(words) < 2 {
 		return nil
 	}
 	for _, w := range words {
-		for _, r := range foldedIn(title, foldAll(w)) {
+		for _, r := range foldedIn(title, content.Fold(w)) {
 			if longEnough(w) || r[0] == 0 || title[r[0]-1] == ' ' {
 				out = append(out, r)
 				break

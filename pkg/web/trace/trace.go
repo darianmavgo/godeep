@@ -185,7 +185,7 @@ type Page struct {
 	in         *Page  // that a worker is of
 	frame      string // after the main one's; "" for that
 	id         string // of its frame in the protocol; "": not known
-	tasks      *int   // how deep it is in tasks
+	tasks      *tasks
 	working    *working
 
 	// Count, if set, is asked now and then for what UpdateCounters has.
@@ -214,7 +214,7 @@ func NewPage(ctx context.Context, around *Page, frame, id string, empty bool) *P
 	if s.last.Store(n); empty {
 		s.last.Store(-n)
 	}
-	return &Page{Process: int(n), Thread: Main, slot: s, tasks: new(int), working: new(working)}
+	return &Page{Process: int(n), Thread: Main, slot: s, tasks: new(tasks), working: new(working)}
 }
 
 // On is the recorder of the recording that is on now, or nil.
@@ -306,6 +306,15 @@ func (p *Page) Aside() (thread int, done func()) {
 	return Rasterizer + Rasterizers - 1, nothing
 }
 
+// tasks is how deep a page and its frames are in tasks. A frame that loads has a goroutine
+// of its own, so that its tasks and the page's may overlap: together they are one then.
+type tasks struct {
+	mu    sync.Mutex
+	open  int
+	start time.Time // of the first
+	was   int       // events by then
+}
+
 // Task is the begin of a task; the function that it returns ends it. A task in another
 // is a part of that.
 func (p *Page) Task() (end func()) {
@@ -318,12 +327,20 @@ func (p *Page) Task() (end func()) {
 		return func() { end(false) }
 	}
 	work := p.Work(Other)
-	*p.tasks++
-	start := clock.Now()
-	was, _ := r.Len()
+	t := p.tasks
+	t.mu.Lock()
+	if t.open++; t.open == 1 {
+		t.start = clock.Now()
+		t.was, _ = r.Len()
+	}
+	t.mu.Unlock()
 	return func() {
 		work(false)
-		if *p.tasks--; *p.tasks == 0 {
+		t.mu.Lock()
+		t.open--
+		last, start, was := t.open == 0, t.start, t.was
+		t.mu.Unlock()
+		if last {
 			if n, _ := r.Len(); n == was && clock.Since(start) < idle {
 				return
 			}

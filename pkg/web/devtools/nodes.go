@@ -684,3 +684,20 @@ func PseudoOf(n *dom.Node) (of *dom.Node, tag string) {
 
 // whole is the depth of an entire tree.
 const whole = math.MaxInt
+
+// seenAt is the element or the pseudo-element at a point of the document of p, also one that
+// lets the mouse through if through is set.
+func (t *Nodes) seenAt(p *content.Page, x, y float64, through bool) *dom.Node {
+	n, part := p.SeenAt(x, y, through)
+	if part != "" {
+		for _, s := range t.pseudos(n) {
+			if s.Tag == part {
+				return s
+			}
+		}
+	}
+	for n != nil && n.Type == dom.TypeText {
+		n = n.Up()
+	}
+	return n
+}

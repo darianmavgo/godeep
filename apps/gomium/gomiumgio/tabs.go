@@ -33,6 +33,7 @@ const maxTabs = 64
 // keeps its own page, history and loads; one in the back goes on loading.
 // One goroutine, the window's, owns them all.
 type Window struct {
+	aside      []*Tab                      // see inspectWorker
 	toolsFront atomic.Pointer[ToolsWindow] // of the developer tools that the person was in last, nil after this window
 
 	th         *material.Theme
@@ -195,6 +196,9 @@ func (w *Window) Closed() {
 	}
 	w.frames.Lock()
 	for _, t := range w.tabs {
+		t.do(t.close)
+	}
+	for _, t := range w.aside {
 		t.do(t.close)
 	}
 	w.frames.Unlock()
@@ -390,6 +394,7 @@ func (w *Window) Frame(gtx layout.Context) {
 			t.do(func() { t.runUnseen(gtx) })
 		}
 	}
+	w.serveAside(gtx)
 	if at := w.keepTabs(gtx.Now); !at.IsZero() {
 		gtx.Execute(op.InvalidateCmd{At: at})
 	}

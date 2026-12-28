@@ -1,0 +1,52 @@
+=== DOM.enable {}
+{
+ "result": {}
+}
+=== CSS.enable {}
+{
+ "method": "CSS.styleSheetAdded",
+ "params": {
+  "header": {
+   "disabled": false,
+   "endColumn": 0,
+   "endLine": 1,
+   "frameId": "F1",
+   "isConstructed": true,
+   "isInline": false,
+   "isMutable": true,
+   "length": 36,
+   "loadingFailed": false,
+   "origin": "regular",
+   "sourceURL": "SITE/s.css",
+   "startColumn": 0,
+   "startLine": 0,
+   "styleSheetId": "style-sheet-PID-1",
+   "title": ""
+  }
+ }
+}
+{
+ "method": "CSS.styleSheetAdded",
+ "params": {
+  "header": {
+   "disabled": false,
+   "endColumn": 0,
+   "endLine": 1,
+   "frameId": "F1",
+   "isConstructed": true,
+   "isInline": false,
+   "isMutable": true,
+   "length": 20,
+   "loadingFailed": false,
+   "origin": "regular",
+   "sourceURL": "",
+   "startColumn": 0,
+   "startLine": 0,
+   "styleSheetId": "style-sheet-PID-2",
+   "title": ""
+  }
+ }
+}
+{
+ "result": {}
+}

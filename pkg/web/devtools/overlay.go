@@ -781,16 +781,10 @@ func (o *Overlay) at(x, y float64, held content.Held) (n, target *dom.Node) {
 		return nil, nil
 	}
 	left, top := o.corner()
-	up := func(n *dom.Node) *dom.Node {
-		for n != nil && n.Type == dom.TypeText {
-			n = n.Up()
-		}
-		return n
-	}
-	target = up(p.NodeAt(x+left, y+top))
+	target = o.s.Nodes().seenAt(p, x+left, y+top, false)
 	n = target
 	if held.Shift { // also what lets the mouse through
-		n = up(p.AnyNodeAt(x+left, y+top))
+		n = o.s.Nodes().seenAt(p, x+left, y+top, true)
 	}
 	if n != nil && o.mode != "searchForUAShadowDOM" {
 		n = o.host(n)

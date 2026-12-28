@@ -41,6 +41,7 @@ type tab struct {
 	fronted atomic.Int32
 	device  *content.Emulation
 	icons   *content.Icons
+	window  *content.Window
 }
 
 func (t *tab) Idle() {
@@ -67,7 +68,7 @@ func (t *tab) Reload(bool) { t.Navigate(t.page.URL) }
 
 func (t *tab) Navigate(address string) {
 	was := t.page
-	opt := content.Options{ViewportWidth: 800, ViewportHeight: 600, Fetcher: t.fetcher, Broadcast: t.bus, Store: t.store, WallClock: true, Emulation: t.device, Icons: t.icons}
+	opt := content.Options{ViewportWidth: 800, ViewportHeight: 600, Fetcher: t.fetcher, Broadcast: t.bus, Store: t.store, WallClock: true, Emulation: t.device, Icons: t.icons, Window: t.window}
 	if t.early != nil {
 		opt.Begins = func(p *content.Page) func(bool) { t.early(p); return nil }
 	}
@@ -91,7 +92,18 @@ func (t *tab) Navigate(address string) {
 		}
 		return content.LoadWithOptions(fetch.WithWatch(t.ctx, &t.watch), address, opt)
 	}
+	if t.device != nil && t.device.Time.Steers() { // it may have to wait for that
+		go func() {
+			p, err := load()
+			t.Do(func(*content.Page) { t.shows(was, p, err) })
+		}()
+		return
+	}
 	p, err := load()
+	t.shows(was, p, err)
+}
+
+func (t *tab) shows(was, p *content.Page, err error) {
 	if err != nil {
 		t.t.Error(err)
 		return

@@ -91,7 +91,11 @@ func (t *toolsView) begins(p *content.Page) func(bool) {
 	}
 	left := make(chan struct{})
 	var once atomic.Bool
-	t.Do(func(*content.Page) {
+	give := t.Do
+	if t.of.blank.Load() { // nobody has the tools: see blankComes
+		give = func(fn func(*content.Page)) { fn(nil) }
+	}
+	give(func(*content.Page) {
 		if once.Swap(true) {
 			return
 		}
@@ -112,7 +116,7 @@ func (t *toolsView) begins(p *content.Page) func(bool) {
 		case <-again.C:
 			// That may be the page of a load that was given up, which nobody has any more.
 			t.mu.Lock()
-			if !once.Load() && t.loads.Load() == nil { // else it is p by now, or about to be
+			if t.loads.Load() == nil && t.with != p { // p itself may just have come
 				t.with = nil
 			}
 			t.mu.Unlock()
@@ -237,6 +241,11 @@ func (t *toolsView) Reload(anew bool) {
 		t.of.reload()
 		t.of.anew = false
 	})
+}
+
+// Close is devtools.Closer's: the page may still ask to stay.
+func (t *toolsView) Close() {
+	t.tell(func(layout.Context) { t.of.win.closeTab(t.of.win.tabOf(t.of.seat)) })
 }
 
 // ID names the tab for the tools, as those of other tabs know it.
@@ -422,9 +431,13 @@ func (w *Tab) openTools(panel string, then func(*devtools.Frontend)) {
 		SaveEnd:  t.files.end,
 		Folders:  t.folders(),
 	}
+	target := devtools.Target(t)
+	if w.worker != nil {
+		target, win.SetDocked, t.docked = devtools.OfWorker(w.worker), nil, false
+	}
 	tab.opt.Go("gomium-devtools", func() {
 		w.win.readToolsPlace(ctx)
-		f, err := devtools.Open(ctx, opt, t, win, panel)
+		f, err := devtools.Open(ctx, opt, target, win, panel)
 		t.opened <- openedTools{f, err}
 		w.poke()
 	})
@@ -541,6 +554,9 @@ func (w *Tab) serveTools(gtx layout.Context) {
 		}
 		t.shows = true
 		t.take(o.front)
+		if w.worker != nil {
+			t.dock(false)
+		}
 		t.loaded = true
 		t.hears()
 	default:
@@ -563,11 +579,14 @@ func (w *Tab) serveTools(gtx layout.Context) {
 
 // serve is what a frame does for the sessions with the tab.
 func (t *toolsView) serve() {
+	if t.of.worker != nil { // their session is with that
+		return
+	}
 	if t.front != nil || t == t.of.guests {
 		t.follows(t.of.web.shown())
 	}
 	t.act()
-	if !t.of.web.has() { // else its page's own goroutine does it
+	if !t.of.web.has() && !t.of.blankComes() { // else its page's own goroutine does it
 		t.answer(nil)
 	}
 }

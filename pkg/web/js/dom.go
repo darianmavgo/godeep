@@ -539,22 +539,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 	case "text":
 		return n.TextContent(), nil
 	case "setText":
-		only := !slices.ContainsFunc(n.Children, func(c *dom.Node) bool { return !written(c) })
-		for _, c := range append([]*dom.Node(nil), n.Children...) {
-			left := d.leaves(c)
-			c.Remove()
-			left()
-		}
-		if s := toStr(arg(1)); s != "" {
-			n.InsertBefore(&dom.Node{Type: dom.TypeText, Text: s, Owner: n.Document()}, nil)
-			d.came(n.Children)
-		}
-		d.invalidateIdx()
-		if only {
-			d.textChanged(n)
-		} else {
-			d.changedIn(n)
-		}
+		d.setText(n, toStr(arg(1)))
 		return nil, nil
 	case "data":
 		return n.Text, nil
@@ -998,14 +983,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		d.remove(n)
 		return nil, nil
 	case "clone":
-		c := n.Clone(arg(1) == true)
-		if g, ok := d.host.(givenAttrs); ok {
-			g.StylesCopied(n, c)
-		}
-		if !d.shadows {
-			c.Walk(func(e *dom.Node) { d.shadows = d.shadows || e.ShadowRoot != nil })
-		}
-		return d.ID(c), nil
+		return d.ID(d.copy(n, arg(1) == true)), nil
 	case "owner":
 		return d.ID(d.owner(n.Document())), nil
 	case "connected": // to the page
@@ -2379,6 +2357,26 @@ func (d *DOM) insert(n, c, ref *dom.Node) (res int, added []*dom.Node, err error
 		d.invalidateIdx()
 	}
 	return res, added, nil
+}
+
+// setText has s be all that is in n.
+func (d *DOM) setText(n *dom.Node, s string) {
+	only := !slices.ContainsFunc(n.Children, func(c *dom.Node) bool { return !written(c) })
+	for _, c := range append([]*dom.Node(nil), n.Children...) {
+		left := d.leaves(c)
+		c.Remove()
+		left()
+	}
+	if s != "" {
+		n.InsertBefore(&dom.Node{Type: dom.TypeText, Text: s, Owner: n.Document()}, nil)
+		d.came(n.Children)
+	}
+	d.invalidateIdx()
+	if only {
+		d.textChanged(n)
+	} else {
+		d.changedIn(n)
+	}
 }
 
 // remove takes n out of its parent.

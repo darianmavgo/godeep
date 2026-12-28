@@ -1,6 +1,8 @@
 package devtools
 
 import (
+	"cmp"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -379,4 +381,65 @@ func TestEmulatedScale(t *testing.T) {
 	c.evals("got.join(' ')", "mousedown120,200 touchstart100,140")
 	device("1")
 	c.evals(size, "800,600,1")
+}
+
+// A script that asks for the width gets that of the <meta name="viewport"> that is there
+// by then, though nothing has been laid out since.
+func TestEmulatedMetaNow(t *testing.T) {
+	b := newTab(t, site(t, map[string]string{"/": "<!doctype html><title>t</title><p>text<script></script>"}))
+	c := newTalker(t, b)
+	c.must("Emulation.setDeviceMetricsOverride", `{"width":0,"height":0,"deviceScaleFactor":0,"mobile":true}`)
+	const widths = `[document.documentElement.clientWidth, document.documentElement.offsetWidth, innerWidth].join()`
+	c.evals(widths, "980,980,980")
+	c.asked(`var m = document.createElement("meta"); m.name = "viewport"; m.content = "width=320"; document.head.append(m)`)
+	c.evals(widths, "320,320,320")
+	c.asked(`m.content = "width=500"`)
+	c.evals(widths, "500,500,500")
+	c.asked(`m.remove()`)
+	c.evals(widths, "980,980,980")
+}
+
+// TestOverridesInEffect: one session of a tab gives it a timezone and a language at a time,
+// as Chromium's timezone_controller.cc and locale_controller.cc have it.
+func TestOverridesInEffect(t *testing.T) {
+	b := newTab(t, site(t, map[string]string{"/": "<p>One<script>1</script>"})+"/")
+	one, two := newTalker(t, b), newTalker(t, b)
+	const zone, zoneError = "Intl.DateTimeFormat().resolvedOptions().timeZone", "Timezone override is already in effect"
+	const localeError = "Another locale override is already in effect"
+	for i, s := range []struct {
+		c                    *talker
+		method, value, error string
+		script, want         string
+	}{
+		{one, "Timezone", "Asia/Tokyo", "", zone, "Asia/Tokyo"},
+		{two, "Timezone", "Europe/Berlin", zoneError, zone, "Asia/Tokyo"},
+		{two, "Timezone", "Nowhere", zoneError, zone, "Asia/Tokyo"},
+		{two, "Timezone", "Asia/Tokyo", "", zone, "Asia/Tokyo"},
+		{two, "Timezone", "", "", zone, "Asia/Tokyo"},
+		{one, "Timezone", "Nowhere", "", zone, "Asia/Tokyo"},
+		{one, "Timezone", "Europe/Paris", "", zone, "Europe/Paris"},
+		{one, "Timezone", "", "", "String(1)", "1"},
+		{two, "Timezone", "Nowhere", "Invalid timezone id", "String(1)", "1"},
+		{two, "Timezone", "Europe/Berlin", "", zone, "Europe/Berlin"},
+		{two, "Timezone", "", "", "String(1)", "1"},
+		{one, "Locale", "de_DE", "", "(1.5).toLocaleString()", "1,5"},
+		{two, "Locale", "en_US", localeError, "(1.5).toLocaleString()", "1,5"},
+		{two, "Locale", "", localeError, "(1.5).toLocaleString()", "1,5"},
+		{one, "Locale", "???", "Invalid locale name", "(1.5).toLocaleString()", "1,5"},
+	} {
+		name := "locale"
+		if s.method == "Timezone" {
+			name = "timezoneId"
+		}
+		if got := s.c.ask("Emulation.set"+s.method+"Override", fmt.Sprintf(`{%q:%q}`, name, s.value)); got != cmp.Or(strings.TrimSuffix("error: "+s.error, "error: "), "{}") {
+			t.Errorf("%d: %s", i, got)
+		}
+		if got := one.eval(s.script); got != s.want {
+			t.Errorf("%d: %s is %s, not %s", i, s.script, got, s.want)
+		}
+	}
+	one.s.Close()
+	if got := two.ask("Emulation.setLocaleOverride", `{"locale":"fr"}`); got != "{}" {
+		t.Error("after the other session has gone:", got)
+	}
 }

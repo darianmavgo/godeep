@@ -34,7 +34,10 @@ type Watch struct {
 	had  map[string]bool       // see has
 	by   map[string]*Initiator // who asked first for each file that Blink keeps
 
-	scripted atomic.Int32 // see Scripted
+	workers     []*func(any) // see ListenWorkers
+	someWorkers atomic.Bool
+	ofWorker    atomic.Bool
+	scripted    atomic.Int32 // see Scripted
 
 	networks atomic.Int32 // see Networks
 	styles   atomic.Int32 // see Styles
@@ -46,15 +49,14 @@ type Watch struct {
 	holder atomic.Pointer[[]heldBy] // held.go, never empty
 	holds  atomic.Int64
 
-	paces    []*pace // slow.go: those of the first of slows
-	slows    []slowedBy
-	blocks   map[any]func(*url.URL) bool
-	block    func(u *url.URL) bool // the same
+	paces    []*pace                       // slow.go
+	blocks   map[any]func(u *url.URL) bool // the same; not to be changed
 	network  atomic.Pointer[Network]
 	changed  chan struct{} // closed when paces are others
 	apart    map[any]bool  // see NoPeers
 	peerless atomic.Bool   // any of apart
 	extra    atomic.Pointer[http.Header]
+	extras   []extraHeaders // what it is made of
 	direct   atomic.Bool
 	first    []*FirstScript // see First
 	begins   []*func(any)   // see Begin
@@ -181,10 +183,50 @@ func Tell(ctx context.Context, step any) {
 
 func (w *Watch) tell(step any) {
 	w.mu.Lock()
-	defer w.mu.Unlock()
 	for _, fn := range w.to {
 		fn(step)
 	}
+	w.mu.Unlock()
+	if w.ofWorker.Load() {
+		if o := w.around.Load(); o != nil {
+			o.mu.Lock()
+			defer o.mu.Unlock()
+			for _, fn := range o.workers {
+				(*fn)(step)
+			}
+		}
+	}
+}
+
+// heard reports whether anyone is told of steps.
+func (w *Watch) heard() bool {
+	if w.some.Load() {
+		return true
+	}
+	o := w.around.Load()
+	return o != nil && w.ofWorker.Load() && o.someWorkers.Load()
+}
+
+// ListenWorkers is Listen for what the workers of the pages request that have a Watch of
+// their own.
+func (w *Watch) ListenWorkers(fn func(step any)) (stop func()) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	at := &fn
+	w.workers = append(w.workers, at)
+	w.someWorkers.Store(true)
+	return func() {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		w.workers = slices.DeleteFunc(w.workers, func(l *func(any)) bool { return l == at })
+		w.someWorkers.Store(len(w.workers) > 0)
+	}
+}
+
+// WithWorkerWatch is WithInnerWatch for a worker of a page.
+func WithWorkerWatch(ctx context.Context, w *Watch) context.Context {
+	w.ofWorker.Store(true)
+	return WithInnerWatch(ctx, w)
 }
 
 // Sent is a request on its way, or one that needs none since the answer is kept.
@@ -195,6 +237,7 @@ type Sent struct {
 	Page      string // the address of that page
 	Apart     bool   // that page, or one around it, is of another site than the one in the address bar
 	Frame     string // see WithFrame
+	Sealed    bool   // see WithSealed
 	Kind      string // what for: a Dest, "icon", "document", "xhr", "preflight" or "" for a script's fetch
 	Method    string
 	URL       string
@@ -215,6 +258,7 @@ type Sent struct {
 	Rule      string               // the ID of the Conditions that it goes under
 	Refused   string               // the rule of the page that keeps it from being made, as in RefusedError
 	Told      bool                 // it has been told of already, before a service worker left it to the network
+	Visit     string               // Request.Visit
 	Client    *Client              // the page that asks; nil: the browser does
 	asked     Request
 }
@@ -439,7 +483,7 @@ func WithDocument(ctx context.Context, id string) context.Context {
 // WithFrame says from which frame the requests made with ctx are; "" is the page of the
 // tab, or of the target that the Watch is of. page is the address of the document there.
 func WithFrame(ctx context.Context, id, page string) context.Context {
-	return context.WithValue(ctx, frameKey{}, frame{id, page})
+	return context.WithValue(ctx, frameKey{}, frame{id: id, page: page})
 }
 
 type iconKey struct{}
@@ -448,7 +492,18 @@ type iconKey struct{}
 // "icon" for them. Chromium tells its developer tools that such a one is no picture of it.
 func WithIcon(ctx context.Context) context.Context { return context.WithValue(ctx, iconKey{}, true) }
 
-type frame struct{ id, page string }
+type frame struct {
+	id, page string
+	sealed   bool
+}
+
+// WithSealed says of a ctx from WithFrame that what is loaded there gets an origin of its
+// own, by the sandbox of the frame. Only the Watch is told.
+func WithSealed(ctx context.Context) context.Context {
+	f := frameOf(ctx)
+	f.sealed = true
+	return context.WithValue(ctx, frameKey{}, f)
+}
 
 // FrameID is what WithFrame has said.
 func FrameID(ctx context.Context) string { return frameOf(ctx).id }
@@ -473,6 +528,7 @@ type watched struct {
 	apart     bool     // one does
 	refused   string
 	frame     string
+	sealed    bool
 	r         Request
 	spaceOf   func(host string) string
 	times     timed
@@ -530,7 +586,7 @@ func (f *Fetcher) watch(ctx context.Context, r Request) *watched {
 		}
 	}
 	in := frameOf(ctx)
-	t.frame, t.page = in.id, cmp.Or(in.page, t.page)
+	t.frame, t.sealed, t.page = in.id, in.sealed, cmp.Or(in.page, t.page)
 	if t.kind() == "document" || r.Name != "" || forRule(r.Priority) {
 		t.document, t.page = t.id, r.URL
 	}
@@ -564,7 +620,7 @@ func (t *watched) kind() string {
 	return dest
 }
 
-func (t *watched) on() bool { return t != nil && (t.script != nil || t.w.some.Load()) }
+func (t *watched) on() bool { return t != nil && (t.script != nil || t.w.heard()) }
 
 // asks is told which cookies are looked for, before goes.
 func (t *watched) asks(jar *cookies.CookieJar, r cookies.Asked) {
@@ -638,7 +694,7 @@ func (t *watched) step(method, address string, h http.Header) *Sent {
 	if t.r.Mixed != nil {
 		body = t.r.Mixed
 	}
-	return &Sent{ID: t.id, Refused: t.refused, Document: t.document, Page: page, Apart: apart, Frame: t.frame, Kind: t.kind(), Method: method, URL: address, Header: h, Body: body, Mixed: t.r.Mixed != nil,
+	return &Sent{ID: t.id, Visit: t.r.Visit, Refused: t.refused, Document: t.document, Page: page, Apart: apart, Frame: t.frame, Sealed: t.sealed, Kind: t.kind(), Method: method, URL: address, Header: h, Body: body, Mixed: t.r.Mixed != nil,
 		From: t.r.Referrer, Policy: t.r.Policy, By: t.r.By, Priority: t.r.Priority, At: clock.Now(), Gesture: t.kind() == "document" && !t.r.Unasked, asked: t.r}
 }
 
@@ -887,6 +943,9 @@ func (t *watched) heads(res *Response) {
 	a := t.last
 	if a == nil || a.URL != res.URL && t.kept != "" {
 		a = &Answered{Timing: keptTiming(t.begun), TLS: res.TLS, ID: t.id, URL: res.URL, Status: res.StatusCode, StatusText: res.StatusText, Header: res.Header.Clone(), Protocol: res.Protocol, Kept: t.kept, At: clock.Now()}
+	}
+	if s := SchemeOf(res.URL); a.Protocol == "" && (s == "file" || s == "data") {
+		a.Protocol = s
 	}
 	a.Space = res.local
 	t.head = true

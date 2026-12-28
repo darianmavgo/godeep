@@ -218,7 +218,7 @@ func (p *Page) workerPage(w *worker) *Page {
 		targets: new(targets), top: p.top, crossSiteFrame: p.crossSiteFrame, respRefPolicy: p.respRefPolicy, ports: w.hub, boss: p, self: w,
 		videoDecoder: p.videoDecoder, noVP9: p.noVP9, mediaLog: p.mediaLog,
 	}
-	sub.emu = emulated{Emulation: p.emu.Emulation, media: p.emu.media}
+	sub.emu = emulated{Emulation: p.emu.Emulation, media: p.emu.media, away: true}
 	if strings.HasPrefix(w.url, "data:") {
 		sub.origin, sub.opaque = "", true
 	}
@@ -319,12 +319,13 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 	}
 	sub.isolation = w.isolation
 	target := w.inspected(sub)
+	target.stopsBy(w.end)
 	if target != nil && w.shared {
 		sub.ctx = fetch.WithWatch(sub.ctx, &target.watch)
+	} else if target != nil && w.sw == nil {
+		target.watch.HeldBy(sub.ctx)
+		sub.ctx = fetch.WithWorkerWatch(sub.ctx, &target.watch)
 	} else if target != nil {
-		if w.sw == nil {
-			target.watch.HeldBy(sub.ctx)
-		}
 		sub.ctx = fetch.WithInnerWatch(sub.ctx, &target.watch)
 	} else if w.shared || w.sw != nil {
 		sub.ctx = fetch.WithWatch(sub.ctx, nil) // not that of the page that began it
@@ -615,7 +616,7 @@ func (p *Page) workerHost(a []any) (any, error) {
 		if w := p.self; w != nil {
 			m, led := str(1), p.Runtime.V8().LeadAway("postMessage")
 			w.each(func(p *Page, id int) {
-				p.post(func() { p.Runtime.V8().LedBy(led, func() { _, _ = p.Runtime.Call("__workerMsg", id, m) }) })
+				p.post(func() { p.inTime(func() { p.Runtime.V8().LedBy(led, func() { _, _ = p.Runtime.Call("__workerMsg", id, m) }) }) })
 			})
 		}
 	case "error":

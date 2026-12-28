@@ -282,7 +282,9 @@ func (p *Page) frameLeads(n *dom.Node, f *frame, page *Page) {
 			t.next = frameTurn{how: "push"}
 		}
 		page.PendingNavReplace, page.pendingNavPush = false, false
+		p.frameWhy = page.pendingWhy
 		p.goFrameFrom(n, to, page.Referral(to, nil))
+		p.frameWhy = ""
 	}
 	if post := page.PendingPost; post != nil && f.page == page {
 		page.PendingPost = nil
@@ -305,8 +307,9 @@ func (p *Page) frameLeads(n *dom.Node, f *frame, page *Page) {
 // stop is window.stop: the page goes nowhere, nor do the frames in it, and has
 // no load event if it is still loading.
 func (p *Page) stop() {
-	if p.loaded && p.outer == nil && (p.PendingNav != "" || p.PendingPost != nil || p.PendingReload) {
+	if p.loaded && p.isTab() && (p.PendingNav != "" || p.PendingPost != nil || p.PendingReload) { // Chromium has begun with that by now
 		p.tellSelf("frameStartedLoading", "", "")
+		p.tellSelf("frameClearedScheduledNavigation", "", "")
 		p.tellSelf("frameStoppedLoading", "", "")
 	}
 	p.leadsAnew()
