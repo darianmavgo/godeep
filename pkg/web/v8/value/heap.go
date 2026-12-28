@@ -62,6 +62,8 @@ type HeapHost interface {
 	// Describe says what a thing is. detached is 1 if it's in the page, 2 if it was taken
 	// out, 0 if neither can be said. o is the object that stands for it, or nil. links calls
 	// yield for each thing that it keeps.
+	// Key is the same for a thing in each picture, and doesn't keep it.
+	Key(thing any) any
 	Describe(thing any) (name string, size uint64, detached uint8, o *Object, links func(yield func(thing any)))
 }
 
@@ -77,12 +79,13 @@ type HeapIDs struct {
 	accs map[weak.Pointer[Accessor]]uint32
 	tabs map[weak.Pointer[JSWeakMap]]uint32
 	nums map[uint64]uint32
+	host map[any]uint32 // by HeapHost.Key
 }
 
 func newHeapIDs(last uint32) *HeapIDs {
 	return &HeapIDs{last, map[weak.Pointer[Object]]uint32{}, map[weak.Pointer[Array]]uint32{}, map[weak.Pointer[Function]]uint32{},
 		map[weak.Pointer[strBox]]uint32{}, map[weak.Pointer[Env]]uint32{},
-		map[weak.Pointer[Symbol]]uint32{}, map[weak.Pointer[Accessor]]uint32{}, map[weak.Pointer[JSWeakMap]]uint32{}, map[uint64]uint32{}}
+		map[weak.Pointer[Symbol]]uint32{}, map[weak.Pointer[Accessor]]uint32{}, map[weak.Pointer[JSWeakMap]]uint32{}, map[uint64]uint32{}, map[any]uint32{}}
 }
 
 // Find is the value with an id, if it is still there.
@@ -411,13 +414,23 @@ func (h *Heap) thing(t any) int32 {
 		return n
 	}
 	name, size, detached, o, _ := h.Host.Describe(t)
-	var id uint32
+	key := h.Host.Key(t)
+	id := h.ids.host[key]
 	if o != nil {
-		id = keep(h.ids, h.next, h.ids.objs, h.next.objs, o)
+		w := weak.Make(o)
+		if was := h.ids.objs[w]; was != 0 {
+			id = was
+		}
+		if id == 0 {
+			h.next.last += 2
+			id = h.next.last
+		}
+		h.next.objs[w] = id
 		size += objectSize
 	}
 	n := h.node(t, nativeNode, name, id, size)
 	h.nodes[n].detached = detached
+	h.next.host[key] = h.nodes[n].id
 	return n
 }
 
