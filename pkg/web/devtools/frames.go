@@ -217,7 +217,7 @@ func (f *followed) listen() (stop func()) {
 	f.mu.Lock()
 	f.on = true
 	f.mu.Unlock()
-	end := f.s.target.Watch().Listen(f.step)
+	end := f.s.target.Watch().ListenFirst(f.step)                                  // Page.frameStartedNavigating comes before the request
 	if i, ok := f.s.target.(inspected); ok && i.Kind() == "iframe" && f.s.held() { // in Chromium that waits before its document comes
 		f.s.target.Do(func(p *content.Page) {
 			f.mu.Lock()
@@ -284,11 +284,17 @@ func (f *followed) page(p *content.Page) {
 		for _, t := range early {
 			f.s.letGo(t.nr)
 			f.tell(t.FrameStep)
+			if f.s.upTo != nil {
+				f.s.upTo(t.FrameStep)
+			}
 		}
 	})
 	how, back := "Navigation", p.Back()
 	if back != nil && back.Kept {
 		how = "BackForwardCacheRestore"
+	}
+	if how == "Navigation" && f.s.begins != nil {
+		f.s.begins(f.s.FrameID(), f.s.LoaderID())
 	}
 	f.s.Event("Page.frameNavigated", map[string]any{"frame": f.s.frame(), "type": how})
 	if back != nil && !back.Kept {
@@ -346,6 +352,9 @@ func (f *followed) tell(t *content.FrameStep) {
 	case "navigatedWithinDocument":
 		m["url"], m["navigationType"] = t.URL, t.Why
 	case "frameNavigated":
+		if f.s.begins != nil {
+			f.s.begins(t.Frame, t.Info.Loader)
+		}
 		m = map[string]any{"frame": f.s.frameOf(t.Info), "type": t.Why}
 	case "documentOpened":
 		m = map[string]any{"frame": f.s.frameOf(t.Info)}

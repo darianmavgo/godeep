@@ -89,5 +89,5 @@ func (o *Options) requested(ctx context.Context, f *fetch.Fetcher, address strin
 			return res.Request
 		}
 	}
-	return fetch.NewID()
+	return fetch.NewDocumentID()
 }

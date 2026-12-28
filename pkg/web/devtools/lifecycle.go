@@ -23,16 +23,19 @@ type lifecycle struct {
 	stop func() // of the page's steps
 	deaf func() // ends listening to requests
 
-	mu     sync.Mutex
-	told   bool // setLifecycleEventsEnabled
-	page   *content.Page
-	main   *stages
-	frames []*stages                              // as they came
-	early  map[*content.Page][]*content.FrameStep // of pages that the tab doesn't show yet
-	keeps  bool                                   // those of page too, until the client knows its worlds
-	going  *going
-	inside map[string]*going // the same as going for its frames, by their ids
-	holds  string            // the request whose page the commands wait for
+	mu      sync.Mutex
+	told    bool // setLifecycleEventsEnabled
+	page    *content.Page
+	main    *stages
+	frames  []*stages                              // as they came
+	early   map[*content.Page][]*content.FrameStep // of pages that the tab doesn't show yet
+	keeps   bool                                   // those of page too, until the client knows its worlds
+	going   *going
+	inside  map[string]*going // the same as going for its frames, by their ids
+	holds   string            // the request whose page the commands wait for
+	watches bool              // the page's steps are told, and these were there before
+	steps   []content.LifeStep
+	begun   map[string]bool // see begins
 }
 
 // stages is how far a document is, that of the page or of a frame.
@@ -145,7 +148,7 @@ func newLifecycle(s *Session) Part {
 	if s.page != nil {
 		l.of(s.page, false)
 	}
-	s.arrives = l.arrived
+	s.arrives, s.begins, s.upTo = l.arrived, l.begins, l.upTo
 	return Part{
 		Commands: Commands{
 			"disable":                   func(*Call) (any, error) { l.quietly(); return nil, nil },
@@ -164,6 +167,20 @@ func newLifecycle(s *Session) Part {
 			l.forget()
 			l.mu.Unlock()
 		},
+	}
+}
+
+// begins tells of the first step of a document, before Page.frameNavigated tells that it is
+// there. The rest comes when l itself hears of it.
+func (l *lifecycle) begins(frame, loader string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.told {
+		l.document(frame, loader, nil).event(content.LifeStep{Name: "init", At: time.Now()})
+		if l.begun == nil {
+			l.begun = map[string]bool{}
+		}
+		l.begun[loader] = true
 	}
 }
 
@@ -277,6 +294,7 @@ func (l *lifecycle) of(p *content.Page, then bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.forget()
+	l.watches, l.steps = false, nil
 	was, loader := l.main, l.s.LoaderID()
 	l.main, l.page = l.document(l.s.FrameID(), loader, was.pending), p
 	if l.early = map[*content.Page][]*content.FrameStep{p: l.early[p]}; p == nil {
@@ -284,9 +302,10 @@ func (l *lifecycle) of(p *content.Page, then bool) {
 		return
 	}
 	d := l.main
-	if l.told && !kept(p) {
+	if l.told && !kept(p) && !l.begun[loader] {
 		d.event(content.LifeStep{Name: "init", At: time.Now()})
 	}
+	delete(l.begun, loader)
 	if l.keeps = then; then {
 		l.s.then = append(l.s.then, func() {
 			l.mu.Lock()
@@ -300,18 +319,55 @@ func (l *lifecycle) of(p *content.Page, then bool) {
 	l.catchUp(p, d)
 }
 
-// catchUp tells what p, whose document is d, did before l followed it, with mu.
-func (l *lifecycle) catchUp(p *content.Page, d *stages) {
-	early := l.early[p]
-	l.early, l.keeps = nil, false
-	steps, stop := p.WatchLife(func(s content.LifeStep) {
+// upTo tells what the page did until t, which the client has just been told of.
+func (l *lifecycle) upTo(t *content.FrameStep) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	p := l.page
+	if !l.keeps || kept(p) || !slices.Contains(l.early[p], t) {
+		return
+	}
+	if !l.watches {
+		l.watch(p, l.main)
+	}
+	for over := false; !over; {
+		first := l.early[p][0]
+		over = first == t
+		l.early[p] = l.early[p][1:]
+		l.replay(first)
+	}
+}
+
+// watch has l told of the steps of p, whose document is d. Those that it has come to are l.steps
+// then. It has mu.
+func (l *lifecycle) watch(p *content.Page, d *stages) {
+	l.watches = true
+	l.steps, l.stop = p.WatchLife(func(s content.LifeStep) {
 		l.mu.Lock()
 		defer l.mu.Unlock()
 		if !d.over {
 			d.step(s)
 		}
 	})
-	l.stop = stop
+}
+
+// replay tells of t, and before it of the page's own steps until then, with mu.
+func (l *lifecycle) replay(t *content.FrameStep) {
+	upTo := map[string]string{"domContentEventFired": "DOMContentLoaded", "loadEventFired": "load"}[t.Event]
+	for len(l.steps) > 0 && (l.steps[0].At.Before(t.At) || l.steps[0].Name == upTo) {
+		l.main.step(l.steps[0])
+		l.steps = l.steps[1:]
+	}
+	l.inFrame(t)
+}
+
+// catchUp tells what is left of what p, whose document is d, did before l followed it, with mu.
+func (l *lifecycle) catchUp(p *content.Page, d *stages) {
+	if !l.watches {
+		l.watch(p, d)
+	}
+	early := l.early[p]
+	l.early, l.keeps, l.watches = nil, false, false
 	if told := l.told; kept(p) { // the client has heard all this
 		l.told = false
 		defer func() { l.told = told }()
@@ -320,13 +376,10 @@ func (l *lifecycle) catchUp(p *content.Page, d *stages) {
 		}
 	}
 	for _, t := range early { // among the page's own, in the order that they came
-		upTo := map[string]string{"domContentEventFired": "DOMContentLoaded", "loadEventFired": "load"}[t.Event]
-		for len(steps) > 0 && (steps[0].At.Before(t.At) || steps[0].Name == upTo) {
-			d.step(steps[0])
-			steps = steps[1:]
-		}
-		l.inFrame(t)
+		l.replay(t)
 	}
+	steps := l.steps
+	l.steps = nil
 	for _, s := range steps {
 		d.step(s)
 	}
@@ -371,12 +424,13 @@ func (l *lifecycle) inFrame(t *content.FrameStep) {
 			d.over = true
 			l.frames[slices.Index(l.frames, d)] = now
 		}
-		now.add(content.LifeStep{Name: "init", At: t.At}, true)
+		now.add(content.LifeStep{Name: "init", At: t.At}, !l.begun[loader])
+		delete(l.begun, loader)
 		d = now
 	}
 	switch t.Event {
 	case "frameAttached": // with an empty document
-		begins(fetch.NewID(), nil)
+		begins(cmp.Or(t.Loader, fetch.NewDocumentID()), nil)
 	case "frameNavigated":
 		var pending map[string]bool
 		if d != nil {
@@ -589,7 +643,7 @@ func (l *lifecycle) navigate(c *Call) (any, error) {
 	if p := l.s.page; p != nil {
 		at, _, _ := strings.Cut(p.URL, "#")
 		if _, _, part := strings.Cut(address, "#"); part && at == u.String() { // the page tells the rest
-			l.s.Event("Page.frameStartedNavigating", map[string]any{"frameId": l.s.FrameID(), "url": address, "loaderId": content.NewID(), "navigationType": "sameDocument"})
+			l.s.Event("Page.frameStartedNavigating", map[string]any{"frameId": l.s.FrameID(), "url": address, "loaderId": fetch.NewDocumentID(), "navigationType": "sameDocument"})
 			l.s.target.Navigate(address)
 			return map[string]any{"frameId": l.s.FrameID(), "isDownload": false}, nil
 		}

@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1660 capabilities of 179 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1661 capabilities of 179 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1886,6 +1886,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | listeners of another client's isolated scripts are left out | 2026-12-28 01:51 | n/a |  | With two clients on a page, the listeners that one's isolated scripts have were listed for the other as the page's own. As in Chromium (inspector_dom_debugger_agent.cc) only those of the world asked for count, unless pierce is set. Not run on the Mac yet. |
 | listeners that another page's script added | 2026-12-28 03:55 | n/a |  | getEventListeners lists them by the page that the element is in, as Chromium; 9 cases compared. An object with handleEvent of another page isn't listed yet. Not on the Mac |
 | media queries without JavaScript, and font rules after the local fonts switch | 2026-12-27 21:13 | n/a |  | Disable JavaScript makes (scripting: none) count at once, and font rules of a sheet that changes find no installed fonts once local fonts are off, as in Chromium 162; its tests css-media-query-change-during-interrupt and css-disable-local-fonts agree. Not run natively. |
+| names and order of page loads | 2026-12-28 05:46 | n/a | n/a | Documents, the requests that bring them and workers' scripts have names of 32 hex digits as in Chromium; Page.frameStartedNavigating comes before the request, lifecycle init before Page.frameNavigated, and iframes without an address are told as about:blank when the parser brings them. TestOutsideOrder has the 24 events of Chromium 162. An iframe with an address still begins to load after DOMContentLoaded of the page around it, in Chromium before. |
 | navigation as clients see it | 2026-12-28 02:19 | n/a | n/a | An answer without a document (204, 205) leaves the tab on its page. Main has the rest of what this row was for (GoFrame, commands that wait for the new page). Test: TestOutsideNavigates |
 | opening with many rows | 2026-12-27 11:04 | n/a |  | nextElementSibling and getRootNode are one step in Go: what the Elements panel does for 480 rows takes about 50 ms instead of 300, and finding the root of a tree 20 deep 20 to 30 times less. Left: measure opening the tools again on an idle PC |
 | order of the events of new animations | 2026-12-27 03:40 | n/a | n/a | Animations that begin together are all told of as made before the first is told of as started, as in Chromium 162, also when the computer needs longer than a frame for them. TestAnimation waits for a number of turns too; 18 of 18 runs passed on one slowed core, where 5 of 9 had failed |

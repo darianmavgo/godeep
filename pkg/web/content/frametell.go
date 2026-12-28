@@ -54,6 +54,7 @@ type FrameInfo struct {
 // frameRecord is a frame of a page from when its element comes into the document until it
 // leaves that. Unlike p.frames it has those that show nothing yet too.
 type frameRecord struct {
+	parsed bool // framesBegin has told of its about:blank, and leaveBlank is still to come to it
 	id     string
 	place  int    // the frames of the page are numbered as they come
 	name   string // as the element had it when the frame began
@@ -105,7 +106,7 @@ func (p *Page) framedIn(n *dom.Node) *frameRecord {
 	r := p.framed[n]
 	if r == nil {
 		p.framesMade++
-		r = &frameRecord{id: newTargetID(), place: p.framesMade, name: n.Get("name")}
+		r = &frameRecord{id: newTargetID(), place: p.framesMade, name: n.Get("name"), first: fetch.NewDocumentID()}
 		if p.framed == nil {
 			p.framed = map[*dom.Node]*frameRecord{}
 		}
@@ -113,7 +114,7 @@ func (p *Page) framedIn(n *dom.Node) *frameRecord {
 		if f := p.frames[n]; f != nil && f.name != nil && f.name.target == nil {
 			f.name.id = r.id
 		}
-		p.tellFrame(FrameStep{Event: "frameAttached", Frame: r.id, Parent: p.FrameID(), Stack: p.stackNow()})
+		p.tellFrame(FrameStep{Event: "frameAttached", Frame: r.id, Parent: p.FrameID(), Stack: p.stackNow(), Loader: r.first})
 	}
 	return r
 }
@@ -139,8 +140,12 @@ func (p *Page) frameBegins(n *dom.Node, address, why string) (loader string) {
 			kind = "historyDifferentDocument"
 		}
 	}
-	r.loader = fetch.NewID()
+	r.loader = fetch.NewDocumentID()
 	again := r.begun
+	there := !again && !r.far && blankAddress(address) != "" && blankOf(n) != "" && n.Get("srcdoc") == ""
+	if there { // it stays with the empty document that it began with
+		r.loader = r.first
+	}
 	if r.begun = true; !again {
 		why = "initialFrameNavigation"
 	}
@@ -163,8 +168,8 @@ func (p *Page) frameBegins(n *dom.Node, address, why string) (loader string) {
 		} else {
 			return r.loader
 		}
-	} else if !again && blankOf(n) != "" && n.Get("srcdoc") == "" {
-		return r.loader // it is there already
+	} else if there {
+		return r.loader
 	}
 	tell("frameStartedNavigating", kind)
 	tell("frameStartedLoading", "")
@@ -278,9 +283,6 @@ func (p *Page) frameStops(n *dom.Node, loader string) {
 func (p *Page) frameInfo(n *dom.Node, r *frameRecord) FrameInfo {
 	i := r.info
 	if i.Loader == "" { // its first load is on the way
-		if r.first == "" {
-			r.first = fetch.NewID()
-		}
 		i = FrameInfo{Loader: r.first, Mime: "text/html", Origin: p.origin, Secure: p.secure}
 		if p.opaque || sandboxed(n) || p.origin == "" || p.origin == "null" {
 			i.Origin, i.Barred = "://", true
@@ -336,20 +338,29 @@ func (p *Page) framesBegin() {
 	p.newFrames = false
 	var l []*dom.Node
 	p.Doc.WalkShadow(func(n *dom.Node) {
-		if n.Tag == "iframe" && p.framed[n] == nil {
+		if r := p.framed[n]; n.Tag == "iframe" && (r == nil || !r.begun && blankOf(n) != "") { // a script may have looked at an empty one
 			l = append(l, n)
 		}
 	})
 	for _, n := range l {
-		if p.framedIn(n); !isFrame(n) {
+		switch r := p.framedIn(n); {
+		case !isFrame(n):
 			p.tellBlank(n)
 			p.showBlank(n)
+		case blankOf(n) != "" && n.Get("srcdoc") == "" && p.bound[n] == 0:
+			p.tellBlank(n)
+			r.parsed = true
 		}
 	}
 }
 
-// tellBlank tells that the iframe n shows an empty page.
+// tellBlank tells that the iframe n shows an empty page, unless framesBegin has.
 func (p *Page) tellBlank(n *dom.Node) {
+	if r := p.framed[n]; r != nil && r.parsed {
+		if r.parsed = false; r.loader == r.first {
+			return
+		}
+	}
 	address := cmp.Or(blankOf(n), aboutBlank)
 	loader := p.frameBegins(n, address, "scriptInitiated")
 	r := p.framed[n]

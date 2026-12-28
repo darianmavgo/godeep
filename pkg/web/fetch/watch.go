@@ -4,8 +4,10 @@ import (
 	"bufio"
 	"cmp"
 	"context"
+	"crypto/rand"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
@@ -169,14 +171,19 @@ func (w *Watch) PastCache() (stop func()) {
 // Listen has fn told of each step from now on: *Sent, *Answered, *Came and *Ended,
 // for each request in that order. fn runs on the goroutine of the request, must not
 // wait, and may keep but not change what it gets. stop ends it.
-func (w *Watch) Listen(fn func(step any)) (stop func()) {
+func (w *Watch) Listen(fn func(step any)) (stop func()) { return w.listen(fn, 1) }
+
+// ListenFirst is Listen for one that is told before those that Listen has.
+func (w *Watch) ListenFirst(fn func(step any)) (stop func()) { return w.listen(fn, -1) }
+
+func (w *Watch) listen(fn func(step any), side int) (stop func()) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.to == nil {
 		w.to = map[int]func(any){}
 	}
 	w.next++
-	id := w.next
+	id := side * w.next
 	w.to[id] = fn
 	w.some.Store(true)
 	return func() {
@@ -202,7 +209,7 @@ func Tell(ctx context.Context, step any) {
 
 func (w *Watch) tell(step any) {
 	w.mu.Lock()
-	for _, id := range slices.Sorted(maps.Keys(w.to)) { // in the order that they came
+	for _, id := range slices.Sorted(maps.Keys(w.to)) { // in the order that they came, after those of ListenFirst
 		w.to[id](step)
 	}
 	w.mu.Unlock()
@@ -563,7 +570,15 @@ func frameOf(ctx context.Context) frame {
 
 var watchedIDs atomic.Int64
 
-// NewID is an ID for a request, and for the document that it brings.
+// NewDocumentID is an ID for a document, and for the request that brings it or the script
+// of a worker: Chromium's are random, and only the others are counted.
+func NewDocumentID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	return fmt.Sprintf("%X", b)
+}
+
+// NewID is an ID for any other request.
 func NewID() string { return "1000." + strconv.FormatInt(watchedIDs.Add(1), 10) }
 
 // watched is one request that a Watch is told of.
@@ -620,14 +635,18 @@ func (f *Fetcher) watch(ctx context.Context, r Request) *watched {
 		h.t.r = r
 		return h.t
 	}
-	id := cmp.Or(r.Name, r.ID)
-	if id == "" {
-		id = NewID()
-	}
-	t := &watched{w: w, id: id, r: r, begun: clock.Now()}
+	t := &watched{w: w, id: cmp.Or(r.Name, r.ID), r: r, begun: clock.Now()}
 	t.times.conns = &f.numbers
 	t.dressed = func() http.Header { return f.shownHeaders(ctx, t.r) }
 	t.icon = ctx.Value(iconKey{}) != nil
+	if t.id == "" {
+		switch t.kind() {
+		case "document", "iframe", "prefetch", "worker", "sharedworker", "serviceworker":
+			t.id = NewDocumentID()
+		default:
+			t.id = NewID()
+		}
+	}
 	t.script, _ = ctx.Value(scriptKey{}).(*WorkerScript)
 	t.document, _ = ctx.Value(documentKey{}).(string)
 	if page, cross, ok := TopLevel(ctx); ok && page != nil {
