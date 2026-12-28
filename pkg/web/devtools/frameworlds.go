@@ -267,3 +267,23 @@ func (r *scripts) madeIn(w *world, realm *value.Intrinsics) *world {
 	}
 	return w
 }
+
+// worldAt is the world of page that the scripts of w belong to there: its own, or the
+// isolated one of that name. A script can add listeners in another page of its origin.
+func (r *scripts) worldAt(page *content.Page, w *world) *world {
+	if w.page == page {
+		return w
+	}
+	if w.own == nil {
+		if o, err := r.of(page); err == nil {
+			return o
+		}
+		return nil
+	}
+	for _, o := range r.others {
+		if o.page == page && o.name == w.name {
+			return o
+		}
+	}
+	return nil
+}
