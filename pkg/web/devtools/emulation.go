@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
@@ -82,6 +83,7 @@ func newEmulation(s *Session) Part {
 			}
 		},
 		Close: func() {
+			e.leave()
 			if e.on {
 				e.tell(nil)
 			}
@@ -662,12 +664,46 @@ func (e *emulation) zone(c *Call) (any, error) {
 	if err := need(c, "timezoneId"); err != nil {
 		return nil, err
 	}
-	if ok, _ := v8.KnowsPlace(a.ID, ""); !ok {
+	known, _ := v8.KnowsPlace(a.ID, "")
+	inPlace.Lock()
+	by := inPlace.zone[e.s.target]
+	switch {
+	case a.ID == "" && by == e:
+		delete(inPlace.zone, e.s.target)
+	case by != nil && (a.ID == "" || a.ID == by.now.Zone), by == e && !known: // as Chromium: it stays, without an error
+		inPlace.Unlock()
+		return nil, nil
+	case by != nil && by != e:
+		inPlace.Unlock()
+		return nil, &Error{Code: serverError, Message: "Timezone override is already in effect"}
+	case !known:
+		inPlace.Unlock()
 		return nil, invalid("Invalid timezone id")
+	case a.ID != "":
+		inPlace.zone[e.s.target] = e
 	}
 	e.now.Zone = a.ID
+	inPlace.Unlock()
 	e.apply()
 	return nil, nil
+}
+
+// inPlace says which session of a tab has given it a timezone or a language: another one
+// can't then. (Chromium has that for all tabs of a process.)
+var inPlace = struct {
+	sync.Mutex
+	zone, locale map[Target]*emulation
+}{zone: map[Target]*emulation{}, locale: map[Target]*emulation{}}
+
+// leave gives up what e has in inPlace.
+func (e *emulation) leave() {
+	inPlace.Lock()
+	defer inPlace.Unlock()
+	for _, m := range []map[Target]*emulation{inPlace.zone, inPlace.locale} {
+		if m[e.s.target] == e {
+			delete(m, e.s.target)
+		}
+	}
 }
 
 func (e *emulation) locale(c *Call) (any, error) {
@@ -678,10 +714,23 @@ func (e *emulation) locale(c *Call) (any, error) {
 		return nil, err
 	}
 	a.Locale = strings.ReplaceAll(a.Locale, "_", "-") // ICU's way of writing it
-	if _, ok := v8.KnowsPlace("", a.Locale); !ok {
+	_, known := v8.KnowsPlace("", a.Locale)
+	inPlace.Lock()
+	by := inPlace.locale[e.s.target]
+	switch {
+	case by != nil && by != e:
+		inPlace.Unlock()
+		return nil, &Error{Code: serverError, Message: "Another locale override is already in effect"}
+	case !known:
+		inPlace.Unlock()
 		return nil, &Error{Code: serverError, Message: "Invalid locale name"}
+	case a.Locale == "":
+		delete(inPlace.locale, e.s.target)
+	default:
+		inPlace.locale[e.s.target] = e
 	}
 	e.now.Locale = a.Locale
+	inPlace.Unlock()
 	e.apply()
 	return nil, nil
 }
