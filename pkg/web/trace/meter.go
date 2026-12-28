@@ -1,6 +1,7 @@
 package trace
 
 import (
+	"slices"
 	"sync"
 	"time"
 
@@ -59,11 +60,11 @@ func (s *Slot) Measure() (m *Meter, stop func()) {
 // Totals are those up to now, but for what p, which may be nil, does right now: that is
 // in it up to here if p's goroutine asks.
 func (m *Meter) Totals(p *Page) Totals {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if p != nil && len(p.working.of) > 0 {
 		p.working.turn(m)
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	return m.all
 }
 
@@ -77,19 +78,24 @@ func (p *Page) Compiled(took time.Duration) {
 	}
 }
 
-// working is what a page and its frames are at: each is a part of the one before it.
+// working is what a page and its frames are at: each is a part of the one before it. The
+// Meter's mu guards it, as a frame that loads works beside the page.
 type working struct {
-	of    []Work
+	of    []begun
 	since time.Time
+	last  int
 }
 
-// turn counts the time since the last one for the innermost work.
+type begun struct {
+	what Work
+	nr   int
+}
+
+// turn counts the time since the last one for the innermost work. m is locked.
 func (w *working) turn(m *Meter) {
 	now := clock.Now()
 	if n := len(w.of); n > 0 {
-		m.mu.Lock()
-		m.all.Took[w.of[n-1]] += now.Sub(w.since)
-		m.mu.Unlock()
+		m.all.Took[w.of[n-1].what] += now.Sub(w.since)
 	}
 	w.since = now
 }
@@ -104,21 +110,25 @@ func (p *Page) Work(what Work) (end func(done bool)) {
 		return func(bool) {}
 	}
 	m, w := &p.slot.meter, p.working
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	w.turn(m)
-	n := len(w.of)
-	if n > 0 && (what == Other || what == Script && w.of[n-1] == Command) {
-		what = w.of[n-1]
+	if n := len(w.of); n > 0 && (what == Other || what == Script && w.of[n-1].what == Command) {
+		what = w.of[n-1].what
 	}
-	w.of = append(w.of, what)
+	w.last++
+	nr := w.last
+	w.of = append(w.of, begun{what, nr})
 	return func(done bool) {
-		if len(w.of) <= n {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		n := slices.IndexFunc(w.of, func(b begun) bool { return b.nr == nr })
+		if n < 0 {
 			return
 		}
 		w.turn(m)
 		w.of = w.of[:n]
 		if done {
-			m.mu.Lock()
-			defer m.mu.Unlock()
 			switch what {
 			case Style:
 				m.all.Styles++

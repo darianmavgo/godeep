@@ -2614,6 +2614,9 @@ func (p *Page) TextRects(n *dom.Node, from, to int) []float64 {
 	if n.Type != dom.TypeText || n.Parent == nil {
 		return nil
 	}
+	if from == to {
+		return p.caretRects(n, from)
+	}
 	// Layout knows the text of an element, not of its nodes, and drops white
 	// space: count the other characters.
 	a, b, all := 0, 0, 0
@@ -3671,6 +3674,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if ref := p.chosenReferrer(u, a); ref != "" {
 			reqHeader.Set("Referer", ref)
 		}
+		policy := p.chosenPolicy(a)
 		if a[0] == "fetch" && u.Scheme == "blob" && !p.fetcher.HasBlob(u.String()) {
 			how := "fetch"
 			if len(a) > 14 && a[14] == "xmlhttprequest" {
@@ -3790,7 +3794,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		_, refused := p.securedAs(u, dest, func(err error) string {
 			if asked = fetch.NewID(); err != nil {
 				p.fetcher.TellRefused(p.withTop(p.ctxOrBG()), fetch.Request{ID: asked, By: by, Method: method, URL: resolvedURL, Header: reqHeader, Body: bodyBytes,
-					Credentials: creds, InitiatorOrigin: initiatorOrigin, Mode: fetchMode, Dest: "empty", Shown: shown, XHR: xhr, Priority: priority}, "mixed-content")
+					Credentials: creds, InitiatorOrigin: initiatorOrigin, Mode: fetchMode, Dest: "empty", Shown: shown, XHR: xhr, Policy: policy, Priority: priority}, "mixed-content")
 			}
 			return asked
 		})
@@ -3835,6 +3839,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				XHR:             xhr,
 				Reading:         ans.reads,
 				Order:           turn,
+				Policy:          policy,
 				Priority:        priority,
 				OnHead:          func(r *fetch.Response) { streamed = true; ans.head(r) },
 				OnBody:          func(b []byte) error { return ans.body(fetchCtx, b) },

@@ -1,0 +1,29 @@
+== #s
+combobox "" ignored false, 1 in it
+MenuListPopup "" ignored false, 2 in it
+generic "" ignored false, 2 in it
+none "" ignored true, 1 in it
+RootWebArea "t" ignored false, 1 in it
+== #l
+listbox "" ignored false, 1 in it
+none "" ignored true, 1 in it
+option "one" ignored false, 0 in it
+generic "" ignored false, 2 in it
+none "" ignored true, 1 in it
+RootWebArea "t" ignored false, 1 in it
+== optgroup
+group "g" ignored false, 1 in it
+none "" ignored true, 1 in it
+option "two" ignored false, 0 in it
+MenuListPopup "" ignored false, 2 in it
+combobox "" ignored false, 1 in it
+generic "" ignored false, 2 in it
+none "" ignored true, 1 in it
+RootWebArea "t" ignored false, 1 in it
+== option
+option "one" ignored false, 0 in it
+MenuListPopup "" ignored false, 2 in it
+combobox "" ignored false, 1 in it
+generic "" ignored false, 2 in it
+none "" ignored true, 1 in it
+RootWebArea "t" ignored false, 1 in it

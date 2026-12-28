@@ -1,0 +1,512 @@
+== keys
+--- down: li#b
+<div id="work" class="one two"><p id="a" title="The title" data-x="1">First <b>bold</b> text</p><!-- a comment --><ul id="l"><li id="c">Two</li><li id="b">One</li><li id="d">Three</li></ul><img id="i" alt="none"><span id="s">short</span></div>
+- <!DOCTYPE html>
+- <html lang=​"en">​view-source
+- <head>​…​</head>​
+- <body>​
+  - <div id=​"work" class=​"one two">​
+    - <p id=​"a" title=​"The title" data-x=​"1">​…​</p>​
+    - <!-- a comment -->
+    - <ul id=​"l">​
+      - <li id=​"c">​…​</li>​
+      > <li id=​"b">​…​</li>​
+      - <li id=​"d">​…​</li>​
+      - </ul>​
+    - <img id=​"i" alt=​"none">​
+    - <span id=​"s">​short​</span>​
+    - </div>​
+  - <div id=​"host">​…​</div>​
+  - <svg id=​"v" width=​"20" height=​"20">​…​</svg>​
+  - <p id=​"long">​…​</p>​
+  - <script>​…​</script>​
+  - </body>​
+- </html>​
+--- down twice: li#b
+<div id="work" class="one two"><p id="a" title="The title" data-x="1">First <b>bold</b> text</p><!-- a comment --><ul id="l"><li id="c">Two</li><li id="d">Three</li><li id="b">One</li></ul><img id="i" alt="none"><span id="s">short</span></div>
+- <!DOCTYPE html>
+- <html lang=​"en">​view-source
+- <head>​…​</head>​
+- <body>​
+  - <div id=​"work" class=​"one two">​
+    - <p id=​"a" title=​"The title" data-x=​"1">​…​</p>​
+    - <!-- a comment -->
+    - <ul id=​"l">​
+      - <li id=​"c">​…​</li>​
+      - <li id=​"d">​…​</li>​
+      > <li id=​"b">​…​</li>​
+      - </ul>​
+    - <img id=​"i" alt=​"none">​
+    - <span id=​"s">​short​</span>​
+    - </div>​
+  - <div id=​"host">​…​</div>​
+  - <svg id=​"v" width=​"20" height=​"20">​…​</svg>​
+  - <p id=​"long">​…​</p>​
+  - <script>​…​</script>​
+  - </body>​
+- </html>​
+--- at the end: li#b
+<div id="work" class="one two"><p id="a" title="The title" data-x="1">First <b>bold</b> text</p><!-- a comment --><ul id="l"><li id="c">Two</li><li id="d">Three</li><li id="b">One</li></ul><img id="i" alt="none"><span id="s">short</span></div>
+- <!DOCTYPE html>
+- <html lang=​"en">​view-source
+- <head>​…​</head>​
+- <body>​
+  - <div id=​"work" class=​"one two">​
+    - <p id=​"a" title=​"The title" data-x=​"1">​…​</p>​
+    - <!-- a comment -->
+    - <ul id=​"l">​
+      - <li id=​"c">​…​</li>​
+      - <li id=​"d">​…​</li>​
+      > <li id=​"b">​…​</li>​
+      - </ul>​
+    - <img id=​"i" alt=​"none">​
+    - <span id=​"s">​short​</span>​
+    - </div>​
+  - <div id=​"host">​…​</div>​
+  - <svg id=​"v" width=​"20" height=​"20">​…​</svg>​
+  - <p id=​"long">​…​</p>​
+  - <script>​…​</script>​
+  - </body>​
+- </html>​
+--- up: li#b
+<div id="work" class="one two"><p id="a" title="The title" data-x="1">First <b>bold</b> text</p><!-- a comment --><ul id="l"><li id="c">Two</li><li id="b">One</li><li id="d">Three</li></ul><img id="i" alt="none"><span id="s">short</span></div>
+- <!DOCTYPE html>
+- <html lang=​"en">​view-source
+- <head>​…​</head>​
+- <body>​
+  - <div id=​"work" class=​"one two">​
+    - <p id=​"a" title=​"The title" data-x=​"1">​…​</p>​
+    - <!-- a comment -->
+    - <ul id=​"l">​
+      - <li id=​"c">​…​</li>​
+      > <li id=​"b">​…​</li>​
+      - <li id=​"d">​…​</li>​
+      - </ul>​
+    - <img id=​"i" alt=​"none">​
+    - <span id=​"s">​short​</span>​
+    - </div>​
+  - <div id=​"host">​…​</div>​
+  - <svg id=​"v" width=​"20" height=​"20">​…​</svg>​
+  - <p id=​"long">​…​</p>​
+  - <script>​…​</script>​
+  - </body>​
+- </html>​
+--- undone: li#d
+<div id="work" class="one two"><p id="a" title="The title" data-x="1">First <b>bold</b> text</p><!-- a comment --><ul id="l"><li id="b">One</li><li id="c">Two</li><li id="d">Three</li></ul><img id="i" alt="none"><span id="s">short</span></div>
+- <!DOCTYPE html>
+- <html lang=​"en">​view-source
+- <head>​…​</head>​
+- <body>​
+  - <div id=​"work" class=​"one two">​
+    - <p id=​"a" title=​"The title" data-x=​"1">​…​</p>​
+    - <!-- a comment -->
+    - <ul id=​"l">​
+      - <li id=​"b">​…​</li>​
+      - <li id=​"c">​…​</li>​
+      > <li id=​"d">​…​</li>​
+      - </ul>​
+    - <img id=​"i" alt=​"none">​
+    - <span id=​"s">​short​</span>​
+    - </div>​
+  - <div id=​"host">​…​</div>​
+  - <svg id=​"v" width=​"20" height=​"20">​…​</svg>​
+  - <p id=​"long">​…​</p>​
+  - <script>​…​</script>​
+  - </body>​
+- </html>​
+--- deleted: li#c
+<div id="work" class="one two"><p id="a" title="The title" data-x="1">First <b>bold</b> text</p><!-- a comment --><ul id="l"><li id="b">One</li><li id="c">Two</li></ul><img id="i" alt="none"><span id="s">short</span></div>
+- <!DOCTYPE html>
+- <html lang=​"en">​view-source
+- <head>​…​</head>​
+- <body>​
+  - <div id=​"work" class=​"one two">​
+    - <p id=​"a" title=​"The title" data-x=​"1">​…​</p>​
+    - <!-- a comment -->
+    - <ul id=​"l">​
+      - <li id=​"b">​…​</li>​
+      > <li id=​"c">​…​</li>​
+      - </ul>​
+    - <img id=​"i" alt=​"none">​
+    - <span id=​"s">​short​</span>​
+    - </div>​
+  - <div id=​"host">​…​</div>​
+  - <svg id=​"v" width=​"20" height=​"20">​…​</svg>​
+  - <p id=​"long">​…​</p>​
+  - <script>​…​</script>​
+  - </body>​
+- </html>​
+--- undone: li#c
+<div id="work" class="one two"><p id="a" title="The title" data-x="1">First <b>bold</b> text</p><!-- a comment --><ul id="l"><li id="b">One</li><li id="c">Two</li><li id="d">Three</li></ul><img id="i" alt="none"><span id="s">short</span></div>
+- <!DOCTYPE html>
+- <html lang=​"en">​view-source
+- <head>​…​</head>​
+- <body>​
+  - <div id=​"work" class=​"one two">​
+    - <p id=​"a" title=​"The title" data-x=​"1">​…​</p>​
+    - <!-- a comment -->
+    - <ul id=​"l">​
+      - <li id=​"b">​…​</li>​
+      > <li id=​"c">​…​</li>​
+      - <li id=​"d">​…​</li>​
+      - </ul>​
+    - <img id=​"i" alt=​"none">​
+    - <span id=​"s">​short​</span>​
+    - </div>​
+  - <div id=​"host">​…​</div>​
+  - <svg id=​"v" width=​"20" height=​"20">​…​</svg>​
+  - <p id=​"long">​…​</p>​
+  - <script>​…​</script>​
+  - </body>​
+- </html>​
+--- deleted: li#c
+<div id="work" class="one two"><p id="a" title="The title" data-x="1">First <b>bold</b> text</p><!-- a comment --><ul id="l"><li id="c">Two</li><li id="d">Three</li></ul><img id="i" alt="none"><span id="s">short</span></div>
+- <!DOCTYPE html>
+- <html lang=​"en">​view-source
+- <head>​…​</head>​
+- <body>​
+  - <div id=​"work" class=​"one two">​
+    - <p id=​"a" title=​"The title" data-x=​"1">​…​</p>​
+    - <!-- a comment -->
+    - <ul id=​"l">​
+      > <li id=​"c">​…​</li>​
+      - <li id=​"d">​…​</li>​
+      - </ul>​
+    - <img id=​"i" alt=​"none">​
+    - <span id=​"s">​short​</span>​
+    - </div>​
+  - <div id=​"host">​…​</div>​
+  - <svg id=​"v" width=​"20" height=​"20">​…​</svg>​
+  - <p id=​"long">​…​</p>​
+  - <script>​…​</script>​
+  - </body>​
+- </html>​
+--- duplicated: li#d
+<div id="work" class="one two"><p id="a" title="The title" data-x="1">First <b>bold</b> text</p><!-- a comment --><ul id="l"><li id="b">One</li><li id="c">Two</li><li id="d">Three</li><li id="d">Three</li></ul><img id="i" alt="none"><span id="s">short</span></div>
+- <!DOCTYPE html>
+- <html lang=​"en">​view-source
+- <head>​…​</head>​
+- <body>​
+  - <div id=​"work" class=​"one two">​
+    - <p id=​"a" title=​"The title" data-x=​"1">​…​</p>​
+    - <!-- a comment -->
+    - <ul id=​"l">​
+      - <li id=​"b">​…​</li>​
+      - <li id=​"c">​…​</li>​
+      > <li id=​"d">​…​</li>​
+      - <li id=​"d">​…​</li>​
+      - </ul>​
+    - <img id=​"i" alt=​"none">​
+    - <span id=​"s">​short​</span>​
+    - </div>​
+  - <div id=​"host">​…​</div>​
+  - <svg id=​"v" width=​"20" height=​"20">​…​</svg>​
+  - <p id=​"long">​…​</p>​
+  - <script>​…​</script>​
+  - </body>​
+- </html>​
+--- undone: li#d
+<div id="work" class="one two"><p id="a" title="The title" data-x="1">First <b>bold</b> text</p><!-- a comment --><ul id="l"><li id="b">One</li><li id="c">Two</li><li id="d">Three</li></ul><img id="i" alt="none"><span id="s">short</span></div>
+- <!DOCTYPE html>
+- <html lang=​"en">​view-source
+- <head>​…​</head>​
+- <body>​
+  - <div id=​"work" class=​"one two">​
+    - <p id=​"a" title=​"The title" data-x=​"1">​…​</p>​
+    - <!-- a comment -->
+    - <ul id=​"l">​
+      - <li id=​"b">​…​</li>​
+      - <li id=​"c">​…​</li>​
+      > <li id=​"d">​…​</li>​
+      - </ul>​
+    - <img id=​"i" alt=​"none">​
+    - <span id=​"s">​short​</span>​
+    - </div>​
+  - <div id=​"host">​…​</div>​
+  - <svg id=​"v" width=​"20" height=​"20">​…​</svg>​
+  - <p id=​"long">​…​</p>​
+  - <script>​…​</script>​
+  - </body>​
+- </html>​
+== drag
+--- drag #d to #b true, false, "<li id=\"d\">", true, : li#d
+<div id="work" class="one two"><p id="a" title="The title" data-x="1">First <b>bold</b> text</p><!-- a comment --><ul id="l"><li id="d">Three</li><li id="b">One</li><li id="c">Two</li></ul><img id="i" alt="none"><span id="s">short</span></div>
+- <!DOCTYPE html>
+- <html lang=​"en">​view-source
+- <head>​…​</head>​
+- <body>​
+  - <div id=​"work" class=​"one two">​
+    - <p id=​"a" title=​"The title" data-x=​"1">​…​</p>​
+    - <!-- a comment -->
+    - <ul id=​"l">​
+      > <li id=​"d">​
+        - ::marker​
+        - "Three"
+        - </li>​
+      - <li id=​"b">​…​</li>​
+      - <li id=​"c">​…​</li>​
+      - </ul>​
+    - <img id=​"i" alt=​"none">​
+    - <span id=​"s">​short​</span>​
+    - </div>​
+  - <div id=​"host">​…​</div>​
+  - <svg id=​"v" width=​"20" height=​"20">​…​</svg>​
+  - <p id=​"long">​…​</p>​
+  - <script>​…​</script>​
+  - </body>​
+- </html>​
+--- drag #a to #l true, false, "<p id=\"a\" title=\"The title\" data-x=\"1\">…</p>", true, : p#a
+<div id="work" class="one two"><!-- a comment --><p id="a" title="The title" data-x="1">First <b>bold</b> text</p><ul id="l"><li id="b">One</li><li id="c">Two</li><li id="d">Three</li></ul><img id="i" alt="none"><span id="s">short</span></div>
+- <!DOCTYPE html>
+- <html lang=​"en">​view-source
+- <head>​…​</head>​
+- <body>​
+  - <div id=​"work" class=​"one two">​
+    - <!-- a comment -->
+    > <p id=​"a" title=​"The title" data-x=​"1">​…​</p>​
+    - <ul id=​"l">​
+      - <li id=​"b">​…​</li>​
+      - <li id=​"c">​…​</li>​
+      - <li id=​"d">​…​</li>​
+      - </ul>​
+    - <img id=​"i" alt=​"none">​
+    - <span id=​"s">​short​</span>​
+    - </div>​
+  - <div id=​"host">​…​</div>​
+  - <svg id=​"v" width=​"20" height=​"20">​…​</svg>​
+  - <p id=​"long">​…​</p>​
+  - <script>​…​</script>​
+  - </body>​
+- </html>​
+--- drag #s to #work true, false, "<span id=\"s\">short</span>", true, : span#s
+<div id="work" class="one two"><p id="a" title="The title" data-x="1">First <b>bold</b> text</p><!-- a comment --><ul id="l"><li id="b">One</li><li id="c">Two</li><li id="d">Three</li></ul><img id="i" alt="none"><span id="s">short</span></div>
+- <!DOCTYPE html>
+- <html lang=​"en">​view-source
+- <head>​…​</head>​
+- <body>​
+  - <div id=​"work" class=​"one two">​
+    - <p id=​"a" title=​"The title" data-x=​"1">​…​</p>​
+    - <!-- a comment -->
+    - <ul id=​"l">​
+      - <li id=​"b">​…​</li>​
+      - <li id=​"c">​…​</li>​
+      - <li id=​"d">​…​</li>​
+      - </ul>​
+    - <img id=​"i" alt=​"none">​
+    > <span id=​"s">​short​</span>​
+    - </div>​
+  - <div id=​"host">​…​</div>​
+  - <svg id=​"v" width=​"20" height=​"20">​…​</svg>​
+  - <p id=​"long">​…​</p>​
+  - <script>​…​</script>​
+  - </body>​
+- </html>​
+--- drag #work to #l true, false, "<div id=\"work\" class=\"one two\">", false, : div#work
+<div id="work" class="one two"><p id="a" title="The title" data-x="1">First <b>bold</b> text</p><!-- a comment --><ul id="l"><li id="b">One</li><li id="c">Two</li><li id="d">Three</li></ul><img id="i" alt="none"><span id="s">short</span></div>
+- <!DOCTYPE html>
+- <html lang=​"en">​view-source
+- <head>​…​</head>​
+- <body>​
+  > <div id=​"work" class=​"one two">​
+    - <p id=​"a" title=​"The title" data-x=​"1">​…​</p>​
+    - <!-- a comment -->
+    - <ul id=​"l">​
+      - <li id=​"b">​…​</li>​
+      - <li id=​"c">​…​</li>​
+      - <li id=​"d">​…​</li>​
+      - </ul>​
+    - <img id=​"i" alt=​"none">​
+    - <span id=​"s">​short​</span>​
+    - </div>​
+  - <div id=​"host">​…​</div>​
+  - <svg id=​"v" width=​"20" height=​"20">​…​</svg>​
+  - <p id=​"long">​…​</p>​
+  - <script>​…​</script>​
+  - </body>​
+- </html>​
+--- drag body to #l false, false, "", false, : body
+<div id="work" class="one two"><p id="a" title="The title" data-x="1">First <b>bold</b> text</p><!-- a comment --><ul id="l"><li id="b">One</li><li id="c">Two</li><li id="d">Three</li></ul><img id="i" alt="none"><span id="s">short</span></div>
+- <!DOCTYPE html>
+- <html lang=​"en">​view-source
+- <head>​…​</head>​
+> <body>​
+  - <div id=​"work" class=​"one two">​
+    - <p id=​"a" title=​"The title" data-x=​"1">​…​</p>​
+    - <!-- a comment -->
+    - <ul id=​"l">​
+      - <li id=​"b">​…​</li>​
+      - <li id=​"c">​…​</li>​
+      - <li id=​"d">​…​</li>​
+      - </ul>​
+    - <img id=​"i" alt=​"none">​
+    - <span id=​"s">​short​</span>​
+    - </div>​
+  - <div id=​"host">​…​</div>​
+  - <svg id=​"v" width=​"20" height=​"20">​…​</svg>​
+  - <p id=​"long">​…​</p>​
+  - <script>​…​</script>​
+  - </body>​
+- </html>​
+--- undone: body
+<div id="work" class="one two"><p id="a" title="The title" data-x="1">First <b>bold</b> text</p><!-- a comment --><ul id="l"><li id="b">One</li><li id="c">Two</li><li id="d">Three</li></ul><img id="i" alt="none"><span id="s">short</span></div>
+- <!DOCTYPE html>
+- <html lang=​"en">​view-source
+- <head>​…​</head>​
+> <body>​
+  - <div id=​"work" class=​"one two">​
+    - <p id=​"a" title=​"The title" data-x=​"1">​…​</p>​
+    - <!-- a comment -->
+    - <ul id=​"l">​
+      - <li id=​"b">​…​</li>​
+      - <li id=​"c">​…​</li>​
+      - <li id=​"d">​…​</li>​
+      - </ul>​
+    - <img id=​"i" alt=​"none">​
+    - <span id=​"s">​short​</span>​
+    - </div>​
+  - <div id=​"host">​…​</div>​
+  - <svg id=​"v" width=​"20" height=​"20">​…​</svg>​
+  - <p id=​"long">​…​</p>​
+  - <script>​…​</script>​
+  - </body>​
+- </html>​
+== clipboard
+COPIED <p id="a" title="The title" data-x="1">First <b>bold</b> text</p>
+--- copied into #l: p#a
+<div id="work" class="one two"><p id="a" title="The title" data-x="1">First <b>bold</b> text</p><!-- a comment --><ul id="l"><li id="b">One</li><li id="c">Two</li><li id="d">Three</li><p id="a" title="The title" data-x="1">First <b>bold</b> text</p></ul><img id="i" alt="none"><span id="s">short</span></div>
+- <!DOCTYPE html>
+- <html lang=​"en">​view-source
+- <head>​…​</head>​
+- <body>​
+  - <div id=​"work" class=​"one two">​
+    - <p id=​"a" title=​"The title" data-x=​"1">​…​</p>​
+    - <!-- a comment -->
+    - <ul id=​"l">​
+      - <li id=​"b">​…​</li>​
+      - <li id=​"c">​…​</li>​
+      - <li id=​"d">​…​</li>​
+      > <p id=​"a" title=​"The title" data-x=​"1">​…​</p>​
+      - </ul>​
+    - <img id=​"i" alt=​"none">​
+    - <span id=​"s">​short​</span>​
+    - </div>​
+  - <div id=​"host">​…​</div>​
+  - <svg id=​"v" width=​"20" height=​"20">​…​</svg>​
+  - <p id=​"long">​…​</p>​
+  - <script>​…​</script>​
+  - </body>​
+- </html>​
+--- undone: li#d
+<div id="work" class="one two"><p id="a" title="The title" data-x="1">First <b>bold</b> text</p><!-- a comment --><ul id="l"><li id="b">One</li><li id="c">Two</li><li id="d">Three</li></ul><img id="i" alt="none"><span id="s">short</span></div>
+- <!DOCTYPE html>
+- <html lang=​"en">​view-source
+- <head>​…​</head>​
+- <body>​
+  - <div id=​"work" class=​"one two">​
+    - <p id=​"a" title=​"The title" data-x=​"1">​…​</p>​
+    - <!-- a comment -->
+    - <ul id=​"l">​
+      - <li id=​"b">​…​</li>​
+      - <li id=​"c">​…​</li>​
+      > <li id=​"d">​…​</li>​
+      - </ul>​
+    - <img id=​"i" alt=​"none">​
+    - <span id=​"s">​short​</span>​
+    - </div>​
+  - <div id=​"host">​…​</div>​
+  - <svg id=​"v" width=​"20" height=​"20">​…​</svg>​
+  - <p id=​"long">​…​</p>​
+  - <script>​…​</script>​
+  - </body>​
+- </html>​
+COPIED <span id="s">short</span>
+in clipboard <span id=​"s">​short​</span>​
+can paste falsetruetrue
+--- cut into #l: span#s
+<div id="work" class="one two"><p id="a" title="The title" data-x="1">First <b>bold</b> text</p><!-- a comment --><ul id="l"><li id="b">One</li><li id="c">Two</li><li id="d">Three</li><span id="s">short</span></ul><img id="i" alt="none"></div>
+- <!DOCTYPE html>
+- <html lang=​"en">​view-source
+- <head>​…​</head>​
+- <body>​
+  - <div id=​"work" class=​"one two">​
+    - <p id=​"a" title=​"The title" data-x=​"1">​…​</p>​
+    - <!-- a comment -->
+    - <ul id=​"l">​
+      - <li id=​"b">​…​</li>​
+      - <li id=​"c">​…​</li>​
+      - <li id=​"d">​…​</li>​
+      > <span id=​"s">​short​</span>​
+      - </ul>​
+    - <img id=​"i" alt=​"none">​
+    - </div>​
+  - <div id=​"host">​…​</div>​
+  - <svg id=​"v" width=​"20" height=​"20">​…​</svg>​
+  - <p id=​"long">​…​</p>​
+  - <script>​…​</script>​
+  - </body>​
+- </html>​
+--- undone: li#d
+<div id="work" class="one two"><p id="a" title="The title" data-x="1">First <b>bold</b> text</p><!-- a comment --><ul id="l"><li id="b">One</li><li id="c">Two</li><li id="d">Three</li></ul><img id="i" alt="none"><span id="s">short</span></div>
+- <!DOCTYPE html>
+- <html lang=​"en">​view-source
+- <head>​…​</head>​
+- <body>​
+  - <div id=​"work" class=​"one two">​
+    - <p id=​"a" title=​"The title" data-x=​"1">​…​</p>​
+    - <!-- a comment -->
+    - <ul id=​"l">​
+      - <li id=​"b">​…​</li>​
+      - <li id=​"c">​…​</li>​
+      > <li id=​"d">​…​</li>​
+      - </ul>​
+    - <img id=​"i" alt=​"none">​
+    - <span id=​"s">​short​</span>​
+    - </div>​
+  - <div id=​"host">​…​</div>​
+  - <svg id=​"v" width=​"20" height=​"20">​…​</svg>​
+  - <p id=​"long">​…​</p>​
+  - <script>​…​</script>​
+  - </body>​
+- </html>​
+COPIED <div id="host"><template shadowrootmode="open"><i id="in">inside</i><slot></slot></template></div>
+COPIED #a
+COPIED document.querySelector("#a")
+COPIED //*[@id="a"]
+COPIED /html/body/div[1]/p
+COPIED <p id="a" title="The title" data-x="1">First <b>bold</b> text</p>
+COPIED #a > b
+COPIED document.querySelector("#a > b")
+COPIED //*[@id="a"]/b
+COPIED /html/body/div[1]/p/b
+COPIED <b>bold</b>
+COPIED #c
+COPIED document.querySelector("#c")
+COPIED //*[@id="c"]
+COPIED /html/body/div[1]/ul/li[2]
+COPIED <li id="c">Two</li>
+COPIED #o
+COPIED document.querySelector("#o")
+COPIED //*[@id="o"]
+COPIED /html/body/svg/circle
+COPIED <circle id="o" r="8" cx="10" cy="10"></circle>
+COPIED body
+COPIED document.querySelector("body")
+COPIED /html/body
+COPIED /html/body
+COPIED <body><div id="work" class="one two"><p id="a" title="The title" data-x="1">First <b>bold</b> text</p><!-- a comment --><ul id="l"><li id="b">One</li><li id="c">Two</li><li id="d">Three</li></ul><img id="i" alt="none"><span id="s">short</span></div>
+<div id="host"></div><svg id="v" width="20" height="20"><circle id="o" r="8" cx="10" cy="10"></circle></svg><p id="long">Long text that goes on. Long text that goes on. Long text that goes on. Long text that goes on. Long text that goes on.</p>
+<script>document.querySelector("#host").attachShadow({mode: "open"}).innerHTML = "<i id=in>inside</i><slot></slot>";
+var bench = () => 0, clicks = 0; document.querySelector("#b").addEventListener("click", function clicked() { clicks++; });</script></body>
+COPIED html
+COPIED document.querySelector("html")
+COPIED /html
+COPIED /html
+COPIED <html lang="en"><head><title>Elements</title><style>#b { color: red } .hid { display: none }</style></head>
+<body><div id="work" class="one two"><p id="a" title="The title" data-x="1">First <b>bold</b> text</p><!-- a comment --><ul id="l"><li id="b">One</li><li id="c">Two</li><li id="d">Three</li></ul><img id="i" alt="none"><span id="s">short</span></div>
+<div id="host"></div><svg id="v" width="20" height="20"><circle id="o" r="8" cx="10" cy="10"></circle></svg><p id="long">Long text that goes on. Long text that goes on. Long text that goes on. Long text that goes on. Long text that goes on.</p>
+<script>document.querySelector("#host").attachShadow({mode: "open"}).innerHTML = "<i id=in>inside</i><slot></slot>";
+var bench = () => 0, clicks = 0; document.querySelector("#b").addEventListener("click", function clicked() { clicks++; });</script></body></html>
+COPIED #in
+COPIED document.querySelector("#host").shadowRoot.querySelector("#in")
+COPIED //*[@id="in"]
+COPIED     color: red;

@@ -29,9 +29,9 @@ type downloadEars struct {
 	over   bool
 }
 
-// hears has s tell its client of the files of b in the events of domain: those of its tab,
+// earsFor has s tell its client of the files of b in the events of domain: those of its tab,
 // or all if it is with the browser.
-func (s *Session) hears(b *content.BroadcastBus, domain string) *downloadEars {
+func (s *Session) earsFor(b *content.BroadcastBus, domain string) *downloadEars {
 	e := &downloadEars{follow: map[string]bool{}}
 	tab := ""
 	if s.whole() == nil {
@@ -85,7 +85,7 @@ func newDownloads(s *Session) Part {
 					if !in.Events {
 						d.deaf()
 					} else if d.ears[b] == nil {
-						d.ears[b] = s.hears(b, "Browser")
+						d.ears[b] = s.earsFor(b, "Browser")
 					}
 					return nil
 				})
@@ -153,7 +153,7 @@ func newPageDownloads(s *Session) Part {
 	on := false
 	hear := func(p *content.Page) {
 		if on && p != nil && p.Shared() != nil && d.ears[p.Shared()] == nil {
-			d.ears[p.Shared()] = s.hears(p.Shared(), "Page")
+			d.ears[p.Shared()] = s.earsFor(p.Shared(), "Page")
 		}
 	}
 	return Part{

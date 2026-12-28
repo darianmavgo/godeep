@@ -81,6 +81,9 @@ type Request struct {
 	// strict-origin-when-cross-origin (ReferrerHeader), unless Header already
 	// has a Referer.
 	Referrer string
+	// Policy is the referrer policy that the page has given it, "" for the default one: only
+	// for who watches. Header has what comes of it.
+	Policy string
 	// MaxLength, if not 0, refuses a whole body that is longer, with
 	// ErrTooLong, before it is read. It needs a request that isn't cached.
 	MaxLength int64
@@ -156,6 +159,7 @@ type reqMeta struct {
 	own        bool
 	frameAllow string
 	priority   string
+	policy     string
 	referrer   string
 	asks       bool      // a 304 is for the cache
 	crossing   *crossing // nil for navigations and what no page asked for
@@ -990,6 +994,7 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 		own:               r.Own,
 		frameAllow:        r.FrameAllow,
 		priority:          r.Priority,
+		policy:            r.Policy,
 		referrer:          r.Referrer,
 		crossing:          newCrossing(ctx, r, mode),
 		asks:              r.asks != nil,

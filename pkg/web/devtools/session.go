@@ -352,11 +352,15 @@ type Session struct {
 	// pausedFor is a string: what the page shows while the debugger holds it.
 	pausedFor atomic.Value
 
-	mu     sync.Mutex // for send: messages go one at a time, in order
-	closed bool
-	others map[string]*Session // of the root: by id
-	tab    bool                // it is with the tab, and not the page in it
-	shown  *Session            // of a root with the tab: the first one with its page
+	mu       sync.Mutex // for send: messages go one at a time, in order
+	closed   bool
+	others   map[string]*Session    // of the root: by id
+	hears    atomic.Bool            // of the page's message boxes: Page is enabled
+	tab      bool                   // it is with the tab, and not the page in it
+	seat     *content.Window        // of the tab, for a session that the browser began; may be nil
+	endPages atomic.Pointer[func()] // of one with a tab: ends those that it began with its page
+	context  string                 // its browser context; "": not known without a page
+	shown    *Session               // of a root with the tab: the first one with its page
 
 	// See inspector.go.
 	arrivals atomic.Int64     // counts what is told of a page before the tab shows it
@@ -480,7 +484,13 @@ func (s *Session) begin() {
 			}
 		}
 		if s.tab {
-			s.parts["Runtime"] = Part{Commands: Commands{"runIfWaitingForDebugger": func(*Call) (any, error) { return nil, nil }}}
+			s.parts["Runtime"] = Part{Commands: Commands{"runIfWaitingForDebugger": func(*Call) (any, error) {
+				s.Resume()
+				return nil, nil
+			}}}
+		} else if s.whole() != nil {
+			c := &cookieTable{s}
+			s.parts["Storage"] = Part{Commands: Commands{"getCookies": c.all, "setCookies": c.setAll, "clearCookies": c.clear}}
 		}
 		s.direct.Store(&direct)
 	})
@@ -584,6 +594,7 @@ func (s *Session) letGo(till int64) {
 
 // Close ends s.
 func (s *Session) Close() {
+	s.unhear()
 	r := s.root
 	r.mu.Lock()
 	s.closed = true

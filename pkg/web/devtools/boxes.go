@@ -156,12 +156,7 @@ func (d *tree) atPoint(c *Call) (any, error) {
 	}
 	var n *dom.Node
 	if c.Page != nil && c.Page.InView(float64(in.X), float64(in.Y)) {
-		if n = c.Page.NodeAt(float64(in.X), float64(in.Y)); in.All {
-			n = c.Page.AnyNodeAt(float64(in.X), float64(in.Y))
-		}
-	}
-	for n != nil && n.Type == dom.TypeText {
-		n = n.Up()
+		n = d.t.seenAt(c.Page, float64(in.X), float64(in.Y), in.All)
 	}
 	if n == nil {
 		return nil, errors.New("No node found at given location")

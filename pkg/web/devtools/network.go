@@ -400,6 +400,9 @@ func typeOfSent(t *fetch.Sent) string {
 	if t.Kind == "prefetch" && !ahead(t) {
 		return "Other" // of a link
 	}
+	if t.Kind == "" && t.Priority == "beacon" {
+		return "Ping"
+	}
 	return resourceType(t.Kind)
 }
 
@@ -445,7 +448,9 @@ func priority(s *fetch.Sent) string {
 	case "style_unused":
 		return "VeryLow"
 	}
-	switch resourceType(s.Kind) {
+	switch typeOfSent(s) {
+	case "Ping":
+		return "VeryLow"
 	case "Document", "Stylesheet":
 		return "VeryHigh"
 	case "Font":
@@ -863,7 +868,7 @@ func (n *network) goes(t *fetch.Sent) {
 	address, fragment, _ := strings.Cut(t.URL, "#")
 	asked := map[string]any{
 		"url": address, "method": t.Method, "headers": shown, "initialPriority": priority(t),
-		"referrerPolicy": "strict-origin-when-cross-origin", "mixedContentType": "none", "isSameSite": sameSite(t),
+		"referrerPolicy": cmp.Or(t.Policy, "strict-origin-when-cross-origin"), "mixedContentType": "none", "isSameSite": sameSite(t),
 	}
 	if t.Refused == "mixed-content" {
 		asked["mixedContentType"] = "blockable"

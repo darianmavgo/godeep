@@ -357,6 +357,9 @@ func (r *scripts) object(id string) (*world, object, error) {
 	if err != nil {
 		return nil, object{}, err
 	}
+	if _, err := r.world(); err != nil { // the first command may be about something of another client
+		return nil, object{}, err
+	}
 	w := r.at(of)
 	if w == nil {
 		return nil, object{}, errors.New("Cannot find context with specified id")

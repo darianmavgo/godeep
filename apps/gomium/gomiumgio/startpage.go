@@ -216,7 +216,7 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 		return target, false
 	}
 	where := "chrome://" + u.Host + u.Path
-	if where != goURL && where != shortcutURL && where != customizeURL && where != engineURL && where != setURL && where != siteSetURL && where != siteClearURL && where != clearURL && !strings.HasPrefix(where, downloadsDo) && !strings.HasPrefix(where, passwordsDo) && (!strings.HasPrefix(where, historyDo) || where == historyDo) && (!strings.HasPrefix(where, marksDo) || where == marksDo) {
+	if where != goURL && where != shortcutURL && where != customizeURL && where != engineURL && where != setURL && where != siteSetURL && where != siteClearURL && where != clearURL && where != inspectDo && !strings.HasPrefix(where, downloadsDo) && !strings.HasPrefix(where, passwordsDo) && (!strings.HasPrefix(where, historyDo) || where == historyDo) && (!strings.HasPrefix(where, marksDo) || where == marksDo) {
 		return target, false
 	}
 	if !isBuiltInURL(w.currentURL()) {
@@ -251,6 +251,12 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 		return w.passwordsDo(what, q)
 	}
 	switch where {
+	case inspectDo:
+		if !isInspect(w.currentURL()) {
+			return HomeURL, false
+		}
+		w.inspectDoes(q)
+		return "", true
 	case goURL:
 		s := strings.TrimSpace(q.Get("q"))
 		return s, s == ""
@@ -318,6 +324,9 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 		pageURL = HistoryURL
 	case isBookmarks(pageURL):
 		pageURL = BookmarksURL
+	}
+	if isInspect(pageURL) {
+		markup = inspectPageHTML("'Segoe UI', Tahoma, sans-serif")
 	}
 	if isPasswords(pageURL) {
 		var (
