@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1562 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1563 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1809,6 +1809,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | issues of frames of other sites | 2026-12-27 18:51 | n/a | n/a | They come to the session with the frame, not to the page's; cookie issues come to the page while no client is with the frame, as recorded from Chromium 162. Small tests only; full suites not run yet. Chromium's own mixed-content test for such a frame still differs: no request is told for blocked mixed content |
 | layer borders | 2026-12-27 14:57 | n/a |  | Overlay.setShowDebugBorders draws the borders of the layers Chromium would make: the page, scrollers, fixed, sticky, 3D, animated, will-change, canvas. Gomium paints one picture, so tiles aren't drawn; layers made only by overlap are missing |
 | licenses of the libraries in the developer tools page | 2026-12-25 09:37 | n/a | n/a | LICENSES.txt in frontend.zip has the notices of all 21 libraries, and now of those packed inside lighthouse, puppeteer and codemirror (axe-core 4.14.1, jpeg-js, rxjs and others). All allow shipping: MIT, BSD, Apache-2.0, and MPL-2.0 for axe-core, with the address of its source. TestLicenses |
+| listeners of another client's isolated scripts are left out | 2026-12-28 00:57 | n/a |  | With two clients on a page, the listeners that one's isolated scripts have were listed for the other as the page's own. As in Chromium (inspector_dom_debugger_agent.cc) only those of the world asked for count, unless pierce is set. Not run on the Mac yet. |
 | media queries without JavaScript, and font rules after the local fonts switch | 2026-12-27 21:13 | n/a |  | Disable JavaScript makes (scripting: none) count at once, and font rules of a sheet that changes find no installed fonts once local fonts are off, as in Chromium 162; its tests css-media-query-change-during-interrupt and css-disable-local-fonts agree. Not run natively. |
 | opening with many rows | 2026-12-27 11:04 | n/a |  | nextElementSibling and getRootNode are one step in Go: what the Elements panel does for 480 rows takes about 50 ms instead of 300, and finding the root of a tree 20 deep 20 to 30 times less. Left: measure opening the tools again on an idle PC |
 | order of the events of new animations | 2026-12-27 03:40 | n/a | n/a | Animations that begin together are all told of as made before the first is told of as started, as in Chromium 162, also when the computer needs longer than a frame for them. TestAnimation waits for a number of turns too; 18 of 18 runs passed on one slowed core, where 5 of 9 had failed |
