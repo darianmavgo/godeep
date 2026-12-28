@@ -1,6 +1,9 @@
 package v8
 
-import "godeep/pkg/web/v8/ignition"
+import (
+	"godeep/pkg/web/v8/ignition"
+	"godeep/pkg/web/v8/value"
+)
 
 // walk goes through the functions that run, from the innermost out: those of iso, and
 // where scripts of another page have come in, those that ran there; see entry.
@@ -23,9 +26,14 @@ func (w *walk) cross() {
 	}
 }
 
-// up goes to the function that called c.
+// up goes to the function that called c. A static block and what makes the static fields
+// are one function to V8.
 func (w *walk) up() {
+	part := w.c.Fn != nil && partOf(w.c.Fn)
 	w.c = w.c.Up
+	if part && w.c != nil {
+		w.c = w.c.Up
+	}
 	w.cross()
 }
 
@@ -44,4 +52,9 @@ func (iso *Isolate) ours(s *callSite) *Isolate {
 		return s.of
 	}
 	return iso
+}
+
+func partOf(f *value.Function) bool {
+	ba, ok := f.Bytecode.(*ignition.BytecodeArray)
+	return ok && ba.Part
 }

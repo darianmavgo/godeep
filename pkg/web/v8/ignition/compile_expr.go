@@ -1169,7 +1169,12 @@ func (c *compiler) class(e *ast.ClassExpr, name string) {
 	}
 	if e.Statics != nil {
 		c.closure(e.Statics, "<static_initializer>")
+		last := c.lastPlace()
+		if last < 0 {
+			last = c.ba.Where(-1)
+		}
 		c.emit(OpRunStatics, ctor, 0, 0)
+		c.placeless(last)
 	}
 	if e.Fields != nil || e.Statics != nil || e.NameVar == nil || !e.NameVar.Captured {
 		c.dbg.loads(len(c.ba.Code))

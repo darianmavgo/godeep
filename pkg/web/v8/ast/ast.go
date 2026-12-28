@@ -92,6 +92,7 @@ type (
 		To    int
 
 		CondPos, PostPos int
+		Semi             int // after the declarations, if functions in the loop may keep those of each turn, or 0
 	}
 	ForInOfStmt struct {
 		IsOf, IsAwait bool

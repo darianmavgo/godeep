@@ -1,6 +1,7 @@
 package v8
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -1003,13 +1004,13 @@ func (in *Inspector) scopes(all []Scope) V {
 }
 
 // LexicalNames are those of the let, const and class of scripts, which are no
-// properties of the global object, in order.
+// properties of the global object, in the order of their declarations.
 func (in *Inspector) LexicalNames() []string {
 	var l []string
 	for name := range in.cells {
 		l = append(l, name)
 	}
-	slices.Sort(l)
+	slices.SortFunc(l, func(a, b string) int { return cmp.Compare(in.cells[a].Order, in.cells[b].Order) })
 	return l
 }
 

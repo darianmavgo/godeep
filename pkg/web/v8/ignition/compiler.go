@@ -1083,7 +1083,8 @@ func (c *compiler) stmt(s ast.Stmt) {
 		c.fieldDef(s)
 	case *ast.StaticBlock:
 		c.closure(s.Fn, "")
-		c.ba.SubFuncs[len(c.ba.SubFuncs)-1].Part = true
+		b := c.ba.SubFuncs[len(c.ba.SubFuncs)-1]
+		b.Part, b.Name = true, "<static_initializer>"
 		c.emit(OpStaticBlock, 0, 0, 0)
 	}
 	c.count(p.next)
@@ -1267,6 +1268,12 @@ func (c *compiler) forLoop(s *ast.ForStmt, labels []string, p parts) {
 		c.effect(e.Expr)
 	} else {
 		c.stmt(s.Init)
+	}
+	if c.dbg != nil && s.Scope != nil {
+		if c.dbg.loops == nil {
+			c.dbg.loops = map[*ast.Scope]int{}
+		}
+		c.dbg.loops[s.Scope] = len(c.ba.Code)
 	}
 	fresh := s.Scope != nil && s.Scope.NeedsEnv()
 	if fresh {

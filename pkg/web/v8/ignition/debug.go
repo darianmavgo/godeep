@@ -1,6 +1,7 @@
 package ignition
 
 import (
+	"cmp"
 	"errors"
 	"math"
 	"slices"
@@ -62,7 +63,8 @@ type DebugInfo struct {
 	calls   map[int]bool      // where those are
 	awaits  map[int]int       // where await is whose operand begins there
 	born    map[*ast.Var]int
-	ret     int // where the return statement ends that is compiled now, or -1, or -2-i for the one of finals[i]
+	loops   map[*ast.Scope]int // where what is after their declarations begins
+	ret     int                // where the return statement ends that is compiled now, or -1, or -2-i for the one of finals[i]
 	finals  []*final
 	context map[int]bool           // where a variable is loaded that V8 has in a context: a catch block's, the script's
 	live    []bool                 // what can be reached
@@ -587,6 +589,15 @@ func (d *DebugInfo) At(pc int) *Break {
 	return b
 }
 
+// begins is where s does in the source, for code at pc.
+func (d *DebugInfo) begins(s *ast.Scope, pc int) int {
+	at, mine := d.loops[s]
+	if s.Later > 0 && (mine && pc >= at || !mine && d.Start >= int(s.Later)) {
+		return int(s.Later)
+	}
+	return int(s.From)
+}
+
 // scopeAt is the innermost scope at pc.
 func (d *DebugInfo) scopeAt(pc int) *ast.Scope {
 	var s *ast.Scope
@@ -607,6 +618,7 @@ type Slot struct {
 	Index int
 	Const bool
 	Gone  bool // it has no value that can be had
+	at    int32
 }
 
 // Get is its value, a hole if there is none.
@@ -624,11 +636,11 @@ func (s *Slot) Get(regs []V) V {
 // Set changes it.
 func (s *Slot) Set(regs []V, v V) bool {
 	if s.Env != nil {
-		if p := &s.Env.Slots[s.Index]; p.Kind() == value.KindRef {
-			*p.Obj().Data.(*V) = v
-		} else {
-			*p = v
+		p := &s.Env.Slots[s.Index]
+		if p.Kind() == value.KindRef { // of another module
+			return false
 		}
+		*p = v
 	} else if s.Reg >= 0 && s.Reg < len(regs) {
 		regs[s.Reg] = v
 	} else {
@@ -642,9 +654,12 @@ type Level struct {
 	Kind     ast.ScopeKind
 	Slots    []Slot
 	Env      *value.Env // if it has one
+	Rest     *value.Env // that, or else the next one further out
 	From, To int
 	Body     bool // a function's own, or a program's
+	Leaks    bool // the body's of a function with other than plain parameters, where eval adds variables
 	Top      bool // a program's
+	Local    bool // the body's of the function that a static block is a part of
 	Outer    bool // not of the function that has stopped
 	Named    bool // the function around it can say its name
 	Of       string
@@ -669,14 +684,14 @@ func (d *DebugInfo) Around(pc int, env *value.Env, from *Level) *value.Env {
 			x.env, env = env, env.Parent
 		}
 		if from != nil {
-			if from.Kind != s.Kind || from.From != int(s.From) || from.To != int(s.To) {
+			if from.Kind != s.Kind || from.From != d.begins(s, pc) || from.To != int(s.To) {
 				continue
 			}
 			from = nil
 		}
 		if s.Kind != ast.ScopeFunc || s.Parent != nil {
 			for _, v := range s.Vars {
-				if !v.Captured && v.Name != "" && v.Name[0] != '.' {
+				if (!v.Captured || d.apart(s, v)) && v.Name != "" && v.Name[0] != '.' {
 					if x.gone == nil {
 						x.gone = &value.ScopeInfo{Typed: true, Gone: true}
 					}
@@ -708,6 +723,12 @@ func (d *DebugInfo) Around(pc int, env *value.Env, from *Level) *value.Env {
 		}
 	}
 	return env
+}
+
+// apart reports whether v, of the scope s, is one that only the code of a module itself
+// uses. V8 keeps no such variable for its functions.
+func (d *DebugInfo) apart(s *ast.Scope, v *ast.Var) bool {
+	return d.ba.src.Module && !v.Shared && !v.Import && (s.Parent == nil || s.Parent.Parent == nil)
 }
 
 // Bindless reports whether the function is an arrow function that has no use for this:
@@ -752,7 +773,16 @@ func (d *DebugInfo) Levels(pc int, env *value.Env, own bool) (l []Level, outer *
 		if own && !mine {
 			break
 		}
-		x := Level{Kind: s.Kind, From: int(s.From), To: int(s.To), Body: s.Kind == ast.ScopeFunc, Top: s.Parent == nil, Outer: !mine}
+		x := Level{Kind: s.Kind, From: d.begins(s, pc), To: int(s.To), Body: s.Kind == ast.ScopeFunc, Top: s.Parent == nil, Outer: !mine}
+		x.Leaks = x.Body && s.VarEval && s.Fn != nil && s.Fn.BodyScope == s && s.Fn.Scope != s
+		if mine && !own && child == nil && s.Kind == ast.ScopeClass && !slices.ContainsFunc(s.Vars, func(v *ast.Var) bool {
+			return v.Name != "" && v.Name[0] != '.' && v.Name[0] != '#' && (v.Used || v.Captured || s.HasEval)
+		}) {
+			if s.NeedsEnv() && matches(s, env) {
+				env = env.Parent
+			}
+			continue // V8 has none while it makes such a class
+		}
 		if s.Fn != nil {
 			x.Of = s.Fn.Name
 			for f := s; f != nil && f.Fn == s.Fn; f = f.Parent {
@@ -767,11 +797,14 @@ func (d *DebugInfo) Levels(pc int, env *value.Env, own bool) (l []Level, outer *
 				x.Env, env = env, env.Parent
 			}
 		}
-		for _, v := range s.Vars {
+		if x.Rest = x.Env; x.Rest == nil {
+			x.Rest = env
+		}
+		for _, v := range inOrder(s.Vars) {
 			if own && v.Kind == ast.VarFnName && !v.Used && !s.HasEval {
 				continue // V8 gives it no place
 			}
-			y := Slot{Name: v.Name, Reg: -1, Const: v.Kind == ast.VarConst}
+			y := Slot{Name: v.Name, Reg: -1, Const: v.Kind == ast.VarConst, at: v.At}
 			switch v.Kind {
 			case ast.VarVar, ast.VarFunc, ast.VarFnName, ast.VarConst, ast.VarClass:
 				if !own && !v.Used && !s.HasEval && !x.Top && !(x.Kind == ast.ScopeBlock && s.Parent != nil && s.Parent.Parent == nil) {
@@ -779,7 +812,7 @@ func (d *DebugInfo) Levels(pc int, env *value.Env, own bool) (l []Level, outer *
 				}
 			}
 			if v.Captured {
-				if x.Env == nil || v.Index >= len(x.Env.Slots) {
+				if x.Env == nil || v.Index >= len(x.Env.Slots) || !mine && d.apart(s, v) {
 					y.Gone = true
 				} else {
 					y.Env, y.Index = x.Env, v.Index
@@ -819,9 +852,13 @@ func (d *DebugInfo) Levels(pc int, env *value.Env, own bool) (l []Level, outer *
 		case n > 0 && child != nil:
 			y := &l[n-1]
 			x.Slots = append(x.Slots, y.Slots...)
+			if x.Top {
+				slices.SortStableFunc(x.Slots, func(a, b Slot) int { return cmp.Compare(a.at, b.at) })
+			}
 			if x.Env == nil || len(x.Env.Dyn) == 0 {
 				x.Env = y.Env
 			}
+			x.Rest = y.Rest
 			*y = x
 		case s.Kind == ast.ScopeBlock && len(s.Vars) == 0 && !x.Top && !(s.Parent != nil && s.Parent.Parent == nil):
 		default:
@@ -1099,3 +1136,15 @@ func (c *compiler) ofScript(name string) bool {
 
 // Part reports whether it is a static block, which returns to the rest of its class.
 func (d *DebugInfo) Part() bool { return d.ba.Part }
+
+// inOrder are variables in the order of their declarations: parameters and what has none
+// are first.
+func inOrder(l []*ast.Var) []*ast.Var {
+	by := func(a, b *ast.Var) int { return cmp.Compare(a.At, b.At) }
+	if slices.IsSortedFunc(l, by) {
+		return l
+	}
+	l = slices.Clone(l)
+	slices.SortStableFunc(l, by)
+	return l
+}
