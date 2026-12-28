@@ -296,7 +296,7 @@ func (p *Page) ScrollRoom(n *dom.Node, in bool) (px [4]float64) {
 
 // maySnap reports whether a layout could move something to where it snaps.
 func (p *Page) maySnap() bool {
-	if !css.SnapSeen() {
+	if p.styler == nil || !p.styler.Snaps() {
 		if !p.sheets.checked {
 			p.checkSheets()
 		}
@@ -304,7 +304,7 @@ func (p *Page) maySnap() bool {
 			p.loadSheets()
 		}
 	}
-	return css.SnapSeen()
+	return p.styler.Snaps()
 }
 
 // SettleWindow has the window where it is after a layout, if that can matter.
@@ -340,7 +340,7 @@ func (p *Page) chosenBy(n *dom.Node) {
 // showFirst scrolls to what has scroll-initial-target.
 func (p *Page) showFirst() {
 	s := &p.scroll
-	if s.resnaps || !css.SnapSeen() {
+	if s.resnaps || !p.styler.Snaps() {
 		return
 	}
 	s.resnaps = true

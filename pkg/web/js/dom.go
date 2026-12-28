@@ -1640,6 +1640,9 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		return nil, nil
 	case "scrollElement":
+		if s, ok := d.host.(interface{ StaysAtStart(n *dom.Node) bool }); ok && toFloat(arg(1)) == 0 && toFloat(arg(2)) == 0 && toStr(arg(3)) != "smooth" && s.StaysAtStart(n) {
+			return nil, nil // so it needs no layout
+		}
 		if s, ok := d.host.(interface {
 			ScrollElement(n *dom.Node, x, y float64)
 		}); ok && d.shown(n) {

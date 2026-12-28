@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf16"
-	"weak"
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/dom"
@@ -54,9 +53,6 @@ type Nodes struct {
 		l  []*dom.Node
 	}
 
-	lastBackend int
-	backend     map[weak.Pointer[dom.Node]]int
-	byBackend   map[int]weak.Pointer[dom.Node]
 	// OnAttributes are told of an element that the client knows whose attributes have
 	// changed: CSS tells of its style attribute then.
 	OnAttributes []func(*dom.Node)
@@ -105,7 +101,7 @@ type bound struct {
 // Nodes is what the client of s knows of the document.
 func (s *Session) Nodes() *Nodes {
 	if s.nodes == nil {
-		s.nodes = &Nodes{s: s, parts: map[partOf]*dom.Node{}, insides: map[*dom.Node]*dom.Node{}, players: map[*dom.Node]*player{}, backend: map[weak.Pointer[dom.Node]]int{}, byBackend: map[int]weak.Pointer[dom.Node]{}}
+		s.nodes = &Nodes{s: s, parts: map[partOf]*dom.Node{}, insides: map[*dom.Node]*dom.Node{}, players: map[*dom.Node]*player{}}
 		s.nodes.forget()
 	}
 	return s.nodes
@@ -118,12 +114,6 @@ func (t *Nodes) forget() {
 	maps.DeleteFunc(t.parts, func(k partOf, _ *dom.Node) bool { return t.Page(k.host) == nil })
 	maps.DeleteFunc(t.insides, func(k, _ *dom.Node) bool { return t.Page(k) == nil })
 	maps.DeleteFunc(t.players, func(k *dom.Node, _ *player) bool { return t.Page(k) == nil })
-	for n, id := range t.backend {
-		if n.Value() == nil {
-			delete(t.backend, n)
-			delete(t.byBackend, id)
-		}
-	}
 }
 
 // Node is the node with a nodeId, or nil.
@@ -143,27 +133,10 @@ func (t *Nodes) Known(n *dom.Node) int {
 }
 
 // Backend is the backendNodeId of n.
-func (t *Nodes) Backend(n *dom.Node) int {
-	if n == nil {
-		return 0
-	}
-	w := weak.Make(n)
-	id := t.backend[w]
-	if id == 0 {
-		t.lastBackend++
-		id = t.lastBackend
-		t.backend[w], t.byBackend[id] = id, w
-	}
-	return id
-}
+func (t *Nodes) Backend(n *dom.Node) int { return t.s.target.Watch().Trace.Nodes.Of(n) }
 
 // OfBackend is the node with a backendNodeId, or nil.
-func (t *Nodes) OfBackend(id int) *dom.Node {
-	if w, ok := t.byBackend[id]; ok {
-		return w.Value()
-	}
-	return nil
-}
+func (t *Nodes) OfBackend(id int) *dom.Node { return t.s.target.Watch().Trace.Nodes.Node(id) }
 
 // NodeRef is how a command names a node. It is to be embedded in the command's parameters.
 type NodeRef struct {

@@ -412,8 +412,9 @@ func (w *world) json(v value.Value, deep int, left *budget) (json.RawMessage, er
 			return nil, err
 		}
 		b := []byte{'{'}
+		named := isProxy(v) // no name in it is a real one (HasRealNamedProperty), nor in a dataset
 		for _, k := range keys {
-			if value.IsSymbolKey(k) {
+			if value.IsSymbolKey(k) || named && !isIndex(k) {
 				continue
 			}
 			d, err := ignition.GetOwn(ctx, w.in.Isolate, v, k)
@@ -538,8 +539,20 @@ func (w *world) preview(v value.Value, subtype, description string, forEntry, fo
 			hide = "length"
 		}
 	}
-	all, _ := w.in.Properties(ctx, v, v8.PropertiesOf{})
+	// The list ends with the first element that is one too many, so there is no need to
+	// have all of a large array.
+	most, had := *indices+1, *p
+	left, leftIndices, skips := *names, *indices, skip
+	if skip > 0 {
+		most = 0
+	}
+	all, _ := w.in.Properties(ctx, v, v8.PropertiesOf{Most: most})
+again:
+	elements := 0
 	for i := range all {
+		if all[i].Index {
+			elements++
+		}
 		x := &all[i]
 		if x.Err != nil || !x.HasValue && !x.Get.IsCallable() || !x.Own && !x.Synthetic || x.Name == "constructor" || x.Name == hide {
 			continue
@@ -567,6 +580,11 @@ func (w *world) preview(v value.Value, subtype, description string, forEntry, fo
 			pp.ValuePreview = w.preview(x.Value, sub, s, false, false, &most, &too)
 		}
 		p.Properties = append(p.Properties, pp)
+	}
+	if most > 0 && elements >= most && !p.Overflow { // some don't count, such as those with only a setter
+		*p, *names, *indices, skip, most = had, left, leftIndices, skips, 0
+		all, _ = w.in.Properties(ctx, v, v8.PropertiesOf{})
+		goto again
 	}
 	l, more, _ := w.in.Entries(v, 5)
 	p.Overflow = p.Overflow || more
@@ -801,4 +819,10 @@ func (w *world) refused(p, v value.Value, group string, as wrap, typed bool) (an
 	}
 	d.Exception, err = w.exception(v, group)
 	return answer{o, d}, err
+}
+
+// isIndex reports whether k is that of an element of an array.
+func isIndex(k string) bool {
+	n, err := strconv.ParseUint(k, 10, 32)
+	return err == nil && n < 1<<32-1 && strconv.FormatUint(n, 10) == k
 }

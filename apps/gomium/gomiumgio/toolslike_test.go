@@ -233,7 +233,7 @@ func beside(t *testing.T, to, chromium string, page besideCase) {
 			http.NotFound(w, r)
 			return
 		}
-		w.Header().Set("Content-Type", cmp.Or(map[string]string{".css": "text/css", ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json", ".map": "application/json", ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".ico": "image/x-icon", ".webm": "video/webm", ".wav": "audio/wav", ".png": "image/png", ".woff2": "font/woff2"}[filepath.Ext(r.URL.Path)], "text/html"))
+		w.Header().Set("Content-Type", savedType(r.URL.Path))
 		_, _ = io.WriteString(w, text)
 	}))
 	defer srv.Close()
@@ -420,4 +420,9 @@ func beside(t *testing.T, to, chromium string, page besideCase) {
 		_ = json.Unmarshal(do("Page.captureScreenshot", map[string]any{}), &picture)
 		write(s.name+"-chromium.png", picture.Data)
 	}
+}
+
+// savedType is the kind of a file of a saved page.
+func savedType(name string) string {
+	return cmp.Or(map[string]string{".css": "text/css", ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json", ".map": "application/json", ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".ico": "image/x-icon", ".webm": "video/webm", ".wav": "audio/wav", ".png": "image/png", ".woff2": "font/woff2"}[filepath.Ext(name)], "text/html")
 }
