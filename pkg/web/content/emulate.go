@@ -52,6 +52,9 @@ type Emulation struct {
 	NoCookies bool   // document.cookie knows none
 	Driven    bool   // navigator.webdriver tells that a program works the page
 
+	TextSize, FixedSize int               // of text without a size, and of monospace; 0: as the person has it
+	Families            map[string]string // the fonts that words such as "serif" stand for; "": that of text without any
+
 	Insets       map[string]string // the edges that something covers, by their names for env()
 	TextScale    float64           // how much larger the person has text in all programs; 0: as it is
 	NoImages     []string          // types of pictures that it can't show, such as "image/avif"
@@ -332,6 +335,7 @@ func (p *Page) emulates(e *Emulation) {
 		p.otherLocals = true
 	}
 	p.emu = emulated{Emulation: e, media: e.media(), own: own}
+	p.genericFonts()
 	if plain {
 		p.emu.plainly()
 	}
@@ -344,6 +348,15 @@ func (p *Page) emulates(e *Emulation) {
 	if p.pinch = (pinch{}); own == 0 {
 		p.spot = spot{}
 	}
+}
+
+// genericFonts has the page's fonts stand for the words that a client says.
+func (p *Page) genericFonts() {
+	var is map[string]string
+	if p.emu.Emulation != nil {
+		is = p.emu.Families
+	}
+	p.fonts.SetGeneric(is)
 }
 
 // plainly takes the window for the device that isn't there.

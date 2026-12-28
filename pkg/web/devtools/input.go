@@ -126,7 +126,9 @@ func (in *input) send(p *content.Page, held content.Held, fn func(p *content.Pag
 		_, _, x, _ := p.Viewport()
 		p.ScrollTo(x, *res.ScrollTo)
 	}
-	if res.Navigate != "" && p.Leads(res.Navigate) {
+	if res.Navigate != "" && p.Leads(res.Navigate) && held.OpensElsewhere(false) != "" {
+		p.OpenApart(res)
+	} else if res.Navigate != "" && p.Leads(res.Navigate) {
 		in.s.target.Navigate(res.Navigate)
 	}
 	done()
@@ -247,7 +249,11 @@ func (in *input) mouseAs(c *Call, pointer string) (any, error) {
 	}
 	held := heldOf(a.Modifiers)
 	other := map[string]int{"middle": content.MiddleButton, "right": content.RightButton}[a.Button]
-	return in.act(c, held, func(p *content.Page, focused *dom.Node) (res content.ClickResult) {
+	opens := held // where a link opens
+	if a.Type == "mouseReleased" && a.Button == "middle" {
+		opens.Ctrl, opens.Meta = true, true
+	}
+	return in.act(c, opens, func(p *content.Page, focused *dom.Node) (res content.ClickResult) {
 		p.Happens(happened)
 		defer p.Happens(time.Time{})
 		if s := p.DeviceScale(); in.others(func(o *Overlay) bool { return o.takes(a.Type, a.Button, a.X/s, a.Y/s, held) }) {

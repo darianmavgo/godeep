@@ -18,6 +18,7 @@ type refresh struct {
 	at     time.Time // zero: none is to come
 	delay  time.Duration
 	url    string
+	why    string // the protocol's reason
 }
 
 // parseRefresh reads content as Chromium does (ParseHTTPRefresh). to is "" for
@@ -66,10 +67,7 @@ func (p *Page) goOnByItself() time.Duration {
 	if !p.wallClock || p.Runtime != nil && !p.loadEnded {
 		return 0
 	}
-	if !r.looked {
-		r.looked = true
-		p.lookForRefresh()
-	}
+	p.schedulesRefresh()
 	if r.at.IsZero() {
 		return 0
 	}
@@ -83,7 +81,23 @@ func (p *Page) goOnByItself() time.Duration {
 	} else {
 		p.PendingNav, p.PendingNavReplace, p.pendingBy = r.url, r.delay <= time.Second, nil
 	}
+	p.pendingWhy = r.why
+	if p.isTab() {
+		p.tellSelf("frameRequestedNavigation", r.why, r.url)
+	}
 	return 0
+}
+
+// schedulesRefresh finds out, once, when the page goes on by itself.
+func (p *Page) schedulesRefresh() {
+	r := &p.refresh
+	if r.looked || !p.wallClock {
+		return
+	}
+	r.looked = true
+	if p.lookForRefresh(); !r.at.IsZero() && p.isTab() {
+		p.tellFrame(FrameStep{Event: "frameScheduledNavigation", Frame: p.FrameID(), Why: r.why, URL: r.url, Delay: r.delay})
+	}
 }
 
 func (p *Page) lookForRefresh() {
@@ -107,6 +121,9 @@ func (p *Page) lookForRefresh() {
 			return
 		}
 		any, r.delay, r.url = true, delay, at
+	}
+	if r.why = "httpHeaderRefresh"; p.arrival.Get("Refresh") == "" {
+		r.why = "metaTagRefresh"
 	}
 	if h := p.arrival.Get("Refresh"); h != "" {
 		take(h)

@@ -166,6 +166,8 @@ func TestPageAndNetwork(t *testing.T) {
 	same("the files", tree, "[map[contentSize:41 mimeType:text/javascript type:Script url:"+at+"/kept.js]]")
 	file := map[string]any{"frameId": s.FrameID(), "url": at + "/kept.js"}
 	same("the text of one", do("Page.getResourceContent", file)["content"], "// GrÃ¶ÃŸe\nvar before = window.early;")
+	file["url"] = at + "/./deep/../kept.js"
+	same("the text by another way there", do("Page.getResourceContent", file)["base64Encoded"], "false")
 	file["query"] = "EARLY"
 	same("a search in it", do("Page.searchInResource", file)["result"], "[map[lineContent:var before = window.early; lineNumber:1]]")
 	file["url"] = at + "/none"
