@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1499 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1500 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1712,6 +1712,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Security domain | 2026-12-25 09:51 |  |  | Security panel: the state of the page and its certificate are told as Chromium 162 told them for the same local pages, with TLS 1.3, TLS 1.2 and a certificate that nobody vouches for. No program can turn certificate checks off: such commands are refused. Left: mixed content that was only shown, and what the connection was when it ended at its certificate. |
 | Security of a frame | 2026-12-27 03:54 | n/a |  | Opener, embedder and content security policies, permissions policy, secure context and isolation of the page as in Chromium 162. Left: frames inside the page. |
 | Service workers | 2026-12-25 11:01 | n/a |  | The ServiceWorker domain: registrations, versions, running state, errors, start, stop, update, skip waiting, unregister, update on reload, push, sync and periodic sync, in the order in which a plain Chromium 162 tells of them on a local page (seen 2026-12-25). Small numbers for registrations and versions, kept in godeep.db. Left: the clients' lines need Target.getTargetInfo, Offline and Bypass for network are the Network domain's |
+| Simulated storage quota | 2026-12-27 20:47 | n/a | n/a | navigator.storage.estimate() still tells a page 10 GiB above what it uses when the client simulates a quota, as Chromium 162 does in a window; it told the simulated one. Writes are still held to that. Tests on a local page on Windows |
 | Sources: break places and steps as in Chromium 162 | 2026-12-27 15:11 | n/a |  | A breakpoint on a line after yield* stopped at the end of the function; repaired. Break places of 44 more kinds of code and the steps through 20 of 22 small programs are those of real Chromium 162; the other two step into what new Function() makes. A variable declared by eval can be changed while paused. 345 of V8's 546 debugger tests pass. Not yet seen natively. |
 | Sources: break places in catch, finally, using and endless loops | 2026-12-27 14:41 | n/a |  | Places in catch blocks, after finally, at using and after endless loops are those of real Chromium 162 for 70 of 72 functions, and code that can't be reached has none. debug() and monitor() of a bound function act on its target. 342 of V8's 546 debugger tests pass (338 before). Not yet seen natively. |
 | Sources: breakpoints from a page's first script on, and in workers | 2026-12-27 06:28 | n/a |  | The tools go over to a page before its first script runs, so breakpoints and debugger statements hold while it loads; a load that is given up gives them back. A worker that is held has its breakpoints first, and stops for itself. TestToolsPauseLoading in Gomium's window, TestDebuggerFromTheStart, TestDebuggerInWorkers. Missing: scripts of frames. |

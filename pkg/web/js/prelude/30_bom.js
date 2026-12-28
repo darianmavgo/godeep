@@ -1694,7 +1694,7 @@
       const d = usage("estimate");
       let n = 0;
       for (const k in d) n += d[k];
-      return { quota: host("storageQuota") ?? (mode.quota || 0) + n, usage: n, usageDetails: d };
+      return { quota: (mode.quota || 0) + n, usage: n, usageDetails: d };
     }
     async persisted() { usage("persisted"); return host("permissionState", "persistent-storage") === "granted"; }
     async persist() { usage("persist"); return (await askPermission("persistent-storage")) === "granted"; }
