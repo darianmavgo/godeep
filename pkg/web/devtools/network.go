@@ -36,21 +36,20 @@ type network struct {
 
 	mu            sync.Mutex // requests end on goroutines of their own
 	open          map[string]*request
-	away          map[string]*request         // of workers, see ofWorker
-	kept          []*request                  // with a body, the oldest first
-	past          func()                      // ends "Disable cache"; nil: it's off
-	restrict      atomic.Pointer[restriction] // see controlCookies
-	size          int                         // of these
-	direct, shown bool                        // past service workers, and what pages see of the network
-	all, each     int                         // bytes that are kept of all bodies, and of one
-	most          atomic.Int64                // the longest body of a request that is told with it; 0: any
-	page          string                      // the loader of the page shown
-	next          string                      // that of the one on its way
-	held          []heldStep                  // of its files, until the client knows of the page
-	from          time.Time                   // when held began
-	ends          []heldEnd                   // of files of frames, the oldest first
-	certs         map[string][]string         // the certificates of the sites of the page, by origin
-	seen          map[string]string           // the loader of what a frame shows, by the frame
+	away          map[string]*request // of workers, see ofWorker
+	kept          []*request          // with a body, the oldest first
+	past          func()              // ends "Disable cache"; nil: it's off
+	size          int                 // of these
+	direct, shown bool                // past service workers, and what pages see of the network
+	all, each     int                 // bytes that are kept of all bodies, and of one
+	most          atomic.Int64        // the longest body of a request that is told with it; 0: any
+	page          string              // the loader of the page shown
+	next          string              // that of the one on its way
+	held          []heldStep          // of its files, until the client knows of the page
+	from          time.Time           // when held began
+	ends          []heldEnd           // of files of frames, the oldest first
+	certs         map[string][]string // the certificates of the sites of the page, by origin
+	seen          map[string]string   // the loader of what a frame shows, by the frame
 
 	given   map[string]*handed // by the frame
 	listens atomic.Bool        // it is enabled
@@ -161,7 +160,6 @@ func newNetwork(s *Session) Part {
 			"setBlockedURLs":                 n.blockURLs,
 			"setExtraHTTPHeaders":            n.addHeaders,
 			"setBypassServiceWorker":         n.bypassWorkers,
-			"setCookieControls":              n.controlCookies,
 			"setCacheDisabled":               n.noCache,
 			"setAttachDebugStack":            n.debugStack,
 			"replayXHR":                      n.replay,
@@ -649,9 +647,6 @@ func memoryCached(resource string) bool {
 
 // step is told by the fetcher (fetch.Watch).
 func (n *network) step(step any) {
-	if t, ok := step.(*fetch.Sent); ok && t.Kind == "document" && t.Frame == "" {
-		n.restricts(t.URL)
-	}
 	if t, ok := step.(*content.FrameStep); ok && (n.s.follow == nil || !n.s.follow.hears()) {
 		n.framed(t) // else Page calls it once the client knows
 	}

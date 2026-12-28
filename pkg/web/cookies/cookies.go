@@ -28,10 +28,9 @@ type CookieJar struct {
 	store   *settings.Store
 	now     func() time.Time
 	cookies map[cookieKey]*storedCookie
-	made    uint64         // cookies so far, for their order
-	mode    *mode.Mode     // SetMode
-	private bool           // Incognito
-	strict  map[any]string // Restrict
+	made    uint64     // cookies so far, for their order
+	mode    *mode.Mode // SetMode
+	private bool       // Incognito
 
 	usedMu  sync.Mutex
 	unsaved map[cookieKey]*storedCookie // whose use isn't in the store yet
