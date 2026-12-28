@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1629 capabilities of 179 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1630 capabilities of 179 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1391,6 +1391,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | backgrounds with the file of an img | 2026-12-24 15:07 | n/a |  | A CSS background with the address of an img of the page never loaded if the page had scripts |
 | blob addresses revoked at once | 2026-12-24 16:07 | n/a |  | Scripts, style sheets, frames, workers and XMLHttpRequest that began from a blob: address load it though the script revokes the address right after, as in Chromium 162; pictures don't, as there. |
 | blocked requests in the console | 2026-12-25 02:24 | n/a |  | What connect-src blocks is said in the console before the script goes on, a beacon has one message, and a fetch with a body is sent before the script goes on, as in Chromium 162. modecheck -logs leaves the time of day out of console texts. Host tests and a page compared with Chromium 162. |
+| clicks on disabled controls | 2026-12-28 03:57 | n/a |  | a click on a disabled button, field or list runs none of its scripts and follows no link around it; what is inside of it still hears it. 25 kinds of controls compared with Chromium 162, and 68 more subtests of the web-platform-tests about disabled controls pass. Not on the Mac |
 | clicks on fixed and sticky bars | 2026-12-23 02:41 |  |  | Boxes that stay in the window (position fixed and sticky) take their clicks, and getBoundingClientRect gives their place, wherever the page is scrolled: once it was scrolled, clicks went to what lay under them. Tested on a local page at several scroll positions, not on YouTube or the Mac yet |
 | closing a page while its scripts load | 2026-12-24 05:28 | n/a |  | loadScript and loadInlineModule keep the engine they began with, and Page.Waits asks under a lock: Close took the engine from the page while they read it. Found by the race detector; every other goroutine of the package was read for the same. No race run since the fix |
 | compression streams | 2026-12-24 10:59 |  |  | CompressionStream and DecompressionStream give their data chunk by chunk instead of all at the end, and tell data that is cut short from junk after its end, as Chromium 162 does. Tests pass on the PC. Not run on Parallels or the Mac. |

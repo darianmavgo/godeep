@@ -841,6 +841,24 @@
     // Nearly always a node: its whole way is known at once.
     const way = rel === null && typeof x.type === "string" ? _int.__eventPath(target, x) : null;
     const path = way !== null ? way.path : pathFrom(target, ev), across = way !== null ? way.across : _int.__across(path, rel);
+    // A person's click goes no further than to what is in a disabled control
+    // (EventPath::AdjustForDisabledFormControl).
+    if (x.trusted && ev instanceof MouseEvent && /^(click|mousedown|mouseup|dblclick)$/.test(x.type)) {
+      const end = path.findIndex((n) => n.nodeType === 1 && _int.__isOff(n));
+      if (end >= 0) path.length = end;
+      if (end === 0) { // nobody hears of it
+        x.dispatching = false; x.path = x.across = null;
+        x.stop = x.stopNow = x.handled = x.box = false;
+        // Fields hear of the click by its old name all the same, buttons and boxes don't.
+        if (x.type === "click" && /^(input|select|textarea)$/.test(target.localName) && !/^(button|submit|reset|image|checkbox|radio|file)$/.test(target.type)) {
+          const old = new UIEvent("DOMActivate", { bubbles: x.bubbles, cancelable: true, composed: x.composed, view: g, detail: x.detail });
+          old[X].trusted = true;
+          dispatch(target, old);
+        }
+        if (rec !== null) rec("end");
+        return !x.canceled;
+      }
+    }
     x.path = x.was = path; // was stays for what comes after the dispatch
     x.across = across;
     if (across?.none) { // it comes from inside of target
