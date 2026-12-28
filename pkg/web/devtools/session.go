@@ -526,7 +526,7 @@ func (s *Session) show(p *content.Page) {
 	}
 	s.page = p
 	s.join(p)
-	if s.arrives != nil {
+	if s.arrives != nil && p != nil { // without one the page is still to come
 		s.arrives()
 	}
 	// The client forgets the sheets it has at Page.frameNavigated, so that comes first.

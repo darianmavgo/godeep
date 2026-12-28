@@ -29,6 +29,17 @@ func TestNavigateArrives(t *testing.T) {
 	if b.page.URL != addr+"/" {
 		t.Errorf("it went to %s", b.page.URL)
 	}
+	// Gomium's tab has the tools leave the page shown before they go to the next one.
+	answers, arrives := 0, c.s.arrives
+	c.s.arrives = func() { answers++ }
+	if c.s.Goes(nil); answers != 0 {
+		t.Error("Page.navigate is answered while there is no page")
+	}
+	if c.s.Goes(b.page); answers != 1 {
+		t.Errorf("%d answers once there is one", answers)
+	}
+	c.s.arrives = arrives
+	c.ask("Runtime.evaluate", `{"expression":"1"}`) // what was told of the page meanwhile
 	for _, to := range []string{"about:blank", addr + "/next"} {
 		m, _ := json.Marshal(map[string]any{"id": 9000, "method": "Page.navigate", "params": map[string]any{"url": to}})
 		c.s.Receive(m)
