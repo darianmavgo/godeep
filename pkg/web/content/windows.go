@@ -390,7 +390,9 @@ func (w *Window) moved(p *Page) {
 	w.ws.mu.Lock()
 	defer w.ws.mu.Unlock()
 	if w.page == p && w.url != p.URL {
-		w.url = p.URL
+		if w.url = p.URL; w.going == p.URL { // a new tab goes to a part of its empty page
+			w.going = ""
+		}
 		w.tellChanged()
 	}
 }
