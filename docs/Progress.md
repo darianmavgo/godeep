@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1606 capabilities of 178 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1607 capabilities of 178 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1861,6 +1861,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | start times of animations in frames | 2026-12-27 20:39 | n/a |  | The Animations panel gets the starts of animations in frames by the main page's clock, as in Chromium 162; its test animation-multiple-frames agrees. Not run natively. |
 | style sheets are told of after a loading page's scripts | 2026-12-28 01:51 | n/a |  | After a reload the tools heard of a page's sheets before its scripts, so Sources could go to another tab. News of sheets now waits until the page is done with what it does, as in Chromium 162, measured there on five local pages. Not run on the Mac yet. |
 | style sheets that several trees share | 2026-12-27 12:45 | n/a |  | Styles shows the rules of a constructed sheet for each web component that adopts it, in each one's own order, and is told the parent box of elements in shadow trees: Chromium 162's recorded answers. Tested on Windows, not run on the Mac |
+| styles that call a page's own functions | 2026-12-28 03:02 | n/a |  | a value with a call as --f(red) counts as valid in the Styles pane, as one with a variable does, so the link to the @function shows; 4 of Chromium's panel tests pass. Pages themselves still can't use @function. Not on the Mac |
 | the box that a positioned element goes by, in the highlight | 2026-12-27 09:16 | n/a |  | imcbInfo of Overlay.highlightNode: what the insets leave, the containing block, the anchor and the position-area grid. 11 cases compared by eye and by pixels with Chromium 162's pictures; only the label text differs, which is thinner here (TestHeldBy pins the numbers). Left: boxes that go by an inline element and scrolled ones are not compared. Not seen in the real window yet. |
 | the browser as a whole as a target | 2026-12-27 17:58 | n/a | n/a | A session with the browser finds, opens, closes and attaches to tabs and workers, new tabs wait for the client, and Browser.grantPermissions lends permissions in memory only, gone with the session. 38 of 86 of Chromium 162's own target and browser tests print the same (25 before the repairs). Left: mock cameras, downloads, autoAttachRelated, the protocol without flatten, and no window of Gomium offers such a session yet: only the parity measure does. |
 | the page loses the focus to the developer tools | 2026-12-27 16:36 | n/a |  | While the person works in the tools (docked or in their window) nothing in the page is :focus and it hears blur, as in Chromium 162; Emulate a focused page gives it back (TestPageFocus, TestToolsFocus). Left: :focus-within after a script moves the focus meanwhile; on godeep's own desktop the page has it back only with a click in it; other windows don't take the focus from the page yet |

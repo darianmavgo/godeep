@@ -74,8 +74,14 @@ func block(o *openSheet, props []css.SourceProp) obj {
 	from := map[string]string{} // longhand -> the shorthand that set it last
 	strong := map[string]bool{}
 	hidden := map[string]bool{}
+	called := false
 	for _, p := range props {
 		meant := cmp.Or(p.Meant, p.Value)
+		if !p.OK && js.KnownProperty(p.Name) {
+			if v := asVar(meant); v != meant && (p.Important || css.WellFormed(meant)) {
+				meant, p.OK, called = v, true, true
+			}
+		}
 		value := meant
 		if p.Important {
 			value = strings.TrimSpace(value[:strings.LastIndexByte(value, '!')])
@@ -126,6 +132,11 @@ func block(o *openSheet, props []css.SourceProp) obj {
 		}
 	}
 	set := js.Declarations(text.String())
+	if called {
+		for i := range set {
+			set[i].Value = asCall(set[i].Value)
+		}
+	}
 	slices.SortStableFunc(set, func(a, b js.Declared) int { // Chromium keeps them this way
 		switch {
 		case a.Important == b.Important:
@@ -158,6 +169,9 @@ func block(o *openSheet, props []css.SourceProp) obj {
 					}
 				}
 				v = strings.Join(parts, " ")
+			}
+			if called {
+				v = asCall(v)
 			}
 			e := obj{"name": s, "value": plain(v, d.Important)}
 			if d.Important {
@@ -1178,6 +1192,16 @@ func (a *styles) longhands(c *Call) (any, error) {
 func (a *styles) environment(*Call) (any, error) {
 	return obj{"environmentVariables": a.s.Page().Env()}, nil
 }
+
+// asVar has a variable for each call of a function of the page in value, as both are known
+// only when a value is computed. asCall is the way back.
+func asVar(value string) string {
+	return dashedCall.ReplaceAllStringFunc(value, func(s string) string { return "var(--call" + strings.TrimSuffix(s, "(") + "," })
+}
+
+func asCall(value string) string { return varOfCall.ReplaceAllString(value, "${1}(") }
+
+var varOfCall = regexp.MustCompile(`var\(--call(--[-\w]+), ?`)
 
 func hasVar(value string) bool { return strings.Contains(strings.ToLower(value), "var(") }
 
