@@ -60,6 +60,23 @@ type Target interface {
 	Watch() *fetch.Watch
 }
 
+// Referred is a Target that can say which page led to an address: referrer is the header.
+type Referred interface {
+	NavigateFrom(address, referrer string)
+}
+
+// Stopper is a Target whose load can be ended, as the stop button of a browser does.
+type Stopper interface{ StopLoading() }
+
+// onlyTop are the commands of Page that a frame with a target of its own doesn't take
+// (PageHandler::AssureTopLevelActiveFrame).
+var onlyTop = map[string]bool{
+	"Page.bringToFront": true, "Page.captureScreenshot": true, "Page.captureSnapshot": true, "Page.close": true, "Page.getAppManifest": true,
+	"Page.getNavigationHistory": true, "Page.navigateToHistoryEntry": true, "Page.printToPDF": true, "Page.reload": true,
+	"Page.resetNavigationHistory": true, "Page.setDownloadBehavior": true, "Page.setPrerenderingAllowed": true, "Page.startScreencast": true,
+	"Page.stopLoading": true,
+}
+
 // kind is the type of the target if it is within a tab, such as "worker"; "" is the tab.
 func (s *Session) kind() string {
 	if t, ok := s.target.(interface{ Kind() string }); ok {
@@ -697,6 +714,10 @@ func (s *Session) Receive(message []byte) {
 	var give func()
 	order := func(p *content.Page) {
 		if s.over || s.leaving.Load().keep(m.Method, give) { // one before it may have had the tab go
+			return
+		}
+		if onlyTop[m.Method] && s.kind() == "iframe" {
+			s.answer(id, nil, &Error{Code: serverError, Message: "Command can only be executed on top-level targets"})
 			return
 		}
 		domain, name, _ := strings.Cut(m.Method, ".")

@@ -109,3 +109,6 @@ func (p *Page) RelayoutBoundary(n *dom.Node) *dom.Node {
 	}
 	return layout.RelayoutBoundary(n, func(n *dom.Node) *css.Style { return p.Styles[n] }, ix.Box)
 }
+
+// Secure reports whether the page is a secure context (isSecureContext).
+func (p *Page) Secure() bool { return p.secure }

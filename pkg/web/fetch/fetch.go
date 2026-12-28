@@ -112,6 +112,8 @@ type Request struct {
 	// Reading, if set, is how the page gets on with the body: the developer tools take a
 	// request for running until all of a body with no-store is read.
 	Reading *Reading
+	// Order, if set, is for the developer tools too: they are told of it in its turn.
+	Order *Order
 }
 
 // ErrTooLong is that a body is longer than Request.MaxLength or Fetcher.MaxBody.

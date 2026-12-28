@@ -42,6 +42,7 @@ type arrival struct {
 	ctx context.Context
 	end context.CancelFunc
 	out DownloadFile
+	say *content.DownloadTold // to the developer tools
 
 	mu         sync.Mutex
 	got, total int64 // total 0: nobody knows
@@ -130,7 +131,18 @@ func (ts *arrivals) close(ctx context.Context) {
 func (w *Tab) begins(ctx context.Context, end context.CancelFunc, dl *downloadResult, head *fetch.Response) *arrival {
 	ts := &w.win.profile.arrivals
 	t := &arrival{of: dl, ctx: ctx, end: end, total: int64(head.WireBytes)}
-	switch {
+	all := w.win.profile.shared.Downloads()
+	t.say = all.Begin(content.Download{Tab: w.seat.ID(), Frame: cmp.Or(dl.again.From.Frame, w.seat.ID()), URL: dl.url, Name: dl.filename, Total: t.total}, t.cancel)
+	switch way := all.Way(); {
+	case way.How == "deny":
+		dl.err, dl.why = errCanceled, whyCanceled
+	case way.How != "" && w.opt.DownloadTo != nil:
+		if way.How == "allowAndName" {
+			dl.filename = t.say.ID()
+		}
+		t.out, dl.err = w.opt.DownloadTo(ctx, way.Folder, dl.filename)
+	case way.How != "":
+		dl.err = errPlace
 	case w.opt.CreateDownload != nil:
 		t.out, dl.err = w.opt.CreateDownload(ctx, dl.filename)
 	case w.opt.SaveDownload != nil:
@@ -139,7 +151,8 @@ func (w *Tab) begins(ctx context.Context, end context.CancelFunc, dl *downloadRe
 		dl.err = errPlace
 	}
 	if dl.err != nil {
-		dl.why = "Download error"
+		dl.why = cmp.Or(dl.why, "Download error")
+		t.say.Ends("", 0)
 		end()
 		return nil
 	}
@@ -171,7 +184,9 @@ func (t *arrival) Write(p []byte) (int, error) {
 	t.mu.Lock()
 	t.got += int64(n)
 	t.rate.add(int64(n), time.Now())
+	got := t.got
 	t.mu.Unlock()
+	t.say.Got(got)
 	if err != nil {
 		return n, fileError{err}
 	}
@@ -213,6 +228,7 @@ func (w *Tab) ends(t *arrival, err error) {
 	t.ended = true
 	t.mu.Unlock()
 	t.end()
+	t.say.Ends(dl.path, int64(dl.size))
 	w.tell(&dl)
 	w.win.profile.arrivals.drop(t)
 }
@@ -412,6 +428,7 @@ func named(a content.WindowAsk, address string, head *fetch.Response, start time
 // the tab does. from led to it by req.
 func (w *Tab) transferred(ctx context.Context, in *content.Incoming, head *fetch.Response, req fetch.Request, from content.Referral, address string, start time.Time) *downloadResult {
 	a := content.WindowAsk{URL: address, From: from}
+	a.From.Frame = "" // it was for the tab
 	if cmp.Or(req.Method, http.MethodGet) != http.MethodGet {
 		a.URL = "" // to ask again would send the form again
 	}
