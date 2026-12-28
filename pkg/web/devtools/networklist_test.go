@@ -22,6 +22,7 @@ import (
 // and who asked for each: files that a page uses many times, the pictures of the controls
 // of videos and sounds, and what is asked for once the parser pauses.
 func TestNetworkList(t *testing.T) {
+	t.Parallel() // it mostly waits
 	pages := []string{
 		`<video controls src=beep.webm></video>`,
 		`<video controls muted src=beep.webm><track default src=subs.vtt></video>`,

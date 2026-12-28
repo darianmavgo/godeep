@@ -21,6 +21,7 @@ import (
 // Network.configureDurableMessages and without, also once the page is left, with
 // testdata/durable.txt, what Chromium 162 said.
 func TestDurableMessages(t *testing.T) {
+	t.Parallel() // it mostly waits
 	s := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		kind, body := "text/plain", "line one\nsecond ONE\n"
 		switch r.URL.Path {
