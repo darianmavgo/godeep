@@ -234,7 +234,7 @@
 
   // __writeAll has text take the place of the page, which a javascript: address gave.
   _int.__writeAll = (text) => { const d = g.document; _int.__documentOpen(d); _int.__documentWrite(d, text); _int.__documentClose(d); };
-  const warnLate = () => g.console.warn("Failed to execute 'write' on 'Document': It isn't possible to write into a document from an asynchronously-loaded external script unless it is explicitly opened.");
+  const warnLate = () => _int.__warn("Failed to execute 'write' on 'Document': It isn't possible to write into a document from an asynchronously-loaded external script unless it is explicitly opened.");
   _int.__documentOpen = (d) => {
     isXML(d);
     const w = opened.get(d);

@@ -100,24 +100,65 @@ func (d *DOM) short(op string, n *dom.Node, a []value.Value) bool {
 		}
 		d.remove(c)
 		return true
-	case op == "setPlain" && len(a) == 3: // name, value, and in place of custom whether the page itself does it
-		if a[0].Kind() != value.KindString || a[1].Kind() != value.KindString || n.Type != dom.TypeElement {
-			return false
-		}
-		k := attrKey(n, a[0].Str())
-		switch k {
-		case "is", "form", "disabled", "id", "loading", "open":
-			return false
-		}
-		if strings.HasPrefix(k, "on") || d.watcher(n, n, 2) != nil {
-			return false
-		}
-		switch n.Tag {
-		case "link", "base", "iframe", "frame", "image", "img", "source", "details", "body", "frameset", "video", "audio", "track", "input", "script":
-			return false
-		}
-		d.setAttr(n, k, a[1].Str(), custom)
-		return true
 	}
 	return false
+}
+
+// shortAttr gives an element an attribute, or takes one away, in the short way: [name, value,
+// whether the page itself does it] or [name, whether there are nodes of attributes]. It says
+// false if it has done nothing, null if there is no such attribute, true, or what heard says.
+// With nodes of attributes, those that observe nothing get the old value alone.
+func (d *DOM) shortAttr(op string, n *dom.Node, a []value.Value) value.Value {
+	set := op == "setPlain"
+	if !d.quiet() || n.Type != dom.TypeElement || len(a) < 2 || a[0].Kind() != value.KindString || set && (len(a) != 3 || a[1].Kind() != value.KindString) {
+		return value.FromBool(false)
+	}
+	k := attrKey(n, a[0].Str())
+	switch k {
+	case "is", "form", "disabled", "id", "loading", "open":
+		return value.FromBool(false)
+	}
+	if strings.HasPrefix(k, "on") {
+		return value.FromBool(false)
+	}
+	switch n.Tag {
+	case "link", "base", "iframe", "frame", "image", "img", "source", "details", "body", "frameset", "video", "audio", "track", "input", "script":
+		return value.FromBool(false)
+	}
+	l := d.heard(n, k)
+	if set {
+		d.setAttr(n, k, a[1].Str(), a[2].Truthy())
+	} else {
+		old, has := n.Marked(k)
+		if !has {
+			return value.Null()
+		}
+		if l == nil && a[1].Truthy() {
+			l = []value.Value{value.FromString(old), value.FromString(k)}
+		}
+		d.dropAttr(n, k)
+	}
+	if l == nil {
+		return value.FromBool(true)
+	}
+	return value.FromArray(value.NewArray(l, nil))
+}
+
+// heard is what those are told who observe attribute k of n, before it changes: its value or
+// null, its name and the nodes that they observe. It is nil if there are none.
+func (d *DOM) heard(n *dom.Node, k string) []value.Value {
+	w := d.watcher(n, n, 2)
+	if w == nil {
+		return nil
+	}
+	l := make([]value.Value, 0, 4)
+	if old, has := n.Marked(k); has {
+		l = append(l, value.FromString(old), value.FromString(k))
+	} else {
+		l = append(l, value.Null(), value.FromString(k))
+	}
+	for ; w != nil; w = d.watcher(n, w.Parent, 2) {
+		l = append(l, d.wrapper(w))
+	}
+	return l
 }

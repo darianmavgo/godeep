@@ -55,3 +55,40 @@ c.addEventListener("load", () => { L("c"); if (c.src.endsWith("a.png")) c.src = 
 		p.Close()
 	}
 }
+
+// A page without scripts knows of its pictures too, when the Console asks.
+func TestImagesWithoutScripts(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/a.png":
+			w.Header().Set("Content-Type", "image/png")
+			png.Encode(w, image.NewNRGBA(image.Rect(0, 0, 3, 2)))
+		case "/":
+			w.Header().Set("Content-Type", "text/html")
+			io.WriteString(w, `<!DOCTYPE html><body><img src=/none.png><img src=/a.png>`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	for _, async := range []bool{true, false} {
+		p, err := LoadWithOptions(context.Background(), srv.URL, Options{Fetcher: fetch.New(), WallClock: true, AsyncImages: async})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.Runtime != nil {
+			t.Fatal("the page has scripts")
+		}
+		got, want := "", "true 0,true 3"
+		for end := time.Now().Add(5 * time.Second); got != want && time.Now().Before(end); time.Sleep(time.Millisecond) {
+			p.Tick()
+			if got, err = p.EvalV8(context.Background(), `Array.from(document.images, i => i.complete + " " + i.naturalWidth).join()`); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got != want {
+			t.Errorf("async %v: %q, want %q", async, got, want)
+		}
+		p.Close()
+	}
+}

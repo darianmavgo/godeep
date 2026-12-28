@@ -11,7 +11,8 @@ import (
 // client no longer wants it, until the end of the session.
 type lastingBodies struct {
 	on   bool
-	most int // bytes; it only grows, as in Chromium
+	only bool // the page's own process keeps none: configureDurableMessages said so, not enable
+	most int  // bytes; it only grows, as in Chromium
 	size int
 	all  map[string][]byte
 	line []string // of all, the oldest first
@@ -59,6 +60,9 @@ func (n *network) keepLonger(c *Call) (any, error) {
 		return nil, err
 	}
 	n.last(in.Most)
+	n.mu.Lock()
+	n.lasting.only = in.Most > 0
+	n.mu.Unlock()
 	return nil, nil
 }
 
@@ -100,10 +104,11 @@ func (n *network) shows(p *content.Page) {
 			delete(n.open, id)
 		}
 	}
-	n.kept = slices.DeleteFunc(n.kept, func(r *request) bool {
-		if r.gone {
-			n.size -= len(r.body)
+	n.kept = slices.DeleteFunc(n.kept, func(r *request) bool { return r.gone })
+	n.size = 0
+	for i, r := range n.kept {
+		if !slices.Contains(n.kept[:i], r) {
+			n.size += r.held()
 		}
-		return r.gone
-	})
+	}
 }

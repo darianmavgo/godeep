@@ -509,6 +509,76 @@ func TestTargetActivate(t *testing.T) {
 	}
 }
 
+// Of a worker's script the page is told that it is asked for, and the worker what the answer
+// is; a script that no worker can have is the page's (lifecycle-events-worker-main-script.js
+// and extra-info-worker-main-request.js of Chromium).
+func TestTargetScripts(t *testing.T) {
+	at := site(t, map[string]string{
+		"/":      `<title>One</title><script>1</script>`,
+		"/w.js":  `importScripts("/in.js"); fetch("/in-worker.txt")`,
+		"/in.js": `1`, "/in-worker.txt": "1", "/no.txt": "1", "/sw.js": "1",
+	})
+	c := connectTargets(t, newTab(t, at+"/"))
+	c.call("", "Network.enable", "")
+	c.call("", "Target.setAutoAttach", attachAll)
+	is := func(method, path, id, session string) string {
+		t.Helper()
+		var in struct{ RequestID string }
+		m := c.take(method+" of "+path, func(m targetMessage) bool {
+			p := string(m.Params)
+			return m.Method == "Network."+method && (path == "" && strings.Contains(p, `"`+id+`"`) || path != "" && strings.Contains(p, path+`"`))
+		})
+		_ = json.Unmarshal(m.Params, &in)
+		if m.SessionID != session {
+			t.Errorf("%s of %s%s is told in session %q, not %q", method, path, id, m.SessionID, session)
+		}
+		return in.RequestID
+	}
+	for _, script := range []string{`"/w.js"`, `URL.createObjectURL(new Blob(["fetch('` + at + `/in-worker.txt')"], {type: "text/javascript"}))`} {
+		c.eval("w = new Worker(" + script + "); 0")
+		w := c.attached("", "worker")
+		c.call(w.SessionID, "Network.enable", "")
+		c.call(w.SessionID, "Runtime.runIfWaitingForDebugger", "")
+		path := "/w.js"
+		if script[0] != '"' {
+			path = strings.TrimPrefix(w.Info.URL, "blob:"+at)
+		}
+		id := is("requestWillBeSent", path, "", "")
+		if path == "/w.js" {
+			is("requestWillBeSentExtraInfo", "", id, "")
+			is("responseReceivedExtraInfo", "", id, "")
+		}
+		if m := string(c.call(w.SessionID, "Network.getSecurityIsolationStatus", `{"frameId":""}`).Result); m != `{"status":{"coep":{"value":"None","reportOnlyValue":"None"}}}` {
+			t.Errorf("the isolation of %s: %s", path, m)
+		}
+		is("responseReceived", path, "", w.SessionID)
+		is("dataReceived", "", id, w.SessionID)
+		is("loadingFinished", "", id, w.SessionID)
+		if m := string(c.call(w.SessionID, "Network.getResponseBody", `{"requestId":"`+id+`"}`).Result); !strings.Contains(m, "in-worker.txt") {
+			t.Errorf("the script of %s: %s", path, m)
+		}
+		id = is("requestWillBeSent", "/in-worker.txt", "", w.SessionID)
+		is("requestWillBeSentExtraInfo", "", id, "")
+		is("responseReceivedExtraInfo", "", id, "")
+		is("responseReceived", "/in-worker.txt", "", w.SessionID)
+	}
+	c.eval(`w = new Worker("/no.txt"); 0`)
+	id := is("requestWillBeSent", "/no.txt", "", "")
+	is("responseReceived", "/no.txt", "", "")
+	is("loadingFinished", "", id, "")
+
+	c.eval(`navigator.serviceWorker.register("/sw.js"); 0`)
+	w := c.attached("", "service_worker")
+	c.call(w.SessionID, "Network.enable", "")
+	c.call(w.SessionID, "Runtime.runIfWaitingForDebugger", "")
+	id = is("requestWillBeSent", "/sw.js", "", w.SessionID)
+	is("responseReceived", "/sw.js", "", w.SessionID)
+	is("loadingFinished", "", id, w.SessionID)
+	if m := string(c.call(w.SessionID, "Network.loadNetworkResource", `{"url":"`+at+`/w.js","options":{"disableCache":false,"includeCredentials":false}}`).Result); !strings.Contains(m, `"success":true`) {
+		t.Errorf("loaded for a service worker: %s", m)
+	}
+}
+
 // The issues of a frame that is a target come to the session with it, and not to the
 // page's.
 func TestTargetFrameIssues(t *testing.T) {

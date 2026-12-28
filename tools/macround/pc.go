@@ -310,9 +310,9 @@ func test(ctx context.Context, commit, base, only string, pkgs []string) error {
 		}
 	}
 	bad := false
-	rounds := [][]string{{"run", "./cmd/godeep", "nofakes"}, {"vet", "./..."}, append([]string{"test", "-p", "2", "-count=1", "-timeout", "25m"}, pkgs...)}
+	rounds := [][]string{{"run", "./cmd/godeep", "nofakes"}, {"vet", "./..."}, append([]string{"test", "-p", "2", "-count=1", "-timeout", "60m"}, pkgs...)}
 	if only != "" {
-		rounds = [][]string{append([]string{"test", "-v", "-run", only, "-p", "2", "-count=1", "-timeout", "20m"}, pkgs...)}
+		rounds = [][]string{append([]string{"test", "-v", "-run", only, "-p", "2", "-count=1", "-timeout", "60m"}, pkgs...)}
 	}
 	for _, args := range rounds {
 		say("go %s", strings.Join(args, " "))

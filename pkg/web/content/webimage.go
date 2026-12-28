@@ -38,6 +38,15 @@ func pictureKind(typ string) string {
 	return ""
 }
 
+// pictureKind is that for a decoder of the page.
+func (p *Page) pictureKind(typ string) string {
+	k := pictureKind(typ)
+	if k == "jxl" && !p.hasJXL() {
+		return ""
+	}
+	return k
+}
+
 // looksLike reports whether b begins like a file of that kind.
 func looksLike(kind string, b []byte) bool {
 	begins := func(s string) bool { return bytes.HasPrefix(b, []byte(s)) }

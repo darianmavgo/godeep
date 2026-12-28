@@ -144,7 +144,8 @@ func (p *Page) formRequest(form, submitter *dom.Node) (to string, post *FormSubm
 	from := p.Referral(abs, form)
 	post = &FormSubmission{URL: abs, Method: http.MethodPost, Referrer: from.Referrer, Origin: from.Origin, From: from}
 	same := func(s string) string { return s }
-	var b strings.Builder
+	var b, told strings.Builder
+	files := false
 	switch strings.ToLower(attr("enctype")) {
 	case "text/plain":
 		post.ContentType = "text/plain"
@@ -159,16 +160,24 @@ func (p *Page) formRequest(form, submitter *dom.Node) (to string, post *FormSubm
 		boundary := "----WebKitFormBoundary" + rand.Text()[:16]
 		post.ContentType = "multipart/form-data; boundary=" + boundary
 		quoted := strings.NewReplacer("\r", "%0D", "\n", "%0A", `"`, "%22")
+		at := 0
 		for _, e := range vals {
 			b.WriteString("--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + quoted.Replace(encodeAs(charset, crlf(e.name), same)) + "\"")
 			if e.file != nil {
-				b.WriteString("; filename=\"" + quoted.Replace(encodeAs(charset, e.value, same)) + "\"\r\nContent-Type: " + e.file.kind + "\r\n\r\n" + string(e.file.data) + "\r\n")
+				b.WriteString("; filename=\"" + quoted.Replace(encodeAs(charset, e.value, same)) + "\"\r\nContent-Type: " + e.file.kind + "\r\n\r\n")
+				told.WriteString(b.String()[at:]) // the tools don't get what is in the file
+				b.Write(e.file.data)
+				at, files = b.Len(), true
+				b.WriteString("\r\n")
 				continue
 			}
 			b.WriteString("\r\n\r\n")
 			b.WriteString(encodeAs(charset, crlf(e.value), same) + "\r\n")
 		}
 		b.WriteString("--" + boundary + "--\r\n")
+		if told.WriteString(b.String()[at:]); files {
+			post.Mixed = []byte(told.String())
+		}
 	default:
 		post.ContentType = "application/x-www-form-urlencoded"
 		b.WriteString(vals.Encode(charset))

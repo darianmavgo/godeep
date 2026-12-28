@@ -192,7 +192,7 @@ func (p *Page) codecCall(h *codecHost, args []value.Value) value.Value {
 	q := h.open[id]
 	switch what := args[0].Str(); what {
 	case "file type": // [type] -> whether pictures of it can be read
-		return value.FromBool(len(args) > 2 && pictureKind(args[2].Str()) != "")
+		return value.FromBool(len(args) > 2 && p.pictureKind(args[2].Str()) != "")
 	case "plays": // [type] -> whether it does for sure
 		return value.FromBool(len(args) > 2 && p.mediaType(args[2].Str()) == "probably")
 	case "sound": // [codec] -> 0 if that names nothing, 1 for what isn't decoded, or 2
@@ -232,7 +232,7 @@ func (p *Page) codecCall(h *codecHost, args []value.Value) value.Value {
 		ctx, cancel := context.WithCancel(p.ctxOrBG())
 		q = &codecQueue{wake: make(chan struct{}, 1), cancel: cancel}
 		h.open[id] = q
-		f := &pictureFile{kind: pictureKind(args[2].Str()), how: int(num(3)), plain: num(4) != 0}
+		f := &pictureFile{kind: p.pictureKind(args[2].Str()), how: int(num(3)), plain: num(4) != 0}
 		p.spawn(func(context.Context) { p.workPictures(ctx, h, id, q, f) })
 	case "more", "look", "show", "again": // [number, number, bytes]
 		if q != nil && len(args) > 3 {

@@ -208,3 +208,20 @@ const ask = (o) => navigator.credentials.get({ publicKey: { challenge, ...o } })
 		t.Error(got)
 	}
 }
+
+// TestWebAuthnChoice: with enableUI, as the panel has it, a security key answers before
+// the device itself, whichever came first.
+func TestWebAuthnChoice(t *testing.T) {
+	b := newTab(t, strings.Replace(site(t, map[string]string{"/": "<p>One<script>1</script>"}), "127.0.0.1", "localhost", 1)+"/")
+	c := newTalker(t, b)
+	for enable, want := range map[string]string{`{"enableUI":true}`: "cross-platform", "{}": "platform"} {
+		c.ask("WebAuthn.enable", enable)
+		c.ask("WebAuthn.addVirtualAuthenticator", `{"options":{"protocol":"ctap2","transport":"internal","hasUserVerification":true,"isUserVerified":true}}`)
+		c.ask("WebAuthn.addVirtualAuthenticator", `{"options":{"protocol":"ctap2","transport":"nfc"}}`)
+		if got := c.wait(b, `navigator.credentials.create({ publicKey: { challenge: new Uint8Array(9), rp: { name: "x" }, user: { id: new Uint8Array(1), name: "ann", displayName: "Ann" },
+			pubKeyCredParams: [{ type: "public-key", alg: -7 }] } }).then((c) => c.authenticatorAttachment)`); got != want {
+			t.Errorf("%s: %s", enable, got)
+		}
+		c.ask("WebAuthn.disable", "{}")
+	}
+}
