@@ -40,6 +40,10 @@ type PasskeyRequest struct {
 		LargeBlob                   string              // "required" or "preferred" to have room for one
 		ReadBlob                    bool
 		WriteBlob                   []byte
+		CredBlob                    *[]byte // a small one to keep with a new passkey
+		GetCredBlob, MinPinLength   bool
+		Protection                  string // credentialProtectionPolicy
+		EnforceProtection           bool
 	}
 
 	Origin, TopOrigin string // by the page, not its scripts. TopOrigin is there in a frame of another origin
@@ -48,7 +52,7 @@ type PasskeyRequest struct {
 type PRFInput struct{ First, Second []byte }
 
 type PasskeyAnswer struct {
-	State                 string // "ok", "excluded" or "no"
+	State                 string // "ok", "excluded", "policy" (what is asked for doesn't fit together) or "no"
 	ID                    []byte
 	ClientData, Auth      []byte
 	Attestation           []byte // of create

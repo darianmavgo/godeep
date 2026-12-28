@@ -57,6 +57,8 @@
       CredProps: x.credProps === true, HMACCreateSecret: x.hmacCreateSecret === true,
       PRF: x.prf && (prf(x.prf.eval) ?? {}), PRFs: x.prf?.evalByCredential && Object.fromEntries(Object.entries(x.prf.evalByCredential).map(([id, v]) => [id, prf(v)])),
       LargeBlob: kind === "create" && x.largeBlob ? String(blob.support ?? "preferred") : "", ReadBlob: blob.read === true, WriteBlob: blob.write === undefined ? undefined : toB64(blob.write),
+      CredBlob: kind === "create" && x.credBlob !== undefined ? toB64(x.credBlob) : undefined, GetCredBlob: kind === "get" && !!x.getCredBlob, MinPinLength: !!x.minPinLength,
+      Protection: String(x.credentialProtectionPolicy ?? ""), EnforceProtection: !!x.enforceCredentialProtectionPolicy,
     };
     let a = ask(kind, q);
     if (!a) return nobody(signal);
@@ -73,6 +75,7 @@
       } finally { pending = false; }
     }
     if (a?.State === "excluded") throw new DOMException("The user attempted to register an authenticator that contains one of the credentials already registered with the relying party.", "InvalidStateError");
+    if (a?.State === "policy") throw new DOMException("Requested protection policy is inconsistent or incongruent with other requested parameters.", "NotSupportedError");
     if (a?.State !== "ok") throw new DOMException(refused, "NotAllowedError");
     const made = (C, f) => { const o = Object.create(C.prototype); facts.set(o, f); return o; };
     const raw = fromB64(a.ID);
@@ -85,6 +88,7 @@
   const results = (r, as) => {
     const out = { ...r };
     if (r.prf?.results) out.prf = { ...r.prf, results: Object.fromEntries(Object.entries(r.prf.results).map(([n, v]) => [n, as(v)])) };
+    if (r.getCredBlob !== undefined) out.getCredBlob = as(r.getCredBlob);
     if (r.largeBlob?.blob !== undefined) out.largeBlob = { blob: as(r.largeBlob.blob) };
     return out;
   };

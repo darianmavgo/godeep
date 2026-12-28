@@ -29,9 +29,8 @@ import (
 // The authenticators of the WebAuthn panel: passkeys in memory, for trying a
 // site's sign-in without a security key. They do what those of Chromium do
 // (device/fido/virtual_ctap2_device.cc, content/browser/webauth). Pages of a tab
-// ask them only while the tools have switched them on. Not there: the extensions
-// credBlob, credProtect, minPinLength and cmtgKey, and what hmac-secret says in
-// the authenticator data of a sign-in.
+// ask them only while the tools have switched them on. The keys for device
+// binding (cmtgKeys) are only kept: Chromium 162 doesn't let pages ask for them yet.
 
 type authenticator struct {
 	id                                string
@@ -40,6 +39,8 @@ type authenticator struct {
 	transport                         string
 	residentKey, verification         bool
 	largeBlob, prf, hmacSecret        bool
+	hmacAtOnce                        bool // hmac-secret-mc: a new passkey's secrets come with it
+	credBlob, minPinLength, cmtg      bool // credBlob is for credProtect too
 	backupEligible, backedUp          bool // for new credentials
 	present, verified                 bool // what its user does
 	badSignature, badVerified, badTap bool
@@ -61,7 +62,17 @@ type passkey struct {
 	count                    *uint32
 	blob                     []byte
 	backupEligible, backedUp bool
+	bare                     bool   // of U2F, which hears of no names
 	prf, prfVerified         []byte // keys
+	small                    []byte // credBlob
+	protection               int    // credProtect: 3 for only with its user verified, 2 for that or by its ID
+	cmtg                     *cmtgKeys
+}
+
+type cmtgKeys struct {
+	keys   []crypto.Signer
+	active int
+	next   bool // the next request makes one
 }
 
 // authenticators are those of a tab. The lock is not held while tell is called.
@@ -73,8 +84,8 @@ type authenticators struct {
 
 // Transports as WebAuthn names them.
 func (a *authenticator) transports() []string {
-	if a.transport == "cable" {
-		return []string{"hybrid"}
+	if a.transport == "cable" || a.transport == "hybrid" {
+		return []string{"ble", "hybrid"}
 	}
 	return []string{a.transport}
 }
@@ -190,19 +201,24 @@ func (a *authenticator) newKey(algorithms []int) (key crypto.Signer, err error) 
 }
 
 func (a *authenticator) create(r content.PasskeyRequest, tell func(string, *authenticator, any)) (answer content.PasskeyAnswer) {
+	protection := protectionOf(r)
+	if protection < 0 {
+		answer.State = "policy"
+		return answer
+	}
 	if !a.present {
 		return answer
 	}
 	answer.State = "no"
-	resident := r.ResidentKey == "required" || r.ResidentKey == "preferred" && a.residentKey && a.verification
+	resident := r.ResidentKey == "required" || r.ResidentKey == "preferred" && a.residentKey
 	verify := r.Verification == "required" || resident && a.transport != "internal"
 	e := r.Extensions
 	switch {
-	case resident && !a.residentKey, verify && !a.verification, a.verification && !a.verified, e.LargeBlob == "required" && !(a.largeBlob && resident):
+	case e.EnforceProtection && !a.credBlob, resident && !a.residentKey, verify && !a.verification, a.verification && !a.verified, e.LargeBlob == "required" && !(a.largeBlob && resident):
 		return answer
 	}
 	for _, id := range r.Credentials {
-		if c := a.find(id); c != nil && c.rp == r.RP {
+		if c := a.find(id); c != nil && c.rp == r.RP && (c.protection < 3 || a.verification) {
 			answer.State = "excluded"
 			return answer
 		}
@@ -214,7 +230,7 @@ func (a *authenticator) create(r content.PasskeyRequest, tell func(string, *auth
 	alg, cose := coseKey(key.Public())
 	id := sha256.Sum256(cose)
 	c := &passkey{id: id[:], key: key, rp: r.RP, resident: resident, user: r.User.ID, hasUser: true, name: r.User.Name, displayName: r.User.DisplayName,
-		count: new(uint32(1)), backupEligible: a.backupEligible, backedUp: a.backedUp}
+		count: new(uint32(1)), bare: a.u2f, backupEligible: a.backupEligible, backedUp: a.backedUp}
 	var gone []*passkey
 	if resident { // it takes the place of the user's older one
 		n := 0
@@ -231,8 +247,24 @@ func (a *authenticator) create(r content.PasskeyRequest, tell func(string, *auth
 		}
 	}
 
-	var said cborMap
+	if a.cmtg {
+		c.cmtg = &cmtgKeys{}
+	}
+
+	var said, last cborMap // in the order of CBOR: by length
 	results := map[string]any{}
+	if e.CredBlob != nil {
+		fits := a.credBlob && len(*e.CredBlob) <= maxCredBlob
+		if fits {
+			c.small = *e.CredBlob
+			said = append(said, "credBlob", true)
+		}
+		results["credBlob"] = fits
+	}
+	if a.credBlob && protection > 0 {
+		c.protection = protection
+		said = append(said, "credProtect", protection)
+	}
 	if e.HMACCreateSecret || e.PRF != nil || e.PRFs != nil {
 		enabled := a.prf || a.hmacSecret
 		if enabled {
@@ -246,12 +278,19 @@ func (a *authenticator) create(r content.PasskeyRequest, tell func(string, *auth
 		}
 		if e.PRF != nil || e.PRFs != nil {
 			prf := map[string]any{"enabled": enabled}
-			if a.prf && e.PRF != nil && e.PRF.First != nil {
+			if (a.prf || a.hmacAtOnce) && e.PRF != nil && e.PRF.First != nil {
 				prf["results"] = c.evaluate(*e.PRF, a.verification)
+				if !a.prf {
+					last = append(last, "hmac-secret-mc", sealed(*e.PRF))
+				}
 			}
 			results["prf"] = prf
 		}
 	}
+	if e.MinPinLength && a.minPinLength {
+		said = append(said, "minPinLength", 4)
+	}
+	said = append(said, last...)
 	if e.CredProps {
 		results["credProps"] = map[string]any{"rk": resident}
 	}
@@ -267,7 +306,9 @@ func (a *authenticator) create(r content.PasskeyRequest, tell func(string, *auth
 		aaguid = make([]byte, 16)
 	}
 	made := slices.Concat(aaguid, binary.BigEndian.AppendUint16(nil, uint16(len(c.id))), c.id, cose)
-	answer.Auth = a.data(c, a.verification, made, said)
+	if answer.Auth = a.data(c, a.verification, made, said); a.u2f { // it says nothing of its counter yet
+		clear(answer.Auth[33:37])
+	}
 
 	format, statement := "none", cborMap{}
 	if !plain {
@@ -313,21 +354,22 @@ func (a *authenticator) get(r content.PasskeyRequest, tell func(string, *authent
 	}
 	answer.State = "no"
 	e := r.Extensions
-	verify := a.verification && (r.Verification != "discouraged" || e.PRF != nil || e.PRFs != nil)
-	if r.Verification == "required" && !a.verification || verify && !a.verified {
+	open := len(r.Credentials) == 0 // of this site
+	verify := a.verification && (r.Verification != "discouraged" || e.PRF != nil || e.PRFs != nil || open && a.transport != "internal")
+	if (r.Verification == "required" || open) && !a.verification || verify && !a.verified {
 		return answer
 	}
 	var c *passkey
-	if len(r.Credentials) == 0 {
+	if open {
 		for _, k := range a.credentials {
-			if k.resident && k.rp == r.RP {
+			if k.resident && k.rp == r.RP && (k.protection < 2 || verify) {
 				c = k
 				break
 			}
 		}
 	}
 	for _, id := range r.Credentials {
-		if k := a.find(id); k != nil && k.rp == r.RP {
+		if k := a.find(id); k != nil && k.rp == r.RP && (k.protection < 3 || verify) {
 			c = k
 			break
 		}
@@ -338,7 +380,13 @@ func (a *authenticator) get(r content.PasskeyRequest, tell func(string, *authent
 	if c.count != nil {
 		*c.count++
 	}
+	var said cborMap
 	results := map[string]any{}
+	if e.GetCredBlob {
+		if results["getCredBlob"] = append([]byte{}, c.small...); a.credBlob {
+			said = append(said, "credBlob", results["getCredBlob"])
+		}
+	}
 	in, ok := e.PRFs[base64.RawURLEncoding.EncodeToString(c.id)]
 	if !ok && e.PRF != nil {
 		in, ok = *e.PRF, true
@@ -347,6 +395,9 @@ func (a *authenticator) get(r content.PasskeyRequest, tell func(string, *authent
 		prf := map[string]any{}
 		if ok && c.prf != nil && in.First != nil {
 			prf["results"] = c.evaluate(in, verify)
+			if !a.prf {
+				said = append(said, "hmac-secret", sealed(in))
+			}
 		}
 		results["prf"] = prf
 	}
@@ -364,7 +415,7 @@ func (a *authenticator) get(r content.PasskeyRequest, tell func(string, *authent
 		results["largeBlob"] = map[string]any{"written": fits}
 	}
 	answer.ClientData = clientData("webauthn.get", r)
-	answer.Auth = a.data(c, verify, nil, nil)
+	answer.Auth = a.data(c, verify, nil, said)
 	hash := sha256.Sum256(answer.ClientData)
 	sig, err := a.sign(c.key, slices.Concat(answer.Auth, hash[:]))
 	if err != nil {
@@ -376,6 +427,36 @@ func (a *authenticator) get(r content.PasskeyRequest, tell func(string, *authent
 	}
 	tell("credentialAsserted", a, c.json())
 	return answer
+}
+
+const maxCredBlob = 32
+
+// protectionOf is the level of credProtect that a new passkey gets, 0 for none, or -1
+// if what r asks for doesn't fit together (content/browser/webauth/authenticator_common_impl.cc).
+func protectionOf(r content.PasskeyRequest) int {
+	e := r.Extensions
+	switch {
+	case e.EnforceProtection && (e.Protection == "" || e.Protection == "userVerificationOptional"),
+		e.Protection == "userVerificationOptional" && r.ResidentKey == "discouraged",
+		e.Protection == "userVerificationRequired" && r.Verification != "required":
+		return -1
+	case e.Protection == "userVerificationOptional":
+		return 1
+	case e.Protection == "userVerificationOptionalWithCredentialIDList":
+		return 2
+	case e.Protection == "userVerificationRequired", r.ResidentKey == "required" && r.Verification == "preferred":
+		return 3
+	}
+	return 0 // 2 for "preferred", but not in Chromium on Windows
+}
+
+// sealed is what hmac-secret says in the authenticator data: the secrets for in under a
+// key that only the browser and the authenticator have, so nobody can tell it from this.
+func sealed(in content.PRFInput) []byte {
+	if in.Second != nil {
+		return random(64)
+	}
+	return random(32)
 }
 
 // data is the authenticator data (WebAuthn, 6.1).
@@ -455,16 +536,27 @@ func (c *passkey) json() fields {
 	if err != nil {
 		key = nil
 	}
-	d := fields{"credentialId": c.id, "privateKey": key, "signCount": -1, "isResidentCredential": c.resident, "rpId": c.rp,
+	d := fields{"credentialId": c.id, "privateKey": key, "signCount": -1, "isResidentCredential": c.resident,
 		"backupEligibility": c.backupEligible, "backupState": c.backedUp}
+	if !c.bare {
+		d["rpId"] = c.rp
+	}
 	if c.count != nil {
 		d["signCount"] = *c.count
 	}
-	if c.hasUser {
+	if c.hasUser && !c.bare {
 		d["userHandle"], d["userName"], d["userDisplayName"] = append([]byte{}, c.user...), c.name, c.displayName
 	}
 	if c.blob != nil {
 		d["largeBlob"] = c.blob
+	}
+	if c.cmtg != nil {
+		keys := []any{}
+		for _, k := range c.cmtg.keys {
+			b, _ := x509.MarshalPKCS8PrivateKey(k)
+			keys = append(keys, b)
+		}
+		d["cmtgKeys"], d["activeCmtgKeyIndex"], d["generateCmtgKeyOnNextOperation"] = keys, c.cmtg.active, c.cmtg.next
 	}
 	return d
 }

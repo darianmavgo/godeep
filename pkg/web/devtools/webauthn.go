@@ -13,7 +13,7 @@ import (
 
 // WebAuthn: authenticators to try sign-ins with passkeys (Chromium's
 // content/browser/devtools/protocol/webauthn_handler.cc). They are the session's:
-// in Chromium two sessions of a tab share them. Those with hasCmtgKey can't be made yet.
+// in Chromium two sessions of a tab share them.
 
 func init() { Register("WebAuthn", newWebAuthn) }
 
@@ -140,8 +140,6 @@ func (w *webAuthn) add(c *Call) (any, error) {
 		return nil, invalid("Specified options require a CTAP 2.1 authenticator")
 	case o.Transport == "internal" && slices.ContainsFunc(w.on.list, func(a *authenticator) bool { return a.transport == "internal" }):
 		return nil, invalid("Chrome only supports one internal authenticator per environment")
-	case o.HasCmtgKey:
-		return nil, &Error{Code: serverError, Message: "An error occurred when trying to create the authenticator"}
 	}
 	a := &authenticator{id: uuid.NewString(), u2f: u2f, version: version, transport: o.Transport, present: true, verified: o.IsUserVerified}
 	if o.AutomaticPresenceSimulation != nil {
@@ -149,7 +147,8 @@ func (w *webAuthn) add(c *Call) (any, error) {
 	}
 	if !u2f {
 		a.residentKey, a.verification, a.largeBlob = o.HasResidentKey, o.HasUserVerification, o.HasLargeBlob
-		a.prf, a.hmacSecret = o.HasPrf, o.HasHmacSecret || o.HasHmacSecretMc
+		a.prf, a.hmacSecret, a.hmacAtOnce = o.HasPrf, o.HasHmacSecret || o.HasHmacSecretMc, o.HasHmacSecretMc
+		a.credBlob, a.minPinLength, a.cmtg = o.HasCredBlob, o.HasMinPinLength, o.HasCmtgKey
 		a.backupEligible, a.backedUp = o.DefaultBackupEligibility, o.DefaultBackupState
 	}
 	w.on.list = append(w.on.list, a)
@@ -168,6 +167,27 @@ func (w *webAuthn) override(c *Call, a *authenticator) (any, error) {
 	}
 	a.badSignature, a.badVerified, a.badTap = in.IsBogusSignature, in.IsBadUV, in.IsBadUP
 	return nil, nil
+}
+
+var errNoCmtg = invalid("CMTG is not supported by this authenticator")
+
+// signerOf is a private key (PKCS #8) of a kind that passkeys have, or nil.
+func signerOf(b []byte) crypto.Signer {
+	key, _ := x509.ParsePKCS8PrivateKey(b)
+	if k, ok := key.(crypto.Signer); ok {
+		if alg, _ := coseKey(k.Public()); alg != 0 {
+			return k
+		}
+	}
+	return nil
+}
+
+func (k *cmtgKeys) activate(i int) error {
+	if i < 0 || i >= len(k.keys) {
+		return invalid("activeCmtgKeyIndex out of bounds")
+	}
+	k.active = i
+	return nil
 }
 
 func validCount(n float64) bool { return n >= -1 && n <= math.MaxUint32 && math.Floor(n) == n }
@@ -198,9 +218,26 @@ func (w *webAuthn) addCredential(c *Call, a *authenticator) (any, error) {
 		return nil, err
 	}
 	d := in.Credential
+	var bound *cmtgKeys
+	if a.cmtg {
+		bound = &cmtgKeys{}
+		for _, b := range d.CmtgKeys {
+			k := signerOf(b)
+			if k == nil {
+				return nil, invalid("Invalid CMTG key")
+			}
+			bound.keys = append(bound.keys, k)
+		}
+		if d.ActiveCmtgKeyIndex != nil {
+			if err := bound.activate(*d.ActiveCmtgKeyIndex); err != nil {
+				return nil, err
+			}
+		}
+		bound.next = d.GenerateCmtgKeyOnNextOperation != nil && *d.GenerateCmtgKeyOnNextOperation
+	}
 	switch {
-	case d.CmtgKeys != nil || d.ActiveCmtgKeyIndex != nil || d.GenerateCmtgKeyOnNextOperation != nil:
-		return nil, invalid("CMTG is not supported by this authenticator")
+	case !a.cmtg && (d.CmtgKeys != nil || d.ActiveCmtgKeyIndex != nil || d.GenerateCmtgKeyOnNextOperation != nil):
+		return nil, errNoCmtg
 	case len(d.UserHandle) > 64:
 		return nil, invalid("The User Handle must have a maximum size of 64")
 	case d.RpID == nil:
@@ -214,16 +251,11 @@ func (w *webAuthn) addCredential(c *Call, a *authenticator) (any, error) {
 	case d.IsResidentCredential && d.UserHandle == nil:
 		return nil, invalid("The User Handle is required for Resident Credentials")
 	}
-	key, _ := x509.ParsePKCS8PrivateKey(d.PrivateKey)
-	signer, ok := key.(crypto.Signer)
-	if ok {
-		alg, _ := coseKey(signer.Public())
-		ok = alg != 0
-	}
-	if !ok || a.find(d.CredentialID) != nil {
+	signer := signerOf(d.PrivateKey)
+	if signer == nil || a.find(d.CredentialID) != nil {
 		return nil, &Error{Code: serverError, Message: "An error occurred trying to create the credential"}
 	}
-	k := &passkey{id: d.CredentialID, key: signer, rp: *d.RpID, resident: d.IsResidentCredential, backupEligible: a.backupEligible, backedUp: a.backedUp}
+	k := &passkey{id: d.CredentialID, key: signer, rp: *d.RpID, resident: d.IsResidentCredential, backupEligible: a.backupEligible, backedUp: a.backedUp, cmtg: bound}
 	k.setCount(d.SignCount)
 	if k.resident {
 		k.user, k.hasUser, k.name, k.displayName = d.UserHandle, true, d.UserName, d.UserDisplayName
@@ -335,8 +367,16 @@ func (w *webAuthn) setProperties(c *Call, a *authenticator) (any, error) {
 	if in.BackupState != nil {
 		k.backedUp = *in.BackupState
 	}
-	if in.ActiveCmtgKeyIndex != nil || in.GenerateCmtgKeyOnNextOperation != nil {
-		return nil, invalid("CMTG is not supported by this authenticator")
+	if k.cmtg == nil && (in.ActiveCmtgKeyIndex != nil || in.GenerateCmtgKeyOnNextOperation != nil) {
+		return nil, errNoCmtg
+	}
+	if in.ActiveCmtgKeyIndex != nil {
+		if err := k.cmtg.activate(*in.ActiveCmtgKeyIndex); err != nil {
+			return nil, err
+		}
+	}
+	if in.GenerateCmtgKeyOnNextOperation != nil {
+		k.cmtg.next = *in.GenerateCmtgKeyOnNextOperation
 	}
 	if in.SignCount != nil {
 		if !validCount(*in.SignCount) {
