@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1513 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1514 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1763,6 +1763,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | device toolbar beside undocked tools | 2026-12-27 12:44 | n/a |  | The undocked tools keep their own styles: the page's window holds the device toolbar in a second body of their document, whose copy of the common styles came last and won over them, so that the drawer's console left half of its list empty (TestToolsDrawerMoves; seen in a real window). Left: position fixed in that body is the tools' window's. |
 | disable local fonts | 2026-12-27 14:38 | n/a |  | src: local() in font rules finds the installed fonts by full or PostScript name in any language, and CSS.setLocalFontsEnabled turns that off from the next load. Checked on Windows with the fonts Chromium 162 told of the same page; fonts within a .ttc beyond the first aren't found. Not run on the Mac |
 | ended pages and workers | 2026-12-27 09:19 | n/a |  | No crash when a page or worker ends just as a session of the developer tools lets go of it; TestTargetStuck failed in 13 of 40 runs before, 0 of 40 now. Not run in a native boot. |
+| experiments of the tools' settings |  | n/a |  | The switches under Settings, Experiments stay as the person sets them, and the tools' Reload DevTools button works (Restore defaults and reload uses the same step). With it the Protocol monitor can be switched on. Seen in a real window on Windows; TestToolsFlags. Not done: JPEG XL's switch, which needs a restart of the browser (requestRestart), has no effect. |
 | fold and camera cutout of emulated phones | 2026-12-27 14:46 | n/a |  | Overlay.setShowHinge and setShowDisplayCutout draw over the page as Chromium 162 does, with its answers to wrong shapes. Tested on painted pictures; the device toolbar's own use of them not tried |
 | frame rate meter | 2026-12-27 14:43 | n/a |  | Overlay.setShowFPSCounter draws Chromium 162's meter in the page's corner: the last 180 frames at 60 a second, missed ones in orange. Its picture was compared with Chromium's; not seen in a live window yet. GPU raster always says off, since pages are painted by the processor |
 | how fast the tools feel | 2026-12-27 07:47 |  |  | TestToolSpeed measures the first lines of the Elements tree and the whole tree separately, at the first and second opening, the same in Gomium and Chromium 162. 480 rows on a busy PC, two runs: whole tree 10.7 and 30.7 s, Chromium 1.8 and 2.3 s. By processor time both openings cost Gomium about the same, 14 to 19 s. To be repeated on a quiet PC |
