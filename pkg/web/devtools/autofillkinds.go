@@ -1,6 +1,7 @@
 package devtools
 
 import (
+	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -141,17 +142,49 @@ func formAround(n *dom.Node) *dom.Node {
 	return n
 }
 
-// formFields are the fields of the form that field is in, with what they are for. A
-// frame's fields are part of the form that the frame is in.
-func formFields(t *Nodes, field *dom.Node) (l []formField) {
+// wholeForm is the form that field is in, or that the outermost frame around it is in, and
+// the page of that form.
+func wholeForm(t *Nodes, field *dom.Node) (*content.Page, *dom.Node) {
 	p, form := t.Page(field), field.Form()
 	for {
 		frame := t.owner(p.Doc)
 		if frame == nil || t.Page(frame) == nil {
-			break
+			return p, form
 		}
 		p, form = t.Page(frame), formAround(frame)
 	}
+}
+
+var searchPath = regexp.MustCompile(`(?i)/search(/|(\w*\.\w+)?$)`)
+
+// filledIn is whether the browser fills in the form of field at all: one of a page from the
+// web that isn't for a search (which has but one field to write in) and has more than lists
+// to choose from (autofill::GetFormParsingPermissions, as Chromium's own field trials have it).
+func filledIn(t *Nodes, field *dom.Node) bool {
+	p, form := wholeForm(t, field)
+	if !strings.HasPrefix(p.URL, "http://") && !strings.HasPrefix(p.URL, "https://") {
+		return false
+	}
+	to, written, shown := p.URL, 0, 0
+	if form != nil && form.Get("action") != "" {
+		to, _ = p.Resolve(form.Get("action"))
+	}
+	for _, f := range inForm(p, form, false) {
+		if f.n.Tag != "select" {
+			written++
+			if f.shown {
+				shown++
+			}
+		}
+	}
+	u, err := url.Parse(to)
+	return written > 0 && (shown > 1 || err != nil || !searchPath.MatchString(u.Path))
+}
+
+// formFields are the fields of the form that field is in, with what they are for. A
+// frame's fields are part of the form that the frame is in.
+func formFields(t *Nodes, field *dom.Node) (l []formField) {
+	p, form := wholeForm(t, field)
 	l = inForm(p, form, false)
 	guessed := map[string]bool{}
 	for i := range l {

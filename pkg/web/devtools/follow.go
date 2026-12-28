@@ -73,6 +73,24 @@ func (t *Nodes) Follow() {
 	}
 }
 
+// tell is Follow for all clients of the page, this one first. moved is a node that has gone
+// elsewhere, if one has.
+func (t *Nodes) tell(moved *dom.Node) {
+	follow := func(t *Nodes) {
+		t.moved = moved
+		t.Follow()
+		t.moved = nil
+	}
+	follow(t)
+	if h := t.s.shared.Load(); h != nil {
+		for _, s := range slices.Clone(h.sessions) {
+			if o := s.nodes; o != nil && o != t && !o.editing && !o.inside && !s.over {
+				s.guard("DOM", func() { follow(o) })
+			}
+		}
+	}
+}
+
 // now are the children that the client should have of b.
 func (t *Nodes) now(b *bound) []*dom.Node {
 	l := make([]*dom.Node, 0, len(b.n.Children))
@@ -341,5 +359,5 @@ func (t *Nodes) Ran() {
 		t.editing = false
 		t.changed() // for what was left out
 	}()
-	t.Follow()
+	t.tell(nil)
 }

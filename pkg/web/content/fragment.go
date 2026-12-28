@@ -93,6 +93,9 @@ func (p *Page) goToFragment(frag string, link *dom.Node) (y float64, ok bool) {
 	} else if base, _, _ := strings.Cut(p.URL, "#"); base != "" {
 		if u, err := url.Parse(base + "#" + frag); err == nil && u.String() != p.URL {
 			p.URL, p.Base, p.URLDirty = u.String(), u, true
+			if p.win != nil {
+				p.win.moved(p)
+			}
 			if p.history != nil {
 				p.steps = append(p.steps, HistoryStep{HistoryEntry: HistoryEntry{URL: p.URL}, Push: true, Y: p.scrollY})
 			}

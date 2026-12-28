@@ -447,6 +447,12 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 		if cur.Type != dom.TypeElement {
 			continue
 		}
+		switch cur.Tag {
+		case "button", "input", "select", "textarea", "option", "optgroup":
+			if css.Disabled(cur) {
+				return res // the click got no further
+			}
+		}
 		// <label> forwards activation to its associated input.
 		if cur.Tag == "label" {
 			if ctl := p.labelTarget(cur); ctl != nil && !byLabel {
@@ -1332,6 +1338,11 @@ func (p *Page) mouseMove(docX, docY float64) (changed bool) {
 	buttons, pressure := 0, 0.0
 	if p.press.held {
 		buttons, pressure = 1, 0.5
+	}
+	if p.Held.Again {
+		if buttons, pressure = p.Held.Buttons, 0; buttons != 0 {
+			pressure = 0.5
+		}
 	}
 	init := p.mouseInitJSON(target, docX, docY, buttons, 0, pressure)
 	oldHover, gone := p.pointer.hover, p.pointer.gone

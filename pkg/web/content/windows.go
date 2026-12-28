@@ -140,10 +140,11 @@ type Window struct {
 	target   string // see ID
 	openedBy openedFrom
 	mail     []windowMail
-	holds    int    // the watchers that it waits for
-	goes     func() // see WhenFree
-	going    string // see Goes
-	shown    bool   // it has or had a page
+	holds    int           // the watchers that it waits for
+	goes     func()        // see WhenFree
+	free     chan struct{} // closed once nobody holds it, for the script that opened it
+	going    string        // see Goes
+	shown    bool          // it has or had a page
 	session  map[string]map[string]string
 
 	// Of the page in it, or of the opener until there is one.
@@ -256,6 +257,12 @@ func (w *Window) Closed() {
 		w.tellWent()
 	}
 	w.goes = nil
+	w.freed()
+	for _, o := range w.ws.all {
+		if o.openedBy.tab == w {
+			o.freed()
+		}
+	}
 	w.gone()
 }
 
@@ -406,7 +413,9 @@ func (w *Window) moved(p *Page) {
 	w.ws.mu.Lock()
 	defer w.ws.mu.Unlock()
 	if w.page == p && w.url != p.URL {
-		w.url = p.URL
+		if w.url = p.URL; w.going == p.URL { // a new tab goes to a part of its empty page
+			w.going = ""
+		}
 		w.tellChanged()
 	}
 }
@@ -599,12 +608,40 @@ func (p *Page) openWindow(to, name string, apart bool, features []string, from R
 		n.going = to
 	}
 	id := n.id
+	if n.holds > 0 && !apart {
+		n.free = make(chan struct{})
+	}
+	free := n.free
 	w.ws.mu.Unlock()
 	w.ws.woken()
 	if apart {
 		return noWindow
 	}
+	if free != nil { // in Chromium both have one process, which waits (WaitForDebuggerWhenShown)
+		select {
+		case <-free:
+		case <-p.ctxOrBG().Done():
+		}
+		if p.Runtime != nil {
+			p.Runtime.Slower.Waited()
+		}
+	}
 	return id
+}
+
+// Awaited reports whether the script that opened w stands still until nobody holds w.
+func (w *Window) Awaited() bool {
+	w.ws.mu.Lock()
+	defer w.ws.mu.Unlock()
+	return w.free != nil
+}
+
+// freed lets the script go on that opened w, which nobody holds any more.
+func (w *Window) freed() {
+	if w.free != nil {
+		close(w.free)
+		w.free = nil
+	}
 }
 
 // ID names the tab that w is, or is in, as Chromium's developer tools name targets.

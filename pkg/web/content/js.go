@@ -551,6 +551,7 @@ func (p *Page) EnsureJS() error {
 	}
 	rt.Notice = p.AddConsole
 	rt.Deprecated = func(name string) { p.deprecated(name, nil) }
+	rt.Warned = p.warn
 	rt.OnSharing = p.sharingIssue
 	p.Runtime = rt
 	root := p // whose developer tools show the scripts of all frames
@@ -629,6 +630,9 @@ func (p *Page) EnsureJS() error {
 		_, _ = rt.Call("__pageFocus", false, false)
 	}
 	p.setBreaks(Breaks{})
+	if len(p.warns) > 0 {
+		p.setWarns()
+	}
 	p.tellArrival(p.arrival)
 	p.tellMissed()
 	rt.OnLong = func(begun, took float64) {
@@ -4783,7 +4787,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 		if whole {
 			rt.Post(func() { tell(dur, len(res.Body), nil) })
 		}
-		source := frameSource{loader: loader, came: came, answer: res, referrer: referrer, url: finalURL, origin: iframeOrigin}
+		source := frameSource{loader: loader, began: start, came: came, answer: res, referrer: referrer, url: finalURL, origin: iframeOrigin}
 		xml := XMLType(res.Header, nil) != "" // of any kind: only a tab shows the source of one
 		if ct := strings.ToLower(fetch.ContentType(res.Header)); ct == "" || xml || strings.Contains(ct, "html") {
 			source.header = res.Header

@@ -639,6 +639,7 @@
       const passive = o.passive !== undefined ? !!o.passive : scrolls[type] === true && (self === g || self.nodeType === 9 || self === g.document?.documentElement || self === g.document?.body);
       const entry = { cb, capture, once: !!o.once, passive, removed: false, own: false };
       list.push(entry);
+      if (!passive && o.passive === undefined && scrolls[type] === true) _int.__discouraged("Added non-passive event listener to a scroll-blocking '" + type + "' event. Consider marking event handler as 'passive' to make the page more responsive. See https://www.chromestatus.com/feature/5745543795965952");
       if (type === "wheel" || type === "mousewheel") _int.__wheelHeard?.(self);
       if (type === "click" || type === "mousedown" || type === "mouseup") _int.__mouseHeard?.(self);
       if (type === "beforeunload" && self === g) _int.__leaveHeard?.();
@@ -764,6 +765,7 @@
     x.phase = phase;
     if (list && list.length) {
       const hidden = x.across?.hidden[x.at];
+      const late = x.cancelable && scrolls[x.type] === true ? _int.__late(x.type, x.timeStamp) : 0;
       for (const l of list.slice()) {
         if (l.removed || _int.__gone) continue;
         if (moved !== null && moved.get(target)?.ownerDocument?.defaultView === null) break; // it is of a frame now that is gone
@@ -772,6 +774,7 @@
         if (l.once) target.removeEventListener(x.type, l.cb, { capture: l.capture });
         x.passive = l.passive;
         const heard = breaks !== null && !l.own ? breaks(x.type, target) : null;
+        const slow = l.own ? null : _int.__timed(x.type, false, l.cb);
         const was = now;
         if (_int.__isFar(l.cb)) _int.__farCall("__hear", l.cb, target, ev, !hidden);
         else {
@@ -780,7 +783,9 @@
           try { call(l.cb, target, ev); } catch (e) { _int.__reportErrorOf(far ? f : l.cb, e); }
           if (far) _int.__farCall("__nowHears", f, null);
         }
+        if (slow) slow();
         if (heard) heard();
+        if (late > 0 && !l.removed && !l.passive && !l.own && !l.told && !x.canceled) { l.told = true; _int.__blocked(x.type, late, l.cb); }
         if (x.trusted) _int.__checkpoint(); // promises go on before the next listener
         now = was;
         x.passive = false;
@@ -842,6 +847,24 @@
     // Nearly always a node: its whole way is known at once.
     const way = rel === null && typeof x.type === "string" ? _int.__eventPath(target, x) : null;
     const path = way !== null ? way.path : pathFrom(target, ev), across = way !== null ? way.across : _int.__across(path, rel);
+    // A person's click goes no further than to what is in a disabled control
+    // (EventPath::AdjustForDisabledFormControl).
+    if (x.trusted && ev instanceof MouseEvent && /^(click|mousedown|mouseup|dblclick)$/.test(x.type)) {
+      const end = path.findIndex((n) => n.nodeType === 1 && _int.__isOff(n));
+      if (end >= 0) path.length = end;
+      if (end === 0) { // nobody hears of it
+        x.dispatching = false; x.path = x.across = null;
+        x.stop = x.stopNow = x.handled = x.box = false;
+        // Fields hear of the click by its old name all the same, buttons and boxes don't.
+        if (x.type === "click" && /^(input|select|textarea)$/.test(target.localName) && !/^(button|submit|reset|image|checkbox|radio|file)$/.test(target.type)) {
+          const old = new UIEvent("DOMActivate", { bubbles: x.bubbles, cancelable: true, composed: x.composed, view: g, detail: x.detail });
+          old[X].trusted = true;
+          dispatch(target, old);
+        }
+        if (rec !== null) rec("end");
+        return !x.canceled;
+      }
+    }
     x.path = x.was = path; // was stays for what comes after the dispatch
     x.across = across;
     if (across?.none) { // it comes from inside of target

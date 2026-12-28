@@ -80,7 +80,7 @@ func FindInspected(tabs WindowList, bus *content.BroadcastBus, id string) (found
 func OfWorker(i *content.Inspected) Target { return inspected{i} }
 
 func newWorkerSession(i inspected, send func([]byte)) *Session {
-	s := &Session{target: i, send: send, parts: map[string]Part{}}
+	s := &Session{born: turns.Add(1), target: i, send: send, parts: map[string]Part{}}
 	s.root = s
 	s.endsWith(i.Inspected)
 	s.begin()

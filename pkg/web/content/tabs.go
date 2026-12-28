@@ -125,6 +125,7 @@ func (w *Window) Resume() {
 	w.holds--
 	var goes func()
 	if w.holds <= 0 {
+		w.freed()
 		if goes, w.goes = w.goes, nil; goes == nil && w.shown {
 			w.tellChanged()
 		}

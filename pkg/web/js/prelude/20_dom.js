@@ -3110,6 +3110,7 @@
   // simulate clicks el without a pointer: for a key, for click(), or for the
   // click from on its label. It reports whether nobody has cancelled that.
   const clicking = new Set();
+  _int.__isOff = off;
   const simulate = (el, from, trusted, keys) => {
     if (off(el) || clicking.has(el)) return true;
     const init = { bubbles: true, cancelable: true, composed: true, detail: 0, pointerId: -1, pointerType: "" };

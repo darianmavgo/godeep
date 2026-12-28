@@ -176,6 +176,7 @@
       static get maxActions() { return 2; }
       static requestPermission(cb) {
         _int.__place("Notification.requestPermission");
+        _int.__unasked("Only request notification permission in response to a user gesture.");
         if (_int.__insecure) {
           if (typeof cb === "function") queueMicrotask(() => cb("denied"));
           return Promise.resolve("denied");

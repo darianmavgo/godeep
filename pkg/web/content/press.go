@@ -274,6 +274,8 @@ type Held struct {
 
 	Still bool // the mouse is pressed or let go where it hasn't moved to: scripts hear of no move
 	Again bool // a move to where the mouse is already is told too, as for a client
+
+	Buttons int // with Again: those that the client says are down, as in MouseEvent.buttons
 }
 
 // Release handles the primary button coming up: a click, if that is over

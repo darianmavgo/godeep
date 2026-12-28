@@ -156,6 +156,13 @@ func (r *Runtime) Mute(fn func()) {
 	fn()
 }
 
+// Warning is something that a page should do otherwise, or that took MS milliseconds.
+type Warning struct {
+	Kind, Text string
+	MS         float64
+	At         v8.Place // the function that it is about, if one is; else it is what runs
+}
+
 // Here is what runs now and what led to it, for a message of the browser.
 func (r *Runtime) Here() ([]v8.Frame, *v8.Chain) {
 	return r.v8iso.PageFrames(r.StackLimit()), r.v8iso.LedHere()
@@ -277,6 +284,23 @@ func (r *Runtime) initSaid() {
 		if len(a) > 0 {
 			deprecated(a[0].ToString())
 		}
+		return value.Value{}, nil
+	})
+	r.v8iso.RegisterHostFunc("__warning", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		if len(a) < 3 || r.Warned == nil || r.mute > 0 {
+			return value.Value{}, nil
+		}
+		w := Warning{Kind: a[0].ToString(), Text: a[1].ToString(), MS: a[2].ToNumber()}
+		if len(a) > 3 {
+			if a[3].Kind() != value.KindFunction {
+				return value.Value{}, nil
+			}
+			var ok bool
+			if w.At, ok = r.v8iso.PlaceOf(a[3].Fn()); !ok {
+				return value.Value{}, nil // a function of the browser
+			}
+		}
+		r.Warned(w)
 		return value.Value{}, nil
 	})
 	r.v8iso.RegisterHostFunc("__console", func(ctx context.Context, _ value.Value, a []value.Value) (value.Value, error) {

@@ -1,0 +1,564 @@
+== button
+pointerdown down button 6
+pointerdown up button 6
+mousedown down button 6
+mousedown up button 6
+pointerup down button 6
+pointerup up button 6
+mouseup down button 6
+mouseup up button 6
+click down button 6
+  its own click
+click up button 6
+DOMActivate down button 6
+DOMActivate up button 6
+pointerdown down button 6
+pointerdown up button 6
+mousedown down button 6
+mousedown up button 6
+pointerup down button 6
+pointerup up button 6
+mouseup down button 6
+mouseup up button 6
+click down button 6
+  its own click
+click up button 6
+DOMActivate down button 6
+DOMActivate up button 6
+dblclick down button 6
+dblclick up button 6
+pointerdown down button 6
+pointerdown up button 6
+mousedown down button 6
+mousedown up button 6
+pointerup down button 6
+pointerup up button 6
+mouseup down button 6
+mouseup up button 6
+auxclick down button 6
+auxclick up button 6
+at 
+checked false
+focus button
+== button, off
+pointerdown down button 6
+pointerdown up button 6
+pointerup down button 6
+pointerup up button 6
+pointerdown down button 6
+pointerdown up button 6
+pointerup down button 6
+pointerup up button 6
+pointerdown down button 6
+pointerdown up button 6
+pointerup down button 6
+pointerup up button 6
+auxclick down button 6
+auxclick up button 6
+at 
+checked false
+focus body
+== in a button, off
+pointerdown down button 6
+pointerdown up button 6
+pointerup down button 6
+pointerup up button 6
+pointerdown down button 6
+pointerdown up button 6
+pointerup down button 6
+pointerup up button 6
+pointerdown down button 6
+pointerdown up button 6
+pointerup down button 6
+pointerup up button 6
+auxclick down button 6
+auxclick up button 6
+at 
+checked false
+focus body
+== text, off
+pointerdown down input 6
+pointerdown up input 6
+pointerup down input 6
+pointerup up input 6
+DOMActivate down input 6
+DOMActivate up input 6
+pointerdown down input 6
+pointerdown up input 6
+pointerup down input 6
+pointerup up input 6
+DOMActivate down input 6
+DOMActivate up input 6
+pointerdown down input 6
+pointerdown up input 6
+pointerup down input 6
+pointerup up input 6
+auxclick down input 6
+auxclick up input 6
+at 
+checked false
+focus body
+== box, off
+pointerdown down input 6
+pointerdown up input 6
+pointerup down input 6
+pointerup up input 6
+pointerdown down input 6
+pointerdown up input 6
+pointerup down input 6
+pointerup up input 6
+pointerdown down input 6
+pointerdown up input 6
+pointerup down input 6
+pointerup up input 6
+auxclick down input 6
+auxclick up input 6
+at 
+checked false
+focus body
+== radio, off
+pointerdown down input 6
+pointerdown up input 6
+pointerup down input 6
+pointerup up input 6
+pointerdown down input 6
+pointerdown up input 6
+pointerup down input 6
+pointerup up input 6
+pointerdown down input 6
+pointerdown up input 6
+pointerup down input 6
+pointerup up input 6
+auxclick down input 6
+auxclick up input 6
+at 
+checked false
+focus body
+== input button, off
+pointerdown down input 6
+pointerdown up input 6
+pointerup down input 6
+pointerup up input 6
+pointerdown down input 6
+pointerdown up input 6
+pointerup down input 6
+pointerup up input 6
+pointerdown down input 6
+pointerdown up input 6
+pointerup down input 6
+pointerup up input 6
+auxclick down input 6
+auxclick up input 6
+at 
+checked false
+focus body
+== submit, off
+pointerdown down input 7
+pointerdown up input 7
+pointerup down input 7
+pointerup up input 7
+pointerdown down input 7
+pointerdown up input 7
+pointerup down input 7
+pointerup up input 7
+pointerdown down input 7
+pointerdown up input 7
+pointerup down input 7
+pointerup up input 7
+auxclick down input 7
+auxclick up input 7
+at 
+checked false
+focus body
+== reset, off
+pointerdown down input 7
+pointerdown up input 7
+pointerup down input 7
+pointerup up input 7
+pointerdown down input 7
+pointerdown up input 7
+pointerup down input 7
+pointerup up input 7
+pointerdown down input 7
+pointerdown up input 7
+pointerup down input 7
+pointerup up input 7
+auxclick down input 7
+auxclick up input 7
+at 
+checked false
+focus body
+== image, off
+pointerdown down input 7
+pointerdown up input 7
+pointerup down input 7
+pointerup up input 7
+pointerdown down input 7
+pointerdown up input 7
+pointerup down input 7
+pointerup up input 7
+pointerdown down input 7
+pointerdown up input 7
+pointerup down input 7
+pointerup up input 7
+auxclick down input 7
+auxclick up input 7
+at 
+checked false
+focus body
+== range, off
+pointerdown down input 6
+pointerdown up input 6
+pointerup down input 6
+pointerup up input 6
+DOMActivate down input 6
+DOMActivate up input 6
+pointerdown down input 6
+pointerdown up input 6
+pointerup down input 6
+pointerup up input 6
+DOMActivate down input 6
+DOMActivate up input 6
+pointerdown down input 6
+pointerdown up input 6
+pointerup down input 6
+pointerup up input 6
+auxclick down input 6
+auxclick up input 6
+at 
+checked false
+focus body
+== file, off
+pointerdown down input 6
+pointerdown up input 6
+pointerup down input 6
+pointerup up input 6
+pointerdown down input 6
+pointerdown up input 6
+pointerup down input 6
+pointerup up input 6
+pointerdown down input 6
+pointerdown up input 6
+pointerup down input 6
+pointerup up input 6
+auxclick down input 6
+auxclick up input 6
+at 
+checked false
+focus body
+== colour, off
+pointerdown down input 6
+pointerdown up input 6
+pointerup down input 6
+pointerup up input 6
+DOMActivate down input 6
+DOMActivate up input 6
+pointerdown down input 6
+pointerdown up input 6
+pointerup down input 6
+pointerup up input 6
+DOMActivate down input 6
+DOMActivate up input 6
+pointerdown down input 6
+pointerdown up input 6
+pointerup down input 6
+pointerup up input 6
+auxclick down input 6
+auxclick up input 6
+at 
+checked false
+focus body
+== date, off
+pointerdown down input 6
+pointerdown up input 6
+pointerup down input 6
+pointerup up input 6
+DOMActivate down input 6
+DOMActivate up input 6
+pointerdown down input 6
+pointerdown up input 6
+pointerup down input 6
+pointerup up input 6
+DOMActivate down input 6
+DOMActivate up input 6
+pointerdown down input 6
+pointerdown up input 6
+pointerup down input 6
+pointerup up input 6
+auxclick down input 6
+auxclick up input 6
+at 
+checked false
+focus body
+== area, off
+pointerdown down textarea 6
+pointerdown up textarea 6
+pointerup down textarea 6
+pointerup up textarea 6
+DOMActivate down textarea 6
+DOMActivate up textarea 6
+pointerdown down textarea 6
+pointerdown up textarea 6
+pointerup down textarea 6
+pointerup up textarea 6
+DOMActivate down textarea 6
+DOMActivate up textarea 6
+pointerdown down textarea 6
+pointerdown up textarea 6
+pointerup down textarea 6
+pointerup up textarea 6
+auxclick down textarea 6
+auxclick up textarea 6
+at 
+checked false
+focus body
+== select, off
+pointerdown down select 6
+pointerdown up select 6
+pointerup down select 6
+pointerup up select 6
+DOMActivate down select 6
+DOMActivate up select 6
+pointerdown down select 6
+pointerdown up select 6
+pointerup down select 6
+pointerup up select 6
+DOMActivate down select 6
+DOMActivate up select 6
+pointerdown down select 6
+pointerdown up select 6
+pointerup down select 6
+pointerup up select 6
+auxclick down select 6
+auxclick up select 6
+at 
+checked true
+focus body
+== in a fieldset, off
+pointerdown down button 7
+pointerdown up button 7
+pointerup down button 7
+pointerup up button 7
+pointerdown down button 7
+pointerdown up button 7
+pointerup down button 7
+pointerup up button 7
+pointerdown down button 7
+pointerdown up button 7
+pointerup down button 7
+pointerup up button 7
+auxclick down button 7
+auxclick up button 7
+at 
+checked false
+focus body
+== text of a fieldset, off
+pointerdown down span 7
+pointerdown up span 7
+mousedown down span 7
+mousedown up span 7
+pointerup down span 7
+pointerup up span 7
+mouseup down span 7
+mouseup up span 7
+click down span 7
+  its own click
+click up span 7
+DOMActivate down span 7
+DOMActivate up span 7
+pointerdown down span 7
+pointerdown up span 7
+mousedown down span 7
+mousedown up span 7
+pointerup down span 7
+pointerup up span 7
+mouseup down span 7
+mouseup up span 7
+click down span 7
+  its own click
+click up span 7
+DOMActivate down span 7
+DOMActivate up span 7
+dblclick down span 7
+dblclick up span 7
+pointerdown down span 7
+pointerdown up span 7
+mousedown down span 7
+mousedown up span 7
+pointerup down span 7
+pointerup up span 7
+mouseup down span 7
+mouseup up span 7
+auxclick down span 7
+auxclick up span 7
+at 
+checked false
+focus body
+== a link in a fieldset, off
+pointerdown down a 7
+pointerdown up a 7
+mousedown down a 7
+mousedown up a 7
+pointerup down a 7
+pointerup up a 7
+mouseup down a 7
+mouseup up a 7
+click down a 7
+click up a 7
+pointerdown down a 7
+pointerdown up a 7
+mousedown down a 7
+mousedown up a 7
+pointerup down a 7
+pointerup up a 7
+mouseup down a 7
+mouseup up a 7
+click down a 7
+click up a 7
+dblclick down a 7
+dblclick up a 7
+at #in
+checked false
+focus a
+== legend of a fieldset, off
+pointerdown down button 8
+pointerdown up button 8
+mousedown down button 8
+mousedown up button 8
+pointerup down button 8
+pointerup up button 8
+mouseup down button 8
+mouseup up button 8
+click down button 8
+  its own click
+click up button 8
+DOMActivate down button 8
+DOMActivate up button 8
+pointerdown down button 8
+pointerdown up button 8
+mousedown down button 8
+mousedown up button 8
+pointerup down button 8
+pointerup up button 8
+mouseup down button 8
+mouseup up button 8
+click down button 8
+  its own click
+click up button 8
+DOMActivate down button 8
+DOMActivate up button 8
+dblclick down button 8
+dblclick up button 8
+pointerdown down button 8
+pointerdown up button 8
+mousedown down button 8
+mousedown up button 8
+pointerup down button 8
+pointerup up button 8
+mouseup down button 8
+mouseup up button 8
+auxclick down button 8
+auxclick up button 8
+at 
+checked false
+focus button
+== off in a link
+pointerdown down button 7
+pointerdown up button 7
+pointerup down button 7
+pointerup up button 7
+pointerdown down button 7
+pointerdown up button 7
+pointerup down button 7
+pointerup up button 7
+at 
+checked false
+focus a
+== text in a button, off, in a link
+pointerdown down button 7
+pointerdown up button 7
+pointerup down button 7
+pointerup up button 7
+pointerdown down button 7
+pointerdown up button 7
+pointerup down button 7
+pointerup up button 7
+at 
+checked false
+focus a
+== off in a label
+pointerdown down button 7
+pointerdown up button 7
+pointerup down button 7
+pointerup up button 7
+pointerdown down button 7
+pointerdown up button 7
+pointerup down button 7
+pointerup up button 7
+pointerdown down button 7
+pointerdown up button 7
+pointerup down button 7
+pointerup up button 7
+auxclick down button 7
+auxclick up button 7
+at 
+checked false
+focus body
+== label of one that is off
+pointerdown down label 6
+pointerdown up label 6
+mousedown down label 6
+mousedown up label 6
+pointerup down label 6
+pointerup up label 6
+mouseup down label 6
+mouseup up label 6
+click down label 6
+click up label 6
+DOMActivate down label 6
+DOMActivate up label 6
+pointerdown down label 6
+pointerdown up label 6
+mousedown down label 6
+mousedown up label 6
+pointerup down label 6
+pointerup up label 6
+mouseup down label 6
+mouseup up label 6
+click down label 6
+click up label 6
+DOMActivate down label 6
+DOMActivate up label 6
+dblclick down label 6
+dblclick up label 6
+pointerdown down label 6
+pointerdown up label 6
+mousedown down label 6
+mousedown up label 6
+pointerup down label 6
+pointerup up label 6
+mouseup down label 6
+mouseup up label 6
+auxclick down label 6
+auxclick up label 6
+at 
+checked false
+focus body
+== a control of the page's own, off
+pointerdown down my-control 6
+pointerdown up my-control 6
+pointerup down my-control 6
+pointerup up my-control 6
+pointerdown down my-control 6
+pointerdown up my-control 6
+pointerup down my-control 6
+pointerup up my-control 6
+pointerdown down my-control 6
+pointerdown up my-control 6
+pointerup down my-control 6
+pointerup up my-control 6
+auxclick down my-control 6
+auxclick up my-control 6
+at 
+checked false
+focus body
