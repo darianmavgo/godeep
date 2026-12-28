@@ -59,6 +59,14 @@ type Target interface {
 	Watch() *fetch.Watch
 }
 
+// kind is the type of the target if it is within a tab, such as "worker"; "" is the tab.
+func (s *Session) kind() string {
+	if t, ok := s.target.(interface{ Kind() string }); ok {
+		return t.Kind()
+	}
+	return ""
+}
+
 // Command answers one command. It returns what the protocol calls its result, which
 // nil is without properties, or an error, which may be an *Error.
 type Command func(c *Call) (any, error)
@@ -239,6 +247,9 @@ func undone(field, what string, at int) string {
 }
 
 func kindOf(t reflect.Type) string {
+	if t == reflect.TypeFor[[]byte]() {
+		return "binary"
+	}
 	switch t.Kind() {
 	case reflect.Bool:
 		return "bool"
@@ -441,8 +452,10 @@ func (s *Session) begin() {
 	if b := s.browser(); b != nil { // the browser answers these also while a script holds the page
 		s.direct.Store(&Commands{"Target.createTarget": b.create(s), "Target.closeTarget": b.closes, "Target.loadTarget": b.loads})
 	}
-	if _, sub := s.target.(inspected); !sub && !s.tab && s.whole() == nil {
+	if i, sub := s.target.(inspected); !sub && !s.tab && s.whole() == nil {
 		s.leaving.Store(newLeaving(s))
+	} else if sub && i.Early() {
+		s.leaving.Store(&leaving{s: s, stop: func() {}, on: true}) // for the worker
 	}
 	s.target.Do(func(p *content.Page) {
 		s.page = p

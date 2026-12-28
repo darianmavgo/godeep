@@ -1,6 +1,7 @@
 package parity
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -338,5 +339,134 @@ func TestEmptyPages(t *testing.T) {
 		if got := a.value(page, `location.href + " " + document.URL + " " + document.body.innerHTML.length`); got != at+" "+at+" 0" {
 			t.Errorf("%s: %s", at, got)
 		}
+	}
+}
+
+// TestWholeFetch: a client of the browser holds the requests of all tabs and workers, those
+// of a profile that comes later too, and after the client of the page that asks.
+func TestWholeFetch(t *testing.T) {
+	at := pages(t)
+	a := newAsker(t)
+	tab, one := a.open(at+"/one", "")
+	a.ask("", "Fetch.enable", `{"patterns":[{"urlPattern":"*/held*"}]}`)
+	profile := a.field(a.ask("", "Target.createBrowserContext", `{}`), "browserContextId")
+	_, two := a.open(at+"/one", fmt.Sprintf(`,"browserContextId":%q`, profile))
+	answer := func(to, event, text string) {
+		t.Helper()
+		if got := a.ask(to, "Fetch.fulfillRequest", fmt.Sprintf(`{"requestId":%q,"responseCode":200,"body":%q}`, a.field(event, "requestId"), base64.StdEncoding.EncodeToString([]byte(text)))); got != "{}" {
+			t.Error(got)
+		}
+	}
+	paused := func(to, has string) string {
+		t.Helper()
+		return string(a.wait("the request "+has, func(h heard) bool {
+			return h.Method == "Fetch.requestPaused" && h.To == to && strings.Contains(string(h.Params), has)
+		}).Params)
+	}
+	const get = `void fetch(%q).then((r) => r.text()).then((s) => { document.title = s })`
+	a.value(one, fmt.Sprintf(get, "/held1"))
+	a.value(two, fmt.Sprintf(get, "/held2"))
+	first, second := paused("", "/held1"), paused("", "/held2")
+	if a.field(first, "requestId") == a.field(second, "requestId") {
+		t.Errorf("two requests with one name: %s", first)
+	}
+	if got := a.field(first, "frameId"); got != tab {
+		t.Errorf("the frame is %s, want %s", got, tab)
+	}
+	answer("", first, "first")
+	answer("", second, "second")
+	a.until(one, `document.title == "first"`)
+	a.until(two, `document.title == "second"`)
+
+	a.ask(one, "Fetch.enable", `{"patterns":[{"urlPattern":"*/held*"},{"urlPattern":"*/held*","requestStage":"Response"}]}`)
+	a.value(one, fmt.Sprintf(get, "/held3"))
+	near := paused(one, "/held3")
+	a.none("Fetch.requestPaused", "/held3") // the page's client has it first
+	a.ask(one, "Fetch.continueRequest", fmt.Sprintf(`{"requestId":%q}`, a.field(near, "requestId")))
+	answer("", paused("", "/held3"), "third")
+	near = paused(one, "/held3")
+	if !strings.Contains(near, `"responseStatusCode":200`) {
+		t.Errorf("the page's client gets %s", near)
+	}
+	a.ask(one, "Fetch.continueRequest", fmt.Sprintf(`{"requestId":%q}`, a.field(near, "requestId")))
+	a.until(one, `document.title == "third"`)
+
+	a.value(two, `void new SharedWorker("/held.js").port.addEventListener("message", 0)`)
+	answer("", paused("", "/held.js"), "")
+	a.value(two, fmt.Sprintf(get, "/held4"))
+	paused("", "/held4")
+	a.ask("", "Fetch.disable", `{}`) // lets it go
+	a.until(two, `!["second", ""].includes(document.title)`)
+}
+
+// TestWholeParts: a client of the browser finds the dedicated workers of all tabs, theirs, and
+// the frames of other sites, hears of those that come and go, and may attach to them; it isn't
+// attached to them by itself.
+func TestWholeParts(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, ".js") {
+			w.Header().Set("Content-Type", "text/javascript")
+			if r.URL.Path == "/w.js" {
+				_, _ = fmt.Fprint(w, `new Worker("/inner.js")`)
+			}
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = fmt.Fprint(w, `<!doctype html><title>page</title>`)
+	}))
+	t.Cleanup(s.Close)
+	at, other := s.URL, strings.Replace(s.URL, "127.0.0.1", "localhost", 1)
+	a := newAsker(t)
+	a.ask("", "Target.setAutoAttach", `{"autoAttach":true,"waitForDebuggerOnStart":false,"flatten":true}`)
+	a.ask("", "Target.setDiscoverTargets", `{"discover":true}`)
+	type info struct {
+		TargetID, Type, URL, ParentID, ParentFrameID string
+		Attached                                     bool
+	}
+	created := func(kind, has string) info {
+		t.Helper()
+		var e struct{ TargetInfo info }
+		said := a.wait(has, func(h heard) bool {
+			return h.Method == "Target.targetCreated" && strings.Contains(string(h.Params), `"`+kind+`"`) && strings.Contains(string(h.Params), has)
+		})
+		if err := json.Unmarshal(said.Params, &e); err != nil {
+			t.Error(err)
+		}
+		return e.TargetInfo
+	}
+	changed := func(what, id, address string) {
+		t.Helper()
+		a.wait(what, func(h heard) bool {
+			return h.Method == "Target.targetInfoChanged" && strings.Contains(string(h.Params), id) && strings.Contains(string(h.Params), address)
+		})
+	}
+	tab, page := a.open(at+"/one", "")
+	a.value(page, `void (window.w = new Worker("/w.js"))`)
+	outer := created("worker", "") // which has no address before its script is there
+	changed("its address", outer.TargetID, at+"/w.js")
+	inner := created("worker", "")
+	changed("its address", inner.TargetID, at+"/inner.js")
+	if outer.ParentID != tab || outer.ParentFrameID != tab || inner.ParentID != outer.TargetID || inner.ParentFrameID != tab || outer.Attached {
+		t.Errorf("%+v %+v in %s", outer, inner, tab)
+	}
+	a.value(page, `const late = new Worker("/late.js"); late.terminate()`)
+	a.event("Target.targetDestroyed", created("worker", "").TargetID)
+
+	a.value(page, fmt.Sprintf(`void document.body.appendChild(Object.assign(document.createElement("iframe"), {src: %q}))`, other+"/two"))
+	frame := created("iframe", "")
+	if frame.ParentID != tab || frame.ParentFrameID != tab {
+		t.Errorf("%+v in %s", frame, tab)
+	}
+	changed("the frame's address", frame.TargetID, other+"/two")
+	for _, id := range []string{outer.TargetID, inner.TargetID, frame.TargetID} {
+		a.none("Target.attachedToTarget", id)
+	}
+	in := a.field(a.ask("", "Target.attachToTarget", fmt.Sprintf(`{"targetId":%q,"flatten":true}`, frame.TargetID)), "sessionId")
+	a.until(in, `location.href == "`+other+`/two"`)
+	in = a.field(a.ask("", "Target.attachToTarget", fmt.Sprintf(`{"targetId":%q,"flatten":true}`, inner.TargetID)), "sessionId")
+	a.until(in, `location.pathname == "/inner.js"`)
+	a.value(page, `document.querySelector("iframe").remove(); w.terminate()`)
+	for _, id := range []string{frame.TargetID, inner.TargetID, outer.TargetID} {
+		a.event("Target.targetDestroyed", id)
 	}
 }

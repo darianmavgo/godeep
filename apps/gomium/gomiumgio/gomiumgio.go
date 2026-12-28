@@ -313,6 +313,7 @@ func newTab(win *Window, seat *content.Window) *Tab {
 		pages: make(chan loaded, 4),
 		turns: make(chan *turn, 4),
 	}
+	w.watch.Of = seat.ID()
 	w.renderer.Store(win.newRenderer())
 	w.opt.Go = w.starts(win.opt.Go)
 	w.bar.SingleLine, w.bar.Submit = true, true
@@ -480,7 +481,7 @@ func (w *Tab) navigate(target string, push bool) {
 			pushedHistory: push,
 			prevBar:       prevBar,
 			rawSize:       rawSize,
-			stopped:       page == nil && dl == nil && load.Err() != nil,
+			stopped:       page == nil && dl == nil && (load.Err() != nil || aborted(err)),
 			err:           err,
 		}
 		if page == nil && dl == nil {
@@ -563,6 +564,10 @@ func (w *Tab) stay(l loaded) {
 
 // focusWait is how long what is typed waits for a new page to focus a field.
 const focusWait = 250 * time.Millisecond
+
+// aborted reports whether the developer tools had the request fail like one that is
+// stopped: the page stays then.
+func aborted(err error) bool { return err != nil && fetch.ErrorCode(err) == "ERR_ABORTED" }
 
 // showPage shows a loaded page.
 func (w *Tab) showPage(l loaded) {

@@ -20,7 +20,11 @@ func init() {
 				return nil, err
 			}
 			status := map[string]any{}
-			if p := s.pageOf(in.FrameID); p != nil {
+			if s.worker() != nil { // whatever frame is asked for; it has no opener, and its policies aren't told
+				if c.Page != nil {
+					status["coep"] = isolationStatus(c.Page.Security())["coep"]
+				}
+			} else if p := s.pageOf(in.FrameID); p != nil {
 				status = isolationStatus(p.Security())
 			}
 			return map[string]any{"status": status}, nil

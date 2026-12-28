@@ -1108,6 +1108,14 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	}
 	if out.targets == nil {
 		out.targets = &targets{top: opt.outermost}
+		if t, w := opt.inspected, opt.Window; t != nil {
+			out.targets.of = t.ID
+		} else if w != nil {
+			out.targets.of = w.ID
+		}
+		if out.broadcast != nil {
+			out.targets.all = &out.broadcast.parts
+		}
 	}
 	out.targets.visits(origin)
 	if out.joint.page == nil {

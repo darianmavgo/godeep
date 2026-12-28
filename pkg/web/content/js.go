@@ -3579,6 +3579,10 @@ func (p *Page) hostCall(a []any) (any, error) {
 			p.AddNote(FromSecurity, "error", "Failed to find a valid digest in the 'integrity' attribute for resource '"+fmt.Sprint(a[3])+"' with computed SHA-256 integrity '"+base64.StdEncoding.EncodeToString(sum[:])+"'. The resource has been blocked.")
 		}
 		return err == nil, nil
+	case "hears": // whether the developer tools want to know of a request that nobody sends
+		return p.fetcher != nil && fetch.Watching(p.ctxOrBG()), nil
+	case "fetchedHere":
+		return nil, p.tellHere(a)
 	case "fetch", "fetchNow":
 		if len(a) < 5 {
 			return false, nil
@@ -3657,6 +3661,17 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if ref := p.chosenReferrer(u, a); ref != "" {
 			reqHeader.Set("Referer", ref)
 		}
+		if a[0] == "fetch" && u.Scheme == "blob" && !p.fetcher.HasBlob(u.String()) {
+			how := "fetch"
+			if len(a) > 14 && a[14] == "xmlhttprequest" {
+				how = "xmlhttprequest"
+			}
+			err := p.tellHere([]any{"", how, method, u.String(), hdrJSON, false, 0, "", "", "", "net::ERR_FILE_NOT_FOUND"})
+			p.Runtime.Post(func() {
+				_, _ = p.Runtime.Call("__fetchDone", id, false, 0, "", "", "Failed to fetch")
+			})
+			return true, err
+		}
 		creds := "same-origin"
 		if len(a) > 7 && a[7] != nil {
 			creds = strings.ToLower(strings.TrimSpace(fmt.Sprint(a[7])))
@@ -3687,6 +3702,10 @@ func (p *Page) hostCall(a []any) (any, error) {
 					reqHeader.Del(k)
 				}
 			}
+		}
+		var mixed []byte
+		if len(a) > 16 && a[16] == true {
+			mixed = bodyBytes
 		}
 		by, shown := p.initiatedBy(nil), ""
 		if by != nil && len(a) > 14 && a[14] == "track" { // of a <track>, for its video
@@ -3754,11 +3773,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 			delete(p.answers, id)
 			rt.Done()
 		}
-		asked, dest, xhr := "", "empty", len(a) > 14 && a[14] == "xmlhttprequest"
+		asked, dest := "", "empty"
 		if xhr {
 			dest = "xmlhttprequest"
 		}
-		_, mixed := p.securedAs(u, dest, func(err error) string {
+		_, refused := p.securedAs(u, dest, func(err error) string {
 			if asked = fetch.NewID(); err != nil {
 				p.fetcher.TellRefused(p.withTop(p.ctxOrBG()), fetch.Request{ID: asked, By: by, Method: method, URL: resolvedURL, Header: reqHeader, Body: bodyBytes,
 					Credentials: creds, InitiatorOrigin: initiatorOrigin, Mode: fetchMode, Dest: "empty", Shown: shown, XHR: xhr, Priority: priority}, "mixed-content")
@@ -3778,8 +3797,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 			if early != nil {
 				do = func(ctx context.Context, _ fetch.Request) (*fetch.Response, error) { return early.wait(ctx) }
 			}
-			if mixed != nil {
-				do = func(context.Context, fetch.Request) (*fetch.Response, error) { return nil, mixed }
+			if refused != nil {
+				do = func(context.Context, fetch.Request) (*fetch.Response, error) { return nil, refused }
 			}
 			res, err := do(steps.watch(fetchCtx), fetch.Request{
 				ID:              asked,
@@ -3788,6 +3807,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				URL:             resolvedURL,
 				Header:          reqHeader,
 				Body:            bodyBytes,
+				Mixed:           mixed,
 				Credentials:     creds,
 				Redirect:        redirect,
 				Cache:           cache,
@@ -4637,7 +4657,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 		}
 		if post != nil {
 			sent := post.Request()
-			req.Method, req.Body = sent.Method, sent.Body
+			req.Method, req.Body, req.Mixed = sent.Method, sent.Body, sent.Mixed
 			for k, v := range sent.Header {
 				req.Header[k] = v
 			}
@@ -4675,6 +4695,13 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 					Error:      errMsg,
 				})
 				if outdated() {
+					return
+				}
+				if err != nil && fetch.ErrorCode(err) == "ERR_ABORTED" { // only the tools do that: the frame stays as it was
+					p.dropped = true
+					loaded()
+					p.dropped = false
+					p.frameStops(n, loader)
 					return
 				}
 				p.frameShows(n, frameSource{loader: loader, url: targetURL}, true)
@@ -5017,6 +5044,8 @@ func (p *Page) ensureRTC() *webrtc.Manager {
 				}
 			},
 		})
+		ctx := p.ctxOrBG()
+		p.rtc.SetOffline(func() bool { return fetch.Peerless(ctx) })
 		p.rtcSend.Store(p.rtc)
 	}
 	return p.rtc

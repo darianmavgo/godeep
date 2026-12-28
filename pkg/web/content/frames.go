@@ -331,7 +331,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, load, done func()) {
 	if name.target != nil {
 		ctx = fetch.WithFrame(fetch.WithInnerWatch(ctx, &name.target.watch), "", address)
 	} else {
-		ctx = fetch.WithFrame(ctx, name.frameID(), address)
+		ctx = p.asFrame(ctx, name.frameID(), address)
 	}
 	f := &frame{src: src, cancel: cancel, asked: true, before: before, name: name, load: load, kept: kept}
 	if p.frames == nil {

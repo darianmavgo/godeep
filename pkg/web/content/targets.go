@@ -55,6 +55,8 @@ type Inspected struct {
 	unnamed   bool // see Watcher.Named
 	coming    bool // see Watcher.Comes
 	asleep    bool // see rests
+	early     bool // see comesEarly
+	stays     int  // of holds: by those with a page, which the script of a service worker waits for too
 	clients   []*func(stopped bool)
 	ran       bool // its script has, since it last began
 	afterRun  []*func()
@@ -111,6 +113,13 @@ func (t *Inspected) attached() bool {
 	return len(t.clients) > 0
 }
 
+// Early reports whether t is a worker whose script hasn't come yet. It has no page then.
+func (t *Inspected) Early() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.early && !t.gone
+}
+
 func (t *Inspected) sleeps() bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -136,7 +145,9 @@ func (t *Inspected) rests() bool {
 }
 
 func newInspected(id, kind string, in *targets) *Inspected {
-	return &Inspected{id: id, kind: kind, in: in, signal: make(chan struct{}, 1)}
+	t := &Inspected{id: id, kind: kind, in: in, signal: make(chan struct{}, 1)}
+	t.watch.Of = id
+	return t
 }
 
 func newTargetID() string {
@@ -203,7 +214,7 @@ func (t *Inspected) Address() (address, name string) {
 func (t *Inspected) Do(fn func(*Page)) {
 	t.mu.Lock()
 	t.queue = append(t.queue, fn)
-	gone, wake := t.gone || t.asleep, t.wake
+	gone, wake := t.gone || t.asleep || t.early, t.wake
 	t.mu.Unlock()
 	if gone {
 		t.drain()
@@ -220,6 +231,7 @@ func (t *Inspected) Watch() *fetch.Watch { return &t.watch }
 func (t *Inspected) Resume() {
 	t.mu.Lock()
 	t.holds = max(0, t.holds-1)
+	t.stays = min(t.stays, t.holds)
 	t.mu.Unlock()
 	t.nudge()
 }
@@ -238,7 +250,7 @@ func (t *Inspected) awaited() bool {
 // Go is Resume for all watchers: a client told t to run. One is enough for a worker.
 func (t *Inspected) Go() {
 	t.mu.Lock()
-	t.holds = 0
+	t.holds, t.stays = 0, 0
 	t.mu.Unlock()
 	t.nudge()
 }
@@ -285,8 +297,8 @@ func (t *Inspected) begins(ctx context.Context, p *Page) {
 		return
 	}
 	t.page, t.url, t.wake, t.coming = p, p.Address(), t.nudge, false
-	was, l := t.asleep, t.clients
-	t.asleep = false
+	was, l := t.asleep || t.early, t.clients
+	t.asleep, t.early = false, false
 	t.mu.Unlock()
 	if was {
 		for _, fn := range l {
@@ -373,8 +385,10 @@ type targets struct {
 	list []*Inspected
 	by   []*watch
 
-	top   *targets // of the tab's page; nil: this is it
-	sites struct { // of the top one: whose service workers belong to the tab
+	top   *targets      // of the tab's page; nil: this is it
+	all   *targets      // of the profile, which has these too; nil: there is none, or this is it
+	of    func() string // the id of the target that these belong to; nil: it has none
+	sites struct {      // of the top one: whose service workers belong to the tab
 		mu      sync.Mutex
 		origins map[string]bool
 		look    map[*watch]func() // called when there is another
@@ -405,9 +419,13 @@ func (r *targets) offer(w *watch, t *Inspected, hold bool) {
 	hold = hold && w.Wait
 	count := func(by int) {
 		t.mu.Lock()
-		t.users += by
+		if t.in == r {
+			t.users += by
+		}
 		if hold {
-			t.holds += by
+			if t.holds += by; w.fits != nil {
+				t.stays += by
+			}
 		}
 		t.mu.Unlock()
 	}
@@ -420,11 +438,14 @@ func (r *targets) offer(w *watch, t *Inspected, hold bool) {
 }
 
 func (r *targets) add(t *Inspected, hold bool) {
+	if r.all != nil {
+		defer r.all.add(t, false)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	t.mu.Lock()
 	gone, known := t.gone, slices.Contains(r.list, t)
-	if !known {
+	if !known && t.in == r {
 		t.unnamed = t.kind == "iframe"
 	}
 	t.mu.Unlock()
@@ -449,6 +470,9 @@ func (r *targets) add(t *Inspected, hold bool) {
 
 // name says that the address of t is known, if that is new.
 func (r *targets) name(t *Inspected) {
+	if r.all != nil {
+		defer r.all.add(t, false) // which has it already: it has changed
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	t.mu.Lock()
@@ -467,6 +491,9 @@ func (r *targets) name(t *Inspected) {
 }
 
 func (r *targets) remove(t *Inspected) {
+	if r.all != nil {
+		defer r.all.remove(t)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.list = slices.DeleteFunc(r.list, func(o *Inspected) bool { return o == t })
@@ -477,6 +504,16 @@ func (r *targets) remove(t *Inspected) {
 			w.Went(t)
 		}
 	}
+}
+
+// watched reports whether somebody wants to know of those that come.
+func (r *targets) watched() bool {
+	if r == nil {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.by) > 0
 }
 
 // watch tells w of all there are, and of those to come until stop.
@@ -492,7 +529,9 @@ func (r *targets) watch(to *Watcher, fits func(*Inspected) bool) (w *watch, stop
 		r.by = slices.DeleteFunc(r.by, func(o *watch) bool { return o == w })
 		for t := range w.has {
 			t.mu.Lock()
-			t.users--
+			if t.in == r {
+				t.users--
+			}
 			t.mu.Unlock()
 		}
 		clear(w.has)
@@ -579,15 +618,9 @@ func (w *worker) comes(sub *Page) *Inspected {
 	}
 	t := newInspected(newTargetID(), "worker", in)
 	t.name, t.frame, t.coming = w.name, sub.FrameID(), true
+	sub.targets.of = t.ID
 	in.add(t, false)
 	return t
-}
-
-// watched reports whether any developer tools want to know what comes.
-func (r *targets) watched() bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return len(r.by) > 0
 }
 
 // inspected makes the target of w, which runs in sub.
@@ -608,10 +641,15 @@ func (w *worker) inspected(sub *Page) *Inspected {
 		return nil
 	}
 	if w.sw != nil {
-		return w.swHub.seen(w)
+		t := w.swHub.seen(w)
+		if t != nil {
+			sub.targets.of = t.ID
+		}
+		return t
 	}
 	t := newInspected(newTargetID(), kind, in)
 	t.name, t.frame = w.name, sub.FrameID()
+	sub.targets.of = t.ID
 	return t
 }
 
@@ -629,13 +667,39 @@ func (h *swHub) seen(w *worker) *Inspected {
 // they are still with it. It is called with mu held.
 func (h *swHub) target(v *swVersion) {
 	if t := v.seen; t != nil {
-		if t.sleeps() && t.attached() {
+		if t.Early() || t.sleeps() && t.attached() {
 			return
 		}
 		go t.leaves(false)
 	}
 	v.seen = newInspected(newTargetID(), "service_worker", h.targets)
 	v.seen.origin = siteOf(v.reg.origin).Origin
+}
+
+// comesEarly has the developer tools know of the worker for a new service worker before its
+// script is asked for, as Chromium has it, and waits for those that hold it, but not for a
+// client of the browser (ThrottleServiceWorkerMainScriptFetch). nil: nobody looks. begins
+// goes on with it once the script runs.
+func (h *swHub) comesEarly(ctx context.Context, p *Page, address string) *Inspected {
+	if !h.targets.watched() {
+		return nil
+	}
+	t := newInspected(newTargetID(), "service_worker", h.targets)
+	t.origin, t.url, t.early = siteOf(p.storageKey()).Origin, address, true
+	t.in.add(t, true)
+	for {
+		t.mu.Lock()
+		held := t.stays > 0
+		t.mu.Unlock()
+		if !held {
+			return t
+		}
+		select {
+		case <-ctx.Done():
+			return t
+		case <-t.signal:
+		}
+	}
 }
 
 // leaves is for a worker that has ended, whose page is on this goroutine.
@@ -678,6 +742,22 @@ func (t *Inspected) Within() string {
 		return ""
 	}
 	return t.page.seat.parent
+}
+
+// Parent is the target that t is a part of, empty if there is none.
+func (t *Inspected) Parent() string {
+	if t.in.of == nil {
+		return ""
+	}
+	return t.in.of()
+}
+
+// WatchParts tells w of the frames that are targets and the dedicated workers of all pages and
+// workers of b, before it returns, and of what comes and goes until stop is called. It can't
+// hold them.
+func (b *BroadcastBus) WatchParts(w *Watcher) (stop func()) {
+	_, stop = b.parts.watch(w, nil)
+	return stop
 }
 
 // WatchWorkers tells w of the service workers and shared workers of all pages of b, before

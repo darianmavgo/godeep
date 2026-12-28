@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"godeep/pkg/web/dom"
+	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/js"
 	"godeep/pkg/web/v8/value"
 )
@@ -127,13 +128,32 @@ func (p *Page) readyFrame(n *dom.Node) error {
 		return errFrameEmpty
 	}
 	if p.connectFrame(n, f); f.page.Runtime == nil {
-		f.page.ctx = p.ctxOrBG()
+		f.page.ctx = p.frameCtx(n, f)
 		if err := f.page.EnsureJS(); err != nil {
 			return err
 		}
 	}
 	f.page.engineCame()
 	return nil
+}
+
+// frameCtx is what the page of f, in the iframe n, asks with if its scripts begin only once
+// it has loaded: that of the load may have ended.
+func (p *Page) frameCtx(n *dom.Node, f *frame) context.Context {
+	ctx, address := p.ctxOrBG(), f.page.Address()
+	if f.name != nil && f.name.target != nil {
+		return fetch.WithFrame(fetch.WithInnerWatch(ctx, &f.name.target.watch), "", address)
+	}
+	return p.asFrame(ctx, p.framedIn(n).id, address)
+}
+
+// asFrame is ctx for what the frame id of p asks for. Who holds that finds it in p if there is
+// no document of a server in the frame: it asks through what p has, as in Chromium.
+func (p *Page) asFrame(ctx context.Context, id, address string) context.Context {
+	if ctx = fetch.WithFrame(ctx, id, address); address == aboutBlank {
+		return fetch.WithHeldAs(ctx, p.FrameID())
+	}
+	return ctx
 }
 
 var errFrameEmpty = errors.New("the frame shows no page")

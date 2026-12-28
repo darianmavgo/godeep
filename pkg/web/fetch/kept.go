@@ -306,6 +306,7 @@ func (f *Fetcher) stillNewest(ctx context.Context, c *lruCache, old *cacheEntry,
 	e.varies = f.varies(ctx, r, u, res.Header, cookie)
 	c.put(e)
 	f.write(e, u, false)
+	watchedOf(ctx).renewed(&res)
 	return cloneResponse(&res, true)
 }
 

@@ -234,13 +234,17 @@ func (t *wholeTargets) watch(p *Profile) {
 		},
 		Changed: func(i *content.Inspected) { do(func() { t.tell("targetInfoChanged", i.ID()) }) },
 		Went: func(i *content.Inspected) {
-			do(func() {
-				t.workers = slices.DeleteFunc(t.workers, func(w *staff) bool { return w.Inspected == i })
-				t.went(i.ID())
-			})
+			do(func() { t.left(i) })
 		},
 	})
-	t.stops[p] = func() { first(); second() }
+	part := func(i *content.Inspected) { t.b.host.Do(func() { t.parts(&staff{i, p}) }) }
+	third := p.Bus.WatchParts(&content.Watcher{
+		Came:    func(i *content.Inspected, _ bool) bool { part(i); return true },
+		Comes:   part,
+		Changed: part,
+		Went:    func(i *content.Inspected) { do(func() { t.left(i) }) },
+	})
+	t.stops[p] = func() { first(); second(); third() }
 }
 
 // describe says what a target is, nil if it is gone.
@@ -260,7 +264,16 @@ func (t *wholeTargets) describe(id string) map[string]any {
 	for _, w := range t.workers {
 		if w.ID() == id {
 			address, title := w.Describe()
-			return map[string]any{"targetId": id, "type": w.Kind(), "title": title, "url": address, "attached": t.b.on[id] > 0, "canAccessOpener": false, "browserContextId": w.in.Bus.ID()}
+			m := map[string]any{"targetId": id, "type": w.Kind(), "title": title, "url": address, "attached": t.b.on[id] > 0, "canAccessOpener": false, "browserContextId": w.in.Bus.ID()}
+			if parent := w.Parent(); parent != "" {
+				m["parentId"] = parent
+				if w.Kind() == "iframe" {
+					m["parentFrameId"] = cmp.Or(w.Within(), parent)
+				} else {
+					m["parentFrameId"] = cmp.Or(w.FrameID(), t.around(w))
+				}
+			}
+			return m
 		}
 	}
 	if id == t.s.FrameID() {
@@ -351,6 +364,36 @@ func (t *wholeTargets) hired(w *staff, held bool) {
 			w.Resume()
 		}
 	}
+}
+
+// parts is for a frame or a dedicated worker, which this session attaches to only when its
+// client says so (BrowserAutoAttacher). It is new, or has changed.
+func (t *wholeTargets) parts(w *staff) {
+	if t.over {
+		return
+	}
+	if slices.ContainsFunc(t.workers, func(o *staff) bool { return o.Inspected == w.Inspected }) {
+		t.tell("targetInfoChanged", w.ID())
+		return
+	}
+	t.workers = append(t.workers, w)
+	t.find(w.ID())
+}
+
+func (t *wholeTargets) left(i *content.Inspected) {
+	t.workers = slices.DeleteFunc(t.workers, func(w *staff) bool { return w.Inspected == i })
+	t.went(i.ID())
+}
+
+// around is the target that the worker w is of, or the worker that it is of, and so on.
+func (t *wholeTargets) around(w *staff) string {
+	id := w.Parent()
+	for _, o := range t.workers {
+		if o.ID() == id && o.Kind() != "iframe" && o.Parent() != "" {
+			return t.around(o)
+		}
+	}
+	return id
 }
 
 // freed forgets that the client owes a target something.

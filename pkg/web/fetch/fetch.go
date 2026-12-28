@@ -50,6 +50,7 @@ type Request struct {
 	URL             string
 	Header          http.Header
 	Body            []byte
+	Mixed           []byte    // Body as the developer tools can read it, if files, blobs or a stream are in it; nil if not
 	Begun           time.Time // when the page asked for it: a blob: address may have been revoked since
 	OmitCredentials bool
 	Credentials     string // "omit", "same-origin" (cookies only until another origin comes in) or "include", which "" is
@@ -237,7 +238,8 @@ type Fetcher struct {
 	Observe func(req *http.Request, resp *http.Response, err error)
 	debug   *debuglog.Log // SetDebug
 
-	wides       atomic.Pointer[[]*wide] // held.go
+	holder      atomic.Pointer[[]heldBy] // held.go
+	holds       atomic.Int64
 	cacheOnce   sync.Once
 	respCache   *lruCache
 	flight      flightGroup
@@ -368,6 +370,12 @@ func (f *Fetcher) buildClient() *http.Client {
 			if most := f.Mode().Int("request.max_redirects"); len(via) > most {
 				return fmt.Errorf("%w: more than %d", ErrRedirects, most)
 			}
+			req.URL = Canonical(req.URL)
+			if strings.ContainsFunc(req.URL.RawQuery, func(r rune) bool { return r > 0x7e || r <= 0x20 }) {
+				u := *req.URL
+				u.RawQuery = escapeQuery(u.RawQuery)
+				req.URL = &u
+			}
 			if Upgrades(req.Context()) {
 				req.URL = Upgraded(req.URL)
 			} else if req.Context().Value(noMixedKey{}) != nil {
@@ -428,7 +436,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 
 		// Apply strict-origin-when-cross-origin Referer stripping on every hop
 		// so OAuth ?code=...&state=... query strings never leak cross-origin.
-		if rawRef := r2.Header.Get("Referer"); rawRef != "" {
+		if rawRef := r2.Header.Get("Referer"); rawRef != "" && rawRef != addedHeader(r2.Context(), "Referer") {
 			if refU, err := url.Parse(rawRef); err == nil {
 				if stripped := StrictOriginWhenCrossOrigin(refU, r2.URL); stripped != "" {
 					r2.Header.Set("Referer", stripped)

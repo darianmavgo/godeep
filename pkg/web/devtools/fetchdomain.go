@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/net/http/httpguts"
 
+	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
 )
 
@@ -30,13 +31,16 @@ import (
 func init() { Register("Fetch", newHolds) }
 
 type paused struct {
-	s *Session
+	s  *Session
+	nr int64 // among the holders
 
 	mu       sync.Mutex
 	on       bool
 	auth     bool
 	patterns []pattern
 	waiting  map[string]*waiting
+
+	changed bool // a request, or an answer
 
 	// With the browser:
 	lets  []func() // what ends it, while it holds
@@ -70,8 +74,11 @@ type heldAnswer struct {
 	ok, ask        bool
 }
 
+// clients counts those that may hold requests: the last to come is the nearest to the page.
+var clients atomic.Int64
+
 func newHolds(s *Session) Part {
-	h := &paused{s: s, waiting: map[string]*waiting{}}
+	h := &paused{s: s, nr: clients.Add(1), waiting: map[string]*waiting{}}
 	part := Part{
 		Direct: Commands{
 			"enable":           h.enable,
@@ -85,7 +92,7 @@ func newHolds(s *Session) Part {
 
 			"takeResponseBodyAsStream": h.take,
 		},
-		Close: h.stop,
+		Close: h.close,
 	}
 	if s.whole() != nil { // the profiles are the host's
 		part.Commands = Commands{"enable": h.enable}
@@ -97,8 +104,11 @@ func newHolds(s *Session) Part {
 // hold has h get the requests, those of all tabs and workers if it is with the browser.
 func (h *paused) hold() {
 	b := h.s.whole()
+	if w := h.s.worker(); w != nil && w.Kind() == "shared_worker" {
+		return // as there (crbug.com/40154954): it has what its requests go through from the start
+	}
 	if b == nil {
-		h.s.target.Watch().Hold(h)
+		h.s.target.Watch().Hold(h.nr, h)
 		return
 	}
 	if h.lets != nil {
@@ -118,7 +128,7 @@ func (h *paused) holdAll(p *Profile) { h.lets = append(h.lets, p.Fetcher.Hold(h,
 func (h *paused) let() {
 	b := h.s.whole()
 	if b == nil {
-		h.s.target.Watch().Hold(nil)
+		h.s.target.Watch().Hold(h.nr, nil)
 		return
 	}
 	b.holdMu.Lock()
@@ -181,6 +191,21 @@ func (h *paused) enable(c *Call) (any, error) {
 		h.hold()
 	}
 	return nil, nil
+}
+
+// close is at the end of the session. The script of a service worker may be the client's:
+// pages get another one then, as there.
+func (h *paused) close() {
+	h.stop()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if w := h.s.worker(); w != nil && w.Kind() == "service_worker" && h.changed {
+		w.Do(func(p *content.Page) {
+			if p != nil {
+				p.RenewWorkers(true)
+			}
+		})
+	}
 }
 
 // stop lets go of all requests.
@@ -329,6 +354,9 @@ func (h *paused) settle(id string, a heldAnswer, signIn, end bool) error {
 	case w.taken && a.change.Err == nil && (a.change.Answer == nil || a.change.Answer.Own):
 		w.stuck = true // as there: only the end of the domain or of the page frees it
 		return &Error{Code: invalidParams, Message: "Unable to continue request as is after body is taken"}
+	}
+	if c := a.change; c.Err != nil || c.Answer != nil || c.URL != nil || c.Method != "" || c.Body != nil || c.Headers {
+		h.changed = true
 	}
 	delete(h.waiting, id)
 	w.settled = true
@@ -549,7 +577,8 @@ func reasonOf(err error) string {
 // netError is an error by Chromium's name.
 type netError string
 
-func (e netError) Error() string { return "net::" + string(e) }
+func (e netError) Error() string    { return "net::" + string(e) }
+func (e netError) NetError() string { return string(e) }
 
 func (h *paused) fail(c *Call) (any, error) {
 	var in struct {
