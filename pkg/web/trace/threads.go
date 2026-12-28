@@ -15,7 +15,7 @@ func (p *Page) Worker() *Page {
 		return nil
 	}
 	n := FirstWorker - 1 + int(p.slot.threads.Add(1))
-	return &Page{Process: p.Process, Thread: n, slot: p.slot, frame: p.frame + ".w" + strconv.Itoa(n), in: p, tasks: new(int), working: new(working)}
+	return &Page{Process: p.Process, Thread: n, slot: p.slot, frame: p.frame + ".w" + strconv.Itoa(n), in: p, tasks: new(tasks), working: new(working)}
 }
 
 // Around is the page that the worker p is of, or p.

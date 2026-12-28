@@ -28,7 +28,10 @@ func (s *Session) FrameID() string {
 // LoaderID names the page shown: another document has another one. Requests of a
 // page have it in Network's events, and the document's own request has it as its id.
 func (s *Session) LoaderID() string {
-	return s.page.DocumentID()
+	if s.page != nil && s.page.Request() != "" {
+		return s.page.Request()
+	}
+	return fmt.Sprintf("%p", s.page)
 }
 
 type pages struct {
