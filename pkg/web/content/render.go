@@ -393,6 +393,7 @@ type Page struct {
 	policyHeaders       http.Header // see Security
 	respRefPolicy       string      // from the document response; <meta name=referrer> overrides it
 	referrer            string      // as scripts see it
+	reports             *reportsOf  // see reporting.go
 	ctx                 context.Context
 	asker               *fetch.Asker // what its requests tell of its screen
 	cookies             map[string]string
@@ -1137,6 +1138,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	out.onLoad = opt.onLoad
 	out.motions.shown = opt.OnLive != nil && !opt.Hidden && !css.ReducedMotion()
 	out.enterSW("window", opt.control)
+	out.beginReports(&opt, u)
 	out.Title, _ = doc.Title()
 	type sheetItem struct {
 		node   *dom.Node

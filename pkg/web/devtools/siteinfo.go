@@ -64,7 +64,6 @@ func init() {
 				}
 				return nil, nil
 			},
-			"enableReportingApi": func(*Call) (any, error) { return nil, nil }, // Gomium sends no reports, so there are none to show
 			"fetchSchemefulSite": func(c *Call) (any, error) {
 				var in struct {
 					Origin string `json:"origin"`

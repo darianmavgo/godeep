@@ -42,7 +42,9 @@ func (p *Page) LoadForTools(u *url.URL, cache, credentials string, done func(*fe
 	}
 	r := fetch.Request{Method: http.MethodGet, URL: u.String(), Header: http.Header{}, Credentials: credentials, Cache: cache,
 		InitiatorOrigin: p.initiator(), Mode: "no-cors", Dest: "empty", Allow: func(to *url.URL) error { return allow(to, u) }}
-	p.spawn(func(ctx context.Context) { done(p.do(context.WithValue(fetch.WithWatch(ctx, nil), pastWorker{}, true), r)) })
+	p.spawn(func(ctx context.Context) {
+		done(p.do(context.WithValue(fetch.WithWatch(ctx, nil), pastWorker{}, true), r))
+	})
 	return nil
 }
 

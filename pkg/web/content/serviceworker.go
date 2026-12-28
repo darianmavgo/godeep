@@ -58,6 +58,7 @@ type swHub struct {
 	watch      []*func(WorkerChange)
 	numbers    swNumbers
 	background backgroundLog
+	reports    reportLog
 	renews     atomic.Bool // each document has its worker's script looked at first
 }
 
@@ -203,6 +204,7 @@ func (p *Page) leaveSW() {
 	}
 	h.locks.leave(p)
 	h.files.leave(p)
+	h.reports.leaves(p.reports)
 	h.mu.Lock()
 	c := h.clients[p]
 	delete(h.clients, p)

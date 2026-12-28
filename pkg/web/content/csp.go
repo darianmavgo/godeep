@@ -157,6 +157,7 @@ func (p *Page) sayViolations() (tell func()) {
 		if !v.Quiet {
 			p.AddNote(FromSecurity, level, v.Message())
 		}
+		p.reportViolation(v)
 	}
 	return func() {
 		for _, v := range seen {
