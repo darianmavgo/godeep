@@ -1050,6 +1050,13 @@ func (x *Info) Hash() uint32 {
 	return h<<2 | 2
 }
 
+// First is where the first instruction of the function that Bodies has at i is, after its variables.
+func (x *Info) First(i int) int {
+	d := &reader{b: x.Raw[:x.Bodies[i].To], at: x.Bodies[i].From}
+	d.locals(func(int, ValType) {})
+	return d.at
+}
+
 // Breakable are the places in body i where a breakpoint can be, as V8 has them.
 func (x *Info) Breakable(i int) (l []int) {
 	b := x.Bodies[i]

@@ -128,27 +128,8 @@ func (iso *Isolate) installWasm() {
 			return f(ctx, who, m, a)
 		})
 	}
-	describe := func(kv ...string) V {
-		o := iso.newObj(iso.objProto)
-		for i := 0; i < len(kv); i += 2 {
-			o.Define(kv[i], str(kv[i+1]), value.DefaultFlags)
-		}
-		return value.FromObject(o)
-	}
-	ofModule("imports", 1, func(_ Ctx, _ string, m *wasmModule, _ []V) (V, error) {
-		l := make([]V, len(m.m.Imports))
-		for i, im := range m.m.Imports {
-			l[i] = describe("module", im.Module, "name", im.Name, "kind", im.Kind.String())
-		}
-		return iso.array(l), nil
-	})
-	ofModule("exports", 1, func(_ Ctx, _ string, m *wasmModule, _ []V) (V, error) {
-		l := make([]V, len(m.m.Exports))
-		for i, e := range m.m.Exports {
-			l[i] = describe("name", e.Name, "kind", e.Kind.String())
-		}
-		return iso.array(l), nil
-	})
+	ofModule("imports", 1, func(_ Ctx, _ string, m *wasmModule, _ []V) (V, error) { return m.importList(iso), nil })
+	ofModule("exports", 1, func(_ Ctx, _ string, m *wasmModule, _ []V) (V, error) { return m.exportList(iso), nil })
 	ofModule("customSections", 2, func(ctx Ctx, who string, m *wasmModule, a []V) (V, error) {
 		if arg(a, 1).Kind() == kindUndef {
 			return V{}, iso.typeError("%s: Argument 1 is required", who)
@@ -290,12 +271,12 @@ func (iso *Isolate) newModule(proto *value.Object, m *wasmModule) V {
 }
 
 func (iso *Isolate) newInstance(ctx Ctx, who string, proto *value.Object, m *wasmModule, imports V) (V, error) {
-	ex, err := iso.instantiate(ctx, who, m, imports)
+	o := iso.newObj(proto)
+	ex, err := iso.instantiate(ctx, who, o, m, imports)
 	if err != nil {
 		return V{}, err
 	}
-	o := iso.newObj(proto)
-	o.Data = &wasmInstance{exports: ex}
+	o.Data.(*wasmInstance).exports = ex
 	return value.FromObject(o), nil
 }
 

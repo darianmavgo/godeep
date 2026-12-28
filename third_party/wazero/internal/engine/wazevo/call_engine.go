@@ -50,6 +50,7 @@ type (
 		// pendingException holds the most recently caught exception, so handler
 		// code can read its params after re-entry.
 		pendingException *wasm.Exception
+		trapped          []experimental.Frame // of the last call (godeep)
 	}
 
 	// tryHandler records the state at a try_table entry for exception handling.
@@ -286,6 +287,7 @@ func (c *callEngine) callWithStack(ctx context.Context, paramResultStack []uint6
 			}
 
 			var listeners []listenerForAbort
+			c.trapped = c.Frames()
 			builder := wasmdebug.NewErrorBuilder()
 			if c.execCtx.stackPointerBeforeGoCall != nil {
 				def, lsn := c.addFrame(builder, uintptr(unsafe.Pointer(c.execCtx.goCallReturnAddress)))
@@ -344,6 +346,9 @@ func (c *callEngine) callWithStack(ctx context.Context, paramResultStack []uint6
 				newsp, newfp, err = c.growStack()
 			}
 			if err != nil {
+				if c.trapped = c.Frames(); len(c.trapped) > 0 {
+					c.trapped[0].Offset = experimental.Entry
+				}
 				return err
 			}
 			adjustClonedStack(oldsp, oldTop, newsp, newfp, c.stackTop)

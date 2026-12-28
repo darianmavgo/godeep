@@ -18,6 +18,7 @@ type DebugFrame struct {
 	Call *ignition.CallInfo
 	d    *Debugger
 	info *ignition.DebugInfo
+	wasm *wasmPlace // for a function of a module
 
 	fixed bool // it can't begin again
 }
@@ -32,6 +33,11 @@ func (d *Debugger) Frames() (l []*DebugFrame) {
 		if w.iso != d.iso { // of another frame, whose scripts have called this one's
 			if of = w.iso.dbg; of == nil { // it has gone, and runs to its end
 				of = &Debugger{iso: w.iso, scripts: map[*Script]*debugScript{}}
+			}
+		}
+		if in, ok := w.iso.wasmSites(c); ok {
+			for i, x := range w.iso.framesOf(in) {
+				l = append(l, &DebugFrame{Frame: x, Call: c, d: of, wasm: in[i].wasm, fixed: true})
 			}
 		}
 		if ba := codeOf(c); ba != nil && !ba.Internal() {
@@ -74,6 +80,9 @@ func (f *DebugFrame) Name() string { return f.Function }
 
 // Start is where the function begins, at its parameters.
 func (f *DebugFrame) Start() Spot {
+	if f.wasm != nil {
+		return Spot{Column: f.wasm.start()}
+	}
 	if f.info == nil {
 		return Spot{f.Line, f.Column}
 	}
@@ -86,6 +95,9 @@ func (f *DebugFrame) Realm() *value.Intrinsics { return f.Script.Realm }
 // This is what the function was called on. It is undefined for an arrow function that
 // doesn't use it.
 func (f *DebugFrame) This() V {
+	if f.wasm != nil {
+		return value.Undefined()
+	}
 	if ba := codeOf(f.Call); ba.IsArrow {
 		if f.info != nil && f.info.Bindless() {
 			return value.Undefined()
@@ -163,7 +175,7 @@ func (f *DebugFrame) SetReturn(v V) bool {
 // CanRestart reports whether the function can begin again.
 func (f *DebugFrame) CanRestart() bool {
 	_, _, ok := f.Call.Frame()
-	return ok && !f.fixed && f.info != nil
+	return ok && !f.fixed && f.wasm == nil && f.info != nil
 }
 
 // FrameScope is a scope that the function sees.
@@ -194,6 +206,9 @@ func (f *DebugFrame) levels() ([]ignition.Level, *value.Env, []V) {
 
 // Scopes are those that the function sees, the innermost first (ScopeIterator).
 func (f *DebugFrame) Scopes(in *Inspector) (l []FrameScope) {
+	if f.wasm != nil {
+		return []FrameScope{{Scope: in.wasmScope(f.wasm.in), f: f}}
+	}
 	regs, env, ok := f.Call.Frame()
 	if !ok || f.info == nil {
 		env = f.Call.Fn.ClosureEnv
@@ -414,6 +429,9 @@ var typedThis = &value.ScopeInfo{Names: []string{".this"}, Consts: []uint8{1}, H
 // scope makes the Envs that code sees which runs in place of the function's next
 // instruction, or in one of its scopes, and what writes changed variables back.
 func (f *DebugFrame) scope(in *FrameScope) (env *value.Env, back func()) {
+	if f.wasm != nil {
+		return f.wasm.scope(&Inspector{Isolate: f.d.iso}), func() {}
+	}
 	levels, env, regs := f.levels()
 	switch {
 	case in == nil:

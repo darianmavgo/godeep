@@ -428,6 +428,9 @@ func RefName(i int) string    { return fmt.Sprintf("\x00f%d", i) } // a global w
 func TableName(i int) string  { return fmt.Sprintf("\x00t%d", i) } // table i, of externref
 func GlobalName(i int) string { return fmt.Sprintf("\x00g%d", i) } // global i, an externref
 
+// HiddenName finds the function, table, memory or global with that index, exported or not.
+func HiddenName(i int) string { return fmt.Sprintf("\x00#%d", i) }
+
 // Relink returns the module as it is run: all imports come from the module
 // from, as "0", "1" and so on, and the module is called name. Custom sections
 // are gone.
