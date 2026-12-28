@@ -263,15 +263,21 @@ func (b *breaker) change(what string, n *dom.Node) {
 	if !b.t.on {
 		return
 	}
+	pause := func(params map[string]any) {
+		// No script may run while moveBefore is at work.
+		if p := b.t.Page(n); p == nil || p.JSDOM == nil || !p.JSDOM.Moves {
+			b.s.BreakProgram("DOM", params)
+		}
+	}
 	inside := func(at, target *dom.Node, insertion bool) {
 		if at != nil {
-			b.s.BreakProgram("DOM", map[string]any{"type": subtree, "nodeId": b.t.Known(at), "targetNodeId": b.t.Push(target), "insertion": insertion})
+			pause(map[string]any{"type": subtree, "nodeId": b.t.Known(at), "targetNodeId": b.t.Push(target), "insertion": insertion})
 		}
 	}
 	switch what {
 	case "attr":
 		if b.nodes[n][attrs] {
-			b.s.BreakProgram("DOM", map[string]any{"type": attrs, "nodeId": b.t.Known(n)})
+			pause(map[string]any{"type": attrs, "nodeId": b.t.Known(n)})
 		}
 	case "insert":
 		inside(b.under(n), n, true)
@@ -279,7 +285,7 @@ func (b *breaker) change(what string, n *dom.Node) {
 		inside(b.under(b.t.up(n)), n, false)
 	case "remove":
 		if b.nodes[n][removal] {
-			b.s.BreakProgram("DOM", map[string]any{"type": removal, "nodeId": b.t.Known(n)})
+			pause(map[string]any{"type": removal, "nodeId": b.t.Known(n)})
 		} else {
 			inside(b.under(b.t.up(n)), n, false)
 		}

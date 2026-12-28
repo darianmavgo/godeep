@@ -654,12 +654,16 @@
     return _int.__textInput(host, "textInput", plain(host) ? text : "") && host.isConnected;
   };
   // safely is markup from elsewhere, without what runs.
-  const safely = (html) => {
+  // Addresses in it are made whole with base, that of the page it is from.
+  const safely = (html, base) => {
     const t = doc.createElement("template");
     t.innerHTML = html;
     for (const el of t.content.querySelectorAll("*")) {
       if (/^(script|style|meta|link|base|title|iframe|object|embed)$/.test(el.localName)) { el.remove(); continue; }
-      for (const a of Array.from(el.attributes)) if (/^on/i.test(a.name) || /^\s*javascript:/i.test(a.value)) el.removeAttribute(a.name);
+      for (const a of Array.from(el.attributes)) {
+        if (/^on/i.test(a.name) || /^\s*javascript:/i.test(a.value)) el.removeAttribute(a.name);
+        else if (base && a.value && /^(href|src|action|formaction|poster|cite|background|data|longdesc|xlink:href)$/.test(a.name)) { const u = URL.parse(a.value, base); if (u) a.value = u.href; }
+      }
     }
     return t.innerHTML;
   };
@@ -675,7 +679,7 @@
     caret(at.startContainer, at.startOffset);
     let first = null;
     const put = () => {
-      let markup = html ? html.bare ?? safely(html.text) : "";
+      let markup = html ? html.bare ?? safely(html.text, html.base) : "";
       if (!only && !html) { const a = doc.createElement("a"); a.href = url.text; a.textContent = url.title || (text && text.text) || url.text; markup = a.outerHTML; }
       // A space keeps words apart.
       let before = "", after = "";

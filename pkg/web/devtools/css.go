@@ -29,7 +29,6 @@ type styles struct {
 	p        *content.Page // of the command's node, or the tab's
 	stops    []func()
 	heard    map[*content.Page]bool
-	count    int
 	sheets   []*openSheet  // the strongest last
 	inTrees  []placedSheet // those sheets, once for each tree
 	by       map[any]*openSheet
@@ -63,6 +62,9 @@ type openSheet struct {
 	src    *css.Source
 	lines  []int // where each line starts
 }
+
+// sheetID is the styleSheetId of the sheet with a number.
+func sheetID(nr int64) string { return fmt.Sprintf("style-sheet-%d-%d", os.Getpid(), nr) }
 
 // placedSheet is a sheet in one of the trees that it is for.
 type placedSheet struct {
@@ -146,6 +148,7 @@ func (a *styles) commands() Commands {
 func (a *styles) enable(c *Call) (any, error) {
 	if !a.on {
 		a.on = true
+		a.s.stylesOn.Store(true)
 		a.watch()
 	}
 	return nil, nil
@@ -159,6 +162,7 @@ func (a *styles) disable(*Call) (any, error) {
 	a.restore()
 	a.leave()
 	a.on = false
+	a.s.stylesOn.Store(false)
 	return nil, nil
 }
 
@@ -283,8 +287,7 @@ func (a *styles) know(p *content.Page, list []*openSheet, there map[any]bool) []
 		there[in.Key()] = true
 		o := a.by[in.Key()]
 		if o == nil {
-			a.count++
-			o = &openSheet{InspectedSheet: in, p: p, id: fmt.Sprintf("style-sheet-%d-%d", os.Getpid(), a.count), origin: "regular"}
+			o = &openSheet{InspectedSheet: in, p: p, id: sheetID(in.Number()), origin: "regular"}
 			if in.Ours {
 				o.origin = "inspector"
 			}

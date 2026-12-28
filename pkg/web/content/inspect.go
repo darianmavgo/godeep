@@ -177,11 +177,13 @@ func (p *Page) QuadsOf(n *dom.Node) (q Quads, ok bool) {
 		if len(l) == 0 {
 			return q, false
 		}
-		all := l[0]
-		for _, r := range l[1:] {
-			x0, y0, x1, y1 := min(all[0], r[0]), min(all[1], r[1]), max(all[4], r[4]), max(all[5], r[5])
-			all = [8]float64{x0, y0, x1, y0, x1, y1, x0, y1}
+		x0, y0, x1, y1 := l[0][0], l[0][1], l[0][0], l[0][1]
+		for _, r := range l {
+			for i := 0; i < len(r); i += 2 {
+				x0, y0, x1, y1 = min(x0, r[i]), min(y0, r[i+1]), max(x1, r[i]), max(y1, r[i+1])
+			}
 		}
+		all := [8]float64{x0, y0, x1, y0, x1, y1, x0, y1}
 		return Quads{all, all, all, all, all[4] - all[0], all[5] - all[1]}, true
 	}
 	n = p.boxed(n)
@@ -226,21 +228,26 @@ func (p *Page) QuadsOf(n *dom.Node) (q Quads, ok bool) {
 func (p *Page) ContentQuads(n *dom.Node) (l [][8]float64) {
 	p.ensureBox()
 	ix := p.boxIndex()
-	if n != p.Doc && ix.Box(n) == nil && n.Type == dom.TypeElement && n.NS == "" && len(n.Children) > 0 {
-		for _, c := range n.Children {
+	if n != p.Doc && ix.Box(n) == nil && n.Type == dom.TypeElement && n.NS == "" && len(n.ShownChildren()) > 0 {
+		for _, c := range n.ShownChildren() {
 			l = append(l, p.ContentQuads(c)...)
 		}
-		return l
+		if len(l) > 0 || n.Tag != "slot" { // the text in a slot is known by the slot
+			return l
+		}
 	}
 	if n == p.Doc {
 		q, _ := p.QuadsOf(n)
 		return [][8]float64{q.Border}
 	}
 	if n.Type == dom.TypeText {
-		r := p.TextRects(n, 0, len(n.Text))
+		r, down := p.TextRects(n, 0, len(n.Text)), 0.0
+		if len(r) > 0 {
+			down = ix.ShownAt(n.Parent, p.view())
+		}
 		for i := 0; i+3 < len(r); i += 4 {
-			x, y, w, h := r[i], r[i+1], math.Ceil((r[i]+r[i+2])*64)/64-r[i], r[i+3]
-			l = append(l, [8]float64{x, y, x + w, y, x + w, y + h, x, y + h})
+			x, y, w, h := r[i]+p.scrollX, r[i+1]-down+p.scrollY, math.Ceil((r[i]+r[i+2])*64)/64-r[i], r[i+3]
+			l = append(l, p.corners(n.Parent, x, y, w, h))
 		}
 		return l
 	}

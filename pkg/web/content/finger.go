@@ -110,6 +110,7 @@ func (p *Page) fingerCall(fn string, args ...any) bool {
 func (p *Page) fingerInit(target *dom.Node, f Finger, buttons int) string {
 	m := p.mouseInit(target, f.X, f.Y, buttons, 0, 1)
 	m["finger"] = map[string]any{"key": f.ID, "rx": f.RadiusX, "ry": f.RadiusY, "angle": f.Angle, "force": f.Force}
+	m["screenX"], m["screenY"] = p.fingerOnScreen(f.X-p.scrollX, f.Y-p.scrollY)
 	b, _ := json.Marshal(m)
 	return string(b)
 }
@@ -385,6 +386,12 @@ func (p *Page) pan(f *finger, dx, dy float64) {
 	if _, took := p.Wheel(f.fromX+p.scrollX, f.fromY+p.scrollY, dx, dy, false, time.Now()); took {
 		return
 	}
+	p.PanWindow(dx, dy)
+}
+
+// PanWindow scrolls the window as a finger does: on an enlarged page that moves what the
+// device shows, and then the page.
+func (p *Page) PanWindow(dx, dy float64) {
 	box := p.LayoutBox(p.viewportW, nil)
 	if box == nil {
 		return

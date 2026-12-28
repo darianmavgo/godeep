@@ -1006,7 +1006,8 @@
       throw new DOMException("Failed to execute 'moveBefore' on '" + (at.nodeType === 1 ? "Element" : at.nodeType === 9 ? "Document" : "DocumentFragment") + "': State-preserving atomic move cannot be performed on nodes participating in an invalid hierarchy.", "HierarchyRequestError");
     const was = movesNow;
     movesNow = !!node && node.isConnected && at.isConnected;
-    try { return putIn(at, node, child || null); } finally { movesNow = was; }
+    rawD("moves", movesNow); // the tools don't stop here
+    try { return putIn(at, node, child || null); } finally { movesNow = was; rawD("moves", was); }
   };
   let nsNow = null; // the namespace of the attribute that setAttributeNS or removeAttributeNS changes
   const localNow = (name) => (nsNow === null ? name : name.slice(name.indexOf(":") + 1));
@@ -1773,6 +1774,7 @@
     }
     return s;
   }
+  _int.__rootOf = (el) => ex(el).shadow || declared(el);
   // slotOf is the slot that a child of a shadow host is in.
   function slotOf(n, open) {
     if (!rawD("slotOf", checkNode(n))) return null;
@@ -2462,12 +2464,17 @@
   // intoView scrolls all that el is in until it can be seen.
   // focus: what can be seen in part goes to the nearest edge, and only up or
   // down, as CreateScrollIntoViewParams and Element::UpdateSelectionOnFocus have it.
-  const intoView = (el, block, inline, ifNeeded, focus, how) => {
+  const intoView = _int.__intoView = (el, block, inline, ifNeeded, focus, how, where = () => el.getBoundingClientRect()) => {
     if ((inline === "start" || inline === "end") && g.getComputedStyle(el).direction === "rtl") inline = inline === "start" ? "end" : "start";
     // a, b: with scroll-margin, which counts only for what can be seen in full.
     const by = (how, a, b, before, after, lo, hi, across) => {
       const all = a >= lo && b <= hi || a <= lo && b >= hi;
       if (ifNeeded && all) return 0;
+      if (how === "needed") { // for the tools: only what can't be seen goes to the middle
+        const seen = Math.min(b, hi) - Math.max(a, lo);
+        if (seen >= b - a) return 0;
+        how = seen > 0 ? "nearest" : "center";
+      }
       if (focus && b - after > lo && a + before < hi) { if (across) return 0; how = "nearest"; }
       if (how === "start") return a - lo;
       if (how === "end") return b - hi;
@@ -2481,7 +2488,7 @@
     const none = [0, 0, 0, 0], margin = call("scrollRoom", el[ID], false) || none;
     const cut = [0, 0, 0, 0]; // what the boxes that scroll hide of it, from the top on
     const rect = () => {
-      const r = el.getBoundingClientRect();
+      const r = where();
       return { left: r.left - ax + cut[3] - margin[3], right: r.right - ax - cut[1] + margin[1], top: r.top - ay + cut[0] - margin[0], bottom: r.bottom - ay - cut[2] + margin[2] };
     };
     for (let p = el.parentNode; p; p = p.parentNode || p.host) {
@@ -2503,9 +2510,14 @@
         cut[2] += Math.max(0, d - h); cut[3] += Math.max(0, x - a);
       }
     }
-    const r = rect(), v = call("viewport");
+    const r = rect(), v = call("viewport"), big = typeof __host === "function" ? __host("pageScale") : null;
     const pad = root && call("scrollRoom", root[ID], true) || none;
     const dx = by(inline, r.left, r.right, margin[3], margin[1], pad[3], v[0] - pad[1], true), dy = by(block, r.top, r.bottom, margin[0], margin[2], pad[0], v[1] - pad[2]);
+    if (big && (big[1] < v[0] || big[2] < v[1])) { // enlarged: what the device shows moves first, and then the page
+      const x = by(inline, r.left, r.right, margin[3], margin[1], big[3] + pad[3], big[3] + big[1] - pad[1], true), y = by(block, r.top, r.bottom, margin[0], margin[2], big[4] + pad[0], big[4] + big[2] - pad[2]);
+      if (x || y) __host("panBy", x, y);
+      return scrollOver(...ids);
+    }
     if (dx || dy || call("snaps", g.document[ID])) ids.push(_int.__scrollWindow(v[2] + dx, v[3] + dy, how, "xy"));
     return scrollOver(...ids);
   };
@@ -2752,7 +2764,7 @@
         return own;
       }
       if (own) throw new DOMException("Shadow root cannot be created on a host which already hosts a shadow tree.", "NotSupportedError");
-      const s = wrap(D("attachShadow", checkNode(this), init.mode, !!init.clonable, init.slotAssignment === "manual", !!init.delegatesFocus));
+      const s = wrap(D("attachShadow", checkNode(this), init.mode, !!init.clonable, init.slotAssignment === "manual", !!init.delegatesFocus, !!init.serializable));
       Object.setPrototypeOf(s, ShadowRoot.prototype);
       s._host = this; s._mode = init.mode; s._clonable = !!init.clonable; s._serializable = !!init.serializable; s._delegates = !!init.delegatesFocus; s._slots = init.slotAssignment === "manual" ? "manual" : "named";
       e.shadow = s;
@@ -6366,10 +6378,12 @@
   _int.__interactOther = (id, type, initJSON) => { const el = wrap(id); return !!el && !_int.__userInput(el, "pointer", type, { ...JSON.parse(initJSON), isPrimary: false }); };
   _int.__clickByKey = (id, shiftKey, ctrlKey) => { const el = wrap(id); return !!el && !simulate(el, null, true, { shiftKey: !!shiftKey, ctrlKey: !!ctrlKey }); };
   _int.__interactDouble = (id, initJSON) => { const el = wrap(id); if (el) _int.__userInput(el, "mouse", "dblclick", JSON.parse(initJSON)); };
-  _int.__interactKey = (id, typ, key, shiftKey, ctrlKey, repeat, altKey, metaKey) => {
+  // client is what a client says of the key, as JSON; else that is found out from key.
+  _int.__interactKey = (id, typ, key, shiftKey, ctrlKey, repeat, altKey, metaKey, client) => {
     const el = id ? wrap(id) : g.document.body || g.document.documentElement;
-    return !_int.__userInput(el, "key", typ, { key, shiftKey: !!shiftKey, ctrlKey: !!ctrlKey, altKey: !!altKey, metaKey: !!metaKey, repeat: !!repeat, location: /^(Shift|Control|Alt|Meta)$/.test(key) ? 1 : 0, bubbles: true, cancelable: true, composed: true });
+    return !_int.__userInput(el, "key", typ, { key, shiftKey: !!shiftKey, ctrlKey: !!ctrlKey, altKey: !!altKey, metaKey: !!metaKey, repeat: !!repeat, location: /^(Shift|Control|Alt|Meta)$/.test(key) ? 1 : 0, ...(client ? byClient(typ, JSON.parse(client)) : null), bubbles: true, cancelable: true, composed: true });
   };
+  const byClient = (typ, { key, code, keyCode, location, char }) => (typ === "keypress" ? { key, code, location, keyCode: char, charCode: char } : { key, code, location, keyCode, charCode: 0 });
   _int.__interactInput = (id, typ, inputType, hasData, data, cancelable, isComposing) => {
     const el = wrap(id);
     return !_int.__userInput(el, "input", typ, { inputType, data: hasData ? data : null, bubbles: true, cancelable: !!cancelable, composed: true, isComposing: !!isComposing });
