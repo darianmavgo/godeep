@@ -354,6 +354,12 @@ type Came struct {
 	Handed bool // as Answered.Handed
 }
 
+// Here says that all of a body is there, of a request that ends when its page has taken it.
+type Here struct {
+	ID   string
+	Body []byte // to be read only
+}
+
 // bufferDelay is when a page begins to take a body by itself that nobody reads
 // (buffering_bytes_consumer.cc).
 const bufferDelay = 50 * time.Millisecond
@@ -1139,6 +1145,9 @@ func (t *watched) ends(res *Response, err error) {
 			n -= t.last.Encoded
 		}
 		t.tell(&Came{ID: t.id, Wire: max(n, 0), At: e.At})
+	}
+	if !late && e.Whole {
+		t.tell(&Here{t.id, e.Body})
 	}
 	t.r.Reading.after(func(canceled bool) { // the loader of Blink has a pipe that is full (ResourceLoader::DidFinishLoading)
 		if now := clock.Now(); (late || canceled) && now.After(e.At) {

@@ -131,6 +131,7 @@ type request struct {
 	script *fetch.ScriptOf // of the worker of this session
 
 	came   []byte // the body until now, of one that has no end or a bad one
+	here   bool   // came is all of it, though its page has not taken it yet
 	stream bool   // the client is told what comes
 }
 
@@ -666,6 +667,8 @@ func (n *network) early(step any) bool {
 		id = t.ID
 	case *fetch.Came:
 		id = t.ID
+	case *fetch.Here:
+		id = t.ID
 	case *fetch.Event:
 		id = t.ID
 	case *fetch.Ended:
@@ -738,6 +741,8 @@ func (n *network) tell(step any) {
 		} else {
 			n.loads(t.ID, t)
 		}
+	case *fetch.Here:
+		n.loads(t.ID, t)
 	case *fetch.Event:
 		if n.open[t.ID] != nil {
 			n.s.Event("Network.eventSourceMessageReceived", map[string]any{"requestId": t.ID, "timestamp": Timestamp(t.At), "eventName": t.Name, "eventId": t.Last, "data": t.Data})
@@ -770,9 +775,27 @@ func (n *network) loaded(r *request, step any) {
 				r.came = t.Body
 			}
 			n.s.Event("Network.dataReceived", e)
+			if size := r.head.Header.Get("Content-Length"); t.Bytes > 0 && r.head.Header.Get("Content-Encoding") == "" && size == strconv.Itoa(len(t.Body)) {
+				n.isHere(r, t.Body)
+			}
 		}
+	case *fetch.Here:
+		n.isHere(r, t.Body)
 	case *fetch.Ended:
 		n.ended(r, t)
+	}
+}
+
+// isHere notes that b is all of r's body, though r has not ended yet. A client may ask for it.
+func (n *network) isHere(r *request, b []byte) {
+	if r.here || r.head == nil || r.refused() {
+		return
+	}
+	if n.lasting.on {
+		n.lasting.add(&request{id: r.id, body: b, whole: true})
+	}
+	if !r.gone && !n.lasting.only && len(b) <= min(n.all, n.each) {
+		r.came, r.here = b, true
 	}
 }
 
@@ -1095,7 +1118,7 @@ func (r *request) refused() bool {
 }
 
 func (n *network) ended(r *request, t *fetch.Ended) {
-	r.ended, r.stream = true, false
+	r.ended, r.stream, r.here = true, false, false
 	if r.gone {
 		defer delete(n.open, r.id)
 	}
@@ -1264,26 +1287,30 @@ func (n *network) text(p *content.Page, r *request) (text string, plain bool, er
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	switch {
-	case !r.ended || r.head == nil || r.left || r.failed:
+	case !r.ended && !r.here || r.head == nil || r.left || r.failed:
 		return "", false, errors.New("No data found for resource with given identifier")
-	case !r.whole:
+	case !r.whole && !r.here:
 		return "", false, errors.New("Request content was evicted from inspector cache")
+	}
+	body := r.body
+	if r.here {
+		body = r.came
 	}
 	kind := r.head.Header.Get("Content-Type")
 	if r.head.Protocol == "blob" {
 		kind = cmp.Or(kind, "text/plain")
 	}
-	if len(r.body) == 0 {
+	if len(body) == 0 {
 		return "", true, nil
 	}
 	if t := typeOfSent(r.sent); p != nil && (t == "Script" || t == "Stylesheet") { // they may have the encoding of the page
-		return p.Decoded(kind, r.body), true, nil
+		return p.Decoded(kind, body), true, nil
 	}
 	if typeOfSent(r.sent) == "Document" {
-		return content.Decoded(kind, r.body), true, nil
+		return content.Decoded(kind, body), true, nil
 	}
-	if text, plain = rawText(kind, r.body); !plain {
-		text = base64.StdEncoding.EncodeToString(r.body)
+	if text, plain = rawText(kind, body); !plain {
+		text = base64.StdEncoding.EncodeToString(body)
 	}
 	return text, plain, nil
 }
