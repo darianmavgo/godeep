@@ -307,7 +307,8 @@ func (h highlighter) info(p *content.Page, n, of *dom.Node, tag string) obj {
 		if !ok {
 			return obj{}
 		}
-		return obj{"nodeWidth": strconv.FormatFloat(q.Width, 'g', 6, 64), "nodeHeight": strconv.FormatFloat(q.Height, 'g', 6, 64), "tagName": "#text"}
+		in64 := func(v float64) string { return strconv.FormatFloat(math.Floor(v*64)/64, 'f', -1, 64) }
+		return obj{"nodeWidth": in64(q.Width), "nodeHeight": in64(q.Height), "tagName": "#text"}
 	}
 	el := n
 	if of != nil {

@@ -104,6 +104,7 @@ type frameSource struct {
 	mime                        string          // of such a file
 	loader                      string          // names the load; see frameRecord
 	failed                      error           // why nothing came: what is shown is the browser's own page
+	began                       time.Time       // when it was asked for; zero: it wasn't
 }
 
 // within is the origin that the page of src itself has. A local file has none that has a
@@ -326,6 +327,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, load, done func()) {
 		name.unapart()
 	} else if name.target == nil && p.targets != nil {
 		name.target = newInspected(name.frameID(), "iframe", p.targets)
+		name.target.since = src.began
 	}
 	if shut {
 		if src.incoming != nil {

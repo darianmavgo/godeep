@@ -44,6 +44,14 @@ func heapIn(t *testing.T, events []string) *heapFile {
 	if err := json.Unmarshal([]byte(b.String()), h); err != nil {
 		t.Fatalf("snapshot of %d bytes: %v", b.Len(), err)
 	}
+	at := 0 // the panel reads them in Chromium's order
+	for _, k := range []string{"snapshot", "nodes", "edges", "trace_function_infos", "trace_tree", "samples", "locations", "scopes", "scope_context_vars", "scope_uses", "strings"} {
+		i := strings.Index(b.String()[at:], `"`+k+`":`)
+		if i < 0 {
+			t.Fatalf("the snapshot has no %s where it belongs", k)
+		}
+		at += i
+	}
 	if h.Snapshot.NodeCount*6 != len(h.Nodes) || h.Snapshot.EdgeCount*3 != len(h.Edges) || len(h.Nodes) == 0 {
 		t.Fatalf("%d nodes, %d edges, lists of %d and %d", h.Snapshot.NodeCount, h.Snapshot.EdgeCount, len(h.Nodes), len(h.Edges))
 	}

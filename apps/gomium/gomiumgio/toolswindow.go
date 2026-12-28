@@ -86,6 +86,7 @@ func (w *ToolsWindow) Frame(gtx layout.Context) {
 		return
 	}
 	t.show(gtx, 0)
+	t.tab.certOverlay(gtx)
 	t.tab.dialogOverlay(gtx)
 	if d := &win.dropper; d.shows() {
 		d.layout(gtx, &w.drops)

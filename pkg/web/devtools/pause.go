@@ -2,6 +2,7 @@ package devtools
 
 import (
 	"context"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -298,7 +299,10 @@ func (h *shared) removeBreakpoint(id int) {
 type order struct {
 	fn      func(*content.Page)
 	hurries bool // a running script doesn't keep it from being done
+	turn    int64
 }
+
+var turns atomic.Int64 // of orders, as they came
 
 // hurried are the commands that interrupt a script (blink's ShouldInterruptForMethod).
 var hurried = map[string]bool{
@@ -311,7 +315,7 @@ var hurried = map[string]bool{
 // give has the page's goroutine run fn after what it was given before.
 func (s *Session) give(fn func(*content.Page), hurries bool) {
 	s.queueMu.Lock()
-	s.queue = append(s.queue, order{fn, hurries})
+	s.queue = append(s.queue, order{fn, hurries, turns.Add(1)})
 	s.queueMu.Unlock()
 	if h := s.shared.Load(); h != nil {
 		select {
@@ -327,14 +331,18 @@ func (s *Session) give(fn func(*content.Page), hurries bool) {
 
 // serve does what waits, for the page that the tab has.
 func (s *Session) serve(p *content.Page) {
-	s.show(p)
+	for _, c := range s.same() { // or else what one of them asked for before s would come after
+		c.show(p)
+	}
 	if h := s.shared.Load(); h != nil {
 		if !h.enter() {
 			return
 		}
 		defer h.exit()
+		for s.shared.Load() == h && h.each(false) {
+		}
 	}
-	for s.one(p, false) {
+	for s.one(p, false) { // without a page, or with another one now
 	}
 }
 
@@ -406,7 +414,7 @@ func (s *Session) resumes() {
 // one does the first thing that waits, of those that hurry if that is set.
 func (s *Session) one(p *content.Page, hurry bool) bool {
 	s.queueMu.Lock()
-	i := slices.IndexFunc(s.queue, func(o order) bool { return o.hurries || !hurry && s.waits == nil && len(s.coming) == 0 })
+	i := s.first(hurry)
 	if i < 0 {
 		s.queueMu.Unlock()
 		return false
@@ -418,13 +426,24 @@ func (s *Session) one(p *content.Page, hurry bool) bool {
 	return true
 }
 
-func (h *shared) each(hurry bool) (did bool) {
-	for _, s := range slices.Clone(h.sessions) {
-		if s.shared.Load() == h && s.one(h.page, hurry) {
-			did = true
+// first is the place in the queue of what one does, or -1. The caller has queueMu.
+func (s *Session) first(hurry bool) int {
+	return slices.IndexFunc(s.queue, func(o order) bool { return o.hurries || !hurry && s.waits == nil && len(s.coming) == 0 })
+}
+
+// each does the first thing that waits in any of the sessions: they have one page, which does
+// what it is asked for in the order in which that came, whoever asks.
+func (h *shared) each(hurry bool) bool {
+	var next *Session
+	least := int64(math.MaxInt64)
+	for _, s := range h.sessions {
+		s.queueMu.Lock()
+		if i := s.first(hurry); i >= 0 && s.queue[i].turn < least {
+			next, least = s, s.queue[i].turn
 		}
+		s.queueMu.Unlock()
 	}
-	return did
+	return next != nil && next.one(h.page, hurry)
 }
 
 // interrupt does what can't wait for the script that runs.

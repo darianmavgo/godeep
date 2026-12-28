@@ -98,6 +98,13 @@ func init() {
 				}
 				return nil, nil
 			},
+			// No script is known as one that shows ads.
+			"getAdScriptAncestry": func(c *Call) (any, error) {
+				var in struct {
+					FrameID string `json:"frameId"`
+				}
+				return nil, c.Bind(&in)
+			},
 			"getSpellCheckCustomDictionary": func(c *Call) (any, error) {
 				if err := need(c, "frameId"); err != nil {
 					return nil, err

@@ -1,18 +1,28 @@
 package css
 
 import (
+	"slices"
 	"strings"
-	"sync/atomic"
 
 	snaps "godeep/pkg/web/snap"
 )
 
-var snapSeen atomic.Bool
-
-// SnapSeen reports whether a scroll-snap-type or a scroll-initial-target has been
-// read so far.
+// Snaps reports whether a scroll-snap-type or a scroll-initial-target has been in a
+// sheet or on an element so far.
 // Pages without one can answer some questions without a layout.
-func SnapSeen() bool { return snapSeen.Load() }
+func (s *Styler) Snaps() bool { return s.top().snaps }
+
+// snapIn reports whether rules have one.
+func snapIn(rules []Rule) bool {
+	for i := range rules {
+		if slices.ContainsFunc(rules[i].Decls, func(d Decl) bool {
+			return d.parsed != nil && (d.parsed.id == propSnapType || d.parsed.id == propScrollFirst)
+		}) {
+			return true
+		}
+	}
+	return false
+}
 
 // SnapType is a scroll-snap-type.
 type SnapType struct {
@@ -46,7 +56,6 @@ func ParseSnapType(val string) (t SnapType, ok bool) {
 	if len(f) == 0 || len(f) > 2 {
 		return t, false
 	}
-	snapSeen.Store(true)
 	switch f[0] {
 	case "x", "y", "block", "inline", "both", "pair":
 	default:

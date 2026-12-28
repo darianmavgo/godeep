@@ -125,6 +125,9 @@ func (p *pages) tree(*Call) (any, error) {
 }
 
 func (p *pages) reload(c *Call) (any, error) {
+	if _, frame := p.s.target.(inspected); frame {
+		return nil, &Error{Code: serverError, Message: "Command can only be executed on top-level targets"}
+	}
 	var in struct {
 		IgnoreCache bool    `json:"ignoreCache"`
 		Script      string  `json:"scriptToEvaluateOnLoad"`

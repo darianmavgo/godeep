@@ -539,9 +539,21 @@ func (a *styles) inlineID(n *dom.Node) string {
 	return id
 }
 
+// markerSheet is Blink's marker.css: what each marker begins with. The layout has it built in.
+const markerSheet = `
+::marker, ::before::marker, ::after::marker {
+  unicode-bidi: isolate;
+  font-variant-numeric: tabular-nums;
+  text-transform: none;
+  text-indent: 0 !important;
+  text-align: start !important;
+  text-align-last: auto !important;
+}
+`
+
 // agent is the browser's own sheet.
 func (a *styles) agent(p *content.Page) *openSheet {
-	text := p.UserAgentSheet()
+	text := p.UserAgentSheet() + markerSheet
 	o := a.ua[text]
 	if o == nil {
 		o = &openSheet{p: p, origin: "user-agent", src: css.NewSource(text, css.OriginUA, nil, nil), lines: lineStarts(text)}

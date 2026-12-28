@@ -440,6 +440,15 @@ func (w *Tab) openTools(panel string, then func(*devtools.Frontend)) {
 		BringToFront: func() { t.tell(func(layout.Context) { t.focus = true; t.raise() }) },
 		Open:         func(address string) { t.tell(func(layout.Context) { w.win.openTab(address, true) }) },
 		Copy:         tab.toClipboard,
+		Certificates: func(chain [][]byte) {
+			t.tell(func(layout.Context) {
+				if t.out.Load() != nil {
+					tab.showCerts(chain)
+				} else {
+					w.showCerts(chain)
+				}
+			})
+		},
 		Menu: func(x, y float64, items []devtools.MenuItem) {
 			t.tell(func(layout.Context) { t.menu(x, y, items) })
 		},

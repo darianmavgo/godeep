@@ -99,6 +99,18 @@ func (l *lifecycle) frameGoes(t *content.FrameStep) {
 	}
 }
 
+// frameArrived is arrived for a frame of another site.
+func (l *lifecycle) frameArrived() {
+	frame := l.s.FrameID()
+	l.mu.Lock()
+	g := l.inside[frame]
+	delete(l.inside, frame)
+	l.mu.Unlock()
+	if g != nil {
+		g.answer(l.went(frame, l.s.LoaderID(), ""))
+	}
+}
+
 // taken is for an answer that no page comes of: there is none, or it is to be kept as a file.
 func (l *lifecycle) taken(frame string, e *fetch.Answered) (any, error) {
 	return map[string]any{"frameId": frame, "loaderId": e.ID, "errorText": "net::ERR_ABORTED", "isDownload": e.Status != 204 && e.Status != 205}, nil
@@ -116,7 +128,7 @@ func (l *lifecycle) went(frame, loader, failed string) (any, error) {
 }
 
 // navigateFrame is navigate for a frame in the page.
-func (l *lifecycle) navigateFrame(c *Call, frame, address string) (any, error) {
+func (l *lifecycle) navigateFrame(c *Call, p *content.Page, frame, address string) (any, error) {
 	l.listen()
 	l.mu.Lock()
 	before := l.inside[frame]
@@ -129,15 +141,26 @@ func (l *lifecycle) navigateFrame(c *Call, frame, address string) (any, error) {
 	if before != nil {
 		before.answer(l.went(frame, before.id, "net::ERR_ABORTED"))
 	}
-	found := false
-	if c.Page != nil {
-		_, found = c.Page.GoFrame(frame, address)
+	loader, found := "", false
+	if p != nil {
+		loader, found = p.GoFrame(frame, address)
+	}
+	l.mu.Lock()
+	if g.id == "" {
+		g.id = loader
+	}
+	l.mu.Unlock()
+	if !found || loader == "" { // the latter: to another part of its page
+		l.mu.Lock()
+		if l.inside[frame] == g {
+			delete(l.inside, frame)
+		}
+		l.mu.Unlock()
 	}
 	if !found {
-		l.mu.Lock()
-		delete(l.inside, frame)
-		l.mu.Unlock()
 		g.answer(nil, errors.New("No frame with given id found"))
+	} else if loader == "" {
+		g.answer(l.went(frame, "", ""))
 	}
 	return nil, nil
 }
@@ -398,6 +421,10 @@ func (l *lifecycle) shows(p *content.Page) {
 
 // arrived answers Page.navigate, which Chromium does before it tells of anything in the page.
 func (l *lifecycle) arrived() {
+	if _, frame := l.s.target.(inspected); frame {
+		l.frameArrived()
+		return
+	}
 	l.mu.Lock()
 	g := l.going
 	l.going = nil
@@ -541,6 +568,11 @@ func (l *lifecycle) step(step any) {
 		if g != nil && g.id == "" && e.Frame == "" && e.Kind == "document" && e.URL == g.address {
 			g.id = e.ID
 		}
+		if _, frame := l.s.target.(inspected); frame && e.Frame == "" && e.Kind == "document" { // it may end before GoFrame returns
+			if g := l.inside[l.s.FrameID()]; g != nil && g.id == "" && e.URL == g.address {
+				g.id = e.ID
+			}
+		}
 		d.look(e.At)
 	case *fetch.Answered:
 		if g != nil && g.id == e.ID && (e.Status < 300 || e.Status > 399 || e.Header.Get("Location") == "") && !becomesPage(e) {
@@ -631,13 +663,16 @@ func (l *lifecycle) navigate(c *Call) (any, error) {
 		address = u.String()
 	}
 	if in.FrameID != "" && in.FrameID != l.s.FrameID() {
-		return l.navigateFrame(c, in.FrameID, address)
+		return l.navigateFrame(c, c.Page, in.FrameID, address)
 	}
 	if in.Policy != nil && !slices.Contains(referrerPolicies, *in.Policy) {
 		return nil, invalid("Invalid referrerPolicy")
 	}
 	if in.Transition == "auto_subframe" || in.Transition == "manual_subframe" {
 		return nil, invalid("Subframe transitionType cannot be used for a main frame")
+	}
+	if _, frame := l.s.target.(inspected); frame { // of another site: the page around it sends it
+		return l.navigateFrame(c, l.s.from.page, l.s.FrameID(), address)
 	}
 	u.Fragment, u.RawFragment = "", ""
 	if p := l.s.page; p != nil {

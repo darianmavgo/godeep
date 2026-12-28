@@ -18,6 +18,7 @@ import (
 // TestReloadEvents compares how often each event comes as a page is loaded and reloaded
 // with testdata/reloadevents.txt, from the Chromium that DEVTOOLS_CHROMIUM names.
 func TestReloadEvents(t *testing.T) {
+	t.Parallel() // it mostly waits
 	at := site(t, map[string]string{
 		"/start": "<title>Start</title>",
 		"/plain": "<title>Plain</title><p>text",

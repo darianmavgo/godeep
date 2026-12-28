@@ -4,10 +4,10 @@ import (
 	"image"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"godeep/board/clock"
-	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/layout"
 	"godeep/pkg/web/paint"
@@ -108,9 +108,25 @@ func (p *Page) ScrollElement(n *dom.Node, x, y float64) {
 	}
 }
 
+// atStart reports whether what is in n is certain not to be scrolled, without a layout.
+func (p *Page) atStart(n *dom.Node) bool {
+	_, moved := p.scroll.at[n]
+	return !moved && !p.maySnap() && !strings.Contains(n.Attr["style"], "scroll-")
+}
+
+// StaysAtStart scrolls what is in n to its start, if it is certain to be there, and
+// reports whether it is.
+func (p *Page) StaysAtStart(n *dom.Node) bool {
+	if !p.atStart(n) || p.glideOf(n) != nil {
+		return false
+	}
+	p.chosenBy(n)
+	return true
+}
+
 // ScrollOffset is how far what is in n is scrolled.
 func (p *Page) ScrollOffset(n *dom.Node) (x, y float64) {
-	if _, ok := p.scroll.at[n]; !ok && !p.maySnap() { // a layout can't have moved it
+	if p.atStart(n) {
 		return 0, 0
 	}
 	b := p.boxIndex().Box(n) // it may have less in it now, or be hidden
@@ -151,7 +167,7 @@ func (p *Page) ScrollAsked() (x, y float64, ok bool) {
 // events of what is still. It returns how long until the next of those, 0 for
 // none.
 func (p *Page) tellScrolled(now time.Time) time.Duration {
-	if css.SnapSeen() && (p.stylesDirty || p.boxDirty || p.lastBox == nil) {
+	if p.styler != nil && p.styler.Snaps() && (p.stylesDirty || p.boxDirty || p.lastBox == nil) {
 		p.ensureBox() // what it was snapped to may have moved
 	}
 	wait := p.stepGlides(now)

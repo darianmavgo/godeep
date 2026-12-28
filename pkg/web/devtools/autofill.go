@@ -46,7 +46,7 @@ func (a *autofill) offer(l []address) {
 	case p == nil:
 	case len(l) > 0:
 		p.TestAddresses = func(field *dom.Node) (names []string, fill func(int)) {
-			if !fillable(field) || a.s.Nodes().Page(field) == nil {
+			if !fillable(field) || a.s.Nodes().Page(field) == nil || !filledIn(a.s.Nodes(), field) {
 				return nil, nil
 			}
 			form := formFields(a.s.Nodes(), field)
@@ -113,7 +113,7 @@ func (a *autofill) trigger(c *Call) (any, error) {
 	}
 	field := a.s.Nodes().OfBackend(in.FieldID)
 	switch {
-	case field == nil || !fillable(field) || a.s.Nodes().Page(field) != p:
+	case field == nil || !fillable(field) || a.s.Nodes().Page(field) != p || !filledIn(a.s.Nodes(), field):
 		return nil, &Error{Code: invalidRequest, Message: "Field not found"}
 	case in.Card != nil && in.Address != nil:
 		return nil, &Error{Code: invalidRequest, Message: "Card and address cannot both be provided"}

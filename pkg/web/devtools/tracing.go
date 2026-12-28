@@ -137,6 +137,9 @@ func (t *tracing) start(c *Call) (any, error) {
 	}
 	r.Add(recording.Event{Name: "TracingStartedInBrowser", Cat: recording.Details, Ph: "I", At: clock.Now(), Process: recording.Browser, Thread: recording.Main,
 		Args: recording.Args{"data": recording.Args{"frameTreeNodeId": 1, "frames": frames, "persistentIds": true}}})
+	if p := t.s.page; p != nil && p.TraceFirst(r) {
+		r.Shots.Most--
+	}
 	watch := t.s.target.Watch()
 	watch.Trace.Set(r)
 	if r.Wants(profilerCategory) {

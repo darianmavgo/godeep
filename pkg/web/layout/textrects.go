@@ -75,11 +75,14 @@ func inOrder(ln *Line) []*Run {
 	return out
 }
 
+// Unseen reports whether layout may drop r from a text: white space, and a place to break.
+func Unseen(r rune) bool { return unicode.IsSpace(r) || r == '\u200b' }
+
 // solid counts the characters of s that are not white space.
 func solid(s string) int {
 	n := 0
 	for _, r := range s {
-		if !unicode.IsSpace(r) {
+		if !Unseen(r) {
 			n++
 		}
 	}
@@ -90,7 +93,7 @@ func solid(s string) int {
 // and, with space, the white space after them.
 func before(s string, n int, space bool) string {
 	for i, r := range s {
-		if unicode.IsSpace(r) {
+		if Unseen(r) {
 			continue
 		}
 		if n == 0 {

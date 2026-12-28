@@ -1,0 +1,386 @@
+=== DOM.enable {}
+{
+ "result": {}
+}
+=== DOM.getDocument {"depth":-1}
+{
+ "result": {
+  "root": {
+   "backendNodeId": "B1",
+   "baseURL": "SITE/",
+   "childNodeCount": 2,
+   "children": [
+    {
+     "backendNodeId": "B2",
+     "localName": "",
+     "nodeId": 2,
+     "nodeName": "html",
+     "nodeType": 10,
+     "nodeValue": "",
+     "parentId": 1,
+     "publicId": "",
+     "systemId": ""
+    },
+    {
+     "attributes": [],
+     "backendNodeId": "B3",
+     "childNodeCount": 2,
+     "children": [
+      {
+       "attributes": [],
+       "backendNodeId": "B4",
+       "childNodeCount": 3,
+       "children": [
+        {
+         "attributes": [],
+         "backendNodeId": "B5",
+         "childNodeCount": 1,
+         "children": [
+          {
+           "backendNodeId": "B6",
+           "localName": "",
+           "nodeId": 6,
+           "nodeName": "#text",
+           "nodeType": 3,
+           "nodeValue": "Top",
+           "parentId": 5
+          }
+         ],
+         "localName": "title",
+         "nodeId": 5,
+         "nodeName": "TITLE",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 4
+        },
+        {
+         "attributes": [
+          "rel",
+          "icon",
+          "href",
+          "data:,"
+         ],
+         "backendNodeId": "B7",
+         "childNodeCount": 0,
+         "children": [],
+         "localName": "link",
+         "nodeId": 7,
+         "nodeName": "LINK",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 4
+        },
+        {
+         "attributes": [],
+         "backendNodeId": "B8",
+         "childNodeCount": 1,
+         "children": [
+          {
+           "backendNodeId": "B9",
+           "localName": "",
+           "nodeId": 9,
+           "nodeName": "#text",
+           "nodeType": 3,
+           "nodeValue": "var O = location.origin.replace(\"127.0.0.1\", \"localhost\")",
+           "parentId": 8
+          }
+         ],
+         "localName": "script",
+         "nodeId": 8,
+         "nodeName": "SCRIPT",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 4
+        }
+       ],
+       "localName": "head",
+       "nodeId": 4,
+       "nodeName": "HEAD",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 3
+      },
+      {
+       "attributes": [],
+       "backendNodeId": "B10",
+       "childNodeCount": 1,
+       "children": [
+        {
+         "attributes": [],
+         "backendNodeId": "B11",
+         "childNodeCount": 1,
+         "children": [
+          {
+           "backendNodeId": "B12",
+           "localName": "",
+           "nodeId": 12,
+           "nodeName": "#text",
+           "nodeType": 3,
+           "nodeValue": "Text",
+           "parentId": 11
+          }
+         ],
+         "localName": "p",
+         "nodeId": 11,
+         "nodeName": "P",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 10
+        }
+       ],
+       "localName": "body",
+       "nodeId": 10,
+       "nodeName": "BODY",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 3
+      }
+     ],
+     "frameId": "F1",
+     "localName": "html",
+     "nodeId": 3,
+     "nodeName": "HTML",
+     "nodeType": 1,
+     "nodeValue": "",
+     "parentId": 1
+    }
+   ],
+   "compatibilityMode": "NoQuirksMode",
+   "documentURL": "SITE/",
+   "localName": "",
+   "nodeId": 1,
+   "nodeName": "#document",
+   "nodeType": 9,
+   "nodeValue": "",
+   "xmlVersion": ""
+  }
+ }
+}
+=== run new Promise((r) => { const f = document.createElement("iframe"); f.src = O + "/in"; f.onload = r; document.body.append(f) })
+{
+ "method": "DOM.childNodeInserted",
+ "params": {
+  "node": {
+   "attributes": [
+    "src",
+    "OTHER/in"
+   ],
+   "backendNodeId": "B13",
+   "childNodeCount": 0,
+   "localName": "iframe",
+   "nodeId": 13,
+   "nodeName": "IFRAME",
+   "nodeType": 1,
+   "nodeValue": ""
+  },
+  "parentNodeId": 10,
+  "previousNodeId": 11
+ }
+}
+{
+ "method": "DOM.childNodeRemoved",
+ "params": {
+  "nodeId": 13,
+  "parentNodeId": 10
+ }
+}
+{
+ "method": "DOM.childNodeInserted",
+ "params": {
+  "node": {
+   "attributes": [
+    "src",
+    "OTHER/in"
+   ],
+   "backendNodeId": "B13",
+   "childNodeCount": 0,
+   "frameId": "F2",
+   "localName": "iframe",
+   "nodeId": 14,
+   "nodeName": "IFRAME",
+   "nodeType": 1,
+   "nodeValue": ""
+  },
+  "parentNodeId": 10,
+  "previousNodeId": 11
+ }
+}
+=== run new Promise((r) => { const f = document.querySelector("iframe"); f.onload = r; f.src = O + "/next" })
+{
+ "method": "DOM.attributeModified",
+ "params": {
+  "name": "src",
+  "nodeId": 14,
+  "value": "OTHER/next"
+ }
+}
+=== DOM.getDocument {"depth":-1,"pierce":true}
+{
+ "result": {
+  "root": {
+   "backendNodeId": "B1",
+   "baseURL": "SITE/",
+   "childNodeCount": 2,
+   "children": [
+    {
+     "backendNodeId": "B2",
+     "localName": "",
+     "nodeId": 16,
+     "nodeName": "html",
+     "nodeType": 10,
+     "nodeValue": "",
+     "parentId": 15,
+     "publicId": "",
+     "systemId": ""
+    },
+    {
+     "attributes": [],
+     "backendNodeId": "B3",
+     "childNodeCount": 2,
+     "children": [
+      {
+       "attributes": [],
+       "backendNodeId": "B4",
+       "childNodeCount": 3,
+       "children": [
+        {
+         "attributes": [],
+         "backendNodeId": "B5",
+         "childNodeCount": 1,
+         "children": [
+          {
+           "backendNodeId": "B6",
+           "localName": "",
+           "nodeId": 20,
+           "nodeName": "#text",
+           "nodeType": 3,
+           "nodeValue": "Top",
+           "parentId": 19
+          }
+         ],
+         "localName": "title",
+         "nodeId": 19,
+         "nodeName": "TITLE",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 18
+        },
+        {
+         "attributes": [
+          "rel",
+          "icon",
+          "href",
+          "data:,"
+         ],
+         "backendNodeId": "B7",
+         "childNodeCount": 0,
+         "children": [],
+         "localName": "link",
+         "nodeId": 21,
+         "nodeName": "LINK",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 18
+        },
+        {
+         "attributes": [],
+         "backendNodeId": "B8",
+         "childNodeCount": 1,
+         "children": [
+          {
+           "backendNodeId": "B9",
+           "localName": "",
+           "nodeId": 23,
+           "nodeName": "#text",
+           "nodeType": 3,
+           "nodeValue": "var O = location.origin.replace(\"127.0.0.1\", \"localhost\")",
+           "parentId": 22
+          }
+         ],
+         "localName": "script",
+         "nodeId": 22,
+         "nodeName": "SCRIPT",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 18
+        }
+       ],
+       "localName": "head",
+       "nodeId": 18,
+       "nodeName": "HEAD",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 17
+      },
+      {
+       "attributes": [],
+       "backendNodeId": "B10",
+       "childNodeCount": 2,
+       "children": [
+        {
+         "attributes": [],
+         "backendNodeId": "B11",
+         "childNodeCount": 1,
+         "children": [
+          {
+           "backendNodeId": "B12",
+           "localName": "",
+           "nodeId": 26,
+           "nodeName": "#text",
+           "nodeType": 3,
+           "nodeValue": "Text",
+           "parentId": 25
+          }
+         ],
+         "localName": "p",
+         "nodeId": 25,
+         "nodeName": "P",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 24
+        },
+        {
+         "attributes": [
+          "src",
+          "OTHER/next"
+         ],
+         "backendNodeId": "B13",
+         "childNodeCount": 0,
+         "children": [],
+         "frameId": "F2",
+         "localName": "iframe",
+         "nodeId": 27,
+         "nodeName": "IFRAME",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 24
+        }
+       ],
+       "localName": "body",
+       "nodeId": 24,
+       "nodeName": "BODY",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 17
+      }
+     ],
+     "frameId": "F1",
+     "localName": "html",
+     "nodeId": 17,
+     "nodeName": "HTML",
+     "nodeType": 1,
+     "nodeValue": "",
+     "parentId": 15
+    }
+   ],
+   "compatibilityMode": "NoQuirksMode",
+   "documentURL": "SITE/",
+   "localName": "",
+   "nodeId": 15,
+   "nodeName": "#document",
+   "nodeType": 9,
+   "nodeValue": "",
+   "xmlVersion": ""
+  }
+ }
+}

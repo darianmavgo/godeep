@@ -75,6 +75,7 @@ type Styler struct {
 	startHit uint8       // which parts of the element styled last have such rules (startBit)
 	startAt  *dom.Node   // that @starting-style is for now, in the Styler of the document
 	rebuilds int         // how often Styles was made anew
+	snaps    bool        // see Snaps, in the Styler of the document
 	kids     []*dom.Node // of the root, which has no record, as of the last update
 }
 
@@ -1258,6 +1259,9 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 		return s.rules
 	}
 	st := computeStyle(n, parent, take(0, main), "", s.on, root, s.remCache, s.units)
+	if st.SnapType.Axis != "" || st.ScrollFirst {
+		s.top().snaps = true
+	}
 	if before > main {
 		if p := computeStyle(n, st, take(main, before), "before", s.on, root, s.remCache, s.units); p.HasContent && p.Display != "none" {
 			st.Before = p

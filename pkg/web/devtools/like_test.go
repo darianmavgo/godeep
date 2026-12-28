@@ -576,7 +576,7 @@ func (c *chromium) send(method, params string) {
 	}
 }
 
-var answerID = regexp.MustCompile(`^\{"id":(\d+),`)
+var answerID = regexp.MustCompile(`^\{(?:"error":\{[^{}]*\},)?"id":(\d+),`)
 
 func (c *chromium) do(method, params string) (l []string) {
 	c.send(method, params)

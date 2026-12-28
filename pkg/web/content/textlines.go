@@ -7,6 +7,7 @@ import (
 	"unicode/utf16"
 
 	"godeep/pkg/web/dom"
+	"godeep/pkg/web/layout"
 )
 
 // TextLine is a part of a text on one line: where it is in the document, and which UTF-16
@@ -41,7 +42,7 @@ func (p *Page) TextLines(n *dom.Node) (out []TextLine) {
 		was := all
 		units := 0
 		for _, r := range c.Text {
-			if !unicode.IsSpace(r) {
+			if !layout.Unseen(r) {
 				if c == n {
 					at = append(at, units)
 				}

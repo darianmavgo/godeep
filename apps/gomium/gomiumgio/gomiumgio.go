@@ -263,6 +263,8 @@ type Tab struct {
 	tools      *toolsView         // its developer tools, if they are open
 	worker     *content.Inspected // that its tools are for, see inspectWorker
 	inspecting inspecting
+	certs      []*certBox                   // certificates shown over it, the first one now
+	boxed      *certBox                     // this is the page of that one
 	toolsOf    *Tab                         // this is the page of that one's developer tools,
 	toolsIn    *toolsView                   // these
 	parting    []*toolsView                 // closed, and the page may have something of theirs yet
@@ -338,6 +340,9 @@ func newTab(win *Window, seat *content.Window) *Tab {
 func (w *Tab) close() {
 	w.closeTools(false)
 	w.closeDialog(false, "")
+	for len(w.certs) > 0 {
+		w.certs[0].close()
+	}
 	w.clearPasskeyPrompt(true)
 	w.tellGone(false)
 	w.seat.Closed()
@@ -374,6 +379,10 @@ func (w *Tab) title() string {
 }
 
 func (w *Tab) poke() {
+	if w.boxed != nil {
+		w.boxed.over.poke()
+		return
+	}
 	if w.toolsOf != nil {
 		if out := w.toolsIn.out.Load(); out != nil {
 			out.poke()
@@ -428,6 +437,10 @@ func (w *Tab) referral(push bool) (from content.Referral) {
 
 // navigate loads target; push adds it to the history.
 func (w *Tab) navigate(target string, push bool) {
+	if w.boxed != nil {
+		w.boxed.asks(target)
+		return
+	}
 	target = builtInURL(strings.TrimSpace(target))
 	if from, byPage := w.from, w.byPage; target != "" && w.heldBack(func() {
 		w.from, w.byPage = from, byPage
@@ -721,6 +734,7 @@ func (w *Tab) frame(gtx layout.Context) {
 	}
 	w.signInOverlay(gtx)
 	w.passkeyOverlay(gtx)
+	w.certOverlay(gtx)
 	w.dialogOverlay(gtx)
 	if t := w.tools; t != nil && t.out.Load() == nil { // those of the tools are the window's too
 		t.tab.dialogOverlay(gtx)

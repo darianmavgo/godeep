@@ -1,0 +1,1886 @@
+=== DOM.enable {}
+{
+ "result": {}
+}
+=== Overlay.enable {}
+{
+ "result": {}
+}
+=== DOM.getDocument {"depth": -1}
+{
+ "result": {
+  "root": {
+   "backendNodeId": "B1",
+   "baseURL": "SITE/",
+   "childNodeCount": 2,
+   "children": [
+    {
+     "backendNodeId": "B2",
+     "localName": "",
+     "nodeId": 2,
+     "nodeName": "html",
+     "nodeType": 10,
+     "nodeValue": "",
+     "parentId": 1,
+     "publicId": "",
+     "systemId": ""
+    },
+    {
+     "attributes": [],
+     "backendNodeId": "B3",
+     "childNodeCount": 2,
+     "children": [
+      {
+       "attributes": [],
+       "backendNodeId": "B4",
+       "childNodeCount": 1,
+       "children": [
+        {
+         "attributes": [],
+         "backendNodeId": "B5",
+         "childNodeCount": 1,
+         "children": [
+          {
+           "backendNodeId": "B6",
+           "localName": "",
+           "nodeId": 6,
+           "nodeName": "#text",
+           "nodeType": 3,
+           "nodeValue": "body{margin:0;font:64px/64px monospace;width:1100px}",
+           "parentId": 5
+          }
+         ],
+         "localName": "style",
+         "nodeId": 5,
+         "nodeName": "STYLE",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 4
+        }
+       ],
+       "localName": "head",
+       "nodeId": 4,
+       "nodeName": "HEAD",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 3
+      },
+      {
+       "attributes": [],
+       "backendNodeId": "B7",
+       "childNodeCount": 6,
+       "children": [
+        {
+         "attributes": [],
+         "backendNodeId": "B8",
+         "childNodeCount": 1,
+         "children": [
+          {
+           "attributes": [
+            "id",
+            "a"
+           ],
+           "backendNodeId": "B9",
+           "childNodeCount": 3,
+           "children": [
+            {
+             "backendNodeId": "B10",
+             "localName": "",
+             "nodeId": 10,
+             "nodeName": "#text",
+             "nodeType": 3,
+             "nodeValue": "one",
+             "parentId": 9
+            },
+            {
+             "attributes": [],
+             "backendNodeId": "B11",
+             "childNodeCount": 1,
+             "children": [
+              {
+               "backendNodeId": "B12",
+               "localName": "",
+               "nodeId": 12,
+               "nodeName": "#text",
+               "nodeType": 3,
+               "nodeValue": "two",
+               "parentId": 11
+              }
+             ],
+             "localName": "b",
+             "nodeId": 11,
+             "nodeName": "B",
+             "nodeType": 1,
+             "nodeValue": "",
+             "parentId": 9
+            },
+            {
+             "backendNodeId": "B13",
+             "localName": "",
+             "nodeId": 13,
+             "nodeName": "#text",
+             "nodeType": 3,
+             "nodeValue": "three",
+             "parentId": 9
+            }
+           ],
+           "localName": "span",
+           "nodeId": 9,
+           "nodeName": "SPAN",
+           "nodeType": 1,
+           "nodeValue": "",
+           "parentId": 8
+          }
+         ],
+         "localName": "div",
+         "nodeId": 8,
+         "nodeName": "DIV",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 7
+        },
+        {
+         "attributes": [],
+         "backendNodeId": "B14",
+         "childNodeCount": 1,
+         "children": [
+          {
+           "attributes": [
+            "id",
+            "b"
+           ],
+           "backendNodeId": "B15",
+           "childNodeCount": 4,
+           "children": [
+            {
+             "backendNodeId": "B16",
+             "localName": "",
+             "nodeId": 16,
+             "nodeName": "#text",
+             "nodeType": 3,
+             "nodeValue": "one",
+             "parentId": 15
+            },
+            {
+             "attributes": [
+              "style",
+              "background:red"
+             ],
+             "backendNodeId": "B17",
+             "childNodeCount": 1,
+             "children": [
+              {
+               "backendNodeId": "B18",
+               "localName": "",
+               "nodeId": 18,
+               "nodeName": "#text",
+               "nodeType": 3,
+               "nodeValue": "two",
+               "parentId": 17
+              }
+             ],
+             "localName": "b",
+             "nodeId": 17,
+             "nodeName": "B",
+             "nodeType": 1,
+             "nodeValue": "",
+             "parentId": 15
+            },
+            {
+             "attributes": [],
+             "backendNodeId": "B19",
+             "childNodeCount": 0,
+             "children": [],
+             "localName": "br",
+             "nodeId": 19,
+             "nodeName": "BR",
+             "nodeType": 1,
+             "nodeValue": "",
+             "parentId": 15
+            },
+            {
+             "backendNodeId": "B20",
+             "localName": "",
+             "nodeId": 20,
+             "nodeName": "#text",
+             "nodeType": 3,
+             "nodeValue": "three",
+             "parentId": 15
+            }
+           ],
+           "localName": "span",
+           "nodeId": 15,
+           "nodeName": "SPAN",
+           "nodeType": 1,
+           "nodeValue": "",
+           "parentId": 14
+          }
+         ],
+         "localName": "div",
+         "nodeId": 14,
+         "nodeName": "DIV",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 7
+        },
+        {
+         "attributes": [
+          "style",
+          "width:180px"
+         ],
+         "backendNodeId": "B21",
+         "childNodeCount": 1,
+         "children": [
+          {
+           "attributes": [
+            "id",
+            "c"
+           ],
+           "backendNodeId": "B22",
+           "childNodeCount": 3,
+           "children": [
+            {
+             "backendNodeId": "B23",
+             "localName": "",
+             "nodeId": 23,
+             "nodeName": "#text",
+             "nodeType": 3,
+             "nodeValue": "one two ",
+             "parentId": 22
+            },
+            {
+             "attributes": [],
+             "backendNodeId": "B24",
+             "childNodeCount": 1,
+             "children": [
+              {
+               "backendNodeId": "B25",
+               "localName": "",
+               "nodeId": 25,
+               "nodeName": "#text",
+               "nodeType": 3,
+               "nodeValue": "three four",
+               "parentId": 24
+              }
+             ],
+             "localName": "b",
+             "nodeId": 24,
+             "nodeName": "B",
+             "nodeType": 1,
+             "nodeValue": "",
+             "parentId": 22
+            },
+            {
+             "backendNodeId": "B26",
+             "localName": "",
+             "nodeId": 26,
+             "nodeName": "#text",
+             "nodeType": 3,
+             "nodeValue": " five",
+             "parentId": 22
+            }
+           ],
+           "localName": "span",
+           "nodeId": 22,
+           "nodeName": "SPAN",
+           "nodeType": 1,
+           "nodeValue": "",
+           "parentId": 21
+          }
+         ],
+         "localName": "div",
+         "nodeId": 21,
+         "nodeName": "DIV",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 7
+        },
+        {
+         "attributes": [],
+         "backendNodeId": "B27",
+         "childNodeCount": 1,
+         "children": [
+          {
+           "attributes": [
+            "id",
+            "d",
+            "style",
+            "padding:1px"
+           ],
+           "backendNodeId": "B28",
+           "childNodeCount": 2,
+           "children": [
+            {
+             "backendNodeId": "B29",
+             "localName": "",
+             "nodeId": 29,
+             "nodeName": "#text",
+             "nodeType": 3,
+             "nodeValue": "one",
+             "parentId": 28
+            },
+            {
+             "attributes": [],
+             "backendNodeId": "B30",
+             "childNodeCount": 1,
+             "children": [
+              {
+               "backendNodeId": "B31",
+               "localName": "",
+               "nodeId": 31,
+               "nodeName": "#text",
+               "nodeType": 3,
+               "nodeValue": "two",
+               "parentId": 30
+              }
+             ],
+             "localName": "b",
+             "nodeId": 30,
+             "nodeName": "B",
+             "nodeType": 1,
+             "nodeValue": "",
+             "parentId": 28
+            }
+           ],
+           "localName": "span",
+           "nodeId": 28,
+           "nodeName": "SPAN",
+           "nodeType": 1,
+           "nodeValue": "",
+           "parentId": 27
+          }
+         ],
+         "localName": "div",
+         "nodeId": 27,
+         "nodeName": "DIV",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 7
+        },
+        {
+         "attributes": [
+          "style",
+          "transform:translate(9px,3px)"
+         ],
+         "backendNodeId": "B32",
+         "childNodeCount": 1,
+         "children": [
+          {
+           "attributes": [
+            "id",
+            "e"
+           ],
+           "backendNodeId": "B33",
+           "childNodeCount": 2,
+           "children": [
+            {
+             "backendNodeId": "B34",
+             "localName": "",
+             "nodeId": 34,
+             "nodeName": "#text",
+             "nodeType": 3,
+             "nodeValue": "one",
+             "parentId": 33
+            },
+            {
+             "attributes": [],
+             "backendNodeId": "B35",
+             "childNodeCount": 1,
+             "children": [
+              {
+               "backendNodeId": "B36",
+               "localName": "",
+               "nodeId": 36,
+               "nodeName": "#text",
+               "nodeType": 3,
+               "nodeValue": "two",
+               "parentId": 35
+              }
+             ],
+             "localName": "b",
+             "nodeId": 35,
+             "nodeName": "B",
+             "nodeType": 1,
+             "nodeValue": "",
+             "parentId": 33
+            }
+           ],
+           "localName": "span",
+           "nodeId": 33,
+           "nodeName": "SPAN",
+           "nodeType": 1,
+           "nodeValue": "",
+           "parentId": 32
+          }
+         ],
+         "localName": "div",
+         "nodeId": 32,
+         "nodeName": "DIV",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 7
+        },
+        {
+         "attributes": [],
+         "backendNodeId": "B37",
+         "childNodeCount": 1,
+         "children": [
+          {
+           "attributes": [
+            "id",
+            "f"
+           ],
+           "backendNodeId": "B38",
+           "childNodeCount": 2,
+           "children": [
+            {
+             "backendNodeId": "B39",
+             "localName": "",
+             "nodeId": 39,
+             "nodeName": "#text",
+             "nodeType": 3,
+             "nodeValue": "one ",
+             "parentId": 38
+            },
+            {
+             "attributes": [],
+             "backendNodeId": "B40",
+             "childNodeCount": 1,
+             "children": [
+              {
+               "backendNodeId": "B41",
+               "localName": "",
+               "nodeId": 41,
+               "nodeName": "#text",
+               "nodeType": 3,
+               "nodeValue": "two",
+               "parentId": 40
+              }
+             ],
+             "localName": "i",
+             "nodeId": 40,
+             "nodeName": "I",
+             "nodeType": 1,
+             "nodeValue": "",
+             "parentId": 38
+            }
+           ],
+           "localName": "span",
+           "nodeId": 38,
+           "nodeName": "SPAN",
+           "nodeType": 1,
+           "nodeValue": "",
+           "parentId": 37
+          }
+         ],
+         "localName": "div",
+         "nodeId": 37,
+         "nodeName": "DIV",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 7
+        }
+       ],
+       "localName": "body",
+       "nodeId": 7,
+       "nodeName": "BODY",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 3
+      }
+     ],
+     "frameId": "F1",
+     "localName": "html",
+     "nodeId": 3,
+     "nodeName": "HTML",
+     "nodeType": 1,
+     "nodeValue": "",
+     "parentId": 1
+    }
+   ],
+   "compatibilityMode": "NoQuirksMode",
+   "documentURL": "SITE/",
+   "isScrollable": true,
+   "localName": "",
+   "nodeId": 1,
+   "nodeName": "#document",
+   "nodeType": 9,
+   "nodeValue": "",
+   "xmlVersion": ""
+  }
+ }
+}
+=== Runtime.evaluate {"expression": "document.getElementById('a').getBoundingClientRect().toJSON()", "returnByValue": true}
+{
+ "result": {
+  "result": {
+   "type": "object",
+   "value": {
+    "bottom": 69,
+    "height": 75,
+    "left": 0,
+    "right": 387.0625,
+    "top": -6,
+    "width": 387.0625,
+    "x": 0,
+    "y": -6
+   }
+  }
+ }
+}
+=== Runtime.evaluate {"expression": "document.getElementById('b').getBoundingClientRect().toJSON()", "returnByValue": true}
+{
+ "result": {
+  "result": {
+   "type": "object",
+   "value": {
+    "bottom": 197,
+    "height": 139,
+    "left": 0,
+    "right": 211.125,
+    "top": 58,
+    "width": 211.125,
+    "x": 0,
+    "y": 58
+   }
+  }
+ }
+}
+=== Runtime.evaluate {"expression": "document.getElementById('c').getBoundingClientRect().toJSON()", "returnByValue": true}
+{
+ "result": {
+  "result": {
+   "type": "object",
+   "value": {
+    "bottom": 517,
+    "height": 331,
+    "left": 0,
+    "right": 175.9375,
+    "top": 186,
+    "width": 175.9375,
+    "x": 0,
+    "y": 186
+   }
+  }
+ }
+}
+=== Runtime.evaluate {"expression": "document.getElementById('d').getBoundingClientRect().toJSON()", "returnByValue": true}
+{
+ "result": {
+  "result": {
+   "type": "object",
+   "value": {
+    "bottom": 582,
+    "height": 77,
+    "left": 0,
+    "right": 213.125,
+    "top": 505,
+    "width": 213.125,
+    "x": 0,
+    "y": 505
+   }
+  }
+ }
+}
+=== Runtime.evaluate {"expression": "document.getElementById('e').getBoundingClientRect().toJSON()", "returnByValue": true}
+{
+ "result": {
+  "result": {
+   "type": "object",
+   "value": {
+    "bottom": 648,
+    "height": 75,
+    "left": 9,
+    "right": 220.125,
+    "top": 573,
+    "width": 211.125,
+    "x": 9,
+    "y": 573
+   }
+  }
+ }
+}
+=== Runtime.evaluate {"expression": "document.getElementById('f').getBoundingClientRect().toJSON()", "returnByValue": true}
+{
+ "result": {
+  "result": {
+   "type": "object",
+   "value": {
+    "bottom": 709,
+    "height": 75,
+    "left": 0,
+    "right": 246.3125,
+    "top": 634,
+    "width": 246.3125,
+    "x": 0,
+    "y": 634
+   }
+  }
+ }
+}
+=== DOM.getContentQuads {"nodeId": 7}
+{
+ "result": {
+  "quads": [
+   [
+    0,
+    0,
+    1100,
+    0,
+    1100,
+    704,
+    0,
+    704
+   ]
+  ]
+ }
+}
+=== DOM.getContentQuads {"nodeId": 8}
+{
+ "result": {
+  "quads": [
+   [
+    0,
+    0,
+    1100,
+    0,
+    1100,
+    64,
+    0,
+    64
+   ]
+  ]
+ }
+}
+=== DOM.getContentQuads {"nodeId": 9}
+{
+ "result": {
+  "quads": [
+   [
+    0,
+    -6,
+    105.5625,
+    -6,
+    105.5625,
+    69,
+    0,
+    69
+   ],
+   [
+    105.5625,
+    -6,
+    211.125,
+    -6,
+    211.125,
+    69,
+    105.5625,
+    69
+   ],
+   [
+    211.125,
+    -6,
+    387.0625,
+    -6,
+    387.0625,
+    69,
+    211.125,
+    69
+   ]
+  ]
+ }
+}
+=== DOM.getContentQuads {"nodeId": 10}
+{
+ "result": {
+  "quads": [
+   [
+    0,
+    -6,
+    105.5625,
+    -6,
+    105.5625,
+    69,
+    0,
+    69
+   ]
+  ]
+ }
+}
+=== DOM.getContentQuads {"nodeId": 11}
+{
+ "result": {
+  "quads": [
+   [
+    105.5625,
+    -6,
+    211.125,
+    -6,
+    211.125,
+    69,
+    105.5625,
+    69
+   ]
+  ]
+ }
+}
+=== DOM.getContentQuads {"nodeId": 12}
+{
+ "result": {
+  "quads": [
+   [
+    105.5625,
+    -6,
+    211.125,
+    -6,
+    211.125,
+    69,
+    105.5625,
+    69
+   ]
+  ]
+ }
+}
+=== DOM.getContentQuads {"nodeId": 13}
+{
+ "result": {
+  "quads": [
+   [
+    211.125,
+    -6,
+    387.0625,
+    -6,
+    387.0625,
+    69,
+    211.125,
+    69
+   ]
+  ]
+ }
+}
+=== DOM.getContentQuads {"nodeId": 14}
+{
+ "result": {
+  "quads": [
+   [
+    0,
+    64,
+    1100,
+    64,
+    1100,
+    192,
+    0,
+    192
+   ]
+  ]
+ }
+}
+=== DOM.getContentQuads {"nodeId": 15}
+{
+ "result": {
+  "quads": [
+   [
+    0,
+    58,
+    105.5625,
+    58,
+    105.5625,
+    133,
+    0,
+    133
+   ],
+   [
+    105.5625,
+    58,
+    211.125,
+    58,
+    211.125,
+    133,
+    105.5625,
+    133
+   ],
+   [
+    211.125,
+    58,
+    211.125,
+    58,
+    211.125,
+    133,
+    211.125,
+    133
+   ],
+   [
+    0,
+    122,
+    175.9375,
+    122,
+    175.9375,
+    197,
+    0,
+    197
+   ]
+  ]
+ }
+}
+=== DOM.getContentQuads {"nodeId": 16}
+{
+ "result": {
+  "quads": [
+   [
+    0,
+    58,
+    105.5625,
+    58,
+    105.5625,
+    133,
+    0,
+    133
+   ]
+  ]
+ }
+}
+=== DOM.getContentQuads {"nodeId": 17}
+{
+ "result": {
+  "quads": [
+   [
+    105.5625,
+    58,
+    211.125,
+    58,
+    211.125,
+    133,
+    105.5625,
+    133
+   ]
+  ]
+ }
+}
+=== DOM.getContentQuads {"nodeId": 18}
+{
+ "result": {
+  "quads": [
+   [
+    105.5625,
+    58,
+    211.125,
+    58,
+    211.125,
+    133,
+    105.5625,
+    133
+   ]
+  ]
+ }
+}
+=== DOM.getContentQuads {"nodeId": 19}
+{
+ "result": {
+  "quads": [
+   [
+    211.125,
+    58,
+    211.125,
+    58,
+    211.125,
+    133,
+    211.125,
+    133
+   ]
+  ]
+ }
+}
+=== DOM.getContentQuads {"nodeId": 20}
+{
+ "result": {
+  "quads": [
+   [
+    0,
+    122,
+    175.9375,
+    122,
+    175.9375,
+    197,
+    0,
+    197
+   ]
+  ]
+ }
+}
+=== DOM.getContentQuads {"nodeId": 21}
+{
+ "result": {
+  "quads": [
+   [
+    0,
+    192,
+    180,
+    192,
+    180,
+    512,
+    0,
+    512
+   ]
+  ]
+ }
+}
+=== DOM.getContentQuads {"nodeId": 22}
+{
+ "result": {
+  "quads": [
+   [
+    0,
+    186,
+    105.5625,
+    186,
+    105.5625,
+    261,
+    0,
+    261
+   ],
+   [
+    0,
+    250,
+    105.5625,
+    250,
+    105.5625,
+    325,
+    0,
+    325
+   ],
+   [
+    0,
+    314,
+    175.9375,
+    314,
+    175.9375,
+    389,
+    0,
+    389
+   ],
+   [
+    0,
+    378,
+    140.75,
+    378,
+    140.75,
+    453,
+    0,
+    453
+   ],
+   [
+    0,
+    442,
+    140.75,
+    442,
+    140.75,
+    517,
+    0,
+    517
+   ]
+  ]
+ }
+}
+=== DOM.getContentQuads {"nodeId": 23}
+{
+ "result": {
+  "quads": [
+   [
+    0,
+    186,
+    105.5625,
+    186,
+    105.5625,
+    261,
+    0,
+    261
+   ],
+   [
+    0,
+    250,
+    105.5625,
+    250,
+    105.5625,
+    325,
+    0,
+    325
+   ]
+  ]
+ }
+}
+=== DOM.getContentQuads {"nodeId": 24}
+{
+ "result": {
+  "quads": [
+   [
+    0,
+    314,
+    175.9375,
+    314,
+    175.9375,
+    389,
+    0,
+    389
+   ],
+   [
+    0,
+    378,
+    140.75,
+    378,
+    140.75,
+    453,
+    0,
+    453
+   ]
+  ]
+ }
+}
+=== DOM.getContentQuads {"nodeId": 25}
+{
+ "result": {
+  "quads": [
+   [
+    0,
+    314,
+    175.9375,
+    314,
+    175.9375,
+    389,
+    0,
+    389
+   ],
+   [
+    0,
+    378,
+    140.75,
+    378,
+    140.75,
+    453,
+    0,
+    453
+   ]
+  ]
+ }
+}
+=== DOM.getContentQuads {"nodeId": 26}
+{
+ "result": {
+  "quads": [
+   [
+    0,
+    442,
+    140.75,
+    442,
+    140.75,
+    517,
+    0,
+    517
+   ]
+  ]
+ }
+}
+=== DOM.getContentQuads {"nodeId": 27}
+{
+ "result": {
+  "quads": [
+   [
+    0,
+    512,
+    1100,
+    512,
+    1100,
+    576,
+    0,
+    576
+   ]
+  ]
+ }
+}
+=== DOM.getContentQuads {"nodeId": 28}
+{
+ "result": {
+  "quads": [
+   [
+    1,
+    506,
+    106.5625,
+    506,
+    106.5625,
+    581,
+    1,
+    581
+   ],
+   [
+    106.5625,
+    506,
+    212.125,
+    506,
+    212.125,
+    581,
+    106.5625,
+    581
+   ]
+  ]
+ }
+}
+=== DOM.getContentQuads {"nodeId": 29}
+{
+ "result": {
+  "quads": [
+   [
+    1,
+    506,
+    106.5625,
+    506,
+    106.5625,
+    581,
+    1,
+    581
+   ]
+  ]
+ }
+}
+=== DOM.getBoxModel {"nodeId": 15}
+{
+ "result": {
+  "model": {
+   "border": [
+    0,
+    58,
+    211.125,
+    58,
+    211.125,
+    197,
+    0,
+    197
+   ],
+   "content": [
+    0,
+    58,
+    211.125,
+    58,
+    211.125,
+    197,
+    0,
+    197
+   ],
+   "height": 139,
+   "margin": [
+    0,
+    58,
+    211.125,
+    58,
+    211.125,
+    197,
+    0,
+    197
+   ],
+   "padding": [
+    0,
+    58,
+    211.125,
+    58,
+    211.125,
+    197,
+    0,
+    197
+   ],
+   "width": 211
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId": 15}
+{
+ "result": {
+  "highlight": {
+   "colorFormat": "hex",
+   "elementInfo": {
+    "accessibleName": "",
+    "accessibleRole": "generic",
+    "idValue": "b",
+    "isKeyboardFocusable": false,
+    "layoutObjectName": "LayoutInline",
+    "nodeHeight": "139",
+    "nodeWidth": "211.125",
+    "showAccessibilityInfo": true,
+    "tagName": "span"
+   },
+   "paths": [
+    {
+     "fillColor": "rgba(255, 0, 0, 0)",
+     "name": "content",
+     "outlineColor": "rgba(128, 0, 0, 0)",
+     "path": [
+      "M",
+      0,
+      58,
+      "L",
+      211.125,
+      58,
+      "L",
+      211.125,
+      197,
+      "L",
+      0,
+      197,
+      "Z"
+     ]
+    },
+    {
+     "fillColor": "rgba(0, 255, 0, 0)",
+     "name": "padding",
+     "path": [
+      "M",
+      0,
+      58,
+      "L",
+      211.125,
+      58,
+      "L",
+      211.125,
+      197,
+      "L",
+      0,
+      197,
+      "Z"
+     ]
+    },
+    {
+     "fillColor": "rgba(0, 0, 255, 0)",
+     "name": "border",
+     "path": [
+      "M",
+      0,
+      58,
+      "L",
+      211.125,
+      58,
+      "L",
+      211.125,
+      197,
+      "L",
+      0,
+      197,
+      "Z"
+     ]
+    },
+    {
+     "fillColor": "rgba(255, 255, 255, 0)",
+     "name": "margin",
+     "path": [
+      "M",
+      0,
+      58,
+      "L",
+      211.125,
+      58,
+      "L",
+      211.125,
+      197,
+      "L",
+      0,
+      197,
+      "Z"
+     ]
+    }
+   ],
+   "showAccessibilityInfo": true,
+   "showExtensionLines": true,
+   "showRulers": true
+  }
+ }
+}
+=== DOM.getBoxModel {"nodeId": 22}
+{
+ "result": {
+  "model": {
+   "border": [
+    0,
+    186,
+    175.9375,
+    186,
+    175.9375,
+    517,
+    0,
+    517
+   ],
+   "content": [
+    0,
+    186,
+    175.9375,
+    186,
+    175.9375,
+    517,
+    0,
+    517
+   ],
+   "height": 331,
+   "margin": [
+    0,
+    186,
+    175.9375,
+    186,
+    175.9375,
+    517,
+    0,
+    517
+   ],
+   "padding": [
+    0,
+    186,
+    175.9375,
+    186,
+    175.9375,
+    517,
+    0,
+    517
+   ],
+   "width": 176
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId": 22}
+{
+ "result": {
+  "highlight": {
+   "colorFormat": "hex",
+   "elementInfo": {
+    "accessibleName": "",
+    "accessibleRole": "generic",
+    "idValue": "c",
+    "isKeyboardFocusable": false,
+    "layoutObjectName": "LayoutInline",
+    "nodeHeight": "331",
+    "nodeWidth": "175.938",
+    "showAccessibilityInfo": true,
+    "tagName": "span"
+   },
+   "paths": [
+    {
+     "fillColor": "rgba(255, 0, 0, 0)",
+     "name": "content",
+     "outlineColor": "rgba(128, 0, 0, 0)",
+     "path": [
+      "M",
+      0,
+      186,
+      "L",
+      175.9375,
+      186,
+      "L",
+      175.9375,
+      517,
+      "L",
+      0,
+      517,
+      "Z"
+     ]
+    },
+    {
+     "fillColor": "rgba(0, 255, 0, 0)",
+     "name": "padding",
+     "path": [
+      "M",
+      0,
+      186,
+      "L",
+      175.9375,
+      186,
+      "L",
+      175.9375,
+      517,
+      "L",
+      0,
+      517,
+      "Z"
+     ]
+    },
+    {
+     "fillColor": "rgba(0, 0, 255, 0)",
+     "name": "border",
+     "path": [
+      "M",
+      0,
+      186,
+      "L",
+      175.9375,
+      186,
+      "L",
+      175.9375,
+      517,
+      "L",
+      0,
+      517,
+      "Z"
+     ]
+    },
+    {
+     "fillColor": "rgba(255, 255, 255, 0)",
+     "name": "margin",
+     "path": [
+      "M",
+      0,
+      186,
+      "L",
+      175.9375,
+      186,
+      "L",
+      175.9375,
+      517,
+      "L",
+      0,
+      517,
+      "Z"
+     ]
+    }
+   ],
+   "showAccessibilityInfo": true,
+   "showExtensionLines": true,
+   "showRulers": true
+  }
+ }
+}
+=== DOM.getBoxModel {"nodeId": 24}
+{
+ "result": {
+  "model": {
+   "border": [
+    0,
+    314,
+    175.9375,
+    314,
+    175.9375,
+    453,
+    0,
+    453
+   ],
+   "content": [
+    0,
+    314,
+    175.9375,
+    314,
+    175.9375,
+    453,
+    0,
+    453
+   ],
+   "height": 139,
+   "margin": [
+    0,
+    314,
+    175.9375,
+    314,
+    175.9375,
+    453,
+    0,
+    453
+   ],
+   "padding": [
+    0,
+    314,
+    175.9375,
+    314,
+    175.9375,
+    453,
+    0,
+    453
+   ],
+   "width": 176
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId": 24}
+{
+ "result": {
+  "highlight": {
+   "colorFormat": "hex",
+   "elementInfo": {
+    "accessibleName": "",
+    "accessibleRole": "generic",
+    "idValue": "",
+    "isKeyboardFocusable": false,
+    "layoutObjectName": "LayoutInline",
+    "nodeHeight": "139",
+    "nodeWidth": "175.938",
+    "showAccessibilityInfo": true,
+    "tagName": "b"
+   },
+   "paths": [
+    {
+     "fillColor": "rgba(255, 0, 0, 0)",
+     "name": "content",
+     "outlineColor": "rgba(128, 0, 0, 0)",
+     "path": [
+      "M",
+      0,
+      314,
+      "L",
+      175.9375,
+      314,
+      "L",
+      175.9375,
+      453,
+      "L",
+      0,
+      453,
+      "Z"
+     ]
+    },
+    {
+     "fillColor": "rgba(0, 255, 0, 0)",
+     "name": "padding",
+     "path": [
+      "M",
+      0,
+      314,
+      "L",
+      175.9375,
+      314,
+      "L",
+      175.9375,
+      453,
+      "L",
+      0,
+      453,
+      "Z"
+     ]
+    },
+    {
+     "fillColor": "rgba(0, 0, 255, 0)",
+     "name": "border",
+     "path": [
+      "M",
+      0,
+      314,
+      "L",
+      175.9375,
+      314,
+      "L",
+      175.9375,
+      453,
+      "L",
+      0,
+      453,
+      "Z"
+     ]
+    },
+    {
+     "fillColor": "rgba(255, 255, 255, 0)",
+     "name": "margin",
+     "path": [
+      "M",
+      0,
+      314,
+      "L",
+      175.9375,
+      314,
+      "L",
+      175.9375,
+      453,
+      "L",
+      0,
+      453,
+      "Z"
+     ]
+    }
+   ],
+   "showAccessibilityInfo": true,
+   "showExtensionLines": true,
+   "showRulers": true
+  }
+ }
+}
+=== DOM.getBoxModel {"nodeId": 25}
+{
+ "result": {
+  "model": {
+   "border": [
+    0,
+    314,
+    175.9375,
+    314,
+    175.9375,
+    453,
+    0,
+    453
+   ],
+   "content": [
+    0,
+    314,
+    175.9375,
+    314,
+    175.9375,
+    453,
+    0,
+    453
+   ],
+   "height": 139,
+   "margin": [
+    0,
+    314,
+    175.9375,
+    314,
+    175.9375,
+    453,
+    0,
+    453
+   ],
+   "padding": [
+    0,
+    314,
+    175.9375,
+    314,
+    175.9375,
+    453,
+    0,
+    453
+   ],
+   "width": 176
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId": 25}
+{
+ "result": {
+  "highlight": {
+   "colorFormat": "hex",
+   "elementInfo": {
+    "nodeHeight": "139",
+    "nodeWidth": "175.9375",
+    "showAccessibilityInfo": true,
+    "tagName": "#text"
+   },
+   "paths": [
+    {
+     "fillColor": "rgba(255, 0, 0, 0)",
+     "name": "content",
+     "outlineColor": "rgba(128, 0, 0, 0)",
+     "path": [
+      "M",
+      0,
+      314,
+      "L",
+      175.9375,
+      314,
+      "L",
+      175.9375,
+      453,
+      "L",
+      0,
+      453,
+      "Z"
+     ]
+    },
+    {
+     "fillColor": "rgba(0, 255, 0, 0)",
+     "name": "padding",
+     "path": [
+      "M",
+      0,
+      314,
+      "L",
+      175.9375,
+      314,
+      "L",
+      175.9375,
+      453,
+      "L",
+      0,
+      453,
+      "Z"
+     ]
+    },
+    {
+     "fillColor": "rgba(0, 0, 255, 0)",
+     "name": "border",
+     "path": [
+      "M",
+      0,
+      314,
+      "L",
+      175.9375,
+      314,
+      "L",
+      175.9375,
+      453,
+      "L",
+      0,
+      453,
+      "Z"
+     ]
+    },
+    {
+     "fillColor": "rgba(255, 255, 255, 0)",
+     "name": "margin",
+     "path": [
+      "M",
+      0,
+      314,
+      "L",
+      175.9375,
+      314,
+      "L",
+      175.9375,
+      453,
+      "L",
+      0,
+      453,
+      "Z"
+     ]
+    }
+   ],
+   "showAccessibilityInfo": true,
+   "showExtensionLines": true,
+   "showRulers": true
+  }
+ }
+}
+=== DOM.getBoxModel {"nodeId": 28}
+{
+ "result": {
+  "model": {
+   "border": [
+    0,
+    505,
+    213.125,
+    505,
+    213.125,
+    582,
+    0,
+    582
+   ],
+   "content": [
+    1,
+    506,
+    212.125,
+    506,
+    212.125,
+    581,
+    1,
+    581
+   ],
+   "height": 77,
+   "margin": [
+    0,
+    505,
+    213.125,
+    505,
+    213.125,
+    582,
+    0,
+    582
+   ],
+   "padding": [
+    0,
+    505,
+    213.125,
+    505,
+    213.125,
+    582,
+    0,
+    582
+   ],
+   "width": 213
+  }
+ }
+}
+=== Overlay.getHighlightObjectForTest {"nodeId": 28}
+{
+ "result": {
+  "highlight": {
+   "colorFormat": "hex",
+   "elementInfo": {
+    "accessibleName": "",
+    "accessibleRole": "generic",
+    "idValue": "d",
+    "isKeyboardFocusable": false,
+    "layoutObjectName": "LayoutInline",
+    "nodeHeight": "77",
+    "nodeWidth": "213.125",
+    "showAccessibilityInfo": true,
+    "tagName": "span"
+   },
+   "paths": [
+    {
+     "fillColor": "rgba(255, 0, 0, 0)",
+     "name": "content",
+     "outlineColor": "rgba(128, 0, 0, 0)",
+     "path": [
+      "M",
+      1,
+      506,
+      "L",
+      212.125,
+      506,
+      "L",
+      212.125,
+      581,
+      "L",
+      1,
+      581,
+      "Z"
+     ]
+    },
+    {
+     "fillColor": "rgba(0, 255, 0, 0)",
+     "name": "padding",
+     "path": [
+      "M",
+      0,
+      505,
+      "L",
+      213.125,
+      505,
+      "L",
+      213.125,
+      582,
+      "L",
+      0,
+      582,
+      "Z"
+     ]
+    },
+    {
+     "fillColor": "rgba(0, 0, 255, 0)",
+     "name": "border",
+     "path": [
+      "M",
+      0,
+      505,
+      "L",
+      213.125,
+      505,
+      "L",
+      213.125,
+      582,
+      "L",
+      0,
+      582,
+      "Z"
+     ]
+    },
+    {
+     "fillColor": "rgba(255, 255, 255, 0)",
+     "name": "margin",
+     "path": [
+      "M",
+      0,
+      505,
+      "L",
+      213.125,
+      505,
+      "L",
+      213.125,
+      582,
+      "L",
+      0,
+      582,
+      "Z"
+     ]
+    }
+   ],
+   "showAccessibilityInfo": true,
+   "showExtensionLines": true,
+   "showRulers": true
+  }
+ }
+}
