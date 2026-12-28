@@ -49,7 +49,8 @@ func TestNavigateArrives(t *testing.T) {
 			for len(c.got) > 0 {
 				m := <-c.got
 				answered = answered || strings.Contains(m, `"id":9000`)
-				if !answered && (strings.Contains(m, "Page.frameNavigated") || strings.Contains(m, "Page.lifecycleEvent")) {
+				idle := strings.Contains(m, `"name":"network`) // half a second after the page before has loaded
+				if !answered && !idle && (strings.Contains(m, "Page.frameNavigated") || strings.Contains(m, "Page.lifecycleEvent")) {
 					t.Errorf("%s: before the answer: %s", to, m)
 				}
 				over = over || answered && strings.Contains(m, "Page.loadEventFired")

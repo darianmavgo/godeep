@@ -1,0 +1,138 @@
+=== http://a.test
+got /far http://a.test/
+got /frame http://a.test/
+got /frame http://a.test/
+got /moved http://a.test/
+got /pic http://a.test/
+got /redirect http://a.test/
+got /redirect http://a.test/
+got /same http://a.test/
+said SITE/frame Referer: http://a.test/
+said SITE/frame Referer: http://a.test/
+said SITE/pic Referer: http://a.test
+said SITE/redirect?/frame Referer: http://a.test/
+said SITE/redirect?FAR/moved Referer: http://a.test
+said SITE/same Referer: http://a.test
+said FAR/far Referer: http://a.test
+said FAR/moved Referer: http://a.test
+sent http://a.test/
+sent http://a.test/
+sent http://a.test/
+sent http://a.test/
+sent http://a.test/
+sent http://a.test/
+sent http://a.test/
+sent http://a.test/
+sent http://a.test/
+=== HTTP://A.test:80/x y?q#part
+got /far http://a.test/x%20y?q
+got /moved http://a.test/x%20y?q
+got /pic http://a.test/x%20y?q
+got /redirect http://a.test/x%20y?q
+got /same http://a.test/x%20y?q
+said SITE/pic Referer: HTTP://A.test:80/x y?q#part
+said SITE/redirect?FAR/moved Referer: HTTP://A.test:80/x y?q#part
+said SITE/same Referer: HTTP://A.test:80/x y?q#part
+said FAR/far Referer: HTTP://A.test:80/x y?q#part
+said FAR/moved Referer: HTTP://A.test:80/x y?q#part
+sent http://a.test/x%20y?q
+sent http://a.test/x%20y?q
+sent http://a.test/x%20y?q
+sent http://a.test/x%20y?q
+sent http://a.test/x%20y?q
+sent http://a.test/x%20y?q
+=== http://me:word@a.test/p
+got /far http://a.test/p
+got /moved http://a.test/p
+got /pic http://a.test/p
+got /redirect http://a.test/p
+got /same http://a.test/p
+said SITE/pic Referer: http://me:word@a.test/p
+said SITE/redirect?FAR/moved Referer: http://me:word@a.test/p
+said SITE/same Referer: http://me:word@a.test/p
+said FAR/far Referer: http://me:word@a.test/p
+said FAR/moved Referer: http://me:word@a.test/p
+sent http://a.test/p
+sent http://a.test/p
+sent http://a.test/p
+sent http://a.test/p
+sent http://a.test/p
+sent http://a.test/p
+=== not one
+got /far 
+got /frame SITE/
+got /frame SITE/
+got /moved 
+got /pic 
+got /redirect 
+got /redirect SITE/
+got /same 
+said SITE/frame Referer: SITE/
+said SITE/frame Referer: SITE/
+said SITE/pic Referer: not one
+said SITE/redirect?/frame Referer: SITE/
+said SITE/redirect?FAR/moved Referer: not one
+said SITE/same Referer: not one
+said FAR/far Referer: not one
+said FAR/moved Referer: not one
+sent 
+sent 
+sent 
+sent 
+sent 
+sent 
+sent SITE/
+sent SITE/
+sent SITE/
+=== /path
+got /far 
+got /frame SITE/
+got /frame SITE/
+got /moved 
+got /pic 
+got /redirect 
+got /redirect SITE/
+got /same 
+said SITE/frame Referer: SITE/
+said SITE/frame Referer: SITE/
+said SITE/pic Referer: /path
+said SITE/redirect?/frame Referer: SITE/
+said SITE/redirect?FAR/moved Referer: /path
+said SITE/same Referer: /path
+said FAR/far Referer: /path
+said FAR/moved Referer: /path
+sent 
+sent 
+sent 
+sent 
+sent 
+sent 
+sent SITE/
+sent SITE/
+sent SITE/
+=== 
+got /far 
+got /frame SITE/
+got /frame SITE/
+got /moved 
+got /pic 
+got /redirect 
+got /redirect SITE/
+got /same 
+said SITE/frame Referer: SITE/
+said SITE/frame Referer: SITE/
+said SITE/pic Referer: 
+said SITE/redirect?/frame Referer: SITE/
+said SITE/redirect?FAR/moved Referer: 
+said SITE/same Referer: 
+said FAR/far Referer: 
+said FAR/moved Referer: 
+sent 
+sent 
+sent 
+sent 
+sent 
+sent 
+sent SITE/
+sent SITE/
+sent SITE/

@@ -34,7 +34,6 @@ type tab struct {
 	queue   []func(*content.Page)
 	shown   func()
 	watch   fetch.Watch
-	watched bool // the client asked for it
 	ctx     context.Context
 	idle    func()              // while a script has stopped
 	early   func(*content.Page) // before the first script of a page
@@ -42,6 +41,8 @@ type tab struct {
 	device  *content.Emulation
 	icons   *content.Icons
 	window  *content.Window
+	visit   string // content.Options.Visit and Cache, for Reload
+	cache   string
 }
 
 func (t *tab) Idle() {
@@ -60,15 +61,23 @@ func (t *tab) Do(fn func(*content.Page)) {
 }
 
 func (t *tab) Watch() *fetch.Watch {
-	t.watched = true
 	return &t.watch
 }
 
-func (t *tab) Reload(bool) { t.Navigate(t.page.URL) }
+func (t *tab) Reload(anew bool) {
+	t.visit, t.cache = "reload", "no-cache"
+	if anew {
+		t.cache = "reload"
+	}
+	t.Navigate(t.page.URL)
+	t.visit, t.cache = "", ""
+}
 
-func (t *tab) Navigate(address string) {
+func (t *tab) Navigate(address string) { t.NavigateFrom(address, "") }
+
+func (t *tab) NavigateFrom(address, referrer string) {
 	was := t.page
-	opt := content.Options{ViewportWidth: 800, ViewportHeight: 600, Fetcher: t.fetcher, Broadcast: t.bus, Store: t.store, WallClock: true, Emulation: t.device, Icons: t.icons, Window: t.window}
+	opt := content.Options{ViewportWidth: 800, ViewportHeight: 600, Fetcher: t.fetcher, Broadcast: t.bus, Store: t.store, WallClock: true, Emulation: t.device, Icons: t.icons, Window: t.window, Referrer: referrer, Visit: t.visit, Cache: t.cache}
 	if t.early != nil {
 		opt.Begins = func(p *content.Page) func(bool) { t.early(p); return nil }
 	}

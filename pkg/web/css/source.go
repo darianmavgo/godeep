@@ -165,10 +165,20 @@ func (r *SourceRule) settle(in Rule, p *parents) {
 		for i, at := range r.Selectors {
 			text := strings.TrimSpace(stripComments(at.Of(r.Sheet.Text)))
 			var of *parents
-			if p == nil {
-				of = topParents(text)
-			} else {
-				of = p.in(text)
+			read := func(text string) *parents {
+				if p == nil {
+					return topParents(text)
+				}
+				return p.in(text)
+			}
+			if of = read(text); len(of.sels) == 0 {
+				if host, name := insideControl(text); name != "" {
+					of = read(host)
+					for i := range of.sels {
+						of.sels[i].PseudoElem = name
+						of.spec[i] = of.sels[i].Spec()
+					}
+				}
 			}
 			r.take(in, of, i)
 			for range of.sels {
@@ -463,6 +473,9 @@ func (r *sourceReader) selectors(k *SourceRule) bool {
 		if text == "" || !knownPseudos(text) {
 			return false
 		}
+		if host, name := insideControl(text); name != "" {
+			text = host
+		}
 		if nested {
 			p := scopeParents()
 			if len(p.in(text).sels) == 0 {
@@ -704,4 +717,22 @@ func (s *Source) For(scope *dom.Node) *Source {
 	c := *s
 	c.Scope = scope
 	return &c
+}
+
+// insideControl splits a selector for something in one of the browser's own controls, as
+// input::-webkit-datetime-edit. Pages are styled without these, as layout draws a control
+// as a whole, but the tools show what is in it and the rules for that.
+func insideControl(sel string) (host, name string) {
+	at := strings.LastIndex(sel, "::")
+	if at < 0 {
+		return "", ""
+	}
+	name = strings.ToLower(sel[at+2:])
+	if name != "details-content" && !strings.HasPrefix(name, "-webkit-") || strings.ContainsAny(name, " :()[],>+~") {
+		return "", ""
+	}
+	if host = sel[:at]; host == "" || strings.ContainsAny(host[len(host)-1:], " >+~") {
+		host += "*"
+	}
+	return host, name
 }

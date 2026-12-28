@@ -207,11 +207,25 @@ func (t *toolsView) Navigate(address string) {
 	t.tell(func(layout.Context) { t.of.navigate(address, true) })
 }
 
+// NavigateFrom is devtools.Referred's.
+func (t *toolsView) NavigateFrom(address, referrer string) {
+	t.tell(func(layout.Context) { t.of.navigateFrom(content.Referral{Referrer: referrer}, address, true) })
+}
+
 func (t *toolsView) Reload(anew bool) {
 	t.tell(func(layout.Context) {
 		t.of.anew = anew
 		t.of.reload()
 		t.of.anew = false
+	})
+}
+
+// StopLoading is devtools.Stopper's.
+func (t *toolsView) StopLoading() {
+	t.tell(func(layout.Context) {
+		if t.of.loading {
+			t.of.stopLoad()
+		}
 	})
 }
 
@@ -224,12 +238,15 @@ func (t *toolsView) Close() {
 func (t *toolsView) ID() string { return t.of.seat.ID() }
 
 // Front is devtools.Fronter's.
-func (t *toolsView) Front() { t.toFront(false) }
+func (t *toolsView) Front() { t.toFront(false, nil) }
 
 // Focus is devtools.Focuser's.
-func (t *toolsView) Focus() { t.toFront(true) }
+func (t *toolsView) Focus() { t.toFront(true, nil) }
 
-func (t *toolsView) toFront(focus bool) {
+// FocusThen is devtools.ShownFocuser's.
+func (t *toolsView) FocusThen(done func()) { t.toFront(true, done) }
+
+func (t *toolsView) toFront(focus bool, done func()) {
 	t.tell(func(gtx layout.Context) {
 		w := t.of.win
 		w.selectTab(slices.Index(w.tabs, t.of))
@@ -238,6 +255,16 @@ func (t *toolsView) toFront(focus bool) {
 		}
 		if focus {
 			gtx.Execute(key.FocusCmd{Tag: &t.of.web.viewTag})
+		}
+		if done != nil {
+			seen := !w.minimized && w.tab() == t.of
+			t.of.behind.Store(!seen)
+			t.Do(func(p *content.Page) {
+				if p != nil && seen {
+					p.SetHidden(false)
+				}
+				done()
+			})
 		}
 	})
 }
@@ -540,19 +567,30 @@ func (w *Tab) serveTools(gtx layout.Context) {
 		w.closeTools(true)
 		return
 	}
-	if t.front != nil && w.err != t.failed {
-		t.failed = w.err
-		if _, bad := lost(w.err); bad {
-			t.front.Session.Crashed()
+	t.tellCrash()
+	t.serve()
+}
+
+// tellCrash tells the sessions with the tab once that its page has crashed.
+func (t *toolsView) tellCrash() {
+	if t.of.err == t.failed {
+		return
+	}
+	t.failed = t.of.err
+	if _, bad := lost(t.failed); bad {
+		for _, s := range t.sessions() {
+			s.Crashed()
 		}
 	}
-	t.serve()
 }
 
 // serve is what a frame does for the sessions with the tab.
 func (t *toolsView) serve() {
 	if t.of.worker != nil { // their session is with that
 		return
+	}
+	if t == t.of.guests {
+		t.tellCrash()
 	}
 	if t.front != nil || t == t.of.guests {
 		t.follows(t.of.web.shown())

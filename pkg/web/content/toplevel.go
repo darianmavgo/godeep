@@ -39,6 +39,9 @@ func (p *Page) clientURL() *url.URL {
 	if from, err := url.Parse(p.origin); err == nil && from.Host != "" { // of the page that made p
 		return from
 	}
+	if p.maker == nil && p.first && p.holder == nil && emptyPage(p.URL) {
+		return fetch.Browser
+	}
 	return p.maker
 }
 

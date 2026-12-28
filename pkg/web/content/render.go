@@ -137,6 +137,7 @@ type Options struct {
 	around              []string                         // their addresses
 	ancestors           []string                         // their origins, the nearest first
 	maker               *url.URL                         // see clientURL
+	ByBrowser           bool                             // no page has led to this one or opened its window
 	place               *tabWindow                       // that the page is in, nil for one of its own
 	onConsole           func(level, text, source string) // is told of each line of the console
 	onNote              func(ConsoleEntry)               // is told of each of the browser's own
@@ -324,6 +325,7 @@ type Page struct {
 	devtoolsMu          sync.Mutex
 	fetchMu             sync.Mutex
 	fetchCancels        map[int]context.CancelFunc
+	lastTurn            *fetch.Order           // of the last request of a script, if the tools listen
 	readings            map[int]*fetch.Reading // answers that the page hasn't read to the end, for the developer tools
 	squeezers           map[int]*squeezer      // the compression streams that are open, by number
 	squeezed            int                    // the last of the numbers
@@ -612,6 +614,7 @@ type Page struct {
 	around                                []string
 	ancestors                             []string // the origins of the pages around it, the nearest first
 	maker                                 *url.URL // where the page around it came from
+	first                                 bool     // see Options.ByBrowser; the first page of its window
 	place                                 *tabWindow
 	onConsole                             func(level, text, source string) // is told of each line of the console
 	onNote                                func(ConsoleEntry)               // is told of each of the browser's own
@@ -776,7 +779,11 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 				Visit:           opt.Visit,
 			})
 		} else {
-			res, err = f.Do(ask, fetch.Request{Method: http.MethodGet, URL: abs, Cache: opt.Cache, Visit: opt.Visit})
+			first := fetch.Request{Method: http.MethodGet, URL: abs, Cache: opt.Cache, Visit: opt.Visit}
+			if hop == 0 && opt.Referrer != "" {
+				first.Mode, first.Dest, first.Referrer = "navigate", "document", opt.Referrer
+			}
+			res, err = f.Do(ask, first)
 		}
 		came.in.end(res, err)
 		dur := time.Since(start)
@@ -941,10 +948,10 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	markup = strings.TrimPrefix(markup, "\uFEFF")
 	came := opt.inTime(ctx, u, markup) // see steers
 	var doc *dom.Node
-	if opt.Window != nil && emptyPage(abs) && opt.origin == "" {
+	if opt.Window != nil && emptyPage(abs) && opt.origin == "" && !opt.ByBrowser {
 		opt.base, opt.origin = opt.Window.blank()
 	}
-	policies := opt.documentPolicies(u)
+	policies := opt.documentPolicies(ctx, u)
 	jsRule := opt.siteAsks(u, false).told(JavaScript)
 	forbidden := jsRule == "denied" || jsRule == "" && opt.Fetcher != nil && opt.Fetcher.Mode().Get("site_permission.javascript") == "block"
 	opt.NoJS = opt.NoJS || forbidden
@@ -1092,6 +1099,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		around:              opt.around,
 		ancestors:           opt.ancestors,
 		maker:               opt.maker,
+		first:               opt.ByBrowser && !opt.Window.HasLoaded(),
 		place:               opt.place,
 		onConsole:           opt.onConsole,
 		onNote:              opt.onNote,
@@ -1122,6 +1130,17 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	}
 	if out.targets == nil {
 		out.targets = &targets{top: opt.outermost}
+		if t, w := opt.inspected, opt.Window; t != nil {
+			out.targets.of = t.ID
+			if opt.outermost != nil {
+				out.targets.tab = opt.outermost.tab
+			}
+		} else if w != nil {
+			out.targets.of, out.targets.tab = w.ID, w.ID
+		}
+		if out.broadcast != nil {
+			out.targets.all = &out.broadcast.parts
+		}
 	}
 	out.targets.visits(origin)
 	if out.joint.page == nil {

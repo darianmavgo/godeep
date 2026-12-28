@@ -131,6 +131,8 @@ func (w *Tab) crashed(err error) {
 	// A page that is loading belongs to the renderer too.
 	w.seq++
 	w.loading, w.live = false, false
+	w.owes = false // see blankComes
+	w.blank.Store(false)
 	w.leavePage()
 	if w.cancel != nil {
 		w.cancel()
@@ -153,6 +155,26 @@ func (w *Tab) crashed(err error) {
 	w.find.reset()
 	w.hung.since = time.Time{}
 	w.err = err
+	if b := (guests{&toolsView{of: w}}).Browser(); b != nil {
+		status, code := exitOf(err)
+		b.Crashed(w.seat, status, code)
+	}
+}
+
+// exitOf is how Chromium says that the process of a page has ended: what became of it, and
+// the number that it ended with.
+func exitOf(err error) (status string, code int) {
+	switch name, _ := lost(err); name {
+	case errKilled.Error():
+		return "killed", 1
+	case errHung.Error():
+		return "killed", 2
+	case share.ErrMemory.Error():
+		return "oom", -536870904
+	case "SIGTRAP":
+		return "crashed", 5
+	}
+	return "crashed", -2147483645 // STATUS_BREAKPOINT
 }
 
 // errKilled is for a page that somebody has ended (chrome://kill).

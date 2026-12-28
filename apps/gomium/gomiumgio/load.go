@@ -29,7 +29,9 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, from content.
 		trimmed = HomeURL
 	}
 	if bare, _, _ := strings.Cut(trimmed, "#"); strings.EqualFold(strings.SplitN(bare, "?", 2)[0], "about:blank") {
-		p, err := content.LoadHTMLWithOptions(ctx, trimmed, "<!doctype html>"+w.seat.Written(), w.pageOptions(ctx, load, view, f, w.onLive(ctx, seq, "", push)))
+		opt := w.pageOptions(ctx, load, view, f, w.onLive(ctx, seq, "", push))
+		opt.ByBrowser = !from.ByPage() && !w.seat.Scripted()
+		p, err := content.LoadHTMLWithOptions(ctx, trimmed, "<!doctype html>"+w.seat.Written(), opt)
 		return p, nil, 0, trimmed, err
 	}
 	if trimmed == devtools.TraceApp && fromTools(from) {
@@ -71,11 +73,13 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, from content.
 		return nil, nil, 0, trimmed, fmt.Errorf("there is no source to show of %s", of)
 	}
 	switch s := fetch.SchemeOf(norm); s {
-	case "about", "view-source", "javascript", "mailto", "tel":
+	case "about":
+		return nil, nil, 0, norm, errNoPage
+	case "view-source", "javascript", "mailto", "tel":
 		return nil, nil, 0, norm, errScheme
 	case "http", "https", "data", "blob":
 		ask := fetch.Request{Method: http.MethodGet, URL: norm, Cache: view.cache}
-		if from.Origin != "" {
+		if from.Origin != "" || from.Referrer != "" { // without an origin a tool has given it
 			ask.Mode, ask.Dest, ask.InitiatorOrigin, ask.Referrer = "navigate", "document", from.Origin, from.Referrer
 			ask.Unasked, ask.By = from.Alone, from.By
 			if view.cache == "" && !source {
@@ -139,6 +143,9 @@ func (w *Tab) loadSource(ctx, load context.Context, address string, res *fetch.R
 	return p, nil, len(res.Body), at, err
 }
 
+// errStays is of an answer that says that the tab is to stay where it is.
+var errStays = errors.New("there is no new document")
+
 // loadWeb loads the answer to req, which from led to.
 func (w *Tab) loadWeb(ctx, load context.Context, req fetch.Request, from content.Referral, view viewSize, seq int, push bool) (page *content.Page, dl *downloadResult, rawSize int, finalTarget string, err error) {
 	f := w.webFetcher(ctx)
@@ -173,7 +180,12 @@ func (w *Tab) loadWeb(ctx, load context.Context, req fetch.Request, from content
 		return nil, w.transferred(ctx, in, res, req, from, finalURL, start), 0, finalURL, nil
 	}
 	if whole && isDownloadResponse(ct, cd, res.Body) {
-		return nil, w.saved(ctx, from, "", finalURL, res), len(res.Body), finalURL, nil
+		a := content.WindowAsk{URL: finalURL, From: from}
+		a.From.Frame = ""
+		return nil, w.saved(ctx, a, finalURL, res, start), len(res.Body), finalURL, nil
+	}
+	if res.StatusCode == http.StatusNoContent || res.StatusCode == http.StatusResetContent {
+		return nil, nil, 0, finalURL, errStays
 	}
 	opt.Referrer = req.Referrer
 	opt.Good = ferr == nil && cmp.Or(req.Method, http.MethodGet) == http.MethodGet && cmp.Or(res.StatusCode, http.StatusOK) == http.StatusOK
