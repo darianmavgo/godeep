@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/flac"
-	"godeep/pkg/mp4"
+	"github.com/darianmavgo/puremedia/flac"
+	"github.com/darianmavgo/puremedia/mp4"
 )
 
 func testFile(t testing.TB, name string) []byte {

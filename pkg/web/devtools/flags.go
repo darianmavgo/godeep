@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"godeep/pkg/settings"
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 // experiments are those in the settings of the developer tools: Chromium's name of the

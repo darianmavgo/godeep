@@ -3,7 +3,7 @@ package fetch
 import (
 	"strings"
 
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 // GomiumUserAgent is Gomium's own name, that of the mode gomium162.

@@ -6,9 +6,9 @@ import (
 	"strconv"
 	"strings"
 
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/layout"
 )
 
 // ComputedStyle is what getComputedStyle says of a property of n: "" if n is

@@ -3,7 +3,7 @@ package devtools
 import (
 	"runtime"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // detached lists the trees that aren't in the page and that scripts still have hold of,

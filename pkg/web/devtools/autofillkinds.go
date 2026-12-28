@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // This file is about what the fields of a form are for, and which belong together. It

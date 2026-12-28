@@ -12,14 +12,14 @@ import (
 
 	"github.com/pion/opus"
 
-	"godeep/pkg/av1"
-	"godeep/pkg/h26x"
-	"godeep/pkg/mp4"
-	"godeep/pkg/vp8"
-	"godeep/pkg/vp9/soft"
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/v8/value"
-	"godeep/pkg/webm"
+	"github.com/darianmavgo/puremedia/av1"
+	"github.com/darianmavgo/puremedia/h26x"
+	"github.com/darianmavgo/puremedia/mp4"
+	"github.com/darianmavgo/puremedia/vp8"
+	"github.com/darianmavgo/puremedia/vp9/soft"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/v8/value"
+	"github.com/darianmavgo/puremedia/webm"
 )
 
 // MediaRecorder (webrecord.js), and captures of canvases and of what plays. A

@@ -26,7 +26,7 @@ import (
 	"gioui.org/widget/material"
 
 	"godeep/pkg/web/content"
-	weblayout "godeep/pkg/web/layout"
+	weblayout "github.com/darianmavgo/gomium/web/layout"
 )
 
 const (

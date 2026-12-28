@@ -14,10 +14,10 @@ import (
 
 	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/css"
+	"github.com/darianmavgo/gomium/web/css"
 	"godeep/pkg/web/devtools"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/search"
+	"github.com/darianmavgo/gomium/web/search"
 )
 
 // loadTarget loads target for a tab: a built-in page, or an answer of the web

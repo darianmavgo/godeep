@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"strings"
 
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/layout"
 )
 
 // What the developer tools (package devtools) ask of a page.

@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
-	"godeep/pkg/mp4"
-	"godeep/pkg/web/js"
-	"godeep/pkg/web/v8/value"
-	"godeep/pkg/yuv"
+	"github.com/darianmavgo/puremedia/mp4"
+	"github.com/darianmavgo/gomium/web/js"
+	"github.com/darianmavgo/gomium/web/v8/value"
+	"github.com/darianmavgo/puremedia/yuv"
 )
 
 // The pictures of WebCodecs. webvideo.js is what scripts see, and has the

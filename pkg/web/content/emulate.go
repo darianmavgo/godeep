@@ -9,10 +9,10 @@ import (
 	"slices"
 	"strings"
 
-	"godeep/pkg/web/css"
+	"github.com/darianmavgo/gomium/web/css"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/js"
-	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/gomium/web/js"
+	"github.com/darianmavgo/gomium/web/layout"
 )
 
 // Emulation is another device that a tab is to be, for the developer tools. It isn't

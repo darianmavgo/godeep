@@ -8,8 +8,8 @@ import (
 	"time"
 	"weak"
 
-	"godeep/pkg/web/trace"
-	"godeep/pkg/web/v8/value"
+	"github.com/darianmavgo/gomium/web/trace"
+	"github.com/darianmavgo/gomium/web/v8/value"
 )
 
 // What the WebAudio panel is told of the page's contexts and nodes, as by blink's

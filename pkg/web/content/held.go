@@ -4,7 +4,7 @@ import (
 	"strings"
 	"time"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // What follows a script that the parser waits for is not in the document until

@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/layout"
 )
 
 // keyTarget is where a key goes: to the focus, or else to the body.

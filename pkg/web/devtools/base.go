@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/js"
-	recording "godeep/pkg/web/trace"
+	"github.com/darianmavgo/gomium/web/js"
+	recording "github.com/darianmavgo/gomium/web/trace"
 )
 
 // Which page there is (Page), as far as the frontend can't start without it and to

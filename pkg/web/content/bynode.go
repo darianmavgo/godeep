@@ -3,7 +3,7 @@ package content
 import (
 	"weak"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // byNode is what a page remembers of some nodes. It doesn't keep them: a node

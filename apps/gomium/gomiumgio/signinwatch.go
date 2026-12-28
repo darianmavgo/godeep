@@ -6,7 +6,7 @@ import (
 
 	"godeep/apps/gomium"
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // signInWatch is what the sign-in log has of a tab's page.

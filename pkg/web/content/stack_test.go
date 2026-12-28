@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"godeep/pkg/web/paint"
+	"github.com/darianmavgo/gomium/web/paint"
 )
 
 // What is on top at a point, for the eye and for elementFromPoint, as in

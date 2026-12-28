@@ -8,10 +8,10 @@ import (
 	"strconv"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/js"
-	"godeep/pkg/web/v8/value"
+	"github.com/darianmavgo/gomium/web/js"
+	"github.com/darianmavgo/gomium/web/v8/value"
 )
 
 // Each frame of the page has a world of its own: an engine of its own, and so an Inspector.

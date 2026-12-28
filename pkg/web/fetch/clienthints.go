@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 // ChromeNavAccept is the Accept header of document navigations in the mode chromium162.

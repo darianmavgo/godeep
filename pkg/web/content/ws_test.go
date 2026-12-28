@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/ws"
+	"github.com/darianmavgo/gomium/web/ws"
 )
 
 func TestJSWebSocketEndToEnd(t *testing.T) {

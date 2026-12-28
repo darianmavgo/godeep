@@ -30,7 +30,7 @@ import (
 	webcookies "godeep/pkg/web/cookies"
 	"godeep/pkg/web/devtools"
 	webfetch "godeep/pkg/web/fetch"
-	"godeep/pkg/web/webrtc"
+	"github.com/darianmavgo/gomium/web/webrtc"
 )
 
 func init() {

@@ -5,8 +5,8 @@ import (
 	"math"
 	"slices"
 
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/layout"
 )
 
 // What Layout Instability counts: how much of the window moved in one go

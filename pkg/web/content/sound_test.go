@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/mp4"
-	"godeep/pkg/webm"
+	"github.com/darianmavgo/puremedia/mp4"
+	"github.com/darianmavgo/puremedia/webm"
 )
 
 // beepWebM is whiteVideo with the tone of beepAudio in Opus.

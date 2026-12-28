@@ -5,11 +5,11 @@ import (
 	"strconv"
 	"strings"
 
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/layout"
-	"godeep/pkg/web/paint"
-	"godeep/pkg/web/snap"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/layout"
+	"github.com/darianmavgo/gomium/web/paint"
+	"github.com/darianmavgo/gomium/web/snap"
 )
 
 // What the developer tools draw over the page: boxes, grids and flex boxes.

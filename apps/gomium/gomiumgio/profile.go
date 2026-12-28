@@ -14,7 +14,7 @@ import (
 	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/v8"
+	"github.com/darianmavgo/gomium/web/v8"
 )
 
 // Profile is what the windows of a browser have together: cookies, connections

@@ -7,10 +7,10 @@ import (
 	"slices"
 	"strings"
 
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/layout"
-	skia "godeep/pkg/web/raster"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/layout"
+	skia "github.com/darianmavgo/gomium/web/raster"
 )
 
 // What the developer tools show of an element beside its rules.

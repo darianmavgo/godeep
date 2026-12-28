@@ -14,9 +14,9 @@ import (
 	"github.com/gen2brain/gav1d/avif"
 	"golang.org/x/image/webp"
 
-	"godeep/pkg/jxl"
-	"godeep/pkg/pic"
-	skia "godeep/pkg/web/raster"
+	"github.com/darianmavgo/puremedia/jxl"
+	"github.com/darianmavgo/puremedia/pic"
+	skia "github.com/darianmavgo/gomium/web/raster"
 )
 
 // The pictures of files for WebCodecs' ImageDecoder, as Chromium's

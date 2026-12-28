@@ -6,9 +6,9 @@ import (
 	"testing"
 
 	"godeep/pkg/settings"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 // Rows of browser_settings that say how a new tab looks and what it searches

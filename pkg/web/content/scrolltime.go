@@ -4,9 +4,9 @@ import (
 	"math"
 	"time"
 
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/layout"
 )
 
 // Animations that follow how far something is scrolled (package css,

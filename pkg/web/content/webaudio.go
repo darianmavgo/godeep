@@ -14,10 +14,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"godeep/pkg/mp4"
-	"godeep/pkg/web/v8/value"
-	"godeep/pkg/webaudio"
-	"godeep/pkg/webm"
+	"github.com/darianmavgo/puremedia/mp4"
+	"github.com/darianmavgo/gomium/web/v8/value"
+	"github.com/darianmavgo/puremedia/webaudio"
+	"github.com/darianmavgo/puremedia/webm"
 )
 
 // Web Audio: webaudio.js is what scripts see, pkg/webaudio renders the sound.

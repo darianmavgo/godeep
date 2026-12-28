@@ -6,7 +6,7 @@ import (
 	"net/url"
 	"strings"
 
-	"godeep/pkg/web/debuglog"
+	"github.com/darianmavgo/gomium/web/debuglog"
 )
 
 // SetDebug has the jar tell l which cookies it keeps, refuses, sends and holds

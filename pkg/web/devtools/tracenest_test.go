@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	recording "godeep/pkg/web/trace"
+	recording "github.com/darianmavgo/gomium/web/trace"
 )
 
 // TestNest has events that cross end where the next one begins, each thread by itself.

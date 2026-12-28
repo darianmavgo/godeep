@@ -10,7 +10,7 @@ import (
 
 	"godeep/drivers/apple/macaudio"
 	"godeep/kernel/proc"
-	"godeep/pkg/speech"
+	"github.com/darianmavgo/puremedia/speech"
 )
 
 // testSound plays through the Mac's speakers and listens with its

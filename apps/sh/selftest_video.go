@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"godeep/kernel/proc"
-	"godeep/pkg/mp4"
-	"godeep/pkg/yuv"
+	"github.com/darianmavgo/puremedia/mp4"
+	"github.com/darianmavgo/puremedia/yuv"
 )
 
 // film is 4 s of ffmpeg's test picture, 1080p at 60 pictures/s, and a

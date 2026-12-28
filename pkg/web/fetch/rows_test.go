@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 // TestRowsOfTheNetwork changes the rows of browser_settings that

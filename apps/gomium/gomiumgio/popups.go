@@ -8,7 +8,7 @@ import (
 	"gioui.org/op"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // tabOf is the index of the tab that scripts know as seat, or -1.

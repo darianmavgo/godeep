@@ -6,9 +6,9 @@ import (
 	"net/url"
 	"sync"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/js"
+	"github.com/darianmavgo/gomium/web/js"
 )
 
 // Pages that keep other origins out may share memory between threads: a script

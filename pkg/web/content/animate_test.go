@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/web/css"
+	"github.com/darianmavgo/gomium/web/css"
 )
 
 // What scripts see of the animations they start, by the page's clock. As in

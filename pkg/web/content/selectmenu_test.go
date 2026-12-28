@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/gomium/web/layout"
 )
 
 func TestSelectMenu(t *testing.T) {

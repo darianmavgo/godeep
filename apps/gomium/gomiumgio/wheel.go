@@ -11,7 +11,7 @@ import (
 
 	"godeep/pkg/gioapp"
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // wheelTurn is what a wheel or a trackpad sent, in CSS px, at a point of the

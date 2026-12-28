@@ -5,7 +5,7 @@ import (
 	"net/url"
 	"testing"
 
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 func TestSearchVersion(t *testing.T) {

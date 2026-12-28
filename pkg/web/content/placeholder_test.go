@@ -4,7 +4,7 @@ import (
 	"math"
 	"testing"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // In an empty field the caret stands where text would begin, whatever the

@@ -15,7 +15,7 @@ import (
 	"gioui.org/widget"
 
 	"godeep/pkg/settings"
-	"godeep/pkg/web/search"
+	"github.com/darianmavgo/gomium/web/search"
 )
 
 // suggestionH is the height of a suggestion: one line, as in Chrome.

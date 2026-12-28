@@ -30,10 +30,10 @@ import (
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/cookies"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 	"godeep/pkg/web/fetch"
-	weblayout "godeep/pkg/web/layout"
-	webpaint "godeep/pkg/web/paint"
+	weblayout "github.com/darianmavgo/gomium/web/layout"
+	webpaint "github.com/darianmavgo/gomium/web/paint"
 )
 
 // webState holds the live Blink DOM/CSS/layout/paint + QuickJS viewport state

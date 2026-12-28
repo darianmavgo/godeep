@@ -14,7 +14,7 @@ import (
 	"gioui.org/widget"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // Before a tab leaves its page, the page hears of it (beforeunload) and can have

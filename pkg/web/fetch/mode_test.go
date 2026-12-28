@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 func nativeMode(t *testing.T) *mode.Mode {

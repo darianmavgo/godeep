@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/mp4"
-	"godeep/pkg/webm"
+	"github.com/darianmavgo/puremedia/mp4"
+	"github.com/darianmavgo/puremedia/webm"
 )
 
 // The initialization segments that ffmpeg's encoders made, and whether Chrome

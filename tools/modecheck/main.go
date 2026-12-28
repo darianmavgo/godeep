@@ -30,7 +30,7 @@ import (
 	"time"
 
 	"godeep/apps/gomium"
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 	"godeep/tools/webref"
 )
 

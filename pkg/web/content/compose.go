@@ -3,7 +3,7 @@ package content
 import (
 	"unicode/utf8"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // Composing: an input method writes text that it still changes, until it commits it

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/web/paint"
+	"github.com/darianmavgo/gomium/web/paint"
 )
 
 // Temporary live probe (not committed): YTPROBE=1 go test -run TestYTProbe ./pkg/web/content

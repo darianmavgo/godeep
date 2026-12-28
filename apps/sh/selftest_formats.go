@@ -3,7 +3,7 @@ package sh
 import (
 	"godeep/pkg/web/content"
 	webfetch "godeep/pkg/web/fetch"
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 // playsAll gives a page of a self-test the mode of Google Chrome, which plays the

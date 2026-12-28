@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // What keeps a browser from filling in forms, by the rules of Chromium's

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"godeep/pkg/web/ws"
+	"github.com/darianmavgo/gomium/web/ws"
 )
 
 // TestOutsideNavigates has a client send a tab and a frame to addresses of all kinds. Each

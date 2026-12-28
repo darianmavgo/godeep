@@ -9,11 +9,11 @@ import (
 	"strings"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/forms"
-	"godeep/pkg/web/js"
-	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/forms"
+	"github.com/darianmavgo/gomium/web/js"
+	"github.com/darianmavgo/gomium/web/layout"
 )
 
 // The domain DOMSnapshot: all of the documents at once, with what is laid out and its styles,

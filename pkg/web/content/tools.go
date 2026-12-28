@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/js"
+	"github.com/darianmavgo/gomium/web/js"
 )
 
 // What the developer tools (package devtools) do with a page.

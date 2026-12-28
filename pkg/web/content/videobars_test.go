@@ -5,7 +5,7 @@ import (
 	"image"
 	"testing"
 
-	"godeep/pkg/yuv"
+	"github.com/darianmavgo/puremedia/yuv"
 )
 
 // A video of other proportions than its element has black bars, whatever was

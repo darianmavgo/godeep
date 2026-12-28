@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"godeep/pkg/settings"
-	"godeep/pkg/web/css"
+	"github.com/darianmavgo/gomium/web/css"
 	"godeep/pkg/web/fetch"
 )
 

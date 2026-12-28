@@ -8,8 +8,8 @@ import (
 	"time"
 	"weak"
 
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/js"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/js"
 )
 
 // imageEvents are the load and error events of the pictures that came with

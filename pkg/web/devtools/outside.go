@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 // What a client from outside needs of the browser besides a session with it: the list of

@@ -12,7 +12,7 @@ import (
 	"unicode/utf16"
 
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/search"
+	"github.com/darianmavgo/gomium/web/search"
 )
 
 // suggesting is what a tab has going on with its search engine while somebody

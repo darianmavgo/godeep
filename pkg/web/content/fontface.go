@@ -7,8 +7,8 @@ import (
 	"maps"
 	"slices"
 
-	"godeep/pkg/web/css"
-	skia "godeep/pkg/web/raster"
+	"github.com/darianmavgo/gomium/web/css"
+	skia "github.com/darianmavgo/gomium/web/raster"
 )
 
 // scriptFont is a FontFace that a script made (css-font-loading).

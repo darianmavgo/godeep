@@ -23,7 +23,7 @@ import (
 
 	"godeep/assets/logo"
 	"godeep/kernel/proc"
-	"godeep/pkg/hostipc"
+	"github.com/darianmavgo/hostui/hostipc"
 )
 
 const (

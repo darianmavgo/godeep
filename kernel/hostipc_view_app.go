@@ -13,7 +13,7 @@ import (
 
 	"godeep/apps/sh"
 	"godeep/kernel/proc"
-	"godeep/pkg/uiview"
+	"github.com/darianmavgo/hostui/uiview"
 )
 
 var appTemplates = sync.OnceValue(func() map[string]uiview.Executer { return viewTemplates("app") })

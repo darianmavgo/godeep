@@ -19,9 +19,9 @@ import (
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/devtools"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/search"
+	"github.com/darianmavgo/gomium/web/search"
 )
 
 // The menu of a right click on a page, as Chromium 162 builds it in

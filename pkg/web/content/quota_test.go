@@ -8,7 +8,7 @@ import (
 	"godeep/fs/hostdir"
 	"godeep/pkg/settings"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 func TestSiteQuota(t *testing.T) {

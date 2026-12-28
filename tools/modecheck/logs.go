@@ -24,8 +24,8 @@ import (
 	"github.com/coder/websocket"
 
 	"godeep/apps/gomium"
-	"godeep/pkg/web/debuglog"
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/debuglog"
+	"github.com/darianmavgo/gomium/web/mode"
 	"godeep/tools/webref"
 )
 

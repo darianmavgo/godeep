@@ -8,9 +8,9 @@ import (
 	"time"
 
 	"godeep/board/clock"
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/layout"
-	"godeep/pkg/web/paint"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/layout"
+	"github.com/darianmavgo/gomium/web/paint"
 )
 
 // scrolling is where the boxes that scroll in a page are scrolled to.

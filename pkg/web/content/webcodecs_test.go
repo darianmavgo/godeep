@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/mp4"
+	"github.com/darianmavgo/puremedia/mp4"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/webm"
+	"github.com/darianmavgo/puremedia/webm"
 )
 
 // codecPage is a page whose script fills window.out, a string.

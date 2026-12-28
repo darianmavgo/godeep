@@ -3,7 +3,7 @@ package content
 import (
 	"time"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // What a page hears when it is shown, and when it is left for another or closed:

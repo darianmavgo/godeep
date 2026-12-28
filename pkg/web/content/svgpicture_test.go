@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"godeep/pkg/web/fetch"
-	skia "godeep/pkg/web/raster"
+	skia "github.com/darianmavgo/gomium/web/raster"
 )
 
 // Pictures in a drawing load from their addresses, say so and are drawn.

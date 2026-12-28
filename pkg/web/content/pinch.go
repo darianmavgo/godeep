@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // Pinching: on an emulated device the person can enlarge what it shows of the page. The

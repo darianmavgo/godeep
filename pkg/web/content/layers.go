@@ -1,9 +1,9 @@
 package content
 
 import (
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/layout"
-	"godeep/pkg/web/paint"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/layout"
+	"github.com/darianmavgo/gomium/web/paint"
 )
 
 // Layers are the pieces that Chromium would put on the screen one over another to show p,

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // The boxes of testdata/containers.html are where Chrome has them.

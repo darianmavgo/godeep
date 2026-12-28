@@ -17,14 +17,14 @@ import (
 	"sync"
 	"time"
 
-	"godeep/pkg/aac"
-	"godeep/pkg/mp4"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/puremedia/aac"
+	"github.com/darianmavgo/puremedia/mp4"
+	"github.com/darianmavgo/gomium/web/dom"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/layout"
-	"godeep/pkg/web/v8/value"
-	"godeep/pkg/webm"
-	"godeep/pkg/yuv"
+	"github.com/darianmavgo/gomium/web/layout"
+	"github.com/darianmavgo/gomium/web/v8/value"
+	"github.com/darianmavgo/puremedia/webm"
+	"github.com/darianmavgo/puremedia/yuv"
 )
 
 // Media playback for <video> and <audio>: media.js is what scripts see

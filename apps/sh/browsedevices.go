@@ -8,7 +8,7 @@ import (
 	"godeep/drivers/apple/aop"
 	"godeep/drivers/apple/isp"
 	"godeep/pkg/web/content"
-	"godeep/pkg/yuv"
+	"github.com/darianmavgo/puremedia/yuv"
 )
 
 // pageDevices are the machine's camera and microphones as Gomium's pages have

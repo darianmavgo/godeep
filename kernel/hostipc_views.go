@@ -13,13 +13,13 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"godeep/pkg/hostipc"
-	"godeep/pkg/uidsl"
-	"godeep/pkg/uitree"
-	"godeep/pkg/uiview"
-	qml "godeep/qml/template"
-	swiftui "godeep/swiftui/template"
-	xaml "godeep/xaml/template"
+	"github.com/darianmavgo/hostui/hostipc"
+	"github.com/darianmavgo/hostui/uidsl"
+	"github.com/darianmavgo/hostui/uitree"
+	"github.com/darianmavgo/hostui/uiview"
+	qml "github.com/darianmavgo/hostui/qml/template"
+	swiftui "github.com/darianmavgo/hostui/swiftui/template"
+	xaml "github.com/darianmavgo/hostui/xaml/template"
 )
 
 // The views godeep sends to native UIs (ui.view, ui.input; pkg/uiview).

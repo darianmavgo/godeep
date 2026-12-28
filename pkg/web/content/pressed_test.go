@@ -5,7 +5,7 @@ import (
 	"image/color"
 	"testing"
 
-	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/gomium/web/layout"
 )
 
 // What the mouse button is held on matches :active with what it is in and the

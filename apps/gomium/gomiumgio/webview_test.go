@@ -19,7 +19,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/unit"
 
-	weblayout "godeep/pkg/web/layout"
+	weblayout "github.com/darianmavgo/gomium/web/layout"
 )
 
 func hasNRGBAColor(img *image.NRGBA, want color.NRGBA) bool {

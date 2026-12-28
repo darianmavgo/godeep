@@ -8,7 +8,7 @@ import (
 	"math"
 	"time"
 
-	"godeep/pkg/mp4"
+	"github.com/darianmavgo/puremedia/mp4"
 )
 
 func isWAV(b []byte) bool {

@@ -3,8 +3,8 @@ package devtools
 import (
 	"math"
 
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/layout"
 )
 
 // shape is the shape of the float n that text goes around, as steps of a path,

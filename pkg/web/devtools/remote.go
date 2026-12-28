@@ -11,11 +11,11 @@ import (
 	"unicode/utf8"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/js"
-	"godeep/pkg/web/v8"
-	"godeep/pkg/web/v8/ignition"
-	"godeep/pkg/web/v8/value"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/js"
+	"github.com/darianmavgo/gomium/web/v8"
+	"github.com/darianmavgo/gomium/web/v8/ignition"
+	"github.com/darianmavgo/gomium/web/v8/value"
 )
 
 // What the protocol tells of the values of scripts (V8's injected-script.cc and

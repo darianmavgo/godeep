@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 const fieldPage = `<!doctype html><body style="margin:8px"><style>input,textarea{font:16px/20px Arial;margin:0;padding:2px;border:1px solid}</style>

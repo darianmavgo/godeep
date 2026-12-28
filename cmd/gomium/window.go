@@ -29,10 +29,10 @@ import (
 	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/cookies"
-	"godeep/pkg/web/debuglog"
+	"github.com/darianmavgo/gomium/web/debuglog"
 	"godeep/pkg/web/devtools"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 // window is Gomium's window without godeep's desktop around it.

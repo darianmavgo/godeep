@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 // SetMode has f and its cookies take their values from m (nil: Chromium's),

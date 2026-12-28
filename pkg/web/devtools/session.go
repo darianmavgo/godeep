@@ -43,8 +43,8 @@ import (
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/js"
-	recording "godeep/pkg/web/trace"
+	"github.com/darianmavgo/gomium/web/js"
+	recording "github.com/darianmavgo/gomium/web/trace"
 )
 
 // Target is what is inspected: a tab.

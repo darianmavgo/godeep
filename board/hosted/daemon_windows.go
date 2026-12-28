@@ -13,7 +13,7 @@ import (
 	"godeep/kernel"
 	"godeep/kernel/proc"
 	"godeep/kernel/vfs"
-	"godeep/pkg/hostipc"
+	"github.com/darianmavgo/hostui/hostipc"
 )
 
 // Run boots godeep on Windows on the terminal console (and attaches the

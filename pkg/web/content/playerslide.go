@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"time"
 
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/layout"
 )
 
 // hoverPlayer has the controls that the mouse is over show it: the part it is

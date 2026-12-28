@@ -7,10 +7,10 @@ import (
 	"strconv"
 	"strings"
 
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/dom"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/forms"
+	"github.com/darianmavgo/gomium/web/forms"
 )
 
 // formEntry is what a control of a form sends.

@@ -38,7 +38,7 @@ import (
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/cookies"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 // notHere are the tests of what opens windows of the system or needs real devices.

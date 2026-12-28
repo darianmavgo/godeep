@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/gomium/web/layout"
 )
 
 // A field without styles of the page has the browser's thin line around it at

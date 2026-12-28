@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 func TestPicturesOfRemovedElements(t *testing.T) {

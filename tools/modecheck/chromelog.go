@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"godeep/pkg/web/debuglog"
+	"github.com/darianmavgo/gomium/web/debuglog"
 )
 
 // What Chrome writes of itself, in the words of Gomium's debug log: its network

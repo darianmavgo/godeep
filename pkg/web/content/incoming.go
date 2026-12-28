@@ -12,7 +12,7 @@ import (
 	"golang.org/x/text/transform"
 
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/js"
+	"github.com/darianmavgo/gomium/web/js"
 )
 
 // wholeFor is how long the rest of a document may take, once it begins to come,

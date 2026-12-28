@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/mp4"
+	"github.com/darianmavgo/puremedia/mp4"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/mode"
-	"godeep/pkg/webm"
-	"godeep/pkg/yuv"
+	"github.com/darianmavgo/gomium/web/mode"
+	"github.com/darianmavgo/puremedia/webm"
+	"github.com/darianmavgo/puremedia/yuv"
 )
 
 // codecVideos are videos by WebCodecs' names.

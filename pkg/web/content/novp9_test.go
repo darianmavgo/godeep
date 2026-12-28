@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/mp4"
+	"github.com/darianmavgo/puremedia/mp4"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/mode"
-	"godeep/pkg/yuv"
+	"github.com/darianmavgo/gomium/web/mode"
+	"github.com/darianmavgo/puremedia/yuv"
 )
 
 // With Options.NoVP9 a page is told not to stream VP9, but it can play it: the

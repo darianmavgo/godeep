@@ -18,9 +18,9 @@ import (
 	"gioui.org/op/paint"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/dom"
-	weblayout "godeep/pkg/web/layout"
-	webpaint "godeep/pkg/web/paint"
+	"github.com/darianmavgo/gomium/web/dom"
+	weblayout "github.com/darianmavgo/gomium/web/layout"
+	webpaint "github.com/darianmavgo/gomium/web/paint"
 )
 
 // A page's scripts can run for longer than a frame. So its tasks run on a

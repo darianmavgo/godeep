@@ -4,8 +4,8 @@ import (
 	"image"
 	"slices"
 
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // surroundings are the parts of the page that elements were drawn in before

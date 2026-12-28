@@ -3,8 +3,8 @@ package content
 import (
 	"slices"
 
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/paint"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/paint"
 )
 
 // setHover tells the styles which element the mouse is over: it and what it

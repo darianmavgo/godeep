@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // motions are the page's transitions and animations. Their events come when

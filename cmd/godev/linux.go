@@ -20,7 +20,7 @@ func init() {
 		return r.Cmd(nil, r.Path("linux-app/bin/build"))
 	})
 	add("linux-test", "Qt tests for linux-app (offscreen) and the Linux daemon's host tests", func(r *Run, _ []string) error {
-		if err := r.Cmd(nil, "go", "test", "./board/hosted/", "./pkg/hostipc/"); err != nil {
+		if err := r.Cmd(nil, "go", "test", "./board/hosted/"); err != nil {
 			return err
 		}
 		return r.Cmd(nil, r.Path("linux-app/bin/test"))

@@ -26,7 +26,7 @@ import (
 	"godeep/kernel/proc"
 	"godeep/kernel/vfs"
 	"godeep/pkg/machw"
-	"godeep/pkg/mp4"
+	"github.com/darianmavgo/puremedia/mp4"
 )
 
 // hwDemo runs a human-obvious hardware proof demo for a category, subsystem

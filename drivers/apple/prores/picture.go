@@ -1,6 +1,6 @@
 package prores
 
-import "godeep/pkg/prores"
+import "github.com/darianmavgo/puremedia/prores"
 
 // store lays im out in mem as the engine reads it: 16-bit samples, the 10
 // bits at the top, Cb and Cr interleaved.

@@ -10,7 +10,7 @@ import (
 
 	mp3 "github.com/hajimehoshi/go-mp3"
 
-	"godeep/pkg/mp4"
+	"github.com/darianmavgo/puremedia/mp4"
 )
 
 // mp3Warm is how many frames before the wanted one a decoder needs first: a

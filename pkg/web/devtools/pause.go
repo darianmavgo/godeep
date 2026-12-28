@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/js"
-	"godeep/pkg/web/v8"
-	"godeep/pkg/web/v8/ignition"
+	"github.com/darianmavgo/gomium/web/js"
+	"github.com/darianmavgo/gomium/web/v8"
+	"github.com/darianmavgo/gomium/web/v8/ignition"
 )
 
 // While a script of the page has stopped, the goroutine that has the page stays in the

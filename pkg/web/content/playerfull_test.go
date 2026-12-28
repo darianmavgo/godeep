@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/layout"
 )
 
 // A click on the picture pauses or plays, two fill the screen and leave it

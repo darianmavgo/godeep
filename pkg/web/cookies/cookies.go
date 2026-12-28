@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"godeep/pkg/settings"
-	"godeep/pkg/web/debuglog"
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/debuglog"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 // CookieJar is a thread-safe RFC 6265 cookie jar implementing http.CookieJar,

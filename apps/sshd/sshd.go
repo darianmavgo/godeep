@@ -36,7 +36,7 @@ import (
 	"godeep/kernel/cap"
 	"godeep/kernel/proc"
 	"godeep/kernel/tty"
-	"godeep/pkg/hostipc"
+	"github.com/darianmavgo/hostui/hostipc"
 )
 
 // Config is what sshd is given.

@@ -5,8 +5,8 @@ import (
 	"slices"
 	"time"
 
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // glide is a smooth scroll that a script or scroll-behavior asks for, as

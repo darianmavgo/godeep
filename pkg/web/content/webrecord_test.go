@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/mp4"
-	"godeep/pkg/vp8"
-	"godeep/pkg/webm"
-	"godeep/pkg/yuv"
+	"github.com/darianmavgo/puremedia/mp4"
+	"github.com/darianmavgo/puremedia/vp8"
+	"github.com/darianmavgo/puremedia/webm"
+	"github.com/darianmavgo/puremedia/yuv"
 )
 
 const recordTools = `

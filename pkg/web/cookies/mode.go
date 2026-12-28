@@ -15,7 +15,7 @@ import (
 	"golang.org/x/net/publicsuffix"
 
 	"godeep/pkg/settings"
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 // SetMode has the jar take its limits from m; nil is Chromium's.

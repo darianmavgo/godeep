@@ -7,7 +7,7 @@ import (
 	"slices"
 	"time"
 
-	"godeep/pkg/mp4"
+	"github.com/darianmavgo/puremedia/mp4"
 )
 
 // Encrypted Media Extensions with Clear Key: the page itself gives the keys.

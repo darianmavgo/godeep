@@ -16,7 +16,7 @@ import (
 	"godeep/kernel/proc"
 	"godeep/kernel/vfs"
 	"godeep/net/hostnet"
-	"godeep/pkg/hostipc"
+	"github.com/darianmavgo/hostui/hostipc"
 )
 
 // EmbeddedConfig configures an in-process hosted kernel instance (used on iOS

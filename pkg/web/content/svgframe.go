@@ -3,7 +3,7 @@ package content
 import (
 	"math"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // SVGFrame is how the drawing n stands in the window: what its own pixels, from

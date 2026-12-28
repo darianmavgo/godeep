@@ -7,9 +7,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 // A page that the tab has left can be kept for Back and Forward, which then show

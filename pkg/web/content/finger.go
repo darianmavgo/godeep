@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/layout"
 )
 
 // Fingers: the page hears pointer and touch events of them, a drag scrolls, and a tap

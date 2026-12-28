@@ -19,7 +19,7 @@ import (
 	"godeep/kernel/fdt"
 	"godeep/kernel/irq"
 	"godeep/kernel/mmio"
-	"godeep/pkg/prores"
+	"github.com/darianmavgo/puremedia/prores"
 )
 
 // Compatible is the engine's device tree name.

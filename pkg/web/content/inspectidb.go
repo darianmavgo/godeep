@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 
-	"godeep/pkg/web/idb"
+	"github.com/darianmavgo/gomium/web/idb"
 )
 
 // What the developer tools read and change of indexedDB. As in Chromium they open a

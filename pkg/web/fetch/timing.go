@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"godeep/board/clock"
-	"godeep/pkg/web/wire"
+	"github.com/darianmavgo/gomium/web/wire"
 )
 
 // Timing is when the parts of one request happened, a redirect's being another one,

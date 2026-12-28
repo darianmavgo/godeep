@@ -9,9 +9,9 @@ import (
 	"time"
 	"weak"
 
-	"godeep/pkg/pic"
-	"godeep/pkg/web/css"
-	skia "godeep/pkg/web/raster"
+	"github.com/darianmavgo/puremedia/pic"
+	"github.com/darianmavgo/gomium/web/css"
+	skia "github.com/darianmavgo/gomium/web/raster"
 )
 
 const (

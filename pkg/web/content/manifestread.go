@@ -14,7 +14,7 @@ import (
 	"golang.org/x/net/publicsuffix"
 	"golang.org/x/text/language"
 
-	"godeep/pkg/web/css"
+	"github.com/darianmavgo/gomium/web/css"
 	"godeep/pkg/web/fetch"
 )
 

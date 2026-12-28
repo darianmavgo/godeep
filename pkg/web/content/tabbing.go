@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // tabIndex is the tabindex that n has, or 0.

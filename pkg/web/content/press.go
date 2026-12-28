@@ -5,10 +5,10 @@ import (
 	"strconv"
 	"strings"
 
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/forms"
-	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/forms"
+	"github.com/darianmavgo/gomium/web/layout"
 )
 
 // press is what the button of the mouse went down on, while it is down.

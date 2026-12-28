@@ -5,7 +5,7 @@ import (
 
 	"github.com/ncruces/go-sqlite3"
 
-	"godeep/pkg/web/idb"
+	"github.com/darianmavgo/gomium/web/idb"
 )
 
 // webIDBSchema is the migration for what pages keep with indexedDB, a row for

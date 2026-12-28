@@ -3,7 +3,7 @@ package content
 import (
 	"math"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // Display is the screen that a page's window is on, and where the window is on it, in

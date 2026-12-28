@@ -13,10 +13,10 @@ import (
 	"strings"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/v8"
-	"godeep/pkg/web/v8/ignition"
-	"godeep/pkg/web/v8/regexp"
-	"godeep/pkg/web/v8/value"
+	"github.com/darianmavgo/gomium/web/v8"
+	"github.com/darianmavgo/gomium/web/v8/ignition"
+	"github.com/darianmavgo/gomium/web/v8/regexp"
+	"github.com/darianmavgo/gomium/web/v8/value"
 )
 
 // Debugger: scripts, breakpoints and steps (V8's v8-debugger-agent-impl.cc).

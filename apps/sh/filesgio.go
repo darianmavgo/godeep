@@ -31,7 +31,7 @@ import (
 	"godeep/kernel/vfs"
 	"godeep/kernel/wm"
 	"godeep/pkg/panel"
-	"godeep/pkg/pic"
+	"github.com/darianmavgo/puremedia/pic"
 	"godeep/pkg/settings"
 )
 

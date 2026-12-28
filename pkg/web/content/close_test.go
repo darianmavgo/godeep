@@ -11,7 +11,7 @@ import (
 	"weak"
 
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/js"
+	"github.com/darianmavgo/gomium/web/js"
 )
 
 // A page that is closed is freed, with its JavaScript engine, whatever its

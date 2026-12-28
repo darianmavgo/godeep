@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 // rawServer answers all requests with a line, and keeps what they are, byte for byte.

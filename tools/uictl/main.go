@@ -21,7 +21,7 @@ import (
 	"syscall"
 	"time"
 
-	"godeep/pkg/uilink"
+	"github.com/darianmavgo/hostui/uilink"
 )
 
 func Main() {

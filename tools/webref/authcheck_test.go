@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 func TestParseAuthSites(t *testing.T) {

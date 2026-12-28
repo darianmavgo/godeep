@@ -4,7 +4,7 @@ import (
 	"image"
 	"testing"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // The colors are those that Chrome computes, and the caret is drawn in its own.

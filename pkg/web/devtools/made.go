@@ -5,7 +5,7 @@ import (
 	"weak"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // Which script made a node: the tab "Stack Trace" of the Elements panel.

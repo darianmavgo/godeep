@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strings"
 
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // RegisterProperty is CSS.registerProperty.

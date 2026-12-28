@@ -13,7 +13,7 @@ import (
 	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/cookies"
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 // chrome://settings/content: what sites may, with a page for each kind and one

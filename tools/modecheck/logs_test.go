@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/web/debuglog"
+	"github.com/darianmavgo/gomium/web/debuglog"
 )
 
 func ev(ms float64, what, where string, facts ...string) debuglog.Event {

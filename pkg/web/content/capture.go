@@ -12,9 +12,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/webrtc"
-	"godeep/pkg/yuv"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/webrtc"
+	"github.com/darianmavgo/puremedia/yuv"
 )
 
 // The camera and the microphone, which pages have from

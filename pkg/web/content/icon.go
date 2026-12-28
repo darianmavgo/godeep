@@ -16,9 +16,9 @@ import (
 	"time"
 
 	"godeep/pkg/settings"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 	"godeep/pkg/web/fetch"
-	skia "godeep/pkg/web/raster"
+	skia "github.com/darianmavgo/gomium/web/raster"
 )
 
 // Icons is what a browser has of the icons of sites. Chromium asks for one

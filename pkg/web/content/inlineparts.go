@@ -6,9 +6,9 @@ import (
 	"strings"
 	"unicode"
 
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/layout"
 )
 
 // Chromium makes no box for an inline element that needs none ("culled"). Its rects are

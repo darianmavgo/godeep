@@ -1,4 +1,4 @@
-﻿package youtube
+package youtube
 
 import (
 	"bytes"
@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 // webUserAgent is the browser's name, which its pages have too.

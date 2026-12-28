@@ -20,7 +20,7 @@ func init() {
 		return r.Cmd(nil, r.Path("mac-app/bin/build"))
 	})
 	add("macos-test", "GoDeepKit checks (pure logic, then the real godeep --tray over its socket) and the darwin daemon's host tests", func(r *Run, _ []string) error {
-		if err := r.Cmd(nil, "go", "test", "-race", "./board/hosted/", "./pkg/hostipc/"); err != nil {
+		if err := r.Cmd(nil, "go", "test", "-race", "./board/hosted/"); err != nil {
 			return err
 		}
 		return r.Cmd(nil, r.Path("mac-app/bin/test"))

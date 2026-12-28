@@ -10,7 +10,7 @@ import (
 	"unicode/utf16"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // Input: the mouse and the keyboard, as a client wants them (Chromium's

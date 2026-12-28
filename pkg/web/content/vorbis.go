@@ -8,7 +8,7 @@ import (
 
 	"github.com/jfreymuth/vorbis"
 
-	"godeep/pkg/mp4"
+	"github.com/darianmavgo/puremedia/mp4"
 )
 
 var errVorbis = errors.New("vorbis: damaged headers")

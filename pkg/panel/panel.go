@@ -27,8 +27,8 @@ import (
 
 	kfont "godeep/kernel/font"
 	"godeep/kernel/style"
-	"godeep/pkg/web/raster/roboto"
-	"godeep/pkg/woff2"
+	"github.com/darianmavgo/gomium/web/raster/roboto"
+	"github.com/darianmavgo/puremedia/woff2"
 )
 
 // builtin is godeep's own font as Gio faces, with Roboto for the browser's

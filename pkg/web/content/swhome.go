@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/share"
+	"github.com/darianmavgo/gomium/web/share"
 )
 
 // A service worker lives longer than the page that has registered it: it is

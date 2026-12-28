@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"godeep/pkg/mp4"
+	"github.com/darianmavgo/puremedia/mp4"
 )
 
 // Sound frames that come one after another without a container: MP3, and AAC

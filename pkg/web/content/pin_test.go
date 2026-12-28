@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/gomium/web/layout"
 )
 
 // A bar that stays in the window gets its clicks, and has its place, wherever

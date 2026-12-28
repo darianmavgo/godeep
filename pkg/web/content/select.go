@@ -8,9 +8,9 @@ import (
 	"unicode"
 	"unicode/utf16"
 
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/layout"
 )
 
 // point is a place in the document, as scripts name it: a text and how many

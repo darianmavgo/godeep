@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // What Chromium 162 told a page with EditContexts of some keys: the steps, and

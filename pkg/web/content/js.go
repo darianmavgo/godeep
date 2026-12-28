@@ -24,16 +24,16 @@ import (
 
 	"godeep/board/speakers"
 	"godeep/pkg/settings"
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/debuglog"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/debuglog"
+	"github.com/darianmavgo/gomium/web/dom"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/forms"
-	"godeep/pkg/web/js"
-	"godeep/pkg/web/layout"
-	"godeep/pkg/web/raster"
-	"godeep/pkg/web/v8"
-	"godeep/pkg/web/webrtc"
+	"github.com/darianmavgo/gomium/web/forms"
+	"github.com/darianmavgo/gomium/web/js"
+	"github.com/darianmavgo/gomium/web/layout"
+	"github.com/darianmavgo/gomium/web/raster"
+	"github.com/darianmavgo/gomium/web/v8"
+	"github.com/darianmavgo/gomium/web/webrtc"
 )
 
 // ConsoleEntry records one console.* call, REPL input/result, or uncaught error.

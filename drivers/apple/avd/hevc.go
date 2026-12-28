@@ -3,7 +3,7 @@ package avd
 import (
 	"fmt"
 
-	"godeep/pkg/h265"
+	"github.com/darianmavgo/puremedia/h265"
 )
 
 const (

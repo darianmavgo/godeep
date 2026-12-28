@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"godeep/pkg/prores"
+	"github.com/darianmavgo/puremedia/prores"
 )
 
 // Profile is a ProRes flavour the encoder can make.

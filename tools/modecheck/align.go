@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"godeep/pkg/web/debuglog"
+	"github.com/darianmavgo/gomium/web/debuglog"
 )
 
 // difference is one way in which Gomium's log isn't as Chrome's.

@@ -14,7 +14,7 @@ import (
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/cookies"
-	"godeep/pkg/web/ws"
+	"github.com/darianmavgo/gomium/web/ws"
 )
 
 // TestNetworkOverrides compares what servers get, and pages see, while the tools add

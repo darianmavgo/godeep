@@ -10,7 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 // Screen is what a page shows itself on, which sites can ask to be told of

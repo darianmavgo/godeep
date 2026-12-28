@@ -1,0 +1,3 @@
+[submodule "goos-godeep-goarch-arm64"]
+	path = goos-godeep-goarch-arm64
+	url = https://github.com/darianmavgo/goos-godeep-goarch-arm64.git

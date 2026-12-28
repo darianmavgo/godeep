@@ -6,7 +6,7 @@ import (
 	"net/url"
 
 	"godeep/pkg/web/cookies"
-	"godeep/pkg/web/css"
+	"github.com/darianmavgo/gomium/web/css"
 	"godeep/pkg/web/fetch"
 )
 

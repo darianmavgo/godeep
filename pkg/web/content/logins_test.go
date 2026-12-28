@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/gomium/web/layout"
 )
 
 // accounts are saved passwords of the test's own.

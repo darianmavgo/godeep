@@ -14,7 +14,7 @@ import (
 	"godeep/apps/gomium"
 	"godeep/fs/memfs"
 	"godeep/pkg/settings"
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 // effect is what a changed value of a setting does: a fact of measure whose

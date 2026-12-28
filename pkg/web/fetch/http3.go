@@ -14,7 +14,7 @@ import (
 
 	"github.com/quic-go/quic-go"
 	"github.com/quic-go/quic-go/http3"
-	"godeep/pkg/web/wire"
+	"github.com/darianmavgo/gomium/web/wire"
 )
 
 // AltSvcEntry is a parsed RFC 7838 Alt-Svc advertisement.
@@ -282,7 +282,16 @@ func (f *Fetcher) http3Transport() http.RoundTripper {
 		t.EnableDatagrams, t.QUICConfig.EnableDatagrams = true, true
 		if s, err := wire.Of(m); err == nil {
 			f.keepSessions(&s)
-			t.Arrange, f.h3TLS = s.Arrange3, s.OverQUIC
+			t.Arrange = s.Arrange3
+			if over := s.OverQUIC; over != nil {
+				f.h3TLS = func(where string) func(*tls.QUICConfig) quic.TLSConn {
+					fn := over(where)
+					if fn == nil {
+						return nil
+					}
+					return func(cfg *tls.QUICConfig) quic.TLSConn { return fn(cfg) }
+				}
+			}
 		}
 	}
 	f.h3RT = t

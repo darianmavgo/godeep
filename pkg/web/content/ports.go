@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"sync"
 
-	"godeep/pkg/web/js"
-	"godeep/pkg/web/v8"
+	"github.com/darianmavgo/gomium/web/js"
+	"github.com/darianmavgo/gomium/web/v8"
 )
 
 // portHub has the message ports of a tab (MessagePort) whose two ends may be in

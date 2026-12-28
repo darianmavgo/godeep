@@ -3,8 +3,8 @@ package avd
 import (
 	"encoding/binary"
 
-	"godeep/pkg/h26x"
-	"godeep/pkg/vp9"
+	"github.com/darianmavgo/puremedia/h26x"
+	"github.com/darianmavgo/puremedia/vp9"
 )
 
 const (

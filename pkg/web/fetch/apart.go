@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"net/http/httptrace"
 
-	"godeep/pkg/web/wire"
+	"github.com/darianmavgo/gomium/web/wire"
 )
 
 // apart sends requests with a context of their own, which ends with that of

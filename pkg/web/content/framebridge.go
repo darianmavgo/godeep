@@ -4,9 +4,9 @@ import (
 	"cmp"
 	"strings"
 
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/js"
-	"godeep/pkg/web/v8/value"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/js"
+	"github.com/darianmavgo/gomium/web/v8/value"
 )
 
 // ownFrame reports whether the scripts of p may use what is in the iframe n if

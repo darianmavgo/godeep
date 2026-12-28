@@ -6,9 +6,9 @@ import (
 	"strings"
 	"unicode/utf16"
 
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/forms"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/forms"
 )
 
 // Text that is marked as misspelled. Only the developer tools do that here.

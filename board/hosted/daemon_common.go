@@ -15,7 +15,7 @@ import (
 	"godeep/kernel/entropy"
 	"godeep/kernel/proc"
 	"godeep/net/hostnet"
-	"godeep/pkg/hostipc"
+	"github.com/darianmavgo/hostui/hostipc"
 )
 
 // daemonPower is the shutdown path of a background daemon: SIGTERM/SIGHUP or

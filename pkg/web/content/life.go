@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"godeep/board/clock"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // LifeStep is something that a page comes to once as it loads: "commit",

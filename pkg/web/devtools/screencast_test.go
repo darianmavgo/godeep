@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/mp4"
+	"github.com/darianmavgo/puremedia/mp4"
 )
 
 const coloured = `<style>body { margin: 0; background: rgb(200, 0, 0); height: 3000px }</style>

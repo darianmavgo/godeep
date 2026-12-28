@@ -7,9 +7,9 @@ import (
 
 	"godeep/apps/gomium"
 	"godeep/drivers/apple/macaudio"
-	"godeep/pkg/mp4"
+	"github.com/darianmavgo/puremedia/mp4"
 	"godeep/pkg/web/content"
-	"godeep/pkg/yuv"
+	"github.com/darianmavgo/puremedia/yuv"
 )
 
 // Sound and hardware pictures for the <video> and <audio> of Gomium's pages.

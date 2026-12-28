@@ -11,7 +11,7 @@ import (
 
 	"godeep/apps/sh"
 	"godeep/kernel/proc"
-	"godeep/pkg/hostipc"
+	"github.com/darianmavgo/hostui/hostipc"
 )
 
 func TestKernelHostIPCEndToEnd(t *testing.T) {

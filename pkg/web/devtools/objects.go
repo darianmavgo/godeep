@@ -6,9 +6,9 @@ import (
 	"math"
 	"strconv"
 
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/js"
-	"godeep/pkg/web/v8/value"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/js"
+	"github.com/darianmavgo/gomium/web/v8/value"
 )
 
 // resolve gives a node as an object of the console.

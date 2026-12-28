@@ -5,7 +5,7 @@ import (
 
 	"godeep/fs/memfs"
 	"godeep/pkg/settings"
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 func TestVP9FollowsTheMachine(t *testing.T) {

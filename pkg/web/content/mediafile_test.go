@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/mp4"
+	"github.com/darianmavgo/puremedia/mp4"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/gomium/web/layout"
 )
 
 // beepMP3 is the sound of beepAudio as LAME writes it: one channel, each

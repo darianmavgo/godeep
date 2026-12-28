@@ -8,7 +8,7 @@ import (
 	"text/tabwriter"
 
 	"godeep/pkg/settings"
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 // AboutModes reports whether the switches ask about the browser's modes, and

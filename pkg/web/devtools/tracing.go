@@ -20,9 +20,9 @@ import (
 	"godeep/board/clock"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/js"
-	recording "godeep/pkg/web/trace"
-	"godeep/pkg/web/v8"
+	"github.com/darianmavgo/gomium/web/js"
+	recording "github.com/darianmavgo/gomium/web/trace"
+	"github.com/darianmavgo/gomium/web/v8"
 )
 
 // Tracing is what the Performance panel records with

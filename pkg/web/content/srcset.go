@@ -7,7 +7,7 @@ import (
 	"strings"
 	"weak"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // A page can offer a picture in several files: in the srcset of an img, and in

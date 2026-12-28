@@ -1,9 +1,9 @@
 package content
 
 import (
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/v8"
+	"github.com/darianmavgo/gomium/web/v8"
 )
 
 // Breaks are what the developer tools want to hear of, to have a script pause there. Each

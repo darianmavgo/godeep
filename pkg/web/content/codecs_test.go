@@ -5,10 +5,10 @@ import (
 	"strings"
 	"testing"
 
-	"godeep/pkg/mp4"
+	"github.com/darianmavgo/puremedia/mp4"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/mode"
-	"godeep/pkg/yuv"
+	"github.com/darianmavgo/gomium/web/mode"
+	"github.com/darianmavgo/puremedia/yuv"
 )
 
 // withAAC is a fetcher in the mode of Google Chrome, which plays AAC and H.264.

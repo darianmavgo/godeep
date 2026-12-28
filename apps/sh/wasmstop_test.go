@@ -7,7 +7,7 @@ import (
 
 	"godeep/kernel/proc"
 	"godeep/pkg/settings"
-	"godeep/pkg/web/v8"
+	"github.com/darianmavgo/gomium/web/v8"
 )
 
 // Each of the two switches of the engine leaves the other alone.

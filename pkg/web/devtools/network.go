@@ -22,7 +22,7 @@ import (
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/cookies"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/wire"
+	"github.com/darianmavgo/gomium/web/wire"
 )
 
 func init() { Register("Network", newNetwork) }

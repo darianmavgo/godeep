@@ -4,7 +4,7 @@ import (
 	"slices"
 	"strings"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // modal is the dialog that blocks the rest of the page, or nil.

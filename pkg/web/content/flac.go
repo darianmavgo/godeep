@@ -7,8 +7,8 @@ import (
 	"sort"
 	"time"
 
-	"godeep/pkg/flac"
-	"godeep/pkg/mp4"
+	"github.com/darianmavgo/puremedia/flac"
+	"github.com/darianmavgo/puremedia/mp4"
 )
 
 type flacDecoder struct {

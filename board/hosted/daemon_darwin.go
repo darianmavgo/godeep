@@ -13,7 +13,7 @@ import (
 	"syscall"
 
 	"godeep/kernel"
-	"godeep/pkg/hostipc"
+	"github.com/darianmavgo/hostui/hostipc"
 )
 
 // uiBundleID is GoDeep.app's (mac-app/) bundle identifier: the native

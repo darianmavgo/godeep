@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"godeep/pkg/uitree"
-	"godeep/pkg/uiview"
+	"github.com/darianmavgo/hostui/uitree"
+	"github.com/darianmavgo/hostui/uiview"
 )
 
 // Each markup of the Focus view renders, reads back, keeps the same ids,

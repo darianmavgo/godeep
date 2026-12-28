@@ -6,10 +6,10 @@ import (
 	"errors"
 	"slices"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/js"
-	"godeep/pkg/web/v8/value"
+	"github.com/darianmavgo/gomium/web/js"
+	"github.com/darianmavgo/gomium/web/v8/value"
 )
 
 // The console has a place to run scripts for each frame, not only for the page of the tab.

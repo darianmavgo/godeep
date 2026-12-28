@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 // Every way to a server offers HTTP/2, also where the browser is given its

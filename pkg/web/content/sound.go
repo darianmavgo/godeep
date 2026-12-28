@@ -8,9 +8,9 @@ import (
 
 	"github.com/pion/opus"
 
-	"godeep/pkg/aac"
-	"godeep/pkg/flac"
-	"godeep/pkg/mp4"
+	"github.com/darianmavgo/puremedia/aac"
+	"github.com/darianmavgo/puremedia/flac"
+	"github.com/darianmavgo/puremedia/mp4"
 )
 
 // soundDecoder decodes one sample of a track after the other, to its

@@ -10,7 +10,7 @@ import (
 	"godeep/fs/memfs"
 	"godeep/pkg/panel"
 	"godeep/pkg/settings"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // ntpBox is where Chromium 162's new tab page has an element, in a viewport

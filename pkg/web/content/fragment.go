@@ -5,7 +5,7 @@ import (
 	"net/url"
 	"strings"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // target is the element that the fragment frag of an address means, nil if

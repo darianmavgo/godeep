@@ -16,7 +16,7 @@ import (
 	"godeep/kernel/gpu"
 	"godeep/kernel/input"
 	"godeep/kernel/proc"
-	"godeep/pkg/yuv"
+	"github.com/darianmavgo/puremedia/yuv"
 )
 
 func init() {

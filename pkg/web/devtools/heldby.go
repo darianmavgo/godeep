@@ -3,7 +3,7 @@ package devtools
 import (
 	"image/color"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // heldConfig is Overlay.ImcbHighlightConfig.

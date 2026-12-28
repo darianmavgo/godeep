@@ -7,7 +7,7 @@ import (
 
 	"godeep/pkg/settings"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 // What the settings table says is what the window does.

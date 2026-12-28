@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/gomium/web/layout"
 )
 
 // Clicks on the controls that the browser draws play a real file.

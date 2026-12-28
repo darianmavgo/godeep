@@ -15,7 +15,7 @@ import (
 	"godeep/drivers/apple/nco"
 	"godeep/kernel/dev"
 	"godeep/kernel/dma"
-	"godeep/pkg/mixer"
+	"github.com/darianmavgo/puremedia/mixer"
 )
 
 // PlayLimit is how much silence in a row ends everything that plays, so that a

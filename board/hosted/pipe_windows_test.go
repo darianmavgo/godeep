@@ -11,7 +11,7 @@ import (
 	"github.com/Microsoft/go-winio"
 
 	"godeep/kernel/proc"
-	"godeep/pkg/hostipc"
+	"github.com/darianmavgo/hostui/hostipc"
 )
 
 func TestWindowsNamedPipeOwnerDACLAndIPC(t *testing.T) {

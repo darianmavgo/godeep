@@ -10,7 +10,7 @@ import (
 	"gioui.org/op"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // innerScroll is the scrolling of the boxes in a page: a menu, a list or code

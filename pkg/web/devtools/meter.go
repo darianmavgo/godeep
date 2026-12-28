@@ -7,7 +7,7 @@ import (
 	"math"
 	"time"
 
-	skia "godeep/pkg/web/raster"
+	skia "github.com/darianmavgo/gomium/web/raster"
 )
 
 // The frame rate meter of Rendering, as Chromium's compositor draws it in the corner of

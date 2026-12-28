@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // Accessibility: the tree that screen readers are told of, for the pane beside Styles

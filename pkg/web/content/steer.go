@@ -5,7 +5,7 @@ import (
 	"net/url"
 	"time"
 
-	"godeep/pkg/web/js"
+	"github.com/darianmavgo/gomium/web/js"
 )
 
 // steered reports whether the developer tools let time pass for p.

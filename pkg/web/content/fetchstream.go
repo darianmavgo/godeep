@@ -12,7 +12,7 @@ import (
 	"unicode/utf8"
 
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/js"
+	"github.com/darianmavgo/gomium/web/js"
 )
 
 // maxUnread is how much of an answer waits for the page that asked for it.

@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"godeep/board/clock"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/js"
+	"github.com/darianmavgo/gomium/web/js"
 )
 
 // A page appears while its document is still coming in: it is made of what there

@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"godeep/pkg/web/debuglog"
+	"github.com/darianmavgo/gomium/web/debuglog"
 	"godeep/pkg/web/fetch"
 )
 

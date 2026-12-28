@@ -1,6 +1,6 @@
 # godeep documentation index
 
-Start with [`README.md`](../README.md) for the hands-on tutorial, or [`CLAUDE.md`](../CLAUDE.md) / [`GEMINI.md`](../GEMINI.md) / [`GROK.md`](../GROK.md) for the rules, build commands and constraints. Package tour: [`os/Layout.md`](os/Layout.md).
+Start with [`README.md`](../README.md) for the quick start, [`Apps.md`](Apps.md) for the desktop & CLI app catalog, or [`CLAUDE.md`](../CLAUDE.md) / [`GEMINI.md`](../GEMINI.md) / [`GROK.md`](../GROK.md) for the rules, build commands and constraints. Package tour: [`os/Layout.md`](os/Layout.md).
 
 ## The Mac (native) — `docs/mac/`
 

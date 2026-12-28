@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 func (d *tree) anchor(c *Call) (any, error) {

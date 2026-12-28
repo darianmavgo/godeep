@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"godeep/pkg/web/cookies"
-	"godeep/pkg/web/ws"
+	"github.com/darianmavgo/gomium/web/ws"
 )
 
 const socketPage = `<!doctype html><title>x</title><script>

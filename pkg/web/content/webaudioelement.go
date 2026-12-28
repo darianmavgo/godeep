@@ -4,8 +4,8 @@ import (
 	"context"
 	"sync"
 
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/v8/value"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/v8/value"
 )
 
 // elementFeed is where the sound of a media element goes that is the source of

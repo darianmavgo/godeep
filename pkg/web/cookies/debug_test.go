@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"godeep/pkg/web/debuglog"
+	"github.com/darianmavgo/gomium/web/debuglog"
 )
 
 func TestDebugLog(t *testing.T) {

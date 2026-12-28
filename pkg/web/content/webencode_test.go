@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"godeep/pkg/mp4"
+	"github.com/darianmavgo/puremedia/mp4"
 )
 
 // What VideoEncoder writes, VideoDecoder reads: colours, sizes, layers and what

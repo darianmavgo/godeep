@@ -11,8 +11,8 @@ import (
 	"strings"
 	"sync"
 
-	"godeep/pkg/mp4"
-	"godeep/pkg/web/v8/value"
+	"github.com/darianmavgo/puremedia/mp4"
+	"github.com/darianmavgo/gomium/web/v8/value"
 )
 
 // WebCodecs (w3.org/TR/webcodecs): pages that decode by themselves, with the

@@ -12,7 +12,7 @@ import (
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/webrtc"
+	"github.com/darianmavgo/gomium/web/webrtc"
 )
 
 func openWithOptions(t *testing.T, opt Options, target string) (*Window, *Tab) {

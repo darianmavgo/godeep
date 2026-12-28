@@ -3,7 +3,7 @@ package content
 import (
 	"testing"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 func keys(p *Page, n *dom.Node, l ...string) *dom.Node {

@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // patch makes a tree what new HTML says, and keeps the nodes that are the same in both,

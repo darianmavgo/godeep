@@ -4,7 +4,7 @@ import (
 	"slices"
 	"strings"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // Pictures and frames with loading=lazy load once they come near what the

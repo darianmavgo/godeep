@@ -1,8 +1,8 @@
 package content
 
 import (
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // The timelines that scripts make: ScrollTimeline and ViewTimeline. The

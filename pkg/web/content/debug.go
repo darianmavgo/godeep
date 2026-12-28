@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"strings"
 
-	"godeep/pkg/web/debuglog"
-	"godeep/pkg/web/js"
+	"github.com/darianmavgo/gomium/web/debuglog"
+	"github.com/darianmavgo/gomium/web/js"
 )
 
 // What a page does, for the log that its fetcher has (fetch.Fetcher.SetDebug).

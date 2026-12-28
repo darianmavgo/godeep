@@ -17,9 +17,9 @@ import (
 	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/cookies"
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/mode"
-	"godeep/pkg/web/search"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/mode"
+	"github.com/darianmavgo/gomium/web/search"
 )
 
 // chrome://settings, drawn as Chromium 162 draws it, with the settings that do

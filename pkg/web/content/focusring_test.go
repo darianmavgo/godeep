@@ -3,7 +3,7 @@ package content
 import (
 	"testing"
 
-	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/gomium/web/layout"
 )
 
 // Whether the focus shows, as in Chromium 162.

@@ -18,7 +18,7 @@ import (
 	"godeep/pkg/web/cookies"
 	"godeep/pkg/web/devtools/attach"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/ws"
+	"github.com/darianmavgo/gomium/web/ws"
 )
 
 // attached is a browser without a window on the screen, and a client that drives it over a port.

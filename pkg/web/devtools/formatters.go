@@ -7,9 +7,9 @@ import (
 	"math"
 	"time"
 
-	"godeep/pkg/web/js"
-	"godeep/pkg/web/v8/ignition"
-	"godeep/pkg/web/v8/value"
+	"github.com/darianmavgo/gomium/web/js"
+	"github.com/darianmavgo/gomium/web/v8/ignition"
+	"github.com/darianmavgo/gomium/web/v8/value"
 )
 
 // Custom formatters: a page, or a library that it uses, says with devtoolsFormatters how

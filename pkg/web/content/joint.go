@@ -3,7 +3,7 @@ package content
 import (
 	"sync/atomic"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // joint is how the steps of the document in a tab and of the frames in it

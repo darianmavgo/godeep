@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/mp4"
+	"github.com/darianmavgo/puremedia/mp4"
 )
 
 // hertz is how often sound goes through zero upwards in a second.

@@ -15,7 +15,7 @@ import (
 
 	"godeep/kernel"
 	"godeep/kernel/proc"
-	"godeep/pkg/hostipc"
+	"github.com/darianmavgo/hostui/hostipc"
 )
 
 // spawnKthread runs the hostipc client's read loop as a kernel thread.

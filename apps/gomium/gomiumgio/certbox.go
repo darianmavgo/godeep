@@ -22,7 +22,7 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/widget"
 
-	"godeep/pkg/web/certview"
+	"github.com/darianmavgo/gomium/web/certview"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/cookies"
 )

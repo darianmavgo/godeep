@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/aac"
-	"godeep/pkg/mp4"
+	"github.com/darianmavgo/puremedia/aac"
+	"github.com/darianmavgo/puremedia/mp4"
 )
 
 func TestParseVideoID(t *testing.T) {

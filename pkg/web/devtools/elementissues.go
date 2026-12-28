@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // Issues of single elements: pictures that load late and have no size, and what can be

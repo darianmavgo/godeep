@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // A picture that isn't there is marked, with and without scripts, and no

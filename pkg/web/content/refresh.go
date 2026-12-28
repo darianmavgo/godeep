@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // refresh is the page that a document goes on to by itself, for its Refresh

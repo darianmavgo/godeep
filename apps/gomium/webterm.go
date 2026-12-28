@@ -22,11 +22,11 @@ import (
 	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/cookies"
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/debuglog"
-	webdom "godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/debuglog"
+	webdom "github.com/darianmavgo/gomium/web/dom"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/v8"
+	"github.com/darianmavgo/gomium/web/v8"
 )
 
 // WebTermUsage describes the webterm command (identical in the godeep shell

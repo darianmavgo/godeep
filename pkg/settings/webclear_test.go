@@ -10,7 +10,7 @@ import (
 	"github.com/ncruces/go-sqlite3"
 
 	"godeep/fs/memfs"
-	"godeep/pkg/web/idb"
+	"github.com/darianmavgo/gomium/web/idb"
 )
 
 func TestWebForget(t *testing.T) {

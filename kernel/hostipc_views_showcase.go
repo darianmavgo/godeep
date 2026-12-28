@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"sync"
 
-	"godeep/pkg/uiview"
-	swiftui "godeep/swiftui/template"
+	"github.com/darianmavgo/hostui/uiview"
+	swiftui "github.com/darianmavgo/hostui/swiftui/template"
 )
 
 var showcaseTemplates = sync.OnceValue(func() map[string]uiview.Executer {

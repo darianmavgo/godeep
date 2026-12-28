@@ -11,7 +11,7 @@ import (
 	"godeep/drivers/apple/macaudio"
 	"godeep/kernel/proc"
 	"godeep/kernel/wm"
-	"godeep/pkg/speech"
+	"github.com/darianmavgo/puremedia/speech"
 )
 
 // The narrator is godeep's VoiceOver: while it is on (Cmd+F5) it speaks the

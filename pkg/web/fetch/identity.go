@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 // Identity is another browser that a tab says it is, instead of what the mode says: the

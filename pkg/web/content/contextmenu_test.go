@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/gomium/web/layout"
 )
 
 // What the menu for a right click has to know of videos, sounds and iframes,

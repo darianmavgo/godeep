@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // What a page hears of the right and the middle button. The lines are Chromium

@@ -46,8 +46,8 @@ function Stop-GoDeepWin11 {
 }
 
 if ($Hot) {
-    Write-Host "[win11-iter] Starting hot-reload loop (air -c .air.win11.toml)..."
-    & go tool air -c .air.win11.toml
+    Write-Host "[win11-iter] Starting hot-reload loop (air -c tools/air/.air.win11.toml)..."
+    & go tool air -c tools/air/.air.win11.toml
     exit $LASTEXITCODE
 }
 

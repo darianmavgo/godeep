@@ -7,10 +7,10 @@ import (
 	"slices"
 	"time"
 
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/layout"
-	"godeep/pkg/web/paint"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/layout"
+	"github.com/darianmavgo/gomium/web/paint"
 )
 
 // How often what moves is drawn. If that takes long there is as much time for

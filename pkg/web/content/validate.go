@@ -7,9 +7,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/forms"
-	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/forms"
+	"github.com/darianmavgo/gomium/web/layout"
 )
 
 // bubble is the message under a field that isn't as its page asks.

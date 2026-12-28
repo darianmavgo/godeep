@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // Chromium asks for the files of a document in the order in which its look ahead

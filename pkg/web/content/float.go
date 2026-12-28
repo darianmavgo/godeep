@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/v8/value"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/v8/value"
 )
 
 // Picture in picture (float.js): the video of an element in a small window over

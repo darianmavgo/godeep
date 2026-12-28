@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 // Mode is the browser that the page is to be as.

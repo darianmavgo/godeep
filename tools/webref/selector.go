@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // simpleSelector is one compound selector: tag, #id, .class and [attr] /

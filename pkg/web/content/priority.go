@@ -4,7 +4,7 @@ import (
 	"strconv"
 	"strings"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // scanned is what Chromium's look ahead at the document says of how much its

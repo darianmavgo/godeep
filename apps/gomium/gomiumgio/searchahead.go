@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/search"
+	"github.com/darianmavgo/gomium/web/search"
 )
 
 // Pages of results are asked for before Enter as Chromium's

@@ -20,11 +20,11 @@ import (
 	"godeep/apps/gomium"
 	"godeep/kernel/klog"
 	"godeep/kernel/proc"
-	"godeep/pkg/h26x"
-	"godeep/pkg/vp9"
-	"godeep/pkg/vp9/clips"
-	"godeep/pkg/vp9/soft"
-	"godeep/pkg/yuv"
+	"github.com/darianmavgo/puremedia/h26x"
+	"github.com/darianmavgo/puremedia/vp9"
+	"github.com/darianmavgo/puremedia/vp9/clips"
+	"github.com/darianmavgo/puremedia/vp9/soft"
+	"github.com/darianmavgo/puremedia/yuv"
 )
 
 // testVP9 measures VP9 in software, without a sound and without the hardware

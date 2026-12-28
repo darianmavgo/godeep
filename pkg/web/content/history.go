@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"strings"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // HistoryEntry is a step of the tab's history: an address, and the state that

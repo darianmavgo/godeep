@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // What a page hears of clicks by mouse, by key, through a label and by script.

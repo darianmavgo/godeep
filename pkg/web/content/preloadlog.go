@@ -10,7 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // What speculation rules a page has and what has become of the pages that they want, for

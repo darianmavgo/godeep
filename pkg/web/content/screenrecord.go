@@ -4,7 +4,7 @@ import (
 	"image"
 	"time"
 
-	"godeep/pkg/av1"
+	"github.com/darianmavgo/puremedia/av1"
 )
 
 // Drawn counts the times that p looked different. waits says that it does again, which the

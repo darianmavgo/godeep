@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"strings"
 
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // What an emulated device has around the page, and what it can't show.

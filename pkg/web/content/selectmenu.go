@@ -5,9 +5,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/layout"
 )
 
 // openMenu is the list of a drop-down that is open. It lies over the page.

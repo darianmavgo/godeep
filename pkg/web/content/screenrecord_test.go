@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/mp4"
-	"godeep/pkg/yuv"
+	"github.com/darianmavgo/puremedia/mp4"
+	"github.com/darianmavgo/puremedia/yuv"
 )
 
 // TestScreenFile films a dark picture that becomes a light one.

@@ -18,7 +18,7 @@ import (
 	"godeep/kernel/font"
 	"godeep/kernel/gpu"
 	"godeep/kernel/proc"
-	"godeep/pkg/pic"
+	"github.com/darianmavgo/puremedia/pic"
 )
 
 func init() {

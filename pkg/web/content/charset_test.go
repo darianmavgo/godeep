@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 func TestDocumentCharset(t *testing.T) {

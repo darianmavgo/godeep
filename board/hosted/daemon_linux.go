@@ -12,7 +12,7 @@ import (
 	"syscall"
 
 	"godeep/kernel"
-	"godeep/pkg/hostipc"
+	"github.com/darianmavgo/hostui/hostipc"
 )
 
 // Run boots godeep on the host terminal. When no daemon owns this user's

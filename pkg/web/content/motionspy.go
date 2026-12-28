@@ -1,12 +1,12 @@
 package content
 
 import (
-	"godeep/pkg/web/trace"
+	"github.com/darianmavgo/gomium/web/trace"
 	"math"
 	"strconv"
 	"time"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // MotionInfo is what the developer tools show of an animation: one of a script, or

@@ -7,11 +7,11 @@ import (
 	"hash/crc32"
 	"time"
 
-	h264clips "godeep/pkg/h264/clips"
-	h265clips "godeep/pkg/h265/clips"
-	"godeep/pkg/h26x"
-	"godeep/pkg/vp9"
-	vp9clips "godeep/pkg/vp9/clips"
+	h264clips "github.com/darianmavgo/puremedia/h264/clips"
+	h265clips "github.com/darianmavgo/puremedia/h265/clips"
+	"github.com/darianmavgo/puremedia/h26x"
+	"github.com/darianmavgo/puremedia/vp9"
+	vp9clips "github.com/darianmavgo/puremedia/vp9/clips"
 )
 
 // tests are the clips of each codec.

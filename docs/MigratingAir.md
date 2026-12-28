@@ -17,13 +17,13 @@ its arguments, the arch directory) with air's own flags (`-build.cmd`,
 
 | Target | Config | What air rebuilds and restarts |
 |---|---|---|
-| `make launch linux` (`linux-hot`) | `.air.linux.toml` | godeep + godeep-ui (Qt); each build runs `make stop linux` first |
-| `make launch macos` (`macos-hot`) | `.air.macos.toml` | godeep + GoDeep.app (Swift); `make stop macos` |
-| `make launch win11` (`win11-hot`) | `.air.win11.toml` | godeep.exe + GoDeepUI.exe (WPF); `make stop win11` |
-| `make parallels-hot` (alias `make hot`) | `.air.toml` | `make parallels` (reboots the VM; starts clipd) |
-| `make hosted-hot` (alias `make hot-hosted`) | `.air.hosted.toml` | `godeep` running here |
-| `make gooutside-hot` | `.air.gooutside.toml` | `godeep gooutside $GOOUTSIDE_ADDR $GOOUTSIDE_SUB [CMD]` |
-| `make logrecv-hot` | `.air.logrecv.toml` | `godeep logrecv` |
+| `make launch linux` (`linux-hot`) | `tools/air/.air.linux.toml` | godeep + godeep-ui (Qt); each build runs `make stop linux` first |
+| `make launch macos` (`macos-hot`) | `tools/air/.air.macos.toml` | godeep + GoDeep.app (Swift); `make stop macos` |
+| `make launch win11` (`win11-hot`) | `tools/air/.air.win11.toml` | godeep.exe + GoDeepUI.exe (WPF); `make stop win11` |
+| `make parallels-hot` (alias `make hot`) | `tools/air/.air.toml` | `make parallels` (reboots the VM; starts clipd) |
+| `make hosted-hot` (alias `make hot-hosted`) | `tools/air/.air.hosted.toml` | `godeep` running here |
+| `make gooutside-hot` | `tools/air/.air.gooutside.toml` | `godeep gooutside $GOOUTSIDE_ADDR $GOOUTSIDE_SUB [CMD]` |
+| `make logrecv-hot` | `tools/air/.air.logrecv.toml` | `godeep logrecv` |
 
 `make launch OS` stops the godeep --tray and native windows already running
 (older builds) before every start (`make stop OS`), and again on ^C

@@ -6,9 +6,9 @@ import (
 	"slices"
 	"strings"
 
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
-	skia "godeep/pkg/web/raster"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/dom"
+	skia "github.com/darianmavgo/gomium/web/raster"
 )
 
 // FontNews is a web font that has come, for the developer tools (CSS.FontFace).

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 	"godeep/pkg/web/fetch"
 )
 

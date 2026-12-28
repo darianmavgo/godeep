@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/dom"
-	v8value "godeep/pkg/web/v8/value"
+	"github.com/darianmavgo/gomium/web/dom"
+	v8value "github.com/darianmavgo/gomium/web/v8/value"
 )
 
 // Animation: the Animations panel (blink's inspector_animation_agent.cc). Not there

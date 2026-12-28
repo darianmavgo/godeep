@@ -12,7 +12,7 @@ import (
 
 	"golang.org/x/image/draw"
 
-	"godeep/pkg/pic"
+	"github.com/darianmavgo/puremedia/pic"
 )
 
 // maxPicturePixels bounds a picture DecodePicture accepts (8K × 8K): the

@@ -7,7 +7,7 @@ import (
 
 	"godeep/apps/sh"
 	"godeep/kernel/proc"
-	"godeep/pkg/uilink"
+	"github.com/darianmavgo/hostui/uilink"
 )
 
 // startUILink serves the native UI's link (docs/os/UILink.md) in the

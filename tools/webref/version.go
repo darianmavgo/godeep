@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 // ChromiumVersion is the one version that comparisons are made with if no other

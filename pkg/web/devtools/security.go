@@ -10,7 +10,7 @@ import (
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
-	wiretls "godeep/pkg/web/tls"
+	wiretls "github.com/darianmavgo/gomium/web/tls"
 )
 
 // Security: how the page came, and with which certificate, as Chromium's

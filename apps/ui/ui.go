@@ -10,8 +10,8 @@ import (
 
 	"godeep/kernel/proc"
 	"godeep/kernel/prog"
-	"godeep/pkg/uidsl"
-	swiftui "godeep/swiftui/template"
+	"github.com/darianmavgo/hostui/uidsl"
+	swiftui "github.com/darianmavgo/hostui/swiftui/template"
 )
 
 func init() {

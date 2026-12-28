@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/paint"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/paint"
 )
 
 // LayerTree: the Layers panel (blink's inspector_layer_tree_agent.cc). Gomium paints a page

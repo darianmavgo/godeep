@@ -5,8 +5,8 @@ import (
 	"math"
 	"slices"
 
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/layout"
 )
 
 // Flash is what the developer tools show of the work that a page makes: the parts that are

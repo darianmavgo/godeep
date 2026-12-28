@@ -5,7 +5,7 @@ import (
 	"sync/atomic"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // A page is shown as soon as it is styled, and lives from then on: it moves,

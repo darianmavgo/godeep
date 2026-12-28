@@ -7,7 +7,7 @@ import (
 	"time"
 	"weak"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // Elements that a page throws away are collected, whatever it did with them,

@@ -4,7 +4,7 @@ import (
 	"errors"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 func (d *tree) boundary(c *Call) (any, error) {

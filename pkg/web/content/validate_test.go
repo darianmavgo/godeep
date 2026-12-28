@@ -3,7 +3,7 @@ package content
 import (
 	"testing"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 const signUp = `<!doctype html><style>input:invalid{color:red}input:user-invalid{background:rgb(1, 2, 3)}</style>

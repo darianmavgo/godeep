@@ -3,7 +3,7 @@ package content
 import (
 	"math"
 
-	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/gomium/web/layout"
 )
 
 // Across is how far the page can be scrolled to the right, and whether the person may do

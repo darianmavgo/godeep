@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/layout"
 )
 
 // playerMenu is the menu of a video or sound with controls that is open. As

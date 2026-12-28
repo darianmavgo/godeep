@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"sort"
 
-	"godeep/pkg/web/idb"
+	"github.com/darianmavgo/gomium/web/idb"
 )
 
 // idbHub is what p's profile has for indexedDB. The pages that hear each other's

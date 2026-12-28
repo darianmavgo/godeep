@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/gomium/web/layout"
 )
 
 // Where a click leads when both a script and what was clicked go somewhere: to

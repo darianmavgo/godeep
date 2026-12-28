@@ -4,8 +4,8 @@ import (
 	"image/color"
 	"strings"
 
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/layout"
 )
 
 // The role and the name of an element for those who don't see the page, as "HTML

@@ -3,7 +3,7 @@ package content
 import (
 	"testing"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // What the mouse is over and what has the focus are styled by :hover, :focus,

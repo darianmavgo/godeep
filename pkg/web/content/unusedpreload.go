@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"godeep/board/clock"
-	"godeep/pkg/web/trace"
+	"github.com/darianmavgo/gomium/web/trace"
 )
 
 // unusedAfter is how long after its load a page may take to use what it has preloaded

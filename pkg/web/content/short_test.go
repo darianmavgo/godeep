@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // TestShortWay makes the same random changes in two pages. One may make them in the short

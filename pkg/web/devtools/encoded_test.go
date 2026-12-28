@@ -15,7 +15,7 @@ import (
 	"strings"
 	"testing"
 
-	"godeep/pkg/pic"
+	"github.com/darianmavgo/puremedia/pic"
 )
 
 // TestEncodedResponse: Audits.getEncodedResponse answers as Chromium 162's does. The

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"godeep/pkg/mp4"
+	"github.com/darianmavgo/puremedia/mp4"
 )
 
 // What a SourceBuffer does with what is appended, besides keeping it: the

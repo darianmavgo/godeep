@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/gomium/web/layout"
 )
 
 // Another text color is put into the layout as it is, and that is the same as

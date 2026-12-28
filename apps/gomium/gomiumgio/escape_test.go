@@ -9,7 +9,7 @@ import (
 	"gioui.org/io/key"
 	"gioui.org/layout"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // Escape reaches the page through the window, whether a field of the page has

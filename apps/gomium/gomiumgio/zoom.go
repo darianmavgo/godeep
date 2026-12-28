@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"godeep/pkg/settings"
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 // Zoom as in Chromium: the steps and limits are the mode's, and what is chosen

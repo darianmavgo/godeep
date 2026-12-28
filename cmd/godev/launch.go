@@ -33,9 +33,9 @@ func init() {
 	})
 }
 
-// launchAir runs air with .air.NAME.toml until ^C.
+// launchAir runs air with tools/air/.air.NAME.toml until ^C.
 func launchAir(r *Run, name string) error {
-	args := []string{"tool", "air", "-c", ".air." + name + ".toml"}
+	args := []string{"tool", "air", "-c", "tools/air/.air." + name + ".toml"}
 	if name == "win11" { // GoDeepUI.exe is in bin/windows-GOARCH
 		args = append(args, "-build.entrypoint", hostBin()+"/GoDeepUI.exe")
 	}

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/mp4"
+	"github.com/darianmavgo/puremedia/mp4"
 )
 
 // beepAAC is beepAudio's AAC as an .aac file has it: an ADTS header before

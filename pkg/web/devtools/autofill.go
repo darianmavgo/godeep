@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // Autofill: filling forms with addresses and cards that the client gives (Chromium's

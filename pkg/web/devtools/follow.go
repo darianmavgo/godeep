@@ -4,7 +4,7 @@ import (
 	"slices"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // The client is told of what changes in the part of the tree that it knows. Blink

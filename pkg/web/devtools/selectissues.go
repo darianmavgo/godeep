@@ -4,7 +4,7 @@ import (
 	"slices"
 	"strings"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // What may not be in a select with appearance: base-select (blink's

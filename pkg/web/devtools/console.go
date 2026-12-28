@@ -4,7 +4,7 @@ import (
 	"slices"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/js"
+	"github.com/darianmavgo/gomium/web/js"
 )
 
 // Console: the older way to hear of console messages, as texts only

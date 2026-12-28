@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // Input.dispatchTouchEvent: fingers on the page, as Chromium's input_handler.cc makes

@@ -8,7 +8,7 @@ import (
 	"slices"
 	"time"
 
-	"godeep/pkg/aac"
+	"github.com/darianmavgo/puremedia/aac"
 )
 
 // testRecord does what `camera record` does: five seconds of the camera and

@@ -4,7 +4,7 @@ import (
 	"sync"
 
 	"godeep/pkg/web/content"
-	recording "godeep/pkg/web/trace"
+	recording "github.com/darianmavgo/gomium/web/trace"
 )
 
 // WebAudio is what the WebAudio panel hears of the page's audio contexts and nodes

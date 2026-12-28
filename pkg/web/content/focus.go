@@ -1,6 +1,6 @@
 package content
 
-import "godeep/pkg/web/dom"
+import "github.com/darianmavgo/gomium/web/dom"
 
 // FocusedByScript is the element the page's scripts see as focused, nil when
 // there is none: a script moves it with focus().

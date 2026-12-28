@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // Gestures that the browser makes itself: Input.synthesizeTapGesture,

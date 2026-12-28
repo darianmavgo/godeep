@@ -15,7 +15,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 
-	"godeep/pkg/web/share"
+	"github.com/darianmavgo/gomium/web/share"
 )
 
 // renderer is what Chromium has a process for: a tab, or tabs whose scripts can

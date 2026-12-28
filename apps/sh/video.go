@@ -17,11 +17,11 @@ import (
 	"godeep/drivers/apple/macaudio"
 	"godeep/kernel/gpu"
 	"godeep/kernel/input"
-	"godeep/pkg/aac"
-	"godeep/pkg/mp4"
-	"godeep/pkg/prores"
-	"godeep/pkg/webm"
-	"godeep/pkg/yuv"
+	"github.com/darianmavgo/puremedia/aac"
+	"github.com/darianmavgo/puremedia/mp4"
+	"github.com/darianmavgo/puremedia/prores"
+	"github.com/darianmavgo/puremedia/webm"
+	"github.com/darianmavgo/puremedia/yuv"
 )
 
 // Video in the player: MP4, MOV, WebM and MKV files. H.264, H.265 and VP9

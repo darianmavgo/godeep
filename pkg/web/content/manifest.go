@@ -12,9 +12,9 @@ import (
 	"strconv"
 	"strings"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 	"godeep/pkg/web/fetch"
-	skia "godeep/pkg/web/raster"
+	skia "github.com/darianmavgo/gomium/web/raster"
 )
 
 // siteManifest is what a page keeps of its web app manifest.

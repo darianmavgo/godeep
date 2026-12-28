@@ -14,12 +14,12 @@ import (
 	"time"
 
 	"godeep/board/clock"
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/dom"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/forms"
-	"godeep/pkg/web/layout"
-	"godeep/pkg/web/paint"
+	"github.com/darianmavgo/gomium/web/forms"
+	"github.com/darianmavgo/gomium/web/layout"
+	"github.com/darianmavgo/gomium/web/paint"
 )
 
 // FormSubmission describes an HTTP POST (or non-GET) form submission produced

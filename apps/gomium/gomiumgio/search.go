@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"godeep/pkg/settings"
-	"godeep/pkg/web/mode"
-	"godeep/pkg/web/search"
+	"github.com/darianmavgo/gomium/web/mode"
+	"github.com/darianmavgo/gomium/web/search"
 )
 
 // searchPrefs is what is kept in godeep.db about searching, under the key

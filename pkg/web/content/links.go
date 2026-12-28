@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // linkFetch is what a link element downloads: a stylesheet, a file it

@@ -8,10 +8,10 @@ import (
 	"time"
 
 	"godeep/board/clock"
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
-	skia "godeep/pkg/web/raster"
-	"godeep/pkg/web/trace"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/dom"
+	skia "github.com/darianmavgo/gomium/web/raster"
+	"github.com/darianmavgo/gomium/web/trace"
 )
 
 // pictureKey is one picture that an element shows.

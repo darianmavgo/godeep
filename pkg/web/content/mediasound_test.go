@@ -12,7 +12,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"godeep/pkg/mp4"
+	"github.com/darianmavgo/puremedia/mp4"
 )
 
 // beepAudio is sound as YouTube sends it, 44.1 kHz AAC in a fragmented MP4:

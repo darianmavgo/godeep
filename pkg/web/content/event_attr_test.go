@@ -3,7 +3,7 @@ package content
 import (
 	"testing"
 
-	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/gomium/web/layout"
 )
 
 func clickID(t *testing.T, p *Page, id string) {

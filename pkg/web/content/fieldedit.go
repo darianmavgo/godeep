@@ -7,9 +7,9 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/forms"
-	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/forms"
+	"github.com/darianmavgo/gomium/web/layout"
 )
 
 // edit is where the caret of a text field is, and what of its text is

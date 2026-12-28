@@ -17,8 +17,8 @@ import (
 	"godeep/fs/memfs"
 	"godeep/pkg/settings"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/mode"
-	"godeep/pkg/web/search"
+	"github.com/darianmavgo/gomium/web/mode"
+	"github.com/darianmavgo/gomium/web/search"
 )
 
 // While somebody types, an engine of the test's own is asked as Chromium 162

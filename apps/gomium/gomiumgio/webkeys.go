@@ -12,7 +12,7 @@ import (
 	"gioui.org/layout"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // Keys that are held with others, and those others, are the page's first, as in

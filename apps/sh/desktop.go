@@ -30,7 +30,7 @@ import (
 	"godeep/kernel/wm"
 	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
-	"godeep/pkg/yuv"
+	"github.com/darianmavgo/puremedia/yuv"
 )
 
 // desktop: terminal windows on the screen. The desktop (this builtin's

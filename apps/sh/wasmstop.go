@@ -6,8 +6,8 @@ import (
 
 	"godeep/kernel/proc"
 	"godeep/pkg/settings"
-	"godeep/pkg/web/v8"
-	"godeep/pkg/web/v8/nativecheck"
+	"github.com/darianmavgo/gomium/web/v8"
+	"github.com/darianmavgo/gomium/web/v8/nativecheck"
 )
 
 const wasmstopUsage = "usage: wasmstop [status|on|off|test]"

@@ -10,10 +10,10 @@ import (
 	"time"
 
 	"godeep/board/clock"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/layout"
-	"godeep/pkg/web/trace"
+	"github.com/darianmavgo/gomium/web/layout"
+	"github.com/darianmavgo/gomium/web/trace"
 )
 
 // What the Performance panel records of a page besides its scripts (js/trace.go): how it

@@ -9,9 +9,9 @@ import (
 	"strings"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/js"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/js"
 )
 
 // obj is an object of the protocol.

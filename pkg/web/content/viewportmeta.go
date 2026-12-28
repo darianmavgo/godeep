@@ -4,7 +4,7 @@ import (
 	"math"
 	"strings"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // How large a page is laid out on a telephone, and how much of it that shows:

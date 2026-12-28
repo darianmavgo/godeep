@@ -36,7 +36,7 @@ import (
 	"godeep/kernel/vfs"
 	"godeep/net/netstack"
 	"godeep/net/tailscale"
-	"godeep/pkg/hostipc"
+	"github.com/darianmavgo/hostui/hostipc"
 	"godeep/pkg/settings"
 )
 

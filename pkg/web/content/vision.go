@@ -6,9 +6,9 @@ import (
 	"math"
 	"sync"
 
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
-	skia "godeep/pkg/web/raster"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/dom"
+	skia "github.com/darianmavgo/gomium/web/raster"
 )
 
 // visions are the SVG filters through which someone with a weakness of the eyes

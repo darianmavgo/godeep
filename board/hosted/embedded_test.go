@@ -12,7 +12,7 @@ import (
 
 	"godeep/kernel"
 	"godeep/kernel/proc"
-	"godeep/pkg/hostipc"
+	"github.com/darianmavgo/hostui/hostipc"
 )
 
 func spawnEmbeddedClient(fn func(context.Context)) bool {

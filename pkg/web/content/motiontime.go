@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"godeep/pkg/web/css"
+	"github.com/darianmavgo/gomium/web/css"
 )
 
 // The time of the motions, and the events they send: after Blink's

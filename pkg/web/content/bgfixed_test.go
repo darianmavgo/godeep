@@ -5,7 +5,7 @@ import (
 	"image/color"
 	"testing"
 
-	"godeep/pkg/web/paint"
+	"github.com/darianmavgo/gomium/web/paint"
 )
 
 // A background that is fixed to the window is placed in that, also when the

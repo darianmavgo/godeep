@@ -5,7 +5,7 @@ import (
 	"image/color"
 	"math"
 
-	skia "godeep/pkg/web/raster"
+	skia "github.com/darianmavgo/gomium/web/raster"
 )
 
 // "Scrolling performance issues" and "Layer borders" of Rendering. Gomium paints a page as

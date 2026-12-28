@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // keptPage is a page that the tab has left and still has, for Back and Forward

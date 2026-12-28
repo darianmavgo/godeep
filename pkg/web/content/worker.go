@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"godeep/pkg/web/share"
-	"godeep/pkg/web/v8"
+	"github.com/darianmavgo/gomium/web/share"
+	"github.com/darianmavgo/gomium/web/v8"
 	"maps"
 	"net/http"
 	"net/url"
@@ -14,12 +14,12 @@ import (
 	"sync"
 	"time"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/js"
-	"godeep/pkg/web/raster"
-	"godeep/pkg/web/trace"
-	"godeep/pkg/web/v8/value"
+	"github.com/darianmavgo/gomium/web/js"
+	"github.com/darianmavgo/gomium/web/raster"
+	"github.com/darianmavgo/gomium/web/trace"
+	"github.com/darianmavgo/gomium/web/v8/value"
 )
 
 // worker is a Worker or a SharedWorker: a runtime of its own on a goroutine of

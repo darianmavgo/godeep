@@ -13,7 +13,7 @@ import (
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 // What Chromium 162.0.8227 told of the same server, whose certificate it was made to

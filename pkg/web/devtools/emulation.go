@@ -12,7 +12,7 @@ import (
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/v8"
+	"github.com/darianmavgo/gomium/web/v8"
 )
 
 // Emulation: the device toolbar, and what Rendering and Sensors have a page believe

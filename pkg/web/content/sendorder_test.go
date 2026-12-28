@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // Files go out in the order of the document, those that matter less after the

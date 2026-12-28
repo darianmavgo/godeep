@@ -5,7 +5,7 @@ import (
 
 	"godeep/fs/hostdir"
 	"godeep/pkg/settings"
-	"godeep/pkg/web/v8"
+	"github.com/darianmavgo/gomium/web/v8"
 )
 
 // The switch in godeep.db reaches the engine of the pages opened after it.

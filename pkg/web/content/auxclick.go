@@ -3,7 +3,7 @@ package content
 import (
 	"encoding/json"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // The other buttons of the mouse, numbered as in a page's events.

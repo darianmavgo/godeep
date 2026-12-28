@@ -1,8 +1,8 @@
 package content
 
 import (
-	"godeep/pkg/web/js"
-	"godeep/pkg/web/v8"
+	"github.com/darianmavgo/gomium/web/js"
+	"github.com/darianmavgo/gomium/web/v8"
 )
 
 // What the developer tools warn of when somebody wants to know (blink's performance_monitor.cc,

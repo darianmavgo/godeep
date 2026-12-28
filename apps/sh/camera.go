@@ -20,10 +20,10 @@ import (
 	"godeep/kernel/gpu"
 	"godeep/kernel/input"
 	"godeep/kernel/proc"
-	"godeep/pkg/aac"
-	"godeep/pkg/denoise"
-	"godeep/pkg/mp4"
-	"godeep/pkg/yuv"
+	"github.com/darianmavgo/puremedia/aac"
+	"github.com/darianmavgo/puremedia/denoise"
+	"github.com/darianmavgo/puremedia/mp4"
+	"github.com/darianmavgo/puremedia/yuv"
 )
 
 // Camera records films: the camera's pictures through the H.264 encoder,

@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // Editing the tree, which can be undone, as Blink's DOMEditor and InspectorHistory do.

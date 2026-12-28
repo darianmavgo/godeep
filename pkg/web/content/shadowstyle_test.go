@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // The wanted values are what Chrome says for the same page.

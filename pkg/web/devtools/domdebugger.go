@@ -6,7 +6,7 @@ import (
 	"weak"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // DOMDebugger is the breakpoints on changes of the tree, on events and on requests, as in

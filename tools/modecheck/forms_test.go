@@ -23,7 +23,7 @@ import (
 	"unicode/utf8"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 	"godeep/tools/wiretap"
 )
 

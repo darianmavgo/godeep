@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/webm"
+	"github.com/darianmavgo/puremedia/webm"
 )
 
 // liveWebM is beepWebM as it is recorded live: no length, no index, and

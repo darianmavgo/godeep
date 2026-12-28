@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"testing"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // A document sent as XML is read as XML: its styles may be in CDATA, and an

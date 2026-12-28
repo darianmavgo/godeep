@@ -1,8 +1,8 @@
 package content
 
 import (
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // darkens reports whether automatic dark mode is on, which only the developer tools switch.

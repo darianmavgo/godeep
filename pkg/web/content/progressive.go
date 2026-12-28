@@ -28,11 +28,11 @@ import (
 	"time"
 	"weak"
 
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/dom"
 	"godeep/pkg/web/fetch"
-	skia "godeep/pkg/web/raster"
-	"godeep/pkg/web/trace"
+	skia "github.com/darianmavgo/gomium/web/raster"
+	"github.com/darianmavgo/gomium/web/trace"
 )
 
 const (

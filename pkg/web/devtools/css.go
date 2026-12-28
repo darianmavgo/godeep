@@ -10,8 +10,8 @@ import (
 	"unicode/utf8"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // CSS: what stands beside the tree of elements. Sheets are here; cssrules.go has the

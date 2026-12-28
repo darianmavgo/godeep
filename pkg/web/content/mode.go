@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 // modeForScripts is what the page's scripts are told that comes from the

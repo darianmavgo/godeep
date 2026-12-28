@@ -6,8 +6,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/v8/cldr"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/v8/cldr"
 )
 
 // This file is about what the fields of a form get from an address or a card, as

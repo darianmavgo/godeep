@@ -4,7 +4,7 @@ import (
 	"regexp"
 	"slices"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // What Chromium's password manager tells the developers of a page about its

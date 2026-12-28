@@ -21,7 +21,7 @@ import (
 
 	"godeep/board/clock"
 	"godeep/pkg/web/cookies"
-	"godeep/pkg/web/trace"
+	"github.com/darianmavgo/gomium/web/trace"
 )
 
 // Watch tells the developer tools of a tab what its pages request, as it is sent

@@ -5,7 +5,7 @@ import (
 	"gioui.org/io/pointer"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // otherButton tells the page of the middle and the right button. It reports

@@ -12,7 +12,7 @@ import (
 
 	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // What changes the passwords at chrome://password-manager: its form, and files

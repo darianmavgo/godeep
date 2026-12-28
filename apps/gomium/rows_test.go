@@ -6,7 +6,7 @@ import (
 	"godeep/fs/memfs"
 	"godeep/pkg/settings"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 // TestRowOfCache: cache.megabytes of browser_settings is how long the file of

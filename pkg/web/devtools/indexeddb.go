@@ -10,8 +10,8 @@ import (
 	"unicode/utf8"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/idb"
-	"godeep/pkg/web/js"
+	"github.com/darianmavgo/gomium/web/idb"
+	"github.com/darianmavgo/gomium/web/js"
 )
 
 // IndexedDB is the databases of a site

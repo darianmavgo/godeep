@@ -4,7 +4,7 @@ import (
 	"context"
 	"sync"
 
-	"godeep/pkg/web/idb"
+	"github.com/darianmavgo/gomium/web/idb"
 )
 
 // BroadcastBus routes same-origin BroadcastChannel messages across live Pages

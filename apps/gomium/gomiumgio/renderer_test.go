@@ -13,10 +13,10 @@ import (
 	"time"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/mode"
-	"godeep/pkg/web/share"
+	"github.com/darianmavgo/gomium/web/mode"
+	"github.com/darianmavgo/gomium/web/share"
 )
 
 // twoTabs shows a page that counts beside another, with frames of the window

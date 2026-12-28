@@ -11,7 +11,7 @@ import (
 	"net/url"
 
 	"bytes"
-	"godeep/pkg/web/debuglog"
+	"github.com/darianmavgo/gomium/web/debuglog"
 )
 
 // The examples of RFC 7616 (3.9.1) and RFC 2617 (3.5).

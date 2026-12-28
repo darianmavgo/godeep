@@ -7,8 +7,8 @@ import (
 	"math"
 	"time"
 
-	"godeep/pkg/prores"
-	"godeep/pkg/prores/clips"
+	"github.com/darianmavgo/puremedia/prores"
+	"github.com/darianmavgo/puremedia/prores/clips"
 )
 
 const (

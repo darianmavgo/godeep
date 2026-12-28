@@ -6,8 +6,8 @@ import (
 	"io"
 	"time"
 
-	"godeep/pkg/mp4"
-	"godeep/pkg/webm"
+	"github.com/darianmavgo/puremedia/mp4"
+	"github.com/darianmavgo/puremedia/webm"
 )
 
 // mediaStream is a file without a list of all its samples: it is read from

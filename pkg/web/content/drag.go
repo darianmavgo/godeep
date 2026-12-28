@@ -6,8 +6,8 @@ import (
 	"path"
 	"strings"
 
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // Dragging and dropping (HTML §6.11), ported from Chromium 162: what the mouse takes along

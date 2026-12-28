@@ -8,9 +8,9 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/layout"
 )
 
 // The style sheets of a page for the developer tools, which show their texts as

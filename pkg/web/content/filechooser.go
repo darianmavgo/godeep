@@ -6,7 +6,7 @@ import (
 	"slices"
 	"sync"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // FileChooser is the file dialog of a field, for who takes it instead of the person.

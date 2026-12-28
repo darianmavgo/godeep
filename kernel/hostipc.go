@@ -26,7 +26,7 @@ import (
 	"godeep/kernel/tty"
 	"godeep/kernel/vfs"
 	"godeep/pkg/gooutside"
-	"godeep/pkg/hostipc"
+	"github.com/darianmavgo/hostui/hostipc"
 	"godeep/pkg/settings"
 
 	"godeep/pkg/sqlvfs"

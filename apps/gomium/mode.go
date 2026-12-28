@@ -5,7 +5,7 @@ import (
 
 	"godeep/board/computer"
 	"godeep/pkg/settings"
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 // ModeHere is the browser mode called name, or the chosen one, with what it

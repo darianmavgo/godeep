@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/webm"
+	"github.com/darianmavgo/puremedia/webm"
 )
 
 func webmBuffer() (*mediaPlayer, *mediaBuffer) {

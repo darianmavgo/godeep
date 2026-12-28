@@ -7,10 +7,10 @@ import (
 	"time"
 
 	"godeep/kernel/dma"
-	"godeep/pkg/h264"
-	"godeep/pkg/h265"
-	"godeep/pkg/h26x"
-	"godeep/pkg/yuv"
+	"github.com/darianmavgo/puremedia/h264"
+	"github.com/darianmavgo/puremedia/h265"
+	"github.com/darianmavgo/puremedia/h26x"
+	"github.com/darianmavgo/puremedia/yuv"
 )
 
 // Image is a decoded picture, which the receiver may keep.

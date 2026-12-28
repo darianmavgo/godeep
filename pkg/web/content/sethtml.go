@@ -6,9 +6,9 @@ import (
 
 	"golang.org/x/net/html/atom"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/html"
+	"github.com/darianmavgo/gomium/web/html"
 )
 
 // The markup that scripts stream into the page (streamHTML and the others). It

@@ -16,7 +16,7 @@ import (
 
 	"godeep/pkg/web/cookies"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/ws"
+	"github.com/darianmavgo/gomium/web/ws"
 )
 
 // Web sockets of scripts. The script side is prelude/46_live.js.

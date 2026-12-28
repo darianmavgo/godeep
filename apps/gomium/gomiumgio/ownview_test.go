@@ -13,7 +13,7 @@ import (
 	"gioui.org/layout"
 
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 // A film opened by its address plays in the tab. Its document takes no more of it

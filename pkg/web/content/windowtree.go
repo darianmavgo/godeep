@@ -5,9 +5,9 @@ import (
 	"strings"
 	"sync"
 
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/js"
-	"godeep/pkg/web/v8"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/js"
+	"github.com/darianmavgo/gomium/web/v8"
 )
 
 // windowTree has the windows of a tab: that of its page and those of the frames

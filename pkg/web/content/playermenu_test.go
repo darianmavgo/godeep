@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"testing"
 
-	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/gomium/web/layout"
 )
 
 // The menu of the player's own controls: speeds, captions, with the mouse and

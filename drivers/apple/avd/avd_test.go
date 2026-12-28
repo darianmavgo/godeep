@@ -5,12 +5,12 @@ import (
 	"encoding/binary"
 	"testing"
 
-	"godeep/pkg/h264"
-	"godeep/pkg/h264/clips"
-	"godeep/pkg/h265"
-	h265clips "godeep/pkg/h265/clips"
-	"godeep/pkg/vp9"
-	vp9clips "godeep/pkg/vp9/clips"
+	"github.com/darianmavgo/puremedia/h264"
+	"github.com/darianmavgo/puremedia/h264/clips"
+	"github.com/darianmavgo/puremedia/h265"
+	h265clips "github.com/darianmavgo/puremedia/h265/clips"
+	"github.com/darianmavgo/puremedia/vp9"
+	vp9clips "github.com/darianmavgo/puremedia/vp9/clips"
 )
 
 // The sizes Linux's fill_comp and v4l2 give for 1920x1088 NV12.

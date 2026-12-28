@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/vp9"
-	"godeep/pkg/vp9/clips"
-	"godeep/pkg/webm"
+	"github.com/darianmavgo/puremedia/vp9"
+	"github.com/darianmavgo/puremedia/vp9/clips"
+	"github.com/darianmavgo/puremedia/webm"
 )
 
 // The WebM that TestVP9 plays is whole, and each of its packets has a picture.

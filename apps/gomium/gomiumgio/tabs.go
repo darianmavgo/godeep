@@ -22,8 +22,8 @@ import (
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/engagement"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/mode"
-	"godeep/pkg/web/share"
+	"github.com/darianmavgo/gomium/web/mode"
+	"github.com/darianmavgo/gomium/web/share"
 )
 
 // maxTabs is how many tabs a window opens.

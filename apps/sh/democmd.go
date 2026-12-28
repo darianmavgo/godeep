@@ -16,7 +16,7 @@ import (
 	"godeep/drivers/apple/ave"
 	"godeep/kernel/ipc"
 	"godeep/kernel/proc"
-	"godeep/pkg/mp4"
+	"github.com/darianmavgo/puremedia/mp4"
 )
 
 const (

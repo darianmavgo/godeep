@@ -5,7 +5,7 @@ import (
 	"math"
 	"time"
 
-	"godeep/pkg/web/css"
+	"github.com/darianmavgo/gomium/web/css"
 )
 
 // A finger that lets go of a page while it drags it flings it: the page goes on by itself

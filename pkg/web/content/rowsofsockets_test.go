@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/mode"
-	"godeep/pkg/web/ws"
+	"github.com/darianmavgo/gomium/web/mode"
+	"github.com/darianmavgo/gomium/web/ws"
 )
 
 // limits.socket_message_megabytes: a longer message ends the connection.

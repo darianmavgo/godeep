@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"godeep/pkg/web/cookies"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // What the developer tools read and change of localStorage and sessionStorage.

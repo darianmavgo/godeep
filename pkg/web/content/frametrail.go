@@ -4,7 +4,7 @@ import (
 	"cmp"
 	"slices"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // frameTrail is where a frame has been: its own part of the tab's history. It

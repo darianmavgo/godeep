@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/pic"
+	"github.com/darianmavgo/puremedia/pic"
 )
 
 func dataOf(t *testing.T, name string) string {

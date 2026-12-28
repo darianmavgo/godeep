@@ -7,7 +7,7 @@ import (
 	"gioui.org/io/key"
 	"gioui.org/layout"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // However a page is opened, its address is at rest once it is there: without

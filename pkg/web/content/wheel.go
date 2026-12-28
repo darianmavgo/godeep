@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"math"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // WheelHeard says who hears of the wheel at a point of a page.

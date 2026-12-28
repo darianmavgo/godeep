@@ -13,14 +13,14 @@ import (
 	"sync/atomic"
 	"time"
 
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/dom"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/js"
-	"godeep/pkg/web/layout"
-	"godeep/pkg/web/paint"
-	"godeep/pkg/web/v8"
-	"godeep/pkg/web/v8/value"
+	"github.com/darianmavgo/gomium/web/js"
+	"github.com/darianmavgo/gomium/web/layout"
+	"github.com/darianmavgo/gomium/web/paint"
+	"github.com/darianmavgo/gomium/web/v8"
+	"github.com/darianmavgo/gomium/web/v8/value"
 )
 
 // frame is the document in an <iframe>: a page of its own, which its element

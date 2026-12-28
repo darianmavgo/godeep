@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"godeep/board/hosted"
-	"godeep/pkg/hostipc"
+	"github.com/darianmavgo/hostui/hostipc"
 )
 
 // stopDaemon asks a running godeep --tray to shut down, so the app opened

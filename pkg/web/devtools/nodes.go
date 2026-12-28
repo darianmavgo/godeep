@@ -9,7 +9,7 @@ import (
 	"unicode/utf16"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // Nodes is what the client knows of the document: the nodes it was told of and

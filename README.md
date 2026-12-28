@@ -4,7 +4,39 @@
 
 # godeep
 
-A kernel and operating system written in pure Go, where **Go's concurrency model is the process model**.
+A kernel, desktop, and pure-Go app suite (`CGO_ENABLED=0`) where **Go's concurrency model is the process model**.
+
+Runs right away on **Windows 11, macOS, and Linux** as a hosted desktop or standalone apps — and boots **bare metal** on Apple Silicon (`board/applem1`) and Parallels (`board/virt`).
+
+## Try it in 30 seconds (Windows, macOS, Linux)
+
+```sh
+# Hosted GoDeep desktop & shell (type 'help' or launch any app by name)
+go run ./cmd/godeep
+
+# Standalone Gomium pure-Go web browser
+go run ./cmd/gomium
+
+# Standalone Sqliter database browser
+go run ./cmd/sqliter
+
+# Windows 11 native WPF shell (GoDeepUI.exe + godeep --tray)
+go run ./cmd/godeep godev win11-run
+```
+
+Browse every app (code editor, PDF viewer, task manager, calculator, clock/calendar, clipboard & emoji, coreutils, cron, browser, SQLite): **[`docs/Apps.md`](docs/Apps.md)**.
+
+## Ecosystem repositories
+
+`godeep` is modularized into standalone Go repositories so its major subsystems can be understood, tested, and imported independently:
+
+| Repository | What it provides |
+|---|---|
+| **[`darianmavgo/godeep`](https://github.com/darianmavgo/godeep)** | OS kernel, VFS, SQLite `godeep.db`, desktop apps, Apple Silicon & Parallels drivers, native OS shells |
+| **[`darianmavgo/puremedia`](https://github.com/darianmavgo/puremedia)** | Pure-Go (`CGO_ENABLED=0`) video, audio, image, and font codecs (H.264, H.265, VP8/VP9, AV1, ProRes, AAC, FLAC, MP4, WebM, JXL, WebP, YUV, WOFF2) |
+| **[`darianmavgo/gomium`](https://github.com/darianmavgo/gomium)** | Pure-Go (`CGO_ENABLED=0`) web engine: multi-tier V8 JS/Wasm VM, HTML5, DOM, CSS, Blink layout/paint/raster, TLS, WebRTC, WebSocket, IndexedDB, plus standalone `cmd/v8` and `cmd/gomium-render` CLIs |
+| **[`darianmavgo/hostui`](https://github.com/darianmavgo/hostui)** | Stateless cross-platform native UI framework (`hostipc` Protobuf IPC, contextual-escaping XAML/SwiftUI/QML templates, `uitree` diffs) |
+| **[`darianmavgo/goos-godeep-goarch-arm64`](https://github.com/darianmavgo/goos-godeep-goarch-arm64)** | Custom Go 1.27.4 bare-metal ARM64 compiler/runtime fork (attached as a git submodule, only needed for bare-metal builds) |
 
 What each directory is for: [Project layout](#9-project-layout). Where godeep runs and how to set up each machine: [Target platforms](#target-platforms).
 
@@ -84,8 +116,8 @@ Go's reach now ends at the loader. Every instruction godeep's kernel runs after 
 | Video | H.264, H.265 and VP9 in MP4 and MOV; ProRes | Plays them in a desktop window with the Mac's own decoder: H.264 at 1080p60 seen on the Mac. ProRes has a decoder and isn't in the player yet. Encodes H.264 |
 | Audio | WAV, MP3, AAC-LC | Plays them through the Mac's speakers; shows a waveform in `view`. Encodes AAC-LC (host-tested) |
 | Fonts | TrueType/OpenType (`sfnt`), JetBrains Mono Nerd Font, Go fonts, color emoji | Anti-aliased text with a glyph cache, used by the terminal, bar and apps |
-| Web | HTML, CSS (godeep's own tokenizer, selectors and 4-layer box layout), JavaScript (goja), JSON-LD | Renders pages in Gomium |
-| Documents | Markdown (including tables), plain text, PDF | Renders Markdown and text. For PDF it only detects the file and its version; pages are not rendered |
+| Web | HTML, CSS (Flex/Grid, `var()`, `:has()`, Shadow DOM, animations, Typed OM), multi-tier JS engine (`pkg/web/v8` + Ignition/Maglev/Turboshaft + Wasm), SVG, WebRTC, WebAuthn, Chromium 162 DevTools Protocol | Renders modern pages in Gomium (`darianmavgo/gomium`) |
+| Documents | Markdown (including tables), plain text, PDF (`apps/pdfview`) | Renders Markdown, text, and PDF pages in pure Go |
 | Data and config | SQLite (shown as grids), JSON, YAML, TOML, XML, INI, CSV, `.gss` style sheets | Parses them and imports them into `godeep.db` (`ImportDocument`) |
 | Archives | zip, tar, gzip | Reads the embedded GOROOT, GoOutside pushes and disk images |
 | System | Flattened device tree (DTB), Apple device tree (ADT), ELF, GPT (including APFS partition types), FAT, ext4, 9P, protobuf, Git objects and packfiles | Boots, mounts, builds and syncs |
@@ -96,7 +128,7 @@ MIME types handled by name include:
 - `application/json`, `application/ld+json`, `application/javascript`, `application/x-www-form-urlencoded`, `application/octet-stream`, `application/x-git-upload-pack-advertisement`
 - `image/png`, `image/jpeg`, `image/gif`, `image/webp`
 
-Not drawn yet: SVG and MathML (Gomium skips them), PDF pages, WebM and MKV, HEIC, and Office files.
+Not drawn yet: MathML, HEIC, and Office files.
 
 ### GoFar: secure protocols to the world outside, from IPC outward
 

@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 
 	"godeep/board/clock"
-	recording "godeep/pkg/web/trace"
+	recording "github.com/darianmavgo/gomium/web/trace"
 )
 
 // collections records the garbage collections as V8's are, until the recorder isn't on

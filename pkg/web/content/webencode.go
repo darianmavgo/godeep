@@ -13,12 +13,12 @@ import (
 
 	"github.com/pion/opus"
 
-	"godeep/pkg/av1"
-	"godeep/pkg/h26x"
-	"godeep/pkg/vp8"
-	"godeep/pkg/vp9/soft"
-	"godeep/pkg/web/v8/value"
-	"godeep/pkg/webaudio"
+	"github.com/darianmavgo/puremedia/av1"
+	"github.com/darianmavgo/puremedia/h26x"
+	"github.com/darianmavgo/puremedia/vp8"
+	"github.com/darianmavgo/puremedia/vp9/soft"
+	"github.com/darianmavgo/gomium/web/v8/value"
+	"github.com/darianmavgo/puremedia/webaudio"
 )
 
 // VideoEncoder and AudioEncoder of WebCodecs: VP8, VP9, AV1 and Opus. webencode.js is

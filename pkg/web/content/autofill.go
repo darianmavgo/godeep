@@ -6,9 +6,9 @@ import (
 	"time"
 	"unicode/utf16"
 
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/forms"
-	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/forms"
+	"github.com/darianmavgo/gomium/web/layout"
 )
 
 // Autofill puts a value of a person's address or card into n, a text field or a select,

@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // FileAsk is what a file field wants to be chosen.

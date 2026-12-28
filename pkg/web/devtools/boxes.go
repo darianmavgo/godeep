@@ -5,7 +5,7 @@ import (
 	"math"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // Where nodes are: DOM.getBoxModel and what is like it.

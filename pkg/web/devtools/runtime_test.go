@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/web/v8/value"
+	"github.com/darianmavgo/gomium/web/v8/value"
 )
 
 // client is one at the protocol, without the frontend.

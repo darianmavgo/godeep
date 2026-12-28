@@ -12,9 +12,9 @@ import (
 
 	"github.com/gen2brain/gav1d/av1"
 
-	"godeep/pkg/vp8"
-	"godeep/pkg/vp9/soft"
-	"godeep/pkg/yuv"
+	"github.com/darianmavgo/puremedia/vp8"
+	"github.com/darianmavgo/puremedia/vp9/soft"
+	"github.com/darianmavgo/puremedia/yuv"
 )
 
 // av1Decoder decodes AV1 in software. It runs on its caller's goroutine

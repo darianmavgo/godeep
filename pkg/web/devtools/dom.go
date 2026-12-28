@@ -9,8 +9,8 @@ import (
 	"sync"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // DOM is the tree that the Elements panel shows. What the client knows of it is in

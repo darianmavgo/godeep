@@ -6,9 +6,9 @@ import (
 	"strconv"
 	"strings"
 
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
-	skia "godeep/pkg/web/raster"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/dom"
+	skia "github.com/darianmavgo/gomium/web/raster"
 )
 
 // A drawing in a page is one box, so what of it is under the mouse is looked

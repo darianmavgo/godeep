@@ -4,8 +4,8 @@ import (
 	"math"
 	"strconv"
 
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // LazyPicture reports whether n is a picture that is shown and loads late.

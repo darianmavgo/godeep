@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"godeep/pkg/mp4"
+	"github.com/darianmavgo/puremedia/mp4"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/webm"
+	"github.com/darianmavgo/puremedia/webm"
 )
 
 // A file that a media element's src names. It is read a block at a time, so

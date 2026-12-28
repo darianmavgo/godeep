@@ -34,9 +34,9 @@ import (
 	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/devtools"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/webrtc"
+	"github.com/darianmavgo/gomium/web/webrtc"
 )
 
 // Options are what the window needs from its host.

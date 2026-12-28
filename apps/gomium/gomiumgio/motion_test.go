@@ -10,7 +10,7 @@ import (
 
 	"godeep/fs/memfs"
 	"godeep/pkg/settings"
-	"godeep/pkg/web/css"
+	"github.com/darianmavgo/gomium/web/css"
 )
 
 const motionPage = `<!doctype html><title>x</title><style>

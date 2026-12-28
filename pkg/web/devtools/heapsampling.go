@@ -1,8 +1,8 @@
 package devtools
 
 import (
-	"godeep/pkg/web/js"
-	"godeep/pkg/web/v8"
+	"github.com/darianmavgo/gomium/web/js"
+	"github.com/darianmavgo/gomium/web/v8"
 )
 
 // "Allocation sampling" of the Memory panel (V8HeapProfilerAgentImpl::startSampling);

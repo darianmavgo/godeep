@@ -11,12 +11,12 @@ import (
 	"strings"
 	"weak"
 
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/dom"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/layout"
-	skia "godeep/pkg/web/raster"
-	"godeep/pkg/web/v8/value"
+	"github.com/darianmavgo/gomium/web/layout"
+	skia "github.com/darianmavgo/gomium/web/raster"
+	"github.com/darianmavgo/gomium/web/v8/value"
 )
 
 // ContextMenu is what the browser's menu for a right click has to know, as in

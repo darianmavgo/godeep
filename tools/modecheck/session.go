@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"godeep/pkg/web/debuglog"
+	"github.com/darianmavgo/gomium/web/debuglog"
 )
 
 // session opens Chrome in a window for a person, with a new profile of its own,

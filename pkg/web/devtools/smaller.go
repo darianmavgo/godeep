@@ -6,9 +6,9 @@ import (
 	"slices"
 	"strings"
 
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/forms"
-	"godeep/pkg/web/js"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/forms"
+	"github.com/darianmavgo/gomium/web/js"
 )
 
 // The smaller commands of DOM.

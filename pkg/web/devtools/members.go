@@ -7,11 +7,11 @@ import (
 	"strings"
 	"sync"
 
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/js"
-	"godeep/pkg/web/v8"
-	"godeep/pkg/web/v8/ignition"
-	"godeep/pkg/web/v8/value"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/js"
+	"github.com/darianmavgo/gomium/web/v8"
+	"github.com/darianmavgo/gomium/web/v8/ignition"
+	"github.com/darianmavgo/gomium/web/v8/value"
 )
 
 // Chromium lists the members of its objects in the order that it makes them in, which

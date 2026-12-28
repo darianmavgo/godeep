@@ -23,10 +23,10 @@ import (
 	"github.com/quic-go/quic-go"
 
 	"godeep/pkg/web/cookies"
-	"godeep/pkg/web/debuglog"
-	"godeep/pkg/web/mode"
-	webtls "godeep/pkg/web/tls"
-	"godeep/pkg/web/wire"
+	"github.com/darianmavgo/gomium/web/debuglog"
+	"github.com/darianmavgo/gomium/web/mode"
+	webtls "github.com/darianmavgo/gomium/web/tls"
+	"github.com/darianmavgo/gomium/web/wire"
 )
 
 // MaxBody is the longest answer that is kept whole on any computer.

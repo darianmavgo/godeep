@@ -3,7 +3,7 @@ package devtools
 import (
 	"slices"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // wordQuads are the boxes of n in the tab's window if it is a text of a drawing, or a part

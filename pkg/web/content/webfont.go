@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"godeep/pkg/web/css"
-	"godeep/pkg/web/dom"
-	skia "godeep/pkg/web/raster"
+	"github.com/darianmavgo/gomium/web/css"
+	"github.com/darianmavgo/gomium/web/dom"
+	skia "github.com/darianmavgo/gomium/web/raster"
 )
 
 const (

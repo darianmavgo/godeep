@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"godeep/pkg/web/v8/value"
+	"github.com/darianmavgo/gomium/web/v8/value"
 )
 
 // A script may hold half of a surrogate pair. encoding/json makes U+FFFD of one; the

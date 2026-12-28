@@ -8,7 +8,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	"godeep/pkg/uiview"
+	"github.com/darianmavgo/hostui/uiview"
 )
 
 // The Files and Devices views. Like Focus, godeep renders them and the

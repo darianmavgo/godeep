@@ -5,7 +5,7 @@ import (
 	"image/color"
 	"sync/atomic"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 	"godeep/pkg/web/fetch"
 )
 

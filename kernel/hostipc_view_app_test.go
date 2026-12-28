@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"godeep/kernel/proc"
-	"godeep/pkg/hostipc"
-	"godeep/pkg/uitree"
+	"github.com/darianmavgo/hostui/hostipc"
+	"github.com/darianmavgo/hostui/uitree"
 )
 
 func TestAppViewTemplates(t *testing.T) {

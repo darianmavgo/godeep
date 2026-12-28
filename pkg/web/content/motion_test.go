@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/web/css"
+	"github.com/darianmavgo/gomium/web/css"
 )
 
 // motionLog loads body and returns what its scripts have put in log once

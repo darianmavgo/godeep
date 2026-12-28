@@ -4,8 +4,8 @@ import (
 	"context"
 	"io"
 
-	"godeep/pkg/uidsl"
-	"godeep/pkg/uiview"
+	"github.com/darianmavgo/hostui/uidsl"
+	"github.com/darianmavgo/hostui/uiview"
 )
 
 type rawExecuter struct{}

@@ -16,8 +16,8 @@ import (
 
 	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 // chrome://password-manager as Chromium 162 draws it: the saved passwords by

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // Elements that scripts put into others take a short way if nothing follows from it. The

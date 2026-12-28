@@ -28,7 +28,7 @@ import (
 	"godeep/kernel/proc"
 	"godeep/kernel/tty"
 	"godeep/net/hostnet"
-	"godeep/pkg/hostipc"
+	"github.com/darianmavgo/hostui/hostipc"
 )
 
 // listener is a loopback TCP listener the tests dial.

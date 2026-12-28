@@ -13,16 +13,16 @@ import (
 // air), each target with its .air*.toml. godev only fills in what differs
 // by host: the binary's name (.exe) and its arguments.
 func init() {
-	add("parallels-hot", "rebuild and reboot the Parallels VM whenever a .go/.s/.c/.h changes, under air (.air.toml; starts clipd)", func(r *Run, _ []string) error {
+	add("parallels-hot", "rebuild and reboot the Parallels VM whenever a .go/.s/.c/.h changes, under air (tools/air/.air.toml; starts clipd)", func(r *Run, _ []string) error {
 		startClipd(r)
-		return r.Go(nil, "tool", "air", "-c", ".air.toml")
+		return r.Go(nil, "tool", "air", "-c", "tools/air/.air.toml")
 	})
 	alias("hot", "parallels-hot")
-	add("hosted-hot", "godeep under air (.air.hosted.toml): rebuilt and restarted whenever a .go/.s changes", func(r *Run, _ []string) error {
-		return airGodeep(r, ".air.hosted.toml", "bin/air-hosted/godeep")
+	add("hosted-hot", "godeep under air (tools/air/.air.hosted.toml): rebuilt and restarted whenever a .go/.s changes", func(r *Run, _ []string) error {
+		return airGodeep(r, "tools/air/.air.hosted.toml", "bin/air-hosted/godeep")
 	})
 	alias("hot-hosted", "hosted-hot")
-	add("gooutside-hot", "godeep gooutside ($GOOUTSIDE_ADDR $GOOUTSIDE_SUB [CMD]) under air (.air.gooutside.toml): rerun when the client changes", func(r *Run, _ []string) error {
+	add("gooutside-hot", "godeep gooutside ($GOOUTSIDE_ADDR $GOOUTSIDE_SUB [CMD]) under air (tools/air/.air.gooutside.toml): rerun when the client changes", func(r *Run, _ []string) error {
 		args := []string{"gooutside", r.V("GOOUTSIDE_ADDR"), r.V("GOOUTSIDE_SUB")}
 		if r.V("GOOUTSIDE_SUB") == "exec" {
 			cmd := r.V("CMD")
@@ -31,10 +31,10 @@ func init() {
 			}
 			args = append(args, cmd)
 		}
-		return airGodeep(r, ".air.gooutside.toml", "bin/air-gooutside/godeep", args...)
+		return airGodeep(r, "tools/air/.air.gooutside.toml", "bin/air-gooutside/godeep", args...)
 	})
-	add("logrecv-hot", "godeep logrecv under air (.air.logrecv.toml): rebuilt and restarted whenever tools/logrecv changes", func(r *Run, _ []string) error {
-		return airGodeep(r, ".air.logrecv.toml", "bin/air-logrecv/godeep", "logrecv")
+	add("logrecv-hot", "godeep logrecv under air (tools/air/.air.logrecv.toml): rebuilt and restarted whenever tools/logrecv changes", func(r *Run, _ []string) error {
+		return airGodeep(r, "tools/air/.air.logrecv.toml", "bin/air-logrecv/godeep", "logrecv")
 	})
 }
 

@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 // The rows limits.* say how much a page may have, as far as there is memory.

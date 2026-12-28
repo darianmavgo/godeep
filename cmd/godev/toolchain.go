@@ -79,10 +79,21 @@ func init() {
 }
 
 // buildGodeepToolchain runs the fork's make.bash (make.bat on Windows).
+// If the goos-godeep-goarch-arm64 submodule has not been initialized yet, it
+// initializes it on demand.
 func buildGodeepToolchain(r *Run, _ []string) error {
-	src := filepath.Join(r.V("GODEEP_GO_SRC"), "src")
+	goSrc := r.V("GODEEP_GO_SRC")
+	src := filepath.Join(goSrc, "src")
 	if _, err := os.Stat(src); err != nil {
-		return fmt.Errorf("%s not found: the toolchain source is part of the godeep repo (goos-godeep-goarch-arm64/); is GODEEP_GO_SRC right?", src)
+		if filepath.Clean(goSrc) == filepath.Clean(r.Path("goos-godeep-goarch-arm64")) {
+			fmt.Fprintln(os.Stderr, "git submodule update --init goos-godeep-goarch-arm64")
+			if subErr := r.Cmd(nil, "git", "submodule", "update", "--init", "goos-godeep-goarch-arm64"); subErr != nil {
+				return fmt.Errorf("init toolchain submodule: %w", subErr)
+			}
+		}
+		if _, err := os.Stat(src); err != nil {
+			return fmt.Errorf("%s not found: initialize the goos-godeep-goarch-arm64 submodule (git submodule update --init goos-godeep-goarch-arm64) or check GODEEP_GO_SRC", src)
+		}
 	}
 	name, args := "./make.bash", []string(nil)
 	if runtime.GOOS == "windows" {

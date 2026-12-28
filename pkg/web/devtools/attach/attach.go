@@ -30,7 +30,7 @@ import (
 	"sync"
 
 	"godeep/pkg/web/devtools"
-	"godeep/pkg/web/ws"
+	"github.com/darianmavgo/gomium/web/ws"
 )
 
 const (

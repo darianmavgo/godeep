@@ -7,8 +7,8 @@ import (
 	"io"
 	"time"
 
-	"godeep/pkg/flac"
-	"godeep/pkg/mp4"
+	"github.com/darianmavgo/puremedia/flac"
+	"github.com/darianmavgo/puremedia/mp4"
 )
 
 // openOgg lists the packets of the first Vorbis, Opus or FLAC stream of

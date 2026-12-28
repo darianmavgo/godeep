@@ -12,8 +12,8 @@ import (
 	"weak"
 
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/v8/value"
-	"godeep/pkg/webaudio"
+	"github.com/darianmavgo/gomium/web/v8/value"
+	"github.com/darianmavgo/puremedia/webaudio"
 )
 
 //go:embed audioworklet.js

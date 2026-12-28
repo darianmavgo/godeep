@@ -5,8 +5,8 @@ import (
 	"io"
 	"time"
 
-	"godeep/pkg/mp4"
-	"godeep/pkg/webm"
+	"github.com/darianmavgo/puremedia/mp4"
+	"github.com/darianmavgo/puremedia/webm"
 )
 
 // appendWebM takes the next bytes of a WebM stream, cut anywhere: a header

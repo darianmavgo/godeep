@@ -1,6 +1,6 @@
 package content
 
-import "godeep/pkg/web/dom"
+import "github.com/darianmavgo/gomium/web/dom"
 
 // SetContent has html take the place of all that is in the document, as document.write
 // does after document.open.

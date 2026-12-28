@@ -16,7 +16,7 @@ import (
 	"strconv"
 	"strings"
 
-	"godeep/pkg/pic"
+	"github.com/darianmavgo/puremedia/pic"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
 )

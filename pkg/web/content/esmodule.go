@@ -12,8 +12,8 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/v8/ast"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/v8/ast"
 
 	"godeep/pkg/web/fetch"
 )

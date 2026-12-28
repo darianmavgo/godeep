@@ -10,7 +10,7 @@ import (
 	"strings"
 	"sync"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // moduleNames is what the names of modules mean on a page: its import maps

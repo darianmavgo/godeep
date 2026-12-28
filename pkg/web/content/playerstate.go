@@ -3,7 +3,7 @@ package content
 import (
 	"cmp"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // Player is what the media element n is at, for the developer tools' tree of its controls.

@@ -10,12 +10,12 @@ import (
 	"strconv"
 	"strings"
 
-	"godeep/pkg/pic"
+	"github.com/darianmavgo/puremedia/pic"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/cookies"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/js"
+	"github.com/darianmavgo/gomium/web/js"
 )
 
 // Audits: the issues of the Issues panel (blink's inspector_audits_issue.cc).

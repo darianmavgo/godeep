@@ -6,9 +6,9 @@ import (
 	"sync"
 	"weak"
 
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/paint"
-	skia "godeep/pkg/web/raster"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/paint"
+	skia "github.com/darianmavgo/gomium/web/raster"
 )
 
 // Page.Replaced holds the pictures of the elements in the document. An

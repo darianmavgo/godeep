@@ -17,9 +17,9 @@ import (
 	"time"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/js"
-	"godeep/pkg/web/v8"
-	"godeep/pkg/web/v8/value"
+	"github.com/darianmavgo/gomium/web/js"
+	"github.com/darianmavgo/gomium/web/v8"
+	"github.com/darianmavgo/gomium/web/v8/value"
 )
 
 // TestV8Suite runs V8's own tests of its inspector (test/inspector in V8's sources,

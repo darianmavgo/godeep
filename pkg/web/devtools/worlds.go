@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/v8"
-	"godeep/pkg/web/v8/value"
+	"github.com/darianmavgo/gomium/web/v8"
+	"github.com/darianmavgo/gomium/web/v8/value"
 )
 
 // Isolated worlds: scripts of a client that the page's own don't see, and the other way

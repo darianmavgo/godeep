@@ -17,7 +17,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"godeep/kernel/proc"
-	"godeep/pkg/hostipc"
+	"github.com/darianmavgo/hostui/hostipc"
 )
 
 var (

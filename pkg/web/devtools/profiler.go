@@ -7,9 +7,9 @@ import (
 	"time"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/js"
-	recording "godeep/pkg/web/trace"
-	"godeep/pkg/web/v8"
+	"github.com/darianmavgo/gomium/web/js"
+	recording "github.com/darianmavgo/gomium/web/trace"
+	"github.com/darianmavgo/gomium/web/v8"
 )
 
 // Profiler: which functions of a page's scripts run, for the Coverage panel

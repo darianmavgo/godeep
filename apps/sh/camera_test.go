@@ -10,7 +10,7 @@ import (
 
 	"godeep/drivers/apple/ave"
 	"godeep/kernel/input"
-	"godeep/pkg/aac"
+	"github.com/darianmavgo/puremedia/aac"
 )
 
 // Pictures found up to 4 ms late get even times that don't drift, also when

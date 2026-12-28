@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"godeep/pkg/web/cookies"
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 	"godeep/pkg/web/fetch"
 )
 

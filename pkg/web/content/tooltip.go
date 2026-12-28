@@ -3,7 +3,7 @@ package content
 import (
 	"strings"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 )
 
 // Tooltip is what a tooltip says of what is at a place, and the element that has

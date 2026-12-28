@@ -21,7 +21,7 @@ import (
 	"godeep/kernel/proc"
 	"godeep/kernel/wm"
 	"godeep/pkg/panel"
-	"godeep/pkg/pic"
+	"github.com/darianmavgo/puremedia/pic"
 )
 
 const previewTitle = "Preview"

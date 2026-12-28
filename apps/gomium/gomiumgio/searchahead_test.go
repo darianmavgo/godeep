@@ -16,8 +16,8 @@ import (
 	"godeep/fs/memfs"
 	"godeep/pkg/settings"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/mode"
-	"godeep/pkg/web/search"
+	"github.com/darianmavgo/gomium/web/mode"
+	"github.com/darianmavgo/gomium/web/search"
 )
 
 // Results that a search engine of the test's own marks as likely are asked for

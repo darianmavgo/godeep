@@ -33,7 +33,7 @@ func init() {
 	})
 
 	add("ios-test", "run Go tests for embedded/iOS packages (and GoDeepKit checks on macOS)", func(r *Run, _ []string) error {
-		if err := r.Cmd(nil, "go", "test", "./board/hosted/", "./pkg/hostipc/", "./pkg/uitarget/", "./pkg/settings/", "./apps/focus/"); err != nil {
+		if err := r.Cmd(nil, "go", "test", "./board/hosted/", "./pkg/uitarget/", "./pkg/settings/", "./apps/focus/"); err != nil {
 			return err
 		}
 		if runtime.GOOS == "darwin" {

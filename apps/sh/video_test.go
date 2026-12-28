@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"godeep/kernel/input"
-	"godeep/pkg/mp4"
+	"github.com/darianmavgo/puremedia/mp4"
 )
 
 // The film's sound is a 440 Hz tone on the left, 0.37 loud once encoded

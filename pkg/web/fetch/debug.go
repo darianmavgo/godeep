@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"godeep/pkg/web/debuglog"
+	"github.com/darianmavgo/gomium/web/debuglog"
 )
 
 // SetDebug has f and its cookies log to l what they do. Call it before the

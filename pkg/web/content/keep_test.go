@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"godeep/pkg/web/mode"
+	"github.com/darianmavgo/gomium/web/mode"
 )
 
 func TestKeeping(t *testing.T) {

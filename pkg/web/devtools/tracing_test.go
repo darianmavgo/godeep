@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	recording "godeep/pkg/web/trace"
+	recording "github.com/darianmavgo/gomium/web/trace"
 )
 
 type traced struct {

@@ -14,9 +14,9 @@ import (
 	"sync"
 	"time"
 
-	"godeep/pkg/mp4"
-	"godeep/pkg/web/dom"
-	"godeep/pkg/web/trace"
+	"github.com/darianmavgo/puremedia/mp4"
+	"github.com/darianmavgo/gomium/web/dom"
+	"github.com/darianmavgo/gomium/web/trace"
 )
 
 // MediaLog is what the players of a tab tell the Media panel, in the words of

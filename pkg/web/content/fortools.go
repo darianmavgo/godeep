@@ -16,9 +16,9 @@ import (
 	"unicode/utf16"
 	"weak"
 
-	"godeep/pkg/web/dom"
+	"github.com/darianmavgo/gomium/web/dom"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/paint"
+	"github.com/darianmavgo/gomium/web/paint"
 )
 
 // What the developer tools have a page do.
