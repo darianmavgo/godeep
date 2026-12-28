@@ -681,6 +681,16 @@ func (p *Page) AwaitsFirsts() bool { return p.Runtime != nil && !p.readsFirsts }
 func (p *Page) runFirsts() {
 	l := p.firsts
 	p.firsts = nil
+	if len(l) > 0 && !p.loaded && (p.turn != nil || p.onBegins != nil) { // for them the document is still to come
+		_, _ = p.Runtime.Call("__setReadyState", "loading", p.noJS)
+		if all := p.Doc.Children; len(all) > 0 {
+			p.Doc.Children = nil
+			for _, n := range all {
+				n.Parent = nil
+			}
+			defer p.JSDOM.ParsedPiece(dom.Piece{Parent: p.Doc, Kids: all})
+		}
+	}
 	for _, f := range l {
 		if f.Run != nil && f.Run(p.Runtime) {
 			continue
