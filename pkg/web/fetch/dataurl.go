@@ -61,6 +61,9 @@ func isHexDigit(c byte) bool {
 
 // data answers a request for a data: address, which holds its own answer
 // (net/base/data_url.cc).
+// Data is the file in a data: address.
+func Data(address string) (*Response, error) { return data(http.MethodGet, address) }
+
 func data(method, address string) (*Response, error) {
 	if method != http.MethodGet {
 		return nil, fmt.Errorf("fetch: method %s not supported for data:", method)

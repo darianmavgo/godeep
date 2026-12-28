@@ -111,7 +111,7 @@ func (t *toolsView) begins(p *content.Page) func(bool) {
 		case <-again.C:
 			// That may be the page of a load that was given up, which nobody has any more.
 			t.mu.Lock()
-			if t.loads.Load() == nil {
+			if t.loads.Load() == nil && t.with != p { // p itself may just have come
 				t.with = nil
 			}
 			t.mu.Unlock()
@@ -209,6 +209,11 @@ func (t *toolsView) Reload(anew bool) {
 		t.of.reload()
 		t.of.anew = false
 	})
+}
+
+// Close is devtools.Closer's: the page may still ask to stay.
+func (t *toolsView) Close() {
+	t.tell(func(layout.Context) { t.of.win.closeTab(t.of.win.tabOf(t.of.seat)) })
 }
 
 // ID names the tab for the tools, as those of other tabs know it.

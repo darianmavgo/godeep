@@ -87,6 +87,7 @@ type Fonts struct {
 	cache map[fontKey]*Face
 
 	web    []*webFont
+	other  map[string]string // see SetGeneric
 	wanted bool              // one of web is
 	lists  map[string]string // font-family lists that were resolved
 

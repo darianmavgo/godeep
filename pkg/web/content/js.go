@@ -666,12 +666,16 @@ func (p *Page) EnsureJS() error {
 		p.engineCame()
 	}
 	// Those of the developer tools, which have given the scripts their bindings by now.
-	p.firsts = fetch.FirstScripts(p.ctxOrBG())
+	p.firsts, p.readsFirsts = fetch.FirstScripts(p.ctxOrBG()), true
 	if p.inspected != nil || p.loaded || p.turn == nil && p.onBegins == nil {
 		p.runFirsts()
 	} // else runDocumentScripts does, once it has told of p
 	return nil
 }
+
+// AwaitsFirsts reports whether p has its engine but has yet to look for the scripts that
+// the developer tools want to run before its own, as while a client holds it at its start.
+func (p *Page) AwaitsFirsts() bool { return p.Runtime != nil && !p.readsFirsts }
 
 // runFirsts runs what the developer tools want to run before the document's scripts.
 func (p *Page) runFirsts() {
@@ -4196,6 +4200,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 				p.PendingNav, p.pendingBy = target, p.initiatedBy(nil)
 				p.PendingNavReplace = len(a) == 2 && p.inPlace() // with a third it is a link's
 				p.pendingNavPush = len(a) > 2
+				if len(a) == 2 || a[2] == "link" {
+					p.tellGoes("anchorClick", target)
+				} else {
+					p.tellGoes("scriptInitiated", target)
+				}
 			}
 		}
 		return nil, nil
@@ -4262,12 +4271,14 @@ func (p *Page) hostCall(a []any) (any, error) {
 				p.leadsAnew()
 				p.PendingNav, p.pendingBy = target, p.initiatedBy(nil)
 				p.PendingNavReplace = true
+				p.tellGoes("scriptInitiated", target)
 			}
 		}
 		return nil, nil
 	case "reload":
 		p.leadsAnew()
 		p.PendingReload = true
+		p.tellGoes("reload", p.URL)
 		return nil, nil
 	case "resetForm":
 		if len(a) > 1 && p.JSDOM != nil {
@@ -4464,6 +4475,8 @@ func (p *Page) takeDirty() bool {
 	}
 	if !changed {
 		p.dirtyWhy = ""
+	} else {
+		p.drawings++
 	}
 	return changed
 }
@@ -4570,7 +4583,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 	switch u.Scheme {
 	case "http", "https", "blob", "data":
 	case "file":
-		if fetch.SchemeOf(p.URL) == "file" { // only a file can show another
+		if p.files { // only a file, or what is written in one, can show another
 			break
 		}
 		p.AddNote(FromSecurity, "error", "Not allowed to load local resource: "+u.String())
@@ -4585,7 +4598,8 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 	}
 	turn := p.sent(n)
 	p.notLazy(n)
-	why := "scriptInitiated"
+	why := cmp.Or(p.frameWhy, "scriptInitiated")
+	p.frameWhy = ""
 	if post == nil {
 		p.dontSend(nil, n)
 	} else {

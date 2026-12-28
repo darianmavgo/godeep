@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"gioui.org/io/key"
+
+	"godeep/pkg/web/content"
 )
 
 const findPage = `<!doctype html><title>Find</title><body style="margin:0;font:16px/30px sans-serif">
@@ -50,7 +52,7 @@ func TestFindBubble(t *testing.T) {
 	at(3, 5)
 	press(key.NameReturn, key.ModShift)
 	at(2, 5)
-	if n := len(f.matches[1].more); n != 1 {
+	if n := len(f.matches[1].More); n != 1 {
 		t.Errorf("the match over two elements has %d more pieces, want 1", n)
 	}
 
@@ -115,7 +117,7 @@ func TestFindKeepsSelection(t *testing.T) {
 
 func TestFoldFind(t *testing.T) {
 	for _, c := range [][2]string{{"Café", "cafe"}, {"cafe\u0301", "cafe"}, {"a\u00a0b", "a b"}, {"don’t “X”", `don't "x"`}, {"İ", "i"}, {"Ж", "ж"}} {
-		if got := string(foldAll(c[0])); got != c[1] {
+		if got := string(content.Fold(c[0])); got != c[1] {
 			t.Errorf("%q becomes %q, want %q", c[0], got, c[1])
 		}
 	}
