@@ -317,7 +317,7 @@ func (l *lifecycle) inFrame(t *content.FrameStep) {
 		if d == nil || d.loader != t.Loader {
 			return
 		}
-		if _, ok := d.at(t.Why); !ok {
+		if _, ok := d.at(t.Why); !ok || t.Why == "init" {
 			d.step(content.LifeStep{Name: t.Why, At: t.At})
 		}
 	}
@@ -325,6 +325,12 @@ func (l *lifecycle) inFrame(t *content.FrameStep) {
 
 // step is told of a step, in order, with mu.
 func (d *stages) step(s content.LifeStep) {
+	if s.Name == "init" { // a script writes the document anew
+		d.steps = nil
+		for i := range d.quiet {
+			d.quiet[i].since, d.quiet[i].done = time.Time{}, false
+		}
+	}
 	if s.Name == "firstContentfulPaint" {
 		d.add(content.LifeStep{Name: "firstMeaningfulPaintCandidate", At: s.At}, true)
 	}

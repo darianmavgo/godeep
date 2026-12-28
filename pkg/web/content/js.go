@@ -3394,6 +3394,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "opened": // document.open: an empty frame has the address of the page that opened it from now on
 		p.byScript = true
+		p.restarts()
 		if at, _, _ := strings.Cut(p.URL, "#"); at == aboutBlank && p.holder != nil && !p.atAddress {
 			to, _, _ := strings.Cut(p.holder.URL, "#")
 			p.URL = to
@@ -3417,6 +3418,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return false, nil
+	case "writtenStep": // what a document that a script has written has come to
+		if len(a) > 1 {
+			p.traceLoad(fmt.Sprint(a[1]))
+		}
+		return nil, nil
 	case "written": // the end of what document.write has written → whether no script is to come
 		if p.Runtime.InOrderPending() == 0 {
 			return true, nil
