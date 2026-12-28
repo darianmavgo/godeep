@@ -67,14 +67,17 @@ func (p *performance) enable(c *Call) (any, error) {
 
 // hear has console.timeStamp send the numbers, while they are on.
 func (p *performance) hear() {
-	if p.s.page == nil || p.s.page.Runtime == nil {
-		return
-	}
 	if p.meter == nil {
-		p.s.page.Runtime.OnStamp(nil)
+		if p.s.page != nil && p.s.page.Runtime != nil {
+			p.s.page.Runtime.OnStamp(nil)
+		}
 		return
 	}
-	p.s.page.Runtime.OnStamp(func(title string) {
+	rt := p.s.scripts()
+	if rt == nil {
+		return
+	}
+	rt.OnStamp(func(title string) {
 		if l, err := p.metrics(nil); err == nil && p.meter != nil {
 			p.s.Event("Performance.metrics", map[string]any{"metrics": l.(map[string]any)["metrics"], "title": title})
 		}

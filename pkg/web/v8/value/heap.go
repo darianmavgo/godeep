@@ -867,11 +867,12 @@ func (h *Heap) Write(out io.Writer) error {
 	return w.Flush()
 }
 
-// Since counts what there is by its age: the ids up to each of last, and the bytes.
+// Since counts what there is by its age: the ids up to each of last, and the bytes. What
+// isn't the engine's has the id after that of its object.
 func (h *Heap) Since(last []uint32) (count, bytes []uint64) {
 	count, bytes = make([]uint64, len(last)), make([]uint64, len(last))
 	for i := range h.nodes {
-		k := sort.Search(len(last), func(k int) bool { return h.nodes[i].id <= last[k] })
+		k := sort.Search(len(last), func(k int) bool { return h.nodes[i].id <= last[k]+1 })
 		if k < len(last) {
 			count[k]++
 			bytes[k] += h.nodes[i].size

@@ -428,6 +428,18 @@ func (p *Page) givenRoom(w, h float64) {
 	}
 }
 
+// drawnIn is SetViewport for a picture of w by h. One that is as large as what the emulated
+// device shows says nothing of the window, which the page has back when the device ends.
+func (p *Page) drawnIn(w, h float64) {
+	if s := p.shownAs.Load(); s != nil && p.onDevice() && p.emu.givenW > 0 && p.emu.givenH > 0 &&
+		math.Abs(w-s.w) <= 1 && math.Abs(h-s.h) <= 1 {
+		p.setSize(p.sizeFor(p.emu.givenW, p.emu.givenH))
+		p.tellResized()
+		return
+	}
+	p.SetViewport(w, h)
+}
+
 // LayoutWindow is the window that the page is laid out in, if it is an emulated telephone's.
 func (p *Page) LayoutWindow() (w, h float64, ok bool) {
 	p.sizeNow()

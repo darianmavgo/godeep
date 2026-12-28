@@ -95,20 +95,20 @@ func TestTracedFrameMessages(t *testing.T) {
 	b := newTab(t, at+"/")
 	c := newTalker(t, b)
 	img := image.NewNRGBA(image.Rect(0, 0, 200, 100))
-	turn := func(want string) {
+	turn := func(what, want string) {
 		t.Helper()
-		for end := time.Now().Add(5 * time.Second); c.eval(`String(got)`) != want; time.Sleep(5 * time.Millisecond) {
+		for end := time.Now().Add(5 * time.Second); c.eval(`String(`+what+`)`) != want; time.Sleep(5 * time.Millisecond) {
 			if time.Now().After(end) {
-				t.Fatalf("%s messages, want %s", c.eval(`String(got)`), want)
+				t.Fatalf("%s: %s, want %s", what, c.eval(`String(`+what+`)`), want)
 			}
 			b.page.RenderViewport(img, 1, nil)
 			b.tick()
 		}
 	}
-	turn("0")
+	turn(`frames[0].location.pathname + frames[0].document.readyState`, "/incomplete")
 	c.must("Tracing.start", recordAll)
 	c.asked(`frames[0].postMessage("ping", "*"); frames[1].onmessage = () => { window.postMessage("pong", "*"); }; frames[1].postMessage("ping", "*")`)
-	turn("2")
+	turn(`got`, "2")
 	m := c.recording()
 	ids := map[any]int{}
 	for _, e := range append(m["SchedulePostMessage"], m["HandlePostMessage"]...) {
