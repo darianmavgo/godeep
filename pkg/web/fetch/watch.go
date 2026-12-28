@@ -975,6 +975,9 @@ func (t *watched) heads(res *Response) {
 	if s := SchemeOf(res.URL); a.Protocol == "" && (s == "file" || s == "data") {
 		a.Protocol = s
 	}
+	if res.onFile != nil {
+		a.StatusText, a.Header, a.Encoded = "OK", res.onFile, -1
+	}
 	a.Space = res.local
 	t.head = true
 	t.tell(a)
@@ -1121,6 +1124,9 @@ func (t *watched) ends(res *Response, err error) {
 	}
 	if err == nil && res != nil {
 		e.WireBytes = res.WireBytes
+		if res.onFile != nil {
+			e.WireBytes = len(res.Body)
+		}
 		switch {
 		case t.size > 0:
 			e.Body, e.Whole = t.body, t.size <= watchKeeps

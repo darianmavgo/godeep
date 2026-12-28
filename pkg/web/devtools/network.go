@@ -538,6 +538,9 @@ func refusedCookies(l []cookies.Refused) []any {
 
 // spelling is how names of headers are written over a protocol.
 func spelling(protocol string) func(string) string {
+	if protocol == "file" {
+		return func(name string) string { return name }
+	}
 	if strings.HasPrefix(protocol, "http/1") || protocol == "data" || protocol == "blob" {
 		return wire.Spelled
 	}
@@ -582,13 +585,13 @@ func (n *network) response(a *fetch.Answered) map[string]any {
 		kind = "text/plain"
 	}
 	safe := "insecure"
-	if u, err := url.Parse(a.URL); err == nil && fetch.Trustworthy(u) {
+	if u, err := url.Parse(a.URL); err == nil && (u.Scheme == "file" || fetch.Trustworthy(u)) {
 		safe = "secure"
 		if u.Scheme == "https" && a.Kept == "" && a.TLS != nil && len(a.TLS.VerifiedChains) == 0 {
 			safe = "insecure" // taken in spite of its certificate
 		}
 	}
-	if a.Given && strings.HasPrefix(a.URL, "https:") { // there is no certificate
+	if strings.HasPrefix(a.URL, "https:") && (a.Given || a.TLS == nil && a.Kept == "") { // there is no certificate, as when Fetch.continueRequest has it from http
 		safe = "unknown"
 	}
 	shown := joined(a.Header, spelling(a.Protocol))
@@ -1197,7 +1200,7 @@ func (n *network) ended(r *request, t *fetch.Ended) {
 	if r.head != nil {
 		body = max(0, body-max(0, r.head.Encoded))
 	}
-	if body > 0 && typeOfSent(r.sent) != "Document" && !ahead(r.sent) { // known only now, for all parts together
+	if body > 0 && (r.head == nil || r.head.Protocol != "file") && typeOfSent(r.sent) != "Document" && !ahead(r.sent) { // known only now, for all parts together
 		n.s.Event("Network.dataReceived", map[string]any{"requestId": r.id, "timestamp": Timestamp(t.At), "dataLength": 0, "encodedDataLength": body})
 	}
 	all := t.WireBytes
