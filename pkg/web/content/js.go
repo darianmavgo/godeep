@@ -2523,7 +2523,7 @@ func findBoxForNode(b *layout.Box, target *dom.Node) *layout.Box {
 func (p *Page) boxIndex() *layout.Index {
 	root := p.ensureBox()
 	if p.boxes == nil || p.boxesOf != root || p.boxesMoved {
-		p.boxes, p.boxesOf, p.boxesMoved = layout.NewIndex(root), root, false
+		p.boxes, p.boxesOf, p.boxesMoved = p.boxes.Next(root), root, false
 	}
 	return p.boxes
 }
