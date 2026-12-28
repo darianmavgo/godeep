@@ -7,7 +7,6 @@ import (
 	"math"
 	"slices"
 	"strings"
-	"time"
 
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/fetch"
@@ -232,6 +231,7 @@ func (p *Page) Emulate(e *Emulation) {
 	if !told {
 		p.mediaIsOther()
 	}
+	p.slowsDown()
 	for _, f := range p.frames {
 		if f.page != nil {
 			f.page.Emulate(e)
@@ -276,19 +276,43 @@ func (e *emulated) puts(r *js.Runtime) {
 // slowly makes what the page does from now until the func is called take as much longer
 // as the device is slower.
 func (p *Page) slowly() func() {
-	if e := p.emu.Emulation; e == nil || e.Slow <= 1 || p.iframeDepth > 0 {
-		return func() {}
+	if p.Runtime == nil {
+		return p.slower().Begin(nil)
 	}
-	start := time.Now()
-	return func() {
-		if e := p.emu.Emulation; e != nil && e.Slow > 1 {
-			time.Sleep(min(slowest, time.Duration(float64(time.Since(start))*(e.Slow-1))))
-		}
-	}
+	return p.slower().Begin(p.Runtime.V8())
 }
 
-// slowest is as long as a page is kept waiting at once.
-const slowest = 5 * time.Second
+// slower is what does that, for the page and those in its frames, or nil. Workers have a
+// thread of their own, which isn't slowed.
+func (p *Page) slower() *js.Slower {
+	root := p
+	for root.frameOf != nil {
+		root = root.frameOf
+	}
+	e := root.emu.Emulation
+	if p.self != nil || root.slows == nil && (e == nil || e.Slow <= 1) {
+		return nil
+	}
+	if root.slows == nil {
+		root.slows = &js.Slower{}
+	}
+	return root.slows
+}
+
+// slowsDown is told that the emulated device may be another.
+func (p *Page) slowsDown() {
+	s := p.slower()
+	if s != nil && p.frameOf == nil {
+		rate := 1.0
+		if e := p.emu.Emulation; e != nil {
+			rate = e.Slow
+		}
+		s.SetRate(rate)
+	}
+	if p.Runtime != nil {
+		p.Runtime.Slower = s
+	}
+}
 
 // emulates makes e that of p, without telling its scripts.
 func (p *Page) emulates(e *Emulation) {

@@ -3172,7 +3172,7 @@
   // MessagePort, MessageChannel, BroadcastChannel, workers and postMessage are in
   // 42_worker.js.
   define(_int, "__deliverWindowMessage", (dataJSON, origin, from) => {
-    _int.__dispatchTo(g, _int.__unpack(dataJSON, { origin: String(origin || ""), source: from > 0 ? windowOf(from) : host("hasParent") ? g.parent : null }));
+    _int.__hears(dataJSON, () => _int.__dispatchTo(g, _int.__unpack(dataJSON, { origin: String(origin || ""), source: from > 0 ? windowOf(from) : host("hasParent") ? g.parent : null })));
   });
   // ---- Other windows: what window.open, opener and MessageEvent.source give.
   // Their pages run elsewhere, so what is on the page's own site there can be
@@ -3232,7 +3232,7 @@
       __proto__: null,
       postMessage(message, targetOrigin, transfer) {
         const m = _int.__toWindow(arguments);
-        host("windowPost", id, _int.__pack(m.what, message, m.transfer), m.to === "/" ? g.location.origin : m.to);
+        host("windowPost", id, _int.__packTo(m, message), m.to === "/" ? g.location.origin : m.to);
       },
       close() { host("windowClose", id); },
       focus() { host("windowShow", id); },
@@ -3308,8 +3308,8 @@
     };
     const [, upId, topId] = host("farMe") || [];
     const barred = (url) => { throw mayNot(url); };
-    const toParent = (m, message) => host("parentPostMessage", _int.__pack(m.what, message, m.transfer), m.to);
-    const toTop = (m, message) => host("farPost", topId, _int.__pack(m.what, message, m.transfer), m.to);
+    const toParent = (m, message) => host("parentPostMessage", _int.__packTo(m, message), m.to);
+    const toTop = (m, message) => host("farPost", topId, _int.__packTo(m, message), m.to);
     const front = (o) => _int.__front(_int.__farWindow(o), { __proto__: null, postMessage: _int.__nativeAs({ postMessage(message) { o.post(_int.__toWindow(arguments), message); } }.postMessage, "postMessage") }, o.id);
     const parent = front({ id: upId, post: toParent, go: host("nested") ? barred : lead, self: () => parent, parent: () => _int.__windowNo(host("farParent", upId)), top: () => g.top });
     const top = host("nested") ? front({ id: topId, post: toTop, go: lead, self: () => top }) : parent;

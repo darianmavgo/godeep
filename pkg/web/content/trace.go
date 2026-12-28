@@ -402,7 +402,8 @@ type framesDrawn struct {
 	last time.Time
 	left int // screenshots
 
-	stats domStats
+	stats    domStats
+	pictures picturesDrawn
 }
 
 // domStats is how large the document is, as Chromium's inspector_dom_stats has it.
@@ -515,6 +516,7 @@ func (p *Page) traceFrame() (painted func(dst *image.NRGBA, scale float64, from 
 		p.trace.Since(r, "Paint", trace.Timeline, from, p.trace.Data(r, trace.Args{"clip": []float64{x, y, x + w, y, x + w, y + h, x, y + h},
 			"layerId": 0, "nodeId": p.nodeID(p.Doc), "nodeName": "#document"}))
 		done := clock.Now()
+		p.tracePictures(r, scale, from)
 		p.trace.Since(r, "Commit", trace.Details, done, trace.Args{"layerTreeId": tree, "frameSeqId": d.seq})
 		task()
 		if !again {

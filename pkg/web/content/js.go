@@ -558,6 +558,7 @@ func (p *Page) EnsureJS() error {
 	if p.emu.Emulation != nil {
 		p.emu.puts(rt)
 	}
+	p.slowsDown()
 	p.JSDOM = js.BindDOM(rt, p.Doc, p)
 	rt.Near = p.near
 	rt.MayGoTo = p.mayGiveScript
@@ -643,7 +644,7 @@ func (p *Page) EnsureJS() error {
 		}
 	}
 	rt.EndNatives()
-	if p.trace == nil || p.trace.Outermost() {
+	if p.trace == nil || p.self != nil || p.trace.Outermost() {
 		fetch.Begins(p.ctxOrBG(), rt)
 	}
 	for _, src := range fetch.FirstScripts(p.ctxOrBG()) { // of the developer tools

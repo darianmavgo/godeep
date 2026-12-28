@@ -40,7 +40,11 @@ type Event struct {
 const (
 	Main = iota + 1
 	Compositor
+	Rasterizer // the first of those that Aside gives
 )
+
+// Rasterizers is how many of them there are at most.
+const Rasterizers = 8
 
 // Browser is the process of what isn't a page's.
 const Browser = 1
@@ -142,7 +146,10 @@ type Slot struct {
 	measured atomic.Bool
 	meter    Meter
 	Audio    Audio
-	last     atomic.Int64 // the process of the last page, less than 0 if that is empty
+	asides   atomic.Uint32 // which rasterizers are at work
+	last     atomic.Int64  // the process of the last page, less than 0 if that is empty
+	threads  atomic.Int32  // how many workers there were
+	running  threads
 }
 
 // Set begins a recording, or ends it with nil.
@@ -170,8 +177,10 @@ func Sample() int64 { return samples.Add(1) }
 // Nil records nothing.
 type Page struct {
 	Process    int
+	Thread     int    // Main, or that of a worker
 	Navigation string // the request of its document
 	slot       *Slot
+	in         *Page  // that a worker is of
 	frame      string // after the main one's; "" for that
 	tasks      *int   // how deep it is in tasks
 	working    *working
@@ -191,7 +200,7 @@ func NewPage(ctx context.Context, around *Page, frame string, empty bool) *Page 
 		return nil
 	}
 	if around != nil {
-		return &Page{Process: around.Process, slot: s, frame: around.frame + "." + frame, tasks: around.tasks, working: around.working}
+		return &Page{Process: around.Process, Thread: around.Thread, slot: s, frame: around.frame + "." + frame, tasks: around.tasks, working: around.working}
 	}
 	n := s.last.Load()
 	if n == 0 || n > 0 && !empty {
@@ -201,7 +210,7 @@ func NewPage(ctx context.Context, around *Page, frame string, empty bool) *Page 
 	if s.last.Store(n); empty {
 		s.last.Store(-n)
 	}
-	return &Page{Process: int(n), slot: s, tasks: new(int), working: new(working)}
+	return &Page{Process: int(n), Thread: Main, slot: s, tasks: new(int), working: new(working)}
 }
 
 // On is the recorder of the recording that is on now, or nil.
@@ -235,12 +244,12 @@ const (
 
 // Since records what has gone on from start until now.
 func (p *Page) Since(r *Recorder, name, cat string, start time.Time, args Args) {
-	r.Add(Event{Name: name, Cat: cat, Ph: "X", At: start, Dur: clock.Since(start), Args: args, Process: p.Process, Thread: Main})
+	r.Add(Event{Name: name, Cat: cat, Ph: "X", At: start, Dur: clock.Since(start), Args: args, Process: p.Process, Thread: p.Thread})
 }
 
 // Now records a moment.
 func (p *Page) Now(r *Recorder, name, cat string, args Args) {
-	r.Add(Event{Name: name, Cat: cat, Ph: "I", At: clock.Now(), Args: args, Process: p.Process, Thread: Main})
+	r.Add(Event{Name: name, Cat: cat, Ph: "I", At: clock.Now(), Args: args, Process: p.Process, Thread: p.Thread})
 }
 
 // Mark records a point of the page's life, such as firstPaint.
@@ -249,20 +258,36 @@ func (p *Page) Mark(r *Recorder, name, cat string, at time.Time, args Args) {
 		args = Args{}
 	}
 	args["frame"] = p.Frame(r)
-	r.Add(Event{Name: name, Cat: cat, Ph: "R", At: at, Args: args, Process: p.Process, Thread: Main})
+	r.Add(Event{Name: name, Cat: cat, Ph: "R", At: at, Args: args, Process: p.Process, Thread: p.Thread})
 }
 
-// Data are Args for an event with the frame among its data.
+// Data are Args for an event with the frame among its data. A worker is in none.
 func (p *Page) Data(r *Recorder, more Args) Args {
 	if more == nil {
 		more = Args{}
 	}
-	more["frame"] = p.Frame(r)
+	if p.in == nil {
+		more["frame"] = p.Frame(r)
+	}
 	return Args{"data": more}
 }
 
 // idle is how long a look for something to do may take that isn't recorded.
 const idle = 100 * time.Microsecond
+
+// Aside is a thread for work that isn't done on the main one, one that has nothing else to
+// do until done is called: what overlaps can't be on the same. If all have, it is the last.
+func (p *Page) Aside() (thread int, done func()) {
+	for i := 0; i < Rasterizers-1; {
+		was := p.slot.asides.Load()
+		if was&(1<<i) != 0 {
+			i++
+		} else if p.slot.asides.CompareAndSwap(was, was|1<<i) {
+			return Rasterizer + i, func() { p.slot.asides.And(^uint32(1 << i)) }
+		}
+	}
+	return Rasterizer + Rasterizers - 1, nothing
+}
 
 // Task is the begin of a task; the function that it returns ends it. A task in another
 // is a part of that.

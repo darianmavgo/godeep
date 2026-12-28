@@ -858,19 +858,52 @@
       define(this, "_sync", false);
       define(this, "_up", -1); // how long the body is that is on its way
       define(this, "_clock", null);
+      define(this, "_pace", null); // not null for the 50 ms after a progress event
+      define(this, "_late", null); // what that says
+      define(this, "_shown", false); // whether there was one in this state
     }
-    _state(n) { this._v.readyState = n; during("XHRReadyStateChange", this, () => _int.__dispatchTo(this, new Event("readystatechange"))); }
+    _state(n, late = null) {
+      this._v.readyState = n;
+      during("XHRReadyStateChange", this, () => {
+        if (n === 4) {
+          this._pace = this._late = null;
+          if (late) this._show(late);
+        }
+        this._shown = false;
+        if (this._v.readyState === n) _int.__dispatchTo(this, new Event("readystatechange"));
+      });
+    }
+    // _progress tells of p, but no more than once in 50 ms: the last one within that time
+    // comes at its end, or right before the end of the request (XMLHttpRequestProgressEventThrottle).
+    _progress(p) {
+      if (this._pace) { this._late = p; return; }
+      this._show(p);
+      this._rest();
+    }
+    _rest() {
+      if (this._v.readyState !== 3) return;
+      const pace = this._pace = {};
+      _int.__later(() => {
+        if (this._pace !== pace) return;
+        const p = this._late;
+        this._pace = this._late = null;
+        if (p) { this._show(p); if (!this._pace) this._rest(); }
+      }, 50);
+    }
+    _show(p) {
+      const n = this._v.readyState;
+      if (n === 3 && this._shown) during("XHRReadyStateChange", this, () => _int.__dispatchTo(this, new Event("readystatechange")));
+      if (this._v.readyState !== n) return;
+      this._shown = true;
+      _int.__dispatchTo(this, new ProgressEvent("progress", p));
+    }
     _reset() { this._v.status = 0; this._v.statusText = ""; this._v.responseURL = ""; this._res = null; this._respHeaders = new Headers(); this._exposed = null; }
     _end(type, p) {
-      const run = this._run;
-      if (type === "load" && p.loaded) {
-        _int.__dispatchTo(this, new ProgressEvent("progress", p));
-        if (this._run !== run) return;
-      }
       this._run = null;
       const up = this._up;
       this._up = -1;
-      this._state(4);
+      this._state(4, type === "load" ? this._late : null);
+      if (type === "load" && (this._v.readyState !== 4 || this._run)) return;
       if (up >= 0) for (const t of [type, "loadend"]) _int.__dispatchTo(this._v.upload, new ProgressEvent(t, none));
       if (type === "load") during("XHRLoad", this, () => _int.__dispatchTo(this, new ProgressEvent(type, p))); else _int.__dispatchTo(this, new ProgressEvent(type, p));
       _int.__dispatchTo(this, new ProgressEvent("loadend", p));
@@ -901,6 +934,7 @@
       this._req = { method: /^(delete|get|head|options|post|put)$/i.test(m) ? m.toUpperCase() : m, url: u.href, headers: new Headers(), blob: blobOf(u.href) }; // it may be revoked before send
       this._sync = !async;
       this._up = -1;
+      this._pace = this._late = null;
       this._reset();
       if (this._v.readyState !== 1) this._state(1);
     }
@@ -1036,7 +1070,7 @@
       };
       this._clock();
       // Only who listens before the start hears of the upload.
-      if (req._body && _int.__hears(this._v.upload)) this._up = bodyBytes(req._body).length;
+      if (req._body && _int.__listened(this._v.upload)) this._up = bodyBytes(req._body).length;
       _int.__dispatchTo(this, new ProgressEvent("loadstart", none));
       if (!mine()) return;
       if (this._up >= 0) {
@@ -1055,9 +1089,9 @@
           const charset = this._charset(resp);
           const length = resp.headers.has("content-encoding") ? 0 : Number(resp.headers.get("content-length")) || 0;
           const progress = () => ({ lengthComputable: length > 0 && loaded <= length, loaded, total: loaded <= length ? length : 0 });
-          let loaded = 0, dec = null, told = 0;
+          let loaded = 0, dec = null;
           const each = (part) => {
-            if (!mine()) return;
+            if (!mine() || !part.size) return;
             loaded += part.size;
             if (kind === "" || kind === "text") {
               // As strings for as long as they are; a decoder keeps the start of a split character.
@@ -1065,14 +1099,14 @@
               const text = dec ? dec.decode(bodyBytes(part), { stream: true }) : part.text;
               this._res = { text: this._res ? this._res.text + text : text.replace(/^\uFEFF/, "") };
             }
-            this._state(3);
-            if (mine() && performance.now() - told >= 50) { told = performance.now(); _int.__dispatchTo(this, new ProgressEvent("progress", progress())); }
+            if (this._v.readyState !== 3) this._state(3);
+            if (mine()) this._progress(progress());
           };
           const got = await take(resp, each);
           if (!mine()) return;
           const { res, size } = this._result(resp, got);
           this._res = res;
-          if (!loaded && size) { loaded = size; this._state(3); }
+          if (!loaded && size) { loaded = size; this._state(3); if (mine()) this._progress(progress()); }
           if (mine()) this._end("load", progress());
         } catch (_) {
           if (mine()) { this._reset(); this._end("error", none); }
