@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -60,6 +61,13 @@ func beginDownload(_ context.Context, name string) (gomiumgio.DownloadFile, erro
 }
 
 func window(opts *gomium.CLIOptions) {
+	if opts.Headless { // there is no system to give the main goroutine to
+		if err := runWindow(context.Background(), opts, hostStore(false)); err != nil {
+			fmt.Fprintln(os.Stderr, "gomium:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	go func() {
 		if err := runWindow(context.Background(), opts, hostStore(false)); err != nil {
 			fmt.Fprintln(os.Stderr, "gomium:", err)
@@ -120,29 +128,49 @@ func runWindow(ctx context.Context, opts *gomium.CLIOptions, st *settings.Store)
 	var f *fetch.Fetcher // of the normal windows, from the first one on
 	fresh := func(m *mode.Mode) *fetch.Fetcher {
 		f := &fetch.Fetcher{Cookies: cookies.NewCookieJar()}
+		if opts.Headless { // Chromium says so too
+			m = m.With("browser_identity.user_agent", strings.Replace(m.Get("browser_identity.user_agent"), " Chrome/", " HeadlessChrome/", 1))
+		}
+		if opts.Driven() {
+			f.Automated = func(time.Time) bool { return true }
+		}
 		f.SetMode(m)
 		f.SetDebug(l)
 		return f
 	}
-	all := gomiumgio.Profiles{Restarted: func() { f = nil }}
-	b := &browser{ctx: ctx, opts: opts, st: st, profile: func(incognito bool) *gomiumgio.Profile {
+	b := &browser{ctx: ctx, opts: opts, st: st}
+	all := gomiumgio.Profiles{Restarted: func() {
+		f = nil
+		b.lets.end()
+	}}
+	alone := func(name string) *gomiumgio.Profile {
+		return all.UseIncognito(name, func() *fetch.Fetcher {
+			if f != nil {
+				return fresh(f.Mode())
+			}
+			return fresh(devtools.Flagged(ctx, st, m))
+		})
+	}
+	b.lets = &attaching{b: b, all: &all, alone: alone}
+	b.profile = func(incognito bool) *gomiumgio.Profile {
+		var p *gomiumgio.Profile
 		if incognito {
-			return all.UseIncognito(m.WithoutPreferences(), func() *fetch.Fetcher {
-				if f != nil {
-					return fresh(f.Mode())
+			p = alone(m.WithoutPreferences())
+		} else {
+			p = all.Use(m.WithoutPreferences(), func() *fetch.Fetcher {
+				if f == nil {
+					f = fresh(devtools.Flagged(ctx, st, m))
 				}
-				return fresh(devtools.Flagged(ctx, st, m))
+				return f
 			})
 		}
-		return all.Use(m.WithoutPreferences(), func() *fetch.Fetcher {
-			if f == nil {
-				f = fresh(devtools.Flagged(ctx, st, m))
-			}
-			return f
-		})
-	}}
+		b.lets.begin(p)
+		return p
+	}
 	b.open(target, opts.Incognito, nil)
-	return b.wait()
+	err = b.wait()
+	b.lets.end()
+	return errors.Join(err, b.lets.failed())
 }
 
 // browser is the windows of this program. They share one profile, and the
@@ -152,6 +180,7 @@ type browser struct {
 	opts    *gomium.CLIOptions
 	st      *settings.Store
 	profile func(incognito bool) *gomiumgio.Profile
+	lets    *attaching
 
 	wg  sync.WaitGroup
 	mu  sync.Mutex
@@ -160,11 +189,18 @@ type browser struct {
 
 // open opens one more window. The one that asks for it is still open.
 func (b *browser) open(target string, incognito bool, made func(*gomiumgio.Window)) {
+	b.openFor(b.profile(incognito), target, made) // the profile before the window that asks can close
+}
+
+func (b *browser) openFor(profile *gomiumgio.Profile, target string, made func(*gomiumgio.Window)) {
 	b.wg.Add(1)
-	profile := b.profile(incognito) // before the window that asks can close
 	go func() {
 		defer b.wg.Done()
-		if err := b.window(profile, target, made); err != nil {
+		run := b.window
+		if b.opts.Headless {
+			run = b.headless
+		}
+		if err := run(profile, target, made); err != nil {
 			b.mu.Lock()
 			b.err = errors.Join(b.err, err)
 			b.mu.Unlock()
@@ -191,6 +227,7 @@ func (b *browser) window(profile *gomiumgio.Profile, target string, made func(*g
 	// The colors of godeep's default style, kernel/wm/styles/godeep.gss.
 	th := panel.Theme(rgb(0x2b, 0x2d, 0x31), rgb(0xe8, 0xea, 0xed), rgb(0x00, 0xbc, 0xd7), nil, nil)
 	gopt := gomiumgio.Options{
+		AllowPopups:    b.opts.AllPopups,
 		ReadFile:       func(_ context.Context, path string) ([]byte, error) { return os.ReadFile(path) },
 		SaveDownload:   saveAs(0o644),
 		CreateDownload: beginDownload,

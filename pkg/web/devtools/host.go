@@ -194,12 +194,17 @@ func Open(ctx context.Context, opt content.Options, t Target, win Window, panel 
 	if win.Live != nil {
 		opt.OnLive = func(*content.Page) func(func()) bool { return win.Live(f) }
 	}
-	f.Session = NewTabSession(t, func(m []byte) { f.protocol(m) })
-	q := url.Values{"targetType": {"tab"}, "can_dock": {fmt.Sprint(win.SetDocked != nil)}}
+	at, q := app, url.Values{}
+	if i, ok := t.(inspected); ok {
+		f.Session, at = newWorkerSession(i, func(m []byte) { f.protocol(m) }), workerApp
+	} else {
+		f.Session = NewTabSession(t, func(m []byte) { f.protocol(m) })
+		q = url.Values{"targetType": {"tab"}, "can_dock": {fmt.Sprint(win.SetDocked != nil)}}
+	}
 	if panel != "" {
 		q.Set("panel", panel)
 	}
-	p, err := content.LoadWithOptions(ctx, app+"?"+q.Encode(), opt)
+	p, err := content.LoadWithOptions(ctx, at+"?"+q.Encode(), opt)
 	if err != nil {
 		f.Session.Close()
 		return nil, err

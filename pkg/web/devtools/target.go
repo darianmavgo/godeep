@@ -95,6 +95,15 @@ func newTargets(s *Session) Part {
 		Page:  t.page,
 		Close: t.close,
 	}
+	endPages := func() {
+		t.mu.Lock()
+		l := slices.Clone(t.pages)
+		t.mu.Unlock()
+		for _, p := range l {
+			t.end(p.session.id)
+		}
+	}
+	s.endPages.Store(&endPages)
 	if b := s.browser(); b != nil {
 		p.Direct = Commands{"createTarget": b.create(s), "closeTarget": b.closes, "loadTarget": b.loads} // also while a script holds the page
 	}
@@ -195,7 +204,13 @@ func (t *targets) shownAs(tab bool) map[string]any {
 			address, title = i.URL, ""
 		}
 	}
-	return t.s.inContext(map[string]any{"targetId": id, "type": kind, "title": title, "url": address, "attached": true, "canAccessOpener": false})
+	m := map[string]any{"targetId": id, "type": kind, "title": title, "url": address, "attached": true, "canAccessOpener": false}
+	if t.s.seat != nil {
+		if i := t.s.seat.Info(); i.Opener != "" {
+			m["openerId"], m["openerFrameId"], m["canAccessOpener"] = i.Opener, i.OpenerFrame, i.KnowsOpener
+		}
+	}
+	return t.s.inContext(m)
 }
 
 // titleOf is the title of a tab; without one that is the address as people see it.
@@ -214,6 +229,8 @@ func titleOf(title, address string) string {
 func (s *Session) inContext(m map[string]any) map[string]any {
 	if s.page != nil && s.page.Shared() != nil {
 		m["browserContextId"] = s.page.Shared().ID()
+	} else if s.context != "" { // no page is there yet
+		m["browserContextId"] = s.context
 	}
 	return m
 }
@@ -265,11 +282,31 @@ func (t *targets) attachPage() {
 // attachID begins another session with the tab or the page in it. It is nil if that is closed.
 func (t *targets) attachID(id string, auto, nested bool) *Session {
 	tab := id == t.s.tabID()
-	c := t.s.attach(t.s.target, newSessionID(), nil, insideOf(id, nested))
+	var resume func(*Session)
+	seat := t.s.seat
+	waits := auto && t.wait && seat != nil && seat.HoldToo()
+	if waits {
+		resume = func(*Session) { seat.Resume() }
+	}
+	c := t.s.attach(t.s.target, newSessionID(), resume, insideOf(id, nested))
 	if c == nil {
+		if waits {
+			seat.Resume()
+		}
 		return nil
 	}
-	c.tab = tab
+	c.tab, c.seat, c.context = tab, seat, t.s.context
+	if b := t.s.root.whole(); b != nil { // whose sessions say who is attached
+		b.host.Do(func() { b.on[id]++; b.tells(id) })
+		c.detach = func() {
+			b.host.Do(func() {
+				if b.on[id]--; b.on[id] <= 0 {
+					delete(b.on, id)
+				}
+				b.tells(id)
+			})
+		}
+	}
 	r := t.s.root
 	if r.mu.Lock(); r.shown == nil && !tab {
 		r.shown = c
@@ -282,7 +319,7 @@ func (t *targets) attachID(id string, auto, nested bool) *Session {
 	if !tab {
 		t.s.target.Do(func(p *content.Page) { c.Overlay().takeOver(t.s, p) })
 	}
-	t.s.Event("Target.attachedToTarget", map[string]any{"sessionId": c.id, "targetInfo": t.shownAs(tab), "waitingForDebugger": false})
+	t.s.Event("Target.attachedToTarget", map[string]any{"sessionId": c.id, "targetInfo": t.shownAs(tab), "waitingForDebugger": waits})
 	return c
 }
 

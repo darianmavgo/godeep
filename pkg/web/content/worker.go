@@ -333,6 +333,7 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 	}
 	sub.isolation = w.isolation
 	target := w.inspected(sub)
+	target.stopsBy(w.end)
 	if target != nil && w.shared {
 		sub.ctx = fetch.WithWatch(sub.ctx, &target.watch)
 	} else if target != nil && w.sw == nil {

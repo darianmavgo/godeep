@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"strings"
 )
 
 // The history of the tab, the browser itself, and small commands of several domains.
@@ -41,6 +40,9 @@ func init() {
 
 // window is getWindowForTarget. Gomium's windows have no numbers.
 func (s *Session) window(c *Call) (any, error) {
+	if b := s.whole(); b != nil {
+		return b.window(c)
+	}
 	if c.Page == nil {
 		return nil, errors.New("No web contents in the target")
 	}
@@ -111,23 +113,16 @@ func (s *Session) traverse(c *Call) (any, error) {
 }
 
 func (s *Session) version(*Call) (any, error) {
-	if s.page == nil {
+	var i Identity
+	switch b := s.whole(); {
+	case b != nil:
+		i = b.Identity()
+	case s.page == nil:
 		return nil, errInternal
+	default:
+		i = IdentityOf(s.page.Mode(), s.page.UserAgent())
 	}
-	version, agent := "", s.page.UserAgent()
-	if m := s.page.Mode(); m != nil {
-		version = m.Get("browser_identity.version")
-	}
-	if version == "" {
-		_, version, _ = strings.Cut(agent, "Chrome/")
-		version, _, _ = strings.Cut(version, " ")
-	}
-	major, _, _ := strings.Cut(version, ".")
-	js := map[string]string{"162": "16.2.67"}[major] // V8's v8-version.h
-	if js == "" && len(major) > 1 {
-		js = major[:len(major)-1] + "." + major[len(major)-1:]
-	}
-	return map[string]any{"protocolVersion": "1.3", "product": "Chrome/" + version, "revision": "@" + strings.Repeat("0", 40), "userAgent": agent, "jsVersion": js}, nil
+	return map[string]any{"protocolVersion": "1.3", "product": i.Product, "revision": i.Revision, "userAgent": i.UserAgent, "jsVersion": i.V8}, nil
 }
 
 func (s *Session) forgetCache(c *Call) (any, error) {

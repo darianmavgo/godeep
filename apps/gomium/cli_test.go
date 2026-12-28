@@ -16,7 +16,7 @@ func TestParseCLIArgs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := CLIOptions{Target: "example.com/api", Headless: true, Screenshot: "screenshot.png", Width: 1024, Height: 700, Scale: 1, Timeout: 250 * time.Millisecond}
+	want := CLIOptions{Target: "example.com/api", Headless: true, Screenshot: "screenshot.png", Width: 1024, Height: 700, Scale: 1, Timeout: 250 * time.Millisecond, DebugPort: -1}
 	if *o != want {
 		t.Errorf("got %+v, want %+v", *o, want)
 	}

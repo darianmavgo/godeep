@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"godeep/apps/gomium"
 	"godeep/pkg/settings"
@@ -45,6 +46,9 @@ type Profile struct {
 	run              func(name string, fn func())
 	own              bool // the fetcher was made here
 
+	seen seenTabs // by clients from outside
+	over atomic.Bool
+
 	winMu   sync.Mutex
 	windows map[*Window]bool     // that are open
 	front   *Window              // the last one the person used
@@ -69,6 +73,7 @@ type Profiles struct {
 	sitting *sitting              // nil: no restart is going on
 	kept    map[string]satProfile // from before the restart, until the profile is used again
 	born    int                   // how many windows there have been
+	outside *outside              // nil: no client from outside can come
 
 	// Restarted, if set, is told that all windows have closed for a restart and will open
 	// again. No profile is open, and none can be used before it returns.
@@ -112,6 +117,9 @@ func (ps *Profiles) use(name string, incognito bool, first func() *fetch.Fetcher
 	if ps != nil {
 		if ps.open == nil {
 			ps.open = map[string]*Profile{}
+		}
+		if ps.outside != nil {
+			ps.outside.comes(p)
 		}
 		ps.open[name], p.marks = p, &ps.marks
 		if !incognito {
@@ -177,12 +185,14 @@ func (p *Profile) add(w *Window) {
 		p.windows = map[*Window]bool{}
 	}
 	p.windows[w], p.front, w.quits = true, w, p.quits
+	p.seen.add(w.windows)
 }
 
 func (p *Profile) gone(w *Window) {
 	p.winMu.Lock()
 	defer p.winMu.Unlock()
 	delete(p.windows, w)
+	p.seen.gone(w.windows)
 	delete(p.handed, w)
 	if p.front == w {
 		p.front = nil
@@ -311,14 +321,33 @@ func (p *Profile) leave(ctx context.Context) {
 		ps.mu.Lock()
 		p.users--
 		last := p.users == 0
+		if last && ps.rest(p) {
+			ps.mu.Unlock()
+			return
+		}
 		if last {
 			delete(ps.open, p.name)
 			ps.ended(p)
+			if ps.outside != nil {
+				ps.outside.goes(p)
+			}
 		}
+		others := ps.without()
 		ps.mu.Unlock()
+		for _, o := range others {
+			o.end(ctx)
+		}
 		if !last {
 			return
 		}
+	}
+	p.end(ctx)
+}
+
+// end stops what runs beside the windows.
+func (p *Profile) end(ctx context.Context) {
+	if p.over.Swap(true) {
+		return
 	}
 	p.arrivals.close(ctx)
 	p.forgets.end()

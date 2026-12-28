@@ -4,7 +4,11 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
+<<<<<<< HEAD
 1616 capabilities of 178 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+=======
+1609 capabilities of 178 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+>>>>>>> origin/main
 
 ## `.claude/skills`
 
@@ -1836,7 +1840,9 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Workers' scripts: told in the worker's session | 2026-12-27 19:02 |  |  | The answer to the script of a worker or service worker is told in its own session and what went over the wire in the page's, as Chromium's extra-info-worker-main-request.js and lifecycle-events-worker-main-script.js have it. Bodies are kept within maxTotalBufferSize and maxResourceBufferSize, first come first gone. Tested on Windows with local pages; what is sent over HTTP/1 is byte for byte the same. Left: shared workers have no session within a page. |
 | address of imported style sheets | 2026-12-28 01:51 | n/a |  | a sheet that a script imports tells its address and its own text. Compared with Chromium; its four panel tests of adopted sheets pass. Not on the Mac |
 | animations of a frame that came later start with their start time | 2026-12-28 01:51 | n/a |  | The tools told of a frame's animation as started while it was still pending, with start time 0, if they reached the frame before its first moment; then an update followed. As in Chromium it is now told once, with its start time. This also ends the chance failures of TestAnimationNews. Not run on the Mac yet. |
+| attaching from outside | 2026-12-28 00:32 | n/a | n/a | --remote-debugging-port and --remote-debugging-pipe with Chromium 162's /json addresses, checks of Host and Origin and refusal for the normal profile; --headless keeps a browser without a window for them. A real Puppeteer 25.3 passes 24 of 25 steps over both, Chromium all 25: Page.printToPDF is missing. The 20 requests recorded from Chromium 162 get the same answers but for ids. Off without a switch. Tests: TestOutside* in gomiumgio. Left: PDF, CBOR, hidden targets, GoDeep's own desktop |
 | attributes of drawings and shorthands with variables in Styles | 2026-12-27 14:29 | n/a |  | Styles shows the attributes of svg elements that are declarations (fill, x, d, transform) and lang, and what a shorthand with a variable sets as far as it can be read. Compared with Chromium 162 on a recorded page (testdata/drawings.txt) and 399 elements of a large page. Not run on the Mac |
+| chrome://inspect | 2026-12-28 00:47 | n/a | n/a | Chromium's own page with the profile's tabs, workers and frames of other sites; the lists equal those recorded from Chromium 162 for the same page. inspect, pause and terminate work, and a worker has tools in a window of its own (worker_app). Test: TestInspectPage. Left: devices, other browsers and Node.js are off, as is the server that Chromium starts from there; a worker's tools close with their browser window |
 | console warnings about a wrong srcset | 2026-12-27 18:45 | n/a |  | The console says what is wrong with a srcset and which candidate is dropped, in Chromium 162's words, once for each text. Not run natively. |
 | device toolbar beside undocked tools | 2026-12-27 12:44 | n/a |  | The undocked tools keep their own styles: the page's window holds the device toolbar in a second body of their document, whose copy of the common styles came last and won over them, so that the drawer's console left half of its list empty (TestToolsDrawerMoves; seen in a real window). Left: position fixed in that body is the tools' window's. |
 | disable local fonts | 2026-12-27 14:38 | n/a |  | src: local() in font rules finds the installed fonts by full or PostScript name in any language, and CSS.setLocalFontsEnabled turns that off from the next load. Checked on Windows with the fonts Chromium 162 told of the same page; fonts within a .ttc beyond the first aren't found. Not run on the Mac |

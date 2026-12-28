@@ -76,7 +76,12 @@ func (l *leaving) keep(method string, do func()) bool {
 
 // begins is for a page that the client wants from address.
 func (l *leaving) begins(address string) {
-	if s := fetch.SchemeOf(address); l == nil || s != "http" && s != "https" {
+	if l == nil {
+		return
+	}
+	switch fetch.SchemeOf(address) {
+	case "http", "https", "file", "about", "data", "blob": // those without a request end with the page
+	default:
 		return
 	}
 	l.mu.Lock()
