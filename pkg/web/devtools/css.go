@@ -24,6 +24,8 @@ func init() { Register("CSS", newStyles) }
 type styles struct {
 	s        *Session
 	on       bool
+	wanted   bool          // enable was asked for
+	fetched  *content.Page // whose texts Chromium would have fetched for this client
 	quiet    bool          // the client's own change
 	due      bool          // sync is to run
 	p        *content.Page // of the command's node, or the tab's
@@ -143,12 +145,36 @@ func (a *styles) commands() Commands {
 	return all
 }
 
+// enable switches the domain on. Chromium first fetches the page and its sheets once more,
+// for their texts (inspector_resource_content_loader.cc). They are here, but a client may
+// count on the answers to what it asked for with this coming before the sheets.
 func (a *styles) enable(c *Call) (any, error) {
-	if !a.on {
-		a.on = true
-		a.s.stylesOn.Store(true)
-		a.watch()
+	if !a.s.nodes.on {
+		return nil, errors.New("DOM agent needs to be enabled first.")
 	}
+	p := a.s.page
+	on := func() {
+		if !a.on {
+			a.on = true
+			a.s.stylesOn.Store(true)
+			a.watch()
+		}
+	}
+	if a.on || a.fetched == p || p == nil || p.URL == "" || strings.HasPrefix(p.URL, "about:") || a.s.Paused() != "" {
+		on()
+		return nil, nil
+	}
+	a.wanted = true
+	answer := c.Later()
+	a.s.target.Do(func(*content.Page) {
+		if a.s.over {
+			return
+		}
+		if a.fetched = a.s.page; a.wanted { // else it was switched off again
+			on()
+		}
+		answer(nil, nil)
+	})
 	return nil, nil
 }
 
@@ -159,7 +185,7 @@ func (a *styles) disable(*Call) (any, error) {
 	}
 	a.restore()
 	a.leave()
-	a.on = false
+	a.on, a.wanted = false, false
 	a.s.stylesOn.Store(false)
 	return nil, nil
 }
@@ -318,7 +344,7 @@ func (o *openSheet) read(p *content.Page) {
 	o.src.Drop(o.Gone)
 	o.src.OwnedBy(o.Holder())
 	if p.Quirks() {
-		o.src.FoldNames()
+		o.src.Quirks()
 	}
 	o.lines = lineStarts(o.Text)
 	for _, r := range o.src.Wrong {
