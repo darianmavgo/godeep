@@ -253,6 +253,9 @@ func (f *followed) page(p *content.Page) {
 		how = "BackForwardCacheRestore"
 	}
 	f.s.Event("Page.frameNavigated", map[string]any{"frame": f.s.frame(), "type": how})
+	if f.s.commits != nil {
+		f.s.commits(p)
+	}
 	if back != nil && !back.Kept {
 		why := []any{map[string]any{"type": notKeptType(back.Why), "reason": back.Why}}
 		f.s.Event("Page.backForwardCacheNotUsed", map[string]any{"loaderId": f.s.LoaderID(), "frameId": f.s.FrameID(), "notRestoredExplanations": why,

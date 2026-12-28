@@ -296,6 +296,7 @@ type Session struct {
 	sampler  *js.Sampler // see profiler.go
 	device   *emulation
 	follow   *followed                // the part for Page, that tells of frames
+	commits  func(*content.Page)      // answers Page.navigate
 	framed   func(*content.FrameStep) // is told once the client has been
 	nodes    *Nodes
 	breaks   *breaker
@@ -315,6 +316,7 @@ type Session struct {
 	from    *Session                // that attached it; nil for the root
 	lends   atomic.Pointer[network] // the part for Network
 	resumed func()                  // of that one: see networkhanded.go
+	leaving atomic.Pointer[leaving] // see navhold.go; nil: nothing waits
 	resume  func(*Session)          // lets a target go on that waits for the client; may be nil
 	overlay *Overlay
 	// pausedFor is a string: what the page shows while the debugger holds it.
@@ -437,6 +439,9 @@ func (s *Session) begin() {
 	if b := s.browser(); b != nil { // the browser answers these also while a script holds the page
 		s.direct.Store(&Commands{"Target.createTarget": b.create(s), "Target.closeTarget": b.closes, "Target.loadTarget": b.loads})
 	}
+	if _, sub := s.target.(inspected); !sub && !s.tab && s.whole() == nil {
+		s.leaving.Store(newLeaving(s))
+	}
 	s.target.Do(func(p *content.Page) {
 		s.page = p
 		s.join(p)
@@ -526,6 +531,7 @@ func (s *Session) show(p *content.Page) {
 	if p != nil {
 		s.letGo(math.MaxInt64)
 	}
+	s.leaving.Load().shows(p)
 }
 
 func (s *Session) letGo(till int64) {
@@ -554,6 +560,7 @@ func (s *Session) Close() {
 	if detach != nil {
 		detach()
 	}
+	s.leaving.Load().close()
 	s.Resume()
 	if v, ok := s.target.(Visited); ok {
 		defer v.Left(s)
@@ -619,7 +626,7 @@ func (s *Session) Receive(message []byte) {
 		s.do((*all)[m.Method], &Call{Session: s, Method: m.Method, Params: m.Params, id: id})
 		return
 	}
-	s.give(func(p *content.Page) {
+	order := func(p *content.Page) {
 		if s.over {
 			return
 		}
@@ -633,7 +640,13 @@ func (s *Session) Receive(message []byte) {
 			return
 		}
 		s.do(do, &Call{Session: s, Page: p, Method: m.Method, Params: m.Params, id: id})
-	}, hurried[m.Method])
+	}
+	give := func() { s.give(order, hurried[m.Method]) }
+	if s.leaving.Load().keep(m.Method, give) {
+		s.give(func(*content.Page) {}, false) // which finds out if the page is there already
+	} else {
+		give()
+	}
 }
 
 func (s *Session) do(command Command, c *Call) {

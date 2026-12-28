@@ -115,7 +115,7 @@ func (p *pageMore) load(c *Call, frame, address string, done func(text string, p
 		return nil, &Error{Code: serverError, Message: "No resource with given URL found"}
 	}
 	answer := c.Later()
-	if err := page.LoadForTools(u, "force-cache", "include", func(res *fetch.Response, err error) {
+	give := func(res *fetch.Response, _ error) {
 		if res == nil {
 			answer(nil, errors.New("Content unavailable. Resource was not cached"))
 			return
@@ -126,7 +126,19 @@ func (p *pageMore) load(c *Call, frame, address string, done func(text string, p
 			return
 		}
 		answer(done(page.Decoded(kind, res.Body), true))
-	}); err != nil {
+	}
+	// What a service worker made is nowhere else.
+	if res := page.Came(); resource == "Document" && res != nil && len(res.Body) > 0 {
+		give(res, nil)
+		return nil, nil
+	}
+	if n := p.s.lends.Load(); n != nil {
+		if res := n.has(address); res != nil {
+			give(res, nil)
+			return nil, nil
+		}
+	}
+	if err := page.LoadForTools(u, "force-cache", "include", give); err != nil {
 		answer(nil, errors.New("Content unavailable. Resource was not cached"))
 	}
 	return nil, nil

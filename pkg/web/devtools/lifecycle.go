@@ -72,6 +72,7 @@ type going struct {
 
 func newLifecycle(s *Session) Part {
 	l := &lifecycle{s: s}
+	s.commits = l.commits
 	l.main = l.document(s.FrameID(), s.LoaderID(), nil)
 	if s.page != nil {
 		l.of(s.page)
@@ -241,6 +242,15 @@ func (l *lifecycle) of(p *content.Page) {
 
 func (l *lifecycle) shows(p *content.Page) {
 	l.of(p)
+	l.commits(p)
+}
+
+// commits answers Page.navigate once the client knows of the page, before it hears how that
+// has loaded.
+func (l *lifecycle) commits(p *content.Page) {
+	if p == nil {
+		return
+	}
 	l.mu.Lock()
 	g := l.going
 	l.going = nil
@@ -390,6 +400,15 @@ func (l *lifecycle) step(step any) {
 	}
 }
 
+// samePage reports whether p is at u, which has no fragment.
+func samePage(p *content.Page, u *url.URL) bool {
+	if p == nil {
+		return false
+	}
+	at, _, _ := strings.Cut(p.URL, "#")
+	return at == u.String()
+}
+
 func (l *lifecycle) gone(loader string) (any, error) {
 	return map[string]any{"frameId": l.s.FrameID(), "loaderId": loader, "isDownload": false}, nil
 }
@@ -421,6 +440,9 @@ func (l *lifecycle) navigate(c *Call) (any, error) {
 	l.mu.Unlock()
 	if before != nil {
 		before.answer(map[string]any{"frameId": l.s.FrameID(), "loaderId": before.id, "errorText": "net::ERR_ABORTED", "isDownload": false}, nil)
+	}
+	if !samePage(c.Page, u) {
+		l.s.leaving.Load().begins(address)
 	}
 	l.s.target.Navigate(address)
 	return nil, nil
