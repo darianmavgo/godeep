@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1495 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1496 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1654,6 +1654,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Files in the Frames list after a reload | 2026-12-27 19:27 | n/a | n/a | Scripts and style sheets stay in the Application panel's Frames list when the page is loaded again: the client hears of their ends after it hears of the page, as from Chromium. Seen in the panel with main.js and the manifest. Full suites not run yet |
 | Forced starting styles | 2026-12-27 08:11 | n/a |  | CSS.forceStartingStyle and the flag of elements that have such rules answer as Chromium 162 does (recorded comparison, TestForcedStarting). Not tried on the Mac. |
 | Frames inside a page | 2026-12-27 04:51 | n/a | n/a | The files of child frames are in Page.getResourceTree, and 17 recorded steps equal Chromium 162 (TestFramesLike): frames, the frame of each request, pictures from memory, Page.frameResized. Left: anchor clicks and lazy frames were not compared. |
+| Held frames of other sites | 2026-12-27 19:41 | n/a | n/a | With waitForDebuggerOnStart a frame of another site asks for no file until it is let go; it asked for images, style sheets and scripts before. Full suites not run yet |
 | IndexedDB | 2026-12-25 10:40 | n/a |  | Databases, stores, indexes and now their entries, with keys and values as real objects of the page; 24 questions about a local page have the same answers as in Chromium 162. Left: databases of frames show their values in the main page's scripts. |
 | Initiator of pages that scripts and frames lead to | 2026-12-27 07:43 | n/a | n/a | Network names the line behind a frame's page, a page that a script leads to and a request, as Chromium 162 does in the same local pages; TestToolsBeside also compares the Headers, Response, Initiator and Timing tabs. Left: Timing's resource scheduling, the setTimeout behind a request |
 | Input domain | 2026-12-25 09:30 | n/a | n/a | DevTools protocol Input: mouse, wheel, keys and insertText work on the page with Chromium's checks and errors; TestInput on a local page. Left: the window has to implement devtools.Hands; touch, drag, composition and gestures; keypress for a lone char event; not compared with a running Chromium |

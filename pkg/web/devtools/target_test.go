@@ -3,8 +3,12 @@ package devtools
 import (
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -505,5 +509,39 @@ func TestTargetFrameIssues(t *testing.T) {
 	})
 	if c.still(); c.has("Audits.issueAdded") {
 		t.Error("the page's session has it too")
+	}
+}
+
+// A frame of another site that waits for the debugger asks for nothing yet.
+func TestHeldFrameAsksForNothing(t *testing.T) {
+	var asked atomic.Int32
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			asked.Add(1)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = io.WriteString(w, `<!doctype html><title>Far</title><link rel=preload as=image href=c.png><link rel=stylesheet href=a.css><img src=a.png><script src=a.js></script><script>parent.postMessage("far", "*")</script>`)
+	}))
+	defer s.Close()
+	at := site(t, map[string]string{"/": `<!doctype html><title>One</title><script>var said = []; onmessage = (e) => said.push(e.data)</script><div id=d></div>`})
+	c := connectTargets(t, newTab(t, at+"/"))
+	c.call("", "Target.setAutoAttach", attachAll)
+	c.eval(fmt.Sprintf(`d.innerHTML = '<iframe width=200 height=100 src="%s/"></iframe>'; 0`, strings.Replace(s.URL, "127.0.0.1", "localhost", 1)))
+	f := c.attached("", "iframe")
+	c.call(f.SessionID, "Network.enable", "")
+	c.still()
+	if n := asked.Load(); n != 0 || !f.Waiting {
+		t.Errorf("a held frame asked for %d files, waiting: %v", n, f.Waiting)
+	}
+	c.call(f.SessionID, "Runtime.runIfWaitingForDebugger", "")
+	for end := time.Now().Add(20 * time.Second); (c.eval("said.join()") != "far" || asked.Load() < 4) && time.Now().Before(end); {
+		c.still()
+	}
+	if v := c.eval("said.join()"); v != "far" {
+		t.Errorf("it said %q", v)
+	}
+	if n := asked.Load(); n != 4 {
+		t.Errorf("then for %d", n)
 	}
 }

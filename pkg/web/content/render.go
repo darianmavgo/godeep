@@ -1140,6 +1140,14 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	out.enterSW("window", opt.control)
 	out.beginReports(&opt, u)
 	out.Title, _ = doc.Title()
+	if !opt.NoJS && out.inspected.awaited() { // then nothing is asked for until it goes on
+		if err := out.EnsureJS(); err != nil {
+			return out, err
+		}
+		if ctx.Err() != nil {
+			return out, ctx.Err()
+		}
+	}
 	type sheetItem struct {
 		node   *dom.Node
 		inline string
