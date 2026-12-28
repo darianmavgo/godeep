@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -70,6 +71,7 @@ type Property struct {
 
 // PropertiesOf is which properties are wanted.
 type PropertiesOf struct {
+	Most       int  // of the elements of an array, 0 for all
 	Own        bool // not those of prototypes
 	Accessors  bool // no others
 	NotIndexed bool
@@ -115,6 +117,15 @@ func (in *Inspector) ClassName(v V) string {
 	}
 	if o.IsArguments {
 		return "Arguments"
+	}
+	if g, ok := o.Data.(*ignition.Generator); ok && g.Function() != nil { // its function made it
+		n := g.Function().Name
+		if d := value.FromFunc(g.Function()).Object(in.shapes).GetOwnDescriptor("name"); d != nil && d.Value.Kind() == value.KindString {
+			n = d.Value.Str()
+		}
+		if n != "" {
+			return n
+		}
 	}
 	// The constructor that made it, though scripts may have changed the property since. One
 	// of its own tells nothing: that of a prototype is what makes others.
@@ -538,7 +549,13 @@ func (in *Inspector) Properties(ctx Ctx, v V, of PropertiesOf) ([]Property, erro
 		if ofPage(o) {
 			break
 		}
-		keys, err := ignition.OwnKeys(ctx, in.Isolate, at)
+		most := math.MaxInt
+		if of.NotIndexed {
+			most = 0
+		} else if own && of.Most > 0 {
+			most = of.Most
+		}
+		keys, err := ignition.FirstKeys(ctx, in.Isolate, at, most)
 		if err != nil {
 			return out, err
 		}

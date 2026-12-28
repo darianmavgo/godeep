@@ -1,0 +1,1137 @@
+== steps
+setViewport {"deviceScaleFactor":1,"isMobile":false,"hasTouch":false,"isLandscape":false}
+navigate {"url":"http://HOST/links"}
+    then {"type":"navigation","url":"http://HOST/links","title":""}
+click {"offsetY":15,"offsetX":100}
+    aria/Jump
+    #jump
+    xpath///*[@id="jump"]
+    pierce/#jump
+    text/Jump
+click {"offsetY":15,"offsetX":100}
+    aria/In place
+    #state
+    xpath///*[@id="state"]
+    pierce/#state
+    text/In place
+click {"offsetY":15,"offsetX":100}
+    aria/To the second page
+    a:nth-of-type(1)
+    xpath//html/body/a[1]
+    pierce/a:nth-of-type(1)
+    text/To the second
+    then {"type":"navigation","url":"http://HOST/two?a=1#part","title":""}
+click in frame 0 {"offsetY":15,"offsetX":100}
+    aria/In the frame
+    button
+    xpath//html/body/button
+    pierce/button
+    text/In the frame
+click in frame 0 {"offsetY":15,"offsetX":100}
+    aria/Framed
+    input
+    xpath//html/body/input
+    pierce/input
+change in frame 0 {"value":"ab"}
+    aria/Framed
+    input
+    xpath//html/body/input
+    pierce/input
+click {"offsetY":15,"offsetX":100}
+    aria/Back to the first
+    a
+    xpath//html/body/a
+    pierce/a
+    text/Back to the first
+    then {"type":"navigation","url":"http://HOST/links","title":""}
+click {"offsetY":15,"offsetX":100}
+    aria/Later
+    #late
+    xpath///*[@id="late"]
+    pierce/#late
+    text/Later
+navigate {"url":"http://HOST/links"}
+    then {"type":"navigation","url":"http://HOST/links","title":""}
+== did
+focusin jump
+click jump
+popstate /links
+focusin state
+click state
+focusin To the second page
+click To the second page
+page Second
+page In
+focusin In the frame
+click In the frame
+focusin input
+click input
+keydown input a
+input input a
+keyup input a
+keydown input b
+input input ab
+keyup input b
+change input ab
+focusin Back to the first
+click Back to the first
+page Links
+focusin late
+click late
+page Second
+page In
+
+== exports
+-- JSON Recording.json [1,3,9,12,11,23,23,46,23,69,30,99,26,125,23,148,22,170,30,200,23,223,11]
+{
+  "title": "Recording",
+  "steps": [
+    {
+      "type": "setViewport",
+      "deviceScaleFactor": 1,
+      "isMobile": false,
+      "hasTouch": false,
+      "isLandscape": false
+    },
+    {
+      "type": "navigate",
+      "url": "http://HOST/links",
+      "assertedEvents": [
+        {
+          "type": "navigation",
+          "url": "http://HOST/links",
+          "title": ""
+        }
+      ]
+    },
+    {
+      "type": "click",
+      "target": "main",
+      "selectors": [
+        [
+          "aria/Jump"
+        ],
+        [
+          "#jump"
+        ],
+        [
+          "xpath///*[@id=\"jump\"]"
+        ],
+        [
+          "pierce/#jump"
+        ],
+        [
+          "text/Jump"
+        ]
+      ],
+      "offsetY": 15,
+      "offsetX": 100
+    },
+    {
+      "type": "click",
+      "target": "main",
+      "selectors": [
+        [
+          "aria/In place"
+        ],
+        [
+          "#state"
+        ],
+        [
+          "xpath///*[@id=\"state\"]"
+        ],
+        [
+          "pierce/#state"
+        ],
+        [
+          "text/In place"
+        ]
+      ],
+      "offsetY": 15,
+      "offsetX": 100
+    },
+    {
+      "type": "click",
+      "target": "main",
+      "selectors": [
+        [
+          "aria/To the second page"
+        ],
+        [
+          "a:nth-of-type(1)"
+        ],
+        [
+          "xpath//html/body/a[1]"
+        ],
+        [
+          "pierce/a:nth-of-type(1)"
+        ],
+        [
+          "text/To the second"
+        ]
+      ],
+      "offsetY": 15,
+      "offsetX": 100,
+      "assertedEvents": [
+        {
+          "type": "navigation",
+          "url": "http://HOST/two?a=1#part",
+          "title": ""
+        }
+      ]
+    },
+    {
+      "type": "click",
+      "target": "main",
+      "selectors": [
+        [
+          "aria/In the frame"
+        ],
+        [
+          "button"
+        ],
+        [
+          "xpath//html/body/button"
+        ],
+        [
+          "pierce/button"
+        ],
+        [
+          "text/In the frame"
+        ]
+      ],
+      "offsetY": 15,
+      "offsetX": 100,
+      "frame": [
+        0
+      ]
+    },
+    {
+      "type": "click",
+      "target": "main",
+      "selectors": [
+        [
+          "aria/Framed"
+        ],
+        [
+          "input"
+        ],
+        [
+          "xpath//html/body/input"
+        ],
+        [
+          "pierce/input"
+        ]
+      ],
+      "offsetY": 15,
+      "offsetX": 100,
+      "frame": [
+        0
+      ]
+    },
+    {
+      "type": "change",
+      "value": "ab",
+      "selectors": [
+        [
+          "aria/Framed"
+        ],
+        [
+          "input"
+        ],
+        [
+          "xpath//html/body/input"
+        ],
+        [
+          "pierce/input"
+        ]
+      ],
+      "frame": [
+        0
+      ],
+      "target": "main"
+    },
+    {
+      "type": "click",
+      "target": "main",
+      "selectors": [
+        [
+          "aria/Back to the first"
+        ],
+        [
+          "a"
+        ],
+        [
+          "xpath//html/body/a"
+        ],
+        [
+          "pierce/a"
+        ],
+        [
+          "text/Back to the first"
+        ]
+      ],
+      "offsetY": 15,
+      "offsetX": 100,
+      "assertedEvents": [
+        {
+          "type": "navigation",
+          "url": "http://HOST/links",
+          "title": ""
+        }
+      ]
+    },
+    {
+      "type": "click",
+      "target": "main",
+      "selectors": [
+        [
+          "aria/Later"
+        ],
+        [
+          "#late"
+        ],
+        [
+          "xpath///*[@id=\"late\"]"
+        ],
+        [
+          "pierce/#late"
+        ],
+        [
+          "text/Later"
+        ]
+      ],
+      "offsetY": 15,
+      "offsetX": 100
+    },
+    {
+      "type": "navigate",
+      "url": "http://HOST/links",
+      "assertedEvents": [
+        {
+          "type": "navigation",
+          "url": "http://HOST/links",
+          "title": ""
+        }
+      ]
+    }
+  ]
+}
+
+-- @puppeteer/replay Recording.js [1,8,9,17,11,28,23,51,23,74,30,104,26,130,23,153,22,175,30,205,23,228,11]
+import url from 'url';
+import { createRunner } from '@puppeteer/replay';
+
+export async function run(extension) {
+  const runner = await createRunner(extension);
+
+  await runner.runBeforeAllSteps();
+
+  await runner.runStep({
+    type: 'setViewport',
+    deviceScaleFactor: 1,
+    isMobile: false,
+    hasTouch: false,
+    isLandscape: false
+  });
+  await runner.runStep({
+    type: 'navigate',
+    url: 'http://HOST/links',
+    assertedEvents: [
+      {
+        type: 'navigation',
+        url: 'http://HOST/links',
+        title: ''
+      }
+    ]
+  });
+  await runner.runStep({
+    type: 'click',
+    target: 'main',
+    selectors: [
+      [
+        'aria/Jump'
+      ],
+      [
+        '#jump'
+      ],
+      [
+        'xpath///*[@id="jump"]'
+      ],
+      [
+        'pierce/#jump'
+      ],
+      [
+        'text/Jump'
+      ]
+    ],
+    offsetY: 15,
+    offsetX: 100,
+  });
+  await runner.runStep({
+    type: 'click',
+    target: 'main',
+    selectors: [
+      [
+        'aria/In place'
+      ],
+      [
+        '#state'
+      ],
+      [
+        'xpath///*[@id="state"]'
+      ],
+      [
+        'pierce/#state'
+      ],
+      [
+        'text/In place'
+      ]
+    ],
+    offsetY: 15,
+    offsetX: 100,
+  });
+  await runner.runStep({
+    type: 'click',
+    target: 'main',
+    selectors: [
+      [
+        'aria/To the second page'
+      ],
+      [
+        'a:nth-of-type(1)'
+      ],
+      [
+        'xpath//html/body/a[1]'
+      ],
+      [
+        'pierce/a:nth-of-type(1)'
+      ],
+      [
+        'text/To the second'
+      ]
+    ],
+    offsetY: 15,
+    offsetX: 100,
+    assertedEvents: [
+      {
+        type: 'navigation',
+        url: 'http://HOST/two?a=1#part',
+        title: ''
+      }
+    ]
+  });
+  await runner.runStep({
+    type: 'click',
+    target: 'main',
+    selectors: [
+      [
+        'aria/In the frame'
+      ],
+      [
+        'button'
+      ],
+      [
+        'xpath//html/body/button'
+      ],
+      [
+        'pierce/button'
+      ],
+      [
+        'text/In the frame'
+      ]
+    ],
+    offsetY: 15,
+    offsetX: 100,
+    frame: [
+      0
+    ],
+  });
+  await runner.runStep({
+    type: 'click',
+    target: 'main',
+    selectors: [
+      [
+        'aria/Framed'
+      ],
+      [
+        'input'
+      ],
+      [
+        'xpath//html/body/input'
+      ],
+      [
+        'pierce/input'
+      ]
+    ],
+    offsetY: 15,
+    offsetX: 100,
+    frame: [
+      0
+    ],
+  });
+  await runner.runStep({
+    type: 'change',
+    value: 'ab',
+    selectors: [
+      [
+        'aria/Framed'
+      ],
+      [
+        'input'
+      ],
+      [
+        'xpath//html/body/input'
+      ],
+      [
+        'pierce/input'
+      ]
+    ],
+    frame: [
+      0
+    ],
+    target: 'main'
+  });
+  await runner.runStep({
+    type: 'click',
+    target: 'main',
+    selectors: [
+      [
+        'aria/Back to the first'
+      ],
+      [
+        'a'
+      ],
+      [
+        'xpath//html/body/a'
+      ],
+      [
+        'pierce/a'
+      ],
+      [
+        'text/Back to the first'
+      ]
+    ],
+    offsetY: 15,
+    offsetX: 100,
+    assertedEvents: [
+      {
+        type: 'navigation',
+        url: 'http://HOST/links',
+        title: ''
+      }
+    ]
+  });
+  await runner.runStep({
+    type: 'click',
+    target: 'main',
+    selectors: [
+      [
+        'aria/Later'
+      ],
+      [
+        '#late'
+      ],
+      [
+        'xpath///*[@id="late"]'
+      ],
+      [
+        'pierce/#late'
+      ],
+      [
+        'text/Later'
+      ]
+    ],
+    offsetY: 15,
+    offsetX: 100,
+  });
+  await runner.runStep({
+    type: 'navigate',
+    url: 'http://HOST/links',
+    assertedEvents: [
+      {
+        type: 'navigation',
+        url: 'http://HOST/links',
+        title: ''
+      }
+    ]
+  });
+
+  await runner.runAfterAllSteps();
+}
+
+if (process && import.meta.url === url.pathToFileURL(process.argv[1]).href) {
+  run()
+}
+
+-- Puppeteer Recording.js [1,7,7,14,4,18,17,35,17,52,23,75,19,94,18,112,13,125,23,148,17,165,4]
+import { Locator, launch } from 'puppeteer'; // v25.0.0 or later
+
+const browser = await launch();
+const page = await browser.newPage();
+const timeout = 5000;
+page.setDefaultTimeout(timeout);
+
+{
+  const targetPage = page;
+  await targetPage.setViewport({
+  })
+}
+{
+  const targetPage = page;
+  await targetPage.goto('http://HOST/links');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Jump)'),
+    targetPage.locator('#jump'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"jump\\"])'),
+    targetPage.locator(':scope >>> #jump'),
+    targetPage.locator('::-p-text(Jump)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(In place)'),
+    targetPage.locator('#state'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"state\\"])'),
+    targetPage.locator(':scope >>> #state'),
+    targetPage.locator('::-p-text(In place)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  const promises = [];
+  const startWaitingForEvents = () => {
+    promises.push(targetPage.waitForNavigation());
+  }
+  await Locator.race([
+    targetPage.locator('::-p-aria(To the second page)'),
+    targetPage.locator('a:nth-of-type(1)'),
+    targetPage.locator('::-p-xpath(/html/body/a[1])'),
+    targetPage.locator(':scope >>> a:nth-of-type(1)'),
+    targetPage.locator('::-p-text(To the second)')
+  ])
+    .setTimeout(timeout)
+    .on('action', () => startWaitingForEvents())
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+  await Promise.all(promises);
+}
+{
+  const targetPage = page;
+  let frame = targetPage.mainFrame();
+  frame = frame.childFrames()[0];
+  await Locator.race([
+    frame.locator('::-p-aria(In the frame)'),
+    frame.locator('button'),
+    frame.locator('::-p-xpath(/html/body/button)'),
+    frame.locator(':scope >>> button'),
+    frame.locator('::-p-text(In the frame)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  let frame = targetPage.mainFrame();
+  frame = frame.childFrames()[0];
+  await Locator.race([
+    frame.locator('::-p-aria(Framed)'),
+    frame.locator('input'),
+    frame.locator('::-p-xpath(/html/body/input)'),
+    frame.locator(':scope >>> input')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  let frame = targetPage.mainFrame();
+  frame = frame.childFrames()[0];
+  await Locator.race([
+    frame.locator('::-p-aria(Framed)'),
+    frame.locator('input'),
+    frame.locator('::-p-xpath(/html/body/input)'),
+    frame.locator(':scope >>> input')
+  ])
+    .setTimeout(timeout)
+    .fill('ab');
+}
+{
+  const targetPage = page;
+  const promises = [];
+  const startWaitingForEvents = () => {
+    promises.push(targetPage.waitForNavigation());
+  }
+  await Locator.race([
+    targetPage.locator('::-p-aria(Back to the first)'),
+    targetPage.locator('a'),
+    targetPage.locator('::-p-xpath(/html/body/a)'),
+    targetPage.locator(':scope >>> a'),
+    targetPage.locator('::-p-text(Back to the first)')
+  ])
+    .setTimeout(timeout)
+    .on('action', () => startWaitingForEvents())
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+  await Promise.all(promises);
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Later)'),
+    targetPage.locator('#late'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"late\\"])'),
+    targetPage.locator(':scope >>> #late'),
+    targetPage.locator('::-p-text(Later)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await targetPage.goto('http://HOST/links');
+}
+
+await browser.close();
+
+
+-- Puppeteer (for Firefox) Recording.js [1,7,7,14,4,18,17,35,17,52,23,75,19,94,18,112,13,125,23,148,17,165,4]
+import { Locator, launch } from 'puppeteer'; // v25.0.0 or later
+
+const browser = await launch({browser: 'firefox'});
+const page = await browser.newPage();
+const timeout = 5000;
+page.setDefaultTimeout(timeout);
+
+{
+  const targetPage = page;
+  await targetPage.setViewport({
+  })
+}
+{
+  const targetPage = page;
+  await targetPage.goto('http://HOST/links');
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Jump)'),
+    targetPage.locator('#jump'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"jump\\"])'),
+    targetPage.locator(':scope >>> #jump'),
+    targetPage.locator('::-p-text(Jump)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(In place)'),
+    targetPage.locator('#state'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"state\\"])'),
+    targetPage.locator(':scope >>> #state'),
+    targetPage.locator('::-p-text(In place)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  const promises = [];
+  const startWaitingForEvents = () => {
+    promises.push(targetPage.waitForNavigation());
+  }
+  await Locator.race([
+    targetPage.locator('::-p-aria(To the second page)'),
+    targetPage.locator('a:nth-of-type(1)'),
+    targetPage.locator('::-p-xpath(/html/body/a[1])'),
+    targetPage.locator(':scope >>> a:nth-of-type(1)'),
+    targetPage.locator('::-p-text(To the second)')
+  ])
+    .setTimeout(timeout)
+    .on('action', () => startWaitingForEvents())
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+  await Promise.all(promises);
+}
+{
+  const targetPage = page;
+  let frame = targetPage.mainFrame();
+  frame = frame.childFrames()[0];
+  await Locator.race([
+    frame.locator('::-p-aria(In the frame)'),
+    frame.locator('button'),
+    frame.locator('::-p-xpath(/html/body/button)'),
+    frame.locator(':scope >>> button'),
+    frame.locator('::-p-text(In the frame)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  let frame = targetPage.mainFrame();
+  frame = frame.childFrames()[0];
+  await Locator.race([
+    frame.locator('::-p-aria(Framed)'),
+    frame.locator('input'),
+    frame.locator('::-p-xpath(/html/body/input)'),
+    frame.locator(':scope >>> input')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  let frame = targetPage.mainFrame();
+  frame = frame.childFrames()[0];
+  await Locator.race([
+    frame.locator('::-p-aria(Framed)'),
+    frame.locator('input'),
+    frame.locator('::-p-xpath(/html/body/input)'),
+    frame.locator(':scope >>> input')
+  ])
+    .setTimeout(timeout)
+    .fill('ab');
+}
+{
+  const targetPage = page;
+  const promises = [];
+  const startWaitingForEvents = () => {
+    promises.push(targetPage.waitForNavigation());
+  }
+  await Locator.race([
+    targetPage.locator('::-p-aria(Back to the first)'),
+    targetPage.locator('a'),
+    targetPage.locator('::-p-xpath(/html/body/a)'),
+    targetPage.locator(':scope >>> a'),
+    targetPage.locator('::-p-text(Back to the first)')
+  ])
+    .setTimeout(timeout)
+    .on('action', () => startWaitingForEvents())
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+  await Promise.all(promises);
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Later)'),
+    targetPage.locator('#late'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"late\\"])'),
+    targetPage.locator(':scope >>> #late'),
+    targetPage.locator('::-p-text(Later)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await targetPage.goto('http://HOST/links');
+}
+
+await browser.close();
+
+
+-- Puppeteer (including Lighthouse analysis) Recording.js [1,16,7,23,6,29,18,47,17,64,26,90,20,110,18,128,13,141,26,167,18,185,7]
+import fs from 'fs';
+import { Locator, launch } from 'puppeteer'; // v25.0.0 or later
+
+const browser = await launch();
+const page = await browser.newPage();
+const timeout = 5000;
+page.setDefaultTimeout(timeout);
+
+const lhApi = await import('lighthouse'); // v10.0.0 or later
+const flags = {
+  screenEmulation: {
+    disabled: true
+  }
+}
+const config = lhApi.desktopConfig;
+const lhFlow = await lhApi.startFlow(page, {name: 'Recording', config, flags});
+{
+  const targetPage = page;
+  await targetPage.setViewport({
+  })
+}
+await lhFlow.startNavigation();
+{
+  const targetPage = page;
+  await targetPage.goto('http://HOST/links');
+}
+await lhFlow.endNavigation();
+await lhFlow.startTimespan();
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Jump)'),
+    targetPage.locator('#jump'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"jump\\"])'),
+    targetPage.locator(':scope >>> #jump'),
+    targetPage.locator('::-p-text(Jump)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(In place)'),
+    targetPage.locator('#state'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"state\\"])'),
+    targetPage.locator(':scope >>> #state'),
+    targetPage.locator('::-p-text(In place)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+await lhFlow.endTimespan();
+await lhFlow.startNavigation();
+{
+  const targetPage = page;
+  const promises = [];
+  const startWaitingForEvents = () => {
+    promises.push(targetPage.waitForNavigation());
+  }
+  await Locator.race([
+    targetPage.locator('::-p-aria(To the second page)'),
+    targetPage.locator('a:nth-of-type(1)'),
+    targetPage.locator('::-p-xpath(/html/body/a[1])'),
+    targetPage.locator(':scope >>> a:nth-of-type(1)'),
+    targetPage.locator('::-p-text(To the second)')
+  ])
+    .setTimeout(timeout)
+    .on('action', () => startWaitingForEvents())
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+  await Promise.all(promises);
+}
+await lhFlow.endNavigation();
+await lhFlow.startTimespan();
+{
+  const targetPage = page;
+  let frame = targetPage.mainFrame();
+  frame = frame.childFrames()[0];
+  await Locator.race([
+    frame.locator('::-p-aria(In the frame)'),
+    frame.locator('button'),
+    frame.locator('::-p-xpath(/html/body/button)'),
+    frame.locator(':scope >>> button'),
+    frame.locator('::-p-text(In the frame)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  let frame = targetPage.mainFrame();
+  frame = frame.childFrames()[0];
+  await Locator.race([
+    frame.locator('::-p-aria(Framed)'),
+    frame.locator('input'),
+    frame.locator('::-p-xpath(/html/body/input)'),
+    frame.locator(':scope >>> input')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+{
+  const targetPage = page;
+  let frame = targetPage.mainFrame();
+  frame = frame.childFrames()[0];
+  await Locator.race([
+    frame.locator('::-p-aria(Framed)'),
+    frame.locator('input'),
+    frame.locator('::-p-xpath(/html/body/input)'),
+    frame.locator(':scope >>> input')
+  ])
+    .setTimeout(timeout)
+    .fill('ab');
+}
+await lhFlow.endTimespan();
+await lhFlow.startNavigation();
+{
+  const targetPage = page;
+  const promises = [];
+  const startWaitingForEvents = () => {
+    promises.push(targetPage.waitForNavigation());
+  }
+  await Locator.race([
+    targetPage.locator('::-p-aria(Back to the first)'),
+    targetPage.locator('a'),
+    targetPage.locator('::-p-xpath(/html/body/a)'),
+    targetPage.locator(':scope >>> a'),
+    targetPage.locator('::-p-text(Back to the first)')
+  ])
+    .setTimeout(timeout)
+    .on('action', () => startWaitingForEvents())
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+  await Promise.all(promises);
+}
+await lhFlow.endNavigation();
+await lhFlow.startTimespan();
+{
+  const targetPage = page;
+  await Locator.race([
+    targetPage.locator('::-p-aria(Later)'),
+    targetPage.locator('#late'),
+    targetPage.locator('::-p-xpath(//*[@id=\\"late\\"])'),
+    targetPage.locator(':scope >>> #late'),
+    targetPage.locator('::-p-text(Later)')
+  ])
+    .setTimeout(timeout)
+    .click({
+      offset: {
+        x: 100,
+        y: 15,
+      },
+    });
+}
+await lhFlow.endTimespan();
+await lhFlow.startNavigation();
+{
+  const targetPage = page;
+  await targetPage.goto('http://HOST/links');
+}
+await lhFlow.endNavigation();
+const lhFlowReport = await lhFlow.generateReport();
+fs.writeFileSync(import.meta.dirname + '/flow.report.html', lhFlowReport)
+
+await browser.close();
+
+
+== replay
+page Links
+focusin jump
+click jump
+popstate /links
+focusin state
+click state
+focusin To the second page
+click To the second page
+page Second
+page In
+focusin In the frame
+click In the frame
+focusin input
+click input
+keydown input a
+input input a
+keyup input a
+keydown input b
+input input ab
+keyup input b
+change input ab
+focusin Back to the first
+click Back to the first
+page Links
+focusin late
+click late
+page Links
+-- failed steps: 0
+

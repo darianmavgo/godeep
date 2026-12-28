@@ -1255,7 +1255,6 @@ func (dp *declParsed) wrong(val string) bool {
 	}
 	switch dp.id {
 	case propScrollFirst:
-		snapSeen.Store(true)
 		return !strings.EqualFold(val, "none") && !strings.EqualFold(val, "nearest")
 	case propSnapType:
 		_, ok := ParseSnapType(val)

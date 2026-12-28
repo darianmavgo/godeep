@@ -434,6 +434,7 @@ func (p *Page) showFrame(n *dom.Node, f *frame, sub *Page) {
 		_, _ = p.Runtime.Call("__restFrame", p.JSDOM.ID(n)) // connected once a script wants more
 	}
 	sub.SetHidden(p.hidden) // which may have changed since it began to load
+	sub.Emulate(p.emu.Emulation)
 	sub.SetFocused(!p.unfocused)
 	sub.setUnshown(p.isUnshown(n))
 	sub.engineCame()

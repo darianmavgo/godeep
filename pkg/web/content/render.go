@@ -1152,6 +1152,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	if a != nil {
 		at[0], at[1] = a.parse.Reached()
 	}
+	out.seat = opt.seat
 	out.traceStart(ctx, parsed, at)
 	out.startsAs(opt.Emulation)
 	out.steers.came = came
@@ -1173,7 +1174,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	if out.place == nil {
 		out.place = newWindowTree()
 	}
-	out.forFrame, out.frameOf, out.seat = opt.forFrame, opt.frameOf, opt.seat
+	out.forFrame, out.frameOf = opt.forFrame, opt.frameOf
 	if opt.turn != nil {
 		out.turn = func(do func()) bool { return opt.turn(out, do) }
 	}

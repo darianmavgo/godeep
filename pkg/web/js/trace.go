@@ -163,7 +163,7 @@ func (r *Runtime) traced(what string, a []value.Value) {
 		r.measures++
 		e := trace.Event{Name: "EventTiming", Cat: trace.Timeline, Ph: "b", ID: "0x" + hex(r.measures), At: r.wall(arg(1).ToNumber()), Process: r.Trace.Process, Thread: r.Trace.Thread,
 			Args: r.Trace.Data(rec, trace.Args{"type": arg(0).ToString(), "timeStamp": arg(1).ToNumber(), "enqueuedToMainThreadTime": arg(1).ToNumber(), "duration": arg(2).ToNumber() - arg(1).ToNumber(),
-				"processingStart": arg(3).ToNumber(), "processingEnd": arg(4).ToNumber(), "cancelable": arg(5).ToString() == "true", "interactionId": id, "interactionOffset": n, "nodeId": arg(7).ToNumber()})}
+				"processingStart": arg(3).ToNumber(), "processingEnd": arg(4).ToNumber(), "cancelable": arg(5).ToString() == "true", "interactionId": id, "interactionOffset": n, "nodeId": r.Trace.Node(r.dom.Node(int(arg(7).ToNumber())))})}
 		rec.Add(e)
 		e.Ph, e.At, e.Args = "e", r.wall(arg(2).ToNumber()), trace.Args{}
 		rec.Add(e)
