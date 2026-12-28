@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1627 capabilities of 179 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1628 capabilities of 179 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1843,6 +1843,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | attributes of drawings and shorthands with variables in Styles | 2026-12-27 14:29 | n/a |  | Styles shows the attributes of svg elements that are declarations (fill, x, d, transform) and lang, and what a shorthand with a variable sets as far as it can be read. Compared with Chromium 162 on a recorded page (testdata/drawings.txt) and 399 elements of a large page. Not run on the Mac |
 | chrome://inspect | 2026-12-28 00:47 | n/a | n/a | Chromium's own page with the profile's tabs, workers and frames of other sites; the lists equal those recorded from Chromium 162 for the same page. inspect, pause and terminate work, and a worker has tools in a window of its own (worker_app). Test: TestInspectPage. Left: devices, other browsers and Node.js are off, as is the server that Chromium starts from there; a worker's tools close with their browser window |
 | console warnings about a wrong srcset | 2026-12-27 18:45 | n/a |  | The console says what is wrong with a srcset and which candidate is dropped, in Chromium 162's words, once for each text. Not run natively. |
+| crashes over the port | 2026-12-28 04:12 | n/a | n/a | Clients from outside hear Inspector.targetCrashed and Target.targetCrashed when a page crashes or is killed, chrome://crash and chrome://kill are answered as in Chromium, and an address with no page (chrome://nothing-such, about:srcdoc) answers net::ERR_INVALID_URL. TestOutsideCrash. chrome://version has no page yet. |
 | device toolbar beside undocked tools | 2026-12-27 12:44 | n/a |  | The undocked tools keep their own styles: the page's window holds the device toolbar in a second body of their document, whose copy of the common styles came last and won over them, so that the drawer's console left half of its list empty (TestToolsDrawerMoves; seen in a real window). Left: position fixed in that body is the tools' window's. |
 | disable local fonts | 2026-12-27 14:38 | n/a |  | src: local() in font rules finds the installed fonts by full or PostScript name in any language, and CSS.setLocalFontsEnabled turns that off from the next load. Checked on Windows with the fonts Chromium 162 told of the same page; fonts within a .ttc beyond the first aren't found. Not run on the Mac |
 | ended pages and workers | 2026-12-27 09:19 | n/a |  | No crash when a page or worker ends just as a session of the developer tools lets go of it; TestTargetStuck failed in 13 of 40 runs before, 0 of 40 now. Not run in a native boot. |

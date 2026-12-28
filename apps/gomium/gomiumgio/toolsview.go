@@ -553,19 +553,30 @@ func (w *Tab) serveTools(gtx layout.Context) {
 		w.closeTools(true)
 		return
 	}
-	if t.front != nil && w.err != t.failed {
-		t.failed = w.err
-		if _, bad := lost(w.err); bad {
-			t.front.Session.Crashed()
+	t.tellCrash()
+	t.serve()
+}
+
+// tellCrash tells the sessions with the tab once that its page has crashed.
+func (t *toolsView) tellCrash() {
+	if t.of.err == t.failed {
+		return
+	}
+	t.failed = t.of.err
+	if _, bad := lost(t.failed); bad {
+		for _, s := range t.sessions() {
+			s.Crashed()
 		}
 	}
-	t.serve()
 }
 
 // serve is what a frame does for the sessions with the tab.
 func (t *toolsView) serve() {
 	if t.of.worker != nil { // their session is with that
 		return
+	}
+	if t == t.of.guests {
+		t.tellCrash()
 	}
 	if t.front != nil || t == t.of.guests {
 		t.follows(t.of.web.shown())

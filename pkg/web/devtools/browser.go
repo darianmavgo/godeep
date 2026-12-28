@@ -356,6 +356,17 @@ func (t *wholeTargets) freed(id string) {
 	}
 }
 
+// Crashed tells that the page of a tab has crashed, on any goroutine.
+func (b *Browser) Crashed(w *content.Window, status string, code int) {
+	b.host.Do(func() {
+		for _, t := range b.sessions {
+			if t.told[w.ID()] {
+				t.s.Event("Target.targetCrashed", map[string]any{"targetId": w.ID(), "status": status, "errorCode": code})
+			}
+		}
+	})
+}
+
 // went is for a target that is gone.
 func (t *wholeTargets) went(id string) {
 	for _, j := range slices.Clone(t.with) {

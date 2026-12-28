@@ -279,6 +279,8 @@ func (l *lifecycle) arrived() {
 	case g == nil:
 	case g.why != "":
 		g.answer(l.stays(g.id, g.why, false))
+	case l.s.page != nil && l.s.page.Failure != nil && l.s.root.whole() != nil: // of an address that nobody was asked for
+		g.answer(l.stays(l.s.LoaderID(), errorText(l.s.page.Failure), false))
 	default:
 		g.answer(l.gone(l.s.LoaderID()))
 	}
@@ -513,6 +515,12 @@ func (l *lifecycle) navigate(c *Call) (any, error) {
 			l.s.target.Navigate(address)
 			return map[string]any{"frameId": l.s.FrameID(), "isDownload": false}, nil
 		}
+	}
+	switch strings.TrimSuffix(address, "/") {
+	case "chrome://crash", "chrome://kill": // which do that to the page there is: no other one comes
+		l.s.Event("Page.frameStartedLoading", map[string]any{"frameId": l.s.FrameID()})
+		l.s.target.Navigate(address)
+		return map[string]any{"frameId": l.s.FrameID(), "errorText": "net::ERR_ABORTED"}, nil
 	}
 	l.listen()
 	l.mu.Lock()

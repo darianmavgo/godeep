@@ -73,7 +73,9 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, from content.
 		return nil, nil, 0, trimmed, fmt.Errorf("there is no source to show of %s", of)
 	}
 	switch s := fetch.SchemeOf(norm); s {
-	case "about", "view-source", "javascript", "mailto", "tel":
+	case "about":
+		return nil, nil, 0, norm, errNoPage
+	case "view-source", "javascript", "mailto", "tel":
 		return nil, nil, 0, norm, errScheme
 	case "http", "https", "data", "blob":
 		ask := fetch.Request{Method: http.MethodGet, URL: norm, Cache: view.cache}
