@@ -69,29 +69,38 @@ func (s *Session) browser() *Browser {
 	return nil
 }
 
-// in finds the profile with an id, and calls then with it. Without a browser there is only
-// that of the page.
+// in is inProfile for what is lent there.
 func (l *lent) in(c *Call, id string, then func(*content.BroadcastBus) error) (any, error) {
-	b := l.s.browser()
+	return l.s.inProfile(c, id, func(b *content.BroadcastBus) error { return l.done(b, then) })
+}
+
+// inProfile finds the profile with an id, and calls then with it. Without a browser there is
+// only that of the page.
+func (s *Session) inProfile(c *Call, id string, then func(*content.BroadcastBus) error) (any, error) {
+	b := s.browser()
 	if b == nil {
-		if l.s.page == nil || l.s.page.Shared() == nil {
+		if s.page == nil || s.page.Shared() == nil {
 			return nil, errors.New("Browser context management is not supported.")
 		}
-		bus := l.s.page.Shared()
+		bus := s.page.Shared()
 		if id != "" && id != bus.ID() {
 			return nil, invalid("Failed to find browser context for id %s", id)
 		}
-		return nil, l.done(bus, then)
+		return nil, then(bus)
 	}
 	answer := c.Later()
 	b.host.Do(func() {
 		p := b.profile(id)
-		l.s.target.Do(func(*content.Page) { // that of l
+		s.target.Do(func(*content.Page) { // that of s
 			if p == nil {
 				answer(nil, invalid("Failed to find browser context for id %s", id))
 				return
 			}
-			answer(nil, l.done(p.Bus, then))
+			if s.over {
+				answer(nil, notAllowed)
+				return
+			}
+			answer(nil, then(p.Bus))
 		})
 	})
 	return nil, nil

@@ -30,11 +30,13 @@ type pageMore struct {
 	s     *Session
 	next  int
 	first map[string]func() // ends a script for new documents, by its identifier
+	lax   func()            // ends setBypassCSP
 }
 
 func newPageMore(s *Session) Part {
 	p := &pageMore{s: s, first: map[string]func(){}}
 	return Part{Close: func() {
+		p.strict()
 		for id, stop := range p.first {
 			stop()
 			delete(p.first, id)
@@ -45,9 +47,16 @@ func newPageMore(s *Session) Part {
 		"searchInResource":                    p.search,
 		"getLayoutMetrics":                    p.metrics,
 		"captureScreenshot":                   p.picture,
+		"captureSnapshot":                     p.archive,
 		"addScriptToEvaluateOnNewDocument":    p.add,
 		"removeScriptToEvaluateOnNewDocument": p.remove,
+		"addScriptToEvaluateOnLoad":           p.add, // both are the old names, and take only source
+		"removeScriptToEvaluateOnLoad":        p.remove,
+		"getAdScriptAncestry":                 func(*Call) (any, error) { return map[string]any{}, nil }, // no script is known as an ad's
 		"bringToFront":                        p.front,
+		"disable":                             func(*Call) (any, error) { p.strict(); return nil, nil },
+		"setBypassCSP":                        p.bypassCSP,
+		"stopLoading":                         p.stopLoad,
 		"createIsolatedWorld":                 func(c *Call) (any, error) { return p.s.run.isolated(c) },
 	}}
 }
@@ -57,6 +66,48 @@ func newPageMore(s *Session) Part {
 var kinds = map[string][2]string{
 	"document": {"Document", "text/html"}, "script": {"Script", "text/javascript"}, "stylesheet": {"Stylesheet", "text/css"},
 	"image": {"Image", "image/png"}, "font": {"Font", "font/woff2"},
+}
+
+// strict has the pages keep to their policies again.
+func (p *pageMore) strict() {
+	if p.lax != nil {
+		p.lax()
+		p.lax = nil
+	}
+}
+
+func (p *pageMore) bypassCSP(c *Call) (any, error) {
+	var in struct{ Enabled bool }
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	if p.strict(); in.Enabled {
+		p.lax = p.s.target.Watch().Lax()
+	}
+	return nil, nil
+}
+
+func (p *pageMore) stopLoad(*Call) (any, error) {
+	if t, ok := p.s.target.(Stopper); ok {
+		t.StopLoading()
+	}
+	return nil, nil
+}
+
+func (p *pageMore) archive(c *Call) (any, error) {
+	var in struct{ Format *string }
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	if in.Format != nil && *in.Format != "mhtml" {
+		return nil, errors.New("Unsupported snapshot format")
+	}
+	if c.Page == nil {
+		return nil, errNoPage
+	}
+	answer := c.Later()
+	c.Page.Archive(p.s.FrameID(), func(file []byte) { answer(map[string]any{"data": string(file)}, nil) })
+	return nil, nil
 }
 
 func (p *pageMore) front(*Call) (any, error) {
