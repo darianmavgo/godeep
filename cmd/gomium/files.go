@@ -61,6 +61,7 @@ func writeFile(_ context.Context, path string, data []byte, more bool) error {
 type partFile struct {
 	*os.File
 	dir, name string // where it is to be
+	over      bool   // instead of a file with that name
 }
 
 func beginIn(dir, name string) (*partFile, error) {
@@ -72,13 +73,18 @@ func beginIn(dir, name string) (*partFile, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &partFile{f, dir, name}, nil
+		return &partFile{File: f, dir: dir, name: name}, nil
 	}
 }
 
 func (f *partFile) Keep() (string, error) {
 	err := f.Close()
-	if err == nil {
+	if err == nil && f.over {
+		to := filepath.Join(f.dir, f.name)
+		if err = os.Rename(f.Name(), to); err == nil {
+			return to, nil
+		}
+	} else if err == nil {
 		var to string
 		if to, err = saveIn(f.dir, f.name, nil, 0o644); err == nil { // the name is taken now
 			if err = os.Rename(f.Name(), to); err == nil {

@@ -186,6 +186,7 @@ func (n *network) free() {
 	}
 	n.direct = false
 }
+
 func (n *network) addHeaders(c *Call) (any, error) {
 	var p struct {
 		Headers map[string]any `json:"headers"`

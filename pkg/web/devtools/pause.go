@@ -305,7 +305,7 @@ var hurried = map[string]bool{
 	"Debugger.getPossibleBreakpoints": true, "Debugger.getScriptSource": true, "Debugger.getStackTrace": true,
 	"Debugger.pause": true, "Debugger.removeBreakpoint": true, "Debugger.resume": true, "Debugger.setBreakpoint": true,
 	"Debugger.setBreakpointByUrl": true, "Debugger.setBreakpointsActive": true, "Emulation.setScriptExecutionDisabled": true,
-	"Performance.getMetrics": true, "Runtime.terminateExecution": true,
+	"Page.stopLoading": true, "Performance.getMetrics": true, "Runtime.terminateExecution": true,
 }
 
 // give has the page's goroutine run fn after what it was given before.

@@ -88,7 +88,7 @@ func (f *Fetcher) file(ctx context.Context, r Request, u *url.URL) (*Response, e
 
 // heldFile is file, held for the developer tools if they want that.
 func (f *Fetcher) heldFile(ctx context.Context, r Request, method string, u *url.URL) (*Response, error) {
-	c := newChain(ctx, r)
+	c := f.newChain(ctx, r)
 	if c == nil {
 		return f.file(ctx, r, u)
 	}
