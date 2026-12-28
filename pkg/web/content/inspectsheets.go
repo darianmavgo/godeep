@@ -10,6 +10,7 @@ import (
 
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
+	"godeep/pkg/web/layout"
 )
 
 // The style sheets of a page for the developer tools, which show their texts as
@@ -396,7 +397,7 @@ func (p *Page) MediaAsks(text string) []css.MediaAsk {
 func (p *Page) HasPart(n *dom.Node, name string) bool {
 	p.settleStyles(n)
 	if st := p.Styles[n]; name == "marker" {
-		return st != nil && st.Display == "list-item"
+		return st != nil && layout.HasMarker(st)
 	} else if st == nil {
 		return false
 	} else {

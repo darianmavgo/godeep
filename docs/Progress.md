@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1638 capabilities of 179 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1639 capabilities of 179 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1835,6 +1835,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Tab above the page | 2026-12-27 05:37 | n/a |  | The frontend is attached to a tab with the page under it, as Chromium's is, and Target.attachToTarget opens more sessions, as Lighthouse and Recorder need. A test opens all 25 panels over it. |
 | Target: a tab brought to the front | 2026-12-27 03:15 |  |  | Target.activateTarget shows the tab that is inspected, in its window, brought to the front; the Service workers panel needs it for its clients. Tested on the PC, not seen on Parallels or the Mac |
 | Target: workers and frames as targets | 2026-12-25 09:51 |  |  | Workers, worklets, service workers, frames of other sites and sandboxed frames are targets of their own on the client's one connection, attached by themselves and held until the tools let them go, as Chromium 162 answered to the same commands. Their requests and the Console, with evaluation in them, come in their own sessions. Shared workers aren't attached there either. Tools that are stuck hold up neither their tab nor other tools, and closing them frees their memory (tests on the PC with local pages). Left: a worker's web sockets are told to the page; breakpoints come with the Debugger; a far frame without scripts isn't held; not seen on Parallels or the Mac |
+| The browser's rule for markers in Styles | 2026-12-28 05:01 | n/a |  | Styles shows the browser's own rule for ::marker at elements that have a marker, as Chromium 162 does. Its selector list names ::before::marker, which pages can't style yet |
 | Timing tab of a request | 2026-12-27 08:14 | n/a | n/a | The Timing tab has the same rows as Chromium 162's in the same local page, resource scheduling too, and short times are no longer 0: board/clock reads Windows' performance counter, as time.Now goes in steps of up to 2 ms there. Compared by eye in TestToolsBeside |
 | Tools on a page without a script | 2026-12-28 02:35 |  |  | console.profile, console.timeStamp and heap snapshots work on a page that had no script when the tools came. Three of Chromium's tests had shown it: enable-disable, console-profileEnd-parameterless-crash and, for another cause, device-metrics-override-cleared-on-disconnect: a page drawn at the emulated size kept it for a moment after the emulation. They print the same again |
 | Web app manifest | 2026-12-27 03:14 | n/a |  | The Manifest view of the Application panel: the manifest read as Chromium 162 reads it, with its errors, installability, app id and icon; the answers for 98 local manifests are the same as Chromium's. Left: pictures in the view and the short name of the link need the Network and Sources parts. |

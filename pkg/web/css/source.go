@@ -722,13 +722,17 @@ func (s *Source) For(scope *dom.Node) *Source {
 // insideControl splits a selector for something in one of the browser's own controls, as
 // input::-webkit-datetime-edit. Pages are styled without these, as layout draws a control
 // as a whole, but the tools show what is in it and the rules for that.
+// Those for ::before::marker are read too, for the others in their list.
 func insideControl(sel string) (host, name string) {
 	at := strings.LastIndex(sel, "::")
 	if at < 0 {
 		return "", ""
 	}
 	name = strings.ToLower(sel[at+2:])
-	if name != "details-content" && !strings.HasPrefix(name, "-webkit-") || strings.ContainsAny(name, " :()[],>+~") {
+	if from := strings.ToLower(sel[:at]); name == "marker" && (strings.HasSuffix(from, "::before") || strings.HasSuffix(from, "::after")) { // the marker of a part, which pages don't have
+		at = strings.LastIndex(from, "::")
+		name = from[at+2:] + "-marker"
+	} else if name != "details-content" && !strings.HasPrefix(name, "-webkit-") || strings.ContainsAny(name, " :()[],>+~") {
 		return "", ""
 	}
 	if host = sel[:at]; host == "" || strings.ContainsAny(host[len(host)-1:], " >+~") {
