@@ -300,13 +300,19 @@ func (p *Page) frameInfo(n *dom.Node, r *frameRecord) FrameInfo {
 	return i
 }
 
-// FramesTold tells of the frames that are not in the document any more.
+// FramesTold tells of the frames that are not in the document any more, the oldest first.
 func (p *Page) FramesTold() {
-	for n, r := range p.framed {
-		if p.inDocument(n) {
-			continue
+	var gone []*dom.Node
+	for n := range p.framed {
+		if !p.inDocument(n) {
+			gone = append(gone, n)
 		}
-		p.frameLeft(n, r)
+	}
+	slices.SortFunc(gone, func(a, b *dom.Node) int { return cmp.Compare(p.framed[a].place, p.framed[b].place) })
+	for _, n := range gone {
+		if r := p.framed[n]; r != nil {
+			p.frameLeft(n, r)
+		}
 	}
 }
 
@@ -429,13 +435,23 @@ func (p *Page) FrameTree(fn func(i FrameInfo, sub *Page)) {
 	}
 }
 
-// tellOpened tells of document.open in p.
+// tellOpened tells of document.open in p. A document without an address of its own has that
+// of the page that opened it from then on.
 func (p *Page) tellOpened() {
 	if p.holder == nil {
 		return
 	}
 	if r := p.holder.framed[p.heldIn]; r != nil {
-		p.tellFrame(FrameStep{Event: "documentOpened", Frame: r.id, Info: p.holder.frameInfo(p.heldIn, r)})
+		at, _, _ := strings.Cut(p.URL, "#")
+		if at == aboutBlank || at == aboutSrcdoc {
+			at, _, _ = strings.Cut(p.holder.URL, "#")
+		}
+		if r.info.Loader != "" {
+			r.info.URL = at
+		}
+		i := p.holder.frameInfo(p.heldIn, r)
+		i.URL = at
+		p.tellFrame(FrameStep{Event: "documentOpened", Frame: r.id, Info: i})
 	}
 }
 
