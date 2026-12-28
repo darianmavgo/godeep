@@ -161,6 +161,7 @@ func (iso *Isolate) Debug() *Debugger {
 		d.clearStepping()
 		iso.dbg = d
 		iso.listen()
+		iso.tellChains()
 		iso.cfg.SparkplugThreshold = 0 // every function gets a copy of its code
 	}
 	return iso.dbg
@@ -180,6 +181,7 @@ func (d *Debugger) Close() {
 	if d.iso.dbg == d {
 		d.iso.dbg, d.iso.cfg = nil, d.cfg
 		d.iso.listen()
+		d.iso.tellChains()
 	}
 }
 
@@ -248,6 +250,9 @@ func (d *Debugger) script(s *Script) *debugScript {
 }
 
 func (d *Debugger) tree(s *Script) *ignition.DebugInfo {
+	if s.Wasm != nil {
+		return nil
+	}
 	x := d.script(s)
 	if x.info == nil && !x.failed {
 		if x.info = ignition.DebugScript(s); x.info == nil {
@@ -320,7 +325,7 @@ func (d *Debugger) ForgetIgnored() {
 }
 
 func placeAt(s *Script, at int) Spot {
-	line, col := s.Line(max(0, min(at, len(s.Text))))
+	line, col := s.Own(max(0, min(at, len(s.Text))))
 	return Spot{line - 1, col - 1}
 }
 
@@ -329,12 +334,12 @@ func PlaceOf(s *Script, at int) Spot { return placeAt(s, at) }
 
 // offsetOf is Script::GetSourceOffset. If clamp isn't set, places outside have none.
 func offsetOf(s *Script, p Spot, clamp bool) (int, bool) {
-	line, col := p.Line-s.AtLine, p.Column
-	if line == 0 {
-		col -= s.AtCol
+	line, col := s.Start()
+	if line, col = p.Line-line, p.Column-col; line != 0 {
+		col = p.Column
 	}
 	if line < 0 {
-		return 0, true
+		return 0, clamp
 	}
 	from := 0
 	for i := 0; i < line; i++ {
@@ -546,11 +551,14 @@ func (d *Debugger) apply(x *debugScript, ba *ignition.BytecodeArray) {
 
 // Breakable are the places from one to another where breakpoints can be.
 func (d *Debugger) Breakable(s *Script, from Spot, to *Spot, one bool) (l []BreakAt, ok bool) {
+	if s.Wasm != nil {
+		return breakableWasm(s.Wasm, from, to)
+	}
 	i := d.tree(s)
 	if i == nil {
 		return nil, false
 	}
-	a, ok := offsetOf(s, from, false)
+	a, ok := offsetOf(s, from, true)
 	if !ok {
 		return nil, true
 	}
@@ -865,10 +873,21 @@ func (d *Debugger) holds(ctx Ctx, c *ignition.CallInfo, condition string) bool {
 	return err == nil && v.Truthy()
 }
 
+// allIgnored reports whether all that runs is of scripts that the client skips
+// (Debug::AllFramesOnStackAreBlackboxed).
+func (d *Debugger) allIgnored(c *ignition.CallInfo) bool {
+	for ; c != nil; c = c.Up {
+		if ba := codeOf(c); ba != nil && !ba.Internal() && !d.ignored(ba) {
+			return false
+		}
+	}
+	return true
+}
+
 // PauseNow stops the script that runs, if any (Debug::HandleDebugBreak).
 func (d *Debugger) PauseNow(ctx Ctx, why Reasons) error {
 	c := d.top()
-	if c == nil || d.inside > 0 || d.ignored(codeOf(c)) {
+	if c == nil || d.inside > 0 || d.allIgnored(c) {
 		return nil
 	}
 	last := d.step
@@ -1274,4 +1293,13 @@ func (d *Debugger) onThrow(c *ignition.CallInfo) {
 		}
 		n--
 	}
+}
+
+// Asserted is for a console.assert that has failed: it stops the script if exceptions do
+// (V8Debugger::breakProgramOnAssert).
+func (iso *Isolate) Asserted(ctx Ctx) error {
+	if d := iso.dbg; d != nil && (d.Caught || d.Uncaught) {
+		return d.PauseNow(ctx, ForAssert)
+	}
+	return nil
 }

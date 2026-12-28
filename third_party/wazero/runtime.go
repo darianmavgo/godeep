@@ -244,6 +244,7 @@ func (r *runtime) CompileModule(ctx context.Context, binary []byte) (CompiledMod
 	// Now that the module is validated, cache the memory definitions.
 	// TODO: lazy initialization of memory definition.
 	internal.BuildMemoryDefinitions()
+	internal.Places = ctx.Value(expctxkeys.PlacesKey{}) != nil
 
 	c := &compiledModule{module: internal, compiledEngine: r.store.Engine}
 
