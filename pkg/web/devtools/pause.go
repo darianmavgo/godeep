@@ -550,9 +550,9 @@ func (h *shared) stopped(ctx context.Context, e *engine, p *v8.Pause) {
 			a.stopped(p)
 		}
 	}
-	h.still(ctx, true)
+	goOn := h.still(ctx)
 	h.loop(ctx)
-	h.still(ctx, false)
+	goOn()
 	h.paused, h.ctx = false, nil
 	h.waited()
 	if h.left.Load() {
@@ -564,11 +564,26 @@ func (h *shared) stopped(ctx context.Context, e *engine, p *v8.Pause) {
 	}
 }
 
-// still has the page's listeners and callbacks wait, or not any more.
-func (h *shared) still(ctx context.Context, on bool) {
+// still has the page's listeners and callbacks wait until goOn is called, which is also for
+// those that the tools have left meanwhile: they close while a script is paused.
+func (h *shared) still(ctx context.Context) (goOn func()) {
+	var all []*engine
+	tell := func(e *engine, on bool) {
+		if e.d == nil {
+			e.rt.Still(ctx, on)
+			return
+		}
+		e.d.Unbroken(func() { e.rt.Still(ctx, on) })
+	}
 	for _, e := range h.all() {
 		if e.d != nil && !e.gone {
-			e.d.Unbroken(func() { e.rt.Still(ctx, on) })
+			all = append(all, e)
+			tell(e, true)
+		}
+	}
+	return func() {
+		for _, e := range all {
+			tell(e, false)
 		}
 	}
 }
@@ -589,9 +604,9 @@ func (h *shared) begins(ctx context.Context, e *engine, id int) v8.After {
 			a.begins(id)
 		}
 	}
-	h.still(ctx, true)
+	goOn := h.still(ctx)
 	h.loop(ctx)
-	h.still(ctx, false)
+	goOn()
 	h.paused, h.first, h.ctx = false, false, nil
 	h.waited()
 	if h.left.Load() {
