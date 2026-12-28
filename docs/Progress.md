@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1520 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1521 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1746,6 +1746,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Sources: scopes of static blocks, loops and eval | 2026-12-27 19:56 | n/a |  | Static blocks of classes are one entry in call stacks and error texts, a for loop's scope begins where V8 says, variables come in declared order, catch variables stay visible from inner functions, and code typed at a return doesn't see blocks that were left. V8's debugger tests on scopes and eval: 97 of 137 agree; WebAssembly and async returns with a then getter are left. Host tests only; script speed with the tools closed not measured yet for this change |
 | Sources: scripts of frames | 2026-12-27 08:41 | n/a |  | Scripts of frames are listed under their frame, stop at breakpoints from the first one on, and show their variables; script numbers are unique in the page. Host tests, V8's own debugger tests 262 of 546. Left: a pause shows only the functions of the frame's own engine, stepping doesn't go from a frame into the page. |
 | Sources: short scripts listed | 2026-12-27 08:41 | n/a |  | The last 256 KB of short scripts stay known after they ran, so tools that are opened later list them. |
+| Sources: steps after an exception in optimized code | 2026-12-27 20:10 | n/a |  | A step over a throw stops in the function that catches it also when that function's code is optimized, and such exceptions count as caught. Host tests only |
 | Sources: steps into workers, frames and event attributes | 2026-12-27 18:41 | n/a |  | A step into postMessage or new Worker() stops in the other side's listener, and one into an event attribute in its own code. Compared with Chromium 162's own protocol tests. |
 | Sources: variables without a value yet | 2026-12-27 08:41 | n/a |  | The Scope pane shows value unavailable for let, const and class that aren't reached, in functions, blocks and whole scripts, as V8's tests expect. Left: variables of modules that aren't captured. |
 | Sources: what led to a call (async stacks) | 2026-12-27 07:52 | n/a |  | Call stacks go on through await, then, catch, finally, timers, animation frames and console.createTask, in pauses, console.trace, errors and warnings; other messages carry the number to ask for the rest, and a step can go into what runs later. V8's own tests for async, promise, timeout and stack: 75 of 122 pass. External stack traces and the prediction of catches for pauses are missing; not looked at in the window yet. |

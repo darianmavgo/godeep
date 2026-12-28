@@ -941,7 +941,12 @@ func (c *CallInfo) Frame() (regs []V, env *value.Env, ok bool) {
 }
 
 // Handled reports whether the call is in a try whose handler gets exceptions.
-func (c *CallInfo) Handled() bool { return c.frame != nil && len(c.frame.handlers) > 0 }
+func (c *CallInfo) Handled() bool {
+	if c.frame != nil {
+		return len(c.frame.handlers) > 0
+	}
+	return len(c.Handlers()) > 0
+}
 
 // Handlers are where those begin, the innermost last.
 func (c *CallInfo) Handlers() (l []int) {
@@ -949,8 +954,53 @@ func (c *CallInfo) Handlers() (l []int) {
 		for _, h := range c.frame.handlers {
 			l = append(l, int(h.PC))
 		}
+	} else if c.Fn != nil { // optimized code
+		if ba, ok := c.Fn.Bytecode.(*BytecodeArray); ok && ba.HasExceptions {
+			l = ba.handlersAt(c.PC)
+		}
 	}
 	return l
+}
+
+// handlersAt are the handlers that are active at pc, the innermost last.
+func (ba *BytecodeArray) handlersAt(pc int) []int {
+	type state struct {
+		pc int
+		l  []int
+	}
+	seen := make([]bool, len(ba.Code))
+	todo := []state{{}}
+	for len(todo) > 0 {
+		s := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		for s.pc >= 0 && s.pc < len(ba.Code) && !seen[s.pc] {
+			if s.pc == pc {
+				return s.l
+			}
+			seen[s.pc] = true
+			in := &ba.Code[s.pc]
+			to, jumps := in.IsJump()
+			s.pc++
+			switch in.Op {
+			case OpEnterTry:
+				todo = append(todo, state{int(in.A), s.l})
+				s.l = append(slices.Clip(s.l), int(in.A))
+				continue
+			case OpLeaveTry:
+				s.l = s.l[:max(len(s.l)-1, 0)]
+				continue
+			case OpReturn, OpThrow:
+				s.pc = -1
+			}
+			if jumps {
+				todo = append(todo, state{int(to), s.l})
+				if in.Op == OpJump || in.Op == OpJumpLoop {
+					break
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // Result is what a function returns that has stopped at its end, and SetResult changes it.
