@@ -46,3 +46,76 @@ func TestLoggedClassList(t *testing.T) {
 		t.Error(string(b))
 	}
 }
+
+// Frames that go nowhere are among the contexts of the console too.
+func TestEmptyFrameContexts(t *testing.T) {
+	p := newProbe(t, `<!DOCTYPE html><iframe></iframe><iframe src="about:blank"></iframe>`)
+	p.call("Runtime.enable", `{}`)
+	if n := len(p.events("Runtime.executionContextCreated")); n != 3 {
+		t.Errorf("%d contexts, want 3", n)
+	}
+}
+
+func TestNamesOfPrototypes(t *testing.T) {
+	p := newProbe(t, `<p>`)
+	p.call("Runtime.enable", `{}`)
+	for src, want := range map[string]string{
+		"Function.prototype":         "function () { [native code] }",
+		"Uint8Array.prototype":       "TypedArray",
+		"Array.prototype":            "Object(0)",
+		"Map.prototype":              "Map",
+		"(class A {}).prototype":     "Object",
+		"new (class A {})":           "A",
+		"({constructor: class A{}})": "Object",
+	} {
+		if got := at(p.call("Runtime.evaluate", `{"expression":`+quoted(src)+`}`), "result.description"); got != want {
+			t.Errorf("%s: %v, want %s", src, got, want)
+		}
+	}
+	var last float64
+	for range 2 {
+		id := at(p.call("Runtime.evaluate", `{"expression":"new ArrayBuffer(8)"}`), "result.objectId").(string)
+		l, _ := at(p.call("Runtime.getProperties", `{"objectId":"`+id+`","ownProperties":true}`), "internalProperties").([]any)
+		n := 0.0
+		for _, one := range l {
+			if m := one.(map[string]any); m["name"] == "[[ArrayBufferData]]" {
+				n, _ = at(m, "value.value").(float64)
+			}
+		}
+		if n <= last {
+			t.Errorf("the number of an ArrayBuffer's data is %v after %v", n, last)
+		}
+		last = n
+	}
+}
+
+// The console's button lets go of $_ and of the counters, in each session.
+func TestDiscardedConsole(t *testing.T) {
+	p := newProbe(t, `<p>`)
+	p.call("Runtime.enable", `{}`)
+	last := func() any {
+		return at(p.call("Runtime.evaluate", `{"expression":"$_","includeCommandLineAPI":true,"objectGroup":"other"}`), "result.type")
+	}
+	count := func() any {
+		p.call("Runtime.evaluate", `{"expression":"console.count()"}`)
+		l := p.events("Runtime.consoleAPICalled")
+		return at(l[len(l)-1], "args.0.value")
+	}
+	for _, clear := range []func(){
+		func() { p.call("Runtime.discardConsoleEntries", `{}`) },
+		func() { p.call("Runtime.evaluate", `{"expression":"console.clear()"}`) },
+	} {
+		p.call("Runtime.evaluate", `{"expression":"({a: 1})","includeCommandLineAPI":true,"objectGroup":"console"}`)
+		if a, b, c := last(), count(), count(); a != "object" || b != "default: 1" || c != "default: 2" {
+			t.Error("before clearing: ", a, b, c)
+		}
+		clear()
+		if got := last(); got != "undefined" {
+			t.Errorf("$_ is of type %v after clearing", got)
+		}
+		if got := count(); got != "default: 1" {
+			t.Errorf("the counter says %v", got)
+		}
+		p.call("Runtime.evaluate", `{"expression":"console.countReset()"}`)
+	}
+}

@@ -272,6 +272,9 @@ func (p *Page) framesBegin() {
 	for _, n := range l {
 		if p.framedIn(n); !isFrame(n) {
 			p.tellBlank(n)
+			if p.isWatched() {
+				p.blankFrame(n)
+			}
 		}
 	}
 }

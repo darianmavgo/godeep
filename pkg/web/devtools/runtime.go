@@ -235,6 +235,9 @@ func (r *scripts) disable(*Call) (any, error) {
 func (r *scripts) begin(here bool) {
 	r.quiet = true
 	_, err := r.world()
+	if err == nil && r.s.page != nil {
+		r.s.page.FillFrames()
+	}
 	if r.quiet = false; err != nil {
 		return
 	}
@@ -1036,7 +1039,16 @@ func (r *scripts) runScript(c *Call) (result any, err error) {
 	return result, err
 }
 
+// forget lets go of what the console had: V8 does in each session once one of them, or the
+// page, has cleared it.
+func (r *scripts) forget() {
+	for _, w := range r.all() {
+		w.release("console")
+	}
+}
+
 func (r *scripts) discard(*Call) (any, error) {
+	r.forget()
 	if r.s.page != nil && r.s.page.Runtime != nil {
 		r.s.page.Runtime.ForgetMessages()
 		r.s.page.ForgetSaid()

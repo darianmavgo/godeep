@@ -104,6 +104,25 @@ func (p *Page) blankFrame(n *dom.Node) bool {
 	return (blankOf(n) != "" || isJavaScript(strings.TrimSpace(n.Get("src")))) && n.Get("srcdoc") == "" && p.emptyFrame(n, p.nameOf(n))
 }
 
+// FillFrames has scripts' worlds made for the iframes in p that go nowhere, which else get
+// theirs when a script asks: the console lists them.
+func (p *Page) FillFrames() {
+	var l []*dom.Node
+	p.wholeDoc(func(n *dom.Node) {
+		if n.Tag == "iframe" {
+			l = append(l, n)
+		}
+	})
+	for _, n := range l {
+		if blankOf(n) != "" {
+			p.blankFrame(n)
+		}
+		if f := p.frames[n]; f != nil && f.bridge != nil && f.page != nil {
+			f.page.FillFrames()
+		}
+	}
+}
+
 // waitingFrame gives the iframe n, whose page is still being fetched, the empty
 // page that a frame begins with. It reports whether scripts can use what n has.
 func (p *Page) waitingFrame(n *dom.Node) bool {

@@ -55,6 +55,7 @@ type Isolate struct {
 	shapes  *value.ShapeTree
 	guarded guarded
 	shown   map[*value.Function]string // names that MarkBuiltin gave to functions without one
+	buffers atomic.Int64               // the last value.JSArrayBuffer.Number
 
 	collation *collate.Order // of localeCompare without a language
 	place     *place         // nil: this computer's
