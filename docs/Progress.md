@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1661 capabilities of 179 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1662 capabilities of 179 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1419,6 +1419,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | fonts that scripts load | 2026-12-24 06:49 |  |  | new FontFace really loads its file, from an address or bytes, and document.fonts adds, removes, lists, checks and loads fonts, those of style sheets too, with loadingdone and ready. Canvas text is drawn with the page's web fonts; before it never was. Host test (TestFontFace, 20 rounds); not run on the Mac yet. Left: changing the descriptors of a FontFace after it is made does nothing, and workers have no self.fonts. |
 | forgiving data: URLs | 2026-12-24 01:10 | n/a |  | A stray %, spaces and missing padding in a data: URL no longer lose the picture. |
 | frames in frames without scripts | 2026-12-25 03:03 | n/a |  | A frame whose sandbox or policy forbids scripts loads the frames and pictures in it, and nothing in them runs a script (Amazon's ad frame). TestFramesWithoutScripts; saved Amazon loads the same files in both browsers on Windows. Not yet run natively. |
+| frames load while the page is parsed | 2026-12-28 06:05 | n/a | n/a | Iframes start to load when the parser stands or has come to the end, before deferred scripts and DOMContentLoaded as in Chromium 162, and those that a script takes out or sends elsewhere first are not asked for. TestFramesEarly has six pages as Chromium answers them. Compared with the tools closed on nine pages; requests of the page's own scripts keep their order. |
 | frames shown while they arrive | 2026-12-24 05:22 | n/a |  | A frame shows its document while that comes in, for the page's own site and others, and the page's load event waits for its end. A site's own error page (404) shows in a frame. document.characterSet is right for documents that come in parts. Tested on Windows against local servers; not on the Mac |
 | frames that ask for their size | 2026-12-24 01:18 | n/a |  | A frame without a size that has sent a message is no longer closed at the first layout: the saved page of Google's sign-in button gets its answer and asks for its size, so Continue with Google can appear on other sites. Not tested on a live site or on the Mac yet. |
 | frames that go away while they run | 2026-12-23 19:57 | n/a |  | A page that hid a running frame crashed Gomium at the next step of its scripts (seen on Google's sign-in page); the frame now just ends. Not run on the Mac yet. |
