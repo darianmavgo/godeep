@@ -24,6 +24,7 @@ func TestSharedBetweenShadowTrees(t *testing.T) {
 				@media (prefers-color-scheme: dark) { p { color: white } } @media (min-width: 700px) { div { margin-left: 4vw } } ::slotted(p) { width: 9px }`, 10+i)
 		}
 		common := []string{randomSheet(r) + "span { height: 7px }", "@scope { :scope { padding-left: 3px } p { padding-top: 5px } } @scope (div) to (span) { p { color: green } }",
+			"@scope to (.c1) { :scope > * { margin-top: 6px } span { color: teal } @media (min-width: 700px) { p { height: 8px } } @scope (div) { span { top: 1px } } }",
 			"@layer { p { width: 11px } div { height: 4px } }", "@layer { p { width: 12px } } @layer a { div { height: 5px } }", "@layer a { div { height: 6px } p { width: 13px } }"}
 		var more [3][]string // sheets that trees with other rules have as well, some of them twice
 		for i := range more {
@@ -49,6 +50,13 @@ func TestSharedBetweenShadowTrees(t *testing.T) {
 			for _, text := range more[k] {
 				style := dom.NewElement(doc, "style")
 				_ = style.InsertBefore(&dom.Node{Type: dom.TypeText, Text: text, Owner: doc}, nil)
+				if r.IntN(2) == 0 { // or in an element of the tree, which is what a @scope is about then
+					in := dom.NewElement(doc, "div")
+					_ = in.InsertBefore(style, nil)
+					_ = in.InsertBefore(randomTree(r, doc, 2), nil)
+					_ = root.InsertBefore(in, nil)
+					continue
+				}
 				_ = root.InsertBefore(style, nil)
 			}
 			for range 1 + r.IntN(3) {

@@ -34,6 +34,7 @@ func TestSheetsParsedOnce(t *testing.T) {
 		{"@scope { p { color: red } }", a, b, false},
 		{"@scope { p { color: red } }", a, in, false},
 		{"@scope { p { color: red } }", nil, in, true},
+		{"@scope (div) { p { color: red } }", a, b, true},
 		{"@layer { p { color: red } }", a, b, false},
 		{"@LAYER/**/{ p { color: red } }", a, b, false},
 		{"@layer x { p { color: red } }", a, b, true},
@@ -46,6 +47,14 @@ func TestSheetsParsedOnce(t *testing.T) {
 		}
 		if same := &one[0] == &two[0]; same != c.same {
 			t.Errorf("%s: parsed once is %v", c.text, same)
+		}
+		if c.of != nil && c.by != nil && one[0].scopes != nil && one[0].scopes[0].implicit {
+			if s, u := one[0].scopes[0], two[0].scopes[0]; s.root != c.of.Parent || u.whole != (c.by == in) || !u.whole && u.root != c.by.Parent {
+				t.Errorf("%s: a scope has the root of another sheet", c.text)
+			}
+			if c.by != in && &one[0].Decls[0] != &two[0].Decls[0] {
+				t.Errorf("%s: two sheets in the light tree don't share what they say", c.text)
+			}
 		}
 		y.FoldNames() // changes its rules
 		if &y.rules[0] == &one[0] {

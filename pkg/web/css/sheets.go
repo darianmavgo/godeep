@@ -48,8 +48,12 @@ func (b *Block) all(p parsedSheets) []Rule {
 	if !b.read {
 		b.read = true
 		if !alone && len(b.alter) == 0 && b.shares() {
-			b.parsed = p.parse(b)
+			light := b.light()
+			b.parsed = p.parse(b, light)
 			b.rules, b.decls = b.parsed.rules, b.parsed.decls
+			if light {
+				b.rules = scopedTo(b.rules, b.owner.Parent)
+			}
 			return b.rules
 		}
 		b.rules = Parse(b.source, b.origin, &b.decls)
