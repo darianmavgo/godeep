@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
@@ -64,7 +65,8 @@ type Inspected struct {
 	ran       bool // its script has, since it last began
 	afterRun  []*func()
 	ends      []func()
-	stop      func() // of a worker
+	stop      func()    // of a worker
+	since     time.Time // when the first page of a frame was asked for
 }
 
 // Ran has fn called on any goroutine once the script of t, a worker, has run, and each time
@@ -411,6 +413,7 @@ type watch struct {
 	fits  func(*Inspected) bool
 	has   map[*Inspected]bool
 	hears map[*Inspected]bool // that it knows by Comes
+	since time.Time
 }
 
 func (r *targets) offer(w *watch, t *Inspected, hold bool) {
@@ -419,7 +422,11 @@ func (r *targets) offer(w *watch, t *Inspected, hold bool) {
 	}
 	t.mu.Lock()
 	coming := t.coming
+	late := t.unnamed && t.in == r && t.users == 0 && !t.since.IsZero() && w.since.After(t.since)
 	t.mu.Unlock()
+	if late { // nothing in its load is there for w, who has it once the page is there: see name
+		return
+	}
 	if coming {
 		if w.Comes != nil && !w.hears[t] {
 			w.hears[t] = true
@@ -495,7 +502,9 @@ func (r *targets) name(t *Inspected) {
 		return
 	}
 	for _, w := range r.by {
-		if w.has[t] && w.Named != nil {
+		if !w.has[t] {
+			r.offer(w, t, false)
+		} else if w.Named != nil {
 			w.Named(t)
 		}
 	}
@@ -529,7 +538,7 @@ func (r *targets) watched() bool {
 
 // watch tells w of all there are, and of those to come until stop.
 func (r *targets) watch(to *Watcher, fits func(*Inspected) bool) (w *watch, stop func()) {
-	w = &watch{Watcher: to, fits: fits, has: map[*Inspected]bool{}, hears: map[*Inspected]bool{}}
+	w = &watch{Watcher: to, fits: fits, has: map[*Inspected]bool{}, hears: map[*Inspected]bool{}, since: time.Now()}
 	r.mu.Lock()
 	r.by = append(r.by, w)
 	r.mu.Unlock()

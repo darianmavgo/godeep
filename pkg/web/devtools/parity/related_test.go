@@ -215,11 +215,6 @@ func TestFrameOfTwoSessions(t *testing.T) {
 		return a.field(string(h.Params), "sessionId")
 	}
 	frame("/first")
-	for !strings.Contains(a.ask("", "Target.getTargets", `{}`), "/first") {
-		if time.Sleep(10 * time.Millisecond); t.Context().Err() != nil {
-			return
-		}
-	}
 	a.ask(one, "Target.setAutoAttach", `{"autoAttach":true,"waitForDebuggerOnStart":true,"flatten":true}`)
 	came(one, false)
 	two := a.field(a.ask("", "Target.attachToTarget", fmt.Sprintf(`{"targetId":%q,"flatten":true}`, tab)), "sessionId")
