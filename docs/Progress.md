@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1523 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1524 capabilities of 178 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -2310,6 +2310,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | nofakes web-driver checks + loopback OAuth/OIDC PKCE | 2026-12-20 09:46 |  |  | Completed remaining OAuth/Auth bugs #1 (tab-scoped sessionStorage across cross-origin redirects), #3 (same-origin BroadcastChannel + window.open WindowProxy), #5 (localStorage Proxy enumeration hydration), #9 (SameSite Strict/Lax/None+Secure enforcement + Sec-Fetch/Origin/Referer stripping), and #10 (url.search/searchParams sync, location.hash hashchange, location.replace); added phase2_oauth_test.go over 127.0.0.1:0; 3x tests, nofakes, go vet, and full goboot.bin + applem1.img builds pass on Win11; not tested on native Mac yet |
+
+## `third_party/gioui`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| the input router lets go of old tags | 2026-12-27 22:15 | n/a |  | Its reused slices kept tags behind their end, and with one the closed developer tools with their page. They are let go within 3 seconds now: 239 to 70 MB above the start in three of three runs. TestTagsForgotten in io/input fails without it. |
 
 ## `tools/anylinuxfs`
 
