@@ -100,6 +100,11 @@ func (p *Page) takesFiles(n *dom.Node) bool {
 			if c.Folder && len(paths) == 1 {
 				paths = filesIn(paths[0])
 			}
+			if len(paths) == 0 { // the page hears that nothing was chosen
+				_, _ = rt.Call("__filesChosen", p.JSDOM.ID(n))
+				p.Changed()
+				return
+			}
 			if err := p.PutFiles(n, paths); err != nil {
 				p.AddConsole("error", err.Error())
 			}

@@ -516,6 +516,7 @@ type Page struct {
 	fling               *fling // of the last one
 	shownBy             shownBy
 	firsts              []fetch.FirstScript // see runFirsts
+	readsFirsts         bool                // see AwaitsFirsts
 	resized             bool                // its scripts are still to hear of a new size
 	viewportH           float64
 	scrollX             float64

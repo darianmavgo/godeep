@@ -382,7 +382,10 @@ func (p *Page) withFrameLoad(ctx context.Context, n *dom.Node) context.Context {
 	if f := p.frames[n]; r.far && f != nil && f.name != nil && f.name.target != nil {
 		return fetch.WithFrame(fetch.WithInnerWatch(ctx, &f.name.target.watch), "", "")
 	}
-	return fetch.WithFrame(ctx, r.id, "")
+	if ctx = fetch.WithFrame(ctx, r.id, ""); sandboxed(n) && !p.opaque {
+		ctx = fetch.WithSealed(ctx)
+	}
+	return ctx
 }
 
 // partsGone tells that the frames in sub, a frame's page, go with it. far: sub is what

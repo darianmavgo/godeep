@@ -232,6 +232,7 @@ type Sent struct {
 	Page      string // the address of that page
 	Apart     bool   // that page, or one around it, is of another site than the one in the address bar
 	Frame     string // see WithFrame
+	Sealed    bool   // see WithSealed
 	Kind      string // what for: a Dest, "icon", "document", "xhr", "preflight" or "" for a script's fetch
 	Method    string
 	URL       string
@@ -467,7 +468,7 @@ func WithDocument(ctx context.Context, id string) context.Context {
 // WithFrame says from which frame the requests made with ctx are; "" is the page of the
 // tab, or of the target that the Watch is of. page is the address of the document there.
 func WithFrame(ctx context.Context, id, page string) context.Context {
-	return context.WithValue(ctx, frameKey{}, frame{id, page})
+	return context.WithValue(ctx, frameKey{}, frame{id: id, page: page})
 }
 
 type iconKey struct{}
@@ -476,7 +477,18 @@ type iconKey struct{}
 // "icon" for them. Chromium tells its developer tools that such a one is no picture of it.
 func WithIcon(ctx context.Context) context.Context { return context.WithValue(ctx, iconKey{}, true) }
 
-type frame struct{ id, page string }
+type frame struct {
+	id, page string
+	sealed   bool
+}
+
+// WithSealed says of a ctx from WithFrame that what is loaded there gets an origin of its
+// own, by the sandbox of the frame. Only the Watch is told.
+func WithSealed(ctx context.Context) context.Context {
+	f := frameOf(ctx)
+	f.sealed = true
+	return context.WithValue(ctx, frameKey{}, f)
+}
 
 func frameOf(ctx context.Context) frame {
 	f, _ := ctx.Value(frameKey{}).(frame)
@@ -498,6 +510,7 @@ type watched struct {
 	apart     bool     // one does
 	refused   string
 	frame     string
+	sealed    bool
 	r         Request
 	spaceOf   func(host string) string
 	times     timed
@@ -549,7 +562,7 @@ func (f *Fetcher) watch(ctx context.Context, r Request) *watched {
 		}
 	}
 	in := frameOf(ctx)
-	t.frame, t.page = in.id, cmp.Or(in.page, t.page)
+	t.frame, t.sealed, t.page = in.id, in.sealed, cmp.Or(in.page, t.page)
 	if t.kind() == "document" || r.Name != "" || forRule(r.Priority) {
 		t.document, t.page = t.id, r.URL
 	}
@@ -653,7 +666,7 @@ func (t *watched) step(method, address string, h http.Header) *Sent {
 		u, err := url.Parse(address)
 		apart = err != nil || !SameSite(t.top, u)
 	}
-	return &Sent{ID: t.id, Visit: t.r.Visit, Refused: t.refused, Document: t.document, Page: page, Apart: apart, Frame: t.frame, Kind: t.kind(), Method: method, URL: address, Header: h, Body: t.r.Body,
+	return &Sent{ID: t.id, Visit: t.r.Visit, Refused: t.refused, Document: t.document, Page: page, Apart: apart, Frame: t.frame, Sealed: t.sealed, Kind: t.kind(), Method: method, URL: address, Header: h, Body: t.r.Body,
 		From: t.r.Referrer, By: t.r.By, Priority: t.r.Priority, At: clock.Now(), Gesture: t.kind() == "document" && !t.r.Unasked, asked: t.r}
 }
 

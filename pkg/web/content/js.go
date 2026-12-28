@@ -666,12 +666,16 @@ func (p *Page) EnsureJS() error {
 		p.engineCame()
 	}
 	// Those of the developer tools, which have given the scripts their bindings by now.
-	p.firsts = fetch.FirstScripts(p.ctxOrBG())
+	p.firsts, p.readsFirsts = fetch.FirstScripts(p.ctxOrBG()), true
 	if p.inspected != nil || p.loaded || p.turn == nil && p.onBegins == nil {
 		p.runFirsts()
 	} // else runDocumentScripts does, once it has told of p
 	return nil
 }
+
+// AwaitsFirsts reports whether p has its engine but has yet to look for the scripts that
+// the developer tools want to run before its own, as while a client holds it at its start.
+func (p *Page) AwaitsFirsts() bool { return p.Runtime != nil && !p.readsFirsts }
 
 // runFirsts runs what the developer tools want to run before the document's scripts.
 func (p *Page) runFirsts() {
