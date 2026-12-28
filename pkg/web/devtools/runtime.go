@@ -501,6 +501,7 @@ type how struct {
 	Await   bool    `json:"awaitPromise"`
 	Pure    bool    `json:"throwOnSideEffect"`
 	API     bool    `json:"includeCommandLineAPI"`
+	Gesture bool    `json:"userGesture"`
 	Unique  *string `json:"uniqueContextId"`
 }
 
@@ -559,6 +560,9 @@ func (r *scripts) evaluate(c *Call) (result any, err error) {
 	var failed error
 	later := false
 	e := w.do(in.Silent || in.Pure, limitOf(in.Timeout), func(ctx context.Context) {
+		if in.Gesture {
+			w.page.Touched()
+		}
 		if in.Unsafe != nil && !*in.Unsafe {
 			w.page.EvalAsPage()
 		}
@@ -650,6 +654,9 @@ func (r *scripts) callFunctionOn(c *Call) (result any, err error) {
 		return nil, err
 	}
 	e := w.do(in.Silent || in.Pure, 0, func(ctx context.Context) {
+		if in.Gesture {
+			w.page.Touched()
+		}
 		var args []value.Value
 		for _, a := range in.Args {
 			var x value.Value

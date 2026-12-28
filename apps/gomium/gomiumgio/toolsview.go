@@ -90,7 +90,11 @@ func (t *toolsView) begins(p *content.Page) func(bool) {
 	}
 	left := make(chan struct{})
 	var once atomic.Bool
-	t.Do(func(*content.Page) {
+	give := t.Do
+	if t.of.blank.Load() { // nobody has the tools: see blankComes
+		give = func(fn func(*content.Page)) { fn(nil) }
+	}
+	give(func(*content.Page) {
 		if once.Swap(true) {
 			return
 		}
@@ -539,7 +543,7 @@ func (t *toolsView) serve() {
 		t.follows(t.of.web.shown())
 	}
 	t.act()
-	if !t.of.web.has() { // else its page's own goroutine does it
+	if !t.of.web.has() && !t.of.blankComes() { // else its page's own goroutine does it
 		t.answer(nil)
 	}
 }

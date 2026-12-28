@@ -112,6 +112,9 @@ type Options struct {
 	OnCustomize func()
 	// AllowPopups lets scripts open windows without a click, for tests.
 	AllowPopups bool
+	// Unseen is for a window that isn't on the screen (Headless): nobody can answer there but
+	// the clients of the developer tools.
+	Unseen bool
 	// Go starts fn on a goroutine accounted to the window's process.
 	Go func(name string, fn func())
 	// Close closes the window.
@@ -197,6 +200,8 @@ type Tab struct {
 	wake chan struct{}
 
 	ctx      context.Context // ends when the tab closes
+	owes     bool            // it goes to an empty page once the clients let it: blankComes
+	blank    atomic.Bool     // that page, its first, is on its way
 	renderer atomic.Pointer[renderer]
 	ops      op.Ops // of its last frame
 	stop     context.CancelFunc
@@ -240,12 +245,12 @@ type Tab struct {
 	before              *trail                      // the history as it was before the load that goes on
 	noted               struct{ url, title string } // the last one put in the browser's history
 	visit               visiting
-	departs             *departure // waits for what the page says to it
-	agreed              bool       // the page has let the tab go
-	parted              bool       // and the window too, which waits for other tabs
-	keeps               bool       // and the page it leaves can be kept
-	whyNot              string     // or else why it can't
-	kept map[int]*keptPage // by index in history
+	departs             *departure        // waits for what the page says to it
+	agreed              bool              // the page has let the tab go
+	parted              bool              // and the window too, which waits for other tabs
+	keeps               bool              // and the page it leaves can be kept
+	whyNot              string            // or else why it can't
+	kept                map[int]*keptPage // by index in history
 
 	web       webState
 	signIn    signInWatch
@@ -416,6 +421,16 @@ func (w *Tab) referral(push bool) (from content.Referral) {
 // navigate loads target; push adds it to the history.
 func (w *Tab) navigate(target string, push bool) {
 	target = builtInURL(strings.TrimSpace(target))
+	if from, byPage := w.from, w.byPage; target != "" && w.heldBack(func() {
+		w.from, w.byPage = from, byPage
+		w.navigate(target, push)
+		w.from, w.byPage = nil, false
+	}) {
+		w.seat.Goes(target)
+		w.owes = target == "about:blank"
+		return
+	}
+	w.owes = false
 	if target == "" || !w.byPage && w.from == nil && w.debugAddress(target) {
 		return
 	}
@@ -465,6 +480,7 @@ func (w *Tab) navigate(target string, push bool) {
 	w.sug.rows, w.sug.before = nil, false
 	w.ac.dismiss()
 	w.loading, w.started = true, time.Now()
+	w.blank.Store(target == "about:blank" && !w.web.has())
 	w.answered.Store(false)
 	w.setAddress(addressText(target))
 	bms, hist := w.win.snapshotBrowserData()

@@ -135,6 +135,17 @@ func (w *Window) Resume() {
 	}
 }
 
+// HoldToo has one more hold the tab, who owes a Resume then. It reports false if nobody does.
+func (w *Window) HoldToo() bool {
+	w.ws.mu.Lock()
+	defer w.ws.mu.Unlock()
+	if w.holds <= 0 {
+		return false
+	}
+	w.holds++
+	return true
+}
+
 // WhenFree has load run once nobody holds the tab, at once if that is so. It is for what
 // the browser loads in a new tab; load runs on any goroutine, and not at all if the tab is
 // closed first.

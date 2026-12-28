@@ -629,6 +629,14 @@ func (t *watched) before(r *http.Request, h http.Header) {
 	t.w.tell(s)
 }
 
+// isHeld is told that whoever holds r decides about it next: who watches knows of it by then, as
+// in Chromium, where a client can wait for that.
+func (t *watched) isHeld(r *http.Request, h http.Header) {
+	if t.on() {
+		t.before(r, h.Clone())
+	}
+}
+
 // answered is told of the answer to r, before anything is taken from it.
 func (t *watched) answered(r *http.Request, resp *http.Response, kept string) {
 	if t != nil && resp != nil && kept == "" && len(resp.Header["Set-Cookie"]) > 0 && t.jar != nil {

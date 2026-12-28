@@ -187,3 +187,6 @@ func (p *Page) active() bool {
 	at := p.usedAt.Load()
 	return at != 0 && time.Since(time.Unix(0, at)) < activeFor
 }
+
+// Touched has p take what follows for the person's: a client of the developer tools says so.
+func (p *Page) Touched() { p.touched() }

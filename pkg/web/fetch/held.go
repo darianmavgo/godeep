@@ -214,6 +214,7 @@ func (c *chain) ask(r *http.Request, cookie func(*url.URL) string, from *url.URL
 		return r, nil, nil
 	}
 	h := c.now
+	watchedOf(r.Context()).isHeld(r, h.Header)
 	ch := c.h.Hold(r.Context(), &h)
 	c.want = ch.WantAnswer
 	if err := r.Context().Err(); err != nil {
