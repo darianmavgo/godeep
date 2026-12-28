@@ -507,6 +507,15 @@ func (s *Session) Target() Target { return s.target }
 // Page is the page that the tab shows, or nil. It is for the functions of parts.
 func (s *Session) Page() *content.Page { return s.page }
 
+// scripts is what runs the page's scripts, or nil. A page without one of its own gets it now:
+// the console may run one there later.
+func (s *Session) scripts() *js.Runtime {
+	if s.page == nil || s.page.EnsureJS() != nil {
+		return nil
+	}
+	return s.page.Runtime
+}
+
 // Shows tells s, and the others on its connection that are with the same tab, that this has
 // another page now, or none. The tab calls it from any goroutine.
 func (s *Session) Shows() {

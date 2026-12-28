@@ -237,12 +237,14 @@ func (p *profiler) enable(*Call) (any, error) {
 
 // hear has the page's scripts tell of console.profile.
 func (p *profiler) hear() {
-	rt := p.runtime()
-	if rt == nil {
+	if !p.on {
+		if rt := p.runtime(); rt != nil {
+			rt.OnProfile(nil)
+		}
 		return
 	}
-	if !p.on {
-		rt.OnProfile(nil)
+	rt := p.s.scripts()
+	if rt == nil {
 		return
 	}
 	rt.OnProfile(func(begin bool, title string, at []v8.Frame) {
