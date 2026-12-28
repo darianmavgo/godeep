@@ -87,7 +87,7 @@ func (p *Page) placeMenu() {
 	if y+b.H <= top || y >= top+vh { // the window doesn't show it: the developer tools have a part elsewhere (devtools.RoomTop)
 		top = y
 	}
-	m.Menu = layout.NewMenu(m.sel, b.Style, p.fonts, b.X, y, b.W, b.H, top, top+vh, m.first, m.hot)
+	m.Menu = layout.NewMenu(m.sel, b.Style, p.fonts, b.X, y, b.W, b.H, top, top+vh, m.first, m.hot, p.Styles)
 	p.lastBox.Children = append(p.lastBox.Children, m.Box)
 	layout.Stack(p.lastBox)
 }

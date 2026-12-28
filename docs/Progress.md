@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1512 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1513 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -2018,6 +2018,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | margins in boxes of limited height | 2026-12-27 08:12 | n/a |  | A box made bigger or smaller by min-height or max-height keeps the margins at the end of what is in it (TestMarginsInLimitedHeight, Chromium's numbers). getComputedStyle knows items of flex boxes and grids through shadow trees and slots |
 | margins that touch | 2026-12-23 02:54 |  |  | The margins of a box and of its first and last blocks become one, as in Chrome, and so do those of empty boxes: 24 boxes of a test page are where Chrome has them. What is bigger than the flex box it is centered in sticks out on both sides, as YouTube's clear-search button does. display: flow-root and space-evenly work. Tables have no spacing between cells and no rowspan yet. Seen on the PC only, not on the Mac |
 | named grid lines | 2026-12-23 23:43 | n/a |  | Lines with names in a grid's template, also in repeat(), and of its areas; items go by names, counts, spans and ends in any order as Chrome puts them (57 boxes). grid-row, grid-column and grid-area set the lines, so the last one said counts. Left: lines before the grid, subgrid. |
+| open list of a select |  | n/a |  | An open drop-down list has the select's own light or dark scheme, and options keep their own colours, as Chromium 162's. The lists of the dark developer tools were white. Seen in a real window on Windows; TestSelectMenuColors. Not done: lines (hr) in a list. |
 | overflow: clip in flex boxes and grids | 2026-12-27 09:47 | n/a |  | overflow: clip no longer counts as a box that scrolls, so pictures, canvases and videos, which have it from the browser's own style sheet since 6e5cae9e3, keep their width in a row that is too narrow, and enlarged canvases are drawn directly again (TestFlexItemParts, TestStretchedCanvases, TestClippedSizes equal Chromium 162). Left: an empty canvas in a column that is too low gets lower than in Chromium; the whole pkg/web/content package hasn't been run on it yet. |
 | paint order of positioned flex and grid items | 2026-12-23 19:57 | n/a |  | A positioned item of a flex or grid box is painted at its place in the document, not over everything after it. The simple sign-in page that Google sends to a browser it doesn't know was drawn almost blank because of this; a saved copy of it now draws in full. Not run on the Mac yet. |
 | parts of flex items | 2026-12-24 04:38 | n/a |  | Inline SVGs shrink in a narrow flex row, and boxes in a line of a stretched item may be as high as the item gets: menu links are centered and icons are not too big. Same places as Chrome in 25 cases in tests. Not tested on Parallels or the Mac. |
