@@ -16,7 +16,8 @@ import (
 // those of Chromium's harness (TestRunner.stabilizeNames).
 var changing = strings.Fields(`id nodeId objectId scriptId timestamp backendNodeId parentId frameId loaderId baseURL
 	documentURL styleSheetId executionContextId executionContextUniqueId openerId targetId browserContextId sessionId
-	receivedBytes ownerNode guid requestId openerFrameId parentFrameId issueId initiatingFrameId pipelineId debuggerId uniqueId`)
+	receivedBytes ownerNode guid requestId openerFrameId parentFrameId issueId initiatingFrameId pipelineId debuggerId uniqueId
+	backendDOMNodeId backendNodeIds nodeIds registrationId versionId connectionId networkId childIds`)
 
 func steady(v any) any {
 	switch v := v.(type) {
@@ -28,6 +29,9 @@ func steady(v any) any {
 			} else {
 				m[k] = steady(x)
 			}
+			if l, ok := m[k].([]any); ok && k == "classNames" { // Chromium keeps them in a hash set
+				slices.SortFunc(l, func(a, b any) int { return strings.Compare(fmt.Sprint(a), fmt.Sprint(b)) })
+			}
 		}
 		return m
 	case []any:
@@ -36,6 +40,8 @@ func steady(v any) any {
 			l[i] = steady(v[i])
 		}
 		return l
+	case string: // without a window it has another name
+		return strings.ReplaceAll(v, "HeadlessChrome/", "Chrome/")
 	}
 	return v
 }
@@ -121,6 +127,7 @@ func TestAlike(t *testing.T) {
 		{`{"l":[1]}`, `{"l":[1]}`, `{"l":[]}`, false, ".l[]"},
 		{`{"l":[1]}`, `{"l":[1,2]}`, `{"l":[]}`, true, ""},
 		{`{"x":1}`, `{"x":1}`, `{}`, false, ".x"},
+		{`{"classNames":["b","a"]}`, `{"classNames":["b","a"]}`, `{"classNames":["a","b"]}`, true, ""},
 	} {
 		if ok, where := alike(v(c.a), v(c.b), v(c.got), ""); ok != c.ok || !ok && where != c.where {
 			t.Errorf("%s, %s, %s: %t %q", c.a, c.b, c.got, ok, where)

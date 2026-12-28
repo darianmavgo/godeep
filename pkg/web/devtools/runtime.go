@@ -54,9 +54,15 @@ func newRuntime(s *Session) Part {
 	s.run = r
 	return Part{
 		Commands: Commands{
-			"enable":                          r.enable,
-			"disable":                         r.disable,
-			"runIfWaitingForDebugger":         func(*Call) (any, error) { s.Resume(); return nil, nil },
+			"enable":  r.enable,
+			"disable": r.disable,
+			"runIfWaitingForDebugger": func(*Call) (any, error) {
+				s.Resume()
+				if i := s.worker(); i != nil {
+					i.Go()
+				}
+				return nil, nil
+			},
 			"terminateExecution":              r.terminate,
 			"evaluate":                        r.evaluate,
 			"callFunctionOn":                  r.callFunctionOn,

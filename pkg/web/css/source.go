@@ -59,9 +59,23 @@ type sourceSel struct {
 type SourceProp struct {
 	Name, Value string // as written; Value has the !important
 	Important   bool
-	Off         bool // it is commented out
-	OK          bool // the property exists and takes the value
-	At          Span // with the semicolon, or the comment's marks
+	Off         bool   // it is commented out
+	OK          bool   // the property exists and takes the value
+	At          Span   // with the semicolon, or the comment's marks
+	Meant       string // the value in quirks mode, if that is another
+}
+
+// Quirks reads the declarations of l as in quirks mode.
+func Quirks(l []SourceProp) {
+	for i, p := range l {
+		if v := QuirkyValue(strings.ToLower(p.Name), p.Value); !p.Off && v != p.Value {
+			val := v
+			if p.Important {
+				val = strings.TrimSpace(v[:strings.LastIndexByte(v, '!')])
+			}
+			l[i].Meant, l[i].OK = v, Supports == nil || Supports("("+p.Name+": "+val+")")
+		}
+	}
 }
 
 // NewSource reads a sheet that is in others, as in NewBlockIn. scope is the shadow

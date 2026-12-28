@@ -71,11 +71,11 @@ fill().then(look, (e) => state = "failed: " + e);
 	if got, _ := c.ask("Storage.getUsageAndQuota", `{`+at+`}`); !strings.Contains(got, `"overrideActive":true,"quota":5000000`) {
 		t.Errorf("with a quota: %s", got)
 	}
-	if got := state("look()"); got != "1 2 1 1 a=1 5000000" {
+	if got := state("look()"); !strings.HasPrefix(got, "1 2 1 1 a=1 107374") { // Chromium tells a page 10 GiB above what it uses, whatever the client sets
 		t.Errorf("with a quota the page has %s", got)
 	}
 	c.want("Storage.overrideQuotaForOrigin", `{`+at+`}`, "{}")
-	if got := state("look()"); strings.HasSuffix(got, " 5000000") {
+	if got, _ := c.ask("Storage.getUsageAndQuota", `{`+at+`}`); !strings.Contains(got, `"overrideActive":false`) {
 		t.Errorf("the quota stays: %s", got)
 	}
 
