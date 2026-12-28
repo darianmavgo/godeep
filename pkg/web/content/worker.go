@@ -215,7 +215,7 @@ func (p *Page) workerPage(w *worker) *Page {
 		opened: time.Now(), URL: w.url, fonts: skia.NewFonts(), fetcher: p.fetcher, store: p.store,
 		broadcast: p.broadcast, origin: p.origin, files: p.files, opaque: p.opaque, secure: p.secure, space: p.space, viewportW: p.viewportW, viewportH: p.viewportH, ratio: p.ratio,
 		wallClock: true, darkMode: p.darkMode, darkModeSet: p.darkModeSet, spawn: p.spawn, ctx: w.ctx,
-		targets: new(targets), top: p.top, crossSiteFrame: p.crossSiteFrame, respRefPolicy: p.respRefPolicy, ports: w.hub, boss: p, self: w,
+		targets: new(targets), top: p.top, crossSiteFrame: p.crossSiteFrame, limited: p.limited, respRefPolicy: p.respRefPolicy, ports: w.hub, boss: p, self: w,
 		videoDecoder: p.videoDecoder, noVP9: p.noVP9, mediaLog: p.mediaLog,
 	}
 	sub.emu = emulated{Emulation: p.emu.Emulation, media: p.emu.media, away: true}

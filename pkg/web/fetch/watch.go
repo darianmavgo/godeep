@@ -58,6 +58,9 @@ type Watch struct {
 	extra    atomic.Pointer[http.Header]
 	extras   []extraHeaders // what it is made of
 	direct   atomic.Bool
+	limits   map[any]bool   // see LimitCookies
+	limited  atomic.Bool    // any of limits is true
+	controls atomic.Bool    // limits has any
 	first    []*FirstScript // see First
 	begins   []*func(any)   // see Begin
 

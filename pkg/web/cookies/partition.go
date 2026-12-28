@@ -33,6 +33,21 @@ func PartitionKey(top, u *url.URL, crossSiteFrame bool) string {
 // another site. Only cookies with SameSite=None are there, and can be set.
 func fromOtherSite(partition string) bool { return strings.HasSuffix(partition, crossSite) }
 
+// limited is before a PartitionKey whose pages get no cookies of other sites, whatever the
+// settings say.
+const limited = "!"
+
+// Limited is partition with no cookies of other sites but Partitioned ones, as the
+// developer tools can want it for a page (CookieSettingOverride::kForceDisableThirdPartyCookies).
+func Limited(partition string) string {
+	if !fromOtherSite(partition) || strings.HasPrefix(partition, limited) {
+		return partition
+	}
+	return limited + partition
+}
+
+func unlimited(partition string) string { return strings.TrimPrefix(partition, limited) }
+
 // thirdParty is whether pages may use the cookies of other sites (CookieControlsMode):
 // 0 yes, 1 no, 2 not in incognito windows.
 const (
@@ -63,6 +78,9 @@ func (j *CookieJar) refusesLocked(partition string) bool {
 	if !fromOtherSite(partition) {
 		return false
 	}
+	if strings.HasPrefix(partition, limited) {
+		return true
+	}
 	how := j.mode.Int(thirdParty)
 	return how == 1 || how == 2 && j.private
 }
@@ -76,7 +94,7 @@ func StorageKey(origin, partition string) string {
 	if partition == "" { // below what is no web page, such as a file
 		return origin + "^null"
 	}
-	return origin + "^" + strings.TrimSuffix(partition, crossSite)
+	return origin + "^" + strings.TrimSuffix(unlimited(partition), crossSite)
 }
 
 func site(u *url.URL) string {

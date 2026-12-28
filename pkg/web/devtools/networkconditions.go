@@ -203,6 +203,20 @@ func (n *network) addHeaders(c *Call) (any, error) {
 	return nil, nil
 }
 
+// limitCookies has the documents that come get no cookies of other sites.
+func (n *network) limitCookies(c *Call) (any, error) {
+	var in struct {
+		On bool `json:"enableThirdPartyCookieRestriction"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	if n.limits = in.On; n.stop != nil {
+		n.s.target.Watch().LimitCookies(n, &in.On)
+	}
+	return nil, nil
+}
+
 func (n *network) bypassWorkers(c *Call) (any, error) {
 	var p struct {
 		Bypass bool `json:"bypass"`

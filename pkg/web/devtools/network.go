@@ -53,6 +53,7 @@ type network struct {
 	given   map[string]*handed // by the frame
 	listens atomic.Bool        // it is enabled
 
+	limits           bool // see limitCookies
 	lasts, lastsOnly bool // bodies go to root.lasting, and the page's own process keeps none: configureDurableMessages said so, not enable
 }
 
@@ -159,6 +160,7 @@ func newNetwork(s *Session) Part {
 			"overrideNetworkState":           n.state,
 			"setBlockedURLs":                 n.blockURLs,
 			"setExtraHTTPHeaders":            n.addHeaders,
+			"setCookieControls":              n.limitCookies,
 			"setBypassServiceWorker":         n.bypassWorkers,
 			"setCacheDisabled":               n.noCache,
 			"setAttachDebugStack":            n.debugStack,
@@ -213,6 +215,9 @@ func (n *network) enable(c *Call) (any, error) {
 		n.icons.start()
 	}
 	n.listens.Store(true)
+	if n.limits {
+		n.s.target.Watch().LimitCookies(n, &n.limits)
+	}
 	n.takes()
 	return nil, nil
 }
@@ -241,6 +246,8 @@ func (n *network) close() {
 	}
 	n.free()
 	n.fresh(false)
+	n.limits = false
+	n.s.target.Watch().LimitCookies(n, nil)
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.open, n.away, n.kept, n.size, n.held, n.ends = map[string]*request{}, nil, nil, 0, nil, nil

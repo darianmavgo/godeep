@@ -759,7 +759,7 @@ func (m reqMeta) thirdParty(ctx context.Context, u, initiator *url.URL) bool {
 // to u, one hop of it.
 func (m reqMeta) partition(ctx context.Context, u, initiator *url.URL) string {
 	if page, crossSiteFrame, ok := TopLevel(ctx); ok {
-		return cookies.PartitionKey(page, u, crossSiteFrame)
+		return limitedIn(ctx, m.dest, cookies.PartitionKey(page, u, crossSiteFrame))
 	}
 	top := u
 	if !m.isTopLevelNav && initiator != nil {
@@ -767,7 +767,7 @@ func (m reqMeta) partition(ctx context.Context, u, initiator *url.URL) string {
 	} else if m.mode == "" && m.referrer != "" { // GetFrom
 		top, _ = url.Parse(m.referrer)
 	}
-	return cookies.PartitionKey(top, u, false)
+	return limitedIn(ctx, m.dest, cookies.PartitionKey(top, u, false))
 }
 
 func (f *Fetcher) client() *http.Client {
