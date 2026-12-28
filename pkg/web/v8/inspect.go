@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -117,21 +116,49 @@ func (in *Inspector) ClassName(v V) string {
 	if o.IsArguments {
 		return "Arguments"
 	}
-	// The constructor that made it, though scripts may have changed the property since.
+	// The constructor that made it, though scripts may have changed the property since. One
+	// of its own tells nothing: that of a prototype is what makes others.
+	tag := func(p *value.Object) string {
+		if d := p.GetOwnDescriptor(value.SymToStringTag.Key); d != nil && d.Value.Kind() == value.KindString {
+			return d.Value.Str()
+		}
+		return ""
+	}
+	proto := false
+	if d := o.GetOwnDescriptor("constructor"); d != nil && d.Value.Kind() == value.KindFunction {
+		at := d.Value.Object(in.shapes).GetOwnDescriptor("prototype")
+		proto = at != nil && at.Value.IsObject() && at.Value.Object(in.shapes) == o
+	}
+	if proto && v.Kind() == value.KindArray {
+		return "Array" // that of all arrays is one
+	}
+	if d, ok := o.Data.(*V); ok && proto {
+		switch d.Kind() {
+		case value.KindString:
+			return "String"
+		case value.KindBool:
+			return "Boolean"
+		case value.KindSmi, value.KindNumber:
+			return "Number"
+		}
+	}
 	for p := o; p != nil && p.ProxyData() == nil; p = p.Proto {
-		if d := p.GetOwnDescriptor("constructor"); d != nil && d.Value.Kind() == value.KindFunction {
+		if t := tag(p); proto && t != "" {
+			return t
+		}
+		if d := p.GetOwnDescriptor("constructor"); p != o && d != nil && d.Value.Kind() == value.KindFunction {
 			// A class of the host may have another name in its script than for pages.
 			if b, ok := d.Value.Fn().Bytecode.(*ignition.BytecodeArray); ok && b.Src() != nil && b.Src().Internal {
-				if t := p.GetOwnDescriptor(value.SymToStringTag.Key); t != nil && t.Value.Kind() == value.KindString && t.Value.Str() != "" {
-					return t.Value.Str()
+				if t := tag(p); t != "" {
+					return t
 				}
 			}
 			if n := d.Value.Fn().Name; n != "" {
 				return n
 			}
 		}
-		if d := p.GetOwnDescriptor(value.SymToStringTag.Key); d != nil && d.Value.Kind() == value.KindString && d.Value.Str() != "" {
-			return d.Value.Str()
+		if t := tag(p); t != "" {
+			return t
 		}
 	}
 	switch {
@@ -774,6 +801,10 @@ func (in *Inspector) Inside(ctx Ctx, v V) (l []Inner) {
 	h, _ := o.Data.(*Hidden)
 	if p := o.ProxyData(); p == nil && o.Proto != nil && h == nil {
 		add("Prototype", o.Proto.Self())
+	} else if p != nil && p.Far != nil { // it is another page's
+		if at, err := ignition.GetProto(ctx, in.Isolate, v); err == nil && at.IsObject() {
+			add("Prototype", at)
+		}
 	}
 	switch d := o.Data.(type) {
 	case *value.JSProxy:
@@ -817,7 +848,7 @@ func (in *Inspector) Inside(ctx Ctx, v V) (l []Inner) {
 		view("Int16Array", 2)
 		view("Int32Array", 4)
 		add("ArrayBufferByteLength", value.FromInt64(int64(len(d.Data))))
-		text("ArrayBufferData", fmt.Sprintf("%p", d))
+		add("ArrayBufferData", value.FromInt64(d.Number(&in.buffers)))
 	case *wasmInstance:
 		if d.live != nil {
 			in.wasmParts(d.live, func(name string, v V) { add(strings.ToUpper(name[:1])+name[1:], v) })

@@ -2,17 +2,18 @@ package devtools
 
 import (
 	"slices"
+	"sync"
 
 	"godeep/pkg/web/content"
 )
 
 // lastingBodies keeps bodies for longer than the page that asked for them, if the client wants
-// that (services/network/devtools_durable_msg_collector.cc). What it has stays when the
-// client no longer wants it, until the end of the session.
+// that (services/network/devtools_durable_msg_collector.cc). All sessions of a client share
+// it, so one can ask for what another had kept. What it has stays when the client no longer
+// wants it, until the client goes.
 type lastingBodies struct {
-	on   bool
-	only bool // the page's own process keeps none: configureDurableMessages said so, not enable
-	most int  // bytes; it only grows, as in Chromium
+	mu   sync.Mutex
+	most int // bytes; it only grows, as in Chromium
 	size int
 	all  map[string][]byte
 	line []string // of all, the oldest first
@@ -20,6 +21,8 @@ type lastingBodies struct {
 
 // add keeps the body of r, and forgets older ones for it.
 func (l *lastingBodies) add(r *request) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	l.drop(r.id)
 	if !r.whole || len(r.body) > l.most {
 		return
@@ -47,8 +50,11 @@ func (l *lastingBodies) drop(id string) {
 func (n *network) last(most int) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	n.lasting.on = most != 0
-	n.lasting.most = max(n.lasting.most, most)
+	n.lasts = most != 0
+	l := &n.s.root.lasting
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.most = max(l.most, most)
 }
 
 func (n *network) keepLonger(c *Call) (any, error) {
@@ -61,7 +67,7 @@ func (n *network) keepLonger(c *Call) (any, error) {
 	}
 	n.last(in.Most)
 	n.mu.Lock()
-	n.lasting.only = in.Most > 0
+	n.lastsOnly = in.Most > 0
 	n.mu.Unlock()
 	return nil, nil
 }
@@ -73,9 +79,10 @@ func (n *network) lastingOf(c *Call) (body []byte, ok bool, err error) {
 	if err := c.Bind(&in); err != nil {
 		return nil, false, err
 	}
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	body, ok = n.lasting.all[in.RequestID]
+	l := &n.s.root.lasting
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	body, ok = l.all[in.RequestID]
 	return body, ok, nil
 }
 
