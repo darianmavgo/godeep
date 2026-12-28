@@ -43,6 +43,9 @@ func (r *Runtime) initWorkerHost() {
 		}
 		s := r.v8iso.Share(a[0])
 		if s == nil || r.shares == nil {
+			if s != nil && r.OnSharing != nil && r.mute == 0 {
+				r.OnSharing(true)
+			}
 			return value.Smi(0), nil
 		}
 		return value.Smi(int32(r.shares.put(s, len(a) > 1 && a[1].Truthy()))), nil
