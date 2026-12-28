@@ -55,7 +55,7 @@ func newStorage(s *Session) Part {
 		"untrackCacheStorageForOrigin":     t.track(trackCaches, false),
 		"untrackCacheStorageForStorageKey": t.track(trackCaches, false),
 	}, Page: func(p *content.Page) {
-		if t.stop != nil { // else nothing is wanted yet
+		if t.stop != nil && p != nil { // else nothing is wanted yet, or the next page is on its way
 			t.watch(p)
 		}
 	}, Close: func() {

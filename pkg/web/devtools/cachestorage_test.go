@@ -77,3 +77,17 @@ fill().catch((e) => state = "failed: " + e);
 	c.want("CacheStorage.deleteCache", jars+`}`, "Error requesting cache names: not found.")
 	c.want("CacheStorage.requestCacheNames", `{"storageKey":"`+key+`"}`, `{"caches":[`+cache("empty")+`]}`)
 }
+
+// A tab that is loaded again has no page for a while.
+func TestCacheEventsAfterReload(t *testing.T) {
+	at := site(t, map[string]string{"/": `<!doctype html><title>One</title>`})
+	b := newTab(t, at+"/")
+	c := connect(t, b)
+	c.want("Storage.trackCacheStorageForStorageKey", `{"storageKey":"`+at+`/"}`, "{}")
+	c.s.Goes(nil)
+	c.s.Goes(b.page)
+	_, events := c.ask("Runtime.evaluate", `{"awaitPromise":true,"expression":"caches.open('pages').then((c) => c.put('/added', new Response('new')))"}`)
+	if !strings.Contains(events, "Storage.cacheStorageListUpdated ") || !strings.Contains(events, `Storage.cacheStorageContentUpdated {"bucketId":"1","cacheName":"pages"`) {
+		t.Errorf("told %q", events)
+	}
+}
