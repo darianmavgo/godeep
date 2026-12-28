@@ -75,7 +75,8 @@ func block(o *openSheet, props []css.SourceProp) obj {
 	strong := map[string]bool{}
 	hidden := map[string]bool{}
 	for _, p := range props {
-		value := p.Value
+		meant := cmp.Or(p.Meant, p.Value)
+		value := meant
 		if p.Important {
 			value = strings.TrimSpace(value[:strings.LastIndexByte(value, '!')])
 		}
@@ -101,7 +102,7 @@ func block(o *openSheet, props []css.SourceProp) obj {
 		if p.Off || !p.OK {
 			continue
 		}
-		text.WriteString(p.Name + ":" + p.Value + ";")
+		text.WriteString(p.Name + ":" + meant + ";")
 		name := js.CanonicalProperty(p.Name)
 		parts := js.ShorthandParts(name)
 		if parts == nil {
@@ -183,7 +184,11 @@ func (a *styles) inlineStyle(n *dom.Node) obj {
 	text := n.Get("style")
 	o := &openSheet{id: a.inlineID(n), lines: lineStarts(text)}
 	o.Text = text
-	b := block(o, css.ReadDecls(text))
+	props := css.ReadDecls(text)
+	if n.Quirks() {
+		css.Quirks(props)
+	}
+	b := block(o, props)
 	b["styleSheetId"], b["cssText"], b["range"] = o.id, text, o.at(css.Span{From: 0, To: len(text)})
 	fitted(a.pageOf(n), b, n, "")
 	return b

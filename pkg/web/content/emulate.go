@@ -88,12 +88,15 @@ func (e *Emulation) metrics() bool { return e != nil && e.Metrics }
 
 // media is what e says that media queries are to hear.
 func (e *Emulation) media() *css.Device {
-	if e == nil || e.Touch == 0 && e.Media == "" && len(e.Is) == 0 && e.Posture == "" && e.Crease == nil && !e.NoBars && !e.metrics() {
+	if e == nil || e.Touch == 0 && e.Media == "" && len(e.Is) == 0 && e.Posture == "" && e.Crease == nil && !e.NoBars && !e.NoJS && !e.metrics() {
 		return nil
 	}
 	d := &css.Device{Type: e.Media, Is: map[string]string{}, Overlay: e.Metrics && e.Overlay || e.NoBars}
 	if e.Touch > 0 {
 		d.Is["hover"], d.Is["any-hover"], d.Is["pointer"], d.Is["any-pointer"] = "none", "none", "coarse", "coarse"
+	}
+	if e.NoJS {
+		d.Is["scripting"] = "none"
 	}
 	if c := e.Crease; c != nil && c.Upright {
 		d.Is["horizontal-viewport-segments"] = "2"
@@ -316,6 +319,9 @@ func (p *Page) emulates(e *Emulation) {
 	own, plain := 0.0, p.emu.plain && !e.metrics()
 	if plain || p.emu.metrics() && !p.emu.plain && e.metrics() {
 		own = p.emu.own // until the tools ask for the page's own (ResetScale)
+	}
+	if was := p.emu.Emulation; (was != nil && was.NoLocalFonts) != (e != nil && e.NoLocalFonts) {
+		p.otherLocals = true
 	}
 	p.emu = emulated{Emulation: e, media: e.media(), own: own}
 	if plain {
