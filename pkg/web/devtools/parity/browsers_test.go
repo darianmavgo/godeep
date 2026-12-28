@@ -132,6 +132,7 @@ type gomium struct {
 	queue    []func()
 	profiles []*devtools.Profile
 	tabs     map[*content.Window]*tab
+	windows  int // how many there have been
 }
 
 func newGomium(t *testing.T, hear func([]byte)) *gomium {
@@ -171,9 +172,6 @@ func (g *gomium) EndProfile(p *devtools.Profile) {
 
 func (g *gomium) Open(p *devtools.Profile, wish devtools.TabWish) (*content.Window, error) {
 	b := g.tab(p, p.Windows.(*content.Windows).New())
-	if wish.Width > 0 && wish.Height > 0 {
-		b.width, b.height = float64(wish.Width), float64(wish.Height)
-	}
 	b.win.Goes(wish.URL)
 	b.first(wish.URL)
 	return b.win, nil
@@ -186,10 +184,37 @@ func (g *gomium) Tab(w *content.Window) devtools.Target {
 	return nil
 }
 
+// WindowOf and PutWindow are devtools.Placer's: each tab counts as a window of its own.
+func (g *gomium) WindowOf(id int, w *content.Window) (devtools.WindowPlace, bool) {
+	for of, b := range g.tabs {
+		if of == w || w == nil && b.place.ID == id {
+			return b.place, true
+		}
+	}
+	return devtools.WindowPlace{}, false
+}
+
+func (g *gomium) PutWindow(id int, p devtools.WindowPlace, moves bool) error {
+	for _, b := range g.tabs {
+		if b.place.ID != id {
+			continue
+		}
+		if b.place.State = p.State; moves {
+			p.ContentsW, p.ContentsH = p.Width, p.Height // it has no borders
+			b.place = p
+			b.Do(func(*content.Page) { b.width, b.height = float64(p.Width), float64(p.Height) })
+		}
+		return nil
+	}
+	return devtools.ErrNoWindow
+}
+
 func (g *gomium) tab(p *devtools.Profile, w *content.Window) *tab {
 	ctx, stop := context.WithCancel(g.t.Context())
 	b := &tab{g: g, of: p, win: w, ctx: ctx, stop: stop, width: 800, height: 600, done: make(chan struct{})}
 	b.watch.Of = w.ID()
+	g.windows++
+	b.place = devtools.WindowPlace{ID: g.windows, Left: 10, Top: 10, Width: 800, Height: 600, State: "normal", ContentsW: 800, ContentsH: 600}
 	g.tabs[w] = b
 	go b.run()
 	return b
@@ -312,6 +337,7 @@ type tab struct {
 	ctx           context.Context
 	stop          context.CancelFunc
 	width, height float64
+	place         devtools.WindowPlace // of the browser's goroutine
 	watch         fetch.Watch
 	done          chan struct{} // the goroutine of the page has ended
 	device        atomic.Pointer[content.Emulation]

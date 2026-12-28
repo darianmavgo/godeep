@@ -350,19 +350,29 @@ func (f *Frontend) push(t told) {
 	}
 }
 
+// drain gives the frontend the first message that waits. Each is a task of its own, as in
+// Chromium: the lines of a tree come in many, and a frame may be shown between them.
 func (f *Frontend) drain() {
 	f.mu.Lock()
-	l := f.queue
-	f.queue, f.posted = nil, false
 	p := f.Page
+	if len(f.queue) == 0 || p.Runtime == nil {
+		f.queue, f.posted = nil, false
+		f.mu.Unlock()
+		return
+	}
+	t := f.queue[0]
+	f.queue[0] = told{}
+	f.queue = f.queue[1:]
 	f.mu.Unlock()
-	for _, t := range l {
-		if p.Runtime == nil {
-			return
-		}
-		if _, err := p.Runtime.Call("__devtoolsTell", t.method, t.args); err != nil {
-			log.Printf("devtools: %s: %v", t.method, err)
-		}
+	if _, err := p.Runtime.Call("__devtoolsTell", t.method, t.args); err != nil {
+		log.Printf("devtools: %s: %v", t.method, err)
+	}
+	f.mu.Lock()
+	f.posted = len(f.queue) > 0 && p.Runtime != nil
+	more := f.posted
+	f.mu.Unlock()
+	if more {
+		p.Runtime.PostAll(f.drain)
 	}
 }
 

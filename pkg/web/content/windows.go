@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"maps"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -57,6 +58,9 @@ type Referral struct {
 	By       *fetch.Initiator // for the developer tools, nil if they don't listen
 	Frame    string           // that of the page, by its name for them
 }
+
+// ByPage reports whether a page leads there, not the user or the browser.
+func (r Referral) ByPage() bool { return r.by != nil || r.Origin != "" }
 
 // Referral is what the page says of itself when it leads to the address to: by
 // the link, form or iframe that does, if that is not nil.
@@ -130,6 +134,7 @@ type Window struct {
 	tab      *Window // that a frame is in; nil for a tab
 	name     string
 	scripted bool
+	popup    bool // opened as a small window of its own, which Gomium has as a tab
 	page     *Page
 	aside    bool   // see NewAside
 	target   string // see ID
@@ -278,6 +283,16 @@ func (w *Window) blank() (base *url.URL, origin string) {
 	w.ws.mu.Lock()
 	defer w.ws.mu.Unlock()
 	return w.base, w.origin
+}
+
+// HasLoaded reports whether the window has shown a page.
+func (w *Window) HasLoaded() bool {
+	if w == nil {
+		return false
+	}
+	w.ws.mu.Lock()
+	defer w.ws.mu.Unlock()
+	return w.loaded
 }
 
 // openedBySecure reports whether the page of whom the window has its empty
@@ -553,7 +568,7 @@ func (p *Page) openWindow(to, name string, apart bool, features []string, from R
 		p.Console = append(p.Console, ConsoleEntry{Level: "warn", Text: "Blocked a pop-up: " + to})
 		return noWindow
 	}
-	n := &Window{scripted: true, session: map[string]map[string]string{}}
+	n := &Window{scripted: true, popup: !slices.Contains(features, "menubar"), session: map[string]map[string]string{}}
 	frame := cmp.Or(p.FrameID(), w.ID())
 	w.ws.mu.Lock()
 	if apart {

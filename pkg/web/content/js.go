@@ -681,6 +681,16 @@ func (p *Page) AwaitsFirsts() bool { return p.Runtime != nil && !p.readsFirsts }
 func (p *Page) runFirsts() {
 	l := p.firsts
 	p.firsts = nil
+	if len(l) > 0 && !p.loaded && (p.turn != nil || p.onBegins != nil) { // for them the document is still to come
+		_, _ = p.Runtime.Call("__setReadyState", "loading", p.noJS)
+		if all := p.Doc.Children; len(all) > 0 {
+			p.Doc.Children = nil
+			for _, n := range all {
+				n.Parent = nil
+			}
+			defer p.JSDOM.ParsedPiece(dom.Piece{Parent: p.Doc, Kids: all})
+		}
+	}
 	for _, f := range l {
 		if f.Run != nil && f.Run(p.Runtime) {
 			continue
@@ -2513,7 +2523,7 @@ func findBoxForNode(b *layout.Box, target *dom.Node) *layout.Box {
 func (p *Page) boxIndex() *layout.Index {
 	root := p.ensureBox()
 	if p.boxes == nil || p.boxesOf != root || p.boxesMoved {
-		p.boxes, p.boxesOf, p.boxesMoved = layout.NewIndex(root), root, false
+		p.boxes, p.boxesOf, p.boxesMoved = p.boxes.Next(root), root, false
 	}
 	return p.boxes
 }
@@ -3384,6 +3394,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "opened": // document.open: an empty frame has the address of the page that opened it from now on
 		p.byScript = true
+		p.restarts()
 		if at, _, _ := strings.Cut(p.URL, "#"); at == aboutBlank && p.holder != nil && !p.atAddress {
 			to, _, _ := strings.Cut(p.holder.URL, "#")
 			p.URL = to
@@ -3407,6 +3418,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return false, nil
+	case "writtenStep": // what a document that a script has written has come to
+		if len(a) > 1 {
+			p.traceLoad(fmt.Sprint(a[1]))
+		}
+		return nil, nil
 	case "written": // the end of what document.write has written → whether no script is to come
 		if p.Runtime.InOrderPending() == 0 {
 			return true, nil

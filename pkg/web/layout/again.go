@@ -21,6 +21,7 @@ type call struct {
 	fill, inFlow, item bool
 	ways               *ways      // all in which it was laid out
 	mixed              bool       // floats or lines around it, or what it leaves to be placed, tie it to them
+	definite, inner    bool       // as the engine had them
 	as                 *css.Style // the style it was laid out with
 	own                *css.Style // the style that it has
 	at                 [4]float64 // x, y, w and h, before what is around it moved or stretched it
@@ -79,7 +80,7 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		e.calls = make([]call, 0, 64)
 	}
 	e.calls = append(e.calls, call{x: x, y: y, cbW: cbW, cbH: cbH, fill: e.fill == n, inFlow: e.inFlow == n, item: e.item == n,
-		as: e.style(n), mixed: len(e.floats) > 0 || e.clamp != nil})
+		as: e.style(n), mixed: len(e.floats) > 0 || e.clamp != nil, definite: e.definite, inner: e.inner})
 	c := &e.calls[len(e.calls)-1]
 	floats, pending, waited := len(e.floats), len(e.pending), e.waited
 	way, keeps := e.ofItem(c)
@@ -93,6 +94,9 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	if known != nil && known.box != nil {
 		known.used = e.memory.round
 		b = e.keptBox(known, c)
+	}
+	if b == nil {
+		b = e.stayedBox(n, c)
 	}
 	if b == nil {
 		if b = e.layoutBlockIn(n, x, y, cbW, cbH); b == nil {
@@ -422,5 +426,6 @@ func (e *engine) again(old *Box, told answers) bool {
 	}
 	b.known = old.known
 	*old = *b
+	e.memory.stay(old)
 	return true
 }

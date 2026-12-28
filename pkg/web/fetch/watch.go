@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -204,8 +205,8 @@ func Tell(ctx context.Context, step any) {
 
 func (w *Watch) tell(step any) {
 	w.mu.Lock()
-	for _, fn := range w.to {
-		fn(step)
+	for _, id := range slices.Sorted(maps.Keys(w.to)) { // in the order that they came
+		w.to[id](step)
 	}
 	w.mu.Unlock()
 	if w.ofWorker.Load() {
@@ -302,8 +303,11 @@ func (t *watched) client(ctx context.Context) *Client {
 	if !known {
 		return nil
 	}
-	if asks == nil {
+	switch asks {
+	case nil:
 		return &Client{}
+	case Browser:
+		return &Client{Space: "loopback"}
 	}
 	c := &Client{Space: t.spaceOf(asks.Hostname()), Secure: Trustworthy(asks), Free: t.kind() == "document"}
 	if u, err := url.Parse(top); err == nil && top != "" && !Trustworthy(u) {
