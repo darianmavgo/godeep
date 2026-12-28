@@ -270,6 +270,9 @@ func (d *DOM) fast(op string, n *dom.Node, a []value.Value) (value.Value, bool) 
 		}
 		c := d.copy(n, a[1].Truthy())
 		c.Adopt(d.owner(d.Node(int(a[0].Int()))))
+		if d.Made != nil {
+			c.Walk(d.Made)
+		}
 		var customs []any
 		if a[2].Truthy() {
 			customs = d.arrivals(nil, c, false, true)
