@@ -152,7 +152,7 @@ func (t *targets) describe(i *content.Inspected, on bool) map[string]any {
 	m["parentId"] = t.s.FrameID()
 	switch i.Kind() {
 	case "worker":
-		m["parentFrameId"] = cmp.Or(i.FrameID(), t.s.root.FrameID())
+		m["parentFrameId"] = cmp.Or(i.FrameID(), i.Tab(), t.s.outer())
 	case "iframe":
 		m["parentFrameId"] = t.s.FrameID()
 		if parent := i.Within(); parent != "" {

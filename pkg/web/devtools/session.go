@@ -430,6 +430,17 @@ func (s *Session) attach(t Target, id string, resume func(*Session), wraps strin
 	return c
 }
 
+// outer is the frame of the page that s is with, or is attached to a part of; empty if it is with
+// the browser.
+func (s *Session) outer() string {
+	for ; s != nil; s = s.from {
+		if _, sub := s.target.(inspected); !sub && s.whole() == nil {
+			return s.FrameID()
+		}
+	}
+	return ""
+}
+
 // hearsRun has the client told each time that the script of its worker has run. It comes
 // after the client has heard of s.
 func (s *Session) hearsRun() {
@@ -455,7 +466,7 @@ func (s *Session) begin() {
 	if i, sub := s.target.(inspected); !sub && !s.tab && s.whole() == nil {
 		s.leaving.Store(newLeaving(s))
 	} else if sub && i.Early() {
-		s.leaving.Store(&leaving{s: s, stop: func() {}, on: true}) // for the worker
+		s.leaving.Store(&leaving{s: s, stop: func() {}, on: true, worker: true})
 	}
 	s.target.Do(func(p *content.Page) {
 		s.page = p

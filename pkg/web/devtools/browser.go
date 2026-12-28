@@ -269,8 +269,8 @@ func (t *wholeTargets) describe(id string) map[string]any {
 				m["parentId"] = parent
 				if w.Kind() == "iframe" {
 					m["parentFrameId"] = cmp.Or(w.Within(), parent)
-				} else {
-					m["parentFrameId"] = cmp.Or(w.FrameID(), t.around(w))
+				} else if frame := cmp.Or(w.FrameID(), w.Tab()); frame != "" {
+					m["parentFrameId"] = frame
 				}
 			}
 			return m
@@ -383,17 +383,6 @@ func (t *wholeTargets) parts(w *staff) {
 func (t *wholeTargets) left(i *content.Inspected) {
 	t.workers = slices.DeleteFunc(t.workers, func(w *staff) bool { return w.Inspected == i })
 	t.went(i.ID())
-}
-
-// around is the target that the worker w is of, or the worker that it is of, and so on.
-func (t *wholeTargets) around(w *staff) string {
-	id := w.Parent()
-	for _, o := range t.workers {
-		if o.ID() == id && o.Kind() != "iframe" && o.Parent() != "" {
-			return t.around(o)
-		}
-	}
-	return id
 }
 
 // freed forgets that the client owes a target something.

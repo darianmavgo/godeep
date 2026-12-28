@@ -388,6 +388,7 @@ type targets struct {
 	top   *targets      // of the tab's page; nil: this is it
 	all   *targets      // of the profile, which has these too; nil: there is none, or this is it
 	of    func() string // the id of the target that these belong to; nil: it has none
+	tab   func() string // of the tab that they are in; nil: there is none
 	sites struct {      // of the top one: whose service workers belong to the tab
 		mu      sync.Mutex
 		origins map[string]bool
@@ -750,6 +751,14 @@ func (t *Inspected) Parent() string {
 		return ""
 	}
 	return t.in.of()
+}
+
+// Tab is the id of the tab that t is in, empty if it is in none.
+func (t *Inspected) Tab() string {
+	if t.in.tab == nil {
+		return ""
+	}
+	return t.in.tab()
 }
 
 // WatchParts tells w of the frames that are targets and the dedicated workers of all pages and

@@ -463,6 +463,13 @@ func TestWholeParts(t *testing.T) {
 	}
 	in := a.field(a.ask("", "Target.attachToTarget", fmt.Sprintf(`{"targetId":%q,"flatten":true}`, frame.TargetID)), "sessionId")
 	a.until(in, `location.href == "`+other+`/two"`)
+	if tree := a.ask(in, "Page.getFrameTree", `{}`); !strings.Contains(tree, `"parentId":"`+tab+`"`) {
+		t.Errorf("%s isn't in %s", tree, tab)
+	}
+	a.ask(page, "Target.setAutoAttach", `{"autoAttach":true,"waitForDebuggerOnStart":false,"flatten":true}`)
+	if got := a.event("Target.attachedToTarget", outer.TargetID); !strings.Contains(got, `"parentFrameId":"`+tab+`"`) {
+		t.Errorf("%s isn't of %s", got, tab)
+	}
 	in = a.field(a.ask("", "Target.attachToTarget", fmt.Sprintf(`{"targetId":%q,"flatten":true}`, inner.TargetID)), "sessionId")
 	a.until(in, `location.pathname == "/inner.js"`)
 	a.value(page, `document.querySelector("iframe").remove(); w.terminate()`)

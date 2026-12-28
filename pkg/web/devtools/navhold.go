@@ -32,8 +32,9 @@ var ofPageToo = map[string]bool{
 const soonAsks = time.Second
 
 type leaving struct {
-	s    *Session
-	stop func()
+	worker bool // the page is that of a worker whose script hasn't come yet
+	s      *Session
+	stop   func()
 
 	mu    sync.Mutex
 	on    bool
@@ -51,6 +52,9 @@ func newLeaving(s *Session) *leaving {
 func (l *leaving) waitsFor(method string) bool {
 	if hurried[method] {
 		return false
+	}
+	if l.worker && method == "Network.loadNetworkResource" { // which asks with what the worker has
+		return true
 	}
 	domain, name, _ := strings.Cut(method, ".")
 	but, ok := ofPage[domain]

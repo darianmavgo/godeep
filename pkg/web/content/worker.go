@@ -222,6 +222,9 @@ func (p *Page) workerPage(w *worker) *Page {
 	if p.broadcast != nil {
 		sub.targets.all = &p.broadcast.parts
 	}
+	if p.targets != nil && !w.shared && w.sw == nil {
+		sub.targets.tab = p.targets.tab
+	}
 	sub.emu = emulated{Emulation: p.emu.Emulation, media: p.emu.media}
 	if strings.HasPrefix(w.url, "data:") {
 		sub.origin, sub.opaque = "", true
