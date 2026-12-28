@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1570 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1571 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1642,6 +1642,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Console: entries of WeakMap and WeakSet | 2026-12-27 13:38 | n/a |  | previews and [[Entries]] of a WeakMap and WeakSet list what is in them, found by a look at all that the scripts hold (about 8 ms on a small page), only when tools ask; TestWeakEntries. Not seen on the Mac yet |
 | Console: errors lead to their requests | 2026-12-27 18:41 | n/a |  | An error of fetch() says which request it came of (exceptionMetaData.requestId). The entry in the Issues panel is still to be linked. |
 | Console: errors of Promise.reject() with other values | 2026-12-27 19:19 | n/a |  | Line and call stack are known for values that are no errors; timeout 0 ends a script; console.memory is another object each time. Chromium's own inspector-protocol tests of it print the same; the long suites have not run yet; not looked at on Parallels or the Mac |
+| Console: errors of fetch() and their issues | 2026-12-28 00:07 |  |  | The error of a fetch() that nobody handles names its entry in Issues and, if nothing was sent, why; Chromium's test runtime-exception-thrown-cors-issue-summary prints the same |
 | Console: failed synchronous requests | 2026-12-27 13:10 | n/a |  | A synchronous XMLHttpRequest that fails is told with the line and the call stack that wait for it, as in Chromium 162 (same page compared in both); others only with their address |
 | Console: getEventListeners() | 2026-12-27 13:52 | n/a |  | The console's getEventListeners(node) was missing: the listeners of a node, window or other target by type, as real Chromium 162 answers on the same page; TestListenersOf. Listeners of attributes nobody needed yet come first. Not seen on the Mac yet |
 | Console: preview while typing (throwOnSideEffect) | 2026-12-27 22:18 | n/a |  | Host methods made by object literals, static methods and mixins count by their interface, and constructors of the host such as Worker as a change; Chromium's 29 side-effect and exception tests: 27 print the same |

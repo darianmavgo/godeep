@@ -3692,8 +3692,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if by != nil && len(a) > 14 && a[14] == "track" { // of a <track>, for its video
 			by, shown = p.startedBy(p.trackOf(u), false), "track"
 		}
+		issue, summary := "", "" // which the tools show with the error of a fetch() that nobody handles
 		if xhr := len(a) > 14 && a[14] == "xmlhttprequest"; !xhr && a[0] != "fetchNow" {
-			p.earlyIssue(u, fetchMode, redirect, initiatorOrigin)
+			issue, summary = p.earlyIssue(u, fetchMode, redirect, initiatorOrigin)
 		}
 		if a[0] == "fetchNow" {
 			return p.fetchNow(fetch.Request{
@@ -3828,10 +3829,22 @@ func (p *Page) hostCall(a []any) (any, error) {
 					by = "xmlhttprequest"
 				}
 				blocked = by
-				p.corsIssue(err, resolvedURL, initiatorOrigin)
+				if issue == "" {
+					issue = p.corsIssue(err, resolvedURL, initiatorOrigin)
+				}
 			}
-			if id := fetch.RequestOf(err); id != "" {
-				ans.about = map[string]any{"requestId": id}
+			request := fetch.RequestOf(err)
+			if summary != "" {
+				request = "" // Chromium sends none
+			}
+			for k, v := range map[string]string{"requestId": request, "issueId": issue, "issueSummary": summary} {
+				if v == "" || !failed {
+					continue
+				}
+				if ans.about == nil {
+					ans.about = map[string]any{}
+				}
+				ans.about[k] = v
 			}
 			ans.end(failed)
 		})
