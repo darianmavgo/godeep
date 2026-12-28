@@ -154,3 +154,10 @@ func (o *Overlay) Paint(dst *image.NRGBA, scale, zoom float64) {
 	d.stale = false
 	d.p.RenderOver(dst, scale)
 }
+
+// paintStill draws the overlay on a picture that a client has asked for, at scale pixels for
+// each of the page's. The window's own size stays.
+func (o *Overlay) paintStill(dst *image.NRGBA, scale float64) {
+	defer func(was float64) { o.scale = was }(o.scale)
+	o.Paint(dst, scale, 1)
+}
