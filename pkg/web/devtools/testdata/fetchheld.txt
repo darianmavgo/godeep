@@ -1,0 +1,15 @@
+Network.requestWillBeSent /elsewhere
+Fetch.requestPaused /elsewhere
+Network.responseReceived /elsewhere
+Network.requestWillBeSent /Aborted
+Fetch.requestPaused /Aborted
+Network.loadingFailed /Aborted net::ERR_ABORTED true 
+Network.requestWillBeSent /ConnectionFailed
+Fetch.requestPaused /ConnectionFailed
+Network.loadingFailed /ConnectionFailed net::ERR_CONNECTION_FAILED false 
+Network.requestWillBeSent /BlockedByClient
+Fetch.requestPaused /BlockedByClient
+Network.loadingFailed /BlockedByClient net::ERR_BLOCKED_BY_CLIENT.Inspector false inspector
+Fetch.requestPaused /worker.js
+Fetch.requestPaused /byworker
+the worker got hi

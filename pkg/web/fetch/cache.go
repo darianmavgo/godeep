@@ -106,7 +106,7 @@ func (f *Fetcher) doCached(ctx context.Context, r Request, method string, u *url
 
 	r.keep = c.maxEntry
 	fk, share := flightKey(r, u)
-	if !share || r.OnHead != nil || holderOf(ctx) != nil {
+	if !share || r.OnHead != nil || len(holdersOf(ctx, r.Dest)) > 0 {
 		return f.ask(ctx, c, key, old, r, method, u)
 	}
 	for {

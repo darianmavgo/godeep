@@ -29,6 +29,7 @@ type FormSubmission struct {
 	Method      string
 	ContentType string
 	Body        []byte
+	Mixed       []byte // see fetch.Request
 	Referrer    string
 	Origin      string
 	From        Referral
@@ -138,6 +139,7 @@ func (sub FormSubmission) Request() fetch.Request {
 		URL:             sub.URL,
 		Header:          hdr,
 		Body:            sub.Body,
+		Mixed:           sub.Mixed,
 		Referrer:        sub.Referrer,
 		InitiatorOrigin: origin,
 		Mode:            "navigate",

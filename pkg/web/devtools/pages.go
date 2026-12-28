@@ -138,7 +138,7 @@ func (p *pageMore) load(c *Call, frame, address string, done func(text string, p
 			return nil, nil
 		}
 	}
-	if err := page.LoadForTools(u, "force-cache", "include", give); err != nil {
+	if err := page.LoadForTools(u, "force-cache", "include", true, give); err != nil {
 		answer(nil, errors.New("Content unavailable. Resource was not cached"))
 	}
 	return nil, nil

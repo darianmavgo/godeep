@@ -164,6 +164,7 @@ func (p *Page) openSocket(id int, address string, protocols []string) {
 	if file, line, col, ok := p.Runtime.Where(); ok {
 		made.Script, made.Line, made.Col = file, line, col
 	}
+	made.By = p.initiatedBy(nil)
 	p.tellSocket(made)
 	opts.Asked = func(text string) { p.tellSocket(SocketEvent{Kind: "request", Socket: s.number, Text: text}) }
 	opts.Answered = func(status int, _ http.Header, text string) {

@@ -46,6 +46,7 @@ type scripts struct {
 	waits    []*wait // in the order they were asked for
 
 	early func()   // ends keep's
+	whole func()   // ends that whole call stacks are told
 	kept  sync.Map // of each *js.Runtime that isn't shown yet what ends its keeping
 }
 
@@ -94,10 +95,12 @@ func newRuntime(s *Session) Part {
 func (r *scripts) keep(yes bool) {
 	if r.early != nil {
 		r.early()
+		r.whole()
 		r.early = nil
 		r.kept.Clear()
 	}
 	if yes {
+		r.whole = r.s.target.Watch().Scripts()
 		none := func(*js.Message) {}
 		r.early = r.s.target.Watch().Begin(func(rt any) {
 			_, stop := rt.(*js.Runtime).Watch(&js.Watcher{Said: none, Revoked: none})
@@ -446,6 +449,9 @@ func (r *scripts) settle(c *Call, w *world, v value.Value, group string, as wrap
 	x := &wait{w, c.Later()}
 	r.waits = append(r.waits, x)
 	iso := w.in.Isolate
+	if v.IsObject() && (v.Kind() != value.KindObject || v.Obj().PromiseData() == nil) { // one of a frame's, or anything with a then
+		v = iso.NewResolvedPromise(v)
+	}
 	tell := func(result any, err error) (value.Value, error) {
 		r.waits = slices.DeleteFunc(r.waits, func(y *wait) bool { return x == y })
 		x.done(result, err)
