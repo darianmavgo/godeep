@@ -36,7 +36,7 @@ func (p *Page) readableCookies(at string) string {
 	if p.opaque || p.cookiesBlocked() || p.fetcher == nil || p.fetcher.Cookies == nil {
 		return "[]"
 	}
-	all := p.fetcher.Cookies.Readable(u, p.partition(u))
+	all := p.fetcher.Cookies.Readable(u, p.cookiesOf(u))
 	if len(all) == 0 {
 		return "[]"
 	}
@@ -69,7 +69,7 @@ func (p *Page) storeCookie(description string) any {
 	if !cookies.Trusted(u) {
 		return "insecure"
 	}
-	return p.fetcher.Cookies.Store(u, p.partition(u), c)
+	return p.fetcher.Cookies.Store(u, p.cookiesOf(u), c)
 }
 
 // watchCookies has the page's scripts told when a cookie of theirs changes.

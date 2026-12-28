@@ -68,7 +68,8 @@ func attachTo(t *testing.T, target string) *attached {
 			closed := make(chan struct{})
 			once := sync.Once{}
 			var w *Window
-			w = New(theme(), Options{Store: st, Profile: p, Go: start, Unseen: true,
+			at := NewUnshown(image.Point{}, 1)
+			w = New(theme(), Options{Store: st, Profile: p, Go: start, Unseen: true, Place: at.Place, Shape: at.Shape(), Fullscreen: at.Fullscreen(),
 				NewWindow: func(target string, incognito bool, made func(*Window)) {
 					p.in.mu.Lock()
 					p.users++
@@ -83,7 +84,7 @@ func attachTo(t *testing.T, target string) *attached {
 			if made != nil {
 				made(w)
 			}
-			w.Headless(ctx, image.Pt(800, 600), 1, closed)
+			w.Headless(ctx, at, closed)
 			w.Closed()
 		}()
 	}

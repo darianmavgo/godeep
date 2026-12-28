@@ -1038,32 +1038,38 @@ func (a *styles) inlineStyles(c *Call) (any, error) {
 	return out, nil
 }
 
+// computedValue is a property with its value. There are some 400 for each element.
+type computedValue struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
 // computedOf are the computed values of n or its pseudo-element.
-func computedOf(p *content.Page, n *dom.Node, part string) []obj {
+func computedOf(p *content.Page, n *dom.Node, part string) []computedValue {
 	value := func(name string) string { return p.ComputedStyle(n, name) }
 	if part != "" {
 		value = func(name string) string { return p.ComputedPart(n, part, name) }
 	}
-	out := []obj{}
+	out := make([]computedValue, 0, len(css.ComputedNames())+16)
 	for _, name := range css.ComputedNames() {
 		switch name { // shorthands that getComputedStyle has
 		case "-webkit-mask-box-image", "contain-intrinsic-size", "font-variant", "text-decoration":
 			continue
 		case "background-position":
-			out = append(out, obj{"name": name + "-x", "value": value(name + "-x")}, obj{"name": name + "-y", "value": value(name + "-y")})
+			out = append(out, computedValue{name + "-x", value(name + "-x")}, computedValue{name + "-y", value(name + "-y")})
 			continue
 		case "mask-position":
 			continue
 		}
-		out = append(out, obj{"name": name, "value": value(name)})
+		out = append(out, computedValue{name, value(name)})
 	}
 	// Chromium also lists what can't be computed.
 	for _, name := range strings.Fields("-webkit-perspective-origin-x -webkit-perspective-origin-y -webkit-transform-origin-x -webkit-transform-origin-y -webkit-transform-origin-z all page-margin-safety page-orientation size") {
-		out = append(out, obj{"name": name, "value": ""})
+		out = append(out, computedValue{name, ""})
 	}
-	out = append(out, obj{"name": "page", "value": cmp.Or(value("page"), "auto")})
+	out = append(out, computedValue{"page", cmp.Or(value("page"), "auto")})
 	for _, name := range strings.Fields(value("--*")) {
-		out = append(out, obj{"name": name, "value": value(name)})
+		out = append(out, computedValue{name, value(name)})
 	}
 	return out
 }

@@ -411,7 +411,7 @@ func newOwn(t *testing.T, address string) *own {
 func (o *own) settle(least time.Duration) {
 	for begun, turns := time.Now(), 1; ; time.Sleep(2 * time.Millisecond) {
 		o.b.tick()
-		if turns++; turns <= 5 || time.Since(begun) < least {
+		if turns++; turns <= 40 || time.Since(begun) < least { // few turns go in that time on a busy computer
 			continue
 		}
 		if o.b.page != nil && o.b.page.EnsureJS() == nil {

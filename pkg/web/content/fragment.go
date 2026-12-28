@@ -97,6 +97,7 @@ func (p *Page) goToFragment(frag string, link *dom.Node) (y float64, ok bool) {
 				p.steps = append(p.steps, HistoryStep{HistoryEntry: HistoryEntry{URL: p.URL}, Push: true, Y: p.scrollY})
 			}
 		}
+		p.tellWithin("fragment", "")
 	}
 	return p.ScrollForFragment(frag)
 }

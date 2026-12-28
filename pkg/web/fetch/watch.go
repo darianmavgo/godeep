@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -25,6 +26,7 @@ import (
 // and answered. The requests made with a context of WithWatch belong to it.
 type Watch struct {
 	Trace trace.Slot // the recording of the Performance panel
+	Of    string     // the id of the tab or worker, for who holds the requests of all
 
 	mu   sync.Mutex
 	next int
@@ -38,6 +40,7 @@ type Watch struct {
 	someWorkers atomic.Bool
 	ofWorker    atomic.Bool
 	scripted    atomic.Int32 // see Scripted
+	lax         atomic.Int32 // see Lax
 
 	networks atomic.Int32 // see Networks
 	styles   atomic.Int32 // see Styles
@@ -58,6 +61,9 @@ type Watch struct {
 	extra    atomic.Pointer[http.Header]
 	extras   []extraHeaders // what it is made of
 	direct   atomic.Bool
+	limits   map[any]bool   // see LimitCookies
+	limited  atomic.Bool    // any of limits is true
+	controls atomic.Bool    // limits has any
 	first    []*FirstScript // see First
 	begins   []*func(any)   // see Begin
 
@@ -90,6 +96,22 @@ func (w *Watch) First(f FirstScript) (stop func()) {
 func (w *Watch) Scripted() (stop func()) {
 	w.scripted.Add(1)
 	return sync.OnceFunc(func() { w.scripted.Add(-1) })
+}
+
+// Lax has the documents do without their Content-Security-Policy from now on, until stop is
+// called.
+func (w *Watch) Lax() (stop func()) {
+	w.lax.Add(1)
+	return sync.OnceFunc(func() { w.lax.Add(-1) })
+}
+
+// WithoutCSP reports whether the document loaded with ctx is to do without policies.
+func WithoutCSP(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	w, _ := ctx.Value(watchKey{}).(*Watch)
+	return w != nil && w.lax.Load() > 0
 }
 
 // WantsScripts reports whether somebody runs scripts in each document loaded with ctx.
@@ -183,8 +205,8 @@ func Tell(ctx context.Context, step any) {
 
 func (w *Watch) tell(step any) {
 	w.mu.Lock()
-	for _, fn := range w.to {
-		fn(step)
+	for _, id := range slices.Sorted(maps.Keys(w.to)) { // in the order that they came
+		w.to[id](step)
 	}
 	w.mu.Unlock()
 	if w.ofWorker.Load() {
@@ -259,6 +281,7 @@ type Sent struct {
 	Refused   string               // the rule of the page that keeps it from being made, as in RefusedError
 	Told      bool                 // it has been told of already, before a service worker left it to the network
 	Visit     string               // Request.Visit
+	Anew      bool                 // past what is kept, as a reload with shift
 	Client    *Client              // the page that asks; nil: the browser does
 	asked     Request
 }
@@ -280,8 +303,11 @@ func (t *watched) client(ctx context.Context) *Client {
 	if !known {
 		return nil
 	}
-	if asks == nil {
+	switch asks {
+	case nil:
 		return &Client{}
+	case Browser:
+		return &Client{Space: "loopback"}
 	}
 	c := &Client{Space: t.spaceOf(asks.Hostname()), Secure: Trustworthy(asks), Free: t.kind() == "document"}
 	if u, err := url.Parse(top); err == nil && top != "" && !Trustworthy(u) {
@@ -506,6 +532,14 @@ func WithFrame(ctx context.Context, id, page string) context.Context {
 	return context.WithValue(ctx, frameKey{}, frame{id: id, page: page})
 }
 
+type heldAsKey struct{}
+
+// WithHeldAs says that who holds the requests made with ctx finds them in id, not in the frame. It
+// is as in WithFrame.
+func WithHeldAs(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, heldAsKey{}, id)
+}
+
 type iconKey struct{}
 
 // WithIcon says that the requests made with ctx are for the icon of a page: Kind is
@@ -661,11 +695,55 @@ func (t *watched) asks(jar *cookies.CookieJar, r cookies.Asked) {
 	t.takes, t.elsewhere = takes, elsewhere
 }
 
+// Order is when a Watch is told of a request that a script makes: after the one before it.
+type Order struct {
+	before <-chan struct{}
+	told   chan struct{}
+	once   sync.Once
+}
+
+// Next is the turn after t, which may be nil.
+func (t *Order) Next() *Order {
+	next := &Order{told: make(chan struct{})}
+	if t != nil {
+		next.before = t.told
+	}
+	return next
+}
+
+// turnWait is how long a request waits at most until the one before it has been told.
+const turnWait = 20 * time.Millisecond
+
+func (t *Order) wait() {
+	if t == nil || t.before == nil {
+		return
+	}
+	select {
+	case <-t.before:
+	default:
+		late := time.NewTimer(turnWait)
+		defer late.Stop()
+		select {
+		case <-t.before:
+		case <-late.C:
+		}
+	}
+}
+
+// Over lets the next one be told.
+func (t *Order) Over() {
+	if t != nil {
+		t.once.Do(func() { close(t.told) })
+	}
+}
+
 // goes is told before a request goes out, with everything that it has.
 func (t *watched) goes(r *http.Request) {
 	if !t.on() {
 		return
 	}
+	t.r.Order.wait()
+	defer t.r.Order.Over()
 	at := clock.Now()
 	out := clock.Now()
 	t.times.starts(out)
@@ -719,12 +797,14 @@ func (t *watched) step(method, address string, h http.Header) *Sent {
 	if t.r.Mixed != nil {
 		body = t.r.Mixed
 	}
-	return &Sent{ID: t.id, Visit: t.r.Visit, Refused: t.refused, Document: t.document, Page: page, Apart: apart, Frame: t.frame, Sealed: t.sealed, Kind: t.kind(), Method: method, URL: address, Header: h, Body: body, Mixed: t.r.Mixed != nil,
+	return &Sent{ID: t.id, Visit: t.r.Visit, Anew: t.r.Cache == "reload", Refused: t.refused, Document: t.document, Page: page, Apart: apart, Frame: t.frame, Sealed: t.sealed, Kind: t.kind(), Method: method, URL: address, Header: h, Body: body, Mixed: t.r.Mixed != nil,
 		From: t.r.Referrer, Policy: t.r.Policy, By: t.r.By, Priority: t.r.Priority, At: clock.Now(), Gesture: t.kind() == "document" && !t.r.Unasked, asked: t.r}
 }
 
 // before is told that the other site is asked for permission to send r, with the header h.
 func (t *watched) before(r *http.Request, h http.Header) {
+	t.r.Order.wait()
+	defer t.r.Order.Over()
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.over || t.told {
@@ -972,6 +1052,9 @@ func (t *watched) heads(res *Response) {
 	if s := SchemeOf(res.URL); a.Protocol == "" && (s == "file" || s == "data") {
 		a.Protocol = s
 	}
+	if res.onFile != nil {
+		a.StatusText, a.Header, a.Encoded = "OK", res.onFile, -1
+	}
 	a.Space = res.local
 	t.head = true
 	t.tell(a)
@@ -1118,6 +1201,9 @@ func (t *watched) ends(res *Response, err error) {
 	}
 	if err == nil && res != nil {
 		e.WireBytes = res.WireBytes
+		if res.onFile != nil {
+			e.WireBytes = len(res.Body)
+		}
 		switch {
 		case t.size > 0:
 			e.Body, e.Whole = t.body, t.size <= watchKeeps

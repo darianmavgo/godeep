@@ -657,7 +657,8 @@ func (h *swHub) job(origin, scope string) func() {
 }
 
 // script gets the script of a service worker.
-func (h *swHub) script(p *Page, address, scope string, past bool) (*swVersion, error) {
+// The worker is seen if the developer tools have it already.
+func (h *swHub) script(p *Page, address, scope string, past bool, seen *Inspected) (*swVersion, error) {
 	if p.fetcher == nil {
 		return nil, &swError{"TypeError", "there is nothing at this address"}
 	}
@@ -668,12 +669,17 @@ func (h *swHub) script(p *Page, address, scope string, past bool) (*swVersion, e
 	if past {
 		fresh = "no-cache"
 	}
-	var script *fetch.WorkerScript // Chromium shows this request in the tools of the worker, not in those of the page
-	if h.targets.watched() {
+	// Chromium shows this request in the tools of the worker, not in those of the page.
+	var script *fetch.WorkerScript
+	var watch *fetch.Watch
+	id := ""
+	if seen != nil {
+		watch, id = &seen.watch, seen.id
+	} else if h.targets.watched() {
 		script = &fetch.WorkerScript{Apart: true}
 	}
-	ctx := fetch.WithDocument(fetch.WithFrame(fetch.WithWatch(p.withTop(p.ctxOrBG()), nil), "", p.Address()), "")
-	res, err := p.fetcher.Do(fetch.WithWorkerScript(ctx, script), fetch.Request{Method: http.MethodGet, URL: address, Dest: "serviceworker", Mode: "same-origin", Redirect: "error", InitiatorOrigin: p.initiator(),
+	ctx := fetch.WithDocument(fetch.WithFrame(fetch.WithWatch(p.withTop(p.ctxOrBG()), watch), "", p.Address()), "")
+	res, err := p.fetcher.Do(fetch.WithWorkerScript(ctx, script), fetch.Request{ID: id, Method: http.MethodGet, URL: address, Dest: "serviceworker", Mode: "same-origin", Redirect: "error", InitiatorOrigin: p.initiator(),
 		Header: http.Header{"Service-Worker": {"script"}, "Cache-Control": {fresh}, "Referer": {p.docSeen().referrerTo(address)}},
 		By:     &fetch.Initiator{Type: "other", URL: p.Address()}})
 	var bad *fetch.StatusError
@@ -699,7 +705,7 @@ func (h *swHub) script(p *Page, address, scope string, past bool) (*swVersion, e
 	if !strings.HasPrefix(s.EscapedPath(), most) {
 		return nil, &swError{"SecurityError", fmt.Sprintf("Failed to register a ServiceWorker for scope ('%s') with script ('%s'): The path of the provided scope ('%s') is not under the max scope allowed ('%s'). Adjust the scope, move the Service Worker script, or use the Service-Worker-Allowed HTTP header to allow the scope.", scope, address, s.EscapedPath(), most)}
 	}
-	return &swVersion{url: address, got: time.Now(), script: script, header: res.Header, source: strings.TrimPrefix(string(res.Body), "\uFEFF")}, nil
+	return &swVersion{url: address, got: time.Now(), script: script, seen: seen, header: res.Header, source: strings.TrimPrefix(string(res.Body), "\uFEFF")}, nil
 }
 
 // named is a step of a request that goes by that name instead of its own.
@@ -749,8 +755,10 @@ func (h *swHub) register(p *Page, address, scope, cache string, module bool, rep
 		reply(h.viewOf(reg), nil)
 		return
 	}
-	next, err := h.script(p, address, scope, false)
+	seen := h.comesEarly(p.ctxOrBG(), p, address)
+	next, err := h.script(p, address, scope, false, seen)
 	if err != nil {
+		seen.leaves(false)
 		reply(nil, err)
 		return
 	}
@@ -766,6 +774,7 @@ func (h *swHub) register(p *Page, address, scope, cache string, module bool, rep
 	}
 	h.mu.Unlock()
 	if same {
+		seen.leaves(false)
 		reply(h.viewOf(reg), nil)
 		return
 	}
@@ -790,7 +799,7 @@ func (h *swHub) renew(p *Page, reg *swReg, past, always bool, reply func(any, er
 		reply(nil, &swError{"TypeError", fmt.Sprintf("Failed to update a ServiceWorker for scope ('%s') with script ('Unknown'): No installed service worker", reg.scope)})
 		return
 	}
-	next, err := h.script(p, v.url, reg.scope, past)
+	next, err := h.script(p, v.url, reg.scope, past, nil)
 	if err != nil {
 		reply(nil, err)
 		return
@@ -864,6 +873,7 @@ func (h *swHub) install(p *Page, reg *swReg, v *swVersion, reply func(any, error
 	}
 	w := h.running(p, v)
 	if w == nil {
+		v.seen.leaves(false)
 		fail("The page is gone.")
 		return
 	}

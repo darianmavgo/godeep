@@ -293,6 +293,7 @@
     if (page || _int.__readyState !== "loading") return;
     const d = g.document;
     _int.__domReady();
+    __host("writtenStep", "DOMContentLoaded");
     if (opened.has(d)) return; // a script has begun again
     _int.__documentComplete();
     if (opened.has(d)) return;
@@ -311,7 +312,10 @@
   let firing = false;
   function loaded() {
     // The load event that has the page written anew is still on its way out.
-    if (_int.__loadFires || _int.__documentLoad()) return;
+    if (_int.__loadFires) return;
+    const framed = _int.__documentLoad();
+    __host("writtenStep", "load");
+    if (framed) return;
     const frame = _int.__frame; // a script may have a frameElement of its own
     if (!frame?.ownerDocument || firing) return; // the page around it may be gone
     firing = true;

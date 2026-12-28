@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"godeep/pkg/web/dom"
-	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/js"
 	"godeep/pkg/web/v8/value"
 )
@@ -160,7 +159,7 @@ func (p *Page) emptyFrame(n *dom.Node, name *frameName) bool {
 	}
 	opt := p.frameOptions(n, f, 300, 150)
 	opt.Settle, opt.blank = 0, true
-	sub, err := LoadHTMLWithOptions(fetch.WithFrame(p.withTop(p.ctxOrBG()), p.framed[n].id, aboutBlank), f.src.url, f.src.markup, opt)
+	sub, err := LoadHTMLWithOptions(p.asFrame(p.withTop(p.ctxOrBG()), p.framed[n].id, aboutBlank), f.src.url, f.src.markup, opt)
 	if err != nil || sub == nil {
 		return false
 	}

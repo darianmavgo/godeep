@@ -1,6 +1,8 @@
 package devtools
 
 import (
+	"cmp"
+	"image/color"
 	"maps"
 	"math"
 	"slices"
@@ -45,39 +47,40 @@ type emulation struct {
 func newEmulation(s *Session) Part {
 	e := &emulation{s: s}
 	s.device = e
-	none := func(*Call) (any, error) { return nil, nil }
 	return Part{
 		Commands: Commands{
-			"canEmulate":                     func(*Call) (any, error) { return map[string]bool{"result": true}, nil },
-			"setDeviceMetricsOverride":       e.metrics,
-			"clearDeviceMetricsOverride":     e.clearMetrics,
-			"setTouchEmulationEnabled":       e.touch,
-			"setEmitTouchEventsForMouse":     e.emit,
-			"setEmulatedMedia":               e.media,
-			"setUserAgentOverride":           e.userAgent,
-			"setNavigatorOverrides":          e.navigator,
-			"setHardwareConcurrencyOverride": e.cpus,
-			"setScriptExecutionDisabled":     e.scripts,
-			"setTimezoneOverride":            e.zone,
-			"setLocaleOverride":              e.locale,
-			"setCPUThrottlingRate":           e.slow,
-			"setGeolocationOverride":         e.place,
-			"clearGeolocationOverride":       e.noPlace,
-			"clearIdleOverride":              none,
-			"resetPageScaleFactor":           e.ownScale,
-			"setPageScaleFactor":             e.ownScale,
-			"setEmulatedVisionDeficiency":    e.vision,
-			"setEmulatedOSTextScale":         e.textScale,
-			"setSafeAreaInsetsOverride":      e.insets,
-			"setCPUPerformanceOverride":      e.tier,
-			"setAutoDarkModeOverride":        e.darken,
-			"setDataSaverOverride":           e.saver,
-			"setFocusEmulationEnabled":       e.flag("enabled", func(n *content.Emulation) *bool { return &n.Focus }),
-			"setScrollbarsHidden":            e.flag("hidden", func(n *content.Emulation) *bool { return &n.NoBars }),
-			"setDocumentCookieDisabled":      e.flag("disabled", func(n *content.Emulation) *bool { return &n.NoCookies }),
-			"setDisabledImageTypes":          e.images,
-			"setVirtualTimePolicy":           e.virtualTime,
-			"setAutomationOverride":          e.flag("enabled", func(n *content.Emulation) *bool { return &n.Driven }),
+			"canEmulate":                        func(*Call) (any, error) { return map[string]bool{"result": true}, nil },
+			"setDeviceMetricsOverride":          e.metrics,
+			"clearDeviceMetricsOverride":        e.clearMetrics,
+			"setTouchEmulationEnabled":          e.touch,
+			"setEmitTouchEventsForMouse":        e.emit,
+			"setEmulatedMedia":                  e.media,
+			"setUserAgentOverride":              e.userAgent,
+			"setNavigatorOverrides":             e.navigator,
+			"setHardwareConcurrencyOverride":    e.cpus,
+			"setScriptExecutionDisabled":        e.scripts,
+			"setTimezoneOverride":               e.zone,
+			"setLocaleOverride":                 e.locale,
+			"setCPUThrottlingRate":              e.slow,
+			"setGeolocationOverride":            e.place,
+			"clearGeolocationOverride":          e.noPlace,
+			"setIdleOverride":                   e.idle,
+			"clearIdleOverride":                 e.noIdle,
+			"setDefaultBackgroundColorOverride": e.backdrop,
+			"resetPageScaleFactor":              e.ownScale,
+			"setPageScaleFactor":                e.ownScale,
+			"setEmulatedVisionDeficiency":       e.vision,
+			"setEmulatedOSTextScale":            e.textScale,
+			"setSafeAreaInsetsOverride":         e.insets,
+			"setCPUPerformanceOverride":         e.tier,
+			"setAutoDarkModeOverride":           e.darken,
+			"setDataSaverOverride":              e.saver,
+			"setFocusEmulationEnabled":          e.flag("enabled", func(n *content.Emulation) *bool { return &n.Focus }),
+			"setScrollbarsHidden":               e.flag("hidden", func(n *content.Emulation) *bool { return &n.NoBars }),
+			"setDocumentCookieDisabled":         e.flag("disabled", func(n *content.Emulation) *bool { return &n.NoCookies }),
+			"setDisabledImageTypes":             e.images,
+			"setVirtualTimePolicy":              e.virtualTime,
+			"setAutomationOverride":             e.flag("enabled", func(n *content.Emulation) *bool { return &n.Driven }),
 		},
 		Page: func(p *content.Page) {
 			if e.on && p != nil {
@@ -92,6 +95,61 @@ func newEmulation(s *Session) Part {
 			}
 		},
 	}
+}
+
+// idle has IdleDetector find the person and the screen so.
+func (e *emulation) idle(c *Call) (any, error) {
+	var in struct {
+		Active   bool `json:"isUserActive"`
+		Unlocked bool `json:"isScreenUnlocked"`
+	}
+	if err := cmp.Or(need(c, "isUserActive"), need(c, "isScreenUnlocked"), c.Bind(&in)); err != nil {
+		return nil, err
+	}
+	e.now.Idle = []string{"idle", "locked"}
+	if in.Active {
+		e.now.Idle[0] = "active"
+	}
+	if in.Unlocked {
+		e.now.Idle[1] = "unlocked"
+	}
+	e.apply()
+	return nil, nil
+}
+
+func (e *emulation) noIdle(*Call) (any, error) {
+	if e.now.Idle != nil {
+		e.now.Idle = nil
+		e.apply()
+	}
+	return nil, nil
+}
+
+// backdrop is what pictures of the page have where it has no background.
+func (e *emulation) backdrop(c *Call) (any, error) {
+	var in struct {
+		Color *struct {
+			R, G, B int
+			A       *float64
+		}
+	}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	was := e.now.Backdrop
+	e.now.Backdrop = nil
+	if in.Color != nil {
+		part := func(v int) uint8 { return uint8(min(max(v, 0), 255)) }
+		a := 255
+		if in.Color.A != nil {
+			a = int(math.Round(255 * *in.Color.A))
+		}
+		e.now.Backdrop = &color.NRGBA{R: part(in.Color.R), G: part(in.Color.G), B: part(in.Color.B), A: part(a)}
+	}
+	if was != nil || in.Color != nil {
+		e.apply()
+	}
+	return nil, nil
 }
 
 // saver says whether the person wants pages to load little; without a value the browser does.

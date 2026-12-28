@@ -1,6 +1,7 @@
 package content
 
 import (
+	"context"
 	"errors"
 	"net/url"
 	"slices"
@@ -20,8 +21,11 @@ type styleCheck struct {
 }
 
 // documentPolicies are the policies that a document at u starts with. A
-// directive sandbox changes opt.
-func (opt *Options) documentPolicies(u *url.URL) fetch.CSPs {
+// directive sandbox changes opt. There are none if the developer tools say so.
+func (opt *Options) documentPolicies(ctx context.Context, u *url.URL) fetch.CSPs {
+	if fetch.WithoutCSP(ctx) {
+		return nil
+	}
 	policies := append(opt.policies[:len(opt.policies):len(opt.policies)], fetch.HeaderCSP(opt.Header, u)...)
 	if flags, ok := policies.Sandbox(); ok {
 		flags = strings.ToLower(flags)
@@ -44,12 +48,12 @@ func (p *Page) readPolicies(policies fetch.CSPs, u *url.URL) {
 	}
 	first := len(policies)
 	at := map[*dom.Node]int{}
-	self := p.siteURL(u)
+	self, none := p.siteURL(u), fetch.WithoutCSP(p.load)
 	var walk func(n *dom.Node, head bool)
 	walk = func(n *dom.Node, head bool) {
 		if n.Type == dom.TypeElement {
 			at[n] = len(policies)
-			if head && n.Tag == "meta" && strings.EqualFold(strings.TrimSpace(n.Get("http-equiv")), "Content-Security-Policy") {
+			if head && !none && n.Tag == "meta" && strings.EqualFold(strings.TrimSpace(n.Get("http-equiv")), "Content-Security-Policy") {
 				policies = append(policies, fetch.MetaCSP(n.Get("content"), self)...)
 			}
 		}
@@ -313,6 +317,9 @@ func (p *Page) fromModule(nonce string) fetchFrom {
 // page began to run. They count for what comes after it, so not for the nodes
 // before, nor for those that are there or were parsed already.
 func (p *Page) morePolicies(meta *dom.Node, before []*dom.Node) {
+	if fetch.WithoutCSP(p.load) {
+		return
+	}
 	u, _ := url.Parse(p.URL)
 	more := fetch.MetaCSP(meta.Get("content"), p.siteURL(u))
 	if len(more) == 0 {

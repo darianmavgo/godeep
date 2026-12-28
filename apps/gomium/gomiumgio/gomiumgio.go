@@ -54,6 +54,9 @@ type Options struct {
 	// CreateDownload begins to save a file with nearly that name, for one that
 	// comes in parts. nil: it is kept in memory until SaveDownload has it.
 	CreateDownload func(ctx context.Context, filename string) (DownloadFile, error)
+	// DownloadTo does so in a folder that a client of the developer tools has named. The
+	// file takes the place of one with that name.
+	DownloadTo func(ctx context.Context, folder, filename string) (DownloadFile, error)
 	// SaveAs has the person say where a file goes and under which name, beginning with
 	// path, which may be only a name. It is "" if they changed their mind. nil: the files
 	// go where SaveDownload has them. WriteFile, which belongs to it, writes a new file,
@@ -102,6 +105,8 @@ type Options struct {
 	// Place tells pages where the window is on which screen; it reports false if it
 	// can't. Any goroutine may ask. Nil: the screen is as large as the page.
 	Place func() (Place, bool)
+	// Shape is for clients from outside that move the window; nil: they can't.
+	Shape *Shape
 	// Frame makes the tab strip the window's title bar; nil when it has another.
 	Frame *Frame
 	// MediaLog is told the steps of the pages' playback: no names or addresses.
@@ -320,6 +325,7 @@ func newTab(win *Window, seat *content.Window) *Tab {
 		pages: make(chan loaded, 4),
 		turns: make(chan *turn, 4),
 	}
+	w.watch.Of = seat.ID()
 	w.renderer.Store(win.newRenderer())
 	w.opt.Go = w.starts(win.opt.Go)
 	w.bar.SingleLine, w.bar.Submit = true, true
@@ -498,10 +504,10 @@ func (w *Tab) navigate(target string, push bool) {
 			pushedHistory: push,
 			prevBar:       prevBar,
 			rawSize:       rawSize,
-			stopped:       page == nil && dl == nil && (load.Err() != nil || aborted(err)),
+			stopped:       page == nil && dl == nil && (load.Err() != nil || err == errStays || aborted(err)),
 			err:           err,
 		}
-		if page == nil && dl == nil {
+		if page == nil && dl == nil && !l.stopped {
 			l.webPage = w.errorPage(ctx, load, view, finalTarget, err, false)
 		}
 		select {

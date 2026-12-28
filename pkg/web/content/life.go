@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"godeep/board/clock"
 	"godeep/pkg/web/dom"
 )
 
@@ -46,6 +47,15 @@ func (p *Page) reached(name string, at time.Time) {
 	if in := p.shownBy; in.page != nil {
 		in.page.tellLife(in.at, name)
 	}
+}
+
+// restarts is told that a script has opened the document anew: it comes to all steps again,
+// after "init".
+func (p *Page) restarts() {
+	p.life.mu.Lock()
+	p.life.steps = nil
+	p.life.mu.Unlock()
+	p.reached("init", clock.Now())
 }
 
 // tellLife tells that the document that the iframe n shows has come to steps.

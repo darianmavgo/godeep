@@ -1526,10 +1526,11 @@
   let type, angle;
   _int.__emulating = () => { type = screenOrientation.type; angle = screenOrientation.angle; };
   _int.__emulated = (json) => {
-    const was = JSON.stringify(device?.place), folded = device?.posture;
+    const was = JSON.stringify(device?.place), folded = device?.posture, idle = String(device?.idle);
     setDevice(json ? JSON.parse(json) : null);
     if (device?.place && JSON.stringify(device.place) !== was) for (const [ok, err] of watches.values()) tellPlace(ok, err);
     _int.__sensors?.(device?.sensors, device?.tilts);
+    if (String(device?.idle) !== idle) _int.__task(_int.__tellIdle);
     if (device?.posture !== folded) _int.__task(() => _int.__dispatchTo(g.navigator.devicePosture, new Event("change")));
     if (type === screenOrientation.type && angle === screenOrientation.angle) return;
     if (device?.mobile) _int.__dispatchTo(g, new Event("orientationchange"));
@@ -5683,9 +5684,25 @@
   })) {
     if (!(k in g)) define(g, k, fn);
   }
+  // The person counts as active and the screen as unlocked, unless the developer tools say otherwise.
+  const idleNow = () => device?.idle ?? ["active", "unlocked"];
+  const idleDetectors = new Set();
+  _int.__tellIdle = () => { for (const tell of [...idleDetectors]) tell(); };
   class IdleDetector extends EventTarget {
     #user = null;
     #screen = null;
+    #tell = null;
+    #update() {
+      const [user, screen] = idleNow();
+      if (user === this.#user && screen === this.#screen) return;
+      this.#user = user;
+      this.#screen = screen;
+      _int.__dispatchTo(this, new Event("change"));
+    }
+    #stop() {
+      idleDetectors.delete(this.#tell);
+      this.#tell = this.#user = this.#screen = null;
+    }
     get userState() { return this.#user; }
     get screenState() { return this.#screen; }
     static requestPermission() {
@@ -5693,19 +5710,31 @@
       return askPermission("idle-detection");
     }
     start(options = {}) {
-      if (_int.__insecure || host("permissionState", "idle-detection") !== "granted") {
-        return Promise.reject(new DOMException("Idle detection permission denied", "NotAllowedError"));
-      }
-      const threshold = options && options.threshold !== undefined ? Number(options.threshold) : 60000;
-      if (!(threshold >= 60000)) {
-        return Promise.reject(new TypeError("Threshold must be at least 60000 milliseconds."));
-      }
-      if (options && options.signal && options.signal.aborted) {
-        return Promise.reject(options.signal.reason || new DOMException("The operation was aborted.", "AbortError"));
-      }
-      this.#user = "active";
-      this.#screen = "unlocked";
-      return Promise.resolve().then(() => { this.dispatchEvent(new Event("change")); });
+      const failed = "Failed to execute 'start' on 'IdleDetector': ";
+      if (this.#tell) return Promise.reject(new DOMException(failed + "Idle detector is already started.", "InvalidStateError"));
+      const threshold = options?.threshold !== undefined ? Number(options.threshold) : 60000;
+      if (!(threshold >= 60000)) return Promise.reject(new TypeError(failed + "Minimum threshold is 1 minute."));
+      const signal = options?.signal;
+      if (signal?.aborted) return Promise.reject(signal.reason);
+      const tell = this.#tell = () => this.#update();
+      return new Promise((resolve, reject) => {
+        signal?.addEventListener("abort", () => {
+          if (this.#tell !== tell) return;
+          reject(signal.reason);
+          this.#stop();
+        }, { once: true });
+        _int.__task(() => {
+          if (this.#tell !== tell) return;
+          if (_int.__insecure || host("permissionState", "idle-detection") !== "granted") {
+            reject(new DOMException("Idle detection permission denied", "NotAllowedError"));
+            this.#stop();
+            return;
+          }
+          resolve();
+          idleDetectors.add(tell);
+          tell();
+        });
+      });
     }
   }
   _int.__defineHandlers(IdleDetector.prototype, ["onchange"]);
