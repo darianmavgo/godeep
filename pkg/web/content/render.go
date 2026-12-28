@@ -1081,7 +1081,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		onBegins:            opt.Begins,
 		targets:             opt.targets,
 		inspected:           opt.inspected,
-		request:             opt.requested(),
+		request:             opt.requested(ctx, f, abs),
 		frameCount:          cmp.Or(opt.frameCount, new(atomic.Int32)),
 		opaque:              opt.Opaque,
 		secure:              secure,

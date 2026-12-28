@@ -793,6 +793,9 @@ func (t *watched) heads(res *Response) {
 	if a == nil || a.URL != res.URL && t.kept != "" {
 		a = &Answered{Timing: keptTiming(t.begun), TLS: res.TLS, ID: t.id, URL: res.URL, Status: res.StatusCode, StatusText: res.StatusText, Header: res.Header.Clone(), Protocol: res.Protocol, Kept: t.kept, At: clock.Now()}
 	}
+	if s := SchemeOf(res.URL); a.Protocol == "" && (s == "file" || s == "data") {
+		a.Protocol = s
+	}
 	a.Space = res.local
 	t.head = true
 	t.w.tell(a)
