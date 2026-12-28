@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"godeep/pkg/web/content"
+	"godeep/pkg/web/js"
+	"godeep/pkg/web/v8"
 	"godeep/pkg/web/v8/value"
 )
 
@@ -24,6 +26,7 @@ type heapProfiler struct {
 	ids  *value.HeapIDs // they go on from page to page
 	line *heapLine      // allocations on the timeline, while they are recorded
 	on   bool
+	made *v8.Allocations // while they are sampled
 }
 
 type heapLine struct {
@@ -39,7 +42,7 @@ func newHeapProfiler(s *Session) Part {
 	return Part{
 		Commands: Commands{
 			"enable":                   func(*Call) (any, error) { h.on = true; return nil, nil },
-			"disable":                  func(*Call) (any, error) { h.line, h.ids, h.on = nil, nil, false; return nil, nil },
+			"disable":                  func(*Call) (any, error) { h.line, h.ids, h.on = nil, nil, false; h.unsample(); return nil, nil },
 			"collectGarbage":           func(*Call) (any, error) { runtime.GC(); return nil, nil },
 			"takeHeapSnapshot":         h.take,
 			"startTrackingHeapObjects": h.track,
@@ -47,19 +50,23 @@ func newHeapProfiler(s *Session) Part {
 			"addInspectedHeapObject":   h.inspect,
 			"getObjectByHeapObjectId":  h.object,
 			"getHeapObjectId":          h.id,
-			"startSampling": func(*Call) (any, error) {
-				return nil, &Error{Code: serverError, Message: "Gomium can't sample allocations yet"}
-			},
-			"stopSampling": func(*Call) (any, error) {
-				return nil, &Error{Code: serverError, Message: "V8 sampling heap profiler was not started."}
+			"startSampling":            h.sample,
+			"getSamplingProfile":       h.sampled,
+			"stopSampling": func(c *Call) (any, error) {
+				p, err := h.sampled(c)
+				h.unsample()
+				return p, err
 			},
 		},
-		Page: func(*content.Page) {
+		Page: func(p *content.Page) {
+			if h.made != nil && p != nil {
+				js.Sampled(h.made, p.Runtime)
+			}
 			if h.on {
 				s.Event("HeapProfiler.resetProfiles", struct{}{})
 			}
 		},
-		Close: func() { h.line, h.ids = nil, nil },
+		Close: func() { h.line, h.ids = nil, nil; h.unsample() },
 	}
 }
 
