@@ -22,6 +22,7 @@ import (
 	"time"
 	"weak"
 
+	"godeep/board/clock"
 	"godeep/pkg/settings"
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
@@ -500,9 +501,9 @@ type Page struct {
 	emu                 emulated // see Emulate
 	shownAs             atomic.Pointer[shownAs]
 	noImages            atomic.Pointer[[]string] // Emulation.NoImages
-	tapping             bool            // see fingerUp
-	PointerType         string          // what scripts take the mouse for, if not for one
-	fingers             map[int]*finger // that are down, by their IDs
+	tapping             bool                     // see fingerUp
+	PointerType         string                   // what scripts take the mouse for, if not for one
+	fingers             map[int]*finger          // that are down, by their IDs
 	fingersIn           map[int]fingerIn
 	fling               *fling // of the last one
 	shownBy             shownBy
@@ -513,7 +514,7 @@ type Page struct {
 	ShownBy             float64 // the ShownScale(1) that the window's sizes are for: a pinch may have changed it since
 	pinch               pinch
 	Glass               *Glass // where the mouse is that a call is about, if the window says so
-	pinned              bool // what is fixed to the window has been moved by scrollX
+	pinned              bool   // what is fixed to the window has been moved by scrollX
 	scrollY             float64
 	skipExternalScripts bool
 	wallClock           bool
@@ -581,6 +582,7 @@ type Page struct {
 	boss                                  *Page               // that hears of what happens in it, for a worker
 	spec                                  *speculation        // nil without speculation rules
 	prefetched                            map[*dom.Node]bool  // links that prefetchAlone started
+	slows                                 *js.Slower          // see slower
 	atHead                                *dom.Node           // the links in the headers of the document
 	readied                               map[string]*readied // by address
 	aheadTurn                             *turn               // of the last link that prefetches
@@ -605,7 +607,9 @@ type Page struct {
 	Failure                               error // see Options.Failure
 	frameCount                            *atomic.Int32
 	life                                  life
-	trace                                 *trace.Page // what the Performance panel records; nil: nothing
+	trace                                 *trace.Page        // what the Performance panel records; nil: nothing
+	staleTold                             [2]*trace.Recorder // see traceStale
+	largestOf                             [2]int             // see traceLargest
 	drawn                                 framesDrawn
 	moments                               [2]time.Time // see Moments
 	largests                              int          // candidates that a recording was told of
@@ -923,7 +927,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	forbidden := jsRule == "denied" || jsRule == "" && opt.Fetcher != nil && opt.Fetcher.Mode().Get("site_permission.javascript") == "block"
 	opt.NoJS = opt.NoJS || forbidden
 	var a *arriving
-	parsed := time.Now()
+	parsed := clock.Now()
 	if opt.Incoming != nil {
 		a = &arriving{in: opt.Incoming, parse: dom.NewStream(!opt.NoJS), sheets: map[*dom.Node]*sheetFetch{}}
 		doc = a.firstPart()
@@ -1101,7 +1105,11 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	if out.joint.page == nil {
 		out.joint.page = out
 	}
-	out.traceStart(ctx, parsed)
+	at := dom.TextEnd(markup)
+	if a != nil {
+		at[0], at[1] = a.parse.Reached()
+	}
+	out.traceStart(ctx, parsed, at)
 	out.startsAs(opt.Emulation)
 	out.srcdoc, out.blank = opt.srcdoc, opt.blank
 	out.asks, out.noJS, out.scriptsForbidden = ask, opt.NoJS, forbidden
@@ -1247,6 +1255,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			} else if href != "" && (hasWord(rel, "preconnect") || hasWord(rel, "dns-prefetch")) {
 				if resolved, err := out.Resolve(href); err == nil {
 					preconnectHrefs = append(preconnectHrefs, resolved)
+					if r := out.trace.On(); r != nil && hasWord(rel, "preconnect") {
+						out.trace.Now(r, "LinkPreconnect", trace.Details, trace.Args{"data": trace.Args{"frame": out.trace.Frame(r), "node_id": out.nodeID(n), "url": resolved}})
+					}
 				}
 			}
 		case "img", "input":
@@ -1353,7 +1364,15 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			}
 			activePreloads = append(activePreloads, pl)
 		case "image":
-			if imgByKey[resolved] != nil {
+			if j := imgByKey[resolved]; j != nil {
+				from := out.from(pl.node)
+				if j.from.cors != from.cors || j.from.crossorigin != from.crossorigin { // the picture has no use for this one
+					activePreloads = append(activePreloads, pl)
+				} else if by := j.from.by; by != nil && !by.Preload {
+					first := *by // it was the link that asked first
+					first.Preload = true
+					j.from.by = &first
+				}
 				continue
 			}
 			j := &imageJob{ref: pl.href, from: out.from(pl.node), preload: true}

@@ -57,6 +57,7 @@
   const painted = ["paintTime", "presentationTime"], notShown = new Set(["element", "target", "node", "window"]);
   // navigationId is the number of the visit, which every entry has.
   const navigationId = 100 + Math.floor(Math.random() * 9901);
+  _int.__navigationId = () => navigationId;
   let rec = null; // of the Performance panel, see trace.go
   _int.__recorder?.((f) => { rec = f; });
   const recorded = (e) => {

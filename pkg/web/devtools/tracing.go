@@ -12,10 +12,12 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"godeep/board/clock"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/js"
@@ -30,13 +32,15 @@ import (
 func init() { Register("Tracing", newTracing) }
 
 type tracing struct {
-	s     *Session
-	rec   *recording.Recorder
-	gcs   *collections
-	quiet func()        // ends the listening to the network
-	ended chan struct{} // closed at the end of the recording
-	sent  map[string]*fetch.Sent
-	how   string // the compression of the stream that the recording is to be; "": events
+	s      *Session
+	rec    *recording.Recorder
+	gcs    *collections
+	quiet  func()                     // ends the listening to the network
+	leaves func() func(time.Duration) // ends the recording of workers
+	wait   func(time.Duration)        // waits for what they still have of it
+	ended  chan struct{}              // closed at the end of the recording
+	sent   map[string]*fetch.Sent
+	how    string // the compression of the stream that the recording is to be; "": events
 
 	mu    sync.Mutex // for what follows: a page begins before it is shown
 	parts []*tracedScripts
@@ -110,7 +114,7 @@ func (t *tracing) start(c *Call) (any, error) {
 	case in.Mode == "ReturnAsStream" && in.Format == "proto":
 		return nil, &Error{Code: serverError, Message: "Gomium gives a recording only as JSON"}
 	}
-	t.how = ""
+	t.how, t.every = "", time.Millisecond
 	if in.Mode == "ReturnAsStream" {
 		t.how = cmp.Or(in.Compression, "none")
 	}
@@ -131,7 +135,7 @@ func (t *tracing) start(c *Call) (any, error) {
 	if p := t.s.page; p != nil && p.Process() != 0 {
 		frames = append(frames, p.TraceFrame(r))
 	}
-	r.Add(recording.Event{Name: "TracingStartedInBrowser", Cat: recording.Details, Ph: "I", At: time.Now(), Process: recording.Browser, Thread: recording.Main,
+	r.Add(recording.Event{Name: "TracingStartedInBrowser", Cat: recording.Details, Ph: "I", At: clock.Now(), Process: recording.Browser, Thread: recording.Main,
 		Args: recording.Args{"data": recording.Args{"frameTreeNodeId": 1, "frames": frames, "persistentIds": true}}})
 	watch := t.s.target.Watch()
 	watch.Trace.Set(r)
@@ -144,6 +148,7 @@ func (t *tracing) start(c *Call) (any, error) {
 		t.deaf = watch.Begin(func(rt any) { t.follow(rt.(*js.Runtime)) })
 	}
 	t.page(t.s.page)
+	t.leaves = watch.Trace.Follow(t.worker(r, t.every))
 	t.quiet = watch.Listen(func(step any) { t.network(r, step) })
 	if in.Interval > 0 {
 		t.report(r, t.ended, time.Duration(max(in.Interval, 100)*float64(time.Millisecond)))
@@ -207,6 +212,7 @@ func (t *tracing) stop() {
 	}
 	close(t.ended)
 	t.forget()
+	t.wait = t.leaves()
 	t.s.target.Watch().Trace.Set(nil)
 	if t.s.page != nil {
 		t.s.page.Record(false)
@@ -254,27 +260,57 @@ func (t *tracing) profiled(r *recording.Recorder) {
 		if one.process == 0 {
 			continue
 		}
-		tree, seen := one.p.Tree()
-		nodes := []any{}
-		for i := range tree {
-			n := &tree[i]
-			kind := "other"
-			if n.Script != nil {
-				kind = "JS"
-			}
-			m := map[string]any{"id": i + 1, "callFrame": tracedFrame{frameOf(n, one.rt), kind}}
-			if n.Parent != 0 {
-				m["parent"] = n.Parent
-			}
-			nodes = append(nodes, m)
+		addProfile(r, one.p, one.rt, fmt.Sprintf("0x%x", i+1), one.process, recording.Main)
+	}
+}
+
+// addProfile adds the profile p of the scripts of rt to r.
+func addProfile(r *recording.Recorder, p *v8.Profile, rt *js.Runtime, id string, process, thread int) {
+	tree, seen := p.Tree()
+	nodes := []any{}
+	for i := range tree {
+		n := &tree[i]
+		kind := "other"
+		if n.Script != nil {
+			kind = "JS"
 		}
-		samples, deltas := sampleTimes(seen)
-		id := fmt.Sprintf("0x%x", i+1)
-		add := func(name string, at time.Time, data recording.Args) {
-			r.Add(recording.Event{Name: name, Cat: profilerCategory, Ph: "P", At: at, ID: id, Process: one.process, Thread: recording.Main, Args: recording.Args{"data": data}})
+		m := map[string]any{"id": i + 1, "callFrame": tracedFrame{frameOf(n, rt), kind}}
+		if n.Parent != 0 {
+			m["parent"] = n.Parent
 		}
-		add("Profile", one.p.Begun(), recording.Args{"startTime": recording.Micros(one.p.Begun()), "source": "Internal"})
-		add("ProfileChunk", time.Now(), recording.Args{"source": "Internal", "cpuProfile": map[string]any{"nodes": nodes, "samples": samples}, "timeDeltas": deltas})
+		nodes = append(nodes, m)
+	}
+	samples, deltas := sampleTimes(seen)
+	add := func(name string, at time.Time, data recording.Args) {
+		r.Add(recording.Event{Name: name, Cat: profilerCategory, Ph: "P", At: at, ID: id, Process: process, Thread: thread, Args: recording.Args{"data": data}})
+	}
+	add("Profile", p.Begun(), recording.Args{"startTime": recording.Micros(p.Begun()), "source": "Internal"})
+	add("ProfileChunk", clock.Now(), recording.Args{"source": "Internal", "cpuProfile": map[string]any{"nodes": nodes, "samples": samples}, "timeDeltas": deltas})
+}
+
+// slowWorker is how long the end of a recording waits for the workers' part of it.
+const slowWorker = 2 * time.Second
+
+// worker records the workers of the page in r, each on its own goroutine.
+func (t *tracing) worker(r *recording.Recorder, every time.Duration) recording.Follower {
+	return func(w *recording.Thread) func() {
+		rt := w.Runtime.(*js.Runtime)
+		rt.Record(true)
+		w.Page.Now(r, "TracingSessionIdForWorker", recording.Details, recording.Args{"data": recording.Args{
+			"url": w.URL, "workerId": w.ID, "workerThreadId": w.Page.Thread, "frame": w.Page.Around().Frame(r)}})
+		if !r.Wants(profilerCategory) {
+			return func() { rt.Record(false) }
+		}
+		sampler := js.NewSampler()
+		sampler.Every(every)
+		sampler.On(rt)
+		p := sampler.Start()
+		return func() {
+			sampler.Stop(p)
+			sampler.On(nil)
+			addProfile(r, p, rt, fmt.Sprintf("0x%x", w.Page.Thread), w.Page.Process, w.Page.Thread)
+			rt.Record(false)
+		}
 	}
 }
 
@@ -293,7 +329,7 @@ func (t *tracing) sync(c *Call) (any, error) {
 	if t.rec == nil {
 		return nil, &Error{Code: serverError, Message: "Tracing is not started"}
 	}
-	t.rec.Add(recording.Event{Name: "clock_sync", Cat: "__metadata", Ph: "c", At: time.Now(), Process: recording.Browser, Thread: recording.Main, Args: recording.Args{"sync_id": in.ID}})
+	t.rec.Add(recording.Event{Name: "clock_sync", Cat: "__metadata", Ph: "c", At: clock.Now(), Process: recording.Browser, Thread: recording.Main, Args: recording.Args{"sync_id": in.ID}})
 	return nil, nil
 }
 
@@ -310,10 +346,12 @@ func (t *tracing) end(c *Call) (any, error) {
 	}
 	answer := c.Later()
 	answer(nil, nil)
-	_, full := r.Len()
-	l := r.Take()
+	wait := t.wait
 	// The page goes on meanwhile: pictures and long lists take time.
 	time.AfterFunc(0, func() {
+		wait(slowWorker)
+		_, full := r.Len()
+		l := r.Take()
 		done := map[string]any{"dataLossOccurred": full}
 		t.s.guard("Tracing", func() {
 			if how == "" {
@@ -410,13 +448,21 @@ func events(l []recording.Event, give func(json.RawMessage)) {
 	}
 	name("process_name", recording.Browser, 0, "Browser")
 	name("thread_name", recording.Browser, recording.Main, "CrBrowserMain")
-	known := map[int]bool{recording.Browser: true}
+	known, others := map[int]bool{recording.Browser: true}, map[[2]int]bool{}
 	for i := range l {
 		if n := l[i].Process; !known[n] {
 			known[n] = true
 			name("process_name", n, 0, "Renderer")
 			name("thread_name", n, recording.Main, "CrRendererMain")
 			name("thread_name", n, recording.Compositor, "Compositor")
+		}
+		if t := [2]int{l[i].Process, l[i].Thread}; t[1] >= recording.Rasterizer && !others[t] {
+			others[t] = true
+			is := "DedicatedWorker thread"
+			if t[1] < recording.FirstWorker {
+				is = "CompositorTileWorker" + strconv.Itoa(t[1]-recording.Rasterizer+1)
+			}
+			name("thread_name", t[0], t[1], is)
 		}
 	}
 	for i := range l {
@@ -472,7 +518,10 @@ func eventJSON(e *recording.Event) map[string]any {
 		m["s"] = "t"
 	}
 	if e.ID != "" {
-		m["id"] = e.ID
+		if m["id"] = e.ID; e.Name != "EventTiming" && (e.Ph == "b" || e.Ph == "n" || e.Ph == "e") { // a track of the process
+			delete(m, "id")
+			m["id2"] = map[string]any{"local": e.ID}
+		}
 	}
 	return m
 }
@@ -521,11 +570,14 @@ func (t *tracing) network(r *recording.Recorder, step any) {
 			kind = "Other" // as in Chromium, unlike Network
 		}
 		data := recording.Args{"requestId": s.ID, "frame": r.Frame, "url": s.URL, "requestMethod": s.Method, "priority": priority(s), "resourceType": kind,
-			"fetchPriorityHint": "auto", "isLinkPreload": false, "renderBlocking": blocking(s.Kind)}
+			"fetchPriorityHint": "auto"}
+		if r.Wants(recording.Stacks) {
+			data["sampleTraceId"] = recording.Sample()
+		}
 		if s.Kind == "document" {
 			add("ResourceWillSendRequest", s.At, recording.Args{"requestId": s.ID})
 		} else {
-			data["initiator"] = askedFor(s)
+			data["initiator"], data["isLinkPreload"], data["renderBlocking"] = askedFor(s), s.By != nil && s.By.Preload, blocking(s)
 		}
 		add("ResourceSendRequest", s.At, data)
 	case *fetch.Answered:
@@ -559,12 +611,21 @@ func (t *tracing) network(r *recording.Recorder, step any) {
 	}
 }
 
-func blocking(kind string) string {
-	switch kind {
-	case "style":
+// blocking is GetRenderBlockingStringFromBehavior.
+func blocking(s *fetch.Sent) string {
+	how := ""
+	if s.By != nil {
+		how = s.By.Blocks
+	}
+	switch how {
+	case "Blocking":
 		return "blocking"
-	case "script":
+	case "NonBlockingDynamic":
+		return "dynamically_injected_non_blocking"
+	case "InBodyParserBlocking":
 		return "in_body_parser_blocking"
+	case "PotentiallyBlocking":
+		return "potentially_blocking"
 	}
 	return "non_blocking"
 }

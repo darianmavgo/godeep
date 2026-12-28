@@ -19,6 +19,7 @@ import (
 
 // download is one that has ended, for the page's Resource Timing.
 type download struct {
+	request    string // see fetch.Response
 	url        string
 	begun, end time.Time
 	facts      map[string]any
@@ -27,8 +28,10 @@ type download struct {
 
 // toldOf is what is kept of a download that the scripts were told of.
 type toldOf struct {
-	open bool // its times may be told
-	size int  // in bytes, as sent
+	open       bool   // its times may be told
+	size       int    // in bytes, as sent
+	request    string // see fetch.Response
+	begun, end time.Time
 }
 
 // timed notes a download for the page's scripts. by is what asked for it, res
@@ -39,6 +42,7 @@ func (p *Page) timed(address, by string, begun time.Time, res *fetch.Response, s
 	}
 	d := download{url: address, begun: begun, end: time.Now(), facts: map[string]any{"by": by}}
 	if res != nil {
+		d.request = res.Request
 		d.facts = p.timingOf(address, res)
 		d.facts["by"] = by
 		d.steps = s.of(d.facts["redirected"] == true)
@@ -142,7 +146,10 @@ func (p *Page) tellDownloads() {
 			p.told = map[string]toldOf{}
 		}
 		size, _ := d.facts["wire"].(int)
-		p.told[d.url] = toldOf{d.facts["open"] == true, size}
+		if was := p.told[d.url]; d.facts["by"] == "link" && was.request != "" {
+			d.request, d.begun, d.end = was.request, was.begun, was.end // a preload that what is shown had no use for
+		}
+		p.told[d.url] = toldOf{d.facts["open"] == true, size, d.request, d.begun, d.end}
 		d.facts["start"], d.facts["end"] = at(d.begun), at(d.end)
 		d.steps.tell(d.facts, at)
 		_, _ = p.Runtime.Call("__resource", d.url, jsonOf(d.facts))
@@ -246,10 +253,12 @@ type seen struct {
 	stale    bool        // something was painted since the last look
 	next     time.Time   // when to look again
 	painted  bool
-	content  bool // there was a contentful paint
-	closed   bool // the page was used: nothing is the largest any more
+	first    time.Time // when a page that had no scripts then was painted
+	content  bool      // there was a contentful paint
+	closed   bool      // the page was used: nothing is the largest any more
 	largest  float64
-	marked   bool // elements with elementtiming may be there
+	of       [2]float64 // the largest text and the largest picture, for recordings
+	marked   bool       // elements with elementtiming may be there
 	elements byNode[string]
 }
 
@@ -280,7 +289,9 @@ func (p *Page) tellPainted() {
 		now, tell = p.pageTime(), p.Runtime.Call
 	}
 	if (v.any || len(v.parts) > 0) && !s.painted {
-		s.painted = true
+		if s.painted = true; p.Runtime == nil {
+			s.first = time.Now()
+		}
 		p.tracePainted("firstPaint", nil)
 		_, _ = tell("__timePaint", "first-paint", now)
 	}
@@ -301,17 +312,52 @@ func (p *Page) tellPainted() {
 			p.tellElement(q, now)
 		}
 	}
+	if p.trace.On() != nil {
+		p.traceLargest(v.parts)
+	}
 	if best != nil && best.n != nil {
 		s.largest = best.area
 		p.tracePainted("largestContentfulPaint::Candidate", best)
 		if p.Runtime != nil {
-			id := p.JSDOM.ID(best.n)
-			if best.inner != "" || strings.HasPrefix(best.n.Tag, "::") {
-				id = 0
-			}
-			_, _ = p.Runtime.Call("__timeLargest", id, best.url, best.open, now, best.area)
+			p.tellLargest(best, now)
 		}
 	}
+}
+
+// tellMissed tells the first scripts of a page that had none how it was painted: those of
+// the developer tools can come long after that.
+func (p *Page) tellMissed() {
+	if p.seen.first.IsZero() || p.lastBox == nil {
+		return
+	}
+	at := max(p.pageTime()-float64(time.Since(p.seen.first))/1e6, 0)
+	p.seen.first = time.Time{}
+	v := view{p: p}
+	v.w, v.h, _, _ = p.Viewport()
+	v.walk(p.lastBox, nil)
+	if v.any || len(v.parts) > 0 {
+		_, _ = p.Runtime.Call("__timePaint", "first-paint", at)
+	}
+	var best *part
+	for i := range v.parts {
+		if q := &v.parts[i]; !q.plain && (best == nil || q.area > best.area) && !(q.picture && q.area >= v.w*v.h) {
+			best = q
+		}
+	}
+	if len(v.parts) > 0 {
+		_, _ = p.Runtime.Call("__timePaint", "first-contentful-paint", at)
+	}
+	if best != nil && best.n != nil {
+		p.tellLargest(best, at)
+	}
+}
+
+func (p *Page) tellLargest(q *part, at float64) {
+	id := p.JSDOM.ID(q.n)
+	if q.inner != "" || strings.HasPrefix(q.n.Tag, "::") {
+		id = 0
+	}
+	_, _ = p.Runtime.Call("__timeLargest", id, q.url, q.open, at, q.area)
 }
 
 func (p *Page) tellElement(q *part, now float64) {
@@ -341,6 +387,7 @@ type part struct {
 	area       float64
 	natural    [2]int
 	plain      bool // a picture that says too little to be the largest
+	css        bool // a picture of its style
 }
 
 // view collects them.
@@ -349,6 +396,8 @@ type view struct {
 	w, h  float64
 	any   bool // something else is painted
 	parts []part
+
+	beyond float64 // with it parts are whole, and so far outside the window too
 }
 
 // leastEntropy is how many bits a point of the largest picture has at least
@@ -357,6 +406,12 @@ const leastEntropy = 0.05
 
 func (v *view) add(q part) {
 	whole := q.w * q.h
+	if far := v.beyond; far > 0 {
+		if q.w > 0 && q.h > 0 && q.x < v.w+far && q.x+q.w > -far && q.y < v.h+far && q.y+q.h > -far {
+			v.parts = append(v.parts, q)
+		}
+		return
+	}
 	x0, y0, x1, y1 := max(q.x, 0), max(q.y, 0), min(q.x+q.w, v.w), min(q.y+q.h, v.h)
 	if x1 <= x0 || y1 <= y0 {
 		return
@@ -412,7 +467,7 @@ func (v *view) pictures(st *css.Style, n *dom.Node) {
 					at = abs
 				}
 				b := l.Img.Bounds()
-				v.add(part{n: n, picture: true, url: at, x: x, y: y, w: w, h: h, natural: [2]int{b.Dx(), b.Dy()}})
+				v.add(part{n: n, picture: true, css: true, url: at, x: x, y: y, w: w, h: h, natural: [2]int{b.Dx(), b.Dy()}})
 			}
 		}
 	}

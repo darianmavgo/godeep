@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"godeep/board/clock"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/js"
@@ -82,13 +83,15 @@ func (p *Page) lookAhead() {
 	if a == nil || a.ended {
 		return
 	}
-	r, start := p.trace.On(), time.Now()
+	r, start := p.trace.On(), clock.Now()
+	line, column := a.parse.Reached()
 	text, last := a.in.take()
 	pieces, err := a.parse.Write(text, last)
 	p.end.add(text)
 	a.ended = last || err != nil
 	if len(pieces) > 0 {
-		p.traceParsed(r, start)
+		l, c := a.parse.Reached()
+		p.traceParsed(r, start, [2]int{line, column}, [2]int{l, c})
 	}
 	for _, pc := range pieces {
 		a.queue = append(a.queue, pc)
