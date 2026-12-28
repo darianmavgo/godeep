@@ -471,6 +471,7 @@ type watched struct {
 	frame     string
 	r         Request
 	spaceOf   func(host string) string
+	referer   *string // what AddHeaders has instead of the page's, as it was given
 	times     timed
 	begun     time.Time
 	jar       *cookies.CookieJar // nil if no cookies go with it, nor are kept
@@ -629,6 +630,12 @@ func (t *watched) step(method, address string, h http.Header) *Sent {
 	if t.top != nil && inFrame(t.r.Dest) {
 		u, err := url.Parse(address)
 		apart = err != nil || !SameSite(t.top, u)
+	}
+	if t.referer != nil { // the page takes it for its own, whatever the server gets
+		if h = h.Clone(); h == nil {
+			h = http.Header{}
+		}
+		h.Set("Referer", *t.referer)
 	}
 	body := t.r.Body
 	if t.r.Mixed != nil {
@@ -1189,6 +1196,9 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 	r.Allow = t.passes(r.Allow)
 	t.spaceOf = f.hosts.spaceOf
 	r.Header = WithAddedHeaders(ctx, r.Dest, r.Header)
+	if by := addedHeaders(ctx, r.Dest)["Referer"]; by != nil && !navigates(r.Dest) {
+		t.referer = &by[0]
+	}
 	if t.w.past.Load() > 0 && !strings.EqualFold(r.Cache, "only-if-cached") { // InspectorNetworkAgent::PrepareRequest
 		r.Cache = "reload"
 	}

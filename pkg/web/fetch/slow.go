@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -656,34 +657,84 @@ func (w *Watch) AddHeaders(h http.Header) {
 	w.extra.Store(&h)
 }
 
-// addedHeader is what AddHeaders gave under name for the tab of ctx.
-func addedHeader(ctx context.Context, name string) string {
-	if w, _ := ctx.Value(watchKey{}).(*Watch); w != nil {
-		if h := w.extra.Load(); h != nil {
-			return h.Get(name)
+// addedReferer is what goes to the server if a request says the Referer has and that is
+// what AddHeaders gave: an address without a name, a password and a fragment, and "" for
+// what is none (URLRequestHttpJob::Start). ok is false if it isn't from there.
+func addedReferer(ctx context.Context, has string) (goes string, ok bool) {
+	w, _ := ctx.Value(watchKey{}).(*Watch)
+	if w == nil {
+		return "", false
+	}
+	h := w.extra.Load()
+	if h == nil {
+		return "", false
+	}
+	extra := h.Get("Referer")
+	u := refererURL(extra)
+	if extra == "" || has != extra && (u == nil || has != u.String()) {
+		return "", false
+	}
+	if u == nil {
+		return "", true
+	}
+	u.User, u.Fragment, u.RawFragment = nil, "", ""
+	return u.String(), true
+}
+
+// refererURL is s as a URL writes it, nil if it is no whole address.
+func refererURL(s string) *url.URL {
+	u, err := url.Parse(strings.TrimSpace(s))
+	if err != nil || u.Scheme == "" {
+		return nil
+	}
+	if u.Scheme == "http" || u.Scheme == "https" {
+		if u.Hostname() == "" {
+			return nil
+		}
+		if u.Host = strings.ToLower(u.Host); u.Port() == map[string]string{"http": "80", "https": "443"}[u.Scheme] {
+			u.Host = strings.TrimSuffix(u.Host, ":"+u.Port())
+		}
+		if u.Path == "" {
+			u.Path = "/"
 		}
 	}
-	return ""
+	return u
 }
+
+// addedHeaders is what AddHeaders has for a request with ctx for dest.
+func addedHeaders(ctx context.Context, dest string) http.Header {
+	w, _ := ctx.Value(watchKey{}).(*Watch)
+	if w == nil {
+		return nil
+	}
+	if a := askerOf(ctx); a != nil && a.worker && dest != "worker" && dest != "sharedworker" {
+		return nil
+	}
+	if extra := w.extra.Load(); extra != nil {
+		return *extra
+	}
+	return nil
+}
+
+func navigates(dest string) bool { return dest == "document" || dest == "iframe" }
 
 // WithAddedHeaders is h with those of AddHeaders for a request with ctx for dest: h
 // itself if there are none.
 func WithAddedHeaders(ctx context.Context, dest string, h http.Header) http.Header {
-	w, _ := ctx.Value(watchKey{}).(*Watch)
-	if w == nil {
-		return h
-	}
-	if a := askerOf(ctx); a != nil && a.worker && dest != "worker" && dest != "sharedworker" {
-		return h
-	}
-	extra := w.extra.Load()
+	extra := addedHeaders(ctx, dest)
 	if extra == nil {
 		return h
 	}
 	if h = h.Clone(); h == nil {
 		h = http.Header{}
 	}
-	for k, v := range *extra {
+	for k, v := range extra {
+		if k == "Referer" && navigates(dest) { // NavigationRequest::OnStartChecksComplete
+			if u := refererURL(strings.Join(v, "")); u != nil {
+				h[k] = []string{u.String()}
+			}
+			continue
+		}
 		h[k] = v
 	}
 	return h
