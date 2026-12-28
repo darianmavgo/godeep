@@ -24,15 +24,17 @@ func timing(t *fetch.Timing, response map[string]any) {
 		}
 		return -1.001
 	}
-	response["timing"] = map[string]any{
-		"requestTime": Timestamp(t.Start), "proxyStart": -1, "proxyEnd": -1,
-		"dnsStart": since(t.DNS), "dnsEnd": since(t.DNSEnd), "connectStart": since(t.Dial), "connectEnd": since(t.Dialed),
-		"sslStart": since(t.TLS), "sslEnd": since(t.TLSEnd),
-		"workerStart": since(t.Worker.Start), "workerReady": since(t.Worker.Ready), "workerFetchStart": since(t.Worker.Asked), "workerRespondWithSettled": since(t.Worker.Settled),
-		"sendStart": since(t.Send), "sendEnd": since(t.Sent), "pushStart": 0, "pushEnd": 0,
-		"receiveHeadersStart": since(t.Head), "receiveHeadersEnd": since(t.HeadEnd),
+	if !t.Start.IsZero() {
+		response["timing"] = map[string]any{
+			"requestTime": Timestamp(t.Start), "proxyStart": -1, "proxyEnd": -1,
+			"dnsStart": since(t.DNS), "dnsEnd": since(t.DNSEnd), "connectStart": since(t.Dial), "connectEnd": since(t.Dialed),
+			"sslStart": since(t.TLS), "sslEnd": since(t.TLSEnd),
+			"workerStart": since(t.Worker.Start), "workerReady": since(t.Worker.Ready), "workerFetchStart": since(t.Worker.Asked), "workerRespondWithSettled": since(t.Worker.Settled),
+			"sendStart": since(t.Send), "sendEnd": since(t.Sent), "pushStart": 0, "pushEnd": 0,
+			"receiveHeadersStart": since(t.Head), "receiveHeadersEnd": since(t.HeadEnd),
+		}
+		response["connectionReused"], response["connectionId"] = t.Reused, t.Connection
 	}
-	response["connectionReused"], response["connectionId"] = t.Reused, t.Connection
 	if host, port, err := net.SplitHostPort(t.Remote); err == nil {
 		if ip := net.ParseIP(host); ip != nil && ip.To4() == nil {
 			host = "[" + host + "]"

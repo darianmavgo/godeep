@@ -5,6 +5,7 @@ import (
 	"errors"
 	"hash/fnv"
 	"io"
+	"maps"
 	"math"
 	"math/rand/v2"
 	"net/http"
@@ -34,14 +35,28 @@ type Conditions struct {
 
 // Emulate has the requests of the tab go as the first of rules says that is for them.
 // Those that have been slowed already go on as it says now. Kept answers aren't slowed.
-func (w *Watch) Emulate(rules []Conditions) {
+// Of several clients who want that the first counts, until it wants none.
+func (w *Watch) Emulate(who any, rules []Conditions) {
 	var now []*pace
 	for _, c := range rules {
 		now = append(now, newPace(c))
 	}
 	w.mu.Lock()
-	old := w.paces
-	w.paces = now
+	at := slices.IndexFunc(w.slows, func(s slowedBy) bool { return s.who == who })
+	var old []*pace
+	switch {
+	case at < 0 && len(now) > 0:
+		w.slows = append(w.slows, slowedBy{who, now})
+	case at >= 0:
+		if old = w.slows[at].paces; len(now) > 0 {
+			w.slows[at].paces = now
+		} else {
+			w.slows = slices.Delete(w.slows, at, at+1)
+		}
+	}
+	if w.paces = nil; len(w.slows) > 0 {
+		w.paces = w.slows[0].paces
+	}
 	if w.changed != nil {
 		close(w.changed)
 		w.changed = nil
@@ -52,11 +67,53 @@ func (w *Watch) Emulate(rules []Conditions) {
 	}
 }
 
-// Block has the requests of the tab, but not those for documents, fail that block says so of.
-func (w *Watch) Block(block func(u *url.URL) bool) {
+// NoPeers has the WebRTC connections of the tab reach nobody, for the client who, or no longer.
+func (w *Watch) NoPeers(who any, none bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.block = block
+	if delete(w.apart, who); none {
+		if w.apart == nil {
+			w.apart = map[any]bool{}
+		}
+		w.apart[who] = true
+	}
+	w.peerless.Store(len(w.apart) > 0)
+}
+
+// Peerless reports whether the WebRTC connections made with ctx reach nobody.
+func Peerless(ctx context.Context) bool {
+	w, _ := ctx.Value(watchKey{}).(*Watch)
+	return w != nil && w.peerless.Load()
+}
+
+type slowedBy struct {
+	who   any
+	paces []*pace
+}
+
+// Block has the requests of the tab, but not those for documents, fail that block says so of,
+// for each client who.
+func (w *Watch) Block(who any, block func(u *url.URL) bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	all := maps.Clone(w.blocks)
+	if all == nil {
+		all = map[any]func(*url.URL) bool{}
+	}
+	if all[who] = block; block == nil {
+		delete(all, who)
+	}
+	w.blocks, w.block = all, nil
+	if len(all) > 0 {
+		w.block = func(u *url.URL) bool {
+			for _, block := range all {
+				if block(u) {
+					return true
+				}
+			}
+			return false
+		}
+	}
 }
 
 func (w *Watch) paceFor(u *url.URL) *pace {
@@ -104,7 +161,7 @@ func (t *watched) blocked() {
 	t.mu.Unlock()
 	t.ends(nil, ErrInspector)
 	if led && t.on() {
-		t.w.tell(&Ended{ID: t.id, Err: context.Canceled, At: clock.Now()})
+		t.tell(&Ended{ID: t.id, Err: context.Canceled, At: clock.Now()})
 	}
 }
 
@@ -128,7 +185,7 @@ func (t *watched) passes(allow func(*url.URL) error) func(*url.URL) error {
 		t.mu.Lock()
 		s := t.step(t.r.Method, to.String(), t.r.Header.Clone())
 		s.Redirect, t.last, t.led = t.last, nil, true
-		t.w.tell(s)
+		t.tell(s)
 		t.mu.Unlock()
 		return ErrInspector
 	}
@@ -597,6 +654,16 @@ func (w *Watch) AddHeaders(h http.Header) {
 		return
 	}
 	w.extra.Store(&h)
+}
+
+// addedHeader is what AddHeaders gave under name for the tab of ctx.
+func addedHeader(ctx context.Context, name string) string {
+	if w, _ := ctx.Value(watchKey{}).(*Watch); w != nil {
+		if h := w.extra.Load(); h != nil {
+			return h.Get(name)
+		}
+	}
+	return ""
 }
 
 // WithAddedHeaders is h with those of AddHeaders for a request with ctx for dest: h

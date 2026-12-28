@@ -155,6 +155,8 @@ func TestBlockedURLs(t *testing.T) {
 	}
 	for bad, want := range map[string]string{
 		`Network.setBlockedURLs {"urlPatterns":[{"urlPattern":"(a)","block":true}]}`:                                                                          `-32602 Pattern "(a)" failed to parse as a URLPattern.`,
+		`Network.setBlockedURLs {"urlPatterns":[{"urlPattern":"ht tp://","block":true}]}`:                                                                     `-32602 Pattern "ht tp://" failed to parse as a URLPattern.`,
+		`Network.setBlockedURLs {"urlPatterns":[{"urlPattern":"*.css","block":true}]}`:                                                                        `-32602 Pattern "*.css" failed to parse as a URLPattern.`,
 		`Network.emulateNetworkConditionsByRule {"matchedNetworkConditions":[{"urlPattern":"/x","latency":0,"downloadThroughput":-1,"uploadThroughput":-1}]}`: `-32602 Pattern "/x" failed to parse as a URLPattern.`,
 		`Network.overrideNetworkState {"offline":false,"latency":0,"downloadThroughput":-1,"uploadThroughput":-1,"connectionType":"x"}`:                       `-32000 Unknown connection type`,
 	} {

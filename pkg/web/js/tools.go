@@ -3,6 +3,7 @@ package js
 import (
 	"cmp"
 	"context"
+	"encoding/base64"
 	"errors"
 	"slices"
 	"strconv"
@@ -203,11 +204,22 @@ func (r *Runtime) initFacts() {
 	})
 }
 
+// Still has nothing of the page be called while its scripts are paused, but by a debugger.
+func (r *Runtime) Still(ctx context.Context, on bool) {
+	if r.stills.IsCallable() {
+		_, _ = r.v8iso.Call(ctx, r.stills, value.Undefined(), []value.Value{value.FromBool(on)})
+	}
+}
+
 // initChains registers what console.createTask is made of: __chain(name) gives a task,
 // and __chained(task, fn) runs fn as a part of it.
 func (r *Runtime) initChains() {
 	type task struct{ *v8.Task }
 	type sent struct{ *v8.Sent }
+	r.v8iso.RegisterHostFunc("__stills", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		r.stills = a[0]
+		return value.Undefined(), nil
+	})
 	r.v8iso.OnChains = func(on bool) { _, _ = r.Call("__chains", on) }
 	r.v8iso.RegisterHostFunc("__chain", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		o := value.NewObject(r.v8iso.Shapes(), nil)
@@ -517,6 +529,23 @@ func (r *Runtime) NodeBehind(v value.Value) (n *dom.Node) {
 		r.Do(false, 0, func(ctx context.Context) { n = r.dom.behind(ctx, v) })
 	}
 	return n
+}
+
+// Blob is what the Blob v holds, and its name: the given one if it had none before. A v
+// that is no Blob gives false.
+func (r *Runtime) Blob(v value.Value, given string) (name, kind string, b []byte, ok bool) {
+	r.Do(false, 0, func(ctx context.Context) {
+		of, err := r.internal(ctx, "__blobOf", v, value.FromString(given))
+		if err != nil || of.Kind() != value.KindString {
+			return
+		}
+		if l := strings.SplitN(of.Str(), "\n", 3); len(l) == 3 {
+			name, kind = l[0], l[1]
+			b, err = base64.StdEncoding.DecodeString(l[2])
+			ok = err == nil
+		}
+	})
+	return name, kind, b, ok
 }
 
 // FilePath is where the file that v is was chosen, "" if that isn't known. A v that is no

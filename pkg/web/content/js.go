@@ -2137,7 +2137,7 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, dynamic bool, complete f
 				code := string(b)
 				if module != nil {
 					_, _ = p.Runtime.Call("__setCurrentScript", p.JSDOM.ID(n))
-					if eerr := p.executeESModule(code, resolved); eerr != nil {
+					if eerr := p.executeESModule(code, resolved, 0, 0); eerr != nil {
 						p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", srcAttr, eerr))
 					}
 					_, _ = p.Runtime.Call("__setCurrentScript", 0)
@@ -2174,6 +2174,7 @@ func (p *Page) loadInlineModule(n *dom.Node, name string, complete func(func()))
 		complete(func() {})
 		return
 	}
+	line, col := inlineAt(n, name)
 	come := p.fetchImports(code, name, nonceOf(n), n)
 	rt := p.Runtime
 	rt.Begin()
@@ -2189,12 +2190,21 @@ func (p *Page) loadInlineModule(n *dom.Node, name string, complete func(func()))
 					_, _ = p.Runtime.Call("__loaded", p.JSDOM.ID(n), false)
 					return
 				}
-				if err := p.executeESModule(code, name); err != nil {
+				if err := p.executeESModule(code, name, line, col); err != nil {
 					p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", name, err))
 				}
 			})
 		})
 	})
+}
+
+// inlineAt is where the text of the inline script n begins in the document, or 0 for one that
+// a script made.
+func inlineAt(n *dom.Node, name string) (line, col int) {
+	if name == madeByScript || name == writtenScript {
+		return 0, 0
+	}
+	return int(n.Line), int(n.Col)
 }
 
 // executeScriptNode runs the script s, which has come (scriptToCome).
@@ -2301,12 +2311,16 @@ func (p *Page) executeScript(s *dom.Node, fallbackName string) {
 			return
 		}
 		modURL := name
+		line, col := 0, 0
+		if srcAttr == "" {
+			line, col = inlineAt(s, fallbackName)
+		}
 		if srcAttr != "" && p.Base != nil {
 			if u, perr := url.Parse(srcAttr); perr == nil {
 				modURL = fetch.Resolve(p.Base, u).String()
 			}
 		}
-		if err := p.executeESModule(code, modURL); err != nil {
+		if err := p.executeESModule(code, modURL, line, col); err != nil {
 			p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", name, err))
 		}
 		if srcAttr != "" {
@@ -2317,13 +2331,12 @@ func (p *Page) executeScript(s *dom.Node, fallbackName string) {
 	_, _ = p.Runtime.Call("__setCurrentScript", p.JSDOM.ID(s))
 	p.ScriptsRun++
 	p.logScript(name)
-	line, col, from := int(s.Line), int(s.Col), name
-	if srcAttr != "" {
-		line, col = 0, 0
-	} else if from = ""; fallbackName == writtenScript || fallbackName == madeByScript {
-		line, col = 0, 0
-	} else {
-		from = p.Address()
+	line, col, from := 0, 0, name
+	if srcAttr == "" {
+		line, col = inlineAt(s, fallbackName)
+		if from = ""; fallbackName != writtenScript && fallbackName != madeByScript {
+			from = p.Address()
+		}
 	}
 	after := p.stopsAt("scriptFirstStatement", "")
 	err := p.Runtime.EvalAt(code, from, line, col)
@@ -3566,6 +3579,10 @@ func (p *Page) hostCall(a []any) (any, error) {
 			p.AddNote(FromSecurity, "error", "Failed to find a valid digest in the 'integrity' attribute for resource '"+fmt.Sprint(a[3])+"' with computed SHA-256 integrity '"+base64.StdEncoding.EncodeToString(sum[:])+"'. The resource has been blocked.")
 		}
 		return err == nil, nil
+	case "hears": // whether the developer tools want to know of a request that nobody sends
+		return p.fetcher != nil && fetch.Watching(p.ctxOrBG()), nil
+	case "fetchedHere":
+		return nil, p.tellHere(a)
 	case "fetch", "fetchNow":
 		if len(a) < 5 {
 			return false, nil
@@ -3645,6 +3662,17 @@ func (p *Page) hostCall(a []any) (any, error) {
 			reqHeader.Set("Referer", ref)
 		}
 		policy := p.chosenPolicy(a)
+		if a[0] == "fetch" && u.Scheme == "blob" && !p.fetcher.HasBlob(u.String()) {
+			how := "fetch"
+			if len(a) > 14 && a[14] == "xmlhttprequest" {
+				how = "xmlhttprequest"
+			}
+			err := p.tellHere([]any{"", how, method, u.String(), hdrJSON, false, 0, "", "", "", "net::ERR_FILE_NOT_FOUND"})
+			p.Runtime.Post(func() {
+				_, _ = p.Runtime.Call("__fetchDone", id, false, 0, "", "", "Failed to fetch")
+			})
+			return true, err
+		}
 		creds := "same-origin"
 		if len(a) > 7 && a[7] != nil {
 			creds = strings.ToLower(strings.TrimSpace(fmt.Sprint(a[7])))
@@ -3676,12 +3704,17 @@ func (p *Page) hostCall(a []any) (any, error) {
 				}
 			}
 		}
+		var mixed []byte
+		if len(a) > 16 && a[16] == true {
+			mixed = bodyBytes
+		}
 		by, shown := p.initiatedBy(nil), ""
 		if by != nil && len(a) > 14 && a[14] == "track" { // of a <track>, for its video
 			by, shown = p.startedBy(p.trackOf(u), false), "track"
 		}
+		issue, summary := "", "" // which the tools show with the error of a fetch() that nobody handles
 		if xhr := len(a) > 14 && a[14] == "xmlhttprequest"; !xhr && a[0] != "fetchNow" {
-			p.earlyIssue(u, fetchMode, redirect, initiatorOrigin)
+			issue, summary = p.earlyIssue(u, fetchMode, redirect, initiatorOrigin)
 		}
 		if a[0] == "fetchNow" {
 			return p.fetchNow(fetch.Request{
@@ -3741,11 +3774,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 			delete(p.answers, id)
 			rt.Done()
 		}
-		asked, dest, xhr := "", "empty", len(a) > 14 && a[14] == "xmlhttprequest"
+		asked, dest := "", "empty"
 		if xhr {
 			dest = "xmlhttprequest"
 		}
-		_, mixed := p.securedAs(u, dest, func(err error) string {
+		_, refused := p.securedAs(u, dest, func(err error) string {
 			if asked = fetch.NewID(); err != nil {
 				p.fetcher.TellRefused(p.withTop(p.ctxOrBG()), fetch.Request{ID: asked, By: by, Method: method, URL: resolvedURL, Header: reqHeader, Body: bodyBytes,
 					Credentials: creds, InitiatorOrigin: initiatorOrigin, Mode: fetchMode, Dest: "empty", Shown: shown, XHR: xhr, Policy: policy, Priority: priority}, "mixed-content")
@@ -3765,8 +3798,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 			if early != nil {
 				do = func(ctx context.Context, _ fetch.Request) (*fetch.Response, error) { return early.wait(ctx) }
 			}
-			if mixed != nil {
-				do = func(context.Context, fetch.Request) (*fetch.Response, error) { return nil, mixed }
+			if refused != nil {
+				do = func(context.Context, fetch.Request) (*fetch.Response, error) { return nil, refused }
 			}
 			res, err := do(steps.watch(fetchCtx), fetch.Request{
 				ID:              asked,
@@ -3775,6 +3808,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				URL:             resolvedURL,
 				Header:          reqHeader,
 				Body:            bodyBytes,
+				Mixed:           mixed,
 				Credentials:     creds,
 				Redirect:        redirect,
 				Cache:           cache,
@@ -3817,10 +3851,22 @@ func (p *Page) hostCall(a []any) (any, error) {
 					by = "xmlhttprequest"
 				}
 				blocked = by
-				p.corsIssue(err, resolvedURL, initiatorOrigin)
+				if issue == "" {
+					issue = p.corsIssue(err, resolvedURL, initiatorOrigin)
+				}
 			}
-			if id := fetch.RequestOf(err); id != "" {
-				ans.about = map[string]any{"requestId": id}
+			request := fetch.RequestOf(err)
+			if summary != "" {
+				request = "" // Chromium sends none
+			}
+			for k, v := range map[string]string{"requestId": request, "issueId": issue, "issueSummary": summary} {
+				if v == "" || !failed {
+					continue
+				}
+				if ans.about == nil {
+					ans.about = map[string]any{}
+				}
+				ans.about[k] = v
 			}
 			ans.end(failed)
 		})
@@ -4151,6 +4197,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "animate", "timelineNow", "timelineAt", "animateDrop", "animateCSS", "animations", "easing", "eased", "motion", "motionTold", "motionFrames", "motionDrawn", "motionCommit", "motionReplaced", "motionFrame", "motionSpied", "motionPace":
 		return p.animateHost(op, a[1:]), nil
+	case "warn":
+		p.warnOfScript(fmt.Sprint(a[1:]...))
+		return nil, nil
 	case "dialog":
 		if len(a) < 4 {
 			return nil, nil
@@ -4610,7 +4659,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 		}
 		if post != nil {
 			sent := post.Request()
-			req.Method, req.Body = sent.Method, sent.Body
+			req.Method, req.Body, req.Mixed = sent.Method, sent.Body, sent.Mixed
 			for k, v := range sent.Header {
 				req.Header[k] = v
 			}
@@ -4648,6 +4697,13 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 					Error:      errMsg,
 				})
 				if outdated() {
+					return
+				}
+				if err != nil && fetch.ErrorCode(err) == "ERR_ABORTED" { // only the tools do that: the frame stays as it was
+					p.dropped = true
+					loaded()
+					p.dropped = false
+					p.frameStops(n, loader)
 					return
 				}
 				p.frameShows(n, frameSource{loader: loader, url: targetURL}, true)
@@ -4990,6 +5046,8 @@ func (p *Page) ensureRTC() *webrtc.Manager {
 				}
 			},
 		})
+		ctx := p.ctxOrBG()
+		p.rtc.SetOffline(func() bool { return fetch.Peerless(ctx) })
 		p.rtcSend.Store(p.rtc)
 	}
 	return p.rtc

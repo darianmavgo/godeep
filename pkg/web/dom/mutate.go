@@ -299,13 +299,21 @@ func (n *Node) checkInsert(child, ref, replacing *Node) error {
 	default:
 		return hierarchy("This node type does not support this method.")
 	}
-	if child.Contains(n) {
-		return hierarchy("The new child element contains the parent.")
+	in := n // n, or the outermost host of the shadow trees that it is in
+	for {
+		if child.Contains(in) {
+			return hierarchy("The new child element contains the parent.")
+		}
+		host := in.Root().ShadowHost
+		if host == nil {
+			break
+		}
+		in = host
 	}
-	if n.Root().Type == TypeFragment { // maybe the content of a template
+	if in.Root().Type == TypeFragment { // maybe the content of a template
 		inTemplate := false
 		child.Walk(func(c *Node) {
-			inTemplate = inTemplate || c.Type == TypeElement && c.Content != nil && c.Content.Contains(n)
+			inTemplate = inTemplate || c.Type == TypeElement && c.Content != nil && c.Content.Contains(in)
 		})
 		if inTemplate {
 			return hierarchy("The new child element contains the parent.")

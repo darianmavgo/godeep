@@ -107,12 +107,12 @@ func (p *Page) WatchIssues(fn func(Issue)) (before []Issue, stop func()) {
 // Chromium has the network service say so, which only does while the tools look at the
 // requests: it isn't told later either (NetworkServiceDevToolsObserver::OnCorsError).
 //
-// It returns the issue's ID, or "" for none.
+// It returns the issue's ID, which the error has in either case.
 func (p *Page) corsIssue(err error, address, origin string) string {
-	if !fetch.Networked(p.ctxOrBG()) {
-		return ""
-	}
 	id := fetch.NewID()
+	if !fetch.Networked(p.ctxOrBG()) {
+		return id
+	}
 	p.addIssue(Issue{CORS: err, URL: address, Origin: origin, Secure: p.secure, Space: p.space, ID: id})
 	return id
 }
@@ -196,21 +196,21 @@ func (p *Page) sharingIssue(sent bool) {
 }
 
 // earlyIssue notes why a fetch() of u fails before anything is sent, if it does
-// (blink's FetchLoaderBase::Start), and returns the issue's ID, or "" for none.
-func (p *Page) earlyIssue(u *url.URL, mode, redirect, origin string) string {
+// (blink's FetchLoaderBase::Start), and returns the issue's ID and why, or "" for none.
+func (p *Page) earlyIssue(u *url.URL, mode, redirect, origin string) (id, why string) {
 	if u.Scheme == "data" || u.Scheme == "blob" || origin != "" && fetch.Origin(u) == origin {
-		return ""
+		return "", ""
 	}
 	i := Issue{In: p, Origin: origin, URL: u.String(), ID: fetch.NewID()}
 	switch http := u.Scheme == "http" || u.Scheme == "https"; {
 	case mode == "same-origin":
-		i.Early = "DisallowedByMode"
+		i.Early, why = "DisallowedByMode", "Request mode is \"same-origin\" but the URL's origin is not same as the request origin "+origin+"."
 	case mode == "no-cors" && redirect != "follow":
-		i.Early = "NoCorsRedirectModeNotFollow"
+		i.Early, why = "NoCorsRedirectModeNotFollow", "Request mode is \"no-cors\" but the redirect mode is not \"follow\"."
 	case !http:
-		i.Early, i.Scheme = "CorsDisabledScheme", u.Scheme
+		i.Early, i.Scheme, why = "CorsDisabledScheme", u.Scheme, "URL scheme \""+u.Scheme+"\" is not supported."
 	default:
-		return ""
+		return "", ""
 	}
 	if u.Path == "" && u.Host != "" {
 		at := *u
@@ -219,7 +219,7 @@ func (p *Page) earlyIssue(u *url.URL, mode, redirect, origin string) string {
 	}
 	i.File, i.Script, i.Line, i.Col = p.Runtime.ScriptAt()
 	p.addIssue(i)
-	return i.ID
+	return i.ID, why
 }
 
 // scriptReadsCookies is told which cookies a script has asked for.

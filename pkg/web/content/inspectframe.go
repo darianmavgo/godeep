@@ -57,6 +57,9 @@ func (p *Page) Isolated() bool { return p.isolation.group != nil && p.isolation.
 // Security tells how p is shut off from others.
 func (p *Page) Security() FrameSecurity {
 	h := p.policyHeaders
+	if p.self != nil {
+		h = p.self.header
+	}
 	s := FrameSecurity{Policies: slices.Clone(p.csp), Embedder: p.isolation.embedder, Isolated: p.Isolated()}
 	reported := func(name string) http.Header {
 		return http.Header{name: h.Values(name + "-Report-Only")}
