@@ -11,6 +11,7 @@ import (
 
 	"godeep/board/clock"
 	"godeep/pkg/web/dom"
+	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/layout"
 	"godeep/pkg/web/trace"
 )
@@ -52,6 +53,9 @@ func (p *Page) TraceFrame(r *trace.Recorder) trace.Args {
 		"isOutermostMainFrame": p.trace.Outermost(), "isInPrimaryMainFrame": true, "isOpaqueOrigin": p.origin == ""}
 	if !p.trace.Outermost() {
 		f["parent"] = r.Frame
+		if parent, _, _ := p.Seat(); parent != "" {
+			f["parent"] = parent
+		}
 		f["isInPrimaryMainFrame"] = false
 	}
 	return f
@@ -64,7 +68,7 @@ func (p *Page) traceStart(ctx context.Context, parsed time.Time, end [2]int) {
 	if p.iframeDepth > 0 && p.joint.page != nil && p.joint.page != p {
 		around = p.joint.page.trace
 	}
-	p.trace = trace.NewPage(ctx, around, strconv.Itoa(int(p.frameCount.Load())), p.URL == "about:blank")
+	p.trace = trace.NewPage(ctx, around, strconv.Itoa(int(p.frameCount.Load())), fetch.FrameID(ctx), p.URL == "about:blank")
 	if p.trace != nil && p.trace.Outermost() {
 		p.trace.Count = p.counters
 	}
@@ -272,12 +276,7 @@ func (p *Page) traceShift(moved []shift, rects [][4]float64, far, score float64,
 		"overall_max_distance": p.shifts.far, "frame_max_distance": far, "last_input_timestamp": p.shifts.input, "region_rects": all}})
 }
 
-func (p *Page) nodeID(n *dom.Node) int {
-	if n == nil || p.JSDOM == nil {
-		return 0
-	}
-	return p.JSDOM.ID(n)
-}
+func (p *Page) nodeID(n *dom.Node) int { return p.trace.Node(n) }
 
 // nodeName is as Blink's Node::DebugName.
 func nodeName(n *dom.Node) string {
@@ -396,6 +395,8 @@ func boxesIn(b *layout.Box) int {
 
 // framesDrawn are those that the window has drawn while the page was recorded.
 type framesDrawn struct {
+	view *dom.Node // see traceView
+	said string
 	of   *trace.Recorder
 	seq  int
 	last time.Time
@@ -514,6 +515,7 @@ func (p *Page) traceFrame() (painted func(dst *image.NRGBA, scale float64, from 
 		x, y, w, h := float64(b.Min.X)/scale, float64(b.Min.Y)/scale, float64(b.Dx())/scale, float64(b.Dy())/scale
 		p.trace.Since(r, "Paint", trace.Timeline, from, p.trace.Data(r, trace.Args{"clip": []float64{x, y, x + w, y, x + w, y + h, x, y + h},
 			"layerId": 0, "nodeId": p.nodeID(p.Doc), "nodeName": "#document"}))
+		p.traceView(r)
 		done := clock.Now()
 		p.tracePictures(r, scale, from)
 		p.trace.Since(r, "Commit", trace.Details, done, trace.Args{"layerTreeId": tree, "frameSeqId": d.seq})
@@ -619,6 +621,19 @@ func (p *Page) counters() trace.Args {
 		a["jsHeapSizeUsed"] = p.Runtime.Size()
 	}
 	return a
+}
+
+// traceView tells of the <meta name="viewport"> that counts, if it is another one than at the last
+// frame, and whether a telephone shows the page without waiting for a second tap to zoom in.
+func (p *Page) traceView(r *trace.Recorder) {
+	if !p.trace.Outermost() || !r.Wants(trace.Details) {
+		return
+	}
+	if n := p.viewportNode(); n != nil && (n != p.drawn.view || n.Get("content") != p.drawn.said) {
+		p.drawn.view, p.drawn.said = n, n.Get("content")
+		p.trace.Now(r, "ParseMetaViewport", trace.Details, p.trace.Data(r, trace.Args{"node_id": p.nodeID(n), "content": p.drawn.said}))
+	}
+	p.trace.Now(r, "BeginCommitCompositorFrame", trace.Details, trace.Args{"frame": p.trace.Frame(r), "is_mobile_optimized": p.mobileOptimized()})
 }
 
 // traceStale records that the styles, or the places of what is in n (nil: all), have to be found again, and

@@ -19,6 +19,7 @@ import (
 	"time"
 	"weak"
 
+	"godeep/board/clock"
 	"godeep/pkg/web/v8/ast"
 	"godeep/pkg/web/v8/collate"
 	"godeep/pkg/web/v8/ignition"
@@ -620,7 +621,7 @@ func (iso *Isolate) EvalAt(ctx context.Context, src, name string, line, col int)
 	}
 	var began time.Time
 	if iso.Compiled != nil {
-		began = time.Now()
+		began = clock.Now()
 	}
 	opts := iso.parseOptions()
 	opts.Hide = iso.internal

@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"godeep/board/clock"
 	"godeep/pkg/web/share"
 	"godeep/pkg/web/trace"
 	"godeep/pkg/web/v8"
@@ -616,7 +617,7 @@ func (r *Runtime) microtasks() {
 	ctx, cancel := r.taskCtx()
 	defer cancel()
 	if n := r.v8iso.Waiting(); r.recorded && n > 0 {
-		if rec, start := r.Trace.On(), time.Now(); rec != nil {
+		if rec, start := r.Trace.On(), clock.Now(); rec != nil {
 			defer r.Trace.Since(rec, "RunMicrotasks", "v8.execute", start, trace.Args{"microtask_count": n})
 		}
 	}

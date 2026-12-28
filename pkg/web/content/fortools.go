@@ -332,13 +332,14 @@ func (p *Page) tellHere(a []any) error {
 }
 
 // TellIcon tells the developer tools of a picture that the controls of n show, as
-// Chromium's style sheet for them has it: ref is its own address, and b what it is.
+// Chromium's style sheet for them has it: ref is its own address, and b what it is. All
+// clients that look at the page hear of it, so what one has told isn't told again for another.
 func (p *Page) TellIcon(ref string, b []byte, n *dom.Node) {
 	by := &fetch.Initiator{Type: "other"}
 	if !p.loaded {
 		by = p.startedBy(n, false)
 	}
-	if by == nil || p.fetcher == nil {
+	if by == nil || p.fetcher == nil || !p.tellsOnce(ref) {
 		return
 	}
 	by.Stack = nil

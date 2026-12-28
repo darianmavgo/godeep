@@ -378,6 +378,9 @@ func (p *Page) onDevice() bool { return p.emu.metrics() && p.iframeDepth == 0 }
 // the window's, which shows the page at the device's scale.
 func (p *Page) deviceView() (w, h float64) {
 	e := &p.emu
+	if e.Emulation == nil { // it has just ended, and a frame hasn't heard yet
+		return e.givenW, e.givenH
+	}
 	if e.Scale > 0 && e.Scale != 1 {
 		return cmp.Or(e.Width, math.Round(e.givenW/e.Scale)), cmp.Or(e.Height, math.Round(e.givenH/e.Scale))
 	}
@@ -577,4 +580,24 @@ func (p *Page) BrowserHints() (h fetch.ClientHints) {
 	}
 	h, _ = fetch.ClientHintsFor(p.fetcher.GetUserAgent())
 	return h
+}
+
+// mobileOptimized is cc's IsMobileOptimized: the page asks for the width of the device
+// (WebFrameWidgetImpl::UpdateViewportDescription), fits it, or can't be zoomed.
+func (p *Page) mobileOptimized() bool {
+	if !p.onDevice() || !p.emu.Meta {
+		return true
+	}
+	if m := p.viewportMeta(); m.said {
+		large := m.zoom >= 1 || m.least >= 1
+		if m.maxW == viewWidth && (large || m.zoom == viewAuto) || m.maxW == viewAuto && large {
+			return true
+		}
+	}
+	wide := p.viewportW
+	if p.lastBox != nil {
+		w, _ := p.lastBox.Extent()
+		wide = max(wide, w)
+	}
+	return p.emu.fit.least == p.emu.fit.most || wide <= p.emu.fit.w+0.15
 }
