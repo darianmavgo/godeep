@@ -558,6 +558,7 @@ func (p *Page) EnsureJS() error {
 	if p.emu.Emulation != nil {
 		p.emu.puts(rt)
 	}
+	p.slowsDown()
 	p.JSDOM = js.BindDOM(rt, p.Doc, p)
 	rt.Near = p.near
 	rt.MayGoTo = p.mayGiveScript
@@ -623,6 +624,7 @@ func (p *Page) EnsureJS() error {
 	}
 	p.setBreaks(Breaks{})
 	p.tellArrival(p.arrival)
+	p.tellMissed()
 	rt.OnLong = func(begun, took float64) {
 		_, _ = rt.Call("__longTask", begun, took)
 	}
@@ -642,7 +644,7 @@ func (p *Page) EnsureJS() error {
 		}
 	}
 	rt.EndNatives()
-	if p.trace == nil || p.trace.Outermost() {
+	if p.trace == nil || p.self != nil || p.trace.Outermost() {
 		fetch.Begins(p.ctxOrBG(), rt)
 	}
 	for _, src := range fetch.FirstScripts(p.ctxOrBG()) { // of the developer tools
@@ -1912,7 +1914,8 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 	}) && all(&late, func() {
 		p.parsing = false
 		if a != nil {
-			p.arriving, p.scriptPrefetch = nil, nil
+			p.arrived()
+			p.scriptPrefetch = nil
 		}
 		tellLinks()
 		p.framesBegin() // the empty ones are there before that
@@ -2018,6 +2021,7 @@ func (p *Page) holdLoad(n int) {
 	}
 	if p.loadHolds += n; p.loadHolds < 0 && p.picturesCame() {
 		p.loaded = true
+		p.loadOver.Store(true)
 		p.endPictureWait()
 		p.tellDownloads()
 		p.logLoad("load")
@@ -2320,6 +2324,7 @@ func (p *Page) muteErrors(address string, from fetchFrom) {
 func (p *Page) ensureBox() *layout.Box {
 	p.lookAround()
 	p.ApplyAsyncImages()
+	p.sizeNow()
 	if p.stylesDirty || p.Styles == nil {
 		p.RefreshStyles()
 	}
@@ -2671,9 +2676,12 @@ func (p *Page) standsAlone(n *dom.Node, st *css.Style) bool {
 // Viewport returns the viewport size and scroll offset.
 func (p *Page) Viewport() (w, h, scrollX, scrollY float64) {
 	p.lookAround()
+	p.sizeNow()
 	w, h = p.viewportW, p.viewportH
 	if p.onDevice() {
-		w, h = math.Round(p.emu.fit.w/p.emu.fit.least), math.Round(p.emu.fit.h/p.emu.fit.least)
+		// VisualViewport's MainFrameSize: gfx::ScaleToCeiledSize, in floats.
+		by := 1 / float32(p.emu.fit.least)
+		w, h = math.Ceil(float64(float32(p.emu.fit.w)*by)), math.Ceil(float64(float32(p.emu.fit.h)*by))
 	}
 	if w <= 0 {
 		w = DefaultViewport
@@ -2699,12 +2707,8 @@ func (p *Page) ScrollTo(x, y float64) {
 // Changed marks style and layout stale after a DOM mutation.
 func (p *Page) Changed() {
 	if p.trace.On() != nil {
-		if !p.stylesDirty {
-			p.traceStale("ScheduleStyleRecalculation", nil)
-		}
-		if !p.boxDirty {
-			p.traceStale("InvalidateLayout", nil)
-		}
+		p.traceStale("ScheduleStyleRecalculation", nil)
+		p.traceStale("InvalidateLayout", nil)
 	}
 	p.noteDirty("changed")
 	p.svgsDirty = p.svgsDirty || len(p.svgCache) > 0 // a shape can change without a style
@@ -2872,6 +2876,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "matchMedia":
 		if len(a) > 1 {
 			p.lookAround()
+			p.sizeNow()
 			p.findDisplay()
 			return p.screen().Matches(fmt.Sprint(a[1])), nil
 		}
@@ -2888,7 +2893,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "pageScale":
 		if p.onDevice() {
 			s := float32(p.emu.fit.scale)
-			return []any{float64(s), float64(float32(p.emu.fit.w) / s), float64(float32(p.emu.fit.h) / s)}, nil
+			return []any{float64(s), float64(float32(p.emu.fit.w) / s), float64(float32(p.emu.fit.h) / s), p.spot.x, p.spot.y}, nil
 		}
 		return nil, nil
 	case "mode":
@@ -3221,7 +3226,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if n == nil {
 			return nil, nil
 		}
+		p.pictureAsked(n)
 		there := p.pictureNow(n)
+		if there {
+			delete(p.pictures, weak.Make(n))
+		}
 		if p.imageSrc(n) == "" {
 			return "", nil
 		}
@@ -3309,6 +3318,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		return nil, nil
 	case "opened": // document.open: an empty frame has the address of the page that opened it from now on
+		p.byScript = true
 		if at, _, _ := strings.Cut(p.URL, "#"); at == aboutBlank && p.holder != nil && !p.atAddress {
 			to, _, _ := strings.Cut(p.holder.URL, "#")
 			p.URL = to
@@ -3387,10 +3397,16 @@ func (p *Page) hostCall(a []any) (any, error) {
 				case "img", "input":
 					if n.IsPicture() {
 						p.loadScriptImage(n, len(a) > 2)
+						if len(a) == 2 {
+							delete(p.pictures, weak.Make(n))
+						}
 					}
 				case "image":
 					if isSVGPicture(n) {
 						p.loadScriptImage(n, len(a) > 2)
+						if len(a) == 2 {
+							delete(p.pictures, weak.Make(n))
+						}
 					}
 				case "meta":
 					p.addPolicy(n)
@@ -3661,6 +3677,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 			p.answers = map[int]*answer{}
 		}
 		p.answers[id] = ans
+		xhr := len(a) > 14 && a[14] == "xmlhttprequest"
+		ans.promised = !xhr
+		if !xhr && fetch.Watching(fetchCtx) {
+			ans.reads = &fetch.Reading{}
+		}
 		entry := NetworkEntry{Kind: "fetch", Method: method, URL: resolvedURL, ReqBody: reqPreview}
 		var failure error
 		blocked := ""
@@ -3704,7 +3725,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 				Passed:          passed,
 				Dest:            "empty",
 				Shown:           shown,
-				XHR:             len(a) > 14 && a[14] == "xmlhttprequest",
+				XHR:             xhr,
+				Reading:         ans.reads,
 				Priority:        priority,
 				OnHead:          func(r *fetch.Response) { streamed = true; ans.head(r) },
 				OnBody:          func(b []byte) error { return ans.body(fetchCtx, b) },
@@ -3732,7 +3754,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 			if errors.Is(err, fetch.ErrCORS) && early == nil { // the link has told of it
 				by := "fetch"
-				if len(a) > 14 && a[14] == "xmlhttprequest" {
+				if xhr {
 					by = "xmlhttprequest"
 				}
 				blocked = by
@@ -3741,6 +3763,14 @@ func (p *Page) hostCall(a []any) (any, error) {
 			ans.end(failed)
 		})
 		return true, nil
+	case "fetchRead":
+		if len(a) > 2 {
+			if r := p.readings[toIntAny(a[1])]; r != nil {
+				delete(p.readings, toIntAny(a[1]))
+				r.Over(a[2] == true)
+			}
+		}
+		return nil, nil
 	case "fetchTook":
 		if len(a) > 2 {
 			if ans := p.answers[toIntAny(a[1])]; ans != nil {

@@ -465,16 +465,25 @@
     return buffer(run());
   };
 
+  let rec = null; // see trace.go
+  _int.__recorder((f) => { rec = f; });
+  // recorded runs fn, with an event in the recording of the Performance panel.
+  const recorded = (name, fn) => {
+    rec("plain", name);
+    try { return fn(); } finally { rec?.("end"); }
+  };
   let subtle;
   class SubtleCrypto { constructor() { if (subtle) throw new TypeError("Failed to construct 'SubtleCrypto': Illegal constructor"); } }
   const needs = { encrypt: 3, decrypt: 3, sign: 3, verify: 4, digest: 2, generateKey: 3, deriveKey: 5, deriveBits: 2, importKey: 5, exportKey: 2, wrapKey: 4, unwrapKey: 7 };
   for (const name of Object.keys(methods)) {
-    const run = methods[name], n = needs[name];
+    const run = methods[name], n = needs[name], doing = "Do" + name[0].toUpperCase() + name.slice(1);
     const f = { async [name](...args) {
       const c = new Call(name);
       if (this !== subtle) throw c.wrong("Illegal invocation");
       if (args.length < n) throw c.wrong(n + " arguments required, but only " + args.length + " present.");
-      return run(c, ...args);
+      if (rec === null) return run(c, ...args);
+      const got = await recorded(doing, () => run(c, ...args));
+      return rec === null ? got : recorded(doing + "Reply", () => got);
     } }[name];
     Object.defineProperty(f, "length", { value: n, configurable: true });
     Object.defineProperty(SubtleCrypto.prototype, name, { value: f, writable: true, enumerable: true, configurable: true });

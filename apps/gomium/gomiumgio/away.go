@@ -184,7 +184,7 @@ func (w *Tab) runAway(viewCSSW float64, run func(*content.Page, *dom.Node) (tick
 				a.dirtyWhy = "moved:large"
 				begun = time.Now()
 			}
-			p.ScrollTo(scrollX, scrollY)
+			p.ShowFrom(scrollX, scrollY)
 			if a.backImg != nil && scale > 0 {
 				a.backImg.Rect = image.Rect(left, scrollPx, left+viewPx.X, scrollPx+viewPx.Y)
 				p.RenderViewport(a.backImg, scale, focused)
@@ -248,7 +248,7 @@ func (w *Tab) takeBack(wait time.Duration) bool {
 			ws.box = a.paintedBox
 		}
 	}
-	ws.page.ScrollTo(ws.scrollX, ws.scrollY)
+	ws.page.ShowFrom(ws.scrollX, ws.scrollY)
 	if a.painted && a.paintedLeft == int(math.Round(ws.scrollX*a.paintedScale)) && a.paintedScroll == int(math.Round(ws.scrollY*a.paintedScale)) && a.paintedSize == ws.cacheSize &&
 		math.Abs(a.paintedScale-ws.cacheScale) < 0.001 && a.paintedFocused == ws.focused {
 		_ = ws.page.TakeMoved() // already painted into backImg
@@ -375,7 +375,7 @@ func (ws *webState) hasFocus() bool {
 func (ws *webState) pageScrolled() {
 	ws.goal = scrollGoal{}
 	if ws.page != nil {
-		ws.page.ScrollTo(ws.scrollX, ws.scrollY)
+		ws.page.ShowFrom(ws.scrollX, ws.scrollY)
 	}
 }
 

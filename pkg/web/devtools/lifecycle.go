@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"net/url"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -46,6 +47,18 @@ type quiet struct {
 	most  int
 	since time.Time
 	done  bool
+}
+
+// becomesPage reports whether e is for a page to show. Page.navigate is answered when it is
+// shown then, so that the commands that follow are for it, as Chromium has them wait for it.
+func becomesPage(e *fetch.Answered) bool {
+	kind, _, _ := strings.Cut(strings.ToLower(e.Header.Get("Content-Type")), ";")
+	how, _, _ := strings.Cut(strings.ToLower(e.Header.Get("Content-Disposition")), ";")
+	switch kind = strings.TrimSpace(kind); {
+	case e.Status == 204 || e.Status == 205 || strings.TrimSpace(how) == "attachment":
+		return false
+	}
+	return kind == "text/html" || kind == "application/xhtml+xml" || kind == "text/plain"
 }
 
 // quietFor is how long that has to last (IdlenessDetector).
@@ -354,7 +367,7 @@ func (l *lifecycle) step(step any) {
 		}
 		d.look(e.At)
 	case *fetch.Answered:
-		if g != nil && g.id == e.ID && (e.Status < 300 || e.Status > 399 || e.Header.Get("Location") == "") {
+		if g != nil && g.id == e.ID && (e.Status < 300 || e.Status > 399 || e.Header.Get("Location") == "") && !becomesPage(e) {
 			l.going = nil
 			g.answer(l.gone(e.ID))
 		}
@@ -387,8 +400,10 @@ func (l *lifecycle) navigate(c *Call) (any, error) {
 	if err != nil || u.Scheme == "" {
 		return nil, &Error{Code: serverError, Message: "Cannot navigate to invalid URL"}
 	}
-	if (u.Scheme == "http" || u.Scheme == "https") && u.Path == "" {
-		u.Path = "/"
+	address := in.URL
+	if u.Opaque == "" && u.Host+u.Path != "" { // without dots, as Chromium writes it
+		u = fetch.Resolve(u, u)
+		address = u.String()
 	}
 	u.Fragment, u.RawFragment = "", ""
 	l.listen()
@@ -399,6 +414,6 @@ func (l *lifecycle) navigate(c *Call) (any, error) {
 	if before != nil {
 		before.answer(map[string]any{"frameId": l.s.FrameID(), "loaderId": before.id, "errorText": "net::ERR_ABORTED", "isDownload": false}, nil)
 	}
-	l.s.target.Navigate(in.URL)
+	l.s.target.Navigate(address)
 	return nil, nil
 }

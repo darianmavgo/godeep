@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"godeep/board/clock"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/js"
@@ -56,6 +57,14 @@ type sheetFetch struct {
 	imports  []*sheetFetch // for each @import rule of text; nil: nothing to load
 }
 
+// arrived ends the parser.
+func (p *Page) arrived() {
+	if a := p.arriving; a != nil {
+		p.parsedTo[0], p.parsedTo[1] = a.parse.Place()
+		p.arriving = nil
+	}
+}
+
 // firstPart parses what there is of the document.
 func (a *arriving) firstPart() *dom.Node {
 	text, last := a.in.take()
@@ -74,13 +83,15 @@ func (p *Page) lookAhead() {
 	if a == nil || a.ended {
 		return
 	}
-	r, start := p.trace.On(), time.Now()
+	r, start := p.trace.On(), clock.Now()
+	line, column := a.parse.Reached()
 	text, last := a.in.take()
 	pieces, err := a.parse.Write(text, last)
 	p.end.add(text)
 	a.ended = last || err != nil
 	if len(pieces) > 0 {
-		p.traceParsed(r, start)
+		l, c := a.parse.Reached()
+		p.traceParsed(r, start, [2]int{line, column}, [2]int{l, c})
 	}
 	for _, pc := range pieces {
 		a.queue = append(a.queue, pc)

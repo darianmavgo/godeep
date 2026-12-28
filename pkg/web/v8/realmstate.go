@@ -80,6 +80,9 @@ func (iso *Isolate) adopt(ba *ignition.BytecodeArray) {
 			if iso.dbg != nil {
 				iso.dbg.compiled(src)
 			}
+			if iso.Adopted != nil && !src.Internal {
+				iso.Adopted(src)
+			}
 		}
 		if iso.cfg.cover != nil {
 			iso.cfg.cover.began(ba)

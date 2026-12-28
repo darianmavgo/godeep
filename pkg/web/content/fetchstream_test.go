@@ -86,9 +86,10 @@ func TestFetchStreams(t *testing.T) {
 			go(0); out.push(text(await b.read())); go(1); out.push(text(await b.read())); go(2); out.push(text(await b.read())); out.push((await b.read()).done); return out.join("|")`, `one,h|é,two|,three|true`},
 		{"text", `const r = await fetch("/parts"); go(0); go(1); go(2); return await r.text()`, `one,hé,two,three`},
 		{"clone", `const r = await fetch("/parts"); const c = r.clone(); go(0); go(1); go(2); return (await r.text()) + (await c.arrayBuffer()).byteLength`, `one,hé,two,three17`},
+		// The last part is only told of by itself if it comes 50 ms after the one before.
 		{"xhr", `return new Promise((ok) => { const x = new XMLHttpRequest, out = []; let n = 0;
 			x.onreadystatechange = () => { out.push(x.readyState + x.responseText); if (x.readyState === 2 || x.readyState === 3 && n < 3) go(n++) };
-			x.onload = () => ok(out.join("|")); x.open("GET", "/parts"); x.send() })`, `1|2|3one,h|3one,hé,two|3one,hé,two,three|4one,hé,two,three`},
+			x.onload = () => ok(out.filter((s) => s !== "3one,hé,two,three").join("|")); x.open("GET", "/parts"); x.send() })`, `1|2|3one,h|3one,hé,two|4one,hé,two,three`},
 		{"abort", `const a = new AbortController(); const r = await fetch("/parts", { signal: a.signal }); const b = r.body.getReader(); go(0); await b.read();
 			setTimeout(() => a.abort(), 5); try { await b.read(); return "read" } catch (e) { return e.name }`, `AbortError`},
 		{"cancel", `const r = await fetch("/endless"); const b = r.body.getReader(); const p = await b.read(); await b.cancel(); return p.value.length > 0`, `true`},

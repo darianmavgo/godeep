@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -297,7 +298,10 @@ func (a *styles) know(p *content.Page, list []*openSheet, there map[any]bool) []
 				a.s.Event("CSS.styleSheetChanged", map[string]any{"styleSheetId": o.id})
 			}
 		} else if !seen {
-			o.InspectedSheet = in
+			other := !slices.Equal(o.Gone, in.Gone)
+			if o.InspectedSheet = in; other {
+				o.read(p)
+			}
 		}
 		a.inTrees = append(a.inTrees, placedSheet{o, in.Root})
 		if !seen {
@@ -374,10 +378,10 @@ func offset(text string, lines []int, line, col int) int {
 }
 
 type sourceRange struct {
-	StartLine   int `json:"startLine"`
-	StartColumn int `json:"startColumn"`
-	EndLine     int `json:"endLine"`
-	EndColumn   int `json:"endColumn"`
+	StartLine   int `json:"startLine" need:""`
+	StartColumn int `json:"startColumn" need:""`
+	EndLine     int `json:"endLine" need:""`
+	EndColumn   int `json:"endColumn" need:""`
 }
 
 func (o *openSheet) at(s css.Span) *sourceRange {
@@ -389,10 +393,18 @@ func (o *openSheet) at(s css.Span) *sourceRange {
 
 // span is r in bytes.
 func (r sourceRange) span(text string) (css.Span, error) {
+	for i, n := range []int{r.StartLine, r.StartColumn, r.EndLine, r.EndColumn} {
+		if n < 0 {
+			return css.Span{}, errors.New("range." + []string{"startLine", "startColumn", "endLine", "endColumn"}[i] + " must be a non-negative integer")
+		}
+	}
 	lines := lineStarts(text)
 	s := css.Span{From: offset(text, lines, r.StartLine, r.StartColumn), To: offset(text, lines, r.EndLine, r.EndColumn)}
-	if s.From < 0 || s.To < s.From {
+	if s.From < 0 || s.To < 0 {
 		return s, errors.New("Specified range is out of bounds")
+	}
+	if s.To < s.From {
+		return s, errors.New("Range start must not succeed its end")
 	}
 	return s, nil
 }

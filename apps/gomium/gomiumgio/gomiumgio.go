@@ -33,6 +33,7 @@ import (
 	house "godeep/kernel/style"
 	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
+	"godeep/pkg/web/devtools"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/webrtc"
@@ -59,6 +60,10 @@ type Options struct {
 	// or more at the end of one.
 	SaveAs    func(ctx context.Context, path string) (string, error)
 	WriteFile func(ctx context.Context, path string, data []byte, more bool) error
+	// ChooseFolder has the person choose a folder for the developer tools, "" if they
+	// changed their mind, and OpenFolder opens one of the computer. nil: there are none.
+	ChooseFolder func(ctx context.Context) (string, error)
+	OpenFolder   func(path string) (devtools.Folder, error)
 	// ChooseFiles has the person choose files for a page's form; nil: nothing opens.
 	ChooseFiles content.ChooseFilesFunc
 	// Fetcher performs HTTP(S) requests with uTLS impersonation and cookies
@@ -118,6 +123,9 @@ type Options struct {
 	// CopiesPictures says that a clipboard.WriteCmd of the type image/png puts
 	// a picture in the clipboard. Not every system's window can do that.
 	CopiesPictures bool
+	// AltGr reports whether the key types a character with AltGr, for systems where that
+	// is Ctrl+Alt; nil: it is another key.
+	AltGr func(n key.Name, shift bool) bool
 	// OpenFloat opens the small window of a video, over all others; nil: pages have
 	// no picture in picture.
 	OpenFloat func(*Floating)

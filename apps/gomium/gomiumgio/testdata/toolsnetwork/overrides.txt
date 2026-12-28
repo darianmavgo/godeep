@@ -1,0 +1,50 @@
+== folder
+1
+== contents
+[["127.0.0.1",200,false,false],["site.css",200,true,true],["site.js?v=1",200,true,true]]
+== headers
+[["127.0.0.1",true,["x-all=2","x-from=server"]],["site.css",true,["x-all=2","x-from=tools","x-new=1"]],["site.js?v=1",true,["x-all=2","x-from=server"]]]
+== page
+"overridden rgb(9, 9, 9)"
+== search
+[[],[["old.txt",null]],[["old.txt",null]],[]]
+== outside
+"from outside"
+== gone
+true
+== off
+["original rgb(1, 2, 3)",[["127.0.0.1",false],["site.css",false],["site.js?v=1",false]]]
+== removed
+true
+== file HOST/.headers
+[
+  {
+    "applyTo": "site.css",
+    "headers": [
+      {
+        "name": "x-from",
+        "value": "tools"
+      },
+      {
+        "name": "x-new",
+        "value": "1"
+      }
+    ]
+  },
+  {
+    "applyTo": "*",
+    "headers": [
+      {
+        "name": "x-all",
+        "value": "2"
+      }
+    ]
+  }
+]
+== file HOST/site.css
+h1 { color: rgb(9, 9, 9) }
+== file HOST/site.js%3Fv=1
+globalThis.said = 'overridden'
+== file old.txt
+here before all
+

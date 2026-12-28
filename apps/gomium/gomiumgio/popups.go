@@ -29,6 +29,9 @@ func (w *Window) serveScripts() {
 			// The tools want their toolbox, which Chromium has around the page for the
 			// device toolbar of undocked tools. There is no place for that yet.
 			if len(w.tabs) >= maxTabs || strings.HasPrefix(a.URL, "devtools:") {
+				if len(w.tabs) < maxTabs && w.opensTrace(a) {
+					continue
+				}
 				a.Window.Closed()
 				continue
 			}

@@ -215,12 +215,20 @@ func (t *toolsView) Reload(anew bool) {
 func (t *toolsView) ID() string { return t.of.seat.ID() }
 
 // Front is devtools.Fronter's.
-func (t *toolsView) Front() {
-	t.tell(func(layout.Context) {
+func (t *toolsView) Front() { t.toFront(false) }
+
+// Focus is devtools.Focuser's.
+func (t *toolsView) Focus() { t.toFront(true) }
+
+func (t *toolsView) toFront(focus bool) {
+	t.tell(func(gtx layout.Context) {
 		w := t.of.win
 		w.selectTab(slices.Index(w.tabs, t.of))
 		if w.opt.Raise != nil {
 			w.opt.Raise()
+		}
+		if focus {
+			gtx.Execute(key.FocusCmd{Tag: &t.of.web.viewTag})
 		}
 	})
 }
@@ -383,6 +391,7 @@ func (w *Tab) openTools(panel string, then func(*devtools.Frontend)) {
 		Save:     t.files.save,
 		Append:   t.files.add,
 		SaveEnd:  t.files.end,
+		Folders:  t.folders(),
 	}
 	tab.opt.Go("gomium-devtools", func() {
 		w.win.readToolsPlace(ctx)

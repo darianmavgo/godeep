@@ -79,6 +79,9 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 		return res
 	}
 	if p.touches() {
+		if p.Glass != nil {
+			docX, docY = p.underGlass(*p.Glass)
+		}
 		if res, took := p.fingerDown(theMouse(docX, docY)); took {
 			return res
 		}

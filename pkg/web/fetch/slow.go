@@ -76,14 +76,24 @@ func (t *watched) refuses() bool {
 	case "document", "iframe", "frame", "object", "embed":
 		return false
 	}
-	t.w.mu.Lock()
-	block := t.w.block
-	t.w.mu.Unlock()
+	return t.w.refuses(t.r.URL)
+}
+
+func (w *Watch) refuses(address string) bool {
+	w.mu.Lock()
+	block := w.block
+	w.mu.Unlock()
 	if block == nil {
 		return false
 	}
-	u, err := url.Parse(t.r.URL)
+	u, err := url.Parse(address)
 	return err == nil && block(u)
+}
+
+// Refused reports whether the developer tools block a request with ctx for address.
+func Refused(ctx context.Context, address string) bool {
+	w, _ := ctx.Value(watchKey{}).(*Watch)
+	return w != nil && w.refuses(address)
 }
 
 // blocked ends t, whose address is blocked. One that an answer led there ends twice, as

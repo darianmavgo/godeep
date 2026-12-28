@@ -91,6 +91,8 @@ type webState struct {
 	meter        meterShown
 	cacheValid   bool
 	cacheScrollX int
+	shownBy      float64 // and those of the device for one of the page
+	ownScale     float64 // the window's pixels for one of the page, or of the device that shows it
 	cacheScrollY int
 	cacheSize    image.Point
 	cacheScale   float64
@@ -527,9 +529,10 @@ func (w *Tab) EnsureWebLayout(viewCSSW, viewCSSH float64) *weblayout.Box {
 	ws.viewW, ws.viewH = viewCSSW, viewCSSH
 
 	w.syncDirty()
+	ws.page.ShownBy = ws.shownBy
 	ws.page.SetViewport(viewCSSW, viewCSSH)
 	if ws.box == nil || ws.dirtyLayout || math.Abs(ws.layoutW-viewCSSW) > 0.5 || ws.cacheFocused != ws.focused {
-		ws.page.ScrollTo(ws.scrollX, ws.scrollY)
+		ws.page.ShowFrom(ws.scrollX, ws.scrollY)
 		at := ws.box.Anchor(weblayout.View{Top: ws.scrollY, H: viewCSSH})
 		ws.box = ws.page.LayoutBox(viewCSSW, ws.focused)
 		if ws.box != nil {
@@ -538,7 +541,7 @@ func (w *Tab) EnsureWebLayout(viewCSSW, viewCSSH float64) *weblayout.Box {
 		if by := at.Moved(ws.box) + ws.page.TakeShift(); by != 0 { // what is in the window stays there
 			ws.scrollY = max(0, min(ws.scrollY+by, ws.docH-viewCSSH))
 			ws.scrollTarget += by
-			ws.page.ScrollTo(ws.scrollX, ws.scrollY)
+			ws.page.ShowFrom(ws.scrollX, ws.scrollY)
 		}
 		ws.layoutW = viewCSSW
 		ws.dirtyLayout = false
@@ -549,7 +552,7 @@ func (w *Tab) EnsureWebLayout(viewCSSW, viewCSSH float64) *weblayout.Box {
 		ws.goal = scrollGoal{}
 		ws.scrollX, ws.across.going = max(0, min(x, ws.across.most)), false
 		ws.scrollY, ws.scrollAnimating = min(y, ws.scrollMx), false
-		ws.page.ScrollTo(ws.scrollX, ws.scrollY)
+		ws.page.ShowFrom(ws.scrollX, ws.scrollY)
 	}
 	ws.followGoal()
 	if ws.scrollY < 0 {
@@ -685,7 +688,9 @@ func (w *Tab) webView(gtx layout.Context) {
 		baseScale = 1
 	}
 	ownScale := baseScale * w.Zoom()
+	ws.ownScale = ownScale
 	scale := ws.shown().ShownScale(ownScale)
+	ws.shownBy = scale / ownScale
 	viewCSSW := float64(size.X) / scale
 	viewCSSH := float64(size.Y) / scale
 
@@ -750,6 +755,7 @@ func (w *Tab) webView(gtx layout.Context) {
 	if !fast {
 		w.EnsureWebLayout(viewCSSW, viewCSSH)
 		if now := ws.shown().ShownScale(ownScale); now != scale { // the emulated device has found how much of the page fits
+			ws.shownBy = now / ownScale
 			scale, viewCSSW, viewCSSH = now, float64(size.X)/now, float64(size.Y)/now
 			w.EnsureWebLayout(viewCSSW, viewCSSH)
 		}
@@ -1377,7 +1383,10 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 				docX := float64(e.Position.X)/scale + scrollX
 				docY := float64(e.Position.Y)/scale + scrollY
 				extend, newTab := e.Modifiers.Contain(key.ModShift), opensElsewhere(e.Modifiers)
+				glass := w.glass(e.Position)
 				w.click(docX, docY, e.Modifiers, nil, func(p *content.Page, x, y float64, focused *dom.Node) content.ClickResult {
+					p.Glass = glass
+					defer func() { p.Glass = nil }()
 					p.Extend, p.NewTab, p.Held = extend, newTab, held(e.Modifiers)
 					return p.Press(x, y, focused)
 				})
@@ -1393,11 +1402,14 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 			if d := w.device.Load(); d != nil && d.Mouse {
 				docX, docY = docX+ws.scrollX-scrollX, docY+ws.scrollY-scrollY // a finger, which has scrolled the page itself
 			}
+			glass := w.glass(e.Position)
 			w.script(func(p *content.Page, focused *dom.Node) content.ClickResult {
 				if e.Kind == pointer.Cancel {
 					p.CancelPress()
 					return content.ClickResult{}
 				}
+				p.Glass = glass
+				defer func() { p.Glass = nil }()
 				p.NewTab, p.Held = opensElsewhere(e.Modifiers), held(e.Modifiers)
 				return p.Release(docX, docY, focused)
 			}, func(res content.ClickResult) { w.applyWebResult(res, e.Modifiers) })
@@ -1654,7 +1666,7 @@ func (w *Tab) handleWebKey(gtx layout.Context, e key.Event, viewCSSH float64) {
 			return
 		}
 	}
-	if modifierNames[e.Name] != "" || isChord(e) || isFunctionKey(e.Name) {
+	if modifierNames[e.Name] != "" || w.isChord(e) || isFunctionKey(e.Name) {
 		w.tellKey(gtx, e)
 		return
 	}
@@ -1717,6 +1729,9 @@ func (w *Tab) keyIsDown(name key.Name, ev content.KeyInputEvent) {
 		w.web.down = map[key.Name]content.KeyInputEvent{}
 	}
 	w.web.down[name] = ev
+	if name == key.NameShift {
+		w.web.mouse.held.Shift = true // the cursor on a device says so
+	}
 }
 
 func (w *Tab) pageEscape() {
@@ -1729,6 +1744,9 @@ func (w *Tab) webKeyUp(e key.Event) {
 	ws := &w.web
 	if ws.typedKey.Name == e.Name { // its text comes later than this
 		ws.typedKey = key.Event{}
+	}
+	if e.Name == key.NameShift {
+		ws.mouse.held.Shift = false
 	}
 	ev, ok := ws.down[e.Name]
 	if !ok || ws.page == nil {
@@ -1892,12 +1910,14 @@ func (w *Tab) updateWebHover(docX, docY float64, moved bool) {
 	}
 	// Pages see the mouse as in Chrome: trusted pointer/mouse move, over and
 	// out events.
-	keys := ws.mouse.held
+	keys, glass := ws.mouse.held, w.glass(ws.mouse.at)
 	w.script(func(p *content.Page, _ *dom.Node) content.ClickResult {
 		p.Held = keys
 		if !moved {
 			return content.ClickResult{Changed: p.MouseRests(docX, docY)}
 		}
+		p.Glass = glass
+		defer func() { p.Glass = nil }()
 		return content.ClickResult{Changed: p.MouseMove(docX, docY)}
 	}, func(content.ClickResult) { w.showHover(docX, docY) })
 }

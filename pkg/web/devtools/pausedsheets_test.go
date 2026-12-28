@@ -12,7 +12,7 @@ func TestSheetsWhilePaused(t *testing.T) {
 	p := newProbe(t, `<p id=a>x</p><script>
 function run() {
   const s = new CSSStyleSheet();
-  s.replaceSync("#a { color: #fff; margin: 0 }");
+  s.insertRule("#a { color: #fff; margin: 0 }");
   document.adoptedStyleSheets = [s];
   Promise.resolve().then(() => { window.early = window.going; });
   window.going = 1;

@@ -2981,12 +2981,14 @@
     outside = !on;
     if (!on) _int.__dispatchTo(g, new FocusEvent("blur")); // of a frame also while the focus is elsewhere
     else hears(g, new FocusEvent("focus"));
+    if (on) _int.__sensorsSeen?.();
   };
   // __pageFocus: the person goes to another window, or to the tools beside the page,
   // or comes back. The element stays the active one (FocusController::FocusHasChanged).
   let elsewhere = false;
   _int.__pageFocus = (on, tell) => {
     elsewhere = !on;
+    if (on) _int.__sensorsSeen?.();
     if (!tell || isFrame(focused) || (outside ?? g.parent !== g)) return; // the frame that has it hears of it
     const el = focused, still = () => focused === el && elsewhere === !on;
     if (!on && el) {
@@ -3364,6 +3366,7 @@
   // attribute has the text of one: it is read before the next script and before
   // an event of the window.
   const ofWindow = new Set(["onblur", "onfocus", "onload", "onresize", "onscroll", "onhashchange", "onpopstate", "onunload", "onbeforeunload", "onmessage", "onmessageerror", "onstorage", "onpageshow", "onpagehide", "ononline", "onoffline", "onafterprint", "onbeforeprint", "ongamepadconnected", "ongamepaddisconnected", "onlanguagechange", "onrejectionhandled", "onerror", "onunhandledrejection"]);
+  if (JSON.parse(g.__host?.("device") || "null")?.mobile) ofWindow.add("onorientationchange");
   _int.__ofWindow = (el, name) => ofWindow.has(name) && (el.localName === "body" || el.localName === "frameset");
   const bodyTexts = new WeakMap(); // body → the attributes read
   const bodyRead = (b, name, take) => {
@@ -3524,13 +3527,15 @@
   function iframePostMessage(message, targetOrigin, transfer) { postTo(this, this.frameElement, arguments); }
   function postTo(targetWin, el, args) {
     const [message] = args, m = _int.__toWindow(args);
+    let packed;
     if (typeof __host === "function" && el) {
-      if (__host("framePost", idOf(el), _int.__pack(m.what, message, m.transfer), m.to) === true) return;
+      packed = _int.__packTo(m, message);
+      if (__host("framePost", idOf(el), packed, m.to) === true) return;
     }
     targetWin = iframeBlanks.get(el) || targetWin;
     if (_int.__resting(targetWin)) return; // nothing in that empty page can listen
     const ev = new MessageEvent("message", { data: message, origin: g.location ? g.location.origin : "", source: g });
-    g.queueMicrotask(() => _int.__dispatchTo(iframeETs.get(targetWin) || targetWin, ev));
+    g.queueMicrotask(() => _int.__hears(packed, () => _int.__dispatchTo(iframeETs.get(targetWin) || targetWin, ev)));
   }
   Object.defineProperty(iframeDocOpen, "name", { value: "open", configurable: true });
   Object.defineProperty(iframeDocWrite, "name", { value: "write", configurable: true });
@@ -3731,7 +3736,7 @@
     return _int.__farWindow({
       id: __host("farChild", idOf(el)), self: () => ensureIframeWin(el), parent: () => g, top: () => g.top,
       go: (url) => setAttr(el, "src", url), focus: () => el.focus(),
-      post: (m, message) => { __host("framePost", idOf(el), _int.__pack(m.what, message, m.transfer), m.to); },
+      post: (m, message) => { __host("framePost", idOf(el), _int.__packTo(m, message), m.to); },
     });
   }
   _int.__farFrame = (id) => {
@@ -6191,7 +6196,7 @@
   };
   _int.__deliverIframeMessage = (id, dataJSON, origin) => {
     const el = wrap(id);
-    _int.__dispatchTo(g, _int.__unpack(dataJSON, { origin, source: el ? _int.__windowIn(el) : null }));
+    _int.__hears(dataJSON, () => _int.__dispatchTo(g, _int.__unpack(dataJSON, { origin, source: el ? _int.__windowIn(el) : null })));
   };
   _int.__interactHover = (oldId, newId, initJSON, gone) => {
     const init = JSON.parse(initJSON);
