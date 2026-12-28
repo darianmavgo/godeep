@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -175,8 +176,8 @@ func Tell(ctx context.Context, step any) {
 func (w *Watch) tell(step any) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	for _, fn := range w.to {
-		fn(step)
+	for _, id := range slices.Sorted(maps.Keys(w.to)) { // in the order that they came
+		w.to[id](step)
 	}
 }
 

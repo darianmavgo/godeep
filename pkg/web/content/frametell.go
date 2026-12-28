@@ -120,6 +120,9 @@ func (p *Page) frameBegins(n *dom.Node, address, why string) (loader string) {
 		}
 	}
 	r.loader = fetch.NewID()
+	if p.namesLoad != nil {
+		p.namesLoad(r.loader)
+	}
 	again := r.begun
 	if r.begun = true; !again {
 		why = "initialFrameNavigation"
@@ -391,3 +394,42 @@ func (p *Page) Opaque() bool { return p.opaque }
 
 // Isolable reports whether the policies let the page be isolated.
 func (p *Page) Isolable() bool { return p.isolation.may }
+
+// frameWith is the iframe whose frame has the name id, in p or in the frames in it, and the
+// page that it is in.
+func (p *Page) frameWith(id string) (*dom.Node, *Page) {
+	for n, r := range p.framed {
+		if r.id == id {
+			return n, p
+		}
+		if sub := p.FramePage(n); sub != nil {
+			if n, in := sub.frameWith(id); n != nil {
+				return n, in
+			}
+		}
+	}
+	return nil, nil
+}
+
+// HasFrame reports whether there is such a frame.
+func (p *Page) HasFrame(id string) bool { n, _ := p.frameWith(id); return n != nil }
+
+// GoFrame sends a frame to an address, for the developer tools. named is told of the name that
+// the load has before it can end; it isn't called if the address is within the document there.
+func (p *Page) GoFrame(id, to, referrer string, named func(loader string)) {
+	n, in := p.frameWith(id)
+	if n == nil {
+		return
+	}
+	if sub := in.FramePage(n); sub != nil {
+		if at, _, _ := strings.Cut(sub.URL, "#"); strings.HasPrefix(to, at+"#") {
+			_, _ = sub.GoToFragment(to)
+			p.frameDirty = true
+			return
+		}
+	}
+	in.namesLoad = named
+	in.goFrameFrom(n, to, Referral{Referrer: referrer})
+	in.namesLoad = nil
+	p.frameDirty = true
+}

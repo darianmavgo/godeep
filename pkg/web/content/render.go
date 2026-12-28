@@ -613,6 +613,9 @@ type Page struct {
 	socketWatch                           socketWatch
 	Tools                                 any   // of the developer tools that are open: what they share
 	Failure                               error // see Options.Failure
+	ownID                                 sync.Once
+	ownName                               string              // see DocumentID
+	namesLoad                             func(loader string) // see GoFrame
 	frameCount                            *atomic.Int32
 	life                                  life
 	trace                                 *trace.Page        // what the Performance panel records; nil: nothing

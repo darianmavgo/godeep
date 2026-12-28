@@ -113,9 +113,10 @@ func (t *toolsView) begins(p *content.Page) func(bool) {
 		case <-left:
 			waits = false
 		case <-again.C:
-			// That may be the page of a load that was given up, which nobody has any more.
+			// The tools may be with the page of a load that was given up, which nobody has any
+			// more. With p they are once it is their turn, which may be right now.
 			t.mu.Lock()
-			if t.loads.Load() == nil {
+			if t.with != p && t.loads.Load() == nil {
 				t.with = nil
 			}
 			t.mu.Unlock()
@@ -130,7 +131,7 @@ func (t *toolsView) begins(p *content.Page) func(bool) {
 	}
 	t.loads.Store(p)
 	goes(p)
-	t.answer(p)
+	t.answer(p, nil)
 	return func(live bool) {
 		t.loads.CompareAndSwap(p, nil)
 		t.mu.Lock()
@@ -189,7 +190,7 @@ func (t *toolsView) Do(fn func(*content.Page)) {
 	t.asks = append(t.asks, fn)
 	t.mu.Unlock()
 	if p := t.loads.Load(); p != nil {
-		p.Runtime.PostAll(func() { t.answer(p) })
+		p.Runtime.PostAll(func() { t.answer(p, nil) })
 	}
 	t.of.poke()
 }
@@ -205,6 +206,14 @@ func (t *toolsView) Watch() *fetch.Watch { return &t.of.watch }
 // Navigate and Reload are devtools.Target's: they come from the goroutine of the page.
 func (t *toolsView) Navigate(address string) {
 	t.tell(func(layout.Context) { t.of.navigate(address, true) })
+}
+
+// Travel is devtools.Traveler's.
+func (t *toolsView) Travel(trip devtools.Trip) {
+	t.tell(func(layout.Context) {
+		t.of.trip = &trip
+		t.of.navigate(trip.Address, true)
+	})
 }
 
 func (t *toolsView) Reload(anew bool) {
@@ -307,11 +316,12 @@ func (t *toolsView) tell(fn func(layout.Context)) {
 }
 
 // answer does what the tools have asked of the tab's page, on its goroutine, and
-// reports whether there was something.
-func (t *toolsView) answer(p *content.Page) (did bool) {
+// reports whether there was something. It ends when the tab has left p, as left says if it
+// is not nil: what is asked from then on is for the page that comes.
+func (t *toolsView) answer(p *content.Page, left func() bool) (did bool) {
 	for {
 		t.mu.Lock()
-		if len(t.asks) == 0 || t.with != nil && t.with != p {
+		if len(t.asks) == 0 || t.with != nil && t.with != p || left != nil && left() {
 			t.mu.Unlock()
 			return did
 		}
@@ -492,7 +502,7 @@ func (w *Tab) toggleTools() {
 // serveTools does what the tools have told the window. A frame begins with it.
 func (w *Tab) serveTools(gtx layout.Context) {
 	if !w.web.has() && len(w.parting) > 0 {
-		answerTools(w.parting, nil)
+		answerTools(w.parting, nil, nil)
 		w.parting = stillParting(w.parting)
 	}
 	w.serveGuests(gtx)
@@ -554,7 +564,7 @@ func (t *toolsView) serve() {
 	}
 	t.act()
 	if !t.of.web.has() && !t.of.blankComes() { // else its page's own goroutine does it
-		t.answer(nil)
+		t.answer(nil, nil)
 	}
 }
 
@@ -582,10 +592,10 @@ func (t *toolsView) hears() {
 
 // answerTools does what the developer tools ask of page p, and those that are
 // closed: what they have of the page ends then. It runs where p may be used.
-func answerTools(l []*toolsView, p *content.Page) (did bool) {
+func answerTools(l []*toolsView, p *content.Page, left func() bool) (did bool) {
 	for _, t := range l {
 		if t != nil {
-			did = t.answer(p) || did
+			did = t.answer(p, left) || did
 		}
 	}
 	return did

@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1564 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1565 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1811,6 +1811,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | layer borders | 2026-12-27 14:57 | n/a |  | Overlay.setShowDebugBorders draws the borders of the layers Chromium would make: the page, scrollers, fixed, sticky, 3D, animated, will-change, canvas. Gomium paints one picture, so tiles aren't drawn; layers made only by overlap are missing |
 | licenses of the libraries in the developer tools page | 2026-12-25 09:37 | n/a | n/a | LICENSES.txt in frontend.zip has the notices of all 21 libraries, and now of those packed inside lighthouse, puppeteer and codemirror (axe-core 4.14.1, jpeg-js, rxjs and others). All allow shipping: MIT, BSD, Apache-2.0, and MPL-2.0 for axe-core, with the address of its source. TestLicenses |
 | media queries without JavaScript, and font rules after the local fonts switch | 2026-12-27 21:13 | n/a |  | Disable JavaScript makes (scripting: none) count at once, and font rules of a sheet that changes find no installed fonts once local fonts are off, as in Chromium 162; its tests css-media-query-change-during-interrupt and css-disable-local-fonts agree. Not run natively. |
+| navigation as clients see it | 2026-12-28 02:19 | n/a | n/a | Page.navigate is answered by the page that belongs to it, also in frames, within a page, for 204, downloads and aborted requests; a client's next command reaches the new page. A page and a frame that load at once no longer hang while the tools measure them. 51 of 51 steps of Puppeteer 25.3 on local pages agree with Chromium 162 in 14 repeats. Tests: TestOutsideNavigates, TestMeterFrameLoads |
 | opening with many rows | 2026-12-27 11:04 | n/a |  | nextElementSibling and getRootNode are one step in Go: what the Elements panel does for 480 rows takes about 50 ms instead of 300, and finding the root of a tree 20 deep 20 to 30 times less. Left: measure opening the tools again on an idle PC |
 | order of the events of new animations | 2026-12-27 03:40 | n/a | n/a | Animations that begin together are all told of as made before the first is told of as started, as in Chromium 162, also when the computer needs longer than a frame for them. TestAnimation waits for a number of turns too; 18 of 18 runs passed on one slowed core, where 5 of 9 had failed |
 | outlines of text in drawings | 2026-12-27 08:59 | n/a |  | SVG text and tspan have a box model, content quads and a highlight, equal to recorded Chromium 162 within 0.05 px (TestSVGTextOutlines: plain, middle anchor, turned, own positions, nested, empty). Left: textPath and rotate= have none; under a scale and at the end of some pieces Chromium's boxes are up to a pixel wider (ink of the last letter), and so is its tooltip for tspan. Not seen in the real window yet. |

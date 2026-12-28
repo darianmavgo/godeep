@@ -59,6 +59,17 @@ type Target interface {
 	Watch() *fetch.Watch
 }
 
+// Trip is where Page.navigate sends a tab.
+type Trip struct {
+	Address, Referrer string
+	// None is called if no page comes of it: the address is within the one that is shown, or
+	// the tab doesn't go there.
+	None func(within bool)
+}
+
+// Traveler is a Target that says more of where it goes than Navigate does.
+type Traveler interface{ Travel(Trip) }
+
 // Command answers one command. It returns what the protocol calls its result, which
 // nil is without properties, or an error, which may be an *Error.
 type Command func(c *Call) (any, error)
@@ -285,6 +296,7 @@ func (e *Error) Error() string { return e.Message }
 
 // Session is one client's connection to a tab.
 type Session struct {
+	then     []func() // see afterShown
 	target   Target
 	send     func(message []byte)
 	page     *content.Page
@@ -528,15 +540,37 @@ func (s *Session) show(p *content.Page) {
 	// The client forgets the sheets it has at Page.frameNavigated, so that comes first.
 	// Others use the world that Runtime has for the page.
 	l := slices.DeleteFunc(s.domains(), func(n string) bool { return n == "Page" || n == "Runtime" })
-	for _, name := range append([]string{"Page", "Runtime"}, l...) {
+	first := []string{"Page", "Runtime"}
+	if kept(p) { // its worlds are there already, and it has loaded once it is told of
+		first = []string{"Runtime", "Page"}
+	}
+	for _, name := range append(first, l...) {
 		if f := s.parts[name].Page; f != nil {
 			s.guard(name, func() { f(p) })
 		}
+	}
+	then := s.then
+	s.then = nil
+	for _, fn := range then {
+		s.guard("Page", fn)
 	}
 	if p != nil {
 		s.letGo(math.MaxInt64)
 	}
 }
+
+// kept reports whether p has come back as it was left.
+func kept(p *content.Page) bool {
+	if p == nil {
+		return false
+	}
+	b := p.Back()
+	return b != nil && b.Kept
+}
+
+// afterShown has fn run once all parts have been told of the page: a client that hears that
+// it has loaded goes on, and must not do so in the worlds of the page before.
+func (s *Session) afterShown(fn func()) { s.then = append(s.then, fn) }
 
 func (s *Session) letGo(till int64) {
 	if s.release != nil {

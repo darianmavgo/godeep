@@ -2238,8 +2238,8 @@ func (w *Tab) navigateFormPost(sub content.FormSubmission) {
 		view.past = past
 		page, dl, rawSize, finalURL, err := w.loadWeb(ctx, load, sub.Request(), sub.From, view, seq, true)
 		l := loaded{seq: seq, target: finalURL, webPage: page, download: dl, rawSize: rawSize, pushedHistory: true, prevBar: prevBar,
-			stopped: page == nil && dl == nil && load.Err() != nil, err: err}
-		if page == nil && dl == nil {
+			stopped: page == nil && dl == nil && (load.Err() != nil || err == errStays), err: err}
+		if page == nil && dl == nil && !l.stopped {
 			l.webPage = w.errorPage(ctx, load, view, finalURL, err, true)
 		}
 		select {

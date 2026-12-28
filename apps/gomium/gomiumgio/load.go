@@ -82,7 +82,7 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, from content.
 				bare, _, _ := strings.Cut(norm, "#")
 				ask.Ahead = from.Ahead.Take(bare)
 			}
-		} else if view.cache == "" && !source {
+		} else if ask.Referrer = from.Referrer; view.cache == "" && !source {
 			ask.Ahead = w.win.early.Take(engine.Same(norm))
 		}
 		load = w.device.Load().Context(load, fetch.Screen{Width: view.w, Height: view.h, Ratio: view.scale, Dark: true, Calm: css.ReducedMotion()}) // as pageOptions
@@ -139,6 +139,9 @@ func (w *Tab) loadSource(ctx, load context.Context, address string, res *fetch.R
 	return p, nil, len(res.Body), at, err
 }
 
+// errStays is of an answer that says that the tab is to stay where it is.
+var errStays = errors.New("there is no new document")
+
 // loadWeb loads the answer to req, which from led to.
 func (w *Tab) loadWeb(ctx, load context.Context, req fetch.Request, from content.Referral, view viewSize, seq int, push bool) (page *content.Page, dl *downloadResult, rawSize int, finalTarget string, err error) {
 	f := w.webFetcher(ctx)
@@ -174,6 +177,9 @@ func (w *Tab) loadWeb(ctx, load context.Context, req fetch.Request, from content
 	}
 	if whole && isDownloadResponse(ct, cd, res.Body) {
 		return nil, w.saved(ctx, from, "", finalURL, res), len(res.Body), finalURL, nil
+	}
+	if res.StatusCode == http.StatusNoContent || res.StatusCode == http.StatusResetContent {
+		return nil, nil, 0, finalURL, errStays
 	}
 	opt.Referrer = req.Referrer
 	opt.Good = ferr == nil && cmp.Or(req.Method, http.MethodGet) == http.MethodGet && cmp.Or(res.StatusCode, http.StatusOK) == http.StatusOK

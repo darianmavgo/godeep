@@ -2,6 +2,7 @@ package trace
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 )
@@ -50,4 +51,28 @@ func TestMeter(t *testing.T) {
 	}
 	var none *Page
 	none.Work(Layout)(true)
+}
+
+// A frame that loads works on a goroutine of its own, beside the page's.
+func TestMeterFrameLoads(t *testing.T) {
+	var s Slot
+	ctx := With(context.Background(), &s)
+	p := NewPage(ctx, nil, "", false)
+	m, stop := s.Measure()
+	defer stop()
+	var all sync.WaitGroup
+	for _, of := range []*Page{p, NewPage(ctx, p, "one", false), NewPage(ctx, p, "two", false)} {
+		all.Go(func() {
+			for range 20000 {
+				task := of.Work(Other)
+				of.Work(Script)(false)
+				of.Work(Layout)(true)
+				task(false)
+			}
+		})
+	}
+	all.Wait()
+	if all := m.Totals(p); all.Task() == 0 {
+		t.Error("nothing was counted")
+	}
 }

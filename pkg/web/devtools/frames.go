@@ -258,7 +258,19 @@ func (f *followed) page(p *content.Page) {
 		f.s.Event("Page.backForwardCacheNotUsed", map[string]any{"loaderId": f.s.LoaderID(), "frameId": f.s.FrameID(), "notRestoredExplanations": why,
 			"notRestoredExplanationsTree": map[string]any{"url": p.URL, "explanations": why, "children": []any{}}})
 	}
+	waits := false // once one does, those after it do too
 	for _, t := range early {
+		if waits = waits || t.Event == "domContentEventFired" || t.Event == "loadEventFired" || t.Event == "frameStoppedLoading" && f.s.frameID(t.Frame) == f.s.FrameID(); waits {
+			f.s.afterShown(func() {
+				f.s.letGo(t.nr)
+				f.mu.Lock()
+				defer f.mu.Unlock()
+				if f.on && f.shown == p {
+					f.tell(t.FrameStep)
+				}
+			})
+			continue
+		}
 		f.s.letGo(t.nr)
 		f.tell(t.FrameStep)
 	}

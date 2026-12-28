@@ -503,7 +503,8 @@ func reasonOf(err error) string {
 // netError is an error by Chromium's name.
 type netError string
 
-func (e netError) Error() string { return "net::" + string(e) }
+func (e netError) Error() string    { return "net::" + string(e) }
+func (e netError) NetError() string { return string(e) }
 
 func (h *paused) fail(c *Call) (any, error) {
 	var in struct {

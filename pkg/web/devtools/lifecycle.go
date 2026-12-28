@@ -29,6 +29,8 @@ type lifecycle struct {
 	frames []*stages                              // as they came
 	early  map[*content.Page][]*content.FrameStep // of pages that the tab doesn't show yet
 	going  *going
+	inside map[string]*going // of frames in the page
+	shown  bool              // of is called for a page that comes, not for the one that is there
 }
 
 // stages is how far a document is, that of the page or of a frame.
@@ -61,13 +63,55 @@ func becomesPage(e *fetch.Answered) bool {
 	return kind == "text/html" || kind == "application/xhtml+xml" || kind == "text/plain"
 }
 
+// saves reports whether e is for a file and not for the tab.
+func saves(e *fetch.Answered) bool {
+	kind, _, _ := strings.Cut(strings.ToLower(e.Header.Get("Content-Type")), ";")
+	how, _, _ := strings.Cut(strings.ToLower(e.Header.Get("Content-Disposition")), ";")
+	return strings.TrimSpace(how) == "attachment" || strings.TrimSpace(kind) == "application/octet-stream"
+}
+
 // quietFor is how long that has to last (IdlenessDetector).
 const quietFor = 500 * time.Millisecond
 
 // going is a Page.navigate without an answer yet.
 type going struct {
-	address, id string
-	answer      func(any, error)
+	frame, address, id string
+	failed             string // why it did, until the page that says so is there
+	answer             func(any, error)
+}
+
+// leads reports whether a request for address can be that of g: the browser may have made it
+// a safer one.
+func (g *going) leads(address string) bool {
+	bare := func(s string) string {
+		s, _, _ = strings.Cut(s, "#")
+		return strings.TrimPrefix(s, "http://")
+	}
+	if safe, ok := strings.CutPrefix(address, "https://"); ok && strings.HasPrefix(g.address, "http://") {
+		address = safe
+	}
+	return bare(address) == bare(g.address)
+}
+
+func (g *going) ends(errorText string, download bool) {
+	g.answer(map[string]any{"frameId": g.frame, "loaderId": g.id, "errorText": errorText, "isDownload": download}, nil)
+}
+
+// gets reports whether p is the page that g is for.
+func (g *going) gets(p *content.Page) bool {
+	switch {
+	case p == nil:
+		return false
+	case p.Failure != nil:
+		return g.failed != "" || g.id == "" && g.leads(p.URL)
+	case p.Request() != "":
+		return p.Request() == g.id
+	}
+	switch fetch.SchemeOf(p.URL) {
+	case "http", "https", "data", "about", "file", "blob":
+		return g.leads(p.URL)
+	}
+	return true // one of the browser's own may be at another address than was asked for
 }
 
 func newLifecycle(s *Session) Part {
@@ -223,30 +267,65 @@ func (l *lifecycle) of(p *content.Page) {
 		}
 	})
 	l.stop = stop
+	if told := l.told; kept(p) { // the client has heard all this
+		l.told = false
+		defer func() { l.told = told }()
+	}
 	if l.told {
 		d.event(content.LifeStep{Name: "init", At: time.Now()})
+	}
+	shown := l.shown && !kept(p)
+	waits := false // once one step does, those after it do too
+	tell := func(fn func()) {
+		if !waits {
+			fn()
+			return
+		}
+		l.s.afterShown(func() {
+			l.mu.Lock()
+			defer l.mu.Unlock()
+			if !d.over {
+				fn()
+			}
+		})
+	}
+	loaded := func(s content.LifeStep) {
+		waits = waits || shown && (s.Name == "DOMContentLoaded" || s.Name == "load")
+		tell(func() { d.step(s) })
 	}
 	for _, t := range early { // among the page's own, in the order that they came
 		upTo := map[string]string{"domContentEventFired": "DOMContentLoaded", "loadEventFired": "load"}[t.Event]
 		for len(steps) > 0 && (steps[0].At.Before(t.At) || steps[0].Name == upTo) {
-			d.step(steps[0])
+			loaded(steps[0])
 			steps = steps[1:]
 		}
-		l.inFrame(t)
+		tell(func() { l.inFrame(t) })
 	}
 	for _, s := range steps {
-		d.step(s)
+		loaded(s)
 	}
 }
 
 func (l *lifecycle) shows(p *content.Page) {
+	l.shown = true
 	l.of(p)
 	l.mu.Lock()
-	g := l.going
-	l.going = nil
+	g, inside := l.going, l.inside
+	if l.inside = nil; g != nil && g.gets(p) {
+		l.going = nil
+	} else {
+		g = nil
+	}
 	l.mu.Unlock()
-	if g != nil {
+	switch {
+	case g == nil:
+	case p.Failure != nil:
+		g.ends(cmp.Or(g.failed, errorText(p.Failure)), false)
+	default:
 		g.answer(l.gone(l.s.LoaderID()))
+	}
+	for _, g := range inside {
+		g.ends("net::ERR_ABORTED", false)
 	}
 }
 
@@ -274,7 +353,28 @@ func (l *lifecycle) inFrame(t *content.FrameStep) {
 		}
 		begins(t.Info.Loader, pending)
 		d.step(content.LifeStep{Name: "commit", At: t.At})
+		if g := l.inside[t.Frame]; g != nil && g.id == t.Info.Loader {
+			delete(l.inside, t.Frame)
+			if t.Info.Failed != "" {
+				g.ends(cmp.Or(g.failed, "net::ERR_FAILED"), false)
+			} else {
+				g.answer(map[string]any{"frameId": g.frame, "loaderId": g.id, "isDownload": false}, nil)
+			}
+		}
+	case "navigatedWithinDocument":
+		if g := l.inside[t.Frame]; g != nil && g.leads(t.URL) {
+			delete(l.inside, t.Frame)
+			g.answer(map[string]any{"frameId": g.frame, "isDownload": false}, nil)
+		}
 	case "frameDetached":
+		if g := l.inside[t.Frame]; g != nil { // it may have become a target of its own
+			delete(l.inside, t.Frame)
+			if t.Why == "swap" {
+				g.answer(map[string]any{"frameId": g.frame, "loaderId": g.id, "isDownload": false}, nil)
+			} else {
+				g.ends("net::ERR_ABORTED", false)
+			}
+		}
 		if d != nil {
 			d.over = true
 			l.frames = slices.DeleteFunc(l.frames, func(o *stages) bool { return o == d })
@@ -367,19 +467,30 @@ func (l *lifecycle) step(step any) {
 			}
 		}
 		d.pending[e.ID] = true
-		if g != nil && g.id == "" && e.Frame == "" && e.Kind == "document" && e.URL == g.address {
-			g.id = e.ID
+		switch {
+		case g == nil || e.Frame != "" || e.Kind != "document" || e.ID == g.id:
+		case (g.id == "" || g.failed != "") && g.leads(e.URL):
+			g.id, g.failed = e.ID, ""
+		case g.id != "": // the tab goes elsewhere now
+			l.going = nil
+			g.ends("net::ERR_ABORTED", false)
 		}
 		d.look(e.At)
 	case *fetch.Answered:
 		if g != nil && g.id == e.ID && (e.Status < 300 || e.Status > 399 || e.Header.Get("Location") == "") && !becomesPage(e) {
 			l.going = nil
-			g.answer(l.gone(e.ID))
+			if saved := saves(e); saved || e.Status == 204 || e.Status == 205 {
+				g.ends("net::ERR_ABORTED", saved)
+			} else {
+				g.answer(l.gone(e.ID))
+			}
 		}
 	case *fetch.Ended:
 		if g != nil && g.id == e.ID && e.Err != nil {
-			l.going = nil
-			g.answer(map[string]any{"frameId": l.s.FrameID(), "loaderId": e.ID, "errorText": errorText(e.Err), "isDownload": false}, nil)
+			if g.failed = errorText(e.Err); g.failed == "net::ERR_ABORTED" { // there won't be a page
+				l.going = nil
+				l.s.target.Do(func(*content.Page) { g.ends(g.failed, false) }) // after what others say of the request
+			}
 		}
 		for _, d := range append([]*stages{l.main}, l.frames...) {
 			if d.pending[e.ID] {
@@ -396,7 +507,9 @@ func (l *lifecycle) gone(loader string) (any, error) {
 
 func (l *lifecycle) navigate(c *Call) (any, error) {
 	var in struct {
-		URL string `json:"url"`
+		URL      string `json:"url"`
+		Referrer string `json:"referrer"`
+		FrameID  string `json:"frameId"`
 	}
 	if err := cmp.Or(need(c, "url"), c.Bind(&in)); err != nil {
 		return nil, err
@@ -415,13 +528,61 @@ func (l *lifecycle) navigate(c *Call) (any, error) {
 	}
 	u.Fragment, u.RawFragment = "", ""
 	l.listen()
+	g := &going{frame: cmp.Or(in.FrameID, l.s.FrameID()), address: u.String()}
+	if g.frame != l.s.FrameID() {
+		return l.navigateFrame(c, g, address, in.Referrer)
+	}
+	g.answer = c.Later()
 	l.mu.Lock()
 	before := l.going
-	l.going = &going{address: u.String(), answer: c.Later()}
+	l.going = g
 	l.mu.Unlock()
 	if before != nil {
-		before.answer(map[string]any{"frameId": l.s.FrameID(), "loaderId": before.id, "errorText": "net::ERR_ABORTED", "isDownload": false}, nil)
+		before.ends("net::ERR_ABORTED", false)
 	}
-	l.s.target.Navigate(address)
+	t, ok := l.s.target.(Traveler)
+	if !ok {
+		l.s.target.Navigate(address)
+		return nil, nil
+	}
+	t.Travel(Trip{Address: address, Referrer: in.Referrer, None: func(within bool) {
+		l.mu.Lock()
+		mine := l.going == g
+		if mine {
+			l.going = nil
+		}
+		l.mu.Unlock()
+		switch {
+		case !mine:
+		case within:
+			g.answer(map[string]any{"frameId": g.frame, "isDownload": false}, nil)
+		default:
+			g.ends("net::ERR_ABORTED", false)
+		}
+	}})
+	return nil, nil
+}
+
+// navigateFrame sends a frame in the page on.
+func (l *lifecycle) navigateFrame(c *Call, g *going, address, referrer string) (any, error) {
+	if c.Page == nil || !c.Page.HasFrame(g.frame) {
+		return nil, &Error{Code: serverError, Message: "No frame for given id found"}
+	}
+	g.answer = c.Later()
+	l.mu.Lock()
+	before := l.inside[g.frame]
+	if l.inside == nil {
+		l.inside = map[string]*going{}
+	}
+	l.inside[g.frame] = g
+	l.mu.Unlock()
+	if before != nil {
+		before.ends("net::ERR_ABORTED", false)
+	}
+	c.Page.GoFrame(g.frame, address, referrer, func(loader string) {
+		l.mu.Lock()
+		g.id = loader
+		l.mu.Unlock()
+	})
 	return nil, nil
 }

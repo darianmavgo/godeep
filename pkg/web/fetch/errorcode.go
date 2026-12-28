@@ -56,10 +56,13 @@ func ErrorCode(err error) string {
 		errno   syscall.Errno
 		timeout interface{ Timeout() bool }
 		blocked *BlockedError
+		named   interface{ NetError() string } // it says itself which one it is
 	)
 	switch {
 	case errors.As(err, &status):
 		return fmt.Sprintf("HTTP ERROR %d", status.Status)
+	case errors.As(err, &named):
+		return strings.TrimPrefix(named.NetError(), "net::")
 	case errors.As(err, &blocked):
 		return "ERR_BLOCKED_BY_RESPONSE" // ErrorToShortString: the page doesn't say why
 	case errors.Is(err, ErrUnsafePort):
