@@ -29,6 +29,15 @@
   for (const m of nav.mimeTypes || []) _int.__as("MimeType", m);
   for (const k of ["locationbar", "menubar", "personalbar", "scrollbars", "statusbar", "toolbar"]) if (g[k]) _int.__as("BarProp", g[k]);
   for (const name in only) if (only[name]) _int.__only(only[name], name);
+  if (g.Viewport) {
+    const of = { get segments() { if (this !== g.viewport) throw new g.TypeError("Illegal invocation"); const s = _int.__segments(); return s && Object.freeze(s); } };
+    Object.defineProperty(g.Viewport.prototype, "segments", Object.getOwnPropertyDescriptor(of, "segments"));
+  }
+  if (nav.devicePosture) {
+    const type = { get type() { if (this !== nav.devicePosture) throw new g.TypeError("Illegal invocation"); return _int.__posture(); } };
+    Object.defineProperty(g.DevicePosture.prototype, "type", Object.getOwnPropertyDescriptor(type, "type"));
+    _int.__defineHandlers(g.DevicePosture.prototype, ["onchange"]);
+  }
 })();
 
 // Members that Chromium 162 has elsewhere or doesn't have.

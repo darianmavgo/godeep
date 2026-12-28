@@ -572,7 +572,7 @@
       for (const l of list) there.addEventListener(type, l.cb, { capture: l.capture, once: l.once, passive: l.passive });
     }
   });
-  define(_int, "__hears", (o) => { for (const list of o[L] ? o[L].values() : []) if (list.length) return true; return false; });
+  define(_int, "__listened", (o) => { for (const list of o[L] ? o[L].values() : []) if (list.length) return true; return false; });
   // __ownHeard says that what is heard so far is for the browser itself.
   define(_int, "__ownHeard", () => { for (const o of [g, g.document]) for (const list of o?.[L]?.values() ?? []) for (const l of list) l.own = true; });
   // __heardAt gives [type, capture, once, passive, the function, what was given for it] for each
@@ -640,6 +640,7 @@
       if (type === "wheel" || type === "mousewheel") _int.__wheelHeard?.(self);
       if (type === "click" || type === "mousedown" || type === "mouseup") _int.__mouseHeard?.(self);
       if (type === "beforeunload" && self === g) _int.__leaveHeard?.();
+      if (self === g && type.startsWith("device")) _int.__tiltHeard?.(type);
       if (type === "slotchange") _int.__wantSlots();
       if (o.signal) o.signal.addEventListener("abort", () => self.removeEventListener(type, cb, { capture }));
     }
@@ -653,7 +654,7 @@
       const list = map.get(String(type));
       if (!list) return;
       const i = list.findIndex((l) => l.cb === cb && l.capture === capture);
-      if (i >= 0) { list[i].removed = true; list.splice(i, 1); if (type === "wheel" || type === "mousewheel") _int.__wheelHeard?.(self); }
+      if (i >= 0) { list[i].removed = true; list.splice(i, 1); if (self === g && String(type).startsWith("device")) _int.__tiltUnheard?.(String(type)); if (type === "wheel" || type === "mousewheel") _int.__wheelHeard?.(self); }
     }
     dispatchEvent(ev) {
       const self = this ?? g;

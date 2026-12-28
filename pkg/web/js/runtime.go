@@ -145,7 +145,8 @@ type Runtime struct {
 	canvases *canvasHost
 	zone     *time.Location // see SetPlace
 	v8iso    *v8.Isolate
-	trust    bool // NeedTrust
+	Slower   *Slower // may be nil
+	trust    bool    // NeedTrust
 	first    firstFunctions
 	builtins int // properties of the global object that are not the page's
 

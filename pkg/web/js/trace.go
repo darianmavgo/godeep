@@ -23,18 +23,20 @@ type mark struct {
 	start time.Time
 	data  trace.Args
 	frame bool // the frame is among the data
+	plain bool // without data, and of the category for details
 }
 
 func (r *Runtime) initTrace() {
-	if r.Trace == nil {
-		return
-	}
 	r.v8iso.Busy = func() func() {
-		if !r.Trace.Measured() {
-			return func() {}
+		slow := r.Slower.Begin(r.v8iso)
+		if r.Trace == nil || !r.Trace.Measured() {
+			return slow
 		}
 		end := r.Trace.Work(trace.Script)
-		return func() { end(false) }
+		return func() { slow(); end(false) }
+	}
+	if r.Trace == nil {
+		return
 	}
 	r.v8iso.Compiled = func(s *v8.Script, began time.Time) {
 		r.Trace.Compiled(clock.Since(began))
@@ -83,7 +85,11 @@ func (r *Runtime) traced(what string, a []value.Value) {
 		if n := len(r.marks); n > 0 {
 			m := r.marks[n-1]
 			r.marks = r.marks[:n-1]
-			if rec != nil && m.name != "" {
+			switch {
+			case rec == nil || m.name == "":
+			case m.plain:
+				r.Trace.Since(rec, m.name, "disabled-by-default-"+trace.Timeline, m.start, trace.Args{})
+			default:
 				args := trace.Args{"data": m.data}
 				if m.frame {
 					args = r.Trace.Data(rec, m.data)
@@ -110,13 +116,15 @@ func (r *Runtime) traced(what string, a []value.Value) {
 		data := trace.Args{"type": arg(0).ToString()}
 		r.Trail(data)
 		r.marks = append(r.marks, mark{name: "EventDispatch", start: clock.Now(), data: data})
+	case "plain":
+		r.marks = append(r.marks, mark{name: arg(0).ToString(), start: clock.Now(), plain: true})
 	case "time", "timeEnd": // console.time
 		label, ph := arg(0).ToString(), "b"
 		if what == "timeEnd" {
 			ph = "e"
 		}
 		rec.Add(trace.Event{Name: label, Cat: trace.Console, Ph: ph, ID: "0x" + strconv.FormatUint(uint64(r.Trace.Process)<<32|uint64(crc32.ChecksumIEEE([]byte(label))), 16), At: clock.Now(),
-			Process: r.Trace.Process, Thread: trace.Main})
+			Process: r.Trace.Process, Thread: r.Trace.Thread})
 	case "begin", "asked": // its name, and then the names and values of what it says
 		data := trace.Args{}
 		for i := 1; i+1 < len(a); i += 2 {
@@ -131,7 +139,7 @@ func (r *Runtime) traced(what string, a []value.Value) {
 			if name == "XHRReadyStateChange" || name == "AbortPostTaskCallback" {
 				r.Trail(data)
 			}
-			r.marks = append(r.marks, mark{name, clock.Now(), data, name != "HandlePostMessage"})
+			r.marks = append(r.marks, mark{name: name, start: clock.Now(), data: data, frame: name != "HandlePostMessage"})
 		}
 	case "mark", "measure":
 		r.userTiming(rec, what, arg(0).ToString(), arg(1).ToNumber(), arg(2).ToNumber(), arg(3))
@@ -144,7 +152,7 @@ func (r *Runtime) traced(what string, a []value.Value) {
 			n = 1 + int(id-r.interaction)/7 // they are 7 apart
 		}
 		r.measures++
-		e := trace.Event{Name: "EventTiming", Cat: trace.Timeline, Ph: "b", ID: "0x" + hex(r.measures), At: r.wall(arg(1).ToNumber()), Process: r.Trace.Process, Thread: trace.Main,
+		e := trace.Event{Name: "EventTiming", Cat: trace.Timeline, Ph: "b", ID: "0x" + hex(r.measures), At: r.wall(arg(1).ToNumber()), Process: r.Trace.Process, Thread: r.Trace.Thread,
 			Args: r.Trace.Data(rec, trace.Args{"type": arg(0).ToString(), "timeStamp": arg(1).ToNumber(), "enqueuedToMainThreadTime": arg(1).ToNumber(), "duration": arg(2).ToNumber() - arg(1).ToNumber(),
 				"processingStart": arg(3).ToNumber(), "processingEnd": arg(4).ToNumber(), "cancelable": arg(5).ToString() == "true", "interactionId": id, "interactionOffset": n, "nodeId": arg(7).ToNumber()})}
 		rec.Add(e)
@@ -184,7 +192,7 @@ func (r *Runtime) userTiming(rec *trace.Recorder, what, name string, start, took
 		}
 		args = trace.Args{"data": data}
 	}
-	e := trace.Event{Name: name, Cat: trace.UserTiming, Ph: "I", At: at, Args: args, Process: r.Trace.Process, Thread: trace.Main}
+	e := trace.Event{Name: name, Cat: trace.UserTiming, Ph: "I", At: at, Args: args, Process: r.Trace.Process, Thread: r.Trace.Thread}
 	if what == "mark" {
 		rec.Add(e)
 		return

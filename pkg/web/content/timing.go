@@ -387,6 +387,7 @@ type part struct {
 	area       float64
 	natural    [2]int
 	plain      bool // a picture that says too little to be the largest
+	css        bool // a picture of its style
 }
 
 // view collects them.
@@ -395,6 +396,8 @@ type view struct {
 	w, h  float64
 	any   bool // something else is painted
 	parts []part
+
+	beyond float64 // with it parts are whole, and so far outside the window too
 }
 
 // leastEntropy is how many bits a point of the largest picture has at least
@@ -403,6 +406,12 @@ const leastEntropy = 0.05
 
 func (v *view) add(q part) {
 	whole := q.w * q.h
+	if far := v.beyond; far > 0 {
+		if q.w > 0 && q.h > 0 && q.x < v.w+far && q.x+q.w > -far && q.y < v.h+far && q.y+q.h > -far {
+			v.parts = append(v.parts, q)
+		}
+		return
+	}
 	x0, y0, x1, y1 := max(q.x, 0), max(q.y, 0), min(q.x+q.w, v.w), min(q.y+q.h, v.h)
 	if x1 <= x0 || y1 <= y0 {
 		return
@@ -458,7 +467,7 @@ func (v *view) pictures(st *css.Style, n *dom.Node) {
 					at = abs
 				}
 				b := l.Img.Bounds()
-				v.add(part{n: n, picture: true, url: at, x: x, y: y, w: w, h: h, natural: [2]int{b.Dx(), b.Dy()}})
+				v.add(part{n: n, picture: true, css: true, url: at, x: x, y: y, w: w, h: h, natural: [2]int{b.Dx(), b.Dy()}})
 			}
 		}
 	}

@@ -1497,6 +1497,12 @@
     Object.assign(d._hi, { model: text(h.Model), wow64: h.WoW64 === "?1", formFactors: (h.FormFactors || "").split(", ").filter(Boolean).map((v) => JSON.parse(v)) });
     return d;
   };
+  define(_int, "__segments", () => {
+    if (g.parent !== g) return null;
+    const w = g.innerWidth, h = g.innerHeight, c = device?.crease, r = (...a) => new g.DOMRect(...a);
+    return !c ? [r(0, 0, w, h)] : c.upright ? [r(0, 0, c.at, h), r(c.end, 0, w - c.end, h)] : [r(0, 0, w, c.at), r(0, c.end, w, h - c.end)];
+  });
+  define(_int, "__posture", () => device?.posture || "continuous");
   let deviceData, deviceLanguages;
   const setDevice = (d) => {
     device = d;
@@ -1520,9 +1526,11 @@
   let type, angle;
   _int.__emulating = () => { type = screenOrientation.type; angle = screenOrientation.angle; };
   _int.__emulated = (json) => {
-    const was = JSON.stringify(device?.place);
+    const was = JSON.stringify(device?.place), folded = device?.posture;
     setDevice(json ? JSON.parse(json) : null);
     if (device?.place && JSON.stringify(device.place) !== was) for (const [ok, err] of watches.values()) tellPlace(ok, err);
+    _int.__sensors?.(device?.sensors, device?.tilts);
+    if (device?.posture !== folded) _int.__task(() => _int.__dispatchTo(g.navigator.devicePosture, new Event("change")));
     if (type === screenOrientation.type && angle === screenOrientation.angle) return;
     if (device?.mobile) _int.__dispatchTo(g, new Event("orientationchange"));
     _int.__dispatchTo(screenOrientation, new Event("change"));
@@ -1614,7 +1622,7 @@
     get effectiveType() { return networkNow()[1]; }
     get downlink() { return networkNow()[3]; }
     get rtt() { return networkNow()[2]; }
-    get saveData() { return false; }
+    get saveData() { return !!device?.saveData; }
   }
   _int.__defineHandlers(NetworkInformation.prototype, ["onchange"]);
   // What a script puts on the clipboard: types and, for each, a Blob, a text or a
@@ -3136,7 +3144,7 @@
   // MessagePort, MessageChannel, BroadcastChannel, workers and postMessage are in
   // 42_worker.js.
   define(_int, "__deliverWindowMessage", (dataJSON, origin, from) => {
-    _int.__dispatchTo(g, _int.__unpack(dataJSON, { origin: String(origin || ""), source: from > 0 ? windowOf(from) : host("hasParent") ? g.parent : null }));
+    _int.__hears(dataJSON, () => _int.__dispatchTo(g, _int.__unpack(dataJSON, { origin: String(origin || ""), source: from > 0 ? windowOf(from) : host("hasParent") ? g.parent : null })));
   });
   // ---- Other windows: what window.open, opener and MessageEvent.source give.
   // Their pages run elsewhere, so what is on the page's own site there can be
@@ -3196,7 +3204,7 @@
       __proto__: null,
       postMessage(message, targetOrigin, transfer) {
         const m = _int.__toWindow(arguments);
-        host("windowPost", id, _int.__pack(m.what, message, m.transfer), m.to === "/" ? g.location.origin : m.to);
+        host("windowPost", id, _int.__packTo(m, message), m.to === "/" ? g.location.origin : m.to);
       },
       close() { host("windowClose", id); },
       focus() { host("windowShow", id); },
@@ -3272,8 +3280,8 @@
     };
     const [, upId, topId] = host("farMe") || [];
     const barred = (url) => { throw mayNot(url); };
-    const toParent = (m, message) => host("parentPostMessage", _int.__pack(m.what, message, m.transfer), m.to);
-    const toTop = (m, message) => host("farPost", topId, _int.__pack(m.what, message, m.transfer), m.to);
+    const toParent = (m, message) => host("parentPostMessage", _int.__packTo(m, message), m.to);
+    const toTop = (m, message) => host("farPost", topId, _int.__packTo(m, message), m.to);
     const front = (o) => _int.__front(_int.__farWindow(o), { __proto__: null, postMessage: _int.__nativeAs({ postMessage(message) { o.post(_int.__toWindow(arguments), message); } }.postMessage, "postMessage") }, o.id);
     const parent = front({ id: upId, post: toParent, go: host("nested") ? barred : lead, self: () => parent, parent: () => _int.__windowNo(host("farParent", upId)), top: () => g.top });
     const top = host("nested") ? front({ id: topId, post: toTop, go: lead, self: () => top }) : parent;
@@ -5384,7 +5392,7 @@
   }
   if (!("documentPictureInPicture" in g)) define(g, "documentPictureInPicture", Object.assign(new EventTarget(), { window: null, requestWindow() { return Promise.reject(new DOMException("Not supported", "NotSupportedError")); } }));
   if (!("launchQueue" in g)) define(g, "launchQueue", { setConsumer() {} });
-  if (!("viewport" in g)) define(g, "viewport", { segments: null });
+  if (!("viewport" in g)) define(g, "viewport", {});
   if (!("Temporal" in g)) define(g, "Temporal", { Now: { instant() { return { epochMilliseconds: Date.now() }; }, timeZoneId() { return "UTC"; } } });
   _int.__defineHandlers(g, [
     "onafterprint", "onappinstalled", "onbeforeinstallprompt", "onbeforeprint", "onbeforexrselect",
@@ -5505,7 +5513,7 @@
         unlock() {},
       },
       virtualKeyboard: Object.assign(new EventTarget(), { boundingRect: new DOMRect(), overlaysContent: false, show() {}, hide() {} }),
-      devicePosture: Object.assign(new EventTarget(), { type: "continuous", onchange: null }),
+      devicePosture: new EventTarget(),
       login: { setStatus() { return Promise.resolve(); } },
       managed: Object.assign(new EventTarget(), { getManagedConfiguration() { return Promise.resolve({}); } }),
       presentation: { defaultRequest: null, receiver: null },
