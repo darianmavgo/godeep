@@ -698,6 +698,9 @@ func (w *Tab) frame(gtx layout.Context) {
 	w.signInOverlay(gtx)
 	w.passkeyOverlay(gtx)
 	w.dialogOverlay(gtx)
+	if t := w.tools; t != nil && t.out.Load() == nil { // those of the tools are the window's too
+		t.tab.dialogOverlay(gtx)
+	}
 	w.autocompleteOverlay(gtx)
 }
 

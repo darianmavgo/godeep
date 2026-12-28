@@ -507,7 +507,15 @@ type how struct {
 	Await   bool    `json:"awaitPromise"`
 	Pure    bool    `json:"throwOnSideEffect"`
 	API     bool    `json:"includeCommandLineAPI"`
+	User    bool    `json:"userGesture"`
 	Unique  *string `json:"uniqueContextId"`
+}
+
+// begin makes the page believe that the user has just used it, if the call asks for that.
+func (h *how) begin(w *world) {
+	if h.User && w.page != nil {
+		w.page.UsedByTools()
+	}
 }
 
 func (h *how) group() string {
@@ -542,7 +550,7 @@ func (r *scripts) terminate(c *Call) (any, error) {
 func (r *scripts) evaluate(c *Call) (result any, err error) {
 	var in struct {
 		how
-		Expression string       `json:"expression" need:""`
+		Expression source       `json:"expression" need:""`
 		World      *int         `json:"contextId"`
 		Timeout    *float64     `json:"timeout"`
 		Unbroken   bool         `json:"disableBreaks"`
@@ -565,6 +573,7 @@ func (r *scripts) evaluate(c *Call) (result any, err error) {
 	var failed error
 	later := false
 	e := w.do(in.Silent || in.Pure, limitOf(in.Timeout), func(ctx context.Context) {
+		in.begin(w)
 		if in.Unsafe != nil && !*in.Unsafe {
 			w.page.EvalAsPage()
 		}
@@ -573,7 +582,7 @@ func (r *scripts) evaluate(c *Call) (result any, err error) {
 		}
 		if in.Pure {
 			v, failed = w.in.Purely(func() (v value.Value, err error) {
-				v, later, err = w.run(ctx, in.Expression, in.Repl)
+				v, later, err = w.run(ctx, string(in.Expression), in.Repl)
 				return v, err
 			})
 			if failed == nil && (later || in.Await && !in.Repl) {
@@ -583,7 +592,7 @@ func (r *scripts) evaluate(c *Call) (result any, err error) {
 			}
 			return
 		}
-		run := func() { v, later, failed = w.run(ctx, in.Expression, in.Repl) }
+		run := func() { v, later, failed = w.run(ctx, string(in.Expression), in.Repl) }
 		if d := w.in.Debugging(); d != nil && in.Unbroken {
 			d.Unbroken(run)
 		} else {
@@ -656,6 +665,7 @@ func (r *scripts) callFunctionOn(c *Call) (result any, err error) {
 		return nil, err
 	}
 	e := w.do(in.Silent || in.Pure, 0, func(ctx context.Context) {
+		in.begin(w)
 		var args []value.Value
 		for _, a := range in.Args {
 			var x value.Value
@@ -955,7 +965,7 @@ func (r *scripts) lexicalNames(c *Call) (any, error) {
 
 func (r *scripts) compile(c *Call) (result any, err error) {
 	var in struct {
-		Expression string `json:"expression"`
+		Expression source `json:"expression"`
 		URL        string `json:"sourceURL"`
 		Persist    bool   `json:"persistScript"`
 		World      *int   `json:"executionContextId"`
@@ -971,7 +981,7 @@ func (r *scripts) compile(c *Call) (result any, err error) {
 		return nil, err
 	}
 	back := w.within()
-	code, failed := w.in.CompileAt(in.Expression, in.URL, false)
+	code, failed := w.in.CompileAt(string(in.Expression), in.URL, false)
 	back()
 	if failed != nil {
 		_, d, err := w.thrown(failed, "")

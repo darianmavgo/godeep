@@ -4,6 +4,7 @@
 package wasmbin
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -434,7 +435,9 @@ func HiddenName(i int) string { return fmt.Sprintf("\x00#%d", i) }
 // Relink returns the module as it is run: all imports come from the module
 // from, as "0", "1" and so on, and the module is called name. Custom sections
 // are gone.
-func (m *Module) Relink(from, name string) []byte {
+func (m *Module) Relink(from, name string) []byte { return m.relink(from, name, nil, nil, nil) }
+
+func (m *Module) relink(from, name string, stops *Stops, helpers [][3]uint32, code []byte) []byte {
 	b := &Builder{}
 	b.start(name)
 	if len(m.sections) == 0 {
@@ -444,7 +447,7 @@ func (m *Module) Relink(from, name string) []byte {
 		n    int
 		body []byte
 	}
-	var globals, exports extra
+	var globals, exports, types, funcs, tables extra
 	if m.Refs() {
 		for i := range m.Imported(Func) {
 			at := uint64(len(m.Globals) + globals.n)
@@ -467,6 +470,21 @@ func (m *Module) Relink(from, name string) []byte {
 			exports.body = appendExport(exports.body, GlobalName(i), Global, uint64(i))
 		}
 	}
+	if stops != nil {
+		stops.On, stops.Entry = uint32(len(m.Globals)+globals.n), uint32(len(m.Globals)+globals.n+1)
+		globals.n += 2
+		globals.body = append(globals.body, 0x7f, 1, 0x41, 0, 0x0b, 0x7f, 1, 0x41, 0, 0x0b)
+		types = extra{3, []byte{0x60, 1, 0x7f, 0, 0x60, 3, 0x7f, 0x7f, 0x7f, 0, 0x60, 0, 0}}
+		for _, k := range helpers {
+			t := len(m.Types) + 2
+			if len(helperType(k[0]).Params) > 0 {
+				t--
+			}
+			funcs.n++
+			funcs.body = binary.AppendUvarint(funcs.body, uint64(t))
+		}
+		tables = extra{1, appendDesc(nil, Desc{Kind: Table, Elem: FuncRef, Limits: Limits{Min: m.slots()}})}
+	}
 	// more writes section id with what is added to its vector.
 	more := func(id byte, body []byte, x *extra) {
 		n, l := binary.Uvarint(body)
@@ -474,6 +492,9 @@ func (m *Module) Relink(from, name string) []byte {
 		x.n = 0
 	}
 	for _, s := range m.sections {
+		if tables.n > 0 && place(s.id) > place(4) {
+			more(4, nil, &tables)
+		}
 		if globals.n > 0 && place(s.id) > place(6) {
 			more(6, nil, &globals)
 		}
@@ -481,6 +502,15 @@ func (m *Module) Relink(from, name string) []byte {
 			more(7, nil, &exports)
 		}
 		switch {
+		case stops != nil && s.id == 1:
+			more(1, s.body, &types)
+		case stops != nil && s.id == 3:
+			more(3, s.body, &funcs)
+		case stops != nil && s.id == 4:
+			more(4, s.body, &tables)
+		case stops != nil && s.id == 8:
+		case stops != nil && s.id == 10:
+			b.section(10, m.stopCode(stops, helpers, code))
 		case s.id == 2:
 			var c Builder
 			for i, im := range m.Imports {
@@ -565,6 +595,7 @@ type Builder struct {
 	exports  int
 	exported []byte
 	declared []uint32
+	active   [][]byte // segments of elements
 	code     []byte
 }
 
@@ -604,11 +635,14 @@ func (b *Builder) Import(module, name string, d Desc) uint32 {
 }
 
 // Func defines a function without locals; body leaves out the final end.
-func (b *Builder) Func(t uint32, body []byte) uint32 {
+func (b *Builder) Func(t uint32, body []byte) uint32 { return b.define(t, []byte{0}, body) }
+
+// define is Func with a declaration of locals.
+func (b *Builder) define(t uint32, locals, body []byte) uint32 {
 	b.own[Func]++
 	b.defs[Func] = binary.AppendUvarint(b.defs[Func], uint64(t))
-	b.code = binary.AppendUvarint(b.code, uint64(len(body)+2))
-	b.code = append(append(append(b.code, 0), body...), 0x0b)
+	b.code = binary.AppendUvarint(b.code, uint64(len(locals)+len(body)+1))
+	b.code = append(append(append(b.code, locals...), body...), 0x0b)
 	return b.next(Func)
 }
 
@@ -651,12 +685,16 @@ func (b *Builder) Bytes(name string) []byte {
 	vec(13, b.own[Tag], b.defs[Tag])
 	vec(6, b.own[Global], b.defs[Global])
 	vec(7, b.exports, b.exported)
-	if len(b.declared) > 0 {
-		e := binary.AppendUvarint([]byte{3, 0}, uint64(len(b.declared))) // declarative, of functions
-		for _, i := range b.declared {
-			e = binary.AppendUvarint(e, uint64(i))
+	elems := bytes.Join(b.active, nil)
+	if n := len(b.active); len(b.declared) > 0 || n > 0 {
+		if len(b.declared) > 0 {
+			n++
+			elems = binary.AppendUvarint(append(elems, 3, 0), uint64(len(b.declared))) // declarative, of functions
+			for _, i := range b.declared {
+				elems = binary.AppendUvarint(elems, uint64(i))
+			}
 		}
-		vec(9, 1, e)
+		vec(9, n, elems)
 	}
 	vec(10, b.own[Func], b.code)
 	return b.out
