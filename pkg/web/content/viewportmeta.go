@@ -20,7 +20,7 @@ const (
 	viewExtend = -4 // extend-to-zoom
 )
 
-// telephoneWidth is what a page gets that says nothing of a viewport.
+// telephoneWidth is the least that a page gets that says nothing of a viewport.
 const telephoneWidth = 980
 
 type viewportMeta struct {
@@ -164,7 +164,7 @@ func larger(a, b float64) float64  { return max(a, b) }
 // that the page wants: the first, which may be viewAuto, and the limits.
 func (m viewportMeta) resolve(w, h float64) (width, height, zoom, low, high float64) {
 	if !m.said {
-		m = viewportMeta{minW: viewExtend, maxW: telephoneWidth, minH: viewAuto, maxH: viewAuto, zoom: viewAuto, least: 0.25, most: 5}
+		m = viewportMeta{minW: telephoneWidth, maxW: viewAuto, minH: viewAuto, maxH: viewAuto, zoom: viewAuto, least: 0.25, most: 5}
 	} else if m.maxW == viewAuto {
 		if m.zoom == viewAuto {
 			m.minW, m.maxW = viewExtend, telephoneWidth

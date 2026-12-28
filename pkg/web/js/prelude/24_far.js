@@ -107,7 +107,7 @@
     if (el) return _int.__windowIn(_int.__wrap(el));
     let w = others.get(id);
     if (!w) {
-      const post = (m, message) => host("farPost", id, _int.__pack(m.what, message, m.transfer), m.to);
+      const post = (m, message) => host("farPost", id, _int.__packTo(m, message), m.to);
       w = { near: undefined, front: _int.__front(_int.__farWindow({
         id, post, self: () => w.front, parent: () => windowNo(host("farParent", id)), top: () => g.top,
         go(url) { throw new g.DOMException("The current window does not have permission to navigate the target frame to '" + url + "'.", "SecurityError"); },
@@ -122,6 +122,6 @@
   _int.__windowNo = windowNo;
   _int.__nativeAs = native;
   _int.__deliverFarMessage = (data, origin, from) => {
-    _int.__dispatchTo(g, _int.__unpack(data, { origin, source: windowNo(from) }));
+    _int.__hears(data, () => _int.__dispatchTo(g, _int.__unpack(data, { origin, source: windowNo(from) })));
   };
 })();

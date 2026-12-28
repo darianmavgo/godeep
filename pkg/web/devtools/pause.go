@@ -552,6 +552,7 @@ func (h *shared) stopped(ctx context.Context, e *engine, p *v8.Pause) {
 	}
 	h.loop(ctx)
 	h.paused, h.ctx = false, nil
+	h.waited()
 	if h.left.Load() {
 		return
 	}
@@ -579,6 +580,7 @@ func (h *shared) begins(ctx context.Context, e *engine, id int) v8.After {
 	}
 	h.loop(ctx)
 	h.paused, h.first, h.ctx = false, false, nil
+	h.waited()
 	if h.left.Load() {
 		return v8.AfterNone
 	}
@@ -680,4 +682,11 @@ func (s *Session) CancelPause() {
 		a.h.atNextCall(false)
 	}
 	a.why = a.why[:max(len(a.why)-1, 0)]
+}
+
+// waited is told that the page has stood still, which is no work for a slower processor.
+func (h *shared) waited() {
+	if h.page != nil && h.page.Runtime != nil {
+		h.page.Runtime.Slower.Waited()
+	}
 }

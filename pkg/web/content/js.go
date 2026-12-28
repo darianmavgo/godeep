@@ -561,6 +561,7 @@ func (p *Page) EnsureJS() error {
 	if p.emu.Emulation != nil {
 		p.emu.puts(rt)
 	}
+	p.slowsDown()
 	p.JSDOM = js.BindDOM(rt, p.Doc, p)
 	rt.Near = p.near
 	rt.MayGoTo = p.mayGiveScript
@@ -626,6 +627,7 @@ func (p *Page) EnsureJS() error {
 	}
 	p.setBreaks(Breaks{})
 	p.tellArrival(p.arrival)
+	p.tellMissed()
 	rt.OnLong = func(begun, took float64) {
 		_, _ = rt.Call("__longTask", begun, took)
 	}
@@ -645,7 +647,7 @@ func (p *Page) EnsureJS() error {
 		}
 	}
 	rt.EndNatives()
-	if p.trace == nil || p.trace.Outermost() {
+	if p.trace == nil || p.self != nil || p.trace.Outermost() {
 		fetch.Begins(p.ctxOrBG(), rt)
 	}
 	// From here on: the engine's own start is not to be cut off, and a load that
@@ -2351,6 +2353,7 @@ func (p *Page) muteErrors(address string, from fetchFrom) {
 func (p *Page) ensureBox() *layout.Box {
 	p.lookAround()
 	p.ApplyAsyncImages()
+	p.sizeNow()
 	if p.stylesDirty || p.Styles == nil {
 		p.RefreshStyles()
 	}
@@ -2702,9 +2705,12 @@ func (p *Page) standsAlone(n *dom.Node, st *css.Style) bool {
 // Viewport returns the viewport size and scroll offset.
 func (p *Page) Viewport() (w, h, scrollX, scrollY float64) {
 	p.lookAround()
+	p.sizeNow()
 	w, h = p.viewportW, p.viewportH
 	if p.onDevice() {
-		w, h = math.Round(p.emu.fit.w/p.emu.fit.least), math.Round(p.emu.fit.h/p.emu.fit.least)
+		// VisualViewport's MainFrameSize: gfx::ScaleToCeiledSize, in floats.
+		by := 1 / float32(p.emu.fit.least)
+		w, h = math.Ceil(float64(float32(p.emu.fit.w)*by)), math.Ceil(float64(float32(p.emu.fit.h)*by))
 	}
 	if w <= 0 {
 		w = DefaultViewport
@@ -2730,12 +2736,8 @@ func (p *Page) ScrollTo(x, y float64) {
 // Changed marks style and layout stale after a DOM mutation.
 func (p *Page) Changed() {
 	if p.trace.On() != nil {
-		if !p.stylesDirty {
-			p.traceStale("ScheduleStyleRecalculation", nil)
-		}
-		if !p.boxDirty {
-			p.traceStale("InvalidateLayout", nil)
-		}
+		p.traceStale("ScheduleStyleRecalculation", nil)
+		p.traceStale("InvalidateLayout", nil)
 	}
 	p.noteDirty("changed")
 	p.svgsDirty = p.svgsDirty || len(p.svgCache) > 0 // a shape can change without a style
@@ -2903,6 +2905,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "matchMedia":
 		if len(a) > 1 {
 			p.lookAround()
+			p.sizeNow()
 			p.findDisplay()
 			return p.screen().Matches(fmt.Sprint(a[1])), nil
 		}

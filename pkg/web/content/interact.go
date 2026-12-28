@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"godeep/board/clock"
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
@@ -317,7 +318,7 @@ func (p *Page) RenderViewport(dst *image.NRGBA, scale float64, focused *dom.Node
 	painted := p.traceFrame()
 	p.SetPixelRatio(scale)
 	p.SetViewport(vw, vh)
-	box, start := p.LayoutBox(vw, focused), time.Now()
+	box, start := p.LayoutBox(vw, focused), clock.Now()
 	if box == nil {
 		painted(nil, scale, start)
 		return 0, 0
@@ -341,7 +342,7 @@ func (p *Page) ScrollViewport(dst *image.NRGBA, in *paint.Sliding, scale float64
 	if box == nil || box != was || p.eyes() || p.viewRect(dst.Rect, scale) != dst.Rect {
 		return p.RenderViewport(dst, scale, focused)
 	}
-	painted, start := p.traceFrame(), time.Now()
+	painted, start := p.traceFrame(), clock.Now()
 	paint.Scroll(dst, in, box, scale, from)
 	painted(dst, scale, start)
 	p.flashPaints()
@@ -842,6 +843,7 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 		defer p.slowly()()
 	}
 	imgs := p.ApplyAsyncImages()
+	p.drawn.pictures.stale = p.drawn.pictures.stale || imgs
 	had := p.bubble != nil
 	left := minWait(p.bubbleTime(), p.goOnByItself())
 	imgs = imgs || had && p.bubble == nil
@@ -854,6 +856,9 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 		if p.seen.stale = p.seen.stale || imgs || p.lastBox != p.seen.box; p.trace.On() != nil {
 			p.tellPainted()
 		} else if s := &p.seen; p.lastBox != nil && !p.hidden { // a recording that begins later isn't told of it
+			if !s.painted {
+				s.first = time.Now()
+			}
 			s.painted, s.content, s.closed = true, true, true
 		}
 		return imgs || !p.motions.shown && p.moving.moved, left, false

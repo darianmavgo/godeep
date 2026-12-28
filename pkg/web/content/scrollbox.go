@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"godeep/board/clock"
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/layout"
@@ -360,7 +361,7 @@ func (p *Page) PaintPart(dst *image.NRGBA, scale float64, part image.Rectangle) 
 	if p.lastBox == nil || part.Empty() {
 		return painted
 	}
-	end, start := p.traceFrame(), time.Now()
+	end, start := p.traceFrame(), clock.Now()
 	if p.eyes() {
 		paint.PaintView(dst, p.lastBox, scale, p.viewRect(dst.Rect, scale))
 		p.see(dst, scale)

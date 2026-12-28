@@ -25,7 +25,7 @@
     RTCErrorEvent: { error: null }, RTCPeerConnectionIceEvent: { candidate: null },
     RTCPeerConnectionIceErrorEvent: { address: null, port: null, url: "", errorCode: 0, errorText: "" },
     RTCTrackEvent: { receiver: null, track: null, streams: [], transceiver: null },
-    SpeechSynthesisEvent: { utterance: null, charIndex: 0, charLength: 0, elapsedTime: 0, name: "" },
+    SensorErrorEvent: { error: null }, SpeechSynthesisEvent: { utterance: null, charIndex: 0, charLength: 0, elapsedTime: 0, name: "" },
     TaskPriorityChangeEvent: { previousPriority: "user-visible" }, TrackEvent: { track: null },
   };
   const eventClass = _int.__eventClass;
@@ -103,13 +103,16 @@
 
   let rec = null, lastTask = 0; // see trace.go
   _int.__recorder((f) => { rec = f; });
-  const queue = []; // { run, signal, priority }
-  const rank = (t) => priorities.indexOf(t.priority || (t.signal && t.signal.priority) || "user-visible");
+  const { __checkpoint } = _int, queue = []; // { run, signal, priority }
+  let current = null; // the task that runs, with its microtasks: what yields in it goes on like it
+  const rank = (t) => priorities.indexOf(t.priority || (t.signal && t.signal.priority) || "user-visible") * 2 - (t.goesOn ? 1 : 0);
   const pump = () => {
     let at = 0;
     for (let i = 1; i < queue.length; i++) if (rank(queue[i]) < rank(queue[at])) at = i;
     const t = queue.splice(at, 1)[0];
-    if (t) t.run();
+    if (!t) return;
+    current = t;
+    try { t.run(); __checkpoint(); } finally { current = null; }
   };
   class Scheduler {
     postTask(callback, opts = {}) {
@@ -138,7 +141,29 @@
         if (delay > 0) timer = _int.__later(add, delay); else add();
       });
     }
-    yield() { return new Promise((resolve) => { queue.unshift({ priority: "user-blocking", run: resolve }); _int.__task(pump); }); }
+    yield() {
+      const { signal = null, priority = null } = current || {};
+      return new Promise((resolve, reject) => {
+        if (signal && signal.aborted) { reject(signal.reason); return; }
+        const id = lastTask++, now = () => priority || (signal && signal.priority) || "user-visible";
+        const task = { signal, priority, goesOn: true, run() {
+          if (signal) signal.removeEventListener("abort", stop);
+          if (rec !== null) rec("begin", "RunYieldContinuation", "taskId", id, "priority", now());
+          resolve();
+          if (rec !== null) rec("end");
+        } };
+        const stop = () => {
+          if (rec !== null) { rec("begin", "AbortYieldContinuation", "taskId", id); rec("end"); }
+          const i = queue.indexOf(task);
+          if (i >= 0) queue.splice(i, 1);
+          reject(signal.reason);
+        };
+        if (signal) signal.addEventListener("abort", stop, { once: true });
+        if (rec !== null) rec("asked", "ScheduleYieldContinuation", "taskId", id, "priority", now());
+        queue.push(task);
+        _int.__task(pump);
+      });
+    }
   }
   const scheduler = new Scheduler();
   Object.defineProperty(g, "scheduler", { get() { return scheduler; }, set(v) { Object.defineProperty(g, "scheduler", { value: v, writable: true, configurable: true, enumerable: true }); }, configurable: true, enumerable: true });
