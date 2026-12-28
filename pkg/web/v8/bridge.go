@@ -567,7 +567,11 @@ func (f *Front) Get(ctx Ctx, key string, recv V) (V, error) {
 	if err != nil {
 		return value.Undefined(), err
 	}
-	return ignition.Get(ctx, f.iso, at, key, f.recv(recv))
+	v, err := ignition.Get(ctx, f.iso, at, key, f.recv(recv))
+	if in := f.iso.realm(); in != nil && (key == "parent" || key == "top") && v.Kind() == value.KindObject && v.Obj() == f.iso.shapes.Main.State.(*realmState).global {
+		return value.FromObject(f.iso.global), err // a frame has the window of the world that asks above it
+	}
+	return v, err
 }
 
 func (f *Front) Set(ctx Ctx, key string, val, recv V) (bool, error) {

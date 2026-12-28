@@ -559,6 +559,9 @@ func WithSealed(ctx context.Context) context.Context {
 	return context.WithValue(ctx, frameKey{}, f)
 }
 
+// FrameID is what WithFrame has said.
+func FrameID(ctx context.Context) string { return frameOf(ctx).id }
+
 func frameOf(ctx context.Context) frame {
 	f, _ := ctx.Value(frameKey{}).(frame)
 	return f
