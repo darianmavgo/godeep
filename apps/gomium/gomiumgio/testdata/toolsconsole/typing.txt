@@ -155,6 +155,8 @@ ArrowDown "first()|"
 ArrowDown "2 + 2|"
 ArrowDown "shop.open|"
 ArrowDown "half|"
+"a|\nb"
+"shop.open|"
 - info <  43
 open brace "function f() {\n    |"
 shift "x\n|"

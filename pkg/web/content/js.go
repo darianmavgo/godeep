@@ -2605,6 +2605,9 @@ func (p *Page) TextRects(n *dom.Node, from, to int) []float64 {
 	if n.Type != dom.TypeText || n.Parent == nil {
 		return nil
 	}
+	if from == to {
+		return p.caretRects(n, from)
+	}
 	// Layout knows the text of an element, not of its nodes, and drops white
 	// space: count the other characters.
 	a, b, all := 0, 0, 0
