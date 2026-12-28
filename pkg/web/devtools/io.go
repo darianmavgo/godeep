@@ -47,6 +47,15 @@ func (s *Session) stream(b []byte) string {
 	return id
 }
 
+// add gives the stream with a handle more bytes, which aren't text.
+func (f *streams) add(id string, b []byte) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if o := f.all[id]; o != nil {
+		o.b, o.binary = append(o.b, b...), true
+	}
+}
+
 // resolveBlob names a Blob of a script: the client reads it as the stream "blob:" and that.
 func (s *Session) resolveBlob(c *Call) (any, error) {
 	var in struct {

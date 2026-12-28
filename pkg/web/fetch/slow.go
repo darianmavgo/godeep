@@ -34,30 +34,31 @@ type Conditions struct {
 	Up      float64
 }
 
-// Emulate has the requests of the tab go as the first of rules says that is for them.
-// Those that have been slowed already go on as it says now. Kept answers aren't slowed.
-// Of several clients who want that the first counts, until it wants none.
-func (w *Watch) Emulate(who any, rules []Conditions) {
+// Emulate has the requests of the tab go as the first rule says that is for them. rules are
+// those of by, in the place of what they had; those of who came first come first.
+// Requests that have been slowed already go on as it says now. Kept answers aren't slowed.
+func (w *Watch) Emulate(by any, rules []Conditions) {
 	var now []*pace
 	for _, c := range rules {
-		now = append(now, newPace(c))
+		p := newPace(c)
+		p.by = by
+		now = append(now, p)
 	}
 	w.mu.Lock()
-	at := slices.IndexFunc(w.slows, func(s slowedBy) bool { return s.who == who })
-	var old []*pace
-	switch {
-	case at < 0 && len(now) > 0:
-		w.slows = append(w.slows, slowedBy{who, now})
-	case at >= 0:
-		if old = w.slows[at].paces; len(now) > 0 {
-			w.slows[at].paces = now
+	at, old := len(w.paces), []*pace(nil)
+	if i := slices.IndexFunc(w.paces, func(p *pace) bool { return p.by == by }); i >= 0 {
+		at = i
+	}
+	rest := slices.Clone(w.paces[:at])
+	rest = append(rest, now...)
+	for _, p := range w.paces[at:] {
+		if p.by == by {
+			old = append(old, p)
 		} else {
-			w.slows = slices.Delete(w.slows, at, at+1)
+			rest = append(rest, p)
 		}
 	}
-	if w.paces = nil; len(w.slows) > 0 {
-		w.paces = w.slows[0].paces
-	}
+	w.paces = rest
 	if w.changed != nil {
 		close(w.changed)
 		w.changed = nil
@@ -65,6 +66,39 @@ func (w *Watch) Emulate(who any, rules []Conditions) {
 	w.mu.Unlock()
 	for _, p := range old {
 		p.stop(w)
+	}
+}
+
+// Block has the requests of the tab, but not those for documents, fail that the block of
+// anyone says so of. That of by is block from now on, or none.
+func (w *Watch) Block(by any, block func(u *url.URL) bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	blocks := maps.Clone(w.blocks)
+	if delete(blocks, by); block != nil {
+		if blocks == nil {
+			blocks = map[any]func(*url.URL) bool{}
+		}
+		blocks[by] = block
+	}
+	w.blocks = blocks
+}
+
+// blocker is what says whether an address is blocked, or nil.
+func (w *Watch) blocker() func(*url.URL) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	blocks := w.blocks
+	if len(blocks) == 0 {
+		return nil
+	}
+	return func(u *url.URL) bool {
+		for _, block := range blocks {
+			if block(u) {
+				return true
+			}
+		}
+		return false
 	}
 }
 
@@ -85,36 +119,6 @@ func (w *Watch) NoPeers(who any, none bool) {
 func Peerless(ctx context.Context) bool {
 	w, _ := ctx.Value(watchKey{}).(*Watch)
 	return w != nil && w.peerless.Load()
-}
-
-type slowedBy struct {
-	who   any
-	paces []*pace
-}
-
-// Block has the requests of the tab, but not those for documents, fail that block says so of,
-// for each client who.
-func (w *Watch) Block(who any, block func(u *url.URL) bool) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	all := maps.Clone(w.blocks)
-	if all == nil {
-		all = map[any]func(*url.URL) bool{}
-	}
-	if all[who] = block; block == nil {
-		delete(all, who)
-	}
-	w.blocks, w.block = all, nil
-	if len(all) > 0 {
-		w.block = func(u *url.URL) bool {
-			for _, block := range all {
-				if block(u) {
-					return true
-				}
-			}
-			return false
-		}
-	}
 }
 
 func (w *Watch) paceFor(u *url.URL) *pace {
@@ -138,9 +142,7 @@ func (t *watched) refuses() bool {
 }
 
 func (w *Watch) refuses(address string) bool {
-	w.mu.Lock()
-	block := w.block
-	w.mu.Unlock()
+	block := w.blocker()
 	if block == nil {
 		return false
 	}
@@ -168,9 +170,7 @@ func (t *watched) blocked() {
 
 // passes is allow, and that the developer tools don't block where an answer leads.
 func (t *watched) passes(allow func(*url.URL) error) func(*url.URL) error {
-	t.w.mu.Lock()
-	block := t.w.block
-	t.w.mu.Unlock()
+	block := t.w.blocker()
 	if block == nil || t.kind() == "document" || inFrame(t.r.Dest) {
 		return allow
 	}
@@ -338,6 +338,7 @@ const packet = 1500
 // pace shares out what goes through the connection that Conditions say, a packet of
 // each request in turn (network::ThrottlingNetworkInterceptor).
 type pace struct {
+	by any // who asked for it
 	Conditions
 	begun    time.Time
 	down, up lane
@@ -648,13 +649,29 @@ func (w *Watch) paceAndChange(u *url.URL) (*pace, <-chan struct{}) {
 }
 
 // AddHeaders has all requests of the tab carry these too, instead of what they have
-// under the same names, but not those that workers make.
-func (w *Watch) AddHeaders(h http.Header) {
-	if len(h) == 0 {
+// under the same names, but not those that workers make. They are those of by, in the
+// place of what they had.
+func (w *Watch) AddHeaders(by any, h http.Header) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.extras = slices.DeleteFunc(slices.Clone(w.extras), func(e extraHeaders) bool { return e.by == by })
+	if len(h) > 0 {
+		w.extras = append(w.extras, extraHeaders{by, h})
+	}
+	if len(w.extras) == 0 {
 		w.extra.Store(nil)
 		return
 	}
-	w.extra.Store(&h)
+	all := http.Header{}
+	for _, e := range w.extras {
+		maps.Copy(all, e.h)
+	}
+	w.extra.Store(&all)
+}
+
+type extraHeaders struct {
+	by any
+	h  http.Header
 }
 
 // addedReferer is what goes to the server if a request says the Referer has and that is
