@@ -450,6 +450,7 @@ type Page struct {
 	violations          []*fetch.Violation // to tell the page of; guarded by devtoolsMu
 	issues              issues             // for the developer tools
 	cookiesTold         []string           // that a script read, in a frame of another site: see scriptReadsCookies
+	sharedMade          bool               // see sharingIssue
 	styleSeen           byNode[styleCheck]
 	attrs               givenTo
 	scroll              scrolling
@@ -546,8 +547,9 @@ type Page struct {
 		same bool // the person has put it back
 	}
 
-	written                               []*dom.Node // scripts that document.write has made meanwhile
-	byScript                              bool        // document.open made the document anew
+	written                               []*dom.Node        // scripts that document.write has made meanwhile
+	byScript                              bool               // document.open made the document anew
+	badSrcsets                            map[[2]string]bool // whose faults the console has
 	darkMode                              bool
 	darkModeSet                           bool
 	modules                               moduleFiles
@@ -586,7 +588,7 @@ type Page struct {
 	atHead                                *dom.Node           // the links in the headers of the document
 	readied                               map[string]*readied // by address
 	preloadUse                            preloadUse
-	aheadTurn                             *turn               // of the last link that prefetches
+	aheadTurn                             *turn // of the last link that prefetches
 	parentPostMessage                     func(dataJSON, targetOrigin string)
 	iframeDepth                           int
 	frameIn                               *Page // the page around it, if it is in a frame
@@ -1081,7 +1083,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		onBegins:            opt.Begins,
 		targets:             opt.targets,
 		inspected:           opt.inspected,
-		request:             opt.requested(),
+		request:             opt.requested(ctx, f, abs),
 		frameCount:          cmp.Or(opt.frameCount, new(atomic.Int32)),
 		opaque:              opt.Opaque,
 		secure:              secure,
@@ -1138,8 +1140,6 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	out.noticeHeaders(opt.Header)
 	out.atHead = &dom.Node{Type: dom.TypeFragment, Children: headerLinks(opt.Header, out.documentURL())}
 	out.checkAttrs(doc)
-	out.noticeParsed(out.atHead)
-	out.noticeParsed(doc)
 	out.readBase(base)
 	if a != nil {
 		a.base = base
@@ -1162,6 +1162,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	}
 	out.bodyPolicy = metaPolicy(doc, doc.First("head"))
 	out.docNow()
+	out.noticeParsed(out.atHead)
+	out.noticeParsed(doc)
 	out.unseen.Store(opt.Hidden)
 	// Scripts see the values on their way from the start in a page that will show them.
 	out.moving.live, out.moving.stale = opt.OnLive != nil, true
@@ -1725,13 +1727,20 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	if abs.Scheme == "file" && p.origin != "" {
 		return nil, meta, fmt.Errorf("blocked file URL from %s", p.origin)
 	}
+	asked := ""
 	if dest == "image" { // as in Chromium, before its policy has its say
-		abs, _ = p.secured(abs, dest)
+		abs, _ = p.securedAs(abs, dest, func(error) string { asked = fetch.NewID(); return asked })
 	}
-	rule, against := "csp", p.subresourceAllowed(from, dest, abs, nil)
+	mode, credentials := from.subresourceCORS()
+	rule, against, id := "csp", p.subresourceAllowed(from, dest, abs, nil), ""
 	if against == nil {
 		rule = "mixed-content"
-		if abs, against = p.secured(abs, dest); against == nil {
+		if abs, against = p.securedAs(abs, dest, func(err error) string {
+			if id = fetch.NewID(); err != nil && from.parsed && (from.tag == "script" || from.tag == "link") && referrerOverride == "" { // the preload scanner has asked too
+				p.mixedIssue(p.securePage(), abs, dest, mixedBlocked, fetch.NewID())
+			}
+			return id
+		}); against == nil {
 			meta.URL = abs.String()
 		}
 	}
@@ -1741,7 +1750,6 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	if at := from.doc.url; against == nil && abs.User != nil && (at == nil || at.User == nil || *at.User != *abs.User || fetch.Origin(at) != fetch.Origin(abs)) {
 		p.addIssue(Issue{Deprecated: "RequestedSubresourceWithEmbeddedCredentials", In: p, URL: p.Address()})
 	}
-	mode, credentials := from.subresourceCORS()
 	if forceCORS && mode != "cors" {
 		mode, credentials = "cors", "same-origin"
 	}
@@ -1779,15 +1787,11 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		if from.priority == "script_late" || from.priority == "image_early" { // so are they ahead of the parser
 			from.priority = ""
 		}
-		r := fetch.Request{Method: http.MethodGet, URL: abs.String(), Header: hdr, Mode: mode, Dest: dest, Priority: from.priority, By: askedBy(from.by, dest, referrerOverride)}
+		r := fetch.Request{ID: cmp.Or(id, asked), Method: http.MethodGet, URL: abs.String(), Header: hdr, Mode: mode, Dest: dest, Priority: from.priority, By: askedBy(from.by, dest, referrerOverride)}
 		r.Named = func(id string) { meta.Request = id }
 		p.fetcher.TellRefused(p.withTop(ctx), r, rule)
 		if dest == "style" && from.sheetAt.file != "" {
-			i := Issue{Sheet: against, In: p, By: from.sheetAt, URL: meta.URL}
-			if i.By.line == 0 {
-				i.Request = meta.Request
-			}
-			p.addIssue(i)
+			p.addIssue(Issue{Sheet: against, In: p, By: from.sheetAt, URL: meta.URL, Request: meta.Request, SheetRule: from.sheetRule})
 		}
 		return nil, meta, against
 	}
@@ -1797,6 +1801,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	defer from.turn.end()
 	res, err := p.do(ctx, fetch.Request{
 		Named:           named,
+		ID:              cmp.Or(id, asked),
 		Method:          http.MethodGet,
 		URL:             abs.String(),
 		Header:          hdr,
@@ -1833,7 +1838,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		}
 		if dest == "style" && from.sheetAt.file != "" && ctx.Err() == nil {
 			i := Issue{Sheet: err, In: p, By: from.sheetAt, URL: meta.URL}
-			if i.By.line == 0 { // a script has made the element
+			if i.SheetRule = from.sheetRule; i.Request == "" {
 				if i.Request = fetch.RequestOf(err); res != nil {
 					i.Request = res.Request
 				}
