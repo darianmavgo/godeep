@@ -41,11 +41,11 @@ func TestNewMenu(t *testing.T) {
 	doc, styles := styled(t, html+`<option id=z>last</select>`)
 	sel := doc.ByID("a")
 	fonts := skia.NewFonts()
-	below := NewMenu(sel, styles[sel], fonts, 0, 100, 50, 20, 0, 600, 0, nil)
+	below := NewMenu(sel, styles[sel], fonts, 0, 100, 50, 20, 0, 600, 0, nil, nil)
 	if below.Box.Y != 120 || len(below.Rows) != 20 {
 		t.Errorf("at %v with %d rows", below.Box.Y, len(below.Rows))
 	}
-	above := NewMenu(sel, styles[sel], fonts, 0, 500, 50, 20, 0, 600, 99, nil)
+	above := NewMenu(sel, styles[sel], fonts, 0, 500, 50, 20, 0, 600, 99, nil, nil)
 	if b := above.Box; b.Y+b.H != 500 || above.Rows[len(above.Rows)-1].Node != doc.ByID("z") {
 		t.Errorf("from %v to %v, up to %v", b.Y, b.Y+b.H, above.Rows[len(above.Rows)-1].Node)
 	}

@@ -64,6 +64,18 @@ func (p *Page) runAddress(by *js.Runtime, address string, byUser bool) {
 	}
 }
 
+// addressPlace has the script that asks for a javascript: address stop if the policy is
+// against that one. It is refused when its turn comes.
+func (p *Page) addressPlace(address string) {
+	if len(p.csp) == 0 || p.breaks.Place == nil {
+		return
+	}
+	code := string(unpercent(address[len(javascriptScheme):]))
+	if blocked, _ := p.csp.AllowInline("script-src-elem", "", code, false); blocked != nil {
+		p.stopsAt("scriptBlockedByCSP", blocked.Rule())()
+	}
+}
+
 // mayGiveScript is js.Runtime.MayGoTo.
 func (p *Page) mayGiveScript(code string) (string, bool) {
 	if !p.inlineAllowed(nil, "script-src-elem", code, false) {

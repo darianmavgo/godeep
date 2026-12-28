@@ -387,6 +387,6 @@ func (r *resolver) checkExports(m *Module) {
 		if v == nil {
 			r.p.fail(e.Pos, "Export '%s' is not defined in module", e.Local)
 		}
-		v.Exported = true
+		v.Exported, v.Shared = true, true
 	}
 }

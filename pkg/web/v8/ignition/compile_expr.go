@@ -691,7 +691,11 @@ func (c *compiler) array(l []ast.Expr, args bool) {
 			plain = plain && e != nil
 		}
 		if plain {
-			c.emit(OpCreateArray, c.args(l), int32(len(l)), 0)
+			from := c.args(l)
+			if len(l) > 0 {
+				c.dbg.loads(len(c.ba.Code))
+			}
+			c.emit(OpCreateArray, from, int32(len(l)), 0)
 			c.nreg = n
 			return
 		}
@@ -728,6 +732,9 @@ func (c *compiler) array(l []ast.Expr, args bool) {
 			c.emit(OpArrayPush, a, 0, 0)
 		}
 		c.nreg = m
+	}
+	if _, ok := l[0].(*ast.SpreadExpr); ok && len(l) == 1 {
+		c.dbg.has(len(c.ba.Code))
 	}
 	c.ldar(a)
 	c.nreg = n
@@ -1169,10 +1176,17 @@ func (c *compiler) class(e *ast.ClassExpr, name string) {
 	}
 	if e.Statics != nil {
 		c.closure(e.Statics, "<static_initializer>")
+		last := c.lastPlace()
+		if last < 0 {
+			last = c.ba.Where(-1)
+		}
 		c.emit(OpRunStatics, ctor, 0, 0)
+		c.placeless(last)
 	}
 	if e.Fields != nil || e.Statics != nil || e.NameVar == nil || !e.NameVar.Captured {
 		c.dbg.loads(len(c.ba.Code))
+	} else {
+		c.dbg.has(len(c.ba.Code))
 	}
 	c.ldar(ctor)
 	c.leave(e.PrivScope)

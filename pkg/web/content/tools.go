@@ -10,6 +10,9 @@ import (
 
 // What the developer tools (package devtools) do with a page.
 
+// EvalAsPage has the policies for eval count again until ForTools is through.
+func (p *Page) EvalAsPage() { p.Runtime.AllowEval(p.evalAllowed) }
+
 // ForTools runs fn, which runs scripts for the person at the tools: the page's
 // policies for eval are not for those.
 func (p *Page) ForTools(fn func(r *js.Runtime)) error {

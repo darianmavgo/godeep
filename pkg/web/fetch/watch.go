@@ -34,6 +34,8 @@ type Watch struct {
 	had  map[string]bool       // see has
 	by   map[string]*Initiator // who asked first for each file that Blink keeps
 
+	scripted atomic.Int32 // see Scripted
+
 	networks atomic.Int32 // see Networks
 
 	met     []*CookieStep // the last ones, for tools that are opened later
@@ -48,24 +50,43 @@ type Watch struct {
 	changed chan struct{} // closed when paces are others
 	extra   atomic.Pointer[http.Header]
 	direct  atomic.Bool
-	first   []*string    // see First
-	begins  []*func(any) // see Begin
+	first   []*FirstScript // see First
+	begins  []*func(any)   // see Begin
 
 	around atomic.Pointer[Watch] // see WithInnerWatch
 }
 
-// First has each document from now on run source before its own scripts, until stop
+// FirstScript is what a document runs before its own scripts.
+type FirstScript struct {
+	Source string
+	Run    func(runtime any) bool // if set it does that, unless it reports false
+}
+
+// First has each document from now on run f before its own scripts, until stop
 // is called.
-func (w *Watch) First(source string) (stop func()) {
+func (w *Watch) First(f FirstScript) (stop func()) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	s := &source
+	s := &f
 	w.first = append(w.first[:len(w.first):len(w.first)], s)
 	return func() {
 		w.mu.Lock()
 		defer w.mu.Unlock()
-		w.first = slices.DeleteFunc(slices.Clone(w.first), func(o *string) bool { return o == s })
+		w.first = slices.DeleteFunc(slices.Clone(w.first), func(o *FirstScript) bool { return o == s })
 	}
+}
+
+// Scripted has each document from now on begin with scripts, though it may have none of
+// its own, until stop is called: somebody runs one in them.
+func (w *Watch) Scripted() (stop func()) {
+	w.scripted.Add(1)
+	return sync.OnceFunc(func() { w.scripted.Add(-1) })
+}
+
+// WantsScripts reports whether somebody runs scripts in each document loaded with ctx.
+func WantsScripts(ctx context.Context) bool {
+	w, _ := ctx.Value(watchKey{}).(*Watch)
+	return w != nil && (w.scripted.Load() > 0 || len(FirstScripts(ctx)) > 0)
 }
 
 // Begin has each document from now on call f with its *js.Runtime before it runs any
@@ -96,14 +117,14 @@ func Begins(ctx context.Context, runtime any) {
 }
 
 // FirstScripts are those that a document that is loaded with ctx runs first.
-func FirstScripts(ctx context.Context) []string {
+func FirstScripts(ctx context.Context) []FirstScript {
 	w, _ := ctx.Value(watchKey{}).(*Watch)
 	if w == nil {
 		return nil
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	var l []string
+	var l []FirstScript
 	for _, s := range w.first {
 		l = append(l, *s)
 	}
@@ -1030,7 +1051,7 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 		return nil, err
 	}
 	t.ends(res, err)
-	if blocked := (*BlockedError)(nil); errors.Is(err, ErrCORS) || errors.As(err, &blocked) {
+	if blocked := (*BlockedError)(nil); err != nil && res == nil || errors.Is(err, ErrCORS) || errors.As(err, &blocked) {
 		err = &askedError{err, t.id}
 	}
 	return res, err

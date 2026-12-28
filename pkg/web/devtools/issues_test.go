@@ -314,6 +314,7 @@ function ask() {
 		() => { const i = new Image; i.src = location.href.replace("//", "//me:secret@") + "x.png" },
 		() => speechSynthesis.speak(new SpeechSynthesisUtterance("")),
 		() => new RTCPeerConnection({rtcpMuxPolicy: "negotiate"}),
+		() => navigator.credentials.create({digital: {requests: [{protocol: "openid4vci", data: {}}, {protocol: "unknown", data: {}}]}}).catch(() => {}),
 	]) try { f() } catch (e) {}
 	return new Promise(done => setTimeout(done, 200));
 }

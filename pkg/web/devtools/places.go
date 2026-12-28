@@ -7,34 +7,37 @@ import (
 // EventBreakpoints stops scripts where they set a timer, write HTML and the like, as in
 // Blink's InspectorEventBreakpointsAgent.
 
+// place is setInstrumentationBreakpoint and removeInstrumentationBreakpoint, which DOMDebugger
+// has too.
+func (b *breaker) place(on bool) Command {
+	return func(c *Call) (any, error) {
+		var in struct {
+			Name string `json:"eventName"`
+		}
+		if err := c.Bind(&in); err != nil {
+			return nil, err
+		}
+		if in.Name == "" {
+			return nil, &Error{Code: invalidParams, Message: "Event name is empty"}
+		}
+		if delete(b.places, in.Name); on {
+			b.places[in.Name] = true
+		}
+		b.tell()
+		return nil, nil
+	}
+}
+
 func newPlaces(s *Session) Part {
 	b := s.breaker()
-	set := func(on bool) Command {
-		return func(c *Call) (any, error) {
-			var in struct {
-				Name string `json:"eventName"`
-			}
-			if err := c.Bind(&in); err != nil {
-				return nil, err
-			}
-			if in.Name == "" {
-				return nil, &Error{Code: invalidParams, Message: "Event name is empty"}
-			}
-			if delete(b.places, in.Name); on {
-				b.places[in.Name] = true
-			}
-			b.tell()
-			return nil, nil
-		}
-	}
 	none := func() {
 		clear(b.places)
 		b.tell()
 	}
 	return Part{
 		Commands: Commands{
-			"setInstrumentationBreakpoint":    set(true),
-			"removeInstrumentationBreakpoint": set(false),
+			"setInstrumentationBreakpoint":    b.place(true),
+			"removeInstrumentationBreakpoint": b.place(false),
 			"disable":                         func(*Call) (any, error) { none(); return nil, nil },
 		},
 		Close: none,

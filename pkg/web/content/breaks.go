@@ -3,6 +3,7 @@ package content
 import (
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/v8"
 )
 
 // Breaks are what the developer tools want to hear of, to have a script pause there. Each
@@ -53,6 +54,34 @@ func (p *Page) against(kind string, blocked *fetch.Violation, seen []*fetch.Viol
 	if p.breaks.Violation != nil && (blocked != nil || len(seen) > 0) {
 		p.breaks.Violation(kind)
 	}
+}
+
+// tasks are what led to something that comes later for a node, for the call stacks of the
+// developer tools. It is empty unless they want to know.
+type tasks map[*dom.Node]*v8.Task
+
+// note has the script that runs lead to what is called name, unless one has already.
+func (t *tasks) note(p *Page, n *dom.Node, name string) {
+	if p.Runtime == nil || (*t)[n] != nil {
+		return
+	}
+	if x := p.Runtime.V8().Schedule(name, false); x != nil {
+		if *t == nil {
+			*t = tasks{}
+		}
+		(*t)[n] = x
+	}
+}
+
+// run does fn, which is what was noted for n, if anything was.
+func (t tasks) run(p *Page, n *dom.Node, fn func()) {
+	x := t[n]
+	if x == nil {
+		fn()
+		return
+	}
+	delete(t, n)
+	p.Runtime.V8().Run(x, fn)
 }
 
 // stopsAt tells of a place that a script can be stopped at. after may be called always.

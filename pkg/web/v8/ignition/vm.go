@@ -1809,7 +1809,7 @@ func declareVars(ctx Ctx, h Host, f *frame) error {
 		if x := cells[l.Name]; x != nil { // functions of the earlier script use the new one
 			continue // and see its value until it is declared again
 		}
-		cells[l.Name] = &value.Cell{V: value.Hole(), Const: l.Const, Repl: ba.opts.Repl}
+		cells[l.Name] = &value.Cell{V: value.Hole(), Const: l.Const, Repl: ba.opts.Repl, Order: int32(len(cells))}
 	}
 	if len(ba.Lex) > 0 {
 		g.Touch() // the new names hide global properties that code may have cached

@@ -2,6 +2,7 @@ package devtools
 
 import (
 	"encoding/json"
+	"errors"
 	"math"
 	"strconv"
 	"time"
@@ -55,9 +56,36 @@ func newAccessibility(s *Session) Part {
 
 func axID(id int) string { return strconv.Itoa(id) }
 
+// inner is the node in Chromium's own shadow tree of a control that o is of, or nil.
+func (a *accessibility) inner(o *content.AXNode) *dom.Node {
+	if o.Part != "editor" && o.Part != "editor text" && o.Part != "label text" {
+		return nil
+	}
+	root := a.s.Nodes().shadowOf(o.Host)
+	if root == nil {
+		return nil
+	}
+	var in *dom.Node
+	root.Walk(func(n *dom.Node) {
+		if in == nil && (o.Part == "label text" && n.Type == dom.TypeText || o.Part != "label text" && n.Tag == "div" && len(n.Attr) == 0) {
+			in = n
+		}
+	})
+	if in != nil && o.Part == "editor text" {
+		if len(in.Children) == 0 || in.Children[0].Type != dom.TypeText {
+			return nil
+		}
+		in = in.Children[0]
+	}
+	return in
+}
+
 func (a *accessibility) id(o *content.AXNode) int {
 	if o.Node != nil {
 		return a.s.Nodes().Backend(o.Node)
+	}
+	if n := a.inner(o); n != nil {
+		return a.s.Nodes().Backend(n)
 	}
 	part := o.Part
 	switch part {
@@ -72,6 +100,15 @@ func (a *accessibility) id(o *content.AXNode) int {
 		a.ids[key] = a.next
 	}
 	return a.ids[key]
+}
+
+// find is the node that a command is about.
+func (a *accessibility) find(r NodeRef) (*dom.Node, error) {
+	n, err := a.s.Nodes().Find(r)
+	if err == nil && n.Document() != nil && a.s.Nodes().Page(n) == nil {
+		return nil, errors.New("Document is not active.")
+	}
+	return n, err
 }
 
 func (a *accessibility) enabled() error {
@@ -182,7 +219,7 @@ func (a *accessibility) partial(c *Call) (any, error) {
 	if err := c.Bind(&in); err != nil {
 		return nil, err
 	}
-	n, err := a.s.Nodes().Find(in.NodeRef)
+	n, err := a.find(in.NodeRef)
 	if err != nil {
 		return nil, err
 	}
@@ -230,7 +267,7 @@ func (a *accessibility) ancestors(c *Call) (any, error) {
 	if err := c.Bind(&in); err != nil {
 		return nil, err
 	}
-	n, err := a.s.Nodes().Find(in)
+	n, err := a.find(in)
 	if err != nil {
 		return nil, err
 	}
@@ -296,7 +333,7 @@ func (a *accessibility) query(c *Call) (any, error) {
 	if err := c.Bind(&in); err != nil {
 		return nil, err
 	}
-	n, err := a.s.Nodes().Find(in.NodeRef)
+	n, err := a.find(in.NodeRef)
 	if err != nil {
 		return nil, err
 	}
@@ -372,6 +409,8 @@ func (a *accessibility) say(o *content.AXNode, all bool) fields {
 	f["childIds"] = kids
 	if o.Node != nil {
 		f["backendDOMNodeId"] = a.s.Nodes().Backend(o.Node)
+	} else if n := a.inner(o); n != nil {
+		f["backendDOMNodeId"] = a.s.Nodes().Backend(n)
 	} else {
 		for _, n := range a.s.Nodes().pseudos(o.Host) {
 			if n.Tag == o.Part {
