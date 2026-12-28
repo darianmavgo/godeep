@@ -501,6 +501,7 @@ func (a *styles) matched(c *Call) (any, error) {
 	p := a.p
 	in := a.inspector()
 	own, pseudo := in.For(n)
+	own = append(slices.Clip(own), throughHost(in, n)...)
 	out := obj{}
 	keep := func(name string) []css.Matched {
 		l := pseudo[name]

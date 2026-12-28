@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1605 capabilities of 178 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1606 capabilities of 178 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1836,6 +1836,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | highlights in a client's screenshot | 2026-12-27 18:42 | n/a |  | Page.captureScreenshot has the highlight that the same client shows in it, as in Chromium 162; not in pictures beyond the window. lab colors in a highlight agree with Chromium to about six digits. Not run natively. |
 | how fast the tools feel | 2026-12-27 07:47 |  |  | TestToolSpeed measures the first lines of the Elements tree and the whole tree separately, at the first and second opening, the same in Gomium and Chromium 162. 480 rows on a busy PC, two runs: whole tree 10.7 and 30.7 s, Chromium 1.8 and 2.3 s. By processor time both openings cost Gomium about the same, 14 to 19 s. To be repeated on a quiet PC |
 | input on an enlarged page |  | n/a |  | On an enlarged page the wheel and scrollIntoView move the part that the device shows before the page, touches and clicks of a client land there, and screenX and screenY count enlarged pixels, as in Chromium 162 (compared side by side; TestEnlargedPageMoved). Known: a scripted finger goes a little further than Chromium's before it scrolls an enlarged page. |
+| inside the browser's own controls: panels | 2026-12-28 02:53 | n/a |  | a node in a control is found by its path again after a reload, a page's rules for parts of controls show in Styles, and the Layout pane lists the grids in there; 4 of Chromium's panel tests pass with it. Left: Chromium's own rules for these parts (html.css, mediaControls.css) don't show, and only its two grids are known. Not on the Mac |
 | issues of frames of other sites | 2026-12-27 18:51 | n/a | n/a | They come to the session with the frame, not to the page's; cookie issues come to the page while no client is with the frame, as recorded from Chromium 162. Small tests only; full suites not run yet. Chromium's own mixed-content test for such a frame still differs: no request is told for blocked mixed content |
 | layer borders | 2026-12-27 14:57 | n/a |  | Overlay.setShowDebugBorders draws the borders of the layers Chromium would make: the page, scrollers, fixed, sticky, 3D, animated, will-change, canvas. Gomium paints one picture, so tiles aren't drawn; layers made only by overlap are missing |
 | licenses of the libraries in the developer tools page | 2026-12-25 09:37 | n/a | n/a | LICENSES.txt in frontend.zip has the notices of all 21 libraries, and now of those packed inside lighthouse, puppeteer and codemirror (axe-core 4.14.1, jpeg-js, rxjs and others). All allow shipping: MIT, BSD, Apache-2.0, and MPL-2.0 for axe-core, with the address of its source. TestLicenses |
