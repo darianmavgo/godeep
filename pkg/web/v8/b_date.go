@@ -529,7 +529,7 @@ func (iso *Isolate) thisDate(this V, name string) (*value.JSDate, error) {
 
 func (iso *Isolate) installDate() {
 	p := iso.dateProto
-	now := func() float64 { return float64(time.Now().UnixMilli()) }
+	now := func() float64 { return iso.nowMS() }
 	show := func(t float64) string {
 		if math.IsNaN(t) {
 			return "Invalid Date"

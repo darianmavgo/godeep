@@ -882,6 +882,10 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 			}
 			s.painted, s.content, s.closed = true, true, true
 		}
+		if p.frameOf == nil && p.steered() {
+			p.steer()
+			left = minWait(left, p.steerWait())
+		}
 		return imgs || !p.motions.shown && p.moving.moved, left, false
 	}
 	p.tellResized()
@@ -972,6 +976,10 @@ drained:
 	}
 	if _, d := p.inMotion(); d > 0 && !more {
 		nextWait = minWait(nextWait, d)
+	}
+	if p.frameOf == nil && p.steered() {
+		more = p.steer() || more
+		nextWait = minWait(nextWait, p.steerWait())
 	}
 	return dirty, nextWait, more || playing || framesWant || p.Runtime.WantsFrame()
 }

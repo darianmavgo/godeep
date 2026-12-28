@@ -14,11 +14,11 @@ import (
 // Chromium's components/autofill/core/browser/filling chooses it. Where the parts of a
 // telephone number end is known for the countries in dialing only.
 
-// Each line has a region, the lines of an address there (as in libaddressinput: Name,
+// Each line has a region, the lines of an address there (as in libaddressinput, see addresses/LICENSE: Name,
 // Organization, street Address, Dependent locality, City, State, Zip code, sorting code X)
 // and its languages.
 //
-//go:embed regions.txt
+//go:embed addresses/regions.txt
 var regionLines string
 
 type region struct {

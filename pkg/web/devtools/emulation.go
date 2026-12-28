@@ -37,6 +37,7 @@ type emulation struct {
 	id       fetch.Identity // of now
 	platform string
 	on       bool // now has something
+	time     virtualTime
 	sensors  int  // how many there have been
 	tilts    bool // the relative orientation is that of the DeviceOrientation domain
 }
@@ -75,6 +76,7 @@ func newEmulation(s *Session) Part {
 			"setScrollbarsHidden":            e.flag("hidden", func(n *content.Emulation) *bool { return &n.NoBars }),
 			"setDocumentCookieDisabled":      e.flag("disabled", func(n *content.Emulation) *bool { return &n.NoCookies }),
 			"setDisabledImageTypes":          e.images,
+			"setVirtualTimePolicy":           e.virtualTime,
 			"setAutomationOverride":          e.flag("enabled", func(n *content.Emulation) *bool { return &n.Driven }),
 		},
 		Page: func(p *content.Page) {
@@ -84,6 +86,7 @@ func newEmulation(s *Session) Part {
 		},
 		Close: func() {
 			e.leave()
+			e.time.leave()
 			if e.on {
 				e.tell(nil)
 			}
@@ -199,7 +202,7 @@ func (e *emulation) made() *content.Emulation {
 // apply tells the page and the window what e is now.
 func (e *emulation) apply() {
 	n := &e.now
-	e.on = n.NoLocalFonts || n.Darken || n.Metrics || n.Touch > 0 || n.Mouse || n.Media != "" || len(n.Is) > 0 || n.CPUs > 0 || n.NoJS ||
+	e.on = n.Time != nil || n.NoLocalFonts || n.Darken || n.Metrics || n.Touch > 0 || n.Mouse || n.Media != "" || len(n.Is) > 0 || n.CPUs > 0 || n.NoJS ||
 		n.Zone != "" || n.Locale != "" || n.Slow > 1 || n.Place != nil ||
 		n.Vision != "" || n.Focus || n.NoBars || n.NoCookies || n.Driven || len(n.Insets) > 0 || n.TextScale > 0 || len(n.NoImages) > 0 || n.SaveData || n.Crease != nil || n.Posture != "" || len(n.Sensors) > 0 || n.Tilts > 0 || n.Tier != "" ||
 		e.platform != "" || e.id != (fetch.Identity{})

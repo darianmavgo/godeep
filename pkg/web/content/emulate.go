@@ -57,6 +57,7 @@ type Emulation struct {
 	NoImages     []string          // types of pictures that it can't show, such as "image/avif"
 	Tier         string            // how fast it is: navigator.cpuPerformance
 	SaveData     bool              // navigator.connection.saveData
+	Time         *js.Steering      // the clock of the pages, if the tools steer it
 	Crease       *Crease           // what parts its screen in two
 	Posture      string            // "folded" or "continuous"; "": as it is
 	Sensors      map[string]Sensor // by their names in the Emulation domain, such as "gyroscope"
@@ -135,6 +136,7 @@ func (e *Emulation) Context(ctx context.Context, s fetch.Screen) context.Context
 
 // emulated is what a page has of an Emulation.
 type emulated struct {
+	away bool // it is that of a worker
 	*Emulation
 	media          *css.Device
 	givenW, givenH float64 // the size and the ratio that the window gave the page
@@ -255,7 +257,7 @@ func (p *Page) Emulate(e *Emulation) {
 
 // emulatesWorker is Emulate for the page of a worker, which has nothing to show.
 func (p *Page) emulatesWorker(e *Emulation) {
-	p.emu = emulated{Emulation: e, media: e.media()}
+	p.emu = emulated{Emulation: e, media: e.media(), away: true}
 	if p.Runtime != nil {
 		p.emu.puts(p.Runtime)
 		_, _ = p.Runtime.Call("__emulated", p.deviceForScripts())
@@ -266,6 +268,11 @@ func (p *Page) emulatesWorker(e *Emulation) {
 func (e *emulated) puts(r *js.Runtime) {
 	zone, locale := "", ""
 	if e.Emulation != nil {
+		if e.away {
+			r.SteerDate(e.Time)
+		} else {
+			r.Steer(e.Time)
+		}
 		zone, locale = e.Zone, e.Locale
 	}
 	r.SetPlace(zone, locale)

@@ -316,6 +316,7 @@ type Page struct {
 	liveTo atomic.Bool                   // it was
 
 	dragState
+	steers steers
 
 	devtoolsMu          sync.Mutex
 	fetchMu             sync.Mutex
@@ -921,6 +922,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		return nil, err
 	}
 	markup = strings.TrimPrefix(markup, "\uFEFF")
+	came := opt.inTime(ctx, u, markup) // see steers
 	var doc *dom.Node
 	if opt.Window != nil && abs == "about:blank" && opt.origin == "" {
 		opt.base, opt.origin = opt.Window.blank()
@@ -1114,6 +1116,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	}
 	out.traceStart(ctx, parsed, at)
 	out.startsAs(opt.Emulation)
+	out.steers.came = came
 	out.srcdoc, out.blank = opt.srcdoc, opt.blank
 	out.asks, out.noJS, out.scriptsForbidden = ask, opt.NoJS, forbidden
 	out.dialogs = out.dialogsOf(&opt, u)
@@ -1561,7 +1564,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 
 	// Frames need the engine too, also those of a page that may have no scripts,
 	// which then runs none (p.noJS).
-	needsJS := hasJS || len(staticIframes) > 0 || (!opt.NoJS && (namesRules(opt.Header, opt.IframeDepth) || autofocuses(doc) || autoplays(doc)))
+	needsJS := hasJS || len(staticIframes) > 0 || a != nil && a.in.hold != nil && !opt.NoJS || // the tools may want it before the rest comes
+		(!opt.NoJS && (namesRules(opt.Header, opt.IframeDepth) || autofocuses(doc) || autoplays(doc)))
 	if a != nil && !needsJS {
 		out.onLive = opt.OnLive
 		var ok bool

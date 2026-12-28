@@ -1616,7 +1616,8 @@ func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(fun
 		return p.settleInTurn(ctx, settle)
 	}
 	settle, wait := settleTimes(settle)
-	if p.wallClock {
+	if p.steered() { // its window lets time pass
+	} else if p.wallClock {
 		p.settleAlone(ctx, settle, wait)
 	} else {
 		_ = p.Runtime.Settle(ctx, settle, wait)
@@ -1650,7 +1651,7 @@ func (p *Page) settleInTurn(ctx context.Context, settle time.Duration) error {
 			done, sleep, err = s.Step(ctx, tickBudget)
 			// Whoever has the page around it runs its tasks from then on, and may be left
 			// and kept for Back.
-			done = done || p.wallClock && p.loadEnded && p.Live()
+			done = done || p.wallClock && p.loadEnded && p.Live() || p.steered()
 		}) || err != nil {
 			return ctx.Err()
 		}

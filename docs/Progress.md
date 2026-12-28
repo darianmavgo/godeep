@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1518 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1519 capabilities of 177 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1655,6 +1655,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Emulation: CPU throttling | 2026-12-27 19:51 |  |  | A slower processor slows the page's scripts themselves, so performance.now in them sees it, and also those that run while a page loads; before, only the time between tasks grew. Beside Chromium 162 on the PC, one loop took 4.5, 6.6 and 26 times as long there at rates 4, 6 and 20, and 3.4, 5.1 and 21 times here. The network presets Fast 4G, Slow 4G and 3G are within 10 % of Chromium's times. Laying out and painting while a page loads aren't slowed yet. Not seen in the window yet |
 | Emulation: automatic dark mode | 2026-12-27 22:10 |  |  | Emulation.setAutoDarkModeOverride: colours, borders, shadows, gradients, small pictures and icons as Chromium 162 paints them, 500 colours compared within one step; not compared: colours of a selection; an SVG icon is darkened as a whole picture, so color-scheme inside of it and its gradients differ |
 | Emulation: overrides in effect |  |  |  | A timezone or locale that another session has set gives Chromium's errors, and is free again when that session ends; compared with Chromium 162 |
+| Emulation: virtual time | 2026-12-27 23:08 |  |  | Emulation.setVirtualTimePolicy: timers, dates, requests, frames and navigations go by a clock that the tools stop and move, compared with Chromium 162 (TestVirtualTime); about 20 of Chromium's own 32 tests print the same. Workers have the page's date but no clock of their own to steer, storage changes take no time, a budget doesn't run out while the debugger has stopped the page, animations of CSS weren't compared |
 | Error.stack: names of methods | 2026-12-27 08:41 | n/a |  | Private methods without the class, custom elements by their class; 37 of 38 calls the same as in Chromium 162. Left: arrow functions named after what they are assigned to. |
 | Event listeners of the window | 2026-12-27 08:54 | n/a | n/a | Only those of the world that is asked, as Chromium: the tools' own web-vitals script in every page isn't listed. In the order in which the page began to hear each type, and wrappers of EventTarget.prototype.addEventListener hear the window's too. Same as Chromium 162. Also: scripts of another origin with an integrity but without crossorigin are refused, as there. |
 | EventBreakpoints domain (timers, frames, HTML, canvas, sound, policies) | 2026-12-27 06:49 | n/a | n/a | Scripts stop at 21 of the Event Listener Breakpoints of Sources (TestPlaces, TestPlaceOfPolicy; window.close isn't tested). Left: WebGL errors and warnings, as Gomium's WebGL doesn't raise any; none stop in frames until the debugger is attached to them |
