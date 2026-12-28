@@ -45,6 +45,7 @@ const DefaultUserAgent = "Gomium/0.2 (pure Go)"
 type Request struct {
 	By              *Initiator // who asks, for the developer tools; see Watching
 	Name            string     // of a frame's document: its ID for the tools (NewID)
+	ID              string     // the same for another request, if it is known before
 	Method          string
 	URL             string
 	Header          http.Header

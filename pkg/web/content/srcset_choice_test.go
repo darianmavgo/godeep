@@ -71,3 +71,32 @@ func TestPicturesChooseAgain(t *testing.T) {
 		return out.join();
 	}`, "load1,load2,load1,load2,load1,load2,error0,true,,1,EncodingError"}})
 }
+
+// TestSrcsetFaults: the texts are those of Chromium's html_srcset_parser.cc.
+func TestSrcsetFaults(t *testing.T) {
+	const failed = "Failed parsing 'srcset' attribute value since "
+	for in, want := range map[string]string{
+		"a 1x, b 2x, c": "",
+		"a no, b 1x":    "it has an unknown descriptor.",
+		"a 1w 2w":       "it has multiple 'w' descriptors or a mix of 'x' and 'w' descriptors.",
+		"a 1x 2h":       "it has multiple 'h' descriptors or a mix of 'x' and 'h' descriptors.",
+		"a 1w 2x":       "it has multiple 'x' descriptors or a mix of 'x' and 'w'/'h' descriptors.",
+		"a 0w":          "its 'w' descriptor is invalid.",
+		"a 1.5h":        "its 'h' descriptor is invalid.",
+		"a -1x":         "its 'x' descriptor is invalid.",
+		"a 3h":          "it has an 'h' descriptor and no 'w' descriptor.",
+	} {
+		var said []string
+		srcsetOf(in, func(text string) { said = append(said, text) })
+		var expect []string
+		if want != "" {
+			expect = []string{failed + want, `Dropped srcset candidate "a"`}
+		}
+		if !reflect.DeepEqual(said, expect) {
+			t.Errorf("%s: %q, want %q", in, said, expect)
+		}
+	}
+	if got := quoted(`x?a=1&b="<`); got != `"x?a=1&b=\"\u003C"` {
+		t.Error(got)
+	}
+}

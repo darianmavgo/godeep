@@ -160,10 +160,21 @@ func (p *Page) ReadyFrames() error {
 // NodeValue is n, a node of the page of, as the scripts of p have it: null if they may not
 // use it.
 func (p *Page) NodeValue(ctx context.Context, n *dom.Node, of *Page) (value.Value, error) {
+	return p.PartValue(ctx, n, "", of)
+}
+
+// PartValue is NodeValue for the pseudo-element of n with a tag such as ::before, or for n
+// if tag is empty.
+func (p *Page) PartValue(ctx context.Context, n *dom.Node, tag string, of *Page) (value.Value, error) {
 	if of == nil || of.Runtime == nil {
 		return value.Null(), nil
 	}
-	v, err := of.Runtime.NodeValue(ctx, n)
+	v, err := value.Null(), error(nil)
+	if tag == "" {
+		v, err = of.Runtime.NodeValue(ctx, n)
+	} else {
+		v, err = of.Runtime.PartValue(ctx, n, tag)
+	}
 	if err == nil && !p.across(of, func(br *js.Bridge, to int) { v = br.Into(to, v) }) {
 		return value.Null(), nil
 	}

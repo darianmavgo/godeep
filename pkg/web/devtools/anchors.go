@@ -36,6 +36,14 @@ func (d *tree) anchor(c *Call) (any, error) {
 	return map[string]int{"nodeId": id}, nil
 }
 
+// hostsOf are the elements whose shadow trees n is in.
+func hostsOf(n *dom.Node) (l []any) {
+	for at := n.Root().ShadowHost; at != nil; at = at.Root().ShadowHost {
+		l = append(l, at)
+	}
+	return l
+}
+
 // openers are the elements that show the popover n: those that say popovertarget first,
 // then those with commandfor.
 func (t *Nodes) openers(n *dom.Node) (l []*dom.Node) {
@@ -43,7 +51,7 @@ func (t *Nodes) openers(n *dom.Node) (l []*dom.Node) {
 	if p == nil {
 		return nil
 	}
-	v, _ := t.do(n, "openers")
+	v, _ := t.do(n, "openers", hostsOf(n)...)
 	ids, _ := v.(string)
 	for id := range strings.SplitSeq(ids, " ") {
 		if i, err := strconv.Atoi(id); err == nil {

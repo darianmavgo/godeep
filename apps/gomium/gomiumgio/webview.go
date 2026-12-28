@@ -1110,6 +1110,10 @@ func (w *Tab) drainPageSignals() {
 	w.noteTitle()
 	if ws.page.PendingReload {
 		ws.page.PendingReload = false
+		if w.toolsIn != nil {
+			w.toolsIn.again()
+			return
+		}
 		if w.err == nil { // else it is the button of an error page: the user's
 			from := ws.page.Referral(ws.page.URL, nil)
 			w.from = &from

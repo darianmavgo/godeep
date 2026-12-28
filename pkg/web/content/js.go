@@ -546,6 +546,7 @@ func (p *Page) EnsureJS() error {
 	}
 	rt.Notice = p.AddConsole
 	rt.Deprecated = func(name string) { p.deprecated(name, nil) }
+	rt.OnSharing = p.sharingIssue
 	p.Runtime = rt
 	root := p // whose developer tools show the scripts of all frames
 	for root.frameOf != nil {
@@ -2896,6 +2897,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 			return []any{float64(s), float64(float32(p.emu.fit.w) / s), float64(float32(p.emu.fit.h) / s), p.spot.x, p.spot.y}, nil
 		}
 		return nil, nil
+	case "panBy":
+		if len(a) > 2 {
+			p.PanWindow(toFloatAny(a[1]), toFloatAny(a[2]))
+		}
+		return nil, nil
 	case "mode":
 		return p.modeForScripts(), nil
 	case "network":
@@ -2926,6 +2932,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "opaque":
 		return p.opaque, nil
 	case "cookie":
+		p.scriptWaitsForCookies()
 		if p.opaque || p.cookiesBlocked() || p.noCookies() {
 			return "", nil
 		}
@@ -3659,6 +3666,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if by != nil && len(a) > 14 && a[14] == "track" { // of a <track>, for its video
 			by, shown = p.startedBy(p.trackOf(u), false), "track"
 		}
+		if xhr := len(a) > 14 && a[14] == "xmlhttprequest"; !xhr && a[0] != "fetchNow" {
+			p.earlyIssue(u, fetchMode, redirect, initiatorOrigin)
+		}
 		if a[0] == "fetchNow" {
 			return p.fetchNow(fetch.Request{
 				By:     by,
@@ -3717,6 +3727,17 @@ func (p *Page) hostCall(a []any) (any, error) {
 			delete(p.answers, id)
 			rt.Done()
 		}
+		asked, dest := "", "empty"
+		if xhr {
+			dest = "xmlhttprequest"
+		}
+		_, refused := p.securedAs(u, dest, func(err error) string {
+			if asked = fetch.NewID(); err != nil {
+				p.fetcher.TellRefused(p.withTop(p.ctxOrBG()), fetch.Request{ID: asked, By: by, Method: method, URL: resolvedURL, Header: reqHeader, Body: bodyBytes,
+					Credentials: creds, InitiatorOrigin: initiatorOrigin, Mode: fetchMode, Dest: "empty", Shown: shown, XHR: xhr, Priority: priority}, "mixed-content")
+			}
+			return asked
+		})
 		early := p.takeReadied(resolvedURL, method, fetchMode, creds, reqHeader, keep)
 		p.spawn(func(context.Context) {
 			defer func() {
@@ -3730,7 +3751,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 			if early != nil {
 				do = func(ctx context.Context, _ fetch.Request) (*fetch.Response, error) { return early.wait(ctx) }
 			}
+			if refused != nil {
+				do = func(context.Context, fetch.Request) (*fetch.Response, error) { return nil, refused }
+			}
 			res, err := do(steps.watch(fetchCtx), fetch.Request{
+				ID:              asked,
 				By:              by,
 				Method:          method,
 				URL:             resolvedURL,
@@ -4299,6 +4324,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 			at, _, _ := strings.Cut(next, "#")
 			if u, err := url.Parse(next); err != nil || at != here && p.origin != "" && !p.sameOrigin(u) {
 				return nil, nil // the script was told
+			}
+			if op == "pushState" && !p.everUsed.Load() && !p.outermost().everUsed.Load() { // Back will pass it by
+				p.addIssue(Issue{Skipped: true, In: p, URL: p.Address()})
 			}
 			p.moveTo(next)
 			if len(a) > 6 && a[6] != "" {

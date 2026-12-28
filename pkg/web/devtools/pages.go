@@ -226,7 +226,34 @@ func (p *pageMore) picture(c *Call) (any, error) {
 		return nil, invalid("Quality must be in range 0..100")
 	}
 	answer := c.Later()
-	c.Page.Picture(x, y, w, h, scale, func(img *image.NRGBA) { answer(encoded(img, in.Format, quality)) })
+	cut := image.Rectangle{}
+	over := p.s.Overlay()
+	if over != nil && (in.Beyond || !over.Shows()) {
+		over = nil // it covers what is in view
+	}
+	if over != nil && in.Clip != nil {
+		wide, high, left, top := c.Page.Viewport()
+		if wide*scale > pictureSide || high*scale > pictureSide || wide*high*scale*scale > pictureArea {
+			over = nil
+		} else {
+			at := func(v float64) int { return int(math.Round(v * scale)) }
+			cut = image.Rect(at(x-left), at(y-top), at(x-left)+at(w), at(y-top)+at(h))
+			if cut.In(image.Rect(0, 0, at(wide), at(high))) {
+				x, y, w, h = left, top, wide, high
+			} else {
+				over = nil
+			}
+		}
+	}
+	c.Page.Picture(x, y, w, h, scale, func(img *image.NRGBA) {
+		if over != nil {
+			over.paintStill(img, scale)
+			if !cut.Empty() {
+				img = img.SubImage(cut).(*image.NRGBA)
+			}
+		}
+		answer(encoded(img, in.Format, quality))
+	})
 	return nil, nil
 }
 

@@ -308,8 +308,10 @@ type Session struct {
 	nodes   *Nodes
 	breaks  *breaker
 	over    bool
-	files   streams
-	direct  atomic.Pointer[Commands] // of all parts, by their whole names
+	// networkOn and stylesOn are whether the domains Network and CSS are on, on which some issues depend.
+	networkOn, stylesOn atomic.Bool
+	files               streams
+	direct              atomic.Pointer[Commands] // of all parts, by their whole names
 
 	queueMu sync.Mutex
 	queue   []order

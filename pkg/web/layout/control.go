@@ -299,8 +299,9 @@ const menuPad = 4.0
 
 // NewMenu makes the list of sel, whose box is at x, y and w by h, to go
 // between top and bottom. The first row in view is first, if there isn't room
-// for all of them, and hot is the one that is marked.
-func NewMenu(sel *dom.Node, st *css.Style, fonts *skia.Fonts, x, y, w, h, top, bottom float64, first int, hot *dom.Node) *Menu {
+// for all of them, and hot is the one that is marked. The list has the scheme and the
+// colours of sel, and rows with colours of their own (styles, nil if there are none) keep them.
+func NewMenu(sel *dom.Node, st *css.Style, fonts *skia.Fonts, x, y, w, h, top, bottom float64, first int, hot *dom.Node, styles map[*dom.Node]*css.Style) *Menu {
 	rows := menuRows(sel)
 	face := fonts.Face(st.FontFamily, st.FontSize, st.FontWeight, st.FontStyle == "italic")
 	bold := fonts.Face(st.FontFamily, st.FontSize, 700, st.FontStyle == "italic")
@@ -321,8 +322,13 @@ func NewMenu(sel *dom.Node, st *css.Style, fonts *skia.Fonts, x, y, w, h, top, b
 	white, ink := color.NRGBA{255, 255, 255, 255}, color.NRGBA{16, 16, 16, 255}
 	if st.HasBG && st.Background.A == 255 {
 		white, ink = st.Background, st.Color
+	} else if len(rows) > 0 && styles[rows[0]] != nil {
+		ink = st.Color
 	}
-	edge := color.NRGBA{118, 118, 118, 255}
+	edge, marked, onMarked := color.NRGBA{118, 118, 118, 255}, color.NRGBA{25, 103, 210, 255}, color.NRGBA{255, 255, 255, 255}
+	if st.UsedDarkScheme {
+		edge, marked, onMarked = color.NRGBA{133, 133, 133, 255}, color.NRGBA{153, 200, 255, 255}, color.NRGBA{59, 59, 59, 255}
+	}
 	ms := &css.Style{Display: "block", Position: "absolute", Opacity: 1, HasBG: true, Background: white, Color: ink,
 		BorderColor: edge, BorderColors: [4]color.NRGBA{edge, edge, edge, edge}, HasZIndex: true, ZIndex: math.MaxInt32, Overflow: "hidden"}
 	m := &Menu{Box: &Box{over: math.MaxInt32, Style: ms, X: x, Y: menuY, W: w, H: boxH, BorderW: [4]float64{1, 1, 1, 1}}}
@@ -331,10 +337,16 @@ func NewMenu(sel *dom.Node, st *css.Style, fonts *skia.Fonts, x, y, w, h, top, b
 		m.Rows = append(m.Rows, MenuRow{r, ry, rowH})
 		f, col := face, ink
 		rs := &css.Style{Display: "block", Opacity: 1}
+		own := styles[r]
+		if own != nil {
+			col = own.Color
+			rs.HasBG, rs.Background = own.HasBG, own.Background
+		}
 		switch {
 		case r == hot:
-			rs.HasBG, rs.Background = true, color.NRGBA{25, 103, 210, 255}
-			col = color.NRGBA{255, 255, 255, 255}
+			rs.HasBG, rs.Background = true, marked
+			col = onMarked
+		case own != nil:
 		case Disabled(r):
 			col.A = 0x4d
 		}

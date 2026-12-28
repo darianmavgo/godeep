@@ -1,0 +1,298 @@
+RootWebArea 144 ""
+    . focusable booleanOrUndefined true
+    . focused booleanOrUndefined true
+    . url string "SITE/"
+    ? relatedElement aria-labelledby
+    ? attribute aria-label
+    ? attribute aria-label superseded
+    ? attribute title
+  none 0 ignored uninteresting(boolean true)
+    none 0 ignored uninteresting(boolean true)
+      textbox 170 "A B C"
+          . invalid token "false"
+          . focusable booleanOrUndefined true
+          . editable token "plaintext"
+          . settable booleanOrUndefined true
+          . multiline boolean false
+          . readonly boolean false
+          . required boolean false
+          . labelledby nodeList →list "A B C"
+          ? relatedElement aria-labelledby computedString "A B C" of idrefList "list" →list "A B C"
+          ? attribute aria-label superseded
+          ? relatedElement label superseded
+          ? attribute title superseded
+          ? placeholder placeholder superseded
+          ? placeholder aria-placeholder superseded
+          ? attribute title superseded
+        generic 88 ""
+            . editable token "plaintext"
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+      list 111 ""
+          . owns idrefList "third nothing list" →third "" →list ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? attribute title
+        listitem 115 ""
+            . level integer 1
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? attribute title
+          ListMarker 116 "• "
+              ? contents  computedString "• " of -
+            none 0 ignored presentationalRole(boolean true)
+          StaticText 158 "A"
+              ? contents  computedString "A" of -
+            InlineTextBox 101 * "A"
+        listitem 115 ""
+            . level integer 1
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? attribute title
+          ListMarker 116 "• "
+              ? contents  computedString "• " of -
+            none 0 ignored presentationalRole(boolean true)
+          StaticText 158 "B"
+              ? contents  computedString "B" of -
+            InlineTextBox 101 * "B"
+        listitem 115 ""
+            . level integer 1
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? attribute title
+          StaticText 158 "C"
+              ? contents  computedString "C" of -
+            InlineTextBox 101 * "C"
+      paragraph 133 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+        StaticText 158 "between"
+            ? contents  computedString "between" of -
+          InlineTextBox 101 * "between"
+      generic 88 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+        StaticText 158 "other"
+            ? contents  computedString "other" of -
+          InlineTextBox 101 * "other"
+      heading 96 "Before After"
+          . level integer 3
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? contents  computedString "Before After" of -
+          ? attribute title superseded
+        StaticText 158 "Before"
+            ? contents  computedString "Before" of -
+          InlineTextBox 101 * "Before"
+        none 0 ignored ariaHiddenElement(boolean true)
+          none 0 ignored ariaHiddenSubtree(idref → "")
+        StaticText 158 "After"
+            ? contents  computedString "After" of -
+          InlineTextBox 101 * "After"
+      button 9 "Before After"
+          . invalid token "false"
+          . focusable booleanOrUndefined true
+          . labelledby nodeList →h "Before After"
+          ? relatedElement aria-labelledby computedString "Before After" of idrefList "h" →h "Before After"
+          ? attribute aria-label superseded
+          ? relatedElement label superseded
+          ? contents  superseded
+          ? attribute title superseded
+      heading 96 "One two"
+          . level integer 3
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? contents  computedString "One  two" of -
+          ? attribute title superseded
+        StaticText 158 "One "
+            ? contents  computedString "One " of -
+          InlineTextBox 101 * "One "
+        StaticText 158 " two"
+            ? contents  computedString " two" of -
+          InlineTextBox 101 * " two"
+      none 0 ignored presentationalRole(boolean true)
+        none 0 ignored presentationalRole(boolean true)
+          StaticText 158 "1. "
+              ? contents  computedString "1. " of -
+            InlineTextBox 101 * "1. "
+        StaticText 158 "Item"
+            ? contents  computedString "Item" of -
+          InlineTextBox 101 * "Item"
+        generic 88 ""
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+          StaticText 158 "Div"
+              ? contents  computedString "Div" of -
+            InlineTextBox 101 * "Div"
+      StaticText 158 "Plain"
+          ? contents  computedString "Plain" of -
+        InlineTextBox 101 * "Plain"
+      button 9 "Submit"
+          . invalid token "false"
+          . focusable booleanOrUndefined true
+          . url string "data:image/png,x"
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? relatedElement label
+          ? attribute alt
+          ? attribute value
+          ? attribute title
+          ? attribute type computedString "Submit" of string "image"
+          ? contents  computedString "Submit" of - superseded
+          ? attribute title superseded
+        none 0 ignored uninteresting(boolean true)
+          image 99 ""
+              ? relatedElement aria-labelledby
+              ? attribute aria-label
+              ? attribute alt
+              ? attribute title
+          StaticText 158 "Submit"
+              ? contents  computedString "Submit" of -
+            InlineTextBox 101 * "Submit"
+      button 9 "Alt"
+          . invalid token "false"
+          . focusable booleanOrUndefined true
+          . url string "data:image/png,x"
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? relatedElement label
+          ? attribute alt computedString "Alt" of string "Alt"
+          ? attribute value superseded
+          ? attribute title superseded
+          ? attribute type computedString "Submit" of string "image" superseded
+          ? contents  computedString "Alt" of - superseded
+          ? attribute title superseded
+        none 0 ignored uninteresting(boolean true)
+          image 99 ""
+              ? relatedElement aria-labelledby
+              ? attribute aria-label
+              ? attribute alt
+              ? attribute title
+          StaticText 158 "Alt"
+              ? contents  computedString "Alt" of -
+            InlineTextBox 101 * "Alt"
+      button 9 "Value" described "Title"
+          . invalid token "false"
+          . focusable booleanOrUndefined true
+          . url string "data:image/png,x"
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? relatedElement label
+          ? attribute alt
+          ? attribute value computedString "Value" of -
+          ? attribute title computedString "Title" of string "Title" superseded
+          ? attribute type computedString "Submit" of string "image" superseded
+          ? contents  computedString "Title" of - superseded
+          ? attribute title computedString "Title" of string "Title" superseded
+        none 0 ignored uninteresting(boolean true)
+          image 99 ""
+              ? relatedElement aria-labelledby
+              ? attribute aria-label
+              ? attribute alt
+              ? attribute title
+          StaticText 158 "Title"
+              ? contents  computedString "Title" of -
+            InlineTextBox 101 * "Title"
+      button 9 "Send it"
+          . invalid token "false"
+          . focusable booleanOrUndefined true
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? relatedElement label
+          ? attribute value computedString "Send it" of -
+          ? contents  computedString "Send it" of - superseded
+          ? attribute title superseded
+        StaticText 158 "Send it"
+            ? contents  computedString "Send it" of -
+          InlineTextBox 101 * "Send it"
+      textbox 170 "" = string "text"
+          . invalid token "false"
+          . focusable booleanOrUndefined true
+          . editable token "plaintext"
+          . settable booleanOrUndefined true
+          . multiline boolean false
+          . readonly boolean false
+          . required boolean false
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? relatedElement label
+          ? attribute title
+          ? placeholder placeholder
+          ? placeholder aria-placeholder
+          ? attribute title
+        generic 88 ""
+            . editable token "plaintext"
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+          StaticText 158 "text"
+              . editable token "plaintext"
+              ? contents  computedString "text" of -
+            InlineTextBox 101 * "text"
+                . editable token "plaintext"
+      searchbox 153 "" = string "find"
+          . invalid token "false"
+          . focusable booleanOrUndefined true
+          . editable token "plaintext"
+          . settable booleanOrUndefined true
+          . required boolean false
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? relatedElement label
+          ? attribute title
+          ? placeholder placeholder
+          ? placeholder aria-placeholder
+          ? attribute title
+        none 0 ignored
+          generic 88 ""
+              . editable token "plaintext"
+              ? relatedElement aria-labelledby
+              ? attribute aria-label
+            StaticText 158 "find"
+                . editable token "plaintext"
+                ? contents  computedString "find" of -
+              InlineTextBox 101 * "find"
+                  . editable token "plaintext"
+      textbox 170 "" = string "area"
+          . invalid token "false"
+          . focusable booleanOrUndefined true
+          . editable token "plaintext"
+          . settable booleanOrUndefined true
+          . multiline boolean true
+          . readonly boolean false
+          . required boolean false
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? relatedElement label
+          ? attribute title
+          ? placeholder placeholder
+          ? placeholder aria-placeholder
+          ? attribute title
+        generic 88 ""
+            . editable token "plaintext"
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+          StaticText 158 "area"
+              . editable token "plaintext"
+              ? contents  computedString "area" of -
+            InlineTextBox 101 * "area"
+                . editable token "plaintext"
+      none 0 ignored uninteresting(boolean true)
+      generic 88 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+        StaticText 158 "near"
+            ? contents  computedString "near" of -
+          InlineTextBox 101 * "near"
+      generic 88 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+        StaticText 158 "tall"
+            ? contents  computedString "tall" of -
+          InlineTextBox 101 * "tall"
+      none 0 ignored uninteresting(boolean true)
+      paragraph 133 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+        StaticText 158 "end"
+            ? contents  computedString "end" of -
+          InlineTextBox 101 * "end"

@@ -2,6 +2,7 @@ package css
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -12,9 +13,13 @@ func TestImportPlaces(t *testing.T) {
 		"@import 'a';@import /* x\n */ 'b' screen;\n  @layer x;\n @import 'c'":                     "[[1 1] [1 13]]",
 		"p{}": "[]",
 	} {
-		head, _ := ImportHead(text)
-		if got := fmt.Sprint(ImportPlaces(text, head)); got != want {
-			t.Errorf("%q: %s of %q, want %s", text, got, head, want)
+		var got [][2]int
+		for _, at := range ImportPlaces(text) {
+			before := text[:at]
+			got = append(got, [2]int{strings.Count(before, "\n") + 1, len([]rune(before[strings.LastIndex(before, "\n")+1:])) + 1})
+		}
+		if fmt.Sprint(got) != want {
+			t.Errorf("%q: %v, want %s", text, got, want)
 		}
 	}
 }
