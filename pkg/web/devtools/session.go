@@ -203,7 +203,7 @@ func (c *Call) Bind(v any) error {
 	if err := json.Unmarshal(c.Params, v); err != nil {
 		text := err.Error()
 		if e, ok := errors.AsType[*json.UnmarshalTypeError](err); ok && e.Field != "" {
-			text = undone(inList.ReplaceAllString(e.Field, ""), kindOf(e.Type)+" value expected", int(e.Offset))
+			text = undone(c.Params, inList.ReplaceAllString(e.Field, ""), expects(kindOf(e.Type)), int(e.Offset))
 		}
 		return &Error{Code: invalidParams, Message: "Invalid parameters", Data: text}
 	}
@@ -245,24 +245,18 @@ func (c *Call) needs(t reflect.Type, params json.RawMessage, in string) error {
 		n, what := f.Tag.Get("json"), ""
 		switch string(m[n]) {
 		case "":
-			what = "mandatory field missing"
+			what = isMissing
 		case "null":
-			what = kindOf(f.Type) + " value expected"
+			what = expects(kindOf(f.Type))
 		default:
 			if err := c.needs(f.Type, m[n], in+n+"."); err != nil {
 				return err
 			}
 			continue
 		}
-		return &Error{Code: invalidParams, Message: "Invalid parameters", Data: undone(in+n, what, len(c.Params))}
+		return &Error{Code: invalidParams, Message: "Invalid parameters", Data: undone(c.Params, in+n, what, 0)}
 	}
 	return nil
-}
-
-// undone is what Chromium says of a parameter that it can't use (crdtp's
-// DeserializerState::ErrorMessage).
-func undone(field, what string, at int) string {
-	return fmt.Sprintf("Failed to deserialize params.%s - BINDINGS: %s at position %d", field, what, at)
 }
 
 func kindOf(t reflect.Type) string {
@@ -602,7 +596,11 @@ func (s *Session) show(p *content.Page) {
 	// The client forgets the sheets it has at Page.frameNavigated, so that comes first.
 	// Others use the world that Runtime has for the page.
 	l := slices.DeleteFunc(s.domains(), func(n string) bool { return n == "Page" || n == "Runtime" })
-	for _, name := range append([]string{"Page", "Runtime"}, l...) {
+	first := []string{"Page", "Runtime"}
+	if kept(p) { // its worlds are there already, and it has loaded once it is told of
+		first = []string{"Runtime", "Page"}
+	}
+	for _, name := range append(first, l...) {
 		if f := s.parts[name].Page; f != nil {
 			s.guard(name, func() { f(p) })
 		}
@@ -617,6 +615,15 @@ func (s *Session) show(p *content.Page) {
 		s.resumes()
 	}
 	s.leaving.Load().shows(p)
+}
+
+// kept reports whether p has come back as it was left.
+func kept(p *content.Page) bool {
+	if p == nil {
+		return false
+	}
+	b := p.Back()
+	return b != nil && b.Kept
 }
 
 func (s *Session) letGo(till int64) {

@@ -29,6 +29,7 @@ type memory struct {
 	tops     map[*dom.Node]knownTop
 	laid     map[*dom.Node]*ways
 	kept     map[*dom.Node][]*kept
+	stayed   map[*dom.Node]*Box // the blocks of the last layout that the next may use as they are
 	seen     map[*dom.Node]sight
 	counts   bool // it has counters or quotes
 	tied     bool // something goes by the place of an anchor
@@ -39,7 +40,7 @@ type memory struct {
 
 func newMemory(doc *dom.Node, fonts *skia.Fonts, viewport, w, h float64) *memory {
 	return &memory{doc: doc, fonts: fonts, viewport: viewport, window: [2]float64{w, h}, asked: map[intrKey]asked{}, widths: map[*dom.Node][]intrKey{}, tops: map[*dom.Node]knownTop{},
-		laid: map[*dom.Node]*ways{}, kept: map[*dom.Node][]*kept{}, seen: map[*dom.Node]sight{}}
+		laid: map[*dom.Node]*ways{}, kept: map[*dom.Node][]*kept{}, stayed: map[*dom.Node]*Box{}, seen: map[*dom.Node]sight{}}
 }
 
 // fits reports whether m can be used for a layout of doc.
@@ -214,6 +215,7 @@ func (e *engine) look(n *dom.Node, by reach) (differs, high bool) {
 // drop forgets n.
 func (m *memory) drop(n *dom.Node) {
 	delete(m.kept, n)
+	delete(m.stayed, n)
 	delete(m.laid, n)
 	delete(m.tops, n)
 	for _, k := range m.widths[n] {
@@ -258,6 +260,7 @@ func (m *memory) unseen() {
 	m.clean = len(m.seen)
 	gone := func(n *dom.Node) bool { _, ok := m.seen[n]; return !ok }
 	maps.DeleteFunc(m.kept, func(n *dom.Node, _ []*kept) bool { return gone(n) })
+	maps.DeleteFunc(m.stayed, func(n *dom.Node, _ *Box) bool { return gone(n) })
 	maps.DeleteFunc(m.laid, func(n *dom.Node, _ *ways) bool { return gone(n) })
 	maps.DeleteFunc(m.tops, func(n *dom.Node, _ knownTop) bool { return gone(n) })
 	for n := range m.widths {
@@ -287,6 +290,7 @@ type answers struct {
 	top    knownTop
 	topped bool
 	laid   *ways
+	box    *Box // of stayed
 }
 
 func (m *memory) answers(n *dom.Node) (a answers) {
@@ -295,7 +299,7 @@ func (m *memory) answers(n *dom.Node) (a answers) {
 		a.asked = append(a.asked, m.asked[k])
 	}
 	a.top, a.topped = m.tops[n]
-	a.laid = m.laid[n]
+	a.laid, a.box = m.laid[n], m.stayed[n]
 	return a
 }
 
@@ -312,5 +316,8 @@ func (m *memory) restore(n *dom.Node, a answers) {
 	}
 	if a.laid != nil {
 		m.laid[n] = a.laid
+	}
+	if a.box != nil {
+		m.stayed[n] = a.box
 	}
 }

@@ -196,7 +196,7 @@ func need(c *Call, names ...string) error {
 	_ = json.Unmarshal(c.Params, &m)
 	for _, name := range names {
 		if _, ok := m[name]; !ok {
-			return &Error{Code: invalidParams, Message: "Invalid parameters", Data: "Failed to deserialize params." + name + " - BINDINGS: mandatory field missing"}
+			return &Error{Code: invalidParams, Message: "Invalid parameters", Data: undone(c.Params, name, isMissing, 0)}
 		}
 	}
 	return nil
@@ -253,6 +253,13 @@ func (in *input) mouseAs(c *Call, pointer string) (any, error) {
 	opens := held // where a link opens
 	if a.Type == "mouseReleased" && a.Button == "middle" {
 		opens.Ctrl, opens.Meta = true, true
+	}
+	if a.Type == "mouseReleased" && (a.Button == "back" || a.Button == "forward") {
+		if h, ok := in.s.target.(Historian); ok {
+			answer := c.Later()
+			steps(h, map[string]int{"back": -1, "forward": 1}[a.Button], func() { answer(nil, nil) })
+			return nil, nil
+		}
 	}
 	return in.act(c, opens, func(p *content.Page, focused *dom.Node) (res content.ClickResult) {
 		p.Happens(happened)

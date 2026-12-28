@@ -419,6 +419,8 @@ func (w *Window) Unseen(gtx layout.Context) {
 	w.frames.Lock()
 	defer w.frames.Unlock()
 	gtx.Metric.PxPerSp = gtx.Metric.PxPerDp
+	w.minimized = true
+	defer func() { w.minimized = false }()
 	for _, t := range w.tabs {
 		t.behind.Store(true)
 		t.do(t.receive)

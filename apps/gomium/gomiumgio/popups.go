@@ -136,7 +136,8 @@ func (w *Tab) runUnseen(gtx layout.Context) {
 	}
 	// The Recorder clicks in a window that a page has opened, with that page in front. In
 	// Chromium that is a window of its own, which is seen beside it and has its frames.
-	seen := w.guests != nil && len(w.guests.sessions()) > 0
+	beside := w.seat.Popup() || w.win.tab().seat.Popup()
+	seen := beside && !w.win.minimized && w.guests != nil && len(w.guests.sessions()) > 0
 	if ws.page.Floating() || seen {
 		linked, every = true, unseenFloat
 	}
