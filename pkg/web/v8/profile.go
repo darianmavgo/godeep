@@ -129,10 +129,23 @@ func (p *Profile) Rest(at time.Time, busy bool) {
 }
 
 func (p *Profile) add(node int, at time.Duration) {
+	p.nodes[node].hits++
+	p.sees(node, at)
+}
+
+// Note adds what runs in iso as a profile begins, which isn't one of the regular looks and
+// so no hit (V8's ProfilerEventsProcessor::AddCurrentStack).
+func (p *Profile) Note(iso *Isolate) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	at, _ := p.where(iso)
+	p.sees(at, time.Since(p.begun)+afterTask)
+}
+
+func (p *Profile) sees(node int, at time.Duration) {
 	if n := len(p.seen); n > 0 {
 		at = max(at, p.seen[n-1].at)
 	}
-	p.nodes[node].hits++
 	p.seen = append(p.seen, profileSample{at, node})
 }
 

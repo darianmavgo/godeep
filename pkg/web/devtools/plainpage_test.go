@@ -29,6 +29,23 @@ func TestPageWithoutScripts(t *testing.T) {
 	}
 }
 
+// TestShortProfile: a profile has the functions that ran as it began, however short it is.
+func TestShortProfile(t *testing.T) {
+	b := newTab(t, site(t, map[string]string{"/": "<p>x"})+"/")
+	o := newTalker(t, b)
+	o.must("Profiler.enable", "{}")
+	o.ask("Runtime.evaluate", `{"expression":"(function brief() { console.profile(1); console.profile(2); console.profileEnd(1); console.profileEnd(2) })()"}`)
+	n := 0
+	for _, e := range o.said() {
+		if strings.Contains(e, "consoleProfileFinished") && strings.Contains(e, `"functionName":"brief"`) {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Errorf("%d profiles have the function, want 2", n)
+	}
+}
+
 // TestDrawnDevice: a picture of the emulated device isn't the window's new size.
 func TestDrawnDevice(t *testing.T) {
 	b := newTab(t, site(t, map[string]string{"/": "<p>x"})+"/")

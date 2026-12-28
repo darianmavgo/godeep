@@ -96,6 +96,11 @@ func (s *Sampler) Start() *v8.Profile {
 		}
 		s.timer = time.AfterFunc(s.every, s.look)
 	}
+	if s.rt != nil {
+		for _, o := range s.profiles {
+			o.Note(s.rt.v8iso)
+		}
+	}
 	return p
 }
 
