@@ -35,6 +35,9 @@ Not Chromium's way yet, found while deleting:
   so is what sets a cookie or varies by it. The reload button asks as a visit does.
 - PDF files are saved instead of shown.
 - A page wider than the window scrolls sideways, but not in a page written from right to left, boxes stuck to the left or right don't stick, and going back in the history starts at the left.
+- A restart from the developer tools opens the windows again at their default size and place, without what
+  sessionStorage had and what was typed into pages. A question of the tools (`confirm()`) is drawn in the
+  window, where Chromium has a window of its own for it.
 - On a device that the developer tools emulate, Shift with a drag enlarges the page as in Chromium, and so do two
   fingers of the protocol (`Input.dispatchTouchEvent`), but `Page.captureScreenshot` takes the page as if it weren't
   enlarged, and without such a device nothing pinches.
