@@ -28,6 +28,8 @@ type FrameStep struct {
 	Loader string
 	Info   FrameInfo // of frameNavigated and documentOpened
 	At     time.Time
+	Where  string // of frameRequestedNavigation: "newTab" or "newWindow", "" for the frame itself
+	Opens  *Opening
 	Delay  time.Duration // of frameScheduledNavigation
 }
 

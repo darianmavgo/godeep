@@ -579,6 +579,11 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 					p.consumePending(&res)
 					return res
 				}
+				if p.NewTab {
+					p.tellElsewhere(abs, false)
+				} else {
+					p.tellGoes("anchorClick", abs)
+				}
 				res.Navigate, res.From = abs, p.Referral(abs, cur)
 				return res
 			}

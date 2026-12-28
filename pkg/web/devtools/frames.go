@@ -317,7 +317,9 @@ func (f *followed) tell(t *content.FrameStep) {
 	case "frameDetached":
 		m["reason"] = t.Why
 	case "frameRequestedNavigation":
-		m["reason"], m["url"], m["disposition"] = t.Why, t.URL, "currentTab"
+		m["reason"], m["url"], m["disposition"] = t.Why, t.URL, cmp.Or(t.Where, "currentTab")
+	case "windowOpen":
+		m = map[string]any{"url": t.URL, "windowName": t.Opens.Name, "windowFeatures": t.Opens.Features, "userGesture": t.Opens.Used}
 	case "frameScheduledNavigation":
 		m["reason"], m["url"], m["delay"] = t.Why, t.URL, t.Delay.Seconds()
 		if f.s.frameID(t.Frame) == f.s.FrameID() && t.Why != "fragment" {

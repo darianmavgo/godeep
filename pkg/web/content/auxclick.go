@@ -170,6 +170,7 @@ func (p *Page) ReleaseOther(docX, docY float64, button int, currentFocus *dom.No
 	for cur := clicked; cur != nil; cur = cur.Above() {
 		if cur.Type == dom.TypeElement && cur.Tag == "a" && cur.Get("href") != "" && EditHost(cur) == nil {
 			if to, err := p.Resolve(cur.Get("href")); err == nil && !isJavaScript(cur.Get("href")) {
+				p.tellElsewhere(to, true)
 				res.Navigate, res.From = to, p.Referral(to, cur)
 			}
 			break
