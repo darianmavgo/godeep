@@ -119,7 +119,7 @@ func setTo(key, value string) template.URL {
 // isSettings reports whether at is one of the settings' pages.
 func isSettings(at string) bool {
 	at = builtInURL(at)
-	return at == SettingsURL || at == SearchEnginesURL || at == appearanceURL || at == startupURL || at == privacyURL || at == clearDataURL || at == autofillURL || at == cookiesURL || at == aboutURL || isSitePage(at)
+	return at == SettingsURL || at == SearchEnginesURL || at == appearanceURL || at == startupURL || at == privacyURL || at == clearDataURL || at == importDataURL || at == autofillURL || at == cookiesURL || at == aboutURL || isSitePage(at)
 }
 
 func settingsPalette(light bool) settingsColors {
@@ -137,7 +137,7 @@ func settingsPageHTML(at string, m *mode.Mode, p searchPrefs, light bool, dialog
 		of = privacyURL
 	}
 	switch at {
-	case SettingsURL:
+	case SettingsURL, importDataURL:
 		at = appearanceURL
 	case clearDataURL: // over it
 		at = privacyURL
@@ -185,6 +185,7 @@ func settingsPageHTML(at string, m *mode.Mode, p searchPrefs, light bool, dialog
 		add(settingsRow{Kind: "out", ID: "help", Name: "Get help with Gomium", To: helpURL})
 		add(settingsRow{Kind: "made", Name: "Gomium", Sub: "A port of Chromium to Go, part of GoDeep."})
 	case appearanceURL:
+		add(settingsRow{Kind: "open", ID: "import-data", Name: "Import bookmarks and settings", Sub: "Bring bookmarks, settings, search engine, and history from Chrome, Edge, Brave, or an HTML file", To: importDataURL})
 		home := m.Get(homePage)
 		sub := "Disabled"
 		if m.Bool(showHome) {

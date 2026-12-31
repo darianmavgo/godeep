@@ -45,6 +45,13 @@ func Main() {
 		}
 		return
 	}
+	if opts.AboutImport() {
+		if err := gomium.RunImport(context.Background(), opts, hostStore(false), os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if !opts.Headless || opts.Attaches() && !opts.DumpDOM && opts.Screenshot == "" {
 		window(opts)
 		return

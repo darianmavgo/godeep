@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"godeep/apps/gomium"
 	"godeep/pkg/settings"
 	"github.com/darianmavgo/gomium/web/content"
 	"github.com/darianmavgo/gomium/web/fetch"
@@ -216,7 +217,7 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 		return target, false
 	}
 	where := "chrome://" + u.Host + u.Path
-	if where != goURL && where != shortcutURL && where != customizeURL && where != engineURL && where != setURL && where != siteSetURL && where != siteClearURL && where != clearURL && where != inspectDo && !strings.HasPrefix(where, downloadsDo) && !strings.HasPrefix(where, passwordsDo) && (!strings.HasPrefix(where, historyDo) || where == historyDo) && (!strings.HasPrefix(where, marksDo) || where == marksDo) {
+	if where != goURL && where != shortcutURL && where != customizeURL && where != engineURL && where != setURL && where != siteSetURL && where != siteClearURL && where != clearURL && where != importRunURL && where != importHTMLURL && where != inspectDo && !strings.HasPrefix(where, downloadsDo) && !strings.HasPrefix(where, passwordsDo) && (!strings.HasPrefix(where, historyDo) || where == historyDo) && (!strings.HasPrefix(where, marksDo) || where == marksDo) {
 		return target, false
 	}
 	if !isBuiltInURL(w.currentURL()) {
@@ -290,6 +291,18 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 		}
 		w.clearData(q)
 		return "", true
+	case importRunURL:
+		if builtInURL(w.currentURL()) != importDataURL {
+			return HomeURL, false
+		}
+		w.importData(q)
+		return appearanceURL, false
+	case importHTMLURL:
+		if builtInURL(w.currentURL()) != importDataURL {
+			return HomeURL, false
+		}
+		w.importBookmarksHTML()
+		return appearanceURL, false
 	case customizeURL:
 		if w.opt.OnCustomize != nil {
 			w.opt.OnCustomize()
@@ -414,7 +427,7 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 		markup = startPageHTML(tiles, canAdd, light, searchHint(engineOf(f.Mode(), p)), func(page string) string {
 			return content.NewIcons(st).DataOf(ctx, page)
 		})
-	case SettingsURL, SearchEnginesURL, appearanceURL, startupURL, privacyURL, clearDataURL, autofillURL, cookiesURL, aboutURL:
+	case SettingsURL, SearchEnginesURL, appearanceURL, startupURL, privacyURL, clearDataURL, importDataURL, autofillURL, cookiesURL, aboutURL:
 		p, err := readSearch(ctx, st)
 		if err != nil {
 			return nil, 0, err
@@ -422,6 +435,10 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 		var dialog template.HTML
 		if pageURL == clearDataURL {
 			if dialog, err = clearDialogHTML(ctx, f, st, light, time.Now()); err != nil {
+				return nil, 0, err
+			}
+		} else if pageURL == importDataURL {
+			if dialog, err = importDialogHTML(gomium.DiscoverImportSources(), light); err != nil {
 				return nil, 0, err
 			}
 		}

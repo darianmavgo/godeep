@@ -397,6 +397,55 @@ func (s *Store) WebHistoryPut(ctx context.Context, rawURL, title string) error {
 	})
 }
 
+// WebHistoryImport merges imported history entries in a single transaction,
+// preserving existing titles and keeping the highest visit_count and latest
+// visited_at timestamp so re-importing is idempotent.
+func (s *Store) WebHistoryImport(ctx context.Context, entries []WebHistoryEntry) (int, error) {
+	if len(entries) == 0 {
+		return 0, nil
+	}
+	added := 0
+	err := s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`
+			INSERT INTO web_history(url, title, visit_count, visited_at)
+			VALUES(?, ?, ?, ?)
+			ON CONFLICT(url) DO UPDATE SET
+				title = CASE WHEN web_history.title = '' OR web_history.title = web_history.url THEN excluded.title ELSE web_history.title END,
+				visit_count = max(web_history.visit_count, excluded.visit_count),
+				visited_at = max(web_history.visited_at, excluded.visited_at)`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		for _, e := range entries {
+			u := strings.TrimSpace(e.URL)
+			if u == "" {
+				continue
+			}
+			title := strings.TrimSpace(e.Title)
+			if title == "" {
+				title = u
+			}
+			visits := max(1, e.VisitCount)
+			visitedAt := e.VisitedAt
+			if visitedAt <= 0 {
+				visitedAt = time.Now().Unix()
+			}
+			st.Reset()
+			st.BindText(1, u)
+			st.BindText(2, title)
+			st.BindInt(3, visits)
+			st.BindInt64(4, visitedAt)
+			if err := st.Exec(); err != nil {
+				return err
+			}
+			added++
+		}
+		return nil
+	})
+	return added, err
+}
+
 // WebHistoryList returns the most recently visited URLs, up to limit (default 500).
 func (s *Store) WebHistoryList(ctx context.Context, limit int) ([]WebHistoryEntry, error) {
 	if limit <= 0 {

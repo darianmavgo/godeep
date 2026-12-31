@@ -1,0 +1,77 @@
+<style>
+{{with .C}}#shade{position:fixed;inset:0;z-index:2;display:flex;align-items:center;justify-content:center;background:#0009}
+#imp{display:block;flex:none;box-sizing:border-box;width:512px;max-height:min(600px,100vh);margin:0;border-radius:12px;background:{{.Page}};box-shadow:0 0 16px #0002,0 16px 16px #0004}
+#imp h2{margin:0;padding:20px 20px 12px;font-size:16px;font-weight:500;line-height:24px}
+#imp .desc{margin:0 20px 14px;color:{{.Dim}};font-size:13px}
+#imp .source-wrap{padding:0 20px 14px}
+#imp select{width:100%;height:36px;padding:0 28px 0 10px;border:1px solid {{.Edge}};border-radius:8px;background:{{.Card}};color:{{.Text}};font:inherit}
+#imp .pick-source{position:relative}
+#imp .pick-source svg{position:absolute;right:10px;top:16px;width:8px;height:4px;fill:{{.Dim}};pointer-events:none}
+#imp .items{margin:0 20px;padding:8px 20px 12px;border-radius:12px;background:{{.Card}}}
+#imp .items label{display:flex;align-items:center;min-height:40px;margin-top:4px;font-weight:500}
+#imp .items input[type=checkbox]{flex:none;width:16px;height:16px;margin:0 16px 0 0;accent-color:{{.Accent}}}
+#imp .items small{display:block;color:{{.Dim}};font-size:12px;font-weight:400}
+#imp .html-box{margin:0 20px;padding:12px 16px;border-radius:12px;background:{{.Card}}}
+#imp .html-box p{margin:0 0 10px;color:{{.Dim}};font-size:13px}
+#imp .pw-note{margin:12px 20px 0;color:{{.Dim}};font-size:12px}
+#imp .pw-note a{color:{{.Accent}};text-decoration:none}
+#imp .pw-note a:hover{text-decoration:underline}
+#imp .actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:18px 20px 20px}
+#imp .primary{border-color:{{.Accent}};background:{{.Accent}};color:{{.OnKnob}}}
+#imp button:disabled{opacity:.38}
+[hidden]{display:none!important}
+{{end}}</style>
+<div id="shade"><form id="imp" role="dialog" aria-label="Import bookmarks and settings" action="{{.Do}}">
+<h2>Import bookmarks and settings</h2>
+<p class="desc">Bring your bookmarks, settings, search engine, and browsing history into Gomium.</p>
+<div class="source-wrap">
+<div class="pick-source">
+<select id="import-source" name="source" aria-label="Browser profile">
+{{range .Sources}}<option value="{{.ID}}" data-bm="{{.HasBookmarks}}" data-st="{{.HasSettings}}" data-hi="{{.HasHistory}}">{{.Label}}</option>
+{{end}}<option value="html">Bookmarks HTML File</option>
+</select>
+<svg viewBox="0 0 8 4"><path d="M0 0h8L4 4z"/></svg>
+</div>
+</div>
+<div id="profile-items" class="items">
+<label><input type="checkbox" id="imp-bookmarks" name="bookmarks" value="on" checked><span>Favorites / Bookmarks<small>Bookmark bar and folders</small></span></label>
+<label><input type="checkbox" id="imp-settings" name="settings" value="on" checked><span>Settings &amp; search engine<small>Homepage, startup pages, privacy, font size, default search</small></span></label>
+<label><input type="checkbox" id="imp-history" name="history" value="on" checked><span>Browsing history<small>Recently visited sites and titles</small></span></label>
+</div>
+<div id="html-items" class="html-box" hidden>
+<p>Choose a Netscape bookmarks HTML file exported from Chrome, Firefox, Safari, or Edge.</p>
+<a class="button" id="choose-html" href="{{.ChooseHTML}}">Choose file…</a>
+</div>
+<p class="pw-note">To import saved passwords from a CSV file, open <a href="{{.Passwords}}">Password Manager settings</a>.</p>
+<div class="actions">
+<a class="button" id="imp-cancel" href="{{.Cancel}}">Cancel</a>
+<button id="imp-submit" class="primary">Import</button>
+</div>
+</form></div>
+<script>
+{
+	const $ = (id) => document.getElementById(id);
+	const sel = $("import-source"), prof = $("profile-items"), htmlBox = $("html-items"), btn = $("imp-submit");
+	const bm = $("imp-bookmarks"), st = $("imp-settings"), hi = $("imp-history");
+	const sync = () => {
+		const isHTML = sel.value === "html";
+		prof.hidden = isHTML;
+		htmlBox.hidden = !isHTML;
+		btn.hidden = isHTML;
+		if (!isHTML) {
+			const opt = sel.options[sel.selectedIndex];
+			bm.disabled = opt && opt.dataset.bm === "false";
+			st.disabled = opt && opt.dataset.st === "false";
+			hi.disabled = opt && opt.dataset.hi === "false";
+			if (bm.disabled) bm.checked = false;
+			if (st.disabled) st.checked = false;
+			if (hi.disabled) hi.checked = false;
+			btn.disabled = !((bm.checked && !bm.disabled) || (st.checked && !st.disabled) || (hi.checked && !hi.disabled));
+		}
+	};
+	sel.addEventListener("change", sync);
+	for (const c of [bm, st, hi]) c.addEventListener("change", sync);
+	sync();
+	document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("imp-cancel").click(); });
+}
+</script>

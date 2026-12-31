@@ -1,0 +1,82 @@
+name: Release Gomium Browser
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/gomium/**'
+      - 'cmd/gomium/**'
+      - 'cmd/godeep/main_hosted.go'
+      - 'tools/install-gomium.ps1'
+      - 'tools/install-gomium.sh'
+      - '.github/workflows/gomium-release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-binaries:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      - name: Cross-compile Gomium for Windows, macOS, and Linux
+        run: |
+          mkdir -p bin/dist
+          for target in windows/amd64 windows/arm64 darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do
+            os=${target%/*}
+            arch=${target#*/}
+            ext=""
+            ldflags="-s -w"
+            if [ "$os" = "windows" ]; then
+              ext=".exe"
+              ldflags="-s -w -H windowsgui"
+            fi
+            out="bin/dist/gomium-${os}-${arch}${ext}"
+            echo "Building ${out}..."
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
+              go build -trimpath -ldflags "$ldflags" -o "$out" ./cmd/godeep
+          done
+          cp tools/install-gomium.ps1 bin/dist/install-gomium.ps1
+          cp tools/install-gomium.sh  bin/dist/install-gomium.sh
+          (cd bin/dist && sha256sum gomium-* install-gomium.* > SHA256SUMS.txt)
+          ls -lh bin/dist/
+
+      - name: Publish rolling gomium-latest GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: gomium-latest
+          name: Gomium Web Browser (Windows, macOS, Linux)
+          prerelease: false
+          make_latest: false
+          body: |
+            ### Install Gomium in One Command
+
+            **Windows 11 (PowerShell — no admin prompt required):**
+            ```powershell
+            irm https://raw.githubusercontent.com/darianmavgo/godeep/main/tools/install-gomium.ps1 | iex
+            ```
+            Add `-Import` to automatically import bookmarks, settings, search engine, and history from Chrome, Edge, or Brave.
+
+            **macOS & Linux:**
+            ```sh
+            curl -fsSL https://raw.githubusercontent.com/darianmavgo/godeep/main/tools/install-gomium.sh | sh
+            ```
+            Add `-s -- --import` to import your Chrome/Edge/Brave settings right away.
+
+            ### Import Settings Anytime
+            - Inside Gomium: open **`chrome://settings/importData`** (Settings → Appearance → *Import bookmarks and settings*).
+            - From the terminal: `gomium --import` (or `gomium --import-from=chrome`, `gomium --import-bookmarks=bookmarks.html`).
+          files: |
+            bin/dist/gomium-*
+            bin/dist/install-gomium.ps1
+            bin/dist/install-gomium.sh
+            bin/dist/SHA256SUMS.txt

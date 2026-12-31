@@ -49,6 +49,12 @@ const CLIUsage = `usage: gomium [SWITCHES] [MODE] [URL|PATH]
                           the files 3 and 4
   --remote-allow-origins=A,B
                           pages that may connect to that port; *: all
+  --import                import bookmarks, settings, and history from the default
+                          installed browser (Chrome, Edge, Brave, or Chromium)
+  --import-from=SOURCE    import from a specific browser name, profile ID, or
+                          profile directory path (e.g. chrome, edge, brave)
+  --import-bookmarks=PATH import bookmarks from a Netscape HTML bookmarks file
+  --list-import-sources   list installed browser profiles that can be imported
   --help                  this text
 Other switches are ignored, as Chromium does. webterm has a page's console.`
 
@@ -78,8 +84,12 @@ type CLIOptions struct {
 	DebugPipe     bool
 	AllPopups     bool   // also those that nobody clicked for
 	Automation    bool   // see Driven
-	DebugPipes    string // the numbers of the pipe's handles on Windows, "": files 3 and 4
-	DebugOrigins  string // with commas
+	DebugPipes        string // the numbers of the pipe's handles on Windows, "": files 3 and 4
+	DebugOrigins      string // with commas
+	Import            bool
+	ImportFrom        string
+	ImportBookmarks   string
+	ListImportSources bool
 }
 
 // Driven reports whether pages are told that a program drives the browser: navigator.webdriver
@@ -231,6 +241,22 @@ func ParseCLIArgs(args []string) (*CLIOptions, error) {
 			o.MuteAudio = true
 		case "signin-log":
 			o.SignInLog = true
+		case "import":
+			o.Import = true
+		case "import-from":
+			v := nextVal()
+			if v == "" {
+				return nil, bad(v)
+			}
+			o.ImportFrom = v
+		case "import-bookmarks":
+			v := nextVal()
+			if v == "" {
+				return nil, bad(v)
+			}
+			o.ImportBookmarks = v
+		case "list-import-sources":
+			o.ListImportSources = true
 		case "help", "h":
 			o.Help = true
 		}

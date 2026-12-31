@@ -2,6 +2,41 @@
 
 Gomium is godeep's web browser.
 
+## Install (as easy as Google Chrome)
+
+**Windows 11** (PowerShell — installs to `%LOCALAPPDATA%\Gomium`, registers as a Windows web browser, no admin prompt):
+
+```powershell
+irm https://raw.githubusercontent.com/darianmavgo/godeep/main/tools/install-gomium.ps1 | iex
+```
+
+**macOS & Linux**:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/darianmavgo/godeep/main/tools/install-gomium.sh | sh
+```
+
+**From this repo** (Windows, macOS, or Linux):
+
+```sh
+make gomium-install      # build + install + register as desktop browser
+make gomium-uninstall    # remove binary, shortcuts, and OS browser registration
+```
+
+## Import bookmarks and settings
+
+Bring bookmarks, settings, search engine, and browsing history from **Google Chrome**, **Microsoft Edge**, **Brave**, **Chromium**, **Vivaldi**, **Arc**, or any **Bookmarks HTML file** (Firefox/Safari/Chrome export):
+
+- **In Gomium**: open `chrome://settings/importData` (or Settings → Appearance → *Import bookmarks and settings*).
+- **From the command line**:
+  ```sh
+  gomium --list-import-sources              # show detected browser profiles
+  gomium --import                           # import from your default browser
+  gomium --import-from=chrome               # or edge, brave, chromium, or a profile path
+  gomium --import-bookmarks=bookmarks.html  # import a Netscape bookmarks HTML file
+  ```
+- **Passwords**: import or export CSV files in `chrome://password-manager/settings`.
+
 ## In the desktop: a window
 
 In the godeep desktop, `gomium [URL|PATH]` (and `open`, `browse`, the
