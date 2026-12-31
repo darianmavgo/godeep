@@ -652,7 +652,6 @@ func (s *hostIPCService) evalBanquetCollection(rawURL, displayDir, resolvedDir s
 
 func (s *hostIPCService) commitBanquetState(rawURL string, out banquetViewData, pushHistory bool) {
 	sharedBanquetState.mu.Lock()
-	defer sharedBanquetState.mu.Unlock()
 	if pushHistory {
 		if sharedBanquetState.histIdx < len(sharedBanquetState.history)-1 {
 			sharedBanquetState.history = sharedBanquetState.history[:sharedBanquetState.histIdx+1]
@@ -667,6 +666,10 @@ func (s *hostIPCService) commitBanquetState(rawURL string, out banquetViewData, 
 	sharedBanquetState.url = rawURL
 	sharedBanquetState.data = out
 	sharedBanquetState.loaded = true
+	sharedBanquetState.mu.Unlock()
+	if pushHistory {
+		sharedAppState.pushHistory(rawURL)
+	}
 }
 
 func formatBanquetCell(st *sqlite3.Stmt, col int) banquetCell {

@@ -22,7 +22,9 @@ var appTemplates = sync.OnceValue(func() map[string]uiview.Executer { return vie
 // The native container holds zero state of its own.
 type appState struct {
 	mu         sync.Mutex
-	page       string // "overview" | "stage" | "focus" | "devices" | "events"
+	page       string // "overview" | "stage" | "banquet" | "focus" | "devices" | "events" | "help"
+	history    []string
+	histIdx    int
 	windowSize string
 	theme      string
 	active     bool
@@ -41,11 +43,75 @@ func defaultStartPage() string {
 	}
 }
 
-var sharedAppState = &appState{
-	page:       defaultStartPage(),
-	windowSize: "—",
-	theme:      "dark",
-	active:     true,
+func pageAddress(page string) string {
+	if page == "banquet" {
+		sharedBanquetState.mu.Lock()
+		u := sharedBanquetState.url
+		sharedBanquetState.mu.Unlock()
+		return u
+	}
+	return "kernel.db;" + page
+}
+
+// resolveAppPage maps a Banquet bar address or shorthand to a built-in page
+// ("overview", "stage", "banquet", "focus", "devices", "events", "help"),
+// returning ("", false) when the address targets a database or folder.
+func resolveAppPage(raw string) (string, bool) {
+	s := strings.TrimSpace(raw)
+	low := strings.ToLower(s)
+	low = strings.TrimPrefix(low, "godeep://")
+	low = strings.TrimPrefix(low, "kernel.db;")
+	low = strings.TrimPrefix(low, "kernel.db/")
+	low = strings.TrimSuffix(low, "/")
+	switch low {
+	case "overview", "hub":
+		return "overview", true
+	case "stage", "orbit":
+		return "stage", true
+	case "focus":
+		return "focus", true
+	case "devices", "lsdev":
+		return "devices", true
+	case "events", "system events", "dmesg", "logs":
+		return "events", true
+	case "help":
+		return "help", true
+	case "banquet", "sql", "database":
+		return "banquet", true
+	default:
+		return "", false
+	}
+}
+
+var sharedAppState = func() *appState {
+	p := defaultStartPage()
+	return &appState{
+		page:       p,
+		history:    []string{pageAddress(p)},
+		histIdx:    0,
+		windowSize: "—",
+		theme:      "dark",
+		active:     true,
+	}
+}()
+
+func (a *appState) pushHistory(addr string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if addr == "" {
+		return
+	}
+	if a.histIdx >= 0 && a.histIdx < len(a.history) && a.history[a.histIdx] == addr {
+		return
+	}
+	if a.histIdx+1 < len(a.history) {
+		a.history = a.history[:a.histIdx+1]
+	}
+	a.history = append(a.history, addr)
+	if len(a.history) > 64 {
+		a.history = a.history[len(a.history)-64:]
+	}
+	a.histIdx = len(a.history) - 1
 }
 
 func (a *appState) recordEvent(line string) {
@@ -61,6 +127,9 @@ func (a *appState) recordEvent(line string) {
 type appViewData struct {
 	Title        string
 	Page         string
+	BarURL       string
+	CanBack      bool
+	CanFwd       bool
 	IsOverview   bool
 	IsStage      bool
 	IsBanquet    bool
@@ -114,7 +183,23 @@ func (s *hostIPCService) appView() *uiview.View {
 			lastOut := sharedAppState.lastOut
 			helpFilter := sharedAppState.helpFilter
 			events := append([]string(nil), sharedAppState.eventLog...)
+			canBack := sharedAppState.histIdx > 0
+			canFwd := sharedAppState.histIdx+1 < len(sharedAppState.history)
+			var barURL string
+			if sharedAppState.histIdx >= 0 && sharedAppState.histIdx < len(sharedAppState.history) {
+				barURL = sharedAppState.history[sharedAppState.histIdx]
+			}
 			sharedAppState.mu.Unlock()
+
+			if page == "banquet" {
+				sharedBanquetState.mu.Lock()
+				if sharedBanquetState.url != "" {
+					barURL = sharedBanquetState.url
+				}
+				sharedBanquetState.mu.Unlock()
+			} else if barURL == "" || !strings.HasPrefix(barURL, "kernel.db;") {
+				barURL = pageAddress(page)
+			}
 
 			activeText := "Active"
 			if !active {
@@ -124,6 +209,9 @@ func (s *hostIPCService) appView() *uiview.View {
 			d := appViewData{
 				Title:      "GoDeep",
 				Page:       page,
+				BarURL:     barURL,
+				CanBack:    canBack,
+				CanFwd:     canFwd,
 				IsOverview: page == "overview",
 				IsStage:    page == "stage",
 				IsBanquet:  page == "banquet",
@@ -243,22 +331,40 @@ func (s *hostIPCService) appView() *uiview.View {
 				return event, nil
 			}
 
+			// Unified Banquet bar navigation (pages, DBs, and Back/Forward).
+			if id == "banquet_back" || id == "banquet_fwd" {
+				sharedAppState.mu.Lock()
+				var target string
+				if id == "banquet_back" && sharedAppState.histIdx > 0 {
+					sharedAppState.histIdx--
+					target = sharedAppState.history[sharedAppState.histIdx]
+				} else if id == "banquet_fwd" && sharedAppState.histIdx+1 < len(sharedAppState.history) {
+					sharedAppState.histIdx++
+					target = sharedAppState.history[sharedAppState.histIdx]
+				}
+				sharedAppState.mu.Unlock()
+				if target != "" {
+					return s.navigateAddress(ctx, target, false), nil
+				}
+				return "", nil
+			}
+			if id == "banquet_go" || (id == "banquet_bar" && event == "submit") {
+				raw := strings.TrimSpace(value)
+				if event == "click" {
+					raw = strings.TrimSpace(formField(value, "banquet_bar"))
+				}
+				if raw == "" {
+					raw = pageAddress("overview")
+				}
+				return s.navigateAddress(ctx, raw, true), nil
+			}
+
 			// Navigation buttons.
 			if strings.HasPrefix(id, "nav_") {
 				target := strings.TrimPrefix(id, "nav_")
 				switch target {
 				case "overview", "stage", "banquet", "focus", "devices", "events", "help":
-					sharedAppState.mu.Lock()
-					sharedAppState.page = target
-					sharedAppState.mu.Unlock()
-					if target == "stage" {
-						s.startOrbit()
-					} else {
-						orbit.stop()
-					}
-					sharedAppState.recordEvent("nav -> " + target)
-					sharedNotes.set("app", "Switched to "+target)
-					return "Switched to " + target, nil
+					return s.navigateAddress(ctx, pageAddress(target), true), nil
 				}
 			}
 
@@ -358,6 +464,40 @@ func (s *hostIPCService) appView() *uiview.View {
 			return "", nil
 		},
 	}
+}
+
+func (s *hostIPCService) navigateAddress(ctx context.Context, raw string, push bool) string {
+	raw = strings.TrimSpace(raw)
+	if page, ok := resolveAppPage(raw); ok {
+		addr := pageAddress(page)
+		sharedAppState.mu.Lock()
+		sharedAppState.page = page
+		sharedAppState.mu.Unlock()
+		if push {
+			sharedAppState.pushHistory(addr)
+		}
+		if page == "stage" {
+			s.startOrbit()
+		} else {
+			orbit.stop()
+		}
+		sharedAppState.recordEvent("nav -> " + addr)
+		sharedNotes.set("app", "Switched to "+page)
+		return "Switched to " + page
+	}
+
+	// Database / folder Banquet URL: switch to banquet view and evaluate it.
+	sharedAppState.mu.Lock()
+	sharedAppState.page = "banquet"
+	sharedAppState.mu.Unlock()
+	orbit.stop()
+	s.evalBanquet(ctx, raw, push)
+	if !push {
+		// evalBanquet skips pushHistory when push==false; ensure page state matches.
+		sharedAppState.recordEvent("banquet -> " + raw)
+	}
+	sharedNotes.set("app", "Banquet: "+raw)
+	return "Banquet: " + raw
 }
 
 func (s *hostIPCService) runQuickCmd(ctx context.Context, cmd string) string {

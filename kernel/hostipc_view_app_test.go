@@ -226,3 +226,68 @@ func TestAppViewHelpMenu(t *testing.T) {
 		t.Fatalf("write events.log: %v", err)
 	}
 }
+
+func TestAppViewBanquetBarNavigation(t *testing.T) {
+	svc := &hostIPCService{tab: proc.NewTable(), hub: hostipc.NewUIHub()}
+	v := svc.appView()
+	ctx := context.Background()
+
+	// Start at overview.
+	if _, err := v.Input(ctx, "nav_overview", "click", "{}"); err != nil {
+		t.Fatalf("nav_overview: %v", err)
+	}
+
+	// Navigate via Banquet bar shorthand ("focus") and scheme ("godeep://devices").
+	if _, err := v.Input(ctx, "banquet_bar", "submit", "focus"); err != nil {
+		t.Fatalf("banquet_bar focus: %v", err)
+	}
+	sharedAppState.mu.Lock()
+	gotPage := sharedAppState.page
+	sharedAppState.mu.Unlock()
+	if gotPage != "focus" {
+		t.Fatalf("after banquet_bar=focus: page = %q, want focus", gotPage)
+	}
+
+	if _, err := v.Input(ctx, "banquet_go", "click", `{"banquet_bar":"godeep://devices"}`); err != nil {
+		t.Fatalf("banquet_go devices: %v", err)
+	}
+	sharedAppState.mu.Lock()
+	gotPage = sharedAppState.page
+	sharedAppState.mu.Unlock()
+	if gotPage != "devices" {
+		t.Fatalf("after banquet_go=godeep://devices: page = %q, want devices", gotPage)
+	}
+
+	// Back should return to focus, Forward to devices.
+	if _, err := v.Input(ctx, "banquet_back", "click", "{}"); err != nil {
+		t.Fatalf("banquet_back: %v", err)
+	}
+	sharedAppState.mu.Lock()
+	gotPage = sharedAppState.page
+	sharedAppState.mu.Unlock()
+	if gotPage != "focus" {
+		t.Fatalf("after banquet_back: page = %q, want focus", gotPage)
+	}
+	if _, err := v.Input(ctx, "banquet_fwd", "click", "{}"); err != nil {
+		t.Fatalf("banquet_fwd: %v", err)
+	}
+	sharedAppState.mu.Lock()
+	gotPage = sharedAppState.page
+	sharedAppState.mu.Unlock()
+	if gotPage != "devices" {
+		t.Fatalf("after banquet_fwd: page = %q, want devices", gotPage)
+	}
+
+	// Verify BarURL is rendered in Overview/Focus/Devices XAML too.
+	d, err := v.Data(ctx)
+	if err != nil {
+		t.Fatalf("Data: %v", err)
+	}
+	src, _, err := v.Render("xaml", d)
+	if err != nil {
+		t.Fatalf("Render xaml: %v", err)
+	}
+	if !strings.Contains(src, `x:Name="banquet_bar"`) || !strings.Contains(src, `kernel.db;devices`) {
+		t.Fatalf("expected persistent banquet_bar with kernel.db;devices in XAML")
+	}
+}
