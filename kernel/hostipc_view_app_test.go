@@ -287,7 +287,40 @@ func TestAppViewBanquetBarNavigation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Render xaml: %v", err)
 	}
-	if !strings.Contains(src, `x:Name="banquet_bar"`) || !strings.Contains(src, `kernel.db;devices`) {
-		t.Fatalf("expected persistent banquet_bar with kernel.db;devices in XAML")
+	if !strings.Contains(src, `x:Name="banquet_bar"`) || !strings.Contains(src, `apps.db;devices`) {
+		t.Fatalf("expected persistent banquet_bar with apps.db;devices in XAML")
+	}
+
+	// Verify nav panel is populated from apps.db with icons and Gomium icon, and FTS5 search works.
+	avd, ok := d.(appViewData)
+	if !ok || len(avd.NavItems) < 8 {
+		t.Fatalf("expected NavItems from apps.db, got %d", len(avd.NavItems))
+	}
+	var sawGomium bool
+	for _, n := range avd.NavItems {
+		if n.IconGlyph == "" {
+			t.Fatalf("nav item %s missing IconGlyph", n.ID)
+		}
+		if n.ID == "gomium" {
+			sawGomium = true
+			if !n.HasIconURI || n.IconURI == "" {
+				t.Fatalf("expected Gomium nav item to have IconURI")
+			}
+		}
+	}
+	if !sawGomium {
+		t.Fatalf("expected gomium in NavItems")
+	}
+
+	if _, err := v.Input(ctx, "search_input", "submit", "gomium"); err != nil {
+		t.Fatalf("search_input: %v", err)
+	}
+	sd, err := v.Data(ctx)
+	if err != nil {
+		t.Fatalf("search Data: %v", err)
+	}
+	sView, ok := sd.(appViewData)
+	if !ok || !sView.IsSearch || len(sView.SearchHits) == 0 {
+		t.Fatalf("expected FTS5 search results for 'gomium', got %d hits", len(sView.SearchHits))
 	}
 }

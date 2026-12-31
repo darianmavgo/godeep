@@ -85,20 +85,14 @@ var sharedBanquetState = &banquetState{
 }
 
 func defaultBanquetDBPath() string {
-	if _, err := resolveLocalDBPath("docs/progress.db"); err == nil {
-		return "docs/progress.db"
-	}
-	return "godeep.db"
+	return "apps.db"
 }
 
 func defaultBanquetURL() string {
 	if u := strings.TrimSpace(os.Getenv("GODEEP_BANQUET_URL")); u != "" {
 		return u
 	}
-	if defaultBanquetDBPath() == "docs/progress.db" {
-		return "docs/progress.db;capabilities;-started[0:50]"
-	}
-	return "godeep.db;namespaces[0:50]"
+	return "apps.db;nav_items[0:50]"
 }
 
 func (s *hostIPCService) banquetData(ctx context.Context) banquetViewData {
@@ -308,6 +302,12 @@ func resolveLocalDBPath(dbPath string) (string, error) {
 				dir = parent
 			}
 		}
+		if strings.EqualFold(filepath.Base(cleanPath), "apps.db") {
+			cand := defaultAppsDBPath()
+			if _, err := os.Stat(cand); err == nil {
+				return cand, nil
+			}
+		}
 		if strings.EqualFold(filepath.Base(cleanPath), "godeep.db") {
 			for _, base := range []string{os.Getenv("LOCALAPPDATA"), func() string { d, _ := os.UserConfigDir(); return d }()} {
 				if base == "" {
@@ -357,6 +357,10 @@ func (s *hostIPCService) evalBanquet(ctx context.Context, rawURL string, pushHis
 		return
 	}
 	out.DBPath = dbPath
+
+	if strings.EqualFold(filepath.Base(dbPath), "apps.db") {
+		_, _ = s.ensureAppsDB(ctx)
+	}
 
 	var db *sqlite3.Conn
 	var cleanup func()

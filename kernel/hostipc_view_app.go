@@ -3,9 +3,12 @@ package kernel
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -21,22 +24,24 @@ var appTemplates = sync.OnceValue(func() map[string]uiview.Executer { return vie
 // appState holds the live UI state for the root "app" view in Go.
 // The native container holds zero state of its own.
 type appState struct {
-	mu         sync.Mutex
-	page       string // "overview" | "stage" | "banquet" | "focus" | "devices" | "events" | "help"
-	history    []string
-	histIdx    int
-	windowSize string
-	theme      string
-	active     bool
-	lastCmd    string
-	lastOut    string
-	helpFilter string
-	eventLog   []string
+	mu          sync.Mutex
+	page        string // "overview" | "search" | "stage" | "banquet" | "gomium" | "focus" | "devices" | "events" | "help"
+	history     []string
+	histIdx     int
+	windowSize  string
+	theme       string
+	active      bool
+	lastCmd     string
+	lastOut     string
+	helpFilter  string
+	searchQuery string
+	gomiumURL   string
+	eventLog    []string
 }
 
 func defaultStartPage() string {
 	switch p := strings.TrimSpace(os.Getenv("GODEEP_START_PAGE")); p {
-	case "overview", "stage", "banquet", "focus", "devices", "events", "help":
+	case "overview", "search", "stage", "banquet", "gomium", "focus", "devices", "events", "help":
 		return p
 	default:
 		return "overview"
@@ -50,24 +55,44 @@ func pageAddress(page string) string {
 		sharedBanquetState.mu.Unlock()
 		return u
 	}
-	return "kernel.db;" + page
+	if page == "search" {
+		sharedAppState.mu.Lock()
+		q := strings.TrimSpace(sharedAppState.searchQuery)
+		sharedAppState.mu.Unlock()
+		if q != "" {
+			return "apps.db;search?q=" + q
+		}
+	}
+	return "apps.db;" + page
 }
 
-// resolveAppPage maps a Banquet bar address or shorthand to a built-in page
-// ("overview", "stage", "banquet", "focus", "devices", "events", "help"),
+// resolveAppPage maps a Banquet bar address or shorthand to a built-in page,
 // returning ("", false) when the address targets a database or folder.
 func resolveAppPage(raw string) (string, bool) {
 	s := strings.TrimSpace(raw)
 	low := strings.ToLower(s)
 	low = strings.TrimPrefix(low, "godeep://")
+	low = strings.TrimPrefix(low, "apps.db;")
+	low = strings.TrimPrefix(low, "apps.db/")
 	low = strings.TrimPrefix(low, "kernel.db;")
 	low = strings.TrimPrefix(low, "kernel.db/")
+	if strings.HasPrefix(low, "search?q=") {
+		q := strings.TrimSpace(s[len(s)-len(low)+len("search?q="):])
+		sharedAppState.mu.Lock()
+		sharedAppState.searchQuery = q
+		sharedAppState.mu.Unlock()
+		return "search", true
+	}
 	low = strings.TrimSuffix(low, "/")
 	switch low {
 	case "overview", "hub":
 		return "overview", true
+	case "search", "find":
+		return "search", true
 	case "stage", "orbit":
 		return "stage", true
+	case "gomium", "browser":
+		return "gomium", true
 	case "focus":
 		return "focus", true
 	case "devices", "lsdev":
@@ -85,13 +110,18 @@ func resolveAppPage(raw string) (string, bool) {
 
 var sharedAppState = func() *appState {
 	p := defaultStartPage()
+	addr := "apps.db;" + p
+	if p == "banquet" {
+		addr = defaultBanquetURL()
+	}
 	return &appState{
 		page:       p,
-		history:    []string{pageAddress(p)},
+		history:    []string{addr},
 		histIdx:    0,
 		windowSize: "—",
 		theme:      "dark",
 		active:     true,
+		gomiumURL:  "https://news.ycombinator.com",
 	}
 }()
 
@@ -125,36 +155,43 @@ func (a *appState) recordEvent(line string) {
 }
 
 type appViewData struct {
-	Title        string
-	Page         string
-	BarURL       string
-	CanBack      bool
-	CanFwd       bool
-	IsOverview   bool
-	IsStage      bool
-	IsBanquet    bool
-	IsFocus      bool
-	IsDevices    bool
-	IsEvents     bool
-	IsHelp       bool
-	StageImage   string
-	StageCaption string
-	SysListen    string
-	Board        string
-	GoVersion    string
-	Goroutines   int
-	WindowSize   string
-	Theme        string
-	ActiveText   string
-	LastCmd      string
-	LastOut      string
-	Note         string
-	Events       []string
-	Devices      []appDeviceRow
-	HelpItems    []appHelpItem
-	HelpFilter   string
-	Focus        focusViewData
-	Banquet      banquetViewData
+	Title         string
+	Page          string
+	BarURL        string
+	CanBack       bool
+	CanFwd        bool
+	NavItems      []navItem
+	IsOverview    bool
+	IsSearch      bool
+	IsStage       bool
+	IsBanquet     bool
+	IsGomium      bool
+	IsFocus       bool
+	IsDevices     bool
+	IsEvents      bool
+	IsHelp        bool
+	StageImage    string
+	StageCaption  string
+	SysListen     string
+	Board         string
+	GoVersion     string
+	Goroutines    int
+	WindowSize    string
+	Theme         string
+	ActiveText    string
+	LastCmd       string
+	LastOut       string
+	Note          string
+	Events        []string
+	Devices       []appDeviceRow
+	HelpItems     []appHelpItem
+	HelpFilter    string
+	SearchQuery   string
+	SearchHits    []appSearchHit
+	GomiumIconURI string
+	GomiumURL     string
+	Focus         focusViewData
+	Banquet       banquetViewData
 }
 
 type appHelpItem struct {
@@ -182,6 +219,8 @@ func (s *hostIPCService) appView() *uiview.View {
 			lastCmd := sharedAppState.lastCmd
 			lastOut := sharedAppState.lastOut
 			helpFilter := sharedAppState.helpFilter
+			searchQuery := sharedAppState.searchQuery
+			gomiumURL := sharedAppState.gomiumURL
 			events := append([]string(nil), sharedAppState.eventLog...)
 			canBack := sharedAppState.histIdx > 0
 			canFwd := sharedAppState.histIdx+1 < len(sharedAppState.history)
@@ -197,7 +236,7 @@ func (s *hostIPCService) appView() *uiview.View {
 					barURL = sharedBanquetState.url
 				}
 				sharedBanquetState.mu.Unlock()
-			} else if barURL == "" || !strings.HasPrefix(barURL, "kernel.db;") {
+			} else if barURL == "" || (!strings.HasPrefix(barURL, "apps.db;") && !strings.HasPrefix(barURL, "kernel.db;")) {
 				barURL = pageAddress(page)
 			}
 
@@ -207,30 +246,42 @@ func (s *hostIPCService) appView() *uiview.View {
 			}
 
 			d := appViewData{
-				Title:      "GoDeep",
-				Page:       page,
-				BarURL:     barURL,
-				CanBack:    canBack,
-				CanFwd:     canFwd,
-				IsOverview: page == "overview",
-				IsStage:    page == "stage",
-				IsBanquet:  page == "banquet",
-				IsFocus:    page == "focus",
-				IsDevices:  page == "devices",
-				IsEvents:   page == "events",
-				IsHelp:     page == "help",
-				SysListen:  "sys:resize,activate,deactivate,theme,closing",
-				Board:      runtime.GOOS + "/" + runtime.GOARCH,
-				GoVersion:  runtime.Version(),
-				Goroutines: runtime.NumGoroutine(),
-				WindowSize: winSize,
-				Theme:      theme,
-				ActiveText: activeText,
-				LastCmd:    lastCmd,
-				LastOut:    lastOut,
-				HelpFilter: helpFilter,
-				Note:       sharedNotes.get("app"),
-				Events:     events,
+				Title:         "GoDeep",
+				Page:          page,
+				BarURL:        barURL,
+				CanBack:       canBack,
+				CanFwd:        canFwd,
+				NavItems:      s.loadNavItems(ctx, page),
+				IsOverview:    page == "overview",
+				IsSearch:      page == "search",
+				IsStage:       page == "stage",
+				IsBanquet:     page == "banquet",
+				IsGomium:      page == "gomium",
+				IsFocus:       page == "focus",
+				IsDevices:     page == "devices",
+				IsEvents:      page == "events",
+				IsHelp:        page == "help",
+				SysListen:     "sys:resize,activate,deactivate,theme,closing",
+				Board:         runtime.GOOS + "/" + runtime.GOARCH,
+				GoVersion:     runtime.Version(),
+				Goroutines:    runtime.NumGoroutine(),
+				WindowSize:    winSize,
+				Theme:         theme,
+				ActiveText:    activeText,
+				LastCmd:       lastCmd,
+				LastOut:       lastOut,
+				HelpFilter:    helpFilter,
+				SearchQuery:   searchQuery,
+				GomiumIconURI: gomiumIconURI(),
+				GomiumURL:     gomiumURL,
+				Note:          sharedNotes.get("app"),
+				Events:        events,
+			}
+
+			if page == "search" {
+				if hits, err := s.searchAppsFTS(ctx, searchQuery); err == nil {
+					d.SearchHits = hits
+				}
 			}
 
 			if page == "stage" {
@@ -359,13 +410,75 @@ func (s *hostIPCService) appView() *uiview.View {
 				return s.navigateAddress(ctx, raw, true), nil
 			}
 
-			// Navigation buttons.
+			// Navigation buttons (from apps.db nav_items).
 			if strings.HasPrefix(id, "nav_") {
 				target := strings.TrimPrefix(id, "nav_")
-				switch target {
-				case "overview", "stage", "banquet", "focus", "devices", "events", "help":
-					return s.navigateAddress(ctx, pageAddress(target), true), nil
+				for _, item := range builtinNavItems() {
+					if item.ID == target {
+						return s.navigateAddress(ctx, item.Address, true), nil
+					}
 				}
+			}
+
+			// SQLite FTS5 Search view.
+			if id == "search_go" || (id == "search_input" && event == "submit") {
+				q := strings.TrimSpace(value)
+				if event == "click" {
+					q = strings.TrimSpace(formField(value, "search_input"))
+				}
+				sharedAppState.mu.Lock()
+				sharedAppState.searchQuery = q
+				sharedAppState.mu.Unlock()
+				return s.navigateAddress(ctx, pageAddress("search"), true), nil
+			}
+			if id == "search_clear" {
+				sharedAppState.mu.Lock()
+				sharedAppState.searchQuery = ""
+				sharedAppState.mu.Unlock()
+				return s.navigateAddress(ctx, "apps.db;search", true), nil
+			}
+			if strings.HasPrefix(id, "search_open_") {
+				rest := strings.TrimPrefix(id, "search_open_")
+				kind, hexID, _ := strings.Cut(rest, "_")
+				rawID, err := hex.DecodeString(hexID)
+				if err == nil {
+					itemID := string(rawID)
+					if kind == "nav" || kind == "app" {
+						for _, e := range s.collectSearchEntries(ctx) {
+							if e.Kind == kind && e.ID == itemID {
+								return s.navigateAddress(ctx, e.Address, true), nil
+							}
+						}
+					}
+					sharedAppState.mu.Lock()
+					sharedAppState.helpFilter = itemID
+					sharedAppState.mu.Unlock()
+					return s.navigateAddress(ctx, "apps.db;help", true), nil
+				}
+			}
+
+			// Gomium browser launcher.
+			if id == "launch_gomium" || (id == "gomium_url" && event == "submit") {
+				targetURL := strings.TrimSpace(value)
+				if event == "click" {
+					targetURL = strings.TrimSpace(formField(value, "gomium_url"))
+				}
+				if targetURL == "" {
+					targetURL = "https://news.ycombinator.com"
+				}
+				sharedAppState.mu.Lock()
+				sharedAppState.gomiumURL = targetURL
+				sharedAppState.mu.Unlock()
+				if exe, err := os.Executable(); err == nil && runtime.GOOS != "godeep" {
+					c := exec.Command(exe, "gomium", targetURL)
+					c.Dir = filepath.Dir(exe)
+					if err := c.Start(); err != nil {
+						return "Gomium launch error: " + err.Error(), nil
+					}
+					sharedNotes.set("app", "Launched Gomium: "+targetURL)
+					return "Launched Gomium: " + targetURL, nil
+				}
+				return "Gomium: " + targetURL, nil
 			}
 
 			// Help filter.

@@ -16,15 +16,15 @@
       <TextBlock x:Name="status_left" Foreground="#C9D1D9" FontSize="11" Text="{{.Board}}  ·  {{.GoVersion}}  ·  {{.Goroutines}} goroutines  ·  {{.Note}}"/>
     </DockPanel>
   </Border>
-  <Border DockPanel.Dock="Left" Width="190" Background="#161922" BorderBrush="#262B38" BorderThickness="0,0,1,0" Padding="12">
-    <StackPanel>
-      <Button x:Name="nav_overview" Content="Overview" HorizontalContentAlignment="Left" Padding="10,8" Margin="0,2" Background="{{if .IsOverview}}#1F6FEB{{else}}#161922{{end}}" Foreground="{{if .IsOverview}}#FFFFFF{{else}}#C9D1D9{{end}}" BorderThickness="0"/>
-      <Button x:Name="nav_stage" Content="Stage" HorizontalContentAlignment="Left" Padding="10,8" Margin="0,2" Background="{{if .IsStage}}#1F6FEB{{else}}#161922{{end}}" Foreground="{{if .IsStage}}#FFFFFF{{else}}#C9D1D9{{end}}" BorderThickness="0"/>
-      <Button x:Name="nav_banquet" Content="Banquet" HorizontalContentAlignment="Left" Padding="10,8" Margin="0,2" Background="{{if .IsBanquet}}#1F6FEB{{else}}#161922{{end}}" Foreground="{{if .IsBanquet}}#FFFFFF{{else}}#C9D1D9{{end}}" BorderThickness="0"/>
-      <Button x:Name="nav_focus" Content="Focus" HorizontalContentAlignment="Left" Padding="10,8" Margin="0,2" Background="{{if .IsFocus}}#1F6FEB{{else}}#161922{{end}}" Foreground="{{if .IsFocus}}#FFFFFF{{else}}#C9D1D9{{end}}" BorderThickness="0"/>
-      <Button x:Name="nav_devices" Content="Devices" HorizontalContentAlignment="Left" Padding="10,8" Margin="0,2" Background="{{if .IsDevices}}#1F6FEB{{else}}#161922{{end}}" Foreground="{{if .IsDevices}}#FFFFFF{{else}}#C9D1D9{{end}}" BorderThickness="0"/>
-      <Button x:Name="nav_events" Content="System Events" HorizontalContentAlignment="Left" Padding="10,8" Margin="0,2" Background="{{if .IsEvents}}#1F6FEB{{else}}#161922{{end}}" Foreground="{{if .IsEvents}}#FFFFFF{{else}}#C9D1D9{{end}}" BorderThickness="0"/>
-      <Button x:Name="nav_help" Content="Help" HorizontalContentAlignment="Left" Padding="10,8" Margin="0,2" Background="{{if .IsHelp}}#1F6FEB{{else}}#161922{{end}}" Foreground="{{if .IsHelp}}#FFFFFF{{else}}#C9D1D9{{end}}" BorderThickness="0"/>
+  <Border DockPanel.Dock="Left" Width="195" Background="#161922" BorderBrush="#262B38" BorderThickness="0,0,1,0" Padding="10">
+    <StackPanel x:Name="nav_panel">{{range .NavItems}}
+      <Button x:Name="nav_{{.ID}}" HorizontalContentAlignment="Left" Padding="10,8" Margin="0,2" Background="{{if .Active}}#1F6FEB{{else}}#161922{{end}}" Foreground="{{if .Active}}#FFFFFF{{else}}#C9D1D9{{end}}" BorderThickness="0">
+        <StackPanel Orientation="Horizontal">{{if .HasIconURI}}
+          <Image Source="{{.IconURI}}" Width="16" Height="16" Margin="0,0,10,0" VerticalAlignment="Center"/>{{else}}
+          <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="14" Text="{{.IconGlyph}}" Width="18" Margin="0,0,10,0" VerticalAlignment="Center" TextAlignment="Center"/>{{end}}
+          <TextBlock Text="{{.Label}}" VerticalAlignment="Center"/>
+        </StackPanel>
+      </Button>{{end}}
     </StackPanel>
   </Border>{{if .IsBanquet}}
   <DockPanel x:Name="content" Margin="16,12,16,12">
@@ -143,7 +143,37 @@
       </WrapPanel>{{if .LastOut}}
       <Border Background="#161922" BorderBrush="#262B38" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,8,0,0">
         <TextBlock x:Name="cmd_output" FontFamily="Consolas" FontSize="12" Foreground="#C9D1D9" TextWrapping="Wrap" Text="{{.LastOut}}"/>
-      </Border>{{end}}{{end}}{{if .IsStage}}
+      </Border>{{end}}{{end}}{{if .IsSearch}}
+      <TextBlock x:Name="search_title" Text="Search (SQLite FTS5)" FontSize="22" FontWeight="SemiBold" Foreground="#F0F6FC"/>
+      <TextBlock Margin="0,4,0,12" Foreground="#8B949E" Text="Full-text BM25 search across apps.db (navigation, desktop apps, and commands)."/>
+      <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+        <TextBox x:Name="search_input" Width="380" Padding="8,5" Text="{{.SearchQuery}}"/>
+        <Button x:Name="search_go" Content="Search" Margin="8,0,0,0" Padding="16,5" Background="#1F6FEB" Foreground="#FFFFFF" BorderBrush="#388BFD" FontWeight="SemiBold"/>{{if .SearchQuery}}
+        <Button x:Name="search_clear" Content="Clear" Margin="6,0,0,0" Padding="12,5" Background="#21262D" Foreground="#E6EDF3" BorderBrush="#30363D"/>{{end}}
+      </StackPanel>
+      <StackPanel x:Name="search_results">{{range .SearchHits}}
+        <Button x:Name="{{.ActionID}}" HorizontalContentAlignment="Stretch" Margin="0,0,0,6" Padding="12,8" Background="#161922" Foreground="#E6EDF3" BorderBrush="#262B38">
+          <DockPanel>
+            <TextBlock DockPanel.Dock="Right" Foreground="#58A6FF" FontFamily="Consolas" FontSize="11" Text="{{.Kind}} · {{.Category}}" VerticalAlignment="Center"/>
+            <StackPanel>
+              <TextBlock Foreground="#F0F6FC" FontWeight="SemiBold" FontSize="13" Text="{{.Title}}"/>
+              <TextBlock Foreground="#8B949E" FontSize="12" TextWrapping="Wrap" Text="{{.Summary}}"/>
+            </StackPanel>
+          </DockPanel>
+        </Button>{{else}}
+        <TextBlock Foreground="#8B949E" Text="No matching results in apps.db FTS5 index."/>{{end}}
+      </StackPanel>{{end}}{{if .IsGomium}}
+      <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+        {{if .GomiumIconURI}}<Image Source="{{.GomiumIconURI}}" Width="32" Height="32" Margin="0,0,12,0" VerticalAlignment="Center"/>{{end}}
+        <StackPanel>
+          <TextBlock Text="Gomium Browser" FontSize="22" FontWeight="SemiBold" Foreground="#F0F6FC"/>
+          <TextBlock Foreground="#8B949E" Text="Pure-Go Chromium-parity web browser (github.com/darianmavgo/gomium)."/>
+        </StackPanel>
+      </StackPanel>
+      <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+        <TextBox x:Name="gomium_url" Width="420" Padding="8,5" Text="{{.GomiumURL}}"/>
+        <Button x:Name="launch_gomium" Content="Launch Gomium" Margin="8,0,0,0" Padding="16,5" Background="#238636" Foreground="#FFFFFF" BorderBrush="#2EA043" FontWeight="SemiBold"/>
+      </StackPanel>{{end}}{{if .IsStage}}
       <TextBlock Text="Stage" FontSize="22" FontWeight="SemiBold" Foreground="#F0F6FC"/>
       <TextBlock x:Name="stage_caption" Margin="0,4,0,12" Foreground="#8B949E" Text="{{.StageCaption}}"/>
       <Border Background="#07080C" BorderBrush="#262B38" BorderThickness="1" CornerRadius="8" Padding="8" HorizontalAlignment="Stretch">
