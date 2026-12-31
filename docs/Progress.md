@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1693 capabilities of 172 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1694 capabilities of 172 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -2556,6 +2556,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| Ctrl+L Banquet omnibox shortcut | 2026-12-31 09:07 | n/a | n/a | Added Ctrl+L PreviewKeyDown handler in windows-app/src/GoDeep.UI/Controls/GoDeepView.cs to focus and select all in banquet_bar like Chrome's omnibox; rebuilt, reinstalled via win11-install, and verified live via UI Automation + SendKeys (cmd_input -> Ctrl+L -> banquet_bar -> focus{ENTER} -> kernel.db;focus). |
 | UI polish & Banquet default DB | 2026-12-31 08:57 | n/a | n/a | Fixed Banquet default URL (godeep.db;namespaces[0:50] fallback + Windows drive-letter preservation in kernel/banquet_view.go), added implicit dark Button and ScrollBar styles in windows-app/src/GoDeep.UI/App.xaml (fixes bright-white Run/Clear/disabled-Stop buttons and scrollbars), hid empty Overview output box + added quick-command chips, added Help search/filter bar, and stopped running GoDeepUI before overwriting bin/GoDeepUI.exe in cmd/godev/windows.go; verified via live screenshots and GoDeep.Checks (42/42). |
 | unified Banquet bar navigation | 2026-12-31 09:05 | n/a | n/a | Made the Banquet address bar (Back/Fwd/URL/Go) persistent across all 7 views in kernel/views/app.xaml; unified page addresses (kernel.db;overview, focus, devices, events, help, stage, godeep://*) and database URLs with shared Back/Forward history in kernel/hostipc_view_app.go and kernel/banquet_view.go; verified via TestAppViewBanquetBarNavigation, win11-install, and live GoDeepUI screenshots. |
 

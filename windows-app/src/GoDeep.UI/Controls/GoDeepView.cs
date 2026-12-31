@@ -63,6 +63,7 @@ public sealed class GoDeepView : ContentControl
         win.Activated += OnWindowActivated;
         win.Deactivated += OnWindowDeactivated;
         win.Closing += OnWindowClosing;
+        win.PreviewKeyDown += OnWindowPreviewKeyDown;
     }
 
     private void DetachWindow()
@@ -72,7 +73,22 @@ public sealed class GoDeepView : ContentControl
         _attachedWindow.Activated -= OnWindowActivated;
         _attachedWindow.Deactivated -= OnWindowDeactivated;
         _attachedWindow.Closing -= OnWindowClosing;
+        _attachedWindow.PreviewKeyDown -= OnWindowPreviewKeyDown;
         _attachedWindow = null;
+    }
+
+    private void OnWindowPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == System.Windows.Input.Key.L &&
+            System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control &&
+            _root is not null &&
+            LogicalTreeHelper.FindLogicalNode(_root, "banquet_bar") is TextBox bar)
+        {
+            bar.Focus();
+            System.Windows.Input.Keyboard.Focus(bar);
+            bar.SelectAll();
+            e.Handled = true;
+        }
     }
 
     private void UpdateSysSubscriptions()
