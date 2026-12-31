@@ -28,6 +28,7 @@ type appState struct {
 	active     bool
 	lastCmd    string
 	lastOut    string
+	helpFilter string
 	eventLog   []string
 }
 
@@ -82,6 +83,7 @@ type appViewData struct {
 	Events       []string
 	Devices      []appDeviceRow
 	HelpItems    []appHelpItem
+	HelpFilter   string
 	Focus        focusViewData
 	Banquet      banquetViewData
 }
@@ -110,6 +112,7 @@ func (s *hostIPCService) appView() *uiview.View {
 			active := sharedAppState.active
 			lastCmd := sharedAppState.lastCmd
 			lastOut := sharedAppState.lastOut
+			helpFilter := sharedAppState.helpFilter
 			events := append([]string(nil), sharedAppState.eventLog...)
 			sharedAppState.mu.Unlock()
 
@@ -137,6 +140,7 @@ func (s *hostIPCService) appView() *uiview.View {
 				ActiveText: activeText,
 				LastCmd:    lastCmd,
 				LastOut:    lastOut,
+				HelpFilter: helpFilter,
 				Note:       sharedNotes.get("app"),
 				Events:     events,
 			}
@@ -159,15 +163,26 @@ func (s *hostIPCService) appView() *uiview.View {
 
 			if page == "help" {
 				cat := s.buildCatalog(ctx)
+				q := strings.ToLower(strings.TrimSpace(helpFilter))
+				matchHelp := func(name, usage, catName string) bool {
+					if q == "" {
+						return true
+					}
+					return strings.Contains(strings.ToLower(name), q) ||
+						strings.Contains(strings.ToLower(usage), q) ||
+						strings.Contains(strings.ToLower(catName), q)
+				}
 				for _, cmd := range cat.Commands {
-					d.HelpItems = append(d.HelpItems, appHelpItem{
-						Name:     cmd.Name,
-						Usage:    cmd.Usage,
-						Category: cmd.Category,
-					})
+					if matchHelp(cmd.Name, cmd.Usage, cmd.Category) {
+						d.HelpItems = append(d.HelpItems, appHelpItem{
+							Name:     cmd.Name,
+							Usage:    cmd.Usage,
+							Category: cmd.Category,
+						})
+					}
 				}
 				for _, feat := range cat.Features {
-					if feat.Help != "" {
+					if feat.Help != "" && matchHelp(feat.Name, feat.Help, "feature") {
 						d.HelpItems = append(d.HelpItems, appHelpItem{
 							Name:     feat.Name,
 							Usage:    feat.Help,
@@ -247,6 +262,45 @@ func (s *hostIPCService) appView() *uiview.View {
 				}
 			}
 
+			// Help filter.
+			if id == "help_search" || (id == "help_filter" && event == "submit") {
+				q := strings.TrimSpace(value)
+				if event == "click" {
+					q = strings.TrimSpace(formField(value, "help_filter"))
+				}
+				sharedAppState.mu.Lock()
+				sharedAppState.helpFilter = q
+				sharedAppState.mu.Unlock()
+				return "Filter: " + q, nil
+			}
+			if id == "help_clear" {
+				sharedAppState.mu.Lock()
+				sharedAppState.helpFilter = ""
+				sharedAppState.mu.Unlock()
+				return "Cleared help filter", nil
+			}
+
+			// Overview quick-command chips.
+			if strings.HasPrefix(id, "quick_") {
+				quickCmds := map[string]string{
+					"quick_ps":      "ps",
+					"quick_df":      "df",
+					"quick_dmesg":   "dmesg",
+					"quick_sql":     "sql tables",
+					"quick_version": "version",
+				}
+				if cmd, ok := quickCmds[id]; ok {
+					sharedAppState.recordEvent("cmd: " + cmd)
+					out := s.runQuickCmd(ctx, cmd)
+					sharedAppState.mu.Lock()
+					sharedAppState.lastCmd = cmd
+					sharedAppState.lastOut = out
+					sharedAppState.mu.Unlock()
+					sharedNotes.set("app", "Ran: "+cmd)
+					return "Ran: " + cmd, nil
+				}
+			}
+
 			// Overview quick command runner.
 			if id == "cmd_run" || (id == "cmd_input" && event == "submit") {
 				cmd := strings.TrimSpace(value)
@@ -281,7 +335,11 @@ func (s *hostIPCService) appView() *uiview.View {
 			if page == "focus" {
 				sharedAppState.recordEvent("focus." + id + " (" + event + ")")
 				note, err := s.focusView().Input(ctx, id, event, value)
-				if err == nil {
+				if err != nil {
+					sharedNotes.set("focus", err.Error())
+					sharedNotes.set("app", err.Error())
+				} else {
+					sharedNotes.set("focus", note)
 					sharedNotes.set("app", note)
 				}
 				return note, err

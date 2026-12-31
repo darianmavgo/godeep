@@ -96,6 +96,7 @@ func buildWinApp(r *Run, _ []string) error {
 		return err
 	}
 
+	stopExistingWinApp()
 	outUI := r.Path(hostBin() + "/GoDeepUI.exe")
 	if err := copyFile(filepath.Join(stageDir, "GoDeepUI.exe"), outUI, 0o755); err != nil {
 		return err

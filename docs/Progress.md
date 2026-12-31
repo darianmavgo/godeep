@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1691 capabilities of 171 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1692 capabilities of 172 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -2551,6 +2551,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | Gomium against Chrome on the shared web tests | 2026-12-23 23:50 | n/a | n/a | Opens a fixed sample of the web-platform-tests (from a Chromium checkout, not in this repository) in Gomium's real window code and in headless Chrome, and reports by area what Gomium passes of what Chrome passes. go run ./tools/wptrun -list MANIFEST -out DIR -in chrome, then gomium, then report. Runs on the PC. |
 | same result as Chromium | 2026-12-24 10:33 | n/a | n/a | The report also counts what Chromium fails: one number for the same result, passes and failures together, and by area which failures Gomium shares, with the same message or another, and which checks it passes. Tests that can open windows of the system (passkeys, payment, file pickers) or reach real devices are left out in both browsers and counted as not measured. A tool of the PC. |
+
+## `windows-app`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| UI polish & Banquet default DB | 2026-12-31 08:57 | n/a | n/a | Fixed Banquet default URL (godeep.db;namespaces[0:50] fallback + Windows drive-letter preservation in kernel/banquet_view.go), added implicit dark Button and ScrollBar styles in windows-app/src/GoDeep.UI/App.xaml (fixes bright-white Run/Clear/disabled-Stop buttons and scrollbars), hid empty Overview output box + added quick-command chips, added Help search/filter bar, and stopped running GoDeepUI before overwriting bin/GoDeepUI.exe in cmd/godev/windows.go; verified via live screenshots and GoDeep.Checks (42/42). |
 
 ## Platforms
 

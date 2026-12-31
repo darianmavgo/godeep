@@ -84,11 +84,21 @@ var sharedBanquetState = &banquetState{
 	histIdx: -1,
 }
 
+func defaultBanquetDBPath() string {
+	if _, err := resolveLocalDBPath("docs/progress.db"); err == nil {
+		return "docs/progress.db"
+	}
+	return "godeep.db"
+}
+
 func defaultBanquetURL() string {
 	if u := strings.TrimSpace(os.Getenv("GODEEP_BANQUET_URL")); u != "" {
 		return u
 	}
-	return "docs/progress.db;capabilities;-started[0:50]"
+	if defaultBanquetDBPath() == "docs/progress.db" {
+		return "docs/progress.db;capabilities;-started[0:50]"
+	}
+	return "godeep.db;namespaces[0:50]"
 }
 
 func (s *hostIPCService) banquetData(ctx context.Context) banquetViewData {
@@ -149,7 +159,7 @@ func (s *hostIPCService) banquetInput(ctx context.Context, id, event, value stri
 		dbPath := sharedBanquetState.data.DBPath
 		sharedBanquetState.mu.Unlock()
 		if dbPath == "" {
-			dbPath = "docs/progress.db"
+			dbPath = defaultBanquetDBPath()
 		}
 		target := fmt.Sprintf("%s;%s[0:25]", dbPath, tbl)
 		s.evalBanquet(ctx, target, true)
@@ -298,6 +308,17 @@ func resolveLocalDBPath(dbPath string) (string, error) {
 				dir = parent
 			}
 		}
+		if strings.EqualFold(filepath.Base(cleanPath), "godeep.db") {
+			for _, base := range []string{os.Getenv("LOCALAPPDATA"), func() string { d, _ := os.UserConfigDir(); return d }()} {
+				if base == "" {
+					continue
+				}
+				cand := filepath.Join(base, "GoDeep", "User Data", "godeep", "godeep.db")
+				if _, err := os.Stat(cand); err == nil {
+					return cand, nil
+				}
+			}
+		}
 	}
 	return "", fmt.Errorf("cannot open %s: file not found", dbPath)
 }
@@ -318,6 +339,18 @@ func (s *hostIPCService) evalBanquet(ctx context.Context, rawURL string, pushHis
 	}
 
 	dbPath := strings.TrimSpace(b.DataSetPath)
+	// Restore Windows drive letter (e.g. C:\...) if banquet.ParseBanquet parsed it as a URL scheme.
+	if len(rawURL) >= 3 && ((rawURL[0] >= 'A' && rawURL[0] <= 'Z') || (rawURL[0] >= 'a' && rawURL[0] <= 'z')) && rawURL[1] == ':' && (rawURL[2] == '\\' || rawURL[2] == '/') {
+		if !filepath.IsAbs(dbPath) {
+			if semi := strings.IndexByte(rawURL, ';'); semi > 0 {
+				dbPath = rawURL[:semi]
+			} else if br := strings.IndexByte(rawURL, '['); br > 0 {
+				dbPath = rawURL[:br]
+			} else {
+				dbPath = rawURL
+			}
+		}
+	}
 	if dbPath == "" {
 		out.Error = "No dataset path in Banquet URL (example: docs/progress.db;progress[0:25])"
 		s.commitBanquetState(rawURL, out, pushHistory)

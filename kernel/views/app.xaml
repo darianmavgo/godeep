@@ -132,34 +132,72 @@
       </StackPanel>
       <TextBlock Text="Run a godeep command" FontWeight="SemiBold" Foreground="#F0F6FC" Margin="0,8,0,6"/>
       <StackPanel Orientation="Horizontal">
-        <TextBox x:Name="cmd_input" Width="360" Padding="8,5"/>
-        <Button x:Name="cmd_run" Content="Run" Margin="8,0,0,0" Padding="16,5"/>
+        <TextBox x:Name="cmd_input" Width="380" Padding="8,5"/>
+        <Button x:Name="cmd_run" Content="Run" Margin="8,0,0,0" Padding="16,5" Background="#238636" Foreground="#FFFFFF" BorderBrush="#2EA043" FontWeight="SemiBold"/>
       </StackPanel>
-      <Border Background="#161922" BorderBrush="#262B38" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,12,0,0">
+      <WrapPanel Margin="0,8,0,0">
+        <Button x:Name="quick_ps" Content="ps" Margin="0,0,6,6" Padding="10,3" Background="#21262D" Foreground="#C9D1D9" BorderBrush="#30363D"/>
+        <Button x:Name="quick_df" Content="df" Margin="0,0,6,6" Padding="10,3" Background="#21262D" Foreground="#C9D1D9" BorderBrush="#30363D"/>
+        <Button x:Name="quick_dmesg" Content="dmesg" Margin="0,0,6,6" Padding="10,3" Background="#21262D" Foreground="#C9D1D9" BorderBrush="#30363D"/>
+        <Button x:Name="quick_sql" Content="sql tables" Margin="0,0,6,6" Padding="10,3" Background="#21262D" Foreground="#C9D1D9" BorderBrush="#30363D"/>
+        <Button x:Name="quick_version" Content="version" Margin="0,0,6,6" Padding="10,3" Background="#21262D" Foreground="#C9D1D9" BorderBrush="#30363D"/>
+      </WrapPanel>{{if .LastOut}}
+      <Border Background="#161922" BorderBrush="#262B38" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,8,0,0">
         <TextBlock x:Name="cmd_output" FontFamily="Consolas" FontSize="12" Foreground="#C9D1D9" TextWrapping="Wrap" Text="{{.LastOut}}"/>
-      </Border>{{end}}{{if .IsStage}}
+      </Border>{{end}}{{end}}{{if .IsStage}}
       <TextBlock Text="Stage" FontSize="22" FontWeight="SemiBold" Foreground="#F0F6FC"/>
       <TextBlock x:Name="stage_caption" Margin="0,4,0,12" Foreground="#8B949E" Text="{{.StageCaption}}"/>
       <Border Background="#07080C" BorderBrush="#262B38" BorderThickness="1" CornerRadius="8" Padding="8" HorizontalAlignment="Stretch">
         {{if .StageImage}}<Image x:Name="stage" Stretch="Uniform" Height="460" Source="{{.StageImage}}"/>{{else}}<TextBlock x:Name="stage_wait" Margin="24" Foreground="#8B949E" Text="wazero is compiling the orbit module from godeep.db…"/>{{end}}
       </Border>{{end}}{{if .IsFocus}}
-      <TextBlock x:Name="title" FontSize="22" FontWeight="SemiBold" Foreground="#F0F6FC" Text="{{.Focus.Title}}"/>
-      <TextBlock x:Name="remaining" Margin="0,4,0,0" Foreground="#8B949E" Text="{{.Focus.Remaining}}"/>
-      <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-        <TextBox x:Name="site" Width="260" Padding="6,4"/>
-        <Button x:Name="block" Content="Block" Margin="8,0,0,0" Padding="12,4"/>
-        <Button x:Name="allow" Content="Allow" Margin="8,0,0,0" Padding="12,4"/>
+      <Border Background="#161922" BorderBrush="#262B38" BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,0,12">
+        <StackPanel>
+          <TextBlock x:Name="title" FontSize="22" FontWeight="SemiBold" Foreground="#F0F6FC" Text="{{.Focus.Title}}"/>
+          <TextBlock x:Name="remaining" Margin="0,4,0,0" Foreground="#58A6FF" FontFamily="Consolas" Text="{{.Focus.Remaining}}"/>
+          <TextBlock Margin="0,4,0,10" Foreground="#8B949E" FontFamily="Consolas" FontSize="11.5" Text="🕒 Start: {{.Focus.StartedAt}}   ·   ⏹️ Stop: {{.Focus.StopsAt}}"/>
+          <StackPanel Orientation="Horizontal">
+            <Button x:Name="start_25m" Content="⏱️ 25 min" Padding="14,5" Background="#1F6FEB" Foreground="#FFFFFF" BorderBrush="#388BFD" FontWeight="SemiBold" IsEnabled="{{not .Focus.Active}}"/>
+            <Button x:Name="start_1h" Content="⏱️ 1 hour" Margin="8,0,0,0" Padding="14,5" Background="#1F6FEB" Foreground="#FFFFFF" BorderBrush="#388BFD" FontWeight="SemiBold" IsEnabled="{{not .Focus.Active}}"/>
+            <Button x:Name="start_2h" Content="⏱️ 2 hours" Margin="8,0,0,0" Padding="14,5" Background="#1F6FEB" Foreground="#FFFFFF" BorderBrush="#388BFD" FontWeight="SemiBold" IsEnabled="{{not .Focus.Active}}"/>
+            <Button x:Name="stop" Content="⏹️ Stop" Margin="8,0,0,0" Padding="14,5" Background="#DA3633" Foreground="#FFFFFF" BorderBrush="#F85149" FontWeight="SemiBold" IsEnabled="{{.Focus.Active}}"/>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+      <StackPanel Orientation="Horizontal" Margin="0,0,0,0">
+        <TextBox x:Name="site" Width="280" Padding="8,5" Background="#0D1117" Foreground="#F0F6FC" BorderBrush="#30363D" CaretBrush="#F0F6FC"/>
+        <Button x:Name="block" Content="🚫 Block" Margin="8,0,0,0" Padding="14,5" Background="#238636" Foreground="#FFFFFF" BorderBrush="#2EA043" FontWeight="SemiBold"/>
+        <Button x:Name="allow" Content="✅ Allow" Margin="8,0,0,0" Padding="14,5" Background="#21262D" Foreground="#E6EDF3" BorderBrush="#30363D"/>
       </StackPanel>
-      <WrapPanel x:Name="presets" Margin="0,8,0,0">{{range .Focus.Presets}}
-        <Button x:Name="preset_{{.ID}}" Content="{{.Name}}" Margin="0,0,6,6" Padding="8,2"/>{{end}}
+      <WrapPanel x:Name="presets" Margin="0,10,0,0">{{range .Focus.Presets}}
+        <Button x:Name="preset_{{.ID}}" Content="⚡ {{.Name}}" Margin="0,0,6,6" Padding="10,3" Background="#161922" Foreground="#C9D1D9" BorderBrush="#30363D"/>{{end}}
       </WrapPanel>
-      <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-        <Button x:Name="start_25m" Content="25 min" Padding="12,4" IsEnabled="{{not .Focus.Active}}"/>
-        <Button x:Name="start_1h" Content="1 hour" Margin="8,0,0,0" Padding="12,4" IsEnabled="{{not .Focus.Active}}"/>
-        <Button x:Name="start_2h" Content="2 hours" Margin="8,0,0,0" Padding="12,4" IsEnabled="{{not .Focus.Active}}"/>
-        <Button x:Name="stop" Content="Stop" Margin="8,0,0,0" Padding="12,4" IsEnabled="{{.Focus.Active}}"/>
+      <TextBlock x:Name="note" Margin="0,10,0,0" Foreground="#58A6FF" TextWrapping="Wrap" Text="{{.Focus.Note}}"/>
+      <TextBlock Margin="0,18,0,6" FontSize="14" FontWeight="SemiBold" Foreground="#F0F6FC" Text="🛡️ Blocked sites"/>
+      <StackPanel x:Name="blocked">{{range .Focus.Blocked}}
+        <Border Background="#161922" BorderBrush="#262B38" BorderThickness="1" CornerRadius="4" Padding="10,6" Margin="0,0,0,4">
+          <DockPanel>
+            <Button x:Name="unblock_{{.ID}}" DockPanel.Dock="Right" Content="🗑️ Remove" Padding="10,2" Background="#21262D" Foreground="#C9D1D9" BorderBrush="#30363D" VerticalAlignment="Center"/>
+            <StackPanel>
+              <TextBlock VerticalAlignment="Center" Foreground="#F0F6FC" FontFamily="Consolas" Text="🚫 {{.Name}}"/>
+              <TextBlock FontFamily="Consolas" FontSize="11" Foreground="#8B949E" Text="🕒 Start: {{.StartTime}}   ·   ⏹️ Stop: {{.StopTime}}"/>
+            </StackPanel>
+          </DockPanel>
+        </Border>{{else}}
+        <TextBlock Foreground="#8B949E" Text="Nothing blocked yet."/>{{end}}
       </StackPanel>
-      <TextBlock x:Name="note" Margin="0,8,0,0" Foreground="#C9D1D9" TextWrapping="Wrap" Text="{{.Focus.Note}}"/>{{end}}{{if .IsDevices}}
+      <TextBlock Margin="0,16,0,6" FontSize="14" FontWeight="SemiBold" Foreground="#F0F6FC" Text="✅ Always allowed"/>
+      <StackPanel x:Name="allowed">{{range .Focus.Allowed}}
+        <Border Background="#161922" BorderBrush="#262B38" BorderThickness="1" CornerRadius="4" Padding="10,6" Margin="0,0,0,4">
+          <DockPanel>
+            <Button x:Name="unallow_{{.ID}}" DockPanel.Dock="Right" Content="🗑️ Remove" Padding="10,2" Background="#21262D" Foreground="#C9D1D9" BorderBrush="#30363D" VerticalAlignment="Center"/>
+            <StackPanel>
+              <TextBlock VerticalAlignment="Center" Foreground="#F0F6FC" FontFamily="Consolas" Text="✅ {{.Name}}"/>
+              <TextBlock FontFamily="Consolas" FontSize="11" Foreground="#8B949E" Text="🕒 Start: {{.StartTime}}   ·   ⏹️ Stop: {{.StopTime}}"/>
+            </StackPanel>
+          </DockPanel>
+        </Border>{{else}}
+        <TextBlock Foreground="#8B949E" Text="None."/>{{end}}
+      </StackPanel>{{end}}{{if .IsDevices}}
       <TextBlock Text="Devices" FontSize="22" FontWeight="SemiBold" Foreground="#F0F6FC" Margin="0,0,0,12"/>
       <StackPanel x:Name="device_list">{{range .Devices}}
         <Border Background="#161922" BorderBrush="#262B38" BorderThickness="1" CornerRadius="4" Padding="10,6" Margin="0,0,0,6">
@@ -171,7 +209,7 @@
         <TextBlock Foreground="#8B949E" Text="No devices registered."/>{{end}}
       </StackPanel>{{end}}{{if .IsEvents}}
       <DockPanel Margin="0,0,0,12">
-        <Button x:Name="events_clear" DockPanel.Dock="Right" Content="Clear" Padding="12,4"/>
+        <Button x:Name="events_clear" DockPanel.Dock="Right" Content="Clear" Padding="12,4" Background="#21262D" Foreground="#E6EDF3" BorderBrush="#30363D"/>
         <TextBlock Text="System &amp; User Events" FontSize="22" FontWeight="SemiBold" Foreground="#F0F6FC"/>
       </DockPanel>
       <TextBlock Foreground="#8B949E" Margin="0,0,0,12" Text="Listening to: {{.SysListen}}"/>
@@ -179,7 +217,14 @@
         <TextBlock FontFamily="Consolas" FontSize="12" Foreground="#C9D1D9" Margin="0,2" Text="{{.}}"/>{{else}}
         <TextBlock Foreground="#8B949E" Text="Resize or switch windows to see live system events."/>{{end}}
       </StackPanel>{{end}}{{if .IsHelp}}
-      <TextBlock x:Name="help_title" Text="Help" FontSize="22" FontWeight="SemiBold" Foreground="#F0F6FC" Margin="0,0,0,12"/>
+      <DockPanel Margin="0,0,0,12">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+          <TextBox x:Name="help_filter" Width="220" Padding="8,4" Text="{{.HelpFilter}}"/>
+          <Button x:Name="help_search" Content="Filter" Margin="6,0,0,0" Padding="12,4" Background="#1F6FEB" Foreground="#FFFFFF" BorderBrush="#388BFD" FontWeight="SemiBold"/>{{if .HelpFilter}}
+          <Button x:Name="help_clear" Content="Clear" Margin="6,0,0,0" Padding="10,4" Background="#21262D" Foreground="#E6EDF3" BorderBrush="#30363D"/>{{end}}
+        </StackPanel>
+        <TextBlock x:Name="help_title" Text="Help" FontSize="22" FontWeight="SemiBold" Foreground="#F0F6FC" VerticalAlignment="Center"/>
+      </DockPanel>
       <StackPanel x:Name="help_menu">{{range .HelpItems}}
         <Border Background="#161922" BorderBrush="#262B38" BorderThickness="1" CornerRadius="4" Padding="10,6" Margin="0,0,0,6">
           <DockPanel>
