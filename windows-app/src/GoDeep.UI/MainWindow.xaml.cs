@@ -17,11 +17,19 @@ public partial class MainWindow : Window
     private static extern int DwmSetWindowAttribute(nint hwnd, int attr, ref int attrValue, int attrSize);
 
     private readonly AppModel _app = new();
+    private readonly SurfaceManager _surfaces;
     private GoDeepView? _rootView;
 
     public MainWindow(string? initialPage = null, string? initialAddress = null)
     {
         InitializeComponent();
+        _surfaces = new SurfaceManager(_app);
+        _app.SurfaceCommandRequested += cmd => _surfaces.HandleCommand(cmd);
+        _app.ActivateWindowRequested += _ =>
+        {
+            if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+            Activate();
+        };
         SourceInitialized += OnSourceInitialized;
         Loaded += OnWindowLoaded;
         Closed += OnWindowClosed;
@@ -80,6 +88,7 @@ public partial class MainWindow : Window
 
     private async void OnWindowClosed(object? sender, EventArgs e)
     {
+        _surfaces.CloseAll();
         if (_rootView is not null)
         {
             await _rootView.CloseAsync();

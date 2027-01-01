@@ -1,0 +1,9 @@
+HStack {
+    Button("GoDeep").id("bar_launcher")
+    Button("Tile").id("bar_tile")
+    HStack {
+{{range .Windows}}        Button({{.Label}}).id({{print "win_" .Idx}})
+{{end}}    }.id("bar_windows")
+    Text({{.ClockText}}).id("bar_clock")
+    Button("Restore").id("bar_restore")
+}.padding(6).id("root")

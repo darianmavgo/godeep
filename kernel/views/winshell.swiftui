@@ -1,0 +1,9 @@
+VStack(alignment: .leading, spacing: 8) {
+    Text("GoDeep Windows 11 Shell").font(.title2).bold()
+    Text({{.Note}}).id("ws_note")
+    HStack {
+        Button("Try Bar 15m").id("ws_try_15")
+        Button("Restore Taskbar").id("ws_try_stop")
+        Button("Tile").id("ws_tile_dwindle")
+    }
+}.padding().id("root")

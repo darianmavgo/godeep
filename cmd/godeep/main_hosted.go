@@ -16,6 +16,7 @@ import (
 
 	"godeep/apps/focus"
 	"godeep/apps/keybind"
+	"godeep/apps/winshell"
 	"godeep/board/hosted"
 	"godeep/cmd/godev"
 	"godeep/cmd/gomium"
@@ -50,6 +51,7 @@ var subcommands = map[string]func(){
 	"godev":         godev.Main,
 	"focus-root":    focus.RootMain, // a focus block's administrator side (apps/focus root.go)
 	"keybind":       keybind.Main,
+	"winshell":      winshell.Main,
 	"gomium":        gomium.Main,
 	"gofar":         gomium.Main, // its name until 2026-12-24
 	"webterm":       gomium.WebTermMain,

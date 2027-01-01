@@ -41,7 +41,7 @@ type appState struct {
 
 func defaultStartPage() string {
 	switch p := strings.TrimSpace(os.Getenv("GODEEP_START_PAGE")); p {
-	case "overview", "search", "stage", "banquet", "gomium", "focus", "devices", "events", "help":
+	case "overview", "search", "stage", "banquet", "gomium", "focus", "winshell", "devices", "events", "help":
 		return p
 	default:
 		return "overview"
@@ -95,6 +95,8 @@ func resolveAppPage(raw string) (string, bool) {
 		return "gomium", true
 	case "focus":
 		return "focus", true
+	case "winshell", "win11", "shell":
+		return "winshell", true
 	case "devices", "lsdev":
 		return "devices", true
 	case "events", "system events", "dmesg", "logs":
@@ -167,6 +169,7 @@ type appViewData struct {
 	IsBanquet     bool
 	IsGomium      bool
 	IsFocus       bool
+	IsWinShell    bool
 	IsDevices     bool
 	IsEvents      bool
 	IsHelp        bool
@@ -191,6 +194,7 @@ type appViewData struct {
 	GomiumIconURI string
 	GomiumURL     string
 	Focus         focusViewData
+	WinShell      winShellViewData
 	Banquet       banquetViewData
 }
 
@@ -258,6 +262,7 @@ func (s *hostIPCService) appView() *uiview.View {
 				IsBanquet:     page == "banquet",
 				IsGomium:      page == "gomium",
 				IsFocus:       page == "focus",
+				IsWinShell:    page == "winshell",
 				IsDevices:     page == "devices",
 				IsEvents:      page == "events",
 				IsHelp:        page == "help",
@@ -337,6 +342,10 @@ func (s *hostIPCService) appView() *uiview.View {
 						d.Focus = fv
 					}
 				}
+			}
+
+			if page == "winshell" {
+				d.WinShell = s.buildWinShellData(ctx)
 			}
 
 			if page == "banquet" {
@@ -559,6 +568,19 @@ func (s *hostIPCService) appView() *uiview.View {
 					sharedNotes.set("app", err.Error())
 				} else {
 					sharedNotes.set("focus", note)
+					sharedNotes.set("app", note)
+				}
+				return note, err
+			}
+
+			if page == "winshell" {
+				sharedAppState.recordEvent("winshell." + id + " (" + event + ")")
+				note, err := s.handleWinShellInput(ctx, id, event, value)
+				if err != nil {
+					sharedNotes.set("winshell", err.Error())
+					sharedNotes.set("app", err.Error())
+				} else {
+					sharedNotes.set("winshell", note)
 					sharedNotes.set("app", note)
 				}
 				return note, err

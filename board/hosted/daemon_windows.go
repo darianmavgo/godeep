@@ -10,9 +10,13 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"godeep/apps/cliphist"
+	"godeep/fs/hostdir"
 	"godeep/kernel"
 	"godeep/kernel/proc"
 	"godeep/kernel/vfs"
+	"godeep/pkg/settings"
+	"godeep/pkg/winshell"
 	"github.com/darianmavgo/hostui/hostipc"
 )
 
@@ -66,6 +70,34 @@ func RunTray(ctx context.Context, boot func(context.Context, kernel.Board) error
 	var dataVol vfs.Volume
 	if b.Volumes != nil {
 		dataVol = b.Volumes["GODEEPDATA"]
+	}
+	if dataVol == nil {
+		if h, err := hostdir.OpenUserData(); err == nil {
+			dataVol = h
+		}
+	}
+	if dataVol != nil {
+		st := settings.Open(dataVol)
+		mgr := winshell.Default()
+		mgr.AttachStore(ctx, st)
+		clipStore := cliphist.NewStore(st)
+		_ = clipStore.Load(ctx)
+		mgr.SetCallbacks(
+			func(action string) {
+				if !hub.Notify(&hostipc.UIEvent{Event: action}) {
+					// If GoDeepUI.exe is not open yet, start it and send the surface event once connected.
+					tray.openOrActivateUI("winshell")
+				}
+			},
+			func(text string) {
+				_, _ = clipStore.Add(context.Background(), text)
+			},
+		)
+		_ = mgr.StartHostHooks(ctx)
+		defer func() {
+			mgr.StopHostHooks()
+			_ = mgr.RestoreDesktopShell(context.Background())
+		}()
 	}
 	proc.Kthread("win-startup-scripts", func() {
 		runWindowsStartupScripts(ctx, dataVol)

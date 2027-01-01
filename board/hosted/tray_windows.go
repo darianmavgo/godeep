@@ -3,6 +3,7 @@
 package hosted
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -17,6 +18,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"godeep/kernel/proc"
+	"godeep/pkg/winshell"
 	"github.com/darianmavgo/hostui/hostipc"
 )
 
@@ -79,14 +81,21 @@ const (
 	tpmReturnCmd   = 0x0100
 	tpmNonotify    = 0x0080
 
-	cmdOpenHub       = 1001
-	cmdOpenShell     = 1002
-	cmdOpenSQL       = 1003
-	cmdOpenFiles     = 1004
-	cmdOpenFocus     = 1005
-	cmdToggleAutoRun = 1006
-	cmdOpenGoShare   = 1007
-	cmdQuit          = 1099
+	cmdOpenHub         = 1001
+	cmdOpenShell       = 1002
+	cmdOpenSQL         = 1003
+	cmdOpenFiles       = 1004
+	cmdOpenFocus       = 1005
+	cmdToggleAutoRun   = 1006
+	cmdOpenGoShare     = 1007
+	cmdOpenWinShell    = 1008
+	cmdOpenLauncher    = 1009
+	cmdOpenClipHist    = 1010
+	cmdOpenQuick       = 1011
+	cmdTileWindows     = 1012
+	cmdTryBar          = 1013
+	cmdRestoreTaskbar  = 1014
+	cmdQuit            = 1099
 )
 
 type winGUID struct {
@@ -392,6 +401,18 @@ func (t *systemTray) showContextMenu(hwnd uintptr) {
 	}
 	appendItem(cmdOpenHub, "Open GoDeep")
 	procSetMenuDefaultItem.Call(hMenu, cmdOpenHub, 0)
+	appendItem(cmdOpenLauncher, "Command Launcher (Alt+Space)")
+	appendItem(cmdOpenWinShell, "Win11 Shell Control Center")
+	appendItem(cmdOpenClipHist, "Clipboard History & Emoji (Win+Shift+V)")
+	appendItem(cmdOpenQuick, "Quick Settings & Volume (Win+Alt+Q)")
+	appendItem(cmdTileWindows, "Tile Windows (Win+Alt+Y)")
+	procAppendMenuW.Call(hMenu, mfSeparator, 0, 0)
+	if winshell.Default().Status(context.Background()).TryMode.Active {
+		appendItem(cmdRestoreTaskbar, "Restore Windows Taskbar Now")
+	} else {
+		appendItem(cmdTryBar, "Try GoDeep Bar (15 min)")
+	}
+	procAppendMenuW.Call(hMenu, mfSeparator, 0, 0)
 	appendItem(cmdOpenShell, "Open Shell Terminal")
 	appendItem(cmdOpenSQL, "Open SQL (SQLite)")
 	appendItem(cmdOpenFiles, "Open Files (VFS)")
@@ -435,6 +456,31 @@ func (t *systemTray) showContextMenu(hwnd uintptr) {
 		t.openOrActivateUI("goshare")
 	case cmdOpenFocus:
 		t.openOrActivateUI("focus")
+	case cmdOpenWinShell:
+		t.openOrActivateUI("winshell")
+	case cmdOpenLauncher:
+		if !t.hub.Notify(&hostipc.UIEvent{Event: "surface:toggle:launcher"}) {
+			t.openOrActivateUI("winshell")
+		}
+	case cmdOpenClipHist:
+		if !t.hub.Notify(&hostipc.UIEvent{Event: "surface:toggle:cliphist"}) {
+			t.openOrActivateUI("winshell")
+		}
+	case cmdOpenQuick:
+		if !t.hub.Notify(&hostipc.UIEvent{Event: "surface:toggle:quick"}) {
+			t.openOrActivateUI("winshell")
+		}
+	case cmdTileWindows:
+		_, _ = winshell.Default().TileCurrentMonitor("")
+	case cmdTryBar:
+		mgr := winshell.Default()
+		_, _ = mgr.StartTryMode(context.Background(), 15, mgr.Config().BarEdge, true)
+		if !t.hub.Notify(&hostipc.UIEvent{Event: "surface:open:bar"}) {
+			t.openOrActivateUI("winshell")
+		}
+	case cmdRestoreTaskbar:
+		winshell.Default().StopTryMode(context.Background())
+		t.hub.Notify(&hostipc.UIEvent{Event: "surface:close:bar"})
 	case cmdToggleAutoRun:
 		_ = setAutoStart(!isAutoStartEnabled())
 	case cmdQuit:

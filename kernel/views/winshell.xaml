@@ -1,0 +1,152 @@
+<ScrollViewer xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Name="root" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="#0F1117">
+  <StackPanel Margin="20">
+    <DockPanel Margin="0,0,0,12">
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+        <Button x:Name="ws_open_launcher" Content="⚡ Launcher (Alt+Space)" Padding="12,5" Margin="0,0,6,0" Background="#1F6FEB" Foreground="#FFFFFF" BorderBrush="#388BFD" FontWeight="SemiBold"/>
+        <Button x:Name="ws_open_clip" Content="📋 Clipboard (Win+Shift+V)" Padding="12,5" Margin="0,0,6,0" Background="#21262D" Foreground="#E6EDF3" BorderBrush="#30363D"/>
+        <Button x:Name="ws_open_quick" Content="🎛️ Quick Settings" Padding="12,5" Background="#21262D" Foreground="#E6EDF3" BorderBrush="#30363D"/>
+      </StackPanel>
+      <StackPanel>
+        <TextBlock Text="GoDeep Windows 11 Shell" FontSize="22" FontWeight="SemiBold" Foreground="#F0F6FC"/>
+        <TextBlock Foreground="#8B949E" Text="All logic &amp; state in Go + godeep.db · Native Desktop safe · 100% reversible journal"/>
+      </StackPanel>
+    </DockPanel>
+    <WrapPanel Margin="0,0,0,14">
+      <Button x:Name="ws_tab_dashboard" Content="Overview &amp; Try Mode" Padding="12,5" Margin="0,0,6,6" Background="{{if .IsDash}}#1F6FEB{{else}}#21262D{{end}}" Foreground="#FFFFFF" BorderBrush="#30363D"/>
+      <Button x:Name="ws_tab_search" Content="Launcher &amp; Disk (MFT)" Padding="12,5" Margin="0,0,6,6" Background="{{if .IsSearch}}#1F6FEB{{else}}#21262D{{end}}" Foreground="#FFFFFF" BorderBrush="#30363D"/>
+      <Button x:Name="ws_tab_procs" Content="Task Manager &amp; EcoQoS" Padding="12,5" Margin="0,0,6,6" Background="{{if .IsProcs}}#1F6FEB{{else}}#21262D{{end}}" Foreground="#FFFFFF" BorderBrush="#30363D"/>
+      <Button x:Name="ws_tab_tiling" Content="Tiling &amp; Windows" Padding="12,5" Margin="0,0,6,6" Background="{{if .IsTiling}}#1F6FEB{{else}}#21262D{{end}}" Foreground="#FFFFFF" BorderBrush="#30363D"/>
+      <Button x:Name="ws_tab_journal" Content="Journal &amp; Rollback ({{.JournalCount}})" Padding="12,5" Margin="0,0,6,6" Background="{{if .IsJournal}}#1F6FEB{{else}}#21262D{{end}}" Foreground="#FFFFFF" BorderBrush="#30363D"/>
+    </WrapPanel>{{if .Note}}
+    <Border Background="#132238" BorderBrush="#388BFD" BorderThickness="1" CornerRadius="6" Padding="10,7" Margin="0,0,0,12">
+      <TextBlock x:Name="ws_note" Text="{{.Note}}" Foreground="#79C0FF" FontFamily="Consolas" FontSize="12" TextWrapping="Wrap"/>
+    </Border>{{end}}{{if .IsDash}}
+    <WrapPanel Margin="0,0,0,14">
+      <Border Background="#161922" BorderBrush="#262B38" BorderThickness="1" CornerRadius="6" Padding="14,10" Margin="0,0,10,10">
+        <StackPanel>
+          <TextBlock Text="MEMORY" FontSize="10" Foreground="#8B949E"/>
+          <TextBlock Text="{{.RAMText}}" FontSize="15" FontWeight="SemiBold" Foreground="#58A6FF" Margin="0,4,0,0"/>
+        </StackPanel>
+      </Border>
+      <Border Background="#161922" BorderBrush="#262B38" BorderThickness="1" CornerRadius="6" Padding="14,10" Margin="0,0,10,10">
+        <StackPanel>
+          <TextBlock Text="AUDIO (CORE AUDIO)" FontSize="10" Foreground="#8B949E"/>
+          <TextBlock Text="{{.AudioText}}" FontSize="15" FontWeight="SemiBold" Foreground="#3FB950" Margin="0,4,0,0"/>
+        </StackPanel>
+      </Border>
+      <Border Background="#161922" BorderBrush="#262B38" BorderThickness="1" CornerRadius="6" Padding="14,10" Margin="0,0,10,10">
+        <StackPanel>
+          <TextBlock Text="MONITORS · WINDOWS" FontSize="10" Foreground="#8B949E"/>
+          <TextBlock Text="{{.MonitorText}}" FontSize="15" FontWeight="SemiBold" Foreground="#F0F6FC" Margin="0,4,0,0"/>
+        </StackPanel>
+      </Border>
+      <Border Background="#161922" BorderBrush="#262B38" BorderThickness="1" CornerRadius="6" Padding="14,10" Margin="0,0,10,10">
+        <StackPanel>
+          <TextBlock Text="FULLSCREEN BRAKE" FontSize="10" Foreground="#8B949E"/>
+          <TextBlock Text="{{.FullscreenText}}" FontSize="15" FontWeight="SemiBold" Foreground="#E3B341" Margin="0,4,0,0"/>
+        </StackPanel>
+      </Border>
+    </WrapPanel>
+    <Border Background="#161922" BorderBrush="#262B38" BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,0,12">
+      <StackPanel>
+        <TextBlock Text="Phase 3 · Safe Bar Overlay &amp; 15-Minute Try Mode" FontSize="15" FontWeight="SemiBold" Foreground="#F0F6FC"/>
+        <TextBlock Text="{{.TryStatusText}}" Foreground="#8B949E" Margin="0,4,0,10" TextWrapping="Wrap"/>
+        <WrapPanel>
+          <Button x:Name="ws_try_15" Content="▶ Try GoDeep Bar (15 min)" Padding="14,6" Margin="0,0,8,6" Background="#238636" Foreground="#FFFFFF" BorderBrush="#2EA043" FontWeight="SemiBold"/>
+          <Button x:Name="ws_try_stop" Content="⏹ Restore Windows Taskbar Now" Padding="14,6" Margin="0,0,8,6" Background="#DA3633" Foreground="#FFFFFF" BorderBrush="#F85149" FontWeight="SemiBold"/>
+          <Button x:Name="ws_bar_top" Content="Edge: Top" Padding="10,6" Margin="0,0,6,6" Background="{{if .EdgeTop}}#1F6FEB{{else}}#21262D{{end}}" Foreground="#FFFFFF" BorderBrush="#30363D"/>
+          <Button x:Name="ws_bar_bottom" Content="Edge: Bottom" Padding="10,6" Margin="0,0,6,6" Background="{{if .EdgeBottom}}#1F6FEB{{else}}#21262D{{end}}" Foreground="#FFFFFF" BorderBrush="#30363D"/>
+          <Button x:Name="ws_bar_dock" Content="Edge: Floating Dock" Padding="10,6" Margin="0,0,6,6" Background="{{if .EdgeDock}}#1F6FEB{{else}}#21262D{{end}}" Foreground="#FFFFFF" BorderBrush="#30363D"/>
+        </WrapPanel>
+      </StackPanel>
+    </Border>
+    <Border Background="#161922" BorderBrush="#262B38" BorderThickness="1" CornerRadius="8" Padding="14">
+      <StackPanel>
+        <TextBlock Text="Quick Hardware Controls" FontSize="15" FontWeight="SemiBold" Foreground="#F0F6FC" Margin="0,0,0,8"/>
+        <WrapPanel>
+          <Button x:Name="ws_vol_down" Content="🔉 Vol -10%" Padding="10,5" Margin="0,0,6,6" Background="#21262D" Foreground="#E6EDF3" BorderBrush="#30363D"/>
+          <Button x:Name="ws_vol_mute" Content="🔇 Toggle Mute" Padding="10,5" Margin="0,0,6,6" Background="#21262D" Foreground="#E6EDF3" BorderBrush="#30363D"/>
+          <Button x:Name="ws_vol_up" Content="🔊 Vol +10%" Padding="10,5" Margin="0,0,6,6" Background="#21262D" Foreground="#E6EDF3" BorderBrush="#30363D"/>
+          <Button x:Name="ws_nightlight" Content="🌙 Night Light: {{if .NightLightOn}}ON{{else}}OFF{{end}}" Padding="10,5" Margin="0,0,6,6" Background="{{if .NightLightOn}}#9E6A03{{else}}#21262D{{end}}" Foreground="#FFFFFF" BorderBrush="#30363D"/>
+          <Button x:Name="ws_eco_toggle" Content="⚡ Quiet Minimized Apps: {{if .QuietMinimized}}ON{{else}}OFF{{end}}" Padding="10,5" Margin="0,0,6,6" Background="{{if .QuietMinimized}}#238636{{else}}#21262D{{end}}" Foreground="#FFFFFF" BorderBrush="#30363D"/>
+        </WrapPanel>
+      </StackPanel>
+    </Border>{{end}}{{if .IsSearch}}
+    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+      <TextBox x:Name="ws_search_box" Width="360" Padding="8,5" Text="{{.SearchQuery}}" Background="#0D1117" Foreground="#F0F6FC" BorderBrush="#30363D"/>
+      <Button x:Name="ws_search_run" Content="Search" Padding="14,5" Margin="6,0,0,0" Background="#1F6FEB" Foreground="#FFFFFF" BorderBrush="#388BFD"/>
+      <Button x:Name="ws_index_now" Content="Rebuild File Index ({{.IndexedCount}})" Padding="12,5" Margin="6,0,0,0" Background="#21262D" Foreground="#E6EDF3" BorderBrush="#30363D"/>
+      <Button x:Name="ws_du_scan" Content="Scan Disk Usage (du)" Padding="12,5" Margin="6,0,0,0" Background="#238636" Foreground="#FFFFFF" BorderBrush="#2EA043"/>
+    </StackPanel>
+    <StackPanel Margin="0,0,0,14">{{range .SearchHits}}
+      <Button x:Name="ws_hit_{{.Idx}}" HorizontalContentAlignment="Stretch" Margin="0,0,0,4" Padding="10,6" Background="#161922" Foreground="#F0F6FC" BorderBrush="#262B38">
+        <DockPanel>
+          <TextBlock DockPanel.Dock="Right" Text="{{.Kind}}" Foreground="#58A6FF" FontFamily="Consolas" FontSize="11"/>
+          <StackPanel>
+            <TextBlock Text="{{.Title}}" FontWeight="SemiBold"/>
+            <TextBlock Text="{{.Subtitle}}" Foreground="#8B949E" FontSize="11.5"/>
+          </StackPanel>
+        </DockPanel>
+      </Button>{{end}}
+    </StackPanel>{{if .HasDiskReport}}
+    <TextBlock Text="Disk Usage Breakdown ({{.DiskSummary}})" FontSize="15" FontWeight="SemiBold" Foreground="#F0F6FC" Margin="0,4,0,8"/>
+    <StackPanel>{{range .DiskDirs}}
+      <Border Background="#161922" BorderBrush="#262B38" BorderThickness="1" CornerRadius="4" Padding="10,6" Margin="0,0,0,4">
+        <DockPanel>
+          <TextBlock DockPanel.Dock="Right" Text="{{.SizeText}}  ({{.ShareText}})" Foreground="#79C0FF" FontFamily="Consolas" FontSize="12"/>
+          <TextBlock Text="📁 {{.Path}}" Foreground="#E6EDF3" FontFamily="Consolas" FontSize="12"/>
+        </DockPanel>
+      </Border>{{end}}
+    </StackPanel>{{end}}{{end}}{{if .IsProcs}}
+    <WrapPanel Margin="0,0,0,10">
+      <Button x:Name="ws_eco_apply" Content="⚡ Apply EcoQoS to Minimized Now" Padding="12,5" Margin="0,0,6,6" Background="#238636" Foreground="#FFFFFF" BorderBrush="#2EA043"/>
+      <Button x:Name="ws_eco_restore" Content="↩ Restore All EcoQoS" Padding="12,5" Margin="0,0,6,6" Background="#21262D" Foreground="#E6EDF3" BorderBrush="#30363D"/>
+      <Button x:Name="ws_procs_refresh" Content="↻ Refresh Processes" Padding="12,5" Margin="0,0,6,6" Background="#21262D" Foreground="#E6EDF3" BorderBrush="#30363D"/>
+    </WrapPanel>
+    <TextBlock Text="Top Windows Processes (by Working Set RAM)" FontSize="14" FontWeight="SemiBold" Foreground="#F0F6FC" Margin="0,0,0,6"/>
+    <StackPanel Margin="0,0,0,14">{{range .Procs}}
+      <Border Background="#161922" BorderBrush="#262B38" BorderThickness="1" CornerRadius="4" Padding="10,6" Margin="0,0,0,4">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+            <Button x:Name="ws_eco_pid_{{.PID}}" Content="EcoQoS" Padding="8,2" Margin="0,0,4,0" Background="#21262D" Foreground="#3FB950" BorderBrush="#30363D" IsEnabled="{{not .Protected}}"/>
+            <Button x:Name="ws_kill_pid_{{.PID}}" Content="End" Padding="8,2" Background="#2D1519" Foreground="#FFA198" BorderBrush="#F85149" IsEnabled="{{not .Protected}}"/>
+          </StackPanel>
+          <TextBlock Text="{{.Name}} (PID {{.PID}})  ·  {{.RAMText}}  ·  {{.Threads}} threads" Foreground="#E6EDF3" FontFamily="Consolas" FontSize="12" VerticalAlignment="Center"/>
+        </DockPanel>
+      </Border>{{end}}
+    </StackPanel>
+    <TextBlock Text="Recent Windows Boot Diagnostics (wevtapi EvtQuery)" FontSize="14" FontWeight="SemiBold" Foreground="#F0F6FC" Margin="0,4,0,6"/>
+    <StackPanel>{{range .BootDiags}}
+      <TextBlock Text="{{.Time}}  ·  {{.Summary}}" Foreground="#C9D1D9" FontFamily="Consolas" FontSize="11.5" Margin="0,2"/>{{else}}
+      <TextBlock Text="No Diagnostics-Performance boot events found." Foreground="#8B949E"/>{{end}}
+    </StackPanel>{{end}}{{if .IsTiling}}
+    <WrapPanel Margin="0,0,0,12">
+      <Button x:Name="ws_tile_dwindle" Content="⊞ Tile Dwindle" Padding="12,5" Margin="0,0,6,6" Background="#1F6FEB" Foreground="#FFFFFF" BorderBrush="#388BFD"/>
+      <Button x:Name="ws_tile_master" Content="◫ Tile Master-Stack" Padding="12,5" Margin="0,0,6,6" Background="#1F6FEB" Foreground="#FFFFFF" BorderBrush="#388BFD"/>
+      <Button x:Name="ws_tile_grid" Content="▦ Tile Grid" Padding="12,5" Margin="0,0,6,6" Background="#1F6FEB" Foreground="#FFFFFF" BorderBrush="#388BFD"/>
+      <Button x:Name="ws_tile_restore" Content="↩ Restore Window Positions" Padding="12,5" Margin="0,0,6,6" Background="#21262D" Foreground="#E6EDF3" BorderBrush="#30363D"/>
+      <Button x:Name="ws_snap_left" Content="◧ Snap Left" Padding="10,5" Margin="0,0,6,6" Background="#21262D" Foreground="#E6EDF3" BorderBrush="#30363D"/>
+      <Button x:Name="ws_snap_right" Content="◨ Snap Right" Padding="10,5" Margin="0,0,6,6" Background="#21262D" Foreground="#E6EDF3" BorderBrush="#30363D"/>
+    </WrapPanel>
+    <TextBlock Text="Active Desktop Windows ({{.WindowCount}} tileable)" FontSize="14" FontWeight="SemiBold" Foreground="#F0F6FC" Margin="0,0,0,6"/>
+    <StackPanel>{{range .Windows}}
+      <Border Background="#161922" BorderBrush="#262B38" BorderThickness="1" CornerRadius="4" Padding="10,6" Margin="0,0,0,4">
+        <DockPanel>
+          <Button x:Name="ws_focus_win_{{.Idx}}" DockPanel.Dock="Right" Content="Focus" Padding="10,2" Background="#21262D" Foreground="#E6EDF3" BorderBrush="#30363D"/>
+          <TextBlock Text="{{.ProcessName}}  —  {{.Title}}  ({{.RectText}})" Foreground="#E6EDF3" FontFamily="Consolas" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
+      </Border>{{else}}
+      <TextBlock Text="No tileable desktop windows detected." Foreground="#8B949E"/>{{end}}
+    </StackPanel>{{end}}{{if .IsJournal}}
+    <DockPanel Margin="0,0,0,10">
+      <Button x:Name="ws_journal_rollback" DockPanel.Dock="Right" Content="↩ Rollback All Windows Changes" Padding="14,5" Background="#DA3633" Foreground="#FFFFFF" BorderBrush="#F85149" FontWeight="SemiBold"/>
+      <TextBlock Text="Transactional Rollback Journal (godeep.db)" FontSize="15" FontWeight="SemiBold" Foreground="#F0F6FC" VerticalAlignment="Center"/>
+    </DockPanel>
+    <StackPanel>{{range .JournalEntries}}
+      <Border Background="#161922" BorderBrush="#262B38" BorderThickness="1" CornerRadius="4" Padding="10,6" Margin="0,0,0,4">
+        <TextBlock Text="#{{.Seq}}  [{{.Component}}]  {{.Kind}}  {{.Target}}  ({{.OldString}} → {{.NewString}})" Foreground="#C9D1D9" FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap"/>
+      </Border>{{else}}
+      <TextBlock Text="Journal is empty — Windows registry and taskbar have not been modified." Foreground="#8B949E"/>{{end}}
+    </StackPanel>{{end}}
+  </StackPanel>
+</ScrollViewer>

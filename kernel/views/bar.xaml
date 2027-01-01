@@ -1,0 +1,23 @@
+<Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Name="root" Background="#EE11151E" BorderBrush="#262B38" BorderThickness="0,0,0,1" Padding="10,4">
+  <DockPanel VerticalAlignment="Center">
+    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+      <Button x:Name="bar_launcher" Content="⚡ GoDeep" Padding="10,4" Margin="0,0,6,0" Background="#1F6FEB" Foreground="#FFFFFF" BorderBrush="#388BFD" FontWeight="SemiBold" FontSize="12"/>
+      <Button x:Name="bar_tile" Content="⊞ Tile" Padding="8,4" Margin="0,0,6,0" Background="#21262D" Foreground="#E6EDF3" BorderBrush="#30363D" FontSize="11.5"/>
+      <Button x:Name="bar_clip" Content="📋" ToolTip="Clipboard History" Padding="8,4" Margin="0,0,8,0" Background="#21262D" Foreground="#E6EDF3" BorderBrush="#30363D" FontSize="11.5"/>
+    </StackPanel>
+    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">{{if .TryActive}}
+      <Button x:Name="bar_restore" Content="⏹ Restore Taskbar ({{.TryRemaining}})" Padding="10,4" Margin="6,0,0,0" Background="#DA3633" Foreground="#FFFFFF" BorderBrush="#F85149" FontWeight="SemiBold" FontSize="11.5"/>{{else}}
+      <Button x:Name="bar_restore" Content="✕ Close Bar" Padding="8,4" Margin="6,0,0,0" Background="#21262D" Foreground="#C9D1D9" BorderBrush="#30363D" FontSize="11.5"/>{{end}}
+      <Button x:Name="bar_quick" Content="🔊 {{.AudioText}}  ·  {{.PerfText}}" Padding="10,4" Margin="6,0,0,0" Background="#161B26" Foreground="#C9D1D9" BorderBrush="#262B38" FontFamily="Consolas" FontSize="11"/>
+      <Border Background="#161B26" BorderBrush="#262B38" BorderThickness="1" CornerRadius="4" Padding="9,4" Margin="6,0,0,0">
+        <TextBlock x:Name="bar_clock" Text="{{.ClockText}}" Foreground="#F0F6FC" FontFamily="Consolas" FontSize="12" FontWeight="SemiBold"/>
+      </Border>
+    </StackPanel>
+    <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+      <StackPanel x:Name="bar_windows" Orientation="Horizontal" VerticalAlignment="Center">{{range .Windows}}
+        <Button x:Name="win_{{.Idx}}" Content="{{.Label}}" Padding="10,4" Margin="0,0,5,0" Background="{{if .Foreground}}#25344E{{else}}#161B26{{end}}" Foreground="{{if .Foreground}}#FFFFFF{{else}}#C9D1D9{{end}}" BorderBrush="{{if .Foreground}}#388BFD{{else}}#262B38{{end}}" FontSize="11.5"/>{{else}}
+        <TextBlock Text="Desktop clean" Foreground="#6E7681" FontSize="11.5" VerticalAlignment="Center" Margin="6,0"/>{{end}}
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</Border>

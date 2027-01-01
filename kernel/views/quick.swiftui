@@ -1,0 +1,15 @@
+VStack(alignment: .leading, spacing: 8) {
+    Text({{print "Volume: " .AudioVolume "%"}}).bold().id("q_vol_label")
+    HStack {
+        Button("-10%").id("q_vol_down")
+        Button("Mute").id("q_mute")
+        Button("+10%").id("q_vol_up")
+    }
+    HStack {
+        Button("Night Light").id("q_nightlight")
+        Button("EcoQoS").id("q_eco")
+        Button("Tile").id("q_tile")
+    }
+    Text({{.PerfSummary}}).id("q_perf")
+    Text({{.Note}}).id("q_note")
+}.padding().id("root")

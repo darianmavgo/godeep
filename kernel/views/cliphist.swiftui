@@ -1,0 +1,10 @@
+VStack(alignment: .leading, spacing: 8) {
+    HStack {
+        TextField("Filter clipboard...", text: "").id("clip_query")
+        Button("Capture").id("clip_capture")
+    }
+    VStack(alignment: .leading) {
+{{range .Items}}        Button({{.Preview}}).id({{print "clip_copy_" .ID}})
+{{end}}    }.id("clip_items")
+    Text({{.Note}}).id("clip_note")
+}.padding().id("root")

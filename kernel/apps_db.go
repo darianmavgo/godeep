@@ -103,9 +103,10 @@ func builtinNavItems() []navItem {
 		{ID: "banquet", Label: "Banquet", IconGlyph: "\uE8F1", Address: "apps.db;nav_items[0:50]", Category: "Data", Summary: "SQLite & folder browser with Banquet URLs", SortOrder: 4},
 		{ID: "gomium", Label: "Gomium", IconGlyph: "\uE774", IconURI: gIcon, HasIconURI: gIcon != "", Address: "apps.db;gomium", Category: "Browser", Summary: "Pure-Go web browser and Chromium-parity engine", SortOrder: 5},
 		{ID: "focus", Label: "Focus", IconGlyph: "\uE72E", Address: "apps.db;focus", Category: "Productivity", Summary: "Distraction blocker and timed focus sessions", SortOrder: 6},
-		{ID: "devices", Label: "Devices", IconGlyph: "\uE7F4", Address: "apps.db;devices", Category: "Hardware", Summary: "Registered GoDeep device drivers and status", SortOrder: 7},
-		{ID: "events", Label: "System Events", IconGlyph: "\uE9D9", Address: "apps.db;events", Category: "Diagnostics", Summary: "Live hostipc window, theme, and input events", SortOrder: 8},
-		{ID: "help", Label: "Help", IconGlyph: "\uE897", Address: "apps.db;help", Category: "Reference", Summary: "Built-in shell commands, tools, and features", SortOrder: 9},
+		{ID: "winshell", Label: "Win11 Shell", IconGlyph: "\uE770", Address: "apps.db;winshell", Category: "System", Summary: "Windows 11 launcher, MFT disk analyzer, EcoQoS task manager, tiling, bar overlay & Try Mode", SortOrder: 7},
+		{ID: "devices", Label: "Devices", IconGlyph: "\uE7F4", Address: "apps.db;devices", Category: "Hardware", Summary: "Registered GoDeep device drivers and status", SortOrder: 8},
+		{ID: "events", Label: "System Events", IconGlyph: "\uE9D9", Address: "apps.db;events", Category: "Diagnostics", Summary: "Live hostipc window, theme, and input events", SortOrder: 9},
+		{ID: "help", Label: "Help", IconGlyph: "\uE897", Address: "apps.db;help", Category: "Reference", Summary: "Built-in shell commands, tools, and features", SortOrder: 10},
 	}
 }
 

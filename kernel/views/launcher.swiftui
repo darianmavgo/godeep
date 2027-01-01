@@ -1,0 +1,10 @@
+VStack(alignment: .leading, spacing: 8) {
+    HStack {
+        TextField("Search apps, files, math...", text: "").id("launcher_query")
+        Button("Run").id("launcher_go")
+    }
+    VStack(alignment: .leading) {
+{{range .Hits}}        Button({{.Title}}).id({{print "hit_" .Idx}})
+{{end}}    }.id("launcher_hits")
+    Text({{.Note}}).id("launcher_note")
+}.padding().id("root")

@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1696 capabilities of 172 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
+1697 capabilities of 173 drivers and subsystems: 289 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -2449,6 +2449,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | pure-Go WebM/MKV EBML demuxer for hardware AVD playback | 2026-12-21 07:39 |  |  | Added streaming pure-Go EBML/Matroska/WebM demuxer (pkg/webm) supporting VP9/H.264/HEVC/AAC, Xiph/fixed/EBML lacing, and unknown-size clusters, wired into apps/sh/video.go (openMediaIndex) so .webm and .mkv play natively via hardware AVD + speakers; 5x pkg/webm + 3x sh tests, nofakes, go vet, and applem1 build pass; pending native .webm/.mkv playback test |
 | writer | 2026-12-24 17:01 | n/a |  | WebM and Matroska files, whole with length and index or in parts as they come. Read back by our reader and by Chromium 162 |
+
+## `pkg/winshell`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| win11-shell-upgrades | 2026-12-31 20:43 | n/a | n/a | Implemented all 3 phases (Launcher+MFT+Keybind+Tiler, TaskMgr+EcoQoS+EvtQuery+DiskUsage+Journal, Bar Overlay+QuickSettings+CoreAudio+NightLight+15m TryMode) and stateless GoDeepUI.exe OverlayWindow/SurfaceManager; verified go vet, go test -count=50, Linux cross-compile, nofakes, Release win11 build (godeep.exe+GoDeepUI.exe), and live Win11 read-only probes. Interactive Try Mode taskbar hide and IFEO admin redirect not yet clicked by hand. |
 
 ## `pkg/yuv`
 

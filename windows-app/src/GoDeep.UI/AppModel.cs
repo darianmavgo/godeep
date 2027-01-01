@@ -235,6 +235,7 @@ public sealed class AppModel : INotifyPropertyChanged, IAsyncDisposable
     public event Action? FocusUpdated;
     public event Action? GoShareUpdated;
     public event Action<PageId?>? ActivateWindowRequested;
+    public event Action<string>? SurfaceCommandRequested;
     public event Action? AddressRefreshRequested;
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -373,6 +374,12 @@ public sealed class AppModel : INotifyPropertyChanged, IAsyncDisposable
                 {
                     UiEvent? ev = PbCodec.DecodeData<UiEvent>("UIEvent", chunk);
                     if (ev is null) continue;
+                    if (!string.IsNullOrEmpty(ev.Event) && ev.Event.StartsWith("surface:", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string cmd = ev.Event;
+                        Dispatch(() => SurfaceCommandRequested?.Invoke(cmd));
+                        continue;
+                    }
                     PageId? page = PageCatalog.TryParsePage(ev.Page, out var parsed) ? parsed : null;
                     Dispatch(() => ActivateWindowRequested?.Invoke(page));
                 }

@@ -14,10 +14,14 @@ import (
 
 	"godeep/fs/hostdir"
 	"godeep/pkg/settings"
+	"godeep/pkg/winshell"
 )
 
 func defaultApplyTarget() string {
 	if runtime.GOOS == "linux" && omarchyConfigDir() != "" {
+		return TargetBoth
+	}
+	if runtime.GOOS == "windows" {
 		return TargetBoth
 	}
 	return TargetGoDeep
@@ -25,8 +29,12 @@ func defaultApplyTarget() string {
 
 // HostStatusNote summarizes the host desktop's keybinding file status.
 func HostStatusNote() string {
+	if runtime.GOOS == "windows" {
+		st := winshell.Default().Status(context.Background())
+		return fmt.Sprintf("Windows 11 host (GoDeep WH_KEYBOARD_LL hooks running=%v; Alt+Space Launcher, Win+Shift+V Clipboard, Win+Alt+Q Quick Settings, Win+Alt+Y Tile, Win+Alt+Arrows Snap)", st.HooksRunning)
+	}
 	if runtime.GOOS != "linux" {
-		return fmt.Sprintf("%s host (profiles apply to GoDeep desktop; host OS applier supports Omarchy/Hyprland Linux)", runtime.GOOS)
+		return fmt.Sprintf("%s host (profiles apply to GoDeep desktop; host OS applier supports Windows 11 and Omarchy/Hyprland Linux)", runtime.GOOS)
 	}
 	path := omarchyBindingsPath()
 	if path == "" {
@@ -42,13 +50,22 @@ func HostStatusNote() string {
 	return fmt.Sprintf("Omarchy Hyprland (%s exists, not yet managed by GoDeep)", path)
 }
 
-// ApplyHost writes the profile to the host OS desktop (Omarchy Hyprland Lua)
-// and reloads Hyprland so changes take effect immediately.
+// ApplyHost writes the profile to the host OS desktop (Windows 11 WH_KEYBOARD_LL
+// or Omarchy Hyprland Lua) so changes take effect immediately.
 func ApplyHost(ctx context.Context, p Profile) (HostApplyResult, error) {
+	if runtime.GOOS == "windows" {
+		_, _ = winshell.Default().UpdateConfig(ctx, func(c *winshell.ShellConfig) {
+			c.HotkeysEnabled = true
+		})
+		return HostApplyResult{
+			Applied: true,
+			Summary: fmt.Sprintf("host (Windows 11): activated profile %q (%d bindings) for GoDeep WinShell WH_KEYBOARD_LL daemon hooks", p.Name, len(p.Bindings)),
+		}, nil
+	}
 	if runtime.GOOS != "linux" {
 		return HostApplyResult{
 			Applied: false,
-			Summary: fmt.Sprintf("host (%s): saved %q in godeep.db for GoDeep; host-OS keybinding writer currently targets Omarchy/Hyprland Linux", runtime.GOOS, p.Name),
+			Summary: fmt.Sprintf("host (%s): saved %q in godeep.db for GoDeep; host-OS keybinding writer currently targets Windows 11 and Omarchy/Hyprland Linux", runtime.GOOS, p.Name),
 		}, nil
 	}
 	dir := omarchyConfigDir()

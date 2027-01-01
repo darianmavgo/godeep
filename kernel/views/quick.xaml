@@ -1,0 +1,35 @@
+<Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Name="root" Background="#EE121620" BorderBrush="#388BFD" BorderThickness="1" CornerRadius="12" Padding="16">
+  <StackPanel>
+    <DockPanel Margin="0,0,0,12">
+      <Button x:Name="quick_close" DockPanel.Dock="Right" Content="Esc" Padding="10,3" Background="#21262D" Foreground="#8B949E" BorderBrush="#30363D"/>
+      <TextBlock Text="GoDeep Quick Settings" FontSize="16" FontWeight="SemiBold" Foreground="#F0F6FC" VerticalAlignment="Center"/>
+    </DockPanel>
+    <Border Background="#161B26" BorderBrush="#262B38" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,10">
+      <StackPanel>
+        <DockPanel Margin="0,0,0,8">
+          <Button x:Name="q_mute" DockPanel.Dock="Right" Content="{{if .AudioMuted}}🔇 Unmute{{else}}🔊 Mute{{end}}" Padding="10,3" Background="{{if .AudioMuted}}#DA3633{{else}}#21262D{{end}}" Foreground="#FFFFFF" BorderBrush="#30363D"/>
+          <TextBlock x:Name="q_vol_label" Text="Master Volume: {{.AudioVolume}}%" FontSize="13" FontWeight="SemiBold" Foreground="#F0F6FC" VerticalAlignment="Center"/>
+        </DockPanel>
+        <StackPanel Orientation="Horizontal">
+          <Button x:Name="q_vol_down" Content="-10%" Padding="10,4" Margin="0,0,6,0" Background="#21262D" Foreground="#E6EDF3" BorderBrush="#30363D"/>
+          <Button x:Name="q_vol_25" Content="25%" Padding="10,4" Margin="0,0,6,0" Background="#21262D" Foreground="#E6EDF3" BorderBrush="#30363D"/>
+          <Button x:Name="q_vol_50" Content="50%" Padding="10,4" Margin="0,0,6,0" Background="#21262D" Foreground="#E6EDF3" BorderBrush="#30363D"/>
+          <Button x:Name="q_vol_75" Content="75%" Padding="10,4" Margin="0,0,6,0" Background="#21262D" Foreground="#E6EDF3" BorderBrush="#30363D"/>
+          <Button x:Name="q_vol_up" Content="+10%" Padding="10,4" Background="#21262D" Foreground="#E6EDF3" BorderBrush="#30363D"/>
+        </StackPanel>
+      </StackPanel>
+    </Border>
+    <WrapPanel Margin="0,0,0,10">
+      <Button x:Name="q_nightlight" Content="🌙 Night Light: {{if .NightLightOn}}ON{{else}}OFF{{end}}" Padding="12,8" Margin="0,0,6,6" Background="{{if .NightLightOn}}#9E6A03{{else}}#161B26{{end}}" Foreground="#FFFFFF" BorderBrush="#30363D"/>
+      <Button x:Name="q_eco" Content="⚡ Quiet Minimized: {{if .QuietMinimized}}ON{{else}}OFF{{end}}" Padding="12,8" Margin="0,0,6,6" Background="{{if .QuietMinimized}}#238636{{else}}#161B26{{end}}" Foreground="#FFFFFF" BorderBrush="#30363D"/>
+      <Button x:Name="q_tile" Content="⊞ Tile Windows" Padding="12,8" Margin="0,0,6,6" Background="#1F6FEB" Foreground="#FFFFFF" BorderBrush="#388BFD"/>
+      <Button x:Name="q_tile_restore" Content="↩ Restore Layout" Padding="12,8" Margin="0,0,6,6" Background="#161B26" Foreground="#E6EDF3" BorderBrush="#30363D"/>
+      <Button x:Name="q_try" Content="{{if .TryActive}}⏹ Stop Try Bar{{else}}▶ Try Bar 15m{{end}}" Padding="12,8" Margin="0,0,6,6" Background="{{if .TryActive}}#DA3633{{else}}#1F6FEB{{end}}" Foreground="#FFFFFF" BorderBrush="#30363D"/>
+      <Button x:Name="q_focus25" Content="🎯 Focus 25m" Padding="12,8" Margin="0,0,6,6" Background="#161B26" Foreground="#E6EDF3" BorderBrush="#30363D"/>
+    </WrapPanel>
+    <Border Background="#161B26" BorderBrush="#262B38" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,0,8">
+      <TextBlock x:Name="q_perf" Text="{{.PerfSummary}}" Foreground="#C9D1D9" FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap"/>
+    </Border>
+    <TextBlock x:Name="q_note" Text="{{.Note}}" Foreground="#58A6FF" FontSize="11.5" TextWrapping="Wrap"/>
+  </StackPanel>
+</Border>
