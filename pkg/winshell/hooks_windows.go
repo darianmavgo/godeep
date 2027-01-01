@@ -98,6 +98,9 @@ var (
 	modCtrlDown  bool
 	modAltDown   bool
 	modWinDown   bool
+
+	shellHookWndProcCB     = sync.OnceValue(func() uintptr { return syscall.NewCallback(shellHookWndProc) })
+	lowLevelKeyboardProcCB = sync.OnceValue(func() uintptr { return syscall.NewCallback(lowLevelKeyboardProc) })
 )
 
 // StartHostHooks starts a dedicated locked OS thread running:
@@ -199,7 +202,7 @@ func (m *Manager) runHookPump(ready chan<- struct{}) {
 
 	wc := hookWndClassExW{
 		CbSize:        uint32(unsafe.Sizeof(hookWndClassExW{})),
-		LpfnWndProc:   syscall.NewCallback(shellHookWndProc),
+		LpfnWndProc:   shellHookWndProcCB(),
 		HInstance:     hInst,
 		LpszClassName: clsName,
 	}
@@ -224,7 +227,7 @@ func (m *Manager) runHookPump(ready chan<- struct{}) {
 
 	var hHook uintptr
 	if m.Config().HotkeysEnabled {
-		hHook, _, _ = procSetWindowsHookExW.Call(whKeyboardLL, syscall.NewCallback(lowLevelKeyboardProc), hInst, 0)
+		hHook, _, _ = procSetWindowsHookExW.Call(whKeyboardLL, lowLevelKeyboardProcCB(), hInst, 0)
 	}
 	close(ready)
 

@@ -2454,7 +2454,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| win11-shell-upgrades | 2026-12-31 20:43 | n/a | n/a | Implemented all 3 phases (Launcher+MFT+Keybind+Tiler, TaskMgr+EcoQoS+EvtQuery+DiskUsage+Journal, Bar Overlay+QuickSettings+CoreAudio+NightLight+15m TryMode) and stateless GoDeepUI.exe OverlayWindow/SurfaceManager; verified go vet, go test -count=50, Linux cross-compile, nofakes, Release win11 build (godeep.exe+GoDeepUI.exe), and live Win11 read-only probes. Interactive Try Mode taskbar hide and IFEO admin redirect not yet clicked by hand. |
+| win11-shell-upgrades | 2026-12-31 20:43 | n/a | n/a | Fixed Windows syscall.NewCallback slot exhaustion by compiling EnumMonitors, EnumWindows, and hook callbacks once via sync.OnceValue; verified with 2200-iteration TestEnumNoCallbackLeak (0.08s). |
 
 ## `pkg/yuv`
 

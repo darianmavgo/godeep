@@ -117,105 +117,124 @@ type windowPlacement struct {
 var (
 	savedPlaceMu sync.Mutex
 	savedPlaces  = make(map[uintptr]windowPlacement)
+
+	// Windows limits Go's syscall.NewCallback to 2,000 permanent slots for the
+	// lifetime of a process. Compile each Win32 callback thunk once and reuse it.
+	enumMonMu   sync.Mutex
+	enumMonOut  []Monitor
+	enumMonCB   = sync.OnceValue(func() uintptr { return syscall.NewCallback(enumMonitorsProc) })
+	enumWinMu   sync.Mutex
+	enumWinFG   uintptr
+	enumWinOut  []WindowInfo
+	enumWinCB   = sync.OnceValue(func() uintptr { return syscall.NewCallback(enumWindowsProc) })
 )
 
 // IsWindowsHost returns true on real Windows builds.
 func IsWindowsHost() bool { return true }
 
+func enumMonitorsProc(hMon uintptr, _ uintptr, _ *winRect, _ uintptr) uintptr {
+	var mi monitorInfoExW
+	mi.CbSize = uint32(unsafe.Sizeof(mi))
+	ret, _, _ := procGetMonitorInfoW.Call(hMon, uintptr(unsafe.Pointer(&mi)))
+	if ret != 0 {
+		name := windows.UTF16ToString(mi.SzDevice[:])
+		enumMonOut = append(enumMonOut, Monitor{
+			ID:       name,
+			Name:     name,
+			Primary:  (mi.DwFlags & monitorInfoFPrimary) != 0,
+			Bounds:   mi.RcMonitor.toRect(),
+			WorkArea: mi.RcWork.toRect(),
+			DPI:      96,
+		})
+	}
+	return 1
+}
+
 // EnumMonitors enumerates active Windows display monitors and their work areas.
 func EnumMonitors() []Monitor {
-	var mons []Monitor
-	cb := syscall.NewCallback(func(hMon uintptr, _ uintptr, _ *winRect, _ uintptr) uintptr {
+	enumMonMu.Lock()
+	defer enumMonMu.Unlock()
+	enumMonOut = nil
+	procEnumDisplayMonitors.Call(0, 0, enumMonCB(), 0)
+	out := enumMonOut
+	enumMonOut = nil
+	return out
+}
+
+func enumWindowsProc(hwnd uintptr, _ uintptr) uintptr {
+	vis, _, _ := procIsWindowVisible.Call(hwnd)
+	if vis == 0 {
+		return 1
+	}
+	tlen, _, _ := procGetWindowTextLengthW.Call(hwnd)
+	if tlen == 0 {
+		return 1
+	}
+	tbuf := make([]uint16, tlen+1)
+	procGetWindowTextW.Call(hwnd, uintptr(unsafe.Pointer(&tbuf[0])), uintptr(len(tbuf)))
+	title := windows.UTF16ToString(tbuf)
+
+	var cbuf [128]uint16
+	procGetClassNameW.Call(hwnd, uintptr(unsafe.Pointer(&cbuf[0])), uintptr(len(cbuf)))
+	cls := windows.UTF16ToString(cbuf[:])
+
+	var rc winRect
+	procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&rc)))
+
+	var ext winRect
+	hr, _, _ := procDwmGetWindowAttribute.Call(hwnd, dwmwaExtendedFrameBounds, uintptr(unsafe.Pointer(&ext)), unsafe.Sizeof(ext))
+	if hr != 0 {
+		ext = rc
+	}
+
+	var cloaked uint32
+	procDwmGetWindowAttribute.Call(hwnd, dwmwaCloaked, uintptr(unsafe.Pointer(&cloaked)), unsafe.Sizeof(cloaked))
+
+	exStyle, _, _ := procGetWindowLongPtrW.Call(hwnd, gwlExStyle)
+	iconic, _, _ := procIsIconic.Call(hwnd)
+	zoomed, _, _ := procIsZoomed.Call(hwnd)
+
+	var pid uint32
+	procGetWindowThreadProcessId.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+
+	monName := ""
+	if hMon, _, _ := procMonitorFromWindow.Call(hwnd, monitorDefaultToNearest); hMon != 0 {
 		var mi monitorInfoExW
 		mi.CbSize = uint32(unsafe.Sizeof(mi))
-		ret, _, _ := procGetMonitorInfoW.Call(hMon, uintptr(unsafe.Pointer(&mi)))
-		if ret != 0 {
-			name := windows.UTF16ToString(mi.SzDevice[:])
-			mons = append(mons, Monitor{
-				ID:       name,
-				Name:     name,
-				Primary:  (mi.DwFlags & monitorInfoFPrimary) != 0,
-				Bounds:   mi.RcMonitor.toRect(),
-				WorkArea: mi.RcWork.toRect(),
-				DPI:      96,
-			})
+		if r, _, _ := procGetMonitorInfoW.Call(hMon, uintptr(unsafe.Pointer(&mi))); r != 0 {
+			monName = windows.UTF16ToString(mi.SzDevice[:])
 		}
-		return 1
+	}
+
+	enumWinOut = append(enumWinOut, WindowInfo{
+		HWND:          hwnd,
+		PID:           pid,
+		Title:         title,
+		ClassName:     cls,
+		ProcessName:   processBaseName(pid),
+		Bounds:        rc.toRect(),
+		ExtendedFrame: ext.toRect(),
+		MonitorID:     monName,
+		Minimized:     iconic != 0,
+		Maximized:     zoomed != 0,
+		Cloaked:       cloaked != 0,
+		ToolWindow:    (exStyle & wsExToolWindow) != 0,
+		Foreground:    hwnd == enumWinFG,
+		AlwaysOnTop:   (exStyle & wsExTopMost) != 0,
 	})
-	procEnumDisplayMonitors.Call(0, 0, cb, 0)
-	return mons
+	return 1
 }
 
 // EnumWindows enumerates visible top-level desktop windows along with their
 // DWMWA_EXTENDED_FRAME_BOUNDS and DWMWA_CLOAKED status.
 func EnumWindows() []WindowInfo {
-	fg, _, _ := procGetForegroundWindow.Call()
-	var out []WindowInfo
-
-	cb := syscall.NewCallback(func(hwnd uintptr, _ uintptr) uintptr {
-		vis, _, _ := procIsWindowVisible.Call(hwnd)
-		if vis == 0 {
-			return 1
-		}
-		tlen, _, _ := procGetWindowTextLengthW.Call(hwnd)
-		if tlen == 0 {
-			return 1
-		}
-		tbuf := make([]uint16, tlen+1)
-		procGetWindowTextW.Call(hwnd, uintptr(unsafe.Pointer(&tbuf[0])), uintptr(len(tbuf)))
-		title := windows.UTF16ToString(tbuf)
-
-		var cbuf [128]uint16
-		procGetClassNameW.Call(hwnd, uintptr(unsafe.Pointer(&cbuf[0])), uintptr(len(cbuf)))
-		cls := windows.UTF16ToString(cbuf[:])
-
-		var rc winRect
-		procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&rc)))
-
-		var ext winRect
-		hr, _, _ := procDwmGetWindowAttribute.Call(hwnd, dwmwaExtendedFrameBounds, uintptr(unsafe.Pointer(&ext)), unsafe.Sizeof(ext))
-		if hr != 0 {
-			ext = rc
-		}
-
-		var cloaked uint32
-		procDwmGetWindowAttribute.Call(hwnd, dwmwaCloaked, uintptr(unsafe.Pointer(&cloaked)), unsafe.Sizeof(cloaked))
-
-		exStyle, _, _ := procGetWindowLongPtrW.Call(hwnd, gwlExStyle)
-		iconic, _, _ := procIsIconic.Call(hwnd)
-		zoomed, _, _ := procIsZoomed.Call(hwnd)
-
-		var pid uint32
-		procGetWindowThreadProcessId.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
-
-		monName := ""
-		if hMon, _, _ := procMonitorFromWindow.Call(hwnd, monitorDefaultToNearest); hMon != 0 {
-			var mi monitorInfoExW
-			mi.CbSize = uint32(unsafe.Sizeof(mi))
-			if r, _, _ := procGetMonitorInfoW.Call(hMon, uintptr(unsafe.Pointer(&mi))); r != 0 {
-				monName = windows.UTF16ToString(mi.SzDevice[:])
-			}
-		}
-
-		out = append(out, WindowInfo{
-			HWND:          hwnd,
-			PID:           pid,
-			Title:         title,
-			ClassName:     cls,
-			ProcessName:   processBaseName(pid),
-			Bounds:        rc.toRect(),
-			ExtendedFrame: ext.toRect(),
-			MonitorID:     monName,
-			Minimized:     iconic != 0,
-			Maximized:     zoomed != 0,
-			Cloaked:       cloaked != 0,
-			ToolWindow:    (exStyle & wsExToolWindow) != 0,
-			Foreground:    hwnd == fg,
-			AlwaysOnTop:   (exStyle & wsExTopMost) != 0,
-		})
-		return 1
-	})
-	procEnumWindows.Call(cb, 0)
+	enumWinMu.Lock()
+	defer enumWinMu.Unlock()
+	enumWinFG, _, _ = procGetForegroundWindow.Call()
+	enumWinOut = nil
+	procEnumWindows.Call(enumWinCB(), 0)
+	out := enumWinOut
+	enumWinOut = nil
 	return out
 }
 
