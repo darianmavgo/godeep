@@ -2454,7 +2454,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| win11-shell-upgrades | 2026-12-31 20:43 | n/a | n/a | Fixed Windows syscall.NewCallback slot exhaustion by compiling EnumMonitors, EnumWindows, and hook callbacks once via sync.OnceValue; verified with 2200-iteration TestEnumNoCallbackLeak (0.08s). |
+| win11-shell-upgrades | 2026-12-31 20:43 | n/a | n/a | Replaced WH_KEYBOARD_LL with kernel-managed RegisterHotKey (WM_HOTKEY) so Alt/Win modifiers can never get stuck across Alt+Tab/UAC/lock screens and plain Spacebar can never be swallowed. |
 
 ## `pkg/yuv`
 

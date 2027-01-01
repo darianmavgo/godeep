@@ -31,7 +31,7 @@ func defaultApplyTarget() string {
 func HostStatusNote() string {
 	if runtime.GOOS == "windows" {
 		st := winshell.Default().Status(context.Background())
-		return fmt.Sprintf("Windows 11 host (GoDeep WH_KEYBOARD_LL hooks running=%v; Alt+Space Launcher, Win+Shift+V Clipboard, Win+Alt+Q Quick Settings, Win+Alt+Y Tile, Win+Alt+Arrows Snap)", st.HooksRunning)
+		return fmt.Sprintf("Windows 11 host (GoDeep RegisterHotKey hooks running=%v; Alt+Space Launcher, Win+Shift+V Clipboard, Win+Alt+Q Quick Settings, Win+Alt+Y Tile, Win+Alt+Arrows Snap)", st.HooksRunning)
 	}
 	if runtime.GOOS != "linux" {
 		return fmt.Sprintf("%s host (profiles apply to GoDeep desktop; host OS applier supports Windows 11 and Omarchy/Hyprland Linux)", runtime.GOOS)
@@ -50,7 +50,7 @@ func HostStatusNote() string {
 	return fmt.Sprintf("Omarchy Hyprland (%s exists, not yet managed by GoDeep)", path)
 }
 
-// ApplyHost writes the profile to the host OS desktop (Windows 11 WH_KEYBOARD_LL
+// ApplyHost writes the profile to the host OS desktop (Windows 11 RegisterHotKey
 // or Omarchy Hyprland Lua) so changes take effect immediately.
 func ApplyHost(ctx context.Context, p Profile) (HostApplyResult, error) {
 	if runtime.GOOS == "windows" {
@@ -59,7 +59,7 @@ func ApplyHost(ctx context.Context, p Profile) (HostApplyResult, error) {
 		})
 		return HostApplyResult{
 			Applied: true,
-			Summary: fmt.Sprintf("host (Windows 11): activated profile %q (%d bindings) for GoDeep WinShell WH_KEYBOARD_LL daemon hooks", p.Name, len(p.Bindings)),
+			Summary: fmt.Sprintf("host (Windows 11): activated profile %q (%d bindings) for GoDeep WinShell RegisterHotKey daemon hooks", p.Name, len(p.Bindings)),
 		}, nil
 	}
 	if runtime.GOOS != "linux" {

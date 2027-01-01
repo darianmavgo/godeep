@@ -21,14 +21,14 @@ go run ./cmd/godeep godev win11-run
 ```
 
 What starts automatically:
-1. **`godeep.exe --tray`** runs silently in your Windows System Tray, starts the non-blocking global keyboard hook (`WH_KEYBOARD_LL`), listens for clipboard updates (`AddClipboardFormatListener`), and serves the Named Pipe IPC.
+1. **`godeep.exe --tray`** runs silently in your Windows System Tray, registers kernel-managed global hotkeys (`RegisterHotKey` / `WM_HOTKEY` — zero low-level keyboard hook, impossible to stick modifiers or swallow Space), listens for clipboard updates (`AddClipboardFormatListener`), and serves the Named Pipe IPC.
 2. **`GoDeepUI.exe`** opens the native dark Windows 11 window with the new **Win11 Shell** tab in the left navigation rail and listens for borderless overlay surface commands (`launcher`, `bar`, `cliphist`, `quick`).
 
 ---
 
 ## Step 2 — Global Keyboard Shortcuts (Always Ready While Tray Runs)
 
-Every shortcut is dispatched asynchronously off a dedicated OS hook thread (zero I/O or blocking inside `LowLevelKeyboardProc`, so Windows' 1000 ms hook timeout is never hit):
+Every shortcut is registered directly with the Windows kernel (`RegisterHotKey` / `WM_HOTKEY`, zero `WH_KEYBOARD_LL` interception so modifiers can never get stuck and Spacebar/typing can never be broken):
 
 | Shortcut | What Opens / Happens |
 |---|---|

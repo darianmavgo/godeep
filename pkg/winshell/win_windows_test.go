@@ -18,3 +18,18 @@ func TestEnumNoCallbackLeak(t *testing.T) {
 		_ = EnumWindows()
 	}
 }
+
+// TestRegisteredHotkeysRequireModifiers ensures every global hotkey uses
+// kernel-managed RegisterHotKey with at least one real modifier (Alt/Ctrl/Win)
+// so unmodified typing keys like Space can never be swallowed.
+func TestRegisteredHotkeysRequireModifiers(t *testing.T) {
+	for _, hk := range registeredHotkeys {
+		realMods := hk.mods & (modAlt | modCtrl | modWin)
+		if realMods == 0 {
+			t.Errorf("hotkey id=%d vk=0x%x action=%q has no Alt/Ctrl/Win modifier", hk.id, hk.vk, hk.action)
+		}
+		if actionForHotkeyID(hk.id) != hk.action {
+			t.Errorf("actionForHotkeyID(%d) mismatch", hk.id)
+		}
+	}
+}
