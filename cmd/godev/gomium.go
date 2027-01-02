@@ -49,8 +49,10 @@ func installGomiumWindows(r *Run) error {
 	if err := r.Go([]string{"CGO_ENABLED=0"}, "build", "-trimpath", "-ldflags", "-s -w -H windowsgui", "-o", exePath, "./cmd/godeep"); err != nil {
 		return err
 	}
-	if err := copyFile(r.Path("assets/logo/godeep.ico"), icoPath, 0o644); err != nil {
-		icoPath = exePath
+	if err := copyFile(r.Path("assets/logo/gomium.ico"), icoPath, 0o644); err != nil {
+		if err := copyFile(r.Path("assets/logo/godeep.ico"), icoPath, 0o644); err != nil {
+			icoPath = exePath
+		}
 	}
 	uninstScript := fmt.Sprintf(`$ErrorActionPreference = 'SilentlyContinue'
 Get-Process gomium | Where-Object { $_.Path -eq '%s' } | Stop-Process -Force
@@ -231,7 +233,9 @@ func installGomiumLinux(r *Run) error {
 	if err := r.Go([]string{"CGO_ENABLED=0"}, "build", "-trimpath", "-ldflags", "-s -w", "-o", exePath, "./cmd/godeep"); err != nil {
 		return err
 	}
-	_ = copyFile(r.Path("assets/logo/icon-512.png"), filepath.Join(iconDir, "gomium.png"), 0o644)
+	if err := copyFile(r.Path("assets/logo/gomium.png"), filepath.Join(iconDir, "gomium.png"), 0o644); err != nil {
+		_ = copyFile(r.Path("assets/logo/icon-512.png"), filepath.Join(iconDir, "gomium.png"), 0o644)
+	}
 
 	desktop := fmt.Sprintf(`[Desktop Entry]
 Version=1.0

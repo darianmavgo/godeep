@@ -1,77 +1,195 @@
 <style>
-{{with .C}}#shade{position:fixed;inset:0;z-index:2;display:flex;align-items:center;justify-content:center;background:#0009}
-#imp{display:block;flex:none;box-sizing:border-box;width:512px;max-height:min(600px,100vh);margin:0;border-radius:12px;background:{{.Page}};box-shadow:0 0 16px #0002,0 16px 16px #0004}
-#imp h2{margin:0;padding:20px 20px 12px;font-size:16px;font-weight:500;line-height:24px}
-#imp .desc{margin:0 20px 14px;color:{{.Dim}};font-size:13px}
-#imp .source-wrap{padding:0 20px 14px}
-#imp select{width:100%;height:36px;padding:0 28px 0 10px;border:1px solid {{.Edge}};border-radius:8px;background:{{.Card}};color:{{.Text}};font:inherit}
-#imp .pick-source{position:relative}
-#imp .pick-source svg{position:absolute;right:10px;top:16px;width:8px;height:4px;fill:{{.Dim}};pointer-events:none}
-#imp .items{margin:0 20px;padding:8px 20px 12px;border-radius:12px;background:{{.Card}}}
-#imp .items label{display:flex;align-items:center;min-height:40px;margin-top:4px;font-weight:500}
-#imp .items input[type=checkbox]{flex:none;width:16px;height:16px;margin:0 16px 0 0;accent-color:{{.Accent}}}
-#imp .items small{display:block;color:{{.Dim}};font-size:12px;font-weight:400}
-#imp .html-box{margin:0 20px;padding:12px 16px;border-radius:12px;background:{{.Card}}}
-#imp .html-box p{margin:0 0 10px;color:{{.Dim}};font-size:13px}
-#imp .pw-note{margin:12px 20px 0;color:{{.Dim}};font-size:12px}
+{{with .C}}
+#imp{display:block;width:100%;margin:0;padding:0;color:{{.Text}}}
+#imp .hero{padding:20px 24px 16px;border-radius:12px;background:{{.Card}};box-shadow:0 1px 2px #0003,0 1px 3px 1px #0002;margin-bottom:16px}
+#imp h2{margin:0 0 6px;font-size:18px;font-weight:500;line-height:24px;color:{{.Text}}}
+#imp .desc{margin:0;color:{{.Dim}};font-size:13px;line-height:19px}
+#imp .sec-title{margin:18px 0 8px 4px;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:{{.Dim}}}
+#imp .profiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px;margin-bottom:14px}
+#imp .pcard{display:block;text-align:left;padding:12px 14px;border-radius:10px;border:1.5px solid {{.Rule}};background:{{.Card}};color:{{.Text}};cursor:pointer;transition:border-color .12s,background .12s}
+#imp .pcard:hover{border-color:{{.Edge}};background:{{.Hover}}}
+#imp .pcard.active{border-color:{{.Accent}};box-shadow:0 0 0 1px {{.Accent}}}
+#imp .phead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
+#imp .pname{font-size:14px;font-weight:600}
+#imp .pbadge{font-size:11px;padding:2px 8px;border-radius:999px;background:{{.Field}};color:{{.Accent}};font-weight:500}
+#imp .pemail{font-size:12px;color:{{.Dim}};margin-bottom:4px}
+#imp .pstats{font-size:12px;color:{{.Dim}}}
+#imp .presets{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+#imp .preset-btn{height:30px;padding:0 12px;border-radius:999px;border:1px solid {{.Edge}};background:transparent;color:{{.Text}};font-size:12px;cursor:pointer}
+#imp .preset-btn:hover{background:{{.Hover}};border-color:{{.Accent}};color:{{.Accent}}}
+#imp .items{border-radius:12px;background:{{.Card}};box-shadow:0 1px 2px #0003,0 1px 3px 1px #0002;overflow:hidden}
+#imp .items label{display:flex;align-items:flex-start;gap:14px;padding:13px 18px;border-top:1px solid {{.Rule}};cursor:pointer}
+#imp .items label:first-child{border-top:0}
+#imp .items label:hover{background:{{.Hover}}}
+#imp .items input[type=checkbox]{flex:none;width:16px;height:16px;margin:2px 0 0;accent-color:{{.Accent}}}
+#imp .items .lbl{flex:1;min-width:0}
+#imp .items strong{display:block;font-size:13.5px;font-weight:500;color:{{.Text}}}
+#imp .items small{display:block;color:{{.Dim}};font-size:12px;margin-top:2px;overflow:hidden;text-overflow:ellipsis}
+#imp .ext-box{margin-top:12px;padding:12px 16px;border-radius:10px;border:1px solid {{.Rule}};background:{{.Card}};font-size:12px;color:{{.Dim}}}
+#imp .ext-box b{color:{{.Text}}}
+#imp .html-box{padding:16px 20px;border-radius:12px;background:{{.Card}};box-shadow:0 1px 2px #0003}
+#imp .html-box p{margin:0 0 12px;color:{{.Dim}};font-size:13px}
+#imp .actions{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-top:16px;padding:14px 18px;border-radius:12px;background:{{.Card}};box-shadow:0 1px 2px #0003}
+#imp .pw-note{margin:0;color:{{.Dim}};font-size:12px}
 #imp .pw-note a{color:{{.Accent}};text-decoration:none}
 #imp .pw-note a:hover{text-decoration:underline}
-#imp .actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:18px 20px 20px}
-#imp .primary{border-color:{{.Accent}};background:{{.Accent}};color:{{.OnKnob}}}
+#imp .btns{display:flex;gap:8px;align-items:center}
+#imp .primary{border-color:{{.Accent}};background:{{.Accent}};color:{{.OnKnob}};font-weight:500}
 #imp button:disabled{opacity:.38}
+#imp .receipts{margin-top:16px;border-radius:12px;background:{{.Card}};box-shadow:0 1px 2px #0003;overflow:hidden}
+#imp .receipt{display:flex;justify-content:space-between;gap:12px;padding:10px 16px;border-top:1px solid {{.Rule}};font-size:12px}
+#imp .receipt:first-child{border-top:0}
+#imp .receipt .ts{color:{{.Dim}};white-space:nowrap}
+#imp .sr-select{width:100%;height:36px;margin-bottom:12px;padding:0 10px;border:1px solid {{.Edge}};border-radius:8px;background:{{.Card}};color:{{.Text}};font:inherit}
 [hidden]{display:none!important}
 {{end}}</style>
-<div id="shade"><form id="imp" role="dialog" aria-label="Import bookmarks and settings" action="{{.Do}}">
+<form id="imp" role="region" aria-label="Import bookmarks and settings" action="{{.Do}}">
+<div class="hero">
 <h2>Import bookmarks and settings</h2>
-<p class="desc">Bring your bookmarks, settings, search engine, and browsing history into Gomium.</p>
-<div class="source-wrap">
-<div class="pick-source">
-<select id="import-source" name="source" aria-label="Browser profile">
-{{range .Sources}}<option value="{{.ID}}" data-bm="{{.HasBookmarks}}" data-st="{{.HasSettings}}" data-hi="{{.HasHistory}}">{{.Label}}</option>
-{{end}}<option value="html">Bookmarks HTML File</option>
-</select>
-<svg viewBox="0 0 8 4"><path d="M0 0h8L4 4z"/></svg>
+<p class="desc">Bring your Google Chrome profile into Gomium in one click. Pick a detected profile below, inspect what was found, choose the exact categories you want, and import directly into <code>godeep.db</code> without closing Chrome.</p>
 </div>
+
+<div class="sec-title">1. Choose Browser Profile</div>
+<select id="import-source" name="source" class="sr-select" aria-label="Browser profile">
+{{range .Sources}}<option value="{{.ID}}"
+  data-bm="{{.HasBookmarks}}" data-bmdetail="{{.BookmarkDetail}}"
+  data-hi="{{.HasHistory}}" data-hidetail="{{.HistoryDetail}}"
+  data-st="{{.HasSettings}}"
+  data-search="{{.SearchEngine}}" data-hassearch="{{.HasSearchEngine}}"
+  data-app="{{.AppearanceSummary}}"
+  data-start="{{.StartupSummary}}"
+  data-priv="{{.PrivacySummary}}"
+  data-extcount="{{.ExtensionCount}}" data-extlist="{{.ExtensionList}}">{{.Label}} ({{.BadgeText}})</option>
+{{end}}<option value="html">Bookmarks HTML File (Netscape export)</option>
+</select>
+
+<div class="profiles" id="profile-cards">
+{{range $i, $s := .Sources}}
+<button type="button" class="pcard{{if eq $i 0}} active{{end}}" data-source="{{$s.ID}}">
+  <div class="phead"><span class="pname">{{$s.Label}}</span><span class="pbadge">{{if $s.IsChrome}}Google Chrome{{else}}{{$s.Browser}}{{end}}</span></div>
+  {{if $s.Email}}<div class="pemail">{{$s.Email}}</div>{{end}}
+  <div class="pstats">{{$s.BadgeText}}</div>
+</button>
+{{end}}
+<button type="button" class="pcard{{if not .Sources}} active{{end}}" data-source="html">
+  <div class="phead"><span class="pname">Bookmarks HTML File</span><span class="pbadge">File Import</span></div>
+  <div class="pstats">Import a Netscape HTML export from Chrome, Safari, Firefox, or Edge</div>
+</button>
+</div>
+
+<div id="profile-section">
+<div class="sec-title">2. Choose Categories to Import</div>
+<div class="presets">
+  <button type="button" class="preset-btn" id="preset-all">Everything from Chrome</button>
+  <button type="button" class="preset-btn" id="preset-essentials">Bookmarks &amp; Search Only</button>
+  <button type="button" class="preset-btn" id="preset-privacy">Privacy-Safe Minimal</button>
 </div>
 <div id="profile-items" class="items">
-<label><input type="checkbox" id="imp-bookmarks" name="bookmarks" value="on" checked><span>Favorites / Bookmarks<small>Bookmark bar and folders</small></span></label>
-<label><input type="checkbox" id="imp-settings" name="settings" value="on" checked><span>Settings &amp; search engine<small>Homepage, startup pages, privacy, font size, default search</small></span></label>
-<label><input type="checkbox" id="imp-history" name="history" value="on" checked><span>Browsing history<small>Recently visited sites and titles</small></span></label>
+  <label><input type="checkbox" id="imp-bookmarks" name="bookmarks" value="on" checked><span class="lbl"><strong>Bookmarks &amp; Bookmarks Bar</strong><small id="desc-bookmarks">Bookmark bar and folders</small></span></label>
+  <label><input type="checkbox" id="imp-history" name="history" value="on" checked><span class="lbl"><strong>Browsing History</strong><small id="desc-history">Recently visited sites and titles</small></span></label>
+  <label><input type="checkbox" id="imp-search" name="search_engine" value="on" checked><span class="lbl"><strong>Default Search Engine</strong><small id="desc-search">Detected search provider</small></span></label>
+  <label><input type="checkbox" id="imp-appearance" name="appearance" value="on" checked><span class="lbl"><strong>Appearance &amp; Fonts</strong><small id="desc-appearance">Homepage, home button, bookmarks bar, font sizes</small></span></label>
+  <label><input type="checkbox" id="imp-startup" name="startup" value="on" checked><span class="lbl"><strong>On Startup Behavior</strong><small id="desc-startup">Continue where you left off or startup URLs</small></span></label>
+  <label><input type="checkbox" id="imp-privacy" name="privacy" value="on" checked><span class="lbl"><strong>Privacy &amp; Shielding</strong><small id="desc-privacy">HTTPS-Only, Do Not Track, third-party cookies</small></span></label>
 </div>
+<div id="ext-box" class="ext-box" hidden>
+  <b>Chrome Extensions Detected (<span id="ext-count">0</span>):</b> <span id="ext-list"></span> — informational only (Gomium uses built-in Go privacy, DevTools, and Focus controls instead of Chrome extensions).
+</div>
+</div>
+
 <div id="html-items" class="html-box" hidden>
-<p>Choose a Netscape bookmarks HTML file exported from Chrome, Firefox, Safari, or Edge.</p>
-<a class="button" id="choose-html" href="{{.ChooseHTML}}">Choose file…</a>
+  <p>Choose a Netscape bookmarks HTML file exported from Chrome, Firefox, Safari, or Edge.</p>
+  <a class="button" id="choose-html" href="{{.ChooseHTML}}">Choose HTML file…</a>
 </div>
-<p class="pw-note">To import saved passwords from a CSV file, open <a href="{{.Passwords}}">Password Manager settings</a>.</p>
+
 <div class="actions">
-<a class="button" id="imp-cancel" href="{{.Cancel}}">Cancel</a>
-<button id="imp-submit" class="primary">Import</button>
+  <p class="pw-note">Need saved passwords too? Export CSV from Chrome and import in <a href="{{.Passwords}}">Password Manager settings</a>.</p>
+  <div class="btns">
+    <a class="button" id="imp-cancel" href="{{.Cancel}}">Back</a>
+    <button id="imp-submit" class="primary">Import into Gomium</button>
+  </div>
 </div>
-</form></div>
+
+{{if .Receipts}}
+<div class="sec-title">Recent Imports (stored in godeep.db)</div>
+<div class="receipts">
+{{range .Receipts}}<div class="receipt"><span>{{.Summary}}</span><span class="ts">{{.Timestamp}}</span></div>
+{{end}}
+</div>
+{{end}}
+</form>
 <script>
 {
 	const $ = (id) => document.getElementById(id);
-	const sel = $("import-source"), prof = $("profile-items"), htmlBox = $("html-items"), btn = $("imp-submit");
-	const bm = $("imp-bookmarks"), st = $("imp-settings"), hi = $("imp-history");
+	const sel = $("import-source"), profSec = $("profile-section"), htmlBox = $("html-items"), btn = $("imp-submit");
+	const bm = $("imp-bookmarks"), hi = $("imp-history"), se = $("imp-search"), ap = $("imp-appearance"), su = $("imp-startup"), pr = $("imp-privacy");
+	const boxes = [bm, hi, se, ap, su, pr];
+	const cards = Array.from(document.querySelectorAll(".pcard"));
+
+	const updateBtn = () => {
+		btn.disabled = !boxes.some((c) => c.checked && !c.disabled);
+	};
+
 	const sync = () => {
 		const isHTML = sel.value === "html";
-		prof.hidden = isHTML;
+		profSec.hidden = isHTML;
 		htmlBox.hidden = !isHTML;
 		btn.hidden = isHTML;
+		for (const c of cards) c.classList.toggle("active", c.dataset.source === sel.value);
 		if (!isHTML) {
 			const opt = sel.options[sel.selectedIndex];
-			bm.disabled = opt && opt.dataset.bm === "false";
-			st.disabled = opt && opt.dataset.st === "false";
-			hi.disabled = opt && opt.dataset.hi === "false";
-			if (bm.disabled) bm.checked = false;
-			if (st.disabled) st.checked = false;
-			if (hi.disabled) hi.checked = false;
-			btn.disabled = !((bm.checked && !bm.disabled) || (st.checked && !st.disabled) || (hi.checked && !hi.disabled));
+			if (opt) {
+				bm.disabled = opt.dataset.bm === "false";
+				hi.disabled = opt.dataset.hi === "false";
+				const noSt = opt.dataset.st === "false";
+				se.disabled = noSt;
+				ap.disabled = noSt;
+				su.disabled = noSt;
+				pr.disabled = noSt;
+				if (bm.disabled) bm.checked = false;
+				if (hi.disabled) hi.checked = false;
+				if (noSt) { se.checked = ap.checked = su.checked = pr.checked = false; }
+				$("desc-bookmarks").textContent = opt.dataset.bmdetail || "Bookmark bar and folders";
+				$("desc-history").textContent = opt.dataset.hidetail || "Recently visited sites and titles";
+				$("desc-search").textContent = opt.dataset.search ? ("Detected: " + opt.dataset.search) : "Default search provider";
+				$("desc-appearance").textContent = opt.dataset.app || "Homepage, home button, font sizes";
+				$("desc-startup").textContent = opt.dataset.start || "Session restore mode and startup pages";
+				$("desc-privacy").textContent = opt.dataset.priv || "HTTPS-Only, Do Not Track, 3rd-party cookies";
+				const ec = parseInt(opt.dataset.extcount || "0", 10);
+				$("ext-box").hidden = !(ec > 0);
+				if (ec > 0) {
+					$("ext-count").textContent = String(ec);
+					$("ext-list").textContent = opt.dataset.extlist || "";
+				}
+			}
+			updateBtn();
 		}
 	};
+
+	for (const c of cards) {
+		c.addEventListener("click", () => {
+			sel.value = c.dataset.source;
+			sync();
+		});
+	}
+	$("preset-all").addEventListener("click", () => {
+		for (const c of boxes) if (!c.disabled) c.checked = true;
+		updateBtn();
+	});
+	$("preset-essentials").addEventListener("click", () => {
+		for (const c of boxes) c.checked = false;
+		if (!bm.disabled) bm.checked = true;
+		if (!se.disabled) se.checked = true;
+		updateBtn();
+	});
+	$("preset-privacy").addEventListener("click", () => {
+		for (const c of boxes) c.checked = false;
+		if (!bm.disabled) bm.checked = true;
+		if (!pr.disabled) pr.checked = true;
+		updateBtn();
+	});
 	sel.addEventListener("change", sync);
-	for (const c of [bm, st, hi]) c.addEventListener("change", sync);
+	for (const c of boxes) c.addEventListener("change", updateBtn);
 	sync();
-	document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("imp-cancel").click(); });
 }
 </script>

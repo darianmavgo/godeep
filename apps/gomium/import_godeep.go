@@ -27,3 +27,8 @@ func ImportProfile(context.Context, *settings.Store, ImportSource, ImportOptions
 func ImportBookmarksHTMLFile(context.Context, *settings.Store, string) (ImportResult, error) {
 	return ImportResult{}, errors.New("file path import is not available on bare-metal godeep")
 }
+
+// InspectImportSource returns an empty preview on bare-metal godeep.
+func InspectImportSource(_ context.Context, src ImportSource) ImportPreview {
+	return ImportPreview{Source: src}
+}

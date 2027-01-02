@@ -38,12 +38,19 @@ func (s ImportSource) Label() string {
 }
 
 // ImportOptions selects what to import from a browser profile.
+// Setting granular fields (SearchEngine, Appearance, Startup, Privacy) scopes
+// preference migration to only those groups; leaving all four false while
+// Settings is true imports all four groups (backwards-compatible).
 type ImportOptions struct {
-	Bookmarks bool
-	Settings  bool
-	History   bool
-	Mode      string // browser mode name in godeep.db; defaults to active mode
-	MaxHist   int    // max history entries to import (default 2000)
+	Bookmarks    bool
+	Settings     bool
+	History      bool
+	SearchEngine bool
+	Appearance   bool
+	Startup      bool
+	Privacy      bool
+	Mode         string // browser mode name in godeep.db; defaults to active mode
+	MaxHist      int    // max history entries to import (default 2000)
 }
 
 // ImportResult summarizes what an import wrote into godeep.db.

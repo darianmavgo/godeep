@@ -296,13 +296,13 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 			return HomeURL, false
 		}
 		w.importData(q)
-		return appearanceURL, false
+		return importDataURL, false
 	case importHTMLURL:
 		if builtInURL(w.currentURL()) != importDataURL {
 			return HomeURL, false
 		}
 		w.importBookmarksHTML()
-		return appearanceURL, false
+		return importDataURL, false
 	case customizeURL:
 		if w.opt.OnCustomize != nil {
 			w.opt.OnCustomize()
@@ -438,7 +438,7 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 				return nil, 0, err
 			}
 		} else if pageURL == importDataURL {
-			if dialog, err = importDialogHTML(gomium.DiscoverImportSources(), light); err != nil {
+			if dialog, err = importPageHTML(ctx, st, gomium.DiscoverImportSources(), light); err != nil {
 				return nil, 0, err
 			}
 		}

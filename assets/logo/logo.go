@@ -13,6 +13,16 @@ var ICO []byte
 //go:embed icon-192.png
 var PNG192 []byte
 
+// GomiumICO is Gomium's own multi-resolution Windows icon (gomium.ico).
+//
+//go:embed gomium.ico
+var GomiumICO []byte
+
+// GomiumPNG is Gomium's 512x512 PNG logo (gomium.png).
+//
+//go:embed gomium.png
+var GomiumPNG []byte
+
 // M1N1Dev is the dev slots' logo payload (latest, slot-a, slot-b): the
 // gopher in a lab coat, the build under test (m1n1-dev.logo, from
 // assets/labcoat.png by tools/mklogo).

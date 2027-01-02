@@ -193,6 +193,7 @@ type appViewData struct {
 	SearchHits    []appSearchHit
 	GomiumIconURI string
 	GomiumURL     string
+	GomiumImport  gomiumImportViewData
 	Focus         focusViewData
 	WinShell      winShellViewData
 	Banquet       banquetViewData
@@ -336,6 +337,10 @@ func (s *hostIPCService) appView() *uiview.View {
 				}
 			}
 
+			if page == "gomium" {
+				d.GomiumImport = s.buildGomiumImportData(ctx)
+			}
+
 			if page == "focus" {
 				if fd, err := s.focusView().Data(ctx); err == nil {
 					if fv, ok := fd.(focusViewData); ok {
@@ -464,6 +469,12 @@ func (s *hostIPCService) appView() *uiview.View {
 					sharedAppState.mu.Unlock()
 					return s.navigateAddress(ctx, "apps.db;help", true), nil
 				}
+			}
+
+			// Gomium Chrome Import actions.
+			if note, handled := s.handleGomiumImportInput(ctx, id); handled {
+				sharedNotes.set("app", note)
+				return note, nil
 			}
 
 			// Gomium browser launcher.

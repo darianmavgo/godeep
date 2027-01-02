@@ -226,17 +226,21 @@ func ImportProfile(ctx context.Context, st *settings.Store, src ImportSource, op
 		}
 	}
 
-	if opts.Settings && src.HasSettings {
+	wantSearch, wantApp, wantStart, wantPriv := opts.WantSettingGroups()
+	if (wantSearch || wantApp || wantStart || wantPriv) && src.HasSettings {
 		data, err := os.ReadFile(filepath.Join(src.Path, "Preferences"))
 		if err != nil {
 			res.Warnings = append(res.Warnings, "settings: "+err.Error())
 		} else if prefs, err := ParseChromePreferences(data); err != nil {
 			res.Warnings = append(res.Warnings, "settings: "+err.Error())
-		} else if n, eng, err := ApplyPreferencesIntoStore(ctx, st, opts.Mode, prefs); err != nil {
-			res.Warnings = append(res.Warnings, "settings: "+err.Error())
 		} else {
-			res.Settings = n
-			res.SearchEngine = eng
+			filtered := FilterPreferences(prefs, opts)
+			if n, eng, err := ApplyPreferencesIntoStore(ctx, st, opts.Mode, filtered); err != nil {
+				res.Warnings = append(res.Warnings, "settings: "+err.Error())
+			} else {
+				res.Settings = n
+				res.SearchEngine = eng
+			}
 		}
 	}
 
@@ -255,7 +259,53 @@ func ImportProfile(ctx context.Context, st *settings.Store, src ImportSource, op
 		}
 	}
 
+	RecordImportReceipt(ctx, st, res)
 	return res, nil
+}
+
+// InspectImportSource reads a discovered browser profile non-destructively to
+// show exact bookmark/history/setting/search-engine/extension previews in Settings.
+func InspectImportSource(ctx context.Context, src ImportSource) ImportPreview {
+	p := ImportPreview{Source: src}
+	if src.Path == "" {
+		return p
+	}
+	// Read account email from parent Local State if available.
+	dirName := filepath.Base(src.Path)
+	if lsData, err := os.ReadFile(filepath.Join(filepath.Dir(src.Path), "Local State")); err == nil {
+		var ls struct {
+			Profile struct {
+				InfoCache map[string]struct {
+					UserName string `json:"user_name"`
+				} `json:"info_cache"`
+			} `json:"profile"`
+		}
+		if json.Unmarshal(lsData, &ls) == nil {
+			p.AccountEmail = strings.TrimSpace(ls.Profile.InfoCache[dirName].UserName)
+		}
+	}
+	if src.HasBookmarks {
+		if data, err := os.ReadFile(filepath.Join(src.Path, "Bookmarks")); err == nil {
+			if parsed, err := ParseChromeBookmarks(data); err == nil {
+				p.BookmarkCount = parsed.Count()
+				p.SampleBookmarks = ExtractSampleBookmarks(parsed, 4)
+			}
+		}
+	}
+	if src.HasSettings {
+		if data, err := os.ReadFile(filepath.Join(src.Path, "Preferences")); err == nil {
+			if prefs, err := ParseChromePreferences(data); err == nil {
+				SummarizePreferences(data, prefs, &p)
+			}
+		}
+	}
+	if src.HasHistory {
+		if entries, err := ReadChromeHistory(ctx, filepath.Join(src.Path, "History"), 500); err == nil {
+			p.HistoryCount = len(entries)
+			p.TopDomains = ExtractTopDomains(entries, 4)
+		}
+	}
+	return p
 }
 
 // ImportBookmarksHTMLFile imports bookmarks from a Netscape HTML bookmarks

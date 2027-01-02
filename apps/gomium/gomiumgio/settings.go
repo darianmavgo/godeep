@@ -83,6 +83,7 @@ const (
 	iconLogins  = "M288-384q39.6 0 67.8-28.2Q384-440.4 384-480q0-39.6-28.2-67.8Q327.6-576 288-576q-39.6 0-67.8 28.2Q192-519.6 192-480q0 39.6 28.2 67.8Q248.4-384 288-384Zm0 144q-100 0-170-70T48-480q0-100 70-170t170-70q72 0 131 39t89 105h332q29.7 0 50.85 21.15Q912-533.7 912-504v192q0 29.7-21.15 50.85Q869.7-240 840-240H696q-29.7 0-50.85-21.15Q624-282.3 624-312v-72H508q-30 66-89 105t-131 39Zm166-216h242v144h48v-72q0-10.4 6.8-17.2 6.8-6.8 17.2-6.8 10.4 0 17.2 6.8 6.8 6.8 6.8 17.2v72h48v-192H454q-8-63-55.62-103.5Q350.77-648 288-648q-70 0-119 49t-49 119q0 70 49 119t119 49q62.77 0 110.38-40.5Q446-393 454-456Z"
 	iconSearch  = "M765-144 526-383q-30 22-65.79 34.5-35.79 12.5-76.18 12.5Q284-336 214-406t-70-170q0-100 70-170t170-70q100 0 170 70t70 170.03q0 40.39-12.5 76.18Q599-464 577-434l239 239-51 51ZM384-408q70 0 119-49t49-119q0-70-49-119t-119-49q-70 0-119 49t-49 119q0 70 49 119t119 49Z"
 	iconPower   = "M444-432v-384h72v384h-72Zm36 288q-70 0-130.92-26.51-60.92-26.5-106.49-72.08-45.58-45.57-72.08-106.49Q144-410 144-480.16 144-556 176.5-624T268-740l51 51q-49 38-76 92.5T216-480q0 110 77.25 187t186.53 77Q590-216 667-293t77-187q0-61.84-26.5-116.92T641-689l51-51q60 48 92 115.8T816-480q0 70-26.6 130.92-26.6 60.92-71.87 106.49-45.26 45.58-106.4 72.08Q550-144 480-144Z"
+	iconImport  = "M480-320 280-520l56-58 104 104v-326h80v326l104-104 56 58-200 200ZM240-160q-33 0-56.5-23.5T160-240v-120h80v120h480v-120h80v120q0 33-23.5 56.5T720-160H240Z"
 )
 
 var (
@@ -137,7 +138,7 @@ func settingsPageHTML(at string, m *mode.Mode, p searchPrefs, light bool, dialog
 		of = privacyURL
 	}
 	switch at {
-	case SettingsURL, importDataURL:
+	case SettingsURL:
 		at = appearanceURL
 	case clearDataURL: // over it
 		at = privacyURL
@@ -150,9 +151,21 @@ func settingsPageHTML(at string, m *mode.Mode, p searchPrefs, light bool, dialog
 		Menu  []settingsRow
 		Rows  []settingsRow
 
+		Body   template.HTML
 		Dialog template.HTML
 	}{C: settingsPalette(light), Sub: true, Dialog: dialog}
-	for _, it := range [][3]string{{"Autofill and passwords", autofillURL, iconLogins}, {"Privacy and security", privacyURL, iconShield}, {"Appearance", appearanceURL, iconPalette}, {"Search engine", SearchEnginesURL, iconSearch}, {"On startup", startupURL, iconPower}} {
+	if at == importDataURL {
+		d.Body = dialog
+		d.Dialog = ""
+	}
+	for _, it := range [][3]string{
+		{"Autofill and passwords", autofillURL, iconLogins},
+		{"Privacy and security", privacyURL, iconShield},
+		{"Appearance", appearanceURL, iconPalette},
+		{"Search engine", SearchEnginesURL, iconSearch},
+		{"On startup", startupURL, iconPower},
+		{"Import from Chrome", importDataURL, iconImport},
+	} {
 		d.Menu = append(d.Menu, settingsRow{Name: it[0], To: template.URL(it[1]), Icon: it[2], On: it[1] == of})
 		if it[1] == of {
 			d.Title = it[0]

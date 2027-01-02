@@ -164,16 +164,52 @@
         <TextBlock Foreground="#8B949E" Text="No matching results in apps.db FTS5 index."/>{{end}}
       </StackPanel>{{end}}{{if .IsGomium}}
       <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
-        {{if .GomiumIconURI}}<Image Source="{{.GomiumIconURI}}" Width="32" Height="32" Margin="0,0,12,0" VerticalAlignment="Center"/>{{end}}
+        {{if .GomiumIconURI}}<Image Source="{{.GomiumIconURI}}" Width="40" Height="40" Margin="0,0,12,0" VerticalAlignment="Center"/>{{end}}
         <StackPanel>
           <TextBlock Text="Gomium Browser" FontSize="22" FontWeight="SemiBold" Foreground="#F0F6FC"/>
-          <TextBlock Foreground="#8B949E" Text="Pure-Go Chromium-parity web browser (github.com/darianmavgo/gomium)."/>
+          <TextBlock Foreground="#8B949E" Text="Pure-Go Chromium-parity web browser with its own icon and Chrome migration studio."/>
         </StackPanel>
       </StackPanel>
-      <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-        <TextBox x:Name="gomium_url" Width="420" Padding="8,5" Text="{{.GomiumURL}}"/>
+      <StackPanel Orientation="Horizontal" Margin="0,4,0,16">
+        <TextBox x:Name="gomium_url" Width="400" Padding="8,5" Text="{{.GomiumURL}}" Background="#0D1117" Foreground="#F0F6FC" BorderBrush="#30363D"/>
         <Button x:Name="launch_gomium" Content="Launch Gomium" Margin="8,0,0,0" Padding="16,5" Background="#238636" Foreground="#FFFFFF" BorderBrush="#2EA043" FontWeight="SemiBold"/>
-      </StackPanel>{{end}}{{if .IsStage}}
+        <Button x:Name="gomium_open_import_settings" Content="Open Import Settings in Gomium" Margin="8,0,0,0" Padding="12,5" Background="#1F6FEB" Foreground="#FFFFFF" BorderBrush="#388BFD"/>
+      </StackPanel>
+      <Border Background="#161922" BorderBrush="#262B38" BorderThickness="1" CornerRadius="8" Padding="16" Margin="0,0,0,12">
+        <StackPanel>
+          <TextBlock Text="Import Settings from Google Chrome" FontSize="16" FontWeight="SemiBold" Foreground="#F0F6FC"/>
+          <TextBlock Foreground="#8B949E" Margin="0,4,0,12" TextWrapping="Wrap" Text="Choose a detected Chrome/Chromium profile on this PC, toggle what to bring into godeep.db, and import without closing Chrome."/>{{if .GomiumImport.Note}}
+          <Border Background="#132238" BorderBrush="#388BFD" BorderThickness="1" CornerRadius="6" Padding="10,6" Margin="0,0,0,10">
+            <TextBlock Text="{{.GomiumImport.Note}}" Foreground="#79C0FF" FontFamily="Consolas" FontSize="12" TextWrapping="Wrap"/>
+          </Border>{{end}}
+          <StackPanel Margin="0,0,0,12">{{range .GomiumImport.Profiles}}
+            <Button x:Name="gomium_prof_{{.Idx}}" HorizontalContentAlignment="Stretch" Margin="0,0,0,6" Padding="12,8" Background="{{if .Selected}}#1B2B44{{else}}#0D1117{{end}}" Foreground="#F0F6FC" BorderBrush="{{if .Selected}}#388BFD{{else}}#30363D{{end}}">
+              <StackPanel>
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Right" Text="{{if .Selected}}Selected{{else}}Select{{end}}" Foreground="#58A6FF" FontSize="11"/>
+                  <TextBlock Text="{{.Label}}{{if .Email}}  ({{.Email}}){{end}}" FontWeight="SemiBold" FontSize="13"/>
+                </DockPanel>
+                <TextBlock Text="{{.Summary}}" Foreground="#8B949E" FontFamily="Consolas" FontSize="11.5" Margin="0,3,0,0"/>{{if .Extensions}}
+                <TextBlock Text="{{.Extensions}}" Foreground="#6E7681" FontSize="11" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>{{end}}
+              </StackPanel>
+            </Button>{{else}}
+            <TextBlock Foreground="#8B949E" Text="No local Chrome/Edge/Brave profiles detected on this target."/>{{end}}
+          </StackPanel>
+          <WrapPanel Margin="0,0,0,12">
+            <Button x:Name="gomium_imp_toggle_bm" Content="{{if .GomiumImport.WantBookmarks}}✓{{else}}○{{end}} Bookmarks" Padding="10,5" Margin="0,0,6,6" Background="{{if .GomiumImport.WantBookmarks}}#1F6FEB{{else}}#21262D{{end}}" Foreground="#FFFFFF" BorderBrush="#30363D"/>
+            <Button x:Name="gomium_imp_toggle_hi" Content="{{if .GomiumImport.WantHistory}}✓{{else}}○{{end}} History" Padding="10,5" Margin="0,0,6,6" Background="{{if .GomiumImport.WantHistory}}#1F6FEB{{else}}#21262D{{end}}" Foreground="#FFFFFF" BorderBrush="#30363D"/>
+            <Button x:Name="gomium_imp_toggle_se" Content="{{if .GomiumImport.WantSearch}}✓{{else}}○{{end}} Search Engine" Padding="10,5" Margin="0,0,6,6" Background="{{if .GomiumImport.WantSearch}}#1F6FEB{{else}}#21262D{{end}}" Foreground="#FFFFFF" BorderBrush="#30363D"/>
+            <Button x:Name="gomium_imp_toggle_ap" Content="{{if .GomiumImport.WantAppearance}}✓{{else}}○{{end}} Appearance" Padding="10,5" Margin="0,0,6,6" Background="{{if .GomiumImport.WantAppearance}}#1F6FEB{{else}}#21262D{{end}}" Foreground="#FFFFFF" BorderBrush="#30363D"/>
+            <Button x:Name="gomium_imp_toggle_su" Content="{{if .GomiumImport.WantStartup}}✓{{else}}○{{end}} Startup Pages" Padding="10,5" Margin="0,0,6,6" Background="{{if .GomiumImport.WantStartup}}#1F6FEB{{else}}#21262D{{end}}" Foreground="#FFFFFF" BorderBrush="#30363D"/>
+            <Button x:Name="gomium_imp_toggle_pr" Content="{{if .GomiumImport.WantPrivacy}}✓{{else}}○{{end}} Privacy" Padding="10,5" Margin="0,0,6,6" Background="{{if .GomiumImport.WantPrivacy}}#1F6FEB{{else}}#21262D{{end}}" Foreground="#FFFFFF" BorderBrush="#30363D"/>
+          </WrapPanel>
+          <Button x:Name="gomium_imp_run" Content="Import Selected from Google Chrome into godeep.db" HorizontalAlignment="Left" Padding="16,7" Background="#238636" Foreground="#FFFFFF" BorderBrush="#2EA043" FontWeight="SemiBold"/>
+        </StackPanel>
+      </Border>{{if .GomiumImport.Receipts}}
+      <TextBlock Text="Recent Chrome Imports" FontSize="14" FontWeight="SemiBold" Foreground="#F0F6FC" Margin="0,4,0,6"/>
+      <StackPanel>{{range .GomiumImport.Receipts}}
+        <TextBlock Text="{{.Timestamp}}  ·  {{.Summary}}" Foreground="#C9D1D9" FontFamily="Consolas" FontSize="11.5" Margin="0,2"/>{{end}}
+      </StackPanel>{{end}}{{end}}{{if .IsStage}}
       <TextBlock Text="Stage" FontSize="22" FontWeight="SemiBold" Foreground="#F0F6FC"/>
       <TextBlock x:Name="stage_caption" Margin="0,4,0,12" Foreground="#8B949E" Text="{{.StageCaption}}"/>
       <Border Background="#07080C" BorderBrush="#262B38" BorderThickness="1" CornerRadius="8" Padding="8" HorizontalAlignment="Stretch">

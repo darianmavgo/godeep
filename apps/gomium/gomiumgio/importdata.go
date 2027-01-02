@@ -3,17 +3,20 @@ package gomiumgio
 import (
 	"context"
 	_ "embed"
+	"fmt"
 	"html/template"
 	"net/url"
 	"strings"
 	"time"
 
 	"godeep/apps/gomium"
+	"godeep/pkg/settings"
 	"github.com/darianmavgo/gomium/web/content"
 )
 
-// chrome://settings/importData: Chromium's "Import bookmarks and settings"
-// dialog, backed by apps/gomium's profile discovery and pure-Go importers.
+// chrome://settings/importData: dedicated "Import from Chrome" settings screen
+// backed by apps/gomium's live profile discovery, non-destructive inspection,
+// and granular pure-Go importers.
 const (
 	importDataURL = SettingsURL + "/importData"
 	importRunURL  = SettingsURL + "/import"
@@ -26,30 +29,132 @@ var (
 	importDataTemplate = template.Must(template.New("importdata").Parse(importDataHTML))
 )
 
-// importDialogHTML renders the "Import bookmarks and settings" modal dialog
-// over chrome://settings.
-func importDialogHTML(sources []gomium.ImportSource, light bool) (template.HTML, error) {
-	type sourceRow struct {
-		ID           string
-		Label        string
-		HasBookmarks bool
-		HasSettings  bool
-		HasHistory   bool
-	}
-	rows := make([]sourceRow, 0, len(sources))
+type importSourceRow struct {
+	ID                string
+	Browser           string
+	Profile           string
+	Label             string
+	Email             string
+	Path              string
+	HasBookmarks      bool
+	HasSettings       bool
+	HasHistory        bool
+	BookmarkCount     int
+	BookmarkDetail    string
+	HistoryCount      int
+	HistoryDetail     string
+	SearchEngine      string
+	HasSearchEngine   bool
+	AppearanceSummary string
+	HasAppearance     bool
+	StartupSummary    string
+	HasStartup        bool
+	PrivacySummary    string
+	HasPrivacy        bool
+	SettingCount      int
+	ExtensionCount    int
+	ExtensionList     string
+	BadgeText         string
+	IsChrome          bool
+}
+
+// importPageHTML renders the full-page "Import from Chrome" settings screen
+// inside chrome://settings, with live profile inspection and import history.
+func importPageHTML(ctx context.Context, st *settings.Store, sources []gomium.ImportSource, light bool) (template.HTML, error) {
+	rows := make([]importSourceRow, 0, len(sources))
 	for _, s := range sources {
-		rows = append(rows, sourceRow{
-			ID:           s.ID,
-			Label:        s.Label(),
-			HasBookmarks: s.HasBookmarks,
-			HasSettings:  s.HasSettings,
-			HasHistory:   s.HasHistory,
+		prev := gomium.InspectImportSource(ctx, s)
+		bmDetail := "Bookmark bar and folders"
+		if prev.BookmarkCount > 0 {
+			bmDetail = fmt.Sprintf("%d bookmarks", prev.BookmarkCount)
+			if len(prev.SampleBookmarks) > 0 {
+				bmDetail += " · " + strings.Join(prev.SampleBookmarks, ", ")
+			}
+		} else if !s.HasBookmarks {
+			bmDetail = "No bookmarks file found in this profile"
+		}
+
+		hiDetail := "Recently visited sites and titles"
+		if prev.HistoryCount > 0 {
+			hiDetail = fmt.Sprintf("%d+ recent sites", prev.HistoryCount)
+			if len(prev.TopDomains) > 0 {
+				hiDetail += " · " + strings.Join(prev.TopDomains, ", ")
+			}
+		} else if !s.HasHistory {
+			hiDetail = "No history database found in this profile"
+		}
+
+		searchLabel := prev.SearchEngine
+		if searchLabel == "" {
+			searchLabel = "Default search provider"
+		}
+		appSum := prev.AppearanceSummary
+		if appSum == "" {
+			appSum = "Homepage, home button, bookmarks bar, font sizes"
+		}
+		startSum := prev.StartupSummary
+		if startSum == "" {
+			startSum = "Session restore mode and startup URLs"
+		}
+		privSum := prev.PrivacySummary
+		if privSum == "" {
+			privSum = "HTTPS-Only, Do Not Track, 3rd-party cookies"
+		}
+
+		var badges []string
+		if prev.BookmarkCount > 0 {
+			badges = append(badges, fmt.Sprintf("%d bookmarks", prev.BookmarkCount))
+		}
+		if prev.HistoryCount > 0 {
+			badges = append(badges, fmt.Sprintf("%d+ history", prev.HistoryCount))
+		}
+		if prev.SearchEngine != "" {
+			badges = append(badges, prev.SearchEngine)
+		}
+		if prev.SettingCount > 0 {
+			badges = append(badges, fmt.Sprintf("%d settings", prev.SettingCount))
+		}
+		if len(badges) == 0 {
+			badges = append(badges, "Profile ready")
+		}
+
+		rows = append(rows, importSourceRow{
+			ID:                s.ID,
+			Browser:           s.Browser,
+			Profile:           s.Profile,
+			Label:             s.Label(),
+			Email:             prev.AccountEmail,
+			Path:              s.Path,
+			HasBookmarks:      s.HasBookmarks,
+			HasSettings:       s.HasSettings,
+			HasHistory:        s.HasHistory,
+			BookmarkCount:     prev.BookmarkCount,
+			BookmarkDetail:    bmDetail,
+			HistoryCount:      prev.HistoryCount,
+			HistoryDetail:     hiDetail,
+			SearchEngine:      searchLabel,
+			HasSearchEngine:   s.HasSettings && prev.SearchEngine != "",
+			AppearanceSummary: appSum,
+			HasAppearance:     s.HasSettings,
+			StartupSummary:    startSum,
+			HasStartup:        s.HasSettings,
+			PrivacySummary:    privSum,
+			HasPrivacy:        s.HasSettings,
+			SettingCount:      prev.SettingCount,
+			ExtensionCount:    prev.ExtensionCount,
+			ExtensionList:     strings.Join(prev.SampleExtensions, ", "),
+			BadgeText:         strings.Join(badges, " · "),
+			IsChrome:          strings.Contains(strings.ToLower(s.Browser), "chrome"),
 		})
 	}
+
+	receipts := gomium.ListImportReceipts(ctx, st)
+
 	var b strings.Builder
 	err := importDataTemplate.Execute(&b, struct {
 		C          settingsColors
-		Sources    []sourceRow
+		Sources    []importSourceRow
+		Receipts   []gomium.ImportReceipt
 		Do         template.URL
 		ChooseHTML template.URL
 		Passwords  template.URL
@@ -57,6 +162,7 @@ func importDialogHTML(sources []gomium.ImportSource, light bool) (template.HTML,
 	}{
 		C:          settingsPalette(light),
 		Sources:    rows,
+		Receipts:   receipts,
 		Do:         importRunURL,
 		ChooseHTML: importHTMLURL,
 		Passwords:  passwordsPrefs,
@@ -75,12 +181,17 @@ func (w *Tab) importData(q url.Values) {
 	}
 	sourceID := strings.TrimSpace(q.Get("source"))
 	opts := gomium.ImportOptions{
-		Bookmarks: q.Get("bookmarks") == "on",
-		Settings:  q.Get("settings") == "on",
-		History:   q.Get("history") == "on",
-		Mode:      w.win.ensureFetcher().Mode().Name,
+		Bookmarks:    q.Get("bookmarks") == "on",
+		History:      q.Get("history") == "on",
+		Settings:     q.Get("settings") == "on",
+		SearchEngine: q.Get("search_engine") == "on",
+		Appearance:   q.Get("appearance") == "on",
+		Startup:      q.Get("startup") == "on",
+		Privacy:      q.Get("privacy") == "on",
+		Mode:         w.win.ensureFetcher().Mode().Name,
 	}
-	if !opts.Bookmarks && !opts.Settings && !opts.History {
+	wantAnySetting := opts.Settings || opts.SearchEngine || opts.Appearance || opts.Startup || opts.Privacy
+	if !opts.Bookmarks && !opts.History && !wantAnySetting {
 		w.showActionToast("Choose at least one item to import", 3*time.Second)
 		return
 	}
@@ -129,6 +240,7 @@ func (w *Tab) importBookmarksHTML() {
 	}
 	w.refreshAfterImport(ctx)
 	res := gomium.ImportResult{Source: files[0].Name, Bookmarks: n}
+	gomium.RecordImportReceipt(ctx, w.win.saved, res)
 	w.showActionToast(res.Summary(), 5*time.Second)
 }
 

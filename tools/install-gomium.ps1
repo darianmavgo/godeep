@@ -99,12 +99,12 @@ if (-not $downloaded) {
     }
 }
 
-# 2. Obtain icon.
-if (Test-Path "assets/logo/godeep.ico") {
-    Copy-Item "assets/logo/godeep.ico" $IconPath -Force
+# 2. Obtain Gomium's own icon.
+if (Test-Path "assets/logo/gomium.ico") {
+    Copy-Item "assets/logo/gomium.ico" $IconPath -Force
 } else {
     try {
-        Invoke-WebRequest -Uri "$RawUrl/assets/logo/godeep.ico" -OutFile $IconPath -UseBasicParsing
+        Invoke-WebRequest -Uri "$RawUrl/assets/logo/gomium.ico" -OutFile $IconPath -UseBasicParsing
     } catch {
         $IconPath = $ExePath
     }

@@ -87,7 +87,7 @@ button,.button{box-sizing:border-box;height:36px;min-width:66px;padding:7px 16px
 <div id="all"><div id="left"></div><nav id="side">
 {{range .Menu}}{{if .Kind}}<hr>{{end}}<a href="{{.To}}"{{if .On}} class="on"{{end}}><svg viewBox="{{if .Kind}}0 0 24 24{{else}}0 -960 960 960{{end}}"><path d="{{.Icon}}"/></svg>{{.Name}}</a>
 {{end}}</nav>
-<main><div{{if .Back}} class="sub"><div class="card"{{end}}>{{with .Back}}<h2><a id="back" aria-label="Back" href="{{.}}"><svg viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg></a>{{else}}<h2>{{end}}{{.Title}}</h2>{{if not .Back}}<div class="card">{{end}}
+<main><div{{if .Back}} class="sub"><div class="card"{{end}}>{{with .Back}}<h2><a id="back" aria-label="Back" href="{{.}}"><svg viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg></a>{{else}}<h2>{{end}}{{.Title}}</h2>{{if .Body}}{{.Body}}{{else}}{{if not .Back}}<div class="card">{{end}}
 {{range .Rows}}{{if eq .Kind "toggle"}}<a class="row{{if .Sub}} two{{end}}" id="{{.ID}}" role="switch" aria-checked="{{.On}}" href="{{.To}}"><span>{{.Name}}{{with .Sub}}<small>{{.}}</small>{{end}}</span><i class="knob{{if .On}} on{{end}}"></i></a>
 {{else if eq .Kind "radio"}}<a class="row{{if .In}} in{{end}}" id="{{.ID}}" role="radio" aria-checked="{{.On}}" href="{{.To}}"><i class="dot{{if .On}} on{{end}}"></i>{{if .Icon}}<div class="opt{{if .Sub}} two{{end}}">{{template "sign" .}}{{end}}<span>{{.Name}}{{with .Sub}} <small>{{.}}</small>{{end}}</span>{{if .Icon}}</div>{{end}}</a>
 {{else if eq .Kind "select"}}<div class="row{{if .Icon}} what{{end}}">{{template "sign" .}}<span>{{.Name}}</span><div class="pick"><select id="{{.ID}}" aria-label="{{.Name}}">{{range .Options}}<option value="{{.To}}"{{if .On}} selected{{end}}>{{.Name}}</option>{{end}}</select><svg viewBox="0 0 8 4"><path d="M0 0h8L4 4z"/></svg></div></div>
@@ -105,7 +105,7 @@ button,.button{box-sizing:border-box;height:36px;min-width:66px;padding:7px 16px
 {{else if eq .Kind "site"}}<div class="row">{{template "sign" .}}<span><a class="site" href="{{.To}}">{{.Name}}</a></span><a class="button" href="{{.Remove}}">Remove</a></div>
 {{else if eq .Kind "sure"}}<div class="row{{if .Head}} head last{{else}} in{{end}}">{{with .Head}}<span>{{.}}</span>{{end}}{{with .Value}}<span>{{.}}</span>{{end}}<a class="button sure" id="{{.ID}}" href="{{.To}}" data-ask="{{.Sub}}">{{.Name}}</a></div>
 {{else}}<div class="row two"><span>{{.Name}}<small>{{.Sub}}</small></span></div>
-{{end}}{{end}}</div></div></main><div id="right"></div></div>{{.Dialog}}
+{{end}}{{end}}</div>{{end}}</div></main><div id="right"></div></div>{{.Dialog}}
 {{define "sign"}}{{if .Icon}}<svg class="sign" viewBox="{{.Box}}"><path d="{{.Icon}}"/></svg>{{else if .Image}}<img class="sign" src="{{.Image}}" alt="">{{end}}{{end}}
 <script>for (const s of document.querySelectorAll("select")) s.addEventListener("change", () => { location.href = s.value; });
 for (const a of document.querySelectorAll(".sure")) a.addEventListener("click", (e) => { if (!confirm(a.dataset.ask)) e.preventDefault(); });

@@ -295,10 +295,15 @@ func (b *browser) window(profile *gomiumgio.Profile, target string, made func(*g
 		}
 	}()
 	var ops, unseen op.Ops
+	var iconApplied bool
 	for {
 		ev := win.Event()
 		if h, ok := handleOf(ev); ok {
 			handle.Store(h)
+			if !iconApplied && h != 0 {
+				setWindowIcon(h)
+				iconApplied = true
+			}
 		}
 		switch e := ev.(type) {
 		case app.DestroyEvent:
